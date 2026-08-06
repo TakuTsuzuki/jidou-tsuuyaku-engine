@@ -3,18 +3,18 @@ import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { PttKey } from '@shared/types'
 import { PTT_KEY_LABEL } from '@shared/types'
+import { PTT_HOLD_MS } from '@shared/ptt'
 
 import { appRoot } from './paths'
 
 const projectRoot = appRoot
 const PTT_BIN = join(projectRoot, 'vendor/bin/fn-listener')
 const PTT_SRC = join(projectRoot, 'scripts/fn-listener.swift')
-const HOLD_MS = 350
 
 export interface PttHandlers {
   down(): void
   up(): void
-  hold(): void // 押下がHOLD_MS継続(長押し録音の開始)
+  hold(): void // 押下がPTT_HOLD_MS継続(長押し録音の開始)
   combo(): void // 対象キー+他キー(PTT操作としては無視)
 }
 
@@ -45,7 +45,7 @@ export function startPttListener(
         switch (line) {
           case 'KEY_DOWN':
             handlers.down()
-            holdTimer = setTimeout(() => handlers.hold(), HOLD_MS)
+            holdTimer = setTimeout(() => handlers.hold(), PTT_HOLD_MS)
             break
           case 'KEY_UP':
             if (holdTimer) clearTimeout(holdTimer)

@@ -87,7 +87,7 @@ V1 の実会議ログから「同一話者内 similarity」と「異話者間 si
 `SttEvent.speaker` は STT provider 境界を出る前に付ける。
 
 - ローカル: diarization wrapper が final の PCM 区間を分類し、`{ ...event, speaker: 'S1' | 'S2' | 'S?' }` を作って `SttSessionOptions.onEvent` へ渡す。現状の `localWhisper.ts` にある固定 `speaker: 'S1'` は実装時に除く。
-- Deepgram: provider 内で word-level speaker を解析して `S${speaker + 1}` へ正規化する。現状の `deepgram.ts` の固定 `S1` と Flux `TurnInfo` 前提は Nova 経路では使わない。
+- Deepgram: provider 内で word-level speaker を解析して `S${speaker + 1}` へ正規化する。旧 `deepgram.ts`(固定 `S1`・Flux `TurnInfo` 前提)は未配線のまま陳腐化したため 2026-08 のリファクタで削除済み。この案を採用する場合は git 履歴から復元せず Nova-3 前提で新規実装する。
 - `me`: diarization wrapper を通さない。`listen.ts` が現在どおり明示引数 `speaker === 'me'` を最優先し、provider 由来ラベルで上書きしない。
 - partial: 即時表示を優先する。確信できる直前ターンがある場合だけ暫定ラベルを付け、それ以外は `S?`。同じ `utteranceId` の final 到着時に確定ラベルで置換する。
 

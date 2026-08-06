@@ -10,12 +10,8 @@ export const saveSettings = vi.fn()
 export const applyToEnv = vi.fn()
 
 export function toSafeSettings(s: UserSettings): SafeSettings {
-  const { openaiApiKey, deepgramApiKey, ...rest } = s
-  return {
-    ...rest,
-    hasOpenaiKey: openaiApiKey.trim().length > 0,
-    hasDeepgramKey: deepgramApiKey.trim().length > 0
-  }
+  const { openaiApiKey, ...rest } = s
+  return { ...rest, hasOpenaiKey: openaiApiKey.trim().length > 0 }
 }
 
 export function resetSettingsMock(over: Partial<UserSettings> = {}): void {

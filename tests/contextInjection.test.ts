@@ -41,15 +41,8 @@ const wsMock = vi.hoisted(() => {
 
 vi.mock('ws', () => ({ default: wsMock.MockWebSocket }))
 
-function estimatedTokens(text: string): number {
-  let ascii = 0
-  let nonAscii = 0
-  for (const char of text) {
-    if (char.codePointAt(0)! <= 0x7f) ascii += 1
-    else nonAscii += 1
-  }
-  return Math.ceil(ascii / 4 + nonAscii / 1.5)
-}
+// 上限保証の検証はproductionと同じ推定器で行う(独立再実装だと係数変更時にザル化する)
+import { estimateTokens as estimatedTokens } from '../src/main/pipeline/profile/tokens'
 
 function segment(id: string, text: string, isFinal = true): TranscriptSegment {
   return {

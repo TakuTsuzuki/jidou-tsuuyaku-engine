@@ -264,3 +264,43 @@ describe('T24 clampGain: ミックス音量の正規化', () => {
     expect(clampGain(Number.NaN)).toBe(1)
   })
 })
+
+// S8-4改3: フレーズ再プリロール(バースト到着のジッタでフレーズ途中が欠けない)
+describe('PcmStreamRing 再プリロール (S8-4改3)', () => {
+  const fill = (n: number): Float32Array => new Float32Array(n).fill(0.5)
+
+  it('短い欠落はアンダーランとして数え、再生は継続する', () => {
+    const ring = new PcmStreamRing(64, 4, 24_000, 24_000, 4, 8)
+    ring.push(fill(6))
+    expect(Array.from(ring.pull(6))).toEqual(Array.from(fill(6))) // 開始
+    ring.pull(4) // 欠落4サンプル(< rebufferAfter 8)
+    ring.push(fill(4))
+    const resumed = ring.pull(4)
+    expect(Array.from(resumed)).toEqual(Array.from(fill(4))) // 即時再開
+    expect(ring.underruns).toBe(1)
+    expect(ring.rebuffers).toBe(0)
+  })
+
+  it('欠落がrebufferAfterに達したらフレーズ終端とみなし、次はrePreroll分溜まるまで無音', () => {
+    const ring = new PcmStreamRing(64, 4, 24_000, 24_000, 6, 8)
+    ring.push(fill(4))
+    ring.pull(4) // 開始してフレーズ1を消費
+    ring.pull(8) // 8サンプル連続欠落 → rebuffer
+    expect(ring.rebuffers).toBe(1)
+    ring.push(fill(4)) // rePreroll(6)未満
+    expect(Array.from(ring.pull(4))).toEqual([0, 0, 0, 0]) // まだ溜め中
+    ring.push(fill(2)) // 合計6 → rePreroll到達
+    expect(Array.from(ring.pull(6))).toEqual(Array.from(fill(6))) // フレーズ2を連続再生
+    expect(ring.underruns).toBe(0)
+  })
+
+  it('rebufferAfter未指定なら従来挙動(再プリロールしない)', () => {
+    const ring = new PcmStreamRing(64, 4)
+    ring.push(fill(4))
+    ring.pull(4)
+    ring.pull(50)
+    ring.push(fill(2))
+    expect(Array.from(ring.pull(2))).toEqual(Array.from(fill(2))) // 即時再生(旧挙動)
+    expect(ring.rebuffers).toBe(0)
+  })
+})

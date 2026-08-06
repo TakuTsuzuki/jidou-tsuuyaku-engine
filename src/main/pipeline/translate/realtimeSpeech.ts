@@ -6,6 +6,7 @@
 
 import WebSocket from 'ws'
 import type { Lang } from '@shared/types'
+import { resample16to24 } from '@shared/pcm'
 import { config } from '../../config'
 
 /** S8-1: OpenAIキーがあればrealtime、なければローカル段階パイプライン(whisper→LLM→TTS) */
@@ -30,20 +31,8 @@ export function buildSessionUpdate(targetLang: Lang, context?: string): object {
   }
 }
 
-/** S8-2: 16kHz PCM16 → 24kHz PCM16(線形補間) */
-export function resample16to24(input: Int16Array): Int16Array {
-  const outLen = Math.floor((input.length * 3) / 2)
-  const out = new Int16Array(outLen)
-  const last = input.length - 1
-  for (let i = 0; i < outLen; i++) {
-    const pos = (i * 2) / 3
-    const i0 = Math.floor(pos)
-    const i1 = Math.min(i0 + 1, last)
-    const frac = pos - i0
-    out[i] = Math.round(input[i0] * (1 - frac) + input[i1] * frac)
-  }
-  return out
-}
+/** S8-2: 16kHz PCM16 → 24kHz PCM16。実装は shared/pcm.ts に一本化(既存importの互換再export) */
+export { resample16to24 }
 
 export type RealtimeEvent =
   | { kind: 'audio'; pcm: Buffer } // 24kHz PCM16

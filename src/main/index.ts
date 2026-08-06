@@ -11,6 +11,8 @@ import { audioStatus, ensureDrivers, interpreterOff, removeLegacyAggregate } fro
 import { MeetingRecorder } from './pipeline/capture/recorder'
 import { startSystemTap, type SystemTapHandle } from './pipeline/capture/systemTap'
 import { appRoot } from './paths'
+import { meetingStamp } from '@shared/stamp'
+import { toArrayBuffer } from '@shared/pcm'
 import { ListenPipeline } from './listen'
 import { stopWhisperServer } from './pipeline/stt/localWhisper'
 import { applyToEnv, loadSettings, saveSettings, toSafeSettings } from './settings'
@@ -129,7 +131,7 @@ app.whenReady().then(() => {
         join(appRoot, 'vendor/bin/audio-tap'),
         (pcm) => {
           recorder?.push(pcm)
-          listen.pushAudio(pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + pcm.byteLength) as ArrayBuffer)
+          listen.pushAudio(toArrayBuffer(pcm))
         },
         (msg) => listen.announceMessage(`会議音声タップ: ${msg}`)
       )
@@ -171,11 +173,13 @@ app.whenReady().then(() => {
     listen.pushMyAudio(frame)
   })
   // S14: rendererの再生投入カウンタをFlowMonitorへ転送
-  ipcMain.on(IPC.R2M.AUDIO_FLOW_REPORT, (_e, p: { workletPushed?: number }) => {
-    speak.reportWorkletPushed(Number(p?.workletPushed))
-  })
+  ipcMain.on(
+    IPC.R2M.AUDIO_FLOW_REPORT,
+    (_e, p: { workletPushed?: number; underruns?: number; rebuffers?: number }) => {
+      speak.reportWorkletPushed(Number(p?.workletPushed), Number(p?.underruns), Number(p?.rebuffers))
+    }
+  )
   ipcMain.handle(IPC.R2M.SPEAK_COMMIT, (_e, text: string) => speak.commitText(text))
-  ipcMain.handle(IPC.R2M.SPEAK_CANCEL, () => speak.cancel())
   ipcMain.handle(IPC.R2M.SPEAK_LIVE, async (_e, on: boolean) => {
     if (on) await speak.startLive()
     else speak.stopLive()
@@ -192,7 +196,7 @@ app.whenReady().then(() => {
     speak.onSettingsChanged()
     // 副作用は変更キーに応じて選択する。言語変更のたびにLLM再検出やfn-listenerの
     // kill→respawnを走らせない(レイテンシ最優先+PTT監視の瞬断防止)
-    if (patch.openaiApiKey !== undefined || patch.deepgramApiKey !== undefined) {
+    if (patch.openaiApiKey !== undefined) {
       await listen.refreshProviders() // LLM再検出(OpenAI/ローカル)
     }
     if (patch.pttKey !== undefined && patch.pttKey !== prev.pttKey) setupHotkeys(next)
@@ -247,7 +251,3 @@ app.on('window-all-closed', () => {
   app.quit()
 })
 
-function meetingStamp(now: Date): string {
-  const pad = (value: number): string => String(value).padStart(2, '0')
-  return `meeting-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
-}

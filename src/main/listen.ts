@@ -27,6 +27,7 @@ import {
   translationTargets
 } from '@shared/langs'
 import { isEchoOfRemote, mergeText, shouldMerge } from '@shared/segmentMerge'
+import { pad2 } from '@shared/stamp'
 import { renderTranscriptMarkdown } from '@shared/transcriptMarkdown'
 import {
   forceResumeLimitMs,
@@ -213,7 +214,10 @@ export class ListenPipeline {
     this.remotePausedSinceMs = remoteIngestPaused(this.speakPhase) ? now : null
     this.myPausedSinceMs = !routeMicFrame(this.speakPhase, true).toMe ? now : null
     try {
-      this.profileSection = profilePromptSection(loadProfile(app.getPath('userData')), 300)
+      this.profileSection = profilePromptSection(
+        loadProfile(app.getPath('userData')),
+        config.profile.promptMaxTokens
+      )
     } catch {
       this.profileSection = ''
     }
@@ -222,10 +226,7 @@ export class ListenPipeline {
       this.sendStatus({
         listening: true,
         sttReady: true,
-        sttEngine:
-          providerName === 'local-whisper'
-            ? 'local whisper.cpp (large-v3-turbo, Metal)'
-            : providerName
+        sttEngine: sttEngineLabel(providerName)
       })
       // S7-1: 自分の実マイクの常時書き起こし(話者me)。失敗してもListen本体は止めない
       try {
@@ -457,10 +458,7 @@ export class ListenPipeline {
       if (!this.status.listening) return
       this.sendStatus({
         sttReady: true,
-        sttEngine:
-          providerName === 'local-whisper'
-            ? 'local whisper.cpp (large-v3-turbo, Metal)'
-            : providerName,
+        sttEngine: sttEngineLabel(providerName),
         message: successMessage
       })
     } catch (err) {
@@ -741,8 +739,8 @@ export class ListenPipeline {
     }
 
     const now = new Date()
-    const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
-    const titleBase = `${stamp} ${this.store.brief.agenda || '会議議事録'} ${pad(now.getHours())}${pad(now.getMinutes())}`
+    const stamp = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`
+    const titleBase = `${stamp} ${this.store.brief.agenda || '会議議事録'} ${pad2(now.getHours())}${pad2(now.getMinutes())}`
 
     const durationMin = Math.max(1, Math.round((segs.at(-1)?.endMs ?? 0) / 60000))
     const transcript = renderTranscriptMarkdown(segs)
@@ -751,7 +749,7 @@ export class ListenPipeline {
     const body = [
       `# ${titleBase}`,
       '',
-      `- 日時: ${stamp} ${pad(now.getHours())}:${pad(now.getMinutes())}(所要 約${durationMin}分)`,
+      `- 日時: ${stamp} ${pad2(now.getHours())}:${pad2(now.getMinutes())}(所要 約${durationMin}分)`,
       `- 言語: 相手=${LANG_LABEL[this.langs.meetingLang]} / 自分=${LANG_LABEL[this.langs.myLang]}`,
       ...(participants ? [`- 参加者: ${participants}`] : []),
       '',
@@ -919,4 +917,7 @@ function pauseStart(current: number | null, paused: boolean, nowMs: number): num
   return current ?? nowMs
 }
 
-const pad = (n: number): string => String(n).padStart(2, '0')
+/** UI表示用のSTTエンジン名(モデル名は config.localWhisper.label に集約) */
+function sttEngineLabel(providerName: string): string {
+  return providerName === 'local-whisper' ? config.localWhisper.label : providerName
+}

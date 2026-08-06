@@ -16,7 +16,6 @@ export const IPC = {
     THREAD_RESET: 'thread:reset',
     /** Speak: ドラフト確定(そのまま/編集後のテキスト)を送出 */
     SPEAK_COMMIT: 'speak:commit',
-    SPEAK_CANCEL: 'speak:cancel',
     /** 同時通訳セッションの開始/停止 */
     SPEAK_LIVE: 'speak:live',
     /** 文字起こし全文+議事録mdを生成し登録フォルダ(またはInkdown連携先)へ保存 */

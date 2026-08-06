@@ -9,10 +9,7 @@ import { DEFAULT_SETTINGS, type SafeSettings, type UserSettings } from '@shared/
  * 保存時に process.env へ反映するため、既存のプロバイダ実装は無変更で動く。
  */
 
-const ENV_MAP: Array<[keyof UserSettings, string]> = [
-  ['openaiApiKey', 'OPENAI_API_KEY'],
-  ['deepgramApiKey', 'DEEPGRAM_API_KEY']
-]
+const ENV_MAP: Array<[keyof UserSettings, string]> = [['openaiApiKey', 'OPENAI_API_KEY']]
 
 function settingsPath(): string {
   return join(app.getPath('userData'), 'settings.json')
@@ -54,10 +51,6 @@ export function applyToEnv(s: UserSettings): void {
  * キーの実値は落とし、設定済みかどうかのフラグだけを渡す
  */
 export function toSafeSettings(s: UserSettings): SafeSettings {
-  const { openaiApiKey, deepgramApiKey, ...rest } = s
-  return {
-    ...rest,
-    hasOpenaiKey: openaiApiKey.trim().length > 0,
-    hasDeepgramKey: deepgramApiKey.trim().length > 0
-  }
+  const { openaiApiKey, ...rest } = s
+  return { ...rest, hasOpenaiKey: openaiApiKey.trim().length > 0 }
 }

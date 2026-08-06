@@ -77,7 +77,6 @@ export interface MeetingBrief {
 /** GUI設定(userData/settings.jsonに保存。APIキー含めすべてGUIで完結) */
 export interface UserSettings {
   openaiApiKey: string
-  deepgramApiKey: string
   /** auto: キーがあればopenai、なければsay(ローカル) */
   ttsProvider: 'auto' | 'openai' | 'say'
   /** 録音操作の登録キー(要 入力監視権限)。⌥Spaceトグルは常に併用可 */
@@ -100,7 +99,6 @@ export interface UserSettings {
 
 export const DEFAULT_SETTINGS: UserSettings = {
   openaiApiKey: '',
-  deepgramApiKey: '',
   ttsProvider: 'auto',
   pttKey: 'fn',
   mixOriginalGain: 0.25,
@@ -120,9 +118,8 @@ export type SettingsPatch = Partial<UserSettings>
  * rendererへ返す設定ビュー。APIキーの実値はmainプロセスから出さない
  * (不変条件「APIキーはmainプロセスのみ」)。存在有無だけをフラグで伝える
  */
-export type SafeSettings = Omit<UserSettings, 'openaiApiKey' | 'deepgramApiKey'> & {
+export type SafeSettings = Omit<UserSettings, 'openaiApiKey'> & {
   hasOpenaiKey: boolean
-  hasDeepgramKey: boolean
 }
 
 /** リアルタイム議事録(発言ログ下のペインに表示、数秒ごとに更新) */
@@ -152,7 +149,7 @@ export interface InkdownStatus {
 /** main→renderer のパイプライン状態通知 */
 export interface AppStatus {
   listening: boolean
-  sttEngine: string // 例: "local-whisper (large-v3-turbo)" | "deepgram flux"
+  sttEngine: string // 例: "local whisper.cpp (large-v3-turbo, Metal)"
   sttReady: boolean
   translatorReady: boolean // LLM(OpenAI/ローカル)が利用可能か
   copilotReady: boolean

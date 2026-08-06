@@ -22,7 +22,7 @@ export function SettingsModal({
 }): React.JSX.Element {
   const [s, setS] = useState<SafeSettings | null>(null)
   const [patch, setPatch] = useState<SettingsPatch>({})
-  const [keyDrafts, setKeyDrafts] = useState({ openaiApiKey: '', deepgramApiKey: '' })
+  const [openaiKeyDraft, setOpenaiKeyDraft] = useState('')
   const [glossaryText, setGlossaryText] = useState('')
   const [saved, setSaved] = useState(false)
   const [inkdown, setInkdown] = useState<InkdownStatus | null>(null)
@@ -49,43 +49,18 @@ export function SettingsModal({
 
   const save = async (): Promise<void> => {
     const keyPatch: SettingsPatch = {}
-    if (keyDrafts.openaiApiKey.trim()) keyPatch.openaiApiKey = keyDrafts.openaiApiKey.trim()
-    if (keyDrafts.deepgramApiKey.trim()) keyPatch.deepgramApiKey = keyDrafts.deepgramApiKey.trim()
+    if (openaiKeyDraft.trim()) keyPatch.openaiApiKey = openaiKeyDraft.trim()
     const result = await window.cockpit?.saveSettings({ ...patch, ...keyPatch })
     if (result) {
       setS(result)
       onSaved?.(result)
     }
     setPatch({})
-    setKeyDrafts({ openaiApiKey: '', deepgramApiKey: '' })
+    setOpenaiKeyDraft('')
     setSaved(true)
   }
 
   if (!s) return <div className="modal-backdrop" onClick={onClose} />
-
-  const keyField = (
-    label: string,
-    key: 'openaiApiKey' | 'deepgramApiKey',
-    configured: boolean,
-    hint?: string
-  ): React.JSX.Element => (
-    <label className="settings-row">
-      <span>
-        {label}
-        {hint && <small>{hint}</small>}
-      </span>
-      <input
-        type="password"
-        value={keyDrafts[key]}
-        placeholder={configured ? '設定済み(変更する場合のみ入力)' : '未設定'}
-        autoComplete="off"
-        onChange={(e) => {
-          setKeyDrafts((prev) => ({ ...prev, [key]: e.target.value }))
-          setSaved(false)
-        }}
-      />
-    </label>
-  )
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -93,13 +68,22 @@ export function SettingsModal({
         <h3>設定</h3>
 
         <h4>APIキー</h4>
-        {keyField(
-          'OpenAI',
-          'openaiApiKey',
-          s.hasOpenaiKey,
-          'リアルタイム通訳と高品質翻訳に使用。未設定ならローカルLLM(Ollama)へ自動フォールバック'
-        )}
-        {keyField('Deepgram', 'deepgramApiKey', s.hasDeepgramKey, '任意: クラウドSTTに切り替える場合')}
+        <label className="settings-row">
+          <span>
+            OpenAI
+            <small>リアルタイム通訳と高品質翻訳に使用。未設定ならローカルLLM(Ollama)へ自動フォールバック</small>
+          </span>
+          <input
+            type="password"
+            value={openaiKeyDraft}
+            placeholder={s.hasOpenaiKey ? '設定済み(変更する場合のみ入力)' : '未設定'}
+            autoComplete="off"
+            onChange={(e) => {
+              setOpenaiKeyDraft(e.target.value)
+              setSaved(false)
+            }}
+          />
+        </label>
 
         <h4>会議ブリーフ</h4>
         <label className="settings-row">

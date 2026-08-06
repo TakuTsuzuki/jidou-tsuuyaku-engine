@@ -1,7 +1,8 @@
 import OpenAI from 'openai'
+import { config } from '../../config'
 import type { TtsOptions, TtsProvider } from './TtsProvider'
 
-/** OpenAI TTS(gpt-4o-mini-tts)。キー設定時の既定 */
+/** OpenAI TTS。キー設定時の既定(モデル・声は config.tts.openai に集約) */
 export class OpenAiTts implements TtsProvider {
   readonly name = 'openai'
   private client: OpenAI
@@ -15,8 +16,8 @@ export class OpenAiTts implements TtsProvider {
     this.aborter = new AbortController()
     const res = await this.client.audio.speech.create(
       {
-        model: 'gpt-4o-mini-tts',
-        voice: (opts?.voiceId as 'alloy') || 'alloy',
+        model: config.tts.openai.model,
+        voice: opts?.voiceId ?? config.tts.openai.voice,
         input: text,
         response_format: 'wav'
       },

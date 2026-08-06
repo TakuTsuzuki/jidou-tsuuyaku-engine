@@ -2,8 +2,11 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { normalizeLang } from '@shared/langs'
 import { isNoiseText } from '@shared/segmentMerge'
+import { rmsInt16 } from '@shared/pcm'
+import { pcm16ToWav } from '@shared/wav'
 import type { SttEvent, SttProvider, SttSession, SttSessionOptions } from './SttProvider'
 
+/** パラメータは config.localWhisper に集約(不変条件「ハードコード禁止」)。 */
 export interface LocalWhisperOptions {
   serverBin: string // whisper-server(arm64+Metalビルド)のパス
   modelPath: string // ggml-large-v3-turbo.bin
@@ -17,15 +20,8 @@ export interface LocalWhisperOptions {
   maxUtteranceSec: number
   /** これ未満の発話バッファはfinal推論せず破棄 */
   minUtteranceSec: number
-}
-
-const DEFAULTS: Omit<LocalWhisperOptions, 'serverBin' | 'modelPath'> = {
-  port: 8178,
-  threads: 8,
-  endpointSilenceMs: 700,
-  partialIntervalMs: 400,
-  maxUtteranceSec: 25,
-  minUtteranceSec: 0.4
+  /** 発話検出のRMS閾値(int16スケール) */
+  speechRmsThreshold: number
 }
 
 /**
@@ -41,8 +37,8 @@ export class LocalWhisperStt implements SttProvider {
   readonly name = 'local-whisper'
   private opts: LocalWhisperOptions
 
-  constructor(opts: Partial<LocalWhisperOptions> & Pick<LocalWhisperOptions, 'serverBin' | 'modelPath'>) {
-    this.opts = { ...DEFAULTS, ...opts }
+  constructor(opts: LocalWhisperOptions) {
+    this.opts = { ...opts }
   }
 
   async start(sessionOpts: SttSessionOptions): Promise<SttSession> {
@@ -120,8 +116,8 @@ class LocalWhisperSession implements SttSession {
     const frameMs = (samples.length / this.session.sampleRate) * 1000
     this.clockMs += frameMs
 
-    const rms = rmsOf(samples)
-    const isSpeech = rms > SPEECH_RMS_THRESHOLD
+    const rms = rmsInt16(samples)
+    const isSpeech = rms > this.opts.speechRmsThreshold
 
     if (isSpeech) {
       if (!this.inSpeech) {
@@ -253,15 +249,6 @@ class LocalWhisperSession implements SttSession {
   }
 }
 
-/** 発話検出のRMS閾値(int16スケール)。会議音声はレベルが安定しているため固定値で開始 */
-const SPEECH_RMS_THRESHOLD = 500
-
-function rmsOf(samples: Int16Array): number {
-  let sum = 0
-  for (let i = 0; i < samples.length; i++) sum += samples[i] * samples[i]
-  return Math.sqrt(sum / samples.length)
-}
-
 function concat(chunks: Int16Array[], total: number): Int16Array {
   const out = new Int16Array(total)
   let o = 0
@@ -270,30 +257,6 @@ function concat(chunks: Int16Array[], total: number): Int16Array {
     o += c.length
   }
   return out
-}
-
-function pcm16ToWav(pcm: Int16Array, sampleRate: number): Uint8Array {
-  const dataSize = pcm.length * 2
-  const buf = new ArrayBuffer(44 + dataSize)
-  const v = new DataView(buf)
-  const writeStr = (off: number, s: string): void => {
-    for (let i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i))
-  }
-  writeStr(0, 'RIFF')
-  v.setUint32(4, 36 + dataSize, true)
-  writeStr(8, 'WAVE')
-  writeStr(12, 'fmt ')
-  v.setUint32(16, 16, true)
-  v.setUint16(20, 1, true) // PCM
-  v.setUint16(22, 1, true) // mono
-  v.setUint32(24, sampleRate, true)
-  v.setUint32(28, sampleRate * 2, true)
-  v.setUint16(32, 2, true)
-  v.setUint16(34, 16, true)
-  writeStr(36, 'data')
-  v.setUint32(40, dataSize, true)
-  new Int16Array(buf, 44).set(pcm)
-  return new Uint8Array(buf)
 }
 
 async function isPortAlive(port: number): Promise<boolean> {

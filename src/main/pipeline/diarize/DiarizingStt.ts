@@ -3,6 +3,7 @@ import { assign, emptyClusterState, type ClusterState, type SpeakerLabel } from 
 import { EmbedClient } from './embedClient'
 import { PcmRingBuffer } from './ringBuffer'
 
+/** 閾値は config.diarize に集約(不変条件「ハードコード禁止」)。 */
 export interface DiarizingSttOptions {
   modelPath: string
   helper: string
@@ -13,6 +14,10 @@ export interface DiarizingSttOptions {
   margin: number
   emaAlpha: number
   embedTimeoutMs: number
+  /** centroid更新可否の音質判定(int16スケールRMS/clipping率) */
+  voicedFrameRms: number
+  minWindowRms: number
+  maxClippingRatio: number
 }
 
 /** R16/S10: 既存STTのfinalだけへローカル話者ラベルを付けるprovider wrapper。 */
@@ -91,7 +96,7 @@ export class DiarizingStt implements SttProvider {
     sampleRate: number
   ): Promise<{ label: SpeakerLabel; state: ClusterState }> {
     const pcm = ring.slice(event.startMs, event.endMs ?? event.startMs, this.config.marginMs)
-    const quality = trimAndMeasure(pcm, sampleRate, this.config.minVoicedMs)
+    const quality = trimAndMeasure(pcm, sampleRate, this.config)
     if (!quality.highQuality) {
       return { label: state.lastLabel ?? 'S?', state }
     }
@@ -113,12 +118,13 @@ interface QualityResult {
 }
 
 const FRAME_MS = 20
-const VOICED_FRAME_RMS = 500
-const MIN_WINDOW_RMS = 250
-const MAX_CLIPPING_RATIO = 0.02
 
 /** 無音の前後だけをtrimし、有声長・RMS・clipping率でcentroid更新可否を決める。 */
-function trimAndMeasure(pcm: Buffer, sampleRate: number, minVoicedMs: number): QualityResult {
+function trimAndMeasure(
+  pcm: Buffer,
+  sampleRate: number,
+  thresholds: Pick<DiarizingSttOptions, 'minVoicedMs' | 'voicedFrameRms' | 'minWindowRms' | 'maxClippingRatio'>
+): QualityResult {
   const sampleCount = Math.floor(pcm.byteLength / 2)
   const frameSamples = Math.max(1, Math.round((sampleRate * FRAME_MS) / 1000))
   let firstVoiced = -1
@@ -133,7 +139,7 @@ function trimAndMeasure(pcm: Buffer, sampleRate: number, minVoicedMs: number): Q
       sum += value * value
     }
     const rms = Math.sqrt(sum / (end - start))
-    if (rms < VOICED_FRAME_RMS) continue
+    if (rms < thresholds.voicedFrameRms) continue
     if (firstVoiced < 0) firstVoiced = start
     lastVoicedEnd = end
     voicedSamples += end - start
@@ -157,7 +163,9 @@ function trimAndMeasure(pcm: Buffer, sampleRate: number, minVoicedMs: number): Q
   return {
     pcm: trimmed,
     highQuality:
-      voicedMs >= minVoicedMs && rms >= MIN_WINDOW_RMS && clipped / trimmedSamples <= MAX_CLIPPING_RATIO
+      voicedMs >= thresholds.minVoicedMs &&
+      rms >= thresholds.minWindowRms &&
+      clipped / trimmedSamples <= thresholds.maxClippingRatio
   }
 }
 

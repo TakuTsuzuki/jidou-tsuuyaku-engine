@@ -1,10 +1,7 @@
 // S6-10 / R18: 会議音声の録音保存(docs/SPECS.md)
 import { describe, expect, it } from 'vitest'
-import {
-  buildWavHeader,
-  selectPrunable,
-  shouldPatchHeader
-} from '../src/main/pipeline/capture/recorder'
+import { buildWavHeader } from '@shared/wav'
+import { selectPrunable, shouldPatchHeader } from '../src/main/pipeline/capture/recorder'
 
 describe('S6-10 shouldPatchHeader: WAVヘッダを5秒ごとに更新', () => {
   it('5秒未満では更新せず、境界を含む5秒以上で更新する', () => {

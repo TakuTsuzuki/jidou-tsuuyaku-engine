@@ -1,15 +1,11 @@
 import { join } from 'node:path'
-import {
-  SPEAK_MIX_AEC,
-  SPEAK_MIX_ORIGINAL_VOICE_GAIN,
-  SPEAK_REALTIME_PREROLL_MS
-} from '@shared/micRouting'
+import { PCM_SAMPLE_RATE } from '@shared/pcm'
 import { appRoot } from './paths'
 
 const projectRoot = appRoot
 
 /**
- * モデル/プロバイダ選択の単一の集約点。
+ * モデル/プロバイダ選択・閾値の単一の集約点(不変条件「ハードコード禁止」)。
  * 根拠は docs/ARCHITECTURE.md §5(2026-08時点の選定)。
  *
  * この端末(Apple M5 Max / 128GB)ではSTTをローカルwhisper.cpp(Metal)で完結させる。
@@ -20,7 +16,20 @@ export const config = {
   localWhisper: {
     serverBin: join(projectRoot, 'vendor/whisper.cpp/build/bin/whisper-server'),
     modelPath: join(projectRoot, 'data/models/ggml-large-v3-turbo.bin'),
-    threads: 8
+    /** UI表示用のエンジン名(modelPath変更時はここも合わせる) */
+    label: 'local whisper.cpp (large-v3-turbo, Metal)',
+    threads: 8,
+    port: 8178,
+    /** 無音がこのms続いたら発話確定 */
+    endpointSilenceMs: 700,
+    /** partial推論の最短間隔ms(前回の推論完了後に次をスケジュール) */
+    partialIntervalMs: 400,
+    /** 1発話バッファの上限秒(超えたら強制final) */
+    maxUtteranceSec: 25,
+    /** S1-7: これ未満の有声長の発話窓は効果音・衝撃音として推論前に破棄する */
+    minUtteranceSec: 0.4,
+    /** 発話検出のRMS閾値(int16スケール)。会議音声はレベルが安定しているため固定値 */
+    speechRmsThreshold: 500
   },
   diarize: {
     enabled: true,
@@ -35,7 +44,11 @@ export const config = {
     similarThreshold: 0.55,
     margin: 0.1,
     emaAlpha: 0.2,
-    embedTimeoutMs: 800
+    embedTimeoutMs: 800,
+    /** centroid更新可否の音質判定(int16スケールRMS/clipping率) */
+    voicedFrameRms: 500,
+    minWindowRms: 250,
+    maxClippingRatio: 0.02
     // 既知制約: 音色が酷似した話者(同一TTSエンジンの同性voice等)は同一ラベルになり得る。
     // 実人間の声では同一/異話者の分離幅がより大きい。
   },
@@ -44,26 +57,39 @@ export const config = {
     enabled: true,
     maxTotalBytes: 1024 * 1024 * 1024, // 1GB
     chunkMs: 10 * 60_000,
-    sampleRate: 16000
+    sampleRate: PCM_SAMPLE_RATE
   },
   listen: {
     stt: {
-      provider: 'local-whisper' as 'local-whisper' | 'deepgram',
-      /** deepgram選択時のモデル(fluxはEN専用。日中会議はlocal-whisperを使うこと) */
-      model: 'flux-general-en',
-      sampleRate: 16000,
-      /** S1-7: これ未満の発話窓は効果音・衝撃音として推論前に破棄する */
-      minUtteranceSec: 0.4
+      sampleRate: PCM_SAMPLE_RATE
+      // STTエンジンはローカルwhisper固定(旧deepgramレーンは未配線のまま陳腐化したため削除。
+      // 復元はgit履歴のsrc/main/pipeline/stt/deepgram.ts参照)
       // 会議言語/自分の言語はUIの言語選択(ListenOptions)で指定する
     },
     translator: {
-      provider: 'openai' as 'openai' | 'anthropic',
-      model: 'gpt-5.6-terra',
-      /** 訳質を優先したいときの上位モデル */
-      qualityModel: 'gpt-5.6-sol'
+      model: 'gpt-5.6-terra'
+    }
+  },
+  /** R13: 過去会議プロファイルの注入上限(Listen翻訳文脈・Realtime通訳文脈で共用) */
+  profile: {
+    promptMaxTokens: 300
+  },
+  /** TTS(逐次通訳ローカルレーンとSpeakバー直接発話) */
+  tts: {
+    openai: {
+      model: 'gpt-4o-mini-tts',
+      voice: 'alloy'
     }
   },
   speak: {
+    /** R10: フェーズごとの最大滞留時間(ウォッチドッグ)。speakingは既知TTS尺+余裕が優先 */
+    phaseTimeoutMs: {
+      recording: 120_000,
+      translating: 30_000,
+      speaking: 30_000
+    },
+    /** speakingで既知のTTS尺に加える再生余裕 */
+    speakingGraceMs: 5_000,
     /** S8-11: 同時通訳の短い無音をスプライスし、発話単位をまとめる。 */
     live: {
       releaseSilenceMs: 1200,
@@ -71,19 +97,12 @@ export const config = {
       peakRatio: 0.3,
       bypassAfterMs: 8000
     },
-    /** S8-7/R19: 同時通訳の原声ミックス。AI音声はgain 1.0。 */
-    mix: {
-      originalVoiceGain: SPEAK_MIX_ORIGINAL_VOICE_GAIN,
-      aec: SPEAK_MIX_AEC
-    },
     /** S8: 音声→音声のリアルタイム通訳(OpenAIキー設定時の既定レーン。EpiAgent参照) */
     realtime: {
       url: 'wss://api.openai.com/v1/realtime/translations',
       model: 'gpt-realtime-translate',
       /** R14: Realtime通訳へ注入する圧縮文脈の推定トークン上限 */
       contextMaxTokens: 600,
-      /** 出力リングバッファの初回プリロール(ms)。開始後のアンダーランでは再適用しない */
-      prerollMs: SPEAK_REALTIME_PREROLL_MS,
       /** 終了タップ後の残出力ドレイン: イベント途絶判定と上限 */
       drainSilenceMs: 800,
       drainMaxMs: 5000,
@@ -92,7 +111,6 @@ export const config = {
     }
   },
   copilot: {
-    provider: 'openai' as 'openai' | 'anthropic',
     model: 'gpt-5.6-sol',
     debounceMs: 3000
   },

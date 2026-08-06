@@ -22,6 +22,8 @@ interface DebugState {
     rtAudioBytes: number
     rendererChunksOut: number
     workletPushed: number
+    underruns: number
+    rebuffers: number
   }
   segments: TranscriptSegment[]
 }
@@ -197,7 +199,7 @@ async function main(): Promise<void> {
     check: 'V8',
     outcome: v8Passed ? '✅' : '❌',
     detail: v8Passed
-      ? `live, rtAudioBytes=${audioReceived.rtAudioBytes}, flow(mic=${flow?.micFramesIn}/gate=${flow?.gateFramesOut}/out=${flow?.rendererChunksOut}/worklet=${flow?.workletPushed}), me/ja: ${oneLine(v8Segment.text)}`
+      ? `live, rtAudioBytes=${audioReceived.rtAudioBytes}, flow(mic=${flow?.micFramesIn}/gate=${flow?.gateFramesOut}/out=${flow?.rendererChunksOut}/worklet=${flow?.workletPushed}/underrun=${flow?.underruns}/rebuf=${flow?.rebuffers}), me/ja: ${oneLine(v8Segment.text)}`
       : `live=${!!liveStarted}, rtAudioBytes=${audioReceived?.rtAudioBytes ?? beforeV8.rtAudioBytes}, flowOk=${flowOk}, me final=${!!v8Segment}`
   })
   results.push({

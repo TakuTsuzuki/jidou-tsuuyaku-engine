@@ -27,6 +27,7 @@ import {
   setMixGains,
   detachMicMix,
   endSpeakStream,
+  getWorkletAudioStats,
   getWorkletPushedCount,
   pushSpeakChunk,
   setSpeakStreamCallbacks
@@ -68,10 +69,10 @@ export function App(): React.JSX.Element {
       onDrained: () => void window.cockpit?.speakPlaybackDone()
     })
     // S14: 再生投入カウンタをmainのFlowMonitorへ定期報告する
-    const flowTimer = setInterval(
-      () => window.cockpit?.reportAudioFlow(getWorkletPushedCount()),
-      2000
-    )
+    const flowTimer = setInterval(() => {
+      const stats = getWorkletAudioStats()
+      window.cockpit?.reportAudioFlow(getWorkletPushedCount(), stats.underruns, stats.rebuffers)
+    }, 2000)
     return () => {
       clearInterval(flowTimer)
       setSpeakStreamCallbacks({})

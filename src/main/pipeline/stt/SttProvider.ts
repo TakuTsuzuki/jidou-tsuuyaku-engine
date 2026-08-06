@@ -24,7 +24,7 @@ export interface SttSession {
   close(): Promise<void>
 }
 
-/** ストリーミングSTTの共通インターフェース(実装: deepgram / assemblyai / openai-realtime) */
+/** ストリーミングSTTの共通インターフェース(実装: localWhisper。DiarizingSttがラップする) */
 export interface SttProvider {
   readonly name: string
   start(opts: SttSessionOptions): Promise<SttSession>

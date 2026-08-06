@@ -48,11 +48,6 @@ export function mergeText(prevText: string, nextText: string, lang: string): str
   return lang === 'ja' || lang === 'zh' ? `${prev}${next}` : `${prev} ${next}`
 }
 
-/** 翻訳を打ち切ってよい確定単位か: 文末記号で終わるかを判定 */
-export function isSentenceEnd(text: string): boolean {
-  return /[.!?。．！？…][.!?。．！？…]*[」』】”"')）\]】]*$/u.test(text.trim())
-}
-
 /** meの二重記録ガード(R17) */
 export function isEchoOfRemote(meText: string, recentRemoteTexts: string[]): boolean {
   const me = normalizeForComparison(meText)

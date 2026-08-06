@@ -6,6 +6,8 @@
 
 import { closeSync, mkdirSync, openSync, readdirSync, statSync, unlinkSync, writeSync } from 'node:fs'
 import { join } from 'node:path'
+import { buildWavHeader, WAV_HEADER_BYTES } from '@shared/wav'
+import { meetingStamp, pad2 } from '@shared/stamp'
 
 export interface RecorderOptions {
   maxTotalBytes: number
@@ -18,25 +20,6 @@ const HEADER_PATCH_INTERVAL_MS = 5_000
 /** S6-10: 前回更新から5秒以上ならクラッシュ耐性用ヘッダ更新を行う。 */
 export function shouldPatchHeader(lastMs: number, nowMs: number): boolean {
   return nowMs - lastMs >= HEADER_PATCH_INTERVAL_MS
-}
-
-/** 44バイトのWAVヘッダ(PCM16 mono)。dataBytesは後からpatchWavSizesで確定できる */
-export function buildWavHeader(dataBytes: number, sampleRate: number): Buffer {
-  const b = Buffer.alloc(44)
-  b.write('RIFF', 0)
-  b.writeUInt32LE(36 + dataBytes, 4)
-  b.write('WAVE', 8)
-  b.write('fmt ', 12)
-  b.writeUInt32LE(16, 16)
-  b.writeUInt16LE(1, 20) // PCM
-  b.writeUInt16LE(1, 22) // mono
-  b.writeUInt32LE(sampleRate, 24)
-  b.writeUInt32LE(sampleRate * 2, 28) // byte rate
-  b.writeUInt16LE(2, 32) // block align
-  b.writeUInt16LE(16, 34)
-  b.write('data', 36)
-  b.writeUInt32LE(dataBytes, 40)
-  return b
 }
 
 export interface PrunableFile {
@@ -99,12 +82,9 @@ export class MeetingRecorder {
 
   private rotate(nowMs: number): void {
     this.finalizeChunk()
-    const now = new Date()
-    const pad = (n: number): string => String(n).padStart(2, '0')
     this.chunkSequence++
-    const fallbackPrefix = `meeting-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
-    const prefix = this.basenamePrefix ?? fallbackPrefix
-    const part = this.chunkSequence === 1 ? '' : `-part${pad(this.chunkSequence)}`
+    const prefix = this.basenamePrefix ?? meetingStamp(new Date())
+    const part = this.chunkSequence === 1 ? '' : `-part${pad2(this.chunkSequence)}`
     const name = `${prefix}${part}.wav`
     this.currentPath = join(this.dir, name)
     this.fd = openSync(this.currentPath, 'w')
@@ -128,7 +108,7 @@ export class MeetingRecorder {
   private patchHeader(): void {
     if (this.fd === null) return
     const header = buildWavHeader(this.dataBytes, this.opts.sampleRate)
-    writeSync(this.fd, header, 0, 44, 0)
+    writeSync(this.fd, header, 0, WAV_HEADER_BYTES, 0)
   }
 
   private closeQuietly(): void {

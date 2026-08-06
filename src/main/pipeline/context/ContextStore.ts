@@ -1,4 +1,5 @@
 import type { MeetingBrief, TranscriptSegment } from '@shared/types'
+import { estimateTokens } from '../profile/tokens'
 
 /** JA→EN 採用ペア(スタイル学習データ。編集後の文を正とする) */
 export interface StylePair {
@@ -78,7 +79,7 @@ export class ContextStore {
       else sections.push({ title, lines: [line] })
 
       const candidate = this.renderSections(sections)
-      if (this.estimateTokens(candidate) <= maxTokens) return
+      if (estimateTokens(candidate) <= maxTokens) return
 
       if (existing) existing.lines.pop()
       else sections.pop()
@@ -101,17 +102,6 @@ export class ContextStore {
 
   private renderSections(sections: Array<{ title: string; lines: string[] }>): string {
     return sections.map((section) => `${section.title}\n${section.lines.join('\n')}`).join('\n\n')
-  }
-
-  /** ASCIIは約4文字、非ASCIIは約1.5文字を1 tokenとして保守的に切り上げる。 */
-  private estimateTokens(text: string): number {
-    let ascii = 0
-    let nonAscii = 0
-    for (const char of text) {
-      if (char.codePointAt(0)! <= 0x7f) ascii += 1
-      else nonAscii += 1
-    }
-    return Math.ceil(ascii / 4 + nonAscii / 1.5)
   }
 
   /** Rewriterのfew-shotに注入するスタイル例(新しい・編集済み優先) */

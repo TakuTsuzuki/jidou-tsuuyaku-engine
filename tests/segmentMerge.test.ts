@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
   isEchoOfRemote,
-  isSentenceEnd,
   mergeText,
   shouldMerge,
   type MergeableSegment
@@ -55,15 +54,3 @@ describe('R17 isEchoOfRemote: meの二重記録ガード', () => {
   })
 })
 
-describe('R17 isSentenceEnd: 文末記号の判定', () => {
-  it('日英の文末記号と省略記号を検出する', () => {
-    expect(isSentenceEnd('了解しました。')).toBe(true)
-    expect(isSentenceEnd('Sounds good!')).toBe(true)
-    expect(isSentenceEnd('Really?')).toBe(true)
-    expect(isSentenceEnd('なるほど…')).toBe(true)
-  })
-
-  it('文末記号がない断片はfalse', () => {
-    expect(isSentenceEnd('それでは次の')).toBe(false)
-  })
-})

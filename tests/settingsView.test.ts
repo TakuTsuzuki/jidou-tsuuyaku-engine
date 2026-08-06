@@ -4,16 +4,10 @@ import { toSafeSettings } from '../src/main/settings'
 
 describe('S2-9: SafeSettings(APIキーはmainプロセスのみ)', () => {
   it('APIキーの実値を含まず、設定済みフラグだけを返す', () => {
-    const safe = toSafeSettings({
-      ...DEFAULT_SETTINGS,
-      openaiApiKey: 'sk-secret',
-      deepgramApiKey: ''
-    })
+    const safe = toSafeSettings({ ...DEFAULT_SETTINGS, openaiApiKey: 'sk-secret' })
 
     expect(safe).not.toHaveProperty('openaiApiKey')
-    expect(safe).not.toHaveProperty('deepgramApiKey')
     expect(safe.hasOpenaiKey).toBe(true)
-    expect(safe.hasDeepgramKey).toBe(false)
     expect(JSON.stringify(safe)).not.toContain('sk-secret')
   })
 

@@ -5,7 +5,9 @@
 
 import {
   SPEAK_MIX_AEC,
-  SPEAK_REALTIME_PREROLL_MS
+  SPEAK_REALTIME_PREROLL_MS,
+  SPEAK_REALTIME_REPREROLL_MS,
+  SPEAK_REBUFFER_AFTER_MS
 } from '@shared/micRouting'
 import { findBlackhole16 } from './playback'
 
@@ -76,12 +78,21 @@ export class PcmStreamRing {
   private writeIndex = 0
   private size = 0
   private hasStarted: boolean
+  /** S8-4改3: 現在待機中のプリロール量(初回=prerollSamples、フレーズ間=rePrerollSamples) */
+  private currentPreroll: number
+  private emptyRunSamples = 0
+  /** 再プリロールに至らなかった短い欠落(=フレーズ途中のアンダーラン)回数 */
+  underruns = 0
+  /** フレーズ終端とみなして再プリロール待機へ入った回数 */
+  rebuffers = 0
 
   constructor(
     readonly capacitySamples: number,
     readonly prerollSamples: number,
     readonly inputRate = INPUT_SAMPLE_RATE,
-    readonly outputRate = inputRate
+    readonly outputRate = inputRate,
+    readonly rePrerollSamples = prerollSamples,
+    readonly rebufferAfterSamples = Number.POSITIVE_INFINITY
   ) {
     if (!Number.isInteger(capacitySamples) || capacitySamples <= 0) {
       throw new RangeError('capacitySamples must be a positive integer')
@@ -98,6 +109,7 @@ export class PcmStreamRing {
     }
     this.samples = new Float32Array(capacitySamples)
     this.hasStarted = prerollSamples === 0
+    this.currentPreroll = prerollSamples
   }
 
   get bufferedSamples(): number {
@@ -127,8 +139,9 @@ export class PcmStreamRing {
     }
     const output = new Float32Array(frameCount)
     if (!this.hasStarted) {
-      if (this.size < this.prerollSamples) return output
+      if (this.size < this.currentPreroll) return output
       this.hasStarted = true
+      this.emptyRunSamples = 0
     }
     const readable = Math.min(frameCount, this.size)
     for (let i = 0; i < readable; i++) {
@@ -136,6 +149,21 @@ export class PcmStreamRing {
       this.readIndex = (this.readIndex + 1) % this.capacitySamples
     }
     this.size -= readable
+    // S8-4改3: フレーズ再生中の欠落を観測する。短い欠落=アンダーラン(計数のみ)、
+    // 一定以上続いたらフレーズ終端とみなし、次フレーズは再プリロールしてから出す
+    if (readable > 0 && this.emptyRunSamples > 0) {
+      this.underruns += 1
+      this.emptyRunSamples = 0
+    }
+    if (readable < frameCount) {
+      this.emptyRunSamples += frameCount - readable
+      if (this.emptyRunSamples >= this.rebufferAfterSamples) {
+        this.hasStarted = false
+        this.currentPreroll = this.rePrerollSamples
+        this.rebuffers += 1
+        this.emptyRunSamples = 0
+      }
+    }
     return output
   }
 }
@@ -161,6 +189,15 @@ interface StreamPlayer {
 
 /** S14: workletへ投入したチャンク数の累計(FlowMonitorのrenderer報告用) */
 let workletPushedCount = 0
+let workletUnderruns = 0
+let workletRebuffers = 0
+let baseUnderruns = 0
+let baseRebuffers = 0
+
+/** S8-4改3: フレーズ途中の欠落(underruns)と再プリロール回数(rebuffers)の累計 */
+export function getWorkletAudioStats(): { underruns: number; rebuffers: number } {
+  return { underruns: workletUnderruns, rebuffers: workletRebuffers }
+}
 
 export function getWorkletPushedCount(): number {
   return workletPushedCount
@@ -226,7 +263,9 @@ async function createPlayer(): Promise<StreamPlayer> {
       processorOptions: {
         inputRate: INPUT_SAMPLE_RATE,
         capacitySamples: Math.round(outputRate * RING_CAPACITY_SECONDS),
-        prerollSamples: Math.round((outputRate * SPEAK_REALTIME_PREROLL_MS) / 1000)
+        prerollSamples: Math.round((outputRate * SPEAK_REALTIME_PREROLL_MS) / 1000),
+        rePrerollSamples: Math.round((outputRate * SPEAK_REALTIME_REPREROLL_MS) / 1000),
+        rebufferAfterSamples: Math.round((outputRate * SPEAK_REBUFFER_AFTER_MS) / 1000)
       }
     })
     const aiGain = context.createGain()
@@ -246,8 +285,18 @@ async function createPlayer(): Promise<StreamPlayer> {
       receivedAudio: false,
       micMix: null
     }
-    node.port.onmessage = (event: MessageEvent<{ type?: string }>) => {
+    node.port.onmessage = (
+      event: MessageEvent<{ type?: string; underruns?: number; rebuffers?: number }>
+    ) => {
+      if (event.data?.type === 'stats') {
+        // S8-4改3/S14: 途切れの機械検知用カウンタ(セッション跨ぎの累計)
+        workletUnderruns = baseUnderruns + (event.data.underruns ?? 0)
+        workletRebuffers = baseRebuffers + (event.data.rebuffers ?? 0)
+        return
+      }
       if (event.data?.type !== 'drained') return
+      baseUnderruns = workletUnderruns
+      baseRebuffers = workletRebuffers
       if (player === current) player = null
       const notify = current.notifyOnDrained
       closePlayer(current)

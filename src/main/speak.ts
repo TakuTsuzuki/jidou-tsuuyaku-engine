@@ -20,14 +20,13 @@ import type { ContextStore } from './pipeline/context/ContextStore'
 import { loadSettings } from './settings'
 import { SilenceGate } from '@shared/silenceGate'
 import { FlowMonitor, type FlowIssue } from '@shared/flowMonitor'
+import { PCM_FRAME_BYTES, PCM_FRAME_MS, toArrayBuffer } from '@shared/pcm'
+import { PTT_DOUBLE_TAP_MS, PTT_HOLD_MS } from '@shared/ptt'
+import { wavDurationMs } from '@shared/wav'
 
-export const SPEAK_PHASE_TIMEOUT_MS = {
-  recording: 120_000,
-  translating: 30_000,
-  speaking: 30_000
-} as const
+export const SPEAK_PHASE_TIMEOUT_MS = config.speak.phaseTimeoutMs
 
-/** R10: フェーズごとの最大滞留時間。既知のTTS尺には再生余裕5秒を加える。 */
+/** R10: フェーズごとの最大滞留時間。既知のTTS尺には再生余裕(speakingGraceMs)を加える。 */
 export function phaseTimeoutMs(
   phase: SpeakState['phase'],
   ttsDurationMs?: number
@@ -36,7 +35,10 @@ export function phaseTimeoutMs(
   if (phase !== 'speaking' || ttsDurationMs === undefined || !Number.isFinite(ttsDurationMs)) {
     return SPEAK_PHASE_TIMEOUT_MS[phase]
   }
-  return Math.min(SPEAK_PHASE_TIMEOUT_MS.speaking, Math.max(0, ttsDurationMs) + 5_000)
+  return Math.min(
+    SPEAK_PHASE_TIMEOUT_MS.speaking,
+    Math.max(0, ttsDurationMs) + config.speak.speakingGraceMs
+  )
 }
 
 /**
@@ -84,6 +86,8 @@ export class SpeakController {
   private flowGateFramesOut = 0
   private flowRendererChunksOut = 0
   private flowWorkletPushed = 0
+  private flowUnderruns = 0
+  private flowRebuffers = 0
   private liveGateForcedOpen = false
   /** S9-5: Realtimeから受信した翻訳音声の累計バイト数。 */
   public rtAudioBytes = 0
@@ -147,7 +151,7 @@ export class SpeakController {
       if (this.holdMode) {
         // 長押し録音: 離した時点で確定
         this.commitRecording()
-      } else if (heldMs < 350) {
+      } else if (heldMs < PTT_HOLD_MS) {
         // トグル録音中のワンタップ: 停止→翻訳→再生
         this.commitRecording()
       }
@@ -158,12 +162,12 @@ export class SpeakController {
       return
     }
     // idle
-    if (heldMs >= 350) {
+    if (heldMs >= PTT_HOLD_MS) {
       // 長押し開始検出が理想だが、まずは「押している間」をholdMode扱いで開始
       // (downイベント時に開始するとタップと区別できないため、次回downで開始する)
       return
     }
-    const isDoubleTap = now - this.lastTapAt < 400
+    const isDoubleTap = now - this.lastTapAt < PTT_DOUBLE_TAP_MS
     this.lastTapAt = now
     if (isDoubleTap) {
       this.holdMode = false
@@ -217,17 +221,12 @@ export class SpeakController {
       return
     }
     try {
-      const provider = new LocalWhisperStt({
-        serverBin: config.localWhisper.serverBin,
-        modelPath: config.localWhisper.modelPath,
-        threads: config.localWhisper.threads,
-        minUtteranceSec: config.listen.stt.minUtteranceSec
-      })
+      const provider = new LocalWhisperStt(config.localWhisper)
       const stt = await provider.start({
         // S4-5: 言語は自動判定にし、自分の言語以外(=混入した相手の声)を検出言語で弾く。
         // myLangを強制すると相手の声が自言語へ幻覚変換されてゲートを通ってしまう
         language: 'auto',
-        sampleRate: 16000,
+        sampleRate: config.listen.stt.sampleRate,
         onEvent: (e) => {
           if (this.state.phase !== 'recording') return
           const accept = acceptInterpreterUtterance(e.lang, this.getLangs().myLang)
@@ -457,7 +456,7 @@ export class SpeakController {
   private buildInterpreterContext(): string {
     let profile = ''
     try {
-      profile = profilePromptSection(loadProfile(app.getPath('userData')), 300)
+      profile = profilePromptSection(loadProfile(app.getPath('userData')), config.profile.promptMaxTokens)
     } catch {
       // プロファイル無し/破損は文脈なしで続行
     }
@@ -528,7 +527,7 @@ export class SpeakController {
 
     const { drainSilenceMs, drainMaxMs } = config.speak.realtime
     const tapAt = Date.now()
-    const silence = new ArrayBuffer(1600) // 50ms分のゼロPCM(サーバVADの発話終端検出用)
+    const silence = new ArrayBuffer(PCM_FRAME_BYTES) // 50ms分のゼロPCM(サーバVADの発話終端検出用)
     while (Date.now() - tapAt < drainMaxMs) {
       if (this.phaseNow() !== 'speaking' || this.rt !== rt) return // barge-inされた
       rt.sendAudio(silence)
@@ -633,7 +632,7 @@ export class SpeakController {
       }
       const durationMs = wavDurationMs(wav)
       if (durationMs !== undefined) this.armPhaseWatchdog('speaking', durationMs)
-      this.win()?.webContents.send(IPC.M2R.TTS_AUDIO, wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength))
+      this.win()?.webContents.send(IPC.M2R.TTS_AUDIO, toArrayBuffer(wav))
       // 自分の発話も会話ログ・議事録へ記録する
       this.onSpoken?.(source || text, text)
       // スタイル学習データとして蓄積(録音経由のみ)
@@ -711,7 +710,7 @@ export class SpeakController {
       minEnergyThreshold: config.speak.live.minEnergyThreshold,
       peakRatio: config.speak.live.peakRatio,
       bypassAfterMs: config.speak.live.bypassAfterMs,
-      frameMs: 50
+      frameMs: PCM_FRAME_MS
     })
   }
 
@@ -728,8 +727,10 @@ export class SpeakController {
   }
 
   /** S14: rendererからのworklet投入カウンタ報告(累計値) */
-  reportWorkletPushed(workletPushed: number): void {
+  reportWorkletPushed(workletPushed: number, underruns = 0, rebuffers = 0): void {
     if (Number.isFinite(workletPushed)) this.flowWorkletPushed = workletPushed
+    if (Number.isFinite(underruns)) this.flowUnderruns = underruns
+    if (Number.isFinite(rebuffers)) this.flowRebuffers = rebuffers
   }
 
   /** S9-5/S14-3: E2EデバッグAPI用のホップ別カウンタ */
@@ -739,13 +740,17 @@ export class SpeakController {
     rtAudioBytes: number
     rendererChunksOut: number
     workletPushed: number
+    underruns: number
+    rebuffers: number
   } {
     return {
       micFramesIn: this.flowMicFramesIn,
       gateFramesOut: this.flowGateFramesOut,
       rtAudioBytes: this.rtAudioBytes,
       rendererChunksOut: this.flowRendererChunksOut,
-      workletPushed: this.flowWorkletPushed
+      workletPushed: this.flowWorkletPushed,
+      underruns: this.flowUnderruns,
+      rebuffers: this.flowRebuffers
     }
   }
 
@@ -875,25 +880,4 @@ export class SpeakController {
     this.setState({ phase: 'idle' })
     this.onMessage?.('通訳モードを自動復帰しました(タイムアウト)')
   }
-}
-
-function wavDurationMs(wav: Buffer): number | undefined {
-  if (wav.length < 12 || wav.toString('ascii', 0, 4) !== 'RIFF' || wav.toString('ascii', 8, 12) !== 'WAVE') {
-    return undefined
-  }
-  let byteRate: number | undefined
-  let dataBytes: number | undefined
-  for (let offset = 12; offset + 8 <= wav.length; ) {
-    const id = wav.toString('ascii', offset, offset + 4)
-    const size = wav.readUInt32LE(offset + 4)
-    const body = offset + 8
-    if (id === 'fmt ' && size >= 12 && body + 12 <= wav.length) byteRate = wav.readUInt32LE(body + 8)
-    if (id === 'data') {
-      dataBytes = Math.min(size, Math.max(0, wav.length - body))
-      break
-    }
-    offset = body + size + (size % 2)
-  }
-  if (!byteRate || dataBytes === undefined) return undefined
-  return (dataBytes / byteRate) * 1000
 }

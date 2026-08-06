@@ -10,11 +10,20 @@ class PcmStreamPlayerProcessor extends AudioWorkletProcessor {
       this.capacity,
       Math.max(0, Math.trunc(config.prerollSamples ?? sampleRate * 0.7))
     )
+    this.rePreroll = Math.min(
+      this.capacity,
+      Math.max(0, Math.trunc(config.rePrerollSamples ?? this.preroll))
+    )
+    this.rebufferAfter = Math.max(1, Math.trunc(config.rebufferAfterSamples ?? sampleRate * 0.25))
     this.ring = new Float32Array(this.capacity)
     this.readIndex = 0
     this.writeIndex = 0
     this.size = 0
     this.started = this.preroll === 0
+    this.currentPreroll = this.preroll
+    this.emptyRun = 0
+    this.underruns = 0
+    this.rebuffers = 0
     this.ending = false
     this.drained = false
 
@@ -73,7 +82,10 @@ class PcmStreamPlayerProcessor extends AudioWorkletProcessor {
     const output = channels[0]
     if (!output) return true
 
-    if (!this.started && this.size >= this.preroll) this.started = true
+    if (!this.started && this.size >= this.currentPreroll) {
+      this.started = true
+      this.emptyRun = 0
+    }
     if (this.started) {
       const readable = Math.min(output.length, this.size)
       for (let i = 0; i < readable; i++) {
@@ -81,6 +93,25 @@ class PcmStreamPlayerProcessor extends AudioWorkletProcessor {
         this.readIndex = (this.readIndex + 1) % this.capacity
       }
       this.size -= readable
+      // S8-4改3: フレーズ途中の欠落はカウント、一定以上の連続無音は「フレーズ終端」
+      // とみなして次フレーズを再プリロールで受ける(バースト到着のジッタを吸収)
+      if (!this.ending) {
+        if (readable > 0 && this.emptyRun > 0) {
+          this.underruns += 1
+          this.emptyRun = 0
+          this.port.postMessage({ type: 'stats', underruns: this.underruns, rebuffers: this.rebuffers })
+        }
+        if (readable < output.length) {
+          this.emptyRun += output.length - readable
+          if (this.emptyRun >= this.rebufferAfter) {
+            this.started = false
+            this.currentPreroll = this.rePreroll
+            this.rebuffers += 1
+            this.emptyRun = 0
+            this.port.postMessage({ type: 'stats', underruns: this.underruns, rebuffers: this.rebuffers })
+          }
+        }
+      }
     }
     this.notifyDrainedIfNeeded()
     return true

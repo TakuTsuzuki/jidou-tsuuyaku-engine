@@ -1,6 +1,5 @@
 import { spawn } from 'node:child_process'
-
-const FRAME_BYTES = 1_600
+import { PCM_FRAME_BYTES } from '@shared/pcm'
 
 export interface SystemTapHandle {
   stop(): void
@@ -11,11 +10,11 @@ export function reframe(
   carry: Buffer
 ): { frames: Buffer[]; carry: Buffer } {
   const combined = carry.length === 0 ? buf : Buffer.concat([carry, buf])
-  const completeBytes = combined.length - (combined.length % FRAME_BYTES)
+  const completeBytes = combined.length - (combined.length % PCM_FRAME_BYTES)
   const frames: Buffer[] = []
 
-  for (let offset = 0; offset < completeBytes; offset += FRAME_BYTES) {
-    frames.push(combined.subarray(offset, offset + FRAME_BYTES))
+  for (let offset = 0; offset < completeBytes; offset += PCM_FRAME_BYTES) {
+    frames.push(combined.subarray(offset, offset + PCM_FRAME_BYTES))
   }
 
   return {

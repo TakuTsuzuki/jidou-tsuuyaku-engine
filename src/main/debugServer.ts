@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import { PCM_FRAME_BYTES, PCM_SAMPLE_RATE, toArrayBuffer } from '@shared/pcm'
 import type {
   AppStatus,
   ListenLang,
@@ -26,6 +27,8 @@ export interface DebugSpeak {
     rtAudioBytes: number
     rendererChunksOut: number
     workletPushed: number
+    underruns: number
+    rebuffers: number
   }
   phaseNow(): SpeakState['phase']
   pushAudio(frame: ArrayBuffer): void
@@ -44,8 +47,8 @@ interface DebugServerOptions {
 
 export const DEBUG_SERVER_HOST = '127.0.0.1'
 export const DEBUG_SERVER_PORT = 8299
-const PCM_FRAME_BYTES = 800 * 2
-const FINALIZE_SILENCE_BYTES = 16000 * 2
+/** finalize時に付ける1秒の無音(発話終端をSTTに確定させる) */
+const FINALIZE_SILENCE_BYTES = PCM_SAMPLE_RATE * 2
 const MAX_BODY_BYTES = 64 * 1024 * 1024
 
 /**
@@ -190,7 +193,7 @@ async function injectPcm(
   for (const buffer of buffers) {
     for (let offset = 0; offset < buffer.byteLength; offset += PCM_FRAME_BYTES) {
       const chunk = buffer.subarray(offset, Math.min(offset + PCM_FRAME_BYTES, buffer.byteLength))
-      push(chunk.buffer.slice(chunk.byteOffset, chunk.byteOffset + chunk.byteLength) as ArrayBuffer)
+      push(toArrayBuffer(chunk))
       if (frameDelayMs > 0) await delay(frameDelayMs)
     }
   }
