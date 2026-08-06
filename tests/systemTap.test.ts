@@ -1,0 +1,50 @@
+import { describe, expect, it } from 'vitest'
+import { PCM_FRAME_BYTES } from '@shared/pcm'
+import { reframe } from '../src/main/pipeline/capture/systemTap'
+
+describe('S6-9: reframe(タップ出力の1600バイト境界再フレーム化)', () => {
+  it('フレーム倍数ちょうどならcarryなしで分割する', () => {
+    const { frames, carry } = reframe(Buffer.alloc(PCM_FRAME_BYTES * 3), Buffer.alloc(0))
+    expect(frames).toHaveLength(3)
+    expect(frames.every((f) => f.byteLength === PCM_FRAME_BYTES)).toBe(true)
+    expect(carry.byteLength).toBe(0)
+  })
+
+  it('端数はcarryへ繰り越し、次回の先頭に連結される', () => {
+    const first = Buffer.alloc(PCM_FRAME_BYTES + 100, 1)
+    const r1 = reframe(first, Buffer.alloc(0))
+    expect(r1.frames).toHaveLength(1)
+    expect(r1.carry.byteLength).toBe(100)
+
+    const second = Buffer.alloc(PCM_FRAME_BYTES - 100, 2)
+    const r2 = reframe(second, r1.carry)
+    expect(r2.frames).toHaveLength(1)
+    expect(r2.carry.byteLength).toBe(0)
+    // 繰り越し分(値1)がフレーム先頭に来る(サンプル境界がズレると全書き起こしが壊れる)
+    expect(r2.frames[0][0]).toBe(1)
+    expect(r2.frames[0][99]).toBe(1)
+    expect(r2.frames[0][100]).toBe(2)
+  })
+
+  it('空入力・フレーム未満はすべてcarryに残る', () => {
+    const r1 = reframe(Buffer.alloc(0), Buffer.alloc(0))
+    expect(r1.frames).toHaveLength(0)
+
+    const r2 = reframe(Buffer.alloc(10), Buffer.alloc(0))
+    expect(r2.frames).toHaveLength(0)
+    expect(r2.carry.byteLength).toBe(10)
+  })
+
+  it('巨大チャンクも正しく分割する', () => {
+    const { frames, carry } = reframe(Buffer.alloc(PCM_FRAME_BYTES * 100 + 7), Buffer.alloc(0))
+    expect(frames).toHaveLength(100)
+    expect(carry.byteLength).toBe(7)
+  })
+
+  it('carryは元バッファのコピー(後続書き込みの影響を受けない)', () => {
+    const src = Buffer.alloc(PCM_FRAME_BYTES + 4, 9)
+    const { carry } = reframe(src, Buffer.alloc(0))
+    src.fill(0)
+    expect(carry[0]).toBe(9)
+  })
+})

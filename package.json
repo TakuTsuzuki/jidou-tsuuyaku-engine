@@ -44,7 +44,9 @@
     "test:e2e": "tsx scripts/e2e/run.ts",
     "setup:models": "bash scripts/download-models.sh",
     "test:listen": "tsx scripts/test-listen-local.ts",
-    "test:tap": "tsx scripts/test-tap.ts"
+    "test:tap": "tsx scripts/test-tap.ts",
+    "test:translate": "tsx scripts/test-translate-local.ts",
+    "calibrate:diarize": "tsx scripts/calibrate-diarize.ts"
   },
   "dependencies": {
     "dotenv": "^17.4.2",

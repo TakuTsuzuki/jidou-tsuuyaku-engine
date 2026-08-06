@@ -110,6 +110,43 @@ describe('R12/R14 RealtimeTranslateSession: 文脈更新と自動デグレード
   })
 })
 
+describe('S11-3 setTargetLang: 稼働中セッションの出力言語切替', () => {
+  it('open後の言語変更をsession.updateで即時再送する(実地バグ: live中の切替が旧言語のままだった)', () => {
+    const session = new RealtimeTranslateSession('test-key', 'en', { onEvent: vi.fn() })
+    const socket = wsMock.instances.at(-1)!
+    socket.emit('open')
+    expect(JSON.parse(socket.sent[0]).session.audio.output.language).toBe('en')
+
+    session.setTargetLang('zh')
+
+    expect(socket.sent).toHaveLength(2)
+    expect(JSON.parse(socket.sent[1]).session.audio.output.language).toBe('zh')
+    session.close()
+  })
+
+  it('同一言語なら再送しない', () => {
+    const session = new RealtimeTranslateSession('test-key', 'en', { onEvent: vi.fn() })
+    const socket = wsMock.instances.at(-1)!
+    socket.emit('open')
+
+    session.setTargetLang('en')
+
+    expect(socket.sent).toHaveLength(1)
+    session.close()
+  })
+
+  it('open前の言語変更は開始時のsession.updateへ反映される', () => {
+    const session = new RealtimeTranslateSession('test-key', 'en', { onEvent: vi.fn() })
+    const socket = wsMock.instances.at(-1)!
+
+    session.setTargetLang('ja')
+    socket.emit('open')
+
+    expect(JSON.parse(socket.sent[0]).session.audio.output.language).toBe('ja')
+    session.close()
+  })
+})
+
 describe('R12/R14 ContextStore.compressedContext: 上限付き会議文脈', () => {
   it('長い偽ログでも推定トークン上限を必ず守る', () => {
     const store = new ContextStore()
