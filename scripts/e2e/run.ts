@@ -148,7 +148,8 @@ async function main(): Promise<void> {
   console.log('[V5] forcing speaking phase, then waiting 25 seconds')
   await postJson('/debug/force-phase', { phase: 'speaking' })
   await delay(25_000)
-  const phaseRecovered = await waitForStateCondition((state) => state.speakPhase === 'idle', 10_000)
+  // ウォッチドッグ30s+負荷時のタイマー遅延に対し十分な余裕を取る(10sではフレークした実績)
+  const phaseRecovered = await waitForStateCondition((state) => state.speakPhase === 'idle', 20_000)
   await postPcm('/inject/meeting?finalize=1', enPcm)
   const segmentRecovered = await waitForStateCondition(
     (state) => state.segments.length > beforeV5,
