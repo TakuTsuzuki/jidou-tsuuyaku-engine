@@ -169,9 +169,9 @@ export function App(): React.JSX.Element {
   const listening = !!status?.listening
   useEffect(() => {
     const active = myMicCaptureActive(listening, speakState.phase)
-    // S7-10: live中はVPIO(Appleのノイズゲート)を無効化する。VPIOが小音量の発話を
-    // ゼロ埋めで切る挙動が、実測されたマイク穴の有力因のため(ヘッドセット利用ではAEC不要)
-    const wantVp = speakState.phase !== 'live'
+    // S7-10(v2): VPIOは常時有効へ復帰。live中無効化の実験はAGC喪失で書き起こしを
+    // 全滅させた退行のため撤回(S7-6のエコキャン・S1系の発話検出はVPIOのAGC前提)
+    const wantVp = true
     if (active && micCapture.current && micCapture.current.voiceProcessing !== wantVp) {
       micGeneration.current += 1
       micCapture.current.stop()

@@ -16,9 +16,42 @@ export const SPEAK_MIX_ORIGINAL_VOICE_GAIN = 0.25
  * 自己相殺するため無効にする。相手声のスピーカー回り込みは会議アプリ側のAECが除去する。
  */
 export const SPEAK_MIX_AEC = false
-/** S8-7(v4): 生声ミックスの前置ブースト。BT/VPIO経由の小信号(実測ピーク約-40dB)を
- * 可聴域へ引き上げ、後段のコンプレッサでピークを整える(素の0.25倍では相手のゲートに消える) */
-export const SPEAK_MIX_BOOST = 8
+/** S8-7(v4): 生声ミックスの前置ブースト。後段のコンプレッサでピークを整える。
+ * 入力はVPIO(AGC込み)ストリームの共有(S7-10 v2)前提の控えめな値 */
+export const SPEAK_MIX_BOOST = 3
+/** マイク無音警告(製品機能): この閾値未満(int16 RMS)が窓時間続いたら一度だけ通知 */
+export const SILENT_INPUT_RMS = 120
+export const SILENT_INPUT_WINDOW_MS = 15_000
+
+/** Listen中にマイクから実質無音しか届かない状態を検知する(退行・設定ミスの即時可視化)。 */
+export class SilentInputDetector {
+  private silentMs = 0
+  private fired = false
+
+  constructor(
+    private readonly thresholdRms = SILENT_INPUT_RMS,
+    private readonly windowMs = SILENT_INPUT_WINDOW_MS
+  ) {}
+
+  /** frameRmsはint16スケール。戻り値trueのとき警告を一度だけ発火する */
+  observe(frameRms: number, frameMs: number): boolean {
+    if (frameRms >= this.thresholdRms) {
+      this.silentMs = 0
+      return false
+    }
+    this.silentMs += frameMs
+    if (!this.fired && this.silentMs >= this.windowMs) {
+      this.fired = true
+      return true
+    }
+    return false
+  }
+
+  reset(): void {
+    this.silentMs = 0
+    this.fired = false
+  }
+}
 
 /** R10: 取込停止が上限を超えたかを副作用なしで判定する。 */
 export function shouldForceResume(

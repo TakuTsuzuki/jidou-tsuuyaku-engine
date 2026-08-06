@@ -11,6 +11,7 @@ import type {
   TranslationUpdate
 } from '@shared/types'
 import { LANG_LABEL } from '@shared/types'
+import { rmsInt16 } from '@shared/pcm'
 import { app, dialog } from 'electron'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -34,6 +35,7 @@ import {
   remoteIngestPaused,
   routeMicFrame,
   shouldForceResume,
+  SilentInputDetector,
   type SpeakPhase
 } from '@shared/micRouting'
 import { createListenStt } from './pipeline/stt'
@@ -207,6 +209,7 @@ export class ListenPipeline {
     this.remoteRetryAt = []
     this.myRetryAt = []
     this.retryExhaustedNotified = false
+    this.silentInput.reset()
     // 前セッションの取込停止タイムスタンプを引きずって誤った強制復帰をしない。
     // speakPhaseそのものはSpeakControllerの現在状態を映すため触らない
     this.forceResumedFromPhase = null
@@ -326,9 +329,16 @@ export class ListenPipeline {
   }
 
   /** 自分の実マイクフレーム(S7-4: idleかつListen中のみme書き起こしへ) */
+  /** マイク無音の検知(製品機能): 経路退行・ミュート・入力設定ミスを画面で即可視化する */
+  private silentInput = new SilentInputDetector()
+
   pushMyAudio(frame: ArrayBuffer): void {
     this.forceResumeStalePause(Date.now())
     if (!routeMicFrame(this.speakPhase, this.status.listening).toMe) return
+    const pcm = new Int16Array(frame)
+    if (this.silentInput.observe(rmsInt16(pcm), (pcm.length / 16000) * 1000)) {
+      this.announceMessage('⚠ マイクから音声が届いていません(無音が続いています)。入力デバイスと音量をご確認ください')
+    }
     this.mySession?.sendAudio(Buffer.from(frame))
   }
 

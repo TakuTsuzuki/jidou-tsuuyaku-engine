@@ -109,3 +109,31 @@ describe('acceptInterpreterUtterance (S4-5)', () => {
     expect(acceptInterpreterUtterance(undefined, 'ja')).toBe(true)
   })
 })
+
+// S7-11: マイク無音の検知(退行・ミュート・設定ミスの即時可視化)
+import { SilentInputDetector } from '@shared/micRouting'
+
+describe('S7-11 SilentInputDetector', () => {
+  it('無音が窓時間続いたら一度だけ発火する', () => {
+    const d = new SilentInputDetector(120, 1000)
+    for (let i = 0; i < 19; i++) expect(d.observe(10, 50)).toBe(false)
+    expect(d.observe(10, 50)).toBe(true) // 1000ms到達
+    expect(d.observe(10, 50)).toBe(false) // 二度目は出さない
+  })
+
+  it('有声フレームでカウントがリセットされる', () => {
+    const d = new SilentInputDetector(120, 1000)
+    for (let i = 0; i < 19; i++) d.observe(10, 50)
+    d.observe(500, 50) // 有声
+    for (let i = 0; i < 19; i++) expect(d.observe(10, 50)).toBe(false)
+    expect(d.observe(10, 50)).toBe(true)
+  })
+
+  it('resetで再度発火可能になる', () => {
+    const d = new SilentInputDetector(120, 100)
+    d.observe(10, 100)
+    expect(d.observe(10, 100)).toBe(false)
+    d.reset()
+    expect(d.observe(10, 100)).toBe(true)
+  })
+})
