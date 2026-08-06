@@ -4,6 +4,8 @@
  * AudioContext(16kHz)+AudioWorkletで PCM16 50msフレーム化し main へIPC転送する。
  */
 
+import { SPEAK_MIX_BOOST } from '@shared/micRouting'
+
 export interface AudioInputInfo {
   deviceId: string
   label: string
@@ -58,7 +60,15 @@ export async function startCapture(
   const source = ctx.createMediaStreamSource(stream)
   const node = new AudioWorkletNode(ctx, 'pcm16-capture')
   node.port.onmessage = (e: MessageEvent<ArrayBuffer>) => onFrame(e.data)
-  source.connect(node)
+  if (vp) {
+    source.connect(node)
+  } else {
+    // S7-10: VPIO(AGC込み)を切った素のストリームはBT系マイクで約-40dBしかなく、
+    // STTの発話検出閾値を下回って書き起こしが全滅する(実地)。ソフトブーストで補償する
+    const boost = ctx.createGain()
+    boost.gain.value = SPEAK_MIX_BOOST
+    source.connect(boost).connect(node)
+  }
 
   return {
     stream,

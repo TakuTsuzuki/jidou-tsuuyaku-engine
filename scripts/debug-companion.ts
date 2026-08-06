@@ -58,8 +58,8 @@ let appState: AppState | null = null
 let lastMicGapAt = 0
 let underrunsAtLastGap = 0
 
-function watch(deviceName: string, label: string, isOutput: boolean): void {
-  const detector = new GapDetector({ voicedRms: 0.004, gapMinMs: 120, gapMaxMs: 2000 })
+function watch(deviceName: string, label: string, isOutput: boolean, voicedRms = 0.004): void {
+  const detector = new GapDetector({ voicedRms, gapMinMs: 120, gapMaxMs: 2000 })
   const child = spawn(monitorBin, [deviceName, '100'], { stdio: ['ignore', 'pipe', 'pipe'] })
   child.stderr.on('data', (d: Buffer) => out(`[${label}] ${String(d).trim()}`))
   child.on('exit', (code) => out(`[${label}] monitor exited (${code})`))
@@ -138,7 +138,8 @@ async function main(): Promise<void> {
   }
   if (micName) {
     out(`[MIC ] 実マイク監視: ${micName}`)
-    watch(micName, 'MIC ', false)
+    // 生デバイスはAGC前で小さい(BT系は約-40dB)。境界フラッピングを避けて閾値を下げる
+    watch(micName, 'MIC ', false, 0.0012)
   } else {
     out('[MIC ] 実マイク名が未特定のためマイク監視なし(引数で指定可: npm run debug:companion -- "OpenComm2")')
   }
