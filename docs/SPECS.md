@@ -118,6 +118,7 @@ v3: 通常時の生声は**会議アプリが実マイクを直接使う**(ア�
 | S9-2 | 状態/Listen開始・停止/Speakタップ・フェーズ強制遷移をHTTPから直接操作できる。Listen開始では実デバイスの会議ルーティングを行わない | `debugServer.test.ts` + `npm run test:e2e` |
 | S9-3 | PCM16/16kHz monoのmeeting/mic注入は800サンプルごとに順次渡す。micはSpeakとListen(me)の両方へ渡し、`finalize=1` は末尾に1秒の無音を追加する | `debugServer.test.ts` + V1/V2 |
 | S9-4 | `npm run test:e2e` は既知の英日音声を生成・注入しV1/V2を文字列で判定する。Ollama不在時の翻訳検査とT2実装前のV5は合否対象から除外する | `npm run test:e2e` |
+| S9-6 | `JIDO_DEBUG=1` は**読み取り専用**の観測モード: `GET /state` のみ許可し、注入・操作ルートは403(JIDO_E2E限定のまま)。実会議・実地デバッグ中に流量カウンタを外部ツール(duplex-debug)から安全に覗くための口 | `debugServer.test.ts` |
 | S9-5 | `POST /speak/live {"on":true|false}` でライブ通訳セッション(S8-10)を直接開始/終了できる(実デバイス切替は行わない)。`GET /state` はSpeakフェーズと受信済み翻訳音声の累計バイト数(`rtAudioBytes`)を返し、V8はこれで送受信を判定する | `debugServer.test.ts`+V8 |
 
 ## S10. 話者分離 V1(R16)

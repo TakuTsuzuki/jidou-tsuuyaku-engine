@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppStatus, ListenOptions, TranscriptSegment } from '../src/shared/types'
 import {
   DEBUG_SERVER_HOST,
@@ -85,8 +85,15 @@ afterEach(() => {
   delete process.env.JIDO_E2E
 })
 
+// S9-2/S9-3/S9-5はE2Eモードの操作系ルートを検証する(S9-6の読み取り専用モードとは別)
+beforeEach(() => {
+  process.env.JIDO_E2E = '1'
+})
+
 describe('S9 E2Eセルフチェック境界', () => {
   it('S9-1: JIDO_E2E=1 以外ではサーバを起動しない', async () => {
+    delete process.env.JIDO_E2E
+    delete process.env.JIDO_DEBUG
     const { listen, speak } = fixtures()
     expect([DEBUG_SERVER_HOST, DEBUG_SERVER_PORT]).toEqual(['127.0.0.1', 8299])
     await expect(startDebugServer(listen, speak, { port: 0 })).resolves.toBeNull()

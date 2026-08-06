@@ -60,7 +60,8 @@ export async function startDebugServer(
   speak: DebugSpeak,
   options: DebugServerOptions = {}
 ): Promise<Server | null> {
-  if (process.env.JIDO_E2E !== '1') return null
+  // S9-6: JIDO_DEBUG=1 は読み取り専用(/stateのみ)の観測口。注入・操作はE2E限定
+  if (process.env.JIDO_E2E !== '1' && process.env.JIDO_DEBUG !== '1') return null
 
   const frameDelayMs = options.frameDelayMs ?? 5
   const server = createServer((req, res) => {
@@ -105,6 +106,9 @@ export async function dispatchDebugRequest(
   speak: DebugSpeak,
   frameDelayMs = 5
 ): Promise<{ status: number; body: unknown }> {
+  if (process.env.JIDO_E2E !== '1' && !(method === 'GET' && url.pathname === '/state')) {
+    return { status: 403, body: { error: 'read-only debug mode (JIDO_DEBUG): only GET /state' } }
+  }
   if (method === 'GET' && url.pathname === '/state') {
     return {
       status: 200,
