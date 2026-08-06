@@ -185,7 +185,8 @@ export function App(): React.JSX.Element {
       const resolved = resolveMicDeviceId(
         inputs,
         'default',
-        status?.realMicLabel ?? status?.systemMicLabel ?? null
+        status?.realMicLabel ?? status?.systemMicLabel ?? null,
+        status?.e2eMicLabel ?? null // V9: E2E時のみのループバック検証用上書き
       )
       void startCapture(resolved, (f) => window.cockpit?.sendMicAudio(f), {
         voiceProcessing: wantVp // S7-6/S7-10
@@ -217,7 +218,8 @@ export function App(): React.JSX.Element {
     inputs,
     listening,
     status?.realMicLabel,
-    status?.systemMicLabel
+    status?.systemMicLabel,
+    status?.e2eMicLabel
   ])
 
   // S8-7/R19: 同時通訳の通訳モード区間だけ、実マイクの原声をBH16へミックス。

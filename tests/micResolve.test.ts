@@ -34,4 +34,13 @@ describe('resolveMicDeviceId (S4-3)', () => {
     const onlyVirtual = inputs.filter((d) => d.isBlackhole)
     expect(resolveMicDeviceId(onlyVirtual, 'default', null)).toBeNull()
   })
+
+  // S4-3(v4)/V9: E2E上書きは仮想デバイス(BH16)も選べる(実マイク経路のループバック検証用)
+  it('E2E上書きラベルは仮想デバイスを含めて解決する', () => {
+    expect(resolveMicDeviceId(inputs, 'default', null, 'BlackHole 16ch')).toBe('bh16')
+  })
+
+  it('E2E上書きラベルが不在なら通常の解決へフォールバック', () => {
+    expect(resolveMicDeviceId(inputs, 'default', null, '存在しないデバイス')).toBe('mic')
+  })
 })

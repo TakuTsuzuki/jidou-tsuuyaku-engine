@@ -105,6 +105,10 @@ app.whenReady().then(() => {
   void startDebugServer(listen, speak).catch((err) => {
     console.error(`E2E debug server failed: ${(err as Error).message}`)
   })
+  // V9: 実マイク経路のクローズドループ検証。E2E起動時のみrendererのマイクを指定デバイスへ上書き
+  if (process.env.JIDO_E2E === '1' && process.env.JIDO_E2E_MIC) {
+    listen.setE2eMic(process.env.JIDO_E2E_MIC)
+  }
 
   // Listen(R15 タップ方式): 既定デバイスは一切変更せず、システム出力をタップして会議音声を取得
   ipcMain.handle(IPC.R2M.LISTEN_START, async (_e, opts?: ListenOptions) => {

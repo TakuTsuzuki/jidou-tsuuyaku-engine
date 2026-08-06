@@ -159,6 +159,8 @@ export interface AppStatus {
   realMicLabel?: string | null
   /** システム既定入力のデバイス名(S7-7: アプリのマイクはこれと同一機へ自動追従) */
   systemMicLabel?: string | null
+  /** V9: E2E専用のマイク上書きラベル(JIDO_E2E=1時のみmainが設定。製品動作では常にundefined) */
+  e2eMicLabel?: string | null
   message?: string // エラーやガイダンス
 }
 

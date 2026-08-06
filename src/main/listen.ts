@@ -852,6 +852,11 @@ export class ListenPipeline {
     this.sendStatus({ systemMicLabel })
   }
 
+  /** V9: E2E専用のマイク上書き(JIDO_E2E=1時のみindex.tsが設定する) */
+  setE2eMic(e2eMicLabel: string | null): void {
+    this.sendStatus({ e2eMicLabel })
+  }
+
   private speakSeq = 0
 
   /**

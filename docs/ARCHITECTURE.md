@@ -109,7 +109,7 @@ v5: 普段の発言は**会議アプリが実マイクを直接使う**(生声�
 
 **リアルタイムレーン(OpenAIキー設定時の既定。逐次・同時とも)**: 実マイク16kHz PCM16→24kHzリサンプル→
 `gpt-realtime-translate`(WS `/v1/realtime/translations`)→翻訳音声24kHz→rendererの
-AudioWorkletリングバッファ(プリロール700ms・BH16ネイティブレートへ内部リサンプル)→BlackHole 16ch。
+AudioWorkletリングバッファ(プリロール1500ms/フレーズ間1200ms・BH16ネイティブレートへ内部リサンプル)→BlackHole 16ch。
 入力言語自動判定。逐次では受信音声を確定タップまでmainでバッファ(S8-9)、同時では即時再生(S8-10)。
 input/output transcriptを「me」セグメントとしてログ・議事録・スタイル学習へ記録。
 終了タップ後は無音フレームを送ってサーバVADの確定を促し、残出力をドレインしてからidleへ。

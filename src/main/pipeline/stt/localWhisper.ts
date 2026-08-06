@@ -64,6 +64,9 @@ async function ensureSharedServer(opts: LocalWhisperOptions): Promise<void> {
     sharedServer.kill()
     sharedServer = null
   }
+  // S1-5改: 別プロセス(前回起動・E2E)のサーバが既にポートで応答するなら再利用する。
+  // 盲目的にspawnするとbindできない子が応答待ちのまま蓄積する(実地で15プロセスのリーク)
+  if (await isPortAlive(opts.port)) return
   sharedServer = spawn(
     opts.serverBin,
     [

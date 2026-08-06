@@ -42,6 +42,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "tsx scripts/e2e/run.ts",
+    "test:e2e:mic": "tsx scripts/e2e/mic-real.ts",
+    "test:e2e:soak": "tsx scripts/e2e/soak.ts",
     "setup:models": "bash scripts/download-models.sh",
     "test:listen": "tsx scripts/test-listen-local.ts",
     "test:tap": "tsx scripts/test-tap.ts",

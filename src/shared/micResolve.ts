@@ -18,8 +18,14 @@ const isVirtualLabel = (label: string): boolean => /blackhole|teams audio|defaul
 export function resolveMicDeviceId(
   inputs: MicCandidate[],
   micDeviceId: string,
-  realMicLabel: string | null
+  realMicLabel: string | null,
+  /** V9: E2E専用の上書き(JIDO_E2E_MIC)。仮想デバイスも許可し、ループバック検証を可能にする */
+  e2eMicLabel: string | null = null
 ): string | null {
+  if (e2eMicLabel) {
+    const match = inputs.find((d) => d.deviceId !== 'default' && d.label.includes(e2eMicLabel))
+    if (match) return match.deviceId
+  }
   if (micDeviceId !== 'default') return micDeviceId
 
   if (realMicLabel) {

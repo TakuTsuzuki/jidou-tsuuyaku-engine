@@ -1,0 +1,216 @@
+/**
+ * V9: 実マイク経路のクローズドループE2E。
+ *
+ * 従来E2E(run.ts)はmainプロセスへPCMを直接注入するため、renderer側の
+ * getUserMedia→AudioWorkletフレーム化→IPC の実経路が検証対象外だった
+ * (VPIO退行が素通りした穴)。本テストはその穴を塞ぐ:
+ *
+ *   固定フレーズWAV → audio-play → BlackHole 16ch(出力)
+ *     → ループバック → BH16(入力) → renderer getUserMedia(JIDO_E2E_MICで上書き)
+ *     → pcm16-captureワークレット → IPC → main listen.pushMyAudio → whisper
+ *     → me最終セグメントの文言一致を/stateで確認
+ *
+ * gain(既定0.05≒-26dB)で静かなBluetoothマイク相当の低レベル入力を模擬する。
+ * VPIO(AGC)を切る類の退行が再発するとこのテストが落ちる(退行番犬)。
+ * usage: tsx scripts/e2e/mic-real.ts [gain]
+ */
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
+import { existsSync, mkdirSync, statSync, unlinkSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import type { AppStatus, TranscriptSegment } from '../../src/shared/types'
+
+const root = resolve(__dirname, '../..')
+const fixturesDir = join(root, 'scripts/e2e/fixtures')
+const modelPath = join(root, 'data/models/ggml-large-v3-turbo.bin')
+const playSrc = join(root, 'scripts/audio-play.swift')
+const playBin = join(root, 'vendor/bin/audio-play')
+const baseUrl = 'http://127.0.0.1:8299'
+const micDevice = 'BlackHole 16ch'
+const fixturePattern = /予算|レビュー/
+const gain = Number(process.argv[2] ?? '0.05')
+
+interface DebugState {
+  status: AppStatus
+  speakPhase: string
+  segments: TranscriptSegment[]
+}
+
+let dev: ChildProcess | null = null
+let devLog = ''
+
+async function main(): Promise<void> {
+  if (!existsSync(modelPath)) {
+    throw new Error(`required model is missing: ${modelPath} (run npm run setup:models)`)
+  }
+  ensurePlayBuilt()
+  const wav = generateFixture()
+  await assertDebugPortFree()
+
+  console.log(`[startup] JIDO_E2E=1 JIDO_E2E_MIC="${micDevice}" npm run dev (gain=${gain})`)
+  dev = spawn('npm', ['run', 'dev'], {
+    cwd: root,
+    env: { ...process.env, JIDO_E2E: '1', JIDO_E2E_MIC: micDevice },
+    stdio: ['ignore', 'pipe', 'pipe']
+  })
+  dev.stdout?.on('data', collectDevLog)
+  dev.stderr?.on('data', collectDevLog)
+  await waitForState(60_000)
+  console.log('[startup] debug API ✅')
+
+  await postJson('/listen-start', { meetingLang: 'en', myLang: 'ja' })
+  // rendererのデバイス列挙→getUserMedia起動を待つ(明示シグナルがないため時間+リトライで吸収)
+  await delay(5_000)
+
+  const before = new Set((await getState()).segments.map((s) => s.id))
+  let matched: TranscriptSegment | null = null
+  for (let attempt = 1; attempt <= 3 && !matched; attempt++) {
+    console.log(`[V9] attempt ${attempt}: playing fixture into ${micDevice}`)
+    execFileSync(playBin, [micDevice, wav, String(gain)], { stdio: ['ignore', 'ignore', 'inherit'] })
+    matched = await waitForSegment(
+      (s) => !before.has(s.id) && s.speaker === 'me' && s.isFinal && fixturePattern.test(s.text),
+      25_000
+    )
+  }
+
+  const detail = matched
+    ? `me: ${matched.text.replace(/\s+/g, ' ').trim()}`
+    : 'me final segment matching fixture not found (renderer mic path broken?)'
+  console.log(`\n=== V9 real-mic closed loop ===\nV9  ${matched ? '✅' : '❌'}  ${detail} (gain=${gain})`)
+  process.exitCode = matched ? 0 : 1
+}
+
+function ensurePlayBuilt(): void {
+  if (existsSync(playBin) && statSync(playBin).mtimeMs >= statSync(playSrc).mtimeMs) return
+  console.log('[build] audio-play をコンパイル中…')
+  execFileSync('swiftc', ['-O', playSrc, '-o', playBin], { stdio: 'inherit' })
+}
+
+function generateFixture(): string {
+  mkdirSync(fixturesDir, { recursive: true })
+  const aiff = join(fixturesDir, 'mic-ja.aiff')
+  const wav = join(fixturesDir, 'mic-ja.wav')
+  for (const p of [aiff, wav]) if (existsSync(p)) unlinkSync(p)
+  execFileSync('/usr/bin/say', ['-v', 'Kyoko', '-o', aiff, '来週の金曜日に予算のレビューを行います'])
+  execFileSync('/usr/bin/afconvert', ['--no-filler', '-f', 'WAVE', '-d', 'LEI16@16000', '-c', '1', aiff, wav])
+  return wav
+}
+
+async function assertDebugPortFree(): Promise<void> {
+  try {
+    const res = await fetch(`${baseUrl}/state`, { signal: AbortSignal.timeout(500) })
+    if (res.ok) throw new Error(`debug API is already running at ${baseUrl}`)
+  } catch (err) {
+    if ((err as Error).message.includes('already running')) throw err
+  }
+}
+
+async function getState(): Promise<DebugState> {
+  const res = await fetch(`${baseUrl}/state`, { signal: AbortSignal.timeout(3000) })
+  if (!res.ok) throw new Error(`GET /state returned ${res.status}`)
+  return (await res.json()) as DebugState
+}
+
+async function waitForState(timeoutMs: number): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  let lastError = 'not ready'
+  while (Date.now() < deadline) {
+    if (dev?.exitCode !== null && dev?.exitCode !== undefined) {
+      throw new Error(`dev process exited (${dev.exitCode})\n${tailDevLog()}`)
+    }
+    try {
+      await getState()
+      return
+    } catch (err) {
+      lastError = (err as Error).message
+      await delay(250)
+    }
+  }
+  throw new Error(`debug API not ready in ${timeoutMs}ms: ${lastError}\n${tailDevLog()}`)
+}
+
+async function waitForSegment(
+  predicate: (segment: TranscriptSegment) => boolean,
+  timeoutMs: number
+): Promise<TranscriptSegment | null> {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    const state = await getState()
+    const hit = state.segments.find(predicate)
+    if (hit) return hit
+    await delay(500)
+  }
+  return null
+}
+
+async function postJson(path: string, body: unknown): Promise<void> {
+  const res = await fetch(`${baseUrl}${path}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(15_000)
+  })
+  if (!res.ok) throw new Error(`POST ${path} returned ${res.status}: ${await res.text()}`)
+}
+
+function collectDevLog(chunk: Buffer | string): void {
+  devLog += chunk.toString()
+  if (devLog.length > 100_000) devLog = devLog.slice(-100_000)
+}
+
+function tailDevLog(): string {
+  return devLog.split('\n').slice(-60).join('\n')
+}
+
+async function stopDevProcess(): Promise<void> {
+  if (!dev?.pid || dev.exitCode !== null) return
+  await postJson('/listen-stop', {}).catch(() => {})
+  try {
+    const { execFile } = await import('node:child_process')
+    const { promisify } = await import('node:util')
+    const { stdout } = await promisify(execFile)('/bin/ps', ['-axo', 'pid=,ppid=,command='])
+    const rows = stdout
+      .split('\n')
+      .map((line) => line.trim().match(/^(\d+)\s+(\d+)\s+(.+)$/))
+      .filter((m): m is RegExpMatchArray => !!m)
+      .map((m) => ({ pid: Number(m[1]), ppid: Number(m[2]), command: m[3] }))
+    const descendants = new Set<number>([dev.pid])
+    let changed = true
+    while (changed) {
+      changed = false
+      for (const row of rows) {
+        if (descendants.has(row.ppid) && !descendants.has(row.pid)) {
+          descendants.add(row.pid)
+          changed = true
+        }
+      }
+    }
+    const targets = rows
+      .filter((row) => row.pid !== dev!.pid && descendants.has(row.pid))
+      .filter((row) => !row.command.includes('whisper-server'))
+      .reverse()
+    for (const t of targets) {
+      try {
+        process.kill(t.pid, 'SIGKILL')
+      } catch {
+        // already exited
+      }
+    }
+  } catch {
+    // psが使えなくても親の終了は試みる
+  }
+  dev.kill('SIGTERM')
+  await Promise.race([new Promise<void>((r) => dev!.once('exit', () => r())), delay(3000)])
+  if (dev.exitCode === null) dev.kill('SIGKILL')
+}
+
+const delay = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+
+void main()
+  .catch((err) => {
+    console.error(`[fatal] ${(err as Error).stack ?? (err as Error).message}`)
+    console.error(tailDevLog())
+    process.exitCode = 1
+  })
+  .finally(async () => {
+    await stopDevProcess()
+  })

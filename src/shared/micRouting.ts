@@ -3,10 +3,10 @@ import type { SpeakState } from './types'
 export type SpeakPhase = SpeakState['phase']
 
 export const FORCE_RESUME_AFTER_MS = 30_000
-/** S8-4改: main設定とrenderer再生処理が共有する初回プリロール。 */
-export const SPEAK_REALTIME_PREROLL_MS = 700
+/** S8-4改: main設定とrenderer再生処理が共有する初回プリロール(実地判断で1〜2秒帯。短いと到着ジッタで途切れる)。 */
+export const SPEAK_REALTIME_PREROLL_MS = 1500
 /** S8-4改3: フレーズ間でリングが空になったら再プリロールする(バースト到着のジッタ吸収)。 */
-export const SPEAK_REALTIME_REPREROLL_MS = 400
+export const SPEAK_REALTIME_REPREROLL_MS = 1200
 /** S8-4改3: この長さの連続無音出力で「フレーズ終端」とみなし再プリロールへ入る。 */
 export const SPEAK_REBUFFER_AFTER_MS = 250
 /** S8-7: rendererとmain configが共有する同時通訳ミックス設定。 */
