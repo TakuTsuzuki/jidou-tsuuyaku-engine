@@ -144,6 +144,7 @@ v3: 通常時の生声は**会議アプリが実マイクを直接使う**(ア�
 |---|---|---|
 | S14-1 | mainは通訳経路のホップ別カウンタを保持する: `micFramesIn`(pushAudio受領)/`gateFramesOut`(SilenceGate通過)/`rtAudioBytesIn`(翻訳音声受信)/`rendererChunksOut`(SPEAK_AUDIO_CHUNK送出)。rendererは`workletPushed`(再生投入)を2秒ごとにmainへ報告する(IPC `AUDIO_FLOW_REPORT`) | `flowMonitor.test.ts`(純ロジック) |
 | S14-2 | live/recording中、監視ルールを純関数で判定する: (a)micFramesInが5秒間増えていない→「マイク入力が届いていません」 (b)micは増えるがgate出力が8秒ゼロ→SilenceGateバイパス(S8-11 v2と連動) (c)rtAudioBytesInは増えるがworkletPushedが5秒増えない→「再生経路が詰まっています」+プレイヤー再生成 (d)警告は同一要因につき1セッション1回 | `flowMonitor.test.ts` |
+| S14-4 | (実地: 途切れ未解消・ユーザー要望「監視も自動で」)live中、mainは**送出信号そのもの**を自動監視する: scripts/audio-monitor.swiftヘルパーでBH16入力のRMSを100ms毎に取得し、発話中の120ms〜2sの穴を`GapDetector`(純ロジック)で検出。同時に実マイク入力フレームのRMSでマイク側の穴も検出(追加ストリームなし)。穴を検出したら `diagnoseOutputGap`(マイク側にも穴→mic-input / アンダーラン増→network-jitter / どちらでもない→renderer-path)で原因ホップを特定し、ステータスへ通知(最初の3件+以後10件ごと)。`bh16Gaps`/`micGaps`は流量カウンタ(S14-1)としてV8にも出す | `signalGap.test.ts`+実機 |
 | S14-3 | E2E V8はカウンタの流量(mic→rt→renderer)がすべて>0であることも検証する | V8拡張 |
 
 ## S13. スレッド初期化(R20)

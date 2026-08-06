@@ -20,6 +20,9 @@ import type { ContextStore } from './pipeline/context/ContextStore'
 import { loadSettings } from './settings'
 import { SilenceGate } from '@shared/silenceGate'
 import { FlowMonitor, type FlowIssue } from '@shared/flowMonitor'
+import { diagnoseOutputGap, GAP_CAUSE_LABEL, GapDetector } from '@shared/signalGap'
+import { rmsInt16 } from '@shared/pcm'
+import { startSignalMonitor, type SignalMonitorHandle } from './pipeline/capture/signalMonitor'
 import { PCM_FRAME_BYTES, PCM_FRAME_MS, toArrayBuffer } from '@shared/pcm'
 import { PTT_DOUBLE_TAP_MS, PTT_HOLD_MS } from '@shared/ptt'
 import { wavDurationMs } from '@shared/wav'
@@ -89,6 +92,12 @@ export class SpeakController {
   private flowUnderruns = 0
   private flowRebuffers = 0
   private liveGateForcedOpen = false
+  // S14-4: 送出信号(BH16)と実マイク入力のギャップ自動検出・診断
+  private outGap = new GapDetector({ voicedRms: 0.004, gapMinMs: 120, gapMaxMs: 2000 })
+  private micGap = new GapDetector({ voicedRms: 0.004, gapMinMs: 120, gapMaxMs: 2000 })
+  private signalMonitor: SignalMonitorHandle | null = null
+  private lastMicGapAt = 0
+  private underrunsAtLastGap = 0
   /** S9-5: Realtimeから受信した翻訳音声の累計バイト数。 */
   public rtAudioBytes = 0
 
@@ -276,6 +285,11 @@ export class SpeakController {
   pushAudio(frame: ArrayBuffer): void {
     if (this.state.phase !== 'recording' && this.state.phase !== 'live') return
     this.flowMicFramesIn += 1
+    if (this.state.phase === 'live') {
+      // S14-4: 実マイク入力の穴(BTドロップ等)を追加ストリームなしで検出する
+      const micEv = this.micGap.observe(Date.now(), rmsInt16(new Int16Array(frame)) / 32768)
+      if (micEv?.type === 'gap') this.lastMicGapAt = micEv.atMs
+    }
     if (this.rt && this.state.phase === 'live') {
       // S14-2(b): gate-blocked検出後はセッション終了まで素通しへ固定する
       if (this.liveGateForcedOpen) {
@@ -336,6 +350,7 @@ export class SpeakController {
       this.startLiveContextRefresh()
       // 開始が無通知だと「押しても何も起きない」ように見える(実地フィードバック)ため明示する
       this.onMessage?.('🌐 同時通訳ON: 原声+AI訳を相手へ送出します')
+      this.startOutputSignalWatch()
       if (interpreterRouteReady) this.armVirtualMicHealthCheck()
     } catch (err) {
       this.onMessage?.(`同時通訳の開始に失敗: ${(err as Error).message}`)
@@ -742,6 +757,8 @@ export class SpeakController {
     workletPushed: number
     underruns: number
     rebuffers: number
+    bh16Gaps: number
+    micGaps: number
   } {
     return {
       micFramesIn: this.flowMicFramesIn,
@@ -750,7 +767,47 @@ export class SpeakController {
       rendererChunksOut: this.flowRendererChunksOut,
       workletPushed: this.flowWorkletPushed,
       underruns: this.flowUnderruns,
-      rebuffers: this.flowRebuffers
+      rebuffers: this.flowRebuffers,
+      bh16Gaps: this.outGap.gaps,
+      micGaps: this.micGap.gaps
+    }
+  }
+
+  /** S14-4: 送出信号(BH16)の常駐監視を開始し、発話中の穴を検出→原因を自動診断して通知する */
+  private startOutputSignalWatch(): void {
+    this.stopOutputSignalWatch()
+    this.outGap.reset()
+    this.micGap.reset()
+    this.lastMicGapAt = 0
+    this.underrunsAtLastGap = this.flowUnderruns
+    void startSignalMonitor(
+      'BlackHole 16ch',
+      (atMs, rms) => this.onOutputSignalSample(atMs, rms),
+      (message) => console.warn(`[signal-monitor] ${message}`)
+    ).then((handle) => {
+      // 起動待ちの間にliveが終わっていたら即畳む
+      if (this.phaseNow() !== 'live') handle.stop()
+      else this.signalMonitor = handle
+    })
+  }
+
+  private stopOutputSignalWatch(): void {
+    this.signalMonitor?.stop()
+    this.signalMonitor = null
+  }
+
+  private onOutputSignalSample(atMs: number, rms: number): void {
+    const ev = this.outGap.observe(atMs, rms)
+    if (ev?.type !== 'gap') return
+    const micGapRecently = atMs - this.lastMicGapAt < 1500
+    const underrunsIncreased = this.flowUnderruns > this.underrunsAtLastGap
+    this.underrunsAtLastGap = this.flowUnderruns
+    const cause = diagnoseOutputGap(micGapRecently, underrunsIncreased)
+    // 最初の3件は即時、以後は10件ごとに通知(会議を警告で埋めない)
+    if (this.outGap.gaps <= 3 || this.outGap.gaps % 10 === 0) {
+      this.onMessage?.(
+        `⚠ 送出音声に${ev.gapMs}msの途切れ(累計${this.outGap.gaps}件): ${GAP_CAUSE_LABEL[cause]}`
+      )
     }
   }
 
@@ -808,6 +865,7 @@ export class SpeakController {
       this.startFlowWatch()
     }
     if (s.phase === 'idle') this.stopFlowWatch()
+    if (s.phase === 'idle') this.stopOutputSignalWatch()
     if (s.phase === 'idle' || s.phase !== previousPhase) this.armPhaseWatchdog(s.phase)
     if (s.phase === 'idle' && this.virtualMicHealthCheck) {
       clearTimeout(this.virtualMicHealthCheck)
