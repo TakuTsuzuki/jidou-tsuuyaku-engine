@@ -1,0 +1,58 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
+  <!-- 自動通訳くん アプリアイコン: AI通訳のコンセプト
+       「あ」と「A」の吹き出しが循環矢印で繋がり、中央のAIスパークが変換を担う -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#12285c"/>
+      <stop offset="0.55" stop-color="#1d4ed8"/>
+      <stop offset="1" stop-color="#06b6d4"/>
+    </linearGradient>
+    <linearGradient id="bubbleR" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0ea5e9"/>
+      <stop offset="1" stop-color="#22d3ee"/>
+    </linearGradient>
+    <filter id="soft" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="14" stdDeviation="22" flood-color="#000000" flood-opacity="0.28"/>
+    </filter>
+    <clipPath id="squircle">
+      <rect x="60" y="60" width="904" height="904" rx="204"/>
+    </clipPath>
+  </defs>
+
+  <!-- macOS squircle風の角丸背景 -->
+  <rect x="60" y="60" width="904" height="904" rx="204" fill="url(#bg)"/>
+  <ellipse cx="330" cy="220" rx="420" ry="230" fill="#ffffff" opacity="0.07" clip-path="url(#squircle)"/>
+
+  <!-- 左吹き出し: 日本語「あ」 -->
+  <g filter="url(#soft)">
+    <path d="M150 300
+             q0 -90 90 -90 h250 q90 0 90 90 v170 q0 90 -90 90 h-150 l-95 95 q-14 14 -14 -8 v-87 h-9 q-72 0 -72 -90 z"
+          fill="#ffffff"/>
+    <text x="365" y="475" font-family="Hiragino Sans, sans-serif" font-size="230" font-weight="700"
+          fill="#12285c" text-anchor="middle">あ</text>
+  </g>
+
+  <!-- 右吹き出し: 英語「A」 -->
+  <g filter="url(#soft)">
+    <path d="M874 554
+             q0 -90 -90 -90 h-250 q-90 0 -90 90 v170 q0 90 90 90 h150 l95 95 q14 14 14 -8 v-87 h9 q72 0 72 -90 z"
+          fill="url(#bubbleR)"/>
+    <text x="659" y="729" font-family="Helvetica Neue, sans-serif" font-size="235" font-weight="800"
+          fill="#ffffff" text-anchor="middle">A</text>
+  </g>
+
+  <!-- 変換の循環矢印(通訳) -->
+  <g stroke="#ffffff" stroke-width="34" fill="none" stroke-linecap="round" opacity="0.95">
+    <path d="M600 300 q140 0 170 110"/>
+    <path d="M424 724 q-140 0 -170 -110"/>
+  </g>
+  <path d="M770 372 l0 92 -80 -46 z" fill="#ffffff" opacity="0.95"/>
+  <path d="M254 652 l0 -92 80 46 z" fill="#ffffff" opacity="0.95"/>
+
+  <!-- 中央のAIスパーク(4芒星+衛星) -->
+  <g fill="#fde047" filter="url(#soft)">
+    <path d="M512 400 l26 86 86 26 -86 26 -26 86 -26 -86 -86 -26 86 -26 z"/>
+    <circle cx="628" cy="428" r="16"/>
+    <circle cx="396" cy="596" r="12"/>
+  </g>
+</svg>

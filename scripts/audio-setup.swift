@@ -1,0 +1,141 @@
+// 音声セットアップヘルパー(S6)。JSONを1行出力する。
+//   audio-setup status
+//   audio-setup running <uid>
+//   audio-setup set-default-output <uid>
+//   audio-setup set-default-input <uid>
+//   audio-setup destroy-aggregate   (旧方式「自動通訳くん Output」の掃除)
+// ビルド: swiftc -O scripts/audio-setup.swift -o vendor/bin/audio-setup
+import CoreAudio
+import Foundation
+
+let AGG_UID = "jp.epistra.jido-tsuyaku.multi-output"
+
+func propAddr(_ selector: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> AudioObjectPropertyAddress {
+    AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
+}
+
+func stringProp(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector) -> String? {
+    var cf: CFString? = nil
+    var addr = propAddr(selector)
+    var size = UInt32(MemoryLayout<CFString?>.size)
+    let status = withUnsafeMutablePointer(to: &cf) { ptr in
+        AudioObjectGetPropertyData(id, &addr, 0, nil, &size, ptr)
+    }
+    guard status == noErr, let s = cf else { return nil }
+    return s as String
+}
+
+func allDevices() -> [AudioDeviceID] {
+    var addr = propAddr(kAudioHardwarePropertyDevices)
+    var size: UInt32 = 0
+    guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size) == noErr else { return [] }
+    var ids = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
+    guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &ids) == noErr else { return [] }
+    return ids
+}
+
+func streamCount(_ id: AudioDeviceID, _ scope: AudioObjectPropertyScope) -> Int {
+    var addr = propAddr(kAudioDevicePropertyStreams, scope)
+    var size: UInt32 = 0
+    guard AudioObjectGetPropertyDataSize(id, &addr, 0, nil, &size) == noErr else { return 0 }
+    return Int(size) / MemoryLayout<AudioStreamID>.size
+}
+
+func deviceByUID(_ uid: String) -> AudioDeviceID? {
+    allDevices().first { stringProp($0, kAudioDevicePropertyDeviceUID) == uid }
+}
+
+func getDefault(_ selector: AudioObjectPropertySelector) -> AudioDeviceID {
+    var dev = AudioDeviceID(0)
+    var addr = propAddr(selector)
+    var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+    _ = AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &dev)
+    return dev
+}
+
+func setDefault(_ selector: AudioObjectPropertySelector, _ dev: AudioDeviceID) -> OSStatus {
+    var d = dev
+    var addr = propAddr(selector)
+    return AudioObjectSetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, UInt32(MemoryLayout<AudioDeviceID>.size), &d)
+}
+
+func isRunningSomewhere(_ id: AudioDeviceID) -> (OSStatus, Bool) {
+    var running: UInt32 = 0
+    var addr = propAddr(kAudioDevicePropertyDeviceIsRunningSomewhere)
+    var size = UInt32(MemoryLayout<UInt32>.size)
+    let status = AudioObjectGetPropertyData(id, &addr, 0, nil, &size, &running)
+    return (status, running != 0)
+}
+
+func emit(_ obj: [String: Any]) {
+    if let data = try? JSONSerialization.data(withJSONObject: obj),
+       let s = String(data: data, encoding: .utf8) {
+        print(s)
+    } else {
+        print("{\"error\":\"json-encode-failed\"}")
+    }
+}
+
+func statusJSON() -> [String: Any] {
+    var devices: [[String: Any]] = []
+    for id in allDevices() {
+        guard let uid = stringProp(id, kAudioDevicePropertyDeviceUID) else { continue }
+        let name = stringProp(id, kAudioObjectPropertyName) ?? uid
+        devices.append([
+            "uid": uid,
+            "name": name,
+            "inputs": streamCount(id, kAudioObjectPropertyScopeInput),
+            "outputs": streamCount(id, kAudioObjectPropertyScopeOutput)
+        ])
+    }
+    let defOut = stringProp(getDefault(kAudioHardwarePropertyDefaultOutputDevice), kAudioDevicePropertyDeviceUID) ?? ""
+    let defIn = stringProp(getDefault(kAudioHardwarePropertyDefaultInputDevice), kAudioDevicePropertyDeviceUID) ?? ""
+    return [
+        "devices": devices,
+        "defaultOutput": defOut,
+        "defaultInput": defIn
+    ]
+}
+
+let args = CommandLine.arguments
+let cmd = args.count > 1 ? args[1] : "status"
+
+switch cmd {
+case "status":
+    emit(statusJSON())
+
+case "running":
+    guard args.count > 2, let dev = deviceByUID(args[2]) else {
+        emit(["ok": false, "error": "device not found"]); exit(1)
+    }
+    let (status, running) = isRunningSomewhere(dev)
+    if status == noErr {
+        emit(["ok": true, "running": running])
+    } else {
+        emit(["ok": false, "error": "OSStatus \(status)"])
+        exit(1)
+    }
+
+case "destroy-aggregate":
+    if let existing = deviceByUID(AGG_UID) {
+        let status = AudioHardwareDestroyAggregateDevice(existing)
+        emit(["ok": status == noErr, "destroyed": status == noErr])
+    } else {
+        emit(["ok": true, "destroyed": false])
+    }
+
+case "set-default-output", "set-default-input":
+    guard args.count > 2, let dev = deviceByUID(args[2]) else {
+        emit(["ok": false, "error": "device not found"]); exit(1)
+    }
+    let selector = cmd == "set-default-output"
+        ? kAudioHardwarePropertyDefaultOutputDevice
+        : kAudioHardwarePropertyDefaultInputDevice
+    let status = setDefault(selector, dev)
+    emit(["ok": status == noErr, "error": status == noErr ? NSNull() : "OSStatus \(status)"])
+    if status != noErr { exit(1) }
+
+default:
+    emit(["ok": false, "error": "unknown command \(cmd)"])
+    exit(1)
+}

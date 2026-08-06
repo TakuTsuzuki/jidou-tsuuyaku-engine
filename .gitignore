@@ -1,0 +1,15 @@
+node_modules/
+out/
+dist/
+.env
+*.log
+.DS_Store
+
+# モデル等のローカル永続化(取得: npm run setup:models ほか)
+data/
+
+# ネイティブビルド・同梱バイナリ(README手順で再現可能)
+vendor/
+
+# E2Eが生成する音声フィクスチャ
+scripts/e2e/fixtures/

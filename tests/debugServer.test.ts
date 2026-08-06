@@ -1,0 +1,114 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { AppStatus, ListenOptions, TranscriptSegment } from '../src/shared/types'
+import {
+  DEBUG_SERVER_HOST,
+  DEBUG_SERVER_PORT,
+  dispatchDebugRequest,
+  startDebugServer
+} from '../src/main/debugServer'
+
+const initialStatus: AppStatus = {
+  listening: false,
+  sttEngine: '-',
+  sttReady: false,
+  translatorReady: false,
+  copilotReady: false
+}
+
+function fixtures(): {
+  listen: {
+    getStatus: () => AppStatus
+    getLangs: () => ListenOptions
+    getStore: () => { finalSegments: () => TranscriptSegment[] }
+    start: ReturnType<typeof vi.fn>
+    stop: ReturnType<typeof vi.fn>
+    pushAudio: ReturnType<typeof vi.fn>
+    pushMyAudio: ReturnType<typeof vi.fn>
+  }
+  speak: {
+    phaseNow: () => 'idle' | 'recording' | 'translating' | 'speaking'
+    pushAudio: ReturnType<typeof vi.fn>
+    onHotkeyTap: ReturnType<typeof vi.fn>
+    debugForcePhase: ReturnType<typeof vi.fn>
+  }
+} {
+  const segment: TranscriptSegment = {
+    id: 'u0',
+    speaker: 'S1',
+    lang: 'en',
+    text: 'budget',
+    translations: { ja: '予算' },
+    isFinal: true,
+    startMs: 0,
+    endMs: 1000
+  }
+  return {
+    listen: {
+      getStatus: () => initialStatus,
+      getLangs: () => ({ meetingLang: 'auto', myLang: 'ja' }),
+      getStore: () => ({ finalSegments: () => [segment] }),
+      start: vi.fn(async () => ({ ...initialStatus, listening: true })),
+      stop: vi.fn(async () => initialStatus),
+      pushAudio: vi.fn(),
+      pushMyAudio: vi.fn()
+    },
+    speak: {
+      phaseNow: () => 'idle',
+      pushAudio: vi.fn(),
+      onHotkeyTap: vi.fn(),
+      debugForcePhase: vi.fn()
+    }
+  }
+}
+
+afterEach(() => {
+  delete process.env.JIDO_E2E
+})
+
+describe('S9 E2Eセルフチェック境界', () => {
+  it('S9-1: JIDO_E2E=1 以外ではサーバを起動しない', async () => {
+    const { listen, speak } = fixtures()
+    expect([DEBUG_SERVER_HOST, DEBUG_SERVER_PORT]).toEqual(['127.0.0.1', 8299])
+    await expect(startDebugServer(listen, speak, { port: 0 })).resolves.toBeNull()
+  })
+
+  it('S9-2: 状態参照とListen/Speakの直接操作を提供する', async () => {
+    const { listen, speak } = fixtures()
+    const call = (method: string, path: string, body = Buffer.alloc(0)) =>
+      dispatchDebugRequest(method, new URL(path, 'http://127.0.0.1'), body, listen, speak, 0)
+
+    const state = await call('GET', '/state')
+    expect(state.body).toEqual({ status: initialStatus, speakPhase: 'idle', segments: [expect.objectContaining({ id: 'u0' })] })
+
+    await call('POST', '/listen-start', Buffer.from(JSON.stringify({ meetingLang: 'en' })))
+    expect(listen.start).toHaveBeenCalledWith({ meetingLang: 'en', myLang: 'ja' })
+
+    await call('POST', '/listen-stop')
+    expect(listen.stop).toHaveBeenCalledOnce()
+
+    await call('POST', '/speak/tap')
+    expect(speak.onHotkeyTap).toHaveBeenCalledOnce()
+
+    await call('POST', '/debug/force-phase', Buffer.from(JSON.stringify({ phase: 'speaking' })))
+    expect(speak.debugForcePhase).toHaveBeenCalledWith('speaking')
+  })
+
+  it('S9-3: PCMを1600バイトずつ注入しfinalize時は1秒の無音を追加する', async () => {
+    const { listen, speak } = fixtures()
+    const pcm = Buffer.alloc(3201, 7)
+
+    await dispatchDebugRequest('POST', new URL('http://127.0.0.1/inject/meeting?finalize=1'), pcm, listen, speak, 0)
+    expect(listen.pushAudio.mock.calls.map(([frame]) => frame.byteLength)).toEqual([
+      1600,
+      1600,
+      1,
+      ...Array(20).fill(1600)
+    ])
+
+    await dispatchDebugRequest('POST', new URL('http://127.0.0.1/inject/mic'), pcm.subarray(0, 1600), listen, speak, 0)
+    expect(speak.pushAudio).toHaveBeenCalledOnce()
+    expect(listen.pushMyAudio).toHaveBeenCalledOnce()
+    expect(Buffer.from(speak.pushAudio.mock.calls[0][0])).toEqual(pcm.subarray(0, 1600))
+    expect(Buffer.from(listen.pushMyAudio.mock.calls[0][0])).toEqual(pcm.subarray(0, 1600))
+  })
+})

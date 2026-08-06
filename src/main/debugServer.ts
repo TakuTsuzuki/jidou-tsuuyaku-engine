@@ -1,0 +1,224 @@
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import type {
+  AppStatus,
+  ListenLang,
+  ListenOptions,
+  SpeakState,
+  TranscriptSegment
+} from '@shared/types'
+
+export interface DebugListen {
+  getStatus(): AppStatus
+  getLangs(): ListenOptions
+  getStore(): { finalSegments(): TranscriptSegment[] }
+  start(opts?: ListenOptions): Promise<AppStatus>
+  stop(): Promise<AppStatus>
+  pushAudio(frame: ArrayBuffer): void
+  pushMyAudio(frame: ArrayBuffer): void
+}
+
+export interface DebugSpeak {
+  phaseNow(): SpeakState['phase']
+  pushAudio(frame: ArrayBuffer): void
+  onHotkeyTap(): void
+  debugForcePhase(phase: 'speaking' | 'recording' | 'idle'): void
+}
+
+interface DebugServerOptions {
+  /** テストでのみ使う差し替え。実アプリは必ず8299。 */
+  port?: number
+  /** テストでのみ使う差し替え。実アプリは5ms。 */
+  frameDelayMs?: number
+}
+
+export const DEBUG_SERVER_HOST = '127.0.0.1'
+export const DEBUG_SERVER_PORT = 8299
+const PCM_FRAME_BYTES = 800 * 2
+const FINALIZE_SILENCE_BYTES = 16000 * 2
+const MAX_BODY_BYTES = 64 * 1024 * 1024
+
+/**
+ * V1/V2/V5用のローカルデバッグAPI。JIDO_E2E=1以外ではServer自体を作らない。
+ * Listenは直接起動するため、meetingOnによる実デバイス切替は発生しない。
+ */
+export async function startDebugServer(
+  listen: DebugListen,
+  speak: DebugSpeak,
+  options: DebugServerOptions = {}
+): Promise<Server | null> {
+  if (process.env.JIDO_E2E !== '1') return null
+
+  const frameDelayMs = options.frameDelayMs ?? 5
+  const server = createServer((req, res) => {
+    void handleRequest(req, res, listen, speak, frameDelayMs)
+  })
+  await new Promise<void>((resolve, reject) => {
+    const onError = (err: Error): void => reject(err)
+    server.once('error', onError)
+    server.listen(options.port ?? DEBUG_SERVER_PORT, DEBUG_SERVER_HOST, () => {
+      server.off('error', onError)
+      resolve()
+    })
+  })
+  return server
+}
+
+async function handleRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+  listen: DebugListen,
+  speak: DebugSpeak,
+  frameDelayMs: number
+): Promise<void> {
+  try {
+    const url = new URL(req.url ?? '/', `http://${DEBUG_SERVER_HOST}`)
+    const method = req.method ?? 'GET'
+    const body = method === 'POST' ? await readBody(req) : Buffer.alloc(0)
+    const result = await dispatchDebugRequest(method, url, body, listen, speak, frameDelayMs)
+    json(res, result.status, result.body)
+  } catch (err) {
+    const status = err instanceof HttpError ? err.status : 500
+    json(res, status, { error: (err as Error).message })
+  }
+}
+
+/** HTTPと同じルーティングをソケットなしで検証するためのディスパッチ境界。 */
+export async function dispatchDebugRequest(
+  method: string,
+  url: URL,
+  body: Buffer,
+  listen: DebugListen,
+  speak: DebugSpeak,
+  frameDelayMs = 5
+): Promise<{ status: number; body: unknown }> {
+  if (method === 'GET' && url.pathname === '/state') {
+    return {
+      status: 200,
+      body: {
+        status: listen.getStatus(),
+        speakPhase: speak.phaseNow(),
+        segments: listen.getStore().finalSegments()
+      }
+    }
+  }
+
+  if (method === 'POST' && url.pathname === '/listen-start') {
+    const parsed = readJson(body)
+    const current = listen.getLangs()
+    const meetingLang = optionalLang(parsed.meetingLang, ['auto', 'ja', 'en', 'zh'])
+    const myLang = optionalLang(parsed.myLang, ['ja', 'en', 'zh'])
+    const opts =
+      meetingLang || myLang
+        ? { meetingLang: meetingLang ?? current.meetingLang, myLang: myLang ?? current.myLang }
+        : undefined
+    return { status: 200, body: await listen.start(opts) }
+  }
+
+  if (method === 'POST' && url.pathname === '/listen-stop') {
+    return { status: 200, body: await listen.stop() }
+  }
+
+  if (method === 'POST' && url.pathname === '/inject/meeting') {
+    await injectPcm(
+      body,
+      (frame) => listen.pushAudio(frame),
+      url.searchParams.get('finalize') === '1',
+      frameDelayMs
+    )
+    return { status: 200, body: { ok: true, bytes: body.byteLength } }
+  }
+
+  if (method === 'POST' && url.pathname === '/inject/mic') {
+    await injectPcm(
+      body,
+      (frame) => {
+        speak.pushAudio(frame)
+        listen.pushMyAudio(frame)
+      },
+      url.searchParams.get('finalize') === '1',
+      frameDelayMs
+    )
+    return { status: 200, body: { ok: true, bytes: body.byteLength } }
+  }
+
+  if (method === 'POST' && url.pathname === '/speak/tap') {
+    speak.onHotkeyTap()
+    return { status: 200, body: { ok: true } }
+  }
+
+  if (method === 'POST' && url.pathname === '/debug/force-phase') {
+    const parsed = readJson(body)
+    if (parsed.phase !== 'speaking' && parsed.phase !== 'recording' && parsed.phase !== 'idle') {
+      throw new HttpError(400, 'phase must be speaking, recording, or idle')
+    }
+    speak.debugForcePhase(parsed.phase)
+    return { status: 200, body: { ok: true, phase: parsed.phase } }
+  }
+
+  return { status: 404, body: { error: 'not found' } }
+}
+
+async function injectPcm(
+  pcm: Buffer,
+  push: (frame: ArrayBuffer) => void,
+  finalize: boolean,
+  frameDelayMs: number
+): Promise<void> {
+  const buffers = finalize ? [pcm, Buffer.alloc(FINALIZE_SILENCE_BYTES)] : [pcm]
+  for (const buffer of buffers) {
+    for (let offset = 0; offset < buffer.byteLength; offset += PCM_FRAME_BYTES) {
+      const chunk = buffer.subarray(offset, Math.min(offset + PCM_FRAME_BYTES, buffer.byteLength))
+      push(chunk.buffer.slice(chunk.byteOffset, chunk.byteOffset + chunk.byteLength) as ArrayBuffer)
+      if (frameDelayMs > 0) await delay(frameDelayMs)
+    }
+  }
+}
+
+function readJson(body: Buffer): Record<string, unknown> {
+  if (body.byteLength === 0) return {}
+  try {
+    const value = JSON.parse(body.toString('utf8')) as unknown
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error()
+    return value as Record<string, unknown>
+  } catch {
+    throw new HttpError(400, 'invalid JSON body')
+  }
+}
+
+async function readBody(req: IncomingMessage): Promise<Buffer> {
+  const chunks: Buffer[] = []
+  let bytes = 0
+  for await (const chunk of req) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+    bytes += buffer.byteLength
+    if (bytes > MAX_BODY_BYTES) throw new HttpError(413, 'request body too large')
+    chunks.push(buffer)
+  }
+  return Buffer.concat(chunks, bytes)
+}
+
+function optionalLang<T extends ListenLang>(value: unknown, allowed: readonly T[]): T | undefined {
+  if (value === undefined) return undefined
+  if (typeof value === 'string' && allowed.includes(value as T)) return value as T
+  throw new HttpError(400, `unsupported language: ${String(value)}`)
+}
+
+function json(res: ServerResponse, status: number, body: unknown): void {
+  const encoded = JSON.stringify(body)
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'content-length': Buffer.byteLength(encoded)
+  })
+  res.end(encoded)
+}
+
+class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string
+  ) {
+    super(message)
+  }
+}
+
+const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))

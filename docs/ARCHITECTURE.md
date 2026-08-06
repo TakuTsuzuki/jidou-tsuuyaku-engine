@@ -1,0 +1,279 @@
+# アーキテクチャ設計
+
+最終更新: 2026-08-05
+方針: **費用度外視、レイテンシと品質に全振り**。プラットフォーム(Zoom/Meet/Teams/…)非依存。
+
+---
+
+## 1. 全体像
+
+会議アプリとの連携APIは一切使わない。**OSの音声入出力に割り込む**ことでプラットフォーム非依存を実現する。
+
+```
+                    macOS Audio Layer(v3 タップ方式 S6-9 / R15)
+┌──────────────────────────────────────────────────────────────┐
+│ 会議アプリのスピーカー出力 ─→ 実スピーカー(いつも通り・無変更)│
+│   └(並行)→ システム出力タップ(audio-tap)→ 本アプリがSTT字幕+翻訳│
+│ 会議アプリのマイク入力(=既定入力)                             │
+│   ├ 通常時: 実マイク(生声がそのまま届く。アプリ非経由)        │
+│   └ 通訳モード区間のみ: BlackHole 16ch ←─ 翻訳AI音声          │
+│ 実マイク ←─ 本アプリも並行収音(me書き起こし+通訳入力)        │
+└──────────────────────────────────────────────────────────────┘
+既定デバイス・音量は一切変更しない。仮想デバイスはAI音声注入口のBH16のみ
+```
+
+アプリ本体は Electron(TypeScript/React)。プロセス構成:
+
+- **main プロセス**: パイプライン実行(STT/翻訳/TTS/CopilotのWS・API接続)、APIキー管理、グローバルホットキー、ウィンドウ管理
+- **renderer**: コクピットUI(常時最前面・画面外配置可能なウィンドウ)、オーディオキャプチャ(`getUserMedia` + AudioWorklet → PCM16 を main へIPC転送)
+
+> オーディオキャプチャをrendererでやる理由: ChromiumのWebAudioがデバイス選択・リサンプリングを一手に引き受けてくれるため。ネイティブモジュール不要で構築が速い。CPU負荷が問題になったら main 側の native capture(CoreAudio tap)に差し替える。
+
+## 2. Listen パイプライン(リスニング補助)
+
+```
+システム出力タップ ─(16kHz PCM16, 50msフレーム)→ Streaming STT
+   ├─ partial(~150–300ms) ────────────→ EN字幕ペイン(即時、グレー表示)
+   └─ final(発話区切り) ─→ EN字幕確定 ─→ Translator(LLM streaming)
+                                             │  + ローリング文脈
+                                             │  + 用語集/議題
+                                             └→ JA訳ペイン(逐次表示)
+```
+
+### 設計判断
+
+- **原文字幕と訳は別レーン**。原文は partial のまま即表示(耳の代わり)。訳は発話が確定した単位で文脈込みのLLM翻訳を流す(品質優先)。「原文は速く、訳は正しく」。
+- **認識は常に言語自動判定**(whisper verbose_jsonの検出言語を使用)。言語を強制すると混入した
+  他言語音声が幻覚翻訳されるため(実地で確認済みの事故)。「相手の言語」設定はSpeak/Copilotの
+  出力言語の意味を持つ
+- **発言ログは日英併記が既定**。確定セグメントごとに原文以外の日・英(+自分の言語)を並列生成し、
+  `TranscriptSegment.translations[lang]` に持つ(原文zhなら ja+en の2訳)。ビューは
+  「日英併記 / 原文 / EN / JA」の4ボタン切替(`TranscriptView`)
+- **自分の声も常時ロギング(S7-1)**: Listen中は実マイクを第2のSTTセッション(言語自動判定・
+  エコキャン有効)で常時書き起こし、話者 `me` としてログ・翻訳・議事録へ合流する。
+  フレームの振り分け(通訳モード中はSpeakへ/idle中はmeへ)は `src/shared/micRouting.ts` の純関数。
+  同一話者の近接確定は結合して意味単位で再翻訳(R17, segmentMerge.ts)
+- **自分のAI発話も `me` セグメントとしてログ・議事録に記録**(source=母語原文、訳=実際に発話した文)
+- 翻訳リクエストには常に **直近のローリング文脈**(確定transcript末尾 ~2000トークン+古い部分の要約)と**用語集**(会議前に登録+会話中に自動抽出)をsystem promptで渡す。訳語の一貫性(例: "deployment" を一度「デプロイ」と訳したら以後も統一)を保つ。
+- 長い発話は句読点区切りでLLMに先行投入し、確定時に必要なら訳を差し替える(display上は diff 置換)。
+- 話者分離はSTTのdiarizationをそのまま利用し、字幕に `S1:` `S2:` を付ける。
+
+### レイテンシ予算(目標)
+
+| 区間 | 目標 |
+|---|---|
+| 音声フレーム化+転送 | 50–100ms |
+| STT partial 表示 | +150–300ms |
+| 発話確定(end-of-turn検出) | +300–500ms |
+| JA訳 first token | +300–500ms |
+| **英語字幕まで** | **~400ms** |
+| **日本語訳の出始めまで(発話終了から)** | **~800ms** |
+
+## 3. Speak パイプライン(通訳モード)
+
+v3: 普段の発言は**会議アプリが実マイクを直接使う**(生声経路にアプリを挟まない)。
+録音キーのダブルタップで通訳モード開始 → **既定入力がBH16へ一時切替**され(S6-8)、
+相手には生声の代わりに翻訳AI音声がフレーズごとに届く(逐次通訳, R7)。
+もう1タップで終了し、既定入力は実マイクへ即復元される。録音中もスピーカーはミュートしない
+(相手の声は常に聞こえる, S4-4)。相手チャンネルの取込停止はTTS発話中のみ(S4-2)。
+
+```
+⌥Space 押下 ─→ 実マイク収音開始(会議アプリには流れない)
+   └→ JA Streaming STT ─ partial ─→ Speakバーに日本語を逐次表示
+⌥Space 解放 ─→ STT final ─→ Rewriter LLM(streaming)
+   │   入力: JA発話全文 + 会議文脈 + ユーザースタイルプロファイル
+   │   出力: 会議の流れに沿った自然な英語(冗長部分は要約してよい)
+   └→ 英語ドラフト表示 ─┬→ [Enter] そのまま送出
+                        ├→ [E] インライン編集して送出
+                        └→ [Esc] 破棄
+送出 ─→ TTS streaming(first audio ~40–100ms)─→ BlackHole 16ch(=会議のマイク)
+```
+
+### 設計判断
+
+- **既定は確認ステップあり**(ドラフト表示→Enter)。慣れたら「自動送出モード」(final到達後に即TTS)へ切替可能。自動時の総遅延目標: マイクオフ→発話開始 **1.5s以内**。
+- **スタイルプロファイル**: ユーザーの過去の発話(JA原文→採用されたEN)のペアを蓄積し、Rewriterのfew-shotに注入。「私ならこう言う」を学習する。編集して送出した場合は編集後の文を正解として保存(これが最良の学習データ)。
+- Rewriterは「逐語訳」ではなく**要約・整形してよい**契約。日本語の言い淀み・重複は落とし、結論から話す英語に組み替える。
+- TTSはLLMのstreaming出力を文単位でパイプし、全文完成を待たずに発話開始する。
+- 割り込み対応: 送出中に再度ホットキーを押したらTTSを即停止(barge-in)。
+
+### 通訳モードの2レーン(S8)
+
+**リアルタイムレーン(OpenAIキー設定時の既定)**: 実マイク16kHz PCM16→24kHzリサンプル→
+`gpt-realtime-translate`(WS `/v1/realtime/translations`)→翻訳音声24kHz→rendererの
+ジッタバッファ(プリロール500ms)→BlackHole 16ch。入力言語自動判定、フレーズごとに順次相手へ届く。
+input/output transcriptを「me」セグメントとしてログ・議事録・スタイル学習へ記録。
+終了タップ後は無音フレームを送ってサーバVADの確定を促し、残出力をドレインしてからidleへ。
+実装は [epistra/EpiAgent](https://github.com/epistra/EpiAgent) の実証済み構成
+(実マイク→Realtime Translation→仮想マイク、preroll付き再生)を移植したもの。
+
+**ローカルレーン(キー未設定時のフォールバック)**: ローカルwhisper STT(言語自動判定+
+S4-5言語ゲート)→LLM整形→TTS→仮想マイク、のバッチ型。
+
+## 4. Copilot パイプライン(次の一手)
+
+```
+発話確定イベント毎(デバウンス ~3s):
+  ローリング文脈 + 議題 + ユーザーの立場
+    → Suggester LLM(品質重視モデル、非同期)
+    → { 状況サマリ(1–2行, JA),
+        想定質問: 相手が次に聞いてきそうなこと,
+        推奨応答 ×3: EN本文 + JA対訳 + ワンクリックでSpeakバーへ }
+```
+
+- リアルタイム性は不要(2–4s遅れてよい)ので**最高品質モデル**(GPT-5.6 Sol / Claude Opus 5)を使う。
+- 「自分に質問が飛んできた」検出(文脈から判定)時はハイライト+優先生成。
+- 提案をクリック→Speakバーに英文がセット→EnterでそのままTTS送出、が最短経路。
+
+## 5. モデル選定(2026-08時点)
+
+| 役割 | 採用 | 根拠 | 代替 |
+|---|---|---|---|
+| STT 聞き取り(日英中+auto) | **ローカル whisper.cpp large-v3-turbo(Metal)** | §5a 実測。ネット往復ゼロで最速、キー不要 | Deepgram Flux(EN専用、意味ベースturn検出)、AssemblyAI Universal-3 Pro(P50 ~150ms)、ElevenLabs Scribe v2 RT |
+| STT 発話側(日英中) | **ローカル whisper.cpp large-v3-turbo(Metal)** | 同上 | OpenAI gpt-realtime-whisper、Deepgram Nova-3 multi |
+| EN→JA 翻訳 | **GPT-5.6 Terra** streaming | 品質/速度バランス。訳質を上げたい時は Sol | Claude Sonnet 5、GPT-5.6 Luna(最速) |
+| JA→EN Rewriter | **GPT-5.6 Terra** + few-shotスタイル注入 | 同上 | Claude Sonnet 5 |
+| Copilot | **GPT-5.6 Sol** | 非同期なので最高品質を使う | Claude Opus 5 |
+| TTS | **Cartesia Sonic** | TTFA ~40–90ms で最速クラス | ElevenLabs Flash v2.5(表現力)、OpenAI gpt-realtime-2 |
+| 統合S2S | **gpt-realtime-translate** | 音声→音声直訳専用モデル、$0.034/分 | — |
+
+すべて `src/main/pipeline/*/` のインターフェース(`SttProvider` / `Translator` / `TtsProvider` / `Suggester`)越しに使い、**プロバイダはconfigで差し替え可能**にする。ベンチ結果や新モデルで入れ替えが効く構造が本体。
+
+### 5a. STTのローカル化(この端末での実測、2026-08-05)
+
+開発機: **MacBook Pro / Apple M5 Max(18コア)/ 128GB RAM**。
+whisper.cpp を arm64 + Metal でビルド(`vendor/whisper.cpp`。この端末のHomebrewはx86_64/RosettaのためMetal非対応バイナリしか入らず、ソースビルド必須)。
+
+whisper-server(モデル常駐)+ large-v3-turbo での実測:
+
+| 入力 | 推論時間 |
+|---|---|
+| EN 7.2秒(language=en) | **156ms**(RTF≈0.02) |
+| JA 6秒相当(language=ja) | **197ms** |
+| ZH 5秒相当(language=zh) | **158ms** |
+| ZH(language=auto 自動判定) | **279ms** |
+
+すべて認識テキストは完全一致。判断:
+
+- **聞き取り/発話STTはローカル完結が最速**。クラウドSTTの往復100〜300msが消え、精度はlarge-v3-turboで同等。無料・キー不要・会議音声が外部へ出ない
+- whisper-serverはファイル推論のみのため、`LocalWhisperStt` が擬似ストリーミングを実装(エネルギーVAD+発話バッファへの定期推論。partial ~400ms間隔、無音700msでfinal)
+- **落とし穴**: whisper-serverはlanguage省略時にenへ固定される。'auto'含め必ず明示送信する
+- **翻訳・CopilotのLLMはクラウド維持**。GPT-5.6級の翻訳品質・文脈理解はローカルLLMでは代替不可(ここは「性能」がクラウド優位)。将来ローカルLLMモードは機密会議向けオプションとして検討
+- 弱点と代替: 意味ベースのend-of-turn検出(Deepgram Flux)やdiarizationが必要になったらクラウドSTTへconfig一つで切替可能
+
+## 5b. 多言語(日英中)
+
+- UIで「相手の言語」(auto/en/zh/ja)と「自分の言語」(ja/en/zh)を選択(`ListenOptions`)
+- 字幕はSTTの原文をそのまま表示、訳は`myLang`へ(同一言語なら訳をスキップ)
+- Translatorはmode: 'subtitle'(逐語・正確)/'speak'(要約・整形可)×targetLangの汎用設計
+- Deepgram Fluxは現状EN専用。日中会議はlocal-whisper必須(configコメント参照)
+
+### 概算コスト(1時間の会議)
+
+| 項目 | 概算 |
+|---|---|
+| STT(Deepgram/AssemblyAI 常時) | ~$0.5–1 |
+| 翻訳LLM(GPT-5.6 Terra, 常時streaming) | ~$1–3 |
+| Copilot(Sol, 3s毎) | ~$2–5 |
+| TTS(発話 10分相当) | ~$0.5–2 |
+| **合計** | **~$5–10/h** — 費用度外視の方針どおり品質側に倒す |
+
+## 6. コンテキスト管理
+
+`ContextStore`(main プロセス、単一の真実源):
+
+- `segments[]`: 確定transcript(話者・原文・訳・タイムスタンプ)
+- `rollingSummary`: 古いsegmentをLLMで圧縮した要約(トークン上限管理)
+- `glossary`: 用語集(事前登録+会話中の固有名詞自動抽出)
+- `userProfile`: スタイルプロファイル(JA→EN採用ペアの蓄積、ローカルJSONに永続化)
+- `meetingBrief`: 会議前に貼る議題・参加者・自分の立場
+
+Translator / Rewriter / Suggester はすべてこのストアからプロンプトを組み立てる。
+
+## 7. UI(コクピット)
+
+- 常時最前面(オプション)・フレームレスの横長ウィンドウ。サブディスプレイや画面端に置く想定
+- 左カラム上段: **Listen(原文字幕 | 訳)**、左カラム下段: **Live Minutes(リアルタイム議事録)**、
+  右カラム: **Copilot**、下部: **Speakバー**
+- **Live Minutes**: 発言確定ごとにデバウンス(4s)で「今のissue(1行)・話者ごとの主張の要点・
+  決定事項・未解決論点」をLLM(翻訳と同じ高速モデル)が差分更新。前回状態をプロンプトに渡して
+  表示の安定性を保つ(`LiveMinutesGenerator`)
+- partial はグレー→確定で黒、訳の差し替えはフェードで置換
+- グローバルホットキー: `⌥Space` PTT、`Enter` 送出、`Esc` 破棄(Speakバーfocus時)
+
+## 8. リスクと対策
+
+| リスク | 対策 |
+|---|---|
+| BlackHoleの設定が煩雑 | READMEに手順明記。起動時にデバイス検出して設定ガイドを表示 |
+| STTのend-of-turn誤検出 | Flux/AssemblyAIのturn検出+無音閾値をconfig化 |
+| LLM訳のhallucination | 原文(EN)を常に併記し、訳は補助という位置づけをUIで明示 |
+| APIダウン | プロバイダ差し替え可能な構造+フォールバック順序をconfig化 |
+| 機密会議の音声を外部APIへ送る | 起動時に明示、送信先一覧をREADME記載。将来ローカルモデル(Whisper large等)モード |
+
+## 9. Speak操作(登録キー)
+
+登録キーは⚙設定でGUI選択(`UserSettings.pttKey`): **Fn / 右⌘ / 右⌥ / 右⌃ / 無効**。
+scripts/fn-listener.swift に引数でキー名を渡し、flagsChangedのkeyCodeで左右を判別する。
+
+- **長押し**(350ms〜): 押している間通訳モード、離すと終了
+- **ダブルタップ**: 通訳モード開始 → もう一度**ワンタップ**で終了(逐次通訳のためAI音声はモード中に順次届く)
+- 翻訳中/発話中のタップ = barge-in(即中断)
+- 通訳モード中もスピーカーはミュートしない(S4-4。相手の声は常に聞こえる)
+- 登録キー+他キーのコンボ(fn+矢印、⌘+C等)は無視する(KEY_COMBO通知)
+- 検出はCGEventTap(要 入力監視権限)。権限なしでも **⌥Space トグル**が常に使える
+- Rewriter失敗時・キー未設定時は原文をそのまま読み上げ。TTSはOpenAI(キー設定時)/ macOS say(キー不要)
+
+## 10. 設定のGUI化
+
+すべての設定(APIキー・TTSエンジン・Fnキー有効化)は⚙設定モーダルで完結する。
+保存先: `userData/settings.json`(mode 600)。保存時に process.env へ反映しプロバイダを再初期化
+(`ListenPipeline.refreshProviders`)。`.env` は開発時のフォールバックで、GUI設定が優先。
+
+## 11. 議事録エクスポート
+
+「📝 議事録」ボタンで、文字起こし全文+LLM議事録(概要/論点/決定事項/アクションアイテム)の
+Markdownを生成して保存する。**特定アプリへの依存は既定では持たない**(連携はオプトイン)。
+
+- **既定: 登録フォルダへ保存**(`UserSettings.minutesFolder`)。未登録なら初回エクスポート時に
+  フォルダ選択ダイアログを出し、選択を記憶する。⚙設定からも変更可。保存後はFinderで表示
+- frontmatter(`title` / `created` / `updated` / `tags: [議事録]`)はObsidian互換の汎用形式で常に付与
+- OpenAIキー未設定時は要約なしで文字起こしのみ出力(機能自体は動く)
+
+### アプリ連携(オプトイン)
+
+⚙設定の「アプリ連携: Inkdown」をONにすると、保存先が**InkdownのVault**になる:
+
+- Vaultパスは `~/Library/Application Support/inkdown/settings.json` の `vaultPath` から解決
+  (フォールバック: `~/Documents/InkdownVault`)。Inkdown未検出時はチェック不可
+- ノートは `Vault/議事録/` サブフォルダへ(Inkdownの`listNotes`はdepth3まで走査するため一覧に出る)
+- frontmatterは Inkdown の `vault.js` parseFrontmatter と互換(インライン配列のtags)
+- 保存後 `open -a Inkdown` で開く(失敗時はFinderで表示)
+- 将来ObsidianやNotion等の連携を足す場合も同じ「連携先が保存先を差し替える」モデルで拡張する
+
+## 12. 音声セットアップの全自動化(S6 v3)
+
+商用要件「ダウンロード→起動→パスワード1回→使える」を満たす構成:
+
+- **ドライバ同梱(S6-1)**: BlackHole 16ch のpkgのみ `vendor/drivers/` に同梱。初回起動時に
+  未導入を検出したら管理者認証1回で自動インストール+`killall coreaudiod`(再起動不要)。
+  用途は通訳AI音声の注入口のみ
+- **タップ方式(S6-9)**: 会議音声は Core Audio プロセスタップ(scripts/audio-tap.swift,
+  自プロセス除外・16kHz mono PCM16)で「実際に鳴っているシステム出力」から取得。
+  既定出力・音量には一切触れない。初回のみmacOSの「システムオーディオ録音」許可が要る
+- **通訳モード区間の入力切替(S6-8)**: 録音開始で既定入力→BH16(会議アプリへは無音)、
+  idle復帰・barge-in・ウォッチドッグ・終了時に必ず実マイクへ復元(speak.ts setState契機)。
+  会議アプリ側は「システムと同一」設定ならゼロコンフィグで追従する
+- **マイク解決(S7-7)**: アプリ自身のマイクキャプチャは常に具体的な実マイクIDへ固定
+  ('default'追従だと通訳切替の瞬間にBH16を拾ってしまう)
+- 判断ロジックは `src/main/audioPlan.ts`(純関数)+ `tests/audioPlan.test.ts`。
+  実行は `scripts/audio-setup.swift` + `src/main/audioSetup.ts`
+
+## 13. マイルストーン
+
+1. **M0 環境構築** ✅: docs、Electronスケルトン、provider interface、UI枠
+2. **M1 Listen MVP** ✅: 音声キャプチャ → ローカルwhisper字幕(日英中)→ GPT-5.6訳
+3. **M2 Speak MVP** ✅: Fn/⌥Space録音 → ローカルwhisper STT → Rewriter → TTS → 仮想マイク
+4. **M3 Copilot・議事録** ✅(基本): 提案ペイン、議事録md+Inkdown連携、設定GUI
+5. **M4 磨き込み**: Cartesia/ElevenLabs TTS実装、用語集自動抽出、gpt-realtime-translateモード、
+   会議ブリーフ入力UI、ローリング要約、スタイル学習の永続化

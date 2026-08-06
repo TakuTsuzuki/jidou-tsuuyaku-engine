@@ -1,0 +1,22 @@
+import type { Lang } from '@shared/types'
+
+export interface TranslateRequest {
+  text: string
+  /** 翻訳先言語 */
+  targetLang: Lang
+  /**
+   * subtitle: 字幕翻訳(逐語・正確さ優先)
+   * speak: 発話代行(要約・整形してよい。styleExamples適用)
+   */
+  mode: 'subtitle' | 'speak'
+  /** ContextStore.promptContext() の出力 */
+  context: string
+  /** mode=speak時のみ: スタイルfew-shot(原文→採用された訳のペア) */
+  styleExamples?: Array<{ source: string; target: string }>
+}
+
+/** 文脈付きストリーミング翻訳の共通インターフェース(実装: openai / anthropic)。日英中対応 */
+export interface Translator {
+  readonly name: string
+  translateStream(req: TranslateRequest): AsyncIterable<string>
+}

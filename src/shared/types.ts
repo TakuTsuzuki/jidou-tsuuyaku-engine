@@ -1,0 +1,156 @@
+/** 対応言語(日英中) */
+export type Lang = 'ja' | 'en' | 'zh'
+/** 聞き取り言語の指定('auto'は自動判定) */
+export type ListenLang = Lang | 'auto'
+
+export const LANG_LABEL: Record<ListenLang, string> = {
+  ja: '日本語',
+  en: 'English',
+  zh: '中文',
+  auto: '自動判定'
+}
+
+/** Listen開始時のオプション(UIの言語選択から渡す) */
+export interface ListenOptions {
+  /** 会議(相手)の言語 */
+  meetingLang: ListenLang
+  /** 自分の言語(字幕の翻訳先) */
+  myLang: Lang
+}
+
+/** 確定/途中経過の transcript 1区切り */
+export interface TranscriptSegment {
+  id: string
+  speaker: string // "S1" | "S2" | "me" など
+  /** 原文の言語(STTの自動判定結果) */
+  lang: ListenLang
+  /** 原文(検出言語のまま) */
+  text: string
+  /** 言語別の訳。日英併記ビューのため、原文以外の日・英は常に生成される */
+  translations?: Partial<Record<Lang, string>>
+  isFinal: boolean
+  startMs: number
+  endMs?: number
+}
+
+/** 発言ログの表示モード(4ボタン切替。既定は日英併記) */
+export type TranscriptView = 'bilingual' | 'original' | 'en' | 'ja'
+
+/** Copilot が生成する「次の一手」 */
+export interface Suggestion {
+  id: string
+  situationSummary: string // 状況サマリ(JA, 1–2行)
+  anticipatedQuestion?: string // 相手が次に聞いてきそうなこと
+  replies: Array<{ en: string; ja: string }> // 推奨応答(クリックでSpeakバーへ)
+}
+
+/**
+ * Speakバーの状態遷移(Fn長押し/ダブルタップ→録音、ワンタップ→翻訳・再生)
+ * idle → recording(スピーカーミュート)→ translating → speaking → idle
+ */
+export type SpeakState =
+  | { phase: 'idle' }
+  | { phase: 'recording'; partial: string } // 録音中(自言語のpartial表示)
+  | { phase: 'translating'; source: string; partial: string } // Rewriter生成中
+  | { phase: 'speaking'; text: string } // TTS送出中
+
+/** PTT(録音操作)に使うキー。長押し/2回タップ判定はどのキーでも同じ */
+export type PttKey = 'fn' | 'rcmd' | 'ropt' | 'rctrl' | 'none'
+
+export const PTT_KEY_LABEL: Record<PttKey, string> = {
+  fn: 'Fn(地球儀)キー',
+  rcmd: '右 ⌘ Command',
+  ropt: '右 ⌥ Option',
+  rctrl: '右 ⌃ Control',
+  none: '使わない(⌥Spaceのみ)'
+}
+
+/** GUI設定(userData/settings.jsonに保存。APIキー含めすべてGUIで完結) */
+export interface UserSettings {
+  openaiApiKey: string
+  deepgramApiKey: string
+  /** auto: キーがあればopenai、なければsay(ローカル) */
+  ttsProvider: 'auto' | 'openai' | 'say'
+  /** 録音操作の登録キー(要 入力監視権限)。⌥Spaceトグルは常に併用可 */
+  pttKey: PttKey
+  /** 会議言語・自分の言語(前回選択を記憶) */
+  meetingLang: ListenLang
+  myLang: Lang
+  /** 議事録の保存先フォルダ(空なら初回エクスポート時に選択→記憶) */
+  minutesFolder: string
+  /** アプリ連携: ONかつInkdown検出時はVaultへ保存しInkdownで開く */
+  inkdownIntegration: boolean
+}
+
+export const DEFAULT_SETTINGS: UserSettings = {
+  openaiApiKey: '',
+  deepgramApiKey: '',
+  ttsProvider: 'auto',
+  pttKey: 'fn',
+  meetingLang: 'auto',
+  myLang: 'ja',
+  minutesFolder: '',
+  inkdownIntegration: false
+}
+
+/** リアルタイム議事録(発言ログ下のペインに表示、数秒ごとに更新) */
+export interface LiveMinutes {
+  /** いま議論している論点(1行) */
+  currentIssue: string
+  /** 誰が何を言っているか(話者ごとの要点、新しい順ではなく論点順) */
+  points: Array<{ speaker: string; text: string }>
+  /** 決定事項(確定したもののみ) */
+  decisions: string[]
+  /** 未解決・保留の論点 */
+  openQuestions: string[]
+}
+
+/** 自動セットアップ(S6 v3)の結果サマリ。必要な仮想デバイスはBH16(AI音声注入口)のみ */
+export interface SetupSummary {
+  bh16: boolean
+  error?: string
+}
+
+/** Inkdown検出状態(設定UIの表示用) */
+export interface InkdownStatus {
+  available: boolean
+  vaultPath: string | null
+}
+
+/** main→renderer のパイプライン状態通知 */
+export interface AppStatus {
+  listening: boolean
+  sttEngine: string // 例: "local-whisper (large-v3-turbo)" | "deepgram flux"
+  sttReady: boolean
+  translatorReady: boolean // LLM(OpenAI/ローカル)が利用可能か
+  copilotReady: boolean
+  /** 使用中LLMの表示名(例: "OpenAI" / "ローカル qwen3.6:35b")。未検出はundefined */
+  llmEngine?: string
+  /** 通訳モード区間の実マイク名(S4-3のマイク解決に使用。既定入力がBH16へ一時切替中)。通常はnull */
+  realMicLabel?: string | null
+  /** システム既定入力のデバイス名(S7-7: アプリのマイクはこれと同一機へ自動追従) */
+  systemMicLabel?: string | null
+  message?: string // エラーやガイダンス
+}
+
+/** 議事録エクスポートの結果 */
+export interface MinutesExportResult {
+  ok: boolean
+  path?: string
+  error?: string
+}
+
+/** segment id ×言語に対する訳の逐次更新 */
+export interface TranslationUpdate {
+  segmentId: string
+  lang: Lang
+  text: string
+  done: boolean
+}
+
+export interface MeetingBrief {
+  agenda: string
+  participants: string
+  myRole: string
+  glossary: Array<{ term: string; translation: string }>
+}

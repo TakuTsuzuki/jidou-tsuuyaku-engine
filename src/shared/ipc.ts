@@ -1,0 +1,55 @@
+/**
+ * IPCチャンネル定義。main/renderer間の通信はここの定数のみを使う(直書き禁止)。
+ * R2M = renderer→main (invoke/send), M2R = main→renderer (webContents.send)
+ */
+export const IPC = {
+  // renderer → main
+  R2M: {
+    /** PTTマイクPCM16フレーム。payload: ArrayBuffer */
+    AUDIO_MIC_FRAME: 'audio:mic-frame',
+    /** Listenパイプライン開始/停止 */
+    LISTEN_START: 'listen:start',
+    LISTEN_STOP: 'listen:stop',
+    /** Speak: ドラフト確定(そのまま/編集後のテキスト)を送出 */
+    SPEAK_COMMIT: 'speak:commit',
+    SPEAK_CANCEL: 'speak:cancel',
+    /** 会議ブリーフ(議題・用語集)の更新 */
+    BRIEF_UPDATE: 'brief:update',
+    /** 文字起こし全文+議事録mdを生成し登録フォルダ(またはInkdown連携先)へ保存 */
+    MINUTES_EXPORT: 'minutes:export',
+    /** 議事録保存先フォルダの選択ダイアログ */
+    MINUTES_CHOOSE_FOLDER: 'minutes:choose-folder',
+    /** Inkdown検出状態の取得(設定UI用) */
+    INKDOWN_STATUS: 'inkdown:status',
+    /** TTS再生完了通知(rendererの再生終了時) */
+    SPEAK_PLAYBACK_DONE: 'speak:playback-done',
+    /** GUI設定の取得/保存 */
+    SETTINGS_GET: 'settings:get',
+    SETTINGS_SET: 'settings:set',
+    /** macOSのプライバシー設定パネルを開く(Fnキー権限用) */
+    OPEN_PRIVACY_SETTINGS: 'settings:open-privacy',
+    /** 自動セットアップ(同梱ドライバの導入)の実行(S6-1) */
+    SETUP_RUN: 'setup:run'
+  },
+  // main → renderer
+  M2R: {
+    /** TranscriptSegment(partial/final両方) */
+    TRANSCRIPT: 'listen:transcript',
+    /** segment idに対する訳の追記/差し替え */
+    TRANSLATION: 'listen:translation',
+    /** Suggestion */
+    SUGGESTION: 'copilot:suggestion',
+    /** LiveMinutes(リアルタイム議事録の更新) */
+    LIVE_MINUTES: 'listen:live-minutes',
+    /** SpeakState遷移(PTTホットキーはmainが検出するため) */
+    SPEAK_STATE: 'speak:state',
+    /** パイプライン状態(STTエンジン・翻訳可否など) */
+    STATUS: 'app:status',
+    /** TTS再生用PCMチャンク(rendererがBlackHole 16chへ出力)。payload: ArrayBuffer */
+    TTS_AUDIO: 'speak:tts-audio',
+    /** リアルタイム通訳の音声チャンク(24kHz PCM16)。payload: ArrayBuffer(S8-4) */
+    SPEAK_AUDIO_CHUNK: 'speak:audio-chunk',
+    /** リアルタイム通訳ストリームの終了通知。payload: { abort: boolean } */
+    SPEAK_AUDIO_DONE: 'speak:audio-done'
+  }
+} as const

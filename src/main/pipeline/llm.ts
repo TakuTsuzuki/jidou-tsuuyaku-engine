@@ -1,0 +1,170 @@
+import OpenAI from 'openai'
+import { config } from '../config'
+
+/**
+ * LLMの自動選択(S2-3): OpenAIキー > ローカルOllama > 無効。
+ * 全コンシューマ(翻訳/Rewriter/Copilot/議事録)はこの1つのLlmを共有する。
+ */
+export interface Llm {
+  client: OpenAI
+  fastModel: string // 翻訳・LiveMinutes(速度優先)
+  qualityModel: string // Copilot・議事録(品質優先)
+  label: string // UI表示名
+  local: boolean // ローカル(Ollama)か
+}
+
+let cached: Llm | null | undefined
+
+export async function getLlm(force = false): Promise<Llm | null> {
+  if (!force && cached !== undefined) return cached
+  cached = await detect()
+  return cached
+}
+
+/** OpenAIキーが使えなかった理由(refreshProvidersがUIメッセージに使う)。null=問題なし */
+let openAiUnavailable: string | null = null
+
+export function openAiUnavailableReason(): string | null {
+  return openAiUnavailable
+}
+
+async function detect(): Promise<Llm | null> {
+  openAiUnavailable = null
+  if (process.env.OPENAI_API_KEY) {
+    const openai: Llm = {
+      client: new OpenAI({ apiKey: process.env.OPENAI_API_KEY }),
+      fastModel: config.listen.translator.model,
+      qualityModel: config.copilot.model,
+      label: 'OpenAI',
+      local: false
+    }
+    // S2-6: キーの実効性を小さな実呼び出しで検証。無効キー・クレジット切れ等は
+    // キーがあってもOllamaへフォールバックする(実地で翻訳全滅事故になったため)。
+    // 注: max_completion_tokensが小さすぎると400になるモデルがあるため余裕を持たせる
+    try {
+      await openai.client.chat.completions.create(
+        {
+          model: openai.fastModel,
+          messages: [{ role: 'user', content: 'ok' }],
+          max_completion_tokens: 32
+        },
+        { timeout: 8000 }
+      )
+      return openai
+    } catch (err) {
+      const msg = (err as Error).message
+      if (/credit|billing|quota|insufficient/i.test(msg)) {
+        openAiUnavailable = 'クレジット不足(OpenAIの課金設定を確認)'
+      } else if (/401|invalid api key|incorrect api key/i.test(msg)) {
+        openAiUnavailable = 'キーが無効'
+      } else if (/max_tokens|output limit|could not finish/i.test(msg)) {
+        // 認証・課金は通っている(リクエスト自体は受理された)ので利用可能とみなす
+        return openai
+      } else {
+        openAiUnavailable = msg.slice(0, 80)
+      }
+    }
+  }
+  try {
+    const res = await fetch(`${config.ollama.baseUrl}/api/tags`, {
+      signal: AbortSignal.timeout(1500)
+    })
+    if (!res.ok) return null
+    const json = (await res.json()) as { models?: Array<{ name: string }> }
+    const names = (json.models ?? []).map((m) => m.name)
+    const quality = pickOllamaModel(names, config.ollama.preferred)
+    if (!quality) return null
+    const fast = pickOllamaModel(names, config.ollama.preferredFast) ?? quality
+    return {
+      client: new OpenAI({ apiKey: 'ollama', baseURL: `${config.ollama.baseUrl}/v1` }),
+      fastModel: fast,
+      qualityModel: quality,
+      label: `ローカル ${fast}${fast !== quality ? ` / ${quality}` : ''}`,
+      local: true
+    }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * ローカルモデルの事前ロード(初回発話の30秒待ちを避ける)。失敗は無視。
+ * 品質モデル(数十GB)のロードは高速レーンの初回翻訳を数十秒塞ぐため、
+ * 起動直後は高速モデルのみ即時ロードし、品質モデルは90秒遅延させる(E2Eで実測した事故)
+ */
+export function warmUp(llm: Llm): void {
+  if (!llm.local) return
+  const warm = (model: string): void =>
+    void llm.client.chat.completions
+      .create({ model, messages: [{ role: 'user', content: 'hi' }], max_tokens: 1 })
+      .catch(() => {})
+  warm(llm.fastModel)
+  if (llm.qualityModel !== llm.fastModel) {
+    setTimeout(() => warm(llm.qualityModel), 90_000)
+  }
+}
+
+/** S2-3: 優先リストの接頭辞一致で選択、無ければ先頭 */
+export function pickOllamaModel(names: string[], preferred: string[]): string | null {
+  for (const p of preferred) {
+    const hit = names.find((n) => n.startsWith(p))
+    if (hit) return hit
+  }
+  return names[0] ?? null
+}
+
+/** S2-4: thinkingモデルの<think>ブロック除去(非ストリーミング用) */
+export function stripThink(content: string): string {
+  return content.replace(/<think>[\s\S]*?<\/think>/g, '').trim()
+}
+
+/** S2-4: ストリーミング版<think>除去。タグがチャンクを跨いでも取りこぼさない */
+export async function* stripThinkStream(src: AsyncIterable<string>): AsyncIterable<string> {
+  let buf = ''
+  let mode: 'detect' | 'in-think' | 'pass' = 'detect'
+  for await (const delta of src) {
+    if (mode === 'pass') {
+      yield delta
+      continue
+    }
+    buf += delta
+    if (mode === 'detect') {
+      const t = buf.trimStart()
+      if (t.length === 0) continue
+      if ('<think>'.startsWith(t.slice(0, 7))) {
+        if (!t.startsWith('<think>')) continue // まだ '<thi' 等の途中
+        mode = 'in-think'
+      } else {
+        mode = 'pass'
+        yield buf
+        buf = ''
+        continue
+      }
+    }
+    if (mode === 'in-think') {
+      const end = buf.indexOf('</think>')
+      if (end < 0) continue
+      const rest = buf.slice(end + '</think>'.length)
+      buf = ''
+      mode = 'pass'
+      if (rest) yield rest
+    }
+  }
+  if (mode !== 'pass' && buf) {
+    const cleaned = stripThink(buf)
+    if (cleaned) yield cleaned
+  }
+}
+
+/** S2-5: LLM応答からJSONを頑健に取り出す(コードフェンス・前置き・think混入に耐える) */
+export function parseJsonLoose(content: string): Record<string, unknown> {
+  const cleaned = stripThink(content)
+  const start = cleaned.indexOf('{')
+  const end = cleaned.lastIndexOf('}')
+  if (start < 0 || end <= start) return {}
+  try {
+    return JSON.parse(cleaned.slice(start, end + 1)) as Record<string, unknown>
+  } catch {
+    return {}
+  }
+}

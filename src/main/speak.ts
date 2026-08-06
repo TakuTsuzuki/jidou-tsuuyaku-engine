@@ -1,0 +1,525 @@
+import { app, type BrowserWindow } from 'electron'
+import { interpreterOff, interpreterOn, isVirtualMicInUse } from './audioSetup'
+import { profilePromptSection } from './pipeline/profile/inject'
+import { loadProfile } from './pipeline/profile/store'
+import { IPC } from '@shared/ipc'
+import type { Lang, ListenOptions, SpeakState } from '@shared/types'
+import { acceptInterpreterUtterance } from '@shared/micRouting'
+import { config } from './config'
+import {
+  chooseSpeakLane,
+  RealtimeTranslateSession
+} from './pipeline/translate/realtimeSpeech'
+import { LocalWhisperStt } from './pipeline/stt/localWhisper'
+import type { SttSession } from './pipeline/stt/SttProvider'
+import { LlmTranslator } from './pipeline/translate/openai'
+import { getLlm } from './pipeline/llm'
+import { createTts } from './pipeline/tts'
+import type { TtsProvider } from './pipeline/tts/TtsProvider'
+import type { ContextStore } from './pipeline/context/ContextStore'
+import { loadSettings } from './settings'
+
+export const SPEAK_PHASE_TIMEOUT_MS = {
+  recording: 120_000,
+  translating: 30_000,
+  speaking: 30_000
+} as const
+
+/** R10: フェーズごとの最大滞留時間。既知のTTS尺には再生余裕5秒を加える。 */
+export function phaseTimeoutMs(
+  phase: SpeakState['phase'],
+  ttsDurationMs?: number
+): number | null {
+  if (phase === 'idle') return null
+  if (phase !== 'speaking' || ttsDurationMs === undefined || !Number.isFinite(ttsDurationMs)) {
+    return SPEAK_PHASE_TIMEOUT_MS[phase]
+  }
+  return Math.min(SPEAK_PHASE_TIMEOUT_MS.speaking, Math.max(0, ttsDurationMs) + 5_000)
+}
+
+/**
+ * Speak=通訳モード(docs/ARCHITECTURE.md §3)。
+ * UX: Fnダブルタップ(または長押し)で通訳モード開始 → 話した内容は相手に届かず溜まる
+ *     (既定入力→BH16の一時切替で生声は相手に届かない, S6-8。相手の声は聞こえ続ける, S4-4)
+ *     → もう一度ワンタップで確定 → 翻訳 → TTSが会議マイク(BlackHole 16ch)へ発話。
+ *     再生中のタップはbarge-in(即中断)。⌥Spaceはトグル操作のフォールバック。
+ */
+export class SpeakController {
+  private state: SpeakState = { phase: 'idle' }
+  private stt: SttSession | null = null
+  private tts: TtsProvider | null = null
+  private parts: string[] = [] // 録音中に確定したテキスト断片
+  private partial = ''
+  private finalWaiter: (() => void) | null = null
+  private phaseWatchdog: ReturnType<typeof setTimeout> | null = null
+  private virtualMicHealthCheck: ReturnType<typeof setTimeout> | null = null
+
+  // Fnキー判定用
+  private fnDownAt = 0
+  private lastTapAt = 0
+  private fnCombo = false
+  private holdMode = false
+
+  // S8: リアルタイム通訳レーン(OpenAIキー設定時)
+  private rt: RealtimeTranslateSession | null = null
+  private rtSource = ''
+  private rtSpoken = ''
+  private rtLastEventAt = 0
+
+  constructor(
+    private win: () => BrowserWindow | null,
+    private getLangs: () => ListenOptions,
+    private store: ContextStore,
+    /** フェーズ変化の通知(録音中のListen一時停止などに使う) */
+    private onPhase?: (phase: SpeakState['phase']) => void,
+    /** 発話完了の通知(発言ログ・議事録への記録に使う) */
+    private onSpoken?: (source: string, spoken: string) => void,
+    /** ステータスメッセージ表示(エラー通知) */
+    private onMessage?: (message: string) => void,
+    /** 通訳モード区間の実マイク名通知(S4-3。null=区間終了) */
+    private onInterpreterMic?: (label: string | null) => void
+  ) {}
+
+  // ---- ホットキーイベント ----
+
+  /** ⌥Space等のトグル型ショートカット */
+  onHotkeyTap(): void {
+    if (this.state.phase === 'idle') void this.startRecording()
+    else if (this.state.phase === 'recording') void this.stopAndTranslate()
+    else this.cancel() // translating/speaking中はbarge-in
+  }
+
+  onFnDown(): void {
+    this.fnDownAt = Date.now()
+    this.fnCombo = false
+  }
+
+  /** Fn+矢印キー等のコンボはPTT操作として扱わない */
+  onFnCombo(): void {
+    this.fnCombo = true
+  }
+
+  onFnUp(): void {
+    if (this.fnCombo) return
+    const heldMs = Date.now() - this.fnDownAt
+    const now = Date.now()
+
+    if (this.state.phase === 'recording') {
+      if (this.holdMode) {
+        // 長押し録音: 離した時点で確定
+        void this.stopAndTranslate()
+      } else if (heldMs < 350) {
+        // トグル録音中のワンタップ: 停止→翻訳→再生
+        void this.stopAndTranslate()
+      }
+      return
+    }
+    if (this.state.phase === 'translating' || this.state.phase === 'speaking') {
+      this.cancel() // barge-in
+      return
+    }
+    // idle
+    if (heldMs >= 350) {
+      // 長押し開始検出が理想だが、まずは「押している間」をholdMode扱いで開始
+      // (downイベント時に開始するとタップと区別できないため、次回downで開始する)
+      return
+    }
+    const isDoubleTap = now - this.lastTapAt < 400
+    this.lastTapAt = now
+    if (isDoubleTap) {
+      this.holdMode = false
+      void this.startRecording()
+    }
+  }
+
+  /** Fn押下が350ms継続したら長押し録音を開始する(fnListenerのHOLDイベントから) */
+  onFnHold(): void {
+    if (this.fnCombo || this.state.phase !== 'idle') return
+    this.holdMode = true
+    void this.startRecording()
+  }
+
+  // ---- 録音 → 翻訳 → 発話 ----
+
+  /** S6-8: 通訳モード区間の既定入力切替(→BH16)。会議アプリへは無音になり生声が漏れない */
+  private async enterInterpreterRoute(): Promise<boolean> {
+    try {
+      const r = await interpreterOn()
+      this.onInterpreterMic?.(r.ok ? r.realMicName : null)
+      if (!r.ok && r.reason) this.onMessage?.(`通訳モード: ${r.reason}(AI音声は相手に届きません)`)
+      return r.ok
+    } catch (err) {
+      this.onMessage?.(`通訳モードの入力切替に失敗: ${(err as Error).message}`)
+      return false
+    }
+  }
+
+  /** 通訳モード終了時の復元(冪等。E2E注入時はデバイス未変更なので何も起きない) */
+  private exitInterpreterRoute(): void {
+    this.onInterpreterMic?.(null)
+    void interpreterOff().catch(() => {})
+  }
+
+  private async startRecording(): Promise<void> {
+    if (this.state.phase !== 'idle') return
+    this.parts = []
+    this.partial = ''
+    const interpreterRouteReady = await this.enterInterpreterRoute()
+    // S8-1: 検証済みOpenAI(S2-6)なら音声→音声のリアルタイム通訳、
+    // それ以外(キー無し・無効・クレジット切れ)はローカル段階パイプライン
+    const llm = await getLlm()
+    if (chooseSpeakLane(!!llm && !llm.local) === 'realtime') {
+      this.startRealtimeInterpreting()
+      if (interpreterRouteReady) this.armVirtualMicHealthCheck()
+      return
+    }
+    try {
+      const provider = new LocalWhisperStt({
+        serverBin: config.localWhisper.serverBin,
+        modelPath: config.localWhisper.modelPath,
+        threads: config.localWhisper.threads
+      })
+      this.stt = await provider.start({
+        // S4-5: 言語は自動判定にし、自分の言語以外(=混入した相手の声)を検出言語で弾く。
+        // myLangを強制すると相手の声が自言語へ幻覚変換されてゲートを通ってしまう
+        language: 'auto',
+        sampleRate: 16000,
+        onEvent: (e) => {
+          if (this.state.phase !== 'recording') return
+          const accept = acceptInterpreterUtterance(e.lang, this.getLangs().myLang)
+          if (e.isFinal) {
+            if (accept) this.parts.push(e.text)
+            this.partial = ''
+            this.finalWaiter?.() // 破棄した確定でも待機は解除する(タイムアウト防止)
+          } else {
+            this.partial = accept ? e.text : ''
+          }
+          this.setState({ phase: 'recording', partial: this.joinedText() })
+        },
+        onError: () => {}
+      })
+      this.setState({ phase: 'recording', partial: '' })
+      if (interpreterRouteReady) this.armVirtualMicHealthCheck()
+    } catch (err) {
+      this.setState({ phase: 'idle' })
+      throw err
+    }
+  }
+
+  /** rendererからのPTTマイクPCMフレーム */
+  pushAudio(frame: ArrayBuffer): void {
+    if (this.state.phase !== 'recording') return
+    if (this.rt) this.rt.sendAudio(frame)
+    else this.stt?.sendAudio(Buffer.from(frame))
+  }
+
+  /**
+   * S8: 通訳モード開始(リアルタイムレーン)。
+   * マイク音声をgpt-realtime-translateへストリームし、翻訳音声を仮想マイクへ順次送出する。
+   * 入力言語は自動判定(EpiAgent同様)、出力言語は会議言語
+   */
+  /** R12/R13: 通訳セッションへ渡す圧縮文脈(過去会議プロファイル+当会議のローリング文脈) */
+  private buildInterpreterContext(): string {
+    let profile = ''
+    try {
+      profile = profilePromptSection(loadProfile(app.getPath('userData')), 300)
+    } catch {
+      // プロファイル無し/破損は文脈なしで続行
+    }
+    const live = this.store.compressedContext(config.speak.realtime.contextMaxTokens)
+    return [profile, live].filter(Boolean).join('\n\n')
+  }
+
+  private startRealtimeInterpreting(): void {
+    this.rtSource = ''
+    this.rtSpoken = ''
+    this.rtLastEventAt = Date.now()
+    const rtOpts = { context: this.buildInterpreterContext() }
+    this.rt = new RealtimeTranslateSession(process.env.OPENAI_API_KEY!, this.targetLang(), {
+      onEvent: (ev) => {
+        this.rtLastEventAt = Date.now()
+        switch (ev.kind) {
+          case 'audio': {
+            const buf = ev.pcm.buffer.slice(ev.pcm.byteOffset, ev.pcm.byteOffset + ev.pcm.byteLength)
+            this.win()?.webContents.send(IPC.M2R.SPEAK_AUDIO_CHUNK, buf)
+            break
+          }
+          case 'inputTranscript':
+            this.rtSource += ev.delta
+            if (this.phaseNow() === 'recording') {
+              this.setState({ phase: 'recording', partial: this.rtSource })
+            }
+            break
+          case 'outputTranscript':
+            this.rtSpoken += ev.delta
+            if (this.phaseNow() === 'speaking') {
+              this.setState({ phase: 'speaking', text: this.rtSpoken })
+            }
+            break
+          case 'error':
+            this.onMessage?.(`リアルタイム通訳エラー: ${ev.message}`)
+            this.cancel()
+            break
+        }
+      }
+    }, rtOpts)
+    this.setState({ phase: 'recording', partial: '' })
+  }
+
+  /**
+   * S8-5: 通訳モード終了。マイク送信を止め、無音を送ってサーバVADの確定を促し、
+   * 残出力をドレイン(イベント途絶800ms、最大5s)してからidleへ戻る
+   */
+  private async finishRealtime(): Promise<void> {
+    const rt = this.rt
+    if (!rt) return
+    this.setState({ phase: 'speaking', text: this.rtSpoken || '…' })
+
+    const { drainSilenceMs, drainMaxMs } = config.speak.realtime
+    const tapAt = Date.now()
+    const silence = new ArrayBuffer(1600) // 50ms分のゼロPCM(サーバVADの発話終端検出用)
+    while (Date.now() - tapAt < drainMaxMs) {
+      if (this.phaseNow() !== 'speaking' || this.rt !== rt) return // barge-inされた
+      rt.sendAudio(silence)
+      await new Promise((r) => setTimeout(r, 150))
+      // 最低1.5sは翻訳開始を待ち、その後イベントが途絶えたら完了とみなす
+      if (Date.now() - tapAt >= 1500 && Date.now() - this.rtLastEventAt >= drainSilenceMs) break
+    }
+    if (this.phaseNow() !== 'speaking' || this.rt !== rt) return
+
+    rt.close()
+    this.rt = null
+    this.win()?.webContents.send(IPC.M2R.SPEAK_AUDIO_DONE, { abort: false })
+
+    const source = this.rtSource.trim()
+    const spoken = this.rtSpoken.trim()
+    if (source || spoken) {
+      this.onSpoken?.(source || spoken, spoken || source)
+      if (source && spoken) {
+        this.store.addStylePair({ ja: source, en: spoken, editedByUser: false, at: Date.now() })
+      }
+    }
+    this.setState({ phase: 'idle' })
+  }
+
+  private async stopAndTranslate(): Promise<void> {
+    if (this.state.phase !== 'recording') return
+    if (this.rt) return this.finishRealtime()
+
+    // 残りバッファを確定(finalイベント到達を最大2.5s待つ)
+    const hadPartial = this.partial.length > 0
+    if (hadPartial || this.parts.length === 0) {
+      await new Promise<void>((resolve) => {
+        this.finalWaiter = resolve
+        this.stt?.flush?.()
+        setTimeout(resolve, 2500)
+      })
+      this.finalWaiter = null
+    }
+    await this.stt?.close()
+    this.stt = null
+    if (this.phaseNow() !== 'recording') return
+
+    const source = this.joinedText().trim()
+    if (!source) {
+      this.setState({ phase: 'idle' })
+      return
+    }
+
+    // 翻訳(Rewriter)。LLM未検出なら原文をそのまま読み上げ対象にする
+    const target = this.targetLang()
+    let translated = source
+    const llm = await getLlm()
+    if (llm) {
+      this.setState({ phase: 'translating', source, partial: '' })
+      try {
+        const translator = new LlmTranslator(llm)
+        let acc = ''
+        for await (const delta of translator.translateStream({
+          text: source,
+          targetLang: target,
+          mode: 'speak',
+          context: this.store.promptContext(),
+          styleExamples: this.store.styleExamples().map((p) => ({ source: p.ja, target: p.en }))
+        })) {
+          if (this.phaseNow() !== 'translating') return // barge-inされた
+          acc += delta
+          this.setState({ phase: 'translating', source, partial: acc })
+        }
+        translated = acc.trim() || source
+      } catch {
+        // 翻訳失敗時は原文読み上げにフォールバック
+      }
+    }
+    if (this.phaseNow() === 'idle') return
+    await this.speakText(translated, source)
+  }
+
+  /** SpeakバーのEnter/Copilotクリックからの直接発話 */
+  async commitText(text: string): Promise<void> {
+    if (this.state.phase === 'recording') return
+    this.cancel()
+    await this.speakText(text.trim(), '')
+  }
+
+  private async speakText(text: string, source: string): Promise<void> {
+    if (!text) {
+      this.setState({ phase: 'idle' })
+      return
+    }
+    this.setState({ phase: 'speaking', text })
+    try {
+      this.tts = createTts(loadSettings())
+      const wav = await this.tts.synthesize(text, { lang: this.targetLang() })
+      if (this.phaseNow() !== 'speaking' || wav.length === 0) return
+      const durationMs = wavDurationMs(wav)
+      if (durationMs !== undefined) this.armPhaseWatchdog('speaking', durationMs)
+      this.win()?.webContents.send(IPC.M2R.TTS_AUDIO, wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength))
+      // 自分の発話も会話ログ・議事録へ記録する
+      this.onSpoken?.(source || text, text)
+      // スタイル学習データとして蓄積(録音経由のみ)
+      if (source) {
+        this.store.addStylePair({ ja: source, en: text, editedByUser: false, at: Date.now() })
+      }
+    } catch {
+      this.setState({ phase: 'idle' })
+    }
+  }
+
+  /** rendererの再生終了通知 */
+  onPlaybackDone(): void {
+    if (this.state.phase === 'speaking') this.setState({ phase: 'idle' })
+  }
+
+  cancel(): void {
+    this.tts?.cancel()
+    this.tts = null
+    if (this.rt) {
+      this.rt.close()
+      this.rt = null
+      this.win()?.webContents.send(IPC.M2R.SPEAK_AUDIO_DONE, { abort: true })
+    }
+    void this.stt?.close()
+    this.stt = null
+    const finalWaiter = this.finalWaiter
+    this.finalWaiter = null
+    finalWaiter?.()
+    this.setState({ phase: 'idle' })
+  }
+
+  // ---- helpers ----
+
+  /** メソッド跨ぎのTS narrowingを避けて現在フェーズを読む */
+  phaseNow(): SpeakState['phase'] {
+    return this.state.phase
+  }
+
+  /** V5専用: ウォッチドッグ検証のため状態機を意図的に詰ませる */
+  debugForcePhase(phase: 'speaking' | 'recording' | 'idle'): void {
+    if (phase === 'speaking') this.setState({ phase, text: 'E2E forced phase' })
+    else if (phase === 'recording') this.setState({ phase, partial: '' })
+    else this.setState({ phase })
+  }
+
+  private targetLang(): Lang {
+    const meeting = this.getLangs().meetingLang
+    return meeting === 'auto' ? 'en' : meeting
+  }
+
+  private joinedText(): string {
+    return [...this.parts, this.partial].filter(Boolean).join(' ')
+  }
+
+  private setState(s: SpeakState): void {
+    const previousPhase = this.state.phase
+    this.state = s
+    if (s.phase === 'idle' || s.phase !== previousPhase) this.armPhaseWatchdog(s.phase)
+    if (s.phase === 'idle' && this.virtualMicHealthCheck) {
+      clearTimeout(this.virtualMicHealthCheck)
+      this.virtualMicHealthCheck = null
+    }
+    // S6-8: idle復帰で必ず既定入力を実マイクへ戻す(barge-in・ウォッチドッグ経由でも漏れない)
+    if (s.phase === 'idle' && previousPhase !== 'idle') this.exitInterpreterRoute()
+    this.win()?.webContents.send(IPC.M2R.SPEAK_STATE, s)
+    this.onPhase?.(s.phase)
+  }
+
+  /** R11-2(v3): 開始直後の会議アプリがBH16を実際に読んでいるかを1回だけ確認する */
+  private armVirtualMicHealthCheck(): void {
+    if (this.virtualMicHealthCheck) clearTimeout(this.virtualMicHealthCheck)
+    this.virtualMicHealthCheck = setTimeout(() => {
+      this.virtualMicHealthCheck = null
+      void this.checkVirtualMicHealth()
+    }, 1_500)
+  }
+
+  private async checkVirtualMicHealth(): Promise<void> {
+    try {
+      if (!this.isInterpreterActive()) return
+      const inUse = await isVirtualMicInUse()
+      if (!inUse && this.isInterpreterActive()) {
+        this.onMessage?.(
+          '⚠️ 会議アプリが仮想マイクを読んでいません。マイク設定を「システムと同一(Same as System)」にしてください(AI音声が相手に届きません)'
+        )
+      }
+    } catch {
+      // 経路ヘルス確認の失敗で通訳動作を止めない
+    }
+  }
+
+  private isInterpreterActive(): boolean {
+    return (
+      this.state.phase === 'recording' ||
+      this.state.phase === 'translating' ||
+      this.state.phase === 'speaking'
+    )
+  }
+
+  private armPhaseWatchdog(phase: SpeakState['phase'], ttsDurationMs?: number): void {
+    if (this.phaseWatchdog) clearTimeout(this.phaseWatchdog)
+    this.phaseWatchdog = null
+    const timeoutMs = phaseTimeoutMs(phase, ttsDurationMs)
+    if (timeoutMs === null) return
+    this.phaseWatchdog = setTimeout(() => {
+      this.phaseWatchdog = null
+      if (this.phaseNow() !== phase) return
+      this.recoverFromTimeout()
+    }, timeoutMs)
+  }
+
+  private recoverFromTimeout(): void {
+    this.tts?.cancel()
+    this.tts = null
+    this.rt?.close()
+    this.rt = null
+    void this.stt?.close()
+    this.stt = null
+    const finalWaiter = this.finalWaiter
+    this.finalWaiter = null
+    finalWaiter?.()
+    this.win()?.webContents.send(IPC.M2R.SPEAK_AUDIO_DONE, { abort: true })
+    this.setState({ phase: 'idle' })
+    this.onMessage?.('通訳モードを自動復帰しました(タイムアウト)')
+  }
+}
+
+function wavDurationMs(wav: Buffer): number | undefined {
+  if (wav.length < 12 || wav.toString('ascii', 0, 4) !== 'RIFF' || wav.toString('ascii', 8, 12) !== 'WAVE') {
+    return undefined
+  }
+  let byteRate: number | undefined
+  let dataBytes: number | undefined
+  for (let offset = 12; offset + 8 <= wav.length; ) {
+    const id = wav.toString('ascii', offset, offset + 4)
+    const size = wav.readUInt32LE(offset + 4)
+    const body = offset + 8
+    if (id === 'fmt ' && size >= 12 && body + 12 <= wav.length) byteRate = wav.readUInt32LE(body + 8)
+    if (id === 'data') {
+      dataBytes = Math.min(size, Math.max(0, wav.length - body))
+      break
+    }
+    offset = body + size + (size % 2)
+  }
+  if (!byteRate || dataBytes === undefined) return undefined
+  return (dataBytes / byteRate) * 1000
+}

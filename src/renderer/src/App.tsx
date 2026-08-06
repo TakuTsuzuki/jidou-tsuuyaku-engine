@@ -1,0 +1,222 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type {
+  AppStatus,
+  Lang,
+  ListenLang,
+  LiveMinutes,
+  MinutesExportResult,
+  SpeakState,
+  Suggestion,
+  TranscriptSegment,
+  TranslationUpdate,
+  UserSettings
+} from '@shared/types'
+import { IPC } from '@shared/ipc'
+import { TranscriptPane } from './components/TranscriptPane'
+import { LiveMinutesPane } from './components/LiveMinutesPane'
+import { CopilotPane } from './components/CopilotPane'
+import { SpeakBar } from './components/SpeakBar'
+import { HeaderBar } from './components/HeaderBar'
+import { SettingsModal } from './components/SettingsModal'
+import { SetupGuideModal } from './components/SetupGuideModal'
+import { listAudioInputs, startCapture, type AudioInputInfo, type CaptureHandle } from './audio/capture'
+import { playTts, stopTts } from './audio/playback'
+import { endSpeakStream, pushSpeakChunk } from './audio/speakStream'
+import { resolveMicDeviceId } from '@shared/micResolve'
+import { myMicCaptureActive } from '@shared/micRouting'
+
+/**
+ * コクピット(docs/ARCHITECTURE.md §7)
+ * ┌─ Header(相手: 言語+音声ソース / 自分: 言語+マイク / 開始・議事録・⚙)─┐
+ * ├──────────────────────┬──────────┤
+ * │ 発言ログ(原文|訳)     │ Copilot  │
+ * │ Live Minutes          │          │
+ * ├──────────────────────┴──────────┤
+ * │ SpeakBar(録音キー・ドラフト・発話状態)│
+ * └─────────────────────────────────┘
+ */
+export function App(): React.JSX.Element {
+  const [segments, setSegments] = useState<TranscriptSegment[]>([])
+  const [suggestion, setSuggestion] = useState<Suggestion | null>(null)
+  const [liveMinutes, setLiveMinutes] = useState<LiveMinutes | null>(null)
+  const [status, setStatus] = useState<AppStatus | null>(null)
+  const [speakState, setSpeakState] = useState<SpeakState>({ phase: 'idle' })
+  const [draftEn, setDraftEn] = useState('')
+  const [inputs, setInputs] = useState<AudioInputInfo[]>([])
+  const [meetingLang, setMeetingLang] = useState<ListenLang>('auto')
+  const [myLang, setMyLang] = useState<Lang>('ja')
+  const [exporting, setExporting] = useState(false)
+  const [showSettings, setShowSettings] = useState(false)
+  const [showGuide, setShowGuide] = useState(false)
+  const [virtualMicMissing, setVirtualMicMissing] = useState(false)
+  const micCapture = useRef<CaptureHandle | null>(null)
+  const micStarting = useRef(false)
+  const settingsRef = useRef<UserSettings | null>(null)
+
+  useEffect(() => {
+    const offs = [
+      window.cockpit?.on(IPC.M2R.TRANSCRIPT, (seg) => {
+        const s = seg as TranscriptSegment
+        setSegments((prev) => {
+          const i = prev.findIndex((p) => p.id === s.id)
+          if (i < 0) return [...prev, s]
+          const next = [...prev]
+          next[i] = { ...next[i], ...s }
+          return next
+        })
+      }),
+      window.cockpit?.on(IPC.M2R.TRANSLATION, (u) => {
+        const t = u as TranslationUpdate
+        setSegments((prev) =>
+          prev.map((p) =>
+            p.id === t.segmentId
+              ? { ...p, translations: { ...p.translations, [t.lang]: t.text } }
+              : p
+          )
+        )
+      }),
+      window.cockpit?.on(IPC.M2R.SUGGESTION, (s) => setSuggestion(s as Suggestion)),
+      window.cockpit?.on(IPC.M2R.LIVE_MINUTES, (l) => setLiveMinutes(l as LiveMinutes)),
+      window.cockpit?.on(IPC.M2R.STATUS, (s) => setStatus(s as AppStatus)),
+      window.cockpit?.on(IPC.M2R.SPEAK_STATE, (s) => setSpeakState(s as SpeakState)),
+      window.cockpit?.on(IPC.M2R.TTS_AUDIO, (wav) => {
+        void playTts(wav as ArrayBuffer, () => void window.cockpit?.speakPlaybackDone()).then(
+          ({ routedToMeeting }) => setVirtualMicMissing(!routedToMeeting)
+        )
+      }),
+      // S8-4: リアルタイム通訳音声のストリーム再生(仮想マイクへ)
+      window.cockpit?.on(IPC.M2R.SPEAK_AUDIO_CHUNK, (pcm) => {
+        void pushSpeakChunk(pcm as ArrayBuffer).then(({ routedToMeeting }) =>
+          setVirtualMicMissing(!routedToMeeting)
+        )
+      }),
+      window.cockpit?.on(IPC.M2R.SPEAK_AUDIO_DONE, (d) =>
+        endSpeakStream(!!(d as { abort?: boolean } | undefined)?.abort)
+      )
+    ]
+    return () => offs.forEach((off) => off?.())
+  }, [])
+
+  // デバイス一覧の同期: 起動時+抜き差し(devicechange)で更新。
+  // 会議音声はシステム出力タップ(R15)のためデバイス選択は不要。マイクは 記憶 > 自動
+  const refreshDevices = useCallback(async () => {
+    try {
+      const list = await listAudioInputs()
+      setInputs(list)
+    } catch {
+      setInputs([])
+    }
+  }, [])
+
+  useEffect(() => {
+    void window.cockpit
+      ?.getSettings()
+      .then((s) => {
+        settingsRef.current = s ?? null
+        if (s) {
+          setMeetingLang(s.meetingLang)
+          setMyLang(s.myLang)
+        }
+      })
+      .finally(() => void refreshDevices())
+    navigator.mediaDevices.addEventListener('devicechange', refreshDevices)
+    return () => navigator.mediaDevices.removeEventListener('devicechange', refreshDevices)
+  }, [refreshDevices])
+
+  /** デバイス選択をラベルで永続化(次回起動時に復元) */
+  const persistSetting = useCallback((patch: Partial<UserSettings>) => {
+    void window.cockpit?.getSettings().then((s) => {
+      if (!s) return
+      const next = { ...s, ...patch }
+      settingsRef.current = next
+      void window.cockpit?.saveSettings(next)
+    })
+  }, [])
+
+  // 自分のマイク管理(S7 v3)。Listen中は常時キャプチャし、フレームの行き先は
+  // main側が振り分ける(通訳モード中→Speak / idle→me書き起こし)。
+  // 通訳モード区間は既定入力がBH16へ一時切替されるため、常に実マイクへ固定する(S4-3)
+  const listening = !!status?.listening
+  useEffect(() => {
+    const active = myMicCaptureActive(listening, speakState.phase)
+    if (active && !micCapture.current && !micStarting.current) {
+      micStarting.current = true
+      // S7-7: 通訳モード中は切替前の実マイク、通常時はシステム既定入力と同一機へ固定解決
+      const resolved = resolveMicDeviceId(
+        inputs,
+        'default',
+        status?.realMicLabel ?? status?.systemMicLabel ?? null
+      )
+      void startCapture(resolved, (f) => window.cockpit?.sendMicAudio(f), {
+        voiceProcessing: true // S7-6
+      })
+        .then((h) => {
+          micCapture.current = h
+        })
+        .finally(() => {
+          micStarting.current = false
+        })
+    } else if (!active && micCapture.current) {
+      micCapture.current.stop()
+      micCapture.current = null
+    }
+    if (speakState.phase === 'idle') stopTts()
+  }, [speakState.phase, inputs, listening, status?.realMicLabel, status?.systemMicLabel])
+
+  // R15: 会議音声はmainプロセスのシステム出力タップが取得するため、rendererの取込は不要
+  const toggleListen = useCallback(async () => {
+    if (status?.listening) {
+      await window.cockpit?.listenStop()
+      return
+    }
+    await window.cockpit?.listenStart({ meetingLang, myLang })
+  }, [status?.listening, meetingLang, myLang])
+
+  const exportMinutes = useCallback(async () => {
+    setExporting(true)
+    try {
+      ;(await window.cockpit?.exportMinutes()) as MinutesExportResult | undefined
+    } finally {
+      setExporting(false)
+    }
+  }, [])
+
+  return (
+    <div className="cockpit">
+      <HeaderBar
+        status={status}
+        meetingLang={meetingLang}
+        myLang={myLang}
+        hasTranscript={segments.some((s) => s.isFinal)}
+        exporting={exporting}
+        onMeetingLangChange={(l) => {
+          setMeetingLang(l)
+          persistSetting({ meetingLang: l })
+        }}
+        onMyLangChange={(l) => {
+          setMyLang(l)
+          persistSetting({ myLang: l })
+        }}
+        onToggleListen={() => void toggleListen()}
+        onExportMinutes={() => void exportMinutes()}
+        onOpenSettings={() => setShowSettings(true)}
+        onOpenGuide={() => setShowGuide(true)}
+      />
+      <div className="left-col">
+        <TranscriptPane segments={segments} />
+        <LiveMinutesPane live={liveMinutes} />
+      </div>
+      <CopilotPane suggestion={suggestion} onPick={(en) => setDraftEn(en)} />
+      <SpeakBar
+        speakState={speakState}
+        draftEn={draftEn}
+        onDraftChange={setDraftEn}
+        routeWarning={virtualMicMissing}
+      />
+      {showSettings && <SettingsModal onClose={() => setShowSettings(false)} />}
+      {showGuide && (
+        <SetupGuideModal status={status} devices={inputs} onClose={() => setShowGuide(false)} />
+      )}
+    </div>
+  )
+}
