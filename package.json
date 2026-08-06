@@ -46,7 +46,9 @@
     "test:listen": "tsx scripts/test-listen-local.ts",
     "test:tap": "tsx scripts/test-tap.ts",
     "test:translate": "tsx scripts/test-translate-local.ts",
-    "calibrate:diarize": "tsx scripts/calibrate-diarize.ts"
+    "calibrate:diarize": "tsx scripts/calibrate-diarize.ts",
+    "debug:companion": "tsx scripts/debug-companion.ts",
+    "dev:debug": "sh -c 'JIDO_DEBUG=1 npm run dev & sleep 4; exec npx tsx scripts/debug-companion.ts'"
   },
   "dependencies": {
     "dotenv": "^17.4.2",

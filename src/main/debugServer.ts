@@ -29,8 +29,6 @@ export interface DebugSpeak {
     workletPushed: number
     underruns: number
     rebuffers: number
-    bh16Gaps: number
-    micGaps: number
   }
   phaseNow(): SpeakState['phase']
   pushAudio(frame: ArrayBuffer): void
