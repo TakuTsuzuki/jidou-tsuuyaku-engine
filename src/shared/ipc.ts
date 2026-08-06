@@ -19,8 +19,6 @@ export const IPC = {
     SPEAK_CANCEL: 'speak:cancel',
     /** 同時通訳セッションの開始/停止 */
     SPEAK_LIVE: 'speak:live',
-    /** 会議ブリーフ(議題・用語集)の更新 */
-    BRIEF_UPDATE: 'brief:update',
     /** 文字起こし全文+議事録mdを生成し登録フォルダ(またはInkdown連携先)へ保存 */
     MINUTES_EXPORT: 'minutes:export',
     /** 議事録保存先フォルダの選択ダイアログ */

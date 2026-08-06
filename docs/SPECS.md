@@ -28,6 +28,8 @@
 | S2-6 | OpenAIキーは**1トークンの実呼び出しで検証**し、無効キー・クレジット切れならOllamaへ自動フォールバック+理由をUIに表示する。通訳のリアルタイムレーンも検証済みOpenAIのみで有効 | 実機(Zoom実地で発覚) |
 | S2-7 | 相手ソースの解決はBlackHole優先。テストモード時代に保存された実マイクのラベルはBlackHole導入後は無視する | `micResolve.test.ts` |
 | S2-8 | 同一セグメントの原文が伸長されたら結合後の全文を再翻訳し、同一IDの訳を差し替える。実行中の再翻訳は重ねず最新テキストを1回だけ後続実行する。subtitle出力は指定言語の訳文1つのみとする | `segmentMerge.test.ts`(R17)+結合 |
+| S2-9 | (不変条件)設定IPC: `SETTINGS_GET`は**APIキー実値を含まないSafeSettings**(設定済みフラグのみ)を返し、`SETTINGS_SET`は**差分パッチ**を受けてmainがマージする(キー平文のrenderer往復と連打レースの廃止)。副作用は変更キーに応じて選択: キー変更時のみLLM再検出、pttKey変更時のみfn-listener再起動(言語変更のたびのkill→respawn=PTT瞬断を防ぐ) | `settingsView.test.ts`+typecheck |
+| S2-10 | (R12)会議ブリーフ(議題・参加者・用語集)は`UserSettings.meetingBrief`へ永続化し、設定UIで編集する(旧`BRIEF_UPDATE`チャンネルは廃止)。用語集は「原語 = 訳語」の行形式で入力し、翻訳プロンプト(S2)とRealtime文脈(S8-6)へ反映、議題は議事録タイトルに使う。スレッド初期化(S13-1)ではブリーフを保持する | `brief.test.ts` |
 
 ## S3. 発言ログ表示(4ビュー v2: 言語名固定を廃止し一般化)
 
@@ -82,6 +84,8 @@ v3: 通常時の生声は**会議アプリが実マイクを直接使う**(ア�
 | S7-5 | 通訳モードで話した内容は「me: 原文+実際に発話した訳」としてログ・議事録に記録する(S3-7) | `transcriptView.test.ts` |
 | S7-6 | 自分のマイクキャプチャはエコーキャンセル有効で開く(スピーカーから出る相手音声の二重書き起こし抑制)。加えてme確定はS3-8の類似度ガードで相手発話の写り込みを破棄する | 実装+実機 |
 | S7-7 | マイク解決は常に具体的な実マイクdeviceIdへ固定する('default'追従禁止。通訳モード区間の既定入力切替でBH16を拾わないため) | `micResolve.test.ts` |
+| S7-8 | (R10)取込停止の強制復帰上限はフェーズ別(`forceResumeLimitMs`): recordingは正当な長時間録音を誤復帰させない長め、translating/speakingは30s。強制復帰後も新しいフェーズ遷移でゲートは再度働き、Listenのstart/stopで前セッションの停止タイムスタンプを引きずらない。STT自動復帰リトライが枯渇(60秒に3回失敗)したら以後の停止をユーザーへ一度だけ通知する | `listenGate.test.ts` |
+| S7-9 | (S7-4改2の補強)rendererのマイク起動はレース安全: getUserMedia解決前にフェーズがtranslating/speakingへ進んでいたら取得済みストリームを即closeする(世代カウンタ)。開きっぱなしはAI音声ダッキングの要因 | 実装(App.tsx)+実機 |
 
 ## S8. リアルタイム通訳レーン(gpt-realtime-translate)
 
@@ -93,11 +97,14 @@ v3: 通常時の生声は**会議アプリが実マイクを直接使う**(ア�
 | S8-1 | OpenAIキー設定時、通訳モードは `gpt-realtime-translate`(WS `/v1/realtime/translations`)の音声→音声ストリーミングで動く。入力言語は自動判定、出力言語は会議言語。フレーズごとに順次AI音声が相手へ届く。キー未設定時は従来のローカル段階パイプラインへフォールバック | `realtimeSpeech.test.ts`(レーン選択) |
 | S8-2 | マイク16kHz PCM16は24kHzへ線形補間リサンプルして送信。受信音声は24kHz PCM16 | `realtimeSpeech.test.ts` |
 | S8-3 | サーバイベント(output_audio.delta / input_transcript.delta / output_transcript.delta / error)を頑健にパースする(未知タイプ・壊れたJSONはnull) | `realtimeSpeech.test.ts` |
-| S8-4改2 | 受信音声はrendererで24kHz PCM16→Float32に変換し、BlackHole 16chのネイティブレート(`AudioContext`にsampleRateを指定しない)で開いたAudioWorklet内で線形補間リサンプルする。リング容量と700msプリロールは出力レート基準のサンプル数とする。開始後のアンダーランは無音で埋め、done時はプリロール未満でも残量をドレイン、abort時は即停止する。セッションclose後の遅延イベントとrendererのdone直後500msの遅延チャンクは破棄し、孤児プレイヤーを作らない。**通訳音声の出力先はBH16のみ**: BH16不在/経路設定失敗時は既定出力(スピーカー)へフォールバックせず無音化し(`routedToMeeting=false`で⚠表示。ドレイン時序は維持)、デバイスラベル未取得時は一時的なgetUserMediaでラベルを解放して再列挙する。ローカルTTS(playTts)のスピーカーモニタ再生は廃止(スピーカー音をタップ/実マイクが拾いS?偽セグメント・me偽セグメントを作る実地バグ) | `speakStreamRing.test.ts`+実機 |
+| S8-4改2 | 受信音声はrendererで24kHz PCM16→Float32に変換し、BlackHole 16chのネイティブレート(`AudioContext`にsampleRateを指定しない)で開いたAudioWorklet内で線形補間リサンプルする。リング容量と700msプリロールは出力レート基準のサンプル数とする。開始後のアンダーランは無音で埋め、done時はプリロール未満でも残量をドレイン、abort時は即停止する。セッションclose後の遅延イベントとrendererのdone直後500msの遅延チャンクは破棄し、孤児プレイヤーを作らない。**通訳音声の出力先はBH16のみ**: BH16不在/経路設定失敗時は既定出力(スピーカー)へフォールバックせず無音化し(`routedToMeeting=false`で⚠表示。ドレイン時序は維持)、デバイスラベル未取得時は一時的なgetUserMediaでラベルを解放して再列挙する。ローカルTTS(playTts)のスピーカーモニタ再生は廃止(スピーカー音をタップ/実マイクが拾いS?偽セグメント・me偽セグメントを作る実地バグ)。チャンク投入の結果は`{accepted, routedToMeeting}`に分離し、**破棄チャンク(done直後の遅延到着・世代交代)を経路NG扱いしない**(「⚠︎相手に未送出」誤警告の対策。警告判定はaccepted時のroutedToMeetingのみ) | `speakStreamRing.test.ts`+実機 |
 | S8-5(v2) | 終了タップで入力送信を停止し、残出力のドレイン(イベント途絶800ms、最大5s)後もidleへは戻らず、**rendererの再生完了通知(workletドレイン)を待ってからidle復帰**する(既定入力の復元が末尾再生前に走り、相手への送出が尻切れる実地バグの対策)。音声チャンクを1つも送っていない場合とabort/cancel時は即idle。speakingウォッチドッグ(30s)は最後の砦として維持。入力/出力transcriptは「me: 原文+訳」としてログ・議事録に記録(S3-7/S7-5) | 実機+結合 |
 | S8-6 | 会議ブリーフ、ローリング要約、直近の確定発言を優先順に600推定トークン以内へ圧縮し、Realtimeセッションのinstructionsへ開始時・更新時に注入する。translationsエンドポイントがinstructionsを拒否した場合は、instructionsなしの更新を1回だけ再送して文脈なしへ自動デグレードする | `contextInjection.test.ts`(R12/R14) |
 | S8-7(v3) | 通訳2方式はUI操作で使い分ける(R19 v3: Fnダブルタップ=逐次、🌐トグル=同時)。**原声ミックスは`live`フェーズ(S8-10)のみ**。逐次通訳(recording/translating/speaking)では原声を一切ミックスしない(R7 v2: オーバーラップ禁止)。ミックスは解決済みの実マイクを**エコーキャンセル/ノイズ抑制/自動ゲインすべて無効**で開き(ChromiumのAECは同一rendererの再生音=自声ミックスを参照して生声を自己相殺する実地バグのため。相手声のスピーカー回り込みは会議アプリ側のAECが除去する。スピーカー利用時はヘッドホン推奨)、`MediaStreamSource → GainNode(originalGain) → BH16 destination`でAI音声(translatedGain)に重ねる。live終了で切断・解放する | `micRouting.test.ts`+実機 |
 | S8-8 | ミックス音量は設定スライダー(0〜1)で調整可能。original=生声/translated=AI音声。保存時に稼働中セッションへも即時反映し、値は0〜1へクランプ(不正値は1) | `speakStreamRing.test.ts`(T24) |
+| S8-12 | (R10)Speakの失敗経路は握りつぶさない: 録音開始の失敗(whisper-server不在等)・録音中のSTTエラーは通知してidleへ復帰し既定入力を復元する。TTS結果が空WAVの場合もspeakingに固着せず即idleへ戻る | `speakRecovery.test.ts` |
+| S8-13 | (R10)startRecordingの非同期開始待ち中にliveが確定した場合、録音レーンはliveセッションを上書きしない(世代トークンで破棄)。逆方向はS8-10 v3のbarge-in | `speakRecovery.test.ts` |
+| S8-6(v2) | live中は会話の進行に応じて圧縮文脈を`contextRefreshMs`(既定15s)ごとに再生成し、内容が変化した場合のみ`session.update`で再注入する(R12/R14。開始時1回だけの注入では長い会議で文脈が陳腐化する) | `speakRecovery.test.ts` |
 | S8-11(v2) | (精度ノブ)**同時通訳の区切り待ち(無音スプライス)は必ずフェイルオープン**: live中のマイク→Realtime転送にSilenceGateを挟む。発話中フレームは即時転送、無音は保留し、`liveHoldSec`(0〜5s, 0=無効)未満で発話再開なら保留分を破棄して連結。無音がhold到達で`releaseSilenceMs`(既定1200ms。サーバVAD確定に700msでは不足し得る)の無音を転送し、以後の無音は次の発話まで破棄。**無音判定は固定閾値ではなく適応閾値**(ローリングピークの比率と絶対下限のmax。静かなマイクで全フレームが無音扱いになる全損の再発防止)。さらにフェイルセーフとして、**非ゼロ音声を受け続けているのに一定時間(8s)何も転送していない場合はゲートを自動バイパス**し警告を表示する(v1はマイクレベルが閾値未満だと翻訳へ音声が一切届かない実地バグ) | `silenceGate.test.ts` |
 | S8-9 | (R7 v2)逐次通訳のRealtimeレーンは、`recording`中に受信した翻訳音声チャンクを**mainでバッファし送出しない**。確定タップで`speaking`へ遷移した後にバッファを順次送出し、以後の受信分は即時送出する。cancel・barge-in・ウォッチドッグ復帰ではバッファを破棄する。ローカルレーンは従来どおり(確定後に翻訳→TTS) | `micRouting.test.ts`(純ロジック)+実機 |
 | S8-10(v3) | (R19 v3)**ライブ通訳セッション**: ヘッダーの「同時通訳」トグルスイッチ(ON/OFF状態を常時表示。Listen中のみ有効・IPC `SPEAK_LIVE`)で**会話中の任意タイミングに**切り替える。逐次通訳の実行中(recording/translating/speaking)にONした場合は進行中のPTTをbarge-in中断してliveへ移行する。ON中は`SpeakState`が新フェーズ`live`(LISTEN_STOP・quit・トグルOFFで終了)。`UserSettings.interpreterMode`と⚙設定のモード選択は廃止(ミックス音量スライダーは存続)。区間中は既定入力→BH16切替(S6-8と同じ復元保証)、マイクフレームはRealtimeへ常時ストリーム+me書き起こしへも並行して流す(`routeMicFrame('live')`→toSpeak/toMe両方true)。受信翻訳音声は到着次第即時再生(バッファリングなし)。`live`にフェーズタイムアウトは適用しない。Realtime WSエラー時は2秒間隔で自動再接続(連続3回失敗でメッセージ表示+idle復帰=経路復元)。live中のPTT操作(Fn/⌥Space)は無視する。me発言のログ・翻訳は既存のmeパイプライン(S7-1/S2)が担い、rtのtranscriptはUI表示のみに使う | `micRouting.test.ts`+`watchdog.test.ts`+V8 |

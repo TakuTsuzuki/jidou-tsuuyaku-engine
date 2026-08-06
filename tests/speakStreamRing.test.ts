@@ -235,6 +235,7 @@ describe('Realtime出力終端 (S8-4改3/S8-5 v2)', () => {
     setSpeakStreamCallbacks({ onDrained })
 
     await expect(pushSpeakChunk(new Int16Array([100]).buffer)).resolves.toEqual({
+      accepted: true, // 投入自体は行う(muteで消音)。破棄(accepted:false)と区別する
       routedToMeeting: false
     })
     expect(gains.some((gain) => gain.gain.value === 0)).toBe(true)

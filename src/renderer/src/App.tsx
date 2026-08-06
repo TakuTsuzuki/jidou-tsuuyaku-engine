@@ -5,11 +5,12 @@ import type {
   ListenLang,
   LiveMinutes,
   MinutesExportResult,
+  SafeSettings,
+  SettingsPatch,
   SpeakState,
   Suggestion,
   TranscriptSegment,
-  TranslationUpdate,
-  UserSettings
+  TranslationUpdate
 } from '@shared/types'
 import { IPC } from '@shared/ipc'
 import { TranscriptPane } from './components/TranscriptPane'
@@ -59,7 +60,8 @@ export function App(): React.JSX.Element {
   const [virtualMicMissing, setVirtualMicMissing] = useState(false)
   const micCapture = useRef<CaptureHandle | null>(null)
   const micStarting = useRef(false)
-  const settingsRef = useRef<UserSettings | null>(null)
+  const micGeneration = useRef(0)
+  const settingsRef = useRef<SafeSettings | null>(null)
 
   useEffect(() => {
     setSpeakStreamCallbacks({
@@ -111,11 +113,12 @@ export function App(): React.JSX.Element {
           ({ routedToMeeting }) => setVirtualMicMissing(!routedToMeeting)
         )
       }),
-      // S8-4: リアルタイム通訳音声のストリーム再生(仮想マイクへ)
+      // S8-4: リアルタイム通訳音声のストリーム再生(仮想マイクへ)。
+      // 破棄チャンク(accepted:false)を経路NG扱いすると「⚠︎相手に未送出」が誤表示される
       window.cockpit?.on(IPC.M2R.SPEAK_AUDIO_CHUNK, (pcm) => {
-        void pushSpeakChunk(pcm as ArrayBuffer).then(({ routedToMeeting }) =>
-          setVirtualMicMissing(!routedToMeeting)
-        )
+        void pushSpeakChunk(pcm as ArrayBuffer).then(({ accepted, routedToMeeting }) => {
+          if (accepted) setVirtualMicMissing(!routedToMeeting)
+        })
       }),
       window.cockpit?.on(IPC.M2R.SPEAK_AUDIO_DONE, (d) =>
         endSpeakStream(!!(d as { abort?: boolean } | undefined)?.abort)
@@ -151,13 +154,10 @@ export function App(): React.JSX.Element {
     return () => navigator.mediaDevices.removeEventListener('devicechange', refreshDevices)
   }, [refreshDevices])
 
-  /** デバイス選択をラベルで永続化(次回起動時に復元) */
-  const persistSetting = useCallback((patch: Partial<UserSettings>) => {
-    void window.cockpit?.getSettings().then((s) => {
-      if (!s) return
-      const next = { ...s, ...patch }
-      settingsRef.current = next
-      void window.cockpit?.saveSettings(next)
+  /** 設定の差分保存(mainがマージ)。全設定のread-modify-write往復と連打レースを避ける */
+  const persistSetting = useCallback((patch: SettingsPatch) => {
+    void window.cockpit?.saveSettings(patch).then((saved) => {
+      if (saved) settingsRef.current = saved
     })
   }, [])
 
@@ -169,6 +169,7 @@ export function App(): React.JSX.Element {
     const active = myMicCaptureActive(listening, speakState.phase)
     if (active && !micCapture.current && !micStarting.current) {
       micStarting.current = true
+      const generation = micGeneration.current
       // S7-7: 通訳モード中は切替前の実マイク、通常時はシステム既定入力と同一機へ固定解決
       const resolved = resolveMicDeviceId(
         inputs,
@@ -179,14 +180,21 @@ export function App(): React.JSX.Element {
         voiceProcessing: true // S7-6
       })
         .then((h) => {
-          micCapture.current = h
+          // 解決前にphaseがtranslating/speakingへ進んでいたら即閉じる。
+          // 放置するとS7-4違反(getUserMedia開きっぱなし)でAI音声がダッキングされる
+          if (generation !== micGeneration.current) h.stop()
+          else micCapture.current = h
         })
+        .catch(() => undefined)
         .finally(() => {
           micStarting.current = false
         })
-    } else if (!active && micCapture.current) {
-      micCapture.current.stop()
-      micCapture.current = null
+    } else if (!active) {
+      micGeneration.current += 1 // 起動途中(in-flight)のstartCaptureを無効化する
+      if (micCapture.current) {
+        micCapture.current.stop()
+        micCapture.current = null
+      }
     }
     if (speakState.phase === 'idle') stopTts()
   }, [
@@ -215,8 +223,8 @@ export function App(): React.JSX.Element {
       resolved,
       settingsRef.current?.mixOriginalGain ?? SPEAK_MIX_ORIGINAL_VOICE_GAIN
     ).then(
-      ({ routedToMeeting }) => {
-        if (!stale) setVirtualMicMissing(!routedToMeeting)
+      ({ attached, routedToMeeting }) => {
+        if (!stale && attached) setVirtualMicMissing(!routedToMeeting)
       },
       () => {
         if (!stale) setVirtualMicMissing(true)

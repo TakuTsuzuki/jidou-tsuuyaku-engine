@@ -1,43 +1,72 @@
 import { useEffect, useState } from 'react'
-import type { InkdownStatus, PttKey, UserSettings } from '@shared/types'
-import { DEFAULT_SETTINGS, PTT_KEY_LABEL } from '@shared/types'
+import type { InkdownStatus, PttKey, SafeSettings, SettingsPatch } from '@shared/types'
+import { PTT_KEY_LABEL } from '@shared/types'
+import { formatGlossary, parseGlossary } from '@shared/brief'
 
 const PTT_KEYS: PttKey[] = ['fn', 'rcmd', 'ropt', 'rctrl', 'none']
 
-/** 設定モーダル: APIキー・TTS・ホットキーをGUIで完結させる(.env手編集は不要) */
+/**
+ * 設定モーダル: APIキー・TTS・ホットキー・会議ブリーフをGUIで完結させる。
+ * APIキーの実値はmainから受け取らない(SafeSettings)。入力欄は「新しい値を入れた時だけ」
+ * 差分パッチに含めて送る(空のまま保存=変更なし)。
+ */
 export function SettingsModal({
   onClose,
   onSaved,
   onOpenGuide
 }: {
   onClose: () => void
-  onSaved?: (settings: UserSettings) => void
+  onSaved?: (settings: SafeSettings) => void
   /** セットアップ診断を開く(ヘッダーから設定内へ移設。ツールバーはシンプルに保つ) */
   onOpenGuide?: () => void
 }): React.JSX.Element {
-  const [s, setS] = useState<UserSettings>(DEFAULT_SETTINGS)
+  const [s, setS] = useState<SafeSettings | null>(null)
+  const [patch, setPatch] = useState<SettingsPatch>({})
+  const [keyDrafts, setKeyDrafts] = useState({ openaiApiKey: '', deepgramApiKey: '' })
+  const [glossaryText, setGlossaryText] = useState('')
   const [saved, setSaved] = useState(false)
   const [inkdown, setInkdown] = useState<InkdownStatus | null>(null)
 
   useEffect(() => {
-    void window.cockpit?.getSettings().then((loaded) => loaded && setS(loaded))
+    void window.cockpit?.getSettings().then((loaded) => {
+      if (!loaded) return
+      setS(loaded)
+      setGlossaryText(formatGlossary(loaded.meetingBrief.glossary))
+    })
     void window.cockpit?.getInkdownStatus().then((st) => st && setInkdown(st))
   }, [])
 
-  const set = <K extends keyof UserSettings>(k: K, v: UserSettings[K]): void => {
-    setS((prev) => ({ ...prev, [k]: v }))
+  const set = <K extends keyof SettingsPatch>(k: K, v: SettingsPatch[K]): void => {
+    setS((prev) => (prev ? { ...prev, [k]: v } : prev))
+    setPatch((prev) => ({ ...prev, [k]: v }))
     setSaved(false)
   }
 
+  const setBriefField = (field: 'agenda' | 'participants' | 'myRole', value: string): void => {
+    if (!s) return
+    set('meetingBrief', { ...s.meetingBrief, [field]: value })
+  }
+
   const save = async (): Promise<void> => {
-    await window.cockpit?.saveSettings(s)
-    onSaved?.(s)
+    const keyPatch: SettingsPatch = {}
+    if (keyDrafts.openaiApiKey.trim()) keyPatch.openaiApiKey = keyDrafts.openaiApiKey.trim()
+    if (keyDrafts.deepgramApiKey.trim()) keyPatch.deepgramApiKey = keyDrafts.deepgramApiKey.trim()
+    const result = await window.cockpit?.saveSettings({ ...patch, ...keyPatch })
+    if (result) {
+      setS(result)
+      onSaved?.(result)
+    }
+    setPatch({})
+    setKeyDrafts({ openaiApiKey: '', deepgramApiKey: '' })
     setSaved(true)
   }
 
+  if (!s) return <div className="modal-backdrop" onClick={onClose} />
+
   const keyField = (
     label: string,
-    key: keyof Pick<UserSettings, 'openaiApiKey' | 'deepgramApiKey'>,
+    key: 'openaiApiKey' | 'deepgramApiKey',
+    configured: boolean,
     hint?: string
   ): React.JSX.Element => (
     <label className="settings-row">
@@ -47,10 +76,13 @@ export function SettingsModal({
       </span>
       <input
         type="password"
-        value={s[key]}
-        placeholder="未設定"
+        value={keyDrafts[key]}
+        placeholder={configured ? '設定済み(変更する場合のみ入力)' : '未設定'}
         autoComplete="off"
-        onChange={(e) => set(key, e.target.value)}
+        onChange={(e) => {
+          setKeyDrafts((prev) => ({ ...prev, [key]: e.target.value }))
+          setSaved(false)
+        }}
       />
     </label>
   )
@@ -61,8 +93,52 @@ export function SettingsModal({
         <h3>設定</h3>
 
         <h4>APIキー</h4>
-        {keyField('OpenAI', 'openaiApiKey', 'リアルタイム通訳と高品質翻訳に使用。未設定ならローカルLLM(Ollama)へ自動フォールバック')}
-        {keyField('Deepgram', 'deepgramApiKey', '任意: クラウドSTTに切り替える場合')}
+        {keyField(
+          'OpenAI',
+          'openaiApiKey',
+          s.hasOpenaiKey,
+          'リアルタイム通訳と高品質翻訳に使用。未設定ならローカルLLM(Ollama)へ自動フォールバック'
+        )}
+        {keyField('Deepgram', 'deepgramApiKey', s.hasDeepgramKey, '任意: クラウドSTTに切り替える場合')}
+
+        <h4>会議ブリーフ</h4>
+        <label className="settings-row">
+          <span>
+            議題
+            <small>議事録タイトルと通訳・翻訳の文脈に使われます</small>
+          </span>
+          <input
+            type="text"
+            value={s.meetingBrief.agenda}
+            placeholder="例: 新製品の価格戦略レビュー"
+            onChange={(e) => setBriefField('agenda', e.target.value)}
+          />
+        </label>
+        <label className="settings-row">
+          <span>参加者</span>
+          <input
+            type="text"
+            value={s.meetingBrief.participants}
+            placeholder="例: 山田(営業)、Smith(US本社)"
+            onChange={(e) => setBriefField('participants', e.target.value)}
+          />
+        </label>
+        <label className="settings-row">
+          <span>
+            用語集
+            <small>「原語 = 訳語」を1行ずつ。翻訳はこの訳語を優先します</small>
+          </span>
+          <textarea
+            rows={4}
+            value={glossaryText}
+            placeholder={'Epistra = エピストラ\nPMF = プロダクトマーケットフィット'}
+            onChange={(e) => {
+              setGlossaryText(e.target.value)
+              if (!s) return
+              set('meetingBrief', { ...s.meetingBrief, glossary: parseGlossary(e.target.value) })
+            }}
+          />
+        </label>
 
         <h4>同時通訳</h4>
         <label className="settings-row">
@@ -121,7 +197,7 @@ export function SettingsModal({
           <span>TTSエンジン</span>
           <select
             value={s.ttsProvider}
-            onChange={(e) => set('ttsProvider', e.target.value as UserSettings['ttsProvider'])}
+            onChange={(e) => set('ttsProvider', e.target.value as SafeSettings['ttsProvider'])}
           >
             <option value="auto">自動(OpenAIキーがあればOpenAI、なければローカル)</option>
             <option value="openai">OpenAI TTS</option>

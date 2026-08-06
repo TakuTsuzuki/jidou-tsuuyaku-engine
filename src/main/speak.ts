@@ -74,6 +74,9 @@ export class SpeakController {
   private liveStartGeneration = 0
   private liveGate: SilenceGate | null = null
   private liveGateBypassWarned = false
+  // R12/R14: live中に会話が進んだら圧縮文脈をセッションへ再注入する
+  private liveContextTimer: ReturnType<typeof setInterval> | null = null
+  private lastLiveContext = ''
   // S14: 音声流量の自己監視(mic→gate→RT→renderer→worklet)
   private flowMonitor = new FlowMonitor()
   private flowTimer: ReturnType<typeof setInterval> | null = null
@@ -143,10 +146,10 @@ export class SpeakController {
     if (this.state.phase === 'recording') {
       if (this.holdMode) {
         // 長押し録音: 離した時点で確定
-        void this.stopAndTranslate()
+        this.commitRecording()
       } else if (heldMs < 350) {
         // トグル録音中のワンタップ: 停止→翻訳→再生
-        void this.stopAndTranslate()
+        this.commitRecording()
       }
       return
     }
@@ -164,7 +167,7 @@ export class SpeakController {
     this.lastTapAt = now
     if (isDoubleTap) {
       this.holdMode = false
-      void this.startRecording()
+      this.beginRecording()
     }
   }
 
@@ -173,7 +176,7 @@ export class SpeakController {
     if (this.state.phase === 'live') return
     if (this.fnCombo || this.state.phase !== 'idle') return
     this.holdMode = true
-    void this.startRecording()
+    this.beginRecording()
   }
 
   // ---- 録音 → 翻訳 → 発話 ----
@@ -199,13 +202,15 @@ export class SpeakController {
 
   private async startRecording(): Promise<void> {
     if (this.state.phase !== 'idle') return
-    this.liveStartGeneration += 1
+    const generation = ++this.liveStartGeneration
     this.parts = []
     this.partial = ''
     const interpreterRouteReady = await this.enterInterpreterRoute()
+    if (this.recordingStartSuperseded(generation)) return
     // S8-1: 検証済みOpenAI(S2-6)なら音声→音声のリアルタイム通訳、
     // それ以外(キー無し・無効・クレジット切れ)はローカル段階パイプライン
     const llm = await getLlm()
+    if (this.recordingStartSuperseded(generation)) return
     if (chooseSpeakLane(!!llm && !llm.local) === 'realtime') {
       this.startRealtimeInterpreting()
       if (interpreterRouteReady) this.armVirtualMicHealthCheck()
@@ -218,7 +223,7 @@ export class SpeakController {
         threads: config.localWhisper.threads,
         minUtteranceSec: config.listen.stt.minUtteranceSec
       })
-      this.stt = await provider.start({
+      const stt = await provider.start({
         // S4-5: 言語は自動判定にし、自分の言語以外(=混入した相手の声)を検出言語で弾く。
         // myLangを強制すると相手の声が自言語へ幻覚変換されてゲートを通ってしまう
         language: 'auto',
@@ -235,14 +240,37 @@ export class SpeakController {
           }
           this.setState({ phase: 'recording', partial: this.joinedText() })
         },
-        onError: () => {}
+        onError: (err) => {
+          // R10: whisper-server死亡等を握りつぶすと120秒ウォッチドッグまで無反応になる
+          if (this.phaseNow() !== 'recording') return
+          this.onMessage?.(`録音中のSTTエラー: ${err.message}`)
+          this.cancel()
+        }
       })
+      if (this.recordingStartSuperseded(generation)) {
+        void stt.close()
+        return
+      }
+      this.stt = stt
       this.setState({ phase: 'recording', partial: '' })
       if (interpreterRouteReady) this.armVirtualMicHealthCheck()
     } catch (err) {
+      // enterInterpreterRoute済みのため、開始失敗時も既定入力を実マイクへ必ず復元する(S6-8)
+      this.exitInterpreterRoute()
       this.setState({ phase: 'idle' })
       throw err
     }
+  }
+
+  /**
+   * startRecordingのawait中にstartLive・cancel等が割り込んだかの判定。
+   * 割り込まれていた場合、liveへ遷移済みなら経路はliveが管理するため触らず、
+   * idleへ戻っていたら自分が切り替えた既定入力を復元して破棄する。
+   */
+  private recordingStartSuperseded(generation: number): boolean {
+    if (generation === this.liveStartGeneration && this.state.phase === 'idle') return false
+    if (this.state.phase === 'idle') this.exitInterpreterRoute()
+    return true
   }
 
   /** rendererからのPTTマイクPCMフレーム */
@@ -306,6 +334,7 @@ export class SpeakController {
     try {
       this.createLiveSession()
       this.setState({ phase: 'live', text: '' })
+      this.startLiveContextRefresh()
       // 開始が無通知だと「押しても何も起きない」ように見える(実地フィードバック)ため明示する
       this.onMessage?.('🌐 同時通訳ON: 原声+AI訳を相手へ送出します')
       if (interpreterRouteReady) this.armVirtualMicHealthCheck()
@@ -331,7 +360,8 @@ export class SpeakController {
   }
 
   private createLiveSession(): void {
-    const rtOpts = { context: this.buildInterpreterContext() }
+    this.lastLiveContext = this.buildInterpreterContext()
+    const rtOpts = { context: this.lastLiveContext }
     let session: RealtimeTranslateSession
     session = new RealtimeTranslateSession(process.env.OPENAI_API_KEY ?? '', this.targetLang(), {
       onEvent: (ev) => {
@@ -399,6 +429,26 @@ export class SpeakController {
   }
 
   /**
+   * R12/R14: live中、会話の進行(ContextStoreの更新)を定期的に検出して
+   * 稼働中セッションのinstructionsへ再注入する。変化がなければ送らない。
+   */
+  private startLiveContextRefresh(): void {
+    this.stopLiveContextRefresh()
+    this.liveContextTimer = setInterval(() => {
+      if (this.phaseNow() !== 'live' || !this.rt) return
+      const context = this.buildInterpreterContext()
+      if (context === this.lastLiveContext) return
+      this.lastLiveContext = context
+      this.rt.updateContext(context)
+    }, config.speak.realtime.contextRefreshMs)
+  }
+
+  private stopLiveContextRefresh(): void {
+    if (this.liveContextTimer) clearInterval(this.liveContextTimer)
+    this.liveContextTimer = null
+  }
+
+  /**
    * S8: 通訳モード開始(リアルタイムレーン)。
    * マイク音声をgpt-realtime-translateへストリームし、翻訳音声を仮想マイクへ順次送出する。
    * 入力言語は自動判定(EpiAgent同様)、出力言語は会議言語
@@ -423,7 +473,7 @@ export class SpeakController {
     this.rtLastEventAt = Date.now()
     const rtOpts = { context: this.buildInterpreterContext() }
     let session: RealtimeTranslateSession
-    session = new RealtimeTranslateSession(process.env.OPENAI_API_KEY!, this.targetLang(), {
+    session = new RealtimeTranslateSession(process.env.OPENAI_API_KEY ?? '', this.targetLang(), {
       onEvent: (ev) => {
         // close後のWSキューから遅延到着したイベントを完全に遮断する。
         if (this.rt !== session) return
@@ -574,7 +624,13 @@ export class SpeakController {
     try {
       this.tts = createTts(loadSettings())
       const wav = await this.tts.synthesize(text, { lang: this.targetLang() })
-      if (this.phaseNow() !== 'speaking' || wav.length === 0) return
+      if (this.phaseNow() !== 'speaking') return // barge-in等で破棄済み
+      if (wav.length === 0) {
+        // SayTtsのcancel等は空WAVを返す。TTS_AUDIO未送出だとrendererのplayback-doneが
+        // 永遠に来ず、speaking固着→Listen相手ch停止の事故になる(R10)
+        this.setState({ phase: 'idle' })
+        return
+      }
       const durationMs = wavDurationMs(wav)
       if (durationMs !== undefined) this.armPhaseWatchdog('speaking', durationMs)
       this.win()?.webContents.send(IPC.M2R.TTS_AUDIO, wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength))
@@ -741,6 +797,7 @@ export class SpeakController {
     const previousPhase = this.state.phase
     this.state = s
     if (s.phase === 'idle') this.clearLiveReconnect()
+    if (s.phase !== 'live') this.stopLiveContextRefresh()
     // S14: 通訳入力区間(recording/live)の開始で流量監視を張り、idleで畳む
     if ((s.phase === 'recording' || s.phase === 'live') && s.phase !== previousPhase) {
       this.startFlowWatch()

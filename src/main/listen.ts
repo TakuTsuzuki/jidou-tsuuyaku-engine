@@ -29,6 +29,7 @@ import {
 import { isEchoOfRemote, mergeText, shouldMerge } from '@shared/segmentMerge'
 import { renderTranscriptMarkdown } from '@shared/transcriptMarkdown'
 import {
+  forceResumeLimitMs,
   remoteIngestPaused,
   routeMicFrame,
   shouldForceResume,
@@ -132,6 +133,14 @@ export class ListenPipeline {
     return this.store
   }
 
+  /**
+   * R12: 会議ブリーフ(議題・参加者・用語集)を反映する(設定UI・起動時復元から)。
+   * 用語集は翻訳プロンプト(S2)とRealtime文脈(S8-6)、議題は議事録タイトルに使われる
+   */
+  setBrief(brief: MeetingBrief): void {
+    this.store.brief = { ...brief, glossary: brief.glossary.map((entry) => ({ ...entry })) }
+  }
+
   /** E2EデバッグAPIなどmainプロセス内から現在状態を参照する */
   getStatus(): AppStatus {
     return { ...this.status }
@@ -196,6 +205,13 @@ export class ListenPipeline {
     this.recentRemoteFinals = []
     this.remoteRetryAt = []
     this.myRetryAt = []
+    this.retryExhaustedNotified = false
+    // 前セッションの取込停止タイムスタンプを引きずって誤った強制復帰をしない。
+    // speakPhaseそのものはSpeakControllerの現在状態を映すため触らない
+    this.forceResumedFromPhase = null
+    const now = Date.now()
+    this.remotePausedSinceMs = remoteIngestPaused(this.speakPhase) ? now : null
+    this.myPausedSinceMs = !routeMicFrame(this.speakPhase, true).toMe ? now : null
     try {
       this.profileSection = profilePromptSection(loadProfile(app.getPath('userData')), 300)
     } catch {
@@ -276,12 +292,17 @@ export class ListenPipeline {
   private speakPhase: SpeakPhase = 'idle'
   private remotePausedSinceMs: number | null = null
   private myPausedSinceMs: number | null = null
-  private forceResumedUntilIdle = false
+  /** 強制復帰の発生元フェーズ。固着フェーズの再通知だけを無視し、新しい遷移は受理する */
+  private forceResumedFromPhase: SpeakPhase | null = null
 
   setSpeakPhase(phase: SpeakPhase): void {
-    if (this.forceResumedUntilIdle) {
-      if (phase === 'idle') this.forceResumedUntilIdle = false
-      else return
+    if (this.forceResumedFromPhase !== null) {
+      // 固着したフェーズはpartial更新等で同名フェーズを再通知し続けるため無視する。
+      // 異なるフェーズへの遷移=状態機械が生きている証拠なので、通常の追跡へ戻す
+      // (旧実装の「idleまで全部無視」は、復帰後の本物のspeakingを取りこぼして
+      //  TTS音声が相手chへ回り込む穴があった)
+      if (phase === this.forceResumedFromPhase) return
+      this.forceResumedFromPhase = null
     }
     this.speakPhase = phase
     const now = Date.now()
@@ -311,13 +332,16 @@ export class ListenPipeline {
   }
 
   private forceResumeStalePause(nowMs: number): void {
+    // R10: speak.ts側のフェーズウォッチドッグが先に働くのが正常系。ここはその保険なので、
+    // フェーズごとの正当な最大滞留時間(recording=120s)より長い上限で判定する
+    const limitMs = forceResumeLimitMs(this.speakPhase)
     if (
-      !shouldForceResume(this.remotePausedSinceMs, nowMs) &&
-      !shouldForceResume(this.myPausedSinceMs, nowMs)
+      !shouldForceResume(this.remotePausedSinceMs, nowMs, limitMs) &&
+      !shouldForceResume(this.myPausedSinceMs, nowMs, limitMs)
     ) {
       return
     }
-    this.forceResumedUntilIdle = true
+    this.forceResumedFromPhase = this.speakPhase
     this.speakPhase = 'idle'
     this.remotePausedSinceMs = null
     this.myPausedSinceMs = null
@@ -395,11 +419,13 @@ export class ListenPipeline {
 
   private checkSessionHealth(): void {
     if (!this.status.listening) return
-    if (!this.session && !this.remoteRestarting && this.takeRetrySlot(this.remoteRetryAt)) {
-      void this.restartRemoteSession()
+    if (!this.session && !this.remoteRestarting) {
+      if (this.takeRetrySlot(this.remoteRetryAt)) void this.restartRemoteSession()
+      else this.notifyRetryExhausted()
     }
-    if (!this.mySession && !this.myRestarting && this.takeRetrySlot(this.myRetryAt)) {
-      void this.restartMySession()
+    if (!this.mySession && !this.myRestarting) {
+      if (this.takeRetrySlot(this.myRetryAt)) void this.restartMySession()
+      else this.notifyRetryExhausted()
     }
   }
 
@@ -409,7 +435,19 @@ export class ListenPipeline {
     while (retries.length > 0 && retries[0] <= cutoff) retries.shift()
     if (retries.length >= 3) return false
     retries.push(now)
+    this.retryExhaustedNotified = false
     return true
+  }
+
+  /** リトライ枠の枯渇を黙って放置しない(字幕が出ないまま静かに死ぬ実地バグ対策)。 */
+  private retryExhaustedNotified = false
+
+  private notifyRetryExhausted(): void {
+    if (this.retryExhaustedNotified) return
+    this.retryExhaustedNotified = true
+    this.announceMessage(
+      'STTの自動復帰を一時停止しました(60秒間に3回失敗)。回復しない場合はListenを停止→再開してください'
+    )
   }
 
   private async restartRemoteSession(successMessage = 'STTセッションを自動復帰しました'): Promise<void> {

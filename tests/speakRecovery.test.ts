@@ -1,0 +1,138 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { IPC } from '@shared/ipc'
+import { config } from '../src/main/config'
+
+vi.mock('../src/main/audioSetup', () => import('./helpers/audioSetupMock'))
+vi.mock('../src/main/pipeline/llm', () => import('./helpers/llmMock'))
+vi.mock('../src/main/pipeline/translate/realtimeSpeech', () => import('./helpers/realtimeMock'))
+vi.mock('../src/main/pipeline/stt/localWhisper', () => import('./helpers/localWhisperMock'))
+vi.mock('../src/main/pipeline/tts', () => import('./helpers/ttsMock'))
+vi.mock('../src/main/settings', () => import('./helpers/settingsMock'))
+
+import { interpreterOff, interpreterOn, resetAudioSetupMock } from './helpers/audioSetupMock'
+import { resetLlmMock } from './helpers/llmMock'
+import { resetRealtimeMock, sessions } from './helpers/realtimeMock'
+import { resetLocalWhisperMock, setSttStartError, sttSessions } from './helpers/localWhisperMock'
+import { resetTtsMock, synthesize } from './helpers/ttsMock'
+import { resetSettingsMock } from './helpers/settingsMock'
+import { fakeContextStore } from './helpers/fakeContextStore'
+import { cleanupSpeakControllers, makeSpeakController } from './helpers/speakController'
+
+beforeEach(() => {
+  resetAudioSetupMock()
+  resetLlmMock(null)
+  resetRealtimeMock()
+  resetLocalWhisperMock()
+  resetTtsMock()
+  resetSettingsMock()
+})
+
+afterEach(() => {
+  cleanupSpeakControllers()
+  delete process.env.OPENAI_API_KEY
+  vi.clearAllMocks()
+  vi.useRealTimers()
+})
+
+describe('S8-5/R10: TTS結果が空でもspeakingに固着しない', () => {
+  it('空WAVなら即idleへ復帰する(playback-doneが来ない経路)', async () => {
+    resetTtsMock(Buffer.alloc(0))
+    const { controller } = makeSpeakController()
+
+    await controller.commitText('こんにちは')
+
+    expect(synthesize).toHaveBeenCalled()
+    expect(controller.phaseNow()).toBe('idle')
+  })
+
+  it('通常のWAVはspeakingでrendererへ送出する(回帰ガード)', async () => {
+    resetTtsMock(Buffer.from('fake-wav-bytes'))
+    const { controller, send } = makeSpeakController()
+
+    await controller.commitText('こんにちは')
+
+    expect(controller.phaseNow()).toBe('speaking')
+    expect(send).toHaveBeenCalledWith(IPC.M2R.TTS_AUDIO, expect.any(ArrayBuffer))
+  })
+})
+
+describe('R10: ローカルSTTレーンの失敗経路', () => {
+  it('録音中のSTTエラーは握りつぶさず、通知してidleへ戻す', async () => {
+    const { controller, onMessage } = makeSpeakController()
+
+    controller.onFnHold()
+    await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
+    expect(sttSessions).toHaveLength(1)
+
+    sttSessions[0].fail(new Error('whisper died'))
+
+    expect(onMessage).toHaveBeenCalledWith(expect.stringContaining('whisper died'))
+    expect(controller.phaseNow()).toBe('idle')
+  })
+
+  it('録音開始の失敗(whisper-server不在等)を通知し、既定入力を復元する', async () => {
+    setSttStartError(new Error('server missing'))
+    const { controller, onMessage } = makeSpeakController()
+
+    controller.onHotkeyTap() // void文脈: 旧実装はunhandledRejectionになっていた
+
+    await vi.waitFor(() =>
+      expect(onMessage).toHaveBeenCalledWith(expect.stringContaining('server missing'))
+    )
+    expect(controller.phaseNow()).toBe('idle')
+    // enterInterpreterRoute済みなので、失敗時も既定入力をBH16から実マイクへ戻す
+    expect(interpreterOff).toHaveBeenCalled()
+  })
+})
+
+describe('S8-10: startRecordingとstartLiveの競合', () => {
+  it('録音開始のawait中にliveが確定したら、録音レーンでliveセッションを上書きしない', async () => {
+    process.env.OPENAI_API_KEY = 'test-key'
+    resetLlmMock({ local: false })
+    let releaseRecordingRoute!: (v: { ok: boolean; realMicName: string }) => void
+    interpreterOn.mockImplementationOnce(
+      () => new Promise((resolve) => (releaseRecordingRoute = resolve))
+    )
+
+    const { controller } = makeSpeakController()
+    controller.onHotkeyTap() // startRecording開始 → enterInterpreterRouteで待機
+    await controller.startLive()
+    expect(controller.phaseNow()).toBe('live')
+    expect(sessions).toHaveLength(1)
+
+    releaseRecordingRoute({ ok: true, realMicName: 'Built-in Mic' })
+    await new Promise((r) => setTimeout(r, 10))
+
+    expect(controller.phaseNow()).toBe('live')
+    expect(sessions).toHaveLength(1) // 逐次レーンの新セッションが作られていない
+    expect(sessions[0].closed).toBe(false)
+  })
+})
+
+describe('R12/R14: live中の文脈定期更新', () => {
+  it('会話が進んだらcontextRefreshMsごとにupdateContextを送る(変化なしでは送らない)', async () => {
+    vi.useFakeTimers()
+    process.env.OPENAI_API_KEY = 'test-key'
+    resetLlmMock({ local: false })
+    let context = '最初の文脈'
+    const store = fakeContextStore({ compressedContext: () => context })
+    const { controller } = makeSpeakController({ store })
+
+    await controller.startLive()
+    expect(sessions).toHaveLength(1)
+    expect(sessions[0].context).toBe('最初の文脈')
+
+    context = '新しい発言を含む文脈'
+    await vi.advanceTimersByTimeAsync(config.speak.realtime.contextRefreshMs)
+    expect(sessions[0].contextUpdates).toEqual(['新しい発言を含む文脈'])
+
+    // 変化がなければsession.updateを再送しない
+    await vi.advanceTimersByTimeAsync(config.speak.realtime.contextRefreshMs)
+    expect(sessions[0].contextUpdates).toEqual(['新しい発言を含む文脈'])
+
+    controller.stopLive()
+    context = '停止後の文脈'
+    await vi.advanceTimersByTimeAsync(config.speak.realtime.contextRefreshMs * 2)
+    expect(sessions[0].contextUpdates).toEqual(['新しい発言を含む文脈'])
+  })
+})

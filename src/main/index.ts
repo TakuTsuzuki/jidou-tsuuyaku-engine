@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, globalShortcut, ipcMain, nativeImage, shell
 import { join } from 'node:path'
 import 'dotenv/config'
 import { IPC } from '@shared/ipc'
-import type { ListenOptions, UserSettings } from '@shared/types'
+import type { ListenOptions, SettingsPatch, UserSettings } from '@shared/types'
 import { config } from './config'
 import { startDebugServer } from './debugServer'
 import { startPttListener } from './hotkeys'
@@ -13,7 +13,7 @@ import { startSystemTap, type SystemTapHandle } from './pipeline/capture/systemT
 import { appRoot } from './paths'
 import { ListenPipeline } from './listen'
 import { stopWhisperServer } from './pipeline/stt/localWhisper'
-import { applyToEnv, loadSettings, saveSettings } from './settings'
+import { applyToEnv, loadSettings, saveSettings, toSafeSettings } from './settings'
 import { SpeakController } from './speak'
 
 let cockpit: BrowserWindow | null = null
@@ -84,6 +84,7 @@ app.whenReady().then(() => {
   applyToEnv(settings) // GUI設定 > .env
 
   listen = new ListenPipeline(() => cockpit)
+  listen.setBrief(settings.meetingBrief) // R12: 保存済みの会議ブリーフ(議題・用語集)を復元
   speak = new SpeakController(
     () => cockpit,
     (): ListenOptions => listen.getLangs(),
@@ -181,13 +182,22 @@ app.whenReady().then(() => {
   })
   ipcMain.handle(IPC.R2M.SPEAK_PLAYBACK_DONE, () => speak.onPlaybackDone())
 
-  // 設定(GUIで完結)
-  ipcMain.handle(IPC.R2M.SETTINGS_GET, () => loadSettings())
-  ipcMain.handle(IPC.R2M.SETTINGS_SET, async (_e, s: UserSettings) => {
-    saveSettings(s)
+  // 設定(GUIで完結)。GETはキー実値を含まないSafeSettings、SETは差分パッチを受ける。
+  // 旧実装は全設定(APIキー平文含む)をrendererと往復させており不変条件違反だった
+  ipcMain.handle(IPC.R2M.SETTINGS_GET, () => toSafeSettings(loadSettings()))
+  ipcMain.handle(IPC.R2M.SETTINGS_SET, async (_e, patch: SettingsPatch) => {
+    const prev = loadSettings()
+    const next = { ...prev, ...patch }
+    saveSettings(next)
     speak.onSettingsChanged()
-    await listen.refreshProviders() // LLM再検出(OpenAI/ローカル)含む
-    setupHotkeys(s)
+    // 副作用は変更キーに応じて選択する。言語変更のたびにLLM再検出やfn-listenerの
+    // kill→respawnを走らせない(レイテンシ最優先+PTT監視の瞬断防止)
+    if (patch.openaiApiKey !== undefined || patch.deepgramApiKey !== undefined) {
+      await listen.refreshProviders() // LLM再検出(OpenAI/ローカル)
+    }
+    if (patch.pttKey !== undefined && patch.pttKey !== prev.pttKey) setupHotkeys(next)
+    if (patch.meetingBrief !== undefined) listen.setBrief(next.meetingBrief)
+    return toSafeSettings(next)
   })
   ipcMain.handle(IPC.R2M.OPEN_PRIVACY_SETTINGS, () =>
     shell.openExternal(

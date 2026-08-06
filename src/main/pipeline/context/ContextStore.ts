@@ -35,12 +35,14 @@ export class ContextStore {
     // TODO(M4): data/style-profile.json へ永続化
   }
 
-  /** R20: 現在のスレッドに属する文脈をすべて破棄する。 */
+  /**
+   * R20: 現在のスレッドに属する文脈をすべて破棄する。
+   * briefは会議レベルの設定(設定UIで入力・settings.jsonへ永続化)のためスレッド初期化では保持する
+   */
   reset(): void {
     this.segments = []
     this.rollingSummary = ''
     this.stylePairs = []
-    this.brief = { agenda: '', participants: '', myRole: '', glossary: [] }
   }
 
   /** 翻訳/提案プロンプト用の文脈ブロックを組み立てる */

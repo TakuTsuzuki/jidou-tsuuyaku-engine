@@ -66,6 +66,14 @@ export const PTT_KEY_LABEL: Record<PttKey, string> = {
   none: '使わない(⌥Spaceのみ)'
 }
 
+/** R12: 会議ブリーフ(議題・参加者・自分の役割・用語集)。翻訳文脈と議事録に使う */
+export interface MeetingBrief {
+  agenda: string
+  participants: string
+  myRole: string
+  glossary: Array<{ term: string; translation: string }>
+}
+
 /** GUI設定(userData/settings.jsonに保存。APIキー含めすべてGUIで完結) */
 export interface UserSettings {
   openaiApiKey: string
@@ -86,6 +94,8 @@ export interface UserSettings {
   minutesFolder: string
   /** アプリ連携: ONかつInkdown検出時はVaultへ保存しInkdownで開く */
   inkdownIntegration: boolean
+  /** R12: 会議ブリーフ(議題・参加者・用語集)。翻訳文脈・議事録タイトルに使う */
+  meetingBrief: MeetingBrief
 }
 
 export const DEFAULT_SETTINGS: UserSettings = {
@@ -99,7 +109,20 @@ export const DEFAULT_SETTINGS: UserSettings = {
   meetingLang: 'auto',
   myLang: 'ja',
   minutesFolder: '',
-  inkdownIntegration: false
+  inkdownIntegration: false,
+  meetingBrief: { agenda: '', participants: '', myRole: '', glossary: [] }
+}
+
+/** SETTINGS_SETへ渡す差分。含まれたキーだけ更新する(APIキーは空文字で削除) */
+export type SettingsPatch = Partial<UserSettings>
+
+/**
+ * rendererへ返す設定ビュー。APIキーの実値はmainプロセスから出さない
+ * (不変条件「APIキーはmainプロセスのみ」)。存在有無だけをフラグで伝える
+ */
+export type SafeSettings = Omit<UserSettings, 'openaiApiKey' | 'deepgramApiKey'> & {
+  hasOpenaiKey: boolean
+  hasDeepgramKey: boolean
 }
 
 /** リアルタイム議事録(発言ログ下のペインに表示、数秒ごとに更新) */
@@ -155,11 +178,4 @@ export interface TranslationUpdate {
   lang: Lang
   text: string
   done: boolean
-}
-
-export interface MeetingBrief {
-  agenda: string
-  participants: string
-  myRole: string
-  glossary: Array<{ term: string; translation: string }>
 }

@@ -1,6 +1,12 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { IPC } from '@shared/ipc'
-import type { InkdownStatus, ListenOptions, SetupSummary, UserSettings } from '@shared/types'
+import type {
+  InkdownStatus,
+  ListenOptions,
+  SafeSettings,
+  SettingsPatch,
+  SetupSummary
+} from '@shared/types'
 
 /** rendererへ公開するAPI。チャンネルはIPC定数のみ許可 */
 const api = {
@@ -19,8 +25,11 @@ const api = {
   /** S14: worklet投入カウンタの定期報告(累計値) */
   reportAudioFlow: (workletPushed: number) =>
     ipcRenderer.send(IPC.R2M.AUDIO_FLOW_REPORT, { workletPushed }),
-  getSettings: (): Promise<UserSettings> => ipcRenderer.invoke(IPC.R2M.SETTINGS_GET),
-  saveSettings: (s: UserSettings) => ipcRenderer.invoke(IPC.R2M.SETTINGS_SET, s),
+  /** 取得はAPIキー実値を含まないSafeSettings(不変条件: キーはmainのみ) */
+  getSettings: (): Promise<SafeSettings> => ipcRenderer.invoke(IPC.R2M.SETTINGS_GET),
+  /** 差分のみ送る。APIキーは新しい値を入れた時だけpatchに含める(空文字=削除) */
+  saveSettings: (patch: SettingsPatch): Promise<SafeSettings> =>
+    ipcRenderer.invoke(IPC.R2M.SETTINGS_SET, patch),
   openPrivacySettings: () => ipcRenderer.invoke(IPC.R2M.OPEN_PRIVACY_SETTINGS),
   runSetup: (): Promise<SetupSummary> => ipcRenderer.invoke(IPC.R2M.SETUP_RUN),
   speakCancel: () => ipcRenderer.invoke(IPC.R2M.SPEAK_CANCEL),

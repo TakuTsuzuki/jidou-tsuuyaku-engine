@@ -29,9 +29,11 @@ export const config = {
     ringSec: 15,
     marginMs: 120,
     minVoicedMs: 500,
-    // PM実機校正: 同一話者0.885、異話者0.604〜0.639から中間に設定。
-    similarThreshold: 0.75,
-    margin: 0.05,
+    // T21実測(scripts/experiments/diarize-real-check.ts): 実会議録音の同一話者窓間類似度は
+    // mean 0.469(重心比較の実効≈0.68)で、合成音声校正の旧値0.75では実データがほぼ全てS?化した。
+    // 別話者対照はmean 0.161で分離幅は十分。0.55/0.10へ再校正(実2話者会議での再検証はT21続き)。
+    similarThreshold: 0.55,
+    margin: 0.1,
     emaAlpha: 0.2,
     embedTimeoutMs: 800
     // 既知制約: 音色が酷似した話者(同一TTSエンジンの同性voice等)は同一ラベルになり得る。
@@ -84,7 +86,9 @@ export const config = {
       prerollMs: SPEAK_REALTIME_PREROLL_MS,
       /** 終了タップ後の残出力ドレイン: イベント途絶判定と上限 */
       drainSilenceMs: 800,
-      drainMaxMs: 5000
+      drainMaxMs: 5000,
+      /** R12/R14: live中の文脈再注入の周期(変化があった時だけsession.updateを送る) */
+      contextRefreshMs: 15_000
     }
   },
   copilot: {

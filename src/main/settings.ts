@@ -1,7 +1,7 @@
 import { app } from 'electron'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DEFAULT_SETTINGS, type UserSettings } from '@shared/types'
+import { DEFAULT_SETTINGS, type SafeSettings, type UserSettings } from '@shared/types'
 
 /**
  * GUI設定の永続化(userData/settings.json)。
@@ -41,10 +41,23 @@ export function saveSettings(s: UserSettings): void {
   applyToEnv(s)
 }
 
-/** 設定をprocess.envへ反映(GUI設定 > .env の優先順) */
+/** 設定をprocess.envへ反映(GUI設定 > .env の優先順)。空キーは.envフォールバックを保持する */
 export function applyToEnv(s: UserSettings): void {
   for (const [key, env] of ENV_MAP) {
     const v = s[key]
     if (typeof v === 'string' && v.trim()) process.env[env] = v.trim()
+  }
+}
+
+/**
+ * rendererへ返す設定ビュー(不変条件「APIキーはmainプロセスのみ」)。
+ * キーの実値は落とし、設定済みかどうかのフラグだけを渡す
+ */
+export function toSafeSettings(s: UserSettings): SafeSettings {
+  const { openaiApiKey, deepgramApiKey, ...rest } = s
+  return {
+    ...rest,
+    hasOpenaiKey: openaiApiKey.trim().length > 0,
+    hasDeepgramKey: deepgramApiKey.trim().length > 0
   }
 }

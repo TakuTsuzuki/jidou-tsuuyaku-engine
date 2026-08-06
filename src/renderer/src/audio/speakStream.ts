@@ -279,16 +279,28 @@ async function ensurePlayer(): Promise<StreamPlayer> {
   return initing
 }
 
-export async function pushSpeakChunk(pcm: ArrayBuffer): Promise<{ routedToMeeting: boolean }> {
+/**
+ * チャンク投入の結果。`accepted=false`は「破棄した」(done直後の遅延到着・世代交代等)で
+ * あって経路異常ではない。経路警告(⚠︎相手に未送出)の判定は accepted のときの
+ * routedToMeeting だけを見ること(破棄をfalse扱いすると誤警告になる実地バグがあった)。
+ */
+export interface SpeakChunkResult {
+  accepted: boolean
+  routedToMeeting: boolean
+}
+
+export async function pushSpeakChunk(pcm: ArrayBuffer): Promise<SpeakChunkResult> {
   const input = new Int16Array(pcm)
-  if (input.length === 0) return { routedToMeeting: player?.routedToMeeting ?? false }
+  if (input.length === 0) {
+    return { accepted: false, routedToMeeting: player?.routedToMeeting ?? false }
+  }
 
   const now = Date.now()
-  if (!shouldAcceptSpeakChunk(lastDoneAt, now)) return { routedToMeeting: false }
+  if (!shouldAcceptSpeakChunk(lastDoneAt, now)) return { accepted: false, routedToMeeting: false }
   const generation = streamGeneration
   const current = await ensurePlayer()
   if (generation !== streamGeneration || current.closed || current.ending) {
-    return { routedToMeeting: false }
+    return { accepted: false, routedToMeeting: false }
   }
   if (current.context.state === 'suspended') {
     await current.context.resume().catch(() => undefined)
@@ -298,7 +310,7 @@ export async function pushSpeakChunk(pcm: ArrayBuffer): Promise<{ routedToMeetin
   current.receivedAudio = true
   current.node.port.postMessage({ type: 'push', samples }, [samples.buffer])
   workletPushedCount += 1
-  return { routedToMeeting: current.routedToMeeting }
+  return { accepted: true, routedToMeeting: current.routedToMeeting }
 }
 
 /**
@@ -308,7 +320,7 @@ export async function pushSpeakChunk(pcm: ArrayBuffer): Promise<{ routedToMeetin
 export async function attachMicMix(
   deviceId: string | null,
   gainValue: number
-): Promise<{ routedToMeeting: boolean }> {
+): Promise<{ attached: boolean; routedToMeeting: boolean }> {
   const request = ++micMixRequest
   const current = await ensurePlayer()
   let stream: MediaStream
@@ -327,9 +339,10 @@ export async function attachMicMix(
   }
 
   if (request !== micMixRequest || current.closed || current.ending) {
+    // 別リクエストに追い越された(=こちらは破棄)。経路異常ではないので警告判定に使わない
     stream.getTracks().forEach((track) => track.stop())
     closeIfUnused(current)
-    return { routedToMeeting: false }
+    return { attached: false, routedToMeeting: false }
   }
 
   detachPlayerMicMix(current)
@@ -342,7 +355,7 @@ export async function attachMicMix(
   if (current.context.state === 'suspended') {
     await current.context.resume().catch(() => undefined)
   }
-  return { routedToMeeting: current.routedToMeeting }
+  return { attached: true, routedToMeeting: current.routedToMeeting }
 }
 
 /** idle復帰時に原声ミックスのノードとgetUserMediaを必ず解放する。 */
