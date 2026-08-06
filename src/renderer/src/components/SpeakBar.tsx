@@ -70,6 +70,12 @@ export function SpeakBar({
           <span className="live-text">{speakState.text}</span>
         </>
       )}
+      {phase === 'live' && (
+        <>
+          <span className="phase-label speaking">🌐 同時通訳中(原声+AI訳を相手へ送出中)</span>
+          <span className="live-text">{speakState.text}</span>
+        </>
+      )}
     </footer>
   )
 }

@@ -1,4 +1,5 @@
-// S3: 発言ログ表示(docs/SPECS.md)
+// S3(v2): 発言ログ4ビューの純ロジック(docs/SPECS.md)
+// ビューは言語固定(EN/JA)ではなく「相手の言語/自分の言語」の意味論(一般化)
 import { describe, expect, it } from 'vitest'
 import type { TranscriptSegment } from '@shared/types'
 import { transcriptLines } from '@shared/transcriptView'
@@ -7,121 +8,103 @@ const seg = (over: Partial<TranscriptSegment>): TranscriptSegment => ({
   id: 'u0',
   speaker: 'S1',
   lang: 'en',
-  text: 'Hello.',
+  text: 'Hello there.',
   isFinal: true,
   startMs: 0,
   ...over
 })
 
-describe('S3-1 日英併記: EN行→JA行の順、zh/不明原文のみ原文行を先頭に追加', () => {
-  it('en原文+ja訳 → [EN(原文), JA(訳)]', () => {
-    const s = seg({ lang: 'en', text: 'Hello.', translations: { ja: 'こんにちは。' } })
-    expect(transcriptLines(s, 'bilingual')).toEqual([
-      { lang: 'en', text: 'Hello.', isOriginal: true },
-      { lang: 'ja', text: 'こんにちは。', isOriginal: false }
-    ])
-  })
+const langs = { meetingLang: 'en', myLang: 'ja' } as const
 
-  it('ja原文+en訳 → [EN(訳), JA(原文)]', () => {
-    const s = seg({ lang: 'ja', text: 'こんにちは。', translations: { en: 'Hello.' } })
-    expect(transcriptLines(s, 'bilingual')).toEqual([
-      { lang: 'en', text: 'Hello.', isOriginal: false },
-      { lang: 'ja', text: 'こんにちは。', isOriginal: true }
-    ])
-  })
-
-  it('zh原文+両訳 → [原文(zh), EN, JA]', () => {
-    const s = seg({ lang: 'zh', text: '你好。', translations: { en: 'Hello.', ja: 'こんにちは。' } })
-    expect(transcriptLines(s, 'bilingual')).toEqual([
-      { lang: 'zh', text: '你好。', isOriginal: true },
-      { lang: 'en', text: 'Hello.', isOriginal: false },
-      { lang: 'ja', text: 'こんにちは。', isOriginal: false }
-    ])
-  })
-
-  it('言語不明の原文 → 原文行+EN/JAスロット', () => {
-    const s = seg({ lang: 'auto', text: '???', translations: { en: 'Hello.', ja: 'こんにちは。' } })
-    const lines = transcriptLines(s, 'bilingual')
-    expect(lines[0]).toEqual({ lang: 'unknown', text: '???', isOriginal: true })
-    expect(lines.slice(1)).toEqual([
-      { lang: 'en', text: 'Hello.', isOriginal: false },
-      { lang: 'ja', text: 'こんにちは。', isOriginal: false }
-    ])
-  })
-})
-
-describe('S3-2 二重表示禁止: 訳未着スロットはtext:null(原文の複製にしない)', () => {
-  it('ja原文でen訳未着 → EN行はnull、JA行は原文1本のみ', () => {
-    const s = seg({ lang: 'ja', text: 'パラレルじゃねえんだよ。' })
-    const lines = transcriptLines(s, 'bilingual')
-    expect(lines).toEqual([
-      { lang: 'en', text: null, isOriginal: false },
-      { lang: 'ja', text: 'パラレルじゃねえんだよ。', isOriginal: true }
-    ])
-    // 同一テキストが2回現れないこと
-    const texts = lines.map((l) => l.text).filter(Boolean)
-    expect(new Set(texts).size).toBe(texts.length)
-  })
-
-  it('en原文でja訳未着 → JA行はnull', () => {
-    const s = seg({ lang: 'en', text: 'Parallel.' })
-    expect(transcriptLines(s, 'bilingual')).toEqual([
-      { lang: 'en', text: 'Parallel.', isOriginal: true },
-      { lang: 'ja', text: null, isOriginal: false }
-    ])
+describe('S3-6 partialは原文1行のみ', () => {
+  it('ビューに関係なく原文だけ返す', () => {
+    const p = seg({ isFinal: false })
+    for (const view of ['both', 'original', 'meeting', 'mine'] as const) {
+      expect(transcriptLines(p, view, langs)).toEqual([
+        { lang: 'en', text: 'Hello there.', isOriginal: true }
+      ])
+    }
   })
 })
 
 describe('S3-3 原文ビュー', () => {
   it('検出言語の原文1行のみ', () => {
-    const s = seg({ lang: 'ja', text: 'こんにちは。', translations: { en: 'Hello.' } })
-    expect(transcriptLines(s, 'original')).toEqual([
-      { lang: 'ja', text: 'こんにちは。', isOriginal: true }
+    expect(transcriptLines(seg({}), 'original', langs)).toEqual([
+      { lang: 'en', text: 'Hello there.', isOriginal: true }
     ])
   })
 })
 
-describe('S3-4/S3-5 EN/JAビュー', () => {
-  it('ENビュー: en原文はそのまま', () => {
-    expect(transcriptLines(seg({ lang: 'en', text: 'Hi.' }), 'en')).toEqual([
-      { lang: 'en', text: 'Hi.', isOriginal: true }
+describe('S3-4 相手ビュー(会議言語のみ)', () => {
+  it('原文が会議言語ならそのまま', () => {
+    expect(transcriptLines(seg({}), 'meeting', langs)).toEqual([
+      { lang: 'en', text: 'Hello there.', isOriginal: true }
     ])
   })
-  it('ENビュー: ja原文はen訳、未着ならnull', () => {
-    expect(
-      transcriptLines(seg({ lang: 'ja', text: 'やあ', translations: { en: 'Hi.' } }), 'en')
-    ).toEqual([{ lang: 'en', text: 'Hi.', isOriginal: false }])
-    expect(transcriptLines(seg({ lang: 'ja', text: 'やあ' }), 'en')).toEqual([
+
+  it('me発話(日本語)は会議言語(en)訳を出す。未着はプレースホルダ(S3-2)', () => {
+    const me = seg({ speaker: 'me', lang: 'ja', text: 'こんにちは' })
+    expect(transcriptLines(me, 'meeting', langs)).toEqual([
       { lang: 'en', text: null, isOriginal: false }
     ])
+    const done = seg({ speaker: 'me', lang: 'ja', text: 'こんにちは', translations: { en: 'Hello' } })
+    expect(transcriptLines(done, 'meeting', langs)).toEqual([
+      { lang: 'en', text: 'Hello', isOriginal: false }
+    ])
   })
-  it('JAビュー: en原文はja訳', () => {
-    expect(
-      transcriptLines(seg({ lang: 'en', text: 'Hi.', translations: { ja: 'やあ' } }), 'ja')
-    ).toEqual([{ lang: 'ja', text: 'やあ', isOriginal: false }])
+
+  it('会議言語=autoなら相手セグメントは原文言語に追従する', () => {
+    const zh = seg({ lang: 'zh', text: '你好' })
+    expect(transcriptLines(zh, 'meeting', { meetingLang: 'auto', myLang: 'ja' })).toEqual([
+      { lang: 'zh', text: '你好', isOriginal: true }
+    ])
   })
 })
 
-describe('S3-6 partialは常に原文1行', () => {
-  it('未確定segはビューに関係なく原文のみ', () => {
-    const s = seg({ lang: 'en', text: 'Let me', isFinal: false })
-    for (const v of ['bilingual', 'original', 'en', 'ja'] as const) {
-      expect(transcriptLines(s, v)).toEqual([{ lang: 'en', text: 'Let me', isOriginal: true }])
-    }
+describe('S3-5 自分ビュー(自分の言語のみ)', () => {
+  it('相手のen発話は自分の言語(ja)訳を出す', () => {
+    const s = seg({ translations: { ja: 'こんにちは。' } })
+    expect(transcriptLines(s, 'mine', langs)).toEqual([
+      { lang: 'ja', text: 'こんにちは。', isOriginal: false }
+    ])
+  })
+
+  it('自分の言語がzhなら zh 訳スロットになる(言語固定でない)', () => {
+    const s = seg({ translations: { zh: '你好。' } })
+    expect(transcriptLines(s, 'mine', { meetingLang: 'en', myLang: 'zh' })).toEqual([
+      { lang: 'zh', text: '你好。', isOriginal: false }
+    ])
   })
 })
 
-describe('S3-7 自分のAI発話(me)', () => {
-  it('母語原文+発話訳が通常規則で並ぶ', () => {
-    const s = seg({
-      speaker: 'me',
-      lang: 'ja',
-      text: '英語は話せません',
-      translations: { en: 'I cannot speak English.' }
-    })
-    expect(transcriptLines(s, 'bilingual')).toEqual([
-      { lang: 'en', text: 'I cannot speak English.', isOriginal: false },
-      { lang: 'ja', text: '英語は話せません', isOriginal: true }
+describe('S3-1 併記ビュー(原文→訳の順)', () => {
+  it('相手en発話: 原文en+ja訳(未着はプレースホルダ=S3-2で原文を複製しない)', () => {
+    expect(transcriptLines(seg({}), 'both', langs)).toEqual([
+      { lang: 'en', text: 'Hello there.', isOriginal: true },
+      { lang: 'ja', text: null, isOriginal: false }
+    ])
+  })
+
+  it('me発話(ja): 原文ja+会議言語(en)訳', () => {
+    const me = seg({ speaker: 'me', lang: 'ja', text: 'おはよう', translations: { en: 'Morning' } })
+    expect(transcriptLines(me, 'both', langs)).toEqual([
+      { lang: 'ja', text: 'おはよう', isOriginal: true },
+      { lang: 'en', text: 'Morning', isOriginal: false }
+    ])
+  })
+
+  it('zh原文(会議=zh, 自分=ja): 原文zh+ja訳の2行のみ(enを強制しない)', () => {
+    const zh = seg({ lang: 'zh', text: '你好', translations: { ja: 'こんにちは' } })
+    expect(transcriptLines(zh, 'both', { meetingLang: 'zh', myLang: 'ja' })).toEqual([
+      { lang: 'zh', text: '你好', isOriginal: true },
+      { lang: 'ja', text: 'こんにちは', isOriginal: false }
+    ])
+  })
+
+  it('原文=自分の言語かつ相手言語と同じなら1行のみ(重複禁止=S3-2)', () => {
+    const ja = seg({ lang: 'ja', text: 'そうですね' })
+    expect(transcriptLines(ja, 'both', { meetingLang: 'ja', myLang: 'ja' })).toEqual([
+      { lang: 'ja', text: 'そうですね', isOriginal: true }
     ])
   })
 })

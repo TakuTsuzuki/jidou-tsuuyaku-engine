@@ -18,9 +18,12 @@ export interface DebugListen {
 }
 
 export interface DebugSpeak {
+  readonly rtAudioBytes: number
   phaseNow(): SpeakState['phase']
   pushAudio(frame: ArrayBuffer): void
   onHotkeyTap(): void
+  startLive(): Promise<void>
+  stopLive(): void
   debugForcePhase(phase: 'speaking' | 'recording' | 'idle'): void
 }
 
@@ -38,7 +41,7 @@ const FINALIZE_SILENCE_BYTES = 16000 * 2
 const MAX_BODY_BYTES = 64 * 1024 * 1024
 
 /**
- * V1/V2/V5用のローカルデバッグAPI。JIDO_E2E=1以外ではServer自体を作らない。
+ * V1/V2/V5/V8用のローカルデバッグAPI。JIDO_E2E=1以外ではServer自体を作らない。
  * Listenは直接起動するため、meetingOnによる実デバイス切替は発生しない。
  */
 export async function startDebugServer(
@@ -96,7 +99,9 @@ export async function dispatchDebugRequest(
       status: 200,
       body: {
         status: listen.getStatus(),
+        speak: speak.phaseNow(),
         speakPhase: speak.phaseNow(),
+        rtAudioBytes: speak.rtAudioBytes,
         segments: listen.getStore().finalSegments()
       }
     }
@@ -144,6 +149,14 @@ export async function dispatchDebugRequest(
   if (method === 'POST' && url.pathname === '/speak/tap') {
     speak.onHotkeyTap()
     return { status: 200, body: { ok: true } }
+  }
+
+  if (method === 'POST' && url.pathname === '/speak/live') {
+    const parsed = readJson(body)
+    if (typeof parsed.on !== 'boolean') throw new HttpError(400, 'on must be boolean')
+    if (parsed.on) await speak.startLive()
+    else speak.stopLive()
+    return { status: 200, body: { ok: true, on: parsed.on } }
   }
 
   if (method === 'POST' && url.pathname === '/debug/force-phase') {

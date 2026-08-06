@@ -9,6 +9,25 @@ export interface MergeableSegment {
 
 export const MERGE_GAP_MS = 2_000
 
+/** 既存のwhisper定型出力。空白・周辺記号だけの出力もノイズとして扱う。 */
+const WHISPER_NOISE_RE =
+  /^[\s([{♪.]*(?:\[?(?:BLANK_AUDIO|MUSIC|inaudible|silence)\]?|ご視聴ありがとうございました。?|Thank you\.?)?[\s)\]}♪.]*$/i
+
+/**
+ * S1-2/S1-7: Whisper定型ノイズと、全体が括弧で囲まれた効果音表記を除外する。
+ * 文中に括弧を含む通常文は除外しない。
+ */
+export function isNoiseText(text: string): boolean {
+  const trimmed = text.trim()
+  if (WHISPER_NOISE_RE.test(trimmed)) return true
+  return (
+    /^\*[\s\S]+\*$/.test(trimmed) ||
+    /^\[[\s\S]+\]$/.test(trimmed) ||
+    /^\([\s\S]+\)$/.test(trimmed) ||
+    /^【[\s\S]+】$/.test(trimmed)
+  )
+}
+
 /** 直前セグメントに結合すべきか(R17): 同一話者・同一言語・時間近接(gapMs以内) */
 export function shouldMerge(
   prev: MergeableSegment | null,

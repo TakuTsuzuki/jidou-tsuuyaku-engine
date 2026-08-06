@@ -1,0 +1,265 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  endSpeakStream,
+  PcmStreamRing,
+  pushSpeakChunk,
+  resampleLinear,
+  setSpeakStreamCallbacks,
+  shouldAcceptSpeakChunk
+} from '../src/renderer/src/audio/speakStream'
+import { findBlackhole16, playTts } from '../src/renderer/src/audio/playback'
+
+describe('resampleLinear (S8-4改2)', () => {
+  it('24kHz→48kHzでサンプル数がレート比になる', () => {
+    expect(resampleLinear(new Float32Array(240), 24_000, 48_000)).toHaveLength(480)
+  })
+
+  it('定常値を保存する', () => {
+    const output = resampleLinear(Float32Array.from({ length: 12 }, () => 0.375), 24_000, 44_100)
+    expect(Array.from(output).every((sample) => Math.abs(sample - 0.375) < 1e-6)).toBe(true)
+  })
+
+  it('単調ランプを線形補間し、単調性を崩さない', () => {
+    const output = resampleLinear(Float32Array.from([0, 1, 2, 3]), 24_000, 48_000)
+    expect(Array.from(output)).toEqual([0, 0.5, 1, 1.5, 2, 2.5, 3, 3])
+    for (let i = 1; i < output.length; i++) expect(output[i]).toBeGreaterThanOrEqual(output[i - 1])
+  })
+})
+
+describe('PcmStreamRing (S8-4改2)', () => {
+  it.each([
+    {
+      name: 'プリロール未満では無音を出し、データを消費しない',
+      preroll: 4,
+      chunks: [[1, 2, 3]],
+      pulls: [
+        { frames: 2, output: [0, 0], buffered: 3, started: false }
+      ]
+    },
+    {
+      name: 'プリロール到達後はpush順を保って連続出力する',
+      preroll: 4,
+      chunks: [[1, 2], [3, 4, 5]],
+      pulls: [
+        { frames: 3, output: [1, 2, 3], buffered: 2, started: true },
+        { frames: 2, output: [4, 5], buffered: 0, started: true }
+      ]
+    },
+    {
+      name: '開始後の枯渇は無音で埋め、新着データを再プリロールなしで出す',
+      preroll: 2,
+      chunks: [[1, 2, 3]],
+      pulls: [
+        { frames: 5, output: [1, 2, 3, 0, 0], buffered: 0, started: true },
+        { push: [4], frames: 3, output: [4, 0, 0], buffered: 0, started: true }
+      ]
+    }
+  ])('$name', ({ preroll, chunks, pulls }) => {
+    const ring = new PcmStreamRing(16, preroll)
+    for (const chunk of chunks) ring.push(Float32Array.from(chunk))
+
+    for (const step of pulls) {
+      if (step.push) ring.push(Float32Array.from(step.push))
+      expect(Array.from(ring.pull(step.frames))).toEqual(step.output)
+      expect(ring.bufferedSamples).toBe(step.buffered)
+      expect(ring.started).toBe(step.started)
+    }
+  })
+
+  it('リングとプリロールを出力レート基準で扱う', () => {
+    const ring = new PcmStreamRing(16, 4, 24_000, 48_000)
+    ring.push(Float32Array.from([1, 2]))
+
+    expect(ring.bufferedSamples).toBe(4)
+    expect(Array.from(ring.pull(4))).toEqual([1, 1.5, 2, 2])
+    expect(ring.started).toBe(true)
+  })
+})
+
+describe('shouldAcceptSpeakChunk (S8-4改2)', () => {
+  it('done直後500msの遅延チャンクを捨て、その後の新セッションは受け入れる', () => {
+    expect(shouldAcceptSpeakChunk(null, 10_000)).toBe(true)
+    expect(shouldAcceptSpeakChunk(10_000, 10_499)).toBe(false)
+    expect(shouldAcceptSpeakChunk(10_000, 10_500)).toBe(true)
+  })
+})
+
+describe('BlackHole出力解決とTTS再生 (S8-4改3)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('出力ラベルが全て空なら一時マイク許可後に再列挙し、トラックを停止する', async () => {
+    const stop = vi.fn()
+    const enumerateDevices = vi
+      .fn()
+      .mockResolvedValueOnce([
+        { kind: 'audiooutput', label: '', deviceId: 'hidden-output' }
+      ])
+      .mockResolvedValueOnce([
+        { kind: 'audiooutput', label: 'BlackHole 16ch', deviceId: 'bh16' }
+      ])
+    const getUserMedia = vi.fn().mockResolvedValue({ getTracks: () => [{ stop }] })
+    vi.stubGlobal('navigator', { mediaDevices: { enumerateDevices, getUserMedia } })
+
+    await expect(findBlackhole16()).resolves.toBe('bh16')
+    expect(getUserMedia).toHaveBeenCalledWith({ audio: true })
+    expect(stop).toHaveBeenCalledOnce()
+    expect(enumerateDevices).toHaveBeenCalledTimes(2)
+  })
+
+  it('BH16がなければAudioを生成せず、非同期に完了通知して経路失敗を返す', async () => {
+    const AudioMock = vi.fn()
+    const createObjectURL = vi.fn()
+    vi.stubGlobal('navigator', {
+      mediaDevices: {
+        enumerateDevices: vi.fn().mockResolvedValue([
+          { kind: 'audiooutput', label: 'Built-in Output', deviceId: 'speaker' }
+        ])
+      }
+    })
+    vi.stubGlobal('Audio', AudioMock)
+    vi.stubGlobal('URL', { createObjectURL, revokeObjectURL: vi.fn() })
+    let synchronous = true
+    const onEnded = vi.fn(() => expect(synchronous).toBe(false))
+
+    const resultPromise = playTts(new ArrayBuffer(4), onEnded)
+    synchronous = false
+
+    await expect(resultPromise).resolves.toEqual({ routedToMeeting: false })
+    expect(onEnded).toHaveBeenCalledOnce()
+    expect(AudioMock).not.toHaveBeenCalled()
+    expect(createObjectURL).not.toHaveBeenCalled()
+  })
+
+  it('BH16があればモニタを作らず、その1出力だけを再生する', async () => {
+    const instances: Array<{
+      setSinkId: ReturnType<typeof vi.fn>
+      play: ReturnType<typeof vi.fn>
+      pause: ReturnType<typeof vi.fn>
+      onended: (() => void) | null
+      src: string
+    }> = []
+    class AudioMock {
+      setSinkId = vi.fn().mockResolvedValue(undefined)
+      play = vi.fn().mockResolvedValue(undefined)
+      pause = vi.fn()
+      onended: (() => void) | null = null
+      src: string
+
+      constructor(src: string) {
+        this.src = src
+        instances.push(this)
+      }
+    }
+    vi.stubGlobal('navigator', {
+      mediaDevices: {
+        enumerateDevices: vi.fn().mockResolvedValue([
+          { kind: 'audiooutput', label: 'BlackHole 16ch', deviceId: 'bh16' }
+        ])
+      }
+    })
+    vi.stubGlobal('Audio', AudioMock)
+    vi.stubGlobal('URL', {
+      createObjectURL: vi.fn().mockReturnValue('blob:tts'),
+      revokeObjectURL: vi.fn()
+    })
+
+    await expect(playTts(new ArrayBuffer(4), vi.fn())).resolves.toEqual({
+      routedToMeeting: true
+    })
+    expect(instances).toHaveLength(1)
+    expect(instances[0].setSinkId).toHaveBeenCalledWith('bh16')
+    expect(instances[0].play).toHaveBeenCalledOnce()
+    instances[0].onended?.()
+  })
+})
+
+describe('Realtime出力終端 (S8-4改3/S8-5 v2)', () => {
+  afterEach(() => {
+    endSpeakStream(true)
+    setSpeakStreamCallbacks({})
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('BH16未解決時は最終段をmuteし、abortでは通知せずgraceful drainだけ通知する', async () => {
+    let now = 10_000
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+    const gains: Array<{
+      gain: { value: number }
+      connect: ReturnType<typeof vi.fn>
+      disconnect: ReturnType<typeof vi.fn>
+    }> = []
+    class GainMock {
+      gain = { value: 1 }
+      connect = vi.fn((target: unknown) => target)
+      disconnect = vi.fn()
+
+      constructor() {
+        gains.push(this)
+      }
+    }
+    class WorkletNodeMock {
+      connect = vi.fn((target: unknown) => target)
+      disconnect = vi.fn()
+      port = {
+        onmessage: null as ((event: { data: { type: string } }) => void) | null,
+        postMessage: vi.fn((message: { type: string }) => {
+          if (message.type === 'end') {
+            queueMicrotask(() => this.port.onmessage?.({ data: { type: 'drained' } }))
+          }
+        })
+      }
+    }
+    class AudioContextMock {
+      sampleRate = 48_000
+      state = 'running'
+      destination = {}
+      audioWorklet = { addModule: vi.fn().mockResolvedValue(undefined) }
+      createGain = vi.fn(() => new GainMock())
+      setSinkId = vi.fn().mockResolvedValue(undefined)
+      close = vi.fn().mockResolvedValue(undefined)
+      resume = vi.fn().mockResolvedValue(undefined)
+    }
+    vi.stubGlobal('navigator', {
+      mediaDevices: {
+        enumerateDevices: vi.fn().mockResolvedValue([
+          { kind: 'audiooutput', label: 'Built-in Output', deviceId: 'speaker' }
+        ])
+      }
+    })
+    vi.stubGlobal('AudioContext', AudioContextMock)
+    vi.stubGlobal('AudioWorkletNode', WorkletNodeMock)
+    const onDrained = vi.fn()
+    setSpeakStreamCallbacks({ onDrained })
+
+    await expect(pushSpeakChunk(new Int16Array([100]).buffer)).resolves.toEqual({
+      routedToMeeting: false
+    })
+    expect(gains.some((gain) => gain.gain.value === 0)).toBe(true)
+    endSpeakStream(true)
+    await Promise.resolve()
+    expect(onDrained).not.toHaveBeenCalled()
+
+    now += 501
+    await pushSpeakChunk(new Int16Array([100]).buffer)
+    endSpeakStream(false)
+    await Promise.resolve()
+    expect(onDrained).toHaveBeenCalledOnce()
+  })
+})
+
+// T24: ミックス音量のクランプ(0〜1・不正値は1)
+import { clampGain } from '../src/renderer/src/audio/speakStream'
+
+describe('T24 clampGain: ミックス音量の正規化', () => {
+  it('0〜1に収める', () => {
+    expect(clampGain(0.25)).toBe(0.25)
+    expect(clampGain(-1)).toBe(0)
+    expect(clampGain(2)).toBe(1)
+  })
+  it('NaN等の不正値は1(音が消える事故を防ぐ)', () => {
+    expect(clampGain(Number.NaN)).toBe(1)
+  })
+})

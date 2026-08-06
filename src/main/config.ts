@@ -1,4 +1,9 @@
 import { join } from 'node:path'
+import {
+  SPEAK_MIX_AEC,
+  SPEAK_MIX_ORIGINAL_VOICE_GAIN,
+  SPEAK_REALTIME_PREROLL_MS
+} from '@shared/micRouting'
 import { appRoot } from './paths'
 
 const projectRoot = appRoot
@@ -32,12 +37,21 @@ export const config = {
     // 既知制約: 音色が酷似した話者(同一TTSエンジンの同性voice等)は同一ラベルになり得る。
     // 実人間の声では同一/異話者の分離幅がより大きい。
   },
+  /** S6-10/R18: 会議音声の録音保存(userData/recordings。回帰テスト素材) */
+  recording: {
+    enabled: true,
+    maxTotalBytes: 1024 * 1024 * 1024, // 1GB
+    chunkMs: 10 * 60_000,
+    sampleRate: 16000
+  },
   listen: {
     stt: {
       provider: 'local-whisper' as 'local-whisper' | 'deepgram',
       /** deepgram選択時のモデル(fluxはEN専用。日中会議はlocal-whisperを使うこと) */
       model: 'flux-general-en',
-      sampleRate: 16000
+      sampleRate: 16000,
+      /** S1-7: これ未満の発話窓は効果音・衝撃音として推論前に破棄する */
+      minUtteranceSec: 0.4
       // 会議言語/自分の言語はUIの言語選択(ListenOptions)で指定する
     },
     translator: {
@@ -48,14 +62,24 @@ export const config = {
     }
   },
   speak: {
+    /** S8-11: 同時通訳の短い無音をスプライスし、発話単位をまとめる。 */
+    live: {
+      releaseSilenceMs: 700,
+      energyThreshold: 0.015
+    },
+    /** S8-7/R19: 同時通訳の原声ミックス。AI音声はgain 1.0。 */
+    mix: {
+      originalVoiceGain: SPEAK_MIX_ORIGINAL_VOICE_GAIN,
+      aec: SPEAK_MIX_AEC
+    },
     /** S8: 音声→音声のリアルタイム通訳(OpenAIキー設定時の既定レーン。EpiAgent参照) */
     realtime: {
       url: 'wss://api.openai.com/v1/realtime/translations',
       model: 'gpt-realtime-translate',
       /** R14: Realtime通訳へ注入する圧縮文脈の推定トークン上限 */
       contextMaxTokens: 600,
-      /** 出力ジッタバッファ(renderer側プリロール, ms)。EpiAgentの--output-preroll-ms相当 */
-      prerollMs: 500,
+      /** 出力リングバッファの初回プリロール(ms)。開始後のアンダーランでは再適用しない */
+      prerollMs: SPEAK_REALTIME_PREROLL_MS,
       /** 終了タップ後の残出力ドレイン: イベント途絶判定と上限 */
       drainSilenceMs: 800,
       drainMaxMs: 5000

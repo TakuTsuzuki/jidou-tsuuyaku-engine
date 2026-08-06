@@ -9,10 +9,13 @@ const root = resolve(__dirname, '../..')
 const fixturesDir = join(root, 'scripts/e2e/fixtures')
 const modelPath = join(root, 'data/models/ggml-large-v3-turbo.bin')
 const baseUrl = 'http://127.0.0.1:8299'
+const jaFixturePattern = /予算|レビュー/
+const v8VadSilencePcm = Buffer.alloc(3 * 16000 * 2)
 
 interface DebugState {
   status: AppStatus
-  speakPhase: 'idle' | 'recording' | 'translating' | 'speaking'
+  speakPhase: 'idle' | 'recording' | 'translating' | 'speaking' | 'live'
+  rtAudioBytes: number
   segments: TranscriptSegment[]
 }
 
@@ -102,7 +105,7 @@ async function main(): Promise<void> {
   console.log('[V2] injecting Japanese mic PCM (Speak idle / Listen active)')
   await postPcm('/inject/mic?finalize=1', jaPcm)
   const v2Segment = await waitForSegment(
-    (segment) => segment.speaker === 'me' && /予算|レビュー/.test(segment.text),
+    (segment) => segment.speaker === 'me' && jaFixturePattern.test(segment.text),
     40_000
   )
   const v2Stt = !!v2Segment
@@ -153,8 +156,53 @@ async function main(): Promise<void> {
       : `idle=${!!phaseRecovered}, new final segment=${!!segmentRecovered}`
   })
 
+  const beforeV8 = await getState()
+  const existingSegmentIds = new Set(beforeV8.segments.map((segment) => segment.id))
+  console.log('[V8] starting live interpreter session')
+  await postJson('/speak/live', { on: true })
+  const liveStarted = await waitForStateCondition((state) => state.speakPhase === 'live', 10_000)
+
+  console.log('[V8] injecting Japanese mic PCM and 3 seconds of silence')
+  await postPcm('/inject/mic', jaPcm)
+  await postPcm('/inject/mic', v8VadSilencePcm)
+  const audioReceived = await waitForStateCondition(
+    (state) => state.rtAudioBytes > beforeV8.rtAudioBytes,
+    30_000
+  )
+
+  await postJson('/speak/live', { on: false })
+  const liveStopped = await waitForStateCondition((state) => state.speakPhase === 'idle', 10_000)
+  const v8Segment = await waitForSegment(
+    (segment) =>
+      !existingSegmentIds.has(segment.id) &&
+      segment.speaker === 'me' &&
+      segment.isFinal &&
+      jaFixturePattern.test(segment.text),
+    40_000
+  )
+  const v8Passed = !!liveStarted && !!audioReceived && !!v8Segment
+  results.push({
+    check: 'V8',
+    outcome: v8Passed ? '✅' : '❌',
+    detail: v8Passed
+      ? `live, rtAudioBytes=${audioReceived.rtAudioBytes}, me/ja: ${oneLine(v8Segment.text)}`
+      : `live=${!!liveStarted}, rtAudioBytes=${audioReceived?.rtAudioBytes ?? beforeV8.rtAudioBytes}, me final=${!!v8Segment}`
+  })
+  results.push({
+    check: 'V8 idle復帰',
+    outcome: liveStopped ? '✅' : '❌',
+    detail: liveStopped ? 'live returned to idle' : 'speak phase did not return to idle'
+  })
+
   printResults()
-  const passed = v1Stt && v1Translation && v2Stt && v2Translation && recovered
+  const passed =
+    v1Stt &&
+    v1Translation &&
+    v2Stt &&
+    v2Translation &&
+    recovered &&
+    v8Passed &&
+    !!liveStopped
   console.log(`[exit] ${passed ? 0 : 1}`)
   process.exitCode = passed ? 0 : 1
 }

@@ -1,12 +1,14 @@
 # AGENTS.md — 自動通訳くん
 
-Zoom/Meet/Teams非依存のリアルタイム同時通訳デスクトップアプリ(macOS / Electron)。
+Zoom/Meet/Teams非依存のリアルタイム通訳デスクトップアプリ(macOS / Electron)。
 システム出力タップで会議音声を取得する(既定デバイス無変更, R15)。日英中+auto対応。
+通訳は2方式(R19 v3): **Fnダブルタップ=逐次通訳**(生声を遮断→確定タップ後にAI音声のみ送出)/
+**ヘッダー「同時通訳」トグルスイッチ=同時通訳**(Listen中の常時セッション。原声(小)+AI訳(大)をBH16へミックス)。
 
 ## 文書の役割分担(この順に読む)
 
-1. **docs/REQUIREMENTS.md** — 要求仕様 R1〜R14+受け入れ検証 V1〜V7。**唯一の正**
-2. **docs/SPECS.md** — 実装仕様⇔テスト対応表(仕様ID S1〜S8)。挙動を変えるなら先にここを更新
+1. **docs/REQUIREMENTS.md** — 要求仕様 R1〜R20+受け入れ検証 V1〜V8。**唯一の正**
+2. **docs/SPECS.md** — 実装仕様⇔テスト対応表(仕様ID S1〜S13)。挙動を変えるなら先にここを更新
 3. **docs/ARCHITECTURE.md** — 設計判断・レイテンシ予算・モデル選定の根拠
 
 ## コマンド(すべて検証済み)
@@ -18,7 +20,7 @@ npm run typecheck    # tsc --noEmit。コミット前必須
 npm run build        # プロダクションビルド
 npm run test:listen  # ローカルSTT結合スモーク(Electron不要)
 npm run setup:models # whisperモデル取得(data/models/)
-npm run test:e2e     # 仮想エージェントE2E(V1/V2/V5)。音声経路変更後は必須
+npm run test:e2e     # 仮想エージェントE2E(V1/V2/V5/V8)。音声経路変更後は必須
 npm run test:tap     # システム出力タップの実機スモーク
 ```
 
@@ -33,8 +35,8 @@ npm run test:tap     # システム出力タップの実機スモーク
 
 ```
 src/main/            Electronメイン(パイプライン・設定・ホットキー・音声ルーティング)
-  listen.ts          Listen: 相手ch+自分ch(me)の書き起こし→翻訳→議事録
-  speak.ts           通訳モード状態機械(idle/recording/translating/speaking)
+  listen.ts          Listen: 相手ch+自分ch(me)の書き起こし→翻訳→議事録(言語ライブ切替+訳バックフィル)
+  speak.ts           通訳状態機械(idle/recording/translating/speaking + live=同時通訳セッション)
   audioPlan.ts       ルーティング計画の純関数(テスト対象)/ audioSetup.ts が実行系
   pipeline/          stt(localWhisper既定)/ translate(LLM+realtimeSpeech)/ tts / minutes / copilot / llm.ts
 src/preload/         contextBridge(チャンネル検証付き)
@@ -48,9 +50,10 @@ vendor/              whisper.cpp(arm64+Metal自前ビルド)・BlackHole16ch pkg
 ## 不変条件(壊すと事故になる)
 
 - **音声トポロジ(S6-9 タップ方式, R15)**: 既定デバイスは変更しない。会議音声=システム出力タップ
-  (vendor/bin/audio-tap)、自分の生声=会議アプリが実マイクを直接使用。**通訳モード区間のみ**
-  既定入力→BlackHole 16chへ一時切替してAI音声を注入し、idle復帰で必ず復元(speak.ts setState)。
-  既定出力・音量に触れるコードを追加しない
+  (vendor/bin/audio-tap)、自分の生声=会議アプリが実マイクを直接使用。**通訳区間(逐次PTT/同時live)のみ**
+  既定入力→BlackHole 16chへ一時切替し、idle復帰で必ず復元(speak.ts setState)。
+  BH16に流すのは 逐次=AI音声のみ(確定タップ後。録音中はmainでバッファ=S8-9)/
+  同時=原声GainNode+AI音声のミックス(S8-7)。既定出力・音量に触れるコードを追加しない
 - **IPCチャンネルは src/shared/ipc.ts の定数のみ**。文字列直書き禁止
 - **APIキーはmainプロセスのみ**(GUI設定→process.env)。rendererへ渡さない
 - **プロバイダはinterface越し**。ベンダーSDK型を pipeline/*/ の外に漏らさない

@@ -1,66 +1,377 @@
 /**
- * S8-4: リアルタイム通訳音声(24kHz PCM16チャンク)のストリーム再生。
- * BlackHole 16ch(=会議アプリのマイク)へ、プリロール付きジッタバッファで連続再生する。
- * EpiAgent の --output-preroll-ms 相当(既定500ms)
+ * S8-4改2/S8-7: Realtime通訳音声(24kHz PCM16)をBH16のネイティブレートへ
+ * AudioWorklet内でリサンプルし、同時通訳時は実マイクの原声もミックスする。
  */
 
+import {
+  SPEAK_MIX_AEC,
+  SPEAK_REALTIME_PREROLL_MS
+} from '@shared/micRouting'
 import { findBlackhole16 } from './playback'
 
-const PREROLL_S = 0.5
+/** R19/T24: ミックス音量(0〜1)。設定保存時に setMixGains で即時反映される */
+export function clampGain(v: number): number {
+  return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 1
+}
 
-let ctx: AudioContext | null = null
-let nextTime = 0
-let routed = false
-let initing: Promise<void> | null = null
+let mixGains = { original: 0.25, translated: 1 }
 
-async function ensureCtx(): Promise<void> {
-  if (ctx) return
-  if (!initing) {
-    initing = (async () => {
-      const c = new AudioContext({ sampleRate: 24000 })
-      const sink = await findBlackhole16()
-      routed = !!sink
-      if (sink) await c.setSinkId(sink)
-      ctx = c
-      nextTime = 0
-      initing = null
-    })()
+/** 設定変更を稼働中のセッションへも即時反映する(次回セッションにも適用) */
+export function setMixGains(original: number, translated: number): void {
+  mixGains = { original: clampGain(original), translated: clampGain(translated) }
+  if (player && !player.closed) {
+    player.aiGain.gain.value = mixGains.translated
+    if (player.micMix) player.micMix.gain.gain.value = mixGains.original
   }
-  await initing
+}
+
+const INPUT_SAMPLE_RATE = 24_000
+const RING_CAPACITY_SECONDS = 30
+const DONE_CHUNK_GUARD_MS = 500
+
+/** 入出力の時間長を保つ線形補間リサンプル。 */
+export function resampleLinear(
+  input: Float32Array,
+  inputRate: number,
+  outputRate: number
+): Float32Array {
+  if (!Number.isFinite(inputRate) || inputRate <= 0) {
+    throw new RangeError('inputRate must be positive')
+  }
+  if (!Number.isFinite(outputRate) || outputRate <= 0) {
+    throw new RangeError('outputRate must be positive')
+  }
+  if (input.length === 0) return new Float32Array()
+  if (inputRate === outputRate) return input.slice()
+
+  const outputLength = Math.max(1, Math.round((input.length * outputRate) / inputRate))
+  const output = new Float32Array(outputLength)
+  const sourceStep = inputRate / outputRate
+  for (let i = 0; i < outputLength; i++) {
+    const position = i * sourceStep
+    const left = Math.min(input.length - 1, Math.floor(position))
+    const right = Math.min(input.length - 1, left + 1)
+    const fraction = position - left
+    output[i] = input[left] + (input[right] - input[left]) * fraction
+  }
+  return output
+}
+
+/** done後の遅延チャンクが孤児プレイヤーを作らないための純関数。 */
+export function shouldAcceptSpeakChunk(
+  lastDoneAt: number | null,
+  now: number,
+  guardMs = DONE_CHUNK_GUARD_MS
+): boolean {
+  return lastDoneAt === null || now - lastDoneAt >= guardMs
+}
+
+/**
+ * AudioWorkletと同じresample/push/pull規則を副作用なしで検証する循環バッファ。
+ * capacity/prerollは出力レート基準のサンプル数。
+ */
+export class PcmStreamRing {
+  private readonly samples: Float32Array
+  private readIndex = 0
+  private writeIndex = 0
+  private size = 0
+  private hasStarted: boolean
+
+  constructor(
+    readonly capacitySamples: number,
+    readonly prerollSamples: number,
+    readonly inputRate = INPUT_SAMPLE_RATE,
+    readonly outputRate = inputRate
+  ) {
+    if (!Number.isInteger(capacitySamples) || capacitySamples <= 0) {
+      throw new RangeError('capacitySamples must be a positive integer')
+    }
+    if (
+      !Number.isInteger(prerollSamples) ||
+      prerollSamples < 0 ||
+      prerollSamples > capacitySamples
+    ) {
+      throw new RangeError('prerollSamples must be between 0 and capacitySamples')
+    }
+    if (!Number.isFinite(inputRate) || inputRate <= 0 || !Number.isFinite(outputRate) || outputRate <= 0) {
+      throw new RangeError('sample rates must be positive')
+    }
+    this.samples = new Float32Array(capacitySamples)
+    this.hasStarted = prerollSamples === 0
+  }
+
+  get bufferedSamples(): number {
+    return this.size
+  }
+
+  get started(): boolean {
+    return this.hasStarted
+  }
+
+  push(input: Float32Array): void {
+    const chunk = resampleLinear(input, this.inputRate, this.outputRate)
+    for (let offset = Math.max(0, chunk.length - this.capacitySamples); offset < chunk.length; offset++) {
+      if (this.size === this.capacitySamples) {
+        this.readIndex = (this.readIndex + 1) % this.capacitySamples
+        this.size--
+      }
+      this.samples[this.writeIndex] = chunk[offset]
+      this.writeIndex = (this.writeIndex + 1) % this.capacitySamples
+      this.size++
+    }
+  }
+
+  pull(frameCount: number): Float32Array {
+    if (!Number.isInteger(frameCount) || frameCount < 0) {
+      throw new RangeError('frameCount must be a non-negative integer')
+    }
+    const output = new Float32Array(frameCount)
+    if (!this.hasStarted) {
+      if (this.size < this.prerollSamples) return output
+      this.hasStarted = true
+    }
+    const readable = Math.min(frameCount, this.size)
+    for (let i = 0; i < readable; i++) {
+      output[i] = this.samples[this.readIndex]
+      this.readIndex = (this.readIndex + 1) % this.capacitySamples
+    }
+    this.size -= readable
+    return output
+  }
+}
+
+interface MicMix {
+  stream: MediaStream
+  source: MediaStreamAudioSourceNode
+  gain: GainNode
+}
+
+interface StreamPlayer {
+  context: AudioContext
+  node: AudioWorkletNode
+  aiGain: GainNode
+  muteGain: GainNode
+  routedToMeeting: boolean
+  closed: boolean
+  ending: boolean
+  notifyOnDrained: boolean
+  receivedAudio: boolean
+  micMix: MicMix | null
+}
+
+let player: StreamPlayer | null = null
+let initing: Promise<StreamPlayer> | null = null
+let lastDoneAt: number | null = null
+let streamGeneration = 0
+let micMixRequest = 0
+let micMixedPlayer: StreamPlayer | null = null
+let speakStreamCallbacks: { onDrained?: () => void } = {}
+
+/** S8-5(v2): graceful end後のworkletドレイン完了をmainへ通知する。 */
+export function setSpeakStreamCallbacks(cb: { onDrained?: () => void }): void {
+  speakStreamCallbacks = cb
+}
+
+function detachPlayerMicMix(current: StreamPlayer): void {
+  const mix = current.micMix
+  if (!mix) return
+  current.micMix = null
+  if (micMixedPlayer === current) micMixedPlayer = null
+  mix.source.disconnect()
+  mix.gain.disconnect()
+  mix.stream.getTracks().forEach((track) => track.stop())
+}
+
+function closePlayer(current: StreamPlayer): void {
+  if (current.closed) return
+  current.closed = true
+  detachPlayerMicMix(current)
+  current.node.disconnect()
+  current.aiGain.disconnect()
+  current.muteGain.disconnect()
+  void current.context.close()
+}
+
+function closeIfUnused(current: StreamPlayer): void {
+  if (current.closed || current.receivedAudio || current.ending || current.micMix) return
+  if (player === current) player = null
+  closePlayer(current)
+}
+
+async function createPlayer(): Promise<StreamPlayer> {
+  // sampleRateを指定せず、setSinkId先(BH16)のネイティブレートで開く。
+  const context = new AudioContext({ latencyHint: 'interactive' })
+  try {
+    await context.audioWorklet.addModule('/worklets/pcm-stream-player.js')
+    const sink = await findBlackhole16()
+    let routedToMeeting = false
+    if (sink) {
+      try {
+        await context.setSinkId(sink)
+        routedToMeeting = true
+      } catch {
+        // BH16が消えた等の競合時は既定出力で継続し、呼び出し側へ経路不成立を通知する。
+      }
+    }
+    const outputRate = context.sampleRate
+    const node = new AudioWorkletNode(context, 'pcm-stream-player', {
+      outputChannelCount: [1],
+      processorOptions: {
+        inputRate: INPUT_SAMPLE_RATE,
+        capacitySamples: Math.round(outputRate * RING_CAPACITY_SECONDS),
+        prerollSamples: Math.round((outputRate * SPEAK_REALTIME_PREROLL_MS) / 1000)
+      }
+    })
+    const aiGain = context.createGain()
+    aiGain.gain.value = mixGains.translated
+    // BH16へ経路確立できない場合もworkletは消費し続け、最終段だけを無音化する。
+    const muteGain = context.createGain()
+    muteGain.gain.value = routedToMeeting ? 1 : 0
+    const current: StreamPlayer = {
+      context,
+      node,
+      aiGain,
+      muteGain,
+      routedToMeeting,
+      closed: false,
+      ending: false,
+      notifyOnDrained: false,
+      receivedAudio: false,
+      micMix: null
+    }
+    node.port.onmessage = (event: MessageEvent<{ type?: string }>) => {
+      if (event.data?.type !== 'drained') return
+      if (player === current) player = null
+      const notify = current.notifyOnDrained
+      closePlayer(current)
+      if (notify) speakStreamCallbacks.onDrained?.()
+    }
+    node.connect(aiGain).connect(muteGain).connect(context.destination)
+    return current
+  } catch (error) {
+    void context.close()
+    throw error
+  }
+}
+
+async function ensurePlayer(): Promise<StreamPlayer> {
+  if (player && !player.closed && !player.ending) return player
+  if (!initing) {
+    initing = createPlayer().then(
+      (created) => {
+        player = created
+        initing = null
+        return created
+      },
+      (error: unknown) => {
+        initing = null
+        throw error
+      }
+    )
+  }
+  return initing
 }
 
 export async function pushSpeakChunk(pcm: ArrayBuffer): Promise<{ routedToMeeting: boolean }> {
-  await ensureCtx()
-  const c = ctx
-  if (!c) return { routedToMeeting: false }
-  const i16 = new Int16Array(pcm)
-  if (i16.length === 0) return { routedToMeeting: routed }
+  const input = new Int16Array(pcm)
+  if (input.length === 0) return { routedToMeeting: player?.routedToMeeting ?? false }
 
-  const f32 = new Float32Array(i16.length)
-  for (let i = 0; i < i16.length; i++) f32[i] = i16[i] / 32768
-  const buf = c.createBuffer(1, f32.length, 24000)
-  buf.copyToChannel(f32, 0)
-  const src = c.createBufferSource()
-  src.buffer = buf
-  src.connect(c.destination)
-
-  // キューが空(初回/枯渇後)はプリロール分待ってから再生開始し、途切れを防ぐ
-  const startAt = nextTime > c.currentTime ? nextTime : c.currentTime + PREROLL_S
-  src.start(startAt)
-  nextTime = startAt + buf.duration
-  return { routedToMeeting: routed }
+  const now = Date.now()
+  if (!shouldAcceptSpeakChunk(lastDoneAt, now)) return { routedToMeeting: false }
+  const generation = streamGeneration
+  const current = await ensurePlayer()
+  if (generation !== streamGeneration || current.closed || current.ending) {
+    return { routedToMeeting: false }
+  }
+  if (current.context.state === 'suspended') {
+    await current.context.resume().catch(() => undefined)
+  }
+  const samples = new Float32Array(input.length)
+  for (let i = 0; i < input.length; i++) samples[i] = input[i] / 32768
+  current.receivedAudio = true
+  current.node.port.postMessage({ type: 'push', samples }, [samples.buffer])
+  return { routedToMeeting: current.routedToMeeting }
 }
 
-/** ストリーム終了。abort=trueは即停止、falseはキュー残りを再生しきってから閉じる */
+/**
+ * S8-7: 同時通訳の原声をAI音声と同じBH16 AudioContextへミックスする。
+ * 引数は必ず解決済みの実マイクID(nullの場合はOS既定)とする。
+ */
+export async function attachMicMix(
+  deviceId: string | null,
+  gainValue: number
+): Promise<{ routedToMeeting: boolean }> {
+  const request = ++micMixRequest
+  const current = await ensurePlayer()
+  let stream: MediaStream
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
+        echoCancellation: SPEAK_MIX_AEC,
+        noiseSuppression: SPEAK_MIX_AEC,
+        autoGainControl: SPEAK_MIX_AEC
+      }
+    })
+  } catch (error) {
+    closeIfUnused(current)
+    throw error
+  }
+
+  if (request !== micMixRequest || current.closed || current.ending) {
+    stream.getTracks().forEach((track) => track.stop())
+    closeIfUnused(current)
+    return { routedToMeeting: false }
+  }
+
+  detachPlayerMicMix(current)
+  const source = current.context.createMediaStreamSource(stream)
+  const gain = current.context.createGain()
+  gain.gain.value = clampGain(gainValue)
+  source.connect(gain).connect(current.muteGain)
+  current.micMix = { stream, source, gain }
+  micMixedPlayer = current
+  if (current.context.state === 'suspended') {
+    await current.context.resume().catch(() => undefined)
+  }
+  return { routedToMeeting: current.routedToMeeting }
+}
+
+/** idle復帰時に原声ミックスのノードとgetUserMediaを必ず解放する。 */
+export function detachMicMix(): void {
+  micMixRequest++
+  // doneドレイン中はplayer参照を外すが、idle復帰時の原声は即切断する。
+  const current = micMixedPlayer ?? player
+  if (!current) return
+  detachPlayerMicMix(current)
+  // ローカルTTSレーンではworkletへチャンクが来ないため、空プレイヤーをここで閉じる。
+  closeIfUnused(current)
+}
+
+/** abort=trueは即停止。doneはworklet内の残量を再生しきってから閉じる。 */
 export function endSpeakStream(abort: boolean): void {
-  const c = ctx
-  ctx = null
-  initing = null
-  if (!c) return
-  if (abort) {
-    void c.close()
+  lastDoneAt = Date.now()
+  streamGeneration++
+
+  const finish = (current: StreamPlayer): void => {
+    if (current.closed || current.ending) return
+    current.ending = true
+    current.notifyOnDrained = !abort
+    if (player === current) player = null
+    if (abort) {
+      closePlayer(current)
+      return
+    }
+    current.node.port.postMessage({ type: 'end' })
+    if (current.context.state === 'suspended') {
+      void current.context.resume().catch(() => closePlayer(current))
+    }
+  }
+
+  if (player) {
+    finish(player)
     return
   }
-  const waitMs = Math.max(0, (nextTime - c.currentTime) * 1000) + 200
-  setTimeout(() => void c.close(), waitMs)
+  // 最初のチャンク/マイク接続とworklet初期化が競合してもendを届ける。
+  if (initing) void initing.then(finish, () => undefined)
 }

@@ -143,6 +143,64 @@ body {
   margin-bottom: 10px;
 }
 .pane-head h2 { margin-bottom: 0; }
+/* 設定ボタン: 歯車アイコン単体だと視認性が低いためラベル付き・大きめにする */
+.settings-btn {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 14px;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.settings-btn:hover { border-color: var(--accent); }
+
+/* 同時通訳トグル(R19 v3)。状態(ON/OFF)を常時可視化するスイッチUI */
+.live-switch {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+.live-switch:hover:not(:disabled) { border-color: var(--accent); }
+.live-switch:disabled { opacity: 0.45; cursor: not-allowed; }
+.live-switch-label { white-space: nowrap; }
+.live-switch-track {
+  position: relative;
+  width: 30px;
+  height: 16px;
+  border-radius: 8px;
+  background: var(--border);
+  transition: background 0.15s ease;
+}
+.live-switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: left 0.15s ease, background 0.15s ease;
+}
+.live-switch-state {
+  min-width: 26px;
+  color: var(--muted);
+  font-weight: 700;
+  font-size: 11px;
+}
+.live-switch.on { border-color: var(--accent); }
+.live-switch.on .live-switch-track { background: var(--accent); }
+.live-switch.on .live-switch-knob { left: 16px; background: #fff; }
+.live-switch.on .live-switch-state { color: var(--accent); }
+
 .view-toggle { display: flex; gap: 0; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
 .view-toggle button {
   background: var(--bg);

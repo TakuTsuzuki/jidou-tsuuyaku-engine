@@ -21,9 +21,16 @@ import { SettingsModal } from './components/SettingsModal'
 import { SetupGuideModal } from './components/SetupGuideModal'
 import { listAudioInputs, startCapture, type AudioInputInfo, type CaptureHandle } from './audio/capture'
 import { playTts, stopTts } from './audio/playback'
-import { endSpeakStream, pushSpeakChunk } from './audio/speakStream'
+import {
+  attachMicMix,
+  setMixGains,
+  detachMicMix,
+  endSpeakStream,
+  pushSpeakChunk,
+  setSpeakStreamCallbacks
+} from './audio/speakStream'
 import { resolveMicDeviceId } from '@shared/micResolve'
-import { myMicCaptureActive } from '@shared/micRouting'
+import { myMicCaptureActive, SPEAK_MIX_ORIGINAL_VOICE_GAIN } from '@shared/micRouting'
 
 /**
  * コクピット(docs/ARCHITECTURE.md §7)
@@ -52,6 +59,13 @@ export function App(): React.JSX.Element {
   const micCapture = useRef<CaptureHandle | null>(null)
   const micStarting = useRef(false)
   const settingsRef = useRef<UserSettings | null>(null)
+
+  useEffect(() => {
+    setSpeakStreamCallbacks({
+      onDrained: () => void window.cockpit?.speakPlaybackDone()
+    })
+    return () => setSpeakStreamCallbacks({})
+  }, [])
 
   useEffect(() => {
     const offs = [
@@ -116,6 +130,7 @@ export function App(): React.JSX.Element {
         if (s) {
           setMeetingLang(s.meetingLang)
           setMyLang(s.myLang)
+          setMixGains(s.mixOriginalGain, s.mixTranslatedGain)
         }
       })
       .finally(() => void refreshDevices())
@@ -133,8 +148,8 @@ export function App(): React.JSX.Element {
     })
   }, [])
 
-  // 自分のマイク管理(S7 v3)。Listen中は常時キャプチャし、フレームの行き先は
-  // main側が振り分ける(通訳モード中→Speak / idle→me書き起こし)。
+  // 自分のマイク管理(S7-4改2)。idleのListen中、recording中、live中だけキャプチャし、
+  // translating/speaking中はgetUserMedia自体を閉じてAI音声へのダッキングを防ぐ。
   // 通訳モード区間は既定入力がBH16へ一時切替されるため、常に実マイクへ固定する(S4-3)
   const listening = !!status?.listening
   useEffect(() => {
@@ -161,7 +176,44 @@ export function App(): React.JSX.Element {
       micCapture.current = null
     }
     if (speakState.phase === 'idle') stopTts()
-  }, [speakState.phase, inputs, listening, status?.realMicLabel, status?.systemMicLabel])
+  }, [
+    speakState.phase,
+    inputs,
+    listening,
+    status?.realMicLabel,
+    status?.systemMicLabel
+  ])
+
+  // S8-7/R19: 同時通訳の通訳モード区間だけ、実マイクの原声をBH16へミックス。
+  const micMixActive = speakState.phase === 'live'
+  useEffect(() => {
+    if (!micMixActive) {
+      detachMicMix()
+      return
+    }
+
+    const resolved = resolveMicDeviceId(
+      inputs,
+      'default',
+      status?.realMicLabel ?? status?.systemMicLabel ?? null
+    )
+    let stale = false
+    void attachMicMix(
+      resolved,
+      settingsRef.current?.mixOriginalGain ?? SPEAK_MIX_ORIGINAL_VOICE_GAIN
+    ).then(
+      ({ routedToMeeting }) => {
+        if (!stale) setVirtualMicMissing(!routedToMeeting)
+      },
+      () => {
+        if (!stale) setVirtualMicMissing(true)
+      }
+    )
+    return () => {
+      stale = true
+      detachMicMix()
+    }
+  }, [micMixActive, inputs, status?.realMicLabel, status?.systemMicLabel])
 
   // R15: 会議音声はmainプロセスのシステム出力タップが取得するため、rendererの取込は不要
   const toggleListen = useCallback(async () => {
@@ -181,29 +233,42 @@ export function App(): React.JSX.Element {
     }
   }, [])
 
+  const resetThread = useCallback(async () => {
+    if (!window.confirm('現在の発言ログ・議事録・文脈を初期化しますか？')) return
+    await window.cockpit?.threadReset()
+    setSegments([])
+    setLiveMinutes(null)
+    setSuggestion(null)
+    setDraftEn('')
+  }, [])
+
   return (
     <div className="cockpit">
       <HeaderBar
         status={status}
         meetingLang={meetingLang}
         myLang={myLang}
+        speakPhase={speakState.phase}
         hasTranscript={segments.some((s) => s.isFinal)}
         exporting={exporting}
         onMeetingLangChange={(l) => {
           setMeetingLang(l)
           persistSetting({ meetingLang: l })
+          if (listening) void window.cockpit?.setListenLangs({ meetingLang: l, myLang })
         }}
         onMyLangChange={(l) => {
           setMyLang(l)
           persistSetting({ myLang: l })
+          if (listening) void window.cockpit?.setListenLangs({ meetingLang, myLang: l })
         }}
         onToggleListen={() => void toggleListen()}
+        onToggleLive={() => void window.cockpit?.speakLive(speakState.phase !== 'live')}
         onExportMinutes={() => void exportMinutes()}
+        onResetThread={() => void resetThread()}
         onOpenSettings={() => setShowSettings(true)}
-        onOpenGuide={() => setShowGuide(true)}
       />
       <div className="left-col">
-        <TranscriptPane segments={segments} />
+        <TranscriptPane segments={segments} meetingLang={meetingLang} myLang={myLang} />
         <LiveMinutesPane live={liveMinutes} />
       </div>
       <CopilotPane suggestion={suggestion} onPick={(en) => setDraftEn(en)} />
@@ -213,7 +278,19 @@ export function App(): React.JSX.Element {
         onDraftChange={setDraftEn}
         routeWarning={virtualMicMissing}
       />
-      {showSettings && <SettingsModal onClose={() => setShowSettings(false)} />}
+      {showSettings && (
+        <SettingsModal
+          onClose={() => setShowSettings(false)}
+          onSaved={(next) => {
+            setMixGains(next.mixOriginalGain, next.mixTranslatedGain)
+            settingsRef.current = next
+          }}
+          onOpenGuide={() => {
+            setShowSettings(false)
+            setShowGuide(true)
+          }}
+        />
+      )}
       {showGuide && (
         <SetupGuideModal status={status} devices={inputs} onClose={() => setShowGuide(false)} />
       )}

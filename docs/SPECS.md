@@ -7,17 +7,20 @@
 
 | ID | 仕様 | 検証 |
 |---|---|---|
-| S1-1 | 発話は言語自動判定され、原文は検出言語のまま書き起こす(ja→ja / en→en / zh→zh)。言語を強制しない | `npm run test:listen`(結合)+ S1-4 |
-| S1-2 | 無音・Whisper定型ノイズ("[BLANK_AUDIO]"等)はセグメントとして出力しない | unit: noise regex |
-| S1-3 | partialは推論完了ごと(~400ms)、無音700msまたはflushでfinal確定。finalは絶対に落とさない | `npm run test:listen`(結合) |
+| S1-1 | 相手STTは`meetingLang`が明示指定(ja/en/zh)ならその言語へ固定し、`auto`選択時だけ自動判定する。me STTは従来どおり`auto`。旧仕様「認識は常にauto」は、ライブの細切れ窓がアイスランド語等へ暴走する実地結果を受け廃止した | `npm run test:e2e`(meetingLang=en)+ S1-4 |
+| S1-2 | 無音・Whisper定型ノイズ("[BLANK_AUDIO]"等)はセグメントとして出力しない | `noise.test.ts` |
+| S1-3 | partialは推論完了ごと(~400ms)、無音700msまたはflushでfinal確定。S1-6/S1-7の明示的な言語・ノイズゲート以外ではfinalを落とさない | `npm run test:listen`(結合) |
 | S1-4 | whisper-serverのlanguage応答(コード/英語名)を言語コードへ正規化する。未知言語はundefined | `langs.test.ts` |
 | S1-5 | whisper-serverの死活を監視し、落ちていたら自動再起動する。推論のfetch失敗は再起動後に1回リトライし、セッションを止めない | 結合(`test:listen`)+実機 |
+| S1-6 | 相手言語が`auto`のとき、STTが判定した言語が対応範囲(ja/en/zh)外なら、そのfinalをUI・翻訳・議事録へ出さず破棄する。言語判定値自体がないfinalは保持する | `langs.test.ts`+結合 |
+| S1-7 | remote/meを問わず、final全体が`*...*`/`[...]`/`(...)`/`【...】`の効果音表記またはWhisper定型ノイズなら破棄する。LocalWhisperは有声区間が`minUtteranceSec`(既定0.4秒)未満ならfinal推論前に破棄する | `noise.test.ts`+結合 |
+| S1-8 | (実地バグ: meにアイスランド語等の幻覚)**meのfinalにも言語ゲート**を適用する: 検出言語がサポート外なら破棄。相手言語が明示指定のときは {自分の言語, 相手の言語} 以外の検出も破棄(ユーザーが絶対話さない言語を聞き取らない)。言語判定値がないfinalは保持 | `langs.test.ts`+結合 |
 
 ## S2. 翻訳レーン
 
 | ID | 仕様 | 検証 |
 |---|---|---|
-| S2-1 | final確定ごとに、原文言語**以外**の {ja, en} ∪ {自分の言語} をすべて生成する。<br>ja原文→en訳 / en原文→ja訳 / zh原文→ja+en訳 / 言語不明→ja+en訳 | `langs.test.ts` |
+| S2-1 | (v2)final確定ごとに {自分の言語} ∪ {相手の言語(autoはme発話のみen既定)} から原文言語を除いた訳を生成する。旧{ja,en}固定は廃止(相手=中文で中文訳が出ない実地バグの原因だった) | `langs.test.ts` |
 | S2-2 | 訳は `translations[lang]` に言語別格納し、ストリーミングで逐次更新する | 型+結合 |
 | S2-3 | LLMは **OpenAIキー > ローカルOllama > 無効** の優先で自動選択。無効時はUIに明示する | `llm.test.ts`(モデル選択)+目視 |
 | S2-4 | ローカルLLM(thinkingモデル)の `<think>` ブロックは出力から除去する | `llm.test.ts` |
@@ -26,15 +29,18 @@
 | S2-7 | 相手ソースの解決はBlackHole優先。テストモード時代に保存された実マイクのラベルはBlackHole導入後は無視する | `micResolve.test.ts` |
 | S2-8 | 同一セグメントの原文が伸長されたら結合後の全文を再翻訳し、同一IDの訳を差し替える。実行中の再翻訳は重ねず最新テキストを1回だけ後続実行する。subtitle出力は指定言語の訳文1つのみとする | `segmentMerge.test.ts`(R17)+結合 |
 
-## S3. 発言ログ表示(4ビュー)
+## S3. 発言ログ表示(4ビュー v2: 言語名固定を廃止し一般化)
+
+ビュー: **併記(原文+訳)/ 原文 / 相手(相手の言語のみ)/ 自分(自分の言語のみ)**。
+「相手の言語」はauto時、相手セグメントの原文言語に追従(me発話はenへ倒す)。
 
 | ID | 仕様 | 検証 |
 |---|---|---|
-| S3-1 | 既定は日英併記: 各セグメントを **EN行→JA行** の順で表示。原文が日英以外(zh/不明)の場合のみ原文行を先頭に追加 | `transcriptView.test.ts` |
+| S3-1 | 併記(既定): **原文行→訳行**の順。訳は {自分の言語, 相手の言語} のうち原文と異なるものだけ | `transcriptView.test.ts` |
 | S3-2 | **同一テキストを同一セグメント内で二重表示しない**。訳が未着のスロットは原文の複製ではなくプレースホルダ(text: null) | `transcriptView.test.ts` |
 | S3-3 | 原文ビュー: 検出言語の原文1行のみ | `transcriptView.test.ts` |
-| S3-4 | ENビュー: 英語のみ(en原文またはen訳)。未着はプレースホルダ | `transcriptView.test.ts` |
-| S3-5 | JAビュー: 同上の日本語版 | `transcriptView.test.ts` |
+| S3-4 | 相手ビュー: 相手の言語の1行のみ(原文がその言語なら原文、それ以外は訳) | `transcriptView.test.ts` |
+| S3-5 | 自分ビュー: 自分の言語の1行のみ(同上) | `transcriptView.test.ts` |
 | S3-6 | partial(未確定)はビューに関係なく原文1行のみ(グレー)。確定後に訳行が現れる | `transcriptView.test.ts` |
 | S3-7 | 自分のAI発話(me)は「母語原文+実際に発話した訳」を通常セグメントと同じ規則で表示 | `transcriptView.test.ts` |
 | S3-8 | 同一話者・同一言語の確定発話が2秒以内に続く場合は先行セグメントと同一IDで結合表示する。me確定文が直近30秒の相手確定文と類似する場合は二重記録として破棄する | `segmentMerge.test.ts`(R17)+結合 |
@@ -61,7 +67,8 @@
 | S6-5 | 復元時、保存していたデバイスが存在しない場合はスキップする(抜かれたヘッドセット等) | `audioPlan.test.ts` |
 | S6-7 | AI音声経路の自己診断: テストトーンをBH16へ再生し入力側で受信検証。OKなのに届かない場合は会議アプリのマイク固定が原因と案内(推奨設定は「システムと同一」) | 実機 |
 | S6-8 | **通訳モード区間のみ**既定入力→BH16へ一時切替(会議アプリへは無音、AI音声のみ届く)。idle復帰・barge-in・ウォッチドッグ・アプリ終了のいずれでも必ず実マイクへ復元。既定出力・音量には一切触れない | `audioPlan.test.ts`+実機 |
-| S6-9 | 会議音声は**システム出力タップ**(Core Audioプロセスタップ, 自プロセス除外)で取得する。聞こえ方・音量操作はアプリなし時と完全同一(R15)。旧方式(BlackHole 2ch/リレー/複数出力装置)は全廃、旧装置は起動時に自動掃除 | `npm run test:tap`+実機 |
+| S6-9 | 会議音声は**システム出力タップ**(Core Audioプロセスタップ, 自プロセス除外)で取得する。聞こえ方・音量操作はアプリなし時と完全同一(R15)。旧方式(BlackHole 2ch/リレー/複数出力装置)は全廃、旧装置は起動時に自動掃除。**変換レートはタップの申告値ではなく集約デバイスの実効レート(NominalSampleRate)を使う**(申告48k/実効16kの乖離で音声が3倍速に潰れwhisperが幻覚する実地バグ) | `npm run test:tap`+実機 |
+| S6-10 | **会議音声の録音保存(R18)**: タップ音声をWAV(16k mono)でuserData/recordingsへ10分単位で保存し、合計が上限(既定1GB)を超えたら古い順に削除する。録音中も5秒ごとにRIFF/dataサイズを現在値へ更新し、プロセス強制終了後も有効なWAVとして残す | `recorder.test.ts` |
 
 ## S7. 自分の声(常時ロギング)
 
@@ -70,8 +77,8 @@ v3: 通常時の生声は**会議アプリが実マイクを直接使う**(ア�
 
 | ID | 仕様 | 検証 |
 |---|---|---|
-| S7-1 | Listen中は自分の実マイクを常時キャプチャし、話者「me」として言語自動判定で書き起こし・翻訳・議事録に含める | `micRouting.test.ts`+結合 |
-| S7-4 | マイクフレームの振り分け: recording→Speak(通訳)/ idleかつListen中→me書き起こし / translating・speaking→破棄 | `micRouting.test.ts` |
+| S7-1 | Listen中のidleでは自分の実マイクをキャプチャし、話者「me」として言語自動判定で書き起こし・翻訳・議事録に含める | `micRouting.test.ts`+結合 |
+| S7-4改2 | マイクフレームはrecording→Speak(通訳)のみ、idleかつListen中→me書き起こしのみ、`live`→Speak(Realtime)とme書き起こしの**両方**へ流す。キャプチャ条件は「idleかつListen中」「recording」「live」のいずれかで、translating・speaking中はgetUserMedia自体を停止する(ダッキング防止) | `micRouting.test.ts`+実機 |
 | S7-5 | 通訳モードで話した内容は「me: 原文+実際に発話した訳」としてログ・議事録に記録する(S3-7) | `transcriptView.test.ts` |
 | S7-6 | 自分のマイクキャプチャはエコーキャンセル有効で開く(スピーカーから出る相手音声の二重書き起こし抑制)。加えてme確定はS3-8の類似度ガードで相手発話の写り込みを破棄する | 実装+実機 |
 | S7-7 | マイク解決は常に具体的な実マイクdeviceIdへ固定する('default'追従禁止。通訳モード区間の既定入力切替でBH16を拾わないため) | `micResolve.test.ts` |
@@ -86,9 +93,14 @@ v3: 通常時の生声は**会議アプリが実マイクを直接使う**(ア�
 | S8-1 | OpenAIキー設定時、通訳モードは `gpt-realtime-translate`(WS `/v1/realtime/translations`)の音声→音声ストリーミングで動く。入力言語は自動判定、出力言語は会議言語。フレーズごとに順次AI音声が相手へ届く。キー未設定時は従来のローカル段階パイプラインへフォールバック | `realtimeSpeech.test.ts`(レーン選択) |
 | S8-2 | マイク16kHz PCM16は24kHzへ線形補間リサンプルして送信。受信音声は24kHz PCM16 | `realtimeSpeech.test.ts` |
 | S8-3 | サーバイベント(output_audio.delta / input_transcript.delta / output_transcript.delta / error)を頑健にパースする(未知タイプ・壊れたJSONはnull) | `realtimeSpeech.test.ts` |
-| S8-4 | 受信音声はrendererでプリロール付きジッタバッファ(既定500ms)を介してBlackHole 16chへ連続再生する(EpiAgentの `--output-preroll-ms` 相当) | 実機 |
-| S8-5 | 終了タップで入力送信を停止し、残出力のドレイン(イベント途絶800ms、最大5s)後にidleへ。入力/出力transcriptを「me: 原文+訳」としてログ・議事録に記録(S3-7/S7-5) | 実機+結合 |
+| S8-4改2 | 受信音声はrendererで24kHz PCM16→Float32に変換し、BlackHole 16chのネイティブレート(`AudioContext`にsampleRateを指定しない)で開いたAudioWorklet内で線形補間リサンプルする。リング容量と700msプリロールは出力レート基準のサンプル数とする。開始後のアンダーランは無音で埋め、done時はプリロール未満でも残量をドレイン、abort時は即停止する。セッションclose後の遅延イベントとrendererのdone直後500msの遅延チャンクは破棄し、孤児プレイヤーを作らない。**通訳音声の出力先はBH16のみ**: BH16不在/経路設定失敗時は既定出力(スピーカー)へフォールバックせず無音化し(`routedToMeeting=false`で⚠表示。ドレイン時序は維持)、デバイスラベル未取得時は一時的なgetUserMediaでラベルを解放して再列挙する。ローカルTTS(playTts)のスピーカーモニタ再生は廃止(スピーカー音をタップ/実マイクが拾いS?偽セグメント・me偽セグメントを作る実地バグ) | `speakStreamRing.test.ts`+実機 |
+| S8-5(v2) | 終了タップで入力送信を停止し、残出力のドレイン(イベント途絶800ms、最大5s)後もidleへは戻らず、**rendererの再生完了通知(workletドレイン)を待ってからidle復帰**する(既定入力の復元が末尾再生前に走り、相手への送出が尻切れる実地バグの対策)。音声チャンクを1つも送っていない場合とabort/cancel時は即idle。speakingウォッチドッグ(30s)は最後の砦として維持。入力/出力transcriptは「me: 原文+訳」としてログ・議事録に記録(S3-7/S7-5) | 実機+結合 |
 | S8-6 | 会議ブリーフ、ローリング要約、直近の確定発言を優先順に600推定トークン以内へ圧縮し、Realtimeセッションのinstructionsへ開始時・更新時に注入する。translationsエンドポイントがinstructionsを拒否した場合は、instructionsなしの更新を1回だけ再送して文脈なしへ自動デグレードする | `contextInjection.test.ts`(R12/R14) |
+| S8-7(v3) | 通訳2方式はUI操作で使い分ける(R19 v3: Fnダブルタップ=逐次、🌐トグル=同時)。**原声ミックスは`live`フェーズ(S8-10)のみ**。逐次通訳(recording/translating/speaking)では原声を一切ミックスしない(R7 v2: オーバーラップ禁止)。ミックスは解決済みの実マイクを**エコーキャンセル/ノイズ抑制/自動ゲインすべて無効**で開き(ChromiumのAECは同一rendererの再生音=自声ミックスを参照して生声を自己相殺する実地バグのため。相手声のスピーカー回り込みは会議アプリ側のAECが除去する。スピーカー利用時はヘッドホン推奨)、`MediaStreamSource → GainNode(originalGain) → BH16 destination`でAI音声(translatedGain)に重ねる。live終了で切断・解放する | `micRouting.test.ts`+実機 |
+| S8-8 | ミックス音量は設定スライダー(0〜1)で調整可能。original=生声/translated=AI音声。保存時に稼働中セッションへも即時反映し、値は0〜1へクランプ(不正値は1) | `speakStreamRing.test.ts`(T24) |
+| S8-11 | (精度ノブ)**同時通訳の区切り待ち(無音スプライス)**: live中のマイク→Realtime転送に純ロジックのSilenceGateを挟む。発話中フレームは即時転送。無音フレームは保留し、設定秒数`liveHoldSec`(0〜3s, 0=無効)未満で発話が再開したら保留分を破棄して連結(サーバVADに区切りを見せない=翻訳単位が長くなる)。無音が設定秒数に達したら約700msの無音を転送してサーバの確定を促し、以後の無音は次の発話まで破棄する。無音判定はRMS閾値(config集約)。translations APIがVAD設定を拒否するため(実測)クライアント側で実装する | `silenceGate.test.ts` |
+| S8-9 | (R7 v2)逐次通訳のRealtimeレーンは、`recording`中に受信した翻訳音声チャンクを**mainでバッファし送出しない**。確定タップで`speaking`へ遷移した後にバッファを順次送出し、以後の受信分は即時送出する。cancel・barge-in・ウォッチドッグ復帰ではバッファを破棄する。ローカルレーンは従来どおり(確定後に翻訳→TTS) | `micRouting.test.ts`(純ロジック)+実機 |
+| S8-10(v3) | (R19 v3)**ライブ通訳セッション**: ヘッダーの「同時通訳」トグルスイッチ(ON/OFF状態を常時表示。Listen中のみ有効・IPC `SPEAK_LIVE`)で**会話中の任意タイミングに**切り替える。逐次通訳の実行中(recording/translating/speaking)にONした場合は進行中のPTTをbarge-in中断してliveへ移行する。ON中は`SpeakState`が新フェーズ`live`(LISTEN_STOP・quit・トグルOFFで終了)。`UserSettings.interpreterMode`と⚙設定のモード選択は廃止(ミックス音量スライダーは存続)。区間中は既定入力→BH16切替(S6-8と同じ復元保証)、マイクフレームはRealtimeへ常時ストリーム+me書き起こしへも並行して流す(`routeMicFrame('live')`→toSpeak/toMe両方true)。受信翻訳音声は到着次第即時再生(バッファリングなし)。`live`にフェーズタイムアウトは適用しない。Realtime WSエラー時は2秒間隔で自動再接続(連続3回失敗でメッセージ表示+idle復帰=経路復元)。live中のPTT操作(Fn/⌥Space)は無視する。me発言のログ・翻訳は既存のmeパイプライン(S7-1/S2)が担い、rtのtranscriptはUI表示のみに使う | `micRouting.test.ts`+`watchdog.test.ts`+V8 |
 
 ## S9. E2Eセルフチェック境界
 
@@ -98,6 +110,7 @@ v3: 通常時の生声は**会議アプリが実マイクを直接使う**(ア�
 | S9-2 | 状態/Listen開始・停止/Speakタップ・フェーズ強制遷移をHTTPから直接操作できる。Listen開始では実デバイスの会議ルーティングを行わない | `debugServer.test.ts` + `npm run test:e2e` |
 | S9-3 | PCM16/16kHz monoのmeeting/mic注入は800サンプルごとに順次渡す。micはSpeakとListen(me)の両方へ渡し、`finalize=1` は末尾に1秒の無音を追加する | `debugServer.test.ts` + V1/V2 |
 | S9-4 | `npm run test:e2e` は既知の英日音声を生成・注入しV1/V2を文字列で判定する。Ollama不在時の翻訳検査とT2実装前のV5は合否対象から除外する | `npm run test:e2e` |
+| S9-5 | `POST /speak/live {"on":true|false}` でライブ通訳セッション(S8-10)を直接開始/終了できる(実デバイス切替は行わない)。`GET /state` はSpeakフェーズと受信済み翻訳音声の累計バイト数(`rtAudioBytes`)を返し、V8はこれで送受信を判定する | `debugServer.test.ts`+V8 |
 
 ## S10. 話者分離 V1(R16)
 
@@ -107,3 +120,25 @@ v3: 通常時の生声は**会議アプリが実マイクを直接使う**(ア�
 | S10-2 | partialは話者埋め込みを待たず即時通過させる。finalは埋め込み処理時間によらず入力順を維持し、helperのtimeout/crash時も落とさず`S?`でSTT・翻訳を継続する。モデル不在・機能無効でwrapperを適用しない場合は既存`S1`互換とする | wrapper結合+PM実機E2E(R16) |
 | S10-3 | 音声時刻は投入済みPCM16/16kHz monoのサンプル数で管理し、finalの時刻窓を固定長リングバッファから切り出す。短い・小音量・clipping過多の窓はcentroidを更新せず、クラスタ状態はListenのstart/stopごとに破棄する | `diarize.test.ts`(ring境界・EMA更新有無) |
 | S10-4 | R17の確定後処理順は `STT final → speaker確定 → 同一話者集約 → 翻訳/ContextStore/議事録` とし、`S?`を既知話者へ推測結合しない | `segmentMerge.test.ts`+PM実機E2E(R16/R17) |
+
+## S11. 言語のライブ切替
+
+| ID | 仕様 | 検証 |
+|---|---|---|
+| S11-1 | Listen中も相手/自分の言語セレクタを操作できる。相手言語の変更時は相手STTセッションを新しい`language`で再起動し、切替中の音声フレームは破棄してよい。自分言語の変更は以後の字幕翻訳・通訳ターゲットへ即時反映する | typecheck+実機 |
+| S11-3 | (実地バグ: live中に相手言語を変えても音声翻訳が旧言語のまま)言語変更は**稼働中のRealtime通訳セッション(live/逐次recording)の出力言語へも即時反映**する(`session.update`再送。サーバ拒否時はliveの自動再接続が新言語でセッションを作り直す)。言語を開始時に固定してよいのはセッション再生成で追従する箇所のみ | `realtimeSpeech.test.ts`+実機 |
+| S11-2 | (実地バグ 2026-08-06)言語変更時、**既存の確定セグメントへ新ターゲットの訳をバックフィル**する: 現在の言語設定で必要なターゲット(S2-1)のうち未生成のものだけを直近100セグメントへ追加生成する。既生成の訳は再翻訳せず、保存時も既存訳へマージする(`translations`を丸ごと置換して既存訳を消さない)。結合(S2-8)による再翻訳は従来どおり全ターゲットを引き直す | `langs.test.ts`+実機 |
+
+## S13. スレッド初期化(R20)
+
+| ID | 仕様 | 検証 |
+|---|---|---|
+| S13-1 | ヘッダー左上の🔄(スレッド更新)ボタンで現在のスレッドを初期化する: rendererの発言ログ・LiveMinutes・Copilot提案を空にし、mainの確定セグメント・ContextStore(ローリング文脈)・議事録バッファを破棄する。Listen中でも操作可能で、セッションstampを新規採番し、以後の自動保存(S12)・文脈注入(S8-6)は初期化後の内容だけを使う。誤操作防止に確認ダイアログを挟む | typecheck+実機 |
+
+## S12. 議事録の3階層保存
+
+| ID | 仕様 | 検証 |
+|---|---|---|
+| S12-1 | Listen開始時に一度だけ生成した`meeting-YYYYMMDD-HHmmss`を共用し、停止時に`recordings/<stamp>.wav`(長時間時はpart分割)、確定発言があれば`transcripts/<stamp>.md`と`minutes/<stamp>.md`をuserDataへ自動保存する | `transcriptMarkdown.test.ts`+実機 |
+| S12-2 | transcriptは確定発言の時刻・話者・原文・翻訳を純関数でMarkdown化する。MinutesGeneratorによる議事録生成は停止をブロックしない非同期処理とし、LLM未設定/生成失敗時も`生成失敗`注記のmdを保存する | `transcriptMarkdown.test.ts`+実機 |
+| S12-3 | 📝ボタンの手動エクスポート(登録フォルダ/Inkdown)は従来どおり残し、同じtranscript純関数を共用する | unit+実機 |

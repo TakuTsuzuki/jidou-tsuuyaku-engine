@@ -7,7 +7,10 @@ const api = {
   sendMicAudio: (frame: ArrayBuffer) => ipcRenderer.send(IPC.R2M.AUDIO_MIC_FRAME, frame),
   listenStart: (opts?: ListenOptions) => ipcRenderer.invoke(IPC.R2M.LISTEN_START, opts),
   listenStop: () => ipcRenderer.invoke(IPC.R2M.LISTEN_STOP),
+  setListenLangs: (opts: ListenOptions) => ipcRenderer.invoke(IPC.R2M.LISTEN_SET_LANGS, opts),
+  threadReset: (): Promise<void> => ipcRenderer.invoke(IPC.R2M.THREAD_RESET),
   speakCommit: (textEn: string) => ipcRenderer.invoke(IPC.R2M.SPEAK_COMMIT, textEn),
+  speakLive: (on: boolean): Promise<void> => ipcRenderer.invoke(IPC.R2M.SPEAK_LIVE, on),
   exportMinutes: () => ipcRenderer.invoke(IPC.R2M.MINUTES_EXPORT),
   chooseMinutesFolder: (): Promise<string | null> =>
     ipcRenderer.invoke(IPC.R2M.MINUTES_CHOOSE_FOLDER),

@@ -33,8 +33,8 @@ export interface TranscriptSegment {
   endMs?: number
 }
 
-/** 発言ログの表示モード(4ボタン切替。既定は日英併記) */
-export type TranscriptView = 'bilingual' | 'original' | 'en' | 'ja'
+/** 発言ログの表示モード(4ボタン切替。既定は併記=原文+訳) */
+export type TranscriptView = 'both' | 'original' | 'meeting' | 'mine'
 
 /** Copilot が生成する「次の一手」 */
 export interface Suggestion {
@@ -45,14 +45,15 @@ export interface Suggestion {
 }
 
 /**
- * Speakバーの状態遷移(Fn長押し/ダブルタップ→録音、ワンタップ→翻訳・再生)
- * idle → recording(スピーカーミュート)→ translating → speaking → idle
+ * Speakバーの状態遷移。逐次通訳はPTTでidle→recording→translating/speaking→idle、
+ * 同時通訳はListenと連動してidle↔live(PTTは使わない)。
  */
 export type SpeakState =
   | { phase: 'idle' }
   | { phase: 'recording'; partial: string } // 録音中(自言語のpartial表示)
   | { phase: 'translating'; source: string; partial: string } // Rewriter生成中
   | { phase: 'speaking'; text: string } // TTS送出中
+  | { phase: 'live'; text: string } // 同時通訳中(最新の出力transcript)
 
 /** PTT(録音操作)に使うキー。長押し/2回タップ判定はどのキーでも同じ */
 export type PttKey = 'fn' | 'rcmd' | 'ropt' | 'rctrl' | 'none'
@@ -73,6 +74,11 @@ export interface UserSettings {
   ttsProvider: 'auto' | 'openai' | 'say'
   /** 録音操作の登録キー(要 入力監視権限)。⌥Spaceトグルは常に併用可 */
   pttKey: PttKey
+  /** R19: ミックス音量(0〜1)。original=自分の生声、translated=翻訳AI音声 */
+  mixOriginalGain: number
+  mixTranslatedGain: number
+  /** S8-11: 同時通訳でサーバへ区切りを見せるまで待つ無音秒数(0=無効) */
+  liveHoldSec: number
   /** 会議言語・自分の言語(前回選択を記憶) */
   meetingLang: ListenLang
   myLang: Lang
@@ -87,6 +93,9 @@ export const DEFAULT_SETTINGS: UserSettings = {
   deepgramApiKey: '',
   ttsProvider: 'auto',
   pttKey: 'fn',
+  mixOriginalGain: 0.25,
+  mixTranslatedGain: 1,
+  liveHoldSec: 0.8,
   meetingLang: 'auto',
   myLang: 'ja',
   minutesFolder: '',

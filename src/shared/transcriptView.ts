@@ -1,12 +1,20 @@
-import type { Lang, TranscriptSegment, TranscriptView } from './types'
+import type { Lang, ListenLang, TranscriptSegment, TranscriptView } from './types'
 
-/** 発言ログ1セグメントの表示行(S3系仕様の純ロジック。UIはこれを描画するだけ) */
+/**
+ * 発言ログ1セグメントの表示行(S3系仕様の純ロジック。UIはこれを描画するだけ)。
+ * v2: ビューは言語固定(EN/JA)ではなく「相手の言語/自分の言語」の意味論(一般化)。
+ */
 export interface ViewLine {
   /** 表示スロットの言語。'unknown'=検出不能の原文 */
   lang: Lang | 'unknown'
   /** null = 訳が未着(プレースホルダを描画する。原文の複製は禁止 = S3-2) */
   text: string | null
   isOriginal: boolean
+}
+
+export interface ViewLangs {
+  meetingLang: ListenLang
+  myLang: Lang
 }
 
 const knownLang = (l: TranscriptSegment['lang']): Lang | undefined =>
@@ -23,22 +31,37 @@ const slot = (s: TranscriptSegment, lang: Lang): ViewLine =>
     ? { lang, text: s.text, isOriginal: true }
     : { lang, text: s.translations?.[lang] ?? null, isOriginal: false }
 
-/** セグメント×ビュー → 表示行(docs/SPECS.md S3-1〜S3-7) */
-export function transcriptLines(s: TranscriptSegment, view: TranscriptView): ViewLine[] {
+/**
+ * 「相手の言語」の解決。auto時は相手セグメントの原文言語に追従し、
+ * me発話は通訳ターゲットの既定(en)へ倒す(speak.ts targetLang() と同じ規則)
+ */
+const resolveMeetingLang = (s: TranscriptSegment, meetingLang: ListenLang): Lang => {
+  if (meetingLang !== 'auto') return meetingLang
+  if (s.speaker === 'me') return 'en'
+  return knownLang(s.lang) ?? 'en'
+}
+
+/** セグメント×ビュー → 表示行(docs/SPECS.md S3 v2) */
+export function transcriptLines(
+  s: TranscriptSegment,
+  view: TranscriptView,
+  langs: ViewLangs
+): ViewLine[] {
   // S3-6: partialはビューに関係なく原文1行のみ
   if (!s.isFinal) return [originalLine(s)]
 
   switch (view) {
     case 'original':
       return [originalLine(s)] // S3-3
-    case 'en':
-      return [slot(s, 'en')] // S3-4
-    case 'ja':
-      return [slot(s, 'ja')] // S3-5
-    case 'bilingual': {
-      // S3-1: EN行→JA行。原文が日英以外(zh/不明)のときのみ原文行を先頭に追加
-      const head = s.lang === 'ja' || s.lang === 'en' ? [] : [originalLine(s)]
-      return [...head, slot(s, 'en'), slot(s, 'ja')]
+    case 'meeting':
+      return [slot(s, resolveMeetingLang(s, langs.meetingLang))] // S3-4
+    case 'mine':
+      return [slot(s, langs.myLang)] // S3-5
+    case 'both': {
+      // S3-1: 原文行→訳行の順。訳は {自分の言語, 相手の言語} のうち原文と異なるもの
+      const targets = [langs.myLang, resolveMeetingLang(s, langs.meetingLang)]
+      const unique = [...new Set(targets)].filter((l) => l !== s.lang)
+      return [originalLine(s), ...unique.map((l) => slot(s, l))]
     }
   }
 }

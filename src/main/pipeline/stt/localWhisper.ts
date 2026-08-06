@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { normalizeLang } from '@shared/langs'
+import { isNoiseText } from '@shared/segmentMerge'
 import type { SttEvent, SttProvider, SttSession, SttSessionOptions } from './SttProvider'
 
 export interface LocalWhisperOptions {
@@ -14,6 +15,8 @@ export interface LocalWhisperOptions {
   partialIntervalMs: number
   /** 1発話バッファの上限秒(超えたら強制final) */
   maxUtteranceSec: number
+  /** これ未満の発話バッファはfinal推論せず破棄 */
+  minUtteranceSec: number
 }
 
 const DEFAULTS: Omit<LocalWhisperOptions, 'serverBin' | 'modelPath'> = {
@@ -21,7 +24,8 @@ const DEFAULTS: Omit<LocalWhisperOptions, 'serverBin' | 'modelPath'> = {
   threads: 8,
   endpointSilenceMs: 700,
   partialIntervalMs: 400,
-  maxUtteranceSec: 25
+  maxUtteranceSec: 25,
+  minUtteranceSec: 0.4
 }
 
 /**
@@ -89,6 +93,7 @@ export function stopWhisperServer(): void {
 class LocalWhisperSession implements SttSession {
   private utterance: Int16Array[] = [] // 現在の発話バッファ(16kHz mono PCM16)
   private utteranceSamples = 0
+  private utteranceVoicedSamples = 0
   private inSpeech = false
   private silenceMs = 0
   private utteranceStartMs = 0
@@ -99,8 +104,6 @@ class LocalWhisperSession implements SttSession {
   private partialTimer: ReturnType<typeof setInterval>
   private segSeq = 0
   private closed = false
-  private lastPartialText = ''
-  private lastPartialLang: 'ja' | 'en' | 'zh' | undefined
 
   constructor(
     private opts: LocalWhisperOptions,
@@ -133,6 +136,7 @@ class LocalWhisperSession implements SttSession {
     if (this.inSpeech) {
       this.utterance.push(samples.slice())
       this.utteranceSamples += samples.length
+      if (isSpeech) this.utteranceVoicedSamples += samples.length
 
       const utteranceSec = this.utteranceSamples / this.session.sampleRate
       if (this.silenceMs >= this.opts.endpointSilenceMs || utteranceSec >= this.opts.maxUtteranceSec) {
@@ -160,31 +164,30 @@ class LocalWhisperSession implements SttSession {
       return
     }
     const buf = concat(this.utterance, this.utteranceSamples)
+    const voicedSamples = this.utteranceVoicedSamples
     if (isFinal) {
       this.utterance = []
       this.utteranceSamples = 0
+      this.utteranceVoicedSamples = 0
     }
-    if (buf.length < this.session.sampleRate * 0.3) return // 300ms未満は無視
+    // 短い効果音をpartialとして先に表示して残さないため、finalだけでなくpartial推論も
+    // 同じ有声長へ到達するまで開始しない。
+    if (voicedSamples < this.session.sampleRate * this.opts.minUtteranceSec) {
+      return
+    }
 
     this.inferBusy = true
     try {
       const { text: raw, lang } = await this.infer(buf)
       const text = raw.trim()
       if (this.closed) return
-      const noise = !text || NOISE_RE.test(text)
+      const noise = isNoiseText(text)
       if (isFinal) {
         if (!noise) {
           this.emit(text, true, lang)
           this.segSeq++
-        } else if (this.lastPartialText) {
-          // finalがノイズ判定でもpartialが出ていた場合は直前partialで確定
-          this.emit(this.lastPartialText, true, this.lastPartialLang)
-          this.segSeq++
         }
-        this.lastPartialText = ''
       } else if (!noise) {
-        this.lastPartialText = text
-        this.lastPartialLang = lang
         this.emit(text, false, lang)
       }
     } catch (err) {
@@ -202,7 +205,7 @@ class LocalWhisperSession implements SttSession {
     }
   }
 
-  private emit(text: string, isFinal: boolean, lang?: 'ja' | 'en' | 'zh'): void {
+  private emit(text: string, isFinal: boolean, lang?: string): void {
     const e: SttEvent = {
       utteranceId: `u${this.segSeq}`,
       text,
@@ -215,7 +218,7 @@ class LocalWhisperSession implements SttSession {
     this.session.onEvent(e)
   }
 
-  private async infer(pcm: Int16Array): Promise<{ text: string; lang?: 'ja' | 'en' | 'zh' }> {
+  private async infer(pcm: Int16Array): Promise<{ text: string; lang?: string }> {
     const wav = pcm16ToWav(pcm, this.session.sampleRate)
     const post = async (): Promise<Response> => {
       const form = new FormData()
@@ -238,7 +241,10 @@ class LocalWhisperSession implements SttSession {
     }
     if (!res.ok) throw new Error(`whisper-server ${res.status}: ${await res.text()}`)
     const json = (await res.json()) as { text?: string; language?: string }
-    return { text: json.text ?? '', lang: normalizeLang(json.language) }
+    return {
+      text: json.text ?? '',
+      lang: normalizeLang(json.language) ?? json.language?.trim().toLowerCase()
+    }
   }
 
   async close(): Promise<void> {
@@ -249,9 +255,6 @@ class LocalWhisperSession implements SttSession {
 
 /** 発話検出のRMS閾値(int16スケール)。会議音声はレベルが安定しているため固定値で開始 */
 const SPEECH_RMS_THRESHOLD = 500
-
-/** whisperが無音時に出す定型ノイズ("[BLANK_AUDIO]"等)の除去 */
-const NOISE_RE = /^[\s([{♪.]*(\[?(BLANK_AUDIO|MUSIC|inaudible|silence)\]?|ご視聴ありがとうございました。?|Thank you\.?)?[\s)\]}♪.]*$/i
 
 function rmsOf(samples: Int16Array): number {
   let sum = 0

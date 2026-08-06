@@ -35,6 +35,14 @@ export class ContextStore {
     // TODO(M4): data/style-profile.json へ永続化
   }
 
+  /** R20: 現在のスレッドに属する文脈をすべて破棄する。 */
+  reset(): void {
+    this.segments = []
+    this.rollingSummary = ''
+    this.stylePairs = []
+    this.brief = { agenda: '', participants: '', myRole: '', glossary: [] }
+  }
+
   /** 翻訳/提案プロンプト用の文脈ブロックを組み立てる */
   promptContext(maxRecent = 30): string {
     const recent = this.segments

@@ -8,6 +8,7 @@ import { startDebugServer } from './debugServer'
 import { startPttListener } from './hotkeys'
 import { inkdownStatus } from './inkdown'
 import { audioStatus, ensureDrivers, interpreterOff, removeLegacyAggregate } from './audioSetup'
+import { MeetingRecorder } from './pipeline/capture/recorder'
 import { startSystemTap, type SystemTapHandle } from './pipeline/capture/systemTap'
 import { appRoot } from './paths'
 import { ListenPipeline } from './listen'
@@ -20,6 +21,7 @@ let listen: ListenPipeline
 let speak: SpeakController
 let stopFn: (() => void) | null = null
 let tap: SystemTapHandle | null = null
+let recorder: MeetingRecorder | null = null
 
 function createCockpit(): void {
   cockpit = new BrowserWindow({
@@ -103,6 +105,8 @@ app.whenReady().then(() => {
 
   // Listen(R15 タップ方式): 既定デバイスは一切変更せず、システム出力をタップして会議音声を取得
   ipcMain.handle(IPC.R2M.LISTEN_START, async (_e, opts?: ListenOptions) => {
+    const stamp = meetingStamp(new Date())
+    if (!listen.getStatus().listening) listen.setSessionStamp(stamp)
     const status = await listen.start(opts)
     // S7-7: アプリのマイクは「システム既定入力と同一の実機」へ自動追従させる
     void audioStatus()
@@ -112,9 +116,20 @@ app.whenReady().then(() => {
       })
       .catch(() => {})
     if (status.listening && !tap && process.env.JIDO_E2E !== '1') {
+      // S6-10/R18: 会議音声を回帰テスト素材として保存(1GBローテーション)
+      if (config.recording.enabled && !recorder) {
+        recorder = new MeetingRecorder(
+          join(app.getPath('userData'), 'recordings'),
+          config.recording,
+          stamp
+        )
+      }
       tap = startSystemTap(
         join(appRoot, 'vendor/bin/audio-tap'),
-        (pcm) => listen.pushAudio(pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + pcm.byteLength) as ArrayBuffer),
+        (pcm) => {
+          recorder?.push(pcm)
+          listen.pushAudio(pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + pcm.byteLength) as ArrayBuffer)
+        },
         (msg) => listen.announceMessage(`会議音声タップ: ${msg}`)
       )
     }
@@ -123,7 +138,18 @@ app.whenReady().then(() => {
   ipcMain.handle(IPC.R2M.LISTEN_STOP, async () => {
     tap?.stop()
     tap = null
+    recorder?.stop()
+    recorder = null
+    speak.stopLive()
     return listen.stop()
+  })
+  ipcMain.handle(IPC.R2M.LISTEN_SET_LANGS, (_e, opts: ListenOptions) => {
+    const done = listen.setLangsLive(opts) // langsは同期更新される
+    speak.onLangsChanged() // S11-3: 稼働中Realtime通訳(live/recording)の出力言語も追従
+    return done
+  })
+  ipcMain.handle(IPC.R2M.THREAD_RESET, () => {
+    listen.resetThread(meetingStamp(new Date()))
   })
   ipcMain.handle(IPC.R2M.MINUTES_EXPORT, () => listen.exportMinutes())
   ipcMain.handle(IPC.R2M.MINUTES_CHOOSE_FOLDER, async () => {
@@ -145,12 +171,17 @@ app.whenReady().then(() => {
   })
   ipcMain.handle(IPC.R2M.SPEAK_COMMIT, (_e, text: string) => speak.commitText(text))
   ipcMain.handle(IPC.R2M.SPEAK_CANCEL, () => speak.cancel())
+  ipcMain.handle(IPC.R2M.SPEAK_LIVE, async (_e, on: boolean) => {
+    if (on) await speak.startLive()
+    else speak.stopLive()
+  })
   ipcMain.handle(IPC.R2M.SPEAK_PLAYBACK_DONE, () => speak.onPlaybackDone())
 
   // 設定(GUIで完結)
   ipcMain.handle(IPC.R2M.SETTINGS_GET, () => loadSettings())
   ipcMain.handle(IPC.R2M.SETTINGS_SET, async (_e, s: UserSettings) => {
     saveSettings(s)
+    speak.onSettingsChanged()
     await listen.refreshProviders() // LLM再検出(OpenAI/ローカル)含む
     setupHotkeys(s)
   })
@@ -188,7 +219,9 @@ app.on('will-quit', (e) => {
   globalShortcut.unregisterAll()
   stopFn?.()
   tap?.stop()
+  recorder?.stop()
   stopWhisperServer()
+  speak?.stopLive()
   // 通訳モード中に終了しても既定入力を実マイクへ必ず復元する(S6-8)
   e.preventDefault()
   void interpreterOff()
@@ -199,3 +232,8 @@ app.on('will-quit', (e) => {
 app.on('window-all-closed', () => {
   app.quit()
 })
+
+function meetingStamp(now: Date): string {
+  const pad = (value: number): string => String(value).padStart(2, '0')
+  return `meeting-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
+}

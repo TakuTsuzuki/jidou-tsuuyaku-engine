@@ -3,8 +3,8 @@ export interface SttEvent {
   utteranceId: string
   text: string
   isFinal: boolean
-  /** STTが検出した言語(自動判定時)。訳の要否判断に使う */
-  lang?: 'ja' | 'en' | 'zh'
+  /** STTが検出した言語(自動判定時)。未対応言語はListen側の言語ゲートで除外する */
+  lang?: string
   speaker?: string
   startMs: number
   endMs?: number

@@ -59,7 +59,7 @@ export function SetupGuideModal({
           インストールが必要です(macOSの管理者パスワード1回)。
         </p>
         <ul className="guide-steps">
-          <li>{check(bh16Ok)} 通訳AI音声の送出口=仮想マイク(BlackHole 16ch)</li>
+          <li>{check(bh16Ok)} 通訳AI音声の送出口(仮想マイク)</li>
           <li>
             {check(status?.translatorReady ?? null)} LLM(翻訳・議事録):{' '}
             {status?.llmEngine ?? '未検出(⚙でOpenAIキー設定 or Ollama起動)'}
@@ -88,7 +88,7 @@ export function SetupGuideModal({
               '✅ アプリ→仮想マイクの経路は正常です。届かない場合は会議アプリのマイク設定を確認してください'}
             {diag === 'no-signal' &&
               '❌ 仮想マイクのループバックが機能していません(coreaudiod再起動またはドライバ再インストールが必要)'}
-            {diag === 'no-device' && '❌ BlackHole 16chが見つかりません(自動セットアップを実行)'}
+            {diag === 'no-device' && '❌ 仮想マイクが見つかりません(自動セットアップを実行)'}
           </p>
         )}
         <div className="modal-actions">

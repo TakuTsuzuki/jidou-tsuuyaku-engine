@@ -26,9 +26,12 @@ function fixtures(): {
     pushMyAudio: ReturnType<typeof vi.fn>
   }
   speak: {
-    phaseNow: () => 'idle' | 'recording' | 'translating' | 'speaking'
+    phaseNow: () => 'idle' | 'recording' | 'translating' | 'speaking' | 'live'
+    rtAudioBytes: number
     pushAudio: ReturnType<typeof vi.fn>
     onHotkeyTap: ReturnType<typeof vi.fn>
+    startLive: ReturnType<typeof vi.fn>
+    stopLive: ReturnType<typeof vi.fn>
     debugForcePhase: ReturnType<typeof vi.fn>
   }
 } {
@@ -54,8 +57,11 @@ function fixtures(): {
     },
     speak: {
       phaseNow: () => 'idle',
+      rtAudioBytes: 321,
       pushAudio: vi.fn(),
       onHotkeyTap: vi.fn(),
+      startLive: vi.fn(async () => undefined),
+      stopLive: vi.fn(),
       debugForcePhase: vi.fn()
     }
   }
@@ -78,7 +84,13 @@ describe('S9 E2Eセルフチェック境界', () => {
       dispatchDebugRequest(method, new URL(path, 'http://127.0.0.1'), body, listen, speak, 0)
 
     const state = await call('GET', '/state')
-    expect(state.body).toEqual({ status: initialStatus, speakPhase: 'idle', segments: [expect.objectContaining({ id: 'u0' })] })
+    expect(state.body).toEqual({
+      status: initialStatus,
+      speak: 'idle',
+      speakPhase: 'idle',
+      rtAudioBytes: 321,
+      segments: [expect.objectContaining({ id: 'u0' })]
+    })
 
     await call('POST', '/listen-start', Buffer.from(JSON.stringify({ meetingLang: 'en' })))
     expect(listen.start).toHaveBeenCalledWith({ meetingLang: 'en', myLang: 'ja' })
@@ -91,6 +103,27 @@ describe('S9 E2Eセルフチェック境界', () => {
 
     await call('POST', '/debug/force-phase', Buffer.from(JSON.stringify({ phase: 'speaking' })))
     expect(speak.debugForcePhase).toHaveBeenCalledWith('speaking')
+  })
+
+  it('S9-5: live通訳を開始・停止し状態判定用カウンタを返す', async () => {
+    const { listen, speak } = fixtures()
+    const call = (on: unknown) =>
+      dispatchDebugRequest(
+        'POST',
+        new URL('http://127.0.0.1/speak/live'),
+        Buffer.from(JSON.stringify({ on })),
+        listen,
+        speak,
+        0
+      )
+
+    await expect(call(true)).resolves.toEqual({ status: 200, body: { ok: true, on: true } })
+    expect(speak.startLive).toHaveBeenCalledOnce()
+
+    await expect(call(false)).resolves.toEqual({ status: 200, body: { ok: true, on: false } })
+    expect(speak.stopLive).toHaveBeenCalledOnce()
+
+    await expect(call('yes')).rejects.toThrow('on must be boolean')
   })
 
   it('S9-3: PCMを1600バイトずつ注入しfinalize時は1秒の無音を追加する', async () => {

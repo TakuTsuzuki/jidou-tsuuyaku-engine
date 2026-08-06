@@ -14,7 +14,8 @@ export function createListenStt(opts?: { diarize?: boolean }): SttProvider {
       provider = new LocalWhisperStt({
         serverBin: config.localWhisper.serverBin,
         modelPath: config.localWhisper.modelPath,
-        threads: config.localWhisper.threads
+        threads: config.localWhisper.threads,
+        minUtteranceSec: config.listen.stt.minUtteranceSec
       })
       break
     case 'deepgram':

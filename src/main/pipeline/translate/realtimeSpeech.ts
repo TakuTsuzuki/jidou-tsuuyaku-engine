@@ -142,6 +142,13 @@ export class RealtimeTranslateSession {
     if (this.open && this.ws.readyState === WebSocket.OPEN) this.sendSessionUpdate()
   }
 
+  /** S11-3: Listen中の相手言語変更を稼働中セッションの出力言語へ即時反映する */
+  setTargetLang(lang: Lang): void {
+    if (lang === this.targetLang) return
+    this.targetLang = lang
+    if (this.open && this.ws.readyState === WebSocket.OPEN) this.sendSessionUpdate()
+  }
+
   /** 16kHz PCM16フレームを送る(内部で24kHzへ) */
   sendAudio(frame: ArrayBuffer): void {
     const up = resample16to24(new Int16Array(frame))

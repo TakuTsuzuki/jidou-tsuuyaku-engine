@@ -1,13 +1,24 @@
 /**
  * TTS音声(WAV)の再生。
  * - 会議へ: BlackHole 16ch(=会議アプリのマイク)へ setSinkId でルーティング
- * - モニタ: 自分にも小さめの音量で聞かせる(BlackHole 16chが見つかった場合のみ併用)
+ * スピーカーへのフォールバックやモニタ再生は行わない。
  */
 
 let current: HTMLAudioElement[] = []
 
 export async function findBlackhole16(): Promise<string | null> {
-  const devices = await navigator.mediaDevices.enumerateDevices()
+  let devices = await navigator.mediaDevices.enumerateDevices()
+  const outputs = devices.filter((device) => device.kind === 'audiooutput')
+  if (outputs.length > 0 && outputs.every((device) => device.label.trim() === '')) {
+    try {
+      // デバイスラベルはメディア許可取得前だと空になるため、一時的に許可を解放する。
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      stream.getTracks().forEach((track) => track.stop())
+      devices = await navigator.mediaDevices.enumerateDevices()
+    } catch {
+      // 許可拒否時はラベル未解決のまま安全側(BH16なし)として扱う。
+    }
+  }
   const d = devices.find((x) => x.kind === 'audiooutput' && /blackhole 16ch/i.test(x.label))
   return d?.deviceId ?? null
 }
@@ -17,18 +28,24 @@ export async function playTts(
   onEnded: () => void
 ): Promise<{ routedToMeeting: boolean }> {
   stopTts()
-  const url = URL.createObjectURL(new Blob([wav], { type: 'audio/wav' }))
   const sink = await findBlackhole16()
-
-  const main = new Audio(url)
-  const players = [main]
-  if (sink) {
-    await main.setSinkId(sink)
-    const monitor = new Audio(url)
-    monitor.volume = 0.35
-    players.push(monitor)
+  if (!sink) {
+    queueMicrotask(onEnded)
+    return { routedToMeeting: false }
   }
-  current = players
+
+  const url = URL.createObjectURL(new Blob([wav], { type: 'audio/wav' }))
+  const main = new Audio(url)
+  try {
+    await main.setSinkId(sink)
+  } catch {
+    main.pause()
+    main.src = ''
+    URL.revokeObjectURL(url)
+    queueMicrotask(onEnded)
+    return { routedToMeeting: false }
+  }
+  current = [main]
   let done = false
   main.onended = () => {
     if (done) return
@@ -37,8 +54,17 @@ export async function playTts(
     stopTts()
     onEnded()
   }
-  await Promise.all(players.map((p) => p.play()))
-  return { routedToMeeting: sink !== null }
+  try {
+    await main.play()
+    return { routedToMeeting: true }
+  } catch {
+    if (current.includes(main)) current = current.filter((player) => player !== main)
+    main.pause()
+    main.src = ''
+    URL.revokeObjectURL(url)
+    queueMicrotask(onEnded)
+    return { routedToMeeting: false }
+  }
 }
 
 /** 仮想マイク(BlackHole 16ch)が出力デバイスとして存在するか */

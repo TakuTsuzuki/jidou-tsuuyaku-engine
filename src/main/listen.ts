@@ -4,21 +4,31 @@ import type {
   AppStatus,
   Lang,
   ListenOptions,
+  LiveMinutes,
+  MeetingBrief,
   MinutesExportResult,
   TranscriptSegment,
   TranslationUpdate
 } from '@shared/types'
 import { LANG_LABEL } from '@shared/types'
 import { app, dialog } from 'electron'
-import { existsSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { inkdownStatus, saveMinutesToFolder, saveMinutesToInkdown } from './inkdown'
 import { loadSettings, saveSettings } from './settings'
 import { MinutesGenerator } from './pipeline/minutes/MinutesGenerator'
 import { LiveMinutesGenerator } from './pipeline/minutes/LiveMinutesGenerator'
 import { config } from './config'
-import { translationTargets } from '@shared/langs'
-import { isEchoOfRemote, mergeText, shouldMerge } from '@shared/segmentMerge'
+import {
+  acceptMyLanguage,
+  isSupportedLang,
+  missingTranslationTargets,
+  normalizeLang,
+  translationTargets
+} from '@shared/langs'
+import { isEchoOfRemote, isNoiseText, mergeText, shouldMerge } from '@shared/segmentMerge'
+import { renderTranscriptMarkdown } from '@shared/transcriptMarkdown'
 import {
   remoteIngestPaused,
   routeMicFrame,
@@ -29,6 +39,7 @@ import { createListenStt } from './pipeline/stt'
 import type { SttEvent, SttSession } from './pipeline/stt/SttProvider'
 import { LlmTranslator } from './pipeline/translate/openai'
 import { getLlm, openAiUnavailableReason, warmUp } from './pipeline/llm'
+import type { Llm } from './pipeline/llm'
 import { ContextStore } from './pipeline/context/ContextStore'
 import { Suggester } from './pipeline/copilot/Suggester'
 import { distillProfile } from './pipeline/profile/distill'
@@ -38,6 +49,7 @@ import { loadProfile, saveProfile } from './pipeline/profile/store'
 interface SegmentTranslationJob {
   running: boolean
   pending: TranscriptSegment | null
+  threadGeneration: number
 }
 
 /**
@@ -50,6 +62,7 @@ export class ListenPipeline {
   private session: SttSession | null = null
   private mySession: SttSession | null = null // 自分の実マイク常時書き起こし(S7-1)
   private store = new ContextStore()
+  private llm: Llm | null = null
   private translator: LlmTranslator | null = null
   private suggester: Suggester | null = null
   private liveMinutes: LiveMinutesGenerator | null = null
@@ -67,6 +80,9 @@ export class ListenPipeline {
   private latestFinalSegments = new Map<string, TranscriptSegment>()
   private translationJobs = new Map<string, SegmentTranslationJob>()
   private recentRemoteFinals: Array<{ id: string; text: string; at: number }> = []
+  private sessionSegments = new Map<string, TranscriptSegment>()
+  private sessionStamp: string | null = null
+  private threadGeneration = 0
   private status: AppStatus
 
   constructor(private win: () => BrowserWindow | null) {
@@ -86,6 +102,7 @@ export class ListenPipeline {
    */
   async refreshProviders(): Promise<void> {
     const llm = await getLlm(true)
+    this.llm = llm
     if (llm) warmUp(llm) // ローカルモデルの事前ロード(非同期)
     this.translator = llm ? new LlmTranslator(llm) : null
     this.suggester = llm ? new Suggester(llm, this.store) : null
@@ -125,6 +142,48 @@ export class ListenPipeline {
     return this.langs
   }
 
+  /** S12: 録音・文字起こし・議事録で共用する会議開始時stamp。 */
+  setSessionStamp(stamp: string): void {
+    this.sessionStamp = stamp
+  }
+
+  /**
+   * S13-1/R20: STT・タップ・録音を継続したまま、現在スレッドだけを初期化する。
+   * 世代を進めることで、初期化前に開始済みの非同期結果も新スレッドへ混入させない。
+   */
+  resetThread(stamp: string): void {
+    this.threadGeneration++
+
+    if (this.copilotTimer) clearTimeout(this.copilotTimer)
+    if (this.liveTimer) clearTimeout(this.liveTimer)
+    this.copilotTimer = null
+    this.liveTimer = null
+    this.liveBusy = false
+
+    for (const job of this.translationJobs.values()) job.pending = null
+    this.translationJobs.clear()
+    this.pendingTranslate.clear()
+    this.latestFinalSegments.clear()
+    this.sessionSegments.clear()
+    this.lastFinalSegment = null
+    this.recentRemoteFinals = []
+    this.store.reset()
+
+    // previous/seqを持つ生成器を作り直し、LiveMinutes/Copilotの内部状態も破棄する。
+    this.suggester = this.llm ? new Suggester(this.llm, this.store) : null
+    this.liveMinutes = this.llm ? new LiveMinutesGenerator(this.llm, this.store) : null
+    this.setSessionStamp(stamp)
+
+    const emptyLiveMinutes: LiveMinutes = {
+      currentIssue: '',
+      points: [],
+      decisions: [],
+      openQuestions: []
+    }
+    this.win()?.webContents.send(IPC.M2R.LIVE_MINUTES, emptyLiveMinutes)
+    this.announceMessage('スレッドを初期化しました')
+  }
+
   private langs: ListenOptions = { meetingLang: 'auto', myLang: 'ja' }
 
   /** R13: 過去会議から蒸留したプロファイルの注入断片(Listen開始時にロード) */
@@ -133,6 +192,7 @@ export class ListenPipeline {
   async start(opts?: ListenOptions): Promise<AppStatus> {
     if (opts) this.langs = opts
     if (this.status.listening) return this.status
+    this.sessionSegments.clear()
     this.lastFinalSegment = null
     this.recentRemoteFinals = []
     this.remoteRetryAt = []
@@ -177,7 +237,40 @@ export class ListenPipeline {
     this.mySession = null
     await session?.close()
     await mySession?.close()
+    const stamp = this.sessionStamp
+    this.sessionStamp = null
+    const segments = [...this.sessionSegments.values()]
+    if (stamp && segments.length > 0) this.saveAutomaticArtifacts(stamp, segments)
     return this.status
+  }
+
+  /** S11: Listen中の言語変更を即時反映し、会議言語変更時だけ相手STTを再起動する。 */
+  async setLangsLive(opts: ListenOptions): Promise<void> {
+    const meetingLangChanged = opts.meetingLang !== this.langs.meetingLang
+    const myLangChanged = opts.myLang !== this.langs.myLang
+    this.langs = opts
+    if (meetingLangChanged || myLangChanged) this.backfillTranslations()
+    if (!this.status.listening || !meetingLangChanged) return
+
+    const previous = this.session
+    this.session = null
+    this.remoteGeneration++
+    await previous?.close().catch(() => {})
+    if (!this.status.listening) return
+    await this.restartRemoteSession('会議言語を切り替えました')
+  }
+
+  /** S11-2: 現在の言語設定で不足する訳を、直近100件の確定セグメントへ追加生成する。 */
+  private backfillTranslations(): void {
+    const recentFinals = [...this.sessionSegments.values()]
+      .filter((seg) => seg.isFinal)
+      .slice(-100)
+    for (const seg of recentFinals) {
+      const targets = this.translationTargetsFor(seg)
+      if (missingTranslationTargets(targets, seg.translations).length > 0) {
+        this.scheduleTranslation(seg)
+      }
+    }
   }
 
   /** Speakフェーズ連動の取込制御(S4-2/S7-4は micRouting.ts の純関数で判定) */
@@ -237,11 +330,12 @@ export class ListenPipeline {
     const generation = ++this.remoteGeneration
     let errored = false
     const session = await provider.start({
-      // 認識は常に自動判定。「相手の言語」を強制すると、混入した他言語音声
-      // (例: 自分の日本語)が幻覚翻訳される(docs/ARCHITECTURE.md §5a)
-      language: 'auto',
+      // S1-1/S1-6: 短い窓のauto誤判定を防ぐため、明示された会議言語をwhisperへ渡す。
+      language: this.langs.meetingLang !== 'auto' ? this.langs.meetingLang : 'auto',
       sampleRate: config.listen.stt.sampleRate,
-      onEvent: (e) => this.onSttEvent(e),
+      onEvent: (e) => {
+        if (generation === this.remoteGeneration) this.onSttEvent(e)
+      },
       onError: (err) => {
         errored = true
         this.onRemoteSessionError(generation, err)
@@ -319,7 +413,7 @@ export class ListenPipeline {
     return true
   }
 
-  private async restartRemoteSession(): Promise<void> {
+  private async restartRemoteSession(successMessage = 'STTセッションを自動復帰しました'): Promise<void> {
     this.remoteRestarting = true
     try {
       const providerName = await this.startRemoteSession()
@@ -330,7 +424,7 @@ export class ListenPipeline {
           providerName === 'local-whisper'
             ? 'local whisper.cpp (large-v3-turbo, Metal)'
             : providerName,
-        message: 'STTセッションを自動復帰しました'
+        message: successMessage
       })
     } catch (err) {
       if (this.status.listening) {
@@ -356,11 +450,31 @@ export class ListenPipeline {
   }
 
   private onSttEvent(e: SttEvent, speaker?: 'me'): void {
+    if (e.isFinal && isNoiseText(e.text)) return
+    const detectedLang = isSupportedLang(e.lang) ? e.lang : normalizeLang(e.lang)
+    if (
+      e.isFinal &&
+      speaker !== 'me' &&
+      this.langs.meetingLang === 'auto' &&
+      e.lang !== undefined &&
+      !detectedLang
+    ) {
+      return
+    }
+    // S1-8: meは「自分が絶対話さない言語」を破棄(アイスランド語等の幻覚転写の実地バグ対策)
+    if (
+      e.isFinal &&
+      speaker === 'me' &&
+      !acceptMyLanguage(e.lang, this.langs.myLang, this.langs.meetingLang)
+    ) {
+      return
+    }
     const incoming: TranscriptSegment = {
       // 相手/自分の2セッションでutteranceIdが衝突しないようme側はprefixを付ける
       id: speaker === 'me' ? `my-${e.utteranceId}` : e.utteranceId,
       speaker: speaker ?? e.speaker ?? 'S1',
-      lang: e.lang ?? (speaker === 'me' ? this.langs.myLang : this.langs.meetingLang),
+      lang:
+        detectedLang ?? (speaker === 'me' ? this.langs.myLang : this.langs.meetingLang),
       text: e.text,
       isFinal: e.isFinal,
       startMs: e.startMs,
@@ -400,6 +514,7 @@ export class ListenPipeline {
 
     this.lastFinalSegment = seg
     this.latestFinalSegments.set(seg.id, seg)
+    this.sessionSegments.set(seg.id, seg)
     this.store.addSegment(seg)
     this.win()?.webContents.send(IPC.M2R.TRANSCRIPT, seg)
     if (speaker !== 'me') this.rememberRemoteFinal(seg, now)
@@ -427,9 +542,10 @@ export class ListenPipeline {
   private scheduleTranslation(seg: TranscriptSegment): void {
     let job = this.translationJobs.get(seg.id)
     if (!job) {
-      job = { running: false, pending: null }
+      job = { running: false, pending: null, threadGeneration: this.threadGeneration }
       this.translationJobs.set(seg.id, job)
     }
+    if (job.threadGeneration !== this.threadGeneration) return
     job.pending = seg
     if (job.running) return
 
@@ -439,10 +555,10 @@ export class ListenPipeline {
 
   private async runTranslationJob(id: string, job: SegmentTranslationJob): Promise<void> {
     try {
-      while (job.pending) {
+      while (job.pending && job.threadGeneration === this.threadGeneration) {
         const latest = job.pending
         job.pending = null
-        await this.translate(latest)
+        await this.translate(latest, job.threadGeneration)
       }
     } finally {
       job.running = false
@@ -454,19 +570,23 @@ export class ListenPipeline {
   private scheduleLiveMinutes(): void {
     if (!this.liveMinutes) return
     if (this.liveTimer) clearTimeout(this.liveTimer)
+    const threadGeneration = this.threadGeneration
+    const generator = this.liveMinutes
     this.liveTimer = setTimeout(async () => {
+      if (threadGeneration !== this.threadGeneration) return
       if (this.liveBusy) {
         this.scheduleLiveMinutes()
         return
       }
       this.liveBusy = true
       try {
-        const live = await this.liveMinutes!.update(this.langs.myLang)
+        const live = await generator.update(this.langs.myLang)
+        if (threadGeneration !== this.threadGeneration) return
         this.win()?.webContents.send(IPC.M2R.LIVE_MINUTES, live)
       } catch {
         // 一時的なAPIエラーは次の更新に任せる
       } finally {
-        this.liveBusy = false
+        if (threadGeneration === this.threadGeneration) this.liveBusy = false
       }
     }, 4000)
   }
@@ -478,13 +598,28 @@ export class ListenPipeline {
   /** 翻訳器の初期化前に確定したセグメント(準備でき次第再翻訳する) */
   private pendingTranslate = new Map<string, TranscriptSegment>()
 
-  private async translate(seg: TranscriptSegment): Promise<void> {
+  private translationTargetsFor(seg: TranscriptSegment): Lang[] {
+    const meetingTarget =
+      this.langs.meetingLang !== 'auto'
+        ? this.langs.meetingLang
+        : seg.speaker === 'me'
+          ? 'en'
+          : undefined
+    return translationTargets(seg.lang, this.langs.myLang, meetingTarget)
+  }
+
+  private async translate(seg: TranscriptSegment, threadGeneration: number): Promise<void> {
+    if (threadGeneration !== this.threadGeneration) return
     const translator = this.translator
     if (!translator) {
       this.pendingTranslate.set(seg.id, seg)
       return
     }
-    const targets = translationTargets(seg.lang, this.langs.myLang) // S2-1
+    // S2-1(v2): 相手の言語(auto時はme発話のみen既定)を含めてターゲットを決める
+    const targets = missingTranslationTargets(
+      this.translationTargetsFor(seg),
+      seg.translations
+    )
     if (targets.length === 0) return
 
     const acc: Partial<Record<Lang, string>> = {}
@@ -503,34 +638,46 @@ export class ListenPipeline {
             mode: 'subtitle',
             context
           })) {
+            if (threadGeneration !== this.threadGeneration) return
             text += delta
             this.sendTranslation({ segmentId: seg.id, lang: target, text, done: false })
           }
+          if (threadGeneration !== this.threadGeneration) return
           acc[target] = text
           if (process.env.JIDO_E2E === '1')
             console.log(`[dbg] translate done ${seg.id}->${target} len=${text.length}`)
           this.sendTranslation({ segmentId: seg.id, lang: target, text, done: true })
         } catch (err) {
+          if (threadGeneration !== this.threadGeneration) return
           if (process.env.JIDO_E2E === '1')
             console.log(`[dbg] translate FAIL ${seg.id}->${target}:`, err)
           this.sendStatus({ message: `翻訳エラー(${target}): ${(err as Error).message}` })
         }
       })
     )
+    if (threadGeneration !== this.threadGeneration) return
     // 実行中に原文が伸長された旧結果で、最新のContextStoreを巻き戻さない。
-    if (this.latestFinalSegments.get(seg.id) === seg) {
-      this.store.addSegment({ ...seg, translations: acc })
+    const latest = this.latestFinalSegments.get(seg.id)
+    if (latest && latest.text === seg.text) {
+      const translated = { ...seg, translations: { ...seg.translations, ...acc } }
+      this.store.addSegment(translated)
+      this.sessionSegments.set(seg.id, translated)
     }
   }
 
   private scheduleCopilot(): void {
     if (!this.suggester) return
     if (this.copilotTimer) clearTimeout(this.copilotTimer)
+    const threadGeneration = this.threadGeneration
+    const suggester = this.suggester
     this.copilotTimer = setTimeout(async () => {
+      if (threadGeneration !== this.threadGeneration) return
       try {
-        const s = await this.suggester!.suggest(this.langs.meetingLang, this.langs.myLang)
+        const s = await suggester.suggest(this.langs.meetingLang, this.langs.myLang)
+        if (threadGeneration !== this.threadGeneration) return
         this.win()?.webContents.send(IPC.M2R.SUGGESTION, s)
       } catch (err) {
+        if (threadGeneration !== this.threadGeneration) return
         this.sendStatus({ message: `Copilotエラー: ${(err as Error).message}` })
       }
     }, config.copilot.debounceMs)
@@ -563,16 +710,7 @@ export class ListenPipeline {
     const titleBase = `${stamp} ${this.store.brief.agenda || '会議議事録'} ${pad(now.getHours())}${pad(now.getMinutes())}`
 
     const durationMin = Math.max(1, Math.round((segs.at(-1)?.endMs ?? 0) / 60000))
-    const transcript = segs
-      .map((s) => {
-        const head = `- **[${msToClock(s.startMs)}] ${s.speaker}**: ${s.text.replace(/\s*\n\s*/g, ' ')}`
-        const subs = Object.entries(s.translations ?? {}).map(
-          ([lang, text]) =>
-            `  - ${LANG_LABEL[lang as Lang]}: ${String(text).replace(/\s*\n\s*/g, ' ')}`
-        )
-        return [head, ...subs].join('\n')
-      })
-      .join('\n')
+    const transcript = renderTranscriptMarkdown(segs)
 
     const participants = this.store.brief.participants
     const body = [
@@ -692,8 +830,52 @@ export class ListenPipeline {
       endMs: startMs
     }
     this.store.addSegment(seg)
+    this.sessionSegments.set(seg.id, seg)
     this.win()?.webContents.send(IPC.M2R.TRANSCRIPT, seg)
     this.scheduleLiveMinutes()
+  }
+
+  /** S12: transcriptは同期保存、MinutesGeneratorは非同期実行してstopをブロックしない。 */
+  private saveAutomaticArtifacts(stamp: string, segments: TranscriptSegment[]): void {
+    const userData = app.getPath('userData')
+    const myLang = this.langs.myLang
+    const brief: MeetingBrief = {
+      ...this.store.brief,
+      glossary: this.store.brief.glossary.map((entry) => ({ ...entry }))
+    }
+    try {
+      const transcriptDir = join(userData, 'transcripts')
+      mkdirSync(transcriptDir, { recursive: true })
+      writeFileSync(join(transcriptDir, `${stamp}.md`), `${renderTranscriptMarkdown(segments)}\n`, 'utf8')
+    } catch (err) {
+      this.sendStatus({ message: `文字起こしの自動保存に失敗: ${(err as Error).message}` })
+    }
+    void this.saveAutomaticMinutes(userData, stamp, segments, brief, myLang)
+  }
+
+  private async saveAutomaticMinutes(
+    userData: string,
+    stamp: string,
+    segments: TranscriptSegment[],
+    brief: MeetingBrief,
+    myLang: Lang
+  ): Promise<void> {
+    let minutes: string
+    try {
+      const llm = await getLlm()
+      if (!llm) throw new Error('LLMが設定されていません')
+      minutes = await new MinutesGenerator(llm).generate(segments, brief, myLang)
+    } catch (err) {
+      minutes = `> ⚠️ 生成失敗: ${(err as Error).message}`
+    }
+
+    try {
+      const minutesDir = join(userData, 'minutes')
+      mkdirSync(minutesDir, { recursive: true })
+      writeFileSync(join(minutesDir, `${stamp}.md`), `${minutes}\n`, 'utf8')
+    } catch (err) {
+      this.sendStatus({ message: `議事録の自動保存に失敗: ${(err as Error).message}` })
+    }
   }
 }
 
@@ -703,8 +885,3 @@ function pauseStart(current: number | null, paused: boolean, nowMs: number): num
 }
 
 const pad = (n: number): string => String(n).padStart(2, '0')
-
-const msToClock = (ms: number): string => {
-  const s = Math.floor(ms / 1000)
-  return `${pad(Math.floor(s / 60))}:${pad(s % 60)}`
-}

@@ -250,7 +250,19 @@ private final class TapRunner {
             }
             aggregateDeviceID = createdAggregate
 
-            converter = PCMConverter(sourceSampleRate: format.mSampleRate) { [weak self] in
+            // 実地バグ: kAudioTapPropertyFormatの申告レート(例:48k)と、集約デバイスが
+            // 実際に配送するレート(例:16k)が一致しないことがある。申告を信じると
+            // 音声が数倍速に潰れ、whisperが定型句を幻覚する。必ず実効レートを読む
+            var effectiveRate = format.mSampleRate
+            var rateAddress = propertyAddress(kAudioDevicePropertyNominalSampleRate)
+            var nominal = Float64(0)
+            var rateSize = UInt32(MemoryLayout<Float64>.size)
+            if AudioObjectGetPropertyData(aggregateDeviceID, &rateAddress, 0, nil, &rateSize, &nominal) == noErr,
+               nominal > 0 {
+                effectiveRate = nominal
+            }
+            FileHandle.standardError.write("{\"debug\":\"format\",\"tapRate\":\(format.mSampleRate),\"deviceRate\":\(effectiveRate),\"ch\":\(format.mChannelsPerFrame)}\n".data(using: .utf8)!)
+            converter = PCMConverter(sourceSampleRate: effectiveRate) { [weak self] in
                 DispatchQueue.main.async {
                     self?.shutdown(exitCode: 0)
                 }

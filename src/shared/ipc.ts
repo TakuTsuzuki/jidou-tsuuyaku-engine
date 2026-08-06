@@ -10,9 +10,15 @@ export const IPC = {
     /** Listenパイプライン開始/停止 */
     LISTEN_START: 'listen:start',
     LISTEN_STOP: 'listen:stop',
+    /** Listen中の会議言語・自分の言語を即時反映 */
+    LISTEN_SET_LANGS: 'listen:set-langs',
+    /** 現在の発言ログ・議事録・翻訳文脈を初期化 */
+    THREAD_RESET: 'thread:reset',
     /** Speak: ドラフト確定(そのまま/編集後のテキスト)を送出 */
     SPEAK_COMMIT: 'speak:commit',
     SPEAK_CANCEL: 'speak:cancel',
+    /** 同時通訳セッションの開始/停止 */
+    SPEAK_LIVE: 'speak:live',
     /** 会議ブリーフ(議題・用語集)の更新 */
     BRIEF_UPDATE: 'brief:update',
     /** 文字起こし全文+議事録mdを生成し登録フォルダ(またはInkdown連携先)へ保存 */

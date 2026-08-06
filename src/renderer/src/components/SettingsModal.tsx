@@ -5,7 +5,16 @@ import { DEFAULT_SETTINGS, PTT_KEY_LABEL } from '@shared/types'
 const PTT_KEYS: PttKey[] = ['fn', 'rcmd', 'ropt', 'rctrl', 'none']
 
 /** 設定モーダル: APIキー・TTS・ホットキーをGUIで完結させる(.env手編集は不要) */
-export function SettingsModal({ onClose }: { onClose: () => void }): React.JSX.Element {
+export function SettingsModal({
+  onClose,
+  onSaved,
+  onOpenGuide
+}: {
+  onClose: () => void
+  onSaved?: (settings: UserSettings) => void
+  /** セットアップ診断を開く(ヘッダーから設定内へ移設。ツールバーはシンプルに保つ) */
+  onOpenGuide?: () => void
+}): React.JSX.Element {
   const [s, setS] = useState<UserSettings>(DEFAULT_SETTINGS)
   const [saved, setSaved] = useState(false)
   const [inkdown, setInkdown] = useState<InkdownStatus | null>(null)
@@ -22,6 +31,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }): React.JSX.E
 
   const save = async (): Promise<void> => {
     await window.cockpit?.saveSettings(s)
+    onSaved?.(s)
     setSaved(true)
   }
 
@@ -54,6 +64,58 @@ export function SettingsModal({ onClose }: { onClose: () => void }): React.JSX.E
         {keyField('OpenAI', 'openaiApiKey', 'リアルタイム通訳と高品質翻訳に使用。未設定ならローカルLLM(Ollama)へ自動フォールバック')}
         {keyField('Deepgram', 'deepgramApiKey', '任意: クラウドSTTに切り替える場合')}
 
+        <h4>同時通訳</h4>
+        <label className="settings-row">
+          <span>
+            区切り待ち(秒)
+            <small>長いほど発話がまとまってから訳され精度が上がる(訳の開始は遅れる)。0で無効</small>
+          </span>
+          <span className="folder-picker">
+            <input
+              type="range"
+              min={0}
+              max={3}
+              step={0.25}
+              value={s.liveHoldSec}
+              onChange={(e) => set('liveHoldSec', Number(e.target.value))}
+            />
+            <code>{s.liveHoldSec.toFixed(2)}</code>
+          </span>
+        </label>
+        <label className="settings-row">
+          <span>
+            ミックス音量: 自分の生声
+            <small>同時通訳モードで相手に届く原声の大きさ(0=AI音声のみ)</small>
+          </span>
+          <span className="folder-picker">
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={s.mixOriginalGain}
+              onChange={(e) => set('mixOriginalGain', Number(e.target.value))}
+            />
+            <code>{s.mixOriginalGain.toFixed(2)}</code>
+          </span>
+        </label>
+        <label className="settings-row">
+          <span>
+            ミックス音量: 翻訳AI音声
+            <small>相手に届くAI音声の大きさ(0=生声のみ)</small>
+          </span>
+          <span className="folder-picker">
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={s.mixTranslatedGain}
+              onChange={(e) => set('mixTranslatedGain', Number(e.target.value))}
+            />
+            <code>{s.mixTranslatedGain.toFixed(2)}</code>
+          </span>
+        </label>
         <h4>発話(Speak)</h4>
         <label className="settings-row">
           <span>TTSエンジン</span>
@@ -120,6 +182,17 @@ export function SettingsModal({ onClose }: { onClose: () => void }): React.JSX.E
                 : 'Inkdownが見つかりません(インストールすると連携できます)'}
             </small>
           </span>
+        </label>
+
+        <h4>トラブルシューティング</h4>
+        <label className="settings-row">
+          <span>
+            セットアップ診断
+            <small>音声経路(仮想マイク・会議アプリのマイク設定)の状態確認と自己診断テスト</small>
+          </span>
+          <button className="secondary" onClick={onOpenGuide}>
+            🩺 診断を開く…
+          </button>
         </label>
 
         <div className="modal-actions">
