@@ -1,7 +1,7 @@
 // S1-4 言語正規化 / S2-1 翻訳ターゲット決定(docs/SPECS.md)
 import { describe, expect, it } from 'vitest'
 import {
-  acceptMyLanguage,
+  gateSttEvent,
   isSupportedLang,
   missingTranslationTargets,
   normalizeLang,
@@ -78,25 +78,54 @@ describe('S11-2 missingTranslationTargets', () => {
   })
 })
 
-// S1-8: meチャンネルの言語ゲート(自分が絶対話さない言語の幻覚転写を破棄)
-describe('S1-8 acceptMyLanguage', () => {
-  it('言語判定なしは受理する(短い発話の取りこぼし防止)', () => {
-    expect(acceptMyLanguage(undefined, 'ja', 'en')).toBe(true)
+describe('S1-8(v2) gateSttEvent: partial/final共通STTゲート', () => {
+  const event = (
+    speaker: 'me' | 'remote',
+    isFinal: boolean,
+    lang: string | undefined,
+    text = '通常の発話'
+  ) => ({ speaker, isFinal, text, lang })
+
+  it('partialのアイスランド語はme/remote×autoの両方でdropする', () => {
+    expect(gateSttEvent(event('me', false, 'is'), 'ja', 'auto')).toBe('drop')
+    expect(gateSttEvent(event('remote', false, 'is'), 'ja', 'auto')).toBe('drop')
   })
 
-  it('サポート外言語(アイスランド語等)は常に破棄する', () => {
-    expect(acceptMyLanguage('is', 'ja', 'auto')).toBe(false)
-    expect(acceptMyLanguage('icelandic', 'ja', 'en')).toBe(false)
+  it('partialでlang未定義はacceptする', () => {
+    expect(gateSttEvent(event('me', false, undefined), 'ja', 'en')).toBe('accept')
+    expect(gateSttEvent(event('remote', false, undefined), 'ja', 'auto')).toBe('accept')
   })
 
-  it('相手言語が明示指定なら {自分, 相手} 以外の検出を破棄する', () => {
-    expect(acceptMyLanguage('ja', 'ja', 'en')).toBe(true)
-    expect(acceptMyLanguage('en', 'ja', 'en')).toBe(true)
-    expect(acceptMyLanguage('zh', 'ja', 'en')).toBe(false)
+  it('finalのノイズテキストは話者と言語に関係なくdropする', () => {
+    expect(gateSttEvent(event('me', true, 'ja', '[BLANK_AUDIO]'), 'ja', 'en')).toBe('drop')
+    expect(gateSttEvent(event('remote', true, 'en', '*music*'), 'ja', 'auto')).toBe('drop')
   })
 
-  it('相手言語がautoならサポート言語(日英中)は受理する', () => {
-    expect(acceptMyLanguage('zh', 'ja', 'auto')).toBe(true)
-    expect(acceptMyLanguage('english', 'ja', 'auto')).toBe(true)
+  it('partialのノイズテキストは言語ゲートを通ればacceptする', () => {
+    expect(gateSttEvent(event('remote', false, 'en', '[BLANK_AUDIO]'), 'ja', 'auto')).toBe(
+      'accept'
+    )
+  })
+
+  it('remoteはauto時のみ未対応言語をdropし、明示言語時はlang不問でacceptする', () => {
+    expect(gateSttEvent(event('remote', true, 'icelandic'), 'ja', 'auto')).toBe('drop')
+    expect(gateSttEvent(event('remote', true, 'is'), 'ja', 'en')).toBe('accept')
+    expect(gateSttEvent(event('remote', false, 'is'), 'ja', 'zh')).toBe('accept')
+  })
+
+  it('meはサポート外言語をpartial/finalともdropする', () => {
+    expect(gateSttEvent(event('me', false, 'is'), 'ja', 'auto')).toBe('drop')
+    expect(gateSttEvent(event('me', true, 'icelandic'), 'ja', 'en')).toBe('drop')
+  })
+
+  it('me×相手言語明示は {自分, 相手} 以外をdropする', () => {
+    expect(gateSttEvent(event('me', true, 'ja'), 'ja', 'en')).toBe('accept')
+    expect(gateSttEvent(event('me', false, 'english'), 'ja', 'en')).toBe('accept')
+    expect(gateSttEvent(event('me', true, 'zh'), 'ja', 'en')).toBe('drop')
+  })
+
+  it('me×autoは正規化可能な対応言語をacceptする', () => {
+    expect(gateSttEvent(event('me', true, 'zh'), 'ja', 'auto')).toBe('accept')
+    expect(gateSttEvent(event('me', false, 'English'), 'ja', 'auto')).toBe('accept')
   })
 })

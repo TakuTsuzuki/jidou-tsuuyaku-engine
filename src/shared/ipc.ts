@@ -29,6 +29,8 @@ export const IPC = {
     INKDOWN_STATUS: 'inkdown:status',
     /** TTS再生完了通知(rendererの再生終了時) */
     SPEAK_PLAYBACK_DONE: 'speak:playback-done',
+    /** S14: renderer側の再生投入カウンタ報告。payload: { workletPushed: number } */
+    AUDIO_FLOW_REPORT: 'audio:flow-report',
     /** GUI設定の取得/保存 */
     SETTINGS_GET: 'settings:get',
     SETTINGS_SET: 'settings:set',
@@ -41,6 +43,8 @@ export const IPC = {
   M2R: {
     /** TranscriptSegment(partial/final両方) */
     TRANSCRIPT: 'listen:transcript',
+    /** 表示済みsegmentの削除。payload: { id: string } */
+    TRANSCRIPT_REMOVE: 'listen:transcript-remove',
     /** segment idに対する訳の追記/差し替え */
     TRANSLATION: 'listen:translation',
     /** Suggestion */

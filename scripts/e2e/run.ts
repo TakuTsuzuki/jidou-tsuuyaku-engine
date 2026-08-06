@@ -16,6 +16,13 @@ interface DebugState {
   status: AppStatus
   speakPhase: 'idle' | 'recording' | 'translating' | 'speaking' | 'live'
   rtAudioBytes: number
+  flow?: {
+    micFramesIn: number
+    gateFramesOut: number
+    rtAudioBytes: number
+    rendererChunksOut: number
+    workletPushed: number
+  }
   segments: TranscriptSegment[]
 }
 
@@ -180,13 +187,17 @@ async function main(): Promise<void> {
       jaFixturePattern.test(segment.text),
     40_000
   )
-  const v8Passed = !!liveStarted && !!audioReceived && !!v8Segment
+  // S14-3: mic→gate→RT→renderer の流量がすべて>0であること(workletPushedは表示のみ)
+  const flow = (audioReceived ?? beforeV8).flow
+  const flowOk =
+    !!flow && flow.micFramesIn > 0 && flow.gateFramesOut > 0 && flow.rendererChunksOut > 0
+  const v8Passed = !!liveStarted && !!audioReceived && !!v8Segment && flowOk
   results.push({
     check: 'V8',
     outcome: v8Passed ? '✅' : '❌',
     detail: v8Passed
-      ? `live, rtAudioBytes=${audioReceived.rtAudioBytes}, me/ja: ${oneLine(v8Segment.text)}`
-      : `live=${!!liveStarted}, rtAudioBytes=${audioReceived?.rtAudioBytes ?? beforeV8.rtAudioBytes}, me final=${!!v8Segment}`
+      ? `live, rtAudioBytes=${audioReceived.rtAudioBytes}, flow(mic=${flow?.micFramesIn}/gate=${flow?.gateFramesOut}/out=${flow?.rendererChunksOut}/worklet=${flow?.workletPushed}), me/ja: ${oneLine(v8Segment.text)}`
+      : `live=${!!liveStarted}, rtAudioBytes=${audioReceived?.rtAudioBytes ?? beforeV8.rtAudioBytes}, flowOk=${flowOk}, me final=${!!v8Segment}`
   })
   results.push({
     check: 'V8 idle復帰',

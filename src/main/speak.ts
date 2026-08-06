@@ -19,6 +19,7 @@ import type { TtsProvider } from './pipeline/tts/TtsProvider'
 import type { ContextStore } from './pipeline/context/ContextStore'
 import { loadSettings } from './settings'
 import { SilenceGate } from '@shared/silenceGate'
+import { FlowMonitor, type FlowIssue } from '@shared/flowMonitor'
 
 export const SPEAK_PHASE_TIMEOUT_MS = {
   recording: 120_000,
@@ -72,6 +73,15 @@ export class SpeakController {
   private liveFailures = 0
   private liveStartGeneration = 0
   private liveGate: SilenceGate | null = null
+  private liveGateBypassWarned = false
+  // S14: 音声流量の自己監視(mic→gate→RT→renderer→worklet)
+  private flowMonitor = new FlowMonitor()
+  private flowTimer: ReturnType<typeof setInterval> | null = null
+  private flowMicFramesIn = 0
+  private flowGateFramesOut = 0
+  private flowRendererChunksOut = 0
+  private flowWorkletPushed = 0
+  private liveGateForcedOpen = false
   /** S9-5: Realtimeから受信した翻訳音声の累計バイト数。 */
   public rtAudioBytes = 0
 
@@ -94,9 +104,24 @@ export class SpeakController {
   /** ⌥Space等のトグル型ショートカット */
   onHotkeyTap(): void {
     if (this.state.phase === 'live') return
-    if (this.state.phase === 'idle') void this.startRecording()
-    else if (this.state.phase === 'recording') void this.stopAndTranslate()
+    if (this.state.phase === 'idle') this.beginRecording()
+    else if (this.state.phase === 'recording') this.commitRecording()
     else this.cancel() // translating/speaking中はbarge-in
+  }
+
+  /** void文脈からの録音開始。失敗をunhandledRejectionにせずユーザーへ通知する(R10) */
+  private beginRecording(): void {
+    this.startRecording().catch((err: unknown) => {
+      this.onMessage?.(`通訳モードの開始に失敗: ${(err as Error).message}`)
+    })
+  }
+
+  /** void文脈からの確定処理。失敗時は通知して状態機械をidleへ戻す(R10) */
+  private commitRecording(): void {
+    this.stopAndTranslate().catch((err: unknown) => {
+      this.onMessage?.(`通訳の確定処理に失敗: ${(err as Error).message}`)
+      this.cancel()
+    })
   }
 
   onFnDown(): void {
@@ -223,12 +248,33 @@ export class SpeakController {
   /** rendererからのPTTマイクPCMフレーム */
   pushAudio(frame: ArrayBuffer): void {
     if (this.state.phase !== 'recording' && this.state.phase !== 'live') return
+    this.flowMicFramesIn += 1
     if (this.rt && this.state.phase === 'live') {
+      // S14-2(b): gate-blocked検出後はセッション終了まで素通しへ固定する
+      if (this.liveGateForcedOpen) {
+        this.rt.sendAudio(frame)
+        this.flowGateFramesOut += 1
+        return
+      }
       const gate = this.liveGate ?? this.createLiveGate()
       this.liveGate = gate
-      for (const output of gate.push(frame)) this.rt.sendAudio(output)
-    } else if (this.rt) this.rt.sendAudio(frame)
-    else this.stt?.sendAudio(Buffer.from(frame))
+      for (const output of gate.push(frame)) {
+        this.rt.sendAudio(output)
+        this.flowGateFramesOut += 1
+      }
+      if (gate.wasBypassed() && !this.liveGateBypassWarned) {
+        this.liveGateBypassWarned = true
+        this.onMessage?.(
+          '⚠ 区切り待ちを自動バイパスしました(マイク入力レベルが低いため)。⚙のマイク音量/距離をご確認ください'
+        )
+      }
+    } else if (this.rt) {
+      this.rt.sendAudio(frame)
+      this.flowGateFramesOut += 1
+    } else {
+      this.stt?.sendAudio(Buffer.from(frame))
+      this.flowGateFramesOut += 1
+    }
   }
 
   /** S8-10: Listen連動の同時通訳セッションを開始する。 */
@@ -256,6 +302,7 @@ export class SpeakController {
     this.rtSource = ''
     this.rtSpoken = ''
     this.liveGate = this.createLiveGate()
+    this.liveGateBypassWarned = false
     try {
       this.createLiveSession()
       this.setState({ phase: 'live', text: '' })
@@ -301,7 +348,7 @@ export class SpeakController {
             this.rtAudioBytes += ev.pcm.byteLength
             const buf = new ArrayBuffer(ev.pcm.byteLength)
             new Uint8Array(buf).set(ev.pcm)
-            this.win()?.webContents.send(IPC.M2R.SPEAK_AUDIO_CHUNK, buf)
+            this.sendRealtimeAudio(buf)
             break
           }
           case 'outputTranscript':
@@ -605,7 +652,9 @@ export class SpeakController {
     return new SilenceGate({
       holdMs: settings.liveHoldSec * 1000,
       releaseSilenceMs: config.speak.live.releaseSilenceMs,
-      energyThreshold: config.speak.live.energyThreshold,
+      minEnergyThreshold: config.speak.live.minEnergyThreshold,
+      peakRatio: config.speak.live.peakRatio,
+      bypassAfterMs: config.speak.live.bypassAfterMs,
       frameMs: 50
     })
   }
@@ -618,13 +667,85 @@ export class SpeakController {
     const win = this.win()
     if (!win) return false
     win.webContents.send(IPC.M2R.SPEAK_AUDIO_CHUNK, buf)
+    this.flowRendererChunksOut += 1
     return true
+  }
+
+  /** S14: rendererからのworklet投入カウンタ報告(累計値) */
+  reportWorkletPushed(workletPushed: number): void {
+    if (Number.isFinite(workletPushed)) this.flowWorkletPushed = workletPushed
+  }
+
+  /** S9-5/S14-3: E2EデバッグAPI用のホップ別カウンタ */
+  flowCounters(): {
+    micFramesIn: number
+    gateFramesOut: number
+    rtAudioBytes: number
+    rendererChunksOut: number
+    workletPushed: number
+  } {
+    return {
+      micFramesIn: this.flowMicFramesIn,
+      gateFramesOut: this.flowGateFramesOut,
+      rtAudioBytes: this.rtAudioBytes,
+      rendererChunksOut: this.flowRendererChunksOut,
+      workletPushed: this.flowWorkletPushed
+    }
+  }
+
+  /** S14-2: 2秒ごとに流量スナップショットを監視し、停滞issueへ対処する */
+  private startFlowWatch(): void {
+    this.stopFlowWatch()
+    this.flowMonitor.reset()
+    this.liveGateForcedOpen = false
+    this.flowTimer = setInterval(() => {
+      const phase = this.phaseNow()
+      if (phase !== 'recording' && phase !== 'live') return
+      const issues = this.flowMonitor.observe({
+        atMs: Date.now(),
+        micFramesIn: this.flowMicFramesIn,
+        gateFramesOut: this.flowGateFramesOut,
+        rtAudioBytesIn: this.rtAudioBytes,
+        rendererChunksOut: this.flowRendererChunksOut,
+        workletPushed: this.flowWorkletPushed
+      })
+      for (const issue of issues) this.handleFlowIssue(issue, phase)
+    }, 2_000)
+  }
+
+  private stopFlowWatch(): void {
+    if (this.flowTimer) clearInterval(this.flowTimer)
+    this.flowTimer = null
+  }
+
+  private handleFlowIssue(issue: FlowIssue, phase: 'recording' | 'live'): void {
+    switch (issue) {
+      case 'mic-stalled':
+        this.onMessage?.('⚠ マイク入力が届いていません(デバイス接続・マイク権限をご確認ください)')
+        break
+      case 'gate-blocked':
+        if (phase !== 'live') return
+        this.liveGateForcedOpen = true
+        this.onMessage?.('⚠ 区切り待ちが音声を堰き止めていたため自動バイパスしました')
+        break
+      case 'playback-stalled':
+        // S8-9: 逐次通訳のrecording中は意図したバッファリングなので対象外
+        if (phase !== 'live') return
+        this.onMessage?.('⚠ 再生経路が詰まっています(自動復旧を試みます)')
+        this.win()?.webContents.send(IPC.M2R.SPEAK_AUDIO_DONE, { abort: true })
+        break
+    }
   }
 
   private setState(s: SpeakState): void {
     const previousPhase = this.state.phase
     this.state = s
     if (s.phase === 'idle') this.clearLiveReconnect()
+    // S14: 通訳入力区間(recording/live)の開始で流量監視を張り、idleで畳む
+    if ((s.phase === 'recording' || s.phase === 'live') && s.phase !== previousPhase) {
+      this.startFlowWatch()
+    }
+    if (s.phase === 'idle') this.stopFlowWatch()
     if (s.phase === 'idle' || s.phase !== previousPhase) this.armPhaseWatchdog(s.phase)
     if (s.phase === 'idle' && this.virtualMicHealthCheck) {
       clearTimeout(this.virtualMicHealthCheck)

@@ -19,6 +19,14 @@ export interface DebugListen {
 
 export interface DebugSpeak {
   readonly rtAudioBytes: number
+  /** S14-3: ホップ別流量カウンタ(V8の流量検証用) */
+  flowCounters(): {
+    micFramesIn: number
+    gateFramesOut: number
+    rtAudioBytes: number
+    rendererChunksOut: number
+    workletPushed: number
+  }
   phaseNow(): SpeakState['phase']
   pushAudio(frame: ArrayBuffer): void
   onHotkeyTap(): void
@@ -102,6 +110,7 @@ export async function dispatchDebugRequest(
         speak: speak.phaseNow(),
         speakPhase: speak.phaseNow(),
         rtAudioBytes: speak.rtAudioBytes,
+        flow: speak.flowCounters(),
         segments: listen.getStore().finalSegments()
       }
     }

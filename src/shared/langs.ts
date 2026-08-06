@@ -1,4 +1,13 @@
 import type { Lang, ListenLang } from './types'
+import { isNoiseText } from './segmentMerge'
+
+export interface SttGateInput {
+  speaker: 'me' | 'remote'
+  isFinal: boolean
+  text: string
+  /** whisperの生の言語判定値 */
+  lang: string | undefined
+}
 
 /** S1-6: Listenが受け入れる認識言語(日英中)かを判定する型ガード。 */
 export function isSupportedLang(lang: string | undefined): lang is Lang {
@@ -40,22 +49,23 @@ export function translationTargets(
   return targets
 }
 
-/**
- * S1-8: meチャンネルの言語ゲート。検出言語がサポート外なら破棄し、
- * 相手言語が明示指定なら {自分の言語, 相手の言語} 以外の検出も破棄する
- * (ユーザーが絶対話さない言語での幻覚転写=アイスランド語等の実地バグ対策)。
- * 言語判定値がないfinal(短い発話等)は取りこぼし防止のため受理する。
- */
-export function acceptMyLanguage(
-  detected: string | undefined,
+/** S1-8(v2): partial/final共通のSTTゲート。accept以外は表示・翻訳・議事録へ出さない。 */
+export function gateSttEvent(
+  e: SttGateInput,
   myLang: Lang,
   meetingLang: ListenLang
-): boolean {
-  if (detected === undefined) return true
-  const norm = isSupportedLang(detected) ? detected : normalizeLang(detected)
-  if (!norm) return false
-  if (meetingLang === 'auto') return true
-  return norm === myLang || norm === meetingLang
+): 'accept' | 'drop' {
+  if (e.isFinal && isNoiseText(e.text)) return 'drop'
+  if (e.lang === undefined) return 'accept'
+
+  const normalized = normalizeLang(e.lang)
+  if (e.speaker === 'remote') {
+    return meetingLang === 'auto' && !normalized ? 'drop' : 'accept'
+  }
+
+  if (!normalized) return 'drop'
+  if (meetingLang === 'auto') return 'accept'
+  return normalized === myLang || normalized === meetingLang ? 'accept' : 'drop'
 }
 
 /** S11-2: 既に生成済みの訳を除いた、追加生成が必要なターゲット */

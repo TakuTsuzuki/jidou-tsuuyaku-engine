@@ -28,6 +28,13 @@ function fixtures(): {
   speak: {
     phaseNow: () => 'idle' | 'recording' | 'translating' | 'speaking' | 'live'
     rtAudioBytes: number
+    flowCounters: () => {
+      micFramesIn: number
+      gateFramesOut: number
+      rtAudioBytes: number
+      rendererChunksOut: number
+      workletPushed: number
+    }
     pushAudio: ReturnType<typeof vi.fn>
     onHotkeyTap: ReturnType<typeof vi.fn>
     startLive: ReturnType<typeof vi.fn>
@@ -58,6 +65,13 @@ function fixtures(): {
     speak: {
       phaseNow: () => 'idle',
       rtAudioBytes: 321,
+      flowCounters: () => ({
+        micFramesIn: 10,
+        gateFramesOut: 10,
+        rtAudioBytes: 321,
+        rendererChunksOut: 3,
+        workletPushed: 3
+      }),
       pushAudio: vi.fn(),
       onHotkeyTap: vi.fn(),
       startLive: vi.fn(async () => undefined),
@@ -89,6 +103,13 @@ describe('S9 E2Eセルフチェック境界', () => {
       speak: 'idle',
       speakPhase: 'idle',
       rtAudioBytes: 321,
+      flow: {
+        micFramesIn: 10,
+        gateFramesOut: 10,
+        rtAudioBytes: 321,
+        rendererChunksOut: 3,
+        workletPushed: 3
+      },
       segments: [expect.objectContaining({ id: 'u0' })]
     })
 

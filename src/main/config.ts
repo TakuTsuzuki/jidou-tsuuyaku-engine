@@ -64,8 +64,10 @@ export const config = {
   speak: {
     /** S8-11: 同時通訳の短い無音をスプライスし、発話単位をまとめる。 */
     live: {
-      releaseSilenceMs: 700,
-      energyThreshold: 0.015
+      releaseSilenceMs: 1200,
+      minEnergyThreshold: 0.005,
+      peakRatio: 0.3,
+      bypassAfterMs: 8000
     },
     /** S8-7/R19: 同時通訳の原声ミックス。AI音声はgain 1.0。 */
     mix: {

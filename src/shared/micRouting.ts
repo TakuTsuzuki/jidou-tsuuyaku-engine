@@ -14,8 +14,20 @@ export const SPEAK_MIX_ORIGINAL_VOICE_GAIN = 0.25
 export const SPEAK_MIX_AEC = false
 
 /** R10: 取込停止が上限を超えたかを副作用なしで判定する。 */
-export function shouldForceResume(pausedSinceMs: number | null, nowMs: number): boolean {
-  return pausedSinceMs !== null && nowMs >= pausedSinceMs && nowMs - pausedSinceMs >= FORCE_RESUME_AFTER_MS
+export function shouldForceResume(
+  pausedSinceMs: number | null,
+  nowMs: number,
+  limitMs = FORCE_RESUME_AFTER_MS
+): boolean {
+  return pausedSinceMs !== null && nowMs >= pausedSinceMs && nowMs - pausedSinceMs >= limitMs
+}
+
+/**
+ * R10: フェーズ別の強制復帰上限。正常系ではspeak.ts側のフェーズウォッチドッグが先に働くため、
+ * ここはその保険として各フェーズの最大滞留時間(recording=120s)より長く待つ。
+ */
+export function forceResumeLimitMs(phase: SpeakPhase): number {
+  return phase === 'recording' ? 125_000 : FORCE_RESUME_AFTER_MS
 }
 
 export interface MicFrameRoute {

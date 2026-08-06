@@ -16,6 +16,9 @@ const api = {
     ipcRenderer.invoke(IPC.R2M.MINUTES_CHOOSE_FOLDER),
   getInkdownStatus: (): Promise<InkdownStatus> => ipcRenderer.invoke(IPC.R2M.INKDOWN_STATUS),
   speakPlaybackDone: () => ipcRenderer.invoke(IPC.R2M.SPEAK_PLAYBACK_DONE),
+  /** S14: worklet投入カウンタの定期報告(累計値) */
+  reportAudioFlow: (workletPushed: number) =>
+    ipcRenderer.send(IPC.R2M.AUDIO_FLOW_REPORT, { workletPushed }),
   getSettings: (): Promise<UserSettings> => ipcRenderer.invoke(IPC.R2M.SETTINGS_GET),
   saveSettings: (s: UserSettings) => ipcRenderer.invoke(IPC.R2M.SETTINGS_SET, s),
   openPrivacySettings: () => ipcRenderer.invoke(IPC.R2M.OPEN_PRIVACY_SETTINGS),

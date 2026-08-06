@@ -169,6 +169,10 @@ app.whenReady().then(() => {
     speak.pushAudio(frame)
     listen.pushMyAudio(frame)
   })
+  // S14: rendererの再生投入カウンタをFlowMonitorへ転送
+  ipcMain.on(IPC.R2M.AUDIO_FLOW_REPORT, (_e, p: { workletPushed?: number }) => {
+    speak.reportWorkletPushed(Number(p?.workletPushed))
+  })
   ipcMain.handle(IPC.R2M.SPEAK_COMMIT, (_e, text: string) => speak.commitText(text))
   ipcMain.handle(IPC.R2M.SPEAK_CANCEL, () => speak.cancel())
   ipcMain.handle(IPC.R2M.SPEAK_LIVE, async (_e, on: boolean) => {

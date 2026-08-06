@@ -95,7 +95,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   pttKey: 'fn',
   mixOriginalGain: 0.25,
   mixTranslatedGain: 1,
-  liveHoldSec: 0.8,
+  liveHoldSec: 2,
   meetingLang: 'auto',
   myLang: 'ja',
   minutesFolder: '',

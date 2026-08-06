@@ -1,0 +1,94 @@
+/**
+ * S14: 音声流量の自己監視(ARCHITECTURE §12a-4)。
+ * 通訳経路のホップ別カウンタのスナップショット列から「上流は流れているのに
+ * 下流が止まっている」区間を検出する純ロジック。Date.now()は使わずatMsで判定する。
+ */
+
+export interface FlowSnapshot {
+  atMs: number
+  /** main: speak.pushAudio 受領数(recording/live中) */
+  micFramesIn: number
+  /** main: SilenceGate通過数(recording中はmicと同値) */
+  gateFramesOut: number
+  /** main: Realtime翻訳音声の受信バイト */
+  rtAudioBytesIn: number
+  /** main: SPEAK_AUDIO_CHUNK送出数 */
+  rendererChunksOut: number
+  /** renderer報告: workletへ投入したチャンク数 */
+  workletPushed: number
+}
+
+export type FlowIssue = 'mic-stalled' | 'gate-blocked' | 'playback-stalled'
+
+const COUNTER_KEYS = [
+  'micFramesIn',
+  'gateFramesOut',
+  'rtAudioBytesIn',
+  'rendererChunksOut',
+  'workletPushed'
+] as const
+
+type CounterKey = (typeof COUNTER_KEYS)[number]
+
+const MIC_STALL_MS = 5_000
+const GATE_STALL_MS = 8_000
+const PLAYBACK_STALL_MS = 5_000
+
+/**
+ * 発火規則(S14-2。各issueはreset()まで1回だけ):
+ * - mic-stalled: 全カウンタが5秒間増えていない(=経路全体が無入力)
+ * - gate-blocked: micは増えたのにSilenceGate出力が8秒増えていない
+ * - playback-stalled: 翻訳音声は受信しているのにworklet投入が5秒増えていない
+ */
+export class FlowMonitor {
+  private last: FlowSnapshot | null = null
+  private lastIncreaseAt: Record<CounterKey, number> = {
+    micFramesIn: 0,
+    gateFramesOut: 0,
+    rtAudioBytesIn: 0,
+    rendererChunksOut: 0,
+    workletPushed: 0
+  }
+  private fired = new Set<FlowIssue>()
+
+  reset(): void {
+    this.last = null
+    this.fired.clear()
+  }
+
+  observe(s: FlowSnapshot): FlowIssue[] {
+    if (!this.last) {
+      this.last = s
+      for (const key of COUNTER_KEYS) this.lastIncreaseAt[key] = s.atMs
+      return []
+    }
+    for (const key of COUNTER_KEYS) {
+      if (s[key] > this.last[key]) this.lastIncreaseAt[key] = s.atMs
+    }
+    this.last = s
+
+    const stalledFor = (key: CounterKey): number => s.atMs - this.lastIncreaseAt[key]
+    const issues: FlowIssue[] = []
+
+    if (
+      stalledFor('gateFramesOut') >= GATE_STALL_MS &&
+      this.lastIncreaseAt.micFramesIn > this.lastIncreaseAt.gateFramesOut
+    ) {
+      issues.push('gate-blocked')
+    }
+    if (
+      stalledFor('workletPushed') >= PLAYBACK_STALL_MS &&
+      this.lastIncreaseAt.rtAudioBytesIn > this.lastIncreaseAt.workletPushed
+    ) {
+      issues.push('playback-stalled')
+    }
+    const newestIncrease = Math.max(...COUNTER_KEYS.map((key) => this.lastIncreaseAt[key]))
+    if (s.atMs - newestIncrease >= MIC_STALL_MS) {
+      issues.push('mic-stalled')
+    }
+
+    const fresh = issues.filter((issue) => !this.fired.has(issue))
+    for (const issue of fresh) this.fired.add(issue)
+    return fresh
+  }
+}

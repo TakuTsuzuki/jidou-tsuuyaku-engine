@@ -3,8 +3,10 @@ import { SilenceGate, type SilenceGateConfig } from '@shared/silenceGate'
 
 const baseConfig: SilenceGateConfig = {
   holdMs: 100,
-  releaseSilenceMs: 100,
-  energyThreshold: 0.015,
+  releaseSilenceMs: 1200,
+  minEnergyThreshold: 0.005,
+  peakRatio: 0.3,
+  bypassAfterMs: 8000,
   frameMs: 50
 }
 
@@ -44,13 +46,13 @@ describe('SilenceGate (S8-11)', () => {
     expect(output.some(isSilent)).toBe(false)
   })
 
-  it('発話後の無音がholdへ到達するとrelease分をまとめて1回だけ出力する', () => {
+  it('発話後の無音がholdへ到達すると1200ms分のreleaseをまとめて1回だけ出力する', () => {
     const gate = new SilenceGate(baseConfig)
     gate.push(pcmFrame(10_000))
 
     expect(gate.push(pcmFrame(0))).toEqual([])
     const released = gate.push(pcmFrame(0))
-    expect(released).toHaveLength(2)
+    expect(released).toHaveLength(24)
     expect(released.every(isSilent)).toBe(true)
     expect(gate.push(pcmFrame(0))).toEqual([])
     expect(gate.push(pcmFrame(0))).toEqual([])
@@ -67,10 +69,38 @@ describe('SilenceGate (S8-11)', () => {
     expect(gate.push(resumed)).toEqual([resumed])
   })
 
-  it('RMSが閾値ちょうどなら発話として扱う', () => {
-    const gate = new SilenceGate({ ...baseConfig, energyThreshold: 0.5 })
+  it('RMSが絶対下限ちょうどなら発話として扱う', () => {
+    const gate = new SilenceGate({ ...baseConfig, minEnergyThreshold: 0.5 })
     const boundary = pcmFrame(16_384)
 
     expect(gate.push(boundary)).toEqual([boundary])
+  })
+
+  it('固定閾値0.015未満の静かな発話もローリングピーク比で即時転送する', () => {
+    const gate = new SilenceGate(baseConfig)
+    gate.push(pcmFrame(655)) // RMS≈0.020: 次フレームの適応閾値は約0.006
+    const quietSpeech = pcmFrame(300) // RMS≈0.0092
+
+    expect(gate.push(quietSpeech)).toEqual([quietSpeech])
+    expect(gate.wasBypassed()).toBe(false)
+  })
+
+  it('極小の非ゼロ音声しか来なくてもbypassAfterMs経過後は素通しする', () => {
+    const gate = new SilenceGate({
+      ...baseConfig,
+      holdMs: 10_000,
+      bypassAfterMs: 200
+    })
+    const veryQuiet = pcmFrame(20) // RMS≈0.00061: 非ゼロだが発話閾値未満
+
+    expect(gate.push(veryQuiet)).toEqual([])
+    expect(gate.push(veryQuiet)).toEqual([])
+    expect(gate.push(veryQuiet)).toEqual([])
+    expect(gate.wasBypassed()).toBe(false)
+    expect(gate.push(veryQuiet)).toEqual([veryQuiet])
+    expect(gate.wasBypassed()).toBe(true)
+
+    const silence = pcmFrame(0)
+    expect(gate.push(silence)).toEqual([silence])
   })
 })

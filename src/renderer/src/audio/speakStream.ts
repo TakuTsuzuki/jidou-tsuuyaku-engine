@@ -159,6 +159,13 @@ interface StreamPlayer {
   micMix: MicMix | null
 }
 
+/** S14: workletへ投入したチャンク数の累計(FlowMonitorのrenderer報告用) */
+let workletPushedCount = 0
+
+export function getWorkletPushedCount(): number {
+  return workletPushedCount
+}
+
 let player: StreamPlayer | null = null
 let initing: Promise<StreamPlayer> | null = null
 let lastDoneAt: number | null = null
@@ -290,6 +297,7 @@ export async function pushSpeakChunk(pcm: ArrayBuffer): Promise<{ routedToMeetin
   for (let i = 0; i < input.length; i++) samples[i] = input[i] / 32768
   current.receivedAudio = true
   current.node.port.postMessage({ type: 'push', samples }, [samples.buffer])
+  workletPushedCount += 1
   return { routedToMeeting: current.routedToMeeting }
 }
 

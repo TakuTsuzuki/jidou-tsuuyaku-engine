@@ -1,55 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ContextStore } from '../src/main/pipeline/context/ContextStore'
 
-type RealtimeTestEvent =
-  | { kind: 'audio'; pcm: Buffer }
-  | { kind: 'inputTranscript'; delta: string }
-  | { kind: 'outputTranscript'; delta: string }
-  | { kind: 'error'; message: string }
+vi.mock('../src/main/audioSetup', () => import('./helpers/audioSetupMock'))
+vi.mock('../src/main/pipeline/llm', () => import('./helpers/llmMock'))
+vi.mock('../src/main/pipeline/translate/realtimeSpeech', () => import('./helpers/realtimeMock'))
+vi.mock('../src/main/pipeline/stt/localWhisper', () => import('./helpers/localWhisperMock'))
+vi.mock('../src/main/settings', () => import('./helpers/settingsMock'))
 
-const audioSetupMocks = vi.hoisted(() => ({
-  interpreterOn: vi.fn(),
-  interpreterOff: vi.fn(),
-  isVirtualMicInUse: vi.fn()
-}))
-const llmMocks = vi.hoisted(() => ({ getLlm: vi.fn() }))
-const realtimeMocks = vi.hoisted(() => ({
-  callbacks: [] as Array<(event: RealtimeTestEvent) => void>,
-  close: vi.fn()
-}))
+import { isVirtualMicInUse, resetAudioSetupMock } from './helpers/audioSetupMock'
+import { getLlm, resetLlmMock } from './helpers/llmMock'
+import { resetRealtimeMock, sessions } from './helpers/realtimeMock'
+import { resetLocalWhisperMock } from './helpers/localWhisperMock'
+import { resetSettingsMock } from './helpers/settingsMock'
+import { cleanupSpeakControllers, makeSpeakController } from './helpers/speakController'
+import { phaseTimeoutMs } from '../src/main/speak'
+import { forceResumeLimitMs, shouldForceResume } from '@shared/micRouting'
 
-vi.mock('../src/main/audioSetup', () => audioSetupMocks)
-vi.mock('../src/main/pipeline/llm', () => llmMocks)
-vi.mock('../src/main/pipeline/translate/realtimeSpeech', () => ({
-  chooseSpeakLane: (hasOpenAiKey: boolean) => (hasOpenAiKey ? 'realtime' : 'local'),
-  RealtimeTranslateSession: class {
-    constructor(
-      _apiKey: string,
-      _targetLang: string,
-      callbacks: { onEvent: (event: RealtimeTestEvent) => void }
-    ) {
-      realtimeMocks.callbacks.push(callbacks.onEvent)
-    }
-
-    sendAudio(): void {}
-
-    close(): void {
-      realtimeMocks.close()
-    }
-  }
-}))
-vi.mock('../src/main/pipeline/stt/localWhisper', () => ({
-  LocalWhisperStt: class {
-    async start() {
-      return { sendAudio: vi.fn(), close: vi.fn().mockResolvedValue(undefined) }
-    }
-  }
-}))
-
-import { phaseTimeoutMs, SpeakController } from '../src/main/speak'
-import { shouldForceResume } from '@shared/micRouting'
-
-describe('Speak phase watchdog (R10)', () => {
+describe('S8/R10: Speak phase watchdog', () => {
   it('uses the maximum dwell time for each non-idle phase', () => {
     expect(phaseTimeoutMs('idle')).toBeNull()
     expect(phaseTimeoutMs('live')).toBeNull()
@@ -64,8 +30,8 @@ describe('Speak phase watchdog (R10)', () => {
   })
 })
 
-describe('Listen pause safety (R10)', () => {
-  it('forces resume once a pause has lasted 30 seconds', () => {
+describe('R10: Listen pause safety', () => {
+  it('forces resume once a pause has lasted past the phase limit', () => {
     expect(shouldForceResume(1_000, 30_999)).toBe(false)
     expect(shouldForceResume(1_000, 31_000)).toBe(true)
   })
@@ -74,50 +40,40 @@ describe('Listen pause safety (R10)', () => {
     expect(shouldForceResume(null, 31_000)).toBe(false)
     expect(shouldForceResume(31_000, 30_000)).toBe(false)
   })
+
+  it('recording中のme取込停止はフェーズウォッチドッグ(120s)より長く待つ', () => {
+    // 正当な長時間PTT録音(最大120s)の途中でme書き起こしを再開させない。
+    expect(forceResumeLimitMs('recording')).toBeGreaterThan(phaseTimeoutMs('recording')!)
+    expect(forceResumeLimitMs('speaking')).toBe(30_000)
+    expect(forceResumeLimitMs('translating')).toBe(30_000)
+    expect(shouldForceResume(0, 31_000, forceResumeLimitMs('recording'))).toBe(false)
+    expect(shouldForceResume(0, forceResumeLimitMs('recording'), forceResumeLimitMs('recording'))).toBe(true)
+  })
 })
 
-describe('Virtual mic route health (R11-2)', () => {
+describe('R11-2: Virtual mic route health', () => {
   const warning =
     '⚠️ 会議アプリが仮想マイクを読んでいません。マイク設定を「システムと同一(Same as System)」にしてください(AI音声が相手に届きません)'
-  const controllers: SpeakController[] = []
-
-  const makeController = (onMessage = vi.fn()): [SpeakController, typeof onMessage] => {
-    const store = {
-      compressedContext: () => '',
-      promptContext: () => '',
-      styleExamples: () => [],
-      addStylePair: vi.fn()
-    } as unknown as ContextStore
-    const controller = new SpeakController(
-      () => null,
-      () => ({ myLang: 'ja', meetingLang: 'en' }),
-      store,
-      undefined,
-      undefined,
-      onMessage
-    )
-    controllers.push(controller)
-    return [controller, onMessage]
-  }
 
   beforeEach(() => {
     vi.useFakeTimers()
-    llmMocks.getLlm.mockResolvedValue(null)
-    realtimeMocks.callbacks.length = 0
-    audioSetupMocks.interpreterOn.mockResolvedValue({ ok: true, realMicName: 'Built-in Mic' })
-    audioSetupMocks.interpreterOff.mockResolvedValue(undefined)
-    audioSetupMocks.isVirtualMicInUse.mockResolvedValue(false)
+    resetAudioSetupMock()
+    isVirtualMicInUse.mockResolvedValue(false)
+    resetLlmMock(null)
+    resetRealtimeMock()
+    resetLocalWhisperMock()
+    resetSettingsMock()
   })
 
   afterEach(() => {
-    for (const controller of controllers.splice(0)) controller.cancel()
+    cleanupSpeakControllers()
     vi.clearAllTimers()
     vi.useRealTimers()
     vi.clearAllMocks()
   })
 
   it('warns once 1.5 seconds after interpreter recording starts when BH16 is not in use', async () => {
-    const [controller, onMessage] = makeController()
+    const { controller, onMessage } = makeSpeakController()
 
     controller.onFnHold()
     await vi.advanceTimersByTimeAsync(0)
@@ -127,27 +83,27 @@ describe('Virtual mic route health (R11-2)', () => {
     expect(onMessage).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1)
 
-    expect(audioSetupMocks.isVirtualMicInUse).toHaveBeenCalledTimes(1)
+    expect(isVirtualMicInUse).toHaveBeenCalledTimes(1)
     expect(onMessage).toHaveBeenCalledOnce()
     expect(onMessage).toHaveBeenCalledWith(warning)
 
     await vi.advanceTimersByTimeAsync(5_000)
-    expect(audioSetupMocks.isVirtualMicInUse).toHaveBeenCalledTimes(1)
+    expect(isVirtualMicInUse).toHaveBeenCalledTimes(1)
   })
 
   it('does not warn when BH16 is in use', async () => {
-    audioSetupMocks.isVirtualMicInUse.mockResolvedValue(true)
-    const [controller, onMessage] = makeController()
+    isVirtualMicInUse.mockResolvedValue(true)
+    const { controller, onMessage } = makeSpeakController()
 
     controller.onFnHold()
     await vi.advanceTimersByTimeAsync(1_500)
 
-    expect(audioSetupMocks.isVirtualMicInUse).toHaveBeenCalledOnce()
+    expect(isVirtualMicInUse).toHaveBeenCalledOnce()
     expect(onMessage).not.toHaveBeenCalled()
   })
 
   it('does nothing after returning to idle before the delayed check', async () => {
-    const [controller, onMessage] = makeController()
+    const { controller, onMessage } = makeSpeakController()
 
     controller.onFnHold()
     await vi.advanceTimersByTimeAsync(0)
@@ -155,45 +111,24 @@ describe('Virtual mic route health (R11-2)', () => {
     await vi.advanceTimersByTimeAsync(1_500)
 
     expect(controller.phaseNow()).toBe('idle')
-    expect(audioSetupMocks.isVirtualMicInUse).not.toHaveBeenCalled()
+    expect(isVirtualMicInUse).not.toHaveBeenCalled()
     expect(onMessage).not.toHaveBeenCalled()
   })
 })
 
-describe('Live interpreter recovery (S8-10)', () => {
-  const controllers: SpeakController[] = []
-
-  const makeController = (onMessage = vi.fn()): [SpeakController, typeof onMessage] => {
-    const store = {
-      compressedContext: () => '',
-      promptContext: () => '',
-      styleExamples: () => [],
-      addStylePair: vi.fn()
-    } as unknown as ContextStore
-    const controller = new SpeakController(
-      () => null,
-      () => ({ myLang: 'ja', meetingLang: 'en' }),
-      store,
-      undefined,
-      undefined,
-      onMessage
-    )
-    controllers.push(controller)
-    return [controller, onMessage]
-  }
-
+describe('S8-10: Live interpreter recovery', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     process.env.OPENAI_API_KEY = 'test-key'
-    llmMocks.getLlm.mockResolvedValue({ local: false })
-    realtimeMocks.callbacks.length = 0
-    audioSetupMocks.interpreterOn.mockResolvedValue({ ok: true, realMicName: 'Built-in Mic' })
-    audioSetupMocks.interpreterOff.mockResolvedValue(undefined)
-    audioSetupMocks.isVirtualMicInUse.mockResolvedValue(true)
+    resetAudioSetupMock()
+    resetLlmMock({ local: false })
+    resetRealtimeMock()
+    resetLocalWhisperMock()
+    resetSettingsMock()
   })
 
   afterEach(() => {
-    for (const controller of controllers.splice(0)) controller.cancel()
+    cleanupSpeakControllers()
     delete process.env.OPENAI_API_KEY
     vi.clearAllTimers()
     vi.useRealTimers()
@@ -201,51 +136,51 @@ describe('Live interpreter recovery (S8-10)', () => {
   })
 
   it('keeps live active across 2-second reconnects and returns to idle after three consecutive errors', async () => {
-    const [controller, onMessage] = makeController()
+    const { controller, onMessage } = makeSpeakController()
     await controller.startLive()
 
     expect(controller.phaseNow()).toBe('live')
-    expect(realtimeMocks.callbacks).toHaveLength(1)
-    realtimeMocks.callbacks[0]({ kind: 'audio', pcm: Buffer.alloc(480) })
+    expect(sessions).toHaveLength(1)
+    sessions[0].emit({ kind: 'audio', pcm: Buffer.alloc(480) })
     expect(controller.rtAudioBytes).toBe(480)
 
-    realtimeMocks.callbacks[0]({ kind: 'error', message: 'first' })
+    sessions[0].emit({ kind: 'error', message: 'first' })
     expect(controller.phaseNow()).toBe('live')
     await vi.advanceTimersByTimeAsync(2_000)
-    expect(realtimeMocks.callbacks).toHaveLength(2)
+    expect(sessions).toHaveLength(2)
 
-    realtimeMocks.callbacks[1]({ kind: 'error', message: 'second' })
+    sessions[1].emit({ kind: 'error', message: 'second' })
     await vi.advanceTimersByTimeAsync(2_000)
-    expect(realtimeMocks.callbacks).toHaveLength(3)
+    expect(sessions).toHaveLength(3)
 
-    realtimeMocks.callbacks[2]({ kind: 'error', message: 'third' })
+    sessions[2].emit({ kind: 'error', message: 'third' })
     expect(controller.phaseNow()).toBe('idle')
     expect(onMessage).toHaveBeenCalledWith(expect.stringContaining('3回連続'))
   })
 
   it('stops a pending reconnect and drains renderer audio on explicit live stop', async () => {
-    const [controller] = makeController()
+    const { controller } = makeSpeakController()
     await controller.startLive()
-    realtimeMocks.callbacks[0]({ kind: 'error', message: 'retry' })
+    sessions[0].emit({ kind: 'error', message: 'retry' })
 
     controller.stopLive()
     await vi.advanceTimersByTimeAsync(2_000)
 
     expect(controller.phaseNow()).toBe('idle')
-    expect(realtimeMocks.callbacks).toHaveLength(1)
+    expect(sessions).toHaveLength(1)
   })
 
   it('resets the consecutive failure count after audio or transcript activity', async () => {
-    const [controller] = makeController()
+    const { controller } = makeSpeakController()
     await controller.startLive()
 
-    realtimeMocks.callbacks[0]({ kind: 'error', message: 'first' })
+    sessions[0].emit({ kind: 'error', message: 'first' })
     await vi.advanceTimersByTimeAsync(2_000)
-    realtimeMocks.callbacks[1]({ kind: 'audio', pcm: Buffer.alloc(16) })
-    realtimeMocks.callbacks[1]({ kind: 'error', message: 'second' })
+    sessions[1].emit({ kind: 'audio', pcm: Buffer.alloc(16) })
+    sessions[1].emit({ kind: 'error', message: 'second' })
     await vi.advanceTimersByTimeAsync(2_000)
-    realtimeMocks.callbacks[2]({ kind: 'outputTranscript', delta: 'ok' })
-    realtimeMocks.callbacks[2]({ kind: 'error', message: 'third' })
+    sessions[2].emit({ kind: 'outputTranscript', delta: 'ok' })
+    sessions[2].emit({ kind: 'error', message: 'third' })
 
     expect(controller.phaseNow()).toBe('live')
   })

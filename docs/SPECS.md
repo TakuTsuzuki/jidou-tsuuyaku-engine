@@ -14,7 +14,7 @@
 | S1-5 | whisper-serverの死活を監視し、落ちていたら自動再起動する。推論のfetch失敗は再起動後に1回リトライし、セッションを止めない | 結合(`test:listen`)+実機 |
 | S1-6 | 相手言語が`auto`のとき、STTが判定した言語が対応範囲(ja/en/zh)外なら、そのfinalをUI・翻訳・議事録へ出さず破棄する。言語判定値自体がないfinalは保持する | `langs.test.ts`+結合 |
 | S1-7 | remote/meを問わず、final全体が`*...*`/`[...]`/`(...)`/`【...】`の効果音表記またはWhisper定型ノイズなら破棄する。LocalWhisperは有声区間が`minUtteranceSec`(既定0.4秒)未満ならfinal推論前に破棄する | `noise.test.ts`+結合 |
-| S1-8 | (実地バグ: meにアイスランド語等の幻覚)**meのfinalにも言語ゲート**を適用する: 検出言語がサポート外なら破棄。相手言語が明示指定のときは {自分の言語, 相手の言語} 以外の検出も破棄(ユーザーが絶対話さない言語を聞き取らない)。言語判定値がないfinalは保持 | `langs.test.ts`+結合 |
+| S1-8(v2) | **STTイベントのゲートは単一の純関数に集約し、partial・finalの両方に適用する**(v1はfinal限定でpartialが素通り→破棄されたfinalに置き換えられない孤児行が画面に残る再発バグ)。判定: (a)finalのノイズテキスト破棄(S1-7) (b)remote×auto時のサポート外言語破棄(S1-6) (c)me: 検出言語がサポート外は破棄、相手言語明示時は{自分,相手}以外も破棄。言語判定値なしは保持。**finalを破棄したとき、同一発話のpartialを表示済みならrendererへ削除通知(`TRANSCRIPT_REMOVE`)を送り孤児行を残さない** | `langs.test.ts`(ゲート純関数)+結合 |
 
 ## S2. 翻訳レーン
 
@@ -98,7 +98,7 @@ v3: 通常時の生声は**会議アプリが実マイクを直接使う**(ア�
 | S8-6 | 会議ブリーフ、ローリング要約、直近の確定発言を優先順に600推定トークン以内へ圧縮し、Realtimeセッションのinstructionsへ開始時・更新時に注入する。translationsエンドポイントがinstructionsを拒否した場合は、instructionsなしの更新を1回だけ再送して文脈なしへ自動デグレードする | `contextInjection.test.ts`(R12/R14) |
 | S8-7(v3) | 通訳2方式はUI操作で使い分ける(R19 v3: Fnダブルタップ=逐次、🌐トグル=同時)。**原声ミックスは`live`フェーズ(S8-10)のみ**。逐次通訳(recording/translating/speaking)では原声を一切ミックスしない(R7 v2: オーバーラップ禁止)。ミックスは解決済みの実マイクを**エコーキャンセル/ノイズ抑制/自動ゲインすべて無効**で開き(ChromiumのAECは同一rendererの再生音=自声ミックスを参照して生声を自己相殺する実地バグのため。相手声のスピーカー回り込みは会議アプリ側のAECが除去する。スピーカー利用時はヘッドホン推奨)、`MediaStreamSource → GainNode(originalGain) → BH16 destination`でAI音声(translatedGain)に重ねる。live終了で切断・解放する | `micRouting.test.ts`+実機 |
 | S8-8 | ミックス音量は設定スライダー(0〜1)で調整可能。original=生声/translated=AI音声。保存時に稼働中セッションへも即時反映し、値は0〜1へクランプ(不正値は1) | `speakStreamRing.test.ts`(T24) |
-| S8-11 | (精度ノブ)**同時通訳の区切り待ち(無音スプライス)**: live中のマイク→Realtime転送に純ロジックのSilenceGateを挟む。発話中フレームは即時転送。無音フレームは保留し、設定秒数`liveHoldSec`(0〜5s, 0=無効)未満で発話が再開したら保留分を破棄して連結(サーバVADに区切りを見せない=翻訳単位が長くなる)。無音が設定秒数に達したら約700msの無音を転送してサーバの確定を促し、以後の無音は次の発話まで破棄する。無音判定はRMS閾値(config集約)。translations APIがVAD設定を拒否するため(実測)クライアント側で実装する | `silenceGate.test.ts` |
+| S8-11(v2) | (精度ノブ)**同時通訳の区切り待ち(無音スプライス)は必ずフェイルオープン**: live中のマイク→Realtime転送にSilenceGateを挟む。発話中フレームは即時転送、無音は保留し、`liveHoldSec`(0〜5s, 0=無効)未満で発話再開なら保留分を破棄して連結。無音がhold到達で`releaseSilenceMs`(既定1200ms。サーバVAD確定に700msでは不足し得る)の無音を転送し、以後の無音は次の発話まで破棄。**無音判定は固定閾値ではなく適応閾値**(ローリングピークの比率と絶対下限のmax。静かなマイクで全フレームが無音扱いになる全損の再発防止)。さらにフェイルセーフとして、**非ゼロ音声を受け続けているのに一定時間(8s)何も転送していない場合はゲートを自動バイパス**し警告を表示する(v1はマイクレベルが閾値未満だと翻訳へ音声が一切届かない実地バグ) | `silenceGate.test.ts` |
 | S8-9 | (R7 v2)逐次通訳のRealtimeレーンは、`recording`中に受信した翻訳音声チャンクを**mainでバッファし送出しない**。確定タップで`speaking`へ遷移した後にバッファを順次送出し、以後の受信分は即時送出する。cancel・barge-in・ウォッチドッグ復帰ではバッファを破棄する。ローカルレーンは従来どおり(確定後に翻訳→TTS) | `micRouting.test.ts`(純ロジック)+実機 |
 | S8-10(v3) | (R19 v3)**ライブ通訳セッション**: ヘッダーの「同時通訳」トグルスイッチ(ON/OFF状態を常時表示。Listen中のみ有効・IPC `SPEAK_LIVE`)で**会話中の任意タイミングに**切り替える。逐次通訳の実行中(recording/translating/speaking)にONした場合は進行中のPTTをbarge-in中断してliveへ移行する。ON中は`SpeakState`が新フェーズ`live`(LISTEN_STOP・quit・トグルOFFで終了)。`UserSettings.interpreterMode`と⚙設定のモード選択は廃止(ミックス音量スライダーは存続)。区間中は既定入力→BH16切替(S6-8と同じ復元保証)、マイクフレームはRealtimeへ常時ストリーム+me書き起こしへも並行して流す(`routeMicFrame('live')`→toSpeak/toMe両方true)。受信翻訳音声は到着次第即時再生(バッファリングなし)。`live`にフェーズタイムアウトは適用しない。Realtime WSエラー時は2秒間隔で自動再接続(連続3回失敗でメッセージ表示+idle復帰=経路復元)。live中のPTT操作(Fn/⌥Space)は無視する。me発言のログ・翻訳は既存のmeパイプライン(S7-1/S2)が担い、rtのtranscriptはUI表示のみに使う | `micRouting.test.ts`+`watchdog.test.ts`+V8 |
 
@@ -128,6 +128,14 @@ v3: 通常時の生声は**会議アプリが実マイクを直接使う**(ア�
 | S11-1 | Listen中も相手/自分の言語セレクタを操作できる。相手言語の変更時は相手STTセッションを新しい`language`で再起動し、切替中の音声フレームは破棄してよい。自分言語の変更は以後の字幕翻訳・通訳ターゲットへ即時反映する | typecheck+実機 |
 | S11-3 | (実地バグ: live中に相手言語を変えても音声翻訳が旧言語のまま)言語変更は**稼働中のRealtime通訳セッション(live/逐次recording)の出力言語へも即時反映**する(`session.update`再送。サーバ拒否時はliveの自動再接続が新言語でセッションを作り直す)。言語を開始時に固定してよいのはセッション再生成で追従する箇所のみ | `realtimeSpeech.test.ts`+実機 |
 | S11-2 | (実地バグ 2026-08-06)言語変更時、**既存の確定セグメントへ新ターゲットの訳をバックフィル**する: 現在の言語設定で必要なターゲット(S2-1)のうち未生成のものだけを直近100セグメントへ追加生成する。既生成の訳は再翻訳せず、保存時も既存訳へマージする(`translations`を丸ごと置換して既存訳を消さない)。結合(S2-8)による再翻訳は従来どおり全ターゲットを引き直す | `langs.test.ts`+実機 |
+
+## S14. 音声流量の自己監視(信頼性v6・ARCHITECTURE §12a-4)
+
+| ID | 仕様 | 検証 |
+|---|---|---|
+| S14-1 | mainは通訳経路のホップ別カウンタを保持する: `micFramesIn`(pushAudio受領)/`gateFramesOut`(SilenceGate通過)/`rtAudioBytesIn`(翻訳音声受信)/`rendererChunksOut`(SPEAK_AUDIO_CHUNK送出)。rendererは`workletPushed`(再生投入)を2秒ごとにmainへ報告する(IPC `AUDIO_FLOW_REPORT`) | `flowMonitor.test.ts`(純ロジック) |
+| S14-2 | live/recording中、監視ルールを純関数で判定する: (a)micFramesInが5秒間増えていない→「マイク入力が届いていません」 (b)micは増えるがgate出力が8秒ゼロ→SilenceGateバイパス(S8-11 v2と連動) (c)rtAudioBytesInは増えるがworkletPushedが5秒増えない→「再生経路が詰まっています」+プレイヤー再生成 (d)警告は同一要因につき1セッション1回 | `flowMonitor.test.ts` |
+| S14-3 | E2E V8はカウンタの流量(mic→rt→renderer)がすべて>0であることも検証する | V8拡張 |
 
 ## S13. スレッド初期化(R20)
 

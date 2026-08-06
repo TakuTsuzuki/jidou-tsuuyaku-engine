@@ -26,6 +26,7 @@ import {
   setMixGains,
   detachMicMix,
   endSpeakStream,
+  getWorkletPushedCount,
   pushSpeakChunk,
   setSpeakStreamCallbacks
 } from './audio/speakStream'
@@ -64,7 +65,15 @@ export function App(): React.JSX.Element {
     setSpeakStreamCallbacks({
       onDrained: () => void window.cockpit?.speakPlaybackDone()
     })
-    return () => setSpeakStreamCallbacks({})
+    // S14: 再生投入カウンタをmainのFlowMonitorへ定期報告する
+    const flowTimer = setInterval(
+      () => window.cockpit?.reportAudioFlow(getWorkletPushedCount()),
+      2000
+    )
+    return () => {
+      clearInterval(flowTimer)
+      setSpeakStreamCallbacks({})
+    }
   }, [])
 
   useEffect(() => {
@@ -78,6 +87,10 @@ export function App(): React.JSX.Element {
           next[i] = { ...next[i], ...s }
           return next
         })
+      }),
+      window.cockpit?.on(IPC.M2R.TRANSCRIPT_REMOVE, (payload) => {
+        const { id } = payload as { id: string }
+        setSegments((prev) => prev.filter((segment) => segment.id !== id))
       }),
       window.cockpit?.on(IPC.M2R.TRANSLATION, (u) => {
         const t = u as TranslationUpdate

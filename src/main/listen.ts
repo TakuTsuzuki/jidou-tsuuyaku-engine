@@ -21,13 +21,12 @@ import { MinutesGenerator } from './pipeline/minutes/MinutesGenerator'
 import { LiveMinutesGenerator } from './pipeline/minutes/LiveMinutesGenerator'
 import { config } from './config'
 import {
-  acceptMyLanguage,
-  isSupportedLang,
+  gateSttEvent,
   missingTranslationTargets,
   normalizeLang,
   translationTargets
 } from '@shared/langs'
-import { isEchoOfRemote, isNoiseText, mergeText, shouldMerge } from '@shared/segmentMerge'
+import { isEchoOfRemote, mergeText, shouldMerge } from '@shared/segmentMerge'
 import { renderTranscriptMarkdown } from '@shared/transcriptMarkdown'
 import {
   remoteIngestPaused,
@@ -450,28 +449,25 @@ export class ListenPipeline {
   }
 
   private onSttEvent(e: SttEvent, speaker?: 'me'): void {
-    if (e.isFinal && isNoiseText(e.text)) return
-    const detectedLang = isSupportedLang(e.lang) ? e.lang : normalizeLang(e.lang)
-    if (
-      e.isFinal &&
-      speaker !== 'me' &&
-      this.langs.meetingLang === 'auto' &&
-      e.lang !== undefined &&
-      !detectedLang
-    ) {
+    const id = speaker === 'me' ? `my-${e.utteranceId}` : e.utteranceId
+    const gate = gateSttEvent(
+      {
+        speaker: speaker === 'me' ? 'me' : 'remote',
+        isFinal: e.isFinal,
+        text: e.text,
+        lang: e.lang
+      },
+      this.langs.myLang,
+      this.langs.meetingLang
+    )
+    if (gate === 'drop') {
+      if (e.isFinal) this.win()?.webContents.send(IPC.M2R.TRANSCRIPT_REMOVE, { id })
       return
     }
-    // S1-8: meは「自分が絶対話さない言語」を破棄(アイスランド語等の幻覚転写の実地バグ対策)
-    if (
-      e.isFinal &&
-      speaker === 'me' &&
-      !acceptMyLanguage(e.lang, this.langs.myLang, this.langs.meetingLang)
-    ) {
-      return
-    }
+    const detectedLang = normalizeLang(e.lang)
     const incoming: TranscriptSegment = {
       // 相手/自分の2セッションでutteranceIdが衝突しないようme側はprefixを付ける
-      id: speaker === 'me' ? `my-${e.utteranceId}` : e.utteranceId,
+      id,
       speaker: speaker ?? e.speaker ?? 'S1',
       lang:
         detectedLang ?? (speaker === 'me' ? this.langs.myLang : this.langs.meetingLang),
@@ -498,6 +494,7 @@ export class ListenPipeline {
         this.recentRemoteFinals.map((remote) => remote.text)
       )
     ) {
+      this.win()?.webContents.send(IPC.M2R.TRANSCRIPT_REMOVE, { id })
       return
     }
 
