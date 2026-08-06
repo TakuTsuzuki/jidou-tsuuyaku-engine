@@ -86,6 +86,8 @@ v3: 通常時の生声は**会議アプリが実マイクを直接使う**(ア�
 | S7-7 | マイク解決は常に具体的な実マイクdeviceIdへ固定する('default'追従禁止。通訳モード区間の既定入力切替でBH16を拾わないため) | `micResolve.test.ts` |
 | S7-10 | (実地: 素のDiscordでは正常・本アプリ経由でのみマイク穴→ソフト側因)**マイクは常に1本のgetUserMediaのみ**: STTフレーム化とliveミックスは同一MediaStreamを共有し、多重キャプチャを禁止する(素の会議アプリと同じ土俵)。voiceProcessing(VPIO)は**常時有効**(v2: live中無効化の実験はVPIOのAGC喪失で発話検出が全滅する退行を起こし撤回。S7-6のエコキャンとS1系の発話検出はAGC前提)。ストリームの所有はキャプチャ側で、ミックスのdetachでtrackを止めない | 実機+随伴アプリA/B |
 | S7-11 | (製品機能・退行の即時可視化)Listen中、meチャンネルへ届くマイクフレームが実質無音(int16 RMS<120)のまま15秒続いたら「マイクから音声が届いていません」を一度だけ通知する(マイクミュート・入力設定ミス・経路退行の検知。Listen開始でリセット) | `micRouting.test.ts` |
+| S7-12 | (パッケージ版の実地: マイク取込が全無音)macOSのマイク権限(TCC)を起動時・Listen開始時・同時通訳開始時に確認する: 未決定なら`askForMediaAccess`でOSプロンプトを表示、拒否済みならシステム設定の手順を通知する。開発時はdev用Electronの既得権限で動くため欠落が露見しない/Chromiumは権限なしでも無音フレームを返す経路があり、S7-11警告+書き起こし全滅として現れる | 実機(パッケージ版E2E) |
+| S7-13 | (パッケージ版の実地の根本原因)rendererのAudioWorklet読み込みは**絶対パス禁止**: `/worklets/…`はdevのviteサーバでは動くが、パッケージ版(file://でindex.htmlをロード)ではFSルートを指して404になり、addModule例外→キャプチャ/再生が無言で始まらない。`new URL('worklets/…', document.baseURI)`のページ相対で解決する。キャプチャ起動失敗のcatchはログへ出す(無言の握りつぶし禁止)。**パッケージ固有バグはdev起動のE2Eでは検出不能**のため、V9はパッケージ版バイナリに対しても実行できる(`test:e2e:mic -- <gain> /Applications/自動通訳くん.app`) | V9(パッケージ版) |
 | S7-8 | (R10)取込停止の強制復帰上限はフェーズ別(`forceResumeLimitMs`): recordingは正当な長時間録音を誤復帰させない長め、translating/speakingは30s。強制復帰後も新しいフェーズ遷移でゲートは再度働き、Listenのstart/stopで前セッションの停止タイムスタンプを引きずらない。STT自動復帰リトライが枯渇(60秒に3回失敗)したら以後の停止をユーザーへ一度だけ通知する | `listenGate.test.ts` |
 | S7-9 | (S7-4改2の補強)rendererのマイク起動はレース安全: getUserMedia解決前にフェーズがtranslating/speakingへ進んでいたら取得済みストリームを即closeする(世代カウンタ)。開きっぱなしはAI音声ダッキングの要因 | 実装(App.tsx)+実機 |
 

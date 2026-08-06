@@ -1,4 +1,13 @@
-import { app, BrowserWindow, dialog, globalShortcut, ipcMain, nativeImage, shell } from 'electron'
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  globalShortcut,
+  ipcMain,
+  nativeImage,
+  shell,
+  systemPreferences
+} from 'electron'
 import { join } from 'node:path'
 import 'dotenv/config'
 import { IPC } from '@shared/ipc'
@@ -24,6 +33,29 @@ let speak: SpeakController
 let stopFn: (() => void) | null = null
 let tap: SystemTapHandle | null = null
 let recorder: MeetingRecorder | null = null
+
+/**
+ * S7-12: マイク権限の確認と要求(macOS TCC)。
+ * 開発時はdev用Electronの既得権限で動くため欠落が露見しないが、パッケージ版は
+ * 独自バンドルIDで権限が未決定のまま。Chromiumのキャプチャは権限なしでも
+ * 「無音フレーム」を返す経路があり、書き起こし全滅として現れる(実地)。
+ * 未決定ならOSプロンプトを出し、拒否済みならユーザーへ設定手順を告知する。
+ */
+async function ensureMicAccess(): Promise<void> {
+  if (process.platform !== 'darwin') return
+  const status = systemPreferences.getMediaAccessStatus('microphone')
+  console.log(`[mic] access status: ${status}`)
+  if (status === 'not-determined') {
+    const granted = await systemPreferences.askForMediaAccess('microphone')
+    console.log(`[mic] access ${granted ? 'granted' : 'denied'} by prompt`)
+    if (granted) return
+  } else if (status === 'granted') {
+    return
+  }
+  listen.announceMessage(
+    '⚠ マイクへのアクセスが許可されていません。システム設定 > プライバシーとセキュリティ > マイク で「自動通訳くん」を許可して、アプリを再起動してください'
+  )
+}
 
 function createCockpit(): void {
   cockpit = new BrowserWindow({
@@ -109,9 +141,12 @@ app.whenReady().then(() => {
   if (process.env.JIDO_E2E === '1' && process.env.JIDO_E2E_MIC) {
     listen.setE2eMic(process.env.JIDO_E2E_MIC)
   }
+  // S7-12: マイク中心の製品のため、初回起動時点で権限プロンプトを出す(会議中の不意の全滅を防ぐ)
+  void ensureMicAccess()
 
   // Listen(R15 タップ方式): 既定デバイスは一切変更せず、システム出力をタップして会議音声を取得
   ipcMain.handle(IPC.R2M.LISTEN_START, async (_e, opts?: ListenOptions) => {
+    await ensureMicAccess()
     const stamp = meetingStamp(new Date())
     if (!listen.getStatus().listening) listen.setSessionStamp(stamp)
     const status = await listen.start(opts)
@@ -185,8 +220,12 @@ app.whenReady().then(() => {
   )
   ipcMain.handle(IPC.R2M.SPEAK_COMMIT, (_e, text: string) => speak.commitText(text))
   ipcMain.handle(IPC.R2M.SPEAK_LIVE, async (_e, on: boolean) => {
-    if (on) await speak.startLive()
-    else speak.stopLive()
+    if (on) {
+      await ensureMicAccess()
+      await speak.startLive()
+    } else {
+      speak.stopLive()
+    }
   })
   ipcMain.handle(IPC.R2M.SPEAK_PLAYBACK_DONE, () => speak.onPlaybackDone())
 

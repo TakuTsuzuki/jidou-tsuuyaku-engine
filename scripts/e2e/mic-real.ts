@@ -12,7 +12,10 @@
  *
  * gain(既定0.05≒-26dB)で静かなBluetoothマイク相当の低レベル入力を模擬する。
  * VPIO(AGC)を切る類の退行が再発するとこのテストが落ちる(退行番犬)。
- * usage: tsx scripts/e2e/mic-real.ts [gain]
+ *
+ * S7-13: 第2引数に.appパスを渡すとdevではなく**パッケージ版バイナリ**を起動して検証する
+ * (file://読み込み起因のパッケージ固有バグはdev起動では検出できない)。
+ * usage: tsx scripts/e2e/mic-real.ts [gain] [/path/to/自動通訳くん.app]
  */
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, statSync, unlinkSync } from 'node:fs'
@@ -28,6 +31,7 @@ const baseUrl = 'http://127.0.0.1:8299'
 const micDevice = 'BlackHole 16ch'
 const fixturePattern = /予算|レビュー/
 const gain = Number(process.argv[2] ?? '0.05')
+const appBundle = process.argv[3] // 指定時はパッケージ版を検証(S7-13)
 
 interface DebugState {
   status: AppStatus
@@ -46,12 +50,16 @@ async function main(): Promise<void> {
   const wav = generateFixture()
   await assertDebugPortFree()
 
-  console.log(`[startup] JIDO_E2E=1 JIDO_E2E_MIC="${micDevice}" npm run dev (gain=${gain})`)
-  dev = spawn('npm', ['run', 'dev'], {
-    cwd: root,
-    env: { ...process.env, JIDO_E2E: '1', JIDO_E2E_MIC: micDevice },
-    stdio: ['ignore', 'pipe', 'pipe']
-  })
+  const env = { ...process.env, JIDO_E2E: '1', JIDO_E2E_MIC: micDevice }
+  if (appBundle) {
+    const bin = join(appBundle, 'Contents/MacOS/自動通訳くん')
+    if (!existsSync(bin)) throw new Error(`app binary not found: ${bin}`)
+    console.log(`[startup] packaged app: ${bin} (gain=${gain})`)
+    dev = spawn(bin, [], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+  } else {
+    console.log(`[startup] JIDO_E2E=1 JIDO_E2E_MIC="${micDevice}" npm run dev (gain=${gain})`)
+    dev = spawn('npm', ['run', 'dev'], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] })
+  }
   dev.stdout?.on('data', collectDevLog)
   dev.stderr?.on('data', collectDevLog)
   await waitForState(60_000)

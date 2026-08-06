@@ -249,7 +249,10 @@ async function createPlayer(): Promise<StreamPlayer> {
   // sampleRateを指定せず、setSinkId先(BH16)のネイティブレートで開く。
   const context = new AudioContext({ latencyHint: 'interactive' })
   try {
-    await context.audioWorklet.addModule('/worklets/pcm-stream-player.js')
+    // S7-13: パッケージ版はfile://読み込みのため絶対パス不可(capture.ts同様)。ページ相対で解決する
+    await context.audioWorklet.addModule(
+      new URL('worklets/pcm-stream-player.js', document.baseURI).href
+    )
     const sink = await findBlackhole16()
     let routedToMeeting = false
     if (sink) {

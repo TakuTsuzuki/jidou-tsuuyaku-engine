@@ -200,7 +200,9 @@ export function App(): React.JSX.Element {
             setMicStream(h.stream) // S7-10: ミックスは同じストリームを共有する
           }
         })
-        .catch(() => undefined)
+        // S7-13: キャプチャ起動失敗は無言で握りつぶさない(パッケージ版のワークレット404が
+        // 「マイク無音」として長時間潜伏した実地バグ)。ログに残しFlowMonitor(S14)の警告に委ねる
+        .catch((err) => console.error('[mic] startCapture failed:', err))
         .finally(() => {
           micStarting.current = false
         })
