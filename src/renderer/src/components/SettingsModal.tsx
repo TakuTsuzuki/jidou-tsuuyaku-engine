@@ -74,7 +74,7 @@ export function SettingsModal({
             <input
               type="range"
               min={0}
-              max={3}
+              max={5}
               step={0.25}
               value={s.liveHoldSec}
               onChange={(e) => set('liveHoldSec', Number(e.target.value))}
