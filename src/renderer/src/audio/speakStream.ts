@@ -4,7 +4,7 @@
  */
 
 import {
-  SPEAK_MIX_AEC,
+  SPEAK_MIX_BOOST,
   SPEAK_REALTIME_PREROLL_MS,
   SPEAK_REALTIME_REPREROLL_MS,
   SPEAK_REBUFFER_AFTER_MS
@@ -169,8 +169,9 @@ export class PcmStreamRing {
 }
 
 interface MicMix {
-  stream: MediaStream
   source: MediaStreamAudioSourceNode
+  boost: GainNode
+  compressor: DynamicsCompressorNode
   gain: GainNode
 }
 
@@ -222,8 +223,10 @@ function detachPlayerMicMix(current: StreamPlayer): void {
   current.micMix = null
   if (micMixedPlayer === current) micMixedPlayer = null
   mix.source.disconnect()
+  mix.boost.disconnect()
+  mix.compressor.disconnect()
   mix.gain.disconnect()
-  mix.stream.getTracks().forEach((track) => track.stop())
+  // S7-10: ストリームはSTTキャプチャと共有(所有はcapture側)のためここでは止めない
 }
 
 function closePlayer(current: StreamPlayer): void {
@@ -363,43 +366,38 @@ export async function pushSpeakChunk(pcm: ArrayBuffer): Promise<SpeakChunkResult
 }
 
 /**
- * S8-7: 同時通訳の原声をAI音声と同じBH16 AudioContextへミックスする。
- * 引数は必ず解決済みの実マイクID(nullの場合はOS既定)とする。
+ * S8-7(v4)/S7-10: 同時通訳の原声をAI音声と同じBH16 AudioContextへミックスする。
+ * ストリームはSTTキャプチャと共有(多重getUserMediaの禁止=素の会議アプリと同じ1本)。
+ * チェーン: source → boost(+18dB) → compressor → userGain → muteGain。
+ * BT/VPIO経由の小信号(実測ピーク約-40dB)を可聴域へ正規化する。
  */
 export async function attachMicMix(
-  deviceId: string | null,
+  stream: MediaStream,
   gainValue: number
 ): Promise<{ attached: boolean; routedToMeeting: boolean }> {
   const request = ++micMixRequest
   const current = await ensurePlayer()
-  let stream: MediaStream
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
-        echoCancellation: SPEAK_MIX_AEC,
-        noiseSuppression: SPEAK_MIX_AEC,
-        autoGainControl: SPEAK_MIX_AEC
-      }
-    })
-  } catch (error) {
-    closeIfUnused(current)
-    throw error
-  }
 
   if (request !== micMixRequest || current.closed || current.ending) {
     // 別リクエストに追い越された(=こちらは破棄)。経路異常ではないので警告判定に使わない
-    stream.getTracks().forEach((track) => track.stop())
     closeIfUnused(current)
     return { attached: false, routedToMeeting: false }
   }
 
   detachPlayerMicMix(current)
   const source = current.context.createMediaStreamSource(stream)
+  const boost = current.context.createGain()
+  boost.gain.value = SPEAK_MIX_BOOST
+  const compressor = current.context.createDynamicsCompressor()
+  compressor.threshold.value = -20
+  compressor.knee.value = 10
+  compressor.ratio.value = 4
+  compressor.attack.value = 0.003
+  compressor.release.value = 0.15
   const gain = current.context.createGain()
   gain.gain.value = clampGain(gainValue)
-  source.connect(gain).connect(current.muteGain)
-  current.micMix = { stream, source, gain }
+  source.connect(boost).connect(compressor).connect(gain).connect(current.muteGain)
+  current.micMix = { source, boost, compressor, gain }
   micMixedPlayer = current
   if (current.context.state === 'suspended') {
     await current.context.resume().catch(() => undefined)

@@ -25,6 +25,10 @@ export async function listAudioInputs(): Promise<AudioInputInfo[]> {
 }
 
 export interface CaptureHandle {
+  /** S7-10: STTとミックスで共有する単一のマイクストリーム(多重getUserMedia禁止) */
+  stream: MediaStream
+  /** このストリームを開いたときのボイス処理設定(live遷移時の再オープン判定に使う) */
+  voiceProcessing: boolean
   stop(): void
 }
 
@@ -57,6 +61,8 @@ export async function startCapture(
   source.connect(node)
 
   return {
+    stream,
+    voiceProcessing: vp,
     stop() {
       node.port.onmessage = null
       source.disconnect()

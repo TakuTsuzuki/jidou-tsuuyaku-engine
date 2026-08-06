@@ -60,6 +60,7 @@ export function App(): React.JSX.Element {
   const [showGuide, setShowGuide] = useState(false)
   const [virtualMicMissing, setVirtualMicMissing] = useState(false)
   const micCapture = useRef<CaptureHandle | null>(null)
+  const [micStream, setMicStream] = useState<MediaStream | null>(null)
   const micStarting = useRef(false)
   const micGeneration = useRef(0)
   const settingsRef = useRef<SafeSettings | null>(null)
@@ -168,6 +169,15 @@ export function App(): React.JSX.Element {
   const listening = !!status?.listening
   useEffect(() => {
     const active = myMicCaptureActive(listening, speakState.phase)
+    // S7-10: live中はVPIO(Appleのノイズゲート)を無効化する。VPIOが小音量の発話を
+    // ゼロ埋めで切る挙動が、実測されたマイク穴の有力因のため(ヘッドセット利用ではAEC不要)
+    const wantVp = speakState.phase !== 'live'
+    if (active && micCapture.current && micCapture.current.voiceProcessing !== wantVp) {
+      micGeneration.current += 1
+      micCapture.current.stop()
+      micCapture.current = null
+      setMicStream(null)
+    }
     if (active && !micCapture.current && !micStarting.current) {
       micStarting.current = true
       const generation = micGeneration.current
@@ -178,13 +188,16 @@ export function App(): React.JSX.Element {
         status?.realMicLabel ?? status?.systemMicLabel ?? null
       )
       void startCapture(resolved, (f) => window.cockpit?.sendMicAudio(f), {
-        voiceProcessing: true // S7-6
+        voiceProcessing: wantVp // S7-6/S7-10
       })
         .then((h) => {
           // 解決前にphaseがtranslating/speakingへ進んでいたら即閉じる。
           // 放置するとS7-4違反(getUserMedia開きっぱなし)でAI音声がダッキングされる
           if (generation !== micGeneration.current) h.stop()
-          else micCapture.current = h
+          else {
+            micCapture.current = h
+            setMicStream(h.stream) // S7-10: ミックスは同じストリームを共有する
+          }
         })
         .catch(() => undefined)
         .finally(() => {
@@ -195,6 +208,7 @@ export function App(): React.JSX.Element {
       if (micCapture.current) {
         micCapture.current.stop()
         micCapture.current = null
+        setMicStream(null)
       }
     }
     if (speakState.phase === 'idle') stopTts()
@@ -209,19 +223,15 @@ export function App(): React.JSX.Element {
   // S8-7/R19: 同時通訳の通訳モード区間だけ、実マイクの原声をBH16へミックス。
   const micMixActive = speakState.phase === 'live'
   useEffect(() => {
-    if (!micMixActive) {
+    if (!micMixActive || !micStream) {
       detachMicMix()
       return
     }
 
-    const resolved = resolveMicDeviceId(
-      inputs,
-      'default',
-      status?.realMicLabel ?? status?.systemMicLabel ?? null
-    )
     let stale = false
+    // S7-10: 新たにgetUserMediaせず、STTキャプチャと同じストリームをミックスへ共有する
     void attachMicMix(
-      resolved,
+      micStream,
       settingsRef.current?.mixOriginalGain ?? SPEAK_MIX_ORIGINAL_VOICE_GAIN
     ).then(
       ({ attached, routedToMeeting }) => {
@@ -235,7 +245,7 @@ export function App(): React.JSX.Element {
       stale = true
       detachMicMix()
     }
-  }, [micMixActive, inputs, status?.realMicLabel, status?.systemMicLabel])
+  }, [micMixActive, micStream])
 
   // R15: 会議音声はmainプロセスのシステム出力タップが取得するため、rendererの取込は不要
   const toggleListen = useCallback(async () => {

@@ -16,6 +16,9 @@ export const SPEAK_MIX_ORIGINAL_VOICE_GAIN = 0.25
  * 自己相殺するため無効にする。相手声のスピーカー回り込みは会議アプリ側のAECが除去する。
  */
 export const SPEAK_MIX_AEC = false
+/** S8-7(v4): 生声ミックスの前置ブースト。BT/VPIO経由の小信号(実測ピーク約-40dB)を
+ * 可聴域へ引き上げ、後段のコンプレッサでピークを整える(素の0.25倍では相手のゲートに消える) */
+export const SPEAK_MIX_BOOST = 8
 
 /** R10: 取込停止が上限を超えたかを副作用なしで判定する。 */
 export function shouldForceResume(
