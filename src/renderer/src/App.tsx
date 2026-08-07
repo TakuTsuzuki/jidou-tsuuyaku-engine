@@ -63,6 +63,8 @@ export function App(): React.JSX.Element {
   const [micStream, setMicStream] = useState<MediaStream | null>(null)
   const micStarting = useRef(false)
   const micGeneration = useRef(0)
+  // S7-14: マイクデバイス消失(BT切断等)でトラックがendedになったら再解決を促す
+  const [micEpoch, setMicEpoch] = useState(0)
   const settingsRef = useRef<SafeSettings | null>(null)
 
   useEffect(() => {
@@ -72,7 +74,13 @@ export function App(): React.JSX.Element {
     // S14: 再生投入カウンタをmainのFlowMonitorへ定期報告する
     const flowTimer = setInterval(() => {
       const stats = getWorkletAudioStats()
-      window.cockpit?.reportAudioFlow(getWorkletPushedCount(), stats.underruns, stats.rebuffers)
+      window.cockpit?.reportAudioFlow(
+        getWorkletPushedCount(),
+        stats.underruns,
+        stats.rebuffers,
+        stats.pushPeak,
+        stats.routed
+      )
     }, 2000)
     return () => {
       clearInterval(flowTimer)
@@ -126,17 +134,28 @@ export function App(): React.JSX.Element {
         endSpeakStream(!!(d as { abort?: boolean } | undefined)?.abort)
       )
     ]
+    // S7-15: 購読確立「後」に現在状態をpullで同期する。pushだけだと、購読前に
+    // mainがannounceした状態(例: E2Eの先行listen-start)を永久に取り逃がす
+    void window.cockpit?.getStatus?.().then((s) => setStatus(s))
     return () => offs.forEach((off) => off?.())
   }, [])
 
   // デバイス一覧の同期: 起動時+抜き差し(devicechange)で更新。
   // 会議音声はシステム出力タップ(R15)のためデバイス選択は不要。マイクは 記憶 > 自動
+  const deviceRetry = useRef(0)
   const refreshDevices = useCallback(async () => {
     try {
       const list = await listAudioInputs()
+      deviceRetry.current = 0
       setInputs(list)
     } catch {
       setInputs([])
+      // S7-16: 起動直後は列挙probeが失敗しうる。devicechange頼みにせず自前で再試行しないと、
+      // マイク解決とBH16出力解決がセッション中ずっと壊れたままになる(実地: 起動→即開始)
+      if (deviceRetry.current < 10) {
+        deviceRetry.current += 1
+        setTimeout(() => void refreshDevices(), 1000)
+      }
     }
   }, [])
 
@@ -169,6 +188,17 @@ export function App(): React.JSX.Element {
   const listening = !!status?.listening
   useEffect(() => {
     const active = myMicCaptureActive(listening, speakState.phase)
+    // S7-14: 掴んでいるデバイスが消えた(BT切断等)死にストリームは破棄して再解決へ。
+    // 放置するとミックス/STTが無音のまま固着する(実地: Shokz OFF→内蔵マイクへ移らない)
+    if (
+      micCapture.current &&
+      micCapture.current.stream.getAudioTracks().every((t) => t.readyState === 'ended')
+    ) {
+      micGeneration.current += 1
+      micCapture.current.stop()
+      micCapture.current = null
+      setMicStream(null)
+    }
     // S7-10(v2): VPIOは常時有効へ復帰。live中無効化の実験はAGC喪失で書き起こしを
     // 全滅させた退行のため撤回(S7-6のエコキャン・S1系の発話検出はVPIOのAGC前提)
     const wantVp = true
@@ -198,11 +228,18 @@ export function App(): React.JSX.Element {
           else {
             micCapture.current = h
             setMicStream(h.stream) // S7-10: ミックスは同じストリームを共有する
+            // S7-14: デバイス消失は即座にエフェクト再実行で拾う(devicechange未発火環境の保険)
+            h.stream.getAudioTracks().forEach((t) =>
+              t.addEventListener('ended', () => setMicEpoch((e) => e + 1), { once: true })
+            )
           }
         })
-        // S7-13: キャプチャ起動失敗は無言で握りつぶさない(パッケージ版のワークレット404が
-        // 「マイク無音」として長時間潜伏した実地バグ)。ログに残しFlowMonitor(S14)の警告に委ねる
-        .catch((err) => console.error('[mic] startCapture failed:', err))
+        // S7-13/S7-16: キャプチャ起動失敗は無言で握りつぶさず、2秒後に再試行する
+        // (起動直後の一時的な失敗がセッション全体の無音として固着する実地バグの対策)
+        .catch((err) => {
+          console.error('[mic] startCapture failed:', err)
+          setTimeout(() => setMicEpoch((e) => e + 1), 2000)
+        })
         .finally(() => {
           micStarting.current = false
         })
@@ -219,6 +256,7 @@ export function App(): React.JSX.Element {
     speakState.phase,
     inputs,
     listening,
+    micEpoch,
     status?.realMicLabel,
     status?.systemMicLabel,
     status?.e2eMicLabel

@@ -58,12 +58,21 @@ export interface InterpreterState {
   prevInput: string | null
 }
 
-/** S6-8: 通訳モード終了の復元。存在しないデバイスはスキップ(S6-5) */
+/**
+ * S6-8/S7-14: 通訳モード終了の復元。
+ * 復元先が消えている(BT切断等)のに既定入力がBH16のままだと、無音の仮想マイクで
+ * 固着する事故になるため、実在する実マイクへフォールバックする。
+ * ユーザーが手動で別デバイスへ変更済み(既定がBH16以外)の場合は触らない
+ */
 export function planInterpreterOff(
   state: InterpreterState,
   s: AudioStatus
 ): { setInput: string | null } {
-  return {
-    setInput: state.prevInput && byUid(s, state.prevInput) ? state.prevInput : null
+  if (state.prevInput && byUid(s, state.prevInput)) return { setInput: state.prevInput }
+  const bh16 = findBh16(s)
+  if (state.prevInput && bh16 && s.defaultInput === bh16.uid) {
+    const real = s.devices.find((d) => d.inputs > 0 && !/blackhole/i.test(d.name))
+    if (real) return { setInput: real.uid }
   }
+  return { setInput: null }
 }

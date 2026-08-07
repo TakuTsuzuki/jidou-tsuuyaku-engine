@@ -36,12 +36,19 @@ describe('S6-8 planInterpreterOn: 通訳モード開始(既定入力→BH16の�
   })
 })
 
-describe('S6-8 planInterpreterOff: 復元(存在しないデバイスはスキップ)', () => {
+describe('S6-8/S7-14 planInterpreterOff: 復元(消えた復元先は実マイクへフォールバック)', () => {
   it('保存済みマイクが存在すれば復元', () => {
     expect(planInterpreterOff({ prevInput: 'mic' }, st({}))).toEqual({ setInput: 'mic' })
   })
-  it('抜かれたデバイスはスキップ', () => {
-    expect(planInterpreterOff({ prevInput: 'gone' }, st({}))).toEqual({ setInput: null })
+  it('復元先が抜かれていて既定入力がBH16のままなら、実在する実マイクへフォールバック(BT切断の実地)', () => {
+    expect(planInterpreterOff({ prevInput: 'gone' }, st({ defaultInput: 'bh16' }))).toEqual({
+      setInput: 'mic'
+    })
+  })
+  it('復元先が抜かれていても既定入力がBH16以外(ユーザーが手動変更済み)なら触らない', () => {
+    expect(planInterpreterOff({ prevInput: 'gone' }, st({ defaultInput: 'mic' }))).toEqual({
+      setInput: null
+    })
   })
   it('保存なしは何もしない', () => {
     expect(planInterpreterOff({ prevInput: null }, st({}))).toEqual({ setInput: null })

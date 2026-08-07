@@ -55,59 +55,41 @@ function segment(id: string, text: string, isFinal = true): TranscriptSegment {
   }
 }
 
-describe('R12/R14 buildSessionUpdate: リアルタイム通訳への文脈注入', () => {
-  it('contextなしではinstructionsキーを送らない', () => {
-    const update = buildSessionUpdate('en') as { session: Record<string, unknown> }
+describe('R12/R14 buildSessionUpdate: translationsエンドポイントへの更新(S8-6v2)', () => {
+  it('instructionsは決して送らない(contextを渡しても)', () => {
+    // 実測(2026-08): translationsエンドポイントはinstructionsをunknown_parameterで拒否し、
+    // **session.update全体(言語設定含む)が無効化**される。さらに音声送信後の再送更新が
+    // in-flight応答を汚し、以後の出力音声が合成無音になる(V3逐次が全コンボ無音の根本原因)
+    const context = '# 用語集\nCodex = コーデックス'
+    const update = buildSessionUpdate('en', context) as {
+      session: Record<string, unknown> & { audio: { output: { language: string } } }
+    }
 
     expect(update.session).not.toHaveProperty('instructions')
-  })
-
-  it('contextありではinstructionsに会議文脈を含める', () => {
-    const context = '# 用語集\nCodex = コーデックス'
-    const update = buildSessionUpdate('en', context) as { session: Record<string, unknown> }
-
-    expect(update.session.instructions).toContain(context)
+    expect(update.session.audio.output.language).toBe('en')
   })
 })
 
-describe('R12/R14 RealtimeTranslateSession: 文脈更新と自動デグレード', () => {
-  it('instructions拒否時はエラーを流さず、文脈なしの更新を1回だけ再送する', () => {
+describe('R12/R14 RealtimeTranslateSession: 接続時の更新は1回だけ・instructionsなし(S8-6v2)', () => {
+  it('contextを渡してもinstructionsなしのsession.updateを1回だけ送る', () => {
     const onEvent = vi.fn()
     const session = new RealtimeTranslateSession('test-key', 'en', { onEvent }, { context: '会議文脈' })
     const socket = wsMock.instances.at(-1)!
     socket.emit('open')
 
-    expect(JSON.parse(socket.sent[0]).session.instructions).toContain('会議文脈')
+    expect(socket.sent).toHaveLength(1)
+    expect(JSON.parse(socket.sent[0]).session).not.toHaveProperty('instructions')
 
-    const rejection = JSON.stringify({
-      type: 'error',
-      error: { message: 'Unknown parameter: instructions' }
-    })
-    socket.emit('message', rejection)
+    // updateContextも追加のsession.updateを発生させない(音声送信後の更新は応答を無音化する)
+    session.updateContext('新しい文脈')
+    expect(socket.sent).toHaveLength(1)
 
-    expect(socket.sent).toHaveLength(2)
-    expect(JSON.parse(socket.sent[1]).session).not.toHaveProperty('instructions')
-    expect(onEvent).not.toHaveBeenCalled()
-
-    socket.emit('message', rejection)
-    expect(socket.sent).toHaveLength(2)
-    expect(onEvent).toHaveBeenCalledWith({
-      kind: 'error',
-      message: 'Unknown parameter: instructions'
-    })
+    // サーバエラーはそのまま通知する(握りつぶさない)
+    socket.emit('message', JSON.stringify({ type: 'error', error: { message: 'boom' } }))
+    expect(onEvent).toHaveBeenCalledWith({ kind: 'error', message: 'boom' })
     session.close()
   })
 
-  it('open後のupdateContextを新しいsession.updateへ反映する', () => {
-    const session = new RealtimeTranslateSession('test-key', 'zh', { onEvent: vi.fn() })
-    const socket = wsMock.instances.at(-1)!
-    socket.emit('open')
-
-    session.updateContext('更新された文脈')
-
-    expect(JSON.parse(socket.sent[1]).session.instructions).toContain('更新された文脈')
-    session.close()
-  })
 })
 
 describe('S11-3 setTargetLang: 稼働中セッションの出力言語切替', () => {

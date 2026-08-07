@@ -1,0 +1,334 @@
+/**
+ * V3: 逐次通訳のクローズドループE2E(これまで未実装だった受け入れ検証)。
+ *
+ * 実地報告「ダブルタップ→録音→確定タップしてもAI音声が相手マイクへ出ない」を
+ * 機械検証で塞ぐ: /speak/tap(録音開始)→ /inject/mic(既知フレーズ)→ /speak/tap(確定)
+ * → rtAudioBytes増加 + **BlackHole 16chの実信号RMS**(audio-monitor実測)+ idle復帰。
+ * 「音が出た」をカウンタでなく信号レベルで証明するのが肝(R7)。
+ *
+ * 言語マトリクス: ja→en / en→ja / zh→ja(全対応言語が話者側として機能すること)。
+ * usage: tsx scripts/e2e/consecutive.ts [/path/to/自動通訳くん.app]
+ *        (省略時は npm run dev を起動)
+ */
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
+import { createInterface } from 'node:readline'
+import { existsSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import type { AppStatus, TranscriptSegment } from '../../src/shared/types'
+
+const root = resolve(__dirname, '../..')
+const fixturesDir = join(root, 'scripts/e2e/fixtures')
+const modelPath = join(root, 'data/models/ggml-large-v3-turbo.bin')
+const monitorBin = join(root, 'vendor/bin/audio-monitor')
+const baseUrl = 'http://127.0.0.1:8299'
+const appBundle = process.argv[2]
+
+/** 逐次通訳の言語マトリクス(話者言語→会議言語)。sayの音声とフレーズは既知固定 */
+const COMBOS = [
+  { my: 'ja', meeting: 'en', voice: 'Kyoko', phrase: '来週の金曜日に予算のレビューを行います' },
+  { my: 'en', meeting: 'ja', voice: 'Samantha', phrase: 'The quarterly budget review is scheduled for next Friday' },
+  { my: 'zh', meeting: 'ja', voice: 'Tingting', phrase: '我们下周五进行预算审查' }
+] as const
+
+interface DebugState {
+  status: AppStatus
+  speakPhase: string
+  rtAudioBytes: number
+  flow?: {
+    micFramesIn: number
+    gateFramesOut: number
+    rtAudioBytes: number
+    rendererChunksOut: number
+    workletPushed: number
+    underruns: number
+    rebuffers: number
+  }
+  segments: TranscriptSegment[]
+}
+
+interface CheckResult {
+  check: string
+  outcome: '✅' | '❌'
+  detail: string
+}
+
+let dev: ChildProcess | null = null
+let devLog = ''
+const results: CheckResult[] = []
+
+/** BH16入力の実測RMS(audio-monitorを常駐させ、期間内の最大RMSを読む) */
+class Bh16Meter {
+  private child: ChildProcess
+  private samples: Array<{ t: number; rms: number }> = []
+
+  constructor() {
+    this.child = spawn(monitorBin, ['BlackHole 16ch', '100'], {
+      stdio: ['ignore', 'pipe', 'ignore']
+    })
+    const rl = createInterface({ input: this.child.stdout! })
+    rl.on('line', (line) => {
+      const sp = line.indexOf(' ')
+      if (sp <= 0) return
+      const t = Number(line.slice(0, sp))
+      const rms = Number(line.slice(sp + 1))
+      if (Number.isFinite(t) && Number.isFinite(rms)) {
+        this.samples.push({ t, rms })
+        if (this.samples.length > 12_000) this.samples.shift()
+      }
+    })
+  }
+
+  maxSince(epochMs: number): number {
+    return Math.max(0, ...this.samples.filter((s) => s.t >= epochMs).map((s) => s.rms))
+  }
+
+  stop(): void {
+    this.child.kill()
+  }
+}
+
+async function main(): Promise<void> {
+  if (!existsSync(modelPath)) throw new Error(`model missing: ${modelPath}`)
+  if (!existsSync(monitorBin)) {
+    execFileSync('swiftc', ['-O', join(root, 'scripts/audio-monitor.swift'), '-o', monitorBin], {
+      stdio: 'inherit'
+    })
+  }
+  const fixtures = generateFixtures()
+  await assertDebugPortFree()
+
+  const env = { ...process.env, JIDO_E2E: '1' }
+  if (appBundle) {
+    const bin = join(appBundle, 'Contents/MacOS/自動通訳くん')
+    if (!existsSync(bin)) throw new Error(`app binary not found: ${bin}`)
+    console.log(`[startup] packaged app: ${bin}`)
+    dev = spawn(bin, [], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+  } else {
+    console.log('[startup] JIDO_E2E=1 npm run dev')
+    dev = spawn('npm', ['run', 'dev'], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] })
+  }
+  dev.stdout?.on('data', collectDevLog)
+  dev.stderr?.on('data', collectDevLog)
+  await waitForState(60_000)
+  console.log('[startup] debug API ✅')
+
+  const meter = new Bh16Meter()
+  try {
+    for (const combo of COMBOS) {
+      const label = `V3 ${combo.my}→${combo.meeting}`
+      try {
+        await runCombo(combo, fixtures[combo.my], meter, label)
+      } catch (err) {
+        results.push({ check: label, outcome: '❌', detail: (err as Error).message })
+        // フェーズが残っていたら次のコンボのために強制復帰
+        await postJson('/debug/force-phase', { phase: 'idle' }).catch(() => {})
+        await delay(2_000)
+      }
+    }
+  } finally {
+    meter.stop()
+  }
+
+  console.log('\n=== V3 consecutive interpreter results ===')
+  const width = Math.max(...results.map((r) => r.check.length))
+  for (const r of results) console.log(`${r.check.padEnd(width)}  ${r.outcome}  ${r.detail}`)
+  if (results.some((r) => r.outcome === '❌')) {
+    console.log('\n[V3 DEBUG] app log tail:')
+    console.log(tailDevLog())
+  }
+  process.exitCode = results.every((r) => r.outcome === '✅') ? 0 : 1
+}
+
+async function runCombo(
+  combo: (typeof COMBOS)[number],
+  pcm: Buffer,
+  meter: Bh16Meter,
+  label: string
+): Promise<void> {
+  console.log(`[${label}] listen-start + tap(録音開始)`)
+  await postJson('/listen-start', { meetingLang: combo.meeting, myLang: combo.my })
+  await delay(1_500)
+  const before = await getState()
+
+  await postJson('/speak/tap', {})
+  const recording = await waitFor((s) => s.speakPhase === 'recording', 8_000)
+  if (!recording) throw new Error('did not enter recording phase')
+
+  console.log(`[${label}] injecting ${combo.voice} phrase`)
+  await postPcm('/inject/mic', pcm)
+  await postPcm('/inject/mic', Buffer.alloc(16000)) // 0.5s無音(サーバVADの区切り促進)
+  await delay(1_000)
+
+  console.log(`[${label}] tap(確定)→ 再生待ち`)
+  const commitAt = Date.now()
+  await postJson('/speak/tap', {})
+
+  // 確定後にAI音声がBH16へ実信号として出ること(R7の本丸)
+  const spoke = await waitFor(
+    (s) => s.rtAudioBytes > before.rtAudioBytes && meter.maxSince(commitAt) > 0.02,
+    45_000
+  )
+  const peak = meter.maxSince(commitAt)
+  if (!spoke) {
+    const s = await getState()
+    throw new Error(
+      `no AI voice on BH16 (rt=${s.rtAudioBytes - before.rtAudioBytes}B, peak=${peak.toFixed(4)}, ` +
+        `phase=${s.speakPhase}, flow=${JSON.stringify(s.flow)})`
+    )
+  }
+
+  const idled = await waitFor((s) => s.speakPhase === 'idle', 45_000)
+  if (!idled) throw new Error('did not return to idle after playback')
+
+  results.push({
+    check: label,
+    outcome: '✅',
+    detail: `rt+${idled.rtAudioBytes - before.rtAudioBytes}B, BH16 peak=${peak.toFixed(3)}, idle復帰`
+  })
+  await postJson('/listen-stop', {}).catch(() => {})
+  await delay(1_000)
+}
+
+function generateFixtures(): Record<'ja' | 'en' | 'zh', Buffer> {
+  mkdirSync(fixturesDir, { recursive: true })
+  const out = {} as Record<'ja' | 'en' | 'zh', Buffer>
+  for (const combo of COMBOS) {
+    const aiff = join(fixturesDir, `seq-${combo.my}.aiff`)
+    const wav = join(fixturesDir, `seq-${combo.my}.wav`)
+    for (const p of [aiff, wav]) if (existsSync(p)) unlinkSync(p)
+    execFileSync('/usr/bin/say', ['-v', combo.voice, '-o', aiff, combo.phrase])
+    execFileSync('/usr/bin/afconvert', ['--no-filler', '-f', 'WAVE', '-d', 'LEI16@16000', '-c', '1', aiff, wav])
+    out[combo.my] = readFileSync(wav).subarray(44)
+  }
+  return out
+}
+
+async function assertDebugPortFree(): Promise<void> {
+  try {
+    const res = await fetch(`${baseUrl}/state`, { signal: AbortSignal.timeout(500) })
+    if (res.ok) throw new Error(`debug API is already running at ${baseUrl}`)
+  } catch (err) {
+    if ((err as Error).message.includes('already running')) throw err
+  }
+}
+
+async function getState(): Promise<DebugState> {
+  const res = await fetch(`${baseUrl}/state`, { signal: AbortSignal.timeout(3000) })
+  if (!res.ok) throw new Error(`GET /state returned ${res.status}`)
+  return (await res.json()) as DebugState
+}
+
+async function waitForState(timeoutMs: number): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  let lastError = 'not ready'
+  while (Date.now() < deadline) {
+    if (dev?.exitCode !== null && dev?.exitCode !== undefined) {
+      throw new Error(`dev process exited (${dev.exitCode})\n${tailDevLog()}`)
+    }
+    try {
+      await getState()
+      return
+    } catch (err) {
+      lastError = (err as Error).message
+      await delay(250)
+    }
+  }
+  throw new Error(`debug API not ready: ${lastError}\n${tailDevLog()}`)
+}
+
+async function waitFor(
+  predicate: (s: DebugState) => boolean,
+  timeoutMs: number
+): Promise<DebugState | null> {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    const s = await getState().catch(() => null)
+    if (s && predicate(s)) return s
+    await delay(400)
+  }
+  return null
+}
+
+async function postJson(path: string, body: unknown): Promise<void> {
+  const res = await fetch(`${baseUrl}${path}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(15_000)
+  })
+  if (!res.ok) throw new Error(`POST ${path} returned ${res.status}: ${await res.text()}`)
+}
+
+async function postPcm(path: string, pcm: Buffer): Promise<void> {
+  const body = pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + pcm.byteLength) as ArrayBuffer
+  const res = await fetch(`${baseUrl}${path}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/octet-stream' },
+    body,
+    signal: AbortSignal.timeout(30_000)
+  })
+  if (!res.ok) throw new Error(`POST ${path} returned ${res.status}: ${await res.text()}`)
+}
+
+function collectDevLog(chunk: Buffer | string): void {
+  devLog += chunk.toString()
+  if (devLog.length > 100_000) devLog = devLog.slice(-100_000)
+}
+
+function tailDevLog(): string {
+  return devLog.split('\n').slice(-60).join('\n')
+}
+
+async function stopDevProcess(): Promise<void> {
+  if (!dev?.pid || dev.exitCode !== null) return
+  await postJson('/listen-stop', {}).catch(() => {})
+  try {
+    const { execFile } = await import('node:child_process')
+    const { promisify } = await import('node:util')
+    const { stdout } = await promisify(execFile)('/bin/ps', ['-axo', 'pid=,ppid=,command='])
+    const rows = stdout
+      .split('\n')
+      .map((line) => line.trim().match(/^(\d+)\s+(\d+)\s+(.+)$/))
+      .filter((m): m is RegExpMatchArray => !!m)
+      .map((m) => ({ pid: Number(m[1]), ppid: Number(m[2]), command: m[3] }))
+    const descendants = new Set<number>([dev.pid])
+    let changed = true
+    while (changed) {
+      changed = false
+      for (const row of rows) {
+        if (descendants.has(row.ppid) && !descendants.has(row.pid)) {
+          descendants.add(row.pid)
+          changed = true
+        }
+      }
+    }
+    const targets = rows
+      .filter((row) => row.pid !== dev!.pid && descendants.has(row.pid))
+      .filter((row) => !row.command.includes('whisper-server'))
+      .reverse()
+    for (const t of targets) {
+      try {
+        process.kill(t.pid, 'SIGKILL')
+      } catch {
+        // already exited
+      }
+    }
+  } catch {
+    // psが使えなくても親の終了は試みる
+  }
+  dev.kill('SIGTERM')
+  await Promise.race([new Promise<void>((r) => dev!.once('exit', () => r())), delay(3000)])
+  if (dev.exitCode === null) dev.kill('SIGKILL')
+}
+
+const delay = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+
+void main()
+  .catch((err) => {
+    console.error(`[fatal] ${(err as Error).stack ?? (err as Error).message}`)
+    console.error(tailDevLog())
+    process.exitCode = 1
+  })
+  .finally(async () => {
+    await stopDevProcess()
+  })

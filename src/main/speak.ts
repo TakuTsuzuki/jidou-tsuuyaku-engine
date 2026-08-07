@@ -88,6 +88,8 @@ export class SpeakController {
   private flowWorkletPushed = 0
   private flowUnderruns = 0
   private flowRebuffers = 0
+  private flowPushPeak = 0
+  private flowRouted: boolean | null = null
   private liveGateForcedOpen = false
   /** S9-5: Realtimeから受信した翻訳音声の累計バイト数。 */
   public rtAudioBytes = 0
@@ -726,11 +728,19 @@ export class SpeakController {
     return true
   }
 
-  /** S14: rendererからのworklet投入カウンタ報告(累計値) */
-  reportWorkletPushed(workletPushed: number, underruns = 0, rebuffers = 0): void {
+  /** S14: rendererからのworklet投入カウンタ報告(累計値+投入ピーク+BH16経路状態) */
+  reportWorkletPushed(
+    workletPushed: number,
+    underruns = 0,
+    rebuffers = 0,
+    pushPeak = 0,
+    routed: boolean | null = null
+  ): void {
     if (Number.isFinite(workletPushed)) this.flowWorkletPushed = workletPushed
     if (Number.isFinite(underruns)) this.flowUnderruns = underruns
     if (Number.isFinite(rebuffers)) this.flowRebuffers = rebuffers
+    if (Number.isFinite(pushPeak) && pushPeak > this.flowPushPeak) this.flowPushPeak = pushPeak
+    this.flowRouted = routed
   }
 
   /** S9-5/S14-3: E2EデバッグAPI用のホップ別カウンタ */
@@ -742,6 +752,8 @@ export class SpeakController {
     workletPushed: number
     underruns: number
     rebuffers: number
+    pushPeak: number
+    routed: boolean | null
   } {
     return {
       micFramesIn: this.flowMicFramesIn,
@@ -750,7 +762,9 @@ export class SpeakController {
       rendererChunksOut: this.flowRendererChunksOut,
       workletPushed: this.flowWorkletPushed,
       underruns: this.flowUnderruns,
-      rebuffers: this.flowRebuffers
+      rebuffers: this.flowRebuffers,
+      pushPeak: this.flowPushPeak,
+      routed: this.flowRouted
     }
   }
 

@@ -34,7 +34,12 @@ export const IPC = {
     /** macOSのプライバシー設定パネルを開く(Fnキー権限用) */
     OPEN_PRIVACY_SETTINGS: 'settings:open-privacy',
     /** 自動セットアップ(同梱ドライバの導入)の実行(S6-1) */
-    SETUP_RUN: 'setup:run'
+    SETUP_RUN: 'setup:run',
+    /**
+     * S7-15: 現在状態のpull取得。push(M2R.STATUS)は購読確立前のannounceを取り逃がす
+     * レースがあるため、renderer初期化時に必ずpullで同期する
+     */
+    STATUS_GET: 'app:status-get'
   },
   // main → renderer
   M2R: {

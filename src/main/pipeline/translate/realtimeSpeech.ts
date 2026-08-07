@@ -15,18 +15,18 @@ export function chooseSpeakLane(hasOpenAiKey: boolean): 'realtime' | 'local' {
 }
 
 /** R12: Realtime Translationのセッション設定。文脈なしではinstructions自体を送らない。 */
-export function buildSessionUpdate(targetLang: Lang, context?: string): object {
+/**
+ * S8-6(v2): translationsエンドポイントへの更新は言語のみ。
+ * instructionsは実測(2026-08)で unknown_parameter として拒否され、**更新全体(言語含む)が
+ * 無効化**される。さらに音声送信後に更新を再送するとin-flight応答が汚れ、以後の出力音声が
+ * 合成無音(ゼロPCM)になる(逐次通訳が毎回無音になった根本原因)。文脈注入はテキスト翻訳
+ * レーン(LLM)のみで行う。contextパラメータは互換のため受けるが使用しない
+ */
+export function buildSessionUpdate(targetLang: Lang, _context?: string): object {
   return {
     type: 'session.update',
     session: {
-      audio: { output: { language: targetLang } },
-      ...(context
-        ? {
-            instructions:
-              'あなたは同時通訳者です。以下の会議文脈を踏まえ、代名詞・省略・専門用語を正しく解決して訳してください。\n\n' +
-              context
-          }
-        : {})
+      audio: { output: { language: targetLang } }
     }
   }
 }
@@ -79,17 +79,13 @@ export class RealtimeTranslateSession {
   private ws: WebSocket
   private open = false
   private queue: string[] = [] // open前に届いたフレームを保持
-  private context: string
-  private contextDegraded = false
-  private lastUpdateIncludedInstructions = false
 
   constructor(
     apiKey: string,
     private targetLang: Lang,
     private cb: RealtimeCallbacks,
-    opts: RealtimeTranslateOptions = {}
+    _opts: RealtimeTranslateOptions = {}
   ) {
-    this.context = opts.context ?? ''
     const { url, model } = config.speak.realtime
     this.ws = new WebSocket(`${url}?model=${model}`, {
       headers: { Authorization: `Bearer ${apiKey}` }
@@ -97,38 +93,41 @@ export class RealtimeTranslateSession {
     this.ws.on('open', () => {
       this.sendSessionUpdate()
       this.open = true
+      if (process.env.JIDO_E2E === '1') {
+        console.log(`[dbg] rt ws open. flushing ${this.queue.length} queued frames`)
+      }
       for (const m of this.queue) this.ws.send(m)
       this.queue = []
     })
     this.ws.on('message', (data) => {
+      if (process.env.JIDO_E2E === '1') {
+        try {
+          const raw = JSON.parse(String(data)) as { type?: string; delta?: string }
+          if (raw.type === 'session.created' || raw.type === 'session.updated') {
+            console.log(`[dbg] rt ${raw.type}: ${String(data).slice(0, 700)}`)
+          } else if (raw.type === 'session.output_audio.delta' && raw.delta) {
+            const head = Buffer.from(raw.delta, 'base64').subarray(0, 16).toString('hex')
+            console.log(`[dbg] rt delta head=${head}`)
+          } else if (raw.type !== 'session.input_transcript.delta') {
+            console.log(`[dbg] rt event: ${String(data).slice(0, 200)}`)
+          }
+        } catch {
+          // 診断ログ失敗は無視
+        }
+      }
       const ev = parseRealtimeEvent(String(data))
       if (!ev) return
-
-      /*
-       * translationsエンドポイントがinstructions未対応の場合がある。該当する
-       * サーバエラーだけを握りつぶし、instructionsなしの設定を一度だけ再送して
-       * セッションを文脈なしで継続する。以後の文脈更新もinstructionsを送らない。
-       */
-      if (
-        ev.kind === 'error' &&
-        this.lastUpdateIncludedInstructions &&
-        !this.contextDegraded &&
-        /instructions|unknown|invalid/i.test(ev.message)
-      ) {
-        this.contextDegraded = true
-        this.sendSessionUpdate()
-        return
-      }
-
       this.cb.onEvent(ev)
     })
     this.ws.on('error', (err) => this.cb.onEvent({ kind: 'error', message: err.message }))
   }
 
-  /** 会議進行中の文脈を更新する。open前なら開始時のsession.updateへ反映する。 */
-  updateContext(context: string): void {
-    this.context = context
-    if (this.open && this.ws.readyState === WebSocket.OPEN) this.sendSessionUpdate()
+  /**
+   * S8-6(v2): 文脈はこのエンドポイントへ送れない(instructions非対応)ため何もしない。
+   * 音声送信後のsession.update再送はin-flight応答を無音化するため決して行わない
+   */
+  updateContext(_context: string): void {
+    // no-op(文脈注入はテキスト翻訳レーンのみ)
   }
 
   /** S11-3: Listen中の相手言語変更を稼働中セッションの出力言語へ即時反映する */
@@ -138,9 +137,19 @@ export class RealtimeTranslateSession {
     if (this.open && this.ws.readyState === WebSocket.OPEN) this.sendSessionUpdate()
   }
 
+  private dbgFrameCount = 0
+
   /** 16kHz PCM16フレームを送る(内部で24kHzへ) */
   sendAudio(frame: ArrayBuffer): void {
-    const up = resample16to24(new Int16Array(frame))
+    const input = new Int16Array(frame)
+    const up = resample16to24(input)
+    if (process.env.JIDO_E2E === '1' && this.dbgFrameCount++ % 20 === 0) {
+      let peak = 0
+      for (const v of input) if (Math.abs(v) > peak) peak = Math.abs(v)
+      console.log(
+        `[dbg] rt send #${this.dbgFrameCount - 1} peak=${peak} open=${this.open} ws=${this.ws.readyState} queued=${this.queue.length}`
+      )
+    }
     const msg = JSON.stringify({
       type: 'session.input_audio_buffer.append',
       audio: Buffer.from(up.buffer, up.byteOffset, up.byteLength).toString('base64')
@@ -160,8 +169,6 @@ export class RealtimeTranslateSession {
   }
 
   private sendSessionUpdate(): void {
-    const context = this.contextDegraded ? undefined : this.context || undefined
-    this.lastUpdateIncludedInstructions = context !== undefined
-    this.ws.send(JSON.stringify(buildSessionUpdate(this.targetLang, context)))
+    this.ws.send(JSON.stringify(buildSessionUpdate(this.targetLang)))
   }
 }

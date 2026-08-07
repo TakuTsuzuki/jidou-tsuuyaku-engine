@@ -50,7 +50,12 @@ async function main(): Promise<void> {
   const wav = generateFixture()
   await assertDebugPortFree()
 
-  const env = { ...process.env, JIDO_E2E: '1', JIDO_E2E_MIC: micDevice }
+  const env = {
+    ...process.env,
+    JIDO_E2E: '1',
+    JIDO_E2E_MIC: micDevice,
+    ELECTRON_ENABLE_LOGGING: '1' // rendererのconsoleをstdoutへ(失敗診断用)
+  }
   if (appBundle) {
     const bin = join(appBundle, 'Contents/MacOS/自動通訳くん')
     if (!existsSync(bin)) throw new Error(`app binary not found: ${bin}`)
@@ -64,6 +69,8 @@ async function main(): Promise<void> {
   dev.stderr?.on('data', collectDevLog)
   await waitForState(60_000)
   console.log('[startup] debug API ✅')
+  // 注意: あえて起動直後にlisten-startする(S7-16の意地悪タイミング回帰テスト。
+  // renderer初期化前の開始でもデバイス解決リトライで自己回復すること)
 
   await postJson('/listen-start', { meetingLang: 'en', myLang: 'ja' })
   // rendererのデバイス列挙→getUserMedia起動を待つ(明示シグナルがないため時間+リトライで吸収)
@@ -80,6 +87,25 @@ async function main(): Promise<void> {
     )
   }
 
+  if (!matched) {
+    // 失敗診断1: 何がどう書き起こされたか(パターン不一致とゼロ取込を区別する)
+    const state = await getState().catch(() => null)
+    console.log(
+      '[V9 DEBUG] segments =',
+      JSON.stringify(state?.segments.map((s) => ({ sp: s.speaker, t: s.text })) ?? [])
+    )
+    // 失敗診断2: mainへの直接注入でSTT自体の生死を切り分ける
+    // (これが通れば renderer取込の問題、通らなければSTT/パイプラインの問題)
+    const { readFileSync } = await import('node:fs')
+    await postPcm('/inject/mic?finalize=1', readFileSync(wav).subarray(44)).catch(() => {})
+    const injected = await waitForSegment(
+      (s) => s.speaker === 'me' && s.isFinal && fixturePattern.test(s.text),
+      25_000
+    )
+    console.log(`[V9 DEBUG] direct /inject/mic => ${injected ? 'STT OK(renderer経路の問題)' : 'STT NG(パイプライン自体の問題)'}`)
+    console.log('[V9 DEBUG] app log tail:')
+    console.log(tailDevLog())
+  }
   const detail = matched
     ? `me: ${matched.text.replace(/\s+/g, ' ').trim()}`
     : 'me final segment matching fixture not found (renderer mic path broken?)'
@@ -148,6 +174,17 @@ async function waitForSegment(
     await delay(500)
   }
   return null
+}
+
+async function postPcm(path: string, pcm: Buffer): Promise<void> {
+  const body = pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + pcm.byteLength) as ArrayBuffer
+  const res = await fetch(`${baseUrl}${path}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/octet-stream' },
+    body,
+    signal: AbortSignal.timeout(30_000)
+  })
+  if (!res.ok) throw new Error(`POST ${path} returned ${res.status}: ${await res.text()}`)
 }
 
 async function postJson(path: string, body: unknown): Promise<void> {

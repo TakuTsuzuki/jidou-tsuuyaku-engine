@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { IPC } from '@shared/ipc'
 import type {
+  AppStatus,
   InkdownStatus,
   ListenOptions,
   SafeSettings,
@@ -22,9 +23,21 @@ const api = {
     ipcRenderer.invoke(IPC.R2M.MINUTES_CHOOSE_FOLDER),
   getInkdownStatus: (): Promise<InkdownStatus> => ipcRenderer.invoke(IPC.R2M.INKDOWN_STATUS),
   speakPlaybackDone: () => ipcRenderer.invoke(IPC.R2M.SPEAK_PLAYBACK_DONE),
-  /** S14: worklet投入カウンタの定期報告(累計値) */
-  reportAudioFlow: (workletPushed: number, underruns: number, rebuffers: number) =>
-    ipcRenderer.send(IPC.R2M.AUDIO_FLOW_REPORT, { workletPushed, underruns, rebuffers }),
+  /** S14: worklet投入カウンタの定期報告(累計値+投入ピーク+BH16経路状態) */
+  reportAudioFlow: (
+    workletPushed: number,
+    underruns: number,
+    rebuffers: number,
+    pushPeak?: number,
+    routed?: boolean | null
+  ) =>
+    ipcRenderer.send(IPC.R2M.AUDIO_FLOW_REPORT, {
+      workletPushed,
+      underruns,
+      rebuffers,
+      pushPeak,
+      routed
+    }),
   /** 取得はAPIキー実値を含まないSafeSettings(不変条件: キーはmainのみ) */
   getSettings: (): Promise<SafeSettings> => ipcRenderer.invoke(IPC.R2M.SETTINGS_GET),
   /** 差分のみ送る。APIキーは新しい値を入れた時だけpatchに含める(空文字=削除) */
@@ -32,6 +45,8 @@ const api = {
     ipcRenderer.invoke(IPC.R2M.SETTINGS_SET, patch),
   openPrivacySettings: () => ipcRenderer.invoke(IPC.R2M.OPEN_PRIVACY_SETTINGS),
   runSetup: (): Promise<SetupSummary> => ipcRenderer.invoke(IPC.R2M.SETUP_RUN),
+  /** S7-15: 初期状態のpull同期(push購読前のannounce取り逃がし対策) */
+  getStatus: (): Promise<AppStatus> => ipcRenderer.invoke(IPC.R2M.STATUS_GET),
   on: (channel: string, listener: (...args: unknown[]) => void) => {
     const valid = Object.values(IPC.M2R) as string[]
     if (!valid.includes(channel)) throw new Error(`unknown channel: ${channel}`)

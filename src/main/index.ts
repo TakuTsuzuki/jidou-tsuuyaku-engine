@@ -214,8 +214,23 @@ app.whenReady().then(() => {
   // S14: rendererの再生投入カウンタをFlowMonitorへ転送
   ipcMain.on(
     IPC.R2M.AUDIO_FLOW_REPORT,
-    (_e, p: { workletPushed?: number; underruns?: number; rebuffers?: number }) => {
-      speak.reportWorkletPushed(Number(p?.workletPushed), Number(p?.underruns), Number(p?.rebuffers))
+    (
+      _e,
+      p: {
+        workletPushed?: number
+        underruns?: number
+        rebuffers?: number
+        pushPeak?: number
+        routed?: boolean | null
+      }
+    ) => {
+      speak.reportWorkletPushed(
+        Number(p?.workletPushed),
+        Number(p?.underruns),
+        Number(p?.rebuffers),
+        Number(p?.pushPeak ?? 0),
+        p?.routed ?? null
+      )
     }
   )
   ipcMain.handle(IPC.R2M.SPEAK_COMMIT, (_e, text: string) => speak.commitText(text))
@@ -228,6 +243,8 @@ app.whenReady().then(() => {
     }
   })
   ipcMain.handle(IPC.R2M.SPEAK_PLAYBACK_DONE, () => speak.onPlaybackDone())
+  // S7-15: renderer初期化時の状態pull(push購読確立前のannounce取り逃がし対策)
+  ipcMain.handle(IPC.R2M.STATUS_GET, () => listen.getStatus())
 
   // 設定(GUIで完結)。GETはキー実値を含まないSafeSettings、SETは差分パッチを受ける。
   // 旧実装は全設定(APIキー平文含む)をrendererと往復させており不変条件違反だった

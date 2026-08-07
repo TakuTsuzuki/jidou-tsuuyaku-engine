@@ -190,14 +190,27 @@ interface StreamPlayer {
 
 /** S14: workletへ投入したチャンク数の累計(FlowMonitorのrenderer報告用) */
 let workletPushedCount = 0
+/** S14拡張: 投入サンプルの累計ピーク(0のままなら「無音データを再生していた」ことが確定する) */
+let workletPushPeak = 0
 let workletUnderruns = 0
 let workletRebuffers = 0
 let baseUnderruns = 0
 let baseRebuffers = 0
 
 /** S8-4改3: フレーズ途中の欠落(underruns)と再プリロール回数(rebuffers)の累計 */
-export function getWorkletAudioStats(): { underruns: number; rebuffers: number } {
-  return { underruns: workletUnderruns, rebuffers: workletRebuffers }
+export function getWorkletAudioStats(): {
+  underruns: number
+  rebuffers: number
+  pushPeak: number
+  routed: boolean | null
+} {
+  return {
+    underruns: workletUnderruns,
+    rebuffers: workletRebuffers,
+    // S14拡張: 投入サンプルの累計ピーク(無音データの投入と経路不成立を切り分ける)
+    pushPeak: workletPushPeak,
+    routed: player && !player.closed ? player.routedToMeeting : null
+  }
 }
 
 export function getWorkletPushedCount(): number {
@@ -250,9 +263,9 @@ async function createPlayer(): Promise<StreamPlayer> {
   const context = new AudioContext({ latencyHint: 'interactive' })
   try {
     // S7-13: パッケージ版はfile://読み込みのため絶対パス不可(capture.ts同様)。ページ相対で解決する
-    await context.audioWorklet.addModule(
-      new URL('worklets/pcm-stream-player.js', document.baseURI).href
-    )
+    // (documentガードはテスト環境=node向け。実rendererでは常にbaseURIを使う)
+    const base = typeof document === 'undefined' ? 'file:///' : document.baseURI
+    await context.audioWorklet.addModule(new URL('worklets/pcm-stream-player.js', base).href)
     const sink = await findBlackhole16()
     let routedToMeeting = false
     if (sink) {
@@ -309,6 +322,27 @@ async function createPlayer(): Promise<StreamPlayer> {
       if (notify) speakStreamCallbacks.onDrained?.()
     }
     node.connect(aiGain).connect(muteGain).connect(context.destination)
+    if (!routedToMeeting) {
+      // S7-16: 起動直後はBH16のラベルが未解決なことがある。無音のまま固着させず、
+      // プレイヤー存命中は解決を再試行して途中から経路を確立する(成功時にミュート解除)
+      const retrySink = async (attempt: number): Promise<void> => {
+        if (current.closed || current.routedToMeeting || attempt > 10) return
+        const late = await findBlackhole16()
+        if (current.closed || current.routedToMeeting) return
+        if (late) {
+          try {
+            await context.setSinkId(late)
+            current.routedToMeeting = true
+            current.muteGain.gain.value = 1
+            return
+          } catch {
+            // BH16が本当に不在(ドライバ未導入)なら次の試行も失敗し、上限で打ち切る
+          }
+        }
+        setTimeout(() => void retrySink(attempt + 1), 1000)
+      }
+      setTimeout(() => void retrySink(1), 1000)
+    }
     return current
   } catch (error) {
     void context.close()
@@ -361,7 +395,11 @@ export async function pushSpeakChunk(pcm: ArrayBuffer): Promise<SpeakChunkResult
     await current.context.resume().catch(() => undefined)
   }
   const samples = new Float32Array(input.length)
-  for (let i = 0; i < input.length; i++) samples[i] = input[i] / 32768
+  for (let i = 0; i < input.length; i++) {
+    samples[i] = input[i] / 32768
+    const a = Math.abs(samples[i])
+    if (a > workletPushPeak) workletPushPeak = a
+  }
   current.receivedAudio = true
   current.node.port.postMessage({ type: 'push', samples }, [samples.buffer])
   workletPushedCount += 1

@@ -50,7 +50,9 @@ export async function startCapture(
   const ctx = new AudioContext({ sampleRate: 16000 })
   // S7-13: 絶対パス指定はパッケージ版(file://読み込み)でFSルートを指して404になり、
   // キャプチャが無言で始まらない(devのviteサーバでは露見しない)。ページ相対で解決する
-  await ctx.audioWorklet.addModule(new URL('worklets/pcm16-capture.js', document.baseURI).href)
+  // (documentガードはテスト環境=node向け。実rendererでは常にbaseURIを使う)
+  const base = typeof document === 'undefined' ? 'file:///' : document.baseURI
+  await ctx.audioWorklet.addModule(new URL('worklets/pcm16-capture.js', base).href)
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: {
       ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
