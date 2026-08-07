@@ -7,9 +7,10 @@ Zoom/Meet/Teams非依存のリアルタイム通訳デスクトップアプリ(m
 
 ## 文書の役割分担(この順に読む)
 
-1. **docs/REQUIREMENTS.md** — 要求仕様 R1〜R20+受け入れ検証 V1〜V8。**唯一の正**
-2. **docs/SPECS.md** — 実装仕様⇔テスト対応表(仕様ID S1〜S13)。挙動を変えるなら先にここを更新
+1. **docs/REQUIREMENTS.md** — 要求仕様 R1〜R23+受け入れ検証 V1〜V11。**唯一の正**
+2. **docs/SPECS.md** — 実装仕様⇔テスト対応表(仕様ID S1〜S16)。挙動を変えるなら先にここを更新
 3. **docs/ARCHITECTURE.md** — 設計判断・レイテンシ予算・モデル選定の根拠
+4. **docs/DESIGN-AUDIO-ENGINE-V4.md** — 音声系再設計(2026-08-07)の設計書。W1〜W4の実装はこれに従う
 
 ## コマンド(すべて検証済み)
 
@@ -39,6 +40,7 @@ src/main/            Electronメイン(パイプライン・設定・ホット�
   speak.ts           通訳状態機械(idle/recording/translating/speaking + live=同時通訳セッション)
   audioPlan.ts       ルーティング計画の純関数(テスト対象)/ audioSetup.ts が実行系
   pipeline/          stt(localWhisper既定)/ translate(LLM+realtimeSpeech)/ tts / minutes / copilot / llm.ts
+  pipeline/stt/      serverPool(ch別whisperプロセス)+ whisperClient + scheduler(final絶対保証)
 src/preload/         contextBridge(チャンネル検証付き)
 src/renderer/        コクピットUI(React)+audio/(capture・speakStream・診断)
 src/shared/          型・IPCチャンネル定数・純ロジック(micRouting等)← テストの主対象
@@ -49,6 +51,11 @@ vendor/              whisper.cpp(arm64+Metal自前ビルド)・BlackHole16ch pkg
 
 ## 不変条件(壊すと事故になる)
 
+- **キャプチャ層は神聖(Audio Engine v4)**: キャプチャ(タップ/マイク)〜STT投入の間に音声フレームを
+  破棄するコードを置かない。フェーズ・セッション状態・過負荷を理由にした破棄は全て禁止。
+  「出す/出さない」の判定はテキスト意味層(gateSttEvent系純関数)だけで行う
+- **whisper-serverはチャンネル別プロセス(S1-9)**: 相手ch専用(:8178)と自分ch/Speak共用(:8179)を
+  分離(config.localWhisper.ports)。単一プロセス共有へ戻すと相手の書き起こしが自分の発話でブロックされる
 - **音声トポロジ(S6-9 タップ方式, R15)**: 既定デバイスは変更しない。会議音声=システム出力タップ
   (vendor/bin/audio-tap)、自分の生声=会議アプリが実マイクを直接使用。**通訳区間(逐次PTT/同時live)のみ**
   既定入力→BlackHole 16chへ一時切替し、idle復帰で必ず復元(speak.ts setState)。
@@ -59,6 +66,9 @@ vendor/              whisper.cpp(arm64+Metal自前ビルド)・BlackHole16ch pkg
 - **プロバイダはinterface越し**。ベンダーSDK型を pipeline/*/ の外に漏らさない
 - **音声はPCM16/16kHz mono**に正規化してからパイプラインへ(Realtime通訳のみ24kHzへ内部変換)
 - **whisperへのリクエストはlanguageを必ず明示**('auto'含む。省略するとen固定になり幻覚訳が出る)
+- **特定言語ペアのハードコード禁止(R23)**: 機能・プロンプト・閾値は「自分の言語/相手の言語」の
+  パラメータで書く(既定値ja/enは設定値経由でのみ参照)。言語のライブ切替(S11)後も壊れないこと。
+  新機能のテストは非既定ペア(zh含む)を最低1ケース含める
 - **レイテンシ最優先**。同期待ち・バッファ追加はARCHITECTURE.mdの予算と突き合わせる
 - モデルID・プロバイダ選択・閾値は src/main/config.ts に集約。ハードコード禁止
 

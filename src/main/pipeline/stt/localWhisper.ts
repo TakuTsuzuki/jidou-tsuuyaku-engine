@@ -1,16 +1,17 @@
-import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { normalizeLang } from '@shared/langs'
 import { isNoiseText } from '@shared/segmentMerge'
 import { rmsInt16 } from '@shared/pcm'
 import { pcm16ToWav } from '@shared/wav'
 import type { SttEvent, SttProvider, SttSession, SttSessionOptions } from './SttProvider'
+import { ensureServer, stopAllServers, type WhisperChannel } from './serverPool'
+import { inferWav } from './whisperClient'
 
 /** パラメータは config.localWhisper に集約(不変条件「ハードコード禁止」)。 */
 export interface LocalWhisperOptions {
   serverBin: string // whisper-server(arm64+Metalビルド)のパス
   modelPath: string // ggml-large-v3-turbo.bin
-  port: number
+  /** S1-9: チャンネル別whisper-serverプロセスのポート(mutex直列化の分離) */
+  ports: Record<WhisperChannel, number>
   threads: number
   /** 無音がこのms続いたら発話確定 */
   endpointSilenceMs: number
@@ -48,45 +49,14 @@ export class LocalWhisperStt implements SttProvider {
     if (!existsSync(this.opts.modelPath)) {
       throw new Error(`whisperモデルがありません: ${this.opts.modelPath}(npm run setup:models)`)
     }
-    await ensureSharedServer(this.opts)
+    await ensureServer(this.opts, sessionOpts.channel ?? 'remote')
     return new LocalWhisperSession(this.opts, sessionOpts)
   }
 }
 
-// whisper-serverはモデル常駐のプロセスを全セッション(Listen/Speak)で共有する。
-// 推論はリクエスト毎にlanguage指定できるためステートレスに扱える。
-let sharedServer: ChildProcess | null = null
-
-/** S1-5: プロセスが生きていてもポートが死んでいれば再起動する(外部killや異常終了への耐性) */
-async function ensureSharedServer(opts: LocalWhisperOptions): Promise<void> {
-  if (sharedServer && sharedServer.exitCode === null) {
-    if (await isPortAlive(opts.port)) return
-    sharedServer.kill()
-    sharedServer = null
-  }
-  // S1-5改: 別プロセス(前回起動・E2E)のサーバが既にポートで応答するなら再利用する。
-  // 盲目的にspawnするとbindできない子が応答待ちのまま蓄積する(実地で15プロセスのリーク)
-  if (await isPortAlive(opts.port)) return
-  sharedServer = spawn(
-    opts.serverBin,
-    [
-      '-m', opts.modelPath,
-      '--port', String(opts.port),
-      '-t', String(opts.threads),
-      '--no-fallback', // temperature fallback無効(レイテンシ優先)
-      '-bs', '1' // greedy(レイテンシ優先)
-    ],
-    { stdio: ['ignore', 'ignore', 'pipe'] }
-  )
-  sharedServer.stderr?.on('data', () => {}) // ログはM4で配線
-  sharedServer.on('exit', () => (sharedServer = null))
-  await waitForPort(opts.port, 30_000)
-}
-
 /** アプリ終了時に呼ぶ(main/index.tsのwill-quit) */
 export function stopWhisperServer(): void {
-  sharedServer?.kill()
-  sharedServer = null
+  stopAllServers()
 }
 
 class LocalWhisperSession implements SttSession {
@@ -219,31 +189,8 @@ class LocalWhisperSession implements SttSession {
 
   private async infer(pcm: Int16Array): Promise<{ text: string; lang?: string }> {
     const wav = pcm16ToWav(pcm, this.session.sampleRate)
-    const post = async (): Promise<Response> => {
-      const form = new FormData()
-      form.append('file', new Blob([wav as unknown as BlobPart], { type: 'audio/wav' }), 'audio.wav')
-      // verbose_jsonで検出言語も受け取る(実測+数ms。言語混在会議の要)
-      form.append('response_format', 'verbose_json')
-      form.append('temperature', '0')
-      // 'auto'も明示送信する(languageパラメータ省略時、whisper-serverはenに固定するため)
-      form.append('language', this.session.language)
-      return fetch(`http://127.0.0.1:${this.opts.port}/inference`, { method: 'POST', body: form })
-    }
-
-    let res: Response
-    try {
-      res = await post()
-    } catch {
-      // S1-5: サーバーが死んでいたら自動再起動して1回だけリトライ
-      await ensureSharedServer(this.opts)
-      res = await post()
-    }
-    if (!res.ok) throw new Error(`whisper-server ${res.status}: ${await res.text()}`)
-    const json = (await res.json()) as { text?: string; language?: string }
-    return {
-      text: json.text ?? '',
-      lang: normalizeLang(json.language) ?? json.language?.trim().toLowerCase()
-    }
+    // 'auto'も明示送信する(languageパラメータ省略時、whisper-serverはenに固定するため)
+    return inferWav(this.opts, this.session.channel ?? 'remote', wav, this.session.language)
   }
 
   async close(): Promise<void> {
@@ -260,25 +207,4 @@ function concat(chunks: Int16Array[], total: number): Int16Array {
     o += c.length
   }
   return out
-}
-
-async function isPortAlive(port: number): Promise<boolean> {
-  try {
-    await fetch(`http://127.0.0.1:${port}/`, {
-      method: 'GET',
-      signal: AbortSignal.timeout(1000)
-    })
-    return true
-  } catch {
-    return false
-  }
-}
-
-async function waitForPort(port: number, timeoutMs: number): Promise<void> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    if (await isPortAlive(port)) return
-    await new Promise((r) => setTimeout(r, 200))
-  }
-  throw new Error(`whisper-server did not start on port ${port} within ${timeoutMs}ms`)
 }

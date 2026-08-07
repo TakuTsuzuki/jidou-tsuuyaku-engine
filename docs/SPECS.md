@@ -15,6 +15,10 @@
 | S1-6 | 相手言語が`auto`のとき、STTが判定した言語が対応範囲(ja/en/zh)外なら、そのfinalをUI・翻訳・議事録へ出さず破棄する。言語判定値自体がないfinalは保持する | `langs.test.ts`+結合 |
 | S1-7 | remote/meを問わず、final全体が`*...*`/`[...]`/`(...)`/`【...】`の効果音表記またはWhisper定型ノイズなら破棄する。LocalWhisperは有声区間が`minUtteranceSec`(既定0.4秒)未満ならfinal推論前に破棄する | `noise.test.ts`+結合 |
 | S1-8(v2) | **STTイベントのゲートは単一の純関数に集約し、partial・finalの両方に適用する**(v1はfinal限定でpartialが素通り→破棄されたfinalに置き換えられない孤児行が画面に残る再発バグ)。判定: (a)finalのノイズテキスト破棄(S1-7) (b)remote×auto時のサポート外言語破棄(S1-6) (c)me: 検出言語がサポート外は破棄、相手言語明示時は{自分,相手}以外も破棄。言語判定値なしは保持。**finalを破棄したとき、同一発話のpartialを表示済みならrendererへ削除通知(`TRANSCRIPT_REMOVE`)を送り孤児行を残さない** | `langs.test.ts`(ゲート純関数)+結合 |
+| S1-9 | (R21/D1)**whisper-serverはチャンネル別プロセスプール**: 相手ch専用(`ports.remote`=8178)と自分ch/Speak共用(`ports.my`=8179)を分離し、相手chの推論が他レーンの`/inference`mutexにブロックされない。セッションは`SttSessionOptions.channel`でプロセスを選択(省略時remote)。S1-5の死活監視・ポート再利用は各プロセスに適用 | `serverPool`実機(`test:listen`)+V11 |
+| S1-10 | (R21/D4)**セッション内推論はInferenceSchedulerで直列化**: finalはFIFOで絶対に破棄せず、各ジョブが自分のPCMスナップショット・startMs/endMs・utteranceIdを保持する(推論ビジー中の発話連結・startMs上書き破壊の根治)。partialの保留は最新1件へ畳み込み(過負荷時は自然間引き)。finalは保留partialより優先。final推論失敗はonErrorへ通知し後続ジョブを止めない | `inferenceScheduler.test.ts` |
+| S1-11 | (R21/D3)**VADは適応閾値+プリロール**: ノイズフロアEMA(非発話フレームのみ更新)×enter/exit比のヒステリシス(絶対下限/上限クランプ付き)で、固定閾値500を廃止。発話開始時はプリロールリング(既定400ms)を遡って発話バッファへ含める(語頭欠け防止)。partial推論の入力は末尾窓(既定10s)に限定し、長発話は無音の谷でソフト分割final(R17マージが表示上再結合)。パラメータは`config.vad` | `vad.test.ts`(純関数)+V9 |
+| S1-12 | (R21/D5)**キャプチャ〜STT間ロスレス**: タップ/マイクフレームはChannelIngest経由でAudioJournal(ch別リング、既定120s、seq採番)へ無条件記録。STTセッションはjournalのconsumerで、セッション死亡・再起動時は消費位置から追い付き、復帰リトライは無期限指数バックオフ(1s→30s上限。旧「3回/60sで永久停止」廃止)。journal溢れ(容量超の障害)は欠落秒数を明示通知する。この区間にフェーズ・状態を理由とした破棄コードを置かない | `audioJournal.test.ts`(純ロジック)+V11 |
 
 ## S2. 翻訳レーン
 
@@ -52,7 +56,7 @@
 | ID | 仕様 | 検証 |
 |---|---|---|
 | S4-1 | 録音キー2回タップ(または長押し)で**通訳モード開始**、ワンタップで確定→翻訳→AI発話、翻訳中/発話中タップはbarge-in | 結合(実機) |
-| S4-2 | 相手チャンネル(会議音声)の取込停止は**TTS発話中のみ**(自TTSモニタの再取込防止)。通訳モード録音中も相手の書き起こし・翻訳は止めない | `micRouting.test.ts` |
+| S4-2(v3) | (R21)**相手チャンネルの取込は一切停止しない**(v2の「TTS発話中のみ停止」を撤廃。TTSはBH16直結でスピーカーへ出ないため音響回り込みの前提が消滅し、speaking最長35秒の破棄だけが残っていた)。自TTS/AI訳の回り込み対策は意味層のエコーガードへ移す: Speakが送出した訳文(直近30秒)と相手ch finalの正規化類似度が閾値超なら破棄し、表示済みpartialは`TRANSCRIPT_REMOVE`(S1-8)。`remoteIngestPaused`と関連の強制復帰機構は削除する | `echoGuard.test.ts`+`micRouting.test.ts`書き換え+V11 |
 | S4-4 | 通訳モード録音中もシステムスピーカーはミュートしない(相手の声は常に自分の耳に届く) | 実機 |
 | S4-5 | **通訳モードは自分の発話だけを拾う**。STTは言語自動判定とし、自分の言語以外と判定された区切りは破棄する(スピーカーから回り込む相手の声の混入対策)。マイクキャプチャはエコキャン有効(S7-6) | `micRouting.test.ts`+実機 |
 | S4-3 | PTTマイクの解決: 明示選択はそのまま。「システム既定」選択時、会議ルーティング中(既定入力=仮想マイク)は実マイク(ルーティング前の既定入力)へ解決する。見つからなければ非仮想の先頭 | `micResolve.test.ts` |
@@ -70,7 +74,7 @@
 | S6-7 | AI音声経路の自己診断: テストトーンをBH16へ再生し入力側で受信検証。OKなのに届かない場合は会議アプリのマイク固定が原因と案内(推奨設定は「システムと同一」) | 実機 |
 | S6-8 | **通訳モード区間のみ**既定入力→BH16へ一時切替(会議アプリへは無音、AI音声のみ届く)。idle復帰・barge-in・ウォッチドッグ・アプリ終了のいずれでも必ず実マイクへ復元。既定出力・音量には一切触れない | `audioPlan.test.ts`+実機 |
 | S6-9 | 会議音声は**システム出力タップ**(Core Audioプロセスタップ, 自プロセス除外)で取得する。聞こえ方・音量操作はアプリなし時と完全同一(R15)。旧方式(BlackHole 2ch/リレー/複数出力装置)は全廃、旧装置は起動時に自動掃除。**変換レートはタップの申告値ではなく集約デバイスの実効レート(NominalSampleRate)を使う**(申告48k/実効16kの乖離で音声が3倍速に潰れwhisperが幻覚する実地バグ) | `npm run test:tap`+実機 |
-| S6-10 | **会議音声の録音保存(R18)**: タップ音声をWAV(16k mono)でuserData/recordingsへ10分単位で保存し、合計が上限(既定1GB)を超えたら古い順に削除する。録音中も5秒ごとにRIFF/dataサイズを現在値へ更新し、プロセス強制終了後も有効なWAVとして残す | `recorder.test.ts` |
+| S6-10(改) | **会議音声の録音保存(R18)**: タップ音声をWAV(16k mono)でuserData/recordingsへ10分単位で保存し、合計が上限(既定1GB)を超えたら古い順に削除する。録音中も5秒ごとにRIFF/dataサイズを現在値へ更新し、プロセス強制終了後も有効なWAVとして残す。**書き込みは非同期キュー**(メモリキュー+fs/promises直列flush)で行い、STT投入経路を同期I/Oでブロックしない(R21/D6。遅い外付けディスクでタップ→STTが詰まる構造の排除) | `recorder.test.ts` |
 
 ## S7. 自分の声(常時ロギング)
 
@@ -92,7 +96,8 @@ v3: 通常時の生声は**会議アプリが実マイクを直接使う**(ア�
 | S7-15 | (V9パッケージ検証で発見)AppStatusのrenderer同期は**push購読+初期pull**の二段構え: M2R.STATUSのpushだけでは、renderer購読確立前にmainがannounceした状態(例: 先行するlisten-start)を永久に取り逃がし、マイク取込が始まらない。rendererは購読確立直後に`STATUS_GET`(R2M)で現在状態をpullする。did-finish-load→announce()は継続(通常経路の即時性) | V9(パッケージ版)+実機 |
 | S7-14 | (実地: Shokz電源OFF後に内蔵マイクへ移らずミックス/STTが無音固着)マイクデバイス消失への自動追従: (a)rendererは掴んでいるストリームの全トラックが`ended`なら破棄して再解決し(エフェクト冒頭の検査+`ended`リスナー)、S4-3のフォールバック(実在する非仮想デバイスの先頭)で新しい実マイクへ移る (b)mainの通訳モード復元(`planInterpreterOff`)は、復元先デバイスが消えていて既定入力がBH16のままの場合、実在する実マイクへフォールバックする(ユーザーが手動変更済みなら触らない)。無音の仮想マイクに固着する経路を残さない | `audioPlan.test.ts`+実機 |
 | S7-13 | (パッケージ版の実地の根本原因)rendererのAudioWorklet読み込みは**絶対パス禁止**: `/worklets/…`はdevのviteサーバでは動くが、パッケージ版(file://でindex.htmlをロード)ではFSルートを指して404になり、addModule例外→キャプチャ/再生が無言で始まらない。`new URL('worklets/…', document.baseURI)`のページ相対で解決する。キャプチャ起動失敗のcatchはログへ出す(無言の握りつぶし禁止)。**パッケージ固有バグはdev起動のE2Eでは検出不能**のため、V9はパッケージ版バイナリに対しても実行できる(`test:e2e:mic -- <gain> /Applications/自動通訳くん.app`) | V9(パッケージ版) |
-| S7-8 | (R10)取込停止の強制復帰上限はフェーズ別(`forceResumeLimitMs`): recordingは正当な長時間録音を誤復帰させない長め、translating/speakingは30s。強制復帰後も新しいフェーズ遷移でゲートは再度働き、Listenのstart/stopで前セッションの停止タイムスタンプを引きずらない。STT自動復帰リトライが枯渇(60秒に3回失敗)したら以後の停止をユーザーへ一度だけ通知する | `listenGate.test.ts` |
+| S7-8(v2) | (R10)自分ch(マイク)取込停止の強制復帰上限はフェーズ別(`forceResumeLimitMs`): recordingは正当な長時間録音を誤復帰させない長め、translating/speakingは30s。強制復帰後も新しいフェーズ遷移でゲートは再度働き、Listenのstart/stopで前セッションの停止タイムスタンプを引きずらない。相手chはS4-2 v3で停止自体が存在しない。STT自動復帰はS1-12の無期限バックオフに従い、60秒に3回を超える連続失敗が続いている間は状態をユーザーへ一度だけ通知する(復帰試行は止めない) | `listenGate.test.ts` |
+| S7-17 | (R21)相手ch(タップ)にも無音検知を配線する: Listen中、タップフレームが実質無音(int16 RMS<120)のまま15秒続いたら「会議音声が届いていません(タップ経路を確認)」を一度だけ通知(S7-11の相手ch版。Listen開始でリセット) | `micRouting.test.ts` |
 | S7-9 | (S7-4改2の補強)rendererのマイク起動はレース安全: getUserMedia解決前にフェーズがtranslating/speakingへ進んでいたら取得済みストリームを即closeする(世代カウンタ)。開きっぱなしはAI音声ダッキングの要因 | 実装(App.tsx)+実機 |
 
 ## S8. リアルタイム通訳レーン(gpt-realtime-translate)
@@ -155,6 +160,7 @@ v3: 通常時の生声は**会議アプリが実マイクを直接使う**(ア�
 | S14-2 | live/recording中、監視ルールを純関数で判定する: (a)micFramesInが5秒間増えていない→「マイク入力が届いていません」 (b)micは増えるがgate出力が8秒ゼロ→SilenceGateバイパス(S8-11 v2と連動) (c)rtAudioBytesInは増えるがworkletPushedが5秒増えない→「再生経路が詰まっています」+プレイヤー再生成 (d)警告は同一要因につき1セッション1回 | `flowMonitor.test.ts` |
 | S14-4 | (商用方針: 診断機構を製品本体へ入れない)信号レベルの途切れ診断は**随伴デバッグアプリ**(`npm run debug:companion`、別プロセス)が担う: BH16入力と実マイクをaudio-monitorヘルパーで監視し、発話中の120ms〜2sの穴を`GapDetector`(純ロジック、src/shared/signalGapはこのツール専用ライブラリ)で検出、`diagnoseOutputGap`(マイク側にも穴→mic-input / アンダーラン増→network-jitter / その他→renderer-path)で原因ホップを自動診断し、userData/debug/へセッションログを保存。本体側はS9-6の読み取り専用/state(JIDO_DEBUG=1、既定OFF)だけを提供する。`npm run dev:debug`で本体+随伴アプリを同時起動 | `signalGap.test.ts`+実機 |
 | S14-3 | E2E V8はカウンタの流量(mic→rt→renderer)がすべて>0であることも検証する | V8拡張 |
+| S14-5 | (R21)Listen経路にもch別流量カウンタを持つ: `ingestFrames`(ChannelIngest受領)/`journalDropped`(リング溢れ破棄。正常時は常に0)/`sttConsumed`(STTセッション消費)/`finalsEmitted`(final発火)をremote/me別に保持し、`GET /state`(S9-5/S9-6)で返す。V11はこれで「journalDropped=0かつ両ch finalsEmitted>0」を機械判定する | `debugServer.test.ts`+V11 |
 
 ## S13. スレッド初期化(R20)
 

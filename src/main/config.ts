@@ -19,7 +19,12 @@ export const config = {
     /** UI表示用のエンジン名(modelPath変更時はここも合わせる) */
     label: 'local whisper.cpp (large-v3-turbo, Metal)',
     threads: 8,
-    port: 8178,
+    /**
+     * S1-9: チャンネル別whisper-serverプロセスのポート。
+     * whisper-serverは推論を単一mutexで直列化するため、相手ch専用プロセスを分離し
+     * 自分ch/Speakのpartial推論が相手の書き起こしをブロックしないようにする。
+     */
+    ports: { remote: 8178, my: 8179 },
     /** 無音がこのms続いたら発話確定 */
     endpointSilenceMs: 700,
     /** partial推論の最短間隔ms(前回の推論完了後に次をスケジュール) */

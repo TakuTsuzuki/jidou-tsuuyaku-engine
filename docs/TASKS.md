@@ -35,6 +35,22 @@
 
 | T47 | **逐次通訳の無音を根本修正(ユーザー最優先指示)+V3自動検証の新設**: V3(逐次E2E: tap→注入→確定→**BH16実信号RMS**→idle復帰、ja→en/en→ja/zh→ja)を初実装しパッケージ版で再現→原因連鎖を特定: ①instructions付きsession.updateがunknown_parameterで**全体拒否**(言語設定も無効化) ②エラー後の再送更新がin-flight応答を汚し**サーバが合成無音(ゼロPCM)を返す**。S8-6v2: translationsへのinstructions送信を全廃(文脈注入はテキストレーンのみ)。あわせてS7-15(状態push+初期pull)・S7-16(デバイス解決の全再試行: 列挙/キャプチャ/BH16シンク)で「起動→即開始」の無音固着も解消。パッケージ版受け入れ: V3三言語+V9全緑 | S8-6v2 S7-15 S7-16 V3 | ✅ 実装済み |
 
+## v7: Audio Engine v4(設計: docs/DESIGN-AUDIO-ENGINE-V4.md、指示書: docs/codex/)
+
+W1(Listenロスレス化, R21/V11)→ W2(Speak基盤)→ W3(SimulEngine)→ W4(統合)の順。
+PM(Claude)が指示書と受け入れテストを発行し、Codexが実装、PMがE2E受け入れ。
+
+| # | タスク | 対象仕様 | 状態 |
+|---|---|---|---|
+| T48 | **whisper-server ch別プール+推論スケジューラ**: serverPool/whisperClient/scheduler(PM実装済み・テスト緑)を`LocalWhisperSession`へ組込み。final時バッファスワップ(連結バグ根治)+partial末尾窓限定 | S1-9 S1-10 | 🔷 指示書発行済み(codex/T48) |
+| T49 | **適応VAD+プリロール+相手ch無音検知** | S1-11 S7-17 | 🔷 指示書発行済み(codex/T49) |
+| T50 | **AudioJournal+ChannelIngest+AsyncRecorder+復帰追い付き** | S1-12 S6-10改 S7-8v2 | 🔷 指示書発行済み(codex/T50) |
+| T51 | **remoteIngestPaused撤廃+TTSエコーガード+per-chマージ分離** | S4-2v3 R21 | 🔷 指示書発行済み(codex/T51) |
+| T52 | **E2E V11(両者同時発話ロスレス)+ch別流量カウンタ** | V11 S14-5 | 🔷 指示書発行済み(codex/T52) |
+| T53 | W2: Speak基盤(状態機械分離・AudioRouteManager・再生位置/ハイライト/ダッキング) | S15系(W1受け入れ後に仕様化) | ⬜ W1受け入れ後に指示書発行 |
+| T54 | W3: SimulEngine+エンジン選択ベンチ | S16系(同上) | ⬜ |
+| T55 | W4: 統合・全ドキュメント同期・V1〜V11フルラン | — | ⬜ |
+
 ## 次サイクル候補
 
 - 話者分離: 実2話者会議の録音でS1/S2分離とS?率を再検証(T21続き。閾値0.55の実地妥当性)

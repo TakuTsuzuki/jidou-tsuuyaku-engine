@@ -367,6 +367,7 @@ export class ListenPipeline {
       // S1-1/S1-6: 短い窓のauto誤判定を防ぐため、明示された会議言語をwhisperへ渡す。
       language: this.langs.meetingLang !== 'auto' ? this.langs.meetingLang : 'auto',
       sampleRate: config.listen.stt.sampleRate,
+      channel: 'remote', // S1-9: 相手ch専用プロセス(自分ch/Speakにブロックされない)
       onEvent: (e) => {
         if (generation === this.remoteGeneration) this.onSttEvent(e)
       },
@@ -389,6 +390,8 @@ export class ListenPipeline {
     const session = await createListenStt().start({
       language: 'auto', // 会議言語で直接話す場合もあるため自動判定
       sampleRate: config.listen.stt.sampleRate,
+      channel: 'my', // S1-9
+
       onEvent: (e) => this.onSttEvent(e, 'me'),
       onError: (err) => {
         errored = true

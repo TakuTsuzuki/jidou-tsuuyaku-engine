@@ -229,6 +229,7 @@ export class SpeakController {
         // myLangを強制すると相手の声が自言語へ幻覚変換されてゲートを通ってしまう
         language: 'auto',
         sampleRate: config.listen.stt.sampleRate,
+        channel: 'my', // S1-9: 相手ch専用プロセスをブロックしない
         onEvent: (e) => {
           if (this.state.phase !== 'recording') return
           const accept = acceptInterpreterUtterance(e.lang, this.getLangs().myLang)

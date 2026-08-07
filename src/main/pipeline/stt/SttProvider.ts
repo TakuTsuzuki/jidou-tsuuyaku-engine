@@ -13,6 +13,12 @@ export interface SttEvent {
 export interface SttSessionOptions {
   language: 'ja' | 'en' | 'zh' | 'auto'
   sampleRate: number // PCM16 mono
+  /**
+   * S1-9: 推論を実行するwhisper-serverプロセスの選択。
+   * 'remote'=相手ch専用(他レーンにブロックされない) / 'my'=自分ch+Speak共用。
+   * 省略時は'remote'。
+   */
+  channel?: 'remote' | 'my'
   onEvent: (e: SttEvent) => void
   onError: (err: Error) => void
 }

@@ -1,0 +1,84 @@
+/**
+ * S1-10: セッション内推論スケジューラ。
+ *
+ * 旧実装(LocalWhisperSession)は推論ビジー中のfinalを「pendingFinalフラグ+共有バッファ」で
+ * 表現していたため、ビジー中に次の発話が始まると同じバッファへ連結され、
+ * (a) 2発話が1つのfinalに潰れる (b) startMsが後の発話で上書きされ話者ラベル窓が壊れる
+ * という実地バグがあった。本スケジューラはジョブを不変スナップショットとして受け取り:
+ *
+ * - final: FIFOで絶対に破棄しない(実行順=投入順、各ジョブが自分の時刻範囲を保持)
+ * - partial: 保留は常に最新1件へ畳み込む(過負荷時は自然に間引かれる)
+ * - 優先度: final > partial。finalが来たら保留partialは意味を失うので破棄
+ * - 直列実行(whisper-serverはプロセス内で直列のため並列化しても待ち行列が移るだけ)
+ */
+export interface InferenceJob {
+  utteranceId: string
+  /** 16kHz mono PCM16 のスナップショット(投入後に書き換わらない) */
+  pcm: Int16Array
+  voicedSamples: number
+  startMs: number
+  endMs?: number
+  isFinal: boolean
+}
+
+export class InferenceScheduler {
+  private finals: InferenceJob[] = []
+  private pendingPartial: InferenceJob | null = null
+  private running = false
+  private closed = false
+
+  constructor(
+    private readonly run: (job: InferenceJob) => Promise<void>,
+    private readonly onError: (err: Error, job: InferenceJob) => void
+  ) {}
+
+  /** finalは絶対に破棄しない。 */
+  submitFinal(job: InferenceJob): void {
+    if (this.closed) return
+    this.finals.push(job)
+    this.pendingPartial = null // finalが確定した発話のpartialは意味を失う
+    void this.pump()
+  }
+
+  /** 保留partialは最新1件のみ保持する。 */
+  offerPartial(job: InferenceJob): void {
+    if (this.closed) return
+    this.pendingPartial = job
+    void this.pump()
+  }
+
+  close(): void {
+    this.closed = true
+    this.finals = []
+    this.pendingPartial = null
+  }
+
+  /** 復帰通知用: 未実行finalの数 */
+  get pendingFinals(): number {
+    return this.finals.length
+  }
+
+  private async pump(): Promise<void> {
+    if (this.running) return
+    this.running = true
+    try {
+      while (!this.closed) {
+        const job = this.finals.shift() ?? this.takePartial()
+        if (!job) break
+        try {
+          await this.run(job)
+        } catch (err) {
+          this.onError(err as Error, job)
+        }
+      }
+    } finally {
+      this.running = false
+    }
+  }
+
+  private takePartial(): InferenceJob | null {
+    const job = this.pendingPartial
+    this.pendingPartial = null
+    return job
+  }
+}

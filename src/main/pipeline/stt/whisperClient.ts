@@ -1,0 +1,44 @@
+import { normalizeLang } from '@shared/langs'
+import { ensureServer, type WhisperChannel, type WhisperPoolConfig } from './serverPool'
+
+export interface WhisperInferResult {
+  text: string
+  lang?: string
+}
+
+/**
+ * whisper-serverへの1回のWAV推論。サーバー死亡時はチャンネルのサーバーを
+ * 自動再起動して1回だけリトライする(S1-5)。
+ * languageは'auto'含め必ず明示送信する(省略するとwhisper-serverはenに固定される)。
+ */
+export async function inferWav(
+  cfg: WhisperPoolConfig,
+  channel: WhisperChannel,
+  wav: Uint8Array,
+  language: string
+): Promise<WhisperInferResult> {
+  const port = cfg.ports[channel]
+  const post = async (): Promise<Response> => {
+    const form = new FormData()
+    form.append('file', new Blob([wav as unknown as BlobPart], { type: 'audio/wav' }), 'audio.wav')
+    // verbose_jsonで検出言語も受け取る(実測+数ms。言語混在会議の要)
+    form.append('response_format', 'verbose_json')
+    form.append('temperature', '0')
+    form.append('language', language)
+    return fetch(`http://127.0.0.1:${port}/inference`, { method: 'POST', body: form })
+  }
+
+  let res: Response
+  try {
+    res = await post()
+  } catch {
+    await ensureServer(cfg, channel)
+    res = await post()
+  }
+  if (!res.ok) throw new Error(`whisper-server ${res.status}: ${await res.text()}`)
+  const json = (await res.json()) as { text?: string; language?: string }
+  return {
+    text: json.text ?? '',
+    lang: normalizeLang(json.language) ?? json.language?.trim().toLowerCase()
+  }
+}
