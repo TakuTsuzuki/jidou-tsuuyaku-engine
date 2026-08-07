@@ -1,5 +1,6 @@
 import { app, type BrowserWindow } from 'electron'
-import { interpreterOff, interpreterOn, isVirtualMicInUse } from './audioSetup'
+import { isVirtualMicInUse } from './audioSetup'
+import { AudioRouteManager } from './speak/audioRoute'
 import { profilePromptSection } from './pipeline/profile/inject'
 import { loadProfile } from './pipeline/profile/store'
 import { IPC } from '@shared/ipc'
@@ -187,10 +188,18 @@ export class SpeakController {
 
   // ---- 録音 → 翻訳 → 発話 ----
 
+  /** S6-8(v4): BH16ルートはトランザクションマネージャ経由(exit→enterは合流、レース根治) */
+  private readonly route = new AudioRouteManager()
+
+  /** アプリ終了時: 保持中でも必ず既定入力を復元する(index.tsのwill-quitから) */
+  releaseAudioRoute(): Promise<void> {
+    return this.route.releaseAll()
+  }
+
   /** S6-8: 通訳モード区間の既定入力切替(→BH16)。会議アプリへは無音になり生声が漏れない */
   private async enterInterpreterRoute(): Promise<boolean> {
     try {
-      const r = await interpreterOn()
+      const r = await this.route.enter()
       this.onInterpreterMic?.(r.ok ? r.realMicName : null)
       if (!r.ok && r.reason) this.onMessage?.(`通訳モード: ${r.reason}(AI音声は相手に届きません)`)
       return r.ok
@@ -203,7 +212,7 @@ export class SpeakController {
   /** 通訳モード終了時の復元(冪等。E2E注入時はデバイス未変更なので何も起きない) */
   private exitInterpreterRoute(): void {
     this.onInterpreterMic?.(null)
-    void interpreterOff().catch(() => {})
+    void this.route.exit().catch(() => {})
   }
 
   private async startRecording(): Promise<void> {

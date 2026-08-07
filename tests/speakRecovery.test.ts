@@ -96,11 +96,12 @@ describe('S8-10: startRecordingとstartLiveの競合', () => {
 
     const { controller } = makeSpeakController()
     controller.onHotkeyTap() // startRecording開始 → enterInterpreterRouteで待機
-    await controller.startLive()
-    expect(controller.phaseNow()).toBe('live')
-    expect(sessions).toHaveLength(1)
-
+    // S6-8(v4): ルート操作は直列キューのため、liveのenterは録音のenter完了後に合流する。
+    // 割り込みの成立(liveがrecordingを上書きされない)はセッション数と最終フェーズで検証する
+    const living = controller.startLive()
+    await new Promise((r) => setTimeout(r, 10))
     releaseRecordingRoute({ ok: true, realMicName: 'Built-in Mic' })
+    await living
     await new Promise((r) => setTimeout(r, 10))
 
     expect(controller.phaseNow()).toBe('live')

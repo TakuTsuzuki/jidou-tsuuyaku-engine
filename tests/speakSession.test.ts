@@ -66,7 +66,8 @@ describe('S8-4改2: Realtime Speak session isolation', () => {
 
     controller.onPlaybackDone()
     expect(controller.phaseNow()).toBe('idle')
-    expect(interpreterOff).toHaveBeenCalledOnce()
+    // S6-8(v4): 復元はルートマネージャの直列キュー経由(非同期)
+    await vi.waitFor(() => expect(interpreterOff).toHaveBeenCalledOnce())
   })
 
   it('S8-5(v2): rendererへ音声を送っていないセッションはDONE後すぐidleへ戻す', async () => {
@@ -81,6 +82,6 @@ describe('S8-4改2: Realtime Speak session isolation', () => {
     )
 
     expect(controller.phaseNow()).toBe('idle')
-    expect(interpreterOff).toHaveBeenCalledOnce()
+    await vi.waitFor(() => expect(interpreterOff).toHaveBeenCalledOnce())
   })
 })

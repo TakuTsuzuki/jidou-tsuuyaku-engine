@@ -16,7 +16,8 @@ import { config } from './config'
 import { startDebugServer } from './debugServer'
 import { startPttListener } from './hotkeys'
 import { inkdownStatus } from './inkdown'
-import { audioStatus, ensureDrivers, interpreterOff, removeLegacyAggregate } from './audioSetup'
+import { audioStatus, ensureDrivers, removeLegacyAggregate } from './audioSetup'
+import { recoverAudioRouteAtStartup } from './speak/audioRoute'
 import { MeetingRecorder } from './pipeline/capture/recorder'
 import { startSystemTap, type SystemTapHandle } from './pipeline/capture/systemTap'
 import { appRoot } from './paths'
@@ -116,6 +117,9 @@ app.whenReady().then(() => {
 
   const settings = loadSettings()
   applyToEnv(settings) // GUI設定 > .env
+
+  // S6-11: 前回クラッシュでaudio-state.jsonが残っていたら既定入力を実マイクへ復元
+  void recoverAudioRouteAtStartup()
 
   listen = new ListenPipeline(() => cockpit)
   listen.setBrief(settings.meetingBrief) // R12: 保存済みの会議ブリーフ(議題・用語集)を復元
@@ -297,12 +301,12 @@ app.on('will-quit', (e) => {
   globalShortcut.unregisterAll()
   stopFn?.()
   tap?.stop()
-  recorder?.stop()
+  void recorder?.stop()
   stopWhisperServer()
   speak?.stopLive()
-  // 通訳モード中に終了しても既定入力を実マイクへ必ず復元する(S6-8)
+  // 通訳モード中に終了しても既定入力を実マイクへ必ず復元する(S6-8 v4: ルートマネージャ経由)
   e.preventDefault()
-  void interpreterOff()
+  void (speak ? speak.releaseAudioRoute() : recoverAudioRouteAtStartup())
     .catch(() => {})
     .finally(() => app.exit(0))
 })
