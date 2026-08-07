@@ -45,8 +45,10 @@ export interface DebugSpeak {
   phaseNow(): SpeakState['phase']
   pushAudio(frame: ArrayBuffer): void
   onHotkeyTap(): void
-  startLive(): Promise<void>
+  startLive(engine?: 'simul' | 'realtime'): Promise<void>
   stopLive(): void
+  /** S16: 現在のliveエンジン(V8のエンジン別実行・診断用) */
+  liveEngineNow(): 'simul' | 'realtime'
   debugForcePhase(phase: 'speaking' | 'recording' | 'idle'): void
 }
 
@@ -129,6 +131,7 @@ export async function dispatchDebugRequest(
         speak: speak.phaseNow(),
         speakPhase: speak.phaseNow(),
         rtAudioBytes: speak.rtAudioBytes,
+        liveEngine: speak.liveEngineNow(),
         flow: speak.flowCounters(),
         listenFlow: listen.listenFlow(),
         segments: listen.getStore().finalSegments()
@@ -183,9 +186,12 @@ export async function dispatchDebugRequest(
   if (method === 'POST' && url.pathname === '/speak/live') {
     const parsed = readJson(body)
     if (typeof parsed.on !== 'boolean') throw new HttpError(400, 'on must be boolean')
-    if (parsed.on) await speak.startLive()
+    // S16: エンジン指定つき起動(V8のsimul/realtime別実行用)。省略時はconfig解決
+    const engine =
+      parsed.engine === 'simul' || parsed.engine === 'realtime' ? parsed.engine : undefined
+    if (parsed.on) await speak.startLive(engine)
     else speak.stopLive()
-    return { status: 200, body: { ok: true, on: parsed.on } }
+    return { status: 200, body: { ok: true, on: parsed.on, engine: speak.liveEngineNow() } }
   }
 
   if (method === 'POST' && url.pathname === '/debug/force-phase') {

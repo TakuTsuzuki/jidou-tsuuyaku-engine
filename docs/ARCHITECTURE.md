@@ -310,6 +310,25 @@ Markdownを生成して保存する。**特定アプリへの依存は既定で�
    一定時間ゼロの区間を検出したら、状態メッセージで即時可視化+可能な自動復旧を行う。
    「無音のまま誰も気づかない」状態を構造的に不可能にする
 
+## 12b. Audio Engine v4(2026-08-07 全面再設計)
+
+実地報告「自分が話すと相手の書き起こしが落ちる」の根治を起点に、音声系を6層で再設計した。
+**詳細設計は docs/DESIGN-AUDIO-ENGINE-V4.md が正**。要点:
+
+- **第5原則「キャプチャ層は神聖」**(§12aへ追加): キャプチャ〜STT投入間の音声フレーム破棄を全廃。
+  タップ/マイクは無条件でAudioJournal(120sリング, S1-12)へ入り、破棄判定は意味層のみ
+- **whisperはch別プロセスプール**(S1-9): 相手ch専用:8178/自分ch+Speak:8179。
+  単一プロセスの/inference mutex直列化が「相手final十数秒遅延」の主因だった
+- **推論はInferenceScheduler**(S1-10): final絶対保証FIFO+partial畳み込み+末尾10s窓。
+  VADは適応閾値+ヒステリシス+400msプリロール(S1-11。固定閾値500は上限へ降格)
+- **BH16ルートはAudioRouteManager**(S6-8v4): desired-state直列キューでexit→enterを合流。
+  既定入力のBH16固着レースを構造的に排除。起動時クラッシュ復帰(S6-11)
+- **再生位置が第一級**(S15): workletがplayedSamples/activityを報告し、
+  文ハイライト(R22-3)とサイドチェーンダッキング(R22-2)を実再生ベースで駆動
+- **liveエンジンはinterface越し**(S16): gpt-realtime-translate(既定)と自前SimulEngine
+  (逐語コミット型: commitPolicy+guardAppendでINV-1/2を機械保証、用語集・文脈注入可)を
+  `LiveInterpreterSession` 境界で差し替え可能。既定はベンチ計測で決定・縮退は片道realtime
+
 ## 13. マイルストーン
 
 1. **M0 環境構築** ✅: docs、Electronスケルトン、provider interface、UI枠

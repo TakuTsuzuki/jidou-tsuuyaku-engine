@@ -41,6 +41,8 @@ src/main/            Electronメイン(パイプライン・設定・ホット�
   audioPlan.ts       ルーティング計画の純関数(テスト対象)/ audioSetup.ts が実行系
   pipeline/          stt(localWhisper既定)/ translate(LLM+realtimeSpeech)/ tts / minutes / copilot / llm.ts
   pipeline/stt/      serverPool(ch別whisperプロセス)+ whisperClient + scheduler + streamingSession
+  pipeline/simul/    liveエンジン境界(LiveInterpreterSession)+SimulEngine(逐語コミット型自前通訳)
+  speak/             audioRoute(BH16ルートのトランザクション)+ consecutive/live(状態機械分割)
   audio/ingest.ts    ChannelIngest: キャプチャ→AudioJournal(shared)のロスレス取込口(S1-12)
 src/preload/         contextBridge(チャンネル検証付き)
 src/renderer/        コクピットUI(React)+audio/(capture・speakStream・診断)

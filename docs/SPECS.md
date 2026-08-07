@@ -116,7 +116,8 @@ v3: 通常時の生声は**会議アプリが実マイクを直接使う**(ア�
 | S8-5(v2) | 終了タップで入力送信を停止し、残出力のドレイン(イベント途絶800ms、最大5s)後もidleへは戻らず、**rendererの再生完了通知(workletドレイン)を待ってからidle復帰**する(既定入力の復元が末尾再生前に走り、相手への送出が尻切れる実地バグの対策)。音声チャンクを1つも送っていない場合とabort/cancel時は即idle。speakingウォッチドッグ(30s)は最後の砦として維持。入力/出力transcriptは「me: 原文+訳」としてログ・議事録に記録(S3-7/S7-5) | 実機+結合 |
 | S8-6(v2) | **translationsエンドポイントへinstructionsを送ることは禁止**。実測(2026-08): unknown_parameterで拒否され**session.update全体(言語設定含む)が無効化**される上、音声送信後の更新再送がin-flight応答を汚し、以後の出力音声が合成無音(ゼロPCM)になる=逐次通訳が毎回無音になった根本原因(V3で機械検証)。文脈注入(会議ブリーフ・要約・直近発言の600トークン圧縮=buildContext)は**テキスト翻訳レーン(LLM)のみ**で使う。v1の「拒否時デグレード再送」設計は撤廃 | `contextInjection.test.ts`+V3 |
 | S8-7(v3) | 通訳2方式はUI操作で使い分ける(R19 v3: Fnダブルタップ=逐次、🌐トグル=同時)。**原声ミックスは`live`フェーズ(S8-10)のみ**。逐次通訳(recording/translating/speaking)では原声を一切ミックスしない(R7 v2: オーバーラップ禁止)。ミックスは解決済みの実マイクを**エコーキャンセル/ノイズ抑制/自動ゲインすべて無効**で開き(ChromiumのAECは同一rendererの再生音=自声ミックスを参照して生声を自己相殺する実地バグのため。相手声のスピーカー回り込みは会議アプリ側のAECが除去する。スピーカー利用時はヘッドホン推奨)、`MediaStreamSource → boost(×3) → DynamicsCompressor → GainNode(originalGain) → BH16 destination`でAI音声(translatedGain)に重ねる(v4: BT/VPIO経由の実測ピーク約-40dBの小信号を可聴域へ正規化。素の0.25倍では会議アプリ側ゲートに消える実地バグ)。live終了でノード切断(共有ストリームは止めない) | `micRouting.test.ts`+実機 |
-| S8-8 | ミックス音量は設定スライダー(0〜1)で調整可能。original=生声/translated=AI音声。保存時に稼働中セッションへも即時反映し、値は0〜1へクランプ(不正値は1) | `speakStreamRing.test.ts`(T24) |
+| S8-7(v5) | **原声ミックスはdesired-state**: `attachMicMix`は宣言(stream+gain)を保持し、プレイヤーが再生成されても(playback-stalled復旧・BH16再解決・ストリーム再開)宣言が生きている限り新プレイヤーへ**自動再接続**する。`detachMicMix`で宣言を撤回。旧実装はFlowMonitorのabort→closePlayerで原声が切れたまま二度と戻らない実地バグがあった(App.tsxのeffect依存が再発火しない) | 実装+実機(live中にplayback-stalled発生→原声継続) |
+| S8-8 | ミックス音量は設定スライダー(0〜1)で調整可能。original=生声/translated=AI音声。保存時に稼働中セッションへも即時反映し、値は0〜1へクランプ(不正値は1)。**desired-state宣言のgainにも反映**(S8-7v5) | `speakStreamRing.test.ts`(T24) |
 | S8-12 | (R10)Speakの失敗経路は握りつぶさない: 録音開始の失敗(whisper-server不在等)・録音中のSTTエラーは通知してidleへ復帰し既定入力を復元する。TTS結果が空WAVの場合もspeakingに固着せず即idleへ戻る | `speakRecovery.test.ts` |
 | S8-13 | (R10)startRecordingの非同期開始待ち中にliveが確定した場合、録音レーンはliveセッションを上書きしない(世代トークンで破棄)。逆方向はS8-10 v3のbarge-in | `speakRecovery.test.ts` |
 | S8-6(v2) | live中は会話の進行に応じて圧縮文脈を`contextRefreshMs`(既定15s)ごとに再生成し、内容が変化した場合のみ`session.update`で再注入する(R12/R14。開始時1回だけの注入では長い会議で文脈が陳腐化する) | `speakRecovery.test.ts` |
@@ -131,6 +132,22 @@ v3: 通常時の生声は**会議アプリが実マイクを直接使う**(ア�
 | S15-1 | **再生位置トラッキング**: workletは実際に出力した非パディングサンプル累計(`playedSamples`)と投入累計を250ms周期で`position`報告する。位置は単調増加(後退報告は受信側で破棄)、新プレイヤー(=新ストリーム)でリセット。`getWorkletAudioStats`が`playedSamples`/`outputRate`/`playing`を返す | `speakStreamRing.test.ts`(ミラー) |
 | S15-2 | (R22-3)**文/フレーズ単位の再生位置ハイライト**: mainは逐次通訳の出力transcriptを`takeCompleteSentences`(CJK句点は即区切り・ラテンピリオドは直後空白のみ=R23言語非依存)で文に切り、文末時点の受信音声バイト数(**ストリーム相対**)をマーカー(`SPEAK_AUDIO_MARKER`)として送る。rendererは再生位置を入力バイトへ換算し「いま再生中の文」を解決、SpeakBarで済(淡)/再生中(強調)/未再生を色分けする。精度±1秒程度(transcriptと音声のdeltaは厳密同期ではない)。マーカーはidle/recordingへの遷移で破棄 | `playbackPosition.test.ts`+実機 |
 | S15-3 | (R22-2/INV-4)**動的ダッキング**: workletが実出力の有無をhangover(150ms)付き`activity`遷移として通知し、rendererは原声ミックスチェーンの`duckGain`(compressor→duckGain→userGain)を`setTargetAtTime`でランプする(ON=×0.4/attack 60ms、OFF=×1/release 300ms)。判定は**フェーズではなく実再生**(worklet=唯一の真実源)のためエンジン非依存で、AI音声レーンには作用しない。`duckTransitions`カウンタで遷移の発生を機械観測できる | `speakStreamRing.test.ts`(activityミラー)+実機 |
+
+## S16. liveエンジン境界とSimulEngine(Audio Engine v4 W3, R22-1)
+
+liveの通訳エンジンは `LiveInterpreterSession` interface(pipeline/simul/types.ts)越しに差し替える。
+既定は `config.speak.liveEngine='auto'` = **OpenAIキーありならrealtime、なければsimul**
+(ベンチ実測 2026-08-07: simul合計≈4.2s(whisper 351ms+LLM first token 1.4s+OpenAI TTS TTFA 1.9s)
+vs realtime≈2-4s。CARTESIA_API_KEY設定時はsimulのTTS段が~0.2sになり競合する)。
+
+| ID | 仕様 | 検証 |
+|---|---|---|
+| S16-1 | (INV-1)**commitPolicy**: whisper partial列からlocal agreement-N+末尾ガード+`Intl.Segmenter`語境界スナップ(R23: locale非固定)で単調なコミット済みソースを作る。committedは絶対に縮まず、finalとの乖離はreconcileAppend(committed絶対視+増分append)。maxHoldMs滞留で境界まで強制コミット | `simulCommit.test.ts`(プロパティ100ケース: 単調伸長+Δ連結=committed) |
+| S16-2 | (INV-2)**guardAppend**: LLM出力のecho除去(dst末尾との最長重複trim)+確定訳の書き換え検出でflightをabort。コミット済み訳はプロンプト頼みでなく機械的に不変 | `appendOnly.test.ts`(プロパティ: dstのprefix単調性) |
+| S16-3 | **chunkForTts**: 文末即emit/句読点はminChars以上/maxWaitMs強制emit。保存則(emit+rest連結=入力) | `sentenceChunk.test.ts` |
+| S16-4 | **エンジン選択と縮退**: `resolveLiveEngine`(auto=キー有無で解決)、`startLive(engineOverride?)`とデバッグAPI `POST /speak/live {on, engine?}`・`GET /state.liveEngine` でエンジン別実行可。simulのfatal(LLM/TTS/STT連続3失敗)は**片道でrealtimeへ縮退**(キー無しは通常の連続失敗→idle)。simulはSilenceGate不要(素通し。区切りはcommitPolicy+whisper VAD)、文脈updateContextは次リクエストへ実際に反映(realtimeはS8-6v2でno-op) | `debugServer.test.ts`+実装(speak/live.ts) |
+| S16-5 | (INV-3)**IncrementalTranslator**: flight直列化・実行中の新コミットはdirtyで完了後1回だけ追走・finalize時は末尾まで完走・abort後の再開。system固定部先頭=prompt caching構造 | `incrementalTranslator.test.ts` |
+| S16-6 | **StreamingTtsProvider**: 文単位continuation合成のinterface。`openaiStream`(直列キュー+WAVパース+24kHzリサンプル)と`cartesia`(Sonic WS contexts。best-effort実装、失敗はonError→上位縮退)。SDK型はファイル内に閉じる | `openaiStream`はベンチ実測/`cartesia`は実キーでのスモーク待ち |
 
 ## S9. E2Eセルフチェック境界
 

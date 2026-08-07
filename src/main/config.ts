@@ -138,6 +138,29 @@ export const config = {
       drainMaxMs: 5000,
       /** R12/R14: live中の文脈再注入の周期(変化があった時だけsession.updateを送る) */
       contextRefreshMs: 15_000
+    },
+    /** S16: liveエンジン選択。'auto'=キー・モデルの有無で解決(既定はrealtime優先) */
+    liveEngine: 'auto' as 'auto' | 'simul' | 'realtime',
+    /** S16: 自前同時通訳エンジン(whisper→逐次LLM→ストリーミングTTS)。DESIGN-AUDIO-ENGINE-V4 §5.3 */
+    simul: {
+      /** live用STTはpartialを詰める(config.localWhisperへスプレッドで被せる) */
+      stt: { partialIntervalMs: 300 },
+      /** S16-1: コミットポリシー(agreement-2+末尾ガード+滞留上限) */
+      commit: { agreementN: 2, guardTailChars: 6, maxHoldMs: 2500, minCommitChars: 6 },
+      translate: { debounceMs: 250 },
+      tts: {
+        provider: 'auto' as 'auto' | 'cartesia' | 'openai',
+        voice: 'alloy',
+        minChunkChars: 12,
+        maxChunkWaitMs: 800,
+        /** Cartesia Sonic WebSocket(contexts=continuation合成)。voiceIdはCartesia既定音声 */
+        cartesia: {
+          url: 'wss://api.cartesia.ai/tts/websocket',
+          model: 'sonic-2',
+          version: '2025-04-16',
+          voiceId: 'a0e99841-438c-4a64-b679-ae501e7d6091'
+        }
+      }
     }
   },
   copilot: {
