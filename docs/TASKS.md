@@ -51,6 +51,8 @@ PM(Claude)が指示書と受け入れテストを発行し、Codexが実装、PM
 | T54 | **W3: SimulEngine+エンジン境界**: LiveInterpreterSession interface、commitPolicy/guardAppend(INV-1/2プロパティテスト100ケース)、IncrementalTranslator(INV-3)、StreamingTtsProvider(openai/cartesia)、fatal片道縮退、エンジン別デバッグAPI。**ベンチ実測(simul-bench.ts): simul≈4.2s vs realtime≈2-4s → 既定auto=キーありrealtime/なしsimul**(従来キー無しではlive不可→ローカルLLMで可能に)。Cartesiaキー投入でsimul≈2.5s見込み | S16-1〜6 | ✅ 実装済み(352テスト。Cartesiaは実キーのスモーク待ち) |
 | T55 | **W4: 統合・ドキュメント同期・E2E**: エンジン配線・SPECS S15/S16章・ARCHITECTURE §12b・ベンチ | — | ✅(E2EはV9/V10のみ本番アプリのBH16占有解消待ち) |
 
+| T56 | **BT(HFP)マイク占有時のme全滅を自動フェイルオーバーで根治**(実地 2026-08-07: Shokz通話中に「マイクから音声が届いていません」+me書き起こし0件。ユーザー指摘「自動設定なのにおかしい」): デジタル無音(RMS<5)10秒でデバイス死判定→内蔵マイク等へ自動切替(S7-18)。副産物: 'default'疑似ID除外の日本語ラベルすり抜けバグ(S7-7の穴)をdeviceId判定へ修正。実通話でme final 0→36件の復活を確認 | S7-18 S4-3改 | ✅ 実装済み(ライブ検証済み) |
+
 ## 次サイクル候補
 
 - 話者分離: 実2話者会議の録音でS1/S2分離とS?率を再検証(T21続き。閾値0.55の実地妥当性)

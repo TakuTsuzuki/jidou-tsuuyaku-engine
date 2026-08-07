@@ -33,7 +33,14 @@ import {
   setSpeakStreamCallbacks
 } from './audio/speakStream'
 import { resolveMicDeviceId } from '@shared/micResolve'
-import { myMicCaptureActive, SPEAK_MIX_ORIGINAL_VOICE_GAIN } from '@shared/micRouting'
+import {
+  DEAD_INPUT_RMS,
+  DEAD_INPUT_WINDOW_MS,
+  myMicCaptureActive,
+  SilentInputDetector,
+  SPEAK_MIX_ORIGINAL_VOICE_GAIN
+} from '@shared/micRouting'
+import { rmsInt16 } from '@shared/pcm'
 import {
   currentMarkerIndex,
   playedInputBytes,
@@ -74,6 +81,9 @@ export function App(): React.JSX.Element {
   const micGeneration = useRef(0)
   // S7-14: マイクデバイス消失(BT切断等)でトラックがendedになったら再解決を促す
   const [micEpoch, setMicEpoch] = useState(0)
+  // S7-18: デジタル無音が続いたデバイスは「死んでいる」として除外し自動フェイルオーバー
+  const deadMicLabels = useRef<Set<string>>(new Set())
+  const deadMicDetector = useRef(new SilentInputDetector(DEAD_INPUT_RMS, DEAD_INPUT_WINDOW_MS))
   const settingsRef = useRef<SafeSettings | null>(null)
 
   useEffect(() => {
@@ -186,6 +196,8 @@ export function App(): React.JSX.Element {
     try {
       const list = await listAudioInputs()
       deviceRetry.current = 0
+      // S7-18: デバイス構成が変わったら死亡判定をリセット(BT再接続後の復活に道を残す)
+      deadMicLabels.current.clear()
       setInputs(list)
     } catch {
       setInputs([])
@@ -226,6 +238,10 @@ export function App(): React.JSX.Element {
   // 通訳モード区間は既定入力がBH16へ一時切替されるため、常に実マイクへ固定する(S4-3)
   const listening = !!status?.listening
   useEffect(() => {
+    // S7-18: Listen停止で死亡判定をリセット(次セッションは既定解決からやり直す)
+    if (!listening) deadMicLabels.current.clear()
+  }, [listening])
+  useEffect(() => {
     const active = myMicCaptureActive(listening, speakState.phase)
     // S7-14: 掴んでいるデバイスが消えた(BT切断等)死にストリームは破棄して再解決へ。
     // 放置するとミックス/STTが無音のまま固着する(実地: Shokz OFF→内蔵マイクへ移らない)
@@ -250,16 +266,42 @@ export function App(): React.JSX.Element {
     if (active && !micCapture.current && !micStarting.current) {
       micStarting.current = true
       const generation = micGeneration.current
-      // S7-7: 通訳モード中は切替前の実マイク、通常時はシステム既定入力と同一機へ固定解決
+      // S7-7: 通訳モード中は切替前の実マイク、通常時はシステム既定入力と同一機へ固定解決。
+      // S7-18: 死んだデバイス(デジタル無音が継続)は除外して次の実マイクへ
       const resolved = resolveMicDeviceId(
         inputs,
         'default',
         status?.realMicLabel ?? status?.systemMicLabel ?? null,
-        status?.e2eMicLabel ?? null // V9: E2E時のみのループバック検証用上書き
+        status?.e2eMicLabel ?? null, // V9: E2E時のみのループバック検証用上書き
+        [...deadMicLabels.current]
       )
-      void startCapture(resolved, (f) => window.cockpit?.sendMicAudio(f), {
-        voiceProcessing: wantVp // S7-6/S7-10
-      })
+      const resolvedLabel = inputs.find((d) => d.deviceId === resolved)?.label ?? null
+      deadMicDetector.current.reset()
+      void startCapture(
+        resolved,
+        (f) => {
+          window.cockpit?.sendMicAudio(f)
+          // S7-18: BT(HFP)マイクの会議アプリ占有等でデジタル無音が続くデバイスを検知し、
+          // 警告して人に確認させるのではなく自動で別の実マイクへフェイルオーバーする
+          const pcm = new Int16Array(f)
+          if (
+            deadMicDetector.current.observe(rmsInt16(pcm), (pcm.length / 16000) * 1000) &&
+            resolvedLabel &&
+            !deadMicLabels.current.has(resolvedLabel)
+          ) {
+            deadMicLabels.current.add(resolvedLabel)
+            console.warn(`[mic] S7-18: ${resolvedLabel} がデジタル無音のため除外し、別のマイクへ自動切替します`)
+            micGeneration.current += 1
+            micCapture.current?.stop()
+            micCapture.current = null
+            setMicStream(null)
+            setMicEpoch((e) => e + 1)
+          }
+        },
+        {
+          voiceProcessing: wantVp // S7-6/S7-10
+        }
+      )
         .then((h) => {
           // 解決前にphaseがtranslating/speakingへ進んでいたら即閉じる。
           // 放置するとS7-4違反(getUserMedia開きっぱなし)でAI音声がダッキングされる

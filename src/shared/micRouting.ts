@@ -23,6 +23,15 @@ export const SPEAK_MIX_BOOST = 3
 export const SILENT_INPUT_RMS = 120
 export const SILENT_INPUT_WINDOW_MS = 15_000
 /**
+ * S7-18: 「デバイスが死んでいる」判定(自動フェイルオーバーの発火条件)。
+ * S7-11の警告閾値(120)より大幅に厳しく「デジタル無音」だけを対象にする:
+ * 生きたマイクはVPIOのノイズ抑制下でも微小な床ノイズを返すが、BT(HFP)マイクを
+ * 会議アプリが占有している場合等は完全なゼロサンプルが続く(実地 2026-08-07)。
+ * 「ユーザーが黙っているだけ」での誤切替を防ぐため、閾値は環境音より下に置く
+ */
+export const DEAD_INPUT_RMS = 5
+export const DEAD_INPUT_WINDOW_MS = 10_000
+/**
  * R22-2/INV-4: 動的ダッキング。AI訳音声が実際に鳴っている区間のみ原声を下げる。
  * 判定はworkletのactivity通知(実再生ベース。hangoverは worklet 側)。
  * duckedRatioはoriginalGainへの乗算比(既定0.25×0.4=実効0.10)。

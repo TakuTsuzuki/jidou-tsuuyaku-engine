@@ -20,7 +20,14 @@ export function resolveMicDeviceId(
   micDeviceId: string,
   realMicLabel: string | null,
   /** V9: E2E専用の上書き(JIDO_E2E_MIC)。仮想デバイスも許可し、ループバック検証を可能にする */
-  e2eMicLabel: string | null = null
+  e2eMicLabel: string | null = null,
+  /**
+   * S7-18: デジタル無音が続き「死んでいる」と判定されたデバイスのラベル
+   * (BT HFPマイクの会議アプリ占有等)。自動解決時のみ除外し、次の実マイクへ
+   * フェイルオーバーする。全候補が死んでいる場合は除外を無視する(何も拾えないより
+   * 死んだ既定に留まって復活を待つ)。ユーザー明示選択とE2E上書きには適用しない
+   */
+  deadLabels: readonly string[] = []
 ): string | null {
   if (e2eMicLabel) {
     const match = inputs.find((d) => d.deviceId !== 'default' && d.label.includes(e2eMicLabel))
@@ -28,18 +35,23 @@ export function resolveMicDeviceId(
   }
   if (micDeviceId !== 'default') return micDeviceId
 
-  if (realMicLabel) {
-    const match = inputs.find(
-      (d) =>
-        !d.isBlackhole &&
-        !isVirtualLabel(d.label) &&
-        (d.label.includes(realMicLabel) || realMicLabel.includes(d.label))
-    )
-    if (match) return match.deviceId
+  const alive = (d: MicCandidate): boolean => !deadLabels.includes(d.label)
+  // 'default'疑似IDの除外はdeviceIdで行う(言語非依存=R23)。ラベル正規表現(/default -/i)は
+  // 日本語macOSの「デフォルト - …」をすり抜け、疑似IDを返してS7-7(実マイク固定)を破る穴があった
+  const concrete = (d: MicCandidate): boolean =>
+    d.deviceId !== 'default' && !d.isBlackhole && !isVirtualLabel(d.label)
+  const resolveWith = (aliveOnly: boolean): string | null => {
+    if (realMicLabel) {
+      const match = inputs.find(
+        (d) =>
+          concrete(d) &&
+          (!aliveOnly || alive(d)) &&
+          (d.label.includes(realMicLabel) || realMicLabel.includes(d.label))
+      )
+      if (match) return match.deviceId
+    }
+    const fallback = inputs.find((d) => concrete(d) && (!aliveOnly || alive(d)))
+    return fallback?.deviceId ?? null
   }
-
-  const fallback = inputs.find(
-    (d) => d.deviceId !== 'default' && !d.isBlackhole && !isVirtualLabel(d.label)
-  )
-  return fallback?.deviceId ?? null
+  return resolveWith(true) ?? resolveWith(false)
 }
