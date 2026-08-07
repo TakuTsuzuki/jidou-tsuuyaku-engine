@@ -304,3 +304,53 @@ describe('PcmStreamRing 再プリロール (S8-4改3)', () => {
     expect(ring.rebuffers).toBe(0)
   })
 })
+
+// S15-1/S15-3: 再生位置とアクティビティ(ダッキング駆動源)のworkletミラー検証
+import { PcmStreamRing as RingForPosition } from '../src/renderer/src/audio/speakStream'
+import { describe as describePos, expect as expectPos, it as itPos } from 'vitest'
+
+describePos('S15-1/S15-3: 再生位置報告とアクティビティ(worklet規則のミラー)', () => {
+  const make = (): RingForPosition =>
+    new RingForPosition(1000, 0, 24000, 24000, 0, Number.POSITIVE_INFINITY, 100)
+
+  itPos('playedSamplesは実出力ぶんだけ単調増加し、パディングでは増えない', () => {
+    const ring = make()
+    ring.push(new Float32Array(200).fill(0.5))
+    ring.pull(128)
+    expectPos(ring.playedSamples).toBe(128)
+    ring.pull(128) // 残72+パディング56
+    expectPos(ring.playedSamples).toBe(200)
+    ring.pull(128) // 空(全パディング)
+    expectPos(ring.playedSamples).toBe(200)
+  })
+
+  itPos('実出力でplaying=ON、hangover(100サンプル)超の無出力でOFF、遷移が計数される', () => {
+    const ring = make()
+    ring.push(new Float32Array(128).fill(0.5))
+    ring.pull(128)
+    expectPos(ring.playing).toBe(true)
+    expectPos(ring.activityTransitions).toBe(1)
+
+    ring.pull(64) // 無出力64 < hangover 100 → まだON
+    expectPos(ring.playing).toBe(true)
+    ring.pull(64) // 累計128 >= 100 → OFF
+    expectPos(ring.playing).toBe(false)
+    expectPos(ring.activityTransitions).toBe(2)
+
+    ring.push(new Float32Array(64).fill(0.5))
+    ring.pull(64) // 再開 → ON
+    expectPos(ring.playing).toBe(true)
+    expectPos(ring.activityTransitions).toBe(3)
+  })
+
+  itPos('短い欠落(hangover未満)ではOFFにならない(ダッキングのばたつき防止)', () => {
+    const ring = make()
+    ring.push(new Float32Array(128).fill(0.5))
+    ring.pull(128)
+    ring.pull(32) // 欠落32
+    ring.push(new Float32Array(64).fill(0.5))
+    ring.pull(64)
+    expectPos(ring.playing).toBe(true)
+    expectPos(ring.activityTransitions).toBe(1) // ON→(維持)→ONのまま
+  })
+})

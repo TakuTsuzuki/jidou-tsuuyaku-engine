@@ -22,6 +22,15 @@ export const SPEAK_MIX_BOOST = 3
 /** マイク無音警告(製品機能): この閾値未満(int16 RMS)が窓時間続いたら一度だけ通知 */
 export const SILENT_INPUT_RMS = 120
 export const SILENT_INPUT_WINDOW_MS = 15_000
+/**
+ * R22-2/INV-4: 動的ダッキング。AI訳音声が実際に鳴っている区間のみ原声を下げる。
+ * 判定はworkletのactivity通知(実再生ベース。hangoverは worklet 側)。
+ * duckedRatioはoriginalGainへの乗算比(既定0.25×0.4=実効0.10)。
+ */
+export const SPEAK_DUCK_RATIO = 0.4
+export const SPEAK_DUCK_ATTACK_SEC = 0.06
+export const SPEAK_DUCK_RELEASE_SEC = 0.3
+export const SPEAK_DUCK_HANGOVER_MS = 150
 
 /** Listen中にマイクから実質無音しか届かない状態を検知する(退行・設定ミスの即時可視化)。 */
 export class SilentInputDetector {

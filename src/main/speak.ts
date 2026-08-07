@@ -23,6 +23,7 @@ import { SilenceGate } from '@shared/silenceGate'
 import { FlowMonitor, type FlowIssue } from '@shared/flowMonitor'
 import { PCM_FRAME_BYTES, PCM_FRAME_MS, toArrayBuffer } from '@shared/pcm'
 import { PTT_DOUBLE_TAP_MS, PTT_HOLD_MS } from '@shared/ptt'
+import { takeCompleteSentences, type SpeakMarker } from '@shared/playbackPosition'
 import { wavDurationMs } from '@shared/wav'
 
 export const SPEAK_PHASE_TIMEOUT_MS = config.speak.phaseTimeoutMs
@@ -73,6 +74,11 @@ export class SpeakController {
   private rtLastEventAt = 0
   private rtPending: ArrayBuffer[] = []
   private rtAudioSentToRenderer = false
+  // S15-2/R22-3: 逐次通訳の文マーカー(再生位置ハイライト)
+  private rtMarkerBuf = ''
+  private rtMarkerSeq = 0
+  /** マーカーのオフセットはストリーム相対(rtAudioBytesは累積のため開始値を控除) */
+  private rtAudioBytesAtStart = 0
   private liveFailures = 0
   private liveStartGeneration = 0
   private liveGate: SilenceGate | null = null
@@ -481,6 +487,9 @@ export class SpeakController {
     this.rtAudioSentToRenderer = false
     this.rtSource = ''
     this.rtSpoken = ''
+    this.rtMarkerBuf = ''
+    this.rtMarkerSeq = 0
+    this.rtAudioBytesAtStart = this.rtAudioBytes
     this.rtLastEventAt = Date.now()
     const rtOpts = { context: this.buildInterpreterContext() }
     let session: RealtimeTranslateSession
@@ -509,6 +518,7 @@ export class SpeakController {
             break
           case 'outputTranscript':
             this.rtSpoken += ev.delta
+            this.emitSpeakMarkers(ev.delta)
             if (this.phaseNow() === 'speaking') {
               this.setState({ phase: 'speaking', text: this.rtSpoken })
             }
@@ -551,6 +561,9 @@ export class SpeakController {
 
     this.rt = null
     rt.close()
+    // S15-2: 末尾の未確定文をマーカーとして確定させてからDONEを送る
+    if (this.rtMarkerBuf.trim()) this.sendSpeakMarker(this.rtMarkerBuf.trim())
+    this.rtMarkerBuf = ''
     this.win()?.webContents.send(IPC.M2R.SPEAK_AUDIO_DONE, { abort: false })
 
     const source = this.rtSource.trim()
@@ -736,6 +749,24 @@ export class SpeakController {
     win.webContents.send(IPC.M2R.SPEAK_AUDIO_CHUNK, buf)
     this.flowRendererChunksOut += 1
     return true
+  }
+
+  /** S15-2/R22-3: 出力transcriptの確定文をマーカーとして送る(逐次通訳のハイライト用) */
+  private emitSpeakMarkers(delta: string): void {
+    this.rtMarkerBuf += delta
+    const { sentences, rest } = takeCompleteSentences(this.rtMarkerBuf)
+    this.rtMarkerBuf = rest
+    for (const text of sentences) this.sendSpeakMarker(text)
+  }
+
+  private sendSpeakMarker(text: string): void {
+    const marker: SpeakMarker = {
+      id: this.rtMarkerSeq++,
+      text,
+      // この文の終端≒現時点までに受信した音声バイト数(ストリーム相対。±1秒精度=S15-2)
+      endByteOffset: Math.max(0, this.rtAudioBytes - this.rtAudioBytesAtStart)
+    }
+    this.win()?.webContents.send(IPC.M2R.SPEAK_AUDIO_MARKER, marker)
   }
 
   /** S14: rendererからのworklet投入カウンタ報告(累計値+投入ピーク+BH16経路状態) */

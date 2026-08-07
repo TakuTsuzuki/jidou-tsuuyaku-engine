@@ -4,6 +4,10 @@
  */
 
 import {
+  SPEAK_DUCK_ATTACK_SEC,
+  SPEAK_DUCK_HANGOVER_MS,
+  SPEAK_DUCK_RATIO,
+  SPEAK_DUCK_RELEASE_SEC,
   SPEAK_MIX_BOOST,
   SPEAK_REALTIME_PREROLL_MS,
   SPEAK_REALTIME_REPREROLL_MS,
@@ -85,6 +89,13 @@ export class PcmStreamRing {
   underruns = 0
   /** フレーズ終端とみなして再プリロール待機へ入った回数 */
   rebuffers = 0
+  /** S15-1: 実際に出力した非パディングサンプル累計(再生位置。単調増加) */
+  playedSamples = 0
+  /** S15-3: hangover付きの実出力アクティビティ(ダッキングの駆動源のミラー) */
+  playing = false
+  /** アクティビティ遷移回数(E2E/統計) */
+  activityTransitions = 0
+  private inactiveRunSamples = 0
 
   constructor(
     readonly capacitySamples: number,
@@ -92,7 +103,8 @@ export class PcmStreamRing {
     readonly inputRate = INPUT_SAMPLE_RATE,
     readonly outputRate = inputRate,
     readonly rePrerollSamples = prerollSamples,
-    readonly rebufferAfterSamples = Number.POSITIVE_INFINITY
+    readonly rebufferAfterSamples = Number.POSITIVE_INFINITY,
+    readonly activityHangoverSamples = Number.POSITIVE_INFINITY
   ) {
     if (!Number.isInteger(capacitySamples) || capacitySamples <= 0) {
       throw new RangeError('capacitySamples must be a positive integer')
@@ -149,6 +161,7 @@ export class PcmStreamRing {
       this.readIndex = (this.readIndex + 1) % this.capacitySamples
     }
     this.size -= readable
+    this.playedSamples += readable
     // S8-4改3: フレーズ再生中の欠落を観測する。短い欠落=アンダーラン(計数のみ)、
     // 一定以上続いたらフレーズ終端とみなし、次フレーズは再プリロールしてから出す
     if (readable > 0 && this.emptyRunSamples > 0) {
@@ -164,7 +177,26 @@ export class PcmStreamRing {
         this.emptyRunSamples = 0
       }
     }
+    this.observeActivity(readable, frameCount)
     return output
+  }
+
+  /** worklet observeActivityのミラー(S15-3): 実出力→ON、hangover超の無出力→OFF */
+  private observeActivity(readable: number, frameCount: number): void {
+    if (readable > 0) {
+      this.inactiveRunSamples = 0
+      if (!this.playing) {
+        this.playing = true
+        this.activityTransitions += 1
+      }
+      return
+    }
+    if (!this.playing) return
+    this.inactiveRunSamples += frameCount
+    if (this.inactiveRunSamples >= this.activityHangoverSamples) {
+      this.playing = false
+      this.activityTransitions += 1
+    }
   }
 }
 
@@ -172,6 +204,8 @@ interface MicMix {
   source: MediaStreamAudioSourceNode
   boost: GainNode
   compressor: DynamicsCompressorNode
+  /** R22-2/INV-4: AI訳の実再生中のみ原声を下げるサイドチェーン */
+  duck: GainNode
   gain: GainNode
 }
 
@@ -196,6 +230,12 @@ let workletUnderruns = 0
 let workletRebuffers = 0
 let baseUnderruns = 0
 let baseRebuffers = 0
+/** S15-1: workletからの再生位置報告(出力レート基準サンプル数・単調増加) */
+let workletPlayedSamples = 0
+/** S15-3: AI訳が実際に鳴っているか(ダッキングの現在状態) */
+let workletPlaying = false
+/** ダッキング遷移回数(実機確認・E2Eの機械検証用) */
+let duckTransitions = 0
 
 /** S8-4改3: フレーズ途中の欠落(underruns)と再プリロール回数(rebuffers)の累計 */
 export function getWorkletAudioStats(): {
@@ -203,13 +243,21 @@ export function getWorkletAudioStats(): {
   rebuffers: number
   pushPeak: number
   routed: boolean | null
+  playedSamples: number
+  outputRate: number
+  playing: boolean
+  duckTransitions: number
 } {
   return {
     underruns: workletUnderruns,
     rebuffers: workletRebuffers,
     // S14拡張: 投入サンプルの累計ピーク(無音データの投入と経路不成立を切り分ける)
     pushPeak: workletPushPeak,
-    routed: player && !player.closed ? player.routedToMeeting : null
+    routed: player && !player.closed ? player.routedToMeeting : null,
+    playedSamples: workletPlayedSamples,
+    outputRate: player && !player.closed ? player.context.sampleRate : 0,
+    playing: workletPlaying,
+    duckTransitions
   }
 }
 
@@ -238,6 +286,7 @@ function detachPlayerMicMix(current: StreamPlayer): void {
   mix.source.disconnect()
   mix.boost.disconnect()
   mix.compressor.disconnect()
+  mix.duck.disconnect()
   mix.gain.disconnect()
   // S7-10: ストリームはSTTキャプチャと共有(所有はcapture側)のためここでは止めない
 }
@@ -284,7 +333,8 @@ async function createPlayer(): Promise<StreamPlayer> {
         capacitySamples: Math.round(outputRate * RING_CAPACITY_SECONDS),
         prerollSamples: Math.round((outputRate * SPEAK_REALTIME_PREROLL_MS) / 1000),
         rePrerollSamples: Math.round((outputRate * SPEAK_REALTIME_REPREROLL_MS) / 1000),
-        rebufferAfterSamples: Math.round((outputRate * SPEAK_REBUFFER_AFTER_MS) / 1000)
+        rebufferAfterSamples: Math.round((outputRate * SPEAK_REBUFFER_AFTER_MS) / 1000),
+        activityHangoverSamples: Math.round((outputRate * SPEAK_DUCK_HANGOVER_MS) / 1000)
       }
     })
     const aiGain = context.createGain()
@@ -304,13 +354,48 @@ async function createPlayer(): Promise<StreamPlayer> {
       receivedAudio: false,
       micMix: null
     }
+    // S15-1: 再生位置はストリーム(プレイヤー)相対。新プレイヤーでリセットする
+    workletPlayedSamples = 0
+    workletPlaying = false
     node.port.onmessage = (
-      event: MessageEvent<{ type?: string; underruns?: number; rebuffers?: number }>
+      event: MessageEvent<{
+        type?: string
+        underruns?: number
+        rebuffers?: number
+        playedSamples?: number
+        pushedSamples?: number
+        playing?: boolean
+        active?: boolean
+      }>
     ) => {
       if (event.data?.type === 'stats') {
         // S8-4改3/S14: 途切れの機械検知用カウンタ(セッション跨ぎの累計)
         workletUnderruns = baseUnderruns + (event.data.underruns ?? 0)
         workletRebuffers = baseRebuffers + (event.data.rebuffers ?? 0)
+        return
+      }
+      if (event.data?.type === 'position') {
+        // S15-1: 単調性は受信側でも保証(後退報告は無視)
+        const played = Number(event.data.playedSamples ?? 0)
+        if (played > workletPlayedSamples) workletPlayedSamples = played
+        workletPlaying = event.data.playing === true
+        return
+      }
+      if (event.data?.type === 'activity') {
+        // R22-2/INV-4: 実再生ベースのサイドチェーン。原声レーンのみへ作用(AI音声には触れない)
+        const active = event.data.active === true
+        workletPlaying = active
+        duckTransitions += 1
+        const duck = current.micMix?.duck
+        if (duck) {
+          const t = current.context.currentTime
+          duck.gain.cancelScheduledValues(t)
+          duck.gain.setTargetAtTime(
+            active ? SPEAK_DUCK_RATIO : 1,
+            t,
+            active ? SPEAK_DUCK_ATTACK_SEC : SPEAK_DUCK_RELEASE_SEC
+          )
+        }
         return
       }
       if (event.data?.type !== 'drained') return
@@ -435,10 +520,13 @@ export async function attachMicMix(
   compressor.ratio.value = 4
   compressor.attack.value = 0.003
   compressor.release.value = 0.15
+  // R22-2: サイドチェーンダッキング。AI訳の実再生中(workletのactivity通知)のみ下がる
+  const duck = current.context.createGain()
+  duck.gain.value = workletPlaying ? SPEAK_DUCK_RATIO : 1
   const gain = current.context.createGain()
   gain.gain.value = clampGain(gainValue)
-  source.connect(boost).connect(compressor).connect(gain).connect(current.muteGain)
-  current.micMix = { source, boost, compressor, gain }
+  source.connect(boost).connect(compressor).connect(duck).connect(gain).connect(current.muteGain)
+  current.micMix = { source, boost, compressor, duck, gain }
   micMixedPlayer = current
   if (current.context.state === 'suspended') {
     await current.context.resume().catch(() => undefined)

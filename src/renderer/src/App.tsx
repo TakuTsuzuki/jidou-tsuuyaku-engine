@@ -34,6 +34,11 @@ import {
 } from './audio/speakStream'
 import { resolveMicDeviceId } from '@shared/micResolve'
 import { myMicCaptureActive, SPEAK_MIX_ORIGINAL_VOICE_GAIN } from '@shared/micRouting'
+import {
+  currentMarkerIndex,
+  playedInputBytes,
+  type SpeakMarker
+} from '@shared/playbackPosition'
 
 /**
  * コクピット(docs/ARCHITECTURE.md §7)
@@ -59,6 +64,10 @@ export function App(): React.JSX.Element {
   const [showSettings, setShowSettings] = useState(false)
   const [showGuide, setShowGuide] = useState(false)
   const [virtualMicMissing, setVirtualMicMissing] = useState(false)
+  // S15-2/R22-3: 逐次通訳の文マーカーと再生位置ハイライト
+  const [speakMarkers, setSpeakMarkers] = useState<SpeakMarker[]>([])
+  const [playingMarkerIndex, setPlayingMarkerIndex] = useState(-1)
+  const prevSpeakPhase = useRef<SpeakState['phase']>('idle')
   const micCapture = useRef<CaptureHandle | null>(null)
   const [micStream, setMicStream] = useState<MediaStream | null>(null)
   const micStarting = useRef(false)
@@ -117,7 +126,22 @@ export function App(): React.JSX.Element {
       window.cockpit?.on(IPC.M2R.SUGGESTION, (s) => setSuggestion(s as Suggestion)),
       window.cockpit?.on(IPC.M2R.LIVE_MINUTES, (l) => setLiveMinutes(l as LiveMinutes)),
       window.cockpit?.on(IPC.M2R.STATUS, (s) => setStatus(s as AppStatus)),
-      window.cockpit?.on(IPC.M2R.SPEAK_STATE, (s) => setSpeakState(s as SpeakState)),
+      window.cockpit?.on(IPC.M2R.SPEAK_STATE, (s) => {
+        const st = s as SpeakState
+        setSpeakState(st)
+        // 新しい発話サイクル(idle復帰・録音開始)への遷移で前回のマーカーを破棄する
+        if (
+          st.phase !== prevSpeakPhase.current &&
+          (st.phase === 'idle' || st.phase === 'recording')
+        ) {
+          setSpeakMarkers([])
+          setPlayingMarkerIndex(-1)
+        }
+        prevSpeakPhase.current = st.phase
+      }),
+      window.cockpit?.on(IPC.M2R.SPEAK_AUDIO_MARKER, (m) =>
+        setSpeakMarkers((prev) => [...prev, m as SpeakMarker])
+      ),
       window.cockpit?.on(IPC.M2R.TTS_AUDIO, (wav) => {
         void playTts(wav as ArrayBuffer, () => void window.cockpit?.speakPlaybackDone()).then(
           ({ routedToMeeting }) => setVirtualMicMissing(!routedToMeeting)
@@ -139,6 +163,21 @@ export function App(): React.JSX.Element {
     void window.cockpit?.getStatus?.().then((s) => setStatus(s))
     return () => offs.forEach((off) => off?.())
   }, [])
+
+  // S15-1/R22-3: 発話中はworkletの再生位置(250ms)から「いま再生中の文」を解決する
+  useEffect(() => {
+    if (speakState.phase !== 'speaking' || speakMarkers.length === 0) {
+      setPlayingMarkerIndex(-1)
+      return
+    }
+    const timer = setInterval(() => {
+      const stats = getWorkletAudioStats()
+      setPlayingMarkerIndex(
+        currentMarkerIndex(speakMarkers, playedInputBytes(stats.playedSamples, stats.outputRate))
+      )
+    }, 250)
+    return () => clearInterval(timer)
+  }, [speakState.phase, speakMarkers])
 
   // デバイス一覧の同期: 起動時+抜き差し(devicechange)で更新。
   // 会議音声はシステム出力タップ(R15)のためデバイス選択は不要。マイクは 記憶 > 自動
@@ -351,6 +390,8 @@ export function App(): React.JSX.Element {
         draftEn={draftEn}
         onDraftChange={setDraftEn}
         routeWarning={virtualMicMissing}
+        speakMarkers={speakMarkers}
+        playingMarkerIndex={playingMarkerIndex}
       />
       {showSettings && (
         <SettingsModal

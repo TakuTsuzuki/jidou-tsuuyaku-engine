@@ -62,6 +62,8 @@ export const IPC = {
     /** リアルタイム通訳の音声チャンク(24kHz PCM16)。payload: ArrayBuffer(S8-4) */
     SPEAK_AUDIO_CHUNK: 'speak:audio-chunk',
     /** リアルタイム通訳ストリームの終了通知。payload: { abort: boolean } */
-    SPEAK_AUDIO_DONE: 'speak:audio-done'
+    SPEAK_AUDIO_DONE: 'speak:audio-done',
+    /** S15-2/R22-3: 文マーカー(再生位置ハイライト)。payload: SpeakMarker */
+    SPEAK_AUDIO_MARKER: 'speak:audio-marker'
   }
 } as const
