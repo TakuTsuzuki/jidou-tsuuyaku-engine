@@ -72,7 +72,8 @@
 | S6-1 | 仮想マイクドライバ(BlackHole 16ch)はアプリに**同梱**し、初回起動時に自動インストールする(macOS管理者認証1回。用途は通訳AI音声の注入口のみ) | 実機+目視 |
 | S6-5 | 復元時、保存していたデバイスが存在しない場合はスキップする(抜かれたヘッドセット等) | `audioPlan.test.ts` |
 | S6-7 | AI音声経路の自己診断: テストトーンをBH16へ再生し入力側で受信検証。OKなのに届かない場合は会議アプリのマイク固定が原因と案内(推奨設定は「システムと同一」) | 実機 |
-| S6-8 | **通訳モード区間のみ**既定入力→BH16へ一時切替(会議アプリへは無音、AI音声のみ届く)。idle復帰・barge-in・ウォッチドッグ・アプリ終了のいずれでも必ず実マイクへ復元。既定出力・音量には一切触れない | `audioPlan.test.ts`+実機 |
+| S6-8(v4) | **通訳モード区間のみ**既定入力→BH16へ一時切替(会議アプリへは無音、AI音声のみ届く)。idle復帰・barge-in・ウォッチドッグ・アプリ終了のいずれでも必ず実マイクへ復元。既定出力・音量には一切触れない。**v4: 切替/復元はAudioRouteManagerのdesired-state直列キュー経由**: 連続するexit→enterは適用時に合流しデバイス操作0回(fire-and-forget exitとenterの並走でaudio-state.jsonが消え既定入力がBH16固着する実地レースの根治)。1トランザクション5sタイムアウト(ヘルパーのハングでキューが死なない=R10) | `audioRoute.test.ts`+`audioPlan.test.ts`+実機 |
+| S6-11 | **起動時クラッシュ復帰**: 前回異常終了でaudio-state.jsonが残っていたら、起動時(`recoverAudioRouteAtStartup`)に既定入力を実マイクへ復元する(ファイル無しはno-op)。will-quitはルートマネージャの`releaseAll`経由で必ず復元 | `audioRoute.test.ts`+実機 |
 | S6-9 | 会議音声は**システム出力タップ**(Core Audioプロセスタップ, 自プロセス除外)で取得する。聞こえ方・音量操作はアプリなし時と完全同一(R15)。旧方式(BlackHole 2ch/リレー/複数出力装置)は全廃、旧装置は起動時に自動掃除。**変換レートはタップの申告値ではなく集約デバイスの実効レート(NominalSampleRate)を使う**(申告48k/実効16kの乖離で音声が3倍速に潰れwhisperが幻覚する実地バグ) | `npm run test:tap`+実機 |
 | S6-10(改) | **会議音声の録音保存(R18)**: タップ音声をWAV(16k mono)でuserData/recordingsへ10分単位で保存し、合計が上限(既定1GB)を超えたら古い順に削除する。録音中も5秒ごとにRIFF/dataサイズを現在値へ更新し、プロセス強制終了後も有効なWAVとして残す。**書き込みは非同期キュー**(メモリキュー+fs/promises直列flush)で行い、STT投入経路を同期I/Oでブロックしない(R21/D6。遅い外付けディスクでタップ→STTが詰まる構造の排除) | `recorder.test.ts` |
 
@@ -122,6 +123,14 @@ v3: 通常時の生声は**会議アプリが実マイクを直接使う**(ア�
 | S8-11(v2) | (精度ノブ)**同時通訳の区切り待ち(無音スプライス)は必ずフェイルオープン**: live中のマイク→Realtime転送にSilenceGateを挟む。発話中フレームは即時転送、無音は保留し、`liveHoldSec`(0〜5s, 0=無効)未満で発話再開なら保留分を破棄して連結。無音がhold到達で`releaseSilenceMs`(既定1200ms。サーバVAD確定に700msでは不足し得る)の無音を転送し、以後の無音は次の発話まで破棄。**無音判定は固定閾値ではなく適応閾値**(ローリングピークの比率と絶対下限のmax。静かなマイクで全フレームが無音扱いになる全損の再発防止)。さらにフェイルセーフとして、**非ゼロ音声を受け続けているのに一定時間(8s)何も転送していない場合はゲートを自動バイパス**し警告を表示する(v1はマイクレベルが閾値未満だと翻訳へ音声が一切届かない実地バグ) | `silenceGate.test.ts` |
 | S8-9 | (R7 v2)逐次通訳のRealtimeレーンは、`recording`中に受信した翻訳音声チャンクを**mainでバッファし送出しない**。確定タップで`speaking`へ遷移した後にバッファを順次送出し、以後の受信分は即時送出する。cancel・barge-in・ウォッチドッグ復帰ではバッファを破棄する。ローカルレーンは従来どおり(確定後に翻訳→TTS) | `micRouting.test.ts`(純ロジック)+実機 |
 | S8-10(v3) | (R19 v3)**ライブ通訳セッション**: ヘッダーの「同時通訳」トグルスイッチ(ON/OFF状態を常時表示。Listen中のみ有効・IPC `SPEAK_LIVE`)で**会話中の任意タイミングに**切り替える。逐次通訳の実行中(recording/translating/speaking)にONした場合は進行中のPTTをbarge-in中断してliveへ移行する。ON中は`SpeakState`が新フェーズ`live`(LISTEN_STOP・quit・トグルOFFで終了)。`UserSettings.interpreterMode`と⚙設定のモード選択は廃止(ミックス音量スライダーは存続)。区間中は既定入力→BH16切替(S6-8と同じ復元保証)、マイクフレームはRealtimeへ常時ストリーム+me書き起こしへも並行して流す(`routeMicFrame('live')`→toSpeak/toMe両方true)。受信翻訳音声は到着次第即時再生(バッファリングなし)。`live`にフェーズタイムアウトは適用しない。Realtime WSエラー時は2秒間隔で自動再接続(連続3回失敗でメッセージ表示+idle復帰=経路復元)。live中のPTT操作(Fn/⌥Space)は無視する。me発言のログ・翻訳は既存のmeパイプライン(S7-1/S2)が担い、rtのtranscriptはUI表示のみに使う | `micRouting.test.ts`+`watchdog.test.ts`+V8 |
+
+## S15. 再生位置・ハイライト・ダッキング(Audio Engine v4 W2)
+
+| ID | 仕様 | 検証 |
+|---|---|---|
+| S15-1 | **再生位置トラッキング**: workletは実際に出力した非パディングサンプル累計(`playedSamples`)と投入累計を250ms周期で`position`報告する。位置は単調増加(後退報告は受信側で破棄)、新プレイヤー(=新ストリーム)でリセット。`getWorkletAudioStats`が`playedSamples`/`outputRate`/`playing`を返す | `speakStreamRing.test.ts`(ミラー) |
+| S15-2 | (R22-3)**文/フレーズ単位の再生位置ハイライト**: mainは逐次通訳の出力transcriptを`takeCompleteSentences`(CJK句点は即区切り・ラテンピリオドは直後空白のみ=R23言語非依存)で文に切り、文末時点の受信音声バイト数(**ストリーム相対**)をマーカー(`SPEAK_AUDIO_MARKER`)として送る。rendererは再生位置を入力バイトへ換算し「いま再生中の文」を解決、SpeakBarで済(淡)/再生中(強調)/未再生を色分けする。精度±1秒程度(transcriptと音声のdeltaは厳密同期ではない)。マーカーはidle/recordingへの遷移で破棄 | `playbackPosition.test.ts`+実機 |
+| S15-3 | (R22-2/INV-4)**動的ダッキング**: workletが実出力の有無をhangover(150ms)付き`activity`遷移として通知し、rendererは原声ミックスチェーンの`duckGain`(compressor→duckGain→userGain)を`setTargetAtTime`でランプする(ON=×0.4/attack 60ms、OFF=×1/release 300ms)。判定は**フェーズではなく実再生**(worklet=唯一の真実源)のためエンジン非依存で、AI音声レーンには作用しない。`duckTransitions`カウンタで遷移の発生を機械観測できる | `speakStreamRing.test.ts`(activityミラー)+実機 |
 
 ## S9. E2Eセルフチェック境界
 

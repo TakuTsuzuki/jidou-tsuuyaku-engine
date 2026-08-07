@@ -47,8 +47,8 @@ PM(Claude)が指示書と受け入れテストを発行し、Codexが実装、PM
 | T50 | **AudioJournal+ChannelIngest+AsyncRecorder+復帰追い付き**: 120sロスレスリング、セッション死亡中の音声を復帰後に追い付き投入、復帰リトライ無期限化、録音の非同期キュー化 | S1-12 S6-10改 S7-8v2 | ✅ 実装済み(audioJournal/listenGate/recorder tests) |
 | T51 | **remoteIngestPaused撤廃+TTSエコーガード+per-chマージ分離**: speaking中の相手ch破棄(最長35s)を全廃、意味層の類似ガードへ置換 | S4-2v3 R21 | ✅ 実装済み(echoGuard.test.ts+V11 speaking中✅) |
 | T52 | **E2E V11+ch別流量カウンタ**: 同時注入で相手final 4.5s(≤5s)・speaking中の相手ch継続・journalDropped=0・zh組合せ(R23)を機械判定 | V11 S14-5 | ✅ 実装済み(V1/V2/V5/V8/V11全緑 2026-08-07) |
-| T53 | W2: Speak基盤(状態機械分離・AudioRouteManager・再生位置/ハイライト/ダッキング) | S15系(W1受け入れ後に仕様化) | ⬜ W1受け入れ後に指示書発行 |
-| T54 | W3: SimulEngine+エンジン選択ベンチ | S16系(同上) | ⬜ |
+| T53 | **W2: Speak基盤**: ①AudioRouteManager(BH16固着レース根治+起動時クラッシュ復帰) ②worklet再生位置/アクティビティ報告 ③文ハイライト(R22-3) ④動的ダッキング(R22-2)は実装済み。**残: speak.tsの3分割(coordinator/consecutive/live)とrenderer PlaybackService化** | S6-8v4 S6-11 S15-1/2/3 | 🔶 主要機能実装済み(281テスト+V1/V2/V5/V11緑)。状態機械分離は次スプリント |
+| T54 | W3: SimulEngine+エンジン選択ベンチ(設計: DESIGN-AUDIO-ENGINE-V4 §5.3。エンジン境界interface→RealtimeLaneAdapter→SimulSession→ベンチ) | S16系(実装時に仕様化) | ⬜ 次スプリント |
 | T55 | W4: 統合・全ドキュメント同期・V1〜V11フルラン | — | ⬜ |
 
 ## 次サイクル候補
@@ -59,6 +59,7 @@ PM(Claude)が指示書と受け入れテストを発行し、Codexが実装、PM
 
 ## 実地検証待ち(ユーザー)
 
+- **v7 W1/W2(2026-08-07)**: ①自分が話している最中に相手の書き起こしが落ちないか(ch分離+ロスレス化の体感) ②逐次通訳のAI音声中も相手の声が議事録に残るか ③発話中ハイライトの追従 ④同時通訳でAI訳が鳴る瞬間だけ原声が下がるか(ダッキング) ⑤V9/V10の再実行(パッケージ版アプリ終了後: `npm run test:e2e:mic`)
 - 逐次通訳: 訳が最後まで届くか/S?偽セグメントが出ないか(T31)
 - 同時通訳: 生声+AI訳の両方が届くか/言語切替が音声にも効くか(T31/T33)/区切り待ち2秒の体感
 - me言語ゲート: アイスランド語等の幻覚が消えたか(T33/T36)
