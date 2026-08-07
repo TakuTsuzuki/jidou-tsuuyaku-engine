@@ -80,7 +80,16 @@ export const config = {
     chunkMs: 10 * 60_000,
     sampleRate: PCM_SAMPLE_RATE
   },
+  /** S1-12: キャプチャ〜STT間のロスレスリング(50msフレーム換算で容量を決める) */
+  journal: {
+    capacityMs: 120_000,
+    frameMs: 50
+  },
   listen: {
+    /** S4-2(v3): 自TTS訳文と相手ch finalの類似破棄の窓 */
+    echoGuard: {
+      windowMs: 30_000
+    },
     stt: {
       sampleRate: PCM_SAMPLE_RATE
       // STTエンジンはローカルwhisper固定(旧deepgramレーンは未配線のまま陳腐化したため削除。

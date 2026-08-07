@@ -42,11 +42,11 @@ PM(Claude)が指示書と受け入れテストを発行し、Codexが実装、PM
 
 | # | タスク | 対象仕様 | 状態 |
 |---|---|---|---|
-| T48 | **whisper-server ch別プール+推論スケジューラ**: serverPool/whisperClient/scheduler(PM実装済み・テスト緑)を`LocalWhisperSession`へ組込み。final時バッファスワップ(連結バグ根治)+partial末尾窓限定 | S1-9 S1-10 | 🔷 指示書発行済み(codex/T48) |
-| T49 | **適応VAD+プリロール+相手ch無音検知** | S1-11 S7-17 | 🔷 指示書発行済み(codex/T49) |
-| T50 | **AudioJournal+ChannelIngest+AsyncRecorder+復帰追い付き** | S1-12 S6-10改 S7-8v2 | 🔷 指示書発行済み(codex/T50) |
-| T51 | **remoteIngestPaused撤廃+TTSエコーガード+per-chマージ分離** | S4-2v3 R21 | 🔷 指示書発行済み(codex/T51) |
-| T52 | **E2E V11(両者同時発話ロスレス)+ch別流量カウンタ** | V11 S14-5 | 🔷 指示書発行済み(codex/T52) |
+| T48 | **whisper-server ch別プール+推論スケジューラ**: StreamingWhisperSessionへ全面書き換え。final時バッファスワップ(連結バグ根治)+partial末尾10s窓 | S1-9 S1-10 | ✅ 実装済み(streamingSession.test.ts+test:listen) |
+| T49 | **適応VAD+プリロール+相手ch無音検知**: ノイズフロアEMA+ヒステリシス(absMax=旧閾値500で退行なし保証)、400msプリロール遡り、相手ch無音15s警告 | S1-11 S7-17 | ✅ 実装済み(vad.test.ts。V9は本番アプリのBH16占有解消後に実施) |
+| T50 | **AudioJournal+ChannelIngest+AsyncRecorder+復帰追い付き**: 120sロスレスリング、セッション死亡中の音声を復帰後に追い付き投入、復帰リトライ無期限化、録音の非同期キュー化 | S1-12 S6-10改 S7-8v2 | ✅ 実装済み(audioJournal/listenGate/recorder tests) |
+| T51 | **remoteIngestPaused撤廃+TTSエコーガード+per-chマージ分離**: speaking中の相手ch破棄(最長35s)を全廃、意味層の類似ガードへ置換 | S4-2v3 R21 | ✅ 実装済み(echoGuard.test.ts+V11 speaking中✅) |
+| T52 | **E2E V11+ch別流量カウンタ**: 同時注入で相手final 4.5s(≤5s)・speaking中の相手ch継続・journalDropped=0・zh組合せ(R23)を機械判定 | V11 S14-5 | ✅ 実装済み(V1/V2/V5/V8/V11全緑 2026-08-07) |
 | T53 | W2: Speak基盤(状態機械分離・AudioRouteManager・再生位置/ハイライト/ダッキング) | S15系(W1受け入れ後に仕様化) | ⬜ W1受け入れ後に指示書発行 |
 | T54 | W3: SimulEngine+エンジン選択ベンチ | S16系(同上) | ⬜ |
 | T55 | W4: 統合・全ドキュメント同期・V1〜V11フルラン | — | ⬜ |

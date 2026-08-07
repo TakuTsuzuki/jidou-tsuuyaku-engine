@@ -1,10 +1,15 @@
 /**
- * S6-10 / R18: 会議音声(タップ出力 16kHz mono PCM16)の自動録音。
+ * S6-10(改) / R18: 会議音声(タップ出力 16kHz mono PCM16)の自動録音。
  * userData/recordings に10分単位のWAVで保存し、合計が上限を超えたら古い順に削除する。
  * 実地の不具合音声をそのまま回帰テスト素材にするための仕組み。
+ *
+ * v4: 書き込みは直列Promiseチェーンの非同期キュー(fs/promises)。
+ * 旧実装のwriteSyncはSTT投入経路より前の同期I/Oで、遅いディスクでタップ→STTが
+ * 詰まる構造だった(R21/D6)。録音は補助機能であり、失敗してもパイプラインを止めない。
  */
 
-import { closeSync, mkdirSync, openSync, readdirSync, statSync, unlinkSync, writeSync } from 'node:fs'
+import { readdirSync, statSync, unlinkSync, mkdirSync } from 'node:fs'
+import { open, type FileHandle } from 'node:fs/promises'
 import { join } from 'node:path'
 import { buildWavHeader, WAV_HEADER_BYTES } from '@shared/wav'
 import { meetingStamp, pad2 } from '@shared/stamp'
@@ -42,12 +47,14 @@ export function selectPrunable(files: PrunableFile[], maxTotalBytes: number): st
 }
 
 export class MeetingRecorder {
-  private fd: number | null = null
+  private chain: Promise<void> = Promise.resolve()
+  private handle: FileHandle | null = null
   private dataBytes = 0
   private chunkStartedAt = 0
   private lastHeaderPatchedAt = 0
   private currentPath = ''
   private chunkSequence = 0
+  private broken = false
 
   constructor(
     private dir: string,
@@ -57,71 +64,82 @@ export class MeetingRecorder {
     mkdirSync(dir, { recursive: true })
   }
 
+  /** ホットパスから呼ばれる。同期I/Oを行わず、キューに積むだけで即返る。 */
   push(pcm: Buffer): void {
-    try {
-      const now = Date.now()
-      if (this.fd === null || now - this.chunkStartedAt >= this.opts.chunkMs) {
-        this.rotate(now)
-      }
-      if (this.fd === null) return
-      writeSync(this.fd, pcm)
-      this.dataBytes += pcm.byteLength
-      if (shouldPatchHeader(this.lastHeaderPatchedAt, now)) {
-        this.patchHeader()
-        this.lastHeaderPatchedAt = now
-      }
-    } catch {
-      // 録音は補助機能。失敗してもパイプラインを止めない
-      this.closeQuietly()
+    if (this.broken) return
+    const now = Date.now() // fake-timer下のテストとローテーション判定のため積んだ時点で採取
+    this.chain = this.chain
+      .then(() => this.write(pcm, now))
+      .catch(() => {
+        // 録音は補助機能。失敗してもパイプラインを止めない
+        this.broken = true
+        return this.closeQuietly()
+      })
+  }
+
+  /** キューをflushしてWAVを確定する。呼び出し側はawait可能(テスト・終了処理)。 */
+  stop(): Promise<void> {
+    this.chain = this.chain.then(() => this.finalizeChunk()).catch(() => this.closeQuietly())
+    return this.chain
+  }
+
+  private async write(pcm: Buffer, now: number): Promise<void> {
+    if (this.handle === null || now - this.chunkStartedAt >= this.opts.chunkMs) {
+      await this.rotate(now)
+    }
+    if (this.handle === null) return
+    await this.handle.write(pcm, 0, pcm.byteLength, WAV_HEADER_BYTES + this.dataBytes)
+    this.dataBytes += pcm.byteLength
+    if (shouldPatchHeader(this.lastHeaderPatchedAt, now)) {
+      await this.patchHeader()
+      this.lastHeaderPatchedAt = now
     }
   }
 
-  stop(): void {
-    this.finalizeChunk()
-  }
-
-  private rotate(nowMs: number): void {
-    this.finalizeChunk()
+  private async rotate(nowMs: number): Promise<void> {
+    await this.finalizeChunk()
     this.chunkSequence++
     const prefix = this.basenamePrefix ?? meetingStamp(new Date())
     const part = this.chunkSequence === 1 ? '' : `-part${pad2(this.chunkSequence)}`
-    const name = `${prefix}${part}.wav`
-    this.currentPath = join(this.dir, name)
-    this.fd = openSync(this.currentPath, 'w')
+    this.currentPath = join(this.dir, `${prefix}${part}.wav`)
+    this.handle = await open(this.currentPath, 'w')
     this.dataBytes = 0
     this.chunkStartedAt = nowMs
     this.lastHeaderPatchedAt = nowMs
-    writeSync(this.fd, buildWavHeader(0, this.opts.sampleRate)) // サイズは確定時にpatch
+    const header = buildWavHeader(0, this.opts.sampleRate) // サイズは確定時にpatch
+    await this.handle.write(header, 0, WAV_HEADER_BYTES, 0)
     this.prune()
   }
 
-  private finalizeChunk(): void {
-    if (this.fd === null) return
+  private async finalizeChunk(): Promise<void> {
+    if (this.handle === null) return
     try {
-      this.patchHeader()
+      await this.patchHeader()
     } catch {
       // ヘッダ未確定でもrawとしては読める
     }
-    this.closeQuietly()
+    await this.closeQuietly()
   }
 
-  private patchHeader(): void {
-    if (this.fd === null) return
+  private async patchHeader(): Promise<void> {
+    if (this.handle === null) return
     const header = buildWavHeader(this.dataBytes, this.opts.sampleRate)
-    writeSync(this.fd, header, 0, WAV_HEADER_BYTES, 0)
+    await this.handle.write(header, 0, WAV_HEADER_BYTES, 0)
   }
 
-  private closeQuietly(): void {
-    if (this.fd !== null) {
+  private async closeQuietly(): Promise<void> {
+    const handle = this.handle
+    this.handle = null
+    if (handle) {
       try {
-        closeSync(this.fd)
+        await handle.close()
       } catch {
         // already closed
       }
-      this.fd = null
     }
   }
 
+  /** ローテーション時(10分に1回)のみ実行。掃除の失敗は無害 */
   private prune(): void {
     try {
       const files: PrunableFile[] = readdirSync(this.dir)

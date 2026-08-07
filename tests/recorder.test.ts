@@ -60,7 +60,7 @@ describe('S6-10 MeetingRecorder: 実ファイルへの録音・ローテーシ�
     )
     recorder.push(Buffer.alloc(16_000 * 2)) // 1秒
     recorder.push(Buffer.alloc(8_000 * 2)) // 0.5秒
-    recorder.stop()
+    await recorder.stop() // S6-10改: 非同期キューのflushを待ってから検証
 
     const files = readdirSync(dir)
     expect(files).toEqual(['meeting-test.wav'])
@@ -87,7 +87,7 @@ describe('S6-10 MeetingRecorder: 実ファイルへの録音・ローテーシ�
       recorder.push(Buffer.alloc(16_000 * 2))
       vi.advanceTimersByTime(11_000)
       recorder.push(Buffer.alloc(16_000 * 2)) // ローテーション発生
-      recorder.stop()
+      await recorder.stop()
 
       const files = readdirSync(dir).sort()
       expect(files).toEqual(['meeting-test-part02.wav', 'meeting-test.wav'])
@@ -116,7 +116,7 @@ describe('S6-10 MeetingRecorder: 実ファイルへの録音・ローテーシ�
       'meeting-current'
     )
     recorder.push(Buffer.alloc(100)) // rotate時にprune実行
-    recorder.stop()
+    await recorder.stop()
 
     const files = readdirSync(dir)
     expect(files).toContain('meeting-current.wav')

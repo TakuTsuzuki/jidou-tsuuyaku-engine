@@ -180,7 +180,7 @@ app.whenReady().then(() => {
   ipcMain.handle(IPC.R2M.LISTEN_STOP, async () => {
     tap?.stop()
     tap = null
-    recorder?.stop()
+    void recorder?.stop() // S6-10改: 非同期flush(停止をブロックしない)
     recorder = null
     speak.stopLive()
     return listen.stop()

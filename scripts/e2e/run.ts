@@ -10,7 +10,24 @@ const fixturesDir = join(root, 'scripts/e2e/fixtures')
 const modelPath = join(root, 'data/models/ggml-large-v3-turbo.bin')
 const baseUrl = 'http://127.0.0.1:8299'
 const jaFixturePattern = /予算|レビュー/
+const zhFixturePattern = /预算|預算|审查|審査/
 const v8VadSilencePcm = Buffer.alloc(3 * 16000 * 2)
+/**
+ * 実運用のタップは無音も常時ストリームし音声クロックが実時間で進むが、E2E注入は
+ * バースト到着でクロックが止まる。R17マージ窓(2s)を超える無音を注入間に挟んで
+ * タップの連続性を模擬する(挟まないと再注入が直前セグメントへ結合され「新規final」に
+ * ならない=E2E環境のアーティファクト)
+ */
+const meetingGapPcm = Buffer.alloc(3 * 16000 * 2)
+/** V11(R21): 相手finalが注入完了からこの時間内に出ること(推論直列化D1の再発検知) */
+const V11_REMOTE_FINAL_DEADLINE_MS = 5_000
+
+interface ListenChannelFlow {
+  ingestFrames: number
+  journalDropped: number
+  sttConsumed: number
+  finalsEmitted: number
+}
 
 interface DebugState {
   status: AppStatus
@@ -25,6 +42,7 @@ interface DebugState {
     underruns: number
     rebuffers: number
   }
+  listenFlow?: { remote: ListenChannelFlow; me: ListenChannelFlow }
   segments: TranscriptSegment[]
 }
 
@@ -54,7 +72,7 @@ async function main(): Promise<void> {
   )
 
   await assertDebugPortFree()
-  const { enPcm, jaPcm } = generateFixtures()
+  const { enPcm, jaPcm, zhPcm } = generateFixtures()
 
   console.log('[startup] JIDO_E2E=1 npm run dev')
   dev = spawn('npm', ['run', 'dev'], {
@@ -152,6 +170,7 @@ async function main(): Promise<void> {
   await delay(25_000)
   // ウォッチドッグ30s+負荷時のタイマー遅延に対し十分な余裕を取る(10sではフレークした実績)
   const phaseRecovered = await waitForStateCondition((state) => state.speakPhase === 'idle', 20_000)
+  await postPcm('/inject/meeting', meetingGapPcm)
   await postPcm('/inject/meeting?finalize=1', enPcm)
   const segmentRecovered = await waitForStateCondition(
     (state) => state.segments.length > beforeV5,
@@ -208,6 +227,91 @@ async function main(): Promise<void> {
     detail: liveStopped ? 'live returned to idle' : 'speak phase did not return to idle'
   })
 
+  // --- V11 (R21/S14-5): 両者同時発話ロスレス ---
+  const beforeV11 = await getState()
+  const v11Existing = new Set(beforeV11.segments.map((segment) => segment.id))
+  console.log('[V11] injecting meeting(en) and mic(ja) simultaneously')
+  await postPcm('/inject/meeting', meetingGapPcm)
+  await Promise.all([
+    postPcm('/inject/meeting?finalize=1', enPcm),
+    postPcm('/inject/mic?finalize=1', jaPcm)
+  ])
+  const v11InjectedAt = Date.now()
+  const v11Remote = await waitForSegment(
+    (segment) =>
+      !v11Existing.has(segment.id) &&
+      segment.speaker !== 'me' &&
+      segment.lang === 'en' &&
+      /budget|friday/i.test(segment.text),
+    30_000
+  )
+  const v11RemoteMs = Date.now() - v11InjectedAt
+  const v11RemoteFast = !!v11Remote && v11RemoteMs <= V11_REMOTE_FINAL_DEADLINE_MS
+  const v11Me = await waitForSegment(
+    (segment) =>
+      !v11Existing.has(segment.id) &&
+      segment.speaker === 'me' &&
+      jaFixturePattern.test(segment.text),
+    30_000
+  )
+  results.push({
+    check: 'V11 同時発話',
+    outcome: v11Remote && v11Me && v11RemoteFast ? '✅' : '❌',
+    detail: `remote final=${!!v11Remote}(${v11RemoteMs}ms<=${V11_REMOTE_FINAL_DEADLINE_MS}ms: ${v11RemoteFast}), me final=${!!v11Me}`
+  })
+
+  console.log('[V11] injecting meeting(en) during forced speaking phase (S4-2v3)')
+  const v11Existing2 = new Set((await getState()).segments.map((segment) => segment.id))
+  await postJson('/debug/force-phase', { phase: 'speaking' })
+  await postPcm('/inject/meeting', meetingGapPcm)
+  await postPcm('/inject/meeting?finalize=1', enPcm)
+  const v11DuringSpeaking = await waitForSegment(
+    (segment) =>
+      !v11Existing2.has(segment.id) &&
+      segment.speaker !== 'me' &&
+      /budget|friday/i.test(segment.text),
+    30_000
+  )
+  await postJson('/debug/force-phase', { phase: 'idle' })
+  results.push({
+    check: 'V11 speaking中',
+    outcome: v11DuringSpeaking ? '✅' : '❌',
+    detail: v11DuringSpeaking
+      ? `remote final during speaking: ${oneLine(v11DuringSpeaking.text)}`
+      : 'no remote final while phase was forced to speaking'
+  })
+
+  const v11Flow = (await getState()).listenFlow
+  const v11FlowOk =
+    !!v11Flow &&
+    v11Flow.remote.journalDropped === 0 &&
+    v11Flow.me.journalDropped === 0 &&
+    v11Flow.remote.finalsEmitted > 0 &&
+    v11Flow.me.finalsEmitted > 0
+  results.push({
+    check: 'V11 流量',
+    outcome: v11FlowOk ? '✅' : '❌',
+    detail: v11Flow
+      ? `remote(in=${v11Flow.remote.ingestFrames}/dropped=${v11Flow.remote.journalDropped}/finals=${v11Flow.remote.finalsEmitted}), me(in=${v11Flow.me.ingestFrames}/dropped=${v11Flow.me.journalDropped}/finals=${v11Flow.me.finalsEmitted})`
+      : 'listenFlow missing from /state'
+  })
+
+  // R23: 非既定ペア(相手=zh)でも同一経路が成立すること
+  console.log('[V11] R23 non-default pair: meetingLang=zh')
+  await postJson('/listen-stop', {})
+  await postJson('/listen-start', { meetingLang: 'zh', myLang: 'ja' })
+  await postPcm('/inject/meeting?finalize=1', zhPcm)
+  const v11Zh = await waitForSegment(
+    (segment) => segment.speaker !== 'me' && segment.lang === 'zh' && zhFixturePattern.test(segment.text),
+    40_000
+  )
+  results.push({
+    check: 'V11 zh(R23)',
+    outcome: v11Zh ? '✅' : '❌',
+    detail: v11Zh ? `zh: ${oneLine(v11Zh.text)}` : 'zh remote final not found'
+  })
+  const v11Passed = !!v11Remote && v11RemoteFast && !!v11Me && !!v11DuringSpeaking && v11FlowOk && !!v11Zh
+
   printResults()
   const passed =
     v1Stt &&
@@ -216,66 +320,40 @@ async function main(): Promise<void> {
     v2Translation &&
     recovered &&
     v8Passed &&
-    !!liveStopped
+    !!liveStopped &&
+    v11Passed
   console.log(`[exit] ${passed ? 0 : 1}`)
   process.exitCode = passed ? 0 : 1
 }
 
-function generateFixtures(): { enPcm: Buffer; jaPcm: Buffer } {
+function generateFixtures(): { enPcm: Buffer; jaPcm: Buffer; zhPcm: Buffer } {
   mkdirSync(fixturesDir, { recursive: true })
-  const enAiff = join(fixturesDir, 'en.aiff')
-  const jaAiff = join(fixturesDir, 'ja.aiff')
-  const enWav = join(fixturesDir, 'en.wav')
-  const jaWav = join(fixturesDir, 'ja.wav')
-  for (const path of [enAiff, jaAiff, enWav, jaWav]) {
-    if (existsSync(path)) unlinkSync(path)
-  }
+  // R23: 既定ペア(en/ja)に加え非既定ペア(zh)のフィクスチャも常備する
+  const combos = [
+    { lang: 'en', voice: 'Samantha', phrase: 'The quarterly budget review is scheduled for next Friday' },
+    { lang: 'ja', voice: 'Kyoko', phrase: '来週の金曜日に予算のレビューを行います' },
+    { lang: 'zh', voice: 'Tingting', phrase: '我们下周五进行预算审查' }
+  ] as const
 
-  execFileSync('/usr/bin/say', [
-    '-v',
-    'Samantha',
-    '-o',
-    enAiff,
-    'The quarterly budget review is scheduled for next Friday'
-  ])
-  execFileSync('/usr/bin/say', [
-    '-v',
-    'Kyoko',
-    '-o',
-    jaAiff,
-    '来週の金曜日に予算のレビューを行います'
-  ])
-  execFileSync('/usr/bin/afconvert', [
-    '--no-filler',
-    '-f',
-    'WAVE',
-    '-d',
-    'LEI16@16000',
-    '-c',
-    '1',
-    enAiff,
-    enWav
-  ])
-  execFileSync('/usr/bin/afconvert', [
-    '--no-filler',
-    '-f',
-    'WAVE',
-    '-d',
-    'LEI16@16000',
-    '-c',
-    '1',
-    jaAiff,
-    jaWav
-  ])
-
-  const en = readFileSync(enWav)
-  const ja = readFileSync(jaWav)
-  if (!hasSpeechPcm(en) || !hasSpeechPcm(ja)) {
-    for (const path of [enAiff, jaAiff, enWav, jaWav]) unlinkSync(path)
-    throw new Error('say generated empty/silent audio fixtures')
+  const pcm = {} as Record<'en' | 'ja' | 'zh', Buffer>
+  for (const combo of combos) {
+    const aiff = join(fixturesDir, `${combo.lang}.aiff`)
+    const wav = join(fixturesDir, `${combo.lang}.wav`)
+    for (const path of [aiff, wav]) {
+      if (existsSync(path)) unlinkSync(path)
+    }
+    execFileSync('/usr/bin/say', ['-v', combo.voice, '-o', aiff, combo.phrase])
+    execFileSync('/usr/bin/afconvert', [
+      '--no-filler', '-f', 'WAVE', '-d', 'LEI16@16000', '-c', '1', aiff, wav
+    ])
+    const bytes = readFileSync(wav)
+    if (!hasSpeechPcm(bytes)) {
+      throw new Error(`say generated empty/silent audio fixture: ${wav}`)
+    }
+    pcm[combo.lang] = bytes.subarray(44)
   }
-  console.log(`[fixtures] generated ${enWav} and ${jaWav}`)
-  return { enPcm: en.subarray(44), jaPcm: ja.subarray(44) }
+  console.log(`[fixtures] generated en/ja/zh under ${fixturesDir}`)
+  return { enPcm: pcm.en, jaPcm: pcm.ja, zhPcm: pcm.zh }
 }
 
 async function hasOllamaModel(): Promise<boolean> {

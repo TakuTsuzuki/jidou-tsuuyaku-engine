@@ -24,6 +24,10 @@ function fixtures(): {
     stop: ReturnType<typeof vi.fn>
     pushAudio: ReturnType<typeof vi.fn>
     pushMyAudio: ReturnType<typeof vi.fn>
+    listenFlow: () => {
+      remote: { ingestFrames: number; journalDropped: number; sttConsumed: number; finalsEmitted: number }
+      me: { ingestFrames: number; journalDropped: number; sttConsumed: number; finalsEmitted: number }
+    }
   }
   speak: {
     phaseNow: () => 'idle' | 'recording' | 'translating' | 'speaking' | 'live'
@@ -60,7 +64,12 @@ function fixtures(): {
       start: vi.fn(async () => ({ ...initialStatus, listening: true })),
       stop: vi.fn(async () => initialStatus),
       pushAudio: vi.fn(),
-      pushMyAudio: vi.fn()
+      pushMyAudio: vi.fn(),
+      // S14-5: ch別流量カウンタ
+      listenFlow: () => ({
+        remote: { ingestFrames: 100, journalDropped: 0, sttConsumed: 100, finalsEmitted: 2 },
+        me: { ingestFrames: 50, journalDropped: 0, sttConsumed: 50, finalsEmitted: 1 }
+      })
     },
     speak: {
       phaseNow: () => 'idle',
@@ -110,6 +119,10 @@ describe('S9 E2Eセルフチェック境界', () => {
       speak: 'idle',
       speakPhase: 'idle',
       rtAudioBytes: 321,
+      listenFlow: {
+        remote: { ingestFrames: 100, journalDropped: 0, sttConsumed: 100, finalsEmitted: 2 },
+        me: { ingestFrames: 50, journalDropped: 0, sttConsumed: 50, finalsEmitted: 1 }
+      },
       flow: {
         micFramesIn: 10,
         gateFramesOut: 10,

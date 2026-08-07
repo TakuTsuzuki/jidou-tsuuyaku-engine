@@ -16,6 +16,18 @@ export interface DebugListen {
   stop(): Promise<AppStatus>
   pushAudio(frame: ArrayBuffer): void
   pushMyAudio(frame: ArrayBuffer): void
+  /** S14-5: ch別流量カウンタ(V11がjournalDropped=0とfinalsEmitted>0を機械判定) */
+  listenFlow(): {
+    remote: ListenChannelFlow
+    me: ListenChannelFlow
+  }
+}
+
+export interface ListenChannelFlow {
+  ingestFrames: number
+  journalDropped: number
+  sttConsumed: number
+  finalsEmitted: number
 }
 
 export interface DebugSpeak {
@@ -118,6 +130,7 @@ export async function dispatchDebugRequest(
         speakPhase: speak.phaseNow(),
         rtAudioBytes: speak.rtAudioBytes,
         flow: speak.flowCounters(),
+        listenFlow: listen.listenFlow(),
         segments: listen.getStore().finalSegments()
       }
     }

@@ -94,6 +94,11 @@ async function main(): Promise<void> {
       '[V9 DEBUG] segments =',
       JSON.stringify(state?.segments.map((s) => ({ sp: s.speaker, t: s.text })) ?? [])
     )
+    // S14-5: ch別流量で「取込ゼロ/VAD未発火/final未着」を切り分ける
+    console.log(
+      '[V9 DEBUG] listenFlow =',
+      JSON.stringify((state as { listenFlow?: unknown } | null)?.listenFlow ?? null)
+    )
     // 失敗診断2: mainへの直接注入でSTT自体の生死を切り分ける
     // (これが通れば renderer取込の問題、通らなければSTT/パイプラインの問題)
     const { readFileSync } = await import('node:fs')

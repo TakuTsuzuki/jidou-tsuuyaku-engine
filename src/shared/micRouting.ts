@@ -96,13 +96,9 @@ export function holdRealtimeAudio(phase: SpeakPhase): boolean {
   return phase === 'recording'
 }
 
-/**
- * S4-2(改): 相手チャンネル(会議音声)の取込停止はTTS発話中のみ。
- * TTSモニタ音声が会議チャンネルへ回り込むのを防ぐ。通訳モード録音中も相手の書き起こしは止めない。
- */
-export function remoteIngestPaused(phase: SpeakPhase): boolean {
-  return phase === 'speaking'
-}
+// S4-2(v3): 旧`remoteIngestPaused`(speaking中の相手ch破棄)は撤廃した。
+// 相手チャンネルはいかなるフェーズでも取り込み続け(R21)、自TTSの回り込みは
+// 意味層のTtsEchoGuard(src/shared/echoGuard.ts)が破棄する。
 
 /**
  * S4-5: 通訳モードの言語ゲート。エコキャン(S6-6)をすり抜けて混入した相手の声を、
