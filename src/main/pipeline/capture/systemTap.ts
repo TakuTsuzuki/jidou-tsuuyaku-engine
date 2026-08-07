@@ -23,16 +23,21 @@ export function reframe(
   }
 }
 
+/** S6-9改2: 既定出力デバイス変更でヘルパーが自ら終了するときのexitコード(親が追従再起動する) */
+export const TAP_EXIT_DEVICE_CHANGED = 3
+const TAP_RESTART_DELAY_MS = 1000
+const TAP_MAX_RESTARTS_PER_MINUTE = 6
+
 export function startSystemTap(
   helperPath: string,
   onFrame: (pcm16: Buffer) => void,
   onError: (msg: string) => void
 ): SystemTapHandle {
-  const child = spawn(helperPath, [], { stdio: ['pipe', 'pipe', 'pipe'] })
-  let carry: Buffer = Buffer.alloc(0)
-  let stderrCarry = ''
+  let child: ReturnType<typeof spawn> | null = null
   let stopping = false
   let errorReported = false
+  let restartCount = 0
+  let restartWindowStart = Date.now()
 
   const reportError = (message: string): void => {
     if (errorReported || stopping) return
@@ -40,56 +45,82 @@ export function startSystemTap(
     onError(message)
   }
 
-  const inspectStatusLine = (line: string): void => {
-    if (line.trim().length === 0) return
-    try {
-      const status: unknown = JSON.parse(line)
-      if (
-        typeof status === 'object' &&
-        status !== null &&
-        'ok' in status &&
-        status.ok === false
-      ) {
-        const message = 'error' in status ? String(status.error) : 'System audio tap failed'
-        reportError(message)
+  const launch = (): void => {
+    if (stopping) return
+    const proc = spawn(helperPath, [], { stdio: ['pipe', 'pipe', 'pipe'] })
+    child = proc
+    let carry: Buffer = Buffer.alloc(0)
+    let stderrCarry = ''
+
+    const inspectStatusLine = (line: string): void => {
+      if (line.trim().length === 0) return
+      try {
+        const status: unknown = JSON.parse(line)
+        if (
+          typeof status === 'object' &&
+          status !== null &&
+          'ok' in status &&
+          status.ok === false
+        ) {
+          const message = 'error' in status ? String(status.error) : 'System audio tap failed'
+          reportError(message)
+        }
+      } catch {
+        reportError(`Invalid audio-tap status: ${line}`)
       }
-    } catch {
-      reportError(`Invalid audio-tap status: ${line}`)
     }
+
+    proc.stdout!.on('data', (chunk: Buffer) => {
+      const result = reframe(chunk, carry)
+      carry = result.carry
+      for (const frame of result.frames) onFrame(frame)
+    })
+
+    proc.stderr!.setEncoding('utf8')
+    proc.stderr!.on('data', (chunk: string) => {
+      stderrCarry += chunk
+      const lines = stderrCarry.split('\n')
+      stderrCarry = lines.pop() ?? ''
+      for (const line of lines) inspectStatusLine(line)
+    })
+
+    proc.on('error', (error) => {
+      reportError(`Could not start system audio tap: ${error.message}`)
+    })
+
+    proc.on('close', (code, signal) => {
+      if (stderrCarry.length > 0) inspectStatusLine(stderrCarry)
+      if (stopping) return
+      // S6-9改2/R10: ヘルパーの終了は自動再起動で自己回復する。
+      // exit 3=既定出力デバイス変更の追従(実地: Shokz再接続後に相手の書き起こしが全滅)。
+      // その他の不意の死も再起動で救い、暴走ループだけ頻度上限で打ち切る
+      const now = Date.now()
+      if (now - restartWindowStart > 60_000) {
+        restartCount = 0
+        restartWindowStart = now
+      }
+      if (restartCount < TAP_MAX_RESTARTS_PER_MINUTE) {
+        restartCount += 1
+        if (code !== TAP_EXIT_DEVICE_CHANGED) {
+          const reason = signal === null ? `exit code ${code ?? 'unknown'}` : `signal ${signal}`
+          console.warn(`[tap] unexpected exit (${reason}); restarting`)
+        }
+        setTimeout(launch, TAP_RESTART_DELAY_MS)
+      } else {
+        const reason = signal === null ? `exit code ${code ?? 'unknown'}` : `signal ${signal}`
+        reportError(`System audio tap keeps exiting (${reason})`)
+      }
+    })
   }
 
-  child.stdout.on('data', (chunk: Buffer) => {
-    const result = reframe(chunk, carry)
-    carry = result.carry
-    for (const frame of result.frames) onFrame(frame)
-  })
-
-  child.stderr.setEncoding('utf8')
-  child.stderr.on('data', (chunk: string) => {
-    stderrCarry += chunk
-    const lines = stderrCarry.split('\n')
-    stderrCarry = lines.pop() ?? ''
-    for (const line of lines) inspectStatusLine(line)
-  })
-
-  child.on('error', (error) => {
-    reportError(`Could not start system audio tap: ${error.message}`)
-  })
-
-  child.on('close', (code, signal) => {
-    if (stderrCarry.length > 0) inspectStatusLine(stderrCarry)
-    if (!stopping) {
-      const reason = signal === null ? `exit code ${code ?? 'unknown'}` : `signal ${signal}`
-      reportError(`System audio tap exited unexpectedly (${reason})`)
-    }
-  })
+  launch()
 
   return {
     stop(): void {
       if (stopping) return
       stopping = true
-      child.stdin.end()
-      child.kill('SIGTERM')
+      child?.stdin?.end()
+      child?.kill('SIGTERM')
     }
   }
 }

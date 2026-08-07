@@ -193,6 +193,7 @@ private final class TapRunner {
     private var signalSource: DispatchSourceSignal?
     private var stdinSource: DispatchSourceRead?
     private var shuttingDown = false
+    private var deviceListenerBlock: AudioObjectPropertyListenerBlock?
 
     func start() throws {
         let excludedProcesses = try currentProcessObjectID().map { [$0] } ?? []
@@ -289,6 +290,27 @@ private final class TapRunner {
             cleanup()
             throw error
         }
+        installDefaultOutputListener()
+    }
+
+    /// S6-9改2: アグリゲートは起動時の既定出力に固定されるため、既定出力が変わったら
+    /// (BTヘッドセット再接続等)終了コード3で自ら終わり、親プロセスの自動再起動で
+    /// 新しいデバイスへ追従する(実地バグ: Shokz再接続後に相手の書き起こしが全滅)
+    private func installDefaultOutputListener() {
+        var address = propertyAddress(kAudioHardwarePropertyDefaultOutputDevice)
+        let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            FileHandle.standardError.write(
+                "{\"debug\":\"default-output-changed\",\"action\":\"exit-for-restart\"}\n".data(using: .utf8)!
+            )
+            DispatchQueue.main.async { self?.shutdown(exitCode: 3) }
+        }
+        let status = AudioObjectAddPropertyListenerBlock(
+            AudioObjectID(kAudioObjectSystemObject),
+            &address,
+            DispatchQueue.main,
+            block
+        )
+        if status == noErr { deviceListenerBlock = block }
     }
 
     func installLifecycleHandlers() {
