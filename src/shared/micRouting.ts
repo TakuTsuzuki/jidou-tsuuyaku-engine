@@ -5,8 +5,13 @@ export type SpeakPhase = SpeakState['phase']
 export const FORCE_RESUME_AFTER_MS = 30_000
 /** S8-4改: main設定とrenderer再生処理が共有する初回プリロール(実地判断で1〜2秒帯。短いと到着ジッタで途切れる)。 */
 export const SPEAK_REALTIME_PREROLL_MS = 1500
-/** S8-4改3: フレーズ間でリングが空になったら再プリロールする(バースト到着のジッタ吸収)。 */
-export const SPEAK_REALTIME_REPREROLL_MS = 1200
+/**
+ * S8-4改3/S8-14(v2): フレーズ間でリングが空になったら再プリロールする(バースト到着のジッタ吸収)。
+ * v2: 1200→400ms。実測(2026-08-08 WAV解析)でrealtime APIは文間に1〜2秒の無音を挟むため、
+ * フレーズ終端ごとの1.2秒再プリロールがギャップを最大2倍へ増幅し「文ごとにブツッ」の一因だった。
+ * ジッタ実測はunderruns 0〜2で、吸収には400msで十分
+ */
+export const SPEAK_REALTIME_REPREROLL_MS = 400
 /** S8-4改3: この長さの連続無音出力で「フレーズ終端」とみなし再プリロールへ入る。 */
 export const SPEAK_REBUFFER_AFTER_MS = 250
 /** S8-7: rendererとmain configが共有する同時通訳ミックス設定。 */

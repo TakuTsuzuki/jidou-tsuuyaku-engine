@@ -27,9 +27,9 @@ describe('speakMachine.phaseTimeoutMs: 純ロジック版(表とgraceを引数�
     expect(phaseTimeoutMs('speaking', TABLE, GRACE_MS)).toBe(30_000)
   })
 
-  it('speakingで既知のTTS尺は尺+余裕、上限は表のspeaking値', () => {
+  it('speakingで既知のTTS尺は尺+余裕(v2: capなし。30秒超の訳を途中切断しない)', () => {
     expect(phaseTimeoutMs('speaking', TABLE, GRACE_MS, 8_000)).toBe(13_000)
-    expect(phaseTimeoutMs('speaking', TABLE, GRACE_MS, 40_000)).toBe(30_000)
+    expect(phaseTimeoutMs('speaking', TABLE, GRACE_MS, 40_000)).toBe(45_000)
     expect(phaseTimeoutMs('speaking', TABLE, GRACE_MS, -100)).toBe(GRACE_MS)
   })
 

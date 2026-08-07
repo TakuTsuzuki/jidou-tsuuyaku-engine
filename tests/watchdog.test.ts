@@ -24,9 +24,9 @@ describe('S8/R10: Speak phase watchdog', () => {
     expect(phaseTimeoutMs('speaking')).toBe(30_000)
   })
 
-  it('uses known TTS duration plus five seconds, capped at 30 seconds', () => {
+  it('uses known TTS duration plus five seconds (v2: no cap, long translations play to the end)', () => {
     expect(phaseTimeoutMs('speaking', 8_000)).toBe(13_000)
-    expect(phaseTimeoutMs('speaking', 40_000)).toBe(30_000)
+    expect(phaseTimeoutMs('speaking', 40_000)).toBe(45_000)
   })
 })
 

@@ -278,7 +278,14 @@ export class ConsecutiveInterpreter {
     }
     // S8-5(v2): 音声を送った場合はworkletドレイン通知までBH16入力を維持する。
     // 送出ゼロならrendererから完了通知が来ないため、従来どおり即時復帰する。
-    if (!this.rtAudioSentToRenderer) this.deps.setState({ phase: 'idle' })
+    if (!this.rtAudioSentToRenderer) {
+      this.deps.setState({ phase: 'idle' })
+      return
+    }
+    // R10(v2): speakingウォッチドッグを「受信済み音声の実尺+余裕」で張り直す。
+    // 既定30s固定では30秒超の訳が再生途中で切断された(実地 2026-08-07: 70秒録音→30秒訳)
+    const bufferedMs = Math.round((this.deps.rtAudioBytesNow() - this.rtAudioBytesAtStart) / 48)
+    this.deps.armSpeakingWatchdog(bufferedMs)
   }
 
   async stopAndTranslate(): Promise<void> {

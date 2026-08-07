@@ -28,7 +28,9 @@ export function phaseTimeoutMs(
   if (phase !== 'speaking' || ttsDurationMs === undefined || !Number.isFinite(ttsDurationMs)) {
     return table[phase]
   }
-  return Math.min(table.speaking, Math.max(0, ttsDurationMs) + speakingGraceMs)
+  // v2: 既知尺がある場合は「尺+余裕」をそのまま使う(capしない)。
+  // 旧Math.min(30s, …)は30秒超のrealtime訳を再生途中でウォッチドッグが切断していた(実地 2026-08-07)
+  return Math.max(0, ttsDurationMs) + speakingGraceMs
 }
 
 /**
