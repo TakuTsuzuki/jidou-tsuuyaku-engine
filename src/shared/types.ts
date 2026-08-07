@@ -77,6 +77,8 @@ export interface MeetingBrief {
 /** GUI設定(userData/settings.jsonに保存。APIキー含めすべてGUIで完結) */
 export interface UserSettings {
   openaiApiKey: string
+  /** S16-6: SimulエンジンのストリーミングTTS(Cartesia Sonic)。空=OpenAI TTSで縮退 */
+  cartesiaApiKey: string
   /** auto: キーがあればopenai、なければsay(ローカル) */
   ttsProvider: 'auto' | 'openai' | 'say'
   /** 録音操作の登録キー(要 入力監視権限)。⌥Spaceトグルは常に併用可 */
@@ -99,6 +101,7 @@ export interface UserSettings {
 
 export const DEFAULT_SETTINGS: UserSettings = {
   openaiApiKey: '',
+  cartesiaApiKey: '',
   ttsProvider: 'auto',
   pttKey: 'fn',
   mixOriginalGain: 0.25,
@@ -118,8 +121,9 @@ export type SettingsPatch = Partial<UserSettings>
  * rendererへ返す設定ビュー。APIキーの実値はmainプロセスから出さない
  * (不変条件「APIキーはmainプロセスのみ」)。存在有無だけをフラグで伝える
  */
-export type SafeSettings = Omit<UserSettings, 'openaiApiKey'> & {
+export type SafeSettings = Omit<UserSettings, 'openaiApiKey' | 'cartesiaApiKey'> & {
   hasOpenaiKey: boolean
+  hasCartesiaKey: boolean
 }
 
 /** リアルタイム議事録(発言ログ下のペインに表示、数秒ごとに更新) */

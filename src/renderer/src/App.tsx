@@ -241,8 +241,18 @@ export function App(): React.JSX.Element {
     // S7-18: Listen停止で死亡判定をリセット(次セッションは既定解決からやり直す)
     if (!listening) deadMicLabels.current.clear()
   }, [listening])
+  const lastResolvedMic = useRef<string | null>(null)
   useEffect(() => {
     const active = myMicCaptureActive(listening, speakState.phase)
+    // S7-7: 通訳モード中は切替前の実マイク、通常時はシステム既定入力と同一機へ固定解決。
+    // S7-18: 死んだデバイス(デジタル無音が継続)は除外して次の実マイクへ
+    const resolved = resolveMicDeviceId(
+      inputs,
+      'default',
+      status?.realMicLabel ?? status?.systemMicLabel ?? null,
+      status?.e2eMicLabel ?? null, // V9: E2E時のみのループバック検証用上書き
+      [...deadMicLabels.current]
+    )
     // S7-14: 掴んでいるデバイスが消えた(BT切断等)死にストリームは破棄して再解決へ。
     // 放置するとミックス/STTが無音のまま固着する(実地: Shokz OFF→内蔵マイクへ移らない)
     if (
@@ -263,17 +273,28 @@ export function App(): React.JSX.Element {
       micCapture.current = null
       setMicStream(null)
     }
+    // S7-7(v2): 解決先が変わったらキャプチャを張り替える(E2E上書きの遅延到着=V9ブートレース、
+    // システム既定入力の切替、S7-18の死亡除外)。従来はトラックended時しか張り替えず、
+    // 起動直後のlisten-startで実マイクに張られたキャプチャが解決変更後も残り続けた
+    if (
+      active &&
+      micCapture.current &&
+      resolved !== null &&
+      lastResolvedMic.current !== resolved
+    ) {
+      micGeneration.current += 1
+      micCapture.current.stop()
+      micCapture.current = null
+      setMicStream(null)
+    }
     if (active && !micCapture.current && !micStarting.current) {
       micStarting.current = true
       const generation = micGeneration.current
-      // S7-7: 通訳モード中は切替前の実マイク、通常時はシステム既定入力と同一機へ固定解決。
-      // S7-18: 死んだデバイス(デジタル無音が継続)は除外して次の実マイクへ
-      const resolved = resolveMicDeviceId(
-        inputs,
-        'default',
-        status?.realMicLabel ?? status?.systemMicLabel ?? null,
-        status?.e2eMicLabel ?? null, // V9: E2E時のみのループバック検証用上書き
-        [...deadMicLabels.current]
+      lastResolvedMic.current = resolved
+      console.log(
+        `[mic] resolve: e2e=${status?.e2eMicLabel ?? '-'} sys=${status?.systemMicLabel ?? '-'} -> ${
+          inputs.find((d) => d.deviceId === resolved)?.label ?? resolved
+        } (inputs=${inputs.map((d) => d.label).join('|')})`
       )
       const resolvedLabel = inputs.find((d) => d.deviceId === resolved)?.label ?? null
       deadMicDetector.current.reset()
@@ -282,9 +303,11 @@ export function App(): React.JSX.Element {
         (f) => {
           window.cockpit?.sendMicAudio(f)
           // S7-18: BT(HFP)マイクの会議アプリ占有等でデジタル無音が続くデバイスを検知し、
-          // 警告して人に確認させるのではなく自動で別の実マイクへフェイルオーバーする
+          // 警告して人に確認させるのではなく自動で別の実マイクへフェイルオーバーする。
+          // E2E上書き(V9: BH16ループバック)中は無効(再生前の無音は正当=誤判定してしまう)
           const pcm = new Int16Array(f)
           if (
+            !status?.e2eMicLabel &&
             deadMicDetector.current.observe(rmsInt16(pcm), (pcm.length / 16000) * 1000) &&
             resolvedLabel &&
             !deadMicLabels.current.has(resolvedLabel)
@@ -313,6 +336,10 @@ export function App(): React.JSX.Element {
             h.stream.getAudioTracks().forEach((t) =>
               t.addEventListener('ended', () => setMicEpoch((e) => e + 1), { once: true })
             )
+            // S7-7(v2): キャプチャ確立中にデバイス列挙やstatus(E2E上書き等)が更新されていた
+            // 場合に備え、確立直後に一度だけ再調停する。in-flight中の更新はeffect再実行が
+            // 素通りし、空のデバイス一覧で既定マイクに固着するブートレースがあった(V9で実証)
+            setMicEpoch((e) => e + 1)
           }
         })
         // S7-13/S7-16: キャプチャ起動失敗は無言で握りつぶさず、2秒後に再試行する
