@@ -300,7 +300,7 @@ export class LiveInterpreter {
       holdMs: settings.liveHoldSec * 1000,
       releaseSilenceMs: config.speak.live.releaseSilenceMs,
       minEnergyThreshold: config.speak.live.minEnergyThreshold,
-      peakRatio: config.speak.live.peakRatio,
+      floorRatio: config.speak.live.floorRatio,
       bypassAfterMs: config.speak.live.bypassAfterMs,
       frameMs: PCM_FRAME_MS
     })

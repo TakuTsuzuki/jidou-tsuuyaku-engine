@@ -264,9 +264,12 @@ export function App(): React.JSX.Element {
       micCapture.current = null
       setMicStream(null)
     }
-    // S7-10(v2): VPIOは常時有効へ復帰。live中無効化の実験はAGC喪失で書き起こしを
-    // 全滅させた退行のため撤回(S7-6のエコキャン・S1系の発話検出はVPIOのAGC前提)
-    const wantVp = true
+    // S7-10(v3): live区間のみVPIO無効。VPIO有効中はmacOSが他の再生音声をダッキングするため、
+    // ユーザーが話すたびにBH16上のAI訳音声が沈む(実地 2026-08-08「ブツブツ途切れる」の一因)。
+    // v2で撤回された「live中VPIO無効」の退行原因(AGC喪失×固定閾値VAD=書き起こし全滅)は、
+    // S1-11の適応VAD+キャプチャ側boostで解消済みのため再適用する。逐次・idleは従来どおり有効
+    // (S7-6のエコキャンはスピーカー利用時の回り込み対策。live+スピーカーはR19どおりヘッドホン推奨)
+    const wantVp = speakState.phase !== 'live'
     if (active && micCapture.current && micCapture.current.voiceProcessing !== wantVp) {
       micGeneration.current += 1
       micCapture.current.stop()

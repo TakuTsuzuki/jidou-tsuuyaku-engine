@@ -5,7 +5,7 @@ const baseConfig: SilenceGateConfig = {
   holdMs: 100,
   releaseSilenceMs: 1200,
   minEnergyThreshold: 0.005,
-  peakRatio: 0.3,
+  floorRatio: 3.0,
   bypassAfterMs: 8000,
   frameMs: 50
 }
@@ -76,13 +76,34 @@ describe('SilenceGate (S8-11)', () => {
     expect(gate.push(boundary)).toEqual([boundary])
   })
 
-  it('固定閾値0.015未満の静かな発話もローリングピーク比で即時転送する', () => {
+  it('絶対下限以上の静かな発話は即時転送する', () => {
     const gate = new SilenceGate(baseConfig)
-    gate.push(pcmFrame(655)) // RMS≈0.020: 次フレームの適応閾値は約0.006
-    const quietSpeech = pcmFrame(300) // RMS≈0.0092
+    gate.push(pcmFrame(655)) // RMS≈0.020
+    const quietSpeech = pcmFrame(300) // RMS≈0.0092 >= minEnergyThreshold 0.005
 
     expect(gate.push(quietSpeech)).toEqual([quietSpeech])
     expect(gate.wasBypassed()).toBe(false)
+  })
+
+  it('v3回帰: 大声の直後でも閾値が吊り上がらず、続く普通の声を堰き止めない', () => {
+    // 実地 2026-08-08: 旧ピーク基準(peakRatio 0.3)は大声(RMS≈0.12)後に閾値0.037となり、
+    // 普通の声(RMS≈0.03)を無音と誤分類して8秒間堰き止めた(訳が歯抜けになる根本原因)
+    const gate = new SilenceGate(baseConfig)
+    const loud = pcmFrame(4000) // RMS≈0.122(大声)
+    const moderate = pcmFrame(1000) // RMS≈0.031(普通の声)
+
+    expect(gate.push(loud)).toEqual([loud])
+    expect(gate.push(moderate)).toEqual([moderate]) // 旧実装ではここで堰き止められた
+    expect(gate.wasBypassed()).toBe(false)
+  })
+
+  it('v3: ノイズフロアは非発話フレームだけで学習し、騒がしい環境では閾値が床に追従する', () => {
+    const gate = new SilenceGate(baseConfig)
+    // 環境ノイズRMS≈0.006(閾値0.005超=発話扱い)が続く…のではなく、
+    // 明確な無音(0.001)が続けばフロアは下がったまま、発話(0.0092)は通る
+    for (let i = 0; i < 20; i++) gate.push(pcmFrame(33)) // RMS≈0.001(無音扱い、フロア学習)
+    const speech = pcmFrame(300) // RMS≈0.0092
+    expect(gate.push(speech)).toEqual([speech])
   })
 
   it('極小の非ゼロ音声しか来なくてもbypassAfterMs経過後は素通しする', () => {
