@@ -44,6 +44,7 @@ function fixtures(): {
     startLive: ReturnType<typeof vi.fn>
     stopLive: ReturnType<typeof vi.fn>
     liveEngineNow: () => 'simul' | 'realtime'
+    debugTexts: () => { source: string; spoken: string }
     debugForcePhase: ReturnType<typeof vi.fn>
   }
 } {
@@ -87,6 +88,7 @@ function fixtures(): {
       startLive: vi.fn(async () => undefined),
       stopLive: vi.fn(),
       liveEngineNow: () => 'realtime' as const,
+      debugTexts: () => ({ source: '', spoken: '' }),
       debugForcePhase: vi.fn()
     }
   }
@@ -122,6 +124,7 @@ describe('S9 E2Eセルフチェック境界', () => {
       speakPhase: 'idle',
       rtAudioBytes: 321,
       liveEngine: 'realtime',
+      speakText: { source: '', spoken: '' },
       listenFlow: {
         remote: { ingestFrames: 100, journalDropped: 0, sttConsumed: 100, finalsEmitted: 2 },
         me: { ingestFrames: 50, journalDropped: 0, sttConsumed: 50, finalsEmitted: 1 }

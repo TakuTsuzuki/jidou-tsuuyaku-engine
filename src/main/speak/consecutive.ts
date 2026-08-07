@@ -70,6 +70,11 @@ export class ConsecutiveInterpreter {
   // S8: リアルタイム通訳レーン(OpenAIキー設定時)
   private rtSource = ''
   private rtSpoken = ''
+
+  /** S9-6拡張: 内部テキストの観測(読み取り専用/state用。JIDO_DEBUGデバッグ環境) */
+  textsNow(): { source: string; spoken: string } {
+    return { source: this.rtSource, spoken: this.rtSpoken }
+  }
   private rtPending: ArrayBuffer[] = []
   private rtAudioSentToRenderer = false
   // S15-2/R22-3: 逐次通訳の文マーカー(再生位置ハイライト)

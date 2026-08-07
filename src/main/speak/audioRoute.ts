@@ -1,8 +1,10 @@
 import {
+  audioStatus,
   interpreterOff as defaultOff,
   interpreterOn as defaultOn,
   type InterpreterOnResult
 } from '../audioSetup'
+import { findBh16 } from '../audioPlan'
 
 /**
  * S6-8(v4): BH16ルート(既定入力の一時切替)のトランザクションマネージャ。
@@ -20,6 +22,14 @@ export type RouteTarget = 'real' | 'bh16'
 export interface RouteOps {
   on(): Promise<InterpreterOnResult>
   off(): Promise<void>
+  /** 実デバイスの照合: 既定入力がいまBH16か(キャッシュではなく観測=v5) */
+  isBh16Now(): Promise<boolean>
+}
+
+async function defaultIsBh16Now(): Promise<boolean> {
+  const st = await audioStatus()
+  const bh16 = findBh16(st)
+  return !!bh16 && st.defaultInput === bh16.uid
 }
 
 export class AudioRouteManager {
@@ -29,11 +39,23 @@ export class AudioRouteManager {
   private lastOn: InterpreterOnResult = { ok: false, realMicName: null }
   /** テスト観測用: 実際にヘルパーを叩いた回数(合流の検証) */
   deviceOps = 0
+  /**
+   * S6-8(v5): ドリフト監視。BTヘッドセット(HFP)や他アプリ(Discordのマイクテスト等)が
+   * 切替直後に既定入力を奪い返す実地事象があり(2026-08-07: 切替が外部に取り消され
+   * AI音声が誰にも読まれない=「訳が聞こえない」の根本原因)、キャッシュ(current)と
+   * 実デバイスの乖離を2秒ごとに観測して再適用する。奪い合いの無限戦争は上限で打ち切る
+   */
+  private driftTimer: ReturnType<typeof setInterval> | null = null
+  private driftReapplies = 0
+  /** ドリフト再適用の通知(SpeakControllerがonMessageへ接続) */
+  onDriftMessage?: (message: string) => void
 
   constructor(
-    private readonly ops: RouteOps = { on: defaultOn, off: defaultOff },
+    private readonly ops: RouteOps = { on: defaultOn, off: defaultOff, isBh16Now: defaultIsBh16Now },
     /** 1トランザクションの上限。ヘルパーのハングでキュー全体が死なないための砦(R10) */
-    private readonly opTimeoutMs = 5_000
+    private readonly opTimeoutMs = 5_000,
+    private readonly driftIntervalMs = 2_000,
+    private readonly maxDriftReapplies = 5
   ) {}
 
   /** BH16経路を要求し、適用結果(実マイク名など)を返す。 */
@@ -69,13 +91,29 @@ export class AudioRouteManager {
       this.deviceOps++
       try {
         this.lastOn = await withTimeout(this.ops.on(), this.opTimeoutMs)
+        // S6-8(v5): 切替の成否はキャッシュでなく実デバイスで照合する。
+        // BT/他アプリに即座に奪い返された場合は1回だけ再適用を試みる
+        if (this.lastOn.ok && !(await this.verified())) {
+          console.warn('[route] 切替直後に既定入力が奪い返されました。再適用します')
+          this.lastOn = await withTimeout(this.ops.on(), this.opTimeoutMs)
+          if (this.lastOn.ok && !(await this.verified())) {
+            this.lastOn = {
+              ok: false,
+              realMicName: this.lastOn.realMicName,
+              reason: '既定入力の切替が外部(Bluetooth/他アプリ)に取り消され続けています'
+            }
+          }
+        }
       } catch (err) {
         // タイムアウト後に実オペが完了しデバイス状態が乖離しても、次のdesired適用が是正する
         this.lastOn = { ok: false, realMicName: null, reason: (err as Error).message }
       }
       this.current = this.lastOn.ok ? 'bh16' : 'real'
+      if (this.current === 'bh16') this.startDriftWatch()
+      else this.stopDriftWatch()
     } else {
       this.deviceOps++
+      this.stopDriftWatch()
       try {
         await withTimeout(this.ops.off(), this.opTimeoutMs)
       } catch {
@@ -83,6 +121,42 @@ export class AudioRouteManager {
       }
       this.current = 'real'
     }
+  }
+
+  private async verified(): Promise<boolean> {
+    try {
+      return await withTimeout(this.ops.isBh16Now(), this.opTimeoutMs)
+    } catch {
+      return true // 照合自体の失敗で切替を失敗扱いにしない(フェイルオープン)
+    }
+  }
+
+  /** S6-8(v5): 通訳区間中、外部による既定入力の奪い返しを検知して再適用する */
+  private startDriftWatch(): void {
+    this.stopDriftWatch()
+    this.driftReapplies = 0
+    this.driftTimer = setInterval(() => {
+      void (async () => {
+        if (this.desired !== 'bh16' || this.current !== 'bh16') return
+        if (await this.verified()) return
+        this.driftReapplies++
+        if (this.driftReapplies > this.maxDriftReapplies) {
+          this.stopDriftWatch()
+          this.onDriftMessage?.(
+            '⚠ 既定入力の切替が他のアプリに奪われ続けています(Bluetooth通話・マイクテスト等を終了してから通訳をやり直してください)'
+          )
+          return
+        }
+        console.warn(`[route] 既定入力のドリフトを検知(${this.driftReapplies}回目)。BH16へ再適用します`)
+        this.current = 'real' // 観測された現実に合わせてから再適用
+        void this.schedule()
+      })()
+    }, this.driftIntervalMs)
+  }
+
+  private stopDriftWatch(): void {
+    if (this.driftTimer) clearInterval(this.driftTimer)
+    this.driftTimer = null
   }
 }
 

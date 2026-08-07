@@ -209,9 +209,30 @@ app.whenReady().then(() => {
   })
   ipcMain.handle(IPC.R2M.INKDOWN_STATUS, () => inkdownStatus())
 
+  // S9-6拡張: JIDO_DEBUG=1のときだけ、実地デバッグ用に「マイク入力」「BH16送出AI音声」を
+  // userData/debug/へWAV保存する(製品動作には影響しない読み取り専用の観測)
+  let dbgMicRec: MeetingRecorder | null = null
+  if (process.env.JIDO_DEBUG === '1') {
+    const dbgDir = join(app.getPath('userData'), 'debug')
+    const stamp = meetingStamp(new Date())
+    dbgMicRec = new MeetingRecorder(
+      dbgDir,
+      { maxTotalBytes: 512 * 1024 * 1024, chunkMs: 10 * 60_000, sampleRate: 16_000 },
+      `dbg-mic-${stamp}`
+    )
+    const dbgSpeakRec = new MeetingRecorder(
+      dbgDir,
+      { maxTotalBytes: 512 * 1024 * 1024, chunkMs: 10 * 60_000, sampleRate: 24_000 },
+      `dbg-speak-out-${stamp}`
+    )
+    speak.onDebugAudioOut = (buf) => dbgSpeakRec.push(Buffer.from(buf))
+    console.log(`[debug] 録音先: ${dbgDir} (dbg-mic-${stamp}.wav / dbg-speak-out-${stamp}.wav)`)
+  }
+
   // 自分のマイクフレーム: 通訳モード中はSpeakへ、Listen中(idle)はme書き起こしへ(S7-4)。
   // 各pushは内部でフェーズ判定するため両方へ渡してよい
   ipcMain.on(IPC.R2M.AUDIO_MIC_FRAME, (_e, frame: ArrayBuffer) => {
+    dbgMicRec?.push(Buffer.from(frame))
     speak.pushAudio(frame)
     listen.pushMyAudio(frame)
   })

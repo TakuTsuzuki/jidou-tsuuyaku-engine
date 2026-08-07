@@ -49,6 +49,8 @@ export interface DebugSpeak {
   stopLive(): void
   /** S16: 現在のliveエンジン(V8のエンジン別実行・診断用) */
   liveEngineNow(): 'simul' | 'realtime'
+  /** S9-6拡張: 内部テキスト(認識ソース/送出訳)の観測 */
+  debugTexts(): { source: string; spoken: string }
   debugForcePhase(phase: 'speaking' | 'recording' | 'idle'): void
 }
 
@@ -132,6 +134,7 @@ export async function dispatchDebugRequest(
         speakPhase: speak.phaseNow(),
         rtAudioBytes: speak.rtAudioBytes,
         liveEngine: speak.liveEngineNow(),
+        speakText: speak.debugTexts(),
         flow: speak.flowCounters(),
         listenFlow: listen.listenFlow(),
         segments: listen.getStore().finalSegments()

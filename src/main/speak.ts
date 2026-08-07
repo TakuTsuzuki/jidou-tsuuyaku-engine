@@ -127,6 +127,8 @@ export class SpeakController {
       onMessage: (message) => this.onMessage?.(message),
       onSpoken: (source, spoken) => this.onSpoken?.(source, spoken)
     })
+    // S6-8(v5): 既定入力の奪い返し(BT/他アプリ)をユーザーへ可視化する
+    this.route.onDriftMessage = (message) => this.onMessage?.(message)
     this.live = new LiveInterpreter({
       win: () => this.win(),
       phaseNow: () => this.phaseNow(),
@@ -427,9 +429,18 @@ export class SpeakController {
     this.live.recreateGate()
   }
 
+  /** S9-6拡張: JIDO_DEBUG時のみindex.tsが設定する送出音声の傍受口(デバッグ録音用) */
+  onDebugAudioOut?: (buf: ArrayBuffer) => void
+
+  /** S9-6拡張: 内部テキストの観測(認識ソース/送出訳。読み取り専用/state用) */
+  debugTexts(): { source: string; spoken: string } {
+    return this.consecutive.textsNow()
+  }
+
   private sendRealtimeAudio(buf: ArrayBuffer): boolean {
     const win = this.win()
     if (!win) return false
+    this.onDebugAudioOut?.(buf)
     win.webContents.send(IPC.M2R.SPEAK_AUDIO_CHUNK, buf)
     this.flowRendererChunksOut += 1
     return true

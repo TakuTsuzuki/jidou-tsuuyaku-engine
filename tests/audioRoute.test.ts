@@ -34,7 +34,8 @@ function fakeOps(): {
         return new Promise<void>((resolve) => {
           offResolver = () => resolve()
         })
-      }
+      },
+      isBh16Now: async () => true
     }
   }
 }
@@ -51,7 +52,8 @@ function instantOps(): { ops: RouteOps; log: string[] } {
       },
       off: async () => {
         log.push('off')
-      }
+      },
+      isBh16Now: async () => true
     }
   }
 }
@@ -105,7 +107,8 @@ describe('S6-8(v4)/S6-11: AudioRouteManager(トランザクション+合流)', (
     const m = new AudioRouteManager(
       {
         on: () => new Promise<never>(() => {}), // 永遠に解決しない
-        off: async () => {}
+        off: async () => {},
+        isBh16Now: async () => true
       },
       50 // テスト用の短いタイムアウト
     )
@@ -119,7 +122,8 @@ describe('S6-8(v4)/S6-11: AudioRouteManager(トランザクション+合流)', (
   it('enter失敗(BH16不在等)は ok:false を返し、currentはrealのまま', async () => {
     const m = new AudioRouteManager({
       on: async () => ({ ok: false, reason: 'BH16なし', realMicName: null }),
-      off: async () => {}
+      off: async () => {},
+      isBh16Now: async () => false
     })
     const r = await m.enter()
     expect(r.ok).toBe(false)
@@ -141,5 +145,34 @@ describe('S6-8(v4)/S6-11: AudioRouteManager(トランザクション+合流)', (
     expect(log.length).toBeLessThanOrEqual(2)
     await m.releaseAll()
     expect(log.filter((op) => op === 'off').length).toBeLessThanOrEqual(log.filter((op) => op === 'on').length + 1)
+  })
+
+  it('S6-8(v5): 切替直後に外部へ奪い返されたら1回再適用し、それでも駄目ならok:false', async () => {
+    let onCalls = 0
+    let bh16Now = false
+    const m = new AudioRouteManager({
+      on: async () => {
+        onCalls++
+        bh16Now = onCalls >= 2 // 1回目は即座に奪い返される(Discordマイクテスト等)、2回目で定着
+        return { ok: true, realMicName: 'Built-in Mic' }
+      },
+      off: async () => {},
+      isBh16Now: async () => bh16Now
+    })
+    const r = await m.enter()
+    expect(r.ok).toBe(true)
+    expect(onCalls).toBe(2) // 照合失敗→再適用が働いた
+    await m.exit()
+  })
+
+  it('S6-8(v5): 再適用しても奪い返され続ける場合はok:false+理由を返す', async () => {
+    const m = new AudioRouteManager({
+      on: async () => ({ ok: true, realMicName: 'Built-in Mic' }),
+      off: async () => {},
+      isBh16Now: async () => false // 常に奪い返されている
+    })
+    const r = await m.enter()
+    expect(r.ok).toBe(false)
+    expect(r.reason).toContain('取り消され')
   })
 })
