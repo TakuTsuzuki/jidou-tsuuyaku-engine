@@ -25,16 +25,32 @@ export const config = {
      * 自分ch/Speakのpartial推論が相手の書き起こしをブロックしないようにする。
      */
     ports: { remote: 8178, my: 8179 },
-    /** 無音がこのms続いたら発話確定 */
-    endpointSilenceMs: 700,
-    /** partial推論の最短間隔ms(前回の推論完了後に次をスケジュール) */
+    /** partial推論の間隔ms */
     partialIntervalMs: 400,
     /** 1発話バッファの上限秒(超えたら強制final) */
     maxUtteranceSec: 25,
     /** S1-7: これ未満の有声長の発話窓は効果音・衝撃音として推論前に破棄する */
     minUtteranceSec: 0.4,
-    /** 発話検出のRMS閾値(int16スケール)。会議音声はレベルが安定しているため固定値 */
-    speechRmsThreshold: 500
+    /** S1-11: partial推論の入力は末尾この秒数に限定(全量再送のO(n²)禁止) */
+    partialWindowSec: 10,
+    /** S1-11: この秒数を超えた長発話は短い無音の谷でソフト分割finalする */
+    softSplitMinSec: 12,
+    softSplitSilenceMs: 200,
+    /**
+     * S1-11: 適応VAD。旧固定閾値(RMS 500)は小音量の会議音声・VPIOダッキング下で
+     * 相手の発話を丸ごと落とした。absMaxRms=旧閾値を上限に、フロア追従で下へ適応する
+     */
+    vad: {
+      /** 発話開始時に遡って含める長さ(語頭欠け防止) */
+      preRollMs: 400,
+      /** この長さの無音で発話確定(旧endpointSilenceMs) */
+      hangoverMs: 700,
+      enterFloorRatio: 3.0,
+      exitFloorRatio: 1.5,
+      absMinRms: 250,
+      absMaxRms: 500,
+      noiseFloorAlpha: 0.05
+    }
   },
   diarize: {
     enabled: true,
