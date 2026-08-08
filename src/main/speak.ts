@@ -66,6 +66,13 @@ export class SpeakController {
    * セマンティクス(どこでインクリメントするか)は speakRecovery S8-13 の前提のため変更しない。
    */
   private liveStartGeneration = 0
+  /**
+   * S8-17(v8): live起動窓(トグルON→セッション準備完了、実測1〜3秒)に話された音声の
+   * 取りこぼし防止。ONの瞬間からフレームをためて、準備完了時に先頭から追い付き投入する
+   * (実地: 1文目だけ訳が出ない。me記録には乗るのに翻訳エンジンへ届いていなかった)
+   */
+  private preLiveBuf: Array<{ f16: ArrayBuffer; f24: ArrayBuffer }> = []
+  private liveStarting = false
   // S14: 音声流量の自己監視(mic→gate→RT→renderer→worklet)
   private flowMonitor = new FlowMonitor()
   private flowTimer: ReturnType<typeof setInterval> | null = null
@@ -279,6 +286,11 @@ export class SpeakController {
    * ローカルSTT系(simul/whisper)は16kを使う。
    */
   pushAudio(frame16: ArrayBuffer, frame24: ArrayBuffer): void {
+    // S8-17: live起動窓の音声はためておき、準備完了時に追い付き投入する(上限10秒)
+    if (this.liveStarting && this.state.phase !== 'live') {
+      if (this.preLiveBuf.length < 200) this.preLiveBuf.push({ f16: frame16, f24: frame24 })
+      return
+    }
     if (this.state.phase !== 'recording' && this.state.phase !== 'live') return
     this.flowMicFramesIn += 1
     // S14-2(v2): 有声フレーム数(gate-blocked誤検知の防止。無音保留は堰き止めではない)
@@ -302,6 +314,11 @@ export class SpeakController {
   /** S8-10/S16: Listen連動の同時通訳セッションを開始する(engineOverrideはE2E/デバッグ用)。 */
   async startLive(engineOverride?: LiveEngineKind): Promise<void> {
     if (this.phaseNow() === 'live') return
+    // S8-17: この瞬間から発話をためる(起動窓の1文目取りこぼし防止)。
+    // すべてのreturn経路でfinally(関数末尾)がフラグを畳む
+    this.liveStarting = true
+    this.preLiveBuf = []
+    try {
     // S8-10(v3): 会話中の任意タイミングでONできる。逐次通訳の実行中は中断(barge-in)して切り替える
     if (this.phaseNow() !== 'idle') this.cancel()
     const generation = ++this.liveStartGeneration
@@ -335,14 +352,24 @@ export class SpeakController {
     try {
       this.live.createSession()
       this.setState({ phase: 'live', text: '' })
+      // S8-17: 起動窓にためた発話を先頭から追い付き投入する(セッションのopen前キューが
+      // さらに下流で吸収するため、ここは順序どおり流すだけでよい)
+      const buffered = this.preLiveBuf
+      this.preLiveBuf = []
+      this.liveStarting = false
+      for (const b of buffered) this.pushAudio(b.f16, b.f24)
       this.live.startContextRefresh()
       // 開始が無通知だと「押しても何も起きない」ように見える(実地フィードバック)ため明示する
-      this.onMessage?.('🌐 同時通訳ON: 原声+AI訳を相手へ送出します')
+      this.onMessage?.('🌐 同時通訳ON: AI訳を相手へ送出します')
       if (interpreterRouteReady) this.armVirtualMicHealthCheck()
     } catch (err) {
       this.onMessage?.(`同時通訳の開始に失敗: ${(err as Error).message}`)
       this.exitInterpreterRoute()
       this.setState({ phase: 'idle' })
+    }
+    } finally {
+      this.liveStarting = false
+      this.preLiveBuf = []
     }
   }
 
