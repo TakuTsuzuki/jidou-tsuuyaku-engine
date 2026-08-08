@@ -11,7 +11,9 @@ import {
   SPEAK_MIX_BOOST,
   SPEAK_REALTIME_PREROLL_MS,
   SPEAK_REALTIME_REPREROLL_MS,
-  SPEAK_REBUFFER_AFTER_MS
+  SPEAK_REBUFFER_AFTER_MS,
+  SPEAK_REPREROLL_ESCALATE_WINDOW_MS,
+  SPEAK_REPREROLL_MAX_MS
 } from '@shared/micRouting'
 import { findBlackhole16 } from './playback'
 
@@ -98,6 +100,10 @@ export class PcmStreamRing {
   activityTransitions = 0
   private inactiveRunSamples = 0
 
+  /** S8-14(v3): 適応再プリロールの状態(workletミラー) */
+  private outputClock = 0
+  private lastRebufferAt = Number.NEGATIVE_INFINITY
+
   constructor(
     readonly capacitySamples: number,
     readonly prerollSamples: number,
@@ -105,7 +111,9 @@ export class PcmStreamRing {
     readonly outputRate = inputRate,
     readonly rePrerollSamples = prerollSamples,
     readonly rebufferAfterSamples = Number.POSITIVE_INFINITY,
-    readonly activityHangoverSamples = Number.POSITIVE_INFINITY
+    readonly activityHangoverSamples = Number.POSITIVE_INFINITY,
+    readonly rePrerollMaxSamples = rePrerollSamples,
+    readonly escalateWindowSamples = Number.POSITIVE_INFINITY
   ) {
     if (!Number.isInteger(capacitySamples) || capacitySamples <= 0) {
       throw new RangeError('capacitySamples must be a positive integer')
@@ -151,6 +159,9 @@ export class PcmStreamRing {
       throw new RangeError('frameCount must be a non-negative integer')
     }
     const output = new Float32Array(frameCount)
+    // S8-14(v3): 出力クロックはプリロール待機中も進める(worklet本体のprocess()と同じ。
+    // 進めないと「静かな期間」の判定が止まり、escalateの減衰が効かない)
+    this.outputClock += frameCount
     if (!this.hasStarted) {
       if (this.size < this.currentPreroll) return output
       this.hasStarted = true
@@ -173,13 +184,28 @@ export class PcmStreamRing {
       this.emptyRunSamples += frameCount - readable
       if (this.emptyRunSamples >= this.rebufferAfterSamples) {
         this.hasStarted = false
-        this.currentPreroll = this.rePrerollSamples
+        // S8-14(v3): 枯渇がescalate窓内に連続したら安全マージンを2倍(上限あり)、
+        // 静穏後は基本値へ(文間=速い再開、ジッタ区間=厚いバッファ)
+        if (this.outputClock - this.lastRebufferAt <= this.escalateWindowSamples) {
+          this.currentPreroll = Math.min(
+            this.rePrerollMaxSamples,
+            Math.max(this.rePrerollSamples, this.currentPreroll * 2)
+          )
+        } else {
+          this.currentPreroll = this.rePrerollSamples
+        }
+        this.lastRebufferAt = this.outputClock
         this.rebuffers += 1
         this.emptyRunSamples = 0
       }
     }
     this.observeActivity(readable, frameCount)
     return output
+  }
+
+  /** テスト観測用: 現在待機中のプリロール量(S8-14 v3の適応検証) */
+  get currentPrerollSamples(): number {
+    return this.currentPreroll
   }
 
   /** worklet observeActivityのミラー(S15-3): 実出力→ON、hangover超の無出力→OFF */
@@ -341,7 +367,10 @@ async function createPlayer(): Promise<StreamPlayer> {
         prerollSamples: Math.round((outputRate * SPEAK_REALTIME_PREROLL_MS) / 1000),
         rePrerollSamples: Math.round((outputRate * SPEAK_REALTIME_REPREROLL_MS) / 1000),
         rebufferAfterSamples: Math.round((outputRate * SPEAK_REBUFFER_AFTER_MS) / 1000),
-        activityHangoverSamples: Math.round((outputRate * SPEAK_DUCK_HANGOVER_MS) / 1000)
+        activityHangoverSamples: Math.round((outputRate * SPEAK_DUCK_HANGOVER_MS) / 1000),
+        // S8-14(v3): 適応再プリロール
+        rePrerollMaxSamples: Math.round((outputRate * SPEAK_REPREROLL_MAX_MS) / 1000),
+        escalateWindowSamples: Math.round((outputRate * SPEAK_REPREROLL_ESCALATE_WINDOW_MS) / 1000)
       }
     })
     const aiGain = context.createGain()

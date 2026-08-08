@@ -354,3 +354,44 @@ describePos('S15-1/S15-3: 再生位置報告とアクティビティ(worklet規�
     expectPos(ring.activityTransitions).toBe(1) // ON→(維持)→ONのまま
   })
 })
+
+// S8-14(v3): 適応再プリロール(枯渇の連続で拡大、静穏で基本値へ)
+import { PcmStreamRing as RingV3 } from '../src/renderer/src/audio/speakStream'
+import { describe as dV3, expect as eV3, it as iV3 } from 'vitest'
+
+dV3('S8-14(v3): 適応再プリロール', () => {
+  // capacity 10000, preroll 100, rate同一, rePreroll 100, rebufferAfter 50,
+  // hangoverなし, rePrerollMax 400, escalateWindow 2000サンプル
+  const make = (): RingV3 =>
+    new RingV3(10000, 100, 24000, 24000, 100, 50, Number.POSITIVE_INFINITY, 400, 2000)
+
+  const drainOnce = (ring: RingV3): void => {
+    // 拡大後のプリロール(最大400)でも必ず再生開始できる量を積む
+    ring.push(new Float32Array(500).fill(0.5))
+    while (ring.bufferedSamples > 0) ring.pull(60)
+    ring.pull(60) // 枯渇50サンプル超→rebuffer
+  }
+
+  iV3('枯渇がescalate窓内に連続すると再プリロールが2倍ずつ拡大し上限で止まる', () => {
+    const ring = make()
+    drainOnce(ring) // 1回目: 次回prerollは基本100(前回枯渇なし)
+    eV3(ring.currentPrerollSamples).toBe(100)
+    drainOnce(ring) // 2回目: 窓内連続→200
+    eV3(ring.currentPrerollSamples).toBe(200)
+    drainOnce(ring) // 3回目: →400(上限)
+    eV3(ring.currentPrerollSamples).toBe(400)
+    drainOnce(ring) // 4回目: 上限で頭打ち
+    eV3(ring.currentPrerollSamples).toBe(400)
+  })
+
+  iV3('静かな期間(escalate窓超)を挟むと基本値へ戻る(文間の速い再開)', () => {
+    const ring = make()
+    drainOnce(ring)
+    drainOnce(ring)
+    eV3(ring.currentPrerollSamples).toBe(200)
+    // 2000サンプル超のパディング再生(音なし=文間)を経過させる
+    for (let i = 0; i < 40; i++) ring.pull(60)
+    drainOnce(ring)
+    eV3(ring.currentPrerollSamples).toBe(100) // 基本値へリセット
+  })
+})

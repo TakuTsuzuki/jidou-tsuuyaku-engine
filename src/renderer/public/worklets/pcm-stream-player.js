@@ -15,6 +15,14 @@ class PcmStreamPlayerProcessor extends AudioWorkletProcessor {
       Math.max(0, Math.trunc(config.rePrerollSamples ?? this.preroll))
     )
     this.rebufferAfter = Math.max(1, Math.trunc(config.rebufferAfterSamples ?? sampleRate * 0.25))
+    // S8-14(v3): 適応再プリロール(枯渇がescalate窓内に連続→2倍、静穏→基本値へ)
+    this.rePrerollMax = Math.max(
+      this.rePreroll,
+      Math.trunc(config.rePrerollMaxSamples ?? this.rePreroll)
+    )
+    this.escalateWindow = Math.max(1, Math.trunc(config.escalateWindowSamples ?? sampleRate * 5))
+    this.outputClock = 0
+    this.lastRebufferAt = -Infinity
     this.ring = new Float32Array(this.capacity)
     this.readIndex = 0
     this.writeIndex = 0
@@ -138,7 +146,14 @@ class PcmStreamPlayerProcessor extends AudioWorkletProcessor {
           this.emptyRun += output.length - readable
           if (this.emptyRun >= this.rebufferAfter) {
             this.started = false
-            this.currentPreroll = this.rePreroll
+            // S8-14(v3): 前回の枯渇からescalate窓内なら安全マージンを2倍(上限あり)、
+            // 十分静かだったら基本値へ戻す(文間=速い再開、ジッタ区間=厚いバッファ)
+            if (this.outputClock - this.lastRebufferAt <= this.escalateWindow) {
+              this.currentPreroll = Math.min(this.rePrerollMax, Math.max(this.rePreroll, this.currentPreroll * 2))
+            } else {
+              this.currentPreroll = this.rePreroll
+            }
+            this.lastRebufferAt = this.outputClock
             this.rebuffers += 1
             this.emptyRun = 0
             this.port.postMessage({ type: 'stats', underruns: this.underruns, rebuffers: this.rebuffers })
@@ -146,6 +161,7 @@ class PcmStreamPlayerProcessor extends AudioWorkletProcessor {
         }
       }
     }
+    this.outputClock += output.length
     this.observeActivity(readable, output.length)
     this.sincePositionPost += output.length
     if (this.sincePositionPost >= this.positionInterval) {

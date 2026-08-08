@@ -6,12 +6,16 @@ export const FORCE_RESUME_AFTER_MS = 30_000
 /** S8-4改: main設定とrenderer再生処理が共有する初回プリロール(実地判断で1〜2秒帯。短いと到着ジッタで途切れる)。 */
 export const SPEAK_REALTIME_PREROLL_MS = 1500
 /**
- * S8-4改3/S8-14(v2): フレーズ間でリングが空になったら再プリロールする(バースト到着のジッタ吸収)。
- * v2: 1200→400ms。実測(2026-08-08 WAV解析)でrealtime APIは文間に1〜2秒の無音を挟むため、
- * フレーズ終端ごとの1.2秒再プリロールがギャップを最大2倍へ増幅し「文ごとにブツッ」の一因だった。
- * ジッタ実測はunderruns 0〜2で、吸収には400msで十分
+ * S8-14(v3): 適応再プリロール。realtime APIは翻訳音声をほぼ等倍速で送るため、
+ * リングは常に「到着≈消費」のギリギリ運転になりジッタが即枯渇になる。
+ * 固定値は「文間の増幅(大きい値)」と「文中の穴(小さい値)」のトレードオフに
+ * なるため(v2の400ms固定は文中0.3〜0.8sの穴を23個/86s発生させた=実測)、
+ * 基本400msから、枯渇がescalate窓内に連続するたび2倍(上限1600ms)へ拡大し、
+ * 静かな期間が続けば基本値へ戻す
  */
 export const SPEAK_REALTIME_REPREROLL_MS = 400
+export const SPEAK_REPREROLL_MAX_MS = 1600
+export const SPEAK_REPREROLL_ESCALATE_WINDOW_MS = 5_000
 /** S8-4改3: この長さの連続無音出力で「フレーズ終端」とみなし再プリロールへ入る。 */
 export const SPEAK_REBUFFER_AFTER_MS = 250
 /** S8-7: rendererとmain configが共有する同時通訳ミックス設定。 */
