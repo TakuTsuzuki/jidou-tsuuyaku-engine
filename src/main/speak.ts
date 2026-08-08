@@ -352,12 +352,27 @@ export class SpeakController {
     try {
       this.live.createSession()
       this.setState({ phase: 'live', text: '' })
-      // S8-17: 起動窓にためた発話を先頭から追い付き投入する(セッションのopen前キューが
-      // さらに下流で吸収するため、ここは順序どおり流すだけでよい)
-      const buffered = this.preLiveBuf
+      // S8-17(v2): 起動窓にためた発話の追い付き投入。
+      // v1の一括バーストはサーバに受信バックログを作り、序盤の訳が細切れ・不安定になる
+      // 実地症状(「立ち上げ直後が不安定、時間が経つとマシ」)の原因だったため、
+      // (a)最新3秒(60フレーム)までに制限 (b)2倍速ペース(25ms間隔)で投入する。
+      // 3秒あれば「トグル直後の1文目」はカバーでき、追い付きは最大1.5秒で完了する
+      const buffered = this.preLiveBuf.slice(-60)
       this.preLiveBuf = []
       this.liveStarting = false
-      for (const b of buffered) this.pushAudio(b.f16, b.f24)
+      const generationAtFlush = this.liveStartGeneration
+      void (async () => {
+        for (const b of buffered) {
+          if (
+            this.liveStartGeneration !== generationAtFlush ||
+            this.phaseNow() !== 'live'
+          ) {
+            return
+          }
+          this.pushAudio(b.f16, b.f24)
+          await new Promise((r) => setTimeout(r, 25))
+        }
+      })()
       this.live.startContextRefresh()
       // 開始が無通知だと「押しても何も起きない」ように見える(実地フィードバック)ため明示する
       this.onMessage?.('🌐 同時通訳ON: AI訳を相手へ送出します')
