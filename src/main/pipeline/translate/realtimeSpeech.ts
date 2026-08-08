@@ -32,7 +32,12 @@ export function buildSessionUpdate(targetLang: Lang, _context?: string): object 
   return {
     type: 'session.update',
     session: {
-      audio: { output: { language: targetLang } }
+      audio: {
+        // S17-4: transcript配信の明示有効化(公式レシピ)。S-T(書き言葉エージェント)の
+        // 生命線。未指定だとサーバがtranscriptを送らないセッションがある(実測)
+        input: { transcription: { model: 'gpt-realtime-whisper' } },
+        output: { language: targetLang }
+      }
     }
   }
 }

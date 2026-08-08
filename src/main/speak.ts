@@ -325,12 +325,19 @@ export class SpeakController {
     }
 
     // S17-2: BH16へ既定入力を切り替える前に、直接取込する実マイク名を固定する。
+    // 既定入力がBH16に残留している場合(前回セッションのクラッシュ等)は、
+    // S7-14と同じ思想で実在する実マイクへフォールバックする(固着でliveを不能にしない)
     let deviceName: string
     try {
       const status = await audioStatus()
-      const device = status.devices.find((candidate) => candidate.uid === status.defaultInput)
+      let device = status.devices.find((candidate) => candidate.uid === status.defaultInput)
       if (!device || device.inputs <= 0 || /blackhole/i.test(device.name)) {
-        this.onMessage?.('同時通訳の実マイクを解決できません')
+        device = status.devices.find(
+          (candidate) => candidate.inputs > 0 && !/blackhole/i.test(candidate.name)
+        )
+      }
+      if (!device) {
+        this.onMessage?.('同時通訳の実マイクを解決できません(実マイクが見つかりません)')
         return
       }
       deviceName = device.name

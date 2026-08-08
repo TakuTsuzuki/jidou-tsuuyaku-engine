@@ -40,7 +40,7 @@ let lastEventAt = Date.now()
 ws.on('open', () => {
   console.log('[probe] open. session.update →', target)
   ws.send(
-    JSON.stringify({ type: 'session.update', session: { audio: { output: { language: target } }, ...(process.argv[3] === 'ctx' ? { instructions: 'あなたは同時通訳者です。以下の会議文脈を踏まえ、代名詞・省略・専門用語を正しく解決して訳してください。\n\n議題: 予算レビュー' } : {}) } })
+    JSON.stringify({ type: 'session.update', session: { audio: { input: process.argv[3] === 'tr' ? { transcription: { model: 'gpt-realtime-whisper' } } : undefined, output: { language: target } }, ...(process.argv[3] === 'ctx' ? { instructions: 'あなたは同時通訳者です。以下の会議文脈を踏まえ、代名詞・省略・専門用語を正しく解決して訳してください。\n\n議題: 予算レビュー' } : {}) } })
   )
   const up = resample16to24(pcm)
   // 50ms(=1200サンプル@24k)ずつ送る

@@ -83,6 +83,13 @@ private func deviceByName(_ substring: String) throws -> (id: AudioDeviceID, nam
     throw FeedError("device not found: \(substring)")
 }
 
+private func outputStreamCount(_ device: AudioDeviceID) -> Int {
+    var property = address(kAudioDevicePropertyStreams, kAudioObjectPropertyScopeOutput)
+    var size: UInt32 = 0
+    guard AudioObjectGetPropertyDataSize(device, &property, 0, nil, &size) == noErr else { return 0 }
+    return Int(size) / MemoryLayout<AudioStreamID>.size
+}
+
 private func nominalSampleRate(_ device: AudioDeviceID) throws -> Float64 {
     var property = address(kAudioDevicePropertyNominalSampleRate)
     var rate = Float64(0)
@@ -252,8 +259,23 @@ private func run() throws {
         ),
         "AudioUnitSetProperty(enable input)"
     )
-    // 出力側IOの明示無効化は行わない: 動作実績のあるaudio-monitor.swiftと同一構成に保つ
-    // (この環境ではdisableすると入力コールバックが一度も発火しない実測)
+    // 出力ストリームを持たないデバイス(内蔵マイク等)は出力IOを無効化しないと
+    // CurrentDevice設定が-10851で失敗する。出力持ち(BH16/ヘッドセット)は
+    // 無効化するとこの環境で入力コールバックが発火しない実測のため有効のままにする
+    if outputStreamCount(device.id) == 0 {
+        var zero: UInt32 = 0
+        try check(
+            AudioUnitSetProperty(
+                audioUnit,
+                kAudioOutputUnitProperty_EnableIO,
+                kAudioUnitScope_Output,
+                0,
+                &zero,
+                UInt32(MemoryLayout<UInt32>.size)
+            ),
+            "AudioUnitSetProperty(disable output)"
+        )
+    }
 
     var deviceID = device.id
     try check(
