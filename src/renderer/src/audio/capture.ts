@@ -31,6 +31,8 @@ export interface CaptureHandle {
   stream: MediaStream
   /** このストリームを開いたときのボイス処理設定(live遷移時の再オープン判定に使う) */
   voiceProcessing: boolean
+  /** S7-10(v4): 実際に適用した制約キー(ec/ns/agc)。再オープン判定はこちらが正 */
+  processingKey: string
   stop(): void
 }
 
@@ -44,9 +46,16 @@ export async function startCapture(
      * 原音キャプチャが必要な用途では既定OFFのままにする
      */
     voiceProcessing?: boolean
+    /**
+     * S7-10(v4): live用の分離制約。echoCancellation=falseでVPIO(=macOSの再生ダッキング)を
+     * 回避しつつ、noiseSuppression/autoGainControlはソフトウェア実装を有効にする
+     * (2026-08-08 実地: 全部OFFは環境ノイズがゲートを超えAPIへ流れ幻覚翻訳を誘発した)
+     */
+    constraints?: { echoCancellation: boolean; noiseSuppression: boolean; autoGainControl: boolean }
   }
 ): Promise<CaptureHandle> {
   const vp = opts?.voiceProcessing ?? false
+  const c = opts?.constraints ?? { echoCancellation: vp, noiseSuppression: vp, autoGainControl: vp }
   const ctx = new AudioContext({ sampleRate: 16000 })
   // S7-13: 絶対パス指定はパッケージ版(file://読み込み)でFSルートを指して404になり、
   // キャプチャが無言で始まらない(devのviteサーバでは露見しない)。ページ相対で解決する
@@ -56,15 +65,15 @@ export async function startCapture(
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: {
       ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
-      echoCancellation: vp,
-      noiseSuppression: vp,
-      autoGainControl: vp
+      echoCancellation: c.echoCancellation,
+      noiseSuppression: c.noiseSuppression,
+      autoGainControl: c.autoGainControl
     }
   })
   const source = ctx.createMediaStreamSource(stream)
   const node = new AudioWorkletNode(ctx, 'pcm16-capture')
   node.port.onmessage = (e: MessageEvent<ArrayBuffer>) => onFrame(e.data)
-  if (vp) {
+  if (c.autoGainControl) {
     source.connect(node)
   } else {
     // S7-10: VPIO(AGC込み)を切った素のストリームはBT系マイクで約-40dBしかなく、
@@ -77,6 +86,7 @@ export async function startCapture(
   return {
     stream,
     voiceProcessing: vp,
+    processingKey: `ec:${c.echoCancellation}/ns:${c.noiseSuppression}/agc:${c.autoGainControl}`,
     stop() {
       node.port.onmessage = null
       source.disconnect()

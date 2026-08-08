@@ -192,7 +192,7 @@ export class ConsecutiveInterpreter {
     this.rtMarkerSeq = 0
     this.rtAudioBytesAtStart = this.deps.rtAudioBytesNow()
     this.deps.noteRtEvent()
-    const rtOpts = { context: this.deps.buildContext() }
+    const rtOpts = { context: this.deps.buildContext() } // S8-15: translationsはvoice非対応(simulのみ固定可)
     let session: RealtimeTranslateSession
     session = new RealtimeTranslateSession(process.env.OPENAI_API_KEY ?? '', this.deps.targetLang(), {
       onEvent: (ev) => {

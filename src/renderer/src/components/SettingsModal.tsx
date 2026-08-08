@@ -209,6 +209,22 @@ export function SettingsModal({
         </label>
         <label className="settings-row">
           <span>
+            通訳AIの声
+            <small>S8-15: simulエンジンのTTS話者。標準(realtime)エンジンはAPI制約により声を固定できません(文ごとに変わる)</small>
+          </span>
+          <select
+            value={s.interpreterVoice}
+            onChange={(e) => set('interpreterVoice', e.target.value)}
+          >
+            {['alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse'].map((v) => (
+              <option key={v} value={v}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="settings-row">
+          <span>
             録音キー(長押し/2回タップ)
             <small>
               要「入力監視」権限。⌥Spaceトグルは権限なしで常に使えます{' '}

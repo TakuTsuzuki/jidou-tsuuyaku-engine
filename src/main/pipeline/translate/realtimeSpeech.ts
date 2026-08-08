@@ -23,6 +23,10 @@ export function chooseSpeakLane(hasOpenAiKey: boolean): 'realtime' | 'local' {
  * レーン(LLM)のみで行う。contextパラメータは互換のため受けるが使用しない
  */
 export function buildSessionUpdate(targetLang: Lang, _context?: string): object {
+  // S8-15: translationsエンドポイントはvoiceを一切受け付けない(2026-08-08 実APIプローブ:
+  // session.voice / session.audio.output.voice / session.output_audio.voice の3形状すべて
+  // unknown_parameterで拒否=S8-6v2と同じ「update全体無効化」を誘発する)。
+  // 声の固定はsimulエンジン(自前TTS)でのみ可能。ここには絶対にvoiceを足さないこと
   return {
     type: 'session.update',
     session: {

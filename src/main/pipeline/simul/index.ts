@@ -109,7 +109,7 @@ export function createLiveInterpreter(
       translate: llmTranslateFn(deps.llm),
       tts,
       // config.speak.simul.tts.voiceはOpenAI voice名。CartesiaはvoiceId(config.cartesia.voiceId)を使う
-      ttsVoice: tts.name === 'cartesia' ? undefined : simul.tts.voice
+      ttsVoice: tts.name === 'cartesia' ? undefined : (opts.voice ?? simul.tts.voice)
     },
     { commit: simul.commit, translate: simul.translate, tts: simul.tts },
     opts,

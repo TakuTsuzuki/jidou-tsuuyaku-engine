@@ -30,4 +30,6 @@ export interface LiveInterpreterCallbacks {
 export interface LiveInterpreterOptions {
   targetLang: Lang
   context: string
+  /** S8-15: 出力音声の話者(simul=TTS voice / realtimeアダプタ=session voice) */
+  voice?: string
 }

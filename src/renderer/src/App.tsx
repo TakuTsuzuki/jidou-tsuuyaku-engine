@@ -270,7 +270,14 @@ export function App(): React.JSX.Element {
     // S1-11の適応VAD+キャプチャ側boostで解消済みのため再適用する。逐次・idleは従来どおり有効
     // (S7-6のエコキャンはスピーカー利用時の回り込み対策。live+スピーカーはR19どおりヘッドホン推奨)
     const wantVp = speakState.phase !== 'live'
-    if (active && micCapture.current && micCapture.current.voiceProcessing !== wantVp) {
+    // S7-10(v4): live中はVPIO(=echoCancellation)のみOFFにしてmacOSの再生ダッキングを回避し、
+    // ノイズ抑制/AGCはソフトウェア実装を維持する(全OFFは環境ノイズがゲートを超えて
+    // APIへ流れ続け幻覚翻訳を誘発した=実地 2026-08-08)
+    const wantConstraints = wantVp
+      ? { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+      : { echoCancellation: false, noiseSuppression: true, autoGainControl: true }
+    const wantKey = `ec:${wantConstraints.echoCancellation}/ns:${wantConstraints.noiseSuppression}/agc:${wantConstraints.autoGainControl}`
+    if (active && micCapture.current && micCapture.current.processingKey !== wantKey) {
       micGeneration.current += 1
       micCapture.current.stop()
       micCapture.current = null
@@ -325,7 +332,8 @@ export function App(): React.JSX.Element {
           }
         },
         {
-          voiceProcessing: wantVp // S7-6/S7-10
+          voiceProcessing: wantVp, // S7-6/S7-10
+          constraints: wantConstraints // S7-10(v4)
         }
       )
         .then((h) => {

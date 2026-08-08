@@ -151,7 +151,7 @@ export class LiveInterpreter {
     session = createLiveInterpreter(
       'simul',
       { llm: this.llm },
-      { targetLang: this.deps.targetLang(), context: this.lastContext },
+      { targetLang: this.deps.targetLang(), context: this.lastContext, voice: loadSettings().interpreterVoice },
       {
         onEvent: (ev) => {
           if (this.simul !== session || this.deps.phaseNow() !== 'live') return
@@ -205,6 +205,8 @@ export class LiveInterpreter {
 
   private createRealtimeSession(): void {
     this.lastContext = this.deps.buildContext()
+    // S8-15: translationsエンドポイントはvoice非対応(実APIプローブで3形状拒否を確認)。
+    // realtimeレーンの声の不統一はAPI制約。声の固定はsimulエンジンでのみ可能
     const rtOpts = { context: this.lastContext }
     let session: RealtimeTranslateSession
     session = new RealtimeTranslateSession(process.env.OPENAI_API_KEY ?? '', this.deps.targetLang(), {

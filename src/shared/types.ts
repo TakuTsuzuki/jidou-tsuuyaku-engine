@@ -81,6 +81,8 @@ export interface UserSettings {
   cartesiaApiKey: string
   /** auto: キーがあればopenai、なければsay(ローカル) */
   ttsProvider: 'auto' | 'openai' | 'say'
+  /** S8-15: 通訳AI音声の話者(realtime/simul共通)。未指定だと応答ごとに声が変わる */
+  interpreterVoice: string
   /** 録音操作の登録キー(要 入力監視権限)。⌥Spaceトグルは常に併用可 */
   pttKey: PttKey
   /** R19: ミックス音量(0〜1)。original=自分の生声、translated=翻訳AI音声 */
@@ -103,6 +105,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   openaiApiKey: '',
   cartesiaApiKey: '',
   ttsProvider: 'auto',
+  interpreterVoice: 'alloy',
   pttKey: 'fn',
   mixOriginalGain: 0.25,
   mixTranslatedGain: 1,
