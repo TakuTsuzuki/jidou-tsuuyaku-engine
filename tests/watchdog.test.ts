@@ -51,6 +51,14 @@ describe('R10: Listen pause safety', () => {
     expect(shouldForceResume(0, 31_000, forceResumeLimitMs('recording'))).toBe(false)
     expect(shouldForceResume(0, forceResumeLimitMs('recording'), forceResumeLimitMs('recording'))).toBe(true)
   })
+
+  it('S17-8: live中のme取込停止は設計上の常態なので強制復帰しない(何時間でも)', () => {
+    // v9: live中はme記録=S-Tのtranscript購読、既定入力はBH16(ミックス)。
+    // ここで強制復帰するとme-whisperがBH16のAI訳音声を書き起こしログを汚染する
+    expect(forceResumeLimitMs('live')).toBe(Number.POSITIVE_INFINITY)
+    expect(shouldForceResume(0, 3_600_000, forceResumeLimitMs('live'))).toBe(false)
+    expect(shouldForceResume(0, Number.MAX_SAFE_INTEGER, forceResumeLimitMs('live'))).toBe(false)
+  })
 })
 
 describe('R11-2: Virtual mic route health', () => {
