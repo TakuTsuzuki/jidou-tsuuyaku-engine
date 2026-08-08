@@ -406,7 +406,12 @@ export class SpeakController {
   private buildInterpreterContext(): string {
     let profile = ''
     try {
-      profile = profilePromptSection(loadProfile(app.getPath('userData')), config.profile.promptMaxTokens)
+      // S2-11: 用語集はターゲット言語と両立する訳語のみ注入(zh汚染がja/en通訳を汚さない)
+      profile = profilePromptSection(
+        loadProfile(app.getPath('userData')),
+        config.profile.promptMaxTokens,
+        this.targetLang()
+      )
     } catch {
       // プロファイル無し/破損は文脈なしで続行
     }

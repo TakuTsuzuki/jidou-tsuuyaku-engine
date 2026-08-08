@@ -209,8 +209,19 @@ export class ListenPipeline {
 
   private langs: ListenOptions = { meetingLang: 'auto', myLang: 'ja' }
 
-  /** R13: 過去会議から蒸留したプロファイルの注入断片(Listen開始時にロード) */
-  private profileSection = ''
+  /** R13: 過去会議から蒸留したプロファイル(Listen開始時にロード)。S2-11でターゲット別に注入 */
+  private loadedProfile: ReturnType<typeof loadProfile> | null = null
+  private profileSectionByLang = new Map<Lang, string>()
+
+  private profileSectionFor(target: Lang): string {
+    const cached = this.profileSectionByLang.get(target)
+    if (cached !== undefined) return cached
+    const section = this.loadedProfile
+      ? profilePromptSection(this.loadedProfile, config.profile.promptMaxTokens, target)
+      : ''
+    this.profileSectionByLang.set(target, section)
+    return section
+  }
 
   async start(opts?: ListenOptions): Promise<AppStatus> {
     if (opts) this.langs = opts
@@ -240,13 +251,11 @@ export class ListenPipeline {
     // remote音声クロックは最初のSTTイベントで壁時計へアンカーする。
     this.startedWallMs = Date.now()
     try {
-      this.profileSection = profilePromptSection(
-        loadProfile(app.getPath('userData')),
-        config.profile.promptMaxTokens
-      )
+      this.loadedProfile = loadProfile(app.getPath('userData'))
     } catch {
-      this.profileSection = ''
+      this.loadedProfile = null
     }
+    this.profileSectionByLang.clear()
     try {
       const providerName = await this.startRemoteSession()
       this.sendStatus({
@@ -758,12 +767,12 @@ export class ListenPipeline {
     if (targets.length === 0) return
 
     const acc: Partial<Record<Lang, string>> = {}
-    // R12/R13: 当会議のローリング文脈+過去会議の蒸留プロファイルを翻訳文脈に使う
-    const context = [this.profileSection, this.store.promptContext()]
-      .filter(Boolean)
-      .join('\n\n')
+    // R12/R13: 当会議のローリング文脈+過去会議の蒸留プロファイルを翻訳文脈に使う。
+    // S2-11: プロファイル用語集はターゲット言語と両立する訳語に絞って注入する
+    const rolling = this.store.promptContext()
     await Promise.all(
       targets.map(async (target) => {
+        const context = [this.profileSectionFor(target), rolling].filter(Boolean).join('\n\n')
         try {
           if (process.env.JIDO_E2E === '1') console.log(`[dbg] translate start ${seg.id}->${target}`)
           let text = ''

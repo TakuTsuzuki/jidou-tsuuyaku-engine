@@ -250,3 +250,48 @@ describe('R13/R14 distillProfile', () => {
     await expect(distillProfile(fakeLlm(malformed), 'minutes', prev)).resolves.toBe(prev)
   })
 })
+
+describe('S2-11: 用語集のターゲット言語フィルタ(R23)', () => {
+  const polluted = profile({
+    glossary: [
+      { term: '逐次通訳', translation: '交替传译' }, // zh(簡体字専用字)
+      { term: '同時翻訳', translation: '同声传译' },
+      { term: '仮想デバイス', translation: '虚拟设备' },
+      { term: 'Google Meet', translation: 'Google Meet' }, // latin=全ターゲット共通
+      { term: 'NKマーカー', translation: 'NK markers' }, // en
+      { term: '発話ログ', translation: '発話記録' } // ja(かな無しでも簡体字なし=保持)
+    ]
+  })
+
+  it('ja向けには簡体字専用字を含むzh訳語を除外する(序盤の中国語化=実地2026-08-08の根治)', () => {
+    const section = profilePromptSection(polluted, 2_000, 'ja')
+    expect(section).not.toContain('交替传译')
+    expect(section).not.toContain('虚拟设备')
+    expect(section).toContain('Google Meet')
+    expect(section).toContain('発話記録')
+  })
+
+  it('zh向けにはzh訳語を保持し、かなを含む訳語を除外する', () => {
+    const withKana = profile({
+      glossary: [
+        { term: 'budget', translation: '予算のレビュー' },
+        { term: '逐次通訳', translation: '交替传译' }
+      ]
+    })
+    const section = profilePromptSection(withKana, 2_000, 'zh')
+    expect(section).toContain('交替传译')
+    expect(section).not.toContain('予算のレビュー')
+  })
+
+  it('en向けにはかな・漢字を含む訳語を除外しlatin訳語だけ残す', () => {
+    const section = profilePromptSection(polluted, 2_000, 'en')
+    expect(section).toContain('NK markers')
+    expect(section).not.toContain('交替传译')
+    expect(section).not.toContain('発話記録')
+  })
+
+  it('ターゲット未指定(従来呼び出し)はフィルタしない', () => {
+    const section = profilePromptSection(polluted, 2_000)
+    expect(section).toContain('交替传译')
+  })
+})
