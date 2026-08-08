@@ -241,7 +241,7 @@ EpiAgent `TranslationRouter` / `StreamingResampler` の音声送信経路を忠�
 
 | ID | 仕様 | 検証 |
 |---|---|---|
-| S19-1 | **調停ルール**: 相手ch候補はAI送出タイムライン(+tailマージン、config)内かつ直近spokenへのn-gram containment≥閾値でdrop(回り込み)。me候補(S-T/me-whisper)は相手発話アクティブ窓内かつ採択済み相手テキスト(原文・訳)へのcontainment≥閾値でdrop(マイク混入)。時間窓外はテキスト類似でもdropしない。n-gramはラテン=単語・CJK=文字バイグラム併用、containment=|候補∩履歴|/|候補|(短い断片エコーを検出)。実地再現ケース("Taku Tsudzuki"→"Taku Suzuki"断片)と非既定ペアをテストに含める | `logArbiter.test.ts` |
+| S19-1 | **調停ルール**: 相手ch候補はAI送出タイムライン(+tailマージン、config)内かつ直近spokenへのn-gram containment≥閾値でdrop(回り込み)。me候補(S-T/me-whisper)は相手発話アクティブ窓内かつ採択済み相手**原文のみ**へのcontainment≥閾値でdrop(マイク混入)。v2: 訳文は音声として再生されない(受信側はテキストのみ=R19)ため照合対象から除外する。含めると同話題同言語のme発言が語彙重なりで誤爆する(E2E V8で実証、containment0.61)。時間窓外はテキスト類似でもdropしない。n-gramはラテン=単語・CJK=文字バイグラム併用、containment=|候補∩履歴|/|候補|(短い断片エコーを検出)。実地再現ケース("Taku Tsudzuki"→"Taku Suzuki"断片)と非既定ペアをテストに含める | `logArbiter.test.ts` |
 | S19-2 | **AI送出タイムライン**: mainの実送出点でSPEAK_AUDIO_CHUNKを壁時計区間`[first, last]`として記録し、2秒以内の連続チャンクを結合。判定時に`end+aiOutTailMs`まで有効とする。一括TTS_AUDIOは`[送出時,送出時+WAV尺]`を記録し、live/逐次speaking両方をカバーする | `speakSession.test.ts`+`speakRecovery.test.ts` |
 | S19-3 | **時刻の統一**: 表示時刻をListen開始からの壁時計経過へ統一。相手whisperの音声クロックは各STTセッションの最初のイベント受信時に壁時計へアンカーして換算(表示順逆転の解消)。me側はS17-9の壁時計を継続 | `listenThread.test.ts`+実機 |
 | S19-4 | **書き込み一元化**: onSttEvent(final)とaddSpeakTranscriptはアービタの採否を経てのみstore/IPCへ書く。dropされた候補のpartialはTRANSCRIPT_REMOVEで消す。音声経路には触れない | `listenThread.test.ts`+`test:e2e` |

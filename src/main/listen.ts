@@ -87,8 +87,6 @@ export class ListenPipeline {
   private lastFinalByTrack = new Map<'remote' | 'me', TranscriptSegment>()
   private latestFinalSegments = new Map<string, TranscriptSegment>()
   private translationJobs = new Map<string, SegmentTranslationJob>()
-  /** S19-1: remote訳文にも原文finalの受理時刻を引き継ぐ。 */
-  private remoteAcceptedAt = new Map<string, number>()
   private sessionSegments = new Map<string, TranscriptSegment>()
   private sessionStamp: string | null = null
   private threadGeneration = 0
@@ -189,7 +187,6 @@ export class ListenPipeline {
     this.latestFinalSegments.clear()
     this.sessionSegments.clear()
     this.lastFinalByTrack.clear()
-    this.remoteAcceptedAt.clear()
     this.arbiter.reset()
     this.speakSegmentStarts.clear()
     this.acceptedSpeakFinalIds.clear()
@@ -220,7 +217,6 @@ export class ListenPipeline {
     if (this.status.listening) return this.status
     this.sessionSegments.clear()
     this.lastFinalByTrack.clear()
-    this.remoteAcceptedAt.clear()
     this.arbiter.reset()
     this.speakSegmentStarts.clear()
     this.acceptedSpeakFinalIds.clear()
@@ -660,7 +656,6 @@ export class ListenPipeline {
     this.store.addSegment(seg)
     this.win()?.webContents.send(IPC.M2R.TRANSCRIPT, seg)
     if (track === 'remote') {
-      this.remoteAcceptedAt.set(seg.id, eventWallMs)
       this.rememberRemoteSegment(seg, eventWallMs)
     }
     this.scheduleTranslation(seg)
@@ -668,11 +663,14 @@ export class ListenPipeline {
     this.scheduleLiveMinutes()
   }
 
+  /**
+   * S19-1(v2): 逆方向ガードの照合対象は相手の**原文のみ**。訳文は音声として
+   * 再生されない(受信側はテキストのみ=R19)ためマイクへ混入し得ず、含めると
+   * 「相手と同じ話題を同じ言語で話しただけ」のme発言が語彙重なりで誤爆する
+   * (E2E V8で実証: 予算/金曜日/レビューの重なりでcontainment 0.61)
+   */
   private rememberRemoteSegment(seg: TranscriptSegment, atMs: number): void {
     this.arbiter.rememberRemote(seg.text, atMs)
-    for (const translated of Object.values(seg.translations ?? {})) {
-      if (translated) this.arbiter.rememberRemote(translated, atMs)
-    }
   }
 
   /** R17: 同一セグメントの翻訳は並列化せず、実行中の更新は最新の1件に畳み込む。 */
@@ -799,12 +797,6 @@ export class ListenPipeline {
       const translated = { ...seg, translations: { ...seg.translations, ...acc } }
       this.store.addSegment(translated)
       this.sessionSegments.set(seg.id, translated)
-      if (translated.speaker !== 'me') {
-        const acceptedAtMs = this.remoteAcceptedAt.get(seg.id) ?? Date.now()
-        for (const text of Object.values(acc)) {
-          if (text) this.arbiter.rememberRemote(text, acceptedAtMs)
-        }
-      }
     }
   }
 

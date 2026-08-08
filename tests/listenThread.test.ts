@@ -192,7 +192,9 @@ describe('S19-3/S19-4: LogArbiter書き込み一元化と壁時計変換', () =>
     expect(pipeline.getStore().finalSegments().some((seg) => seg.id === 'remote-echo')).toBe(false)
   })
 
-  it('採択済みremoteの訳文と一致するS-T finalを除外しpartialも消す', async () => {
+  it('採択済みremote原文と一致するS-T final(マイク混入)を除外しpartialも消す', async () => {
+    // S19-1(v2): 照合対象は相手の原文のみ。訳文は音声再生されない(R19)ため
+    // マイクへ混入し得ず、含めると同話題同言語のme発言が語彙重なりで誤爆する(V8実証)
     vi.useFakeTimers()
     vi.setSystemTime(200_000)
     const send = vi.fn()
@@ -203,7 +205,7 @@ describe('S19-3/S19-4: LogArbiter書き込み一元化と壁時計変換', () =>
 
     listenSessions[0].emit({
       utteranceId: 'remote-source',
-      text: 'hello',
+      text: 'Do you have any pets? What is her name?',
       isFinal: true,
       lang: 'en',
       startMs: 1_000,
@@ -213,19 +215,50 @@ describe('S19-3/S19-4: LogArbiter書き込み一元化と壁時計変換', () =>
     vi.setSystemTime(201_000)
     pipeline.addSpeakTranscript({
       id: 'st-reverse',
-      source: 'ja訳:hello',
-      spoken: 'response',
+      source: 'Do you have any pets',
+      spoken: '',
       isFinal: false
     })
     pipeline.addSpeakTranscript({
       id: 'st-reverse',
-      source: 'ja訳:hello',
-      spoken: 'response',
+      source: 'Do you have any pets',
+      spoken: '',
       isFinal: true
     })
 
     expect(send).toHaveBeenCalledWith(IPC.M2R.TRANSCRIPT_REMOVE, { id: 'st-reverse' })
     expect(pipeline.getStore().finalSegments().some((seg) => seg.id === 'st-reverse')).toBe(false)
+  })
+
+  it('相手の訳文との語彙重なりだけではS-T finalを除外しない(同話題の正当なme発言)', async () => {
+    // E2E V8退行の再現: remote原文の訳(ja)と語彙が重なるja発言は正当。訳文は照合対象外
+    vi.useFakeTimers()
+    vi.setSystemTime(300_000)
+    const send = vi.fn()
+    const win = { webContents: { send } } as unknown as BrowserWindow
+    const pipeline = new ListenPipeline(() => win)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+
+    listenSessions[0].emit({
+      utteranceId: 'remote-budget',
+      text: 'The quarterly budget review is scheduled for next Friday.',
+      isFinal: true,
+      lang: 'en',
+      startMs: 1_000,
+      endMs: 2_000
+    })
+    await flush()
+    vi.setSystemTime(301_000)
+    pipeline.addSpeakTranscript({
+      id: 'st-topic',
+      source: '来週の金曜日に予算のレビューを行います',
+      spoken: 'We will review the budget next Friday.',
+      isFinal: true
+    })
+
+    expect(send).not.toHaveBeenCalledWith(IPC.M2R.TRANSCRIPT_REMOVE, { id: 'st-topic' })
+    expect(pipeline.getStore().finalSegments().some((seg) => seg.id === 'st-topic')).toBe(true)
   })
 
   it('採択済みremote原文と一致するme-whisper finalも同じ調停経路で除外する', async () => {
