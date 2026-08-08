@@ -233,3 +233,15 @@ EpiAgent `TranslationRouter` / `StreamingResampler` の音声送信経路を忠�
 | S18-1 | **liveカラオケ進捗**: liveレーン(realtime/simul両方)は`outputTranscript`デルタ受信ごとに`SPEAK_AUDIO_MARKER`で`{id, text:デルタ, endByteOffset:その時点の累計送出音声バイト数(24k PCM16)}`を送る。rendererはSpeakBarのlive表示を2段にし、下段へ現在文(直近の文境界から)を折り返しつきで全文表示、workletの再生位置(`playedInputBytes`)と各マーカーの`endByteOffset`の比較で送出済み部分をカラオケ式に色分けする。表示窓の決定(`liveKaraokeWindow`: 再生済みの完結文は落とし、現在文+未送出を残す。上限300字)は`@shared`の純関数で行う。live突入・離脱でマーカーはリセット、保持は直近100個に制限 | `playbackPosition.test.ts`(liveKaraokeWindow)+実機 |
 | S18-2 | **発言ログのstick-to-bottom**: 自動追従は「最下部付近(40px以内)にいるとき」のみ行い、上へスクロール中は新着で位置を動かさない。最下部付近判定は`@shared`純関数`isNearBottom(scrollTop, scrollHeight, clientHeight, threshold=40)`。最下部を外れたらログ右下に↓ボタンをオーバーレイ表示し、押下で最下部へ移動して追従再開する | `transcriptView.test.ts`(isNearBottom)+実機 |
 | S18-3 | **表示切替の常時表示**: 発言ログのペインをflexカラム化し、ヘッダ(タイトル+併記/原文/相手/自分)は固定、スクロールは本文(`.segments`)のみに限定する。ヘッダはスクロール量に関わらず常に見える | 実機(目視) |
+
+## S19. 発言ログ調停者(LogArbiter、実地フィードバック 2026-08-08)
+
+設計は docs/DESIGN-LOG-ARBITER-S19.md が正。書き込みエージェント3者(L-相手/L-自分whisper/S-T)の
+直接書き込みを廃し、ルールベース純関数の単一調停者へ一元化する(LLM不使用・トークンコスト0)。
+
+| ID | 仕様 | 検証 |
+|---|---|---|
+| S19-1 | **調停ルール**: 相手ch候補はAI送出タイムライン(+tailマージン、config)内かつ直近spokenへのn-gram containment≥閾値でdrop(回り込み)。me候補(S-T/me-whisper)は相手発話アクティブ窓内かつ採択済み相手テキスト(原文・訳)へのcontainment≥閾値でdrop(マイク混入)。時間窓外はテキスト類似でもdropしない。n-gramはラテン=単語・CJK=文字バイグラム併用、containment=|候補∩履歴|/|候補|(短い断片エコーを検出)。実地再現ケース("Taku Tsudzuki"→"Taku Suzuki"断片)と非既定ペアをテストに含める | `logArbiter.test.ts` |
+| S19-2 | **AI送出タイムライン**: mainがSPEAK_AUDIO_CHUNK送出した壁時計区間`[first, last+tail]`の列を記録し(live/逐次speaking両方)、調停の時間ゲートに使う。旧TtsEchoGuard・isEchoOfRemote直呼びはアービタ内部実装へ置換 | `logArbiter.test.ts`+unit |
+| S19-3 | **時刻の統一**: 表示時刻をListen開始からの壁時計経過へ統一。相手whisperの音声クロックはセッション開始時に壁時計へアンカーして換算(表示順逆転の解消)。me側はS17-9の壁時計を継続 | unit+実機 |
+| S19-4 | **書き込み一元化**: onSttEvent(final)とaddSpeakTranscriptはアービタの採否を経てのみstore/IPCへ書く。dropされた候補のpartialはTRANSCRIPT_REMOVEで消す。音声経路には触れない | `listenThread.test.ts`+`test:e2e` |
