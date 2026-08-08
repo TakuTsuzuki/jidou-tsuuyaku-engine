@@ -66,6 +66,20 @@ export function resampleLinear(
   return output
 }
 
+/**
+ * S9-6拡張v3: workletタップ(コンテキストレート・Float32)をデバッグ録音用の
+ * PCM16/16kフレームへ変換する。dbg-tx-ai WAVの入力形式(他のdbg録音と同一)
+ */
+export function encodeTapFrame(samples: Float32Array, inputRate: number): ArrayBuffer {
+  const resampled = resampleLinear(samples, inputRate, 16_000)
+  const out = new Int16Array(resampled.length)
+  for (let i = 0; i < resampled.length; i++) {
+    const v = Math.max(-1, Math.min(1, resampled[i]))
+    out[i] = Math.round(v * 32767)
+  }
+  return out.buffer
+}
+
 /** done後の遅延チャンクが孤児プレイヤーを作らないための純関数。 */
 export function shouldAcceptSpeakChunk(
   lastDoneAt: number | null,
@@ -292,6 +306,19 @@ export function getWorkletPushedCount(): number {
   return workletPushedCount
 }
 
+/**
+ * S9-6拡張v3: JIDO_DEBUG時のみtrue(App.tsxがstatus.debugAudioCaptureで設定)。
+ * ONの間、workletの出力タップ(=BH16へ注入したAI枝の実信号)をmainへ送りWAV保存する
+ */
+let debugTxEnabled = false
+
+export function setDebugTxCapture(on: boolean): void {
+  debugTxEnabled = on
+  if (player && !player.closed) {
+    player.node.port.postMessage({ type: 'tap', enabled: on })
+  }
+}
+
 let player: StreamPlayer | null = null
 let initing: Promise<StreamPlayer> | null = null
 let lastDoneAt: number | null = null
@@ -398,6 +425,8 @@ async function createPlayer(): Promise<StreamPlayer> {
     if (desiredMicMix) {
       attachMixToPlayer(current, desiredMicMix.stream, desiredMicMix.gain)
     }
+    // S9-6拡張v3: デバッグ中は注入信号タップを最初から有効化(後からのON/OFFも反映される)
+    if (debugTxEnabled) node.port.postMessage({ type: 'tap', enabled: true })
     node.port.onmessage = (
       event: MessageEvent<{
         type?: string
@@ -407,8 +436,15 @@ async function createPlayer(): Promise<StreamPlayer> {
         pushedSamples?: number
         playing?: boolean
         active?: boolean
+        samples?: Float32Array
       }>
     ) => {
+      if (event.data?.type === 'tap') {
+        if (debugTxEnabled && event.data.samples instanceof Float32Array) {
+          window.cockpit?.sendDebugTxAudio?.(encodeTapFrame(event.data.samples, outputRate))
+        }
+        return
+      }
       if (event.data?.type === 'stats') {
         // S8-4改3/S14: 途切れの機械検知用カウンタ(セッション跨ぎの累計)
         workletUnderruns = baseUnderruns + (event.data.underruns ?? 0)

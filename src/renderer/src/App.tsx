@@ -30,6 +30,7 @@ import {
   getWorkletAudioStats,
   getWorkletPushedCount,
   pushSpeakChunk,
+  setDebugTxCapture,
   setSpeakStreamCallbacks
 } from './audio/speakStream'
 import { resolveMicDeviceId } from '@shared/micResolve'
@@ -388,6 +389,8 @@ export function App(): React.JSX.Element {
   const debugBh16DeviceId = inputs.find((d) => d.isBlackhole && d.deviceId !== 'default')?.deviceId
   useEffect(() => {
     const wanted = !!status?.debugAudioCapture
+    // S9-6拡張v3: 注入信号タップ(dbg-tx-ai)はBH16列挙に依存しないため先に切り替える
+    setDebugTxCapture(wanted)
     if (!wanted || !debugBh16DeviceId) {
       debugBh16Generation.current += 1
       debugBh16Capture.current?.stop()

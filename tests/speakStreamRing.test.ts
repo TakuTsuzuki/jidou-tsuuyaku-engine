@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  encodeTapFrame,
   endSpeakStream,
   PcmStreamRing,
   pushSpeakChunk,
@@ -73,6 +74,25 @@ describe('PcmStreamRing (S8-4改2)', () => {
     expect(ring.bufferedSamples).toBe(4)
     expect(Array.from(ring.pull(4))).toEqual([1, 1.5, 2, 2])
     expect(ring.started).toBe(true)
+  })
+})
+
+describe('encodeTapFrame (S9-6拡張v3: 注入AI枝のデバッグ録音)', () => {
+  it('コンテキストレートのFloat32を16k PCM16へ変換する(時間長を保つ)', () => {
+    const input = new Float32Array(4800) // 48kHzの100ms
+    input.fill(0.5)
+    const buf = encodeTapFrame(input, 48_000)
+    const out = new Int16Array(buf)
+    expect(out.length).toBe(1600) // 16kHzの100ms
+    expect(out[100]).toBe(Math.round(0.5 * 32767))
+  })
+
+  it('±1を超える値はクリップし、無音(パディング)は0のまま保存される', () => {
+    const input = new Float32Array([2, -2, 0, 0.25])
+    const out = new Int16Array(encodeTapFrame(input, 16_000))
+    expect(out[0]).toBe(32767)
+    expect(out[1]).toBe(-32767)
+    expect(out[2]).toBe(0)
   })
 })
 

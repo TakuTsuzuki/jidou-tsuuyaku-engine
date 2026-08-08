@@ -42,9 +42,15 @@ class PcmStreamPlayerProcessor extends AudioWorkletProcessor {
     this.activityHangover = Math.max(1, Math.trunc(config.activityHangoverSamples ?? sampleRate * 0.15))
     this.activityOn = false
     this.inactiveRun = 0
+    // S9-6拡張v3: 出力タップ(JIDO_DEBUG時のみ有効化)。「BH16へ注入したAI枝の実信号」を
+    // 枯渇無音も含む時間軸どおりにmainへ届けるための蓄積バッファ
+    this.tapEnabled = false
+    this.tapBuf = new Float32Array(Math.max(1, Math.trunc(sampleRate / 10)))
+    this.tapLen = 0
 
     this.port.onmessage = (event) => {
       if (event.data?.type === 'push' && !this.ending) this.push(event.data.samples)
+      if (event.data?.type === 'tap') this.tapEnabled = event.data.enabled === true
       if (event.data?.type === 'end') {
         this.ending = true
         // プリロール未満の短い最終フレーズも残量を捨てずに再生する。
@@ -95,6 +101,24 @@ class PcmStreamPlayerProcessor extends AudioWorkletProcessor {
       this.port.postMessage({ type: 'activity', active: false })
     }
     this.port.postMessage({ type: 'drained' })
+  }
+
+  /**
+   * S9-6拡張v3: 出力ブロック(パディング無音含む)を約100msぶん貯めてmainへ送る。
+   * 無音を落とすと時間軸がずれ「注入信号と相手が聞いた音の突き合わせ」ができなくなる
+   */
+  tapOutput(output) {
+    let offset = 0
+    while (offset < output.length) {
+      const take = Math.min(output.length - offset, this.tapBuf.length - this.tapLen)
+      this.tapBuf.set(output.subarray(offset, offset + take), this.tapLen)
+      this.tapLen += take
+      offset += take
+      if (this.tapLen === this.tapBuf.length) {
+        this.port.postMessage({ type: 'tap', samples: this.tapBuf.slice() })
+        this.tapLen = 0
+      }
+    }
   }
 
   /** S15-3/INV-4: 実出力の有無をhangover付きで通知する(ダッキングの駆動源=実再生) */
@@ -162,6 +186,7 @@ class PcmStreamPlayerProcessor extends AudioWorkletProcessor {
       }
     }
     this.outputClock += output.length
+    if (this.tapEnabled) this.tapOutput(output)
     this.observeActivity(readable, output.length)
     this.sincePositionPost += output.length
     if (this.sincePositionPost >= this.positionInterval) {

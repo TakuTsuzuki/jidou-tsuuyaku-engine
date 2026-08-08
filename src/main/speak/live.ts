@@ -31,6 +31,8 @@ export interface LiveInterpreterDeps {
   sendRealtimeAudio(buf: ArrayBuffer): boolean
   setState(s: SpeakState): void
   onMessage?(message: string): void
+  /** S9-6拡張v3: live中の内部テキスト観測(source=入力書き起こし/spoken=送出訳)。JIDO_DEBUG用 */
+  onDebugText?(kind: 'source' | 'spoken', text: string): void
 }
 
 /**
@@ -49,6 +51,8 @@ export class LiveInterpreter {
   private gateBypassWarned = false
   /** live表示用の出力transcript末尾(直近200文字) */
   private spokenTail = ''
+  /** S9-6拡張v3: 入力書き起こし末尾(直近200文字。/stateのspeakText.source用) */
+  private sourceTail = ''
   /** S14-2(b): gate-blocked検出後はセッション終了まで素通しへ固定する */
   gateForcedOpen = false
   /** S16: エンジン選択。realtime=既存経路(rtスロット) / simul=自前パイプライン */
@@ -65,8 +69,14 @@ export class LiveInterpreter {
     this.clearReconnect()
     this.failures = 0
     this.spokenTail = ''
+    this.sourceTail = ''
     this.gate = this.createGate()
     this.gateBypassWarned = false
+  }
+
+  /** S9-6拡張v3: live中の内部テキスト(/stateのspeakText用。phase=liveのときコーディネータが参照) */
+  textsNow(): { source: string; spoken: string } {
+    return { source: this.sourceTail, spoken: this.spokenTail }
   }
 
   /** S16: 現在のエンジン(E2E /stateとUI表示用) */
@@ -171,9 +181,12 @@ export class LiveInterpreter {
             }
             case 'outputTranscript':
               this.spokenTail = (this.spokenTail + ev.delta).slice(-200)
+              this.deps.onDebugText?.('spoken', ev.delta)
               this.deps.setState({ phase: 'live', text: this.spokenTail })
               break
             case 'inputTranscript':
+              this.sourceTail = (this.sourceTail + ev.delta).slice(-200)
+              this.deps.onDebugText?.('source', ev.delta)
               break
           }
         }
@@ -229,9 +242,12 @@ export class LiveInterpreter {
           }
           case 'outputTranscript':
             this.spokenTail = (this.spokenTail + ev.delta).slice(-200)
+            this.deps.onDebugText?.('spoken', ev.delta)
             this.deps.setState({ phase: 'live', text: this.spokenTail })
             break
           case 'inputTranscript':
+            this.sourceTail = (this.sourceTail + ev.delta).slice(-200)
+            this.deps.onDebugText?.('source', ev.delta)
             break
         }
       }

@@ -15,6 +15,8 @@ const api = {
   /** S9-6拡張: BH16最終ミックスのデバッグ録音フレーム(JIDO_DEBUG時のみmainが受理) */
   sendDebugBh16Audio: (frame: ArrayBuffer) =>
     ipcRenderer.send(IPC.R2M.AUDIO_DEBUG_BH16_FRAME, frame),
+  /** S9-6拡張v3: BH16へ注入したAI音声枝のみの実信号(worklet出力タップ)。JIDO_DEBUG時のみ */
+  sendDebugTxAudio: (frame: ArrayBuffer) => ipcRenderer.send(IPC.R2M.AUDIO_DEBUG_TX_FRAME, frame),
   listenStart: (opts?: ListenOptions) => ipcRenderer.invoke(IPC.R2M.LISTEN_START, opts),
   listenStop: () => ipcRenderer.invoke(IPC.R2M.LISTEN_STOP),
   setListenLangs: (opts: ListenOptions) => ipcRenderer.invoke(IPC.R2M.LISTEN_SET_LANGS, opts),

@@ -9,6 +9,7 @@ import {
   systemPreferences
 } from 'electron'
 import { join } from 'node:path'
+import { appendFile, mkdirSync } from 'node:fs'
 import 'dotenv/config'
 import { IPC } from '@shared/ipc'
 import type { ListenOptions, SettingsPatch, UserSettings } from '@shared/types'
@@ -213,6 +214,7 @@ app.whenReady().then(() => {
   // 「BH16最終ミックス(=相手が実際に聞く音)」をuserData/debug/へWAV保存する
   let dbgMicRec: MeetingRecorder | null = null
   let dbgBh16Rec: MeetingRecorder | null = null
+  let dbgTxRec: MeetingRecorder | null = null
   if (process.env.JIDO_DEBUG === '1') {
     const dbgDir = join(app.getPath('userData'), 'debug')
     const stamp = meetingStamp(new Date())
@@ -233,13 +235,31 @@ app.whenReady().then(() => {
       { maxTotalBytes: 512 * 1024 * 1024, chunkMs: 10 * 60_000, sampleRate: 16_000 },
       `dbg-bh16-${stamp}`
     )
+    // S9-6拡張v3: BH16へ注入した「AI音声枝のみ」の実信号(worklet出力タップ。
+    // リング枯渇の無音も時間軸どおり)。相手が聞いた音(bh16)の翻訳部分の分離真値
+    dbgTxRec = new MeetingRecorder(
+      dbgDir,
+      { maxTotalBytes: 512 * 1024 * 1024, chunkMs: 10 * 60_000, sampleRate: 16_000 },
+      `dbg-tx-ai-${stamp}`
+    )
+    // S9-6拡張v3: live中の内部テキスト(source=入力書き起こし/spoken=送出訳)をJSONLで永続化。
+    // /stateの1秒サンプリング(末尾200字)では失われるdeltaを絶対時刻つきで残す
+    const dbgTextsPath = join(dbgDir, `dbg-texts-${stamp}.jsonl`)
+    mkdirSync(dbgDir, { recursive: true })
+    speak.onDebugText = (kind, text) => {
+      appendFile(dbgTextsPath, JSON.stringify({ t: Date.now(), kind, text }) + '\n', () => {})
+    }
     listen.setDebugAudioCapture(true)
     console.log(
-      `[debug] 録音先: ${dbgDir} (dbg-mic-${stamp}.wav / dbg-speak-out-${stamp}.wav / dbg-bh16-${stamp}.wav=相手が聞く最終ミックス)`
+      `[debug] 録音先: ${dbgDir} (dbg-mic-${stamp}.wav / dbg-speak-out-${stamp}.wav / ` +
+        `dbg-tx-ai-${stamp}.wav=注入AI枝 / dbg-bh16-${stamp}.wav=相手が聞く最終ミックス / dbg-texts-${stamp}.jsonl)`
     )
   }
   ipcMain.on(IPC.R2M.AUDIO_DEBUG_BH16_FRAME, (_e, frame: ArrayBuffer) => {
     dbgBh16Rec?.push(Buffer.from(frame))
+  })
+  ipcMain.on(IPC.R2M.AUDIO_DEBUG_TX_FRAME, (_e, frame: ArrayBuffer) => {
+    dbgTxRec?.push(Buffer.from(frame))
   })
 
   // 自分のマイクフレーム: 通訳モード中はSpeakへ、Listen中(idle)はme書き起こしへ(S7-4)。

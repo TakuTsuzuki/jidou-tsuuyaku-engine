@@ -149,7 +149,8 @@ export class SpeakController {
       },
       sendRealtimeAudio: (buf) => this.sendRealtimeAudio(buf),
       setState: (s) => this.setState(s),
-      onMessage: (message) => this.onMessage?.(message)
+      onMessage: (message) => this.onMessage?.(message),
+      onDebugText: (kind, text) => this.onDebugText?.(kind, text)
     })
   }
 
@@ -437,9 +438,13 @@ export class SpeakController {
   /** S9-6拡張: JIDO_DEBUG時のみindex.tsが設定する送出音声の傍受口(デバッグ録音用) */
   onDebugAudioOut?: (buf: ArrayBuffer) => void
 
+  /** S9-6拡張v3: JIDO_DEBUG時のみindex.tsが設定する内部テキストの傍受口(dbg-texts JSONL用) */
+  onDebugText?: (kind: 'source' | 'spoken', text: string) => void
+
   /** S9-6拡張: 内部テキストの観測(認識ソース/送出訳。読み取り専用/state用) */
   debugTexts(): { source: string; spoken: string } {
-    return this.consecutive.textsNow()
+    // live中はliveレーンの入力書き起こし/送出訳(v3で追加)、それ以外は逐次レーンの値
+    return this.phaseNow() === 'live' ? this.live.textsNow() : this.consecutive.textsNow()
   }
 
   private sendRealtimeAudio(buf: ArrayBuffer): boolean {
