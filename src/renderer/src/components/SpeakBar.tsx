@@ -1,5 +1,5 @@
 import type { SpeakState } from '@shared/types'
-import type { SpeakMarker } from '@shared/playbackPosition'
+import { liveKaraokeWindow, type SpeakMarker } from '@shared/playbackPosition'
 
 /**
  * Speakバー: Fn長押し/ダブルタップ(または⌥Space)で録音 → ワンタップで翻訳・AI発話。
@@ -12,7 +12,8 @@ export function SpeakBar({
   onDraftChange,
   routeWarning,
   speakMarkers = [],
-  playingMarkerIndex = -1
+  playingMarkerIndex = -1,
+  playedBytes = 0
 }: {
   speakState: SpeakState
   draftEn: string
@@ -23,8 +24,11 @@ export function SpeakBar({
   speakMarkers?: SpeakMarker[]
   /** いま再生中の文のindex(-1=未解決。テキスト全体を通常表示) */
   playingMarkerIndex?: number
+  /** S18-1: liveストリームで再生済みの入力PCM16バイト数 */
+  playedBytes?: number
 }): React.JSX.Element {
   const phase = speakState.phase
+  const liveKaraoke = liveKaraokeWindow(speakMarkers, playedBytes)
   return (
     <footer className={`speakbar phase-${phase}`}>
       {routeWarning && (
@@ -92,10 +96,25 @@ export function SpeakBar({
         </>
       )}
       {phase === 'live' && (
-        <>
-          <span className="phase-label speaking">🌐 同時通訳中(原声+AI訳を相手へ送出中)</span>
-          <span className="live-text">{speakState.text}</span>
-        </>
+        <div className="live-status">
+          <div className="live-status-head">
+            <span className="phase-label speaking">🌐 同時通訳中(原声+AI訳を相手へ送出中)</span>
+          </div>
+          {liveKaraoke.markers.length > 0 ? (
+            <div className="live-karaoke-text">
+              {/* 1文が表示高を超えたら古い側を隠し、最新(未送出)側を必ず見せる */}
+              <div className="live-karaoke-inner">
+                {liveKaraoke.markers.map((marker, i) => (
+                  <span key={marker.id} className={i < liveKaraoke.playedCount ? 'karaoke-done' : 'karaoke-pending'}>
+                    {marker.text}
+                  </span>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="live-karaoke-fallback">{speakState.text}</div>
+          )}
+        </div>
       )}
     </footer>
   )

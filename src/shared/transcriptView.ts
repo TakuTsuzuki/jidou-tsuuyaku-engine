@@ -17,6 +17,17 @@ export interface ViewLangs {
   myLang: Lang
 }
 
+/** S18-2: 最下部付近(自動追従を継続してよい)か。 */
+export function isNearBottom(
+  scrollTop: number,
+  scrollHeight: number,
+  clientHeight: number,
+  threshold = 40
+): boolean {
+  if (scrollHeight <= clientHeight) return true
+  return scrollHeight - scrollTop - clientHeight <= threshold
+}
+
 const knownLang = (l: TranscriptSegment['lang']): Lang | undefined =>
   l === 'ja' || l === 'en' || l === 'zh' ? l : undefined
 

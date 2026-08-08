@@ -575,6 +575,8 @@ export class SpeakController {
         if (phase !== 'live') return
         this.onMessage?.('⚠ 再生経路が詰まっています(自動復旧を試みます)')
         this.win()?.webContents.send(IPC.M2R.SPEAK_AUDIO_DONE, { abort: true })
+        // S18-1: プレイヤー作り直しで再生位置が0へ戻るため、カラオケの送出バイト基準も揃える
+        this.live.resetPlaybackProgress()
         break
     }
   }

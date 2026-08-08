@@ -71,6 +71,7 @@ export function App(): React.JSX.Element {
   // S15-2/R22-3: 逐次通訳の文マーカーと再生位置ハイライト
   const [speakMarkers, setSpeakMarkers] = useState<SpeakMarker[]>([])
   const [playingMarkerIndex, setPlayingMarkerIndex] = useState(-1)
+  const [playedBytes, setPlayedBytes] = useState(0)
   const prevSpeakPhase = useRef<SpeakState['phase']>('idle')
   const micCapture = useRef<CaptureHandle | null>(null)
   const micStarting = useRef(false)
@@ -135,19 +136,25 @@ export function App(): React.JSX.Element {
       window.cockpit?.on(IPC.M2R.SPEAK_STATE, (s) => {
         const st = s as SpeakState
         setSpeakState(st)
-        // 新しい発話サイクル(idle復帰・録音開始)への遷移で前回のマーカーを破棄する
+        // 新しい発話サイクルへの遷移で前回のマーカーと再生位置を破棄する。
+        // liveは同時通訳セッションごとにマーカー連番・音声バイト位置が0へ戻る。
         if (
           st.phase !== prevSpeakPhase.current &&
-          (st.phase === 'idle' || st.phase === 'recording')
+          (st.phase === 'idle' || st.phase === 'recording' || st.phase === 'live')
         ) {
           setSpeakMarkers([])
           setPlayingMarkerIndex(-1)
+          setPlayedBytes(0)
         }
         prevSpeakPhase.current = st.phase
       }),
-      window.cockpit?.on(IPC.M2R.SPEAK_AUDIO_MARKER, (m) =>
-        setSpeakMarkers((prev) => [...prev, m as SpeakMarker])
-      ),
+      window.cockpit?.on(IPC.M2R.SPEAK_AUDIO_MARKER, (m) => {
+        const marker = m as SpeakMarker
+        setSpeakMarkers((prev) => {
+          const next = [...prev, marker]
+          return prevSpeakPhase.current === 'live' ? next.slice(-100) : next
+        })
+      }),
       window.cockpit?.on(IPC.M2R.TTS_AUDIO, (wav) => {
         void playTts(wav as ArrayBuffer, () => void window.cockpit?.speakPlaybackDone()).then(
           ({ routedToMeeting }) => setVirtualMicMissing(!routedToMeeting)
@@ -160,9 +167,15 @@ export function App(): React.JSX.Element {
           if (accepted) setVirtualMicMissing(!routedToMeeting)
         })
       }),
-      window.cockpit?.on(IPC.M2R.SPEAK_AUDIO_DONE, (d) =>
+      window.cockpit?.on(IPC.M2R.SPEAK_AUDIO_DONE, (d) => {
         endSpeakStream(!!(d as { abort?: boolean } | undefined)?.abort)
-      )
+        // S18-1: live中のDONE(playback-stalled自動復旧)はプレイヤー作り直し=再生位置0リセット。
+        // mainも送出バイト基準を0へ揃えるので、旧基準のマーカーは破棄して整合させる
+        if (prevSpeakPhase.current === 'live') {
+          setSpeakMarkers([])
+          setPlayedBytes(0)
+        }
+      })
     ]
     // S7-15: 購読確立「後」に現在状態をpullで同期する。pushだけだと、購読前に
     // mainがannounceした状態(例: E2Eの先行listen-start)を永久に取り逃がす
@@ -170,18 +183,31 @@ export function App(): React.JSX.Element {
     return () => offs.forEach((off) => off?.())
   }, [])
 
-  // S15-1/R22-3: 発話中はworkletの再生位置(250ms)から「いま再生中の文」を解決する
+  // S15-1/S18-1: 逐次・同時通訳中はworkletの再生位置を250ms周期で追跡する。
   useEffect(() => {
-    if (speakState.phase !== 'speaking' || speakMarkers.length === 0) {
+    if (speakState.phase !== 'speaking' && speakState.phase !== 'live') {
+      setPlayingMarkerIndex(-1)
+      setPlayedBytes(0)
+      return
+    }
+
+    if (speakState.phase === 'speaking' && speakMarkers.length === 0) {
       setPlayingMarkerIndex(-1)
       return
     }
-    const timer = setInterval(() => {
+
+    const updatePosition = (): void => {
       const stats = getWorkletAudioStats()
-      setPlayingMarkerIndex(
-        currentMarkerIndex(speakMarkers, playedInputBytes(stats.playedSamples, stats.outputRate))
-      )
-    }, 250)
+      const bytes = playedInputBytes(stats.playedSamples, stats.outputRate)
+      if (speakState.phase === 'live') {
+        setPlayedBytes(bytes)
+        setPlayingMarkerIndex(-1)
+      } else {
+        setPlayingMarkerIndex(currentMarkerIndex(speakMarkers, bytes))
+      }
+    }
+    updatePosition()
+    const timer = setInterval(updatePosition, 250)
     return () => clearInterval(timer)
   }, [speakState.phase, speakMarkers])
 
@@ -468,6 +494,7 @@ export function App(): React.JSX.Element {
         routeWarning={virtualMicMissing}
         speakMarkers={speakMarkers}
         playingMarkerIndex={playingMarkerIndex}
+        playedBytes={playedBytes}
       />
       {showSettings && (
         <SettingsModal

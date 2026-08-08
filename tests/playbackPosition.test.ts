@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   currentMarkerIndex,
+  liveKaraokeWindow,
   playedInputBytes,
   takeCompleteSentences,
   type SpeakMarker
@@ -43,5 +44,58 @@ describe('S15-1/S15-2: 位置換算とマーカー解決', () => {
     expect(currentMarkerIndex(markers, 50_000)).toBe(1)
     expect(currentMarkerIndex(markers, 200_000)).toBe(2) // 超過は最後の文
     expect(currentMarkerIndex([], 0)).toBe(-1)
+  })
+})
+
+describe('S18-1: liveカラオケ表示窓(liveKaraokeWindow)', () => {
+  const markers: SpeakMarker[] = [
+    { id: 0, text: '最初', endByteOffset: 10 },
+    { id: 1, text: 'です。', endByteOffset: 20 },
+    { id: 2, text: '次の', endByteOffset: 30 },
+    { id: 3, text: '文です。', endByteOffset: 40 }
+  ]
+
+  it('全未送出なら現在文の先頭から全マーカーを表示する', () => {
+    expect(liveKaraokeWindow(markers, 0)).toEqual({ markers, playedCount: 0 })
+  })
+
+  it('文の途中まで送出済みなら文頭を残して送出済み個数を返す', () => {
+    expect(liveKaraokeWindow(markers, 10)).toEqual({ markers, playedCount: 1 })
+  })
+
+  it('送出済みの完結文を落とす(ラテン境界は直後空白で確定し、zhも同じ規則で扱う)', () => {
+    const mixed: SpeakMarker[] = [
+      { id: 10, text: 'Done.', endByteOffset: 10 },
+      { id: 11, text: ' ', endByteOffset: 20 },
+      { id: 12, text: '继续', endByteOffset: 30 },
+      { id: 13, text: '。', endByteOffset: 40 }
+    ]
+    expect(liveKaraokeWindow(mixed, 20)).toEqual({
+      markers: mixed.slice(2),
+      playedCount: 0
+    })
+  })
+
+  it('全マーカー送出済みでも空にせず最後の文だけ残す', () => {
+    expect(liveKaraokeWindow(markers, 100)).toEqual({
+      markers: markers.slice(2),
+      playedCount: 2
+    })
+  })
+
+  it('maxChars超過時はマーカー単位で古い側から丸める', () => {
+    const long: SpeakMarker[] = [
+      { id: 20, text: 'aaaa', endByteOffset: 10 },
+      { id: 21, text: 'bbbb', endByteOffset: 20 },
+      { id: 22, text: 'cccc', endByteOffset: 30 }
+    ]
+    expect(liveKaraokeWindow(long, 0, 8)).toEqual({
+      markers: long.slice(1),
+      playedCount: 0
+    })
+  })
+
+  it('空マーカー列は空の表示を返す', () => {
+    expect(liveKaraokeWindow([], 0)).toEqual({ markers: [], playedCount: 0 })
   })
 })

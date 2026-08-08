@@ -118,12 +118,26 @@ body {
   background: var(--border);
   min-height: 0;
 }
-.listen { flex: 1.6; min-height: 0; }
+.pane.listen {
+  flex: 1.6;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+}
 .pane-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   margin-bottom: 10px;
+}
+.pane.listen .pane-head { flex-shrink: 0; }
+.pane.listen .segments {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  position: relative;
 }
 .pane-head h2 { margin-bottom: 0; }
 /* 設定ボタン: 歯車アイコン単体だと視認性が低いためラベル付き・大きめにする */
@@ -205,6 +219,22 @@ body {
 /* S3-6: 未確定(partial)行は言語を問わずグレー表示(旧: .segment.partial .en は英語行のみだった) */
 .seg-body .partial-line { color: var(--muted); }
 .speaker.me { color: #7ddc8a; }
+.jump-latest {
+  position: absolute;
+  right: 24px;
+  bottom: 20px;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--accent);
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--accent);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+.jump-latest:hover { background: var(--border); }
 
 .live-minutes { flex: 1; min-height: 0; border-top: 1px solid var(--border); }
 .current-issue {
@@ -271,6 +301,7 @@ body {
   min-height: 56px;
 }
 .speakbar.phase-recording { background: #2a1d1f; }
+.speakbar.phase-live { align-items: stretch; flex-direction: column; gap: 6px; }
 .rec-dot { color: #e5484d; animation: blink 1.2s infinite; }
 @keyframes blink { 50% { opacity: 0.2; } }
 .live-text {
@@ -286,6 +317,28 @@ body {
 .spoken-done { color: var(--muted); }
 .spoken-now { color: #7ddc8a; font-weight: 600; }
 .spoken-pending { color: var(--text); }
+/* S18-1: liveは上段の状態バッジ+下段のカラオケ進捗。 */
+.live-status { width: 100%; min-width: 0; }
+.live-status-head { margin-bottom: 4px; }
+.live-karaoke-text {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end; /* あふれた時は先頭側を隠し末尾(最新)を見せる */
+  max-height: 4.35em;
+  overflow: hidden;
+}
+.live-karaoke-inner {
+  white-space: normal;
+  line-height: 1.45;
+}
+.live-karaoke-fallback {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+.karaoke-done { color: var(--accent); }
+.karaoke-pending { color: var(--muted); }
 
 /* 設定モーダル */
 .modal-backdrop {

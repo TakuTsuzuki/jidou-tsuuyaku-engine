@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Lang, ListenLang, TranscriptSegment, TranscriptView } from '@shared/types'
 import { LANG_LABEL } from '@shared/types'
-import { transcriptLines } from '@shared/transcriptView'
+import { isNearBottom, transcriptLines } from '@shared/transcriptView'
 
 /**
  * 発言ログ。表示行の決定はテスト済みの純ロジック(@shared/transcriptView, SPECS.md §S3 v2)に
@@ -18,10 +18,18 @@ export function TranscriptPane({
   myLang: Lang
 }): React.JSX.Element {
   const [view, setView] = useState<TranscriptView>('both')
-  const endRef = useRef<HTMLDivElement>(null)
+  const [followBottom, setFollowBottom] = useState(true)
+  const segmentsRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
-  }, [segments])
+    if (!followBottom || !segmentsRef.current) return
+    segmentsRef.current.scrollTop = segmentsRef.current.scrollHeight
+  }, [segments, followBottom])
+
+  const jumpToLatest = (): void => {
+    const container = segmentsRef.current
+    if (container) container.scrollTop = container.scrollHeight
+    setFollowBottom(true)
+  }
 
   const views: Array<{ key: TranscriptView; label: string; title: string }> = [
     { key: 'both', label: '併記', title: '原文と訳を並べて表示' },
@@ -67,7 +75,16 @@ export function TranscriptPane({
           ))}
         </div>
       </div>
-      <div className="segments">
+      <div
+        ref={segmentsRef}
+        className="segments"
+        onScroll={(event) => {
+          const container = event.currentTarget
+          setFollowBottom(
+            isNearBottom(container.scrollTop, container.scrollHeight, container.clientHeight)
+          )
+        }}
+      >
         {segments.length === 0 && (
           <p className="empty">
             「● 開始」で聞き取りを始めます。相手の発話は自動で言語判定され、原文+訳の併記で流れます。
@@ -81,8 +98,12 @@ export function TranscriptPane({
             <div className="seg-body">{renderLines(s)}</div>
           </div>
         ))}
-        <div ref={endRef} />
       </div>
+      {!followBottom && (
+        <button className="jump-latest" onClick={jumpToLatest} title="最新の発言へ移動" aria-label="最新の発言へ移動">
+          ↓
+        </button>
+      )}
     </section>
   )
 }

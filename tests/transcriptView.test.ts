@@ -2,7 +2,7 @@
 // ビューは言語固定(EN/JA)ではなく「相手の言語/自分の言語」の意味論(一般化)
 import { describe, expect, it } from 'vitest'
 import type { TranscriptSegment } from '@shared/types'
-import { transcriptLines } from '@shared/transcriptView'
+import { isNearBottom, transcriptLines } from '@shared/transcriptView'
 
 const seg = (over: Partial<TranscriptSegment>): TranscriptSegment => ({
   id: 'u0',
@@ -106,5 +106,22 @@ describe('S3-1 併記ビュー(原文→訳の順)', () => {
     expect(transcriptLines(ja, 'both', { meetingLang: 'ja', myLang: 'ja' })).toEqual([
       { lang: 'ja', text: 'そうですね', isOriginal: true }
     ])
+  })
+})
+
+describe('S18-2 最下部付近判定(isNearBottom)', () => {
+  it('既定threshold=40pxの境界上は追従し、1px超えると追従しない', () => {
+    expect(isNearBottom(60, 200, 100)).toBe(true)
+    expect(isNearBottom(59, 200, 100)).toBe(false)
+  })
+
+  it('スクロール不要ならscrollTopにかかわらず常に追従する', () => {
+    expect(isNearBottom(0, 100, 100)).toBe(true)
+    expect(isNearBottom(0, 80, 100)).toBe(true)
+  })
+
+  it('任意thresholdを適用する', () => {
+    expect(isNearBottom(80, 200, 100, 20)).toBe(true)
+    expect(isNearBottom(79, 200, 100, 20)).toBe(false)
   })
 })

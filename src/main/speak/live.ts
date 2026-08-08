@@ -54,6 +54,10 @@ export class LiveInterpreter {
   private deviceName = ''
   /** live表示用の出力transcript末尾(直近200文字) */
   private spokenTail = ''
+  /** S18-1: live開始から送出した24kHz PCM16音声の累計バイト数(再接続をまたいで単調増加) */
+  private audioBytesSent = 0
+  /** S18-1: live開始ごとに0へ戻すdeltaマーカー連番 */
+  private markerId = 0
   /** S9-6拡張v3: 入力書き起こし末尾(直近200文字。/stateのspeakText.source用) */
   private sourceTail = ''
   /** S16: エンジン選択。realtime=既存経路(rtスロット) / simul=自前パイプライン */
@@ -84,8 +88,19 @@ export class LiveInterpreter {
     this.clearReconnect()
     this.failures = 0
     this.spokenTail = ''
+    this.audioBytesSent = 0
+    this.markerId = 0
     this.sourceTail = ''
     this.transcriptAgent.reset(`st-me-${Date.now()}`)
+  }
+
+  /**
+   * S18-1: playback-stalled自動復旧(SPEAK_AUDIO_DONE)でrenderer側プレイヤーが作り直され
+   * 再生位置が0へ戻るため、送出バイトの基準も0へ揃える(markerIdは連番のまま=React key衝突回避)。
+   * rendererは同じ契機で保持マーカーを破棄する
+   */
+  resetPlaybackProgress(): void {
+    this.audioBytesSent = 0
   }
 
   /** S9-6拡張v3: live中の内部テキスト(/stateのspeakText用。phase=liveのときコーディネータが参照) */
@@ -142,6 +157,7 @@ export class LiveInterpreter {
           this.deps.noteRtEvent()
           switch (ev.kind) {
             case 'audio': {
+              this.audioBytesSent += ev.pcm.byteLength
               this.deps.addRtAudioBytes(ev.pcm.byteLength)
               const buf = new ArrayBuffer(ev.pcm.byteLength)
               new Uint8Array(buf).set(ev.pcm)
@@ -149,6 +165,11 @@ export class LiveInterpreter {
               break
             }
             case 'outputTranscript':
+              this.deps.win()?.webContents.send(IPC.M2R.SPEAK_AUDIO_MARKER, {
+                id: this.markerId++,
+                text: ev.delta,
+                endByteOffset: this.audioBytesSent
+              })
               this.spokenTail = (this.spokenTail + ev.delta).slice(-200)
               this.deps.onDebugText?.('spoken', ev.delta)
               this.transcriptAgent.push('spoken', ev.delta)
@@ -209,6 +230,7 @@ export class LiveInterpreter {
         this.deps.noteRtEvent()
         switch (ev.kind) {
           case 'audio': {
+            this.audioBytesSent += ev.pcm.byteLength
             this.deps.addRtAudioBytes(ev.pcm.byteLength)
             const buf = new ArrayBuffer(ev.pcm.byteLength)
             new Uint8Array(buf).set(ev.pcm)
@@ -216,6 +238,11 @@ export class LiveInterpreter {
             break
           }
           case 'outputTranscript':
+            this.deps.win()?.webContents.send(IPC.M2R.SPEAK_AUDIO_MARKER, {
+              id: this.markerId++,
+              text: ev.delta,
+              endByteOffset: this.audioBytesSent
+            })
             this.spokenTail = (this.spokenTail + ev.delta).slice(-200)
             this.deps.onDebugText?.('spoken', ev.delta)
             this.transcriptAgent.push('spoken', ev.delta)
