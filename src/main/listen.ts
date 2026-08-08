@@ -229,6 +229,9 @@ export class ListenPipeline {
     // speakPhaseそのものはSpeakControllerの現在状態を映すため触らない
     this.forceResumedFromPhase = null
     this.myPausedSinceMs = !routeMicFrame(this.speakPhase, true).toMe ? Date.now() : null
+    // S17-9: S-T由来meセグメントの表示時刻アンカー(壁時計)。remoteはSTTの音声クロックを
+    // 使うが、S-Tには音声クロックが無いため経過実時間で揃える(旧実装は前セグメント連鎖で全行00:00)
+    this.startedWallMs = Date.now()
     try {
       this.profileSection = profilePromptSection(
         loadProfile(app.getPath('userData')),
@@ -943,6 +946,8 @@ export class ListenPipeline {
 
   private speakSeq = 0
   private speakSegmentStarts = new Map<string, number>()
+  /** S17-9: S-T由来meセグメントの表示時刻アンカー(Listen開始時の壁時計) */
+  private startedWallMs = 0
 
   /**
    * 自分のAI発話を発言ログ・議事録へ記録する(Speakパイプラインから)。
@@ -964,9 +969,11 @@ export class ListenPipeline {
     const spoken = draft.spoken.trim()
     // S4-2(v3): 送出した訳文をエコーガードの照合対象に記録する
     if (draft.isFinal && spoken) this.echoGuard.recordSpoken(spoken, Date.now())
-    const last = this.store.finalSegments().at(-1)
+    // S17-9: 表示時刻はListen開始からの経過実時間(壁時計)。旧実装の
+    // 「前セグメントのendMs連鎖」は初段0起点のため全行00:00になっていた
     const startMs =
-      this.speakSegmentStarts.get(draft.id) ?? last?.endMs ?? last?.startMs ?? 0
+      this.speakSegmentStarts.get(draft.id) ??
+      (this.startedWallMs > 0 ? Date.now() - this.startedWallMs : 0)
     this.speakSegmentStarts.set(draft.id, startMs)
     const spokenLang = this.langs.meetingLang === 'auto' ? 'en' : this.langs.meetingLang
     const seg: TranscriptSegment = {

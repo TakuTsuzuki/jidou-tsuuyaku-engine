@@ -24,6 +24,12 @@ export interface TranscriptAgentState {
   prefix: string
   active: ActiveTranscript | null
   recentFinal: RecentFinal | null
+  /**
+   * S17-9: セッション中の最後のfinal(時間窓なし)。訳出バックログ(spoken-only)の
+   * finalをここへ同一IDでマージし、spokenがsourceへ昇格して「meが相手言語で
+   * 話した」扱いになるのを防ぐ(実地2026-08-08: 発話終了後もspokenが約3分継続)
+   */
+  lastFinal: SpeakTranscriptDraft | null
 }
 
 export interface TranscriptTransition {
@@ -37,7 +43,16 @@ export const TRANSCRIPT_PAIRING_WINDOW_MS = 3_000
 const SENTENCE_END = /[。.!?！？]\s*$/u
 
 export function createTranscriptState(prefix = 'st-me'): TranscriptAgentState {
-  return { sequence: 0, prefix, active: null, recentFinal: null }
+  return { sequence: 0, prefix, active: null, recentFinal: null, lastFinal: null }
+}
+
+/** S17-9: spoken同士の連結。デルタ由来の前後空白を正規化して1スペースで繋ぐ。 */
+function joinSpoken(head: string, tail: string): string {
+  const a = head.trim()
+  const b = tail.trim()
+  if (!a) return b
+  if (!b) return a
+  return `${a} ${b}`
 }
 
 /**
@@ -81,7 +96,8 @@ export function pushTranscriptDelta(
     return {
       state: {
         ...state,
-        recentFinal: SENTENCE_END.test(draft.spoken) ? null : { draft, finalizedAt: atMs }
+        recentFinal: SENTENCE_END.test(draft.spoken) ? null : { draft, finalizedAt: atMs },
+        lastFinal: draft
       },
       emissions: [draft]
     }
@@ -129,7 +145,8 @@ export function pushTranscriptDelta(
       ...state,
       sequence: state.active ? state.sequence : state.sequence + 1,
       active: null,
-      recentFinal: { draft: final, finalizedAt: atMs }
+      recentFinal: { draft: final, finalizedAt: atMs },
+      lastFinal: final
     },
     emissions: [partial, final]
   }
@@ -145,6 +162,24 @@ export function flushTranscriptState(
   if (!active || (!force && atMs - active.lastDeltaAt < TRANSCRIPT_IDLE_FINALIZE_MS)) {
     return { state, emissions: [] }
   }
+  // S17-9: source無し(訳出バックログ)のfinalは新規セグメントにせず、直前finalへ
+  // 「訳の続き」として同一IDで追記する。spokenをsourceへ昇格させない
+  if (!active.source.trim() && active.spoken.trim() && state.lastFinal) {
+    const merged: SpeakTranscriptDraft = {
+      ...state.lastFinal,
+      spoken: joinSpoken(state.lastFinal.spoken, active.spoken),
+      isFinal: true
+    }
+    return {
+      state: {
+        ...state,
+        active: null,
+        recentFinal: { draft: merged, finalizedAt: atMs },
+        lastFinal: merged
+      },
+      emissions: [merged]
+    }
+  }
   const pair = finalizeTranscriptPair(active.source, active.spoken)
   if (!pair) return { state: { ...state, active: null }, emissions: [] }
   const final: SpeakTranscriptDraft = { id: active.id, ...pair, isFinal: true }
@@ -152,7 +187,8 @@ export function flushTranscriptState(
     state: {
       ...state,
       active: null,
-      recentFinal: { draft: final, finalizedAt: atMs }
+      recentFinal: { draft: final, finalizedAt: atMs },
+      lastFinal: final
     },
     emissions: [final]
   }

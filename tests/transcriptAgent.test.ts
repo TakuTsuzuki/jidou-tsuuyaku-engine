@@ -71,3 +71,65 @@ describe('S17-5 TranscriptAgent pure state machine', () => {
     expect(spoken.emissions[0].id).not.toBe(source.emissions[0].id)
   })
 })
+
+describe('S17-9: 訳出バックログ(spoken-only)のfinalを直前finalへマージする', () => {
+  it('発話終了後に流れ続けるspokenは、flush時に直前finalへ同一IDで追記される(英語がsourceに化けない)', () => {
+    // 実地2026-08-08: sourceは24分で停止、spokenは+3分流れ続けた。
+    // 旧実装はspoken-only activeのflushでspokenをsourceへ昇格し、meが英語で話した扱いになった
+    const source = pushTranscriptDelta(createTranscriptState(), 'source', '最後の文です。', 1_000)
+    const finalId = source.emissions.at(-1)!.id
+
+    // ペアリング窓(3s)の外にspokenバックログが到着し、source無しのactiveができる
+    const backlog1 = pushTranscriptDelta(source.state, 'spoken', ' The final sentence', 10_000)
+    expect(backlog1.emissions[0].isFinal).toBe(false)
+    const backlog2 = pushTranscriptDelta(backlog1.state, 'spoken', ' continues here', 10_500)
+
+    const flushed = flushTranscriptState(backlog2.state, 14_000)
+    expect(flushed.emissions).toEqual([
+      expect.objectContaining({
+        id: finalId,
+        source: '最後の文です。',
+        spoken: 'The final sentence continues here',
+        isFinal: true
+      })
+    ])
+  })
+
+  it('マージ後もさらに続くバックログは同じfinalへ追記し続ける', () => {
+    const source = pushTranscriptDelta(createTranscriptState(), 'source', '文です。', 1_000)
+    const finalId = source.emissions.at(-1)!.id
+    const b1 = pushTranscriptDelta(source.state, 'spoken', ' First chunk.', 10_000)
+    const f1 = flushTranscriptState(b1.state, 14_000)
+    const b2 = pushTranscriptDelta(f1.state, 'spoken', ' Second chunk.', 20_000)
+    const f2 = flushTranscriptState(b2.state, 24_000)
+
+    expect(f2.emissions).toEqual([
+      expect.objectContaining({
+        id: finalId,
+        source: '文です。',
+        spoken: 'First chunk. Second chunk.',
+        isFinal: true
+      })
+    ])
+  })
+
+  it('先行finalがまったく無い場合のみ従来のspokenフォールバックを維持する', () => {
+    const spoken = pushTranscriptDelta(createTranscriptState(), 'spoken', 'Orphan sentence', 1_000)
+    const flushed = flushTranscriptState(spoken.state, 4_000)
+    expect(flushed.emissions).toEqual([
+      expect.objectContaining({ source: 'Orphan sentence', spoken: 'Orphan sentence', isFinal: true })
+    ])
+  })
+
+  it('source確定(文末)によるspoken-only救済はしない: sourceがあるactiveは通常どおり新規finalになる', () => {
+    const source = pushTranscriptDelta(createTranscriptState(), 'source', '一文目。', 1_000)
+    const firstId = source.emissions.at(-1)!.id
+    const late = pushTranscriptDelta(source.state, 'spoken', ' Late text', 10_000)
+    const src2 = pushTranscriptDelta(late.state, 'source', '二文目。', 10_500)
+
+    const final2 = src2.emissions.at(-1)!
+    expect(final2.isFinal).toBe(true)
+    expect(final2.id).not.toBe(firstId)
+    expect(final2).toMatchObject({ source: '二文目。', spoken: 'Late text' })
+  })
+})
