@@ -262,8 +262,8 @@ app.whenReady().then(() => {
     dbgTxRec?.push(Buffer.from(frame))
   })
 
-  // 自分のマイクフレーム: 通訳モード中はSpeakへ、Listen中(idle)はme書き起こしへ(S7-4)。
-  // 各pushは内部でフェーズ判定するため両方へ渡してよい
+  // rendererマイクは逐次Speakとme書き起こし用。live音声通訳はVoiceAgentが実マイクを直取込する(S17-3)。
+  // 各pushの内部フェーズ判定で、rendererフレームがlive Speakに流入しないことを保証する。
   // S7-19(v8): rendererからは48kフレームが届く。ここで一度だけ整数比変換し、
   // 16k(Listen me/ローカルSTT/simul)と24k(realtime直送)へ分配する
   ipcMain.on(IPC.R2M.AUDIO_MIC_FRAME, (_e, frame48: ArrayBuffer) => {
@@ -374,4 +374,3 @@ app.on('will-quit', (e) => {
 app.on('window-all-closed', () => {
   app.quit()
 })
-

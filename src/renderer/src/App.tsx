@@ -228,7 +228,8 @@ export function App(): React.JSX.Element {
     })
   }, [])
 
-  // 自分のマイク管理(S7-4改2)。idleのListen中、recording中、live中だけキャプチャし、
+  // 自分のマイク管理(S7-4改2/S17-3)。live音声通訳はnative VoiceAgentが直接取込し、
+  // renderer取込はlive中の書き起こしとidle/recording用に残す。translating/speaking中は閉じ、
   // translating/speaking中はgetUserMedia自体を閉じてAI音声へのダッキングを防ぐ。
   // 通訳モード区間は既定入力がBH16へ一時切替されるため、常に実マイクへ固定する(S4-3)
   const listening = !!status?.listening

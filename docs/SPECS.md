@@ -85,7 +85,7 @@ v3: 通常時の生声は**会議アプリが実マイクを直接使う**(ア�
 | ID | 仕様 | 検証 |
 |---|---|---|
 | S7-1 | Listen中のidleでは自分の実マイクをキャプチャし、話者「me」として言語自動判定で書き起こし・翻訳・議事録に含める | `micRouting.test.ts`+結合 |
-| S7-4改2 | マイクフレームはrecording→Speak(通訳)のみ、idleかつListen中→me書き起こしのみ、`live`→Speak(Realtime)とme書き起こしの**両方**へ流す。キャプチャ条件は「idleかつListen中」「recording」「live」のいずれかで、translating・speaking中はgetUserMedia自体を停止する(ダッキング防止) | `micRouting.test.ts`+実機 |
+| S7-4改3 | マイクフレームはrecording→Speak(逐次通訳)のみ、idleかつListen中→me書き起こしのみ、`live`→me書き起こしのみへ流す(`routeMicFrame('live')`→toSpeak=false/toMe=true)。live音声通訳の入力はS17のnative VoiceAgentが独立取得する。rendererキャプチャ条件は「idleかつListen中」「recording」「live」のいずれかで、translating・speaking中はgetUserMedia自体を停止する | `micRouting.test.ts`+実機 |
 | S7-5 | 通訳モードで話した内容は「me: 原文+実際に発話した訳」としてログ・議事録に記録する(S3-7) | `transcriptView.test.ts` |
 | S7-6 | 自分のマイクキャプチャはエコーキャンセル有効で開く(スピーカーから出る相手音声の二重書き起こし抑制)。加えてme確定はS3-8の類似度ガードで相手発話の写り込みを破棄する | 実装+実機 |
 | S7-7(v2) | マイク解決は常に具体的な実マイクdeviceIdへ固定する('default'追従禁止。通訳モード区間の既定入力切替でBH16を拾わないため)。**v2: 解決先が変わったら(デバイス列挙・E2E上書き・S7-18死亡除外の変化)キャプチャを張り替え、キャプチャ確立直後に一度だけ再調停する**(起動直後のlisten-startで空のデバイス一覧のまま既定マイクに固着し、列挙完了がin-flight中で素通りするブートレース=V9で実証・根治)。'default'疑似IDの除外はdeviceId判定(S7-18参照) | `micResolve.test.ts`+V9 |
@@ -94,9 +94,9 @@ v3: 通常時の生声は**会議アプリが実マイクを直接使う**(ア�
 | S7-12 | (パッケージ版の実地: マイク取込が全無音)macOSのマイク権限(TCC)を起動時・Listen開始時・同時通訳開始時に確認する: 未決定なら`askForMediaAccess`でOSプロンプトを表示、拒否済みならシステム設定の手順を通知する。開発時はdev用Electronの既得権限で動くため欠落が露見しない/Chromiumは権限なしでも無音フレームを返す経路があり、S7-11警告+書き起こし全滅として現れる | 実機(パッケージ版E2E) |
 | S6-9改2 | (実地: Shokz再接続後に相手の書き起こしが全滅)システム出力タップのアグリゲートは起動時の既定出力デバイスに固定されるため、**既定出力の変更をCoreAudioリスナーで検知したらexit 3で自ら終了し、親(systemTap.ts)が1秒後に自動再起動して新デバイスへ追従**する。その他の不意の死も同機構で自己回復(R10)し、暴走ループのみ頻度上限(6回/分)で打ち切って警告する | 実機(`test:tap`+実地) |
 | S7-16 | (V9/V3パッケージ検証で発見: 起動→即開始でマイク取込とBH16送出がセッション中ずっと無音固着)rendererの音声デバイス解決は**すべて再試行つき**にする: (a)デバイス列挙probeの失敗は1秒間隔で最大10回再試行(devicechange頼み禁止) (b)startCapture失敗は2秒後に再試行 (c)再生プレイヤーのBH16シンク未解決(routedToMeeting=false)はプレイヤー存命中1秒間隔で再解決を試み、成功時にミュート解除して途中から経路を確立する。E2E(V9/V3)は意図的に起動直後へlisten-start/tapを打ち、この自己回復を回帰検証する | V9/V3(パッケージ版) |
-| S7-19(v2) | **送信側のEpiAgent完全準拠**(docs/DESIGN-SENDSIDE-V8.md): マイク取込はEC/NS/AGC全OFFの完全rawでAudioContext 48kHz固定(ChromiumのSRC)+50msフレーム(2400サンプル)をmainへ送り、mainの入口で一度だけ整数比変換して分配する: `downsample48to24`→realtimeレーンへ**24k直送**(`sendAudio24`。16k→24k線形アップサンプルは全廃)/`downsample48to16`→Listen(me)・ローカルSTT・simul。ブースト段も廃止。WS送信は480サンプル(20ms@24k)単位の繰り越しバッファ方式とし、`OpenAI-Safety-Identifier: jido-tsuyaku-local`を付与する | `sendside.test.ts`+`realtimeSpeech.test.ts`+V3/V9 |
-| S8-16(v8) | **InputGate(EpiAgent方式)**: realtimeレーンの入力ゲートは閉時に**同尺のゼロフレーム**を送って時間軸を維持する(旧SilenceGateの切り詰めはサーバVADの文脈を壊す)。開条件=RMS≥閾値 or peak≥閾値×4、開放hold 700ms。既定threshold=0(無効=サーバVADへ委譲、EpiAgent既定と同一)。config.speak.live.inputGate | `sendside.test.ts` |
-| S8-17(v2) | live起動窓(トグルON→準備完了)の音声を取りこぼさない: startLive時点から両レート(16k/24k)でバッファし、準備完了時に追い付き投入する。**v2: 一括バースト投入は禁止**(サーバに受信バックログを作り序盤の訳が細切れ化する実地症状の原因)。最新3秒(60フレーム)までに制限し、2倍速ペース(25ms間隔)で投入。世代交代・live離脱で即中断。全return経路でフラグ/バッファをfinallyで畳む | 実機(意地悪注入)+実地 |
+| S7-19(v3) | 逐次・Listen(me)のrendererマイク取込はEC/NS/AGC全OFFのraw AudioContext 48kHz+50msフレームを維持し、main入口の`downsample48to24`/`downsample48to16`を使う。**live音声通訳は例外**で、S17のCoreAudio HAL直取込→stateful 24kHz変換→480サンプル送信を使い、Chromium/IPCを通さない。`OpenAI-Safety-Identifier: jido-tsuyaku-local`はRealtime WSで維持する | `sendside.test.ts`+`realtimeSpeech.test.ts`+`voiceAgent.test.ts`+V3/V9 |
+| S8-16(v9) | **InputGate(EpiAgent方式)**: live realtimeのゲートはS17-1の`audio-feed`内で、RMS≥閾値 or peak≥閾値×4なら700ms開放し、閉時も同尺ゼロを送って時間軸を維持する。既定threshold=0(無効)。`shared/inputGate.ts`と`config.speak.live.inputGate`は参照元として残すが、mainのliveレーンには配線しない | `sendside.test.ts`+S17-1実機 |
+| S8-17(撤廃 v9) | renderer入力に必要だった`preLiveBuf`/`liveStarting`/追い付き投入は、S17のnative VoiceAgentでトグルON後にヘルパーが直接取込を開始する構成へ移行したため全廃 | S17-2/S17-3 |
 | S7-15 | (V9パッケージ検証で発見)AppStatusのrenderer同期は**push購読+初期pull**の二段構え: M2R.STATUSのpushだけでは、renderer購読確立前にmainがannounceした状態(例: 先行するlisten-start)を永久に取り逃がし、マイク取込が始まらない。rendererは購読確立直後に`STATUS_GET`(R2M)で現在状態をpullする。did-finish-load→announce()は継続(通常経路の即時性) | V9(パッケージ版)+実機 |
 | S7-14 | (実地: Shokz電源OFF後に内蔵マイクへ移らずミックス/STTが無音固着)マイクデバイス消失への自動追従: (a)rendererは掴んでいるストリームの全トラックが`ended`なら破棄して再解決し(エフェクト冒頭の検査+`ended`リスナー)、S4-3のフォールバック(実在する非仮想デバイスの先頭)で新しい実マイクへ移る (b)mainの通訳モード復元(`planInterpreterOff`)は、復元先デバイスが消えていて既定入力がBH16のままの場合、実在する実マイクへフォールバックする(ユーザーが手動変更済みなら触らない)。無音の仮想マイクに固着する経路を残さない | `audioPlan.test.ts`+実機 |
 | S7-13 | (パッケージ版の実地の根本原因)rendererのAudioWorklet読み込みは**絶対パス禁止**: `/worklets/…`はdevのviteサーバでは動くが、パッケージ版(file://でindex.htmlをロード)ではFSルートを指して404になり、addModule例外→キャプチャ/再生が無言で始まらない。`new URL('worklets/…', document.baseURI)`のページ相対で解決する。キャプチャ起動失敗のcatchはログへ出す(無言の握りつぶし禁止)。**パッケージ固有バグはdev起動のE2Eでは検出不能**のため、V9はパッケージ版バイナリに対しても実行できる(`test:e2e:mic -- <gain> /Applications/自動通訳くん.app`) | V9(パッケージ版) |
@@ -129,7 +129,7 @@ v3: 通常時の生声は**会議アプリが実マイクを直接使う**(ア�
 | S8-15 | **通訳AI音声の話者**: `UserSettings.interpreterVoice`(既定alloy、設定UIで選択)。**simulエンジンのTTSにのみ適用可能**。translationsエンドポイントはvoice指定を一切受け付けない(2026-08-08 実APIプローブ: session.voice / session.audio.output.voice / session.output_audio.voice の3形状すべてunknown_parameterで拒否=S8-6v2と同型の「update全体無効化」を誘発するため、realtimeレーンには絶対に送らない)。realtimeレーンの「文ごとに声が変わる」実地問題はAPI制約であり、声の一貫性が必要な場合はsimulエンジンを使う | 実APIプローブ+V3回帰 |
 | S7-10(v4・撤回) | 旧「ECのみOFF、NS/AGC維持」および「全OFFで幻覚翻訳」の知見は、16k→24kアップサンプル+ブースト時代の条件によるものだったため撤回する。48k直送+20ms送信の実測でEpiAgent同等の完全rawが安定したため、現仕様はS7-19(v2)を正とする | `realtimeSpeech.test.ts`+実機 |
 | S8-9 | (R7 v2)逐次通訳のRealtimeレーンは、`recording`中に受信した翻訳音声チャンクを**mainでバッファし送出しない**。確定タップで`speaking`へ遷移した後にバッファを順次送出し、以後の受信分は即時送出する。cancel・barge-in・ウォッチドッグ復帰ではバッファを破棄する。ローカルレーンは従来どおり(確定後に翻訳→TTS) | `micRouting.test.ts`(純ロジック)+実機 |
-| S8-10(v3) | (R19 v3)**ライブ通訳セッション**: ヘッダーの「同時通訳」トグルスイッチ(ON/OFF状態を常時表示。Listen中のみ有効・IPC `SPEAK_LIVE`)で**会話中の任意タイミングに**切り替える。逐次通訳の実行中(recording/translating/speaking)にONした場合は進行中のPTTをbarge-in中断してliveへ移行する。ON中は`SpeakState`が新フェーズ`live`(LISTEN_STOP・quit・トグルOFFで終了)。`UserSettings.interpreterMode`と⚙設定のモード選択は廃止(ミックス音量スライダーは存続)。区間中は既定入力→BH16切替(S6-8と同じ復元保証)、マイクフレームはRealtimeへ常時ストリーム+me書き起こしへも並行して流す(`routeMicFrame('live')`→toSpeak/toMe両方true)。受信翻訳音声は到着次第即時再生(バッファリングなし)。`live`にフェーズタイムアウトは適用しない。Realtime WSエラー時は2秒間隔で自動再接続(連続3回失敗でメッセージ表示+idle復帰=経路復元)。live中のPTT操作(Fn/⌥Space)は無視する。me発言のログ・翻訳は既存のmeパイプライン(S7-1/S2)が担い、rtのtranscriptはUI表示のみに使う | `micRouting.test.ts`+`watchdog.test.ts`+V8 |
+| S8-10(v4) | (R19 v4)**ライブ通訳セッション**: ヘッダーの「同時通訳」トグル(Listen中のみ有効・IPC `SPEAK_LIVE`)で会話中の任意タイミングに切り替える。逐次実行中のONはbarge-in中断し、ON中は`live`(LISTEN_STOP・quit・トグルOFFで終了)。既定入力→BH16切替前に実マイク名を解決し、S17のVoiceAgentがそのデバイスを直接取込してRealtime/simulへ送る。rendererフレームはlive音声通訳で消費しない。受信翻訳音声は即時再生、`live`にフェーズタイムアウトなし。Realtime WSは2秒間隔再接続・3連続失敗でidle復帰、S11-3言語切替とsimul分岐を維持。live中のPTT操作は無視する | `micRouting.test.ts`+`watchdog.test.ts`+`voiceAgent.test.ts`+V12(W4) |
 
 ## S15. 再生位置・ハイライト・ダッキング(Audio Engine v4 W2)
 
@@ -189,8 +189,8 @@ vs realtime≈2-4s。CARTESIA_API_KEY設定時はsimulのTTS段が~0.2sになり
 
 | ID | 仕様 | 検証 |
 |---|---|---|
-| S14-1 | mainは通訳経路のホップ別カウンタを保持する: `micFramesIn`(pushAudio受領)/`gateFramesOut`(SilenceGate通過)/`rtAudioBytesIn`(翻訳音声受信)/`rendererChunksOut`(SPEAK_AUDIO_CHUNK送出)。rendererは`workletPushed`(再生投入)を2秒ごとにmainへ報告する(IPC `AUDIO_FLOW_REPORT`) | `flowMonitor.test.ts`(純ロジック) |
-| S14-2(v2) | live/recording中、監視ルールを純関数で判定する: (a)micFramesInが5秒間増えていない→「マイク入力が届いていません」 (b)**有声フレーム(voicedFramesIn=RMS>閾値)**は増えるがgate出力が8秒ゼロ→SilenceGateバイパス(v1は全フレーム数で判定したため、ユーザーが黙っている正当な無音保留を「堰き止め」と誤判定しゲートを永久バイパスへ倒していた=実地 2026-08-08) (c)rtAudioBytesInは増えるがworkletPushedが5秒増えない→「再生経路が詰まっています」+プレイヤー再生成 (d)警告は同一要因につき1セッション1回 | `flowMonitor.test.ts`(v2回帰含む) |
+| S14-1(v2) | mainは通訳経路のホップ別カウンタを保持する: recordingは`pushAudio`、liveはVoiceAgentの480サンプル送出ごとに`micFramesIn`/`gateFramesOut`を同数加算する。`rtAudioBytesIn`(翻訳音声受信)/`rendererChunksOut`/rendererの`workletPushed`報告は従来どおり | `flowMonitor.test.ts`+`voiceAgent.test.ts` |
+| S14-2(v3) | recordingは従来の送信側`mic-stalled`/`gate-blocked`監視を維持する。liveは送信をnative VoiceAgentへ分離したためこの2ルールを無効化し、受信音声は増えるがworklet投入が5秒停滞する`playback-stalled`だけを維持する。警告は同一要因につき1セッション1回 | `flowMonitor.test.ts`+実装 |
 | S14-4 | (商用方針: 診断機構を製品本体へ入れない)信号レベルの途切れ診断は**随伴デバッグアプリ**(`npm run debug:companion`、別プロセス)が担う: BH16入力と実マイクをaudio-monitorヘルパーで監視し、発話中の120ms〜2sの穴を`GapDetector`(純ロジック、src/shared/signalGapはこのツール専用ライブラリ)で検出、`diagnoseOutputGap`(マイク側にも穴→mic-input / アンダーラン増→network-jitter / その他→renderer-path)で原因ホップを自動診断し、userData/debug/へセッションログを保存。本体側はS9-6の読み取り専用/state(JIDO_DEBUG=1、既定OFF)だけを提供する。`npm run dev:debug`で本体+随伴アプリを同時起動 | `signalGap.test.ts`+実機 |
 | S14-3 | E2E V8はカウンタの流量(mic→rt→renderer)がすべて>0であることも検証する | V8拡張 |
 | S14-5 | (R21)Listen経路にもch別流量カウンタを持つ: `ingestFrames`(ChannelIngest受領)/`journalDropped`(リング溢れ破棄。正常時は常に0)/`sttConsumed`(STTセッション消費)/`finalsEmitted`(final発火)をremote/me別に保持し、`GET /state`(S9-5/S9-6)で返す。V11はこれで「journalDropped=0かつ両ch finalsEmitted>0」を機械判定する | `debugServer.test.ts`+V11 |
@@ -208,3 +208,14 @@ vs realtime≈2-4s。CARTESIA_API_KEY設定時はsimulのTTS段が~0.2sになり
 | S12-1 | Listen開始時に一度だけ生成した`meeting-YYYYMMDD-HHmmss`を共用し、停止時に`recordings/<stamp>.wav`(長時間時はpart分割)、確定発言があれば`transcripts/<stamp>.md`と`minutes/<stamp>.md`をuserDataへ自動保存する | `transcriptMarkdown.test.ts`+実機 |
 | S12-2 | transcriptは確定発言の時刻・話者・原文・翻訳を純関数でMarkdown化する。MinutesGeneratorによる議事録生成は停止をブロックしない非同期処理とし、LLM未設定/生成失敗時も`生成失敗`注記のmdを保存する | `transcriptMarkdown.test.ts`+実機 |
 | S12-3 | 📝ボタンの手動エクスポート(登録フォルダ/Inkdown)は従来どおり残し、同じtranscript純関数を共用する | unit+実機 |
+
+## S17. 3エージェント分離: Speak音声エージェント(W1/W2)
+
+本章は `docs/DESIGN-THREE-AGENTS-V9.md` のS-V(Speak音声エージェント)を正とし、
+EpiAgent `TranslationRouter` / `StreamingResampler` の音声送信経路を忠実に移植する。
+
+| ID | 仕様 | 検証 |
+|---|---|---|
+| S17-1 | **`audio-feed`ネイティブ取込**: `scripts/audio-feed.swift`は名前の部分一致で指定した入力デバイスをCoreAudio HALからfloat32 monoで直接取り込み、既定入力・既定出力を変更しない。デバイスのネイティブレートを入力レートとして、`inputGain`適用後にEpiAgentと同じ`sourcePosition`+`carry`保持の線形`StreamingResampler`で24kHzへ変換する。任意の`inputGate`はRMSが閾値以上またはpeakが閾値×4以上なら700ms開放し、閉時も同尺のゼロを出して時間軸を維持する。PCM16 little-endianへ変換し、480サンプル単位で蓄積分を即時stdoutへ送る。起動結果はstderrへ1行JSONで通知し、SIGTERMまたはstdin EOFで即終了する | `swiftc -O scripts/audio-feed.swift -o vendor/bin/audio-feed`+`vendor/bin/audio-feed "BlackHole 16ch" \| head -c 9600 \| wc -c`(9600) |
+| S17-2 | **`VoiceAgent`**: live開始時に切替前に解決した実マイク名を指定して`audio-feed`をspawnし、stdoutの断片をBuffer結合して必ず480サンプル(960 byte)境界へ再構成してからRealtimeセッションの`sendAudio24`へ素通しする。停止はhelperへのSIGTERMとセッションcloseを行い、二重stopを安全なno-opとする。helperの異常終了(exit≠0)は`onError`へ通知し、1秒後に自動再起動する(最大6回/分)。既存の受信音声→renderer再生、3連続失敗時idle、S11-3言語切替、simulエンジン分岐は維持する。`micFramesIn`/`gateFramesOut`はVoiceAgentが送った480サンプルチャンク数を計上する | `voiceAgent.test.ts`(stdout断片化・480境界再結合)+typecheck+V3 |
+| S17-3 | **旧live送信機構の撤廃**: S8-17(起動時`preLiveBuf`/`liveStarting`/追い付き投入)を廃止し、live送信のフェーズ開閉をなくす。renderer→mainのマイクフレームはlive音声エージェントでは消費せず、`speak.pushAudio`のlive分岐とlive側`sendFrame`を削除する(recordingの逐次STT/Realtime分岐は維持)。main側InputGateは設定・純関数を参照実装として残すがliveレーンから外す。FlowMonitorのlive送信側`mic-stalled`/`gate-blocked`判定は無効化し、受信・再生側`playback-stalled`と流量カウンタ表示は維持する | unit+typecheck+V3。V8はW1/W2では期待失敗、W4でネイティブ経路のV12へ移行 |

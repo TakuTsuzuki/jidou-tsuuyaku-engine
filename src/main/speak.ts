@@ -1,5 +1,5 @@
 import { app, type BrowserWindow } from 'electron'
-import { isVirtualMicInUse } from './audioSetup'
+import { audioStatus, isVirtualMicInUse } from './audioSetup'
 import { AudioRouteManager } from './speak/audioRoute'
 import { ConsecutiveInterpreter } from './speak/consecutive'
 import { LiveInterpreter } from './speak/live'
@@ -66,13 +66,6 @@ export class SpeakController {
    * セマンティクス(どこでインクリメントするか)は speakRecovery S8-13 の前提のため変更しない。
    */
   private liveStartGeneration = 0
-  /**
-   * S8-17(v8): live起動窓(トグルON→セッション準備完了、実測1〜3秒)に話された音声の
-   * 取りこぼし防止。ONの瞬間からフレームをためて、準備完了時に先頭から追い付き投入する
-   * (実地: 1文目だけ訳が出ない。me記録には乗るのに翻訳エンジンへ届いていなかった)
-   */
-  private preLiveBuf: Array<{ f16: ArrayBuffer; f24: ArrayBuffer }> = []
-  private liveStarting = false
   // S14: 音声流量の自己監視(mic→gate→RT→renderer→worklet)
   private flowMonitor = new FlowMonitor()
   private flowTimer: ReturnType<typeof setInterval> | null = null
@@ -153,6 +146,10 @@ export class SpeakController {
       },
       noteRtEvent: () => {
         this.rtLastEventAt = Date.now()
+      },
+      noteInputChunk: () => {
+        this.flowMicFramesIn += 1
+        this.flowGateFramesOut += 1
       },
       sendRealtimeAudio: (buf) => this.sendRealtimeAudio(buf),
       setState: (s) => this.setState(s),
@@ -280,27 +277,13 @@ export class SpeakController {
 
   // ---- マイク入力のディスパッチ ----
 
-  /**
-   * S7-19(v8): マイクフレームのディスパッチ。入口(index.ts/デバッグ注入)で
-   * 48k→16k/24kへ分配済みの両フレームを受け、realtimeレーンは24k直送、
-   * ローカルSTT系(simul/whisper)は16kを使う。
-   */
+  /** S17-3: renderer音声は逐次通訳のみ。liveはVoiceAgentが実マイクを直接取得する。 */
   pushAudio(frame16: ArrayBuffer, frame24: ArrayBuffer): void {
-    // S8-17: live起動窓の音声はためておき、準備完了時に追い付き投入する(上限10秒)
-    if (this.liveStarting && this.state.phase !== 'live') {
-      if (this.preLiveBuf.length < 200) this.preLiveBuf.push({ f16: frame16, f24: frame24 })
-      return
-    }
-    if (this.state.phase !== 'recording' && this.state.phase !== 'live') return
+    if (this.state.phase !== 'recording') return
     this.flowMicFramesIn += 1
     // S14-2(v2): 有声フレーム数(gate-blocked誤検知の防止。無音保留は堰き止めではない)
     if (rmsInt16(new Int16Array(frame16)) > SILENT_INPUT_RMS) this.flowVoicedFramesIn += 1
-    if (this.state.phase === 'live') {
-      // S16: エンジン(simul=16k/realtime=24k+InputGate)の分岐はliveレーンが持つ
-      this.live.sendFrame(frame16, frame24, () => {
-        this.flowGateFramesOut += 1
-      })
-    } else if (this.rt) {
+    if (this.rt) {
       this.rt.sendAudio24(frame24)
       this.flowGateFramesOut += 1
     } else {
@@ -314,14 +297,15 @@ export class SpeakController {
   /** S8-10/S16: Listen連動の同時通訳セッションを開始する(engineOverrideはE2E/デバッグ用)。 */
   async startLive(engineOverride?: LiveEngineKind): Promise<void> {
     if (this.phaseNow() === 'live') return
-    // S8-17: この瞬間から発話をためる(起動窓の1文目取りこぼし防止)。
-    // すべてのreturn経路でfinally(関数末尾)がフラグを畳む
-    this.liveStarting = true
-    this.preLiveBuf = []
-    try {
     // S8-10(v3): 会話中の任意タイミングでONできる。逐次通訳の実行中は中断(barge-in)して切り替える
-    if (this.phaseNow() !== 'idle') this.cancel()
+    const interruptedConsecutive = this.phaseNow() !== 'idle'
+    if (interruptedConsecutive) this.cancel()
     const generation = ++this.liveStartGeneration
+    // cancelの復元はdesired-state queueで非同期。実マイク名解決の前に完了を待つ。
+    if (interruptedConsecutive) {
+      await this.route.exit()
+      if (generation !== this.liveStartGeneration || this.phaseNow() !== 'idle') return
+    }
     const llm = await getLlm()
     if (generation !== this.liveStartGeneration || this.phaseNow() !== 'idle') return
     // S16: エンジン解決。realtime=検証済みOpenAIキー必須(従来仕様)/simul=LLMがあれば動く
@@ -340,51 +324,44 @@ export class SpeakController {
       return
     }
 
+    // S17-2: BH16へ既定入力を切り替える前に、直接取込する実マイク名を固定する。
+    let deviceName: string
+    try {
+      const status = await audioStatus()
+      const device = status.devices.find((candidate) => candidate.uid === status.defaultInput)
+      if (!device || device.inputs <= 0 || /blackhole/i.test(device.name)) {
+        this.onMessage?.('同時通訳の実マイクを解決できません')
+        return
+      }
+      deviceName = device.name
+    } catch (err) {
+      this.onMessage?.(`同時通訳の実マイク解決に失敗: ${(err as Error).message}`)
+      return
+    }
+    if (generation !== this.liveStartGeneration || this.phaseNow() !== 'idle') return
+
     const interpreterRouteReady = await this.enterInterpreterRoute()
     if (generation !== this.liveStartGeneration || this.phaseNow() !== 'idle') {
       // stopLiveが非同期開始待ちを取り消した場合も、既に切り替えた入力は必ず復元する。
       if (this.phaseNow() === 'idle') this.exitInterpreterRoute()
       return
     }
-    this.live.prepare(engine, llm)
+    this.live.prepare(deviceName, engine, llm)
     this.consecutive.clearPending()
     this.consecutive.resetRealtimeText()
     try {
       this.live.createSession()
       this.setState({ phase: 'live', text: '' })
-      // S8-17(v2): 起動窓にためた発話の追い付き投入。
-      // v1の一括バーストはサーバに受信バックログを作り、序盤の訳が細切れ・不安定になる
-      // 実地症状(「立ち上げ直後が不安定、時間が経つとマシ」)の原因だったため、
-      // (a)最新3秒(60フレーム)までに制限 (b)2倍速ペース(25ms間隔)で投入する。
-      // 3秒あれば「トグル直後の1文目」はカバーでき、追い付きは最大1.5秒で完了する
-      const buffered = this.preLiveBuf.slice(-60)
-      this.preLiveBuf = []
-      this.liveStarting = false
-      const generationAtFlush = this.liveStartGeneration
-      void (async () => {
-        for (const b of buffered) {
-          if (
-            this.liveStartGeneration !== generationAtFlush ||
-            this.phaseNow() !== 'live'
-          ) {
-            return
-          }
-          this.pushAudio(b.f16, b.f24)
-          await new Promise((r) => setTimeout(r, 25))
-        }
-      })()
       this.live.startContextRefresh()
       // 開始が無通知だと「押しても何も起きない」ように見える(実地フィードバック)ため明示する
       this.onMessage?.('🌐 同時通訳ON: AI訳を相手へ送出します')
       if (interpreterRouteReady) this.armVirtualMicHealthCheck()
     } catch (err) {
       this.onMessage?.(`同時通訳の開始に失敗: ${(err as Error).message}`)
+      this.rt = null
+      this.live.closeSession()
       this.exitInterpreterRoute()
       this.setState({ phase: 'idle' })
-    }
-    } finally {
-      this.liveStarting = false
-      this.preLiveBuf = []
     }
   }
 
@@ -394,10 +371,8 @@ export class SpeakController {
     if (this.phaseNow() !== 'live') return
     this.live.clearReconnect()
     this.live.resetFailures()
-    this.live.closeSimul() // S16
-    const rt = this.rt
     this.rt = null
-    rt?.close()
+    this.live.closeSession()
     this.win()?.webContents.send(IPC.M2R.SPEAK_AUDIO_DONE, { abort: false })
     this.setState({ phase: 'idle' })
     this.onMessage?.('同時通訳OFF: 生声のみに戻しました')
@@ -433,17 +408,20 @@ export class SpeakController {
   cancel(): void {
     this.liveStartGeneration += 1
     this.live.clearReconnect()
-    this.live.closeSimul() // S16
     this.consecutive.cancelTts()
     this.consecutive.clearPending()
     const wasLive = this.phaseNow() === 'live'
-    const rt = this.rt
-    if (rt) {
+    if (wasLive) {
       this.rt = null
-      rt.close()
+      this.live.closeSession()
       this.win()?.webContents.send(IPC.M2R.SPEAK_AUDIO_DONE, { abort: true })
-    } else if (wasLive) {
-      this.win()?.webContents.send(IPC.M2R.SPEAK_AUDIO_DONE, { abort: true })
+    } else {
+      const rt = this.rt
+      if (rt) {
+        this.rt = null
+        rt.close()
+        this.win()?.webContents.send(IPC.M2R.SPEAK_AUDIO_DONE, { abort: true })
+      }
     }
     this.consecutive.closeStt()
     this.consecutive.releaseFinalWaiter()
@@ -565,6 +543,8 @@ export class SpeakController {
   }
 
   private handleFlowIssue(issue: FlowIssue, phase: 'recording' | 'live'): void {
+    // S17-3: liveの送信はVoiceAgentが独立監視する。mainは受信/再生停滞だけを扱う。
+    if (phase === 'live' && issue !== 'playback-stalled') return
     switch (issue) {
       case 'mic-stalled':
         this.onMessage?.('⚠ マイク入力が届いていません(デバイス接続・マイク権限をご確認ください)')
@@ -653,7 +633,7 @@ export class SpeakController {
 
   private recoverFromTimeout(): void {
     this.live.clearReconnect()
-    this.live.closeSimul() // S16
+    this.live.closeSession()
     this.consecutive.cancelTts()
     this.consecutive.clearPending()
     const rt = this.rt

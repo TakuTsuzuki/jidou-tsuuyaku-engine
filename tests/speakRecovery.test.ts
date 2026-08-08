@@ -8,13 +8,15 @@ vi.mock('../src/main/pipeline/translate/realtimeSpeech', () => import('./helpers
 vi.mock('../src/main/pipeline/stt/localWhisper', () => import('./helpers/localWhisperMock'))
 vi.mock('../src/main/pipeline/tts', () => import('./helpers/ttsMock'))
 vi.mock('../src/main/settings', () => import('./helpers/settingsMock'))
+vi.mock('../src/main/speak/voiceAgent', () => import('./helpers/voiceAgentMock'))
 
-import { interpreterOff, interpreterOn, resetAudioSetupMock } from './helpers/audioSetupMock'
+import { audioStatus, interpreterOff, interpreterOn, resetAudioSetupMock } from './helpers/audioSetupMock'
 import { resetLlmMock } from './helpers/llmMock'
 import { resetRealtimeMock, sessions } from './helpers/realtimeMock'
 import { resetLocalWhisperMock, setSttStartError, sttSessions } from './helpers/localWhisperMock'
 import { resetTtsMock, synthesize } from './helpers/ttsMock'
 import { resetSettingsMock } from './helpers/settingsMock'
+import { resetVoiceAgentMock, voiceAgentStarts } from './helpers/voiceAgentMock'
 import { fakeContextStore } from './helpers/fakeContextStore'
 import { cleanupSpeakControllers, makeSpeakController } from './helpers/speakController'
 
@@ -25,6 +27,7 @@ beforeEach(() => {
   resetLocalWhisperMock()
   resetTtsMock()
   resetSettingsMock()
+  resetVoiceAgentMock()
 })
 
 afterEach(() => {
@@ -107,6 +110,23 @@ describe('S8-10: startRecordingとstartLiveの競合', () => {
     expect(controller.phaseNow()).toBe('live')
     expect(sessions).toHaveLength(1) // 逐次レーンの新セッションが作られていない
     expect(sessions[0].closed).toBe(false)
+  })
+})
+
+describe('S17-2/S17-3: liveのネイティブ入力', () => {
+  it('BH16切替前の実マイク名でVoiceAgentを開き、rendererフレームはRTへ送らない', async () => {
+    process.env.OPENAI_API_KEY = 'test-key'
+    resetLlmMock({ local: false })
+    const { controller } = makeSpeakController()
+
+    await controller.startLive()
+    expect(voiceAgentStarts).toHaveBeenCalledWith('Built-in Mic', sessions[0])
+    expect(audioStatus.mock.invocationCallOrder[0]).toBeLessThan(
+      interpreterOn.mock.invocationCallOrder[0]
+    )
+
+    controller.pushAudio(new ArrayBuffer(1_600), new ArrayBuffer(2_400))
+    expect(sessions[0].sentAudio).toHaveLength(0)
   })
 })
 

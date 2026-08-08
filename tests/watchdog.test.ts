@@ -5,12 +5,14 @@ vi.mock('../src/main/pipeline/llm', () => import('./helpers/llmMock'))
 vi.mock('../src/main/pipeline/translate/realtimeSpeech', () => import('./helpers/realtimeMock'))
 vi.mock('../src/main/pipeline/stt/localWhisper', () => import('./helpers/localWhisperMock'))
 vi.mock('../src/main/settings', () => import('./helpers/settingsMock'))
+vi.mock('../src/main/speak/voiceAgent', () => import('./helpers/voiceAgentMock'))
 
 import { isVirtualMicInUse, resetAudioSetupMock } from './helpers/audioSetupMock'
 import { getLlm, resetLlmMock } from './helpers/llmMock'
 import { resetRealtimeMock, sessions } from './helpers/realtimeMock'
 import { resetLocalWhisperMock } from './helpers/localWhisperMock'
 import { resetSettingsMock } from './helpers/settingsMock'
+import { resetVoiceAgentMock } from './helpers/voiceAgentMock'
 import { cleanupSpeakControllers, makeSpeakController } from './helpers/speakController'
 import { phaseTimeoutMs } from '../src/main/speak'
 import { forceResumeLimitMs, shouldForceResume } from '@shared/micRouting'
@@ -63,6 +65,7 @@ describe('R11-2: Virtual mic route health', () => {
     resetRealtimeMock()
     resetLocalWhisperMock()
     resetSettingsMock()
+    resetVoiceAgentMock()
   })
 
   afterEach(() => {
@@ -125,6 +128,7 @@ describe('S8-10: Live interpreter recovery', () => {
     resetRealtimeMock()
     resetLocalWhisperMock()
     resetSettingsMock()
+    resetVoiceAgentMock()
   })
 
   afterEach(() => {

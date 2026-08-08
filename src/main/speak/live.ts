@@ -2,8 +2,6 @@ import type { BrowserWindow } from 'electron'
 import { IPC } from '@shared/ipc'
 import type { Lang, SpeakState } from '@shared/types'
 import type { SpeakPhase } from '@shared/speakMachine'
-import { InputGate } from '@shared/inputGate'
-import { PCM_FRAME_MS } from '@shared/pcm'
 import { config } from '../config'
 import { loadSettings } from '../settings'
 import { RealtimeTranslateSession } from '../pipeline/translate/realtimeSpeech'
@@ -13,6 +11,7 @@ import {
   type LiveInterpreterSession
 } from '../pipeline/simul'
 import type { Llm } from '../pipeline/llm'
+import { VoiceAgent } from './voiceAgent'
 
 /** コーディネータ(src/main/speak.ts)から注入する横断機能。 */
 export interface LiveInterpreterDeps {
@@ -28,6 +27,8 @@ export interface LiveInterpreterDeps {
   addRtAudioBytes(byteLength: number): void
   /** rtLastEventAt = Date.now()(finishRealtimeのドレイン判定と共有) */
   noteRtEvent(): void
+  /** S17-2: audio-feedからRealtimeへ送った480サンプルチャンク数 */
+  noteInputChunk(): void
   sendRealtimeAudio(buf: ArrayBuffer): boolean
   setState(s: SpeakState): void
   onMessage?(message: string): void
@@ -38,7 +39,7 @@ export interface LiveInterpreterDeps {
 /**
  * S8-10: 同時通訳(live)セッションのライフサイクル。
  * セッション生成・エラー時の自動再接続(最大3連続失敗)・文脈の定期再注入(R12/R14)・
- * 区切り待ちゲート(S8-11/S14-2)を持つ。フェーズ状態機械・経路切替・流量監視は
+ * native VoiceAgentのライフサイクルを持つ。フェーズ状態機械・経路切替・流量監視は
  * コーディネータ側の横断関心事であり、ここからはdeps経由で触る。
  */
 export class LiveInterpreter {
@@ -47,7 +48,7 @@ export class LiveInterpreter {
   // R12/R14: live中に会話が進んだら圧縮文脈をセッションへ再注入する
   private contextTimer: ReturnType<typeof setInterval> | null = null
   private lastContext = ''
-  private gate: InputGate | null = null
+  private deviceName = ''
   /** live表示用の出力transcript末尾(直近200文字) */
   private spokenTail = ''
   /** S9-6拡張v3: 入力書き起こし末尾(直近200文字。/stateのspeakText.source用) */
@@ -56,18 +57,27 @@ export class LiveInterpreter {
   private engine: LiveEngineKind = 'realtime'
   private llm: Llm | null = null
   private simul: LiveInterpreterSession | null = null
+  private readonly voiceAgent: VoiceAgent
 
-  constructor(private readonly deps: LiveInterpreterDeps) {}
+  constructor(private readonly deps: LiveInterpreterDeps) {
+    this.voiceAgent = new VoiceAgent({
+      inputGain: 1,
+      // 旧mainゲートと同じconfig値(int16 RMS)をヘルパーのfloatスケールへ変換する。
+      inputGate: config.speak.live.inputGate.thresholdRms / 32_768,
+      onChunkSent: () => this.deps.noteInputChunk(),
+      onError: (message) => this.deps.onMessage?.(`同時通訳マイク: ${message}`)
+    })
+  }
 
   /** startLive冒頭のレーン状態リセット(旧startLiveのフィールド初期化群と同順) */
-  prepare(engine: LiveEngineKind = 'realtime', llm: Llm | null = null): void {
+  prepare(deviceName: string, engine: LiveEngineKind = 'realtime', llm: Llm | null = null): void {
+    this.deviceName = deviceName
     this.engine = engine
     this.llm = llm
     this.clearReconnect()
     this.failures = 0
     this.spokenTail = ''
     this.sourceTail = ''
-    this.gate = new InputGate(config.speak.live.inputGate)
   }
 
   /** S9-6拡張v3: live中の内部テキスト(/stateのspeakText用。phase=liveのときコーディネータが参照) */
@@ -80,36 +90,15 @@ export class LiveInterpreter {
     return this.engine
   }
 
-  /** S16: simulセッションの破棄(stopLive/cancel/タイムアウト復帰から) */
-  closeSimul(): void {
-    const session = this.simul
+  /** S17-2: native feedとliveエンジンを1つの所有単位として破棄する。 */
+  closeSession(): void {
     this.simul = null
-    session?.close()
+    this.voiceAgent.stop()
   }
 
   /** S11-3: 言語のライブ切替をsimulセッションへも反映(realtimeはコーディネータのrt経由) */
   setTargetLang(lang: Lang): void {
     this.simul?.setTargetLang(lang)
-  }
-
-  /**
-   * S7-19/S8-16(v8): live中のマイクフレームのエンジンへの送出。
-   * simul=16kを素通し(区切りはcommitPolicy+whisper VADが担う)、
-   * realtime=24kをInputGate(閉時ゼロ置換=時間軸維持、既定は無効)経由で直送。
-   */
-  sendFrame(frame16: ArrayBuffer, frame24: ArrayBuffer, onSent: () => void): void {
-    if (this.simul) {
-      this.simul.sendAudio(frame16)
-      onSent()
-      return
-    }
-    const rt = this.deps.getRt()
-    if (!rt) return
-    const gate = this.gate ?? new InputGate(config.speak.live.inputGate)
-    this.gate = gate
-    const gated = gate.process(new Int16Array(frame24), PCM_FRAME_MS)
-    rt.sendAudio24(gated.buffer as ArrayBuffer)
-    onSent()
   }
 
   /** stopLive用: 保留中の再接続と連続失敗カウンタを畳む */
@@ -164,6 +153,10 @@ export class LiveInterpreter {
       }
     )
     this.simul = session
+    this.voiceAgent.start(this.deviceName, {
+      sendAudio24: (frame24) => session.sendAudio(downsample24To16(frame24)),
+      close: () => session.close()
+    })
   }
 
   /**
@@ -173,7 +166,7 @@ export class LiveInterpreter {
   private onSimulError(session: LiveInterpreterSession, message: string, fatal: boolean): void {
     if (this.simul !== session || this.deps.phaseNow() !== 'live') return
     this.simul = null
-    session.close()
+    this.voiceAgent.stop()
     if (fatal && process.env.OPENAI_API_KEY) {
       this.engine = 'realtime'
       this.deps.onMessage?.(`⚠ 自前同時通訳が続行不能のため標準エンジンへ切り替えました: ${message}`)
@@ -224,12 +217,13 @@ export class LiveInterpreter {
       }
     }, rtOpts)
     this.deps.setRt(session)
+    this.voiceAgent.start(this.deviceName, session)
   }
 
   private reconnectAfterError(session: RealtimeTranslateSession, message: string): void {
     if (this.deps.getRt() !== session || this.deps.phaseNow() !== 'live') return
     this.deps.setRt(null)
-    session.close()
+    this.voiceAgent.stop()
     this.recordFailure(message)
   }
 
@@ -283,4 +277,18 @@ export class LiveInterpreter {
     this.contextTimer = null
   }
 
+}
+
+/** 480 samples @ 24 kHz is exactly 320 samples @ 16 kHz. Simul keeps its 16 kHz contract. */
+function downsample24To16(frame: ArrayBuffer): ArrayBuffer {
+  const input = new Int16Array(frame)
+  const output = new Int16Array(Math.floor((input.length * 2) / 3))
+  for (let i = 0; i < output.length; i++) {
+    const position = i * 1.5
+    const left = Math.floor(position)
+    const right = Math.min(left + 1, input.length - 1)
+    const fraction = position - left
+    output[i] = Math.round(input[left] + (input[right] - input[left]) * fraction)
+  }
+  return output.buffer as ArrayBuffer
 }

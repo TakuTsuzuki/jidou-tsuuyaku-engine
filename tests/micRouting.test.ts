@@ -26,8 +26,8 @@ describe('routeMicFrame (S7-4改2)', () => {
     expect(routeMicFrame('speaking', true)).toEqual({ toSpeak: false, toMe: false })
   })
 
-  it('live中はRealtime通訳とme書き起こしの両方へ流す', () => {
-    expect(routeMicFrame('live', true)).toEqual({ toSpeak: true, toMe: true })
+  it('S17-3: live中のrendererフレームはSpeakへ流さずme記録のみ維持する', () => {
+    expect(routeMicFrame('live', true)).toEqual({ toSpeak: false, toMe: true })
   })
 })
 

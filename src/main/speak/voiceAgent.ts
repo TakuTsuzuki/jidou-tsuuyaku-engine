@@ -1,0 +1,169 @@
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { join } from 'node:path'
+import { appRoot } from '../paths'
+
+/** 480 samples * 2 bytes/sample (24 kHz PCM16 mono, 20 ms). */
+export const VOICE_AGENT_FRAME_BYTES = 960
+
+const RESTART_DELAY_MS = 1_000
+const MAX_RESTARTS_PER_MINUTE = 6
+
+export interface VoiceAgentSession {
+  sendAudio24(frame: ArrayBuffer): void
+  close(): void
+}
+
+export interface VoiceAgentOptions {
+  helperPath?: string
+  inputGain?: number
+  /** Float sample scale (0..1). Zero disables the gate. */
+  inputGate?: number
+  onError?(message: string): void
+  onChunkSent?(): void
+}
+
+/**
+ * S17-2: native audio-feed -> Realtime Translation input.
+ *
+ * audio-feed already performs capture, gain, gate and native-rate -> 24 kHz
+ * conversion. This class only restores stdout packet boundaries and forwards
+ * each 480-sample packet unchanged.
+ */
+export class VoiceAgent {
+  private readonly helperPath: string
+  private readonly inputGain: number
+  private readonly inputGate: number
+  private readonly onError?: (message: string) => void
+  private readonly onChunkSent?: () => void
+
+  private child: ChildProcessWithoutNullStreams | null = null
+  private session: VoiceAgentSession | null = null
+  private deviceName = ''
+  private stopping = true
+  private restartTimer: ReturnType<typeof setTimeout> | null = null
+  private restartCount = 0
+  private restartWindowStart = 0
+
+  constructor(options: VoiceAgentOptions = {}) {
+    this.helperPath = options.helperPath ?? join(appRoot, 'vendor/bin/audio-feed')
+    this.inputGain = options.inputGain ?? 1
+    this.inputGate = options.inputGate ?? 0
+    this.onError = options.onError
+    this.onChunkSent = options.onChunkSent
+  }
+
+  start(deviceName: string, session: VoiceAgentSession): void {
+    this.stop()
+    this.deviceName = deviceName
+    this.session = session
+    this.stopping = false
+    this.restartCount = 0
+    this.restartWindowStart = Date.now()
+    this.launch()
+  }
+
+  stop(): void {
+    if (this.stopping && !this.child && !this.session && !this.restartTimer) return
+    this.stopping = true
+    if (this.restartTimer) clearTimeout(this.restartTimer)
+    this.restartTimer = null
+
+    const child = this.child
+    this.child = null
+    if (child) {
+      child.stdin.end()
+      child.kill('SIGTERM')
+    }
+
+    const session = this.session
+    this.session = null
+    session?.close()
+  }
+
+  private launch(): void {
+    if (this.stopping || !this.session) return
+    const proc = spawn(
+      this.helperPath,
+      [this.deviceName, String(this.inputGain), String(this.inputGate)],
+      { stdio: ['pipe', 'pipe', 'pipe'] }
+    )
+    this.child = proc
+    let carry = Buffer.alloc(0)
+    let stderrCarry = ''
+    let restartScheduled = false
+
+    proc.stdout.on('data', (chunk: Buffer) => {
+      if (this.stopping || this.child !== proc || !this.session) return
+      const combined = carry.length === 0 ? chunk : Buffer.concat([carry, chunk])
+      const completeBytes = combined.length - (combined.length % VOICE_AGENT_FRAME_BYTES)
+      for (let offset = 0; offset < completeBytes; offset += VOICE_AGENT_FRAME_BYTES) {
+        const frame = combined.subarray(offset, offset + VOICE_AGENT_FRAME_BYTES)
+        const audio = frame.buffer.slice(
+          frame.byteOffset,
+          frame.byteOffset + frame.byteLength
+        ) as ArrayBuffer
+        this.session.sendAudio24(audio)
+        this.onChunkSent?.()
+      }
+      carry = Buffer.from(combined.subarray(completeBytes))
+    })
+
+    proc.stderr.setEncoding('utf8')
+    proc.stderr.on('data', (chunk: string) => {
+      stderrCarry += chunk
+      const lines = stderrCarry.split('\n')
+      stderrCarry = lines.pop() ?? ''
+      for (const line of lines) this.inspectStatusLine(line)
+    })
+
+    const scheduleRestart = (reason: string): void => {
+      if (restartScheduled || this.stopping || this.child !== proc) return
+      restartScheduled = true
+      this.child = null
+      this.onError?.(`audio-feedが異常終了しました(${reason})`)
+
+      const now = Date.now()
+      if (now - this.restartWindowStart > 60_000) {
+        this.restartCount = 0
+        this.restartWindowStart = now
+      }
+      if (this.restartCount >= MAX_RESTARTS_PER_MINUTE) {
+        this.onError?.('audio-feedの再起動が1分間に6回を超えたため停止しました')
+        return
+      }
+      this.restartCount += 1
+      this.restartTimer = setTimeout(() => {
+        this.restartTimer = null
+        this.launch()
+      }, RESTART_DELAY_MS)
+    }
+
+    proc.on('error', (error) => {
+      scheduleRestart(error.message)
+    })
+    proc.on('close', (code, signal) => {
+      if (stderrCarry.length > 0) this.inspectStatusLine(stderrCarry)
+      if (this.stopping || code === 0) return
+      const reason = signal === null ? `exit code ${code ?? 'unknown'}` : `signal ${signal}`
+      scheduleRestart(reason)
+    })
+  }
+
+  private inspectStatusLine(line: string): void {
+    if (line.trim().length === 0) return
+    try {
+      const status: unknown = JSON.parse(line)
+      if (
+        typeof status === 'object' &&
+        status !== null &&
+        'ok' in status &&
+        status.ok === false
+      ) {
+        const message = 'error' in status ? String(status.error) : 'audio-feed failed'
+        this.onError?.(message)
+      }
+    } catch {
+      this.onError?.(`audio-feedの起動応答が不正です: ${line}`)
+    }
+  }
+}
