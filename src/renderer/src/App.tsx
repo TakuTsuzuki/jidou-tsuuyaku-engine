@@ -376,27 +376,34 @@ export function App(): React.JSX.Element {
   // S9-6拡張: JIDO_DEBUG時のみ、BH16入力(=相手が実際に聞く最終ミックス)を並行キャプチャして
   // mainへ送りWAV保存する。製品動作(debugAudioCapture未設定)では一切動かない
   const debugBh16Capture = useRef<CaptureHandle | null>(null)
+  const debugBh16Generation = useRef(0)
+  const debugBh16DeviceId = inputs.find((d) => d.isBlackhole && d.deviceId !== 'default')?.deviceId
   useEffect(() => {
     const wanted = !!status?.debugAudioCapture
-    const bh16 = inputs.find((d) => d.isBlackhole && d.deviceId !== 'default')
-    if (!wanted || !bh16) {
+    if (!wanted || !debugBh16DeviceId) {
+      debugBh16Generation.current += 1
       debugBh16Capture.current?.stop()
       debugBh16Capture.current = null
       return
     }
     if (debugBh16Capture.current) return
-    void startCapture(bh16.deviceId, (f) => window.cockpit?.sendDebugBh16Audio?.(f), {
+    // in-flight世代ガード: effect再実行(デバイス列挙更新)との競合で並行キャプチャが
+    // 積み上がると、同一音声がフレーム単位でインターリーブ録音される(実地: 4本併走=4倍尺)
+    const generation = ++debugBh16Generation.current
+    void startCapture(debugBh16DeviceId, (f) => window.cockpit?.sendDebugBh16Audio?.(f), {
       voiceProcessing: false // ループバックは無加工で観測する
     })
       .then((h) => {
-        debugBh16Capture.current = h
+        if (generation !== debugBh16Generation.current || debugBh16Capture.current) h.stop()
+        else debugBh16Capture.current = h
       })
       .catch((err) => console.warn('[debug] BH16ミックス録音の開始に失敗:', err))
     return () => {
+      debugBh16Generation.current += 1
       debugBh16Capture.current?.stop()
       debugBh16Capture.current = null
     }
-  }, [status?.debugAudioCapture, inputs])
+  }, [status?.debugAudioCapture, debugBh16DeviceId])
 
   // S8-7/R19: 同時通訳の通訳モード区間だけ、実マイクの原声をBH16へミックス。
   const micMixActive = speakState.phase === 'live'
