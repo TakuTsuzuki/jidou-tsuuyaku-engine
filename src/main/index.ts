@@ -23,7 +23,7 @@ import { MeetingRecorder } from './pipeline/capture/recorder'
 import { startSystemTap, type SystemTapHandle } from './pipeline/capture/systemTap'
 import { appRoot } from './paths'
 import { meetingStamp } from '@shared/stamp'
-import { downsample48to16, downsample48to24, toArrayBuffer } from '@shared/pcm'
+import { applyGainInt16, downsample48to16, downsample48to24, STT_LANE_GAIN, toArrayBuffer } from '@shared/pcm'
 import { ListenPipeline } from './listen'
 import { stopWhisperServer } from './pipeline/stt/localWhisper'
 import { applyToEnv, loadSettings, saveSettings, toSafeSettings } from './settings'
@@ -268,7 +268,8 @@ app.whenReady().then(() => {
   // 16k(Listen me/ローカルSTT/simul)と24k(realtime直送)へ分配する
   ipcMain.on(IPC.R2M.AUDIO_MIC_FRAME, (_e, frame48: ArrayBuffer) => {
     const i48 = new Int16Array(frame48)
-    const i16 = downsample48to16(i48)
+    // S7-19(v2): STTレーンのみゲイン補償(raw取込でVAD下限割れを防ぐ)。24kはraw直送
+    const i16 = applyGainInt16(downsample48to16(i48), STT_LANE_GAIN)
     const i24 = downsample48to24(i48)
     const frame16 = i16.buffer as ArrayBuffer
     dbgMicRec?.push(Buffer.from(frame16))

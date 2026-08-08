@@ -69,3 +69,11 @@ describe('S8-16 InputGate(EpiAgent方式: 閉時はゼロで時間軸を維持�
     expect(out).toBe(spiky)
   })
 })
+
+describe('S7-19(v2) applyGainInt16(STTレーン専用ゲイン)', () => {
+  it('増幅とクランプ', async () => {
+    const { applyGainInt16 } = await import('@shared/pcm')
+    const out = applyGainInt16(new Int16Array([100, -100, 30000]), 6)
+    expect(Array.from(out)).toEqual([600, -600, 32767])
+  })
+})

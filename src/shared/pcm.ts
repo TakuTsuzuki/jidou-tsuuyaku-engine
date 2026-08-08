@@ -49,6 +49,22 @@ export function downsample48to16(input: Int16Array): Int16Array {
   return out
 }
 
+/**
+ * S7-19(v2): ローカルSTTレーン専用のデジタルゲイン(クランプ付き)。
+ * raw取込(EC/NS/AGC全OFF=EpiAgent準拠)では静かなマイクのRMSが適応VADの
+ * 絶対下限を割り発話検出が全滅するため、**16k(STT)分岐のみ**を増幅する。
+ * 24k(translations API)分岐には適用しない(送信側はEpiAgentと完全一致を維持)
+ */
+export const STT_LANE_GAIN = 6
+export function applyGainInt16(input: Int16Array, gain: number): Int16Array {
+  const out = new Int16Array(input.length)
+  for (let i = 0; i < input.length; i++) {
+    const v = input[i] * gain
+    out[i] = v > 32767 ? 32767 : v < -32768 ? -32768 : v
+  }
+  return out
+}
+
 /** S8-2: 16kHz PCM16 → 24kHz PCM16(線形補間)。Realtime通訳の入力用 */
 export function resample16to24(input: Int16Array): Int16Array {
   const outLen = Math.floor((input.length * 3) / 2)
