@@ -272,18 +272,8 @@ describe('Realtime出力終端 (S8-4改3/S8-5 v2)', () => {
 })
 
 // T24: ミックス音量のクランプ(0〜1・不正値は1)
-import { clampGain } from '../src/renderer/src/audio/speakStream'
+import { } from '../src/renderer/src/audio/speakStream'
 
-describe('T24 clampGain: ミックス音量の正規化', () => {
-  it('0〜1に収める', () => {
-    expect(clampGain(0.25)).toBe(0.25)
-    expect(clampGain(-1)).toBe(0)
-    expect(clampGain(2)).toBe(1)
-  })
-  it('NaN等の不正値は1(音が消える事故を防ぐ)', () => {
-    expect(clampGain(Number.NaN)).toBe(1)
-  })
-})
 
 // S8-4改3: フレーズ再プリロール(バースト到着のジッタでフレーズ途中が欠けない)
 describe('PcmStreamRing 再プリロール (S8-4改3)', () => {

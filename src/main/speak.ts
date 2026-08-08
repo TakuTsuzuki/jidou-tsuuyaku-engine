@@ -273,22 +273,26 @@ export class SpeakController {
 
   // ---- マイク入力のディスパッチ ----
 
-  /** rendererからのPTTマイクPCMフレーム */
-  pushAudio(frame: ArrayBuffer): void {
+  /**
+   * S7-19(v8): マイクフレームのディスパッチ。入口(index.ts/デバッグ注入)で
+   * 48k→16k/24kへ分配済みの両フレームを受け、realtimeレーンは24k直送、
+   * ローカルSTT系(simul/whisper)は16kを使う。
+   */
+  pushAudio(frame16: ArrayBuffer, frame24: ArrayBuffer): void {
     if (this.state.phase !== 'recording' && this.state.phase !== 'live') return
     this.flowMicFramesIn += 1
     // S14-2(v2): 有声フレーム数(gate-blocked誤検知の防止。無音保留は堰き止めではない)
-    if (rmsInt16(new Int16Array(frame)) > SILENT_INPUT_RMS) this.flowVoicedFramesIn += 1
+    if (rmsInt16(new Int16Array(frame16)) > SILENT_INPUT_RMS) this.flowVoicedFramesIn += 1
     if (this.state.phase === 'live') {
-      // S16: エンジン(simul=素通し/realtime=SilenceGate)の分岐はliveレーンが持つ
-      this.live.sendFrame(frame, () => {
+      // S16: エンジン(simul=16k/realtime=24k+InputGate)の分岐はliveレーンが持つ
+      this.live.sendFrame(frame16, frame24, () => {
         this.flowGateFramesOut += 1
       })
     } else if (this.rt) {
-      this.rt.sendAudio(frame)
+      this.rt.sendAudio24(frame24)
       this.flowGateFramesOut += 1
     } else {
-      this.consecutive.sendSttAudio(frame)
+      this.consecutive.sendSttAudio(frame16)
       this.flowGateFramesOut += 1
     }
   }
@@ -429,11 +433,6 @@ export class SpeakController {
     this.live.setTargetLang(this.targetLang()) // S16: simulセッションへも追従
   }
 
-  /** S8-11: 保存された区切り待ちを稼働中のliveセッションへ即時反映する。 */
-  onSettingsChanged(): void {
-    if (this.phaseNow() !== 'live') return
-    this.live.recreateGate()
-  }
 
   /** S9-6拡張: JIDO_DEBUG時のみindex.tsが設定する送出音声の傍受口(デバッグ録音用) */
   onDebugAudioOut?: (buf: ArrayBuffer) => void
@@ -502,7 +501,6 @@ export class SpeakController {
   private startFlowWatch(): void {
     this.stopFlowWatch()
     this.flowMonitor.reset()
-    this.live.gateForcedOpen = false
     this.flowTimer = setInterval(() => {
       const phase = this.phaseNow()
       if (phase !== 'recording' && phase !== 'live') return
@@ -530,9 +528,10 @@ export class SpeakController {
         this.onMessage?.('⚠ マイク入力が届いていません(デバイス接続・マイク権限をご確認ください)')
         break
       case 'gate-blocked':
+        // S8-16(v8): InputGateは閉時もゼロを送出する(時間軸維持)ため堰き止めは構造上
+        // 発生しない。ルール自体は純ロジックとして残し、発火したら実装バグとして警告する
         if (phase !== 'live') return
-        this.live.gateForcedOpen = true
-        this.onMessage?.('⚠ 区切り待ちが音声を堰き止めていたため自動バイパスしました')
+        this.onMessage?.('⚠ 送出ゲートの異常を検知しました(発生しないはずの状態です)')
         break
       case 'playback-stalled':
         // S8-9: 逐次通訳のrecording中は意図したバッファリングなので対象外

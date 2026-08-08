@@ -120,14 +120,13 @@ export const config = {
     },
     /** speakingで既知のTTS尺に加える再生余裕 */
     speakingGraceMs: 5_000,
-    /** S8-11(v3): 同時通訳の短い無音をスプライスし、発話単位をまとめる。閾値はフロア基準 */
+    /**
+     * S8-16(v8): EpiAgent方式の入力ゲート(閉時はゼロ送出=時間軸維持)。
+     * 旧SilenceGate(無音スプライス=時間軸切り詰め)は全廃。
+     * thresholdRms=0はゲート無効(EpiAgent既定と同じ。サーバVADに委ねる)
+     */
     live: {
-      releaseSilenceMs: 1200,
-      minEnergyThreshold: 0.005,
-      /** 発話閾値=ノイズフロア×この比(旧peakRatio=ピーク基準は実地で発話を堰き止め廃止) */
-      floorRatio: 3.0,
-      /** フェイルオープン: 実地で8sの堰き止めはUX致命のため3sへ短縮(2026-08-08) */
-      bypassAfterMs: 3000
+      inputGate: { thresholdRms: 0, holdMs: 700 }
     },
     /** S8: 音声→音声のリアルタイム通訳(OpenAIキー設定時の既定レーン。EpiAgent参照) */
     realtime: {

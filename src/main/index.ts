@@ -23,7 +23,7 @@ import { MeetingRecorder } from './pipeline/capture/recorder'
 import { startSystemTap, type SystemTapHandle } from './pipeline/capture/systemTap'
 import { appRoot } from './paths'
 import { meetingStamp } from '@shared/stamp'
-import { toArrayBuffer } from '@shared/pcm'
+import { downsample48to16, downsample48to24, toArrayBuffer } from '@shared/pcm'
 import { ListenPipeline } from './listen'
 import { stopWhisperServer } from './pipeline/stt/localWhisper'
 import { applyToEnv, loadSettings, saveSettings, toSafeSettings } from './settings'
@@ -264,10 +264,16 @@ app.whenReady().then(() => {
 
   // 自分のマイクフレーム: 通訳モード中はSpeakへ、Listen中(idle)はme書き起こしへ(S7-4)。
   // 各pushは内部でフェーズ判定するため両方へ渡してよい
-  ipcMain.on(IPC.R2M.AUDIO_MIC_FRAME, (_e, frame: ArrayBuffer) => {
-    dbgMicRec?.push(Buffer.from(frame))
-    speak.pushAudio(frame)
-    listen.pushMyAudio(frame)
+  // S7-19(v8): rendererからは48kフレームが届く。ここで一度だけ整数比変換し、
+  // 16k(Listen me/ローカルSTT/simul)と24k(realtime直送)へ分配する
+  ipcMain.on(IPC.R2M.AUDIO_MIC_FRAME, (_e, frame48: ArrayBuffer) => {
+    const i48 = new Int16Array(frame48)
+    const i16 = downsample48to16(i48)
+    const i24 = downsample48to24(i48)
+    const frame16 = i16.buffer as ArrayBuffer
+    dbgMicRec?.push(Buffer.from(frame16))
+    speak.pushAudio(frame16, i24.buffer as ArrayBuffer)
+    listen.pushMyAudio(frame16)
   })
   // S14: rendererの再生投入カウンタをFlowMonitorへ転送
   ipcMain.on(
@@ -311,7 +317,6 @@ app.whenReady().then(() => {
     const prev = loadSettings()
     const next = { ...prev, ...patch }
     saveSettings(next)
-    speak.onSettingsChanged()
     // 副作用は変更キーに応じて選択する。言語変更のたびにLLM再検出やfn-listenerの
     // kill→respawnを走らせない(レイテンシ最優先+PTT監視の瞬断防止)
     if (patch.openaiApiKey !== undefined) {

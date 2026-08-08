@@ -17,9 +17,8 @@ describe('S2-9: SafeSettings(APIキーはmainプロセスのみ)', () => {
   })
 
   it('キー以外の設定値はそのまま引き継ぐ', () => {
-    const safe = toSafeSettings({ ...DEFAULT_SETTINGS, myLang: 'en', liveHoldSec: 3 })
+    const safe = toSafeSettings({ ...DEFAULT_SETTINGS, myLang: 'en' })
     expect(safe.myLang).toBe('en')
-    expect(safe.liveHoldSec).toBe(3)
     expect(safe.meetingBrief).toEqual(DEFAULT_SETTINGS.meetingBrief)
   })
 })

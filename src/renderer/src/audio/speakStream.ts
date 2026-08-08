@@ -4,11 +4,7 @@
  */
 
 import {
-  SPEAK_DUCK_ATTACK_SEC,
   SPEAK_DUCK_HANGOVER_MS,
-  SPEAK_DUCK_RATIO,
-  SPEAK_DUCK_RELEASE_SEC,
-  SPEAK_MIX_BOOST,
   SPEAK_REALTIME_PREROLL_MS,
   SPEAK_REALTIME_REPREROLL_MS,
   SPEAK_REBUFFER_AFTER_MS,
@@ -17,22 +13,6 @@ import {
 } from '@shared/micRouting'
 import { findBlackhole16 } from './playback'
 
-/** R19/T24: ミックス音量(0〜1)。設定保存時に setMixGains で即時反映される */
-export function clampGain(v: number): number {
-  return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 1
-}
-
-let mixGains = { original: 0.25, translated: 1 }
-
-/** 設定変更を稼働中のセッションへも即時反映する(次回セッションにも適用) */
-export function setMixGains(original: number, translated: number): void {
-  mixGains = { original: clampGain(original), translated: clampGain(translated) }
-  if (desiredMicMix) desiredMicMix = { ...desiredMicMix, gain: mixGains.original }
-  if (player && !player.closed) {
-    player.aiGain.gain.value = mixGains.translated
-    if (player.micMix) player.micMix.gain.gain.value = mixGains.original
-  }
-}
 
 const INPUT_SAMPLE_RATE = 24_000
 const RING_CAPACITY_SECONDS = 30
@@ -241,15 +221,6 @@ export class PcmStreamRing {
   }
 }
 
-interface MicMix {
-  source: MediaStreamAudioSourceNode
-  boost: GainNode
-  compressor: DynamicsCompressorNode
-  /** R22-2/INV-4: AI訳の実再生中のみ原声を下げるサイドチェーン */
-  duck: GainNode
-  gain: GainNode
-}
-
 interface StreamPlayer {
   context: AudioContext
   node: AudioWorkletNode
@@ -260,7 +231,6 @@ interface StreamPlayer {
   ending: boolean
   notifyOnDrained: boolean
   receivedAudio: boolean
-  micMix: MicMix | null
 }
 
 /** S14: workletへ投入したチャンク数の累計(FlowMonitorのrenderer報告用) */
@@ -323,48 +293,19 @@ let player: StreamPlayer | null = null
 let initing: Promise<StreamPlayer> | null = null
 let lastDoneAt: number | null = null
 let streamGeneration = 0
-let micMixRequest = 0
-let micMixedPlayer: StreamPlayer | null = null
 let speakStreamCallbacks: { onDrained?: () => void } = {}
-/**
- * S8-7(v5): 原声ミックスのdesired-state。プレイヤーが再生成されても(playback-stalled
- * 復旧・BH16再解決等)、ここに宣言がある限り新プレイヤーへ自動で再接続する。
- * 旧実装はFlowMonitorのabort→closePlayerでミックスが切れたまま二度と戻らなかった(実地バグ)
- */
-let desiredMicMix: { stream: MediaStream; gain: number } | null = null
-
 /** S8-5(v2): graceful end後のworkletドレイン完了をmainへ通知する。 */
 export function setSpeakStreamCallbacks(cb: { onDrained?: () => void }): void {
   speakStreamCallbacks = cb
 }
 
-function detachPlayerMicMix(current: StreamPlayer): void {
-  const mix = current.micMix
-  if (!mix) return
-  current.micMix = null
-  if (micMixedPlayer === current) micMixedPlayer = null
-  mix.source.disconnect()
-  mix.boost.disconnect()
-  mix.compressor.disconnect()
-  mix.duck.disconnect()
-  mix.gain.disconnect()
-  // S7-10: ストリームはSTTキャプチャと共有(所有はcapture側)のためここでは止めない
-}
-
 function closePlayer(current: StreamPlayer): void {
   if (current.closed) return
   current.closed = true
-  detachPlayerMicMix(current)
   current.node.disconnect()
   current.aiGain.disconnect()
   current.muteGain.disconnect()
   void current.context.close()
-}
-
-function closeIfUnused(current: StreamPlayer): void {
-  if (current.closed || current.receivedAudio || current.ending || current.micMix) return
-  if (player === current) player = null
-  closePlayer(current)
 }
 
 async function createPlayer(): Promise<StreamPlayer> {
@@ -400,8 +341,9 @@ async function createPlayer(): Promise<StreamPlayer> {
         escalateWindowSamples: Math.round((outputRate * SPEAK_REPREROLL_ESCALATE_WINDOW_MS) / 1000)
       }
     })
+    // R19(v4): 送出はAI訳のみ(EpiAgent準拠)。原声ミックス廃止に伴いゲインは1固定
     const aiGain = context.createGain()
-    aiGain.gain.value = mixGains.translated
+    aiGain.gain.value = 1
     // BH16へ経路確立できない場合もworkletは消費し続け、最終段だけを無音化する。
     const muteGain = context.createGain()
     muteGain.gain.value = routedToMeeting ? 1 : 0
@@ -414,17 +356,11 @@ async function createPlayer(): Promise<StreamPlayer> {
       closed: false,
       ending: false,
       notifyOnDrained: false,
-      receivedAudio: false,
-      micMix: null
+      receivedAudio: false
     }
     // S15-1: 再生位置はストリーム(プレイヤー)相対。新プレイヤーでリセットする
     workletPlayedSamples = 0
     workletPlaying = false
-    // S8-7(v5): 原声ミックスの宣言が生きていれば新プレイヤーへ自動再接続する
-    // (playback-stalled復旧でプレイヤーが作り直されても原声が恒久ミュートされない)
-    if (desiredMicMix) {
-      attachMixToPlayer(current, desiredMicMix.stream, desiredMicMix.gain)
-    }
     // S9-6拡張v3: デバッグ中は注入信号タップを最初から有効化(後からのON/OFFも反映される)
     if (debugTxEnabled) node.port.postMessage({ type: 'tap', enabled: true })
     node.port.onmessage = (
@@ -459,20 +395,9 @@ async function createPlayer(): Promise<StreamPlayer> {
         return
       }
       if (event.data?.type === 'activity') {
-        // R22-2/INV-4: 実再生ベースのサイドチェーン。原声レーンのみへ作用(AI音声には触れない)
-        const active = event.data.active === true
-        workletPlaying = active
+        // R19(v4): 原声ミックス廃止によりダッキング対象は消滅。再生活動の統計のみ保持
+        workletPlaying = event.data.active === true
         duckTransitions += 1
-        const duck = current.micMix?.duck
-        if (duck) {
-          const t = current.context.currentTime
-          duck.gain.cancelScheduledValues(t)
-          duck.gain.setTargetAtTime(
-            active ? SPEAK_DUCK_RATIO : 1,
-            t,
-            active ? SPEAK_DUCK_ATTACK_SEC : SPEAK_DUCK_RELEASE_SEC
-          )
-        }
         return
       }
       if (event.data?.type !== 'drained') return
@@ -568,66 +493,6 @@ export async function pushSpeakChunk(pcm: ArrayBuffer): Promise<SpeakChunkResult
   return { accepted: true, routedToMeeting: current.routedToMeeting }
 }
 
-/**
- * S8-7(v4)/S7-10: 同時通訳の原声をAI音声と同じBH16 AudioContextへミックスする。
- * ストリームはSTTキャプチャと共有(多重getUserMediaの禁止=素の会議アプリと同じ1本)。
- * チェーン: source → boost(+18dB) → compressor → userGain → muteGain。
- * BT/VPIO経由の小信号(実測ピーク約-40dB)を可聴域へ正規化する。
- */
-/** プレイヤーへ原声ミックスチェーンを構築する(attachMicMixと自動再接続の共通部) */
-function attachMixToPlayer(current: StreamPlayer, stream: MediaStream, gainValue: number): void {
-  detachPlayerMicMix(current)
-  const source = current.context.createMediaStreamSource(stream)
-  const boost = current.context.createGain()
-  boost.gain.value = SPEAK_MIX_BOOST
-  const compressor = current.context.createDynamicsCompressor()
-  compressor.threshold.value = -20
-  compressor.knee.value = 10
-  compressor.ratio.value = 4
-  compressor.attack.value = 0.003
-  compressor.release.value = 0.15
-  // R22-2: サイドチェーンダッキング。AI訳の実再生中(workletのactivity通知)のみ下がる
-  const duck = current.context.createGain()
-  duck.gain.value = workletPlaying ? SPEAK_DUCK_RATIO : 1
-  const gain = current.context.createGain()
-  gain.gain.value = clampGain(gainValue)
-  source.connect(boost).connect(compressor).connect(duck).connect(gain).connect(current.muteGain)
-  current.micMix = { source, boost, compressor, duck, gain }
-  micMixedPlayer = current
-}
-
-export async function attachMicMix(
-  stream: MediaStream,
-  gainValue: number
-): Promise<{ attached: boolean; routedToMeeting: boolean }> {
-  desiredMicMix = { stream, gain: clampGain(gainValue) } // S8-7(v5): 宣言を保持
-  const request = ++micMixRequest
-  const current = await ensurePlayer()
-
-  if (request !== micMixRequest || current.closed || current.ending) {
-    // 別リクエストに追い越された(=こちらは破棄)。経路異常ではないので警告判定に使わない
-    closeIfUnused(current)
-    return { attached: false, routedToMeeting: false }
-  }
-
-  attachMixToPlayer(current, stream, gainValue)
-  if (current.context.state === 'suspended') {
-    await current.context.resume().catch(() => undefined)
-  }
-  return { attached: true, routedToMeeting: current.routedToMeeting }
-}
-
-/** idle復帰時に原声ミックスのノードとgetUserMediaを必ず解放する。 */
-export function detachMicMix(): void {
-  desiredMicMix = null // S8-7(v5): 宣言を撤回(以後の自動再接続を止める)
-  micMixRequest++
-  // doneドレイン中はplayer参照を外すが、idle復帰時の原声は即切断する。
-  const current = micMixedPlayer ?? player
-  if (!current) return
-  detachPlayerMicMix(current)
-  // ローカルTTSレーンではworkletへチャンクが来ないため、空プレイヤーをここで閉じる。
-  closeIfUnused(current)
-}
 
 /** abort=trueは即停止。doneはworklet内の残量を再生しきってから閉じる。 */
 export function endSpeakStream(abort: boolean): void {

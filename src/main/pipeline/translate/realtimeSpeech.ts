@@ -143,10 +143,13 @@ export class RealtimeTranslateSession {
 
   private dbgFrameCount = 0
 
-  /** 16kHz PCM16フレームを送る(内部で24kHzへ) */
-  sendAudio(frame: ArrayBuffer): void {
-    const input = new Int16Array(frame)
-    const up = resample16to24(input)
+  /**
+   * S7-19(v8): 24kHz PCM16フレームを**そのまま**送る(EpiAgent準拠)。
+   * 旧「16k入力→線形アップサンプル」は帯域8kHz+補間歪みをモデルへ食わせる品質劣化源
+   * だったため全廃。24k化は取込48kからmain入口の整数比ダウンサンプルが行う
+   */
+  sendAudio24(frame24: ArrayBuffer): void {
+    const input = new Int16Array(frame24)
     if (process.env.JIDO_E2E === '1' && this.dbgFrameCount++ % 20 === 0) {
       let peak = 0
       for (const v of input) if (Math.abs(v) > peak) peak = Math.abs(v)
@@ -156,7 +159,7 @@ export class RealtimeTranslateSession {
     }
     const msg = JSON.stringify({
       type: 'session.input_audio_buffer.append',
-      audio: Buffer.from(up.buffer, up.byteOffset, up.byteLength).toString('base64')
+      audio: Buffer.from(frame24).toString('base64')
     })
     if (this.open && this.ws.readyState === WebSocket.OPEN) this.ws.send(msg)
     else if (!this.open) this.queue.push(msg)

@@ -1,4 +1,5 @@
 import type { Lang } from '@shared/types'
+import { resample16to24 } from '@shared/pcm'
 import { RealtimeTranslateSession } from '../translate/realtimeSpeech'
 import type {
   LiveInterpreterCallbacks,
@@ -35,7 +36,10 @@ export class RealtimeLaneAdapter implements LiveInterpreterSession {
   }
 
   sendAudio(frame: ArrayBuffer): void {
-    this.session.sendAudio(frame)
+    // LiveInterpreterSession契約は16k入力。realtimeレーンへは互換変換して渡す
+    // (実マイク主経路はlive.tsが24k直送=S7-19。このアダプタ経由は縮退時のみ)
+    const up = resample16to24(new Int16Array(frame))
+    this.session.sendAudio24(up.buffer as ArrayBuffer)
   }
 
   setTargetLang(lang: Lang): void {

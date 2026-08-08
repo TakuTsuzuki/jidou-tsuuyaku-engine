@@ -3,7 +3,7 @@ import { IPC } from '@shared/ipc'
 import type { Lang, ListenOptions, SpeakState } from '@shared/types'
 import type { SpeakPhase } from '@shared/speakMachine'
 import { acceptInterpreterUtterance, holdRealtimeAudio } from '@shared/micRouting'
-import { PCM_FRAME_BYTES, toArrayBuffer } from '@shared/pcm'
+import { toArrayBuffer } from '@shared/pcm'
 import { takeCompleteSentences, type SpeakMarker } from '@shared/playbackPosition'
 import { wavDurationMs } from '@shared/wav'
 import { config } from '../config'
@@ -251,10 +251,10 @@ export class ConsecutiveInterpreter {
 
     const { drainSilenceMs, drainMaxMs } = config.speak.realtime
     const tapAt = Date.now()
-    const silence = new ArrayBuffer(PCM_FRAME_BYTES) // 50ms分のゼロPCM(サーバVADの発話終端検出用)
+    const silence = new ArrayBuffer(2400) // 50ms分のゼロPCM@24k(サーバVADの発話終端検出用)
     while (Date.now() - tapAt < drainMaxMs) {
       if (this.deps.phaseNow() !== 'speaking' || this.deps.getRt() !== rt) return // barge-inされた
-      rt.sendAudio(silence)
+      rt.sendAudio24(silence)
       await new Promise((r) => setTimeout(r, 150))
       // 最低1.5sは翻訳開始を待ち、その後イベントが途絶えたら完了とみなす
       if (Date.now() - tapAt >= 1500 && Date.now() - this.deps.lastRtEventAt() >= drainSilenceMs) break

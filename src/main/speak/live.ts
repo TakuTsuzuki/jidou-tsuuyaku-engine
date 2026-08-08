@@ -2,7 +2,7 @@ import type { BrowserWindow } from 'electron'
 import { IPC } from '@shared/ipc'
 import type { Lang, SpeakState } from '@shared/types'
 import type { SpeakPhase } from '@shared/speakMachine'
-import { SilenceGate } from '@shared/silenceGate'
+import { InputGate } from '@shared/inputGate'
 import { PCM_FRAME_MS } from '@shared/pcm'
 import { config } from '../config'
 import { loadSettings } from '../settings'
@@ -47,14 +47,11 @@ export class LiveInterpreter {
   // R12/R14: live中に会話が進んだら圧縮文脈をセッションへ再注入する
   private contextTimer: ReturnType<typeof setInterval> | null = null
   private lastContext = ''
-  private gate: SilenceGate | null = null
-  private gateBypassWarned = false
+  private gate: InputGate | null = null
   /** live表示用の出力transcript末尾(直近200文字) */
   private spokenTail = ''
   /** S9-6拡張v3: 入力書き起こし末尾(直近200文字。/stateのspeakText.source用) */
   private sourceTail = ''
-  /** S14-2(b): gate-blocked検出後はセッション終了まで素通しへ固定する */
-  gateForcedOpen = false
   /** S16: エンジン選択。realtime=既存経路(rtスロット) / simul=自前パイプライン */
   private engine: LiveEngineKind = 'realtime'
   private llm: Llm | null = null
@@ -70,8 +67,7 @@ export class LiveInterpreter {
     this.failures = 0
     this.spokenTail = ''
     this.sourceTail = ''
-    this.gate = this.createGate()
-    this.gateBypassWarned = false
+    this.gate = new InputGate(config.speak.live.inputGate)
   }
 
   /** S9-6拡張v3: live中の内部テキスト(/stateのspeakText用。phase=liveのときコーディネータが参照) */
@@ -97,53 +93,28 @@ export class LiveInterpreter {
   }
 
   /**
-   * live中のマイクフレームのエンジンへの送出。
-   * simul=素通し(区切りはcommitPolicy+whisper VADが担う=SilenceGate不要)、
-   * realtime=SilenceGate経由でrtへ(旧実装と同一)。
+   * S7-19/S8-16(v8): live中のマイクフレームのエンジンへの送出。
+   * simul=16kを素通し(区切りはcommitPolicy+whisper VADが担う)、
+   * realtime=24kをInputGate(閉時ゼロ置換=時間軸維持、既定は無効)経由で直送。
    */
-  sendFrame(frame: ArrayBuffer, onSent: () => void): void {
+  sendFrame(frame16: ArrayBuffer, frame24: ArrayBuffer, onSent: () => void): void {
     if (this.simul) {
-      this.simul.sendAudio(frame)
+      this.simul.sendAudio(frame16)
       onSent()
       return
     }
     const rt = this.deps.getRt()
     if (!rt) return
-    this.pushFrame(frame, (output) => {
-      rt.sendAudio(output)
-      onSent()
-    })
+    const gate = this.gate ?? new InputGate(config.speak.live.inputGate)
+    this.gate = gate
+    const gated = gate.process(new Int16Array(frame24), PCM_FRAME_MS)
+    rt.sendAudio24(gated.buffer as ArrayBuffer)
+    onSent()
   }
 
   /** stopLive用: 保留中の再接続と連続失敗カウンタを畳む */
   resetFailures(): void {
     this.failures = 0
-  }
-
-  /**
-   * live中のマイクフレームをゲートへ通す。送出順序を旧実装と同一に保つため、
-   * rt送信+流量カウントはコーディネータのsendコールバックで行う。
-   */
-  pushFrame(frame: ArrayBuffer, send: (out: ArrayBuffer) => void): void {
-    // S14-2(b): gate-blocked検出後はセッション終了まで素通しへ固定する
-    if (this.gateForcedOpen) {
-      send(frame)
-      return
-    }
-    const gate = this.gate ?? this.createGate()
-    this.gate = gate
-    for (const output of gate.push(frame)) send(output)
-    if (gate.wasBypassed() && !this.gateBypassWarned) {
-      this.gateBypassWarned = true
-      this.deps.onMessage?.(
-        '⚠ 区切り待ちを自動バイパスしました(マイク入力レベルが低いため)。⚙のマイク音量/距離をご確認ください'
-      )
-    }
-  }
-
-  /** S8-11: 保存された区切り待ち設定を稼働中のliveセッションへ即時反映する。 */
-  recreateGate(): void {
-    this.gate = this.createGate()
   }
 
   createSession(): void {
@@ -312,15 +283,4 @@ export class LiveInterpreter {
     this.contextTimer = null
   }
 
-  private createGate(): SilenceGate {
-    const settings = loadSettings()
-    return new SilenceGate({
-      holdMs: settings.liveHoldSec * 1000,
-      releaseSilenceMs: config.speak.live.releaseSilenceMs,
-      minEnergyThreshold: config.speak.live.minEnergyThreshold,
-      floorRatio: config.speak.live.floorRatio,
-      bypassAfterMs: config.speak.live.bypassAfterMs,
-      frameMs: PCM_FRAME_MS
-    })
-  }
 }

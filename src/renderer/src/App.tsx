@@ -23,9 +23,6 @@ import { SetupGuideModal } from './components/SetupGuideModal'
 import { listAudioInputs, startCapture, type AudioInputInfo, type CaptureHandle } from './audio/capture'
 import { playTts, stopTts } from './audio/playback'
 import {
-  attachMicMix,
-  setMixGains,
-  detachMicMix,
   endSpeakStream,
   getWorkletAudioStats,
   getWorkletPushedCount,
@@ -38,8 +35,7 @@ import {
   DEAD_INPUT_RMS,
   DEAD_INPUT_WINDOW_MS,
   myMicCaptureActive,
-  SilentInputDetector,
-  SPEAK_MIX_ORIGINAL_VOICE_GAIN
+  SilentInputDetector
 } from '@shared/micRouting'
 import { rmsInt16 } from '@shared/pcm'
 import {
@@ -77,7 +73,6 @@ export function App(): React.JSX.Element {
   const [playingMarkerIndex, setPlayingMarkerIndex] = useState(-1)
   const prevSpeakPhase = useRef<SpeakState['phase']>('idle')
   const micCapture = useRef<CaptureHandle | null>(null)
-  const [micStream, setMicStream] = useState<MediaStream | null>(null)
   const micStarting = useRef(false)
   const micGeneration = useRef(0)
   // S7-14: マイクデバイス消失(BT切断等)でトラックがendedになったら再解決を促す
@@ -219,7 +214,6 @@ export function App(): React.JSX.Element {
         if (s) {
           setMeetingLang(s.meetingLang)
           setMyLang(s.myLang)
-          setMixGains(s.mixOriginalGain, s.mixTranslatedGain)
         }
       })
       .finally(() => void refreshDevices())
@@ -263,7 +257,6 @@ export function App(): React.JSX.Element {
       micGeneration.current += 1
       micCapture.current.stop()
       micCapture.current = null
-      setMicStream(null)
     }
     // S7-10(v3): live区間のみVPIO無効。VPIO有効中はmacOSが他の再生音声をダッキングするため、
     // ユーザーが話すたびにBH16上のAI訳音声が沈む(実地 2026-08-08「ブツブツ途切れる」の一因)。
@@ -282,7 +275,6 @@ export function App(): React.JSX.Element {
       micGeneration.current += 1
       micCapture.current.stop()
       micCapture.current = null
-      setMicStream(null)
     }
     // S7-7(v2): 解決先が変わったらキャプチャを張り替える(E2E上書きの遅延到着=V9ブートレース、
     // システム既定入力の切替、S7-18の死亡除外)。従来はトラックended時しか張り替えず、
@@ -296,7 +288,6 @@ export function App(): React.JSX.Element {
       micGeneration.current += 1
       micCapture.current.stop()
       micCapture.current = null
-      setMicStream(null)
     }
     if (active && !micCapture.current && !micStarting.current) {
       micStarting.current = true
@@ -328,7 +319,6 @@ export function App(): React.JSX.Element {
             micGeneration.current += 1
             micCapture.current?.stop()
             micCapture.current = null
-            setMicStream(null)
             setMicEpoch((e) => e + 1)
           }
         },
@@ -343,7 +333,6 @@ export function App(): React.JSX.Element {
           if (generation !== micGeneration.current) h.stop()
           else {
             micCapture.current = h
-            setMicStream(h.stream) // S7-10: ミックスは同じストリームを共有する
             // S7-14: デバイス消失は即座にエフェクト再実行で拾う(devicechange未発火環境の保険)
             h.stream.getAudioTracks().forEach((t) =>
               t.addEventListener('ended', () => setMicEpoch((e) => e + 1), { once: true })
@@ -368,7 +357,6 @@ export function App(): React.JSX.Element {
       if (micCapture.current) {
         micCapture.current.stop()
         micCapture.current = null
-        setMicStream(null)
       }
     }
     if (speakState.phase === 'idle') stopTts()
@@ -416,32 +404,8 @@ export function App(): React.JSX.Element {
     }
   }, [status?.debugAudioCapture, debugBh16DeviceId])
 
-  // S8-7/R19: 同時通訳の通訳モード区間だけ、実マイクの原声をBH16へミックス。
-  const micMixActive = speakState.phase === 'live'
-  useEffect(() => {
-    if (!micMixActive || !micStream) {
-      detachMicMix()
-      return
-    }
-
-    let stale = false
-    // S7-10: 新たにgetUserMediaせず、STTキャプチャと同じストリームをミックスへ共有する
-    void attachMicMix(
-      micStream,
-      settingsRef.current?.mixOriginalGain ?? SPEAK_MIX_ORIGINAL_VOICE_GAIN
-    ).then(
-      ({ attached, routedToMeeting }) => {
-        if (!stale && attached) setVirtualMicMissing(!routedToMeeting)
-      },
-      () => {
-        if (!stale) setVirtualMicMissing(true)
-      }
-    )
-    return () => {
-      stale = true
-      detachMicMix()
-    }
-  }, [micMixActive, micStream])
+  // R19(v4)/S8-7撤廃: 同時通訳の送出は**AI訳のみ**(EpiAgent準拠)。
+  // 原声ミックス(boost+compressor+GainNode→BH16)はクリップ・混濁の根源として全廃した
 
   // R15: 会議音声はmainプロセスのシステム出力タップが取得するため、rendererの取込は不要
   const toggleListen = useCallback(async () => {
@@ -512,7 +476,6 @@ export function App(): React.JSX.Element {
         <SettingsModal
           onClose={() => setShowSettings(false)}
           onSaved={(next) => {
-            setMixGains(next.mixOriginalGain, next.mixTranslatedGain)
             settingsRef.current = next
           }}
           onOpenGuide={() => {

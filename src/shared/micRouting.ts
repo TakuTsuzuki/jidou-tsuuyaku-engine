@@ -18,16 +18,6 @@ export const SPEAK_REPREROLL_MAX_MS = 1600
 export const SPEAK_REPREROLL_ESCALATE_WINDOW_MS = 5_000
 /** S8-4改3: この長さの連続無音出力で「フレーズ終端」とみなし再プリロールへ入る。 */
 export const SPEAK_REBUFFER_AFTER_MS = 250
-/** S8-7: rendererとmain configが共有する同時通訳ミックス設定。 */
-export const SPEAK_MIX_ORIGINAL_VOICE_GAIN = 0.25
-/**
- * S8-7(v3): Chromium AECは同一rendererの再生音(原声ミックス)を参照して生声を
- * 自己相殺するため無効にする。相手声のスピーカー回り込みは会議アプリ側のAECが除去する。
- */
-export const SPEAK_MIX_AEC = false
-/** S8-7(v4): 生声ミックスの前置ブースト。後段のコンプレッサでピークを整える。
- * 入力はVPIO(AGC込み)ストリームの共有(S7-10 v2)前提の控えめな値 */
-export const SPEAK_MIX_BOOST = 3
 /** マイク無音警告(製品機能): この閾値未満(int16 RMS)が窓時間続いたら一度だけ通知 */
 export const SILENT_INPUT_RMS = 120
 export const SILENT_INPUT_WINDOW_MS = 15_000
@@ -41,13 +31,9 @@ export const SILENT_INPUT_WINDOW_MS = 15_000
 export const DEAD_INPUT_RMS = 5
 export const DEAD_INPUT_WINDOW_MS = 10_000
 /**
- * R22-2/INV-4: 動的ダッキング。AI訳音声が実際に鳴っている区間のみ原声を下げる。
- * 判定はworkletのactivity通知(実再生ベース。hangoverは worklet 側)。
- * duckedRatioはoriginalGainへの乗算比(既定0.25×0.4=実効0.10)。
+ * workletのactivity通知(実再生ベース)のハングオーバー。再生位置ハイライト(S15)と
+ * 再生活動統計に使う。旧ダッキング機構(R22-2)は原声ミックス廃止(R19v4)と共に撤去
  */
-export const SPEAK_DUCK_RATIO = 0.4
-export const SPEAK_DUCK_ATTACK_SEC = 0.06
-export const SPEAK_DUCK_RELEASE_SEC = 0.3
 export const SPEAK_DUCK_HANGOVER_MS = 150
 
 /** Listen中にマイクから実質無音しか届かない状態を検知する(退行・設定ミスの即時可視化)。 */

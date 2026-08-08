@@ -3,15 +3,8 @@ import {
   acceptInterpreterUtterance,
   holdRealtimeAudio,
   myMicCaptureActive,
-  routeMicFrame,
-  SPEAK_MIX_AEC
+  routeMicFrame
 } from '@shared/micRouting'
-
-describe('SPEAK_MIX_AEC (S8-7 v3改)', () => {
-  it('同一rendererの再生音による生声自己相殺を避けるため無効', () => {
-    expect(SPEAK_MIX_AEC).toBe(false)
-  })
-})
 
 // S7-4改2: マイクフレームの振り分け
 describe('routeMicFrame (S7-4改2)', () => {

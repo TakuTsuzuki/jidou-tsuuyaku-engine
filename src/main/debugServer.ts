@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import { PCM_FRAME_BYTES, PCM_SAMPLE_RATE, toArrayBuffer } from '@shared/pcm'
+import { PCM_FRAME_BYTES, PCM_SAMPLE_RATE, resample16to24, toArrayBuffer } from '@shared/pcm'
 import type {
   AppStatus,
   ListenLang,
@@ -43,7 +43,7 @@ export interface DebugSpeak {
     rebuffers: number
   }
   phaseNow(): SpeakState['phase']
-  pushAudio(frame: ArrayBuffer): void
+  pushAudio(frame16: ArrayBuffer, frame24: ArrayBuffer): void
   onHotkeyTap(): void
   startLive(engine?: 'simul' | 'realtime'): Promise<void>
   stopLive(): void
@@ -172,7 +172,10 @@ export async function dispatchDebugRequest(
     await injectPcm(
       body,
       (frame) => {
-        speak.pushAudio(frame)
+        // E2E互換: 注入資産は16k固定。realtime用24kは線形アップサンプルで合成する
+        // (実マイク経路はS7-19の48k整数比変換。ここはテスト専用の互換経路)
+        const up = resample16to24(new Int16Array(frame))
+        speak.pushAudio(frame, up.buffer as ArrayBuffer)
         listen.pushMyAudio(frame)
       },
       url.searchParams.get('finalize') === '1',

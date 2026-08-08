@@ -86,10 +86,7 @@ export interface UserSettings {
   /** 録音操作の登録キー(要 入力監視権限)。⌥Spaceトグルは常に併用可 */
   pttKey: PttKey
   /** R19: ミックス音量(0〜1)。original=自分の生声、translated=翻訳AI音声 */
-  mixOriginalGain: number
-  mixTranslatedGain: number
   /** S8-11: 同時通訳でサーバへ区切りを見せるまで待つ無音秒数(0=無効) */
-  liveHoldSec: number
   /** 会議言語・自分の言語(前回選択を記憶) */
   meetingLang: ListenLang
   myLang: Lang
@@ -107,9 +104,6 @@ export const DEFAULT_SETTINGS: UserSettings = {
   ttsProvider: 'auto',
   interpreterVoice: 'alloy',
   pttKey: 'fn',
-  mixOriginalGain: 0.25,
-  mixTranslatedGain: 1,
-  liveHoldSec: 2,
   meetingLang: 'auto',
   myLang: 'ja',
   minutesFolder: '',
