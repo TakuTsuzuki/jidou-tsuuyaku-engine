@@ -1,7 +1,7 @@
 /**
  * オーディオキャプチャ(docs/ARCHITECTURE.md §1 / DESIGN-SENDSIDE-V8.md)。
  * - 自分のマイク音声のキャプチャ(会議音声はmainのシステム出力タップが担当, R15)
- * S7-19(v8): AudioContext(48kHz)+AudioWorkletで PCM16 50msフレーム(2400サンプル)化し
+ * S7-19(v2): AudioContext(48kHz)+AudioWorkletで PCM16 50msフレーム(2400サンプル)化し
  * mainへIPC転送する。16k/24kへの分配はmain側の整数比ダウンサンプルが行う
  * (旧: 16k取込→24k線形アップサンプルはEpiAgentとの品質差の主因だった)。
  */
@@ -31,7 +31,7 @@ export interface CaptureHandle {
   stream: MediaStream
   /** このストリームを開いたときのボイス処理設定(live遷移時の再オープン判定に使う) */
   voiceProcessing: boolean
-  /** S7-10(v4): 実際に適用した制約キー(ec/ns/agc)。再オープン判定はこちらが正 */
+  /** 実際に適用した制約キー(ec/ns/agc)。raw経路への収束確認に使う */
   processingKey: string
   stop(): void
 }
@@ -40,23 +40,18 @@ export async function startCapture(
   deviceId: string | null,
   onFrame: (pcm16: ArrayBuffer) => void,
   opts?: {
-    /**
-     * S7-6: 実マイク用のボイス処理(エコキャン/ノイズ抑制)。
-     * スピーカーから出る相手音声の二重書き起こしを抑える。
-     * 原音キャプチャが必要な用途では既定OFFのままにする
-     */
+    /** ボイス処理の一括指定。S7-19(v2)の製品マイク経路は常にfalse */
     voiceProcessing?: boolean
     /**
-     * S7-10(v4): live用の分離制約。echoCancellation=falseでVPIO(=macOSの再生ダッキング)を
-     * 回避しつつ、noiseSuppression/autoGainControlはソフトウェア実装を有効にする
-     * (2026-08-08 実地: 全部OFFは環境ノイズがゲートを超えAPIへ流れ幻覚翻訳を誘発した)
+     * 個別制約。S7-19(v2)の製品マイク経路はEC/NS/AGCすべてfalseで
+     * EpiAgentのAudioQueue直結と同等の完全raw取込にする
      */
     constraints?: { echoCancellation: boolean; noiseSuppression: boolean; autoGainControl: boolean }
   }
 ): Promise<CaptureHandle> {
   const vp = opts?.voiceProcessing ?? false
   const c = opts?.constraints ?? { echoCancellation: vp, noiseSuppression: vp, autoGainControl: vp }
-  // S7-19(v8): 48k取込(ChromiumのSRCで固定)。ダウンサンプルはmain側の整数比変換
+  // S7-19(v2): 48k取込(ChromiumのSRCで固定)。ダウンサンプルはmain側の整数比変換
   const ctx = new AudioContext({ sampleRate: 48000 })
   // S7-13: 絶対パス指定はパッケージ版(file://読み込み)でFSルートを指して404になり、
   // キャプチャが無言で始まらない(devのviteサーバでは露見しない)。ページ相対で解決する
@@ -74,8 +69,8 @@ export async function startCapture(
   const source = ctx.createMediaStreamSource(stream)
   const node = new AudioWorkletNode(ctx, 'pcm16-capture')
   node.port.onmessage = (e: MessageEvent<ArrayBuffer>) => onFrame(e.data)
-  // S7-19(v8): ブースト段は廃止(EpiAgent準拠のraw経路。レベル補正は適応VAD S1-11と
-  // ソフトAGC(constraints)が担う。旧SPEAK_MIX_BOOSTはミックス廃止と共に削除)
+  // S7-19(v2): ブーストもEC/NS/AGCも持たないEpiAgent準拠のraw経路。
+  // 旧SPEAK_MIX_BOOSTは原声ミックス廃止と共に削除済み
   source.connect(node)
 
   return {

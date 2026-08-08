@@ -9,6 +9,8 @@ import type { Lang } from '@shared/types'
 import { resample16to24 } from '@shared/pcm'
 import { config } from '../../config'
 
+const REALTIME_SEND_CHUNK_SAMPLES = 480 // 20ms @ 24kHz (EpiAgent sendChunkFrames_)
+
 /** S8-1: OpenAIキーがあればrealtime、なければローカル段階パイプライン(whisper→LLM→TTS) */
 export function chooseSpeakLane(hasOpenAiKey: boolean): 'realtime' | 'local' {
   return hasOpenAiKey ? 'realtime' : 'local'
@@ -83,6 +85,8 @@ export class RealtimeTranslateSession {
   private ws: WebSocket
   private open = false
   private queue: string[] = [] // open前に届いたフレームを保持
+  /** S7-19(v2): EpiAgent同様、WS送信は20ms(480 samples@24k)単位。端数は次回へ繰り越す */
+  private pendingInputPcm = new Int16Array(0)
 
   constructor(
     apiKey: string,
@@ -92,7 +96,10 @@ export class RealtimeTranslateSession {
   ) {
     const { url, model } = config.speak.realtime
     this.ws = new WebSocket(`${url}?model=${model}`, {
-      headers: { Authorization: `Bearer ${apiKey}` }
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'OpenAI-Safety-Identifier': 'jido-tsuyaku-local'
+      }
     })
     this.ws.on('open', () => {
       this.sendSessionUpdate()
@@ -144,7 +151,8 @@ export class RealtimeTranslateSession {
   private dbgFrameCount = 0
 
   /**
-   * S7-19(v8): 24kHz PCM16フレームを**そのまま**送る(EpiAgent準拠)。
+   * S7-19(v2): 24kHz PCM16フレームを**そのまま**受け、EpiAgentと同じ
+   * 480サンプル(20ms)単位へ再チャンク化して送る。端数は次回入力へ繰り越す。
    * 旧「16k入力→線形アップサンプル」は帯域8kHz+補間歪みをモデルへ食わせる品質劣化源
    * だったため全廃。24k化は取込48kからmain入口の整数比ダウンサンプルが行う
    */
@@ -157,17 +165,29 @@ export class RealtimeTranslateSession {
         `[dbg] rt send #${this.dbgFrameCount - 1} peak=${peak} open=${this.open} ws=${this.ws.readyState} queued=${this.queue.length}`
       )
     }
-    const msg = JSON.stringify({
-      type: 'session.input_audio_buffer.append',
-      audio: Buffer.from(frame24).toString('base64')
-    })
-    if (this.open && this.ws.readyState === WebSocket.OPEN) this.ws.send(msg)
-    else if (!this.open) this.queue.push(msg)
+
+    const combined = new Int16Array(this.pendingInputPcm.length + input.length)
+    combined.set(this.pendingInputPcm)
+    combined.set(input, this.pendingInputPcm.length)
+
+    let offset = 0
+    while (combined.length - offset >= REALTIME_SEND_CHUNK_SAMPLES) {
+      const chunk = combined.subarray(offset, offset + REALTIME_SEND_CHUNK_SAMPLES)
+      const msg = JSON.stringify({
+        type: 'session.input_audio_buffer.append',
+        audio: Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength).toString('base64')
+      })
+      if (this.open && this.ws.readyState === WebSocket.OPEN) this.ws.send(msg)
+      else if (!this.open) this.queue.push(msg)
+      offset += REALTIME_SEND_CHUNK_SAMPLES
+    }
+    this.pendingInputPcm = combined.slice(offset)
   }
 
   close(): void {
     this.open = false
     this.queue = []
+    this.pendingInputPcm = new Int16Array(0)
     try {
       this.ws.close()
     } catch {

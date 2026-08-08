@@ -258,18 +258,14 @@ export function App(): React.JSX.Element {
       micCapture.current.stop()
       micCapture.current = null
     }
-    // S7-10(v3): live区間のみVPIO無効。VPIO有効中はmacOSが他の再生音声をダッキングするため、
-    // ユーザーが話すたびにBH16上のAI訳音声が沈む(実地 2026-08-08「ブツブツ途切れる」の一因)。
-    // v2で撤回された「live中VPIO無効」の退行原因(AGC喪失×固定閾値VAD=書き起こし全滅)は、
-    // S1-11の適応VAD+キャプチャ側boostで解消済みのため再適用する。逐次・idleは従来どおり有効
-    // (S7-6のエコキャンはスピーカー利用時の回り込み対策。live+スピーカーはR19どおりヘッドホン推奨)
-    const wantVp = speakState.phase !== 'live'
-    // S7-10(v4): live中はVPIO(=echoCancellation)のみOFFにしてmacOSの再生ダッキングを回避し、
-    // ノイズ抑制/AGCはソフトウェア実装を維持する(全OFFは環境ノイズがゲートを超えて
-    // APIへ流れ続け幻覚翻訳を誘発した=実地 2026-08-08)
-    const wantConstraints = wantVp
-      ? { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
-      : { echoCancellation: false, noiseSuppression: true, autoGainControl: true }
+    // S7-19(v2): EpiAgentのAudioQueue直結と揃え、全フェーズで完全raw取込に固定する。
+    // EC/NS/AGCを一切使わず、フェーズ遷移による音声処理の切替・再オープンも発生させない。
+    // 旧「全OFFで幻覚翻訳」の知見は16k→24kアップサンプル時代のもので、48k直送の実測により撤回。
+    const wantConstraints = {
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false
+    }
     const wantKey = `ec:${wantConstraints.echoCancellation}/ns:${wantConstraints.noiseSuppression}/agc:${wantConstraints.autoGainControl}`
     if (active && micCapture.current && micCapture.current.processingKey !== wantKey) {
       micGeneration.current += 1
@@ -323,8 +319,8 @@ export function App(): React.JSX.Element {
           }
         },
         {
-          voiceProcessing: wantVp, // S7-6/S7-10
-          constraints: wantConstraints // S7-10(v4)
+          voiceProcessing: false,
+          constraints: wantConstraints // S7-19(v2): EpiAgent同等の完全raw
         }
       )
         .then((h) => {
