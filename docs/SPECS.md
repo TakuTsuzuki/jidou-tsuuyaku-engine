@@ -224,3 +224,11 @@ EpiAgent `TranslationRouter` / `StreamingResampler` の音声送信経路を忠�
 | S17-4 | **session transcriptの保証**: translationsセッション更新で`audio.input.transcription={model:gpt-realtime-whisper}`を明示し、S-Tの生命線であるinput/output transcript deltaを常に配信させる。出力言語以外のセッション設定はS-Vの検証済み経路を変えない | `realtimeSpeech.test.ts`+実APIプローブ |
 | S17-5 | **S-T(TranscriptAgent)**: LiveInterpreterのinput/output transcript deltaを購読し、到着ごとに同一IDのme partial segmentを`TRANSCRIPT`で即時更新する。source文末(`。`・`.`・`?`・`!`、全角感嘆符/疑問符も含む)または3秒のデルタ途絶でfinal化し、時間近接のspokenを実際の送出訳として同一セグメントへペアリング、ContextStore/議事録へ記録する。表示にデバウンスは入れない。逐次通訳の確定正規化も同じ純関数を使う | `transcriptAgent.test.ts`+`speakRecovery.test.ts`+`listenThread.test.ts` |
 | S17-6 | **V12ネイティブE2E**: `JIDO_E2E=1`の場合だけ`JIDO_E2E_FEED_DEVICE`でVoiceAgent入力名を上書きできる。V8は`BlackHole 16ch`を指定し、`audio-play`でフィクスチャWAVをBH16へ再生してS-V取込流量・翻訳音声バイト・S-T由来me final・idle復帰を判定する。通常製品起動ではこの環境変数を無視する | `speakRecovery.test.ts`+`npx tsx scripts/e2e/run.ts`(V8/V12) |
+
+## S18. コクピットUI改善(実地フィードバック 2026-08-08)
+
+| ID | 仕様 | 検証 |
+|---|---|---|
+| S18-1 | **liveカラオケ進捗**: liveレーン(realtime/simul両方)は`outputTranscript`デルタ受信ごとに`SPEAK_AUDIO_MARKER`で`{id, text:デルタ, endByteOffset:その時点の累計送出音声バイト数(24k PCM16)}`を送る。rendererはSpeakBarのlive表示を2段にし、下段へ現在文(直近の文境界から)を折り返しつきで全文表示、workletの再生位置(`playedInputBytes`)と各マーカーの`endByteOffset`の比較で送出済み部分をカラオケ式に色分けする。表示窓の決定(`liveKaraokeWindow`: 再生済みの完結文は落とし、現在文+未送出を残す。上限300字)は`@shared`の純関数で行う。live突入・離脱でマーカーはリセット、保持は直近100個に制限 | `playbackPosition.test.ts`(liveKaraokeWindow)+実機 |
+| S18-2 | **発言ログのstick-to-bottom**: 自動追従は「最下部付近(40px以内)にいるとき」のみ行い、上へスクロール中は新着で位置を動かさない。最下部付近判定は`@shared`純関数`isNearBottom(scrollTop, scrollHeight, clientHeight, threshold=40)`。最下部を外れたらログ右下に↓ボタンをオーバーレイ表示し、押下で最下部へ移動して追従再開する | `transcriptView.test.ts`(isNearBottom)+実機 |
+| S18-3 | **表示切替の常時表示**: 発言ログのペインをflexカラム化し、ヘッダ(タイトル+併記/原文/相手/自分)は固定、スクロールは本文(`.segments`)のみに限定する。ヘッダはスクロール量に関わらず常に見える | 実機(目視) |
