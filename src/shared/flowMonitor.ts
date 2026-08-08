@@ -8,6 +8,12 @@ export interface FlowSnapshot {
   atMs: number
   /** main: speak.pushAudio 受領数(recording/live中) */
   micFramesIn: number
+  /**
+   * S14-2(v2): 有声(RMS>閾値)のマイクフレーム数。gate-blocked判定はこちらを使う。
+   * 旧v1は全フレーム数と比較していたため、ユーザーが黙っている正当な無音保留を
+   * 「堰き止め」と誤判定し、ゲートを永久バイパスへ倒していた(実地 2026-08-08)
+   */
+  voicedFramesIn: number
   /** main: SilenceGate通過数(recording中はmicと同値) */
   gateFramesOut: number
   /** main: Realtime翻訳音声の受信バイト */
@@ -22,6 +28,7 @@ export type FlowIssue = 'mic-stalled' | 'gate-blocked' | 'playback-stalled'
 
 const COUNTER_KEYS = [
   'micFramesIn',
+  'voicedFramesIn',
   'gateFramesOut',
   'rtAudioBytesIn',
   'rendererChunksOut',
@@ -44,6 +51,7 @@ export class FlowMonitor {
   private last: FlowSnapshot | null = null
   private lastIncreaseAt: Record<CounterKey, number> = {
     micFramesIn: 0,
+    voicedFramesIn: 0,
     gateFramesOut: 0,
     rtAudioBytesIn: 0,
     rendererChunksOut: 0,
@@ -70,9 +78,11 @@ export class FlowMonitor {
     const stalledFor = (key: CounterKey): number => s.atMs - this.lastIncreaseAt[key]
     const issues: FlowIssue[] = []
 
+    // S14-2(v2): 「話しているのに」ゲートが止まっている場合だけ発火する。
+    // 無音フレームの継続はゲートの正当な保留であり堰き止めではない
     if (
       stalledFor('gateFramesOut') >= GATE_STALL_MS &&
-      this.lastIncreaseAt.micFramesIn > this.lastIncreaseAt.gateFramesOut
+      this.lastIncreaseAt.voicedFramesIn > this.lastIncreaseAt.gateFramesOut
     ) {
       issues.push('gate-blocked')
     }

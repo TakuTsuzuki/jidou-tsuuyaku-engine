@@ -4,6 +4,8 @@ import { FlowMonitor, type FlowSnapshot } from '@shared/flowMonitor'
 const snapshot = (atMs: number, patch: Partial<FlowSnapshot> = {}): FlowSnapshot => ({
   atMs,
   micFramesIn: 0,
+  // 既定はmicと同値(=有声)。無音保留のケースだけ明示的に据え置く
+  voicedFramesIn: patch.micFramesIn ?? 0,
   gateFramesOut: 0,
   rtAudioBytesIn: 0,
   rendererChunksOut: 0,
@@ -21,13 +23,31 @@ describe('S14 FlowMonitor', () => {
     expect(monitor.observe(snapshot(10_000))).toEqual([])
   })
 
-  it('micが増加してgate出力が8秒増えないとgate-blockedを発火する', () => {
+  it('S14-2(v2): 有声フレームが増加してgate出力が8秒増えないとgate-blockedを発火する', () => {
     const monitor = new FlowMonitor()
 
     monitor.observe(snapshot(0))
     expect(monitor.observe(snapshot(2_000, { micFramesIn: 1 }))).toEqual([])
     expect(monitor.observe(snapshot(7_999, { micFramesIn: 2 }))).toEqual([])
     expect(monitor.observe(snapshot(8_000, { micFramesIn: 3 }))).toContain('gate-blocked')
+  })
+
+  it('S14-2(v2)回帰: 無音フレームだけが流れる区間(ユーザーが黙っている)では発火しない', () => {
+    // 実地 2026-08-08: 旧v1は全フレーム数で判定したため、正当な無音保留を「堰き止め」と
+    // 誤判定し、ゲートを永久バイパスへ倒していた
+    const monitor = new FlowMonitor()
+
+    monitor.observe(snapshot(0, { micFramesIn: 1, voicedFramesIn: 1, gateFramesOut: 1 }))
+    // 以後、フレームは届き続けるが全て無音(voicedFramesInが増えない)
+    expect(
+      monitor.observe(snapshot(4_000, { micFramesIn: 80, voicedFramesIn: 1, gateFramesOut: 1 }))
+    ).toEqual([])
+    expect(
+      monitor.observe(snapshot(9_000, { micFramesIn: 180, voicedFramesIn: 1, gateFramesOut: 1 }))
+    ).toEqual([])
+    expect(
+      monitor.observe(snapshot(15_000, { micFramesIn: 300, voicedFramesIn: 1, gateFramesOut: 1 }))
+    ).toEqual([])
   })
 
   it('rt受信が増加してworklet投入が5秒停滞するとplayback-stalledを発火する', () => {

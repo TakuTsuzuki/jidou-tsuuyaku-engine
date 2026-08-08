@@ -184,7 +184,7 @@ vs realtime≈2-4s。CARTESIA_API_KEY設定時はsimulのTTS段が~0.2sになり
 | ID | 仕様 | 検証 |
 |---|---|---|
 | S14-1 | mainは通訳経路のホップ別カウンタを保持する: `micFramesIn`(pushAudio受領)/`gateFramesOut`(SilenceGate通過)/`rtAudioBytesIn`(翻訳音声受信)/`rendererChunksOut`(SPEAK_AUDIO_CHUNK送出)。rendererは`workletPushed`(再生投入)を2秒ごとにmainへ報告する(IPC `AUDIO_FLOW_REPORT`) | `flowMonitor.test.ts`(純ロジック) |
-| S14-2 | live/recording中、監視ルールを純関数で判定する: (a)micFramesInが5秒間増えていない→「マイク入力が届いていません」 (b)micは増えるがgate出力が8秒ゼロ→SilenceGateバイパス(S8-11 v2と連動) (c)rtAudioBytesInは増えるがworkletPushedが5秒増えない→「再生経路が詰まっています」+プレイヤー再生成 (d)警告は同一要因につき1セッション1回 | `flowMonitor.test.ts` |
+| S14-2(v2) | live/recording中、監視ルールを純関数で判定する: (a)micFramesInが5秒間増えていない→「マイク入力が届いていません」 (b)**有声フレーム(voicedFramesIn=RMS>閾値)**は増えるがgate出力が8秒ゼロ→SilenceGateバイパス(v1は全フレーム数で判定したため、ユーザーが黙っている正当な無音保留を「堰き止め」と誤判定しゲートを永久バイパスへ倒していた=実地 2026-08-08) (c)rtAudioBytesInは増えるがworkletPushedが5秒増えない→「再生経路が詰まっています」+プレイヤー再生成 (d)警告は同一要因につき1セッション1回 | `flowMonitor.test.ts`(v2回帰含む) |
 | S14-4 | (商用方針: 診断機構を製品本体へ入れない)信号レベルの途切れ診断は**随伴デバッグアプリ**(`npm run debug:companion`、別プロセス)が担う: BH16入力と実マイクをaudio-monitorヘルパーで監視し、発話中の120ms〜2sの穴を`GapDetector`(純ロジック、src/shared/signalGapはこのツール専用ライブラリ)で検出、`diagnoseOutputGap`(マイク側にも穴→mic-input / アンダーラン増→network-jitter / その他→renderer-path)で原因ホップを自動診断し、userData/debug/へセッションログを保存。本体側はS9-6の読み取り専用/state(JIDO_DEBUG=1、既定OFF)だけを提供する。`npm run dev:debug`で本体+随伴アプリを同時起動 | `signalGap.test.ts`+実機 |
 | S14-3 | E2E V8はカウンタの流量(mic→rt→renderer)がすべて>0であることも検証する | V8拡張 |
 | S14-5 | (R21)Listen経路にもch別流量カウンタを持つ: `ingestFrames`(ChannelIngest受領)/`journalDropped`(リング溢れ破棄。正常時は常に0)/`sttConsumed`(STTセッション消費)/`finalsEmitted`(final発火)をremote/me別に保持し、`GET /state`(S9-5/S9-6)で返す。V11はこれで「journalDropped=0かつ両ch finalsEmitted>0」を機械判定する | `debugServer.test.ts`+V11 |

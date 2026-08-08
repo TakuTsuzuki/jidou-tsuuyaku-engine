@@ -15,6 +15,8 @@ import { phaseTimeoutMs as machinePhaseTimeoutMs } from '@shared/speakMachine'
 import { resolveLiveEngine, type LiveEngineKind } from './pipeline/simul'
 import { FlowMonitor, type FlowIssue } from '@shared/flowMonitor'
 import { PTT_DOUBLE_TAP_MS, PTT_HOLD_MS } from '@shared/ptt'
+import { SILENT_INPUT_RMS } from '@shared/micRouting'
+import { rmsInt16 } from '@shared/pcm'
 
 export const SPEAK_PHASE_TIMEOUT_MS = config.speak.phaseTimeoutMs
 
@@ -68,6 +70,7 @@ export class SpeakController {
   private flowMonitor = new FlowMonitor()
   private flowTimer: ReturnType<typeof setInterval> | null = null
   private flowMicFramesIn = 0
+  private flowVoicedFramesIn = 0
   private flowGateFramesOut = 0
   private flowRendererChunksOut = 0
   private flowWorkletPushed = 0
@@ -273,6 +276,8 @@ export class SpeakController {
   pushAudio(frame: ArrayBuffer): void {
     if (this.state.phase !== 'recording' && this.state.phase !== 'live') return
     this.flowMicFramesIn += 1
+    // S14-2(v2): 有声フレーム数(gate-blocked誤検知の防止。無音保留は堰き止めではない)
+    if (rmsInt16(new Int16Array(frame)) > SILENT_INPUT_RMS) this.flowVoicedFramesIn += 1
     if (this.state.phase === 'live') {
       // S16: エンジン(simul=素通し/realtime=SilenceGate)の分岐はliveレーンが持つ
       this.live.sendFrame(frame, () => {
@@ -499,6 +504,7 @@ export class SpeakController {
       const issues = this.flowMonitor.observe({
         atMs: Date.now(),
         micFramesIn: this.flowMicFramesIn,
+        voicedFramesIn: this.flowVoicedFramesIn,
         gateFramesOut: this.flowGateFramesOut,
         rtAudioBytesIn: this.rtAudioBytes,
         rendererChunksOut: this.flowRendererChunksOut,
