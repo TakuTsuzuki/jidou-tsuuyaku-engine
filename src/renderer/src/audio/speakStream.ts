@@ -4,28 +4,15 @@
  */
 
 import {
-  SPEAK_MIX_BOOST,
+  SPEAK_DUCK_HANGOVER_MS,
   SPEAK_REALTIME_PREROLL_MS,
   SPEAK_REALTIME_REPREROLL_MS,
-  SPEAK_REBUFFER_AFTER_MS
+  SPEAK_REBUFFER_AFTER_MS,
+  SPEAK_REPREROLL_ESCALATE_WINDOW_MS,
+  SPEAK_REPREROLL_MAX_MS
 } from '@shared/micRouting'
 import { findBlackhole16 } from './playback'
 
-/** R19/T24: ミックス音量(0〜1)。設定保存時に setMixGains で即時反映される */
-export function clampGain(v: number): number {
-  return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 1
-}
-
-let mixGains = { original: 0.25, translated: 1 }
-
-/** 設定変更を稼働中のセッションへも即時反映する(次回セッションにも適用) */
-export function setMixGains(original: number, translated: number): void {
-  mixGains = { original: clampGain(original), translated: clampGain(translated) }
-  if (player && !player.closed) {
-    player.aiGain.gain.value = mixGains.translated
-    if (player.micMix) player.micMix.gain.gain.value = mixGains.original
-  }
-}
 
 const INPUT_SAMPLE_RATE = 24_000
 const RING_CAPACITY_SECONDS = 30
@@ -59,6 +46,20 @@ export function resampleLinear(
   return output
 }
 
+/**
+ * S9-6拡張v3: workletタップ(コンテキストレート・Float32)をデバッグ録音用の
+ * PCM16/16kフレームへ変換する。dbg-tx-ai WAVの入力形式(他のdbg録音と同一)
+ */
+export function encodeTapFrame(samples: Float32Array, inputRate: number): ArrayBuffer {
+  const resampled = resampleLinear(samples, inputRate, 16_000)
+  const out = new Int16Array(resampled.length)
+  for (let i = 0; i < resampled.length; i++) {
+    const v = Math.max(-1, Math.min(1, resampled[i]))
+    out[i] = Math.round(v * 32767)
+  }
+  return out.buffer
+}
+
 /** done後の遅延チャンクが孤児プレイヤーを作らないための純関数。 */
 export function shouldAcceptSpeakChunk(
   lastDoneAt: number | null,
@@ -85,6 +86,17 @@ export class PcmStreamRing {
   underruns = 0
   /** フレーズ終端とみなして再プリロール待機へ入った回数 */
   rebuffers = 0
+  /** S15-1: 実際に出力した非パディングサンプル累計(再生位置。単調増加) */
+  playedSamples = 0
+  /** S15-3: hangover付きの実出力アクティビティ(ダッキングの駆動源のミラー) */
+  playing = false
+  /** アクティビティ遷移回数(E2E/統計) */
+  activityTransitions = 0
+  private inactiveRunSamples = 0
+
+  /** S8-14(v3): 適応再プリロールの状態(workletミラー) */
+  private outputClock = 0
+  private lastRebufferAt = Number.NEGATIVE_INFINITY
 
   constructor(
     readonly capacitySamples: number,
@@ -92,7 +104,10 @@ export class PcmStreamRing {
     readonly inputRate = INPUT_SAMPLE_RATE,
     readonly outputRate = inputRate,
     readonly rePrerollSamples = prerollSamples,
-    readonly rebufferAfterSamples = Number.POSITIVE_INFINITY
+    readonly rebufferAfterSamples = Number.POSITIVE_INFINITY,
+    readonly activityHangoverSamples = Number.POSITIVE_INFINITY,
+    readonly rePrerollMaxSamples = rePrerollSamples,
+    readonly escalateWindowSamples = Number.POSITIVE_INFINITY
   ) {
     if (!Number.isInteger(capacitySamples) || capacitySamples <= 0) {
       throw new RangeError('capacitySamples must be a positive integer')
@@ -138,6 +153,9 @@ export class PcmStreamRing {
       throw new RangeError('frameCount must be a non-negative integer')
     }
     const output = new Float32Array(frameCount)
+    // S8-14(v3): 出力クロックはプリロール待機中も進める(worklet本体のprocess()と同じ。
+    // 進めないと「静かな期間」の判定が止まり、escalateの減衰が効かない)
+    this.outputClock += frameCount
     if (!this.hasStarted) {
       if (this.size < this.currentPreroll) return output
       this.hasStarted = true
@@ -149,6 +167,7 @@ export class PcmStreamRing {
       this.readIndex = (this.readIndex + 1) % this.capacitySamples
     }
     this.size -= readable
+    this.playedSamples += readable
     // S8-4改3: フレーズ再生中の欠落を観測する。短い欠落=アンダーラン(計数のみ)、
     // 一定以上続いたらフレーズ終端とみなし、次フレーズは再プリロールしてから出す
     if (readable > 0 && this.emptyRunSamples > 0) {
@@ -159,20 +178,47 @@ export class PcmStreamRing {
       this.emptyRunSamples += frameCount - readable
       if (this.emptyRunSamples >= this.rebufferAfterSamples) {
         this.hasStarted = false
-        this.currentPreroll = this.rePrerollSamples
+        // S8-14(v3): 枯渇がescalate窓内に連続したら安全マージンを2倍(上限あり)、
+        // 静穏後は基本値へ(文間=速い再開、ジッタ区間=厚いバッファ)
+        if (this.outputClock - this.lastRebufferAt <= this.escalateWindowSamples) {
+          this.currentPreroll = Math.min(
+            this.rePrerollMaxSamples,
+            Math.max(this.rePrerollSamples, this.currentPreroll * 2)
+          )
+        } else {
+          this.currentPreroll = this.rePrerollSamples
+        }
+        this.lastRebufferAt = this.outputClock
         this.rebuffers += 1
         this.emptyRunSamples = 0
       }
     }
+    this.observeActivity(readable, frameCount)
     return output
   }
-}
 
-interface MicMix {
-  source: MediaStreamAudioSourceNode
-  boost: GainNode
-  compressor: DynamicsCompressorNode
-  gain: GainNode
+  /** テスト観測用: 現在待機中のプリロール量(S8-14 v3の適応検証) */
+  get currentPrerollSamples(): number {
+    return this.currentPreroll
+  }
+
+  /** worklet observeActivityのミラー(S15-3): 実出力→ON、hangover超の無出力→OFF */
+  private observeActivity(readable: number, frameCount: number): void {
+    if (readable > 0) {
+      this.inactiveRunSamples = 0
+      if (!this.playing) {
+        this.playing = true
+        this.activityTransitions += 1
+      }
+      return
+    }
+    if (!this.playing) return
+    this.inactiveRunSamples += frameCount
+    if (this.inactiveRunSamples >= this.activityHangoverSamples) {
+      this.playing = false
+      this.activityTransitions += 1
+    }
+  }
 }
 
 interface StreamPlayer {
@@ -185,7 +231,6 @@ interface StreamPlayer {
   ending: boolean
   notifyOnDrained: boolean
   receivedAudio: boolean
-  micMix: MicMix | null
 }
 
 /** S14: workletへ投入したチャンク数の累計(FlowMonitorのrenderer報告用) */
@@ -196,6 +241,12 @@ let workletUnderruns = 0
 let workletRebuffers = 0
 let baseUnderruns = 0
 let baseRebuffers = 0
+/** S15-1: workletからの再生位置報告(出力レート基準サンプル数・単調増加) */
+let workletPlayedSamples = 0
+/** S15-3: AI訳が実際に鳴っているか(ダッキングの現在状態) */
+let workletPlaying = false
+/** ダッキング遷移回数(実機確認・E2Eの機械検証用) */
+let duckTransitions = 0
 
 /** S8-4改3: フレーズ途中の欠落(underruns)と再プリロール回数(rebuffers)の累計 */
 export function getWorkletAudioStats(): {
@@ -203,13 +254,21 @@ export function getWorkletAudioStats(): {
   rebuffers: number
   pushPeak: number
   routed: boolean | null
+  playedSamples: number
+  outputRate: number
+  playing: boolean
+  duckTransitions: number
 } {
   return {
     underruns: workletUnderruns,
     rebuffers: workletRebuffers,
     // S14拡張: 投入サンプルの累計ピーク(無音データの投入と経路不成立を切り分ける)
     pushPeak: workletPushPeak,
-    routed: player && !player.closed ? player.routedToMeeting : null
+    routed: player && !player.closed ? player.routedToMeeting : null,
+    playedSamples: workletPlayedSamples,
+    outputRate: player && !player.closed ? player.context.sampleRate : 0,
+    playing: workletPlaying,
+    duckTransitions
   }
 }
 
@@ -217,45 +276,36 @@ export function getWorkletPushedCount(): number {
   return workletPushedCount
 }
 
+/**
+ * S9-6拡張v3: JIDO_DEBUG時のみtrue(App.tsxがstatus.debugAudioCaptureで設定)。
+ * ONの間、workletの出力タップ(=BH16へ注入したAI枝の実信号)をmainへ送りWAV保存する
+ */
+let debugTxEnabled = false
+
+export function setDebugTxCapture(on: boolean): void {
+  debugTxEnabled = on
+  if (player && !player.closed) {
+    player.node.port.postMessage({ type: 'tap', enabled: on })
+  }
+}
+
 let player: StreamPlayer | null = null
 let initing: Promise<StreamPlayer> | null = null
 let lastDoneAt: number | null = null
 let streamGeneration = 0
-let micMixRequest = 0
-let micMixedPlayer: StreamPlayer | null = null
 let speakStreamCallbacks: { onDrained?: () => void } = {}
-
 /** S8-5(v2): graceful end後のworkletドレイン完了をmainへ通知する。 */
 export function setSpeakStreamCallbacks(cb: { onDrained?: () => void }): void {
   speakStreamCallbacks = cb
 }
 
-function detachPlayerMicMix(current: StreamPlayer): void {
-  const mix = current.micMix
-  if (!mix) return
-  current.micMix = null
-  if (micMixedPlayer === current) micMixedPlayer = null
-  mix.source.disconnect()
-  mix.boost.disconnect()
-  mix.compressor.disconnect()
-  mix.gain.disconnect()
-  // S7-10: ストリームはSTTキャプチャと共有(所有はcapture側)のためここでは止めない
-}
-
 function closePlayer(current: StreamPlayer): void {
   if (current.closed) return
   current.closed = true
-  detachPlayerMicMix(current)
   current.node.disconnect()
   current.aiGain.disconnect()
   current.muteGain.disconnect()
   void current.context.close()
-}
-
-function closeIfUnused(current: StreamPlayer): void {
-  if (current.closed || current.receivedAudio || current.ending || current.micMix) return
-  if (player === current) player = null
-  closePlayer(current)
 }
 
 async function createPlayer(): Promise<StreamPlayer> {
@@ -284,11 +334,16 @@ async function createPlayer(): Promise<StreamPlayer> {
         capacitySamples: Math.round(outputRate * RING_CAPACITY_SECONDS),
         prerollSamples: Math.round((outputRate * SPEAK_REALTIME_PREROLL_MS) / 1000),
         rePrerollSamples: Math.round((outputRate * SPEAK_REALTIME_REPREROLL_MS) / 1000),
-        rebufferAfterSamples: Math.round((outputRate * SPEAK_REBUFFER_AFTER_MS) / 1000)
+        rebufferAfterSamples: Math.round((outputRate * SPEAK_REBUFFER_AFTER_MS) / 1000),
+        activityHangoverSamples: Math.round((outputRate * SPEAK_DUCK_HANGOVER_MS) / 1000),
+        // S8-14(v3): 適応再プリロール
+        rePrerollMaxSamples: Math.round((outputRate * SPEAK_REPREROLL_MAX_MS) / 1000),
+        escalateWindowSamples: Math.round((outputRate * SPEAK_REPREROLL_ESCALATE_WINDOW_MS) / 1000)
       }
     })
+    // R19(v4): 送出はAI訳のみ(EpiAgent準拠)。原声ミックス廃止に伴いゲインは1固定
     const aiGain = context.createGain()
-    aiGain.gain.value = mixGains.translated
+    aiGain.gain.value = 1
     // BH16へ経路確立できない場合もworkletは消費し続け、最終段だけを無音化する。
     const muteGain = context.createGain()
     muteGain.gain.value = routedToMeeting ? 1 : 0
@@ -301,16 +356,48 @@ async function createPlayer(): Promise<StreamPlayer> {
       closed: false,
       ending: false,
       notifyOnDrained: false,
-      receivedAudio: false,
-      micMix: null
+      receivedAudio: false
     }
+    // S15-1: 再生位置はストリーム(プレイヤー)相対。新プレイヤーでリセットする
+    workletPlayedSamples = 0
+    workletPlaying = false
+    // S9-6拡張v3: デバッグ中は注入信号タップを最初から有効化(後からのON/OFFも反映される)
+    if (debugTxEnabled) node.port.postMessage({ type: 'tap', enabled: true })
     node.port.onmessage = (
-      event: MessageEvent<{ type?: string; underruns?: number; rebuffers?: number }>
+      event: MessageEvent<{
+        type?: string
+        underruns?: number
+        rebuffers?: number
+        playedSamples?: number
+        pushedSamples?: number
+        playing?: boolean
+        active?: boolean
+        samples?: Float32Array
+      }>
     ) => {
+      if (event.data?.type === 'tap') {
+        if (debugTxEnabled && event.data.samples instanceof Float32Array) {
+          window.cockpit?.sendDebugTxAudio?.(encodeTapFrame(event.data.samples, outputRate))
+        }
+        return
+      }
       if (event.data?.type === 'stats') {
         // S8-4改3/S14: 途切れの機械検知用カウンタ(セッション跨ぎの累計)
         workletUnderruns = baseUnderruns + (event.data.underruns ?? 0)
         workletRebuffers = baseRebuffers + (event.data.rebuffers ?? 0)
+        return
+      }
+      if (event.data?.type === 'position') {
+        // S15-1: 単調性は受信側でも保証(後退報告は無視)
+        const played = Number(event.data.playedSamples ?? 0)
+        if (played > workletPlayedSamples) workletPlayedSamples = played
+        workletPlaying = event.data.playing === true
+        return
+      }
+      if (event.data?.type === 'activity') {
+        // R19(v4): 原声ミックス廃止によりダッキング対象は消滅。再生活動の統計のみ保持
+        workletPlaying = event.data.active === true
+        duckTransitions += 1
         return
       }
       if (event.data?.type !== 'drained') return
@@ -406,56 +493,6 @@ export async function pushSpeakChunk(pcm: ArrayBuffer): Promise<SpeakChunkResult
   return { accepted: true, routedToMeeting: current.routedToMeeting }
 }
 
-/**
- * S8-7(v4)/S7-10: 同時通訳の原声をAI音声と同じBH16 AudioContextへミックスする。
- * ストリームはSTTキャプチャと共有(多重getUserMediaの禁止=素の会議アプリと同じ1本)。
- * チェーン: source → boost(+18dB) → compressor → userGain → muteGain。
- * BT/VPIO経由の小信号(実測ピーク約-40dB)を可聴域へ正規化する。
- */
-export async function attachMicMix(
-  stream: MediaStream,
-  gainValue: number
-): Promise<{ attached: boolean; routedToMeeting: boolean }> {
-  const request = ++micMixRequest
-  const current = await ensurePlayer()
-
-  if (request !== micMixRequest || current.closed || current.ending) {
-    // 別リクエストに追い越された(=こちらは破棄)。経路異常ではないので警告判定に使わない
-    closeIfUnused(current)
-    return { attached: false, routedToMeeting: false }
-  }
-
-  detachPlayerMicMix(current)
-  const source = current.context.createMediaStreamSource(stream)
-  const boost = current.context.createGain()
-  boost.gain.value = SPEAK_MIX_BOOST
-  const compressor = current.context.createDynamicsCompressor()
-  compressor.threshold.value = -20
-  compressor.knee.value = 10
-  compressor.ratio.value = 4
-  compressor.attack.value = 0.003
-  compressor.release.value = 0.15
-  const gain = current.context.createGain()
-  gain.gain.value = clampGain(gainValue)
-  source.connect(boost).connect(compressor).connect(gain).connect(current.muteGain)
-  current.micMix = { source, boost, compressor, gain }
-  micMixedPlayer = current
-  if (current.context.state === 'suspended') {
-    await current.context.resume().catch(() => undefined)
-  }
-  return { attached: true, routedToMeeting: current.routedToMeeting }
-}
-
-/** idle復帰時に原声ミックスのノードとgetUserMediaを必ず解放する。 */
-export function detachMicMix(): void {
-  micMixRequest++
-  // doneドレイン中はplayer参照を外すが、idle復帰時の原声は即切断する。
-  const current = micMixedPlayer ?? player
-  if (!current) return
-  detachPlayerMicMix(current)
-  // ローカルTTSレーンではworkletへチャンクが来ないため、空プレイヤーをここで閉じる。
-  closeIfUnused(current)
-}
 
 /** abort=trueは即停止。doneはworklet内の残量を再生しきってから閉じる。 */
 export function endSpeakStream(abort: boolean): void {

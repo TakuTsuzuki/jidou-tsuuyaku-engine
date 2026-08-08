@@ -8,13 +8,15 @@ vi.mock('../src/main/pipeline/translate/realtimeSpeech', () => import('./helpers
 vi.mock('../src/main/pipeline/stt/localWhisper', () => import('./helpers/localWhisperMock'))
 vi.mock('../src/main/pipeline/tts', () => import('./helpers/ttsMock'))
 vi.mock('../src/main/settings', () => import('./helpers/settingsMock'))
+vi.mock('../src/main/speak/voiceAgent', () => import('./helpers/voiceAgentMock'))
 
-import { interpreterOff, interpreterOn, resetAudioSetupMock } from './helpers/audioSetupMock'
+import { audioStatus, interpreterOff, interpreterOn, resetAudioSetupMock } from './helpers/audioSetupMock'
 import { resetLlmMock } from './helpers/llmMock'
 import { resetRealtimeMock, sessions } from './helpers/realtimeMock'
 import { resetLocalWhisperMock, setSttStartError, sttSessions } from './helpers/localWhisperMock'
 import { resetTtsMock, synthesize } from './helpers/ttsMock'
 import { resetSettingsMock } from './helpers/settingsMock'
+import { resetVoiceAgentMock, voiceAgentStarts } from './helpers/voiceAgentMock'
 import { fakeContextStore } from './helpers/fakeContextStore'
 import { cleanupSpeakControllers, makeSpeakController } from './helpers/speakController'
 
@@ -25,11 +27,14 @@ beforeEach(() => {
   resetLocalWhisperMock()
   resetTtsMock()
   resetSettingsMock()
+  resetVoiceAgentMock()
 })
 
 afterEach(() => {
   cleanupSpeakControllers()
   delete process.env.OPENAI_API_KEY
+  delete process.env.JIDO_E2E
+  delete process.env.JIDO_E2E_FEED_DEVICE
   vi.clearAllMocks()
   vi.useRealTimers()
 })
@@ -96,16 +101,78 @@ describe('S8-10: startRecordingとstartLiveの競合', () => {
 
     const { controller } = makeSpeakController()
     controller.onHotkeyTap() // startRecording開始 → enterInterpreterRouteで待機
-    await controller.startLive()
-    expect(controller.phaseNow()).toBe('live')
-    expect(sessions).toHaveLength(1)
-
+    // S6-8(v4): ルート操作は直列キューのため、liveのenterは録音のenter完了後に合流する。
+    // 割り込みの成立(liveがrecordingを上書きされない)はセッション数と最終フェーズで検証する
+    const living = controller.startLive()
+    await new Promise((r) => setTimeout(r, 10))
     releaseRecordingRoute({ ok: true, realMicName: 'Built-in Mic' })
+    await living
     await new Promise((r) => setTimeout(r, 10))
 
     expect(controller.phaseNow()).toBe('live')
     expect(sessions).toHaveLength(1) // 逐次レーンの新セッションが作られていない
     expect(sessions[0].closed).toBe(false)
+  })
+})
+
+describe('S17-2/S17-3: liveのネイティブ入力', () => {
+  it('BH16切替前の実マイク名でVoiceAgentを開き、rendererフレームはRTへ送らない', async () => {
+    process.env.OPENAI_API_KEY = 'test-key'
+    resetLlmMock({ local: false })
+    const { controller } = makeSpeakController()
+
+    await controller.startLive()
+    expect(voiceAgentStarts).toHaveBeenCalledWith('Built-in Mic', sessions[0])
+    expect(audioStatus.mock.invocationCallOrder[0]).toBeLessThan(
+      interpreterOn.mock.invocationCallOrder[0]
+    )
+
+    controller.pushAudio(new ArrayBuffer(1_600), new ArrayBuffer(2_400))
+    expect(sessions[0].sentAudio).toHaveLength(0)
+  })
+
+  it('S17-5: live transcriptデルタをS-Tが同一IDのpartial/finalとして配信する', async () => {
+    process.env.OPENAI_API_KEY = 'test-key'
+    resetLlmMock({ local: false })
+    const { controller, onTranscript } = makeSpeakController()
+
+    await controller.startLive()
+    sessions[0].emit({ kind: 'inputTranscript', delta: '予算を' })
+    sessions[0].emit({ kind: 'outputTranscript', delta: 'the budget' })
+    sessions[0].emit({ kind: 'inputTranscript', delta: '確認します。' })
+
+    expect(onTranscript).toHaveBeenCalledWith(
+      expect.objectContaining({ source: '予算を', isFinal: false })
+    )
+    const final = onTranscript.mock.calls.map(([draft]) => draft).find((draft) => draft.isFinal)
+    expect(final).toMatchObject({
+      source: '予算を確認します。',
+      spoken: 'the budget',
+      isFinal: true
+    })
+  })
+
+  it('S17-6: JIDO_E2E時だけVoiceAgent入力デバイスを上書きする', async () => {
+    process.env.OPENAI_API_KEY = 'test-key'
+    process.env.JIDO_E2E = '1'
+    process.env.JIDO_E2E_FEED_DEVICE = 'BlackHole 16ch'
+    resetLlmMock({ local: false })
+    const { controller } = makeSpeakController()
+
+    await controller.startLive()
+
+    expect(voiceAgentStarts).toHaveBeenCalledWith('BlackHole 16ch', sessions[0])
+  })
+
+  it('S17-6: 製品動作ではJIDO_E2E_FEED_DEVICEだけを設定しても無視する', async () => {
+    process.env.OPENAI_API_KEY = 'test-key'
+    process.env.JIDO_E2E_FEED_DEVICE = 'BlackHole 16ch'
+    resetLlmMock({ local: false })
+    const { controller } = makeSpeakController()
+
+    await controller.startLive()
+
+    expect(voiceAgentStarts).toHaveBeenCalledWith('Built-in Mic', sessions[0])
   })
 })
 

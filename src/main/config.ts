@@ -25,16 +25,32 @@ export const config = {
      * 自分ch/Speakのpartial推論が相手の書き起こしをブロックしないようにする。
      */
     ports: { remote: 8178, my: 8179 },
-    /** 無音がこのms続いたら発話確定 */
-    endpointSilenceMs: 700,
-    /** partial推論の最短間隔ms(前回の推論完了後に次をスケジュール) */
+    /** partial推論の間隔ms */
     partialIntervalMs: 400,
     /** 1発話バッファの上限秒(超えたら強制final) */
     maxUtteranceSec: 25,
     /** S1-7: これ未満の有声長の発話窓は効果音・衝撃音として推論前に破棄する */
     minUtteranceSec: 0.4,
-    /** 発話検出のRMS閾値(int16スケール)。会議音声はレベルが安定しているため固定値 */
-    speechRmsThreshold: 500
+    /** S1-11: partial推論の入力は末尾この秒数に限定(全量再送のO(n²)禁止) */
+    partialWindowSec: 10,
+    /** S1-11: この秒数を超えた長発話は短い無音の谷でソフト分割finalする */
+    softSplitMinSec: 12,
+    softSplitSilenceMs: 200,
+    /**
+     * S1-11: 適応VAD。旧固定閾値(RMS 500)は小音量の会議音声・VPIOダッキング下で
+     * 相手の発話を丸ごと落とした。absMaxRms=旧閾値を上限に、フロア追従で下へ適応する
+     */
+    vad: {
+      /** 発話開始時に遡って含める長さ(語頭欠け防止) */
+      preRollMs: 400,
+      /** この長さの無音で発話確定(旧endpointSilenceMs) */
+      hangoverMs: 700,
+      enterFloorRatio: 3.0,
+      exitFloorRatio: 1.5,
+      absMinRms: 250,
+      absMaxRms: 500,
+      noiseFloorAlpha: 0.05
+    }
   },
   diarize: {
     enabled: true,
@@ -64,7 +80,16 @@ export const config = {
     chunkMs: 10 * 60_000,
     sampleRate: PCM_SAMPLE_RATE
   },
+  /** S1-12: キャプチャ〜STT間のロスレスリング(50msフレーム換算で容量を決める) */
+  journal: {
+    capacityMs: 120_000,
+    frameMs: 50
+  },
   listen: {
+    /** S4-2(v3): 自TTS訳文と相手ch finalの類似破棄の窓 */
+    echoGuard: {
+      windowMs: 30_000
+    },
     stt: {
       sampleRate: PCM_SAMPLE_RATE
       // STTエンジンはローカルwhisper固定(旧deepgramレーンは未配線のまま陳腐化したため削除。
@@ -95,12 +120,13 @@ export const config = {
     },
     /** speakingで既知のTTS尺に加える再生余裕 */
     speakingGraceMs: 5_000,
-    /** S8-11: 同時通訳の短い無音をスプライスし、発話単位をまとめる。 */
+    /**
+     * S8-16(v8): EpiAgent方式の入力ゲート(閉時はゼロ送出=時間軸維持)。
+     * 旧SilenceGate(無音スプライス=時間軸切り詰め)は全廃。
+     * thresholdRms=0はゲート無効(EpiAgent既定と同じ。サーバVADに委ねる)
+     */
     live: {
-      releaseSilenceMs: 1200,
-      minEnergyThreshold: 0.005,
-      peakRatio: 0.3,
-      bypassAfterMs: 8000
+      inputGate: { thresholdRms: 0, holdMs: 700 }
     },
     /** S8: 音声→音声のリアルタイム通訳(OpenAIキー設定時の既定レーン。EpiAgent参照) */
     realtime: {
@@ -113,6 +139,35 @@ export const config = {
       drainMaxMs: 5000,
       /** R12/R14: live中の文脈再注入の周期(変化があった時だけsession.updateを送る) */
       contextRefreshMs: 15_000
+    },
+    /**
+     * S16: liveエンジン選択。'auto'=キー・モデルの有無で解決(既定はrealtime優先)。
+     * JIDO_LIVE_ENGINE はA/B実地比較用の逃がし弁(2026-08-08: realtime APIの文中
+     * 5〜9秒ストールを実測し、simulとの比較テストを可能にするため)
+     */
+    liveEngine: (['auto', 'simul', 'realtime'].includes(process.env.JIDO_LIVE_ENGINE ?? '')
+      ? process.env.JIDO_LIVE_ENGINE
+      : 'auto') as 'auto' | 'simul' | 'realtime',
+    /** S16: 自前同時通訳エンジン(whisper→逐次LLM→ストリーミングTTS)。DESIGN-AUDIO-ENGINE-V4 §5.3 */
+    simul: {
+      /** live用STTはpartialを詰める(config.localWhisperへスプレッドで被せる) */
+      stt: { partialIntervalMs: 300 },
+      /** S16-1: コミットポリシー(agreement-2+末尾ガード+滞留上限) */
+      commit: { agreementN: 2, guardTailChars: 6, maxHoldMs: 2500, minCommitChars: 6 },
+      translate: { debounceMs: 250 },
+      tts: {
+        provider: 'auto' as 'auto' | 'cartesia' | 'openai',
+        voice: 'alloy',
+        minChunkChars: 12,
+        maxChunkWaitMs: 800,
+        /** Cartesia Sonic WebSocket(contexts=continuation合成)。voiceIdはCartesia既定音声 */
+        cartesia: {
+          url: 'wss://api.cartesia.ai/tts/websocket',
+          model: 'sonic-2',
+          version: '2025-04-16',
+          voiceId: 'a0e99841-438c-4a64-b679-ae501e7d6091'
+        }
+      }
     }
   },
   copilot: {

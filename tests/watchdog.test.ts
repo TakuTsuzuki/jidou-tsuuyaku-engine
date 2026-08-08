@@ -5,12 +5,14 @@ vi.mock('../src/main/pipeline/llm', () => import('./helpers/llmMock'))
 vi.mock('../src/main/pipeline/translate/realtimeSpeech', () => import('./helpers/realtimeMock'))
 vi.mock('../src/main/pipeline/stt/localWhisper', () => import('./helpers/localWhisperMock'))
 vi.mock('../src/main/settings', () => import('./helpers/settingsMock'))
+vi.mock('../src/main/speak/voiceAgent', () => import('./helpers/voiceAgentMock'))
 
 import { isVirtualMicInUse, resetAudioSetupMock } from './helpers/audioSetupMock'
 import { getLlm, resetLlmMock } from './helpers/llmMock'
 import { resetRealtimeMock, sessions } from './helpers/realtimeMock'
 import { resetLocalWhisperMock } from './helpers/localWhisperMock'
 import { resetSettingsMock } from './helpers/settingsMock'
+import { resetVoiceAgentMock } from './helpers/voiceAgentMock'
 import { cleanupSpeakControllers, makeSpeakController } from './helpers/speakController'
 import { phaseTimeoutMs } from '../src/main/speak'
 import { forceResumeLimitMs, shouldForceResume } from '@shared/micRouting'
@@ -24,9 +26,9 @@ describe('S8/R10: Speak phase watchdog', () => {
     expect(phaseTimeoutMs('speaking')).toBe(30_000)
   })
 
-  it('uses known TTS duration plus five seconds, capped at 30 seconds', () => {
+  it('uses known TTS duration plus five seconds (v2: no cap, long translations play to the end)', () => {
     expect(phaseTimeoutMs('speaking', 8_000)).toBe(13_000)
-    expect(phaseTimeoutMs('speaking', 40_000)).toBe(30_000)
+    expect(phaseTimeoutMs('speaking', 40_000)).toBe(45_000)
   })
 })
 
@@ -49,6 +51,14 @@ describe('R10: Listen pause safety', () => {
     expect(shouldForceResume(0, 31_000, forceResumeLimitMs('recording'))).toBe(false)
     expect(shouldForceResume(0, forceResumeLimitMs('recording'), forceResumeLimitMs('recording'))).toBe(true)
   })
+
+  it('S17-8: live中のme取込停止は設計上の常態なので強制復帰しない(何時間でも)', () => {
+    // v9: live中はme記録=S-Tのtranscript購読、既定入力はBH16(ミックス)。
+    // ここで強制復帰するとme-whisperがBH16のAI訳音声を書き起こしログを汚染する
+    expect(forceResumeLimitMs('live')).toBe(Number.POSITIVE_INFINITY)
+    expect(shouldForceResume(0, 3_600_000, forceResumeLimitMs('live'))).toBe(false)
+    expect(shouldForceResume(0, Number.MAX_SAFE_INTEGER, forceResumeLimitMs('live'))).toBe(false)
+  })
 })
 
 describe('R11-2: Virtual mic route health', () => {
@@ -63,6 +73,7 @@ describe('R11-2: Virtual mic route health', () => {
     resetRealtimeMock()
     resetLocalWhisperMock()
     resetSettingsMock()
+    resetVoiceAgentMock()
   })
 
   afterEach(() => {
@@ -125,6 +136,7 @@ describe('S8-10: Live interpreter recovery', () => {
     resetRealtimeMock()
     resetLocalWhisperMock()
     resetSettingsMock()
+    resetVoiceAgentMock()
   })
 
   afterEach(() => {

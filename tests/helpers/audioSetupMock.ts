@@ -8,10 +8,27 @@ import { vi } from 'vitest'
 export const interpreterOn = vi.fn()
 export const interpreterOff = vi.fn()
 export const isVirtualMicInUse = vi.fn()
+export const audioStatus = vi.fn()
+
+let defaultInput = 'mic'
 
 /** beforeEach用: 既定の成功応答を仕込む */
 export function resetAudioSetupMock(): void {
-  interpreterOn.mockReset().mockResolvedValue({ ok: true, realMicName: 'Built-in Mic' })
-  interpreterOff.mockReset().mockResolvedValue(undefined)
+  defaultInput = 'mic'
+  interpreterOn.mockReset().mockImplementation(async () => {
+    defaultInput = 'bh16'
+    return { ok: true, realMicName: 'Built-in Mic' }
+  })
+  interpreterOff.mockReset().mockImplementation(async () => {
+    defaultInput = 'mic'
+  })
   isVirtualMicInUse.mockReset().mockResolvedValue(true)
+  audioStatus.mockReset().mockImplementation(async () => ({
+    defaultInput,
+    defaultOutput: 'speaker',
+    devices: [
+      { uid: 'mic', name: 'Built-in Mic', inputs: 1, outputs: 0 },
+      { uid: 'bh16', name: 'BlackHole 16ch', inputs: 16, outputs: 16 }
+    ]
+  }))
 }

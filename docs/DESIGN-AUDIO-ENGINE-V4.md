@@ -218,12 +218,12 @@ type EngineEvent =
 各フェーズで `npm test`+`npm run typecheck`+該当E2E緑を維持。詳細な作業単位は
 docs/TASKS.md(T48〜)と docs/codex/ の指示書。
 
-| フェーズ | 内容 | 受け入れ |
+| フェーズ | 内容 | 状態(2026-08-07) |
 |---|---|---|
-| **W1 Listenロスレス化** | serverPool(済)/scheduler(済)→セッション組込→適応VAD→journal/ingest/asyncRecorder→ingestPaused撤廃+echoGuard→V11新設 | V1/V2/V5/V9/V10回帰+**V11**(両者同時発話で相手final 5s以内) |
-| **W2 Speak基盤** | speakMachine/routeLease/playbackPosition→AudioRouteManager→speak 3分割→streamId→PlaybackService→position/marker/ハイライト/ダッキング | 既存speak系テスト無改修緑+V3/V8回帰+実機確認手順 |
-| **W3 SimulEngine** | shared/simul 4本→StreamingTtsProvider→エンジン境界+アダプタ→SimulSession→**ベンチで既定エンジン決定** | V8v2(訳スナップショットのプレフィックス単調性を外形検証)+遅延/カバー率ベンチ |
-| **W4 統合** | 逐次のエンジン統一・全ドキュメント同期 | V1〜V11フルラン+V10ソーク |
+| **W1 Listenロスレス化** | serverPool/scheduler→セッション組込→適応VAD→journal/ingest/asyncRecorder→ingestPaused撤廃+echoGuard→V11新設 | ✅ V1/V2/V5/V8/V11全緑(V9/V10は本番アプリのBH16占有解消後に再実行) |
+| **W2 Speak基盤** | AudioRouteManager→speak 3分割(coordinator/consecutive/live)→position/marker/ハイライト/ダッキング→micミックスdesired-state | ✅ 既存テスト無改修緑+S15仕様化 |
+| **W3 SimulEngine** | shared/simul 3本(プロパティテスト)→StreamingTtsProvider→エンジン境界+アダプタ→SimulSession→ベンチ | ✅ ベンチ実測: simul≈4.2s vs realtime≈2-4s → 既定auto=キーありrealtime/なしsimul。streamIdプロトコル化とCartesia実スモークは残課題 |
+| **W4 統合** | エンジン配線・fatal片道縮退・エンジン別デバッグAPI・全ドキュメント同期 | ✅(逐次レーンのエンジンinterface統一は将来課題: realtimeセッションを直接使用の現行実装が検証済みのため据え置き) |
 
 ## 7. リスクと対策
 

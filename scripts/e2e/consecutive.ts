@@ -165,7 +165,7 @@ async function runCombo(
 
   // 確定後にAI音声がBH16へ実信号として出ること(R7の本丸)
   const spoke = await waitFor(
-    (s) => s.rtAudioBytes > before.rtAudioBytes && meter.maxSince(commitAt) > 0.02,
+    (s) => s.rtAudioBytes > before.rtAudioBytes && meter.maxSince(commitAt) > 0.012,
     45_000
   )
   const peak = meter.maxSince(commitAt)

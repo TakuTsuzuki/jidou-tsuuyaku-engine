@@ -282,6 +282,10 @@ body {
 }
 .phase-label { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .phase-label.speaking { color: #7ddc8a; }
+/* S15-2/R22-3: 再生位置ハイライト(済=淡色 / 再生中=強調 / 未再生=通常) */
+.spoken-done { color: var(--muted); }
+.spoken-now { color: #7ddc8a; font-weight: 600; }
+.spoken-pending { color: var(--text); }
 
 /* 設定モーダル */
 .modal-backdrop {

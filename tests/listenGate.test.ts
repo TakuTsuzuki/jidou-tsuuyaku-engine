@@ -51,7 +51,29 @@ afterEach(async () => {
   vi.clearAllMocks()
 })
 
-describe('R10/S7-4: Speakフェーズ連動の取込ゲート', () => {
+describe('S4-2(v3)/R21: 相手チャンネルは常時取込', () => {
+  it('speakingフェーズ中も相手ch音声はSTTへ流れ続ける(旧「TTS発話中は破棄」の撤廃)', async () => {
+    const { pipeline, send } = await startedPipeline()
+
+    pipeline.setSpeakPhase('speaking')
+    pipeline.pushAudio(frame())
+    pipeline.pushAudio(frame())
+
+    expect(listenSessions[0].sendAudio).toHaveBeenCalledTimes(2)
+    expect(statusMessages(send).some((m) => m.includes('自動復帰'))).toBe(false)
+  })
+
+  it('recording/translating/live中も相手chは流れ続ける', async () => {
+    const { pipeline } = await startedPipeline()
+    for (const phase of ['recording', 'translating', 'live', 'idle'] as const) {
+      pipeline.setSpeakPhase(phase)
+      pipeline.pushAudio(frame())
+    }
+    expect(listenSessions[0].sendAudio).toHaveBeenCalledTimes(4)
+  })
+})
+
+describe('R10/S7-4: 自分ch(マイク)のフェーズ連動ゲート', () => {
   it('正当な長時間録音(31秒)ではme取込を誤って強制復帰しない', async () => {
     const { pipeline, send } = await startedPipeline()
 
@@ -60,35 +82,34 @@ describe('R10/S7-4: Speakフェーズ連動の取込ゲート', () => {
     pipeline.pushMyAudio(frame())
 
     expect(listenSessions[1].sendAudio).not.toHaveBeenCalled()
-    expect(statusMessages(send).some((m) => m.includes('自動復帰'))).toBe(false)
+    expect(statusMessages(send).some((m) => m.includes('自動復帰しました(取込停止'))).toBe(false)
   })
 
-  it('speaking固着は30秒で強制復帰する(フェーズウォッチドッグの保険)', async () => {
+  it('speaking固着は30秒で強制復帰しmeが再び流れる(フェーズウォッチドッグの保険)', async () => {
     const { pipeline, send } = await startedPipeline()
 
     pipeline.setSpeakPhase('speaking')
     await vi.advanceTimersByTimeAsync(31_000)
-    pipeline.pushAudio(frame())
+    pipeline.pushMyAudio(frame())
 
-    expect(listenSessions[0].sendAudio).toHaveBeenCalledTimes(1)
-    expect(statusMessages(send).some((m) => m.includes('自動復帰'))).toBe(true)
+    expect(listenSessions[1].sendAudio).toHaveBeenCalledTimes(1)
+    expect(statusMessages(send).some((m) => m.includes('自動復帰しました(取込停止'))).toBe(true)
   })
 
-  it('強制復帰後も新しいフェーズ遷移でゲートが再び働く(TTSエコー回り込み防止)', async () => {
+  it('強制復帰後も新しいフェーズ遷移でゲートが再び働く', async () => {
     const { pipeline } = await startedPipeline()
 
-    // speaking固着 → 強制復帰
     pipeline.setSpeakPhase('speaking')
     await vi.advanceTimersByTimeAsync(31_000)
-    pipeline.pushAudio(frame())
-    expect(listenSessions[0].sendAudio).toHaveBeenCalledTimes(1)
+    pipeline.pushMyAudio(frame())
+    expect(listenSessions[1].sendAudio).toHaveBeenCalledTimes(1)
 
     // 固着フェーズと同じ'speaking'の再通知は無視するが、新しい遷移は受理する
     pipeline.setSpeakPhase('recording')
     pipeline.setSpeakPhase('speaking') // 新しいTTS発話(本物)
-    pipeline.pushAudio(frame())
+    pipeline.pushMyAudio(frame())
 
-    expect(listenSessions[0].sendAudio).toHaveBeenCalledTimes(1) // 取り込まれない
+    expect(listenSessions[1].sendAudio).toHaveBeenCalledTimes(1) // 取り込まれない
   })
 
   it('停止→再開で前セッションの停止タイムスタンプを引きずらない', async () => {
@@ -101,29 +122,46 @@ describe('R10/S7-4: Speakフェーズ連動の取込ゲート', () => {
     await vi.advanceTimersByTimeAsync(2_000)
 
     send.mockClear()
-    pipeline.pushAudio(frame())
-    expect(statusMessages(send).some((m) => m.includes('自動復帰'))).toBe(false)
+    pipeline.pushMyAudio(frame())
+    expect(statusMessages(send).some((m) => m.includes('自動復帰しました(取込停止'))).toBe(false)
   })
 })
 
-describe('S1-5/R10: STT自動復帰リトライの枯渇通知', () => {
-  it('60秒間に3回失敗したら以後のリトライ停止をユーザーへ一度だけ通知する', async () => {
+describe('S1-12/R10: STT自動復帰(無期限バックオフ+ジャーナル追い付き)', () => {
+  it('復帰は打ち切られず再試行が続き、連続失敗の通知は一度だけ', async () => {
     const { pipeline, send } = await startedPipeline()
-    void pipeline // セッション取得のみ
+    void pipeline
 
     setListenSttStartError(new Error('boom'))
     listenSessions[0].fail(new Error('died')) // 相手chが死ぬ → ヘルスチェックが再起動を試みる
 
-    await vi.advanceTimersByTimeAsync(10_000) // 1回目
-    await vi.advanceTimersByTimeAsync(10_000) // 2回目
-    await vi.advanceTimersByTimeAsync(10_000) // 3回目
-    expect(statusMessages(send).filter((m) => m.includes('STT再起動失敗'))).toHaveLength(3)
+    await vi.advanceTimersByTimeAsync(120_000)
+    const failures = statusMessages(send).filter((m) => m.includes('STT再起動失敗'))
+    // 旧仕様(3回/60sで打ち切り)なら3回で止まる。無期限バックオフでは続く
+    expect(failures.length).toBeGreaterThan(4)
 
-    await vi.advanceTimersByTimeAsync(10_000) // 枠切れ → 通知
-    const exhausted = statusMessages(send).filter((m) => m.includes('自動復帰を一時停止'))
-    expect(exhausted).toHaveLength(1)
+    const struggling = statusMessages(send).filter((m) => m.includes('自動復帰に連続して失敗'))
+    expect(struggling).toHaveLength(1)
 
-    await vi.advanceTimersByTimeAsync(10_000) // 通知は繰り返さない
-    expect(statusMessages(send).filter((m) => m.includes('自動復帰を一時停止'))).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(statusMessages(send).filter((m) => m.includes('自動復帰に連続して失敗'))).toHaveLength(1)
+  })
+
+  it('セッション死亡中の相手ch音声はジャーナルに溜まり、復帰後に追い付いて投入される', async () => {
+    const { pipeline, send } = await startedPipeline()
+
+    setListenSttStartError(new Error('boom'))
+    listenSessions[0].fail(new Error('died'))
+
+    // 死亡中に5フレーム到着(旧実装は無警告全損)
+    for (let i = 0; i < 5; i++) pipeline.pushAudio(frame())
+
+    setListenSttStartError(null) // サーバー復活
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    const revived = listenSessions.at(-1)!
+    expect(revived).not.toBe(listenSessions[0])
+    expect(revived.sendAudio.mock.calls.length).toBeGreaterThanOrEqual(5)
+    expect(statusMessages(send).some((m) => m.includes('取りこぼしました'))).toBe(false)
   })
 })

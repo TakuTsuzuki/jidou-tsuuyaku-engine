@@ -24,6 +24,10 @@ function fixtures(): {
     stop: ReturnType<typeof vi.fn>
     pushAudio: ReturnType<typeof vi.fn>
     pushMyAudio: ReturnType<typeof vi.fn>
+    listenFlow: () => {
+      remote: { ingestFrames: number; journalDropped: number; sttConsumed: number; finalsEmitted: number }
+      me: { ingestFrames: number; journalDropped: number; sttConsumed: number; finalsEmitted: number }
+    }
   }
   speak: {
     phaseNow: () => 'idle' | 'recording' | 'translating' | 'speaking' | 'live'
@@ -39,6 +43,8 @@ function fixtures(): {
     onHotkeyTap: ReturnType<typeof vi.fn>
     startLive: ReturnType<typeof vi.fn>
     stopLive: ReturnType<typeof vi.fn>
+    liveEngineNow: () => 'simul' | 'realtime'
+    debugTexts: () => { source: string; spoken: string }
     debugForcePhase: ReturnType<typeof vi.fn>
   }
 } {
@@ -60,7 +66,12 @@ function fixtures(): {
       start: vi.fn(async () => ({ ...initialStatus, listening: true })),
       stop: vi.fn(async () => initialStatus),
       pushAudio: vi.fn(),
-      pushMyAudio: vi.fn()
+      pushMyAudio: vi.fn(),
+      // S14-5: ch別流量カウンタ
+      listenFlow: () => ({
+        remote: { ingestFrames: 100, journalDropped: 0, sttConsumed: 100, finalsEmitted: 2 },
+        me: { ingestFrames: 50, journalDropped: 0, sttConsumed: 50, finalsEmitted: 1 }
+      })
     },
     speak: {
       phaseNow: () => 'idle',
@@ -76,6 +87,8 @@ function fixtures(): {
       onHotkeyTap: vi.fn(),
       startLive: vi.fn(async () => undefined),
       stopLive: vi.fn(),
+      liveEngineNow: () => 'realtime' as const,
+      debugTexts: () => ({ source: '', spoken: '' }),
       debugForcePhase: vi.fn()
     }
   }
@@ -110,6 +123,12 @@ describe('S9 E2Eセルフチェック境界', () => {
       speak: 'idle',
       speakPhase: 'idle',
       rtAudioBytes: 321,
+      liveEngine: 'realtime',
+      speakText: { source: '', spoken: '' },
+      listenFlow: {
+        remote: { ingestFrames: 100, journalDropped: 0, sttConsumed: 100, finalsEmitted: 2 },
+        me: { ingestFrames: 50, journalDropped: 0, sttConsumed: 50, finalsEmitted: 1 }
+      },
       flow: {
         micFramesIn: 10,
         gateFramesOut: 10,
@@ -145,10 +164,16 @@ describe('S9 E2Eセルフチェック境界', () => {
         0
       )
 
-    await expect(call(true)).resolves.toEqual({ status: 200, body: { ok: true, on: true } })
+    await expect(call(true)).resolves.toEqual({
+      status: 200,
+      body: { ok: true, on: true, engine: 'realtime' }
+    })
     expect(speak.startLive).toHaveBeenCalledOnce()
 
-    await expect(call(false)).resolves.toEqual({ status: 200, body: { ok: true, on: false } })
+    await expect(call(false)).resolves.toEqual({
+      status: 200,
+      body: { ok: true, on: false, engine: 'realtime' }
+    })
     expect(speak.stopLive).toHaveBeenCalledOnce()
 
     await expect(call('yes')).rejects.toThrow('on must be boolean')

@@ -32,12 +32,13 @@ import { pad2 } from '@shared/stamp'
 import { renderTranscriptMarkdown } from '@shared/transcriptMarkdown'
 import {
   forceResumeLimitMs,
-  remoteIngestPaused,
   routeMicFrame,
   shouldForceResume,
   SilentInputDetector,
   type SpeakPhase
 } from '@shared/micRouting'
+import { TtsEchoGuard } from '@shared/echoGuard'
+import { ChannelIngest, type IngestCounters } from './audio/ingest'
 import { createListenStt } from './pipeline/stt'
 import type { SttEvent, SttSession } from './pipeline/stt/SttProvider'
 import { LlmTranslator } from './pipeline/translate/openai'
@@ -48,6 +49,7 @@ import { Suggester } from './pipeline/copilot/Suggester'
 import { distillProfile } from './pipeline/profile/distill'
 import { profilePromptSection } from './pipeline/profile/inject'
 import { loadProfile, saveProfile } from './pipeline/profile/store'
+import type { SpeakTranscriptDraft } from './speak/transcriptAgent'
 
 interface SegmentTranslationJob {
   running: boolean
@@ -75,11 +77,14 @@ export class ListenPipeline {
   private healthTimer: ReturnType<typeof setInterval> | null = null
   private remoteRestarting = false
   private myRestarting = false
-  private remoteRetryAt: number[] = []
-  private myRetryAt: number[] = []
+  /** S1-12: 復帰は無期限指数バックオフ(1s→30s上限)。打ち切りによる永久死を廃止 */
+  private remoteBackoff = newBackoff()
+  private myBackoff = newBackoff()
+  private retryStrugglingNotified = false
   private remoteGeneration = 0
   private myGeneration = 0
-  private lastFinalSegment: TranscriptSegment | null = null
+  /** R17: マージ判定はトラック(remote/me)ごとに独立(相互汚染の防止) */
+  private lastFinalByTrack = new Map<'remote' | 'me', TranscriptSegment>()
   private latestFinalSegments = new Map<string, TranscriptSegment>()
   private translationJobs = new Map<string, SegmentTranslationJob>()
   private recentRemoteFinals: Array<{ id: string; text: string; at: number }> = []
@@ -176,8 +181,9 @@ export class ListenPipeline {
     this.pendingTranslate.clear()
     this.latestFinalSegments.clear()
     this.sessionSegments.clear()
-    this.lastFinalSegment = null
+    this.lastFinalByTrack.clear()
     this.recentRemoteFinals = []
+    this.speakSegmentStarts.clear()
     this.store.reset()
 
     // previous/seqを持つ生成器を作り直し、LiveMinutes/Copilotの内部状態も破棄する。
@@ -204,18 +210,25 @@ export class ListenPipeline {
     if (opts) this.langs = opts
     if (this.status.listening) return this.status
     this.sessionSegments.clear()
-    this.lastFinalSegment = null
+    this.lastFinalByTrack.clear()
     this.recentRemoteFinals = []
-    this.remoteRetryAt = []
-    this.myRetryAt = []
-    this.retryExhaustedNotified = false
+    this.speakSegmentStarts.clear()
+    this.remoteBackoff = newBackoff()
+    this.myBackoff = newBackoff()
+    this.retryStrugglingNotified = false
     this.silentInput.reset()
+    this.remoteSilent.reset()
+    this.echoGuard.reset()
+    this.journalDropNotified = false
+    // 新セッションのジャーナルを張り直す(前セッションの音声を新会議へ持ち込まない)
+    this.remoteIngest = this.newIngest()
+    this.meIngest = this.newIngest()
+    this.remoteFinalsEmitted = 0
+    this.meFinalsEmitted = 0
     // 前セッションの取込停止タイムスタンプを引きずって誤った強制復帰をしない。
     // speakPhaseそのものはSpeakControllerの現在状態を映すため触らない
     this.forceResumedFromPhase = null
-    const now = Date.now()
-    this.remotePausedSinceMs = remoteIngestPaused(this.speakPhase) ? now : null
-    this.myPausedSinceMs = !routeMicFrame(this.speakPhase, true).toMe ? now : null
+    this.myPausedSinceMs = !routeMicFrame(this.speakPhase, true).toMe ? Date.now() : null
     try {
       this.profileSection = profilePromptSection(
         loadProfile(app.getPath('userData')),
@@ -292,9 +305,8 @@ export class ListenPipeline {
     }
   }
 
-  /** Speakフェーズ連動の取込制御(S4-2/S7-4は micRouting.ts の純関数で判定) */
+  /** Speakフェーズ連動の取込制御(S7-4は micRouting.ts の純関数で判定。相手chは常時取込=S4-2v3) */
   private speakPhase: SpeakPhase = 'idle'
-  private remotePausedSinceMs: number | null = null
   private myPausedSinceMs: number | null = null
   /** 強制復帰の発生元フェーズ。固着フェーズの再通知だけを無視し、新しい遷移は受理する */
   private forceResumedFromPhase: SpeakPhase | null = null
@@ -303,58 +315,107 @@ export class ListenPipeline {
     if (this.forceResumedFromPhase !== null) {
       // 固着したフェーズはpartial更新等で同名フェーズを再通知し続けるため無視する。
       // 異なるフェーズへの遷移=状態機械が生きている証拠なので、通常の追跡へ戻す
-      // (旧実装の「idleまで全部無視」は、復帰後の本物のspeakingを取りこぼして
-      //  TTS音声が相手chへ回り込む穴があった)
+      // (旧実装の「idleまで全部無視」は、復帰後の本物のspeakingを取りこぼす穴があった)
       if (phase === this.forceResumedFromPhase) return
       this.forceResumedFromPhase = null
     }
+    // S17-7: live中はme取込が止まり音声クロックが凍結するため、live離脱後の最初の
+    // me確定が「直前発話の2秒以内」に見えてR17結合され、live跨ぎで発話が誤結合する
+    // (実測: E2E V11でlive後のme finalが旧セグメントIDへ吸収)。live離脱で結合連続性を切る
+    if (this.speakPhase === 'live' && phase !== 'live') {
+      this.lastFinalByTrack.delete('me')
+    }
     this.speakPhase = phase
-    const now = Date.now()
-    this.remotePausedSinceMs = pauseStart(
-      this.remotePausedSinceMs,
-      remoteIngestPaused(phase),
-      now
-    )
     this.myPausedSinceMs = pauseStart(
       this.myPausedSinceMs,
       !routeMicFrame(phase, true).toMe,
-      now
+      Date.now()
     )
   }
 
+  /** S1-12/S14-5: キャプチャ層(タップ/マイク)→ジャーナル。破棄コード禁止(R21) */
+  private remoteIngest = this.newIngest()
+  private meIngest = this.newIngest()
+  private remoteFinalsEmitted = 0
+  private meFinalsEmitted = 0
+  private journalDropNotified = false
+  /** S4-2(v3): speakingフェーズでの相手ch破棄の代替=意味層のTTSエコーガード */
+  private echoGuard = new TtsEchoGuard(config.listen.echoGuard)
+  /** マイク/タップ無音の検知(製品機能): 経路退行・ミュート・入力設定ミスを画面で即可視化する */
+  private silentInput = new SilentInputDetector()
+  private remoteSilent = new SilentInputDetector()
+
+  private newIngest(): ChannelIngest {
+    return new ChannelIngest(Math.ceil(config.journal.capacityMs / config.journal.frameMs))
+  }
+
+  /** 相手ch(システム出力タップ)。いかなるフェーズでも取り込む(R21/S4-2v3) */
   pushAudio(frame: ArrayBuffer): void {
     this.forceResumeStalePause(Date.now())
-    if (remoteIngestPaused(this.speakPhase)) return
-    this.session?.sendAudio(Buffer.from(frame))
+    const pcm = Buffer.from(frame)
+    this.remoteIngest.push(pcm)
+    const samples = new Int16Array(frame)
+    if (this.remoteSilent.observe(rmsInt16(samples), (samples.length / 16000) * 1000)) {
+      this.announceMessage('⚠ 会議音声が届いていません(無音が続いています)。タップ経路と会議アプリの出力をご確認ください')
+    }
+    this.drainRemote()
   }
 
   /** 自分の実マイクフレーム(S7-4: idleかつListen中のみme書き起こしへ) */
-  /** マイク無音の検知(製品機能): 経路退行・ミュート・入力設定ミスを画面で即可視化する */
-  private silentInput = new SilentInputDetector()
-
   pushMyAudio(frame: ArrayBuffer): void {
     this.forceResumeStalePause(Date.now())
+    // recordingはSpeak、liveはS-V(音声)+S-T(書き言葉)が所有するためme-whisperへは流さない。
     if (!routeMicFrame(this.speakPhase, this.status.listening).toMe) return
     const pcm = new Int16Array(frame)
     if (this.silentInput.observe(rmsInt16(pcm), (pcm.length / 16000) * 1000)) {
       this.announceMessage('⚠ マイクから音声が届いていません(無音が続いています)。入力デバイスと音量をご確認ください')
     }
-    this.mySession?.sendAudio(Buffer.from(frame))
+    this.meIngest.push(Buffer.from(frame))
+    this.drainMy()
+  }
+
+  /** S1-12: ジャーナル→STTセッション。セッション死亡中は溜まり、復帰後に追い付く */
+  private drainRemote(): void {
+    if (!this.session) return
+    const { frames, dropped } = this.remoteIngest.take()
+    if (dropped > 0) this.notifyJournalDrop(dropped)
+    for (const f of frames) this.session.sendAudio(f)
+  }
+
+  private drainMy(): void {
+    if (!this.mySession) return
+    const { frames, dropped } = this.meIngest.take()
+    if (dropped > 0) this.notifyJournalDrop(dropped)
+    for (const f of frames) this.mySession.sendAudio(f)
+  }
+
+  /** ジャーナル溢れ(容量超の長時間障害)は黙って失わず欠落量を明示する(S1-12) */
+  private notifyJournalDrop(droppedFrames: number): void {
+    if (this.journalDropNotified) return
+    this.journalDropNotified = true
+    const seconds = Math.round((droppedFrames * config.journal.frameMs) / 1000)
+    this.announceMessage(`⚠ 復帰が長引いたため約${Math.max(1, seconds)}秒分の音声を取りこぼしました`)
+  }
+
+  /** S14-5: ch別流量カウンタ(E2E V11とデバッグAPIが参照) */
+  listenFlow(): {
+    remote: IngestCounters & { finalsEmitted: number }
+    me: IngestCounters & { finalsEmitted: number }
+  } {
+    return {
+      remote: { ...this.remoteIngest.counters(), finalsEmitted: this.remoteFinalsEmitted },
+      me: { ...this.meIngest.counters(), finalsEmitted: this.meFinalsEmitted }
+    }
   }
 
   private forceResumeStalePause(nowMs: number): void {
     // R10: speak.ts側のフェーズウォッチドッグが先に働くのが正常系。ここはその保険なので、
     // フェーズごとの正当な最大滞留時間(recording=120s)より長い上限で判定する
-    const limitMs = forceResumeLimitMs(this.speakPhase)
-    if (
-      !shouldForceResume(this.remotePausedSinceMs, nowMs, limitMs) &&
-      !shouldForceResume(this.myPausedSinceMs, nowMs, limitMs)
-    ) {
+    if (!shouldForceResume(this.myPausedSinceMs, nowMs, forceResumeLimitMs(this.speakPhase))) {
       return
     }
     this.forceResumedFromPhase = this.speakPhase
     this.speakPhase = 'idle'
-    this.remotePausedSinceMs = null
     this.myPausedSinceMs = null
     this.announceMessage('通訳モードを自動復帰しました(取込停止タイムアウト)')
   }
@@ -423,7 +484,7 @@ export class ListenPipeline {
 
   private startHealthChecks(): void {
     this.stopHealthChecks()
-    this.healthTimer = setInterval(() => this.checkSessionHealth(), 10_000)
+    this.healthTimer = setInterval(() => this.checkSessionHealth(), HEALTH_CHECK_INTERVAL_MS)
   }
 
   private stopHealthChecks(): void {
@@ -431,37 +492,36 @@ export class ListenPipeline {
     this.healthTimer = null
   }
 
+  /** S1-12: 復帰は無期限。バックオフ(1s→30s上限)を挟みつつ試行を止めない */
   private checkSessionHealth(): void {
     if (!this.status.listening) return
-    if (!this.session && !this.remoteRestarting) {
-      if (this.takeRetrySlot(this.remoteRetryAt)) void this.restartRemoteSession()
-      else this.notifyRetryExhausted()
-    }
-    if (!this.mySession && !this.myRestarting) {
-      if (this.takeRetrySlot(this.myRetryAt)) void this.restartMySession()
-      else this.notifyRetryExhausted()
-    }
-  }
-
-  private takeRetrySlot(retries: number[]): boolean {
     const now = Date.now()
-    const cutoff = now - 60_000
-    while (retries.length > 0 && retries[0] <= cutoff) retries.shift()
-    if (retries.length >= 3) return false
-    retries.push(now)
-    this.retryExhaustedNotified = false
-    return true
+    if (!this.session && !this.remoteRestarting && now >= this.remoteBackoff.nextAt) {
+      void this.restartRemoteSession()
+    }
+    if (!this.mySession && !this.myRestarting && now >= this.myBackoff.nextAt) {
+      void this.restartMySession()
+    }
   }
 
-  /** リトライ枠の枯渇を黙って放置しない(字幕が出ないまま静かに死ぬ実地バグ対策)。 */
-  private retryExhaustedNotified = false
+  private noteRestartFailure(b: RestartBackoff): void {
+    b.failures++
+    b.nextAt = Date.now() + b.delayMs
+    b.delayMs = Math.min(b.delayMs * 2, RESTART_BACKOFF_MAX_MS)
+    // 連続失敗を黙って放置しない(字幕が出ないまま静かに死ぬ実地バグ対策)。試行は止めない
+    if (b.failures >= 4 && !this.retryStrugglingNotified) {
+      this.retryStrugglingNotified = true
+      this.announceMessage(
+        '⚠ STTの自動復帰に連続して失敗しています(再試行を継続中)。回復しない場合はwhisperモデルとサーバーの状態をご確認ください'
+      )
+    }
+  }
 
-  private notifyRetryExhausted(): void {
-    if (this.retryExhaustedNotified) return
-    this.retryExhaustedNotified = true
-    this.announceMessage(
-      'STTの自動復帰を一時停止しました(60秒間に3回失敗)。回復しない場合はListenを停止→再開してください'
-    )
+  private noteRestartSuccess(b: RestartBackoff): void {
+    b.failures = 0
+    b.delayMs = RESTART_BACKOFF_MIN_MS
+    b.nextAt = 0
+    this.retryStrugglingNotified = false
   }
 
   private async restartRemoteSession(successMessage = 'STTセッションを自動復帰しました'): Promise<void> {
@@ -469,12 +529,16 @@ export class ListenPipeline {
     try {
       const providerName = await this.startRemoteSession()
       if (!this.status.listening) return
+      this.noteRestartSuccess(this.remoteBackoff)
       this.sendStatus({
         sttReady: true,
         sttEngine: sttEngineLabel(providerName),
         message: successMessage
       })
+      // S1-12: 死亡中にジャーナルへ溜まったフレームへ追い付く
+      this.drainRemote()
     } catch (err) {
+      this.noteRestartFailure(this.remoteBackoff)
       if (this.status.listening) {
         this.sendStatus({ sttReady: false, message: `STT再起動失敗: ${(err as Error).message}` })
       }
@@ -488,7 +552,10 @@ export class ListenPipeline {
     try {
       await this.startMySession()
       if (this.status.listening) this.sendStatus({ message: '自分音声STTセッションを自動復帰しました' })
+      this.noteRestartSuccess(this.myBackoff)
+      this.drainMy()
     } catch (err) {
+      this.noteRestartFailure(this.myBackoff)
       if (this.status.listening) {
         this.sendStatus({ message: `自分音声STT再起動失敗: ${(err as Error).message}` })
       }
@@ -526,9 +593,12 @@ export class ListenPipeline {
       endMs: e.endMs
     }
 
+    const track: 'remote' | 'me' = speaker === 'me' ? 'me' : 'remote'
+    const lastFinal = this.lastFinalByTrack.get(track) ?? null
+
     if (!e.isFinal) {
       // finalで既存IDへ結合される断片は、別IDのpartialとしてUIに残さない。
-      if (!shouldMerge(this.lastFinalSegment, incoming)) {
+      if (!shouldMerge(lastFinal, incoming)) {
         this.win()?.webContents.send(IPC.M2R.TRANSCRIPT, incoming)
       }
       return
@@ -546,19 +616,25 @@ export class ListenPipeline {
       this.win()?.webContents.send(IPC.M2R.TRANSCRIPT_REMOVE, { id })
       return
     }
+    // S4-2(v3): 自TTS/AI訳の回り込み(BH16が既定出力になっている等の異常系)を意味層で破棄
+    if (track === 'remote' && this.echoGuard.isEcho(incoming.text, now)) {
+      this.win()?.webContents.send(IPC.M2R.TRANSCRIPT_REMOVE, { id })
+      return
+    }
 
-    const previous = this.lastFinalSegment
-    const seg: TranscriptSegment = shouldMerge(previous, incoming)
+    const seg: TranscriptSegment = shouldMerge(lastFinal, incoming)
       ? {
-          ...previous!,
-          text: mergeText(previous!.text, incoming.text, incoming.lang),
+          ...lastFinal!,
+          text: mergeText(lastFinal!.text, incoming.text, incoming.lang),
           translations: undefined,
           isFinal: true,
           endMs: incoming.endMs ?? incoming.startMs
         }
       : incoming
 
-    this.lastFinalSegment = seg
+    this.lastFinalByTrack.set(track, seg)
+    if (track === 'remote') this.remoteFinalsEmitted++
+    else this.meFinalsEmitted++
     this.latestFinalSegments.set(seg.id, seg)
     this.sessionSegments.set(seg.id, seg)
     this.store.addSegment(seg)
@@ -860,29 +936,53 @@ export class ListenPipeline {
     this.sendStatus({ e2eMicLabel })
   }
 
+  /** S9-6拡張: BH16最終ミックスのデバッグ録音指示(JIDO_DEBUG=1時のみindex.tsが設定する) */
+  setDebugAudioCapture(on: boolean): void {
+    this.sendStatus({ debugAudioCapture: on })
+  }
+
   private speakSeq = 0
+  private speakSegmentStarts = new Map<string, number>()
 
   /**
    * 自分のAI発話を発言ログ・議事録へ記録する(Speakパイプラインから)。
    * source=元の母語発話、spoken=実際に会議へ流した訳文
    */
   addSpeakSegment(source: string, spoken: string): void {
+    this.addSpeakTranscript({
+      id: `me-${this.speakSeq++}`,
+      source,
+      spoken,
+      isFinal: true
+    })
+  }
+
+  /** S17-5: S-Tのpartial/finalをListen transcriptと同じIPC/store経路に合流する。 */
+  addSpeakTranscript(draft: SpeakTranscriptDraft): void {
+    const source = draft.source.trim() || draft.spoken.trim()
+    if (!source) return
+    const spoken = draft.spoken.trim()
+    // S4-2(v3): 送出した訳文をエコーガードの照合対象に記録する
+    if (draft.isFinal && spoken) this.echoGuard.recordSpoken(spoken, Date.now())
     const last = this.store.finalSegments().at(-1)
-    const startMs = last?.endMs ?? last?.startMs ?? 0
+    const startMs =
+      this.speakSegmentStarts.get(draft.id) ?? last?.endMs ?? last?.startMs ?? 0
+    this.speakSegmentStarts.set(draft.id, startMs)
     const spokenLang = this.langs.meetingLang === 'auto' ? 'en' : this.langs.meetingLang
     const seg: TranscriptSegment = {
-      id: `me-${this.speakSeq++}`,
+      id: draft.id,
       speaker: 'me',
       lang: this.langs.myLang,
       text: source,
-      translations: spoken !== source ? { [spokenLang]: spoken } : undefined,
-      isFinal: true,
+      translations: spoken && spoken !== source ? { [spokenLang]: spoken } : undefined,
+      isFinal: draft.isFinal,
       startMs,
       endMs: startMs
     }
+    this.win()?.webContents.send(IPC.M2R.TRANSCRIPT, seg)
+    if (!draft.isFinal) return
     this.store.addSegment(seg)
     this.sessionSegments.set(seg.id, seg)
-    this.win()?.webContents.send(IPC.M2R.TRANSCRIPT, seg)
     this.scheduleLiveMinutes()
   }
 
@@ -933,6 +1033,21 @@ export class ListenPipeline {
 function pauseStart(current: number | null, paused: boolean, nowMs: number): number | null {
   if (!paused) return null
   return current ?? nowMs
+}
+
+/** S1-12: STT復帰の無期限指数バックオフ */
+const HEALTH_CHECK_INTERVAL_MS = 2_000
+const RESTART_BACKOFF_MIN_MS = 1_000
+const RESTART_BACKOFF_MAX_MS = 30_000
+
+interface RestartBackoff {
+  nextAt: number
+  delayMs: number
+  failures: number
+}
+
+function newBackoff(): RestartBackoff {
+  return { nextAt: 0, delayMs: RESTART_BACKOFF_MIN_MS, failures: 0 }
 }
 
 /** UI表示用のSTTエンジン名(モデル名は config.localWhisper.label に集約) */

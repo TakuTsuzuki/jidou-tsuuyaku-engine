@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import { PCM_FRAME_BYTES, PCM_SAMPLE_RATE, toArrayBuffer } from '@shared/pcm'
+import { PCM_FRAME_BYTES, PCM_SAMPLE_RATE, resample16to24, toArrayBuffer } from '@shared/pcm'
 import type {
   AppStatus,
   ListenLang,
@@ -16,6 +16,18 @@ export interface DebugListen {
   stop(): Promise<AppStatus>
   pushAudio(frame: ArrayBuffer): void
   pushMyAudio(frame: ArrayBuffer): void
+  /** S14-5: ch別流量カウンタ(V11がjournalDropped=0とfinalsEmitted>0を機械判定) */
+  listenFlow(): {
+    remote: ListenChannelFlow
+    me: ListenChannelFlow
+  }
+}
+
+export interface ListenChannelFlow {
+  ingestFrames: number
+  journalDropped: number
+  sttConsumed: number
+  finalsEmitted: number
 }
 
 export interface DebugSpeak {
@@ -31,10 +43,14 @@ export interface DebugSpeak {
     rebuffers: number
   }
   phaseNow(): SpeakState['phase']
-  pushAudio(frame: ArrayBuffer): void
+  pushAudio(frame16: ArrayBuffer, frame24: ArrayBuffer): void
   onHotkeyTap(): void
-  startLive(): Promise<void>
+  startLive(engine?: 'simul' | 'realtime'): Promise<void>
   stopLive(): void
+  /** S16: 現在のliveエンジン(V8のエンジン別実行・診断用) */
+  liveEngineNow(): 'simul' | 'realtime'
+  /** S9-6拡張: 内部テキスト(認識ソース/送出訳)の観測 */
+  debugTexts(): { source: string; spoken: string }
   debugForcePhase(phase: 'speaking' | 'recording' | 'idle'): void
 }
 
@@ -117,7 +133,10 @@ export async function dispatchDebugRequest(
         speak: speak.phaseNow(),
         speakPhase: speak.phaseNow(),
         rtAudioBytes: speak.rtAudioBytes,
+        liveEngine: speak.liveEngineNow(),
+        speakText: speak.debugTexts(),
         flow: speak.flowCounters(),
+        listenFlow: listen.listenFlow(),
         segments: listen.getStore().finalSegments()
       }
     }
@@ -153,7 +172,10 @@ export async function dispatchDebugRequest(
     await injectPcm(
       body,
       (frame) => {
-        speak.pushAudio(frame)
+        // E2E互換: 注入資産は16k固定。realtime用24kは線形アップサンプルで合成する
+        // (実マイク経路はS7-19の48k整数比変換。ここはテスト専用の互換経路)
+        const up = resample16to24(new Int16Array(frame))
+        speak.pushAudio(frame, up.buffer as ArrayBuffer)
         listen.pushMyAudio(frame)
       },
       url.searchParams.get('finalize') === '1',
@@ -170,9 +192,12 @@ export async function dispatchDebugRequest(
   if (method === 'POST' && url.pathname === '/speak/live') {
     const parsed = readJson(body)
     if (typeof parsed.on !== 'boolean') throw new HttpError(400, 'on must be boolean')
-    if (parsed.on) await speak.startLive()
+    // S16: エンジン指定つき起動(V8のsimul/realtime別実行用)。省略時はconfig解決
+    const engine =
+      parsed.engine === 'simul' || parsed.engine === 'realtime' ? parsed.engine : undefined
+    if (parsed.on) await speak.startLive(engine)
     else speak.stopLive()
-    return { status: 200, body: { ok: true, on: parsed.on } }
+    return { status: 200, body: { ok: true, on: parsed.on, engine: speak.liveEngineNow() } }
   }
 
   if (method === 'POST' && url.pathname === '/debug/force-phase') {

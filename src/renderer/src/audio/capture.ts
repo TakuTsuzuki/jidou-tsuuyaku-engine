@@ -1,10 +1,10 @@
 /**
- * オーディオキャプチャ(docs/ARCHITECTURE.md §1)。
+ * オーディオキャプチャ(docs/ARCHITECTURE.md §1 / DESIGN-SENDSIDE-V8.md)。
  * - 自分のマイク音声のキャプチャ(会議音声はmainのシステム出力タップが担当, R15)
- * AudioContext(16kHz)+AudioWorkletで PCM16 50msフレーム化し main へIPC転送する。
+ * S7-19(v2): AudioContext(48kHz)+AudioWorkletで PCM16 50msフレーム(2400サンプル)化し
+ * mainへIPC転送する。16k/24kへの分配はmain側の整数比ダウンサンプルが行う
+ * (旧: 16k取込→24k線形アップサンプルはEpiAgentとの品質差の主因だった)。
  */
-
-import { SPEAK_MIX_BOOST } from '@shared/micRouting'
 
 export interface AudioInputInfo {
   deviceId: string
@@ -31,6 +31,8 @@ export interface CaptureHandle {
   stream: MediaStream
   /** このストリームを開いたときのボイス処理設定(live遷移時の再オープン判定に使う) */
   voiceProcessing: boolean
+  /** 実際に適用した制約キー(ec/ns/agc)。raw経路への収束確認に使う */
+  processingKey: string
   stop(): void
 }
 
@@ -38,16 +40,19 @@ export async function startCapture(
   deviceId: string | null,
   onFrame: (pcm16: ArrayBuffer) => void,
   opts?: {
-    /**
-     * S7-6: 実マイク用のボイス処理(エコキャン/ノイズ抑制)。
-     * スピーカーから出る相手音声の二重書き起こしを抑える。
-     * 原音キャプチャが必要な用途では既定OFFのままにする
-     */
+    /** ボイス処理の一括指定。S7-19(v2)の製品マイク経路は常にfalse */
     voiceProcessing?: boolean
+    /**
+     * 個別制約。S7-19(v2)の製品マイク経路はEC/NS/AGCすべてfalseで
+     * EpiAgentのAudioQueue直結と同等の完全raw取込にする
+     */
+    constraints?: { echoCancellation: boolean; noiseSuppression: boolean; autoGainControl: boolean }
   }
 ): Promise<CaptureHandle> {
   const vp = opts?.voiceProcessing ?? false
-  const ctx = new AudioContext({ sampleRate: 16000 })
+  const c = opts?.constraints ?? { echoCancellation: vp, noiseSuppression: vp, autoGainControl: vp }
+  // S7-19(v2): 48k取込(ChromiumのSRCで固定)。ダウンサンプルはmain側の整数比変換
+  const ctx = new AudioContext({ sampleRate: 48000 })
   // S7-13: 絶対パス指定はパッケージ版(file://読み込み)でFSルートを指して404になり、
   // キャプチャが無言で始まらない(devのviteサーバでは露見しない)。ページ相対で解決する
   // (documentガードはテスト環境=node向け。実rendererでは常にbaseURIを使う)
@@ -56,27 +61,22 @@ export async function startCapture(
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: {
       ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
-      echoCancellation: vp,
-      noiseSuppression: vp,
-      autoGainControl: vp
+      echoCancellation: c.echoCancellation,
+      noiseSuppression: c.noiseSuppression,
+      autoGainControl: c.autoGainControl
     }
   })
   const source = ctx.createMediaStreamSource(stream)
   const node = new AudioWorkletNode(ctx, 'pcm16-capture')
   node.port.onmessage = (e: MessageEvent<ArrayBuffer>) => onFrame(e.data)
-  if (vp) {
-    source.connect(node)
-  } else {
-    // S7-10: VPIO(AGC込み)を切った素のストリームはBT系マイクで約-40dBしかなく、
-    // STTの発話検出閾値を下回って書き起こしが全滅する(実地)。ソフトブーストで補償する
-    const boost = ctx.createGain()
-    boost.gain.value = SPEAK_MIX_BOOST
-    source.connect(boost).connect(node)
-  }
+  // S7-19(v2): ブーストもEC/NS/AGCも持たないEpiAgent準拠のraw経路。
+  // 旧SPEAK_MIX_BOOSTは原声ミックス廃止と共に削除済み
+  source.connect(node)
 
   return {
     stream,
     voiceProcessing: vp,
+    processingKey: `ec:${c.echoCancellation}/ns:${c.noiseSuppression}/agc:${c.autoGainControl}`,
     stop() {
       node.port.onmessage = null
       source.disconnect()

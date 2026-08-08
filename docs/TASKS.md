@@ -42,16 +42,25 @@ PM(Claude)が指示書と受け入れテストを発行し、Codexが実装、PM
 
 | # | タスク | 対象仕様 | 状態 |
 |---|---|---|---|
-| T48 | **whisper-server ch別プール+推論スケジューラ**: serverPool/whisperClient/scheduler(PM実装済み・テスト緑)を`LocalWhisperSession`へ組込み。final時バッファスワップ(連結バグ根治)+partial末尾窓限定 | S1-9 S1-10 | 🔷 指示書発行済み(codex/T48) |
-| T49 | **適応VAD+プリロール+相手ch無音検知** | S1-11 S7-17 | 🔷 指示書発行済み(codex/T49) |
-| T50 | **AudioJournal+ChannelIngest+AsyncRecorder+復帰追い付き** | S1-12 S6-10改 S7-8v2 | 🔷 指示書発行済み(codex/T50) |
-| T51 | **remoteIngestPaused撤廃+TTSエコーガード+per-chマージ分離** | S4-2v3 R21 | 🔷 指示書発行済み(codex/T51) |
-| T52 | **E2E V11(両者同時発話ロスレス)+ch別流量カウンタ** | V11 S14-5 | 🔷 指示書発行済み(codex/T52) |
-| T53 | W2: Speak基盤(状態機械分離・AudioRouteManager・再生位置/ハイライト/ダッキング) | S15系(W1受け入れ後に仕様化) | ⬜ W1受け入れ後に指示書発行 |
-| T54 | W3: SimulEngine+エンジン選択ベンチ | S16系(同上) | ⬜ |
-| T55 | W4: 統合・全ドキュメント同期・V1〜V11フルラン | — | ⬜ |
+| T48 | **whisper-server ch別プール+推論スケジューラ**: StreamingWhisperSessionへ全面書き換え。final時バッファスワップ(連結バグ根治)+partial末尾10s窓 | S1-9 S1-10 | ✅ 実装済み(streamingSession.test.ts+test:listen) |
+| T49 | **適応VAD+プリロール+相手ch無音検知**: ノイズフロアEMA+ヒステリシス(absMax=旧閾値500で退行なし保証)、400msプリロール遡り、相手ch無音15s警告 | S1-11 S7-17 | ✅ 実装済み(vad.test.ts。V9は本番アプリのBH16占有解消後に実施) |
+| T50 | **AudioJournal+ChannelIngest+AsyncRecorder+復帰追い付き**: 120sロスレスリング、セッション死亡中の音声を復帰後に追い付き投入、復帰リトライ無期限化、録音の非同期キュー化 | S1-12 S6-10改 S7-8v2 | ✅ 実装済み(audioJournal/listenGate/recorder tests) |
+| T51 | **remoteIngestPaused撤廃+TTSエコーガード+per-chマージ分離**: speaking中の相手ch破棄(最長35s)を全廃、意味層の類似ガードへ置換 | S4-2v3 R21 | ✅ 実装済み(echoGuard.test.ts+V11 speaking中✅) |
+| T52 | **E2E V11+ch別流量カウンタ**: 同時注入で相手final 4.5s(≤5s)・speaking中の相手ch継続・journalDropped=0・zh組合せ(R23)を機械判定 | V11 S14-5 | ✅ 実装済み(V1/V2/V5/V8/V11全緑 2026-08-07) |
+| T53 | **W2: Speak基盤**: AudioRouteManager(レース根治+クラッシュ復帰)/worklet再生位置・アクティビティ/文ハイライト(R22-3)/動的ダッキング(R22-2)/speak.ts 3分割(coordinator 585行+consecutive+live、既存テスト無改修緑)/原声ミックスdesired-state化(S8-7v5) | S6-8v4 S6-11 S15-1/2/3 S8-7v5 | ✅ 実装済み |
+| T54 | **W3: SimulEngine+エンジン境界**: LiveInterpreterSession interface、commitPolicy/guardAppend(INV-1/2プロパティテスト100ケース)、IncrementalTranslator(INV-3)、StreamingTtsProvider(openai/cartesia)、fatal片道縮退、エンジン別デバッグAPI。**ベンチ実測(simul-bench.ts): simul≈4.2s vs realtime≈2-4s → 既定auto=キーありrealtime/なしsimul**(従来キー無しではlive不可→ローカルLLMで可能に)。Cartesiaキー投入でsimul≈2.5s見込み | S16-1〜6 | ✅ 実装済み(352テスト。Cartesiaは実キーのスモーク待ち) |
+| T55 | **W4: 統合・ドキュメント同期・E2E**: エンジン配線・SPECS S15/S16章・ARCHITECTURE §12b・ベンチ | — | ✅(E2EはV9/V10のみ本番アプリのBH16占有解消待ち) |
+
+| T56 | **BT(HFP)マイク占有時のme全滅を自動フェイルオーバーで根治**(実地 2026-08-07: Shokz通話中に「マイクから音声が届いていません」+me書き起こし0件。ユーザー指摘「自動設定なのにおかしい」): デジタル無音(RMS<5)10秒でデバイス死判定→内蔵マイク等へ自動切替(S7-18)。副産物: 'default'疑似ID除外の日本語ラベルすり抜けバグ(S7-7の穴)をdeviceId判定へ修正。実通話でme final 0→36件の復活を確認 | S7-18 S4-3改 | ✅ 実装済み(ライブ検証済み) |
+
+| T57 | **実地Discordテストのデバッグ環境と系統対処**(ユーザー指示: 全信号収集→私が解析): 4系統記録(マイクWAV/BH16送出WAV/内部状態JSONL/既定入力監視)を構築し3ラウンドの実地テストを解析。確定・修正: ①S6-8v5 既定入力の奪い返し(訳が全く聞こえない根本原因) ②S8-11v3 ゲートのピーク閾値堰き止め ③S7-10v3 VPIOダッキング ④S8-14v2 文間ギャップ増幅 ⑤S8-5v3 長訳の30s切断。評価環境の知見: **Discordマイクテスト+BT(HFP)ループバックは狭帯域で音質崩壊するため音質評価に不適**(実会議の相手はこの経路を通らない)。音質評価はdbg-speak-out WAVの書き起こし or 実会議で行う | S6-8v5 S8-11v3 S7-10v3 S8-14v2 S8-5v3 | 🔶 修正済み・次回実地で①-④の複合検証待ち |
+| T58 | FlowMonitor playback-stalled の誤発火調整(live中のabort→リング破棄が途切れを増幅する疑い。P1-P4修正後の実測で発火条件を再評価) | S14-2 | ⬜ 次回実地データで判断 |
+
+| T59 | **v8: 送信側のEpiAgent完全準拠+原声ミックス全廃**(ユーザー指示: 完全に真似る・遺産をラディカルに消去・UI含め整合。branch v8-epiagent-sendside): ①48k取込→整数比変換(24k realtime直送/16k STT)で16k→24kアップサンプル品質劣化を根絶(S7-19) ②SilenceGate全廃→InputGate(ゼロ送出=時間軸維持、既定無効)(S8-16) ③原声ミックス・ブースト・コンプレッサ・ダッキング・ミックス/区切りスライダーを全廃(R19v4/S8-7撤廃) | S7-19 S8-16 R19v4 | 🔶 実装済み(E2E受け入れ中) |
 
 ## 次サイクル候補
+
+- me書き起こしの確定レイテンシ改善: 単発注入でfinalまで約15秒(コールドmy-ch whisperの初回推論+ウォームアップ)。listen開始時のダミー推論ウォームアップ等を検討(V11はこの実測を受け待ち60sへ)
 
 - 話者分離: 実2話者会議の録音でS1/S2分離とS?率を再検証(T21続き。閾値0.55の実地妥当性)
 - 同時通訳ベンチの再計測: 実会議素材が溜まったら区切り待ち既定値(2.0s)を見直し(T35続き)
@@ -59,6 +68,8 @@ PM(Claude)が指示書と受け入れテストを発行し、Codexが実装、PM
 
 ## 実地検証待ち(ユーザー)
 
+- **v7 Audio Engine v4(2026-08-07)**: ①自分が話している最中に相手の書き起こしが落ちないか(ch分離+ロスレス化の体感) ②逐次通訳のAI音声中も相手の声が議事録に残るか ③発話中の文ハイライトの追従 ④同時通訳でAI訳が鳴る瞬間だけ原声が下がるか(ダッキング) ⑤ローカルLLMのみ環境で同時通訳(simulエンジン)が動くか
+- **V9/V10の再実行(要: マシンの音声が静止した状態)**: 2026-08-07の2回の試行はいずれもユーザーがBTヘッドセットで実会議中だったため、E2E用マイク上書き(BH16ループバック)が実マイクへフォールバックし実会話が書き起こされ判定不能だった(me経路自体は正常。直接注入診断はSTT OK)。**会議・通話・音楽をすべて止めた状態で** `npm run test:e2e:mic` → `npm run test:e2e:soak` を実行すること
 - 逐次通訳: 訳が最後まで届くか/S?偽セグメントが出ないか(T31)
 - 同時通訳: 生声+AI訳の両方が届くか/言語切替が音声にも効くか(T31/T33)/区切り待ち2秒の体感
 - me言語ゲート: アイスランド語等の幻覚が消えたか(T33/T36)

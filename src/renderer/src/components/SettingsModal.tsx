@@ -124,58 +124,6 @@ export function SettingsModal({
           />
         </label>
 
-        <h4>同時通訳</h4>
-        <label className="settings-row">
-          <span>
-            区切り待ち(秒)
-            <small>長いほど発話がまとまってから訳され精度が上がる(訳の開始は遅れる)。0で無効</small>
-          </span>
-          <span className="folder-picker">
-            <input
-              type="range"
-              min={0}
-              max={5}
-              step={0.25}
-              value={s.liveHoldSec}
-              onChange={(e) => set('liveHoldSec', Number(e.target.value))}
-            />
-            <code>{s.liveHoldSec.toFixed(2)}</code>
-          </span>
-        </label>
-        <label className="settings-row">
-          <span>
-            ミックス音量: 自分の生声
-            <small>同時通訳モードで相手に届く原声の大きさ(0=AI音声のみ)</small>
-          </span>
-          <span className="folder-picker">
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.05}
-              value={s.mixOriginalGain}
-              onChange={(e) => set('mixOriginalGain', Number(e.target.value))}
-            />
-            <code>{s.mixOriginalGain.toFixed(2)}</code>
-          </span>
-        </label>
-        <label className="settings-row">
-          <span>
-            ミックス音量: 翻訳AI音声
-            <small>相手に届くAI音声の大きさ(0=生声のみ)</small>
-          </span>
-          <span className="folder-picker">
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.05}
-              value={s.mixTranslatedGain}
-              onChange={(e) => set('mixTranslatedGain', Number(e.target.value))}
-            />
-            <code>{s.mixTranslatedGain.toFixed(2)}</code>
-          </span>
-        </label>
         <h4>発話(Speak)</h4>
         <label className="settings-row">
           <span>TTSエンジン</span>
@@ -186,6 +134,22 @@ export function SettingsModal({
             <option value="auto">自動(OpenAIキーがあればOpenAI、なければローカル)</option>
             <option value="openai">OpenAI TTS</option>
             <option value="say">ローカル(macOS say・キー不要)</option>
+          </select>
+        </label>
+        <label className="settings-row">
+          <span>
+            通訳AIの声
+            <small>S8-15: simulエンジンのTTS話者。標準(realtime)エンジンはAPI制約により声を固定できません(文ごとに変わる)</small>
+          </span>
+          <select
+            value={s.interpreterVoice}
+            onChange={(e) => set('interpreterVoice', e.target.value)}
+          >
+            {['alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse'].map((v) => (
+              <option key={v} value={v}>
+                {v}
+              </option>
+            ))}
           </select>
         </label>
         <label className="settings-row">

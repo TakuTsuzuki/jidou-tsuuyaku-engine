@@ -44,3 +44,42 @@ describe('resolveMicDeviceId (S4-3)', () => {
     expect(resolveMicDeviceId(inputs, 'default', null, '存在しないデバイス')).toBe('mic')
   })
 })
+
+// S7-18: 死んだマイク(デジタル無音継続)の自動フェイルオーバー
+import { describe as d18, expect as e18, it as i18 } from 'vitest'
+import { resolveMicDeviceId as resolve18 } from '@shared/micResolve'
+
+d18('S7-18: deadLabelsによる自動フェイルオーバー解決', () => {
+  const inputs = [
+    { deviceId: 'default', label: 'デフォルト - OpenComm2 by Shokz_II', isBlackhole: false },
+    { deviceId: 'shokz', label: 'OpenComm2 by Shokz_II', isBlackhole: false },
+    { deviceId: 'builtin', label: 'MacBook Proのマイク', isBlackhole: false },
+    { deviceId: 'bh16', label: 'BlackHole 16ch', isBlackhole: true }
+  ]
+
+  i18('システム既定(Shokz)が死んでいたら次の実マイク(内蔵)へ', () => {
+    e18(
+      resolve18(inputs, 'default', 'OpenComm2 by Shokz_II', null, ['OpenComm2 by Shokz_II'])
+    ).toBe('builtin')
+  })
+
+  i18('死んでいなければ従来どおりシステム既定と同一機へ固定', () => {
+    e18(resolve18(inputs, 'default', 'OpenComm2 by Shokz_II', null, [])).toBe('shokz')
+  })
+
+  i18('全候補が死んでいる場合は除外を無視して通常解決(復活待ち)', () => {
+    e18(
+      resolve18(inputs, 'default', 'OpenComm2 by Shokz_II', null, [
+        'OpenComm2 by Shokz_II',
+        'MacBook Proのマイク'
+      ])
+    ).toBe('shokz')
+  })
+
+  i18('ユーザー明示選択とE2E上書きにはdeadLabelsを適用しない', () => {
+    e18(resolve18(inputs, 'shokz', null, null, ['OpenComm2 by Shokz_II'])).toBe('shokz')
+    e18(
+      resolve18(inputs, 'default', null, 'BlackHole 16ch', ['BlackHole 16ch'])
+    ).toBe('bh16')
+  })
+})

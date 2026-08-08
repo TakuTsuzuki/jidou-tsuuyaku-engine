@@ -15,6 +15,14 @@ class PcmStreamPlayerProcessor extends AudioWorkletProcessor {
       Math.max(0, Math.trunc(config.rePrerollSamples ?? this.preroll))
     )
     this.rebufferAfter = Math.max(1, Math.trunc(config.rebufferAfterSamples ?? sampleRate * 0.25))
+    // S8-14(v3): 適応再プリロール(枯渇がescalate窓内に連続→2倍、静穏→基本値へ)
+    this.rePrerollMax = Math.max(
+      this.rePreroll,
+      Math.trunc(config.rePrerollMaxSamples ?? this.rePreroll)
+    )
+    this.escalateWindow = Math.max(1, Math.trunc(config.escalateWindowSamples ?? sampleRate * 5))
+    this.outputClock = 0
+    this.lastRebufferAt = -Infinity
     this.ring = new Float32Array(this.capacity)
     this.readIndex = 0
     this.writeIndex = 0
@@ -26,9 +34,23 @@ class PcmStreamPlayerProcessor extends AudioWorkletProcessor {
     this.rebuffers = 0
     this.ending = false
     this.drained = false
+    // S15-1: 再生位置(実際に出力した非パディングサンプル数)とアクティビティ通知
+    this.playedSamples = 0
+    this.pushedSamples = 0
+    this.positionInterval = Math.max(1, Math.trunc(config.positionIntervalSamples ?? sampleRate / 4))
+    this.sincePositionPost = 0
+    this.activityHangover = Math.max(1, Math.trunc(config.activityHangoverSamples ?? sampleRate * 0.15))
+    this.activityOn = false
+    this.inactiveRun = 0
+    // S9-6拡張v3: 出力タップ(JIDO_DEBUG時のみ有効化)。「BH16へ注入したAI枝の実信号」を
+    // 枯渇無音も含む時間軸どおりにmainへ届けるための蓄積バッファ
+    this.tapEnabled = false
+    this.tapBuf = new Float32Array(Math.max(1, Math.trunc(sampleRate / 10)))
+    this.tapLen = 0
 
     this.port.onmessage = (event) => {
       if (event.data?.type === 'push' && !this.ending) this.push(event.data.samples)
+      if (event.data?.type === 'tap') this.tapEnabled = event.data.enabled === true
       if (event.data?.type === 'end') {
         this.ending = true
         // プリロール未満の短い最終フレーズも残量を捨てずに再生する。
@@ -59,6 +81,7 @@ class PcmStreamPlayerProcessor extends AudioWorkletProcessor {
 
   push(input) {
     const chunk = this.resample(input)
+    this.pushedSamples += chunk.length
     for (let offset = Math.max(0, chunk.length - this.capacity); offset < chunk.length; offset++) {
       if (this.size === this.capacity) {
         this.readIndex = (this.readIndex + 1) % this.capacity
@@ -73,7 +96,47 @@ class PcmStreamPlayerProcessor extends AudioWorkletProcessor {
   notifyDrainedIfNeeded() {
     if (!this.ending || this.size !== 0 || this.drained) return
     this.drained = true
+    if (this.activityOn) {
+      this.activityOn = false
+      this.port.postMessage({ type: 'activity', active: false })
+    }
     this.port.postMessage({ type: 'drained' })
+  }
+
+  /**
+   * S9-6拡張v3: 出力ブロック(パディング無音含む)を約100msぶん貯めてmainへ送る。
+   * 無音を落とすと時間軸がずれ「注入信号と相手が聞いた音の突き合わせ」ができなくなる
+   */
+  tapOutput(output) {
+    let offset = 0
+    while (offset < output.length) {
+      const take = Math.min(output.length - offset, this.tapBuf.length - this.tapLen)
+      this.tapBuf.set(output.subarray(offset, offset + take), this.tapLen)
+      this.tapLen += take
+      offset += take
+      if (this.tapLen === this.tapBuf.length) {
+        this.port.postMessage({ type: 'tap', samples: this.tapBuf.slice() })
+        this.tapLen = 0
+      }
+    }
+  }
+
+  /** S15-3/INV-4: 実出力の有無をhangover付きで通知する(ダッキングの駆動源=実再生) */
+  observeActivity(readable, frameLength) {
+    if (readable > 0) {
+      this.inactiveRun = 0
+      if (!this.activityOn) {
+        this.activityOn = true
+        this.port.postMessage({ type: 'activity', active: true })
+      }
+      return
+    }
+    if (!this.activityOn) return
+    this.inactiveRun += frameLength
+    if (this.inactiveRun >= this.activityHangover) {
+      this.activityOn = false
+      this.port.postMessage({ type: 'activity', active: false })
+    }
   }
 
   process(_inputs, outputs) {
@@ -86,13 +149,15 @@ class PcmStreamPlayerProcessor extends AudioWorkletProcessor {
       this.started = true
       this.emptyRun = 0
     }
+    let readable = 0
     if (this.started) {
-      const readable = Math.min(output.length, this.size)
+      readable = Math.min(output.length, this.size)
       for (let i = 0; i < readable; i++) {
         output[i] = this.ring[this.readIndex]
         this.readIndex = (this.readIndex + 1) % this.capacity
       }
       this.size -= readable
+      this.playedSamples += readable
       // S8-4改3: フレーズ途中の欠落はカウント、一定以上の連続無音は「フレーズ終端」
       // とみなして次フレーズを再プリロールで受ける(バースト到着のジッタを吸収)
       if (!this.ending) {
@@ -105,13 +170,33 @@ class PcmStreamPlayerProcessor extends AudioWorkletProcessor {
           this.emptyRun += output.length - readable
           if (this.emptyRun >= this.rebufferAfter) {
             this.started = false
-            this.currentPreroll = this.rePreroll
+            // S8-14(v3): 前回の枯渇からescalate窓内なら安全マージンを2倍(上限あり)、
+            // 十分静かだったら基本値へ戻す(文間=速い再開、ジッタ区間=厚いバッファ)
+            if (this.outputClock - this.lastRebufferAt <= this.escalateWindow) {
+              this.currentPreroll = Math.min(this.rePrerollMax, Math.max(this.rePreroll, this.currentPreroll * 2))
+            } else {
+              this.currentPreroll = this.rePreroll
+            }
+            this.lastRebufferAt = this.outputClock
             this.rebuffers += 1
             this.emptyRun = 0
             this.port.postMessage({ type: 'stats', underruns: this.underruns, rebuffers: this.rebuffers })
           }
         }
       }
+    }
+    this.outputClock += output.length
+    if (this.tapEnabled) this.tapOutput(output)
+    this.observeActivity(readable, output.length)
+    this.sincePositionPost += output.length
+    if (this.sincePositionPost >= this.positionInterval) {
+      this.sincePositionPost = 0
+      this.port.postMessage({
+        type: 'position',
+        playedSamples: this.playedSamples,
+        pushedSamples: this.pushedSamples,
+        playing: this.activityOn
+      })
     }
     this.notifyDrainedIfNeeded()
     return true

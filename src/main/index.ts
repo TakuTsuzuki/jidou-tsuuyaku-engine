@@ -9,6 +9,7 @@ import {
   systemPreferences
 } from 'electron'
 import { join } from 'node:path'
+import { appendFile, mkdirSync } from 'node:fs'
 import 'dotenv/config'
 import { IPC } from '@shared/ipc'
 import type { ListenOptions, SettingsPatch, UserSettings } from '@shared/types'
@@ -16,12 +17,13 @@ import { config } from './config'
 import { startDebugServer } from './debugServer'
 import { startPttListener } from './hotkeys'
 import { inkdownStatus } from './inkdown'
-import { audioStatus, ensureDrivers, interpreterOff, removeLegacyAggregate } from './audioSetup'
+import { audioStatus, ensureDrivers, removeLegacyAggregate } from './audioSetup'
+import { recoverAudioRouteAtStartup } from './speak/audioRoute'
 import { MeetingRecorder } from './pipeline/capture/recorder'
 import { startSystemTap, type SystemTapHandle } from './pipeline/capture/systemTap'
 import { appRoot } from './paths'
 import { meetingStamp } from '@shared/stamp'
-import { toArrayBuffer } from '@shared/pcm'
+import { applyGainInt16, downsample48to16, downsample48to24, STT_LANE_GAIN, toArrayBuffer } from '@shared/pcm'
 import { ListenPipeline } from './listen'
 import { stopWhisperServer } from './pipeline/stt/localWhisper'
 import { applyToEnv, loadSettings, saveSettings, toSafeSettings } from './settings'
@@ -117,6 +119,9 @@ app.whenReady().then(() => {
   const settings = loadSettings()
   applyToEnv(settings) // GUI設定 > .env
 
+  // S6-11: 前回クラッシュでaudio-state.jsonが残っていたら既定入力を実マイクへ復元
+  void recoverAudioRouteAtStartup()
+
   listen = new ListenPipeline(() => cockpit)
   listen.setBrief(settings.meetingBrief) // R12: 保存済みの会議ブリーフ(議題・用語集)を復元
   speak = new SpeakController(
@@ -129,7 +134,9 @@ app.whenReady().then(() => {
     (source, spoken) => listen.addSpeakSegment(source, spoken),
     (message) => listen.announceMessage(message),
     // S6-8: 通訳モード区間の実マイク名(rendererのマイク解決用)
-    (label) => listen.setInterpreterMic(label)
+    (label) => listen.setInterpreterMic(label),
+    // S17-5: live中のme記録はS-Tが唯一の情報源。partialもListenと同じIPCで更新する
+    (draft) => listen.addSpeakTranscript(draft)
   )
 
   // S9/V1/V2/V5: 実デバイスを切り替えずパイプラインへ直接注入する。
@@ -180,7 +187,7 @@ app.whenReady().then(() => {
   ipcMain.handle(IPC.R2M.LISTEN_STOP, async () => {
     tap?.stop()
     tap = null
-    recorder?.stop()
+    void recorder?.stop() // S6-10改: 非同期flush(停止をブロックしない)
     recorder = null
     speak.stopLive()
     return listen.stop()
@@ -205,11 +212,71 @@ app.whenReady().then(() => {
   })
   ipcMain.handle(IPC.R2M.INKDOWN_STATUS, () => inkdownStatus())
 
-  // 自分のマイクフレーム: 通訳モード中はSpeakへ、Listen中(idle)はme書き起こしへ(S7-4)。
-  // 各pushは内部でフェーズ判定するため両方へ渡してよい
-  ipcMain.on(IPC.R2M.AUDIO_MIC_FRAME, (_e, frame: ArrayBuffer) => {
-    speak.pushAudio(frame)
-    listen.pushMyAudio(frame)
+  // S9-6拡張: JIDO_DEBUG=1のときだけ、実地デバッグ用に「マイク入力」「BH16送出AI音声」
+  // 「BH16最終ミックス(=相手が実際に聞く音)」をuserData/debug/へWAV保存する
+  let dbgMicRec: MeetingRecorder | null = null
+  let dbgBh16Rec: MeetingRecorder | null = null
+  let dbgTxRec: MeetingRecorder | null = null
+  if (process.env.JIDO_DEBUG === '1') {
+    const dbgDir = join(app.getPath('userData'), 'debug')
+    const stamp = meetingStamp(new Date())
+    dbgMicRec = new MeetingRecorder(
+      dbgDir,
+      { maxTotalBytes: 512 * 1024 * 1024, chunkMs: 10 * 60_000, sampleRate: 16_000 },
+      `dbg-mic-${stamp}`
+    )
+    const dbgSpeakRec = new MeetingRecorder(
+      dbgDir,
+      { maxTotalBytes: 512 * 1024 * 1024, chunkMs: 10 * 60_000, sampleRate: 24_000 },
+      `dbg-speak-out-${stamp}`
+    )
+    speak.onDebugAudioOut = (buf) => dbgSpeakRec.push(Buffer.from(buf))
+    // 相手が実際に聞く音: rendererがBH16入力を並行キャプチャして送ってくる(16k PCM16)
+    dbgBh16Rec = new MeetingRecorder(
+      dbgDir,
+      { maxTotalBytes: 512 * 1024 * 1024, chunkMs: 10 * 60_000, sampleRate: 16_000 },
+      `dbg-bh16-${stamp}`
+    )
+    // S9-6拡張v3: BH16へ注入した「AI音声枝のみ」の実信号(worklet出力タップ。
+    // リング枯渇の無音も時間軸どおり)。相手が聞いた音(bh16)の翻訳部分の分離真値
+    dbgTxRec = new MeetingRecorder(
+      dbgDir,
+      { maxTotalBytes: 512 * 1024 * 1024, chunkMs: 10 * 60_000, sampleRate: 16_000 },
+      `dbg-tx-ai-${stamp}`
+    )
+    // S9-6拡張v3: live中の内部テキスト(source=入力書き起こし/spoken=送出訳)をJSONLで永続化。
+    // /stateの1秒サンプリング(末尾200字)では失われるdeltaを絶対時刻つきで残す
+    const dbgTextsPath = join(dbgDir, `dbg-texts-${stamp}.jsonl`)
+    mkdirSync(dbgDir, { recursive: true })
+    speak.onDebugText = (kind, text) => {
+      appendFile(dbgTextsPath, JSON.stringify({ t: Date.now(), kind, text }) + '\n', () => {})
+    }
+    listen.setDebugAudioCapture(true)
+    console.log(
+      `[debug] 録音先: ${dbgDir} (dbg-mic-${stamp}.wav / dbg-speak-out-${stamp}.wav / ` +
+        `dbg-tx-ai-${stamp}.wav=注入AI枝 / dbg-bh16-${stamp}.wav=相手が聞く最終ミックス / dbg-texts-${stamp}.jsonl)`
+    )
+  }
+  ipcMain.on(IPC.R2M.AUDIO_DEBUG_BH16_FRAME, (_e, frame: ArrayBuffer) => {
+    dbgBh16Rec?.push(Buffer.from(frame))
+  })
+  ipcMain.on(IPC.R2M.AUDIO_DEBUG_TX_FRAME, (_e, frame: ArrayBuffer) => {
+    dbgTxRec?.push(Buffer.from(frame))
+  })
+
+  // rendererマイクは逐次Speakとlive外のme-whisper用。live音声はVoiceAgentが直取込し、
+  // me書き言葉はS-Tが作るため、rendererフレームはどちらにも流入させない(S17-3/S17-5)。
+  // S7-19(v8): rendererからは48kフレームが届く。ここで一度だけ整数比変換し、
+  // 16k(Listen me/ローカルSTT/simul)と24k(realtime直送)へ分配する
+  ipcMain.on(IPC.R2M.AUDIO_MIC_FRAME, (_e, frame48: ArrayBuffer) => {
+    const i48 = new Int16Array(frame48)
+    // S7-19(v2): STTレーンのみゲイン補償(raw取込でVAD下限割れを防ぐ)。24kはraw直送
+    const i16 = applyGainInt16(downsample48to16(i48), STT_LANE_GAIN)
+    const i24 = downsample48to24(i48)
+    const frame16 = i16.buffer as ArrayBuffer
+    dbgMicRec?.push(Buffer.from(frame16))
+    speak.pushAudio(frame16, i24.buffer as ArrayBuffer)
+    listen.pushMyAudio(frame16)
   })
   // S14: rendererの再生投入カウンタをFlowMonitorへ転送
   ipcMain.on(
@@ -253,7 +320,6 @@ app.whenReady().then(() => {
     const prev = loadSettings()
     const next = { ...prev, ...patch }
     saveSettings(next)
-    speak.onSettingsChanged()
     // 副作用は変更キーに応じて選択する。言語変更のたびにLLM再検出やfn-listenerの
     // kill→respawnを走らせない(レイテンシ最優先+PTT監視の瞬断防止)
     if (patch.openaiApiKey !== undefined) {
@@ -297,12 +363,12 @@ app.on('will-quit', (e) => {
   globalShortcut.unregisterAll()
   stopFn?.()
   tap?.stop()
-  recorder?.stop()
+  void recorder?.stop()
   stopWhisperServer()
   speak?.stopLive()
-  // 通訳モード中に終了しても既定入力を実マイクへ必ず復元する(S6-8)
+  // 通訳モード中に終了しても既定入力を実マイクへ必ず復元する(S6-8 v4: ルートマネージャ経由)
   e.preventDefault()
-  void interpreterOff()
+  void (speak ? speak.releaseAudioRoute() : recoverAudioRouteAtStartup())
     .catch(() => {})
     .finally(() => app.exit(0))
 })
@@ -310,4 +376,3 @@ app.on('will-quit', (e) => {
 app.on('window-all-closed', () => {
   app.quit()
 })
-

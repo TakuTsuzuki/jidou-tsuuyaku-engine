@@ -1,12 +1,12 @@
 /**
- * 入力(モノラル化済みfloat32)をPCM16に変換し、50msフレーム(800サンプル@16kHz)で
- * mainスレッドへtransferするAudioWorklet。
- * リサンプリングはAudioContext({sampleRate:16000})側が行うためここでは不要。
+ * 入力(モノラル化済みfloat32)をPCM16に変換し、50msフレームでmainスレッドへ
+ * transferするAudioWorklet。フレーム長はコンテキストレート追従
+ * (S7-19 v8: 48kHz取込=2400サンプル。ダウンサンプルはmain側で整数比変換)。
  */
 class Pcm16CaptureProcessor extends AudioWorkletProcessor {
   constructor() {
     super()
-    this.frameSize = 800 // 50ms @ 16kHz
+    this.frameSize = Math.round(sampleRate * 0.05) // 50ms
     this.buf = new Int16Array(this.frameSize)
     this.filled = 0
   }

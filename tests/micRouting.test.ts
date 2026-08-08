@@ -3,19 +3,11 @@ import {
   acceptInterpreterUtterance,
   holdRealtimeAudio,
   myMicCaptureActive,
-  remoteIngestPaused,
-  routeMicFrame,
-  SPEAK_MIX_AEC
+  routeMicFrame
 } from '@shared/micRouting'
 
-describe('SPEAK_MIX_AEC (S8-7 v3改)', () => {
-  it('同一rendererの再生音による生声自己相殺を避けるため無効', () => {
-    expect(SPEAK_MIX_AEC).toBe(false)
-  })
-})
-
-// S7-4改2: マイクフレームの振り分け
-describe('routeMicFrame (S7-4改2)', () => {
+// S7-4改3: マイクフレームの振り分け
+describe('routeMicFrame (S7-4改3)', () => {
   it('通訳モード録音中はSpeakのみへ(Listen中でもmeへは流さない)', () => {
     expect(routeMicFrame('recording', true)).toEqual({ toSpeak: true, toMe: false })
     expect(routeMicFrame('recording', false)).toEqual({ toSpeak: true, toMe: false })
@@ -34,24 +26,14 @@ describe('routeMicFrame (S7-4改2)', () => {
     expect(routeMicFrame('speaking', true)).toEqual({ toSpeak: false, toMe: false })
   })
 
-  it('live中はRealtime通訳とme書き起こしの両方へ流す', () => {
-    expect(routeMicFrame('live', true)).toEqual({ toSpeak: true, toMe: true })
+  it('S17-5: live中はS-Tを唯一のme情報源としrendererフレームを破棄する', () => {
+    expect(routeMicFrame('live', true)).toEqual({ toSpeak: false, toMe: false })
+    expect(routeMicFrame('live', false)).toEqual({ toSpeak: false, toMe: false })
   })
 })
 
-// S4-2(改): 相手チャンネルの一時停止はTTS発話中のみ
-describe('remoteIngestPaused (S4-2)', () => {
-  it('TTS発話中のみ停止(モニタ音の再取込防止)', () => {
-    expect(remoteIngestPaused('speaking')).toBe(true)
-  })
-
-  it('通訳モード録音中・翻訳中も相手の書き起こしは継続する', () => {
-    expect(remoteIngestPaused('recording')).toBe(false)
-    expect(remoteIngestPaused('translating')).toBe(false)
-    expect(remoteIngestPaused('idle')).toBe(false)
-    expect(remoteIngestPaused('live')).toBe(false)
-  })
-})
+// S4-2(v3): 相手チャンネルはいかなるフェーズでも停止しない。
+// 旧remoteIngestPausedは撤廃(挙動検証は listenGate.test.ts / echoGuard.test.ts / V11)。
 
 describe('holdRealtimeAudio (S8-9)', () => {
   it('recording中はRealtime翻訳音声をバッファする', () => {

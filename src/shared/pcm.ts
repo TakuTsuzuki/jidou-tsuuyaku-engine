@@ -24,6 +24,47 @@ export function toArrayBuffer(view: Uint8Array): ArrayBuffer {
   return view.buffer.slice(view.byteOffset, view.byteOffset + view.byteLength) as ArrayBuffer
 }
 
+/**
+ * S7-19(v8): 48kHz取込からの整数比ダウンサンプル。
+ * 送信品質の要: 旧「16k取込→24k線形アップサンプル」は帯域8kHz+補間歪みを
+ * 翻訳モデルへ食わせていた(EpiAgentとの品質差の主因)。48k統一取込から
+ * 情報を落とすだけの変換で 24k(realtime直送)/16k(ローカルSTT)を得る。
+ * 隣接平均の簡易ローパス付き(折り返しの主成分を抑制)
+ */
+export function downsample48to24(input: Int16Array): Int16Array {
+  const out = new Int16Array(Math.floor(input.length / 2))
+  for (let i = 0; i < out.length; i++) {
+    const j = i * 2
+    out[i] = (input[j] + (input[j + 1] ?? input[j])) >> 1
+  }
+  return out
+}
+
+export function downsample48to16(input: Int16Array): Int16Array {
+  const out = new Int16Array(Math.floor(input.length / 3))
+  for (let i = 0; i < out.length; i++) {
+    const j = i * 3
+    out[i] = Math.round((input[j] + (input[j + 1] ?? input[j]) + (input[j + 2] ?? input[j])) / 3)
+  }
+  return out
+}
+
+/**
+ * S7-19(v2): ローカルSTTレーン専用のデジタルゲイン(クランプ付き)。
+ * raw取込(EC/NS/AGC全OFF=EpiAgent準拠)では静かなマイクのRMSが適応VADの
+ * 絶対下限を割り発話検出が全滅するため、**16k(STT)分岐のみ**を増幅する。
+ * 24k(translations API)分岐には適用しない(送信側はEpiAgentと完全一致を維持)
+ */
+export const STT_LANE_GAIN = 6
+export function applyGainInt16(input: Int16Array, gain: number): Int16Array {
+  const out = new Int16Array(input.length)
+  for (let i = 0; i < input.length; i++) {
+    const v = input[i] * gain
+    out[i] = v > 32767 ? 32767 : v < -32768 ? -32768 : v
+  }
+  return out
+}
+
 /** S8-2: 16kHz PCM16 → 24kHz PCM16(線形補間)。Realtime通訳の入力用 */
 export function resample16to24(input: Int16Array): Int16Array {
   const outLen = Math.floor((input.length * 3) / 2)

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  encodeTapFrame,
   endSpeakStream,
   PcmStreamRing,
   pushSpeakChunk,
@@ -73,6 +74,25 @@ describe('PcmStreamRing (S8-4改2)', () => {
     expect(ring.bufferedSamples).toBe(4)
     expect(Array.from(ring.pull(4))).toEqual([1, 1.5, 2, 2])
     expect(ring.started).toBe(true)
+  })
+})
+
+describe('encodeTapFrame (S9-6拡張v3: 注入AI枝のデバッグ録音)', () => {
+  it('コンテキストレートのFloat32を16k PCM16へ変換する(時間長を保つ)', () => {
+    const input = new Float32Array(4800) // 48kHzの100ms
+    input.fill(0.5)
+    const buf = encodeTapFrame(input, 48_000)
+    const out = new Int16Array(buf)
+    expect(out.length).toBe(1600) // 16kHzの100ms
+    expect(out[100]).toBe(Math.round(0.5 * 32767))
+  })
+
+  it('±1を超える値はクリップし、無音(パディング)は0のまま保存される', () => {
+    const input = new Float32Array([2, -2, 0, 0.25])
+    const out = new Int16Array(encodeTapFrame(input, 16_000))
+    expect(out[0]).toBe(32767)
+    expect(out[1]).toBe(-32767)
+    expect(out[2]).toBe(0)
   })
 })
 
@@ -252,18 +272,8 @@ describe('Realtime出力終端 (S8-4改3/S8-5 v2)', () => {
 })
 
 // T24: ミックス音量のクランプ(0〜1・不正値は1)
-import { clampGain } from '../src/renderer/src/audio/speakStream'
+import { } from '../src/renderer/src/audio/speakStream'
 
-describe('T24 clampGain: ミックス音量の正規化', () => {
-  it('0〜1に収める', () => {
-    expect(clampGain(0.25)).toBe(0.25)
-    expect(clampGain(-1)).toBe(0)
-    expect(clampGain(2)).toBe(1)
-  })
-  it('NaN等の不正値は1(音が消える事故を防ぐ)', () => {
-    expect(clampGain(Number.NaN)).toBe(1)
-  })
-})
 
 // S8-4改3: フレーズ再プリロール(バースト到着のジッタでフレーズ途中が欠けない)
 describe('PcmStreamRing 再プリロール (S8-4改3)', () => {
@@ -302,5 +312,96 @@ describe('PcmStreamRing 再プリロール (S8-4改3)', () => {
     ring.push(fill(2))
     expect(Array.from(ring.pull(2))).toEqual(Array.from(fill(2))) // 即時再生(旧挙動)
     expect(ring.rebuffers).toBe(0)
+  })
+})
+
+// S15-1/S15-3: 再生位置とアクティビティ(ダッキング駆動源)のworkletミラー検証
+import { PcmStreamRing as RingForPosition } from '../src/renderer/src/audio/speakStream'
+import { describe as describePos, expect as expectPos, it as itPos } from 'vitest'
+
+describePos('S15-1/S15-3: 再生位置報告とアクティビティ(worklet規則のミラー)', () => {
+  const make = (): RingForPosition =>
+    new RingForPosition(1000, 0, 24000, 24000, 0, Number.POSITIVE_INFINITY, 100)
+
+  itPos('playedSamplesは実出力ぶんだけ単調増加し、パディングでは増えない', () => {
+    const ring = make()
+    ring.push(new Float32Array(200).fill(0.5))
+    ring.pull(128)
+    expectPos(ring.playedSamples).toBe(128)
+    ring.pull(128) // 残72+パディング56
+    expectPos(ring.playedSamples).toBe(200)
+    ring.pull(128) // 空(全パディング)
+    expectPos(ring.playedSamples).toBe(200)
+  })
+
+  itPos('実出力でplaying=ON、hangover(100サンプル)超の無出力でOFF、遷移が計数される', () => {
+    const ring = make()
+    ring.push(new Float32Array(128).fill(0.5))
+    ring.pull(128)
+    expectPos(ring.playing).toBe(true)
+    expectPos(ring.activityTransitions).toBe(1)
+
+    ring.pull(64) // 無出力64 < hangover 100 → まだON
+    expectPos(ring.playing).toBe(true)
+    ring.pull(64) // 累計128 >= 100 → OFF
+    expectPos(ring.playing).toBe(false)
+    expectPos(ring.activityTransitions).toBe(2)
+
+    ring.push(new Float32Array(64).fill(0.5))
+    ring.pull(64) // 再開 → ON
+    expectPos(ring.playing).toBe(true)
+    expectPos(ring.activityTransitions).toBe(3)
+  })
+
+  itPos('短い欠落(hangover未満)ではOFFにならない(ダッキングのばたつき防止)', () => {
+    const ring = make()
+    ring.push(new Float32Array(128).fill(0.5))
+    ring.pull(128)
+    ring.pull(32) // 欠落32
+    ring.push(new Float32Array(64).fill(0.5))
+    ring.pull(64)
+    expectPos(ring.playing).toBe(true)
+    expectPos(ring.activityTransitions).toBe(1) // ON→(維持)→ONのまま
+  })
+})
+
+// S8-14(v3): 適応再プリロール(枯渇の連続で拡大、静穏で基本値へ)
+import { PcmStreamRing as RingV3 } from '../src/renderer/src/audio/speakStream'
+import { describe as dV3, expect as eV3, it as iV3 } from 'vitest'
+
+dV3('S8-14(v3): 適応再プリロール', () => {
+  // capacity 10000, preroll 100, rate同一, rePreroll 100, rebufferAfter 50,
+  // hangoverなし, rePrerollMax 400, escalateWindow 2000サンプル
+  const make = (): RingV3 =>
+    new RingV3(10000, 100, 24000, 24000, 100, 50, Number.POSITIVE_INFINITY, 400, 2000)
+
+  const drainOnce = (ring: RingV3): void => {
+    // 拡大後のプリロール(最大400)でも必ず再生開始できる量を積む
+    ring.push(new Float32Array(500).fill(0.5))
+    while (ring.bufferedSamples > 0) ring.pull(60)
+    ring.pull(60) // 枯渇50サンプル超→rebuffer
+  }
+
+  iV3('枯渇がescalate窓内に連続すると再プリロールが2倍ずつ拡大し上限で止まる', () => {
+    const ring = make()
+    drainOnce(ring) // 1回目: 次回prerollは基本100(前回枯渇なし)
+    eV3(ring.currentPrerollSamples).toBe(100)
+    drainOnce(ring) // 2回目: 窓内連続→200
+    eV3(ring.currentPrerollSamples).toBe(200)
+    drainOnce(ring) // 3回目: →400(上限)
+    eV3(ring.currentPrerollSamples).toBe(400)
+    drainOnce(ring) // 4回目: 上限で頭打ち
+    eV3(ring.currentPrerollSamples).toBe(400)
+  })
+
+  iV3('静かな期間(escalate窓超)を挟むと基本値へ戻る(文間の速い再開)', () => {
+    const ring = make()
+    drainOnce(ring)
+    drainOnce(ring)
+    eV3(ring.currentPrerollSamples).toBe(200)
+    // 2000サンプル超のパディング再生(音なし=文間)を経過させる
+    for (let i = 0; i < 40; i++) ring.pull(60)
+    drainOnce(ring)
+    eV3(ring.currentPrerollSamples).toBe(100) // 基本値へリセット
   })
 })
