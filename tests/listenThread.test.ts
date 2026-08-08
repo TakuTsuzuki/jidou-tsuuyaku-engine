@@ -161,3 +161,138 @@ describe('S17-5: S-T segmentのListen/ContextStore合流', () => {
     expect(pipeline.getStore().finalSegments()).toEqual([emitted[1]])
   })
 })
+
+describe('S19-3/S19-4: LogArbiter書き込み一元化と壁時計変換', () => {
+  it('AI送出区間内の送出訳エコーをremote finalから除外する', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(100_000)
+    const send = vi.fn()
+    const win = { webContents: { send } } as unknown as BrowserWindow
+    const pipeline = new ListenPipeline(() => win, () => [{ startMs: 99_000, endMs: 99_500 }])
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+
+    pipeline.addSpeakTranscript({
+      id: 'st-me-echo-source',
+      source: '私は鈴木拓です',
+      spoken:
+        "Um, my name is Taku Tsudzuki, and I have a lovely little daughter and a lovely little wife, and I'm a thirty-three-year-old man living the best days of my life.",
+      isFinal: true
+    })
+    listenSessions[0].emit({
+      utteranceId: 'remote-echo',
+      text: 'My name is Taku Suzuki.',
+      isFinal: true,
+      lang: 'en',
+      startMs: 1_000,
+      endMs: 2_000
+    })
+
+    expect(send).toHaveBeenCalledWith(IPC.M2R.TRANSCRIPT_REMOVE, { id: 'remote-echo' })
+    expect(pipeline.getStore().finalSegments().some((seg) => seg.id === 'remote-echo')).toBe(false)
+  })
+
+  it('採択済みremoteの訳文と一致するS-T finalを除外しpartialも消す', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(200_000)
+    const send = vi.fn()
+    const win = { webContents: { send } } as unknown as BrowserWindow
+    const pipeline = new ListenPipeline(() => win)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+
+    listenSessions[0].emit({
+      utteranceId: 'remote-source',
+      text: 'hello',
+      isFinal: true,
+      lang: 'en',
+      startMs: 1_000,
+      endMs: 2_000
+    })
+    await flush()
+    vi.setSystemTime(201_000)
+    pipeline.addSpeakTranscript({
+      id: 'st-reverse',
+      source: 'ja訳:hello',
+      spoken: 'response',
+      isFinal: false
+    })
+    pipeline.addSpeakTranscript({
+      id: 'st-reverse',
+      source: 'ja訳:hello',
+      spoken: 'response',
+      isFinal: true
+    })
+
+    expect(send).toHaveBeenCalledWith(IPC.M2R.TRANSCRIPT_REMOVE, { id: 'st-reverse' })
+    expect(pipeline.getStore().finalSegments().some((seg) => seg.id === 'st-reverse')).toBe(false)
+  })
+
+  it('採択済みremote原文と一致するme-whisper finalも同じ調停経路で除外する', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(250_000)
+    const send = vi.fn()
+    const win = { webContents: { send } } as unknown as BrowserWindow
+    const pipeline = new ListenPipeline(() => win)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+
+    listenSessions[0].emit({
+      utteranceId: 'remote-question',
+      text: 'Do you have any pets?',
+      isFinal: true,
+      lang: 'en',
+      startMs: 1_000,
+      endMs: 2_000
+    })
+    vi.setSystemTime(251_000)
+    listenSessions[1].emit({
+      utteranceId: 'me-reverse',
+      text: 'Do you have any pets',
+      isFinal: true,
+      lang: 'en',
+      startMs: 1_000,
+      endMs: 2_000
+    })
+
+    expect(send).toHaveBeenCalledWith(IPC.M2R.TRANSCRIPT_REMOVE, { id: 'my-me-reverse' })
+    expect(pipeline.getStore().finalSegments().some((seg) => seg.id === 'my-me-reverse')).toBe(
+      false
+    )
+  })
+
+  it('remote音声クロックを最初のイベントで壁時計へアンカーする', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(300_000)
+    const send = vi.fn()
+    const win = { webContents: { send } } as unknown as BrowserWindow
+    const pipeline = new ListenPipeline(() => win)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+
+    vi.setSystemTime(310_000)
+    listenSessions[0].emit({
+      utteranceId: 'clock-1',
+      text: 'first',
+      isFinal: true,
+      lang: 'en',
+      speaker: 'S1',
+      startMs: 50_000,
+      endMs: 50_500
+    })
+    vi.setSystemTime(330_000)
+    listenSessions[0].emit({
+      utteranceId: 'clock-2',
+      text: 'second',
+      isFinal: true,
+      lang: 'en',
+      speaker: 'S2',
+      startMs: 51_000,
+      endMs: 51_500
+    })
+
+    const segments = sentSegments(send).filter((seg) => seg.id.startsWith('clock-'))
+    expect(segments.map((seg) => seg.startMs)).toEqual([10_000, 11_000])
+    expect(segments.map((seg) => seg.endMs)).toEqual([10_500, 11_500])
+  })
+})

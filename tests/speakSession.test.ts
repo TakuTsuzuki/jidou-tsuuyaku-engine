@@ -6,11 +6,13 @@ vi.mock('../src/main/audioSetup', () => import('./helpers/audioSetupMock'))
 vi.mock('../src/main/pipeline/llm', () => import('./helpers/llmMock'))
 vi.mock('../src/main/pipeline/translate/realtimeSpeech', () => import('./helpers/realtimeMock'))
 vi.mock('../src/main/settings', () => import('./helpers/settingsMock'))
+vi.mock('../src/main/speak/voiceAgent', () => import('./helpers/voiceAgentMock'))
 
 import { interpreterOff, resetAudioSetupMock } from './helpers/audioSetupMock'
 import { resetLlmMock } from './helpers/llmMock'
 import { closeSpy, resetRealtimeMock, sessions } from './helpers/realtimeMock'
 import { resetSettingsMock } from './helpers/settingsMock'
+import { resetVoiceAgentMock } from './helpers/voiceAgentMock'
 import { cleanupSpeakControllers, makeSpeakController } from './helpers/speakController'
 
 describe('S8-4改2: Realtime Speak session isolation', () => {
@@ -22,6 +24,7 @@ describe('S8-4改2: Realtime Speak session isolation', () => {
     resetLlmMock({ local: false })
     resetRealtimeMock()
     resetSettingsMock()
+    resetVoiceAgentMock()
   })
 
   afterEach(() => {
@@ -83,5 +86,25 @@ describe('S8-4改2: Realtime Speak session isolation', () => {
 
     expect(controller.phaseNow()).toBe('idle')
     await vi.waitFor(() => expect(interpreterOff).toHaveBeenCalledOnce())
+  })
+
+  it('S19-2: 2秒以内の連続チャンクを1区間へ結合する', async () => {
+    const { controller } = makeSpeakController()
+    await controller.startLive()
+    expect(controller.phaseNow()).toBe('live')
+
+    const now = vi.spyOn(Date, 'now')
+    now.mockReturnValue(10_000)
+    sessions[0].emit({ kind: 'audio', pcm: Buffer.alloc(480) })
+    now.mockReturnValue(11_000)
+    sessions[0].emit({ kind: 'audio', pcm: Buffer.alloc(480) })
+    now.mockReturnValue(13_001)
+    sessions[0].emit({ kind: 'audio', pcm: Buffer.alloc(480) })
+
+    expect(controller.aiOutIntervals()).toEqual([
+      { startMs: 10_000, endMs: 11_000 },
+      { startMs: 13_001, endMs: 13_001 }
+    ])
+    now.mockRestore()
   })
 })

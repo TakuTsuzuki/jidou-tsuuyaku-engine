@@ -27,7 +27,7 @@ import {
   normalizeLang,
   translationTargets
 } from '@shared/langs'
-import { isEchoOfRemote, mergeText, shouldMerge } from '@shared/segmentMerge'
+import { mergeText, shouldMerge } from '@shared/segmentMerge'
 import { pad2 } from '@shared/stamp'
 import { renderTranscriptMarkdown } from '@shared/transcriptMarkdown'
 import {
@@ -37,7 +37,7 @@ import {
   SilentInputDetector,
   type SpeakPhase
 } from '@shared/micRouting'
-import { TtsEchoGuard } from '@shared/echoGuard'
+import { LogArbiter, type AiOutInterval } from '@shared/logArbiter'
 import { ChannelIngest, type IngestCounters } from './audio/ingest'
 import { createListenStt } from './pipeline/stt'
 import type { SttEvent, SttSession } from './pipeline/stt/SttProvider'
@@ -87,13 +87,20 @@ export class ListenPipeline {
   private lastFinalByTrack = new Map<'remote' | 'me', TranscriptSegment>()
   private latestFinalSegments = new Map<string, TranscriptSegment>()
   private translationJobs = new Map<string, SegmentTranslationJob>()
-  private recentRemoteFinals: Array<{ id: string; text: string; at: number }> = []
+  /** S19-1: remote訳文にも原文finalの受理時刻を引き継ぐ。 */
+  private remoteAcceptedAt = new Map<string, number>()
   private sessionSegments = new Map<string, TranscriptSegment>()
   private sessionStamp: string | null = null
   private threadGeneration = 0
   private status: AppStatus
 
-  constructor(private win: () => BrowserWindow | null) {
+  private readonly arbiter: LogArbiter
+
+  constructor(
+    private win: () => BrowserWindow | null,
+    aiOutIntervals: () => AiOutInterval[] = () => []
+  ) {
+    this.arbiter = new LogArbiter(config.listen.logArbiter, aiOutIntervals)
     this.status = {
       listening: false,
       sttEngine: '-',
@@ -182,8 +189,10 @@ export class ListenPipeline {
     this.latestFinalSegments.clear()
     this.sessionSegments.clear()
     this.lastFinalByTrack.clear()
-    this.recentRemoteFinals = []
+    this.remoteAcceptedAt.clear()
+    this.arbiter.reset()
     this.speakSegmentStarts.clear()
+    this.acceptedSpeakFinalIds.clear()
     this.store.reset()
 
     // previous/seqを持つ生成器を作り直し、LiveMinutes/Copilotの内部状態も破棄する。
@@ -211,14 +220,16 @@ export class ListenPipeline {
     if (this.status.listening) return this.status
     this.sessionSegments.clear()
     this.lastFinalByTrack.clear()
-    this.recentRemoteFinals = []
+    this.remoteAcceptedAt.clear()
+    this.arbiter.reset()
     this.speakSegmentStarts.clear()
+    this.acceptedSpeakFinalIds.clear()
     this.remoteBackoff = newBackoff()
     this.myBackoff = newBackoff()
     this.retryStrugglingNotified = false
     this.silentInput.reset()
     this.remoteSilent.reset()
-    this.echoGuard.reset()
+    this.remoteClockAnchorMs = null
     this.journalDropNotified = false
     // 新セッションのジャーナルを張り直す(前セッションの音声を新会議へ持ち込まない)
     this.remoteIngest = this.newIngest()
@@ -229,8 +240,8 @@ export class ListenPipeline {
     // speakPhaseそのものはSpeakControllerの現在状態を映すため触らない
     this.forceResumedFromPhase = null
     this.myPausedSinceMs = !routeMicFrame(this.speakPhase, true).toMe ? Date.now() : null
-    // S17-9: S-T由来meセグメントの表示時刻アンカー(壁時計)。remoteはSTTの音声クロックを
-    // 使うが、S-Tには音声クロックが無いため経過実時間で揃える(旧実装は前セグメント連鎖で全行00:00)
+    // S19-3: 表示時刻はListen開始からの壁時計経過へ統一。
+    // remote音声クロックは最初のSTTイベントで壁時計へアンカーする。
     this.startedWallMs = Date.now()
     try {
       this.profileSection = profilePromptSection(
@@ -342,8 +353,8 @@ export class ListenPipeline {
   private remoteFinalsEmitted = 0
   private meFinalsEmitted = 0
   private journalDropNotified = false
-  /** S4-2(v3): speakingフェーズでの相手ch破棄の代替=意味層のTTSエコーガード */
-  private echoGuard = new TtsEchoGuard(config.listen.echoGuard)
+  /** S19-3: remote STTの音声クロックに加算する壁時計アンカー。 */
+  private remoteClockAnchorMs: number | null = null
   /** マイク/タップ無音の検知(製品機能): 経路退行・ミュート・入力設定ミスを画面で即可視化する */
   private silentInput = new SilentInputDetector()
   private remoteSilent = new SilentInputDetector()
@@ -426,6 +437,7 @@ export class ListenPipeline {
   private async startRemoteSession(): Promise<string> {
     const provider = createListenStt({ diarize: true })
     const generation = ++this.remoteGeneration
+    this.remoteClockAnchorMs = null
     let errored = false
     const session = await provider.start({
       // S1-1/S1-6: 短い窓のauto誤判定を防ぐため、明示された会議言語をwhisperへ渡す。
@@ -568,7 +580,11 @@ export class ListenPipeline {
   }
 
   private onSttEvent(e: SttEvent, speaker?: 'me'): void {
+    const eventWallMs = Date.now()
     const id = speaker === 'me' ? `my-${e.utteranceId}` : e.utteranceId
+    if (speaker !== 'me' && this.remoteClockAnchorMs === null) {
+      this.remoteClockAnchorMs = eventWallMs - e.startMs
+    }
     const gate = gateSttEvent(
       {
         speaker: speaker === 'me' ? 'me' : 'remote',
@@ -584,6 +600,16 @@ export class ListenPipeline {
       return
     }
     const detectedLang = normalizeLang(e.lang)
+    const displayStartMs =
+      speaker === 'me'
+        ? e.startMs
+        : e.startMs + (this.remoteClockAnchorMs ?? 0) - this.startedWallMs
+    const displayEndMs =
+      e.endMs === undefined
+        ? undefined
+        : speaker === 'me'
+          ? e.endMs
+          : e.endMs + (this.remoteClockAnchorMs ?? 0) - this.startedWallMs
     const incoming: TranscriptSegment = {
       // 相手/自分の2セッションでutteranceIdが衝突しないようme側はprefixを付ける
       id,
@@ -592,8 +618,8 @@ export class ListenPipeline {
         detectedLang ?? (speaker === 'me' ? this.langs.myLang : this.langs.meetingLang),
       text: e.text,
       isFinal: e.isFinal,
-      startMs: e.startMs,
-      endMs: e.endMs
+      startMs: displayStartMs,
+      endMs: displayEndMs
     }
 
     const track: 'remote' | 'me' = speaker === 'me' ? 'me' : 'remote'
@@ -607,20 +633,11 @@ export class ListenPipeline {
       return
     }
 
-    const now = Date.now()
-    this.pruneRecentRemoteFinals(now)
-    if (
-      speaker === 'me' &&
-      isEchoOfRemote(
-        incoming.text,
-        this.recentRemoteFinals.map((remote) => remote.text)
-      )
-    ) {
-      this.win()?.webContents.send(IPC.M2R.TRANSCRIPT_REMOVE, { id })
-      return
-    }
-    // S4-2(v3): 自TTS/AI訳の回り込み(BH16が既定出力になっている等の異常系)を意味層で破棄
-    if (track === 'remote' && this.echoGuard.isEcho(incoming.text, now)) {
+    const verdict =
+      track === 'remote'
+        ? this.arbiter.judgeRemote(incoming.text, eventWallMs)
+        : this.arbiter.judgeMe(incoming.text, eventWallMs)
+    if (verdict !== 'accept') {
       this.win()?.webContents.send(IPC.M2R.TRANSCRIPT_REMOVE, { id })
       return
     }
@@ -642,24 +659,19 @@ export class ListenPipeline {
     this.sessionSegments.set(seg.id, seg)
     this.store.addSegment(seg)
     this.win()?.webContents.send(IPC.M2R.TRANSCRIPT, seg)
-    if (speaker !== 'me') this.rememberRemoteFinal(seg, now)
+    if (track === 'remote') {
+      this.remoteAcceptedAt.set(seg.id, eventWallMs)
+      this.rememberRemoteSegment(seg, eventWallMs)
+    }
     this.scheduleTranslation(seg)
     this.scheduleCopilot()
     this.scheduleLiveMinutes()
   }
 
-  private pruneRecentRemoteFinals(now: number): void {
-    const cutoff = now - 30_000
-    this.recentRemoteFinals = this.recentRemoteFinals.filter((remote) => remote.at >= cutoff)
-  }
-
-  private rememberRemoteFinal(seg: TranscriptSegment, now: number): void {
-    const existing = this.recentRemoteFinals.find((remote) => remote.id === seg.id)
-    if (existing) {
-      existing.text = seg.text
-      existing.at = now
-    } else {
-      this.recentRemoteFinals.push({ id: seg.id, text: seg.text, at: now })
+  private rememberRemoteSegment(seg: TranscriptSegment, atMs: number): void {
+    this.arbiter.rememberRemote(seg.text, atMs)
+    for (const translated of Object.values(seg.translations ?? {})) {
+      if (translated) this.arbiter.rememberRemote(translated, atMs)
     }
   }
 
@@ -787,6 +799,12 @@ export class ListenPipeline {
       const translated = { ...seg, translations: { ...seg.translations, ...acc } }
       this.store.addSegment(translated)
       this.sessionSegments.set(seg.id, translated)
+      if (translated.speaker !== 'me') {
+        const acceptedAtMs = this.remoteAcceptedAt.get(seg.id) ?? Date.now()
+        for (const text of Object.values(acc)) {
+          if (text) this.arbiter.rememberRemote(text, acceptedAtMs)
+        }
+      }
     }
   }
 
@@ -946,6 +964,8 @@ export class ListenPipeline {
 
   private speakSeq = 0
   private speakSegmentStarts = new Map<string, number>()
+  /** S19-4: 一度採択したS-T finalのID。S17-9マージ再emitを再審査しない */
+  private acceptedSpeakFinalIds = new Set<string>()
   /** S17-9: S-T由来meセグメントの表示時刻アンカー(Listen開始時の壁時計) */
   private startedWallMs = 0
 
@@ -967,13 +987,25 @@ export class ListenPipeline {
     const source = draft.source.trim() || draft.spoken.trim()
     if (!source) return
     const spoken = draft.spoken.trim()
-    // S4-2(v3): 送出した訳文をエコーガードの照合対象に記録する
-    if (draft.isFinal && spoken) this.echoGuard.recordSpoken(spoken, Date.now())
+    const now = Date.now()
+    // S19-4: 審査は「初回のfinal」だけ。S17-9のマージ再emit(採択済みIDのspoken追記)を
+    // 再審査すると、相手がユーザーの言葉を繰り返した直後に採択済みセグメントごと
+    // 削除される(会話では頻出パターン)。一度採択したIDは以後の更新を素通しする
+    if (
+      draft.isFinal &&
+      !this.acceptedSpeakFinalIds.has(draft.id) &&
+      this.arbiter.judgeMe(source, now) !== 'accept'
+    ) {
+      this.speakSegmentStarts.delete(draft.id)
+      this.win()?.webContents.send(IPC.M2R.TRANSCRIPT_REMOVE, { id: draft.id })
+      return
+    }
+    if (draft.isFinal) this.acceptedSpeakFinalIds.add(draft.id)
     // S17-9: 表示時刻はListen開始からの経過実時間(壁時計)。旧実装の
     // 「前セグメントのendMs連鎖」は初段0起点のため全行00:00になっていた
     const startMs =
       this.speakSegmentStarts.get(draft.id) ??
-      (this.startedWallMs > 0 ? Date.now() - this.startedWallMs : 0)
+      (this.startedWallMs > 0 ? now - this.startedWallMs : 0)
     this.speakSegmentStarts.set(draft.id, startMs)
     const spokenLang = this.langs.meetingLang === 'auto' ? 'en' : this.langs.meetingLang
     const seg: TranscriptSegment = {
@@ -988,6 +1020,7 @@ export class ListenPipeline {
     }
     this.win()?.webContents.send(IPC.M2R.TRANSCRIPT, seg)
     if (!draft.isFinal) return
+    if (spoken) this.arbiter.rememberSpoken(spoken, now)
     this.store.addSegment(seg)
     this.sessionSegments.set(seg.id, seg)
     this.scheduleLiveMinutes()

@@ -122,7 +122,10 @@ app.whenReady().then(() => {
   // S6-11: 前回クラッシュでaudio-state.jsonが残っていたら既定入力を実マイクへ復元
   void recoverAudioRouteAtStartup()
 
-  listen = new ListenPipeline(() => cockpit)
+  listen = new ListenPipeline(
+    () => cockpit,
+    () => (speak ? speak.aiOutIntervals() : [])
+  )
   listen.setBrief(settings.meetingBrief) // R12: 保存済みの会議ブリーフ(議題・用語集)を復元
   speak = new SpeakController(
     () => cockpit,

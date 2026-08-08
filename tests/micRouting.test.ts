@@ -33,7 +33,7 @@ describe('routeMicFrame (S7-4改3)', () => {
 })
 
 // S4-2(v3): 相手チャンネルはいかなるフェーズでも停止しない。
-// 旧remoteIngestPausedは撤廃(挙動検証は listenGate.test.ts / echoGuard.test.ts / V11)。
+// 旧remoteIngestPausedは撤廃(挙動検証は listenGate.test.ts / logArbiter.test.ts / V11)。
 
 describe('holdRealtimeAudio (S8-9)', () => {
   it('recording中はRealtime翻訳音声をバッファする', () => {

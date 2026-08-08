@@ -112,7 +112,7 @@ export function holdRealtimeAudio(phase: SpeakPhase): boolean {
 
 // S4-2(v3): 旧`remoteIngestPaused`(speaking中の相手ch破棄)は撤廃した。
 // 相手チャンネルはいかなるフェーズでも取り込み続け(R21)、自TTSの回り込みは
-// 意味層のTtsEchoGuard(src/shared/echoGuard.ts)が破棄する。
+// 意味層のLogArbiter(src/shared/logArbiter.ts)が破棄する。
 
 /**
  * S4-5: 通訳モードの言語ゲート。エコキャン(S6-6)をすり抜けて混入した相手の声を、

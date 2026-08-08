@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { IPC } from '@shared/ipc'
+import { pcm16ToWav } from '@shared/wav'
 import { config } from '../src/main/config'
 
 vi.mock('../src/main/audioSetup', () => import('./helpers/audioSetupMock'))
@@ -58,6 +59,17 @@ describe('S8-5/R10: TTS結果が空でもspeakingに固着しない', () => {
 
     expect(controller.phaseNow()).toBe('speaking')
     expect(send).toHaveBeenCalledWith(IPC.M2R.TTS_AUDIO, expect.any(ArrayBuffer))
+  })
+
+  it('S19-2: 一括WAVの送出時刻から再生尺までをAI送出区間に記録する', async () => {
+    resetTtsMock(Buffer.from(pcm16ToWav(new Int16Array(16_000), 16_000)))
+    const { controller } = makeSpeakController()
+    const now = vi.spyOn(Date, 'now').mockReturnValue(50_000)
+
+    await controller.commitText('こんにちは')
+
+    expect(controller.aiOutIntervals()).toEqual([{ startMs: 50_000, endMs: 51_000 }])
+    now.mockRestore()
   })
 })
 

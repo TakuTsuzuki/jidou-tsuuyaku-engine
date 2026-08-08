@@ -18,6 +18,7 @@ import { PTT_DOUBLE_TAP_MS, PTT_HOLD_MS } from '@shared/ptt'
 import { SILENT_INPUT_RMS } from '@shared/micRouting'
 import { rmsInt16 } from '@shared/pcm'
 import type { SpeakTranscriptDraft } from './speak/transcriptAgent'
+import type { AiOutInterval } from '@shared/logArbiter'
 
 export const SPEAK_PHASE_TIMEOUT_MS = config.speak.phaseTimeoutMs
 
@@ -81,6 +82,8 @@ export class SpeakController {
   private flowRouted: boolean | null = null
   /** S9-5: Realtimeから受信した翻訳音声の累計バイト数。 */
   public rtAudioBytes = 0
+  /** S19-2: rendererへ実際に送出したAI音声の壁時計区間 */
+  private aiOutput: AiOutInterval[] = []
 
   /** 逐次通訳レーン(録音→翻訳→発話。realtime/localの2経路) */
   private readonly consecutive: ConsecutiveInterpreter
@@ -121,6 +124,7 @@ export class SpeakController {
       },
       lastRtEventAt: () => this.rtLastEventAt,
       sendRealtimeAudio: (buf) => this.sendRealtimeAudio(buf),
+      sendTtsAudio: (buf, durationMs) => this.sendTtsAudio(buf, durationMs),
       buildContext: () => this.buildInterpreterContext(),
       targetLang: () => this.targetLang(),
       nextGeneration: () => ++this.liveStartGeneration,
@@ -484,10 +488,46 @@ export class SpeakController {
   private sendRealtimeAudio(buf: ArrayBuffer): boolean {
     const win = this.win()
     if (!win) return false
+    const now = Date.now()
     this.onDebugAudioOut?.(buf)
     win.webContents.send(IPC.M2R.SPEAK_AUDIO_CHUNK, buf)
+    this.recordAiOutput(now, now)
     this.flowRendererChunksOut += 1
     return true
+  }
+
+  /** S19-2: 一括WAVは送出時刻から再生尺までを1区間として記録する。 */
+  private sendTtsAudio(buf: ArrayBuffer, durationMs?: number): boolean {
+    const win = this.win()
+    if (!win) return false
+    const now = Date.now()
+    win.webContents.send(IPC.M2R.TTS_AUDIO, buf)
+    this.recordAiOutput(now, now + (durationMs ?? 0))
+    return true
+  }
+
+  /** ListenのLogArbiterが参照する読み取り専用スナップショット。 */
+  aiOutIntervals(): AiOutInterval[] {
+    this.pruneAiOutput(Date.now())
+    return this.aiOutput.map((interval) => ({ ...interval }))
+  }
+
+  private recordAiOutput(startMs: number, endMs: number): void {
+    this.pruneAiOutput(startMs)
+    const last = this.aiOutput.at(-1)
+    if (last && startMs - last.endMs <= config.listen.logArbiter.aiOutMergeGapMs) {
+      last.endMs = Math.max(last.endMs, endMs)
+      return
+    }
+    this.aiOutput.push({ startMs, endMs })
+  }
+
+  private pruneAiOutput(nowMs: number): void {
+    const { windowMs, aiOutTailMs } = config.listen.logArbiter
+    const cutoff = nowMs - windowMs
+    this.aiOutput = this.aiOutput.filter(
+      (interval) => interval.endMs + aiOutTailMs >= cutoff
+    )
   }
 
   // ---- S14: 流量監視 ----

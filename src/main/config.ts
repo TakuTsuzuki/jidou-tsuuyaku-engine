@@ -86,9 +86,14 @@ export const config = {
     frameMs: 50
   },
   listen: {
-    /** S4-2(v3): 自TTS訳文と相手ch finalの類似破棄の窓 */
-    echoGuard: {
-      windowMs: 30_000
+    /** S19: 発言ログ調停の履歴窓・類似閾値・時間マージン */
+    logArbiter: {
+      windowMs: 30_000,
+      containmentThreshold: 0.55,
+      aiOutTailMs: 8_000,
+      remoteActiveMs: 10_000,
+      /** SPEAK_AUDIO_CHUNKの同一区間とみなす最大間隔 */
+      aiOutMergeGapMs: 2_000
     },
     stt: {
       sampleRate: PCM_SAMPLE_RATE

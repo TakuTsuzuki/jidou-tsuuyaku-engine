@@ -38,6 +38,8 @@ export interface ConsecutiveInterpreterDeps {
   noteRtEvent(): void
   lastRtEventAt(): number
   sendRealtimeAudio(buf: ArrayBuffer): boolean
+  /** TTS_AUDIO送出とS19 AI送出区間記録の一元化 */
+  sendTtsAudio(buf: ArrayBuffer, durationMs?: number): boolean
   /** R12/R13: プロファイル+当会議ローリング文脈(コーディネータで合成) */
   buildContext(): string
   targetLang(): Lang
@@ -370,7 +372,7 @@ export class ConsecutiveInterpreter {
       }
       const durationMs = wavDurationMs(wav)
       if (durationMs !== undefined) this.deps.armSpeakingWatchdog(durationMs)
-      this.deps.win()?.webContents.send(IPC.M2R.TTS_AUDIO, toArrayBuffer(wav))
+      this.deps.sendTtsAudio(toArrayBuffer(wav), durationMs)
       // 自分の発話も会話ログ・議事録へ記録する
       const pair = finalizeTranscriptPair(source || text, text)
       if (pair) this.deps.onSpoken?.(pair.source, pair.spoken || pair.source)

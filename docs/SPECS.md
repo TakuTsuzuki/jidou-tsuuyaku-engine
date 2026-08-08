@@ -49,14 +49,14 @@
 | S3-5 | 自分ビュー: 自分の言語の1行のみ(同上) | `transcriptView.test.ts` |
 | S3-6 | partial(未確定)はビューに関係なく原文1行のみ(グレー)。確定後に訳行が現れる | `transcriptView.test.ts` |
 | S3-7 | 自分のAI発話(me)は「母語原文+実際に発話した訳」を通常セグメントと同じ規則で表示 | `transcriptView.test.ts` |
-| S3-8 | 同一話者・同一言語の確定発話が2秒以内に続く場合は先行セグメントと同一IDで結合表示する。me確定文が直近30秒の相手確定文と類似する場合は二重記録として破棄する | `segmentMerge.test.ts`(R17)+結合 |
+| S3-8 | 同一話者・同一言語の確定発話が2秒以内に続く場合は先行セグメントと同一IDで結合表示する。me確定文の相手音声混入はS19 LogArbiterが相手発話アクティブ窓+n-gram containmentで破棄する | `segmentMerge.test.ts`+`logArbiter.test.ts` |
 
 ## S4. Speak
 
 | ID | 仕様 | 検証 |
 |---|---|---|
 | S4-1 | 録音キー2回タップ(または長押し)で**通訳モード開始**、ワンタップで確定→翻訳→AI発話、翻訳中/発話中タップはbarge-in | 結合(実機) |
-| S4-2(v3) | (R21)**相手チャンネルの取込は一切停止しない**(v2の「TTS発話中のみ停止」を撤廃。TTSはBH16直結でスピーカーへ出ないため音響回り込みの前提が消滅し、speaking最長35秒の破棄だけが残っていた)。自TTS/AI訳の回り込み対策は意味層のエコーガードへ移す: Speakが送出した訳文(直近30秒)と相手ch finalの正規化類似度が閾値超なら破棄し、表示済みpartialは`TRANSCRIPT_REMOVE`(S1-8)。`remoteIngestPaused`と関連の強制復帰機構は削除する | `echoGuard.test.ts`+`micRouting.test.ts`書き換え+V11 |
+| S4-2(v3) | (R21)**相手チャンネルの取込は一切停止しない**(v2の「TTS発話中のみ停止」を撤廃)。自TTS/AI訳の回り込みはS19 LogArbiterがAI送出時間窓+n-gram containmentで破棄し、表示済みpartialは`TRANSCRIPT_REMOVE`(S1-8)で消す。`remoteIngestPaused`と関連の強制復帰機構は削除済み | `logArbiter.test.ts`+`listenGate.test.ts`+V11 |
 | S4-4 | 通訳モード録音中もシステムスピーカーはミュートしない(相手の声は常に自分の耳に届く) | 実機 |
 | S4-5 | **通訳モードは自分の発話だけを拾う**。STTは言語自動判定とし、自分の言語以外と判定された区切りは破棄する(スピーカーから回り込む相手の声の混入対策)。マイクキャプチャはエコキャン有効(S7-6) | `micRouting.test.ts`+実機 |
 | S4-3 | PTTマイクの解決: 明示選択はそのまま。「システム既定」選択時、会議ルーティング中(既定入力=仮想マイク)は実マイク(ルーティング前の既定入力)へ解決する。見つからなければ非仮想の先頭 | `micResolve.test.ts` |
@@ -242,6 +242,6 @@ EpiAgent `TranslationRouter` / `StreamingResampler` の音声送信経路を忠�
 | ID | 仕様 | 検証 |
 |---|---|---|
 | S19-1 | **調停ルール**: 相手ch候補はAI送出タイムライン(+tailマージン、config)内かつ直近spokenへのn-gram containment≥閾値でdrop(回り込み)。me候補(S-T/me-whisper)は相手発話アクティブ窓内かつ採択済み相手テキスト(原文・訳)へのcontainment≥閾値でdrop(マイク混入)。時間窓外はテキスト類似でもdropしない。n-gramはラテン=単語・CJK=文字バイグラム併用、containment=|候補∩履歴|/|候補|(短い断片エコーを検出)。実地再現ケース("Taku Tsudzuki"→"Taku Suzuki"断片)と非既定ペアをテストに含める | `logArbiter.test.ts` |
-| S19-2 | **AI送出タイムライン**: mainがSPEAK_AUDIO_CHUNK送出した壁時計区間`[first, last+tail]`の列を記録し(live/逐次speaking両方)、調停の時間ゲートに使う。旧TtsEchoGuard・isEchoOfRemote直呼びはアービタ内部実装へ置換 | `logArbiter.test.ts`+unit |
-| S19-3 | **時刻の統一**: 表示時刻をListen開始からの壁時計経過へ統一。相手whisperの音声クロックはセッション開始時に壁時計へアンカーして換算(表示順逆転の解消)。me側はS17-9の壁時計を継続 | unit+実機 |
+| S19-2 | **AI送出タイムライン**: mainの実送出点でSPEAK_AUDIO_CHUNKを壁時計区間`[first, last]`として記録し、2秒以内の連続チャンクを結合。判定時に`end+aiOutTailMs`まで有効とする。一括TTS_AUDIOは`[送出時,送出時+WAV尺]`を記録し、live/逐次speaking両方をカバーする | `speakSession.test.ts`+`speakRecovery.test.ts` |
+| S19-3 | **時刻の統一**: 表示時刻をListen開始からの壁時計経過へ統一。相手whisperの音声クロックは各STTセッションの最初のイベント受信時に壁時計へアンカーして換算(表示順逆転の解消)。me側はS17-9の壁時計を継続 | `listenThread.test.ts`+実機 |
 | S19-4 | **書き込み一元化**: onSttEvent(final)とaddSpeakTranscriptはアービタの採否を経てのみstore/IPCへ書く。dropされた候補のpartialはTRANSCRIPT_REMOVEで消す。音声経路には触れない | `listenThread.test.ts`+`test:e2e` |

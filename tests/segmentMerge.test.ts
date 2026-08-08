@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  isEchoOfRemote,
   mergeText,
   shouldMerge,
   type MergeableSegment
@@ -41,16 +40,3 @@ describe('R17 mergeText: 言語ごとの連結', () => {
     expect(mergeText('How are', 'you?', 'en')).toBe('How are you?')
   })
 })
-
-describe('R17 isEchoOfRemote: meの二重記録ガード', () => {
-  it('完全一致・空白差・句読点差はtrue', () => {
-    expect(isEchoOfRemote('Hello world', ['Hello world'])).toBe(true)
-    expect(isEchoOfRemote('H e l l o world', ['Hello world'])).toBe(true)
-    expect(isEchoOfRemote('こんにちは、世界！', ['こんにちは世界'])).toBe(true)
-  })
-
-  it('無関係な文はfalse', () => {
-    expect(isEchoOfRemote('今日は晴れです', ['明日の会議は十時です'])).toBe(false)
-  })
-})
-
