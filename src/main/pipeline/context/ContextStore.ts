@@ -11,7 +11,7 @@ export interface StylePair {
 
 /**
  * 会話コンテキストの単一の真実源(docs/ARCHITECTURE.md §6)。
- * Translator / Rewriter / Suggester はここからプロンプトを組み立てる。
+ * 翻訳・通訳・議事録の各生成器はここからプロンプトを組み立てる。
  */
 export class ContextStore {
   private segments: TranscriptSegment[] = []

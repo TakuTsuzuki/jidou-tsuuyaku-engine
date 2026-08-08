@@ -97,7 +97,7 @@ V1 の実会議ログから「同一話者内 similarity」と「異話者間 si
 
 `ListenPipeline.onSttEvent` は話者を推定せず、正規化済みの `e.speaker` を `TranscriptSegment.speaker` へ写す責務に留める。優先順位は現在と同じ `me` 明示値 > `e.speaker` > 互換 fallback `S1` とする。
 
-ただし final の後処理順は R17 実装と同時に変更する。現在の「final ごとに store、translate、Copilot、Live Minutes」を直接起動する形ではなく、相手・me とも segment aggregator の出力だけを確定後処理へ流す。UI には pending segment を先に表示してよいが、翻訳・議事録・文脈の正本は aggregator が発行する revision を使う。
+ただし final の後処理順は R17 実装と同時に変更する。現在の「final ごとに store、translate、Live Minutes」を直接起動する形ではなく、相手・me とも segment aggregator の出力だけを確定後処理へ流す。UI には pending segment を先に表示してよいが、翻訳・議事録・文脈の正本は aggregator が発行する revision を使う。
 
 ### 4.3 R17（セグメント結合）との順序
 

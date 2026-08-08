@@ -12,13 +12,6 @@ vi.mock('../src/main/inkdown', () => ({
   saveMinutesToFolder: vi.fn(),
   saveMinutesToInkdown: vi.fn()
 }))
-vi.mock('../src/main/pipeline/copilot/Suggester', () => ({
-  Suggester: class {
-    async suggest(): Promise<null> {
-      return null
-    }
-  }
-}))
 vi.mock('../src/main/pipeline/minutes/LiveMinutesGenerator', () => ({
   LiveMinutesGenerator: class {
     async update(): Promise<object> {

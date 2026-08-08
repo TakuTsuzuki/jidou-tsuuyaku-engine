@@ -11,8 +11,7 @@ const initialStatus: AppStatus = {
   listening: false,
   sttEngine: '-',
   sttReady: false,
-  translatorReady: false,
-  copilotReady: false
+  translatorReady: false
 }
 
 function fixtures(): {

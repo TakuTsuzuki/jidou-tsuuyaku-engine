@@ -347,7 +347,7 @@ export class ConsecutiveInterpreter {
     await this.speakText(translated, source)
   }
 
-  /** SpeakバーのEnter/Copilotクリックからの直接発話 */
+  /** Speakバーからの直接発話 */
   async commitText(text: string): Promise<void> {
     if (this.deps.phaseNow() === 'recording' || this.deps.phaseNow() === 'live') return
     this.deps.cancel()

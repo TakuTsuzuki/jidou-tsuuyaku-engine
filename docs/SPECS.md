@@ -108,7 +108,7 @@ v3: 通常時の生声は**会議アプリが実マイクを直接使う**(ア�
 
 ## S8. リアルタイム通訳レーン(gpt-realtime-translate)
 
-参考実装: [epistra/EpiAgent](https://github.com/epistra/EpiAgent)(実マイク→Realtime Translation→仮想マイクのMVP)。
+参考実装: 先行MVP(実マイク→Realtime Translation→仮想マイクの実証)。
 通訳モードの多段パイプライン(whisper→LLM→TTS)を、キーがある場合は音声→音声の単一ストリームに置換する。
 
 | ID | 仕様 | 検証 |
@@ -200,7 +200,7 @@ vs realtime≈2-4s。CARTESIA_API_KEY設定時はsimulのTTS段が~0.2sになり
 
 | ID | 仕様 | 検証 |
 |---|---|---|
-| S13-1 | ヘッダー左上の🔄(スレッド更新)ボタンで現在のスレッドを初期化する: rendererの発言ログ・LiveMinutes・Copilot提案を空にし、mainの確定セグメント・ContextStore(ローリング文脈)・議事録バッファを破棄する。Listen中でも操作可能で、セッションstampを新規採番し、以後の自動保存(S12)・文脈注入(S8-6)は初期化後の内容だけを使う。誤操作防止に確認ダイアログを挟む | typecheck+実機 |
+| S13-1 | ヘッダー左上の🔄(スレッド更新)ボタンで現在のスレッドを初期化する: rendererの発言ログ・LiveMinutesを空にし、mainの確定セグメント・ContextStore(ローリング文脈)・議事録バッファを破棄する。Listen中でも操作可能で、セッションstampを新規採番し、以後の自動保存(S12)・文脈注入(S8-6)は初期化後の内容だけを使う。誤操作防止に確認ダイアログを挟む | typecheck+実機 |
 
 ## S12. 議事録の3階層保存
 
@@ -247,3 +247,7 @@ EpiAgent `TranslationRouter` / `StreamingResampler` の音声送信経路を忠�
 | S19-2 | **AI送出タイムライン**: mainの実送出点でSPEAK_AUDIO_CHUNKを壁時計区間`[first, last]`として記録し、2秒以内の連続チャンクを結合。判定時に`end+aiOutTailMs`まで有効とする。一括TTS_AUDIOは`[送出時,送出時+WAV尺]`を記録し、live/逐次speaking両方をカバーする | `speakSession.test.ts`+`speakRecovery.test.ts` |
 | S19-3 | **時刻の統一**: 表示時刻をListen開始からの壁時計経過へ統一。相手whisperの音声クロックは各STTセッションの最初のイベント受信時に壁時計へアンカーして換算(表示順逆転の解消)。me側はS17-9の壁時計を継続 | `listenThread.test.ts`+実機 |
 | S19-4 | **書き込み一元化**: onSttEvent(final)とaddSpeakTranscriptはアービタの採否を経てのみstore/IPCへ書く。dropされた候補のpartialはTRANSCRIPT_REMOVEで消す。音声経路には触れない | `listenThread.test.ts`+`test:e2e` |
+
+## 廃止機能
+
+Copilot機能はユーザー判断で2026-08-08に全面削除(未使用のため)。

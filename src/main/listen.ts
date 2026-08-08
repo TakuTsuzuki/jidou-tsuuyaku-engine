@@ -45,7 +45,6 @@ import { LlmTranslator } from './pipeline/translate/openai'
 import { getLlm, openAiUnavailableReason, warmUp } from './pipeline/llm'
 import type { Llm } from './pipeline/llm'
 import { ContextStore } from './pipeline/context/ContextStore'
-import { Suggester } from './pipeline/copilot/Suggester'
 import { distillProfile } from './pipeline/profile/distill'
 import { profilePromptSection } from './pipeline/profile/inject'
 import { loadProfile, saveProfile } from './pipeline/profile/store'
@@ -61,7 +60,7 @@ interface SegmentTranslationJob {
  * Listenパイプライン(docs/ARCHITECTURE.md §2):
  * 音声フレーム → STT(partial/final)→ EN字幕IPC
  *                     └ final → 文脈付きLLM翻訳(streaming)→ JA訳IPC
- *                              └ Copilot(デバウンス)→ 提案IPC
+ *                              └ Live Minutes(デバウンス)→ 議事録IPC
  */
 export class ListenPipeline {
   private session: SttSession | null = null
@@ -69,9 +68,7 @@ export class ListenPipeline {
   private store = new ContextStore()
   private llm: Llm | null = null
   private translator: LlmTranslator | null = null
-  private suggester: Suggester | null = null
   private liveMinutes: LiveMinutesGenerator | null = null
-  private copilotTimer: ReturnType<typeof setTimeout> | null = null
   private liveTimer: ReturnType<typeof setTimeout> | null = null
   private liveBusy = false
   private healthTimer: ReturnType<typeof setInterval> | null = null
@@ -103,8 +100,7 @@ export class ListenPipeline {
       listening: false,
       sttEngine: '-',
       sttReady: false,
-      translatorReady: false,
-      copilotReady: false
+      translatorReady: false
     }
     void this.refreshProviders()
   }
@@ -118,7 +114,6 @@ export class ListenPipeline {
     this.llm = llm
     if (llm) warmUp(llm) // ローカルモデルの事前ロード(非同期)
     this.translator = llm ? new LlmTranslator(llm) : null
-    this.suggester = llm ? new Suggester(llm, this.store) : null
     this.liveMinutes = llm ? new LiveMinutesGenerator(llm, this.store) : null
     // 初期化完了前に到着し翻訳を保留したセグメントを再スケジュール
     // (起動直後の最初の発言が無言で未翻訳のまま残る実バグの対策)
@@ -132,13 +127,12 @@ export class ListenPipeline {
     const openAiIssue = openAiUnavailableReason()
     this.sendStatus({
       translatorReady: !!llm,
-      copilotReady: !!llm,
       llmEngine: llm?.label,
       message: llm
         ? openAiIssue
           ? `OpenAIが利用できないためローカルLLMで続行中: ${openAiIssue}`
           : undefined
-        : 'LLM未検出: 翻訳/Copilot/議事録は無効です。⚙でOpenAIキーを設定するか、Ollamaを起動してください'
+        : 'LLM未検出: 翻訳/議事録は無効です。⚙でOpenAIキーを設定するか、Ollamaを起動してください'
     })
   }
 
@@ -175,9 +169,7 @@ export class ListenPipeline {
   resetThread(stamp: string): void {
     this.threadGeneration++
 
-    if (this.copilotTimer) clearTimeout(this.copilotTimer)
     if (this.liveTimer) clearTimeout(this.liveTimer)
-    this.copilotTimer = null
     this.liveTimer = null
     this.liveBusy = false
 
@@ -192,8 +184,7 @@ export class ListenPipeline {
     this.acceptedSpeakFinalIds.clear()
     this.store.reset()
 
-    // previous/seqを持つ生成器を作り直し、LiveMinutes/Copilotの内部状態も破棄する。
-    this.suggester = this.llm ? new Suggester(this.llm, this.store) : null
+    // previousを持つ生成器を作り直し、LiveMinutesの内部状態も破棄する。
     this.liveMinutes = this.llm ? new LiveMinutesGenerator(this.llm, this.store) : null
     this.setSessionStamp(stamp)
 
@@ -668,7 +659,6 @@ export class ListenPipeline {
       this.rememberRemoteSegment(seg, eventWallMs)
     }
     this.scheduleTranslation(seg)
-    this.scheduleCopilot()
     this.scheduleLiveMinutes()
   }
 
@@ -807,24 +797,6 @@ export class ListenPipeline {
       this.store.addSegment(translated)
       this.sessionSegments.set(seg.id, translated)
     }
-  }
-
-  private scheduleCopilot(): void {
-    if (!this.suggester) return
-    if (this.copilotTimer) clearTimeout(this.copilotTimer)
-    const threadGeneration = this.threadGeneration
-    const suggester = this.suggester
-    this.copilotTimer = setTimeout(async () => {
-      if (threadGeneration !== this.threadGeneration) return
-      try {
-        const s = await suggester.suggest(this.langs.meetingLang, this.langs.myLang)
-        if (threadGeneration !== this.threadGeneration) return
-        this.win()?.webContents.send(IPC.M2R.SUGGESTION, s)
-      } catch (err) {
-        if (threadGeneration !== this.threadGeneration) return
-        this.sendStatus({ message: `Copilotエラー: ${(err as Error).message}` })
-      }
-    }, config.copilot.debounceMs)
   }
 
   /**

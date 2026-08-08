@@ -3,12 +3,12 @@ import { config } from '../config'
 
 /**
  * LLMの自動選択(S2-3): OpenAIキー > ローカルOllama > 無効。
- * 全コンシューマ(翻訳/Rewriter/Copilot/議事録)はこの1つのLlmを共有する。
+ * 全コンシューマ(翻訳/Rewriter/議事録/プロファイル蒸留)はこの1つのLlmを共有する。
  */
 export interface Llm {
   client: OpenAI
   fastModel: string // 翻訳・LiveMinutes(速度優先)
-  qualityModel: string // Copilot・議事録(品質優先)
+  qualityModel: string // 議事録・プロファイル蒸留(品質優先)
   label: string // UI表示名
   local: boolean // ローカル(Ollama)か
 }
@@ -34,7 +34,7 @@ async function detect(): Promise<Llm | null> {
     const openai: Llm = {
       client: new OpenAI({ apiKey: process.env.OPENAI_API_KEY }),
       fastModel: config.listen.translator.model,
-      qualityModel: config.copilot.model,
+      qualityModel: config.llm.qualityModel,
       label: 'OpenAI',
       local: false
     }

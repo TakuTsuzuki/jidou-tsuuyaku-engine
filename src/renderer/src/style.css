@@ -20,9 +20,9 @@ body {
 
 .cockpit {
   display: grid;
-  grid-template-columns: 1fr 340px;
+  grid-template-columns: 1fr;
   grid-template-rows: auto 1fr auto;
-  grid-template-areas: 'header header' 'listen copilot' 'speak speak';
+  grid-template-areas: 'header' 'listen' 'speak';
   height: 100vh;
   gap: 1px;
   background: var(--border);
@@ -257,24 +257,6 @@ body {
 .open-questions { color: #e0b45c; font-size: 13px; line-height: 1.5; }
 .speaker { color: var(--accent); font-weight: 600; margin-right: 4px; }
 
-.copilot { grid-area: copilot; border-left: 1px solid var(--border); }
-.copilot .summary { line-height: 1.5; margin-bottom: 6px; }
-.copilot .anticipated { color: var(--muted); font-size: 12px; margin-bottom: 10px; }
-.replies { list-style: none; }
-.replies li { margin-bottom: 8px; }
-.replies button {
-  width: 100%;
-  text-align: left;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 8px 10px;
-  color: var(--text);
-  cursor: pointer;
-}
-.replies button:hover { border-color: var(--accent); }
-.reply-en { display: block; line-height: 1.4; }
-.reply-ja { display: block; color: var(--muted); font-size: 12px; margin-top: 3px; }
 .empty { color: var(--muted); }
 
 .export-minutes,

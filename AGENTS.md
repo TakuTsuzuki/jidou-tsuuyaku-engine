@@ -39,7 +39,7 @@ src/main/            Electronメイン(パイプライン・設定・ホット�
   listen.ts          Listen: 相手ch+自分ch(me)の書き起こし→翻訳→議事録(言語ライブ切替+訳バックフィル)
   speak.ts           通訳状態機械(idle/recording/translating/speaking + live=同時通訳セッション)
   audioPlan.ts       ルーティング計画の純関数(テスト対象)/ audioSetup.ts が実行系
-  pipeline/          stt(localWhisper既定)/ translate(LLM+realtimeSpeech)/ tts / minutes / copilot / llm.ts
+  pipeline/          stt(localWhisper既定)/ translate(LLM+realtimeSpeech)/ tts / minutes / llm.ts
   pipeline/stt/      serverPool(ch別whisperプロセス)+ whisperClient + scheduler + streamingSession
   pipeline/simul/    liveエンジン境界(LiveInterpreterSession)+SimulEngine(逐語コミット型自前通訳)
   speak/             audioRoute(BH16ルートのトランザクション)+ consecutive/live(状態機械分割)

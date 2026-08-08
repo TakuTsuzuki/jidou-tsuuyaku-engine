@@ -36,14 +36,6 @@ export interface TranscriptSegment {
 /** 発言ログの表示モード(4ボタン切替。既定は併記=原文+訳) */
 export type TranscriptView = 'both' | 'original' | 'meeting' | 'mine'
 
-/** Copilot が生成する「次の一手」 */
-export interface Suggestion {
-  id: string
-  situationSummary: string // 状況サマリ(JA, 1–2行)
-  anticipatedQuestion?: string // 相手が次に聞いてきそうなこと
-  replies: Array<{ en: string; ja: string }> // 推奨応答(クリックでSpeakバーへ)
-}
-
 /**
  * Speakバーの状態遷移。逐次通訳はPTTでidle→recording→translating/speaking→idle、
  * 同時通訳はListenと連動してidle↔live(PTTは使わない)。
@@ -150,7 +142,6 @@ export interface AppStatus {
   sttEngine: string // 例: "local whisper.cpp (large-v3-turbo, Metal)"
   sttReady: boolean
   translatorReady: boolean // LLM(OpenAI/ローカル)が利用可能か
-  copilotReady: boolean
   /** 使用中LLMの表示名(例: "OpenAI" / "ローカル qwen3.6:35b")。未検出はundefined */
   llmEngine?: string
   /** 通訳モード区間の実マイク名(S4-3のマイク解決に使用。既定入力がBH16へ一時切替中)。通常はnull */

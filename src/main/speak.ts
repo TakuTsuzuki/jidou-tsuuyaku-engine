@@ -419,7 +419,7 @@ export class SpeakController {
     return [profile, live].filter(Boolean).join('\n\n')
   }
 
-  /** SpeakバーのEnter/Copilotクリックからの直接発話 */
+  /** Speakバーからの直接発話 */
   commitText(text: string): Promise<void> {
     return this.consecutive.commitText(text)
   }

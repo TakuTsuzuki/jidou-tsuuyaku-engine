@@ -3,7 +3,7 @@ import { liveKaraokeWindow, type SpeakMarker } from '@shared/playbackPosition'
 
 /**
  * Speakバー: Fn長押し/ダブルタップ(または⌥Space)で録音 → ワンタップで翻訳・AI発話。
- * 手入力・Copilot選択文はドラフト欄からEnterで直接発話できる。
+ * 手入力した文はドラフト欄からEnterで直接発話できる。
  * S15-2/R22-3: 発話中は文マーカー+再生位置で「いま再生中の文」をハイライトする。
  */
 export function SpeakBar({
@@ -43,7 +43,7 @@ export function SpeakBar({
             className="draft"
             value={draftEn}
             onChange={(e) => onDraftChange(e.target.value)}
-            placeholder="ここに入力してEnterでもAIが代わりに発話します(Copilotをクリックでも入る)"
+            placeholder="ここに入力してEnterでもAIが代わりに発話します"
             onKeyDown={(e) => {
               if (e.key === 'Enter' && draftEn) {
                 void window.cockpit?.speakCommit(draftEn)

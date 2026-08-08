@@ -56,8 +56,6 @@ export const IPC = {
     TRANSCRIPT_REMOVE: 'listen:transcript-remove',
     /** segment idに対する訳の追記/差し替え */
     TRANSLATION: 'listen:translation',
-    /** Suggestion */
-    SUGGESTION: 'copilot:suggestion',
     /** LiveMinutes(リアルタイム議事録の更新) */
     LIVE_MINUTES: 'listen:live-minutes',
     /** SpeakState遷移(PTTホットキーはmainが検出するため) */

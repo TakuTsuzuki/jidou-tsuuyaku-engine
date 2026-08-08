@@ -27,7 +27,7 @@
 
 アプリ本体は Electron(TypeScript/React)。プロセス構成:
 
-- **main プロセス**: パイプライン実行(STT/翻訳/TTS/CopilotのWS・API接続)、APIキー管理、グローバルホットキー、ウィンドウ管理
+- **main プロセス**: パイプライン実行(STT/翻訳/TTS/議事録のWS・API接続)、APIキー管理、グローバルホットキー、ウィンドウ管理
 - **renderer**: コクピットUI(常時最前面・画面外配置可能なウィンドウ)、live外のme/逐次用オーディオキャプチャ(`getUserMedia` + AudioWorklet → PCM16をmainへIPC転送)、AI訳のBH16再生
 
 > Listen(me)と逐次通訳の取込はrenderer、同時通訳S-VはCoreAudio native取込で完全分離する。
@@ -121,26 +121,29 @@ AudioWorkletリングバッファ(プリロール1500ms/フレーズ間1200ms・
 入力言語自動判定。逐次では受信音声を確定タップまでmainでバッファ(S8-9)、同時では即時再生(S8-10)。
 input/output transcriptを「me」セグメントとしてログ・議事録・スタイル学習へ記録。
 終了タップ後は無音フレームを送ってサーバVADの確定を促し、残出力をドレインしてからidleへ。
-実装は [epistra/EpiAgent](https://github.com/epistra/EpiAgent) の実証済み構成
+実装は先行MVPの実証済み構成
 (実マイク→Realtime Translation→仮想マイク、preroll付き再生)を移植したもの。
 
 **ローカルレーン(キー未設定時のフォールバック)**: ローカルwhisper STT(言語自動判定+
 S4-5言語ゲート)→LLM整形→TTS→仮想マイク、のバッチ型。
 
-## 4. Copilot パイプライン(次の一手)
+## 4. 議事録パイプライン
 
 ```
 発話確定イベント毎(デバウンス ~3s):
-  ローリング文脈 + 議題 + ユーザーの立場
-    → Suggester LLM(品質重視モデル、非同期)
-    → { 状況サマリ(1–2行, JA),
-        想定質問: 相手が次に聞いてきそうなこと,
-        推奨応答 ×3: EN本文 + JA対訳 + ワンクリックでSpeakバーへ }
+  確定transcript + 前回のLive Minutes
+    → LiveMinutesGenerator(高速モデル、非同期)
+    → { 現在の論点、話者ごとの要点、決定事項、未解決論点 }
+
+Listen停止/手動エクスポート:
+  確定transcript + 会議ブリーフ
+    → MinutesGenerator(品質重視モデル、非同期)
+    → Markdown議事録
 ```
 
-- リアルタイム性は不要(2–4s遅れてよい)ので**最高品質モデル**(GPT-5.6 Sol / Claude Opus 5)を使う。
-- 「自分に質問が飛んできた」検出(文脈から判定)時はハイライト+優先生成。
-- 提案をクリック→Speakバーに英文がセット→EnterでそのままTTS送出、が最短経路。
+- Live Minutesは表示安定性のため前回状態をプロンプトへ渡し、発話確定から4秒デバウンスで差分更新する。
+- 保存用議事録と過去会議プロファイル蒸留は共用の品質優先モデルを使う。
+- 生成失敗は文字起こし保存を妨げず、注記付きMarkdownを残す。
 
 ## 5. モデル選定(2026-08時点)
 
@@ -150,11 +153,11 @@ S4-5言語ゲート)→LLM整形→TTS→仮想マイク、のバッチ型。
 | STT 発話側(日英中) | **ローカル whisper.cpp large-v3-turbo(Metal)** | 同上 | OpenAI gpt-realtime-whisper、Deepgram Nova-3 multi |
 | EN→JA 翻訳 | **GPT-5.6 Terra** streaming | 品質/速度バランス。訳質を上げたい時は Sol | Claude Sonnet 5、GPT-5.6 Luna(最速) |
 | JA→EN Rewriter | **GPT-5.6 Terra** + few-shotスタイル注入 | 同上 | Claude Sonnet 5 |
-| Copilot | **GPT-5.6 Sol** | 非同期なので最高品質を使う | Claude Opus 5 |
+| 議事録・プロファイル蒸留 | **GPT-5.6 Sol** | 非同期の品質優先処理 | Claude Opus 5 |
 | TTS | **Cartesia Sonic** | TTFA ~40–90ms で最速クラス | ElevenLabs Flash v2.5(表現力)、OpenAI gpt-realtime-2 |
 | 統合S2S | **gpt-realtime-translate** | 音声→音声直訳専用モデル、$0.034/分 | — |
 
-すべて `src/main/pipeline/*/` のインターフェース(`SttProvider` / `Translator` / `TtsProvider` / `Suggester`)越しに使い、**プロバイダはconfigで差し替え可能**にする。ベンチ結果や新モデルで入れ替えが効く構造が本体。
+すべて `src/main/pipeline/*/` のインターフェース(`SttProvider` / `Translator` / `TtsProvider` / `Llm`)越しに使い、**プロバイダはconfigで差し替え可能**にする。ベンチ結果や新モデルで入れ替えが効く構造が本体。
 
 ### 5a. STTのローカル化(この端末での実測、2026-08-05)
 
@@ -176,7 +179,7 @@ whisper-server(モデル常駐)+ large-v3-turbo での実測:
 - whisper-serverはファイル推論のみのため、`LocalWhisperStt` が擬似ストリーミングを実装(エネルギーVAD+発話バッファへの定期推論。partial ~400ms間隔、無音700msでfinal)
 - ライブ逐次処理では短窓の自動言語判定が不安定なため、相手言語の明示指定時は`language`を固定する。`auto`時はサポート外言語finalを破棄する
 - **落とし穴**: whisper-serverはlanguage省略時にenへ固定される。'auto'含め必ず明示送信する
-- **翻訳・CopilotのLLMはクラウド維持**。GPT-5.6級の翻訳品質・文脈理解はローカルLLMでは代替不可(ここは「性能」がクラウド優位)。将来ローカルLLMモードは機密会議向けオプションとして検討
+- **翻訳・議事録のLLMはクラウド優先**。GPT-5.6級の翻訳品質・文脈理解はローカルLLMでは代替が難しい。キー未設定時はOllamaへ縮退する
 - 弱点と代替: 意味ベースのend-of-turn検出(Deepgram Flux)やdiarizationが必要になったらクラウドSTTへconfig一つで切替可能
 
 ## 5b. 多言語(日英中)
@@ -193,9 +196,9 @@ whisper-server(モデル常駐)+ large-v3-turbo での実測:
 |---|---|
 | STT(Deepgram/AssemblyAI 常時) | ~$0.5–1 |
 | 翻訳LLM(GPT-5.6 Terra, 常時streaming) | ~$1–3 |
-| Copilot(Sol, 3s毎) | ~$2–5 |
+| 議事録・プロファイル蒸留 | ~$0.1–0.5 |
 | TTS(発話 10分相当) | ~$0.5–2 |
-| **合計** | **~$5–10/h** — 費用度外視の方針どおり品質側に倒す |
+| **合計** | **~$2–6/h** — 費用度外視の方針どおり品質側に倒す |
 
 ## 6. コンテキスト管理
 
@@ -207,13 +210,12 @@ whisper-server(モデル常駐)+ large-v3-turbo での実測:
 - `userProfile`: スタイルプロファイル(JA→EN採用ペアの蓄積、ローカルJSONに永続化)
 - `meetingBrief`: 会議前に貼る議題・参加者・自分の立場
 
-Translator / Rewriter / Suggester はすべてこのストアからプロンプトを組み立てる。
+Translator / Rewriter / LiveMinutesGenerator / MinutesGenerator はこのストアを共用する。
 
 ## 7. UI(コクピット)
 
 - 常時最前面(オプション)・フレームレスの横長ウィンドウ。サブディスプレイや画面端に置く想定
-- 左カラム上段: **Listen(原文字幕 | 訳)**、左カラム下段: **Live Minutes(リアルタイム議事録)**、
-  右カラム: **Copilot**、下部: **Speakバー**
+- コンテンツ列は全幅を使い、上段に**Listen(原文字幕 | 訳)**、下段に**Live Minutes(リアルタイム議事録)**を配置する。下部の**Speakバー**と上部のHeaderは全幅固定
 - **Live Minutes**: 発言確定ごとにデバウンス(4s)で「今のissue(1行)・話者ごとの主張の要点・
   決定事項・未解決論点」をLLM(翻訳と同じ高速モデル)が差分更新。前回状態をプロンプトに渡して
   表示の安定性を保つ(`LiveMinutesGenerator`)
@@ -342,6 +344,6 @@ Markdownを生成して保存する。**特定アプリへの依存は既定で�
 1. **M0 環境構築** ✅: docs、Electronスケルトン、provider interface、UI枠
 2. **M1 Listen MVP** ✅: 音声キャプチャ → ローカルwhisper字幕(日英中)→ GPT-5.6訳
 3. **M2 Speak MVP** ✅: Fn/⌥Space録音 → ローカルwhisper STT → Rewriter → TTS → 仮想マイク
-4. **M3 Copilot・議事録** ✅(基本): 提案ペイン、議事録md+Inkdown連携、設定GUI
+4. **M3 議事録** ✅(基本): Live Minutes、議事録md+Inkdown連携、設定GUI
 5. **M4 磨き込み**: Cartesia/ElevenLabs TTS実装、用語集自動抽出、gpt-realtime-translateモード、
    会議ブリーフ入力UI、ローリング要約、スタイル学習の永続化

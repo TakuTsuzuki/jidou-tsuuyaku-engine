@@ -16,7 +16,7 @@ const system = (lang: Lang): string => `あなたは議事録作成の専門家�
 ## 未解決・次回への持ち越し
 (なければこの見出しごと省略)`
 
-/** 文字起こし全文からLLMで議事録本文(Markdown)を生成する。品質優先(Copilotと同モデル) */
+/** 文字起こし全文からLLMで議事録本文(Markdown)を生成する。品質優先モデルを使用する。 */
 export class MinutesGenerator {
   constructor(private llm: Llm) {}
 

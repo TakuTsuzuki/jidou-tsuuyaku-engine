@@ -8,14 +8,12 @@ import type {
   SafeSettings,
   SettingsPatch,
   SpeakState,
-  Suggestion,
   TranscriptSegment,
   TranslationUpdate
 } from '@shared/types'
 import { IPC } from '@shared/ipc'
 import { TranscriptPane } from './components/TranscriptPane'
 import { LiveMinutesPane } from './components/LiveMinutesPane'
-import { CopilotPane } from './components/CopilotPane'
 import { SpeakBar } from './components/SpeakBar'
 import { HeaderBar } from './components/HeaderBar'
 import { SettingsModal } from './components/SettingsModal'
@@ -47,16 +45,15 @@ import {
 /**
  * コクピット(docs/ARCHITECTURE.md §7)
  * ┌─ Header(相手: 言語+音声ソース / 自分: 言語+マイク / 開始・議事録・⚙)─┐
- * ├──────────────────────┬──────────┤
- * │ 発言ログ(原文|訳)     │ Copilot  │
- * │ Live Minutes          │          │
- * ├──────────────────────┴──────────┤
+ * ├─────────────────────────────────┤
+ * │ 発言ログ(原文|訳)                │
+ * │ Live Minutes                     │
+ * ├─────────────────────────────────┤
  * │ SpeakBar(録音キー・ドラフト・発話状態)│
  * └─────────────────────────────────┘
  */
 export function App(): React.JSX.Element {
   const [segments, setSegments] = useState<TranscriptSegment[]>([])
-  const [suggestion, setSuggestion] = useState<Suggestion | null>(null)
   const [liveMinutes, setLiveMinutes] = useState<LiveMinutes | null>(null)
   const [status, setStatus] = useState<AppStatus | null>(null)
   const [speakState, setSpeakState] = useState<SpeakState>({ phase: 'idle' })
@@ -130,7 +127,6 @@ export function App(): React.JSX.Element {
           )
         )
       }),
-      window.cockpit?.on(IPC.M2R.SUGGESTION, (s) => setSuggestion(s as Suggestion)),
       window.cockpit?.on(IPC.M2R.LIVE_MINUTES, (l) => setLiveMinutes(l as LiveMinutes)),
       window.cockpit?.on(IPC.M2R.STATUS, (s) => setStatus(s as AppStatus)),
       window.cockpit?.on(IPC.M2R.SPEAK_STATE, (s) => {
@@ -453,7 +449,6 @@ export function App(): React.JSX.Element {
     await window.cockpit?.threadReset()
     setSegments([])
     setLiveMinutes(null)
-    setSuggestion(null)
     setDraftEn('')
   }, [])
 
@@ -486,7 +481,6 @@ export function App(): React.JSX.Element {
         <TranscriptPane segments={segments} meetingLang={meetingLang} myLang={myLang} />
         <LiveMinutesPane live={liveMinutes} />
       </div>
-      <CopilotPane suggestion={suggestion} onPick={(en) => setDraftEn(en)} />
       <SpeakBar
         speakState={speakState}
         draftEn={draftEn}

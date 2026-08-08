@@ -109,6 +109,10 @@ export const config = {
   profile: {
     promptMaxTokens: 300
   },
+  /** 議事録・過去会議プロファイル蒸留に使う品質優先モデル */
+  llm: {
+    qualityModel: 'gpt-5.6-sol'
+  },
   /** TTS(逐次通訳ローカルレーンとSpeakバー直接発話) */
   tts: {
     openai: {
@@ -175,17 +179,13 @@ export const config = {
       }
     }
   },
-  copilot: {
-    model: 'gpt-5.6-sol',
-    debounceMs: 3000
-  },
   hotkeys: {
     pushToTalk: 'Alt+Space'
   },
   /** OpenAIキー未設定時のローカルLLMフォールバック(S2-3) */
   ollama: {
     baseUrl: 'http://127.0.0.1:11434',
-    /** 品質レーン(Copilot/議事録): 接頭辞の優先順でインストール済みモデルから選ぶ */
+    /** 品質レーン(議事録・プロファイル蒸留): 接頭辞の優先順でインストール済みモデルから選ぶ */
     preferred: ['qwen3.6', 'qwen3', 'gemma3', 'llama'],
     /** 高速レーン(字幕翻訳/LiveMinutes): 小型モデル優先。無ければ品質レーンと同じ */
     preferredFast: ['qwen3.6:4b', 'qwen3.6:8b', 'qwen3:4b', 'qwen3:8b', 'hermes3', 'gemma3:4b']
