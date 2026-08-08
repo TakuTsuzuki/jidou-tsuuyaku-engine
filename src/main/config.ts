@@ -141,8 +141,14 @@ export const config = {
       /** R12/R14: live中の文脈再注入の周期(変化があった時だけsession.updateを送る) */
       contextRefreshMs: 15_000
     },
-    /** S16: liveエンジン選択。'auto'=キー・モデルの有無で解決(既定はrealtime優先) */
-    liveEngine: 'auto' as 'auto' | 'simul' | 'realtime',
+    /**
+     * S16: liveエンジン選択。'auto'=キー・モデルの有無で解決(既定はrealtime優先)。
+     * JIDO_LIVE_ENGINE はA/B実地比較用の逃がし弁(2026-08-08: realtime APIの文中
+     * 5〜9秒ストールを実測し、simulとの比較テストを可能にするため)
+     */
+    liveEngine: (['auto', 'simul', 'realtime'].includes(process.env.JIDO_LIVE_ENGINE ?? '')
+      ? process.env.JIDO_LIVE_ENGINE
+      : 'auto') as 'auto' | 'simul' | 'realtime',
     /** S16: 自前同時通訳エンジン(whisper→逐次LLM→ストリーミングTTS)。DESIGN-AUDIO-ENGINE-V4 §5.3 */
     simul: {
       /** live用STTはpartialを詰める(config.localWhisperへスプレッドで被せる) */
