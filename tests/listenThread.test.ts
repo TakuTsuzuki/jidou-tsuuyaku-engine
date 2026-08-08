@@ -128,3 +128,36 @@ describe('S13-1/R20: スレッド初期化', () => {
     expect(sentSegments(send).every((seg) => seg.text === 'old thread')).toBe(true)
   })
 })
+
+describe('S17-5: S-T segmentのListen/ContextStore合流', () => {
+  it('同一IDのpartialを即時IPC配信し、finalだけを議事録文脈に記録する', () => {
+    const send = vi.fn()
+    const win = { webContents: { send } } as unknown as BrowserWindow
+    const pipeline = new ListenPipeline(() => win)
+
+    pipeline.addSpeakTranscript({
+      id: 'st-me-test-0',
+      source: '予算を確認',
+      spoken: 'Review the budget',
+      isFinal: false
+    })
+    expect(pipeline.getStore().finalSegments()).toHaveLength(0)
+
+    pipeline.addSpeakTranscript({
+      id: 'st-me-test-0',
+      source: '予算を確認します。',
+      spoken: 'I will review the budget.',
+      isFinal: true
+    })
+
+    const emitted = sentSegments(send).filter((segment) => segment.id === 'st-me-test-0')
+    expect(emitted).toHaveLength(2)
+    expect(emitted[0]).toMatchObject({ isFinal: false, text: '予算を確認' })
+    expect(emitted[1]).toMatchObject({
+      isFinal: true,
+      text: '予算を確認します。',
+      translations: { en: 'I will review the budget.' }
+    })
+    expect(pipeline.getStore().finalSegments()).toEqual([emitted[1]])
+  })
+})

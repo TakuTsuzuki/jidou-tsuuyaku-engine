@@ -49,6 +49,7 @@ import { Suggester } from './pipeline/copilot/Suggester'
 import { distillProfile } from './pipeline/profile/distill'
 import { profilePromptSection } from './pipeline/profile/inject'
 import { loadProfile, saveProfile } from './pipeline/profile/store'
+import type { SpeakTranscriptDraft } from './speak/transcriptAgent'
 
 interface SegmentTranslationJob {
   running: boolean
@@ -182,6 +183,7 @@ export class ListenPipeline {
     this.sessionSegments.clear()
     this.lastFinalByTrack.clear()
     this.recentRemoteFinals = []
+    this.speakSegmentStarts.clear()
     this.store.reset()
 
     // previous/seqを持つ生成器を作り直し、LiveMinutes/Copilotの内部状態も破棄する。
@@ -210,6 +212,7 @@ export class ListenPipeline {
     this.sessionSegments.clear()
     this.lastFinalByTrack.clear()
     this.recentRemoteFinals = []
+    this.speakSegmentStarts.clear()
     this.remoteBackoff = newBackoff()
     this.myBackoff = newBackoff()
     this.retryStrugglingNotified = false
@@ -316,6 +319,12 @@ export class ListenPipeline {
       if (phase === this.forceResumedFromPhase) return
       this.forceResumedFromPhase = null
     }
+    // S17-7: live中はme取込が止まり音声クロックが凍結するため、live離脱後の最初の
+    // me確定が「直前発話の2秒以内」に見えてR17結合され、live跨ぎで発話が誤結合する
+    // (実測: E2E V11でlive後のme finalが旧セグメントIDへ吸収)。live離脱で結合連続性を切る
+    if (this.speakPhase === 'live' && phase !== 'live') {
+      this.lastFinalByTrack.delete('me')
+    }
     this.speakPhase = phase
     this.myPausedSinceMs = pauseStart(
       this.myPausedSinceMs,
@@ -355,7 +364,7 @@ export class ListenPipeline {
   /** 自分の実マイクフレーム(S7-4: idleかつListen中のみme書き起こしへ) */
   pushMyAudio(frame: ArrayBuffer): void {
     this.forceResumeStalePause(Date.now())
-    // routeMicFrameはルーティング(recording/live中はSpeakが所有者)であり破棄ではない
+    // recordingはSpeak、liveはS-V(音声)+S-T(書き言葉)が所有するためme-whisperへは流さない。
     if (!routeMicFrame(this.speakPhase, this.status.listening).toMe) return
     const pcm = new Int16Array(frame)
     if (this.silentInput.observe(rmsInt16(pcm), (pcm.length / 16000) * 1000)) {
@@ -933,30 +942,47 @@ export class ListenPipeline {
   }
 
   private speakSeq = 0
+  private speakSegmentStarts = new Map<string, number>()
 
   /**
    * 自分のAI発話を発言ログ・議事録へ記録する(Speakパイプラインから)。
    * source=元の母語発話、spoken=実際に会議へ流した訳文
    */
   addSpeakSegment(source: string, spoken: string): void {
+    this.addSpeakTranscript({
+      id: `me-${this.speakSeq++}`,
+      source,
+      spoken,
+      isFinal: true
+    })
+  }
+
+  /** S17-5: S-Tのpartial/finalをListen transcriptと同じIPC/store経路に合流する。 */
+  addSpeakTranscript(draft: SpeakTranscriptDraft): void {
+    const source = draft.source.trim() || draft.spoken.trim()
+    if (!source) return
+    const spoken = draft.spoken.trim()
     // S4-2(v3): 送出した訳文をエコーガードの照合対象に記録する
-    this.echoGuard.recordSpoken(spoken, Date.now())
+    if (draft.isFinal && spoken) this.echoGuard.recordSpoken(spoken, Date.now())
     const last = this.store.finalSegments().at(-1)
-    const startMs = last?.endMs ?? last?.startMs ?? 0
+    const startMs =
+      this.speakSegmentStarts.get(draft.id) ?? last?.endMs ?? last?.startMs ?? 0
+    this.speakSegmentStarts.set(draft.id, startMs)
     const spokenLang = this.langs.meetingLang === 'auto' ? 'en' : this.langs.meetingLang
     const seg: TranscriptSegment = {
-      id: `me-${this.speakSeq++}`,
+      id: draft.id,
       speaker: 'me',
       lang: this.langs.myLang,
       text: source,
-      translations: spoken !== source ? { [spokenLang]: spoken } : undefined,
-      isFinal: true,
+      translations: spoken && spoken !== source ? { [spokenLang]: spoken } : undefined,
+      isFinal: draft.isFinal,
       startMs,
       endMs: startMs
     }
+    this.win()?.webContents.send(IPC.M2R.TRANSCRIPT, seg)
+    if (!draft.isFinal) return
     this.store.addSegment(seg)
     this.sessionSegments.set(seg.id, seg)
-    this.win()?.webContents.send(IPC.M2R.TRANSCRIPT, seg)
     this.scheduleLiveMinutes()
   }
 

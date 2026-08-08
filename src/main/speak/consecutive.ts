@@ -19,6 +19,7 @@ import { getLlm } from '../pipeline/llm'
 import { createTts } from '../pipeline/tts'
 import type { TtsProvider } from '../pipeline/tts/TtsProvider'
 import type { ContextStore } from '../pipeline/context/ContextStore'
+import { finalizeTranscriptPair } from './transcriptAgent'
 
 /** コーディネータ(src/main/speak.ts)から注入する横断機能。 */
 export interface ConsecutiveInterpreterDeps {
@@ -270,8 +271,9 @@ export class ConsecutiveInterpreter {
 
     const source = this.rtSource.trim()
     const spoken = this.rtSpoken.trim()
-    if (source || spoken) {
-      this.deps.onSpoken?.(source || spoken, spoken || source)
+    const pair = finalizeTranscriptPair(source, spoken)
+    if (pair) {
+      this.deps.onSpoken?.(pair.source, pair.spoken || pair.source)
       if (source && spoken) {
         this.deps.store.addStylePair({ ja: source, en: spoken, editedByUser: false, at: Date.now() })
       }
@@ -370,7 +372,8 @@ export class ConsecutiveInterpreter {
       if (durationMs !== undefined) this.deps.armSpeakingWatchdog(durationMs)
       this.deps.win()?.webContents.send(IPC.M2R.TTS_AUDIO, toArrayBuffer(wav))
       // 自分の発話も会話ログ・議事録へ記録する
-      this.deps.onSpoken?.(source || text, text)
+      const pair = finalizeTranscriptPair(source || text, text)
+      if (pair) this.deps.onSpoken?.(pair.source, pair.spoken || pair.source)
       // スタイル学習データとして蓄積(録音経由のみ)
       if (source) {
         this.deps.store.addStylePair({ ja: source, en: text, editedByUser: false, at: Date.now() })

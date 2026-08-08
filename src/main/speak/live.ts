@@ -12,6 +12,7 @@ import {
 } from '../pipeline/simul'
 import type { Llm } from '../pipeline/llm'
 import { VoiceAgent } from './voiceAgent'
+import { TranscriptAgent, type SpeakTranscriptDraft } from './transcriptAgent'
 
 /** コーディネータ(src/main/speak.ts)から注入する横断機能。 */
 export interface LiveInterpreterDeps {
@@ -34,6 +35,8 @@ export interface LiveInterpreterDeps {
   onMessage?(message: string): void
   /** S9-6拡張v3: live中の内部テキスト観測(source=入力書き起こし/spoken=送出訳)。JIDO_DEBUG用 */
   onDebugText?(kind: 'source' | 'spoken', text: string): void
+  /** S17-5: S-Tのpartial/finalをListenと同じsegment経路へ流す。 */
+  onTranscript?(draft: SpeakTranscriptDraft): void
 }
 
 /**
@@ -58,6 +61,7 @@ export class LiveInterpreter {
   private llm: Llm | null = null
   private simul: LiveInterpreterSession | null = null
   private readonly voiceAgent: VoiceAgent
+  private readonly transcriptAgent: TranscriptAgent
 
   constructor(private readonly deps: LiveInterpreterDeps) {
     this.voiceAgent = new VoiceAgent({
@@ -66,6 +70,9 @@ export class LiveInterpreter {
       inputGate: config.speak.live.inputGate.thresholdRms / 32_768,
       onChunkSent: () => this.deps.noteInputChunk(),
       onError: (message) => this.deps.onMessage?.(`同時通訳マイク: ${message}`)
+    })
+    this.transcriptAgent = new TranscriptAgent({
+      onTranscript: (draft) => this.deps.onTranscript?.(draft)
     })
   }
 
@@ -78,6 +85,7 @@ export class LiveInterpreter {
     this.failures = 0
     this.spokenTail = ''
     this.sourceTail = ''
+    this.transcriptAgent.reset(`st-me-${Date.now()}`)
   }
 
   /** S9-6拡張v3: live中の内部テキスト(/stateのspeakText用。phase=liveのときコーディネータが参照) */
@@ -92,6 +100,7 @@ export class LiveInterpreter {
 
   /** S17-2: native feedとliveエンジンを1つの所有単位として破棄する。 */
   closeSession(): void {
+    this.transcriptAgent.flush()
     this.simul = null
     this.voiceAgent.stop()
   }
@@ -142,11 +151,13 @@ export class LiveInterpreter {
             case 'outputTranscript':
               this.spokenTail = (this.spokenTail + ev.delta).slice(-200)
               this.deps.onDebugText?.('spoken', ev.delta)
+              this.transcriptAgent.push('spoken', ev.delta)
               this.deps.setState({ phase: 'live', text: this.spokenTail })
               break
             case 'inputTranscript':
               this.sourceTail = (this.sourceTail + ev.delta).slice(-200)
               this.deps.onDebugText?.('source', ev.delta)
+              this.transcriptAgent.push('source', ev.delta)
               break
           }
         }
@@ -207,11 +218,13 @@ export class LiveInterpreter {
           case 'outputTranscript':
             this.spokenTail = (this.spokenTail + ev.delta).slice(-200)
             this.deps.onDebugText?.('spoken', ev.delta)
+            this.transcriptAgent.push('spoken', ev.delta)
             this.deps.setState({ phase: 'live', text: this.spokenTail })
             break
           case 'inputTranscript':
             this.sourceTail = (this.sourceTail + ev.delta).slice(-200)
             this.deps.onDebugText?.('source', ev.delta)
+            this.transcriptAgent.push('source', ev.delta)
             break
         }
       }

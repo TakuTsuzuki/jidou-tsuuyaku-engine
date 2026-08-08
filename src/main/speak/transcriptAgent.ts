@@ -1,0 +1,212 @@
+export type TranscriptStream = 'source' | 'spoken'
+
+export interface SpeakTranscriptDraft {
+  id: string
+  source: string
+  spoken: string
+  isFinal: boolean
+}
+
+interface ActiveTranscript {
+  id: string
+  source: string
+  spoken: string
+  lastDeltaAt: number
+}
+
+interface RecentFinal {
+  draft: SpeakTranscriptDraft
+  finalizedAt: number
+}
+
+export interface TranscriptAgentState {
+  sequence: number
+  prefix: string
+  active: ActiveTranscript | null
+  recentFinal: RecentFinal | null
+}
+
+export interface TranscriptTransition {
+  state: TranscriptAgentState
+  emissions: SpeakTranscriptDraft[]
+}
+
+export const TRANSCRIPT_IDLE_FINALIZE_MS = 3_000
+export const TRANSCRIPT_PAIRING_WINDOW_MS = 3_000
+
+const SENTENCE_END = /[。.!?！？]\s*$/u
+
+export function createTranscriptState(prefix = 'st-me'): TranscriptAgentState {
+  return { sequence: 0, prefix, active: null, recentFinal: null }
+}
+
+/**
+ * S17-5: 逐次/liveで共有するsource/spokenの確定正規化。
+ * 片側しか届かない異常系でも空のmeセグメントを作らない。
+ */
+export function finalizeTranscriptPair(
+  source: string,
+  spoken: string
+): { source: string; spoken: string } | null {
+  const normalizedSource = source.trim()
+  const normalizedSpoken = spoken.trim()
+  if (!normalizedSource && !normalizedSpoken) return null
+  return {
+    source: normalizedSource || normalizedSpoken,
+    spoken: normalizedSpoken
+  }
+}
+
+/**
+ * デルタ到着ごとに必ずpartialを即時emitする純状態機械。
+ * source/spokenの遅延は独立しているため、source確定直後のspokenは
+ * 3秒窓内なら同じfinal IDへ投機的に追記する。
+ */
+export function pushTranscriptDelta(
+  state: TranscriptAgentState,
+  stream: TranscriptStream,
+  delta: string,
+  atMs: number
+): TranscriptTransition {
+  if (!delta) return { state, emissions: [] }
+
+  const recent = state.recentFinal
+  if (
+    stream === 'spoken' &&
+    recent &&
+    atMs - recent.finalizedAt <= TRANSCRIPT_PAIRING_WINDOW_MS &&
+    !SENTENCE_END.test(recent.draft.spoken)
+  ) {
+    const draft = { ...recent.draft, spoken: recent.draft.spoken + delta }
+    return {
+      state: {
+        ...state,
+        recentFinal: SENTENCE_END.test(draft.spoken) ? null : { draft, finalizedAt: atMs }
+      },
+      emissions: [draft]
+    }
+  }
+
+  const active = state.active ?? {
+    id: `${state.prefix}-${state.sequence}`,
+    source: '',
+    spoken: '',
+    lastDeltaAt: atMs
+  }
+  const nextActive: ActiveTranscript = {
+    ...active,
+    [stream]: active[stream] + delta,
+    lastDeltaAt: atMs
+  }
+  const partial: SpeakTranscriptDraft = {
+    id: nextActive.id,
+    source: nextActive.source,
+    spoken: nextActive.spoken,
+    isFinal: false
+  }
+  const shouldFinalize =
+    SENTENCE_END.test(nextActive.source) ||
+    (nextActive.source.length > 0 && SENTENCE_END.test(nextActive.spoken))
+
+  if (!shouldFinalize) {
+    return {
+      state: {
+        ...state,
+        sequence: state.active ? state.sequence : state.sequence + 1,
+        active: nextActive,
+        recentFinal:
+          recent && atMs - recent.finalizedAt <= TRANSCRIPT_PAIRING_WINDOW_MS ? recent : null
+      },
+      emissions: [partial]
+    }
+  }
+
+  const pair = finalizeTranscriptPair(nextActive.source, nextActive.spoken)
+  if (!pair) return { state: { ...state, active: null }, emissions: [partial] }
+  const final: SpeakTranscriptDraft = { id: nextActive.id, ...pair, isFinal: true }
+  return {
+    state: {
+      ...state,
+      sequence: state.active ? state.sequence : state.sequence + 1,
+      active: null,
+      recentFinal: { draft: final, finalizedAt: atMs }
+    },
+    emissions: [partial, final]
+  }
+}
+
+/** 3秒のデルタ途絶、またはセッション終了(force)で末尾を確定する。 */
+export function flushTranscriptState(
+  state: TranscriptAgentState,
+  atMs: number,
+  force = false
+): TranscriptTransition {
+  const active = state.active
+  if (!active || (!force && atMs - active.lastDeltaAt < TRANSCRIPT_IDLE_FINALIZE_MS)) {
+    return { state, emissions: [] }
+  }
+  const pair = finalizeTranscriptPair(active.source, active.spoken)
+  if (!pair) return { state: { ...state, active: null }, emissions: [] }
+  const final: SpeakTranscriptDraft = { id: active.id, ...pair, isFinal: true }
+  return {
+    state: {
+      ...state,
+      active: null,
+      recentFinal: { draft: final, finalizedAt: atMs }
+    },
+    emissions: [final]
+  }
+}
+
+export interface TranscriptAgentOptions {
+  onTranscript(draft: SpeakTranscriptDraft): void
+  now?: () => number
+  prefix?: string
+}
+
+/** S-T runtime: S-Vのtranscript eventを購読するだけで音声経路には触れない。 */
+export class TranscriptAgent {
+  private state: TranscriptAgentState
+  private idleTimer: ReturnType<typeof setTimeout> | null = null
+  private readonly now: () => number
+
+  constructor(private readonly options: TranscriptAgentOptions) {
+    this.now = options.now ?? Date.now
+    this.state = createTranscriptState(options.prefix)
+  }
+
+  push(stream: TranscriptStream, delta: string): void {
+    const transition = pushTranscriptDelta(this.state, stream, delta, this.now())
+    this.apply(transition)
+    if (delta) this.armIdleFinalize()
+  }
+
+  /** live OFF/再接続時は残った投機partialを失わず確定する。 */
+  flush(): void {
+    this.clearIdleTimer()
+    this.apply(flushTranscriptState(this.state, this.now(), true))
+  }
+
+  reset(prefix = this.options.prefix): void {
+    this.clearIdleTimer()
+    this.state = createTranscriptState(prefix)
+  }
+
+  private armIdleFinalize(): void {
+    this.clearIdleTimer()
+    this.idleTimer = setTimeout(() => {
+      this.idleTimer = null
+      this.apply(flushTranscriptState(this.state, this.now()))
+    }, TRANSCRIPT_IDLE_FINALIZE_MS)
+  }
+
+  private clearIdleTimer(): void {
+    if (this.idleTimer) clearTimeout(this.idleTimer)
+    this.idleTimer = null
+  }
+
+  private apply(transition: TranscriptTransition): void {
+    this.state = transition.state
+    for (const draft of transition.emissions) this.options.onTranscript(draft)
+  }
+}

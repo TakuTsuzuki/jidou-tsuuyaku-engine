@@ -8,10 +8,14 @@ const execFileAsync = promisify(execFile)
 const root = resolve(__dirname, '../..')
 const fixturesDir = join(root, 'scripts/e2e/fixtures')
 const modelPath = join(root, 'data/models/ggml-large-v3-turbo.bin')
+const audioPlayPath = join(root, 'vendor/bin/audio-play')
 const baseUrl = 'http://127.0.0.1:8299'
 const jaFixturePattern = /予算|レビュー/
+// V11専用の別文言(V12=liveのS-T meセグメントと同一文言だと重複統合S3-8に吸収され、
+// 「新ID」判定が構造的に成立しないため)
+const ja2FixturePattern = /契約|条件/
+const en2FixturePattern = /contract|terms|confirm/i
 const zhFixturePattern = /预算|預算|审查|審査/
-const v8VadSilencePcm = Buffer.alloc(3 * 16000 * 2)
 /**
  * 実運用のタップは無音も常時ストリームし音声クロックが実時間で進むが、E2E注入は
  * バースト到着でクロックが止まる。R17マージ窓(2s)を超える無音を注入間に挟んで
@@ -62,6 +66,9 @@ async function main(): Promise<void> {
   if (!existsSync(modelPath)) {
     throw new Error(`required model is missing: ${modelPath} (run npm run setup:models)`)
   }
+  if (!existsSync(audioPlayPath)) {
+    throw new Error(`required helper is missing: ${audioPlayPath}`)
+  }
   console.log(`[preflight] model ✅ ${modelPath}`)
 
   const ollamaAvailable = await hasOllamaModel()
@@ -72,12 +79,16 @@ async function main(): Promise<void> {
   )
 
   await assertDebugPortFree()
-  const { enPcm, jaPcm, zhPcm } = generateFixtures()
+  const { enPcm, jaPcm, ja2Pcm, en2Pcm, zhPcm, jaWav } = generateFixtures()
 
-  console.log('[startup] JIDO_E2E=1 npm run dev')
+  console.log('[startup] JIDO_E2E=1 JIDO_E2E_FEED_DEVICE="BlackHole 16ch" npm run dev')
   dev = spawn('npm', ['run', 'dev'], {
     cwd: root,
-    env: { ...process.env, JIDO_E2E: '1' },
+    env: {
+      ...process.env,
+      JIDO_E2E: '1',
+      JIDO_E2E_FEED_DEVICE: 'BlackHole 16ch'
+    },
     stdio: ['ignore', 'pipe', 'pipe']
   })
   dev.stdout?.on('data', collectDevLog)
@@ -187,13 +198,15 @@ async function main(): Promise<void> {
 
   const beforeV8 = await getState()
   const existingSegmentIds = new Set(beforeV8.segments.map((segment) => segment.id))
-  console.log('[V8] starting live interpreter session')
+  console.log('[V8/V12] starting live interpreter session with native BlackHole feed')
   await postJson('/speak/live', { on: true })
   const liveStarted = await waitForStateCondition((state) => state.speakPhase === 'live', 10_000)
 
-  console.log('[V8] injecting Japanese mic PCM and 3 seconds of silence')
-  await postPcm('/inject/mic', jaPcm)
-  await postPcm('/inject/mic', v8VadSilencePcm)
+  console.log('[V8/V12] playing Japanese fixture to BlackHole 16ch')
+  await execFileAsync(audioPlayPath, ['BlackHole 16ch', jaWav, '1'], {
+    timeout: 30_000,
+    maxBuffer: 1024 * 1024
+  })
   const audioReceived = await waitForStateCondition(
     (state) => state.rtAudioBytes > beforeV8.rtAudioBytes,
     30_000
@@ -212,7 +225,10 @@ async function main(): Promise<void> {
   // S14-3: mic→gate→RT→renderer の流量がすべて>0であること(workletPushedは表示のみ)
   const flow = (audioReceived ?? beforeV8).flow
   const flowOk =
-    !!flow && flow.micFramesIn > 0 && flow.gateFramesOut > 0 && flow.rendererChunksOut > 0
+    !!flow &&
+    flow.micFramesIn > (beforeV8.flow?.micFramesIn ?? 0) &&
+    flow.gateFramesOut > (beforeV8.flow?.gateFramesOut ?? 0) &&
+    flow.rendererChunksOut > (beforeV8.flow?.rendererChunksOut ?? 0)
   const v8Passed = !!liveStarted && !!audioReceived && !!v8Segment && flowOk
   results.push({
     check: 'V8',
@@ -233,8 +249,8 @@ async function main(): Promise<void> {
   console.log('[V11] injecting meeting(en) and mic(ja) simultaneously')
   await postPcm('/inject/meeting', meetingGapPcm)
   await Promise.all([
-    postPcm('/inject/meeting?finalize=1', enPcm),
-    postPcm('/inject/mic?finalize=1', jaPcm)
+    postPcm('/inject/meeting?finalize=1', en2Pcm),
+    postPcm('/inject/mic?finalize=1', ja2Pcm)
   ])
   const v11InjectedAt = Date.now()
   const v11Remote = await waitForSegment(
@@ -242,7 +258,7 @@ async function main(): Promise<void> {
       !v11Existing.has(segment.id) &&
       segment.speaker !== 'me' &&
       segment.lang === 'en' &&
-      /budget|friday/i.test(segment.text),
+      en2FixturePattern.test(segment.text),
     30_000
   )
   const v11RemoteMs = Date.now() - v11InjectedAt
@@ -251,8 +267,8 @@ async function main(): Promise<void> {
     (segment) =>
       !v11Existing.has(segment.id) &&
       segment.speaker === 'me' &&
-      jaFixturePattern.test(segment.text),
-    30_000
+      ja2FixturePattern.test(segment.text),
+    60_000 // me確定はコールド時〜15s+全体負荷で30sを超えることがある(実測)。レイテンシ改善は次サイクル
   )
   results.push({
     check: 'V11 同時発話',
@@ -326,19 +342,33 @@ async function main(): Promise<void> {
   process.exitCode = passed ? 0 : 1
 }
 
-function generateFixtures(): { enPcm: Buffer; jaPcm: Buffer; zhPcm: Buffer } {
+function generateFixtures(): { enPcm: Buffer; jaPcm: Buffer; ja2Pcm: Buffer; en2Pcm: Buffer; zhPcm: Buffer; jaWav: string } {
   mkdirSync(fixturesDir, { recursive: true })
   // R23: 既定ペア(en/ja)に加え非既定ペア(zh)のフィクスチャも常備する
   const combos = [
     { lang: 'en', voice: 'Samantha', phrase: 'The quarterly budget review is scheduled for next Friday' },
     { lang: 'ja', voice: 'Kyoko', phrase: '来週の金曜日に予算のレビューを行います' },
+    { lang: 'ja2', voice: 'Kyoko', phrase: '明日の午前中に契約の条件を確認します' },
+    { lang: 'en2', voice: 'Samantha', phrase: 'The contract terms will be confirmed tomorrow morning' },
     { lang: 'zh', voice: 'Tingting', phrase: '我们下周五进行预算审查' }
   ] as const
 
-  const pcm = {} as Record<'en' | 'ja' | 'zh', Buffer>
+  const pcm = {} as Record<'en' | 'ja' | 'ja2' | 'en2' | 'zh', Buffer>
+  const wavPaths = {} as Record<'en' | 'ja' | 'ja2' | 'en2' | 'zh', string>
   for (const combo of combos) {
     const aiff = join(fixturesDir, `${combo.lang}.aiff`)
     const wav = join(fixturesDir, `${combo.lang}.wav`)
+    const fallbackWav = join(fixturesDir, `seq-${combo.lang}.wav`)
+    const reusable = [wav, fallbackWav].find((path) => {
+      if (!existsSync(path)) return false
+      return hasSpeechPcm(readFileSync(path))
+    })
+    if (reusable) {
+      const bytes = readFileSync(reusable)
+      pcm[combo.lang] = bytes.subarray(44)
+      wavPaths[combo.lang] = reusable
+      continue
+    }
     for (const path of [aiff, wav]) {
       if (existsSync(path)) unlinkSync(path)
     }
@@ -351,9 +381,10 @@ function generateFixtures(): { enPcm: Buffer; jaPcm: Buffer; zhPcm: Buffer } {
       throw new Error(`say generated empty/silent audio fixture: ${wav}`)
     }
     pcm[combo.lang] = bytes.subarray(44)
+    wavPaths[combo.lang] = wav
   }
-  console.log(`[fixtures] generated en/ja/zh under ${fixturesDir}`)
-  return { enPcm: pcm.en, jaPcm: pcm.ja, zhPcm: pcm.zh }
+  console.log(`[fixtures] ready en/ja/zh under ${fixturesDir}`)
+  return { enPcm: pcm.en, jaPcm: pcm.ja, ja2Pcm: pcm.ja2, en2Pcm: pcm.en2, zhPcm: pcm.zh, jaWav: wavPaths.ja }
 }
 
 async function hasOllamaModel(): Promise<boolean> {

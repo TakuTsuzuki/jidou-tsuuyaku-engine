@@ -2,6 +2,7 @@ import { vi, type Mock } from 'vitest'
 import type { BrowserWindow } from 'electron'
 import type { ContextStore } from '../../src/main/pipeline/context/ContextStore'
 import { SpeakController } from '../../src/main/speak'
+import type { SpeakTranscriptDraft } from '../../src/main/speak/transcriptAgent'
 import { fakeContextStore } from './fakeContextStore'
 
 export interface SpeakControllerHarness {
@@ -9,6 +10,7 @@ export interface SpeakControllerHarness {
   onMessage: Mock
   /** win.webContents.send のスパイ(IPCチャンネル・payloadの検証用) */
   send: Mock
+  onTranscript: Mock<(draft: SpeakTranscriptDraft) => void>
 }
 
 const live: SpeakController[] = []
@@ -21,6 +23,7 @@ export function makeSpeakController(
   opts: { store?: ContextStore; win?: boolean } = {}
 ): SpeakControllerHarness {
   const onMessage = vi.fn()
+  const onTranscript = vi.fn<(draft: SpeakTranscriptDraft) => void>()
   const send = vi.fn()
   const win =
     opts.win === false ? null : ({ webContents: { send } } as unknown as BrowserWindow)
@@ -30,10 +33,12 @@ export function makeSpeakController(
     opts.store ?? fakeContextStore(),
     undefined,
     undefined,
-    onMessage
+    onMessage,
+    undefined,
+    onTranscript
   )
   live.push(controller)
-  return { controller, onMessage, send }
+  return { controller, onMessage, send, onTranscript }
 }
 
 export function cleanupSpeakControllers(): void {

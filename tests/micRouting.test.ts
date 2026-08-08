@@ -6,8 +6,8 @@ import {
   routeMicFrame
 } from '@shared/micRouting'
 
-// S7-4改2: マイクフレームの振り分け
-describe('routeMicFrame (S7-4改2)', () => {
+// S7-4改3: マイクフレームの振り分け
+describe('routeMicFrame (S7-4改3)', () => {
   it('通訳モード録音中はSpeakのみへ(Listen中でもmeへは流さない)', () => {
     expect(routeMicFrame('recording', true)).toEqual({ toSpeak: true, toMe: false })
     expect(routeMicFrame('recording', false)).toEqual({ toSpeak: true, toMe: false })
@@ -26,8 +26,9 @@ describe('routeMicFrame (S7-4改2)', () => {
     expect(routeMicFrame('speaking', true)).toEqual({ toSpeak: false, toMe: false })
   })
 
-  it('S17-3: live中のrendererフレームはSpeakへ流さずme記録のみ維持する', () => {
-    expect(routeMicFrame('live', true)).toEqual({ toSpeak: false, toMe: true })
+  it('S17-5: live中はS-Tを唯一のme情報源としrendererフレームを破棄する', () => {
+    expect(routeMicFrame('live', true)).toEqual({ toSpeak: false, toMe: false })
+    expect(routeMicFrame('live', false)).toEqual({ toSpeak: false, toMe: false })
   })
 })
 

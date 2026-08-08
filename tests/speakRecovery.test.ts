@@ -33,6 +33,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanupSpeakControllers()
   delete process.env.OPENAI_API_KEY
+  delete process.env.JIDO_E2E
+  delete process.env.JIDO_E2E_FEED_DEVICE
   vi.clearAllMocks()
   vi.useRealTimers()
 })
@@ -127,6 +129,50 @@ describe('S17-2/S17-3: liveのネイティブ入力', () => {
 
     controller.pushAudio(new ArrayBuffer(1_600), new ArrayBuffer(2_400))
     expect(sessions[0].sentAudio).toHaveLength(0)
+  })
+
+  it('S17-5: live transcriptデルタをS-Tが同一IDのpartial/finalとして配信する', async () => {
+    process.env.OPENAI_API_KEY = 'test-key'
+    resetLlmMock({ local: false })
+    const { controller, onTranscript } = makeSpeakController()
+
+    await controller.startLive()
+    sessions[0].emit({ kind: 'inputTranscript', delta: '予算を' })
+    sessions[0].emit({ kind: 'outputTranscript', delta: 'the budget' })
+    sessions[0].emit({ kind: 'inputTranscript', delta: '確認します。' })
+
+    expect(onTranscript).toHaveBeenCalledWith(
+      expect.objectContaining({ source: '予算を', isFinal: false })
+    )
+    const final = onTranscript.mock.calls.map(([draft]) => draft).find((draft) => draft.isFinal)
+    expect(final).toMatchObject({
+      source: '予算を確認します。',
+      spoken: 'the budget',
+      isFinal: true
+    })
+  })
+
+  it('S17-6: JIDO_E2E時だけVoiceAgent入力デバイスを上書きする', async () => {
+    process.env.OPENAI_API_KEY = 'test-key'
+    process.env.JIDO_E2E = '1'
+    process.env.JIDO_E2E_FEED_DEVICE = 'BlackHole 16ch'
+    resetLlmMock({ local: false })
+    const { controller } = makeSpeakController()
+
+    await controller.startLive()
+
+    expect(voiceAgentStarts).toHaveBeenCalledWith('BlackHole 16ch', sessions[0])
+  })
+
+  it('S17-6: 製品動作ではJIDO_E2E_FEED_DEVICEだけを設定しても無視する', async () => {
+    process.env.OPENAI_API_KEY = 'test-key'
+    process.env.JIDO_E2E_FEED_DEVICE = 'BlackHole 16ch'
+    resetLlmMock({ local: false })
+    const { controller } = makeSpeakController()
+
+    await controller.startLive()
+
+    expect(voiceAgentStarts).toHaveBeenCalledWith('Built-in Mic', sessions[0])
   })
 })
 

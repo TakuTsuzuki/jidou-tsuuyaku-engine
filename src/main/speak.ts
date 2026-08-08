@@ -17,6 +17,7 @@ import { FlowMonitor, type FlowIssue } from '@shared/flowMonitor'
 import { PTT_DOUBLE_TAP_MS, PTT_HOLD_MS } from '@shared/ptt'
 import { SILENT_INPUT_RMS } from '@shared/micRouting'
 import { rmsInt16 } from '@shared/pcm'
+import type { SpeakTranscriptDraft } from './speak/transcriptAgent'
 
 export const SPEAK_PHASE_TIMEOUT_MS = config.speak.phaseTimeoutMs
 
@@ -97,7 +98,9 @@ export class SpeakController {
     /** ステータスメッセージ表示(エラー通知) */
     private onMessage?: (message: string) => void,
     /** 通訳モード区間の実マイク名通知(S4-3。null=区間終了) */
-    private onInterpreterMic?: (label: string | null) => void
+    private onInterpreterMic?: (label: string | null) => void,
+    /** S17-5: live S-Tが生成する投機partial/final segment。 */
+    private onTranscript?: (draft: SpeakTranscriptDraft) => void
   ) {
     this.consecutive = new ConsecutiveInterpreter({
       win: () => this.win(),
@@ -154,7 +157,8 @@ export class SpeakController {
       sendRealtimeAudio: (buf) => this.sendRealtimeAudio(buf),
       setState: (s) => this.setState(s),
       onMessage: (message) => this.onMessage?.(message),
-      onDebugText: (kind, text) => this.onDebugText?.(kind, text)
+      onDebugText: (kind, text) => this.onDebugText?.(kind, text),
+      onTranscript: (draft) => this.onTranscript?.(draft)
     })
   }
 
@@ -327,23 +331,27 @@ export class SpeakController {
     // S17-2: BH16へ既定入力を切り替える前に、直接取込する実マイク名を固定する。
     // 既定入力がBH16に残留している場合(前回セッションのクラッシュ等)は、
     // S7-14と同じ思想で実在する実マイクへフォールバックする(固着でliveを不能にしない)
-    let deviceName: string
-    try {
-      const status = await audioStatus()
-      let device = status.devices.find((candidate) => candidate.uid === status.defaultInput)
-      if (!device || device.inputs <= 0 || /blackhole/i.test(device.name)) {
-        device = status.devices.find(
-          (candidate) => candidate.inputs > 0 && !/blackhole/i.test(candidate.name)
-        )
-      }
-      if (!device) {
-        this.onMessage?.('同時通訳の実マイクを解決できません(実マイクが見つかりません)')
+    const e2eFeedDevice =
+      process.env.JIDO_E2E === '1' ? process.env.JIDO_E2E_FEED_DEVICE?.trim() : undefined
+    let deviceName = e2eFeedDevice ?? ''
+    if (!deviceName) {
+      try {
+        const status = await audioStatus()
+        let device = status.devices.find((candidate) => candidate.uid === status.defaultInput)
+        if (!device || device.inputs <= 0 || /blackhole/i.test(device.name)) {
+          device = status.devices.find(
+            (candidate) => candidate.inputs > 0 && !/blackhole/i.test(candidate.name)
+          )
+        }
+        if (!device) {
+          this.onMessage?.('同時通訳の実マイクを解決できません(実マイクが見つかりません)')
+          return
+        }
+        deviceName = device.name
+      } catch (err) {
+        this.onMessage?.(`同時通訳の実マイク解決に失敗: ${(err as Error).message}`)
         return
       }
-      deviceName = device.name
-    } catch (err) {
-      this.onMessage?.(`同時通訳の実マイク解決に失敗: ${(err as Error).message}`)
-      return
     }
     if (generation !== this.liveStartGeneration || this.phaseNow() !== 'idle') return
 

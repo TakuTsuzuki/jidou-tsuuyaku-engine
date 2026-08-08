@@ -134,7 +134,9 @@ app.whenReady().then(() => {
     (source, spoken) => listen.addSpeakSegment(source, spoken),
     (message) => listen.announceMessage(message),
     // S6-8: 通訳モード区間の実マイク名(rendererのマイク解決用)
-    (label) => listen.setInterpreterMic(label)
+    (label) => listen.setInterpreterMic(label),
+    // S17-5: live中のme記録はS-Tが唯一の情報源。partialもListenと同じIPCで更新する
+    (draft) => listen.addSpeakTranscript(draft)
   )
 
   // S9/V1/V2/V5: 実デバイスを切り替えずパイプラインへ直接注入する。
@@ -262,8 +264,8 @@ app.whenReady().then(() => {
     dbgTxRec?.push(Buffer.from(frame))
   })
 
-  // rendererマイクは逐次Speakとme書き起こし用。live音声通訳はVoiceAgentが実マイクを直取込する(S17-3)。
-  // 各pushの内部フェーズ判定で、rendererフレームがlive Speakに流入しないことを保証する。
+  // rendererマイクは逐次Speakとlive外のme-whisper用。live音声はVoiceAgentが直取込し、
+  // me書き言葉はS-Tが作るため、rendererフレームはどちらにも流入させない(S17-3/S17-5)。
   // S7-19(v8): rendererからは48kフレームが届く。ここで一度だけ整数比変換し、
   // 16k(Listen me/ローカルSTT/simul)と24k(realtime直送)へ分配する
   ipcMain.on(IPC.R2M.AUDIO_MIC_FRAME, (_e, frame48: ArrayBuffer) => {

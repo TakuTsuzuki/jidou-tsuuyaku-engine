@@ -89,14 +89,14 @@ export interface MicFrameRoute {
 }
 
 /**
- * S7-4改2: 自分のマイクPCMフレームの振り分け。
+ * S7-4改3: 自分のマイクPCMフレームの振り分け。
  * - 通訳モード録音中 → Speakのみ(相手には届かない)
  * - idleかつListen中 → me書き起こし(生声は実マイク直結で相手へ届いている)
- * - live → me書き起こしのみ(S-Vはnative VoiceAgentが独立取込)
+ * - live → どこへも流さない(S-V=native取込、me記録=S-Tのセッションtranscript)
  * - translating/speaking → 破棄(確定後の独り言・TTS被りを書き起こさない)
  */
 export function routeMicFrame(phase: SpeakPhase, listening: boolean): MicFrameRoute {
-  if (phase === 'live') return { toSpeak: false, toMe: true }
+  if (phase === 'live') return { toSpeak: false, toMe: false }
   if (phase === 'recording') return { toSpeak: true, toMe: false }
   if (phase === 'idle' && listening) return { toSpeak: false, toMe: true }
   return { toSpeak: false, toMe: false }
@@ -123,8 +123,9 @@ export function acceptInterpreterUtterance(
 }
 
 /**
- * S7-4改2: 自分のマイクをキャプチャすべきか(renderer側の判定)。
- * idleのListen(me書き起こし)、recording(Speak入力)、live(me記録)で開く。
+ * S7-4改3: 自分のマイクをキャプチャすべきか(renderer側の判定)。
+ * idleのListen(me書き起こし)、recording(Speak入力)、live(将来用途)で開く。
+ * liveフレームはrouteMicFrameでListen/Speakのどちらにも投入しない。
  * translating/speaking中はgetUserMedia自体を閉じ、macOSのボイスプロセッシングが
  * AI音声をダッキングする要因を除く。
  */
