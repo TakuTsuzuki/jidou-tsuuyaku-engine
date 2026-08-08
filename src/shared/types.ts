@@ -165,6 +165,11 @@ export interface AppStatus {
   systemMicLabel?: string | null
   /** V9: E2E専用のマイク上書きラベル(JIDO_E2E=1時のみmainが設定。製品動作では常にundefined) */
   e2eMicLabel?: string | null
+  /**
+   * S9-6拡張: JIDO_DEBUG=1時のみtrue。rendererがBH16入力を並行キャプチャして
+   * 「相手が実際に聞く最終ミックス」をmainへ送りWAV保存する(製品動作では常にundefined)
+   */
+  debugAudioCapture?: boolean
   message?: string // エラーやガイダンス
 }
 

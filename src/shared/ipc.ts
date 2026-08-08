@@ -28,6 +28,8 @@ export const IPC = {
     SPEAK_PLAYBACK_DONE: 'speak:playback-done',
     /** S14: renderer側の再生投入カウンタ報告。payload: { workletPushed: number } */
     AUDIO_FLOW_REPORT: 'audio:flow-report',
+    /** S9-6拡張: BH16入力(相手が聞く最終ミックス)のデバッグ録音フレーム。JIDO_DEBUG時のみ */
+    AUDIO_DEBUG_BH16_FRAME: 'audio:debug-bh16-frame',
     /** GUI設定の取得/保存 */
     SETTINGS_GET: 'settings:get',
     SETTINGS_SET: 'settings:set',

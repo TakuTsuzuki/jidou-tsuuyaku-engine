@@ -927,6 +927,11 @@ export class ListenPipeline {
     this.sendStatus({ e2eMicLabel })
   }
 
+  /** S9-6拡張: BH16最終ミックスのデバッグ録音指示(JIDO_DEBUG=1時のみindex.tsが設定する) */
+  setDebugAudioCapture(on: boolean): void {
+    this.sendStatus({ debugAudioCapture: on })
+  }
+
   private speakSeq = 0
 
   /**

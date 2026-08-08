@@ -373,6 +373,31 @@ export function App(): React.JSX.Element {
     status?.e2eMicLabel
   ])
 
+  // S9-6拡張: JIDO_DEBUG時のみ、BH16入力(=相手が実際に聞く最終ミックス)を並行キャプチャして
+  // mainへ送りWAV保存する。製品動作(debugAudioCapture未設定)では一切動かない
+  const debugBh16Capture = useRef<CaptureHandle | null>(null)
+  useEffect(() => {
+    const wanted = !!status?.debugAudioCapture
+    const bh16 = inputs.find((d) => d.isBlackhole && d.deviceId !== 'default')
+    if (!wanted || !bh16) {
+      debugBh16Capture.current?.stop()
+      debugBh16Capture.current = null
+      return
+    }
+    if (debugBh16Capture.current) return
+    void startCapture(bh16.deviceId, (f) => window.cockpit?.sendDebugBh16Audio?.(f), {
+      voiceProcessing: false // ループバックは無加工で観測する
+    })
+      .then((h) => {
+        debugBh16Capture.current = h
+      })
+      .catch((err) => console.warn('[debug] BH16ミックス録音の開始に失敗:', err))
+    return () => {
+      debugBh16Capture.current?.stop()
+      debugBh16Capture.current = null
+    }
+  }, [status?.debugAudioCapture, inputs])
+
   // S8-7/R19: 同時通訳の通訳モード区間だけ、実マイクの原声をBH16へミックス。
   const micMixActive = speakState.phase === 'live'
   useEffect(() => {

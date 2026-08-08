@@ -12,6 +12,9 @@ import type {
 /** rendererへ公開するAPI。チャンネルはIPC定数のみ許可 */
 const api = {
   sendMicAudio: (frame: ArrayBuffer) => ipcRenderer.send(IPC.R2M.AUDIO_MIC_FRAME, frame),
+  /** S9-6拡張: BH16最終ミックスのデバッグ録音フレーム(JIDO_DEBUG時のみmainが受理) */
+  sendDebugBh16Audio: (frame: ArrayBuffer) =>
+    ipcRenderer.send(IPC.R2M.AUDIO_DEBUG_BH16_FRAME, frame),
   listenStart: (opts?: ListenOptions) => ipcRenderer.invoke(IPC.R2M.LISTEN_START, opts),
   listenStop: () => ipcRenderer.invoke(IPC.R2M.LISTEN_STOP),
   setListenLangs: (opts: ListenOptions) => ipcRenderer.invoke(IPC.R2M.LISTEN_SET_LANGS, opts),
