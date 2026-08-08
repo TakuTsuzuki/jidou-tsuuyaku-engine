@@ -3,18 +3,16 @@ import type { SpeakState } from './types'
 export type SpeakPhase = SpeakState['phase']
 
 export const FORCE_RESUME_AFTER_MS = 30_000
-/** S8-4改: main設定とrenderer再生処理が共有する初回プリロール(実地判断で1〜2秒帯。短いと到着ジッタで途切れる)。 */
-export const SPEAK_REALTIME_PREROLL_MS = 1500
 /**
- * S8-14(v3): 適応再プリロール。realtime APIは翻訳音声をほぼ等倍速で送るため、
- * リングは常に「到着≈消費」のギリギリ運転になりジッタが即枯渇になる。
- * 固定値は「文間の増幅(大きい値)」と「文中の穴(小さい値)」のトレードオフに
- * なるため(v2の400ms固定は文中0.3〜0.8sの穴を23個/86s発生させた=実測)、
- * 基本400msから、枯渇がescalate窓内に連続するたび2倍(上限1600ms)へ拡大し、
- * 静かな期間が続けば基本値へ戻す
+ * S8-14(v4): 再生プリロールはEpiAgent準拠の固定300ms(v8。docs/DESIGN-SENDSIDE-V8.md)。
+ * v3の適応拡大(400→1600ms)は枯渇のたびに待ちを増幅し、simulのTTS片ギャップ
+ * (実測300〜700ms)を体感2秒級へ悪化させた。EpiAgentは固定300ms再プライムで
+ * 実績があり、「途切れは短く頻繁に」の側へ倒す(旧1〜2秒指示は入力品質が壊れて
+ * いた時代の対処のため置換。2026-08-08ユーザー承認=EpiAgent完全準拠方針)
  */
-export const SPEAK_REALTIME_REPREROLL_MS = 400
-export const SPEAK_REPREROLL_MAX_MS = 1600
+export const SPEAK_REALTIME_PREROLL_MS = 300
+export const SPEAK_REALTIME_REPREROLL_MS = 300
+export const SPEAK_REPREROLL_MAX_MS = 300
 export const SPEAK_REPREROLL_ESCALATE_WINDOW_MS = 5_000
 /** S8-4改3: この長さの連続無音出力で「フレーズ終端」とみなし再プリロールへ入る。 */
 export const SPEAK_REBUFFER_AFTER_MS = 250
