@@ -153,7 +153,7 @@ vs realtime≈2-4s。CARTESIA_API_KEY設定時はsimulのTTS段が~0.2sになり
 | S16-3 | **chunkForTts**: 文末即emit/句読点はminChars以上/maxWaitMs強制emit。保存則(emit+rest連結=入力) | `sentenceChunk.test.ts` |
 | S16-4 | **エンジン選択と縮退**: `resolveLiveEngine`(auto=キー有無で解決)、`startLive(engineOverride?)`とデバッグAPI `POST /speak/live {on, engine?}`・`GET /state.liveEngine` でエンジン別実行可。simulのfatal(LLM/TTS/STT連続3失敗)は**片道でrealtimeへ縮退**(キー無しは通常の連続失敗→idle)。simulはSilenceGate不要(素通し。区切りはcommitPolicy+whisper VAD)、文脈updateContextは次リクエストへ実際に反映(realtimeはS8-6v2でno-op) | `debugServer.test.ts`+実装(speak/live.ts) |
 | S16-5 | (INV-3)**IncrementalTranslator**: flight直列化・実行中の新コミットはdirtyで完了後1回だけ追走・finalize時は末尾まで完走・abort後の再開。system固定部先頭=prompt caching構造 | `incrementalTranslator.test.ts` |
-| S16-6 | **StreamingTtsProvider**: 文単位continuation合成のinterface。`openaiStream`(直列キュー+WAVパース+24kHzリサンプル)と`cartesia`(Sonic WS contexts。best-effort実装、失敗はonError→上位縮退)。SDK型はファイル内に閉じる | `openaiStream`はベンチ実測/`cartesia`は実キーでのスモーク待ち |
+| S16-6 | **StreamingTtsProvider**: 文単位continuation合成のinterface。`openaiStream`(直列キュー+WAVパース+24kHzリサンプル)と`cartesia`(Sonic WS contexts。best-effort実装、失敗はonError→上位縮退)。SDK型はファイル内に閉じる (2026-08-08改: Cartesiaキーの設定UI/保存/環境変数マッピングは削除=ユーザー判断でOpenAI一本化。simulのTTSはOpenAI gpt-4o-mini-ttsで動作。CartesiaStreamTts実装はコードとして残置し、手動env CARTESIA_API_TOKEN...ではなく再配線が必要)| `openaiStream`はベンチ実測/`cartesia`は実キーでのスモーク待ち |
 
 ## S9. E2Eセルフチェック境界
 

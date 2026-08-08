@@ -11,7 +11,6 @@ import { DEFAULT_SETTINGS, type SafeSettings, type UserSettings } from '@shared/
 
 const ENV_MAP: Array<[keyof UserSettings, string]> = [
   ['openaiApiKey', 'OPENAI_API_KEY'],
-  ['cartesiaApiKey', 'CARTESIA_API_KEY'] // S16-6: SimulエンジンのストリーミングTTS
 ]
 
 function settingsPath(): string {
@@ -54,10 +53,9 @@ export function applyToEnv(s: UserSettings): void {
  * キーの実値は落とし、設定済みかどうかのフラグだけを渡す
  */
 export function toSafeSettings(s: UserSettings): SafeSettings {
-  const { openaiApiKey, cartesiaApiKey, ...rest } = s
+  const { openaiApiKey, ...rest } = s
   return {
     ...rest,
-    hasOpenaiKey: openaiApiKey.trim().length > 0,
-    hasCartesiaKey: cartesiaApiKey.trim().length > 0
+    hasOpenaiKey: openaiApiKey.trim().length > 0
   }
 }

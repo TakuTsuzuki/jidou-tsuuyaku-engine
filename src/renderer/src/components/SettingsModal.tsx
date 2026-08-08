@@ -23,7 +23,6 @@ export function SettingsModal({
   const [s, setS] = useState<SafeSettings | null>(null)
   const [patch, setPatch] = useState<SettingsPatch>({})
   const [openaiKeyDraft, setOpenaiKeyDraft] = useState('')
-  const [cartesiaKeyDraft, setCartesiaKeyDraft] = useState('')
   const [glossaryText, setGlossaryText] = useState('')
   const [saved, setSaved] = useState(false)
   const [inkdown, setInkdown] = useState<InkdownStatus | null>(null)
@@ -51,7 +50,6 @@ export function SettingsModal({
   const save = async (): Promise<void> => {
     const keyPatch: SettingsPatch = {}
     if (openaiKeyDraft.trim()) keyPatch.openaiApiKey = openaiKeyDraft.trim()
-    if (cartesiaKeyDraft.trim()) keyPatch.cartesiaApiKey = cartesiaKeyDraft.trim()
     const result = await window.cockpit?.saveSettings({ ...patch, ...keyPatch })
     if (result) {
       setS(result)
@@ -59,7 +57,6 @@ export function SettingsModal({
     }
     setPatch({})
     setOpenaiKeyDraft('')
-    setCartesiaKeyDraft('')
     setSaved(true)
   }
 
@@ -83,22 +80,6 @@ export function SettingsModal({
             autoComplete="off"
             onChange={(e) => {
               setOpenaiKeyDraft(e.target.value)
-              setSaved(false)
-            }}
-          />
-        </label>
-        <label className="settings-row">
-          <span>
-            Cartesia
-            <small>S16: 自前同時通訳(simul)の低遅延ストリーミングTTSに使用。未設定ならOpenAI TTSで縮退</small>
-          </span>
-          <input
-            type="password"
-            value={cartesiaKeyDraft}
-            placeholder={s.hasCartesiaKey ? '設定済み(変更する場合のみ入力)' : '未設定'}
-            autoComplete="off"
-            onChange={(e) => {
-              setCartesiaKeyDraft(e.target.value)
               setSaved(false)
             }}
           />
