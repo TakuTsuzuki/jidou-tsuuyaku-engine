@@ -371,7 +371,12 @@ app.on('will-quit', (e) => {
   speak?.stopLive()
   // 通訳モード中に終了しても既定入力を実マイクへ必ず復元する(S6-8 v4: ルートマネージャ経由)
   e.preventDefault()
-  void (speak ? speak.releaseAudioRoute() : recoverAudioRouteAtStartup())
+  void Promise.resolve()
+    // S12-4: Listen中の終了でも発言ログ・議事録を保存する(停止忘れ→⌘Qで会議記録が
+    // 丸ごと消える実地リスクの防止。録音wavは連続書き込みだがmd保存はstop()のみだった)
+    .then(() => listen?.stop())
+    .catch(() => {})
+    .then(() => (speak ? speak.releaseAudioRoute() : recoverAudioRouteAtStartup()))
     .catch(() => {})
     .finally(() => app.exit(0))
 })

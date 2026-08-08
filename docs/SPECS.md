@@ -208,6 +208,7 @@ vs realtime≈2-4s。CARTESIA_API_KEY設定時はsimulのTTS段が~0.2sになり
 |---|---|---|
 | S12-1 | Listen開始時に一度だけ生成した`meeting-YYYYMMDD-HHmmss`を共用し、停止時に`recordings/<stamp>.wav`(長時間時はpart分割)、確定発言があれば`transcripts/<stamp>.md`と`minutes/<stamp>.md`をuserDataへ自動保存する | `transcriptMarkdown.test.ts`+実機 |
 | S12-2 | transcriptは確定発言の時刻・話者・原文・翻訳を純関数でMarkdown化する。MinutesGeneratorによる議事録生成は停止をブロックしない非同期処理とし、LLM未設定/生成失敗時も`生成失敗`注記のmdを保存する | `transcriptMarkdown.test.ts`+実機 |
+| S12-4 | (実地2026-08-08の調査で発見)Listen中にアプリを終了(⌘Q/will-quit)しても、`listen.stop()`を終了シーケンスに含めて発言ログ・議事録を保存する(音声ルート復元より先)。従来は停止ボタンを押さず終了すると会議記録が丸ごと失われた(録音wavのみ連続書き込みで残存) | typecheck+実機 |
 | S12-3 | 📝ボタンの手動エクスポート(登録フォルダ/Inkdown)は従来どおり残し、同じtranscript純関数を共用する | unit+実機 |
 
 ## S17. 3エージェント分離(W1〜W4)
