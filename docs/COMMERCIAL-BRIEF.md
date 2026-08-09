@@ -106,6 +106,11 @@
   (2) **BlackHole(現在pkg同梱中)はGPL-3.0**。商用配布前にExistential Audioの
   商用ライセンス取得かGPL遵守形態の整理が必要。whisper.cpp(MIT)・Electron(MIT)・
   Rust主要クレート(MIT/Apache-2.0)は問題なし。設計書にライセンス監査章を必須で設ける
+- **自前仮想マイク(2026-08-09 決定)**: Mac版はBlackHole置換の自前HAL AudioServer
+  プラグイン(Rust、クリーンルーム実装)を `../drivers/mac/` で実装着手(別スレッド、
+  Codex駆動、実装〜動作証明まで)。**Windows版は保留** — 必要な組織手続き・技術TODOは
+  `../drivers/TODO-WINDOWS.md` に明文化済み(EV証明書は取得に数週間かかるため、
+  Windows展開を決めた時点で最初に着手する項目)
 
 ## 5. 仕様書で必ず扱うべき構造論点
 
