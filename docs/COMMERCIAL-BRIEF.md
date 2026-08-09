@@ -89,12 +89,23 @@
 - **物理配置(2026-08-09 実施済み)**: プロジェクトを `/Users/taku/自動通訳くん/` へ昇格。
   `engine/`=本リポジトリ(旧 `/Users/taku/projects/同時翻訳くん`、互換シンボリックリンク残置)、
   `server/`=新規Gitリポジトリ(README骨格のみ、実装は仕様書確定後)
-- **クロスプラットフォーム化(2026-08-09 方針決定)**: 商品はMac/Windows両対応にする。
-  共用コア+OS別の薄い出力層という構成にし、OS依存の音声レイヤ(タップ・仮想マイク・
-  デバイス制御・ホットキー)は **Rust製クロスプラットフォーム音声コア**へ書き直す
-  (現Swiftヘルパーはプロトタイプ扱い。TSパイプライン=共用コアは維持)。
-  設計書 docs/DESIGN-XPLAT-AUDIO.md を別スレッドで作成中。最大リスクはWindowsの
-  仮想マイク(BlackHole相当が存在しない)
+- **クロスプラットフォーム化(2026-08-09 設計確定)**: 商品はMac/Windows両対応。
+  共用コア=TSパイプライン(維持)、OS依存の音声レイヤ(タップ・仮想マイク・デバイス
+  制御・ホットキー)は **Rust製クロスプラットフォーム音声コア**へ書き直す。
+  **参照実装=EpiAgent**(/Users/taku/projects/EpiAgent、epistra自社privateリポジトリ、
+  C++17全3,856行・第三者ライブラリゼロ)。EpiAgentはWindowsで
+  実マイク→WASAPI→Realtime翻訳→VB-CABLE→会議アプリ の全経路を実証済みで、
+  送信側挙動はv8で既に「EpiAgent完全準拠」化した実績がある。WASAPI/CoreAudio呼び出しを
+  Rust(windows-rs / coreaudio系クレート)へ1:1移植し、EpiAgentをテストオラクルに使う。
+  Windows仮想マイクは**VB-CABLE方式を採用**(実証済み)。未実証の新規部分は
+  Windowsのシステム出力タップ(WASAPIループバック)
+- **商用ライセンス要対応(2026-08-09 判明)**:
+  (1) **VB-CABLE**はdonationwareで、**商用製品への同梱・再配布にはVB-Audio社との
+  ライセンス契約が必要**。第一段はユーザー自身に公式インストーラを案内する方式
+  (再配布回避、現BlackHole診断UIと同型)、本格展開時に同梱契約または自前ドライバへ
+  (2) **BlackHole(現在pkg同梱中)はGPL-3.0**。商用配布前にExistential Audioの
+  商用ライセンス取得かGPL遵守形態の整理が必要。whisper.cpp(MIT)・Electron(MIT)・
+  Rust主要クレート(MIT/Apache-2.0)は問題なし。設計書にライセンス監査章を必須で設ける
 
 ## 5. 仕様書で必ず扱うべき構造論点
 
