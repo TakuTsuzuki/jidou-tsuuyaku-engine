@@ -3,7 +3,6 @@ import { IPC } from '@shared/ipc'
 import type { Lang, SpeakState } from '@shared/types'
 import type { SpeakPhase } from '@shared/speakMachine'
 import { config } from '../config'
-import { loadSettings } from '../settings'
 import { RealtimeTranslateSession } from '../pipeline/translate/realtimeSpeech'
 import {
   createLiveInterpreter,
@@ -145,7 +144,8 @@ export class LiveInterpreter {
     session = createLiveInterpreter(
       'simul',
       { llm: this.llm },
-      { targetLang: this.deps.targetLang(), context: this.lastContext, voice: loadSettings().interpreterVoice },
+      // S8-15改: 声の設定項目は廃止(realtimeはAPI制約で声固定不可、simulはconfig既定voice)
+      { targetLang: this.deps.targetLang(), context: this.lastContext },
       {
         onEvent: (ev) => {
           if (this.simul !== session || this.deps.phaseNow() !== 'live') return

@@ -69,15 +69,8 @@ export interface MeetingBrief {
 /** GUI設定(userData/settings.jsonに保存。APIキー含めすべてGUIで完結) */
 export interface UserSettings {
   openaiApiKey: string
-  /** S16-6: SimulエンジンのストリーミングTTS(Cartesia Sonic)。空=OpenAI TTSで縮退 */
-  /** auto: キーがあればopenai、なければsay(ローカル) */
-  ttsProvider: 'auto' | 'openai' | 'say'
-  /** S8-15: 通訳AI音声の話者(realtime/simul共通)。未指定だと応答ごとに声が変わる */
-  interpreterVoice: string
   /** 録音操作の登録キー(要 入力監視権限)。⌥Spaceトグルは常に併用可 */
   pttKey: PttKey
-  /** R19: ミックス音量(0〜1)。original=自分の生声、translated=翻訳AI音声 */
-  /** S8-11: 同時通訳でサーバへ区切りを見せるまで待つ無音秒数(0=無効) */
   /** 会議言語・自分の言語(前回選択を記憶) */
   meetingLang: ListenLang
   myLang: Lang
@@ -91,8 +84,6 @@ export interface UserSettings {
 
 export const DEFAULT_SETTINGS: UserSettings = {
   openaiApiKey: '',
-  ttsProvider: 'auto',
-  interpreterVoice: 'alloy',
   pttKey: 'fn',
   meetingLang: 'auto',
   myLang: 'ja',

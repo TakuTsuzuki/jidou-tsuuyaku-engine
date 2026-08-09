@@ -7,7 +7,6 @@ import { toArrayBuffer } from '@shared/pcm'
 import { takeCompleteSentences, type SpeakMarker } from '@shared/playbackPosition'
 import { wavDurationMs } from '@shared/wav'
 import { config } from '../config'
-import { loadSettings } from '../settings'
 import {
   chooseSpeakLane,
   RealtimeTranslateSession
@@ -361,7 +360,7 @@ export class ConsecutiveInterpreter {
     }
     this.deps.setState({ phase: 'speaking', text })
     try {
-      this.tts = createTts(loadSettings())
+      this.tts = createTts()
       const wav = await this.tts.synthesize(text, { lang: this.deps.targetLang() })
       if (this.deps.phaseNow() !== 'speaking') return // barge-in等で破棄済み
       if (wav.length === 0) {
