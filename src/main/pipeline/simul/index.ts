@@ -7,7 +7,7 @@ import type { SttProvider } from '../stt/SttProvider'
 import type { StreamingTtsProvider } from '../tts/StreamingTtsProvider'
 import { CartesiaStreamTts } from '../tts/cartesia'
 import { OpenAiStreamTts } from '../tts/openaiStream'
-import { createKokoroTts, kokoroModelReady } from '../tts/kokoro'
+import { createLocalTts } from '../tts'
 import { SayStreamTts } from '../tts/sayStream'
 import { RealtimeLaneAdapter } from './RealtimeLaneAdapter'
 import { SimulSession } from './SimulSession'
@@ -49,7 +49,8 @@ export function createStreamingTts(
   mode: ProcessingMode = 'cloud'
 ): StreamingTtsProvider {
   if (mode === 'local') {
-    return kokoroModelReady() ? new SayStreamTts(createKokoroTts()) : new SayStreamTts()
+    // S21-10: Apple声(enhanced+)→Kokoro→sayのルータをlive文単位合成にも使う
+    return new SayStreamTts(createLocalTts())
   }
   if (pref === 'cartesia' || (pref === 'auto' && process.env.CARTESIA_API_KEY)) {
     return new CartesiaStreamTts()

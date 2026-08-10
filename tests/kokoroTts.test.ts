@@ -160,16 +160,16 @@ describe('S20-6 Kokoro選択とsay縮退', () => {
     expect(kokoroModelReady(await modelTree(true))).toBe(true)
   })
 
-  it('localはKokoro可用ならKokoro、不可なら逐次/liveともsayを選ぶ', async () => {
+  it('localはAppleルータ配下でKokoro可用ならKokoro、不可なら逐次/liveともsayへ縮退する(S21-10)', async () => {
     const original = { ...config.kokoro }
     try {
       Object.assign(config.kokoro, await modelTree(true))
-      expect(createTts('local').name).toBe('kokoro')
-      expect(createStreamingTts('auto', 'local').name).toBe('kokoro-stream')
+      expect(createTts('local').name).toBe('apple-tts→kokoro')
+      expect(createStreamingTts('auto', 'local').name).toBe('apple-tts→kokoro-stream')
 
       Object.assign(config.kokoro, await modelTree(false))
-      expect(createTts('local').name).toBe('say')
-      expect(createStreamingTts('auto', 'local').name).toBe('say-stream')
+      expect(createTts('local').name).toBe('apple-tts→say')
+      expect(createStreamingTts('auto', 'local').name).toBe('apple-tts→say-stream')
     } finally {
       Object.assign(config.kokoro, original)
     }

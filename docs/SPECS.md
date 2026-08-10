@@ -309,6 +309,14 @@ whisper.cpp/LLM翻訳は旧OS・非対応ロケール・文脈依存処理向け
 | S21-6 | **精度計測**: CER純関数(`src/shared/textMetrics.ts`: 正規化+編集距離、言語非依存)とA/Bベンチ(`scripts/experiments/stt-bench-apple.ts`: ベンチ専用ポート18178/9でwhisperと衝突なし)。2026-08-11計測: クリーン短文フィクスチャでは両者CER≈0%、final到達はApple側が一貫して先行(実会話音声での差は実地確認事項) | `textMetrics.test.ts`+ベンチ実行 |
 | S21-7 | **translate-appleヘルパー**(`scripts/translate-apple.swift`→`vendor/bin/translate-apple`): `probe <src:dst...>`=ペア状況(installed/supported/unsupported)。`serve`=NDJSON要求`{id,source,target,text}`→応答`{id,text|error}`の常駐プロセス。セッションは(source,target)ごとにキャッシュ、`prepareTranslation`で資産取得。**mainキューを塞がずdispatchMainで回す**(semaphore待ちはTranslationのコールバック配送とデッドロックする) | 実機スモーク(ja→en/en→ja/ja→zh)。`scripts/experiments/apple-mt-smoke.ts` |
 | S21-8 | **MTルーティング**: localモードの字幕翻訳は`AppleFirstTranslator`(Apple優先+LLM縮退)。Apple担当は純関数`decideMtRoute`で「mode=subtitle・sourceLang既知かつtargetと異なる・両言語が`config.appleMt.languages`にある・ペア導入済み」のみ。speak整形(スタイル/文脈注入が必要)と文脈依存処理はLLMのまま。Apple経路失敗は同一要求をLLMで再実行 | `appleMt.test.ts` |
+| S21-9 | **tts-appleヘルパー**(`scripts/tts-apple.swift`→`vendor/bin/tts-apple`): `probe <bcp47...>`=ロケール別の導入済み最高品質声(premium>enhanced>default)。`serve`=NDJSON要求`{id,voice,text[,rate]}`→応答`{id,path}`(24kHz PCM16 mono WAV一時ファイル。呼び出し側が読後削除)。`{id,cancel:true}`で`stopSpeaking`。mainキュー配送のためdispatchMain必須。stdin EOFは処理中ジョブをドレインしてから終了 | 実機スモーク+`tts-bench-apple.ts` |
+| S21-10 | **local TTSルータ**: `createLocalTts()`=`LocalTtsRouter`(Apple→Kokoro→say)。Apple採用は純関数`appleVoiceUsable`で「導入済み声の品質≥`config.appleTts.minQuality`(既定enhanced)」のみ。**compact声(ロボ声)は採用しない**。enhanced/premium声はOS設定→アクセシビリティ→読み上げコンテンツから手動DLが必要(プログラム取得API無し)。Apple経路失敗はfallbackで再実行、`cancel()`は両系へ伝播。逐次(`createTts('local')`)とlive文単位合成(`SayStreamTts`内側)の両方が本ルータを通る | `appleTts.test.ts`+`kokoroTts.test.ts`(選択)+試聴ベンチ`/tmp/jido-tts-bench` |
+
+## S22: 音響エコー抑制(P3。実機A/B待ち)
+
+| ID | 仕様 | テスト |
+|---|---|---|
+| S22-1 | **同時通訳マイクの音響AEC(opt-in)**: `audio-feed`第4引数`1`でApple VoiceProcessingIO取込(同一出力デバイスに鳴る他アプリ音声=会議相手音声・AI音声のスピーカー漏れをマイク信号から打ち消す。Kanary/FaceTime同方式)。AGCは自前ゲインと干渉するため無効化。`config.speak.live.voiceProcessing`(既定false=S7-19(v2)のraw取込を維持)、`JIDO_VOICE_PROCESSING=1/0`で強制。**フェイルオープン**: VPIO起動2秒以内の異常終了はVoiceAgentがraw取込へ自動縮退して継続。既定ONへの昇格は実機A/B(スピーカー再生環境でS19-1 drop-echo発生数と訳質を比較)の結果で判断する。ヘッドレス環境ではVPIO初期化が進まないことを実測済み(TCC/デーモン依存)——実機アプリ文脈での検証が受け入れ条件 | `voiceAgent.test.ts`(引数・縮退)+実機A/B(未) |
 
 ## 廃止機能
 

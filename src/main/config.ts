@@ -53,6 +53,17 @@ export const config = {
     languages: { ja: 'ja', en: 'en', zh: 'zh-Hans' } as Record<string, string>,
     requestTimeoutMs: 10_000
   },
+  /** S21-9: Apple AVSpeechSynthesizer TTS。enhanced以上の声がある言語のみ採用(未満はKokoro/say縮退) */
+  appleTts: {
+    helperSrc: join(projectRoot, 'scripts/tts-apple.swift'),
+    helperBin: join(projectRoot, 'vendor/bin/tts-apple'),
+    label: 'Apple AVSpeech (on-device)',
+    /** R23: 言語コード→BCP47。言語追加はここだけで済ませる */
+    locales: { ja: 'ja-JP', en: 'en-US', zh: 'zh-CN' } as Record<string, string>,
+    /** compact(ロボ声)は採用しない。enhanced/premium声はOS設定から手動DLが必要 */
+    minQuality: 'enhanced' as 'default' | 'enhanced' | 'premium',
+    requestTimeoutMs: 15_000
+  },
   /** ローカルwhisper.cpp実行環境(arm64+Metalビルド。README「ローカルSTT」参照) */
   localWhisper: {
     serverBin: join(projectRoot, 'vendor/whisper.cpp/build/bin/whisper-server'),
@@ -247,7 +258,14 @@ export const config = {
      * thresholdRms=0はゲート無効(EpiAgent既定と同じ。サーバVADに委ねる)
      */
     live: {
-      inputGate: { thresholdRms: 0, holdMs: 700 }
+      inputGate: { thresholdRms: 0, holdMs: 700 },
+      /**
+       * S22-1: 同時通訳マイクの音響AEC(Apple VoiceProcessingIO)。
+       * S7-19(v2)のraw取込決定を上書きするopt-in。実機A/B(エコー環境での
+       * S19-1 drop-echo発生数比較)で有効性を確認してから既定ONを判断する。
+       * JIDO_VOICE_PROCESSING=1/0 で強制上書き可
+       */
+      voiceProcessing: process.env.JIDO_VOICE_PROCESSING === '1'
     },
     /** S8: 音声→音声のリアルタイム通訳(OpenAIキー設定時の既定レーン。EpiAgent参照) */
     realtime: {
