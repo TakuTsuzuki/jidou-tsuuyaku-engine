@@ -43,6 +43,8 @@ import { ChannelIngest, type IngestCounters } from './audio/ingest'
 import { createListenStt } from './pipeline/stt'
 import type { SttEvent, SttSession } from './pipeline/stt/SttProvider'
 import { LlmTranslator } from './pipeline/translate/openai'
+import { AppleFirstTranslator, AppleTranslator } from './pipeline/translate/appleMt'
+import type { Translator } from './pipeline/translate/Translator'
 import {
   getLlm,
   getProcessingMode,
@@ -75,7 +77,7 @@ export class ListenPipeline {
   private store = new ContextStore()
   private llm: Llm | null = null
   private providerRefreshGeneration = 0
-  private translator: LlmTranslator | null = null
+  private translator: Translator | null = null
   private liveMinutes: LiveMinutesGenerator | null = null
   private liveTimer: ReturnType<typeof setTimeout> | null = null
   private liveBusy = false
@@ -128,7 +130,12 @@ export class ListenPipeline {
     if (generation !== this.providerRefreshGeneration) return
     this.llm = llm
     if (llm) warmUp(llm) // ローカルモデルの事前ロード(非同期)
-    this.translator = llm ? new LlmTranslator(llm) : null
+    // S21-8: localモードの字幕翻訳はApple Translation優先+LLM縮退(speak整形はLLMのまま)
+    const baseTranslator = llm ? new LlmTranslator(llm) : null
+    this.translator =
+      baseTranslator && getProcessingMode() === 'local'
+        ? new AppleFirstTranslator(new AppleTranslator(config.appleMt), baseTranslator, config.appleMt)
+        : baseTranslator
     this.liveMinutes = llm ? new LiveMinutesGenerator(llm, this.store) : null
     // 初期化完了前に到着し翻訳を保留したセグメントを再スケジュール
     // (起動直後の最初の発言が無言で未翻訳のまま残る実バグの対策)
@@ -789,6 +796,7 @@ export class ListenPipeline {
           for await (const delta of translator.translateStream({
             text: seg.text,
             targetLang: target,
+            sourceLang: seg.lang === 'auto' ? undefined : seg.lang,
             mode: 'subtitle',
             context
           })) {

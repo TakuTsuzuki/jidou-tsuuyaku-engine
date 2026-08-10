@@ -30,6 +30,29 @@ export const config = {
       ? ([virtualMicOverride, ...VIRTUAL_MIC_CANDIDATES] as readonly string[])
       : VIRTUAL_MIC_CANDIDATES
   },
+  /**
+   * S21: Apple SpeechAnalyzer STT(macOS 26+、オンデバイス・費用ゼロ)。
+   * Kanary.app解析(2026-08-11)で判明した競合同等エンジン。whisperは縮退用に保持。
+   */
+  appleStt: {
+    helperSrc: join(projectRoot, 'scripts/stt-apple.swift'),
+    helperBin: join(projectRoot, 'vendor/bin/stt-apple'),
+    label: 'Apple SpeechAnalyzer (on-device)',
+    /** R23: 言語追加はここだけで済ませる(コード側に言語分岐を書かない) */
+    locales: { ja: 'ja-JP', en: 'en-US', zh: 'zh-CN' } as Record<string, string>,
+    readyTimeoutMs: 30_000,
+    /** モデル資産の初回DL許容(回線次第。超過はwhisper縮退でセッション継続) */
+    assetTimeoutMs: 600_000
+  },
+  /** S21-7: Apple Translation.framework(macOS 26+)。localモード字幕翻訳のApple優先+LLM縮退 */
+  appleMt: {
+    helperSrc: join(projectRoot, 'scripts/translate-apple.swift'),
+    helperBin: join(projectRoot, 'vendor/bin/translate-apple'),
+    label: 'Apple Translation (on-device)',
+    /** R23: 言語コード→Locale.Language識別子。言語追加はここだけで済ませる */
+    languages: { ja: 'ja', en: 'en', zh: 'zh-Hans' } as Record<string, string>,
+    requestTimeoutMs: 10_000
+  },
   /** ローカルwhisper.cpp実行環境(arm64+Metalビルド。README「ローカルSTT」参照) */
   localWhisper: {
     serverBin: join(projectRoot, 'vendor/whisper.cpp/build/bin/whisper-server'),
@@ -173,9 +196,16 @@ export const config = {
       aiOutMergeGapMs: 2_000
     },
     stt: {
-      sampleRate: PCM_SAMPLE_RATE
-      // STTエンジンはローカルwhisper固定(旧deepgramレーンは未配線のまま陳腐化したため削除。
-      // 復元はgit履歴のsrc/main/pipeline/stt/deepgram.ts参照)
+      sampleRate: PCM_SAMPLE_RATE,
+      /**
+       * S21-3: STTエンジン選択。'auto'=Apple SpeechAnalyzer利用可(OS26+かつ対象ロケール)なら
+       * Apple、不可・言語autoはローカルwhisperへ縮退。JIDO_STT_ENGINEで強制上書き可(E2E再現用)。
+       * (旧deepgramレーンは未配線のまま陳腐化したため削除。復元はgit履歴のdeepgram.ts参照)
+       */
+      engine: (process.env.JIDO_STT_ENGINE === 'appleSpeech' ||
+      process.env.JIDO_STT_ENGINE === 'localWhisper'
+        ? process.env.JIDO_STT_ENGINE
+        : 'auto') as 'auto' | 'appleSpeech' | 'localWhisper'
       // 会議言語/自分の言語はUIの言語選択(ListenOptions)で指定する
     },
     translator: {

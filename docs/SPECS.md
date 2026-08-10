@@ -293,6 +293,23 @@ EpiAgent `TranslationRouter` / `StreamingResampler` の音声送信経路を忠�
 | S26-8(v2) | **操作アクセス経路の設計原則**(DESIGN-UI-COCKPIT-V2 §2.7のマトリクスが正): ①操作は結果が現れる対象の上に置く(名詞→動詞) ②主要操作は最低2経路(対象上の左クリック+メニュー)。**右クリックのみ・メニューのみの操作を禁止** ③リスト行の副次操作はホバー露出の「…」ボタン(左クリックで右クリックと同一のネイティブメニュー) ④状態表示はクリックで扱える場所への入口(LLMバッジ→設定APIキー節、経路警告→診断) ⑤破壊的操作は直接操作に置かずメニュー+可逆(Trash)のみ ⑥**全域のテキスト用コンテキストメニュー**(macOS標準): 編集欄=カット/コピー/ペースト/すべて選択、選択テキスト=コピー(`attachTextContextMenu`。Electronは既定で右クリックメニューを出さないため明示配線) ⑦発言ログのセグメント右クリック=「原文をコピー/原文+訳をコピー」(選択中はグローバルのコピーに譲る) ⑧**階層フォールバック**: コンテンツペイン上の右クリックは必ず「オブジェクト項目→ペイン項目→グローバル項目」の3層メニューを出す(`showPaneMenu`)。**ペイン上の右クリックが無反応であることを禁止**。発言ログ=セグメントコピー/すべてコピー/書き出す、議事録=コピー/書き出す ⑨**ペインヘッダの「…」**: 各ペインのヘッダ右端に「…」を置き、ペインの右クリックと同一メニューを左クリックで開ける(行「…」のペイン版) ⑩**どこからでも設定へ**: 全ペインメニューの末尾に「新しい会議を開始…」「設定…」を含める。具体の追加: 議事録パネルヘッダ「書き出す」/サイドバーヘッダ「新しい会議」/履歴行ホバー「…」/LLMバッジ・経路警告のクリック導線 | 実機(目視)+§2.7マトリクス照合 |
 | S25-1 | **設定画面の節構成**: アカウント(枠のみ)/APIキー/通訳操作/会議ブリーフ/音声デバイス/保存。音声デバイス節は読み取り専用の状態表示(いまキャプチャ中の実マイク・システム既定との一致・仮想マイク検出)+診断導線。デバイス選択UIは置かない(S7-7自動追従の不変条件) | typecheck+実機 |
 
+## S21: Apple純正エンジン(macOS 26+。Kanary解析 2026-08-11 起点)
+
+競合Kanary.appのバンドル解析で判明した「STT=SpeechAnalyzer/SpeechTranscriber、
+翻訳=Translation.framework(いずれもOS純正・オンデバイス・費用ゼロ)」構成を当アプリにも導入。
+whisper.cpp/LLM翻訳は旧OS・非対応ロケール・文脈依存処理向けの縮退エンジンとして保持する。
+
+| ID | 仕様 | テスト |
+|---|---|---|
+| S21-1 | **stt-appleヘルパー**(`scripts/stt-apple.swift`→`vendor/bin/stt-apple`, mtimeリビルド): `probe <bcp47...>`=ロケール対応/導入状況をJSON 1行で返す。`run --locale <bcp47> [--control-fd 3]`=stdinのPCM16LE/16kHz monoをSpeechAnalyzer(volatile+fastResults, audioTimeRange)へ供給し、NDJSON(`ready`/`asset`/`partial`/`final`/`error`)を出力。fd3の`flush`=`finalize(through:nil)`で現バッファ確定(PTT用)、`quit`/stdin EOF=入力列終端→`finalizeAndFinishThroughEndOfInput`。モデル資産未導入は`asset`イベントを出してAssetInventoryで自動取得。**無音キープアライブ必須**: SpeechAnalyzerは供給停止中は解析が進まずポーズ確定も起きないため、stdin供給が250ms途絶えたら100msのゼロPCMを注ぎ続ける(E2E注入・タップ無音停止の両方で「finalが次の音声まで出ない」1つ遅れ確定を実測。実マイク連続ストリームと同じ意味論に揃える) | 実機スモーク(ja/en/zh 3ロケール+flush確定+ストリーム停止後の自然確定)。`scripts/experiments/apple-stt-smoke.ts` |
+| S21-2 | **ロケール解決**: 言語コード→BCP47は`config.appleStt.locales`のみ参照(R23: 言語追加はconfig 1箇所)。`auto`・表外言語はnull=Apple経路対象外 | `appleSpeech.test.ts` |
+| S21-3 | **エンジン自動選択**: `config.listen.stt.engine`('auto'既定/`JIDO_STT_ENGINE`で強制)。autoは「probe結果が対応かつ言語が具体値」ならappleSpeech、それ以外はlocalWhisper。判定は純関数`decideSttEngine` | `appleSpeech.test.ts` |
+| S21-4 | **イベント変換**: ヘルパーNDJSONの行跨ぎ復元(`NdjsonBuffer`)と発話ID採番(`AppleSttEventMapper`: partialは現行ID共有、finalで確定し次IDへ)。SttEventのlangにはセッション言語を必ず載せる(S1-8言語ゲートの判定材料) | `appleSpeech.test.ts` |
+| S21-5 | **フェイルオープン**: Apple経路の失敗(ヘルパー起動不能・ready/asset timeout・予期しない終了)はwhisperへ縮退しListenを止めない。ready前の音声はTS側でバッファしready後に一括供給 | `AutoSelectStt`実装+実機 |
+| S21-6 | **精度計測**: CER純関数(`src/shared/textMetrics.ts`: 正規化+編集距離、言語非依存)とA/Bベンチ(`scripts/experiments/stt-bench-apple.ts`: ベンチ専用ポート18178/9でwhisperと衝突なし)。2026-08-11計測: クリーン短文フィクスチャでは両者CER≈0%、final到達はApple側が一貫して先行(実会話音声での差は実地確認事項) | `textMetrics.test.ts`+ベンチ実行 |
+| S21-7 | **translate-appleヘルパー**(`scripts/translate-apple.swift`→`vendor/bin/translate-apple`): `probe <src:dst...>`=ペア状況(installed/supported/unsupported)。`serve`=NDJSON要求`{id,source,target,text}`→応答`{id,text|error}`の常駐プロセス。セッションは(source,target)ごとにキャッシュ、`prepareTranslation`で資産取得。**mainキューを塞がずdispatchMainで回す**(semaphore待ちはTranslationのコールバック配送とデッドロックする) | 実機スモーク(ja→en/en→ja/ja→zh)。`scripts/experiments/apple-mt-smoke.ts` |
+| S21-8 | **MTルーティング**: localモードの字幕翻訳は`AppleFirstTranslator`(Apple優先+LLM縮退)。Apple担当は純関数`decideMtRoute`で「mode=subtitle・sourceLang既知かつtargetと異なる・両言語が`config.appleMt.languages`にある・ペア導入済み」のみ。speak整形(スタイル/文脈注入が必要)と文脈依存処理はLLMのまま。Apple経路失敗は同一要求をLLMで再実行 | `appleMt.test.ts` |
+
 ## 廃止機能
 
 - Copilot機能はユーザー判断で2026-08-08に全面削除(未使用のため)。
