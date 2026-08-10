@@ -8,7 +8,7 @@ import {
   setSpeakStreamCallbacks,
   shouldAcceptSpeakChunk
 } from '../src/renderer/src/audio/speakStream'
-import { findBlackhole16, playTts } from '../src/renderer/src/audio/playback'
+import { findVirtualMic, playTts } from '../src/renderer/src/audio/playback'
 
 describe('resampleLinear (S8-4改2)', () => {
   it('24kHz→48kHzでサンプル数がレート比になる', () => {
@@ -104,7 +104,7 @@ describe('shouldAcceptSpeakChunk (S8-4改2)', () => {
   })
 })
 
-describe('BlackHole出力解決とTTS再生 (S8-4改3)', () => {
+describe('仮想マイク出力解決とTTS再生 (S8-4改3)', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
   })
@@ -117,18 +117,18 @@ describe('BlackHole出力解決とTTS再生 (S8-4改3)', () => {
         { kind: 'audiooutput', label: '', deviceId: 'hidden-output' }
       ])
       .mockResolvedValueOnce([
-        { kind: 'audiooutput', label: 'BlackHole 16ch', deviceId: 'bh16' }
+        { kind: 'audiooutput', label: 'EpiMic 16ch', deviceId: 'epimic' }
       ])
     const getUserMedia = vi.fn().mockResolvedValue({ getTracks: () => [{ stop }] })
     vi.stubGlobal('navigator', { mediaDevices: { enumerateDevices, getUserMedia } })
 
-    await expect(findBlackhole16()).resolves.toBe('bh16')
+    await expect(findVirtualMic()).resolves.toBe('epimic')
     expect(getUserMedia).toHaveBeenCalledWith({ audio: true })
     expect(stop).toHaveBeenCalledOnce()
     expect(enumerateDevices).toHaveBeenCalledTimes(2)
   })
 
-  it('BH16がなければAudioを生成せず、非同期に完了通知して経路失敗を返す', async () => {
+  it('仮想マイクがなければAudioを生成せず、非同期に完了通知して経路失敗を返す', async () => {
     const AudioMock = vi.fn()
     const createObjectURL = vi.fn()
     vi.stubGlobal('navigator', {
@@ -152,7 +152,7 @@ describe('BlackHole出力解決とTTS再生 (S8-4改3)', () => {
     expect(createObjectURL).not.toHaveBeenCalled()
   })
 
-  it('BH16があればモニタを作らず、その1出力だけを再生する', async () => {
+  it('両候補があればEpiMicを優先し、その1出力だけを再生する', async () => {
     const instances: Array<{
       setSinkId: ReturnType<typeof vi.fn>
       play: ReturnType<typeof vi.fn>
@@ -175,7 +175,8 @@ describe('BlackHole出力解決とTTS再生 (S8-4改3)', () => {
     vi.stubGlobal('navigator', {
       mediaDevices: {
         enumerateDevices: vi.fn().mockResolvedValue([
-          { kind: 'audiooutput', label: 'BlackHole 16ch', deviceId: 'bh16' }
+          { kind: 'audiooutput', label: 'BlackHole 16ch', deviceId: 'bh16' },
+          { kind: 'audiooutput', label: 'EpiMic 16ch', deviceId: 'epimic' }
         ])
       }
     })
@@ -189,7 +190,7 @@ describe('BlackHole出力解決とTTS再生 (S8-4改3)', () => {
       routedToMeeting: true
     })
     expect(instances).toHaveLength(1)
-    expect(instances[0].setSinkId).toHaveBeenCalledWith('bh16')
+    expect(instances[0].setSinkId).toHaveBeenCalledWith('epimic')
     expect(instances[0].play).toHaveBeenCalledOnce()
     instances[0].onended?.()
   })

@@ -393,7 +393,7 @@ export function App(): React.JSX.Element {
   // mainへ送りWAV保存する。製品動作(debugAudioCapture未設定)では一切動かない
   const debugBh16Capture = useRef<CaptureHandle | null>(null)
   const debugBh16Generation = useRef(0)
-  const debugBh16DeviceId = inputs.find((d) => d.isBlackhole && d.deviceId !== 'default')?.deviceId
+  const debugBh16DeviceId = inputs.find((d) => d.isVirtualMic && d.deviceId !== 'default')?.deviceId
   useEffect(() => {
     const wanted = !!status?.debugAudioCapture
     // S9-6拡張v3: 注入信号タップ(dbg-tx-ai)はBH16列挙に依存しないため先に切り替える

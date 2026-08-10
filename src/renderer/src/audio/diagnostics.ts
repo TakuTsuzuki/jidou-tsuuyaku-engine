@@ -1,16 +1,32 @@
 /**
- * AI音声経路の自己診断(S6-7): テストトーンをBlackHole 16ch(出力)へ再生し、
- * BlackHole 16ch(入力)で受信できるかを検証する。
+ * AI音声経路の自己診断(S6-7): テストトーンを仮想マイク出力へ再生し、
+ * 同じ仮想マイクの入力で受信できるかを検証する。
  * OK: アプリ→仮想マイクの経路は正常(届かない場合は会議アプリ側のマイク固定が原因)
  * NG: 仮想マイクのループバックが機能していない(ドライバ異常)
  */
+import { resolveVirtualMicName } from '@shared/virtualMic'
 
 export type LoopbackResult = 'ok' | 'no-signal' | 'no-device'
 
 export async function testVirtualMicLoopback(): Promise<LoopbackResult> {
   const devices = await navigator.mediaDevices.enumerateDevices()
-  const sink = devices.find((d) => d.kind === 'audiooutput' && /blackhole 16ch/i.test(d.label))
-  const source = devices.find((d) => d.kind === 'audioinput' && /blackhole 16ch/i.test(d.label))
+  const inputNames = devices.filter((device) => device.kind === 'audioinput').map((device) => device.label)
+  const outputNames = devices.filter((device) => device.kind === 'audiooutput').map((device) => device.label)
+  const name = resolveVirtualMicName(
+    inputNames.filter((inputName) =>
+      outputNames.some((outputName) => outputName.toLowerCase() === inputName.toLowerCase())
+    )
+  )
+  const sink = name
+    ? devices.find(
+        (device) => device.kind === 'audiooutput' && device.label.toLowerCase() === name.toLowerCase()
+      )
+    : undefined
+  const source = name
+    ? devices.find(
+        (device) => device.kind === 'audioinput' && device.label.toLowerCase() === name.toLowerCase()
+      )
+    : undefined
   if (!sink || !source) return 'no-device'
 
   // 受信側: BH16入力を原音でキャプチャしピークを測る

@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import type { AppStatus, TranscriptSegment } from '../../src/shared/types'
+import { resolveScriptVirtualMic } from '../lib/virtualMic'
 
 const execFileAsync = promisify(execFile)
 const root = resolve(__dirname, '../..')
@@ -10,6 +11,7 @@ const fixturesDir = join(root, 'scripts/e2e/fixtures')
 const modelPath = join(root, 'data/models/ggml-large-v3-turbo.bin')
 const audioPlayPath = join(root, 'vendor/bin/audio-play')
 const baseUrl = 'http://127.0.0.1:8299'
+const virtualMic = resolveScriptVirtualMic(root)
 const jaFixturePattern = /予算|レビュー/
 // V11専用の別文言(V12=liveのS-T meセグメントと同一文言だと重複統合S3-8に吸収され、
 // 「新ID」判定が構造的に成立しないため)
@@ -81,13 +83,14 @@ async function main(): Promise<void> {
   await assertDebugPortFree()
   const { enPcm, jaPcm, ja2Pcm, en2Pcm, zhPcm, jaWav } = generateFixtures()
 
-  console.log('[startup] JIDO_E2E=1 JIDO_E2E_FEED_DEVICE="BlackHole 16ch" npm run dev')
+  console.log(`[startup] JIDO_E2E=1 JIDO_E2E_FEED_DEVICE="${virtualMic}" npm run dev`)
   dev = spawn('npm', ['run', 'dev'], {
     cwd: root,
     env: {
       ...process.env,
       JIDO_E2E: '1',
-      JIDO_E2E_FEED_DEVICE: 'BlackHole 16ch'
+      JIDO_VIRTUAL_MIC: virtualMic,
+      JIDO_E2E_FEED_DEVICE: virtualMic
     },
     stdio: ['ignore', 'pipe', 'pipe']
   })
@@ -198,12 +201,12 @@ async function main(): Promise<void> {
 
   const beforeV8 = await getState()
   const existingSegmentIds = new Set(beforeV8.segments.map((segment) => segment.id))
-  console.log('[V8/V12] starting live interpreter session with native BlackHole feed')
+  console.log(`[V8/V12] starting live interpreter session with native virtual-mic feed (${virtualMic})`)
   await postJson('/speak/live', { on: true })
   const liveStarted = await waitForStateCondition((state) => state.speakPhase === 'live', 10_000)
 
-  console.log('[V8/V12] playing Japanese fixture to BlackHole 16ch')
-  await execFileAsync(audioPlayPath, ['BlackHole 16ch', jaWav, '1'], {
+  console.log(`[V8/V12] playing Japanese fixture to ${virtualMic}`)
+  await execFileAsync(audioPlayPath, [virtualMic, jaWav, '1'], {
     timeout: 30_000,
     maxBuffer: 1024 * 1024
   })

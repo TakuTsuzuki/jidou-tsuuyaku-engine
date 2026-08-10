@@ -8,7 +8,7 @@ export interface TtsOptions {
 
 /**
  * TTSの共通インターフェース(実装: openai / say / cartesia / elevenlabs)。
- * 返り値は再生可能なWAVバイト列(rendererがBlackHole 16ch=仮想マイクへ再生する)。
+ * 返り値は再生可能なWAVバイト列(rendererが仮想マイクへ再生する)。
  */
 export interface TtsProvider {
   readonly name: string

@@ -4,7 +4,7 @@ import {
   interpreterOn as defaultOn,
   type InterpreterOnResult
 } from '../audioSetup'
-import { findBh16 } from '../audioPlan'
+import { findVirtualMic } from '../audioPlan'
 
 /**
  * S6-8(v4): BH16ルート(既定入力の一時切替)のトランザクションマネージャ。
@@ -28,7 +28,7 @@ export interface RouteOps {
 
 async function defaultIsBh16Now(): Promise<boolean> {
   const st = await audioStatus()
-  const bh16 = findBh16(st)
+  const bh16 = findVirtualMic(st)
   return !!bh16 && st.defaultInput === bh16.uid
 }
 

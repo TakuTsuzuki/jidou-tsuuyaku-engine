@@ -19,8 +19,12 @@ import { SILENT_INPUT_RMS } from '@shared/micRouting'
 import { rmsInt16 } from '@shared/pcm'
 import type { SpeakTranscriptDraft } from './speak/transcriptAgent'
 import type { AiOutInterval } from '@shared/logArbiter'
+import { resolveVirtualMicName } from '@shared/virtualMic'
 
 export const SPEAK_PHASE_TIMEOUT_MS = config.speak.phaseTimeoutMs
+
+const isVirtualMicDeviceName = (name: string): boolean =>
+  resolveVirtualMicName([name], config.virtualMic.candidates) !== null
 
 /**
  * R10: フェーズごとの最大滞留時間。本体は純ロジック層(@shared/speakMachine)にあり、
@@ -42,7 +46,7 @@ export function phaseTimeoutMs(
  * Speak=通訳モード(docs/ARCHITECTURE.md §3)。
  * UX: Fnダブルタップ(または長押し)で通訳モード開始 → 話した内容は相手に届かず溜まる
  *     (既定入力→BH16の一時切替で生声は相手に届かない, S6-8。相手の声は聞こえ続ける, S4-4)
- *     → もう一度ワンタップで確定 → 翻訳 → TTSが会議マイク(BlackHole 16ch)へ発話。
+ *     → もう一度ワンタップで確定 → 翻訳 → TTSが会議の仮想マイクへ発話。
  *     再生中のタップはbarge-in(即中断)。⌥Spaceはトグル操作のフォールバック。
  *
  * 構造(DESIGN-AUDIO-ENGINE-V4 §4): SpeakControllerはコーディネータとして
@@ -332,8 +336,8 @@ export class SpeakController {
       return
     }
 
-    // S17-2: BH16へ既定入力を切り替える前に、直接取込する実マイク名を固定する。
-    // 既定入力がBH16に残留している場合(前回セッションのクラッシュ等)は、
+    // S17-2: 仮想マイクへ既定入力を切り替える前に、直接取込する実マイク名を固定する。
+    // 既定入力が仮想マイクに残留している場合(前回セッションのクラッシュ等)は、
     // S7-14と同じ思想で実在する実マイクへフォールバックする(固着でliveを不能にしない)
     const e2eFeedDevice =
       process.env.JIDO_E2E === '1' ? process.env.JIDO_E2E_FEED_DEVICE?.trim() : undefined
@@ -342,9 +346,9 @@ export class SpeakController {
       try {
         const status = await audioStatus()
         let device = status.devices.find((candidate) => candidate.uid === status.defaultInput)
-        if (!device || device.inputs <= 0 || /blackhole/i.test(device.name)) {
+        if (!device || device.inputs <= 0 || isVirtualMicDeviceName(device.name)) {
           device = status.devices.find(
-            (candidate) => candidate.inputs > 0 && !/blackhole/i.test(candidate.name)
+            (candidate) => candidate.inputs > 0 && !isVirtualMicDeviceName(candidate.name)
           )
         }
         if (!device) {

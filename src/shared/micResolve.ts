@@ -1,12 +1,14 @@
+import { isVirtualMicName } from './virtualMic'
+
 /** S4-3(v3): 自分マイクの解決(純ロジック。renderer/audio/capture のデバイス一覧に適用) */
 
 export interface MicCandidate {
   deviceId: string
   label: string
-  isBlackhole: boolean
+  isVirtualMic: boolean
 }
 
-const isVirtualLabel = (label: string): boolean => /blackhole|teams audio|default -/i.test(label)
+const isNonPhysicalLabel = (label: string): boolean => /teams audio|default -/i.test(label)
 
 /**
  * @param micDeviceId ユーザー選択('default'=自動)
@@ -39,7 +41,7 @@ export function resolveMicDeviceId(
   // 'default'疑似IDの除外はdeviceIdで行う(言語非依存=R23)。ラベル正規表現(/default -/i)は
   // 日本語macOSの「デフォルト - …」をすり抜け、疑似IDを返してS7-7(実マイク固定)を破る穴があった
   const concrete = (d: MicCandidate): boolean =>
-    d.deviceId !== 'default' && !d.isBlackhole && !isVirtualLabel(d.label)
+    d.deviceId !== 'default' && !d.isVirtualMic && !isVirtualMicName(d.label) && !isNonPhysicalLabel(d.label)
   const resolveWith = (aliveOnly: boolean): string | null => {
     if (realMicLabel) {
       const match = inputs.find(

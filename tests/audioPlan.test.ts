@@ -6,16 +6,31 @@ const st = (over: Partial<AudioStatus>): AudioStatus => ({
   devices: [
     { uid: 'spk', name: 'MacBook Pro Speakers', inputs: 0, outputs: 2 },
     { uid: 'mic', name: 'MacBook Pro Microphone', inputs: 1, outputs: 0 },
-    { uid: 'bh16', name: 'BlackHole 16ch', inputs: 16, outputs: 16 }
+    { uid: 'epimic', name: 'EpiMic 16ch', inputs: 16, outputs: 16 }
   ],
   defaultOutput: 'spk',
   defaultInput: 'mic',
   ...over
 })
 
-describe('S6-8 planInterpreterOn: 通訳モード開始(既定入力→BH16のみ。出力は触らない)', () => {
-  it('既定入力→BH16、復元用の実マイクuid/名を返す', () => {
+describe('S6-8 planInterpreterOn: 通訳モード開始(既定入力→仮想マイクのみ。出力は触らない)', () => {
+  it('EpiMic 16chのみ存在するとEpiMicへ切り替える', () => {
     expect(planInterpreterOn(st({}))).toEqual({
+      ok: true,
+      setInput: 'epimic',
+      prevInput: 'mic',
+      realMicName: 'MacBook Pro Microphone'
+    })
+  })
+
+  it('BlackHole 16chのみ存在しても移行期間中は切り替えられる', () => {
+    const status = st({})
+    status.devices = status.devices.map((device) =>
+      device.uid === 'epimic'
+        ? { uid: 'bh16', name: 'BlackHole 16ch', inputs: 16, outputs: 16 }
+        : device
+    )
+    expect(planInterpreterOn(status)).toEqual({
       ok: true,
       setInput: 'bh16',
       prevInput: 'mic',
@@ -23,16 +38,30 @@ describe('S6-8 planInterpreterOn: 通訳モード開始(既定入力→BH16の�
     })
   })
 
+  it('両方存在すると候補順先頭のEpiMic 16chを選ぶ', () => {
+    const status = st({})
+    status.devices.push({ uid: 'bh16', name: 'BlackHole 16ch', inputs: 16, outputs: 16 })
+    expect(planInterpreterOn(status)).toEqual({
+      ok: true,
+      setInput: 'epimic',
+      prevInput: 'mic',
+      realMicName: 'MacBook Pro Microphone'
+    })
+  })
+
   it('既に切替済みなら prevInput は null(上書きしない)', () => {
-    const plan = planInterpreterOn(st({ defaultInput: 'bh16' }))
+    const plan = planInterpreterOn(st({ defaultInput: 'epimic' }))
     expect(plan.ok).toBe(true)
     if (plan.ok) expect(plan.prevInput).toBeNull()
   })
 
-  it('BH16不在は ok:false(通訳AI音声を届けられない)', () => {
+  it('仮想マイク不在は一般化したエラーで失敗する', () => {
     const s = st({})
-    s.devices = s.devices.filter((d) => d.uid !== 'bh16')
-    expect(planInterpreterOn(s).ok).toBe(false)
+    s.devices = s.devices.filter((d) => d.uid !== 'epimic')
+    expect(planInterpreterOn(s)).toEqual({
+      ok: false,
+      reason: '仮想マイクがありません(ドライバ未導入)'
+    })
   })
 })
 
@@ -40,8 +69,8 @@ describe('S6-8/S7-14 planInterpreterOff: 復元(消えた復元先は実マイ�
   it('保存済みマイクが存在すれば復元', () => {
     expect(planInterpreterOff({ prevInput: 'mic' }, st({}))).toEqual({ setInput: 'mic' })
   })
-  it('復元先が抜かれていて既定入力がBH16のままなら、実在する実マイクへフォールバック(BT切断の実地)', () => {
-    expect(planInterpreterOff({ prevInput: 'gone' }, st({ defaultInput: 'bh16' }))).toEqual({
+  it('復元先が抜かれていて既定入力が仮想マイクのままなら、実在する実マイクへフォールバック(BT切断の実地)', () => {
+    expect(planInterpreterOff({ prevInput: 'gone' }, st({ defaultInput: 'epimic' }))).toEqual({
       setInput: 'mic'
     })
   })

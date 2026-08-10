@@ -11,7 +11,7 @@ import {
   SPEAK_REPREROLL_ESCALATE_WINDOW_MS,
   SPEAK_REPREROLL_MAX_MS
 } from '@shared/micRouting'
-import { findBlackhole16 } from './playback'
+import { findVirtualMic } from './playback'
 
 
 const INPUT_SAMPLE_RATE = 24_000
@@ -316,7 +316,7 @@ async function createPlayer(): Promise<StreamPlayer> {
     // (documentガードはテスト環境=node向け。実rendererでは常にbaseURIを使う)
     const base = typeof document === 'undefined' ? 'file:///' : document.baseURI
     await context.audioWorklet.addModule(new URL('worklets/pcm-stream-player.js', base).href)
-    const sink = await findBlackhole16()
+    const sink = await findVirtualMic()
     let routedToMeeting = false
     if (sink) {
       try {
@@ -414,7 +414,7 @@ async function createPlayer(): Promise<StreamPlayer> {
       // プレイヤー存命中は解決を再試行して途中から経路を確立する(成功時にミュート解除)
       const retrySink = async (attempt: number): Promise<void> => {
         if (current.closed || current.routedToMeeting || attempt > 10) return
-        const late = await findBlackhole16()
+        const late = await findVirtualMic()
         if (current.closed || current.routedToMeeting) return
         if (late) {
           try {

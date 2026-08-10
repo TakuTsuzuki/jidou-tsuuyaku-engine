@@ -1,3 +1,5 @@
+import { isVirtualMicName } from '@shared/virtualMic'
+
 /**
  * オーディオキャプチャ(docs/ARCHITECTURE.md §1 / DESIGN-SENDSIDE-V8.md)。
  * - 自分のマイク音声のキャプチャ(会議音声はmainのシステム出力タップが担当, R15)
@@ -9,7 +11,7 @@
 export interface AudioInputInfo {
   deviceId: string
   label: string
-  isBlackhole: boolean
+  isVirtualMic: boolean
 }
 
 export async function listAudioInputs(): Promise<AudioInputInfo[]> {
@@ -22,7 +24,7 @@ export async function listAudioInputs(): Promise<AudioInputInfo[]> {
     .map((d) => ({
       deviceId: d.deviceId,
       label: d.label || d.deviceId,
-      isBlackhole: /blackhole/i.test(d.label)
+      isVirtualMic: isVirtualMicName(d.label)
     }))
 }
 

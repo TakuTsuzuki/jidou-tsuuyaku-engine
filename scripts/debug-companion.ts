@@ -18,12 +18,14 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { GapDetector, diagnoseOutputGap, GAP_CAUSE_LABEL } from '../src/shared/signalGap'
+import { resolveScriptVirtualMic } from './lib/virtualMic'
 
 const projectRoot = join(__dirname, '..')
 const monitorSrc = join(projectRoot, 'scripts/audio-monitor.swift')
 const monitorBin = join(projectRoot, 'vendor/bin/audio-monitor')
 const logDir = join(homedir(), 'Library/Application Support/自動通訳くん/debug')
 const logPath = join(logDir, `companion-${new Date().toISOString().replace(/[:.]/g, '-')}.log`)
+const virtualMic = resolveScriptVirtualMic(projectRoot)
 
 const startAt = Date.now()
 const rel = (t: number): string => `+${((t - startAt) / 1000).toFixed(1)}s`
@@ -123,10 +125,10 @@ async function main(): Promise<void> {
   ensureMonitorBuilt()
   out('=== 随伴デバッグアプリ: 発話中の「穴」をホップ別に自動診断します(Ctrl-Cで終了) ===')
   out(`ログ: ${logPath}`)
-  watch('BlackHole 16ch', 'BH16', true)
+  watch(virtualMic, 'BH16', true)
 
   // 実マイク名: 引数 > 本体/state > 監視なし
-  let micName = process.argv[2]
+  let micName: string | undefined = process.argv[2]
   if (!micName) {
     try {
       const res = await fetch('http://127.0.0.1:8299/state', { signal: AbortSignal.timeout(1000) })
