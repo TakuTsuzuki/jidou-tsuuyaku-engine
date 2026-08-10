@@ -1,4 +1,5 @@
 import type { Llm } from '../llm'
+import type { ProcessingMode } from '@shared/types'
 import { stripThinkStream } from '../llm'
 import { config } from '../../config'
 import { LocalWhisperStt } from '../stt/localWhisper'
@@ -6,6 +7,7 @@ import type { SttProvider } from '../stt/SttProvider'
 import type { StreamingTtsProvider } from '../tts/StreamingTtsProvider'
 import { CartesiaStreamTts } from '../tts/cartesia'
 import { OpenAiStreamTts } from '../tts/openaiStream'
+import { SayStreamTts } from '../tts/sayStream'
 import { RealtimeLaneAdapter } from './RealtimeLaneAdapter'
 import { SimulSession } from './SimulSession'
 import type { TranslateFn } from './IncrementalTranslator'
@@ -30,16 +32,22 @@ export type {
  */
 export function resolveLiveEngine(
   pref: 'auto' | 'simul' | 'realtime',
-  avail: { hasOpenAiKey: boolean; hasLlm: boolean }
+  avail: { hasOpenAiKey: boolean; hasLlm: boolean; localMode: boolean }
 ): LiveEngineKind {
+  if (avail.localMode) {
+    if (pref !== 'simul') console.log('[live] localモードのためsimulエンジンを使用します')
+    return 'simul'
+  }
   if (pref !== 'auto') return pref
   return avail.hasOpenAiKey ? 'realtime' : 'simul'
 }
 
 /** simul用TTSの解決: cartesia(キーあり)>openai。失敗時の縮退は上位 */
 export function createStreamingTts(
-  pref: 'auto' | 'cartesia' | 'openai' = config.speak.simul.tts.provider
+  pref: 'auto' | 'cartesia' | 'openai' = config.speak.simul.tts.provider,
+  mode: ProcessingMode = 'cloud'
 ): StreamingTtsProvider {
+  if (mode === 'local') return new SayStreamTts()
   if (pref === 'cartesia' || (pref === 'auto' && process.env.CARTESIA_API_KEY)) {
     return new CartesiaStreamTts()
   }
@@ -76,13 +84,16 @@ export interface LiveInterpreterDeps {
   stt?: SttProvider
   /** テスト差替用。省略時はconfig.speak.simul.tts.providerで解決 */
   tts?: StreamingTtsProvider
+  /** S20: local時にsayStreamを選ぶ。 */
+  processingMode?: ProcessingMode
 }
 
 /**
  * S16: liveエンジンのファクトリ(speak.tsの唯一の入口)。
  *
  * 使用例(統合側):
- *   const kind = resolveLiveEngine(config.speak.liveEngine, { hasOpenAiKey, hasLlm: !!llm })
+ *   const kind = resolveLiveEngine(config.speak.liveEngine,
+ *     { hasOpenAiKey, hasLlm: !!llm, localMode })
  *   const session = createLiveInterpreter(kind, { openAiApiKey, llm },
  *     { targetLang, context }, { onEvent: (ev) => ... })
  */
@@ -100,7 +111,7 @@ export function createLiveInterpreter(
 
   if (!deps.llm) throw new Error('simulエンジンには翻訳LLMが必要です(OpenAIまたはOllama)')
   const simul = config.speak.simul
-  const tts = deps.tts ?? createStreamingTts()
+  const tts = deps.tts ?? createStreamingTts(config.speak.simul.tts.provider, deps.processingMode)
   return new SimulSession(
     {
       stt:
@@ -108,8 +119,9 @@ export function createLiveInterpreter(
         new LocalWhisperStt({ ...config.localWhisper, ...simul.stt }),
       translate: llmTranslateFn(deps.llm),
       tts,
-      // config.speak.simul.tts.voiceはOpenAI voice名。CartesiaはvoiceId(config.cartesia.voiceId)を使う
-      ttsVoice: tts.name === 'cartesia' ? undefined : (opts.voice ?? simul.tts.voice)
+      // configのvoiceはOpenAI用。Cartesia/sayは各実装の言語別voiceを使う。
+      ttsVoice:
+        tts.name === 'openai-stream' ? (opts.voice ?? simul.tts.voice) : undefined
     },
     { commit: simul.commit, translate: simul.translate, tts: simul.tts },
     opts,

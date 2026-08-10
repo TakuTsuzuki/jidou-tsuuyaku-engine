@@ -1,6 +1,6 @@
 import type { BrowserWindow } from 'electron'
 import { IPC } from '@shared/ipc'
-import type { Lang, SpeakState } from '@shared/types'
+import type { Lang, ProcessingMode, SpeakState } from '@shared/types'
 import type { SpeakPhase } from '@shared/speakMachine'
 import { config } from '../config'
 import { RealtimeTranslateSession } from '../pipeline/translate/realtimeSpeech'
@@ -62,6 +62,7 @@ export class LiveInterpreter {
   /** S16: エンジン選択。realtime=既存経路(rtスロット) / simul=自前パイプライン */
   private engine: LiveEngineKind = 'realtime'
   private llm: Llm | null = null
+  private processingMode: ProcessingMode = 'cloud'
   private simul: LiveInterpreterSession | null = null
   private readonly voiceAgent: VoiceAgent
   private readonly transcriptAgent: TranscriptAgent
@@ -80,10 +81,16 @@ export class LiveInterpreter {
   }
 
   /** startLive冒頭のレーン状態リセット(旧startLiveのフィールド初期化群と同順) */
-  prepare(deviceName: string, engine: LiveEngineKind = 'realtime', llm: Llm | null = null): void {
+  prepare(
+    deviceName: string,
+    engine: LiveEngineKind = 'realtime',
+    llm: Llm | null = null,
+    processingMode: ProcessingMode = 'cloud'
+  ): void {
     this.deviceName = deviceName
     this.engine = engine
     this.llm = llm
+    this.processingMode = processingMode
     this.clearReconnect()
     this.failures = 0
     this.spokenTail = ''
@@ -143,7 +150,7 @@ export class LiveInterpreter {
     let session: LiveInterpreterSession
     session = createLiveInterpreter(
       'simul',
-      { llm: this.llm },
+      { llm: this.llm, processingMode: this.processingMode },
       // S8-15改: 声の設定項目は廃止(realtimeはAPI制約で声固定不可、simulはconfig既定voice)
       { targetLang: this.deps.targetLang(), context: this.lastContext },
       {

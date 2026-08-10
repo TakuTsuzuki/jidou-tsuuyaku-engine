@@ -14,7 +14,7 @@ import {
 import { LocalWhisperStt } from '../pipeline/stt/localWhisper'
 import type { SttSession } from '../pipeline/stt/SttProvider'
 import { LlmTranslator } from '../pipeline/translate/openai'
-import { getLlm } from '../pipeline/llm'
+import { getLlm, getProcessingMode } from '../pipeline/llm'
 import { createTts } from '../pipeline/tts'
 import type { TtsProvider } from '../pipeline/tts/TtsProvider'
 import type { ContextStore } from '../pipeline/context/ContextStore'
@@ -360,7 +360,7 @@ export class ConsecutiveInterpreter {
     }
     this.deps.setState({ phase: 'speaking', text })
     try {
-      this.tts = createTts()
+      this.tts = createTts(getProcessingMode())
       const wav = await this.tts.synthesize(text, { lang: this.deps.targetLang() })
       if (this.deps.phaseNow() !== 'speaking') return // barge-in等で破棄済み
       if (wav.length === 0) {

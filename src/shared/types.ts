@@ -3,6 +3,9 @@ export type Lang = 'ja' | 'en' | 'zh'
 /** 聞き取り言語の指定('auto'は自動判定) */
 export type ListenLang = Lang | 'auto'
 
+/** S20: 翻訳・議事録・通訳音声の処理先。 */
+export type ProcessingMode = 'cloud' | 'local'
+
 export const LANG_LABEL: Record<ListenLang, string> = {
   ja: '日本語',
   en: 'English',
@@ -69,6 +72,8 @@ export interface MeetingBrief {
 /** GUI設定(userData/settings.jsonに保存。APIキー含めすべてGUIで完結) */
 export interface UserSettings {
   openaiApiKey: string
+  /** S20: cloud=OpenAI優先、local=端末内のllama.cpp/sayで完結 */
+  processingMode: ProcessingMode
   /** 録音操作の登録キー(要 入力監視権限)。⌥Spaceトグルは常に併用可 */
   pttKey: PttKey
   /** 会議言語・自分の言語(前回選択を記憶) */
@@ -84,6 +89,7 @@ export interface UserSettings {
 
 export const DEFAULT_SETTINGS: UserSettings = {
   openaiApiKey: '',
+  processingMode: 'cloud',
   pttKey: 'fn',
   meetingLang: 'auto',
   myLang: 'ja',

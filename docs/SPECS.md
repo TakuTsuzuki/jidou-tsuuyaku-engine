@@ -248,6 +248,16 @@ EpiAgent `TranslationRouter` / `StreamingResampler` の音声送信経路を忠�
 | S19-3 | **時刻の統一**: 表示時刻をListen開始からの壁時計経過へ統一。相手whisperの音声クロックは各STTセッションの最初のイベント受信時に壁時計へアンカーして換算(表示順逆転の解消)。me側はS17-9の壁時計を継続 | `listenThread.test.ts`+実機 |
 | S19-4 | **書き込み一元化**: onSttEvent(final)とaddSpeakTranscriptはアービタの採否を経てのみstore/IPCへ書く。dropされた候補のpartialはTRANSCRIPT_REMOVEで消す。音声経路には触れない | `listenThread.test.ts`+`test:e2e` |
 
+## S20. ローカル完結モード P1
+
+| ID | 仕様 | 検証 |
+|---|---|---|
+| S20-1 | **処理モード設定**: `UserSettings.processingMode: 'cloud' \| 'local'`(既定`cloud`)。設定UIの2択トグルは即時保存する。プロバイダへの実効反映はSpeakがidleかつlive停止中だけとし、通訳セッション中の変更は現在セッションを維持してidle復帰後(次セッション用)に反映する。Electron外では`JIDO_PROCESSING_MODE=local`が同じLLM選択経路を通る | `localStack.test.ts`+設定UI/typecheck |
+| S20-2 | **プロバイダ選択マトリクス**: cloudは従来どおり、実効性を検証したOpenAIキー→Ollama→null。localはキー有無に関係なくllama-server固定で、`http://127.0.0.1:<config.localLlm.port>/v1`、fast/qualityとも`config.localLlm.model`、`local: true`を使う。起動失敗時はnullとしcloud/Ollamaへフォールバックしない | `localStack.test.ts`(4象限)+`npm run test:listen:local` |
+| S20-3 | **llama-serverライフサイクル**: local実効時だけ起動する。`/health` 200の既存serverは再利用し、死んでいればconfigのbinary/model/port/ctx/parallel/threadsでspawnしてreadyを待つ。翻訳と議事録の並行処理は`--parallel`スロットで吸収する。cloud切替・`will-quit`でこのアプリがspawnしたserverを停止する | `npm run test:listen:local`+実機 |
+| S20-4 | **live通訳のlocal強制**: localモードの`resolveLiveEngine`はprefが`auto`/`realtime`でも常に`simul`を返して理由を1行ログ出力する。simulのStreamingTtsもlocal時はP1ローカル実装`SayStreamTts`を選ぶ | `localStack.test.ts`+`npm run test:listen:local` |
+| S20-5 | **TTS選択**: localモードの`createTts(mode)`は`SayTts`、simulは`SayStreamTts`を使う。sayStreamは共通の文分割純関数を使い、チャンクごとにWAVヘッダを除去した24kHz PCM16 monoを流す。P2でKokoro優先+sayフォールバックへ選択関数内で差し替え可能にする | `localStack.test.ts`(ja/en/zh・flush)+`npm run test:listen:local` |
+
 ## 廃止機能
 
 Copilot機能はユーザー判断で2026-08-08に全面削除(未使用のため)。

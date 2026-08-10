@@ -1,5 +1,11 @@
 import { useEffect, useState } from 'react'
-import type { InkdownStatus, PttKey, SafeSettings, SettingsPatch } from '@shared/types'
+import type {
+  InkdownStatus,
+  ProcessingMode,
+  PttKey,
+  SafeSettings,
+  SettingsPatch
+} from '@shared/types'
 import { PTT_KEY_LABEL } from '@shared/types'
 import { formatGlossary, parseGlossary } from '@shared/brief'
 
@@ -47,6 +53,17 @@ export function SettingsModal({
     set('meetingBrief', { ...s.meetingBrief, [field]: value })
   }
 
+  const setMode = async (processingMode: ProcessingMode): Promise<void> => {
+    setS((prev) => (prev ? { ...prev, processingMode } : prev))
+    setSaved(false)
+    const result = await window.cockpit?.saveSettings({ processingMode })
+    if (result) {
+      setS(result)
+      onSaved?.(result)
+      setSaved(true)
+    }
+  }
+
   const save = async (): Promise<void> => {
     const keyPatch: SettingsPatch = {}
     if (openaiKeyDraft.trim()) keyPatch.openaiApiKey = openaiKeyDraft.trim()
@@ -66,6 +83,39 @@ export function SettingsModal({
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <h3>設定</h3>
+
+        <h4>処理モード</h4>
+        <div className="settings-row">
+          <span>
+            翻訳・議事録・通訳音声
+            <small>通訳中の変更は現在のセッションを保ち、次のセッションから反映します</small>
+          </span>
+          <span className="mode-toggle">
+            <label>
+              <input
+                type="radio"
+                name="processing-mode"
+                checked={s.processingMode === 'cloud'}
+                onChange={() => void setMode('cloud')}
+              />
+              クラウド(高品質・要APIキー)
+            </label>
+            <label>
+              <input
+                type="radio"
+                name="processing-mode"
+                checked={s.processingMode === 'local'}
+                onChange={() => void setMode('local')}
+              />
+              ローカル(オフライン・無料・端末内完結)
+            </label>
+          </span>
+        </div>
+        {s.processingMode === 'local' && (
+          <p className="settings-note">
+            品質・速度は一段落ちます。モデル(約2.4GB)の事前取得が必要です(npm run setup:llama)
+          </p>
+        )}
 
         <h4>APIキー</h4>
         <label className="settings-row">

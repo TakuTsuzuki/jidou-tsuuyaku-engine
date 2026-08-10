@@ -26,6 +26,10 @@
         "to": "vendor/whisper.cpp/build/bin"
       },
       {
+        "from": "vendor/llama.cpp/build/bin",
+        "to": "vendor/llama.cpp/build/bin"
+      },
+      {
         "from": "data/models",
         "to": "data/models"
       },
@@ -47,7 +51,9 @@
     "test:e2e:seq": "tsx scripts/e2e/consecutive.ts",
     "test:e2e:soak": "tsx scripts/e2e/soak.ts",
     "setup:models": "bash scripts/download-models.sh",
+    "setup:llama": "bash scripts/setup-llama.sh",
     "test:listen": "tsx scripts/test-listen-local.ts",
+    "test:listen:local": "tsx scripts/test-local-stack.ts",
     "test:tap": "tsx scripts/test-tap.ts",
     "test:translate": "tsx scripts/test-translate-local.ts",
     "calibrate:diarize": "tsx scripts/calibrate-diarize.ts",

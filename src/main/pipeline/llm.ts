@@ -1,5 +1,7 @@
 import OpenAI from 'openai'
+import type { ProcessingMode } from '@shared/types'
 import { config } from '../config'
+import { ensureLlamaServer } from './llamaServer'
 
 /**
  * LLMの自動選択(S2-3): OpenAIキー > ローカルOllama > 無効。
@@ -11,32 +13,87 @@ export interface Llm {
   qualityModel: string // 議事録・プロファイル蒸留(品質優先)
   label: string // UI表示名
   local: boolean // ローカル(Ollama)か
+  /** warmUp等がローカル実装を区別するための任意メタデータ。 */
+  provider?: 'openai' | 'ollama' | 'llama'
 }
 
 let cached: Llm | null | undefined
+let detectGeneration = 0
+const warmedLlamaModels = new Set<string>()
+let processingMode: ProcessingMode =
+  process.env.JIDO_PROCESSING_MODE === 'local' ? 'local' : 'cloud'
+
+export type LlmPlan = 'openai' | 'ollama-probe' | 'llama-local'
+
+/** S20-2: ネットワークやSDKに依存しないプロバイダ選択の第一分岐。 */
+export function selectLlmPlan(mode: ProcessingMode, hasOpenAiKey: boolean): LlmPlan {
+  if (mode === 'local') return 'llama-local'
+  return hasOpenAiKey ? 'openai' : 'ollama-probe'
+}
+
+/** S20-1: idle境界でmainから実効処理モードを切り替える。 */
+export function setProcessingMode(mode: ProcessingMode): void {
+  if (processingMode === mode) return
+  processingMode = mode
+  cached = undefined
+  detectGeneration += 1
+}
+
+export function getProcessingMode(): ProcessingMode {
+  return processingMode
+}
 
 export async function getLlm(force = false): Promise<Llm | null> {
   if (!force && cached !== undefined) return cached
-  cached = await detect()
-  return cached
+  const generation = ++detectGeneration
+  const detected = await detect()
+  if (generation === detectGeneration) cached = detected
+  return detected
 }
 
 /** OpenAIキーが使えなかった理由(refreshProvidersがUIメッセージに使う)。null=問題なし */
 let openAiUnavailable: string | null = null
+let localLlmUnavailable: string | null = null
 
 export function openAiUnavailableReason(): string | null {
   return openAiUnavailable
 }
 
+export function localLlmUnavailableReason(): string | null {
+  return localLlmUnavailable
+}
+
 async function detect(): Promise<Llm | null> {
   openAiUnavailable = null
+  localLlmUnavailable = null
+  const plan = selectLlmPlan(processingMode, !!process.env.OPENAI_API_KEY)
+  if (plan === 'llama-local') {
+    try {
+      await ensureLlamaServer()
+      return {
+        client: new OpenAI({
+          apiKey: 'llama-local',
+          baseURL: `http://127.0.0.1:${config.localLlm.port}/v1`
+        }),
+        fastModel: config.localLlm.model,
+        qualityModel: config.localLlm.model,
+        label: config.localLlm.label,
+        local: true,
+        provider: 'llama'
+      }
+    } catch (err) {
+      localLlmUnavailable = (err as Error).message.slice(0, 240)
+      return null
+    }
+  }
   if (process.env.OPENAI_API_KEY) {
     const openai: Llm = {
       client: new OpenAI({ apiKey: process.env.OPENAI_API_KEY }),
       fastModel: config.listen.translator.model,
       qualityModel: config.llm.qualityModel,
       label: 'OpenAI',
-      local: false
+      local: false,
+      provider: 'openai'
     }
     // S2-6: キーの実効性を小さな実呼び出しで検証。無効キー・クレジット切れ等は
     // キーがあってもOllamaへフォールバックする(実地で翻訳全滅事故になったため)。
@@ -80,7 +137,8 @@ async function detect(): Promise<Llm | null> {
       fastModel: fast,
       qualityModel: quality,
       label: `ローカル ${fast}${fast !== quality ? ` / ${quality}` : ''}`,
-      local: true
+      local: true,
+      provider: 'ollama'
     }
   } catch {
     return null
@@ -98,6 +156,13 @@ export function warmUp(llm: Llm): void {
     void llm.client.chat.completions
       .create({ model, messages: [{ role: 'user', content: 'hi' }], max_tokens: 1 })
       .catch(() => {})
+  // llama-serverはfast/qualityが同一。初回の軽い1トークン呼び出しだけでよい。
+  if (llm.provider === 'llama') {
+    if (warmedLlamaModels.has(llm.fastModel)) return
+    warmedLlamaModels.add(llm.fastModel)
+    warm(llm.fastModel)
+    return
+  }
   warm(llm.fastModel)
   if (llm.qualityModel !== llm.fastModel) {
     setTimeout(() => warm(llm.qualityModel), 90_000)

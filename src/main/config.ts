@@ -60,6 +60,19 @@ export const config = {
       noiseFloorAlpha: 0.05
     }
   },
+  /** S20: ローカル完結モードのLLM(llama.cpp llama-server, OpenAI互換API) */
+  localLlm: {
+    serverBin: join(projectRoot, 'vendor/llama.cpp/build/bin/llama-server'),
+    modelPath: join(projectRoot, 'data/models/qwen3-4b-instruct-2507-q4_k_m.gguf'),
+    /** OpenAI互換APIのmodel名(llama-serverは任意文字列を受けるがUI表示にも使う) */
+    model: 'qwen3-4b-instruct-2507',
+    label: 'ローカル Qwen3-4B (llama.cpp, Metal)',
+    port: 8180,
+    ctxSize: 8192,
+    parallel: 4,
+    threads: 8,
+    startupTimeoutMs: 90_000
+  },
   diarize: {
     enabled: true,
     modelPath: join(projectRoot, 'data/models/speaker/eres2netv2_zh.onnx'),

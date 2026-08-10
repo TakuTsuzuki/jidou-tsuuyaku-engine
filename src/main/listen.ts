@@ -42,7 +42,13 @@ import { ChannelIngest, type IngestCounters } from './audio/ingest'
 import { createListenStt } from './pipeline/stt'
 import type { SttEvent, SttSession } from './pipeline/stt/SttProvider'
 import { LlmTranslator } from './pipeline/translate/openai'
-import { getLlm, openAiUnavailableReason, warmUp } from './pipeline/llm'
+import {
+  getLlm,
+  getProcessingMode,
+  localLlmUnavailableReason,
+  openAiUnavailableReason,
+  warmUp
+} from './pipeline/llm'
 import type { Llm } from './pipeline/llm'
 import { ContextStore } from './pipeline/context/ContextStore'
 import { distillProfile } from './pipeline/profile/distill'
@@ -67,6 +73,7 @@ export class ListenPipeline {
   private mySession: SttSession | null = null // 自分の実マイク常時書き起こし(S7-1)
   private store = new ContextStore()
   private llm: Llm | null = null
+  private providerRefreshGeneration = 0
   private translator: LlmTranslator | null = null
   private liveMinutes: LiveMinutesGenerator | null = null
   private liveTimer: ReturnType<typeof setTimeout> | null = null
@@ -111,7 +118,9 @@ export class ListenPipeline {
    * GUI設定の保存時にも呼ばれる
    */
   async refreshProviders(): Promise<void> {
+    const generation = ++this.providerRefreshGeneration
     const llm = await getLlm(true)
+    if (generation !== this.providerRefreshGeneration) return
     this.llm = llm
     if (llm) warmUp(llm) // ローカルモデルの事前ロード(非同期)
     this.translator = llm ? new LlmTranslator(llm) : null
@@ -126,6 +135,8 @@ export class ListenPipeline {
       }
     }
     const openAiIssue = openAiUnavailableReason()
+    const localIssue = localLlmUnavailableReason()
+    const localMode = getProcessingMode() === 'local'
     this.sendStatus({
       translatorReady: !!llm,
       llmEngine: llm?.label,
@@ -133,7 +144,9 @@ export class ListenPipeline {
         ? openAiIssue
           ? `OpenAIが利用できないためローカルLLMで続行中: ${openAiIssue}`
           : undefined
-        : 'LLM未検出: 翻訳/議事録は無効です。⚙でOpenAIキーを設定するか、Ollamaを起動してください'
+        : localMode
+          ? `ローカルLLMを起動できません: ${localIssue ?? 'npm run setup:llama を確認してください'}`
+          : 'LLM未検出: 翻訳/議事録は無効です。⚙でOpenAIキーを設定するか、Ollamaを起動してください'
     })
   }
 

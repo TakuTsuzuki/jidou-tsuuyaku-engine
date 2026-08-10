@@ -12,7 +12,7 @@ import { join } from 'node:path'
 import { appendFile, mkdirSync } from 'node:fs'
 import 'dotenv/config'
 import { IPC } from '@shared/ipc'
-import type { ListenOptions, SettingsPatch, UserSettings } from '@shared/types'
+import type { ListenOptions, ProcessingMode, SettingsPatch, UserSettings } from '@shared/types'
 import { config } from './config'
 import { startDebugServer } from './debugServer'
 import { startPttListener } from './hotkeys'
@@ -26,6 +26,8 @@ import { meetingStamp } from '@shared/stamp'
 import { applyGainInt16, downsample48to16, downsample48to24, STT_LANE_GAIN, toArrayBuffer } from '@shared/pcm'
 import { ListenPipeline } from './listen'
 import { stopWhisperServer } from './pipeline/stt/localWhisper'
+import { setProcessingMode } from './pipeline/llm'
+import { stopLlamaServer } from './pipeline/llamaServer'
 import { applyToEnv, loadSettings, saveSettings, toSafeSettings } from './settings'
 import { SpeakController } from './speak'
 
@@ -35,6 +37,23 @@ let speak: SpeakController
 let stopFn: (() => void) | null = null
 let tap: SystemTapHandle | null = null
 let recorder: MeetingRecorder | null = null
+let pendingProcessingMode: ProcessingMode | null = null
+
+/** S20-1/S20-3: 実効モードの変更はSpeak idle境界だけで行う。 */
+function applyProcessingMode(mode: ProcessingMode): void {
+  setProcessingMode(mode)
+  if (mode === 'cloud') stopLlamaServer()
+  void listen.refreshProviders().catch((err) => {
+    listen.announceMessage(`処理モードの切替に失敗: ${(err as Error).message}`)
+  })
+}
+
+function applyPendingProcessingMode(): void {
+  const mode = pendingProcessingMode
+  if (!mode || !speak || speak.phaseNow() !== 'idle') return
+  pendingProcessingMode = null
+  applyProcessingMode(mode)
+}
 
 /**
  * S7-12: マイク権限の確認と要求(macOS TCC)。
@@ -118,6 +137,7 @@ app.whenReady().then(() => {
 
   const settings = loadSettings()
   applyToEnv(settings) // GUI設定 > .env
+  setProcessingMode(settings.processingMode)
 
   // S6-11: 前回クラッシュでaudio-state.jsonが残っていたら既定入力を実マイクへ復元
   void recoverAudioRouteAtStartup()
@@ -132,7 +152,10 @@ app.whenReady().then(() => {
     (): ListenOptions => listen.getLangs(),
     listen.getStore(),
     // S4-2/S7-4: フェーズをListenへ連動(相手ch停止はTTS発話中のみ、meチャンネルの取込判定)
-    (phase) => listen.setSpeakPhase(phase),
+    (phase) => {
+      listen.setSpeakPhase(phase)
+      if (phase === 'idle') applyPendingProcessingMode()
+    },
     // 自分のAI発話も発言ログ・議事録へ記録
     (source, spoken) => listen.addSpeakSegment(source, spoken),
     (message) => listen.announceMessage(message),
@@ -325,7 +348,21 @@ app.whenReady().then(() => {
     saveSettings(next)
     // 副作用は変更キーに応じて選択する。言語変更のたびにLLM再検出やfn-listenerの
     // kill→respawnを走らせない(レイテンシ最優先+PTT監視の瞬断防止)
-    if (patch.openaiApiKey !== undefined) {
+    let providersRefreshed = false
+    if (
+      patch.processingMode !== undefined &&
+      patch.processingMode !== prev.processingMode
+    ) {
+      if (speak.phaseNow() === 'idle') {
+        pendingProcessingMode = null
+        applyProcessingMode(next.processingMode)
+        providersRefreshed = true
+      } else {
+        // 保存は済ませ、現在セッションのproviderは固定。idle復帰時に次セッション用へ反映する。
+        pendingProcessingMode = next.processingMode
+      }
+    }
+    if (patch.openaiApiKey !== undefined && !providersRefreshed) {
       await listen.refreshProviders() // LLM再検出(OpenAI/ローカル)
     }
     if (patch.pttKey !== undefined && patch.pttKey !== prev.pttKey) setupHotkeys(next)
@@ -368,6 +405,7 @@ app.on('will-quit', (e) => {
   tap?.stop()
   void recorder?.stop()
   stopWhisperServer()
+  stopLlamaServer()
   speak?.stopLive()
   // 通訳モード中に終了しても既定入力を実マイクへ必ず復元する(S6-8 v4: ルートマネージャ経由)
   e.preventDefault()

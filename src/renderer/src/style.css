@@ -358,6 +358,9 @@ body {
 }
 .settings-row span { font-size: 13px; }
 .settings-row small { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
+.mode-toggle { display: grid; gap: 7px; }
+.mode-toggle label { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.settings-note { margin: -4px 0 10px; color: var(--muted); font-size: 11px; }
 .settings-row input[type='password'],
 .settings-row select {
   background: var(--bg);
