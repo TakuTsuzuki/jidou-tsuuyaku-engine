@@ -125,8 +125,10 @@ export function HeaderBar({
       {/* 状態表示(右寄せ) */}
       <span className="status">
         {/* S26-8: 状態表示は入口(クリックで設定のAPIキー節へ) */}
-        {/* S29-1: モデル名でなく「選ぶ理由」を出す(判定は実プロバイダ=llmLocal) */}
-        {status && (status.llmLocal !== undefined || status.translatorReady) && (
+        {/* S29-1: モデル名でなく「選ぶ理由」を出す(判定は実プロバイダ=llmLocal)。
+            llmLocal不明かつtranslatorReady=trueは版ズレ・切替中の過渡状態なので
+            「未設定」と断定せず非表示(誤った警告・誤ったセキュア表示の両方を防ぐ) */}
+        {status && (status.llmLocal !== undefined || !status.translatorReady) && (
           <button
             className={`badge badge-link ${status.llmLocal === false ? 'cloud' : 'ok'}`}
             title={`${LLM_TIER_LABEL[llmTier(status.llmLocal)].note}。クリックで処理モード設定へ`}
