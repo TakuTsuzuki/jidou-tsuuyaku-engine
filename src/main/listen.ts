@@ -618,6 +618,11 @@ export class ListenPipeline {
       this.langs.myLang,
       this.langs.meetingLang
     )
+    if (process.env.JIDO_E2E === '1' && e.isFinal) {
+      console.log(
+        `[dbg] stt final track=${speaker ?? 'remote'} gate=${gate} lang=${e.lang} text="${e.text.slice(0, 80)}"`
+      )
+    }
     if (gate === 'drop') {
       if (e.isFinal) sendToWindow(this.win(), IPC.M2R.TRANSCRIPT_REMOVE, { id })
       return
@@ -660,6 +665,9 @@ export class ListenPipeline {
       track === 'remote'
         ? this.arbiter.judgeRemote(incoming.text, eventWallMs)
         : this.arbiter.judgeMe(incoming.text, eventWallMs)
+    if (process.env.JIDO_E2E === '1') {
+      console.log(`[dbg] arbiter track=${track} verdict=${verdict} id=${id}`)
+    }
     if (verdict !== 'accept') {
       sendToWindow(this.win(), IPC.M2R.TRANSCRIPT_REMOVE, { id })
       return

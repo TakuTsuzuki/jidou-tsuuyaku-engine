@@ -1,4 +1,5 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
+import { createWriteStream, type WriteStream } from 'node:fs'
 import { promisify } from 'node:util'
 
 const execFileAsync = promisify(execFile)
@@ -7,6 +8,10 @@ export const E2E_BASE_URL = 'http://127.0.0.1:8299'
 
 export class DevApp {
   private log = ''
+  /** JIDO_E2E_DEVLOG=path でdevアプリ全ログをファイルへ保存(失敗調査用) */
+  private readonly logFile: WriteStream | null = process.env.JIDO_E2E_DEVLOG
+    ? createWriteStream(process.env.JIDO_E2E_DEVLOG, { flags: 'a' })
+    : null
 
   constructor(private readonly child: ChildProcess) {
     child.stdout?.on('data', (chunk: Buffer | string) => this.collectLog(chunk))
@@ -52,29 +57,30 @@ export class DevApp {
     }).catch(() => undefined)
 
     // electron-vite配下だけを終了する。共有whisper-serverは次のA/B runでも再利用する。
+    // 子孫探索はpgrepで行う。/bin/psはsetuid rootのためseatbelt配下(test:e2e:local:offline)で
+    // exec自体がEPERMになり、旧実装は掃除を丸ごとスキップしてElectronを孤児化させていた
+    // (実地: offline実行後に8299をElectronが塞ぎ続け、後続runがpreflightで全滅)
     try {
-      const { stdout } = await execFileAsync('/bin/ps', ['-axo', 'pid=,ppid=,command='])
-      const rows = stdout
-        .split('\n')
-        .map((line) => line.trim().match(/^(\d+)\s+(\d+)\s+(.+)$/))
-        .filter((match): match is RegExpMatchArray => !!match)
-        .map((match) => ({ pid: Number(match[1]), ppid: Number(match[2]), command: match[3] }))
-      const descendants = new Set<number>([this.child.pid])
-      let changed = true
-      while (changed) {
-        changed = false
-        for (const row of rows) {
-          if (descendants.has(row.ppid) && !descendants.has(row.pid)) {
-            descendants.add(row.pid)
-            changed = true
-          }
+      const targets: Array<{ pid: number; name: string }> = []
+      const queue: number[] = [this.child.pid]
+      const seen = new Set<number>(queue)
+      while (queue.length > 0) {
+        const parent = queue.shift()!
+        const stdout = await execFileAsync('/usr/bin/pgrep', ['-lP', String(parent)])
+          .then((r) => r.stdout)
+          .catch(() => '') // 子なしはexit 1
+        for (const line of stdout.split('\n')) {
+          const match = line.trim().match(/^(\d+)\s+(.*)$/)
+          if (!match) continue
+          const pid = Number(match[1])
+          if (seen.has(pid)) continue
+          seen.add(pid)
+          queue.push(pid)
+          targets.push({ pid, name: match[2] })
         }
       }
-      const targets = rows
-        .filter((row) => row.pid !== this.child.pid && descendants.has(row.pid))
-        .filter((row) => !row.command.includes('whisper-server'))
-        .reverse()
-      for (const target of targets) {
+      for (const target of targets.reverse()) {
+        if (target.name.includes('whisper-server')) continue
         try {
           process.kill(target.pid, 'SIGKILL')
         } catch {
@@ -82,7 +88,7 @@ export class DevApp {
         }
       }
     } catch {
-      // psが使えない場合もnpm親プロセスの終了は試みる
+      // pgrepが使えない場合もnpm親プロセスの終了は試みる
     }
 
     this.child.kill('SIGTERM')
@@ -95,6 +101,7 @@ export class DevApp {
 
   private collectLog(chunk: Buffer | string): void {
     this.log += chunk.toString()
+    this.logFile?.write(chunk.toString())
     if (this.log.length > 100_000) this.log = this.log.slice(-100_000)
   }
 }

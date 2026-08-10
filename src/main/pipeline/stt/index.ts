@@ -21,11 +21,17 @@ class AutoSelectStt implements SttProvider {
       language: opts.language,
       appleSupported: await probeAppleSupport(config.appleStt, opts.language)
     })
+    if (process.env.JIDO_E2E === '1') {
+      console.log(`[dbg] stt engine=${engine} lang=${opts.language} channel=${opts.channel ?? 'remote'}`)
+    }
     if (engine === 'appleSpeech') {
       try {
         return await this.apple.start(opts)
-      } catch {
+      } catch (err) {
         // S21-5: Apple経路失敗はwhisper縮退(フェイルオープン。Listen継続が最優先)
+        if (process.env.JIDO_E2E === '1') {
+          console.log(`[dbg] stt apple start failed -> whisper: ${(err as Error).message}`)
+        }
         return this.whisper.start(opts)
       }
     }

@@ -28,12 +28,16 @@ export async function inferWav(
     return fetch(`http://127.0.0.1:${port}/inference`, { method: 'POST', body: form })
   }
 
+  const startedAt = Date.now()
   let res: Response
   try {
     res = await post()
   } catch {
     await ensureServer(cfg, channel)
     res = await post()
+  }
+  if (process.env.JIDO_E2E === '1') {
+    console.log(`[dbg] whisper ${channel}:${port} ${Date.now() - startedAt}ms bytes=${wav.byteLength}`)
   }
   if (!res.ok) throw new Error(`whisper-server ${res.status}: ${await res.text()}`)
   const json = (await res.json()) as { text?: string; language?: string }

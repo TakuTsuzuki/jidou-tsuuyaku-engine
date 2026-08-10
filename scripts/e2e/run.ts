@@ -21,6 +21,12 @@ const jaFixturePattern = /予算|レビュー/
 // 「新ID」判定が構造的に成立しないため)
 const ja2FixturePattern = /契約|条件/
 const en2FixturePattern = /contract|terms|confirm/i
+/**
+ * V11 speaking中(S4-2v3)専用の第3文言。V1/V5と同じenPcm(budget/Friday)を使うと、
+ * 直前のV8 liveでAIが発話したjaPcmの英訳と語彙が重なり(実測containment 5/9=0.556)、
+ * S19-1のAI送出窓+8s tail内に確定が入った場合にdrop-echoへ誤爆してフレークする
+ */
+const en3FixturePattern = /sales|conference|autumn/i
 const zhFixturePattern = /预算|預算|审查|審査/
 /**
  * 実運用のタップは無音も常時ストリームし音声クロックが実時間で進むが、E2E注入は
@@ -102,7 +108,7 @@ async function main(): Promise<void> {
     )
   }
 
-  const { enPcm, jaPcm, ja2Pcm, en2Pcm, zhPcm, jaWav } = generateFixtures()
+  const { enPcm, jaPcm, ja2Pcm, en2Pcm, en3Pcm, zhPcm, jaWav } = generateFixtures()
 
   console.log(
     `[startup] JIDO_E2E=1 JIDO_E2E_FEED_DEVICE="${virtualMic}"${profile.kind === 'local' ? ' JIDO_PROCESSING_MODE=local' : ''} npm run dev`
@@ -324,12 +330,12 @@ async function main(): Promise<void> {
   const v11Existing2 = new Set((await getState()).segments.map((segment) => segment.id))
   await postJson('/debug/force-phase', { phase: 'speaking' })
   await postPcm('/inject/meeting', meetingGapPcm)
-  await postPcm('/inject/meeting?finalize=1', enPcm)
+  await postPcm('/inject/meeting?finalize=1', en3Pcm)
   const v11DuringSpeaking = await waitForSegment(
     (segment) =>
       !v11Existing2.has(segment.id) &&
       segment.speaker !== 'me' &&
-      /budget|friday/i.test(segment.text),
+      en3FixturePattern.test(segment.text),
     30_000
   )
   await postJson('/debug/force-phase', { phase: 'idle' })
@@ -409,7 +415,7 @@ async function verifyOfflineEgress(): Promise<boolean> {
   return blocked
 }
 
-function generateFixtures(): { enPcm: Buffer; jaPcm: Buffer; ja2Pcm: Buffer; en2Pcm: Buffer; zhPcm: Buffer; jaWav: string } {
+function generateFixtures(): { enPcm: Buffer; jaPcm: Buffer; ja2Pcm: Buffer; en2Pcm: Buffer; en3Pcm: Buffer; zhPcm: Buffer; jaWav: string } {
   mkdirSync(fixturesDir, { recursive: true })
   // R23: 既定ペア(en/ja)に加え非既定ペア(zh)のフィクスチャも常備する
   const combos = [
@@ -417,11 +423,13 @@ function generateFixtures(): { enPcm: Buffer; jaPcm: Buffer; ja2Pcm: Buffer; en2
     { lang: 'ja', voice: 'Kyoko', phrase: '来週の金曜日に予算のレビューを行います' },
     { lang: 'ja2', voice: 'Kyoko', phrase: '明日の午前中に契約の条件を確認します' },
     { lang: 'en2', voice: 'Samantha', phrase: 'The contract terms will be confirmed tomorrow morning' },
+    // en3はV11 speaking中専用: V8でAIが発話する訳文(budget/review/Friday系)と語彙を重ねない
+    { lang: 'en3', voice: 'Samantha', phrase: 'The annual sales conference will take place this autumn' },
     { lang: 'zh', voice: 'Tingting', phrase: '我们下周五进行预算审查' }
   ] as const
 
-  const pcm = {} as Record<'en' | 'ja' | 'ja2' | 'en2' | 'zh', Buffer>
-  const wavPaths = {} as Record<'en' | 'ja' | 'ja2' | 'en2' | 'zh', string>
+  const pcm = {} as Record<'en' | 'ja' | 'ja2' | 'en2' | 'en3' | 'zh', Buffer>
+  const wavPaths = {} as Record<'en' | 'ja' | 'ja2' | 'en2' | 'en3' | 'zh', string>
   for (const combo of combos) {
     const aiff = join(fixturesDir, `${combo.lang}.aiff`)
     const wav = join(fixturesDir, `${combo.lang}.wav`)
@@ -451,7 +459,7 @@ function generateFixtures(): { enPcm: Buffer; jaPcm: Buffer; ja2Pcm: Buffer; en2
     wavPaths[combo.lang] = wav
   }
   console.log(`[fixtures] ready en/ja/zh under ${fixturesDir}`)
-  return { enPcm: pcm.en, jaPcm: pcm.ja, ja2Pcm: pcm.ja2, en2Pcm: pcm.en2, zhPcm: pcm.zh, jaWav: wavPaths.ja }
+  return { enPcm: pcm.en, jaPcm: pcm.ja, ja2Pcm: pcm.ja2, en2Pcm: pcm.en2, en3Pcm: pcm.en3, zhPcm: pcm.zh, jaWav: wavPaths.ja }
 }
 
 async function hasOllamaModel(): Promise<boolean> {
