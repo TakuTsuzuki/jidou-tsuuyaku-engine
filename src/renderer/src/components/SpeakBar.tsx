@@ -18,7 +18,7 @@ export function SpeakBar({
   speakState: SpeakState
   draftEn: string
   onDraftChange: (v: string) => void
-  /** 仮想マイク(BlackHole 16ch)未検出=AI音声が相手に届いていない */
+  /** 仮想マイク未検出=AI音声が相手に届いていない */
   routeWarning?: boolean
   /** S15-2: 逐次通訳の文マーカー(AI音声の文単位) */
   speakMarkers?: SpeakMarker[]
@@ -32,7 +32,7 @@ export function SpeakBar({
   return (
     <footer className={`speakbar phase-${phase}`}>
       {routeWarning && (
-        <span className="route-warn" title="BlackHole 16chが未検出。会議アプリのマイクに設定するまでAI音声は相手に届きません">
+        <span className="route-warn" title="仮想マイクが未検出です。会議アプリのマイクに設定するまでAI音声は相手に届きません">
           ⚠︎ 相手に未送出
         </span>
       )}

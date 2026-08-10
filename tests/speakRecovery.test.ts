@@ -97,7 +97,7 @@ describe('R10: ローカルSTTレーンの失敗経路', () => {
       expect(onMessage).toHaveBeenCalledWith(expect.stringContaining('server missing'))
     )
     expect(controller.phaseNow()).toBe('idle')
-    // enterInterpreterRoute済みなので、失敗時も既定入力をBH16から実マイクへ戻す
+    // enterInterpreterRoute済みなので、失敗時も既定入力を仮想マイクから実マイクへ戻す
     expect(interpreterOff).toHaveBeenCalled()
   })
 })
@@ -128,7 +128,25 @@ describe('S8-10: startRecordingとstartLiveの競合', () => {
 })
 
 describe('S17-2/S17-3: liveのネイティブ入力', () => {
-  it('BH16切替前の実マイク名でVoiceAgentを開き、rendererフレームはRTへ送らない', async () => {
+  it('既定入力がNinjaMicに残留していても実マイクへフォールバックする', async () => {
+    process.env.OPENAI_API_KEY = 'test-key'
+    resetLlmMock({ local: false })
+    audioStatus.mockImplementationOnce(async () => ({
+      defaultInput: 'bh16',
+      defaultOutput: 'speaker',
+      devices: [
+        { uid: 'bh16', name: 'NinjaMic 16ch', inputs: 16, outputs: 16 },
+        { uid: 'mic', name: 'Built-in Mic', inputs: 1, outputs: 0 }
+      ]
+    }))
+    const { controller } = makeSpeakController()
+
+    await controller.startLive()
+
+    expect(voiceAgentStarts).toHaveBeenCalledWith('Built-in Mic', sessions[0])
+  })
+
+  it('仮想マイク切替前の実マイク名でVoiceAgentを開き、rendererフレームはRTへ送らない', async () => {
     process.env.OPENAI_API_KEY = 'test-key'
     resetLlmMock({ local: false })
     const { controller } = makeSpeakController()
@@ -167,18 +185,18 @@ describe('S17-2/S17-3: liveのネイティブ入力', () => {
   it('S17-6: JIDO_E2E時だけVoiceAgent入力デバイスを上書きする', async () => {
     process.env.OPENAI_API_KEY = 'test-key'
     process.env.JIDO_E2E = '1'
-    process.env.JIDO_E2E_FEED_DEVICE = 'BlackHole 16ch'
+    process.env.JIDO_E2E_FEED_DEVICE = 'NinjaMic 16ch'
     resetLlmMock({ local: false })
     const { controller } = makeSpeakController()
 
     await controller.startLive()
 
-    expect(voiceAgentStarts).toHaveBeenCalledWith('BlackHole 16ch', sessions[0])
+    expect(voiceAgentStarts).toHaveBeenCalledWith('NinjaMic 16ch', sessions[0])
   })
 
   it('S17-6: 製品動作ではJIDO_E2E_FEED_DEVICEだけを設定しても無視する', async () => {
     process.env.OPENAI_API_KEY = 'test-key'
-    process.env.JIDO_E2E_FEED_DEVICE = 'BlackHole 16ch'
+    process.env.JIDO_E2E_FEED_DEVICE = 'NinjaMic 16ch'
     resetLlmMock({ local: false })
     const { controller } = makeSpeakController()
 

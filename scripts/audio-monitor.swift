@@ -25,7 +25,11 @@ func deviceByName(_ contains: String) -> AudioDeviceID? {
     return nil
 }
 
-let nameArg = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "BlackHole 16ch"
+guard CommandLine.arguments.count > 1 else {
+    FileHandle.standardError.write("usage: audio-monitor \"<device name substring>\" [intervalMs]\n".data(using: .utf8)!)
+    exit(2)
+}
+let nameArg = CommandLine.arguments[1]
 let intervalMs = Int(CommandLine.arguments.count > 2 ? CommandLine.arguments[2] : "100") ?? 100
 
 guard let dev = deviceByName(nameArg) else {

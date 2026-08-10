@@ -1,15 +1,18 @@
-import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import type { AppStatus, TranscriptSegment } from '../../src/shared/types'
+import { resolveScriptVirtualMic } from '../lib/virtualMic'
+import { DevApp, E2E_BASE_URL, startDevApp } from './lib/dev-app'
 
 const execFileAsync = promisify(execFile)
 const root = resolve(__dirname, '../..')
 const fixturesDir = join(root, 'scripts/e2e/fixtures')
 const modelPath = join(root, 'data/models/ggml-large-v3-turbo.bin')
 const audioPlayPath = join(root, 'vendor/bin/audio-play')
-const baseUrl = 'http://127.0.0.1:8299'
+const baseUrl = E2E_BASE_URL
+const virtualMic = resolveScriptVirtualMic(root)
 const jaFixturePattern = /予算|レビュー/
 // V11専用の別文言(V12=liveのS-T meセグメントと同一文言だと重複統合S3-8に吸収され、
 // 「新ID」判定が構造的に成立しないため)
@@ -57,8 +60,7 @@ interface CheckResult {
   detail: string
 }
 
-let dev: ChildProcess | null = null
-let devLog = ''
+let dev: DevApp | null = null
 const results: CheckResult[] = []
 
 async function main(): Promise<void> {
@@ -78,21 +80,14 @@ async function main(): Promise<void> {
       : '[preflight] Ollama unavailable; translation checks will be SKIP'
   )
 
-  await assertDebugPortFree()
   const { enPcm, jaPcm, ja2Pcm, en2Pcm, zhPcm, jaWav } = generateFixtures()
 
-  console.log('[startup] JIDO_E2E=1 JIDO_E2E_FEED_DEVICE="BlackHole 16ch" npm run dev')
-  dev = spawn('npm', ['run', 'dev'], {
-    cwd: root,
-    env: {
-      ...process.env,
-      JIDO_E2E: '1',
-      JIDO_E2E_FEED_DEVICE: 'BlackHole 16ch'
-    },
-    stdio: ['ignore', 'pipe', 'pipe']
+  console.log(`[startup] JIDO_E2E=1 JIDO_E2E_FEED_DEVICE="${virtualMic}" npm run dev`)
+  dev = await startDevApp(root, {
+    JIDO_E2E: '1',
+    JIDO_VIRTUAL_MIC: virtualMic,
+    JIDO_E2E_FEED_DEVICE: virtualMic
   })
-  dev.stdout?.on('data', collectDevLog)
-  dev.stderr?.on('data', collectDevLog)
 
   await waitForState(60_000)
   console.log('[startup] debug API ✅ http://127.0.0.1:8299/state')
@@ -198,12 +193,12 @@ async function main(): Promise<void> {
 
   const beforeV8 = await getState()
   const existingSegmentIds = new Set(beforeV8.segments.map((segment) => segment.id))
-  console.log('[V8/V12] starting live interpreter session with native BlackHole feed')
+  console.log(`[V8/V12] starting live interpreter session with native virtual-mic feed (${virtualMic})`)
   await postJson('/speak/live', { on: true })
   const liveStarted = await waitForStateCondition((state) => state.speakPhase === 'live', 10_000)
 
-  console.log('[V8/V12] playing Japanese fixture to BlackHole 16ch')
-  await execFileAsync(audioPlayPath, ['BlackHole 16ch', jaWav, '1'], {
+  console.log(`[V8/V12] playing Japanese fixture to ${virtualMic}`)
+  await execFileAsync(audioPlayPath, [virtualMic, jaWav, '1'], {
     timeout: 30_000,
     maxBuffer: 1024 * 1024
   })
@@ -414,15 +409,6 @@ async function hasOllamaModel(): Promise<boolean> {
   }
 }
 
-async function assertDebugPortFree(): Promise<void> {
-  try {
-    const response = await fetch(`${baseUrl}/state`, { signal: AbortSignal.timeout(500) })
-    if (response.ok) throw new Error(`debug API is already running at ${baseUrl}`)
-  } catch (err) {
-    if ((err as Error).message.includes('already running')) throw err
-  }
-}
-
 async function getState(): Promise<DebugState> {
   const response = await fetch(`${baseUrl}/state`, { signal: AbortSignal.timeout(3000) })
   if (!response.ok) throw new Error(`GET /state returned ${response.status}: ${await response.text()}`)
@@ -434,7 +420,7 @@ async function waitForState(timeoutMs: number): Promise<DebugState> {
   let lastError = 'not ready'
   while (Date.now() < deadline) {
     if (dev?.exitCode !== null && dev?.exitCode !== undefined) {
-      throw new Error(`dev process exited (${dev.exitCode})\n${tailDevLog()}`)
+      throw new Error(`dev process exited (${dev.exitCode})\n${dev.tailLog()}`)
     }
     try {
       return await getState()
@@ -443,7 +429,7 @@ async function waitForState(timeoutMs: number): Promise<DebugState> {
       await delay(250)
     }
   }
-  throw new Error(`debug API did not become ready in ${timeoutMs}ms: ${lastError}\n${tailDevLog()}`)
+  throw new Error(`debug API did not become ready in ${timeoutMs}ms: ${lastError}\n${dev?.tailLog() ?? ''}`)
 }
 
 async function waitForStateCondition(
@@ -499,57 +485,6 @@ function printResults(): void {
   }
 }
 
-function collectDevLog(chunk: Buffer | string): void {
-  devLog += chunk.toString()
-  if (devLog.length > 100_000) devLog = devLog.slice(-100_000)
-}
-
-function tailDevLog(): string {
-  return devLog.split('\n').slice(-80).join('\n')
-}
-
-async function stopDevProcess(): Promise<void> {
-  if (!dev?.pid || dev.exitCode !== null) return
-  await postJson('/listen-stop', {}).catch(() => {})
-
-  // Electronとelectron-viteは終了させるが、共有whisper-serverは殺さない。
-  try {
-    const { stdout } = await execFileAsync('/bin/ps', ['-axo', 'pid=,ppid=,command='])
-    const rows = stdout
-      .split('\n')
-      .map((line) => line.trim().match(/^(\d+)\s+(\d+)\s+(.+)$/))
-      .filter((match): match is RegExpMatchArray => !!match)
-      .map((match) => ({ pid: Number(match[1]), ppid: Number(match[2]), command: match[3] }))
-    const descendants = new Set<number>([dev.pid])
-    let changed = true
-    while (changed) {
-      changed = false
-      for (const row of rows) {
-        if (descendants.has(row.ppid) && !descendants.has(row.pid)) {
-          descendants.add(row.pid)
-          changed = true
-        }
-      }
-    }
-    const targets = rows
-      .filter((row) => row.pid !== dev!.pid && descendants.has(row.pid))
-      .filter((row) => !row.command.includes('whisper-server'))
-      .reverse()
-    for (const target of targets) {
-      try {
-        process.kill(target.pid, 'SIGKILL')
-      } catch {
-        // already exited
-      }
-    }
-  } catch {
-    // psが使えない場合もnpm親プロセスの終了は試みる
-  }
-  dev.kill('SIGTERM')
-  await Promise.race([new Promise<void>((resolve) => dev!.once('exit', () => resolve())), delay(3000)])
-  if (dev.exitCode === null) dev.kill('SIGKILL')
-}
-
 function oneLine(text: string): string {
   return text.replace(/\s+/g, ' ').trim()
 }
@@ -568,9 +503,9 @@ void main()
   .catch((err) => {
     console.error(`[fatal] ${(err as Error).stack ?? (err as Error).message}`)
     if (results.length > 0) printResults()
-    console.error(tailDevLog())
+    console.error(dev?.tailLog() ?? '')
     process.exitCode = 1
   })
   .finally(async () => {
-    await stopDevProcess()
+    await dev?.stop()
   })

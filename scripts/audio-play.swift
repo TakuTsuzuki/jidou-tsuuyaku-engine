@@ -1,5 +1,5 @@
 // 指定出力デバイスへWAVを再生するE2E/検証用ヘルパー(既定出力は変更しない)。
-// V9: BlackHole 16chへ再生→ループバック入力をrendererマイクとして取り込む
+// V9: 仮想マイクへ再生→ループバック入力をrendererマイクとして取り込む
 // クローズドループ検証に使う。gainで静かなBTマイク相当の低レベル入力を模擬できる。
 // usage: audio-play "<device name substring>" <wav path> [gain(0..1)]
 import AVFoundation

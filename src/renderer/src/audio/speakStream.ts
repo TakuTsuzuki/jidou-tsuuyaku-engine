@@ -4,6 +4,7 @@
  */
 
 import {
+  SPEAK_DECLICK_RAMP_MS,
   SPEAK_DUCK_HANGOVER_MS,
   SPEAK_REALTIME_PREROLL_MS,
   SPEAK_REALTIME_REPREROLL_MS,
@@ -11,7 +12,7 @@ import {
   SPEAK_REPREROLL_ESCALATE_WINDOW_MS,
   SPEAK_REPREROLL_MAX_MS
 } from '@shared/micRouting'
-import { findBlackhole16 } from './playback'
+import { findVirtualMic } from './playback'
 
 
 const INPUT_SAMPLE_RATE = 24_000
@@ -98,6 +99,13 @@ export class PcmStreamRing {
   private outputClock = 0
   private lastRebufferAt = Number.NEGATIVE_INFINITY
 
+  /** S8-17: 連続位相リサンプルの持ち越し状態(前チャンク末尾サンプル+小数位置) */
+  private resamplePrev = 0
+  private hasResamplePrev = false
+  private resamplePos = 0
+  /** S8-17: ギャップ復帰時にランプアップを予約(rebuffer復帰用) */
+  private pendingFadeIn = false
+
   constructor(
     readonly capacitySamples: number,
     readonly prerollSamples: number,
@@ -107,7 +115,9 @@ export class PcmStreamRing {
     readonly rebufferAfterSamples = Number.POSITIVE_INFINITY,
     readonly activityHangoverSamples = Number.POSITIVE_INFINITY,
     readonly rePrerollMaxSamples = rePrerollSamples,
-    readonly escalateWindowSamples = Number.POSITIVE_INFINITY
+    readonly escalateWindowSamples = Number.POSITIVE_INFINITY,
+    /** S8-17: 途切れ境界のフェード長(出力レート基準サンプル。0=無効) */
+    readonly declickRampSamples = 0
   ) {
     if (!Number.isInteger(capacitySamples) || capacitySamples <= 0) {
       throw new RangeError('capacitySamples must be a positive integer')
@@ -135,8 +145,39 @@ export class PcmStreamRing {
     return this.hasStarted
   }
 
+  /**
+   * S8-17: チャンク境界をまたいで位相が連続するリサンプル。前チャンクの末尾1サンプルを
+   * 持ち越して補間し、境界の時間跳び(周期的クリック)を作らない。末尾1入力サンプル
+   * ぶんの出力は次チャンクへ持ち越される(24kHzで約42µs。ストリームでは無視できる)
+   */
+  private resampleChunk(input: Float32Array): Float32Array {
+    if (this.inputRate === this.outputRate) return input
+    if (input.length === 0) return new Float32Array()
+    const extLength = input.length + (this.hasResamplePrev ? 1 : 0)
+    const ext = new Float32Array(extLength)
+    let base = 0
+    if (this.hasResamplePrev) {
+      ext[0] = this.resamplePrev
+      base = 1
+    }
+    ext.set(input, base)
+    const step = this.inputRate / this.outputRate
+    const out: number[] = []
+    let pos = this.resamplePos
+    while (Math.floor(pos) + 1 <= extLength - 1) {
+      const left = Math.floor(pos)
+      const fraction = pos - left
+      out.push(ext[left] + (ext[left + 1] - ext[left]) * fraction)
+      pos += step
+    }
+    this.resamplePos = pos - (extLength - 1)
+    this.resamplePrev = ext[extLength - 1]
+    this.hasResamplePrev = true
+    return Float32Array.from(out)
+  }
+
   push(input: Float32Array): void {
-    const chunk = resampleLinear(input, this.inputRate, this.outputRate)
+    const chunk = this.resampleChunk(input)
     for (let offset = Math.max(0, chunk.length - this.capacitySamples); offset < chunk.length; offset++) {
       if (this.size === this.capacitySamples) {
         this.readIndex = (this.readIndex + 1) % this.capacitySamples
@@ -161,6 +202,7 @@ export class PcmStreamRing {
       this.hasStarted = true
       this.emptyRunSamples = 0
     }
+    const emptyRunAtEntry = this.emptyRunSamples
     const readable = Math.min(frameCount, this.size)
     for (let i = 0; i < readable; i++) {
       output[i] = this.samples[this.readIndex]
@@ -173,6 +215,21 @@ export class PcmStreamRing {
     if (readable > 0 && this.emptyRunSamples > 0) {
       this.underruns += 1
       this.emptyRunSamples = 0
+    }
+    // S8-17: ギャップ境界のデクリック。復帰フレームは先頭をランプアップ、
+    // フレーム内でギャップが始まる場合は末尾をランプダウンして無音へ入る
+    if (readable > 0 && this.declickRampSamples > 0) {
+      if (emptyRunAtEntry > 0 || this.pendingFadeIn) {
+        const rampIn = Math.min(readable, this.declickRampSamples)
+        for (let k = 0; k < rampIn; k++) output[k] *= (k + 1) / rampIn
+      }
+      this.pendingFadeIn = false
+      if (readable < frameCount) {
+        const rampOut = Math.min(readable, this.declickRampSamples)
+        for (let k = 0; k < rampOut; k++) {
+          output[readable - rampOut + k] *= (rampOut - 1 - k) / rampOut
+        }
+      }
     }
     if (readable < frameCount) {
       this.emptyRunSamples += frameCount - readable
@@ -191,6 +248,8 @@ export class PcmStreamRing {
         this.lastRebufferAt = this.outputClock
         this.rebuffers += 1
         this.emptyRunSamples = 0
+        // S8-17: 再プリロール明けの最初の出力もランプアップで受ける
+        this.pendingFadeIn = true
       }
     }
     this.observeActivity(readable, frameCount)
@@ -316,7 +375,7 @@ async function createPlayer(): Promise<StreamPlayer> {
     // (documentガードはテスト環境=node向け。実rendererでは常にbaseURIを使う)
     const base = typeof document === 'undefined' ? 'file:///' : document.baseURI
     await context.audioWorklet.addModule(new URL('worklets/pcm-stream-player.js', base).href)
-    const sink = await findBlackhole16()
+    const sink = await findVirtualMic()
     let routedToMeeting = false
     if (sink) {
       try {
@@ -338,7 +397,9 @@ async function createPlayer(): Promise<StreamPlayer> {
         activityHangoverSamples: Math.round((outputRate * SPEAK_DUCK_HANGOVER_MS) / 1000),
         // S8-14(v3): 適応再プリロール
         rePrerollMaxSamples: Math.round((outputRate * SPEAK_REPREROLL_MAX_MS) / 1000),
-        escalateWindowSamples: Math.round((outputRate * SPEAK_REPREROLL_ESCALATE_WINDOW_MS) / 1000)
+        escalateWindowSamples: Math.round((outputRate * SPEAK_REPREROLL_ESCALATE_WINDOW_MS) / 1000),
+        // S8-17: ギャップ境界のデクリック
+        declickRampSamples: Math.round((outputRate * SPEAK_DECLICK_RAMP_MS) / 1000)
       }
     })
     // R19(v4): 送出はAI訳のみ(EpiAgent準拠)。原声ミックス廃止に伴いゲインは1固定
@@ -414,7 +475,7 @@ async function createPlayer(): Promise<StreamPlayer> {
       // プレイヤー存命中は解決を再試行して途中から経路を確立する(成功時にミュート解除)
       const retrySink = async (attempt: number): Promise<void> => {
         if (current.closed || current.routedToMeeting || attempt > 10) return
-        const late = await findBlackhole16()
+        const late = await findVirtualMic()
         if (current.closed || current.routedToMeeting) return
         if (late) {
           try {

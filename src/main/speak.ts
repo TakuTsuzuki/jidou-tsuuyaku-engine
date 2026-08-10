@@ -6,6 +6,7 @@ import { LiveInterpreter } from './speak/live'
 import { profilePromptSection } from './pipeline/profile/inject'
 import { loadProfile } from './pipeline/profile/store'
 import { IPC } from '@shared/ipc'
+import { isWindowUsable, sendToWindow } from './ipcSend'
 import type { Lang, ListenOptions, SpeakState } from '@shared/types'
 import { config } from './config'
 import type { RealtimeTranslateSession } from './pipeline/translate/realtimeSpeech'
@@ -19,8 +20,12 @@ import { SILENT_INPUT_RMS } from '@shared/micRouting'
 import { rmsInt16 } from '@shared/pcm'
 import type { SpeakTranscriptDraft } from './speak/transcriptAgent'
 import type { AiOutInterval } from '@shared/logArbiter'
+import { resolveVirtualMicName } from '@shared/virtualMic'
 
 export const SPEAK_PHASE_TIMEOUT_MS = config.speak.phaseTimeoutMs
+
+const isVirtualMicDeviceName = (name: string): boolean =>
+  resolveVirtualMicName([name], config.virtualMic.candidates) !== null
 
 /**
  * R10: フェーズごとの最大滞留時間。本体は純ロジック層(@shared/speakMachine)にあり、
@@ -42,7 +47,7 @@ export function phaseTimeoutMs(
  * Speak=通訳モード(docs/ARCHITECTURE.md §3)。
  * UX: Fnダブルタップ(または長押し)で通訳モード開始 → 話した内容は相手に届かず溜まる
  *     (既定入力→BH16の一時切替で生声は相手に届かない, S6-8。相手の声は聞こえ続ける, S4-4)
- *     → もう一度ワンタップで確定 → 翻訳 → TTSが会議マイク(BlackHole 16ch)へ発話。
+ *     → もう一度ワンタップで確定 → 翻訳 → TTSが会議の仮想マイクへ発話。
  *     再生中のタップはbarge-in(即中断)。⌥Spaceはトグル操作のフォールバック。
  *
  * 構造(DESIGN-AUDIO-ENGINE-V4 §4): SpeakControllerはコーディネータとして
@@ -332,8 +337,8 @@ export class SpeakController {
       return
     }
 
-    // S17-2: BH16へ既定入力を切り替える前に、直接取込する実マイク名を固定する。
-    // 既定入力がBH16に残留している場合(前回セッションのクラッシュ等)は、
+    // S17-2: 仮想マイクへ既定入力を切り替える前に、直接取込する実マイク名を固定する。
+    // 既定入力が仮想マイクに残留している場合(前回セッションのクラッシュ等)は、
     // S7-14と同じ思想で実在する実マイクへフォールバックする(固着でliveを不能にしない)
     const e2eFeedDevice =
       process.env.JIDO_E2E === '1' ? process.env.JIDO_E2E_FEED_DEVICE?.trim() : undefined
@@ -342,9 +347,9 @@ export class SpeakController {
       try {
         const status = await audioStatus()
         let device = status.devices.find((candidate) => candidate.uid === status.defaultInput)
-        if (!device || device.inputs <= 0 || /blackhole/i.test(device.name)) {
+        if (!device || device.inputs <= 0 || isVirtualMicDeviceName(device.name)) {
           device = status.devices.find(
-            (candidate) => candidate.inputs > 0 && !/blackhole/i.test(candidate.name)
+            (candidate) => candidate.inputs > 0 && !isVirtualMicDeviceName(candidate.name)
           )
         }
         if (!device) {
@@ -392,7 +397,7 @@ export class SpeakController {
     this.live.resetFailures()
     this.rt = null
     this.live.closeSession()
-    this.win()?.webContents.send(IPC.M2R.SPEAK_AUDIO_DONE, { abort: false })
+    sendToWindow(this.win(), IPC.M2R.SPEAK_AUDIO_DONE, { abort: false })
     this.setState({ phase: 'idle' })
     this.onMessage?.('同時通訳OFF: 生声のみに戻しました')
   }
@@ -438,13 +443,13 @@ export class SpeakController {
     if (wasLive) {
       this.rt = null
       this.live.closeSession()
-      this.win()?.webContents.send(IPC.M2R.SPEAK_AUDIO_DONE, { abort: true })
+      sendToWindow(this.win(), IPC.M2R.SPEAK_AUDIO_DONE, { abort: true })
     } else {
       const rt = this.rt
       if (rt) {
         this.rt = null
         rt.close()
-        this.win()?.webContents.send(IPC.M2R.SPEAK_AUDIO_DONE, { abort: true })
+        sendToWindow(this.win(), IPC.M2R.SPEAK_AUDIO_DONE, { abort: true })
       }
     }
     this.consecutive.closeStt()
@@ -492,10 +497,10 @@ export class SpeakController {
 
   private sendRealtimeAudio(buf: ArrayBuffer): boolean {
     const win = this.win()
-    if (!win) return false
+    if (!isWindowUsable(win)) return false
     const now = Date.now()
     this.onDebugAudioOut?.(buf)
-    win.webContents.send(IPC.M2R.SPEAK_AUDIO_CHUNK, buf)
+    if (!sendToWindow(win, IPC.M2R.SPEAK_AUDIO_CHUNK, buf)) return false
     this.recordAiOutput(now, now)
     this.flowRendererChunksOut += 1
     return true
@@ -504,9 +509,9 @@ export class SpeakController {
   /** S19-2: 一括WAVは送出時刻から再生尺までを1区間として記録する。 */
   private sendTtsAudio(buf: ArrayBuffer, durationMs?: number): boolean {
     const win = this.win()
-    if (!win) return false
+    if (!isWindowUsable(win)) return false
     const now = Date.now()
-    win.webContents.send(IPC.M2R.TTS_AUDIO, buf)
+    if (!sendToWindow(win, IPC.M2R.TTS_AUDIO, buf)) return false
     this.recordAiOutput(now, now + (durationMs ?? 0))
     return true
   }
@@ -619,7 +624,7 @@ export class SpeakController {
         // S8-9: 逐次通訳のrecording中は意図したバッファリングなので対象外
         if (phase !== 'live') return
         this.onMessage?.('⚠ 再生経路が詰まっています(自動復旧を試みます)')
-        this.win()?.webContents.send(IPC.M2R.SPEAK_AUDIO_DONE, { abort: true })
+        sendToWindow(this.win(), IPC.M2R.SPEAK_AUDIO_DONE, { abort: true })
         // S18-1: プレイヤー作り直しで再生位置が0へ戻るため、カラオケの送出バイト基準も揃える
         this.live.resetPlaybackProgress()
         break
@@ -645,7 +650,7 @@ export class SpeakController {
     }
     // S6-8: idle復帰で必ず既定入力を実マイクへ戻す(barge-in・ウォッチドッグ経由でも漏れない)
     if (s.phase === 'idle' && previousPhase !== 'idle') this.exitInterpreterRoute()
-    this.win()?.webContents.send(IPC.M2R.SPEAK_STATE, s)
+    sendToWindow(this.win(), IPC.M2R.SPEAK_STATE, s)
     this.onPhase?.(s.phase)
   }
 
@@ -703,7 +708,7 @@ export class SpeakController {
     rt?.close()
     this.consecutive.closeStt()
     this.consecutive.releaseFinalWaiter()
-    this.win()?.webContents.send(IPC.M2R.SPEAK_AUDIO_DONE, { abort: true })
+    sendToWindow(this.win(), IPC.M2R.SPEAK_AUDIO_DONE, { abort: true })
     this.setState({ phase: 'idle' })
     this.onMessage?.('通訳モードを自動復帰しました(タイムアウト)')
   }

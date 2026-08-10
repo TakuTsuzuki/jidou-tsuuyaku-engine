@@ -3,7 +3,7 @@
  *
  * 実地報告「ダブルタップ→録音→確定タップしてもAI音声が相手マイクへ出ない」を
  * 機械検証で塞ぐ: /speak/tap(録音開始)→ /inject/mic(既知フレーズ)→ /speak/tap(確定)
- * → rtAudioBytes増加 + **BlackHole 16chの実信号RMS**(audio-monitor実測)+ idle復帰。
+ * → rtAudioBytes増加 + **仮想マイクの実信号RMS**(audio-monitor実測)+ idle復帰。
  * 「音が出た」をカウンタでなく信号レベルで証明するのが肝(R7)。
  *
  * 言語マトリクス: ja→en / en→ja / zh→ja(全対応言語が話者側として機能すること)。
@@ -15,12 +15,14 @@ import { createInterface } from 'node:readline'
 import { existsSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { AppStatus, TranscriptSegment } from '../../src/shared/types'
+import { resolveScriptVirtualMic } from '../lib/virtualMic'
 
 const root = resolve(__dirname, '../..')
 const fixturesDir = join(root, 'scripts/e2e/fixtures')
 const modelPath = join(root, 'data/models/ggml-large-v3-turbo.bin')
 const monitorBin = join(root, 'vendor/bin/audio-monitor')
 const baseUrl = 'http://127.0.0.1:8299'
+const virtualMic = resolveScriptVirtualMic(root)
 const appBundle = process.argv[2]
 
 /** 逐次通訳の言語マトリクス(話者言語→会議言語)。sayの音声とフレーズは既知固定 */
@@ -62,7 +64,7 @@ class Bh16Meter {
   private samples: Array<{ t: number; rms: number }> = []
 
   constructor() {
-    this.child = spawn(monitorBin, ['BlackHole 16ch', '100'], {
+    this.child = spawn(monitorBin, [virtualMic, '100'], {
       stdio: ['ignore', 'pipe', 'ignore']
     })
     const rl = createInterface({ input: this.child.stdout! })
@@ -97,7 +99,7 @@ async function main(): Promise<void> {
   const fixtures = generateFixtures()
   await assertDebugPortFree()
 
-  const env = { ...process.env, JIDO_E2E: '1' }
+  const env = { ...process.env, JIDO_E2E: '1', JIDO_VIRTUAL_MIC: virtualMic }
   if (appBundle) {
     const bin = join(appBundle, 'Contents/MacOS/自動通訳くん')
     if (!existsSync(bin)) throw new Error(`app binary not found: ${bin}`)

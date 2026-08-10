@@ -5,7 +5,7 @@
  * getUserMedia→AudioWorkletフレーム化→IPC の実経路が検証対象外だった
  * (VPIO退行が素通りした穴)。本テストはその穴を塞ぐ:
  *
- *   固定フレーズWAV → audio-play → BlackHole 16ch(出力)
+ *   固定フレーズWAV → audio-play → 仮想マイク(出力)
  *     → ループバック → BH16(入力) → renderer getUserMedia(JIDO_E2E_MICで上書き)
  *     → pcm16-captureワークレット → IPC → main listen.pushMyAudio → whisper
  *     → me最終セグメントの文言一致を/stateで確認
@@ -21,6 +21,7 @@ import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, statSync, unlinkSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { AppStatus, TranscriptSegment } from '../../src/shared/types'
+import { resolveScriptVirtualMic } from '../lib/virtualMic'
 
 const root = resolve(__dirname, '../..')
 const fixturesDir = join(root, 'scripts/e2e/fixtures')
@@ -28,7 +29,7 @@ const modelPath = join(root, 'data/models/ggml-large-v3-turbo.bin')
 const playSrc = join(root, 'scripts/audio-play.swift')
 const playBin = join(root, 'vendor/bin/audio-play')
 const baseUrl = 'http://127.0.0.1:8299'
-const micDevice = 'BlackHole 16ch'
+const micDevice = resolveScriptVirtualMic(root)
 const fixturePattern = /予算|レビュー/
 const gain = Number(process.argv[2] ?? '0.05')
 const appBundle = process.argv[3] // 指定時はパッケージ版を検証(S7-13)
@@ -53,6 +54,7 @@ async function main(): Promise<void> {
   const env = {
     ...process.env,
     JIDO_E2E: '1',
+    JIDO_VIRTUAL_MIC: micDevice,
     JIDO_E2E_MIC: micDevice,
     ELECTRON_ENABLE_LOGGING: '1' // rendererのconsoleをstdoutへ(失敗診断用)
   }

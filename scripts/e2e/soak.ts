@@ -13,13 +13,14 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from '
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { AppStatus, TranscriptSegment } from '../../src/shared/types'
+import { resolveScriptVirtualMic } from '../lib/virtualMic'
 
 const root = resolve(__dirname, '../..')
 const modelPath = join(root, 'data/models/ggml-large-v3-turbo.bin')
 const playBin = join(root, 'vendor/bin/audio-play')
 const recordingsDir = join(homedir(), 'Library/Application Support/自動通訳くん/recordings')
 const baseUrl = 'http://127.0.0.1:8299'
-const micDevice = 'BlackHole 16ch'
+const micDevice = resolveScriptVirtualMic(root)
 const maxFiles = Number(process.argv[2] ?? '3')
 const secondsPerFile = Number(process.argv[3] ?? '60')
 const micGain = 0.05
@@ -51,7 +52,12 @@ async function main(): Promise<void> {
 
   dev = spawn('npm', ['run', 'dev'], {
     cwd: root,
-    env: { ...process.env, JIDO_E2E: '1', JIDO_E2E_MIC: micDevice },
+    env: {
+      ...process.env,
+      JIDO_E2E: '1',
+      JIDO_VIRTUAL_MIC: micDevice,
+      JIDO_E2E_MIC: micDevice
+    },
     stdio: ['ignore', 'pipe', 'pipe']
   })
   dev.stdout?.on('data', collectDevLog)

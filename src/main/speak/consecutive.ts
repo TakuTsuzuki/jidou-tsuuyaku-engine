@@ -1,5 +1,6 @@
 import type { BrowserWindow } from 'electron'
 import { IPC } from '@shared/ipc'
+import { sendToWindow } from '../ipcSend'
 import type { Lang, ListenOptions, SpeakState } from '@shared/types'
 import type { SpeakPhase } from '@shared/speakMachine'
 import { acceptInterpreterUtterance, holdRealtimeAudio } from '@shared/micRouting'
@@ -268,7 +269,7 @@ export class ConsecutiveInterpreter {
     // S15-2: 末尾の未確定文をマーカーとして確定させてからDONEを送る
     if (this.rtMarkerBuf.trim()) this.sendSpeakMarker(this.rtMarkerBuf.trim())
     this.rtMarkerBuf = ''
-    this.deps.win()?.webContents.send(IPC.M2R.SPEAK_AUDIO_DONE, { abort: false })
+    sendToWindow(this.deps.win(), IPC.M2R.SPEAK_AUDIO_DONE, { abort: false })
 
     const source = this.rtSource.trim()
     const spoken = this.rtSpoken.trim()
@@ -403,6 +404,6 @@ export class ConsecutiveInterpreter {
       // この文の終端≒現時点までに受信した音声バイト数(ストリーム相対。±1秒精度=S15-2)
       endByteOffset: Math.max(0, this.deps.rtAudioBytesNow() - this.rtAudioBytesAtStart)
     }
-    this.deps.win()?.webContents.send(IPC.M2R.SPEAK_AUDIO_MARKER, marker)
+    sendToWindow(this.deps.win(), IPC.M2R.SPEAK_AUDIO_MARKER, marker)
   }
 }

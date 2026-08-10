@@ -62,7 +62,7 @@ export const IPC = {
     SPEAK_STATE: 'speak:state',
     /** パイプライン状態(STTエンジン・翻訳可否など) */
     STATUS: 'app:status',
-    /** TTS再生用PCMチャンク(rendererがBlackHole 16chへ出力)。payload: ArrayBuffer */
+    /** TTS再生用PCMチャンク(rendererが仮想マイクへ出力)。payload: ArrayBuffer */
     TTS_AUDIO: 'speak:tts-audio',
     /** リアルタイム通訳の音声チャンク(24kHz PCM16)。payload: ArrayBuffer(S8-4) */
     SPEAK_AUDIO_CHUNK: 'speak:audio-chunk',

@@ -13,3 +13,9 @@ vendor/
 
 # E2Eが生成する音声フィクスチャ
 scripts/e2e/fixtures/
+scripts/e2e/reports/
+
+# 知財関連成果物(社外秘。コミット禁止 2026-08-08 ユーザー指示)
+docs/IP-*
+docs/~$*
+docs/fto-triage-*
