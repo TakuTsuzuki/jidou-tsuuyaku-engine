@@ -269,6 +269,7 @@ EpiAgent `TranslationRouter` / `StreamingResampler` の音声送信経路を忠�
 | S20-12 | **ローカルモデル取得**: `config.localAssets`をQwen3 GGUF・Kokoro model/vocab・`config.kokoro.voice`由来の全voice・比較用2voiceのURL/保存先/正規サイズの単一ソースとする。mainのダウンローダはサイズ一致をpresentとし、不足資産を直列stream fetchして500ms間隔で進捗通知する。完成時だけ`.part`から原子的renameし、失敗時は`.part`を保持する。同時fetchは同一Promiseへ合流する。llama-serverはvendor同梱、Whisperモデルは既存`setup:models`責務のまま取得対象外 | `modelDownload.test.ts` |
 | S20-13 | **設定UIの取得フロー**: ローカル選択時に資産状態を1回取得し、未readyなら「モデル未取得(約2.8GB)」と取得ボタン、ファイル別・合計進捗を表示する。取得はモーダルを閉じてもmainで継続し、再オープン時は状態スナップショットから復元する。完了後はS20-1のidle境界を守って既存provider再検出経路を呼び、ready時は準備済み表示へ切り替える | `localModelsView.test.ts`+設定UI/typecheck |
 | S20-14 | **ローカル診断表示**: セットアップ診断はモーダルopen時(および既存診断の再実行時)だけ資産状態を取得し、新規ポーリングを増やさない。llama-serverビルド・GGUF・Kokoro資産不足数を常時表示し、local実効中だけ既存`AppStatus.translatorReady`をhealthとして表示する。cloud中は資産表示を維持し「未使用(クラウド処理中)」とする。rendererへURL・ポート・絶対パスを渡さない | `localModelsView.test.ts`+診断UI/typecheck |
+| S20-15 | **LLM切替中表示**: `refreshProviders`は再検出開始時に`llmEngine`を空にして「LLMを切替中…」を即時表示し、完了時に新エンジン名で上書きする(ローカル初回はllama起動待ちで数秒〜最大90秒かかり、旧エンジン名の据え置きは切替未反映に見えるため)。多重起動による表示不整合はS6-12(単一インスタンスロック)が機構で防ぐ | 実機UI確認(切替両方向) |
 | S20-16 | **cloud経路のネイティブ依存隔離**: `onnxruntime-node`(ネイティブモジュール)はlocalモードでKokoroが実際に合成/prewarmするまでロードしない。TTS選択(`createTts`/simulのTTS選択)は同期構築できる遅延プロキシ`LazyKokoroTts`を返し、cloudモードの起動・動作はネイティブモジュールのロード・ABI問題に巻き込まれない。未ロード時の`cancel()`は何もロードせず安全 | `ttsModeIsolation.test.ts`(cloud非ロード・構築非ロード・初回synthesizeロード) |
 
 ## 廃止機能
