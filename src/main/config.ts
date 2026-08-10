@@ -5,6 +5,16 @@ import { appRoot } from './paths'
 
 const projectRoot = appRoot
 const virtualMicOverride = process.env.JIDO_VIRTUAL_MIC?.trim()
+const localModelsDir = join(projectRoot, 'data/models')
+const qwenGgufDest = 'qwen3-4b-instruct-2507-q4_k_m.gguf'
+const kokoroModelDest = 'kokoro/model.onnx'
+const kokoroVocabDest = 'kokoro/tokenizer.json'
+const kokoroVoice = { ja: 'jf_alpha', en: 'af_heart', zh: 'zf_xiaoxiao' } as Record<
+  import('@shared/types').Lang,
+  string
+>
+const kokoroComparisonVoices = ['jm_kumo', 'zm_yunjian'] as const
+const kokoroDownloadVoices = [...new Set([...Object.values(kokoroVoice), ...kokoroComparisonVoices])]
 
 /**
  * モデル/プロバイダ選択・閾値の単一の集約点(不変条件「ハードコード禁止」)。
@@ -63,7 +73,7 @@ export const config = {
   /** S20: ローカル完結モードのLLM(llama.cpp llama-server, OpenAI互換API) */
   localLlm: {
     serverBin: join(projectRoot, 'vendor/llama.cpp/build/bin/llama-server'),
-    modelPath: join(projectRoot, 'data/models/qwen3-4b-instruct-2507-q4_k_m.gguf'),
+    modelPath: join(localModelsDir, qwenGgufDest),
     /** OpenAI互換APIのmodel名(llama-serverは任意文字列を受けるがUI表示にも使う) */
     model: 'qwen3-4b-instruct-2507',
     label: 'ローカル Qwen3-4B (llama.cpp, Metal)',
@@ -73,20 +83,51 @@ export const config = {
     threads: 8,
     startupTimeoutMs: 90_000
   },
-  /** S20-6: ローカルTTS(Kokoro-82M ONNX)。取得: 現状PM手動/P4で取得フロー化 */
+  /** S20-6: ローカルTTS(Kokoro-82M ONNX)。 */
   kokoro: {
-    modelPath: join(projectRoot, 'data/models/kokoro/model.onnx'),
-    vocabPath: join(projectRoot, 'data/models/kokoro/tokenizer.json'),
-    voicesDir: join(projectRoot, 'data/models/kokoro/voices'),
+    modelPath: join(localModelsDir, kokoroModelDest),
+    vocabPath: join(localModelsDir, kokoroVocabDest),
+    voicesDir: join(localModelsDir, 'kokoro/voices'),
     /** R23: 言語→voiceはconfigで差し替え可能(ハードコード禁止) */
-    voice: { ja: 'jf_alpha', en: 'af_heart', zh: 'zf_xiaoxiao' } as Record<
-      import('@shared/types').Lang,
-      string
-    >,
+    voice: kokoroVoice,
     speed: 1.0,
     sampleRate: 24000,
     maxTokens: 510,
     label: 'Kokoro-82M (ONNX)'
+  },
+  /** S20-12: localモードの取得対象資産。整合性はサイズ一致で確認(チェックサムは商用時に導入検討)。 */
+  localAssets: {
+    dir: localModelsDir,
+    items: [
+      {
+        id: 'qwen3-gguf',
+        label: 'Qwen3-4B (翻訳・議事録)',
+        dest: qwenGgufDest,
+        url: 'https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf',
+        bytes: 2_497_281_120
+      },
+      {
+        id: 'kokoro-model',
+        label: 'Kokoro TTS本体',
+        dest: kokoroModelDest,
+        url: 'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/onnx/model.onnx',
+        bytes: 325_532_232
+      },
+      {
+        id: 'kokoro-vocab',
+        label: 'Kokoro語彙',
+        dest: kokoroVocabDest,
+        url: 'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/tokenizer.json',
+        bytes: 3_497
+      },
+      ...kokoroDownloadVoices.map((voice) => ({
+        id: `kokoro-voice-${voice}`,
+        label: `Kokoro音声 (${voice})`,
+        dest: `kokoro/voices/${voice}.bin`,
+        url: `https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/voices/${voice}.bin`,
+        bytes: 522_240
+      }))
+    ]
   },
   diarize: {
     enabled: true,

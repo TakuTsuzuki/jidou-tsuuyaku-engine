@@ -109,6 +109,7 @@ export class ListenPipeline {
       sttEngine: '-',
       sttReady: false,
       translatorReady: false,
+      processingMode: getProcessingMode(),
       virtualMicCandidates: config.virtualMic.candidates
     }
     void this.refreshProviders()
@@ -120,6 +121,9 @@ export class ListenPipeline {
    */
   async refreshProviders(): Promise<void> {
     const generation = ++this.providerRefreshGeneration
+    // S20-15: 再検出中を即時可視化する(ローカル初回はllama起動で最大90秒かかるため、
+    // 旧エンジン名を出し続けると「切替が反映されない」ように見える実地フィードバック対策)
+    this.sendStatus({ llmEngine: undefined, message: 'LLMを切替中…' })
     const llm = await getLlm(true)
     if (generation !== this.providerRefreshGeneration) return
     this.llm = llm
@@ -140,6 +144,7 @@ export class ListenPipeline {
     const localMode = getProcessingMode() === 'local'
     this.sendStatus({
       translatorReady: !!llm,
+      processingMode: getProcessingMode(),
       llmEngine: llm?.label,
       message: llm
         ? openAiIssue

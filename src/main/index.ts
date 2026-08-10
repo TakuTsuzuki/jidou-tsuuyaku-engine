@@ -29,6 +29,7 @@ import { stopWhisperServer } from './pipeline/stt/localWhisper'
 import { getProcessingMode, setProcessingMode } from './pipeline/llm'
 import { stopLlamaServer } from './pipeline/llamaServer'
 import { warmUpKokoro } from './pipeline/tts/kokoro'
+import { fetchLocalModels, localModelsStatus } from './pipeline/modelDownload'
 import { applyToEnv, loadSettings, saveSettings, toSafeSettings } from './settings'
 import { SpeakController } from './speak'
 
@@ -365,6 +366,28 @@ app.whenReady().then(() => {
   // 設定(GUIで完結)。GETはキー実値を含まないSafeSettings、SETは差分パッチを受ける。
   // 旧実装は全設定(APIキー平文含む)をrendererと往復させており不変条件違反だった
   ipcMain.handle(IPC.R2M.SETTINGS_GET, () => toSafeSettings(loadSettings()))
+  ipcMain.handle(IPC.R2M.LOCAL_MODELS_STATUS, () => localModelsStatus())
+  ipcMain.handle(IPC.R2M.LOCAL_MODELS_FETCH, async () => {
+    try {
+      await fetchLocalModels((progress) => {
+        cockpit?.webContents.send(IPC.M2R.LOCAL_MODELS_PROGRESS, progress)
+      })
+    } catch (failure) {
+      const detail = failure as { itemId?: string; error?: string }
+      throw new Error(`${detail.itemId ?? 'model'}: ${detail.error ?? String(failure)}`)
+    }
+    // S20-13: 取得前に失敗していたlocal providerを既存のidle境界規約で再検出する。
+    const requestedMode = pendingProcessingMode ?? getProcessingMode()
+    if (requestedMode === 'local') {
+      if (speak.phaseNow() === 'idle') {
+        pendingProcessingMode = null
+        applyProcessingMode('local')
+      } else {
+        pendingProcessingMode = 'local'
+      }
+    }
+    return localModelsStatus()
+  })
   ipcMain.handle(IPC.R2M.SETTINGS_SET, async (_e, patch: SettingsPatch) => {
     const prev = loadSettings()
     const next = { ...prev, ...patch }

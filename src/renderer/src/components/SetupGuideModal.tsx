@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import type { AppStatus, SetupSummary } from '@shared/types'
+import type { AppStatus, LocalModelsStatus, SetupSummary } from '@shared/types'
+import { deriveLocalDiagnostics } from '@shared/localModels'
 import type { AudioInputInfo } from '../audio/capture'
 import { hasVirtualMic } from '../audio/playback'
 import { testVirtualMicLoopback, type LoopbackResult } from '../audio/diagnostics'
@@ -22,9 +23,16 @@ export function SetupGuideModal({
   const [running, setRunning] = useState(false)
   const [result, setResult] = useState<SetupSummary | null>(null)
   const [diag, setDiag] = useState<LoopbackResult | 'running' | null>(null)
+  const [localModels, setLocalModels] = useState<LocalModelsStatus | null>(null)
+
+  const refreshLocalModels = async (): Promise<void> => {
+    const models = await window.cockpit?.getLocalModelsStatus()
+    if (models) setLocalModels(models)
+  }
 
   useEffect(() => {
     void hasVirtualMic().then(setBh16)
+    void refreshLocalModels()
   }, [result])
 
   const bh16Ok = result?.bh16 ?? bh16
@@ -43,11 +51,14 @@ export function SetupGuideModal({
   const runDiag = async (): Promise<void> => {
     setDiag('running')
     try {
-      setDiag(await testVirtualMicLoopback())
+      const [loopback] = await Promise.all([testVirtualMicLoopback(), refreshLocalModels()])
+      setDiag(loopback)
     } catch {
       setDiag('no-signal')
     }
   }
+
+  const localDiag = localModels ? deriveLocalDiagnostics(localModels, status) : null
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -61,10 +72,32 @@ export function SetupGuideModal({
         <ul className="guide-steps">
           <li>{check(bh16Ok)} 通訳AI音声の送出口(仮想マイク)</li>
           <li>
+            {check(status?.sttReady ?? null)} Whisper(音声認識): {status?.sttEngine ?? '未検出'}
+          </li>
+          <li>
             {check(status?.translatorReady ?? null)} LLM(翻訳・議事録):{' '}
             {status?.llmEngine ?? '未検出(⚙でOpenAIキー設定 or Ollama起動)'}
           </li>
         </ul>
+        <h4>ローカル処理(localモード)</h4>
+        {!localDiag && <p className="guide-intro">ローカル資産を確認中…</p>}
+        {localDiag && (
+          <ul className="guide-steps local-diagnostics">
+            <li>
+              LLM: llama-serverビルド {check(localDiag.llamaServerPresent)} / モデル{' '}
+              {check(localDiag.llamaModelPresent)} / health{' '}
+              {localDiag.llamaHealth === null ? '—' : check(localDiag.llamaHealth)}
+              <small>{localDiag.usageLabel}</small>
+            </li>
+            <li>
+              TTS: Kokoro資産 {check(localDiag.kokoroReady)}
+              {localDiag.kokoroMissingCount > 0 && ` (不足${localDiag.kokoroMissingCount}件)`}
+              {localDiag.kokoroMissingCount > 0 && (
+                <small>⚙ 設定 → 処理モード「ローカル」からモデルを取得してください</small>
+              )}
+            </li>
+          </ul>
+        )}
         {result?.error && <p className="open-questions">⚠︎ {result.error}</p>}
         <p className="guide-intro">
           <small>

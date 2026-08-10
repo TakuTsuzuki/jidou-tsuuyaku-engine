@@ -182,6 +182,23 @@ whisper-server(モデル常駐)+ large-v3-turbo での実測:
 - **翻訳・議事録のLLMはクラウド優先**。GPT-5.6級の翻訳品質・文脈理解はローカルLLMでは代替が難しい。キー未設定時はOllamaへ縮退する
 - 弱点と代替: 意味ベースのend-of-turn検出(Deepgram Flux)やdiarizationが必要になったらクラウドSTTへconfig一つで切替可能
 
+### 5c. ローカル完結モード(processingMode、2026-08-10 S20系)
+
+設計正は docs/DESIGN-LOCAL-STACK.md(承認済み)。設定トグル `processingMode: 'cloud' | 'local'`
+(既定cloud)で、テキスト処理層とTTSだけを端末内へ切り替える(キャプチャ層・音声経路は不変)。
+
+| 役割 | local選定 | 実測(M5 Max、§DESIGN-LOCAL-STACK §8) |
+|---|---|---|
+| MT+議事録 | llama.cpp `llama-server`(:8180)+Qwen3-4B-Instruct q4(Metal) | first-token 22〜29ms(cloud比 ~65倍速)、full 75〜104ms。RSS 4.9GB(ctx8192×parallel4) |
+| TTS | Kokoro-82M ONNX(onnxruntime-node、Pythonレス。G2P: ja=kuromoji+misaki移植 / zh=pinyin-pro+misaki移植 / en=espeak-ng WASM) | 1文 383〜602ms(RTF≈0.15)。初期化失敗・資産不足は`say`へ縮退 |
+| live通訳 | SimulEngine強制(Realtimeはcloud専用) | オフライン完走証明済み(seatbelt遮断E2E全緑) |
+
+- 選択原理: local時はキー有無に関係なくllama固定。起動失敗時はnull(**勝手にcloudへ
+  フォールバックしない**=オフライン保証・データ主権を壊さない)
+- レイテンシはローカルが1桁以上速く、品質はクラウドが上(訳質・声質)。品質判断は
+  ユーザー実機テスト(§DESIGN-LOCAL-STACK §6-4)
+- 「キー未設定時のOllama縮退」(上記§5a)はcloudモードの挙動として現存。localモードとは独立
+
 ## 5b. 多言語(日英中)
 
 - UIで「相手の言語」(auto/en/zh/ja)と「自分の言語」(ja/en/zh)を選択(`ListenOptions`)
