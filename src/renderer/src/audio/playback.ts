@@ -4,6 +4,7 @@
  * スピーカーへのフォールバックやモニタ再生は行わない。
  */
 import { resolveVirtualMicName } from '@shared/virtualMic'
+import { virtualMicCandidates } from './virtualMicPrefs'
 
 let current: HTMLAudioElement[] = []
 
@@ -21,7 +22,10 @@ export async function findVirtualMic(): Promise<string | null> {
     }
   }
   const outputs = devices.filter((device) => device.kind === 'audiooutput')
-  const name = resolveVirtualMicName(outputs.map((device) => device.label))
+  const name = resolveVirtualMicName(
+    outputs.map((device) => device.label),
+    virtualMicCandidates()
+  )
   const d = name
     ? outputs.find((device) => device.label.toLowerCase() === name.toLowerCase())
     : undefined
@@ -76,7 +80,8 @@ export async function playTts(
 export async function hasVirtualMic(): Promise<boolean> {
   const devices = await navigator.mediaDevices.enumerateDevices()
   return resolveVirtualMicName(
-    devices.filter((device) => device.kind === 'audiooutput').map((device) => device.label)
+    devices.filter((device) => device.kind === 'audiooutput').map((device) => device.label),
+    virtualMicCandidates()
   ) !== null
 }
 

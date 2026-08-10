@@ -1,4 +1,5 @@
 import { isVirtualMicName } from '@shared/virtualMic'
+import { virtualMicCandidates } from './virtualMicPrefs'
 
 /**
  * オーディオキャプチャ(docs/ARCHITECTURE.md §1 / DESIGN-SENDSIDE-V8.md)。
@@ -24,7 +25,7 @@ export async function listAudioInputs(): Promise<AudioInputInfo[]> {
     .map((d) => ({
       deviceId: d.deviceId,
       label: d.label || d.deviceId,
-      isVirtualMic: isVirtualMicName(d.label)
+      isVirtualMic: isVirtualMicName(d.label, virtualMicCandidates())
     }))
 }
 

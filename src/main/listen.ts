@@ -100,7 +100,8 @@ export class ListenPipeline {
       listening: false,
       sttEngine: '-',
       sttReady: false,
-      translatorReady: false
+      translatorReady: false,
+      virtualMicCandidates: config.virtualMic.candidates
     }
     void this.refreshProviders()
   }

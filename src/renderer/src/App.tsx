@@ -20,6 +20,7 @@ import { SettingsModal } from './components/SettingsModal'
 import { SetupGuideModal } from './components/SetupGuideModal'
 import { listAudioInputs, startCapture, type AudioInputInfo, type CaptureHandle } from './audio/capture'
 import { playTts, stopTts } from './audio/playback'
+import { setVirtualMicCandidates } from './audio/virtualMicPrefs'
 import {
   endSpeakStream,
   getWorkletAudioStats,
@@ -128,7 +129,11 @@ export function App(): React.JSX.Element {
         )
       }),
       window.cockpit?.on(IPC.M2R.LIVE_MINUTES, (l) => setLiveMinutes(l as LiveMinutes)),
-      window.cockpit?.on(IPC.M2R.STATUS, (s) => setStatus(s as AppStatus)),
+      window.cockpit?.on(IPC.M2R.STATUS, (s) => {
+        setStatus(s as AppStatus)
+        // 仮想マイク候補はmainのconfigが単一ソース(S6系)。sink解決/マイク除外へ反映
+        setVirtualMicCandidates((s as AppStatus).virtualMicCandidates)
+      }),
       window.cockpit?.on(IPC.M2R.SPEAK_STATE, (s) => {
         const st = s as SpeakState
         setSpeakState(st)

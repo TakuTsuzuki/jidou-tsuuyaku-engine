@@ -5,6 +5,7 @@
  * NG: 仮想マイクのループバックが機能していない(ドライバ異常)
  */
 import { resolveVirtualMicName } from '@shared/virtualMic'
+import { virtualMicCandidates } from './virtualMicPrefs'
 
 export type LoopbackResult = 'ok' | 'no-signal' | 'no-device'
 
@@ -15,7 +16,8 @@ export async function testVirtualMicLoopback(): Promise<LoopbackResult> {
   const name = resolveVirtualMicName(
     inputNames.filter((inputName) =>
       outputNames.some((outputName) => outputName.toLowerCase() === inputName.toLowerCase())
-    )
+    ),
+    virtualMicCandidates()
   )
   const sink = name
     ? devices.find(

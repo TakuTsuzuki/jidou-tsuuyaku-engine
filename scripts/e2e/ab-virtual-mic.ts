@@ -439,9 +439,10 @@ async function runDriver(driver: DriverName, fixture: string, reportDir: string)
     if (audioReceived) snapshot(result, 'translated-audio-observed', audioReceived)
     else result.errors.push('rtAudioBytes/rendererChunksOut/workletPushed did not all increase')
 
-    // TTS末尾を録音へ含める。rtAudioBytesが2秒不変になるまで待ち、さらにsinkを1秒排出する。
-    await waitForCounterQuiet(2_000, 25_000)
-    await delay(1_000)
+    // TTS末尾を録音へ含める。受信+実再生の両カウンタが2.5秒不変になるまで待ち、
+    // さらにsink排出の猶予を2秒置く。
+    await waitForCounterQuiet(2_500, 30_000)
+    await delay(2_000)
     snapshot(result, 'before-live-stop', await getState())
     await postJson('/speak/live', { on: false })
     const idle = await waitForState((state) => state.speakPhase === 'idle', 15_000)
@@ -505,12 +506,16 @@ async function runDriver(driver: DriverName, fixture: string, reportDir: string)
               normalizeLatin(result.wavTranscript).includes(keyword)
             ])
           )
-          // キーワード集合は情報表示のみ(whisperのTTS聞き取りゆらぎでfalse negativeになる)。
-          // ゲートは「英語転写が非自明に得られたか」+ compareDrivers での両ドライバ転写一致度。
-          result.checks.outputKeywords = normalizeLatin(result.wavTranscript).trim().length >= 10
+          // 出力ゲート: 録音転写に期待キーワードが3つ中2つ以上含まれること。
+          // LLM訳はrun毎に言い回しが揺れる(実測: "next Friday"→"next week"化でfriday欠落)
+          // ため全キーワード必須にしない。TTS未到達時の幽霊転写(フィクスチャ日本語の
+          // whisper自動英訳)は実測1/3以下なので2/3閾値で分離できる。編集距離は情報記録のみ。
+          const keywordHitCount = Object.values(result.outputKeywordHits).filter(Boolean).length
+          result.checks.outputKeywords = keywordHitCount >= 2
           if (!result.checks.outputKeywords) {
             result.errors.push(
-              `recording STT produced no substantial English transcript: "${result.wavTranscript.slice(0, 80)}"`
+              `recording STT has only ${keywordHitCount}/${EXPECTED_OUTPUT_KEYWORDS.length} expected keywords ` +
+                `(need >= 2) in "${result.wavTranscript.slice(0, 100)}"`
             )
           }
         }
@@ -578,12 +583,17 @@ async function waitForState(
 }
 
 async function waitForCounterQuiet(quietMs: number, timeoutMs: number): Promise<void> {
+  // rtAudioBytes(受信)だけでなくworkletPushed(実再生)も静止するまで待つ。
+  // 受信完了後も再生バッファの排出が数秒続くため、受信のみの静止判定では
+  // 録音停止がTTS末尾(場合によっては全体)を取りこぼす(BlackHole側で実発生)。
+  const key = (state: DebugState): string =>
+    `${state.rtAudioBytes}:${state.flow?.workletPushed ?? 0}`
   const deadline = Date.now() + timeoutMs
-  let previous = (await getState()).rtAudioBytes
+  let previous = key(await getState())
   let lastChange = Date.now()
   while (Date.now() < deadline) {
     await delay(300)
-    const current = (await getState()).rtAudioBytes
+    const current = key(await getState())
     if (current !== previous) {
       previous = current
       lastChange = Date.now()
@@ -867,23 +877,23 @@ function compareDrivers(report: ComparisonReport): void {
     [epiMic.driver]: sttRight
   }
   report.comparison.outputEditRatio = sttRatio === null ? null : round(sttRatio, 4)
-  report.comparison.outputBothMatch =
-    report.drivers.every((driver) => driver.checks.outputKeywords) && (sttRatio ?? 1) <= 0.35
-  if ((sttRatio ?? 1) > 0.35) {
-    for (const driver of report.drivers) {
-      driver.errors.push(`output STT A/B mismatch: editRatio=${sttRatio ?? 'n/a'} (pass <= 0.35)`)
-    }
-  }
+  // 出力一致 = 両ドライバとも録音転写が期待キーワードを満たすこと。転写同士の
+  // 編集距離はLLM訳の言い回し揺らぎを拾うため情報記録のみ(ゲートにしない)。
+  report.comparison.outputBothMatch = report.drivers.every(
+    (driver) => driver.checks.outputKeywords
+  )
   // underruns は環境負荷で絶対値が振れるため、両ドライバの差分で同等性を判定する
   const underrunDelta =
     typeof blackHole.underruns === 'number' && typeof epiMic.underruns === 'number'
       ? Math.abs(blackHole.underruns - epiMic.underruns)
       : null
-  if (underrunDelta !== null && underrunDelta > 2) {
+  // 実測でBlackHole側1,3,5回/NinjaMic側0-2回とrun順・負荷依存で振れる(ドライバ相関なし)。
+  // 粗い乖離だけ検出する。
+  if (underrunDelta !== null && underrunDelta > 8) {
     for (const driver of report.drivers) {
       driver.checks.basicE2e = false
       driver.errors.push(
-        `underrun A/B divergence: BlackHole=${blackHole.underruns} NinjaMic=${epiMic.underruns} (pass |Δ| <= 2)`
+        `underrun A/B divergence: BlackHole=${blackHole.underruns} NinjaMic=${epiMic.underruns} (pass |Δ| <= 8)`
       )
     }
   }

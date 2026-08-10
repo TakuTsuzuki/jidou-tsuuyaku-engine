@@ -70,7 +70,7 @@
 
 | ID | 仕様 | 検証 |
 |---|---|---|
-| S6-1 | 仮想マイク(AI音声注入口)は`src/shared/virtualMic.ts`の候補名リストで解決し、`NinjaMic 16ch`を優先、移行期間は`BlackHole 16ch`へフォールバックする(大文字小文字無視・完全一致)。mainは`config.virtualMic.candidates`だけを参照し、`JIDO_VIRTUAL_MIC`があればE2E/実験用の最優先候補として先頭へ挿入する。現行の自動インストーラ導線は同梱済み旧pkgを維持し、NinjaMic.pkgへ後続移行する | `virtualMic.test.ts`+`audioPlan.test.ts`+実機 |
+| S6-1 | 仮想マイク(AI音声注入口)は`src/shared/virtualMic.ts`の候補名リストで解決し、`NinjaMic 16ch`を優先、移行期間は`BlackHole 16ch`へフォールバックする(大文字小文字無視・**部分一致**。Chromiumのラベルは"Default - <名前>"等CoreAudio名と完全一致しないため。完全一致は同一候補内で部分一致より優先し、集約デバイスが実デバイスに勝たない)。mainは`config.virtualMic.candidates`だけを参照し、`JIDO_VIRTUAL_MIC`があればE2E/実験用の最優先候補として先頭へ挿入する。候補リストは`AppStatus.virtualMicCandidates`でrendererへ伝搬し、rendererのsink解決・マイク除外もこれに従う(main/rendererの解決が割れるとTTSが別デバイスへ出る)。現行の自動インストーラ導線は同梱済み旧pkgを維持し、NinjaMic.pkgへ後続移行する | `virtualMic.test.ts`+`virtualMicPrefs.test.ts`+`audioPlan.test.ts`+実機 |
 | S6-5 | 復元時、保存していたデバイスが存在しない場合はスキップする(抜かれたヘッドセット等) | `audioPlan.test.ts` |
 | S6-7 | AI音声経路の自己診断: テストトーンを候補順で解決した同一仮想マイクの出力へ再生し、入力側で受信検証する。OKなのに届かない場合は会議アプリのマイク固定が原因と案内(推奨設定は「システムと同一」) | 実機 |
 | S6-8(v4) | **通訳モード区間のみ**既定入力→S6-1で解決した仮想マイクへ一時切替(会議アプリへは無音、AI音声のみ届く)。idle復帰・barge-in・ウォッチドッグ・アプリ終了のいずれでも必ず実マイクへ復元。既定出力・音量には一切触れない。**v4: 切替/復元はAudioRouteManagerのdesired-state直列キュー経由**: 連続するexit→enterは適用時に合流しデバイス操作0回(fire-and-forget exitとenterの並走でaudio-state.jsonが消え仮想マイクへ固着する実地レースの根治)。1トランザクション5sタイムアウト(ヘルパーのハングでキューが死なない=R10)。**v5: 切替の成否はキャッシュでなく実デバイスで照合(verify)し、失敗時は1回再適用**。通訳区間中は2秒ごとの**ドリフト監視**で、BTヘッドセット(HFP)や他アプリ(Discordマイクテスト等)による既定入力の奪い返しを検知して再適用する(上限5回、超過で原因を明示して警告)。内部キー/型の`bh16`は仮想マイクを表す歴史的名称として互換維持する | `audioRoute.test.ts`+`audioPlan.test.ts`+実機 |

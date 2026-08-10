@@ -11,11 +11,34 @@ describe('S6: 仮想マイク候補の共通解決', () => {
     expect(resolveVirtualMicName(['BlackHole 16ch', 'NinjaMic 16ch'])).toBe('NinjaMic 16ch')
   })
 
-  it('大文字小文字を無視した完全一致だけを仮想マイクとして扱う', () => {
+  it('大文字小文字無視の部分一致で仮想マイクを検出する(Chromiumのラベル装飾対応)', () => {
+    // Chromium/Electronのラベルは "Default - <名前>" 等、CoreAudio名と完全一致しない
+    // ことがある(実機Discordテストで無音の根本原因になった退行)。旧実装の
+    // 部分一致セマンティクスを共通関数でも維持する。
     expect(isVirtualMicName('ninjamic 16CH')).toBe(true)
     expect(isVirtualMicName('BLACKHOLE 16CH')).toBe(true)
-    expect(isVirtualMicName('NinjaMic 16ch (Aggregate)')).toBe(false)
+    expect(isVirtualMicName('Default - NinjaMic 16ch')).toBe(true)
+    expect(isVirtualMicName('NinjaMic 16ch (Virtual)')).toBe(true)
+    // 候補名を含む集約デバイスも「仮想マイク系」として扱う(マイク自動選択から
+    // 除外する用途では、これを実マイク扱いするとエコーになるため包含が安全側)
+    expect(isVirtualMicName('NinjaMic 16ch (Aggregate)')).toBe(true)
     expect(isVirtualMicName('BlackHole 2ch')).toBe(false)
+    expect(isVirtualMicName('MacBook Proのマイク')).toBe(false)
+  })
+
+  it('解決は完全一致を部分一致より優先する(Aggregateが実デバイスに勝たない)', () => {
+    expect(
+      resolveVirtualMicName(['NinjaMic 16ch (Aggregate)', 'NinjaMic 16ch'])
+    ).toBe('NinjaMic 16ch')
+    // 完全一致が無ければ装飾付きラベルを受理する(setSinkId先の発見が最優先)
+    expect(resolveVirtualMicName(['Default - NinjaMic 16ch', 'MacBook Pro Speakers'])).toBe(
+      'Default - NinjaMic 16ch'
+    )
+    // 候補優先順は維持: NinjaMic系が(装飾付きでも)BlackHole完全一致より先
+    expect(
+      resolveVirtualMicName(['BlackHole 16ch', 'NinjaMic 16ch (Virtual)'])
+    ).toBe('NinjaMic 16ch (Virtual)')
+    expect(resolveVirtualMicName(['MacBook Pro Speakers'])).toBe(null)
   })
 
   it('JIDO_VIRTUAL_MICをmain候補リストの先頭へ挿入する', async () => {

@@ -146,6 +146,12 @@ export interface AppStatus {
    * 「相手が実際に聞く最終ミックス」をmainへ送りWAV保存する(製品動作では常にundefined)
    */
   debugAudioCapture?: boolean
+  /**
+   * 仮想マイク候補名(優先順)。mainのconfig(JIDO_VIRTUAL_MIC上書き込み)が単一ソースで、
+   * rendererのsink解決・マイク除外はこれに従う(main/rendererで解決が割れると
+   * TTSが別デバイスへ出て「相手に未送出」になる実バグの対策)
+   */
+  virtualMicCandidates?: readonly string[]
   message?: string // エラーやガイダンス
 }
 
