@@ -1,3 +1,6 @@
+import { containment, textNgrams } from '@shared/logArbiter'
+import { config } from '../config'
+
 export type TranscriptStream = 'source' | 'spoken'
 
 export interface SpeakTranscriptDraft {
@@ -156,7 +159,8 @@ export function pushTranscriptDelta(
 export function flushTranscriptState(
   state: TranscriptAgentState,
   atMs: number,
-  force = false
+  force = false,
+  dupThreshold = config.speak.spokenBacklogDupThreshold
 ): TranscriptTransition {
   const active = state.active
   if (!active || (!force && atMs - active.lastDeltaAt < TRANSCRIPT_IDLE_FINALIZE_MS)) {
@@ -165,6 +169,14 @@ export function flushTranscriptState(
   // S17-9: source無し(訳出バックログ)のfinalは新規セグメントにせず、直前finalへ
   // 「訳の続き」として同一IDで追記する。spokenをsourceへ昇格させない
   if (!active.source.trim() && active.spoken.trim() && state.lastFinal) {
+    // S17-9(v2): 直前final訳の焼き直し(エコー由来の再訳等)は訳の続きではない。
+    // 追記すると同一フレーズがfinal訳へ連結増殖する(実地2026-08-10: 約7回連結)
+    if (
+      containment(textNgrams(active.spoken), textNgrams(state.lastFinal.spoken)) >=
+      dupThreshold
+    ) {
+      return { state: { ...state, active: null }, emissions: [] }
+    }
     const merged: SpeakTranscriptDraft = {
       ...state.lastFinal,
       spoken: joinSpoken(state.lastFinal.spoken, active.spoken),

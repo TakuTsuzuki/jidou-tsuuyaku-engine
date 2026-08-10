@@ -96,9 +96,23 @@ export function judgeRemoteCandidate(
 export function judgeMeCandidate(
   text: string,
   atMs: number,
+  aiOut: AiOutInterval[],
   history: ArbiterHistory,
   cfg: ArbiterConfig
 ): ArbiterVerdict {
+  // S19-1(v3): 自送出訳のセルフエコー(仮想マイク誤解決・スピーカー漏れ等で
+  // AI音声がmeマイク経路へ回り込むケース。実地2026-08-10: 同文meセグメント7連発)。
+  // 判定窓はjudgeRemoteCandidateと同じAI送出タイムライン+tailに限定し、
+  // 窓外で本当に自分が同じ内容を話した場合は守る
+  const duringAiOutput = aiOut.some(
+    (interval) => atMs >= interval.startMs && atMs <= interval.endMs + cfg.aiOutTailMs
+  )
+  if (
+    duringAiOutput &&
+    maximumContainment(text, history.spoken, atMs, cfg.windowMs) >= cfg.containmentThreshold
+  ) {
+    return 'drop-echo'
+  }
   return maximumContainment(
     text,
     history.remote,
@@ -125,7 +139,7 @@ export class LogArbiter {
 
   judgeMe(text: string, atMs: number): ArbiterVerdict {
     this.prune(atMs)
-    return judgeMeCandidate(text, atMs, this.history, this.cfg)
+    return judgeMeCandidate(text, atMs, this.aiOutIntervals(), this.history, this.cfg)
   }
 
   rememberSpoken(text: string, atMs: number): void {

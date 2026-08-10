@@ -54,7 +54,7 @@
   S18 スクロール・カラオケ)。**本書の新規挙動は実装前に SPECS.md へ S21〜S26 系として登録する**
 - 現行実装: src/renderer/src/App.tsx、components/(HeaderBar / TranscriptPane / LiveMinutesPane /
   SpeakBar / SettingsModal / SetupGuideModal)、style.css
-- 「BH16」= S6-1 で解決される仮想マイク(本体側で EpiMic への抽象化が進行中。本書は
+- 「BH16」= S6-1 で解決される仮想マイク(本体側でNinjaMicへの抽象化が完了済み。本書は
   「仮想マイク」と表記し特定製品名に依存しない)
 
 ## 1. 現行コクピットUIの棚卸し(刷新後も全機能維持)

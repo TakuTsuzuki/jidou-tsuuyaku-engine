@@ -5,6 +5,35 @@ export type Lang = 'ja' | 'en' | 'zh'
 /** 聞き取り言語の指定('auto'は自動判定) */
 export type ListenLang = Lang | 'auto'
 
+/** S20: 翻訳・議事録・通訳音声の処理先。 */
+export type ProcessingMode = 'cloud' | 'local'
+
+/** S20-12: rendererへ公開するローカル資産状態。URL・保存先はmainから出さない。 */
+export interface LocalModelItemStatus {
+  id: string
+  label: string
+  bytes: number
+  present: boolean
+}
+
+/** S20-12: 1ファイルの取得進捗。失敗時はerrorを持ち、途中の.partは保持される。 */
+export interface LocalModelsProgress {
+  itemId: string
+  receivedBytes?: number
+  totalBytes?: number
+  error?: string
+}
+
+/** S20-12/S20-14: ローカル資産と取得処理のスナップショット。 */
+export interface LocalModelsStatus {
+  items: LocalModelItemStatus[]
+  ready: boolean
+  fetching: boolean
+  progress?: LocalModelsProgress
+  llamaServerPresent: boolean
+  kokoroReady: boolean
+}
+
 export const LANG_LABEL: Record<ListenLang, string> = {
   ja: '日本語',
   en: 'English',
@@ -71,6 +100,8 @@ export interface MeetingBrief {
 /** GUI設定(userData/settings.jsonに保存。APIキー含めすべてGUIで完結) */
 export interface UserSettings {
   openaiApiKey: string
+  /** S20: cloud=OpenAI優先、local=端末内のllama.cpp/sayで完結 */
+  processingMode: ProcessingMode
   /** 録音操作の登録キー(要 入力監視権限)。⌥Spaceトグルは常に併用可 */
   pttKey: PttKey
   /** 会議言語・自分の言語(前回選択を記憶) */
@@ -88,6 +119,7 @@ export interface UserSettings {
 
 export const DEFAULT_SETTINGS: UserSettings = {
   openaiApiKey: '',
+  processingMode: 'cloud',
   pttKey: 'fn',
   meetingLang: 'auto',
   myLang: 'ja',
@@ -136,6 +168,8 @@ export interface AppStatus {
   sttEngine: string // 例: "local whisper.cpp (large-v3-turbo, Metal)"
   sttReady: boolean
   translatorReady: boolean // LLM(OpenAI/ローカル)が利用可能か
+  /** S20-14: 現在の実効処理モード。保存値ではなくセッション境界で反映済みの値。 */
+  processingMode: ProcessingMode
   /** 使用中LLMの表示名(例: "OpenAI" / "ローカル qwen3.6:35b")。未検出はundefined */
   llmEngine?: string
   /** 通訳モード区間の実マイク名(S4-3のマイク解決に使用。既定入力がBH16へ一時切替中)。通常はnull */
@@ -149,6 +183,12 @@ export interface AppStatus {
    * 「相手が実際に聞く最終ミックス」をmainへ送りWAV保存する(製品動作では常にundefined)
    */
   debugAudioCapture?: boolean
+  /**
+   * 仮想マイク候補名(優先順)。mainのconfig(JIDO_VIRTUAL_MIC上書き込み)が単一ソースで、
+   * rendererのsink解決・マイク除外はこれに従う(main/rendererで解決が割れると
+   * TTSが別デバイスへ出て「相手に未送出」になる実バグの対策)
+   */
+  virtualMicCandidates?: readonly string[]
   message?: string // エラーやガイダンス
 }
 

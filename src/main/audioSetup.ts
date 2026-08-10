@@ -5,7 +5,7 @@ import { promisify } from 'node:util'
 import { app, dialog, type BrowserWindow } from 'electron'
 import {
   AGG_UID,
-  findBh16,
+  findVirtualMic,
   planInterpreterOff,
   planInterpreterOn,
   type AudioStatus,
@@ -18,6 +18,7 @@ const run = promisify(execFile)
 const projectRoot = appRoot
 const HELPER = join(projectRoot, 'vendor/bin/audio-setup')
 const HELPER_SRC = join(projectRoot, 'scripts/audio-setup.swift')
+// TODO: NinjaMic.pkg化。移行中は同梱の BlackHole 16ch pkg をインストーラ導線に使用する。
 const DRIVER_PKG = join(projectRoot, 'vendor/drivers/BlackHole16ch.pkg')
 const stateFile = (): string => join(app.getPath('userData'), 'audio-state.json')
 
@@ -42,7 +43,7 @@ export async function audioStatus(): Promise<AudioStatus> {
 export async function isVirtualMicInUse(): Promise<boolean> {
   try {
     const st = await audioStatus()
-    const bh16 = findBh16(st)
+    const bh16 = findVirtualMic(st)
     if (!bh16) return false
     const { stdout } = await run(HELPER, ['running', bh16.uid])
     const result = JSON.parse(stdout) as { running?: unknown }
@@ -54,11 +55,11 @@ export async function isVirtualMicInUse(): Promise<boolean> {
 
 /**
  * S6-1(v3): 同梱ドライバの自動インストール。必要なのは通訳AI音声の注入口
- * (BlackHole 16ch)のみ。会議音声の取得はシステム出力タップで行うためBH2は不要
+ * 仮想マイクのみ。会議音声の取得はシステム出力タップで行うため旧2chデバイスは不要
  */
 export async function ensureDrivers(parent: BrowserWindow | null): Promise<SetupSummary> {
   let st = await audioStatus()
-  if (findBh16(st)) return summarize(st)
+  if (findVirtualMic(st)) return summarize(st)
 
   if (!existsSync(DRIVER_PKG)) {
     return { ...summarize(st), error: 'ドライバpkgが見つかりません(vendor/drivers)' }
@@ -69,7 +70,7 @@ export async function ensureDrivers(parent: BrowserWindow | null): Promise<Setup
     title: '初回セットアップ',
     message: '仮想マイクドライバをインストールします',
     detail:
-      '通訳AI音声を会議アプリへ届けるための仮想マイク(BlackHole 16ch)をインストールします。\nmacOSの管理者パスワードの入力を求められます(初回のみ)。',
+      '通訳AI音声を会議アプリへ届けるための仮想マイクをインストールします。\nmacOSの管理者パスワードの入力を求められます(初回のみ)。',
     buttons: ['インストール', '後で'],
     defaultId: 0,
     cancelId: 1
@@ -97,7 +98,7 @@ export async function ensureDrivers(parent: BrowserWindow | null): Promise<Setup
     await new Promise((r) => setTimeout(r, 1000))
     try {
       st = await audioStatus()
-      if (findBh16(st)) break
+      if (findVirtualMic(st)) break
     } catch {
       // coreaudiod再起動中は失敗しうる
     }
@@ -169,5 +170,6 @@ function readState(): (InterpreterState & { realMicName?: string | null }) | nul
 }
 
 function summarize(st: AudioStatus): SetupSummary {
-  return { bh16: !!findBh16(st) }
+  // bh16は仮想マイクを表す歴史的名称。互換性のためSetupSummaryのキーは維持する。
+  return { bh16: !!findVirtualMic(st) }
 }

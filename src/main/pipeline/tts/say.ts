@@ -9,7 +9,7 @@ import type { TtsOptions, TtsProvider } from './TtsProvider'
 const run = promisify(execFile)
 
 /** macOS標準ボイス(言語別)。APIキー不要のローカルフォールバック */
-const VOICE: Record<Lang, string> = {
+export const VOICE: Record<Lang, string> = {
   en: 'Samantha',
   ja: 'Kyoko',
   zh: 'Tingting'

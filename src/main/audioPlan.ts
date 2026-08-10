@@ -3,6 +3,8 @@
  * v3(R15 タップ方式)では既定デバイスの変更は**通訳モード区間の既定入力のみ**。
  * 実行(CoreAudio操作)は audioSetup.ts / scripts/audio-setup.swift が担う。
  */
+import { resolveVirtualMicName } from '@shared/virtualMic'
+import { config } from './config'
 
 /** 旧方式(複数出力装置)のUID。起動時の掃除にのみ使う */
 export const AGG_UID = 'jp.epistra.jido-tsuyaku.multi-output'
@@ -23,8 +25,19 @@ export interface AudioStatus {
 const byUid = (s: AudioStatus, uid: string): AudioDeviceInfo | undefined =>
   s.devices.find((d) => d.uid === uid)
 
-export const findBh16 = (s: AudioStatus): AudioDeviceInfo | undefined =>
-  s.devices.find((d) => /blackhole 16ch/i.test(d.name))
+const sameName = (left: string, right: string): boolean =>
+  left.toLowerCase() === right.toLowerCase()
+
+const isConfiguredVirtualMicName = (name: string): boolean =>
+  resolveVirtualMicName([name], config.virtualMic.candidates) !== null
+
+export const findVirtualMic = (s: AudioStatus): AudioDeviceInfo | undefined => {
+  const name = resolveVirtualMicName(
+    s.devices.map((device) => device.name),
+    config.virtualMic.candidates
+  )
+  return name ? s.devices.find((device) => sameName(device.name, name)) : undefined
+}
 
 export type InterpreterOnPlan =
   | {
@@ -38,12 +51,12 @@ export type InterpreterOnPlan =
   | { ok: false; reason: string }
 
 /**
- * S6-8: 通訳モード開始の計画。既定入力→BlackHole 16ch(=会議アプリへは無音、
+ * S6-8: 通訳モード開始の計画。既定入力→仮想マイク(=会議アプリへは無音、
  * AI音声のみ届く)。既定出力には一切触れない(会議音声はタップで取得, R15)
  */
 export function planInterpreterOn(s: AudioStatus): InterpreterOnPlan {
-  const bh16 = findBh16(s)
-  if (!bh16) return { ok: false, reason: 'BlackHole 16ch がありません(ドライバ未導入)' }
+  const bh16 = findVirtualMic(s)
+  if (!bh16) return { ok: false, reason: '仮想マイクがありません(ドライバ未導入)' }
   const already = s.defaultInput === bh16.uid
   const prevDev = already ? undefined : byUid(s, s.defaultInput)
   return {
@@ -69,9 +82,9 @@ export function planInterpreterOff(
   s: AudioStatus
 ): { setInput: string | null } {
   if (state.prevInput && byUid(s, state.prevInput)) return { setInput: state.prevInput }
-  const bh16 = findBh16(s)
-  if (state.prevInput && bh16 && s.defaultInput === bh16.uid) {
-    const real = s.devices.find((d) => d.inputs > 0 && !/blackhole/i.test(d.name))
+  const current = byUid(s, s.defaultInput)
+  if (state.prevInput && current && isConfiguredVirtualMicName(current.name)) {
+    const real = s.devices.find((d) => d.inputs > 0 && !isConfiguredVirtualMicName(d.name))
     if (real) return { setInput: real.uid }
   }
   return { setInput: null }

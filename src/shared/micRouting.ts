@@ -16,6 +16,8 @@ export const SPEAK_REPREROLL_MAX_MS = 300
 export const SPEAK_REPREROLL_ESCALATE_WINDOW_MS = 5_000
 /** S8-4改3: この長さの連続無音出力で「フレーズ終端」とみなし再プリロールへ入る。 */
 export const SPEAK_REBUFFER_AFTER_MS = 250
+/** S8-17: 途切れ境界のデクリック(ギャップ前後のフェード長)。プリロールと違い遅延を増やさない */
+export const SPEAK_DECLICK_RAMP_MS = 3
 /** マイク無音警告(製品機能): この閾値未満(int16 RMS)が窓時間続いたら一度だけ通知 */
 export const SILENT_INPUT_RMS = 120
 export const SILENT_INPUT_WINDOW_MS = 15_000

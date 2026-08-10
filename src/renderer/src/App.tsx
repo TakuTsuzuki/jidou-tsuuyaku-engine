@@ -28,6 +28,7 @@ import { SettingsModal } from './components/SettingsModal'
 import { SetupGuideModal } from './components/SetupGuideModal'
 import { listAudioInputs, startCapture, type AudioInputInfo, type CaptureHandle } from './audio/capture'
 import { playTts, stopTts } from './audio/playback'
+import { setVirtualMicCandidates } from './audio/virtualMicPrefs'
 import {
   endSpeakStream,
   getWorkletAudioStats,
@@ -153,7 +154,11 @@ export function App(): React.JSX.Element {
         )
       }),
       window.cockpit?.on(IPC.M2R.LIVE_MINUTES, (l) => setLiveMinutes(l as LiveMinutes)),
-      window.cockpit?.on(IPC.M2R.STATUS, (s) => setStatus(s as AppStatus)),
+      window.cockpit?.on(IPC.M2R.STATUS, (s) => {
+        setStatus(s as AppStatus)
+        // 仮想マイク候補はmainのconfigが単一ソース(S6系)。sink解決/マイク除外へ反映
+        setVirtualMicCandidates((s as AppStatus).virtualMicCandidates)
+      }),
       window.cockpit?.on(IPC.M2R.SPEAK_STATE, (s) => {
         const st = s as SpeakState
         setSpeakState(st)
@@ -451,7 +456,7 @@ export function App(): React.JSX.Element {
   // mainへ送りWAV保存する。製品動作(debugAudioCapture未設定)では一切動かない
   const debugBh16Capture = useRef<CaptureHandle | null>(null)
   const debugBh16Generation = useRef(0)
-  const debugBh16DeviceId = inputs.find((d) => d.isBlackhole && d.deviceId !== 'default')?.deviceId
+  const debugBh16DeviceId = inputs.find((d) => d.isVirtualMic && d.deviceId !== 'default')?.deviceId
   useEffect(() => {
     const wanted = !!status?.debugAudioCapture
     // S9-6拡張v3: 注入信号タップ(dbg-tx-ai)はBH16列挙に依存しないため先に切り替える
@@ -633,7 +638,7 @@ export function App(): React.JSX.Element {
 
   const sidebarShown = layout.sidebarVisible
   const virtualMicLabel =
-    inputs.find((d) => d.isBlackhole && d.deviceId !== 'default')?.label ?? null
+    inputs.find((d) => d.isVirtualMic && d.deviceId !== 'default')?.label ?? null
 
   return (
     <div className="cockpit" ref={rootRef}>

@@ -23,6 +23,12 @@ class PcmStreamPlayerProcessor extends AudioWorkletProcessor {
     this.escalateWindow = Math.max(1, Math.trunc(config.escalateWindowSamples ?? sampleRate * 5))
     this.outputClock = 0
     this.lastRebufferAt = -Infinity
+    // S8-17: 連続位相リサンプル(前チャンク末尾持ち越し)とギャップ境界デクリック
+    this.resamplePrev = 0
+    this.hasResamplePrev = false
+    this.resamplePos = 0
+    this.declickRamp = Math.max(0, Math.trunc(config.declickRampSamples ?? 0))
+    this.pendingFadeIn = false
     this.ring = new Float32Array(this.capacity)
     this.readIndex = 0
     this.writeIndex = 0
@@ -60,23 +66,35 @@ class PcmStreamPlayerProcessor extends AudioWorkletProcessor {
     }
   }
 
+  /**
+   * S8-17: チャンク境界をまたいで位相が連続するリサンプル。前チャンクの末尾1サンプルを
+   * 持ち越して補間し、境界の時間跳び(周期的クリック)を作らない。末尾1入力サンプル
+   * ぶんの出力は次チャンクへ持ち越される(24kHzで約42µs)
+   */
   resample(input) {
     if (!(input instanceof Float32Array) || input.length === 0) return new Float32Array()
     if (this.inputRate === this.outputRate) return input
-    const outputLength = Math.max(
-      1,
-      Math.round((input.length * this.outputRate) / this.inputRate)
-    )
-    const output = new Float32Array(outputLength)
-    const sourceStep = this.inputRate / this.outputRate
-    for (let i = 0; i < outputLength; i++) {
-      const position = i * sourceStep
-      const left = Math.min(input.length - 1, Math.floor(position))
-      const right = Math.min(input.length - 1, left + 1)
-      const fraction = position - left
-      output[i] = input[left] + (input[right] - input[left]) * fraction
+    const extLength = input.length + (this.hasResamplePrev ? 1 : 0)
+    const ext = new Float32Array(extLength)
+    let base = 0
+    if (this.hasResamplePrev) {
+      ext[0] = this.resamplePrev
+      base = 1
     }
-    return output
+    ext.set(input, base)
+    const step = this.inputRate / this.outputRate
+    const out = []
+    let pos = this.resamplePos
+    while (Math.floor(pos) + 1 <= extLength - 1) {
+      const left = Math.floor(pos)
+      const fraction = pos - left
+      out.push(ext[left] + (ext[left + 1] - ext[left]) * fraction)
+      pos += step
+    }
+    this.resamplePos = pos - (extLength - 1)
+    this.resamplePrev = ext[extLength - 1]
+    this.hasResamplePrev = true
+    return Float32Array.from(out)
   }
 
   push(input) {
@@ -151,6 +169,7 @@ class PcmStreamPlayerProcessor extends AudioWorkletProcessor {
     }
     let readable = 0
     if (this.started) {
+      const emptyRunAtEntry = this.emptyRun
       readable = Math.min(output.length, this.size)
       for (let i = 0; i < readable; i++) {
         output[i] = this.ring[this.readIndex]
@@ -158,6 +177,20 @@ class PcmStreamPlayerProcessor extends AudioWorkletProcessor {
       }
       this.size -= readable
       this.playedSamples += readable
+      // S8-17: ギャップ境界のデクリック(復帰=先頭ランプアップ/枯渇開始=末尾ランプダウン)
+      if (readable > 0 && this.declickRamp > 0) {
+        if (emptyRunAtEntry > 0 || this.pendingFadeIn) {
+          const rampIn = Math.min(readable, this.declickRamp)
+          for (let k = 0; k < rampIn; k++) output[k] *= (k + 1) / rampIn
+        }
+        this.pendingFadeIn = false
+        if (readable < output.length) {
+          const rampOut = Math.min(readable, this.declickRamp)
+          for (let k = 0; k < rampOut; k++) {
+            output[readable - rampOut + k] *= (rampOut - 1 - k) / rampOut
+          }
+        }
+      }
       // S8-4改3: フレーズ途中の欠落はカウント、一定以上の連続無音は「フレーズ終端」
       // とみなして次フレーズを再プリロールで受ける(バースト到着のジッタを吸収)
       if (!this.ending) {

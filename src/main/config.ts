@@ -1,8 +1,20 @@
 import { join } from 'node:path'
 import { PCM_SAMPLE_RATE } from '@shared/pcm'
+import { VIRTUAL_MIC_CANDIDATES } from '@shared/virtualMic'
 import { appRoot } from './paths'
 
 const projectRoot = appRoot
+const virtualMicOverride = process.env.JIDO_VIRTUAL_MIC?.trim()
+const localModelsDir = join(projectRoot, 'data/models')
+const qwenGgufDest = 'qwen3-4b-instruct-2507-q4_k_m.gguf'
+const kokoroModelDest = 'kokoro/model.onnx'
+const kokoroVocabDest = 'kokoro/tokenizer.json'
+const kokoroVoice = { ja: 'jf_alpha', en: 'af_heart', zh: 'zf_xiaoxiao' } as Record<
+  import('@shared/types').Lang,
+  string
+>
+const kokoroComparisonVoices = ['jm_kumo', 'zm_yunjian'] as const
+const kokoroDownloadVoices = [...new Set([...Object.values(kokoroVoice), ...kokoroComparisonVoices])]
 
 /**
  * モデル/プロバイダ選択・閾値の単一の集約点(不変条件「ハードコード禁止」)。
@@ -12,6 +24,12 @@ const projectRoot = appRoot
  * ネットワーク往復ゼロ・キー不要・無料で、精度はlarge-v3-turboでクラウド同等(§5a)。
  */
 export const config = {
+  /** S6: 通訳AI音声注入口。JIDO_VIRTUAL_MICはE2E/実験用の最優先候補。 */
+  virtualMic: {
+    candidates: virtualMicOverride
+      ? ([virtualMicOverride, ...VIRTUAL_MIC_CANDIDATES] as readonly string[])
+      : VIRTUAL_MIC_CANDIDATES
+  },
   /** ローカルwhisper.cpp実行環境(arm64+Metalビルド。README「ローカルSTT」参照) */
   localWhisper: {
     serverBin: join(projectRoot, 'vendor/whisper.cpp/build/bin/whisper-server'),
@@ -51,6 +69,65 @@ export const config = {
       absMaxRms: 500,
       noiseFloorAlpha: 0.05
     }
+  },
+  /** S20: ローカル完結モードのLLM(llama.cpp llama-server, OpenAI互換API) */
+  localLlm: {
+    serverBin: join(projectRoot, 'vendor/llama.cpp/build/bin/llama-server'),
+    modelPath: join(localModelsDir, qwenGgufDest),
+    /** OpenAI互換APIのmodel名(llama-serverは任意文字列を受けるがUI表示にも使う) */
+    model: 'qwen3-4b-instruct-2507',
+    label: 'ローカル Qwen3-4B (llama.cpp, Metal)',
+    port: 8180,
+    ctxSize: 8192,
+    parallel: 4,
+    threads: 8,
+    startupTimeoutMs: 90_000
+  },
+  /** S20-6: ローカルTTS(Kokoro-82M ONNX)。 */
+  kokoro: {
+    modelPath: join(localModelsDir, kokoroModelDest),
+    vocabPath: join(localModelsDir, kokoroVocabDest),
+    voicesDir: join(localModelsDir, 'kokoro/voices'),
+    /** R23: 言語→voiceはconfigで差し替え可能(ハードコード禁止) */
+    voice: kokoroVoice,
+    speed: 1.0,
+    sampleRate: 24000,
+    maxTokens: 510,
+    label: 'Kokoro-82M (ONNX)'
+  },
+  /** S20-12: localモードの取得対象資産。整合性はサイズ一致で確認(チェックサムは商用時に導入検討)。 */
+  localAssets: {
+    dir: localModelsDir,
+    items: [
+      {
+        id: 'qwen3-gguf',
+        label: 'Qwen3-4B (翻訳・議事録)',
+        dest: qwenGgufDest,
+        url: 'https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf',
+        bytes: 2_497_281_120
+      },
+      {
+        id: 'kokoro-model',
+        label: 'Kokoro TTS本体',
+        dest: kokoroModelDest,
+        url: 'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/onnx/model.onnx',
+        bytes: 325_532_232
+      },
+      {
+        id: 'kokoro-vocab',
+        label: 'Kokoro語彙',
+        dest: kokoroVocabDest,
+        url: 'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/tokenizer.json',
+        bytes: 3_497
+      },
+      ...kokoroDownloadVoices.map((voice) => ({
+        id: `kokoro-voice-${voice}`,
+        label: `Kokoro音声 (${voice})`,
+        dest: `kokoro/voices/${voice}.bin`,
+        url: `https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/voices/${voice}.bin`,
+        bytes: 522_240
+      }))
+    ]
   },
   diarize: {
     enabled: true,
@@ -129,6 +206,11 @@ export const config = {
     },
     /** speakingで既知のTTS尺に加える再生余裕 */
     speakingGraceMs: 5_000,
+    /**
+     * S17-9(v2): spoken-onlyバックログが直前final訳の焼き直し(n-gram containmentが
+     * この値以上)なら「訳の続き」ではないため追記せず破棄する(エコー由来の連結増殖対策)
+     */
+    spokenBacklogDupThreshold: 0.7,
     /**
      * S8-16(v8): EpiAgent方式の入力ゲート(閉時はゼロ送出=時間軸維持)。
      * 旧SilenceGate(無音スプライス=時間軸切り詰め)は全廃。

@@ -1,5 +1,6 @@
 import type { BrowserWindow } from 'electron'
 import { IPC } from '@shared/ipc'
+import { sendToWindow } from './ipcSend'
 import type {
   AppStatus,
   Lang,
@@ -42,7 +43,13 @@ import { ChannelIngest, type IngestCounters } from './audio/ingest'
 import { createListenStt } from './pipeline/stt'
 import type { SttEvent, SttSession } from './pipeline/stt/SttProvider'
 import { LlmTranslator } from './pipeline/translate/openai'
-import { getLlm, openAiUnavailableReason, warmUp } from './pipeline/llm'
+import {
+  getLlm,
+  getProcessingMode,
+  localLlmUnavailableReason,
+  openAiUnavailableReason,
+  warmUp
+} from './pipeline/llm'
 import type { Llm } from './pipeline/llm'
 import { ContextStore } from './pipeline/context/ContextStore'
 import { distillProfile } from './pipeline/profile/distill'
@@ -67,6 +74,7 @@ export class ListenPipeline {
   private mySession: SttSession | null = null // 自分の実マイク常時書き起こし(S7-1)
   private store = new ContextStore()
   private llm: Llm | null = null
+  private providerRefreshGeneration = 0
   private translator: LlmTranslator | null = null
   private liveMinutes: LiveMinutesGenerator | null = null
   private liveTimer: ReturnType<typeof setTimeout> | null = null
@@ -100,7 +108,9 @@ export class ListenPipeline {
       listening: false,
       sttEngine: '-',
       sttReady: false,
-      translatorReady: false
+      translatorReady: false,
+      processingMode: getProcessingMode(),
+      virtualMicCandidates: config.virtualMic.candidates
     }
     void this.refreshProviders()
   }
@@ -110,7 +120,12 @@ export class ListenPipeline {
    * GUI設定の保存時にも呼ばれる
    */
   async refreshProviders(): Promise<void> {
+    const generation = ++this.providerRefreshGeneration
+    // S20-15: 再検出中を即時可視化する(ローカル初回はllama起動で最大90秒かかるため、
+    // 旧エンジン名を出し続けると「切替が反映されない」ように見える実地フィードバック対策)
+    this.sendStatus({ llmEngine: undefined, message: 'LLMを切替中…' })
     const llm = await getLlm(true)
+    if (generation !== this.providerRefreshGeneration) return
     this.llm = llm
     if (llm) warmUp(llm) // ローカルモデルの事前ロード(非同期)
     this.translator = llm ? new LlmTranslator(llm) : null
@@ -125,14 +140,19 @@ export class ListenPipeline {
       }
     }
     const openAiIssue = openAiUnavailableReason()
+    const localIssue = localLlmUnavailableReason()
+    const localMode = getProcessingMode() === 'local'
     this.sendStatus({
       translatorReady: !!llm,
+      processingMode: getProcessingMode(),
       llmEngine: llm?.label,
       message: llm
         ? openAiIssue
           ? `OpenAIが利用できないためローカルLLMで続行中: ${openAiIssue}`
           : undefined
-        : 'LLM未検出: 翻訳/議事録は無効です。⚙でOpenAIキーを設定するか、Ollamaを起動してください'
+        : localMode
+          ? `ローカルLLMを起動できません: ${localIssue ?? 'npm run setup:llama を確認してください'}`
+          : 'LLM未検出: 翻訳/議事録は無効です。⚙でOpenAIキーを設定するか、Ollamaを起動してください'
     })
   }
 
@@ -194,7 +214,7 @@ export class ListenPipeline {
       decisions: [],
       openQuestions: []
     }
-    this.win()?.webContents.send(IPC.M2R.LIVE_MINUTES, emptyLiveMinutes)
+    sendToWindow(this.win(), IPC.M2R.LIVE_MINUTES, emptyLiveMinutes)
     this.announceMessage('スレッドを初期化しました')
   }
 
@@ -592,7 +612,7 @@ export class ListenPipeline {
       this.langs.meetingLang
     )
     if (gate === 'drop') {
-      if (e.isFinal) this.win()?.webContents.send(IPC.M2R.TRANSCRIPT_REMOVE, { id })
+      if (e.isFinal) sendToWindow(this.win(), IPC.M2R.TRANSCRIPT_REMOVE, { id })
       return
     }
     const detectedLang = normalizeLang(e.lang)
@@ -624,7 +644,7 @@ export class ListenPipeline {
     if (!e.isFinal) {
       // finalで既存IDへ結合される断片は、別IDのpartialとしてUIに残さない。
       if (!shouldMerge(lastFinal, incoming)) {
-        this.win()?.webContents.send(IPC.M2R.TRANSCRIPT, incoming)
+        sendToWindow(this.win(), IPC.M2R.TRANSCRIPT, incoming)
       }
       return
     }
@@ -634,7 +654,7 @@ export class ListenPipeline {
         ? this.arbiter.judgeRemote(incoming.text, eventWallMs)
         : this.arbiter.judgeMe(incoming.text, eventWallMs)
     if (verdict !== 'accept') {
-      this.win()?.webContents.send(IPC.M2R.TRANSCRIPT_REMOVE, { id })
+      sendToWindow(this.win(), IPC.M2R.TRANSCRIPT_REMOVE, { id })
       return
     }
 
@@ -654,7 +674,7 @@ export class ListenPipeline {
     this.latestFinalSegments.set(seg.id, seg)
     this.sessionSegments.set(seg.id, seg)
     this.store.addSegment(seg)
-    this.win()?.webContents.send(IPC.M2R.TRANSCRIPT, seg)
+    sendToWindow(this.win(), IPC.M2R.TRANSCRIPT, seg)
     if (track === 'remote') {
       this.rememberRemoteSegment(seg, eventWallMs)
     }
@@ -716,7 +736,7 @@ export class ListenPipeline {
       try {
         const live = await generator.update(this.langs.myLang)
         if (threadGeneration !== this.threadGeneration) return
-        this.win()?.webContents.send(IPC.M2R.LIVE_MINUTES, live)
+        sendToWindow(this.win(), IPC.M2R.LIVE_MINUTES, live)
       } catch {
         // 一時的なAPIエラーは次の更新に任せる
       } finally {
@@ -890,12 +910,12 @@ export class ListenPipeline {
   }
 
   private sendTranslation(u: TranslationUpdate): void {
-    this.win()?.webContents.send(IPC.M2R.TRANSLATION, u)
+    sendToWindow(this.win(), IPC.M2R.TRANSLATION, u)
   }
 
   private sendStatus(patch: Partial<AppStatus>): void {
     this.status = { ...this.status, ...patch }
-    this.win()?.webContents.send(IPC.M2R.STATUS, this.status)
+    sendToWindow(this.win(), IPC.M2R.STATUS, this.status)
   }
 
   /** renderer初期化時に現在状態を送る */
@@ -963,7 +983,7 @@ export class ListenPipeline {
       this.arbiter.judgeMe(source, now) !== 'accept'
     ) {
       this.speakSegmentStarts.delete(draft.id)
-      this.win()?.webContents.send(IPC.M2R.TRANSCRIPT_REMOVE, { id: draft.id })
+      sendToWindow(this.win(), IPC.M2R.TRANSCRIPT_REMOVE, { id: draft.id })
       return
     }
     if (draft.isFinal) this.acceptedSpeakFinalIds.add(draft.id)
@@ -984,7 +1004,7 @@ export class ListenPipeline {
       startMs,
       endMs: startMs
     }
-    this.win()?.webContents.send(IPC.M2R.TRANSCRIPT, seg)
+    sendToWindow(this.win(), IPC.M2R.TRANSCRIPT, seg)
     if (!draft.isFinal) return
     if (spoken) this.arbiter.rememberSpoken(spoken, now)
     this.store.addSegment(seg)

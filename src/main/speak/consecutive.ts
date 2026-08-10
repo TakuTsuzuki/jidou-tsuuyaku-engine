@@ -1,5 +1,6 @@
 import type { BrowserWindow } from 'electron'
 import { IPC } from '@shared/ipc'
+import { sendToWindow } from '../ipcSend'
 import type { Lang, ListenOptions, SpeakState } from '@shared/types'
 import type { SpeakPhase } from '@shared/speakMachine'
 import { acceptInterpreterUtterance, holdRealtimeAudio } from '@shared/micRouting'
@@ -14,7 +15,7 @@ import {
 import { LocalWhisperStt } from '../pipeline/stt/localWhisper'
 import type { SttSession } from '../pipeline/stt/SttProvider'
 import { LlmTranslator } from '../pipeline/translate/openai'
-import { getLlm } from '../pipeline/llm'
+import { getLlm, getProcessingMode } from '../pipeline/llm'
 import { createTts } from '../pipeline/tts'
 import type { TtsProvider } from '../pipeline/tts/TtsProvider'
 import type { ContextStore } from '../pipeline/context/ContextStore'
@@ -268,7 +269,7 @@ export class ConsecutiveInterpreter {
     // S15-2: 末尾の未確定文をマーカーとして確定させてからDONEを送る
     if (this.rtMarkerBuf.trim()) this.sendSpeakMarker(this.rtMarkerBuf.trim())
     this.rtMarkerBuf = ''
-    this.deps.win()?.webContents.send(IPC.M2R.SPEAK_AUDIO_DONE, { abort: false })
+    sendToWindow(this.deps.win(), IPC.M2R.SPEAK_AUDIO_DONE, { abort: false })
 
     const source = this.rtSource.trim()
     const spoken = this.rtSpoken.trim()
@@ -360,7 +361,7 @@ export class ConsecutiveInterpreter {
     }
     this.deps.setState({ phase: 'speaking', text })
     try {
-      this.tts = createTts()
+      this.tts = createTts(getProcessingMode())
       const wav = await this.tts.synthesize(text, { lang: this.deps.targetLang() })
       if (this.deps.phaseNow() !== 'speaking') return // barge-in等で破棄済み
       if (wav.length === 0) {
@@ -403,6 +404,6 @@ export class ConsecutiveInterpreter {
       // この文の終端≒現時点までに受信した音声バイト数(ストリーム相対。±1秒精度=S15-2)
       endByteOffset: Math.max(0, this.deps.rtAudioBytesNow() - this.rtAudioBytesAtStart)
     }
-    this.deps.win()?.webContents.send(IPC.M2R.SPEAK_AUDIO_MARKER, marker)
+    sendToWindow(this.deps.win(), IPC.M2R.SPEAK_AUDIO_MARKER, marker)
   }
 }
