@@ -843,15 +843,15 @@ async function reserveEphemeralPort(): Promise<number> {
 
 function compareDrivers(report: ComparisonReport): void {
   if (report.drivers.length !== DRIVERS.length) return
-  const [blackHole, epiMic] = report.drivers
+  const [blackHole, ninjaMic] = report.drivers
   const left = normalizeComparable(blackHole.inputText)
-  const right = normalizeComparable(epiMic.inputText)
+  const right = normalizeComparable(ninjaMic.inputText)
   const distance = left && right ? levenshtein(left, right) : null
   const ratio = distance === null ? null : distance / Math.max(left.length, right.length, 1)
   const inputMatch = !!left && !!right && (left === right || (ratio ?? 1) <= 0.2)
   report.comparison.inputNormalized = {
     [blackHole.driver]: left,
-    [epiMic.driver]: right
+    [ninjaMic.driver]: right
   }
   report.comparison.inputEditDistance = distance
   report.comparison.inputEditRatio = ratio === null ? null : round(ratio, 4)
@@ -868,13 +868,13 @@ function compareDrivers(report: ComparisonReport): void {
   // 出力一致 = 「会議側に届いた音」の両ドライバSTT転写の類似(TTS音声は毎回波形が
   // 変わるためbit比較不可。転写の編集距離で意味レベルの一致を判定する)
   const sttLeft = normalizeLatin(blackHole.wavTranscript).trim()
-  const sttRight = normalizeLatin(epiMic.wavTranscript).trim()
+  const sttRight = normalizeLatin(ninjaMic.wavTranscript).trim()
   const sttDistance = sttLeft && sttRight ? levenshtein(sttLeft, sttRight) : null
   const sttRatio =
     sttDistance === null ? null : sttDistance / Math.max(sttLeft.length, sttRight.length, 1)
   report.comparison.outputSttNormalized = {
     [blackHole.driver]: sttLeft,
-    [epiMic.driver]: sttRight
+    [ninjaMic.driver]: sttRight
   }
   report.comparison.outputEditRatio = sttRatio === null ? null : round(sttRatio, 4)
   // 出力一致 = 両ドライバとも録音転写が期待キーワードを満たすこと。転写同士の
@@ -884,8 +884,8 @@ function compareDrivers(report: ComparisonReport): void {
   )
   // underruns は環境負荷で絶対値が振れるため、両ドライバの差分で同等性を判定する
   const underrunDelta =
-    typeof blackHole.underruns === 'number' && typeof epiMic.underruns === 'number'
-      ? Math.abs(blackHole.underruns - epiMic.underruns)
+    typeof blackHole.underruns === 'number' && typeof ninjaMic.underruns === 'number'
+      ? Math.abs(blackHole.underruns - ninjaMic.underruns)
       : null
   // 実測でBlackHole側1,3,5回/NinjaMic側0-2回とrun順・負荷依存で振れる(ドライバ相関なし)。
   // 粗い乖離だけ検出する。
@@ -893,7 +893,7 @@ function compareDrivers(report: ComparisonReport): void {
     for (const driver of report.drivers) {
       driver.checks.basicE2e = false
       driver.errors.push(
-        `underrun A/B divergence: BlackHole=${blackHole.underruns} NinjaMic=${epiMic.underruns} (pass |Δ| <= 8)`
+        `underrun A/B divergence: BlackHole=${blackHole.underruns} NinjaMic=${ninjaMic.underruns} (pass |Δ| <= 8)`
       )
     }
   }

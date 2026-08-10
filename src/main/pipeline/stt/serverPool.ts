@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process'
+import { execFile, spawn, type ChildProcess } from 'node:child_process'
 
 /**
  * S1-9: whisper-serverのチャンネル別プロセスプール。
@@ -21,8 +21,12 @@ const servers = new Map<number, ChildProcess>()
 
 /**
  * S1-5: プロセスが生きていてもポートが死んでいれば再起動する(外部killや異常終了への耐性)。
- * S1-5改: 別プロセス(前回起動・E2E)のサーバが既にポートで応答するなら再利用する。
- * 盲目的にspawnするとbindできない子が応答待ちのまま蓄積する(実地で15プロセスのリーク)。
+ * S1-5改2: 非所有サーバは再利用せず乗っ取る(kill→自前spawn)。
+ * 旧「応答するなら再利用」(S1-5改)は、異常終了で孤児化した過去起動のwhisper-server
+ * (古いビルド・古いモデル設定の可能性がある)へ黙って相乗りし、原因不明の品質劣化を
+ * 起こした(実地2026-08-10: 3日前の旧リポジトリパスのサーバがポートを占拠)。
+ * 乗っ取り方式なら孤児は次回起動時に自己修復され、盲目spawnのbind失敗リーク
+ * (実地で15プロセスの蓄積)も起こらない。
  */
 export async function ensureServer(cfg: WhisperPoolConfig, channel: WhisperChannel): Promise<number> {
   const port = cfg.ports[channel]
@@ -32,7 +36,7 @@ export async function ensureServer(cfg: WhisperPoolConfig, channel: WhisperChann
     existing.kill()
     servers.delete(port)
   }
-  if (await isPortAlive(port)) return port
+  if (await isPortAlive(port)) await takeoverPort(port)
   const child = spawn(
     cfg.serverBin,
     [
@@ -65,6 +69,43 @@ export function managedServerPid(
   channel: WhisperChannel
 ): number | null {
   return servers.get(cfg.ports[channel])?.pid ?? null
+}
+
+/**
+ * S1-5改2: ポートを占拠している非所有プロセスを止めて解放を待つ。
+ * SIGTERM→猶予→SIGKILLの2段階。自プロセスは対象外(誤爆防止)。
+ */
+async function takeoverPort(port: number): Promise<void> {
+  for (const signal of ['SIGTERM', 'SIGKILL'] as const) {
+    for (const pid of await listPortOwners(port)) {
+      if (pid === process.pid) continue
+      try {
+        process.kill(pid, signal)
+      } catch {
+        // 既に死んでいる・権限なし: 解放待ちで判定する
+      }
+    }
+    const deadline = Date.now() + (signal === 'SIGTERM' ? 3_000 : 2_000)
+    while (Date.now() < deadline) {
+      if (!(await isPortAlive(port))) return
+      await new Promise((r) => setTimeout(r, 100))
+    }
+  }
+  throw new Error(`port ${port} is held by another process and could not be reclaimed`)
+}
+
+async function listPortOwners(port: number): Promise<number[]> {
+  const stdout = await new Promise<string>((resolve) => {
+    execFile(
+      '/usr/sbin/lsof',
+      ['-t', '-nP', `-iTCP:${port}`, '-sTCP:LISTEN'],
+      (_err, out) => resolve(typeof out === 'string' ? out : '')
+    )
+  })
+  return stdout
+    .split('\n')
+    .map((line) => Number(line.trim()))
+    .filter((pid) => Number.isInteger(pid) && pid > 0)
 }
 
 export async function isPortAlive(port: number): Promise<boolean> {

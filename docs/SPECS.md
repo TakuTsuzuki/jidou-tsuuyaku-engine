@@ -11,7 +11,7 @@
 | S1-2 | 無音・Whisper定型ノイズ("[BLANK_AUDIO]"等)はセグメントとして出力しない | `noise.test.ts` |
 | S1-3 | partialは推論完了ごと(~400ms)、無音700msまたはflushでfinal確定。S1-6/S1-7の明示的な言語・ノイズゲート以外ではfinalを落とさない | `npm run test:listen`(結合) |
 | S1-4 | whisper-serverのlanguage応答(コード/英語名)を言語コードへ正規化する。未知言語はundefined | `langs.test.ts` |
-| S1-5 | whisper-serverの死活を監視し、落ちていたら自動再起動する。推論のfetch失敗は再起動後に1回リトライし、セッションを止めない。**spawn前にポート死活を確認し、別プロセスの既存サーバが応答するなら再利用する**(盲目spawnはbind不能な子プロセスを蓄積させる。実地で15本リーク) | 結合(`test:listen`)+実機 |
+| S1-5 | whisper-serverの死活を監視し、落ちていたら自動再起動する。推論のfetch失敗は再起動後に1回リトライし、セッションを止めない。**spawn前にポート死活を確認し、非所有サーバが応答するなら再利用せず乗っ取る(SIGTERM→SIGKILLでkillし自前spawn。改2)**。旧「応答すれば再利用」は異常終了で孤児化した過去起動サーバ(古いビルド・モデル設定の可能性)への黙った相乗りを起こした(実地2026-08-10: 3日前の旧パス起動サーバがポート占拠)。乗っ取り方式は孤児を次回起動時に自己修復し、盲目spawnのbind不能リーク(実地15本)も防ぐ。自プロセス所有サーバは従来どおり再利用 | `serverPool.test.ts`(乗っ取り・所有再利用・新規spawn)+結合(`test:listen`)+実機 |
 | S1-6 | 相手言語が`auto`のとき、STTが判定した言語が対応範囲(ja/en/zh)外なら、そのfinalをUI・翻訳・議事録へ出さず破棄する。言語判定値自体がないfinalは保持する | `langs.test.ts`+結合 |
 | S1-7 | remote/meを問わず、final全体が`*...*`/`[...]`/`(...)`/`【...】`の効果音表記またはWhisper定型ノイズなら破棄する。LocalWhisperは有声区間が`minUtteranceSec`(既定0.4秒)未満ならfinal推論前に破棄する | `noise.test.ts`+結合 |
 | S1-8(v2) | **STTイベントのゲートは単一の純関数に集約し、partial・finalの両方に適用する**(v1はfinal限定でpartialが素通り→破棄されたfinalに置き換えられない孤児行が画面に残る再発バグ)。判定: (a)finalのノイズテキスト破棄(S1-7) (b)remote×auto時のサポート外言語破棄(S1-6) (c)me: 検出言語がサポート外は破棄、相手言語明示時は{自分,相手}以外も破棄。言語判定値なしは保持。**finalを破棄したとき、同一発話のpartialを表示済みならrendererへ削除通知(`TRANSCRIPT_REMOVE`)を送り孤児行を残さない** | `langs.test.ts`(ゲート純関数)+結合 |
@@ -266,6 +266,7 @@ EpiAgent `TranslationRouter` / `StreamingResampler` の音声送信経路を忠�
 | S20-9 | **E2E localプロファイル**: `JIDO_E2E_PROFILE=local`はdev-appへ`JIDO_PROCESSING_MODE=local`を伝搬し、llama-server本体・GGUFモデルを事前検査して不足時は即failする。V1/V2翻訳はOllama有無によるSKIPを禁止し、`AppStatus.llmEngine=config.localLlm.label`とV8/V12 live開始後の`DebugState.liveEngine=simul`を追加判定する。localの全チェック名は`[local]`を付ける。未指定時のcloud分岐・チェック集合・合否条件は従来どおり | `e2eProfile.test.ts`+`npm run test:e2e:local`(PM実行) |
 | S20-10 | **オフライン完走証明**: `npm run test:e2e:local:offline`はseatbeltで外向きnetworkを拒否しlocalhost/unixだけを許可する。`JIDO_E2E_OFFLINE=1`時は冒頭でOpenAI models endpointへの3秒fetchが失敗することを`[offline] external egress blocked`として必須判定し、成功時はfailする。loopback上のWhisper/llama/debug API到達性は通常の起動・E2Eチェックで検証する | `offline.sb`レビュー+PM実機実行 |
 | S20-11 | **simul-bench local A/B段**: 既存cloud段とキー無しSKIPを維持した後、local相当の`getLlm(true)`でllama翻訳ja→en/en→ja/ja→zhを各3回計測しfirst-token/全文msを表示する。`KokoroTts.synthesize`はja/en/zh各1文×3回の合成ms・音声秒を表示する。全計測後、Whisper ch別2本・llama-server・bench自身のRSSを`ps -o rss=`でMB表示する | `simul-bench.ts`乾式検証+PM実行 |
+| S20-12 | **cloud経路のネイティブ依存隔離**: `onnxruntime-node`(ネイティブモジュール)はlocalモードでKokoroが実際に合成/prewarmするまでロードしない。TTS選択(`createTts`/simulのTTS選択)は同期構築できる遅延プロキシ`LazyKokoroTts`を返し、cloudモードの起動・動作はネイティブモジュールのロード・ABI問題に巻き込まれない。未ロード時の`cancel()`は何もロードせず安全 | `ttsModeIsolation.test.ts`(cloud非ロード・構築非ロード・初回synthesizeロード) |
 
 ## 廃止機能
 

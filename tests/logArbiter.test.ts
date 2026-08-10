@@ -116,6 +116,23 @@ describe('S19-1: LogArbiter調停ルール', () => {
     ).toBe('accept')
   })
 
+  it('AI送出区間が空(=実音声を送っていない)なら、spoken同文のremote候補もacceptする', () => {
+    // V11 speaking中シナリオ: フェーズだけspeakingに固定され実際のAI音声送出がない場合、
+    // 相手の正当な発話(過去の送出訳と似た文面でも)をエコー扱いで殺してはならない
+    const history = emptyHistory()
+    history.spoken.push({ text: 'The budget review is scheduled for next Friday.', atMs: 1_000 })
+
+    expect(
+      judgeRemoteCandidate(
+        'The quarterly budget review is scheduled for next Friday.',
+        5_000,
+        [],
+        history,
+        cfg
+      )
+    ).toBe('accept')
+  })
+
   it('非既定ペア(zh): 中文送出のセルフエコーme候補をdropする', () => {
     const history = emptyHistory()
     history.spoken.push({ text: '测试,测试,麦克风测试。', atMs: 1_000 })
