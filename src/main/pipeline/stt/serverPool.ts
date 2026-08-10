@@ -59,6 +59,14 @@ export function stopAllServers(): void {
   servers.clear()
 }
 
+/** S20-11: ベンチがこのプロセス所有のserver PIDをRSS計測へ使う。外部再利用時はnull。 */
+export function managedServerPid(
+  cfg: WhisperPoolConfig,
+  channel: WhisperChannel
+): number | null {
+  return servers.get(cfg.ports[channel])?.pid ?? null
+}
+
 export async function isPortAlive(port: number): Promise<boolean> {
   try {
     await fetch(`http://127.0.0.1:${port}/`, {

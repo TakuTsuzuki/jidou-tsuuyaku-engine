@@ -60,6 +60,34 @@ export const config = {
       noiseFloorAlpha: 0.05
     }
   },
+  /** S20: ローカル完結モードのLLM(llama.cpp llama-server, OpenAI互換API) */
+  localLlm: {
+    serverBin: join(projectRoot, 'vendor/llama.cpp/build/bin/llama-server'),
+    modelPath: join(projectRoot, 'data/models/qwen3-4b-instruct-2507-q4_k_m.gguf'),
+    /** OpenAI互換APIのmodel名(llama-serverは任意文字列を受けるがUI表示にも使う) */
+    model: 'qwen3-4b-instruct-2507',
+    label: 'ローカル Qwen3-4B (llama.cpp, Metal)',
+    port: 8180,
+    ctxSize: 8192,
+    parallel: 4,
+    threads: 8,
+    startupTimeoutMs: 90_000
+  },
+  /** S20-6: ローカルTTS(Kokoro-82M ONNX)。取得: 現状PM手動/P4で取得フロー化 */
+  kokoro: {
+    modelPath: join(projectRoot, 'data/models/kokoro/model.onnx'),
+    vocabPath: join(projectRoot, 'data/models/kokoro/tokenizer.json'),
+    voicesDir: join(projectRoot, 'data/models/kokoro/voices'),
+    /** R23: 言語→voiceはconfigで差し替え可能(ハードコード禁止) */
+    voice: { ja: 'jf_alpha', en: 'af_heart', zh: 'zf_xiaoxiao' } as Record<
+      import('@shared/types').Lang,
+      string
+    >,
+    speed: 1.0,
+    sampleRate: 24000,
+    maxTokens: 510,
+    label: 'Kokoro-82M (ONNX)'
+  },
   diarize: {
     enabled: true,
     modelPath: join(projectRoot, 'data/models/speaker/eres2netv2_zh.onnx'),

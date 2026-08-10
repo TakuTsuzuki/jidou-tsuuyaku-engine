@@ -10,7 +10,7 @@ import { isWindowUsable, sendToWindow } from './ipcSend'
 import type { Lang, ListenOptions, SpeakState } from '@shared/types'
 import { config } from './config'
 import type { RealtimeTranslateSession } from './pipeline/translate/realtimeSpeech'
-import { getLlm } from './pipeline/llm'
+import { getLlm, getProcessingMode } from './pipeline/llm'
 import type { ContextStore } from './pipeline/context/ContextStore'
 import { phaseTimeoutMs as machinePhaseTimeoutMs } from '@shared/speakMachine'
 import { resolveLiveEngine, type LiveEngineKind } from './pipeline/simul'
@@ -326,7 +326,8 @@ export class SpeakController {
       engineOverride ??
       resolveLiveEngine(config.speak.liveEngine, {
         hasOpenAiKey: !!llm && !llm.local,
-        hasLlm: !!llm
+        hasLlm: !!llm,
+        localMode: getProcessingMode() === 'local'
       })
     if (engine === 'realtime' && (!llm || llm.local)) {
       this.onMessage?.('同時通訳には検証済みのOpenAIキーが必要です(⚙設定)')
@@ -370,7 +371,7 @@ export class SpeakController {
       if (this.phaseNow() === 'idle') this.exitInterpreterRoute()
       return
     }
-    this.live.prepare(deviceName, engine, llm)
+    this.live.prepare(deviceName, engine, llm, getProcessingMode())
     this.consecutive.clearPending()
     this.consecutive.resetRealtimeText()
     try {

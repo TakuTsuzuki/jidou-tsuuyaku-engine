@@ -2,9 +2,11 @@ import { execFile, execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
+import { config } from '../../src/main/config'
 import type { AppStatus, TranscriptSegment } from '../../src/shared/types'
 import { resolveScriptVirtualMic } from '../lib/virtualMic'
 import { DevApp, E2E_BASE_URL, startDevApp } from './lib/dev-app'
+import { checkName, resolveE2eProfile } from './profile'
 
 const execFileAsync = promisify(execFile)
 const root = resolve(__dirname, '../..')
@@ -13,6 +15,7 @@ const modelPath = join(root, 'data/models/ggml-large-v3-turbo.bin')
 const audioPlayPath = join(root, 'vendor/bin/audio-play')
 const baseUrl = E2E_BASE_URL
 const virtualMic = resolveScriptVirtualMic(root)
+const profile = resolveE2eProfile(process.env.JIDO_E2E_PROFILE)
 const jaFixturePattern = /予算|レビュー/
 // V11専用の別文言(V12=liveのS-T meセグメントと同一文言だと重複統合S3-8に吸収され、
 // 「新ID」判定が構造的に成立しないため)
@@ -40,6 +43,7 @@ interface DebugState {
   status: AppStatus
   speakPhase: 'idle' | 'recording' | 'translating' | 'speaking' | 'live'
   rtAudioBytes: number
+  liveEngine: 'simul' | 'realtime'
   flow?: {
     micFramesIn: number
     gateFramesOut: number
@@ -64,6 +68,7 @@ let dev: DevApp | null = null
 const results: CheckResult[] = []
 
 async function main(): Promise<void> {
+  const offlineProofPassed = await verifyOfflineEgress()
   console.log('[preflight] checking local model and Ollama')
   if (!existsSync(modelPath)) {
     throw new Error(`required model is missing: ${modelPath} (run npm run setup:models)`)
@@ -73,24 +78,60 @@ async function main(): Promise<void> {
   }
   console.log(`[preflight] model ✅ ${modelPath}`)
 
-  const ollamaAvailable = await hasOllamaModel()
-  console.log(
-    ollamaAvailable
-      ? '[preflight] Ollama ✅ translation checks enabled'
-      : '[preflight] Ollama unavailable; translation checks will be SKIP'
-  )
+  if (profile.kind === 'local') {
+    for (const [label, path] of [
+      ['llama-server', config.localLlm.serverBin],
+      ['local LLM model', config.localLlm.modelPath]
+    ] as const) {
+      if (!existsSync(path)) {
+        throw new Error(`[local preflight] ${label} is missing: ${path}`)
+      }
+    }
+    console.log(`[local preflight] llama-server/model ✅ ${config.localLlm.label}`)
+  }
+
+  const ollamaAvailable = profile.kind === 'cloud' ? await hasOllamaModel() : false
+  const translationChecksEnabled = profile.translationRequired || ollamaAvailable
+  if (profile.kind === 'local') {
+    console.log('[local preflight] translation checks are required (SKIP disabled)')
+  } else {
+    console.log(
+      ollamaAvailable
+        ? '[preflight] Ollama ✅ translation checks enabled'
+        : '[preflight] Ollama unavailable; translation checks will be SKIP'
+    )
+  }
 
   const { enPcm, jaPcm, ja2Pcm, en2Pcm, zhPcm, jaWav } = generateFixtures()
 
-  console.log(`[startup] JIDO_E2E=1 JIDO_E2E_FEED_DEVICE="${virtualMic}" npm run dev`)
+  console.log(
+    `[startup] JIDO_E2E=1 JIDO_E2E_FEED_DEVICE="${virtualMic}"${profile.kind === 'local' ? ' JIDO_PROCESSING_MODE=local' : ''} npm run dev`
+  )
   dev = await startDevApp(root, {
     JIDO_E2E: '1',
     JIDO_VIRTUAL_MIC: virtualMic,
-    JIDO_E2E_FEED_DEVICE: virtualMic
+    JIDO_E2E_FEED_DEVICE: virtualMic,
+    ...profile.devEnv
   })
 
   await waitForState(60_000)
   console.log('[startup] debug API ✅ http://127.0.0.1:8299/state')
+
+  let localLlmPassed = true
+  if (profile.kind === 'local') {
+    const localState = await waitForStateCondition(
+      (state) => state.status.llmEngine === config.localLlm.label,
+      config.localLlm.startupTimeoutMs
+    )
+    localLlmPassed = !!localState
+    results.push({
+      check: checkName(profile, 'llmEngine'),
+      outcome: localLlmPassed ? '✅' : '❌',
+      detail: localLlmPassed
+        ? config.localLlm.label
+        : `expected ${config.localLlm.label}, got ${(await getState()).status.llmEngine ?? 'undefined'}`
+    })
+  }
 
   await postJson('/listen-start', { meetingLang: 'en', myLang: 'ja' })
   console.log('[V1] injecting English meeting PCM')
@@ -102,13 +143,13 @@ async function main(): Promise<void> {
   )
   const v1Stt = !!v1Segment
   results.push({
-    check: 'V1',
+    check: checkName(profile, 'V1'),
     outcome: v1Stt ? '✅' : '❌',
     detail: v1Segment ? `en: ${oneLine(v1Segment.text)}` : 'matching en final segment not found'
   })
 
-  let v1Translation = !ollamaAvailable
-  if (ollamaAvailable && v1Segment) {
+  let v1Translation = !translationChecksEnabled
+  if (translationChecksEnabled && v1Segment) {
     const translated = await waitForSegment(
       (segment) => segment.id === v1Segment.id && !!segment.translations?.ja?.trim(),
       40_000
@@ -121,7 +162,7 @@ async function main(): Promise<void> {
       console.log('[V1 translation DEBUG] v1Segment.id =', v1Segment.id)
     }
     results.push({
-      check: 'V1 translation',
+      check: checkName(profile, 'V1 translation'),
       outcome: translated ? '✅' : '❌',
       detail: translated?.translations?.ja
         ? `ja: ${oneLine(translated.translations.ja)}`
@@ -129,9 +170,9 @@ async function main(): Promise<void> {
     })
   } else {
     results.push({
-      check: 'V1 translation',
-      outcome: 'SKIP',
-      detail: ollamaAvailable ? 'V1 STT did not produce a target segment' : 'Ollama unavailable'
+      check: checkName(profile, 'V1 translation'),
+      outcome: profile.translationRequired ? '❌' : 'SKIP',
+      detail: translationChecksEnabled ? 'V1 STT did not produce a target segment' : 'Ollama unavailable'
     })
   }
 
@@ -143,20 +184,20 @@ async function main(): Promise<void> {
   )
   const v2Stt = !!v2Segment
   results.push({
-    check: 'V2',
+    check: checkName(profile, 'V2'),
     outcome: v2Stt ? '✅' : '❌',
     detail: v2Segment ? `me/ja: ${oneLine(v2Segment.text)}` : 'matching me final segment not found'
   })
 
-  let v2Translation = !ollamaAvailable
-  if (ollamaAvailable && v2Segment) {
+  let v2Translation = !translationChecksEnabled
+  if (translationChecksEnabled && v2Segment) {
     const translated = await waitForSegment(
       (segment) => segment.id === v2Segment.id && !!segment.translations?.en?.trim(),
       40_000
     )
     v2Translation = !!translated
     results.push({
-      check: 'V2 translation',
+      check: checkName(profile, 'V2 translation'),
       outcome: translated ? '✅' : '❌',
       detail: translated?.translations?.en
         ? `en: ${oneLine(translated.translations.en)}`
@@ -164,9 +205,9 @@ async function main(): Promise<void> {
     })
   } else {
     results.push({
-      check: 'V2 translation',
-      outcome: 'SKIP',
-      detail: ollamaAvailable ? 'V2 STT did not produce a target segment' : 'Ollama unavailable'
+      check: checkName(profile, 'V2 translation'),
+      outcome: profile.translationRequired ? '❌' : 'SKIP',
+      detail: translationChecksEnabled ? 'V2 STT did not produce a target segment' : 'Ollama unavailable'
     })
   }
 
@@ -184,7 +225,7 @@ async function main(): Promise<void> {
   )
   const recovered = !!phaseRecovered && !!segmentRecovered
   results.push({
-    check: 'V5',
+    check: checkName(profile, 'V5'),
     outcome: recovered ? '✅' : '❌',
     detail: recovered
       ? 'speaking returned to idle and a new final segment was observed'
@@ -196,6 +237,14 @@ async function main(): Promise<void> {
   console.log(`[V8/V12] starting live interpreter session with native virtual-mic feed (${virtualMic})`)
   await postJson('/speak/live', { on: true })
   const liveStarted = await waitForStateCondition((state) => state.speakPhase === 'live', 10_000)
+  const localLiveEnginePassed = profile.kind !== 'local' || liveStarted?.liveEngine === 'simul'
+  if (profile.kind === 'local') {
+    results.push({
+      check: checkName(profile, 'live=simul'),
+      outcome: localLiveEnginePassed ? '✅' : '❌',
+      detail: `debugState.liveEngine=${liveStarted?.liveEngine ?? 'unavailable'}`
+    })
+  }
 
   console.log(`[V8/V12] playing Japanese fixture to ${virtualMic}`)
   await execFileAsync(audioPlayPath, [virtualMic, jaWav, '1'], {
@@ -226,14 +275,14 @@ async function main(): Promise<void> {
     flow.rendererChunksOut > (beforeV8.flow?.rendererChunksOut ?? 0)
   const v8Passed = !!liveStarted && !!audioReceived && !!v8Segment && flowOk
   results.push({
-    check: 'V8',
+    check: checkName(profile, 'V8'),
     outcome: v8Passed ? '✅' : '❌',
     detail: v8Passed
       ? `live, rtAudioBytes=${audioReceived.rtAudioBytes}, flow(mic=${flow?.micFramesIn}/gate=${flow?.gateFramesOut}/out=${flow?.rendererChunksOut}/worklet=${flow?.workletPushed}/underrun=${flow?.underruns}/rebuf=${flow?.rebuffers}), me/ja: ${oneLine(v8Segment.text)}`
       : `live=${!!liveStarted}, rtAudioBytes=${audioReceived?.rtAudioBytes ?? beforeV8.rtAudioBytes}, flowOk=${flowOk}, me final=${!!v8Segment}`
   })
   results.push({
-    check: 'V8 idle復帰',
+    check: checkName(profile, 'V8 idle復帰'),
     outcome: liveStopped ? '✅' : '❌',
     detail: liveStopped ? 'live returned to idle' : 'speak phase did not return to idle'
   })
@@ -266,7 +315,7 @@ async function main(): Promise<void> {
     60_000 // me確定はコールド時〜15s+全体負荷で30sを超えることがある(実測)。レイテンシ改善は次サイクル
   )
   results.push({
-    check: 'V11 同時発話',
+    check: checkName(profile, 'V11 同時発話'),
     outcome: v11Remote && v11Me && v11RemoteFast ? '✅' : '❌',
     detail: `remote final=${!!v11Remote}(${v11RemoteMs}ms<=${V11_REMOTE_FINAL_DEADLINE_MS}ms: ${v11RemoteFast}), me final=${!!v11Me}`
   })
@@ -285,7 +334,7 @@ async function main(): Promise<void> {
   )
   await postJson('/debug/force-phase', { phase: 'idle' })
   results.push({
-    check: 'V11 speaking中',
+    check: checkName(profile, 'V11 speaking中'),
     outcome: v11DuringSpeaking ? '✅' : '❌',
     detail: v11DuringSpeaking
       ? `remote final during speaking: ${oneLine(v11DuringSpeaking.text)}`
@@ -300,7 +349,7 @@ async function main(): Promise<void> {
     v11Flow.remote.finalsEmitted > 0 &&
     v11Flow.me.finalsEmitted > 0
   results.push({
-    check: 'V11 流量',
+    check: checkName(profile, 'V11 流量'),
     outcome: v11FlowOk ? '✅' : '❌',
     detail: v11Flow
       ? `remote(in=${v11Flow.remote.ingestFrames}/dropped=${v11Flow.remote.journalDropped}/finals=${v11Flow.remote.finalsEmitted}), me(in=${v11Flow.me.ingestFrames}/dropped=${v11Flow.me.journalDropped}/finals=${v11Flow.me.finalsEmitted})`
@@ -317,7 +366,7 @@ async function main(): Promise<void> {
     40_000
   )
   results.push({
-    check: 'V11 zh(R23)',
+    check: checkName(profile, 'V11 zh(R23)'),
     outcome: v11Zh ? '✅' : '❌',
     detail: v11Zh ? `zh: ${oneLine(v11Zh.text)}` : 'zh remote final not found'
   })
@@ -332,9 +381,32 @@ async function main(): Promise<void> {
     recovered &&
     v8Passed &&
     !!liveStopped &&
-    v11Passed
+    v11Passed &&
+    localLlmPassed &&
+    localLiveEnginePassed &&
+    offlineProofPassed
   console.log(`[exit] ${passed ? 0 : 1}`)
   process.exitCode = passed ? 0 : 1
+}
+
+async function verifyOfflineEgress(): Promise<boolean> {
+  if (process.env.JIDO_E2E_OFFLINE !== '1') return true
+  let blocked = false
+  try {
+    await fetch('https://api.openai.com/v1/models', {
+      signal: AbortSignal.timeout(3_000)
+    })
+  } catch {
+    blocked = true
+  }
+  results.push({
+    check: '[offline] external egress blocked',
+    outcome: blocked ? '✅' : '❌',
+    detail: blocked
+      ? 'api.openai.com was unreachable within the seatbelt sandbox'
+      : 'api.openai.com was reachable; offline isolation is not proven'
+  })
+  return blocked
 }
 
 function generateFixtures(): { enPcm: Buffer; jaPcm: Buffer; ja2Pcm: Buffer; en2Pcm: Buffer; zhPcm: Buffer; jaWav: string } {

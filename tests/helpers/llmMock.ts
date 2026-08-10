@@ -7,9 +7,13 @@ import { vi } from 'vitest'
 export const getLlm = vi.fn()
 export const warmUp = vi.fn()
 export const openAiUnavailableReason = vi.fn(() => undefined)
+export const localLlmUnavailableReason = vi.fn(() => undefined)
+export const getProcessingMode = vi.fn(() => 'cloud')
 
 export function resetLlmMock(llm: unknown = null): void {
   getLlm.mockReset().mockResolvedValue(llm)
   warmUp.mockReset()
   openAiUnavailableReason.mockReset().mockReturnValue(undefined)
+  localLlmUnavailableReason.mockReset().mockReturnValue(undefined)
+  getProcessingMode.mockReset().mockReturnValue('cloud')
 }
