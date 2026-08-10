@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import type {
   InkdownStatus,
+  LocalModelsProgress,
+  LocalModelsStatus,
   ProcessingMode,
   PttKey,
   SafeSettings,
@@ -8,6 +10,8 @@ import type {
 } from '@shared/types'
 import { PTT_KEY_LABEL } from '@shared/types'
 import { formatGlossary, parseGlossary } from '@shared/brief'
+import { IPC } from '@shared/ipc'
+import { deriveLocalModelsProgress } from '@shared/localModels'
 
 const PTT_KEYS: PttKey[] = ['fn', 'rcmd', 'ropt', 'rctrl', 'none']
 
@@ -32,6 +36,13 @@ export function SettingsModal({
   const [glossaryText, setGlossaryText] = useState('')
   const [saved, setSaved] = useState(false)
   const [inkdown, setInkdown] = useState<InkdownStatus | null>(null)
+  const [localModels, setLocalModels] = useState<LocalModelsStatus | null>(null)
+  const [modelFetchError, setModelFetchError] = useState<string | null>(null)
+
+  const refreshLocalModels = async (): Promise<void> => {
+    const status = await window.cockpit?.getLocalModelsStatus()
+    if (status) setLocalModels(status)
+  }
 
   useEffect(() => {
     void window.cockpit?.getSettings().then((loaded) => {
@@ -40,6 +51,30 @@ export function SettingsModal({
       setGlossaryText(formatGlossary(loaded.meetingBrief.glossary))
     })
     void window.cockpit?.getInkdownStatus().then((st) => st && setInkdown(st))
+    void refreshLocalModels()
+    const off = window.cockpit?.on(IPC.M2R.LOCAL_MODELS_PROGRESS, (payload) => {
+      const progress = payload as LocalModelsProgress
+      setModelFetchError(progress.error ?? null)
+      setLocalModels((previous) =>
+        previous
+          ? {
+              ...previous,
+              fetching: !progress.error,
+              progress,
+              items: previous.items.map((item) =>
+                item.id === progress.itemId &&
+                !progress.error &&
+                progress.receivedBytes === progress.totalBytes
+                  ? { ...item, present: true }
+                  : item
+              )
+            }
+          : previous
+      )
+    })
+    return () => {
+      off?.()
+    }
   }, [])
 
   const set = <K extends keyof SettingsPatch>(k: K, v: SettingsPatch[K]): void => {
@@ -61,6 +96,19 @@ export function SettingsModal({
       setS(result)
       onSaved?.(result)
       setSaved(true)
+      if (processingMode === 'local') await refreshLocalModels()
+    }
+  }
+
+  const fetchModels = async (): Promise<void> => {
+    setModelFetchError(null)
+    setLocalModels((previous) => (previous ? { ...previous, fetching: true } : previous))
+    try {
+      const status = await window.cockpit?.fetchLocalModels()
+      if (status) setLocalModels(status)
+    } catch (error) {
+      setModelFetchError(error instanceof Error ? error.message : String(error))
+      await refreshLocalModels()
     }
   }
 
@@ -78,6 +126,8 @@ export function SettingsModal({
   }
 
   if (!s) return <div className="modal-backdrop" onClick={onClose} />
+
+  const modelProgress = localModels ? deriveLocalModelsProgress(localModels) : null
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -111,10 +161,43 @@ export function SettingsModal({
             </label>
           </span>
         </div>
-        {s.processingMode === 'local' && (
-          <p className="settings-note">
-            品質・速度は一段落ちます。モデル(約2.4GB)の事前取得が必要です(npm run setup:llama)
+        {s.processingMode === 'local' && !localModels && (
+          <p className="settings-note">モデル状態を確認中…</p>
+        )}
+        {s.processingMode === 'local' && localModels?.ready && (
+          <p className="settings-note local-model-ready">
+            ✓ ローカルモデル準備済み。品質・速度は一段落ちます。
           </p>
+        )}
+        {s.processingMode === 'local' && localModels && !localModels.ready && (
+          <div className="local-model-fetch">
+            <p className="settings-note">
+              モデル未取得(約2.8GB)。下のボタンで取得してください
+            </p>
+            <button
+              className="secondary"
+              disabled={localModels.fetching}
+              onClick={() => void fetchModels()}
+            >
+              {localModels.fetching ? 'モデルを取得中…' : 'モデルを取得(約2.8GB)'}
+            </button>
+            {(localModels.fetching || localModels.progress) && modelProgress && (
+              <div className="local-model-progress">
+                <label>
+                  合計 {modelProgress.totalPercent}%
+                  <progress max="100" value={modelProgress.totalPercent} />
+                </label>
+                {modelProgress.items.map((item) => (
+                  <label key={item.id}>
+                    <span>{item.label}</span>
+                    <span>{item.percent}%</span>
+                    <progress max="100" value={item.percent} />
+                  </label>
+                ))}
+              </div>
+            )}
+            {modelFetchError && <p className="open-questions">⚠︎ {modelFetchError}</p>}
+          </div>
         )}
 
         <h4>APIキー</h4>

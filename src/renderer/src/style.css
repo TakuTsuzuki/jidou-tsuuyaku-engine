@@ -361,6 +361,19 @@ body {
 .mode-toggle { display: grid; gap: 7px; }
 .mode-toggle label { display: flex; align-items: center; gap: 6px; font-size: 12px; }
 .settings-note { margin: -4px 0 10px; color: var(--muted); font-size: 11px; }
+.local-model-ready { color: var(--ja); }
+.local-model-fetch { margin: -4px 0 12px 190px; }
+.local-model-fetch > button { margin-bottom: 8px; }
+.local-model-progress { display: grid; gap: 5px; margin-top: 4px; }
+.local-model-progress label {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 8px;
+  color: var(--muted);
+  font-size: 10px;
+}
+.local-model-progress progress { grid-column: 1 / -1; width: 100%; accent-color: var(--accent); }
+.local-diagnostics { margin-bottom: 10px; }
 .settings-row input[type='password'],
 .settings-row select {
   background: var(--bg);

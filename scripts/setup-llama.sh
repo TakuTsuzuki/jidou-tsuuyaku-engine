@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# ローカルLLM用llama.cpp+Qwen3 GGUFを準備する。
+# ローカルLLM用llama.cpp+Qwen3 GGUFを準備する(開発者向けCLI)。
 # brew版llama.cpp禁止(この端末のbrewはx86_64/Rosetta、Metal非対応)。
+# MODEL/MODEL_URLはsrc/main/config.ts localAssetsのqwen3-ggufと対応する。
+# シェル単体で実行できるよう値は重複しているため、変更時はconfigと同時更新する。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

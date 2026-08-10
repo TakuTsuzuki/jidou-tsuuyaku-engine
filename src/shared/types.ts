@@ -6,6 +6,32 @@ export type ListenLang = Lang | 'auto'
 /** S20: 翻訳・議事録・通訳音声の処理先。 */
 export type ProcessingMode = 'cloud' | 'local'
 
+/** S20-12: rendererへ公開するローカル資産状態。URL・保存先はmainから出さない。 */
+export interface LocalModelItemStatus {
+  id: string
+  label: string
+  bytes: number
+  present: boolean
+}
+
+/** S20-12: 1ファイルの取得進捗。失敗時はerrorを持ち、途中の.partは保持される。 */
+export interface LocalModelsProgress {
+  itemId: string
+  receivedBytes?: number
+  totalBytes?: number
+  error?: string
+}
+
+/** S20-12/S20-14: ローカル資産と取得処理のスナップショット。 */
+export interface LocalModelsStatus {
+  items: LocalModelItemStatus[]
+  ready: boolean
+  fetching: boolean
+  progress?: LocalModelsProgress
+  llamaServerPresent: boolean
+  kokoroReady: boolean
+}
+
 export const LANG_LABEL: Record<ListenLang, string> = {
   ja: '日本語',
   en: 'English',
@@ -139,6 +165,8 @@ export interface AppStatus {
   sttEngine: string // 例: "local whisper.cpp (large-v3-turbo, Metal)"
   sttReady: boolean
   translatorReady: boolean // LLM(OpenAI/ローカル)が利用可能か
+  /** S20-14: 現在の実効処理モード。保存値ではなくセッション境界で反映済みの値。 */
+  processingMode: ProcessingMode
   /** 使用中LLMの表示名(例: "OpenAI" / "ローカル qwen3.6:35b")。未検出はundefined */
   llmEngine?: string
   /** 通訳モード区間の実マイク名(S4-3のマイク解決に使用。既定入力がBH16へ一時切替中)。通常はnull */

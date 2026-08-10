@@ -109,6 +109,7 @@ export class ListenPipeline {
       sttEngine: '-',
       sttReady: false,
       translatorReady: false,
+      processingMode: getProcessingMode(),
       virtualMicCandidates: config.virtualMic.candidates
     }
     void this.refreshProviders()
@@ -140,6 +141,7 @@ export class ListenPipeline {
     const localMode = getProcessingMode() === 'local'
     this.sendStatus({
       translatorReady: !!llm,
+      processingMode: getProcessingMode(),
       llmEngine: llm?.label,
       message: llm
         ? openAiIssue
