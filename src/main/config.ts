@@ -166,6 +166,11 @@ export const config = {
     /** speakingで既知のTTS尺に加える再生余裕 */
     speakingGraceMs: 5_000,
     /**
+     * S17-9(v2): spoken-onlyバックログが直前final訳の焼き直し(n-gram containmentが
+     * この値以上)なら「訳の続き」ではないため追記せず破棄する(エコー由来の連結増殖対策)
+     */
+    spokenBacklogDupThreshold: 0.7,
+    /**
      * S8-16(v8): EpiAgent方式の入力ゲート(閉時はゼロ送出=時間軸維持)。
      * 旧SilenceGate(無音スプライス=時間軸切り詰め)は全廃。
      * thresholdRms=0はゲート無効(EpiAgent既定と同じ。サーバVADに委ねる)
