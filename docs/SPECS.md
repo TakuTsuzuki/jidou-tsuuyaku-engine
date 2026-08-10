@@ -266,7 +266,7 @@ EpiAgent `TranslationRouter` / `StreamingResampler` の音声送信経路を忠�
 | S20-9 | **E2E localプロファイル**: `JIDO_E2E_PROFILE=local`はdev-appへ`JIDO_PROCESSING_MODE=local`を伝搬し、llama-server本体・GGUFモデルを事前検査して不足時は即failする。V1/V2翻訳はOllama有無によるSKIPを禁止し、`AppStatus.llmEngine=config.localLlm.label`とV8/V12 live開始後の`DebugState.liveEngine=simul`を追加判定する。localの全チェック名は`[local]`を付ける。未指定時のcloud分岐・チェック集合・合否条件は従来どおり | `e2eProfile.test.ts`+`npm run test:e2e:local`(PM実行) |
 | S20-10 | **オフライン完走証明**: `npm run test:e2e:local:offline`はseatbeltで外向きnetworkを拒否しlocalhost/unixだけを許可する。`JIDO_E2E_OFFLINE=1`時は冒頭でOpenAI models endpointへの3秒fetchが失敗することを`[offline] external egress blocked`として必須判定し、成功時はfailする。loopback上のWhisper/llama/debug API到達性は通常の起動・E2Eチェックで検証する | `offline.sb`レビュー+PM実機実行 |
 | S20-11 | **simul-bench local A/B段**: 既存cloud段とキー無しSKIPを維持した後、local相当の`getLlm(true)`でllama翻訳ja→en/en→ja/ja→zhを各3回計測しfirst-token/全文msを表示する。`KokoroTts.synthesize`はja/en/zh各1文×3回の合成ms・音声秒を表示する。全計測後、Whisper ch別2本・llama-server・bench自身のRSSを`ps -o rss=`でMB表示する | `simul-bench.ts`乾式検証+PM実行 |
-| S20-12 | **cloud経路のネイティブ依存隔離**: `onnxruntime-node`(ネイティブモジュール)はlocalモードでKokoroが実際に合成/prewarmするまでロードしない。TTS選択(`createTts`/simulのTTS選択)は同期構築できる遅延プロキシ`LazyKokoroTts`を返し、cloudモードの起動・動作はネイティブモジュールのロード・ABI問題に巻き込まれない。未ロード時の`cancel()`は何もロードせず安全 | `ttsModeIsolation.test.ts`(cloud非ロード・構築非ロード・初回synthesizeロード) |
+| S20-16 | **cloud経路のネイティブ依存隔離**: `onnxruntime-node`(ネイティブモジュール)はlocalモードでKokoroが実際に合成/prewarmするまでロードしない。TTS選択(`createTts`/simulのTTS選択)は同期構築できる遅延プロキシ`LazyKokoroTts`を返し、cloudモードの起動・動作はネイティブモジュールのロード・ABI問題に巻き込まれない。未ロード時の`cancel()`は何もロードせず安全 | `ttsModeIsolation.test.ts`(cloud非ロード・構築非ロード・初回synthesizeロード) |
 
 ## 廃止機能
 

@@ -14,7 +14,7 @@ export function kokoroModelReady(cfg: KokoroTtsConfig = config.kokoro): boolean 
 }
 
 /**
- * 実装本体の遅延ロード境界(S20-12)。KokoroTts.tsはonnxruntime-node(ネイティブモジュール)を
+ * 実装本体の遅延ロード境界(S20-16)。KokoroTts.tsはonnxruntime-node(ネイティブモジュール)を
  * importするため、ここを静的importにするとcloudモードでも起動時にロードされてしまう。
  * localモードで実際に合成するまでロードを遅らせ、cloud経路をネイティブ依存から隔離する。
  *
@@ -30,7 +30,7 @@ async function loadKokoro(cfg: KokoroTtsConfig): Promise<KokoroTts> {
   return shared
 }
 
-/** S20-12: 同期構築できる遅延プロキシ。初回synthesize/prewarmで実装本体をロードする。 */
+/** S20-16: 同期構築できる遅延プロキシ。初回synthesize/prewarmで実装本体をロードする。 */
 export class LazyKokoroTts implements TtsProvider {
   // 実装本体(KokoroTts.name)と同一(呼び出し側のTTS種別判定を壊さない)
   readonly name = 'kokoro'

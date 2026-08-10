@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 /**
- * S20-12: cloud経路のネイティブ依存隔離。
+ * S20-16: cloud経路のネイティブ依存隔離。
  * onnxruntime-node(ネイティブモジュール)はlocalモードでKokoroが実際に使われるまで
  * ロードされないこと。cloudモードの起動・TTS選択がネイティブモジュールのABI問題に
  * 巻き込まれない(=クラウド側の挙動を阻害しない)ことを機構で保証する。
@@ -13,7 +13,7 @@ vi.mock('onnxruntime-node', () => {
   return { InferenceSession: { create: vi.fn() }, Tensor: vi.fn() }
 })
 
-describe('S20-12: onnxruntime-nodeの遅延ロード(cloud隔離)', () => {
+describe('S20-16: onnxruntime-nodeの遅延ロード(cloud隔離)', () => {
   it('tts/indexのimportとcloudモードのTTS選択ではonnxruntimeをロードしない', async () => {
     const { createTts } = await import('../src/main/pipeline/tts')
     const tts = createTts('cloud')
