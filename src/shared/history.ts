@@ -1,0 +1,204 @@
+import { LANG_LABEL } from './types'
+import type { Lang, ListenLang, TranscriptSegment } from './types'
+
+/**
+ * S20: 会議履歴の純ロジック(DESIGN-UI-COCKPIT-V2 §4)。
+ * 正本は userData 配下のファイル(transcripts/*.md 等)。ここでは
+ * stamp解釈・md逆パース・一覧グルーピングだけを担い、fsには触れない。
+ */
+
+/** 履歴一覧の1エントリ(mainがuserData走査で組み立てる) */
+export interface HistoryEntry {
+  stamp: string
+  title: string
+  startedAtMs: number
+  hasMinutes: boolean
+  hasRecording: boolean
+  /** 所属フォルダ(未分類はnull)。S20-6 */
+  folderId: string | null
+}
+
+/** S20-6: ユーザー作成フォルダ(メモ.app型のサイドバー整理) */
+export interface HistoryFolder {
+  id: string
+  name: string
+}
+
+/** HISTORY_LIST の戻り値 */
+export interface HistoryListData {
+  folders: HistoryFolder[]
+  entries: HistoryEntry[]
+}
+
+/**
+ * S20-6: ユーザー編集メタデータ(userData/history-meta.json)。
+ * 会議の内容(md)は正本のまま、ユーザーが与えた表示名とフォルダ分類だけをここに持つ。
+ */
+export interface HistoryMeta {
+  folders: HistoryFolder[]
+  sessions: Record<string, { title?: string; folderId?: string }>
+}
+
+export const EMPTY_HISTORY_META: HistoryMeta = { folders: [], sessions: {} }
+
+/** フォルダ作成(名前は空不可。呼び出し側でtrim済みを渡す) */
+export function metaCreateFolder(meta: HistoryMeta, id: string, name: string): HistoryMeta {
+  if (!name.trim()) return meta
+  return { ...meta, folders: [...meta.folders, { id, name: name.trim() }] }
+}
+
+export function metaRenameFolder(meta: HistoryMeta, id: string, name: string): HistoryMeta {
+  if (!name.trim()) return meta
+  return {
+    ...meta,
+    folders: meta.folders.map((f) => (f.id === id ? { ...f, name: name.trim() } : f))
+  }
+}
+
+/** フォルダ削除: 中の会議は削除せず未分類(すべての会議)へ戻す */
+export function metaDeleteFolder(meta: HistoryMeta, id: string): HistoryMeta {
+  const sessions = Object.fromEntries(
+    Object.entries(meta.sessions).map(([stamp, s]) =>
+      s.folderId === id ? [stamp, { ...s, folderId: undefined }] : [stamp, s]
+    )
+  )
+  return { folders: meta.folders.filter((f) => f.id !== id), sessions }
+}
+
+/** 会議のフォルダ移動(folderId=nullで未分類へ) */
+export function metaAssignSession(
+  meta: HistoryMeta,
+  stamp: string,
+  folderId: string | null
+): HistoryMeta {
+  const prev = meta.sessions[stamp] ?? {}
+  return {
+    ...meta,
+    sessions: { ...meta.sessions, [stamp]: { ...prev, folderId: folderId ?? undefined } }
+  }
+}
+
+/** 会議の表示名変更(空はメタ削除=日時タイトルへ戻す) */
+export function metaRenameSession(meta: HistoryMeta, stamp: string, title: string): HistoryMeta {
+  const prev = meta.sessions[stamp] ?? {}
+  return {
+    ...meta,
+    sessions: { ...meta.sessions, [stamp]: { ...prev, title: title.trim() || undefined } }
+  }
+}
+
+/** 会議削除時のメタ掃除 */
+export function metaRemoveSession(meta: HistoryMeta, stamp: string): HistoryMeta {
+  const sessions = { ...meta.sessions }
+  delete sessions[stamp]
+  return { ...meta, sessions }
+}
+
+/** 閲覧モードへ渡す1セッション分のデータ */
+export interface HistorySessionData {
+  stamp: string
+  title: string
+  segments: TranscriptSegment[]
+  /** minutes/<stamp>.md の生Markdown(無ければnull) */
+  minutesMd: string | null
+}
+
+/** S12のstamp(meeting-YYYYMMDD-HHmmss)をローカル時刻へ復元。不正はnull */
+export function stampToDate(stamp: string): Date | null {
+  const m = /^meeting-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})$/.exec(stamp)
+  if (!m) return null
+  const [, y, mo, d, h, mi, s] = m.map(Number)
+  const date = new Date(y, mo - 1, d, h, mi, s)
+  // Dateの繰り上がり(13月→翌年1月など)は不正な入力として弾く
+  if (date.getMonth() !== mo - 1 || date.getDate() !== d) return null
+  return date
+}
+
+/** タイトルのカスケード: ブリーフ議題 > 日時表記(§4.2) */
+export function historyTitle(agenda: string, startedAt: Date): string {
+  const trimmed = agenda.trim()
+  if (trimmed) return trimmed
+  const hh = String(startedAt.getHours()).padStart(2, '0')
+  const mm = String(startedAt.getMinutes()).padStart(2, '0')
+  return `${startedAt.getMonth() + 1}/${startedAt.getDate()} ${hh}:${mm} の会議`
+}
+
+export type HistoryGroupLabel = '今日' | '昨日' | '過去7日' | 'それ以前'
+
+/** サイドバーのグルーピング(Kanary準拠)。各グループ内は新しい順 */
+export function groupHistory(
+  entries: HistoryEntry[],
+  nowMs: number
+): Array<{ label: HistoryGroupLabel; entries: HistoryEntry[] }> {
+  const now = new Date(nowMs)
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const dayMs = 24 * 60 * 60 * 1000
+  const buckets: Record<HistoryGroupLabel, HistoryEntry[]> = {
+    今日: [],
+    昨日: [],
+    過去7日: [],
+    それ以前: []
+  }
+  for (const e of entries) {
+    if (e.startedAtMs >= startOfToday) buckets['今日'].push(e)
+    else if (e.startedAtMs >= startOfToday - dayMs) buckets['昨日'].push(e)
+    else if (e.startedAtMs >= startOfToday - 7 * dayMs) buckets['過去7日'].push(e)
+    else buckets['それ以前'].push(e)
+  }
+  return (Object.keys(buckets) as HistoryGroupLabel[])
+    .map((label) => ({
+      label,
+      entries: buckets[label].sort((a, b) => b.startedAtMs - a.startedAtMs)
+    }))
+    .filter((g) => g.entries.length > 0)
+}
+
+/**
+ * 閲覧表示用の言語ヒューリスティック(表示スタイルの選択にのみ使用)。
+ * 保存mdは原文言語を記録していないため復元できない。かな→ja、CJK漢字のみ→zh、
+ * それ以外→en。対応3言語(R23)の表示分類としては十分で、通訳経路には使わない
+ */
+export function guessLang(text: string): ListenLang {
+  if (/[぀-ヿ]/.test(text)) return 'ja'
+  if (/[一-鿿]/.test(text)) return 'zh'
+  return 'en'
+}
+
+const LABEL_TO_LANG: Record<string, Lang> = Object.fromEntries(
+  (Object.entries(LANG_LABEL) as Array<[ListenLang, string]>)
+    .filter(([lang]) => lang !== 'auto')
+    .map(([lang, label]) => [label, lang as Lang])
+)
+
+/**
+ * S20-3: renderTranscriptMarkdown(S12)の逆パース。
+ * 旧セッション(mdのみ)をアプリ内で閲覧するためのベストエフォート復元。
+ * 未知の行・未知の訳ラベルは無視し、パース不能でも例外を出さない(前方互換)
+ */
+export function parseTranscriptMarkdown(md: string): TranscriptSegment[] {
+  const segments: TranscriptSegment[] = []
+  let current: TranscriptSegment | null = null
+  for (const line of md.split('\n')) {
+    const head = /^- \*\*\[(\d{2,}):(\d{2})\] (.+?)\*\*: (.*)$/.exec(line)
+    if (head) {
+      const [, mm, ss, speaker, text] = head
+      current = {
+        id: `hist-${segments.length}`,
+        speaker,
+        lang: guessLang(text),
+        text,
+        translations: {},
+        isFinal: true,
+        startMs: (Number(mm) * 60 + Number(ss)) * 1000
+      }
+      segments.push(current)
+      continue
+    }
+    const tr = /^ {2}- (.+?): (.*)$/.exec(line)
+    if (tr && current) {
+      const lang = LABEL_TO_LANG[tr[1]]
+      if (lang) current.translations = { ...current.translations, [lang]: tr[2] }
+    }
+  }
+  return segments
+}

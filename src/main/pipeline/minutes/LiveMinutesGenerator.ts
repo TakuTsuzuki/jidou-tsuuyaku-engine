@@ -7,12 +7,14 @@ import type { ContextStore } from '../context/ContextStore'
 const system = (lang: Lang): string => `あなたは会議のリアルタイム書記です。文字起こし(進行中)から「議論の現在地」を${LANG_LABEL[lang]}でJSON出力してください:
 {
   "currentIssue": "いま議論している論点(1行、体言止め)",
+  "overview": "会議全体の概要(ここまでの流れを2行以内)",
   "points": [{ "speaker": "S1", "text": "その話者の主張・立場の要点(1行)" }],
   "decisions": ["確定した決定事項のみ"],
+  "actionItems": ["担当: 内容(期限)。担当・期限が不明なら内容のみ"],
   "openQuestions": ["未解決・保留の論点"]
 }
 - pointsは話者ごとに最新の立場へ統合する(発言の羅列にしない)
-- 確定していないものをdecisionsに入れない
+- 確定していないものをdecisions/actionItemsに入れない
 - 前回の状態が渡されたら差分更新する(安定した表示のため不要な言い換えをしない)`
 
 /**
@@ -47,8 +49,10 @@ export class LiveMinutesGenerator {
     const parsed = parseJsonLoose(res.choices[0]?.message?.content ?? '')
     const live: LiveMinutes = {
       currentIssue: typeof parsed.currentIssue === 'string' ? parsed.currentIssue : '',
+      overview: typeof parsed.overview === 'string' ? parsed.overview : '',
       points: Array.isArray(parsed.points) ? (parsed.points as LiveMinutes['points']) : [],
       decisions: Array.isArray(parsed.decisions) ? (parsed.decisions as string[]) : [],
+      actionItems: Array.isArray(parsed.actionItems) ? (parsed.actionItems as string[]) : [],
       openQuestions: Array.isArray(parsed.openQuestions) ? (parsed.openQuestions as string[]) : []
     }
     this.previous = live

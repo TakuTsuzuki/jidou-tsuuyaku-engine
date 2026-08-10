@@ -1,3 +1,5 @@
+import { DEFAULT_UI_LAYOUT, type UiLayout } from './cockpitLayout'
+
 /** 対応言語(日英中) */
 export type Lang = 'ja' | 'en' | 'zh'
 /** 聞き取り言語の指定('auto'は自動判定) */
@@ -76,10 +78,12 @@ export interface UserSettings {
   myLang: Lang
   /** 議事録の保存先フォルダ(空なら初回エクスポート時に選択→記憶) */
   minutesFolder: string
-  /** アプリ連携: ONかつInkdown検出時はVaultへ保存しInkdownで開く */
-  inkdownIntegration: boolean
   /** R12: 会議ブリーフ(議題・参加者・用語集)。翻訳文脈・議事録タイトルに使う */
   meetingBrief: MeetingBrief
+  /** S22: 画面共有・録画にコクピットを映さない(BrowserWindow.setContentProtection) */
+  screenShareProtection: boolean
+  /** S20-5: 3カラムのレイアウト状態(スプリッタ幅・折りたたみ)。再起動を跨いで復元 */
+  uiLayout: UiLayout
 }
 
 export const DEFAULT_SETTINGS: UserSettings = {
@@ -88,8 +92,9 @@ export const DEFAULT_SETTINGS: UserSettings = {
   meetingLang: 'auto',
   myLang: 'ja',
   minutesFolder: '',
-  inkdownIntegration: false,
-  meetingBrief: { agenda: '', participants: '', myRole: '', glossary: [] }
+  meetingBrief: { agenda: '', participants: '', myRole: '', glossary: [] },
+  screenShareProtection: true,
+  uiLayout: DEFAULT_UI_LAYOUT
 }
 
 /** SETTINGS_SETへ渡す差分。含まれたキーだけ更新する(APIキーは空文字で削除) */
@@ -103,14 +108,18 @@ export type SafeSettings = Omit<UserSettings, 'openaiApiKey'> & {
   hasOpenaiKey: boolean
 }
 
-/** リアルタイム議事録(発言ログ下のペインに表示、数秒ごとに更新) */
+/** リアルタイム議事録(右パネルに表示、数秒ごとに更新)。S21: 構造化(§6) */
 export interface LiveMinutes {
   /** いま議論している論点(1行) */
   currentIssue: string
+  /** 会議全体の概要(2行以内)。旧データ互換のためoptional */
+  overview?: string
   /** 誰が何を言っているか(話者ごとの要点、新しい順ではなく論点順) */
   points: Array<{ speaker: string; text: string }>
   /** 決定事項(確定したもののみ) */
   decisions: string[]
+  /** アクションアイテム(「担当: 内容(期限)」形式)。旧データ互換のためoptional */
+  actionItems?: string[]
   /** 未解決・保留の論点 */
   openQuestions: string[]
 }
@@ -119,12 +128,6 @@ export interface LiveMinutes {
 export interface SetupSummary {
   bh16: boolean
   error?: string
-}
-
-/** Inkdown検出状態(設定UIの表示用) */
-export interface InkdownStatus {
-  available: boolean
-  vaultPath: string | null
 }
 
 /** main→renderer のパイプライン状態通知 */

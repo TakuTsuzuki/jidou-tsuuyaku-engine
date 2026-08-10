@@ -2,7 +2,9 @@ import type { SpeakState } from '@shared/types'
 import { liveKaraokeWindow, type SpeakMarker } from '@shared/playbackPosition'
 
 /**
- * Speakバー: Fn長押し/ダブルタップ(または⌥Space)で録音 → ワンタップで翻訳・AI発話。
+ * 発話ドック(v1.3 §2.5): 発話ログカラム下端の固定領域。スクロールで消えない
+ * (通訳フェーズ=生声が相手に届かない区間の可視化はR19の安全要件)。
+ * Fn長押し/ダブルタップ(または⌥Space)で録音 → ワンタップで翻訳・AI発話。
  * 手入力した文はドラフト欄からEnterで直接発話できる。
  * S15-2/R22-3: 発話中は文マーカー+再生位置で「いま再生中の文」をハイライトする。
  */
@@ -11,6 +13,7 @@ export function SpeakBar({
   draftEn,
   onDraftChange,
   routeWarning,
+  onRouteWarningClick,
   speakMarkers = [],
   playingMarkerIndex = -1,
   playedBytes = 0
@@ -18,8 +21,10 @@ export function SpeakBar({
   speakState: SpeakState
   draftEn: string
   onDraftChange: (v: string) => void
-  /** 仮想マイク(BlackHole 16ch)未検出=AI音声が相手に届いていない */
+  /** 仮想マイク未検出=AI音声が相手に届いていない */
   routeWarning?: boolean
+  /** S20-8: 警告は入口(クリックでセットアップ診断へ) */
+  onRouteWarningClick?: () => void
   /** S15-2: 逐次通訳の文マーカー(AI音声の文単位) */
   speakMarkers?: SpeakMarker[]
   /** いま再生中の文のindex(-1=未解決。テキスト全体を通常表示) */
@@ -30,11 +35,18 @@ export function SpeakBar({
   const phase = speakState.phase
   const liveKaraoke = liveKaraokeWindow(speakMarkers, playedBytes)
   return (
-    <footer className={`speakbar phase-${phase}`}>
+    <div className={`speakbar speakdock phase-${phase}`}>
+      <span className="dock-chip" aria-hidden="true">
+        🎙 me
+      </span>
       {routeWarning && (
-        <span className="route-warn" title="BlackHole 16chが未検出。会議アプリのマイクに設定するまでAI音声は相手に届きません">
+        <button
+          className="route-warn"
+          title="仮想マイクが未検出。AI音声が相手に届きません。クリックでセットアップ診断を開く"
+          onClick={onRouteWarningClick}
+        >
           ⚠︎ 相手に未送出
-        </span>
+        </button>
       )}
       {phase === 'idle' && (
         <>
@@ -98,7 +110,8 @@ export function SpeakBar({
       {phase === 'live' && (
         <div className="live-status">
           <div className="live-status-head">
-            <span className="phase-label speaking">🌐 同時通訳中(原声+AI訳を相手へ送出中)</span>
+            {/* R19 v4: 送出は翻訳AI音声のみ(原声ミックスは廃止) */}
+            <span className="phase-label speaking">🌐 同時通訳中(翻訳AI音声のみを相手へ送出中)</span>
           </div>
           {liveKaraoke.markers.length > 0 ? (
             <div className="live-karaoke-text">
@@ -116,6 +129,6 @@ export function SpeakBar({
           )}
         </div>
       )}
-    </footer>
+    </div>
   )
 }

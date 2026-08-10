@@ -1,23 +1,39 @@
 import { useEffect, useState } from 'react'
-import type { InkdownStatus, PttKey, SafeSettings, SettingsPatch } from '@shared/types'
+import type { PttKey, SafeSettings, SettingsPatch } from '@shared/types'
 import { PTT_KEY_LABEL } from '@shared/types'
 import { formatGlossary, parseGlossary } from '@shared/brief'
 
 const PTT_KEYS: PttKey[] = ['fn', 'rcmd', 'ropt', 'rctrl', 'none']
 
+/** S25: 設定内の音声デバイス状態表示(読み取り専用)に使う現在値 */
+export interface DeviceStatusInfo {
+  /** いまアプリが実際にキャプチャしている実マイクのラベル(未確立はnull) */
+  activeMicLabel: string | null
+  /** システム既定入力のデバイス名 */
+  systemMicLabel: string | null
+  /** 検出済み仮想マイク(AI音声注入口)のラベル(未検出はnull) */
+  virtualMicLabel: string | null
+}
+
 /**
- * 設定モーダル: APIキー・TTS・ホットキー・会議ブリーフをGUIで完結させる。
+ * 設定モーダル(S25 / DESIGN-UI-COCKPIT-V2 §10)。
+ * 節構成: アカウント(枠) / APIキー / 通訳操作 / 会議ブリーフ / 音声デバイス / 保存。
  * APIキーの実値はmainから受け取らない(SafeSettings)。入力欄は「新しい値を入れた時だけ」
  * 差分パッチに含めて送る(空のまま保存=変更なし)。
  */
 export function SettingsModal({
+  deviceInfo,
+  focusSection,
   onClose,
   onSaved,
   onOpenGuide
 }: {
+  deviceInfo: DeviceStatusInfo
+  /** S20-8: クリッカブルステータスからの節ジャンプ(LLMバッジ→apiKey等) */
+  focusSection?: 'apiKey' | 'devices' | null
   onClose: () => void
   onSaved?: (settings: SafeSettings) => void
-  /** セットアップ診断を開く(ヘッダーから設定内へ移設。ツールバーはシンプルに保つ) */
+  /** セットアップ診断(音声デバイス節から開く) */
   onOpenGuide?: () => void
 }): React.JSX.Element {
   const [s, setS] = useState<SafeSettings | null>(null)
@@ -25,16 +41,24 @@ export function SettingsModal({
   const [openaiKeyDraft, setOpenaiKeyDraft] = useState('')
   const [glossaryText, setGlossaryText] = useState('')
   const [saved, setSaved] = useState(false)
-  const [inkdown, setInkdown] = useState<InkdownStatus | null>(null)
 
   useEffect(() => {
     void window.cockpit?.getSettings().then((loaded) => {
       if (!loaded) return
       setS(loaded)
       setGlossaryText(formatGlossary(loaded.meetingBrief.glossary))
+      // S20-8: 入口(バッジ等)から指定された節へスクロール(描画後)
+      if (focusSection) {
+        setTimeout(
+          () =>
+            document
+              .getElementById(`settings-${focusSection}`)
+              ?.scrollIntoView({ block: 'start', behavior: 'smooth' }),
+          50
+        )
+      }
     })
-    void window.cockpit?.getInkdownStatus().then((st) => st && setInkdown(st))
-  }, [])
+  }, [focusSection])
 
   const set = <K extends keyof SettingsPatch>(k: K, v: SettingsPatch[K]): void => {
     setS((prev) => (prev ? { ...prev, [k]: v } : prev))
@@ -62,69 +86,83 @@ export function SettingsModal({
 
   if (!s) return <div className="modal-backdrop" onClick={onClose} />
 
+  const micFollowing =
+    deviceInfo.activeMicLabel &&
+    deviceInfo.systemMicLabel &&
+    deviceInfo.activeMicLabel === deviceInfo.systemMicLabel
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <h3>設定</h3>
 
-        <h4>APIキー</h4>
-        <label className="settings-row">
-          <span>
-            OpenAI
-            <small>リアルタイム通訳と高品質翻訳に使用。未設定ならローカルLLM(Ollama)へ自動フォールバック</small>
-          </span>
-          <input
-            type="password"
-            value={openaiKeyDraft}
-            placeholder={s.hasOpenaiKey ? '設定済み(変更する場合のみ入力)' : '未設定'}
-            autoComplete="off"
-            onChange={(e) => {
-              setOpenaiKeyDraft(e.target.value)
-              setSaved(false)
-            }}
-          />
-        </label>
+            <h4>アカウント</h4>
+            <label className="settings-row">
+              <span>
+                プラン
+                <small>商用プランは準備中です。現在はAPIキー(下記)でご利用ください</small>
+              </span>
+              <span className="account-placeholder">—</span>
+            </label>
 
-        <h4>会議ブリーフ</h4>
-        <label className="settings-row">
-          <span>
-            議題
-            <small>議事録タイトルと通訳・翻訳の文脈に使われます</small>
-          </span>
-          <input
-            type="text"
-            value={s.meetingBrief.agenda}
-            placeholder="例: 新製品の価格戦略レビュー"
-            onChange={(e) => setBriefField('agenda', e.target.value)}
-          />
-        </label>
-        <label className="settings-row">
-          <span>参加者</span>
-          <input
-            type="text"
-            value={s.meetingBrief.participants}
-            placeholder="例: 山田(営業)、Smith(US本社)"
-            onChange={(e) => setBriefField('participants', e.target.value)}
-          />
-        </label>
-        <label className="settings-row">
-          <span>
-            用語集
-            <small>「原語 = 訳語」を1行ずつ。翻訳はこの訳語を優先します</small>
-          </span>
-          <textarea
-            rows={4}
-            value={glossaryText}
-            placeholder={'Epistra = エピストラ\nPMF = プロダクトマーケットフィット'}
-            onChange={(e) => {
-              setGlossaryText(e.target.value)
-              if (!s) return
-              set('meetingBrief', { ...s.meetingBrief, glossary: parseGlossary(e.target.value) })
-            }}
-          />
-        </label>
+            <h4 id="settings-apiKey">APIキー</h4>
+            <label className="settings-row">
+              <span>
+                OpenAI
+                <small>リアルタイム通訳と高品質翻訳に使用。未設定ならローカルLLM(Ollama)へ自動フォールバック</small>
+              </span>
+              <input
+                type="password"
+                value={openaiKeyDraft}
+                placeholder={s.hasOpenaiKey ? '設定済み(変更する場合のみ入力)' : '未設定'}
+                autoComplete="off"
+                onChange={(e) => {
+                  setOpenaiKeyDraft(e.target.value)
+                  setSaved(false)
+                }}
+              />
+            </label>
 
-        <h4>発話(Speak)</h4>
+            <h4>会議ブリーフ</h4>
+            <label className="settings-row">
+              <span>
+                議題
+                <small>議事録タイトルと通訳・翻訳の文脈に使われます</small>
+              </span>
+              <input
+                type="text"
+                value={s.meetingBrief.agenda}
+                placeholder="例: 新製品の価格戦略レビュー"
+                onChange={(e) => setBriefField('agenda', e.target.value)}
+              />
+            </label>
+            <label className="settings-row">
+              <span>参加者</span>
+              <input
+                type="text"
+                value={s.meetingBrief.participants}
+                placeholder="例: 山田(営業)、Smith(US本社)"
+                onChange={(e) => setBriefField('participants', e.target.value)}
+              />
+            </label>
+            <label className="settings-row">
+              <span>
+                用語集
+                <small>「原語 = 訳語」を1行ずつ。翻訳はこの訳語を優先します</small>
+              </span>
+              <textarea
+                rows={4}
+                value={glossaryText}
+                placeholder={'Epistra = エピストラ\nPMF = プロダクトマーケットフィット'}
+                onChange={(e) => {
+                  setGlossaryText(e.target.value)
+                  if (!s) return
+                  set('meetingBrief', { ...s.meetingBrief, glossary: parseGlossary(e.target.value) })
+                }}
+              />
+            </label>
+
+        <h4>通訳操作</h4>
         <label className="settings-row">
           <span>
             録音キー(長押し/2回タップ)
@@ -144,10 +182,45 @@ export function SettingsModal({
           </select>
         </label>
 
-        <h4>議事録</h4>
+        {/* S25: 音声デバイスの現在状態(読み取り専用)。マイクは自動追従(S7-7/S7-18)のため
+            選択UIは置かず、「いま何が使われているか」を見えるようにするだけに留める */}
+        <h4 id="settings-devices">音声デバイス(自動追従の現在状態)</h4>
+        <div className="settings-row">
+          <span>
+            自分のマイク
+            <small>
+              {micFollowing
+                ? 'システム既定入力に追従中'
+                : deviceInfo.activeMicLabel
+                  ? `システム既定(${deviceInfo.systemMicLabel ?? '不明'})と異なるマイクを使用中(無音デバイスの自動回避など)`
+                  : 'キャプチャ未開始(「● 開始」で自動的に接続されます)'}
+            </small>
+          </span>
+          <code className="device-label">{deviceInfo.activeMicLabel ?? '—'}</code>
+        </div>
+        <div className="settings-row">
+          <span>
+            仮想マイク(AI音声の注入口)
+            <small>通訳AI音声はこのデバイス経由で会議アプリへ届きます</small>
+          </span>
+          <code className={`device-label ${deviceInfo.virtualMicLabel ? '' : 'device-missing'}`}>
+            {deviceInfo.virtualMicLabel ?? '⚠ 未検出(診断を実行してください)'}
+          </code>
+        </div>
         <label className="settings-row">
           <span>
-            保存先フォルダ
+            セットアップ診断
+            <small>音声経路(仮想マイク・会議アプリのマイク設定)の状態確認と自己診断テスト</small>
+          </span>
+          <button className="secondary" onClick={onOpenGuide}>
+            🩺 診断を開く…
+          </button>
+        </label>
+
+        <h4>保存</h4>
+        <label className="settings-row">
+          <span>
+            議事録の保存先フォルダ
             <small>未設定なら初回保存時に選択ダイアログが出ます(選択は記憶されます)</small>
           </span>
           <span className="folder-picker">
@@ -167,29 +240,16 @@ export function SettingsModal({
         <label className="settings-row checkbox">
           <input
             type="checkbox"
-            checked={s.inkdownIntegration}
-            disabled={!inkdown?.available}
-            onChange={(e) => set('inkdownIntegration', e.target.checked)}
+            checked={s.screenShareProtection}
+            onChange={(e) => set('screenShareProtection', e.target.checked)}
           />
           <span>
-            アプリ連携: Inkdown
+            画面共有にこのアプリを映さない
             <small>
-              {inkdown?.available
-                ? `ONにするとVault(${inkdown.vaultPath})の「議事録」フォルダへ保存し、Inkdownで開きます`
-                : 'Inkdownが見つかりません(インストールすると連携できます)'}
+              ONの間、Zoom/Meet等の画面共有・録画にコクピットが表示されません(S22)。
+              アプリ自体をデモで見せたい時だけOFFにしてください
             </small>
           </span>
-        </label>
-
-        <h4>トラブルシューティング</h4>
-        <label className="settings-row">
-          <span>
-            セットアップ診断
-            <small>音声経路(仮想マイク・会議アプリのマイク設定)の状態確認と自己診断テスト</small>
-          </span>
-          <button className="secondary" onClick={onOpenGuide}>
-            🩺 診断を開く…
-          </button>
         </label>
 
         <div className="modal-actions">

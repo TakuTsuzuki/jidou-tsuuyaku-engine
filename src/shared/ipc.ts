@@ -18,12 +18,24 @@ export const IPC = {
     SPEAK_COMMIT: 'speak:commit',
     /** 同時通訳セッションの開始/停止 */
     SPEAK_LIVE: 'speak:live',
-    /** 文字起こし全文+議事録mdを生成し登録フォルダ(またはInkdown連携先)へ保存 */
+    /** 文字起こし全文+議事録mdを生成し登録フォルダへ保存 */
     MINUTES_EXPORT: 'minutes:export',
     /** 議事録保存先フォルダの選択ダイアログ */
     MINUTES_CHOOSE_FOLDER: 'minutes:choose-folder',
-    /** Inkdown検出状態の取得(設定UI用) */
-    INKDOWN_STATUS: 'inkdown:status',
+    /** S20: 会議履歴の一覧(userData走査+フォルダ)。戻り: HistoryListData */
+    HISTORY_LIST: 'history:list',
+    /** S20: 1セッションの閲覧データ取得。payload: stamp、戻り: HistorySessionData | null */
+    HISTORY_GET: 'history:get',
+    /** S20-6: フォルダ作成。payload: name */
+    HISTORY_CREATE_FOLDER: 'history:create-folder',
+    /** S20-6: 会議/フォルダの名前変更(inline編集のコミット)。payload: {kind,id,name} */
+    HISTORY_RENAME: 'history:rename',
+    /** S20-6: ネイティブコンテキストメニュー表示。payload: 対象、戻り: HistoryMenuResult */
+    HISTORY_CONTEXT_MENU: 'history:context-menu',
+    /** S20-7: ヘッダー「…」オーバーフローメニュー。payload: 現在状態、戻り: HeaderMenuResult */
+    HEADER_MENU: 'header:menu',
+    /** S20-8⑧: ペインのコンテキストメニュー(3層フォールバック)。戻り: PaneMenuResult */
+    PANE_MENU: 'pane:menu',
     /** TTS再生完了通知(rendererの再生終了時) */
     SPEAK_PLAYBACK_DONE: 'speak:playback-done',
     /** S14: renderer側の再生投入カウンタ報告。payload: { workletPushed: number } */

@@ -2,6 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import type { Lang, ListenLang, TranscriptSegment, TranscriptView } from '@shared/types'
 import { LANG_LABEL } from '@shared/types'
 import { isNearBottom, transcriptLines } from '@shared/transcriptView'
+import { EllipsisIcon } from './icons'
+
+/** S20-8⑧: ペインメニューへ渡すセグメントのコピー用テキスト */
+export type SegmentMenuPayload = { original: string; full: string }
 
 /**
  * 発言ログ。表示行の決定はテスト済みの純ロジック(@shared/transcriptView, SPECS.md §S3 v2)に
@@ -11,11 +15,14 @@ import { isNearBottom, transcriptLines } from '@shared/transcriptView'
 export function TranscriptPane({
   segments,
   meetingLang,
-  myLang
+  myLang,
+  onPaneMenu
 }: {
   segments: TranscriptSegment[]
   meetingLang: ListenLang
   myLang: Lang
+  /** S20-8⑧⑨: ペインメニュー(右クリック=どこでも/ヘッダ「…」=左クリック)。segment=カーソル直下 */
+  onPaneMenu: (segment?: SegmentMenuPayload) => void
 }): React.JSX.Element {
   const [view, setView] = useState<TranscriptView>('both')
   const [followBottom, setFollowBottom] = useState(true)
@@ -62,17 +69,27 @@ export function TranscriptPane({
     <section className="pane listen">
       <div className="pane-head">
         <h2>発言ログ</h2>
-        <div className="view-toggle">
-          {views.map((v) => (
-            <button
-              key={v.key}
-              title={v.title}
-              className={view === v.key ? 'active' : ''}
-              onClick={() => setView(v.key)}
-            >
-              {v.label}
-            </button>
-          ))}
+        <div className="pane-head-actions">
+          <div className="view-toggle">
+            {views.map((v) => (
+              <button
+                key={v.key}
+                title={v.title}
+                className={view === v.key ? 'active' : ''}
+                onClick={() => setView(v.key)}
+              >
+                {v.label}
+              </button>
+            ))}
+          </div>
+          {/* S20-8⑨: ペインの操作(右クリックと同一メニューへの左クリック経路) */}
+          <button
+            className="icon-btn"
+            title="発言ログの操作(すべてコピー・書き出し・設定)"
+            onClick={() => onPaneMenu()}
+          >
+            <EllipsisIcon />
+          </button>
         </div>
       </div>
       <div
@@ -84,6 +101,12 @@ export function TranscriptPane({
             isNearBottom(container.scrollTop, container.scrollHeight, container.clientHeight)
           )
         }}
+        onContextMenu={() => {
+          // S20-8⑧: 空白部でも無反応にしない(ペイン+グローバル項目のメニュー)。
+          // テキスト選択中はグローバルの標準「コピー」メニュー(main)に譲る
+          if (window.getSelection()?.toString()) return
+          onPaneMenu()
+        }}
       >
         {segments.length === 0 && (
           <p className="empty">
@@ -91,7 +114,21 @@ export function TranscriptPane({
           </p>
         )}
         {segments.map((s) => (
-          <div key={s.id} className={`segment ${s.isFinal ? 'final' : 'partial'}`}>
+          <div
+            key={s.id}
+            className={`segment ${s.isFinal ? 'final' : 'partial'}`}
+            onContextMenu={(ev) => {
+              // S20-8⑧: セグメント上=オブジェクト項目つきの3層メニュー。
+              // テキスト選択中はグローバルの標準「コピー」メニュー(main)に譲る
+              if (window.getSelection()?.toString()) return
+              ev.stopPropagation()
+              const translations = Object.values(s.translations ?? {}).filter(Boolean)
+              onPaneMenu({
+                original: s.text,
+                full: [`${s.speaker}: ${s.text}`, ...translations].join('\n')
+              })
+            }}
+          >
             <span className={`speaker ${s.speaker === 'me' ? 'me' : ''}`}>
               {s.speaker === 'me' ? '🎙 me' : s.speaker}
             </span>

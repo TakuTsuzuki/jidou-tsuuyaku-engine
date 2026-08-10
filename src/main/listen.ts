@@ -16,7 +16,7 @@ import { app, dialog } from 'electron'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
-import { inkdownStatus, saveMinutesToFolder, saveMinutesToInkdown } from './inkdown'
+import { saveMinutesToFolder } from './minutesFile'
 import { loadSettings, saveSettings } from './settings'
 import { MinutesGenerator } from './pipeline/minutes/MinutesGenerator'
 import { LiveMinutesGenerator } from './pipeline/minutes/LiveMinutesGenerator'
@@ -801,8 +801,7 @@ export class ListenPipeline {
 
   /**
    * 文字起こし全文+議事録のMarkdownを生成して保存する(docs/ARCHITECTURE.md §11)。
-   * 既定: 登録フォルダ(未登録なら選択ダイアログ→記憶)。
-   * Inkdown連携ON時: Vaultへ保存しInkdownで開く。
+   * 保存先は登録フォルダ(未登録なら選択ダイアログ→記憶)。S5-1 v2: Inkdown連携は廃止。
    */
   async exportMinutes(): Promise<MinutesExportResult> {
     const segs = this.store.finalSegments()
@@ -845,18 +844,12 @@ export class ListenPipeline {
     ].join('\n')
 
     try {
-      const settings = loadSettings()
-      let path: string
-      if (settings.inkdownIntegration && inkdownStatus().available) {
-        path = saveMinutesToInkdown(titleBase, body)
-      } else {
-        const dir = await this.resolveMinutesFolder()
-        if (!dir) {
-          this.sendStatus({ message: '議事録の保存をキャンセルしました' })
-          return { ok: false, error: '保存先フォルダが選択されませんでした' }
-        }
-        path = saveMinutesToFolder(dir, titleBase, body)
+      const dir = await this.resolveMinutesFolder()
+      if (!dir) {
+        this.sendStatus({ message: '議事録の保存をキャンセルしました' })
+        return { ok: false, error: '保存先フォルダが選択されませんでした' }
       }
+      const path = saveMinutesToFolder(dir, titleBase, body)
       this.sendStatus({ message: `議事録を保存しました → ${path}` })
       // R13: 会議終了ごとに議事録からプロファイルを蒸留(非同期・失敗は無害)
       if (llm) {

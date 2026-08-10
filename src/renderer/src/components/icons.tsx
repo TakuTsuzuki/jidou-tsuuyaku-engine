@@ -1,0 +1,83 @@
+/**
+ * macOS標準(SF Symbols)に倣ったラインアイコン。絵文字の代用をやめ、
+ * sidebar.left / sidebar.trailing / folder / folder.badge.plus 相当をSVGで再現する。
+ * 色は currentColor(ボタンの文字色に追従)。
+ */
+
+const base = {
+  width: 17,
+  height: 15,
+  viewBox: '0 0 17 15',
+  fill: 'none',
+  stroke: 'currentColor',
+  strokeWidth: 1.3,
+  strokeLinejoin: 'round',
+  strokeLinecap: 'round'
+} as const
+
+/** sidebar.left: 左ペイン付きウィンドウ(サイドバー表示切替) */
+export function SidebarLeftIcon(): React.JSX.Element {
+  return (
+    <svg {...base} aria-hidden="true">
+      <rect x="1" y="1.5" width="15" height="12" rx="2.4" />
+      <line x1="6" y1="1.5" x2="6" y2="13.5" />
+      <line x1="2.8" y1="4.4" x2="4.3" y2="4.4" />
+      <line x1="2.8" y1="6.6" x2="4.3" y2="6.6" />
+    </svg>
+  )
+}
+
+/** sidebar.trailing: 右ペイン付きウィンドウ(議事録パネル表示切替) */
+export function SidebarRightIcon(): React.JSX.Element {
+  return (
+    <svg {...base} aria-hidden="true">
+      <rect x="1" y="1.5" width="15" height="12" rx="2.4" />
+      <line x1="11" y1="1.5" x2="11" y2="13.5" />
+      <line x1="12.7" y1="4.4" x2="14.2" y2="4.4" />
+      <line x1="12.7" y1="6.6" x2="14.2" y2="6.6" />
+    </svg>
+  )
+}
+
+/** folder */
+export function FolderIcon(): React.JSX.Element {
+  return (
+    <svg {...base} aria-hidden="true">
+      <path d="M1.5 4.2c0-.9.7-1.6 1.6-1.6h3l1.5 1.7h6.3c.9 0 1.6.7 1.6 1.6v5.9c0 .9-.7 1.6-1.6 1.6H3.1c-.9 0-1.6-.7-1.6-1.6V4.2z" />
+    </svg>
+  )
+}
+
+/** folder.badge.plus: 新規フォルダ */
+export function NewFolderIcon(): React.JSX.Element {
+  return (
+    <svg {...base} aria-hidden="true">
+      <path d="M1.5 4.2c0-.9.7-1.6 1.6-1.6h3l1.5 1.7h6.3c.9 0 1.6.7 1.6 1.6v5.9c0 .9-.7 1.6-1.6 1.6H3.1c-.9 0-1.6-.7-1.6-1.6V4.2z" />
+      <line x1="8.5" y1="6.4" x2="8.5" y2="10.4" />
+      <line x1="6.5" y1="8.4" x2="10.5" y2="8.4" />
+    </svg>
+  )
+}
+
+/** ellipsis.circle: その他の操作(オーバーフローメニュー) */
+export function EllipsisIcon(): React.JSX.Element {
+  return (
+    <svg {...base} aria-hidden="true">
+      <circle cx="8.5" cy="7.5" r="6.3" />
+      <circle cx="5.4" cy="7.5" r="0.4" fill="currentColor" />
+      <circle cx="8.5" cy="7.5" r="0.4" fill="currentColor" />
+      <circle cx="11.6" cy="7.5" r="0.4" fill="currentColor" />
+    </svg>
+  )
+}
+
+/** square.and.pencil: 新しい会議(スレッド更新)。メモ.appの新規ノートと同型 */
+export function ComposeIcon(): React.JSX.Element {
+  return (
+    <svg {...base} aria-hidden="true">
+      <path d="M12.5 6.5v5.2c0 .9-.7 1.6-1.6 1.6H3.6c-.9 0-1.6-.7-1.6-1.6V4.4c0-.9.7-1.6 1.6-1.6h5.2" />
+      <path d="M13.6 1.9l1.5 1.5-6.1 6.1-2 .5.5-2 6.1-6.1z" />
+    </svg>
+  )
+}
+

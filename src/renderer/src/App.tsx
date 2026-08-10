@@ -12,10 +12,18 @@ import type {
   TranslationUpdate
 } from '@shared/types'
 import { IPC } from '@shared/ipc'
-import { TranscriptPane } from './components/TranscriptPane'
-import { LiveMinutesPane } from './components/LiveMinutesPane'
+import type { HistoryEntry, HistoryFolder, HistorySessionData } from '@shared/history'
+import {
+  DEFAULT_UI_LAYOUT,
+  resolveRightDrag,
+  resolveSidebarDrag,
+  type UiLayout
+} from '@shared/cockpitLayout'
+import { TranscriptPane, type SegmentMenuPayload } from './components/TranscriptPane'
+import { MinutesPanel, minutesToMarkdown } from './components/MinutesPanel'
 import { SpeakBar } from './components/SpeakBar'
 import { HeaderBar } from './components/HeaderBar'
+import { HistorySidebar } from './components/HistorySidebar'
 import { SettingsModal } from './components/SettingsModal'
 import { SetupGuideModal } from './components/SetupGuideModal'
 import { listAudioInputs, startCapture, type AudioInputInfo, type CaptureHandle } from './audio/capture'
@@ -43,14 +51,11 @@ import {
 } from '@shared/playbackPosition'
 
 /**
- * コクピット(docs/ARCHITECTURE.md §7)
- * ┌─ Header(相手: 言語+音声ソース / 自分: 言語+マイク / 開始・議事録・⚙)─┐
- * ├─────────────────────────────────┤
- * │ 発言ログ(原文|訳)                │
- * │ Live Minutes                     │
- * ├─────────────────────────────────┤
- * │ SpeakBar(録音キー・ドラフト・発話状態)│
- * └─────────────────────────────────┘
+ * コクピット v2(docs/DESIGN-UI-COCKPIT-V2.md §2)
+ * ┌─サイドバー─┬─ヘッダー(言語/同時通訳/🛡/📝/⚙/●開始)──────────┐
+ * │ 履歴(上下貫通)├─発言ログ(全縦+下端に発話ドック)─┬─リアルタイム議事録─┤
+ * └──────────┴─────────────────────┴─────────────┘
+ * 境界はドラッグでリサイズ(S20-5)。共有セーフモード(S22)でサイドバー等を隠す。
  */
 export function App(): React.JSX.Element {
   const [segments, setSegments] = useState<TranscriptSegment[]>([])
@@ -63,12 +68,23 @@ export function App(): React.JSX.Element {
   const [myLang, setMyLang] = useState<Lang>('ja')
   const [exporting, setExporting] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
+  // S20-8: クリッカブルステータスから設定を開く時の節指定(LLMバッジ→apiKey等)
+  const [settingsFocus, setSettingsFocus] = useState<'apiKey' | 'devices' | null>(null)
   const [showGuide, setShowGuide] = useState(false)
   const [virtualMicMissing, setVirtualMicMissing] = useState(false)
   // S15-2/R22-3: 逐次通訳の文マーカーと再生位置ハイライト
   const [speakMarkers, setSpeakMarkers] = useState<SpeakMarker[]>([])
   const [playingMarkerIndex, setPlayingMarkerIndex] = useState(-1)
   const [playedBytes, setPlayedBytes] = useState(0)
+  // S20/S20-6: 会議履歴(フォルダ含む)と閲覧モード
+  const [historyEntries, setHistoryEntries] = useState<HistoryEntry[]>([])
+  const [historyFolders, setHistoryFolders] = useState<HistoryFolder[]>([])
+  const [viewing, setViewing] = useState<HistorySessionData | null>(null)
+  const [liveBadge, setLiveBadge] = useState(0)
+  // S20-5: 3カラムレイアウト(スプリッタ幅・折りたたみ)。設定から復元
+  const [layout, setLayout] = useState<UiLayout>(DEFAULT_UI_LAYOUT)
+  // S25: 設定のデバイス状態表示用: いま実際にキャプチャ中のマイクラベル
+  const [activeMicLabel, setActiveMicLabel] = useState<string | null>(null)
   const prevSpeakPhase = useRef<SpeakState['phase']>('idle')
   const micCapture = useRef<CaptureHandle | null>(null)
   const micStarting = useRef(false)
@@ -79,6 +95,11 @@ export function App(): React.JSX.Element {
   const deadMicLabels = useRef<Set<string>>(new Set())
   const deadMicDetector = useRef(new SilentInputDetector(DEAD_INPUT_RMS, DEAD_INPUT_WINDOW_MS))
   const settingsRef = useRef<SafeSettings | null>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const layoutRef = useRef<UiLayout>(DEFAULT_UI_LAYOUT)
+  const viewingRef = useRef(false)
+  layoutRef.current = layout
+  viewingRef.current = viewing !== null
 
   useEffect(() => {
     setSpeakStreamCallbacks({
@@ -107,7 +128,11 @@ export function App(): React.JSX.Element {
         const s = seg as TranscriptSegment
         setSegments((prev) => {
           const i = prev.findIndex((p) => p.id === s.id)
-          if (i < 0) return [...prev, s]
+          if (i < 0) {
+            // S20: 閲覧モード中の新着finalはサイドバーの未読バッジで知らせる(§2.3)
+            if (viewingRef.current && s.isFinal) setLiveBadge((b) => b + 1)
+            return [...prev, s]
+          }
           const next = [...prev]
           next[i] = { ...next[i], ...s }
           return next
@@ -132,6 +157,8 @@ export function App(): React.JSX.Element {
       window.cockpit?.on(IPC.M2R.SPEAK_STATE, (s) => {
         const st = s as SpeakState
         setSpeakState(st)
+        // §2.3: 録音キー操作・同時通訳の開始(=会議が動き出した)で閲覧モードから自動復帰
+        if (st.phase !== 'idle') setViewing(null)
         // 新しい発話サイクルへの遷移で前回のマーカーと再生位置を破棄する。
         // liveは同時通訳セッションごとにマーカー連番・音声バイト位置が0へ戻る。
         if (
@@ -228,6 +255,17 @@ export function App(): React.JSX.Element {
     }
   }, [])
 
+  // S20: 履歴一覧の更新(起動時・停止後・スレッド初期化後・フォルダ/削除等の操作後)
+  const refreshHistory = useCallback(() => {
+    void window.cockpit?.historyList?.().then((data) => {
+      if (!data) return
+      setHistoryEntries(data.entries)
+      setHistoryFolders(data.folders)
+      // 閲覧中のセッションが削除されていたらライブ表示へ戻す
+      setViewing((v) => (v && !data.entries.some((e) => e.stamp === v.stamp) ? null : v))
+    })
+  }, [])
+
   useEffect(() => {
     void window.cockpit
       ?.getSettings()
@@ -236,12 +274,29 @@ export function App(): React.JSX.Element {
         if (s) {
           setMeetingLang(s.meetingLang)
           setMyLang(s.myLang)
+          // 保存済みレイアウトはキー単位で検証して復元(旧形式・欠損キーは既定値へ)
+          const l = s.uiLayout as Partial<UiLayout> | undefined
+          setLayout({
+            sidebarWidth:
+              typeof l?.sidebarWidth === 'number' ? l.sidebarWidth : DEFAULT_UI_LAYOUT.sidebarWidth,
+            sidebarVisible:
+              typeof l?.sidebarVisible === 'boolean'
+                ? l.sidebarVisible
+                : DEFAULT_UI_LAYOUT.sidebarVisible,
+            rightWidth:
+              typeof l?.rightWidth === 'number' ? l.rightWidth : DEFAULT_UI_LAYOUT.rightWidth,
+            rightVisible:
+              typeof l?.rightVisible === 'boolean'
+                ? l.rightVisible
+                : DEFAULT_UI_LAYOUT.rightVisible
+          })
         }
       })
       .finally(() => void refreshDevices())
+    refreshHistory()
     navigator.mediaDevices.addEventListener('devicechange', refreshDevices)
     return () => navigator.mediaDevices.removeEventListener('devicechange', refreshDevices)
-  }, [refreshDevices])
+  }, [refreshDevices, refreshHistory])
 
   /** 設定の差分保存(mainがマージ)。全設定のread-modify-write往復と連打レースを避ける */
   const persistSetting = useCallback((patch: SettingsPatch) => {
@@ -352,6 +407,8 @@ export function App(): React.JSX.Element {
           if (generation !== micGeneration.current) h.stop()
           else {
             micCapture.current = h
+            // S25: 設定の音声デバイス表示用に「いま実際に使っているマイク」を公開する
+            setActiveMicLabel(resolvedLabel)
             // S7-14: デバイス消失は即座にエフェクト再実行で拾う(devicechange未発火環境の保険)
             h.stream.getAudioTracks().forEach((t) =>
               t.addEventListener('ended', () => setMicEpoch((e) => e + 1), { once: true })
@@ -377,6 +434,7 @@ export function App(): React.JSX.Element {
         micCapture.current.stop()
         micCapture.current = null
       }
+      setActiveMicLabel(null)
     }
     if (speakState.phase === 'idle') stopTts()
   }, [
@@ -430,10 +488,14 @@ export function App(): React.JSX.Element {
   const toggleListen = useCallback(async () => {
     if (status?.listening) {
       await window.cockpit?.listenStop()
+      // S20: 停止で自動保存されたセッションを一覧へ反映(議事録の非同期生成分は追い掛け更新)
+      refreshHistory()
+      setTimeout(refreshHistory, 5000)
       return
     }
+    setViewing(null) // §2.3: 会議が始まるのに過去ログを見ていて気づかない事故を防ぐ
     await window.cockpit?.listenStart({ meetingLang, myLang })
-  }, [status?.listening, meetingLang, myLang])
+  }, [status?.listening, meetingLang, myLang, refreshHistory])
 
   const exportMinutes = useCallback(async () => {
     setExporting(true)
@@ -450,48 +512,261 @@ export function App(): React.JSX.Element {
     setSegments([])
     setLiveMinutes(null)
     setDraftEn('')
+    refreshHistory()
+  }, [refreshHistory])
+
+  // ── S20-5: レイアウト操作(スプリッタ・折りたたみ)。永続化はUserSettings.uiLayout ──
+  const applyLayout = useCallback(
+    (next: UiLayout, persist: boolean) => {
+      setLayout(next)
+      if (persist) persistSetting({ uiLayout: next })
+    },
+    [persistSetting]
+  )
+
+  const startSidebarDrag = useCallback(
+    (e: React.PointerEvent) => {
+      e.preventDefault()
+      const rect = rootRef.current?.getBoundingClientRect()
+      if (!rect) return
+      const onMove = (ev: PointerEvent): void => {
+        const r = resolveSidebarDrag(ev.clientX - rect.left)
+        setLayout((l) => ({ ...l, sidebarVisible: r.visible, sidebarWidth: r.width }))
+      }
+      const onUp = (): void => {
+        window.removeEventListener('pointermove', onMove)
+        window.removeEventListener('pointerup', onUp)
+        persistSetting({ uiLayout: layoutRef.current })
+      }
+      window.addEventListener('pointermove', onMove)
+      window.addEventListener('pointerup', onUp)
+    },
+    [persistSetting]
+  )
+
+  const startRightDrag = useCallback(
+    (e: React.PointerEvent) => {
+      e.preventDefault()
+      const rect = rootRef.current?.getBoundingClientRect()
+      if (!rect) return
+      const onMove = (ev: PointerEvent): void => {
+        const r = resolveRightDrag(rect.right - ev.clientX)
+        setLayout((l) => ({ ...l, rightVisible: r.visible, rightWidth: r.width }))
+      }
+      const onUp = (): void => {
+        window.removeEventListener('pointermove', onMove)
+        window.removeEventListener('pointerup', onUp)
+        persistSetting({ uiLayout: layoutRef.current })
+      }
+      window.addEventListener('pointermove', onMove)
+      window.addEventListener('pointerup', onUp)
+    },
+    [persistSetting]
+  )
+
+  // S20: 履歴の選択(閲覧モード)。パイプラインには一切触れない
+  const openHistory = useCallback((stamp: string) => {
+    void window.cockpit?.historyGet?.(stamp).then((session) => {
+      if (session) {
+        setViewing(session)
+        setLiveBadge(0)
+      }
+    })
   }, [])
 
+  // S20-7: 「…」オーバーフローメニュー(低頻度操作)。表示はmainのネイティブメニュー、
+  // 実処理(確認ダイアログ・状態更新)はここで行う
+  const hasTranscript = segments.some((s) => s.isFinal)
+  const openOverflowMenu = useCallback(() => {
+    void window.cockpit?.headerMenu?.({ hasTranscript, exporting }).then((r) => {
+      if (r?.action === 'reset') void resetThread()
+      if (r?.action === 'export') void exportMinutes()
+    })
+  }, [hasTranscript, exporting, resetThread, exportMinutes])
+
+  // S20-8⑧: ペインメニュー(オブジェクト→ペイン→グローバルの3層)。表示はmain、実行はここ
+  const openPaneMenu = useCallback(
+    (pane: 'transcript' | 'minutes', segment?: SegmentMenuPayload) => {
+      const shown = viewing ? viewing.segments : segments
+      const hasContent =
+        pane === 'transcript' ? shown.length > 0 : !!(viewing ? viewing.minutesMd : liveMinutes)
+      void window.cockpit
+        ?.paneMenu?.({ pane, segment, hasContent, canExport: hasTranscript, exporting })
+        .then((r) => {
+          switch (r?.action) {
+            case 'copyAll': {
+              const text = shown
+                .map((s) =>
+                  [
+                    `${s.speaker}: ${s.text}`,
+                    ...Object.values(s.translations ?? {}).filter(Boolean)
+                  ].join('\n')
+                )
+                .join('\n')
+              void navigator.clipboard.writeText(text)
+              break
+            }
+            case 'copyMinutes': {
+              const md = viewing
+                ? (viewing.minutesMd ?? '')
+                : liveMinutes
+                  ? minutesToMarkdown(liveMinutes)
+                  : ''
+              if (md) void navigator.clipboard.writeText(md)
+              break
+            }
+            case 'export':
+              void exportMinutes()
+              break
+            case 'reset':
+              void resetThread()
+              break
+            case 'settings':
+              setSettingsFocus(null)
+              setShowSettings(true)
+              break
+          }
+        })
+    },
+    [viewing, segments, liveMinutes, hasTranscript, exporting, exportMinutes, resetThread]
+  )
+
+  const sidebarShown = layout.sidebarVisible
+  const virtualMicLabel =
+    inputs.find((d) => d.isBlackhole && d.deviceId !== 'default')?.label ?? null
+
   return (
-    <div className="cockpit">
-      <HeaderBar
-        status={status}
-        meetingLang={meetingLang}
-        myLang={myLang}
-        speakPhase={speakState.phase}
-        hasTranscript={segments.some((s) => s.isFinal)}
-        exporting={exporting}
-        onMeetingLangChange={(l) => {
-          setMeetingLang(l)
-          persistSetting({ meetingLang: l })
-          if (listening) void window.cockpit?.setListenLangs({ meetingLang: l, myLang })
-        }}
-        onMyLangChange={(l) => {
-          setMyLang(l)
-          persistSetting({ myLang: l })
-          if (listening) void window.cockpit?.setListenLangs({ meetingLang, myLang: l })
-        }}
-        onToggleListen={() => void toggleListen()}
-        onToggleLive={() => void window.cockpit?.speakLive(speakState.phase !== 'live')}
-        onExportMinutes={() => void exportMinutes()}
-        onResetThread={() => void resetThread()}
-        onOpenSettings={() => setShowSettings(true)}
-      />
-      <div className="left-col">
-        <TranscriptPane segments={segments} meetingLang={meetingLang} myLang={myLang} />
-        <LiveMinutesPane live={liveMinutes} />
+    <div className="cockpit" ref={rootRef}>
+      {sidebarShown && (
+        <>
+          <div className="sidebar-slot" style={{ width: layout.sidebarWidth }}>
+            <HistorySidebar
+              folders={historyFolders}
+              entries={historyEntries}
+              selectedStamp={viewing?.stamp ?? null}
+              listening={listening}
+              liveBadge={liveBadge}
+              onSelect={openHistory}
+              onSelectLive={() => {
+                setViewing(null)
+                setLiveBadge(0)
+              }}
+              onChanged={refreshHistory}
+              onNewThread={() => void resetThread()}
+              onHide={() => applyLayout({ ...layout, sidebarVisible: false }, true)}
+            />
+          </div>
+          <div
+            className="vsplit"
+            title="ドラッグで幅を調整(ダブルクリックで既定幅)"
+            onPointerDown={startSidebarDrag}
+            onDoubleClick={() =>
+              applyLayout(
+                { ...layout, sidebarVisible: true, sidebarWidth: DEFAULT_UI_LAYOUT.sidebarWidth },
+                true
+              )
+            }
+          />
+        </>
+      )}
+      <div className="main-region">
+        <HeaderBar
+          status={status}
+          meetingLang={meetingLang}
+          myLang={myLang}
+          speakPhase={speakState.phase}
+          sidebarVisible={layout.sidebarVisible}
+          rightVisible={layout.rightVisible}
+          onToggleSidebar={() =>
+            applyLayout({ ...layout, sidebarVisible: !layout.sidebarVisible }, true)
+          }
+          onToggleRight={() => applyLayout({ ...layout, rightVisible: !layout.rightVisible }, true)}
+          onOpenMenu={openOverflowMenu}
+          onMeetingLangChange={(l) => {
+            setMeetingLang(l)
+            persistSetting({ meetingLang: l })
+            if (listening) void window.cockpit?.setListenLangs({ meetingLang: l, myLang })
+          }}
+          onMyLangChange={(l) => {
+            setMyLang(l)
+            persistSetting({ myLang: l })
+            if (listening) void window.cockpit?.setListenLangs({ meetingLang, myLang: l })
+          }}
+          onToggleListen={() => void toggleListen()}
+          onToggleLive={() => void window.cockpit?.speakLive(speakState.phase !== 'live')}
+          onOpenSettings={() => {
+            setSettingsFocus(null)
+            setShowSettings(true)
+          }}
+          onOpenApiSettings={() => {
+            setSettingsFocus('apiKey')
+            setShowSettings(true)
+          }}
+        />
+        <div className="content-row">
+          <section className="center-col">
+            {viewing && (
+              <div className="viewing-banner">
+                <span>📖 {viewing.title} を閲覧中(読み取り専用)</span>
+                <button className="secondary mini" onClick={() => setViewing(null)}>
+                  ライブへ戻る
+                </button>
+              </div>
+            )}
+            <TranscriptPane
+              segments={viewing ? viewing.segments : segments}
+              meetingLang={meetingLang}
+              myLang={myLang}
+              onPaneMenu={(segment) => openPaneMenu('transcript', segment)}
+            />
+            <SpeakBar
+              speakState={speakState}
+              draftEn={draftEn}
+              onDraftChange={setDraftEn}
+              routeWarning={virtualMicMissing}
+              onRouteWarningClick={() => setShowGuide(true)}
+              speakMarkers={speakMarkers}
+              playingMarkerIndex={playingMarkerIndex}
+              playedBytes={playedBytes}
+            />
+          </section>
+          {layout.rightVisible && (
+            <>
+              <div
+                className="vsplit"
+                title="ドラッグで幅を調整(ダブルクリックで既定幅)"
+                onPointerDown={startRightDrag}
+                onDoubleClick={() =>
+                  applyLayout(
+                    { ...layout, rightVisible: true, rightWidth: DEFAULT_UI_LAYOUT.rightWidth },
+                    true
+                  )
+                }
+              />
+              <div className="right-slot" style={{ width: layout.rightWidth }}>
+                <MinutesPanel
+                  live={liveMinutes}
+                  viewingMinutesMd={viewing ? viewing.minutesMd : null}
+                  viewingTitle={viewing ? viewing.title : null}
+                  canExport={hasTranscript}
+                  exporting={exporting}
+                  onExport={() => void exportMinutes()}
+                  onPaneMenu={() => openPaneMenu('minutes')}
+                  onHide={() => applyLayout({ ...layout, rightVisible: false }, true)}
+                />
+              </div>
+            </>
+          )}
+        </div>
       </div>
-      <SpeakBar
-        speakState={speakState}
-        draftEn={draftEn}
-        onDraftChange={setDraftEn}
-        routeWarning={virtualMicMissing}
-        speakMarkers={speakMarkers}
-        playingMarkerIndex={playingMarkerIndex}
-        playedBytes={playedBytes}
-      />
       {showSettings && (
         <SettingsModal
+          deviceInfo={{
+            activeMicLabel,
+            systemMicLabel: status?.systemMicLabel ?? null,
+            virtualMicLabel
+          }}
+          focusSection={settingsFocus}
           onClose={() => setShowSettings(false)}
           onSaved={(next) => {
             settingsRef.current = next

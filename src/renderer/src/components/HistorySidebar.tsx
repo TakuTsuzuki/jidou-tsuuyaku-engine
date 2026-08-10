@@ -1,0 +1,245 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { groupHistory, type HistoryFolder, type HistoryEntry } from '@shared/history'
+import {
+  ComposeIcon,
+  EllipsisIcon,
+  FolderIcon,
+  NewFolderIcon,
+  SidebarLeftIcon
+} from './icons'
+
+/** inline編集(名前を変更)の対象 */
+type Editing = { kind: 'session' | 'folder'; id: string; draft: string } | null
+
+/**
+ * S20/S20-6: 履歴サイドバー(メモ.app型、DESIGN-UI-COCKPIT-V2 §2.1)。
+ * 上段=フォルダ(すべての会議+ユーザーフォルダ)、下段=選択フォルダ内の会議
+ * (今日/昨日/過去7日/それ以前でグルーピング)。
+ * 右クリック=ネイティブコンテキストメニュー(main)、ダブルクリック=名前を変更
+ * (macOS標準の操作パターン)。共有セーフモード(S22)中はAppごと非表示。
+ */
+export function HistorySidebar({
+  folders,
+  entries,
+  selectedStamp,
+  listening,
+  liveBadge,
+  onSelect,
+  onSelectLive,
+  onChanged,
+  onNewThread,
+  onHide
+}: {
+  folders: HistoryFolder[]
+  entries: HistoryEntry[]
+  /** 閲覧中セッションのstamp(null=ライブ表示中) */
+  selectedStamp: string | null
+  listening: boolean
+  /** 閲覧モード中に届いたライブ新着件数(0=非表示) */
+  liveBadge: number
+  onSelect: (stamp: string) => void
+  onSelectLive: () => void
+  /** フォルダ作成・リネーム・移動・削除の後の再読込 */
+  onChanged: () => void
+  /** S20-8: 新しい会議(スレッド更新)の直接操作。メモ.appの新規ノートと同位置 */
+  onNewThread: () => void
+  /**
+   * サイドバーを閉じる(macOS原則: 閉じるトグルは折りたたみ対象自身のツールバー内。
+   * ヘッダー側に出るのは閉じた後=再表示手段が必要な時だけ)
+   */
+  onHide: () => void
+}): React.JSX.Element {
+  const [query, setQuery] = useState('')
+  /** null=すべての会議 */
+  const [folderId, setFolderId] = useState<string | null>(null)
+  const [editing, setEditing] = useState<Editing>(null)
+  const editInput = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    editInput.current?.focus()
+    editInput.current?.select()
+  }, [editing?.id])
+
+  // 選択中フォルダが削除されたら「すべての会議」へ戻す
+  useEffect(() => {
+    if (folderId && !folders.some((f) => f.id === folderId)) setFolderId(null)
+  }, [folders, folderId])
+
+  const visibleEntries = useMemo(() => {
+    const inFolder = folderId ? entries.filter((e) => e.folderId === folderId) : entries
+    const q = query.trim().toLowerCase()
+    return q ? inFolder.filter((e) => e.title.toLowerCase().includes(q)) : inFolder
+  }, [entries, folderId, query])
+  const groups = useMemo(() => groupHistory(visibleEntries, Date.now()), [visibleEntries])
+
+  const commitEdit = (): void => {
+    if (!editing) return
+    void window.cockpit
+      ?.historyRename?.(editing.kind, editing.id, editing.draft)
+      .then(() => onChanged())
+    setEditing(null)
+  }
+
+  const openMenu = (
+    target: { kind: 'session'; stamp: string } | { kind: 'folder'; id: string }
+  ): void => {
+    void window.cockpit?.historyContextMenu?.(target).then((r) => {
+      if (!r) return
+      if (r.action === 'changed') onChanged()
+      if (r.action === 'rename') {
+        const id = target.kind === 'session' ? target.stamp : target.id
+        const current =
+          target.kind === 'session'
+            ? (entries.find((e) => e.stamp === id)?.title ?? '')
+            : (folders.find((f) => f.id === id)?.name ?? '')
+        setEditing({ kind: target.kind, id, draft: current })
+      }
+    })
+  }
+
+  const renameField = (kind: 'session' | 'folder', id: string): React.JSX.Element | null =>
+    editing && editing.kind === kind && editing.id === id ? (
+      <input
+        ref={editInput}
+        className="rename-input"
+        value={editing.draft}
+        onChange={(e) => setEditing({ ...editing, draft: e.target.value })}
+        onBlur={commitEdit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') commitEdit()
+          if (e.key === 'Escape') setEditing(null)
+        }}
+        onClick={(e) => e.stopPropagation()}
+      />
+    ) : null
+
+  const createFolder = (): void => {
+    void window.cockpit?.historyCreateFolder?.('新規フォルダ').then(() => onChanged())
+  }
+
+  const folderCount = (id: string): number => entries.filter((e) => e.folderId === id).length
+
+  return (
+    <aside className="sidebar">
+      <div className="sidebar-head">
+        <button
+          className="icon-btn"
+          title="新しい会議を開始(現在のログ・議事録・文脈を初期化)"
+          onClick={onNewThread}
+        >
+          <ComposeIcon />
+        </button>
+        <button className="icon-btn" title="新規フォルダ" onClick={createFolder}>
+          <NewFolderIcon />
+        </button>
+        <input
+          className="sidebar-search"
+          type="search"
+          placeholder="検索"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <button className="icon-btn" title="サイドバーを非表示" onClick={onHide}>
+          <SidebarLeftIcon />
+        </button>
+      </div>
+      <div className="sidebar-list">
+        {/* フォルダ節(メモ.app型)。「すべての会議」は常設の仮想フォルダ */}
+        <div className="group-label">フォルダ</div>
+        <button
+          className={`folder-row ${folderId === null ? 'selected' : ''}`}
+          onClick={() => setFolderId(null)}
+        >
+          <span className="folder-icon">
+            <FolderIcon />
+          </span>
+          <span className="session-title">すべての会議</span>
+          <span className="folder-count">{entries.length}</span>
+        </button>
+        {folders.map((f) => (
+          <button
+            key={f.id}
+            className={`folder-row ${folderId === f.id ? 'selected' : ''}`}
+            onClick={() => setFolderId(f.id)}
+            onDoubleClick={() => setEditing({ kind: 'folder', id: f.id, draft: f.name })}
+            onContextMenu={(e) => {
+              e.preventDefault()
+              openMenu({ kind: 'folder', id: f.id })
+            }}
+          >
+            <span className="folder-icon">
+              <FolderIcon />
+            </span>
+            {renameField('folder', f.id) ?? <span className="session-title">{f.name}</span>}
+            <span className="folder-count">{folderCount(f.id)}</span>
+            {/* S20-8: 右クリックと同一メニューへの左クリック経路(ホバー露出) */}
+            <span
+              className="row-menu icon-btn"
+              role="button"
+              title="フォルダの操作(名前を変更・削除)"
+              onClick={(ev) => {
+                ev.stopPropagation()
+                openMenu({ kind: 'folder', id: f.id })
+              }}
+            >
+              <EllipsisIcon />
+            </span>
+          </button>
+        ))}
+
+        {/* 会議リスト(選択フォルダ内・日付グルーピング) */}
+        <button
+          className={`session-row live-row ${selectedStamp === null ? 'active' : ''}`}
+          onClick={onSelectLive}
+        >
+          <span className="session-title">
+            {listening ? '● 現在の会議(録音中)' : '現在のセッション'}
+          </span>
+          {liveBadge > 0 && <span className="live-badge">{liveBadge}</span>}
+        </button>
+        {groups.map((g) => (
+          <div key={g.label} className="session-group">
+            <div className="group-label">{g.label}</div>
+            {g.entries.map((e) => (
+              <button
+                key={e.stamp}
+                className={`session-row ${selectedStamp === e.stamp ? 'active' : ''}`}
+                title={e.title}
+                onClick={() => onSelect(e.stamp)}
+                onDoubleClick={() => setEditing({ kind: 'session', id: e.stamp, draft: e.title })}
+                onContextMenu={(ev) => {
+                  ev.preventDefault()
+                  openMenu({ kind: 'session', stamp: e.stamp })
+                }}
+              >
+                {renameField('session', e.stamp) ?? (
+                  <span className="session-title">{e.title}</span>
+                )}
+                {/* S20-8: 右クリックと同一メニューへの左クリック経路(ホバー露出) */}
+                <span
+                  className="row-menu icon-btn"
+                  role="button"
+                  title="会議の操作(名前を変更・フォルダへ移動・Finderで表示・削除)"
+                  onClick={(ev) => {
+                    ev.stopPropagation()
+                    openMenu({ kind: 'session', stamp: e.stamp })
+                  }}
+                >
+                  <EllipsisIcon />
+                </span>
+              </button>
+            ))}
+          </div>
+        ))}
+        {groups.length === 0 && (
+          <p className="empty">
+            {query
+              ? '一致する会議がありません'
+              : folderId
+                ? 'このフォルダは空です(会議を右クリック→「フォルダへ移動」)'
+                : '会議を終了するとここに履歴が並びます'}
+          </p>
+        )}
+      </div>
+    </aside>
+  )
+}

@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
-import { writeNoteUnique } from '../src/main/inkdown'
+import { writeNoteUnique } from '../src/main/minutesFile'
 
-describe('S5-1: writeNoteUnique(議事録ノートの重複しない書き出し)', () => {
+describe('S5-1 v2: writeNoteUnique(議事録ノートの重複しない書き出し)', () => {
   it('frontmatter付きで書き出し、既存ファイルがあれば連番を振る', () => {
     const dir = mkdtempSync(join(tmpdir(), 'inkdown-test-'))
 

@@ -2,12 +2,12 @@ import { contextBridge, ipcRenderer } from 'electron'
 import { IPC } from '@shared/ipc'
 import type {
   AppStatus,
-  InkdownStatus,
   ListenOptions,
   SafeSettings,
   SettingsPatch,
   SetupSummary
 } from '@shared/types'
+import type { HistoryListData, HistorySessionData } from '@shared/history'
 
 /** rendererへ公開するAPI。チャンネルはIPC定数のみ許可 */
 const api = {
@@ -26,7 +26,34 @@ const api = {
   exportMinutes: () => ipcRenderer.invoke(IPC.R2M.MINUTES_EXPORT),
   chooseMinutesFolder: (): Promise<string | null> =>
     ipcRenderer.invoke(IPC.R2M.MINUTES_CHOOSE_FOLDER),
-  getInkdownStatus: (): Promise<InkdownStatus> => ipcRenderer.invoke(IPC.R2M.INKDOWN_STATUS),
+  /** S20: 会議履歴の一覧・閲覧・整理(フォルダ/リネーム/削除はmainのメタ+Trash経由) */
+  historyList: (): Promise<HistoryListData> => ipcRenderer.invoke(IPC.R2M.HISTORY_LIST),
+  historyGet: (stamp: string): Promise<HistorySessionData | null> =>
+    ipcRenderer.invoke(IPC.R2M.HISTORY_GET, stamp),
+  historyCreateFolder: (name: string): Promise<void> =>
+    ipcRenderer.invoke(IPC.R2M.HISTORY_CREATE_FOLDER, name),
+  historyRename: (kind: 'session' | 'folder', id: string, name: string): Promise<void> =>
+    ipcRenderer.invoke(IPC.R2M.HISTORY_RENAME, { kind, id, name }),
+  historyContextMenu: (
+    target: { kind: 'session'; stamp: string } | { kind: 'folder'; id: string }
+  ): Promise<{ action: 'none' | 'rename' | 'changed' }> =>
+    ipcRenderer.invoke(IPC.R2M.HISTORY_CONTEXT_MENU, target),
+  /** S20-8⑧: ペインのコンテキストメニュー(オブジェクト→ペイン→グローバルの3層) */
+  paneMenu: (payload: {
+    pane: 'transcript' | 'minutes'
+    segment?: { original: string; full: string }
+    hasContent: boolean
+    canExport: boolean
+    exporting: boolean
+  }): Promise<{
+    action: 'none' | 'copyAll' | 'copyMinutes' | 'export' | 'reset' | 'settings'
+  }> => ipcRenderer.invoke(IPC.R2M.PANE_MENU, payload),
+  /** S20-7: ヘッダーのオーバーフローメニュー(低頻度操作の収納先) */
+  headerMenu: (state: {
+    hasTranscript: boolean
+    exporting: boolean
+  }): Promise<{ action: 'none' | 'reset' | 'export' }> =>
+    ipcRenderer.invoke(IPC.R2M.HEADER_MENU, state),
   speakPlaybackDone: () => ipcRenderer.invoke(IPC.R2M.SPEAK_PLAYBACK_DONE),
   /** S14: worklet投入カウンタの定期報告(累計値+投入ピーク+BH16経路状態) */
   reportAudioFlow: (

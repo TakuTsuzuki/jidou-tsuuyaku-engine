@@ -16,7 +16,14 @@ import type { ListenOptions, SettingsPatch, UserSettings } from '@shared/types'
 import { config } from './config'
 import { startDebugServer } from './debugServer'
 import { startPttListener } from './hotkeys'
-import { inkdownStatus } from './inkdown'
+import {
+  createFolder,
+  getHistorySession,
+  listHistory,
+  renameHistoryItem,
+  showHistoryContextMenu
+} from './history'
+import { attachTextContextMenu, showHeaderMenu, showPaneMenu } from './headerMenu'
 import { audioStatus, ensureDrivers, removeLegacyAggregate } from './audioSetup'
 import { recoverAudioRouteAtStartup } from './speak/audioRoute'
 import { MeetingRecorder } from './pipeline/capture/recorder'
@@ -62,9 +69,9 @@ async function ensureMicAccess(): Promise<void> {
 function createCockpit(): void {
   cockpit = new BrowserWindow({
     width: 1280,
-    height: 420,
+    height: 640,
     minWidth: 900,
-    minHeight: 320,
+    minHeight: 400,
     title: '自動通訳くん',
     // コクピットは画面端/サブディスプレイ常駐を想定
     alwaysOnTop: false, // 設定でトグル予定
@@ -73,6 +80,11 @@ function createCockpit(): void {
       sandbox: false
     }
   })
+  // S22: 画面共有・録画にコクピットを映さない(既定ON。設定でOFF可)。
+  // macOSではNSWindow.sharingType=.noneに相当し、Zoom/Meetの共有画面に現れない
+  cockpit.setContentProtection(loadSettings().screenShareProtection)
+  // S20-8⑥: 選択テキスト・編集欄のmacOS標準コンテキストメニュー
+  attachTextContextMenu(cockpit)
 
   cockpit.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url)
@@ -213,7 +225,37 @@ app.whenReady().then(() => {
     })
     return res.canceled ? null : (res.filePaths[0] ?? null)
   })
-  ipcMain.handle(IPC.R2M.INKDOWN_STATUS, () => inkdownStatus())
+  // S20/S20-6: 会議履歴(閲覧+フォルダ整理・リネーム・ゴミ箱移動。音声経路には触れない)
+  ipcMain.handle(IPC.R2M.HISTORY_LIST, () => listHistory())
+  ipcMain.handle(IPC.R2M.HISTORY_GET, (_e, stamp: string) => getHistorySession(String(stamp)))
+  ipcMain.handle(IPC.R2M.HISTORY_CREATE_FOLDER, (_e, name: string) => createFolder(String(name)))
+  ipcMain.handle(
+    IPC.R2M.HISTORY_RENAME,
+    (_e, p: { kind: 'session' | 'folder'; id: string; name: string }) =>
+      renameHistoryItem(p.kind === 'folder' ? 'folder' : 'session', String(p.id), String(p.name))
+  )
+  ipcMain.handle(
+    IPC.R2M.HISTORY_CONTEXT_MENU,
+    (_e, target: { kind: 'session'; stamp: string } | { kind: 'folder'; id: string }) =>
+      showHistoryContextMenu(cockpit, target)
+  )
+  ipcMain.handle(
+    IPC.R2M.HEADER_MENU,
+    (_e, state: { hasTranscript: boolean; exporting: boolean }) => showHeaderMenu(cockpit, state)
+  )
+  ipcMain.handle(
+    IPC.R2M.PANE_MENU,
+    (
+      _e,
+      p: {
+        pane: 'transcript' | 'minutes'
+        segment?: { original: string; full: string }
+        hasContent: boolean
+        canExport: boolean
+        exporting: boolean
+      }
+    ) => showPaneMenu(cockpit, p)
+  )
 
   // S9-6拡張: JIDO_DEBUG=1のときだけ、実地デバッグ用に「マイク入力」「BH16送出AI音声」
   // 「BH16最終ミックス(=相手が実際に聞く音)」をuserData/debug/へWAV保存する
@@ -330,6 +372,10 @@ app.whenReady().then(() => {
     }
     if (patch.pttKey !== undefined && patch.pttKey !== prev.pttKey) setupHotkeys(next)
     if (patch.meetingBrief !== undefined) listen.setBrief(next.meetingBrief)
+    // S22: 画面共有保護の変更は稼働中ウィンドウへ即時反映
+    if (patch.screenShareProtection !== undefined) {
+      cockpit?.setContentProtection(next.screenShareProtection)
+    }
     return toSafeSettings(next)
   })
   ipcMain.handle(IPC.R2M.OPEN_PRIVACY_SETTINGS, () =>
