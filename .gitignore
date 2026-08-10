@@ -13,3 +13,4 @@ vendor/
 
 # E2Eが生成する音声フィクスチャ
 scripts/e2e/fixtures/
+scripts/e2e/reports/
