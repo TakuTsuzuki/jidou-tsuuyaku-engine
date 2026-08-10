@@ -284,9 +284,9 @@ Markdownを生成して保存する。**特定アプリへの依存は既定で�
 
 商用要件「ダウンロード→起動→パスワード1回→使える」を満たす構成:
 
-- **ドライバ同梱(S6-1)**: BlackHole 16ch のpkgのみ `vendor/drivers/` に同梱。初回起動時に
+- **ドライバ同梱(S6-1)**: 仮想マイクドライバのpkgを `vendor/drivers/` に同梱。初回起動時に
   未導入を検出したら管理者認証1回で自動インストール+`killall coreaudiod`(再起動不要)。
-  用途は通訳AI音声の注入口のみ
+  用途は通訳AI音声の注入口のみ。どのドライバを同梱・優先するかは §12c(仮想マイクドライバ戦略)が正
 - **タップ方式(S6-9)**: 会議音声は Core Audio プロセスタップ(scripts/audio-tap.swift,
   自プロセス除外・16kHz mono PCM16)で「実際に鳴っているシステム出力」から取得。
   既定出力・音量には一切触れない。初回のみmacOSの「システムオーディオ録音」許可が要る
@@ -338,6 +338,41 @@ Markdownを生成して保存する。**特定アプリへの依存は既定で�
 - **liveエンジンはinterface越し**(S16): gpt-realtime-translate(既定)と自前SimulEngine
   (逐語コミット型: commitPolicy+guardAppendでINV-1/2を機械保証、用語集・文脈注入可)を
   `LiveInterpreterSession` 境界で差し替え可能。既定はベンチ計測で決定・縮退は片道realtime
+
+## 12c. 仮想マイクドライバ戦略(2026-08-10 決定)
+
+**決定: 自前ドライバ NinjaMic(`../drivers/`, Rust製HAL AudioServerPlugIn)を製品の主経路とし、
+BlackHole は「ユーザー自身がインストールする非常口」に格下げする。**
+
+背景と根拠:
+
+- **GPL/ライセンス**: BlackHole は GPL-3.0 で、上流(Existential Audio)は README で
+  「GPLアプリ以外での利用は要連絡(商用ライセンス)」と明示している。法的には仮想デバイスは
+  別プロセス(coreaudiod)+Core Audio API 経由の arm's length 通信であり、同梱しても本体が
+  GPL派生物になる可能性は低い(mere aggregation)。しかし pkg を製品に同梱=頒布(convey)する
+  以上、上流の明示的スタンスとの紛争リスクが残り、法人販売(Mac miniプリインストール含む)の
+  調達審査でも説明コストが高い。NinjaMic は GPLコードを見ない仕様書ベースの再実装
+  (`../drivers/docs/SOFTWARE-SPECIFICATION.md`)でありこの問題が発生しない
+- **保守負荷は低いと評価**: AudioServerPlugIn API はユーザー空間かつ 10.9 時代からほぼ不変で、
+  本家 BlackHole のリリース頻度の低さ(数年で0.4→0.5)が保守の軽さの証左。NinjaMic は
+  外部crate依存ゼロ・UI/常駐なし・検証ハーネス付きで「機能凍結+年1回検証」で回せる規模。
+  年次コストは macOS ベータ(6月〜)で既存E2E(V3/V8)+`../drivers/docs/VERIFICATION.md` を
+  回す数日程度を見込む
+- **候補リストが有事のヘッジ**: `VIRTUAL_MIC_CANDIDATES = ['NinjaMic 16ch', 'BlackHole 16ch']`
+  (src/shared/virtualMic.ts)により、OSアップデート等で NinjaMic が壊れた場合は
+  「BlackHole を本家から自分でインストールしてもらう」案内だけでアプリ無修正のまま
+  フォールバック稼働できる(ユーザー自身のインストールなら当方の頒布に当たらない)。
+  この避難経路はサポート文書に明記しておく
+- **残存リスク**: Apple が HAL plugin 方式自体を廃止する可能性(AudioDriverKit への移行強制)。
+  現時点で兆候なし・業界全体が同方式のため、発生時も相対的不利にはならないと判断
+
+運用ルール:
+
+1. **配布ビルドには NinjaMic のみ同梱**。`vendor/drivers/BlackHole16ch.pkg` は開発・E2E用に
+   リポジトリへ残してよいが、製品の配布物(dmg/pkg・Mac miniプリインストール)へ含めない
+2. BlackHole を主経路へ戻す変更・pkg を配布物へ含める変更は、本節の再決定(ライセンス再評価)を
+   伴わない限り禁止
+3. NinjaMic の外部仕様変更は `../drivers/docs/` の仕様書・検証手順の更新を伴うこと
 
 ## 13. マイルストーン
 
