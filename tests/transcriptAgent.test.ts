@@ -133,3 +133,62 @@ describe('S17-9: 訳出バックログ(spoken-only)のfinalを直前finalへマ�
     expect(final2).toMatchObject({ source: '二文目。', spoken: 'Late text' })
   })
 })
+
+describe('S17-9 v2: 直前final訳の焼き直しspoken-onlyバックログは追記せず破棄する', () => {
+  it('実地再現(2026-08-10): エコー由来の同フレーズ再訳がfinal訳へ連結増殖しない', () => {
+    // 実地: "Uh, test, test, mic check. Well, Test, test, mic check. Ah, ..." と
+    // 同一フレーズが約7回連結された。焼き直し(n-gram containment高)は訳の続きではない
+    const source = pushTranscriptDelta(
+      createTranscriptState(),
+      'source',
+      'あーテストテストマイクテスト。',
+      1_000
+    )
+    const paired = pushTranscriptDelta(source.state, 'spoken', 'Uh, test, test, mic check.', 1_500)
+    const finalId = source.emissions.at(-1)!.id
+    expect(paired.emissions.at(-1)).toMatchObject({
+      id: finalId,
+      spoken: 'Uh, test, test, mic check.'
+    })
+
+    const echo1 = pushTranscriptDelta(paired.state, 'spoken', ' Well, Test, test, mic check.', 10_000)
+    const flushed1 = flushTranscriptState(echo1.state, 14_000)
+    expect(flushed1.emissions).toEqual([])
+
+    const echo2 = pushTranscriptDelta(flushed1.state, 'spoken', ' Ah, test, test, mic check.', 20_000)
+    const flushed2 = flushTranscriptState(echo2.state, 24_000)
+    expect(flushed2.emissions).toEqual([])
+    expect(flushed2.state.lastFinal?.spoken).toBe('Uh, test, test, mic check.')
+  })
+
+  it('焼き直しでない新規内容のバックログは従来どおり追記する', () => {
+    const source = pushTranscriptDelta(createTranscriptState(), 'source', '結論から言います。', 1_000)
+    const paired = pushTranscriptDelta(source.state, 'spoken', 'Let me start with the conclusion.', 1_500)
+    const finalId = source.emissions.at(-1)!.id
+
+    const backlog = pushTranscriptDelta(
+      paired.state,
+      'spoken',
+      ' The schedule moves to next week.',
+      10_000
+    )
+    const flushed = flushTranscriptState(backlog.state, 14_000)
+    expect(flushed.emissions).toEqual([
+      expect.objectContaining({
+        id: finalId,
+        spoken: 'Let me start with the conclusion. The schedule moves to next week.',
+        isFinal: true
+      })
+    ])
+  })
+
+  it('非既定ペア(zh): 中文訳の焼き直しバックログも破棄する', () => {
+    const source = pushTranscriptDelta(createTranscriptState(), 'source', 'テストです。', 1_000)
+    const paired = pushTranscriptDelta(source.state, 'spoken', '测试,测试,麦克风测试。', 1_500)
+
+    const echo = pushTranscriptDelta(paired.state, 'spoken', ' 测试,麦克风测试。', 10_000)
+    const flushed = flushTranscriptState(echo.state, 14_000)
+    expect(flushed.emissions).toEqual([])
+    expect(flushed.state.lastFinal?.spoken).toBe('测试,测试,麦克风测试。')
+  })
+})
