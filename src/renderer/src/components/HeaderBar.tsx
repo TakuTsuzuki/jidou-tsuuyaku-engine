@@ -6,14 +6,14 @@ const MEETING_LANGS: ListenLang[] = ['auto', 'en', 'zh', 'ja']
 const MY_LANGS: Lang[] = ['ja', 'en', 'zh']
 
 /**
- * 上部ツールバー(S20-7 / DESIGN-UI-COCKPIT-V2 v1.6)。情報設計の思想:
+ * 上部ツールバー(S26-7 / DESIGN-UI-COCKPIT-V2 v1.6)。情報設計の思想:
  * - 左端=セッション操作を因果順に: 「● 開始」(最重要・先頭)→「同時通訳」
  *   (開始中のみ意味を持つ)→ 言語設定(セッションの構成)
  * - 右端=状態と補助: ステータス → 「…」オーバーフローメニュー(低頻度操作:
  *   スレッド更新/議事録書き出し/共有セーフ)→ 設定 → パネル再表示トグル
  * - 常設ボタンは最小限。絵文字アイコンは使わない(SVG=icons.tsx)。
  *   アプリ名はOSタイトルバーが表示するためツールバーには置かない
- * - パネルトグルは非表示中のみここに出る(表示中は各パネル自身の中=S20-5v3)
+ * - パネルトグルは非表示中のみここに出る(表示中は各パネル自身の中=S26-5v3)
  */
 export function HeaderBar({
   status,
@@ -40,14 +40,14 @@ export function HeaderBar({
   rightVisible: boolean
   onToggleSidebar: () => void
   onToggleRight: () => void
-  /** S20-7: 「…」オーバーフローメニューを開く(ネイティブ) */
+  /** S26-7: 「…」オーバーフローメニューを開く(ネイティブ) */
   onOpenMenu: () => void
   onMeetingLangChange: (l: ListenLang) => void
   onMyLangChange: (l: Lang) => void
   onToggleListen: () => void
   onToggleLive: () => void
   onOpenSettings: () => void
-  /** S20-8: クリッカブルステータス(LLMバッジ→設定のAPIキー節へ) */
+  /** S26-8: クリッカブルステータス(LLMバッジ→設定のAPIキー節へ) */
   onOpenApiSettings: () => void
 }): React.JSX.Element {
   const listening = status?.listening ?? false
@@ -123,7 +123,7 @@ export function HeaderBar({
 
       {/* 状態表示(右寄せ) */}
       <span className="status">
-        {/* S20-8: 状態表示は入口(クリックで設定のAPIキー節へ) */}
+        {/* S26-8: 状態表示は入口(クリックで設定のAPIキー節へ) */}
         {status?.llmEngine && (
           <button
             className="badge ok badge-link"

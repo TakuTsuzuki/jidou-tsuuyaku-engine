@@ -23,7 +23,7 @@ export function SpeakBar({
   onDraftChange: (v: string) => void
   /** 仮想マイク未検出=AI音声が相手に届いていない */
   routeWarning?: boolean
-  /** S20-8: 警告は入口(クリックでセットアップ診断へ) */
+  /** S26-8: 警告は入口(クリックでセットアップ診断へ) */
   onRouteWarningClick?: () => void
   /** S15-2: 逐次通訳の文マーカー(AI音声の文単位) */
   speakMarkers?: SpeakMarker[]

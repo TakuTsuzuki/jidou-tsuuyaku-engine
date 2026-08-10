@@ -82,7 +82,7 @@ export interface UserSettings {
   meetingBrief: MeetingBrief
   /** S22: 画面共有・録画にコクピットを映さない(BrowserWindow.setContentProtection) */
   screenShareProtection: boolean
-  /** S20-5: 3カラムのレイアウト状態(スプリッタ幅・折りたたみ)。再起動を跨いで復元 */
+  /** S26-5: 3カラムのレイアウト状態(スプリッタ幅・折りたたみ)。再起動を跨いで復元 */
   uiLayout: UiLayout
 }
 

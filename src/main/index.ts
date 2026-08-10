@@ -83,7 +83,7 @@ function createCockpit(): void {
   // S22: 画面共有・録画にコクピットを映さない(既定ON。設定でOFF可)。
   // macOSではNSWindow.sharingType=.noneに相当し、Zoom/Meetの共有画面に現れない
   cockpit.setContentProtection(loadSettings().screenShareProtection)
-  // S20-8⑥: 選択テキスト・編集欄のmacOS標準コンテキストメニュー
+  // S26-8⑥: 選択テキスト・編集欄のmacOS標準コンテキストメニュー
   attachTextContextMenu(cockpit)
 
   cockpit.webContents.setWindowOpenHandler(({ url }) => {
@@ -225,7 +225,7 @@ app.whenReady().then(() => {
     })
     return res.canceled ? null : (res.filePaths[0] ?? null)
   })
-  // S20/S20-6: 会議履歴(閲覧+フォルダ整理・リネーム・ゴミ箱移動。音声経路には触れない)
+  // S20/S26-6: 会議履歴(閲覧+フォルダ整理・リネーム・ゴミ箱移動。音声経路には触れない)
   ipcMain.handle(IPC.R2M.HISTORY_LIST, () => listHistory())
   ipcMain.handle(IPC.R2M.HISTORY_GET, (_e, stamp: string) => getHistorySession(String(stamp)))
   ipcMain.handle(IPC.R2M.HISTORY_CREATE_FOLDER, (_e, name: string) => createFolder(String(name)))

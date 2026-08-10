@@ -12,7 +12,7 @@ import {
 type Editing = { kind: 'session' | 'folder'; id: string; draft: string } | null
 
 /**
- * S20/S20-6: 履歴サイドバー(メモ.app型、DESIGN-UI-COCKPIT-V2 §2.1)。
+ * S26/S26-6: 履歴サイドバー(メモ.app型、DESIGN-UI-COCKPIT-V2 §2.1)。
  * 上段=フォルダ(すべての会議+ユーザーフォルダ)、下段=選択フォルダ内の会議
  * (今日/昨日/過去7日/それ以前でグルーピング)。
  * 右クリック=ネイティブコンテキストメニュー(main)、ダブルクリック=名前を変更
@@ -41,7 +41,7 @@ export function HistorySidebar({
   onSelectLive: () => void
   /** フォルダ作成・リネーム・移動・削除の後の再読込 */
   onChanged: () => void
-  /** S20-8: 新しい会議(スレッド更新)の直接操作。メモ.appの新規ノートと同位置 */
+  /** S26-8: 新しい会議(スレッド更新)の直接操作。メモ.appの新規ノートと同位置 */
   onNewThread: () => void
   /**
    * サイドバーを閉じる(macOS原則: 閉じるトグルは折りたたみ対象自身のツールバー内。
@@ -171,7 +171,7 @@ export function HistorySidebar({
             </span>
             {renameField('folder', f.id) ?? <span className="session-title">{f.name}</span>}
             <span className="folder-count">{folderCount(f.id)}</span>
-            {/* S20-8: 右クリックと同一メニューへの左クリック経路(ホバー露出) */}
+            {/* S26-8: 右クリックと同一メニューへの左クリック経路(ホバー露出) */}
             <span
               className="row-menu icon-btn"
               role="button"
@@ -214,7 +214,7 @@ export function HistorySidebar({
                 {renameField('session', e.stamp) ?? (
                   <span className="session-title">{e.title}</span>
                 )}
-                {/* S20-8: 右クリックと同一メニューへの左クリック経路(ホバー露出) */}
+                {/* S26-8: 右クリックと同一メニューへの左クリック経路(ホバー露出) */}
                 <span
                   className="row-menu icon-btn"
                   role="button"

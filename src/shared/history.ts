@@ -2,7 +2,7 @@ import { LANG_LABEL } from './types'
 import type { Lang, ListenLang, TranscriptSegment } from './types'
 
 /**
- * S20: 会議履歴の純ロジック(DESIGN-UI-COCKPIT-V2 §4)。
+ * S26: 会議履歴の純ロジック(DESIGN-UI-COCKPIT-V2 §4)。
  * 正本は userData 配下のファイル(transcripts/*.md 等)。ここでは
  * stamp解釈・md逆パース・一覧グルーピングだけを担い、fsには触れない。
  */
@@ -14,11 +14,11 @@ export interface HistoryEntry {
   startedAtMs: number
   hasMinutes: boolean
   hasRecording: boolean
-  /** 所属フォルダ(未分類はnull)。S20-6 */
+  /** 所属フォルダ(未分類はnull)。S26-6 */
   folderId: string | null
 }
 
-/** S20-6: ユーザー作成フォルダ(メモ.app型のサイドバー整理) */
+/** S26-6: ユーザー作成フォルダ(メモ.app型のサイドバー整理) */
 export interface HistoryFolder {
   id: string
   name: string
@@ -31,7 +31,7 @@ export interface HistoryListData {
 }
 
 /**
- * S20-6: ユーザー編集メタデータ(userData/history-meta.json)。
+ * S26-6: ユーザー編集メタデータ(userData/history-meta.json)。
  * 会議の内容(md)は正本のまま、ユーザーが与えた表示名とフォルダ分類だけをここに持つ。
  */
 export interface HistoryMeta {
@@ -171,7 +171,7 @@ const LABEL_TO_LANG: Record<string, Lang> = Object.fromEntries(
 )
 
 /**
- * S20-3: renderTranscriptMarkdown(S12)の逆パース。
+ * S26-3: renderTranscriptMarkdown(S12)の逆パース。
  * 旧セッション(mdのみ)をアプリ内で閲覧するためのベストエフォート復元。
  * 未知の行・未知の訳ラベルは無視し、パース不能でも例外を出さない(前方互換)
  */

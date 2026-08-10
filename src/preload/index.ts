@@ -26,7 +26,7 @@ const api = {
   exportMinutes: () => ipcRenderer.invoke(IPC.R2M.MINUTES_EXPORT),
   chooseMinutesFolder: (): Promise<string | null> =>
     ipcRenderer.invoke(IPC.R2M.MINUTES_CHOOSE_FOLDER),
-  /** S20: 会議履歴の一覧・閲覧・整理(フォルダ/リネーム/削除はmainのメタ+Trash経由) */
+  /** S26: 会議履歴の一覧・閲覧・整理(フォルダ/リネーム/削除はmainのメタ+Trash経由) */
   historyList: (): Promise<HistoryListData> => ipcRenderer.invoke(IPC.R2M.HISTORY_LIST),
   historyGet: (stamp: string): Promise<HistorySessionData | null> =>
     ipcRenderer.invoke(IPC.R2M.HISTORY_GET, stamp),
@@ -38,7 +38,7 @@ const api = {
     target: { kind: 'session'; stamp: string } | { kind: 'folder'; id: string }
   ): Promise<{ action: 'none' | 'rename' | 'changed' }> =>
     ipcRenderer.invoke(IPC.R2M.HISTORY_CONTEXT_MENU, target),
-  /** S20-8⑧: ペインのコンテキストメニュー(オブジェクト→ペイン→グローバルの3層) */
+  /** S26-8⑧: ペインのコンテキストメニュー(オブジェクト→ペイン→グローバルの3層) */
   paneMenu: (payload: {
     pane: 'transcript' | 'minutes'
     segment?: { original: string; full: string }
@@ -48,7 +48,7 @@ const api = {
   }): Promise<{
     action: 'none' | 'copyAll' | 'copyMinutes' | 'export' | 'reset' | 'settings'
   }> => ipcRenderer.invoke(IPC.R2M.PANE_MENU, payload),
-  /** S20-7: ヘッダーのオーバーフローメニュー(低頻度操作の収納先) */
+  /** S26-7: ヘッダーのオーバーフローメニュー(低頻度操作の収納先) */
   headerMenu: (state: {
     hasTranscript: boolean
     exporting: boolean

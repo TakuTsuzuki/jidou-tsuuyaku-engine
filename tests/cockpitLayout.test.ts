@@ -6,7 +6,7 @@ import {
   resolveSidebarDrag
 } from '../src/shared/cockpitLayout'
 
-describe('S20-5 v2: リサイズスプリッタのスナップ(§2.6・macOS標準の表示/非表示2状態)', () => {
+describe('S26-5 v2: リサイズスプリッタのスナップ(§2.6・macOS標準の表示/非表示2状態)', () => {
   it('サイドバー: 最小幅以上は表示のままクランプ', () => {
     expect(resolveSidebarDrag(260)).toEqual({ visible: true, width: 260 })
     expect(resolveSidebarDrag(9999)).toEqual({ visible: true, width: LAYOUT_LIMITS.sidebar.max })

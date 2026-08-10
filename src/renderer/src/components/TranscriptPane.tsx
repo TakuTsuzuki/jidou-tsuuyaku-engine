@@ -4,7 +4,7 @@ import { LANG_LABEL } from '@shared/types'
 import { isNearBottom, transcriptLines } from '@shared/transcriptView'
 import { EllipsisIcon } from './icons'
 
-/** S20-8⑧: ペインメニューへ渡すセグメントのコピー用テキスト */
+/** S26-8⑧: ペインメニューへ渡すセグメントのコピー用テキスト */
 export type SegmentMenuPayload = { original: string; full: string }
 
 /**
@@ -21,7 +21,7 @@ export function TranscriptPane({
   segments: TranscriptSegment[]
   meetingLang: ListenLang
   myLang: Lang
-  /** S20-8⑧⑨: ペインメニュー(右クリック=どこでも/ヘッダ「…」=左クリック)。segment=カーソル直下 */
+  /** S26-8⑧⑨: ペインメニュー(右クリック=どこでも/ヘッダ「…」=左クリック)。segment=カーソル直下 */
   onPaneMenu: (segment?: SegmentMenuPayload) => void
 }): React.JSX.Element {
   const [view, setView] = useState<TranscriptView>('both')
@@ -82,7 +82,7 @@ export function TranscriptPane({
               </button>
             ))}
           </div>
-          {/* S20-8⑨: ペインの操作(右クリックと同一メニューへの左クリック経路) */}
+          {/* S26-8⑨: ペインの操作(右クリックと同一メニューへの左クリック経路) */}
           <button
             className="icon-btn"
             title="発言ログの操作(すべてコピー・書き出し・設定)"
@@ -102,7 +102,7 @@ export function TranscriptPane({
           )
         }}
         onContextMenu={() => {
-          // S20-8⑧: 空白部でも無反応にしない(ペイン+グローバル項目のメニュー)。
+          // S26-8⑧: 空白部でも無反応にしない(ペイン+グローバル項目のメニュー)。
           // テキスト選択中はグローバルの標準「コピー」メニュー(main)に譲る
           if (window.getSelection()?.toString()) return
           onPaneMenu()
@@ -118,7 +118,7 @@ export function TranscriptPane({
             key={s.id}
             className={`segment ${s.isFinal ? 'final' : 'partial'}`}
             onContextMenu={(ev) => {
-              // S20-8⑧: セグメント上=オブジェクト項目つきの3層メニュー。
+              // S26-8⑧: セグメント上=オブジェクト項目つきの3層メニュー。
               // テキスト選択中はグローバルの標準「コピー」メニュー(main)に譲る
               if (window.getSelection()?.toString()) return
               ev.stopPropagation()

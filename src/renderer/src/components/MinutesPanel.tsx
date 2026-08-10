@@ -24,7 +24,7 @@ export function minutesToMarkdown(live: LiveMinutes): string {
 /**
  * S21: 右パネル=リアルタイム議事録(DESIGN-UI-COCKPIT-V2 §2.1/§6)。
  * ライブ中は構造化議事録(いまの論点/概要/主張/決定/アクション/未解決)、
- * 閲覧モード(S20)では保存済み議事録mdをそのまま表示する。
+ * 閲覧モード(S26)では保存済み議事録mdをそのまま表示する。
  * 表示/非表示はヘッダーのパネルトグル(macOS標準)が担い、本体は表示のみ。
  */
 export function MinutesPanel({
@@ -41,11 +41,11 @@ export function MinutesPanel({
   /** 閲覧モード中の保存済み議事録md(null=ライブ表示) */
   viewingMinutesMd: string | null
   viewingTitle: string | null
-  /** S20-8: 書き出しの直接操作(対象=議事録の上に置く。…メニューと冗長経路) */
+  /** S26-8: 書き出しの直接操作(対象=議事録の上に置く。…メニューと冗長経路) */
   canExport: boolean
   exporting: boolean
   onExport: () => void
-  /** S20-8⑧⑨: ペインメニュー(右クリック=どこでも/ヘッダ「…」=左クリック) */
+  /** S26-8⑧⑨: ペインメニュー(右クリック=どこでも/ヘッダ「…」=左クリック) */
   onPaneMenu: () => void
   /** パネルを閉じる(macOS原則: トグルは折りたたみ対象自身のツールバー内に置く) */
   onHide: () => void
@@ -56,7 +56,7 @@ export function MinutesPanel({
     <aside
       className="minutes-panel pane"
       onContextMenu={() => {
-        // S20-8⑧: パネル上の右クリックを無反応にしない(選択中は標準コピーに譲る)
+        // S26-8⑧: パネル上の右クリックを無反応にしない(選択中は標準コピーに譲る)
         if (window.getSelection()?.toString()) return
         onPaneMenu()
       }}
@@ -83,7 +83,7 @@ export function MinutesPanel({
               {exporting ? '書き出し中…' : '書き出す'}
             </button>
           )}
-          {/* S20-8⑨: ペインの操作(右クリックと同一メニューへの左クリック経路) */}
+          {/* S26-8⑨: ペインの操作(右クリックと同一メニューへの左クリック経路) */}
           <button
             className="icon-btn"
             title="議事録の操作(コピー・書き出し・設定)"

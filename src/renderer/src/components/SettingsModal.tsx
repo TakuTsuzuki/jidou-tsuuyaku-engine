@@ -29,7 +29,7 @@ export function SettingsModal({
   onOpenGuide
 }: {
   deviceInfo: DeviceStatusInfo
-  /** S20-8: クリッカブルステータスからの節ジャンプ(LLMバッジ→apiKey等) */
+  /** S26-8: クリッカブルステータスからの節ジャンプ(LLMバッジ→apiKey等) */
   focusSection?: 'apiKey' | 'devices' | null
   onClose: () => void
   onSaved?: (settings: SafeSettings) => void
@@ -47,7 +47,7 @@ export function SettingsModal({
       if (!loaded) return
       setS(loaded)
       setGlossaryText(formatGlossary(loaded.meetingBrief.glossary))
-      // S20-8: 入口(バッジ等)から指定された節へスクロール(描画後)
+      // S26-8: 入口(バッジ等)から指定された節へスクロール(描画後)
       if (focusSection) {
         setTimeout(
           () =>

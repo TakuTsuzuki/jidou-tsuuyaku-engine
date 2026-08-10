@@ -45,7 +45,7 @@ body {
 }
 .right-slot { flex-shrink: 0; min-width: 0; overflow: hidden; display: flex; }
 
-/* S20-5: リサイズスプリッタ(§2.6)。ホバーで掴めることを示す */
+/* S26-5: リサイズスプリッタ(§2.6)。ホバーで掴めることを示す */
 .vsplit {
   flex-shrink: 0;
   width: 5px;
@@ -55,7 +55,7 @@ body {
 }
 .vsplit:hover { background: var(--accent); }
 
-/* S20: 履歴サイドバー(上下貫通・Macのメモ.app型) */
+/* S26: 履歴サイドバー(上下貫通・Macのメモ.app型) */
 .sidebar {
   width: 100%;
   height: 100%;
@@ -85,7 +85,7 @@ body {
 }
 .icon-btn:hover { background: var(--border); color: var(--text); }
 .icon-btn.panel-toggle.on { color: var(--accent); }
-/* S20-6: フォルダ行(メモ.app型) */
+/* S26-6: フォルダ行(メモ.app型) */
 .folder-row {
   display: flex;
   align-items: center;
@@ -160,7 +160,7 @@ body {
   white-space: nowrap;
 }
 .session-meta { color: var(--muted); font-size: 11px; white-space: nowrap; }
-/* S20-8: 行の副次操作はホバー露出の「…」(左クリックで右クリックと同一メニュー) */
+/* S26-8: 行の副次操作はホバー露出の「…」(左クリックで右クリックと同一メニュー) */
 .row-menu { visibility: hidden; padding: 2px; flex-shrink: 0; }
 .session-row:hover .row-menu,
 .folder-row:hover .row-menu { visibility: visible; }
@@ -174,7 +174,7 @@ body {
   padding: 1px 7px;
 }
 
-/* S20: 閲覧モードのバナー */
+/* S26: 閲覧モードのバナー */
 .viewing-banner {
   display: flex;
   align-items: center;
@@ -223,7 +223,7 @@ body {
   color: var(--muted);
   padding: 0 4px;
 }
-/* S20-8: 経路警告は診断への入口(button) */
+/* S26-8: 経路警告は診断への入口(button) */
 .route-warn {
   color: #e0b45c;
   font-size: 12px;
@@ -278,7 +278,7 @@ body {
   white-space: nowrap;
 }
 .badge.ok { color: #7ddc8a; border-color: #2e5c38; }
-/* S20-8: クリッカブルステータス(バッジをbutton化しても見た目は維持) */
+/* S26-8: クリッカブルステータス(バッジをbutton化しても見た目は維持) */
 .badge-link { background: none; font: inherit; cursor: pointer; }
 .badge-link:hover { border-color: var(--accent); }
 .badge.off { color: #e0b45c; border-color: #5c4a2e; }

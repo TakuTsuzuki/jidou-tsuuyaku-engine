@@ -20,7 +20,7 @@ import {
 } from '@shared/history'
 
 /**
- * S20/S20-6: 会議履歴のアプリ内閲覧と整理(DESIGN-UI-COCKPIT-V2 §4)。
+ * S26/S26-6: 会議履歴のアプリ内閲覧と整理(DESIGN-UI-COCKPIT-V2 §4)。
  * 正本は userData/{transcripts,minutes,recordings} のファイル。ユーザー編集メタ
  * (フォルダ分類・表示名)だけを userData/history-meta.json に持つ。
  * 削除はゴミ箱へ移動(shell.trashItem=可逆)。音声経路には一切触れない。
@@ -104,7 +104,7 @@ export function createFolder(name: string): void {
   saveMeta(metaCreateFolder(loadMeta(), randomUUID(), name))
 }
 
-/** S20-6: 名前変更のコミット(inline編集から)。kind別にメタへ反映 */
+/** S26-6: 名前変更のコミット(inline編集から)。kind別にメタへ反映 */
 export function renameHistoryItem(kind: 'session' | 'folder', id: string, name: string): void {
   const meta = loadMeta()
   saveMeta(kind === 'folder' ? metaRenameFolder(meta, id, name) : metaRenameSession(meta, id, name))
@@ -131,7 +131,7 @@ export type HistoryMenuResult =
   | { action: 'changed' }
 
 /**
- * S20-6: macOS標準のコンテキストメニュー(右クリック)。
+ * S26-6: macOS標準のコンテキストメニュー(右クリック)。
  * 会議: 名前を変更 / フォルダへ移動 / Finderで表示 / ゴミ箱へ入れる。
  * フォルダ: 名前を変更 / フォルダを削除(中の会議は「すべての会議」へ)。
  * リネームはネイティブメニューで文字入力できないため、renderer側のinline編集へ委譲する

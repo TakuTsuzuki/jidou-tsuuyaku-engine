@@ -26,7 +26,7 @@ const entry = (stamp: string): HistoryEntry => ({
   folderId: null
 })
 
-describe('S20-1: stampToDate(meeting-YYYYMMDD-HHmmssの復元)', () => {
+describe('S26-1: stampToDate(meeting-YYYYMMDD-HHmmssの復元)', () => {
   it('S12のstamp形式をローカル時刻のDateへ復元する', () => {
     const d = stampToDate('meeting-20260810-093045')
     expect(d).not.toBeNull()
@@ -45,7 +45,7 @@ describe('S20-1: stampToDate(meeting-YYYYMMDD-HHmmssの復元)', () => {
   })
 })
 
-describe('S20-1: historyTitle(タイトルのカスケード)', () => {
+describe('S26-1: historyTitle(タイトルのカスケード)', () => {
   it('ブリーフの議題があればそれを使う', () => {
     expect(historyTitle('Q3ロードマップ', new Date(2026, 7, 10, 9, 30))).toBe('Q3ロードマップ')
   })
@@ -54,7 +54,7 @@ describe('S20-1: historyTitle(タイトルのカスケード)', () => {
   })
 })
 
-describe('S20-2: groupHistory(今日/昨日/過去7日/それ以前)', () => {
+describe('S26-2: groupHistory(今日/昨日/過去7日/それ以前)', () => {
   it('日付境界でグルーピングし、各グループ内は新しい順', () => {
     const now = new Date(2026, 7, 10, 12, 0).getTime()
     const groups = groupHistory(
@@ -84,7 +84,7 @@ describe('S20-2: groupHistory(今日/昨日/過去7日/それ以前)', () => {
   })
 })
 
-describe('S20-3: parseTranscriptMarkdown(既存保存形式の逆パース)', () => {
+describe('S26-3: parseTranscriptMarkdown(既存保存形式の逆パース)', () => {
   it('renderTranscriptMarkdownとのラウンドトリップ(話者・時刻・原文・訳を保持)', () => {
     const segments: TranscriptSegment[] = [
       {
@@ -144,7 +144,7 @@ describe('S20-3: parseTranscriptMarkdown(既存保存形式の逆パース)', ()
   })
 })
 
-describe('S20-3: guessLang(閲覧表示用の言語ヒューリスティック)', () => {
+describe('S26-3: guessLang(閲覧表示用の言語ヒューリスティック)', () => {
   it('かな→ja / CJK漢字のみ→zh / それ以外→en', () => {
     expect(guessLang('こんにちは世界')).toBe('ja')
     expect(guessLang('那我们谈谈报价吧')).toBe('zh')
@@ -152,7 +152,7 @@ describe('S20-3: guessLang(閲覧表示用の言語ヒューリスティック)'
   })
 })
 
-describe('S20-6: 履歴メタ操作(フォルダ・表示名。純関数)', () => {
+describe('S26-6: 履歴メタ操作(フォルダ・表示名。純関数)', () => {
   it('フォルダの作成・リネーム・削除(削除時は所属会議を未分類へ戻す=データ非破壊)', () => {
     let meta = metaCreateFolder(EMPTY_HISTORY_META, 'f1', ' 商談 ')
     expect(meta.folders).toEqual([{ id: 'f1', name: '商談' }])

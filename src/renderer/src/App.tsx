@@ -55,7 +55,7 @@ import {
  * ┌─サイドバー─┬─ヘッダー(言語/同時通訳/🛡/📝/⚙/●開始)──────────┐
  * │ 履歴(上下貫通)├─発言ログ(全縦+下端に発話ドック)─┬─リアルタイム議事録─┤
  * └──────────┴─────────────────────┴─────────────┘
- * 境界はドラッグでリサイズ(S20-5)。共有セーフモード(S22)でサイドバー等を隠す。
+ * 境界はドラッグでリサイズ(S26-5)。共有セーフモード(S22)でサイドバー等を隠す。
  */
 export function App(): React.JSX.Element {
   const [segments, setSegments] = useState<TranscriptSegment[]>([])
@@ -68,7 +68,7 @@ export function App(): React.JSX.Element {
   const [myLang, setMyLang] = useState<Lang>('ja')
   const [exporting, setExporting] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
-  // S20-8: クリッカブルステータスから設定を開く時の節指定(LLMバッジ→apiKey等)
+  // S26-8: クリッカブルステータスから設定を開く時の節指定(LLMバッジ→apiKey等)
   const [settingsFocus, setSettingsFocus] = useState<'apiKey' | 'devices' | null>(null)
   const [showGuide, setShowGuide] = useState(false)
   const [virtualMicMissing, setVirtualMicMissing] = useState(false)
@@ -76,12 +76,12 @@ export function App(): React.JSX.Element {
   const [speakMarkers, setSpeakMarkers] = useState<SpeakMarker[]>([])
   const [playingMarkerIndex, setPlayingMarkerIndex] = useState(-1)
   const [playedBytes, setPlayedBytes] = useState(0)
-  // S20/S20-6: 会議履歴(フォルダ含む)と閲覧モード
+  // S26/S26-6: 会議履歴(フォルダ含む)と閲覧モード
   const [historyEntries, setHistoryEntries] = useState<HistoryEntry[]>([])
   const [historyFolders, setHistoryFolders] = useState<HistoryFolder[]>([])
   const [viewing, setViewing] = useState<HistorySessionData | null>(null)
   const [liveBadge, setLiveBadge] = useState(0)
-  // S20-5: 3カラムレイアウト(スプリッタ幅・折りたたみ)。設定から復元
+  // S26-5: 3カラムレイアウト(スプリッタ幅・折りたたみ)。設定から復元
   const [layout, setLayout] = useState<UiLayout>(DEFAULT_UI_LAYOUT)
   // S25: 設定のデバイス状態表示用: いま実際にキャプチャ中のマイクラベル
   const [activeMicLabel, setActiveMicLabel] = useState<string | null>(null)
@@ -129,7 +129,7 @@ export function App(): React.JSX.Element {
         setSegments((prev) => {
           const i = prev.findIndex((p) => p.id === s.id)
           if (i < 0) {
-            // S20: 閲覧モード中の新着finalはサイドバーの未読バッジで知らせる(§2.3)
+            // S26: 閲覧モード中の新着finalはサイドバーの未読バッジで知らせる(§2.3)
             if (viewingRef.current && s.isFinal) setLiveBadge((b) => b + 1)
             return [...prev, s]
           }
@@ -255,7 +255,7 @@ export function App(): React.JSX.Element {
     }
   }, [])
 
-  // S20: 履歴一覧の更新(起動時・停止後・スレッド初期化後・フォルダ/削除等の操作後)
+  // S26: 履歴一覧の更新(起動時・停止後・スレッド初期化後・フォルダ/削除等の操作後)
   const refreshHistory = useCallback(() => {
     void window.cockpit?.historyList?.().then((data) => {
       if (!data) return
@@ -488,7 +488,7 @@ export function App(): React.JSX.Element {
   const toggleListen = useCallback(async () => {
     if (status?.listening) {
       await window.cockpit?.listenStop()
-      // S20: 停止で自動保存されたセッションを一覧へ反映(議事録の非同期生成分は追い掛け更新)
+      // S26: 停止で自動保存されたセッションを一覧へ反映(議事録の非同期生成分は追い掛け更新)
       refreshHistory()
       setTimeout(refreshHistory, 5000)
       return
@@ -515,7 +515,7 @@ export function App(): React.JSX.Element {
     refreshHistory()
   }, [refreshHistory])
 
-  // ── S20-5: レイアウト操作(スプリッタ・折りたたみ)。永続化はUserSettings.uiLayout ──
+  // ── S26-5: レイアウト操作(スプリッタ・折りたたみ)。永続化はUserSettings.uiLayout ──
   const applyLayout = useCallback(
     (next: UiLayout, persist: boolean) => {
       setLayout(next)
@@ -564,7 +564,7 @@ export function App(): React.JSX.Element {
     [persistSetting]
   )
 
-  // S20: 履歴の選択(閲覧モード)。パイプラインには一切触れない
+  // S26: 履歴の選択(閲覧モード)。パイプラインには一切触れない
   const openHistory = useCallback((stamp: string) => {
     void window.cockpit?.historyGet?.(stamp).then((session) => {
       if (session) {
@@ -574,7 +574,7 @@ export function App(): React.JSX.Element {
     })
   }, [])
 
-  // S20-7: 「…」オーバーフローメニュー(低頻度操作)。表示はmainのネイティブメニュー、
+  // S26-7: 「…」オーバーフローメニュー(低頻度操作)。表示はmainのネイティブメニュー、
   // 実処理(確認ダイアログ・状態更新)はここで行う
   const hasTranscript = segments.some((s) => s.isFinal)
   const openOverflowMenu = useCallback(() => {
@@ -584,7 +584,7 @@ export function App(): React.JSX.Element {
     })
   }, [hasTranscript, exporting, resetThread, exportMinutes])
 
-  // S20-8⑧: ペインメニュー(オブジェクト→ペイン→グローバルの3層)。表示はmain、実行はここ
+  // S26-8⑧: ペインメニュー(オブジェクト→ペイン→グローバルの3層)。表示はmain、実行はここ
   const openPaneMenu = useCallback(
     (pane: 'transcript' | 'minutes', segment?: SegmentMenuPayload) => {
       const shown = viewing ? viewing.segments : segments
