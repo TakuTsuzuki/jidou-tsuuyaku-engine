@@ -109,6 +109,24 @@ function setupHotkeys(settings: UserSettings): void {
       : null
 }
 
+/**
+ * 二重起動の防止。2インスタンスが同時に走ると既定入力デバイスの適用を奪い合い
+ * (「既定入力のドリフトを検知」の応酬)、CoreAudioが AudioUnitRender -10863 を返して
+ * **マイクが無音になる**。デバッグAPIのポート8299もEADDRINUSEで片方が使えなくなる。
+ * 実機テストで実際に起きたため、2つ目の起動は即終了させる。
+ */
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    const win = BrowserWindow.getAllWindows()[0]
+    if (win && !win.isDestroyed()) {
+      if (win.isMinimized()) win.restore()
+      win.focus()
+    }
+  })
+}
+
 app.whenReady().then(() => {
   // 開発起動時のDockアイコン(パッケージ版はbuild/icon.icnsがバンドルされる)
   if (!app.isPackaged) {

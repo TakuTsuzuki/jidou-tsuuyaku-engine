@@ -1,5 +1,6 @@
 import type { BrowserWindow } from 'electron'
 import { IPC } from '@shared/ipc'
+import { sendToWindow } from '../ipcSend'
 import type { Lang, SpeakState } from '@shared/types'
 import type { SpeakPhase } from '@shared/speakMachine'
 import { config } from '../config'
@@ -165,7 +166,7 @@ export class LiveInterpreter {
               break
             }
             case 'outputTranscript':
-              this.deps.win()?.webContents.send(IPC.M2R.SPEAK_AUDIO_MARKER, {
+              sendToWindow(this.deps.win(), IPC.M2R.SPEAK_AUDIO_MARKER, {
                 id: this.markerId++,
                 text: ev.delta,
                 endByteOffset: this.audioBytesSent
@@ -238,7 +239,7 @@ export class LiveInterpreter {
             break
           }
           case 'outputTranscript':
-            this.deps.win()?.webContents.send(IPC.M2R.SPEAK_AUDIO_MARKER, {
+            sendToWindow(this.deps.win(), IPC.M2R.SPEAK_AUDIO_MARKER, {
               id: this.markerId++,
               text: ev.delta,
               endByteOffset: this.audioBytesSent
@@ -271,7 +272,7 @@ export class LiveInterpreter {
     this.failures += 1
     if (this.failures >= 3) {
       this.clearReconnect()
-      this.deps.win()?.webContents.send(IPC.M2R.SPEAK_AUDIO_DONE, { abort: true })
+      sendToWindow(this.deps.win(), IPC.M2R.SPEAK_AUDIO_DONE, { abort: true })
       this.deps.onMessage?.(`同時通訳の再接続に3回連続で失敗しました: ${message}`)
       this.deps.setState({ phase: 'idle' })
       return

@@ -1,5 +1,6 @@
 import type { BrowserWindow } from 'electron'
 import { IPC } from '@shared/ipc'
+import { sendToWindow } from './ipcSend'
 import type {
   AppStatus,
   Lang,
@@ -195,7 +196,7 @@ export class ListenPipeline {
       decisions: [],
       openQuestions: []
     }
-    this.win()?.webContents.send(IPC.M2R.LIVE_MINUTES, emptyLiveMinutes)
+    sendToWindow(this.win(), IPC.M2R.LIVE_MINUTES, emptyLiveMinutes)
     this.announceMessage('スレッドを初期化しました')
   }
 
@@ -593,7 +594,7 @@ export class ListenPipeline {
       this.langs.meetingLang
     )
     if (gate === 'drop') {
-      if (e.isFinal) this.win()?.webContents.send(IPC.M2R.TRANSCRIPT_REMOVE, { id })
+      if (e.isFinal) sendToWindow(this.win(), IPC.M2R.TRANSCRIPT_REMOVE, { id })
       return
     }
     const detectedLang = normalizeLang(e.lang)
@@ -625,7 +626,7 @@ export class ListenPipeline {
     if (!e.isFinal) {
       // finalで既存IDへ結合される断片は、別IDのpartialとしてUIに残さない。
       if (!shouldMerge(lastFinal, incoming)) {
-        this.win()?.webContents.send(IPC.M2R.TRANSCRIPT, incoming)
+        sendToWindow(this.win(), IPC.M2R.TRANSCRIPT, incoming)
       }
       return
     }
@@ -635,7 +636,7 @@ export class ListenPipeline {
         ? this.arbiter.judgeRemote(incoming.text, eventWallMs)
         : this.arbiter.judgeMe(incoming.text, eventWallMs)
     if (verdict !== 'accept') {
-      this.win()?.webContents.send(IPC.M2R.TRANSCRIPT_REMOVE, { id })
+      sendToWindow(this.win(), IPC.M2R.TRANSCRIPT_REMOVE, { id })
       return
     }
 
@@ -655,7 +656,7 @@ export class ListenPipeline {
     this.latestFinalSegments.set(seg.id, seg)
     this.sessionSegments.set(seg.id, seg)
     this.store.addSegment(seg)
-    this.win()?.webContents.send(IPC.M2R.TRANSCRIPT, seg)
+    sendToWindow(this.win(), IPC.M2R.TRANSCRIPT, seg)
     if (track === 'remote') {
       this.rememberRemoteSegment(seg, eventWallMs)
     }
@@ -717,7 +718,7 @@ export class ListenPipeline {
       try {
         const live = await generator.update(this.langs.myLang)
         if (threadGeneration !== this.threadGeneration) return
-        this.win()?.webContents.send(IPC.M2R.LIVE_MINUTES, live)
+        sendToWindow(this.win(), IPC.M2R.LIVE_MINUTES, live)
       } catch {
         // 一時的なAPIエラーは次の更新に任せる
       } finally {
@@ -898,12 +899,12 @@ export class ListenPipeline {
   }
 
   private sendTranslation(u: TranslationUpdate): void {
-    this.win()?.webContents.send(IPC.M2R.TRANSLATION, u)
+    sendToWindow(this.win(), IPC.M2R.TRANSLATION, u)
   }
 
   private sendStatus(patch: Partial<AppStatus>): void {
     this.status = { ...this.status, ...patch }
-    this.win()?.webContents.send(IPC.M2R.STATUS, this.status)
+    sendToWindow(this.win(), IPC.M2R.STATUS, this.status)
   }
 
   /** renderer初期化時に現在状態を送る */
@@ -971,7 +972,7 @@ export class ListenPipeline {
       this.arbiter.judgeMe(source, now) !== 'accept'
     ) {
       this.speakSegmentStarts.delete(draft.id)
-      this.win()?.webContents.send(IPC.M2R.TRANSCRIPT_REMOVE, { id: draft.id })
+      sendToWindow(this.win(), IPC.M2R.TRANSCRIPT_REMOVE, { id: draft.id })
       return
     }
     if (draft.isFinal) this.acceptedSpeakFinalIds.add(draft.id)
@@ -992,7 +993,7 @@ export class ListenPipeline {
       startMs,
       endMs: startMs
     }
-    this.win()?.webContents.send(IPC.M2R.TRANSCRIPT, seg)
+    sendToWindow(this.win(), IPC.M2R.TRANSCRIPT, seg)
     if (!draft.isFinal) return
     if (spoken) this.arbiter.rememberSpoken(spoken, now)
     this.store.addSegment(seg)
