@@ -217,6 +217,10 @@ private func run() throws {
     guard let inputGate = Float(CommandLine.arguments.count > 3 ? CommandLine.arguments[3] : "0") else {
         throw FeedError("invalid inputGate")
     }
+    // S22-1: 音響AEC(Apple VoiceProcessingIO)。1でVPIO、省略/0で従来のraw HAL入力。
+    // VPIOはmacOSでは同一出力デバイスに鳴っている他アプリ音声(会議アプリの相手音声・
+    // AI音声のスピーカー漏れ)をマイク信号から打ち消す(Kanary/FaceTimeと同方式)
+    let voiceProcessing = (CommandLine.arguments.count > 4 ? CommandLine.arguments[4] : "0") == "1"
 
     let device = try deviceByName(requestedName)
     let nativeRate = try nominalSampleRate(device.id)
@@ -224,13 +228,14 @@ private func run() throws {
 
     var componentDescription = AudioComponentDescription(
         componentType: kAudioUnitType_Output,
-        componentSubType: kAudioUnitSubType_HALOutput,
+        componentSubType: voiceProcessing ? kAudioUnitSubType_VoiceProcessingIO
+                                          : kAudioUnitSubType_HALOutput,
         componentManufacturer: kAudioUnitManufacturer_Apple,
         componentFlags: 0,
         componentFlagsMask: 0
     )
     guard let component = AudioComponentFindNext(nil, &componentDescription) else {
-        throw FeedError("HAL output audio component not found")
+        throw FeedError("audio component not found")
     }
 
     var optionalUnit: AudioUnit?
@@ -289,6 +294,19 @@ private func run() throws {
         ),
         "AudioUnitSetProperty(current device)"
     )
+
+    if voiceProcessing {
+        // 自前ゲイン(inputGain)と干渉しないようVPIOのAGCは切る。失敗は非致命
+        var agcOff: UInt32 = 0
+        _ = AudioUnitSetProperty(
+            audioUnit,
+            kAUVoiceIOProperty_VoiceProcessingEnableAGC,
+            kAudioUnitScope_Global,
+            1,
+            &agcOff,
+            UInt32(MemoryLayout<UInt32>.size)
+        )
+    }
 
     var format = AudioStreamBasicDescription(
         mSampleRate: nativeRate,

@@ -18,6 +18,8 @@ export interface VoiceAgentOptions {
   inputGain?: number
   /** Float sample scale (0..1). Zero disables the gate. */
   inputGate?: number
+  /** S22-1: Apple VoiceProcessingIOで音響AEC(既定false=従来raw)。初期化失敗はrawへ自動縮退 */
+  voiceProcessing?: boolean
   onError?(message: string): void
   onChunkSent?(): void
 }
@@ -33,6 +35,8 @@ export class VoiceAgent {
   private readonly helperPath: string
   private readonly inputGain: number
   private readonly inputGate: number
+  /** S22-1: 音響AEC(VoiceProcessingIO)。起動2秒以内の異常終了はvpなしへ自動縮退 */
+  private voiceProcessing: boolean
   private readonly onError?: (message: string) => void
   private readonly onChunkSent?: () => void
 
@@ -48,6 +52,7 @@ export class VoiceAgent {
     this.helperPath = options.helperPath ?? join(appRoot, 'vendor/bin/audio-feed')
     this.inputGain = options.inputGain ?? 1
     this.inputGate = options.inputGate ?? 0
+    this.voiceProcessing = options.voiceProcessing ?? false
     this.onError = options.onError
     this.onChunkSent = options.onChunkSent
   }
@@ -82,9 +87,10 @@ export class VoiceAgent {
 
   private launch(): void {
     if (this.stopping || !this.session) return
+    const spawnedAt = Date.now()
     const proc = spawn(
       this.helperPath,
-      [this.deviceName, String(this.inputGain), String(this.inputGate)],
+      [this.deviceName, String(this.inputGain), String(this.inputGate), this.voiceProcessing ? '1' : '0'],
       { stdio: ['pipe', 'pipe', 'pipe'] }
     )
     this.child = proc
@@ -120,7 +126,13 @@ export class VoiceAgent {
       if (restartScheduled || this.stopping || this.child !== proc) return
       restartScheduled = true
       this.child = null
-      this.onError?.(`audio-feedが異常終了しました(${reason})`)
+      // S22-1: VPIOが環境起因で初期化できない場合(起動直後死)はraw取込へ縮退して継続する
+      if (this.voiceProcessing && Date.now() - spawnedAt < 2_000) {
+        this.voiceProcessing = false
+        this.onError?.('音響AEC(VoiceProcessingIO)を初期化できないためraw取込へ縮退します')
+      } else {
+        this.onError?.(`audio-feedが異常終了しました(${reason})`)
+      }
 
       const now = Date.now()
       if (now - this.restartWindowStart > 60_000) {

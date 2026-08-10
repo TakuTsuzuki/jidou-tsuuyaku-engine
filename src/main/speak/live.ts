@@ -73,6 +73,7 @@ export class LiveInterpreter {
       inputGain: 1,
       // 旧mainゲートと同じconfig値(int16 RMS)をヘルパーのfloatスケールへ変換する。
       inputGate: config.speak.live.inputGate.thresholdRms / 32_768,
+      voiceProcessing: config.speak.live.voiceProcessing,
       onChunkSent: () => this.deps.noteInputChunk(),
       onError: (message) => this.deps.onMessage?.(`同時通訳マイク: ${message}`)
     })
