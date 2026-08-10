@@ -1,5 +1,5 @@
 /** 仮想マイク(AI音声注入口)の候補デバイス名。先頭が優先。 */
-export const VIRTUAL_MIC_CANDIDATES = ['EpiMic 16ch', 'BlackHole 16ch'] as const
+export const VIRTUAL_MIC_CANDIDATES = ['NinjaMic 16ch', 'BlackHole 16ch'] as const
 
 const sameName = (left: string, right: string): boolean =>
   left.toLowerCase() === right.toLowerCase()

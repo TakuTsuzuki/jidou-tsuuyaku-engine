@@ -7,7 +7,7 @@ import { resolveMicDeviceId } from '@shared/micResolve'
 
 const inputs = [
   { deviceId: 'default', label: 'Default - MacBook Pro Microphone', isVirtualMic: false },
-  { deviceId: 'epimic', label: 'EpiMic 16ch', isVirtualMic: true },
+  { deviceId: 'epimic', label: 'NinjaMic 16ch', isVirtualMic: true },
   { deviceId: 'mic', label: 'MacBook Pro Microphone', isVirtualMic: false },
   { deviceId: 'shokz', label: 'OpenComm2 by Shokz_II (Bluetooth)', isVirtualMic: false }
 ]
@@ -37,7 +37,7 @@ describe('resolveMicDeviceId (S4-3)', () => {
 
   // S4-3(v4)/V9: E2E上書きは仮想デバイスも選べる(実マイク経路のループバック検証用)
   it('E2E上書きラベルは仮想デバイスを含めて解決する', () => {
-    expect(resolveMicDeviceId(inputs, 'default', null, 'EpiMic 16ch')).toBe('epimic')
+    expect(resolveMicDeviceId(inputs, 'default', null, 'NinjaMic 16ch')).toBe('epimic')
   })
 
   it('E2E上書きラベルが不在なら通常の解決へフォールバック', () => {
@@ -54,7 +54,7 @@ d18('S7-18: deadLabelsによる自動フェイルオーバー解決', () => {
     { deviceId: 'default', label: 'デフォルト - OpenComm2 by Shokz_II', isVirtualMic: false },
     { deviceId: 'shokz', label: 'OpenComm2 by Shokz_II', isVirtualMic: false },
     { deviceId: 'builtin', label: 'MacBook Proのマイク', isVirtualMic: false },
-    { deviceId: 'epimic', label: 'EpiMic 16ch', isVirtualMic: true }
+    { deviceId: 'epimic', label: 'NinjaMic 16ch', isVirtualMic: true }
   ]
 
   i18('システム既定(Shokz)が死んでいたら次の実マイク(内蔵)へ', () => {
@@ -79,7 +79,7 @@ d18('S7-18: deadLabelsによる自動フェイルオーバー解決', () => {
   i18('ユーザー明示選択とE2E上書きにはdeadLabelsを適用しない', () => {
     e18(resolve18(inputs, 'shokz', null, null, ['OpenComm2 by Shokz_II'])).toBe('shokz')
     e18(
-      resolve18(inputs, 'default', null, 'EpiMic 16ch', ['EpiMic 16ch'])
+      resolve18(inputs, 'default', null, 'NinjaMic 16ch', ['NinjaMic 16ch'])
     ).toBe('epimic')
   })
 })

@@ -10,7 +10,7 @@ interface AudioStatusJson {
   devices?: Array<{ name?: unknown }>
 }
 
-/** scripts用: 環境変数→実機候補順解決→EpiMic既定の順で仮想マイク名を決める。 */
+/** scripts用: 環境変数→実機候補順解決→NinjaMic既定の順で仮想マイク名を決める。 */
 export function resolveScriptVirtualMic(projectRoot: string): string {
   const override = process.env.JIDO_VIRTUAL_MIC?.trim()
   if (override) return override

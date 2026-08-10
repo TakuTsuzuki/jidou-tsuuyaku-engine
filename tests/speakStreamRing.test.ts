@@ -117,7 +117,7 @@ describe('仮想マイク出力解決とTTS再生 (S8-4改3)', () => {
         { kind: 'audiooutput', label: '', deviceId: 'hidden-output' }
       ])
       .mockResolvedValueOnce([
-        { kind: 'audiooutput', label: 'EpiMic 16ch', deviceId: 'epimic' }
+        { kind: 'audiooutput', label: 'NinjaMic 16ch', deviceId: 'epimic' }
       ])
     const getUserMedia = vi.fn().mockResolvedValue({ getTracks: () => [{ stop }] })
     vi.stubGlobal('navigator', { mediaDevices: { enumerateDevices, getUserMedia } })
@@ -152,7 +152,7 @@ describe('仮想マイク出力解決とTTS再生 (S8-4改3)', () => {
     expect(createObjectURL).not.toHaveBeenCalled()
   })
 
-  it('両候補があればEpiMicを優先し、その1出力だけを再生する', async () => {
+  it('両候補があればNinjaMicを優先し、その1出力だけを再生する', async () => {
     const instances: Array<{
       setSinkId: ReturnType<typeof vi.fn>
       play: ReturnType<typeof vi.fn>
@@ -176,7 +176,7 @@ describe('仮想マイク出力解決とTTS再生 (S8-4改3)', () => {
       mediaDevices: {
         enumerateDevices: vi.fn().mockResolvedValue([
           { kind: 'audiooutput', label: 'BlackHole 16ch', deviceId: 'bh16' },
-          { kind: 'audiooutput', label: 'EpiMic 16ch', deviceId: 'epimic' }
+          { kind: 'audiooutput', label: 'NinjaMic 16ch', deviceId: 'epimic' }
         ])
       }
     })

@@ -18,7 +18,7 @@ const run = promisify(execFile)
 const projectRoot = appRoot
 const HELPER = join(projectRoot, 'vendor/bin/audio-setup')
 const HELPER_SRC = join(projectRoot, 'scripts/audio-setup.swift')
-// TODO: EpiMic.pkg化。移行中は同梱の BlackHole 16ch pkg をインストーラ導線に使用する。
+// TODO: NinjaMic.pkg化。移行中は同梱の BlackHole 16ch pkg をインストーラ導線に使用する。
 const DRIVER_PKG = join(projectRoot, 'vendor/drivers/BlackHole16ch.pkg')
 const stateFile = (): string => join(app.getPath('userData'), 'audio-state.json')
 

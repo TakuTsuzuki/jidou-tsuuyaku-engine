@@ -1,5 +1,5 @@
 /**
- * BlackHole 16ch / EpiMic 16ch を同一V8/V12 liveシナリオで比較する実機E2E。
+ * BlackHole 16ch / NinjaMic 16ch を同一V8/V12 liveシナリオで比較する実機E2E。
  * QuickTimeの代わりに別プロセスaudio-recordが仮想マイク入力を録音し、
  * /stateの内部観測とWAVの外部観測を1レポートへまとめる。
  */
@@ -28,7 +28,7 @@ const whisperServer = join(root, 'vendor/whisper.cpp/build/bin/whisper-server')
 const audioSetup = join(root, 'vendor/bin/audio-setup')
 const audioPlay = join(root, 'vendor/bin/audio-play')
 const audioRecord = join(root, 'vendor/bin/audio-record')
-const DRIVERS = ['BlackHole 16ch', 'EpiMic 16ch'] as const
+const DRIVERS = ['BlackHole 16ch', 'NinjaMic 16ch'] as const
 const SOURCE_PATTERN = /予算|レビュー/
 const EXPECTED_OUTPUT_KEYWORDS = ['budget', 'review', 'friday'] as const
 
@@ -36,7 +36,7 @@ const usage = `usage: npx tsx scripts/e2e/ab-virtual-mic.ts
 
 Runs the same live interpreter closed loop against, in order:
   1. BlackHole 16ch
-  2. EpiMic 16ch
+  2. NinjaMic 16ch
 
 The command requires real macOS audio devices and must not run in a sandbox.
 Artifacts are written to scripts/e2e/reports/<timestamp>/.
@@ -883,7 +883,7 @@ function compareDrivers(report: ComparisonReport): void {
     for (const driver of report.drivers) {
       driver.checks.basicE2e = false
       driver.errors.push(
-        `underrun A/B divergence: BlackHole=${blackHole.underruns} EpiMic=${epiMic.underruns} (pass |Δ| <= 2)`
+        `underrun A/B divergence: BlackHole=${blackHole.underruns} NinjaMic=${epiMic.underruns} (pass |Δ| <= 2)`
       )
     }
   }

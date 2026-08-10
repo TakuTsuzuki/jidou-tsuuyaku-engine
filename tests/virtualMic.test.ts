@@ -6,15 +6,15 @@ import {
 } from '@shared/virtualMic'
 
 describe('S6: 仮想マイク候補の共通解決', () => {
-  it('候補名はEpiMicを優先し、移行用にBlackHoleも受け入れる', () => {
-    expect(VIRTUAL_MIC_CANDIDATES).toEqual(['EpiMic 16ch', 'BlackHole 16ch'])
-    expect(resolveVirtualMicName(['BlackHole 16ch', 'EpiMic 16ch'])).toBe('EpiMic 16ch')
+  it('候補名はNinjaMicを優先し、移行用にBlackHoleも受け入れる', () => {
+    expect(VIRTUAL_MIC_CANDIDATES).toEqual(['NinjaMic 16ch', 'BlackHole 16ch'])
+    expect(resolveVirtualMicName(['BlackHole 16ch', 'NinjaMic 16ch'])).toBe('NinjaMic 16ch')
   })
 
   it('大文字小文字を無視した完全一致だけを仮想マイクとして扱う', () => {
-    expect(isVirtualMicName('epimic 16CH')).toBe(true)
+    expect(isVirtualMicName('ninjamic 16CH')).toBe(true)
     expect(isVirtualMicName('BLACKHOLE 16CH')).toBe(true)
-    expect(isVirtualMicName('EpiMic 16ch (Aggregate)')).toBe(false)
+    expect(isVirtualMicName('NinjaMic 16ch (Aggregate)')).toBe(false)
     expect(isVirtualMicName('BlackHole 2ch')).toBe(false)
   })
 
@@ -26,7 +26,7 @@ describe('S6: 仮想マイク候補の共通解決', () => {
       const { config } = await import('../src/main/config')
       expect(config.virtualMic.candidates).toEqual([
         'Experiment Virtual Mic',
-        'EpiMic 16ch',
+        'NinjaMic 16ch',
         'BlackHole 16ch'
       ])
     } finally {

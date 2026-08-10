@@ -28,7 +28,7 @@ export function resetAudioSetupMock(): void {
     defaultOutput: 'speaker',
     devices: [
       { uid: 'mic', name: 'Built-in Mic', inputs: 1, outputs: 0 },
-      { uid: 'bh16', name: 'EpiMic 16ch', inputs: 16, outputs: 16 }
+      { uid: 'bh16', name: 'NinjaMic 16ch', inputs: 16, outputs: 16 }
     ]
   }))
 }

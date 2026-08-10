@@ -6,7 +6,7 @@ const st = (over: Partial<AudioStatus>): AudioStatus => ({
   devices: [
     { uid: 'spk', name: 'MacBook Pro Speakers', inputs: 0, outputs: 2 },
     { uid: 'mic', name: 'MacBook Pro Microphone', inputs: 1, outputs: 0 },
-    { uid: 'epimic', name: 'EpiMic 16ch', inputs: 16, outputs: 16 }
+    { uid: 'epimic', name: 'NinjaMic 16ch', inputs: 16, outputs: 16 }
   ],
   defaultOutput: 'spk',
   defaultInput: 'mic',
@@ -14,7 +14,7 @@ const st = (over: Partial<AudioStatus>): AudioStatus => ({
 })
 
 describe('S6-8 planInterpreterOn: 通訳モード開始(既定入力→仮想マイクのみ。出力は触らない)', () => {
-  it('EpiMic 16chのみ存在するとEpiMicへ切り替える', () => {
+  it('NinjaMic 16chのみ存在するとNinjaMicへ切り替える', () => {
     expect(planInterpreterOn(st({}))).toEqual({
       ok: true,
       setInput: 'epimic',
@@ -38,7 +38,7 @@ describe('S6-8 planInterpreterOn: 通訳モード開始(既定入力→仮想マ
     })
   })
 
-  it('両方存在すると候補順先頭のEpiMic 16chを選ぶ', () => {
+  it('両方存在すると候補順先頭のNinjaMic 16chを選ぶ', () => {
     const status = st({})
     status.devices.push({ uid: 'bh16', name: 'BlackHole 16ch', inputs: 16, outputs: 16 })
     expect(planInterpreterOn(status)).toEqual({
