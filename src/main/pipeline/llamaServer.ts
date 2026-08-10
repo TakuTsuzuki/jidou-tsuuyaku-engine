@@ -91,6 +91,11 @@ export function stopLlamaServer(): void {
   if (running?.exitCode === null) running.kill('SIGTERM')
 }
 
+/** S20-11: ベンチがこのプロセス所有のllama PIDをRSS計測へ使う。外部再利用時はnull。 */
+export function managedLlamaServerPid(): number | null {
+  return child?.pid ?? null
+}
+
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }

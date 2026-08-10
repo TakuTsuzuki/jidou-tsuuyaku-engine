@@ -46,6 +46,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "tsx scripts/e2e/run.ts",
+    "test:e2e:local": "JIDO_E2E_PROFILE=local tsx scripts/e2e/run.ts",
+    "test:e2e:local:offline": "sandbox-exec -f scripts/e2e/offline.sb sh -c 'JIDO_E2E_PROFILE=local JIDO_E2E_OFFLINE=1 tsx scripts/e2e/run.ts'",
     "test:e2e:ab": "tsx scripts/e2e/ab-virtual-mic.ts",
     "test:e2e:mic": "tsx scripts/e2e/mic-real.ts",
     "test:e2e:seq": "tsx scripts/e2e/consecutive.ts",

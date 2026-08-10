@@ -26,8 +26,9 @@ import { meetingStamp } from '@shared/stamp'
 import { applyGainInt16, downsample48to16, downsample48to24, STT_LANE_GAIN, toArrayBuffer } from '@shared/pcm'
 import { ListenPipeline } from './listen'
 import { stopWhisperServer } from './pipeline/stt/localWhisper'
-import { setProcessingMode } from './pipeline/llm'
+import { getProcessingMode, setProcessingMode } from './pipeline/llm'
 import { stopLlamaServer } from './pipeline/llamaServer'
+import { warmUpKokoro } from './pipeline/tts/kokoro'
 import { applyToEnv, loadSettings, saveSettings, toSafeSettings } from './settings'
 import { SpeakController } from './speak'
 
@@ -43,6 +44,7 @@ let pendingProcessingMode: ProcessingMode | null = null
 function applyProcessingMode(mode: ProcessingMode): void {
   setProcessingMode(mode)
   if (mode === 'cloud') stopLlamaServer()
+  if (mode === 'local') warmUpKokoro() // S20-6: 初回発話のONNX/辞書ロード待ちを避ける
   void listen.refreshProviders().catch((err) => {
     listen.announceMessage(`処理モードの切替に失敗: ${(err as Error).message}`)
   })
@@ -137,7 +139,10 @@ app.whenReady().then(() => {
 
   const settings = loadSettings()
   applyToEnv(settings) // GUI設定 > .env
-  setProcessingMode(settings.processingMode)
+  // S20-1: JIDO_PROCESSING_MODEは検証用の逃がし弁(E2E localプロファイル等)。保存設定より優先
+  const envMode = process.env.JIDO_PROCESSING_MODE
+  setProcessingMode(envMode === 'local' || envMode === 'cloud' ? envMode : settings.processingMode)
+  if (getProcessingMode() === 'local') warmUpKokoro()
 
   // S6-11: 前回クラッシュでaudio-state.jsonが残っていたら既定入力を実マイクへ復元
   void recoverAudioRouteAtStartup()

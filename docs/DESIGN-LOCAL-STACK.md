@@ -145,3 +145,40 @@ live(SimulEngine): クラウドRealtime比で訳出開始が遅くなる想定 �
 | espeak-ng | **GPLv3** | `phonemizer`に含まれる英語G2P実装。**商用配布時にライセンス適合性を要再判断**。en TTSだけの依存であり、これを外してもja/zh TTSには影響しない |
 | Kokoro-82M | Apache-2.0 | ONNXモデル・voice資産。配布時はモデルカードと帰属表示も確認する |
 | Qwen3 | Apache-2.0 | ローカル翻訳・議事録用GGUFの基礎モデル。配布時はモデルカードと帰属表示も確認する |
+
+## 8. 実測(P3受け入れ 2026-08-10、Apple M5 Max / 128GB)
+
+### 8.1 cloud/local A/B(simul-bench、各3回の中央値傾向)
+
+| 段 | cloud | local | 備考 |
+|---|---|---|---|
+| whisper partial(3.5s音声) | 342ms | 同一(共通) | STTは元々ローカル |
+| MT first-token | 1894ms(gpt-5.6-terra) | **22〜29ms**(Qwen3-4B) | localはfull訳文でも75〜104ms |
+| TTS 1文合成 | TTFA 1891ms(gpt-4o-mini-tts) | **383〜602ms**(Kokoro、RTF≈0.15) | ja/en/zh。訳質・声質はユーザー実機判断(§6-4) |
+
+レイテンシはローカルが1桁以上速い(ネットワーク往復ゼロ+短文特化の4B)。品質差は
+実機試聴・実会議で判断する(§6-4)。llama訳はやや直訳寄りの傾向(例: 「レビュー」→「確認」)。
+
+### 8.2 メモリ実測(RSS)
+
+| プロセス | 実測 | 設計見積(§2.4) |
+|---|---|---|
+| whisper-server ×2 | 1.84+1.88 = 3.7GB | ~3GB |
+| llama-server(Qwen3-4B q4, ctx8192×parallel4) | **4.9GB** | ~3GB |
+| Kokoro(onnx, プロセス内) | ~1GB込みで計測プロセス1.1GB | <0.5GB |
+| 合計(localスタック) | **~9.7GB** | ~6.5GB |
+
+見積超過の主因はllamaのKVキャッシュ(ctxSize×parallel)。16GB機に載せる場合は
+`config.localLlm.ctxSize/parallel` の縮小(例: 4096×2)が第一のチューニングレバー。
+この開発機(128GB)では問題なし。
+
+### 8.3 オフライン完走証明(S20-10)
+
+`npm run test:e2e:local:offline`(seatbeltで外部エグレス遮断・ループバックのみ許可)にて
+全14チェック✅(exit 0)。証跡: docs/reviews/offline-e2e-local-2026-08-10.md
+(`[offline] external egress blocked ✅` を含む。api.openai.com到達不能を自己証明した上で
+V1/V2翻訳・V8 live simul音声出力513KB・V11 zh(R23)まで完走)。
+
+既知の運用ノート: 初回コールドスタート(ONNX・辞書・llamaモデルロード)直後のliveは
+最初の数秒の訳出が遅れることがある(E2E初回実行で観測)。S20-6のwarmUpKokoro+
+llama warmUpで緩和済み。E2E localプロファイルは2回目以降安定して全緑。

@@ -149,6 +149,11 @@ export class KokoroTts implements TtsProvider {
     this.deps.fallback.cancel()
   }
 
+  /** 初期化だけを先行実行する(失敗は初回synthesize時と同じ縮退経路に委ねる) */
+  prewarm(): void {
+    void this.initialize().catch(() => {})
+  }
+
   private initialize(): Promise<InitializedKokoro> {
     if (!this.initialization) {
       this.initialization = Promise.all([
