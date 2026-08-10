@@ -160,7 +160,7 @@ describe('S20-6 Kokoro選択とsay縮退', () => {
     expect(kokoroModelReady(await modelTree(true))).toBe(true)
   })
 
-  it('localはAppleルータ配下でKokoro可用ならKokoro、不可なら逐次/liveともsayへ縮退する(S21-10)', async () => {
+  it('localはAppleルータ配下でKokoro可用ならKokoro、不可なら逐次/liveともsayへ縮退する(S27-10)', async () => {
     const original = { ...config.kokoro }
     try {
       Object.assign(config.kokoro, await modelTree(true))

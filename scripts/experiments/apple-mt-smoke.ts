@@ -1,4 +1,4 @@
-// S21-7結合スモーク: AppleTranslator(常駐serve+id相関)の実機確認
+// S27-7結合スモーク: AppleTranslator(常駐serve+id相関)の実機確認
 import { AppleTranslator, probeApplePair } from '../../src/main/pipeline/translate/appleMt'
 import { config } from '../../src/main/config'
 

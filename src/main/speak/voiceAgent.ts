@@ -18,7 +18,7 @@ export interface VoiceAgentOptions {
   inputGain?: number
   /** Float sample scale (0..1). Zero disables the gate. */
   inputGate?: number
-  /** S22-1: Apple VoiceProcessingIOで音響AEC(既定false=従来raw)。初期化失敗はrawへ自動縮退 */
+  /** S28-1: Apple VoiceProcessingIOで音響AEC(既定false=従来raw)。初期化失敗はrawへ自動縮退 */
   voiceProcessing?: boolean
   onError?(message: string): void
   onChunkSent?(): void
@@ -35,7 +35,7 @@ export class VoiceAgent {
   private readonly helperPath: string
   private readonly inputGain: number
   private readonly inputGate: number
-  /** S22-1: 音響AEC(VoiceProcessingIO)。起動2秒以内の異常終了はvpなしへ自動縮退 */
+  /** S28-1: 音響AEC(VoiceProcessingIO)。起動2秒以内の異常終了はvpなしへ自動縮退 */
   private voiceProcessing: boolean
   private readonly onError?: (message: string) => void
   private readonly onChunkSent?: () => void
@@ -126,7 +126,7 @@ export class VoiceAgent {
       if (restartScheduled || this.stopping || this.child !== proc) return
       restartScheduled = true
       this.child = null
-      // S22-1: VPIOが環境起因で初期化できない場合(起動直後死)はraw取込へ縮退して継続する
+      // S28-1: VPIOが環境起因で初期化できない場合(起動直後死)はraw取込へ縮退して継続する
       if (this.voiceProcessing && Date.now() - spawnedAt < 2_000) {
         this.voiceProcessing = false
         this.onError?.('音響AEC(VoiceProcessingIO)を初期化できないためraw取込へ縮退します')

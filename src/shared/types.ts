@@ -170,8 +170,18 @@ export interface AppStatus {
   translatorReady: boolean // LLM(OpenAI/ローカル)が利用可能か
   /** S20-14: 現在の実効処理モード。保存値ではなくセッション境界で反映済みの値。 */
   processingMode: ProcessingMode
-  /** 使用中LLMの表示名(例: "OpenAI" / "ローカル qwen3.6:35b")。未検出はundefined */
+  /**
+   * 使用中LLMの技術的な表示名(例: "OpenAI" / "ローカル Qwen3-4B (llama.cpp, Metal)")。
+   * S29-1: UIの主表示には使わない(診断・E2E判定専用)。ユーザー向け表示はllmLocalから
+   * `llmTier()`で導く
+   */
   llmEngine?: string
+  /**
+   * S29-1: **実際に使われている**LLMがローカルか(設定値ではない)。
+   * クラウド設定でもAPIキー無効時はローカルへ縮退するため、「セキュア」表示は
+   * この実測値だけで出す。未検出はundefined
+   */
+  llmLocal?: boolean
   /** 通訳モード区間の実マイク名(S4-3のマイク解決に使用。既定入力がBH16へ一時切替中)。通常はnull */
   realMicLabel?: string | null
   /** システム既定入力のデバイス名(S7-7: アプリのマイクはこれと同一機へ自動追従) */

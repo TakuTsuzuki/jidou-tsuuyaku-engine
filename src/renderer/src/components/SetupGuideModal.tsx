@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { AppStatus, LocalModelsStatus, SetupSummary } from '@shared/types'
 import { deriveLocalDiagnostics } from '@shared/localModels'
+import { LLM_TIER_LABEL, llmTier } from '@shared/llmTier'
 import type { AudioInputInfo } from '../audio/capture'
 import { hasVirtualMic } from '../audio/playback'
 import { testVirtualMicLoopback, type LoopbackResult } from '../audio/diagnostics'
@@ -75,8 +76,9 @@ export function SetupGuideModal({
             {check(status?.sttReady ?? null)} Whisper(音声認識): {status?.sttEngine ?? '未検出'}
           </li>
           <li>
-            {check(status?.translatorReady ?? null)} LLM(翻訳・議事録):{' '}
-            {status?.llmEngine ?? '未検出(⚙でOpenAIキー設定 or Ollama起動)'}
+            {check(status?.translatorReady ?? null)} 翻訳・議事録:{' '}
+            {LLM_TIER_LABEL[llmTier(status?.llmLocal)].title}
+            <small>{LLM_TIER_LABEL[llmTier(status?.llmLocal)].note}</small>
           </li>
         </ul>
         <h4>ローカル処理(localモード)</h4>

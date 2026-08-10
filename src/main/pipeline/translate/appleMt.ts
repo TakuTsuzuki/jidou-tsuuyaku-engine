@@ -6,7 +6,7 @@ import type { Lang } from '@shared/types'
 import type { TranslateRequest, Translator } from './Translator'
 
 /**
- * S21-7: Apple Translation.framework(macOS 26+)によるオンデバイス字幕翻訳。
+ * S27-7: Apple Translation.framework(macOS 26+)によるオンデバイス字幕翻訳。
  * 実体は scripts/translate-apple.swift(→vendor/bin/translate-apple)の常駐子プロセス。
  * 文脈・スタイル注入ができないため mode='subtitle' かつ sourceLang 既知の要求のみ担当し、
  * それ以外(speak整形・文脈依存)はLLM翻訳へ委譲する(AppleFirstTranslator)。
@@ -22,7 +22,7 @@ export interface AppleMtOptions {
 }
 
 /**
- * S21-8: ルーティング純関数。Apple担当は「字幕・source既知・両言語対応・ペア導入済み」のみ。
+ * S27-8: ルーティング純関数。Apple担当は「字幕・source既知・両言語対応・ペア導入済み」のみ。
  * 文脈(用語集・ローリング要約)を活かすべきspeak整形はLLMに残す。
  */
 export function decideMtRoute(input: {
@@ -203,7 +203,7 @@ export class AppleTranslator implements Translator {
 }
 
 /**
- * S21-8: localモード字幕翻訳のApple優先+LLM縮退ラッパ。
+ * S27-8: localモード字幕翻訳のApple優先+LLM縮退ラッパ。
  * ルート判定はdecideMtRoute(純関数)。Apple経路の失敗は同一要求をLLMで再実行する。
  */
 export class AppleFirstTranslator implements Translator {
@@ -233,7 +233,7 @@ export class AppleFirstTranslator implements Translator {
         for await (const chunk of this.apple.translateStream(req)) yield chunk
         return
       } catch {
-        // S21-8: Apple経路失敗はLLMで再実行(フェイルオープン)
+        // S27-8: Apple経路失敗はLLMで再実行(フェイルオープン)
       }
     }
     for await (const chunk of this.fallback.translateStream(req)) yield chunk

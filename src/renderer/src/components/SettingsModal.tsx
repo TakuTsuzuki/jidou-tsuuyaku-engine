@@ -184,7 +184,8 @@ export function SettingsModal({
                 checked={s.processingMode === 'cloud'}
                 onChange={() => void setMode('cloud')}
               />
-              クラウド(高品質・要APIキー)
+              ハイクオリティ(クラウド)
+              <small>有料・最高精度。要APIキー</small>
             </label>
             <label>
               <input
@@ -193,7 +194,8 @@ export function SettingsModal({
                 checked={s.processingMode === 'local'}
                 onChange={() => void setMode('local')}
               />
-              ローカル(オフライン・無料・端末内完結)
+              セキュア(ローカル)
+              <small>無料・情報を端末外に出さない。オフライン可</small>
             </label>
           </span>
         </div>
@@ -202,7 +204,7 @@ export function SettingsModal({
         )}
         {s.processingMode === 'local' && localModels?.ready && (
           <p className="settings-note local-model-ready">
-            ✓ ローカルモデル準備済み。品質・速度は一段落ちます。
+            ✓ 準備済み。精度・速度はハイクオリティ(クラウド)より一段落ちます。
           </p>
         )}
         {s.processingMode === 'local' && localModels && !localModels.ready && (

@@ -49,7 +49,7 @@ export function createStreamingTts(
   mode: ProcessingMode = 'cloud'
 ): StreamingTtsProvider {
   if (mode === 'local') {
-    // S21-10: Apple声(enhanced+)→Kokoro→sayのルータをlive文単位合成にも使う
+    // S27-10: Apple声(enhanced+)→Kokoro→sayのルータをlive文単位合成にも使う
     return new SayStreamTts(createLocalTts())
   }
   if (pref === 'cartesia' || (pref === 'auto' && process.env.CARTESIA_API_KEY)) {

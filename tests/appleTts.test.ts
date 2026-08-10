@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { appleVoiceUsable } from '../src/main/pipeline/tts/appleTts'
 
-describe('S21-10: appleVoiceUsable(Apple声の採用判定)', () => {
+describe('S27-10: appleVoiceUsable(Apple声の採用判定)', () => {
   it('minQuality=enhancedではcompact(default)声を採用しない', () => {
     expect(appleVoiceUsable('default', 'enhanced')).toBe(false)
     expect(appleVoiceUsable('enhanced', 'enhanced')).toBe(true)

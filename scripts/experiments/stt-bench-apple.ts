@@ -1,4 +1,4 @@
-// S21-6: STTエンジンA/Bベンチ — Apple SpeechAnalyzer vs ローカルwhisper.cpp
+// S27-6: STTエンジンA/Bベンチ — Apple SpeechAnalyzer vs ローカルwhisper.cpp
 // 既存E2Eフィクスチャ(ja/en/zh)でCER・初回partial・final到達msを比較する。
 // whisperはベンチ専用ポート(18178/18179)で起動し、実アプリ・E2Eと衝突しない。
 // 実行: npx tsx scripts/experiments/stt-bench-apple.ts

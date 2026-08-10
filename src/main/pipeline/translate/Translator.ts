@@ -4,7 +4,7 @@ export interface TranslateRequest {
   text: string
   /** 翻訳先言語 */
   targetLang: Lang
-  /** 原文言語(既知の場合のみ。S21-8: Apple MTルーティングに使用。LLM翻訳は無視してよい) */
+  /** 原文言語(既知の場合のみ。S27-8: Apple MTルーティングに使用。LLM翻訳は無視してよい) */
   sourceLang?: Lang
   /**
    * subtitle: 字幕翻訳(逐語・正確さ優先)

@@ -1,4 +1,4 @@
-// S21-9: Apple AVSpeechSynthesizer TTSヘルパー(macOS 26+)
+// S27-9: Apple AVSpeechSynthesizer TTSヘルパー(macOS 26+)
 //
 // プロトコル:
 //   tts-apple probe ja-JP en-US zh-CN

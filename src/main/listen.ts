@@ -125,12 +125,12 @@ export class ListenPipeline {
     const generation = ++this.providerRefreshGeneration
     // S20-15: 再検出中を即時可視化する(ローカル初回はllama起動で最大90秒かかるため、
     // 旧エンジン名を出し続けると「切替が反映されない」ように見える実地フィードバック対策)
-    this.sendStatus({ llmEngine: undefined, message: 'LLMを切替中…' })
+    this.sendStatus({ llmEngine: undefined, llmLocal: undefined, message: '翻訳エンジンを切替中…' })
     const llm = await getLlm(true)
     if (generation !== this.providerRefreshGeneration) return
     this.llm = llm
     if (llm) warmUp(llm) // ローカルモデルの事前ロード(非同期)
-    // S21-8: localモードの字幕翻訳はApple Translation優先+LLM縮退(speak整形はLLMのまま)
+    // S27-8: localモードの字幕翻訳はApple Translation優先+LLM縮退(speak整形はLLMのまま)
     const baseTranslator = llm ? new LlmTranslator(llm) : null
     this.translator =
       baseTranslator && getProcessingMode() === 'local'
@@ -153,6 +153,8 @@ export class ListenPipeline {
       translatorReady: !!llm,
       processingMode: getProcessingMode(),
       llmEngine: llm?.label,
+      // S29-1: 表示は設定値でなく実プロバイダで決める(縮退時に誤った「セキュア」を出さない)
+      llmLocal: llm?.local,
       message: llm
         ? openAiIssue
           ? `OpenAIが利用できないためローカルLLMで続行中: ${openAiIssue}`

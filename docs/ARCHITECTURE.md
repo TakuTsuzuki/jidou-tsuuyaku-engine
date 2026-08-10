@@ -147,7 +147,7 @@ Listen停止/手動エクスポート:
 
 ## 5. モデル選定(2026-08時点)
 
-**2026-08-11更新(S21)**: 競合Kanary.appのバンドル解析で、同社STT=macOS 26純正
+**2026-08-11更新(S27)**: 競合Kanary.appのバンドル解析で、同社STT=macOS 26純正
 SpeechAnalyzer/SpeechTranscriber・翻訳=Translation.framework(独自モデル同梱なし)と判明。
 whisperのストリーミング劣化(チャンク境界+greedy+no-fallback)が品質差の主因のため、
 **STT第一エンジンをApple SpeechAnalyzer(macOS 26+, ANE実行・費用ゼロ・オフライン)へ変更**。
@@ -159,7 +159,7 @@ whisper.cpp large-v3-turboは旧OS(14〜25)・SpeechAnalyzer非対応ロケー�
 |---|---|---|---|
 | STT 聞き取り(日英中+auto) | **Apple SpeechAnalyzer(macOS 26+)** → 縮退: ローカル whisper.cpp large-v3-turbo(Metal) | Kanary解析+ストリーミング特性。whisper根拠は§5a | Deepgram Flux(EN専用、意味ベースturn検出)、AssemblyAI Universal-3 Pro(P50 ~150ms)、ElevenLabs Scribe v2 RT |
 | STT 発話側(日英中) | **Apple SpeechAnalyzer(macOS 26+)** → 縮退: 同whisper | 同上 | OpenAI gpt-realtime-whisper、Deepgram Nova-3 multi |
-| EN→JA 翻訳 | **GPT-5.6 Terra** streaming(cloud)/ **Apple Translation.framework**+LLM縮退(local字幕, S21-8) | 品質/速度バランス。localのQwen3-4B単独では字幕訳質が不足(実地2026-08-11)、Apple MTで置換 | Claude Sonnet 5、GPT-5.6 Luna(最速) |
+| EN→JA 翻訳 | **GPT-5.6 Terra** streaming(cloud)/ **Apple Translation.framework**+LLM縮退(local字幕, S27-8) | 品質/速度バランス。localのQwen3-4B単独では字幕訳質が不足(実地2026-08-11)、Apple MTで置換 | Claude Sonnet 5、GPT-5.6 Luna(最速) |
 | JA→EN Rewriter | **GPT-5.6 Terra** + few-shotスタイル注入 | 同上 | Claude Sonnet 5 |
 | 議事録・プロファイル蒸留 | **GPT-5.6 Sol** | 非同期の品質優先処理 | Claude Opus 5 |
 | TTS | **Cartesia Sonic** | TTFA ~40–90ms で最速クラス | ElevenLabs Flash v2.5(表現力)、OpenAI gpt-realtime-2 |

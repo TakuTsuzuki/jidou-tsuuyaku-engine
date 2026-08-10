@@ -1,4 +1,4 @@
-// S21-7: Apple Translation.framework 翻訳ヘルパー(macOS 26+)
+// S27-7: Apple Translation.framework 翻訳ヘルパー(macOS 26+)
 //
 // プロトコル:
 //   translate-apple probe ja:en ja:zh-Hans ...

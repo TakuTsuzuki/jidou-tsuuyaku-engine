@@ -1,5 +1,6 @@
 import type { AppStatus, Lang, ListenLang, SpeakState } from '@shared/types'
 import { LANG_LABEL } from '@shared/types'
+import { LLM_TIER_LABEL, llmTier } from '@shared/llmTier'
 import { EllipsisIcon, SidebarLeftIcon, SidebarRightIcon } from './icons'
 
 const MEETING_LANGS: ListenLang[] = ['auto', 'en', 'zh', 'ja']
@@ -124,13 +125,14 @@ export function HeaderBar({
       {/* 状態表示(右寄せ) */}
       <span className="status">
         {/* S26-8: 状態表示は入口(クリックで設定のAPIキー節へ) */}
-        {status?.llmEngine && (
+        {/* S29-1: モデル名でなく「選ぶ理由」を出す(判定は実プロバイダ=llmLocal) */}
+        {status && (status.llmLocal !== undefined || status.translatorReady) && (
           <button
-            className="badge ok badge-link"
-            title="使用中の翻訳エンジン。クリックでAPIキー設定へ"
+            className={`badge badge-link ${status.llmLocal === false ? 'cloud' : 'ok'}`}
+            title={`${LLM_TIER_LABEL[llmTier(status.llmLocal)].note}。クリックで処理モード設定へ`}
             onClick={onOpenApiSettings}
           >
-            LLM: {status.llmEngine}
+            {LLM_TIER_LABEL[llmTier(status.llmLocal)].badge}
           </button>
         )}
         {status?.message && <span className="msg">{status.message}</span>}

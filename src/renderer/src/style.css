@@ -282,6 +282,8 @@ body {
 .badge-link { background: none; font: inherit; cursor: pointer; }
 .badge-link:hover { border-color: var(--accent); }
 .badge.off { color: #e0b45c; border-color: #5c4a2e; }
+/* S29-1: クラウド処理中は「セキュア」と視覚的に別物に見せる(外部送信中の識別) */
+.badge.cloud { color: #7db4dc; border-color: #2e4a5c; }
 .warn { color: #e0b45c; font-size: 12px; white-space: nowrap; }
 .msg { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 

@@ -57,7 +57,7 @@ describe('S17-2 VoiceAgent', () => {
 
     expect(spawnMock).toHaveBeenCalledWith(
       '/tmp/audio-feed',
-      // 第4引数はS22-1の音響AECフラグ(既定off='0')
+      // 第4引数はS28-1の音響AECフラグ(既定off='0')
       ['Built-in Microphone', '1', '0', '0'],
       { stdio: ['pipe', 'pipe', 'pipe'] }
     )

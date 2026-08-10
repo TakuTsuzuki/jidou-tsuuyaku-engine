@@ -1,4 +1,4 @@
-// S21-9: local TTS試聴ベンチ — Apple AVSpeech vs Kokoro-82M vs say
+// S27-9: local TTS試聴ベンチ — Apple AVSpeech vs Kokoro-82M vs say
 // 各言語×各エンジンの合成時間を計測し、試聴用WAVを /tmp/jido-tts-bench/ に保存する。
 // Apple声の品質はprobe結果を表示(enhanced未満は製品ルータでは不採用=参考出力)。
 // 実行: npx tsx scripts/experiments/tts-bench-apple.ts

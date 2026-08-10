@@ -1,4 +1,4 @@
-// S21-1: Apple SpeechAnalyzer/SpeechTranscriber STTヘルパー(macOS 26+)
+// S27-1: Apple SpeechAnalyzer/SpeechTranscriber STTヘルパー(macOS 26+)
 //
 // 競合解析(Kanary.app)で判明した純正オンデバイスASRを、SttProviderインターフェースの
 // 実装(src/main/pipeline/stt/appleSpeech.ts)から子プロセスとして使うためのCLI。
@@ -198,7 +198,7 @@ func runTranscribe(localeId: String, controlFd: Int32?) async {
     analyzerFormat.commonFormat == .pcmFormatInt16 &&
     analyzerFormat.sampleRate == 16000 &&
     analyzerFormat.channelCount == 1
-  // S21-1: 無音キープアライブ。SpeechAnalyzerは供給が止まると解析が進まず、
+  // S27-1: 無音キープアライブ。SpeechAnalyzerは供給が止まると解析が進まず、
   // ポーズ検出によるfinal確定も起きない(E2E注入・タップ無音停止で実測)。
   // 実マイクの連続ストリームと同じ意味論になるよう、供給が250ms途絶えたら
   // 100msのゼロPCMを注ぎ続ける

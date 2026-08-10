@@ -6,7 +6,7 @@ import type { Readable, Writable } from 'node:stream'
 import type { TtsOptions, TtsProvider } from './TtsProvider'
 
 /**
- * S21-9: Apple AVSpeechSynthesizer(macOS 26+)によるオンデバイスTTS。
+ * S27-9: Apple AVSpeechSynthesizer(macOS 26+)によるオンデバイスTTS。
  * 実体は scripts/tts-apple.swift(→vendor/bin/tts-apple)の常駐子プロセス。
  * enhanced/premium声はOS設定からの手動DLが必要なため、導入済み品質をprobeで確認し、
  * minQuality未満(compact声=ロボ声)のロケールはKokoro/sayへ縮退する(LocalTtsRouter)。
@@ -27,7 +27,7 @@ export interface AppleTtsOptions {
 
 const QUALITY_RANK: Record<AppleVoiceQuality, number> = { default: 0, enhanced: 1, premium: 2 }
 
-/** S21-10: Apple声の採用判定(純関数)。品質がminQuality未満なら縮退 */
+/** S27-10: Apple声の採用判定(純関数)。品質がminQuality未満なら縮退 */
 export function appleVoiceUsable(
   quality: AppleVoiceQuality | null,
   minQuality: AppleVoiceQuality
@@ -211,7 +211,7 @@ export class AppleTts implements TtsProvider {
 }
 
 /**
- * S21-10: local TTSのルータ。言語ごとにApple声の品質を確認し、
+ * S27-10: local TTSのルータ。言語ごとにApple声の品質を確認し、
  * minQuality以上ならApple、未満・失敗はfallback(Kokoro/say)へ。
  * cancel()は両方へ伝える(どちらが処理中でも止まるように)。
  */
@@ -233,7 +233,7 @@ export class LocalTtsRouter implements TtsProvider {
       try {
         return await this.apple.synthesize(text, opts)
       } catch {
-        // S21-10: Apple経路失敗はfallbackで再実行(フェイルオープン)
+        // S27-10: Apple経路失敗はfallbackで再実行(フェイルオープン)
       }
     }
     return this.fallback.synthesize(text, opts)

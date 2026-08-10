@@ -5,7 +5,7 @@ import type { Readable, Writable } from 'node:stream'
 import type { SttEvent, SttProvider, SttSession, SttSessionOptions } from './SttProvider'
 
 /**
- * S21: Apple SpeechAnalyzer/SpeechTranscriber(macOS 26+)によるオンデバイスSTT。
+ * S27: Apple SpeechAnalyzer/SpeechTranscriber(macOS 26+)によるオンデバイスSTT。
  * 実体は scripts/stt-apple.swift(→vendor/bin/stt-apple)の子プロセス。
  * プロトコル(NDJSON/制御fd)はヘルパー冒頭コメントが正。
  * 競合Kanary.appと同一のOS純正エンジンで、whisperのチャンク境界劣化がない
@@ -25,7 +25,7 @@ export interface AppleSpeechOptions {
   assetTimeoutMs: number
 }
 
-/** S21-2: 言語コード→ロケール解決(未定義言語・autoはnull=Apple経路対象外) */
+/** S27-2: 言語コード→ロケール解決(未定義言語・autoはnull=Apple経路対象外) */
 export function resolveAppleLocale(
   language: string,
   locales: Record<string, string>
@@ -35,7 +35,7 @@ export function resolveAppleLocale(
 }
 
 /**
- * S21-3: エンジン自動選択の純関数。
+ * S27-3: エンジン自動選択の純関数。
  * 'auto'は「Apple利用可(OS/ロケール)ならApple、それ以外はwhisper」。
  * 明示指定はそのまま従う(appleSpeech指定で利用不可なら呼び出し側でエラーにする)。
  */
@@ -59,7 +59,7 @@ interface HelperEvent {
 }
 
 /**
- * S21-4: ヘルパーNDJSON→SttEventの変換と発話ID採番(純ロジック、テスト対象)。
+ * S27-4: ヘルパーNDJSON→SttEventの変換と発話ID採番(純ロジック、テスト対象)。
  * partialは現行発話IDを共有し、finalで確定して次のIDへ進む。
  */
 export class AppleSttEventMapper {

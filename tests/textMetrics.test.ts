@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { cer, editDistance, normalizeForCer } from '../src/shared/textMetrics'
 
-describe('S21-6: textMetrics(CER純関数)', () => {
+describe('S27-6: textMetrics(CER純関数)', () => {
   it('editDistanceの基本ケース', () => {
     expect(editDistance('', '')).toBe(0)
     expect(editDistance('abc', 'abc')).toBe(0)

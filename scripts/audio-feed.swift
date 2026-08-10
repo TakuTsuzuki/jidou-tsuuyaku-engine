@@ -217,7 +217,7 @@ private func run() throws {
     guard let inputGate = Float(CommandLine.arguments.count > 3 ? CommandLine.arguments[3] : "0") else {
         throw FeedError("invalid inputGate")
     }
-    // S22-1: 音響AEC(Apple VoiceProcessingIO)。1でVPIO、省略/0で従来のraw HAL入力。
+    // S28-1: 音響AEC(Apple VoiceProcessingIO)。1でVPIO、省略/0で従来のraw HAL入力。
     // VPIOはmacOSでは同一出力デバイスに鳴っている他アプリ音声(会議アプリの相手音声・
     // AI音声のスピーカー漏れ)をマイク信号から打ち消す(Kanary/FaceTimeと同方式)
     let voiceProcessing = (CommandLine.arguments.count > 4 ? CommandLine.arguments[4] : "0") == "1"

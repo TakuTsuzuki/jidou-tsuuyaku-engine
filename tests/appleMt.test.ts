@@ -3,7 +3,7 @@ import { decideMtRoute } from '../src/main/pipeline/translate/appleMt'
 
 const LANGUAGES = { ja: 'ja', en: 'en', zh: 'zh-Hans' }
 
-describe('S21-8: decideMtRoute(Apple MTルーティング)', () => {
+describe('S27-8: decideMtRoute(Apple MTルーティング)', () => {
   it('字幕・source既知・ペア導入済みのみappleへ', () => {
     expect(
       decideMtRoute({

@@ -31,7 +31,7 @@ export const config = {
       : VIRTUAL_MIC_CANDIDATES
   },
   /**
-   * S21: Apple SpeechAnalyzer STT(macOS 26+、オンデバイス・費用ゼロ)。
+   * S27: Apple SpeechAnalyzer STT(macOS 26+、オンデバイス・費用ゼロ)。
    * Kanary.app解析(2026-08-11)で判明した競合同等エンジン。whisperは縮退用に保持。
    */
   appleStt: {
@@ -44,7 +44,7 @@ export const config = {
     /** モデル資産の初回DL許容(回線次第。超過はwhisper縮退でセッション継続) */
     assetTimeoutMs: 600_000
   },
-  /** S21-7: Apple Translation.framework(macOS 26+)。localモード字幕翻訳のApple優先+LLM縮退 */
+  /** S27-7: Apple Translation.framework(macOS 26+)。localモード字幕翻訳のApple優先+LLM縮退 */
   appleMt: {
     helperSrc: join(projectRoot, 'scripts/translate-apple.swift'),
     helperBin: join(projectRoot, 'vendor/bin/translate-apple'),
@@ -53,7 +53,7 @@ export const config = {
     languages: { ja: 'ja', en: 'en', zh: 'zh-Hans' } as Record<string, string>,
     requestTimeoutMs: 10_000
   },
-  /** S21-9: Apple AVSpeechSynthesizer TTS。enhanced以上の声がある言語のみ採用(未満はKokoro/say縮退) */
+  /** S27-9: Apple AVSpeechSynthesizer TTS。enhanced以上の声がある言語のみ採用(未満はKokoro/say縮退) */
   appleTts: {
     helperSrc: join(projectRoot, 'scripts/tts-apple.swift'),
     helperBin: join(projectRoot, 'vendor/bin/tts-apple'),
@@ -209,7 +209,7 @@ export const config = {
     stt: {
       sampleRate: PCM_SAMPLE_RATE,
       /**
-       * S21-3: STTエンジン選択。'auto'=Apple SpeechAnalyzer利用可(OS26+かつ対象ロケール)なら
+       * S27-3: STTエンジン選択。'auto'=Apple SpeechAnalyzer利用可(OS26+かつ対象ロケール)なら
        * Apple、不可・言語autoはローカルwhisperへ縮退。JIDO_STT_ENGINEで強制上書き可(E2E再現用)。
        * (旧deepgramレーンは未配線のまま陳腐化したため削除。復元はgit履歴のdeepgram.ts参照)
        */
@@ -260,7 +260,7 @@ export const config = {
     live: {
       inputGate: { thresholdRms: 0, holdMs: 700 },
       /**
-       * S22-1: 同時通訳マイクの音響AEC(Apple VoiceProcessingIO)。
+       * S28-1: 同時通訳マイクの音響AEC(Apple VoiceProcessingIO)。
        * S7-19(v2)のraw取込決定を上書きするopt-in。実機A/B(エコー環境での
        * S19-1 drop-echo発生数比較)で有効性を確認してから既定ONを判断する。
        * JIDO_VOICE_PROCESSING=1/0 で強制上書き可

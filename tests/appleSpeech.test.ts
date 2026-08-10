@@ -8,7 +8,7 @@ import {
 
 const LOCALES = { ja: 'ja-JP', en: 'en-US', zh: 'zh-CN' }
 
-describe('S21-2: resolveAppleLocale', () => {
+describe('S27-2: resolveAppleLocale', () => {
   it('言語コードをconfigのロケール表で解決する', () => {
     expect(resolveAppleLocale('ja', LOCALES)).toBe('ja-JP')
     expect(resolveAppleLocale('zh', LOCALES)).toBe('zh-CN')
@@ -24,7 +24,7 @@ describe('S21-2: resolveAppleLocale', () => {
   })
 })
 
-describe('S21-3: decideSttEngine', () => {
+describe('S27-3: decideSttEngine', () => {
   it('autoはApple対応ならappleSpeech、非対応はlocalWhisper', () => {
     expect(
       decideSttEngine({ engine: 'auto', language: 'ja', appleSupported: true })
@@ -50,7 +50,7 @@ describe('S21-3: decideSttEngine', () => {
   })
 })
 
-describe('S21-4: AppleSttEventMapper(発話ID採番)', () => {
+describe('S27-4: AppleSttEventMapper(発話ID採番)', () => {
   it('partialは同一ID、finalで確定し次の発話は新IDになる', () => {
     const mapper = new AppleSttEventMapper('ja')
     const p1 = mapper.map({ type: 'partial', text: '来週の', startMs: 0, endMs: 800 })
@@ -80,7 +80,7 @@ describe('S21-4: AppleSttEventMapper(発話ID採番)', () => {
   })
 })
 
-describe('S21-4: NdjsonBuffer(行跨ぎ復元)', () => {
+describe('S27-4: NdjsonBuffer(行跨ぎ復元)', () => {
   it('チャンク境界で切れた行を復元し、壊れた行は捨てる', () => {
     const buffer = new NdjsonBuffer()
     expect(buffer.push('{"type":"par')).toEqual([])

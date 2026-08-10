@@ -6,7 +6,7 @@ import { AppleSpeechStt, decideSttEngine, probeAppleSupport } from './appleSpeec
 import { LocalWhisperStt } from './localWhisper'
 
 /**
- * S21-3: セッション開始時にエンジンを決める自動選択プロバイダ。
+ * S27-3: セッション開始時にエンジンを決める自動選択プロバイダ。
  * 判定は純関数decideSttEngine(テスト対象)。Apple経路の失敗(ヘルパー起動不能・
  * ready timeout等)はwhisperへフォールバックし、Listenを止めない。
  */
@@ -28,7 +28,7 @@ class AutoSelectStt implements SttProvider {
       try {
         return await this.apple.start(opts)
       } catch (err) {
-        // S21-5: Apple経路失敗はwhisper縮退(フェイルオープン。Listen継続が最優先)
+        // S27-5: Apple経路失敗はwhisper縮退(フェイルオープン。Listen継続が最優先)
         if (process.env.JIDO_E2E === '1') {
           console.log(`[dbg] stt apple start failed -> whisper: ${(err as Error).message}`)
         }
