@@ -69,10 +69,12 @@ describe('PcmStreamRing (S8-4改2)', () => {
 
   it('リングとプリロールを出力レート基準で扱う', () => {
     const ring = new PcmStreamRing(16, 4, 24_000, 48_000)
+    // S8-17: 連続位相リサンプルは各チャンクの末尾1入力サンプルを次チャンクへ持ち越す
     ring.push(Float32Array.from([1, 2]))
-
-    expect(ring.bufferedSamples).toBe(4)
-    expect(Array.from(ring.pull(4))).toEqual([1, 1.5, 2, 2])
+    expect(ring.bufferedSamples).toBe(2) // [1, 1.5](入力末尾の2は持ち越し)
+    ring.push(Float32Array.from([3, 4]))
+    expect(ring.bufferedSamples).toBe(6) // + [2, 2.5, 3, 3.5](4は持ち越し)
+    expect(Array.from(ring.pull(6))).toEqual([1, 1.5, 2, 2.5, 3, 3.5])
     expect(ring.started).toBe(true)
   })
 })
@@ -404,5 +406,99 @@ dV3('S8-14(v3): 適応再プリロール', () => {
     for (let i = 0; i < 40; i++) ring.pull(60)
     drainOnce(ring)
     eV3(ring.currentPrerollSamples).toBe(100) // 基本値へリセット
+  })
+})
+
+// S8-17: 連続位相リサンプル(チャンク境界の不連続除去)+途切れ境界のデクリック
+import { PcmStreamRing as RingS17, resampleLinear as resampleWhole } from '../src/renderer/src/audio/speakStream'
+import { describe as dS17, expect as eS17, it as iS17 } from 'vitest'
+
+dS17('S8-17: 連続位相リサンプル', () => {
+  const sine = (n: number, rate: number, freq = 1000, amp = 0.8): Float32Array =>
+    Float32Array.from({ length: n }, (_, i) => amp * Math.sin((2 * Math.PI * freq * i) / rate))
+
+  const pullAll = (ring: RingS17): number[] => {
+    const out: number[] = []
+    while (ring.bufferedSamples > 0) {
+      for (const v of ring.pull(Math.min(128, ring.bufferedSamples))) out.push(v)
+    }
+    return out
+  }
+
+  iS17.each([[48_000], [44_100]])('小刻みなチャンク投入でも一括リサンプルと一致する(→%iHz)', (outRate) => {
+    const input = sine(2400, 24_000)
+    const ring = new RingS17(200_000, 0, 24_000, outRate)
+    // 素数サイズ混在でチャンク境界を大量に作る
+    const sizes = [7, 13, 64, 101, 5, 250]
+    let cursor = 0
+    let sizeIndex = 0
+    while (cursor < input.length) {
+      const take = Math.min(sizes[sizeIndex % sizes.length], input.length - cursor)
+      ring.push(input.subarray(cursor, cursor + take))
+      cursor += take
+      sizeIndex++
+    }
+    const chunked = pullAll(ring)
+    const whole = Array.from(resampleWhole(input, 24_000, outRate))
+    // 末尾は次チャンク持ち越しぶん(入力1サンプル≒出力2サンプル)だけ短くてよい
+    eS17(chunked.length).toBeGreaterThanOrEqual(whole.length - 3)
+    for (let i = 0; i < chunked.length; i++) {
+      eS17(Math.abs(chunked[i] - whole[i])).toBeLessThan(1e-4)
+    }
+    // 位相不連続(クリック)がないこと: 隣接サンプル差が理論上限を超えない
+    const maxStep = ((2 * Math.PI * 1000) / outRate) * 0.8 * 1.2
+    for (let i = 1; i < chunked.length; i++) {
+      eS17(Math.abs(chunked[i] - chunked[i - 1])).toBeLessThan(maxStep)
+    }
+  })
+
+  iS17('同一レートでは素通し(既存挙動維持)', () => {
+    const ring = new RingS17(64, 0, 24_000, 24_000)
+    ring.push(Float32Array.from([1, 2, 3]))
+    eS17(Array.from(ring.pull(3))).toEqual([1, 2, 3])
+  })
+})
+
+dS17('S8-17: 途切れ境界のデクリック(フェード)', () => {
+  // capacity 1000, preroll 2, 同一レート, rePreroll 2, rebufferAfter 50, ramp 4
+  const make = (): RingS17 =>
+    new RingS17(1000, 2, 24_000, 24_000, 2, 50, Number.POSITIVE_INFINITY, 2, Number.POSITIVE_INFINITY, 4)
+
+  iS17('枯渇がフレーム内で始まるとき、末尾をランプダウンして無音へ入る', () => {
+    const ring = make()
+    ring.push(new Float32Array(8).fill(0.5))
+    eS17(Array.from(ring.pull(6))).toEqual([0.5, 0.5, 0.5, 0.5, 0.5, 0.5])
+    // 残2サンプルで4要求→ギャップ開始。R=min(2,4)=2: scale=(R-1-k)/R
+    eS17(Array.from(ring.pull(4))).toEqual([0.25, 0, 0, 0])
+  })
+
+  iS17('ギャップ復帰時は先頭をランプアップし、アンダーラン計数は維持する', () => {
+    const ring = make()
+    ring.push(new Float32Array(8).fill(0.5))
+    ring.pull(6)
+    ring.pull(4) // ギャップ
+    ring.push(new Float32Array(6).fill(0.5))
+    const resumed = Array.from(ring.pull(6))
+    // R=4: scale=(k+1)/4
+    eS17(resumed).toEqual([0.125, 0.25, 0.375, 0.5, 0.5, 0.5])
+    eS17(ring.underruns).toBe(1)
+  })
+
+  iS17('再プリロール復帰(rebuffer後)もランプアップする', () => {
+    const ring = make()
+    ring.push(new Float32Array(4).fill(0.5))
+    ring.pull(4)
+    ring.pull(60) // 50サンプル超の枯渇→rebuffer
+    eS17(ring.rebuffers).toBe(1)
+    ring.push(new Float32Array(6).fill(0.5))
+    const restarted = Array.from(ring.pull(6))
+    eS17(restarted).toEqual([0.125, 0.25, 0.375, 0.5, 0.5, 0.5])
+  })
+
+  iS17('ランプ0(既定)では従来どおり即断続(既存テストの前提維持)', () => {
+    const ring = new RingS17(1000, 2, 24_000, 24_000, 2, 50)
+    ring.push(new Float32Array(8).fill(0.5))
+    ring.pull(6)
+    eS17(Array.from(ring.pull(4))).toEqual([0.5, 0.5, 0, 0])
   })
 })
