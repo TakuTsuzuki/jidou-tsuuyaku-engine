@@ -248,7 +248,7 @@ EpiAgent `TranslationRouter` / `StreamingResampler` の音声送信経路を忠�
 | S19-3 | **時刻の統一**: 表示時刻をListen開始からの壁時計経過へ統一。相手whisperの音声クロックは各STTセッションの最初のイベント受信時に壁時計へアンカーして換算(表示順逆転の解消)。me側はS17-9の壁時計を継続 | `listenThread.test.ts`+実機 |
 | S19-4 | **書き込み一元化**: onSttEvent(final)とaddSpeakTranscriptはアービタの採否を経てのみstore/IPCへ書く。dropされた候補のpartialはTRANSCRIPT_REMOVEで消す。音声経路には触れない | `listenThread.test.ts`+`test:e2e` |
 
-## S20. ローカル完結モード P1
+## S20. ローカル完結モード
 
 | ID | 仕様 | 検証 |
 |---|---|---|
@@ -257,6 +257,9 @@ EpiAgent `TranslationRouter` / `StreamingResampler` の音声送信経路を忠�
 | S20-3 | **llama-serverライフサイクル**: local実効時だけ起動する。`/health` 200の既存serverは再利用し、死んでいればconfigのbinary/model/port/ctx/parallel/threadsでspawnしてreadyを待つ。翻訳と議事録の並行処理は`--parallel`スロットで吸収する。cloud切替・`will-quit`でこのアプリがspawnしたserverを停止する | `npm run test:listen:local`+実機 |
 | S20-4 | **live通訳のlocal強制**: localモードの`resolveLiveEngine`はprefが`auto`/`realtime`でも常に`simul`を返して理由を1行ログ出力する。simulのStreamingTtsもlocal時はP1ローカル実装`SayStreamTts`を選ぶ | `localStack.test.ts`+`npm run test:listen:local` |
 | S20-5 | **TTS選択**: localモードの`createTts(mode)`は`SayTts`、simulは`SayStreamTts`を使う。sayStreamは共通の文分割純関数を使い、チャンクごとにWAVヘッダを除去した24kHz PCM16 monoを流す。P2でKokoro優先+sayフォールバックへ選択関数内で差し替え可能にする | `localStack.test.ts`(ja/en/zh・flush)+`npm run test:listen:local` |
+| S20-6 | **Kokoro合成・選択・縮退**: localモードの逐次/live TTSは、model・vocab・configで選択されたja/en/zh全voiceが存在すれば`KokoroTts`を優先し、不足時は`SayTts`へ縮退する。KokoroはONNXセッション・vocab・G2Pを初回合成時に遅延初期化して並行呼び出しを同一Promiseへ合流し、voiceのトークン長対応styleで推論する。出力は24kHz PCM16 mono WAV。初期化・合成失敗も警告1回でsayへ内部縮退し、`cancel()`後の推論結果は破棄する | `kokoroTts.test.ts`(tokenize・ONNXモック・縮退・cancel・逐次/live選択) |
+| S20-7 | **ja/zh/en G2P**: jaはkuromojiの読みとmisaki cutlet準拠のかな→IPA（数字・拗音・促音・長音・撥音文脈・句読点）、zhはpinyin-proとmisaki transcription準拠の声母/韻母IPA＋声調記号、enはphonemizer同梱espeak-ng WASM（`en-us`）とkokoro.js準拠の正規化・後処理を使う。アクセント、英単語混在、儿化・変調などの既知制約は設計書どおりとする | `kokoroG2p.test.ts`(ja/zh/en、非既定zhを含む) |
+| S20-8 | **TTSサンプル生成**: `npm run sample:kokoro`は自然文2文程度（数字を含み、jaは拗音・長音も含む）を使い、`data/tts-samples/`へKokoroのja×jf_alpha/jm_kumo、zh×zf_xiaoxiao/zm_yunjian、en×af_heartと、比較用sayのja×Kyoko、zh×Tingting、en×SamanthaのWAVを生成し、各合成所要msを表示する。実推論・試聴はPMが行う | PM実行・実機試聴 |
 
 ## 廃止機能
 

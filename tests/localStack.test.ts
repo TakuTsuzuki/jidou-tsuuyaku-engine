@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { selectLlmPlan } from '../src/main/pipeline/llm'
 import { resolveLiveEngine } from '../src/main/pipeline/simul'
 import { SayStreamTextBuffer } from '../src/main/pipeline/tts/sayStream'
-import { createStreamingTts } from '../src/main/pipeline/simul'
-import { createTts } from '../src/main/pipeline/tts'
 
 describe('S20-2 プロバイダ選択マトリクス', () => {
   it.each([
@@ -37,11 +35,6 @@ describe('S20-4 localモードのlive通訳', () => {
 })
 
 describe('S20-5 sayStreamの文分割', () => {
-  it('localモードは逐次・simulともsay実装を選ぶ', () => {
-    expect(createTts('local').name).toBe('say')
-    expect(createStreamingTts('auto', 'local').name).toBe('say-stream')
-  })
-
   it.each([
     ['ja', '短い', '断片です。'],
     ['en', 'Short', ' fragment.'],

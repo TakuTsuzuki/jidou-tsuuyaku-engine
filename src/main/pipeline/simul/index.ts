@@ -7,6 +7,7 @@ import type { SttProvider } from '../stt/SttProvider'
 import type { StreamingTtsProvider } from '../tts/StreamingTtsProvider'
 import { CartesiaStreamTts } from '../tts/cartesia'
 import { OpenAiStreamTts } from '../tts/openaiStream'
+import { createKokoroTts, kokoroModelReady } from '../tts/kokoro'
 import { SayStreamTts } from '../tts/sayStream'
 import { RealtimeLaneAdapter } from './RealtimeLaneAdapter'
 import { SimulSession } from './SimulSession'
@@ -47,7 +48,9 @@ export function createStreamingTts(
   pref: 'auto' | 'cartesia' | 'openai' = config.speak.simul.tts.provider,
   mode: ProcessingMode = 'cloud'
 ): StreamingTtsProvider {
-  if (mode === 'local') return new SayStreamTts()
+  if (mode === 'local') {
+    return kokoroModelReady() ? new SayStreamTts(createKokoroTts()) : new SayStreamTts()
+  }
   if (pref === 'cartesia' || (pref === 'auto' && process.env.CARTESIA_API_KEY)) {
     return new CartesiaStreamTts()
   }
@@ -84,7 +87,7 @@ export interface LiveInterpreterDeps {
   stt?: SttProvider
   /** テスト差替用。省略時はconfig.speak.simul.tts.providerで解決 */
   tts?: StreamingTtsProvider
-  /** S20: local時にsayStreamを選ぶ。 */
+  /** S20: local時にKokoro優先・say縮退のstreamを選ぶ。 */
   processingMode?: ProcessingMode
 }
 
