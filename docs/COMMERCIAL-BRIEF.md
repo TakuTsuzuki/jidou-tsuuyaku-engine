@@ -126,6 +126,20 @@ macOS 26ネイティブ・**完全ローカル処理**(SpeechAnalyzer)・マイ�
   Codex駆動、実装〜動作証明まで)。**Windows版は保留** — 必要な組織手続き・技術TODOは
   `../drivers/TODO-WINDOWS.md` に明文化済み(EV証明書は取得に数週間かかるため、
   Windows展開を決めた時点で最初に着手する項目)
+- **Mac一本化(2026-08-11 ユーザー決定。上のクロスプラットフォーム設計を上書き)**:
+  プロダクトラインナップは**Mac専用**で確定。個人=ソフト配布(macOS 26+推奨、14+対応)、
+  法人=**Mac miniプリインストール・アプライアンス販売**。Windows対応は要望が出た時点で
+  別途相談(TODO-WINDOWS.mdの保留を継続)。Rust製クロスプラットフォーム音声コアへの
+  書き直しも保留し、現行のSwiftヘルパー+TSパイプライン構成を製品構成とする。
+  決定理由: (1) Kanary解析(下記)によりmacOS 26純正API(SpeechAnalyzer/Translation)で
+  品質面の主要課題が解決できると判明し、Mac特化の技術的リターンが大きい
+  (2) 仮想マイク(NinjaMic)・タップ等のMac資産が完成域 (3) 法人はアプライアンス提供で
+  OS統制できるため対応OSマトリクスを持たなくてよい
+- **STT/翻訳エンジン方針(2026-08-11 Kanary.app解析による)**: 競合KanaryはmacOS 26の
+  純正SpeechAnalyzer/SpeechTranscriber(STT)+Translation.framework(翻訳)を使用
+  (独自モデル同梱なし、Speech/Translationをweakリンクし旧OSは縮退)。当社も同APIを
+  第一エンジンに採用し、whisper.cpp/Qwen3-4Bは旧OS・非対応ロケール向け縮退として保持
+  (SPECS S21系)。これによりローカル品質の主要ギャップを費用ゼロで解消する
 
 ## 5. 仕様書で必ず扱うべき構造論点
 
