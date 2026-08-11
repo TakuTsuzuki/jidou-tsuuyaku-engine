@@ -690,3 +690,15 @@ body {
   white-space: nowrap;
 }
 .send:disabled { opacity: 0.4; cursor: default; }
+
+/* S30-12: 描画エラー時の代替表示(パネル単位で切り離し、画面全体は生かす) */
+.panel-error {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 16px;
+  color: #d9a441;
+  font-size: 13px;
+  line-height: 1.6;
+}

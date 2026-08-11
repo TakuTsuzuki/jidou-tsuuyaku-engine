@@ -20,6 +20,7 @@ import {
   type UiLayout
 } from '@shared/cockpitLayout'
 import { TranscriptPane, type SegmentMenuPayload } from './components/TranscriptPane'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { MinutesPanel, minutesToMarkdown } from './components/MinutesPanel'
 import { SpeakBar } from './components/SpeakBar'
 import { HeaderBar } from './components/HeaderBar'
@@ -718,12 +719,14 @@ export function App(): React.JSX.Element {
                 </button>
               </div>
             )}
+            <ErrorBoundary label="発言ログ">
             <TranscriptPane
               segments={viewing ? viewing.segments : segments}
               meetingLang={meetingLang}
               myLang={myLang}
               onPaneMenu={(segment) => openPaneMenu('transcript', segment)}
             />
+            </ErrorBoundary>
             <SpeakBar
               speakState={speakState}
               draftEn={draftEn}
@@ -749,6 +752,9 @@ export function App(): React.JSX.Element {
                 }
               />
               <div className="right-slot" style={{ width: layout.rightWidth }}>
+                {/* S30-12: 議事録はLLMの自由出力を描画する唯一の場所。
+                    壊れた値が来ても画面全体を巻き添えにしない(通訳・字幕は動かし続ける) */}
+                <ErrorBoundary label="議事録">
                 <MinutesPanel
                   live={liveMinutes}
                   viewingMinutesMd={viewing ? viewing.minutesMd : null}
@@ -759,6 +765,7 @@ export function App(): React.JSX.Element {
                   onPaneMenu={() => openPaneMenu('minutes')}
                   onHide={() => applyLayout({ ...layout, rightVisible: false }, true)}
                 />
+                </ErrorBoundary>
               </div>
             </>
           )}
