@@ -1,6 +1,6 @@
 #!/bin/bash
 # 実機テスト前のクリーン起動。二重起動(S6-12)とポート8299占有を潰してから dev を上げる。
-# 使い方: bash scripts/dev-clean.sh [追加のenv...]   例: JIDO_VIRTUAL_MIC="BlackHole 16ch" bash scripts/dev-clean.sh
+# 使い方: bash scripts/dev-clean.sh [追加のenv...]   例: JIDO_VIRTUAL_MIC="NinjaMic 16ch" bash scripts/dev-clean.sh
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 

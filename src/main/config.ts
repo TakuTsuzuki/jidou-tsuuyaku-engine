@@ -57,6 +57,12 @@ export const config = {
     inactivityTimeoutMs: 30_000,
     /** S30-10: 呼び出し側未指定時の出力上限(暴走生成の防止) */
     defaultMaxTokens: 700,
+    /**
+     * S30-15: レーンのヘルパープロセスを畳むまでの無操作時間。
+     * レーン分離で常駐プロセスが増えるため、使っていないレーンは終了させる
+     * (議事録は5分に1回=S30-13なので、その間は畳まれている状態が正常)
+     */
+    idleShutdownMs: 90_000,
     temperature: 0.3
   },
   /** S27-9/S30-4: Apple AVSpeechSynthesizer TTS。導入済み最良声を使用(premium>enhanced>compact) */

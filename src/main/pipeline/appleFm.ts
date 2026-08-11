@@ -17,6 +17,18 @@ export interface AppleFmOptions {
   helperSrc: string
   helperBin: string
   label: string
+  /**
+   * S30-15: レーン名(live-minutes / minutes / distill …)。
+   * **レーンごとに別のllm-appleプロセス**を持たせ、重い生成が他レーンを待たせない
+   * (S30-9のレーン別プロセス原則をFMにも適用)。診断表示にも使う
+   */
+  lane?: string
+  /**
+   * S30-15: 無操作がこの時間続いたらレーンのプロセスを終了する。
+   * レーンを増やすと常駐プロセスも増えるため、使われていないレーンは畳んで
+   * 「会議中ずっとオンデバイスLLMが居座る」状態を作らない
+   */
+  idleShutdownMs: number
   /** オンデバイスFMのコンテキスト上限(約4Kトークン)対策。超過分は古い側から切る */
   maxPromptChars: number
   /**
@@ -145,6 +157,17 @@ export class AppleFmClient {
   private nextId = 1
   private readonly pending = new Map<number, Pending>()
   private rest = ''
+  private idleTimer: ReturnType<typeof setTimeout> | null = null
+
+  /** レーン名(診断・テスト用) */
+  get lane(): string {
+    return this.opts.lane ?? 'default'
+  }
+
+  /** テスト・診断用: レーンのヘルパープロセスが生きているか */
+  isRunning(): boolean {
+    return !!this.child && this.child.exitCode === null && this.child.signalCode === null
+  }
 
   readonly chat = {
     completions: {
@@ -159,7 +182,25 @@ export class AppleFmClient {
     return this as unknown as OpenAI
   }
 
+  /** 実行中の要求が無くなったらレーンのプロセスを畳む(S30-15) */
+  private armIdleShutdown(): void {
+    if (this.idleTimer) clearTimeout(this.idleTimer)
+    this.idleTimer = null
+    if (this.pending.size > 0 || !this.child) return
+    this.idleTimer = setTimeout(() => {
+      this.idleTimer = null
+      if (this.pending.size === 0) this.dispose()
+    }, this.opts.idleShutdownMs)
+    this.idleTimer.unref?.()
+  }
+
+  private cancelIdleShutdown(): void {
+    if (this.idleTimer) clearTimeout(this.idleTimer)
+    this.idleTimer = null
+  }
+
   private async ensureChild(): Promise<void> {
+    this.cancelIdleShutdown()
     if (this.child && this.child.exitCode === null && this.child.signalCode === null) {
       return this.readyPromise ?? undefined
     }
@@ -306,11 +347,35 @@ export class AppleFmClient {
         this.pending.delete(id)
         this.child?.stdin.write(JSON.stringify({ id, cancel: true }) + '\n')
       }
+      this.armIdleShutdown()
     }
   }
 
   dispose(): void {
+    this.cancelIdleShutdown()
     this.child?.kill()
     this.child = null
+    this.readyPromise = null
   }
+}
+
+/**
+ * S30-15: レーン別クライアントの登録簿。
+ * 同じレーンは使い回し、違うレーンは**必ず別プロセス**になることをここで保証する
+ * (呼び出し側が新しい用途を足すとき、既存レーンへ相乗りできないようにするのが目的)。
+ */
+const laneClients = new Map<string, AppleFmClient>()
+
+export function getAppleFmClient(lane: string, opts: AppleFmOptions): AppleFmClient {
+  const existing = laneClients.get(lane)
+  if (existing) return existing
+  const client = new AppleFmClient({ ...opts, lane })
+  laneClients.set(lane, client)
+  return client
+}
+
+/** アプリ終了・テスト用: 全レーンのプロセスを畳む */
+export function disposeAppleFmClients(): void {
+  for (const client of laneClients.values()) client.dispose()
+  laneClients.clear()
 }

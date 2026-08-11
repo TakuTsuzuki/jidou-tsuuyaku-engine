@@ -254,7 +254,7 @@ export function App(): React.JSX.Element {
     } catch {
       setInputs([])
       // S7-16: 起動直後は列挙probeが失敗しうる。devicechange頼みにせず自前で再試行しないと、
-      // マイク解決とBH16出力解決がセッション中ずっと壊れたままになる(実地: 起動→即開始)
+      // マイク解決と仮想マイク出力解決がセッション中ずっと壊れたままになる(実地: 起動→即開始)
       if (deviceRetry.current < 10) {
         deviceRetry.current += 1
         setTimeout(() => void refreshDevices(), 1000)
@@ -315,7 +315,7 @@ export function App(): React.JSX.Element {
   // 自分のマイク管理(S7-4改3/S17-3)。live音声通訳はnative VoiceAgentが直接取込し、
   // live中のme書き言葉はS-Tが担う。renderer取込はlive中も将来用途のため開くが本タスクでは消費しない。
   // translating/speaking中はgetUserMedia自体を閉じてAI音声へのダッキングを防ぐ。
-  // 通訳モード区間は既定入力がBH16へ一時切替されるため、常に実マイクへ固定する(S4-3)
+  // 通訳モード区間は既定入力が仮想マイクへ一時切替されるため、常に実マイクへ固定する(S4-3)
   const listening = !!status?.listening
   useEffect(() => {
     // S7-18: Listen停止で死亡判定をリセット(次セッションは既定解決からやり直す)
@@ -387,7 +387,7 @@ export function App(): React.JSX.Element {
           window.cockpit?.sendMicAudio(f)
           // S7-18: BT(HFP)マイクの会議アプリ占有等でデジタル無音が続くデバイスを検知し、
           // 警告して人に確認させるのではなく自動で別の実マイクへフェイルオーバーする。
-          // E2E上書き(V9: BH16ループバック)中は無効(再生前の無音は正当=誤判定してしまう)
+          // E2E上書き(V9: 仮想マイクループバック)中は無効(再生前の無音は正当=誤判定してしまう)
           const pcm = new Int16Array(f)
           if (
             !status?.e2eMicLabel &&
@@ -454,14 +454,14 @@ export function App(): React.JSX.Element {
     status?.e2eMicLabel
   ])
 
-  // S9-6拡張: JIDO_DEBUG時のみ、BH16入力(=相手が実際に聞く最終ミックス)を並行キャプチャして
+  // S9-6拡張: JIDO_DEBUG時のみ、仮想マイク入力(=相手が実際に聞く最終ミックス)を並行キャプチャして
   // mainへ送りWAV保存する。製品動作(debugAudioCapture未設定)では一切動かない
-  const debugBh16Capture = useRef<CaptureHandle | null>(null)
-  const debugBh16Generation = useRef(0)
+  const debugVmicCapture = useRef<CaptureHandle | null>(null)
+  const debugVmicGeneration = useRef(0)
   // S30-14: 再生先(playTtsのfindVirtualMic)と**同じ優先順**で解決する。
-  // 旧実装は列挙順の最初の仮想マイクを掴んでおり、再生はNinjaMic・録音はBlackHoleという
-  // 食い違いが起きて「相手が聞く音」の録音が無音のままになっていた
-  const debugBh16DeviceId = (() => {
+  // 旧実装は列挙順の最初の仮想マイクを掴んでおり、仮想マイクが2つ入った端末で
+  // 再生先と録音先が食い違い「相手が聞く音」の録音が無音のままになっていた
+  const debugVmicDeviceId = (() => {
     const candidates = inputs.filter((d) => d.isVirtualMic && d.deviceId !== 'default')
     const name = resolveVirtualMicName(
       candidates.map((d) => d.label),
@@ -471,35 +471,35 @@ export function App(): React.JSX.Element {
   })()
   useEffect(() => {
     const wanted = !!status?.debugAudioCapture
-    // S9-6拡張v3: 注入信号タップ(dbg-tx-ai)はBH16列挙に依存しないため先に切り替える
+    // S9-6拡張v3: 注入信号タップ(dbg-tx-ai)は仮想マイク列挙に依存しないため先に切り替える
     setDebugTxCapture(wanted)
-    if (!wanted || !debugBh16DeviceId) {
-      debugBh16Generation.current += 1
-      debugBh16Capture.current?.stop()
-      debugBh16Capture.current = null
+    if (!wanted || !debugVmicDeviceId) {
+      debugVmicGeneration.current += 1
+      debugVmicCapture.current?.stop()
+      debugVmicCapture.current = null
       return
     }
-    if (debugBh16Capture.current) return
+    if (debugVmicCapture.current) return
     // in-flight世代ガード: effect再実行(デバイス列挙更新)との競合で並行キャプチャが
     // 積み上がると、同一音声がフレーム単位でインターリーブ録音される(実地: 4本併走=4倍尺)
-    const generation = ++debugBh16Generation.current
-    void startCapture(debugBh16DeviceId, (f) => window.cockpit?.sendDebugBh16Audio?.(f), {
+    const generation = ++debugVmicGeneration.current
+    void startCapture(debugVmicDeviceId, (f) => window.cockpit?.sendDebugVmicAudio?.(f), {
       voiceProcessing: false // ループバックは無加工で観測する
     })
       .then((h) => {
-        if (generation !== debugBh16Generation.current || debugBh16Capture.current) h.stop()
-        else debugBh16Capture.current = h
+        if (generation !== debugVmicGeneration.current || debugVmicCapture.current) h.stop()
+        else debugVmicCapture.current = h
       })
-      .catch((err) => console.warn('[debug] BH16ミックス録音の開始に失敗:', err))
+      .catch((err) => console.warn('[debug] 仮想マイクミックス録音の開始に失敗:', err))
     return () => {
-      debugBh16Generation.current += 1
-      debugBh16Capture.current?.stop()
-      debugBh16Capture.current = null
+      debugVmicGeneration.current += 1
+      debugVmicCapture.current?.stop()
+      debugVmicCapture.current = null
     }
-  }, [status?.debugAudioCapture, debugBh16DeviceId])
+  }, [status?.debugAudioCapture, debugVmicDeviceId])
 
   // R19(v4)/S8-7撤廃: 同時通訳の送出は**AI訳のみ**(EpiAgent準拠)。
-  // 原声ミックス(boost+compressor+GainNode→BH16)はクリップ・混濁の根源として全廃した
+  // 原声ミックス(boost+compressor+GainNode→仮想マイク)はクリップ・混濁の根源として全廃した
 
   // R15: 会議音声はmainプロセスのシステム出力タップが取得するため、rendererの取込は不要
   const toggleListen = useCallback(async () => {

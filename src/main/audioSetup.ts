@@ -18,8 +18,9 @@ const run = promisify(execFile)
 const projectRoot = appRoot
 const HELPER = join(projectRoot, 'vendor/bin/audio-setup')
 const HELPER_SRC = join(projectRoot, 'scripts/audio-setup.swift')
-// TODO: NinjaMic.pkg化。移行中は同梱の BlackHole 16ch pkg をインストーラ導線に使用する。
-const DRIVER_PKG = join(projectRoot, 'vendor/drivers/BlackHole16ch.pkg')
+// S30-14: 仮想マイクは NinjaMic 16ch(pkg id: jp.epistra.ninjamic, install先=HALプラグイン)。
+// BlackHoleは候補・同梱ともに廃止済み(shared/virtualMic.ts のVIRTUAL_MIC_CANDIDATESが単一ソース)
+const DRIVER_PKG = join(projectRoot, 'vendor/drivers/NinjaMic.pkg')
 const stateFile = (): string => join(app.getPath('userData'), 'audio-state.json')
 
 /**
@@ -39,13 +40,13 @@ export async function audioStatus(): Promise<AudioStatus> {
   return JSON.parse(stdout) as AudioStatus
 }
 
-/** R11-2(v3): 仮想マイク(BH16)を誰かが読んでいるか(通訳モード中のみ意味を持つ) */
+/** R11-2(v3): 仮想マイクを誰かが読んでいるか(通訳モード中のみ意味を持つ) */
 export async function isVirtualMicInUse(): Promise<boolean> {
   try {
     const st = await audioStatus()
-    const bh16 = findVirtualMic(st)
-    if (!bh16) return false
-    const { stdout } = await run(HELPER, ['running', bh16.uid])
+    const vmic = findVirtualMic(st)
+    if (!vmic) return false
+    const { stdout } = await run(HELPER, ['running', vmic.uid])
     const result = JSON.parse(stdout) as { running?: unknown }
     return result.running === true
   } catch {
@@ -113,7 +114,7 @@ export interface InterpreterOnResult {
 }
 
 /**
- * S6-8: 通訳モード開始。既定入力→BH16(会議アプリへは無音になり、AI音声だけが届く)。
+ * S6-8: 通訳モード開始。既定入力→仮想マイク(会議アプリへは無音になり、AI音声だけが届く)。
  * 既定出力・音量には一切触れない(R15)。復元情報はクラッシュ対策でファイルにも保存
  */
 export async function interpreterOn(): Promise<InterpreterOnResult> {
@@ -170,6 +171,5 @@ function readState(): (InterpreterState & { realMicName?: string | null }) | nul
 }
 
 function summarize(st: AudioStatus): SetupSummary {
-  // bh16は仮想マイクを表す歴史的名称。互換性のためSetupSummaryのキーは維持する。
-  return { bh16: !!findVirtualMic(st) }
+  return { vmic: !!findVirtualMic(st) }
 }

@@ -19,20 +19,20 @@
 │       └→ system output tap → remote whisper → 文字翻訳 → ログ/議事録 │
 ├ S-V: Speak音声エージェント(同時通訳音声の一本道) ──────────────────────┤
 │ 実マイク → audio-feed(native raw/24k/480 samples)                     │
-│             → translations WS → 翻訳AI音声 → BH16 → 会議アプリ      │
+│             → translations WS → 翻訳AI音声 → 仮想マイク → 会議アプリ      │
 ├ S-T: Speak書き言葉エージェント ────────────────────────────────────────┤
 │ S-Vのinput/output transcript deltaを購読(音声経路へは介入しない)      │
 │       → me partial即時表示 → source+実送出訳を確定 → ログ/議事録     │
 └ live外のme: renderer取込 → me whisper → ログ/議事録 ─────────────────┘
 ```
 
-通常時は会議アプリが実マイクの生声を直接読む。通訳区間だけ既定入力をBH16へ一時切替し、
+通常時は会議アプリが実マイクの生声を直接読む。通訳区間だけ既定入力を仮想マイクへ一時切替し、
 会議に届けるのはAI訳音声のみ。既定出力と音量は一切変更しない。
 
 アプリ本体は Electron(TypeScript/React)。プロセス構成:
 
 - **main プロセス**: パイプライン実行(STT/翻訳/TTS/議事録のWS・API接続)、APIキー管理、グローバルホットキー、ウィンドウ管理
-- **renderer**: コクピットUI(常時最前面・画面外配置可能なウィンドウ)、live外のme/逐次用オーディオキャプチャ(`getUserMedia` + AudioWorklet → PCM16をmainへIPC転送)、AI訳のBH16再生
+- **renderer**: コクピットUI(常時最前面・画面外配置可能なウィンドウ)、live外のme/逐次用オーディオキャプチャ(`getUserMedia` + AudioWorklet → PCM16をmainへIPC転送)、AI訳の仮想マイク再生
 
 > Listen(me)と逐次通訳の取込はrenderer、同時通訳S-VはCoreAudio native取込で完全分離する。
 
@@ -86,11 +86,11 @@
 
 v5: 普段の発言は**会議アプリが実マイクを直接使う**(生声経路にアプリを挟まない)。通訳は2方式(R19 v3):
 
-- **逐次通訳(Fnダブルタップ)**: 開始で**既定入力がBH16へ一時切替**され(S6-8)、生声は相手に届かない。
+- **逐次通訳(Fnダブルタップ)**: 開始で**既定入力が仮想マイクへ一時切替**され(S6-8)、生声は相手に届かない。
   話している間は翻訳音声をmainでバッファし(S8-9)、**確定タップ後にAI音声だけをまとめて送出**する
   (R7 v2: 「話し終える→その後AI音声」。生声・訳のオーバーラップ禁止)。送出完了で実マイクへ即復元
 - **同時通訳(ヘッダー🌐トグル, Listen中のみ)**: `live`フェーズの常時セッション(S8-10)。
-  S-Vが実マイクをCoreAudioでnative取込し、Realtime/simulの翻訳AI音声だけをBH16へ送出する。
+  S-Vが実マイクをCoreAudioでnative取込し、Realtime/simulの翻訳AI音声だけを仮想マイクへ送出する。
   原声ミックスは行わない(R19v4)。S-Tがセッションtranscriptを購読してmeログを作り、
   live中のme-whisperは停止する。PTT操作は無効。WSエラーは自動再接続、タイムアウトなし
 
@@ -106,7 +106,7 @@ v5: 普段の発言は**会議アプリが実マイクを直接使う**(生声�
    └→ 英語ドラフト表示 ─┬→ [Enter] そのまま送出
                         ├→ [E] インライン編集して送出
                         └→ [Esc] 破棄
-送出 ─→ TTS streaming(first audio ~40–100ms)─→ BlackHole 16ch(=会議のマイク)
+送出 ─→ TTS streaming(first audio ~40–100ms)─→ 仮想マイク NinjaMic 16ch(=会議のマイク)
 ```
 
 ### 設計判断
@@ -121,7 +121,7 @@ v5: 普段の発言は**会議アプリが実マイクを直接使う**(生声�
 
 **リアルタイムレーン(OpenAIキー設定時の既定。逐次・同時とも)**: 実マイク16kHz PCM16→24kHzリサンプル→
 `gpt-realtime-translate`(WS `/v1/realtime/translations`)→翻訳音声24kHz→rendererの
-AudioWorkletリングバッファ(プリロール1500ms/フレーズ間1200ms・BH16ネイティブレートへ内部リサンプル)→BlackHole 16ch。
+AudioWorkletリングバッファ(プリロール1500ms/フレーズ間1200ms・仮想マイクネイティブレートへ内部リサンプル)→仮想マイク NinjaMic 16ch。
 入力言語自動判定。逐次では受信音声を確定タップまでmainでバッファ(S8-9)、同時では即時再生(S8-10)。
 input/output transcriptを「me」セグメントとしてログ・議事録・スタイル学習へ記録。
 終了タップ後は無音フレームを送ってサーバVADの確定を促し、残出力をドレインしてからidleへ。
@@ -262,7 +262,7 @@ Translator / Rewriter / LiveMinutesGenerator / MinutesGenerator はこのスト�
 
 | リスク | 対策 |
 |---|---|
-| BlackHoleの設定が煩雑 | READMEに手順明記。起動時にデバイス検出して設定ガイドを表示 |
+| 仮想マイクの設定が煩雑 | READMEに手順明記。起動時にデバイス検出して設定ガイドを表示 |
 | STTのend-of-turn誤検出 | Flux/AssemblyAIのturn検出+無音閾値をconfig化 |
 | LLM訳のhallucination | 原文(EN)を常に併記し、訳は補助という位置づけをUIで明示 |
 | APIダウン | プロバイダ差し替え可能な構造+フォールバック順序をconfig化 |
@@ -326,11 +326,11 @@ Markdownを生成して保存する。**特定アプリへの依存は既定で�
 - **タップ方式(S6-9)**: 会議音声は Core Audio プロセスタップ(scripts/audio-tap.swift,
   自プロセス除外・16kHz mono PCM16)で「実際に鳴っているシステム出力」から取得。
   既定出力・音量には一切触れない。初回のみmacOSの「システムオーディオ録音」許可が要る
-- **通訳モード区間の入力切替(S6-8)**: 録音開始で既定入力→BH16(会議アプリへは無音)、
+- **通訳モード区間の入力切替(S6-8)**: 録音開始で既定入力→仮想マイク(会議アプリへは無音)、
   idle復帰・barge-in・ウォッチドッグ・終了時に必ず実マイクへ復元(speak.ts setState契機)。
   会議アプリ側は「システムと同一」設定ならゼロコンフィグで追従する
 - **マイク解決(S7-7)**: アプリ自身のマイクキャプチャは常に具体的な実マイクIDへ固定
-  ('default'追従だと通訳切替の瞬間にBH16を拾ってしまう)
+  ('default'追従だと通訳切替の瞬間に仮想マイクを拾ってしまう)
 - 判断ロジックは `src/main/audioPlan.ts`(純関数)+ `tests/audioPlan.test.ts`。
   実行は `scripts/audio-setup.swift` + `src/main/audioSetup.ts`
 
@@ -340,6 +340,7 @@ Markdownを生成して保存する。**特定アプリへの依存は既定で�
 **[docs/PRINCIPLES.md](PRINCIPLES.md) が唯一のオーナー**になった(2026-08-11 のドキュメント再設計)。
 ここには残さない。対応は次のとおり:
 
+<<<<<<< HEAD
 | 旧§12aの原則 | 現在の所在 |
 |---|---|
 | 1. 単一チョークポイント(`gateSttEvent`) | [CORE-2](PRINCIPLES.md#core-2) |
@@ -348,6 +349,24 @@ Markdownを生成して保存する。**特定アプリへの依存は既定で�
 | 4. 流量保存の自己監視 | [CORE-2](PRINCIPLES.md#core-2) / S14 |
 | 5. キャプチャ層は神聖 | [CORE-2](PRINCIPLES.md#core-2) |
 | (新設)レーンは互いをブロックしない | [CORE-1](PRINCIPLES.md#core-1) |
+=======
+1. **単一チョークポイント原則(S1-8 v2)**: 「何を表示・翻訳・記録してよいか」の判定は
+   純関数 `gateSttEvent` の1箇所に集約し、partial・finalの**全経路**が必ず通る。
+   破棄には後始末(孤児partialの`TRANSCRIPT_REMOVE`)が伴う。判定ロジックを呼び出し側に
+   書き足すことを禁止する(再発様式: final だけ塞いで partial が漏れた)
+2. **設定は使用時参照+キャッシュ元は無効化フック必須(S11-1〜3)**: 言語などのライブ設定は
+   使用時に単一ソース(`listen.getLangs()`)を読む。外部セッション等でキャッシュが避けられない
+   場合は、変更適用関数(`LISTEN_SET_LANGS`ハンドラ)に無効化フックを**登録制**で追加する
+   (再発様式: セッション生成時の言語コピーが取り残された)
+3. **音声を減衰・遮断し得る部品はフェイルオープン(S8-11 v2)**: SilenceGate等、送出音声を
+   堰き止め得る機構は「適応閾値+一定時間無転送で自動バイパス+警告」を必須仕様とする。
+   出力先は仮想マイクのみ(スピーカーへのフォールバック禁止=S8-4改3)、経路の解体は再生完了後
+   (S8-5 v2)(再発様式: 固定閾値の誤分類で全フレーム破棄=完全無音)
+4. **流量保存の自己監視(S14)**: パイプライン各ホップ(mic→gate→RT送信→RT受信→
+   renderer再生→仮想マイク)のフレーム/バイトカウンタを計測し、上流が流れているのに下流が
+   一定時間ゼロの区間を検出したら、状態メッセージで即時可視化+可能な自動復旧を行う。
+   「無音のまま誰も気づかない」状態を構造的に不可能にする
+>>>>>>> master
 
 ## 12b. Audio Engine v4(2026-08-07 全面再設計)
 
@@ -361,8 +380,8 @@ W1〜W4は実装完了。**詳細設計は [archive/DESIGN-AUDIO-ENGINE-V4.md](a
   単一プロセスの/inference mutex直列化が「相手final十数秒遅延」の主因だった
 - **推論はInferenceScheduler**(S1-10): final絶対保証FIFO+partial畳み込み+末尾10s窓。
   VADは適応閾値+ヒステリシス+400msプリロール(S1-11。固定閾値500は上限へ降格)
-- **BH16ルートはAudioRouteManager**(S6-8v4): desired-state直列キューでexit→enterを合流。
-  既定入力のBH16固着レースを構造的に排除。起動時クラッシュ復帰(S6-11)
+- **仮想マイクルートはAudioRouteManager**(S6-8v4): desired-state直列キューでexit→enterを合流。
+  既定入力の仮想マイク固着レースを構造的に排除。起動時クラッシュ復帰(S6-11)
 - **再生位置が第一級**(S15): workletがplayedSamples/activityを報告し、
   文ハイライト(R22-3)とサイドチェーンダッキング(R22-2)を実再生ベースで駆動
 - **liveエンジンはinterface越し**(S16): gpt-realtime-translate(既定)と自前SimulEngine
@@ -371,8 +390,9 @@ W1〜W4は実装完了。**詳細設計は [archive/DESIGN-AUDIO-ENGINE-V4.md](a
 
 ## 12c. 仮想マイクドライバ戦略(2026-08-10 決定)
 
-**決定: 自前ドライバ NinjaMic(`../drivers/`, Rust製HAL AudioServerPlugIn)を製品の主経路とし、
-BlackHole は「ユーザー自身がインストールする非常口」に格下げする。**
+**決定: 自前ドライバ NinjaMic(`../drivers/`, Rust製HAL AudioServerPlugIn)を製品の**唯一**の
+経路とする。BlackHole は「ユーザー自身がインストールする非常口」へ格下げした(2026-08-10)後、
+S30-14(2026-08-11)で候補リスト・同梱pkg・開発機のいずれからも撤去済み。**
 
 背景と根拠:
 
@@ -389,20 +409,23 @@ BlackHole は「ユーザー自身がインストールする非常口」に格�
   外部crate依存ゼロ・UI/常駐なし・検証ハーネス付きで「機能凍結+年1回検証」で回せる規模。
   年次コストは macOS ベータ(6月〜)で既存E2E(V3/V8)+`../drivers/docs/VERIFICATION.md` を
   回す数日程度を見込む
-- **候補リストが有事のヘッジ**: `VIRTUAL_MIC_CANDIDATES = ['NinjaMic 16ch', 'BlackHole 16ch']`
-  (src/shared/virtualMic.ts)により、OSアップデート等で NinjaMic が壊れた場合は
-  「BlackHole を本家から自分でインストールしてもらう」案内だけでアプリ無修正のまま
-  フォールバック稼働できる(ユーザー自身のインストールなら当方の頒布に当たらない)。
-  この避難経路はサポート文書に明記しておく
+- **有事のヘッジは環境変数へ移した(S30-14で変更)**: 候補リストは
+  `VIRTUAL_MIC_CANDIDATES = ['NinjaMic 16ch']`(src/shared/virtualMic.ts)の1件のみ。
+  仮想マイクが2つ入っている端末で「アプリは片方へ再生/会議アプリと診断はもう片方を参照」
+  という食い違いが起き、AI音声が相手に届かないのに原因が見えない事故が実発生したため、
+  暗黙のフォールバックは廃止した。OSアップデート等で NinjaMic が壊れた場合は
+  「別の仮想マイクを本家から自分でインストールし、`JIDO_VIRTUAL_MIC` でその名前を
+  明示指定してもらう」案内でアプリ無修正のまま稼働できる(ユーザー自身のインストール
+  なら当方の頒布に当たらない)。この避難経路はサポート文書に明記しておく
 - **残存リスク**: Apple が HAL plugin 方式自体を廃止する可能性(AudioDriverKit への移行強制)。
   現時点で兆候なし・業界全体が同方式のため、発生時も相対的不利にはならないと判断
 
 運用ルール:
 
-1. **配布ビルドには NinjaMic のみ同梱**。`vendor/drivers/BlackHole16ch.pkg` は開発・E2E用に
-   リポジトリへ残してよいが、製品の配布物(dmg/pkg・Mac miniプリインストール)へ含めない
-2. BlackHole を主経路へ戻す変更・pkg を配布物へ含める変更は、本節の再決定(ライセンス再評価)を
-   伴わない限り禁止
+1. **同梱するpkgは `vendor/drivers/NinjaMic.pkg` のみ**(自動セットアップ導線= `audioSetup.ts`
+   の `DRIVER_PKG`)。GPLドライバのpkgはリポジトリにも配布物にも置かない
+2. BlackHole 等のGPLドライバを主経路へ戻す変更・pkg を同梱する変更は、本節の再決定
+   (ライセンス再評価)を伴わない限り禁止
 3. NinjaMic の外部仕様変更は `../drivers/docs/` の仕様書・検証手順の更新を伴うこと
 
 ## 13. マイルストーン

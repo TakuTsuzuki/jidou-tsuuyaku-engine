@@ -23,20 +23,20 @@ describe('S6-8 planInterpreterOn: 通訳モード開始(既定入力→仮想マ
     })
   })
 
-  it('S30-14: BlackHole 16chしか無い端末では切り替えない(候補から除外済み)', () => {
+  it('S30-14: 候補外の仮想デバイスしか無い端末では切り替えない(候補から除外済み)', () => {
     const status = st({})
     status.devices = status.devices.map((device) =>
       device.uid === 'ninjamic'
-        ? { uid: 'bh16', name: 'BlackHole 16ch', inputs: 16, outputs: 16 }
+        ? { uid: 'vmic', name: 'Loopback Audio 16ch', inputs: 16, outputs: 16 }
         : device
     )
     // 仮想マイク未検出として扱う。曖昧な相手へ勝手に流すより「未検出」を出す方が安全
     expect(planInterpreterOn(status).ok).toBe(false)
   })
 
-  it('BlackHoleが同居していてもNinjaMic 16chを選ぶ', () => {
+  it('候補外の仮想デバイスが同居していてもNinjaMic 16chを選ぶ', () => {
     const status = st({})
-    status.devices.push({ uid: 'bh16', name: 'BlackHole 16ch', inputs: 16, outputs: 16 })
+    status.devices.push({ uid: 'vmic', name: 'Loopback Audio 16ch', inputs: 16, outputs: 16 })
     expect(planInterpreterOn(status)).toEqual({
       ok: true,
       setInput: 'ninjamic',
@@ -70,7 +70,7 @@ describe('S6-8/S7-14 planInterpreterOff: 復元(消えた復元先は実マイ�
       setInput: 'mic'
     })
   })
-  it('復元先が抜かれていても既定入力がBH16以外(ユーザーが手動変更済み)なら触らない', () => {
+  it('復元先が抜かれていても既定入力が仮想マイク以外(ユーザーが手動変更済み)なら触らない', () => {
     expect(planInterpreterOff({ prevInput: 'gone' }, st({ defaultInput: 'mic' }))).toEqual({
       setInput: null
     })

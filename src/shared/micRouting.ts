@@ -79,7 +79,7 @@ export function shouldForceResume(
  * R10: フェーズ別の強制復帰上限。正常系ではspeak.ts側のフェーズウォッチドッグが先に働くため、
  * ここはその保険として各フェーズの最大滞留時間(recording=120s)より長く待つ。
  * S17-8(v9): live中のme取込停止は設計上の常態(me記録=S-Tのtranscript購読)なので
- * 対象外。強制復帰させると既定入力=BH16のミックス(AI訳含む)をme-whisperが拾いログを汚染する
+ * 対象外。強制復帰させると既定入力=仮想マイクのミックス(AI訳含む)をme-whisperが拾いログを汚染する
  */
 export function forceResumeLimitMs(phase: SpeakPhase): number {
   if (phase === 'live') return Number.POSITIVE_INFINITY

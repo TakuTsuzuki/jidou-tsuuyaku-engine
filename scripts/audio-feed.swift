@@ -265,7 +265,7 @@ private func run() throws {
         "AudioUnitSetProperty(enable input)"
     )
     // 出力ストリームを持たないデバイス(内蔵マイク等)は出力IOを無効化しないと
-    // CurrentDevice設定が-10851で失敗する。出力持ち(BH16/ヘッドセット)は
+    // CurrentDevice設定が-10851で失敗する。出力持ち(仮想マイク/ヘッドセット)は
     // 無効化するとこの環境で入力コールバックが発火しない実測のため有効のままにする
     if outputStreamCount(device.id) == 0 {
         var zero: UInt32 = 0

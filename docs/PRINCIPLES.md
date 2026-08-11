@@ -42,8 +42,13 @@
 |---|---|---|---|
 | 1 | 相手chのSTT言語固定([AP-06](ANTIPATTERNS.md#ap-06)) | 自分chは `auto` のまま | 自分ch側の暴走リスクが残存 |
 | 2 | whisper のch別プロセス化([AP-03](ANTIPATTERNS.md#ap-03)) | Apple FM は単一プロセスのまま | [AP-01](ANTIPATTERNS.md#ap-01) 翻訳 0.6s→**19.4s** |
-| 3 | 逐次翻訳をFMから退避(S30-9) | 議事録・LiveMinutes のFM共有は残置 | 構造的保証が無いまま |
-| 4 | 議事録を5分に1回へ低頻度化(S30-13) | プロセス分離という構造対処はせず | 症状の緩和のみ |
+| 3 | 逐次翻訳をFMから退避(S30-9) | 議事録・LiveMinutes のFM共有は残置 | 構造的保証が無いまま → S30-15 で解消 |
+| 4 | 議事録を5分に1回へ低頻度化(S30-13) | プロセス分離という構造対処はせず | 症状の緩和のみ → S30-15 で解消 |
+
+3と4は 2026-08-11 に **S30-15 でクラス全体へ適用**された(`getLlm(lane)` を必須化し、
+FM を全レーンで分離)。**インスタンス修正がクラス修正へ昇格した最初の事例**。
+決め手は文書ではなく、**既定値を消して相乗りを型で不可能にしたこと**
+([AP-16](ANTIPATTERNS.md#ap-16))。
 
 **適用箇所**: すべての修正。特に「同じ性質」の判定に迷ったら、次を自問する。
 *この不具合の原因を一般化した文で言うと何か。その文が当てはまる箇所は他にどこか。*
@@ -100,28 +105,38 @@ ANTIPATTERNS.md の各エントリ。**「前提」欄が空のエントリを�
 | 字幕翻訳 | `translate-apple` lane=`listen` | OpenAI LLM | ✅ S30-3 / S30-9 |
 | 逐次通訳・翻訳 | `translate-apple` lane=`speak` | OpenAI Rewriter | ✅ S30-9 |
 | 逐次通訳・音声合成 | `tts-apple`(AVSpeech) | OpenAI TTS(キー無し→Apple) | ✅ 別ヘルパー |
-| 同時通訳 | **提供しない**(S30-6) | `gpt-realtime-translate` / SimulEngine | — |
-| 議事録(確定) | `llm-apple`(Apple FM) | OpenAI LLM | ⚠️ **未分離** |
-| LiveMinutes | `llm-apple`(Apple FM) | OpenAI LLM | ⚠️ **未分離** |
-| プロファイル蒸留 | `llm-apple`(Apple FM) | OpenAI LLM | ⚠️ **未分離** |
+| 同時通訳 | `llm-apple` lane=`live`(※localは同時通訳を提供しない) | `gpt-realtime-translate` / SimulEngine | ✅ S30-15 |
+| LiveMinutes | `llm-apple` lane=`live-minutes` | OpenAI LLM | ✅ S30-15 |
+| 議事録(確定) | `llm-apple` lane=`minutes` | OpenAI LLM | ✅ S30-15 |
+| プロファイル蒸留 | `llm-apple` lane=`distill` | OpenAI LLM | ✅ S30-15 |
 
-**⚠️ 未分離の現状(2026-08-11)**: `src/main/pipeline/llm.ts` の `fmClient` が
-モジュール単一インスタンスで、上記3レーンが `llm-apple` 1プロセスを共有している。
-S30-9 でリアルタイム系レーンは FM から離脱したため 19.4 秒級の事故は現在再現しないが、
-**構造的な保証が無い**。分離作業を Main スレッドへ依頼済み。
+**機構による強制(S30-15)**: `getLlm(lane)` は **lane が必須で既定値を持たない**
+(`src/main/pipeline/llm.ts`)。新しい消費者が無意識に他レーンへ相乗りすることを
+**型で不可能にしている**。レーン別プロセスは `getAppleFmClient(lane, opts)` の登録簿が持ち、
+生成は遅延なので使わないレーンは無コスト。無操作 `config.appleFm.idleShutdownMs`(既定90秒)で
+畳み、`will-quit` で全レーンを停止する。
+
+**残っている構造リスク**: ヘルパープロセスの `spawn()` は依然8ファイルに散在している
+(`appleFm` / `appleMt` / `appleTts` / `appleSpeech` / `serverPool` / `systemTap` /
+`embedClient` / `voiceAgent`)。lane 必須の**単一マネージャへ集約**すれば、
+新しいヘルパー種別が増えたときも同じ強制が働く。未着手。
 
 **破った事故**: [AP-01](ANTIPATTERNS.md#ap-01)(FM共有で翻訳19.4秒)/
-[AP-03](ANTIPATTERNS.md#ap-03)(whisper単一プロセスで相手の書き起こしが落ちる)
+[AP-03](ANTIPATTERNS.md#ap-03)(whisper単一プロセスで相手の書き起こしが落ちる)/
+[AP-16](ANTIPATTERNS.md#ap-16)(共有資源へのアクセスに既定値があった)
 
-**守っているテスト**: **現状なし**。`tests/appleMt.test.ts` は lane を検証していない。
-分離作業と同時に「異なる lane が異なるプロセスハンドルを持つ」テストを追加すること。
-このテストが無い限り、CORE-1 は文書上の約束にすぎない。
+**守っているテスト**: `tests/appleFm.test.ts` の「S30-15 レーン別クライアント」5本
+(レーンが違えば別インスタンス / 同一レーンは使い回し / 未使用レーンは非起動 /
+アイドル停止 / 停止後の再起動)。**このテストが CORE-1 の本体**であり、
+文書ではなくこれが再発を止める。
+`tests/appleMt.test.ts` は translate 側の lane を検証していない(残課題)。
 
 **前提**:
 - ローカルの推論は端末リソース(CPU/メモリ/ANE)を共有する。**プロセスを増やすほど端末が重くなる**
   ([AP-02](ANTIPATTERNS.md#ap-02) 議事録が会議中ずっと走って端末が重くなった件)。
-  したがってレーン分離は**アイドル時のプロセス停止とセットで設計する**
-- クラウドモードでは各リクエストが独立したHTTP/WSなので、この原則は主にローカルモードで効く
+  したがってレーン分離は**アイドル時のプロセス停止とセットで設計する**(S30-15はこれを満たす)
+- クラウドモードでは各リクエストが独立したHTTP/WSなので、この原則は主にローカルモードで効く。
+  cloud 側は単一の OpenAI クライアントのままでよい
 
 ---
 

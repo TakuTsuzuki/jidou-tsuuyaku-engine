@@ -2,7 +2,7 @@
  * 随伴デバッグアプリ(商品本体には診断機構を入れない方針。別プロセスで同時起動する)。
  *
  * やること:
- * - BH16入力(=会議アプリが受け取る最終信号)と実マイクを常時監視し、
+ * - 仮想マイク入力(=会議アプリが受け取る最終信号)と実マイクを常時監視し、
  *   発話中の「穴」(120ms〜2s)を検出してタイムライン表示
  * - 本体が JIDO_DEBUG=1 で起動していれば /state から実マイク名と流量カウンタ
  *   (underruns等)を取得し、穴の原因ホップを自動診断
@@ -125,7 +125,7 @@ async function main(): Promise<void> {
   ensureMonitorBuilt()
   out('=== 随伴デバッグアプリ: 発話中の「穴」をホップ別に自動診断します(Ctrl-Cで終了) ===')
   out(`ログ: ${logPath}`)
-  watch(virtualMic, 'BH16', true)
+  watch(virtualMic, 'VMIC', true)
 
   // 実マイク名: 引数 > 本体/state > 監視なし
   let micName: string | undefined = process.argv[2]
@@ -135,7 +135,7 @@ async function main(): Promise<void> {
       const s = (await res.json()) as AppState
       micName = s.status?.realMicLabel ?? s.status?.systemMicLabel ?? undefined
     } catch {
-      // 本体未起動でもBH16監視だけで動く
+      // 本体未起動でも仮想マイク監視だけで動く
     }
   }
   if (micName) {

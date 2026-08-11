@@ -129,7 +129,8 @@ export class ListenPipeline {
     // S20-15: 再検出中を即時可視化する(旧エンジン名を出し続けると
     // 「切替が反映されない」ように見える実地フィードバック対策)
     this.sendStatus({ llmEngine: undefined, llmLocal: undefined, message: '翻訳エンジンを切替中…' })
-    const llm = await getLlm(true)
+    // S30-15: レーンごとに別プロセス。字幕(cloud時のみLLM)と議事録は互いを待たせない
+    const llm = await getLlm('subtitle', true)
     if (generation !== this.providerRefreshGeneration) return
     this.llm = llm
     // S30-3: localモードの字幕翻訳はApple Translation一本(再試行内蔵)。LLMに依存しない
@@ -139,7 +140,9 @@ export class ListenPipeline {
         : llm
           ? new LlmTranslator(llm)
           : null
-    this.liveMinutes = llm ? new LiveMinutesGenerator(llm, this.store) : null
+    const minutesLlm = await getLlm('live-minutes', true)
+    if (generation !== this.providerRefreshGeneration) return
+    this.liveMinutes = minutesLlm ? new LiveMinutesGenerator(minutesLlm, this.store) : null
     // 初期化完了前に到着し翻訳を保留したセグメントを再スケジュール
     // (起動直後の最初の発言が無言で未翻訳のまま残る実バグの対策)
     if (this.translator && this.pendingTranslate.size > 0) {
@@ -877,7 +880,7 @@ export class ListenPipeline {
     this.refreshLiveMinutesNow()
     this.sendStatus({ message: '議事録を生成中…' })
     let minutes = ''
-    const llm = await getLlm()
+    const llm = await getLlm('minutes')
     if (llm) {
       try {
         minutes = await new MinutesGenerator(llm).generate(segs, this.store.brief, this.langs.myLang)
@@ -919,12 +922,15 @@ export class ListenPipeline {
       }
       const path = saveMinutesToFolder(dir, titleBase, body)
       this.sendStatus({ message: `議事録を保存しました → ${path}` })
-      // R13: 会議終了ごとに議事録からプロファイルを蒸留(非同期・失敗は無害)
+      // R13: 会議終了ごとに議事録からプロファイルを蒸留(非同期・失敗は無害)。
+      // S30-15: 蒸留は専用レーン(議事録生成と同じプロセスで直列化させない)
       if (llm) {
         void (async () => {
           try {
+            const distillLlm = await getLlm('distill')
+            if (!distillLlm) return
             const dir = app.getPath('userData')
-            saveProfile(dir, await distillProfile(llm, body, loadProfile(dir)))
+            saveProfile(dir, await distillProfile(distillLlm, body, loadProfile(dir)))
           } catch {
             // 蒸留失敗は次回の会議に持ち越すだけ
           }
@@ -991,7 +997,7 @@ export class ListenPipeline {
     this.sendStatus({ e2eMicLabel })
   }
 
-  /** S9-6拡張: BH16最終ミックスのデバッグ録音指示(JIDO_DEBUG=1時のみindex.tsが設定する) */
+  /** S9-6拡張: 仮想マイク最終ミックスのデバッグ録音指示(JIDO_DEBUG=1時のみindex.tsが設定する) */
   setDebugAudioCapture(on: boolean): void {
     this.sendStatus({ debugAudioCapture: on })
   }
@@ -1087,7 +1093,7 @@ export class ListenPipeline {
   ): Promise<void> {
     let minutes: string
     try {
-      const llm = await getLlm()
+      const llm = await getLlm('minutes')
       if (!llm) throw new Error('LLMが設定されていません')
       minutes = await new MinutesGenerator(llm).generate(segments, brief, myLang)
     } catch (err) {

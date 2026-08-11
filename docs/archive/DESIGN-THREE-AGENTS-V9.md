@@ -12,7 +12,7 @@
 │   → 発言ログ/議事録                                  [現行のまま]     │
 ├─────────────────────────────────────────────────────────┤
 │ S-V: Speak音声エージェント(同時翻訳の音声変換担当)                     │
-│   実マイク(ネイティブ48k raw) → 24k → translations WS → BH16再生      │
+│   実マイク(ネイティブ48k raw) → 24k → translations WS → 仮想マイク再生      │
 │   = EpiAgent TranslationRouterの忠実な移植。 [新設。旧機構は全削除]     │
 ├─────────────────────────────────────────────────────────┤
 │ S-T: Speak書き言葉エージェント(自分側の会話ログ担当)                    │
@@ -48,7 +48,7 @@ start(deviceName, targetLang):
   1. RealtimeTranslateSession生成(現行実装のまま: 言語のみupdate、480チャンク送信※)
   2. audio-feedをspawn → stdoutの480サンプルをそのままsendAudio24へ
      ※ヘルパーが既に480単位なので再チャンクは素通し
-  3. 受信audioデルタ → 既存のrenderer再生経路(SPEAK_AUDIO_CHUNK→BH16ワークレット)
+  3. 受信audioデルタ → 既存のrenderer再生経路(SPEAK_AUDIO_CHUNK→仮想マイクワークレット)
      [受信・再生側は現行維持。独立系として検証済みのため]
 stop(): ヘルパーkill + session.close()
 ```
@@ -96,11 +96,11 @@ EpiAgentとコード対コードで対応関係が1:1になる。Chromium音声�
 | W1 | audio-feed.swift+ビルド配線(単体: デバイス名→stdout 24k/480サンプル、gate単体試験) | 手元スモーク(RMS確認) |
 | W2 | voiceAgent.ts+live配線替え+旧機構削除(S8-17/フェーズ開閉/InputGate main側/renderer live流路) | unit+typecheck+V8書き換え+V3 |
 | W3 | transcriptAgent.ts+live中のme-whisper停止+逐次ログ一本化 | unit+V3(ログ検証追加) |
-| W4 | E2E更新: V12(S-Vネイティブ経路=audio-playでBH16→…ではなく実機スモーク手順)、V9は文字起こし系統専用として存続。SPECS/REQUIREMENTS/ARCHITECTURE同期 | 全E2E緑+実地 |
+| W4 | E2E更新: V12(S-Vネイティブ経路=audio-playで仮想マイク→…ではなく実機スモーク手順)、V9は文字起こし系統専用として存続。SPECS/REQUIREMENTS/ARCHITECTURE同期 | 全E2E緑+実地 |
 
 ## 6. 未決事項(ユーザー判断待ち)
 
 1. (解決済み 2026-08-08: S-Tはリアルタイム投機書き取り。デバウンスなし)
-2. E2EでのS-V検証: ネイティブ取込はデバイス実在が前提のため、BH16ループバックを
+2. E2EでのS-V検証: ネイティブ取込はデバイス実在が前提のため、仮想マイクループバックを
    audio-feedの入力デバイスに指定する方式(V12)で自動化する予定。可否
 3. 旧v8のInputGate/sendside系ユニットテストは経路移動に伴い改廃する

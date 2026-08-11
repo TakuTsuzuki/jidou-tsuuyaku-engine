@@ -31,7 +31,7 @@ export async function testVirtualMicLoopback(): Promise<LoopbackResult> {
     : undefined
   if (!sink || !source) return 'no-device'
 
-  // 受信側: BH16入力を原音でキャプチャしピークを測る
+  // 受信側: 仮想マイク入力を原音でキャプチャしピークを測る
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: {
       deviceId: { exact: source.deviceId },

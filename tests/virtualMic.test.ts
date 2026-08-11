@@ -6,12 +6,12 @@ import {
 } from '@shared/virtualMic'
 
 describe('S6: 仮想マイク候補の共通解決', () => {
-  it('S30-14: 候補はNinjaMicのみ(BlackHoleは候補から除外)', () => {
+  it('S30-14: 候補はNinjaMic 16chのみ(他の仮想デバイスは候補外)', () => {
     expect(VIRTUAL_MIC_CANDIDATES).toEqual(['NinjaMic 16ch'])
-    expect(resolveVirtualMicName(['BlackHole 16ch', 'NinjaMic 16ch'])).toBe('NinjaMic 16ch')
-    // 候補が1つなら、BlackHoleだけの端末では解決しない(曖昧さを機構的に消す)。
+    expect(resolveVirtualMicName(['Loopback Audio 16ch', 'NinjaMic 16ch'])).toBe('NinjaMic 16ch')
+    // 候補が1つなら、候補外デバイスだけの端末では解決しない(曖昧さを機構的に消す)。
     // 緊急時はJIDO_VIRTUAL_MICで明示上書きする
-    expect(resolveVirtualMicName(['BlackHole 16ch'])).toBe(null)
+    expect(resolveVirtualMicName(['Loopback Audio 16ch'])).toBe(null)
   })
 
   it('大文字小文字無視の部分一致で仮想マイクを検出する(Chromiumのラベル装飾対応)', () => {
@@ -19,14 +19,14 @@ describe('S6: 仮想マイク候補の共通解決', () => {
     // ことがある(実機Discordテストで無音の根本原因になった退行)。旧実装の
     // 部分一致セマンティクスを共通関数でも維持する。
     expect(isVirtualMicName('ninjamic 16CH')).toBe(true)
-    expect(isVirtualMicName('BLACKHOLE 16CH')).toBe(false) // S30-14: 候補外
+    expect(isVirtualMicName('LOOPBACK AUDIO 16CH')).toBe(false) // S30-14: 候補外
 
     expect(isVirtualMicName('Default - NinjaMic 16ch')).toBe(true)
     expect(isVirtualMicName('NinjaMic 16ch (Virtual)')).toBe(true)
     // 候補名を含む集約デバイスも「仮想マイク系」として扱う(マイク自動選択から
     // 除外する用途では、これを実マイク扱いするとエコーになるため包含が安全側)
     expect(isVirtualMicName('NinjaMic 16ch (Aggregate)')).toBe(true)
-    expect(isVirtualMicName('BlackHole 2ch')).toBe(false)
+    expect(isVirtualMicName('Loopback Audio 2ch')).toBe(false)
     expect(isVirtualMicName('MacBook Proのマイク')).toBe(false)
   })
 
@@ -38,9 +38,9 @@ describe('S6: 仮想マイク候補の共通解決', () => {
     expect(resolveVirtualMicName(['Default - NinjaMic 16ch', 'MacBook Pro Speakers'])).toBe(
       'Default - NinjaMic 16ch'
     )
-    // BlackHoleが混在していてもNinjaMic系だけを拾う(S30-14)
+    // 候補外の仮想デバイスが混在していてもNinjaMic系だけを拾う(S30-14)
     expect(
-      resolveVirtualMicName(['BlackHole 16ch', 'NinjaMic 16ch (Virtual)'])
+      resolveVirtualMicName(['Loopback Audio 16ch', 'NinjaMic 16ch (Virtual)'])
     ).toBe('NinjaMic 16ch (Virtual)')
     expect(resolveVirtualMicName(['MacBook Pro Speakers'])).toBe(null)
   })

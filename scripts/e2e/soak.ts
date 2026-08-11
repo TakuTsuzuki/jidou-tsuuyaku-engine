@@ -3,7 +3,7 @@
  *
  * - 会議ch: 録音をリアルタイムペースで /inject/meeting へ流し、パイプラインが
  *   健全なまま(状態応答・セグメント増加・phase=idle維持)であることを確認
- * - 自分ch: 同じ録音の抜粋を BH16 ループバック(V9経路)で流し、renderer実マイク経路でも
+ * - 自分ch: 同じ録音の抜粋を 仮想マイク ループバック(V9経路)で流し、renderer実マイク経路でも
  *   me セグメントが生成されることを確認(文言は未知のため件数のみ)
  *
  * usage: tsx scripts/e2e/soak.ts [maxFiles] [secondsPerFile]
@@ -104,7 +104,7 @@ async function main(): Promise<void> {
     })
   }
 
-  // --- 自分chソーク: 録音抜粋をBH16ループバック(V9経路)で流す ---
+  // --- 自分chソーク: 録音抜粋を仮想マイクループバック(V9経路)で流す ---
   const micFile = files[0]
   const excerpt = writeExcerptWav(micFile.pcm.subarray(0, 30 * 32000))
   const beforeMe = (await getState()).segments.filter((s) => s.speaker === 'me').length

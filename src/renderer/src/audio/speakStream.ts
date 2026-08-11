@@ -1,5 +1,5 @@
 /**
- * S8-4改2/S8-7: Realtime通訳音声(24kHz PCM16)をBH16のネイティブレートへ
+ * S8-4改2/S8-7: Realtime通訳音声(24kHz PCM16)を仮想マイクのネイティブレートへ
  * AudioWorklet内でリサンプルし、同時通訳時は実マイクの原声もミックスする。
  */
 
@@ -337,7 +337,7 @@ export function getWorkletPushedCount(): number {
 
 /**
  * S9-6拡張v3: JIDO_DEBUG時のみtrue(App.tsxがstatus.debugAudioCaptureで設定)。
- * ONの間、workletの出力タップ(=BH16へ注入したAI枝の実信号)をmainへ送りWAV保存する
+ * ONの間、workletの出力タップ(=仮想マイクへ注入したAI枝の実信号)をmainへ送りWAV保存する
  */
 let debugTxEnabled = false
 
@@ -368,7 +368,7 @@ function closePlayer(current: StreamPlayer): void {
 }
 
 async function createPlayer(): Promise<StreamPlayer> {
-  // sampleRateを指定せず、setSinkId先(BH16)のネイティブレートで開く。
+  // sampleRateを指定せず、setSinkId先(仮想マイク)のネイティブレートで開く。
   const context = new AudioContext({ latencyHint: 'interactive' })
   try {
     // S7-13: パッケージ版はfile://読み込みのため絶対パス不可(capture.ts同様)。ページ相対で解決する
@@ -382,7 +382,7 @@ async function createPlayer(): Promise<StreamPlayer> {
         await context.setSinkId(sink)
         routedToMeeting = true
       } catch {
-        // BH16が消えた等の競合時は既定出力で継続し、呼び出し側へ経路不成立を通知する。
+        // 仮想マイクが消えた等の競合時は既定出力で継続し、呼び出し側へ経路不成立を通知する。
       }
     }
     const outputRate = context.sampleRate
@@ -405,7 +405,7 @@ async function createPlayer(): Promise<StreamPlayer> {
     // R19(v4): 送出はAI訳のみ(EpiAgent準拠)。原声ミックス廃止に伴いゲインは1固定
     const aiGain = context.createGain()
     aiGain.gain.value = 1
-    // BH16へ経路確立できない場合もworkletは消費し続け、最終段だけを無音化する。
+    // 仮想マイクへ経路確立できない場合もworkletは消費し続け、最終段だけを無音化する。
     const muteGain = context.createGain()
     muteGain.gain.value = routedToMeeting ? 1 : 0
     const current: StreamPlayer = {
@@ -471,7 +471,7 @@ async function createPlayer(): Promise<StreamPlayer> {
     }
     node.connect(aiGain).connect(muteGain).connect(context.destination)
     if (!routedToMeeting) {
-      // S7-16: 起動直後はBH16のラベルが未解決なことがある。無音のまま固着させず、
+      // S7-16: 起動直後は仮想マイクのラベルが未解決なことがある。無音のまま固着させず、
       // プレイヤー存命中は解決を再試行して途中から経路を確立する(成功時にミュート解除)
       const retrySink = async (attempt: number): Promise<void> => {
         if (current.closed || current.routedToMeeting || attempt > 10) return
@@ -484,7 +484,7 @@ async function createPlayer(): Promise<StreamPlayer> {
             current.muteGain.gain.value = 1
             return
           } catch {
-            // BH16が本当に不在(ドライバ未導入)なら次の試行も失敗し、上限で打ち切る
+            // 仮想マイクが本当に不在(ドライバ未導入)なら次の試行も失敗し、上限で打ち切る
           }
         }
         setTimeout(() => void retrySink(attempt + 1), 1000)

@@ -12,9 +12,9 @@ const isNonPhysicalLabel = (label: string): boolean => /teams audio|default -/i.
 
 /**
  * @param micDeviceId ユーザー選択('default'=自動)
- * @param realMicLabel 通訳モード区間の実マイク名(main通知。既定入力がBH16へ一時切替中)
+ * @param realMicLabel 通訳モード区間の実マイク名(main通知。既定入力が仮想マイクへ一時切替中)
  * @returns getUserMediaへ渡す**具体的な**deviceId。実マイク不在時のみnull。
- * 'default'疑似IDは返さない: 通訳モード中の既定入力切替に追従してBH16(無音/AI音声)を
+ * 'default'疑似IDは返さない: 通訳モード中の既定入力切替に追従して仮想マイク(無音/AI音声)を
  * 拾ってしまうため、常に実マイクへ固定する
  */
 export function resolveMicDeviceId(

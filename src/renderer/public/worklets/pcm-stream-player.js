@@ -1,4 +1,4 @@
-/** S8-4改2: 24kHz Float32をBH16のネイティブレートへ変換して連続出力する。 */
+/** S8-4改2: 24kHz Float32を仮想マイクのネイティブレートへ変換して連続出力する。 */
 class PcmStreamPlayerProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super()
@@ -48,7 +48,7 @@ class PcmStreamPlayerProcessor extends AudioWorkletProcessor {
     this.activityHangover = Math.max(1, Math.trunc(config.activityHangoverSamples ?? sampleRate * 0.15))
     this.activityOn = false
     this.inactiveRun = 0
-    // S9-6拡張v3: 出力タップ(JIDO_DEBUG時のみ有効化)。「BH16へ注入したAI枝の実信号」を
+    // S9-6拡張v3: 出力タップ(JIDO_DEBUG時のみ有効化)。「仮想マイクへ注入したAI枝の実信号」を
     // 枯渇無音も含む時間軸どおりにmainへ届けるための蓄積バッファ
     this.tapEnabled = false
     this.tapBuf = new Float32Array(Math.max(1, Math.trunc(sampleRate / 10)))

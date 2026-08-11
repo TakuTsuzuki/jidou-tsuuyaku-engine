@@ -1,6 +1,6 @@
 /**
  * S14-4: 送出信号のギャップ検出と原因の自動診断(純ロジック)。
- * BH16入力(=会議アプリが受け取る最終信号)のRMS時系列から「発話中の穴」を検出し、
+ * 仮想マイク入力(=会議アプリが受け取る最終信号)のRMS時系列から「発話中の穴」を検出し、
  * 実マイク入力のギャップ・再生バッファのアンダーランと突き合わせてホップを特定する。
  */
 
@@ -68,10 +68,10 @@ export class GapDetector {
 export type GapCause = 'mic-input' | 'network-jitter' | 'renderer-path'
 
 /**
- * BH16側で穴を検出した瞬間の状況から原因ホップを特定する。
+ * 仮想マイク側で穴を検出した瞬間の状況から原因ホップを特定する。
  * - 直近に実マイク入力にも穴 → Bluetoothマイク/OS入力段
  * - マイクは連続だが再生アンダーランが増えた → 翻訳ストリームの受信ジッタ
- * - どちらでもない → rendererのミックス/BH16書き込み段
+ * - どちらでもない → rendererのミックス/仮想マイク書き込み段
  */
 export function diagnoseOutputGap(micGapRecently: boolean, underrunsIncreased: boolean): GapCause {
   if (micGapRecently) return 'mic-input'
@@ -82,5 +82,5 @@ export function diagnoseOutputGap(micGapRecently: boolean, underrunsIncreased: b
 export const GAP_CAUSE_LABEL: Record<GapCause, string> = {
   'mic-input': 'マイク入力由来(Bluetooth/OS入力段。有線マイクで検証を推奨)',
   'network-jitter': '翻訳ストリームの受信ジッタ由来(再生バッファ調整で対処)',
-  'renderer-path': '再生経路(ミックス/BH16書き込み)由来'
+  'renderer-path': '再生経路(ミックス/仮想マイク書き込み)由来'
 }

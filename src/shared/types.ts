@@ -134,9 +134,10 @@ export interface LiveMinutes {
   openQuestions: string[]
 }
 
-/** 自動セットアップ(S6 v3)の結果サマリ。必要な仮想デバイスはBH16(AI音声注入口)のみ */
+/** 自動セットアップ(S6 v3)の結果サマリ。必要な仮想デバイスはAI音声注入口の仮想マイクのみ */
 export interface SetupSummary {
-  bh16: boolean
+  /** 仮想マイク(S30-14: NinjaMic 16ch)が存在するか */
+  vmic: boolean
   error?: string
 }
 
@@ -160,14 +161,14 @@ export interface AppStatus {
    * この実測値だけで出す。未検出はundefined
    */
   llmLocal?: boolean
-  /** 通訳モード区間の実マイク名(S4-3のマイク解決に使用。既定入力がBH16へ一時切替中)。通常はnull */
+  /** 通訳モード区間の実マイク名(S4-3のマイク解決に使用。既定入力が仮想マイクへ一時切替中)。通常はnull */
   realMicLabel?: string | null
   /** システム既定入力のデバイス名(S7-7: アプリのマイクはこれと同一機へ自動追従) */
   systemMicLabel?: string | null
   /** V9: E2E専用のマイク上書きラベル(JIDO_E2E=1時のみmainが設定。製品動作では常にundefined) */
   e2eMicLabel?: string | null
   /**
-   * S9-6拡張: JIDO_DEBUG=1時のみtrue。rendererがBH16入力を並行キャプチャして
+   * S9-6拡張: JIDO_DEBUG=1時のみtrue。rendererが仮想マイク入力を並行キャプチャして
    * 「相手が実際に聞く最終ミックス」をmainへ送りWAV保存する(製品動作では常にundefined)
    */
   debugAudioCapture?: boolean

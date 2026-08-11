@@ -34,6 +34,7 @@ import { applyGainInt16, downsample48to16, downsample48to24, STT_LANE_GAIN, toAr
 import { ListenPipeline } from './listen'
 import { stopWhisperServer } from './pipeline/stt/localWhisper'
 import { setProcessingMode } from './pipeline/llm'
+import { disposeAppleFmClients } from './pipeline/appleFm'
 import { applyToEnv, loadSettings, saveSettings, toSafeSettings } from './settings'
 import { SpeakController } from './speak'
 
@@ -319,10 +320,10 @@ app.whenReady().then(() => {
     ) => showPaneMenu(cockpit, p)
   )
 
-  // S9-6拡張: JIDO_DEBUG=1のときだけ、実地デバッグ用に「マイク入力」「BH16送出AI音声」
-  // 「BH16最終ミックス(=相手が実際に聞く音)」をuserData/debug/へWAV保存する
+  // S9-6拡張: JIDO_DEBUG=1のときだけ、実地デバッグ用に「マイク入力」「仮想マイク送出AI音声」
+  // 「仮想マイク最終ミックス(=相手が実際に聞く音)」をuserData/debug/へWAV保存する
   let dbgMicRec: MeetingRecorder | null = null
-  let dbgBh16Rec: MeetingRecorder | null = null
+  let dbgVmicRec: MeetingRecorder | null = null
   let dbgTxRec: MeetingRecorder | null = null
   if (process.env.JIDO_DEBUG === '1') {
     const dbgDir = join(app.getPath('userData'), 'debug')
@@ -338,14 +339,14 @@ app.whenReady().then(() => {
       `dbg-speak-out-${stamp}`
     )
     speak.onDebugAudioOut = (buf) => dbgSpeakRec.push(Buffer.from(buf))
-    // 相手が実際に聞く音: rendererがBH16入力を並行キャプチャして送ってくる(16k PCM16)
-    dbgBh16Rec = new MeetingRecorder(
+    // 相手が実際に聞く音: rendererが仮想マイク入力を並行キャプチャして送ってくる(16k PCM16)
+    dbgVmicRec = new MeetingRecorder(
       dbgDir,
       { maxTotalBytes: 512 * 1024 * 1024, chunkMs: 10 * 60_000, sampleRate: 16_000 },
-      `dbg-bh16-${stamp}`
+      `dbg-vmic-${stamp}`
     )
-    // S9-6拡張v3: BH16へ注入した「AI音声枝のみ」の実信号(worklet出力タップ。
-    // リング枯渇の無音も時間軸どおり)。相手が聞いた音(bh16)の翻訳部分の分離真値
+    // S9-6拡張v3: 仮想マイクへ注入した「AI音声枝のみ」の実信号(worklet出力タップ。
+    // リング枯渇の無音も時間軸どおり)。相手が聞いた音(vmic)の翻訳部分の分離真値
     dbgTxRec = new MeetingRecorder(
       dbgDir,
       { maxTotalBytes: 512 * 1024 * 1024, chunkMs: 10 * 60_000, sampleRate: 16_000 },
@@ -361,11 +362,11 @@ app.whenReady().then(() => {
     listen.setDebugAudioCapture(true)
     console.log(
       `[debug] 録音先: ${dbgDir} (dbg-mic-${stamp}.wav / dbg-speak-out-${stamp}.wav / ` +
-        `dbg-tx-ai-${stamp}.wav=注入AI枝 / dbg-bh16-${stamp}.wav=相手が聞く最終ミックス / dbg-texts-${stamp}.jsonl)`
+        `dbg-tx-ai-${stamp}.wav=注入AI枝 / dbg-vmic-${stamp}.wav=相手が聞く最終ミックス / dbg-texts-${stamp}.jsonl)`
     )
   }
-  ipcMain.on(IPC.R2M.AUDIO_DEBUG_BH16_FRAME, (_e, frame: ArrayBuffer) => {
-    dbgBh16Rec?.push(Buffer.from(frame))
+  ipcMain.on(IPC.R2M.AUDIO_DEBUG_VMIC_FRAME, (_e, frame: ArrayBuffer) => {
+    dbgVmicRec?.push(Buffer.from(frame))
   })
   ipcMain.on(IPC.R2M.AUDIO_DEBUG_TX_FRAME, (_e, frame: ArrayBuffer) => {
     dbgTxRec?.push(Buffer.from(frame))
@@ -493,6 +494,8 @@ app.on('will-quit', (e) => {
   tap?.stop()
   void recorder?.stop()
   stopWhisperServer()
+  // S30-15: レーン別に常駐しているllm-appleプロセスを畳む
+  disposeAppleFmClients()
   speak?.stopLive()
   // 通訳モード中に終了しても既定入力を実マイクへ必ず復元する(S6-8 v4: ルートマネージャ経由)
   e.preventDefault()
