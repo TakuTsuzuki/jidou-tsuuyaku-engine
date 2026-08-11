@@ -1,7 +1,5 @@
 import { useEffect, useState } from 'react'
 import type {
-  LocalModelsProgress,
-  LocalModelsStatus,
   ProcessingMode,
   PttKey,
   SafeSettings,
@@ -9,8 +7,6 @@ import type {
 } from '@shared/types'
 import { PTT_KEY_LABEL } from '@shared/types'
 import { formatGlossary, parseGlossary } from '@shared/brief'
-import { IPC } from '@shared/ipc'
-import { deriveLocalModelsProgress } from '@shared/localModels'
 
 const PTT_KEYS: PttKey[] = ['fn', 'rcmd', 'ropt', 'rctrl', 'none']
 
@@ -29,6 +25,7 @@ export interface DeviceStatusInfo {
  * 節構成: アカウント(枠) / APIキー / 通訳操作 / 会議ブリーフ / 音声デバイス / 保存。
  * APIキーの実値はmainから受け取らない(SafeSettings)。入力欄は「新しい値を入れた時だけ」
  * 差分パッチに含めて送る(空のまま保存=変更なし)。
+ * S30-5: ローカルモードは全部Apple純正(追加ダウンロード不要)のためモデルDL UIは無い。
  */
 export function SettingsModal({
   deviceInfo,
@@ -50,13 +47,6 @@ export function SettingsModal({
   const [openaiKeyDraft, setOpenaiKeyDraft] = useState('')
   const [glossaryText, setGlossaryText] = useState('')
   const [saved, setSaved] = useState(false)
-  const [localModels, setLocalModels] = useState<LocalModelsStatus | null>(null)
-  const [modelFetchError, setModelFetchError] = useState<string | null>(null)
-
-  const refreshLocalModels = async (): Promise<void> => {
-    const status = await window.cockpit?.getLocalModelsStatus()
-    if (status) setLocalModels(status)
-  }
 
   useEffect(() => {
     void window.cockpit?.getSettings().then((loaded) => {
@@ -74,30 +64,6 @@ export function SettingsModal({
         )
       }
     })
-    void refreshLocalModels()
-    const off = window.cockpit?.on(IPC.M2R.LOCAL_MODELS_PROGRESS, (payload) => {
-      const progress = payload as LocalModelsProgress
-      setModelFetchError(progress.error ?? null)
-      setLocalModels((previous) =>
-        previous
-          ? {
-              ...previous,
-              fetching: !progress.error,
-              progress,
-              items: previous.items.map((item) =>
-                item.id === progress.itemId &&
-                !progress.error &&
-                progress.receivedBytes === progress.totalBytes
-                  ? { ...item, present: true }
-                  : item
-              )
-            }
-          : previous
-      )
-    })
-    return () => {
-      off?.()
-    }
   }, [focusSection])
 
   const set = <K extends keyof SettingsPatch>(k: K, v: SettingsPatch[K]): void => {
@@ -119,19 +85,6 @@ export function SettingsModal({
       setS(result)
       onSaved?.(result)
       setSaved(true)
-      if (processingMode === 'local') await refreshLocalModels()
-    }
-  }
-
-  const fetchModels = async (): Promise<void> => {
-    setModelFetchError(null)
-    setLocalModels((previous) => (previous ? { ...previous, fetching: true } : previous))
-    try {
-      const status = await window.cockpit?.fetchLocalModels()
-      if (status) setLocalModels(status)
-    } catch (error) {
-      setModelFetchError(error instanceof Error ? error.message : String(error))
-      await refreshLocalModels()
     }
   }
 
@@ -154,7 +107,6 @@ export function SettingsModal({
     deviceInfo.activeMicLabel &&
     deviceInfo.systemMicLabel &&
     deviceInfo.activeMicLabel === deviceInfo.systemMicLabel
-  const modelProgress = localModels ? deriveLocalModelsProgress(localModels) : null
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -199,50 +151,18 @@ export function SettingsModal({
             </label>
           </span>
         </div>
-        {s.processingMode === 'local' && !localModels && (
-          <p className="settings-note">モデル状態を確認中…</p>
-        )}
-        {s.processingMode === 'local' && localModels?.ready && (
+        {s.processingMode === 'local' && (
           <p className="settings-note local-model-ready">
-            ✓ 準備済み。精度・速度はハイクオリティ(クラウド)より一段落ちます。
+            ✓ すべてmacOS内蔵AI(Apple Intelligence)で処理。追加ダウンロードは不要です。
+            要件を満たさない場合はヘッダーに案内が表示されます
           </p>
-        )}
-        {s.processingMode === 'local' && localModels && !localModels.ready && (
-          <div className="local-model-fetch">
-            <p className="settings-note">
-              モデル未取得(約2.8GB)。下のボタンで取得してください
-            </p>
-            <button
-              className="secondary"
-              disabled={localModels.fetching}
-              onClick={() => void fetchModels()}
-            >
-              {localModels.fetching ? 'モデルを取得中…' : 'モデルを取得(約2.8GB)'}
-            </button>
-            {(localModels.fetching || localModels.progress) && modelProgress && (
-              <div className="local-model-progress">
-                <label>
-                  合計 {modelProgress.totalPercent}%
-                  <progress max="100" value={modelProgress.totalPercent} />
-                </label>
-                {modelProgress.items.map((item) => (
-                  <label key={item.id}>
-                    <span>{item.label}</span>
-                    <span>{item.percent}%</span>
-                    <progress max="100" value={item.percent} />
-                  </label>
-                ))}
-              </div>
-            )}
-            {modelFetchError && <p className="open-questions">⚠︎ {modelFetchError}</p>}
-          </div>
         )}
 
             <h4 id="settings-apiKey">APIキー</h4>
             <label className="settings-row">
               <span>
                 OpenAI
-                <small>リアルタイム通訳と高品質翻訳に使用。未設定ならローカルLLM(Ollama)へ自動フォールバック</small>
+                <small>リアルタイム通訳と高品質翻訳に使用。未設定なら端末内AIへ自動フォールバック</small>
               </span>
               <input
                 type="password"

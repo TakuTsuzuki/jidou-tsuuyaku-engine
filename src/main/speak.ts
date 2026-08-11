@@ -334,7 +334,7 @@ export class SpeakController {
       return
     }
     if (engine === 'simul' && !llm) {
-      this.onMessage?.('同時通訳にはLLMが必要です(⚙でOpenAIキーを設定するかOllamaを起動)')
+      this.onMessage?.('同時通訳にはLLMが必要です(⚙でOpenAIキーを設定するかApple Intelligenceを有効化)')
       return
     }
 

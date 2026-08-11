@@ -1,12 +1,10 @@
-// S27-9: local TTS試聴ベンチ — Apple AVSpeech vs Kokoro-82M vs say
-// 各言語×各エンジンの合成時間を計測し、試聴用WAVを /tmp/jido-tts-bench/ に保存する。
-// Apple声の品質はprobe結果を表示(enhanced未満は製品ルータでは不採用=参考出力)。
+// S27-9/S30-4: local TTS試聴ベンチ — Apple AVSpeech(導入済み最良声)
+// 各言語の合成時間を計測し、試聴用WAVを /tmp/jido-tts-bench/ に保存する。
+// 声の品質はprobe結果を表示(高品質化はOS設定からenhanced/premium声を追加)。
 // 実行: npx tsx scripts/experiments/tts-bench-apple.ts
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { AppleTts, probeAppleVoice } from '../../src/main/pipeline/tts/appleTts'
-import { createKokoroTts, kokoroModelReady } from '../../src/main/pipeline/tts/kokoro'
-import { SayTts } from '../../src/main/pipeline/tts/say'
 import type { TtsProvider } from '../../src/main/pipeline/tts/TtsProvider'
 import type { Lang } from '../../src/shared/types'
 import { config } from '../../src/main/config'
@@ -21,8 +19,6 @@ const PHRASES: Array<{ lang: Lang; text: string }> = [
 async function main(): Promise<void> {
   mkdirSync(OUT, { recursive: true })
   const engines: Array<[string, TtsProvider]> = [['apple', new AppleTts(config.appleTts)]]
-  if (kokoroModelReady()) engines.push(['kokoro', createKokoroTts()])
-  engines.push(['say', new SayTts()])
 
   for (const { lang } of PHRASES) {
     const voice = await probeAppleVoice(config.appleTts, lang)

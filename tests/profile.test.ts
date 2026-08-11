@@ -222,7 +222,7 @@ describe('R13/R14 distillProfile', () => {
     expect(request.messages[1].content).toContain('# Minutes')
   })
 
-  it('ローカルLLMでは/no_thinkを付け、response_formatを送らない', async () => {
+  it('ローカルLLM(Apple FM)ではresponse_formatを送らない', async () => {
     const create = vi.fn().mockResolvedValue({
       choices: [
         {
@@ -238,7 +238,6 @@ describe('R13/R14 distillProfile', () => {
       messages: Array<{ content: string }>
     }
     expect(request.response_format).toBeUndefined()
-    expect(request.messages[0].content).toContain('/no_think')
   })
 
   it('APIエラーまたは不正な応答ならprevをそのまま返す', async () => {

@@ -6,10 +6,11 @@ import type { Lang } from '@shared/types'
 import type { TranslateRequest, Translator } from './Translator'
 
 /**
- * S27-7: Apple Translation.framework(macOS 26+)によるオンデバイス字幕翻訳。
+ * S27-7/S30-3: Apple Translation.framework(macOS 26+)によるオンデバイス字幕翻訳。
  * 実体は scripts/translate-apple.swift(→vendor/bin/translate-apple)の常駐子プロセス。
- * 文脈・スタイル注入ができないため mode='subtitle' かつ sourceLang 既知の要求のみ担当し、
- * それ以外(speak整形・文脈依存)はLLM翻訳へ委譲する(AppleFirstTranslator)。
+ * localモードの字幕翻訳はこれ一本(LLM縮退は廃止)。失敗は同一要求をAppleで1回再試行し、
+ * それでも失敗ならエラーを上げる(listenが翻訳エラーとして表示)。
+ * sourceLang不明はヘルパー側のNLLanguageRecognizer(オンデバイス)で自動判定する。
  */
 
 export interface AppleMtOptions {
@@ -19,23 +20,6 @@ export interface AppleMtOptions {
   /** R23: 言語コード→Locale.Language識別子。言語追加はここだけで済ませる */
   languages: Record<string, string>
   requestTimeoutMs: number
-}
-
-/**
- * S27-8: ルーティング純関数。Apple担当は「字幕・source既知・両言語対応・ペア導入済み」のみ。
- * 文脈(用語集・ローリング要約)を活かすべきspeak整形はLLMに残す。
- */
-export function decideMtRoute(input: {
-  mode: TranslateRequest['mode']
-  sourceLang: string | undefined
-  targetLang: string
-  languages: Record<string, string>
-  pairInstalled: boolean
-}): 'apple' | 'llm' {
-  if (input.mode !== 'subtitle') return 'llm'
-  if (!input.sourceLang || input.sourceLang === input.targetLang) return 'llm'
-  if (!input.languages[input.sourceLang] || !input.languages[input.targetLang]) return 'llm'
-  return input.pairInstalled ? 'apple' : 'llm'
 }
 
 let buildPromise: Promise<void> | null = null
@@ -169,14 +153,16 @@ export class AppleTranslator implements Translator {
     return this.readyPromise
   }
 
-  /** 1要求=1応答の非ストリーミング(Apple MTは全文返し)。Translator互換で1チャンクyield */
-  async *translateStream(req: TranslateRequest & { sourceLang?: Lang }): AsyncIterable<string> {
-    const source = req.sourceLang ? this.opts.languages[req.sourceLang] : undefined
+  private async translateOnce(req: TranslateRequest & { sourceLang?: Lang }): Promise<string> {
+    // S30-3: source不明はヘルパー側で自動判定(candidates=サポート言語に制約)
+    const source = req.sourceLang ? this.opts.languages[req.sourceLang] : 'auto'
     const target = this.opts.languages[req.targetLang]
-    if (!source || !target) throw new Error(`apple-mt unsupported pair: ${req.sourceLang}->${req.targetLang}`)
+    if (!source || !target) {
+      throw new Error(`apple-mt unsupported pair: ${req.sourceLang}->${req.targetLang}`)
+    }
     await this.ensureChild()
     const id = this.nextId++
-    const text = await new Promise<string>((resolve, reject) => {
+    return new Promise<string>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id)
         reject(new Error('apple-mt request timeout'))
@@ -191,51 +177,33 @@ export class AppleTranslator implements Translator {
           reject(err)
         }
       })
-      this.child?.stdin.write(JSON.stringify({ id, source, target, text: req.text }) + '\n')
+      this.child?.stdin.write(
+        JSON.stringify({
+          id,
+          source,
+          target,
+          text: req.text,
+          ...(source === 'auto' ? { candidates: Object.values(this.opts.languages) } : {})
+        }) + '\n'
+      )
     })
-    yield text
+  }
+
+  /**
+   * 1要求=1応答の非ストリーミング(Apple MTは全文返し)。Translator互換で1チャンクyield。
+   * S30-3: 失敗(ヘルパー死亡・一時エラー)は同一要求をAppleで1回だけ再試行する。
+   * 再試行前のensureChildで死んだ常駐プロセスは再起動される
+   */
+  async *translateStream(req: TranslateRequest & { sourceLang?: Lang }): AsyncIterable<string> {
+    try {
+      yield await this.translateOnce(req)
+    } catch {
+      yield await this.translateOnce(req)
+    }
   }
 
   dispose(): void {
     this.child?.kill()
     this.child = null
-  }
-}
-
-/**
- * S27-8: localモード字幕翻訳のApple優先+LLM縮退ラッパ。
- * ルート判定はdecideMtRoute(純関数)。Apple経路の失敗は同一要求をLLMで再実行する。
- */
-export class AppleFirstTranslator implements Translator {
-  readonly name: string
-
-  constructor(
-    private readonly apple: AppleTranslator,
-    private readonly fallback: Translator,
-    private readonly opts: AppleMtOptions
-  ) {
-    this.name = `${apple.name} + ${fallback.name}`
-  }
-
-  async *translateStream(req: TranslateRequest & { sourceLang?: Lang }): AsyncIterable<string> {
-    const pairInstalled = req.sourceLang
-      ? await probeApplePair(this.opts, req.sourceLang, req.targetLang)
-      : false
-    const route = decideMtRoute({
-      mode: req.mode,
-      sourceLang: req.sourceLang,
-      targetLang: req.targetLang,
-      languages: this.opts.languages,
-      pairInstalled
-    })
-    if (route === 'apple') {
-      try {
-        for await (const chunk of this.apple.translateStream(req)) yield chunk
-        return
-      } catch {
-        // S27-8: Apple経路失敗はLLMで再実行(フェイルオープン)
-      }
-    }
-    for await (const chunk of this.fallback.translateStream(req)) yield chunk
   }
 }

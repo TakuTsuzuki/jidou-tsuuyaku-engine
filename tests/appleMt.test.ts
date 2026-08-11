@@ -1,57 +1,109 @@
-import { describe, expect, it } from 'vitest'
-import { decideMtRoute } from '../src/main/pipeline/translate/appleMt'
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, describe, expect, it } from 'vitest'
+import { AppleTranslator, type AppleMtOptions } from '../src/main/pipeline/translate/appleMt'
 
-const LANGUAGES = { ja: 'ja', en: 'en', zh: 'zh-Hans' }
+/**
+ * S30-3: localモード字幕翻訳=Apple Translation一本(LLM縮退なし)。
+ * translate-appleのserveプロトコルを模すフェイクヘルパーで、auto言語判定要求・
+ * 失敗時のApple再試行・R23非既定ペアの言語表参照を検証する。
+ */
 
-describe('S27-8: decideMtRoute(Apple MTルーティング)', () => {
-  it('字幕・source既知・ペア導入済みのみappleへ', () => {
-    expect(
-      decideMtRoute({
-        mode: 'subtitle',
-        sourceLang: 'ja',
-        targetLang: 'en',
-        languages: LANGUAGES,
-        pairInstalled: true
-      })
-    ).toBe('apple')
+const dir = mkdtempSync(join(tmpdir(), 'apple-mt-test-'))
+const helper = join(dir, 'fake-translate-apple')
+// フェイク: text に FAIL_ONCE を含む最初の要求だけ error を返し、以降は
+// "<source>|<candidates>|<target>|<text>" を訳文として返す
+writeFileSync(
+  helper,
+  `#!/usr/bin/env node
+const readline = require('node:readline')
+const rl = readline.createInterface({ input: process.stdin })
+console.log(JSON.stringify({ type: 'ready' }))
+const failed = new Set()
+rl.on('line', (line) => {
+  if (!line.trim()) return
+  const req = JSON.parse(line)
+  if (req.text.includes('FAIL_ONCE') && !failed.has(req.text)) {
+    failed.add(req.text)
+    console.log(JSON.stringify({ id: req.id, error: 'transient failure' }))
+    return
+  }
+  const echo = [req.source, (req.candidates ?? []).join(','), req.target, req.text].join('|')
+  console.log(JSON.stringify({ id: req.id, text: echo }))
+})
+`
+)
+chmodSync(helper, 0o755)
+
+// helperSrc=helperBin(同一mtime)にするとensureHelperのswiftcビルドがスキップされる
+const opts: AppleMtOptions = {
+  helperSrc: helper,
+  helperBin: helper,
+  label: 'apple-mt-test',
+  languages: { ja: 'ja', en: 'en', zh: 'zh-Hans' },
+  requestTimeoutMs: 3_000
+}
+
+const translators: AppleTranslator[] = []
+function makeTranslator(): AppleTranslator {
+  const translator = new AppleTranslator(opts)
+  translators.push(translator)
+  return translator
+}
+
+async function collect(translator: AppleTranslator, req: Parameters<AppleTranslator['translateStream']>[0]): Promise<string> {
+  let out = ''
+  for await (const chunk of translator.translateStream(req)) out += chunk
+  return out
+}
+
+afterAll(() => {
+  for (const t of translators) t.dispose()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+describe('S30-3 AppleTranslator(Apple一本+再試行)', () => {
+  it('sourceLang既知は言語表で変換して1チャンクyieldする', async () => {
+    const text = await collect(makeTranslator(), {
+      text: 'hello',
+      targetLang: 'ja',
+      sourceLang: 'en',
+      mode: 'subtitle',
+      context: ''
+    })
+    expect(text).toBe('en||ja|hello')
   })
 
-  it('speak整形はスタイル・文脈注入が必要なので常にLLM', () => {
-    expect(
-      decideMtRoute({
-        mode: 'speak',
-        sourceLang: 'ja',
-        targetLang: 'en',
-        languages: LANGUAGES,
-        pairInstalled: true
-      })
-    ).toBe('llm')
+  it('sourceLang不明はsource=auto+candidates(サポート言語)で依頼する', async () => {
+    const text = await collect(makeTranslator(), {
+      text: 'unknown language text',
+      targetLang: 'ja',
+      mode: 'subtitle',
+      context: ''
+    })
+    expect(text).toBe('auto|ja,en,zh-Hans|ja|unknown language text')
   })
 
-  it('source不明・同一言語・未対応言語・ペア未導入はLLM縮退', () => {
-    const base = {
-      mode: 'subtitle' as const,
+  it('失敗は同一要求をAppleで1回だけ再試行する(LLM縮退なし)', async () => {
+    const text = await collect(makeTranslator(), {
+      text: 'FAIL_ONCE budget review',
       targetLang: 'en',
-      languages: LANGUAGES,
-      pairInstalled: true
-    }
-    expect(decideMtRoute({ ...base, sourceLang: undefined })).toBe('llm')
-    expect(decideMtRoute({ ...base, sourceLang: 'en' })).toBe('llm')
-    expect(decideMtRoute({ ...base, sourceLang: 'ko' })).toBe('llm')
-    expect(
-      decideMtRoute({ ...base, sourceLang: 'ja', pairInstalled: false })
-    ).toBe('llm')
+      sourceLang: 'ja',
+      mode: 'subtitle',
+      context: ''
+    })
+    expect(text).toBe('ja||en|FAIL_ONCE budget review')
   })
 
-  it('R23: 非既定ペア(zh→ja)もルーティングは言語表参照のみで成立する', () => {
-    expect(
-      decideMtRoute({
-        mode: 'subtitle',
-        sourceLang: 'zh',
-        targetLang: 'ja',
-        languages: LANGUAGES,
-        pairInstalled: true
-      })
-    ).toBe('apple')
+  it('R23: 非既定ペア(zh→ja)も言語表参照のみで成立する(zh→zh-Hans変換)', async () => {
+    const text = await collect(makeTranslator(), {
+      text: '预算',
+      targetLang: 'ja',
+      sourceLang: 'zh',
+      mode: 'subtitle',
+      context: ''
+    })
+    expect(text).toBe('zh-Hans||ja|预算')
   })
 })

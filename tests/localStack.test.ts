@@ -3,12 +3,12 @@ import { selectLlmPlan } from '../src/main/pipeline/llm'
 import { resolveLiveEngine } from '../src/main/pipeline/simul'
 import { SayStreamTextBuffer } from '../src/main/pipeline/tts/sayStream'
 
-describe('S20-2 プロバイダ選択マトリクス', () => {
+describe('S20-2/S30-1 プロバイダ選択マトリクス', () => {
   it.each([
     ['cloud', true, 'openai'],
-    ['cloud', false, 'ollama-probe'],
-    ['local', true, 'llama-local'],
-    ['local', false, 'llama-local']
+    ['cloud', false, 'apple-fm'],
+    ['local', true, 'apple-fm'],
+    ['local', false, 'apple-fm']
   ] as const)('%s × OpenAIキー=%s → %s', (mode, hasKey, expected) => {
     expect(selectLlmPlan(mode, hasKey)).toBe(expected)
   })

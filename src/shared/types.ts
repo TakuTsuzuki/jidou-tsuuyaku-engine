@@ -5,34 +5,12 @@ export type Lang = 'ja' | 'en' | 'zh'
 /** 聞き取り言語の指定('auto'は自動判定) */
 export type ListenLang = Lang | 'auto'
 
-/** S20: 翻訳・議事録・通訳音声の処理先。 */
+/**
+ * S20/S30: 翻訳・議事録・通訳音声の処理先。
+ * local=全部Apple純正(SpeechAnalyzer/Translation/Foundation Models/AVSpeech)で
+ * 追加ダウンロード不要(S30-5。旧S20-12のモデルDL機構は削除)
+ */
 export type ProcessingMode = 'cloud' | 'local'
-
-/** S20-12: rendererへ公開するローカル資産状態。URL・保存先はmainから出さない。 */
-export interface LocalModelItemStatus {
-  id: string
-  label: string
-  bytes: number
-  present: boolean
-}
-
-/** S20-12: 1ファイルの取得進捗。失敗時はerrorを持ち、途中の.partは保持される。 */
-export interface LocalModelsProgress {
-  itemId: string
-  receivedBytes?: number
-  totalBytes?: number
-  error?: string
-}
-
-/** S20-12/S20-14: ローカル資産と取得処理のスナップショット。 */
-export interface LocalModelsStatus {
-  items: LocalModelItemStatus[]
-  ready: boolean
-  fetching: boolean
-  progress?: LocalModelsProgress
-  llamaServerPresent: boolean
-  kokoroReady: boolean
-}
 
 export const LANG_LABEL: Record<ListenLang, string> = {
   ja: '日本語',

@@ -43,14 +43,13 @@ import { ChannelIngest, type IngestCounters } from './audio/ingest'
 import { createListenStt } from './pipeline/stt'
 import type { SttEvent, SttSession } from './pipeline/stt/SttProvider'
 import { LlmTranslator } from './pipeline/translate/openai'
-import { AppleFirstTranslator, AppleTranslator } from './pipeline/translate/appleMt'
+import { AppleTranslator } from './pipeline/translate/appleMt'
 import type { Translator } from './pipeline/translate/Translator'
 import {
   getLlm,
   getProcessingMode,
   localLlmUnavailableReason,
-  openAiUnavailableReason,
-  warmUp
+  openAiUnavailableReason
 } from './pipeline/llm'
 import type { Llm } from './pipeline/llm'
 import { ContextStore } from './pipeline/context/ContextStore'
@@ -118,28 +117,28 @@ export class ListenPipeline {
   }
 
   /**
-   * LLM(OpenAI > ローカルOllama > 無効, S2-3)を検出しプロバイダを初期化する。
+   * LLM(OpenAI > Apple Foundation Models, S2-3/S30-1)を検出しプロバイダを初期化する。
    * GUI設定の保存時にも呼ばれる
    */
   async refreshProviders(): Promise<void> {
     const generation = ++this.providerRefreshGeneration
-    // S20-15: 再検出中を即時可視化する(ローカル初回はllama起動で最大90秒かかるため、
-    // 旧エンジン名を出し続けると「切替が反映されない」ように見える実地フィードバック対策)
+    // S20-15: 再検出中を即時可視化する(旧エンジン名を出し続けると
+    // 「切替が反映されない」ように見える実地フィードバック対策)
     this.sendStatus({ llmEngine: undefined, llmLocal: undefined, message: '翻訳エンジンを切替中…' })
     const llm = await getLlm(true)
     if (generation !== this.providerRefreshGeneration) return
     this.llm = llm
-    if (llm) warmUp(llm) // ローカルモデルの事前ロード(非同期)
-    // S27-8: localモードの字幕翻訳はApple Translation優先+LLM縮退(speak整形はLLMのまま)
-    const baseTranslator = llm ? new LlmTranslator(llm) : null
+    // S30-3: localモードの字幕翻訳はApple Translation一本(再試行内蔵)。LLMに依存しない
     this.translator =
-      baseTranslator && getProcessingMode() === 'local'
-        ? new AppleFirstTranslator(new AppleTranslator(config.appleMt), baseTranslator, config.appleMt)
-        : baseTranslator
+      getProcessingMode() === 'local'
+        ? new AppleTranslator(config.appleMt)
+        : llm
+          ? new LlmTranslator(llm)
+          : null
     this.liveMinutes = llm ? new LiveMinutesGenerator(llm, this.store) : null
     // 初期化完了前に到着し翻訳を保留したセグメントを再スケジュール
     // (起動直後の最初の発言が無言で未翻訳のまま残る実バグの対策)
-    if (llm && this.pendingTranslate.size > 0) {
+    if (this.translator && this.pendingTranslate.size > 0) {
       const pending = [...this.pendingTranslate.values()]
       this.pendingTranslate.clear()
       for (const seg of pending) {
@@ -157,11 +156,11 @@ export class ListenPipeline {
       llmLocal: llm?.local,
       message: llm
         ? openAiIssue
-          ? `OpenAIが利用できないためローカルLLMで続行中: ${openAiIssue}`
+          ? `OpenAIが利用できないためApple Intelligenceで続行中: ${openAiIssue}`
           : undefined
         : localMode
-          ? `ローカルLLMを起動できません: ${localIssue ?? 'npm run setup:llama を確認してください'}`
-          : 'LLM未検出: 翻訳/議事録は無効です。⚙でOpenAIキーを設定するか、Ollamaを起動してください'
+          ? `ローカルLLMを利用できません: ${localIssue ?? 'Apple Intelligenceの状態を確認してください'}`
+          : `LLM未検出: 議事録は無効です。⚙でOpenAIキーを設定してください${localIssue ? `(${localIssue})` : ''}`
     })
   }
 

@@ -33,7 +33,7 @@ export class MinutesGenerator {
     const res = await this.llm.client.chat.completions.create({
       model: this.llm.qualityModel,
       messages: [
-        { role: 'system', content: system(lang) + (this.llm.local ? '\n/no_think' : '') },
+        { role: 'system', content: system(lang) },
         {
           role: 'user',
           content: [briefBlock && `<brief>\n${briefBlock}\n</brief>`, `<transcript>\n${transcript}\n</transcript>`]

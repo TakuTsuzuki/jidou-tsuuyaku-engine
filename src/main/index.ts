@@ -33,10 +33,7 @@ import { meetingStamp } from '@shared/stamp'
 import { applyGainInt16, downsample48to16, downsample48to24, STT_LANE_GAIN, toArrayBuffer } from '@shared/pcm'
 import { ListenPipeline } from './listen'
 import { stopWhisperServer } from './pipeline/stt/localWhisper'
-import { getProcessingMode, setProcessingMode } from './pipeline/llm'
-import { stopLlamaServer } from './pipeline/llamaServer'
-import { warmUpKokoro } from './pipeline/tts/kokoro'
-import { fetchLocalModels, localModelsStatus } from './pipeline/modelDownload'
+import { setProcessingMode } from './pipeline/llm'
 import { applyToEnv, loadSettings, saveSettings, toSafeSettings } from './settings'
 import { SpeakController } from './speak'
 
@@ -51,8 +48,6 @@ let pendingProcessingMode: ProcessingMode | null = null
 /** S20-1/S20-3: 実効モードの変更はSpeak idle境界だけで行う。 */
 function applyProcessingMode(mode: ProcessingMode): void {
   setProcessingMode(mode)
-  if (mode === 'cloud') stopLlamaServer()
-  if (mode === 'local') void warmUpKokoro() // S20-6: 初回発話のONNX/辞書ロード待ちを避ける
   void listen.refreshProviders().catch((err) => {
     listen.announceMessage(`処理モードの切替に失敗: ${(err as Error).message}`)
   })
@@ -173,7 +168,6 @@ app.whenReady().then(() => {
   // S20-1: JIDO_PROCESSING_MODEは検証用の逃がし弁(E2E localプロファイル等)。保存設定より優先
   const envMode = process.env.JIDO_PROCESSING_MODE
   setProcessingMode(envMode === 'local' || envMode === 'cloud' ? envMode : settings.processingMode)
-  if (getProcessingMode() === 'local') void warmUpKokoro()
 
   // S6-11: 前回クラッシュでaudio-state.jsonが残っていたら既定入力を実マイクへ復元
   void recoverAudioRouteAtStartup()
@@ -408,28 +402,6 @@ app.whenReady().then(() => {
   // 設定(GUIで完結)。GETはキー実値を含まないSafeSettings、SETは差分パッチを受ける。
   // 旧実装は全設定(APIキー平文含む)をrendererと往復させており不変条件違反だった
   ipcMain.handle(IPC.R2M.SETTINGS_GET, () => toSafeSettings(loadSettings()))
-  ipcMain.handle(IPC.R2M.LOCAL_MODELS_STATUS, () => localModelsStatus())
-  ipcMain.handle(IPC.R2M.LOCAL_MODELS_FETCH, async () => {
-    try {
-      await fetchLocalModels((progress) => {
-        cockpit?.webContents.send(IPC.M2R.LOCAL_MODELS_PROGRESS, progress)
-      })
-    } catch (failure) {
-      const detail = failure as { itemId?: string; error?: string }
-      throw new Error(`${detail.itemId ?? 'model'}: ${detail.error ?? String(failure)}`)
-    }
-    // S20-13: 取得前に失敗していたlocal providerを既存のidle境界規約で再検出する。
-    const requestedMode = pendingProcessingMode ?? getProcessingMode()
-    if (requestedMode === 'local') {
-      if (speak.phaseNow() === 'idle') {
-        pendingProcessingMode = null
-        applyProcessingMode('local')
-      } else {
-        pendingProcessingMode = 'local'
-      }
-    }
-    return localModelsStatus()
-  })
   ipcMain.handle(IPC.R2M.SETTINGS_SET, async (_e, patch: SettingsPatch) => {
     const prev = loadSettings()
     const next = { ...prev, ...patch }
@@ -497,7 +469,6 @@ app.on('will-quit', (e) => {
   tap?.stop()
   void recorder?.stop()
   stopWhisperServer()
-  stopLlamaServer()
   speak?.stopLive()
   // 通訳モード中に終了しても既定入力を実マイクへ必ず復元する(S6-8 v4: ルートマネージャ経由)
   e.preventDefault()

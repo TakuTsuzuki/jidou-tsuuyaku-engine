@@ -159,7 +159,7 @@ whisper.cpp large-v3-turboは旧OS(14〜25)・SpeechAnalyzer非対応ロケー�
 |---|---|---|---|
 | STT 聞き取り(日英中+auto) | **Apple SpeechAnalyzer(macOS 26+)** → 縮退: ローカル whisper.cpp large-v3-turbo(Metal) | Kanary解析+ストリーミング特性。whisper根拠は§5a | Deepgram Flux(EN専用、意味ベースturn検出)、AssemblyAI Universal-3 Pro(P50 ~150ms)、ElevenLabs Scribe v2 RT |
 | STT 発話側(日英中) | **Apple SpeechAnalyzer(macOS 26+)** → 縮退: 同whisper | 同上 | OpenAI gpt-realtime-whisper、Deepgram Nova-3 multi |
-| EN→JA 翻訳 | **GPT-5.6 Terra** streaming(cloud)/ **Apple Translation.framework**+LLM縮退(local字幕, S27-8) | 品質/速度バランス。localのQwen3-4B単独では字幕訳質が不足(実地2026-08-11)、Apple MTで置換 | Claude Sonnet 5、GPT-5.6 Luna(最速) |
+| EN→JA 翻訳 | **GPT-5.6 Terra** streaming(cloud)/ **Apple Translation.framework**一本(local字幕, S30-3) | 品質/速度バランス。local字幕はApple MT+再試行のみ(LLM縮退はS30で廃止) | Claude Sonnet 5、GPT-5.6 Luna(最速) |
 | JA→EN Rewriter | **GPT-5.6 Terra** + few-shotスタイル注入 | 同上 | Claude Sonnet 5 |
 | 議事録・プロファイル蒸留 | **GPT-5.6 Sol** | 非同期の品質優先処理 | Claude Opus 5 |
 | TTS | **Cartesia Sonic** | TTFA ~40–90ms で最速クラス | ElevenLabs Flash v2.5(表現力)、OpenAI gpt-realtime-2 |
@@ -187,25 +187,32 @@ whisper-server(モデル常駐)+ large-v3-turbo での実測:
 - whisper-serverはファイル推論のみのため、`LocalWhisperStt` が擬似ストリーミングを実装(エネルギーVAD+発話バッファへの定期推論。partial ~400ms間隔、無音700msでfinal)
 - ライブ逐次処理では短窓の自動言語判定が不安定なため、相手言語の明示指定時は`language`を固定する。`auto`時はサポート外言語finalを破棄する
 - **落とし穴**: whisper-serverはlanguage省略時にenへ固定される。'auto'含め必ず明示送信する
-- **翻訳・議事録のLLMはクラウド優先**。GPT-5.6級の翻訳品質・文脈理解はローカルLLMでは代替が難しい。キー未設定時はOllamaへ縮退する
+- **翻訳・議事録のLLMはクラウド優先**。GPT-5.6級の翻訳品質・文脈理解はローカルでは代替が難しい。キー未設定・無効時はApple Foundation Modelsへ縮退する(S30-2)
 - 弱点と代替: 意味ベースのend-of-turn検出(Deepgram Flux)やdiarizationが必要になったらクラウドSTTへconfig一つで切替可能
 
-### 5c. ローカル完結モード(processingMode、2026-08-10 S20系)
+### 5c. ローカル完結モード(processingMode。2026-08-11 S30改訂: Apple純正一本化)
 
-設計正は docs/DESIGN-LOCAL-STACK.md(承認済み)。設定トグル `processingMode: 'cloud' | 'local'`
-(既定cloud)で、テキスト処理層とTTSだけを端末内へ切り替える(キャプチャ層・音声経路は不変)。
+設定トグル `processingMode: 'cloud' | 'local'`(既定cloud)で、テキスト処理層とTTSだけを
+端末内へ切り替える(キャプチャ層・音声経路は不変)。**2026-08-11のユーザー決定
+「シンプルに、全部Apple純正で」により、旧スタック(llama.cpp/Qwen・Kokoro/say・
+モデルDL機構=DESIGN-LOCAL-STACK.md)は全削除**した(復元はgit履歴)。
 
-| 役割 | local選定 | 実測(M5 Max、§DESIGN-LOCAL-STACK §8) |
+| 役割 | local選定(S30) | 備考 |
 |---|---|---|
-| MT+議事録 | llama.cpp `llama-server`(:8180)+Qwen3-4B-Instruct q4(Metal) | first-token 22〜29ms(cloud比 ~65倍速)、full 75〜104ms。RSS 4.9GB(ctx8192×parallel4) |
-| TTS | Kokoro-82M ONNX(onnxruntime-node、Pythonレス。G2P: ja=kuromoji+misaki移植 / zh=pinyin-pro+misaki移植 / en=espeak-ng WASM) | 1文 383〜602ms(RTF≈0.15)。初期化失敗・資産不足は`say`へ縮退 |
-| live通訳 | SimulEngine強制(Realtimeはcloud専用) | オフライン完走証明済み(seatbelt遮断E2E全緑) |
+| STT | Apple SpeechAnalyzer(縮退: whisper.cpp=唯一残るローカルバイナリ資産) | §5冒頭・S27 |
+| 字幕翻訳 | Apple Translation.framework一本(失敗はApple再試行。source不明はNLLanguageRecognizer自動判定) | S30-3 |
+| LLM(議事録・逐次整形・simul翻訳) | **Apple Foundation Models(Apple Intelligence)** をOpenAI互換アダプタで`Llm`面へ差し込み(消費者無改修) | S30-1。コンテキスト約4Kトークン→prompt先頭切り詰め |
+| TTS | Apple AVSpeech(導入済み最良声。高品質声はOS設定から手動DL) | S30-4 |
+| live通訳 | SimulEngine強制(Realtimeはcloud専用) | 翻訳レーンはFM経由 |
 
-- 選択原理: local時はキー有無に関係なくllama固定。起動失敗時はnull(**勝手にcloudへ
-  フォールバックしない**=オフライン保証・データ主権を壊さない)
-- レイテンシはローカルが1桁以上速く、品質はクラウドが上(訳質・声質)。品質判断は
-  ユーザー実機テスト(§DESIGN-LOCAL-STACK §6-4)
-- 「キー未設定時のOllama縮退」(上記§5a)はcloudモードの挙動として現存。localモードとは独立
+- **追加ダウンロードゼロ**(Kanary同構成): モデル資産はすべてOS管理(mobileassetd)。
+  アプリ配布物にモデルを同梱しない境界は§12d(COMMERCIAL-BRIEF)どおり
+- 選択原理: local時はキー有無に関係なくApple固定。Apple Intelligence不可なら
+  LLM=null+理由表示(**勝手にcloudへフォールバックしない**=データ主権を壊さない)。
+  字幕翻訳はLLM非依存(Translation.frameworkだけで動く)
+- 前提条件: macOS 26+/Apple Silicon/Apple Intelligence有効(議事録系)。
+  非対応環境のローカルモードは字幕翻訳+文字起こしのみとなる
+- cloudモードのキー無効時もFMへ縮退(旧Ollamaプローブは削除。S30-2)
 
 ## 5b. 多言語(日英中)
 

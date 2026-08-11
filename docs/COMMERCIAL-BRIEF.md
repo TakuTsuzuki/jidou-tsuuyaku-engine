@@ -135,25 +135,30 @@ macOS 26ネイティブ・**完全ローカル処理**(SpeechAnalyzer)・マイ�
   品質面の主要課題が解決できると判明し、Mac特化の技術的リターンが大きい
   (2) 仮想マイク(NinjaMic)・タップ等のMac資産が完成域 (3) 法人はアプライアンス提供で
   OS統制できるため対応OSマトリクスを持たなくてよい
-- **STT/翻訳エンジン方針(2026-08-11 Kanary.app解析による)**: 競合KanaryはmacOS 26の
-  純正SpeechAnalyzer/SpeechTranscriber(STT)+Translation.framework(翻訳)を使用
-  (独自モデル同梱なし、Speech/Translationをweakリンクし旧OSは縮退)。当社も同APIを
-  第一エンジンに採用し、whisper.cpp/Qwen3-4Bは旧OS・非対応ロケール向け縮退として保持
-  (SPECS S27系)。これによりローカル品質の主要ギャップを費用ゼロで解消する
+- **STT/翻訳エンジン方針(2026-08-11 Kanary.app解析→同日S30で全面Apple化)**: 競合Kanaryは
+  macOS 26の純正SpeechAnalyzer/SpeechTranscriber(STT)+Translation.framework(翻訳)を使用
+  (独自モデル同梱なし)。当社はさらに一歩進め、**ローカルモードの全処理をApple純正に一本化**:
+  STT=SpeechAnalyzer(縮退のみwhisper.cpp)、字幕翻訳=Translation.framework、
+  LLM(議事録・整形)=Apple Foundation Models(Apple Intelligence)、TTS=AVSpeech(SPECS S30系)。
+  Qwen/llama.cpp・Kokoroと約2.8GBのモデルDL機構は削除し、**追加ダウンロードゼロ**で
+  ローカル品質ギャップを費用ゼロで解消する。前提: macOS 26+/Apple Silicon/
+  Apple Intelligence有効(議事録系のみ。字幕翻訳・文字起こしはAI無効でも動く)
 - **配布物とモデル資産の境界(2026-08-11 確定)**: **Apple系エンジンのモデル・声は
   配布物に一切含めない(含める権利もない)**。すべてOS管理資産
   (`/System/Library/AssetsV2/`、SIP保護・mobileassetd管理)で、macOSが自身で取得する。
   純正APIをmacOS上で使う=macOS使用許諾の範囲内で、追加のライセンス契約はゼロ
   (Kanaryのバンドルにモデルが無い理由と同じ)。当社配布物は アプリ本体+NinjaMicドライバ+
-  whisperバイナリ+縮退用資産(whisperモデル/Qwen/Kokoro)の初回DL機構(S20-12)のみ。
+  whisperバイナリ+whisperモデル取得(`setup:models`)のみ(S30-5でQwen/KokoroのDL機構は削除)。
   資産の導入フロー:
   (1) STT・翻訳モデルは**プログラムから自動取得**(実装済み。初回セッション時に
-  AssetInventory/prepareTranslationが取得、完了までwhisper/LLM縮退運転)
-  (2) **TTS高品質声(enhanced/premium)のみ自動取得APIが無い**(OS設定→アクセシビリティ→
+  AssetInventory/prepareTranslationが取得、完了までwhisper縮退運転)
+  (2) **Apple Intelligence(議事録用FM)はユーザーがOS設定で有効化**(システム設定→
+  Apple IntelligenceとSiri)。法人=キッティング時に有効化して出荷/個人=セットアップ画面が案内
+  (3) **TTS高品質声(enhanced/premium)のみ自動取得APIが無い**(OS設定→アクセシビリティ→
   読み上げコンテンツから手動DL)。法人=Mac miniキッティング時に声のDLまで済ませて出荷
-  (エンドユーザー操作ゼロ)/個人=セットアップ画面から設定ペインへ誘導(BlackHole診断UIと
-  同型の導線。未DL間はKokoroで縮退動作=機能欠けなし。SPECS S27-10)
-  (3) オフライン要件: 資産の初回取得のみネット必須、以後は完全オフライン。
+  (エンドユーザー操作ゼロ)/個人=セットアップ画面から設定ペインへ誘導。
+  未DL間はcompact声で縮退動作=機能欠けなし(SPECS S30-4)
+  (4) オフライン要件: 資産の初回取得のみネット必須、以後は完全オフライン。
   法人はキッティング時に全資産取得を完了させる
 
 ## 5. 仕様書で必ず扱うべき構造論点

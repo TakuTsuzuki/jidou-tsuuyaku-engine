@@ -34,7 +34,7 @@ export class LiveMinutesGenerator {
       model: this.llm.fastModel,
       ...(this.llm.local ? {} : { response_format: { type: 'json_object' as const } }),
       messages: [
-        { role: 'system', content: system(lang) + (this.llm.local ? '\n/no_think' : '') },
+        { role: 'system', content: system(lang) },
         {
           role: 'user',
           content: [

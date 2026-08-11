@@ -1,6 +1,5 @@
 import { chunkForTts } from '@shared/simul/sentenceChunk'
 import { config } from '../../config'
-import { SayTts } from './say'
 import type { TtsProvider } from './TtsProvider'
 import type {
   StreamingTtsOptions,
@@ -60,12 +59,12 @@ export class SayStreamTextBuffer {
   }
 }
 
-/** S20-4/S20-5: macOS sayを文単位で直列合成し、24kHz PCM16として流す。 */
+/** S20-4/S20-5: 非ストリーミングTTS(Apple等)を文単位で直列合成し、24kHz PCM16として流す。 */
 export class SayStreamTts implements StreamingTtsProvider {
   readonly name: string
 
   constructor(
-    private readonly tts: TtsProvider = new SayTts(),
+    private readonly tts: TtsProvider,
     private readonly chunkCfg: SayStreamChunkConfig = config.speak.simul.tts
   ) {
     this.name = `${tts.name}-stream`

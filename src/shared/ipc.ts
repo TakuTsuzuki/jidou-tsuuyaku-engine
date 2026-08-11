@@ -50,9 +50,6 @@ export const IPC = {
     /** GUI設定の取得/保存 */
     SETTINGS_GET: 'settings:get',
     SETTINGS_SET: 'settings:set',
-    /** S20-12: ローカルモデル資産状態の取得 / 取得開始。 */
-    LOCAL_MODELS_STATUS: 'local-models:status',
-    LOCAL_MODELS_FETCH: 'local-models:fetch',
     /** macOSのプライバシー設定パネルを開く(Fnキー権限用) */
     OPEN_PRIVACY_SETTINGS: 'settings:open-privacy',
     /** 自動セットアップ(同梱ドライバの導入)の実行(S6-1) */
@@ -77,8 +74,6 @@ export const IPC = {
     SPEAK_STATE: 'speak:state',
     /** パイプライン状態(STTエンジン・翻訳可否など) */
     STATUS: 'app:status',
-    /** S20-12: ローカルモデル取得のファイル別進捗。 */
-    LOCAL_MODELS_PROGRESS: 'local-models:progress',
     /** TTS再生用PCMチャンク(rendererが仮想マイクへ出力)。payload: ArrayBuffer */
     TTS_AUDIO: 'speak:tts-audio',
     /** リアルタイム通訳の音声チャンク(24kHz PCM16)。payload: ArrayBuffer(S8-4) */

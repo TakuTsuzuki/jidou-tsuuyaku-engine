@@ -5,12 +5,15 @@
 //     → {"available":true,"pairs":{"ja:en":"installed"|"supported"|"unsupported",...}}
 //   translate-apple serve
 //     stdin  : NDJSON {"id":1,"source":"ja","target":"en","text":"..."}
+//              S30-3: source="auto" は candidates(例 ["ja","en","zh-Hans"])から
+//              NLLanguageRecognizer(オンデバイス)で原文言語を検出して翻訳する
 //     stdout : NDJSON {"id":1,"text":"..."} / {"id":1,"error":"..."}
 //     セッションは(source,target)ペアごとにキャッシュ。未導入資産はprepareTranslationで取得。
 //
 // 言語コードはLocale.Language識別子(ja / en / zh-Hans)。マッピングはTS側config(R23)。
 
 import Foundation
+import NaturalLanguage
 #if canImport(Translation)
 import Translation
 #endif
@@ -62,6 +65,19 @@ actor SessionCache {
   }
 }
 
+/// S30-3: source="auto"用のオンデバイス言語検出。候補(サポート言語)に制約して誤検出を抑える
+func detectLanguage(text: String, candidates: [String]) -> String? {
+  let recognizer = NLLanguageRecognizer()
+  let languages = candidates.map { NLLanguage(rawValue: $0) }
+  recognizer.languageConstraints = languages
+  recognizer.processString(text)
+  guard let dominant = recognizer.dominantLanguage else { return nil }
+  // NLLanguageのrawValueはBCP47系(ja / en / zh-Hans)でLocale.Language識別子と互換
+  return candidates.first { $0 == dominant.rawValue } ?? candidates.first {
+    dominant.rawValue.hasPrefix($0) || $0.hasPrefix(dominant.rawValue)
+  }
+}
+
 @available(macOS 26.0, *)
 func runServe() async {
   let cache = SessionCache()
@@ -76,8 +92,22 @@ func runServe() async {
           let text = request["text"] as? String else {
       continue
     }
+    var resolvedSource = source
+    if source == "auto" {
+      let candidates = (request["candidates"] as? [String]) ?? []
+      guard let detected = detectLanguage(text: text, candidates: candidates) else {
+        emitLine(["id": id, "error": "language detection failed"])
+        continue
+      }
+      resolvedSource = detected
+    }
+    if resolvedSource == target {
+      // 検出言語=ターゲットなら翻訳不要(原文をそのまま返す)
+      emitLine(["id": id, "text": text])
+      continue
+    }
     do {
-      let session = try await cache.session(source: source, target: target)
+      let session = try await cache.session(source: resolvedSource, target: target)
       let response = try await session.translate(text)
       emitLine(["id": id, "text": response.targetText])
     } catch {

@@ -3,7 +3,6 @@ import { IPC } from '@shared/ipc'
 import type {
   AppStatus,
   ListenOptions,
-  LocalModelsStatus,
   SafeSettings,
   SettingsPatch,
   SetupSummary
@@ -76,10 +75,6 @@ const api = {
   /** 差分のみ送る。APIキーは新しい値を入れた時だけpatchに含める(空文字=削除) */
   saveSettings: (patch: SettingsPatch): Promise<SafeSettings> =>
     ipcRenderer.invoke(IPC.R2M.SETTINGS_SET, patch),
-  getLocalModelsStatus: (): Promise<LocalModelsStatus> =>
-    ipcRenderer.invoke(IPC.R2M.LOCAL_MODELS_STATUS),
-  fetchLocalModels: (): Promise<LocalModelsStatus> =>
-    ipcRenderer.invoke(IPC.R2M.LOCAL_MODELS_FETCH),
   openPrivacySettings: () => ipcRenderer.invoke(IPC.R2M.OPEN_PRIVACY_SETTINGS),
   runSetup: (): Promise<SetupSummary> => ipcRenderer.invoke(IPC.R2M.SETUP_RUN),
   /** S7-15: 初期状態のpull同期(push購読前のannounce取り逃がし対策) */

@@ -26,8 +26,8 @@
 |---|---|---|
 | S2-1 | (v2)final確定ごとに {自分の言語} ∪ {相手の言語(autoはme発話のみen既定)} から原文言語を除いた訳を生成する。旧{ja,en}固定は廃止(相手=中文で中文訳が出ない実地バグの原因だった) | `langs.test.ts` |
 | S2-2 | 訳は `translations[lang]` に言語別格納し、ストリーミングで逐次更新する | 型+結合 |
-| S2-3 | LLMは **OpenAIキー > ローカルOllama > 無効** の優先で自動選択。無効時はUIに明示する | `llm.test.ts`(モデル選択)+目視 |
-| S2-4 | ローカルLLM(thinkingモデル)の `<think>` ブロックは出力から除去する | `llm.test.ts` |
+| S2-3(v2) | LLMは **検証済みOpenAIキー > Apple Foundation Models > 無効** の優先で自動選択(S30-1。旧Ollama/llama.cppレーンは2026-08-11削除)。無効時はUIに明示する | `localStack.test.ts`(選択マトリクス)+目視 |
+| S2-4(v2) | `<think>`除去はJSON抽出(`parseJsonLoose`)の保険としてのみ残す(thinkingモデル=Ollama時代の遺物。ストリーミング版`stripThinkStream`と`/no_think`注入はS30-1で削除) | `llm.test.ts` |
 | S2-5 | LLM応答のJSONは前後のノイズがあっても頑健にパースする | `llm.test.ts` |
 | S2-6 | OpenAIキーは**1トークンの実呼び出しで検証**し、無効キー・クレジット切れならOllamaへ自動フォールバック+理由をUIに表示する。通訳のリアルタイムレーンも検証済みOpenAIのみで有効 | 実機(Zoom実地で発覚) |
 | S2-7 | 音声デバイス名の判定はS6-1の仮想マイク候補を共用する。テストモード時代に保存された実マイクのラベルは仮想マイク導入後は無視する | `micResolve.test.ts` |
@@ -254,24 +254,27 @@ EpiAgent `TranslationRouter` / `StreamingResampler` の音声送信経路を忠�
 
 ## S20. ローカル完結モード
 
+**2026-08-11 S30改訂**: ローカルスタックはApple純正一本(FM/Translation/AVSpeech)へ置換。
+Qwen/llama.cpp・Kokoro/say・モデルDL機構は削除(旧仕様の復元はgit履歴参照)。
+
 | ID | 仕様 | 検証 |
 |---|---|---|
 | S20-1 | **処理モード設定**: `UserSettings.processingMode: 'cloud' \| 'local'`(既定`cloud`)。設定UIの2択トグルは即時保存する。プロバイダへの実効反映はSpeakがidleかつlive停止中だけとし、通訳セッション中の変更は現在セッションを維持してidle復帰後(次セッション用)に反映する。`JIDO_PROCESSING_MODE`(検証用の逃がし弁)は保存設定より優先で実効モードを決める(E2E localプロファイル・Electron外スクリプト共通) | `localStack.test.ts`+設定UI/typecheck |
-| S20-2 | **プロバイダ選択マトリクス**: cloudは従来どおり、実効性を検証したOpenAIキー→Ollama→null。localはキー有無に関係なくllama-server固定で、`http://127.0.0.1:<config.localLlm.port>/v1`、fast/qualityとも`config.localLlm.model`、`local: true`を使う。起動失敗時はnullとしcloud/Ollamaへフォールバックしない | `localStack.test.ts`(4象限)+`npm run test:listen:local` |
-| S20-3 | **llama-serverライフサイクル**: local実効時だけ起動する。`/health` 200の既存serverは再利用し、死んでいればconfigのbinary/model/port/ctx/parallel/threadsでspawnしてreadyを待つ。翻訳と議事録の並行処理は`--parallel`スロットで吸収する。cloud切替・`will-quit`でこのアプリがspawnしたserverを停止する | `npm run test:listen:local`+実機 |
-| S20-4 | **live通訳のlocal強制**: localモードの`resolveLiveEngine`はprefが`auto`/`realtime`でも常に`simul`を返して理由を1行ログ出力する。simulのStreamingTtsもlocal時はP1ローカル実装`SayStreamTts`を選ぶ | `localStack.test.ts`+`npm run test:listen:local` |
-| S20-5 | **TTS選択**: localモードの`createTts(mode)`は`SayTts`、simulは`SayStreamTts`を使う。sayStreamは共通の文分割純関数を使い、チャンクごとにWAVヘッダを除去した24kHz PCM16 monoを流す。P2でKokoro優先+sayフォールバックへ選択関数内で差し替え可能にする | `localStack.test.ts`(ja/en/zh・flush)+`npm run test:listen:local` |
-| S20-6 | **Kokoro合成・選択・縮退**: localモードの逐次/live TTSは、model・vocab・configで選択されたja/en/zh全voiceが存在すれば`KokoroTts`を優先し、不足時は`SayTts`へ縮退する。KokoroはONNXセッション・vocab・G2Pを初回合成時に遅延初期化して並行呼び出しを同一Promiseへ合流し、voiceのトークン長対応styleで推論する。出力は24kHz PCM16 mono WAV。初期化・合成失敗も警告1回でsayへ内部縮退し、`cancel()`後の推論結果は破棄する | `kokoroTts.test.ts`(tokenize・ONNXモック・縮退・cancel・逐次/live選択) |
-| S20-7 | **ja/zh/en G2P**: jaはkuromojiの読みとmisaki cutlet準拠のかな→IPA（数字・拗音・促音・長音・撥音文脈・句読点）、zhはpinyin-proとmisaki transcription準拠の声母/韻母IPA＋声調記号、enはphonemizer同梱espeak-ng WASM（`en-us`）とkokoro.js準拠の正規化・後処理を使う。アクセント、英単語混在、儿化・変調などの既知制約は設計書どおりとする | `kokoroG2p.test.ts`(ja/zh/en、非既定zhを含む) |
-| S20-8 | **TTSサンプル生成**: `npm run sample:kokoro`は自然文2文程度（数字を含み、jaは拗音・長音も含む）を使い、`data/tts-samples/`へKokoroのja×jf_alpha/jm_kumo、zh×zf_xiaoxiao/zm_yunjian、en×af_heartと、比較用sayのja×Kyoko、zh×Tingting、en×SamanthaのWAVを生成し、各合成所要msを表示する。実推論・試聴はPMが行う | PM実行・実機試聴 |
-| S20-9 | **E2E localプロファイル**: `JIDO_E2E_PROFILE=local`はdev-appへ`JIDO_PROCESSING_MODE=local`を伝搬し、llama-server本体・GGUFモデルを事前検査して不足時は即failする。V1/V2翻訳はOllama有無によるSKIPを禁止し、`AppStatus.llmEngine=config.localLlm.label`とV8/V12 live開始後の`DebugState.liveEngine=simul`を追加判定する。localの全チェック名は`[local]`を付ける。未指定時のcloud分岐・チェック集合・合否条件は従来どおり | `e2eProfile.test.ts`+`npm run test:e2e:local`(PM実行) |
+| S20-2(v2) | **プロバイダ選択マトリクス**: cloudは実効性を検証したOpenAIキー→Apple FM→null。localはキー有無に関係なくApple Foundation Models固定(`selectLlmPlan`は`'openai' \| 'apple-fm'`の2値)。FM不可(Apple Intelligence無効等)はnullとし理由をUIへ案内する(S30-1) | `localStack.test.ts`(4象限)+`npm run test:listen:local` |
+| S20-3(廃止 2026-08-11) | llama-serverライフサイクルはS30-1(Apple FM)で置換し削除 | — |
+| S20-4(v2) | **live通訳のlocal強制**: localモードの`resolveLiveEngine`はprefが`auto`/`realtime`でも常に`simul`を返して理由を1行ログ出力する。simulのStreamingTtsはlocal時`SayStreamTts(AppleTts)`=Apple文単位合成(S30-4) | `localStack.test.ts`+`npm run test:listen:local` |
+| S20-5(v2) | **文単位ストリーム合成**: `SayStreamTts`は注入されたTtsProvider(現在はAppleTts一本=S30-4)を文分割純関数で区切って直列合成し、チャンクごとにWAVヘッダを除去した24kHz PCM16 monoを流す | `localStack.test.ts`(ja/en/zh・flush) |
+| S20-6(廃止 2026-08-11) | Kokoro-82M TTSはS30-4(Apple AVSpeech一本)で置換し削除(onnxruntime-node依存ごと) | — |
+| S20-7(廃止 2026-08-11) | Kokoro用G2PはS30-4で不要になり削除(kuromoji/pinyin-pro/phonemizer依存ごと) | — |
+| S20-8(廃止 2026-08-11) | Kokoroサンプル生成は削除。試聴は`scripts/experiments/tts-bench-apple.ts`(Apple声)で行う | — |
+| S20-9 | **E2E localプロファイル**: `JIDO_E2E_PROFILE=local`はdev-appへ`JIDO_PROCESSING_MODE=local`を伝搬し、llama-server本体・GGUFモデルを事前検査して不足時は即failする。V1/V2翻訳はSKIPを禁止し(cloud側のSKIP判定もOllamaではなくApple FM可用性)、`AppStatus.llmEngine=config.appleFm.label`(S30-1)とV8/V12 live開始後の`DebugState.liveEngine=simul`を追加判定する。localの全チェック名は`[local]`を付ける。未指定時のcloud分岐・チェック集合・合否条件は従来どおり | `e2eProfile.test.ts`+`npm run test:e2e:local`(PM実行) |
 | S20-10 | **オフライン完走証明**: `npm run test:e2e:local:offline`はseatbeltで外向きnetworkを拒否しlocalhost/unixだけを許可する。`JIDO_E2E_OFFLINE=1`時は冒頭でOpenAI models endpointへの3秒fetchが失敗することを`[offline] external egress blocked`として必須判定し、成功時はfailする。loopback上のWhisper/llama/debug API到達性は通常の起動・E2Eチェックで検証する | `offline.sb`レビュー+PM実機実行 |
-| S20-11 | **simul-bench local A/B段**: 既存cloud段とキー無しSKIPを維持した後、local相当の`getLlm(true)`でllama翻訳ja→en/en→ja/ja→zhを各3回計測しfirst-token/全文msを表示する。`KokoroTts.synthesize`はja/en/zh各1文×3回の合成ms・音声秒を表示する。全計測後、Whisper ch別2本・llama-server・bench自身のRSSを`ps -o rss=`でMB表示する | `simul-bench.ts`乾式検証+PM実行 |
-| S20-12 | **ローカルモデル取得**: `config.localAssets`をQwen3 GGUF・Kokoro model/vocab・`config.kokoro.voice`由来の全voice・比較用2voiceのURL/保存先/正規サイズの単一ソースとする。mainのダウンローダはサイズ一致をpresentとし、不足資産を直列stream fetchして500ms間隔で進捗通知する。完成時だけ`.part`から原子的renameし、失敗時は`.part`を保持する。同時fetchは同一Promiseへ合流する。llama-serverはvendor同梱、Whisperモデルは既存`setup:models`責務のまま取得対象外 | `modelDownload.test.ts` |
-| S20-13 | **設定UIの取得フロー**: ローカル選択時に資産状態を1回取得し、未readyなら「モデル未取得(約2.8GB)」と取得ボタン、ファイル別・合計進捗を表示する。取得はモーダルを閉じてもmainで継続し、再オープン時は状態スナップショットから復元する。完了後はS20-1のidle境界を守って既存provider再検出経路を呼び、ready時は準備済み表示へ切り替える | `localModelsView.test.ts`+設定UI/typecheck |
-| S20-14 | **ローカル診断表示**: セットアップ診断はモーダルopen時(および既存診断の再実行時)だけ資産状態を取得し、新規ポーリングを増やさない。llama-serverビルド・GGUF・Kokoro資産不足数を常時表示し、local実効中だけ既存`AppStatus.translatorReady`をhealthとして表示する。cloud中は資産表示を維持し「未使用(クラウド処理中)」とする。rendererへURL・ポート・絶対パスを渡さない | `localModelsView.test.ts`+診断UI/typecheck |
-| S20-15 | **LLM切替中表示**: `refreshProviders`は再検出開始時に`llmEngine`を空にして「LLMを切替中…」を即時表示し、完了時に新エンジン名で上書きする(ローカル初回はllama起動待ちで数秒〜最大90秒かかり、旧エンジン名の据え置きは切替未反映に見えるため)。多重起動による表示不整合はS6-12(単一インスタンスロック)が機構で防ぐ | 実機UI確認(切替両方向) |
-| S20-16 | **cloud経路のネイティブ依存隔離**: `onnxruntime-node`(ネイティブモジュール)はlocalモードでKokoroが実際に合成/prewarmするまでロードしない。TTS選択(`createTts`/simulのTTS選択)は同期構築できる遅延プロキシ`LazyKokoroTts`を返し、cloudモードの起動・動作はネイティブモジュールのロード・ABI問題に巻き込まれない。未ロード時の`cancel()`は何もロードせず安全 | `ttsModeIsolation.test.ts`(cloud非ロード・構築非ロード・初回synthesizeロード) |
+| S20-11(廃止 2026-08-11) | simul-bench(llama/Kokoro計測)はスタック削除に伴い撤去 | — |
+| S20-12(廃止 2026-08-11) | アプリ内モデルDL機構はS30-5(ダウンロードゼロ)で不要になり削除。Whisperモデルのみ`setup:models`責務のまま | — |
+| S20-13(廃止 2026-08-11) | モデル取得UIはS30-5で削除(ローカル選択時は「追加ダウンロード不要」の説明のみ) | — |
+| S20-14(廃止 2026-08-11) | llama/Kokoro資産診断はS30-5で削除。セットアップ画面はApple Intelligence有効化と高品質声のOS設定導線を案内する | — |
+| S20-15(v2) | **LLM切替中表示**: `refreshProviders`は再検出開始時に`llmEngine`/`llmLocal`を空にして「翻訳エンジンを切替中…」を即時表示し、完了時に新エンジン名で上書きする。多重起動による表示不整合はS6-12(単一インスタンスロック)が機構で防ぐ | 実機UI確認(切替両方向) |
+| S20-16(廃止 2026-08-11) | onnxruntime隔離はKokoro削除(S30-4)で不要になり撤去 | — |
 | S20-17 | **E2Eハーネス頑健化(実地2026-08-11)**: (a) V11 speaking中チェックはV1/V5と別のen3文言(sales/conference/autumn系)を使う。enPcm再利用だとV8 liveでAIが発話するjaPcm英訳と語彙が重なり(実測containment 5/9=0.556≥閾値0.55)、確定がS19-1のAI送出窓+tail内に入った場合にdrop-echoへ誤爆してフレークする(症状: remote finalsEmittedが増えず`no remote final while phase was forced to speaking`)。(b) dev-app終了時の子孫プロセス探索は`/bin/ps`(setuid rootのためseatbelt配下でexecがEPERM)ではなく`pgrep -lP`のBFSで行う。旧実装はoffline実行でps失敗→掃除を丸ごとスキップ→Electron孤児が8299を塞ぎ、後続runがpreflightで全滅した。(c) 失敗調査用に`JIDO_E2E_DEVLOG=<path>`でdevアプリ全ログを保存でき、`JIDO_E2E=1`時はSTTエンジン選択・final・gate/arbiter判定・whisper所要msを`[dbg]`で出力する | `logArbiter`のcontainment実測+`test:e2e:local:offline`連続実行(2回目が起動できること=掃除の検証) |
 
 ## S21〜S26. 商用コクピットUI v2(S23・S24は字幕小窓・オフライン劣化用に予約)(設計: docs/DESIGN-UI-COCKPIT-V2.md)
@@ -308,16 +311,31 @@ whisper.cpp/LLM翻訳は旧OS・非対応ロケール・文脈依存処理向け
 | S27-4 | **イベント変換**: ヘルパーNDJSONの行跨ぎ復元(`NdjsonBuffer`)と発話ID採番(`AppleSttEventMapper`: partialは現行ID共有、finalで確定し次IDへ)。SttEventのlangにはセッション言語を必ず載せる(S1-8言語ゲートの判定材料) | `appleSpeech.test.ts` |
 | S27-5 | **フェイルオープン**: Apple経路の失敗(ヘルパー起動不能・ready/asset timeout・予期しない終了)はwhisperへ縮退しListenを止めない。ready前の音声はTS側でバッファしready後に一括供給 | `AutoSelectStt`実装+実機 |
 | S27-6 | **精度計測**: CER純関数(`src/shared/textMetrics.ts`: 正規化+編集距離、言語非依存)とA/Bベンチ(`scripts/experiments/stt-bench-apple.ts`: ベンチ専用ポート18178/9でwhisperと衝突なし)。2026-08-11計測: クリーン短文フィクスチャでは両者CER≈0%、final到達はApple側が一貫して先行(実会話音声での差は実地確認事項) | `textMetrics.test.ts`+ベンチ実行 |
-| S27-7 | **translate-appleヘルパー**(`scripts/translate-apple.swift`→`vendor/bin/translate-apple`): `probe <src:dst...>`=ペア状況(installed/supported/unsupported)。`serve`=NDJSON要求`{id,source,target,text}`→応答`{id,text|error}`の常駐プロセス。セッションは(source,target)ごとにキャッシュ、`prepareTranslation`で資産取得。**mainキューを塞がずdispatchMainで回す**(semaphore待ちはTranslationのコールバック配送とデッドロックする) | 実機スモーク(ja→en/en→ja/ja→zh)。`scripts/experiments/apple-mt-smoke.ts` |
-| S27-8 | **MTルーティング**: localモードの字幕翻訳は`AppleFirstTranslator`(Apple優先+LLM縮退)。Apple担当は純関数`decideMtRoute`で「mode=subtitle・sourceLang既知かつtargetと異なる・両言語が`config.appleMt.languages`にある・ペア導入済み」のみ。speak整形(スタイル/文脈注入が必要)と文脈依存処理はLLMのまま。Apple経路失敗は同一要求をLLMで再実行 | `appleMt.test.ts` |
+| S27-7 | **translate-appleヘルパー**(`scripts/translate-apple.swift`→`vendor/bin/translate-apple`): `probe <src:dst...>`=ペア状況(installed/supported/unsupported)。`serve`=NDJSON要求`{id,source,target,text[,candidates]}`→応答`{id,text|error}`の常駐プロセス。`source="auto"`はNLLanguageRecognizer(オンデバイス)でcandidates(サポート言語)制約の言語検出を行い、検出言語=targetなら原文をそのまま返す(S30-3)。セッションは(source,target)ごとにキャッシュ、`prepareTranslation`で資産取得。**mainキューを塞がずdispatchMainで回す**(semaphore待ちはTranslationのコールバック配送とデッドロックする) | 実機スモーク(ja→en/en→ja/ja→zh)。`scripts/experiments/apple-mt-smoke.ts` |
+| S27-8(廃止 2026-08-11) | AppleFirstTranslator(Apple優先+LLM縮退)と`decideMtRoute`はS30-3(Apple一本+再試行)で置換し削除 | — |
 | S27-9 | **tts-appleヘルパー**(`scripts/tts-apple.swift`→`vendor/bin/tts-apple`): `probe <bcp47...>`=ロケール別の導入済み最高品質声(premium>enhanced>default)。`serve`=NDJSON要求`{id,voice,text[,rate]}`→応答`{id,path}`(24kHz PCM16 mono WAV一時ファイル。呼び出し側が読後削除)。`{id,cancel:true}`で`stopSpeaking`。mainキュー配送のためdispatchMain必須。stdin EOFは処理中ジョブをドレインしてから終了 | 実機スモーク+`tts-bench-apple.ts` |
-| S27-10 | **local TTSルータ**: `createLocalTts()`=`LocalTtsRouter`(Apple→Kokoro→say)。Apple採用は純関数`appleVoiceUsable`で「導入済み声の品質≥`config.appleTts.minQuality`(既定enhanced)」のみ。**compact声(ロボ声)は採用しない**。enhanced/premium声はOS設定→アクセシビリティ→読み上げコンテンツから手動DLが必要(プログラム取得API無し)。Apple経路失敗はfallbackで再実行、`cancel()`は両系へ伝播。逐次(`createTts('local')`)とlive文単位合成(`SayStreamTts`内側)の両方が本ルータを通る | `appleTts.test.ts`+`kokoroTts.test.ts`(選択)+試聴ベンチ`/tmp/jido-tts-bench` |
+| S27-10(廃止 2026-08-11) | LocalTtsRouter(Apple→Kokoro→say)と`appleVoiceUsable`品質ゲートはS30-4(Apple一本)で置換し削除 | — |
 
 ## S28: 音響エコー抑制(P3。実機A/B待ち)
 
 | ID | 仕様 | テスト |
 |---|---|---|
 | S28-1 | **同時通訳マイクの音響AEC(opt-in)**: `audio-feed`第4引数`1`でApple VoiceProcessingIO取込(同一出力デバイスに鳴る他アプリ音声=会議相手音声・AI音声のスピーカー漏れをマイク信号から打ち消す。Kanary/FaceTime同方式)。AGCは自前ゲインと干渉するため無効化。`config.speak.live.voiceProcessing`(既定false=S7-19(v2)のraw取込を維持)、`JIDO_VOICE_PROCESSING=1/0`で強制。**フェイルオープン**: VPIO起動2秒以内の異常終了はVoiceAgentがraw取込へ自動縮退して継続。既定ONへの昇格は実機A/B(スピーカー再生環境でS19-1 drop-echo発生数と訳質を比較)の結果で判断する。ヘッドレス環境ではVPIO初期化が進まないことを実測済み(TCC/デーモン依存)——実機アプリ文脈での検証が受け入れ条件 | `voiceAgent.test.ts`(引数・縮退)+実機A/B(未) |
+
+## S30: ローカル=Apple純正一本化(2026-08-11。「シンプルに作る」ユーザー決定)
+
+ローカルモードの全処理をmacOS内蔵AIへ一本化: STT=SpeechAnalyzer(S27)、字幕翻訳=Translation、
+LLM(議事録・逐次整形・simul翻訳)=**Apple Foundation Models(Apple Intelligence)**、TTS=AVSpeech。
+縮退レーン(Qwen/llama.cpp・Ollama・Kokoro・say)とモデルDL機構は全削除し、**追加ダウンロードゼロ**にする。
+Windows展開を見据えた抽象は作らない(Mac一本化決定に従う。必要になった時に別途設計)。
+
+| ID | 仕様 | テスト |
+|---|---|---|
+| S30-1 | **llm-appleヘルパー+OpenAI互換アダプタ**: `scripts/llm-apple.swift`→`vendor/bin/llm-apple`。`probe`=Apple Intelligence可用性(`{available,reason}`。reason=appleIntelligenceNotEnabled/modelNotReady/deviceNotEligible/osTooOld)。`serve`=NDJSON要求`{id,system,prompt[,maxTokens,temperature]}`→ストリーミング応答`{id,delta}`*→`{id,done}`(失敗は`{id,error}`)。要求ごとに`LanguageModelSession(instructions:)`を新規作成、`{id,cancel:true}`で生成中断、起動時prewarm、stdin EOFは実行中ジョブをドレインして終了。TS側`AppleFmClient`はOpenAI SDKの使用面(`chat.completions.create`、stream両対応)だけを実装した`Llm.client`アダプタで、**全LLM消費者(議事録・LiveMinutes・逐次Rewriter・simul翻訳・プロファイル蒸留)は無改修**。messages→system統合+prompt結合、`maxPromptChars`(FMコンテキスト約4Kトークン対策)超過はprompt先頭=古い側を切り詰め「(前略)」を付ける。ストリーム中断(barge-in)はcancel送出。可用性理由は`fmReasonMessage`でユーザー向け操作案内へ変換 | `appleFm.test.ts`(純変換+フェイクヘルパーでアダプタ形状)+`llm.test.ts`(理由文言)+`npm run test:listen:local` |
+| S30-2 | **LLM選択の2値化**: `selectLlmPlan`は`'openai' \| 'apple-fm'`。local=常にapple-fm、cloud=検証済みキーでopenai・キー無し/無効はapple-fmへフォールバック(旧Ollamaプローブ削除)。`llmLocal`(S29-1のセキュア/ハイクオリティ表示)は実プロバイダから導出のまま | `localStack.test.ts`(4象限) |
+| S30-3 | **字幕翻訳のApple一本化**: localモードの`this.translator`は`AppleTranslator`のみ(LLM非依存=FM不可でも字幕翻訳は動く)。失敗は同一要求をAppleで1回だけ再試行し(再試行前のensureChildで死んだ常駐プロセスは自動再起動)、それでも失敗ならエラーを上げてlistenが翻訳エラー表示する。sourceLang不明は`source:"auto"`+candidates=`config.appleMt.languages`値でヘルパーの言語検出に委ねる(LLM縮退なし) | `appleMt.test.ts`(auto候補・再試行・R23 zhペア) |
+| S30-4 | **TTSのApple一本化**: `createLocalTts()`=`AppleTts`直結(ルータなし)。probeはロケール別の導入済み最良声(premium>enhanced>compact)を返しそのまま使う=**compact声でも動作**(品質ゲート撤廃。高品質化はOS設定→アクセシビリティ→読み上げコンテンツからの手動DLをセットアップ画面が案内)。cloudのキー無しフォールバックもsayではなくAppleTts。live文単位合成は`SayStreamTts(AppleTts)`=`apple-tts-stream` | `appleTts.test.ts`(選択固定)+試聴ベンチ`/tmp/jido-tts-bench` |
+| S30-5 | **ダウンロードゼロ**: `config.localAssets`・modelDownload・`LOCAL_MODELS_*` IPC・設定/診断のモデルDL UI・onnxruntime-node/kuromoji/pinyin-pro/phonemizer依存を全削除。設定のローカル選択時は「すべてmacOS内蔵AIで処理・追加ダウンロード不要」を表示。Whisper(縮退用STT)のモデルのみ従来どおり`npm run setup:models` | typecheck+`npm test`(参照ゼロ)+設定UI目視 |
 
 ## 廃止機能
 

@@ -1,6 +1,5 @@
 import type { Llm } from '../llm'
 import type { ProcessingMode } from '@shared/types'
-import { stripThinkStream } from '../llm'
 import { config } from '../../config'
 import { LocalWhisperStt } from '../stt/localWhisper'
 import type { SttProvider } from '../stt/SttProvider'
@@ -29,7 +28,7 @@ export type {
 
 /**
  * S16: config.speak.liveEngine('auto')の解決。既定はrealtime優先
- * (OpenAIキーがあればrealtime、なければ自前simul=ローカルLLMでも動く)。
+ * (OpenAIキーがあればrealtime、なければ自前simul=Apple FMでも動く)。
  */
 export function resolveLiveEngine(
   pref: 'auto' | 'simul' | 'realtime',
@@ -49,7 +48,7 @@ export function createStreamingTts(
   mode: ProcessingMode = 'cloud'
 ): StreamingTtsProvider {
   if (mode === 'local') {
-    // S27-10: Apple声(enhanced+)→Kokoro→sayのルータをlive文単位合成にも使う
+    // S30-4: Apple TTS(導入済み最良声)をlive文単位合成にも使う
     return new SayStreamTts(createLocalTts())
   }
   if (pref === 'cartesia' || (pref === 'auto' && process.env.CARTESIA_API_KEY)) {
@@ -58,7 +57,7 @@ export function createStreamingTts(
   return new OpenAiStreamTts()
 }
 
-/** LlmインターフェースからTranslateFnを作る(ローカルthinkingモデルは<think>除去 S2-4) */
+/** LlmインターフェースからTranslateFnを作る(local時はApple FM、cloudはOpenAI) */
 export function llmTranslateFn(llm: Llm): TranslateFn {
   return async function* (system: string, user: string): AsyncIterable<string> {
     const stream = await llm.client.chat.completions.create({
@@ -69,13 +68,10 @@ export function llmTranslateFn(llm: Llm): TranslateFn {
         { role: 'user', content: user }
       ]
     })
-    async function* deltas(): AsyncIterable<string> {
-      for await (const chunk of stream) {
-        const delta = chunk.choices[0]?.delta?.content
-        if (delta) yield delta
-      }
+    for await (const chunk of stream) {
+      const delta = chunk.choices[0]?.delta?.content
+      if (delta) yield delta
     }
-    yield* llm.local ? stripThinkStream(deltas()) : deltas()
   }
 }
 
@@ -88,7 +84,7 @@ export interface LiveInterpreterDeps {
   stt?: SttProvider
   /** テスト差替用。省略時はconfig.speak.simul.tts.providerで解決 */
   tts?: StreamingTtsProvider
-  /** S20: local時にKokoro優先・say縮退のstreamを選ぶ。 */
+  /** S30-4: local時はApple文単位合成のstreamを選ぶ。 */
   processingMode?: ProcessingMode
 }
 
@@ -113,7 +109,7 @@ export function createLiveInterpreter(
     return new RealtimeLaneAdapter(apiKey, opts, cb)
   }
 
-  if (!deps.llm) throw new Error('simulエンジンには翻訳LLMが必要です(OpenAIまたはOllama)')
+  if (!deps.llm) throw new Error('simulエンジンには翻訳LLMが必要です(OpenAIまたはApple Intelligence)')
   const simul = config.speak.simul
   const tts = deps.tts ?? createStreamingTts(config.speak.simul.tts.provider, deps.processingMode)
   return new SimulSession(

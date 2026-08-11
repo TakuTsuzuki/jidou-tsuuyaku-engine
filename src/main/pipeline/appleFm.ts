@@ -1,0 +1,303 @@
+import { execFile, spawn, type ChildProcessByStdio } from 'node:child_process'
+import { existsSync, mkdirSync, statSync } from 'node:fs'
+import { dirname } from 'node:path'
+import type { Readable, Writable } from 'node:stream'
+import type OpenAI from 'openai'
+
+/**
+ * S30-1: Apple Foundation Models(Apple Intelligence)によるオンデバイスLLM。
+ * 実体は scripts/llm-apple.swift(→vendor/bin/llm-apple)の常駐子プロセス。
+ *
+ * 既存の全LLM消費者(議事録・逐次整形・simul翻訳・プロファイル蒸留)は
+ * `Llm.client`のOpenAI SDK形状(chat.completions.create)だけに依存しているため、
+ * その最小面を実装したアダプタを差し込むことで消費者側は無改修で済む。
+ */
+
+export interface AppleFmOptions {
+  helperSrc: string
+  helperBin: string
+  label: string
+  /** オンデバイスFMのコンテキスト上限(約4Kトークン)対策。超過分は古い側から切る */
+  maxPromptChars: number
+  /** deltaが途絶したらエラー化する無応答タイムアウト(生成中はdeltaが継続的に届く) */
+  inactivityTimeoutMs: number
+  temperature: number
+}
+
+/** 消費者が実際に使っているOpenAI chat.completions.createの入力面 */
+export interface FmChatParams {
+  model: string
+  messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>
+  stream?: boolean
+  max_tokens?: number
+  max_completion_tokens?: number
+  response_format?: { type: 'json_object' }
+  temperature?: number
+}
+
+export interface FmRequest {
+  system: string
+  prompt: string
+  maxTokens?: number
+  temperature: number
+}
+
+/**
+ * S30-1: OpenAI形状メッセージ→FMヘルパー要求への純変換。
+ * systemは統合してinstructionsへ、それ以外は結合してpromptへ。
+ * コンテキスト超過はFM側で全体エラーになるため、prompt先頭(古い側)を事前に切り詰める。
+ */
+export function buildFmRequest(params: FmChatParams, opts: AppleFmOptions): FmRequest {
+  const system = params.messages
+    .filter((m) => m.role === 'system')
+    .map((m) => m.content)
+    .join('\n\n')
+  let prompt = params.messages
+    .filter((m) => m.role !== 'system')
+    .map((m) => m.content)
+    .join('\n\n')
+  if (prompt.length > opts.maxPromptChars) {
+    prompt = '(前略)\n' + prompt.slice(prompt.length - opts.maxPromptChars)
+  }
+  const maxTokens = params.max_tokens ?? params.max_completion_tokens
+  return {
+    system,
+    prompt,
+    ...(maxTokens !== undefined ? { maxTokens } : {}),
+    temperature: params.temperature ?? opts.temperature
+  }
+}
+
+let buildPromise: Promise<void> | null = null
+
+async function ensureHelper(opts: AppleFmOptions): Promise<void> {
+  if (
+    existsSync(opts.helperBin) &&
+    statSync(opts.helperBin).mtimeMs >= statSync(opts.helperSrc).mtimeMs
+  ) {
+    return
+  }
+  buildPromise ??= new Promise<void>((resolve, reject) => {
+    mkdirSync(dirname(opts.helperBin), { recursive: true })
+    execFile('swiftc', ['-O', opts.helperSrc, '-o', opts.helperBin], (err) =>
+      err ? reject(err) : resolve()
+    )
+  }).finally(() => {
+    buildPromise = null
+  })
+  return buildPromise
+}
+
+export interface FmProbeResult {
+  available: boolean
+  reason?: string
+}
+
+let probeCache: FmProbeResult | null = null
+
+/** Apple Intelligence可用性の照会(プロセス内キャッシュ)。不調はunavailable扱い */
+export async function probeAppleFm(opts: AppleFmOptions, force = false): Promise<FmProbeResult> {
+  if (probeCache && !force) return probeCache
+  try {
+    await ensureHelper(opts)
+    const stdout = await new Promise<string>((resolve, reject) => {
+      execFile(opts.helperBin, ['probe'], { timeout: 30_000 }, (err, out) =>
+        err ? reject(err) : resolve(out)
+      )
+    })
+    probeCache = JSON.parse(stdout.trim()) as FmProbeResult
+  } catch (err) {
+    probeCache = { available: false, reason: (err as Error).message.slice(0, 120) }
+  }
+  return probeCache
+}
+
+type HelperProcess = ChildProcessByStdio<Writable, Readable, Readable>
+
+interface Pending {
+  onDelta: (text: string) => void
+  onDone: () => void
+  onError: (err: Error) => void
+}
+
+interface HelperEvent {
+  type?: string
+  id?: number
+  delta?: string
+  done?: boolean
+  error?: string
+}
+
+/**
+ * llm-appleヘルパーのクライアント。OpenAI SDKの使用面(chat.completions.create)を
+ * 実装し、`asOpenAi()`でLlm.clientへ差し込む。ストリーミングはヘルパーのdelta行を
+ * OpenAI chunk形状へ変換する。
+ */
+export class AppleFmClient {
+  private child: HelperProcess | null = null
+  private readyPromise: Promise<void> | null = null
+  private nextId = 1
+  private readonly pending = new Map<number, Pending>()
+  private rest = ''
+
+  readonly chat = {
+    completions: {
+      create: (params: FmChatParams): Promise<unknown> => this.create(params)
+    }
+  }
+
+  constructor(private readonly opts: AppleFmOptions) {}
+
+  /** Llm.client(OpenAI SDK型)への唯一のキャスト点。使用面はcreateのみ(上記参照) */
+  asOpenAi(): OpenAI {
+    return this as unknown as OpenAI
+  }
+
+  private async ensureChild(): Promise<void> {
+    if (this.child && this.child.exitCode === null && this.child.signalCode === null) {
+      return this.readyPromise ?? undefined
+    }
+    await ensureHelper(this.opts)
+    const child = spawn(this.opts.helperBin, ['serve'], {
+      stdio: ['pipe', 'pipe', 'pipe']
+    }) as unknown as HelperProcess
+    this.child = child
+    this.rest = ''
+    this.readyPromise = new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('llm-apple ready timeout')), 30_000)
+      child.stdout.setEncoding('utf8')
+      child.stdout.on('data', (chunk: string) => {
+        this.rest += chunk
+        const lines = this.rest.split('\n')
+        this.rest = lines.pop() ?? ''
+        for (const line of lines) {
+          const trimmed = line.trim()
+          if (!trimmed) continue
+          let parsed: HelperEvent
+          try {
+            parsed = JSON.parse(trimmed)
+          } catch {
+            continue
+          }
+          if (parsed.type === 'ready') {
+            clearTimeout(timer)
+            resolve()
+            continue
+          }
+          if (typeof parsed.id !== 'number') continue
+          const entry = this.pending.get(parsed.id)
+          if (!entry) continue
+          if (parsed.error !== undefined) {
+            this.pending.delete(parsed.id)
+            entry.onError(new Error(parsed.error))
+          } else if (parsed.done) {
+            this.pending.delete(parsed.id)
+            entry.onDone()
+          } else if (parsed.delta !== undefined) {
+            entry.onDelta(parsed.delta)
+          }
+        }
+      })
+      child.on('exit', () => {
+        clearTimeout(timer)
+        const err = new Error('llm-apple exited')
+        for (const entry of this.pending.values()) entry.onError(err)
+        this.pending.clear()
+        reject(err)
+      })
+      child.on('error', (err) => {
+        clearTimeout(timer)
+        reject(err)
+      })
+    })
+    return this.readyPromise
+  }
+
+  private async create(params: FmChatParams): Promise<unknown> {
+    if (params.stream) return this.createStream(params)
+    let content = ''
+    for await (const delta of this.request(buildFmRequest(params, this.opts))) content += delta
+    return { choices: [{ message: { content } }] }
+  }
+
+  /** OpenAIストリーミング互換: chunk.choices[0].delta.content を逐次yield */
+  private async createStream(params: FmChatParams): Promise<AsyncIterable<unknown>> {
+    const source = this.request(buildFmRequest(params, this.opts))
+    async function* chunks(): AsyncGenerator<unknown> {
+      for await (const delta of source) {
+        yield { choices: [{ delta: { content: delta } }] }
+      }
+    }
+    return chunks()
+  }
+
+  /** 1要求のdeltaストリーム。イテレーション中断(barge-in等)はヘルパーへcancelを送る */
+  private async *request(req: FmRequest): AsyncGenerator<string> {
+    await this.ensureChild()
+    const id = this.nextId++
+    const queue: string[] = []
+    let done = false
+    let error: Error | null = null
+    let wake: (() => void) | null = null
+    const notify = (): void => {
+      wake?.()
+      wake = null
+    }
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const resetTimer = (): void => {
+      if (timer) clearTimeout(timer)
+      timer = setTimeout(() => {
+        error = new Error('llm-apple inactivity timeout')
+        this.pending.delete(id)
+        notify()
+      }, this.opts.inactivityTimeoutMs)
+    }
+    this.pending.set(id, {
+      onDelta: (text) => {
+        queue.push(text)
+        resetTimer()
+        notify()
+      },
+      onDone: () => {
+        done = true
+        notify()
+      },
+      onError: (err) => {
+        error = err
+        notify()
+      }
+    })
+    resetTimer()
+    this.child?.stdin.write(
+      JSON.stringify({
+        id,
+        system: req.system,
+        prompt: req.prompt,
+        ...(req.maxTokens !== undefined ? { maxTokens: req.maxTokens } : {}),
+        temperature: req.temperature
+      }) + '\n'
+    )
+    try {
+      for (;;) {
+        while (queue.length > 0) yield queue.shift() as string
+        if (error) throw error
+        if (done) return
+        await new Promise<void>((resolve) => {
+          wake = resolve
+        })
+      }
+    } finally {
+      if (timer) clearTimeout(timer)
+      if (!done && !error) {
+        // 消費者が途中でイテレーションを打ち切った(barge-in等)。生成を止める
+        this.pending.delete(id)
+        this.child?.stdin.write(JSON.stringify({ id, cancel: true }) + '\n')
+      }
+    }
+  }
+
+  dispose(): void {
+    this.child?.kill()
+    this.child = null
+  }
+}

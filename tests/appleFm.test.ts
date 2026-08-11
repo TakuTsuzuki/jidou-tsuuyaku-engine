@@ -1,0 +1,143 @@
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, describe, expect, it } from 'vitest'
+import {
+  AppleFmClient,
+  buildFmRequest,
+  type AppleFmOptions
+} from '../src/main/pipeline/appleFm'
+
+/**
+ * S30-1: ローカルLLM=Apple Foundation Models。
+ * OpenAI SDK互換アダプタ(chat.completions.create)の形状変換と、
+ * llm-apple serveプロトコル(delta/done/error)の消費をフェイクヘルパーで検証する。
+ */
+
+const baseOpts: AppleFmOptions = {
+  helperSrc: '/nonexistent',
+  helperBin: '/nonexistent',
+  label: 'apple-fm-test',
+  maxPromptChars: 6_000,
+  inactivityTimeoutMs: 3_000,
+  temperature: 0.3
+}
+
+describe('S30-1 buildFmRequest(OpenAI形状→FM要求の純変換)', () => {
+  it('systemを統合し、非systemメッセージを結合してpromptにする', () => {
+    const req = buildFmRequest(
+      {
+        model: 'apple-fm',
+        messages: [
+          { role: 'system', content: 'instr A' },
+          { role: 'system', content: 'instr B' },
+          { role: 'user', content: 'hello' },
+          { role: 'assistant', content: 'hi' },
+          { role: 'user', content: 'again' }
+        ]
+      },
+      baseOpts
+    )
+    expect(req.system).toBe('instr A\n\ninstr B')
+    expect(req.prompt).toBe('hello\n\nhi\n\nagain')
+    expect(req.maxTokens).toBeUndefined()
+    expect(req.temperature).toBe(0.3)
+  })
+
+  it('コンテキスト超過はprompt先頭(古い側)を切り詰めて(前略)を付ける', () => {
+    const opts = { ...baseOpts, maxPromptChars: 10 }
+    const req = buildFmRequest(
+      {
+        model: 'apple-fm',
+        messages: [{ role: 'user', content: 'aaaaabbbbbccccc' }]
+      },
+      opts
+    )
+    expect(req.prompt).toBe('(前略)\nbbbbbccccc')
+  })
+
+  it('max_tokens/max_completion_tokensとtemperatureを引き継ぐ', () => {
+    const req = buildFmRequest(
+      {
+        model: 'apple-fm',
+        messages: [{ role: 'user', content: 'x' }],
+        max_completion_tokens: 64,
+        temperature: 0.7
+      },
+      baseOpts
+    )
+    expect(req.maxTokens).toBe(64)
+    expect(req.temperature).toBe(0.7)
+  })
+})
+
+const dir = mkdtempSync(join(tmpdir(), 'apple-fm-client-'))
+const helper = join(dir, 'fake-llm-apple')
+// フェイク: promptにERRORを含むとerror、それ以外は2 delta+doneを返す
+writeFileSync(
+  helper,
+  `#!/usr/bin/env node
+const readline = require('node:readline')
+const rl = readline.createInterface({ input: process.stdin })
+console.log(JSON.stringify({ type: 'ready' }))
+rl.on('line', (line) => {
+  if (!line.trim()) return
+  const req = JSON.parse(line)
+  if (req.cancel) return
+  if (req.prompt.includes('ERROR')) {
+    console.log(JSON.stringify({ id: req.id, error: 'guardrail violation' }))
+    return
+  }
+  console.log(JSON.stringify({ id: req.id, delta: 'Hello ' }))
+  console.log(JSON.stringify({ id: req.id, delta: 'world' }))
+  console.log(JSON.stringify({ id: req.id, done: true }))
+})
+`
+)
+chmodSync(helper, 0o755)
+
+const clientOpts: AppleFmOptions = { ...baseOpts, helperSrc: helper, helperBin: helper }
+const clients: AppleFmClient[] = []
+function makeClient(): AppleFmClient {
+  const client = new AppleFmClient(clientOpts)
+  clients.push(client)
+  return client
+}
+
+afterAll(() => {
+  for (const c of clients) c.dispose()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+describe('S30-1 AppleFmClient(OpenAI互換アダプタ)', () => {
+  it('非ストリーミングはdeltaを連結してchoices[0].message.contentへ返す', async () => {
+    const res = (await makeClient().chat.completions.create({
+      model: 'apple-fm',
+      messages: [{ role: 'user', content: 'greet' }]
+    })) as { choices: Array<{ message: { content: string } }> }
+    expect(res.choices[0].message.content).toBe('Hello world')
+  })
+
+  it('stream:trueはOpenAI chunk形状(choices[0].delta.content)で逐次yieldする', async () => {
+    const stream = (await makeClient().chat.completions.create({
+      model: 'apple-fm',
+      stream: true,
+      messages: [{ role: 'user', content: 'greet' }]
+    })) as AsyncIterable<{ choices: Array<{ delta?: { content?: string } }> }>
+    const deltas: string[] = []
+    for await (const chunk of stream) {
+      const delta = chunk.choices[0]?.delta?.content
+      if (delta) deltas.push(delta)
+    }
+    expect(deltas).toEqual(['Hello ', 'world'])
+  })
+
+  it('ヘルパーのerrorは例外として伝わる(議事録側の失敗表示経路)', async () => {
+    await expect(
+      makeClient().chat.completions.create({
+        model: 'apple-fm',
+        messages: [{ role: 'user', content: 'ERROR please' }]
+      })
+    ).rejects.toThrow(/guardrail/)
+  })
+})

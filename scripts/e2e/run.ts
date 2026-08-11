@@ -75,7 +75,7 @@ const results: CheckResult[] = []
 
 async function main(): Promise<void> {
   const offlineProofPassed = await verifyOfflineEgress()
-  console.log('[preflight] checking local model and Ollama')
+  console.log('[preflight] checking local models and Apple FM')
   if (!existsSync(modelPath)) {
     throw new Error(`required model is missing: ${modelPath} (run npm run setup:models)`)
   }
@@ -85,26 +85,22 @@ async function main(): Promise<void> {
   console.log(`[preflight] model ✅ ${modelPath}`)
 
   if (profile.kind === 'local') {
-    for (const [label, path] of [
-      ['llama-server', config.localLlm.serverBin],
-      ['local LLM model', config.localLlm.modelPath]
-    ] as const) {
-      if (!existsSync(path)) {
-        throw new Error(`[local preflight] ${label} is missing: ${path}`)
-      }
+    // S30-1: localのLLMはApple Foundation Models。probeで可用性を前提確認する
+    if (!(await hasAppleFm())) {
+      throw new Error('[local preflight] Apple Intelligence(Foundation Models)が利用できません')
     }
-    console.log(`[local preflight] llama-server/model ✅ ${config.localLlm.label}`)
+    console.log(`[local preflight] Apple FM ✅ ${config.appleFm.label}`)
   }
 
-  const ollamaAvailable = profile.kind === 'cloud' ? await hasOllamaModel() : false
-  const translationChecksEnabled = profile.translationRequired || ollamaAvailable
+  const fmAvailable = profile.kind === 'cloud' ? await hasAppleFm() : false
+  const translationChecksEnabled = profile.translationRequired || fmAvailable
   if (profile.kind === 'local') {
     console.log('[local preflight] translation checks are required (SKIP disabled)')
   } else {
     console.log(
-      ollamaAvailable
-        ? '[preflight] Ollama ✅ translation checks enabled'
-        : '[preflight] Ollama unavailable; translation checks will be SKIP'
+      fmAvailable
+        ? '[preflight] Apple FM ✅ translation checks enabled'
+        : '[preflight] Apple FM unavailable; translation checks will be SKIP'
     )
   }
 
@@ -125,17 +121,18 @@ async function main(): Promise<void> {
 
   let localLlmPassed = true
   if (profile.kind === 'local') {
+    // S30-1: localのLLMはApple Foundation Models(probe+アダプタ初期化を待つ)
     const localState = await waitForStateCondition(
-      (state) => state.status.llmEngine === config.localLlm.label,
-      config.localLlm.startupTimeoutMs
+      (state) => state.status.llmEngine === config.appleFm.label,
+      60_000
     )
     localLlmPassed = !!localState
     results.push({
       check: checkName(profile, 'llmEngine'),
       outcome: localLlmPassed ? '✅' : '❌',
       detail: localLlmPassed
-        ? config.localLlm.label
-        : `expected ${config.localLlm.label}, got ${(await getState()).status.llmEngine ?? 'undefined'}`
+        ? config.appleFm.label
+        : `expected ${config.appleFm.label}, got ${(await getState()).status.llmEngine ?? 'undefined'}`
     })
   }
 
@@ -178,7 +175,7 @@ async function main(): Promise<void> {
     results.push({
       check: checkName(profile, 'V1 translation'),
       outcome: profile.translationRequired ? '❌' : 'SKIP',
-      detail: translationChecksEnabled ? 'V1 STT did not produce a target segment' : 'Ollama unavailable'
+      detail: translationChecksEnabled ? 'V1 STT did not produce a target segment' : 'Apple FM unavailable'
     })
   }
 
@@ -213,7 +210,7 @@ async function main(): Promise<void> {
     results.push({
       check: checkName(profile, 'V2 translation'),
       outcome: profile.translationRequired ? '❌' : 'SKIP',
-      detail: translationChecksEnabled ? 'V2 STT did not produce a target segment' : 'Ollama unavailable'
+      detail: translationChecksEnabled ? 'V2 STT did not produce a target segment' : 'Apple FM unavailable'
     })
   }
 
@@ -462,28 +459,16 @@ function generateFixtures(): { enPcm: Buffer; jaPcm: Buffer; ja2Pcm: Buffer; en2
   return { enPcm: pcm.en, jaPcm: pcm.ja, ja2Pcm: pcm.ja2, en2Pcm: pcm.en2, en3Pcm: pcm.en3, zhPcm: pcm.zh, jaWav: wavPaths.ja }
 }
 
-async function hasOllamaModel(): Promise<boolean> {
+/** S30-1: Apple Foundation Models(Apple Intelligence)の可用性。ヘルパーは必要ならビルド */
+async function hasAppleFm(): Promise<boolean> {
   try {
-    const response = await fetch('http://127.0.0.1:11434/api/tags', {
-      signal: AbortSignal.timeout(2000)
-    })
-    if (!response.ok) return false
-    const json = (await response.json()) as { models?: Array<{ name: string }> }
-    const names = (json.models ?? []).map((m) => m.name)
-    if (names.length === 0) return false
-    // コールドスタート対策: 翻訳(fastレーン)が使うモデルを事前ロードしておく。
-    // アプリ起動直後の初回翻訳が巨大モデルのロード待ちで40秒枠を超えるフレークを防ぐ
-    const fast = names.find((n) => /^(hermes3|qwen3\.6:4b|qwen3\.6:8b|qwen3:4b|qwen3:8b|gemma3:4b)/.test(n))
-    if (fast) {
-      console.log(`[preflight] warming Ollama model ${fast}`)
-      await fetch('http://127.0.0.1:11434/api/chat', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ model: fast, messages: [{ role: 'user', content: 'hi' }], options: { num_predict: 1 }, stream: false }),
-        signal: AbortSignal.timeout(120_000)
-      }).catch(() => {})
+    if (!existsSync(config.appleFm.helperBin)) {
+      execFileSync('swiftc', ['-O', config.appleFm.helperSrc, '-o', config.appleFm.helperBin], {
+        timeout: 180_000
+      })
     }
-    return true
+    const out = execFileSync(config.appleFm.helperBin, ['probe'], { timeout: 30_000 }).toString()
+    return (JSON.parse(out.trim()) as { available?: boolean }).available === true
   } catch {
     return false
   }

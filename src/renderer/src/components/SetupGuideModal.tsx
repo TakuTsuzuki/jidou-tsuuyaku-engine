@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { AppStatus, LocalModelsStatus, SetupSummary } from '@shared/types'
-import { deriveLocalDiagnostics } from '@shared/localModels'
+import type { AppStatus, SetupSummary } from '@shared/types'
 import { LLM_TIER_LABEL, llmTier } from '@shared/llmTier'
 import type { AudioInputInfo } from '../audio/capture'
 import { hasVirtualMic } from '../audio/playback'
@@ -24,16 +23,9 @@ export function SetupGuideModal({
   const [running, setRunning] = useState(false)
   const [result, setResult] = useState<SetupSummary | null>(null)
   const [diag, setDiag] = useState<LoopbackResult | 'running' | null>(null)
-  const [localModels, setLocalModels] = useState<LocalModelsStatus | null>(null)
-
-  const refreshLocalModels = async (): Promise<void> => {
-    const models = await window.cockpit?.getLocalModelsStatus()
-    if (models) setLocalModels(models)
-  }
 
   useEffect(() => {
     void hasVirtualMic().then(setBh16)
-    void refreshLocalModels()
   }, [result])
 
   const bh16Ok = result?.bh16 ?? bh16
@@ -52,14 +44,11 @@ export function SetupGuideModal({
   const runDiag = async (): Promise<void> => {
     setDiag('running')
     try {
-      const [loopback] = await Promise.all([testVirtualMicLoopback(), refreshLocalModels()])
-      setDiag(loopback)
+      setDiag(await testVirtualMicLoopback())
     } catch {
       setDiag('no-signal')
     }
   }
-
-  const localDiag = localModels ? deriveLocalDiagnostics(localModels, status) : null
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -81,25 +70,16 @@ export function SetupGuideModal({
             <small>{LLM_TIER_LABEL[llmTier(status?.llmLocal)].note}</small>
           </li>
         </ul>
-        <h4>ローカル処理(localモード)</h4>
-        {!localDiag && <p className="guide-intro">ローカル資産を確認中…</p>}
-        {localDiag && (
-          <ul className="guide-steps local-diagnostics">
-            <li>
-              LLM: llama-serverビルド {check(localDiag.llamaServerPresent)} / モデル{' '}
-              {check(localDiag.llamaModelPresent)} / health{' '}
-              {localDiag.llamaHealth === null ? '—' : check(localDiag.llamaHealth)}
-              <small>{localDiag.usageLabel}</small>
-            </li>
-            <li>
-              TTS: Kokoro資産 {check(localDiag.kokoroReady)}
-              {localDiag.kokoroMissingCount > 0 && ` (不足${localDiag.kokoroMissingCount}件)`}
-              {localDiag.kokoroMissingCount > 0 && (
-                <small>⚙ 設定 → 処理モード「ローカル」からモデルを取得してください</small>
-              )}
-            </li>
-          </ul>
-        )}
+        <h4>セキュア(ローカル)モード</h4>
+        <p className="guide-intro">
+          <small>
+            S30: 音声認識・翻訳・議事録・読み上げはすべてmacOS内蔵AIで処理します
+            (追加ダウンロード不要)。議事録には<b>Apple Intelligence</b>の有効化が必要です
+            (システム設定 → Apple IntelligenceとSiri)。読み上げの声質を上げるには
+            システム設定 → アクセシビリティ → 読み上げコンテンツ から各言語の
+            「拡張(Enhanced)/プレミアム」声を追加してください。
+          </small>
+        </p>
         {result?.error && <p className="open-questions">⚠︎ {result.error}</p>}
         <p className="guide-intro">
           <small>

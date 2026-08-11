@@ -5,16 +5,6 @@ import { appRoot } from './paths'
 
 const projectRoot = appRoot
 const virtualMicOverride = process.env.JIDO_VIRTUAL_MIC?.trim()
-const localModelsDir = join(projectRoot, 'data/models')
-const qwenGgufDest = 'qwen3-4b-instruct-2507-q4_k_m.gguf'
-const kokoroModelDest = 'kokoro/model.onnx'
-const kokoroVocabDest = 'kokoro/tokenizer.json'
-const kokoroVoice = { ja: 'jf_alpha', en: 'af_heart', zh: 'zf_xiaoxiao' } as Record<
-  import('@shared/types').Lang,
-  string
->
-const kokoroComparisonVoices = ['jm_kumo', 'zm_yunjian'] as const
-const kokoroDownloadVoices = [...new Set([...Object.values(kokoroVoice), ...kokoroComparisonVoices])]
 
 /**
  * モデル/プロバイダ選択・閾値の単一の集約点(不変条件「ハードコード禁止」)。
@@ -53,15 +43,27 @@ export const config = {
     languages: { ja: 'ja', en: 'en', zh: 'zh-Hans' } as Record<string, string>,
     requestTimeoutMs: 10_000
   },
-  /** S27-9: Apple AVSpeechSynthesizer TTS。enhanced以上の声がある言語のみ採用(未満はKokoro/say縮退) */
+  /**
+   * S30-1: ローカルLLM=Apple Foundation Models(Apple Intelligence, macOS 26+)。
+   * 議事録・逐次整形・simul翻訳のLlm面(OpenAI互換アダプタ)。旧llama.cpp/Ollamaレーンは削除
+   */
+  appleFm: {
+    helperSrc: join(projectRoot, 'scripts/llm-apple.swift'),
+    helperBin: join(projectRoot, 'vendor/bin/llm-apple'),
+    label: 'Apple Intelligence (on-device)',
+    /** オンデバイスFMのコンテキストは約4Kトークン。超過分は古い側から切り詰める */
+    maxPromptChars: 6_000,
+    /** deltaが途絶したらエラー化する無応答タイムアウト(生成中はdeltaが継続的に届く) */
+    inactivityTimeoutMs: 30_000,
+    temperature: 0.3
+  },
+  /** S27-9/S30-4: Apple AVSpeechSynthesizer TTS。導入済み最良声を使用(premium>enhanced>compact) */
   appleTts: {
     helperSrc: join(projectRoot, 'scripts/tts-apple.swift'),
     helperBin: join(projectRoot, 'vendor/bin/tts-apple'),
     label: 'Apple AVSpeech (on-device)',
     /** R23: 言語コード→BCP47。言語追加はここだけで済ませる */
     locales: { ja: 'ja-JP', en: 'en-US', zh: 'zh-CN' } as Record<string, string>,
-    /** compact(ロボ声)は採用しない。enhanced/premium声はOS設定から手動DLが必要 */
-    minQuality: 'enhanced' as 'default' | 'enhanced' | 'premium',
     requestTimeoutMs: 15_000
   },
   /** ローカルwhisper.cpp実行環境(arm64+Metalビルド。README「ローカルSTT」参照) */
@@ -103,65 +105,6 @@ export const config = {
       absMaxRms: 500,
       noiseFloorAlpha: 0.05
     }
-  },
-  /** S20: ローカル完結モードのLLM(llama.cpp llama-server, OpenAI互換API) */
-  localLlm: {
-    serverBin: join(projectRoot, 'vendor/llama.cpp/build/bin/llama-server'),
-    modelPath: join(localModelsDir, qwenGgufDest),
-    /** OpenAI互換APIのmodel名(llama-serverは任意文字列を受けるがUI表示にも使う) */
-    model: 'qwen3-4b-instruct-2507',
-    label: 'ローカル Qwen3-4B (llama.cpp, Metal)',
-    port: 8180,
-    ctxSize: 8192,
-    parallel: 4,
-    threads: 8,
-    startupTimeoutMs: 90_000
-  },
-  /** S20-6: ローカルTTS(Kokoro-82M ONNX)。 */
-  kokoro: {
-    modelPath: join(localModelsDir, kokoroModelDest),
-    vocabPath: join(localModelsDir, kokoroVocabDest),
-    voicesDir: join(localModelsDir, 'kokoro/voices'),
-    /** R23: 言語→voiceはconfigで差し替え可能(ハードコード禁止) */
-    voice: kokoroVoice,
-    speed: 1.0,
-    sampleRate: 24000,
-    maxTokens: 510,
-    label: 'Kokoro-82M (ONNX)'
-  },
-  /** S20-12: localモードの取得対象資産。整合性はサイズ一致で確認(チェックサムは商用時に導入検討)。 */
-  localAssets: {
-    dir: localModelsDir,
-    items: [
-      {
-        id: 'qwen3-gguf',
-        label: 'Qwen3-4B (翻訳・議事録)',
-        dest: qwenGgufDest,
-        url: 'https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf',
-        bytes: 2_497_281_120
-      },
-      {
-        id: 'kokoro-model',
-        label: 'Kokoro TTS本体',
-        dest: kokoroModelDest,
-        url: 'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/onnx/model.onnx',
-        bytes: 325_532_232
-      },
-      {
-        id: 'kokoro-vocab',
-        label: 'Kokoro語彙',
-        dest: kokoroVocabDest,
-        url: 'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/tokenizer.json',
-        bytes: 3_497
-      },
-      ...kokoroDownloadVoices.map((voice) => ({
-        id: `kokoro-voice-${voice}`,
-        label: `Kokoro音声 (${voice})`,
-        dest: `kokoro/voices/${voice}.bin`,
-        url: `https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/voices/${voice}.bin`,
-        bytes: 522_240
-      }))
-    ]
   },
   diarize: {
     enabled: true,
@@ -311,14 +254,6 @@ export const config = {
   },
   hotkeys: {
     pushToTalk: 'Alt+Space'
-  },
-  /** OpenAIキー未設定時のローカルLLMフォールバック(S2-3) */
-  ollama: {
-    baseUrl: 'http://127.0.0.1:11434',
-    /** 品質レーン(議事録・プロファイル蒸留): 接頭辞の優先順でインストール済みモデルから選ぶ */
-    preferred: ['qwen3.6', 'qwen3', 'gemma3', 'llama'],
-    /** 高速レーン(字幕翻訳/LiveMinutes): 小型モデル優先。無ければ品質レーンと同じ */
-    preferredFast: ['qwen3.6:4b', 'qwen3.6:8b', 'qwen3:4b', 'qwen3:8b', 'hermes3', 'gemma3:4b']
   }
 }
 

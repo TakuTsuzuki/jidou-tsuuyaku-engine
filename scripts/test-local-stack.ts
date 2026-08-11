@@ -1,6 +1,7 @@
 /**
- * S20 local完結パイプラインの結合スモーク(Electron不要)。
- * llama-server/モデルを実際に使うため、PMが `npm run test:listen:local` で実行する。
+ * S30 local完結パイプラインの結合スモーク(Electron不要)。
+ * Apple純正スタック(whisper STT+Apple Translation+Apple FM+Apple TTS)を実際に叩くため、
+ * PMが `npm run test:listen:local` で実行する。
  */
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -14,33 +15,47 @@ process.env.JIDO_PROCESSING_MODE = 'local'
 async function main(): Promise<void> {
   const { config } = await import('../src/main/config')
   const { getLlm } = await import('../src/main/pipeline/llm')
-  const { stopLlamaServer } = await import('../src/main/pipeline/llamaServer')
   const { LocalWhisperStt, stopWhisperServer } = await import(
     '../src/main/pipeline/stt/localWhisper'
   )
-  const { LlmTranslator } = await import('../src/main/pipeline/translate/openai')
-  const { SayTts } = await import('../src/main/pipeline/tts/say')
+  const { AppleTranslator } = await import('../src/main/pipeline/translate/appleMt')
+  const { AppleTts } = await import('../src/main/pipeline/tts/appleTts')
 
   let whisperSession: Awaited<ReturnType<InstanceType<typeof LocalWhisperStt>['start']>> | null = null
+  const appleMt = new AppleTranslator(config.appleMt)
+  const appleTts = new AppleTts(config.appleTts)
   try {
     for (const [label, path] of [
-      ['llama-server', config.localLlm.serverBin],
-      ['Qwen3 GGUF', config.localLlm.modelPath],
       ['whisper-server', config.localWhisper.serverBin],
       ['whisper model', config.localWhisper.modelPath]
     ] as const) {
-      if (!existsSync(path)) throw new Error(`${label}がありません: ${path}\n先に npm run setup:llama / npm run setup:models を実行してください`)
+      if (!existsSync(path)) throw new Error(`${label}がありません: ${path}\n先に npm run setup:models を実行してください`)
     }
 
+    // S30-1: 議事録・整形レーン(Apple Foundation Models)
     const llm = await getLlm(true)
-    if (!llm) throw new Error('ローカルLLMを起動できませんでした(llama-serverの/healthを確認)')
+    if (!llm) throw new Error('Apple Intelligenceを利用できません(システム設定で有効化を確認)')
     console.log(`LLM: ${llm.label}`)
-    const translator = new LlmTranslator(llm)
-    for (const targetLang of ['ja', 'zh'] as const) {
+    const res = (await llm.client.chat.completions.create({
+      model: llm.fastModel,
+      messages: [
+        { role: 'system', content: '1行で答えてください。' },
+        { role: 'user', content: '「おはようございます」を英語にすると?' }
+      ]
+    })) as { choices: Array<{ message?: { content?: string } }> }
+    const fmText = res.choices[0]?.message?.content?.trim() ?? ''
+    if (!fmText) throw new Error('Apple FMの応答が空です')
+    console.log(`FM応答: ${fmText}`)
+
+    // S30-3: 字幕翻訳レーン(Apple Translation、非既定ペア含む=R23)
+    for (const [source, targetLang] of [
+      ['en', 'ja'],
+      ['en', 'zh']
+    ] as const) {
       const started = Date.now()
-      const text = await translate(translator, 'Please send the revised budget by Friday.', targetLang)
+      const text = await translate(appleMt, 'Please send the revised budget by Friday.', source, targetLang)
       if (!text) throw new Error(`en→${targetLang} の訳文が空です`)
-      console.log(`en→${targetLang} ${Date.now() - started}ms: ${text}`)
+      console.log(`apple-mt en→${targetLang} ${Date.now() - started}ms: ${text}`)
     }
 
     const wavPath = ensureFixture(
@@ -68,27 +83,30 @@ async function main(): Promise<void> {
     await waitFor(() => finalText.length > 0, 10_000)
     console.log(`STT final: ${finalText}`)
 
-    const translated = await translate(translator, finalText, 'ja')
-    if (!translated) throw new Error('STT finalのローカル翻訳が空です')
-    const wav = await new SayTts().synthesize(translated, { lang: 'ja' })
-    if (wav.length <= 0) throw new Error('SayTtsのWAVが空です')
-    console.log(`STT→local翻訳→SayTts: ${wav.length} WAV bytes ✅`)
+    // S30-4: STT→Apple翻訳→Apple TTSの結合
+    const translated = await translate(appleMt, finalText, 'en', 'ja')
+    if (!translated) throw new Error('STT finalのApple翻訳が空です')
+    const wav = await appleTts.synthesize(translated, { lang: 'ja' })
+    if (wav.length <= 0) throw new Error('Apple TTSのWAVが空です')
+    console.log(`STT→apple-mt→apple-tts: ${wav.length} WAV bytes ✅`)
   } finally {
     await whisperSession?.close().catch(() => {})
     stopWhisperServer()
-    stopLlamaServer()
+    appleMt.dispose()
   }
 }
 
 async function translate(
-  translator: InstanceType<typeof import('../src/main/pipeline/translate/openai').LlmTranslator>,
+  translator: InstanceType<typeof import('../src/main/pipeline/translate/appleMt').AppleTranslator>,
   text: string,
+  sourceLang: Lang,
   targetLang: Lang
 ): Promise<string> {
   let out = ''
   for await (const delta of translator.translateStream({
     text,
     targetLang,
+    sourceLang,
     mode: 'subtitle',
     context: ''
   })) {
@@ -110,7 +128,12 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-void main().catch((err) => {
-  console.error(`local stack smoke failed: ${(err as Error).message}`)
-  process.exitCode = 1
-})
+void main()
+  .then(() => {
+    // llm-apple等の常駐子プロセスがイベントループを握るため明示終了する
+    process.exit(0)
+  })
+  .catch((err) => {
+    console.error(`local stack smoke failed: ${(err as Error).message}`)
+    process.exit(1)
+  })

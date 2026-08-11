@@ -6,10 +6,10 @@ import type { Readable, Writable } from 'node:stream'
 import type { TtsOptions, TtsProvider } from './TtsProvider'
 
 /**
- * S27-9: Apple AVSpeechSynthesizer(macOS 26+)によるオンデバイスTTS。
+ * S27-9/S30-4: Apple AVSpeechSynthesizer(macOS 26+)によるオンデバイスTTS。
  * 実体は scripts/tts-apple.swift(→vendor/bin/tts-apple)の常駐子プロセス。
- * enhanced/premium声はOS設定からの手動DLが必要なため、導入済み品質をprobeで確認し、
- * minQuality未満(compact声=ロボ声)のロケールはKokoro/sayへ縮退する(LocalTtsRouter)。
+ * ローカルTTSはこれ一本。ロケールごとに導入済み最良声(premium>enhanced>compact)を
+ * probeで解決して使う。高品質声はOS設定からの手動DL(セットアップ画面が案内)。
  */
 
 export type AppleVoiceQuality = 'default' | 'enhanced' | 'premium'
@@ -20,20 +20,7 @@ export interface AppleTtsOptions {
   label: string
   /** R23: 言語コード→BCP47。言語追加はここだけで済ませる */
   locales: Record<string, string>
-  /** この品質以上の声が導入済みの言語のみAppleを使う */
-  minQuality: AppleVoiceQuality
   requestTimeoutMs: number
-}
-
-const QUALITY_RANK: Record<AppleVoiceQuality, number> = { default: 0, enhanced: 1, premium: 2 }
-
-/** S27-10: Apple声の採用判定(純関数)。品質がminQuality未満なら縮退 */
-export function appleVoiceUsable(
-  quality: AppleVoiceQuality | null,
-  minQuality: AppleVoiceQuality
-): boolean {
-  if (quality === null) return false
-  return QUALITY_RANK[quality] >= QUALITY_RANK[minQuality]
 }
 
 let buildPromise: Promise<void> | null = null
@@ -207,40 +194,5 @@ export class AppleTts implements TtsProvider {
     for (const id of this.inflight) {
       this.child?.stdin.write(JSON.stringify({ id, cancel: true }) + '\n')
     }
-  }
-}
-
-/**
- * S27-10: local TTSのルータ。言語ごとにApple声の品質を確認し、
- * minQuality以上ならApple、未満・失敗はfallback(Kokoro/say)へ。
- * cancel()は両方へ伝える(どちらが処理中でも止まるように)。
- */
-export class LocalTtsRouter implements TtsProvider {
-  readonly name: string
-
-  constructor(
-    private readonly apple: AppleTts,
-    private readonly fallback: TtsProvider,
-    private readonly opts: AppleTtsOptions
-  ) {
-    this.name = `apple-tts→${fallback.name}`
-  }
-
-  async synthesize(text: string, opts?: TtsOptions): Promise<Buffer> {
-    const lang = opts?.lang ?? 'en'
-    const voice = await probeAppleVoice(this.opts, lang)
-    if (appleVoiceUsable(voice?.quality ?? null, this.opts.minQuality)) {
-      try {
-        return await this.apple.synthesize(text, opts)
-      } catch {
-        // S27-10: Apple経路失敗はfallbackで再実行(フェイルオープン)
-      }
-    }
-    return this.fallback.synthesize(text, opts)
-  }
-
-  cancel(): void {
-    this.apple.cancel()
-    this.fallback.cancel()
   }
 }

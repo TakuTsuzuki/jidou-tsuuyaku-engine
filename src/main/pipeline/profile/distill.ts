@@ -5,7 +5,7 @@ import type { SpeakerProfile } from './types'
 
 const MAX_PROFILE_TOKENS = 2000
 
-const systemPrompt = (local: boolean): string => `あなたは会議議事録から、次回以降の通訳に役立つ小さな話者プロファイルを抽出します。
+const systemPrompt = (): string => `あなたは会議議事録から、次回以降の通訳に役立つ小さな話者プロファイルを抽出します。
 以下のJSON形式だけを返してください:
 {
   "glossary": [{ "term": "固有名詞または専門用語", "translation": "議事録中の対訳" }],
@@ -14,9 +14,7 @@ const systemPrompt = (local: boolean): string => `あなたは会議議事録か
 }
 用語集には議事録から根拠のある固有名詞・専門用語と対訳だけを入れてください。
 stylePairsは話者「me」の発言だけから抽出し、ja→enのペアを最大5件にしてください。
-topicは簡潔な1行にしてください。該当項目がなければ配列は空にしてください。${
-  local ? '\n/no_think' : ''
-}`
+topicは簡潔な1行にしてください。該当項目がなければ配列は空にしてください。`
 
 interface DistilledProfile {
   glossary: SpeakerProfile['glossary']
@@ -73,7 +71,7 @@ export async function distillProfile(
       model: llm.qualityModel,
       ...(llm.local ? {} : { response_format: { type: 'json_object' as const } }),
       messages: [
-        { role: 'system', content: systemPrompt(llm.local) },
+        { role: 'system', content: systemPrompt() },
         { role: 'user', content: `次の議事録を抽出してください:\n\n${minutesMarkdown}` }
       ]
     })

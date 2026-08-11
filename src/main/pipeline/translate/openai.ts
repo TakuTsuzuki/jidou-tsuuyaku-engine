@@ -1,6 +1,5 @@
 import type { Lang } from '@shared/types'
 import type { Llm } from '../llm'
-import { stripThinkStream } from '../llm'
 import type { TranslateRequest, Translator } from './Translator'
 
 const LANG_NAME: Record<Lang, string> = {
@@ -22,7 +21,7 @@ const speakSystem = (target: Lang): string => `You are the user's voice in a liv
 - Match the user's style shown in the examples
 - Output only the ${LANG_NAME[target]} to be spoken aloud`
 
-/** LLM(OpenAI互換API: OpenAI本家/Ollamaローカル)によるストリーミング翻訳/Rewriter(日英中) */
+/** LLM(OpenAI互換API: OpenAI本家/Apple FMアダプタ)によるストリーミング翻訳/Rewriter(日英中) */
 export class LlmTranslator implements Translator {
   readonly name: string
 
@@ -31,9 +30,7 @@ export class LlmTranslator implements Translator {
   }
 
   async *translateStream(req: TranslateRequest): AsyncIterable<string> {
-    let system = req.mode === 'subtitle' ? subtitleSystem(req.targetLang) : speakSystem(req.targetLang)
-    // ローカルthinkingモデル(qwen3系)は思考を抑止(S2-4)
-    if (this.llm.local) system += '\n/no_think'
+    const system = req.mode === 'subtitle' ? subtitleSystem(req.targetLang) : speakSystem(req.targetLang)
     const examples =
       req.styleExamples
         ?.map((e) => `SOURCE: ${e.source}\nTARGET: ${e.target}`)
@@ -57,13 +54,9 @@ export class LlmTranslator implements Translator {
       ]
     })
 
-    async function* deltas(): AsyncIterable<string> {
-      for await (const chunk of stream) {
-        const delta = chunk.choices[0]?.delta?.content
-        if (delta) yield delta
-      }
+    for await (const chunk of stream) {
+      const delta = chunk.choices[0]?.delta?.content
+      if (delta) yield delta
     }
-    // <think>混入の保険はローカル時のみ通す(S2-4)
-    yield* this.llm.local ? stripThinkStream(deltas()) : deltas()
   }
 }

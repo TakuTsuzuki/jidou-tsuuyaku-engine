@@ -157,6 +157,14 @@ export class LiveInterpreter {
       { targetLang: this.deps.targetLang(), context: this.lastContext },
       {
         onEvent: (ev) => {
+          // S20-17(c): E2E失敗調査用(simulの無音はここでしか観測できない)
+          if (process.env.JIDO_E2E === '1' && ev.kind !== 'inputTranscript') {
+            console.log(
+              `[dbg] simul ev=${ev.kind}` +
+                (ev.kind === 'error' ? ` fatal=${ev.fatal} msg=${ev.message}` : '') +
+                (ev.kind === 'audio' ? ` bytes=${ev.pcm.byteLength}` : '')
+            )
+          }
           if (this.simul !== session || this.deps.phaseNow() !== 'live') return
           if (ev.kind === 'error') {
             this.onSimulError(session, ev.message, ev.fatal)
