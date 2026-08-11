@@ -30,12 +30,33 @@ function extraResources(): ExtraResource[] {
   return pkg.build?.extraResources ?? []
 }
 
+/**
+ * ビルド時に生成・取得される資産(.gitignore対象)。クリーンなチェックアウト・git worktree・
+ * CIには存在しないため、**実在の検証はこれらが揃っている環境でだけ**行う。
+ * 実体チェックの本体は `npm run preflight:dist`(パッケージビルド前に必ず実行)。
+ */
+const BUILD_TIME_ASSETS = ['vendor/', 'data/models']
+const isBuildTimeAsset = (from: string): boolean =>
+  BUILD_TIME_ASSETS.some((prefix) => from.startsWith(prefix))
+
 describe('S30-16 配布設定(extraResources)', () => {
-  it('同梱対象のfromがすべて実在する(消した資産の設定が残らない)', () => {
+  it('ビルド時生成でないfromは実在する(タイポ・移動漏れの検出)', () => {
     const missing = extraResources()
       .map((entry) => entry.from)
-      .filter((from) => !existsSync(join(root, from)))
+      .filter((from) => !isBuildTimeAsset(from) && !existsSync(join(root, from)))
     expect(missing).toEqual([])
+  })
+
+  it('ビルド時生成の資産は、揃っている環境でのみ実在を検証する(それ以外はpreflightの担当)', () => {
+    const assets = extraResources()
+      .map((entry) => entry.from)
+      .filter(isBuildTimeAsset)
+    expect(assets.length, 'ビルド時資産の宣言が消えている').toBeGreaterThan(0)
+    // 1つでも取得済みなら「資産を揃えた環境」とみなし、全部揃っていることを要求する。
+    // 何も無い環境(worktree/クリーンクローン/CI)ではこの検証を行わない。
+    const present = assets.filter((from) => existsSync(join(root, from)))
+    if (present.length === 0) return
+    expect(assets.filter((from) => !existsSync(join(root, from)))).toEqual([])
   })
 
   it('削除済みスタックのパスを同梱しない(Kokoro/llama.cppの残骸検出)', () => {
