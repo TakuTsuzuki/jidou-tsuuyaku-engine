@@ -1,10 +1,37 @@
-# 仕様定義とテスト対応表
+# SPECS — 現行仕様とテスト対応表
 
-テスト駆動の基準文書。仕様IDはテスト(`tests/*.test.ts`)から参照する。
-変更時は必ず対応するテストを先に書く。
+> **役割**: いま実装されている振る舞いの唯一のオーナー。仕様IDはテスト(`tests/*.test.ts`)と
+> コードから参照される。
+> **更新条件**: 挙動を変えるとき(**実装より先に**更新する)。原則に触れるなら
+> [PRINCIPLES.md](PRINCIPLES.md) も。事故を直したなら [ANTIPATTERNS.md](ANTIPATTERNS.md) に1件足す。
+> **読み方**: 章はレーン別。**該当する章だけ読む**。全部読む必要はない。
 
-## S1. 認識(STT)
+## 規約
 
+- **仕様IDは永久に変えない。** コード・テスト 144 ファイルから 139 種類が参照している
+- 章の並びはレーン別。**IDの番号順とは一致しない**(IDは歴史的な採番)
+- 廃止した仕様は本書から削除し、[archive/SPECS-retired.md](archive/SPECS-retired.md) へ
+  IDと理由だけ残す。全文は git 履歴にある
+- 番号の再利用は禁止(過去にID衝突による改番が2回発生している)
+- **既知のID衝突**(同一IDが別の仕様に使われている。参照箇所が多く改番できないため併存):
+  `S8-6(v2)`(instructions禁止 / 圧縮文脈の再生成)、`S9-6`(読み取り専用デバッグ / 6点観測)
+
+## 章の索引
+
+- **A. 聞く(STT・話者分離・言語)** — S1 / S27 / S10 / S11
+- **B. 翻訳・字幕** — S2 / S3
+- **C. 通訳(逐次・同時)** — S4 / S7 / S8 / S15 / S16 / S17
+- **D. 議事録・スレッド** — S5 / S12 / S13
+- **E. 音声経路・デバイス** — S6 / S14
+- **F. UI** — S18 / S19 / S21〜S26
+- **G. 処理モード・エンジン選択** — S20 / S28 / S30
+- **H. 検証・E2E** — S9
+
+---
+
+## A. 聞く(STT・話者分離・言語)
+
+### S1. 認識(STT)
 | ID | 仕様 | 検証 |
 |---|---|---|
 | S1-1 | 相手STTは`meetingLang`が明示指定(ja/en/zh)ならその言語へ固定し、`auto`選択時だけ自動判定する。me STTは従来どおり`auto`。旧仕様「認識は常にauto」は、ライブの細切れ窓がアイスランド語等へ暴走する実地結果を受け廃止した | `npm run test:e2e`(meetingLang=en)+ S1-4 |
@@ -20,8 +47,40 @@
 | S1-11 | (R21/D3)**VADは適応閾値+プリロール**: ノイズフロアEMA(非発話フレームのみ更新)×enter/exit比のヒステリシス(絶対下限/上限クランプ付き)で、固定閾値500を廃止。発話開始時はプリロールリング(既定400ms)を遡って発話バッファへ含める(語頭欠け防止)。partial推論の入力は末尾窓(既定10s)に限定し、長発話は無音の谷でソフト分割final(R17マージが表示上再結合)。パラメータは`config.vad` | `vad.test.ts`(純関数)+V9 |
 | S1-12 | (R21/D5)**キャプチャ〜STT間ロスレス**: タップ/マイクフレームはChannelIngest経由でAudioJournal(ch別リング、既定120s、seq採番)へ無条件記録。STTセッションはjournalのconsumerで、セッション死亡・再起動時は消費位置から追い付き、復帰リトライは無期限指数バックオフ(1s→30s上限。旧「3回/60sで永久停止」廃止)。journal溢れ(容量超の障害)は欠落秒数を明示通知する。この区間にフェーズ・状態を理由とした破棄コードを置かない | `audioJournal.test.ts`(純ロジック)+V11 |
 
-## S2. 翻訳レーン
+### S27. Apple純正STTエンジン(macOS 26+)
+競合Kanary.appのバンドル解析で判明した「STT=SpeechAnalyzer/SpeechTranscriber、
+翻訳=Translation.framework(いずれもOS純正・オンデバイス・費用ゼロ)」構成を当アプリにも導入。
+whisper.cpp/LLM翻訳は旧OS・非対応ロケール・文脈依存処理向けの縮退エンジンとして保持する。
 
+| ID | 仕様 | テスト |
+|---|---|---|
+| S27-1 | **stt-appleヘルパー**(`scripts/stt-apple.swift`→`vendor/bin/stt-apple`, mtimeリビルド): `probe <bcp47...>`=ロケール対応/導入状況をJSON 1行で返す。`run --locale <bcp47> [--control-fd 3]`=stdinのPCM16LE/16kHz monoをSpeechAnalyzer(volatile+fastResults, audioTimeRange)へ供給し、NDJSON(`ready`/`asset`/`partial`/`final`/`error`)を出力。fd3の`flush`=`finalize(through:nil)`で現バッファ確定(PTT用)、`quit`/stdin EOF=入力列終端→`finalizeAndFinishThroughEndOfInput`。モデル資産未導入は`asset`イベントを出してAssetInventoryで自動取得。**無音キープアライブ必須**: SpeechAnalyzerは供給停止中は解析が進まずポーズ確定も起きないため、stdin供給が250ms途絶えたら100msのゼロPCMを注ぎ続ける(E2E注入・タップ無音停止の両方で「finalが次の音声まで出ない」1つ遅れ確定を実測。実マイク連続ストリームと同じ意味論に揃える) | 実機スモーク(ja/en/zh 3ロケール+flush確定+ストリーム停止後の自然確定)。`scripts/experiments/apple-stt-smoke.ts` |
+| S27-2 | **ロケール解決**: 言語コード→BCP47は`config.appleStt.locales`のみ参照(R23: 言語追加はconfig 1箇所)。`auto`・表外言語はnull=Apple経路対象外 | `appleSpeech.test.ts` |
+| S27-3 | **エンジン自動選択**: `config.listen.stt.engine`('auto'既定/`JIDO_STT_ENGINE`で強制)。autoは「probe結果が対応かつ言語が具体値」ならappleSpeech、それ以外はlocalWhisper。判定は純関数`decideSttEngine` | `appleSpeech.test.ts` |
+| S27-4 | **イベント変換**: ヘルパーNDJSONの行跨ぎ復元(`NdjsonBuffer`)と発話ID採番(`AppleSttEventMapper`: partialは現行ID共有、finalで確定し次IDへ)。SttEventのlangにはセッション言語を必ず載せる(S1-8言語ゲートの判定材料) | `appleSpeech.test.ts` |
+| S27-5 | **フェイルオープン**: Apple経路の失敗(ヘルパー起動不能・ready/asset timeout・予期しない終了)はwhisperへ縮退しListenを止めない。ready前の音声はTS側でバッファしready後に一括供給 | `AutoSelectStt`実装+実機 |
+| S27-6 | **精度計測**: CER純関数(`src/shared/textMetrics.ts`: 正規化+編集距離、言語非依存)とA/Bベンチ(`scripts/experiments/stt-bench-apple.ts`: ベンチ専用ポート18178/9でwhisperと衝突なし)。2026-08-11計測: クリーン短文フィクスチャでは両者CER≈0%、final到達はApple側が一貫して先行(実会話音声での差は実地確認事項) | `textMetrics.test.ts`+ベンチ実行 |
+| S27-7 | **translate-appleヘルパー**(`scripts/translate-apple.swift`→`vendor/bin/translate-apple`): `probe <src:dst...>`=ペア状況(installed/supported/unsupported)。`serve`=NDJSON要求`{id,source,target,text[,candidates]}`→応答`{id,text|error}`の常駐プロセス。`source="auto"`はNLLanguageRecognizer(オンデバイス)でcandidates(サポート言語)制約の言語検出を行い、検出言語=targetなら原文をそのまま返す(S30-3)。セッションは(source,target)ごとにキャッシュ、`prepareTranslation`で資産取得。**mainキューを塞がずdispatchMainで回す**(semaphore待ちはTranslationのコールバック配送とデッドロックする) | 実機スモーク(ja→en/en→ja/ja→zh)。`scripts/experiments/apple-mt-smoke.ts` |
+| S27-9 | **tts-appleヘルパー**(`scripts/tts-apple.swift`→`vendor/bin/tts-apple`): `probe <bcp47...>`=ロケール別の導入済み最高品質声(premium>enhanced>default)。`serve`=NDJSON要求`{id,voice,text[,rate]}`→応答`{id,path}`(24kHz PCM16 mono WAV一時ファイル。呼び出し側が読後削除)。`{id,cancel:true}`で`stopSpeaking`。mainキュー配送のためdispatchMain必須。stdin EOFは処理中ジョブをドレインしてから終了 | 実機スモーク+`tts-bench-apple.ts` |
+
+### S10. 話者分離 V1(R16)
+| ID | 仕様 | 検証 |
+|---|---|---|
+| S10-1 | 相手音声のfinalは、同一Listenセッション内で最大2個の匿名クラスタへオンライン分類し、確信できる場合は安定した`S1`/`S2`、低信頼時は`S?`を付ける。`me`セッションは話者分離を通さない | `diarize.test.ts`(クラスタ純ロジック)+PM実機E2E(R16) |
+| S10-2 | partialは話者埋め込みを待たず即時通過させる。finalは埋め込み処理時間によらず入力順を維持し、helperのtimeout/crash時も落とさず`S?`でSTT・翻訳を継続する。モデル不在・機能無効でwrapperを適用しない場合は既存`S1`互換とする | wrapper結合+PM実機E2E(R16) |
+| S10-3 | 音声時刻は投入済みPCM16/16kHz monoのサンプル数で管理し、finalの時刻窓を固定長リングバッファから切り出す。短い・小音量・clipping過多の窓はcentroidを更新せず、クラスタ状態はListenのstart/stopごとに破棄する | `diarize.test.ts`(ring境界・EMA更新有無) |
+| S10-4 | R17の確定後処理順は `STT final → speaker確定 → 同一話者集約 → 翻訳/ContextStore/議事録` とし、`S?`を既知話者へ推測結合しない | `segmentMerge.test.ts`+PM実機E2E(R16/R17) |
+
+### S11. 言語のライブ切替
+| ID | 仕様 | 検証 |
+|---|---|---|
+| S11-1 | Listen中も相手/自分の言語セレクタを操作できる。相手言語の変更時は相手STTセッションを新しい`language`で再起動し、切替中の音声フレームは破棄してよい。自分言語の変更は以後の字幕翻訳・通訳ターゲットへ即時反映する | typecheck+実機 |
+| S11-3 | (実地バグ: live中に相手言語を変えても音声翻訳が旧言語のまま)言語変更は**稼働中のRealtime通訳セッション(live/逐次recording)の出力言語へも即時反映**する(`session.update`再送。サーバ拒否時はliveの自動再接続が新言語でセッションを作り直す)。言語を開始時に固定してよいのはセッション再生成で追従する箇所のみ | `realtimeSpeech.test.ts`+実機 |
+| S11-2 | (実地バグ 2026-08-06)言語変更時、**既存の確定セグメントへ新ターゲットの訳をバックフィル**する: 現在の言語設定で必要なターゲット(S2-1)のうち未生成のものだけを直近100セグメントへ追加生成する。既生成の訳は再翻訳せず、保存時も既存訳へマージする(`translations`を丸ごと置換して既存訳を消さない)。結合(S2-8)による再翻訳は従来どおり全ターゲットを引き直す | `langs.test.ts`+実機 |
+
+## B. 翻訳・字幕
+
+### S2. 翻訳レーン
 | ID | 仕様 | 検証 |
 |---|---|---|
 | S2-1 | (v2)final確定ごとに {自分の言語} ∪ {相手の言語(autoはme発話のみen既定)} から原文言語を除いた訳を生成する。旧{ja,en}固定は廃止(相手=中文で中文訳が出ない実地バグの原因だった) | `langs.test.ts` |
@@ -36,8 +95,7 @@
 | S2-11 | (実地2026-08-08)蒸留プロファイルの用語集は言語メタデータを持たないため、注入時に**ターゲット言語と文字体系が両立する訳語だけに絞る**(R23): en=かな/漢字を含む訳語を除外、zh=かなを含む訳語を除外、ja=「かな無し+簡体字専用字あり」の明確なzh訳語のみ除外(保守的判定)。言語切替テストでzh訳語に汚染された用語集が「必ず用語集の訳語を使う」指示と結合し、会話冒頭(文脈空)のja訳が中国語で出力された事故の根治。Listen翻訳はターゲット別に注入、Speak通訳もtargetLangで絞る | `profile.test.ts` |
 | S2-10 | (R12)会議ブリーフ(議題・参加者・用語集)は`UserSettings.meetingBrief`へ永続化し、設定UIで編集する(旧`BRIEF_UPDATE`チャンネルは廃止)。用語集は「原語 = 訳語」の行形式で入力し、翻訳プロンプト(S2)とRealtime文脈(S8-6)へ反映、議題は議事録タイトルに使う。スレッド初期化(S13-1)ではブリーフを保持する | `brief.test.ts` |
 
-## S3. 発言ログ表示(4ビュー v2: 言語名固定を廃止し一般化)
-
+### S3. 発言ログ表示(4ビュー)
 ビュー: **併記(原文+訳)/ 原文 / 相手(相手の言語のみ)/ 自分(自分の言語のみ)**。
 「相手の言語」はauto時、相手セグメントの原文言語に追従(me発話はenへ倒す)。
 
@@ -52,8 +110,9 @@
 | S3-7 | 自分のAI発話(me)は「母語原文+実際に発話した訳」を通常セグメントと同じ規則で表示 | `transcriptView.test.ts` |
 | S3-8 | 同一話者・同一言語の確定発話が2秒以内に続く場合は先行セグメントと同一IDで結合表示する。me確定文の相手音声混入はS19 LogArbiterが相手発話アクティブ窓+n-gram containmentで破棄する | `segmentMerge.test.ts`+`logArbiter.test.ts` |
 
-## S4. Speak
+## C. 通訳(逐次・同時)
 
+### S4. Speak(通訳状態機械)
 | ID | 仕様 | 検証 |
 |---|---|---|
 | S4-1 | 録音キー2回タップ(または長押し)で**通訳モード開始**、ワンタップで確定→翻訳→AI発話、翻訳中/発話中タップはbarge-in | 結合(実機) |
@@ -62,27 +121,7 @@
 | S4-5 | **通訳モードは自分の発話だけを拾う**。STTは言語自動判定とし、自分の言語以外と判定された区切りは破棄する(スピーカーから回り込む相手の声の混入対策)。マイクキャプチャはエコキャン有効(S7-6) | `micRouting.test.ts`+実機 |
 | S4-3 | PTTマイクの解決: 明示選択はそのまま。「システム既定」選択時、会議ルーティング中(既定入力=仮想マイク)は実マイク(ルーティング前の既定入力)へ解決する。見つからなければ非仮想の先頭 | `micResolve.test.ts` |
 
-## S5. 議事録
-
-- S5-1(v2) 登録フォルダへ保存(初回選択→記憶)のみ。Inkdown連携は商用UI刷新(2026-08-10)で
-  廃止(DESIGN-UI-COCKPIT-V2 §9.4)。ノート書き出しは`src/main/minutesFile.ts`(`minutesFile.test.ts`)
-
-## S6. 音声セットアップ(v3 タップ方式・既定デバイス無変更)
-
-| ID | 仕様 | 検証 |
-|---|---|---|
-| S6-1 | 仮想マイク(AI音声注入口)は`src/shared/virtualMic.ts`の候補名リストで解決し、`NinjaMic 16ch`を優先、移行期間は`BlackHole 16ch`へフォールバックする(大文字小文字無視・**部分一致**。Chromiumのラベルは"Default - <名前>"等CoreAudio名と完全一致しないため。完全一致は同一候補内で部分一致より優先し、集約デバイスが実デバイスに勝たない)。mainは`config.virtualMic.candidates`だけを参照し、`JIDO_VIRTUAL_MIC`があればE2E/実験用の最優先候補として先頭へ挿入する。候補リストは`AppStatus.virtualMicCandidates`でrendererへ伝搬し、rendererのsink解決・マイク除外もこれに従う(main/rendererの解決が割れるとTTSが別デバイスへ出る)。現行の自動インストーラ導線は同梱済み旧pkgを維持し、NinjaMic.pkgへ後続移行する | `virtualMic.test.ts`+`virtualMicPrefs.test.ts`+`audioPlan.test.ts`+実機 |
-| S6-5 | 復元時、保存していたデバイスが存在しない場合はスキップする(抜かれたヘッドセット等) | `audioPlan.test.ts` |
-| S6-7 | AI音声経路の自己診断: テストトーンを候補順で解決した同一仮想マイクの出力へ再生し、入力側で受信検証する。OKなのに届かない場合は会議アプリのマイク固定が原因と案内(推奨設定は「システムと同一」) | 実機 |
-| S6-8(v4) | **通訳モード区間のみ**既定入力→S6-1で解決した仮想マイクへ一時切替(会議アプリへは無音、AI音声のみ届く)。idle復帰・barge-in・ウォッチドッグ・アプリ終了のいずれでも必ず実マイクへ復元。既定出力・音量には一切触れない。**v4: 切替/復元はAudioRouteManagerのdesired-state直列キュー経由**: 連続するexit→enterは適用時に合流しデバイス操作0回(fire-and-forget exitとenterの並走でaudio-state.jsonが消え仮想マイクへ固着する実地レースの根治)。1トランザクション5sタイムアウト(ヘルパーのハングでキューが死なない=R10)。**v5: 切替の成否はキャッシュでなく実デバイスで照合(verify)し、失敗時は1回再適用**。通訳区間中は2秒ごとの**ドリフト監視**で、BTヘッドセット(HFP)や他アプリ(Discordマイクテスト等)による既定入力の奪い返しを検知して再適用する(上限5回、超過で原因を明示して警告)。内部キー/型の`bh16`は仮想マイクを表す歴史的名称として互換維持する | `audioRoute.test.ts`+`audioPlan.test.ts`+実機 |
-| S6-12 | **二重起動の禁止**: `app.requestSingleInstanceLock()`で2つ目のインスタンスは即終了する(既存ウィンドウを前面化)。2インスタンスが並走すると既定入力の適用を奪い合いCoreAudioが `AudioUnitRender -10863` を返して**マイクが無音**になり、デバッグAPIも8299 EADDRINUSEで死ぬ(実機で発生) | 実機+`scripts/dev-clean.sh` |
-| S6-13 | **rendererへのIPC送信は破棄済みウィンドウを弾く**(`src/main/ipcSend.ts`の`sendToWindow`)。`win()`はnullでなく破棄済みオブジェクトを返すため`?.`では守れず、終了時 stopLive→flush→addSpeakTranscript が "Object has been destroyed" でmain未捕捉例外→アプリ強制終了になった。破棄が明示された時だけ送信を止め、送信中の破棄レースも握り潰す | `ipcSend.test.ts` |
-| S6-11 | **起動時クラッシュ復帰**: 前回異常終了でaudio-state.jsonが残っていたら、起動時(`recoverAudioRouteAtStartup`)に既定入力を実マイクへ復元する(ファイル無しはno-op)。will-quitはルートマネージャの`releaseAll`経由で必ず復元 | `audioRoute.test.ts`+実機 |
-| S6-9 | 会議音声は**システム出力タップ**(Core Audioプロセスタップ, 自プロセス除外)で取得する。聞こえ方・音量操作はアプリなし時と完全同一(R15)。旧方式(BlackHole 2ch/リレー/複数出力装置)は全廃、旧装置は起動時に自動掃除。**変換レートはタップの申告値ではなく集約デバイスの実効レート(NominalSampleRate)を使う**(申告48k/実効16kの乖離で音声が3倍速に潰れwhisperが幻覚する実地バグ) | `npm run test:tap`+実機 |
-| S6-10(改) | **会議音声の録音保存(R18)**: タップ音声をWAV(16k mono)でuserData/recordingsへ10分単位で保存し、合計が上限(既定1GB)を超えたら古い順に削除する。録音中も5秒ごとにRIFF/dataサイズを現在値へ更新し、プロセス強制終了後も有効なWAVとして残す。**書き込みは非同期キュー**(メモリキュー+fs/promises直列flush)で行い、STT投入経路を同期I/Oでブロックしない(R21/D6。遅い外付けディスクでタップ→STTが詰まる構造の排除) | `recorder.test.ts` |
-
-## S7. 自分の声(常時ロギング)
-
+### S7. 自分の声(常時ロギング)
 v3: 通常時の生声は**会議アプリが実マイクを直接使う**(アプリを経由しない)。
 アプリは同じ実マイクを並行キャプチャしてme書き起こしに使う。
 
@@ -100,7 +139,6 @@ v3: 通常時の生声は**会議アプリが実マイクを直接使う**(ア�
 | S7-16 | (V9/V3パッケージ検証で発見: 起動→即開始でマイク取込とBH16送出がセッション中ずっと無音固着)rendererの音声デバイス解決は**すべて再試行つき**にする: (a)デバイス列挙probeの失敗は1秒間隔で最大10回再試行(devicechange頼み禁止) (b)startCapture失敗は2秒後に再試行 (c)再生プレイヤーのBH16シンク未解決(routedToMeeting=false)はプレイヤー存命中1秒間隔で再解決を試み、成功時にミュート解除して途中から経路を確立する。E2E(V9/V3)は意図的に起動直後へlisten-start/tapを打ち、この自己回復を回帰検証する | V9/V3(パッケージ版) |
 | S7-19(v3) | 逐次・Listen(me)のrendererマイク取込はEC/NS/AGC全OFFのraw AudioContext 48kHz+50msフレームを維持し、main入口の`downsample48to24`/`downsample48to16`を使う。**live音声通訳は例外**で、S17のCoreAudio HAL直取込→stateful 24kHz変換→480サンプル送信を使い、Chromium/IPCを通さない。`OpenAI-Safety-Identifier: jido-tsuyaku-local`はRealtime WSで維持する | `sendside.test.ts`+`realtimeSpeech.test.ts`+`voiceAgent.test.ts`+V3/V9 |
 | S8-16(v9) | **InputGate(EpiAgent方式)**: live realtimeのゲートはS17-1の`audio-feed`内で、RMS≥閾値 or peak≥閾値×4なら700ms開放し、閉時も同尺ゼロを送って時間軸を維持する。既定threshold=0(無効)。`shared/inputGate.ts`と`config.speak.live.inputGate`は参照元として残すが、mainのliveレーンには配線しない | `sendside.test.ts`+S17-1実機 |
-| S8-17(撤廃 v9) | renderer入力に必要だった`preLiveBuf`/`liveStarting`/追い付き投入は、S17のnative VoiceAgentでトグルON後にヘルパーが直接取込を開始する構成へ移行したため全廃 | S17-2/S17-3 |
 | S7-15 | (V9パッケージ検証で発見)AppStatusのrenderer同期は**push購読+初期pull**の二段構え: M2R.STATUSのpushだけでは、renderer購読確立前にmainがannounceした状態(例: 先行するlisten-start)を永久に取り逃がし、マイク取込が始まらない。rendererは購読確立直後に`STATUS_GET`(R2M)で現在状態をpullする。did-finish-load→announce()は継続(通常経路の即時性) | V9(パッケージ版)+実機 |
 | S7-14 | (実地: Shokz電源OFF後に内蔵マイクへ移らずミックス/STTが無音固着)マイクデバイス消失への自動追従: (a)rendererは掴んでいるストリームの全トラックが`ended`なら破棄して再解決し(エフェクト冒頭の検査+`ended`リスナー)、S4-3のフォールバック(実在する非仮想デバイスの先頭)で新しい実マイクへ移る (b)mainの通訳モード復元(`planInterpreterOff`)は、復元先デバイスが消えていて既定入力がBH16のままの場合、実在する実マイクへフォールバックする(ユーザーが手動変更済みなら触らない)。無音の仮想マイクに固着する経路を残さない | `audioPlan.test.ts`+実機 |
 | S7-13 | (パッケージ版の実地の根本原因)rendererのAudioWorklet読み込みは**絶対パス禁止**: `/worklets/…`はdevのviteサーバでは動くが、パッケージ版(file://でindex.htmlをロード)ではFSルートを指して404になり、addModule例外→キャプチャ/再生が無言で始まらない。`new URL('worklets/…', document.baseURI)`のページ相対で解決する。キャプチャ起動失敗のcatchはログへ出す(無言の握りつぶし禁止)。**パッケージ固有バグはdev起動のE2Eでは検出不能**のため、V9はパッケージ版バイナリに対しても実行できる(`test:e2e:mic -- <gain> /Applications/自動通訳くん.app`) | V9(パッケージ版) |
@@ -109,8 +147,7 @@ v3: 通常時の生声は**会議アプリが実マイクを直接使う**(ア�
 | S7-18 | (実地 2026-08-07: BT(HFP)マイクを会議アプリが占有中、当アプリの並行キャプチャがデジタル無音になりme書き起こし全滅+S7-11警告)**死んだマイクの自動フェイルオーバー**: rendererはキャプチャ中フレームのRMSを監視し、**デジタル無音(RMS<5)が10秒**続いたデバイスを「死んでいる」と判定して除外リストへ入れ、次の実マイク(内蔵等)へ自動で再解決・再キャプチャする。閾値はS7-11の警告(120)より大幅に厳しく、「ユーザーが黙っているだけ」(VPIO下でも床ノイズは残る)での誤切替を防ぐ。全候補が死んだら除外を無視して既定解決に留まる(ループ禁止)。除外はdevicechange・Listen停止でリセット。ユーザー明示選択とE2E上書きには適用しない。**あわせて'default'疑似IDの除外をラベル正規表現からdeviceId判定へ変更**(日本語macOSの「デフォルト - …」ラベルが/default -/iをすり抜けて疑似IDを返し、通訳区間にBH16へ追従しうるS7-7の穴=R23違反の実バグをテストが検出) | `micResolve.test.ts`(S7-18)+実機(実通話でfinal 0→36件の復活を確認) |
 | S7-9 | (S7-4改2の補強)rendererのマイク起動はレース安全: getUserMedia解決前にフェーズがtranslating/speakingへ進んでいたら取得済みストリームを即closeする(世代カウンタ)。開きっぱなしはAI音声ダッキングの要因 | 実装(App.tsx)+実機 |
 
-## S8. リアルタイム通訳レーン(gpt-realtime-translate)
-
+### S8. リアルタイム通訳レーン(gpt-realtime-translate)
 参考実装: 先行MVP(実マイク→Realtime Translation→仮想マイクの実証)。
 通訳モードの多段パイプライン(whisper→LLM→TTS)を、キーがある場合は音声→音声の単一ストリームに置換する。
 
@@ -124,28 +161,23 @@ v3: 通常時の生声は**会議アプリが実マイクを直接使う**(ア�
 | S8-14(v4) | 再生リングのプリロールは**EpiAgent準拠の固定300ms**(初回・フレーズ間とも。適応拡大なし)。v3の適応再プリロール(400→1600ms)は枯渇のたびに待ちを増幅し、simulのTTS片ギャップ(実測300〜700ms×18/38s)を体感2秒級に悪化させた。「途切れは短く頻繁に」へ倒す(EpiAgentの実績値)。underruns/rebuffersカウンタと流量報告(S14)は維持 | `speakStreamRing.test.ts`+実地 |
 | S8-5(v3) | 終了タップで入力送信を停止し、残出力のドレイン(イベント途絶800ms、最大5s)後もidleへは戻らず、**rendererの再生完了通知(workletドレイン)を待ってからidle復帰**する。音声チャンクを1つも送っていない場合とabort/cancel時は即idle。**v3: speakingウォッチドッグは「受信済み音声の実尺+余裕」で張り直す**(phaseTimeoutMs v2: capなし)。旧30s固定capは30秒超の訳を再生途中で切断した(実地 2026-08-07: 70秒録音→30.4秒の訳が30秒で切断+タイムアウト誤報)。入力/出力transcriptは「me: 原文+訳」としてログ・議事録に記録(S3-7/S7-5) | `speakMachine.test.ts`+`watchdog.test.ts`+実機 |
 | S8-6(v2) | **translationsエンドポイントへinstructionsを送ることは禁止**。実測(2026-08): unknown_parameterで拒否され**session.update全体(言語設定含む)が無効化**される上、音声送信後の更新再送がin-flight応答を汚し、以後の出力音声が合成無音(ゼロPCM)になる=逐次通訳が毎回無音になった根本原因(V3で機械検証)。文脈注入(会議ブリーフ・要約・直近発言の600トークン圧縮=buildContext)は**テキスト翻訳レーン(LLM)のみ**で使う。v1の「拒否時デグレード再送」設計は撤廃 | `contextInjection.test.ts`+V3 |
-| S8-7(撤廃 v8) | 原声ミックス(boost+compressor+duck→BH16)は**全廃**。同時通訳の送出はAI訳のみ(R19v4/EpiAgent準拠)。ミックス起因のクリップ(実測3388サンプル)・自己相殺・ダッキング機構も同時に撤去 | — |
 | S8-7(v5) | **原声ミックスはdesired-state**: `attachMicMix`は宣言(stream+gain)を保持し、プレイヤーが再生成されても(playback-stalled復旧・BH16再解決・ストリーム再開)宣言が生きている限り新プレイヤーへ**自動再接続**する。`detachMicMix`で宣言を撤回。旧実装はFlowMonitorのabort→closePlayerで原声が切れたまま二度と戻らない実地バグがあった(App.tsxのeffect依存が再発火しない) | 実装+実機(live中にplayback-stalled発生→原声継続) |
 | S8-8 | ミックス音量は設定スライダー(0〜1)で調整可能。original=生声/translated=AI音声。保存時に稼働中セッションへも即時反映し、値は0〜1へクランプ(不正値は1)。**desired-state宣言のgainにも反映**(S8-7v5) | `speakStreamRing.test.ts`(T24) |
 | S8-12 | (R10)Speakの失敗経路は握りつぶさない: 録音開始の失敗(whisper-server不在等)・録音中のSTTエラーは通知してidleへ復帰し既定入力を復元する。TTS結果が空WAVの場合もspeakingに固着せず即idleへ戻る | `speakRecovery.test.ts` |
 | S8-13 | (R10)startRecordingの非同期開始待ち中にliveが確定した場合、録音レーンはliveセッションを上書きしない(世代トークンで破棄)。逆方向はS8-10 v3のbarge-in | `speakRecovery.test.ts` |
 | S8-6(v2) | live中は会話の進行に応じて圧縮文脈を`contextRefreshMs`(既定15s)ごとに再生成し、内容が変化した場合のみ`session.update`で再注入する(R12/R14。開始時1回だけの注入では長い会議で文脈が陳腐化する) | `speakRecovery.test.ts` |
-| S8-11(撤廃 v8) | SilenceGate(無音スプライス=時間軸切り詰め)は**全廃**し、S8-16のInputGate(閉時ゼロ送出=時間軸維持、既定無効)へ置換。liveHoldSecスライダーも削除 | — |
 | S8-15改 | **通訳AI音声の声設定は廃止**(2026-08-09 ユーザー判断の設定画面整理)。translationsエンドポイントはvoice指定を一切受け付けない(2026-08-08 実APIプローブ: 3形状すべてunknown_parameterで拒否=「update全体無効化」を誘発するため、realtimeレーンには絶対に送らない)。simulエンジンのTTS話者は`config.speak.simul.tts.voice`固定。同時に`ttsProvider`設定も廃止し、TTSはOpenAIキー有無で自動選択(逐次通訳のローカル縮退用) | 実APIプローブ+V3回帰 |
-| S7-10(v4・撤回) | 旧「ECのみOFF、NS/AGC維持」および「全OFFで幻覚翻訳」の知見は、16k→24kアップサンプル+ブースト時代の条件によるものだったため撤回する。48k直送+20ms送信の実測でEpiAgent同等の完全rawが安定したため、現仕様はS7-19(v2)を正とする | `realtimeSpeech.test.ts`+実機 |
 | S8-9 | (R7 v2)逐次通訳のRealtimeレーンは、`recording`中に受信した翻訳音声チャンクを**mainでバッファし送出しない**。確定タップで`speaking`へ遷移した後にバッファを順次送出し、以後の受信分は即時送出する。cancel・barge-in・ウォッチドッグ復帰ではバッファを破棄する。ローカルレーンは従来どおり(確定後に翻訳→TTS) | `micRouting.test.ts`(純ロジック)+実機 |
 | S8-10(v4) | (R19 v4)**ライブ通訳セッション**: ヘッダーの「同時通訳」トグル(Listen中のみ有効・IPC `SPEAK_LIVE`)で会話中の任意タイミングに切り替える。逐次実行中のONはbarge-in中断し、ON中は`live`(LISTEN_STOP・quit・トグルOFFで終了)。既定入力→BH16切替前に実マイク名を解決し、S17のVoiceAgentがそのデバイスを直接取込してRealtime/simulへ送る。rendererフレームはlive音声通訳で消費しない。受信翻訳音声は即時再生、`live`にフェーズタイムアウトなし。Realtime WSは2秒間隔再接続・3連続失敗でidle復帰、S11-3言語切替とsimul分岐を維持。live中のPTT操作は無視する | `micRouting.test.ts`+`watchdog.test.ts`+`voiceAgent.test.ts`+V12(W4) |
 
-## S15. 再生位置・ハイライト・ダッキング(Audio Engine v4 W2)
-
+### S15. 再生位置・ハイライト
 | ID | 仕様 | 検証 |
 |---|---|---|
 | S15-1 | **再生位置トラッキング**: workletは実際に出力した非パディングサンプル累計(`playedSamples`)と投入累計を250ms周期で`position`報告する。位置は単調増加(後退報告は受信側で破棄)、新プレイヤー(=新ストリーム)でリセット。`getWorkletAudioStats`が`playedSamples`/`outputRate`/`playing`を返す | `speakStreamRing.test.ts`(ミラー) |
 | S15-2 | (R22-3)**文/フレーズ単位の再生位置ハイライト**: mainは逐次通訳の出力transcriptを`takeCompleteSentences`(CJK句点は即区切り・ラテンピリオドは直後空白のみ=R23言語非依存)で文に切り、文末時点の受信音声バイト数(**ストリーム相対**)をマーカー(`SPEAK_AUDIO_MARKER`)として送る。rendererは再生位置を入力バイトへ換算し「いま再生中の文」を解決、SpeakBarで済(淡)/再生中(強調)/未再生を色分けする。精度±1秒程度(transcriptと音声のdeltaは厳密同期ではない)。マーカーはidle/recordingへの遷移で破棄 | `playbackPosition.test.ts`+実機 |
 | S15-3 | (R22-2/INV-4)**動的ダッキング**: workletが実出力の有無をhangover(150ms)付き`activity`遷移として通知し、rendererは原声ミックスチェーンの`duckGain`(compressor→duckGain→userGain)を`setTargetAtTime`でランプする(ON=×0.4/attack 60ms、OFF=×1/release 300ms)。判定は**フェーズではなく実再生**(worklet=唯一の真実源)のためエンジン非依存で、AI音声レーンには作用しない。`duckTransitions`カウンタで遷移の発生を機械観測できる | `speakStreamRing.test.ts`(activityミラー)+実機 |
 
-## S16. liveエンジン境界とSimulEngine(Audio Engine v4 W3, R22-1)
-
+### S16. liveエンジン境界とSimulEngine
 liveの通訳エンジンは `LiveInterpreterSession` interface(pipeline/simul/types.ts)越しに差し替える。
 既定は `config.speak.liveEngine='auto'` = **OpenAIキーありならrealtime、なければsimul**
 (ベンチ実測 2026-08-07: simul合計≈4.2s(whisper 351ms+LLM first token 1.4s+OpenAI TTS TTFA 1.9s)
@@ -161,63 +193,7 @@ vs realtime≈2-4s。CARTESIA_API_KEY設定時はsimulのTTS段が~0.2sになり
 | S16-6 | **StreamingTtsProvider**: 文単位continuation合成のinterface。`openaiStream`(直列キュー+WAVパース+24kHzリサンプル)と`cartesia`(Sonic WS contexts。best-effort実装、失敗はonError→上位縮退)。SDK型はファイル内に閉じる (2026-08-08改: Cartesiaキーの設定UI/保存/環境変数マッピングは削除=ユーザー判断でOpenAI一本化。simulのTTSはOpenAI gpt-4o-mini-ttsで動作。CartesiaStreamTts実装はコードとして残置し、手動env CARTESIA_API_TOKEN...ではなく再配線が必要)| `openaiStream`はベンチ実測/`cartesia`は実キーでのスモーク待ち |
 | S16-7 | (実地2026-08-11で発見)**非fatalエラーでliveセッションを破棄しない**: simulレーンの単発失敗(guardAppend abort・LLM/TTS/STTの一時エラー)はSimulSession配下が自己回復する(S16-5のdirty追走・InferenceSchedulerの継続)ため、live.tsは**fatal(連続3失敗)のときだけ**破棄・縮退する。旧実装は非fatalでもセッション+VoiceAgent(=マイク供給)を破棄→2秒reconnectし、その間の発話が全損してS-Tのsourceコミットが数秒分まるごと欠落した(オフライン再現: `tsx scripts/simul-replay.ts <dbg-mic wav> [--teardown-at s --gap s]`=同一音声でテキスト層は無欠落、teardown模擬でのみ実測と同型の欠落)。あわせてfatal破棄・realtime再接続の**セッション境界では`transcriptAgent.flush()`(force)がペアリング状態(recentFinal/lastFinal)も畳む**: 残すと次セッション最初のspoken(別発話の訳)が3秒投機ペアリング(S17-5)・訳出バックログ(S17-9)経由で旧セグメントへ追記され「訳が1つずれる」誤対応になる。例外: **STT起動失敗はterminal**(セッションが二度と確立しない)としてSourceTrackerがqueueを畳み、SimulSessionが1回目から即fatalを上げる(非fatal継続だとliveが「無音の生存」で固まるため) | `liveSimulRecovery.test.ts`+`simulSessionErrors.test.ts` |
 
-## S9. E2Eセルフチェック境界
-
-| ID | 仕様 | 検証 |
-|---|---|---|
-| S9-1 | `JIDO_E2E=1` のときだけ `127.0.0.1:8299` にHTTPデバッグAPIを開く。未設定時はサーバを作成せず、外部インターフェースにはバインドしない | `debugServer.test.ts` |
-| S9-2 | 状態/Listen開始・停止/Speakタップ・フェーズ強制遷移をHTTPから直接操作できる。Listen開始では実デバイスの会議ルーティングを行わない | `debugServer.test.ts` + `npm run test:e2e` |
-| S9-3 | PCM16/16kHz monoのmeeting/mic注入は800サンプルごとに順次渡す。micはSpeakとListen(me)の両方へ渡し、`finalize=1` は末尾に1秒の無音を追加する | `debugServer.test.ts` + V1/V2 |
-| S9-4 | `npm run test:e2e` は既知の英日音声を生成・注入しV1/V2を文字列で判定する。Ollama不在時の翻訳検査とT2実装前のV5は合否対象から除外する | `npm run test:e2e` |
-| S9-6 | `JIDO_DEBUG=1` は**読み取り専用**の観測モード: `GET /state` のみ許可し、注入・操作ルートは403(JIDO_E2E限定のまま)。実会議・実地デバッグ中に流量カウンタを外部ツール(duplex-debug)から安全に覗くための口 | `debugServer.test.ts` |
-| S9-6v3 | (実地デバッグの6点観測)`JIDO_DEBUG=1`時、userData/debug/へ ①`dbg-mic`=マイク原音 ②`dbg-speak-out`=API生成音声+`dbg-tx-ai`=**BH16へ注入したAI枝のみの実信号**(再生workletの出力タップ。リング枯渇の無音も時間軸どおり) ③④`dbg-texts-*.jsonl`=live中の入力書き起こし(source)/送出訳(spoken)のdelta+絶対時刻 ⑤`dbg-bh16`=相手が聞く最終ミックス を保存する。⑥(相手が聞いた音の翻訳部分)はブラインド音源分離ではなく②'=dbg-tx-aiが分離真値。live中の`/state speakText`はliveレーンのsource/spoken末尾を返す。すべて製品動作(JIDO_DEBUG未設定)では不活性 | `speakStreamRing.test.ts`(encodeTapFrame)+実機 |
-| S9-5 | `POST /speak/live {"on":true|false}` でライブ通訳セッション(S8-10)を直接開始/終了できる(実デバイス切替は行わない)。`GET /state` はSpeakフェーズと受信済み翻訳音声の累計バイト数(`rtAudioBytes`)を返し、V8はこれで送受信を判定する | `debugServer.test.ts`+V8 |
-| S9-7 | (V9/V10: renderer実マイク経路のクローズドループ検証)`JIDO_E2E=1`かつ`JIDO_E2E_MIC`指定時のみ、mainがAppStatus.e2eMicLabelを設定し、rendererのマイク解決(`resolveMicDeviceId`第4引数)が仮想デバイス込みでそのラベルへ上書きされる(製品動作では常に無効)。`vendor/bin/audio-play`(scripts/audio-play.swift)が既定出力を変更せず指定デバイスへWAVを再生し、BH16ループバックで getUserMedia→ワークレット→IPC→whisper の実経路を通す。gain引数(既定0.05≒-26dB)で静かなBTマイク相当レベルを模擬し、VPIO/AGC喪失級の退行はV9が❌になることを赤テストで確認済み。`test:e2e:mic`=既知フレーズ一致(V9)、`test:e2e:soak`=過去録音の反復ソーク(V10) | `micResolve.test.ts`+V9/V10 |
-
-## S10. 話者分離 V1(R16)
-
-| ID | 仕様 | 検証 |
-|---|---|---|
-| S10-1 | 相手音声のfinalは、同一Listenセッション内で最大2個の匿名クラスタへオンライン分類し、確信できる場合は安定した`S1`/`S2`、低信頼時は`S?`を付ける。`me`セッションは話者分離を通さない | `diarize.test.ts`(クラスタ純ロジック)+PM実機E2E(R16) |
-| S10-2 | partialは話者埋め込みを待たず即時通過させる。finalは埋め込み処理時間によらず入力順を維持し、helperのtimeout/crash時も落とさず`S?`でSTT・翻訳を継続する。モデル不在・機能無効でwrapperを適用しない場合は既存`S1`互換とする | wrapper結合+PM実機E2E(R16) |
-| S10-3 | 音声時刻は投入済みPCM16/16kHz monoのサンプル数で管理し、finalの時刻窓を固定長リングバッファから切り出す。短い・小音量・clipping過多の窓はcentroidを更新せず、クラスタ状態はListenのstart/stopごとに破棄する | `diarize.test.ts`(ring境界・EMA更新有無) |
-| S10-4 | R17の確定後処理順は `STT final → speaker確定 → 同一話者集約 → 翻訳/ContextStore/議事録` とし、`S?`を既知話者へ推測結合しない | `segmentMerge.test.ts`+PM実機E2E(R16/R17) |
-
-## S11. 言語のライブ切替
-
-| ID | 仕様 | 検証 |
-|---|---|---|
-| S11-1 | Listen中も相手/自分の言語セレクタを操作できる。相手言語の変更時は相手STTセッションを新しい`language`で再起動し、切替中の音声フレームは破棄してよい。自分言語の変更は以後の字幕翻訳・通訳ターゲットへ即時反映する | typecheck+実機 |
-| S11-3 | (実地バグ: live中に相手言語を変えても音声翻訳が旧言語のまま)言語変更は**稼働中のRealtime通訳セッション(live/逐次recording)の出力言語へも即時反映**する(`session.update`再送。サーバ拒否時はliveの自動再接続が新言語でセッションを作り直す)。言語を開始時に固定してよいのはセッション再生成で追従する箇所のみ | `realtimeSpeech.test.ts`+実機 |
-| S11-2 | (実地バグ 2026-08-06)言語変更時、**既存の確定セグメントへ新ターゲットの訳をバックフィル**する: 現在の言語設定で必要なターゲット(S2-1)のうち未生成のものだけを直近100セグメントへ追加生成する。既生成の訳は再翻訳せず、保存時も既存訳へマージする(`translations`を丸ごと置換して既存訳を消さない)。結合(S2-8)による再翻訳は従来どおり全ターゲットを引き直す | `langs.test.ts`+実機 |
-
-## S14. 音声流量の自己監視(信頼性v6・ARCHITECTURE §12a-4)
-
-| ID | 仕様 | 検証 |
-|---|---|---|
-| S14-1(v2) | mainは通訳経路のホップ別カウンタを保持する: recordingは`pushAudio`、liveはVoiceAgentの480サンプル送出ごとに`micFramesIn`/`gateFramesOut`を同数加算する。`rtAudioBytesIn`(翻訳音声受信)/`rendererChunksOut`/rendererの`workletPushed`報告は従来どおり | `flowMonitor.test.ts`+`voiceAgent.test.ts` |
-| S14-2(v3) | recordingは従来の送信側`mic-stalled`/`gate-blocked`監視を維持する。liveは送信をnative VoiceAgentへ分離したためこの2ルールを無効化し、受信音声は増えるがworklet投入が5秒停滞する`playback-stalled`だけを維持する。警告は同一要因につき1セッション1回 | `flowMonitor.test.ts`+実装 |
-| S14-4 | (商用方針: 診断機構を製品本体へ入れない)信号レベルの途切れ診断は**随伴デバッグアプリ**(`npm run debug:companion`、別プロセス)が担う: BH16入力と実マイクをaudio-monitorヘルパーで監視し、発話中の120ms〜2sの穴を`GapDetector`(純ロジック、src/shared/signalGapはこのツール専用ライブラリ)で検出、`diagnoseOutputGap`(マイク側にも穴→mic-input / アンダーラン増→network-jitter / その他→renderer-path)で原因ホップを自動診断し、userData/debug/へセッションログを保存。本体側はS9-6の読み取り専用/state(JIDO_DEBUG=1、既定OFF)だけを提供する。`npm run dev:debug`で本体+随伴アプリを同時起動 | `signalGap.test.ts`+実機 |
-| S14-3 | E2E V8(V12方式)はカウンタの流量(VoiceAgent 480チャンク→rt→renderer)がすべて>0であることも検証する | V8/V12 |
-| S14-5 | (R21)Listen経路にもch別流量カウンタを持つ: `ingestFrames`(ChannelIngest受領)/`journalDropped`(リング溢れ破棄。正常時は常に0)/`sttConsumed`(STTセッション消費)/`finalsEmitted`(final発火)をremote/me別に保持し、`GET /state`(S9-5/S9-6)で返す。V11はこれで「journalDropped=0かつ両ch finalsEmitted>0」を機械判定する | `debugServer.test.ts`+V11 |
-
-## S13. スレッド初期化(R20)
-
-| ID | 仕様 | 検証 |
-|---|---|---|
-| S13-1 | ヘッダー左上の🔄(スレッド更新)ボタンで現在のスレッドを初期化する: rendererの発言ログ・LiveMinutesを空にし、mainの確定セグメント・ContextStore(ローリング文脈)・議事録バッファを破棄する。Listen中でも操作可能で、セッションstampを新規採番し、以後の自動保存(S12)・文脈注入(S8-6)は初期化後の内容だけを使う。誤操作防止に確認ダイアログを挟む | typecheck+実機 |
-
-## S12. 議事録の3階層保存
-
-| ID | 仕様 | 検証 |
-|---|---|---|
-| S12-1 | Listen開始時に一度だけ生成した`meeting-YYYYMMDD-HHmmss`を共用し、停止時に`recordings/<stamp>.wav`(長時間時はpart分割)、確定発言があれば`transcripts/<stamp>.md`と`minutes/<stamp>.md`をuserDataへ自動保存する | `transcriptMarkdown.test.ts`+実機 |
-| S12-2 | transcriptは確定発言の時刻・話者・原文・翻訳を純関数でMarkdown化する。MinutesGeneratorによる議事録生成は停止をブロックしない非同期処理とし、LLM未設定/生成失敗時も`生成失敗`注記のmdを保存する | `transcriptMarkdown.test.ts`+実機 |
-| S12-4 | (実地2026-08-08の調査で発見)Listen中にアプリを終了(⌘Q/will-quit)しても、`listen.stop()`を終了シーケンスに含めて発言ログ・議事録を保存する(音声ルート復元より先)。従来は停止ボタンを押さず終了すると会議記録が丸ごと失われた(録音wavのみ連続書き込みで残存) | typecheck+実機 |
-| S12-3 | 📝ボタンの手動エクスポート(登録フォルダ/Inkdown)は従来どおり残し、同じtranscript純関数を共用する | unit+実機 |
-
-## S17. 3エージェント分離(W1〜W4)
-
+### S17. 3エージェント分離
 本章は `docs/DESIGN-THREE-AGENTS-V9.md` のS-V(Speak音声エージェント)を正とし、
 EpiAgent `TranslationRouter` / `StreamingResampler` の音声送信経路を忠実に移植する。
 
@@ -233,16 +209,59 @@ EpiAgent `TranslationRouter` / `StreamingResampler` の音声送信経路を忠�
 | S17-5 | **S-T(TranscriptAgent)**: LiveInterpreterのinput/output transcript deltaを購読し、到着ごとに同一IDのme partial segmentを`TRANSCRIPT`で即時更新する。source文末(`。`・`.`・`?`・`!`、全角感嘆符/疑問符も含む)または3秒のデルタ途絶でfinal化し、時間近接のspokenを実際の送出訳として同一セグメントへペアリング、ContextStore/議事録へ記録する。表示にデバウンスは入れない。逐次通訳の確定正規化も同じ純関数を使う | `transcriptAgent.test.ts`+`speakRecovery.test.ts`+`listenThread.test.ts` |
 | S17-6 | **V12ネイティブE2E**: `JIDO_E2E=1`の場合だけ`JIDO_E2E_FEED_DEVICE`でVoiceAgent入力名を上書きできる。V8は`JIDO_VIRTUAL_MIC`または実機のS6-1候補順で仮想マイクを解決し、`audio-play`でフィクスチャWAVを同デバイスへ再生してS-V取込流量・翻訳音声バイト・S-T由来me final・idle復帰を判定する。通常製品起動ではこの環境変数を無視する | `speakRecovery.test.ts`+`npx tsx scripts/e2e/run.ts`(V8/V12) |
 
-## S18. コクピットUI改善(実地フィードバック 2026-08-08)
+## D. 議事録・スレッド
 
+### S5. 議事録
+- S5-1(v2) 登録フォルダへ保存(初回選択→記憶)のみ。Inkdown連携は商用UI刷新(2026-08-10)で
+  廃止(DESIGN-UI-COCKPIT-V2 §9.4)。ノート書き出しは`src/main/minutesFile.ts`(`minutesFile.test.ts`)
+
+### S12. 議事録の3階層保存
+| ID | 仕様 | 検証 |
+|---|---|---|
+| S12-1 | Listen開始時に一度だけ生成した`meeting-YYYYMMDD-HHmmss`を共用し、停止時に`recordings/<stamp>.wav`(長時間時はpart分割)、確定発言があれば`transcripts/<stamp>.md`と`minutes/<stamp>.md`をuserDataへ自動保存する | `transcriptMarkdown.test.ts`+実機 |
+| S12-2 | transcriptは確定発言の時刻・話者・原文・翻訳を純関数でMarkdown化する。MinutesGeneratorによる議事録生成は停止をブロックしない非同期処理とし、LLM未設定/生成失敗時も`生成失敗`注記のmdを保存する | `transcriptMarkdown.test.ts`+実機 |
+| S12-4 | (実地2026-08-08の調査で発見)Listen中にアプリを終了(⌘Q/will-quit)しても、`listen.stop()`を終了シーケンスに含めて発言ログ・議事録を保存する(音声ルート復元より先)。従来は停止ボタンを押さず終了すると会議記録が丸ごと失われた(録音wavのみ連続書き込みで残存) | typecheck+実機 |
+| S12-3 | 📝ボタンの手動エクスポート(登録フォルダ/Inkdown)は従来どおり残し、同じtranscript純関数を共用する | unit+実機 |
+
+### S13. スレッド初期化(R20)
+| ID | 仕様 | 検証 |
+|---|---|---|
+| S13-1 | ヘッダー左上の🔄(スレッド更新)ボタンで現在のスレッドを初期化する: rendererの発言ログ・LiveMinutesを空にし、mainの確定セグメント・ContextStore(ローリング文脈)・議事録バッファを破棄する。Listen中でも操作可能で、セッションstampを新規採番し、以後の自動保存(S12)・文脈注入(S8-6)は初期化後の内容だけを使う。誤操作防止に確認ダイアログを挟む | typecheck+実機 |
+
+## E. 音声経路・デバイス
+
+### S6. 音声セットアップ(タップ方式・既定デバイス無変更)
+| ID | 仕様 | 検証 |
+|---|---|---|
+| S6-1 | 仮想マイク(AI音声注入口)は`src/shared/virtualMic.ts`の候補名リストで解決し、`NinjaMic 16ch`を優先、移行期間は`BlackHole 16ch`へフォールバックする(大文字小文字無視・**部分一致**。Chromiumのラベルは"Default - <名前>"等CoreAudio名と完全一致しないため。完全一致は同一候補内で部分一致より優先し、集約デバイスが実デバイスに勝たない)。mainは`config.virtualMic.candidates`だけを参照し、`JIDO_VIRTUAL_MIC`があればE2E/実験用の最優先候補として先頭へ挿入する。候補リストは`AppStatus.virtualMicCandidates`でrendererへ伝搬し、rendererのsink解決・マイク除外もこれに従う(main/rendererの解決が割れるとTTSが別デバイスへ出る)。現行の自動インストーラ導線は同梱済み旧pkgを維持し、NinjaMic.pkgへ後続移行する | `virtualMic.test.ts`+`virtualMicPrefs.test.ts`+`audioPlan.test.ts`+実機 |
+| S6-5 | 復元時、保存していたデバイスが存在しない場合はスキップする(抜かれたヘッドセット等) | `audioPlan.test.ts` |
+| S6-7 | AI音声経路の自己診断: テストトーンを候補順で解決した同一仮想マイクの出力へ再生し、入力側で受信検証する。OKなのに届かない場合は会議アプリのマイク固定が原因と案内(推奨設定は「システムと同一」) | 実機 |
+| S6-8(v4) | **通訳モード区間のみ**既定入力→S6-1で解決した仮想マイクへ一時切替(会議アプリへは無音、AI音声のみ届く)。idle復帰・barge-in・ウォッチドッグ・アプリ終了のいずれでも必ず実マイクへ復元。既定出力・音量には一切触れない。**v4: 切替/復元はAudioRouteManagerのdesired-state直列キュー経由**: 連続するexit→enterは適用時に合流しデバイス操作0回(fire-and-forget exitとenterの並走でaudio-state.jsonが消え仮想マイクへ固着する実地レースの根治)。1トランザクション5sタイムアウト(ヘルパーのハングでキューが死なない=R10)。**v5: 切替の成否はキャッシュでなく実デバイスで照合(verify)し、失敗時は1回再適用**。通訳区間中は2秒ごとの**ドリフト監視**で、BTヘッドセット(HFP)や他アプリ(Discordマイクテスト等)による既定入力の奪い返しを検知して再適用する(上限5回、超過で原因を明示して警告)。内部キー/型の`bh16`は仮想マイクを表す歴史的名称として互換維持する | `audioRoute.test.ts`+`audioPlan.test.ts`+実機 |
+| S6-12 | **二重起動の禁止**: `app.requestSingleInstanceLock()`で2つ目のインスタンスは即終了する(既存ウィンドウを前面化)。2インスタンスが並走すると既定入力の適用を奪い合いCoreAudioが `AudioUnitRender -10863` を返して**マイクが無音**になり、デバッグAPIも8299 EADDRINUSEで死ぬ(実機で発生) | 実機+`scripts/dev-clean.sh` |
+| S6-13 | **rendererへのIPC送信は破棄済みウィンドウを弾く**(`src/main/ipcSend.ts`の`sendToWindow`)。`win()`はnullでなく破棄済みオブジェクトを返すため`?.`では守れず、終了時 stopLive→flush→addSpeakTranscript が "Object has been destroyed" でmain未捕捉例外→アプリ強制終了になった。破棄が明示された時だけ送信を止め、送信中の破棄レースも握り潰す | `ipcSend.test.ts` |
+| S6-11 | **起動時クラッシュ復帰**: 前回異常終了でaudio-state.jsonが残っていたら、起動時(`recoverAudioRouteAtStartup`)に既定入力を実マイクへ復元する(ファイル無しはno-op)。will-quitはルートマネージャの`releaseAll`経由で必ず復元 | `audioRoute.test.ts`+実機 |
+| S6-9 | 会議音声は**システム出力タップ**(Core Audioプロセスタップ, 自プロセス除外)で取得する。聞こえ方・音量操作はアプリなし時と完全同一(R15)。旧方式(BlackHole 2ch/リレー/複数出力装置)は全廃、旧装置は起動時に自動掃除。**変換レートはタップの申告値ではなく集約デバイスの実効レート(NominalSampleRate)を使う**(申告48k/実効16kの乖離で音声が3倍速に潰れwhisperが幻覚する実地バグ) | `npm run test:tap`+実機 |
+| S6-10(改) | **会議音声の録音保存(R18)**: タップ音声をWAV(16k mono)でuserData/recordingsへ10分単位で保存し、合計が上限(既定1GB)を超えたら古い順に削除する。録音中も5秒ごとにRIFF/dataサイズを現在値へ更新し、プロセス強制終了後も有効なWAVとして残す。**書き込みは非同期キュー**(メモリキュー+fs/promises直列flush)で行い、STT投入経路を同期I/Oでブロックしない(R21/D6。遅い外付けディスクでタップ→STTが詰まる構造の排除) | `recorder.test.ts` |
+
+### S14. 音声流量の自己監視
+| ID | 仕様 | 検証 |
+|---|---|---|
+| S14-1(v2) | mainは通訳経路のホップ別カウンタを保持する: recordingは`pushAudio`、liveはVoiceAgentの480サンプル送出ごとに`micFramesIn`/`gateFramesOut`を同数加算する。`rtAudioBytesIn`(翻訳音声受信)/`rendererChunksOut`/rendererの`workletPushed`報告は従来どおり | `flowMonitor.test.ts`+`voiceAgent.test.ts` |
+| S14-2(v3) | recordingは従来の送信側`mic-stalled`/`gate-blocked`監視を維持する。liveは送信をnative VoiceAgentへ分離したためこの2ルールを無効化し、受信音声は増えるがworklet投入が5秒停滞する`playback-stalled`だけを維持する。警告は同一要因につき1セッション1回 | `flowMonitor.test.ts`+実装 |
+| S14-4 | (商用方針: 診断機構を製品本体へ入れない)信号レベルの途切れ診断は**随伴デバッグアプリ**(`npm run debug:companion`、別プロセス)が担う: BH16入力と実マイクをaudio-monitorヘルパーで監視し、発話中の120ms〜2sの穴を`GapDetector`(純ロジック、src/shared/signalGapはこのツール専用ライブラリ)で検出、`diagnoseOutputGap`(マイク側にも穴→mic-input / アンダーラン増→network-jitter / その他→renderer-path)で原因ホップを自動診断し、userData/debug/へセッションログを保存。本体側はS9-6の読み取り専用/state(JIDO_DEBUG=1、既定OFF)だけを提供する。`npm run dev:debug`で本体+随伴アプリを同時起動 | `signalGap.test.ts`+実機 |
+| S14-3 | E2E V8(V12方式)はカウンタの流量(VoiceAgent 480チャンク→rt→renderer)がすべて>0であることも検証する | V8/V12 |
+| S14-5 | (R21)Listen経路にもch別流量カウンタを持つ: `ingestFrames`(ChannelIngest受領)/`journalDropped`(リング溢れ破棄。正常時は常に0)/`sttConsumed`(STTセッション消費)/`finalsEmitted`(final発火)をremote/me別に保持し、`GET /state`(S9-5/S9-6)で返す。V11はこれで「journalDropped=0かつ両ch finalsEmitted>0」を機械判定する | `debugServer.test.ts`+V11 |
+
+## F. UI
+
+### S18. コクピットUI改善
 | ID | 仕様 | 検証 |
 |---|---|---|
 | S18-1 | **liveカラオケ進捗**: liveレーン(realtime/simul両方)は`outputTranscript`デルタ受信ごとに`SPEAK_AUDIO_MARKER`で`{id, text:デルタ, endByteOffset:その時点の累計送出音声バイト数(24k PCM16)}`を送る。rendererはSpeakBarのlive表示を2段にし、下段へ現在文(直近の文境界から)を折り返しつきで全文表示、workletの再生位置(`playedInputBytes`)と各マーカーの`endByteOffset`の比較で送出済み部分をカラオケ式に色分けする。表示窓の決定(`liveKaraokeWindow`: 再生済みの完結文は落とし、現在文+未送出を残す。上限300字)は`@shared`の純関数で行う。live突入・離脱でマーカーはリセット、保持は直近100個に制限 | `playbackPosition.test.ts`(liveKaraokeWindow)+実機 |
 | S18-2 | **発言ログのstick-to-bottom**: 自動追従は「最下部付近(40px以内)にいるとき」のみ行い、上へスクロール中は新着で位置を動かさない。最下部付近判定は`@shared`純関数`isNearBottom(scrollTop, scrollHeight, clientHeight, threshold=40)`。最下部を外れたらログ右下に↓ボタンをオーバーレイ表示し、押下で最下部へ移動して追従再開する | `transcriptView.test.ts`(isNearBottom)+実機 |
 | S18-3 | **表示切替の常時表示**: 発言ログのペインをflexカラム化し、ヘッダ(タイトル+併記/原文/相手/自分)は固定、スクロールは本文(`.segments`)のみに限定する。ヘッダはスクロール量に関わらず常に見える | 実機(目視) |
 
-## S19. 発言ログ調停者(LogArbiter、実地フィードバック 2026-08-08)
-
+### S19. 発言ログ調停者(LogArbiter)
 設計は docs/DESIGN-LOG-ARBITER-S19.md が正。書き込みエージェント3者(L-相手/L-自分whisper/S-T)の
 直接書き込みを廃し、ルールベース純関数の単一調停者へ一元化する(LLM不使用・トークンコスト0)。
 
@@ -253,33 +272,7 @@ EpiAgent `TranslationRouter` / `StreamingResampler` の音声送信経路を忠�
 | S19-3 | **時刻の統一**: 表示時刻をListen開始からの壁時計経過へ統一。相手whisperの音声クロックは各STTセッションの最初のイベント受信時に壁時計へアンカーして換算(表示順逆転の解消)。me側はS17-9の壁時計を継続 | `listenThread.test.ts`+実機 |
 | S19-4 | **書き込み一元化**: onSttEvent(final)とaddSpeakTranscriptはアービタの採否を経てのみstore/IPCへ書く。dropされた候補のpartialはTRANSCRIPT_REMOVEで消す。音声経路には触れない | `listenThread.test.ts`+`test:e2e` |
 
-## S20. ローカル完結モード
-
-**2026-08-11 S30改訂**: ローカルスタックはApple純正一本(FM/Translation/AVSpeech)へ置換。
-Qwen/llama.cpp・Kokoro/say・モデルDL機構は削除(旧仕様の復元はgit履歴参照)。
-
-| ID | 仕様 | 検証 |
-|---|---|---|
-| S20-1 | **処理モード設定**: `UserSettings.processingMode: 'cloud' \| 'local'`(既定`cloud`)。設定UIの2択トグルは即時保存する。プロバイダへの実効反映はSpeakがidleかつlive停止中だけとし、通訳セッション中の変更は現在セッションを維持してidle復帰後(次セッション用)に反映する。`JIDO_PROCESSING_MODE`(検証用の逃がし弁)は保存設定より優先で実効モードを決める(E2E localプロファイル・Electron外スクリプト共通) | `localStack.test.ts`+設定UI/typecheck |
-| S20-2(v2) | **プロバイダ選択マトリクス**: cloudは実効性を検証したOpenAIキー→Apple FM→null。localはキー有無に関係なくApple Foundation Models固定(`selectLlmPlan`は`'openai' \| 'apple-fm'`の2値)。FM不可(Apple Intelligence無効等)はnullとし理由をUIへ案内する(S30-1) | `localStack.test.ts`(4象限)+`npm run test:listen:local` |
-| S20-3(廃止 2026-08-11) | llama-serverライフサイクルはS30-1(Apple FM)で置換し削除 | — |
-| S20-4(v2) | **live通訳のlocal強制**: localモードの`resolveLiveEngine`はprefが`auto`/`realtime`でも常に`simul`を返して理由を1行ログ出力する。simulのStreamingTtsはlocal時`SayStreamTts(AppleTts)`=Apple文単位合成(S30-4) | `localStack.test.ts`+`npm run test:listen:local` |
-| S20-5(v2) | **文単位ストリーム合成**: `SayStreamTts`は注入されたTtsProvider(現在はAppleTts一本=S30-4)を文分割純関数で区切って直列合成し、チャンクごとにWAVヘッダを除去した24kHz PCM16 monoを流す | `localStack.test.ts`(ja/en/zh・flush) |
-| S20-6(廃止 2026-08-11) | Kokoro-82M TTSはS30-4(Apple AVSpeech一本)で置換し削除(onnxruntime-node依存ごと) | — |
-| S20-7(廃止 2026-08-11) | Kokoro用G2PはS30-4で不要になり削除(kuromoji/pinyin-pro/phonemizer依存ごと) | — |
-| S20-8(廃止 2026-08-11) | Kokoroサンプル生成は削除。試聴は`scripts/experiments/tts-bench-apple.ts`(Apple声)で行う | — |
-| S20-9 | **E2E localプロファイル**: `JIDO_E2E_PROFILE=local`はdev-appへ`JIDO_PROCESSING_MODE=local`を伝搬し、llama-server本体・GGUFモデルを事前検査して不足時は即failする。V1/V2翻訳はSKIPを禁止し(cloud側のSKIP判定もOllamaではなくApple FM可用性)、`AppStatus.llmEngine=config.appleFm.label`(S30-1)とV8/V12 live開始後の`DebugState.liveEngine=simul`を追加判定する。localの全チェック名は`[local]`を付ける。未指定時のcloud分岐・チェック集合・合否条件は従来どおり | `e2eProfile.test.ts`+`npm run test:e2e:local`(PM実行) |
-| S20-10 | **オフライン完走証明**: `npm run test:e2e:local:offline`はseatbeltで外向きnetworkを拒否しlocalhost/unixだけを許可する。`JIDO_E2E_OFFLINE=1`時は冒頭でOpenAI models endpointへの3秒fetchが失敗することを`[offline] external egress blocked`として必須判定し、成功時はfailする。loopback上のWhisper/llama/debug API到達性は通常の起動・E2Eチェックで検証する | `offline.sb`レビュー+PM実機実行 |
-| S20-11(廃止 2026-08-11) | simul-bench(llama/Kokoro計測)はスタック削除に伴い撤去 | — |
-| S20-12(廃止 2026-08-11) | アプリ内モデルDL機構はS30-5(ダウンロードゼロ)で不要になり削除。Whisperモデルのみ`setup:models`責務のまま | — |
-| S20-13(廃止 2026-08-11) | モデル取得UIはS30-5で削除(ローカル選択時は「追加ダウンロード不要」の説明のみ) | — |
-| S20-14(廃止 2026-08-11) | llama/Kokoro資産診断はS30-5で削除。セットアップ画面はApple Intelligence有効化と高品質声のOS設定導線を案内する | — |
-| S20-15(v2) | **LLM切替中表示**: `refreshProviders`は再検出開始時に`llmEngine`/`llmLocal`を空にして「翻訳エンジンを切替中…」を即時表示し、完了時に新エンジン名で上書きする。多重起動による表示不整合はS6-12(単一インスタンスロック)が機構で防ぐ | 実機UI確認(切替両方向) |
-| S20-16(廃止 2026-08-11) | onnxruntime隔離はKokoro削除(S30-4)で不要になり撤去 | — |
-| S20-17 | **E2Eハーネス頑健化(実地2026-08-11)**: (a) V11 speaking中チェックはV1/V5と別のen3文言(sales/conference/autumn系)を使う。enPcm再利用だとV8 liveでAIが発話するjaPcm英訳と語彙が重なり(実測containment 5/9=0.556≥閾値0.55)、確定がS19-1のAI送出窓+tail内に入った場合にdrop-echoへ誤爆してフレークする(症状: remote finalsEmittedが増えず`no remote final while phase was forced to speaking`)。(b) dev-app終了時の子孫プロセス探索は`/bin/ps`(setuid rootのためseatbelt配下でexecがEPERM)ではなく`pgrep -lP`のBFSで行う。旧実装はoffline実行でps失敗→掃除を丸ごとスキップ→Electron孤児が8299を塞ぎ、後続runがpreflightで全滅した。(c) 失敗調査用に`JIDO_E2E_DEVLOG=<path>`でdevアプリ全ログを保存でき、`JIDO_E2E=1`時はSTTエンジン選択・final・gate/arbiter判定・whisper所要msを`[dbg]`で出力する | `logArbiter`のcontainment実測+`test:e2e:local:offline`連続実行(2回目が起動できること=掃除の検証) |
-
-## S21〜S26. 商用コクピットUI v2(S23・S24は字幕小窓・オフライン劣化用に予約)(設計: docs/DESIGN-UI-COCKPIT-V2.md)
-
+### S21〜S26. 商用コクピットUI v2
 3カラム化(履歴サイドバー|発言ログ+発話ドック|リアルタイム議事録)。
 **renderer情報設計のみの変更で、音声経路(キャプチャ〜STT〜送出)には一切触れない。**
 
@@ -292,39 +285,34 @@ Qwen/llama.cpp・Kokoro/say・モデルDL機構は削除(旧仕様の復元はgi
 | S26-5(v3) | **リサイズスプリッタとパネル表示切替**: サイドバー|中央、中央|右パネルの縦境界をドラッグでリサイズ。各パネルは**表示/非表示の2状態**(macOS標準)。トグル(SF Symbols相当のsidebar.left / sidebar.trailingアイコン=`icons.tsx`のSVG。絵文字・矢印記号は使わない)の配置原則: **表示中は折りたたみ対象パネル自身のツールバー内**(サイドバー先頭行/議事録パネルのpane-head)、**ヘッダーへ出すのは非表示中のみ**(再表示手段として。メモ.appと同じ)。最小幅(サイドバー180/右240)未満へ引き切ると非表示へスナップ。ダブルクリックで既定幅。幅・表示状態は`UserSettings.uiLayout`へ永続化し再起動後も復元 | `cockpitLayout.test.ts`+実機 |
 | S26-6 | **履歴の整理と基本操作(メモ.app型)**: サイドバー上段=フォルダ(常設「すべての会議」+ユーザーフォルダ、件数バッジ)、下段=選択フォルダ内の会議。フォルダ分類・表示名は`userData/history-meta.json`のみに持ち、会議本体(md/wav)は無改変。**右クリック=ネイティブコンテキストメニュー**(会議: 名前を変更/フォルダへ移動/Finderで表示/ゴミ箱へ入れる。フォルダ: 名前を変更/削除)。削除は`shell.trashItem`(可逆)で、フォルダ削除は中の会議を未分類へ戻すのみ(データ非破壊)。**リネームはダブルクリックまたはメニューからinline編集**(Enter確定/Escキャンセル、空文字で日時タイトルへ復帰)。閲覧中の会議が削除されたらライブ表示へ自動復帰 | `history.test.ts`(メタ純関数)+実機 |
 | S21-1 | **右パネル=リアルタイム議事録**: LiveMinutesを構造化表示(いまの論点/概要/主張/決定事項/アクションアイテム/未解決の問い)。`LiveMinutes.overview`/`actionItems`は追加フィールド(旧データ互換のためoptional)。[コピー]でMarkdown整形をクリップボードへ | typecheck+実機 |
-| S22-1(廃止 2026-08-10) | 共有セーフモード(🛡/⌘⇧Hトグル)は**実装当日にユーザー判断で撤回**: ①サイドバー非表示(S26-5)で履歴は隠せる ②contentProtection(S22-2、既定ON)で画面共有にそもそも映らない、の2つと機能が重複し、第3のモードは混乱の元。`SHIELD_TOGGLE` IPC・シールドUI・設定マスクを全撤去 | — |
 | S22-2 | **画面キャプチャ除外**: `BrowserWindow.setContentProtection`(macOS: NSWindow.sharingType=.none)でコクピットを画面共有・録画から除外。`UserSettings.screenShareProtection`(既定ON)で切替可、設定変更は稼働中ウィンドウへ即時反映 | 実機(Zoom/QuickTime録画) |
 | S26-7(v2) | **ヘッダーの情報設計**: 左端=セッション操作を因果順(「● 開始」=最重要・先頭 → 同時通訳トグル → 言語セレクタ)、右端=状態と補助(ステータス右寄せ → 「…」オーバーフローメニュー → ⚙設定 → パネル再表示トグル)。**低頻度操作(スレッド更新/議事録書き出し)は常設ボタンにせず「…」ネイティブメニューへ収納**。アプリ名はOSタイトルバーと重複するため置かない。絵文字アイコン禁止(SVG=`icons.tsx`) | 実機(目視) |
 | S26-8(v2) | **操作アクセス経路の設計原則**(DESIGN-UI-COCKPIT-V2 §2.7のマトリクスが正): ①操作は結果が現れる対象の上に置く(名詞→動詞) ②主要操作は最低2経路(対象上の左クリック+メニュー)。**右クリックのみ・メニューのみの操作を禁止** ③リスト行の副次操作はホバー露出の「…」ボタン(左クリックで右クリックと同一のネイティブメニュー) ④状態表示はクリックで扱える場所への入口(LLMバッジ→設定APIキー節、経路警告→診断) ⑤破壊的操作は直接操作に置かずメニュー+可逆(Trash)のみ ⑥**全域のテキスト用コンテキストメニュー**(macOS標準): 編集欄=カット/コピー/ペースト/すべて選択、選択テキスト=コピー(`attachTextContextMenu`。Electronは既定で右クリックメニューを出さないため明示配線) ⑦発言ログのセグメント右クリック=「原文をコピー/原文+訳をコピー」(選択中はグローバルのコピーに譲る) ⑧**階層フォールバック**: コンテンツペイン上の右クリックは必ず「オブジェクト項目→ペイン項目→グローバル項目」の3層メニューを出す(`showPaneMenu`)。**ペイン上の右クリックが無反応であることを禁止**。発言ログ=セグメントコピー/すべてコピー/書き出す、議事録=コピー/書き出す ⑨**ペインヘッダの「…」**: 各ペインのヘッダ右端に「…」を置き、ペインの右クリックと同一メニューを左クリックで開ける(行「…」のペイン版) ⑩**どこからでも設定へ**: 全ペインメニューの末尾に「新しい会議を開始…」「設定…」を含める。具体の追加: 議事録パネルヘッダ「書き出す」/サイドバーヘッダ「新しい会議」/履歴行ホバー「…」/LLMバッジ・経路警告のクリック導線 | 実機(目視)+§2.7マトリクス照合 |
 | S25-1 | **設定画面の節構成**: アカウント(枠のみ)/APIキー/通訳操作/会議ブリーフ/音声デバイス/保存。音声デバイス節は読み取り専用の状態表示(いまキャプチャ中の実マイク・システム既定との一致・仮想マイク検出)+診断導線。デバイス選択UIは置かない(S7-7自動追従の不変条件) | typecheck+実機 |
 
-## S27: Apple純正エンジン(macOS 26+。Kanary解析 2026-08-11 起点)
+## G. 処理モード・エンジン選択
 
-競合Kanary.appのバンドル解析で判明した「STT=SpeechAnalyzer/SpeechTranscriber、
-翻訳=Translation.framework(いずれもOS純正・オンデバイス・費用ゼロ)」構成を当アプリにも導入。
-whisper.cpp/LLM翻訳は旧OS・非対応ロケール・文脈依存処理向けの縮退エンジンとして保持する。
+### S20. ローカル完結モード
+**2026-08-11 S30改訂**: ローカルスタックはApple純正一本(FM/Translation/AVSpeech)へ置換。
+Qwen/llama.cpp・Kokoro/say・モデルDL機構は削除(旧仕様の復元はgit履歴参照)。
 
-| ID | 仕様 | テスト |
+| ID | 仕様 | 検証 |
 |---|---|---|
-| S27-1 | **stt-appleヘルパー**(`scripts/stt-apple.swift`→`vendor/bin/stt-apple`, mtimeリビルド): `probe <bcp47...>`=ロケール対応/導入状況をJSON 1行で返す。`run --locale <bcp47> [--control-fd 3]`=stdinのPCM16LE/16kHz monoをSpeechAnalyzer(volatile+fastResults, audioTimeRange)へ供給し、NDJSON(`ready`/`asset`/`partial`/`final`/`error`)を出力。fd3の`flush`=`finalize(through:nil)`で現バッファ確定(PTT用)、`quit`/stdin EOF=入力列終端→`finalizeAndFinishThroughEndOfInput`。モデル資産未導入は`asset`イベントを出してAssetInventoryで自動取得。**無音キープアライブ必須**: SpeechAnalyzerは供給停止中は解析が進まずポーズ確定も起きないため、stdin供給が250ms途絶えたら100msのゼロPCMを注ぎ続ける(E2E注入・タップ無音停止の両方で「finalが次の音声まで出ない」1つ遅れ確定を実測。実マイク連続ストリームと同じ意味論に揃える) | 実機スモーク(ja/en/zh 3ロケール+flush確定+ストリーム停止後の自然確定)。`scripts/experiments/apple-stt-smoke.ts` |
-| S27-2 | **ロケール解決**: 言語コード→BCP47は`config.appleStt.locales`のみ参照(R23: 言語追加はconfig 1箇所)。`auto`・表外言語はnull=Apple経路対象外 | `appleSpeech.test.ts` |
-| S27-3 | **エンジン自動選択**: `config.listen.stt.engine`('auto'既定/`JIDO_STT_ENGINE`で強制)。autoは「probe結果が対応かつ言語が具体値」ならappleSpeech、それ以外はlocalWhisper。判定は純関数`decideSttEngine` | `appleSpeech.test.ts` |
-| S27-4 | **イベント変換**: ヘルパーNDJSONの行跨ぎ復元(`NdjsonBuffer`)と発話ID採番(`AppleSttEventMapper`: partialは現行ID共有、finalで確定し次IDへ)。SttEventのlangにはセッション言語を必ず載せる(S1-8言語ゲートの判定材料) | `appleSpeech.test.ts` |
-| S27-5 | **フェイルオープン**: Apple経路の失敗(ヘルパー起動不能・ready/asset timeout・予期しない終了)はwhisperへ縮退しListenを止めない。ready前の音声はTS側でバッファしready後に一括供給 | `AutoSelectStt`実装+実機 |
-| S27-6 | **精度計測**: CER純関数(`src/shared/textMetrics.ts`: 正規化+編集距離、言語非依存)とA/Bベンチ(`scripts/experiments/stt-bench-apple.ts`: ベンチ専用ポート18178/9でwhisperと衝突なし)。2026-08-11計測: クリーン短文フィクスチャでは両者CER≈0%、final到達はApple側が一貫して先行(実会話音声での差は実地確認事項) | `textMetrics.test.ts`+ベンチ実行 |
-| S27-7 | **translate-appleヘルパー**(`scripts/translate-apple.swift`→`vendor/bin/translate-apple`): `probe <src:dst...>`=ペア状況(installed/supported/unsupported)。`serve`=NDJSON要求`{id,source,target,text[,candidates]}`→応答`{id,text|error}`の常駐プロセス。`source="auto"`はNLLanguageRecognizer(オンデバイス)でcandidates(サポート言語)制約の言語検出を行い、検出言語=targetなら原文をそのまま返す(S30-3)。セッションは(source,target)ごとにキャッシュ、`prepareTranslation`で資産取得。**mainキューを塞がずdispatchMainで回す**(semaphore待ちはTranslationのコールバック配送とデッドロックする) | 実機スモーク(ja→en/en→ja/ja→zh)。`scripts/experiments/apple-mt-smoke.ts` |
-| S27-8(廃止 2026-08-11) | AppleFirstTranslator(Apple優先+LLM縮退)と`decideMtRoute`はS30-3(Apple一本+再試行)で置換し削除 | — |
-| S27-9 | **tts-appleヘルパー**(`scripts/tts-apple.swift`→`vendor/bin/tts-apple`): `probe <bcp47...>`=ロケール別の導入済み最高品質声(premium>enhanced>default)。`serve`=NDJSON要求`{id,voice,text[,rate]}`→応答`{id,path}`(24kHz PCM16 mono WAV一時ファイル。呼び出し側が読後削除)。`{id,cancel:true}`で`stopSpeaking`。mainキュー配送のためdispatchMain必須。stdin EOFは処理中ジョブをドレインしてから終了 | 実機スモーク+`tts-bench-apple.ts` |
-| S27-10(廃止 2026-08-11) | LocalTtsRouter(Apple→Kokoro→say)と`appleVoiceUsable`品質ゲートはS30-4(Apple一本)で置換し削除 | — |
+| S20-1 | **処理モード設定**: `UserSettings.processingMode: 'cloud' \| 'local'`(既定`cloud`)。設定UIの2択トグルは即時保存する。プロバイダへの実効反映はSpeakがidleかつlive停止中だけとし、通訳セッション中の変更は現在セッションを維持してidle復帰後(次セッション用)に反映する。`JIDO_PROCESSING_MODE`(検証用の逃がし弁)は保存設定より優先で実効モードを決める(E2E localプロファイル・Electron外スクリプト共通) | `localStack.test.ts`+設定UI/typecheck |
+| S20-2(v2) | **プロバイダ選択マトリクス**: cloudは実効性を検証したOpenAIキー→Apple FM→null。localはキー有無に関係なくApple Foundation Models固定(`selectLlmPlan`は`'openai' \| 'apple-fm'`の2値)。FM不可(Apple Intelligence無効等)はnullとし理由をUIへ案内する(S30-1) | `localStack.test.ts`(4象限)+`npm run test:listen:local` |
+| S20-4(v2) | **live通訳のlocal強制**: localモードの`resolveLiveEngine`はprefが`auto`/`realtime`でも常に`simul`を返して理由を1行ログ出力する。simulのStreamingTtsはlocal時`SayStreamTts(AppleTts)`=Apple文単位合成(S30-4) | `localStack.test.ts`+`npm run test:listen:local` |
+| S20-5(v2) | **文単位ストリーム合成**: `SayStreamTts`は注入されたTtsProvider(現在はAppleTts一本=S30-4)を文分割純関数で区切って直列合成し、チャンクごとにWAVヘッダを除去した24kHz PCM16 monoを流す | `localStack.test.ts`(ja/en/zh・flush) |
+| S20-9 | **E2E localプロファイル**: `JIDO_E2E_PROFILE=local`はdev-appへ`JIDO_PROCESSING_MODE=local`を伝搬し、llama-server本体・GGUFモデルを事前検査して不足時は即failする。V1/V2翻訳はSKIPを禁止し(cloud側のSKIP判定もOllamaではなくApple FM可用性)、`AppStatus.llmEngine=config.appleFm.label`(S30-1)とV8/V12 live開始後の`DebugState.liveEngine=simul`を追加判定する。localの全チェック名は`[local]`を付ける。未指定時のcloud分岐・チェック集合・合否条件は従来どおり | `e2eProfile.test.ts`+`npm run test:e2e:local`(PM実行) |
+| S20-10 | **オフライン完走証明**: `npm run test:e2e:local:offline`はseatbeltで外向きnetworkを拒否しlocalhost/unixだけを許可する。`JIDO_E2E_OFFLINE=1`時は冒頭でOpenAI models endpointへの3秒fetchが失敗することを`[offline] external egress blocked`として必須判定し、成功時はfailする。loopback上のWhisper/llama/debug API到達性は通常の起動・E2Eチェックで検証する | `offline.sb`レビュー+PM実機実行 |
+| S20-15(v2) | **LLM切替中表示**: `refreshProviders`は再検出開始時に`llmEngine`/`llmLocal`を空にして「翻訳エンジンを切替中…」を即時表示し、完了時に新エンジン名で上書きする。多重起動による表示不整合はS6-12(単一インスタンスロック)が機構で防ぐ | 実機UI確認(切替両方向) |
+| S20-17 | **E2Eハーネス頑健化(実地2026-08-11)**: (a) V11 speaking中チェックはV1/V5と別のen3文言(sales/conference/autumn系)を使う。enPcm再利用だとV8 liveでAIが発話するjaPcm英訳と語彙が重なり(実測containment 5/9=0.556≥閾値0.55)、確定がS19-1のAI送出窓+tail内に入った場合にdrop-echoへ誤爆してフレークする(症状: remote finalsEmittedが増えず`no remote final while phase was forced to speaking`)。(b) dev-app終了時の子孫プロセス探索は`/bin/ps`(setuid rootのためseatbelt配下でexecがEPERM)ではなく`pgrep -lP`のBFSで行う。旧実装はoffline実行でps失敗→掃除を丸ごとスキップ→Electron孤児が8299を塞ぎ、後続runがpreflightで全滅した。(c) 失敗調査用に`JIDO_E2E_DEVLOG=<path>`でdevアプリ全ログを保存でき、`JIDO_E2E=1`時はSTTエンジン選択・final・gate/arbiter判定・whisper所要msを`[dbg]`で出力する | `logArbiter`のcontainment実測+`test:e2e:local:offline`連続実行(2回目が起動できること=掃除の検証) |
 
-## S28: 音響エコー抑制(P3。実機A/B待ち)
-
+### S28. 音響エコー抑制
 | ID | 仕様 | テスト |
 |---|---|---|
 | S28-1 | **同時通訳マイクの音響AEC(opt-in)**: `audio-feed`第4引数`1`でApple VoiceProcessingIO取込(同一出力デバイスに鳴る他アプリ音声=会議相手音声・AI音声のスピーカー漏れをマイク信号から打ち消す。Kanary/FaceTime同方式)。AGCは自前ゲインと干渉するため無効化。`config.speak.live.voiceProcessing`(既定false=S7-19(v2)のraw取込を維持)、`JIDO_VOICE_PROCESSING=1/0`で強制。**フェイルオープン**: VPIO起動2秒以内の異常終了はVoiceAgentがraw取込へ自動縮退して継続。既定ONへの昇格は実機A/B(スピーカー再生環境でS19-1 drop-echo発生数と訳質を比較)の結果で判断する。ヘッドレス環境ではVPIO初期化が進まないことを実測済み(TCC/デーモン依存)——実機アプリ文脈での検証が受け入れ条件 | `voiceAgent.test.ts`(引数・縮退)+実機A/B(未) |
 
-## S30: ローカル=Apple純正一本化(2026-08-11。「シンプルに作る」ユーザー決定)
-
+### S30. ローカル=Apple純正一本化
 ローカルモードの全処理をmacOS内蔵AIへ一本化: STT=SpeechAnalyzer(S27)、字幕翻訳=Translation、
 LLM(議事録・逐次整形・simul翻訳)=**Apple Foundation Models(Apple Intelligence)**、TTS=AVSpeech。
 縮退レーン(Qwen/llama.cpp・Ollama・Kokoro・say)とモデルDL機構は全削除し、**追加ダウンロードゼロ**にする。
@@ -347,9 +335,25 @@ Windows展開を見据えた抽象は作らない(Mac一本化決定に従う。
 | S30-14 | **仮想マイク候補はNinjaMicのみ(ユーザー決定 2026-08-11)**: BlackHoleを候補から外す。両方入っている端末では「アプリはNinjaMicへ再生/診断と会議アプリはBlackHoleを参照」という食い違いが起き、AI音声が届かないのに原因が見えない事故になった(実測: 相手が聞く音の録音が25分間RMS=0)。あわせてrendererのデバッグ用BH16録音も**再生先と同じ`resolveVirtualMicName`の優先順**で解決する(旧実装は列挙順の先頭を掴んでいた)。BlackHoleしか無い端末は「仮想マイク未検出」として扱い、勝手に別デバイスへ流さない。緊急時は`JIDO_VIRTUAL_MIC`で明示上書き | `virtualMic.test.ts`+`audioPlan.test.ts`+`npm run test:e2e:seq` |
 | S30-5 | **ダウンロードゼロ**: `config.localAssets`・modelDownload・`LOCAL_MODELS_*` IPC・設定/診断のモデルDL UI・onnxruntime-node/kuromoji/pinyin-pro/phonemizer依存を全削除。設定のローカル選択時は「すべてmacOS内蔵AIで処理・追加ダウンロード不要」を表示。Whisper(縮退用STT)のモデルのみ従来どおり`npm run setup:models` | typecheck+`npm test`(参照ゼロ)+設定UI目視 |
 
-## 廃止機能
+## H. 検証・E2E
 
-- Copilot機能はユーザー判断で2026-08-08に全面削除(未使用のため)。
-- **Inkdown連携**(旧S5-1のVault保存切替・設定トグル・検出)はユーザー判断で2026-08-10に削除
-  (ローカルアプリ連携のため商用版に不要)。既存Vaultへ保存済みのmdはそのまま残る(アプリは以後関知しない)。
-  `UserSettings.inkdownIntegration`・`InkdownStatus`・`INKDOWN_STATUS` IPCを撤去。
+### S9. E2Eセルフチェック境界
+| ID | 仕様 | 検証 |
+|---|---|---|
+| S9-1 | `JIDO_E2E=1` のときだけ `127.0.0.1:8299` にHTTPデバッグAPIを開く。未設定時はサーバを作成せず、外部インターフェースにはバインドしない | `debugServer.test.ts` |
+| S9-2 | 状態/Listen開始・停止/Speakタップ・フェーズ強制遷移をHTTPから直接操作できる。Listen開始では実デバイスの会議ルーティングを行わない | `debugServer.test.ts` + `npm run test:e2e` |
+| S9-3 | PCM16/16kHz monoのmeeting/mic注入は800サンプルごとに順次渡す。micはSpeakとListen(me)の両方へ渡し、`finalize=1` は末尾に1秒の無音を追加する | `debugServer.test.ts` + V1/V2 |
+| S9-4 | `npm run test:e2e` は既知の英日音声を生成・注入しV1/V2を文字列で判定する。Ollama不在時の翻訳検査とT2実装前のV5は合否対象から除外する | `npm run test:e2e` |
+| S9-6 | `JIDO_DEBUG=1` は**読み取り専用**の観測モード: `GET /state` のみ許可し、注入・操作ルートは403(JIDO_E2E限定のまま)。実会議・実地デバッグ中に流量カウンタを外部ツール(duplex-debug)から安全に覗くための口 | `debugServer.test.ts` |
+| S9-6v3 | (実地デバッグの6点観測)`JIDO_DEBUG=1`時、userData/debug/へ ①`dbg-mic`=マイク原音 ②`dbg-speak-out`=API生成音声+`dbg-tx-ai`=**BH16へ注入したAI枝のみの実信号**(再生workletの出力タップ。リング枯渇の無音も時間軸どおり) ③④`dbg-texts-*.jsonl`=live中の入力書き起こし(source)/送出訳(spoken)のdelta+絶対時刻 ⑤`dbg-bh16`=相手が聞く最終ミックス を保存する。⑥(相手が聞いた音の翻訳部分)はブラインド音源分離ではなく②'=dbg-tx-aiが分離真値。live中の`/state speakText`はliveレーンのsource/spoken末尾を返す。すべて製品動作(JIDO_DEBUG未設定)では不活性 | `speakStreamRing.test.ts`(encodeTapFrame)+実機 |
+| S9-5 | `POST /speak/live {"on":true|false}` でライブ通訳セッション(S8-10)を直接開始/終了できる(実デバイス切替は行わない)。`GET /state` はSpeakフェーズと受信済み翻訳音声の累計バイト数(`rtAudioBytes`)を返し、V8はこれで送受信を判定する | `debugServer.test.ts`+V8 |
+| S9-7 | (V9/V10: renderer実マイク経路のクローズドループ検証)`JIDO_E2E=1`かつ`JIDO_E2E_MIC`指定時のみ、mainがAppStatus.e2eMicLabelを設定し、rendererのマイク解決(`resolveMicDeviceId`第4引数)が仮想デバイス込みでそのラベルへ上書きされる(製品動作では常に無効)。`vendor/bin/audio-play`(scripts/audio-play.swift)が既定出力を変更せず指定デバイスへWAVを再生し、BH16ループバックで getUserMedia→ワークレット→IPC→whisper の実経路を通す。gain引数(既定0.05≒-26dB)で静かなBTマイク相当レベルを模擬し、VPIO/AGC喪失級の退行はV9が❌になることを赤テストで確認済み。`test:e2e:mic`=既知フレーズ一致(V9)、`test:e2e:soak`=過去録音の反復ソーク(V10) | `micResolve.test.ts`+V9/V10 |
+
+---
+
+## 関連文書
+
+- [PRINCIPLES.md](PRINCIPLES.md) — 不変条件 CORE-0〜INV-5(実装前に必ず)
+- [ANTIPATTERNS.md](ANTIPATTERNS.md) — 症状から引く事故ログ
+- [REQUIREMENTS.md](REQUIREMENTS.md) — 要求 R1〜R24(唯一の正)
+- [archive/SPECS-retired.md](archive/SPECS-retired.md) — 廃止された仕様
