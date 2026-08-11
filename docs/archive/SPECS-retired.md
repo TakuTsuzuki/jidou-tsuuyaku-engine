@@ -46,3 +46,14 @@
 | S20-13(廃止 2026-08-11) | モデル取得UIはS30-5で削除(ローカル選択時は「追加ダウンロード不要」の説明のみ) |
 | S20-14(廃止 2026-08-11) | llama/Kokoro資産診断はS30-5で削除。セットアップ画面はApple Intelligence有効化と高品質声のOS設定導線を案内する |
 | S20-16(廃止 2026-08-11) | onnxruntime隔離はKokoro削除(S30-4)で不要になり撤去 |
+
+## 原声ミックス・ダッキング(R19 v4 / R22-2 で撤廃。2026-08-11 にSPECSから移設)
+
+実装に `attachMicMix` / `micGain` / `duckGain` の参照は1件も残っていない(実測)。
+撤廃の理由は [ANTIPATTERNS.md の撤廃した試行](../ANTIPATTERNS.md#撤廃した試行なぜやめたか)。
+
+| ID | 内容 |
+|---|---|
+| S8-7(v5) | **原声ミックスはdesired-state**: `attachMicMix`は宣言(stream+gain)を保持し、プレイヤーが再生成されても(playback-stalled復旧・BH16再解決・ストリーム再開)宣言が生きている限り新プレイヤーへ**自動再接続**する。`detachMicMix`で宣言を撤回。旧実装はFlowMonitorのabort→closePlayerで原声が切れたまま二度と戻らない実地バグがあった(App.tsxのeffect依存が再発火しない) |
+| S8-8 | ミックス音量は設定スライダー(0〜1)で調整可能。original=生声/translated=AI音声。保存時に稼働中セッションへも即時反映し、値は0〜1へクランプ(不正値は1)。**desired-state宣言のgainにも反映**(S8-7v5) |
+| S15-3 | (R22-2/INV-4)**動的ダッキング**: workletが実出力の有無をhangover(150ms)付き`activity`遷移として通知し、rendererは原声ミックスチェーンの`duckGain`(compressor→duckGain→userGain)を`setTargetAtTime`でランプする(ON=×0.4/attack 60ms、OFF=×1/release 300ms)。判定は**フェーズではなく実再生**(worklet=唯一の真実源)のためエンジン非依存で、AI音声レーンには作用しない。`duckTransitions`カウンタで遷移の発生を機械観測できる |

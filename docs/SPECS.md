@@ -162,8 +162,6 @@ v3: 通常時の生声は**会議アプリが実マイクを直接使う**(ア�
 | S8-14(v4) | 再生リングのプリロールは**EpiAgent準拠の固定300ms**(初回・フレーズ間とも。適応拡大なし)。v3の適応再プリロール(400→1600ms)は枯渇のたびに待ちを増幅し、simulのTTS片ギャップ(実測300〜700ms×18/38s)を体感2秒級に悪化させた。「途切れは短く頻繁に」へ倒す(EpiAgentの実績値)。underruns/rebuffersカウンタと流量報告(S14)は維持 | `speakStreamRing.test.ts`+実地 |
 | S8-5(v3) | 終了タップで入力送信を停止し、残出力のドレイン(イベント途絶800ms、最大5s)後もidleへは戻らず、**rendererの再生完了通知(workletドレイン)を待ってからidle復帰**する。音声チャンクを1つも送っていない場合とabort/cancel時は即idle。**v3: speakingウォッチドッグは「受信済み音声の実尺+余裕」で張り直す**(phaseTimeoutMs v2: capなし)。旧30s固定capは30秒超の訳を再生途中で切断した(実地 2026-08-07: 70秒録音→30.4秒の訳が30秒で切断+タイムアウト誤報)。入力/出力transcriptは「me: 原文+訳」としてログ・議事録に記録(S3-7/S7-5) | `speakMachine.test.ts`+`watchdog.test.ts`+実機 |
 | S8-6(v2) | **translationsエンドポイントへinstructionsを送ることは禁止**。実測(2026-08): unknown_parameterで拒否され**session.update全体(言語設定含む)が無効化**される上、音声送信後の更新再送がin-flight応答を汚し、以後の出力音声が合成無音(ゼロPCM)になる=逐次通訳が毎回無音になった根本原因(V3で機械検証)。文脈注入(会議ブリーフ・要約・直近発言の600トークン圧縮=buildContext)は**テキスト翻訳レーン(LLM)のみ**で使う。v1の「拒否時デグレード再送」設計は撤廃 | `contextInjection.test.ts`+V3 |
-| S8-7(v5) | **原声ミックスはdesired-state**: `attachMicMix`は宣言(stream+gain)を保持し、プレイヤーが再生成されても(playback-stalled復旧・BH16再解決・ストリーム再開)宣言が生きている限り新プレイヤーへ**自動再接続**する。`detachMicMix`で宣言を撤回。旧実装はFlowMonitorのabort→closePlayerで原声が切れたまま二度と戻らない実地バグがあった(App.tsxのeffect依存が再発火しない) | 実装+実機(live中にplayback-stalled発生→原声継続) |
-| S8-8 | ミックス音量は設定スライダー(0〜1)で調整可能。original=生声/translated=AI音声。保存時に稼働中セッションへも即時反映し、値は0〜1へクランプ(不正値は1)。**desired-state宣言のgainにも反映**(S8-7v5) | `speakStreamRing.test.ts`(T24) |
 | S8-12 | (R10)Speakの失敗経路は握りつぶさない: 録音開始の失敗(whisper-server不在等)・録音中のSTTエラーは通知してidleへ復帰し既定入力を復元する。TTS結果が空WAVの場合もspeakingに固着せず即idleへ戻る | `speakRecovery.test.ts` |
 | S8-13 | (R10)startRecordingの非同期開始待ち中にliveが確定した場合、録音レーンはliveセッションを上書きしない(世代トークンで破棄)。逆方向はS8-10 v3のbarge-in | `speakRecovery.test.ts` |
 | S8-6(v2) | live中は会話の進行に応じて圧縮文脈を`contextRefreshMs`(既定15s)ごとに再生成し、内容が変化した場合のみ`session.update`で再注入する(R12/R14。開始時1回だけの注入では長い会議で文脈が陳腐化する) | `speakRecovery.test.ts` |
@@ -176,7 +174,6 @@ v3: 通常時の生声は**会議アプリが実マイクを直接使う**(ア�
 |---|---|---|
 | S15-1 | **再生位置トラッキング**: workletは実際に出力した非パディングサンプル累計(`playedSamples`)と投入累計を250ms周期で`position`報告する。位置は単調増加(後退報告は受信側で破棄)、新プレイヤー(=新ストリーム)でリセット。`getWorkletAudioStats`が`playedSamples`/`outputRate`/`playing`を返す | `speakStreamRing.test.ts`(ミラー) |
 | S15-2 | (R22-3)**文/フレーズ単位の再生位置ハイライト**: mainは逐次通訳の出力transcriptを`takeCompleteSentences`(CJK句点は即区切り・ラテンピリオドは直後空白のみ=R23言語非依存)で文に切り、文末時点の受信音声バイト数(**ストリーム相対**)をマーカー(`SPEAK_AUDIO_MARKER`)として送る。rendererは再生位置を入力バイトへ換算し「いま再生中の文」を解決、SpeakBarで済(淡)/再生中(強調)/未再生を色分けする。精度±1秒程度(transcriptと音声のdeltaは厳密同期ではない)。マーカーはidle/recordingへの遷移で破棄 | `playbackPosition.test.ts`+実機 |
-| S15-3 | (R22-2/INV-4)**動的ダッキング**: workletが実出力の有無をhangover(150ms)付き`activity`遷移として通知し、rendererは原声ミックスチェーンの`duckGain`(compressor→duckGain→userGain)を`setTargetAtTime`でランプする(ON=×0.4/attack 60ms、OFF=×1/release 300ms)。判定は**フェーズではなく実再生**(worklet=唯一の真実源)のためエンジン非依存で、AI音声レーンには作用しない。`duckTransitions`カウンタで遷移の発生を機械観測できる | `speakStreamRing.test.ts`(activityミラー)+実機 |
 
 ### S16. liveエンジン境界とSimulEngine
 liveの通訳エンジンは `LiveInterpreterSession` interface(pipeline/simul/types.ts)越しに差し替える。
@@ -341,7 +338,12 @@ Qwen/llama.cpp・Kokoro/say・モデルDL機構は削除(旧仕様の復元はgi
 ### S30. ローカル=Apple純正一本化
 ローカルモードの全処理をmacOS内蔵AIへ一本化: STT=SpeechAnalyzer(S27)、字幕翻訳=Translation、
 LLM(議事録・逐次整形・simul翻訳)=**Apple Foundation Models(Apple Intelligence)**、TTS=AVSpeech。
-縮退レーン(Qwen/llama.cpp・Ollama・Kokoro・say)とモデルDL機構は全削除し、**追加ダウンロードゼロ**にする。
+縮退レーン(Qwen/llama.cpp・Ollama・Kokoro・say)とモデルDL機構は全削除する。
+**訂正(2026-08-11)**: 当初「追加ダウンロードゼロ」と書いたが、**STTについては成立しない**。
+自分chは`language:'auto'`固定でApple SpeechTranscriberが使えず常にwhisperを通るため、
+`ggml-large-v3-turbo.bin`(約1.5GB)は**必須資産**([AP-06](ANTIPATTERNS.md#ap-06))。
+T74のユーザー決定によりビルド時に取得して`.app`へ同梱するので、**利用者から見た追加DLはゼロ**
+(S30-16)。「同梱しない」という意味ではない。
 Windows展開を見据えた抽象は作らない(Mac一本化決定に従う。必要になった時に別途設計)。
 
 | ID | 仕様 | テスト |
