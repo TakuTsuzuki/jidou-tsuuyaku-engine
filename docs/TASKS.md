@@ -1,5 +1,8 @@
 # タスクボード
 
+> **役割**: いま開いているタスクだけを載せる。完了サイクルは要約1行(詳細は git 履歴)。
+> **更新条件**: タスクの開始・完了時。
+
 完了サイクルの詳細は git 履歴を参照(このボードは常に「今」だけを載せる)。
 
 ## 完了サイクルの要約
@@ -59,6 +62,16 @@ PM(Claude)が指示書と受け入れテストを発行し、Codexが実装、PM
 | T59 | **v8: 送信側のEpiAgent完全準拠+原声ミックス全廃**(ユーザー指示: 完全に真似る・遺産をラディカルに消去・UI含め整合。branch v8-epiagent-sendside): ①48k取込→整数比変換(24k realtime直送/16k STT)で16k→24kアップサンプル品質劣化を根絶(S7-19) ②SilenceGate全廃→InputGate(ゼロ送出=時間軸維持、既定無効)(S8-16) ③原声ミックス・ブースト・コンプレッサ・ダッキング・ミックス/区切りスライダーを全廃(R19v4/S8-7撤廃) | S7-19 S8-16 R19v4 | 🔶 実装済み(E2E受け入れ中) |
 
 | T60 | **商用コクピットUI v2(P1)**: 3カラム骨格(上下貫通履歴サイドバー/発言ログ+発話ドック/リアルタイム議事録)+リサイズスプリッタ(S26-5)+履歴のアプリ内閲覧(S26-1〜4、md逆パース)+共有セーフモード🛡/⌘⇧H+contentProtection(S22)+設定再構成・デバイス状態表示(S25)+Inkdown連携廃止(S5-1v2)+R19v4文言修正。設計: docs/DESIGN-UI-COCKPIT-V2.md。**P1残**: オフラインバッジ/グレーアウト表示(§8)、スレッド初期化の保存化(Q6要判断)、Listen開始時サイドバー自動折りたたみ(Q7要判断) | S21〜S26 | 🔶 実装済み(415テスト+typecheck+build+起動スモーク緑。実機UI確認待ち) |
+
+## オープン(ドキュメント再設計 2026-08-11 の残件)
+
+| # | タスク | 対象 | 状態 |
+|---|---|---|---|
+| T71 | **ヘルパープロセス生成を lane 必須の単一マネージャへ集約**: `spawn()` が8ファイルに散在(`appleFm`/`appleMt`/`appleTts`/`appleSpeech`/`serverPool`/`systemTap`/`embedClient`/`voiceAgent`)。S30-15 で FM だけに入れた「lane必須+登録簿+アイドル停止」を全ヘルパーの既定の作法にする。[AP-16](ANTIPATTERNS.md#ap-16) の(1)相乗り と (2)常駐の増殖 を同時に構造化できる | [CORE-1](PRINCIPLES.md#core-1) [AP-16](ANTIPATTERNS.md#ap-16) | ⬜ 未着手 |
+| T72 | **`AppleTranslator` / `AppleTts` にアイドル停止を追加**: FM(S30-15)は90秒で畳むが、この2つは `dispose()` のみでアイドル停止が無く常駐し続ける。S30-15 の作法をクラス全体へ広げる([CORE-0](PRINCIPLES.md#core-0)の適用) | [CORE-0](PRINCIPLES.md#core-0) [AP-16](ANTIPATTERNS.md#ap-16) | ⬜ 未着手(T71に含めても可) |
+| T73 | **`AppleTranslator` の lane をテストで固定**: `tests/appleMt.test.ts` に lane の検証が無い。`appleFm.test.ts` の「S30-15 レーン別クライアント」と同型のテストを追加し、CORE-1 の機構的裏づけを translate 側にも持たせる | [CORE-1](PRINCIPLES.md#core-1) | ⬜ 未着手 |
+| T74 | **whisperモデルをパッケージへ同梱する(ユーザー決定 2026-08-11)**: ビルド時に取得→`extraResources`で`.app`へ→初回起動で使える状態に。初回DLにしない理由は、自分chのSTTが常にwhisperを通るため**モデルが無いと基本機能が成立しない**から(任意資産ではなく必須資産)。**現在の`package.json`は既に`data/models`を`extraResources`に含むので設定変更は不要**。残作業は (a) 配布ビルド手順に`npm run setup:models`を前提として明記 (b) DMGサイズ(モデル1.5G+話者68M)の確認 (c) T75の棚卸しを先に済ませる | [AP-06](ANTIPATTERNS.md#ap-06) | 🔶 決定済み・手順整備待ち |
+| T75 | **配布物の棚卸し(S30撤廃の適用漏れ)**: [AP-17](ANTIPATTERNS.md#ap-17) で検出した3件。①`extraResources`の`vendor/llama.cpp/build/bin`は**実体が無く**ビルドを壊しうる→削除 ②`scripts/download-models.sh`のKokoro取得5行と、存在しない`config.localAssets`を参照する冒頭コメント→削除 ③`extraResources`が`scripts`を丸ごと同梱しており`scripts/e2e`の**343MB**が配布物に入る→実行時に要るのは`scripts/*.swift`だけなので絞る。**T74の同梱作業より先に実施する** | [CORE-0](PRINCIPLES.md#core-0) [AP-17](ANTIPATTERNS.md#ap-17) | ⬜ 未着手 |
 
 ## 次サイクル候補
 

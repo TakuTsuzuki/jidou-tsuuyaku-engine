@@ -1,0 +1,48 @@
+# SPECS-retired — 廃止された仕様
+
+> **役割**: SPECS.md から削除した仕様の墓場。**現行の振る舞いの根拠にしない**。
+> **読む理由**: 「なぜこの機能が無いのか」を調べるとき。復活を検討する前に必ず読む。
+> 撤廃の背景と教訓は [ANTIPATTERNS.md](../ANTIPATTERNS.md) にある。
+> 全文の履歴は git(`git log -p docs/SPECS.md`)にある。
+
+
+## S27. Apple純正STTエンジン(macOS 26+)
+
+| ID | 内容 |
+|---|---|
+| S27-8(廃止 2026-08-11) | AppleFirstTranslator(Apple優先+LLM縮退)と`decideMtRoute`はS30-3(Apple一本+再試行)で置換し削除 |
+| S27-10(廃止 2026-08-11) | LocalTtsRouter(Apple→Kokoro→say)と`appleVoiceUsable`品質ゲートはS30-4(Apple一本)で置換し削除 |
+
+## S7. 自分の声(常時ロギング)
+
+| ID | 内容 |
+|---|---|
+| S8-17(撤廃 v9) | renderer入力に必要だった`preLiveBuf`/`liveStarting`/追い付き投入は、S17のnative VoiceAgentでトグルON後にヘルパーが直接取込を開始する構成へ移行したため全廃 |
+
+## S8. リアルタイム通訳レーン(gpt-realtime-translate)
+
+| ID | 内容 |
+|---|---|
+| S8-7(撤廃 v8) | 原声ミックス(boost+compressor+duck→BH16)は**全廃**。同時通訳の送出はAI訳のみ(R19v4/EpiAgent準拠)。ミックス起因のクリップ(実測3388サンプル)・自己相殺・ダッキング機構も同時に撤去 |
+| S8-11(撤廃 v8) | SilenceGate(無音スプライス=時間軸切り詰め)は**全廃**し、S8-16のInputGate(閉時ゼロ送出=時間軸維持、既定無効)へ置換。liveHoldSecスライダーも削除 |
+| S7-10(v4・撤回) | 旧「ECのみOFF、NS/AGC維持」および「全OFFで幻覚翻訳」の知見は、16k→24kアップサンプル+ブースト時代の条件によるものだったため撤回する。48k直送+20ms送信の実測でEpiAgent同等の完全rawが安定したため、現仕様はS7-19(v2)を正とする |
+
+## S21〜S26. 商用コクピットUI v2
+
+| ID | 内容 |
+|---|---|
+| S22-1(廃止 2026-08-10) | 共有セーフモード(🛡/⌘⇧Hトグル)は**実装当日にユーザー判断で撤回**: ①サイドバー非表示(S26-5)で履歴は隠せる ②contentProtection(S22-2、既定ON)で画面共有にそもそも映らない、の2つと機能が重複し、第3のモードは混乱の元。`SHIELD_TOGGLE` IPC・シールドUI・設定マスクを全撤去 |
+
+## S20. ローカル完結モード
+
+| ID | 内容 |
+|---|---|
+| S20-3(廃止 2026-08-11) | llama-serverライフサイクルはS30-1(Apple FM)で置換し削除 |
+| S20-6(廃止 2026-08-11) | Kokoro-82M TTSはS30-4(Apple AVSpeech一本)で置換し削除(onnxruntime-node依存ごと) |
+| S20-7(廃止 2026-08-11) | Kokoro用G2PはS30-4で不要になり削除(kuromoji/pinyin-pro/phonemizer依存ごと) |
+| S20-8(廃止 2026-08-11) | Kokoroサンプル生成は削除。試聴は`scripts/experiments/tts-bench-apple.ts`(Apple声)で行う |
+| S20-11(廃止 2026-08-11) | simul-bench(llama/Kokoro計測)はスタック削除に伴い撤去 |
+| S20-12(廃止 2026-08-11) | アプリ内モデルDL機構はS30-5(ダウンロードゼロ)で不要になり削除。Whisperモデルのみ`setup:models`責務のまま |
+| S20-13(廃止 2026-08-11) | モデル取得UIはS30-5で削除(ローカル選択時は「追加ダウンロード不要」の説明のみ) |
+| S20-14(廃止 2026-08-11) | llama/Kokoro資産診断はS30-5で削除。セットアップ画面はApple Intelligence有効化と高品質声のOS設定導線を案内する |
+| S20-16(廃止 2026-08-11) | onnxruntime隔離はKokoro削除(S30-4)で不要になり撤去 |

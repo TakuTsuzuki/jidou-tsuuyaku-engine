@@ -1,6 +1,10 @@
 # アーキテクチャ設計
 
-最終更新: 2026-08-08
+> **役割**: レイテンシ予算・モデル選定・音声トポロジの根拠。**設計原則は
+> [PRINCIPLES.md](PRINCIPLES.md) が正**(本書には置かない)。
+> **更新条件**: 予算・採用モデル・トポロジを変えたとき。
+> **読み方**: 該当する節だけ読む。
+
 方針: **費用度外視、レイテンシと品質に全振り**。プラットフォーム(Zoom/Meet/Teams/…)非依存。
 
 ---
@@ -151,9 +155,18 @@ Listen停止/手動エクスポート:
 SpeechAnalyzer/SpeechTranscriber・翻訳=Translation.framework(独自モデル同梱なし)と判明。
 whisperのストリーミング劣化(チャンク境界+greedy+no-fallback)が品質差の主因のため、
 **STT第一エンジンをApple SpeechAnalyzer(macOS 26+, ANE実行・費用ゼロ・オフライン)へ変更**。
-whisper.cpp large-v3-turboは旧OS(14〜25)・SpeechAnalyzer非対応ロケール・E2E再現用の
-縮退エンジンとして保持する。選択は`config.stt.engine`('auto'既定)で行い、autoは
-実行時にOSバージョンとロケール可用性を照会して決める(R23: 特定言語前提を持たない)。
+選択は`config.listen.stt.engine`('auto'既定)で行い、autoは実行時に
+OSバージョンとロケール可用性を照会して決める(R23: 特定言語前提を持たない)。
+
+> **訂正(2026-08-11)**: 上の「whisper は縮退エンジン」という記述は**不正確**だった。
+> `decideSttEngine` は `appleSupported && language !== 'auto'` のときだけ Apple を選ぶ。
+> 自分ch(me)は `language: 'auto'` 固定(ユーザーが相手の言語でも直接話すため)なので、
+> **自分ch の STT は cloud/local どちらのモードでも常に whisper を通る**。
+> 相手ch も `meetingLang='auto'` を選べば whisper になる。
+> したがって whisper は「旧OS用の保険」ではなく **auto 言語レーンの本体エンジン**であり、
+> `ggml-large-v3-turbo.bin`(1.5GB)は必須資産。理由と前提の全体は
+> [ANTIPATTERNS.md#ap-06](ANTIPATTERNS.md#ap-06)。
+> **既知の弱点**: この経路で幻覚が出る(狭帯域マイクが主因、[AP-14](ANTIPATTERNS.md#ap-14))。
 
 | 役割 | 採用 | 根拠 | 代替 |
 |---|---|---|---|
@@ -330,34 +343,28 @@ Markdownを生成して保存する。**特定アプリへの依存は既定で�
 - 判断ロジックは `src/main/audioPlan.ts`(純関数)+ `tests/audioPlan.test.ts`。
   実行は `scripts/audio-setup.swift` + `src/main/audioSetup.ts`
 
-## 12a. 信頼性設計(v6): もぐらたたきを機構で断つ4原則
+## 12a. 信頼性設計 → PRINCIPLES.md へ移設
 
-2026-08-06深夜の実地テストで同種の不具合が再発した反省から、以下を**恒久原則**とする。
-新機能・修正はこの原則への適合をレビュー観点に含める(違反はSPECS更新を伴う設計判断が必要)。
+旧「もぐらたたきを機構で断つ4原則」(2026-08-06)と第5原則「キャプチャ層は神聖」は、
+**[docs/PRINCIPLES.md](PRINCIPLES.md) が唯一のオーナー**になった(2026-08-11 のドキュメント再設計)。
+ここには残さない。対応は次のとおり:
 
-1. **単一チョークポイント原則(S1-8 v2)**: 「何を表示・翻訳・記録してよいか」の判定は
-   純関数 `gateSttEvent` の1箇所に集約し、partial・finalの**全経路**が必ず通る。
-   破棄には後始末(孤児partialの`TRANSCRIPT_REMOVE`)が伴う。判定ロジックを呼び出し側に
-   書き足すことを禁止する(再発様式: final だけ塞いで partial が漏れた)
-2. **設定は使用時参照+キャッシュ元は無効化フック必須(S11-1〜3)**: 言語などのライブ設定は
-   使用時に単一ソース(`listen.getLangs()`)を読む。外部セッション等でキャッシュが避けられない
-   場合は、変更適用関数(`LISTEN_SET_LANGS`ハンドラ)に無効化フックを**登録制**で追加する
-   (再発様式: セッション生成時の言語コピーが取り残された)
-3. **音声を減衰・遮断し得る部品はフェイルオープン(S8-11 v2)**: SilenceGate等、送出音声を
-   堰き止め得る機構は「適応閾値+一定時間無転送で自動バイパス+警告」を必須仕様とする。
-   出力先は仮想マイクのみ(スピーカーへのフォールバック禁止=S8-4改3)、経路の解体は再生完了後
-   (S8-5 v2)(再発様式: 固定閾値の誤分類で全フレーム破棄=完全無音)
-4. **流量保存の自己監視(S14)**: パイプライン各ホップ(mic→gate→RT送信→RT受信→
-   renderer再生→仮想マイク)のフレーム/バイトカウンタを計測し、上流が流れているのに下流が
-   一定時間ゼロの区間を検出したら、状態メッセージで即時可視化+可能な自動復旧を行う。
-   「無音のまま誰も気づかない」状態を構造的に不可能にする
+| 旧§12aの原則 | 現在の所在 |
+|---|---|
+| 1. 単一チョークポイント(`gateSttEvent`) | [CORE-2](PRINCIPLES.md#core-2) |
+| 2. 設定は使用時参照+無効化フック | [CORE-5](PRINCIPLES.md#core-5) / S11-1〜3 |
+| 3. 音声を遮断し得る部品はフェイルオープン | [CORE-2](PRINCIPLES.md#core-2) / [AP-05](ANTIPATTERNS.md#ap-05) |
+| 4. 流量保存の自己監視 | [CORE-2](PRINCIPLES.md#core-2) / S14 |
+| 5. キャプチャ層は神聖 | [CORE-2](PRINCIPLES.md#core-2) |
+| (新設)レーンは互いをブロックしない | [CORE-1](PRINCIPLES.md#core-1) |
 
 ## 12b. Audio Engine v4(2026-08-07 全面再設計)
 
 実地報告「自分が話すと相手の書き起こしが落ちる」の根治を起点に、音声系を6層で再設計した。
-**詳細設計は docs/DESIGN-AUDIO-ENGINE-V4.md が正**。要点:
+W1〜W4は実装完了。**詳細設計は [archive/DESIGN-AUDIO-ENGINE-V4.md](archive/DESIGN-AUDIO-ENGINE-V4.md)**
+(役割終了。現行の振る舞いは SPECS.md が正)。要点:
 
-- **第5原則「キャプチャ層は神聖」**(§12aへ追加): キャプチャ〜STT投入間の音声フレーム破棄を全廃。
+- **キャプチャ層は神聖**([CORE-2](PRINCIPLES.md#core-2)): キャプチャ〜STT投入間の音声フレーム破棄を全廃。
   タップ/マイクは無条件でAudioJournal(120sリング, S1-12)へ入り、破棄判定は意味層のみ
 - **whisperはch別プロセスプール**(S1-9): 相手ch専用:8178/自分ch+Speak:8179。
   単一プロセスの/inference mutex直列化が「相手final十数秒遅延」の主因だった
