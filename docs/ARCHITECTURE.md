@@ -155,9 +155,18 @@ Listen停止/手動エクスポート:
 SpeechAnalyzer/SpeechTranscriber・翻訳=Translation.framework(独自モデル同梱なし)と判明。
 whisperのストリーミング劣化(チャンク境界+greedy+no-fallback)が品質差の主因のため、
 **STT第一エンジンをApple SpeechAnalyzer(macOS 26+, ANE実行・費用ゼロ・オフライン)へ変更**。
-whisper.cpp large-v3-turboは旧OS(14〜25)・SpeechAnalyzer非対応ロケール・E2E再現用の
-縮退エンジンとして保持する。選択は`config.stt.engine`('auto'既定)で行い、autoは
-実行時にOSバージョンとロケール可用性を照会して決める(R23: 特定言語前提を持たない)。
+選択は`config.listen.stt.engine`('auto'既定)で行い、autoは実行時に
+OSバージョンとロケール可用性を照会して決める(R23: 特定言語前提を持たない)。
+
+> **訂正(2026-08-11)**: 上の「whisper は縮退エンジン」という記述は**不正確**だった。
+> `decideSttEngine` は `appleSupported && language !== 'auto'` のときだけ Apple を選ぶ。
+> 自分ch(me)は `language: 'auto'` 固定(ユーザーが相手の言語でも直接話すため)なので、
+> **自分ch の STT は cloud/local どちらのモードでも常に whisper を通る**。
+> 相手ch も `meetingLang='auto'` を選べば whisper になる。
+> したがって whisper は「旧OS用の保険」ではなく **auto 言語レーンの本体エンジン**であり、
+> `ggml-large-v3-turbo.bin`(1.5GB)は必須資産。理由と前提の全体は
+> [ANTIPATTERNS.md#ap-06](ANTIPATTERNS.md#ap-06)。
+> **既知の弱点**: この経路で幻覚が出る(狭帯域マイクが主因、[AP-14](ANTIPATTERNS.md#ap-14))。
 
 | 役割 | 採用 | 根拠 | 代替 |
 |---|---|---|---|
