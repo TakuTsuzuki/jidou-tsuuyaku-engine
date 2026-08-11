@@ -9,8 +9,8 @@
 | | |
 |---|---|
 | ブランチ | `master`(リモート無し。ローカルのみ) |
-| HEAD | `10d98f7` |
-| テスト | `npm test` = **580件緑** / `npm run typecheck` = 緑 |
+| HEAD | `4a5dcb7` |
+| テスト | `npm test` = **580件緑** / `npm run typecheck` = 緑 / `npm run check:docs` = 緑(44ファイル) |
 | 直近の完了 | T81(経路ヘルスの重複抑制+live継続検証、S6-14) |
 | **次の主題** | **フロント/バック分離(T71)** と、それに伴う**文書の書き換え** |
 | ユーザー待ち | ①T71の着手GO ②EC実測の実施 |
@@ -199,6 +199,7 @@ CLAUDE.md(=AGENTS.md, 105行の索引。ここを長くしない)
 npm run dev          # 開発起動。mainプロセス変更は再起動が必要
 npm test             # vitest。コミット前必須
 npm run typecheck    # tsc --noEmit。コミット前必須
+npm run check:docs   # 文書間リンクの健全性。文書を変えたら必須(壊れたリンクで exit 1)
 npm run test:e2e     # 仮想エージェントE2E。音声経路を触ったら必須
 npm run test:listen  # ローカルSTT結合スモーク(Electron不要)
 npm run setup:models # whisperモデル取得(auto言語に必須)
