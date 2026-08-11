@@ -129,10 +129,22 @@ ANTIPATTERNS.md の各エントリ。**「前提」欄が空のエントリを�
   仕様を変えたら、その瞬間に [AP-03](ANTIPATTERNS.md#ap-03) と同じ事故が起きる。
   相手ch(8178)は無関係なので影響は自分側に閉じる
 
-**残っている構造リスク**: ヘルパープロセスの `spawn()` は依然8ファイルに散在している
-(`appleFm` / `appleMt` / `appleTts` / `appleSpeech` / `serverPool` / `systemTap` /
-`embedClient` / `voiceAgent`)。lane 必須の**単一マネージャへ集約**すれば、
-新しいヘルパー種別が増えたときも同じ強制が働く。未着手。
+**残っている構造リスク(T71)**: 外部プロセスの起動が散在している。
+lane 必須の**単一マネージャへ集約**すれば、新しいヘルパー種別が増えたときも同じ強制が働く。未着手。
+
+外部プロセス起動の完全な棚卸し(2026-08-11 実測。「8ファイル」は**処理レーンだけの数**だった):
+
+| 種別 | 箇所 |
+|---|---|
+| **長命 `spawn()`(9)** | `hotkeys.ts`(PTT監視)/ `capture/systemTap.ts`(audio-tap)/ `appleFm.ts`(llm-apple)/ `translate/appleMt.ts`(translate-apple)/ `tts/appleTts.ts`(tts-apple)/ `stt/appleSpeech.ts`(stt-apple)/ `stt/serverPool.ts`(whisper-server)/ `diarize/embedClient.ts`(node子プロセス)/ `speak/voiceAgent.ts`(audio-feed) |
+| **`audioSetup.ts`** | `promisify(execFile)` で `run()` を7回。`set-default-input` を含む **[CORE-3](#core-3) の実行系**。`execFile(` の grep では**1件も引っかからない** |
+| 短命 `execFile`(ビルド) | swiftc 自動リビルド 5箇所(`appleFm` / `appleMt` / `appleTts` / `appleSpeech` / `hotkeys`) |
+| 短命 `execFile`(probe) | 可用性判定 4箇所(同上4ヘルパー) |
+| その他 | `serverPool.ts` の `lsof`(ポート所有者検出)/ `minutesFile.ts` の `open -R` |
+
+> **数え方の注意**: `audioSetup.ts` は `const run = promisify(execFile)` でラップしているため、
+> **`spawn(` / `execFile(` の grep では検出できない**。「N箇所」を数えるときは
+> import 元(`node:child_process` を import しているファイル)から入ること。
 
 **破った事故**: [AP-01](ANTIPATTERNS.md#ap-01)(FM共有で翻訳19.4秒)/
 [AP-03](ANTIPATTERNS.md#ap-03)(whisper単一プロセスで相手の書き起こしが落ちる)/
