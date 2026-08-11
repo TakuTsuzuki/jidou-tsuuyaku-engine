@@ -288,7 +288,7 @@ export class ConsecutiveInterpreter {
     if (pair) {
       this.deps.onSpoken?.(pair.source, pair.spoken || pair.source)
       if (source && spoken) {
-        this.deps.store.addStylePair({ ja: source, en: spoken, editedByUser: false, at: Date.now() })
+        this.deps.store.addStylePair({ source, target: spoken, editedByUser: false, at: Date.now() })
       }
     }
     // S8-5(v2): 音声を送った場合はworkletドレイン通知まで仮想マイク入力を維持する。
@@ -346,7 +346,7 @@ export class ConsecutiveInterpreter {
           context: this.deps.store.promptContext(),
           styleExamples: this.deps.store
             .styleExamples()
-            .map((p) => ({ source: p.ja, target: p.en }))
+            .map((p) => ({ source: p.source, target: p.target }))
         })) {
           if (this.deps.phaseNow() !== 'translating') return // barge-inされた
           acc += delta
@@ -416,7 +416,7 @@ export class ConsecutiveInterpreter {
       if (pair) this.deps.onSpoken?.(pair.source, pair.spoken || pair.source)
       // スタイル学習データとして蓄積(録音経由のみ)
       if (source) {
-        this.deps.store.addStylePair({ ja: source, en: text, editedByUser: false, at: Date.now() })
+        this.deps.store.addStylePair({ source, target: text, editedByUser: false, at: Date.now() })
       }
     } catch {
       this.deps.setState({ phase: 'idle' })

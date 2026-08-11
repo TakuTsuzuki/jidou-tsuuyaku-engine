@@ -1,10 +1,17 @@
 import type { MeetingBrief, TranscriptSegment } from '@shared/types'
 import { estimateTokens } from '../profile/tokens'
 
-/** JA→EN 採用ペア(スタイル学習データ。編集後の文を正とする) */
+/**
+ * 採用ペア(スタイル学習データ。編集後の文を正とする)。
+ *
+ * R23/CORE-5: **言語ペアをハードコードしない**。旧実装は `{ja, en}` という
+ * フィールド名で、zh↔ja のような非既定ペアでは名前と中身が食い違っていた
+ * (蒸留プロンプトも「ja→enのペア」を要求しており、非既定ペアで壊れる)。
+ * `source`=話者が話した言語、`target`=相手へ届けた言語。
+ */
 export interface StylePair {
-  ja: string
-  en: string
+  source: string
+  target: string
   editedByUser: boolean
   at: number
 }

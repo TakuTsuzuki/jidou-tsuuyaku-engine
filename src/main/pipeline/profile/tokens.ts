@@ -26,7 +26,7 @@ export function formatProfilePrompt(p: SpeakerProfile): string {
     )
   }
   if (p.stylePairs.length > 0) {
-    sections.push(`スタイル例: ${p.stylePairs.map(({ ja, en }) => `${ja} → ${en}`).join('、')}`)
+    sections.push(`スタイル例: ${p.stylePairs.map(({ source, target }) => `${source} → ${target}`).join('、')}`)
   }
   if (p.topics.length > 0) {
     sections.push(`過去トピック: ${p.topics.join('、')}`)

@@ -18,7 +18,10 @@ function isSpeakerProfile(value: unknown): value is SpeakerProfile {
     Array.isArray(record.glossary) &&
     record.glossary.every((entry) => isStringRecord(entry, ['term', 'translation'])) &&
     Array.isArray(record.stylePairs) &&
-    record.stylePairs.every((entry) => isStringRecord(entry, ['ja', 'en'])) &&
+    // R23/CORE-5移行: 新形式{source,target}と旧形式{ja,en}の両方を受理する
+    record.stylePairs.every(
+      (entry) => isStringRecord(entry, ['source', 'target']) || isStringRecord(entry, ['ja', 'en'])
+    ) &&
     Array.isArray(record.topics) &&
     record.topics.every((topic) => typeof topic === 'string') &&
     typeof record.updatedAt === 'number' &&
@@ -26,10 +29,27 @@ function isSpeakerProfile(value: unknown): value is SpeakerProfile {
   )
 }
 
+/**
+ * R23/CORE-5移行: 旧形式`{ja, en}`のペアを`{source, target}`へ読み替える。
+ * 既定ペア(ja→en)で貯めた既存プロファイルを捨てずに移行するための一方向変換。
+ */
+function migrateStylePairs(profile: SpeakerProfile): SpeakerProfile {
+  return {
+    ...profile,
+    stylePairs: profile.stylePairs.map((pair) => {
+      const legacy = pair as unknown as { ja?: string; en?: string }
+      if (typeof legacy.ja === 'string' && typeof legacy.en === 'string') {
+        return { source: legacy.ja, target: legacy.en }
+      }
+      return pair
+    })
+  }
+}
+
 export function loadProfile(dir: string): SpeakerProfile {
   try {
     const parsed: unknown = JSON.parse(readFileSync(join(dir, PROFILE_FILE), 'utf8'))
-    return isSpeakerProfile(parsed) ? parsed : EMPTY_PROFILE
+    return isSpeakerProfile(parsed) ? migrateStylePairs(parsed) : EMPTY_PROFILE
   } catch {
     return EMPTY_PROFILE
   }
