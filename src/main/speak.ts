@@ -46,12 +46,12 @@ export function phaseTimeoutMs(
 /**
  * Speak=通訳モード(docs/ARCHITECTURE.md §3)。
  * UX: Fnダブルタップ(または長押し)で通訳モード開始 → 話した内容は相手に届かず溜まる
- *     (既定入力→BH16の一時切替で生声は相手に届かない, S6-8。相手の声は聞こえ続ける, S4-4)
+ *     (既定入力→仮想マイクの一時切替で生声は相手に届かない, S6-8。相手の声は聞こえ続ける, S4-4)
  *     → もう一度ワンタップで確定 → 翻訳 → TTSが会議の仮想マイクへ発話。
  *     再生中のタップはbarge-in(即中断)。⌥Spaceはトグル操作のフォールバック。
  *
  * 構造(DESIGN-AUDIO-ENGINE-V4 §4): SpeakControllerはコーディネータとして
- * フェーズ状態機械・BH16経路・Fnキー判定・流量監視・ウォッチドッグの横断関心事だけを持ち、
+ * フェーズ状態機械・仮想マイク経路・Fnキー判定・流量監視・ウォッチドッグの横断関心事だけを持ち、
  * 逐次レーンは speak/consecutive.ts、liveレーンは speak/live.ts へ委譲する。
  */
 export class SpeakController {
@@ -254,9 +254,9 @@ export class SpeakController {
     this.beginRecording()
   }
 
-  // ---- BH16経路(S6-8) ----
+  // ---- 仮想マイク経路(S6-8) ----
 
-  /** S6-8(v4): BH16ルートはトランザクションマネージャ経由(exit→enterは合流、レース根治) */
+  /** S6-8(v4): 仮想マイクルートはトランザクションマネージャ経由(exit→enterは合流、レース根治) */
   private readonly route = new AudioRouteManager()
 
   /** アプリ終了時: 保持中でも必ず既定入力を復元する(index.tsのwill-quitから) */
@@ -264,7 +264,7 @@ export class SpeakController {
     return this.route.releaseAll()
   }
 
-  /** S6-8: 通訳モード区間の既定入力切替(→BH16)。会議アプリへは無音になり生声が漏れない */
+  /** S6-8: 通訳モード区間の既定入力切替(→仮想マイク)。会議アプリへは無音になり生声が漏れない */
   private async enterInterpreterRoute(): Promise<boolean> {
     try {
       const r = await this.route.enter()
@@ -333,7 +333,7 @@ export class SpeakController {
       await this.route.exit()
       if (generation !== this.liveStartGeneration || this.phaseNow() !== 'idle') return
     }
-    const llm = await getLlm()
+    const llm = await getLlm('live')
     if (generation !== this.liveStartGeneration || this.phaseNow() !== 'idle') return
     // S16: エンジン解決。realtime=検証済みOpenAIキー必須(従来仕様)/simul=LLMがあれば動く
     const engine =
@@ -558,7 +558,7 @@ export class SpeakController {
 
   // ---- S14: 流量監視 ----
 
-  /** S14: rendererからのworklet投入カウンタ報告(累計値+投入ピーク+BH16経路状態) */
+  /** S14: rendererからのworklet投入カウンタ報告(累計値+投入ピーク+仮想マイク経路状態) */
   reportWorkletPushed(
     workletPushed: number,
     underruns = 0,
@@ -670,7 +670,7 @@ export class SpeakController {
     this.onPhase?.(s.phase)
   }
 
-  /** R11-2(v3): 開始直後の会議アプリがBH16を実際に読んでいるかを1回だけ確認する */
+  /** R11-2(v3): 開始直後の会議アプリが仮想マイクを実際に読んでいるかを1回だけ確認する */
   private armVirtualMicHealthCheck(): void {
     if (this.virtualMicHealthCheck) clearTimeout(this.virtualMicHealthCheck)
     this.virtualMicHealthCheck = setTimeout(() => {

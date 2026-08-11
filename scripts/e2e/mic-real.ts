@@ -6,7 +6,7 @@
  * (VPIO退行が素通りした穴)。本テストはその穴を塞ぐ:
  *
  *   固定フレーズWAV → audio-play → 仮想マイク(出力)
- *     → ループバック → BH16(入力) → renderer getUserMedia(JIDO_E2E_MICで上書き)
+ *     → ループバック → 仮想マイク(入力) → renderer getUserMedia(JIDO_E2E_MICで上書き)
  *     → pcm16-captureワークレット → IPC → main listen.pushMyAudio → whisper
  *     → me最終セグメントの文言一致を/stateで確認
  *

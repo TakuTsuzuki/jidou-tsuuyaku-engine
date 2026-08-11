@@ -7,29 +7,29 @@ import {
 import { findVirtualMic } from '../audioPlan'
 
 /**
- * S6-8(v4): BH16ルート(既定入力の一時切替)のトランザクションマネージャ。
+ * S6-8(v4): 仮想マイクルート(既定入力の一時切替)のトランザクションマネージャ。
  *
  * 旧実装は `exitInterpreterRoute` がfire-and-forgetで、直後の `enterInterpreterRoute` と
- * 並走すると audio-state.json の復元情報が消え**既定入力がBH16に固着**(マイク死亡)する
+ * 並走すると audio-state.json の復元情報が消え**既定入力が仮想マイクに固着**(マイク死亡)する
  * 実地レースがあった(逐次barge-in→同時通訳ONの典型経路)。
  *
  * v4はdesired-state方式: enter/exitは「望ましい経路」を宣言するだけで、適用は単一の
  * 直列Promiseチェーンが行う。連続する exit→enter は適用時に合流し**デバイス操作0回**
  * (逐次⇄同時の切替が高速化し、状態ファイルにも触れないためレースが構造的に消える)。
  */
-export type RouteTarget = 'real' | 'bh16'
+export type RouteTarget = 'real' | 'vmic'
 
 export interface RouteOps {
   on(): Promise<InterpreterOnResult>
   off(): Promise<void>
-  /** 実デバイスの照合: 既定入力がいまBH16か(キャッシュではなく観測=v5) */
-  isBh16Now(): Promise<boolean>
+  /** 実デバイスの照合: 既定入力がいま仮想マイクか(キャッシュではなく観測=v5) */
+  isVmicNow(): Promise<boolean>
 }
 
-async function defaultIsBh16Now(): Promise<boolean> {
+async function defaultIsVmicNow(): Promise<boolean> {
   const st = await audioStatus()
-  const bh16 = findVirtualMic(st)
-  return !!bh16 && st.defaultInput === bh16.uid
+  const vmic = findVirtualMic(st)
+  return !!vmic && st.defaultInput === vmic.uid
 }
 
 export class AudioRouteManager {
@@ -51,18 +51,18 @@ export class AudioRouteManager {
   onDriftMessage?: (message: string) => void
 
   constructor(
-    private readonly ops: RouteOps = { on: defaultOn, off: defaultOff, isBh16Now: defaultIsBh16Now },
+    private readonly ops: RouteOps = { on: defaultOn, off: defaultOff, isVmicNow: defaultIsVmicNow },
     /** 1トランザクションの上限。ヘルパーのハングでキュー全体が死なないための砦(R10) */
     private readonly opTimeoutMs = 5_000,
     private readonly driftIntervalMs = 2_000,
     private readonly maxDriftReapplies = 5
   ) {}
 
-  /** BH16経路を要求し、適用結果(実マイク名など)を返す。 */
+  /** 仮想マイク経路を要求し、適用結果(実マイク名など)を返す。 */
   async enter(): Promise<InterpreterOnResult> {
-    this.desired = 'bh16'
+    this.desired = 'vmic'
     await this.schedule()
-    if (this.current === 'bh16') return this.lastOn
+    if (this.current === 'vmic') return this.lastOn
     return this.lastOn.ok
       ? { ok: false, realMicName: null, reason: '経路切替が取り消されました' }
       : this.lastOn
@@ -87,7 +87,7 @@ export class AudioRouteManager {
   private async apply(): Promise<void> {
     // 合流: キュー待ちの間にdesiredが元へ戻っていれば何もしない(デバイス操作0回)
     if (this.desired === this.current) return
-    if (this.desired === 'bh16') {
+    if (this.desired === 'vmic') {
       this.deviceOps++
       try {
         this.lastOn = await withTimeout(this.ops.on(), this.opTimeoutMs)
@@ -108,8 +108,8 @@ export class AudioRouteManager {
         // タイムアウト後に実オペが完了しデバイス状態が乖離しても、次のdesired適用が是正する
         this.lastOn = { ok: false, realMicName: null, reason: (err as Error).message }
       }
-      this.current = this.lastOn.ok ? 'bh16' : 'real'
-      if (this.current === 'bh16') this.startDriftWatch()
+      this.current = this.lastOn.ok ? 'vmic' : 'real'
+      if (this.current === 'vmic') this.startDriftWatch()
       else this.stopDriftWatch()
     } else {
       this.deviceOps++
@@ -125,7 +125,7 @@ export class AudioRouteManager {
 
   private async verified(): Promise<boolean> {
     try {
-      return await withTimeout(this.ops.isBh16Now(), this.opTimeoutMs)
+      return await withTimeout(this.ops.isVmicNow(), this.opTimeoutMs)
     } catch {
       return true // 照合自体の失敗で切替を失敗扱いにしない(フェイルオープン)
     }
@@ -137,7 +137,7 @@ export class AudioRouteManager {
     this.driftReapplies = 0
     this.driftTimer = setInterval(() => {
       void (async () => {
-        if (this.desired !== 'bh16' || this.current !== 'bh16') return
+        if (this.desired !== 'vmic' || this.current !== 'vmic') return
         if (await this.verified()) return
         this.driftReapplies++
         if (this.driftReapplies > this.maxDriftReapplies) {
@@ -147,7 +147,7 @@ export class AudioRouteManager {
           )
           return
         }
-        console.warn(`[route] 既定入力のドリフトを検知(${this.driftReapplies}回目)。BH16へ再適用します`)
+        console.warn(`[route] 既定入力のドリフトを検知(${this.driftReapplies}回目)。仮想マイクへ再適用します`)
         this.current = 'real' // 観測された現実に合わせてから再適用
         void this.schedule()
       })()

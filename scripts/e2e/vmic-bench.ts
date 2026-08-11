@@ -1,7 +1,10 @@
 /**
- * BlackHole 16ch / NinjaMic 16ch を同一V8/V12 liveシナリオで比較する実機E2E。
- * QuickTimeの代わりに別プロセスaudio-recordが仮想マイク入力を録音し、
+ * 仮想マイク(NinjaMic 16ch)の回帰ベンチ。V8/V12 liveシナリオを実機で1周させ、
+ * QuickTimeの代わりに別プロセスaudio-recordが仮想マイク入力を録音して、
  * /stateの内部観測とWAVの外部観測を1レポートへまとめる。
+ *
+ * S30-14まではBlackHole 16chとのA/B比較だったが、ドライバ選定はNinjaMicで決着し
+ * BlackHoleは同梱・開発機ともに撤去したため、単独ドライバの回帰ベンチへ縮小した。
  */
 import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import {
@@ -28,19 +31,18 @@ const whisperServer = join(root, 'vendor/whisper.cpp/build/bin/whisper-server')
 const audioSetup = join(root, 'vendor/bin/audio-setup')
 const audioPlay = join(root, 'vendor/bin/audio-play')
 const audioRecord = join(root, 'vendor/bin/audio-record')
-const DRIVERS = ['BlackHole 16ch', 'NinjaMic 16ch'] as const
+const DRIVERS = ['NinjaMic 16ch'] as const
 const SOURCE_PATTERN = /予算|レビュー/
 const EXPECTED_OUTPUT_KEYWORDS = ['budget', 'review', 'friday'] as const
 
-const usage = `usage: npx tsx scripts/e2e/ab-virtual-mic.ts
+const usage = `usage: npx tsx scripts/e2e/vmic-bench.ts
 
-Runs the same live interpreter closed loop against, in order:
-  1. BlackHole 16ch
-  2. NinjaMic 16ch
+Runs the live interpreter closed loop against the virtual microphone (NinjaMic 16ch)
+and records what the meeting app would hear.
 
 The command requires real macOS audio devices and must not run in a sandbox.
 Artifacts are written to scripts/e2e/reports/<timestamp>/.
-Exit codes: 0=all checks passed, 1=comparison/test failure, 2=preflight failure.
+Exit codes: 0=all checks passed, 1=test failure, 2=preflight failure.
   -h, --help  show this help
 `
 
@@ -136,14 +138,14 @@ interface DriverReport {
   wav?: WavAnalysis
   wavTranscript: string
   outputKeywordHits: Record<string, boolean>
-  /** 実測underruns(絶対値はゲートしない。A/B差分judgeとレポート用) */
+  /** 実測underruns(絶対値はゲートせずレポートに残すだけ。ゲートはtest:e2e:soak) */
   underruns?: number | null
   recorderLog: string
   appLogTail: string
   errors: string[]
 }
 
-interface ComparisonReport {
+interface BenchReport {
   schemaVersion: 1
   startedAt: string
   finishedAt?: string
@@ -156,14 +158,15 @@ interface ComparisonReport {
     errors: string[]
   }
   drivers: DriverReport[]
-  comparison: {
-    inputNormalized: Record<string, string>
-    inputEditDistance: number | null
-    inputEditRatio: number | null
+  summary: {
+    /** 自分chの書き起こし(正規化済み)。フィクスチャ由来かの目視確認用 */
+    inputNormalized: string
     inputMatch: boolean
-    outputSttNormalized?: Record<string, string>
-    outputEditRatio?: number | null
-    outputBothMatch: boolean
+    /** 相手が聞いた音の録音STT(正規化済み) */
+    outputSttNormalized: string
+    outputMatch: boolean
+    /** 参考値。絶対品質のゲートは test:e2e:soak の領分(ここでは判定に使わない) */
+    underruns: number | null
     passed: boolean
   }
   fatalError?: string
@@ -235,7 +238,7 @@ async function main(): Promise<number> {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').replace('T', '_').replace('Z', '')
   const reportDir = join(reportsRoot, stamp)
   mkdirSync(reportDir, { recursive: true })
-  const report: ComparisonReport = {
+  const report: BenchReport = {
     schemaVersion: 1,
     startedAt: new Date().toISOString(),
     reportDir,
@@ -247,12 +250,12 @@ async function main(): Promise<number> {
       errors: []
     },
     drivers: [],
-    comparison: {
-      inputNormalized: {},
-      inputEditDistance: null,
-      inputEditRatio: null,
+    summary: {
+      inputNormalized: '',
       inputMatch: false,
-      outputBothMatch: false,
+      outputSttNormalized: '',
+      outputMatch: false,
+      underruns: null,
       passed: false
     }
   }
@@ -266,16 +269,16 @@ async function main(): Promise<number> {
       throw new PreflightError((error as Error).stack ?? (error as Error).message)
     }
     for (const driver of DRIVERS) {
-      console.log(`\n[${driver}] starting A/B live scenario`)
+      console.log(`\n[${driver}] starting live scenario`)
       report.drivers.push(await runDriver(driver, fixture, reportDir))
     }
-    compareDrivers(report)
+    evaluate(report)
     report.finishedAt = new Date().toISOString()
     printTable(report)
     writeReport(report)
     console.log(`\nJSON: ${join(reportDir, 'report.json')}`)
     console.log(`WAV : ${reportDir}`)
-    return report.comparison.passed ? 0 : 1
+    return report.summary.passed ? 0 : 1
   } catch (error) {
     const message = (error as Error).stack ?? (error as Error).message
     report.fatalError = message
@@ -288,7 +291,7 @@ async function main(): Promise<number> {
   }
 }
 
-function preflight(report: ComparisonReport): string {
+function preflight(report: BenchReport): string {
   if (!existsSync(modelPath)) {
     throw new PreflightError(`required model is missing: ${modelPath} (run npm run setup:models)`)
   }
@@ -468,10 +471,10 @@ async function runDriver(driver: DriverName, fixture: string, reportDir: string)
     // flow.routed は録音WAVにTTSが実在する状況でも false を返す(実測)ため経路判定に
     // 使えない。workletが実際に出力へpushした実績で判定する(録音の有音窓とセットで見る)
     result.checks.routedToMeeting = (finalFlow?.workletPushed ?? 0) > 0
-    // underruns はこの負荷環境(whisper+録音+Electron同居)で参照側BlackHoleにも
-    // 同程度出る=ドライバ差ではなく環境要因。絶対値はゲートせずレポートに残し、
-    // compareDrivers で両ドライバの差分(|Δ|<=2)として判定する。
-    // 絶対品質のゲートは soak テスト(test:e2e:soak)の領分。
+    // underruns はこの負荷環境(whisper+録音+Electron同居)でrun順・負荷に応じて
+    // 0〜5回振れる(A/B時代に参照側ドライバでも同程度出た=ドライバ差ではなく環境要因)。
+    // ゲートにはせずレポートへ残すだけにする。絶対品質のゲートは
+    // soak テスト(test:e2e:soak)の領分。
     result.underruns = finalFlow?.underruns ?? null
     result.checks.basicE2e =
       finalState.rtAudioBytes > before.rtAudioBytes && finalState.speakPhase === 'idle'
@@ -585,7 +588,7 @@ async function waitForState(
 async function waitForCounterQuiet(quietMs: number, timeoutMs: number): Promise<void> {
   // rtAudioBytes(受信)だけでなくworkletPushed(実再生)も静止するまで待つ。
   // 受信完了後も再生バッファの排出が数秒続くため、受信のみの静止判定では
-  // 録音停止がTTS末尾(場合によっては全体)を取りこぼす(BlackHole側で実発生)。
+  // 録音停止がTTS末尾(場合によっては全体)を取りこぼす(A/B時代に実発生)。
   const key = (state: DebugState): string =>
     `${state.rtAudioBytes}:${state.flow?.workletPushed ?? 0}`
   const deadline = Date.now() + timeoutMs
@@ -841,72 +844,33 @@ async function reserveEphemeralPort(): Promise<number> {
   })
 }
 
-function compareDrivers(report: ComparisonReport): void {
-  if (report.drivers.length !== DRIVERS.length) return
-  const [blackHole, ninjaMic] = report.drivers
-  const left = normalizeComparable(blackHole.inputText)
-  const right = normalizeComparable(ninjaMic.inputText)
-  const distance = left && right ? levenshtein(left, right) : null
-  const ratio = distance === null ? null : distance / Math.max(left.length, right.length, 1)
-  const inputMatch = !!left && !!right && (left === right || (ratio ?? 1) <= 0.2)
-  report.comparison.inputNormalized = {
-    [blackHole.driver]: left,
-    [ninjaMic.driver]: right
-  }
-  report.comparison.inputEditDistance = distance
-  report.comparison.inputEditRatio = ratio === null ? null : round(ratio, 4)
-  report.comparison.inputMatch = inputMatch
-  for (const driver of report.drivers) {
-    driver.checks.inputMatch = inputMatch
-    if (!inputMatch) {
-      driver.errors.push(
-        `input A/B mismatch: normalized=${report.comparison.inputNormalized[driver.driver] || '(empty)'}, ` +
-          `editRatio=${report.comparison.inputEditRatio ?? 'n/a'}`
-      )
-    }
-  }
-  // 出力一致 = 「会議側に届いた音」の両ドライバSTT転写の類似(TTS音声は毎回波形が
-  // 変わるためbit比較不可。転写の編集距離で意味レベルの一致を判定する)
-  const sttLeft = normalizeLatin(blackHole.wavTranscript).trim()
-  const sttRight = normalizeLatin(ninjaMic.wavTranscript).trim()
-  const sttDistance = sttLeft && sttRight ? levenshtein(sttLeft, sttRight) : null
-  const sttRatio =
-    sttDistance === null ? null : sttDistance / Math.max(sttLeft.length, sttRight.length, 1)
-  report.comparison.outputSttNormalized = {
-    [blackHole.driver]: sttLeft,
-    [ninjaMic.driver]: sttRight
-  }
-  report.comparison.outputEditRatio = sttRatio === null ? null : round(sttRatio, 4)
-  // 出力一致 = 両ドライバとも録音転写が期待キーワードを満たすこと。転写同士の
-  // 編集距離はLLM訳の言い回し揺らぎを拾うため情報記録のみ(ゲートにしない)。
-  report.comparison.outputBothMatch = report.drivers.every(
-    (driver) => driver.checks.outputKeywords
-  )
-  // underruns は環境負荷で絶対値が振れるため、両ドライバの差分で同等性を判定する
-  const underrunDelta =
-    typeof blackHole.underruns === 'number' && typeof ninjaMic.underruns === 'number'
-      ? Math.abs(blackHole.underruns - ninjaMic.underruns)
-      : null
-  // 実測でBlackHole側1,3,5回/NinjaMic側0-2回とrun順・負荷依存で振れる(ドライバ相関なし)。
-  // 粗い乖離だけ検出する。
-  if (underrunDelta !== null && underrunDelta > 8) {
-    for (const driver of report.drivers) {
-      driver.checks.basicE2e = false
-      driver.errors.push(
-        `underrun A/B divergence: BlackHole=${blackHole.underruns} NinjaMic=${ninjaMic.underruns} (pass |Δ| <= 8)`
-      )
-    }
-  }
-  report.comparison.passed =
-    inputMatch &&
-    report.comparison.outputBothMatch &&
-    report.drivers.every(
-      (driver) =>
-        driver.checks.basicE2e &&
-        driver.checks.soundWindows &&
-        driver.checks.inputCaptured &&
-        driver.checks.routedToMeeting
+function evaluate(report: BenchReport): void {
+  const run = report.drivers[0]
+  if (!run) return
+  // 入力判定(A/B時代は両ドライバの転写を編集距離で突き合わせていた)。単独runでは
+  // 「フィクスチャ由来の語が自分ch転写に出ているか」を期待パターンで直接見る。
+  const normalized = normalizeComparable(run.inputText)
+  const inputMatch = !!normalized && SOURCE_PATTERN.test(run.inputText)
+  report.summary.inputNormalized = normalized
+  report.summary.inputMatch = inputMatch
+  run.checks.inputMatch = inputMatch
+  if (!inputMatch) {
+    run.errors.push(
+      `input transcript did not match ${SOURCE_PATTERN}: "${run.inputText || '(empty)'}"`
     )
+  }
+  // 出力判定 = 録音転写が期待キーワードを満たすこと(runDriver側で判定済み)。
+  // TTS音声は毎回波形が変わるためbit比較は不可能で、意味レベルでしか見られない。
+  report.summary.outputSttNormalized = normalizeLatin(run.wavTranscript).trim()
+  report.summary.outputMatch = run.checks.outputKeywords
+  report.summary.underruns = run.underruns ?? null
+  report.summary.passed =
+    inputMatch &&
+    run.checks.outputKeywords &&
+    run.checks.basicE2e &&
+    run.checks.soundWindows &&
+    run.checks.inputCaptured &&
+    run.checks.routedToMeeting
 }
 
 function normalizeComparable(text: string): string {
@@ -917,36 +881,22 @@ function normalizeLatin(text: string): string {
   return text.normalize('NFKC').toLocaleLowerCase().replace(/[^a-z0-9]+/g, ' ')
 }
 
-function levenshtein(a: string, b: string): number {
-  const previous = Array.from({ length: b.length + 1 }, (_, index) => index)
-  for (let i = 1; i <= a.length; i++) {
-    let diagonal = previous[0]
-    previous[0] = i
-    for (let j = 1; j <= b.length; j++) {
-      const above = previous[j]
-      previous[j] = Math.min(previous[j] + 1, previous[j - 1] + 1, diagonal + (a[i - 1] === b[j - 1] ? 0 : 1))
-      diagonal = above
-    }
-  }
-  return previous[b.length]
-}
-
-function printTable(report: ComparisonReport): void {
+function printTable(report: BenchReport): void {
   const mark = (value: boolean): string => value ? '✅' : '❌'
-  console.log('\n=== Virtual microphone A/B result ===')
+  console.log('\n=== Virtual microphone bench result ===')
   console.table(
     report.drivers.map((driver) => ({
       driver: driver.driver,
       'E2E basic': mark(driver.checks.basicE2e),
       routed: mark(driver.checks.routedToMeeting),
       'sound window': mark(driver.checks.soundWindows),
-      'input A/B': mark(driver.checks.inputMatch),
+      'input match': mark(driver.checks.inputMatch),
       'output meaning': mark(driver.checks.outputKeywords)
     }))
   )
   console.log(
-    `input edit ratio: ${report.comparison.inputEditRatio ?? 'n/a'} (pass <= 0.2); ` +
-      `overall ${mark(report.comparison.passed)}`
+    `underruns: ${report.summary.underruns ?? 'n/a'} (recorded only, not gated here — ` +
+      `absolute quality is gated by test:e2e:soak); overall ${mark(report.summary.passed)}`
   )
   for (const driver of report.drivers) {
     if (driver.errors.length > 0) {
@@ -960,7 +910,7 @@ function printTable(report: ComparisonReport): void {
   }
 }
 
-function writeReport(report: ComparisonReport): void {
+function writeReport(report: BenchReport): void {
   writeFileSync(join(report.reportDir, 'report.json'), `${JSON.stringify(report, null, 2)}\n`)
 }
 

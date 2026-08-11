@@ -19,16 +19,16 @@ export function SetupGuideModal({
   devices: AudioInputInfo[]
   onClose: () => void
 }): React.JSX.Element {
-  const [bh16, setBh16] = useState<boolean | null>(null)
+  const [vmic, setVmic] = useState<boolean | null>(null)
   const [running, setRunning] = useState(false)
   const [result, setResult] = useState<SetupSummary | null>(null)
   const [diag, setDiag] = useState<LoopbackResult | 'running' | null>(null)
 
   useEffect(() => {
-    void hasVirtualMic().then(setBh16)
+    void hasVirtualMic().then(setVmic)
   }, [result])
 
-  const bh16Ok = result?.bh16 ?? bh16
+  const vmicOk = result?.vmic ?? vmic
   const check = (ok: boolean | null): string => (ok === null ? '…' : ok ? '✅' : '❌')
 
   const runSetup = async (): Promise<void> => {
@@ -60,7 +60,7 @@ export function SetupGuideModal({
           インストールが必要です(macOSの管理者パスワード1回)。
         </p>
         <ul className="guide-steps">
-          <li>{check(bh16Ok)} 通訳AI音声の送出口(仮想マイク)</li>
+          <li>{check(vmicOk)} 通訳AI音声の送出口(仮想マイク)</li>
           <li>
             {check(status?.sttReady ?? null)} Whisper(音声認識): {status?.sttEngine ?? '未検出'}
           </li>
@@ -119,7 +119,7 @@ export function SetupGuideModal({
             {diag === 'running' ? '診断中…' : 'AI音声経路を自己診断'}
           </button>
           <button className="primary" disabled={running} onClick={() => void runSetup()}>
-            {running ? '実行中…' : bh16Ok ? '再チェック' : '自動セットアップを実行'}
+            {running ? '実行中…' : vmicOk ? '再チェック' : '自動セットアップを実行'}
           </button>
         </div>
       </div>

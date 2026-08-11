@@ -14,17 +14,17 @@
 | # | 欠陥 | 現場 |
 |---|---|---|
 | D1 | whisper-server単一プロセスの`/inference`グローバルmutexで相手ch/自分ch/Speakの推論が直列化。自分chのpartialが400msごとに**バッファ全体を再送**(O(n²))して占有し、相手のfinalが数秒〜十数秒遅延 | `vendor/whisper.cpp/examples/server/server.cpp:818` + 旧`localWhisper.ts` |
-| D2 | `speaking`フェーズ中は相手ch音声を**バッファもせず完全破棄**(最長35秒)。TTSがBH16直結になった今、存在理由が消滅 | `listen.ts pushAudio` + `micRouting.remoteIngestPaused` |
+| D2 | `speaking`フェーズ中は相手ch音声を**バッファもせず完全破棄**(最長35秒)。TTSが仮想マイク直結になった今、存在理由が消滅 | `listen.ts pushAudio` + `micRouting.remoteIngestPaused` |
 | D3 | タップchは無増幅+固定VAD閾値(RMS 500)。閾値未満はバッファにすら積まれず、無音警告も自分ch専用 | `localWhisper.ts` VAD + `config.speechRmsThreshold` |
 | D4 | 推論ビジー中のfinalで発話バッファがクリアされず、次発話と**連結**されfinal潰れ+startMs破壊+話者ラベル誤り | `localWhisper.ts pendingFinal` |
 | D5 | STTセッションnull/再起動中のフレームは無警告全損。リトライ枯渇(3回/60s)後は相手ch永久死 | `listen.ts` optional chaining+リトライ |
 | D6 | recorderの`writeSync`がSTT投入より前で同期I/O | `recorder.ts` |
-| D7 | 逐次/同時が単一状態機械・単一世代カウンタ・単一プレイヤーを時分割共有。`exitInterpreterRoute`のfire-and-forgetと`enterInterpreterRoute`のレースで**既定入力がBH16固着**(マイク死亡) | `speak.ts` |
+| D7 | 逐次/同時が単一状態機械・単一世代カウンタ・単一プレイヤーを時分割共有。`exitInterpreterRoute`のfire-and-forgetと`enterInterpreterRoute`のレースで**既定入力が仮想マイク固着**(マイク死亡) | `speak.ts` |
 | D8 | 再生位置の概念が存在せず(worklet通知は`drained`の二値のみ)、要求済みの「再生位置ハイライト」「動的ダッキング」が載らない | `pcm-stream-player.js` |
 
 対症療法ではなく、「要求を満たすためのベストかつロバストな設計」(ユーザー指示)として
 音声系を層構造で再設計する。**全面書き直し容認。ただしプラットフォーム資産
-(whisper.cpp arm64+Metal、BH16、Swiftヘルパー)と開発規約(純ロジック+vitest、
+(whisper.cpp arm64+Metal、仮想マイク、Swiftヘルパー)と開発規約(純ロジック+vitest、
 IPC定数、config集約、E2E V群)は維持する。**
 
 ## 2. 設計原則
@@ -81,7 +81,7 @@ LiveInterpreterSession interface(逐次・同時とも同じ境界)
 SpeakCoordinator(アービタ) ─ ConsecutiveInterpreter / LiveInterpreter の2状態機械 ← D7根治
 
 [L5 ルーティング層]
-AudioRouteManager: BH16切替/復元のトランザクションキュー+リーストークン
+AudioRouteManager: 仮想マイク切替/復元のトランザクションキュー+リーストークン
   exit→enter合流(デバイス操作0回) / audio-state.json v2 / 起動時クラッシュ復帰 ← D7根治
 
 [L6 再生層(renderer)]
@@ -149,7 +149,7 @@ src/renderer/public/worklets/pcm-stream-player.js   position+activity拡張
 - `remoteIngestPaused`(speaking中の相手ch破棄)を**撤廃**。
 - 代替のTTSエコーガード: speak側が送出した訳文(直近30s)を保持し、相手ch finalとの
   正規化類似度が閾値超なら「自TTSの回り込み」として破棄+`TRANSCRIPT_REMOVE`。
-  ※TTSはBH16直結でスピーカーに出ないため音響回り込みは原理上ほぼゼロ。ガードは保険。
+  ※TTSは仮想マイク直結でスピーカーに出ないため音響回り込みは原理上ほぼゼロ。ガードは保険。
 - `lastFinalSegment`をremote/meで分離(マージ判定の汚染除去)。
 
 ### 5.3 L4: 通訳エンジン境界
@@ -192,7 +192,7 @@ type EngineEvent =
   **合流**しデバイス操作0回(逐次⇄同時切替が高速化)。
 - 所有はリーストークン1枚のみ。`lease.valid`がawait後の有効性検査(世代カウンタ全廃)。
 - `audio-state.json` v2: `{version, prevInput, realMicName, savedAt, owner}`。
-  書込/削除はキュー実行内のみ。既にファイルが存在し既定入力=BH16なら上書きせず既存を真とする。
+  書込/削除はキュー実行内のみ。既にファイルが存在し既定入力=仮想マイクなら上書きせず既存を真とする。
 - 起動時`recoverAtStartup()`: 残留state=前回クラッシュとみなし復元。will-quitは`releaseAll()`。
 
 ### 5.5 L6: 再生位置・ハイライト・ダッキング(D8根治)
@@ -220,7 +220,7 @@ docs/TASKS.md(T48〜)と docs/codex/ の指示書。
 
 | フェーズ | 内容 | 状態(2026-08-07) |
 |---|---|---|
-| **W1 Listenロスレス化** | serverPool/scheduler→セッション組込→適応VAD→journal/ingest/asyncRecorder→ingestPaused撤廃+echoGuard→V11新設 | ✅ V1/V2/V5/V8/V11全緑(V9/V10は本番アプリのBH16占有解消後に再実行) |
+| **W1 Listenロスレス化** | serverPool/scheduler→セッション組込→適応VAD→journal/ingest/asyncRecorder→ingestPaused撤廃+echoGuard→V11新設 | ✅ V1/V2/V5/V8/V11全緑(V9/V10は本番アプリの仮想マイク占有解消後に再実行) |
 | **W2 Speak基盤** | AudioRouteManager→speak 3分割(coordinator/consecutive/live)→position/marker/ハイライト/ダッキング→micミックスdesired-state | ✅ 既存テスト無改修緑+S15仕様化 |
 | **W3 SimulEngine** | shared/simul 3本(プロパティテスト)→StreamingTtsProvider→エンジン境界+アダプタ→SimulSession→ベンチ | ✅ ベンチ実測: simul≈4.2s vs realtime≈2-4s → 既定auto=キーありrealtime/なしsimul。streamIdプロトコル化とCartesia実スモークは残課題 |
 | **W4 統合** | エンジン配線・fatal片道縮退・エンジン別デバッグAPI・全ドキュメント同期 | ✅(逐次レーンのエンジンinterface統一は将来課題: realtimeセッションを直接使用の現行実装が検証済みのため据え置き) |

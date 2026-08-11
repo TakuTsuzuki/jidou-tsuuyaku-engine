@@ -53,8 +53,8 @@ describe('R10: Listen pause safety', () => {
   })
 
   it('S17-8: live中のme取込停止は設計上の常態なので強制復帰しない(何時間でも)', () => {
-    // v9: live中はme記録=S-Tのtranscript購読、既定入力はBH16(ミックス)。
-    // ここで強制復帰するとme-whisperがBH16のAI訳音声を書き起こしログを汚染する
+    // v9: live中はme記録=S-Tのtranscript購読、既定入力は仮想マイク(ミックス)。
+    // ここで強制復帰するとme-whisperが仮想マイクのAI訳音声を書き起こしログを汚染する
     expect(forceResumeLimitMs('live')).toBe(Number.POSITIVE_INFINITY)
     expect(shouldForceResume(0, 3_600_000, forceResumeLimitMs('live'))).toBe(false)
     expect(shouldForceResume(0, Number.MAX_SAFE_INTEGER, forceResumeLimitMs('live'))).toBe(false)
@@ -83,7 +83,7 @@ describe('R11-2: Virtual mic route health', () => {
     vi.clearAllMocks()
   })
 
-  it('warns once 1.5 seconds after interpreter recording starts when BH16 is not in use', async () => {
+  it('warns once 1.5 seconds after interpreter recording starts when the virtual mic is not in use', async () => {
     const { controller, onMessage } = makeSpeakController()
 
     controller.onFnHold()
@@ -102,7 +102,7 @@ describe('R11-2: Virtual mic route health', () => {
     expect(isVirtualMicInUse).toHaveBeenCalledTimes(1)
   })
 
-  it('does not warn when BH16 is in use', async () => {
+  it('does not warn when the virtual mic is in use', async () => {
     isVirtualMicInUse.mockResolvedValue(true)
     const { controller, onMessage } = makeSpeakController()
 

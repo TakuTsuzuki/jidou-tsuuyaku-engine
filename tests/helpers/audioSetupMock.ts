@@ -16,7 +16,7 @@ let defaultInput = 'mic'
 export function resetAudioSetupMock(): void {
   defaultInput = 'mic'
   interpreterOn.mockReset().mockImplementation(async () => {
-    defaultInput = 'bh16'
+    defaultInput = 'vmic'
     return { ok: true, realMicName: 'Built-in Mic' }
   })
   interpreterOff.mockReset().mockImplementation(async () => {
@@ -28,7 +28,7 @@ export function resetAudioSetupMock(): void {
     defaultOutput: 'speaker',
     devices: [
       { uid: 'mic', name: 'Built-in Mic', inputs: 1, outputs: 0 },
-      { uid: 'bh16', name: 'NinjaMic 16ch', inputs: 16, outputs: 16 }
+      { uid: 'vmic', name: 'NinjaMic 16ch', inputs: 16, outputs: 16 }
     ]
   }))
 }

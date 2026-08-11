@@ -55,13 +55,13 @@ export type InterpreterOnPlan =
  * AI音声のみ届く)。既定出力には一切触れない(会議音声はタップで取得, R15)
  */
 export function planInterpreterOn(s: AudioStatus): InterpreterOnPlan {
-  const bh16 = findVirtualMic(s)
-  if (!bh16) return { ok: false, reason: '仮想マイクがありません(ドライバ未導入)' }
-  const already = s.defaultInput === bh16.uid
+  const vmic = findVirtualMic(s)
+  if (!vmic) return { ok: false, reason: '仮想マイクがありません(ドライバ未導入)' }
+  const already = s.defaultInput === vmic.uid
   const prevDev = already ? undefined : byUid(s, s.defaultInput)
   return {
     ok: true,
-    setInput: bh16.uid,
+    setInput: vmic.uid,
     prevInput: already ? null : s.defaultInput,
     realMicName: prevDev?.name ?? null
   }
@@ -73,9 +73,9 @@ export interface InterpreterState {
 
 /**
  * S6-8/S7-14: 通訳モード終了の復元。
- * 復元先が消えている(BT切断等)のに既定入力がBH16のままだと、無音の仮想マイクで
+ * 復元先が消えている(BT切断等)のに既定入力が仮想マイクのままだと、無音の仮想マイクで
  * 固着する事故になるため、実在する実マイクへフォールバックする。
- * ユーザーが手動で別デバイスへ変更済み(既定がBH16以外)の場合は触らない
+ * ユーザーが手動で別デバイスへ変更済み(既定が仮想マイク以外)の場合は触らない
  */
 export function planInterpreterOff(
   state: InterpreterState,

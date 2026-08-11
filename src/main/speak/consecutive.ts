@@ -63,7 +63,7 @@ export interface ConsecutiveInterpreterDeps {
 /**
  * 逐次通訳レーン(idle→recording→translating/speaking→idle)。
  * realtimeレーン(S8: 音声→音声)とローカル段階パイプライン(whisper→LLM→TTS)の両方を持つ。
- * フェーズ状態機械・BH16経路・ウォッチドッグ・流量監視はコーディネータの横断関心事で、
+ * フェーズ状態機械・仮想マイク経路・ウォッチドッグ・流量監視はコーディネータの横断関心事で、
  * deps経由で触る(S8-9のholdRealtimeAudio分岐やドレインループの順序は旧実装と同一)。
  */
 export class ConsecutiveInterpreter {
@@ -102,7 +102,7 @@ export class ConsecutiveInterpreter {
     if (this.deps.startSuperseded(generation)) return
     // S8-1: 検証済みOpenAI(S2-6)なら音声→音声のリアルタイム通訳、
     // それ以外(キー無し・無効・クレジット切れ)はローカル段階パイプライン
-    const llm = await getLlm()
+    const llm = await getLlm('speak')
     if (this.deps.startSuperseded(generation)) return
     if (chooseSpeakLane(!!llm && !llm.local) === 'realtime') {
       this.startRealtimeInterpreting()
@@ -291,7 +291,7 @@ export class ConsecutiveInterpreter {
         this.deps.store.addStylePair({ ja: source, en: spoken, editedByUser: false, at: Date.now() })
       }
     }
-    // S8-5(v2): 音声を送った場合はworkletドレイン通知までBH16入力を維持する。
+    // S8-5(v2): 音声を送った場合はworkletドレイン通知まで仮想マイク入力を維持する。
     // 送出ゼロならrendererから完了通知が来ないため、従来どおり即時復帰する。
     if (!this.rtAudioSentToRenderer) {
       this.deps.setState({ phase: 'idle' })
@@ -381,7 +381,7 @@ export class ConsecutiveInterpreter {
       this.appleTranslator ??= new AppleTranslator({ ...config.appleMt, lane: 'speak' })
       return this.appleTranslator
     }
-    const llm = await getLlm()
+    const llm = await getLlm('speak')
     return llm ? new LlmTranslator(llm) : null
   }
 

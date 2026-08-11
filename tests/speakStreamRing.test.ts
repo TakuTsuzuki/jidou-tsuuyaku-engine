@@ -177,7 +177,7 @@ describe('仮想マイク出力解決とTTS再生 (S8-4改3)', () => {
     vi.stubGlobal('navigator', {
       mediaDevices: {
         enumerateDevices: vi.fn().mockResolvedValue([
-          { kind: 'audiooutput', label: 'BlackHole 16ch', deviceId: 'bh16' },
+          { kind: 'audiooutput', label: 'Loopback Audio 16ch', deviceId: 'vmic' },
           { kind: 'audiooutput', label: 'NinjaMic 16ch', deviceId: 'ninjamic' }
         ])
       }
@@ -206,7 +206,7 @@ describe('Realtime出力終端 (S8-4改3/S8-5 v2)', () => {
     vi.unstubAllGlobals()
   })
 
-  it('BH16未解決時は最終段をmuteし、abortでは通知せずgraceful drainだけ通知する', async () => {
+  it('仮想マイク未解決時は最終段をmuteし、abortでは通知せずgraceful drainだけ通知する', async () => {
     let now = 10_000
     vi.spyOn(Date, 'now').mockImplementation(() => now)
     const gains: Array<{

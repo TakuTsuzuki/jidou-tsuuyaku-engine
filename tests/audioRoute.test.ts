@@ -35,7 +35,7 @@ function fakeOps(): {
           offResolver = () => resolve()
         })
       },
-      isBh16Now: async () => true
+      isVmicNow: async () => true
     }
   }
 }
@@ -53,7 +53,7 @@ function instantOps(): { ops: RouteOps; log: string[] } {
       off: async () => {
         log.push('off')
       },
-      isBh16Now: async () => true
+      isVmicNow: async () => true
     }
   }
 }
@@ -76,7 +76,7 @@ describe('S6-8(v4)/S6-11: AudioRouteManager(トランザクション+合流)', (
     log.length = 0
 
     // 旧実装の事故経路: cancel()のexitが未完了のままstartLive()のenterが並走し
-    // audio-state.jsonが消えてBH16固着した。v4はdesired-stateの合流で操作自体が消える
+    // audio-state.jsonが消えて仮想マイク固着した。v4はdesired-stateの合流で操作自体が消える
     void m.exit()
     const r = await m.enter()
 
@@ -108,7 +108,7 @@ describe('S6-8(v4)/S6-11: AudioRouteManager(トランザクション+合流)', (
       {
         on: () => new Promise<never>(() => {}), // 永遠に解決しない
         off: async () => {},
-        isBh16Now: async () => true
+        isVmicNow: async () => true
       },
       50 // テスト用の短いタイムアウト
     )
@@ -119,15 +119,15 @@ describe('S6-8(v4)/S6-11: AudioRouteManager(トランザクション+合流)', (
     await m.exit()
   })
 
-  it('enter失敗(BH16不在等)は ok:false を返し、currentはrealのまま', async () => {
+  it('enter失敗(仮想マイク不在等)は ok:false を返し、currentはrealのまま', async () => {
     const m = new AudioRouteManager({
-      on: async () => ({ ok: false, reason: 'BH16なし', realMicName: null }),
+      on: async () => ({ ok: false, reason: '仮想マイクなし', realMicName: null }),
       off: async () => {},
-      isBh16Now: async () => false
+      isVmicNow: async () => false
     })
     const r = await m.enter()
     expect(r.ok).toBe(false)
-    expect(r.reason).toBe('BH16なし')
+    expect(r.reason).toBe('仮想マイクなし')
     // 失敗後のexitはデバイス操作を伴わない(currentはrealのまま)
     const before = m.deviceOps
     await m.exit()
@@ -149,15 +149,15 @@ describe('S6-8(v4)/S6-11: AudioRouteManager(トランザクション+合流)', (
 
   it('S6-8(v5): 切替直後に外部へ奪い返されたら1回再適用し、それでも駄目ならok:false', async () => {
     let onCalls = 0
-    let bh16Now = false
+    let vmicNow = false
     const m = new AudioRouteManager({
       on: async () => {
         onCalls++
-        bh16Now = onCalls >= 2 // 1回目は即座に奪い返される(Discordマイクテスト等)、2回目で定着
+        vmicNow = onCalls >= 2 // 1回目は即座に奪い返される(Discordマイクテスト等)、2回目で定着
         return { ok: true, realMicName: 'Built-in Mic' }
       },
       off: async () => {},
-      isBh16Now: async () => bh16Now
+      isVmicNow: async () => vmicNow
     })
     const r = await m.enter()
     expect(r.ok).toBe(true)
@@ -169,7 +169,7 @@ describe('S6-8(v4)/S6-11: AudioRouteManager(トランザクション+合流)', (
     const m = new AudioRouteManager({
       on: async () => ({ ok: true, realMicName: 'Built-in Mic' }),
       off: async () => {},
-      isBh16Now: async () => false // 常に奪い返されている
+      isVmicNow: async () => false // 常に奪い返されている
     })
     const r = await m.enter()
     expect(r.ok).toBe(false)

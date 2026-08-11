@@ -5,6 +5,8 @@ import { afterAll, describe, expect, it } from 'vitest'
 import {
   AppleFmClient,
   buildFmRequest,
+  disposeAppleFmClients,
+  getAppleFmClient,
   type AppleFmOptions
 } from '../src/main/pipeline/appleFm'
 
@@ -20,6 +22,7 @@ const baseOpts: AppleFmOptions = {
   label: 'apple-fm-test',
   maxPromptChars: 6_000,
   defaultMaxTokens: 700,
+  idleShutdownMs: 90_000,
   inactivityTimeoutMs: 3_000,
   temperature: 0.3
 }
@@ -148,5 +151,61 @@ describe('S30-1 AppleFmClient(OpenAI互換アダプタ)', () => {
         messages: [{ role: 'user', content: 'ERROR please' }]
       })
     ).rejects.toThrow(/guardrail/)
+  })
+})
+
+
+/**
+ * S30-15: レーン別プロセスの固定。**これが再発防止の本体**。
+ * 「重い生成(議事録)がリアルタイム処理を待たせる」事故(S30-9)は、
+ * 複数の用途が1つのヘルパープロセスを共有したことが原因だった。
+ */
+describe('S30-15 レーン別クライアント', () => {
+  afterAll(() => disposeAppleFmClients())
+
+  it('レーンが違えば必ず別インスタンス(=別プロセス)になる', () => {
+    const liveMinutes = getAppleFmClient('live-minutes', clientOpts)
+    const minutes = getAppleFmClient('minutes', clientOpts)
+    const distill = getAppleFmClient('distill', clientOpts)
+    expect(liveMinutes).not.toBe(minutes)
+    expect(minutes).not.toBe(distill)
+    expect(liveMinutes).not.toBe(distill)
+    expect(liveMinutes.lane).toBe('live-minutes')
+    expect(minutes.lane).toBe('minutes')
+  })
+
+  it('同じレーンは使い回す(レーンごとに1プロセス)', () => {
+    expect(getAppleFmClient('minutes', clientOpts)).toBe(getAppleFmClient('minutes', clientOpts))
+  })
+
+  it('生成前はプロセスを起こさない(使わないレーンは無コスト)', () => {
+    expect(getAppleFmClient('unused-lane', clientOpts).isRunning()).toBe(false)
+  })
+
+  it('無操作が続いたレーンのプロセスは停止する(常駐を増やしっぱなしにしない)', async () => {
+    const client = getAppleFmClient('idle-test', { ...clientOpts, idleShutdownMs: 120 })
+    await client.chat.completions.create({
+      model: 'apple-fm',
+      messages: [{ role: 'user', content: 'greet' }]
+    })
+    expect(client.isRunning()).toBe(true)
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    expect(client.isRunning()).toBe(false)
+  })
+
+  it('停止後の要求でプロセスが再起動する(畳んでも使える)', async () => {
+    const client = getAppleFmClient('idle-restart', { ...clientOpts, idleShutdownMs: 120 })
+    await client.chat.completions.create({
+      model: 'apple-fm',
+      messages: [{ role: 'user', content: 'greet' }]
+    })
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    expect(client.isRunning()).toBe(false)
+    const res = (await client.chat.completions.create({
+      model: 'apple-fm',
+      messages: [{ role: 'user', content: 'greet' }]
+    })) as { choices: Array<{ message: { content: string } }> }
+    expect(res.choices[0].message.content).toBe('Hello world')
+    expect(client.isRunning()).toBe(true)
   })
 })

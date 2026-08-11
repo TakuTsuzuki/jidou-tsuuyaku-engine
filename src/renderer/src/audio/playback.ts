@@ -23,7 +23,7 @@ export async function findVirtualMic(): Promise<string | null> {
       stream.getTracks().forEach((track) => track.stop())
       devices = await navigator.mediaDevices.enumerateDevices()
     } catch {
-      // 許可拒否時はラベル未解決のまま安全側(BH16なし)として扱う。
+      // 許可拒否時はラベル未解決のまま安全側(仮想マイクなし)として扱う。
     }
   }
   const outputs = devices.filter((device) => device.kind === 'audiooutput')

@@ -132,10 +132,10 @@ describe('S17-2/S17-3: liveのネイティブ入力', () => {
     process.env.OPENAI_API_KEY = 'test-key'
     resetLlmMock({ local: false })
     audioStatus.mockImplementationOnce(async () => ({
-      defaultInput: 'bh16',
+      defaultInput: 'vmic',
       defaultOutput: 'speaker',
       devices: [
-        { uid: 'bh16', name: 'NinjaMic 16ch', inputs: 16, outputs: 16 },
+        { uid: 'vmic', name: 'NinjaMic 16ch', inputs: 16, outputs: 16 },
         { uid: 'mic', name: 'Built-in Mic', inputs: 1, outputs: 0 }
       ]
     }))
