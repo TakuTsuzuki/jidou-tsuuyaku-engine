@@ -13,6 +13,7 @@ import type {
 } from '@shared/types'
 import { LANG_LABEL } from '@shared/types'
 import { rmsInt16 } from '@shared/pcm'
+import { shouldGenerateLiveMinutes } from '@shared/liveMinutesSchedule'
 import { app, dialog } from 'electron'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -762,11 +763,15 @@ export class ListenPipeline {
     if (!this.liveMinutes) return
     const cfg = config.liveMinutes
     const now = Date.now()
-    const sinceStart = this.listenStartedAtMs === null ? 0 : now - this.listenStartedAtMs
-    if (!force) {
-      if (sinceStart < cfg.startDelayMs) return
-      if (now - this.lastLiveMinutesAtMs < cfg.intervalMs) return
-    }
+    const allowed = shouldGenerateLiveMinutes(
+      {
+        sinceStartMs: this.listenStartedAtMs === null ? 0 : now - this.listenStartedAtMs,
+        sinceLastMs: now - this.lastLiveMinutesAtMs,
+        force
+      },
+      cfg
+    )
+    if (!allowed) return
     if (this.liveTimer) clearTimeout(this.liveTimer)
     const threadGeneration = this.threadGeneration
     const generator = this.liveMinutes
@@ -932,7 +937,14 @@ export class ListenPipeline {
             const distillLlm = await getLlm('distill')
             if (!distillLlm) return
             const dir = app.getPath('userData')
-            saveProfile(dir, await distillProfile(distillLlm, body, loadProfile(dir)))
+            // R23/CORE-5: 実際の言語ペアを渡す(既定ja→enを埋め込まない)
+            saveProfile(
+              dir,
+              await distillProfile(distillLlm, body, loadProfile(dir), {
+                source: this.langs.myLang,
+                target: this.langs.meetingLang === 'auto' ? 'en' : this.langs.meetingLang
+              })
+            )
           } catch {
             // 蒸留失敗は次回の会議に持ち越すだけ
           }

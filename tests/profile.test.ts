@@ -63,8 +63,8 @@ describe('R13/R14 capProfile', () => {
         { term: 'drop-last', translation: '末尾' }
       ],
       stylePairs: [
-        { ja: '新しい言い方', en: 'new style' },
-        { ja: '古い言い方', en: 'old style' }
+        { source: '新しい言い方', target: 'new style' },
+        { source: '古い言い方', target: 'old style' }
       ],
       topics: ['新しいトピック', '古いトピック']
     })
@@ -75,7 +75,7 @@ describe('R13/R14 capProfile', () => {
 
     const withoutTopicsAndOldStyle = profile({
       ...original,
-      stylePairs: [{ ja: '新しい言い方', en: 'new style' }],
+      stylePairs: [{ source: '新しい言い方', target: 'new style' }],
       topics: []
     })
     const styleBudget = estimateTokens(profilePromptSection(withoutTopicsAndOldStyle, 10_000))
@@ -99,10 +99,7 @@ describe('R13/R14 capProfile', () => {
         term: `term-${i}`,
         translation: `長い対訳-${i}`
       })),
-      stylePairs: Array.from({ length: 8 }, (_, i) => ({
-        ja: `日本語のスタイル例-${i}`,
-        en: `English style example ${i}`
-      })),
+      stylePairs: Array.from({ length: 8 }, (_, i) => ({ source: `日本語のスタイル例-${i}`, target: `English style example ${i}` })),
       topics: Array.from({ length: 8 }, (_, i) => `会議トピックの要約-${i}`)
     })
 
@@ -118,7 +115,7 @@ describe('R14/V7 profilePromptSection', () => {
   it('どの上限でも注入断片を絶対に超過させない', () => {
     const original = profile({
       glossary: [{ term: 'コンテキストウィンドウ', translation: 'context window' }],
-      stylePairs: [{ ja: '確認して折り返します', en: 'I will check and get back to you.' }],
+      stylePairs: [{ source: '確認して折り返します', target: 'I will check and get back to you.' }],
       topics: ['低遅延なリアルタイム通訳の設計']
     })
 
@@ -138,7 +135,7 @@ describe('R13 profile store', () => {
     const dir = mkdtempSync(join(tmpdir(), 'profile-store-'))
     const expected = profile({
       glossary: [{ term: '蒸留', translation: 'distillation' }],
-      stylePairs: [{ ja: 'お願いします', en: 'Thank you in advance.' }],
+      stylePairs: [{ source: 'お願いします', target: 'Thank you in advance.' }],
       topics: ['プロファイルストアの設計']
     })
 
@@ -193,7 +190,7 @@ describe('R13/R14 distillProfile', () => {
         { term: 'Agent', translation: '旧訳' },
         { term: 'Context', translation: '文脈' }
       ],
-      stylePairs: [{ ja: '以前の表現', en: 'Previous phrasing.' }],
+      stylePairs: [{ source: '以前の表現', target: 'Previous phrasing.' }],
       topics: ['以前の会議']
     })
 
@@ -205,8 +202,8 @@ describe('R13/R14 distillProfile', () => {
         { term: 'Agent', translation: 'エージェント' }
       ],
       stylePairs: [
-        { ja: '確認します', en: 'I will check.' },
-        { ja: '以前の表現', en: 'Previous phrasing.' }
+        { source: '確認します', target: 'I will check.' },
+        { source: '以前の表現', target: 'Previous phrasing.' }
       ],
       topics: ['エージェント設計', '以前の会議'],
       updatedAt: expect.any(Number)
@@ -294,3 +291,66 @@ describe('S2-11: 用語集のターゲット言語フィルタ(R23)', () => {
     expect(section).toContain('交替传译')
   })
 })
+
+/**
+ * R23/CORE-5: 言語ペアのハードコード撤廃(T76監査[高]の指摘)。
+ * 旧実装は `stylePairs: Array<{ja, en}>` で、蒸留プロンプトも「ja→enのペア」を要求しており
+ * **非既定ペア(zh→ja等)で壊れていた**。
+ */
+describe('R23/CORE-5 スタイル例の言語非依存化', () => {
+  it('旧形式{ja,en}のprofile.jsonを読み込み時に{source,target}へ移行する', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'profile-migrate-'))
+    try {
+      writeFileSync(
+        join(dir, 'profile.json'),
+        JSON.stringify({
+          glossary: [{ term: '蒸留', translation: 'distillation' }],
+          stylePairs: [{ ja: 'お願いします', en: 'Thank you in advance.' }],
+          topics: ['既存の会議'],
+          updatedAt: 1
+        }),
+        'utf8'
+      )
+      // 既存ユーザーの蓄積を捨てない(空プロファイルへ落とさない)
+      expect(loadProfile(dir).stylePairs).toEqual([
+        { source: 'お願いします', target: 'Thank you in advance.' }
+      ])
+      expect(loadProfile(dir).topics).toEqual(['既存の会議'])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('非既定ペア(zh→ja)でも、その言語で抽出するようプロンプトへ指示する', async () => {
+    const create = vi.fn().mockResolvedValue({
+      choices: [
+        {
+          message: {
+            content: '{"glossary":[],"stylePairs":[{"source":"我们开始","target":"始めましょう"}],"topic":"中国語会議"}'
+          }
+        }
+      ]
+    })
+
+    const result = await distillProfile(fakeLlmForLangs(create), '# Minutes', EMPTY_PROFILE, {
+      source: 'zh',
+      target: 'ja'
+    })
+
+    const system = (create.mock.calls[0][0] as { messages: Array<{ content: string }> }).messages[0]
+      .content
+    expect(system).toContain('中文')
+    expect(system).toContain('日本語')
+    expect(system).not.toContain('ja→en')
+    expect(result.stylePairs).toEqual([{ source: '我们开始', target: '始めましょう' }])
+  })
+})
+
+const fakeLlmForLangs = (create: ReturnType<typeof vi.fn>): Llm =>
+  ({
+    client: { chat: { completions: { create } } },
+    fastModel: 'fast-test',
+    qualityModel: 'quality-test',
+    label: 'test',
+    local: false
+  }) as unknown as Llm
