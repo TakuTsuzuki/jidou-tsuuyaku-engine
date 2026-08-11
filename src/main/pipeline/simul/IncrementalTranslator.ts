@@ -34,6 +34,18 @@ export interface IncrementalTranslatorCallbacks {
 /** 文末記号(dst昇格の境界)。sentenceChunkのSENTENCE_ENDと同じ集合 */
 const SENTENCE_END = /[。.!?!?]/
 
+/**
+ * S30-1: 小型オンデバイスLLM(Apple FM 3B)はプロンプトのXML風タグを出力へ漏らすことがある
+ * (実測: <committed_translation>等)。訳文にタグが現れることは無いため、完成タグと
+ * 末尾の未完タグ(次チャンクで閉じる途中)を出力から除去してから昇格判定する
+ */
+export function stripTagJunk(text: string): string {
+  // タグ形(<name>や</name>。空白を含まない)のみ除去し、数式等の不等号は保持する
+  return text
+    .replace(/<\/?[a-zA-Z_][^<>\s]{0,40}>/g, '')
+    .replace(/<\/?[a-zA-Z_]?[^<>\s]{0,40}$/, '')
+}
+
 /** pendingのうち文境界までを返す(最後の文末記号まで。なければ'') */
 function completeSentences(pending: string): string {
   for (let i = pending.length - 1; i >= 0; i--) {
@@ -176,11 +188,13 @@ export class IncrementalTranslator {
     const srcSnapshot = this.src
     const dstBase = this.dst
     this.coveredSrcLen = srcSnapshot.length
+    let raw = ''
     let output = ''
     try {
       for await (const chunk of this.translate(this.buildSystem(), this.buildUser(srcSnapshot, dstBase, mode))) {
         if (this.closed) return false
-        output += chunk
+        raw += chunk
+        output = stripTagJunk(raw)
         const { appendDelta, abort } = guardAppend(dstBase, output)
         if (abort) {
           // dstは不変のまま破棄。追走で再開する(abort後の再開)
@@ -215,21 +229,22 @@ export class IncrementalTranslator {
 
   private buildSystem(): string {
     const langName = LANG_LABEL[this.targetLang]
-    // system固定部を先頭に置きprompt cachingが効く構造にする(可変のcontextは末尾)
+    // S30-1: systemは固定規則のみ(完全静的=prompt cachingが最大化)。可変のcontextはuser側へ。
+    // Apple FMはinstructionsに日英混在の用語集等が入ると言語判定に失敗し
+    // unsupportedLanguageOrLocaleで全滅する(E2E offline実測)ため、混在テキストを置かない
     return [
       `あなたはプロの同時通訳者です。話者の発話を${langName}へ逐次通訳しています。`,
       '確定済み訳は既に音声として相手に流れており、絶対に変更できません。',
       `- 確定済み訳の続きとして自然につながる${langName}の増分だけを出力する`,
       '- 繰り返し・言い直し・訂正・前置き・注記を一切出力しない',
       '- ソース末尾が文として未完でも、確定して訳せる部分までを訳す。安全に追加できる訳がなければ何も出力しない',
-      '- 用語集の訳語を必ず使う',
-      this.context ? `\n${this.context}` : ''
-    ]
-      .filter(Boolean)
-      .join('\n')
+      '- <context>内の用語集の訳語を必ず使う',
+      '- 出力は訳文増分のプレーンテキストのみ。タグ・原文・話者名を出力しない'
+    ].join('\n')
   }
 
   private buildUser(src: string, dst: string, mode: 'continue' | 'finalize'): string {
-    return `<source>${src}</source><committed_translation>${dst}</committed_translation><mode>${mode}</mode>`
+    const contextBlock = this.context ? `<context>${this.context}</context>` : ''
+    return `${contextBlock}<source>${src}</source><committed_translation>${dst}</committed_translation><mode>${mode}</mode>`
   }
 }

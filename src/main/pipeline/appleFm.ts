@@ -264,6 +264,13 @@ export class AppleFmClient {
       },
       onError: (err) => {
         error = err
+        // S20-17(c): FMの失敗はプロンプト依存(unsupportedLanguageOrLocale等)のため現物を残す
+        if (process.env.JIDO_E2E === '1' || process.env.JIDO_DEBUG === '1') {
+          console.log(
+            `[dbg] apple-fm error: ${err.message} systemLen=${req.system.length} promptLen=${req.prompt.length}\n` +
+              `[dbg] apple-fm system<<<${req.system}>>>\n[dbg] apple-fm prompt<<<${req.prompt}>>>`
+          )
+        }
         notify()
       }
     })

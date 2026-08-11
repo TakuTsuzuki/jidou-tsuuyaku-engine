@@ -73,7 +73,10 @@ describe('S16-5 IncrementalTranslator: 基本フロー', () => {
     expect(fake.calls[0].user).toContain('<source>こんにちは、皆さん。天気</source>')
     expect(fake.calls[0].user).toContain('<committed_translation></committed_translation>')
     expect(fake.calls[0].user).toContain('<mode>continue</mode>')
-    expect(fake.calls[0].system).toContain('用語集: JIDO=自動')
+    // S30-1: 可変contextはsystemでなくuser側(<context>)。systemは固定規則のみ
+    // (Apple FMがinstructions内の日英混在用語集で言語判定に失敗する実測への対処)
+    expect(fake.calls[0].user).toContain('<context>用語集: JIDO=自動</context>')
+    expect(fake.calls[0].system).not.toContain('JIDO=自動')
     translator.close()
   })
 
@@ -202,5 +205,18 @@ describe('S16-5 IncrementalTranslator: abort後の再開', () => {
     await tick()
     expect(fake.calls.length).toBe(3) // 3連続失敗で打ち切り
     translator.close()
+  })
+})
+
+describe('S30-1 stripTagJunk(小型FMのタグ漏れ除去)', () => {
+  it('完成タグと末尾の未完タグを除去し、訳文本文は保持する', async () => {
+    const { stripTagJunk } = await import('../src/main/pipeline/simul/IncrementalTranslator')
+    expect(stripTagJunk('<committed_translation>Next Friday.</committed_translation>')).toBe(
+      'Next Friday.'
+    )
+    expect(stripTagJunk('Hello world. <mo')).toBe('Hello world. ')
+    expect(stripTagJunk('Plain translation text.')).toBe('Plain translation text.')
+    // 数式等の不等号(タグ形でない)は保持する
+    expect(stripTagJunk('a < b and c > d')).toBe('a < b and c > d')
   })
 })
