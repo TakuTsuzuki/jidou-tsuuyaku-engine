@@ -1,5 +1,13 @@
-/** 仮想マイク(AI音声注入口)の候補デバイス名。先頭が優先。 */
-export const VIRTUAL_MIC_CANDIDATES = ['NinjaMic 16ch', 'BlackHole 16ch'] as const
+/**
+ * 仮想マイク(AI音声注入口)の候補デバイス名。先頭が優先。
+ *
+ * S30-14(ユーザー決定 2026-08-11): **NinjaMicのみ**。BlackHoleは候補から外した。
+ * 両方が入っている端末では「アプリはNinjaMicへ出す/会議アプリと診断はBlackHoleを見る」
+ * という食い違いが起き、AI音声が相手に届かないのに原因が見えない事故になった(実測:
+ * 相手が聞く音の録音が25分間RMS=0のまま)。候補を1つに固定して曖昧さを機構的に消す。
+ * 緊急時にBlackHoleを使う場合は JIDO_VIRTUAL_MIC で明示的に上書きする
+ */
+export const VIRTUAL_MIC_CANDIDATES = ['NinjaMic 16ch'] as const
 
 const normalize = (name: string): string => name.toLowerCase().replace(/\s+/g, ' ').trim()
 

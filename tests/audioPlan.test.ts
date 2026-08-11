@@ -23,22 +23,18 @@ describe('S6-8 planInterpreterOn: 通訳モード開始(既定入力→仮想マ
     })
   })
 
-  it('BlackHole 16chのみ存在しても移行期間中は切り替えられる', () => {
+  it('S30-14: BlackHole 16chしか無い端末では切り替えない(候補から除外済み)', () => {
     const status = st({})
     status.devices = status.devices.map((device) =>
       device.uid === 'ninjamic'
         ? { uid: 'bh16', name: 'BlackHole 16ch', inputs: 16, outputs: 16 }
         : device
     )
-    expect(planInterpreterOn(status)).toEqual({
-      ok: true,
-      setInput: 'bh16',
-      prevInput: 'mic',
-      realMicName: 'MacBook Pro Microphone'
-    })
+    // 仮想マイク未検出として扱う。曖昧な相手へ勝手に流すより「未検出」を出す方が安全
+    expect(planInterpreterOn(status).ok).toBe(false)
   })
 
-  it('両方存在すると候補順先頭のNinjaMic 16chを選ぶ', () => {
+  it('BlackHoleが同居していてもNinjaMic 16chを選ぶ', () => {
     const status = st({})
     status.devices.push({ uid: 'bh16', name: 'BlackHole 16ch', inputs: 16, outputs: 16 })
     expect(planInterpreterOn(status)).toEqual({

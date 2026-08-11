@@ -80,6 +80,10 @@ export class ListenPipeline {
   private liveMinutes: LiveMinutesGenerator | null = null
   private liveTimer: ReturnType<typeof setTimeout> | null = null
   private liveBusy = false
+  /** S30-13: Listen開始時刻(議事録の生成猶予の起点)。未開始はnull */
+  private listenStartedAtMs: number | null = null
+  /** S30-13: 直近に議事録を生成した時刻(最短間隔の判定) */
+  private lastLiveMinutesAtMs = 0
   private healthTimer: ReturnType<typeof setInterval> | null = null
   private remoteRestarting = false
   private myRestarting = false
@@ -196,6 +200,9 @@ export class ListenPipeline {
    */
   resetThread(stamp: string): void {
     this.threadGeneration++
+    // S30-13: 新スレッドは議事録の猶予・間隔もやり直す
+    this.listenStartedAtMs = this.status.listening ? Date.now() : null
+    this.lastLiveMinutesAtMs = 0
 
     if (this.liveTimer) clearTimeout(this.liveTimer)
     this.liveTimer = null
@@ -245,6 +252,9 @@ export class ListenPipeline {
   async start(opts?: ListenOptions): Promise<AppStatus> {
     if (opts) this.langs = opts
     if (this.status.listening) return this.status
+    // S30-13: 議事録の生成猶予(startDelayMs)の起点
+    this.listenStartedAtMs = Date.now()
+    this.lastLiveMinutesAtMs = 0
     this.sessionSegments.clear()
     this.lastFinalByTrack.clear()
     this.arbiter.reset()
@@ -737,28 +747,47 @@ export class ListenPipeline {
   }
 
   /** リアルタイム議事録の更新(発言確定からデバウンス。実行中はスキップし次回に回す) */
-  private scheduleLiveMinutes(): void {
+  /**
+   * S30-13: 議事録の生成ペース。旧実装は確定のたびに4秒デバウンスで走らせており、
+   * 会議中ずっとオンデバイスLLMが動いて端末が重くなっていた(ユーザー報告 2026-08-11)。
+   * 開始直後は材料が乏しく幻覚も出やすいのでstartDelayMsだけ待ち、以後はintervalMsに
+   * 1回だけ更新する。`force`はUIからの「今すぐ更新」・議事録書き出し前の最終更新用。
+   */
+  private scheduleLiveMinutes(force = false): void {
     if (!this.liveMinutes) return
+    const cfg = config.liveMinutes
+    const now = Date.now()
+    const sinceStart = this.listenStartedAtMs === null ? 0 : now - this.listenStartedAtMs
+    if (!force) {
+      if (sinceStart < cfg.startDelayMs) return
+      if (now - this.lastLiveMinutesAtMs < cfg.intervalMs) return
+    }
     if (this.liveTimer) clearTimeout(this.liveTimer)
     const threadGeneration = this.threadGeneration
     const generator = this.liveMinutes
-    this.liveTimer = setTimeout(async () => {
-      if (threadGeneration !== this.threadGeneration) return
-      if (this.liveBusy) {
-        this.scheduleLiveMinutes()
-        return
-      }
-      this.liveBusy = true
-      try {
-        const live = await generator.update(this.langs.myLang)
+    this.liveTimer = setTimeout(
+      async () => {
         if (threadGeneration !== this.threadGeneration) return
-        sendToWindow(this.win(), IPC.M2R.LIVE_MINUTES, live)
-      } catch {
-        // 一時的なAPIエラーは次の更新に任せる
-      } finally {
-        if (threadGeneration === this.threadGeneration) this.liveBusy = false
-      }
-    }, 4000)
+        if (this.liveBusy) return // 実行中なら次の周期に任せる(積み上げない)
+        this.liveBusy = true
+        this.lastLiveMinutesAtMs = Date.now()
+        try {
+          const live = await generator.update(this.langs.myLang)
+          if (threadGeneration !== this.threadGeneration) return
+          sendToWindow(this.win(), IPC.M2R.LIVE_MINUTES, live)
+        } catch {
+          // 一時的な生成エラーは次の更新に任せる
+        } finally {
+          if (threadGeneration === this.threadGeneration) this.liveBusy = false
+        }
+      },
+      force ? 0 : cfg.quietMs
+    )
+  }
+
+  /** S30-13: UIの「今すぐ更新」・議事録書き出し前に使う即時生成。 */
+  refreshLiveMinutesNow(): void {
+    this.scheduleLiveMinutes(true)
   }
 
   /**
@@ -844,6 +873,8 @@ export class ListenPipeline {
     const segs = this.store.finalSegments()
     if (segs.length === 0) return { ok: false, error: '文字起こしがまだありません' }
 
+    // S30-13: 書き出し前に議事録パネルも最新化する(低頻度更新にしたため取りこぼしを防ぐ)
+    this.refreshLiveMinutesNow()
     this.sendStatus({ message: '議事録を生成中…' })
     let minutes = ''
     const llm = await getLlm()

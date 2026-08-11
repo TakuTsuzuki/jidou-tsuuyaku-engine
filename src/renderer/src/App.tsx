@@ -20,6 +20,7 @@ import {
   type UiLayout
 } from '@shared/cockpitLayout'
 import { TranscriptPane, type SegmentMenuPayload } from './components/TranscriptPane'
+import { resolveVirtualMicName } from '@shared/virtualMic'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { MinutesPanel, minutesToMarkdown } from './components/MinutesPanel'
 import { SpeakBar } from './components/SpeakBar'
@@ -29,7 +30,7 @@ import { SettingsModal } from './components/SettingsModal'
 import { SetupGuideModal } from './components/SetupGuideModal'
 import { listAudioInputs, startCapture, type AudioInputInfo, type CaptureHandle } from './audio/capture'
 import { playTts, stopTts } from './audio/playback'
-import { setVirtualMicCandidates } from './audio/virtualMicPrefs'
+import { setVirtualMicCandidates, virtualMicCandidates } from './audio/virtualMicPrefs'
 import {
   endSpeakStream,
   getWorkletAudioStats,
@@ -457,7 +458,17 @@ export function App(): React.JSX.Element {
   // mainへ送りWAV保存する。製品動作(debugAudioCapture未設定)では一切動かない
   const debugBh16Capture = useRef<CaptureHandle | null>(null)
   const debugBh16Generation = useRef(0)
-  const debugBh16DeviceId = inputs.find((d) => d.isVirtualMic && d.deviceId !== 'default')?.deviceId
+  // S30-14: 再生先(playTtsのfindVirtualMic)と**同じ優先順**で解決する。
+  // 旧実装は列挙順の最初の仮想マイクを掴んでおり、再生はNinjaMic・録音はBlackHoleという
+  // 食い違いが起きて「相手が聞く音」の録音が無音のままになっていた
+  const debugBh16DeviceId = (() => {
+    const candidates = inputs.filter((d) => d.isVirtualMic && d.deviceId !== 'default')
+    const name = resolveVirtualMicName(
+      candidates.map((d) => d.label),
+      virtualMicCandidates()
+    )
+    return candidates.find((d) => d.label.toLowerCase() === name?.toLowerCase())?.deviceId
+  })()
   useEffect(() => {
     const wanted = !!status?.debugAudioCapture
     // S9-6拡張v3: 注入信号タップ(dbg-tx-ai)はBH16列挙に依存しないため先に切り替える
