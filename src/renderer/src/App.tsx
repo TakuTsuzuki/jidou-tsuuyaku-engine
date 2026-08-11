@@ -352,10 +352,12 @@ export function App(): React.JSX.Element {
     // S7-19(v2): EpiAgentのAudioQueue直結と揃え、全フェーズで完全raw取込に固定する。
     // EC/NS/AGCを一切使わず、フェーズ遷移による音声処理の切替・再オープンも発生させない。
     // 旧「全OFFで幻覚翻訳」の知見は16k→24kアップサンプル時代のもので、48k直送の実測により撤回。
+    // S7-19(v2): 製品動作は完全raw取込。T80-①の実測A/B時のみstatus経由で上書きする
+    const ec = status?.captureVoiceProcessing ?? false
     const wantConstraints = {
-      echoCancellation: false,
-      noiseSuppression: false,
-      autoGainControl: false
+      echoCancellation: ec,
+      noiseSuppression: ec,
+      autoGainControl: ec
     }
     const wantKey = `ec:${wantConstraints.echoCancellation}/ns:${wantConstraints.noiseSuppression}/agc:${wantConstraints.autoGainControl}`
     if (active && micCapture.current && micCapture.current.processingKey !== wantKey) {

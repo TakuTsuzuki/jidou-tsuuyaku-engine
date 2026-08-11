@@ -173,6 +173,13 @@ export interface AppStatus {
    */
   debugAudioCapture?: boolean
   /**
+   * T80-①: 自分マイクのEC/NS/AGCを実測A/Bするための上書き(`JIDO_CAPTURE_EC=1`時のみ)。
+   * 製品動作では常にundefined=S7-19(v2)の完全raw取込。
+   * 「EC有効/無効で書き起こし精度と回り込み量がどう変わるか」を測るためだけの逃がし弁で、
+   * **仕様上どちらが正かは未決**(SPECS内部が矛盾。T80①でユーザー判断待ち)
+   */
+  captureVoiceProcessing?: boolean
+  /**
    * 仮想マイク候補名(優先順)。mainのconfig(JIDO_VIRTUAL_MIC上書き込み)が単一ソースで、
    * rendererのsink解決・マイク除外はこれに従う(main/rendererで解決が割れると
    * TTSが別デバイスへ出て「相手に未送出」になる実バグの対策)

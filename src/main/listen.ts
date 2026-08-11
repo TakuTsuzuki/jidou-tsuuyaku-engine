@@ -118,7 +118,14 @@ export class ListenPipeline {
       sttReady: false,
       translatorReady: false,
       processingMode: getProcessingMode(),
-      virtualMicCandidates: config.virtualMic.candidates
+      virtualMicCandidates: config.virtualMic.candidates,
+      // T80-①: 実測A/B用の逃がし弁(製品動作では常にundefined)
+      captureVoiceProcessing:
+        process.env.JIDO_CAPTURE_EC === '1'
+          ? true
+          : process.env.JIDO_CAPTURE_EC === '0'
+            ? false
+            : undefined
     }
     void this.refreshProviders()
   }
