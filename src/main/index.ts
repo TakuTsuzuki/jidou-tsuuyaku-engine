@@ -36,6 +36,7 @@ import { ListenPipeline } from './listen'
 import { stopWhisperServer } from './pipeline/stt/localWhisper'
 import { setProcessingMode } from './pipeline/llm'
 import { disposeAppleFmClients } from './pipeline/appleFm'
+import { guardedQuit } from '@shared/quitGuard'
 import { applyToEnv, loadSettings, saveSettings, toSafeSettings } from './settings'
 import { SpeakController } from './speak'
 
@@ -522,30 +523,20 @@ app.on('will-quit', (e) => {
   // 通訳モード中に終了しても既定入力を実マイクへ必ず復元する(S6-8 v4: ルートマネージャ経由)
   e.preventDefault()
   // S30-11: 片付けが1つでもハングすると app.exit(0) に到達せず、
-  // 「窓は閉じたのにプロセスとヘルパーが残り続ける」ゾンビ状態になる(実地2026-08-11)。
-  // 保存・経路復元は最大QUIT_CLEANUP_TIMEOUT_MSまで待ち、超えたら強制終了する
-  let exited = false
-  const exitOnce = (): void => {
-    if (exited) return
-    exited = true
-    app.exit(0)
-  }
-  const guard = setTimeout(() => {
-    console.error(`[quit] cleanup timed out after ${QUIT_CLEANUP_TIMEOUT_MS}ms; forcing exit`)
-    exitOnce()
-  }, QUIT_CLEANUP_TIMEOUT_MS)
-  guard.unref?.()
-  void Promise.resolve()
-    // S12-4: Listen中の終了でも発言ログ・議事録を保存する(停止忘れ→⌘Qで会議記録が
-    // 丸ごと消える実地リスクの防止。録音wavは連続書き込みだがmd保存はstop()のみだった)
-    .then(() => listen?.stop())
-    .catch(() => {})
-    .then(() => (speak ? speak.releaseAudioRoute() : recoverAudioRouteAtStartup()))
-    .catch(() => {})
-    .finally(() => {
-      clearTimeout(guard)
-      exitOnce()
-    })
+  // 「窓は閉じたのにプロセスとヘルパーが残り続ける」ゾンビ状態になる(実地2026-08-11/AP-09)。
+  // 期限とexitの一意性は純ロジック(guardedQuit)が持ち、テストで守られている
+  guardedQuit({
+    timeoutMs: QUIT_CLEANUP_TIMEOUT_MS,
+    onTimeout: () =>
+      console.error(`[quit] cleanup timed out after ${QUIT_CLEANUP_TIMEOUT_MS}ms; forcing exit`),
+    exit: () => app.exit(0),
+    cleanup: async () => {
+      // S12-4: Listen中の終了でも発言ログ・議事録を保存する(停止忘れ→⌘Qで会議記録が
+      // 丸ごと消える実地リスクの防止。録音wavは連続書き込みだがmd保存はstop()のみだった)
+      await listen?.stop().catch(() => {})
+      await (speak ? speak.releaseAudioRoute() : recoverAudioRouteAtStartup()).catch(() => {})
+    }
+  })
 })
 
 app.on('window-all-closed', () => {
