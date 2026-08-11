@@ -155,12 +155,30 @@ export function pushTranscriptDelta(
   }
 }
 
-/** 3秒のデルタ途絶、またはセッション終了(force)で末尾を確定する。 */
+/**
+ * 3秒のデルタ途絶、またはセッション境界(force)で末尾を確定する。
+ * S16-7: forceはセッション破棄・再接続の境界を意味するため、投機ペアリング状態
+ * (recentFinal/lastFinal)も畳む。残すと次セッション最初のspoken(別発話の訳)が
+ * 3秒窓・訳出バックログ経由で旧セグメントへ追記され「訳が1つずれる」誤対応になる
+ */
 export function flushTranscriptState(
   state: TranscriptAgentState,
   atMs: number,
   force = false,
   dupThreshold = config.speak.spokenBacklogDupThreshold
+): TranscriptTransition {
+  if (force) {
+    const t = flushActive(state, atMs, true, dupThreshold)
+    return { state: { ...t.state, recentFinal: null, lastFinal: null }, emissions: t.emissions }
+  }
+  return flushActive(state, atMs, false, dupThreshold)
+}
+
+function flushActive(
+  state: TranscriptAgentState,
+  atMs: number,
+  force: boolean,
+  dupThreshold: number
 ): TranscriptTransition {
   const active = state.active
   if (!active || (!force && atMs - active.lastDeltaAt < TRANSCRIPT_IDLE_FINALIZE_MS)) {

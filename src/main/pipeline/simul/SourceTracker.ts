@@ -14,7 +14,12 @@ export interface SourceTrackerCallbacks {
   onCommitDelta(delta: string): void
   /** 1発話の確定(IncrementalTranslatorのfinalize・TTS flushのトリガ) */
   onUtteranceFinal(): void
-  onError(err: Error): void
+  /**
+   * terminal=true はSTTセッションが二度と確立しない失敗(start()の拒否)。
+   * S16-7: 非terminalな単発エラーはセッション継続で自己回復するが、terminalは
+   * 上位が即fatal扱いで再作成しないとliveが「無音の生存」で固まる
+   */
+  onError(err: Error, terminal?: boolean): void
 }
 
 export class SourceTracker {
@@ -54,7 +59,11 @@ export class SourceTracker {
       for (const buf of this.queue) session.sendAudio(buf)
       this.queue = []
     } catch (err) {
-      if (!this.closed) this.cb.onError(err as Error)
+      if (this.closed) return
+      // 起動失敗はセッションが永遠に来ない=queueが無限に伸びるだけなので畳む
+      this.closed = true
+      this.queue = []
+      this.cb.onError(err as Error, true)
     }
   }
 

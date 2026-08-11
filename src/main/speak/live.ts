@@ -211,12 +211,24 @@ export class LiveInterpreter {
   /**
    * S16: simulの障害処理。fatal(LLM/TTS/STT連続3失敗)は**片道でrealtimeへ縮退**
    * (OpenAIキーがある場合)。縮退できなければ通常の連続失敗として扱いidleへ倒す。
+   *
+   * S16-7: 非fatal(単発)エラーではセッションを破棄しない。SimulSession配下は
+   * 自己回復する設計(translatorのdirty追走・STT schedulerの継続)であり、ここで
+   * 破棄するとVoiceAgent=マイク供給ごと止まり、2秒reconnect+STT暖機の間の発話が
+   * 全損する(実地2026-08-11: S-Tソース約4.7秒欠落の根因)。
    */
   private onSimulError(session: LiveInterpreterSession, message: string, fatal: boolean): void {
     if (this.simul !== session || this.deps.phaseNow() !== 'live') return
+    if (!fatal) {
+      console.log(`[live] simul単発エラー(セッション継続): ${message}`)
+      return
+    }
     this.simul = null
     this.voiceAgent.stop()
-    if (fatal && process.env.OPENAI_API_KEY) {
+    // S16-7: 旧セッションの書きかけセグメントを確定してから作り直す。放置すると
+    // 次セッションのspokenが旧セグメントへ投機ペアリングされ訳ずれになる
+    this.transcriptAgent.flush()
+    if (process.env.OPENAI_API_KEY) {
       this.engine = 'realtime'
       this.deps.onMessage?.(`⚠ 自前同時通訳が続行不能のため標準エンジンへ切り替えました: ${message}`)
       try {
@@ -281,6 +293,8 @@ export class LiveInterpreter {
     if (this.deps.getRt() !== session || this.deps.phaseNow() !== 'live') return
     this.deps.setRt(null)
     this.voiceAgent.stop()
+    // S16-7: 再接続境界でも書きかけセグメントを確定する(simul側と同じ訳ずれ防止)
+    this.transcriptAgent.flush()
     this.recordFailure(message)
   }
 

@@ -100,7 +100,9 @@ export class SimulSession implements LiveInterpreterSession {
             if (!this.closed) this.scheduler.finalizeUtterance()
           })
         },
-        onError: (err) => this.fail(`STT失敗: ${err.message}`)
+        // S16-7: terminal(STT起動失敗=セッションが二度と確立しない)は即fatalで上位へ。
+        // 非fatal継続にするとliveが「無音の生存」で固まる
+        onError: (err, terminal) => this.fail(`STT失敗: ${err.message}`, terminal === true)
       }
     )
   }
@@ -131,10 +133,10 @@ export class SimulSession implements LiveInterpreterSession {
     if (!this.closed) this.cb.onEvent(ev)
   }
 
-  private fail(message: string): void {
+  private fail(message: string, forceFatal = false): void {
     if (this.closed) return
     this.consecutiveFailures++
-    const fatal = this.consecutiveFailures >= this.maxFailures
+    const fatal = forceFatal || this.consecutiveFailures >= this.maxFailures
     this.emit({ kind: 'error', message, fatal })
   }
 }
