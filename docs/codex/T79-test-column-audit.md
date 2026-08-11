@@ -46,6 +46,13 @@ S8-8・S15-3・S8-2・S20-4 がその実例)。
 > `sourcePosition`+`carry` 保持、`inputGate` の閾値(RMS≥閾値 or peak≥閾値×4 → 700ms開放)と
 > 閉時のゼロ出力、stderr の1行JSON通知。**これらは純ロジックなので機構化できる**
 > (Swift側にあるため TS テストからは直接触れない。フェイクデバイス or Swift 側テストが要る)。
+>
+> **進捗(2026-08-11)**: `inputGate` の**閉時ゼロ出力**は機構化済み
+> (`scripts/experiments/gate-timeaxis-smoke.ts`。実バイナリ+実デバイスの結合スモーク。
+> 変異注入で検出力も確認)。[AP-05](../ANTIPATTERNS.md#ap-05) と同じ性質だったため優先した。
+> **残り**: `inputGain` の適用 / `StreamingResampler` の `carry` 保持 / stderr の1行JSON。
+> 次点は **`carry` 保持** —— 壊れるとチャンク境界のプチプチやピッチずれが出るが
+> **音として気づきにくく E2E も通ってしまう**。既知波形の入力が要るので T71 の後にまとめる。
 
 ## B. 純ロジックへ分離できるのに実機任せの行(機構化の費用対効果が高い)
 
