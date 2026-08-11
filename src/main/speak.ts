@@ -21,6 +21,7 @@ import { rmsInt16 } from '@shared/pcm'
 import type { SpeakTranscriptDraft } from './speak/transcriptAgent'
 import type { AiOutInterval } from '@shared/logArbiter'
 import { resolveVirtualMicName } from '@shared/virtualMic'
+import { applyRouteHealth, type RouteHealthState } from '@shared/routeHealth'
 
 export const SPEAK_PHASE_TIMEOUT_MS = config.speak.phaseTimeoutMs
 
@@ -58,6 +59,11 @@ export class SpeakController {
   private state: SpeakState = { phase: 'idle' }
   private phaseWatchdog: ReturnType<typeof setTimeout> | null = null
   private virtualMicHealthCheck: ReturnType<typeof setTimeout> | null = null
+  /**
+   * T81②: 経路ヘルスの直近の観測。**idleでも捨てない** —— 捨てると通訳区間の
+   * たびに「初回の到達不能」として再通知され、抑制が効かなくなる
+   */
+  private routeHealth: RouteHealthState = 'unknown'
 
   // Fnキー判定用
   private fnDownAt = 0
@@ -692,26 +698,39 @@ export class SpeakController {
     this.onPhase?.(s.phase)
   }
 
-  /** R11-2(v3): 開始直後の会議アプリが仮想マイクを実際に読んでいるかを1回だけ確認する */
-  private armVirtualMicHealthCheck(): void {
+  /**
+   * R11-2(v4) / T81①: 会議アプリが仮想マイクを実際に読んでいるかを確認する。
+   * 逐次は開始時の1回、liveは区間中も `liveRecheckMs` ごとに繰り返す。
+   */
+  private armVirtualMicHealthCheck(delayMs = config.speak.routeHealth.firstCheckMs): void {
     if (this.virtualMicHealthCheck) clearTimeout(this.virtualMicHealthCheck)
     this.virtualMicHealthCheck = setTimeout(() => {
       this.virtualMicHealthCheck = null
       void this.checkVirtualMicHealth()
-    }, 1_500)
+    }, delayMs)
   }
 
   private async checkVirtualMicHealth(): Promise<void> {
     try {
       if (!this.isInterpreterActive()) return
       const inUse = await isVirtualMicInUse()
-      if (!inUse && this.isInterpreterActive()) {
+      if (!this.isInterpreterActive()) return
+      // T81②: 状態が変わったときだけ通知する(通訳区間ごとの再鳴動=麻痺の防止)
+      const { state, notify } = applyRouteHealth(this.routeHealth, inUse)
+      this.routeHealth = state
+      if (notify) {
         this.onMessage?.(
           '⚠️ 会議アプリが仮想マイクを読んでいません。マイク設定を「システムと同一(Same as System)」にしてください(AI音声が相手に届きません)'
         )
       }
     } catch {
-      // 経路ヘルス確認の失敗で通訳動作を止めない
+      // 経路ヘルス確認の失敗で通訳動作を止めない(状態も更新せず次回の観測に委ねる)
+    } finally {
+      // T81①: liveは区間が長く、開始時の1回では「通訳開始後の会議参加」を捕まえられない。
+      // 確認が例外で落ちた場合も監視を絶やさない
+      if (this.phaseNow() === 'live') {
+        this.armVirtualMicHealthCheck(config.speak.routeHealth.liveRecheckMs)
+      }
     }
   }
 

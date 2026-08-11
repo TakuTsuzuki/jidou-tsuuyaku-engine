@@ -15,6 +15,7 @@ import { resetSettingsMock } from './helpers/settingsMock'
 import { resetVoiceAgentMock } from './helpers/voiceAgentMock'
 import { cleanupSpeakControllers, makeSpeakController } from './helpers/speakController'
 import { phaseTimeoutMs } from '../src/main/speak'
+import { config } from '../src/main/config'
 import { forceResumeLimitMs, shouldForceResume } from '@shared/micRouting'
 
 describe('S8/R10: Speak phase watchdog', () => {
@@ -124,6 +125,141 @@ describe('R11-2: Virtual mic route health', () => {
     expect(controller.phaseNow()).toBe('idle')
     expect(isVirtualMicInUse).not.toHaveBeenCalled()
     expect(onMessage).not.toHaveBeenCalled()
+  })
+
+  /**
+   * T81②: 検証は通訳区間ごとに走るが、通知は状態が変わったときだけ。
+   * 抑制が無いと設定を直すまで**逐次通訳のたびに同じ警告**が鳴り、読まれなくなる。
+   */
+  it('連続した通訳区間で到達不能が続いても警告は最初の1回だけ', async () => {
+    const { controller, onMessage } = makeSpeakController()
+
+    for (let segment = 0; segment < 3; segment += 1) {
+      controller.onFnHold()
+      await vi.advanceTimersByTimeAsync(1_500)
+      controller.cancel()
+      await vi.advanceTimersByTimeAsync(0)
+    }
+
+    // 検証自体は毎区間おこなう(状態の追跡をやめてはいけない)
+    expect(isVirtualMicInUse).toHaveBeenCalledTimes(3)
+    expect(onMessage.mock.calls.filter(([m]) => m === warning)).toHaveLength(1)
+  })
+
+  it('復旧を挟んで再び到達不能になったら、新しい事象として再通知する', async () => {
+    const { controller, onMessage } = makeSpeakController()
+
+    controller.onFnHold()
+    await vi.advanceTimersByTimeAsync(1_500)
+    controller.cancel()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(onMessage.mock.calls.filter(([m]) => m === warning)).toHaveLength(1)
+
+    // 会議アプリのマイク設定を直した(=仮想マイクを読み始めた)
+    isVirtualMicInUse.mockResolvedValue(true)
+    controller.onFnHold()
+    await vi.advanceTimersByTimeAsync(1_500)
+    controller.cancel()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(onMessage.mock.calls.filter(([m]) => m === warning)).toHaveLength(1)
+
+    // 会議アプリを切り替えるなどして再び外れた
+    isVirtualMicInUse.mockResolvedValue(false)
+    controller.onFnHold()
+    await vi.advanceTimersByTimeAsync(1_500)
+
+    expect(onMessage.mock.calls.filter(([m]) => m === warning)).toHaveLength(2)
+  })
+})
+
+/**
+ * T81①: liveは区間が1時間規模になる。開始時の1回だけでは
+ * 「通訳を始めたあとに会議へ参加した」を捕まえられないため区間中も検証し続ける。
+ * ②(重複抑制)と必ず同時に成立していること —— 検証回数だけ増やすと麻痺が悪化する。
+ */
+describe('T81①: live区間中の経路ヘルス継続検証', () => {
+  const warning =
+    '⚠️ 会議アプリが仮想マイクを読んでいません。マイク設定を「システムと同一(Same as System)」にしてください(AI音声が相手に届きません)'
+  const recheckMs = config.speak.routeHealth.liveRecheckMs
+
+  beforeEach(() => {
+    process.env.OPENAI_API_KEY = 'test-key'
+    vi.useFakeTimers()
+    resetAudioSetupMock()
+    isVirtualMicInUse.mockResolvedValue(false)
+    resetLlmMock({ local: false })
+    resetRealtimeMock()
+    resetLocalWhisperMock()
+    resetSettingsMock()
+    resetVoiceAgentMock()
+  })
+
+  afterEach(() => {
+    delete process.env.OPENAI_API_KEY
+    cleanupSpeakControllers()
+    vi.clearAllTimers()
+    vi.useRealTimers()
+    vi.clearAllMocks()
+  })
+
+  it('live中は周期的に再検証する(開始後の会議参加を捕まえる)', async () => {
+    const { controller, onMessage } = makeSpeakController()
+
+    await controller.startLive()
+    expect(controller.phaseNow()).toBe('live')
+
+    await vi.advanceTimersByTimeAsync(1_500)
+    expect(isVirtualMicInUse).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(recheckMs)
+    expect(isVirtualMicInUse).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(recheckMs)
+    expect(isVirtualMicInUse).toHaveBeenCalledTimes(3)
+
+    // ②が効いているので、鳴り続けはしない
+    expect(onMessage.mock.calls.filter(([m]) => m === warning)).toHaveLength(1)
+  })
+
+  it('live中に会議へ参加して復旧し、その後外れたら再通知する', async () => {
+    const { controller, onMessage } = makeSpeakController()
+
+    await controller.startLive()
+    await vi.advanceTimersByTimeAsync(1_500)
+    expect(onMessage.mock.calls.filter(([m]) => m === warning)).toHaveLength(1)
+
+    isVirtualMicInUse.mockResolvedValue(true) // 会議へ参加した
+    await vi.advanceTimersByTimeAsync(recheckMs)
+    expect(onMessage.mock.calls.filter(([m]) => m === warning)).toHaveLength(1)
+
+    isVirtualMicInUse.mockResolvedValue(false) // 会議を抜けた/設定を変えた
+    await vi.advanceTimersByTimeAsync(recheckMs)
+    expect(onMessage.mock.calls.filter(([m]) => m === warning)).toHaveLength(2)
+  })
+
+  it('liveを終えたら再検証を止める(idleでタイマーを残さない)', async () => {
+    const { controller } = makeSpeakController()
+
+    await controller.startLive()
+    await vi.advanceTimersByTimeAsync(1_500)
+    expect(isVirtualMicInUse).toHaveBeenCalledTimes(1)
+
+    controller.cancel()
+    await vi.advanceTimersByTimeAsync(recheckMs * 3)
+
+    expect(controller.phaseNow()).toBe('idle')
+    expect(isVirtualMicInUse).toHaveBeenCalledTimes(1)
+  })
+
+  it('検証が例外で落ちても監視を絶やさない(次の周期で再開する)', async () => {
+    const { controller } = makeSpeakController()
+    isVirtualMicInUse.mockRejectedValueOnce(new Error('CoreAudio unavailable'))
+
+    await controller.startLive()
+    await vi.advanceTimersByTimeAsync(1_500)
+    expect(isVirtualMicInUse).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(recheckMs)
+    expect(isVirtualMicInUse).toHaveBeenCalledTimes(2)
   })
 })
 
