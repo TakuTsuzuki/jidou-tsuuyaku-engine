@@ -274,9 +274,6 @@ describe('Realtime出力終端 (S8-4改3/S8-5 v2)', () => {
   })
 })
 
-// T24: ミックス音量のクランプ(0〜1・不正値は1)
-import { } from '../src/renderer/src/audio/speakStream'
-
 
 // S8-4改3: フレーズ再プリロール(バースト到着のジッタでフレーズ途中が欠けない)
 describe('PcmStreamRing 再プリロール (S8-4改3)', () => {
