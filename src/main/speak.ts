@@ -87,6 +87,12 @@ export class SpeakController {
   private flowRouted: boolean | null = null
   /** S9-5: Realtimeから受信した翻訳音声の累計バイト数。 */
   public rtAudioBytes = 0
+  /**
+   * S30-7: 逐次通訳でrendererへ送出したTTS音声(WAV)の累計バイト数。
+   * rtAudioBytesはrealtimeレーン専用の受信カウンタで、TTSレーンの送出は数えない。
+   * 「AI音声を相手へ送ったか」の検証(V3)はこの2つの合計で判定する
+   */
+  public ttsAudioBytes = 0
   /** S19-2: rendererへ実際に送出したAI音声の壁時計区間 */
   private aiOutput: AiOutInterval[] = []
 
@@ -310,6 +316,14 @@ export class SpeakController {
   /** S8-10/S16: Listen連動の同時通訳セッションを開始する(engineOverrideはE2E/デバッグ用)。 */
   async startLive(engineOverride?: LiveEngineKind): Promise<void> {
     if (this.phaseNow() === 'live') return
+    // S30-6: ローカルモードでは同時通訳を提供しない(オンデバイスLLMでは同時通訳の
+    // パフォーマンスが出ないためのユーザー仕様決定 2026-08-11)。逐次通訳は利用可
+    if (getProcessingMode() === 'local') {
+      this.onMessage?.(
+        '同時通訳はクラウド(ハイパフォーマンス)モード専用です(⚙設定で切替)。ローカルでは逐次通訳(録音キー)をご利用ください'
+      )
+      return
+    }
     // S8-10(v3): 会話中の任意タイミングでONできる。逐次通訳の実行中は中断(barge-in)して切り替える
     const interruptedConsecutive = this.phaseNow() !== 'idle'
     if (interruptedConsecutive) this.cancel()
@@ -513,6 +527,7 @@ export class SpeakController {
     if (!isWindowUsable(win)) return false
     const now = Date.now()
     if (!sendToWindow(win, IPC.M2R.TTS_AUDIO, buf)) return false
+    this.ttsAudioBytes += buf.byteLength
     this.recordAiOutput(now, now + (durationMs ?? 0))
     return true
   }

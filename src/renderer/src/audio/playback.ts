@@ -10,6 +10,11 @@ let current: HTMLAudioElement[] = []
 
 export async function findVirtualMic(): Promise<string | null> {
   let devices = await navigator.mediaDevices.enumerateDevices()
+  const debugOutputs = (): string =>
+    devices
+      .filter((device) => device.kind === 'audiooutput')
+      .map((device) => device.label || '(no-label)')
+      .join(' | ')
   const initialOutputs = devices.filter((device) => device.kind === 'audiooutput')
   if (initialOutputs.length > 0 && initialOutputs.every((device) => device.label.trim() === '')) {
     try {
@@ -29,6 +34,7 @@ export async function findVirtualMic(): Promise<string | null> {
   const d = name
     ? outputs.find((device) => device.label.toLowerCase() === name.toLowerCase())
     : undefined
+  if (!d) console.log(`[dbg] findVirtualMic: 未解決 outputs=[${debugOutputs()}]`)
   return d?.deviceId ?? null
 }
 
@@ -39,15 +45,24 @@ export async function playTts(
   stopTts()
   const sink = await findVirtualMic()
   if (!sink) {
+    // S30-7: 「相手に未送出」の原因(sink未解決)をmainのログへ残す(調査可能性)
+    console.log(
+      `[dbg] playTts: 仮想マイクのsinkが見つかりません candidates=${virtualMicCandidates().join('|')}`
+    )
     queueMicrotask(onEnded)
     return { routedToMeeting: false }
   }
 
+  const head = new Uint8Array(wav.slice(0, 16))
+  console.log(
+    `[dbg] playTts: wav bytes=${wav.byteLength} head=${String.fromCharCode(...head.slice(0, 4))}/${String.fromCharCode(...head.slice(8, 12))} hex=${[...head].map((b) => b.toString(16).padStart(2, '0')).join('')}`
+  )
   const url = URL.createObjectURL(new Blob([wav], { type: 'audio/wav' }))
   const main = new Audio(url)
   try {
     await main.setSinkId(sink)
-  } catch {
+  } catch (err) {
+    console.log(`[dbg] playTts: setSinkId失敗 sink=${sink}: ${(err as Error).message}`)
     main.pause()
     main.src = ''
     URL.revokeObjectURL(url)
@@ -65,8 +80,10 @@ export async function playTts(
   }
   try {
     await main.play()
+    console.log(`[dbg] playTts: 再生開始 sink=${sink} bytes=${wav.byteLength}`)
     return { routedToMeeting: true }
-  } catch {
+  } catch (err) {
+    console.log(`[dbg] playTts: play()失敗 sink=${sink}: ${(err as Error).message}`)
     if (current.includes(main)) current = current.filter((player) => player !== main)
     main.pause()
     main.src = ''

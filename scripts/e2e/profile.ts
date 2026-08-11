@@ -25,7 +25,9 @@ export function resolveE2eProfile(
       }
     }
   }
-  return { kind: 'cloud', translationRequired: false, devEnv: {} }
+  // S30-6: cloudプロファイルもモードを明示固定する。保存設定がlocalのままだと
+  // 同時通訳(V8)がS30-6のガードで拒否され、cloud経路の検証が成立しない
+  return { kind: 'cloud', translationRequired: false, devEnv: { JIDO_PROCESSING_MODE: 'cloud' } }
 }
 
 /** local結果だけをcloud結果と見分けられる名前にする。 */

@@ -32,6 +32,8 @@ export interface ListenChannelFlow {
 
 export interface DebugSpeak {
   readonly rtAudioBytes: number
+  /** S30-7: 逐次通訳TTSの送出バイト数(V3判定用。rtAudioBytesはrealtime受信専用) */
+  readonly ttsAudioBytes: number
   /** S14-3: ホップ別流量カウンタ(V8の流量検証用) */
   flowCounters(): {
     micFramesIn: number
@@ -133,6 +135,7 @@ export async function dispatchDebugRequest(
         speak: speak.phaseNow(),
         speakPhase: speak.phaseNow(),
         rtAudioBytes: speak.rtAudioBytes,
+        ttsAudioBytes: speak.ttsAudioBytes,
         liveEngine: speak.liveEngineNow(),
         speakText: speak.debugTexts(),
         flow: speak.flowCounters(),

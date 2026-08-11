@@ -152,7 +152,7 @@ export class ListenPipeline {
       translatorReady: !!llm,
       processingMode: getProcessingMode(),
       llmEngine: llm?.label,
-      // S29-1: 表示は設定値でなく実プロバイダで決める(縮退時に誤った「セキュア」を出さない)
+      // S29-1: 表示は設定値でなく実プロバイダで決める(縮退時に誤った区分を出さない)
       llmLocal: llm?.local,
       message: llm
         ? openAiIssue

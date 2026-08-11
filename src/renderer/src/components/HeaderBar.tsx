@@ -53,8 +53,10 @@ export function HeaderBar({
 }): React.JSX.Element {
   const listening = status?.listening ?? false
   const live = speakPhase === 'live'
+  // S30-6: 同時通訳はクラウド専用(ローカルでは性能が出ないため提供しない)
+  const localMode = status?.processingMode === 'local'
   // S8-10(v3): 会話中(Listen中)は任意のタイミングで切替可。逐次通訳の実行中にONすると中断して移行する
-  const liveDisabled = !listening
+  const liveDisabled = !listening || localMode
 
   return (
     <header className="headerbar">
@@ -77,11 +79,13 @@ export function HeaderBar({
         aria-checked={live}
         disabled={liveDisabled}
         title={
-          !listening
-            ? '「● 開始」中のみ使えます(ONの間、翻訳AI音声のみを相手へ送出)'
-            : live
-              ? '同時通訳を停止して生声のみに戻す'
-              : '同時通訳を開始(翻訳AI音声のみを相手へ送出。生声を届けたい時はOFF。逐次通訳の実行中なら中断して切替)'
+          localMode
+            ? '同時通訳はクラウド(ハイパフォーマンス)モード専用です(⚙設定で切替)。ローカルでは逐次通訳(録音キー)をご利用ください'
+            : !listening
+              ? '「● 開始」中のみ使えます(ONの間、翻訳AI音声のみを相手へ送出)'
+              : live
+                ? '同時通訳を停止して生声のみに戻す'
+                : '同時通訳を開始(翻訳AI音声のみを相手へ送出。生声を届けたい時はOFF。逐次通訳の実行中なら中断して切替)'
         }
         onClick={onToggleLive}
       >

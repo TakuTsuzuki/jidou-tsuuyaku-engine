@@ -136,8 +136,8 @@ export function SettingsModal({
                 checked={s.processingMode === 'cloud'}
                 onChange={() => void setMode('cloud')}
               />
-              ハイクオリティ(クラウド)
-              <small>有料・最高精度。要APIキー</small>
+              クラウド(ハイパフォーマンス)
+              <small>有料・最高品質。要APIキー。同時通訳はこちらのみ</small>
             </label>
             <label>
               <input
@@ -146,8 +146,8 @@ export function SettingsModal({
                 checked={s.processingMode === 'local'}
                 onChange={() => void setMode('local')}
               />
-              セキュア(ローカル)
-              <small>無料・情報を端末外に出さない。オフライン可</small>
+              ローカル
+              <small>無料・オフライン可・追加ダウンロード不要</small>
             </label>
           </span>
         </div>

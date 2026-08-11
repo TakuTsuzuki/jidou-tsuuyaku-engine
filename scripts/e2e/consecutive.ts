@@ -36,6 +36,8 @@ interface DebugState {
   status: AppStatus
   speakPhase: string
   rtAudioBytes: number
+  /** S30-7: 逐次通訳TTSの送出バイト数(realtime受信のrtAudioBytesとは別カウンタ) */
+  ttsAudioBytes?: number
   flow?: {
     micFramesIn: number
     gateFramesOut: number
@@ -124,6 +126,7 @@ async function main(): Promise<void> {
         results.push({ check: label, outcome: '❌', detail: (err as Error).message })
         // フェーズが残っていたら次のコンボのために強制復帰
         await postJson('/debug/force-phase', { phase: 'idle' }).catch(() => {})
+        await stopListenQuietly()
         await delay(2_000)
       }
     }
@@ -165,16 +168,19 @@ async function runCombo(
   const commitAt = Date.now()
   await postJson('/speak/tap', {})
 
-  // 確定後にAI音声がBH16へ実信号として出ること(R7の本丸)
+  // 確定後にAI音声がBH16へ実信号として出ること(R7の本丸)。
+  // S30-7: 逐次レーンはrealtime(rtAudioBytes)とローカルTTS(ttsAudioBytes)の
+  // どちらか一方だけが増える。合計で判定しないとlocalモードが常に落ちる
+  const aiBytes = (s: DebugState): number => s.rtAudioBytes + (s.ttsAudioBytes ?? 0)
   const spoke = await waitFor(
-    (s) => s.rtAudioBytes > before.rtAudioBytes && meter.maxSince(commitAt) > 0.012,
+    (s) => aiBytes(s) > aiBytes(before) && meter.maxSince(commitAt) > 0.012,
     45_000
   )
   const peak = meter.maxSince(commitAt)
   if (!spoke) {
     const s = await getState()
     throw new Error(
-      `no AI voice on BH16 (rt=${s.rtAudioBytes - before.rtAudioBytes}B, peak=${peak.toFixed(4)}, ` +
+      `no AI voice on BH16 (ai=${aiBytes(s) - aiBytes(before)}B, peak=${peak.toFixed(4)}, ` +
         `phase=${s.speakPhase}, flow=${JSON.stringify(s.flow)})`
     )
   }
@@ -185,8 +191,14 @@ async function runCombo(
   results.push({
     check: label,
     outcome: '✅',
-    detail: `rt+${idled.rtAudioBytes - before.rtAudioBytes}B, BH16 peak=${peak.toFixed(3)}, idle復帰`
+    detail: `ai+${aiBytes(idled) - aiBytes(before)}B, BH16 peak=${peak.toFixed(3)}, idle復帰`
   })
+  await postJson('/listen-stop', {}).catch(() => {})
+  await delay(1_000)
+}
+
+/** S30-7: 失敗時もlisten-stopして次コンボへ状態(listening固着)を持ち越さない */
+async function stopListenQuietly(): Promise<void> {
   await postJson('/listen-stop', {}).catch(() => {})
   await delay(1_000)
 }

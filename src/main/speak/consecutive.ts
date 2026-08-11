@@ -113,6 +113,12 @@ export class ConsecutiveInterpreter {
         sampleRate: config.listen.stt.sampleRate,
         channel: 'my', // S1-9: 相手ch専用プロセスをブロックしない
         onEvent: (e) => {
+          if (process.env.JIDO_E2E === '1' || process.env.JIDO_DEBUG === '1') {
+            if (e.isFinal)
+              console.log(
+                `[dbg] seq stt final lang=${e.lang} myLang=${this.deps.getLangs().myLang} text="${e.text}"`
+              )
+          }
           if (this.deps.phaseNow() !== 'recording') return
           const accept = acceptInterpreterUtterance(e.lang, this.deps.getLangs().myLang)
           if (e.isFinal) {
@@ -311,6 +317,9 @@ export class ConsecutiveInterpreter {
     if (this.deps.phaseNow() !== 'recording') return
 
     const source = this.joinedText().trim()
+    if (process.env.JIDO_E2E === '1' || process.env.JIDO_DEBUG === '1') {
+      console.log(`[dbg] seq commit source="${source}" parts=${this.parts.length}`)
+    }
     if (!source) {
       this.deps.setState({ phase: 'idle' })
       return

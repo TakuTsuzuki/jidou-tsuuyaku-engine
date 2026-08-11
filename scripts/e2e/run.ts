@@ -237,17 +237,32 @@ async function main(): Promise<void> {
 
   const beforeV8 = await getState()
   const existingSegmentIds = new Set(beforeV8.segments.map((segment) => segment.id))
+  let v8Passed = false
+  let liveStopped: DebugState | null = null
+  let localLiveEnginePassed = true
+
+  // S30-6: ローカルモードでは同時通訳を提供しない(性能不足のためのユーザー仕様決定)。
+  // localプロファイルのV8は「開始が拒否されidleに留まる」ことの検証に置き換える
+  if (profile.kind === 'local') {
+    console.log('[V8/S30-6] verifying live interpretation is rejected in local mode')
+    await postJson('/speak/live', { on: true })
+    const enteredLive = await waitForStateCondition((state) => state.speakPhase === 'live', 5_000)
+    const stayed = (await getState()).speakPhase === 'idle'
+    v8Passed = !enteredLive && stayed
+    liveStopped = await getState()
+    results.push({
+      check: checkName(profile, 'V8 live拒否(S30-6)'),
+      outcome: v8Passed ? '✅' : '❌',
+      detail:
+        !enteredLive && stayed
+          ? 'live start rejected in local mode (stayed idle)'
+          : `enteredLive=${!!enteredLive}, phase=${(await getState()).speakPhase}`
+    })
+  } else {
   console.log(`[V8/V12] starting live interpreter session with native virtual-mic feed (${virtualMic})`)
   await postJson('/speak/live', { on: true })
   const liveStarted = await waitForStateCondition((state) => state.speakPhase === 'live', 10_000)
-  const localLiveEnginePassed = profile.kind !== 'local' || liveStarted?.liveEngine === 'simul'
-  if (profile.kind === 'local') {
-    results.push({
-      check: checkName(profile, 'live=simul'),
-      outcome: localLiveEnginePassed ? '✅' : '❌',
-      detail: `debugState.liveEngine=${liveStarted?.liveEngine ?? 'unavailable'}`
-    })
-  }
+  localLiveEnginePassed = profile.kind !== 'local' || liveStarted?.liveEngine === 'simul'
 
   console.log(`[V8/V12] playing Japanese fixture to ${virtualMic}`)
   await execFileAsync(audioPlayPath, [virtualMic, jaWav, '1'], {
@@ -260,7 +275,7 @@ async function main(): Promise<void> {
   )
 
   await postJson('/speak/live', { on: false })
-  const liveStopped = await waitForStateCondition((state) => state.speakPhase === 'idle', 10_000)
+  liveStopped = await waitForStateCondition((state) => state.speakPhase === 'idle', 10_000)
   const v8Segment = await waitForSegment(
     (segment) =>
       !existingSegmentIds.has(segment.id) &&
@@ -276,7 +291,7 @@ async function main(): Promise<void> {
     flow.micFramesIn > (beforeV8.flow?.micFramesIn ?? 0) &&
     flow.gateFramesOut > (beforeV8.flow?.gateFramesOut ?? 0) &&
     flow.rendererChunksOut > (beforeV8.flow?.rendererChunksOut ?? 0)
-  const v8Passed = !!liveStarted && !!audioReceived && !!v8Segment && flowOk
+  v8Passed = !!liveStarted && !!audioReceived && !!v8Segment && flowOk
   results.push({
     check: checkName(profile, 'V8'),
     outcome: v8Passed ? '✅' : '❌',
@@ -289,6 +304,7 @@ async function main(): Promise<void> {
     outcome: liveStopped ? '✅' : '❌',
     detail: liveStopped ? 'live returned to idle' : 'speak phase did not return to idle'
   })
+  }
 
   // --- V11 (R21/S14-5): 両者同時発話ロスレス ---
   const beforeV11 = await getState()

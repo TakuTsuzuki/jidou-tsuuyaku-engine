@@ -156,7 +156,7 @@ export interface AppStatus {
   llmEngine?: string
   /**
    * S29-1: **実際に使われている**LLMがローカルか(設定値ではない)。
-   * クラウド設定でもAPIキー無効時はローカルへ縮退するため、「セキュア」表示は
+   * クラウド設定でもAPIキー無効時はローカルへ縮退するため、モード表示は
    * この実測値だけで出す。未検出はundefined
    */
   llmLocal?: boolean

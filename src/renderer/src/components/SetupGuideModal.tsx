@@ -70,7 +70,7 @@ export function SetupGuideModal({
             <small>{LLM_TIER_LABEL[llmTier(status?.llmLocal)].note}</small>
           </li>
         </ul>
-        <h4>セキュア(ローカル)モード</h4>
+        <h4>ローカルモード</h4>
         <p className="guide-intro">
           <small>
             S30: 音声認識・翻訳・議事録・読み上げはすべてmacOS内蔵AIで処理します

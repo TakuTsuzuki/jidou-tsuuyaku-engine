@@ -108,6 +108,13 @@ function createCockpit(): void {
     return { action: 'deny' }
   })
   cockpit.webContents.on('did-finish-load', () => listen.announce())
+  // S20-17(c): renderer側の音声経路(sink解決・再生失敗)はmainのログに出ないと調査不能。
+  // JIDO_E2E/JIDO_DEBUG時だけrendererのconsoleをmainのstdoutへ転送する
+  if (process.env.JIDO_E2E === '1' || process.env.JIDO_DEBUG === '1') {
+    cockpit.webContents.on('console-message', (_e, _level, message) => {
+      if (message.startsWith('[dbg]')) console.log(`[renderer] ${message}`)
+    })
+  }
 
   if (process.env.ELECTRON_RENDERER_URL) {
     cockpit.loadURL(process.env.ELECTRON_RENDERER_URL)

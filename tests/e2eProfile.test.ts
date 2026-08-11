@@ -18,7 +18,12 @@ describe('S20-9 E2E localプロファイル', () => {
     (value) => {
       const profile = resolveE2eProfile(value)
 
-      expect(profile).toEqual({ kind: 'cloud', translationRequired: false, devEnv: {} })
+      // S30-6: cloudも処理モードを明示固定する(保存設定がlocalでも同時通訳V8が成立するように)
+      expect(profile).toEqual({
+        kind: 'cloud',
+        translationRequired: false,
+        devEnv: { JIDO_PROCESSING_MODE: 'cloud' }
+      })
       expect(checkName(profile, 'V1 translation')).toBe('V1 translation')
     }
   )
