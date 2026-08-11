@@ -9,8 +9,8 @@
 | | |
 |---|---|
 | ブランチ | `master`(リモート無し。ローカルのみ) |
-| HEAD | `4a5dcb7` |
-| テスト | `npm test` = **580件緑** / `npm run typecheck` = 緑 / `npm run check:docs` = 緑(44ファイル) |
+| HEAD | `b1a92fa` |
+| テスト | `npm test` = **583件緑** / `npm run typecheck` = 緑 / `npm run check:docs` = 緑(44ファイル) |
 | 直近の完了 | T81(経路ヘルスの重複抑制+live継続検証、S6-14) |
 | **次の主題** | **フロント/バック分離(T71)** と、それに伴う**文書の書き換え** |
 | ユーザー待ち | ①T71の着手GO ②EC実測の実施 |
@@ -151,7 +151,7 @@ CLAUDE.md(=AGENTS.md, 105行の索引。ここを長くしない)
 | S17-1残り | `StreamingResampler` の carry 保持が未検証。**壊れるとチャンク境界のプチプチ/ピッチずれが出るが、音として気づきにくくE2Eも通る** | T71後に(`audio-feed`がmainへ移るのでテストが書き直しになる) |
 | V11 | me-final のE2Eが稀にフレーク(長い尾。再実行で通る) | 監視のみ |
 | T58 | FlowMonitor `playback-stalled` の誤発火調整 | 未着手 |
-| SPECS S6-1 | 「移行期間は BlackHole 16ch へフォールバック」「同梱済み旧pkgを維持しNinjaMic.pkgへ後続移行」の2箇所が古かった。実装は候補が `['NinjaMic 16ch']` のみ、同梱も `vendor/drivers/NinjaMic.pkg` の1つだけ | ✅ **修正済み(2026-08-12)** |
+| SPECS S6-1 / S30-14 | BlackHole の扱い(**同梱しないが非常口として候補に残す**)が実装・文書とも「全撤去」になっていた。ユーザー指示(2026-08-12)で候補へ戻し、頒布しない側を `packaging.test.ts` + `preflight:dist` で機構化 | ✅ **修正済み(S30-14改, b1a92fa)** |
 
 ---
 
@@ -164,7 +164,7 @@ CLAUDE.md(=AGENTS.md, 105行の索引。ここを長くしない)
 | `claude/competent-morse-04c5df` (3) | **S27-11 語尾切れ修正** ほか | **取り込む価値あり**。ただしR19-2/S29-2はmasterに別途入っているので**S27-11だけを見る** |
 | `claude/sleepy-cannon-ad6acc` (1) | S16-7 live破棄の根因修正 | **内容はmasterに入っている**(`live.ts`等にS16-7あり)。ブランチは履歴として放置可 |
 | `claude/dreamy-lamport-91ffed` (1) | S16-5(v2) V8フレーク | 同上。masterに反映済み |
-| `claude/clever-faraday-2e0dfb` (1) | NinjaMic.pkg切替 | masterはさらに先(BlackHole全廃)。**取り込まない** |
+| `claude/clever-faraday-2e0dfb` (1) | NinjaMic.pkg切替 | masterに同等の内容あり(同梱はNinjaMicのみ)。**取り込まない** |
 
 > **必ず内容で確認すること。** 同じ仕様IDの作業が別経路でmasterへ入っている例が複数ある。
 
@@ -181,6 +181,8 @@ CLAUDE.md(=AGENTS.md, 105行の索引。ここを長くしない)
 - Swiftヘルパーは mtime で自動リビルド。`vendor/bin/` が古いと起動時に swiftc が走る
 - APIキーは**mainプロセスのみ**。rendererへ渡さない
 - **BlackHoleドライバの削除にはsudoが要る**。エージェントは実行せずユーザーに渡す
+- **BlackHole は「同梱しない」が「使わせない」ではない**(S30-14改)。GPL-3.0の頒布リスクを避けるため
+  当方は配らないが、**ユーザーが自分で入れた端末では非常口として動く**。候補から外さないこと
 
 ---
 
