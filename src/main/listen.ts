@@ -131,7 +131,7 @@ export class ListenPipeline {
     // S30-3: localモードの字幕翻訳はApple Translation一本(再試行内蔵)。LLMに依存しない
     this.translator =
       getProcessingMode() === 'local'
-        ? new AppleTranslator(config.appleMt)
+        ? new AppleTranslator({ ...config.appleMt, lane: 'listen' })
         : llm
           ? new LlmTranslator(llm)
           : null

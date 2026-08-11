@@ -111,10 +111,24 @@ function createCockpit(): void {
   // S20-17(c): renderer側の音声経路(sink解決・再生失敗)はmainのログに出ないと調査不能。
   // JIDO_E2E/JIDO_DEBUG時だけrendererのconsoleをmainのstdoutへ転送する
   if (process.env.JIDO_E2E === '1' || process.env.JIDO_DEBUG === '1') {
-    cockpit.webContents.on('console-message', (_e, _level, message) => {
+    cockpit.webContents.on('console-message', (details) => {
+      const message = details.message ?? ''
+      // 調査に要るのは自前の[dbg]と、画面が壊れる原因になるerror/warningだけ
       if (message.startsWith('[dbg]')) console.log(`[renderer] ${message}`)
+      else if (details.level === 'error' || details.level === 'warning') {
+        console.log(`[renderer:${details.level}] ${message}`)
+      }
     })
   }
+  // S30-11: 画面(renderer)の異常終了・無応答は今まで無記録だった。
+  // 「アプリが落ちた」の切り分けに要るので必ず記録し、ユーザーにも知らせる
+  cockpit.webContents.on('render-process-gone', (_e, details) => {
+    console.error(`[renderer] process gone: reason=${details.reason} exitCode=${details.exitCode}`)
+    listen?.announceMessage(`画面プロセスが停止しました(${details.reason})。⌘Rで再読み込みできます`)
+  })
+  cockpit.webContents.on('unresponsive', () => {
+    console.error('[renderer] unresponsive')
+  })
 
   if (process.env.ELECTRON_RENDERER_URL) {
     cockpit.loadURL(process.env.ELECTRON_RENDERER_URL)
@@ -470,6 +484,9 @@ app.whenReady().then(() => {
   })
 })
 
+/** S30-11: 終了処理が固まってもプロセスを残さないための上限(この時間で強制exit) */
+const QUIT_CLEANUP_TIMEOUT_MS = 8_000
+
 app.on('will-quit', (e) => {
   globalShortcut.unregisterAll()
   stopFn?.()
@@ -479,6 +496,20 @@ app.on('will-quit', (e) => {
   speak?.stopLive()
   // 通訳モード中に終了しても既定入力を実マイクへ必ず復元する(S6-8 v4: ルートマネージャ経由)
   e.preventDefault()
+  // S30-11: 片付けが1つでもハングすると app.exit(0) に到達せず、
+  // 「窓は閉じたのにプロセスとヘルパーが残り続ける」ゾンビ状態になる(実地2026-08-11)。
+  // 保存・経路復元は最大QUIT_CLEANUP_TIMEOUT_MSまで待ち、超えたら強制終了する
+  let exited = false
+  const exitOnce = (): void => {
+    if (exited) return
+    exited = true
+    app.exit(0)
+  }
+  const guard = setTimeout(() => {
+    console.error(`[quit] cleanup timed out after ${QUIT_CLEANUP_TIMEOUT_MS}ms; forcing exit`)
+    exitOnce()
+  }, QUIT_CLEANUP_TIMEOUT_MS)
+  guard.unref?.()
   void Promise.resolve()
     // S12-4: Listen中の終了でも発言ログ・議事録を保存する(停止忘れ→⌘Qで会議記録が
     // 丸ごと消える実地リスクの防止。録音wavは連続書き込みだがmd保存はstop()のみだった)
@@ -486,7 +517,10 @@ app.on('will-quit', (e) => {
     .catch(() => {})
     .then(() => (speak ? speak.releaseAudioRoute() : recoverAudioRouteAtStartup()))
     .catch(() => {})
-    .finally(() => app.exit(0))
+    .finally(() => {
+      clearTimeout(guard)
+      exitOnce()
+    })
 })
 
 app.on('window-all-closed', () => {

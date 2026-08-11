@@ -19,6 +19,12 @@ export interface AppleFmOptions {
   label: string
   /** オンデバイスFMのコンテキスト上限(約4Kトークン)対策。超過分は古い側から切る */
   maxPromptChars: number
+  /**
+   * S30-10: 呼び出し側が上限を指定しなかった場合の出力トークン上限。
+   * 無制限だとFMが延々と要約・敷衍を続け(実測: 議事録1回で19秒・3392文字)、
+   * 同じFMを使う他の処理を長時間ブロックする
+   */
+  defaultMaxTokens: number
   /** deltaが途絶したらエラー化する無応答タイムアウト(生成中はdeltaが継続的に届く) */
   inactivityTimeoutMs: number
   temperature: number
@@ -59,11 +65,11 @@ export function buildFmRequest(params: FmChatParams, opts: AppleFmOptions): FmRe
   if (prompt.length > opts.maxPromptChars) {
     prompt = '(前略)\n' + prompt.slice(prompt.length - opts.maxPromptChars)
   }
-  const maxTokens = params.max_tokens ?? params.max_completion_tokens
+  const maxTokens = params.max_tokens ?? params.max_completion_tokens ?? opts.defaultMaxTokens
   return {
     system,
     prompt,
-    ...(maxTokens !== undefined ? { maxTokens } : {}),
+    maxTokens,
     temperature: params.temperature ?? opts.temperature
   }
 }

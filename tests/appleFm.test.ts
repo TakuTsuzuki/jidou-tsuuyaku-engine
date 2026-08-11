@@ -19,6 +19,7 @@ const baseOpts: AppleFmOptions = {
   helperBin: '/nonexistent',
   label: 'apple-fm-test',
   maxPromptChars: 6_000,
+  defaultMaxTokens: 700,
   inactivityTimeoutMs: 3_000,
   temperature: 0.3
 }
@@ -40,7 +41,7 @@ describe('S30-1 buildFmRequest(OpenAI形状→FM要求の純変換)', () => {
     )
     expect(req.system).toBe('instr A\n\ninstr B')
     expect(req.prompt).toBe('hello\n\nhi\n\nagain')
-    expect(req.maxTokens).toBeUndefined()
+    expect(req.maxTokens).toBe(baseOpts.defaultMaxTokens) // S30-10: 既定上限が必ず付く
     expect(req.temperature).toBe(0.3)
   })
 
@@ -54,6 +55,14 @@ describe('S30-1 buildFmRequest(OpenAI形状→FM要求の純変換)', () => {
       opts
     )
     expect(req.prompt).toBe('(前略)\nbbbbbccccc')
+  })
+
+  it('S30-10: 呼び出し側が上限を指定しなければ既定上限を必ず付ける(暴走生成の防止)', () => {
+    const req = buildFmRequest(
+      { model: 'apple-fm', messages: [{ role: 'user', content: 'x' }] },
+      { ...baseOpts, defaultMaxTokens: 700 }
+    )
+    expect(req.maxTokens).toBe(700)
   })
 
   it('max_tokens/max_completion_tokensとtemperatureを引き継ぐ', () => {

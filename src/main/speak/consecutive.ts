@@ -15,6 +15,9 @@ import {
 import { LocalWhisperStt } from '../pipeline/stt/localWhisper'
 import type { SttSession } from '../pipeline/stt/SttProvider'
 import { LlmTranslator } from '../pipeline/translate/openai'
+import { AppleTranslator } from '../pipeline/translate/appleMt'
+import type { Translator } from '../pipeline/translate/Translator'
+import { looksLikeRefusal } from '@shared/llmOutput'
 import { getLlm, getProcessingMode } from '../pipeline/llm'
 import { createTts } from '../pipeline/tts'
 import type { TtsProvider } from '../pipeline/tts/TtsProvider'
@@ -65,6 +68,8 @@ export interface ConsecutiveInterpreterDeps {
  */
 export class ConsecutiveInterpreter {
   private stt: SttSession | null = null
+  /** S30-9: speakレーン専用のApple Translation常駐プロセス(遅延生成・使い回し) */
+  private appleTranslator: AppleTranslator | null = null
   private tts: TtsProvider | null = null
   private parts: string[] = [] // 録音中に確定したテキスト断片
   private partial = ''
@@ -325,18 +330,18 @@ export class ConsecutiveInterpreter {
       return
     }
 
-    // 翻訳(Rewriter)。LLM未検出なら原文をそのまま読み上げ対象にする
+    // 翻訳。失敗時は原文をそのまま読み上げ対象にする(無言で落とさない)
     const target = this.deps.targetLang()
     let translated = source
-    const llm = await getLlm()
-    if (llm) {
+    const translator = await this.resolveTranslator()
+    if (translator) {
       this.deps.setState({ phase: 'translating', source, partial: '' })
       try {
-        const translator = new LlmTranslator(llm)
         let acc = ''
         for await (const delta of translator.translateStream({
           text: source,
           targetLang: target,
+          sourceLang: this.deps.getLangs().myLang,
           mode: 'speak',
           context: this.deps.store.promptContext(),
           styleExamples: this.deps.store
@@ -347,13 +352,37 @@ export class ConsecutiveInterpreter {
           acc += delta
           this.deps.setState({ phase: 'translating', source, partial: acc })
         }
-        translated = acc.trim() || source
-      } catch {
+        const result = acc.trim()
+        // S30-8: ガードレール誤作動の拒否文をそのまま相手へ読み上げない
+        translated = result && !looksLikeRefusal(result) ? result : source
+        if (result && looksLikeRefusal(result)) {
+          this.deps.onMessage?.('翻訳エンジンが応答を拒否したため原文を読み上げます')
+        }
+      } catch (err) {
+        if (process.env.JIDO_E2E === '1' || process.env.JIDO_DEBUG === '1') {
+          console.log(`[dbg] seq translate FAILED: ${(err as Error).message}`)
+        }
         // 翻訳失敗時は原文読み上げにフォールバック
       }
     }
     if (this.deps.phaseNow() === 'idle') return
     await this.speakText(translated, source)
+  }
+
+  /**
+   * S30-9: 逐次通訳の翻訳レーン。
+   * localは**speak専用のApple Translationプロセス**(相手ch字幕とも議事録LLMとも別プロセス)。
+   * 旧実装は議事録と同じApple Foundation Modelsを使っており、議事録生成が走ると
+   * 翻訳の初回トークンが0.6秒→19秒へ悪化して「翻訳中のまま出ない」事故になっていた(実測)。
+   * cloudは従来どおり文脈・スタイルを注入できるLLM Rewriterを使う。
+   */
+  private async resolveTranslator(): Promise<Translator | null> {
+    if (getProcessingMode() === 'local') {
+      this.appleTranslator ??= new AppleTranslator({ ...config.appleMt, lane: 'speak' })
+      return this.appleTranslator
+    }
+    const llm = await getLlm()
+    return llm ? new LlmTranslator(llm) : null
   }
 
   /** Speakバーからの直接発話 */

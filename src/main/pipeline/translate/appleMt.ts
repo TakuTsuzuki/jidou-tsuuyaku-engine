@@ -17,6 +17,12 @@ export interface AppleMtOptions {
   helperSrc: string
   helperBin: string
   label: string
+  /**
+   * S30-9: レーン名(listen=相手ch字幕 / speak=自分の発話)。
+   * レーンごとに**別プロセス**を持たせ、片方の翻訳がもう片方を待たせない
+   * (S1-9のch別whisper-serverと同じ思想。単一プロセス共用は先着順の直列化になる)
+   */
+  lane?: string
   /** R23: 言語コード→Locale.Language識別子。言語追加はここだけで済ませる */
   languages: Record<string, string>
   requestTimeoutMs: number
@@ -95,7 +101,7 @@ export class AppleTranslator implements Translator {
   private rest = ''
 
   constructor(private readonly opts: AppleMtOptions) {
-    this.name = opts.label
+    this.name = opts.lane ? `${opts.label}[${opts.lane}]` : opts.label
   }
 
   private async ensureChild(): Promise<void> {

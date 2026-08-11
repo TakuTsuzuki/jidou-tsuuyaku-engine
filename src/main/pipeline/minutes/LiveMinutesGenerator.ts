@@ -32,6 +32,8 @@ export class LiveMinutesGenerator {
   async update(lang: Lang): Promise<LiveMinutes> {
     const res = await this.llm.client.chat.completions.create({
       model: this.llm.fastModel,
+      // S30-10: 背景処理は必ず上限を切る(オンデバイスFMは無制限だと数十秒生成し続ける)
+      max_completion_tokens: 600,
       ...(this.llm.local ? {} : { response_format: { type: 'json_object' as const } }),
       messages: [
         { role: 'system', content: system(lang) },

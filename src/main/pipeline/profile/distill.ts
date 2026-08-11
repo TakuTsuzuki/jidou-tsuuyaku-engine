@@ -69,6 +69,8 @@ export async function distillProfile(
   try {
     const response = await llm.client.chat.completions.create({
       model: llm.qualityModel,
+      // S30-10: 蒸留も上限を切る(会議終了後の背景処理でCPUを占有しない)
+      max_completion_tokens: 800,
       ...(llm.local ? {} : { response_format: { type: 'json_object' as const } }),
       messages: [
         { role: 'system', content: systemPrompt() },

@@ -32,6 +32,8 @@ export class MinutesGenerator {
 
     const res = await this.llm.client.chat.completions.create({
       model: this.llm.qualityModel,
+      // S30-10: 議事録本文の上限(オンデバイスFMの暴走生成を防ぐ)
+      max_completion_tokens: 1_500,
       messages: [
         { role: 'system', content: system(lang) },
         {

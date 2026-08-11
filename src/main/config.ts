@@ -55,6 +55,8 @@ export const config = {
     maxPromptChars: 6_000,
     /** deltaが途絶したらエラー化する無応答タイムアウト(生成中はdeltaが継続的に届く) */
     inactivityTimeoutMs: 30_000,
+    /** S30-10: 呼び出し側未指定時の出力上限(暴走生成の防止) */
+    defaultMaxTokens: 700,
     temperature: 0.3
   },
   /** S27-9/S30-4: Apple AVSpeechSynthesizer TTS。導入済み最良声を使用(premium>enhanced>compact) */
