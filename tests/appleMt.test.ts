@@ -42,7 +42,8 @@ const opts: AppleMtOptions = {
   helperBin: helper,
   label: 'apple-mt-test',
   languages: { ja: 'ja', en: 'en', zh: 'zh-Hans' },
-  requestTimeoutMs: 3_000
+  requestTimeoutMs: 3_000,
+  idleShutdownMs: 90_000
 }
 
 const translators: AppleTranslator[] = []
@@ -105,5 +106,44 @@ describe('S30-3 AppleTranslator(Apple一本+再試行)', () => {
       context: ''
     })
     expect(text).toBe('zh-Hans||ja|预算')
+  })
+})
+
+
+/**
+ * S30-9/S30-17(T72/T73): 翻訳レーンにも**機構的な裏づけ**を与える。
+ * FM側(appleFm.test.ts)だけがレーン別プロセスとアイドル停止をテストで守っており、
+ * 翻訳側は同じ作法を実装しながらテストが無かった(CORE-0「片側だけ直した」状態)。
+ */
+describe('S30-9/S30-17 翻訳レーンの分離とアイドル停止', () => {
+  it('レーンが違えば別インスタンス=別プロセスになる(字幕と逐次通訳が互いを待たせない)', () => {
+    const listen = new AppleTranslator({ ...opts, lane: 'listen' })
+    const speak = new AppleTranslator({ ...opts, lane: 'speak' })
+    translators.push(listen, speak)
+    expect(listen).not.toBe(speak)
+    expect(listen.name).toContain('[listen]')
+    expect(speak.name).toContain('[speak]')
+    // 生成時点ではまだプロセスを起こさない(使わないレーンは無コスト)
+    expect(listen.isRunning()).toBe(false)
+    expect(speak.isRunning()).toBe(false)
+  })
+
+  it('無操作が続いたら常駐プロセスを畳み、次の要求で再起動する', async () => {
+    const translator = new AppleTranslator({ ...opts, lane: 'idle-test', idleShutdownMs: 120 })
+    translators.push(translator)
+    const req = {
+      text: 'hello',
+      targetLang: 'ja' as const,
+      sourceLang: 'en' as const,
+      mode: 'subtitle' as const,
+      context: ''
+    }
+    await collect(translator, req)
+    expect(translator.isRunning()).toBe(true)
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    expect(translator.isRunning()).toBe(false)
+    // 畳んでも使える
+    expect(await collect(translator, req)).toBe('en||ja|hello')
+    expect(translator.isRunning()).toBe(true)
   })
 })

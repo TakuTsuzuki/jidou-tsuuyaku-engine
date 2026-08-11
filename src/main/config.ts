@@ -41,7 +41,9 @@ export const config = {
     label: 'Apple Translation (on-device)',
     /** R23: 言語コード→Locale.Language識別子。言語追加はここだけで済ませる */
     languages: { ja: 'ja', en: 'en', zh: 'zh-Hans' } as Record<string, string>,
-    requestTimeoutMs: 10_000
+    requestTimeoutMs: 10_000,
+    /** S30-17: 無操作でレーンの常駐プロセスを畳む(FMと同じ作法。次の要求で再起動) */
+    idleShutdownMs: 90_000
   },
   /**
    * S30-1: ローカルLLM=Apple Foundation Models(Apple Intelligence, macOS 26+)。
@@ -72,7 +74,9 @@ export const config = {
     label: 'Apple AVSpeech (on-device)',
     /** R23: 言語コード→BCP47。言語追加はここだけで済ませる */
     locales: { ja: 'ja-JP', en: 'en-US', zh: 'zh-CN' } as Record<string, string>,
-    requestTimeoutMs: 15_000
+    requestTimeoutMs: 15_000,
+    /** S30-17: 無操作で常駐プロセスを畳む(FM・翻訳と同じ作法) */
+    idleShutdownMs: 90_000
   },
   /** ローカルwhisper.cpp実行環境(arm64+Metalビルド。README「ローカルSTT」参照) */
   localWhisper: {

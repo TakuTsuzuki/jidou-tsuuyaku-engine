@@ -21,6 +21,8 @@ export interface AppleTtsOptions {
   /** R23: 言語コード→BCP47。言語追加はここだけで済ませる */
   locales: Record<string, string>
   requestTimeoutMs: number
+  /** S30-17: 無操作がこの時間続いたら常駐プロセスを終了する(次の合成で自動再起動) */
+  idleShutdownMs: number
 }
 
 let buildPromise: Promise<void> | null = null
@@ -96,10 +98,39 @@ export class AppleTts implements TtsProvider {
   private readonly pending = new Map<number, Pending>()
   private readonly inflight = new Set<number>()
   private rest = ''
+  private idleTimer: ReturnType<typeof setTimeout> | null = null
+
+  /** テスト・診断用: 常駐プロセスが生きているか */
+  isRunning(): boolean {
+    return !!this.child && this.child.exitCode === null && this.child.signalCode === null
+  }
 
   constructor(private readonly opts: AppleTtsOptions) {}
 
+  /** S30-17: 実行中の合成が無くなったらプロセスを畳む */
+  private armIdleShutdown(): void {
+    if (this.idleTimer) clearTimeout(this.idleTimer)
+    this.idleTimer = null
+    if (this.inflight.size > 0 || !this.child) return
+    this.idleTimer = setTimeout(() => {
+      this.idleTimer = null
+      if (this.inflight.size === 0) this.dispose()
+    }, this.opts.idleShutdownMs)
+    this.idleTimer.unref?.()
+  }
+
+  /** アイドル停止・アプリ終了時の後始末 */
+  dispose(): void {
+    if (this.idleTimer) clearTimeout(this.idleTimer)
+    this.idleTimer = null
+    this.child?.kill()
+    this.child = null
+    this.readyPromise = null
+  }
+
   private async ensureChild(): Promise<void> {
+    if (this.idleTimer) clearTimeout(this.idleTimer)
+    this.idleTimer = null
     if (this.child && this.child.exitCode === null && this.child.signalCode === null) {
       return this.readyPromise ?? undefined
     }
@@ -187,6 +218,7 @@ export class AppleTts implements TtsProvider {
       return wav
     } finally {
       this.inflight.delete(id)
+      this.armIdleShutdown()
     }
   }
 

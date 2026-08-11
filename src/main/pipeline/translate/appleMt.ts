@@ -26,6 +26,12 @@ export interface AppleMtOptions {
   /** R23: 言語コード→Locale.Language識別子。言語追加はここだけで済ませる */
   languages: Record<string, string>
   requestTimeoutMs: number
+  /**
+   * S30-17: 無操作がこの時間続いたらレーンの常駐プロセスを終了する(次の要求で自動再起動)。
+   * FMだけがアイドル停止を持ち翻訳/TTSは常駐し続けていた(CORE-0「片側だけ直した」状態)。
+   * レーン分離でプロセス数が増えるため、使っていないレーンは必ず畳む
+   */
+  idleShutdownMs: number
 }
 
 let buildPromise: Promise<void> | null = null
@@ -99,12 +105,32 @@ export class AppleTranslator implements Translator {
   private nextId = 1
   private readonly pending = new Map<number, Pending>()
   private rest = ''
+  private idleTimer: ReturnType<typeof setTimeout> | null = null
+
+  /** テスト・診断用: レーンの常駐プロセスが生きているか */
+  isRunning(): boolean {
+    return !!this.child && this.child.exitCode === null && this.child.signalCode === null
+  }
 
   constructor(private readonly opts: AppleMtOptions) {
     this.name = opts.lane ? `${opts.label}[${opts.lane}]` : opts.label
   }
 
+  /** S30-17: 実行中の要求が無くなったらレーンのプロセスを畳む */
+  private armIdleShutdown(): void {
+    if (this.idleTimer) clearTimeout(this.idleTimer)
+    this.idleTimer = null
+    if (this.pending.size > 0 || !this.child) return
+    this.idleTimer = setTimeout(() => {
+      this.idleTimer = null
+      if (this.pending.size === 0) this.dispose()
+    }, this.opts.idleShutdownMs)
+    this.idleTimer.unref?.()
+  }
+
   private async ensureChild(): Promise<void> {
+    if (this.idleTimer) clearTimeout(this.idleTimer)
+    this.idleTimer = null
     if (this.child && this.child.exitCode === null && this.child.signalCode === null) {
       return this.readyPromise ?? undefined
     }
@@ -202,14 +228,21 @@ export class AppleTranslator implements Translator {
    */
   async *translateStream(req: TranslateRequest & { sourceLang?: Lang }): AsyncIterable<string> {
     try {
-      yield await this.translateOnce(req)
-    } catch {
-      yield await this.translateOnce(req)
+      try {
+        yield await this.translateOnce(req)
+      } catch {
+        yield await this.translateOnce(req)
+      }
+    } finally {
+      this.armIdleShutdown()
     }
   }
 
   dispose(): void {
+    if (this.idleTimer) clearTimeout(this.idleTimer)
+    this.idleTimer = null
     this.child?.kill()
     this.child = null
+    this.readyPromise = null
   }
 }
