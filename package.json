@@ -26,16 +26,16 @@
         "to": "vendor/whisper.cpp/build/bin"
       },
       {
-        "from": "vendor/llama.cpp/build/bin",
-        "to": "vendor/llama.cpp/build/bin"
-      },
-      {
         "from": "data/models",
         "to": "data/models"
       },
       {
         "from": "scripts",
-        "to": "scripts"
+        "to": "scripts",
+        "filter": [
+          "*.swift",
+          "speaker-embed-helper.cjs"
+        ]
       }
     ]
   },
