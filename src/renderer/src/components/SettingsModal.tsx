@@ -218,7 +218,7 @@ export function SettingsModal({
         <h4>通訳操作</h4>
         <label className="settings-row">
           <span>
-            録音キー(長押し/2回タップ)
+            通訳キー(長押し/2回タップ)
             <small>
               要「入力監視」権限。⌥Spaceトグルは権限なしで常に使えます{' '}
               <button className="link" onClick={() => void window.cockpit?.openPrivacySettings()}>

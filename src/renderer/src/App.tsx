@@ -5,6 +5,7 @@ import type {
   ListenLang,
   LiveMinutes,
   MinutesExportResult,
+  PttKey,
   SafeSettings,
   SettingsPatch,
   SpeakState,
@@ -70,9 +71,13 @@ export function App(): React.JSX.Element {
   const [meetingLang, setMeetingLang] = useState<ListenLang>('auto')
   const [myLang, setMyLang] = useState<Lang>('ja')
   const [exporting, setExporting] = useState(false)
+  // S31-3: 議事録パネルの「更新」(即時再生成。ファイルは書かない)
+  const [refreshingMinutes, setRefreshingMinutes] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
   // S26-8: クリッカブルステータスから設定を開く時の節指定(LLMバッジ→apiKey等)
   const [settingsFocus, setSettingsFocus] = useState<'apiKey' | 'devices' | null>(null)
+  // S31-1: 通訳ボタンのキーバッジ用。refではなくstateで持つ(⚙で変えたら即座に見た目へ出す)
+  const [pttKey, setPttKey] = useState<PttKey>('fn')
   const [showGuide, setShowGuide] = useState(false)
   const [virtualMicMissing, setVirtualMicMissing] = useState(false)
   // S15-2/R22-3: 逐次通訳の文マーカーと再生位置ハイライト
@@ -164,7 +169,7 @@ export function App(): React.JSX.Element {
       window.cockpit?.on(IPC.M2R.SPEAK_STATE, (s) => {
         const st = s as SpeakState
         setSpeakState(st)
-        // §2.3: 録音キー操作・同時通訳の開始(=会議が動き出した)で閲覧モードから自動復帰
+        // §2.3: 通訳キー操作・同時通訳の開始(=会議が動き出した)で閲覧モードから自動復帰
         if (st.phase !== 'idle') setViewing(null)
         // 新しい発話サイクルへの遷移で前回のマーカーと再生位置を破棄する。
         // liveは同時通訳セッションごとにマーカー連番・音声バイト位置が0へ戻る。
@@ -281,6 +286,7 @@ export function App(): React.JSX.Element {
         if (s) {
           setMeetingLang(s.meetingLang)
           setMyLang(s.myLang)
+          setPttKey(s.pttKey)
           // 保存済みレイアウトはキー単位で検証して復元(旧形式・欠損キーは既定値へ)
           const l = s.uiLayout as Partial<UiLayout> | undefined
           setLayout({
@@ -532,6 +538,15 @@ export function App(): React.JSX.Element {
     refreshHistory()
   }, [refreshHistory])
 
+  // S31-4: 会議の自動命名・議事録の遅延保存はLLM待ちで数秒〜かかる。
+  // 完了をmainからpushしてもらい、一覧のタイトルを取りこぼさず反映する
+  useEffect(() => {
+    const off = window.cockpit?.on(IPC.M2R.HISTORY_CHANGED, () => refreshHistory())
+    return () => {
+      off?.()
+    }
+  }, [refreshHistory])
+
   // ── S26-5: レイアウト操作(スプリッタ・折りたたみ)。永続化はUserSettings.uiLayout ──
   const applyLayout = useCallback(
     (next: UiLayout, persist: boolean) => {
@@ -742,6 +757,8 @@ export function App(): React.JSX.Element {
               speakState={speakState}
               draftEn={draftEn}
               onDraftChange={setDraftEn}
+              pttKey={pttKey}
+              pttReady={status?.pttReady ?? false}
               routeWarning={virtualMicMissing}
               onRouteWarningClick={() => setShowGuide(true)}
               speakMarkers={speakMarkers}
@@ -773,6 +790,14 @@ export function App(): React.JSX.Element {
                   canExport={hasTranscript}
                   exporting={exporting}
                   onExport={() => void exportMinutes()}
+                  refreshing={refreshingMinutes}
+                  onRefresh={() => {
+                    setRefreshingMinutes(true)
+                    void window.cockpit
+                      ?.refreshMinutes?.()
+                      // 生成完了はLIVE_MINUTESのpushで届く。ここでは連打だけ抑える
+                      .finally(() => setTimeout(() => setRefreshingMinutes(false), 1200))
+                  }}
                   onPaneMenu={() => openPaneMenu('minutes')}
                   onHide={() => applyLayout({ ...layout, rightVisible: false }, true)}
                 />
@@ -793,6 +818,7 @@ export function App(): React.JSX.Element {
           onClose={() => setShowSettings(false)}
           onSaved={(next) => {
             settingsRef.current = next
+            setPttKey(next.pttKey)
           }}
           onOpenGuide={() => {
             setShowSettings(false)

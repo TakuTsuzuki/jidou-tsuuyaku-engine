@@ -18,6 +18,7 @@ import {
   type HistoryMeta,
   type HistorySessionData
 } from '@shared/history'
+import { pendingAutoTitleStamps } from '@shared/meetingTitle'
 
 /**
  * S26/S26-6: 会議履歴のアプリ内閲覧と整理(DESIGN-UI-COCKPIT-V2 §4)。
@@ -34,7 +35,8 @@ function loadMeta(): HistoryMeta {
       const raw = JSON.parse(readFileSync(metaPath(), 'utf8')) as Partial<HistoryMeta>
       return {
         folders: Array.isArray(raw.folders) ? raw.folders : [],
-        sessions: raw.sessions && typeof raw.sessions === 'object' ? raw.sessions : {}
+        sessions: raw.sessions && typeof raw.sessions === 'object' ? raw.sessions : {},
+        autoTitledAt: typeof raw.autoTitledAt === 'string' ? raw.autoTitledAt : undefined
       }
     }
   } catch {
@@ -100,6 +102,61 @@ export function getHistorySession(stamp: string): HistorySessionData | null {
   }
 }
 
+/**
+ * S31-4: 自動命名の結果を保存する。**すでに表示名があれば何もしない**
+ * (ユーザーが付けた名前を後から来た自動生成で消さない)。
+ * 戻り値は書き込んだかどうか
+ */
+export function setAutoTitle(stamp: string, title: string): boolean {
+  const meta = loadMeta()
+  if ((meta.sessions[stamp]?.title ?? '').trim()) return false
+  saveMeta({
+    ...meta,
+    sessions: { ...meta.sessions, [stamp]: { ...meta.sessions[stamp], title, autoTitle: true } }
+  })
+  return true
+}
+
+/**
+ * S31-4: 自動命名で付けた表示名だけを消し、一括移行をやり直せる状態へ戻す。
+ * 手動でリネームした会議(autoTitleフラグなし)には触れない
+ */
+export function clearAutoTitles(): number {
+  const meta = loadMeta()
+  let cleared = 0
+  const sessions = Object.fromEntries(
+    Object.entries(meta.sessions).map(([stamp, entry]) => {
+      if (!entry.autoTitle) return [stamp, entry]
+      cleared += 1
+      const { title: _title, autoTitle: _auto, ...rest } = entry
+      return [stamp, rest]
+    })
+  )
+  saveMeta({ ...meta, sessions, autoTitledAt: undefined })
+  return cleared
+}
+
+/** S31-4: 表示名が未設定の会議stamp(古い順)。一括移行の対象 */
+export function untitledStamps(): string[] {
+  const meta = loadMeta()
+  return pendingAutoTitleStamps([...listHistory().entries].reverse(), meta)
+}
+
+/** S31-4: 一括移行を済ませたか(一度きりの処理であることの担保) */
+export function autoTitleMigrationDone(): boolean {
+  return !!loadMeta().autoTitledAt
+}
+
+/** S31-4: 一括移行の完了印(失敗が残っていても再走させない=恒常機能にしない) */
+export function markAutoTitleMigrationDone(at: string): void {
+  saveMeta({ ...loadMeta(), autoTitledAt: at })
+}
+
+/** S31-4: 一括移行で使う保存済み文字起こし(閲覧データからsegmentsだけ取り出す) */
+export function transcriptOf(stamp: string): HistorySessionData['segments'] | null {
+  return getHistorySession(stamp)?.segments ?? null
+}
+
 export function createFolder(name: string): void {
   saveMeta(metaCreateFolder(loadMeta(), randomUUID(), name))
 }
@@ -107,6 +164,10 @@ export function createFolder(name: string): void {
 /** S26-6: 名前変更のコミット(inline編集から)。kind別にメタへ反映 */
 export function renameHistoryItem(kind: 'session' | 'folder', id: string, name: string): void {
   const meta = loadMeta()
+  // S31-4: 手動で付け直した名前は自動命名の作り直し対象から外す
+  if (kind === 'session' && meta.sessions[id]?.autoTitle) {
+    meta.sessions[id] = { ...meta.sessions[id], autoTitle: undefined }
+  }
   saveMeta(kind === 'folder' ? metaRenameFolder(meta, id, name) : metaRenameSession(meta, id, name))
 }
 

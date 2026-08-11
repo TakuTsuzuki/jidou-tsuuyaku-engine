@@ -1,17 +1,22 @@
-import type { SpeakState } from '@shared/types'
+import type { PttKey, SpeakState } from '@shared/types'
 import { liveKaraokeWindow, type SpeakMarker } from '@shared/playbackPosition'
+import { InterpretButton } from './InterpretButton'
 
 /**
- * 発話ドック(v1.3 §2.5): 発話ログカラム下端の固定領域。スクロールで消えない
+ * 発話ドック(v1.3 §2.5 / S31-1): 発話ログカラム下端の固定領域。スクロールで消えない
  * (通訳フェーズ=生声が相手に届かない区間の可視化はR19の安全要件)。
- * Fn長押し/ダブルタップ(または⌥Space)で録音 → ワンタップで翻訳・AI発話。
- * 手入力した文はドラフト欄からEnterで直接発話できる。
+ * 左端の通訳ボタン(InterpretButton)が唯一の逐次通訳コントロールで、
+ * 通訳キー・⌥Spaceはそのショートカット。手入力はドラフト欄からEnterで発話できる。
+ * ドックは常設し、フェーズで見た目だけを変える(録音時だけ出現させると
+ * レイアウトが動いて確定クリックの狙いが外れる)。
  * S15-2/R22-3: 発話中は文マーカー+再生位置で「いま再生中の文」をハイライトする。
  */
 export function SpeakBar({
   speakState,
   draftEn,
   onDraftChange,
+  pttKey,
+  pttReady,
   routeWarning,
   onRouteWarningClick,
   speakMarkers = [],
@@ -21,6 +26,10 @@ export function SpeakBar({
   speakState: SpeakState
   draftEn: string
   onDraftChange: (v: string) => void
+  /** S31-1: 通訳キー(⚙設定)。ボタンのバッジ表示に使う */
+  pttKey: PttKey
+  /** S31-1: 通訳キーの監視が生きているか(false=バッジを⌥Spaceへ倒す) */
+  pttReady: boolean
   /** 仮想マイク未検出=AI音声が相手に届いていない */
   routeWarning?: boolean
   /** S26-8: 警告は入口(クリックでセットアップ診断へ) */
@@ -36,9 +45,7 @@ export function SpeakBar({
   const liveKaraoke = liveKaraokeWindow(speakMarkers, playedBytes)
   return (
     <div className={`speakbar speakdock phase-${phase}`}>
-      <span className="dock-chip" aria-hidden="true">
-        🎙 me
-      </span>
+      <InterpretButton phase={phase} pttKey={pttKey} pttReady={pttReady} />
       {routeWarning && (
         <button
           className="route-warn"
@@ -50,7 +57,6 @@ export function SpeakBar({
       )}
       {phase === 'idle' && (
         <>
-          <span className="ptt-hint">録音キー(⚙で変更)長押し/2回タップ か ⌥Space で話す</span>
           <input
             className="draft"
             value={draftEn}

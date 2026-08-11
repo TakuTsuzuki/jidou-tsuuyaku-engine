@@ -22,8 +22,13 @@ const api = {
   setListenLangs: (opts: ListenOptions) => ipcRenderer.invoke(IPC.R2M.LISTEN_SET_LANGS, opts),
   threadReset: (): Promise<void> => ipcRenderer.invoke(IPC.R2M.THREAD_RESET),
   speakCommit: (textEn: string) => ipcRenderer.invoke(IPC.R2M.SPEAK_COMMIT, textEn),
+  /** S31-1: 通訳ボタン(GUI)。ホットキーと同じ状態機械へ入る */
+  speakPtt: (action: 'tap' | 'hold-start' | 'hold-end'): Promise<void> =>
+    ipcRenderer.invoke(IPC.R2M.SPEAK_PTT, action),
   speakLive: (on: boolean): Promise<void> => ipcRenderer.invoke(IPC.R2M.SPEAK_LIVE, on),
   exportMinutes: () => ipcRenderer.invoke(IPC.R2M.MINUTES_EXPORT),
+  /** S31-3: リアルタイム議事録の即時再生成(保存はしない) */
+  refreshMinutes: (): Promise<void> => ipcRenderer.invoke(IPC.R2M.MINUTES_REFRESH),
   chooseMinutesFolder: (): Promise<string | null> =>
     ipcRenderer.invoke(IPC.R2M.MINUTES_CHOOSE_FOLDER),
   /** S26: 会議履歴の一覧・閲覧・整理(フォルダ/リネーム/削除はmainのメタ+Trash経由) */

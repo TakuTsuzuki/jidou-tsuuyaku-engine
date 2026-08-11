@@ -26,7 +26,9 @@ export interface PttHandlers {
 export function startPttListener(
   key: Exclude<PttKey, 'none'>,
   handlers: PttHandlers,
-  onStatus: (message: string) => void
+  onStatus: (message: string) => void,
+  /** S31-1: 監視が実際に生きているか(false=権限なし/ビルド失敗/プロセス終了)。UIのキーバッジ用 */
+  onReady: (ready: boolean) => void = () => {}
 ): () => void {
   let proc: ChildProcess | null = null
   let holdTimer: ReturnType<typeof setTimeout> | null = null
@@ -58,17 +60,20 @@ export function startPttListener(
             handlers.combo()
             break
           case 'ERR_PERMISSION':
+            onReady(false)
             onStatus(
-              `${PTT_KEY_LABEL[key]}での録音には「入力監視」権限が必要です(⚙設定から許可ページを開けます)。⌥Spaceは権限なしで使えます`
+              `${PTT_KEY_LABEL[key]}での通訳には「入力監視」権限が必要です(⚙設定から許可ページを開けます)。⌥Spaceは権限なしで使えます`
             )
             break
           case 'READY':
+            onReady(true)
             break
         }
       }
     })
     proc.on('exit', (code) => {
       proc = null
+      onReady(false)
       // 権限付与直後などの再試行(permission errorのexit 2は再起動しない)
       if (!disposed && code !== 2) setTimeout(run, 3000)
     })
@@ -81,14 +86,17 @@ export function startPttListener(
     }
     mkdirSync(dirname(PTT_BIN), { recursive: true })
     execFile('swiftc', ['-O', PTT_SRC, '-o', PTT_BIN], (err) => {
-      if (err) onStatus(`PTTリスナーのビルドに失敗: ${err.message}(⌥Spaceは使えます)`)
-      else run()
+      if (err) {
+        onReady(false)
+        onStatus(`通訳キーのリスナーのビルドに失敗: ${err.message}(⌥Spaceは使えます)`)
+      } else run()
     })
   }
   ensureBinaryAndRun()
 
   return () => {
     disposed = true
+    onReady(false)
     if (holdTimer) clearTimeout(holdTimer)
     proc?.kill()
     proc = null

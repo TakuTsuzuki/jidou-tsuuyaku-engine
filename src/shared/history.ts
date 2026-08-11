@@ -36,7 +36,16 @@ export interface HistoryListData {
  */
 export interface HistoryMeta {
   folders: HistoryFolder[]
-  sessions: Record<string, { title?: string; folderId?: string }>
+  /**
+   * S31-4: `autoTitle`=この表示名は自動命名で付けたもの。手動リネームと区別できないと、
+   * 命名ロジックを直しても「ユーザーが付けた名前かもしれない」ため作り直せない
+   */
+  sessions: Record<string, { title?: string; folderId?: string; autoTitle?: boolean }>
+  /**
+   * S31-4: 既存会議への自動命名を一括実行した時刻(ISO)。**一度きりの移行処理**の
+   * 完了印で、以後の会議は生成のたびに命名されるためこの一括処理は走らせない
+   */
+  autoTitledAt?: string
 }
 
 export const EMPTY_HISTORY_META: HistoryMeta = { folders: [], sessions: {} }
@@ -121,6 +130,17 @@ export function historyTitle(agenda: string, startedAt: Date): string {
   const hh = String(startedAt.getHours()).padStart(2, '0')
   const mm = String(startedAt.getMinutes()).padStart(2, '0')
   return `${startedAt.getMonth() + 1}/${startedAt.getDate()} ${hh}:${mm} の会議`
+}
+
+/**
+ * S31-4: 一覧の行に添える日時(タイトルの横にグレーで出す)。
+ * タイトルが内容を語るようになったので、日時は本文ではなく**メタ情報**の位置づけへ下がる
+ */
+export function historyTimeLabel(startedAtMs: number): string {
+  const d = new Date(startedAtMs)
+  const hh = String(d.getHours()).padStart(2, '0')
+  const mm = String(d.getMinutes()).padStart(2, '0')
+  return `${d.getMonth() + 1}/${d.getDate()} ${hh}:${mm}`
 }
 
 export type HistoryGroupLabel = '今日' | '昨日' | '過去7日' | 'それ以前'

@@ -178,6 +178,13 @@ export interface AppStatus {
    * TTSが別デバイスへ出て「相手に未送出」になる実バグの対策)
    */
   virtualMicCandidates?: readonly string[]
+  /**
+   * S31-1: 通訳キー(`UserSettings.pttKey`)のグローバル監視が実際に生きているか。
+   * 「入力監視」権限がない・ヘルパーのビルドに失敗した場合はfalseで、
+   * rendererはキーバッジを実効フォールバック(⌥Space)へ倒す。
+   * キー未設定(pttKey='none')でもfalse
+   */
+  pttReady?: boolean
   message?: string // エラーやガイダンス
 }
 

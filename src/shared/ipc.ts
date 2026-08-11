@@ -16,10 +16,17 @@ export const IPC = {
     THREAD_RESET: 'thread:reset',
     /** Speak: ドラフト確定(そのまま/編集後のテキスト)を送出 */
     SPEAK_COMMIT: 'speak:commit',
+    /**
+     * S31-1: 逐次通訳ボタン(GUI)からのPTT操作。ホットキーと同一の状態機械を叩く。
+     * payload: 'tap'(開始/送出/barge-in) | 'hold-start' | 'hold-end'
+     */
+    SPEAK_PTT: 'speak:ptt',
     /** 同時通訳セッションの開始/停止 */
     SPEAK_LIVE: 'speak:live',
     /** 文字起こし全文+議事録mdを生成し登録フォルダへ保存 */
     MINUTES_EXPORT: 'minutes:export',
+    /** S31-3: リアルタイム議事録を即時再生成して右パネルへ反映(ファイルは書かない) */
+    MINUTES_REFRESH: 'minutes:refresh',
     /** 議事録保存先フォルダの選択ダイアログ */
     MINUTES_CHOOSE_FOLDER: 'minutes:choose-folder',
     /** S26: 会議履歴の一覧(userData走査+フォルダ)。戻り: HistoryListData */
@@ -74,6 +81,8 @@ export const IPC = {
     SPEAK_STATE: 'speak:state',
     /** パイプライン状態(STTエンジン・翻訳可否など) */
     STATUS: 'app:status',
+    /** S31-4: 履歴の内容が変わった(自動命名・議事録の遅延保存)。rendererは一覧を再取得する */
+    HISTORY_CHANGED: 'history:changed',
     /** TTS再生用PCMチャンク(rendererが仮想マイクへ出力)。payload: ArrayBuffer */
     TTS_AUDIO: 'speak:tts-audio',
     /** リアルタイム通訳の音声チャンク(24kHz PCM16)。payload: ArrayBuffer(S8-4) */

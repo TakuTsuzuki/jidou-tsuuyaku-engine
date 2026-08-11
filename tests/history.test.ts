@@ -4,6 +4,7 @@ import {
   EMPTY_HISTORY_META,
   groupHistory,
   guessLang,
+  historyTimeLabel,
   historyTitle,
   metaAssignSession,
   metaCreateFolder,
@@ -49,8 +50,15 @@ describe('S26-1: historyTitle(タイトルのカスケード)', () => {
   it('ブリーフの議題があればそれを使う', () => {
     expect(historyTitle('Q3ロードマップ', new Date(2026, 7, 10, 9, 30))).toBe('Q3ロードマップ')
   })
-  it('議題が無ければ日時から生成する', () => {
+  it('議題が無ければ日時から生成する(S31-4の自動命名が失敗したときの受け皿)', () => {
     expect(historyTitle('', new Date(2026, 7, 10, 9, 30))).toBe('8/10 09:30 の会議')
+  })
+})
+
+describe('S31-4: historyTimeLabel(タイトルの横に添える日時)', () => {
+  it('M/D HH:mm を0埋めで返す', () => {
+    expect(historyTimeLabel(new Date(2026, 7, 10, 9, 5).getTime())).toBe('8/10 09:05')
+    expect(historyTimeLabel(new Date(2026, 10, 3, 21, 45).getTime())).toBe('11/3 21:45')
   })
 })
 

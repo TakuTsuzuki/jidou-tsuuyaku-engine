@@ -34,6 +34,8 @@ export function MinutesPanel({
   canExport,
   exporting,
   onExport,
+  refreshing,
+  onRefresh,
   onPaneMenu,
   onHide
 }: {
@@ -45,6 +47,9 @@ export function MinutesPanel({
   canExport: boolean
   exporting: boolean
   onExport: () => void
+  /** S31-3: リアルタイム議事録の即時再生成(保存しない) */
+  refreshing: boolean
+  onRefresh: () => void
   /** S26-8⑧⑨: ペインメニュー(右クリック=どこでも/ヘッダ「…」=左クリック) */
   onPaneMenu: () => void
   /** パネルを閉じる(macOS原則: トグルは折りたたみ対象自身のツールバー内に置く) */
@@ -64,13 +69,16 @@ export function MinutesPanel({
       <div className="pane-head">
         <h2>{viewing ? '保存済み議事録' : 'リアルタイム議事録'}</h2>
         <div className="panel-actions">
-          {!viewing && live && (
+          {/* S31-3: 会議中に「いまのまとめ」を見たい要求への直接動線。生成のみでファイルは書かない。
+              常設ボタンを増やさないため、低頻度の「コピー」は…メニューへ寄せた(S26-7の原則) */}
+          {!viewing && (
             <button
               className="secondary mini"
-              title="議事録をMarkdownでコピー"
-              onClick={() => void navigator.clipboard.writeText(minutesToMarkdown(live))}
+              disabled={refreshing}
+              title="いまの発言ログから議事録を作り直して表示を最新にします(ファイルは保存しません)"
+              onClick={onRefresh}
             >
-              コピー
+              {refreshing ? '更新中…' : '更新'}
             </button>
           )}
           {!viewing && (
@@ -160,7 +168,7 @@ export function MinutesPanel({
             )}
           </>
         ) : (
-          <p className="empty">会話が進むと「いまの論点」と要約がここに出ます(要LLM)</p>
+          <p className="empty">会話が進むと「いまの論点」と要約がここに出ます</p>
         )}
       </div>
     </aside>

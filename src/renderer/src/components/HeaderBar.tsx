@@ -80,7 +80,7 @@ export function HeaderBar({
         disabled={liveDisabled}
         title={
           localMode
-            ? '同時通訳はクラウド(ハイパフォーマンス)モード専用です(⚙設定で切替)。ローカルでは逐次通訳(録音キー)をご利用ください'
+            ? '同時通訳はクラウド(ハイパフォーマンス)モード専用です(⚙設定で切替)。ローカルでは逐次通訳(通訳キー)をご利用ください'
             : !listening
               ? '「● 開始」中のみ使えます(ONの間、翻訳AI音声のみを相手へ送出)'
               : live
@@ -95,6 +95,16 @@ export function HeaderBar({
         </span>
         <span className="live-switch-state">{live ? 'ON' : 'OFF'}</span>
       </button>
+      {/* S31-2: 無効の理由を常時見せる。ツールチップはホバーしないと読めない */}
+      {localMode && (
+        <button
+          className="badge badge-link mode-note"
+          title="同時通訳はクラウド(ハイパフォーマンス)モードでのみ動きます。クリックで処理モード設定へ"
+          onClick={onOpenApiSettings}
+        >
+          クラウド専用
+        </button>
+      )}
 
       <fieldset className="side-group">
         <legend>相手の言語</legend>
@@ -151,7 +161,7 @@ export function HeaderBar({
       >
         <EllipsisIcon />
       </button>
-      <button className="settings-btn" title="設定(APIキー・録音キー・デバイス状態など)" onClick={onOpenSettings}>
+      <button className="settings-btn" title="設定(APIキー・通訳キー・デバイス状態など)" onClick={onOpenSettings}>
         ⚙ 設定
       </button>
       {!rightVisible && (

@@ -71,6 +71,43 @@ export function EllipsisIcon(): React.JSX.Element {
   )
 }
 
+/**
+ * S31-1: 通訳マイク。ただのマイク(=録音一般)ではなく「話した言葉を変換して送る」
+ * ことを表すため、マイク本体に双方向の変換矢印を添える。
+ * Listen中は自分の声も常時書き起こされているので、このボタンが始めるのは
+ * 録音ではなく**通訳**である、という意味づけをアイコンでも保つ
+ */
+export function InterpretMicIcon(): React.JSX.Element {
+  return (
+    <svg
+      width="15"
+      height="15"
+      viewBox="0 0 18 18"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.4}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="4.6" y="1.8" width="4.6" height="8.4" rx="2.3" />
+      <path d="M2.2 8.7c0 2.6 2.1 4.7 4.7 4.7s4.7-2.1 4.7-4.7" />
+      <line x1="6.9" y1="13.4" x2="6.9" y2="16.2" />
+      <path d="M13.1 3.2h4M15.3 1.9l1.5 1.3-1.5 1.3" />
+      <path d="M16.8 6.6h-4M14.6 5.3l-1.5 1.3 1.5 1.3" />
+    </svg>
+  )
+}
+
+/** 停止(録音停止・送出・中断の共通マーク)。丸みのある正方形=macOSの停止記号 */
+export function StopIcon(): React.JSX.Element {
+  return (
+    <svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true">
+      <rect x="1.5" y="1.5" width="9" height="9" rx="2" fill="currentColor" />
+    </svg>
+  )
+}
+
 /** square.and.pencil: 新しい会議(スレッド更新)。メモ.appの新規ノートと同型 */
 export function ComposeIcon(): React.JSX.Element {
   return (

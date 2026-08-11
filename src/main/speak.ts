@@ -187,6 +187,21 @@ export class SpeakController {
     else this.cancel() // translating/speaking中はbarge-in
   }
 
+  /**
+   * S31-1: GUI(通訳ボタン)の押しっぱなし。ホットキーの長押しと同じ状態機械を使う。
+   * `onFnHold`はfn-listener由来のcomboガードを見るが、ポインタ操作にcomboは無い
+   */
+  onPointerHoldStart(): void {
+    if (this.state.phase !== 'idle') return
+    this.holdMode = true
+    this.beginRecording()
+  }
+
+  /** S31-1: GUIの押しっぱなしを離した。長押し録音中のときだけ確定送出する */
+  onPointerHoldEnd(): void {
+    if (this.state.phase === 'recording' && this.holdMode) this.commitRecording()
+  }
+
   /** void文脈からの録音開始。失敗をunhandledRejectionにせずユーザーへ通知する(R10) */
   private beginRecording(): void {
     this.consecutive.startRecording().catch((err: unknown) => {
@@ -320,7 +335,7 @@ export class SpeakController {
     // パフォーマンスが出ないためのユーザー仕様決定 2026-08-11)。逐次通訳は利用可
     if (getProcessingMode() === 'local') {
       this.onMessage?.(
-        '同時通訳はクラウド(ハイパフォーマンス)モード専用です(⚙設定で切替)。ローカルでは逐次通訳(録音キー)をご利用ください'
+        '同時通訳はクラウド(ハイパフォーマンス)モード専用です(⚙設定で切替)。ローカルでは逐次通訳(通訳キー)をご利用ください'
       )
       return
     }

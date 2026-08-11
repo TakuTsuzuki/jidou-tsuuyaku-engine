@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { groupHistory, type HistoryFolder, type HistoryEntry } from '@shared/history'
+import {
+  groupHistory,
+  historyTimeLabel,
+  type HistoryFolder,
+  type HistoryEntry
+} from '@shared/history'
 import {
   ComposeIcon,
   EllipsisIcon,
@@ -203,7 +208,7 @@ export function HistorySidebar({
               <button
                 key={e.stamp}
                 className={`session-row ${selectedStamp === e.stamp ? 'active' : ''}`}
-                title={e.title}
+                title={`${e.title}(${historyTimeLabel(e.startedAtMs)})`}
                 onClick={() => onSelect(e.stamp)}
                 onDoubleClick={() => setEditing({ kind: 'session', id: e.stamp, draft: e.title })}
                 onContextMenu={(ev) => {
@@ -212,7 +217,11 @@ export function HistorySidebar({
                 }}
               >
                 {renameField('session', e.stamp) ?? (
-                  <span className="session-title">{e.title}</span>
+                  <>
+                    <span className="session-title">{e.title}</span>
+                    {/* S31-4: 内容から付いたタイトルが主、日時は添える側(グレー) */}
+                    <span className="session-meta">{historyTimeLabel(e.startedAtMs)}</span>
+                  </>
                 )}
                 {/* S26-8: 右クリックと同一メニューへの左クリック経路(ホバー露出) */}
                 <span

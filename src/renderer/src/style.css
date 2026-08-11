@@ -159,7 +159,9 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.session-meta { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.session-meta { color: var(--muted); font-size: 11px; white-space: nowrap; flex-shrink: 0; }
+/* ホバー時は「…」が同じ位置に出るので日時は譲る(1行の情報量を保つ) */
+.session-row:hover .session-meta { display: none; }
 /* S26-8: 行の副次操作はホバー露出の「…」(左クリックで右クリックと同一メニュー) */
 .row-menu { visibility: hidden; padding: 2px; flex-shrink: 0; }
 .session-row:hover .row-menu,
@@ -489,13 +491,58 @@ body {
   border-top: 1px solid var(--border);
   min-height: 56px;
 }
-.dock-chip {
-  color: #7ddc8a;
-  font-size: 12px;
-  font-weight: 600;
+/* S31-1: 逐次通訳の主コントロール。トグルではなく「押しボタン」の語彙で、
+   隆起=押せる / 押し込み=進行中 を物理メタファで表す(同時通訳のスイッチと視覚的に分ける) */
+.interpret-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  padding: 7px 12px;
+  border-radius: 8px;
+  background: #2b3038;
+  border: none;
+  border-top: 1px solid #454c58;
+  border-bottom: 1px solid #14161a;
+  color: var(--text);
+  font-size: 13px;
+  font-family: inherit;
   white-space: nowrap;
+  cursor: pointer;
 }
-.speakbar.phase-live .dock-chip { align-self: flex-start; }
+.interpret-btn:hover:not(:disabled) { background: #333944; }
+.interpret-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.interpret-btn-icon { display: flex; align-items: center; }
+.interpret-btn-badge {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: var(--muted);
+  background: #171a1f;
+  border: 1px solid #363c46;
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+/* 録音中: 押し込まれた赤。生声が相手に届いていない区間の可視化(R19の安全要件) */
+.interpret-btn.phase-recording {
+  background: #c0392f;
+  border-top: 1px solid #8e2a22;
+  border-bottom: 1px solid #d9584c;
+  color: #fff;
+}
+.interpret-btn.phase-recording:hover { background: #cf4335; }
+.interpret-btn.phase-recording .interpret-btn-badge {
+  color: #ffd9d5;
+  background: #8e2a22;
+  border-color: #a5372d;
+}
+.interpret-btn.phase-speaking {
+  background: #1d3a5c;
+  border-top: 1px solid #16304d;
+  border-bottom: 1px solid #2f6ba8;
+  color: #cfe4fb;
+}
+.interpret-btn.phase-speaking:hover { background: #23456b; }
+.speakbar.phase-live .interpret-btn { align-self: flex-start; }
 .speakbar.phase-recording { background: #2a1d1f; }
 .speakbar.phase-live { align-items: stretch; flex-direction: column; gap: 6px; }
 .rec-dot { color: #e5484d; animation: blink 1.2s infinite; }
@@ -668,7 +715,6 @@ body {
   padding: 8px 14px;
   cursor: pointer;
 }
-.ptt-hint { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .draft {
   flex: 1;
   background: var(--bg);

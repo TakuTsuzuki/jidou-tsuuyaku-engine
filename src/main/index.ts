@@ -25,6 +25,7 @@ import {
 } from './history'
 import { attachTextContextMenu, showHeaderMenu, showPaneMenu } from './headerMenu'
 import { audioStatus, ensureDrivers, removeLegacyAggregate } from './audioSetup'
+import { migrateMeetingTitles } from './autoTitleMigration'
 import { recoverAudioRouteAtStartup } from './speak/audioRoute'
 import { MeetingRecorder } from './pipeline/capture/recorder'
 import { startSystemTap, type SystemTapHandle } from './pipeline/capture/systemTap'
@@ -145,6 +146,8 @@ function setupHotkeys(settings: UserSettings): void {
   }
   // 登録キー(GUIで選択): 長押し/ダブルタップ録音(要 入力監視権限)
   stopFn?.()
+  // S31-1: キー未設定は「監視なし」を明示する(UIのバッジが⌥Spaceへ倒れる)
+  listen.setPttReady(false)
   stopFn =
     settings.pttKey !== 'none'
       ? startPttListener(
@@ -155,7 +158,8 @@ function setupHotkeys(settings: UserSettings): void {
             hold: () => speak.onFnHold(),
             combo: () => speak.onFnCombo()
           },
-          (message) => listen.announceMessage(message)
+          (message) => listen.announceMessage(message),
+          (ready) => listen.setPttReady(ready)
         )
       : null
 }
@@ -278,7 +282,15 @@ app.whenReady().then(() => {
   ipcMain.handle(IPC.R2M.THREAD_RESET, () => {
     listen.resetThread(meetingStamp(new Date()))
   })
+  // S31-1: 通訳ボタン(GUI)。ホットキーと同じ状態機械を叩く=経路を二重に持たない
+  ipcMain.handle(IPC.R2M.SPEAK_PTT, (_e, action: 'tap' | 'hold-start' | 'hold-end') => {
+    if (action === 'tap') speak.onHotkeyTap()
+    else if (action === 'hold-start') speak.onPointerHoldStart()
+    else speak.onPointerHoldEnd()
+  })
   ipcMain.handle(IPC.R2M.MINUTES_EXPORT, () => listen.exportMinutes())
+  // S31-3: 議事録パネルの「更新」。生成のみでファイルは書かない
+  ipcMain.handle(IPC.R2M.MINUTES_REFRESH, () => listen.refreshLiveMinutesNow())
   ipcMain.handle(IPC.R2M.MINUTES_CHOOSE_FOLDER, async () => {
     if (!cockpit) return null
     const res = await dialog.showOpenDialog(cockpit, {
@@ -478,6 +490,16 @@ app.whenReady().then(() => {
         listen.announceMessage(`自動セットアップに失敗: ${(err as Error).message}`)
       }
     })()
+  }
+
+  // S31-4: 日時タイトルのまま溜まっている過去会議へ一度きりの自動命名を走らせる。
+  // 起動直後の重い処理を避けるため少し遅らせ、E2Eでは実行しない
+  if (process.env.JIDO_E2E !== '1') {
+    setTimeout(() => {
+      void migrateMeetingTitles(() => cockpit).catch((err: unknown) => {
+        console.warn(`[history] 過去会議の自動命名に失敗: ${(err as Error).message}`)
+      })
+    }, 5_000)
   }
 
   app.on('activate', () => {

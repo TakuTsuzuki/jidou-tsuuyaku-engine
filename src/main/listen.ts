@@ -21,6 +21,8 @@ import { saveMinutesToFolder } from './minutesFile'
 import { loadSettings, saveSettings } from './settings'
 import { MinutesGenerator } from './pipeline/minutes/MinutesGenerator'
 import { LiveMinutesGenerator } from './pipeline/minutes/LiveMinutesGenerator'
+import { generateMeetingTitle } from './pipeline/minutes/TitleGenerator'
+import { setAutoTitle } from './history'
 import { config } from './config'
 import {
   gateSttEvent,
@@ -982,6 +984,14 @@ export class ListenPipeline {
     this.sendStatus({ message })
   }
 
+  /**
+   * S31-1: 通訳キーのグローバル監視が生きているかを通知する。
+   * falseならrendererはキーバッジを実効フォールバック(⌥Space)へ倒す
+   */
+  setPttReady(pttReady: boolean): void {
+    this.sendStatus({ pttReady })
+  }
+
   /** 通訳モード区間の実マイク名を通知(S4-3。null=通常時) */
   setInterpreterMic(realMicLabel: string | null): void {
     this.sendStatus({ realMicLabel })
@@ -1106,6 +1116,27 @@ export class ListenPipeline {
       writeFileSync(join(minutesDir, `${stamp}.md`), `${minutes}\n`, 'utf8')
     } catch (err) {
       this.sendStatus({ message: `議事録の自動保存に失敗: ${(err as Error).message}` })
+    }
+    // S31-4: 議事録が出来たこのタイミングで会議に名前を付ける。
+    // 失敗しても日時タイトルのまま残るだけなので、保存処理は止めない
+    await this.saveAutoTitle(stamp, segments, brief, myLang)
+    sendToWindow(this.win(), IPC.M2R.HISTORY_CHANGED, { stamp })
+  }
+
+  /** S31-4: 会議の内容から短い件名を作ってhistory-metaへ保存する(手動リネーム済みは触らない) */
+  private async saveAutoTitle(
+    stamp: string,
+    segments: TranscriptSegment[],
+    brief: MeetingBrief,
+    myLang: Lang
+  ): Promise<void> {
+    try {
+      const llm = await getLlm('minutes')
+      if (!llm) return
+      const title = await generateMeetingTitle(llm, segments, brief, myLang)
+      if (title) setAutoTitle(stamp, title)
+    } catch (err) {
+      console.warn(`[history] 会議タイトルの自動生成に失敗: ${(err as Error).message}`)
     }
   }
 }
