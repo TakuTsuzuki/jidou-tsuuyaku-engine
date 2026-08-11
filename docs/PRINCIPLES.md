@@ -103,6 +103,7 @@ ANTIPATTERNS.md の各エントリ。**「前提」欄が空のエントリを�
 |---|---|---|---|
 | 聞く・相手ch | 言語明示→`stt-apple` / auto→`whisper-server:8178` | 同左(モード非依存) | ✅ 専用プロセス |
 | 聞く・自分ch | 常に `whisper-server:8179`(auto固定。理由は [AP-06](ANTIPATTERNS.md#ap-06)) | 同左(モード非依存) | ✅ 専用プロセス |
+| 逐次通訳・STT | `whisper-server:8179`(**自分chと同一プロセス**) | 同左(モード非依存) | ⚠️ **共用**。下記の前提つき |
 | 字幕翻訳 | `translate-apple` lane=`listen` | OpenAI LLM | ✅ S30-3 / S30-9 |
 | 逐次通訳・翻訳 | `translate-apple` lane=`speak` | OpenAI Rewriter | ✅ S30-9 |
 | 逐次通訳・音声合成 | `tts-apple`(AVSpeech) | OpenAI TTS(キー無し→Apple) | ✅ 別ヘルパー |
@@ -116,6 +117,17 @@ ANTIPATTERNS.md の各エントリ。**「前提」欄が空のエントリを�
 **型で不可能にしている**。レーン別プロセスは `getAppleFmClient(lane, opts)` の登録簿が持ち、
 生成は遅延なので使わないレーンは無コスト。無操作 `config.appleFm.idleShutdownMs`(既定90秒)で
 畳み、`will-quit` で全レーンを停止する。
+
+**許容している共有と、その前提(T76監査で表の欠落として指摘され追記)**:
+逐次通訳の STT は自分ch と `whisper-server:8179` を**共用**している
+(`serverPool.ts` の `WhisperChannel = 'remote' | 'my'` に Speak 用のチャンネルが無く、
+`speak/consecutive.ts` が `channel:'my'` で起動する)。
+
+- **前提**: `src/shared/micRouting.ts` の純関数が **recording と idle-me を排他に振り分ける**
+  ため、両者が同時に推論することが現状は無い。だから共用でも直列化事故が起きない
+- **この前提が消えたら分離が必要**。たとえば「逐次通訳中も自分chの常時ログを続ける」よう
+  仕様を変えたら、その瞬間に [AP-03](ANTIPATTERNS.md#ap-03) と同じ事故が起きる。
+  相手ch(8178)は無関係なので影響は自分側に閉じる
 
 **残っている構造リスク**: ヘルパープロセスの `spawn()` は依然8ファイルに散在している
 (`appleFm` / `appleMt` / `appleTts` / `appleSpeech` / `serverPool` / `systemTap` /
