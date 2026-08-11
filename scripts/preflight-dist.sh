@@ -44,6 +44,17 @@ done < <(node -e "
   for (const e of r) console.log(e.from + '\t' + (e.filter ? e.filter.join(',') : ''))
 ")
 
+# S30-14改: BlackHole(GPL-3.0)は候補には残すが**同梱しない**(ARCHITECTURE §12c)。
+# 候補に戻した以上「pkgも置いておこう」が自然に見えるため、頒布物の側を実体で止める。
+if [ -d vendor/drivers ]; then
+  gpl_pkgs=$(find vendor/drivers -iname '*blackhole*' 2>/dev/null || true)
+  if [ -n "$gpl_pkgs" ]; then
+    printf '\n  NG   vendor/drivers にGPLドライバが置かれています(同梱=頒布になります):\n%s\n' "$gpl_pkgs"
+    echo '       BlackHoleはユーザー自身が導入する非常口です。配布物からは外してください。'
+    missing=1
+  fi
+fi
+
 if [ "$missing" -ne 0 ]; then
   cat <<'MSG'
 

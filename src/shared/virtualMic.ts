@@ -1,14 +1,23 @@
 /**
- * 仮想マイク(AI音声注入口)の候補デバイス名。先頭が優先。
+ * 仮想マイク(AI音声注入口)の候補デバイス名。**先頭が優先**。
  *
- * S30-14(ユーザー決定 2026-08-11): **NinjaMic 16chのみ**。旧ドライバ(BlackHole)は
- * 候補・同梱・開発機のいずれからも撤去済み。仮想マイクが2つ入っている端末では
- * 「アプリは片方へ出す/会議アプリと診断はもう片方を見る」という食い違いが起き、
- * AI音声が相手に届かないのに原因が見えない事故になった(実測: 相手が聞く音の録音が
- * 25分間RMS=0のまま)。候補を1つに固定して曖昧さを機構的に消す。
- * 別ドライバを使う場合は JIDO_VIRTUAL_MIC で明示的に上書きする
+ * S30-14改(ユーザー決定 2026-08-12): **NinjaMic 16ch が主経路、BlackHole 16ch は非常口**。
+ *
+ * - **同梱しない理由**: BlackHole は GPL-3.0 で、上流は「GPLアプリ以外は要連絡」と明示している。
+ *   pkg を製品へ同梱=頒布する限り紛争リスクと調達審査の説明コストが残る
+ *   (根拠: ARCHITECTURE §12c)。よって**自動導入するのは NinjaMic だけ**
+ * - **候補に残す理由**: NinjaMic が入らない/壊れた端末でも、ユーザーが自分で BlackHole を
+ *   入れれば通訳音声を相手へ届けられる。**あくまで非常口**であって推奨経路ではない
+ *
+ * **順序がそのまま事故防止の機構**である(AP-13)。両方入っている端末で
+ * 「アプリは片方へ出す/診断と会議アプリはもう片方を見る」食い違いが起きると、
+ * AI音声が届かないのに原因が見えない(実測: 相手が聞く音の録音が25分間RMS=0)。
+ * 再発防止は「候補を1つに減らすこと」ではなく **全消費者が同じ `resolveVirtualMicName` を
+ * 同じ順序で通ること**なので、NinjaMic を必ず先頭に置く。main/renderer/診断は
+ * `AppStatus.virtualMicCandidates` 経由でこの1つのリストを共有する。
+ * 明示指定は JIDO_VIRTUAL_MIC で上書きできる
  */
-export const VIRTUAL_MIC_CANDIDATES = ['NinjaMic 16ch'] as const
+export const VIRTUAL_MIC_CANDIDATES = ['NinjaMic 16ch', 'BlackHole 16ch'] as const
 
 const normalize = (name: string): string => name.toLowerCase().replace(/\s+/g, ' ').trim()
 

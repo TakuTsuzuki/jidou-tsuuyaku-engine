@@ -6,12 +6,36 @@ import {
 } from '@shared/virtualMic'
 
 describe('S6: 仮想マイク候補の共通解決', () => {
-  it('S30-14: 候補はNinjaMic 16chのみ(他の仮想デバイスは候補外)', () => {
-    expect(VIRTUAL_MIC_CANDIDATES).toEqual(['NinjaMic 16ch'])
+  it('S30-14改: NinjaMicが主経路、BlackHoleは非常口(候補外デバイスは解決しない)', () => {
+    expect(VIRTUAL_MIC_CANDIDATES).toEqual(['NinjaMic 16ch', 'BlackHole 16ch'])
     expect(resolveVirtualMicName(['Loopback Audio 16ch', 'NinjaMic 16ch'])).toBe('NinjaMic 16ch')
-    // 候補が1つなら、候補外デバイスだけの端末では解決しない(曖昧さを機構的に消す)。
-    // 緊急時はJIDO_VIRTUAL_MICで明示上書きする
+    // 候補外デバイスだけの端末では解決しない(勝手に別デバイスへ流さない)。
+    // 明示指定はJIDO_VIRTUAL_MICで上書きする
     expect(resolveVirtualMicName(['Loopback Audio 16ch'])).toBe(null)
+  })
+
+  /**
+   * AP-13: 両方入っている端末で「アプリは片方へ出す/診断と会議アプリはもう片方を見る」
+   * 食い違いが起きると、AI音声が届かないのに原因が見えない(実測25分間RMS=0)。
+   * 再発防止は候補を減らすことではなく**全消費者が同じ順序で解決すること**なので、
+   * NinjaMicが必ず勝つ順序を機構として固定する。
+   */
+  it('AP-13: 両方インストールされていても必ずNinjaMicへ解決する(列挙順に依存しない)', () => {
+    expect(resolveVirtualMicName(['NinjaMic 16ch', 'BlackHole 16ch'])).toBe('NinjaMic 16ch')
+    // 列挙順が逆でも結果は変わらない(旧実装は列挙順の先頭を掴んで事故になった)
+    expect(resolveVirtualMicName(['BlackHole 16ch', 'NinjaMic 16ch'])).toBe('NinjaMic 16ch')
+    // Chromium側のラベル装飾が付いても優先順は保たれる
+    expect(resolveVirtualMicName(['BlackHole 16ch', 'Default - NinjaMic 16ch'])).toBe(
+      'Default - NinjaMic 16ch'
+    )
+  })
+
+  it('非常口: NinjaMicが無い端末では、ユーザーが自分で入れたBlackHoleへ解決する', () => {
+    // 同梱はしない(GPL-3.0。ARCHITECTURE §12c)が、自前で入れてあれば使える
+    expect(resolveVirtualMicName(['BlackHole 16ch', 'MacBook Proのマイク'])).toBe('BlackHole 16ch')
+    expect(isVirtualMicName('BlackHole 16ch')).toBe(true)
+    // 2chの旧リレー方式用デバイスは候補ではない(AP-10で撤廃済み)
+    expect(isVirtualMicName('BlackHole 2ch')).toBe(false)
   })
 
   it('大文字小文字無視の部分一致で仮想マイクを検出する(Chromiumのラベル装飾対応)', () => {
@@ -51,7 +75,11 @@ describe('S6: 仮想マイク候補の共通解決', () => {
     vi.resetModules()
     try {
       const { config } = await import('../src/main/config')
-      expect(config.virtualMic.candidates).toEqual(['Experiment Virtual Mic', 'NinjaMic 16ch'])
+      expect(config.virtualMic.candidates).toEqual([
+        'Experiment Virtual Mic',
+        'NinjaMic 16ch',
+        'BlackHole 16ch'
+      ])
     } finally {
       if (original === undefined) delete process.env.JIDO_VIRTUAL_MIC
       else process.env.JIDO_VIRTUAL_MIC = original

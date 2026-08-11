@@ -96,6 +96,20 @@ describe('S30-16 配布設定(extraResources)', () => {
     }
   })
 
+  /**
+   * S30-14改: BlackHole は**候補には残すが同梱しない**(GPL-3.0。ARCHITECTURE §12c)。
+   * 候補に戻したことで「ならpkgも入れておこう」という変更が自然に見えてしまうため、
+   * **頒布しない側**を機械で固定する。ここが破れると法務リスクが黙って復活する。
+   */
+  it('自動導入するドライバはNinjaMicのみ(GPLドライバを頒布しない)', () => {
+    const source = readFileSync(join(root, 'src/main/audioSetup.ts'), 'utf8')
+    expect(source).toContain('vendor/drivers/NinjaMic.pkg')
+    expect(source.toLowerCase()).not.toContain('blackhole.pkg')
+    // extraResources 側にもGPLドライバのpkgを名指しで入れない
+    const froms = extraResources().map((entry) => entry.from.toLowerCase())
+    expect(froms.filter((from) => from.includes('blackhole'))).toEqual([])
+  })
+
   it('whisperモデルは同梱する(自分chのSTTは常にwhisperを通る必須資産。T74)', () => {
     const froms = extraResources().map((entry) => entry.from)
     expect(froms).toContain('data/models')
