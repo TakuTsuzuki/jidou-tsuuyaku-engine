@@ -748,3 +748,11 @@ body {
   font-size: 13px;
   line-height: 1.6;
 }
+
+/* S31-5: エラー境界の詳細行(原因の一次情報。長文は折り返す) */
+.panel-error-detail {
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 11px;
+  opacity: 0.75;
+  word-break: break-all;
+}

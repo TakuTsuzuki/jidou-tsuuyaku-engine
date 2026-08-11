@@ -95,6 +95,10 @@ export class SpeakController {
   public ttsAudioBytes = 0
   /** S19-2: rendererへ実際に送出したAI音声の壁時計区間 */
   private aiOutput: AiOutInterval[] = []
+  /** S31-5: 直近にTTS音声を送出した時刻(rendererの再生応答が返るかの判定に使う) */
+  private ttsSentAt = 0
+  /** S31-5: rendererから最後に再生完了が返った時刻 */
+  private playbackAckAt = 0
 
   /** 逐次通訳レーン(録音→翻訳→発話。realtime/localの2経路) */
   private readonly consecutive: ConsecutiveInterpreter
@@ -461,6 +465,8 @@ export class SpeakController {
 
   /** rendererの再生終了通知 */
   onPlaybackDone(): void {
+    // S31-5: rendererが実際に再生したことの唯一の証拠
+    this.playbackAckAt = Date.now()
     if (this.state.phase === 'speaking') this.setState({ phase: 'idle' })
   }
 
@@ -542,6 +548,7 @@ export class SpeakController {
     if (!isWindowUsable(win)) return false
     const now = Date.now()
     if (!sendToWindow(win, IPC.M2R.TTS_AUDIO, buf)) return false
+    this.ttsSentAt = now
     this.ttsAudioBytes += buf.byteLength
     this.recordAiOutput(now, now + (durationMs ?? 0))
     return true
@@ -740,7 +747,16 @@ export class SpeakController {
     this.consecutive.closeStt()
     this.consecutive.releaseFinalWaiter()
     sendToWindow(this.win(), IPC.M2R.SPEAK_AUDIO_DONE, { abort: true })
+    const stalledPhase = this.state.phase
     this.setState({ phase: 'idle' })
-    this.onMessage?.('通訳モードを自動復帰しました(タイムアウト)')
+    // S31-5: speakingで固まるのは「送ったのにrendererが再生しなかった」が典型。
+    // 画面が壊れて購読ごと消えても mainの送信は成功し続けるため、
+    // 一般的なタイムアウト文言だと**無音の原因がユーザーに一生わからない**
+    const playbackNeverAcked = stalledPhase === 'speaking' && this.playbackAckAt < this.ttsSentAt
+    this.onMessage?.(
+      playbackNeverAcked
+        ? 'AI音声を送出しましたが画面側で再生されませんでした(相手に届いていません)。画面を再読み込み(⌘R)してください'
+        : '通訳モードを自動復帰しました(タイムアウト)'
+    )
   }
 }
