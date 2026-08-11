@@ -117,6 +117,17 @@ CLAUDE.md(=AGENTS.md, 105行の索引。ここを長くしない)
 - **CORE-0の列挙は「漏れが無かった」記録も残す**。次に同じ問いを立てる人の時間を節約する
 - **仕様をretireしたら、それを根拠にしていたテストも見る**。判定基準は「消す」ではなく
   **「残したテストが何を守っているか言い直せなければ消す」**(AP-17の6つ目)
+- **`npm run check:docs` を文書変更のたびに回す**。AGENTS.md → PRINCIPLES(#core-n)→
+  ANTIPATTERNS(#ap-nn)→ SPECS のリンク連鎖が体系の背骨で、**見出しを1つ改名すると黙って切れる**。
+  切れると索引だけ残って中身へ辿れなくなる
+- **「N箇所ある」と数えたら、数え方自体を疑う**。この2日で**3回**間違えた:
+  ① `promisify(execFile)` でラップされた `audioSetup.ts` が `spawn(`/`execFile(` の grep から漏れた
+  (**CORE-3の実行系がまるごと管理対象外になりかけた**)
+  ② `armVirtualMicHealthCheck()` を関数名と単発 `setTimeout` から「1回だけ」と読んだが、
+  呼び出し側が区間ごとに武装していた(**結論が反転した**)
+  ③ 一覧に書いた要約(`wc -c` を「ファイルサイズ検査」)が誤っていて、
+  **読む人が実物へ戻る動機を消した**
+  → import 元から入る / 呼び出し側まで見る / **一覧は実物への入口であって代わりではない**
 
 ---
 
@@ -140,7 +151,7 @@ CLAUDE.md(=AGENTS.md, 105行の索引。ここを長くしない)
 | S17-1残り | `StreamingResampler` の carry 保持が未検証。**壊れるとチャンク境界のプチプチ/ピッチずれが出るが、音として気づきにくくE2Eも通る** | T71後に(`audio-feed`がmainへ移るのでテストが書き直しになる) |
 | V11 | me-final のE2Eが稀にフレーク(長い尾。再実行で通る) | 監視のみ |
 | T58 | FlowMonitor `playback-stalled` の誤発火調整 | 未着手 |
-| SPECS S6-1 | 「移行期間は BlackHole 16ch へフォールバック」と書いてあるが、**実装の `VIRTUAL_MIC_CANDIDATES` は `['NinjaMic 16ch']` のみ**(ユーザー指示でBlackHoleは環境から削除済み) | **文書が古い。要修正** |
+| SPECS S6-1 | 「移行期間は BlackHole 16ch へフォールバック」「同梱済み旧pkgを維持しNinjaMic.pkgへ後続移行」の2箇所が古かった。実装は候補が `['NinjaMic 16ch']` のみ、同梱も `vendor/drivers/NinjaMic.pkg` の1つだけ | ✅ **修正済み(2026-08-12)** |
 
 ---
 

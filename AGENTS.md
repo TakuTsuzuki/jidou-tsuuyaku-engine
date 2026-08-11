@@ -65,6 +65,7 @@ IPCチャンネルは `src/shared/ipc.ts` の定数のみ / APIキーは main �
 npm run dev          # 開発起動(electron-vite)。mainプロセス変更は再起動が必要
 npm test             # vitest(純ロジック)。コミット前必須
 npm run typecheck    # tsc --noEmit。コミット前必須
+npm run check:docs   # 文書間リンクの健全性。文書を変えたら必須
 npm run build        # プロダクションビルド
 npm run test:e2e     # 仮想エージェントE2E(V1/V2/V5/V8)。音声経路変更後は必須
 npm run test:listen  # ローカルSTT結合スモーク(Electron不要)
