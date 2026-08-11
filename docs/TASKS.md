@@ -63,6 +63,15 @@ PM(Claude)が指示書と受け入れテストを発行し、Codexが実装、PM
 
 | T60 | **商用コクピットUI v2(P1)**: 3カラム骨格(上下貫通履歴サイドバー/発言ログ+発話ドック/リアルタイム議事録)+リサイズスプリッタ(S26-5)+履歴のアプリ内閲覧(S26-1〜4、md逆パース)+共有セーフモード🛡/⌘⇧H+contentProtection(S22)+設定再構成・デバイス状態表示(S25)+Inkdown連携廃止(S5-1v2)+R19v4文言修正。設計: docs/DESIGN-UI-COCKPIT-V2.md。**P1残**: オフラインバッジ/グレーアウト表示(§8)、スレッド初期化の保存化(Q6要判断)、Listen開始時サイドバー自動折りたたみ(Q7要判断) | S21〜S26 | 🔶 実装済み(415テスト+typecheck+build+起動スモーク緑。実機UI確認待ち) |
 
+## オープン(ドキュメント再設計 2026-08-11 の残件)
+
+| # | タスク | 対象 | 状態 |
+|---|---|---|---|
+| T71 | **ヘルパープロセス生成を lane 必須の単一マネージャへ集約**: `spawn()` が8ファイルに散在(`appleFm`/`appleMt`/`appleTts`/`appleSpeech`/`serverPool`/`systemTap`/`embedClient`/`voiceAgent`)。S30-15 で FM だけに入れた「lane必須+登録簿+アイドル停止」を全ヘルパーの既定の作法にする。[AP-16](ANTIPATTERNS.md#ap-16) の(1)相乗り と (2)常駐の増殖 を同時に構造化できる | [CORE-1](PRINCIPLES.md#core-1) [AP-16](ANTIPATTERNS.md#ap-16) | ⬜ 未着手 |
+| T72 | **`AppleTranslator` / `AppleTts` にアイドル停止を追加**: FM(S30-15)は90秒で畳むが、この2つは `dispose()` のみでアイドル停止が無く常駐し続ける。S30-15 の作法をクラス全体へ広げる([CORE-0](PRINCIPLES.md#core-0)の適用) | [CORE-0](PRINCIPLES.md#core-0) [AP-16](ANTIPATTERNS.md#ap-16) | ⬜ 未着手(T71に含めても可) |
+| T73 | **`AppleTranslator` の lane をテストで固定**: `tests/appleMt.test.ts` に lane の検証が無い。`appleFm.test.ts` の「S30-15 レーン別クライアント」と同型のテストを追加し、CORE-1 の機構的裏づけを translate 側にも持たせる | [CORE-1](PRINCIPLES.md#core-1) | ⬜ 未着手 |
+| T74 | **whisperモデル(1.62GB)の配布形態を決める**: 自分chのSTTは常に whisper(auto)のため必須資産([AP-06](ANTIPATTERNS.md#ap-06))。同梱 or 初回DL の判断。ライセンス上の制約は無い(whisper.cpp / モデル重みとも MIT) | [AP-06](ANTIPATTERNS.md#ap-06) | ⬜ 要ユーザー判断 |
+
 ## 次サイクル候補
 
 - me書き起こしの確定レイテンシ改善: 単発注入でfinalまで約15秒(コールドmy-ch whisperの初回推論+ウォームアップ)。listen開始時のダミー推論ウォームアップ等を検討(V11はこの実測を受け待ち60sへ)
