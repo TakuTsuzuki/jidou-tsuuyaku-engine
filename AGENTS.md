@@ -12,6 +12,7 @@
 
 | # | 文書 | いつ読むか |
 |---|---|---|
+| 0 | [docs/HANDOVER.md](docs/HANDOVER.md) | **セッションを引き継いだら最初に**。現在地・次の主題・未解決の既知問題 |
 | 1 | [docs/PRINCIPLES.md](docs/PRINCIPLES.md) | **実装前に必ず**。不変条件の完全形とモード×レーン表 |
 | 2 | [docs/ANTIPATTERNS.md](docs/ANTIPATTERNS.md) | **詰まったら最初に**。症状インデックスから引く |
 | 3 | [docs/SPECS.md](docs/SPECS.md) | 挙動を変えるとき。現行仕様⇔テスト対応表(先にここを更新) |
