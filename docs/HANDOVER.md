@@ -1,4 +1,4 @@
-# 引き継ぎ書(2026-08-12)
+# 引き継ぎ書(2026-08-14)
 
 前任(Claude=PM/実装)から後任への引き継ぎ。**最初に読む1枚**。
 規則そのものは [AGENTS.md](../CLAUDE.md) → [PRINCIPLES.md](PRINCIPLES.md) にあるので、
@@ -9,11 +9,30 @@
 | | |
 |---|---|
 | ブランチ | `master`(リモート無し。ローカルのみ) |
-| HEAD | `b1a92fa` |
-| テスト | `npm test` = **583件緑** / `npm run typecheck` = 緑 / `npm run check:docs` = 緑(44ファイル) |
-| 直近の完了 | T81(経路ヘルスの重複抑制+live継続検証、S6-14) |
+| テスト | `npm test` = **596件緑** / `npm run typecheck` = 緑 / `npm run check:docs` = 緑 |
+| 直近の完了 | **S32-1〜S32-4: クラウドSTT主経路への転換**(下記 §0.5。AP-20解消・S27-11不要化) |
 | **次の主題** | **フロント/バック分離(T71)** と、それに伴う**文書の書き換え** |
 | ユーザー待ち | ①T71の着手GO ②EC実測の実施 |
+
+## 0.5 S32: クラウドSTT主経路(2026-08-14 ユーザー決定)
+
+実声A/Bベンチ(213秒、日英切替込み。4エンジン比較)でOpenAIがほぼ完璧・whisperが反復幻覚1件・
+Appleが英語切替で崩壊した結果を受け、ユーザーが方針決定:
+
+- **クラウドモードのSTT=OpenAI Realtime transcription**(既定 `gpt-4o-mini-transcribe`、
+  `config.openaiStt`)。**縮退=whisper**(旧S27-5と同型のフェイルオープン、`sttFailOpen.test.ts`)
+- **Apple STT(stt-apple)は実装ごと撤去**(S32-3)。translate/tts/llm-apple は残る(ローカルレーンの正)
+- **クラウド活性**: オンライン+キー有→活性。非活性は「クラウドなし」表示+whisper縮退
+  (`src/shared/cloudHealth.ts` 純関数+`src/main/cloudHealth.ts` プローブ)
+- サービス上、クラウド=正式/ローカル=ベータ。`processingMode` 既定cloud、実効=設定∧活性、
+  反映はidle境界のみ(S20-1維持)
+
+**受け入れ状況**: ユニット596件緑・typecheck・check:docs緑・実APIスモーク(ja/auto/zh)済み。
+E2E: 本線(V1/V2/V5/V8/V11、zh含む)全緑・seq(V3×3ペア)全緑・local系はV11 me-finalのみ❌だが
+**マージ前baselineでも同一に❌(=S32起因でない既存問題。§4参照)**。残作業は §4 の表を参照。
+**文書スレッドへの引き継ぎが必要**: AGENTS.md冒頭「STTは両モード共通で常にオンデバイス」と
+リポジトリ地図の `appleSpeech` 言及、REQUIREMENTSの該当前提が本決定と矛盾する。
+要求変更(R25相当)の起草メモ= `docs/notes-for-docs-thread-S32.md`(コミットしない場合はPMが再生成)。
 
 ---
 
@@ -47,8 +66,9 @@ renderer が持っている音声資産:
 
 音声関連 **878行 + App.tsxの制御**。IPCチャンネルは **38本**。
 
-main 側は `spawn()` が **8ファイルに散在**(`appleFm`/`appleMt`/`appleTts`/`appleSpeech`/
-`serverPool`/`systemTap`/`embedClient`/`voiceAgent`)。**プロセスの所有者も一元化されていない**。
+main 側は `spawn()` が **7ファイルに散在**(`appleFm`/`appleMt`/`appleTts`/
+`serverPool`/`systemTap`/`embedClient`/`voiceAgent`。`appleSpeech` はS32-3で撤去し8→7)。
+**プロセスの所有者も一元化されていない**。
 
 ### 1.3 目標
 
@@ -146,10 +166,11 @@ CLAUDE.md(=AGENTS.md, 105行の索引。ここを長くしない)
 
 | # | 内容 | 状態 |
 |---|---|---|
-| **AP-20** | **Apple STTに音声レベルのゲートが1つも無く、しかもS27-1キープアライブが無音を注ぎ続けている**。相手chに `I, I, I…` の幻覚が出る実地根因(19件中12件がappleSpeech) | **未対処**。S27-1を単純に外すとfinalが出なくなるので「**有声時のみ供給+区間終端で明示flush**」への再設計が必要。後段防御の同語反復フィルタは実装済みだが**非反復の幻覚は防げない**(明記済み) |
-| **S27-11** | Apple STTの**語尾切れ**修正(fd3 flushのstdin滞留追い越し)。839行・テスト付き | **未マージ**。`claude/competent-morse-04c5df` に3コミット。master の `stt-apple.swift` に排水プロトコルは**入っていない**。ローカルモードは全部Apple STTを通るので**優先度は高い** |
+| ~~AP-20~~ | Apple STTの幻覚(ゲート無し+S27-1無音注入) | ✅ **クラスごと解消(S32-3)**。Apple STT撤去で幻覚源と無音注入源が同時消滅。クラウドへS27-1は移植していない。教訓はANTIPATTERNS AP-20に残置 |
+| ~~S27-11~~ | Apple STTの語尾切れ修正(未マージブランチ) | ✅ **不要化(S32-3)**。対象の`stt-apple.swift`自体を撤去したためマージ対象が消滅 |
+| **S32残り** | クラウドSTTの実地受け入れ | E2E全プロファイル済(§0.5)だが、**実会議でのクラウド→whisper縮退の実地確認**と、オフライン中の「クラウドなし」表示の目視が未実施 |
 | S17-1残り | `StreamingResampler` の carry 保持が未検証。**壊れるとチャンク境界のプチプチ/ピッチずれが出るが、音として気づきにくくE2Eも通る** | T71後に(`audio-feed`がmainへ移るのでテストが書き直しになる) |
-| V11 | me-final のE2Eが稀にフレーク(長い尾。再実行で通る) | 監視のみ |
+| V11 | me-final が **localプロファイルでは常時失敗**(2026-08-14実測: post-S32で3回+**マージ前5abb574のbaselineでも同一signature**=S32起因ではない既存問題)。cloud相当プロファイルは緑。旧記録「稀にフレーク」は実態と乖離していた | **要調査**(タスク切り出し済み)。手がかり: me入力カウンタがlocal≒2倍(1765〜2008 vs 1022) |
 | T58 | FlowMonitor `playback-stalled` の誤発火調整 | 未着手 |
 | SPECS S6-1 / S30-14 | BlackHole の扱い(**同梱しないが非常口として候補に残す**)が実装・文書とも「全撤去」になっていた。ユーザー指示(2026-08-12)で候補へ戻し、頒布しない側を `packaging.test.ts` + `preflight:dist` で機構化 | ✅ **修正済み(S30-14改, b1a92fa)** |
 
@@ -161,7 +182,8 @@ CLAUDE.md(=AGENTS.md, 105行の索引。ここを長くしない)
 
 | ブランチ | 中身 | 判断 |
 |---|---|---|
-| `claude/competent-morse-04c5df` (3) | **S27-11 語尾切れ修正** ほか | **取り込む価値あり**。ただしR19-2/S29-2はmasterに別途入っているので**S27-11だけを見る** |
+| `claude/cloud-stt-primary` (5) | S32-1〜S32-4 クラウドSTT主経路 | ✅ **マージ済み(2026-08-14)** |
+| `claude/competent-morse-04c5df` (3) | S27-11 語尾切れ修正 ほか | **不要化(S32-3)**。対象の`stt-apple.swift`を撤去済み。R19-2/S29-2もmasterに別経路で入っている。履歴として放置可 |
 | `claude/sleepy-cannon-ad6acc` (1) | S16-7 live破棄の根因修正 | **内容はmasterに入っている**(`live.ts`等にS16-7あり)。ブランチは履歴として放置可 |
 | `claude/dreamy-lamport-91ffed` (1) | S16-5(v2) V8フレーク | 同上。masterに反映済み |
 | `claude/clever-faraday-2e0dfb` (1) | NinjaMic.pkg切替 | masterに同等の内容あり(同梱はNinjaMicのみ)。**取り込まない** |
