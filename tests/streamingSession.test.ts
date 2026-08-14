@@ -37,7 +37,8 @@ const cfg: StreamingSessionConfig = {
     exitFloorRatio: 1.5,
     absMinRms: 250,
     absMaxRms: 500,
-    noiseFloorAlpha: 0.05
+    noiseFloorAlpha: 0.05,
+    floorHoldMaxMs: 8000
   }
 }
 

@@ -130,7 +130,14 @@ export const config = {
       exitFloorRatio: 1.5,
       absMinRms: 250,
       absMaxRms: 500,
-      noiseFloorAlpha: 0.05
+      noiseFloorAlpha: 0.05,
+      /**
+       * S33-1(AP-21): inSpeech滞留がこれを超えたら滞留中の最小有声RMSでフロア再推定。
+       * 前提(CORE-0b): maxUtteranceSec=25sより十分短く(強制分割前に効かせる)、かつ
+       * 実発話のRMS谷(子音・息継ぎ、数百ms間隔)を複数含む長さ。E2E localの実測ロック
+       * (起動フレームからの床ノイズ)を8sで解消できることを確認済み
+       */
+      floorHoldMaxMs: 8000
     }
   },
   diarize: {

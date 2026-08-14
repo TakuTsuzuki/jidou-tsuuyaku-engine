@@ -51,7 +51,7 @@
 | S1-8(v2) | **STTイベントのゲートは単一の純関数に集約し、partial・finalの両方に適用する**(v1はfinal限定でpartialが素通り→破棄されたfinalに置き換えられない孤児行が画面に残る再発バグ)。判定: (a)finalのノイズテキスト破棄(S1-7) (b)remote×auto時のサポート外言語破棄(S1-6) (c)me: 検出言語がサポート外は破棄、相手言語明示時は{自分,相手}以外も破棄。言語判定値なしは保持。**finalを破棄したとき、同一発話のpartialを表示済みならrendererへ削除通知(`TRANSCRIPT_REMOVE`)を送り孤児行を残さない** | `langs.test.ts`(ゲート純関数)+結合 |
 | S1-9 | (R21/D1)**whisper-serverはチャンネル別プロセスプール**: 相手ch専用(`ports.remote`=8178)と自分ch/Speak共用(`ports.my`=8179)を分離し、相手chの推論が他レーンの`/inference`mutexにブロックされない。セッションは`SttSessionOptions.channel`でプロセスを選択(省略時remote)。S1-5の死活監視・ポート再利用は各プロセスに適用 | `serverPool`実機(`test:listen`)+V11 |
 | S1-10 | (R21/D4)**セッション内推論はInferenceSchedulerで直列化**: finalはFIFOで絶対に破棄せず、各ジョブが自分のPCMスナップショット・startMs/endMs・utteranceIdを保持する(推論ビジー中の発話連結・startMs上書き破壊の根治)。partialの保留は最新1件へ畳み込み(過負荷時は自然間引き)。finalは保留partialより優先。final推論失敗はonErrorへ通知し後続ジョブを止めない | `inferenceScheduler.test.ts` |
-| S1-11 | (R21/D3)**VADは適応閾値+プリロール**: ノイズフロアEMA(非発話フレームのみ更新)×enter/exit比のヒステリシス(絶対下限/上限クランプ付き)で、固定閾値500を廃止。発話開始時はプリロールリング(既定400ms)を遡って発話バッファへ含める(語頭欠け防止)。partial推論の入力は末尾窓(既定10s)に限定し、長発話は無音の谷でソフト分割final(R17マージが表示上再結合)。パラメータは`config.vad` | `vad.test.ts`(純関数)+V9 |
+| S1-11 | (R21/D3)**VADは適応閾値+プリロール**: ノイズフロアEMA(非発話フレームのみ更新)×enter/exit比のヒステリシス(enter閾値は絶対下限/上限クランプ付き、exit閾値はフロア直結=S33-1)で、固定閾値500を廃止。発話開始時はプリロールリング(既定400ms)を遡って発話バッファへ含める(語頭欠け防止)。partial推論の入力は末尾窓(既定10s)に限定し、長発話は無音の谷でソフト分割final(R17マージが表示上再結合)。パラメータは`config.vad` | `vad.test.ts`(純関数)+V9 |
 | S1-12 | (R21/D5)**キャプチャ〜STT間ロスレス**: タップ/マイクフレームはChannelIngest経由でAudioJournal(ch別リング、既定120s、seq採番)へ無条件記録。STTセッションはjournalのconsumerで、セッション死亡・再起動時は消費位置から追い付き、復帰リトライは無期限指数バックオフ(1s→30s上限。旧「3回/60sで永久停止」廃止)。journal溢れ(容量超の障害)は欠落秒数を明示通知する。この区間にフェーズ・状態を理由とした破棄コードを置かない | `audioJournal.test.ts`(純ロジック)+V11 |
 
 ### S27. Apple純正ヘルパー(翻訳・TTS)+STT後段防御
@@ -389,6 +389,12 @@ whisper.cppをフォールバック/ローカル用に、Apple SpeechAnalyzerを
 | S32-2 | **クラウド活性の状態機械と表示**: 活性=インターネット到達かつAPIキーあり。判定は純関数(`@shared/cloudHealth`: `reduceCloudHealth`/`isCloudActive`)、実行系は`src/main/cloudHealth.ts`(軽量HEADプローブ=401でも「到達」。オンライン30s周期/オフライン指数バックオフ2s→30s、STT失敗シグナル`noteCloudSttFailure`で即時再プローブ)。**起動時は常にクラウド前提**=未判定(online=null)は活性扱い(ユーザー決定 2026-08-14。逆にすると起動直後のListenが毎回whisperで始まる)。状態変化は既存status IPC(`AppStatus.cloudActive`)でpushし、非活性中はヘッダーに**「クラウドなし」バッジ**(クリックで設定へ=S26-8④)+遷移時のみannounce(復帰時は「次のセッションから復帰」) | `cloudHealth.test.ts`(遷移・バックオフ・活性判定)+実機UI |
 | S32-3 | **Apple STT撤去**: `scripts/stt-apple.swift`/`vendor/bin/stt-apple`/`appleSpeech.ts`/`config.appleStt`/`appleSpeech.test.ts`を削除(**translate-apple / tts-apple / llm-appleは残置**=ローカルレーンの正)。縮退の防御は`sttFailOpen.test.ts`がクラウド→whisperの形で継続(同じ性質の防御を残す)。実験スクリプト(apple-stt-smoke/stt-bench-apple)はretiredヘッダー明記で史料残置。全消費者の列挙はコミットe8f091aに記録。復元はgit履歴 | `packaging.test.ts`(stt-apple.swiftを同梱必須から除去+復活禁止コメント)+grep残存ゼロ確認 |
 | S32-4 | **モード意味論とUI文言**: 実効モード=`cloud`設定 かつ クラウド活性(`effectiveProcessingMode`)。オフライン・キー無しの間はcloud設定でも**実効local**へ倒し「クラウドなし」を表示、回復で自動復帰。反映は**Speak idle境界のみ**(S20-1維持)、`JIDO_PROCESSING_MODE`使用時はクラウド活性でモードを動かさない(E2E決定性)。同時通訳はクラウド非活性でも開始不可(S30-6のクラウド専用判定を活性まで拡張。engineOverride=デバッグAPI/E2Eは逃がし弁として素通し)。設定UIは**クラウド(正式版・推奨)/ローカル(ベータ)**の位置づけを明記 | 設定UI/HeaderBar目視+`liveSimulRecovery.test.ts`(override素通し)+`npm test` |
+
+### S33. VAD inSpeechロック解消(AP-21 前提(a))
+
+| ID | 仕様 | テスト |
+|---|---|---|
+| S33-1 | **VADのフロア凍結を二段で解消**(AP-21: 起動直後の床ノイズでinSpeechに入るとフロアが二度と適応せず25s強制分割のみ→幻覚final+R17でmeセグメント無限成長)。①**exit閾値はフロア直結**: `clamp(noiseFloor×exitFloorRatio, enterTh×exit/enter比, enterTh)`。旧来の「enterTh×比」導出は`absMaxRms`クランプを継承しexit閾値が250で頭打ち=フロアが上がっても脱出不能だった。下限=従来値(フロアが低い間の挙動は不変)、上限=enterTh(ヒステリシスの向きを保ち、入れた発話を即座に無音扱いしない)。②**inSpeech滞留が`floorHoldMaxMs`(既定8s)を超えたら滞留中の最小有声RMSでフロア再推定**。最小値を使うのは、定常床ノイズ(min≒現RMS)だけがexit閾値の上抜けで切れ、実発話(RMSの谷でmin≪発話RMS)は切れないようにするため。「有声フレームでも遅いEMA」案は実発話でフロアが汚染されるため不採用。前提(CORE-0b): `floorHoldMaxMs` < `maxUtteranceSec`(強制分割前に効かせgap=0結合連鎖を作らせない)。両レーン(remote/me)共通の純関数`shared/vad.ts`での修正=クラス解消(CORE-0) | `vad.test.ts`(S33-1: ロック解消・実発話は切らない・exit上限・フロア直結)+E2E両プロファイル |
 
 ## H. 検証・E2E
 

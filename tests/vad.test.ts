@@ -14,7 +14,8 @@ const cfg: VadConfig = {
   exitFloorRatio: 1.5,
   absMinRms: 250,
   absMaxRms: 500,
-  noiseFloorAlpha: 0.05
+  noiseFloorAlpha: 0.05,
+  floorHoldMaxMs: 8000
 }
 
 const FRAME_MS = 50
@@ -82,5 +83,54 @@ describe('S1-11: 適応VAD(ヒステリシス+ノイズフロアEMA)', () => {
     ;({ state } = feed(state, Array(100).fill(20)))
     const r = updateVad(state, 260, FRAME_MS, cfg)
     expect(r.edge).toBe('start')
+  })
+})
+
+describe('S33-1: inSpeechロック解消(AP-21。フロア再推定+exit閾値のフロア直結)', () => {
+  it('起動直後の定常床ノイズでinSpeechに入っても、滞留上限でフロア再推定されendが出る', () => {
+    // AP-21実測の形: 起動フレームからノイズ(STT_LANE_GAIN後 RMS 300)がenter閾値(初期250)を
+    // 超え続ける。旧実装ではフロアが二度と更新されず、25s強制分割でしか切れなかった
+    const frames = Math.ceil((cfg.floorHoldMaxMs + cfg.hangoverMs) / FRAME_MS) + 10
+    const { state, edges } = feed(initialVadState(cfg), Array(frames).fill(300))
+    expect(edges).toEqual(['start', 'end'])
+    expect(state.inSpeech).toBe(false)
+    // 再推定後はフロア≒ノイズなので、同じノイズでは再起動しない(enter閾値が上抜ける)
+    const r = updateVad(state, 300, FRAME_MS, cfg)
+    expect(r.edge).toBeNull()
+    expect(enterThresholdRms(state, cfg)).toBeGreaterThan(300)
+  })
+
+  it('再推定は実発話を切らない: RMS谷(子音・息継ぎ)のある発話は滞留上限を超えても継続', () => {
+    // 実発話はフレームRMSが揺れる(谷が定常的に入る)。滞留中の最小有声RMSを新フロアに
+    // するため、exit閾値は谷レベル×比までしか上がらず、発話本体(2000)は切れない
+    const pattern: number[] = []
+    while (pattern.length * FRAME_MS < cfg.floorHoldMaxMs * 2) {
+      pattern.push(2000, 2000, 2000, 2000, 300)
+    }
+    const { state, edges } = feed(initialVadState(cfg), pattern)
+    expect(edges).toEqual(['start'])
+    expect(state.inSpeech).toBe(true)
+  })
+
+  it('exit閾値はenter閾値を超えない(フロアが高くても、入れた発話を即座に無音扱いしない)', () => {
+    // 非有声でフロアを400へ学習 → enter閾値は上限500へクランプ。550の発話は入る。
+    // フロア×exit比=600がexit閾値になると入った瞬間から無音扱いになるため、上限=enter閾値
+    let { state } = feed(initialVadState(cfg), Array(200).fill(400))
+    expect(enterThresholdRms(state, cfg)).toBe(cfg.absMaxRms)
+    const { state: after, edges } = feed(state, Array(20).fill(550))
+    expect(edges).toEqual(['start'])
+    expect(after.inSpeech).toBe(true)
+    expect(after.silenceMs).toBe(0)
+  })
+
+  it('exit閾値はフロアに直結する: enter閾値が上限クランプされてもexit閾値は頭打ちしない', () => {
+    // 旧実装はexitTh=enterTh×比で、enterThが上限500にクランプされるとexitThが250で頭打ち。
+    // フロア250に適応済みでも、発話後にノイズ300(>250)が続くと滞留上限までロックした。
+    // フロア直結なら exitTh=250×1.5=375 が壁になり、300はhangoverで即切れる
+    let { state } = feed(initialVadState(cfg), Array(200).fill(250)) // フロア≒250
+    const start = updateVad(state, 2000, FRAME_MS, cfg)
+    expect(start.edge).toBe('start')
+    const { edges } = feed(start.state, Array(20).fill(300))
+    expect(edges).toEqual(['end'])
   })
 })
