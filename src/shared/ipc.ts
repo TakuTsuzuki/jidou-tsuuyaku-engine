@@ -5,8 +5,8 @@
 export const IPC = {
   // renderer → main
   R2M: {
-    /** PTTマイクPCM16フレーム。payload: ArrayBuffer */
-    AUDIO_MIC_FRAME: 'audio:mic-frame',
+    // AUDIO_MIC_FRAME('audio:mic-frame')はS33-4aで撤去: マイク取込はmain所有の
+    // ネイティブセッション(audio/micSession.ts)になり、マイクPCMはIPC境界を渡らない
     /** Listenパイプライン開始/停止 */
     LISTEN_START: 'listen:start',
     LISTEN_STOP: 'listen:stop',
@@ -47,8 +47,8 @@ export const IPC = {
     SPEAK_PLAYBACK_DONE: 'speak:playback-done',
     /** S14: renderer側の再生投入カウンタ報告。payload: { workletPushed: number } */
     AUDIO_FLOW_REPORT: 'audio:flow-report',
-    /** S9-6拡張: 仮想マイク入力(相手が聞く最終ミックス)のデバッグ録音フレーム。JIDO_DEBUG時のみ */
-    AUDIO_DEBUG_VMIC_FRAME: 'audio:debug-vmic-frame',
+    // AUDIO_DEBUG_VMIC_FRAME('audio:debug-vmic-frame')はS33-4aで撤去:
+    // 仮想マイク最終ミックスの観測録音はmainのネイティブ取込(micFeed 'debug-vmic')が担う
     /**
      * S9-6拡張v3: 再生worklet出力タップ(仮想マイクへ注入した「AI音声枝のみ」の実信号。
      * リング枯渇による無音も時間軸どおり含む)。JIDO_DEBUG時のみ。payload: PCM16/16k

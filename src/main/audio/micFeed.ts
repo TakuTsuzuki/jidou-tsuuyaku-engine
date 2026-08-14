@@ -21,7 +21,6 @@ import { appRoot } from '../paths'
 export const MIC_FEED_OUTPUT_RATE = 48_000
 /** 50msフレーム(S1-12ジャーナルのframeMs=50と一致させ、リング容量の意味を保つ) */
 export const MIC_FEED_CHUNK_FRAMES = 2_400
-const FRAME_BYTES = MIC_FEED_CHUNK_FRAMES * 2
 
 export interface MicFeedOptions {
   helperPath?: string

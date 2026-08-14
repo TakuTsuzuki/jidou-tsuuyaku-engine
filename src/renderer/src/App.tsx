@@ -21,7 +21,6 @@ import {
   type UiLayout
 } from '@shared/cockpitLayout'
 import { TranscriptPane, type SegmentMenuPayload } from './components/TranscriptPane'
-import { resolveVirtualMicName } from '@shared/virtualMic'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { MinutesPanel, minutesToMarkdown } from './components/MinutesPanel'
 import { SpeakBar } from './components/SpeakBar'
@@ -29,9 +28,8 @@ import { HeaderBar } from './components/HeaderBar'
 import { HistorySidebar } from './components/HistorySidebar'
 import { SettingsModal } from './components/SettingsModal'
 import { SetupGuideModal } from './components/SetupGuideModal'
-import { listAudioInputs, startCapture, type AudioInputInfo, type CaptureHandle } from './audio/capture'
 import { playTts, stopTts } from './audio/playback'
-import { setVirtualMicCandidates, virtualMicCandidates } from './audio/virtualMicPrefs'
+import { setVirtualMicCandidates } from './audio/virtualMicPrefs'
 import {
   endSpeakStream,
   getWorkletAudioStats,
@@ -40,14 +38,6 @@ import {
   setDebugTxCapture,
   setSpeakStreamCallbacks
 } from './audio/speakStream'
-import { resolveMicDeviceId } from '@shared/micResolve'
-import {
-  DEAD_INPUT_RMS,
-  DEAD_INPUT_WINDOW_MS,
-  myMicCaptureActive,
-  SilentInputDetector
-} from '@shared/micRouting'
-import { rmsInt16 } from '@shared/pcm'
 import {
   currentMarkerIndex,
   playedInputBytes,
@@ -67,7 +57,6 @@ export function App(): React.JSX.Element {
   const [status, setStatus] = useState<AppStatus | null>(null)
   const [speakState, setSpeakState] = useState<SpeakState>({ phase: 'idle' })
   const [draftEn, setDraftEn] = useState('')
-  const [inputs, setInputs] = useState<AudioInputInfo[]>([])
   const [meetingLang, setMeetingLang] = useState<ListenLang>('auto')
   const [myLang, setMyLang] = useState<Lang>('ja')
   const [exporting, setExporting] = useState(false)
@@ -91,17 +80,7 @@ export function App(): React.JSX.Element {
   const [liveBadge, setLiveBadge] = useState(0)
   // S26-5: 3カラムレイアウト(スプリッタ幅・折りたたみ)。設定から復元
   const [layout, setLayout] = useState<UiLayout>(DEFAULT_UI_LAYOUT)
-  // S25: 設定のデバイス状態表示用: いま実際にキャプチャ中のマイクラベル
-  const [activeMicLabel, setActiveMicLabel] = useState<string | null>(null)
   const prevSpeakPhase = useRef<SpeakState['phase']>('idle')
-  const micCapture = useRef<CaptureHandle | null>(null)
-  const micStarting = useRef(false)
-  const micGeneration = useRef(0)
-  // S7-14: マイクデバイス消失(BT切断等)でトラックがendedになったら再解決を促す
-  const [micEpoch, setMicEpoch] = useState(0)
-  // S7-18: デジタル無音が続いたデバイスは「死んでいる」として除外し自動フェイルオーバー
-  const deadMicLabels = useRef<Set<string>>(new Set())
-  const deadMicDetector = useRef(new SilentInputDetector(DEAD_INPUT_RMS, DEAD_INPUT_WINDOW_MS))
   const settingsRef = useRef<SafeSettings | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const layoutRef = useRef<UiLayout>(DEFAULT_UI_LAYOUT)
@@ -246,26 +225,10 @@ export function App(): React.JSX.Element {
     return () => clearInterval(timer)
   }, [speakState.phase, speakMarkers])
 
-  // デバイス一覧の同期: 起動時+抜き差し(devicechange)で更新。
-  // 会議音声はシステム出力タップ(R15)のためデバイス選択は不要。マイクは 記憶 > 自動
-  const deviceRetry = useRef(0)
-  const refreshDevices = useCallback(async () => {
-    try {
-      const list = await listAudioInputs()
-      deviceRetry.current = 0
-      // S7-18: デバイス構成が変わったら死亡判定をリセット(BT再接続後の復活に道を残す)
-      deadMicLabels.current.clear()
-      setInputs(list)
-    } catch {
-      setInputs([])
-      // S7-16: 起動直後は列挙probeが失敗しうる。devicechange頼みにせず自前で再試行しないと、
-      // マイク解決と仮想マイク出力解決がセッション中ずっと壊れたままになる(実地: 起動→即開始)
-      if (deviceRetry.current < 10) {
-        deviceRetry.current += 1
-        setTimeout(() => void refreshDevices(), 1000)
-      }
-    }
-  }, [])
+  // S33-4a: マイク取込・デバイス列挙はmainのネイティブセッションが所有する。
+  // rendererは表示用の現在値(status.activeMicLabel / systemMicLabel / virtualMicLabel)を
+  // 受け取るだけで、getUserMedia/enumerateDevicesによる取込・解決は行わない
+  // (再生sink解決=playback/speakStreamは段階4bまで従来どおり)
 
   // S26: 履歴一覧の更新(起動時・停止後・スレッド初期化後・フォルダ/削除等の操作後)
   const refreshHistory = useCallback(() => {
@@ -305,11 +268,8 @@ export function App(): React.JSX.Element {
           })
         }
       })
-      .finally(() => void refreshDevices())
     refreshHistory()
-    navigator.mediaDevices.addEventListener('devicechange', refreshDevices)
-    return () => navigator.mediaDevices.removeEventListener('devicechange', refreshDevices)
-  }, [refreshDevices, refreshHistory])
+  }, [refreshHistory])
 
   /** 設定の差分保存(mainがマージ)。全設定のread-modify-write往復と連打レースを避ける */
   const persistSetting = useCallback((patch: SettingsPatch) => {
@@ -318,193 +278,21 @@ export function App(): React.JSX.Element {
     })
   }, [])
 
-  // 自分のマイク管理(S7-4改3/S17-3)。live音声通訳はnative VoiceAgentが直接取込し、
-  // live中のme書き言葉はS-Tが担う。renderer取込はlive中も将来用途のため開くが本タスクでは消費しない。
-  // translating/speaking中はgetUserMedia自体を閉じてAI音声へのダッキングを防ぐ。
-  // 通訳モード区間は既定入力が仮想マイクへ一時切替されるため、常に実マイクへ固定する(S4-3)
+  // S33-4a: マイク取込(S7系: ダッキング/既定入力追従/死亡フェイルオーバー)は
+  // mainのMicSessionControllerへ移設した。rendererに残る音声資産は再生系
+  // (playback/speakStream=段階4b対象)のみで、取込のgetUserMedia/enumerateDevicesは無い。
   const listening = !!status?.listening
-  useEffect(() => {
-    // S7-18: Listen停止で死亡判定をリセット(次セッションは既定解決からやり直す)
-    if (!listening) deadMicLabels.current.clear()
-  }, [listening])
-  const lastResolvedMic = useRef<string | null>(null)
-  useEffect(() => {
-    const active = myMicCaptureActive(listening, speakState.phase)
-    // S7-7: 通訳モード中は切替前の実マイク、通常時はシステム既定入力と同一機へ固定解決。
-    // S7-18: 死んだデバイス(デジタル無音が継続)は除外して次の実マイクへ
-    const resolved = resolveMicDeviceId(
-      inputs,
-      'default',
-      status?.realMicLabel ?? status?.systemMicLabel ?? null,
-      status?.e2eMicLabel ?? null, // V9: E2E時のみのループバック検証用上書き
-      [...deadMicLabels.current]
-    )
-    // S7-14: 掴んでいるデバイスが消えた(BT切断等)死にストリームは破棄して再解決へ。
-    // 放置するとミックス/STTが無音のまま固着する(実地: Shokz OFF→内蔵マイクへ移らない)
-    if (
-      micCapture.current &&
-      micCapture.current.stream.getAudioTracks().every((t) => t.readyState === 'ended')
-    ) {
-      micGeneration.current += 1
-      micCapture.current.stop()
-      micCapture.current = null
-    }
-    // S7-19(v2): EpiAgentのAudioQueue直結と揃え、全フェーズで完全raw取込に固定する。
-    // EC/NS/AGCを一切使わず、フェーズ遷移による音声処理の切替・再オープンも発生させない。
-    // 旧「全OFFで幻覚翻訳」の知見は16k→24kアップサンプル時代のもので、48k直送の実測により撤回。
-    // S7-19(v2): 製品動作は完全raw取込。T80-①の実測A/B時のみstatus経由で上書きする
-    const ec = status?.captureVoiceProcessing ?? false
-    const wantConstraints = {
-      echoCancellation: ec,
-      noiseSuppression: ec,
-      autoGainControl: ec
-    }
-    const wantKey = `ec:${wantConstraints.echoCancellation}/ns:${wantConstraints.noiseSuppression}/agc:${wantConstraints.autoGainControl}`
-    if (active && micCapture.current && micCapture.current.processingKey !== wantKey) {
-      micGeneration.current += 1
-      micCapture.current.stop()
-      micCapture.current = null
-    }
-    // S7-7(v2): 解決先が変わったらキャプチャを張り替える(E2E上書きの遅延到着=V9ブートレース、
-    // システム既定入力の切替、S7-18の死亡除外)。従来はトラックended時しか張り替えず、
-    // 起動直後のlisten-startで実マイクに張られたキャプチャが解決変更後も残り続けた
-    if (
-      active &&
-      micCapture.current &&
-      resolved !== null &&
-      lastResolvedMic.current !== resolved
-    ) {
-      micGeneration.current += 1
-      micCapture.current.stop()
-      micCapture.current = null
-    }
-    if (active && !micCapture.current && !micStarting.current) {
-      micStarting.current = true
-      const generation = micGeneration.current
-      lastResolvedMic.current = resolved
-      console.log(
-        `[mic] resolve: e2e=${status?.e2eMicLabel ?? '-'} sys=${status?.systemMicLabel ?? '-'} -> ${
-          inputs.find((d) => d.deviceId === resolved)?.label ?? resolved
-        } (inputs=${inputs.map((d) => d.label).join('|')})`
-      )
-      const resolvedLabel = inputs.find((d) => d.deviceId === resolved)?.label ?? null
-      deadMicDetector.current.reset()
-      void startCapture(
-        resolved,
-        (f) => {
-          window.cockpit?.sendMicAudio(f)
-          // S7-18: BT(HFP)マイクの会議アプリ占有等でデジタル無音が続くデバイスを検知し、
-          // 警告して人に確認させるのではなく自動で別の実マイクへフェイルオーバーする。
-          // E2E上書き(V9: 仮想マイクループバック)中は無効(再生前の無音は正当=誤判定してしまう)
-          const pcm = new Int16Array(f)
-          if (
-            !status?.e2eMicLabel &&
-            deadMicDetector.current.observe(rmsInt16(pcm), (pcm.length / 16000) * 1000) &&
-            resolvedLabel &&
-            !deadMicLabels.current.has(resolvedLabel)
-          ) {
-            deadMicLabels.current.add(resolvedLabel)
-            console.warn(`[mic] S7-18: ${resolvedLabel} がデジタル無音のため除外し、別のマイクへ自動切替します`)
-            micGeneration.current += 1
-            micCapture.current?.stop()
-            micCapture.current = null
-            setMicEpoch((e) => e + 1)
-          }
-        },
-        {
-          voiceProcessing: false,
-          constraints: wantConstraints // S7-19(v2): EpiAgent同等の完全raw
-        }
-      )
-        .then((h) => {
-          // 解決前にphaseがtranslating/speakingへ進んでいたら即閉じる。
-          // 放置するとS7-4違反(getUserMedia開きっぱなし)でAI音声がダッキングされる
-          if (generation !== micGeneration.current) h.stop()
-          else {
-            micCapture.current = h
-            // S25: 設定の音声デバイス表示用に「いま実際に使っているマイク」を公開する
-            setActiveMicLabel(resolvedLabel)
-            // S7-14: デバイス消失は即座にエフェクト再実行で拾う(devicechange未発火環境の保険)
-            h.stream.getAudioTracks().forEach((t) =>
-              t.addEventListener('ended', () => setMicEpoch((e) => e + 1), { once: true })
-            )
-            // S7-7(v2): キャプチャ確立中にデバイス列挙やstatus(E2E上書き等)が更新されていた
-            // 場合に備え、確立直後に一度だけ再調停する。in-flight中の更新はeffect再実行が
-            // 素通りし、空のデバイス一覧で既定マイクに固着するブートレースがあった(V9で実証)
-            setMicEpoch((e) => e + 1)
-          }
-        })
-        // S7-13/S7-16: キャプチャ起動失敗は無言で握りつぶさず、2秒後に再試行する
-        // (起動直後の一時的な失敗がセッション全体の無音として固着する実地バグの対策)
-        .catch((err) => {
-          console.error('[mic] startCapture failed:', err)
-          setTimeout(() => setMicEpoch((e) => e + 1), 2000)
-        })
-        .finally(() => {
-          micStarting.current = false
-        })
-    } else if (!active) {
-      micGeneration.current += 1 // 起動途中(in-flight)のstartCaptureを無効化する
-      if (micCapture.current) {
-        micCapture.current.stop()
-        micCapture.current = null
-      }
-      setActiveMicLabel(null)
-    }
-    if (speakState.phase === 'idle') stopTts()
-  }, [
-    speakState.phase,
-    inputs,
-    listening,
-    micEpoch,
-    status?.realMicLabel,
-    status?.systemMicLabel,
-    status?.e2eMicLabel
-  ])
 
-  // S9-6拡張: JIDO_DEBUG時のみ、仮想マイク入力(=相手が実際に聞く最終ミックス)を並行キャプチャして
-  // mainへ送りWAV保存する。製品動作(debugAudioCapture未設定)では一切動かない
-  const debugVmicCapture = useRef<CaptureHandle | null>(null)
-  const debugVmicGeneration = useRef(0)
-  // S30-14: 再生先(playTtsのfindVirtualMic)と**同じ優先順**で解決する。
-  // 旧実装は列挙順の最初の仮想マイクを掴んでおり、仮想マイクが2つ入った端末で
-  // 再生先と録音先が食い違い「相手が聞く音」の録音が無音のままになっていた
-  const debugVmicDeviceId = (() => {
-    const candidates = inputs.filter((d) => d.isVirtualMic && d.deviceId !== 'default')
-    const name = resolveVirtualMicName(
-      candidates.map((d) => d.label),
-      virtualMicCandidates()
-    )
-    return candidates.find((d) => d.label.toLowerCase() === name?.toLowerCase())?.deviceId
-  })()
+  // 逐次通訳のidle復帰でローカルTTS再生を確実に止める(旧マイク管理エフェクトから分離)
   useEffect(() => {
-    const wanted = !!status?.debugAudioCapture
-    // S9-6拡張v3: 注入信号タップ(dbg-tx-ai)は仮想マイク列挙に依存しないため先に切り替える
-    setDebugTxCapture(wanted)
-    if (!wanted || !debugVmicDeviceId) {
-      debugVmicGeneration.current += 1
-      debugVmicCapture.current?.stop()
-      debugVmicCapture.current = null
-      return
-    }
-    if (debugVmicCapture.current) return
-    // in-flight世代ガード: effect再実行(デバイス列挙更新)との競合で並行キャプチャが
-    // 積み上がると、同一音声がフレーム単位でインターリーブ録音される(実地: 4本併走=4倍尺)
-    const generation = ++debugVmicGeneration.current
-    void startCapture(debugVmicDeviceId, (f) => window.cockpit?.sendDebugVmicAudio?.(f), {
-      voiceProcessing: false // ループバックは無加工で観測する
-    })
-      .then((h) => {
-        if (generation !== debugVmicGeneration.current || debugVmicCapture.current) h.stop()
-        else debugVmicCapture.current = h
-      })
-      .catch((err) => console.warn('[debug] 仮想マイクミックス録音の開始に失敗:', err))
-    return () => {
-      debugVmicGeneration.current += 1
-      debugVmicCapture.current?.stop()
-      debugVmicCapture.current = null
-    }
-  }, [status?.debugAudioCapture, debugVmicDeviceId])
+    if (speakState.phase === 'idle') stopTts()
+  }, [speakState.phase])
+
+  // S9-6拡張v3: JIDO_DEBUG時のみ、再生worklet出力タップ(dbg-tx-ai)を有効化する。
+  // 仮想マイク最終ミックス(dbg-vmic)の録音はS33-4aでmainのネイティブ取込へ移設済み
+  useEffect(() => {
+    setDebugTxCapture(!!status?.debugAudioCapture)
+  }, [status?.debugAudioCapture])
 
   // R19(v4)/S8-7撤廃: 同時通訳の送出は**AI訳のみ**(EpiAgent準拠)。
   // 原声ミックス(boost+compressor+GainNode→仮想マイク)はクリップ・混濁の根源として全廃した
@@ -666,8 +454,6 @@ export function App(): React.JSX.Element {
   )
 
   const sidebarShown = layout.sidebarVisible
-  const virtualMicLabel =
-    inputs.find((d) => d.isVirtualMic && d.deviceId !== 'default')?.label ?? null
 
   return (
     <div className="cockpit" ref={rootRef}>
@@ -812,9 +598,10 @@ export function App(): React.JSX.Element {
       {showSettings && (
         <SettingsModal
           deviceInfo={{
-            activeMicLabel,
+            // S33-4a: 現在値はmainの取込セッション/デバイス監視が公開する(表示のみ)
+            activeMicLabel: status?.activeMicLabel ?? null,
             systemMicLabel: status?.systemMicLabel ?? null,
-            virtualMicLabel
+            virtualMicLabel: status?.virtualMicLabel ?? null
           }}
           focusSection={settingsFocus}
           onClose={() => setShowSettings(false)}
@@ -828,9 +615,7 @@ export function App(): React.JSX.Element {
           }}
         />
       )}
-      {showGuide && (
-        <SetupGuideModal status={status} devices={inputs} onClose={() => setShowGuide(false)} />
-      )}
+      {showGuide && <SetupGuideModal status={status} onClose={() => setShowGuide(false)} />}
     </div>
   )
 }

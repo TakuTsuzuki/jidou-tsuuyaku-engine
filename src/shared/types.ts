@@ -169,22 +169,18 @@ export interface AppStatus {
   llmLocal?: boolean
   /** 通訳モード区間の実マイク名(S4-3のマイク解決に使用。既定入力が仮想マイクへ一時切替中)。通常はnull */
   realMicLabel?: string | null
-  /** システム既定入力のデバイス名(S7-7: アプリのマイクはこれと同一機へ自動追従) */
+  /** システム既定入力のデバイス名(表示用。S7-7の追従判定はmainのMicSessionControllerが行う) */
   systemMicLabel?: string | null
-  /** V9: E2E専用のマイク上書きラベル(JIDO_E2E=1時のみmainが設定。製品動作では常にundefined) */
-  e2eMicLabel?: string | null
+  /** S33-4a/S25: mainのネイティブ取込がいま実際に使っているマイク名(表示用)。null=取込停止 */
+  activeMicLabel?: string | null
+  /** S33-4a/S25: 検出済み仮想マイク(AI音声注入口)のCoreAudio名(表示用)。null=未検出 */
+  virtualMicLabel?: string | null
   /**
-   * S9-6拡張: JIDO_DEBUG=1時のみtrue。rendererが仮想マイク入力を並行キャプチャして
-   * 「相手が実際に聞く最終ミックス」をmainへ送りWAV保存する(製品動作では常にundefined)
+   * S9-6拡張: JIDO_DEBUG=1時のみtrue。rendererの再生worklet出力タップ(dbg-tx-ai)を
+   * 有効化する(製品動作では常にundefined)。仮想マイク最終ミックス(dbg-vmic)の録音は
+   * S33-4aでmainのネイティブ取込へ移設済み
    */
   debugAudioCapture?: boolean
-  /**
-   * T80-①: 自分マイクのEC/NS/AGCを実測A/Bするための上書き(`JIDO_CAPTURE_EC=1`時のみ)。
-   * 製品動作では常にundefined=S7-19(v2)の完全raw取込。
-   * 「EC有効/無効で書き起こし精度と回り込み量がどう変わるか」を測るためだけの逃がし弁で、
-   * **仕様上どちらが正かは未決**(SPECS内部が矛盾。T80①でユーザー判断待ち)
-   */
-  captureVoiceProcessing?: boolean
   /**
    * 仮想マイク候補名(優先順)。mainのconfig(JIDO_VIRTUAL_MIC上書き込み)が単一ソースで、
    * rendererのsink解決・マイク除外はこれに従う(main/rendererで解決が割れると

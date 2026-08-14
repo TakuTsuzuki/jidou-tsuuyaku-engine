@@ -37,6 +37,7 @@ import { getCloudHealth } from './cloudHealth'
 // S33-2/S33-3: 外部プロセスの取得・全停止とデバイス操作は単一マネージャ(helperProcesses)経由
 import {
   audioDeviceStatus,
+  createMicFeed,
   disposeAllHelperProcesses,
   ensureAudioDrivers,
   removeLegacyAudioAggregate,
@@ -44,6 +45,9 @@ import {
   startSystemTapSession,
   stopTrackedSessions
 } from './helperProcesses'
+// S33-4a: マイク取込はmain所有のネイティブセッション(取込PCMはIPC境界を渡らない)
+import { MicSessionController, type MicDeviceSnapshot } from './audio/micSession'
+import { resolveVirtualMicName } from '@shared/virtualMic'
 import { guardedQuit } from '@shared/quitGuard'
 import { applyToEnv, loadSettings, saveSettings, toSafeSettings } from './settings'
 import { SpeakController } from './speak'
@@ -51,6 +55,7 @@ import { SpeakController } from './speak'
 let cockpit: BrowserWindow | null = null
 let listen: ListenPipeline
 let speak: SpeakController
+let mic: MicSessionController | null = null
 let stopFn: (() => void) | null = null
 let tap: SystemTapHandle | null = null
 let recorder: MeetingRecorder | null = null
@@ -225,16 +230,20 @@ app.whenReady().then(() => {
     () => cockpit,
     (): ListenOptions => listen.getLangs(),
     listen.getStore(),
-    // S4-2/S7-4: フェーズをListenへ連動(相手ch停止はTTS発話中のみ、meチャンネルの取込判定)
+    // S4-2/S7-4: フェーズをListenへ連動(meチャンネルの投入判定)+取込セッションの区間制御
     (phase) => {
       listen.setSpeakPhase(phase)
+      mic?.setPhase(phase)
       if (phase === 'idle') applyPendingProcessingMode()
     },
     // 自分のAI発話も発言ログ・議事録へ記録
     (source, spoken) => listen.addSpeakSegment(source, spoken),
     (message) => listen.announceMessage(message),
-    // S6-8: 通訳モード区間の実マイク名(rendererのマイク解決用)
-    (label) => listen.setInterpreterMic(label),
+    // S6-8: 通訳モード区間の実マイク名(取込セッションの解決優先+表示用)
+    (label) => {
+      listen.setInterpreterMic(label)
+      mic?.setRealMicLabel(label)
+    },
     // S17-5: live中のme記録はS-Tが唯一の情報源。partialもListenと同じIPCで更新する
     (draft) => listen.addSpeakTranscript(draft)
   )
@@ -263,10 +272,7 @@ app.whenReady().then(() => {
   void startDebugServer(listen, speak).catch((err) => {
     console.error(`E2E debug server failed: ${(err as Error).message}`)
   })
-  // V9: 実マイク経路のクローズドループ検証。E2E起動時のみrendererのマイクを指定デバイスへ上書き
-  if (process.env.JIDO_E2E === '1' && process.env.JIDO_E2E_MIC) {
-    listen.setE2eMic(process.env.JIDO_E2E_MIC)
-  }
+  // V9のマイク上書き(JIDO_E2E_MIC)はmainの取込セッションが直接読む(下のMicSessionController)
   // S7-12: マイク中心の製品のため、初回起動時点で権限プロンプトを出す(会議中の不意の全滅を防ぐ)
   void ensureMicAccess()
 
@@ -275,14 +281,9 @@ app.whenReady().then(() => {
     await ensureMicAccess()
     const stamp = meetingStamp(new Date())
     if (!listen.getStatus().listening) listen.setSessionStamp(stamp)
+    // S7-7(v3): マイク取込の開始・既定入力への追従はMicSessionControllerが
+    // listening遷移(listen.onListeningChange)を購読して行う
     const status = await listen.start(opts)
-    // S7-7: アプリのマイクは「システム既定入力と同一の実機」へ自動追従させる
-    void audioDeviceStatus()
-      .then((st) => {
-        const d = st.devices.find((x) => x.uid === st.defaultInput)
-        listen.setSystemMic(d?.name ?? null)
-      })
-      .catch(() => {})
     if (status.listening && !tap && process.env.JIDO_E2E !== '1') {
       // S6-10/R18: 会議音声を回帰テスト素材として保存(1GBローテーション)
       if (config.recording.enabled && !recorder) {
@@ -389,12 +390,33 @@ app.whenReady().then(() => {
       `dbg-speak-out-${stamp}`
     )
     speak.onDebugAudioOut = (buf) => dbgSpeakRec.push(Buffer.from(buf))
-    // 相手が実際に聞く音: rendererが仮想マイク入力を並行キャプチャして送ってくる(16k PCM16)
+    // 相手が実際に聞く音: 仮想マイク入力をmainがネイティブ取込して録音する(16k PCM16)。
+    // S33-4a: 旧renderer並行キャプチャ+AUDIO_DEBUG_VMIC_FRAME(IPC逆流)の置き換え
     dbgVmicRec = new MeetingRecorder(
       dbgDir,
       { maxTotalBytes: 512 * 1024 * 1024, chunkMs: 10 * 60_000, sampleRate: 16_000 },
       `dbg-vmic-${stamp}`
     )
+    const dbgVmicFeed = createMicFeed('debug-vmic', {
+      outputRate: 16_000,
+      chunkFrames: 800, // 50ms
+      onFrame: (frame) => dbgVmicRec?.push(Buffer.from(frame)),
+      onExit: () => setTimeout(startDbgVmic, 5_000)
+    })
+    // 仮想マイクが未導入・列挙前でも5秒周期で自己回復する(デバッグ専用の簡易リトライ)
+    function startDbgVmic(): void {
+      void audioDeviceStatus()
+        .then((st) => {
+          const name = resolveVirtualMicName(
+            st.devices.filter((d) => d.inputs > 0).map((d) => d.name),
+            config.virtualMic.candidates
+          )
+          if (name) dbgVmicFeed.start(name)
+          else setTimeout(startDbgVmic, 5_000)
+        })
+        .catch(() => setTimeout(startDbgVmic, 5_000))
+    }
+    startDbgVmic()
     // S9-6拡張v3: 仮想マイクへ注入した「AI音声枝のみ」の実信号(worklet出力タップ。
     // リング枯渇の無音も時間軸どおり)。相手が聞いた音(vmic)の翻訳部分の分離真値
     dbgTxRec = new MeetingRecorder(
@@ -415,27 +437,61 @@ app.whenReady().then(() => {
         `dbg-tx-ai-${stamp}.wav=注入AI枝 / dbg-vmic-${stamp}.wav=相手が聞く最終ミックス / dbg-texts-${stamp}.jsonl)`
     )
   }
-  ipcMain.on(IPC.R2M.AUDIO_DEBUG_VMIC_FRAME, (_e, frame: ArrayBuffer) => {
-    dbgVmicRec?.push(Buffer.from(frame))
-  })
   ipcMain.on(IPC.R2M.AUDIO_DEBUG_TX_FRAME, (_e, frame: ArrayBuffer) => {
     dbgTxRec?.push(Buffer.from(frame))
   })
 
-  // rendererマイクは逐次Speakとlive外のme-whisper用。live音声はVoiceAgentが直取込し、
-  // me書き言葉はS-Tが作るため、rendererフレームはどちらにも流入させない(S17-3/S17-5)。
-  // S7-19(v8): rendererからは48kフレームが届く。ここで一度だけ整数比変換し、
-  // 16k(Listen me/ローカルSTT/simul)と24k(realtime直送)へ分配する
-  ipcMain.on(IPC.R2M.AUDIO_MIC_FRAME, (_e, frame48: ArrayBuffer) => {
-    const i48 = new Int16Array(frame48)
-    // S7-19(v2): STTレーンのみゲイン補償(raw取込でVAD下限割れを防ぐ)。24kはraw直送
-    const i16 = applyGainInt16(downsample48to16(i48), STT_LANE_GAIN)
-    const i24 = downsample48to24(i48)
-    const frame16 = i16.buffer as ArrayBuffer
-    dbgMicRec?.push(Buffer.from(frame16))
-    speak.pushAudio(frame16, i24.buffer as ArrayBuffer)
-    listen.pushMyAudio(frame16)
+  // S33-4a: 自分マイクの取込セッション(main所有のaudio-feed。S7-4のダッキング=
+  // translating/speaking中の取込停止を含む区間制御はmicRouting.myMicCaptureActiveに従う)。
+  // 旧: rendererのgetUserMedia取込→AUDIO_MIC_FRAME(IPC逆流)。撤去済み
+  const publishDeviceStatus = (st: MicDeviceSnapshot): void => {
+    const d = st.devices.find((x) => x.uid === st.defaultInput)
+    listen.setSystemMic(d?.name ?? null)
+    listen.setVirtualMic(
+      resolveVirtualMicName(
+        st.devices.map((x) => x.name),
+        config.virtualMic.candidates
+      )
+    )
+  }
+  mic = new MicSessionController({
+    createFeed: (handlers) =>
+      createMicFeed('mic', {
+        outputRate: config.micCapture.outputRate,
+        chunkFrames: config.micCapture.chunkFrames,
+        ...handlers
+      }),
+    deviceStatus: audioDeviceStatus,
+    virtualMicCandidates: config.virtualMic.candidates,
+    voiceProcessing: config.micCapture.voiceProcessing,
+    // V9: 実マイク経路のクローズドループ検証。E2E起動時のみ取込デバイスを上書き
+    e2eMicLabel: process.env.JIDO_E2E === '1' ? (process.env.JIDO_E2E_MIC ?? null) : null,
+    watchIntervalMs: config.micCapture.deviceWatchMs,
+    restartDelayMs: config.micCapture.restartDelayMs,
+    maxRestartsPerMinute: config.micCapture.maxRestartsPerMinute,
+    // live音声はVoiceAgentが直取込し、me書き言葉はS-Tが作るため、このフレームは
+    // live中どちらにも流入しない(S17-3/S17-5。振り分けはrouteMicFrame)。
+    // S7-19(v4): 48k取込をここで一度だけ整数比変換し、16k(Listen me/ローカルSTT/simul)と
+    // 24k(realtime直送)へ分配する
+    onFrame: (frame48) => {
+      const i48 = new Int16Array(frame48)
+      // S7-19(v2): STTレーンのみゲイン補償(raw取込でVAD下限割れを防ぐ)。24kはraw直送
+      const i16 = applyGainInt16(downsample48to16(i48), STT_LANE_GAIN)
+      const i24 = downsample48to24(i48)
+      const frame16 = i16.buffer as ArrayBuffer
+      dbgMicRec?.push(Buffer.from(frame16))
+      speak.pushAudio(frame16, i24.buffer as ArrayBuffer)
+      listen.pushMyAudio(frame16)
+    },
+    onActiveMic: (label) => listen.setActiveMic(label),
+    onDeviceStatus: publishDeviceStatus,
+    onMessage: (message) => listen.announceMessage(message)
   })
+  // E2EのdebugServer(/listen-start=listen.start直呼び)でも取込区間が追従するよう、
+  // listening遷移はListenPipeline自身から購読する
+  listen.onListeningChange = (listening) => mic?.setListening(listening)
+  // 起動直後の表示用(設定画面の音声デバイス欄): 一度だけ現在のデバイス状態を公開する
+  void audioDeviceStatus().then(publishDeviceStatus).catch(() => {})
   // S14: rendererの再生投入カウンタをFlowMonitorへ転送
   ipcMain.on(
     IPC.R2M.AUDIO_FLOW_REPORT,
@@ -578,7 +634,9 @@ app.on('will-quit', (e) => {
       // S12-4: Listen中の終了でも発言ログ・議事録を保存する(停止忘れ→⌘Qで会議記録が
       // 丸ごと消える実地リスクの防止。録音wavは連続書き込みだがmd保存はstop()のみだった)
       await listen?.stop().catch(() => {})
-      // S33-2: セッション系ヘルパー(tap/voiceAgent/embedClient)の安全網。
+      // S33-4a: マイク取込セッションの区間制御を畳む(feed本体はstopTrackedSessionsが安全網)
+      mic?.dispose()
+      // S33-2: セッション系ヘルパー(tap/voiceAgent/micFeed/embedClient)の安全網。
       // 各所有者(上のtap?.stop / speak.stopLive / listen.stop)が先に停止済みでも冪等
       stopTrackedSessions()
       // S33-3: 既定入力の復元はdisposeAllHelperProcesses(will-quit冒頭)と独立に必ず走る。

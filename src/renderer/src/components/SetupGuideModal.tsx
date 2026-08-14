@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { AppStatus, SetupSummary } from '@shared/types'
 import { LLM_TIER_LABEL, llmTier } from '@shared/llmTier'
-import type { AudioInputInfo } from '../audio/capture'
 import { hasVirtualMic } from '../audio/playback'
 import { testVirtualMicLoopback, type LoopbackResult } from '../audio/diagnostics'
 
@@ -9,14 +8,14 @@ import { testVirtualMicLoopback, type LoopbackResult } from '../audio/diagnostic
  * セットアップ状態と自動実行(S6)。ユーザーの手作業は
  * 「インストール」ボタン+macOS管理者パスワード1回のみ。
  * S6-7: AI音声経路の自己診断(Meetのマイク固定の切り分け)もここから実行する。
+ * S33-4a: マイク取込はmain所有になったため、本モーダルはデバイス一覧を受け取らない
+ * (仮想マイクの存在確認=hasVirtualMicは再生系の列挙で、段階4bの移設対象)。
  */
 export function SetupGuideModal({
   status,
-  devices,
   onClose
 }: {
   status: AppStatus | null
-  devices: AudioInputInfo[]
   onClose: () => void
 }): React.JSX.Element {
   const [vmic, setVmic] = useState<boolean | null>(null)

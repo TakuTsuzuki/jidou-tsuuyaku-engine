@@ -173,6 +173,26 @@ export const config = {
     capacityMs: 120_000,
     frameMs: 50
   },
+  /**
+   * S33-4a: 自分マイクのネイティブ取込セッション(audio-feed、main所有)。
+   * 出力はrenderer取込時代と同じ48kHz/50msフレーム=S7-19の整数比変換と
+   * S1-12の50msジャーナル前提を変えない(CORE-2: 源が変わるだけ)。
+   * 前提(CORE-0b): ECの既定は素通し(raw)。旧renderer実装の既定挙動を実装から特定した
+   * (App.tsx: `status.captureVoiceProcessing ?? false`→EC/NS/AGC全false、
+   * 製品動作でcaptureVoiceProcessingは常に未設定=S7-19 v2のraw決定)。
+   * JIDO_CAPTURE_EC=1 はVPIO(音響AEC。AGCはaudio-feed側でOFF=S28-1)へマップする。
+   * Chromium ECという選択肢は取込のネイティブ化で消えたため、以後のT80①A/Bは
+   * raw(AUHAL素通し) vs VPIO の比較になる
+   */
+  micCapture: {
+    outputRate: 48_000,
+    chunkFrames: 2_400,
+    /** S7-7(v3): 既定入力変更・デバイス構成変化の検知周期(rendererのdevicechange代替) */
+    deviceWatchMs: 2_000,
+    restartDelayMs: 1_000,
+    maxRestartsPerMinute: 6,
+    voiceProcessing: process.env.JIDO_CAPTURE_EC === '1'
+  },
   listen: {
     /** S19: 発言ログ調停の履歴窓・類似閾値・時間マージン */
     logArbiter: {

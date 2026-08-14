@@ -1,13 +1,13 @@
 /**
  * V9: 実マイク経路のクローズドループE2E。
  *
- * 従来E2E(run.ts)はmainプロセスへPCMを直接注入するため、renderer側の
- * getUserMedia→AudioWorkletフレーム化→IPC の実経路が検証対象外だった
- * (VPIO退行が素通りした穴)。本テストはその穴を塞ぐ:
+ * 従来E2E(run.ts)はmainプロセスへPCMを直接注入するため、マイクの実取込経路が
+ * 検証対象外だった(VPIO退行が素通りした穴)。本テストはその穴を塞ぐ:
  *
  *   固定フレーズWAV → audio-play → 仮想マイク(出力)
- *     → ループバック → 仮想マイク(入力) → renderer getUserMedia(JIDO_E2E_MICで上書き)
- *     → pcm16-captureワークレット → IPC → main listen.pushMyAudio → whisper
+ *     → ループバック → 仮想マイク(入力) → mainのネイティブ取込
+ *       (S33-4a: MicSessionController→audio-feed 48k。JIDO_E2E_MICで取込デバイス上書き)
+ *     → main listen.pushMyAudio → whisper
  *     → me最終セグメントの文言一致を/stateで確認
  *
  * gain(既定0.05≒-26dB)で静かなBluetoothマイク相当の低レベル入力を模擬する。
@@ -72,10 +72,11 @@ async function main(): Promise<void> {
   await waitForState(60_000)
   console.log('[startup] debug API ✅')
   // 注意: あえて起動直後にlisten-startする(S7-16の意地悪タイミング回帰テスト。
-  // renderer初期化前の開始でもデバイス解決リトライで自己回復すること)
+  // 初期化直後の開始でもデバイス解決リトライ(S7-16: MicSessionControllerの監視周期)で
+  // 自己回復すること)
 
   await postJson('/listen-start', { meetingLang: 'en', myLang: 'ja' })
-  // rendererのデバイス列挙→getUserMedia起動を待つ(明示シグナルがないため時間+リトライで吸収)
+  // mainのデバイス解決→audio-feed起動を待つ(明示シグナルがないため時間+リトライで吸収)
   await delay(5_000)
 
   const before = new Set((await getState()).segments.map((s) => s.id))
@@ -102,20 +103,20 @@ async function main(): Promise<void> {
       JSON.stringify((state as { listenFlow?: unknown } | null)?.listenFlow ?? null)
     )
     // 失敗診断2: mainへの直接注入でSTT自体の生死を切り分ける
-    // (これが通れば renderer取込の問題、通らなければSTT/パイプラインの問題)
+    // (これが通れば ネイティブ取込(audio-feed)側の問題、通らなければSTT/パイプラインの問題)
     const { readFileSync } = await import('node:fs')
     await postPcm('/inject/mic?finalize=1', readFileSync(wav).subarray(44)).catch(() => {})
     const injected = await waitForSegment(
       (s) => s.speaker === 'me' && s.isFinal && fixturePattern.test(s.text),
       25_000
     )
-    console.log(`[V9 DEBUG] direct /inject/mic => ${injected ? 'STT OK(renderer経路の問題)' : 'STT NG(パイプライン自体の問題)'}`)
+    console.log(`[V9 DEBUG] direct /inject/mic => ${injected ? 'STT OK(ネイティブ取込経路の問題)' : 'STT NG(パイプライン自体の問題)'}`)
     console.log('[V9 DEBUG] app log tail:')
     console.log(tailDevLog())
   }
   const detail = matched
     ? `me: ${matched.text.replace(/\s+/g, ' ').trim()}`
-    : 'me final segment matching fixture not found (renderer mic path broken?)'
+    : 'me final segment matching fixture not found (native mic capture path broken?)'
   console.log(`\n=== V9 real-mic closed loop ===\nV9  ${matched ? '✅' : '❌'}  ${detail} (gain=${gain})`)
   process.exitCode = matched ? 0 : 1
 }

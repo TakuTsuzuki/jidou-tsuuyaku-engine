@@ -118,14 +118,9 @@ export class ListenPipeline {
       sttReady: false,
       translatorReady: false,
       processingMode: getProcessingMode(),
-      virtualMicCandidates: config.virtualMic.candidates,
-      // T80-①: 実測A/B用の逃がし弁(製品動作では常にundefined)
-      captureVoiceProcessing:
-        process.env.JIDO_CAPTURE_EC === '1'
-          ? true
-          : process.env.JIDO_CAPTURE_EC === '0'
-            ? false
-            : undefined
+      virtualMicCandidates: config.virtualMic.candidates
+      // 旧captureVoiceProcessing(T80-①のrenderer EC上書き)はS33-4aで撤去:
+      // JIDO_CAPTURE_ECはmainの取込セッション(config.micCapture.voiceProcessing)が直接読む
     }
     void this.refreshProviders()
   }
@@ -441,7 +436,8 @@ export class ListenPipeline {
     this.drainRemote()
   }
 
-  /** 自分の実マイクフレーム(S7-4: idleかつListen中のみme書き起こしへ) */
+  /** 自分の実マイクフレーム(S7-4: idleかつListen中のみme書き起こしへ)。
+   *  源はS33-4a以降mainのネイティブ取込セッション(旧: rendererのAUDIO_MIC_FRAME) */
   pushMyAudio(frame: ArrayBuffer): void {
     this.forceResumeStalePause(Date.now())
     // recordingはSpeak、liveはS-V(音声)+S-T(書き言葉)が所有するためme-whisperへは流さない。
@@ -1008,8 +1004,17 @@ export class ListenPipeline {
     sendToWindow(this.win(), IPC.M2R.TRANSLATION, u)
   }
 
+  /**
+   * S33-4a: listening遷移の購読口(mainのMicSessionControllerが取込区間の判定に使う)。
+   * IPC経由のstatus購読(renderer)と違い、E2EのdebugServer(/listen-start=listen.start直呼び)
+   * でも必ず発火する
+   */
+  onListeningChange?: (listening: boolean) => void
+
   private sendStatus(patch: Partial<AppStatus>): void {
+    const wasListening = this.status.listening
     this.status = { ...this.status, ...patch }
+    if (this.status.listening !== wasListening) this.onListeningChange?.(this.status.listening)
     sendToWindow(this.win(), IPC.M2R.STATUS, this.status)
   }
 
@@ -1036,14 +1041,19 @@ export class ListenPipeline {
     this.sendStatus({ realMicLabel })
   }
 
-  /** システム既定入力のデバイス名を通知(S7-7: rendererのマイク自動追従に使用) */
+  /** システム既定入力のデバイス名を通知(表示用。追従判定はmainのMicSessionController) */
   setSystemMic(systemMicLabel: string | null): void {
     this.sendStatus({ systemMicLabel })
   }
 
-  /** V9: E2E専用のマイク上書き(JIDO_E2E=1時のみindex.tsが設定する) */
-  setE2eMic(e2eMicLabel: string | null): void {
-    this.sendStatus({ e2eMicLabel })
+  /** S33-4a/S25: いま実際に取込中のマイク名(表示用。null=取込停止) */
+  setActiveMic(activeMicLabel: string | null): void {
+    this.sendStatus({ activeMicLabel })
+  }
+
+  /** S33-4a/S25: 検出済み仮想マイクのCoreAudio名(表示用。null=未検出) */
+  setVirtualMic(virtualMicLabel: string | null): void {
+    this.sendStatus({ virtualMicLabel })
   }
 
   /** S9-6拡張: 仮想マイク最終ミックスのデバッグ録音指示(JIDO_DEBUG=1時のみindex.tsが設定する) */

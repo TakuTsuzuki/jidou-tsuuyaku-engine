@@ -11,10 +11,8 @@ import type { HistoryListData, HistorySessionData } from '@shared/history'
 
 /** rendererへ公開するAPI。チャンネルはIPC定数のみ許可 */
 const api = {
-  sendMicAudio: (frame: ArrayBuffer) => ipcRenderer.send(IPC.R2M.AUDIO_MIC_FRAME, frame),
-  /** S9-6拡張: 仮想マイク最終ミックスのデバッグ録音フレーム(JIDO_DEBUG時のみmainが受理) */
-  sendDebugVmicAudio: (frame: ArrayBuffer) =>
-    ipcRenderer.send(IPC.R2M.AUDIO_DEBUG_VMIC_FRAME, frame),
+  // S33-4a: sendMicAudio/sendDebugVmicAudioは撤去(マイク取込・仮想マイク観測録音とも
+  // main所有のネイティブセッションへ移設。マイクPCMはIPC境界を渡らない)
   /** S9-6拡張v3: 仮想マイクへ注入したAI音声枝のみの実信号(worklet出力タップ)。JIDO_DEBUG時のみ */
   sendDebugTxAudio: (frame: ArrayBuffer) => ipcRenderer.send(IPC.R2M.AUDIO_DEBUG_TX_FRAME, frame),
   listenStart: (opts?: ListenOptions) => ipcRenderer.invoke(IPC.R2M.LISTEN_START, opts),
