@@ -155,7 +155,8 @@ S32-1 以後この共有が残るのは**whisper経路(ローカルモード/ク
 登録する。完全性(import元との突合)と迂回直接生成の不在は `tests/helperProcesses.test.ts` が
 機械検証するため、新しいヘルパー種別が増えても同じ強制(lane/channel/session必須+既定値なし)が
 働く。**集約は共用ではない**: lane/ch別のプロセスは別のまま、所有者だけを一元化した。
-残るは段階3(デバイス操作=`audioSetup.ts` の管轄化、S33-3)と段階4(renderer音声資産の移設)。
+段階3(デバイス操作=`audioSetup.ts` の管轄化、S33-3)も完了(2026-08-15)。
+残るは段階4(renderer音声資産の移設)。
 
 外部プロセス起動の完全な棚卸し(2026-08-11 実測。「8ファイル」は**処理レーンだけの数**だった。
 現在の正は上記宣言表=機械検証つき。本表は歴史的経緯と分類の背景として残す):
@@ -242,6 +243,8 @@ S32-1 以後この共有が残るのは**whisper経路(ローカルモード/ク
 
 **適用箇所**:
 - 計画は純関数 `src/main/audioPlan.ts`、実行系は `src/main/audioSetup.ts`
+- **実行権は `src/main/helperProcesses.ts` の単一宣言**(`acquireDeviceOps`、S33-3)。既定入力を
+  操作できるのはアプリ内で同時に1系統だけで、`audioSetup.ts` の直接importは走査テストが禁止する
 - ルート遷移は `src/main/speak/audioRoute.ts`(AudioRouteManager)。**desired-state 直列キュー**で
   exit→enter を合流させ、既定入力の固着レースを構造的に排除する
 - 仮想マイクへ流すのは **逐次=AI音声のみ**(確定タップ後。録音中は main でバッファ)/

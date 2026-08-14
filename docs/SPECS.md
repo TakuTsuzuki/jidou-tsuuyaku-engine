@@ -292,7 +292,7 @@ EpiAgent `TranslationRouter` / `StreamingResampler` の音声送信経路を忠�
 | セッション(区間ごと) | `systemTap`(Listen区間)/ `voiceAgent`(live区間)/ `embedClient`(diarize) | 区間終了で必ず停止。アイドル停止は不適用(区間が寿命)。S33-2でマネージャが追跡し、will-quitの`stopTrackedSessions()`が冪等な安全網 |
 | 単一(アプリに1つ) | `hotkeys`(PTT監視) | **T71対象外**(別系統。分離に混ぜない)。宣言表には理由つきexemptで登録 |
 | インスタンス(呼び出しごと) | `minutesFile`(`open -R`)/ swiftcリビルド・可用性probe(`appleFm`/`appleMt`/`appleTts`) | 短命。登録簿は不要だが分類には属する(`minutesFile`は理由つきexempt) |
-| **デバイス操作(第5分類)** | `audioSetup.ts`(`promisify(execFile)`×7。**CORE-3の実行系**。`spawn(`/`execFile(`のgrepに引っかからない) | ③で同じマネージャの管轄へ。**ここを外すと分離の意味が半減**。S33-2では理由つきexemptで宣言だけ済み(数え漏れの再発防止) |
+| **デバイス操作(第5分類)** | `audioSetup.ts`(`promisify(execFile)`×7。**CORE-3の実行系**。`spawn(`/`execFile(`のgrepに引っかからない) | ③=S33-3で同じマネージャの管轄へ移行済み(2026-08-15)。既定入力の切替は**実行権**`acquireDeviceOps('audio-route')`の単一アクセサ経由、読み取り/セットアップ/復元専用は非排他API(`audioDeviceStatus`/`virtualMicInUse`/`ensureAudioDrivers`/`removeLegacyAudioAggregate`/`restoreDefaultInput`) |
 
 共有を許す資源は `{ shared: true, reason: '...', guardedBy: '...' }` の宣言必須。
 現状の該当は1件: 逐次通訳STTとwhisper:8179の共用(guardedBy: `micRouting`。
@@ -309,7 +309,8 @@ EpiAgent `TranslationRouter` / `StreamingResampler` の音声送信経路を忠�
 | ID | 仕様 | 検証 |
 |---|---|---|
 | S33-1 | **境界宣言**: 到達基準は「音声PCMと音声デバイス操作がIPC境界を渡らない」。すべての外部プロセス・デバイス操作は上表の5分類のどれかに必ず属し、共有は`{shared, reason, guardedBy}`宣言必須。**新しいヘルパー・IPCチャンネルを足すときは本節の表へ行を足す**(CORE-1の表更新と同じ運用) | 文書(check:docs)。②〜④の実装がS33-2〜S33-4として本表へ行を足す |
-| S33-2 | **プロセス生成の一元化(T71段階2)**: 外部プロセスの取得は`src/main/helperProcesses.ts`の単一マネージャ経由。宣言表`HELPER_PROCESS_DECLARATIONS`が`node:child_process`のimport元**全ファイル**を上表の5分類で登録し(managed=取得APIあり / exempt=理由必須)、取得APIは所有権種別に応じ**lane/channel/sessionを必須引数**にして既定値を持たせない(S30-15/AP-16「型で相乗り不可能」の全ヘルパーへの一般化)。共有は`{shared, reason, guardedBy}`をコード上で宣言(現状はwhisper:8179の1件のみ)。**集約は共用ではない**: lane/ch別プロセスは別のまま所有者だけを一元化(CORE-1)。アイドル停止(`config.*.idleShutdownMs`)は各クライアント実装のまま。will-quitは登録簿系を`disposeAllHelperProcesses()`、セッション系を`stopTrackedSessions()`(冪等な安全網)で畳む。`audioSetup`(デバイス操作)は③までexempt宣言のみ | `helperProcesses.test.ts`(宣言表とimport元の突合=完全性 / 迂回直接生成の機械検出 / レーン別インスタンス / セッション追跡)+`appleFm.test.ts`(S30-15系5本は無改変) |
+| S33-2 | **プロセス生成の一元化(T71段階2)**: 外部プロセスの取得は`src/main/helperProcesses.ts`の単一マネージャ経由。宣言表`HELPER_PROCESS_DECLARATIONS`が`node:child_process`のimport元**全ファイル**を上表の5分類で登録し(managed=取得APIあり / exempt=理由必須)、取得APIは所有権種別に応じ**lane/channel/sessionを必須引数**にして既定値を持たせない(S30-15/AP-16「型で相乗り不可能」の全ヘルパーへの一般化)。共有は`{shared, reason, guardedBy}`をコード上で宣言(現状はwhisper:8179の1件のみ)。**集約は共用ではない**: lane/ch別プロセスは別のまま所有者だけを一元化(CORE-1)。アイドル停止(`config.*.idleShutdownMs`)は各クライアント実装のまま。will-quitは登録簿系を`disposeAllHelperProcesses()`、セッション系を`stopTrackedSessions()`(冪等な安全網)で畳む。`audioSetup`(デバイス操作)は③=S33-3で管轄へ移行済み | `helperProcesses.test.ts`(宣言表とimport元の突合=完全性 / 迂回直接生成の機械検出 / レーン別インスタンス / セッション追跡)+`appleFm.test.ts`(S30-15系5本は無改変) |
+| S33-3 | **デバイス操作の一元化(T71段階3)**: `audioSetup.ts`(CORE-3実行系)の呼び出しは`helperProcesses`の管轄。既定入力の切替(`interpreterOn/Off`)は**デバイス操作の実行権**を表す単一アクセサ`acquireDeviceOps(owner)`経由でのみ可能で、実行権は**アプリ内で同時に1系統だけ**(型=`DeviceOpsOwner` unionの唯一の要素`'audio-route'` / 実行時=保持中の二重取得はthrow、`release()`後のハンドルは失効)。**AudioRouteManager(S6-8 v4/v5)の意味論は不変**: desired-state直列キュー・5sタイムアウト・verify+再適用・ドリフト監視・S6-11起動時復帰はそのまま。実行権=「所有」、キュー=「使い方」で、キューの直列性は単一実行権に裏づけられる。復元専用の非排他安全網`restoreDefaultInput(context)`は`off`(実マイクへの復元)のみ許す(起動時S6-11=保持者誕生前 / will-quitのspeak未生成。復元最優先=CORE-3)。**will-quitの復元は`disposeAllHelperProcesses()`と独立に必ず走る**(テストで固定)。`audioSetup`の直接import(値・動的とも)は`helperProcesses`以外のsrcから禁止、`set-default-input`文字列は`audioSetup.ts`のみ(走査テスト) | `helperProcesses.test.ts`(S33-3系: 実行権の二重取得拒否 / 返上ハンドル失効 / will-quit独立性 / audioSetup直接import・`set-default-input`の機械検出)+`audioRoute.test.ts`(S6-8系は無改変) |
 
 ## F. UI
 
