@@ -330,7 +330,8 @@ export class SpeakController {
 
   // ---- マイク入力のディスパッチ ----
 
-  /** S17-3: renderer音声は逐次通訳のみ。liveはVoiceAgentが実マイクを直接取得する。 */
+  /** S17-3/S33-4a: マイク音声(mainのネイティブ取込セッション由来)は逐次通訳のみ。
+   *  liveはVoiceAgentが実マイクを直接取得する。 */
   pushAudio(frame16: ArrayBuffer, frame24: ArrayBuffer): void {
     if (this.state.phase !== 'recording') return
     this.flowMicFramesIn += 1
