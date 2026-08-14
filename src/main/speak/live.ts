@@ -32,6 +32,8 @@ export interface LiveInterpreterDeps {
   /** S17-2: audio-feedからRealtimeへ送った480サンプルチャンク数 */
   noteInputChunk(): void
   sendRealtimeAudio(buf: ArrayBuffer): boolean
+  /** S33-4b: ストリーム再生の終了(旧SPEAK_AUDIO_DONE)。連続失敗時の破棄はabort=true */
+  endStreamPlayback(abort: boolean): void
   setState(s: SpeakState): void
   onMessage?(message: string): void
   /** S9-6拡張v3: live中の内部テキスト観測(source=入力書き起こし/spoken=送出訳)。JIDO_DEBUG用 */
@@ -304,7 +306,7 @@ export class LiveInterpreter {
     this.failures += 1
     if (this.failures >= 3) {
       this.clearReconnect()
-      sendToWindow(this.deps.win(), IPC.M2R.SPEAK_AUDIO_DONE, { abort: true })
+      this.deps.endStreamPlayback(true)
       this.deps.onMessage?.(`同時通訳の再接続に3回連続で失敗しました: ${message}`)
       this.deps.setState({ phase: 'idle' })
       return

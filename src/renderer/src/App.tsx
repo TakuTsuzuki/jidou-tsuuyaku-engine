@@ -28,20 +28,12 @@ import { HeaderBar } from './components/HeaderBar'
 import { HistorySidebar } from './components/HistorySidebar'
 import { SettingsModal } from './components/SettingsModal'
 import { SetupGuideModal } from './components/SetupGuideModal'
-import { playTts, stopTts } from './audio/playback'
-import { setVirtualMicCandidates } from './audio/virtualMicPrefs'
-import {
-  endSpeakStream,
-  getWorkletAudioStats,
-  getWorkletPushedCount,
-  pushSpeakChunk,
-  setDebugTxCapture,
-  setSpeakStreamCallbacks
-} from './audio/speakStream'
+// S33-4b: 音声の再生・sink解決・流量報告はmain所有のネイティブ再生へ移設した。
+// rendererが受け取るのは表示イベント(SPEAK_AUDIO_MARKER / SPEAK_PLAYBACK_POSITION)のみ
 import {
   currentMarkerIndex,
-  playedInputBytes,
-  type SpeakMarker
+  type SpeakMarker,
+  type SpeakPlaybackPosition
 } from '@shared/playbackPosition'
 
 /**
@@ -81,33 +73,15 @@ export function App(): React.JSX.Element {
   // S26-5: 3カラムレイアウト(スプリッタ幅・折りたたみ)。設定から復元
   const [layout, setLayout] = useState<UiLayout>(DEFAULT_UI_LAYOUT)
   const prevSpeakPhase = useRef<SpeakState['phase']>('idle')
+  // S18-1: ネイティブ再生のプレイヤー世代(playback-stalled自動復旧で進む)。
+  // 世代が変わったら再生位置0リセットなので、live中は旧基準のマーカーを破棄する
+  const playbackGeneration = useRef(-1)
   const settingsRef = useRef<SafeSettings | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const layoutRef = useRef<UiLayout>(DEFAULT_UI_LAYOUT)
   const viewingRef = useRef(false)
   layoutRef.current = layout
   viewingRef.current = viewing !== null
-
-  useEffect(() => {
-    setSpeakStreamCallbacks({
-      onDrained: () => void window.cockpit?.speakPlaybackDone()
-    })
-    // S14: 再生投入カウンタをmainのFlowMonitorへ定期報告する
-    const flowTimer = setInterval(() => {
-      const stats = getWorkletAudioStats()
-      window.cockpit?.reportAudioFlow(
-        getWorkletPushedCount(),
-        stats.underruns,
-        stats.rebuffers,
-        stats.pushPeak,
-        stats.routed
-      )
-    }, 2000)
-    return () => {
-      clearInterval(flowTimer)
-      setSpeakStreamCallbacks({})
-    }
-  }, [])
 
   useEffect(() => {
     const offs = [
@@ -140,11 +114,7 @@ export function App(): React.JSX.Element {
         )
       }),
       window.cockpit?.on(IPC.M2R.LIVE_MINUTES, (l) => setLiveMinutes(l as LiveMinutes)),
-      window.cockpit?.on(IPC.M2R.STATUS, (s) => {
-        setStatus(s as AppStatus)
-        // 仮想マイク候補はmainのconfigが単一ソース(S6系)。sink解決/マイク除外へ反映
-        setVirtualMicCandidates((s as AppStatus).virtualMicCandidates)
-      }),
+      window.cockpit?.on(IPC.M2R.STATUS, (s) => setStatus(s as AppStatus)),
       window.cockpit?.on(IPC.M2R.SPEAK_STATE, (s) => {
         const st = s as SpeakState
         setSpeakState(st)
@@ -169,26 +139,18 @@ export function App(): React.JSX.Element {
           return prevSpeakPhase.current === 'live' ? next.slice(-100) : next
         })
       }),
-      window.cockpit?.on(IPC.M2R.TTS_AUDIO, (wav) => {
-        void playTts(wav as ArrayBuffer, () => void window.cockpit?.speakPlaybackDone()).then(
-          ({ routedToMeeting }) => setVirtualMicMissing(!routedToMeeting)
-        )
-      }),
-      // S8-4: リアルタイム通訳音声のストリーム再生(仮想マイクへ)。
-      // 破棄チャンク(accepted:false)を経路NG扱いすると「⚠︎相手に未送出」が誤表示される
-      window.cockpit?.on(IPC.M2R.SPEAK_AUDIO_CHUNK, (pcm) => {
-        void pushSpeakChunk(pcm as ArrayBuffer).then(({ accepted, routedToMeeting }) => {
-          if (accepted) setVirtualMicMissing(!routedToMeeting)
-        })
-      }),
-      window.cockpit?.on(IPC.M2R.SPEAK_AUDIO_DONE, (d) => {
-        endSpeakStream(!!(d as { abort?: boolean } | undefined)?.abort)
-        // S18-1: live中のDONE(playback-stalled自動復旧)はプレイヤー作り直し=再生位置0リセット。
-        // mainも送出バイト基準を0へ揃えるので、旧基準のマーカーは破棄して整合させる
-        if (prevSpeakPhase.current === 'live') {
-          setSpeakMarkers([])
-          setPlayedBytes(0)
+      // S33-4b: 再生はmain所有のネイティブヘルパー。rendererは再生位置イベントを表示に使うだけ
+      window.cockpit?.on(IPC.M2R.SPEAK_PLAYBACK_POSITION, (p) => {
+        const position = p as SpeakPlaybackPosition
+        // 経路不成立(仮想マイク不在等)は⚠「相手に未送出」表示(S8-4のrouted判定の後継)
+        setVirtualMicMissing(!position.routed)
+        if (playbackGeneration.current !== position.generation) {
+          playbackGeneration.current = position.generation
+          // S18-1: live中の世代交代(playback-stalled自動復旧)は再生位置0リセット。
+          // mainも送出バイト基準を0へ揃えるので、旧基準のマーカーは破棄して整合させる
+          if (prevSpeakPhase.current === 'live') setSpeakMarkers([])
         }
+        setPlayedBytes(position.playedBytes)
       })
     ]
     // S7-15: 購読確立「後」に現在状態をpullで同期する。pushだけだと、購読前に
@@ -197,38 +159,24 @@ export function App(): React.JSX.Element {
     return () => offs.forEach((off) => off?.())
   }, [])
 
-  // S15-1/S18-1: 逐次・同時通訳中はworkletの再生位置を250ms周期で追跡する。
+  // S15-1/S18-1(S33-4b): 再生位置はmainのネイティブ再生が押してくる(SPEAK_PLAYBACK_POSITION)。
+  // ここでは位置とマーカーから「いま再生中の文」を導出するだけ(旧workletポーリングは撤去)
   useEffect(() => {
     if (speakState.phase !== 'speaking' && speakState.phase !== 'live') {
       setPlayingMarkerIndex(-1)
       setPlayedBytes(0)
       return
     }
-
-    if (speakState.phase === 'speaking' && speakMarkers.length === 0) {
+    if (speakState.phase === 'live' || speakMarkers.length === 0) {
       setPlayingMarkerIndex(-1)
       return
     }
+    setPlayingMarkerIndex(currentMarkerIndex(speakMarkers, playedBytes))
+  }, [speakState.phase, speakMarkers, playedBytes])
 
-    const updatePosition = (): void => {
-      const stats = getWorkletAudioStats()
-      const bytes = playedInputBytes(stats.playedSamples, stats.outputRate)
-      if (speakState.phase === 'live') {
-        setPlayedBytes(bytes)
-        setPlayingMarkerIndex(-1)
-      } else {
-        setPlayingMarkerIndex(currentMarkerIndex(speakMarkers, bytes))
-      }
-    }
-    updatePosition()
-    const timer = setInterval(updatePosition, 250)
-    return () => clearInterval(timer)
-  }, [speakState.phase, speakMarkers])
-
-  // S33-4a: マイク取込・デバイス列挙はmainのネイティブセッションが所有する。
+  // S33-4a/4b: マイク取込・再生・sink解決・デバイス列挙はすべてmainが所有する。
   // rendererは表示用の現在値(status.activeMicLabel / systemMicLabel / virtualMicLabel)を
-  // 受け取るだけで、getUserMedia/enumerateDevicesによる取込・解決は行わない
-  // (再生sink解決=playback/speakStreamは段階4bまで従来どおり)
+  // 受け取るだけで、getUserMedia/enumerateDevices/AudioContextによる音声処理は行わない
 
   // S26: 履歴一覧の更新(起動時・停止後・スレッド初期化後・フォルダ/削除等の操作後)
   const refreshHistory = useCallback(() => {
@@ -278,21 +226,9 @@ export function App(): React.JSX.Element {
     })
   }, [])
 
-  // S33-4a: マイク取込(S7系: ダッキング/既定入力追従/死亡フェイルオーバー)は
-  // mainのMicSessionControllerへ移設した。rendererに残る音声資産は再生系
-  // (playback/speakStream=段階4b対象)のみで、取込のgetUserMedia/enumerateDevicesは無い。
+  // S33-4a/4b: マイク取込(S7系)も再生(barge-in停止・デバッグ録音タップ含む)も
+  // mainへ移設済み。rendererに音声資産は残っていない
   const listening = !!status?.listening
-
-  // 逐次通訳のidle復帰でローカルTTS再生を確実に止める(旧マイク管理エフェクトから分離)
-  useEffect(() => {
-    if (speakState.phase === 'idle') stopTts()
-  }, [speakState.phase])
-
-  // S9-6拡張v3: JIDO_DEBUG時のみ、再生worklet出力タップ(dbg-tx-ai)を有効化する。
-  // 仮想マイク最終ミックス(dbg-vmic)の録音はS33-4aでmainのネイティブ取込へ移設済み
-  useEffect(() => {
-    setDebugTxCapture(!!status?.debugAudioCapture)
-  }, [status?.debugAudioCapture])
 
   // R19(v4)/S8-7撤廃: 同時通訳の送出は**AI訳のみ**(EpiAgent準拠)。
   // 原声ミックス(boost+compressor+GainNode→仮想マイク)はクリップ・混濁の根源として全廃した

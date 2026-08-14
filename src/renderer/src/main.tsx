@@ -7,11 +7,11 @@ import './style.css'
 /**
  * S31-5: **最上位のエラー境界**。
  *
- * App本体(状態・IPC購読)で例外が出るとReactがツリー全体をunmountし、
- * `TTS_AUDIO`の購読ごと消える。mainは送信に成功し続ける(ttsAudioBytesは増える)ため、
- * **UIは黙って死に、AI音声だけが相手に届かなくなる**という最悪の壊れ方をする(実地2026-08-11:
- * 版ズレで `unknown channel: history:changed` が投げられ、逐次通訳が無音になった)。
- * 境界を最上位に置き、壊れても「見えて・再読み込みできる」状態にする。
+ * App本体(状態・IPC購読)で例外が出るとReactがツリー全体をunmountし、購読ごと消える。
+ * 旧来はここに`TTS_AUDIO`(音声再生)の購読も含まれ「UIが黙って死ぬと通訳が無音になる」
+ * 最悪の壊れ方をした(実地2026-08-11: 版ズレで`unknown channel`→逐次通訳無音)。
+ * S33-4bで音声経路はmain所有になり**UIクラッシュは表示だけの問題**になったが、
+ * 「壊れても見えて・再読み込みできる」ための境界は表示専用として残す。
  */
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

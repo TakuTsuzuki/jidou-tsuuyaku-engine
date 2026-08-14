@@ -82,8 +82,8 @@ export function resample16to24(input: Int16Array): Int16Array {
 
 /**
  * 入出力の時間長を保つ線形補間リサンプル(Float32)。
- * rendererのAudioWorklet(public/worklets/pcm-stream-player.js)は同一アルゴリズムを
- * 自前実装している(workletはバンドル外でimport不可)。変更時は両方を同期すること
+ * (旧pcm-stream-player workletの自前実装はS33-4bのネイティブ再生移設で撤去済み。
+ * 再生系のリサンプルはaudio-play側=AVAudioEngineのコンバータが担う)
  */
 export function resampleLinear(
   input: Float32Array,

@@ -1,15 +1,13 @@
-import { useEffect, useState } from 'react'
-import type { AppStatus, SetupSummary } from '@shared/types'
+import { useState } from 'react'
+import type { AppStatus, LoopbackResult, SetupSummary } from '@shared/types'
 import { LLM_TIER_LABEL, llmTier } from '@shared/llmTier'
-import { hasVirtualMic } from '../audio/playback'
-import { testVirtualMicLoopback, type LoopbackResult } from '../audio/diagnostics'
 
 /**
  * セットアップ状態と自動実行(S6)。ユーザーの手作業は
  * 「インストール」ボタン+macOS管理者パスワード1回のみ。
  * S6-7: AI音声経路の自己診断(Meetのマイク固定の切り分け)もここから実行する。
- * S33-4a: マイク取込はmain所有になったため、本モーダルはデバイス一覧を受け取らない
- * (仮想マイクの存在確認=hasVirtualMicは再生系の列挙で、段階4bの移設対象)。
+ * S33-4b: 仮想マイクの存在確認・ループバック診断ともmain所有
+ * (status.virtualMicLabel / SETUP_DIAG=runAudioSelfTest)。rendererはデバイスを列挙しない。
  */
 export function SetupGuideModal({
   status,
@@ -18,16 +16,12 @@ export function SetupGuideModal({
   status: AppStatus | null
   onClose: () => void
 }): React.JSX.Element {
-  const [vmic, setVmic] = useState<boolean | null>(null)
   const [running, setRunning] = useState(false)
   const [result, setResult] = useState<SetupSummary | null>(null)
   const [diag, setDiag] = useState<LoopbackResult | 'running' | null>(null)
 
-  useEffect(() => {
-    void hasVirtualMic().then(setVmic)
-  }, [result])
-
-  const vmicOk = result?.vmic ?? vmic
+  // 仮想マイクの現在値はmainが公開する(セットアップ実行後はその結果が最新)
+  const vmicOk = result?.vmic ?? (status ? status.virtualMicLabel != null : null)
   const check = (ok: boolean | null): string => (ok === null ? '…' : ok ? '✅' : '❌')
 
   const runSetup = async (): Promise<void> => {
@@ -43,7 +37,7 @@ export function SetupGuideModal({
   const runDiag = async (): Promise<void> => {
     setDiag('running')
     try {
-      setDiag(await testVirtualMicLoopback())
+      setDiag((await window.cockpit?.runAudioSelfTest()) ?? 'no-signal')
     } catch {
       setDiag('no-signal')
     }

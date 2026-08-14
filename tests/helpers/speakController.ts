@@ -4,7 +4,9 @@ import type { ContextStore } from '../../src/main/pipeline/context/ContextStore'
 import { acquireDeviceOps } from '../../src/main/helperProcesses'
 import { SpeakController } from '../../src/main/speak'
 import { AudioRouteManager } from '../../src/main/speak/audioRoute'
+import { SpeakPlayback, type SpeakPlayerHandlers } from '../../src/main/speak/playback'
 import type { SpeakTranscriptDraft } from '../../src/main/speak/transcriptAgent'
+import type { SpeakPlaybackPosition } from '../../src/shared/playbackPosition'
 import { fakeContextStore } from './fakeContextStore'
 
 /**
@@ -16,12 +18,33 @@ import { fakeContextStore } from './fakeContextStore'
  */
 const deviceOps = acquireDeviceOps('audio-route')
 
+/** S33-4b: ネイティブ再生プレイヤーのフェイク(audio-playプロセスは起動しない) */
+export interface FakePlaybackPlayer {
+  session: 'speak-tts' | 'speak-stream'
+  inputRate: number
+  handlers: SpeakPlayerHandlers
+  device: string | null
+  written: Buffer[]
+  ended: boolean
+  aborted: boolean
+  running: boolean
+  start(device: string): void
+  write(frame: ArrayBuffer | Buffer): boolean
+  end(): void
+  abort(): void
+  isRunning(): boolean
+}
+
 export interface SpeakControllerHarness {
   controller: SpeakController
   onMessage: Mock
   /** win.webContents.send のスパイ(IPCチャンネル・payloadの検証用) */
   send: Mock
   onTranscript: Mock<(draft: SpeakTranscriptDraft) => void>
+  /** S33-4b: 生成されたネイティブ再生プレイヤー(音声送出の検証用) */
+  playbackPlayers: FakePlaybackPlayer[]
+  /** S33-4b: rendererへ送られる再生位置イベント(SPEAK_PLAYBACK_POSITION) */
+  playbackPositions: SpeakPlaybackPosition[]
 }
 
 const live: SpeakController[] = []
@@ -29,6 +52,8 @@ const live: SpeakController[] = []
 /**
  * SpeakControllerの生成ボイラープレート(旧5箇所コピペ)の一本化。
  * afterEachで cleanupSpeakControllers() を呼びタイマー等を確実に破棄する。
+ * S33-4b: ネイティブ再生は実SpeakPlayback+フェイクプレイヤーで注入する
+ * (排水完了→idle・barge-in停止の意味論を実装ごと検証するため)
  */
 export function makeSpeakController(
   opts: { store?: ContextStore; win?: boolean } = {}
@@ -38,7 +63,58 @@ export function makeSpeakController(
   const send = vi.fn()
   const win =
     opts.win === false ? null : ({ webContents: { send } } as unknown as BrowserWindow)
-  const controller = new SpeakController(
+  const playbackPlayers: FakePlaybackPlayer[] = []
+  const playbackPositions: SpeakPlaybackPosition[] = []
+  let controller: SpeakController
+  const playback = new SpeakPlayback({
+    createPlayer: (session, options, handlers) => {
+      const player: FakePlaybackPlayer = {
+        session,
+        inputRate: options.inputRate,
+        handlers,
+        device: null,
+        written: [],
+        ended: false,
+        aborted: false,
+        running: false,
+        start(device: string) {
+          this.device = device
+          this.running = true
+        },
+        write(frame: ArrayBuffer | Buffer) {
+          if (!this.running || this.ended) return false
+          this.written.push(Buffer.isBuffer(frame) ? Buffer.from(frame) : Buffer.from(frame))
+          return true
+        },
+        end() {
+          this.ended = true
+        },
+        abort() {
+          this.aborted = true
+          this.running = false
+        },
+        isRunning() {
+          return this.running
+        }
+      }
+      playbackPlayers.push(player)
+      return player
+    },
+    deviceStatus: async () => ({
+      devices: [
+        { name: 'Built-in Mic', inputs: 1, outputs: 0 },
+        { name: 'NinjaMic 16ch', inputs: 16, outputs: 16 }
+      ],
+      defaultInput: 'mic'
+    }),
+    virtualMicCandidates: ['NinjaMic 16ch', 'BlackHole 16ch'],
+    onPosition: (position) => playbackPositions.push(position),
+    // 本体(speak.ts既定生成)と同じ配線: 排水完了がspeaking→idleを駆動する(R10)
+    onStreamDrained: () => controller.onPlaybackDone(),
+    onTtsDone: () => controller.onPlaybackDone(),
+    onMessage: (message) => onMessage(message)
+  })
+  controller = new SpeakController(
     () => win,
     () => ({ myLang: 'ja', meetingLang: 'en' }),
     opts.store ?? fakeContextStore(),
@@ -47,10 +123,11 @@ export function makeSpeakController(
     onMessage,
     undefined,
     onTranscript,
-    new AudioRouteManager(deviceOps)
+    new AudioRouteManager(deviceOps),
+    playback
   )
   live.push(controller)
-  return { controller, onMessage, send, onTranscript }
+  return { controller, onMessage, send, onTranscript, playbackPlayers, playbackPositions }
 }
 
 export function cleanupSpeakControllers(): void {

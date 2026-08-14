@@ -13,9 +13,9 @@
  * 「アプリは片方へ出す/診断と会議アプリはもう片方を見る」食い違いが起きると、
  * AI音声が届かないのに原因が見えない(実測: 相手が聞く音の録音が25分間RMS=0)。
  * 再発防止は「候補を1つに減らすこと」ではなく **全消費者が同じ `resolveVirtualMicName` を
- * 同じ順序で通ること**なので、NinjaMic を必ず先頭に置く。main/renderer/診断は
- * `AppStatus.virtualMicCandidates` 経由でこの1つのリストを共有する。
- * 明示指定は JIDO_VIRTUAL_MIC で上書きできる
+ * 同じ順序で通ること**なので、NinjaMic を必ず先頭に置く。S33-4bで再生・sink解決・診断は
+ * すべてmainへ一元化され、消費者は `config.virtualMic.candidates`(JIDO_VIRTUAL_MIC
+ * 上書き込み)だけを参照する(旧: AppStatus.virtualMicCandidatesでrendererへも伝搬していた)
  */
 export const VIRTUAL_MIC_CANDIDATES = ['NinjaMic 16ch', 'BlackHole 16ch'] as const
 

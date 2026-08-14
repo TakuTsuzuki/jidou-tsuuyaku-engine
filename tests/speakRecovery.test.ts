@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { IPC } from '@shared/ipc'
 import { pcm16ToWav } from '@shared/wav'
 import { config } from '../src/main/config'
 
@@ -51,14 +50,49 @@ describe('S8-5/R10: TTS結果が空でもspeakingに固着しない', () => {
     expect(controller.phaseNow()).toBe('idle')
   })
 
-  it('通常のWAVはspeakingでrendererへ送出する(回帰ガード)', async () => {
-    resetTtsMock(Buffer.from('fake-wav-bytes'))
-    const { controller, send } = makeSpeakController()
+  it('S33-4b: 通常のWAVはspeakingでネイティブ再生(speak-tts)へ送出し、排水完了でidleへ戻す', async () => {
+    resetTtsMock(Buffer.from(pcm16ToWav(new Int16Array(16_000), 16_000)))
+    const { controller, playbackPlayers } = makeSpeakController()
 
     await controller.commitText('こんにちは')
 
     expect(controller.phaseNow()).toBe('speaking')
-    expect(send).toHaveBeenCalledWith(IPC.M2R.TTS_AUDIO, expect.any(ArrayBuffer))
+    // playTtsのsink解決(deviceStatus)は非同期
+    await vi.waitFor(() => expect(playbackPlayers).toHaveLength(1))
+    const tts = playbackPlayers[0]
+    expect(tts.session).toBe('speak-tts')
+    expect(tts.device).toBe('NinjaMic 16ch')
+    expect(tts.inputRate).toBe(16_000)
+    expect(tts.written.length).toBeGreaterThan(0)
+    expect(tts.ended).toBe(true)
+    expect(controller.phaseNow()).toBe('speaking')
+
+    // 排水完了→idle(R10: mainがネイティブ再生の完了を直接検知して駆動する)
+    tts.handlers.onDrained({ playedFrames: 16_000 })
+    expect(controller.phaseNow()).toBe('idle')
+  })
+
+  it('S33-4b barge-in: speaking中のcancelはTTSのネイティブ再生を即時停止する', async () => {
+    resetTtsMock(Buffer.from(pcm16ToWav(new Int16Array(16_000), 16_000)))
+    const { controller, playbackPlayers } = makeSpeakController()
+
+    await controller.commitText('こんにちは')
+    await vi.waitFor(() => expect(playbackPlayers).toHaveLength(1))
+
+    controller.cancel()
+    expect(playbackPlayers[0].aborted).toBe(true)
+    expect(controller.phaseNow()).toBe('idle')
+  })
+
+  it('S33-4b フェイルクローズ: 解析不能なWAVはヘルパーへ流さず即idleへ復帰する(R10)', async () => {
+    resetTtsMock(Buffer.from('fake-wav-bytes')) // WAVヘッダなし
+    const { controller, playbackPlayers, onMessage } = makeSpeakController()
+
+    await controller.commitText('こんにちは')
+    await vi.waitFor(() => expect(controller.phaseNow()).toBe('idle'))
+
+    expect(playbackPlayers).toHaveLength(0)
+    expect(onMessage).toHaveBeenCalledWith(expect.stringContaining('再生できません'))
   })
 
   it('S19-2: 一括WAVの送出時刻から再生尺までをAI送出区間に記録する', async () => {

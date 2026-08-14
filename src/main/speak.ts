@@ -1,13 +1,20 @@
 import { app, type BrowserWindow } from 'electron'
 // S33-3: デバイス操作はhelperProcessesの管轄(切替=実行権acquireDeviceOps / 読み取り=非排他API)
-import { acquireDeviceOps, audioDeviceStatus, virtualMicInUse } from './helperProcesses'
+// S33-4b: 再生ヘルパー(audio-play)の取得も同マネージャ(createPcmPlayer)
+import {
+  acquireDeviceOps,
+  audioDeviceStatus,
+  createPcmPlayer,
+  virtualMicInUse
+} from './helperProcesses'
 import { AudioRouteManager } from './speak/audioRoute'
 import { ConsecutiveInterpreter } from './speak/consecutive'
 import { LiveInterpreter } from './speak/live'
+import { SpeakPlayback } from './speak/playback'
 import { profilePromptSection } from './pipeline/profile/inject'
 import { loadProfile } from './pipeline/profile/store'
 import { IPC } from '@shared/ipc'
-import { isWindowUsable, sendToWindow } from './ipcSend'
+import { sendToWindow } from './ipcSend'
 import type { Lang, ListenOptions, SpeakState } from '@shared/types'
 import { config } from './config'
 import type { RealtimeTranslateSession } from './pipeline/translate/realtimeSpeech'
@@ -81,18 +88,13 @@ export class SpeakController {
    * セマンティクス(どこでインクリメントするか)は speakRecovery S8-13 の前提のため変更しない。
    */
   private liveStartGeneration = 0
-  // S14: 音声流量の自己監視(mic→gate→RT→renderer→worklet)
+  // S14: 音声流量の自己監視(mic→gate→RT→ネイティブ再生)。再生側カウンタは
+  // SpeakPlayback.counters()(受領chunksOut/排水playedFrames/underrun等)が持つ
   private flowMonitor = new FlowMonitor()
   private flowTimer: ReturnType<typeof setInterval> | null = null
   private flowMicFramesIn = 0
   private flowVoicedFramesIn = 0
   private flowGateFramesOut = 0
-  private flowRendererChunksOut = 0
-  private flowWorkletPushed = 0
-  private flowUnderruns = 0
-  private flowRebuffers = 0
-  private flowPushPeak = 0
-  private flowRouted: boolean | null = null
   /** S9-5: Realtimeから受信した翻訳音声の累計バイト数。 */
   public rtAudioBytes = 0
   /**
@@ -101,11 +103,11 @@ export class SpeakController {
    * 「AI音声を相手へ送ったか」の検証(V3)はこの2つの合計で判定する
    */
   public ttsAudioBytes = 0
-  /** S19-2: rendererへ実際に送出したAI音声の壁時計区間 */
+  /** S19-2: ネイティブ再生へ実際に送出したAI音声の壁時計区間 */
   private aiOutput: AiOutInterval[] = []
-  /** S31-5: 直近にTTS音声を送出した時刻(rendererの再生応答が返るかの判定に使う) */
+  /** S31-5改(S33-4b): 直近にTTS音声を再生投入した時刻(再生完了が返るかの判定に使う) */
   private ttsSentAt = 0
-  /** S31-5: rendererから最後に再生完了が返った時刻 */
+  /** S31-5改(S33-4b): ネイティブ再生から最後に完了(排水)が返った時刻 */
   private playbackAckAt = 0
 
   /** 逐次通訳レーン(録音→翻訳→発話。realtime/localの2経路) */
@@ -132,9 +134,26 @@ export class SpeakController {
      * 実行権(アプリ内で同時に1系統だけ)を取得して生成するため、2つ目の
      * SpeakControllerを実行権つきで作ろうとすると実行時に落ちる(意図どおり)
      */
-    route?: AudioRouteManager
+    route?: AudioRouteManager,
+    /** S33-4b: ネイティブ再生の注入口(テスト用)。省略時=audio-playヘルパーで生成 */
+    playback?: SpeakPlayback
   ) {
     this.route = route ?? new AudioRouteManager(acquireDeviceOps('audio-route'))
+    this.playback =
+      playback ??
+      new SpeakPlayback({
+        createPlayer: (session, options, handlers) =>
+          createPcmPlayer(session, { ...options, ...handlers }),
+        deviceStatus: audioDeviceStatus,
+        virtualMicCandidates: config.virtualMic.candidates,
+        // S15-2/S18-1: 再生位置はmain駆動の表示イベントとしてrendererへ流す
+        onPosition: (position) =>
+          sendToWindow(this.win(), IPC.M2R.SPEAK_PLAYBACK_POSITION, position),
+        // R10: speaking→idleはmainがネイティブ再生の排水完了を直接検知して駆動する
+        onStreamDrained: () => this.onPlaybackDone(),
+        onTtsDone: () => this.onPlaybackDone(),
+        onMessage: (message) => this.onMessage?.(message)
+      })
     this.consecutive = new ConsecutiveInterpreter({
       win: () => this.win(),
       getLangs: () => this.getLangs(),
@@ -161,6 +180,7 @@ export class SpeakController {
       startSuperseded: (generation) => this.recordingStartSuperseded(generation),
       enterRoute: () => this.enterInterpreterRoute(),
       exitRoute: () => this.exitInterpreterRoute(),
+      endStreamPlayback: (abort) => this.playback.endStream(abort),
       armVirtualMicHealthCheck: () => this.armVirtualMicHealthCheck(),
       armSpeakingWatchdog: (ttsDurationMs) => this.armPhaseWatchdog('speaking', ttsDurationMs),
       cancel: () => this.cancel(),
@@ -189,6 +209,7 @@ export class SpeakController {
         this.flowGateFramesOut += 1
       },
       sendRealtimeAudio: (buf) => this.sendRealtimeAudio(buf),
+      endStreamPlayback: (abort) => this.playback.endStream(abort),
       setState: (s) => this.setState(s),
       onMessage: (message) => this.onMessage?.(message),
       onDebugText: (kind, text) => this.onDebugText?.(kind, text),
@@ -292,6 +313,9 @@ export class SpeakController {
 
   /** S6-8(v4): 仮想マイクルートはトランザクションマネージャ経由(exit→enterは合流、レース根治) */
   private readonly route: AudioRouteManager
+
+  /** S33-4b: AI音声のネイティブ再生とsink解決の所有者(音声PCMはIPC境界を渡らない) */
+  private readonly playback: SpeakPlayback
 
   /** アプリ終了時: 保持中でも必ず既定入力を復元する(index.tsのwill-quitから) */
   releaseAudioRoute(): Promise<void> {
@@ -449,7 +473,7 @@ export class SpeakController {
     }
   }
 
-  /** S8-10: liveの入力を止め、rendererの残音は再生しきって終了する。 */
+  /** S8-10: liveの入力を止め、ネイティブ再生の残音は再生しきって終了する。 */
   stopLive(): void {
     this.liveStartGeneration += 1
     if (this.phaseNow() !== 'live') return
@@ -457,7 +481,7 @@ export class SpeakController {
     this.live.resetFailures()
     this.rt = null
     this.live.closeSession()
-    sendToWindow(this.win(), IPC.M2R.SPEAK_AUDIO_DONE, { abort: false })
+    this.playback.endStream(false)
     this.setState({ phase: 'idle' })
     this.onMessage?.('同時通訳OFF: 生声のみに戻しました')
   }
@@ -489,9 +513,12 @@ export class SpeakController {
     return this.consecutive.commitText(text)
   }
 
-  /** rendererの再生終了通知 */
+  /**
+   * ネイティブ再生の完了通知(S33-4b: mainが排水完了を直接検知する。
+   * 旧rendererのSPEAK_PLAYBACK_DONE/workletドレイン通知の後継=R10のspeaking→idle駆動源)
+   */
   onPlaybackDone(): void {
-    // S31-5: rendererが実際に再生したことの唯一の証拠
+    // S31-5改: ネイティブ再生が実際に完了したことの証拠
     this.playbackAckAt = Date.now()
     if (this.state.phase === 'speaking') this.setState({ phase: 'idle' })
   }
@@ -505,15 +532,15 @@ export class SpeakController {
     if (wasLive) {
       this.rt = null
       this.live.closeSession()
-      sendToWindow(this.win(), IPC.M2R.SPEAK_AUDIO_DONE, { abort: true })
     } else {
       const rt = this.rt
       if (rt) {
         this.rt = null
         rt.close()
-        sendToWindow(this.win(), IPC.M2R.SPEAK_AUDIO_DONE, { abort: true })
       }
     }
+    // barge-in: TTS・ストリームとも即時停止(旧: DONE{abort:true}+renderer stopTts)
+    this.playback.abortAll()
     this.consecutive.closeStt()
     this.consecutive.releaseFinalWaiter()
     this.setState({ phase: 'idle' })
@@ -557,26 +584,27 @@ export class SpeakController {
     return this.phaseNow() === 'live' ? this.live.textsNow() : this.consecutive.textsNow()
   }
 
+  /** S33-4b: realtime/live翻訳音声(24k PCM16)をネイティブ再生へ投入する。 */
   private sendRealtimeAudio(buf: ArrayBuffer): boolean {
-    const win = this.win()
-    if (!isWindowUsable(win)) return false
     const now = Date.now()
     this.onDebugAudioOut?.(buf)
-    if (!sendToWindow(win, IPC.M2R.SPEAK_AUDIO_CHUNK, buf)) return false
+    const { accepted } = this.playback.pushStreamChunk(buf)
+    if (!accepted) return false
     this.recordAiOutput(now, now)
-    this.flowRendererChunksOut += 1
     return true
   }
 
   /** S19-2: 一括WAVは送出時刻から再生尺までを1区間として記録する。 */
   private sendTtsAudio(buf: ArrayBuffer, durationMs?: number): boolean {
-    const win = this.win()
-    if (!isWindowUsable(win)) return false
     const now = Date.now()
-    if (!sendToWindow(win, IPC.M2R.TTS_AUDIO, buf)) return false
     this.ttsSentAt = now
     this.ttsAudioBytes += buf.byteLength
     this.recordAiOutput(now, now + (durationMs ?? 0))
+    // 完了(排水/フェイルクローズ即時完了)はonTtsDone→onPlaybackDoneで届く(R10)
+    void this.playback.playTts(Buffer.from(buf)).catch((err: unknown) => {
+      this.onMessage?.(`AI音声の再生開始に失敗: ${(err as Error).message}`)
+      this.onPlaybackDone()
+    })
     return true
   }
 
@@ -606,43 +634,29 @@ export class SpeakController {
 
   // ---- S14: 流量監視 ----
 
-  /** S14: rendererからのworklet投入カウンタ報告(累計値+投入ピーク+仮想マイク経路状態) */
-  reportWorkletPushed(
-    workletPushed: number,
-    underruns = 0,
-    rebuffers = 0,
-    pushPeak = 0,
-    routed: boolean | null = null
-  ): void {
-    if (Number.isFinite(workletPushed)) this.flowWorkletPushed = workletPushed
-    if (Number.isFinite(underruns)) this.flowUnderruns = underruns
-    if (Number.isFinite(rebuffers)) this.flowRebuffers = rebuffers
-    if (Number.isFinite(pushPeak) && pushPeak > this.flowPushPeak) this.flowPushPeak = pushPeak
-    this.flowRouted = routed
-  }
-
-  /** S9-5/S14-3: E2EデバッグAPI用のホップ別カウンタ */
+  /** S9-5/S14-3: E2EデバッグAPI用のホップ別カウンタ(再生側はネイティブ再生の観測値) */
   flowCounters(): {
     micFramesIn: number
     gateFramesOut: number
     rtAudioBytes: number
-    rendererChunksOut: number
-    workletPushed: number
+    playerChunksOut: number
+    playedFrames: number
     underruns: number
     rebuffers: number
     pushPeak: number
     routed: boolean | null
   } {
+    const playbackCounters = this.playback.counters()
     return {
       micFramesIn: this.flowMicFramesIn,
       gateFramesOut: this.flowGateFramesOut,
       rtAudioBytes: this.rtAudioBytes,
-      rendererChunksOut: this.flowRendererChunksOut,
-      workletPushed: this.flowWorkletPushed,
-      underruns: this.flowUnderruns,
-      rebuffers: this.flowRebuffers,
-      pushPeak: this.flowPushPeak,
-      routed: this.flowRouted
+      playerChunksOut: playbackCounters.chunksOut,
+      playedFrames: playbackCounters.playedFrames,
+      underruns: playbackCounters.underruns,
+      rebuffers: playbackCounters.rebuffers,
+      pushPeak: playbackCounters.pushPeak,
+      routed: playbackCounters.routed
     }
   }
 
@@ -659,8 +673,7 @@ export class SpeakController {
         voicedFramesIn: this.flowVoicedFramesIn,
         gateFramesOut: this.flowGateFramesOut,
         rtAudioBytesIn: this.rtAudioBytes,
-        rendererChunksOut: this.flowRendererChunksOut,
-        workletPushed: this.flowWorkletPushed
+        playerChunksOut: this.playback.counters().chunksOut
       })
       for (const issue of issues) this.handleFlowIssue(issue, phase)
     }, 2_000)
@@ -688,7 +701,9 @@ export class SpeakController {
         // S8-9: 逐次通訳のrecording中は意図したバッファリングなので対象外
         if (phase !== 'live') return
         this.onMessage?.('⚠ 再生経路が詰まっています(自動復旧を試みます)')
-        sendToWindow(this.win(), IPC.M2R.SPEAK_AUDIO_DONE, { abort: true })
+        // ネイティブプレイヤーを即時停止(次chunkで再spawn=世代交代。rendererは
+        // SPEAK_PLAYBACK_POSITIONのgeneration変化で保持マーカーを破棄する)
+        this.playback.endStream(true)
         // S18-1: プレイヤー作り直しで再生位置が0へ戻るため、カラオケの送出バイト基準も揃える
         this.live.resetPlaybackProgress()
         break
@@ -785,16 +800,15 @@ export class SpeakController {
     rt?.close()
     this.consecutive.closeStt()
     this.consecutive.releaseFinalWaiter()
-    sendToWindow(this.win(), IPC.M2R.SPEAK_AUDIO_DONE, { abort: true })
+    this.playback.abortAll()
     const stalledPhase = this.state.phase
     this.setState({ phase: 'idle' })
-    // S31-5: speakingで固まるのは「送ったのにrendererが再生しなかった」が典型。
-    // 画面が壊れて購読ごと消えても mainの送信は成功し続けるため、
-    // 一般的なタイムアウト文言だと**無音の原因がユーザーに一生わからない**
+    // S31-5改(S33-4b): 旧「rendererが再生しなかった」事故クラスは再生のmain移設で消滅した。
+    // 残る同型はネイティブ再生の完了未達(ヘルパーの停滞・デバイス異常)なので原因を明示する
     const playbackNeverAcked = stalledPhase === 'speaking' && this.playbackAckAt < this.ttsSentAt
     this.onMessage?.(
       playbackNeverAcked
-        ? 'AI音声を送出しましたが画面側で再生されませんでした(相手に届いていません)。画面を再読み込み(⌘R)してください'
+        ? 'AI音声を送出しましたが再生完了を検知できませんでした(ネイティブ再生の停滞。相手に届いていない可能性があります)'
         : '通訳モードを自動復帰しました(タイムアウト)'
     )
   }

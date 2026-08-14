@@ -196,6 +196,29 @@ describe('S33-4b SpeakPlayback: ストリームレーン(realtime/live)', () => 
     expect(h.onStreamDrained).toHaveBeenCalledOnce()
   })
 
+  it('sink解決中のgraceful end: 確立後に保留chunkを流しきってから終端する(高速確定の取りこぼし防止)', async () => {
+    const h = makeHarness()
+    h.playback.pushStreamChunk(chunk(123))
+    h.playback.endStream(false) // deviceStatus解決前(旧rendererのiniting.then(finish)相当)
+    expect(h.onStreamDrained).not.toHaveBeenCalled()
+    await flush()
+
+    expect(h.players).toHaveLength(1)
+    expect(h.players[0].written).toHaveLength(1)
+    expect(h.players[0].ended).toBe(true)
+    h.players[0].handlers.onDrained({ playedFrames: 480 })
+    expect(h.onStreamDrained).toHaveBeenCalledOnce()
+  })
+
+  it('sink解決中のgraceful endで仮想マイク不在なら送出不能として即時完了(speaking固着=R10防止)', async () => {
+    const h = makeHarness({ devices: [{ name: 'MacBook Pro Speakers', inputs: 0, outputs: 1 }] })
+    h.playback.pushStreamChunk(chunk())
+    h.playback.endStream(false)
+    await flush()
+    expect(h.players).toHaveLength(0)
+    expect(h.onStreamDrained).toHaveBeenCalledOnce()
+  })
+
   it('endStream(true)=barge-inで即時abortし、直後500msの遅延chunkは破棄する(孤児プレイヤー防止)', async () => {
     const h = makeHarness()
     const now = vi.spyOn(Date, 'now').mockReturnValue(10_000)

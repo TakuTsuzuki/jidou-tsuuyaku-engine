@@ -43,17 +43,13 @@ export const IPC = {
     HEADER_MENU: 'header:menu',
     /** S26-8⑧: ペインのコンテキストメニュー(3層フォールバック)。戻り: PaneMenuResult */
     PANE_MENU: 'pane:menu',
-    /** TTS再生完了通知(rendererの再生終了時) */
-    SPEAK_PLAYBACK_DONE: 'speak:playback-done',
-    /** S14: renderer側の再生投入カウンタ報告。payload: { workletPushed: number } */
-    AUDIO_FLOW_REPORT: 'audio:flow-report',
-    // AUDIO_DEBUG_VMIC_FRAME('audio:debug-vmic-frame')はS33-4aで撤去:
-    // 仮想マイク最終ミックスの観測録音はmainのネイティブ取込(micFeed 'debug-vmic')が担う
-    /**
-     * S9-6拡張v3: 再生worklet出力タップ(仮想マイクへ注入した「AI音声枝のみ」の実信号。
-     * リング枯渇による無音も時間軸どおり含む)。JIDO_DEBUG時のみ。payload: PCM16/16k
-     */
-    AUDIO_DEBUG_TX_FRAME: 'audio:debug-tx-frame',
+    // SPEAK_PLAYBACK_DONE('speak:playback-done')/AUDIO_FLOW_REPORT('audio:flow-report')/
+    // AUDIO_DEBUG_TX_FRAME('audio:debug-tx-frame')はS33-4bで撤去: 再生とsink選択が
+    // main所有のネイティブ再生(audio-play --stream)になり、再生完了はmainが排水を直接検知、
+    // 流量カウンタはmain内で完結、worklet出力タップは注入点=dbg-vmicと一致するため不要
+    // (AUDIO_DEBUG_VMIC_FRAMEはS33-4aで撤去済み)
+    /** S6-7: AI音声経路の自己診断(mainがテストトーン再生+仮想マイク入力で受信検証) */
+    SETUP_DIAG: 'setup:diag',
     /** GUI設定の取得/保存 */
     SETTINGS_GET: 'settings:get',
     SETTINGS_SET: 'settings:set',
@@ -83,13 +79,15 @@ export const IPC = {
     STATUS: 'app:status',
     /** S31-4: 履歴の内容が変わった(自動命名・議事録の遅延保存)。rendererは一覧を再取得する */
     HISTORY_CHANGED: 'history:changed',
-    /** TTS再生用PCMチャンク(rendererが仮想マイクへ出力)。payload: ArrayBuffer */
-    TTS_AUDIO: 'speak:tts-audio',
-    /** リアルタイム通訳の音声チャンク(24kHz PCM16)。payload: ArrayBuffer(S8-4) */
-    SPEAK_AUDIO_CHUNK: 'speak:audio-chunk',
-    /** リアルタイム通訳ストリームの終了通知。payload: { abort: boolean } */
-    SPEAK_AUDIO_DONE: 'speak:audio-done',
+    // TTS_AUDIO('speak:tts-audio')/SPEAK_AUDIO_CHUNK('speak:audio-chunk')/
+    // SPEAK_AUDIO_DONE('speak:audio-done')はS33-4bで撤去: 再生はmain所有の
+    // ネイティブヘルパー(audio-play --stream)になり、音声PCMはIPC境界を渡らない(S33-1)
     /** S15-2/R22-3: 文マーカー(再生位置ハイライト)。payload: SpeakMarker */
-    SPEAK_AUDIO_MARKER: 'speak:audio-marker'
+    SPEAK_AUDIO_MARKER: 'speak:audio-marker',
+    /**
+     * S33-4b/S15-2/S18-1: ネイティブ再生の再生位置イベント(表示専用)。
+     * payload: SpeakPlaybackPosition(playedBytes/playing/routed/generation)
+     */
+    SPEAK_PLAYBACK_POSITION: 'speak:playback-position'
   }
 } as const

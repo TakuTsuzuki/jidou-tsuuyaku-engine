@@ -90,6 +90,8 @@ export class SpeakPlayback {
   private pending: Buffer[] = []
   private pendingBytes = 0
   private resolving = false
+  /** endStream(false)がsink解決中に呼ばれた: 確立後にflush→endする */
+  private endAfterSpawn = false
   private retryTimer: ReturnType<typeof setTimeout> | null = null
   private lastDoneAt: number | null = null
   /** プレイヤー世代。abort/再spawnで進む(rendererはliveマーカー破棄の同期に使う=S18-1) */
@@ -144,17 +146,19 @@ export class SpeakPlayback {
   /**
    * abort=true: barge-in・playback-stalled自動復旧の即時停止(完了通知なし)。
    * abort=false: graceful drain。残量を再生しきったdrained通知でonStreamDrainedを届ける。
-   * プレイヤー不在(音声未送出・経路未確立)のgracefulは即時完了扱い(speaking固着=R10防止)
+   * sink解決中(最初のchunk直後の高速確定)は確立後にflush→endする。
+   * プレイヤー不在(音声未送出・仮想マイク不在)のgracefulは即時完了扱い(speaking固着=R10防止)
    */
   endStream(abort: boolean): void {
     this.lastDoneAt = Date.now()
     this.streamActive = false
     this.clearRetry()
-    this.pending = []
-    this.pendingBytes = 0
     const player = this.stream
     if (abort) {
       this.notifyOnDrained = false
+      this.endAfterSpawn = false
+      this.pending = []
+      this.pendingBytes = 0
       if (player) {
         this.stream = null
         this.rolloverCounters()
@@ -163,10 +167,22 @@ export class SpeakPlayback {
       return
     }
     if (player?.isRunning()) {
+      this.pending = []
+      this.pendingBytes = 0
       this.notifyOnDrained = true
       player.end()
       return
     }
+    if (this.resolving && this.pendingBytes > 0) {
+      // 保留chunkはsink確立後に流してから終端する(旧rendererのiniting.then(finish)相当)
+      this.notifyOnDrained = true
+      this.endAfterSpawn = true
+      return
+    }
+    // 仮想マイク不在等で経路未確立のまま終端: chunkは送出不能だった(旧ミュートworkletと
+    // 同じ帰結)。即時に完了を届けてspeakingを畳む
+    this.pending = []
+    this.pendingBytes = 0
     this.stream = null
     queueMicrotask(() => this.deps.onStreamDrained())
   }
@@ -282,12 +298,17 @@ export class SpeakPlayback {
       .deviceStatus()
       .then((snapshot) => {
         this.resolving = false
-        if (!this.streamActive || this.stream) return
+        // endAfterSpawn=解決中にgraceful endが来た: 保留chunkの排水まで面倒を見る
+        if ((!this.streamActive && !this.endAfterSpawn) || this.stream) return
         const name = this.resolveSink(snapshot)
         if (!name) {
           this.routed = false
           this.warnSinkOnce()
           this.emitUnroutedPosition()
+          if (this.endAfterSpawn) {
+            this.finishPendingEnd()
+            return
+          }
           this.scheduleRetry()
           return
         }
@@ -296,8 +317,22 @@ export class SpeakPlayback {
       .catch(() => {
         this.resolving = false
         this.routed = false
+        if (this.endAfterSpawn) {
+          this.finishPendingEnd()
+          return
+        }
         this.scheduleRetry()
       })
+  }
+
+  /** endAfterSpawn中にsink確立へ至れなかった: 送出不能として即時完了を届ける(R10) */
+  private finishPendingEnd(): void {
+    this.endAfterSpawn = false
+    this.pending = []
+    this.pendingBytes = 0
+    const notify = this.notifyOnDrained
+    this.notifyOnDrained = false
+    if (notify) this.deps.onStreamDrained()
   }
 
   private spawnStream(deviceName: string): void {
@@ -321,6 +356,11 @@ export class SpeakPlayback {
     for (const frame of this.pending) player.write(frame)
     this.pending = []
     this.pendingBytes = 0
+    if (this.endAfterSpawn) {
+      // 解決中に届いたgraceful end: flush済みの残量を再生しきって終端する
+      this.endAfterSpawn = false
+      player.end()
+    }
   }
 
   private onStreamPosition(player: SpeakPlayerLike, generation: number, p: PcmPlayerPosition): void {

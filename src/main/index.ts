@@ -38,6 +38,7 @@ import { getCloudHealth } from './cloudHealth'
 import {
   audioDeviceStatus,
   createMicFeed,
+  createPcmPlayer,
   disposeAllHelperProcesses,
   ensureAudioDrivers,
   removeLegacyAudioAggregate,
@@ -45,6 +46,8 @@ import {
   startSystemTapSession,
   stopTrackedSessions
 } from './helperProcesses'
+// S6-7(S33-4b): AI音声経路の自己診断(旧renderer diagnostics.tsのmain移設)
+import { runVirtualMicSelfTest } from './audioSelfTest'
 // S33-4a: マイク取込はmain所有のネイティブセッション(取込PCMはIPC境界を渡らない)
 import { MicSessionController, type MicDeviceSnapshot } from './audio/micSession'
 import { resolveVirtualMicName } from '@shared/virtualMic'
@@ -375,7 +378,6 @@ app.whenReady().then(() => {
   // 「仮想マイク最終ミックス(=相手が実際に聞く音)」をuserData/debug/へWAV保存する
   let dbgMicRec: MeetingRecorder | null = null
   let dbgVmicRec: MeetingRecorder | null = null
-  let dbgTxRec: MeetingRecorder | null = null
   if (process.env.JIDO_DEBUG === '1') {
     const dbgDir = join(app.getPath('userData'), 'debug')
     const stamp = meetingStamp(new Date())
@@ -417,13 +419,9 @@ app.whenReady().then(() => {
         .catch(() => setTimeout(startDbgVmic, 5_000))
     }
     startDbgVmic()
-    // S9-6拡張v3: 仮想マイクへ注入した「AI音声枝のみ」の実信号(worklet出力タップ。
-    // リング枯渇の無音も時間軸どおり)。相手が聞いた音(vmic)の翻訳部分の分離真値
-    dbgTxRec = new MeetingRecorder(
-      dbgDir,
-      { maxTotalBytes: 512 * 1024 * 1024, chunkMs: 10 * 60_000, sampleRate: 16_000 },
-      `dbg-tx-ai-${stamp}`
-    )
+    // 旧dbg-tx-ai(renderer worklet出力タップ)はS33-4bで撤去: ネイティブ再生では
+    // 仮想マイクへの注入枝=AI音声のみ(原声ミックスなし=R19v4)であり、
+    // dbg-vmic(最終ミックスのネイティブ取込)が同じ信号を同じ時間軸で記録する
     // S9-6拡張v3: live中の内部テキスト(source=入力書き起こし/spoken=送出訳)をJSONLで永続化。
     // /stateの1秒サンプリング(末尾200字)では失われるdeltaを絶対時刻つきで残す
     const dbgTextsPath = join(dbgDir, `dbg-texts-${stamp}.jsonl`)
@@ -431,15 +429,11 @@ app.whenReady().then(() => {
     speak.onDebugText = (kind, text) => {
       appendFile(dbgTextsPath, JSON.stringify({ t: Date.now(), kind, text }) + '\n', () => {})
     }
-    listen.setDebugAudioCapture(true)
     console.log(
       `[debug] 録音先: ${dbgDir} (dbg-mic-${stamp}.wav / dbg-speak-out-${stamp}.wav / ` +
-        `dbg-tx-ai-${stamp}.wav=注入AI枝 / dbg-vmic-${stamp}.wav=相手が聞く最終ミックス / dbg-texts-${stamp}.jsonl)`
+        `dbg-vmic-${stamp}.wav=相手が聞く最終ミックス(=注入AI枝) / dbg-texts-${stamp}.jsonl)`
     )
   }
-  ipcMain.on(IPC.R2M.AUDIO_DEBUG_TX_FRAME, (_e, frame: ArrayBuffer) => {
-    dbgTxRec?.push(Buffer.from(frame))
-  })
 
   // S33-4a: 自分マイクの取込セッション(main所有のaudio-feed。S7-4のダッキング=
   // translating/speaking中の取込停止を含む区間制御はmicRouting.myMicCaptureActiveに従う)。
@@ -492,28 +486,8 @@ app.whenReady().then(() => {
   listen.onListeningChange = (listening) => mic?.setListening(listening)
   // 起動直後の表示用(設定画面の音声デバイス欄): 一度だけ現在のデバイス状態を公開する
   void audioDeviceStatus().then(publishDeviceStatus).catch(() => {})
-  // S14: rendererの再生投入カウンタをFlowMonitorへ転送
-  ipcMain.on(
-    IPC.R2M.AUDIO_FLOW_REPORT,
-    (
-      _e,
-      p: {
-        workletPushed?: number
-        underruns?: number
-        rebuffers?: number
-        pushPeak?: number
-        routed?: boolean | null
-      }
-    ) => {
-      speak.reportWorkletPushed(
-        Number(p?.workletPushed),
-        Number(p?.underruns),
-        Number(p?.rebuffers),
-        Number(p?.pushPeak ?? 0),
-        p?.routed ?? null
-      )
-    }
-  )
+  // 旧AUDIO_FLOW_REPORT(rendererの再生投入カウンタ報告)はS33-4bで撤去:
+  // 再生カウンタはmain内のSpeakPlayback.counters()で完結する(S14-1 v3)
   ipcMain.handle(IPC.R2M.SPEAK_COMMIT, (_e, text: string) => speak.commitText(text))
   ipcMain.handle(IPC.R2M.SPEAK_LIVE, async (_e, on: boolean) => {
     if (on) {
@@ -523,7 +497,8 @@ app.whenReady().then(() => {
       speak.stopLive()
     }
   })
-  ipcMain.handle(IPC.R2M.SPEAK_PLAYBACK_DONE, () => speak.onPlaybackDone())
+  // 旧SPEAK_PLAYBACK_DONE(rendererの再生完了通知)はS33-4bで撤去:
+  // speaking→idleはmainがネイティブ再生の排水完了を直接検知して駆動する(R10)
   // S7-15: renderer初期化時の状態pull(push購読確立前のannounce取り逃がし対策)
   ipcMain.handle(IPC.R2M.STATUS_GET, () => listen.getStatus())
 
@@ -573,6 +548,17 @@ app.whenReady().then(() => {
     )
   )
   ipcMain.handle(IPC.R2M.SETUP_RUN, () => ensureAudioDrivers(cockpit))
+  // S6-7(S33-4b): 自己診断はmainがネイティブ再生+ネイティブ取込のループバックで行う
+  ipcMain.handle(IPC.R2M.SETUP_DIAG, () =>
+    runVirtualMicSelfTest({
+      deviceStatus: audioDeviceStatus,
+      virtualMicCandidates: config.virtualMic.candidates,
+      createPlayer: (handlers) =>
+        createPcmPlayer('self-test', { inputRate: 24_000, prerollMs: 0, ...handlers }),
+      createFeed: (handlers) =>
+        createMicFeed('self-test', { outputRate: 16_000, chunkFrames: 800, ...handlers })
+    })
+  )
 
   setupHotkeys(settings)
   createCockpit()

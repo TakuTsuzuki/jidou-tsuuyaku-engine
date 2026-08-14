@@ -141,6 +141,12 @@ export interface SetupSummary {
   error?: string
 }
 
+/**
+ * S6-7(S33-4b): AI音声経路の自己診断の結果。ok=経路正常(届かないなら会議アプリの
+ * マイク固定が原因)/ no-signal=仮想マイクのループバック異常 / no-device=仮想マイク不在
+ */
+export type LoopbackResult = 'ok' | 'no-signal' | 'no-device'
+
 /** main→renderer のパイプライン状態通知 */
 export interface AppStatus {
   listening: boolean
@@ -175,18 +181,9 @@ export interface AppStatus {
   activeMicLabel?: string | null
   /** S33-4a/S25: 検出済み仮想マイク(AI音声注入口)のCoreAudio名(表示用)。null=未検出 */
   virtualMicLabel?: string | null
-  /**
-   * S9-6拡張: JIDO_DEBUG=1時のみtrue。rendererの再生worklet出力タップ(dbg-tx-ai)を
-   * 有効化する(製品動作では常にundefined)。仮想マイク最終ミックス(dbg-vmic)の録音は
-   * S33-4aでmainのネイティブ取込へ移設済み
-   */
-  debugAudioCapture?: boolean
-  /**
-   * 仮想マイク候補名(優先順)。mainのconfig(JIDO_VIRTUAL_MIC上書き込み)が単一ソースで、
-   * rendererのsink解決・マイク除外はこれに従う(main/rendererで解決が割れると
-   * TTSが別デバイスへ出て「相手に未送出」になる実バグの対策)
-   */
-  virtualMicCandidates?: readonly string[]
+  // 旧debugAudioCapture(renderer worklet出力タップ=dbg-tx-aiの有効化)と
+  // 旧virtualMicCandidates(rendererのsink解決用候補伝搬)はS33-4bで撤去:
+  // 再生・sink解決・デバッグ録音ともmain所有になり、rendererは音声を扱わない
   /**
    * S31-1: 通訳キー(`UserSettings.pttKey`)のグローバル監視が実際に生きているか。
    * 「入力監視」権限がない・ヘルパーのビルドに失敗した場合はfalseで、

@@ -53,7 +53,8 @@ function ensureMonitorBuilt(): void {
 interface AppState {
   speakPhase?: string
   status?: { realMicLabel?: string | null; systemMicLabel?: string | null; listening?: boolean }
-  flow?: { underruns: number; rebuffers: number; workletPushed: number }
+  /** S33-4b: 再生カウンタはmainのネイティブ再生の観測値(旧workletPushed→playerChunksOut) */
+  flow?: { underruns: number; rebuffers: number; playerChunksOut: number; playedFrames: number }
 }
 
 let appState: AppState | null = null
@@ -97,7 +98,7 @@ function pollAppState(): void {
       const res = await fetch('http://127.0.0.1:8299/state', { signal: AbortSignal.timeout(500) })
       appState = (await res.json()) as AppState
       const f = appState.flow
-      const line = `phase=${appState.speakPhase} worklet=${f?.workletPushed} underrun=${f?.underruns} rebuf=${f?.rebuffers}`
+      const line = `phase=${appState.speakPhase} playerOut=${f?.playerChunksOut} played=${f?.playedFrames} underrun=${f?.underruns} rebuf=${f?.rebuffers}`
       if (line !== lastLine) {
         lastLine = line
         out(`[app ] ${rel(Date.now())} ${line}`)

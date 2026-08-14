@@ -117,10 +117,11 @@ export class ListenPipeline {
       sttEngine: '-',
       sttReady: false,
       translatorReady: false,
-      processingMode: getProcessingMode(),
-      virtualMicCandidates: config.virtualMic.candidates
+      processingMode: getProcessingMode()
       // 旧captureVoiceProcessing(T80-①のrenderer EC上書き)はS33-4aで撤去:
       // JIDO_CAPTURE_ECはmainの取込セッション(config.micCapture.voiceProcessing)が直接読む
+      // 旧virtualMicCandidates(rendererのsink解決用候補伝搬)はS33-4bで撤去:
+      // sink解決はmainのSpeakPlaybackへ一元化され、rendererは音声を扱わない
     }
     void this.refreshProviders()
   }
@@ -1056,10 +1057,8 @@ export class ListenPipeline {
     this.sendStatus({ virtualMicLabel })
   }
 
-  /** S9-6拡張: 仮想マイク最終ミックスのデバッグ録音指示(JIDO_DEBUG=1時のみindex.tsが設定する) */
-  setDebugAudioCapture(on: boolean): void {
-    this.sendStatus({ debugAudioCapture: on })
-  }
+  // 旧setDebugAudioCapture(renderer worklet出力タップの有効化)はS33-4bで撤去:
+  // デバッグ録音(dbg-vmic)はmainのネイティブ取込で完結し、rendererへの指示が不要になった
 
   private speakSeq = 0
   private speakSegmentStarts = new Map<string, number>()

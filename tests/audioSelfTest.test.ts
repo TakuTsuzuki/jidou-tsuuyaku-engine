@@ -1,0 +1,109 @@
+import { describe, expect, it, vi } from 'vitest'
+import { runVirtualMicSelfTest, selfTestTonePcm } from '../src/main/audioSelfTest'
+
+/**
+ * S6-7(S33-4b): AI音声経路の自己診断のmain移設。
+ * 旧rendererのdiagnostics.ts(AudioContext+getUserMediaのループバック)を、
+ * ネイティブ再生(audio-play)+ネイティブ取込(audio-feed)による同等検証へ置換した。
+ */
+
+function makeDeps(devices: Array<{ name: string; inputs: number; outputs: number }>): {
+  deps: Parameters<typeof runVirtualMicSelfTest>[0]
+  playerStarts: string[]
+  feedStarts: string[]
+  written: Buffer[]
+  emitFrame(frame: ArrayBuffer): void
+} {
+  const playerStarts: string[] = []
+  const feedStarts: string[] = []
+  const written: Buffer[] = []
+  let feedHandlers: { onFrame(frame: ArrayBuffer): void } | null = null
+  return {
+    playerStarts,
+    feedStarts,
+    written,
+    emitFrame: (frame) => feedHandlers?.onFrame(frame),
+    deps: {
+      deviceStatus: async () => ({ devices, defaultInput: 'mic' }),
+      virtualMicCandidates: ['NinjaMic 16ch', 'BlackHole 16ch'],
+      createPlayer: () => ({
+        start: (device: string) => playerStarts.push(device),
+        write: (frame: ArrayBuffer | Buffer) => {
+          written.push(Buffer.isBuffer(frame) ? frame : Buffer.from(frame))
+          return true
+        },
+        end: () => {},
+        abort: () => {},
+        isRunning: () => true
+      }),
+      createFeed: (handlers) => {
+        feedHandlers = handlers
+        return {
+          start: (device: string) => feedStarts.push(device),
+          stop: () => {}
+        }
+      },
+      listenMs: 20
+    }
+  }
+}
+
+const vmicDevices = [
+  { name: 'MacBook Pro Speakers', inputs: 0, outputs: 1 },
+  { name: 'NinjaMic 16ch', inputs: 16, outputs: 16 }
+]
+
+describe('S6-7 runVirtualMicSelfTest(main所有のループバック自己診断)', () => {
+  it('テストトーンを仮想マイク出力へ再生し、同じ仮想マイク入力で受信できたらok', async () => {
+    const h = makeDeps(vmicDevices)
+    const resultPromise = runVirtualMicSelfTest(h.deps)
+    await new Promise((resolve) => setTimeout(resolve, 0)) // deviceStatus解決→feed起動を待つ
+    // ループバック: 受信側へ有意な信号が届いた
+    h.emitFrame(new Int16Array(160).fill(5_000).buffer as ArrayBuffer)
+    await expect(resultPromise).resolves.toBe('ok')
+
+    expect(h.playerStarts).toEqual(['NinjaMic 16ch'])
+    expect(h.feedStarts).toEqual(['NinjaMic 16ch'])
+    // 送信信号は非無音のトーン
+    expect(h.written.length).toBeGreaterThan(0)
+    const tone = new Int16Array(h.written[0].buffer, h.written[0].byteOffset, h.written[0].length / 2)
+    expect(Math.max(...tone.map(Math.abs))).toBeGreaterThan(1_000)
+  })
+
+  it('受信側が無音のままならno-signal(ドライバのループバック異常)', async () => {
+    const h = makeDeps(vmicDevices)
+    const resultPromise = runVirtualMicSelfTest(h.deps)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    h.emitFrame(new Int16Array(160).buffer as ArrayBuffer) // デジタル無音
+    await expect(resultPromise).resolves.toBe('no-signal')
+  })
+
+  it('仮想マイク不在はno-device(ヘルパーを一切起動しない=フェイルクローズ)', async () => {
+    const h = makeDeps([
+      { name: 'MacBook Pro Speakers', inputs: 0, outputs: 1 },
+      { name: 'MacBook Pro Microphone', inputs: 1, outputs: 0 }
+    ])
+    await expect(runVirtualMicSelfTest(h.deps)).resolves.toBe('no-device')
+    expect(h.playerStarts).toHaveLength(0)
+    expect(h.feedStarts).toHaveLength(0)
+  })
+
+  it('入出力の揃わない疑似デバイス(入力のみ)はループバック対象にしない', async () => {
+    const h = makeDeps([{ name: 'NinjaMic 16ch', inputs: 16, outputs: 0 }])
+    await expect(runVirtualMicSelfTest(h.deps)).resolves.toBe('no-device')
+  })
+
+  it('デバイス一覧の取得失敗はno-device(例外を漏らさない)', async () => {
+    const h = makeDeps(vmicDevices)
+    h.deps.deviceStatus = vi.fn().mockRejectedValue(new Error('boom'))
+    await expect(runVirtualMicSelfTest(h.deps)).resolves.toBe('no-device')
+  })
+})
+
+describe('selfTestTonePcm', () => {
+  it('440Hz/指定長のPCM16トーンを生成する', () => {
+    const pcm = new Int16Array(selfTestTonePcm(24_000, 100))
+    expect(pcm.length).toBe(2_400)
+    expect(Math.max(...pcm.map(Math.abs))).toBeGreaterThan(8_000)
+  })
+})

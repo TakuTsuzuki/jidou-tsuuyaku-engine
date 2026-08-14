@@ -35,8 +35,8 @@ function fixtures(): {
       micFramesIn: number
       gateFramesOut: number
       rtAudioBytes: number
-      rendererChunksOut: number
-      workletPushed: number
+      playerChunksOut: number
+      playedFrames: number
     }
     pushAudio: ReturnType<typeof vi.fn>
     onHotkeyTap: ReturnType<typeof vi.fn>
@@ -79,8 +79,8 @@ function fixtures(): {
         micFramesIn: 10,
         gateFramesOut: 10,
         rtAudioBytes: 321,
-        rendererChunksOut: 3,
-        workletPushed: 3
+        playerChunksOut: 3,
+        playedFrames: 3
       }),
       pushAudio: vi.fn(),
       onHotkeyTap: vi.fn(),
@@ -132,8 +132,8 @@ describe('S9 E2Eセルフチェック境界', () => {
         micFramesIn: 10,
         gateFramesOut: 10,
         rtAudioBytes: 321,
-        rendererChunksOut: 3,
-        workletPushed: 3
+        playerChunksOut: 3,
+        playedFrames: 3
       },
       segments: [expect.objectContaining({ id: 'u0' })]
     })

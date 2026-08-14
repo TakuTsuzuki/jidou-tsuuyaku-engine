@@ -34,13 +34,13 @@ export interface DebugSpeak {
   readonly rtAudioBytes: number
   /** S30-7: 逐次通訳TTSの送出バイト数(V3判定用。rtAudioBytesはrealtime受信専用) */
   readonly ttsAudioBytes: number
-  /** S14-3: ホップ別流量カウンタ(V8の流量検証用) */
+  /** S14-3: ホップ別流量カウンタ(V8の流量検証用。S33-4b: 再生側はネイティブ再生の観測値) */
   flowCounters(): {
     micFramesIn: number
     gateFramesOut: number
     rtAudioBytes: number
-    rendererChunksOut: number
-    workletPushed: number
+    playerChunksOut: number
+    playedFrames: number
     underruns: number
     rebuffers: number
   }

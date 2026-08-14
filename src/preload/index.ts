@@ -3,6 +3,7 @@ import { IPC } from '@shared/ipc'
 import type {
   AppStatus,
   ListenOptions,
+  LoopbackResult,
   SafeSettings,
   SettingsPatch,
   SetupSummary
@@ -13,8 +14,8 @@ import type { HistoryListData, HistorySessionData } from '@shared/history'
 const api = {
   // S33-4a: sendMicAudio/sendDebugVmicAudioは撤去(マイク取込・仮想マイク観測録音とも
   // main所有のネイティブセッションへ移設。マイクPCMはIPC境界を渡らない)
-  /** S9-6拡張v3: 仮想マイクへ注入したAI音声枝のみの実信号(worklet出力タップ)。JIDO_DEBUG時のみ */
-  sendDebugTxAudio: (frame: ArrayBuffer) => ipcRenderer.send(IPC.R2M.AUDIO_DEBUG_TX_FRAME, frame),
+  // S33-4b: sendDebugTxAudio/speakPlaybackDone/reportAudioFlowも撤去(再生とsink選択が
+  // main所有のネイティブ再生になり、音声PCM・再生完了・流量カウンタはIPC境界を渡らない)
   listenStart: (opts?: ListenOptions) => ipcRenderer.invoke(IPC.R2M.LISTEN_START, opts),
   listenStop: () => ipcRenderer.invoke(IPC.R2M.LISTEN_STOP),
   setListenLangs: (opts: ListenOptions) => ipcRenderer.invoke(IPC.R2M.LISTEN_SET_LANGS, opts),
@@ -57,22 +58,6 @@ const api = {
     exporting: boolean
   }): Promise<{ action: 'none' | 'reset' | 'export' }> =>
     ipcRenderer.invoke(IPC.R2M.HEADER_MENU, state),
-  speakPlaybackDone: () => ipcRenderer.invoke(IPC.R2M.SPEAK_PLAYBACK_DONE),
-  /** S14: worklet投入カウンタの定期報告(累計値+投入ピーク+仮想マイク経路状態) */
-  reportAudioFlow: (
-    workletPushed: number,
-    underruns: number,
-    rebuffers: number,
-    pushPeak?: number,
-    routed?: boolean | null
-  ) =>
-    ipcRenderer.send(IPC.R2M.AUDIO_FLOW_REPORT, {
-      workletPushed,
-      underruns,
-      rebuffers,
-      pushPeak,
-      routed
-    }),
   /** 取得はAPIキー実値を含まないSafeSettings(不変条件: キーはmainのみ) */
   getSettings: (): Promise<SafeSettings> => ipcRenderer.invoke(IPC.R2M.SETTINGS_GET),
   /** 差分のみ送る。APIキーは新しい値を入れた時だけpatchに含める(空文字=削除) */
@@ -80,6 +65,8 @@ const api = {
     ipcRenderer.invoke(IPC.R2M.SETTINGS_SET, patch),
   openPrivacySettings: () => ipcRenderer.invoke(IPC.R2M.OPEN_PRIVACY_SETTINGS),
   runSetup: (): Promise<SetupSummary> => ipcRenderer.invoke(IPC.R2M.SETUP_RUN),
+  /** S6-7(S33-4b): AI音声経路の自己診断(mainのネイティブループバック検証) */
+  runAudioSelfTest: (): Promise<LoopbackResult> => ipcRenderer.invoke(IPC.R2M.SETUP_DIAG),
   /** S7-15: 初期状態のpull同期(push購読前のannounce取り逃がし対策) */
   getStatus: (): Promise<AppStatus> => ipcRenderer.invoke(IPC.R2M.STATUS_GET),
   on: (channel: string, listener: (...args: unknown[]) => void) => {

@@ -42,8 +42,9 @@ interface DebugState {
     micFramesIn: number
     gateFramesOut: number
     rtAudioBytes: number
-    rendererChunksOut: number
-    workletPushed: number
+    /** S33-4b: ネイティブ再生への受領チャンク(旧rendererChunksOut+workletPushedの後継) */
+    playerChunksOut: number
+    playedFrames: number
     underruns: number
     rebuffers: number
   }

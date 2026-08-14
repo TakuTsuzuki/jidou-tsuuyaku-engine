@@ -54,8 +54,10 @@ interface DebugState {
     micFramesIn: number
     gateFramesOut: number
     rtAudioBytes: number
-    rendererChunksOut: number
-    workletPushed: number
+    /** S33-4b: ネイティブ再生への受領チャンク(旧rendererChunksOut+workletPushedの後継) */
+    playerChunksOut: number
+    /** S33-4b: ネイティブ再生の排水フレーム(表示用) */
+    playedFrames: number
     underruns: number
     rebuffers: number
   }
@@ -287,19 +289,20 @@ async function main(): Promise<void> {
       jaFixturePattern.test(segment.text),
     40_000
   )
-  // S14-3: mic→gate→RT→renderer の流量がすべて>0であること(workletPushedは表示のみ)
+  // S14-3(S33-4b): mic→gate→RT→ネイティブ再生受領の流量がすべて>0であること
+  // (旧rendererChunksOutの後継=playerChunksOut。playedFramesは表示のみ=旧workletPushed相当)
   const flow = (audioReceived ?? beforeV8).flow
   const flowOk =
     !!flow &&
     flow.micFramesIn > (beforeV8.flow?.micFramesIn ?? 0) &&
     flow.gateFramesOut > (beforeV8.flow?.gateFramesOut ?? 0) &&
-    flow.rendererChunksOut > (beforeV8.flow?.rendererChunksOut ?? 0)
+    flow.playerChunksOut > (beforeV8.flow?.playerChunksOut ?? 0)
   v8Passed = !!liveStarted && !!audioReceived && !!v8Segment && flowOk
   results.push({
     check: checkName(profile, 'V8'),
     outcome: v8Passed ? '✅' : '❌',
     detail: v8Passed
-      ? `live, rtAudioBytes=${audioReceived.rtAudioBytes}, flow(mic=${flow?.micFramesIn}/gate=${flow?.gateFramesOut}/out=${flow?.rendererChunksOut}/worklet=${flow?.workletPushed}/underrun=${flow?.underruns}/rebuf=${flow?.rebuffers}), me/ja: ${oneLine(v8Segment.text)}`
+      ? `live, rtAudioBytes=${audioReceived.rtAudioBytes}, flow(mic=${flow?.micFramesIn}/gate=${flow?.gateFramesOut}/out=${flow?.playerChunksOut}/played=${flow?.playedFrames}/underrun=${flow?.underruns}/rebuf=${flow?.rebuffers}), me/ja: ${oneLine(v8Segment.text)}`
       : `live=${!!liveStarted}, rtAudioBytes=${audioReceived?.rtAudioBytes ?? beforeV8.rtAudioBytes}, flowOk=${flowOk}, me final=${!!v8Segment}`
   })
   results.push({

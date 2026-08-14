@@ -200,7 +200,7 @@ export const config = {
       containmentThreshold: 0.55,
       aiOutTailMs: 8_000,
       remoteActiveMs: 10_000,
-      /** SPEAK_AUDIO_CHUNKの同一区間とみなす最大間隔 */
+      /** AI音声チャンク(ネイティブ再生への投入)を同一送出区間とみなす最大間隔 */
       aiOutMergeGapMs: 2_000
     },
     stt: {

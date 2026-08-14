@@ -41,8 +41,13 @@ export interface ConsecutiveInterpreterDeps {
   noteRtEvent(): void
   lastRtEventAt(): number
   sendRealtimeAudio(buf: ArrayBuffer): boolean
-  /** TTS_AUDIO送出とS19 AI送出区間記録の一元化 */
+  /** S33-4b: TTSのネイティブ再生投入とS19 AI送出区間記録の一元化 */
   sendTtsAudio(buf: ArrayBuffer, durationMs?: number): boolean
+  /**
+   * S33-4b: ストリーム再生の終了(旧SPEAK_AUDIO_DONE)。abort=false=graceful drain
+   * (排水完了はコーディネータのonPlaybackDone→idleで届く=R10)
+   */
+  endStreamPlayback(abort: boolean): void
   /** R12/R13: プロファイル+当会議ローリング文脈(コーディネータで合成) */
   buildContext(): string
   targetLang(): Lang
@@ -82,7 +87,8 @@ export class ConsecutiveInterpreter {
     return { source: this.rtSource, spoken: this.rtSpoken }
   }
   private rtPending: ArrayBuffer[] = []
-  private rtAudioSentToRenderer = false
+  /** ネイティブ再生へ実際に音声を投入したか(S8-5 v2のドレイン待ち判定) */
+  private rtAudioSentToPlayer = false
   // S15-2/R22-3: 逐次通訳の文マーカー(再生位置ハイライト)
   private rtMarkerBuf = ''
   private rtMarkerSeq = 0
@@ -199,7 +205,7 @@ export class ConsecutiveInterpreter {
    */
   private startRealtimeInterpreting(): void {
     this.rtPending = []
-    this.rtAudioSentToRenderer = false
+    this.rtAudioSentToPlayer = false
     this.rtSource = ''
     this.rtSpoken = ''
     this.rtMarkerBuf = ''
@@ -223,7 +229,7 @@ export class ConsecutiveInterpreter {
               console.log(`[dbg] rt audio +${ev.pcm.byteLength}B total=${total}B (${(total / 48000).toFixed(2)}s)`)
             }
             if (holdRealtimeAudio(this.deps.phaseNow())) this.rtPending.push(buf)
-            else if (this.deps.sendRealtimeAudio(buf)) this.rtAudioSentToRenderer = true
+            else if (this.deps.sendRealtimeAudio(buf)) this.rtAudioSentToPlayer = true
             break
           }
           case 'inputTranscript':
@@ -259,7 +265,7 @@ export class ConsecutiveInterpreter {
     if (!rt) return
     this.deps.setState({ phase: 'speaking', text: this.rtSpoken || '…' })
     for (const buf of this.rtPending) {
-      if (this.deps.sendRealtimeAudio(buf)) this.rtAudioSentToRenderer = true
+      if (this.deps.sendRealtimeAudio(buf)) this.rtAudioSentToPlayer = true
     }
     this.rtPending = []
 
@@ -277,10 +283,10 @@ export class ConsecutiveInterpreter {
 
     this.deps.setRt(null)
     rt.close()
-    // S15-2: 末尾の未確定文をマーカーとして確定させてからDONEを送る
+    // S15-2: 末尾の未確定文をマーカーとして確定させてから再生を終端する
     if (this.rtMarkerBuf.trim()) this.sendSpeakMarker(this.rtMarkerBuf.trim())
     this.rtMarkerBuf = ''
-    sendToWindow(this.deps.win(), IPC.M2R.SPEAK_AUDIO_DONE, { abort: false })
+    this.deps.endStreamPlayback(false)
 
     const source = this.rtSource.trim()
     const spoken = this.rtSpoken.trim()
@@ -291,9 +297,9 @@ export class ConsecutiveInterpreter {
         this.deps.store.addStylePair({ source, target: spoken, editedByUser: false, at: Date.now() })
       }
     }
-    // S8-5(v2): 音声を送った場合はworkletドレイン通知まで仮想マイク入力を維持する。
-    // 送出ゼロならrendererから完了通知が来ないため、従来どおり即時復帰する。
-    if (!this.rtAudioSentToRenderer) {
+    // S8-5(v2): 音声を送った場合はネイティブ再生の排水完了通知まで仮想マイク入力を維持する。
+    // 送出ゼロなら完了通知を待たず、従来どおり即時復帰する。
+    if (!this.rtAudioSentToPlayer) {
       this.deps.setState({ phase: 'idle' })
       return
     }
@@ -403,7 +409,7 @@ export class ConsecutiveInterpreter {
       const wav = await this.tts.synthesize(text, { lang: this.deps.targetLang() })
       if (this.deps.phaseNow() !== 'speaking') return // barge-in等で破棄済み
       if (wav.length === 0) {
-        // SayTtsのcancel等は空WAVを返す。TTS_AUDIO未送出だとrendererのplayback-doneが
+        // SayTtsのcancel等は空WAVを返す。再生未投入だと完了通知(onPlaybackDone)が
         // 永遠に来ず、speaking固着→Listen相手ch停止の事故になる(R10)
         this.deps.setState({ phase: 'idle' })
         return

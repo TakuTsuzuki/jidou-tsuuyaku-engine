@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { IPC } from '@shared/ipc'
 import { config } from '../src/main/config'
 
 vi.mock('../src/main/audioSetup', () => import('./helpers/audioSetupMock'))
@@ -15,7 +14,11 @@ import { resetSettingsMock } from './helpers/settingsMock'
 import { resetVoiceAgentMock } from './helpers/voiceAgentMock'
 import { cleanupSpeakControllers, makeSpeakController } from './helpers/speakController'
 
-describe('S8-4改2: Realtime Speak session isolation', () => {
+const flush = async (): Promise<void> => {
+  await new Promise((resolve) => setTimeout(resolve, 0))
+}
+
+describe('S8-4改2/S33-4b: Realtime Speak session isolation(ネイティブ再生)', () => {
   const originalDrainMaxMs = config.speak.realtime.drainMaxMs
 
   beforeEach(() => {
@@ -34,8 +37,8 @@ describe('S8-4改2: Realtime Speak session isolation', () => {
     vi.clearAllMocks()
   })
 
-  it('close後に遅延到着した音声イベントをrendererへ送らない', async () => {
-    const { controller, send } = makeSpeakController()
+  it('close後に遅延到着した音声イベントをネイティブ再生へ流さない(barge-in停止)', async () => {
+    const { controller, playbackPlayers } = makeSpeakController()
 
     controller.onFnHold()
     await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
@@ -43,15 +46,16 @@ describe('S8-4改2: Realtime Speak session isolation', () => {
 
     controller.cancel()
     expect(closeSpy).toHaveBeenCalledOnce()
-    expect(send).toHaveBeenCalledWith(IPC.M2R.SPEAK_AUDIO_DONE, { abort: true })
 
+    // barge-in後の遅延音声はネイティブ再生プレイヤーを一切作らない(孤児プレイヤー防止)
     sessions[0].emit({ kind: 'audio', pcm: Buffer.alloc(480) })
-    expect(send.mock.calls.some(([channel]) => channel === IPC.M2R.SPEAK_AUDIO_CHUNK)).toBe(false)
+    await flush()
+    expect(playbackPlayers).toHaveLength(0)
   })
 
-  it('S8-5(v2): 音声送出ありならDONE後もspeakingを維持し、再生完了後にidleへ戻す', async () => {
+  it('S8-5(v2): 音声送出ありなら排水完了までspeakingを維持し、drained通知でidleへ戻す', async () => {
     config.speak.realtime.drainMaxMs = 0
-    const { controller, send } = makeSpeakController()
+    const { controller, playbackPlayers } = makeSpeakController()
 
     controller.onFnHold()
     await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
@@ -59,33 +63,52 @@ describe('S8-4改2: Realtime Speak session isolation', () => {
 
     // 確定タップ(公開API経由。旧テストはprivateのfinishRealtimeを直接呼んでいた)
     controller.onHotkeyTap()
-    await vi.waitFor(() =>
-      expect(send).toHaveBeenCalledWith(IPC.M2R.SPEAK_AUDIO_DONE, { abort: false })
-    )
+    await vi.waitFor(() => {
+      // ネイティブ再生プレイヤーが仮想マイクへ確立され、graceful drain(end)へ入っている
+      expect(playbackPlayers).toHaveLength(1)
+      expect(playbackPlayers[0].ended).toBe(true)
+    })
+    expect(playbackPlayers[0].session).toBe('speak-stream')
+    expect(playbackPlayers[0].device).toBe('NinjaMic 16ch')
+    expect(playbackPlayers[0].written.length).toBeGreaterThan(0)
 
-    expect(send).toHaveBeenCalledWith(IPC.M2R.SPEAK_AUDIO_CHUNK, expect.any(ArrayBuffer))
     expect(controller.phaseNow()).toBe('speaking')
     expect(interpreterOff).not.toHaveBeenCalled()
 
-    controller.onPlaybackDone()
+    // 排水完了→idle(mainがネイティブ再生のdrainedを直接検知して駆動する=R10)
+    playbackPlayers[0].handlers.onDrained({ playedFrames: 480 })
     expect(controller.phaseNow()).toBe('idle')
     // S6-8(v4): 復元はルートマネージャの直列キュー経由(非同期)
     await vi.waitFor(() => expect(interpreterOff).toHaveBeenCalledOnce())
   })
 
-  it('S8-5(v2): rendererへ音声を送っていないセッションはDONE後すぐidleへ戻す', async () => {
+  it('S8-5(v2): 音声を送っていないセッションは終了後すぐidleへ戻す', async () => {
     config.speak.realtime.drainMaxMs = 0
-    const { controller, send } = makeSpeakController()
+    const { controller, playbackPlayers } = makeSpeakController()
 
     controller.onFnHold()
     await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
     controller.onHotkeyTap()
-    await vi.waitFor(() =>
-      expect(send).toHaveBeenCalledWith(IPC.M2R.SPEAK_AUDIO_DONE, { abort: false })
-    )
+    await vi.waitFor(() => expect(controller.phaseNow()).toBe('idle'))
 
-    expect(controller.phaseNow()).toBe('idle')
+    expect(playbackPlayers).toHaveLength(0)
     await vi.waitFor(() => expect(interpreterOff).toHaveBeenCalledOnce())
+  })
+
+  it('barge-in(speaking中のcancel)はネイティブ再生を即時停止してidleへ戻す', async () => {
+    config.speak.realtime.drainMaxMs = 0
+    const { controller, playbackPlayers } = makeSpeakController()
+
+    controller.onFnHold()
+    await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
+    sessions[0].emit({ kind: 'audio', pcm: Buffer.alloc(480) })
+    controller.onHotkeyTap()
+    await vi.waitFor(() => expect(playbackPlayers).toHaveLength(1))
+    expect(controller.phaseNow()).toBe('speaking')
+
+    controller.cancel() // barge-in
+    expect(playbackPlayers[0].aborted).toBe(true)
+    expect(controller.phaseNow()).toBe('idle')
   })
 
   it('S19-2: 2秒以内の連続チャンクを1区間へ結合する', async () => {
