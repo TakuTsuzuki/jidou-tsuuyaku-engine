@@ -31,7 +31,7 @@
 - **D. 議事録・スレッド** — S5 / S12 / S13 / S31-4
 - **E. 音声経路・デバイス** — S6 / S14
 - **F. UI** — S18 / S19 / S21〜S26 / S31
-- **G. 処理モード・エンジン選択** — S20 / S28 / S30
+- **G. 処理モード・エンジン選択** — S20 / S28 / S30 / S32
 - **H. 検証・E2E** — S9
 
 ---
@@ -54,20 +54,17 @@
 | S1-11 | (R21/D3)**VADは適応閾値+プリロール**: ノイズフロアEMA(非発話フレームのみ更新)×enter/exit比のヒステリシス(絶対下限/上限クランプ付き)で、固定閾値500を廃止。発話開始時はプリロールリング(既定400ms)を遡って発話バッファへ含める(語頭欠け防止)。partial推論の入力は末尾窓(既定10s)に限定し、長発話は無音の谷でソフト分割final(R17マージが表示上再結合)。パラメータは`config.vad` | `vad.test.ts`(純関数)+V9 |
 | S1-12 | (R21/D5)**キャプチャ〜STT間ロスレス**: タップ/マイクフレームはChannelIngest経由でAudioJournal(ch別リング、既定120s、seq採番)へ無条件記録。STTセッションはjournalのconsumerで、セッション死亡・再起動時は消費位置から追い付き、復帰リトライは無期限指数バックオフ(1s→30s上限。旧「3回/60sで永久停止」廃止)。journal溢れ(容量超の障害)は欠落秒数を明示通知する。この区間にフェーズ・状態を理由とした破棄コードを置かない | `audioJournal.test.ts`(純ロジック)+V11 |
 
-### S27. Apple純正STTエンジン(macOS 26+)
-競合Kanary.appのバンドル解析で判明した「STT=SpeechAnalyzer/SpeechTranscriber、
-翻訳=Translation.framework(いずれもOS純正・オンデバイス・費用ゼロ)」構成を当アプリにも導入。
-whisper.cpp/LLM翻訳は旧OS・非対応ロケール・文脈依存処理向けの縮退エンジンとして保持する。
+### S27. Apple純正ヘルパー(翻訳・TTS)+STT後段防御
+競合Kanary.appのバンドル解析で判明したOS純正(オンデバイス・費用ゼロ)構成のうち、
+**翻訳=Translation.framework / TTS=AVSpeech はローカルレーンの正として存続**する。
+**STT(SpeechAnalyzer)は S32-3 で撤去した**: 実声A/Bベンチ(2026-08-14)でクラウド最上位・
+Apple最下位+幻覚傾向(AP-20)というユーザー決定。S27-1〜S27-6 は
+[archive/SPECS-retired.md](archive/SPECS-retired.md) を参照(エンジン選択とフェイルオープンの
+問いは S32-1 が引き継いだ)。
 
 | ID | 仕様 | テスト |
 |---|---|---|
-| S27-1 | **stt-appleヘルパー**(`scripts/stt-apple.swift`→`vendor/bin/stt-apple`, mtimeリビルド): `probe <bcp47...>`=ロケール対応/導入状況をJSON 1行で返す。`run --locale <bcp47> [--control-fd 3]`=stdinのPCM16LE/16kHz monoをSpeechAnalyzer(volatile+fastResults, audioTimeRange)へ供給し、NDJSON(`ready`/`asset`/`partial`/`final`/`error`)を出力。fd3の`flush`=`finalize(through:nil)`で現バッファ確定(PTT用)、`quit`/stdin EOF=入力列終端→`finalizeAndFinishThroughEndOfInput`。モデル資産未導入は`asset`イベントを出してAssetInventoryで自動取得。**無音キープアライブ必須**: SpeechAnalyzerは供給停止中は解析が進まずポーズ確定も起きないため、stdin供給が250ms途絶えたら100msのゼロPCMを注ぎ続ける(E2E注入・タップ無音停止の両方で「finalが次の音声まで出ない」1つ遅れ確定を実測。実マイク連続ストリームと同じ意味論に揃える) | 実機スモーク(ja/en/zh 3ロケール+flush確定+ストリーム停止後の自然確定)。`scripts/experiments/apple-stt-smoke.ts` |
-| S27-2 | **ロケール解決**: 言語コード→BCP47は`config.appleStt.locales`のみ参照(R23: 言語追加はconfig 1箇所)。`auto`・表外言語はnull=Apple経路対象外 | `appleSpeech.test.ts` |
-| S27-3 | **エンジン自動選択**: `config.listen.stt.engine`('auto'既定/`JIDO_STT_ENGINE`で強制)。autoは「probe結果が対応かつ言語が具体値」ならappleSpeech、それ以外はlocalWhisper。判定は純関数`decideSttEngine` | `appleSpeech.test.ts` |
-| S27-4 | **イベント変換**: ヘルパーNDJSONの行跨ぎ復元(`NdjsonBuffer`)と発話ID採番(`AppleSttEventMapper`: partialは現行ID共有、finalで確定し次IDへ)。SttEventのlangにはセッション言語を必ず載せる(S1-8言語ゲートの判定材料) | `appleSpeech.test.ts` |
-| S27-5 | **フェイルオープン**: Apple経路の失敗(ヘルパー起動不能・ready/asset timeout・予期しない終了)はwhisperへ縮退しListenを止めない。ready前の音声はTS側でバッファしready後に一括供給。**CORE-2に直結する安全機構**で、壊れると「Appleヘルパーが起動できない端末でListenが丸ごと死ぬ」(症状が出るのは非対応端末だけなので開発機では気づけない)。2026-08-11まで**テスト列に書かれていたのは実装名で、テストは存在しなかった** | `sttFailOpen.test.ts`(縮退・条件の引き継ぎ・二重起動しない・auto/非対応端末・whisperまで失敗時の伝播。フェイルオープンを外す変異で3件失敗を確認) |
-| S27-12 | **同語反復の幻覚フィルタ(エンジン非依存の後段防御)**: 無音・低品質入力ではApple/whisperの**両方**が同語反復の幻覚を出す(実測: 相手ch/Apple `I, I, I, I, I stand this schedule`、自分ch/whisper `Oh, oh, oh, oh, oh.`)。`isNoiseText`(@shared/segmentMerge)に`hasRunawayRepetition`を追加し、**短いトークン(4文字以下)が4回以上連続**したfinalを落とす。`gateSttEvent`(CORE-2の単一チョークポイント)が全finalを通るため追加の配線は不要。閾値は上限・下限とも**実ログの実物**で固定する(合成データで決めない=AP-15/AP-20)。正常な反復(「はいはい」「そうそう」/`Yes, yes, I agree`/`really really really really important`)は落とさない。**限界**: 反復を伴わない幻覚(`続き市議会の議事内容を…`)は捕まえられず、音声レベルのゲート(AP-20)が別途必要 | `segmentMerge.test.ts`(実ログ入力+下限+境界3/4連続) |
-| S27-6 | **精度計測**: CER純関数(`src/shared/textMetrics.ts`: 正規化+編集距離、言語非依存)とA/Bベンチ(`scripts/experiments/stt-bench-apple.ts`: ベンチ専用ポート18178/9でwhisperと衝突なし)。2026-08-11計測: クリーン短文フィクスチャでは両者CER≈0%、final到達はApple側が一貫して先行(実会話音声での差は実地確認事項) | `textMetrics.test.ts`+ベンチ実行 |
+| S27-12 | **同語反復の幻覚フィルタ(エンジン非依存の後段防御)**: 無音・低品質入力ではSTTエンジンを問わず同語反復の幻覚が出る(実測: 相手ch/Apple(撤去前) `I, I, I, I, I stand this schedule`、自分ch/whisper `Oh, oh, oh, oh, oh.`)。`isNoiseText`(@shared/segmentMerge)に`hasRunawayRepetition`を追加し、**短いトークン(4文字以下)が4回以上連続**したfinalを落とす。`gateSttEvent`(CORE-2の単一チョークポイント)が全finalを通るため追加の配線は不要——**S32-1のクラウドSTT finalも同じ関門を通る**(この行がエンジン非依存の防御として残る理由)。閾値は上限・下限とも**実ログの実物**で固定する(合成データで決めない=AP-15/AP-20)。正常な反復(「はいはい」「そうそう」/`Yes, yes, I agree`/`really really really really important`)は落とさない。**限界**: 反復を伴わない幻覚(`続き市議会の議事内容を…`)は捕まえられない | `segmentMerge.test.ts`(実ログ入力+下限+境界3/4連続) |
 | S27-7 | **translate-appleヘルパー**(`scripts/translate-apple.swift`→`vendor/bin/translate-apple`): `probe <src:dst...>`=ペア状況(installed/supported/unsupported)。`serve`=NDJSON要求`{id,source,target,text[,candidates]}`→応答`{id,text|error}`の常駐プロセス。`source="auto"`はNLLanguageRecognizer(オンデバイス)でcandidates(サポート言語)制約の言語検出を行い、検出言語=targetなら原文をそのまま返す(S30-3)。セッションは(source,target)ごとにキャッシュ、`prepareTranslation`で資産取得。**mainキューを塞がずdispatchMainで回す**(semaphore待ちはTranslationのコールバック配送とデッドロックする) | 実機スモーク(ja→en/en→ja/ja→zh)。`scripts/experiments/apple-mt-smoke.ts` |
 | S27-9 | **tts-appleヘルパー**(`scripts/tts-apple.swift`→`vendor/bin/tts-apple`): `probe <bcp47...>`=ロケール別の導入済み最高品質声(premium>enhanced>default)。`serve`=NDJSON要求`{id,voice,text[,rate]}`→応答`{id,path}`(24kHz PCM16 mono WAV一時ファイル。呼び出し側が読後削除)。`{id,cancel:true}`で`stopSpeaking`。mainキュー配送のためdispatchMain必須。stdin EOFは処理中ジョブをドレインしてから終了 | 実機スモーク+`tts-bench-apple.ts` |
 
@@ -344,8 +341,11 @@ Qwen/llama.cpp・Kokoro/say・モデルDL機構は削除(旧仕様の復元はgi
 | S28-1 | **同時通訳マイクの音響AEC(opt-in)**: `audio-feed`第4引数`1`でApple VoiceProcessingIO取込(同一出力デバイスに鳴る他アプリ音声=会議相手音声・AI音声のスピーカー漏れをマイク信号から打ち消す。Kanary/FaceTime同方式)。AGCは自前ゲインと干渉するため無効化。`config.speak.live.voiceProcessing`(既定false=S7-19(v2)のraw取込を維持)、`JIDO_VOICE_PROCESSING=1/0`で強制。**フェイルオープン**: VPIO起動2秒以内の異常終了はVoiceAgentがraw取込へ自動縮退して継続。既定ONへの昇格は実機A/B(スピーカー再生環境でS19-1 drop-echo発生数と訳質を比較)の結果で判断する。ヘッドレス環境ではVPIO初期化が進まないことを実測済み(TCC/デーモン依存)——実機アプリ文脈での検証が受け入れ条件 | `voiceAgent.test.ts`(引数・縮退)+実機A/B(未) |
 
 ### S30. ローカル=Apple純正一本化
-ローカルモードの全処理をmacOS内蔵AIへ一本化: STT=SpeechAnalyzer(S27)、字幕翻訳=Translation、
-LLM(議事録・逐次整形・simul翻訳)=**Apple Foundation Models(Apple Intelligence)**、TTS=AVSpeech。
+ローカルモードの全処理をmacOS内蔵AIへ一本化(2026-08-11): STT=SpeechAnalyzer(S27)、
+字幕翻訳=Translation、LLM(議事録・逐次整形・simul翻訳)=**Apple Foundation Models
+(Apple Intelligence)**、TTS=AVSpeech。
+**改訂(2026-08-14 S32-3)**: STT=SpeechAnalyzerは撤去し、**ローカルSTTはwhisper.cpp一本**
+(実声A/Bベンチの品質判断。翻訳・LLM・TTSのApple一本化はそのまま)。
 縮退レーン(Qwen/llama.cpp・Ollama・Kokoro・say)とモデルDL機構は全削除する。
 **訂正(2026-08-11)**: 当初「追加ダウンロードゼロ」と書いたが、**STTについては成立しない**。
 自分chは`language:'auto'`固定でApple SpeechTranscriberが使えず常にwhisperを通るため、
@@ -363,7 +363,7 @@ Windows展開を見据えた抽象は作らない(Mac一本化決定に従う。
 | S30-6 | **同時通訳はクラウド専用**: ローカルモードでは`startLive`が開始せず理由を通知する(オンデバイスLLMでは同時通訳のパフォーマンスが出ないためのユーザー仕様決定 2026-08-11)。ヘッダーのトグルもlocal実効時はdisabled+理由tooltip。逐次通訳(通訳キー)はlocalでも提供する。E2E localプロファイルのV8は「開始が拒否されidleに留まる」検証へ置換 | `npm run test:e2e:local`(V8 live拒否)+実機UI |
 | S30-7 | **逐次通訳AI音声の送出経路(実地バグ修正 2026-08-11)**: rendererのCSPに`media-src 'self' blob:`が必須。逐次レーンはmainから届いたWAVをBlob URL化して`<audio>`+`setSinkId`で仮想マイクへ流すため、`default-src 'self'`だけではCSPが読み込みを拒否し`play()`が"The element has no supported sources"で失敗→「⚠︎相手に未送出」のまま**全モードで無音**になる(liveレーンはAudioWorkletでBlobを使わないため露見しなかった)。あわせて (a) 送出TTSバイト数を`ttsAudioBytes`として計上し`/state`へ公開(rtAudioBytesはrealtime受信専用のため、V3がlocalで常に失敗していた)、(b) `JIDO_E2E`/`JIDO_DEBUG`時はrendererの`[dbg]`consoleをmainへ転送し、sink未解決・setSinkId失敗・play失敗の理由を残す | `npm run test:e2e:seq`(ja→en/en→ja/zh→ja。仮想マイク実信号peak>0.012+ai音声バイト増) |
 | S30-8 | **ガードレール拒否文を発話しない**: オンデバイスFMは会議の普通の発言でも安全ガードレールが誤作動し拒否文を返すことがある(実測: 「デフォルトでOS標準のものを使いたい」相当の内容で `I'm sorry, but I cannot provide a response to this request as it is inappropriate and offensive.`)。通訳は訳文をそのまま相手へ読み上げるため、純関数`looksLikeRefusal`(@shared/llmOutput)で拒否の定型を検出し、検出時は**原文読み上げへ切り替えてユーザーへ通知**する。謝罪を含む正当な訳文(「申し訳ありません、遅れました」等)は通す | `llmOutput.test.ts` |
-| S30-9 | **レーンごとに独立プロセス(設計原則の徹底)**: 相手ch聞き取り・自分ch聞き取り・翻訳・議事録は互いをブロックしないよう別プロセスで並行させる。STTは既に分離済み(相手=stt-apple / 自分=whisper-server :8179, S1-9)だったが、**翻訳が単一プロセス共用**かつ**逐次通訳の翻訳が議事録と同じFMプロセス**を使っていたため、議事録生成中に逐次通訳の初回トークンが0.6秒→**19.4秒**へ悪化し「翻訳中のまま出ない」事故になった(実測2026-08-11)。対処: (a) `AppleMtOptions.lane`でレーン別の常駐プロセスを持つ(`listen`=相手ch字幕 / `speak`=逐次通訳)、(b) localの逐次通訳の翻訳は**FMではなくspeak専用Apple Translationプロセス**を使う。cloudは従来どおり文脈・スタイル注入のLLM Rewriter | `npm run test:e2e:seq`+競合実測(修正後: 逐次1.5s/議事録1.7s/字幕2.3sが並行) |
+| S30-9 | **レーンごとに独立プロセス(設計原則の徹底)**: 相手ch聞き取り・自分ch聞き取り・翻訳・議事録は互いをブロックしないよう別プロセスで並行させる。STTは既に分離済み(当時: 相手=stt-apple / 自分=whisper-server :8179, S1-9。現在はS32-1)だったが、**翻訳が単一プロセス共用**かつ**逐次通訳の翻訳が議事録と同じFMプロセス**を使っていたため、議事録生成中に逐次通訳の初回トークンが0.6秒→**19.4秒**へ悪化し「翻訳中のまま出ない」事故になった(実測2026-08-11)。対処: (a) `AppleMtOptions.lane`でレーン別の常駐プロセスを持つ(`listen`=相手ch字幕 / `speak`=逐次通訳)、(b) localの逐次通訳の翻訳は**FMではなくspeak専用Apple Translationプロセス**を使う。cloudは従来どおり文脈・スタイル注入のLLM Rewriter | `npm run test:e2e:seq`+競合実測(修正後: 逐次1.5s/議事録1.7s/字幕2.3sが並行) |
 | S30-10 | **FM出力の上限**: `config.appleFm.defaultMaxTokens`(既定700)を呼び出し側未指定時に必ず適用し、LiveMinutes=600 / 議事録=1500 / プロファイル蒸留=800を明示する。無制限だとFMが敷衍を続け(実測: 議事録1回で19.3秒・3392文字)、CPUと自身のプロセスを長時間占有する | `appleFm.test.ts`(既定上限の付与)+競合実測 |
 | S30-11 | **終了と画面異常の可観測性**: (a) `will-quit`の片付け(議事録保存・既定入力の復元)は最大8秒で打ち切って必ず`app.exit(0)`する。旧実装は`preventDefault()`後の非同期連鎖が1つでも固まると exit に到達せず、**窓を閉じてもプロセスとヘルパーが残るゾンビ状態**になった。(b) `render-process-gone`/`unresponsive`を記録しユーザーへ通知する(従来は無記録で「アプリが落ちた」の切り分けが不能だった)。(c) rendererのerror/warningコンソールもJIDO_DEBUG時はmainへ転送する | `quitGuard.test.ts`(期限切れで必ずexit・exitの一意性・片付け失敗/同期例外でも終了)+実機(⌘Q後にプロセスが残らないこと) |
 | S30-12 | **LLM出力の正規化と描画の隔離(実地事故 2026-08-11)**: LLMはスキーマを指示しても要素の形を守らない(実測: LiveMinutesの`actionItems`を文字列でなく`{task, deadline}`/`{content}`で返す)。旧実装は`as string[]`の型アサーションで素通しており、rendererのReactが `Objects are not valid as a React child` を投げて**ツリー全体がunmount→画面が真っ暗**になった(会議中にコクピットが消える致命事故)。対処: (a) main→rendererの関門で純関数`normalizeLiveMinutes`(@shared/liveMinutes)が要素ごとに実型を検査し「担当: 内容(期限)」形式の文字列へ落とす(型アサーション禁止)、(b) 発言ログ・議事録パネルを`ErrorBoundary`で包み、壊れた値が来てもパネル単位で切り離して通訳・字幕は動作継続する | `liveMinutes.test.ts`(実地入力の再現含む)+ErrorBoundary目視 |
@@ -374,6 +374,21 @@ Windows展開を見据えた抽象は作らない(Mac一本化決定に従う。
 | S30-17(T72/T73) | **アイドル停止を翻訳・TTSへも適用(S30-15の適用範囲を広げる)**: FMだけが`idleShutdownMs`でプロセスを畳み、`AppleTranslator`/`AppleTts`は`dispose()`まで常駐し続けていた(CORE-0「片側だけ直した」状態)。両者に`config.*.idleShutdownMs`(既定90秒)を追加し、実行中の要求が無くなったら常駐プロセスを終了する(次の要求で`ensureChild`が自動再起動)。レーン分離でプロセス数が増えるため、使っていないレーンを畳むのは分離とセットの作法。翻訳側はレーン別インスタンスとアイドル停止のテストが**存在しなかった**ため併せて追加した(実装だけあってCORE-1の機構的裏づけが無い状態の解消) | `appleMt.test.ts`(レーン別・アイドル停止・停止後の再起動)+`appleFm.test.ts` |
 | S30-5 | **ダウンロードゼロ**: `config.localAssets`・modelDownload・`LOCAL_MODELS_*` IPC・設定/診断のモデルDL UI・onnxruntime-node/kuromoji/pinyin-pro/phonemizer依存を全削除。設定のローカル選択時は「すべてmacOS内蔵AIで処理・追加ダウンロード不要」を表示。Whisper(縮退用STT)のモデルのみ従来どおり`npm run setup:models` | typecheck+`npm test`(参照ゼロ)+設定UI目視 |
 | S30-16改 | **配布検証の関心分離(AP-18)**: `packaging.test.ts` が `extraResources` の実体存在を `existsSync` で検証しており、`.gitignore`対象の `vendor/**`・`data/models` が無いworktree・クリーンクローン・CIで**必ず失敗**した(worktree並行が標準運用のため事実上いつでも赤)。**宣言の正しさ=ユニットテスト / 実体の存在=`npm run preflight:dist`** へ分離。テスト側はビルド時生成資産を「1つでも揃っていれば全部揃うことを要求」の条件付き検証にした。撤廃資産・タイポの検出力は不変(注入試験で確認) | `packaging.test.ts`(worktreeで緑)+`npm run preflight:dist` |
+
+### S32. クラウドSTT主経路(2026-08-14)
+実声A/Bベンチ(クラウド圧勝、Apple最下位で幻覚傾向=AP-20のクラス解消)を受けた方針転換
+(ユーザー決定 2026-08-14)。**クラウドモードのSTTはOpenAI Realtime transcriptionを正**とし、
+whisper.cppをフォールバック/ローカル用に、Apple SpeechAnalyzerを撤去する。
+サービス上の位置づけ: **クラウド=正式版、ローカル=ベータ/フォールバック**。
+> 前提(CORE-0b): この章の決定はすべて「実声A/Bでクラウドの品質が明確に上」という計測に
+> 依存する。モデル改定等でこの前提が変わったら選択規則(S32-1)から再検討する。
+
+| ID | 仕様 | テスト |
+|---|---|---|
+| S32-1 | **クラウドSTT主経路+選択純関数**: クラウドのSTTは`OpenAiRealtimeStt`(`src/main/pipeline/stt/openaiSpeech.ts`、WS `wss://api.openai.com/v1/realtime?intent=transcription`)。session.updateは`{type:'transcription', audio.input.format=audio/pcm@24k, transcription.model/language, turn_detection:server_vad}`(公式docs 2026-08-14確認)。partial=`conversation.item.input_audio_transcription.delta`(item_id別に累積)、final=同`.completed`(**サーバのtranscriptが正**。delta累積で上書きしない)。音声は16k正規形→`resample16to24`→base64 append、PTT flushは`input_audio_buffer.commit`。モデルは`config.openaiStt.models`(既定`gpt-4o-mini-transcribe`/品質`gpt-4o-transcribe`、`JIDO_STT_CLOUD_MODEL=quality`で切替)。**選択は純関数`decideSttEngine({engine, mode, cloudActive})`**: auto=実効cloudかつクラウド活性(S32-2)ならopenai、さもなくばlocalWhisper。start失敗・**セッション途中のWS断**は旧S27-5と同じ**フェイルオープン**でwhisperへ縮退しListenを止めない+announceMessageで通知(try/catch除去とcloudActiveゲート素通しの2変異で計5件の失敗を確認済み)。`JIDO_STT_ENGINE`の逃がし弁は維持し、**E2Eは常にlocalWhisper強制**(実APIへ注入音声を流さない+オフライン緑)。**CORE-4**: languageは必ず明示し、'auto'だけを`buildTranscriptionSessionUpdate`内でフィールド省略=Realtimeの多言語自動判定へマップ(「省略=en固定」の構造を作らない)。**CORE-1**: 相手ch・自分ch・逐次通訳(Speak)はそれぞれ**別WSセッション**。simulエンジンのSTTはwhisperのまま(キー無し/クラウド不可時のlive縮退エンジンで、クラウドSTTが使える局面がない)。**S27-1の無音キープアライブは移植しない**(あれはSpeechAnalyzerの解析停止対策。クラウドへゼロPCMを注ぐと無音への課金と幻覚の二重被害) | `openaiSpeech.test.ts`(選択マトリクス・言語マップzh含む・イベント変換)+`sttFailOpen.test.ts`(縮退・条件引き継ぎ・WS断シグナル。変異注入で失敗確認済み)+実機スモーク`scripts/experiments/openai-stt-smoke.ts` |
+| S32-2 | **クラウド活性の状態機械と表示**: 活性=インターネット到達かつAPIキーあり。判定は純関数(`@shared/cloudHealth`: `reduceCloudHealth`/`isCloudActive`)、実行系は`src/main/cloudHealth.ts`(軽量HEADプローブ=401でも「到達」。オンライン30s周期/オフライン指数バックオフ2s→30s、STT失敗シグナル`noteCloudSttFailure`で即時再プローブ)。**起動時は常にクラウド前提**=未判定(online=null)は活性扱い(ユーザー決定 2026-08-14。逆にすると起動直後のListenが毎回whisperで始まる)。状態変化は既存status IPC(`AppStatus.cloudActive`)でpushし、非活性中はヘッダーに**「クラウドなし」バッジ**(クリックで設定へ=S26-8④)+遷移時のみannounce(復帰時は「次のセッションから復帰」) | `cloudHealth.test.ts`(遷移・バックオフ・活性判定)+実機UI |
+| S32-3 | **Apple STT撤去**: `scripts/stt-apple.swift`/`vendor/bin/stt-apple`/`appleSpeech.ts`/`config.appleStt`/`appleSpeech.test.ts`を削除(**translate-apple / tts-apple / llm-appleは残置**=ローカルレーンの正)。縮退の防御は`sttFailOpen.test.ts`がクラウド→whisperの形で継続(同じ性質の防御を残す)。実験スクリプト(apple-stt-smoke/stt-bench-apple)はretiredヘッダー明記で史料残置。全消費者の列挙はコミットe8f091aに記録。復元はgit履歴 | `packaging.test.ts`(stt-apple.swiftを同梱必須から除去+復活禁止コメント)+grep残存ゼロ確認 |
+| S32-4 | **モード意味論とUI文言**: 実効モード=`cloud`設定 かつ クラウド活性(`effectiveProcessingMode`)。オフライン・キー無しの間はcloud設定でも**実効local**へ倒し「クラウドなし」を表示、回復で自動復帰。反映は**Speak idle境界のみ**(S20-1維持)、`JIDO_PROCESSING_MODE`使用時はクラウド活性でモードを動かさない(E2E決定性)。同時通訳はクラウド非活性でも開始不可(S30-6のクラウド専用判定を活性まで拡張。engineOverride=デバッグAPI/E2Eは逃がし弁として素通し)。設定UIは**クラウド(正式版・推奨)/ローカル(ベータ)**の位置づけを明記 | 設定UI/HeaderBar目視+`liveSimulRecovery.test.ts`(override素通し)+`npm test` |
 
 ## H. 検証・E2E
 

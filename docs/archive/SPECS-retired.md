@@ -8,8 +8,20 @@
 
 ## S27. Apple純正STTエンジン(macOS 26+)
 
+**S32-3(2026-08-14)でApple STT(SpeechAnalyzer)を撤去**: 実声A/Bベンチで
+クラウド(OpenAI Realtime)が最上位、Appleが最下位+幻覚傾向(AP-20)という
+ユーザー決定。エンジン選択・フェイルオープンの問いは S32-1 が引き継いだ
+(縮退の防御は `sttFailOpen.test.ts` がクラウド→whisperの形で継続)。
+翻訳(S27-7)・TTS(S27-9)・幻覚フィルタ(S27-12)は現行のまま SPECS.md にある。
+
 | ID | 内容 |
 |---|---|
+| S27-1(廃止 2026-08-14 S32-3) | stt-appleヘルパー(SpeechAnalyzer、NDJSONプロトコル、無音キープアライブ)。キープアライブはSpeechAnalyzer固有の解析停止対策であり、クラウドSTTへは**移植禁止**(無音への課金と幻覚) |
+| S27-2(廃止 2026-08-14 S32-3) | ロケール解決(`config.appleStt.locales`)。クラウドSTTはISO-639-1でアプリの言語コードがそのまま通るため表ごと不要 |
+| S27-3(廃止 2026-08-14 S32-3) | エンジン自動選択(Apple probe+言語具体値)。後継はS32-1の`decideSttEngine({engine, mode, cloudActive})` |
+| S27-4(廃止 2026-08-14 S32-3) | NDJSONイベント変換(`NdjsonBuffer`/`AppleSttEventMapper`)。後継はS32-1の`OpenAiSttEventMapper`(item_id採番) |
+| S27-5(廃止 2026-08-14 S32-3) | Apple→whisperフェイルオープン。**防御の性質はS32-1(クラウド→whisper)が同型で継続**し、`sttFailOpen.test.ts`を書き換えて維持 |
+| S27-6(廃止 2026-08-14 S32-3) | Apple vs whisperのA/Bベンチ(stt-bench-apple.ts、retiredヘッダーで史料残置)。CER純関数`textMetrics`は言語非依存の資産として現存 |
 | S27-8(廃止 2026-08-11) | AppleFirstTranslator(Apple優先+LLM縮退)と`decideMtRoute`はS30-3(Apple一本+再試行)で置換し削除 |
 | S27-10(廃止 2026-08-11) | LocalTtsRouter(Apple→Kokoro→say)と`appleVoiceUsable`品質ゲートはS30-4(Apple一本)で置換し削除 |
 

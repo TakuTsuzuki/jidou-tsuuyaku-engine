@@ -119,9 +119,9 @@ ANTIPATTERNS.md の各エントリ。**「前提」欄が空のエントリを�
 
 | レーン | ローカルモード | クラウドモード | 分離 |
 |---|---|---|---|
-| 聞く・相手ch | 言語明示→`stt-apple` / auto→`whisper-server:8178` | 同左(モード非依存) | ✅ 専用プロセス |
-| 聞く・自分ch | 常に `whisper-server:8179`(auto固定。理由は [AP-06](ANTIPATTERNS.md#ap-06)) | 同左(モード非依存) | ✅ 専用プロセス |
-| 逐次通訳・STT | `whisper-server:8179`(**自分chと同一プロセス**) | 同左(モード非依存) | ⚠️ **共用**。下記の前提つき |
+| 聞く・相手ch | `whisper-server:8178` | クラウド活性時=OpenAI Realtime STT(**相手ch専用WS**)/ 非活性は`whisper-server:8178`へ縮退(S32-1) | ✅ 専用プロセス/専用WS |
+| 聞く・自分ch | `whisper-server:8179`(auto固定。理由は [AP-06](ANTIPATTERNS.md#ap-06)) | クラウド活性時=OpenAI Realtime STT(**自分ch専用WS**。auto=language省略の多言語自動判定)/ 非活性は同左 | ✅ 専用プロセス/専用WS |
+| 逐次通訳・STT | `whisper-server:8179`(**自分chと同一プロセス**) | クラウド活性時=OpenAI Realtime STT(**Speak専用WS**)/ 非活性はローカル欄と同じ | ⚠️ whisper経路のみ**共用**。下記の前提つき |
 | 字幕翻訳 | `translate-apple` lane=`listen` | OpenAI LLM | ✅ S30-3 / S30-9 |
 | 逐次通訳・翻訳 | `translate-apple` lane=`speak` | OpenAI Rewriter | ✅ S30-9 |
 | 逐次通訳・音声合成 | `tts-apple`(AVSpeech) | OpenAI TTS(キー無し→Apple) | ✅ 別ヘルパー |
@@ -140,6 +140,8 @@ ANTIPATTERNS.md の各エントリ。**「前提」欄が空のエントリを�
 逐次通訳の STT は自分ch と `whisper-server:8179` を**共用**している
 (`serverPool.ts` の `WhisperChannel = 'remote' | 'my'` に Speak 用のチャンネルが無く、
 `speak/consecutive.ts` が `channel:'my'` で起動する)。
+S32-1 以後この共有が残るのは**whisper経路(ローカルモード/クラウド縮退時)だけ**で、
+クラウド活性時は各レーンが独立したWSセッションを張るため該当しない。
 
 - **前提**: `src/shared/micRouting.ts` の純関数が **recording と idle-me を排他に振り分ける**
   ため、両者が同時に推論することが現状は無い。だから共用でも直列化事故が起きない
@@ -154,10 +156,10 @@ lane 必須の**単一マネージャへ集約**すれば、新しいヘルパ�
 
 | 種別 | 箇所 |
 |---|---|
-| **長命 `spawn()`(9)** | `hotkeys.ts`(PTT監視)/ `capture/systemTap.ts`(audio-tap)/ `appleFm.ts`(llm-apple)/ `translate/appleMt.ts`(translate-apple)/ `tts/appleTts.ts`(tts-apple)/ `stt/appleSpeech.ts`(stt-apple)/ `stt/serverPool.ts`(whisper-server)/ `diarize/embedClient.ts`(node子プロセス)/ `speak/voiceAgent.ts`(audio-feed) |
+| **長命 `spawn()`(8)** | `hotkeys.ts`(PTT監視)/ `capture/systemTap.ts`(audio-tap)/ `appleFm.ts`(llm-apple)/ `translate/appleMt.ts`(translate-apple)/ `tts/appleTts.ts`(tts-apple)/ `stt/serverPool.ts`(whisper-server)/ `diarize/embedClient.ts`(node子プロセス)/ `speak/voiceAgent.ts`(audio-feed)。※`stt/appleSpeech.ts`(stt-apple)はS32-3で撤去し9→8 |
 | **`audioSetup.ts`** | `promisify(execFile)` で `run()` を7回。`set-default-input` を含む **[CORE-3](#core-3) の実行系**。`execFile(` の grep では**1件も引っかからない** |
-| 短命 `execFile`(ビルド) | swiftc 自動リビルド 5箇所(`appleFm` / `appleMt` / `appleTts` / `appleSpeech` / `hotkeys`) |
-| 短命 `execFile`(probe) | 可用性判定 4箇所(同上4ヘルパー) |
+| 短命 `execFile`(ビルド) | swiftc 自動リビルド 4箇所(`appleFm` / `appleMt` / `appleTts` / `hotkeys`。`appleSpeech`はS32-3で撤去) |
+| 短命 `execFile`(probe) | 可用性判定 3箇所(`appleFm` / `appleMt` / `appleTts`) |
 | その他 | `serverPool.ts` の `lsof`(ポート所有者検出)/ `minutesFile.ts` の `open -R` |
 
 > **数え方の注意**: `audioSetup.ts` は `const run = promisify(execFile)` でラップしているため、
@@ -179,7 +181,8 @@ lane 必須の**単一マネージャへ集約**すれば、新しいヘルパ�
   ([AP-02](ANTIPATTERNS.md#ap-02) 議事録が会議中ずっと走って端末が重くなった件)。
   したがってレーン分離は**アイドル時のプロセス停止とセットで設計する**(S30-15はこれを満たす)
 - クラウドモードでは各リクエストが独立したHTTP/WSなので、この原則は主にローカルモードで効く。
-  cloud 側は単一の OpenAI クライアントのままでよい
+  cloud 側のLLMは単一の OpenAI クライアントのままでよい。ただし**STTのRealtime WSは
+  レーン別(相手ch・自分ch・Speak)に別セッションを張る**(S32-1。1本のWSに多重化しない)
 
 ---
 
@@ -260,16 +263,20 @@ lane 必須の**単一マネージャへ集約**すれば、新しいヘルパ�
 最も発見が遅れる種類のバグになる。
 
 **適用箇所**: `src/main/pipeline/stt/whisperClient.ts`(`form.append('language', language)`)/
+`src/main/pipeline/stt/openaiSpeech.ts`(`buildTranscriptionSessionUpdate`。'auto' だけを
+フィールド省略=Realtimeの多言語自動判定へマップし、**省略を書けるのはこの関数の中だけ**)/
 `src/shared/wav.ts` / `src/main/pipeline/capture/`。E2E注入経路も同じ形式に揃える。
 
 **破った事故**: 英語幻覚訳(S1系。language 省略時)
 
 **守っているテスト**: `tests/wav.test.ts` / `tests/streamingSession.test.ts` /
-`tests/appleSpeech.test.ts`
+`tests/openaiSpeech.test.ts`(S32-1: 'auto'の省略マップと具体言語の明示)
 
 **前提**: whisper は `language` 引数で auto を受け付け、**判定結果を応答に含めて返す**
 (`json.language`)。この1パス特性が [AP-06](ANTIPATTERNS.md#ap-06) の設計を成立させている。
-Apple `SpeechTranscriber` は locale 必須でこれができない。
+OpenAI Realtime transcription は language **省略が多言語自動判定**(en固定ではない)だが、
+省略と'auto'の対応を1関数に閉じ込めて「うっかり省略=en固定」の類型を構造的に防ぐ。
+(Apple `SpeechTranscriber` は locale 必須で auto 不可だった=S32-3で撤去)
 
 ---
 
@@ -284,7 +291,9 @@ Apple `SpeechTranscriber` は locale 必須でこれができない。
 **なぜ**: 要求 R23。言語切替で特定機能が壊れる実地バグが多発した。
 言語名を直接書いたコードは、切替時にどこが壊れるか静的に追えない。
 
-**適用箇所**: 言語表は `src/shared/langs.ts` と `config.appleStt.locales` の2箇所に集約。
+**適用箇所**: 言語表は `src/shared/langs.ts` と `config.appleMt.languages` /
+`config.appleTts.locales` に集約(旧 `config.appleStt.locales` は S32-3 で撤去。
+クラウドSTTはISO-639-1でアプリの言語コードがそのまま通るため表が不要)。
 **コード側に言語分岐を書かない**(言語を増やすときは表だけを編集して済む状態を保つ)。
 プロンプトは「自分の言語」「相手の言語」を変数で埋める。
 
