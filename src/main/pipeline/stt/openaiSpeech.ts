@@ -1,0 +1,300 @@
+import WebSocket from 'ws'
+import { resample16to24 } from '@shared/pcm'
+import type { SttEvent, SttProvider, SttSession, SttSessionOptions } from './SttProvider'
+
+/**
+ * S32-1: OpenAI Realtime transcription(WebSocket)によるクラウドSTT主経路。
+ * 実声A/Bベンチ(2026-08-14 ユーザー決定)でクラウドが最高品質だったため、
+ * クラウドモードのSTTはこれを正とし、whisper.cppはフォールバック/ローカル専用へ。
+ *
+ * API契約(公式docs 2026-08-14確認: developers.openai.com/api/docs/guides/realtime-transcription):
+ * - 接続: wss://api.openai.com/v1/realtime?intent=transcription(Authorization: Bearer)
+ * - 設定: session.update {session:{type:'transcription', audio:{input:{
+ *     format:{type:'audio/pcm', rate:24000}, transcription:{model, language?}, turn_detection}}}}
+ * - 音声: input_audio_buffer.append {audio: base64 PCM16 24kHz mono}
+ * - partial: conversation.item.input_audio_transcription.delta {item_id, delta}
+ * - final:   conversation.item.input_audio_transcription.completed {item_id, transcript}
+ * - flush(PTT確定): input_audio_buffer.commit
+ * WS・再接続の作法は translate/realtimeSpeech.ts(S8)を踏襲する。
+ *
+ * S27-1の無音キープアライブは**移植しない**(D5: あれはApple SpeechAnalyzerの解析停止対策。
+ * クラウドへゼロPCMを注ぎ続けると無音への課金と幻覚の両方を招く)。
+ */
+
+export interface OpenAiSttOptions {
+  url: string
+  /** モデルはconfigに集約(既定=低コスト/品質側の切替可能) */
+  models: { default: string; quality: string }
+  modelChoice: 'default' | 'quality'
+  label: string
+  /** WSオープン+session.update送信までの許容時間(超過はstart失敗→whisper縮退) */
+  readyTimeoutMs: number
+}
+
+/**
+ * S32-1: エンジン選択の純関数(旧S27-3 decideSttEngineの後継)。
+ * auto =「実効モードがcloudかつクラウド活性(オンライン+APIキー)ならopenai、さもなくばwhisper」。
+ * 明示指定(JIDO_STT_ENGINE)はそのまま従う(E2EはlocalWhisper強制でオフライン緑を維持)。
+ */
+export function decideSttEngine(input: {
+  engine: 'auto' | 'openai' | 'localWhisper'
+  mode: 'cloud' | 'local'
+  cloudActive: boolean
+}): 'openai' | 'localWhisper' {
+  if (input.engine !== 'auto') return input.engine
+  return input.mode === 'cloud' && input.cloudActive ? 'openai' : 'localWhisper'
+}
+
+/**
+ * CORE-4: STT要求のlanguageは必ず明示し、'auto'だけをフィールド省略へマップする。
+ * whisperの「省略=en固定」と違い、Realtime transcriptionの省略は多言語自動判定
+ * (公式仕様)。省略を書いてよいのはこの関数の中だけ——呼び出し側での省略を禁止する。
+ * 言語コードはISO-639-1で、本アプリの言語コード(ja/en/zh)がそのまま通る(R23)。
+ */
+export function buildTranscriptionSessionUpdate(
+  model: string,
+  language: 'ja' | 'en' | 'zh' | 'auto'
+): object {
+  return {
+    type: 'session.update',
+    session: {
+      type: 'transcription',
+      audio: {
+        input: {
+          format: { type: 'audio/pcm', rate: 24000 },
+          transcription: { model, ...(language === 'auto' ? {} : { language }) },
+          // サーバVADが発話境界を確定しfinal(completed)を供給する
+          turn_detection: { type: 'server_vad' }
+        }
+      }
+    }
+  }
+}
+
+/** S32-1: 16kHz PCM16(パイプライン正規形)→24kHz→base64 appendメッセージ */
+export function buildAudioAppend(pcm16: Buffer): string {
+  const samples = new Int16Array(pcm16.byteLength >> 1)
+  for (let i = 0; i < samples.length; i++) samples[i] = pcm16.readInt16LE(i * 2)
+  const up = resample16to24(samples)
+  return JSON.stringify({
+    type: 'input_audio_buffer.append',
+    audio: Buffer.from(up.buffer, up.byteOffset, up.byteLength).toString('base64')
+  })
+}
+
+export type OpenAiSttServerEvent =
+  | { kind: 'delta'; itemId: string; delta: string }
+  | { kind: 'completed'; itemId: string; transcript: string; lang?: string }
+  | { kind: 'error'; message: string }
+
+/** サーバイベントのパース。未知タイプ・壊れたJSONはnull(セッションを止めない=S8-3と同作法) */
+export function parseOpenAiSttEvent(text: string): OpenAiSttServerEvent | null {
+  let obj: Record<string, unknown>
+  try {
+    obj = JSON.parse(text) as Record<string, unknown>
+  } catch {
+    return null
+  }
+  switch (obj.type) {
+    case 'conversation.item.input_audio_transcription.delta':
+      return typeof obj.item_id === 'string' && typeof obj.delta === 'string'
+        ? { kind: 'delta', itemId: obj.item_id, delta: obj.delta }
+        : null
+    case 'conversation.item.input_audio_transcription.completed':
+      return typeof obj.item_id === 'string' && typeof obj.transcript === 'string'
+        ? {
+            kind: 'completed',
+            itemId: obj.item_id,
+            transcript: obj.transcript,
+            lang: typeof obj.language === 'string' ? obj.language : undefined
+          }
+        : null
+    case 'error': {
+      const err = obj.error as { message?: string } | undefined
+      return { kind: 'error', message: err?.message ?? 'openai-stt error' }
+    }
+    default:
+      return null
+  }
+}
+
+/**
+ * S32-1: サーバイベント→SttEventの変換と発話ID採番(純ロジック、テスト対象)。
+ * item_idごとに発話を分け、deltaは累積partial、completedはサーバのtranscriptを正とする。
+ * 時刻はAPIが返さないため、送信済み音声時間(clockMs)でstart/endを刻む
+ * (listen側は最初のイベントで壁時計へアンカーする=S19-3と同じ扱い)。
+ */
+export class OpenAiSttEventMapper {
+  private seq = 0
+  private readonly items = new Map<string, { utteranceId: string; text: string; startMs: number }>()
+
+  constructor(
+    private readonly sessionLang: string,
+    private readonly clockMs: () => number
+  ) {}
+
+  map(event: OpenAiSttServerEvent): SttEvent | null {
+    if (event.kind === 'error') return null
+    const item = this.items.get(event.itemId) ?? {
+      utteranceId: `oai-${this.seq++}`,
+      text: '',
+      startMs: this.clockMs()
+    }
+    if (event.kind === 'delta') {
+      item.text += event.delta
+      this.items.set(event.itemId, item)
+      if (item.text.trim().length === 0) return null
+      return {
+        utteranceId: item.utteranceId,
+        text: item.text,
+        isFinal: false,
+        lang: this.sessionLang === 'auto' ? undefined : this.sessionLang,
+        startMs: item.startMs
+      }
+    }
+    // completed: 発話確定。以後同じitem_idは来ない前提でクリーンアップ
+    this.items.delete(event.itemId)
+    const text = event.transcript.trim()
+    if (text.length === 0) return null
+    return {
+      utteranceId: item.utteranceId,
+      text,
+      isFinal: true,
+      // セッション言語が具体値ならそれを、autoならサーバの言語判定(あれば)を載せる
+      // (S1-6/S1-8の言語ゲートの判定材料。判定値なしは「保持」側に倒れる)
+      lang: this.sessionLang === 'auto' ? event.lang : this.sessionLang,
+      startMs: item.startMs,
+      endMs: this.clockMs()
+    }
+  }
+}
+
+class OpenAiRealtimeSttSession implements SttSession {
+  private readonly mapper: OpenAiSttEventMapper
+  private closed = false
+  private open = false
+  private readonly preOpen: string[] = []
+  /** 送信済み音声時間(ms)。イベント時刻の音声クロック(サンプル数基準) */
+  private sentMs = 0
+
+  constructor(
+    private readonly ws: WebSocket,
+    private readonly opts: SttSessionOptions,
+    sessionUpdate: object,
+    onReady: () => void,
+    onReadyError: (err: Error) => void,
+    readyTimeoutMs: number
+  ) {
+    this.mapper = new OpenAiSttEventMapper(opts.language, () => this.sentMs)
+    const timer = setTimeout(
+      () => onReadyError(new Error('openai-stt ready timeout')),
+      readyTimeoutMs
+    )
+    ws.on('open', () => {
+      clearTimeout(timer)
+      ws.send(JSON.stringify(sessionUpdate))
+      this.open = true
+      for (const msg of this.preOpen.splice(0)) ws.send(msg)
+      onReady()
+    })
+    ws.on('message', (data) => {
+      const ev = parseOpenAiSttEvent(String(data))
+      if (!ev) return
+      if (ev.kind === 'error') {
+        this.opts.onError(new Error(ev.message))
+        return
+      }
+      if (process.env.JIDO_E2E === '1' && ev.kind === 'completed') {
+        console.log(`[dbg] openai-stt completed item=${ev.itemId} text="${ev.transcript.slice(0, 80)}"`)
+      }
+      const mapped = this.mapper.map(ev)
+      if (mapped) this.opts.onEvent(mapped)
+    })
+    ws.on('error', (err) => {
+      clearTimeout(timer)
+      if (!this.open) onReadyError(err)
+      else if (!this.closed) this.opts.onError(err)
+    })
+    ws.on('close', () => {
+      clearTimeout(timer)
+      if (this.closed) return
+      const err = new Error('openai-stt websocket closed unexpectedly')
+      if (!this.open) onReadyError(err)
+      else this.opts.onError(err)
+    })
+  }
+
+  sendAudio(pcm16: Buffer): void {
+    if (this.closed) return
+    // D5: 送るのはセッション中の実キャプチャ音声のみ。ゼロ音声キープアライブは行わない
+    const msg = buildAudioAppend(pcm16)
+    this.sentMs += (pcm16.byteLength >> 1) / (this.opts.sampleRate / 1000)
+    if (this.open && this.ws.readyState === WebSocket.OPEN) this.ws.send(msg)
+    else if (!this.open) this.preOpen.push(msg)
+  }
+
+  /** PTT確定等: 現バッファを即時確定(commitでサーバがfinalを返す) */
+  flush(): void {
+    if (this.closed) return
+    if (this.open && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify({ type: 'input_audio_buffer.commit' }))
+    }
+  }
+
+  async close(): Promise<void> {
+    if (this.closed) return
+    this.closed = true
+    this.preOpen.length = 0
+    try {
+      this.ws.close()
+    } catch {
+      // already closed
+    }
+  }
+}
+
+export class OpenAiRealtimeStt implements SttProvider {
+  readonly name = 'openai-realtime-stt'
+
+  constructor(private readonly opts: OpenAiSttOptions) {}
+
+  async start(sessionOpts: SttSessionOptions): Promise<SttSession> {
+    // 不変条件: APIキーはmainプロセスのみ。ログ・エラーメッセージへも出さない
+    const apiKey = process.env.OPENAI_API_KEY
+    if (!apiKey) throw new Error('OpenAI APIキーが未設定です')
+    const model = this.opts.models[this.opts.modelChoice]
+    const ws = new WebSocket(this.opts.url, {
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'OpenAI-Safety-Identifier': 'jido-tsuyaku-local'
+      }
+    })
+    const sessionUpdate = buildTranscriptionSessionUpdate(model, sessionOpts.language)
+    return new Promise<SttSession>((resolve, reject) => {
+      let settled = false
+      const session = new OpenAiRealtimeSttSession(
+        ws,
+        sessionOpts,
+        sessionUpdate,
+        () => {
+          if (!settled) {
+            settled = true
+            resolve(session)
+          }
+        },
+        (err) => {
+          if (!settled) {
+            settled = true
+            try {
+              ws.close()
+            } catch {
+              // already closed
+            }
+            reject(err)
+          }
+        },
+        this.opts.readyTimeoutMs
+      )
+    })
+  }
+}

@@ -22,13 +22,14 @@ export interface DiarizingSttOptions {
 
 /** R16/S10: 既存STTのfinalだけへローカル話者ラベルを付けるprovider wrapper。 */
 export class DiarizingStt implements SttProvider {
-  readonly name: string
-
   constructor(
     private readonly inner: SttProvider,
     private readonly config: DiarizingSttOptions
-  ) {
-    this.name = inner.name
+  ) {}
+
+  /** S32-1: 内側の自動選択(AutoSelectStt)が開始後に実エンジン名を持つため、常に委譲する */
+  get name(): string {
+    return this.inner.name
   }
 
   async start(opts: SttSessionOptions): Promise<SttSession> {

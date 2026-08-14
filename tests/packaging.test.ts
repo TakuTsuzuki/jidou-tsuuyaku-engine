@@ -78,8 +78,8 @@ describe('S30-16 配布設定(extraResources)', () => {
     const scripts = extraResources().find((entry) => entry.from === 'scripts')
     const patterns = scripts?.filter ?? []
     // config.tsのhelperSrc・diarize.helper・PTTリスナーが参照する実体
+    // stt-apple.swift はS32-3(Apple STT撤去)で削除済み。同梱必須リストへ戻さないこと
     const required = [
-      'stt-apple.swift',
       'translate-apple.swift',
       'tts-apple.swift',
       'llm-apple.swift',

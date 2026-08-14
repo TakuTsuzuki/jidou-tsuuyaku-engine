@@ -1,3 +1,7 @@
+// retired: Apple STT撤去(2026-08-14 S32-3)。appleSpeech.ts/stt-apple.swiftは撤去済みで
+// import 先が消えているため実行できない(当時の手順の史料として残置)。
+// クラウドSTTの疎通スモークは openai-stt-smoke.ts を使う。
+//
 // S21結合スモーク: AppleSpeechSttプロバイダ実体(ready/flush/close)の実機確認
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'

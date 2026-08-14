@@ -2,30 +2,29 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SttSession, SttSessionOptions } from '../src/main/pipeline/stt/SttProvider'
 
 /**
- * S27-5: Apple STTの失敗をwhisperへ縮退させる**フェイルオープン機構**の検証。
- *
- * これは CORE-2(キャプチャ〜STTを堰き止め得る部品はフェイルオープン必須)に直接対応する
- * 安全機構でありながら、**テストが存在しなかった**(SPECSのテスト列に書かれていたのは
- * テスト名ではなく実装名`AutoSelectStt`だった)。
- * ここが壊れると「Appleヘルパーが起動できない端末でListenが丸ごと死ぬ」。
- * 症状が出るのは非対応端末だけなので、開発機では永久に気づけない。
+ * S32-1: クラウドSTT(OpenAI Realtime)の失敗をwhisperへ縮退させる**フェイルオープン機構**の検証。
+ * S27-5(Apple→whisper縮退)の後継: エンジンは替わったが「STT主経路の失敗でListenを
+ * 丸ごと止めない」という防御の性質は同じ(CORE-2に直結)。
+ * ここが壊れると「オフライン・API障害・キー失効の端末でListenが丸ごと死ぬ」。
+ * 症状が出るのはクラウドへ届かない環境だけなので、開発機では気づけない。
  */
 
-const { appleStart, whisperStart, probeSupport } = vi.hoisted(() => ({
-  appleStart: vi.fn(),
+const { openaiStart, whisperStart, cloudActive, noteFailure, notify } = vi.hoisted(() => ({
+  openaiStart: vi.fn(),
   whisperStart: vi.fn(),
-  probeSupport: vi.fn()
+  cloudActive: vi.fn(),
+  noteFailure: vi.fn(),
+  notify: vi.fn()
 }))
 
-vi.mock('../src/main/pipeline/stt/appleSpeech', async (importOriginal) => {
-  // decideSttEngine等の純関数は本物を使い、プロセスを起こす部分だけ差し替える
-  const actual = await importOriginal<typeof import('../src/main/pipeline/stt/appleSpeech')>()
+vi.mock('../src/main/pipeline/stt/openaiSpeech', async (importOriginal) => {
+  // decideSttEngine等の純関数は本物を使い、WSを張る部分だけ差し替える
+  const actual = await importOriginal<typeof import('../src/main/pipeline/stt/openaiSpeech')>()
   return {
     ...actual,
-    probeAppleSupport: probeSupport,
-    AppleSpeechStt: class {
-      readonly name = 'apple-speech'
-      start = appleStart
+    OpenAiRealtimeStt: class {
+      readonly name = 'openai-realtime-stt'
+      start = openaiStart
     }
   }
 })
@@ -36,6 +35,17 @@ vi.mock('../src/main/pipeline/stt/localWhisper', () => ({
     start = whisperStart
   },
   stopWhisperServer: vi.fn()
+}))
+
+vi.mock('../src/main/cloudHealth', () => ({
+  isCloudSttActive: cloudActive,
+  noteCloudSttFailure: noteFailure
+}))
+
+// stt/indexは実効処理モードも参照する(local=常にwhisper)。既定はcloudで固定する
+const { modeRef } = vi.hoisted(() => ({ modeRef: { current: 'cloud' as 'cloud' | 'local' } }))
+vi.mock('../src/main/pipeline/llm', () => ({
+  getProcessingMode: () => modeRef.current
 }))
 
 import { createListenStt } from '../src/main/pipeline/stt'
@@ -55,30 +65,36 @@ const opts = (language: SttSessionOptions['language']): SttSessionOptions => ({
   onError: vi.fn()
 })
 
-describe('S27-5 STTのフェイルオープン(Apple失敗→whisper縮退)', () => {
+describe('S32-1 STTのフェイルオープン(クラウド失敗→whisper縮退)', () => {
   beforeEach(() => {
-    appleStart.mockReset()
+    openaiStart.mockReset()
     whisperStart.mockReset()
-    probeSupport.mockReset()
+    cloudActive.mockReset()
+    noteFailure.mockReset()
+    notify.mockReset()
+    modeRef.current = 'cloud'
+    cloudActive.mockReturnValue(true)
   })
 
-  it('Appleの起動が失敗してもListenを止めず、whisperのセッションを返す', async () => {
-    probeSupport.mockResolvedValue(true)
-    appleStart.mockRejectedValue(new Error('stt-apple ready timeout'))
+  it('クラウドSTTの起動が失敗してもListenを止めず、whisperのセッションを返す+縮退を通知する', async () => {
+    openaiStart.mockRejectedValue(new Error('websocket connect failed'))
     const fallback = session('whisper')
     whisperStart.mockResolvedValue(fallback)
 
-    const returned = await createListenStt().start(opts('en'))
+    const returned = await createListenStt({ notify }).start(opts('en'))
 
     // 例外を投げずにセッションが返ること(=Listenが継続できること)が本質
     expect(returned).toBe(fallback)
-    expect(appleStart).toHaveBeenCalledOnce()
+    expect(openaiStart).toHaveBeenCalledOnce()
     expect(whisperStart).toHaveBeenCalledOnce()
+    // 失敗シグナルはクラウド活性の状態機械へ届く(S32-2)
+    expect(noteFailure).toHaveBeenCalled()
+    // ユーザーへの縮退通知(announceMessage経路)
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining('whisper'))
   })
 
-  it('縮退時も元のセッション条件(言語・チャンネル)をそのまま引き継ぐ', async () => {
-    probeSupport.mockResolvedValue(true)
-    appleStart.mockRejectedValue(new Error('helper spawn failed'))
+  it('縮退時も元のセッション条件(言語・チャンネル)をそのまま引き継ぐ(zh=CORE-5)', async () => {
+    openaiStart.mockRejectedValue(new Error('connect timeout'))
     whisperStart.mockResolvedValue(session('whisper'))
 
     const original = opts('zh')
@@ -87,40 +103,54 @@ describe('S27-5 STTのフェイルオープン(Apple失敗→whisper縮退)', ()
     expect(whisperStart).toHaveBeenCalledWith(original)
   })
 
-  it('Appleが成功する場合はwhisperを起動しない(無駄な二重起動をしない)', async () => {
-    probeSupport.mockResolvedValue(true)
-    const appleSession = session('apple')
-    appleStart.mockResolvedValue(appleSession)
+  it('クラウドが成功する場合はwhisperを起動しない(無駄な二重起動をしない)', async () => {
+    const cloudSession = session('openai')
+    openaiStart.mockResolvedValue(cloudSession)
 
     const returned = await createListenStt().start(opts('ja'))
 
-    expect(returned).toBe(appleSession)
+    expect(returned).toBe(cloudSession)
     expect(whisperStart).not.toHaveBeenCalled()
   })
 
-  it('言語autoは最初からwhisper(Appleはlocale必須。AP-06/AP-14の構造)', async () => {
-    probeSupport.mockResolvedValue(true)
-    whisperStart.mockResolvedValue(session('whisper'))
-
-    await createListenStt().start(opts('auto'))
-
-    expect(appleStart).not.toHaveBeenCalled()
-    expect(whisperStart).toHaveBeenCalledOnce()
-  })
-
-  it('Apple非対応の端末でもwhisperで動く(probeがfalseを返す経路)', async () => {
-    probeSupport.mockResolvedValue(false)
+  it('クラウド非活性(オフライン/キー無し)は最初からwhisper(クラウドへ一切当たらない)', async () => {
+    cloudActive.mockReturnValue(false)
     whisperStart.mockResolvedValue(session('whisper'))
 
     await createListenStt().start(opts('en'))
 
-    expect(appleStart).not.toHaveBeenCalled()
+    expect(openaiStart).not.toHaveBeenCalled()
     expect(whisperStart).toHaveBeenCalledOnce()
   })
 
+  it('ローカルモードは活性でも常にwhisper(全処理オンデバイスの約束)', async () => {
+    modeRef.current = 'local'
+    whisperStart.mockResolvedValue(session('whisper'))
+
+    await createListenStt().start(opts('auto'))
+
+    expect(openaiStart).not.toHaveBeenCalled()
+    expect(whisperStart).toHaveBeenCalledOnce()
+  })
+
+  it('セッション途中のWS断(onError)も失敗シグナルとして状態機械へ届く', async () => {
+    const cloudSession = session('openai')
+    openaiStart.mockResolvedValue(cloudSession)
+    const original = opts('en')
+
+    await createListenStt().start(original)
+
+    // AutoSelectはonErrorをラップしてクラウドへ渡している
+    const wrapped = openaiStart.mock.calls[0][0] as SttSessionOptions
+    const err = new Error('websocket closed unexpectedly')
+    wrapped.onError(err)
+    expect(noteFailure).toHaveBeenCalledWith(err)
+    // 元のonErrorにも必ず伝播する(listen側の自動復帰S1-12の起点)
+    expect(original.onError).toHaveBeenCalledWith(err)
+  })
+
   it('whisperまで失敗したときは呼び出し側へ伝える(握り潰して無音で死なない)', async () => {
-    probeSupport.mockResolvedValue(true)
-    appleStart.mockRejectedValue(new Error('apple down'))
+    openaiStart.mockRejectedValue(new Error('cloud down'))
     whisperStart.mockRejectedValue(new Error('whisper down'))
 
     await expect(createListenStt().start(opts('en'))).rejects.toThrow(/whisper down/)

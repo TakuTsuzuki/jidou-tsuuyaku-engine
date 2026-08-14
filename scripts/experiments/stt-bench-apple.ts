@@ -1,3 +1,8 @@
+// retired: Apple STT撤去(2026-08-14 S32-3)。実声A/Bベンチでクラウド>whisper>Apple
+// (Appleは最下位+幻覚傾向)というユーザー決定により、appleSpeech.ts/stt-apple.swiftは
+// 撤去済み。このスクリプトは import 先が消えているため実行できない(ベンチ手法と
+// 当時の計測条件の史料として残置)。クラウドSTTの疎通は openai-stt-smoke.ts を使う。
+//
 // S27-6: STTエンジンA/Bベンチ — Apple SpeechAnalyzer vs ローカルwhisper.cpp
 // 既存E2Eフィクスチャ(ja/en/zh)でCER・初回partial・final到達msを比較する。
 // whisperはベンチ専用ポート(18178/18179)で起動し、実アプリ・E2Eと衝突しない。

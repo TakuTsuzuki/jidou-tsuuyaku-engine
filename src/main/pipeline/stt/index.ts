@@ -1,50 +1,81 @@
 import { existsSync } from 'node:fs'
 import { config } from '../../config'
+import { isCloudSttActive, noteCloudSttFailure } from '../../cloudHealth'
+import { getProcessingMode } from '../llm'
 import { DiarizingStt } from '../diarize/DiarizingStt'
 import type { SttProvider, SttSession, SttSessionOptions } from './SttProvider'
-import { AppleSpeechStt, decideSttEngine, probeAppleSupport } from './appleSpeech'
 import { LocalWhisperStt } from './localWhisper'
+import { OpenAiRealtimeStt, decideSttEngine } from './openaiSpeech'
 
 /**
- * S27-3: セッション開始時にエンジンを決める自動選択プロバイダ。
- * 判定は純関数decideSttEngine(テスト対象)。Apple経路の失敗(ヘルパー起動不能・
- * ready timeout等)はwhisperへフォールバックし、Listenを止めない。
+ * S32-1: セッション開始時にエンジンを決める自動選択プロバイダ。
+ * 判定は純関数decideSttEngine(テスト対象)。クラウド経路の失敗(WS接続不能・
+ * readyタイムアウト・セッション途中の断)はwhisperへフォールバックし、Listenを止めない
+ * (旧S27-5 Apple→whisper縮退と同じ性質の防御。CORE-2に直結する安全機構)。
  */
 class AutoSelectStt implements SttProvider {
-  readonly name = 'auto-stt'
-  private readonly apple = new AppleSpeechStt(config.appleStt)
+  private lastEngine: string | null = null
+  private readonly openai = new OpenAiRealtimeStt(config.openaiStt)
   private readonly whisper = new LocalWhisperStt(config.localWhisper)
+
+  constructor(private readonly notify?: (message: string) => void) {}
+
+  /** 直近セッションの実エンジン名(UIのsttEngine表示用。開始前は'auto-stt') */
+  get name(): string {
+    return this.lastEngine ?? 'auto-stt'
+  }
 
   async start(opts: SttSessionOptions): Promise<SttSession> {
     const engine = decideSttEngine({
       engine: config.listen.stt.engine,
-      language: opts.language,
-      appleSupported: await probeAppleSupport(config.appleStt, opts.language)
+      mode: getProcessingMode(),
+      cloudActive: isCloudSttActive()
     })
     if (process.env.JIDO_E2E === '1') {
       console.log(`[dbg] stt engine=${engine} lang=${opts.language} channel=${opts.channel ?? 'remote'}`)
     }
-    if (engine === 'appleSpeech') {
+    if (engine === 'openai') {
       try {
-        return await this.apple.start(opts)
+        const session = await this.openai.start({
+          ...opts,
+          // S32-2: セッション途中のWS断も失敗シグナルとして状態機械へ届ける
+          // (即時再プローブ→実際にオフラインなら次セッションからwhisperへ縮退)
+          onError: (err) => {
+            noteCloudSttFailure(err)
+            opts.onError(err)
+          }
+        })
+        this.lastEngine = this.openai.name
+        return session
       } catch (err) {
-        // S27-5: Apple経路失敗はwhisper縮退(フェイルオープン。Listen継続が最優先)
+        // S32-1: クラウド経路失敗はwhisper縮退(フェイルオープン。Listen継続が最優先)
+        noteCloudSttFailure(err as Error)
+        this.notify?.(
+          `⚠ クラウドSTTに接続できないためローカルwhisperで続行します(${(err as Error).message})`
+        )
         if (process.env.JIDO_E2E === '1') {
-          console.log(`[dbg] stt apple start failed -> whisper: ${(err as Error).message}`)
+          console.log(`[dbg] stt openai start failed -> whisper: ${(err as Error).message}`)
         }
-        return this.whisper.start(opts)
       }
     }
-    return this.whisper.start(opts)
+    const session = await this.whisper.start(opts)
+    this.lastEngine = this.whisper.name
+    return session
   }
 }
 
-/** Listen用STTプロバイダの生成(選択はconfig.listen.stt.engine。パラメータはconfigに集約) */
-export function createListenStt(opts?: { diarize?: boolean }): SttProvider {
+/**
+ * Listen/Speak用STTプロバイダの生成(選択はconfig.listen.stt.engine。パラメータはconfigに集約)。
+ * notifyは縮退時のユーザー通知(announceMessage経路)。
+ */
+export function createListenStt(opts?: {
+  diarize?: boolean
+  notify?: (message: string) => void
+}): SttProvider {
   const provider: SttProvider =
     config.listen.stt.engine === 'localWhisper'
       ? new LocalWhisperStt(config.localWhisper)
-      : new AutoSelectStt()
+      : new AutoSelectStt(opts?.notify)
   if (opts?.diarize && config.diarize.enabled && existsSync(config.diarize.modelPath)) {
     return new DiarizingStt(provider, config.diarize)
   }

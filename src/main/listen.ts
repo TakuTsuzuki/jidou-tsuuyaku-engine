@@ -482,7 +482,8 @@ export class ListenPipeline {
   }
 
   private async startRemoteSession(): Promise<string> {
-    const provider = createListenStt({ diarize: true })
+    // S32-1: クラウドSTT失敗時のwhisper縮退はユーザーへ通知する(黙って品質が変わらない)
+    const provider = createListenStt({ diarize: true, notify: (m) => this.announceMessage(m) })
     const generation = ++this.remoteGeneration
     this.remoteClockAnchorMs = null
     let errored = false
@@ -510,8 +511,8 @@ export class ListenPipeline {
   private async startMySession(): Promise<void> {
     const generation = ++this.myGeneration
     let errored = false
-    const session = await createListenStt().start({
-      language: 'auto', // 会議言語で直接話す場合もあるため自動判定
+    const session = await createListenStt({ notify: (m) => this.announceMessage(m) }).start({
+      language: 'auto', // 会議言語で直接話す場合もあるため自動判定(AP-06。クラウドでも維持)
       sampleRate: config.listen.stt.sampleRate,
       channel: 'my', // S1-9
 
@@ -1180,7 +1181,9 @@ function newBackoff(): RestartBackoff {
   return { nextAt: 0, delayMs: RESTART_BACKOFF_MIN_MS, failures: 0 }
 }
 
-/** UI表示用のSTTエンジン名(モデル名は config.localWhisper.label に集約) */
+/** UI表示用のSTTエンジン名(モデル名・ラベルは config に集約) */
 function sttEngineLabel(providerName: string): string {
-  return providerName === 'local-whisper' ? config.localWhisper.label : providerName
+  if (providerName === 'local-whisper') return config.localWhisper.label
+  if (providerName === 'openai-realtime-stt') return config.openaiStt.label
+  return providerName
 }

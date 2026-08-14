@@ -12,7 +12,7 @@ import {
   chooseSpeakLane,
   RealtimeTranslateSession
 } from '../pipeline/translate/realtimeSpeech'
-import { LocalWhisperStt } from '../pipeline/stt/localWhisper'
+import { createListenStt } from '../pipeline/stt'
 import type { SttSession } from '../pipeline/stt/SttProvider'
 import { LlmTranslator } from '../pipeline/translate/openai'
 import { AppleTranslator } from '../pipeline/translate/appleMt'
@@ -110,7 +110,9 @@ export class ConsecutiveInterpreter {
       return
     }
     try {
-      const provider = new LocalWhisperStt(config.localWhisper)
+      // S32-1/CORE-1: 逐次通訳のSTTもエンジン自動選択を通す(クラウド活性ならSpeak専用WS、
+      // さもなくばwhisper 8179共用=従来どおり)。縮退通知はSpeakBarのメッセージ経路へ
+      const provider = createListenStt({ notify: (m) => this.deps.onMessage?.(m) })
       const stt = await provider.start({
         // S4-5: 言語は自動判定にし、自分の言語以外(=混入した相手の声)を検出言語で弾く。
         // myLangを強制すると相手の声が自言語へ幻覚変換されてゲートを通ってしまう

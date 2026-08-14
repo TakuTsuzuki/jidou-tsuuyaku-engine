@@ -21,18 +21,33 @@ export const config = {
       : VIRTUAL_MIC_CANDIDATES
   },
   /**
-   * S27: Apple SpeechAnalyzer STT(macOS 26+、オンデバイス・費用ゼロ)。
-   * Kanary.app解析(2026-08-11)で判明した競合同等エンジン。whisperは縮退用に保持。
+   * S32-1: クラウドSTT=OpenAI Realtime transcription(WebSocket、partial+final)。
+   * 実声A/Bベンチ(2026-08-14 ユーザー決定)でクラウドが最高品質だったため主経路にする。
+   * whisper.cppはフォールバック/ローカルモード用(Apple SpeechAnalyzerはS32-3で撤去)。
    */
-  appleStt: {
-    helperSrc: join(projectRoot, 'scripts/stt-apple.swift'),
-    helperBin: join(projectRoot, 'vendor/bin/stt-apple'),
-    label: 'Apple SpeechAnalyzer (on-device)',
-    /** R23: 言語追加はここだけで済ませる(コード側に言語分岐を書かない) */
-    locales: { ja: 'ja-JP', en: 'en-US', zh: 'zh-CN' } as Record<string, string>,
-    readyTimeoutMs: 30_000,
-    /** モデル資産の初回DL許容(回線次第。超過はwhisper縮退でセッション継続) */
-    assetTimeoutMs: 600_000
+  openaiStt: {
+    url: 'wss://api.openai.com/v1/realtime?intent=transcription',
+    /** モデルは既定=低コスト/品質側の2枚。切替はJIDO_STT_CLOUD_MODEL=quality(A/B用) */
+    models: { default: 'gpt-4o-mini-transcribe', quality: 'gpt-4o-transcribe' },
+    modelChoice: (process.env.JIDO_STT_CLOUD_MODEL === 'quality' ? 'quality' : 'default') as
+      | 'default'
+      | 'quality',
+    label: 'OpenAI Realtime STT (cloud)',
+    /** WSオープンまでの許容時間。超過はstart失敗→whisper縮退(S32-1フェイルオープン) */
+    readyTimeoutMs: 10_000
+  },
+  /**
+   * S32-2: クラウド活性(オンライン+APIキー)の監視。プローブはOpenAI到達性の軽量HEAD
+   * (401応答でも「到達」)。判定純関数は@shared/cloudHealth。
+   */
+  cloudHealth: {
+    probeUrl: 'https://api.openai.com/v1/models',
+    probeTimeoutMs: 3_000,
+    /** オンライン確認後の再検査間隔 */
+    okIntervalMs: 30_000,
+    /** オフライン時のリトライ(指数バックオフの底と上限) */
+    failBaseMs: 2_000,
+    failMaxMs: 30_000
   },
   /** S27-7: Apple Translation.framework(macOS 26+)。localモード字幕翻訳のApple優先+LLM縮退 */
   appleMt: {
@@ -164,14 +179,15 @@ export const config = {
     stt: {
       sampleRate: PCM_SAMPLE_RATE,
       /**
-       * S27-3: STTエンジン選択。'auto'=Apple SpeechAnalyzer利用可(OS26+かつ対象ロケール)なら
-       * Apple、不可・言語autoはローカルwhisperへ縮退。JIDO_STT_ENGINEで強制上書き可(E2E再現用)。
-       * (旧deepgramレーンは未配線のまま陳腐化したため削除。復元はgit履歴のdeepgram.ts参照)
+       * S32-1: STTエンジン選択。'auto'=実効モードcloudかつクラウド活性(オンライン+APIキー)
+       * ならOpenAI Realtime、さもなくばローカルwhisperへ縮退。判定は純関数decideSttEngine。
+       * JIDO_STT_ENGINEで強制上書き可(E2EはlocalWhisper強制=実APIへ流さずオフライン緑)。
+       * (旧appleSpeechはS32-3で撤去=実声A/Bで最下位+幻覚傾向。復元はgit履歴参照)
        */
-      engine: (process.env.JIDO_STT_ENGINE === 'appleSpeech' ||
+      engine: (process.env.JIDO_STT_ENGINE === 'openai' ||
       process.env.JIDO_STT_ENGINE === 'localWhisper'
         ? process.env.JIDO_STT_ENGINE
-        : 'auto') as 'auto' | 'appleSpeech' | 'localWhisper'
+        : 'auto') as 'auto' | 'openai' | 'localWhisper'
       // 会議言語/自分の言語はUIの言語選択(ListenOptions)で指定する
     },
     translator: {

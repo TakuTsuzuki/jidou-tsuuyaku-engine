@@ -113,6 +113,9 @@ async function main(): Promise<void> {
     JIDO_E2E: '1',
     JIDO_VIRTUAL_MIC: virtualMic,
     JIDO_E2E_FEED_DEVICE: virtualMic,
+    // S32-1: E2EのSTTは常にlocalWhisper強制。実APIへ注入音声を流さず(課金・非決定性の排除)、
+    // オフラインプロファイルでも従来どおり緑を維持する
+    JIDO_STT_ENGINE: 'localWhisper',
     ...profile.devEnv
   })
 
