@@ -29,7 +29,7 @@
 - **B. 翻訳・字幕** — S2 / S3
 - **C. 通訳(逐次・同時)** — S4 / S7 / S8 / S15 / S16 / S17
 - **D. 議事録・スレッド** — S5 / S12 / S13 / S31-4
-- **E. 音声経路・デバイス** — S6 / S14
+- **E. 音声経路・デバイス** — S6 / S14 / S33
 - **F. UI** — S18 / S19 / S21〜S26 / S31
 - **G. 処理モード・エンジン選択** — S20 / S28 / S30 / S32
 - **H. 検証・E2E** — S9
@@ -262,6 +262,44 @@ EpiAgent `TranslationRouter` / `StreamingResampler` の音声送信経路を忠�
 | S14-4 | (商用方針: 診断機構を製品本体へ入れない)信号レベルの途切れ診断は**随伴デバッグアプリ**(`npm run debug:companion`、別プロセス)が担う: BH16入力と実マイクをaudio-monitorヘルパーで監視し、発話中の120ms〜2sの穴を`GapDetector`(純ロジック、src/shared/signalGapはこのツール専用ライブラリ)で検出、`diagnoseOutputGap`(マイク側にも穴→mic-input / アンダーラン増→network-jitter / その他→renderer-path)で原因ホップを自動診断し、userData/debug/へセッションログを保存。本体側はS9-6の読み取り専用/state(JIDO_DEBUG=1、既定OFF)だけを提供する。`npm run dev:debug`で本体+随伴アプリを同時起動 | `signalGap.test.ts`+実機 |
 | S14-3 | E2E V8(V12方式)はカウンタの流量(VoiceAgent 480チャンク→rt→renderer)がすべて>0であることも検証する | V8/V12 |
 | S14-5 | (R21)Listen経路にもch別流量カウンタを持つ: `ingestFrames`(ChannelIngest受領)/`journalDropped`(リング溢れ破棄。正常時は常に0)/`sttConsumed`(STTセッション消費)/`finalsEmitted`(final発火)をremote/me別に保持し、`GET /state`(S9-5/S9-6)で返す。V11はこれで「journalDropped=0かつ両ch finalsEmitted>0」を機械判定する | `debugServer.test.ts`+V11 |
+
+### S33. フロント/バック境界(T71)
+
+> **目標: main = プロセスとデバイスの単一所有者、renderer = 表示と入力だけ。**
+> 根拠は実地事故3件(S31-5: UIクラッシュでTTS購読が消滅しmainは送信成功のまま /
+> CSPの`media-src`1行で全モード無音 / 仮想マイク解決規則のmain-renderer不一致)——
+> いずれも「音声経路の一部をUI層が所有していた」ことが根。
+> 到達基準は「**音声PCMと音声デバイス操作がIPC境界を渡らない**」。
+> 段取りは4段階: ①本節=境界宣言(コード変更なし) ②プロセス生成の一元化(S33-2)
+> ③デバイス操作の一元化(S33-3) ④renderer音声資産の移設(S33-4)。
+> renderer音声資産の実測(878行+App.tsxのマイク開閉制御)は
+> [HANDOVER §1.2](HANDOVER.md) を参照。
+
+#### プロセス所有権の分類(2026-08-15実測。数え方: `node:child_process` のimport元10ファイル)
+
+| 所有権 | 対象 | 備考 |
+|---|---|---|
+| レーン登録簿(lane別に1つ) | `appleFm`(S30-15済)/ `appleMt` / `appleTts` / `serverPool`(ch別whisper=チャンネル登録簿) | ②でS30-15の「lane必須+登録簿+アイドル停止」を全ヘルパーの既定へ |
+| セッション(区間ごと) | `systemTap`(Listen区間)/ `voiceAgent`(live区間)/ `embedClient`(diarize) | 区間終了で必ず停止。アイドル停止は不適用(区間が寿命) |
+| 単一(アプリに1つ) | `hotkeys`(PTT監視) | **T71対象外**(別系統。分離に混ぜない) |
+| インスタンス(呼び出しごと) | `minutesFile`(`open -R`)/ swiftcリビルド・可用性probe(`appleFm`/`appleMt`/`appleTts`) | 短命。登録簿は不要だが分類には属する |
+| **デバイス操作(第5分類)** | `audioSetup.ts`(`promisify(execFile)`×7。**CORE-3の実行系**。`spawn(`/`execFile(`のgrepに引っかからない) | ③で同じマネージャの管轄へ。**ここを外すと分離の意味が半減** |
+
+共有を許す資源は `{ shared: true, reason: '...', guardedBy: '...' }` の宣言必須。
+現状の該当は1件: 逐次通訳STTとwhisper:8179の共用(guardedBy: `micRouting`。
+[CORE-1](PRINCIPLES.md#core-1) の前提つき。クラウド活性時はレーン別WSのため該当しない)。
+
+#### IPC 38本の所有宣言(R2M 27 + M2R 11)
+
+| 分類 | チャンネル | 段階4後 |
+|---|---|---|
+| 表示・入力(rendererの正当な所有。変更なし) | LISTEN_START/STOP・LISTEN_SET_LANGS・THREAD_RESET・SPEAK_COMMIT・SPEAK_PTT・SPEAK_LIVE・MINUTES_×3・HISTORY_×5・HEADER_MENU・PANE_MENU・SETTINGS_×2・OPEN_PRIVACY_SETTINGS・SETUP_RUN・STATUS_GET / TRANSCRIPT・TRANSCRIPT_REMOVE・TRANSLATION・LIVE_MINUTES・SPEAK_STATE・STATUS・HISTORY_CHANGED | 操作の送出と表示のみ。残る |
+| **音声PCM・音声制御(境界違反。④で撤去)** | AUDIO_MIC_FRAME(取込の逆流)/ TTS_AUDIO・SPEAK_AUDIO_CHUNK・SPEAK_AUDIO_DONE(再生の順流)/ SPEAK_PLAYBACK_DONE・AUDIO_FLOW_REPORT(rendererが再生を持つ帰結)/ AUDIO_DEBUG_VMIC_FRAME・AUDIO_DEBUG_TX_FRAME(デバッグ録音の逆流) | 撤去(取込・再生ともmain所有のネイティブヘルパーへ) |
+| 表示イベント化(④で意味が変わる) | SPEAK_AUDIO_MARKER(S18-1カラオケ進捗) | 音声バイトオフセット同期から、main駆動の再生時刻イベントへ |
+
+| ID | 仕様 | 検証 |
+|---|---|---|
+| S33-1 | **境界宣言**: 到達基準は「音声PCMと音声デバイス操作がIPC境界を渡らない」。すべての外部プロセス・デバイス操作は上表の5分類のどれかに必ず属し、共有は`{shared, reason, guardedBy}`宣言必須。**新しいヘルパー・IPCチャンネルを足すときは本節の表へ行を足す**(CORE-1の表更新と同じ運用) | 文書(check:docs)。②〜④の実装がS33-2〜S33-4として本表へ行を足す |
 
 ## F. UI
 
