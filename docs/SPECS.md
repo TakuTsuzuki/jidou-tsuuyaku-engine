@@ -279,11 +279,11 @@ EpiAgent `TranslationRouter` / `StreamingResampler` の音声送信経路を忠�
 
 | 所有権 | 対象 | 備考 |
 |---|---|---|
-| レーン登録簿(lane別に1つ) | `appleFm`(S30-15済)/ `appleMt` / `appleTts` / `serverPool`(ch別whisper=チャンネル登録簿) | ②でS30-15の「lane必須+登録簿+アイドル停止」を全ヘルパーの既定へ |
-| セッション(区間ごと) | `systemTap`(Listen区間)/ `voiceAgent`(live区間)/ `embedClient`(diarize) | 区間終了で必ず停止。アイドル停止は不適用(区間が寿命) |
-| 単一(アプリに1つ) | `hotkeys`(PTT監視) | **T71対象外**(別系統。分離に混ぜない) |
-| インスタンス(呼び出しごと) | `minutesFile`(`open -R`)/ swiftcリビルド・可用性probe(`appleFm`/`appleMt`/`appleTts`) | 短命。登録簿は不要だが分類には属する |
-| **デバイス操作(第5分類)** | `audioSetup.ts`(`promisify(execFile)`×7。**CORE-3の実行系**。`spawn(`/`execFile(`のgrepに引っかからない) | ③で同じマネージャの管轄へ。**ここを外すと分離の意味が半減** |
+| レーン登録簿(lane別に1つ) | `appleFm`(S30-15済)/ `appleMt` / `appleTts` / `serverPool`(ch別whisper=チャンネル登録簿) | ②=S33-2で単一マネージャへ集約済み(取得は`getFmLane`/`getMtLane`/`getTtsLane`/`ensureWhisperServer`。lane/channel必須・既定値なし) |
+| セッション(区間ごと) | `systemTap`(Listen区間)/ `voiceAgent`(live区間)/ `embedClient`(diarize) | 区間終了で必ず停止。アイドル停止は不適用(区間が寿命)。S33-2でマネージャが追跡し、will-quitの`stopTrackedSessions()`が冪等な安全網 |
+| 単一(アプリに1つ) | `hotkeys`(PTT監視) | **T71対象外**(別系統。分離に混ぜない)。宣言表には理由つきexemptで登録 |
+| インスタンス(呼び出しごと) | `minutesFile`(`open -R`)/ swiftcリビルド・可用性probe(`appleFm`/`appleMt`/`appleTts`) | 短命。登録簿は不要だが分類には属する(`minutesFile`は理由つきexempt) |
+| **デバイス操作(第5分類)** | `audioSetup.ts`(`promisify(execFile)`×7。**CORE-3の実行系**。`spawn(`/`execFile(`のgrepに引っかからない) | ③で同じマネージャの管轄へ。**ここを外すと分離の意味が半減**。S33-2では理由つきexemptで宣言だけ済み(数え漏れの再発防止) |
 
 共有を許す資源は `{ shared: true, reason: '...', guardedBy: '...' }` の宣言必須。
 現状の該当は1件: 逐次通訳STTとwhisper:8179の共用(guardedBy: `micRouting`。
@@ -300,6 +300,7 @@ EpiAgent `TranslationRouter` / `StreamingResampler` の音声送信経路を忠�
 | ID | 仕様 | 検証 |
 |---|---|---|
 | S33-1 | **境界宣言**: 到達基準は「音声PCMと音声デバイス操作がIPC境界を渡らない」。すべての外部プロセス・デバイス操作は上表の5分類のどれかに必ず属し、共有は`{shared, reason, guardedBy}`宣言必須。**新しいヘルパー・IPCチャンネルを足すときは本節の表へ行を足す**(CORE-1の表更新と同じ運用) | 文書(check:docs)。②〜④の実装がS33-2〜S33-4として本表へ行を足す |
+| S33-2 | **プロセス生成の一元化(T71段階2)**: 外部プロセスの取得は`src/main/helperProcesses.ts`の単一マネージャ経由。宣言表`HELPER_PROCESS_DECLARATIONS`が`node:child_process`のimport元**全ファイル**を上表の5分類で登録し(managed=取得APIあり / exempt=理由必須)、取得APIは所有権種別に応じ**lane/channel/sessionを必須引数**にして既定値を持たせない(S30-15/AP-16「型で相乗り不可能」の全ヘルパーへの一般化)。共有は`{shared, reason, guardedBy}`をコード上で宣言(現状はwhisper:8179の1件のみ)。**集約は共用ではない**: lane/ch別プロセスは別のまま所有者だけを一元化(CORE-1)。アイドル停止(`config.*.idleShutdownMs`)は各クライアント実装のまま。will-quitは登録簿系を`disposeAllHelperProcesses()`、セッション系を`stopTrackedSessions()`(冪等な安全網)で畳む。`audioSetup`(デバイス操作)は③までexempt宣言のみ | `helperProcesses.test.ts`(宣言表とimport元の突合=完全性 / 迂回直接生成の機械検出 / レーン別インスタンス / セッション追跡)+`appleFm.test.ts`(S30-15系5本は無改変) |
 
 ## F. UI
 
