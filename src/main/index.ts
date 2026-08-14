@@ -34,7 +34,8 @@ import { meetingStamp } from '@shared/stamp'
 import { applyGainInt16, downsample48to16, downsample48to24, STT_LANE_GAIN, toArrayBuffer } from '@shared/pcm'
 import { ListenPipeline } from './listen'
 import { stopWhisperServer } from './pipeline/stt/localWhisper'
-import { setProcessingMode } from './pipeline/llm'
+import { getProcessingMode, setProcessingMode } from './pipeline/llm'
+import { getCloudHealth } from './cloudHealth'
 import { disposeAppleFmClients } from './pipeline/appleFm'
 import { guardedQuit } from '@shared/quitGuard'
 import { applyToEnv, loadSettings, saveSettings, toSafeSettings } from './settings'
@@ -54,6 +55,15 @@ function applyProcessingMode(mode: ProcessingMode): void {
   void listen.refreshProviders().catch((err) => {
     listen.announceMessage(`処理モードの切替に失敗: ${(err as Error).message}`)
   })
+}
+
+/**
+ * S32-4: 実効モード = cloud設定 かつ クラウド活性(オンライン+APIキー)。
+ * オフライン・キー無しの間はcloud設定でも実効localへ倒す(UIは「クラウドなし」を表示)。
+ * ユーザーが明示的にlocalを選んだ場合はそのまま。
+ */
+function effectiveProcessingMode(saved: ProcessingMode): ProcessingMode {
+  return saved === 'cloud' && !getCloudHealth().isActive() ? 'local' : saved
 }
 
 function applyPendingProcessingMode(): void {
@@ -221,6 +231,25 @@ app.whenReady().then(() => {
     // S17-5: live中のme記録はS-Tが唯一の情報源。partialもListenと同じIPCで更新する
     (draft) => listen.addSpeakTranscript(draft)
   )
+
+  // S32-2: クラウド活性(オンライン+APIキー)の監視。起動時は常にクラウド前提で、
+  // 最初のプローブ失敗から「クラウドなし」表示+whisper縮退+実効local化(idle境界)へ倒す
+  const cloudHealth = getCloudHealth()
+  cloudHealth.onChange((active) => {
+    listen.setCloudActive(active)
+    // S20-1: 実効モードの反映はSpeak idle境界のみ。JIDO_PROCESSING_MODE(検証用の
+    // 逃がし弁)使用時はクラウド活性でモードを動かさない(E2Eの決定性を守る)
+    if (process.env.JIDO_PROCESSING_MODE) return
+    const desired = effectiveProcessingMode(loadSettings().processingMode)
+    if (desired === getProcessingMode()) return
+    if (speak.phaseNow() === 'idle') {
+      pendingProcessingMode = null
+      applyProcessingMode(desired)
+    } else {
+      pendingProcessingMode = desired
+    }
+  })
+  cloudHealth.start()
 
   // S9/V1/V2/V5: 実デバイスを切り替えずパイプラインへ直接注入する。
   // startDebugServer内でJIDO_E2E=1を必須にしているため、通常起動ではソケットを作らない。
@@ -448,14 +477,20 @@ app.whenReady().then(() => {
       patch.processingMode !== undefined &&
       patch.processingMode !== prev.processingMode
     ) {
+      // S32-4: 実効モードはクラウド活性と合成する(オフラインでcloudを選んでも実効はlocal)
+      const desired = effectiveProcessingMode(next.processingMode)
       if (speak.phaseNow() === 'idle') {
         pendingProcessingMode = null
-        applyProcessingMode(next.processingMode)
+        applyProcessingMode(desired)
         providersRefreshed = true
       } else {
         // 保存は済ませ、現在セッションのproviderは固定。idle復帰時に次セッション用へ反映する。
-        pendingProcessingMode = next.processingMode
+        pendingProcessingMode = desired
       }
+    }
+    if (patch.openaiApiKey !== undefined) {
+      // S32-2: キーの有無はクラウド活性の構成要素(活性が変われば上のonChangeが走る)
+      getCloudHealth().refresh()
     }
     if (patch.openaiApiKey !== undefined && !providersRefreshed) {
       await listen.refreshProviders() // LLM再検出(OpenAI/ローカル)
@@ -516,6 +551,7 @@ app.on('will-quit', (e) => {
   stopFn?.()
   tap?.stop()
   void recorder?.stop()
+  getCloudHealth().stop() // S32-2: プローブタイマーを畳む
   stopWhisperServer()
   // S30-15: レーン別に常駐しているllm-appleプロセスを畳む
   disposeAppleFmClients()

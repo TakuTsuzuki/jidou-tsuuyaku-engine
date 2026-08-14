@@ -11,6 +11,7 @@ import type { Lang, ListenOptions, SpeakState } from '@shared/types'
 import { config } from './config'
 import type { RealtimeTranslateSession } from './pipeline/translate/realtimeSpeech'
 import { getLlm, getProcessingMode } from './pipeline/llm'
+import { isCloudSttActive } from './cloudHealth'
 import type { ContextStore } from './pipeline/context/ContextStore'
 import { phaseTimeoutMs as machinePhaseTimeoutMs } from '@shared/speakMachine'
 import { resolveLiveEngine, type LiveEngineKind } from './pipeline/simul'
@@ -346,6 +347,16 @@ export class SpeakController {
     if (getProcessingMode() === 'local') {
       this.onMessage?.(
         '同時通訳はクラウド(ハイパフォーマンス)モード専用です(⚙設定で切替)。ローカルでは逐次通訳(通訳キー)をご利用ください'
+      )
+      return
+    }
+    // S32-4: クラウド非活性(オフライン/キー無し)でも開始しない(既存どおり同時通訳は
+    // クラウド専用=S30-6の判定をクラウド活性まで拡張。実効モードの反映はidle境界=S20-1
+    // なので、切替前の隙間をここで塞ぐ)。engineOverride(デバッグAPI/E2E=S16-4)は
+    // 逃がし弁として素通しする(S16-7のキー無しsimul検証等)
+    if (!engineOverride && !isCloudSttActive()) {
+      this.onMessage?.(
+        '⚠ クラウドなし(オフラインまたはAPIキー未設定)のため同時通訳を開始できません。接続とAPIキーをご確認ください'
       )
       return
     }

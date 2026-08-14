@@ -55,8 +55,10 @@ export function HeaderBar({
   const live = speakPhase === 'live'
   // S30-6: 同時通訳はクラウド専用(ローカルでは性能が出ないため提供しない)
   const localMode = status?.processingMode === 'local'
+  // S32-2: クラウド非活性(オフライン/キー未設定)。STTはwhisper縮退・同時通訳は不可
+  const cloudDown = status?.cloudActive === false
   // S8-10(v3): 会話中(Listen中)は任意のタイミングで切替可。逐次通訳の実行中にONすると中断して移行する
-  const liveDisabled = !listening || localMode
+  const liveDisabled = !listening || localMode || cloudDown
 
   return (
     <header className="headerbar">
@@ -79,7 +81,9 @@ export function HeaderBar({
         aria-checked={live}
         disabled={liveDisabled}
         title={
-          localMode
+          cloudDown
+            ? '同時通訳はクラウド接続が必要です。インターネット接続とAPIキー(⚙設定)をご確認ください'
+            : localMode
             ? '同時通訳はクラウド(ハイパフォーマンス)モード専用です(⚙設定で切替)。ローカルでは逐次通訳(通訳キー)をご利用ください'
             : !listening
               ? '「● 開始」中のみ使えます(ONの間、翻訳AI音声のみを相手へ送出)'
@@ -95,8 +99,19 @@ export function HeaderBar({
         </span>
         <span className="live-switch-state">{live ? 'ON' : 'OFF'}</span>
       </button>
+      {/* S32-2: クラウド非活性は常時可視化(S31-2と同型のクリッカブルバッジ)。
+          この間はSTTがローカルwhisperへ縮退し、同時通訳は使えない */}
+      {cloudDown && (
+        <button
+          className="badge badge-link mode-note"
+          title="インターネット接続を確認できないか、APIキーが未設定です。クラウド機能(高品質STT・同時通訳)を停止し、ローカルwhisperで縮退中。回復すると自動で復帰します。クリックで設定へ"
+          onClick={onOpenApiSettings}
+        >
+          クラウドなし
+        </button>
+      )}
       {/* S31-2: 無効の理由を常時見せる。ツールチップはホバーしないと読めない */}
-      {localMode && (
+      {localMode && !cloudDown && (
         <button
           className="badge badge-link mode-note"
           title="同時通訳はクラウド(ハイパフォーマンス)モードでのみ動きます。クリックで処理モード設定へ"

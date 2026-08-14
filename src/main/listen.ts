@@ -186,6 +186,24 @@ export class ListenPipeline {
   }
 
   /**
+   * S32-2: クラウド活性の変化をUIへ反映する(CloudHealthMonitorのonChangeから)。
+   * 通知は遷移時のみ: 非活性化=縮退の告知、活性復帰=非活性を経験した後だけ告知
+   * (起動直後の「クラウドあり」は無言=正常が既定なので鳴らさない)
+   */
+  setCloudActive(active: boolean): void {
+    if (this.status.cloudActive === active) return
+    const wasInactive = this.status.cloudActive === false
+    this.sendStatus({
+      cloudActive: active,
+      message: active
+        ? wasInactive
+          ? 'クラウド接続が回復しました(次のセッションからクラウド処理へ復帰します)'
+          : this.status.message
+        : '⚠ クラウドなし(オフラインまたはAPIキー未設定): STTはローカルwhisperで縮退し、同時通訳は利用できません'
+    })
+  }
+
+  /**
    * R12: 会議ブリーフ(議題・参加者・用語集)を反映する(設定UI・起動時復元から)。
    * 用語集は翻訳プロンプト(S2)とRealtime文脈(S8-6)、議題は議事録タイトルに使われる
    */

@@ -136,8 +136,11 @@ export function SettingsModal({
                 checked={s.processingMode === 'cloud'}
                 onChange={() => void setMode('cloud')}
               />
-              クラウド(ハイパフォーマンス)
-              <small>有料・最高品質。要APIキー。同時通訳はこちらのみ</small>
+              クラウド(正式版・推奨)
+              <small>
+                有料・最高品質(音声認識・翻訳・同時通訳)。要APIキーとインターネット。
+                オフライン時は自動でローカルへ縮退します
+              </small>
             </label>
             <label>
               <input
@@ -146,8 +149,11 @@ export function SettingsModal({
                 checked={s.processingMode === 'local'}
                 onChange={() => void setMode('local')}
               />
-              ローカル
-              <small>無料・オフライン可・追加ダウンロード不要</small>
+              ローカル(ベータ)
+              <small>
+                無料・オフライン可・追加ダウンロード不要。クラウドが使えないときの
+                フォールバックとしても動作します(同時通訳は不可)
+              </small>
             </label>
           </span>
         </div>

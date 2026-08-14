@@ -150,6 +150,12 @@ export interface AppStatus {
   /** S20-14: 現在の実効処理モード。保存値ではなくセッション境界で反映済みの値。 */
   processingMode: ProcessingMode
   /**
+   * S32-2: クラウド活性(インターネット到達+APIキーあり)。falseの間はUIに
+   * 「クラウドなし」を表示し、STTはwhisperへ縮退・同時通訳は開始不可。
+   * undefined=未通知(起動直後。クラウド前提で扱う)
+   */
+  cloudActive?: boolean
+  /**
    * 使用中LLMの技術的な表示名(例: "OpenAI" / "ローカル Qwen3-4B (llama.cpp, Metal)")。
    * S29-1: UIの主表示には使わない(診断・E2E判定専用)。ユーザー向け表示はllmLocalから
    * `llmTier()`で導く
