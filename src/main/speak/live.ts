@@ -11,7 +11,8 @@ import {
   type LiveInterpreterSession
 } from '../pipeline/simul'
 import type { Llm } from '../pipeline/llm'
-import { VoiceAgent } from './voiceAgent'
+import type { VoiceAgent } from './voiceAgent'
+import { createVoiceAgent } from '../helperProcesses'
 import { TranscriptAgent, type SpeakTranscriptDraft } from './transcriptAgent'
 
 /** コーディネータ(src/main/speak.ts)から注入する横断機能。 */
@@ -69,7 +70,8 @@ export class LiveInterpreter {
   private readonly transcriptAgent: TranscriptAgent
 
   constructor(private readonly deps: LiveInterpreterDeps) {
-    this.voiceAgent = new VoiceAgent({
+    // S33-2: live区間のマイク取込ヘルパーは単一マネージャから取得(will-quit安全網つき)
+    this.voiceAgent = createVoiceAgent('live', {
       inputGain: 1,
       // 旧mainゲートと同じconfig値(int16 RMS)をヘルパーのfloatスケールへ変換する。
       inputGate: config.speak.live.inputGate.thresholdRms / 32_768,

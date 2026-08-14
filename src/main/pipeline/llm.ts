@@ -1,7 +1,8 @@
 import OpenAI from 'openai'
 import type { ProcessingMode } from '@shared/types'
 import { config } from '../config'
-import { getAppleFmClient, probeAppleFm } from './appleFm'
+import { probeAppleFm } from './appleFm'
+import { getFmLane } from '../helperProcesses'
 
 /**
  * LLMの自動選択(S2-3/S30-1): OpenAI(cloud・キー有効) > Apple Foundation Models。
@@ -106,9 +107,10 @@ async function detectAppleFm(lane: LlmLane): Promise<Llm | null> {
     localLlmUnavailable = fmReasonMessage(probe.reason)
     return null
   }
-  // S30-15: レーン専用プロセス。生成は遅延なので、使われないレーンは何も起動しない
+  // S30-15/S33-2: レーン専用プロセス(取得は単一マネージャ経由)。生成は遅延なので、
+  // 使われないレーンは何も起動しない
   return {
-    client: getAppleFmClient(lane, config.appleFm).asOpenAi(),
+    client: getFmLane(lane).asOpenAi(),
     fastModel: 'apple-fm',
     qualityModel: 'apple-fm',
     label: config.appleFm.label,

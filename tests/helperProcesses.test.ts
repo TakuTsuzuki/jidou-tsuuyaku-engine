@@ -97,6 +97,30 @@ describe('S33-2 宣言表の完全性(child_process import元の機械検証)', 
   })
 })
 
+/**
+ * 取得APIの迂回禁止: マネージャ管轄ヘルパーの生成関数・コンストラクタを
+ * 定義モジュール自身とマネージャ以外から呼ぶコードを機械検出する。
+ * (S30-15の「型で相乗り不可能」を「走査で迂回不可能」まで広げる)
+ */
+describe('S33-2 取得APIの迂回禁止(直接生成の機械検出)', () => {
+  const bypassRules: Array<{ pattern: RegExp; allowedIn: string[] }> = [
+    { pattern: /\bgetAppleFmClient\(/, allowedIn: ['main/helperProcesses.ts', 'main/pipeline/appleFm.ts'] },
+    { pattern: /\bnew AppleTranslator\(/, allowedIn: ['main/helperProcesses.ts', 'main/pipeline/translate/appleMt.ts'] },
+    { pattern: /\bnew AppleTts\(/, allowedIn: ['main/helperProcesses.ts', 'main/pipeline/tts/appleTts.ts'] },
+    { pattern: /\bensureServer\(/, allowedIn: ['main/helperProcesses.ts', 'main/pipeline/stt/serverPool.ts'] },
+    { pattern: /\bstartSystemTap\(/, allowedIn: ['main/helperProcesses.ts', 'main/pipeline/capture/systemTap.ts'] },
+    { pattern: /\bnew VoiceAgent\(/, allowedIn: ['main/helperProcesses.ts', 'main/speak/voiceAgent.ts'] },
+    { pattern: /\bnew EmbedClient\(/, allowedIn: ['main/helperProcesses.ts', 'main/pipeline/diarize/embedClient.ts'] }
+  ]
+
+  it.each(bypassRules)('$pattern はマネージャと定義モジュール以外に現れない', ({ pattern, allowedIn }) => {
+    const offenders = listSourceFiles().filter(
+      (file) => !allowedIn.includes(file) && pattern.test(readFileSync(join(SRC_ROOT, file), 'utf8'))
+    )
+    expect(offenders, `マネージャを迂回した直接生成: ${offenders.join(', ')}`).toEqual([])
+  })
+})
+
 describe('S33-2 レーン登録簿(集約しても共用しない=CORE-1)', () => {
   afterAll(() => disposeAllHelperProcesses())
 

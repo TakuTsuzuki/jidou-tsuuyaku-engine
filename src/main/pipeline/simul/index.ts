@@ -48,8 +48,8 @@ export function createStreamingTts(
   mode: ProcessingMode = 'cloud'
 ): StreamingTtsProvider {
   if (mode === 'local') {
-    // S30-4: Apple TTS(導入済み最良声)をlive文単位合成にも使う
-    return new SayStreamTts(createLocalTts())
+    // S30-4: Apple TTS(導入済み最良声)をlive文単位合成にも使う(S33-2: liveレーン)
+    return new SayStreamTts(createLocalTts('live'))
   }
   if (pref === 'cartesia' || (pref === 'auto' && process.env.CARTESIA_API_KEY)) {
     return new CartesiaStreamTts()

@@ -1,6 +1,7 @@
 import type { SttEvent, SttProvider, SttSession, SttSessionOptions } from '../stt/SttProvider'
 import { assign, emptyClusterState, type ClusterState, type SpeakerLabel } from './cluster'
-import { EmbedClient } from './embedClient'
+import { createEmbedClient } from '../../helperProcesses'
+import type { EmbedClient } from './embedClient'
 import { PcmRingBuffer } from './ringBuffer'
 
 /** 閾値は config.diarize に集約(不変条件「ハードコード禁止」)。 */
@@ -34,7 +35,8 @@ export class DiarizingStt implements SttProvider {
 
   async start(opts: SttSessionOptions): Promise<SttSession> {
     const ring = new PcmRingBuffer(opts.sampleRate, this.config.ringSec)
-    const client = new EmbedClient({
+    // S33-2: diarize区間の話者埋め込みヘルパーは単一マネージャから取得(will-quit安全網つき)
+    const client = createEmbedClient('diarize', {
       helper: this.config.helper,
       modelPath: this.config.modelPath,
       timeoutMs: this.config.embedTimeoutMs

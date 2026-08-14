@@ -46,7 +46,7 @@ import { ChannelIngest, type IngestCounters } from './audio/ingest'
 import { createListenStt } from './pipeline/stt'
 import type { SttEvent, SttSession } from './pipeline/stt/SttProvider'
 import { LlmTranslator } from './pipeline/translate/openai'
-import { AppleTranslator } from './pipeline/translate/appleMt'
+import { getMtLane } from './helperProcesses'
 import type { Translator } from './pipeline/translate/Translator'
 import {
   getLlm,
@@ -144,9 +144,10 @@ export class ListenPipeline {
     if (generation !== this.providerRefreshGeneration) return
     this.llm = llm
     // S30-3: localモードの字幕翻訳はApple Translation一本(再試行内蔵)。LLMに依存しない
+    // S33-2: listenレーンの取得は単一マネージャ(登録簿が使い回しを保証)
     this.translator =
       getProcessingMode() === 'local'
-        ? new AppleTranslator({ ...config.appleMt, lane: 'listen' })
+        ? getMtLane('listen')
         : llm
           ? new LlmTranslator(llm)
           : null

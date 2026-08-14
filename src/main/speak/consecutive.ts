@@ -15,7 +15,7 @@ import {
 import { createListenStt } from '../pipeline/stt'
 import type { SttSession } from '../pipeline/stt/SttProvider'
 import { LlmTranslator } from '../pipeline/translate/openai'
-import { AppleTranslator } from '../pipeline/translate/appleMt'
+import { getMtLane } from '../helperProcesses'
 import type { Translator } from '../pipeline/translate/Translator'
 import { looksLikeRefusal } from '@shared/llmOutput'
 import { getLlm, getProcessingMode } from '../pipeline/llm'
@@ -68,8 +68,6 @@ export interface ConsecutiveInterpreterDeps {
  */
 export class ConsecutiveInterpreter {
   private stt: SttSession | null = null
-  /** S30-9: speakレーン専用のApple Translation常駐プロセス(遅延生成・使い回し) */
-  private appleTranslator: AppleTranslator | null = null
   private tts: TtsProvider | null = null
   private parts: string[] = [] // 録音中に確定したテキスト断片
   private partial = ''
@@ -380,8 +378,8 @@ export class ConsecutiveInterpreter {
    */
   private async resolveTranslator(): Promise<Translator | null> {
     if (getProcessingMode() === 'local') {
-      this.appleTranslator ??= new AppleTranslator({ ...config.appleMt, lane: 'speak' })
-      return this.appleTranslator
+      // S33-2: speakレーン専用プロセスの取得は単一マネージャ(登録簿が使い回しを保証)
+      return getMtLane('speak')
     }
     const llm = await getLlm('speak')
     return llm ? new LlmTranslator(llm) : null
@@ -401,7 +399,7 @@ export class ConsecutiveInterpreter {
     }
     this.deps.setState({ phase: 'speaking', text })
     try {
-      this.tts = createTts(getProcessingMode())
+      this.tts = createTts('speak', getProcessingMode())
       const wav = await this.tts.synthesize(text, { lang: this.deps.targetLang() })
       if (this.deps.phaseNow() !== 'speaking') return // barge-in等で破棄済み
       if (wav.length === 0) {

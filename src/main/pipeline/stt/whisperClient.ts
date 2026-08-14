@@ -1,5 +1,6 @@
 import { normalizeLang } from '@shared/langs'
-import { ensureServer, type WhisperChannel, type WhisperPoolConfig } from './serverPool'
+import type { WhisperChannel, WhisperPoolConfig } from './serverPool'
+import { ensureWhisperServer } from '../../helperProcesses'
 
 export interface WhisperInferResult {
   text: string
@@ -33,7 +34,7 @@ export async function inferWav(
   try {
     res = await post()
   } catch {
-    await ensureServer(cfg, channel)
+    await ensureWhisperServer(cfg, channel)
     res = await post()
   }
   if (process.env.JIDO_E2E === '1') {

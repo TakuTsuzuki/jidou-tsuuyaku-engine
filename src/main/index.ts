@@ -28,15 +28,19 @@ import { audioStatus, ensureDrivers, removeLegacyAggregate } from './audioSetup'
 import { migrateMeetingTitles } from './autoTitleMigration'
 import { recoverAudioRouteAtStartup } from './speak/audioRoute'
 import { MeetingRecorder } from './pipeline/capture/recorder'
-import { startSystemTap, type SystemTapHandle } from './pipeline/capture/systemTap'
+import type { SystemTapHandle } from './pipeline/capture/systemTap'
 import { appRoot } from './paths'
 import { meetingStamp } from '@shared/stamp'
 import { applyGainInt16, downsample48to16, downsample48to24, STT_LANE_GAIN, toArrayBuffer } from '@shared/pcm'
 import { ListenPipeline } from './listen'
-import { stopWhisperServer } from './pipeline/stt/localWhisper'
 import { getProcessingMode, setProcessingMode } from './pipeline/llm'
 import { getCloudHealth } from './cloudHealth'
-import { disposeAppleFmClients } from './pipeline/appleFm'
+// S33-2: 外部プロセスの取得・全停止は単一マネージャ(helperProcesses)経由
+import {
+  disposeAllHelperProcesses,
+  startSystemTapSession,
+  stopTrackedSessions
+} from './helperProcesses'
 import { guardedQuit } from '@shared/quitGuard'
 import { applyToEnv, loadSettings, saveSettings, toSafeSettings } from './settings'
 import { SpeakController } from './speak'
@@ -285,7 +289,8 @@ app.whenReady().then(() => {
           stamp
         )
       }
-      tap = startSystemTap(
+      tap = startSystemTapSession(
+        'listen',
         join(appRoot, 'vendor/bin/audio-tap'),
         (pcm) => {
           recorder?.push(pcm)
@@ -552,9 +557,9 @@ app.on('will-quit', (e) => {
   tap?.stop()
   void recorder?.stop()
   getCloudHealth().stop() // S32-2: プローブタイマーを畳む
-  stopWhisperServer()
-  // S30-15: レーン別に常駐しているllm-appleプロセスを畳む
-  disposeAppleFmClients()
+  // S33-2: 登録簿系(FM/翻訳/TTSレーン・whisperサーバ)を単一マネージャで畳む
+  // (旧: stopWhisperServer() と disposeAppleFmClients() の個別呼び出し)
+  disposeAllHelperProcesses()
   speak?.stopLive()
   // 通訳モード中に終了しても既定入力を実マイクへ必ず復元する(S6-8 v4: ルートマネージャ経由)
   e.preventDefault()
@@ -570,6 +575,9 @@ app.on('will-quit', (e) => {
       // S12-4: Listen中の終了でも発言ログ・議事録を保存する(停止忘れ→⌘Qで会議記録が
       // 丸ごと消える実地リスクの防止。録音wavは連続書き込みだがmd保存はstop()のみだった)
       await listen?.stop().catch(() => {})
+      // S33-2: セッション系ヘルパー(tap/voiceAgent/embedClient)の安全網。
+      // 各所有者(上のtap?.stop / speak.stopLive / listen.stop)が先に停止済みでも冪等
+      stopTrackedSessions()
       await (speak ? speak.releaseAudioRoute() : recoverAudioRouteAtStartup()).catch(() => {})
     }
   })

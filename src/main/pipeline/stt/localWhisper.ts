@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs'
 import type { SttProvider, SttSession, SttSessionOptions } from './SttProvider'
-import { ensureServer, stopAllServers } from './serverPool'
+import { stopAllServers } from './serverPool'
+import { ensureWhisperServer } from '../../helperProcesses'
 import { StreamingWhisperSession, type StreamingSessionConfig } from './streamingSession'
 
 /** パラメータは config.localWhisper に集約(不変条件「ハードコード禁止」)。 */
@@ -26,7 +27,7 @@ export class LocalWhisperStt implements SttProvider {
     if (!existsSync(this.opts.modelPath)) {
       throw new Error(`whisperモデルがありません: ${this.opts.modelPath}(npm run setup:models)`)
     }
-    await ensureServer(this.opts, sessionOpts.channel ?? 'remote')
+    await ensureWhisperServer(this.opts, sessionOpts.channel ?? 'remote')
     return new StreamingWhisperSession(this.opts, sessionOpts)
   }
 }
