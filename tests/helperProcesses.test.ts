@@ -7,6 +7,7 @@ import {
   HELPER_PROCESS_DECLARATIONS,
   acquireDeviceOps,
   createEmbedClient,
+  createMicFeed,
   createVoiceAgent,
   disposeAllHelperProcesses,
   getFmLane,
@@ -120,6 +121,7 @@ describe('S33-2 取得APIの迂回禁止(直接生成の機械検出)', () => {
     { pattern: /\bensureServer\(/, allowedIn: ['main/helperProcesses.ts', 'main/pipeline/stt/serverPool.ts'] },
     { pattern: /\bstartSystemTap\(/, allowedIn: ['main/helperProcesses.ts', 'main/pipeline/capture/systemTap.ts'] },
     { pattern: /\bnew VoiceAgent\(/, allowedIn: ['main/helperProcesses.ts', 'main/speak/voiceAgent.ts'] },
+    { pattern: /\bnew MicFeed\(/, allowedIn: ['main/helperProcesses.ts', 'main/audio/micFeed.ts'] },
     { pattern: /\bnew EmbedClient\(/, allowedIn: ['main/helperProcesses.ts', 'main/pipeline/diarize/embedClient.ts'] },
     // --- S33-3: デバイス操作(CORE-3実行系)の迂回禁止 ---
     // audioSetupのimport(値・型・動的いずれも)はマネージャだけに許す。
@@ -266,14 +268,19 @@ describe('S33-2 セッション所有(区間終了=停止の追跡)', () => {
     expect(trackedSessionKeys()).not.toContain('systemTap:listen')
   })
 
-  it('voiceAgent/embedClientも追跡され、stopTrackedSessionsが全停止する(will-quit安全網)', async () => {
+  it('voiceAgent/micFeed/embedClientも追跡され、stopTrackedSessionsが全停止する(will-quit安全網)', async () => {
     createVoiceAgent('live', { helperPath: '/nonexistent/audio-feed' })
+    // S33-4a: マイク取込セッション(mic)と観測録音(debug-vmic)は別キーで追跡される
+    createMicFeed('mic', { helperPath: '/nonexistent/audio-feed', onFrame: () => {} })
+    createMicFeed('debug-vmic', { helperPath: '/nonexistent/audio-feed', onFrame: () => {} })
     const client = createEmbedClient('diarize', {
       helper: '/nonexistent/helper.js',
       modelPath: '/nonexistent/model.onnx',
       timeoutMs: 100
     })
     expect(trackedSessionKeys()).toContain('voiceAgent:live')
+    expect(trackedSessionKeys()).toContain('micFeed:mic')
+    expect(trackedSessionKeys()).toContain('micFeed:debug-vmic')
     expect(trackedSessionKeys()).toContain('embedClient:diarize')
     stopTrackedSessions()
     expect(trackedSessionKeys()).toEqual([])

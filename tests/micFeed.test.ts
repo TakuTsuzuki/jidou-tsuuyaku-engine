@@ -1,0 +1,138 @@
+import { EventEmitter } from 'node:events'
+import { PassThrough } from 'node:stream'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const { spawnMock } = vi.hoisted(() => ({ spawnMock: vi.fn() }))
+
+vi.mock('node:child_process', () => ({ spawn: spawnMock }))
+
+import { MicFeed, MIC_FEED_CHUNK_FRAMES, MIC_FEED_OUTPUT_RATE } from '../src/main/audio/micFeed'
+
+const FRAME_BYTES = MIC_FEED_CHUNK_FRAMES * 2
+
+function fakeChild(): EventEmitter & {
+  stdin: PassThrough
+  stdout: PassThrough
+  stderr: PassThrough
+  kill: ReturnType<typeof vi.fn>
+} {
+  return Object.assign(new EventEmitter(), {
+    stdin: new PassThrough(),
+    stdout: new PassThrough(),
+    stderr: new PassThrough(),
+    kill: vi.fn()
+  })
+}
+
+/**
+ * S33-4a: MicFeed = audio-feedの取込枝(48kHz/50msチャンク)をmainが所有する。
+ * VoiceAgent(S17-2)との違い: フレーム尺と送り先(コールバック)に加え、
+ * **再起動を内蔵しない**(デバイス再解決を伴うためMicSessionControllerが所有する)。
+ */
+describe('S33-4a MicFeed(audio-feed取込セッション)', () => {
+  beforeEach(() => {
+    spawnMock.mockReset()
+  })
+
+  it('48kHz/2400サンプル引数でspawnし、stdoutの分断を再結合してonFrameへ渡す', () => {
+    const child = fakeChild()
+    spawnMock.mockReturnValue(child)
+    const frames: Buffer[] = []
+    const feed = new MicFeed({
+      helperPath: '/tmp/audio-feed',
+      onFrame: (f) => frames.push(Buffer.from(f))
+    })
+
+    feed.start('MacBook Pro Microphone')
+    expect(spawnMock).toHaveBeenCalledWith(
+      '/tmp/audio-feed',
+      [
+        'MacBook Pro Microphone',
+        '1',
+        '0',
+        '0',
+        String(MIC_FEED_OUTPUT_RATE),
+        String(MIC_FEED_CHUNK_FRAMES)
+      ],
+      { stdio: ['pipe', 'pipe', 'pipe'] }
+    )
+
+    const source = Buffer.alloc(FRAME_BYTES * 2 + 33)
+    for (let i = 0; i < source.length; i++) source[i] = i % 249
+    child.stdout.write(source.subarray(0, 1_001))
+    child.stdout.write(source.subarray(1_001, FRAME_BYTES + 5))
+    child.stdout.write(source.subarray(FRAME_BYTES + 5))
+
+    expect(frames).toHaveLength(2)
+    expect(frames[0]).toEqual(source.subarray(0, FRAME_BYTES))
+    expect(frames[1]).toEqual(source.subarray(FRAME_BYTES, FRAME_BYTES * 2))
+
+    feed.stop()
+    feed.stop() // 冪等
+    expect(child.kill).toHaveBeenCalledOnce()
+    expect(child.kill).toHaveBeenCalledWith('SIGTERM')
+    expect(feed.isRunning()).toBe(false)
+  })
+
+  it('S28-1/JIDO_CAPTURE_EC: voiceProcessing指定でVPIOフラグ=1を渡す', () => {
+    const child = fakeChild()
+    spawnMock.mockReturnValue(child)
+    const feed = new MicFeed({ helperPath: '/tmp/audio-feed', onFrame: () => {} })
+    feed.start('Mic', true)
+    expect(spawnMock.mock.calls[0][1][3]).toBe('1')
+    feed.stop()
+  })
+
+  it('stop()以外の終了はonExitへ通知する(再起動判断は所有者=Controller)', () => {
+    const child = fakeChild()
+    spawnMock.mockReturnValue(child)
+    const onExit = vi.fn()
+    const feed = new MicFeed({ helperPath: '/tmp/audio-feed', onFrame: () => {}, onExit })
+    feed.start('Mic')
+    child.emit('close', 1, null)
+    expect(onExit).toHaveBeenCalledOnce()
+    expect(onExit.mock.calls[0][0].reason).toContain('exit code 1')
+    expect(feed.isRunning()).toBe(false)
+  })
+
+  it('stop()による終了ではonExitを発火しない(意図した停止を異常扱いしない)', () => {
+    const child = fakeChild()
+    spawnMock.mockReturnValue(child)
+    const onExit = vi.fn()
+    const feed = new MicFeed({ helperPath: '/tmp/audio-feed', onFrame: () => {}, onExit })
+    feed.start('Mic')
+    feed.stop()
+    child.emit('close', null, 'SIGTERM')
+    expect(onExit).not.toHaveBeenCalled()
+  })
+
+  it('ヘルパーのok:false応答はonErrorへ通知する', () => {
+    const child = fakeChild()
+    spawnMock.mockReturnValue(child)
+    const onError = vi.fn()
+    const feed = new MicFeed({ helperPath: '/tmp/audio-feed', onFrame: () => {}, onError })
+    feed.start('Mic')
+    child.stderr.write('{"ok":false,"error":"device not found: Mic"}\n')
+    expect(onError).toHaveBeenCalledWith('device not found: Mic')
+    feed.stop()
+  })
+
+  it('start中の再start(デバイス変更)は前のプロセスを畳み、古いstdoutを無視する', () => {
+    const first = fakeChild()
+    const second = fakeChild()
+    spawnMock.mockReturnValueOnce(first).mockReturnValueOnce(second)
+    const frames: Buffer[] = []
+    const feed = new MicFeed({
+      helperPath: '/tmp/audio-feed',
+      onFrame: (f) => frames.push(Buffer.from(f))
+    })
+    feed.start('Old Mic')
+    feed.start('New Mic')
+    expect(first.kill).toHaveBeenCalledWith('SIGTERM')
+    first.stdout.write(Buffer.alloc(FRAME_BYTES)) // 旧プロセスの遅延データは破棄
+    expect(frames).toHaveLength(0)
+    second.stdout.write(Buffer.alloc(FRAME_BYTES))
+    expect(frames).toHaveLength(1)
+    feed.stop()
+  })
+})

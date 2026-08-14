@@ -14,6 +14,7 @@ import {
 } from './pipeline/stt/serverPool'
 import { startSystemTap, type SystemTapHandle } from './pipeline/capture/systemTap'
 import { VoiceAgent, type VoiceAgentOptions } from './speak/voiceAgent'
+import { MicFeed, type MicFeedOptions } from './audio/micFeed'
 import { EmbedClient, type EmbedClientOptions } from './pipeline/diarize/embedClient'
 import type { LlmLane } from './pipeline/llm'
 import { findVirtualMic, type AudioStatus } from './audioPlan'
@@ -113,6 +114,14 @@ export const HELPER_PROCESS_DECLARATIONS: readonly HelperProcessDeclaration[] = 
     helper: 'audio-feed(live区間のマイク取込→24kHz送出)',
     ownership: 'session',
     acquisition: 'createVoiceAgent'
+  },
+  {
+    module: 'main/audio/micFeed.ts',
+    helper:
+      'audio-feed(S33-4a: 自分マイクのネイティブ取込。mic=Listen/Speak取込区間の48k取込 / ' +
+      'debug-vmic=JIDO_DEBUG時の仮想マイク最終ミックス録音)',
+    ownership: 'session',
+    acquisition: 'createMicFeed'
   },
   {
     module: 'main/pipeline/diarize/embedClient.ts',
@@ -235,6 +244,20 @@ export function createVoiceAgent(session: 'live', options: VoiceAgentOptions): V
   const agent = new VoiceAgent(options)
   trackedSessions.set(`voiceAgent:${session}`, () => agent.stop())
   return agent
+}
+
+/**
+ * S33-4a: 自分マイクのネイティブ取込セッション。
+ * mic=Listen/Speak取込区間(区間判定=micRouting.myMicCaptureActive。start/stopは
+ * MicSessionControllerが所有) / debug-vmic=JIDO_DEBUG時の観測録音(アプリと同寿命)。
+ * VoiceAgent(live)と同じaudio-feedバイナリだが**プロセスは別**(CORE-1: 集約は共用ではない)
+ */
+export type MicFeedSession = 'mic' | 'debug-vmic'
+
+export function createMicFeed(session: MicFeedSession, options: MicFeedOptions): MicFeed {
+  const feed = new MicFeed(options)
+  trackedSessions.set(`micFeed:${session}`, () => feed.stop())
+  return feed
 }
 
 /** diarize区間(=Listen区間のremote ch)の話者埋め込みヘルパー。close()は呼び出し元が所有 */
