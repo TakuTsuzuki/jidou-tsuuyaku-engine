@@ -18,10 +18,13 @@ export interface FlowSnapshot {
   gateFramesOut: number
   /** main: Realtime翻訳音声の受信バイト */
   rtAudioBytesIn: number
-  /** main: SPEAK_AUDIO_CHUNK送出数 */
-  rendererChunksOut: number
-  /** renderer報告: workletへ投入したチャンク数 */
-  workletPushed: number
+  /**
+   * S33-4b: ネイティブ再生(audio-play)へ受け付けた音声チャンク数。
+   * 旧 rendererChunksOut(SPEAK_AUDIO_CHUNK送出)+workletPushed(renderer報告)の後継:
+   * 再生がmain所有になりホップが1つに畳まれた。経路未確立(仮想マイク不在)でも
+   * 受領は数える(旧ミュートworkletが消費していたのと同じ意味論=誤検知防止)
+   */
+  playerChunksOut: number
 }
 
 export type FlowIssue = 'mic-stalled' | 'gate-blocked' | 'playback-stalled'
@@ -31,8 +34,7 @@ const COUNTER_KEYS = [
   'voicedFramesIn',
   'gateFramesOut',
   'rtAudioBytesIn',
-  'rendererChunksOut',
-  'workletPushed'
+  'playerChunksOut'
 ] as const
 
 type CounterKey = (typeof COUNTER_KEYS)[number]
@@ -45,7 +47,7 @@ const PLAYBACK_STALL_MS = 5_000
  * 発火規則(S14-2。各issueはreset()まで1回だけ):
  * - mic-stalled: 全カウンタが5秒間増えていない(=経路全体が無入力)
  * - gate-blocked: micは増えたのにSilenceGate出力が8秒増えていない
- * - playback-stalled: 翻訳音声は受信しているのにworklet投入が5秒増えていない
+ * - playback-stalled: 翻訳音声は受信しているのにネイティブ再生の受領が5秒増えていない
  */
 export class FlowMonitor {
   private last: FlowSnapshot | null = null
@@ -54,8 +56,7 @@ export class FlowMonitor {
     voicedFramesIn: 0,
     gateFramesOut: 0,
     rtAudioBytesIn: 0,
-    rendererChunksOut: 0,
-    workletPushed: 0
+    playerChunksOut: 0
   }
   private fired = new Set<FlowIssue>()
 
@@ -87,8 +88,8 @@ export class FlowMonitor {
       issues.push('gate-blocked')
     }
     if (
-      stalledFor('workletPushed') >= PLAYBACK_STALL_MS &&
-      this.lastIncreaseAt.rtAudioBytesIn > this.lastIncreaseAt.workletPushed
+      stalledFor('playerChunksOut') >= PLAYBACK_STALL_MS &&
+      this.lastIncreaseAt.rtAudioBytesIn > this.lastIncreaseAt.playerChunksOut
     ) {
       issues.push('playback-stalled')
     }

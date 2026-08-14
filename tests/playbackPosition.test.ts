@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import {
   currentMarkerIndex,
   liveKaraokeWindow,
-  playedInputBytes,
   takeCompleteSentences,
   type SpeakMarker
 } from '../src/shared/playbackPosition'
@@ -27,13 +26,9 @@ describe('S15-2: 文分割(takeCompleteSentences)', () => {
   })
 })
 
-describe('S15-1/S15-2: 位置換算とマーカー解決', () => {
-  it('出力レートのサンプル数を入力24k PCM16バイトへ換算する', () => {
-    expect(playedInputBytes(48_000, 48_000)).toBe(48_000) // 1秒 = 24000サンプル×2B
-    expect(playedInputBytes(0, 48_000)).toBe(0)
-    expect(playedInputBytes(100, 0)).toBe(0) // 不正レートは0
-  })
-
+describe('S15-1/S15-2: マーカー解決', () => {
+  // 旧playedInputBytes(レート換算)はS33-4bで撤去: ネイティブ再生が入力レートの
+  // フレーム数を直接報告するため、playedBytes=frames*2(mainのSpeakPlayback)になった
   it('再生バイト位置からいま再生中の文を解決する', () => {
     const markers: SpeakMarker[] = [
       { id: 0, text: 'First.', endByteOffset: 48_000 },

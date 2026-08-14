@@ -1,8 +1,11 @@
 /**
  * S15-2/S18-1: 逐次・同時通訳の再生位置ハイライト用の純ロジック。
  *
- * mainは出力transcriptに、その時点の受信音声バイト数(24k PCM16)を対応づけて送る。
- * rendererはworkletの再生位置を入力バイトへ換算し、マーカーの再生状況を解決する。
+ * mainは出力transcriptに、その時点の受信音声バイト数(24k PCM16)を対応づけて送る
+ * (SPEAK_AUDIO_MARKER)。再生位置はS33-4bでmain所有のネイティブ再生になり、
+ * mainがヘルパーの排水位置(入力レートフレーム)から`SPEAK_PLAYBACK_POSITION`
+ * (playedBytes=入力24k PCM16バイト)をrendererへ表示イベントとして送る。
+ * rendererはマーカーのendByteOffsetとplayedBytesを比較して再生状況を解決する。
  * transcriptと音声のdelta到着は厳密同期ではないため、精度は±1秒程度。
  */
 export interface SpeakMarker {
@@ -10,6 +13,22 @@ export interface SpeakMarker {
   text: string
   /** このテキスト到着時点の受信音声の累計バイト数(24kHz PCM16) */
   endByteOffset: number
+}
+
+/**
+ * S33-4b: mainネイティブ再生の再生位置イベント(M2R.SPEAK_PLAYBACK_POSITION)。
+ * playedBytesはプレイヤー世代相対(liveのplayback-stalled自動復旧=世代交代で0へ戻る。
+ * rendererはgenerationの変化で保持マーカーを破棄して整合させる=S18-1)
+ */
+export interface SpeakPlaybackPosition {
+  /** 実際に排水(再生出力)した入力レート基準のバイト数(24k PCM16換算はframes*2) */
+  playedBytes: number
+  /** 実出力アクティビティ(S15-3のhangover付き) */
+  playing: boolean
+  /** S6-1のsink(仮想マイク)へ経路確立済みか(falseで⚠「相手に未送出」表示) */
+  routed: boolean
+  /** プレイヤー世代(新規プレイヤー・abortで進む) */
+  generation: number
 }
 
 export interface SentenceSplit {
@@ -55,15 +74,8 @@ export function takeCompleteSentences(buf: string): SentenceSplit {
   return { sentences, rest: buf.slice(start).replace(/^\s+/, '') }
 }
 
-/** workletの再生位置(出力レートサンプル)→ 入力(24k PCM16)バイトへの換算 */
-export function playedInputBytes(
-  playedSamples: number,
-  outputRate: number,
-  inputRate = 24_000
-): number {
-  if (!Number.isFinite(outputRate) || outputRate <= 0) return 0
-  return Math.max(0, Math.floor((playedSamples / outputRate) * inputRate) * 2)
-}
+// 旧playedInputBytes(worklet出力レート→入力バイト換算)はS33-4bで撤去:
+// ネイティブ再生ヘルパーは入力レートのフレーム数を直接報告するためレート換算が不要になった
 
 /** いま再生中の文のindex(-1=マーカーなし)。再生が全マーカーを超えたら最後の文。 */
 export function currentMarkerIndex(markers: SpeakMarker[], playedBytes: number): number {

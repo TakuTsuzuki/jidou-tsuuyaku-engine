@@ -8,8 +8,7 @@ const snapshot = (atMs: number, patch: Partial<FlowSnapshot> = {}): FlowSnapshot
   voicedFramesIn: patch.micFramesIn ?? 0,
   gateFramesOut: 0,
   rtAudioBytesIn: 0,
-  rendererChunksOut: 0,
-  workletPushed: 0,
+  playerChunksOut: 0,
   ...patch
 })
 
@@ -50,7 +49,10 @@ describe('S14 FlowMonitor', () => {
     ).toEqual([])
   })
 
-  it('rt受信が増加してworklet投入が5秒停滞するとplayback-stalledを発火する', () => {
+  // S14-2(v4/S33-4b): 旧「worklet投入」(renderer報告)はネイティブ再生の受領カウンタ
+  // playerChunksOut(main→audio-playへ受け付けたチャンク数)へ置換。判定の性質は同じ:
+  // 「翻訳音声は受信しているのに再生側が受け付けていない」を5秒で検知する
+  it('rt受信が増加してネイティブ再生の受領が5秒停滞するとplayback-stalledを発火する', () => {
     const monitor = new FlowMonitor()
 
     monitor.observe(snapshot(0))
@@ -73,8 +75,7 @@ describe('S14 FlowMonitor', () => {
             micFramesIn: n,
             gateFramesOut: n,
             rtAudioBytesIn: n * 480,
-            rendererChunksOut: n,
-            workletPushed: n
+            playerChunksOut: n
           })
         )
       ).toEqual([])

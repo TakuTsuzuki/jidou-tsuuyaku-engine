@@ -15,6 +15,7 @@ import {
 import { startSystemTap, type SystemTapHandle } from './pipeline/capture/systemTap'
 import { VoiceAgent, type VoiceAgentOptions } from './speak/voiceAgent'
 import { MicFeed, type MicFeedOptions } from './audio/micFeed'
+import { PcmPlayer, type PcmPlayerOptions } from './audio/pcmPlayer'
 import { EmbedClient, type EmbedClientOptions } from './pipeline/diarize/embedClient'
 import type { LlmLane } from './pipeline/llm'
 import { findVirtualMic, type AudioStatus } from './audioPlan'
@@ -122,6 +123,15 @@ export const HELPER_PROCESS_DECLARATIONS: readonly HelperProcessDeclaration[] = 
       'debug-vmic=JIDO_DEBUG時の仮想マイク最終ミックス録音)',
     ownership: 'session',
     acquisition: 'createMicFeed'
+  },
+  {
+    module: 'main/audio/pcmPlayer.ts',
+    helper:
+      'audio-play --stream(S33-4b: AI音声のネイティブ再生。speak-tts=逐次TTS区間 / ' +
+      'speak-stream=realtime・live音声ストリーム区間 / self-test=S6-7自己診断。' +
+      'CORE-1: 逐次TTSとlive音声は別プロセス=共用しない)',
+    ownership: 'session',
+    acquisition: 'createPcmPlayer'
   },
   {
     module: 'main/pipeline/diarize/embedClient.ts',
@@ -252,12 +262,26 @@ export function createVoiceAgent(session: 'live', options: VoiceAgentOptions): V
  * MicSessionControllerが所有) / debug-vmic=JIDO_DEBUG時の観測録音(アプリと同寿命)。
  * VoiceAgent(live)と同じaudio-feedバイナリだが**プロセスは別**(CORE-1: 集約は共用ではない)
  */
-export type MicFeedSession = 'mic' | 'debug-vmic'
+export type MicFeedSession = 'mic' | 'debug-vmic' | 'self-test'
 
 export function createMicFeed(session: MicFeedSession, options: MicFeedOptions): MicFeed {
   const feed = new MicFeed(options)
   trackedSessions.set(`micFeed:${session}`, () => feed.stop())
   return feed
+}
+
+/**
+ * S33-4b: AI音声のネイティブ再生セッション(audio-play --stream)。
+ * speak-tts=逐次TTSのWAV再生区間 / speak-stream=realtime・live音声ストリーム区間 /
+ * self-test=S6-7自己診断のテストトーン。区間制御(start/end/abort)は所有者
+ * (speak/playback.ts)が持つ。逐次TTSとlive音声は**別プロセス**(CORE-1: 集約は共用ではない)
+ */
+export type PcmPlayerSession = 'speak-tts' | 'speak-stream' | 'self-test'
+
+export function createPcmPlayer(session: PcmPlayerSession, options: PcmPlayerOptions): PcmPlayer {
+  const player = new PcmPlayer(options)
+  trackedSessions.set(`pcmPlayer:${session}`, () => player.abort())
+  return player
 }
 
 /** diarize区間(=Listen区間のremote ch)の話者埋め込みヘルパー。close()は呼び出し元が所有 */

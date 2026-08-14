@@ -9,11 +9,12 @@ export const FORCE_RESUME_AFTER_MS = 30_000
  * (実測300〜700ms)を体感2秒級へ悪化させた。EpiAgentは固定300ms再プライムで
  * 実績があり、「途切れは短く頻繁に」の側へ倒す(旧1〜2秒指示は入力品質が壊れて
  * いた時代の対処のため置換。2026-08-08ユーザー承認=EpiAgent完全準拠方針)
+ * S33-4b: 消費者はmainのネイティブ再生(audio-play --stream)。v3適応拡大の残骸
+ * (REPREROLL_MAX/ESCALATE_WINDOW。v4でmax==baseに固定され数学的に不活性だった)は
+ * ヘルパー移植時に撤去した。適応拡大を再導入する場合はaudio-play側へescalate窓ごと移植する
  */
 export const SPEAK_REALTIME_PREROLL_MS = 300
 export const SPEAK_REALTIME_REPREROLL_MS = 300
-export const SPEAK_REPREROLL_MAX_MS = 300
-export const SPEAK_REPREROLL_ESCALATE_WINDOW_MS = 5_000
 /** S8-4改3: この長さの連続無音出力で「フレーズ終端」とみなし再プリロールへ入る。 */
 export const SPEAK_REBUFFER_AFTER_MS = 250
 /** S8-17: 途切れ境界のデクリック(ギャップ前後のフェード長)。プリロールと違い遅延を増やさない */
@@ -31,8 +32,9 @@ export const SILENT_INPUT_WINDOW_MS = 15_000
 export const DEAD_INPUT_RMS = 5
 export const DEAD_INPUT_WINDOW_MS = 10_000
 /**
- * workletのactivity通知(実再生ベース)のハングオーバー。再生位置ハイライト(S15)と
- * 再生活動統計に使う。旧ダッキング機構(R22-2)は原声ミックス廃止(R19v4)と共に撤去
+ * ネイティブ再生のactivity通知(実再生ベース)のハングオーバー。再生位置ハイライト(S15)と
+ * 再生活動統計に使う。旧ダッキング機構(R22-2)は原声ミックス廃止(R19v4)と共に撤去。
+ * S33-4b: 消費者はrenderer workletからaudio-play --streamへ移設(意味論は同じ)
  */
 export const SPEAK_DUCK_HANGOVER_MS = 150
 

@@ -34,6 +34,41 @@ export function pcm16ToWav(pcm: Int16Array, sampleRate: number): Uint8Array {
   return out
 }
 
+/**
+ * S33-4b: WAV(PCM16 mono)からsampleRateとPCMデータを取り出す。
+ * TTS WAVをネイティブ再生ヘルパー(audio-play --stream)へストリームするための解析。
+ * PCM16(formatTag=1, 16bit)以外はundefined(壊れた入力をヘルパーへ流さない)
+ */
+export function parseWavPcm16(
+  wav: Buffer
+): { sampleRate: number; channels: number; data: Buffer } | undefined {
+  if (wav.length < 12 || wav.toString('ascii', 0, 4) !== 'RIFF' || wav.toString('ascii', 8, 12) !== 'WAVE') {
+    return undefined
+  }
+  let sampleRate: number | undefined
+  let channels: number | undefined
+  let formatOk = false
+  for (let offset = 12; offset + 8 <= wav.length; ) {
+    const id = wav.toString('ascii', offset, offset + 4)
+    const size = wav.readUInt32LE(offset + 4)
+    const body = offset + 8
+    if (id === 'fmt ' && size >= 16 && body + 16 <= wav.length) {
+      const formatTag = wav.readUInt16LE(body)
+      const bitsPerSample = wav.readUInt16LE(body + 14)
+      channels = wav.readUInt16LE(body + 2)
+      sampleRate = wav.readUInt32LE(body + 4)
+      formatOk = formatTag === 1 && bitsPerSample === 16
+    }
+    if (id === 'data') {
+      const dataBytes = Math.min(size, Math.max(0, wav.length - body))
+      if (!formatOk || !sampleRate || !channels) return undefined
+      return { sampleRate, channels, data: wav.subarray(body, body + dataBytes) }
+    }
+    offset = body + size + (size % 2)
+  }
+  return undefined
+}
+
 /** WAVの再生時間ms。チャンク走査でfmt/dataを探す(RIFF/WAVE以外はundefined) */
 export function wavDurationMs(wav: Buffer): number | undefined {
   if (wav.length < 12 || wav.toString('ascii', 0, 4) !== 'RIFF' || wav.toString('ascii', 8, 12) !== 'WAVE') {
