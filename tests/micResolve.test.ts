@@ -1,85 +1,117 @@
-// S4-3(v3): 自分マイクの解決(純ロジック)
-// タップ方式では通常時の既定入力は実マイクのままだが、通訳モード区間は既定入力が仮想マイクへ
-// 一時切替されるため、キャプチャは常に**具体的な実マイクdeviceId**に固定する
-// ('default'追従にすると切替の瞬間に仮想マイク=無音/AI音声を拾ってしまう)
+// S4-3(v4)/S7-7(v3)/S33-4a: 自分マイクの解決(純ロジック)。
+// v4: 取込のネイティブ化(S33-4a)で入力がrendererのenumerateDevices一覧から
+// CoreAudioのデバイス一覧(audioDeviceStatus)へ変わった。'default'疑似IDの穴は
+// CoreAudio側には存在しない(具体デバイスのみ)ため、旧resolveMicDeviceIdの
+// deviceId判定はクラスごと消滅。意味論(通訳区間はrealMicLabel優先 / 仮想マイク除外 /
+// S7-18のdead除外 / E2E上書きは仮想も許可)はそのまま引き継ぐ。
 import { describe, expect, it } from 'vitest'
-import { resolveMicDeviceId } from '@shared/micResolve'
+import { resolveCaptureDeviceName } from '@shared/micResolve'
 
-const inputs = [
-  { deviceId: 'default', label: 'Default - MacBook Pro Microphone', isVirtualMic: false },
-  { deviceId: 'ninjamic', label: 'NinjaMic 16ch', isVirtualMic: true },
-  { deviceId: 'mic', label: 'MacBook Pro Microphone', isVirtualMic: false },
-  { deviceId: 'shokz', label: 'OpenComm2 by Shokz_II (Bluetooth)', isVirtualMic: false }
+const CANDIDATES = ['NinjaMic 16ch', 'BlackHole 16ch'] as const
+
+const devices = [
+  { uid: 'uid-ninja', name: 'NinjaMic 16ch', inputs: 16 },
+  { uid: 'uid-mic', name: 'MacBook Proのマイク', inputs: 1 },
+  { uid: 'uid-shokz', name: 'OpenComm2 by Shokz_II', inputs: 1 },
+  { uid: 'uid-speaker', name: 'MacBook Proのスピーカー', inputs: 0 },
+  { uid: 'uid-teams', name: 'Microsoft Teams Audio', inputs: 1 }
 ]
 
-describe('resolveMicDeviceId (S4-3)', () => {
-  it('明示選択はそのまま使う', () => {
-    expect(resolveMicDeviceId(inputs, 'shokz', null)).toBe('shokz')
+describe('resolveCaptureDeviceName (S4-3 v4 / S7-7 v3)', () => {
+  it('通常時はシステム既定入力と同一機へ固定する', () => {
+    expect(resolveCaptureDeviceName(devices, 'uid-shokz', CANDIDATES)).toBe(
+      'OpenComm2 by Shokz_II'
+    )
   })
 
-  it('「システム既定」選択時は具体的な実マイクへ固定する(default疑似IDを返さない)', () => {
-    const resolved = resolveMicDeviceId(inputs, 'default', null)
-    expect(resolved).toBe('mic') // 非仮想の先頭(default疑似デバイス・仮想マイク除外)
+  it('既定入力が仮想マイク(通訳区間の残留等)なら実マイクの先頭へフォールバック', () => {
+    expect(resolveCaptureDeviceName(devices, 'uid-ninja', CANDIDATES)).toBe('MacBook Proのマイク')
   })
 
-  it('通訳モード中(realMicLabel通知あり)はその実マイクへ解決する', () => {
-    expect(resolveMicDeviceId(inputs, 'default', 'OpenComm2 by Shokz_II')).toBe('shokz')
+  it('入力を持たないデバイス・Teams等の非物理デバイスは選ばない(S2-7)', () => {
+    const only = [
+      { uid: 'uid-speaker', name: 'MacBook Proのスピーカー', inputs: 0 },
+      { uid: 'uid-teams', name: 'Microsoft Teams Audio', inputs: 1 },
+      { uid: 'uid-mic', name: 'MacBook Proのマイク', inputs: 1 }
+    ]
+    expect(resolveCaptureDeviceName(only, 'uid-teams', CANDIDATES)).toBe('MacBook Proのマイク')
   })
 
-  it('通知ラベルが見つからなければ非仮想の先頭へフォールバック', () => {
-    expect(resolveMicDeviceId(inputs, 'default', '抜かれたマイク')).toBe('mic')
+  it('通訳モード中(realMicLabel通知あり)はその実マイクへ解決する(部分一致は双方向)', () => {
+    expect(
+      resolveCaptureDeviceName(devices, 'uid-ninja', CANDIDATES, {
+        realMicLabel: 'OpenComm2 by Shokz'
+      })
+    ).toBe('OpenComm2 by Shokz_II')
+    // renderer時代のラベル(接頭辞つき)がそのまま届いても解決できる
+    expect(
+      resolveCaptureDeviceName(devices, 'uid-ninja', CANDIDATES, {
+        realMicLabel: 'デフォルト - OpenComm2 by Shokz_II'
+      })
+    ).toBe('OpenComm2 by Shokz_II')
+  })
+
+  it('通知ラベルが見つからなければ既定入力→実マイク先頭の順でフォールバック', () => {
+    expect(
+      resolveCaptureDeviceName(devices, 'uid-shokz', CANDIDATES, { realMicLabel: '抜かれたマイク' })
+    ).toBe('OpenComm2 by Shokz_II')
   })
 
   it('実マイクが1つも無ければnull', () => {
-    const onlyVirtual = inputs.filter((d) => d.isVirtualMic)
-    expect(resolveMicDeviceId(onlyVirtual, 'default', null)).toBeNull()
+    const onlyVirtual = [
+      { uid: 'uid-ninja', name: 'NinjaMic 16ch', inputs: 16 },
+      { uid: 'uid-speaker', name: 'MacBook Proのスピーカー', inputs: 0 }
+    ]
+    expect(resolveCaptureDeviceName(onlyVirtual, 'uid-ninja', CANDIDATES)).toBeNull()
   })
 
-  // S4-3(v4)/V9: E2E上書きは仮想デバイスも選べる(実マイク経路のループバック検証用)
+  // V9: E2E上書きは仮想デバイスも選べる(実マイク経路のループバック検証用)
   it('E2E上書きラベルは仮想デバイスを含めて解決する', () => {
-    expect(resolveMicDeviceId(inputs, 'default', null, 'NinjaMic 16ch')).toBe('ninjamic')
+    expect(
+      resolveCaptureDeviceName(devices, 'uid-mic', CANDIDATES, { e2eMicLabel: 'NinjaMic 16ch' })
+    ).toBe('NinjaMic 16ch')
   })
 
   it('E2E上書きラベルが不在なら通常の解決へフォールバック', () => {
-    expect(resolveMicDeviceId(inputs, 'default', null, '存在しないデバイス')).toBe('mic')
+    expect(
+      resolveCaptureDeviceName(devices, 'uid-mic', CANDIDATES, { e2eMicLabel: '存在しないデバイス' })
+    ).toBe('MacBook Proのマイク')
   })
 })
 
 // S7-18: 死んだマイク(デジタル無音継続)の自動フェイルオーバー
-import { describe as d18, expect as e18, it as i18 } from 'vitest'
-import { resolveMicDeviceId as resolve18 } from '@shared/micResolve'
-
-d18('S7-18: deadLabelsによる自動フェイルオーバー解決', () => {
-  const inputs = [
-    { deviceId: 'default', label: 'デフォルト - OpenComm2 by Shokz_II', isVirtualMic: false },
-    { deviceId: 'shokz', label: 'OpenComm2 by Shokz_II', isVirtualMic: false },
-    { deviceId: 'builtin', label: 'MacBook Proのマイク', isVirtualMic: false },
-    { deviceId: 'ninjamic', label: 'NinjaMic 16ch', isVirtualMic: true }
-  ]
-
-  i18('システム既定(Shokz)が死んでいたら次の実マイク(内蔵)へ', () => {
-    e18(
-      resolve18(inputs, 'default', 'OpenComm2 by Shokz_II', null, ['OpenComm2 by Shokz_II'])
-    ).toBe('builtin')
+describe('S7-18: deadNamesによる自動フェイルオーバー解決', () => {
+  it('システム既定(Shokz)が死んでいたら次の実マイク(内蔵)へ', () => {
+    expect(
+      resolveCaptureDeviceName(devices, 'uid-shokz', CANDIDATES, {
+        deadNames: ['OpenComm2 by Shokz_II']
+      })
+    ).toBe('MacBook Proのマイク')
   })
 
-  i18('死んでいなければ従来どおりシステム既定と同一機へ固定', () => {
-    e18(resolve18(inputs, 'default', 'OpenComm2 by Shokz_II', null, [])).toBe('shokz')
+  it('通訳区間(realMicLabel)でも死んだデバイスは避ける', () => {
+    expect(
+      resolveCaptureDeviceName(devices, 'uid-ninja', CANDIDATES, {
+        realMicLabel: 'OpenComm2 by Shokz_II',
+        deadNames: ['OpenComm2 by Shokz_II']
+      })
+    ).toBe('MacBook Proのマイク')
   })
 
-  i18('全候補が死んでいる場合は除外を無視して通常解決(復活待ち)', () => {
-    e18(
-      resolve18(inputs, 'default', 'OpenComm2 by Shokz_II', null, [
-        'OpenComm2 by Shokz_II',
-        'MacBook Proのマイク'
-      ])
-    ).toBe('shokz')
+  it('全候補が死んでいる場合は除外を無視して通常解決(復活待ち)', () => {
+    expect(
+      resolveCaptureDeviceName(devices, 'uid-shokz', CANDIDATES, {
+        deadNames: ['OpenComm2 by Shokz_II', 'MacBook Proのマイク']
+      })
+    ).toBe('OpenComm2 by Shokz_II')
   })
 
-  i18('ユーザー明示選択とE2E上書きにはdeadLabelsを適用しない', () => {
-    e18(resolve18(inputs, 'shokz', null, null, ['OpenComm2 by Shokz_II'])).toBe('shokz')
-    e18(
-      resolve18(inputs, 'default', null, 'NinjaMic 16ch', ['NinjaMic 16ch'])
-    ).toBe('ninjamic')
+  it('E2E上書きにはdeadNamesを適用しない(ループバックの無音は正当)', () => {
+    expect(
+      resolveCaptureDeviceName(devices, 'uid-mic', CANDIDATES, {
+        e2eMicLabel: 'NinjaMic 16ch',
+        deadNames: ['NinjaMic 16ch']
+      })
+    ).toBe('NinjaMic 16ch')
   })
 })

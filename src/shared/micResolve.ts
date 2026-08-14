@@ -1,59 +1,79 @@
 import { isVirtualMicName } from './virtualMic'
 
-/** S4-3(v3): 自分マイクの解決(純ロジック。renderer/audio/capture のデバイス一覧に適用) */
+/**
+ * S4-3(v4)/S7-7(v3)/S33-4a: 自分マイクの解決(純ロジック)。
+ * 入力はCoreAudioのデバイス一覧(main/audioSetupの`audioDeviceStatus`)。
+ * v3までのrenderer版`resolveMicDeviceId`(enumerateDevicesのdeviceId解決)は
+ * S33-4a(取込のネイティブ化)で撤去した。'default'疑似IDの穴(S7-18の実バグ)は
+ * CoreAudio一覧には存在しない=クラスごと消滅。
+ *
+ * 意味論は旧版を引き継ぐ:
+ * - 常に**具体的な実マイク名**へ固定する(通訳区間の既定入力=仮想マイクを拾わない)
+ * - 通訳区間はmainが切替前に保存した実マイク名(realMicLabel)を最優先
+ * - E2E上書き(JIDO_E2E_MIC)は仮想デバイスも許可(V9ループバック検証)
+ * - S7-18: デジタル無音が続いたデバイス(deadNames)は自動解決から除外。
+ *   全滅時は除外を無視(何も拾えないより死んだ既定に留まって復活を待つ)
+ */
 
-export interface MicCandidate {
-  deviceId: string
-  label: string
-  isVirtualMic: boolean
+export interface CaptureDeviceInfo {
+  uid: string
+  name: string
+  inputs: number
 }
 
-const isNonPhysicalLabel = (label: string): boolean => /teams audio|default -/i.test(label)
+export interface CaptureResolveOverrides {
+  /** V9: E2E専用の上書き(JIDO_E2E_MIC)。仮想デバイスも許可し、deadNamesも適用しない */
+  e2eMicLabel?: string | null
+  /** 通訳モード区間の実マイク名(既定入力が仮想マイクへ一時切替中の解決先) */
+  realMicLabel?: string | null
+  /** S7-18: 「死んでいる」と判定されたデバイス名 */
+  deadNames?: readonly string[]
+}
+
+const containsIgnoreCase = (haystack: string, needle: string): boolean =>
+  haystack.toLowerCase().includes(needle.toLowerCase())
+
+/** Teams等、入力を名乗るが物理マイクではない仮想デバイス(S2-7と同趣旨) */
+const isNonPhysicalName = (name: string): boolean => /teams audio/i.test(name)
 
 /**
- * @param micDeviceId ユーザー選択('default'=自動)
- * @param realMicLabel 通訳モード区間の実マイク名(main通知。既定入力が仮想マイクへ一時切替中)
- * @returns getUserMediaへ渡す**具体的な**deviceId。実マイク不在時のみnull。
- * 'default'疑似IDは返さない: 通訳モード中の既定入力切替に追従して仮想マイク(無音/AI音声)を
- * 拾ってしまうため、常に実マイクへ固定する
+ * @returns audio-feedへ渡す**具体的な**デバイス名。実マイク不在時のみnull。
  */
-export function resolveMicDeviceId(
-  inputs: MicCandidate[],
-  micDeviceId: string,
-  realMicLabel: string | null,
-  /** V9: E2E専用の上書き(JIDO_E2E_MIC)。仮想デバイスも許可し、ループバック検証を可能にする */
-  e2eMicLabel: string | null = null,
-  /**
-   * S7-18: デジタル無音が続き「死んでいる」と判定されたデバイスのラベル
-   * (BT HFPマイクの会議アプリ占有等)。自動解決時のみ除外し、次の実マイクへ
-   * フェイルオーバーする。全候補が死んでいる場合は除外を無視する(何も拾えないより
-   * 死んだ既定に留まって復活を待つ)。ユーザー明示選択とE2E上書きには適用しない
-   */
-  deadLabels: readonly string[] = []
+export function resolveCaptureDeviceName(
+  devices: readonly CaptureDeviceInfo[],
+  defaultInputUid: string | null,
+  virtualMicCandidates: readonly string[],
+  overrides: CaptureResolveOverrides = {}
 ): string | null {
-  if (e2eMicLabel) {
-    const match = inputs.find((d) => d.deviceId !== 'default' && d.label.includes(e2eMicLabel))
-    if (match) return match.deviceId
-  }
-  if (micDeviceId !== 'default') return micDeviceId
+  const { e2eMicLabel = null, realMicLabel = null, deadNames = [] } = overrides
 
-  const alive = (d: MicCandidate): boolean => !deadLabels.includes(d.label)
-  // 'default'疑似IDの除外はdeviceIdで行う(言語非依存=R23)。ラベル正規表現(/default -/i)は
-  // 日本語macOSの「デフォルト - …」をすり抜け、疑似IDを返してS7-7(実マイク固定)を破る穴があった
-  const concrete = (d: MicCandidate): boolean =>
-    d.deviceId !== 'default' && !d.isVirtualMic && !isVirtualMicName(d.label) && !isNonPhysicalLabel(d.label)
+  if (e2eMicLabel) {
+    const match = devices.find(
+      (d) => d.inputs > 0 && containsIgnoreCase(d.name, e2eMicLabel)
+    )
+    if (match) return match.name
+  }
+
+  const concrete = (d: CaptureDeviceInfo): boolean =>
+    d.inputs > 0 &&
+    !isVirtualMicName(d.name, virtualMicCandidates) &&
+    !isNonPhysicalName(d.name)
+  const alive = (d: CaptureDeviceInfo): boolean => !deadNames.includes(d.name)
+
   const resolveWith = (aliveOnly: boolean): string | null => {
+    const usable = (d: CaptureDeviceInfo): boolean => concrete(d) && (!aliveOnly || alive(d))
     if (realMicLabel) {
-      const match = inputs.find(
+      const match = devices.find(
         (d) =>
-          concrete(d) &&
-          (!aliveOnly || alive(d)) &&
-          (d.label.includes(realMicLabel) || realMicLabel.includes(d.label))
+          usable(d) &&
+          (containsIgnoreCase(d.name, realMicLabel) || containsIgnoreCase(realMicLabel, d.name))
       )
-      if (match) return match.deviceId
+      if (match) return match.name
     }
-    const fallback = inputs.find((d) => concrete(d) && (!aliveOnly || alive(d)))
-    return fallback?.deviceId ?? null
+    const byDefault = devices.find((d) => d.uid === defaultInputUid)
+    if (byDefault && usable(byDefault)) return byDefault.name
+    const fallback = devices.find(usable)
+    return fallback?.name ?? null
   }
   return resolveWith(true) ?? resolveWith(false)
 }
