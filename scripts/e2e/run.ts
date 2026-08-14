@@ -17,8 +17,8 @@ const baseUrl = E2E_BASE_URL
 const virtualMic = resolveScriptVirtualMic(root)
 const profile = resolveE2eProfile(process.env.JIDO_E2E_PROFILE)
 const jaFixturePattern = /予算|レビュー/
-// V11専用の別文言(V12=liveのS-T meセグメントと同一文言だと重複統合S3-8に吸収され、
-// 「新ID」判定が構造的に成立しないため)
+// V11専用の別文言(V12=liveのS-T meセグメントと同一文言だと重複統合S3-8に吸収されるため。
+// この文言はV11でしか注入しないので、me確定の判定はテキスト一致だけで足りる=新ID不要)
 const ja2FixturePattern = /契約|条件/
 const en2FixturePattern = /contract|terms|confirm/i
 /**
@@ -329,10 +329,16 @@ async function main(): Promise<void> {
   )
   const v11RemoteMs = Date.now() - v11InjectedAt
   const v11RemoteFast = !!v11Remote && v11RemoteMs <= V11_REMOTE_FINAL_DEADLINE_MS
+  // me確定は「新ID」を要求しない: R17(2s以内の同話者・同言語は直前finalへ結合)が働くと、
+  // V11のme確定は既存セグメントIDへテキスト追記の形で現れる。特にlocalプロファイルは
+  // V8がlive拒否検証(S30-6)でS17-7の結合連続性リセット(live離脱時のlastFinal破棄)を
+  // 通らないため、V2以降のme finalが常に結合され新IDが構造的に出ない(2026-08-14実測:
+  // my-u0へ「…予算のレビューを行います明日の午前中に契約の条件を確認します」と結合)。
+  // ja2文言はV11でのみ注入するので、テキスト一致だけでロスレス(R21)の証明になる
   const v11Me = await waitForSegment(
     (segment) =>
-      !v11Existing.has(segment.id) &&
       segment.speaker === 'me' &&
+      segment.isFinal &&
       ja2FixturePattern.test(segment.text),
     60_000 // me確定はコールド時〜15s+全体負荷で30sを超えることがある(実測)。レイテンシ改善は次サイクル
   )

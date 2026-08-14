@@ -25,7 +25,7 @@
 
 ## 章の索引
 
-- **A. 聞く(STT・話者分離・言語)** — S1 / S27 / S10 / S11
+- **A. 聞く(STT・話者分離・言語)** — S1 / S34 / S27 / S10 / S11
 - **B. 翻訳・字幕** — S2 / S3
 - **C. 通訳(逐次・同時)** — S4 / S7 / S8 / S15 / S16 / S17
 - **D. 議事録・スレッド** — S5 / S12 / S13 / S31-4
@@ -51,8 +51,17 @@
 | S1-8(v2) | **STTイベントのゲートは単一の純関数に集約し、partial・finalの両方に適用する**(v1はfinal限定でpartialが素通り→破棄されたfinalに置き換えられない孤児行が画面に残る再発バグ)。判定: (a)finalのノイズテキスト破棄(S1-7) (b)remote×auto時のサポート外言語破棄(S1-6) (c)me: 検出言語がサポート外は破棄、相手言語明示時は{自分,相手}以外も破棄。言語判定値なしは保持。**finalを破棄したとき、同一発話のpartialを表示済みならrendererへ削除通知(`TRANSCRIPT_REMOVE`)を送り孤児行を残さない** | `langs.test.ts`(ゲート純関数)+結合 |
 | S1-9 | (R21/D1)**whisper-serverはチャンネル別プロセスプール**: 相手ch専用(`ports.remote`=8178)と自分ch/Speak共用(`ports.my`=8179)を分離し、相手chの推論が他レーンの`/inference`mutexにブロックされない。セッションは`SttSessionOptions.channel`でプロセスを選択(省略時remote)。S1-5の死活監視・ポート再利用は各プロセスに適用 | `serverPool`実機(`test:listen`)+V11 |
 | S1-10 | (R21/D4)**セッション内推論はInferenceSchedulerで直列化**: finalはFIFOで絶対に破棄せず、各ジョブが自分のPCMスナップショット・startMs/endMs・utteranceIdを保持する(推論ビジー中の発話連結・startMs上書き破壊の根治)。partialの保留は最新1件へ畳み込み(過負荷時は自然間引き)。finalは保留partialより優先。final推論失敗はonErrorへ通知し後続ジョブを止めない | `inferenceScheduler.test.ts` |
-| S1-11 | (R21/D3)**VADは適応閾値+プリロール**: ノイズフロアEMA(非発話フレームのみ更新)×enter/exit比のヒステリシス(絶対下限/上限クランプ付き)で、固定閾値500を廃止。発話開始時はプリロールリング(既定400ms)を遡って発話バッファへ含める(語頭欠け防止)。partial推論の入力は末尾窓(既定10s)に限定し、長発話は無音の谷でソフト分割final(R17マージが表示上再結合)。パラメータは`config.vad` | `vad.test.ts`(純関数)+V9 |
+| S1-11 | (R21/D3)**VADは適応閾値+プリロール**: ノイズフロアEMA(非発話フレームのみ更新)×enter/exit比のヒステリシス(enter閾値は絶対下限/上限クランプ付き、exit閾値はフロア直結=S34-1)で、固定閾値500を廃止。発話開始時はプリロールリング(既定400ms)を遡って発話バッファへ含める(語頭欠け防止)。partial推論の入力は末尾窓(既定10s)に限定し、長発話は無音の谷でソフト分割final(R17マージが表示上再結合)。パラメータは`config.vad` | `vad.test.ts`(純関数)+V9 |
 | S1-12 | (R21/D5)**キャプチャ〜STT間ロスレス**: タップ/マイクフレームはChannelIngest経由でAudioJournal(ch別リング、既定120s、seq採番)へ無条件記録。STTセッションはjournalのconsumerで、セッション死亡・再起動時は消費位置から追い付き、復帰リトライは無期限指数バックオフ(1s→30s上限。旧「3回/60sで永久停止」廃止)。journal溢れ(容量超の障害)は欠落秒数を明示通知する。この区間にフェーズ・状態を理由とした破棄コードを置かない | `audioJournal.test.ts`(純ロジック)+V11 |
+
+### S34. VAD inSpeechロック解消(AP-21 前提(a))
+
+> 採番注: 実装時は S33-1 だったが、S33 は同日に T71境界宣言(E章)が先に採番していたため
+> マージ時に S34 へ改番した(git履歴・ブランチのコミットメッセージは旧番のまま)。
+
+| ID | 仕様 | テスト |
+|---|---|---|
+| S34-1 | **VADのフロア凍結を二段で解消**(AP-21: 起動直後の床ノイズでinSpeechに入るとフロアが二度と適応せず25s強制分割のみ→幻覚final+R17でmeセグメント無限成長)。①**exit閾値はフロア直結**: `clamp(noiseFloor×exitFloorRatio, enterTh×exit/enter比, enterTh)`。旧来の「enterTh×比」導出は`absMaxRms`クランプを継承しexit閾値が250で頭打ち=フロアが上がっても脱出不能だった。下限=従来値(フロアが低い間の挙動は不変)、上限=enterTh(ヒステリシスの向きを保ち、入れた発話を即座に無音扱いしない)。②**inSpeech滞留が`floorHoldMaxMs`(既定8s)を超えたら滞留中の最小有声RMSでフロア再推定**。最小値を使うのは、定常床ノイズ(min≒現RMS)だけがexit閾値の上抜けで切れ、実発話(RMSの谷でmin≪発話RMS)は切れないようにするため。「有声フレームでも遅いEMA」案は実発話でフロアが汚染されるため不採用。前提(CORE-0b): `floorHoldMaxMs` < `maxUtteranceSec`(強制分割前に効かせgap=0結合連鎖を作らせない)。両レーン(remote/me)共通の純関数`shared/vad.ts`での修正=クラス解消(CORE-0) | `vad.test.ts`(S34-1: ロック解消・実発話は切らない・exit上限・フロア直結)+E2E両プロファイル |
 
 ### S27. Apple純正ヘルパー(翻訳・TTS)+STT後段防御
 競合Kanary.appのバンドル解析で判明したOS純正(オンデバイス・費用ゼロ)構成のうち、
@@ -372,7 +381,7 @@ Qwen/llama.cpp・Kokoro/say・モデルDL機構は削除(旧仕様の復元はgi
 | S20-9 | **E2E localプロファイル**: `JIDO_E2E_PROFILE=local`はdev-appへ`JIDO_PROCESSING_MODE=local`を伝搬し、llama-server本体・GGUFモデルを事前検査して不足時は即failする。V1/V2翻訳はSKIPを禁止し(cloud側のSKIP判定もOllamaではなくApple FM可用性)、`AppStatus.llmEngine=config.appleFm.label`(S30-1)とV8/V12 live開始後の`DebugState.liveEngine=simul`を追加判定する。localの全チェック名は`[local]`を付ける。未指定時のcloud分岐・チェック集合・合否条件は従来どおり | `e2eProfile.test.ts`+`npm run test:e2e:local`(PM実行) |
 | S20-10 | **オフライン完走証明**: `npm run test:e2e:local:offline`はseatbeltで外向きnetworkを拒否しlocalhost/unixだけを許可する。`JIDO_E2E_OFFLINE=1`時は冒頭でOpenAI models endpointへの3秒fetchが失敗することを`[offline] external egress blocked`として必須判定し、成功時はfailする。loopback上のWhisper/llama/debug API到達性は通常の起動・E2Eチェックで検証する | `offline.sb`レビュー+PM実機実行 |
 | S20-15(v2) | **LLM切替中表示**: `refreshProviders`は再検出開始時に`llmEngine`/`llmLocal`を空にして「翻訳エンジンを切替中…」を即時表示し、完了時に新エンジン名で上書きする。多重起動による表示不整合はS6-12(単一インスタンスロック)が機構で防ぐ | 実機UI確認(切替両方向) |
-| S20-17 | **E2Eハーネス頑健化(実地2026-08-11)**: (a) V11 speaking中チェックはV1/V5と別のen3文言(sales/conference/autumn系)を使う。enPcm再利用だとV8 liveでAIが発話するjaPcm英訳と語彙が重なり(実測containment 5/9=0.556≥閾値0.55)、確定がS19-1のAI送出窓+tail内に入った場合にdrop-echoへ誤爆してフレークする(症状: remote finalsEmittedが増えず`no remote final while phase was forced to speaking`)。(b) dev-app終了時の子孫プロセス探索は`/bin/ps`(setuid rootのためseatbelt配下でexecがEPERM)ではなく`pgrep -lP`のBFSで行う。旧実装はoffline実行でps失敗→掃除を丸ごとスキップ→Electron孤児が8299を塞ぎ、後続runがpreflightで全滅した。(c) 失敗調査用に`JIDO_E2E_DEVLOG=<path>`でdevアプリ全ログを保存でき、`JIDO_E2E=1`時はSTTエンジン選択・final・gate/arbiter判定・whisper所要msを`[dbg]`で出力する | `logArbiter`のcontainment実測+`test:e2e:local:offline`連続実行(2回目が起動できること=掃除の検証) |
+| S20-17 | **E2Eハーネス頑健化(実地2026-08-11)**: (a) V11 speaking中チェックはV1/V5と別のen3文言(sales/conference/autumn系)を使う。enPcm再利用だとV8 liveでAIが発話するjaPcm英訳と語彙が重なり(実測containment 5/9=0.556≥閾値0.55)、確定がS19-1のAI送出窓+tail内に入った場合にdrop-echoへ誤爆してフレークする(症状: remote finalsEmittedが増えず`no remote final while phase was forced to speaking`)。(b) dev-app終了時の子孫プロセス探索は`/bin/ps`(setuid rootのためseatbelt配下でexecがEPERM)ではなく`pgrep -lP`のBFSで行う。旧実装はoffline実行でps失敗→掃除を丸ごとスキップ→Electron孤児が8299を塞ぎ、後続runがpreflightで全滅した。(c) 失敗調査用に`JIDO_E2E_DEVLOG=<path>`でdevアプリ全ログを保存でき、`JIDO_E2E=1`時はSTTエンジン選択・final・gate/arbiter判定・whisper所要msを`[dbg]`で出力する。(d) **V11のme確定判定は「新セグメントID」を要求しない**(実地2026-08-14): R17結合が働くとme確定は既存IDへのテキスト追記として現れる(meレーンVADが床ノイズでinSpeechロック→25s強制分割チェーン→gap=0で常時結合。localはS30-6でliveを通らずS17-7の結合リセットが無いため常時失敗だった)。V11でしか注入しないja2文言のテキスト一致+isFinalで判定する(AP-21) | `logArbiter`のcontainment実測+`test:e2e:local:offline`連続実行(2回目が起動できること=掃除の検証)+(d)は`test:e2e:local`全緑 |
 
 ### S28. 音響エコー抑制
 | ID | 仕様 | テスト |
