@@ -6,8 +6,8 @@ import {
   routeMicFrame
 } from '@shared/micRouting'
 
-// S7-4改3: マイクフレームの振り分け
-describe('routeMicFrame (S7-4改3)', () => {
+// S7-4改4: マイクフレームの振り分け(規則は改3から不変。源はS33-4aでネイティブ取込へ)
+describe('routeMicFrame (S7-4改4)', () => {
   it('通訳モード録音中はSpeakのみへ(Listen中でもmeへは流さない)', () => {
     expect(routeMicFrame('recording', true)).toEqual({ toSpeak: true, toMe: false })
     expect(routeMicFrame('recording', false)).toEqual({ toSpeak: true, toMe: false })
@@ -48,8 +48,8 @@ describe('holdRealtimeAudio (S8-9)', () => {
   })
 })
 
-// S7-4改2: 自分マイクのキャプチャを行う条件(renderer)
-describe('myMicCaptureActive (S7-4改2)', () => {
+// S7-4改4: 自分マイクの取込区間の判定(S33-4a以降はmainのMicSessionControllerが消費)
+describe('myMicCaptureActive (S7-4改4)', () => {
   it('Listen中のidleはme書き起こしのためキャプチャする', () => {
     expect(myMicCaptureActive(true, 'idle')).toBe(true)
   })

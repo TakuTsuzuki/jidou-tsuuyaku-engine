@@ -94,7 +94,8 @@ export interface MicFrameRoute {
 }
 
 /**
- * S7-4改3: 自分のマイクPCMフレームの振り分け。
+ * S7-4改4: 自分のマイクPCMフレームの振り分け(振り分け規則は改3から不変。
+ * S33-4aで源がrenderer IPCフレーム→mainのネイティブ取込セッションへ変わった)。
  * - 通訳モード録音中 → Speakのみ(相手には届かない)
  * - idleかつListen中 → me書き起こし(生声は実マイク直結で相手へ届いている)
  * - live → どこへも流さない(S-V=native取込、me記録=S-Tのセッションtranscript)

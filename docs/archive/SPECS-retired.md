@@ -30,6 +30,7 @@
 | ID | 内容 |
 |---|---|
 | S8-17(撤廃 v9) | renderer入力に必要だった`preLiveBuf`/`liveStarting`/追い付き投入は、S17のnative VoiceAgentでトグルON後にヘルパーが直接取込を開始する構成へ移行したため全廃 |
+| S7-9(廃止 2026-08-15 S33-4a) | rendererマイク起動のレース安全(getUserMedia解決前のフェーズ進行で取得済みストリームを即close=世代カウンタ)。判定: 問いの主体「rendererのgetUserMedia」がS33-4a(取込のネイティブ化)で消滅したためretire。防御の性質(停止指示がin-flightの解決に勝つ)は`MicSessionController`の世代ガードが同型で継続し、`micSession.test.ts`「停止指示が在庫中の解決より優先される」が守る |
 
 ## S8. リアルタイム通訳レーン(gpt-realtime-translate)
 
