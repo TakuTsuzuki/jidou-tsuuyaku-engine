@@ -1,13 +1,15 @@
-// 指定したCoreAudio入力デバイスを直接取り込み、24kHz mono PCM16でstdoutへ流す。
-// usage: audio-feed "<device name substring>" [inputGain] [inputGate]
+// 指定したCoreAudio入力デバイスを直接取り込み、mono PCM16でstdoutへ流す。
+// usage: audio-feed "<device name substring>" [inputGain] [inputGate] [voiceProcessing] [outputRate] [chunkFrames]
+//   outputRate/chunkFramesの既定は 24000 / 480(=20ms。S17 live用の従来値と互換)。
+//   S33-4a: mainのマイク取込セッションは 48000 / 2400(=50ms。rendererの旧48k取込と同形式)で使う。
 // build: swiftc -O scripts/audio-feed.swift -o vendor/bin/audio-feed
 import AudioToolbox
 import CoreAudio
 import Darwin
 import Foundation
 
-private let outputRate: UInt32 = 24_000
-private let outputChunkFrames = 480
+private let defaultOutputRate: UInt32 = 24_000
+private let defaultOutputChunkFrames = 480
 
 private struct FeedError: Error, CustomStringConvertible {
     let description: String
@@ -207,7 +209,9 @@ private func pcm16Bytes(_ samples: ArraySlice<Float>) -> Data {
 
 private func run() throws {
     guard CommandLine.arguments.count >= 2 else {
-        throw FeedError("usage: audio-feed \"<device name substring>\" [inputGain] [inputGate]")
+        throw FeedError(
+            "usage: audio-feed \"<device name substring>\" [inputGain] [inputGate] [voiceProcessing] [outputRate] [chunkFrames]"
+        )
     }
 
     let requestedName = CommandLine.arguments[1]
@@ -221,6 +225,23 @@ private func run() throws {
     // VPIOはmacOSでは同一出力デバイスに鳴っている他アプリ音声(会議アプリの相手音声・
     // AI音声のスピーカー漏れ)をマイク信号から打ち消す(Kanary/FaceTimeと同方式)
     let voiceProcessing = (CommandLine.arguments.count > 4 ? CommandLine.arguments[4] : "0") == "1"
+    // S33-4a: 出力レート/チャンク長は引数で指定可能(省略時は従来の24kHz/480=live互換)。
+    // gain/gate/VPIOの意味論は出力レートに依存しない(取込・ゲート処理はネイティブレートで行う)
+    guard
+        let outputRate = UInt32(
+            CommandLine.arguments.count > 5 ? CommandLine.arguments[5] : String(defaultOutputRate)
+        ), outputRate > 0
+    else {
+        throw FeedError("invalid outputRate")
+    }
+    guard
+        let outputChunkFrames = Int(
+            CommandLine.arguments.count > 6
+                ? CommandLine.arguments[6] : String(defaultOutputChunkFrames)
+        ), outputChunkFrames > 0
+    else {
+        throw FeedError("invalid chunkFrames")
+    }
 
     let device = try deviceByName(requestedName)
     let nativeRate = try nominalSampleRate(device.id)
@@ -376,6 +397,7 @@ private func run() throws {
         "ok": true,
         "device": device.name,
         "rate": captureRate,
+        "outputRate": outputRate,
     ]))
 
     let stopped = StopState()
