@@ -16,6 +16,10 @@ import { startSystemTap, type SystemTapHandle } from './pipeline/capture/systemT
 import { VoiceAgent, type VoiceAgentOptions } from './speak/voiceAgent'
 import { EmbedClient, type EmbedClientOptions } from './pipeline/diarize/embedClient'
 import type { LlmLane } from './pipeline/llm'
+import { findVirtualMic, type AudioStatus } from './audioPlan'
+import type { InterpreterOnResult } from './audioSetup'
+import type { SetupSummary } from '@shared/types'
+import type { BrowserWindow } from 'electron'
 
 /**
  * S33-2: 外部プロセス生成の単一マネージャ(T71段階2)。
@@ -45,7 +49,7 @@ export type ProcessOwnership =
   | 'session' // 区間ごとに起動し、区間終了で必ず停止
   | 'single' // アプリに1つ(T71対象外の別系統)
   | 'instance' // 呼び出しごとの短命プロセス(登録簿不要)
-  | 'device-ops' // デバイス操作(CORE-3実行系。段階3=S33-3の対象)
+  | 'device-ops' // デバイス操作(CORE-3実行系。S33-3で管轄化済み: 切替は実行権acquireDeviceOps経由)
 
 export interface HelperProcessDeclaration {
   /** src/ からの相対パス。完全性テストがchild_process import元とこのキーで突合する */
@@ -136,14 +140,13 @@ export const HELPER_PROCESS_DECLARATIONS: readonly HelperProcessDeclaration[] = 
   },
   {
     module: 'main/audioSetup.ts',
-    helper: 'audio-setup(promisify(execFile)×7。set-default-input含むCORE-3実行系)',
+    helper:
+      'audio-setup(promisify(execFile)×7。set-default-input含むCORE-3実行系)。' +
+      '既定入力の切替は実行権acquireDeviceOps経由のみ。読み取り/セットアップ/復元専用は' +
+      '非排他API(audioDeviceStatus/virtualMicInUse/ensureAudioDrivers/' +
+      'removeLegacyAudioAggregate/restoreDefaultInput)',
     ownership: 'device-ops',
-    exempt: {
-      reason:
-        '段階3(S33-3 デバイス操作の一元化)で管轄へ移す。プロセス生成(段階2)と' +
-        'デバイス操作は別カテゴリで、ここで混ぜない(S33の段取り)。宣言には必ず含める' +
-        '(2026-08-11監査: spawn/execFileのgrepからaudioSetupが漏れた数え漏れ事故の再発防止)'
-    }
+    acquisition: 'acquireDeviceOps'
   }
 ]
 
@@ -258,6 +261,118 @@ export function stopTrackedSessions(): void {
 }
 
 // ---------------------------------------------------------------------------
+// デバイス操作(S33-3: CORE-3実行系=audioSetup.tsの管轄化)
+// ---------------------------------------------------------------------------
+
+/**
+ * audioSetupはelectron(app/dialog)に依存するため、必要時にだけ読み込む。
+ * デバイス操作は呼び出しごとの短命execFileで常駐プロセスを持たない
+ * (だからdisposeAllHelperProcessesの対象外=will-quitの復元がヘルパー全停止と独立に走る)。
+ */
+type AudioSetupModule = typeof import('./audioSetup')
+let audioSetupLoader: Promise<AudioSetupModule> | null = null
+const loadAudioSetup = (): Promise<AudioSetupModule> => (audioSetupLoader ??= import('./audioSetup'))
+
+export type { InterpreterOnResult } from './audioSetup'
+
+/**
+ * デバイス操作の実行権の保持者。unionの要素は常に「実行権を持ちうる系統」の全列挙で、
+ * 現在は仮想マイクルート(AudioRouteManager)の1系統だけ。
+ * 2系統目を足すときは、既定入力の奪い合い(ドリフト応酬→AudioUnitRender -10863で
+ * マイク無音。index.tsの二重起動防止と同じ実地事故)にならない設計根拠を書くこと。
+ */
+export type DeviceOpsOwner = 'audio-route'
+
+/** デバイス操作の実行権(S33-3)。既定入力を切り替えられるのはこのハンドルだけ */
+export interface DeviceOps {
+  /** S6-8: 既定入力→仮想マイク(通訳モード区間の開始) */
+  on(): Promise<InterpreterOnResult>
+  /** S6-8: 既定入力を実マイクへ復元(通訳モード区間の終了) */
+  off(): Promise<void>
+  /** S6-8(v5): 既定入力がいま仮想マイクか(キャッシュではなく実デバイスの観測) */
+  isVmicNow(): Promise<boolean>
+  /** 実行権の返上(以後このハンドルは失効)。プロダクションでは呼ばない(実行権はアプリと同寿命) */
+  release(): void
+}
+
+let deviceOpsHolder: DeviceOpsOwner | null = null
+let deviceOpsGeneration = 0
+
+/**
+ * デバイス操作の実行権を取得する。**アプリ内で同時に1系統だけ**(CORE-3/S33-3):
+ * 型はDeviceOpsOwner(唯一の要素)が、実行時は保持中の二重取得throwが強制する。
+ * AudioRouteManagerのdesired-state直列キュー(S6-8 v4)はこの単一実行権の「使い方」であり、
+ * キューの直列性は「切替がこの1系統からしか発行されない」ことに裏づけられる。
+ */
+export function acquireDeviceOps(owner: DeviceOpsOwner): DeviceOps {
+  if (deviceOpsHolder !== null) {
+    throw new Error(
+      `デバイス操作の実行権は取得済みです(保持者: ${deviceOpsHolder})。` +
+        '既定入力を操作できるのはアプリ内で同時に1系統だけ(CORE-3/S33-3)'
+    )
+  }
+  deviceOpsHolder = owner
+  const generation = ++deviceOpsGeneration
+  const guard = (): void => {
+    if (deviceOpsHolder !== owner || generation !== deviceOpsGeneration) {
+      throw new Error('返上済みのデバイス操作ハンドルです(S33-3)')
+    }
+  }
+  return {
+    on: async () => {
+      guard()
+      return (await loadAudioSetup()).interpreterOn()
+    },
+    off: async () => {
+      guard()
+      return (await loadAudioSetup()).interpreterOff()
+    },
+    isVmicNow: async () => {
+      guard()
+      const st = await (await loadAudioSetup()).audioStatus()
+      const vmic = findVirtualMic(st)
+      return !!vmic && st.defaultInput === vmic.uid
+    },
+    release: () => {
+      if (deviceOpsHolder === owner && generation === deviceOpsGeneration) deviceOpsHolder = null
+    }
+  }
+}
+
+/**
+ * 復元専用の非排他安全網。実行権と独立に「既定入力→実マイクの復元(off)」だけを許す。
+ * 前提(CORE-0b): 復元は冪等で、仮想マイクへ切り替える能力を含まないため奪い合いにならない。
+ * CORE-3の最優先事項は「idleで必ず復元」なので、実行権保持者の生死に依存させない
+ * (起動時S6-11=保持者誕生前 / will-quitでspeak未生成の異常系)。
+ */
+export function restoreDefaultInput(
+  context: 'startup-recovery' | 'will-quit-fallback'
+): Promise<void> {
+  void context // 呼び出し元の自己申告(将来のログ・診断用)。復元の挙動は変えない
+  return loadAudioSetup().then((mod) => mod.interpreterOff())
+}
+
+/** 読み取り(非排他): デバイス一覧と既定入出力。CoreAudioの状態を変更しない */
+export function audioDeviceStatus(): Promise<AudioStatus> {
+  return loadAudioSetup().then((mod) => mod.audioStatus())
+}
+
+/** 読み取り(非排他): 仮想マイクを誰かが読んでいるか(R11-2。通訳区間の経路ヘルス) */
+export function virtualMicInUse(): Promise<boolean> {
+  return loadAudioSetup().then((mod) => mod.isVirtualMicInUse())
+}
+
+/** セットアップ(非排他・短命): 仮想マイクドライバの自動導入(S6-1)。既定入力に触れない */
+export function ensureAudioDrivers(parent: BrowserWindow | null): Promise<SetupSummary> {
+  return loadAudioSetup().then((mod) => mod.ensureDrivers(parent))
+}
+
+/** 掃除(非排他・短命): 旧方式(複数出力装置)の残骸削除。既定入力に触れない */
+export function removeLegacyAudioAggregate(): Promise<void> {
+  return loadAudioSetup().then((mod) => mod.removeLegacyAggregate())
+}
+
+// ---------------------------------------------------------------------------
 // 全停止(will-quit)
 // ---------------------------------------------------------------------------
 
@@ -266,6 +381,8 @@ export function stopTrackedSessions(): void {
  * 旧: index.tsが disposeAppleFmClients() と stopWhisperServer() を個別に呼んでいた。
  * セッション系はstopTrackedSessions()が別途担う(呼び出し位置が異なるため分ける:
  * 登録簿系はwill-quit冒頭、セッション系はguardedQuitのcleanup末尾の安全網)。
+ * **デバイス操作(S33-3)はここで畳まない**: 既定入力の復元(off/releaseAll)は
+ * この全停止と独立に必ず走る(CORE-3「idleで必ず復元」が最優先。テストが固定)。
  */
 export function disposeAllHelperProcesses(): void {
   disposeAppleFmClients()

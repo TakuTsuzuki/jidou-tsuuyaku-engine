@@ -1,10 +1,4 @@
-import {
-  audioStatus,
-  interpreterOff as defaultOff,
-  interpreterOn as defaultOn,
-  type InterpreterOnResult
-} from '../audioSetup'
-import { findVirtualMic } from '../audioPlan'
+import { restoreDefaultInput, type InterpreterOnResult } from '../helperProcesses'
 
 /**
  * S6-8(v4): 仮想マイクルート(既定入力の一時切替)のトランザクションマネージャ。
@@ -26,12 +20,6 @@ export interface RouteOps {
   isVmicNow(): Promise<boolean>
 }
 
-async function defaultIsVmicNow(): Promise<boolean> {
-  const st = await audioStatus()
-  const vmic = findVirtualMic(st)
-  return !!vmic && st.defaultInput === vmic.uid
-}
-
 export class AudioRouteManager {
   private desired: RouteTarget = 'real'
   private current: RouteTarget = 'real'
@@ -51,7 +39,12 @@ export class AudioRouteManager {
   onDriftMessage?: (message: string) => void
 
   constructor(
-    private readonly ops: RouteOps = { on: defaultOn, off: defaultOff, isVmicNow: defaultIsVmicNow },
+    /**
+     * S33-3: デバイス操作の実行権(プロダクションは`acquireDeviceOps('audio-route')`を注入)。
+     * 既定値を持たない=このマネージャは実行権なしでは生成できない。
+     * 直列キューの排他は「切替がこの1系統からしか発行されない」ことに裏づけられる
+     */
+    private readonly ops: RouteOps,
     /** 1トランザクションの上限。ヘルパーのハングでキュー全体が死なないための砦(R10) */
     private readonly opTimeoutMs = 5_000,
     private readonly driftIntervalMs = 2_000,
@@ -163,9 +156,10 @@ export class AudioRouteManager {
 /**
  * S6-11: 起動時のクラッシュ復帰。前回異常終了でaudio-state.jsonが残っていれば
  * 既定入力を実マイクへ復元する(ファイルが無ければno-op)。
+ * 実行権の保持者が誕生する前に走るため、復元専用の非排他安全網(S33-3)を使う。
  */
 export async function recoverAudioRouteAtStartup(): Promise<void> {
-  await defaultOff().catch(() => {})
+  await restoreDefaultInput('startup-recovery').catch(() => {})
 }
 
 async function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {

@@ -1,9 +1,20 @@
 import { vi, type Mock } from 'vitest'
 import type { BrowserWindow } from 'electron'
 import type { ContextStore } from '../../src/main/pipeline/context/ContextStore'
+import { acquireDeviceOps } from '../../src/main/helperProcesses'
 import { SpeakController } from '../../src/main/speak'
+import { AudioRouteManager } from '../../src/main/speak/audioRoute'
 import type { SpeakTranscriptDraft } from '../../src/main/speak/transcriptAgent'
 import { fakeContextStore } from './fakeContextStore'
+
+/**
+ * S33-3: デバイス操作の実行権はプロセスで同時に1系統だけ。テストファイルごとに
+ * 一度だけ取得し、コントローラごとに新しいAudioRouteManagerへ渡す(実機の
+ * CoreAudioは触らない: 利用側テストはaudioSetupをmock済みで、実行権のon/offは
+ * そのmockへ遅延委譲される)。SpeakControllerを省略引数で作ると実行権の二重取得で
+ * 落ちるため、ここで注入する
+ */
+const deviceOps = acquireDeviceOps('audio-route')
 
 export interface SpeakControllerHarness {
   controller: SpeakController
@@ -35,7 +46,8 @@ export function makeSpeakController(
     undefined,
     onMessage,
     undefined,
-    onTranscript
+    onTranscript,
+    new AudioRouteManager(deviceOps)
   )
   live.push(controller)
   return { controller, onMessage, send, onTranscript }

@@ -24,7 +24,6 @@ import {
   showHistoryContextMenu
 } from './history'
 import { attachTextContextMenu, showHeaderMenu, showPaneMenu } from './headerMenu'
-import { audioStatus, ensureDrivers, removeLegacyAggregate } from './audioSetup'
 import { migrateMeetingTitles } from './autoTitleMigration'
 import { recoverAudioRouteAtStartup } from './speak/audioRoute'
 import { MeetingRecorder } from './pipeline/capture/recorder'
@@ -35,9 +34,13 @@ import { applyGainInt16, downsample48to16, downsample48to24, STT_LANE_GAIN, toAr
 import { ListenPipeline } from './listen'
 import { getProcessingMode, setProcessingMode } from './pipeline/llm'
 import { getCloudHealth } from './cloudHealth'
-// S33-2: 外部プロセスの取得・全停止は単一マネージャ(helperProcesses)経由
+// S33-2/S33-3: 外部プロセスの取得・全停止とデバイス操作は単一マネージャ(helperProcesses)経由
 import {
+  audioDeviceStatus,
   disposeAllHelperProcesses,
+  ensureAudioDrivers,
+  removeLegacyAudioAggregate,
+  restoreDefaultInput,
   startSystemTapSession,
   stopTrackedSessions
 } from './helperProcesses'
@@ -274,7 +277,7 @@ app.whenReady().then(() => {
     if (!listen.getStatus().listening) listen.setSessionStamp(stamp)
     const status = await listen.start(opts)
     // S7-7: アプリのマイクは「システム既定入力と同一の実機」へ自動追従させる
-    void audioStatus()
+    void audioDeviceStatus()
       .then((st) => {
         const d = st.devices.find((x) => x.uid === st.defaultInput)
         listen.setSystemMic(d?.name ?? null)
@@ -513,7 +516,7 @@ app.whenReady().then(() => {
       'x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent'
     )
   )
-  ipcMain.handle(IPC.R2M.SETUP_RUN, () => ensureDrivers(cockpit))
+  ipcMain.handle(IPC.R2M.SETUP_RUN, () => ensureAudioDrivers(cockpit))
 
   setupHotkeys(settings)
   createCockpit()
@@ -522,11 +525,11 @@ app.whenReady().then(() => {
   if (process.env.JIDO_E2E !== '1') {
     void (async () => {
       try {
-        const summary = await ensureDrivers(cockpit)
+        const summary = await ensureAudioDrivers(cockpit)
         if (summary.error) {
           listen.announceMessage(`セットアップ未完了: ${summary.error}`)
         }
-        await removeLegacyAggregate() // 旧方式「自動通訳くん Output」が残っていたら掃除
+        await removeLegacyAudioAggregate() // 旧方式「自動通訳くん Output」が残っていたら掃除
       } catch (err) {
         listen.announceMessage(`自動セットアップに失敗: ${(err as Error).message}`)
       }
@@ -578,7 +581,11 @@ app.on('will-quit', (e) => {
       // S33-2: セッション系ヘルパー(tap/voiceAgent/embedClient)の安全網。
       // 各所有者(上のtap?.stop / speak.stopLive / listen.stop)が先に停止済みでも冪等
       stopTrackedSessions()
-      await (speak ? speak.releaseAudioRoute() : recoverAudioRouteAtStartup()).catch(() => {})
+      // S33-3: 既定入力の復元はdisposeAllHelperProcesses(will-quit冒頭)と独立に必ず走る。
+      // speak未生成の異常系は復元専用の安全網(実行権と独立、offのみ)で復元する
+      await (speak ? speak.releaseAudioRoute() : restoreDefaultInput('will-quit-fallback')).catch(
+        () => {}
+      )
     }
   })
 })

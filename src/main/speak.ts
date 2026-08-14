@@ -1,5 +1,6 @@
 import { app, type BrowserWindow } from 'electron'
-import { audioStatus, isVirtualMicInUse } from './audioSetup'
+// S33-3: デバイス操作はhelperProcessesの管轄(切替=実行権acquireDeviceOps / 読み取り=非排他API)
+import { acquireDeviceOps, audioDeviceStatus, virtualMicInUse } from './helperProcesses'
 import { AudioRouteManager } from './speak/audioRoute'
 import { ConsecutiveInterpreter } from './speak/consecutive'
 import { LiveInterpreter } from './speak/live'
@@ -125,8 +126,15 @@ export class SpeakController {
     /** 通訳モード区間の実マイク名通知(S4-3。null=区間終了) */
     private onInterpreterMic?: (label: string | null) => void,
     /** S17-5: live S-Tが生成する投機partial/final segment。 */
-    private onTranscript?: (draft: SpeakTranscriptDraft) => void
+    private onTranscript?: (draft: SpeakTranscriptDraft) => void,
+    /**
+     * S33-3: 仮想マイクルートの注入口(テスト用)。省略時=アプリ本体はデバイス操作の
+     * 実行権(アプリ内で同時に1系統だけ)を取得して生成するため、2つ目の
+     * SpeakControllerを実行権つきで作ろうとすると実行時に落ちる(意図どおり)
+     */
+    route?: AudioRouteManager
   ) {
+    this.route = route ?? new AudioRouteManager(acquireDeviceOps('audio-route'))
     this.consecutive = new ConsecutiveInterpreter({
       win: () => this.win(),
       getLangs: () => this.getLangs(),
@@ -283,7 +291,7 @@ export class SpeakController {
   // ---- 仮想マイク経路(S6-8) ----
 
   /** S6-8(v4): 仮想マイクルートはトランザクションマネージャ経由(exit→enterは合流、レース根治) */
-  private readonly route = new AudioRouteManager()
+  private readonly route: AudioRouteManager
 
   /** アプリ終了時: 保持中でも必ず既定入力を復元する(index.tsのwill-quitから) */
   releaseAudioRoute(): Promise<void> {
@@ -396,7 +404,7 @@ export class SpeakController {
     let deviceName = e2eFeedDevice ?? ''
     if (!deviceName) {
       try {
-        const status = await audioStatus()
+        const status = await audioDeviceStatus()
         let device = status.devices.find((candidate) => candidate.uid === status.defaultInput)
         if (!device || device.inputs <= 0 || isVirtualMicDeviceName(device.name)) {
           device = status.devices.find(
@@ -724,7 +732,7 @@ export class SpeakController {
   private async checkVirtualMicHealth(): Promise<void> {
     try {
       if (!this.isInterpreterActive()) return
-      const inUse = await isVirtualMicInUse()
+      const inUse = await virtualMicInUse()
       if (!this.isInterpreterActive()) return
       // T81②: 状態が変わったときだけ通知する(通訳区間ごとの再鳴動=麻痺の防止)
       const { state, notify } = applyRouteHealth(this.routeHealth, inUse)
