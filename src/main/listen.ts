@@ -193,14 +193,14 @@ export class ListenPipeline {
   setCloudActive(active: boolean): void {
     if (this.status.cloudActive === active) return
     const wasInactive = this.status.cloudActive === false
-    this.sendStatus({
-      cloudActive: active,
-      message: active
-        ? wasInactive
-          ? 'クラウド接続が回復しました(次のセッションからクラウド処理へ復帰します)'
-          : this.status.message
-        : '⚠ クラウドなし(オフラインまたはAPIキー未設定): STTはローカルwhisperで縮退し、同時通訳は利用できません'
-    })
+    const patch: Partial<AppStatus> = { cloudActive: active }
+    if (!active) {
+      patch.message =
+        '⚠ クラウドなし(オフラインまたはAPIキー未設定): STTはローカルwhisperで縮退し、同時通訳は利用できません'
+    } else if (wasInactive) {
+      patch.message = 'クラウド接続が回復しました(次のセッションからクラウド処理へ復帰します)'
+    }
+    this.sendStatus(patch)
   }
 
   /**
