@@ -125,6 +125,7 @@ ANTIPATTERNS.md の各エントリ。**「前提」欄が空のエントリを�
 | 字幕翻訳 | `translate-apple` lane=`listen` | OpenAI LLM | ✅ S30-3 / S30-9 |
 | 逐次通訳・翻訳 | `translate-apple` lane=`speak` | OpenAI Rewriter | ✅ S30-9 |
 | 逐次通訳・音声合成 | `tts-apple`(AVSpeech) | OpenAI TTS(キー無し→Apple) | ✅ 別ヘルパー |
+| 通訳音声の再生(S33-4b) | `audio-play --stream` session=`speak-tts`(逐次TTS) | 同左+session=`speak-stream`(realtime/live音声) | ✅ 別プロセス(main所有。旧rendererのHTMLAudio/AudioWorkletはS33-4bで撤去) |
 | 同時通訳 | `llm-apple` lane=`live`(※localは同時通訳を提供しない) | `gpt-realtime-translate` / SimulEngine | ✅ S30-15 |
 | LiveMinutes | `llm-apple` lane=`live-minutes` | OpenAI LLM | ✅ S30-15 |
 | 議事録(確定) | `llm-apple` lane=`minutes` | OpenAI LLM | ✅ S30-15 |
@@ -156,7 +157,9 @@ S32-1 以後この共有が残るのは**whisper経路(ローカルモード/ク
 機械検証するため、新しいヘルパー種別が増えても同じ強制(lane/channel/session必須+既定値なし)が
 働く。**集約は共用ではない**: lane/ch別のプロセスは別のまま、所有者だけを一元化した。
 段階3(デバイス操作=`audioSetup.ts` の管轄化、S33-3)も完了(2026-08-15)。
-残るは段階4(renderer音声資産の移設)。
+段階4a(マイク取込のネイティブ化)・4b(再生とsink選択のネイティブ化=`audio-play --stream`
+session別プロセス。逐次TTSとlive音声は別セッション)も完了(2026-08-15)。
+rendererに音声資産は残っておらず、残るは段階4c(残渣掃除・CSP依存の解消判断)。
 
 外部プロセス起動の完全な棚卸し(2026-08-11 実測。「8ファイル」は**処理レーンだけの数**だった。
 現在の正は上記宣言表=機械検証つき。本表は歴史的経緯と分類の背景として残す):
