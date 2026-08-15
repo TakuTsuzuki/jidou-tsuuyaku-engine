@@ -9,8 +9,8 @@
 | | |
 |---|---|
 | ブランチ | `master`(リモート無し。ローカルのみ) |
-| テスト | `npm test` = **628件緑** / `npm run typecheck` = 緑 / `npm run check:docs` = 緑 |
-| 直近の完了 | **T71段階1〜3(S33-1〜S33-3)**+V11根因解消・VAD修正の調停マージ(S34-1/AP-21)。その前はS32(クラウドSTT主経路、§0.5) |
+| テスト | `npm test` = **654件緑** / `npm run typecheck` = 緑 / `npm run check:docs` = 緑 / E2E main・local・seq・mic **全緑**(2026-08-15) |
+| 直近の完了 | **T71段階4a/4b(S33-4a/4b)= 取込と再生のネイティブ化**。renderer音声資産ゼロ・音声PCMのIPC全撤去(38→32本)。残り=4c(残渣掃除)。その前はS32(§0.5)・S34-1/AP-21 |
 | **次の主題** | **フロント/バック分離(T71)= 実行中**(2026-08-15 GO受領。段階1=境界宣言済み→SPECS S33) |
 | ユーザー待ち | EC実測の実施のみ(T71 GOは受領済み) |
 
@@ -53,23 +53,13 @@ E2E: 本線(V1/V2/V5/V8/V11、zh含む)全緑・seq(V3×3ペア)全緑・**local
 共通の構造は「**音声経路の一部をUI層が所有している**」。UIは落ちるものなので、
 落ちても音声が死なない位置に経路を移す。
 
-### 1.2 現状の実測(2026-08-12)
+### 1.2 現状(2026-08-15更新。着手時の実測は git 履歴の 2026-08-12 版を参照)
 
-renderer が持っている音声資産:
-
-| ファイル | 持っているもの |
-|---|---|
-| `audio/capture.ts` | `getUserMedia` / `AudioContext(48k)` / AudioWorklet / デバイス列挙 |
-| `audio/playback.ts` | TTS再生 + `setSinkId`(仮想マイクへのルーティング) |
-| `audio/speakStream.ts` | 584行。ストリーム再生 + `setSinkId` + 遅延sink再適用 |
-| `audio/diagnostics.ts` | 自己診断(入出力の同時オープン) |
-| `App.tsx` | translating/speaking中の`getUserMedia`開閉(ダッキング制御, S7-4) |
-
-音声関連 **878行 + App.tsxの制御**。IPCチャンネルは **38本**。
-
-main 側は `spawn()` が **7ファイルに散在**(`appleFm`/`appleMt`/`appleTts`/
-`serverPool`/`systemTap`/`embedClient`/`voiceAgent`。`appleSpeech` はS32-3で撤去し8→7)。
-**プロセスの所有者も一元化されていない**。
+- renderer の音声資産: **ゼロ**(S33-4a/4bで全撤去。`src/renderer/src/audio/` は消滅、
+  取込=main所有の `audio/micFeed.ts`+`micSession.ts`、再生=`audio/pcmPlayer.ts`+`speak/playback.ts`)
+- IPC: 38本 → **32本**(音声PCM/音声制御の8本を撤去、表示イベント2本を新設。宣言はSPECS S33)
+- プロセス生成: `helperProcesses.ts` の単一マネージャへ一元化済み(S33-2)、
+  デバイス操作の実行権も同マネージャ管轄(S33-3)
 
 ### 1.3 目標
 
@@ -83,9 +73,13 @@ main 側は `spawn()` が **7ファイルに散在**(`appleFm`/`appleMt`/`appleT
    取得APIはlane/channel/session必須、`node:child_process` import元の宣言表突合をテストで機械検証
 3. ✅ **デバイス操作の一元化**(S33-3, 7e77848)— audioSetupを実行権(device-ops)として管轄へ。
    二重取得throw+will-quit復元の独立性をテストで固定。AudioRouteManagerの意味論は不変
-4. **rendererの音声資産の移設**(実行中)— 4a: マイク取込のネイティブ化(audio-feed系へ)→
-   4b: 再生とsink選択のmain移設 → 4c: 残渣掃除(IPC 8本撤去・CSP依存の解消)。
-   rendererは「表示」と「ユーザー操作の送出」だけになる
+4. **rendererの音声資産の移設**
+   - ✅ 4a: マイク取込のネイティブ化(S33-4a, bf209e0)— V9実マイク閉ループ緑
+   - ✅ 4b: 再生とsink選択のmain移設(S33-4b, 2dd275f)— V3逐次閉ループ・V8 live流量とも緑。
+     Speak状態機械はmainが排水完了を直接検知、仮想マイク不在はフェイルクローズ
+   - ⬜ 4c: 残渣掃除 — CSP `media-src blob:` の要否判断(音声の生命線ではなくなった。
+     [renderer-csp-media-blobの教訓](ANTIPATTERNS.md#ap-04)があるため慎重に)/
+     AGENTS.mdリポジトリ地図の実態化(**文書スレッド管轄**)/ E2E衛生(下記§4)
 
 ### 1.5 設計の決めごと(前任が集めた入力。設計時にそのまま使える)
 
