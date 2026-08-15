@@ -4,18 +4,15 @@
     <meta charset="UTF-8" />
     <title>自動通訳くん</title>
     <!--
-      S30-7: media-src に blob: が必須。逐次通訳のAI音声は main から届いた WAV を
-      Blob URL にして <audio> で仮想マイクへ流す(setSinkId)ため、default-src 'self'
-      だけだと読み込みがCSPで拒否され "The element has no supported sources" となり、
-      「⚠︎相手に未送出」のまま無音になる(実地2026-08-11。liveレーンはAudioWorklet
-      でBlobを使わないため露見していなかった)。外部URLは引き続き全面禁止。
-      S33-4b: 再生はmainのネイティブヘルパーへ移設され、media-src blob: は生命線では
-      なくなった。ただしCSP変更はこの段階では行わない(削る判断は段階4cの掃除で。
-      renderer-csp-media-blobの実地事故があるため慎重に)
+      S33-4c(2026-08-15): media-src の blob: を撤去。音声再生はmainのネイティブヘルパーへ
+      移設され(AP-22)、rendererにメディア使用が無くなったため。外部URLは引き続き全面禁止。
+      ⚠ rendererへメディア再生を足す前に ANTIPATTERNS AP-04/AP-22 を読むこと——
+      blob: が無いままBlob再生を足すと「全モード無音」の同型事故(AP-04, 実地2026-08-11)が
+      再発する。CSPを変更したら必ず E2E(V3=test:e2e:seq)を回す
     -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; media-src 'self' blob:"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; media-src 'self'"
     />
   </head>
   <body>

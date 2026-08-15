@@ -1,4 +1,4 @@
-# 文書スレッドへの引き継ぎ: S32(クラウドSTT主経路)による要求・索引の改訂依頼
+# 文書スレッドへの引き継ぎ: S32(クラウドSTT主経路)+T71(S33)による要求・索引の改訂依頼
 
 > **これは文書スレッド(「ドキュメント再設計の方針相談」)への一時的な入力メモ。**
 > 反映が済んだらこのファイルは削除してよい。実装・SPECS・PRINCIPLES(CORE-1表/CORE-4)・
@@ -40,6 +40,18 @@ scratchpad(要約はHANDOVER §0.5)。
 - リポジトリ地図: `pipeline/stt/` の説明に `appleSpeech` が残っている →
   `openaiSpeech(クラウド)+serverPool(ch別whisper)+scheduler+streamingSession` へ
 - 冒頭の「処理モード」説明: ローカル=ベータ/フォールバックの位置づけを反映
+
+### AGENTS.md リポジトリ地図(T71=S33完了分。2026-08-15追記)
+
+- `src/renderer/` の「+ audio/(capture・speakStream・診断)」→ **audio/ は消滅**
+  (S33-4a/4b。rendererは表示と入力のみ=AP-22)
+- `src/main/` に追記が必要: `helperProcesses.ts`(外部プロセス・デバイス操作の単一マネージャ、
+  S33-2/3)/ `audio/micFeed.ts`+`micSession.ts`(ネイティブ取込、S33-4a)/
+  `audio/pcmPlayer.ts`+`speak/playback.ts`(ネイティブ再生、S33-4b)/
+  `cloudHealth.ts`(S32-2)
+- 「この環境の罠」への追記候補: audio-feed / audio-play は**mtime自動リビルド対象外**。
+  Swift変更後は手動 `swiftc -O scripts/<name>.swift -o vendor/bin/<name>` が必要
+  (S33-4a/4bの受け入れで2回とも踏んだ)
 
 ### ARCHITECTURE.md(任意)
 
