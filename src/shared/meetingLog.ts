@@ -92,6 +92,108 @@ export interface FoldedMeeting {
   meta: Record<string, unknown>
 }
 
+// ---- S35-4: audio.jsonl(音声チャンクのメタイベント) ----
+
+export type AudioChannel = 'remote' | 'mic' | 'ai'
+
+export type AudioEvent =
+  | {
+      v: number
+      seq: number
+      at: number
+      kind: 'chunk-open'
+      chunk: { path: string; channel: AudioChannel; startMs: number; sampleRate: number }
+    }
+  | { v: number; seq: number; at: number; kind: 'chunk-close'; path: string; durationMs: number }
+  | { v: number; seq: number; at: number; kind: 'purged'; path: string }
+
+/** 畳み込み後のチャンク像。closed=false はクラッシュ中断の印(S35-4) */
+export interface AudioChunk {
+  path: string
+  channel: AudioChannel
+  /** 会議相対ms(S35-3)。発言のstartMs/endMsからこのチャンク内オフセットを計算する */
+  startMs: number
+  sampleRate: number
+  durationMs: number | null
+  closed: boolean
+  purged: boolean
+}
+
+function parseAudioLine(line: string): AudioEvent | null {
+  let raw: unknown
+  try {
+    raw = JSON.parse(line)
+  } catch {
+    return null
+  }
+  if (typeof raw !== 'object' || raw === null) return null
+  const o = raw as Record<string, unknown>
+  if (typeof o.v !== 'number' || typeof o.seq !== 'number' || typeof o.at !== 'number') return null
+  const base = { v: o.v, seq: o.seq, at: o.at }
+  if (o.kind === 'chunk-open' && typeof o.chunk === 'object' && o.chunk !== null) {
+    const c = o.chunk as Record<string, unknown>
+    if (
+      typeof c.path === 'string' &&
+      (c.channel === 'remote' || c.channel === 'mic' || c.channel === 'ai') &&
+      typeof c.startMs === 'number' &&
+      typeof c.sampleRate === 'number'
+    ) {
+      return {
+        ...base,
+        kind: 'chunk-open',
+        chunk: { path: c.path, channel: c.channel, startMs: c.startMs, sampleRate: c.sampleRate }
+      }
+    }
+    return null
+  }
+  if (o.kind === 'chunk-close' && typeof o.path === 'string' && typeof o.durationMs === 'number') {
+    return { ...base, kind: 'chunk-close', path: o.path, durationMs: o.durationMs }
+  }
+  if (o.kind === 'purged' && typeof o.path === 'string') {
+    return { ...base, kind: 'purged', path: o.path }
+  }
+  return null // 未知kindはスキップ=前方互換(S35-6)
+}
+
+export function parseAudioEventLines(text: string): {
+  events: AudioEvent[]
+  dropped: number
+} {
+  const events: AudioEvent[] = []
+  let dropped = 0
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue
+    const ev = parseAudioLine(line)
+    if (ev) events.push(ev)
+    else dropped += 1
+  }
+  return { events, dropped }
+}
+
+export function foldAudioChunks(events: AudioEvent[]): AudioChunk[] {
+  const byPath = new Map<string, AudioChunk>()
+  for (const ev of events) {
+    if (ev.kind === 'chunk-open') {
+      byPath.set(ev.chunk.path, {
+        ...ev.chunk,
+        durationMs: null,
+        closed: false,
+        purged: false
+      })
+    } else if (ev.kind === 'chunk-close') {
+      const chunk = byPath.get(ev.path)
+      if (chunk) {
+        chunk.durationMs = ev.durationMs
+        chunk.closed = true
+      }
+    } else if (ev.kind === 'purged') {
+      const chunk = byPath.get(ev.path)
+      if (chunk) chunk.purged = true
+    }
+  }
+  return [...byPath.values()]
+}
+
 export function foldSegments(events: SegmentEvent[]): FoldedMeeting {
   const byId = new Map<string, TranscriptSegment>()
   const meta: Record<string, unknown> = {}
