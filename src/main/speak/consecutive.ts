@@ -62,7 +62,13 @@ export interface ConsecutiveInterpreterDeps {
   armSpeakingWatchdog(ttsDurationMs: number): void
   cancel(): void
   onMessage?(message: string): void
-  onSpoken?(source: string, spoken: string): void
+  /** 発言ログ・議事録への記録。idはS4-6送達補正が同一セグメントを上書きするための鍵 */
+  onSpoken?(id: string, source: string, spoken: string): void
+  /**
+   * S4-6: 発話1件の送達追跡を開始する(再生決着時にコーディネータがログを補正する)。
+   * markersはS15-2の文マーカー(ローカルTTSレーンは空=切り詰めせず注記のみ)
+   */
+  beginDelivery?(id: string, source: string, spoken: string, markers: SpeakMarker[]): void
 }
 
 /**
@@ -94,6 +100,10 @@ export class ConsecutiveInterpreter {
   private rtMarkerSeq = 0
   /** マーカーのオフセットはストリーム相対(rtAudioBytesは累積のため開始値を控除) */
   private rtAudioBytesAtStart = 0
+  // S4-6: 送達補正用。マーカーの控え+発話IDの採番+二重記録の防止
+  private rtMarkers: SpeakMarker[] = []
+  private rtEmitted = false
+  private utterSeq = 0
 
   constructor(private readonly deps: ConsecutiveInterpreterDeps) {}
 
@@ -185,6 +195,25 @@ export class ConsecutiveInterpreter {
     this.rtSpoken = ''
   }
 
+  /**
+   * S4-6: barge-in等でfinishRealtimeへ到達せずに破棄される発話を、破棄前にログへ残す。
+   * コーディネータのcancel()がテキストリセットより先に呼ぶ。
+   * 旧実装はこの経路で記録ゼロ(=途中まで相手に流れた発話がログに存在しない)だった。
+   * 音声を1バイトも投入していない場合は従来どおり記録しない(声になっていない)。
+   */
+  flushInterruptedUtterance(): void {
+    if (this.rtEmitted || !this.rtAudioSentToPlayer) return
+    const source = this.rtSource.trim()
+    const spoken = this.rtSpoken.trim()
+    if (!spoken) return
+    const pair = finalizeTranscriptPair(source || spoken, spoken)
+    if (!pair) return
+    this.rtEmitted = true
+    const id = `me-u${++this.utterSeq}`
+    this.deps.onSpoken?.(id, pair.source, pair.spoken || pair.source)
+    this.deps.beginDelivery?.(id, pair.source, pair.spoken || pair.source, [...this.rtMarkers])
+  }
+
   /** cancel/recoverFromTimeout用: ローカルSTTセッションの破棄 */
   closeStt(): void {
     void this.stt?.close()
@@ -210,6 +239,8 @@ export class ConsecutiveInterpreter {
     this.rtSpoken = ''
     this.rtMarkerBuf = ''
     this.rtMarkerSeq = 0
+    this.rtMarkers = []
+    this.rtEmitted = false
     this.rtAudioBytesAtStart = this.deps.rtAudioBytesNow()
     this.deps.noteRtEvent()
     const rtOpts = { context: this.deps.buildContext() } // S8-15: translationsはvoice非対応(simulのみ固定可)
@@ -292,7 +323,13 @@ export class ConsecutiveInterpreter {
     const spoken = this.rtSpoken.trim()
     const pair = finalizeTranscriptPair(source, spoken)
     if (pair) {
-      this.deps.onSpoken?.(pair.source, pair.spoken || pair.source)
+      const id = `me-u${++this.utterSeq}`
+      this.rtEmitted = true
+      this.deps.onSpoken?.(id, pair.source, pair.spoken || pair.source)
+      // S4-6: 音声を実際に再生系へ投入した発話だけ送達を追跡する(投入ゼロは記録のみ)
+      if (this.rtAudioSentToPlayer) {
+        this.deps.beginDelivery?.(id, pair.source, pair.spoken || pair.source, [...this.rtMarkers])
+      }
       if (source && spoken) {
         this.deps.store.addStylePair({ source, target: spoken, editedByUser: false, at: Date.now() })
       }
@@ -419,7 +456,12 @@ export class ConsecutiveInterpreter {
       this.deps.sendTtsAudio(toArrayBuffer(wav), durationMs)
       // 自分の発話も会話ログ・議事録へ記録する
       const pair = finalizeTranscriptPair(source || text, text)
-      if (pair) this.deps.onSpoken?.(pair.source, pair.spoken || pair.source)
+      if (pair) {
+        const id = `me-u${++this.utterSeq}`
+        this.deps.onSpoken?.(id, pair.source, pair.spoken || pair.source)
+        // S4-6: ローカルTTSは文マーカーが無いため切り詰め粒度なし(中断は全文+注記)
+        this.deps.beginDelivery?.(id, pair.source, pair.spoken || pair.source, [])
+      }
       // スタイル学習データとして蓄積(録音経由のみ)
       if (source) {
         this.deps.store.addStylePair({ source, target: text, editedByUser: false, at: Date.now() })
@@ -448,6 +490,7 @@ export class ConsecutiveInterpreter {
       // この文の終端≒現時点までに受信した音声バイト数(ストリーム相対。±1秒精度=S15-2)
       endByteOffset: Math.max(0, this.deps.rtAudioBytesNow() - this.rtAudioBytesAtStart)
     }
+    this.rtMarkers.push(marker) // S4-6: 送達補正の切り詰め判定に使う控え
     sendToWindow(this.deps.win(), IPC.M2R.SPEAK_AUDIO_MARKER, marker)
   }
 }

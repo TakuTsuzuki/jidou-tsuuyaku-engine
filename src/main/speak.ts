@@ -31,6 +31,7 @@ import type { SpeakTranscriptDraft } from './speak/transcriptAgent'
 import type { AiOutInterval } from '@shared/logArbiter'
 import { resolveVirtualMicName } from '@shared/virtualMic'
 import { applyRouteHealth, type RouteHealthState } from '@shared/routeHealth'
+import { DeliveryTracker, type DeliveryEnd } from '@shared/speakDelivery'
 
 export const SPEAK_PHASE_TIMEOUT_MS = config.speak.phaseTimeoutMs
 
@@ -109,6 +110,8 @@ export class SpeakController {
   private ttsSentAt = 0
   /** S31-5改(S33-4b): ネイティブ再生から最後に完了(排水)が返った時刻 */
   private playbackAckAt = 0
+  /** S4-6: 逐次発話の送達追跡(再生決着後に発言ログを実送出内容へ補正する) */
+  private readonly deliveryTracker = new DeliveryTracker()
 
   /** 逐次通訳レーン(録音→翻訳→発話。realtime/localの2経路) */
   private readonly consecutive: ConsecutiveInterpreter
@@ -121,8 +124,11 @@ export class SpeakController {
     private store: ContextStore,
     /** フェーズ変化の通知(録音中のListen一時停止などに使う) */
     private onPhase?: (phase: SpeakState['phase']) => void,
-    /** 発話完了の通知(発言ログ・議事録への記録に使う) */
-    private onSpoken?: (source: string, spoken: string) => void,
+    /**
+     * 発話の記録(発言ログ・議事録)。同一idの再呼び出しは同一セグメントの上書き
+     * (S4-6: 再生決着後の送達補正が同じ経路で本文を差し替える)
+     */
+    private onSpoken?: (id: string, source: string, spoken: string) => void,
     /** ステータスメッセージ表示(エラー通知) */
     private onMessage?: (message: string) => void,
     /** 通訳モード区間の実マイク名通知(S4-3。null=区間終了) */
@@ -147,8 +153,11 @@ export class SpeakController {
         deviceStatus: audioDeviceStatus,
         virtualMicCandidates: config.virtualMic.candidates,
         // S15-2/S18-1: 再生位置はmain駆動の表示イベントとしてrendererへ流す
-        onPosition: (position) =>
-          sendToWindow(this.win(), IPC.M2R.SPEAK_PLAYBACK_POSITION, position),
+        onPosition: (position) => {
+          // S4-6: 送達補正はハイライトと同じ位置情報を使う(基準系を分けない)
+          this.deliveryTracker.notePosition(position.playedBytes)
+          sendToWindow(this.win(), IPC.M2R.SPEAK_PLAYBACK_POSITION, position)
+        },
         // R10: speaking→idleはmainがネイティブ再生の排水完了を直接検知して駆動する
         onStreamDrained: () => this.onPlaybackDone(),
         onTtsDone: () => this.onPlaybackDone(),
@@ -185,7 +194,9 @@ export class SpeakController {
       armSpeakingWatchdog: (ttsDurationMs) => this.armPhaseWatchdog('speaking', ttsDurationMs),
       cancel: () => this.cancel(),
       onMessage: (message) => this.onMessage?.(message),
-      onSpoken: (source, spoken) => this.onSpoken?.(source, spoken)
+      onSpoken: (id, source, spoken) => this.onSpoken?.(id, source, spoken),
+      beginDelivery: (id, source, spoken, markers) =>
+        this.deliveryTracker.begin({ id, source, spoken, markers })
     })
     // S6-8(v5): 既定入力の奪い返し(BT/他アプリ)をユーザーへ可視化する
     this.route.onDriftMessage = (message) => this.onMessage?.(message)
@@ -520,12 +531,23 @@ export class SpeakController {
   onPlaybackDone(): void {
     // S31-5改: ネイティブ再生が実際に完了したことの証拠
     this.playbackAckAt = Date.now()
+    // S4-6: 排水完了=全文送達。補正は出ない(全文一致)が、ここで追跡を解除しないと
+    // 後続のcancel等が完了済み発話を「中断」として誤補正する
+    this.settleDelivery('drained')
     if (this.state.phase === 'speaking') this.setState({ phase: 'idle' })
+  }
+
+  /** S4-6: 再生決着→必要なら発言ログを実送出内容へ補正(同一IDの上書き) */
+  private settleDelivery(end: DeliveryEnd): void {
+    const correction = this.deliveryTracker.settle(end)
+    if (correction) this.onSpoken?.(correction.id, correction.source, correction.text)
   }
 
   cancel(): void {
     this.liveStartGeneration += 1
     this.live.clearReconnect()
+    // S4-6: barge-inで破棄される途中発話(finishRealtime未到達)を、リセット前にログへ残す
+    this.consecutive.flushInterruptedUtterance()
     this.consecutive.cancelTts()
     this.consecutive.clearPending()
     const wasLive = this.phaseNow() === 'live'
@@ -541,6 +563,8 @@ export class SpeakController {
     }
     // barge-in: TTS・ストリームとも即時停止(旧: DONE{abort:true}+renderer stopTts)
     this.playback.abortAll()
+    // S4-6: 中断として決着(abort前に観測済みの再生位置で実送出分を確定する)
+    this.settleDelivery('aborted')
     this.consecutive.closeStt()
     this.consecutive.releaseFinalWaiter()
     this.setState({ phase: 'idle' })
@@ -801,6 +825,8 @@ export class SpeakController {
     this.consecutive.closeStt()
     this.consecutive.releaseFinalWaiter()
     this.playback.abortAll()
+    // S4-6: 停滞として決着(1バイトも再生されていなければログに⚠未送出が残る=AP-19の可視化)
+    this.settleDelivery('stalled')
     const stalledPhase = this.state.phase
     this.setState({ phase: 'idle' })
     // S31-5改(S33-4b): 旧「rendererが再生しなかった」事故クラスは再生のmain移設で消滅した。

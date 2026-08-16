@@ -240,7 +240,8 @@ app.whenReady().then(() => {
       if (phase === 'idle') applyPendingProcessingMode()
     },
     // 自分のAI発話も発言ログ・議事録へ記録
-    (source, spoken) => listen.addSpeakSegment(source, spoken),
+    // S4-6: idはSpeak側が採番。送達補正(同一idの再呼び出し)が同じセグメントを上書きする
+    (id, source, spoken) => listen.addSpeakSegment(id, source, spoken),
     (message) => listen.announceMessage(message),
     // S6-8: 通訳モード区間の実マイク名(取込セッションの解決優先+表示用)
     (label) => {

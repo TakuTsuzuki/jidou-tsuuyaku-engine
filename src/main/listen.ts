@@ -1060,7 +1060,6 @@ export class ListenPipeline {
   // 旧setDebugAudioCapture(renderer worklet出力タップの有効化)はS33-4bで撤去:
   // デバッグ録音(dbg-vmic)はmainのネイティブ取込で完結し、rendererへの指示が不要になった
 
-  private speakSeq = 0
   private speakSegmentStarts = new Map<string, number>()
   /** S19-4: 一度採択したS-T finalのID。S17-9マージ再emitを再審査しない */
   private acceptedSpeakFinalIds = new Set<string>()
@@ -1069,15 +1068,11 @@ export class ListenPipeline {
 
   /**
    * 自分のAI発話を発言ログ・議事録へ記録する(Speakパイプラインから)。
-   * source=元の母語発話、spoken=実際に会議へ流した訳文
+   * source=元の母語発話、spoken=会議へ流した訳文。idはSpeak側の採番で、
+   * S4-6の送達補正は再生決着後に**同じidで再度呼ばれ**、本文を実送出内容へ上書きする
    */
-  addSpeakSegment(source: string, spoken: string): void {
-    this.addSpeakTranscript({
-      id: `me-${this.speakSeq++}`,
-      source,
-      spoken,
-      isFinal: true
-    })
+  addSpeakSegment(id: string, source: string, spoken: string): void {
+    this.addSpeakTranscript({ id, source, spoken, isFinal: true })
   }
 
   /** S17-5: S-Tのpartial/finalをListen transcriptと同じIPC/store経路に合流する。 */
