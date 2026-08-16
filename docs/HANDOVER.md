@@ -9,9 +9,9 @@
 | | |
 |---|---|
 | ブランチ | `master`(リモート無し。ローカルのみ) |
-| テスト | `npm test` = **692件緑** / `npm run typecheck` = 緑 / `npm run check:docs` = 緑 / E2E seq(V3)緑(2026-08-16、S35 Phase1込み) |
-| 直近の完了 | **S4-6 送達確認**(発言ログ=実送出内容、変異3種検証済み)+ **S35 Phase1**(会議フォルダ+segments.jsonl、実機3言語fold検証済み)+ audio.jsonl形式(Phase2土台)。T71は完了済み(S33-4a/4b/4c) |
-| **次の主題** | **S35 Phase2〜4(会議データ永続化v2の完成)**。§0.6参照。仕様=SPECS S35-1〜9(確定・DBレビュー承認済み) |
+| テスト | `npm test` = **733件緑** / `npm run typecheck` = 緑 / `npm run check:docs` = 緑 / E2E: seq(V3×3ペア)+本線(V1/V2/V5/V8/V11)全緑(2026-08-16、S35 Phase2込み) |
+| 直近の完了 | **S35 Phase2〜4完了=会議データ永続化v2の完成**(§0.6)。Phase2=3ch録音配線+me行endMs実尺 / Phase3=履歴両形式読み+破損ヘルス+meeting.jsonフォールバック / Phase4=保持ポリシー(S35-9) |
+| **次の主題** | S35残: S35-7(SQLite派生索引=FTS5検索を作るときに)は未実装のまま保留(設計済み)。実会議での目視確認(§4のS32残り・meレーンVADと合流) |
 | ユーザー待ち | EC実測の実施のみ |
 
 ## 0.6 S35: 会議データ永続化v2(2026-08-16 設計確定・Phase1完了)
@@ -23,16 +23,23 @@
 **ユーザー決定(2026-08-16)**: 録音3ch(remote/mic/ai)=S35-8 / 保持=サイズ表示+音声のみ削除+
 上限超過で古い音声の自動削除、**保護アノテーション付き会議は対象外**=S35-9。
 
-**完了**: Phase1=segments.jsonl書き込み(c31d5ca, 41702cd)。実機E2E V3で3言語(zh含む)の
-fold往復を検証済み。stampの入口漏れ事故→**AP-23新設**。audio.jsonl形式(b3af609)。
+**完了(2026-08-16、全Phase)**:
+- Phase1=segments.jsonl書き込み(c31d5ca, 41702cd)。stampの入口漏れ事故→**AP-23新設**。
+  audio.jsonl形式(b3af609)
+- **Phase2**(7b64685)=3ch録音の配線。remote/micは**Listenが録音器を所有**(会議フォルダと
+  同寿命。旧userData/recordings 1GBローリングは廃止=S6-10 v2)。ai=Speakの送出2関数の
+  ミラーで**発話1件=1ファイル**`ai-<me-uNN>.wav`+live=`ai-liveNN.wav`。**maxGapMs新設**
+  (フレーム途絶でチャンクを切り再アンカー。実測でlive中のmic途絶・AI音声バースト間の
+  オフセット狂いを発見して対処)。me行endMs実尺=`shared/speakTiming.ts`(逐次=録音区間で
+  凍結、S4-6補正で伸びない)。実機E2E+本番パーサでlog尺=WAV実尺一致を全ch確認済み
+- **Phase3**(09c4df3)=履歴の両形式読み(同一stampは新形式が勝つ)+閲覧バナーに
+  dropped/seq逆行/meta破損のヘルス表示+meeting.json破損でもsegments.jsonlで閲覧継続。
+  削除=会議フォルダ丸ごとtrash。派生描画(transcript.md/minutes.md)を会議フォルダにも書く
+- **Phase4**=S35-9保持ポリシー。一覧にサイズ表示+🔒/メニュー「録音を削除(文字は残す)」
+  (purged追記・可逆trash・再purge冪等)/「自動削除から保護」(metaイベント)/停止後に
+  上限執行(`config.retention.maxAudioTotalBytes`=8GB既定、保護は絶対に選ばない)
 
-**残り(実装計画の詳細はタスク#24の記述に。配線点は特定済み)**:
-- **Phase2**: 3ch録音の配線(remote=index.ts:293-306のrecorder出力先を会議フォルダへ /
-  mic=listen.pushMyAudio / ai=speak.sendRealtimeAudio+sendTtsAudio、**発話1件=1ファイル**で
-  S4-6のme-uNN idと対応)+AudioEventライター+listenにcurrentSessionDir()+**me行endMs実尺**
-- **Phase3**: 履歴の両形式読み(旧md=S26-3閲覧専用)+dropped/seqRegressionヘルス表示+
-  meeting.json破損時のsegments.jsonlフォールバック
-- **Phase4**: S35-9保持ポリシー(purged操作・上限自動削除・audioProtected meta)
+**残り**: S35-7(SQLite派生索引)のみ=FTS5検索を作るときに。真実はJSONLのまま。
 
 **検索の相談結果(2026-08-16)**: 今は作らない。将来はFTS5から(S35-7)。意味検索はこの規模
 (年10万発言)なら総当たりで足りる。RAG的発展は検索UIでなく**翻訳の文脈注入**(R12/R13の延長)へ。

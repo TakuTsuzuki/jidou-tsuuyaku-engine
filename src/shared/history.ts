@@ -17,6 +17,10 @@ export interface HistoryEntry {
   hasRecording: boolean
   /** 所属フォルダ(未分類はnull)。S26-6 */
   folderId: string | null
+  /** S35-9①: 会議フォルダの音声容量(新形式のみ。表示はformatAudioBytes) */
+  audioBytes?: number
+  /** S35-9③: 自動削除からの保護アノテーション(新形式のみ) */
+  audioProtected?: boolean
 }
 
 /** S26-6: ユーザー作成フォルダ(メモ.app型のサイドバー整理) */

@@ -21,6 +21,8 @@ import { homedir } from 'node:os'
 import { saveMinutesToFolder } from './minutesFile'
 import { AudioLogWriter, initMeetingFolder, MeetingLogWriter } from './sessionLog'
 import { MeetingRecorder } from './pipeline/capture/recorder'
+import { enforceAudioRetention } from './retention'
+import { unlink } from 'node:fs/promises'
 import type { AiAudioTarget } from './speak/aiAudio'
 import { resolveSpeakTimes } from '@shared/speakTiming'
 import { loadSettings, saveSettings } from './settings'
@@ -469,6 +471,25 @@ export class ListenPipeline {
     await this.closeMeetingLog()
     const segments = [...this.sessionSegments.values()]
     if (stamp && segments.length > 0) this.saveAutomaticArtifacts(stamp, segments, sessionDir)
+    // S35-9③: 音声合計の上限執行(会議終了後の非同期。自動削除はunlink=ゴミ箱を黙って
+    // 膨らませない。保護付き会議は選定側で除外される)。失敗しても停止は完了させる
+    try {
+      void enforceAudioRetention(
+        join(app.getPath('userData'), 'sessions'),
+        config.retention.maxAudioTotalBytes,
+        (p) => unlink(p)
+      )
+        .then((purged) => {
+          if (purged.length > 0) {
+            this.announceMessage(
+              `録音の合計が上限を超えたため、古い会議${purged.length}件の音声を削除しました(文字・議事録は残っています)`
+            )
+          }
+        })
+        .catch(() => {})
+    } catch {
+      // userData未解決(テスト環境等)。保持ポリシーは次の停止時に再試行される
+    }
     return this.status
   }
 

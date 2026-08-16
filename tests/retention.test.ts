@@ -1,0 +1,186 @@
+// S35-9: 保持ポリシー(サイズ表示・音声のみ削除・上限超過の自動削除)(docs/SPECS.md)
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { formatAudioBytes, selectAudioPrunableMeetings } from '@shared/retention'
+import {
+  isAudioProtected,
+  meetingAudioBytes,
+  purgeMeetingAudio,
+  setAudioProtected,
+  enforceAudioRetention
+} from '../src/main/retention'
+import {
+  encodeEventLine,
+  foldAudioChunks,
+  foldSegments,
+  parseAudioEventLines,
+  parseEventLines,
+  MEETING_LOG_VERSION
+} from '@shared/meetingLog'
+
+describe('S35-9 selectAudioPrunableMeetings: 上限超過分を古い順に選ぶ(保護は対象外)', () => {
+  const m = (stamp: string, audioBytes: number, startedAtMs: number, audioProtected = false) => ({
+    stamp,
+    audioBytes,
+    startedAtMs,
+    audioProtected
+  })
+
+  it('上限内なら空', () => {
+    expect(selectAudioPrunableMeetings([m('a', 500, 1), m('b', 400, 2)], 1000)).toEqual([])
+  })
+
+  it('超過したら古い会議の音声から、収まるまで選ぶ', () => {
+    const list = [m('new', 600, 3), m('old', 600, 1), m('mid', 600, 2)]
+    expect(selectAudioPrunableMeetings(list, 1300)).toEqual(['old'])
+    expect(selectAudioPrunableMeetings(list, 700)).toEqual(['old', 'mid'])
+  })
+
+  it('audioProtected付きは飛ばして次に古いものを選ぶ(保護が上限より強い)', () => {
+    const list = [m('old', 600, 1, true), m('mid', 600, 2), m('new', 600, 3)]
+    expect(selectAudioPrunableMeetings(list, 1300)).toEqual(['mid'])
+    // 保護だけで上限を超えていても、保護は絶対に選ばない
+    expect(selectAudioPrunableMeetings([m('only', 9999, 1, true)], 100)).toEqual([])
+  })
+
+  it('音声ゼロの会議は選ばない(purge済みを再選定しない)', () => {
+    expect(selectAudioPrunableMeetings([m('purged', 0, 1), m('b', 600, 2)], 100)).toEqual(['b'])
+  })
+})
+
+describe('S35-9 formatAudioBytes: 一覧のサイズ表示', () => {
+  it('MB未満/MB/GBを人間可読へ', () => {
+    expect(formatAudioBytes(0)).toBe('')
+    expect(formatAudioBytes(500 * 1024)).toBe('0.5MB')
+    expect(formatAudioBytes(12 * 1024 * 1024)).toBe('12MB')
+    expect(formatAudioBytes(2.5 * 1024 * 1024 * 1024)).toBe('2.5GB')
+  })
+})
+
+describe('S35-9 main/retention: purge・保護印・上限執行(実fs)', () => {
+  let base: string
+  const dir = (stamp: string): string => join(base, stamp)
+
+  const makeMeeting = (stamp: string, wavBytes: number[], segLines = ''): void => {
+    const d = dir(stamp)
+    mkdirSync(join(d, 'audio'), { recursive: true })
+    let audioJsonl = ''
+    wavBytes.forEach((bytes, i) => {
+      const name = `remote-${i}.wav`
+      writeFileSync(join(d, 'audio', name), Buffer.alloc(bytes))
+      audioJsonl += encodeEventLine({
+        v: MEETING_LOG_VERSION,
+        seq: i * 2 + 1,
+        at: i * 100,
+        kind: 'chunk-open',
+        chunk: { path: `audio/${name}`, channel: 'remote', startMs: i * 1000, sampleRate: 16000 }
+      })
+      audioJsonl += encodeEventLine({
+        v: MEETING_LOG_VERSION,
+        seq: i * 2 + 2,
+        at: i * 100 + 50,
+        kind: 'chunk-close',
+        path: `audio/${name}`,
+        durationMs: 1000
+      })
+    })
+    writeFileSync(join(d, 'audio.jsonl'), audioJsonl)
+    writeFileSync(
+      join(d, 'segments.jsonl'),
+      segLines ||
+        encodeEventLine({
+          v: MEETING_LOG_VERSION,
+          seq: 1,
+          at: 0,
+          kind: 'upsert',
+          segment: {
+            id: 'a',
+            speaker: 'S1',
+            lang: 'zh',
+            text: '第一句',
+            isFinal: true,
+            startMs: 0,
+            endMs: 1000
+          }
+        })
+    )
+  }
+
+  beforeEach(() => {
+    base = mkdtempSync(join(tmpdir(), 'jido-ret-'))
+  })
+  afterEach(() => rmSync(base, { recursive: true, force: true }))
+
+  it('meetingAudioBytes: audio/*.wavの合計。フォルダ無しは0', () => {
+    makeMeeting('meeting-20260816-120000', [1000, 500])
+    expect(meetingAudioBytes(dir('meeting-20260816-120000'))).toBe(1500)
+    expect(meetingAudioBytes(dir('no-such'))).toBe(0)
+  })
+
+  it('purgeMeetingAudio: WAVを消して文字を残し、purgedイベントを追記する(seq継続)', async () => {
+    makeMeeting('meeting-20260816-120000', [1000, 500])
+    const d = dir('meeting-20260816-120000')
+    const removed: string[] = []
+    await purgeMeetingAudio(d, async (p) => {
+      removed.push(p)
+      rmSync(p)
+    })
+    expect(removed).toHaveLength(2)
+    expect(existsSync(join(d, 'audio', 'remote-0.wav'))).toBe(false)
+    expect(existsSync(join(d, 'segments.jsonl'))).toBe(true) // 文字は残る
+    const { events, dropped } = parseAudioEventLines(readFileSync(join(d, 'audio.jsonl'), 'utf8'))
+    expect(dropped).toBe(0)
+    const chunks = foldAudioChunks(events)
+    expect(chunks.every((c) => c.purged)).toBe(true)
+    // seqは既存の続きから単調増加(S35-2と同じ義務)
+    const seqs = events.map((e) => e.seq)
+    expect(seqs).toEqual([...seqs].sort((a, b) => a - b))
+    expect(new Set(seqs).size).toBe(seqs.length)
+  })
+
+  it('purge済みの再purgeは何もしない(purgedイベントを重ねない)', async () => {
+    makeMeeting('meeting-20260816-120000', [1000])
+    const d = dir('meeting-20260816-120000')
+    await purgeMeetingAudio(d, async (p) => rmSync(p))
+    const once = readFileSync(join(d, 'audio.jsonl'), 'utf8')
+    await purgeMeetingAudio(d, async (p) => rmSync(p))
+    expect(readFileSync(join(d, 'audio.jsonl'), 'utf8')).toBe(once)
+  })
+
+  it('setAudioProtected/isAudioProtected: 保護印はsegments.jsonlのmetaイベント往復', () => {
+    makeMeeting('meeting-20260816-120000', [1000])
+    const d = dir('meeting-20260816-120000')
+    expect(isAudioProtected(d)).toBe(false)
+    setAudioProtected(d, true)
+    expect(isAudioProtected(d)).toBe(true)
+    setAudioProtected(d, false)
+    expect(isAudioProtected(d)).toBe(false)
+    // metaイベントの追記でsegmentsが壊れていない+seq単調
+    const parsed = parseEventLines(readFileSync(join(d, 'segments.jsonl'), 'utf8'))
+    expect(parsed.dropped).toBe(0)
+    expect(parsed.seqRegression).toBe(false)
+    expect(foldSegments(parsed.events).segments).toHaveLength(1)
+  })
+
+  it('enforceAudioRetention: 上限超過で古い会議の音声だけ消す。保護付きは残す', async () => {
+    makeMeeting('meeting-20260814-100000', [600]) // 最古(保護)
+    makeMeeting('meeting-20260815-100000', [600]) // 次に古い→消える
+    makeMeeting('meeting-20260816-100000', [600]) // 最新→残る
+    setAudioProtected(dir('meeting-20260814-100000'), true)
+    const purged = await enforceAudioRetention(base, 1300, async (p) => rmSync(p))
+    expect(purged).toEqual(['meeting-20260815-100000'])
+    expect(existsSync(join(dir('meeting-20260814-100000'), 'audio', 'remote-0.wav'))).toBe(true)
+    expect(existsSync(join(dir('meeting-20260815-100000'), 'audio', 'remote-0.wav'))).toBe(false)
+    expect(existsSync(join(dir('meeting-20260816-100000'), 'audio', 'remote-0.wav'))).toBe(true)
+    // 文字・議事録は永久保存
+    expect(existsSync(join(dir('meeting-20260815-100000'), 'segments.jsonl'))).toBe(true)
+  })
+
+  it('enforceAudioRetention: 上限内なら何もしない', async () => {
+    makeMeeting('meeting-20260816-100000', [600])
+    const purged = await enforceAudioRetention(base, 10_000, async (p) => rmSync(p))
+    expect(purged).toEqual([])
+  })
+})

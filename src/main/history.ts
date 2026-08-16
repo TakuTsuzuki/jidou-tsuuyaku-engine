@@ -21,6 +21,7 @@ import {
 } from '@shared/history'
 import { foldMeetingSession } from '@shared/meetingLog'
 import { pendingAutoTitleStamps } from '@shared/meetingTitle'
+import { isAudioProtected, meetingAudioBytes, purgeMeetingAudio, setAudioProtected } from './retention'
 
 /**
  * S26/S26-6: 会議履歴のアプリ内閲覧と整理(DESIGN-UI-COCKPIT-V2 §4)。
@@ -87,13 +88,20 @@ export function listHistory(): HistoryListData {
   const sessionsDir = join(userData, 'sessions')
   const v2 = list(sessionsDir)
     .filter((d) => existsSync(join(sessionsDir, d, 'segments.jsonl')))
-    .flatMap((stamp) =>
-      entryOf(
+    .flatMap((stamp) => {
+      const dir = join(sessionsDir, stamp)
+      const audioBytes = meetingAudioBytes(dir)
+      return entryOf(
         stamp,
-        minutesSet.has(`${stamp}.md`) || existsSync(join(sessionsDir, stamp, 'minutes.md')),
-        list(join(sessionsDir, stamp, 'audio')).some((f) => f.endsWith('.wav'))
-      )
-    )
+        minutesSet.has(`${stamp}.md`) || existsSync(join(dir, 'minutes.md')),
+        audioBytes > 0
+      ).map((e) => ({
+        ...e,
+        // S35-9①: サイズ表示と保護印(保護判定のsegments全読みは音声のある会議だけ)
+        audioBytes,
+        audioProtected: audioBytes > 0 ? isAudioProtected(dir) : false
+      }))
+    })
   const md = list(join(userData, 'transcripts'))
     .filter((f) => f.endsWith('.md'))
     .flatMap((f) => {
@@ -249,8 +257,8 @@ export type HistoryMenuResult =
 
 /**
  * S26-6: macOS標準のコンテキストメニュー(右クリック)。
- * 会議: 名前を変更 / フォルダへ移動 / Finderで表示 / ゴミ箱へ入れる。
- * フォルダ: 名前を変更 / フォルダを削除(中の会議は「すべての会議」へ)。
+ * 会議: 名前を変更 / フォルダへ移動 / Finderで表示 /(S35-9: 録音を削除・自動削除から保護)/
+ * ゴミ箱へ入れる。フォルダ: 名前を変更 / フォルダを削除(中の会議は「すべての会議」へ)。
  * リネームはネイティブメニューで文字入力できないため、renderer側のinline編集へ委譲する
  */
 export function showHistoryContextMenu(
@@ -266,6 +274,36 @@ export function showHistoryContextMenu(
         resolve(r)
       }
     }
+    // S35-9: 保持ポリシーの手動操作(新形式で音声がある会議のみ出す)
+    const sessionDir =
+      target.kind === 'session' ? join(app.getPath('userData'), 'sessions', target.stamp) : ''
+    const audioBytes = target.kind === 'session' ? meetingAudioBytes(sessionDir) : 0
+    const retentionItems: Electron.MenuItemConstructorOptions[] =
+      target.kind === 'session' && audioBytes > 0
+        ? [
+            { type: 'separator' },
+            {
+              // ②: 音声実体だけ削除(purgedイベント追記)。手動操作はゴミ箱=可逆(S26-6と同じ)
+              label: '録音を削除(文字と議事録は残す)',
+              click: () => {
+                pending = true
+                void purgeMeetingAudio(sessionDir, (p) => shell.trashItem(p)).then(() =>
+                  done({ action: 'changed' })
+                )
+              }
+            },
+            {
+              // ③の保護印: 上限超過の自動削除から守る(S35-2 metaイベント)
+              label: '録音を自動削除から保護',
+              type: 'checkbox',
+              checked: isAudioProtected(sessionDir),
+              click: () => {
+                setAudioProtected(sessionDir, !isAudioProtected(sessionDir))
+                done({ action: 'changed' })
+              }
+            }
+          ]
+        : []
     const template: Electron.MenuItemConstructorOptions[] =
       target.kind === 'session'
         ? [
@@ -305,6 +343,7 @@ export function showHistoryContextMenu(
                 done({ action: 'none' })
               }
             },
+            ...retentionItems,
             { type: 'separator' },
             {
               label: 'ゴミ箱へ入れる',

@@ -1,0 +1,147 @@
+/**
+ * S35-9: 保持ポリシーの実行系(electron非依存。パスは呼び出し側が渡す)。
+ *
+ * - purgeMeetingAudio: 「音声のみ削除して文字を残す」。WAVを消し、audio.jsonlへ
+ *   `purged`イベントを追記(S35-4: スキーマ変更なしの追記表現)
+ * - setAudioProtected: 保護アノテーション。segments.jsonlへmetaイベント追記(S35-2)
+ * - enforceAudioRetention: 音声合計が上限超過なら、保護されていない古い会議の音声を
+ *   自動削除する(文字・議事録は永久保存)
+ *
+ * 会議終了後の追記はいずれも「既存の最大seq+1」から単調増加を続ける(S35-2の義務)。
+ * 削除の実行関数(remove)は注入: 手動操作=shell.trashItem(可逆)/自動=unlink。
+ */
+import { appendFileSync, existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+import {
+  MEETING_LOG_VERSION,
+  encodeEventLine,
+  foldAudioChunks,
+  foldSegments,
+  parseAudioEventLines,
+  parseEventLines
+} from '@shared/meetingLog'
+import { selectAudioPrunableMeetings, type MeetingAudioUsage } from '@shared/retention'
+import { stampToDate } from '@shared/history'
+
+/** 会議フォルダの音声合計バイト数(audio/*.wav)。無ければ0 */
+export function meetingAudioBytes(sessionDir: string): number {
+  try {
+    const audioDir = join(sessionDir, 'audio')
+    return readdirSync(audioDir)
+      .filter((f) => f.endsWith('.wav'))
+      .reduce((sum, f) => sum + statSync(join(audioDir, f)).size, 0)
+  } catch {
+    return 0
+  }
+}
+
+/** 保護アノテーション(S35-2 metaイベントのlast-wins)を読む */
+export function isAudioProtected(sessionDir: string): boolean {
+  try {
+    const { events } = parseEventLines(readFileSync(join(sessionDir, 'segments.jsonl'), 'utf8'))
+    return foldSegments(events).meta.audioProtected === true
+  } catch {
+    return false
+  }
+}
+
+/** 保護アノテーションの付け外し(会議終了後のsegments.jsonl追記) */
+export function setAudioProtected(sessionDir: string, on: boolean): void {
+  const path = join(sessionDir, 'segments.jsonl')
+  const { events } = parseEventLines(readFileSync(path, 'utf8'))
+  const nextSeq = events.reduce((max, e) => Math.max(max, e.seq), 0) + 1
+  appendFileSync(
+    path,
+    encodeEventLine({
+      v: MEETING_LOG_VERSION,
+      seq: nextSeq,
+      at: events.reduce((max, e) => Math.max(max, e.at), 0),
+      kind: 'meta',
+      meta: { audioProtected: on }
+    }),
+    'utf8'
+  )
+}
+
+/**
+ * 音声のみ削除して文字を残す(S35-9②)。
+ * WAV実体を消し、未purgedの全チャンクへ`purged`を追記する。全purged済みなら何もしない
+ */
+export async function purgeMeetingAudio(
+  sessionDir: string,
+  remove: (path: string) => Promise<void>
+): Promise<void> {
+  const audioLogPath = join(sessionDir, 'audio.jsonl')
+  let events: ReturnType<typeof parseAudioEventLines>['events'] = []
+  try {
+    events = parseAudioEventLines(readFileSync(audioLogPath, 'utf8')).events
+  } catch {
+    // audio.jsonlが無い(録音なし)場合も、実体WAVだけは掃除対象にする
+  }
+  const chunks = foldAudioChunks(events)
+  const toPurge = chunks.filter((c) => !c.purged)
+
+  // 実体の削除はイベント記録に無い孤児WAVも含めて全て(残すと表示上「削除済み」なのに容量が残る)
+  const audioDir = join(sessionDir, 'audio')
+  const wavs = existsSync(audioDir) ? readdirSync(audioDir).filter((f) => f.endsWith('.wav')) : []
+  if (toPurge.length === 0 && wavs.length === 0) return
+  for (const f of wavs) {
+    try {
+      await remove(join(audioDir, f))
+    } catch {
+      // 個別の削除失敗は続行(次回のpurgeで再試行される)
+    }
+  }
+
+  if (toPurge.length === 0) return
+  let nextSeq = events.reduce((max, e) => Math.max(max, e.seq), 0)
+  const at = events.reduce((max, e) => Math.max(max, e.at), 0)
+  const lines = toPurge
+    .map((c) =>
+      encodeEventLine({ v: MEETING_LOG_VERSION, seq: ++nextSeq, at, kind: 'purged', path: c.path })
+    )
+    .join('')
+  appendFileSync(audioLogPath, lines, 'utf8')
+}
+
+/** sessionsDir配下の会議ごとの音声使用量(自動削除の選定材料+一覧のサイズ表示) */
+export function listMeetingAudioUsage(sessionsDir: string): MeetingAudioUsage[] {
+  let stamps: string[] = []
+  try {
+    stamps = readdirSync(sessionsDir)
+  } catch {
+    return []
+  }
+  return stamps.flatMap((stamp) => {
+    const started = stampToDate(stamp)
+    if (!started) return []
+    const dir = join(sessionsDir, stamp)
+    const audioBytes = meetingAudioBytes(dir)
+    return [
+      {
+        stamp,
+        audioBytes,
+        startedAtMs: started.getTime(),
+        // 保護判定はsegments.jsonl全読みのため、音声ゼロ(選定対象外)の会議では読まない
+        audioProtected: audioBytes > 0 ? isAudioProtected(dir) : false
+      }
+    ]
+  })
+}
+
+/**
+ * 上限執行(S35-9③)。超過分だけ古い会議の音声をpurgeし、対象stampを返す。
+ * 会議停止後に非同期で走る(ホットパス外)
+ */
+export async function enforceAudioRetention(
+  sessionsDir: string,
+  maxTotalBytes: number,
+  remove: (path: string) => Promise<void>
+): Promise<string[]> {
+  const usage = listMeetingAudioUsage(sessionsDir)
+  const targets = selectAudioPrunableMeetings(usage, maxTotalBytes)
+  for (const stamp of targets) {
+    await purgeMeetingAudio(join(sessionsDir, stamp), remove)
+  }
+  return targets
+}

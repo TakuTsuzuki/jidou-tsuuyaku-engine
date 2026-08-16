@@ -5,6 +5,7 @@ import {
   type HistoryFolder,
   type HistoryEntry
 } from '@shared/history'
+import { formatAudioBytes } from '@shared/retention'
 import {
   ComposeIcon,
   EllipsisIcon,
@@ -220,7 +221,12 @@ export function HistorySidebar({
                   <>
                     <span className="session-title">{e.title}</span>
                     {/* S31-4: 内容から付いたタイトルが主、日時は添える側(グレー) */}
-                    <span className="session-meta">{historyTimeLabel(e.startedAtMs)}</span>
+                    <span className="session-meta">
+                      {historyTimeLabel(e.startedAtMs)}
+                      {/* S35-9①: 音声容量。🔒=自動削除から保護(ユーザーの明示マーク) */}
+                      {e.audioBytes ? ` · ${formatAudioBytes(e.audioBytes)}` : ''}
+                      {e.audioProtected ? ' 🔒' : ''}
+                    </span>
                   </>
                 )}
                 {/* S26-8: 右クリックと同一メニューへの左クリック経路(ホバー露出) */}
