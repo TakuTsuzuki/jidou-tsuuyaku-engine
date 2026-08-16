@@ -1,4 +1,4 @@
-# 引き継ぎ書(2026-08-15)
+# 引き継ぎ書(2026-08-16)
 
 前任(Claude=PM/実装)から後任への引き継ぎ。**最初に読む1枚**。
 規則そのものは [AGENTS.md](../CLAUDE.md) → [PRINCIPLES.md](PRINCIPLES.md) にあるので、
@@ -9,10 +9,33 @@
 | | |
 |---|---|
 | ブランチ | `master`(リモート無し。ローカルのみ) |
-| テスト | `npm test` = **654件緑** / `npm run typecheck` = 緑 / `npm run check:docs` = 緑 / E2E main・local・seq・mic **全緑**(2026-08-15) |
-| 直近の完了 | **T71段階4a/4b(S33-4a/4b)= 取込と再生のネイティブ化**。renderer音声資産ゼロ・音声PCMのIPC全撤去(38→32本)。残り=4c(残渣掃除)。その前はS32(§0.5)・S34-1/AP-21 |
-| **次の主題** | **フロント/バック分離(T71)= 実行中**(2026-08-15 GO受領。段階1=境界宣言済み→SPECS S33) |
-| ユーザー待ち | EC実測の実施のみ(T71 GOは受領済み) |
+| テスト | `npm test` = **692件緑** / `npm run typecheck` = 緑 / `npm run check:docs` = 緑 / E2E seq(V3)緑(2026-08-16、S35 Phase1込み) |
+| 直近の完了 | **S4-6 送達確認**(発言ログ=実送出内容、変異3種検証済み)+ **S35 Phase1**(会議フォルダ+segments.jsonl、実機3言語fold検証済み)+ audio.jsonl形式(Phase2土台)。T71は完了済み(S33-4a/4b/4c) |
+| **次の主題** | **S35 Phase2〜4(会議データ永続化v2の完成)**。§0.6参照。仕様=SPECS S35-1〜9(確定・DBレビュー承認済み) |
+| ユーザー待ち | EC実測の実施のみ |
+
+## 0.6 S35: 会議データ永続化v2(2026-08-16 設計確定・Phase1完了)
+
+**経緯**: 旧形式はmd描画のみ保存(逆パースで言語・id・endMs・精度損失)+音声は1GBローリングの
+使い捨て。ユーザー要求「発言クリック再生+誤訳検証」のため全面再設計。
+**設計はセッション「データベース設計のレビュー」と合議・承認済み**(SQLiteは将来の派生索引のみ=S35-7)。
+
+**ユーザー決定(2026-08-16)**: 録音3ch(remote/mic/ai)=S35-8 / 保持=サイズ表示+音声のみ削除+
+上限超過で古い音声の自動削除、**保護アノテーション付き会議は対象外**=S35-9。
+
+**完了**: Phase1=segments.jsonl書き込み(c31d5ca, 41702cd)。実機E2E V3で3言語(zh含む)の
+fold往復を検証済み。stampの入口漏れ事故→**AP-23新設**。audio.jsonl形式(b3af609)。
+
+**残り(実装計画の詳細はタスク#24の記述に。配線点は特定済み)**:
+- **Phase2**: 3ch録音の配線(remote=index.ts:293-306のrecorder出力先を会議フォルダへ /
+  mic=listen.pushMyAudio / ai=speak.sendRealtimeAudio+sendTtsAudio、**発話1件=1ファイル**で
+  S4-6のme-uNN idと対応)+AudioEventライター+listenにcurrentSessionDir()+**me行endMs実尺**
+- **Phase3**: 履歴の両形式読み(旧md=S26-3閲覧専用)+dropped/seqRegressionヘルス表示+
+  meeting.json破損時のsegments.jsonlフォールバック
+- **Phase4**: S35-9保持ポリシー(purged操作・上限自動削除・audioProtected meta)
+
+**検索の相談結果(2026-08-16)**: 今は作らない。将来はFTS5から(S35-7)。意味検索はこの規模
+(年10万発言)なら総当たりで足りる。RAG的発展は検索UIでなく**翻訳の文脈注入**(R12/R13の延長)へ。
 
 ## 0.5 S32: クラウドSTT主経路(2026-08-14 ユーザー決定)
 
