@@ -11,7 +11,7 @@
  * 時刻は**会議相対ms(performance.now基準=単調)**で書く(S35-3)。壁時計は
  * meeting.json の t0WallMs だけに閉じ、NTPジャンプで音声オフセット参照がズレる事故を防ぐ。
  */
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { appendFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -44,7 +44,11 @@ export function initMeetingFolder(
     myLang: init.myLang,
     meetingLang: init.meetingLang
   }
-  writeFileSync(join(dir, 'meeting.json'), `${JSON.stringify(meta, null, 2)}\n`, 'utf8')
+  // フォルダ内で唯一の「全書き換え型」ファイルなのでtmp+renameで原子的に置く
+  // (書きかけの電源断で「segments.jsonlは健在なのに会議が開けない」非対称破損を防ぐ)
+  const metaPath = join(dir, 'meeting.json')
+  writeFileSync(`${metaPath}.tmp`, `${JSON.stringify(meta, null, 2)}\n`, 'utf8')
+  renameSync(`${metaPath}.tmp`, metaPath)
   return { dir, segmentsPath: join(dir, 'segments.jsonl'), meta }
 }
 

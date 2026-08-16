@@ -44,6 +44,17 @@ describe('S35-1 会議フォルダの初期化', () => {
     })
     expect(folder2.meta.meetingId).not.toBe(meta.meetingId)
   })
+
+  it('meeting.jsonはtmp+renameで原子的に置く(tmpを残さない)', () => {
+    const folder = initMeetingFolder(base, {
+      stamp: 'meeting-20260816-140000',
+      t0WallMs: 1,
+      myLang: 'ja',
+      meetingLang: 'en'
+    })
+    expect(existsSync(join(folder.dir, 'meeting.json'))).toBe(true)
+    expect(existsSync(join(folder.dir, 'meeting.json.tmp'))).toBe(false)
+  })
 })
 
 describe('S35-5 MeetingLogWriter(非同期直列キュー+群flush)', () => {

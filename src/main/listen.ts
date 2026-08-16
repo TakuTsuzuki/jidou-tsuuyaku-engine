@@ -33,7 +33,7 @@ import {
   translationTargets
 } from '@shared/langs'
 import { mergeText, shouldMerge } from '@shared/segmentMerge'
-import { pad2 } from '@shared/stamp'
+import { meetingStamp, pad2 } from '@shared/stamp'
 import { renderTranscriptMarkdown } from '@shared/transcriptMarkdown'
 import {
   forceResumeLimitMs,
@@ -340,8 +340,10 @@ export class ListenPipeline {
     // S19-3: 表示時刻はListen開始からの壁時計経過へ統一。
     // remote音声クロックは最初のSTTイベントで壁時計へアンカーする。
     this.startedWallMs = Date.now()
-    // S35: 会議フォルダ+イベントログ(stampはindex.tsがstart前にsetSessionStamp済み)
-    if (this.sessionStamp) this.openMeetingLog(this.sessionStamp)
+    // S35: stampが未設定の入口(デバッグAPI等)でも会議フォルダが漏れないよう、
+    // 既定生成はListen自身が持つ(呼び出し側の義務にすると入口ごとに漏れる)
+    if (!this.sessionStamp) this.sessionStamp = meetingStamp(new Date())
+    this.openMeetingLog(this.sessionStamp)
     try {
       this.loadedProfile = loadProfile(app.getPath('userData'))
     } catch {
