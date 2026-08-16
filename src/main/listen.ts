@@ -19,6 +19,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { saveMinutesToFolder } from './minutesFile'
+import { initMeetingFolder, MeetingLogWriter } from './sessionLog'
 import { loadSettings, saveSettings } from './settings'
 import { MinutesGenerator } from './pipeline/minutes/MinutesGenerator'
 import { LiveMinutesGenerator } from './pipeline/minutes/LiveMinutesGenerator'
@@ -102,6 +103,8 @@ export class ListenPipeline {
   private translationJobs = new Map<string, SegmentTranslationJob>()
   private sessionSegments = new Map<string, TranscriptSegment>()
   private sessionStamp: string | null = null
+  /** S35: 会議フォルダのsegments.jsonlライター(null=永続化なしで続行) */
+  private meetingLog: MeetingLogWriter | null = null
   private threadGeneration = 0
   private status: AppStatus
 
@@ -223,6 +226,32 @@ export class ListenPipeline {
   }
 
   /**
+   * S35: 会議フォルダを開き、segments.jsonlのライターを張る。
+   * 失敗しても会議は止めない(永続化は補助機能。メモリ+md描画の従来経路は生きている)
+   */
+  private openMeetingLog(stamp: string): void {
+    void this.closeMeetingLog()
+    try {
+      const folder = initMeetingFolder(join(app.getPath('userData'), 'sessions'), {
+        stamp,
+        t0WallMs: this.startedWallMs > 0 ? this.startedWallMs : Date.now(),
+        myLang: this.langs.myLang,
+        meetingLang: this.langs.meetingLang
+      })
+      this.meetingLog = new MeetingLogWriter(folder.segmentsPath)
+    } catch (err) {
+      this.meetingLog = null
+      this.sendStatus({ message: `会議フォルダの作成に失敗: ${(err as Error).message}` })
+    }
+  }
+
+  private closeMeetingLog(): Promise<void> {
+    const log = this.meetingLog
+    this.meetingLog = null
+    return log?.close() ?? Promise.resolve()
+  }
+
+  /**
    * S13-1/R20: STT・タップ・録音を継続したまま、現在スレッドだけを初期化する。
    * 世代を進めることで、初期化前に開始済みの非同期結果も新スレッドへ混入させない。
    */
@@ -250,6 +279,10 @@ export class ListenPipeline {
     // previousを持つ生成器を作り直し、LiveMinutesの内部状態も破棄する。
     this.liveMinutes = this.llm ? new LiveMinutesGenerator(this.llm, this.store) : null
     this.setSessionStamp(stamp)
+    // S35: スレッド初期化=新しい会議。前の会議のログを閉じ、新フォルダを開く。
+    // startedWallMs(表示時刻の起点=S19-3)は触らない: セグメントのstartMsは
+    // Listen開始起点で連続しており、t0WallMsも同じ起点でなければオフセット参照が壊れる
+    if (this.status.listening) this.openMeetingLog(stamp)
 
     const emptyLiveMinutes: LiveMinutes = {
       currentIssue: '',
@@ -307,6 +340,8 @@ export class ListenPipeline {
     // S19-3: 表示時刻はListen開始からの壁時計経過へ統一。
     // remote音声クロックは最初のSTTイベントで壁時計へアンカーする。
     this.startedWallMs = Date.now()
+    // S35: 会議フォルダ+イベントログ(stampはindex.tsがstart前にsetSessionStamp済み)
+    if (this.sessionStamp) this.openMeetingLog(this.sessionStamp)
     try {
       this.loadedProfile = loadProfile(app.getPath('userData'))
     } catch {
@@ -347,6 +382,8 @@ export class ListenPipeline {
     await mySession?.close()
     const stamp = this.sessionStamp
     this.sessionStamp = null
+    // S35: イベントログを書き切ってから停止を完了する(電源断以外で行を失わない)
+    await this.closeMeetingLog()
     const segments = [...this.sessionSegments.values()]
     if (stamp && segments.length > 0) this.saveAutomaticArtifacts(stamp, segments)
     return this.status
@@ -665,7 +702,10 @@ export class ListenPipeline {
       )
     }
     if (gate === 'drop') {
-      if (e.isFinal) sendToWindow(this.win(), IPC.M2R.TRANSCRIPT_REMOVE, { id })
+      if (e.isFinal) {
+        sendToWindow(this.win(), IPC.M2R.TRANSCRIPT_REMOVE, { id })
+        this.meetingLog?.logRemove(id) // S35: 永続化済みidのみイベント化(内部で判定)
+      }
       return
     }
     const detectedLang = normalizeLang(e.lang)
@@ -711,6 +751,7 @@ export class ListenPipeline {
     }
     if (verdict !== 'accept') {
       sendToWindow(this.win(), IPC.M2R.TRANSCRIPT_REMOVE, { id })
+      this.meetingLog?.logRemove(id)
       return
     }
 
@@ -730,6 +771,7 @@ export class ListenPipeline {
     this.latestFinalSegments.set(seg.id, seg)
     this.sessionSegments.set(seg.id, seg)
     this.store.addSegment(seg)
+    this.meetingLog?.logUpsert(seg) // S35: 確定のみ永続化(partialは表示専用)
     sendToWindow(this.win(), IPC.M2R.TRANSCRIPT, seg)
     if (track === 'remote') {
       this.rememberRemoteSegment(seg, eventWallMs)
@@ -896,6 +938,7 @@ export class ListenPipeline {
       const translated = { ...seg, translations: { ...seg.translations, ...acc } }
       this.store.addSegment(translated)
       this.sessionSegments.set(seg.id, translated)
+      this.meetingLog?.logUpsert(translated) // S35: 訳の到着も同一idの追記(last-wins)
     }
   }
 
@@ -1091,6 +1134,7 @@ export class ListenPipeline {
     ) {
       this.speakSegmentStarts.delete(draft.id)
       sendToWindow(this.win(), IPC.M2R.TRANSCRIPT_REMOVE, { id: draft.id })
+      this.meetingLog?.logRemove(draft.id)
       return
     }
     if (draft.isFinal) this.acceptedSpeakFinalIds.add(draft.id)
@@ -1116,6 +1160,7 @@ export class ListenPipeline {
     if (spoken) this.arbiter.rememberSpoken(spoken, now)
     this.store.addSegment(seg)
     this.sessionSegments.set(seg.id, seg)
+    this.meetingLog?.logUpsert(seg) // S35: S4-6送達補正も同一idの追記として履歴に残る
     this.scheduleLiveMinutes()
   }
 
