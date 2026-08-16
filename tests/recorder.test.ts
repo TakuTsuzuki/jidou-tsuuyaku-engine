@@ -167,7 +167,7 @@ describe('S35-8 MeetingRecorder: チャンクフック(会議フォルダ録音�
     }
   })
 
-  it('maxGapMs超の供給途絶で新チャンクへ切る(S35-4: チャンク内は連続音声=オフセット計算の前提)', async () => {
+  it('maxDriftMs: 供給途絶(単発)で新チャンクへ切り実時刻へ再アンカーする(S35-4)', async () => {
     const { mkdtempSync } = await import('node:fs')
     const { tmpdir } = await import('node:os')
     const { join } = await import('node:path')
@@ -181,7 +181,7 @@ describe('S35-8 MeetingRecorder: チャンクフック(会議フォルダ録音�
       const closed: Array<{ path: string; durationMs: number }> = []
       const recorder = new MeetingRecorder(
         dir,
-        { maxTotalBytes: Infinity, chunkMs: 600_000, sampleRate: 16_000, maxGapMs: 2_000 },
+        { maxTotalBytes: Infinity, chunkMs: 600_000, sampleRate: 16_000, maxDriftMs: 500 },
         'mic',
         {
           onChunkOpen: (path, atMs) => opened.push({ path, atMs }),
@@ -190,7 +190,7 @@ describe('S35-8 MeetingRecorder: チャンクフック(会議フォルダ録音�
       )
       recorder.push(Buffer.alloc(16_000 * 2)) // 1秒分
       vi.advanceTimersByTime(1_000)
-      recorder.push(Buffer.alloc(16_000 * 2)) // 連続供給(1秒後)=同一チャンク
+      recorder.push(Buffer.alloc(16_000 * 2)) // 連続供給(実時間どおり)=同一チャンク
       const gapStart = Date.now()
       vi.advanceTimersByTime(10_000) // 供給途絶(live中のmic等)
       recorder.push(Buffer.alloc(8_000 * 2))
@@ -203,6 +203,64 @@ describe('S35-8 MeetingRecorder: チャンクフック(会議フォルダ録音�
         { path: join(dir, 'mic.wav'), durationMs: 2000 },
         { path: join(dir, 'mic-part02.wav'), durationMs: 500 }
       ])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('maxDriftMs: 閾値未満の途絶でも累積ドリフトが超えたら切る(DBレビュー指摘の累積クラス)', async () => {
+    const { mkdtempSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const { MeetingRecorder } = await import('../src/main/pipeline/capture/recorder')
+    const { vi } = await import('vitest')
+
+    vi.useFakeTimers()
+    try {
+      const dir = mkdtempSync(join(tmpdir(), 'recorder-drift-'))
+      const opened: string[] = []
+      const recorder = new MeetingRecorder(
+        dir,
+        { maxTotalBytes: Infinity, chunkMs: 600_000, sampleRate: 16_000, maxDriftMs: 500 },
+        'ai-live01',
+        { onChunkOpen: (path) => opened.push(path) }
+      )
+      // 100ms分の音声を400msおきに供給=1回の途絶(300ms)は閾値未満だが累積する
+      for (let i = 0; i < 5; i++) {
+        recorder.push(Buffer.alloc(1_600 * 2)) // 100ms @16k
+        vi.advanceTimersByTime(400)
+      }
+      await recorder.stop()
+      // 累積ドリフト(+300ms/回)が500msを超えた時点で新チャンクへ
+      expect(opened.length).toBeGreaterThanOrEqual(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('maxDriftMs: 実時間より速い供給(liveバースト先行)は切らない(再生連続=写像は正しい)', async () => {
+    const { mkdtempSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const { MeetingRecorder } = await import('../src/main/pipeline/capture/recorder')
+    const { vi } = await import('vitest')
+
+    vi.useFakeTimers()
+    try {
+      const dir = mkdtempSync(join(tmpdir(), 'recorder-burst-'))
+      const opened: string[] = []
+      const recorder = new MeetingRecorder(
+        dir,
+        { maxTotalBytes: Infinity, chunkMs: 600_000, sampleRate: 16_000, maxDriftMs: 500 },
+        'ai-live01',
+        { onChunkOpen: (path) => opened.push(path) }
+      )
+      recorder.push(Buffer.alloc(16_000 * 2 * 5)) // 5秒分が即時到着(先行バッファ)
+      vi.advanceTimersByTime(1_500) // 1.5秒の供給途絶——ただし再生側はまだ3.5秒分持っている
+      recorder.push(Buffer.alloc(16_000 * 2)) // 続きの1秒分
+      await recorder.stop()
+      // 壁時計(1.5s)が書き込み済み音声尺(5s)を追い越していない=再生は連続=切らない
+      expect(opened).toHaveLength(1)
     } finally {
       vi.useRealTimers()
     }

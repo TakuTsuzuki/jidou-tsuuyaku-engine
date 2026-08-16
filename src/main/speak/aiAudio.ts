@@ -46,10 +46,11 @@ export class AiAudioRecorder {
     /** liveストリームのローテーション間隔(config.recording.chunkMs) */
     private readonly liveChunkMs: number,
     /**
-     * S35-4: live AI音声はバースト供給(訳の発話中のみ)。バースト間を同一チャンクへ
-     * 詰めて書くとオフセット計算が狂うため、途絶で切って再アンカーする
+     * S35-4: live AI音声はバースト供給(訳の発話中のみ)。無音区間を同一チャンクへ
+     * 詰めて書くとオフセット写像が狂うため、正方向累積ドリフトで切って再アンカーする
+     * (先行バッファ=負方向は再生が連続する限り正しいので切らない)
      */
-    private readonly liveMaxGapMs?: number
+    private readonly liveMaxDriftMs?: number
   ) {}
 
   /** 逐次通訳のrealtime音声断片(24k PCM16)。送出成功分だけ呼ぶこと */
@@ -137,7 +138,7 @@ export class AiAudioRecorder {
           maxTotalBytes: Infinity,
           chunkMs: this.liveChunkMs,
           sampleRate: REALTIME_SAMPLE_RATE,
-          maxGapMs: this.liveMaxGapMs
+          maxDriftMs: this.liveMaxDriftMs
         },
         prefix,
         {

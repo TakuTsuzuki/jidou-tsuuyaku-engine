@@ -121,7 +121,7 @@ export class SpeakController {
   private readonly aiAudio = new AiAudioRecorder(
     () => this.aiAudioTarget?.() ?? null,
     config.recording.chunkMs,
-    config.recording.maxGapMs
+    config.recording.maxDriftMs
   )
   /** S35 Phase2: 逐次発話の実区間(壁時計)。beginRecordingで開始、確定/中断で終了 */
   private utterStartedWallMs: number | null = null

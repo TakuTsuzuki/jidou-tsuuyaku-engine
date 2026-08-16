@@ -277,7 +277,7 @@ export class ListenPipeline {
         maxTotalBytes: Infinity,
         chunkMs: config.recording.chunkMs,
         sampleRate,
-        maxGapMs: config.recording.maxGapMs
+        maxDriftMs: config.recording.maxDriftMs
       },
       channel,
       {

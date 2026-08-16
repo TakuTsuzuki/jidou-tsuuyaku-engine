@@ -28,9 +28,11 @@
   audio.jsonl形式(b3af609)
 - **Phase2**(7b64685)=3ch録音の配線。remote/micは**Listenが録音器を所有**(会議フォルダと
   同寿命。旧userData/recordings 1GBローリングは廃止=S6-10 v2)。ai=Speakの送出2関数の
-  ミラーで**発話1件=1ファイル**`ai-<me-uNN>.wav`+live=`ai-liveNN.wav`。**maxGapMs新設**
-  (フレーム途絶でチャンクを切り再アンカー。実測でlive中のmic途絶・AI音声バースト間の
-  オフセット狂いを発見して対処)。me行endMs実尺=`shared/speakTiming.ts`(逐次=録音区間で
+  ミラーで**発話1件=1ファイル**`ai-<me-uNN>.wav`+live=`ai-liveNN.wav`。**maxDriftMs新設**
+  (チャンク内の正方向累積ドリフト=壁時計−音声尺が500ms超で切って再アンカー。実測で
+  live中のmic途絶・AI音声バースト間のオフセット狂いを発見→DBレビュー指摘で「閾値未満
+  途絶の累積」も同クラスと判明し、単発gap判定から片側累積判定へ。先行バッファ=負方向は
+  再生が連続する限り写像が正しいので切らない)。me行endMs実尺=`shared/speakTiming.ts`(逐次=録音区間で
   凍結、S4-6補正で伸びない)。実機E2E+本番パーサでlog尺=WAV実尺一致を全ch確認済み
 - **Phase3**(09c4df3)=履歴の両形式読み(同一stampは新形式が勝つ)+閲覧バナーに
   dropped/seq逆行/meta破損のヘルス表示+meeting.json破損でもsegments.jsonlで閲覧継続。

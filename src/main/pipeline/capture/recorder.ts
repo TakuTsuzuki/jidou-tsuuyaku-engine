@@ -21,13 +21,15 @@ export interface RecorderOptions {
   chunkMs: number
   sampleRate: number
   /**
-   * S35-4: フレーム供給がこの時間を超えて途絶えたら新チャンクへ切る。
-   * WAVは受け取ったフレームを詰めて書くため、途絶をまたいで同一チャンクに書くと
-   * 「会議相対ms→チャンク内オフセット」の計算が狂う(実測: live中のmic途絶、
-   * live AI音声のバースト間)。チャンクを切ればstartMsが実時刻へ再アンカーされる。
-   * 省略時=旧挙動(切らない。回帰素材等の連続録音用)
+   * S35-4: チャンク内の**正方向の累積ドリフト**(壁時計経過−書き込み済み音声尺)が
+   * これを超えたら新チャンクへ切り、startMsを実時刻へ再アンカーする。
+   * WAVは受領フレームを詰めて書くため、供給途絶をまたぐと「会議相対ms→チャンク内
+   * オフセット」の写像が途絶ぶんずつ累積でずれる(単発の長い途絶だけでなく、
+   * live AI音声の文間ポーズのような**閾値未満の途絶の累積**も同じクラス=DBレビュー指摘)。
+   * 逆方向(音声尺>壁時計=liveバーストの先行供給)は再生側が連続排水する限り
+   * 写像が正しいので**切らない**(片側判定)。省略時=切らない(連続録音用)
    */
-  maxGapMs?: number
+  maxDriftMs?: number
 }
 
 /**
@@ -76,8 +78,6 @@ export class MeetingRecorder {
   private currentPath = ''
   private chunkSequence = 0
   private broken = false
-  /** 直近フレームの押し込み時刻(maxGapMsの途絶判定用) */
-  private lastPushedAt = 0
 
   constructor(
     private dir: string,
@@ -108,14 +108,15 @@ export class MeetingRecorder {
   }
 
   private async write(pcm: Buffer, now: number): Promise<void> {
-    const gapExceeded =
-      this.opts.maxGapMs !== undefined &&
-      this.lastPushedAt !== 0 &&
-      now - this.lastPushedAt > this.opts.maxGapMs
-    if (this.handle === null || now - this.chunkStartedAt >= this.opts.chunkMs || gapExceeded) {
+    // 正方向ドリフト=壁時計経過が書き込み済み音声尺を追い越したぶん(=再生に入った無音)
+    const writtenMs = (this.dataBytes / (this.opts.sampleRate * 2)) * 1000
+    const driftExceeded =
+      this.opts.maxDriftMs !== undefined &&
+      this.handle !== null &&
+      now - this.chunkStartedAt - writtenMs > this.opts.maxDriftMs
+    if (this.handle === null || now - this.chunkStartedAt >= this.opts.chunkMs || driftExceeded) {
       await this.rotate(now)
     }
-    this.lastPushedAt = now
     if (this.handle === null) return
     await this.handle.write(pcm, 0, pcm.byteLength, WAV_HEADER_BYTES + this.dataBytes)
     this.dataBytes += pcm.byteLength
