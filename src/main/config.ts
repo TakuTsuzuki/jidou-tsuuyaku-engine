@@ -161,12 +161,17 @@ export const config = {
     // 既知制約: 音色が酷似した話者(同一TTSエンジンの同性voice等)は同一ラベルになり得る。
     // 実人間の声では同一/異話者の分離幅がより大きい。
   },
-  /** S6-10/R18: 会議音声の録音保存(userData/recordings。回帰テスト素材) */
+  /**
+   * S6-10(v2)/S35-8: 会議音声の録音保存(会議フォルダ sessions/<stamp>/audio/ の3ch)。
+   * maxTotalBytesは旧1GBローリングの名残で現役の消費者なし(保持上限はS35-9で別途config化)
+   */
   recording: {
     enabled: true,
     maxTotalBytes: 1024 * 1024 * 1024, // 1GB
     chunkMs: 10 * 60_000,
-    sampleRate: PCM_SAMPLE_RATE
+    sampleRate: PCM_SAMPLE_RATE,
+    /** S35-4: フレーム供給の途絶がこの時間を超えたらチャンクを切る(オフセット計算の保全) */
+    maxGapMs: 2_000
   },
   /** S1-12: キャプチャ〜STT間のロスレスリング(50msフレーム換算で容量を決める) */
   journal: {

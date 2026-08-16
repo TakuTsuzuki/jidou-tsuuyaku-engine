@@ -123,3 +123,111 @@ describe('S6-10 MeetingRecorder: 実ファイルへの録音・ローテーシ�
     expect(files).not.toContain('meeting-old.wav')
   })
 })
+
+describe('S35-8 MeetingRecorder: チャンクフック(会議フォルダ録音のaudio.jsonl連携)', () => {
+  it('open/closeフックがチャンクのパスと実尺を通知する(ローテーション込み)', async () => {
+    const { mkdtempSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const { MeetingRecorder } = await import('../src/main/pipeline/capture/recorder')
+    const { vi } = await import('vitest')
+
+    vi.useFakeTimers()
+    try {
+      const dir = mkdtempSync(join(tmpdir(), 'recorder-hook-'))
+      const opened: Array<{ path: string; atMs: number }> = []
+      const closed: Array<{ path: string; durationMs: number }> = []
+      const recorder = new MeetingRecorder(
+        dir,
+        { maxTotalBytes: Infinity, chunkMs: 10_000, sampleRate: 16_000 },
+        'remote',
+        {
+          onChunkOpen: (path, atMs) => opened.push({ path, atMs }),
+          onChunkClose: (path, durationMs) => closed.push({ path, durationMs })
+        }
+      )
+      const t0 = Date.now()
+      recorder.push(Buffer.alloc(16_000 * 2)) // 1秒分
+      vi.advanceTimersByTime(11_000)
+      recorder.push(Buffer.alloc(8_000 * 2)) // ローテーション→0.5秒分
+      await recorder.stop()
+
+      expect(opened.map((o) => o.path)).toEqual([
+        join(dir, 'remote.wav'),
+        join(dir, 'remote-part02.wav')
+      ])
+      // atMsはチャンク先頭フレームの押し込み時刻(壁時計)
+      expect(opened[0].atMs).toBe(t0)
+      expect(closed).toEqual([
+        { path: join(dir, 'remote.wav'), durationMs: 1000 },
+        { path: join(dir, 'remote-part02.wav'), durationMs: 500 }
+      ])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('maxGapMs超の供給途絶で新チャンクへ切る(S35-4: チャンク内は連続音声=オフセット計算の前提)', async () => {
+    const { mkdtempSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const { MeetingRecorder } = await import('../src/main/pipeline/capture/recorder')
+    const { vi } = await import('vitest')
+
+    vi.useFakeTimers()
+    try {
+      const dir = mkdtempSync(join(tmpdir(), 'recorder-gap-'))
+      const opened: Array<{ path: string; atMs: number }> = []
+      const closed: Array<{ path: string; durationMs: number }> = []
+      const recorder = new MeetingRecorder(
+        dir,
+        { maxTotalBytes: Infinity, chunkMs: 600_000, sampleRate: 16_000, maxGapMs: 2_000 },
+        'mic',
+        {
+          onChunkOpen: (path, atMs) => opened.push({ path, atMs }),
+          onChunkClose: (path, durationMs) => closed.push({ path, durationMs })
+        }
+      )
+      recorder.push(Buffer.alloc(16_000 * 2)) // 1秒分
+      vi.advanceTimersByTime(1_000)
+      recorder.push(Buffer.alloc(16_000 * 2)) // 連続供給(1秒後)=同一チャンク
+      const gapStart = Date.now()
+      vi.advanceTimersByTime(10_000) // 供給途絶(live中のmic等)
+      recorder.push(Buffer.alloc(8_000 * 2))
+      await recorder.stop()
+
+      expect(opened.map((o) => o.path)).toEqual([join(dir, 'mic.wav'), join(dir, 'mic-part02.wav')])
+      // 新チャンクのstartMsは途絶後の実時刻へ再アンカーされる(詰めて書かない)
+      expect(opened[1].atMs).toBe(gapStart + 10_000)
+      expect(closed).toEqual([
+        { path: join(dir, 'mic.wav'), durationMs: 2000 },
+        { path: join(dir, 'mic-part02.wav'), durationMs: 500 }
+      ])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('maxTotalBytes=Infinityは掃除しない(会議フォルダ内の他chファイルを消さない安全機構)', async () => {
+    const { mkdtempSync, readdirSync, utimesSync, writeFileSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const { MeetingRecorder } = await import('../src/main/pipeline/capture/recorder')
+
+    const dir = mkdtempSync(join(tmpdir(), 'recorder-nopurge-'))
+    // 他chの録音ファイルを模した既存WAV(mtimeを古くして削除候補の先頭にする)
+    const otherCh = join(dir, 'mic.wav')
+    writeFileSync(otherCh, Buffer.alloc(500))
+    utimesSync(otherCh, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000))
+
+    const recorder = new MeetingRecorder(
+      dir,
+      { maxTotalBytes: Infinity, chunkMs: 60_000, sampleRate: 16_000 },
+      'remote'
+    )
+    recorder.push(Buffer.alloc(100))
+    await recorder.stop()
+
+    expect(readdirSync(dir)).toContain('mic.wav')
+  })
+})

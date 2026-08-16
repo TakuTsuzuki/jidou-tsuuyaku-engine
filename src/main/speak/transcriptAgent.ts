@@ -8,6 +8,12 @@ export interface SpeakTranscriptDraft {
   source: string
   spoken: string
   isFinal: boolean
+  /**
+   * S35 Phase2: 発話の実区間(壁時計ms)。逐次通訳の確定経路のみコーディネータが付与し、
+   * 発言ログのstartMs/endMs実尺(録音チャンクへのオフセット参照の前提)になる。
+   * live S-Tは付与しない(ドラフトが実時間で流れるため現在時刻で足りる)
+   */
+  window?: { startWallMs: number; endWallMs: number }
 }
 
 interface ActiveTranscript {

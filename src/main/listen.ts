@@ -16,10 +16,13 @@ import { rmsInt16 } from '@shared/pcm'
 import { shouldGenerateLiveMinutes } from '@shared/liveMinutesSchedule'
 import { app, dialog } from 'electron'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { homedir } from 'node:os'
 import { saveMinutesToFolder } from './minutesFile'
-import { initMeetingFolder, MeetingLogWriter } from './sessionLog'
+import { AudioLogWriter, initMeetingFolder, MeetingLogWriter } from './sessionLog'
+import { MeetingRecorder } from './pipeline/capture/recorder'
+import type { AiAudioTarget } from './speak/aiAudio'
+import { resolveSpeakTimes } from '@shared/speakTiming'
 import { loadSettings, saveSettings } from './settings'
 import { MinutesGenerator } from './pipeline/minutes/MinutesGenerator'
 import { LiveMinutesGenerator } from './pipeline/minutes/LiveMinutesGenerator'
@@ -105,6 +108,13 @@ export class ListenPipeline {
   private sessionStamp: string | null = null
   /** S35: 会議フォルダのsegments.jsonlライター(null=永続化なしで続行) */
   private meetingLog: MeetingLogWriter | null = null
+  /** S35-4: audio.jsonl(音声チャンクのメタイベント)ライター */
+  private audioLog: AudioLogWriter | null = null
+  /** S35: 現在の会議フォルダ(履歴・ai録音のtargetが参照) */
+  private meetingDir: string | null = null
+  /** S35-8: remote(タップ)/mic(自分の生声)の会議フォルダ録音。会議フォルダと同寿命 */
+  private remoteRec: MeetingRecorder | null = null
+  private micRec: MeetingRecorder | null = null
   private threadGeneration = 0
   private status: AppStatus
 
@@ -239,16 +249,84 @@ export class ListenPipeline {
         meetingLang: this.langs.meetingLang
       })
       this.meetingLog = new MeetingLogWriter(folder.segmentsPath)
+      this.audioLog = new AudioLogWriter(folder.audioLogPath)
+      this.meetingDir = folder.dir
+      // S35-8: remote/micの2chはListenが録音器を所有する(会議フォルダと同寿命。
+      // resetThreadでフォルダと一緒に張り替わり、E2Eの直接注入経路でも録音される)
+      if (config.recording.enabled) {
+        this.remoteRec = this.newChannelRecorder(folder.audioDir, 'remote')
+        this.micRec = this.newChannelRecorder(folder.audioDir, 'mic')
+      }
     } catch (err) {
       this.meetingLog = null
+      this.audioLog = null
+      this.meetingDir = null
       this.sendStatus({ message: `会議フォルダの作成に失敗: ${(err as Error).message}` })
     }
   }
 
+  /** S35-8: 会議フォルダ録音のチャンネル録音器(掃除なし。開閉はaudio.jsonlへ) */
+  private newChannelRecorder(audioDir: string, channel: 'remote' | 'mic'): MeetingRecorder {
+    const audioLog = this.audioLog // 開設時点のライターに束ねる(フォルダ切替で混線させない)
+    const sampleRate = config.recording.sampleRate
+    return new MeetingRecorder(
+      audioDir,
+      {
+        maxTotalBytes: Infinity,
+        chunkMs: config.recording.chunkMs,
+        sampleRate,
+        maxGapMs: config.recording.maxGapMs
+      },
+      channel,
+      {
+        onChunkOpen: (path, atMs) =>
+          audioLog?.logChunkOpen({
+            path: `audio/${basename(path)}`,
+            channel,
+            startMs: atMs - this.startedWallMs, // 会議相対ms(S35-3。t0WallMs=startedWallMs)
+            sampleRate
+          }),
+        onChunkClose: (path, durationMs) =>
+          audioLog?.logChunkClose(`audio/${basename(path)}`, durationMs)
+      }
+    )
+  }
+
   private closeMeetingLog(): Promise<void> {
     const log = this.meetingLog
+    const audioLog = this.audioLog
+    const recorders = [this.remoteRec, this.micRec].filter(
+      (r): r is MeetingRecorder => r !== null
+    )
     this.meetingLog = null
-    return log?.close() ?? Promise.resolve()
+    this.audioLog = null
+    this.meetingDir = null
+    this.remoteRec = null
+    this.micRec = null
+    return (async () => {
+      // 録音器→audio.jsonlの順に確定する(close行がライターclose前に積まれる)
+      await Promise.all(recorders.map((r) => r.stop()))
+      await audioLog?.close()
+      await log?.close()
+    })()
+  }
+
+  /** S35: 現在の会議フォルダ(null=未開設)。履歴UI・デバッグが参照する */
+  currentSessionDir(): string | null {
+    return this.meetingDir
+  }
+
+  /**
+   * S35-8: aiチャンネル録音の書き込み先(SpeakのAiAudioRecorderが参照)。
+   * 録音無効・会議フォルダ未開設ならnull=ai録音も止まる
+   */
+  aiAudioTarget(): AiAudioTarget | null {
+    if (!this.meetingDir || !this.audioLog || !config.recording.enabled) return null
+    return {
+      audioDir: join(this.meetingDir, 'audio'),
+      log: this.audioLog,
+      relMs: (wallMs) => Math.max(0, Math.round(wallMs - this.startedWallMs))
+    }
   }
 
   /**
@@ -273,6 +351,7 @@ export class ListenPipeline {
     this.lastFinalByTrack.clear()
     this.arbiter.reset()
     this.speakSegmentStarts.clear()
+    this.speakSegmentEnds.clear()
     this.acceptedSpeakFinalIds.clear()
     this.store.reset()
 
@@ -320,6 +399,7 @@ export class ListenPipeline {
     this.lastFinalByTrack.clear()
     this.arbiter.reset()
     this.speakSegmentStarts.clear()
+    this.speakSegmentEnds.clear()
     this.acceptedSpeakFinalIds.clear()
     this.remoteBackoff = newBackoff()
     this.myBackoff = newBackoff()
@@ -468,6 +548,7 @@ export class ListenPipeline {
   pushAudio(frame: ArrayBuffer): void {
     this.forceResumeStalePause(Date.now())
     const pcm = Buffer.from(frame)
+    this.remoteRec?.push(pcm) // S35-8: remoteチャンネル録音(キュー投入のみ=ホットパス安全)
     this.remoteIngest.push(pcm)
     const samples = new Int16Array(frame)
     if (this.remoteSilent.observe(rmsInt16(samples), (samples.length / 16000) * 1000)) {
@@ -480,6 +561,9 @@ export class ListenPipeline {
    *  源はS33-4a以降mainのネイティブ取込セッション(旧: rendererのAUDIO_MIC_FRAME) */
   pushMyAudio(frame: ArrayBuffer): void {
     this.forceResumeStalePause(Date.now())
+    // S35-8: micチャンネル録音はルーティングゲートの**前**(通訳モード中の生声も
+    // 「言ったこと⇔流れた音声」の突き合わせ対象。R21: 破棄判定より上流で録る)
+    this.micRec?.push(Buffer.from(frame))
     // recordingはSpeak、liveはS-V(音声)+S-T(書き言葉)が所有するためme-whisperへは流さない。
     if (!routeMicFrame(this.speakPhase, this.status.listening).toMe) return
     const pcm = new Int16Array(frame)
@@ -1106,6 +1190,8 @@ export class ListenPipeline {
   // デバッグ録音(dbg-vmic)はmainのネイティブ取込で完結し、rendererへの指示が不要になった
 
   private speakSegmentStarts = new Map<string, number>()
+  /** S35: 録音区間つきfinalで凍結したendMs(S4-6送達補正で決着時刻まで伸ばさない) */
+  private speakSegmentEnds = new Map<string, number>()
   /** S19-4: 一度採択したS-T finalのID。S17-9マージ再emitを再審査しない */
   private acceptedSpeakFinalIds = new Set<string>()
   /** S17-9: S-T由来meセグメントの表示時刻アンカー(Listen開始時の壁時計) */
@@ -1116,8 +1202,13 @@ export class ListenPipeline {
    * source=元の母語発話、spoken=会議へ流した訳文。idはSpeak側の採番で、
    * S4-6の送達補正は再生決着後に**同じidで再度呼ばれ**、本文を実送出内容へ上書きする
    */
-  addSpeakSegment(id: string, source: string, spoken: string): void {
-    this.addSpeakTranscript({ id, source, spoken, isFinal: true })
+  addSpeakSegment(
+    id: string,
+    source: string,
+    spoken: string,
+    window?: { startWallMs: number; endWallMs: number }
+  ): void {
+    this.addSpeakTranscript({ id, source, spoken, isFinal: true, window })
   }
 
   /** S17-5: S-Tのpartial/finalをListen transcriptと同じIPC/store経路に合流する。 */
@@ -1135,17 +1226,32 @@ export class ListenPipeline {
       this.arbiter.judgeMe(source, now) !== 'accept'
     ) {
       this.speakSegmentStarts.delete(draft.id)
+      this.speakSegmentEnds.delete(draft.id)
       sendToWindow(this.win(), IPC.M2R.TRANSCRIPT_REMOVE, { id: draft.id })
       this.meetingLog?.logRemove(draft.id)
       return
     }
     if (draft.isFinal) this.acceptedSpeakFinalIds.add(draft.id)
     // S17-9: 表示時刻はListen開始からの経過実時間(壁時計)。旧実装の
-    // 「前セグメントのendMs連鎖」は初段0起点のため全行00:00になっていた
-    const startMs =
-      this.speakSegmentStarts.get(draft.id) ??
-      (this.startedWallMs > 0 ? now - this.startedWallMs : 0)
-    this.speakSegmentStarts.set(draft.id, startMs)
+    // 「前セグメントのendMs連鎖」は初段0起点のため全行00:00になっていた。
+    // S35 Phase2: endMsは実尺(逐次発話=録音区間で凍結/S-T=現在時刻まで)。
+    // 会議相対msから録音チャンクへのオフセット参照(S35-4)がこの実尺を前提にする
+    const nowRelMs = this.startedWallMs > 0 ? now - this.startedWallMs : 0
+    const times = resolveSpeakTimes({
+      isFinal: draft.isFinal,
+      nowRelMs,
+      knownStartMs: this.speakSegmentStarts.get(draft.id),
+      frozenEndMs: this.speakSegmentEnds.get(draft.id),
+      window:
+        draft.window && this.startedWallMs > 0
+          ? {
+              startRelMs: Math.max(0, draft.window.startWallMs - this.startedWallMs),
+              endRelMs: Math.max(0, draft.window.endWallMs - this.startedWallMs)
+            }
+          : undefined
+    })
+    this.speakSegmentStarts.set(draft.id, times.startMs)
+    if (times.freezeEndMs) this.speakSegmentEnds.set(draft.id, times.endMs)
     const spokenLang = this.langs.meetingLang === 'auto' ? 'en' : this.langs.meetingLang
     const seg: TranscriptSegment = {
       id: draft.id,
@@ -1154,8 +1260,8 @@ export class ListenPipeline {
       text: source,
       translations: spoken && spoken !== source ? { [spokenLang]: spoken } : undefined,
       isFinal: draft.isFinal,
-      startMs,
-      endMs: startMs
+      startMs: times.startMs,
+      endMs: times.endMs
     }
     sendToWindow(this.win(), IPC.M2R.TRANSCRIPT, seg)
     if (!draft.isFinal) return

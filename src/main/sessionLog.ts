@@ -18,6 +18,8 @@ import { randomUUID } from 'node:crypto'
 import {
   MEETING_LOG_VERSION,
   encodeEventLine,
+  type AudioChannel,
+  type AudioEvent,
   type MeetingMeta,
   type SegmentEvent
 } from '@shared/meetingLog'
@@ -26,6 +28,10 @@ import type { TranscriptSegment } from '@shared/types'
 export interface MeetingFolder {
   dir: string
   segmentsPath: string
+  /** S35-4: audio.jsonl(音声チャンクのメタイベント) */
+  audioLogPath: string
+  /** S35-8: 録音WAVの置き場(<dir>/audio/) */
+  audioDir: string
   meta: MeetingMeta
 }
 
@@ -49,13 +55,64 @@ export function initMeetingFolder(
   const metaPath = join(dir, 'meeting.json')
   writeFileSync(`${metaPath}.tmp`, `${JSON.stringify(meta, null, 2)}\n`, 'utf8')
   renameSync(`${metaPath}.tmp`, metaPath)
-  return { dir, segmentsPath: join(dir, 'segments.jsonl'), meta }
+  const audioDir = join(dir, 'audio')
+  mkdirSync(audioDir, { recursive: true })
+  return {
+    dir,
+    segmentsPath: join(dir, 'segments.jsonl'),
+    audioLogPath: join(dir, 'audio.jsonl'),
+    audioDir,
+    meta
+  }
 }
 
-export class MeetingLogWriter {
+/**
+ * S35-5: 非同期直列キュー+群flush(既定約1秒)の追記口。
+ * MeetingLogWriter / AudioLogWriter で共用。書き込み失敗はログのみ
+ * (永続化は補助機能。パイプラインを止めない。次のflushは再試行される)
+ */
+class JsonlAppendQueue {
   private chain: Promise<void> = Promise.resolve()
   private buf: string[] = []
   private flushTimer: ReturnType<typeof setTimeout> | null = null
+  private closed = false
+
+  constructor(
+    private readonly filePath: string,
+    private readonly flushMs: number
+  ) {}
+
+  push(line: string): void {
+    if (this.closed) return
+    this.buf.push(line)
+    if (this.flushTimer) return
+    this.flushTimer = setTimeout(() => this.flush(), this.flushMs)
+    ;(this.flushTimer as unknown as { unref?: () => void }).unref?.()
+  }
+
+  private flush(): void {
+    if (this.flushTimer) clearTimeout(this.flushTimer)
+    this.flushTimer = null
+    if (this.buf.length === 0) return
+    const chunk = this.buf.join('')
+    this.buf = []
+    this.chain = this.chain
+      .then(() => appendFile(this.filePath, chunk, 'utf8'))
+      .catch((err: unknown) => {
+        console.warn(`[sessionLog] 追記失敗 ${this.filePath}: ${(err as Error).message}`)
+      })
+  }
+
+  /** 残りを書き切ってから解決する(終了シーケンスから待てる) */
+  async close(): Promise<void> {
+    this.flush()
+    this.closed = true
+    await this.chain
+  }
+}
+
+export class MeetingLogWriter {
+  private readonly queue: JsonlAppendQueue
   private seq = 0
   /**
    * 永続化済みidの控え。removeは**書いたことのあるidだけ**イベント化する
@@ -63,13 +120,13 @@ export class MeetingLogWriter {
    */
   private persisted = new Set<string>()
   private readonly t0Perf: number
-  private closed = false
 
   constructor(
-    private readonly filePath: string,
-    private readonly flushMs = 1_000,
+    filePath: string,
+    flushMs = 1_000,
     nowPerf: () => number = () => performance.now()
   ) {
+    this.queue = new JsonlAppendQueue(filePath, flushMs)
     this.nowPerf = nowPerf
     this.t0Perf = nowPerf()
   }
@@ -98,31 +155,76 @@ export class MeetingLogWriter {
   }
 
   private push(ev: SegmentEvent): void {
-    if (this.closed) return
-    this.buf.push(encodeEventLine(ev))
-    if (this.flushTimer) return
-    this.flushTimer = setTimeout(() => this.flush(), this.flushMs)
-    ;(this.flushTimer as unknown as { unref?: () => void }).unref?.()
-  }
-
-  private flush(): void {
-    if (this.flushTimer) clearTimeout(this.flushTimer)
-    this.flushTimer = null
-    if (this.buf.length === 0) return
-    const chunk = this.buf.join('')
-    this.buf = []
-    this.chain = this.chain
-      .then(() => appendFile(this.filePath, chunk, 'utf8'))
-      .catch((err: unknown) => {
-        // 永続化の失敗で会議を止めない(次のflushは再試行される)
-        console.warn(`[sessionLog] 追記失敗 ${this.filePath}: ${(err as Error).message}`)
-      })
+    this.queue.push(encodeEventLine(ev))
   }
 
   /** 停止時: 残りを書き切ってから解決する(S12-4の終了シーケンスから待てる) */
-  async close(): Promise<void> {
-    this.flush()
-    this.closed = true
-    await this.chain
+  close(): Promise<void> {
+    return this.queue.close()
+  }
+}
+
+/**
+ * S35-4: audio.jsonl(音声チャンクのメタイベント)のライター。
+ * chunk-open→chunk-close の対で書き、open行のみ=クラッシュ中断が検知可能。
+ * startMs/durationMsは会議相対ms(S35-3。呼び出し側がt0WallMs起点で換算して渡す)
+ */
+export class AudioLogWriter {
+  private readonly queue: JsonlAppendQueue
+  private seq = 0
+  private readonly t0Perf: number
+  private nowPerf: () => number
+
+  constructor(
+    filePath: string,
+    flushMs = 1_000,
+    nowPerf: () => number = () => performance.now()
+  ) {
+    this.queue = new JsonlAppendQueue(filePath, flushMs)
+    this.nowPerf = nowPerf
+    this.t0Perf = nowPerf()
+  }
+
+  private at(): number {
+    return Math.max(0, Math.round(this.nowPerf() - this.t0Perf))
+  }
+
+  logChunkOpen(chunk: {
+    path: string
+    channel: AudioChannel
+    startMs: number
+    sampleRate: number
+  }): void {
+    this.push({
+      v: MEETING_LOG_VERSION,
+      seq: ++this.seq,
+      at: this.at(),
+      kind: 'chunk-open',
+      chunk: { ...chunk, startMs: Math.max(0, Math.round(chunk.startMs)) }
+    })
+  }
+
+  logChunkClose(path: string, durationMs: number): void {
+    this.push({
+      v: MEETING_LOG_VERSION,
+      seq: ++this.seq,
+      at: this.at(),
+      kind: 'chunk-close',
+      path,
+      durationMs: Math.max(0, Math.round(durationMs))
+    })
+  }
+
+  /** S35-9: 音声実体のみ削除の印(スキーマ変更なしの追記表現) */
+  logPurged(path: string): void {
+    this.push({ v: MEETING_LOG_VERSION, seq: ++this.seq, at: this.at(), kind: 'purged', path })
+  }
+
+  private push(ev: AudioEvent): void {
+    this.queue.push(encodeEventLine(ev))
+  }
+
+  close(): Promise<void> {
+    return this.queue.close()
   }
 }

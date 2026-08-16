@@ -32,6 +32,7 @@ import type { AiOutInterval } from '@shared/logArbiter'
 import { resolveVirtualMicName } from '@shared/virtualMic'
 import { applyRouteHealth, type RouteHealthState } from '@shared/routeHealth'
 import { DeliveryTracker, type DeliveryEnd } from '@shared/speakDelivery'
+import { AiAudioRecorder, type AiAudioTarget } from './speak/aiAudio'
 
 export const SPEAK_PHASE_TIMEOUT_MS = config.speak.phaseTimeoutMs
 
@@ -112,6 +113,19 @@ export class SpeakController {
   private playbackAckAt = 0
   /** S4-6: 逐次発話の送達追跡(再生決着後に発言ログを実送出内容へ補正する) */
   private readonly deliveryTracker = new DeliveryTracker()
+  /**
+   * S35-8: aiチャンネル(送出AI音声)の会議フォルダ録音。書き込み先はListenが所有する
+   * 現在の会議フォルダで、index.tsがaiAudioTargetを注入する(未注入・録音無効ならnull=無録音)
+   */
+  aiAudioTarget: (() => AiAudioTarget | null) | null = null
+  private readonly aiAudio = new AiAudioRecorder(
+    () => this.aiAudioTarget?.() ?? null,
+    config.recording.chunkMs,
+    config.recording.maxGapMs
+  )
+  /** S35 Phase2: 逐次発話の実区間(壁時計)。beginRecordingで開始、確定/中断で終了 */
+  private utterStartedWallMs: number | null = null
+  private utterEndedWallMs: number | null = null
 
   /** 逐次通訳レーン(録音→翻訳→発話。realtime/localの2経路) */
   private readonly consecutive: ConsecutiveInterpreter
@@ -126,9 +140,16 @@ export class SpeakController {
     private onPhase?: (phase: SpeakState['phase']) => void,
     /**
      * 発話の記録(発言ログ・議事録)。同一idの再呼び出しは同一セグメントの上書き
-     * (S4-6: 再生決着後の送達補正が同じ経路で本文を差し替える)
+     * (S4-6: 再生決着後の送達補正が同じ経路で本文を差し替える)。
+     * windowは発話の実区間(S35 Phase2)。送達補正の再呼び出しでは渡さない
+     * (渡すと補正時刻でme行のendMsが伸びる)
      */
-    private onSpoken?: (id: string, source: string, spoken: string) => void,
+    private onSpoken?: (
+      id: string,
+      source: string,
+      spoken: string,
+      window?: { startWallMs: number; endWallMs: number }
+    ) => void,
     /** ステータスメッセージ表示(エラー通知) */
     private onMessage?: (message: string) => void,
     /** 通訳モード区間の実マイク名通知(S4-3。null=区間終了) */
@@ -194,9 +215,13 @@ export class SpeakController {
       armSpeakingWatchdog: (ttsDurationMs) => this.armPhaseWatchdog('speaking', ttsDurationMs),
       cancel: () => this.cancel(),
       onMessage: (message) => this.onMessage?.(message),
-      onSpoken: (id, source, spoken) => this.onSpoken?.(id, source, spoken),
-      beginDelivery: (id, source, spoken, markers) =>
+      onSpoken: (id, source, spoken) =>
+        this.onSpoken?.(id, source, spoken, this.utteranceWindow()),
+      beginDelivery: (id, source, spoken, markers) => {
+        // S35-8: id確定=溜めた送出音声を発話1件=1ファイルとして確定する
+        void this.aiAudio.commitUtterance(id)
         this.deliveryTracker.begin({ id, source, spoken, markers })
+      }
     })
     // S6-8(v5): 既定入力の奪い返し(BT/他アプリ)をユーザーへ可視化する
     this.route.onDriftMessage = (message) => this.onMessage?.(message)
@@ -255,6 +280,9 @@ export class SpeakController {
 
   /** void文脈からの録音開始。失敗をunhandledRejectionにせずユーザーへ通知する(R10) */
   private beginRecording(): void {
+    // S35 Phase2: 発話区間の起点(me行の実尺=録音チャンク参照の前提)
+    this.utterStartedWallMs = Date.now()
+    this.utterEndedWallMs = null
     this.consecutive.startRecording().catch((err: unknown) => {
       this.onMessage?.(`通訳モードの開始に失敗: ${(err as Error).message}`)
     })
@@ -262,10 +290,21 @@ export class SpeakController {
 
   /** void文脈からの確定処理。失敗時は通知して状態機械をidleへ戻す(R10) */
   private commitRecording(): void {
+    // S35 Phase2: 発話区間の終点=確定タップ(訳出・再生の遅延をendMsへ含めない)
+    if (this.utterEndedWallMs === null) this.utterEndedWallMs = Date.now()
     this.consecutive.stopAndTranslate().catch((err: unknown) => {
       this.onMessage?.(`通訳の確定処理に失敗: ${(err as Error).message}`)
       this.cancel()
     })
+  }
+
+  /** S35 Phase2: 逐次発話の実区間(壁時計)。確定前の中断はnow終端 */
+  private utteranceWindow(): { startWallMs: number; endWallMs: number } | undefined {
+    if (this.utterStartedWallMs === null) return undefined
+    return {
+      startWallMs: this.utterStartedWallMs,
+      endWallMs: this.utterEndedWallMs ?? Date.now()
+    }
   }
 
   onFnDown(): void {
@@ -492,6 +531,7 @@ export class SpeakController {
     this.live.resetFailures()
     this.rt = null
     this.live.closeSession()
+    void this.aiAudio.closeLive() // S35-8: liveストリーム録音をclose行まで確定
     this.playback.endStream(false)
     this.setState({ phase: 'idle' })
     this.onMessage?.('同時通訳OFF: 生声のみに戻しました')
@@ -546,6 +586,10 @@ export class SpeakController {
   cancel(): void {
     this.liveStartGeneration += 1
     this.live.clearReconnect()
+    // S35 Phase2: 録音中の中断は中断時刻を発話区間の終端にする(flushの記録より先に確定)
+    if (this.utterStartedWallMs !== null && this.utterEndedWallMs === null) {
+      this.utterEndedWallMs = Date.now()
+    }
     // S4-6: barge-inで破棄される途中発話(finishRealtime未到達)を、リセット前にログへ残す
     this.consecutive.flushInterruptedUtterance()
     this.consecutive.cancelTts()
@@ -554,6 +598,7 @@ export class SpeakController {
     if (wasLive) {
       this.rt = null
       this.live.closeSession()
+      void this.aiAudio.closeLive() // S35-8: liveストリーム録音をclose行まで確定
     } else {
       const rt = this.rt
       if (rt) {
@@ -614,6 +659,9 @@ export class SpeakController {
     this.onDebugAudioOut?.(buf)
     const { accepted } = this.playback.pushStreamChunk(buf)
     if (!accepted) return false
+    // S35-8: 送出成功分だけをaiチャンネルへ録音(=S4-6の「実際に流そうとした音声」)
+    if (this.phaseNow() === 'live') this.aiAudio.pushLiveChunk(buf)
+    else this.aiAudio.pushStreamChunk(buf)
     this.recordAiOutput(now, now)
     return true
   }
@@ -623,6 +671,7 @@ export class SpeakController {
     const now = Date.now()
     this.ttsSentAt = now
     this.ttsAudioBytes += buf.byteLength
+    this.aiAudio.pushTtsWav(Buffer.from(buf.slice(0))) // S35-8: TTS一括WAVもaiチャンネルへ
     this.recordAiOutput(now, now + (durationMs ?? 0))
     // 完了(排水/フェイルクローズ即時完了)はonTtsDone→onPlaybackDoneで届く(R10)
     void this.playback.playTts(Buffer.from(buf)).catch((err: unknown) => {
@@ -739,6 +788,13 @@ export class SpeakController {
   private setState(s: SpeakState): void {
     const previousPhase = this.state.phase
     this.state = s
+    if (s.phase === 'idle') {
+      // S35 Phase2: 発話サイクルの後始末。記録された発話はbeginDelivery時点でcommit済みで、
+      // ここに残るのは未送出・空発話の断片だけ(次発話へ持ち越さない)
+      this.utterStartedWallMs = null
+      this.utterEndedWallMs = null
+      this.aiAudio.discardUtterance()
+    }
     if (s.phase === 'idle') this.live.clearReconnect()
     if (s.phase !== 'live') this.live.stopContextRefresh()
     // S14: 通訳入力区間(recording/live)の開始で流量監視を張り、idleで畳む

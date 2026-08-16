@@ -6,6 +6,8 @@
 
 /** パイプラインの正規サンプルレート(Realtime通訳のみ内部で24kHzへ変換) */
 export const PCM_SAMPLE_RATE = 16_000
+/** OpenAI Realtimeの入出力サンプルレート(プロトコル定数。S35-8のai録音もこのレート) */
+export const REALTIME_SAMPLE_RATE = 24_000
 /** キャプチャ/タップの1フレーム長 */
 export const PCM_FRAME_MS = 50
 /** 16kHz mono PCM16 の50msフレーム = 1600バイト */

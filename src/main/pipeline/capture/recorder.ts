@@ -1,7 +1,8 @@
 /**
- * S6-10(改) / R18: 会議音声(タップ出力 16kHz mono PCM16)の自動録音。
- * userData/recordings に10分単位のWAVで保存し、合計が上限を超えたら古い順に削除する。
- * 実地の不具合音声をそのまま回帰テスト素材にするための仕組み。
+ * S6-10(v2) / R18 / S35-8: 会議音声(PCM16 mono)のチャンネル録音器。
+ * 10分単位のWAVでローテーション保存する。S35-8では会議フォルダ `sessions/<stamp>/audio/`
+ * の3ch(remote/mic/ai-live)が使い、掃除なし(maxTotalBytes=Infinity)+開閉フックで
+ * audio.jsonl(S35-4)と連携する。旧userData/recordingsの1GBローリング用途は廃止。
  *
  * v4: 書き込みは直列Promiseチェーンの非同期キュー(fs/promises)。
  * 旧実装のwriteSyncはSTT投入経路より前の同期I/Oで、遅いディスクでタップ→STTが
@@ -15,9 +16,29 @@ import { buildWavHeader, WAV_HEADER_BYTES } from '@shared/wav'
 import { meetingStamp, pad2 } from '@shared/stamp'
 
 export interface RecorderOptions {
+  /** Infinity=掃除しない(S35-8: 会議フォルダ内では他chのWAVを消してはならない) */
   maxTotalBytes: number
   chunkMs: number
   sampleRate: number
+  /**
+   * S35-4: フレーム供給がこの時間を超えて途絶えたら新チャンクへ切る。
+   * WAVは受け取ったフレームを詰めて書くため、途絶をまたいで同一チャンクに書くと
+   * 「会議相対ms→チャンク内オフセット」の計算が狂う(実測: live中のmic途絶、
+   * live AI音声のバースト間)。チャンクを切ればstartMsが実時刻へ再アンカーされる。
+   * 省略時=旧挙動(切らない。回帰素材等の連続録音用)
+   */
+  maxGapMs?: number
+}
+
+/**
+ * S35-4/S35-8: チャンクの開閉をaudio.jsonlへ連携するためのフック。
+ * open=WAVヘッダ書き込み直後(atMs=チャンク先頭フレームの押し込み時刻・壁時計)、
+ * close=ヘッダ確定+close後(durationMs=dataBytesから算出した実尺)。
+ * 書き込みエラーでの異常クローズはcloseフックを呼ばない=open行のみが中断の印として残る
+ */
+export interface RecorderChunkHooks {
+  onChunkOpen?(path: string, atMs: number): void
+  onChunkClose?(path: string, durationMs: number): void
 }
 
 const HEADER_PATCH_INTERVAL_MS = 5_000
@@ -55,11 +76,14 @@ export class MeetingRecorder {
   private currentPath = ''
   private chunkSequence = 0
   private broken = false
+  /** 直近フレームの押し込み時刻(maxGapMsの途絶判定用) */
+  private lastPushedAt = 0
 
   constructor(
     private dir: string,
     private opts: RecorderOptions,
-    private basenamePrefix?: string
+    private basenamePrefix?: string,
+    private hooks?: RecorderChunkHooks
   ) {
     mkdirSync(dir, { recursive: true })
   }
@@ -84,9 +108,14 @@ export class MeetingRecorder {
   }
 
   private async write(pcm: Buffer, now: number): Promise<void> {
-    if (this.handle === null || now - this.chunkStartedAt >= this.opts.chunkMs) {
+    const gapExceeded =
+      this.opts.maxGapMs !== undefined &&
+      this.lastPushedAt !== 0 &&
+      now - this.lastPushedAt > this.opts.maxGapMs
+    if (this.handle === null || now - this.chunkStartedAt >= this.opts.chunkMs || gapExceeded) {
       await this.rotate(now)
     }
+    this.lastPushedAt = now
     if (this.handle === null) return
     await this.handle.write(pcm, 0, pcm.byteLength, WAV_HEADER_BYTES + this.dataBytes)
     this.dataBytes += pcm.byteLength
@@ -108,17 +137,21 @@ export class MeetingRecorder {
     this.lastHeaderPatchedAt = nowMs
     const header = buildWavHeader(0, this.opts.sampleRate) // サイズは確定時にpatch
     await this.handle.write(header, 0, WAV_HEADER_BYTES, 0)
+    this.hooks?.onChunkOpen?.(this.currentPath, nowMs)
     this.prune()
   }
 
   private async finalizeChunk(): Promise<void> {
     if (this.handle === null) return
+    const path = this.currentPath
+    const durationMs = Math.round((this.dataBytes / (this.opts.sampleRate * 2)) * 1000)
     try {
       await this.patchHeader()
     } catch {
       // ヘッダ未確定でもrawとしては読める
     }
     await this.closeQuietly()
+    this.hooks?.onChunkClose?.(path, durationMs)
   }
 
   private async patchHeader(): Promise<void> {
@@ -141,6 +174,9 @@ export class MeetingRecorder {
 
   /** ローテーション時(10分に1回)のみ実行。掃除の失敗は無害 */
   private prune(): void {
+    // S35-8: 会議フォルダ録音は上限なし(=掃除なし)。他チャンネルのWAVが同居する
+    // ディレクトリでmtime順の削除を走らせてはならない(保持はS35-9の保持ポリシーが持つ)
+    if (this.opts.maxTotalBytes === Infinity) return
     try {
       const files: PrunableFile[] = readdirSync(this.dir)
         .filter((f) => f.endsWith('.wav') && join(this.dir, f) !== this.currentPath)

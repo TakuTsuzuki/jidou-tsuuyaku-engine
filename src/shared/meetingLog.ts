@@ -29,7 +29,7 @@ export interface MeetingMeta {
   meetingLang: string
 }
 
-export function encodeEventLine(ev: SegmentEvent): string {
+export function encodeEventLine(ev: SegmentEvent | AudioEvent): string {
   return `${JSON.stringify(ev)}\n`
 }
 

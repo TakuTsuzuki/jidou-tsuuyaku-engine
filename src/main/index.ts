@@ -61,7 +61,6 @@ let speak: SpeakController
 let mic: MicSessionController | null = null
 let stopFn: (() => void) | null = null
 let tap: SystemTapHandle | null = null
-let recorder: MeetingRecorder | null = null
 let pendingProcessingMode: ProcessingMode | null = null
 
 /** S20-1/S20-3: 実効モードの変更はSpeak idle境界だけで行う。 */
@@ -241,7 +240,8 @@ app.whenReady().then(() => {
     },
     // 自分のAI発話も発言ログ・議事録へ記録
     // S4-6: idはSpeak側が採番。送達補正(同一idの再呼び出し)が同じセグメントを上書きする
-    (id, source, spoken) => listen.addSpeakSegment(id, source, spoken),
+    // S35 Phase2: windowは発話の実区間(me行のstartMs/endMs実尺。補正呼び出しでは来ない)
+    (id, source, spoken, window) => listen.addSpeakSegment(id, source, spoken, window),
     (message) => listen.announceMessage(message),
     // S6-8: 通訳モード区間の実マイク名(取込セッションの解決優先+表示用)
     (label) => {
@@ -251,6 +251,8 @@ app.whenReady().then(() => {
     // S17-5: live中のme記録はS-Tが唯一の情報源。partialもListenと同じIPCで更新する
     (draft) => listen.addSpeakTranscript(draft)
   )
+  // S35-8: aiチャンネル録音の書き込み先はListenが所有する現在の会議フォルダ
+  speak.aiAudioTarget = () => listen.aiAudioTarget()
 
   // S32-2: クラウド活性(オンライン+APIキー)の監視。起動時は常にクラウド前提で、
   // 最初のプローブ失敗から「クラウドなし」表示+whisper縮退+実効local化(idle境界)へ倒す
@@ -289,21 +291,12 @@ app.whenReady().then(() => {
     // listening遷移(listen.onListeningChange)を購読して行う
     const status = await listen.start(opts)
     if (status.listening && !tap && process.env.JIDO_E2E !== '1') {
-      // S6-10/R18: 会議音声を回帰テスト素材として保存(1GBローテーション)
-      if (config.recording.enabled && !recorder) {
-        recorder = new MeetingRecorder(
-          join(app.getPath('userData'), 'recordings'),
-          config.recording,
-          stamp
-        )
-      }
+      // S6-10(v2)/S35-8: 会議音声の録音はListen所有の会議フォルダ録音(remote ch)へ移管。
+      // タップ出力はそのままListenへ注入し、Listenがジャーナルと録音器の両方へ配る
       tap = startSystemTapSession(
         'listen',
         join(appRoot, 'vendor/bin/audio-tap'),
-        (pcm) => {
-          recorder?.push(pcm)
-          listen.pushAudio(toArrayBuffer(pcm))
-        },
+        (pcm) => listen.pushAudio(toArrayBuffer(pcm)),
         (msg) => listen.announceMessage(`会議音声タップ: ${msg}`)
       )
     }
@@ -312,8 +305,6 @@ app.whenReady().then(() => {
   ipcMain.handle(IPC.R2M.LISTEN_STOP, async () => {
     tap?.stop()
     tap = null
-    void recorder?.stop() // S6-10改: 非同期flush(停止をブロックしない)
-    recorder = null
     speak.stopLive()
     return listen.stop()
   })
@@ -601,7 +592,6 @@ app.on('will-quit', (e) => {
   globalShortcut.unregisterAll()
   stopFn?.()
   tap?.stop()
-  void recorder?.stop()
   getCloudHealth().stop() // S32-2: プローブタイマーを畳む
   // S33-2: 登録簿系(FM/翻訳/TTSレーン・whisperサーバ)を単一マネージャで畳む
   // (旧: stopWhisperServer() と disposeAppleFmClients() の個別呼び出し)

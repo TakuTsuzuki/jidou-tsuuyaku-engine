@@ -2,8 +2,13 @@ import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { MeetingLogWriter, initMeetingFolder } from '../src/main/sessionLog'
-import { parseEventLines, foldSegments } from '@shared/meetingLog'
+import { AudioLogWriter, MeetingLogWriter, initMeetingFolder } from '../src/main/sessionLog'
+import {
+  foldAudioChunks,
+  foldSegments,
+  parseAudioEventLines,
+  parseEventLines
+} from '@shared/meetingLog'
 import type { TranscriptSegment } from '@shared/types'
 
 const seg = (id: string, text: string): TranscriptSegment => ({
@@ -122,5 +127,54 @@ describe('S35-5 MeetingLogWriter(非同期直列キュー+群flush)', () => {
     await w.close()
     const { events } = parseEventLines(readFileSync(file, 'utf8'))
     expect(events.map((e) => e.at)).toEqual([100, 350])
+  })
+})
+
+describe('S35-4 AudioLogWriter: audio.jsonl(音声チャンクのメタイベント)', () => {
+  let base: string
+  let file: string
+  beforeEach(() => {
+    base = mkdtempSync(join(tmpdir(), 'jido-s35a-'))
+    file = join(base, 'audio.jsonl')
+  })
+  afterEach(() => rmSync(base, { recursive: true, force: true }))
+
+  it('chunk-open/close/purgedを追記し、fold結果がチャンク実像と一致する', async () => {
+    const w = new AudioLogWriter(file, 10)
+    w.logChunkOpen({ path: 'audio/remote.wav', channel: 'remote', startMs: 120.6, sampleRate: 16000 })
+    w.logChunkClose('audio/remote.wav', 5000.4)
+    w.logChunkOpen({ path: 'audio/mic.wav', channel: 'mic', startMs: 0, sampleRate: 16000 })
+    w.logPurged('audio/remote.wav')
+    await w.close()
+    const { events, dropped } = parseAudioEventLines(readFileSync(file, 'utf8'))
+    expect(dropped).toBe(0)
+    // seqは会議内で明示的に単調増加(S35-2と同じ義務)
+    expect(events.map((e) => e.seq)).toEqual([1, 2, 3, 4])
+    const chunks = foldAudioChunks(events)
+    const remote = chunks.find((c) => c.path === 'audio/remote.wav')
+    expect(remote).toMatchObject({
+      channel: 'remote',
+      startMs: 121, // msへ丸める(S35-3: 会議相対ms)
+      durationMs: 5000,
+      closed: true,
+      purged: true
+    })
+    const mic = chunks.find((c) => c.path === 'audio/mic.wav')
+    expect(mic).toMatchObject({ closed: false, purged: false, durationMs: null })
+  })
+
+  it('close()は未flush分を書き切ってから解決する(open行のみ=中断検知が成立する)', async () => {
+    const w = new AudioLogWriter(file, 60_000)
+    w.logChunkOpen({ path: 'audio/ai-me-u1.wav', channel: 'ai', startMs: 10, sampleRate: 24000 })
+    await w.close()
+    const { events } = parseAudioEventLines(readFileSync(file, 'utf8'))
+    expect(events).toHaveLength(1)
+    expect(foldAudioChunks(events)[0].closed).toBe(false)
+  })
+
+  it('書き込み失敗でもclose()は解決する(録音メタの失敗で会議を止めない)', async () => {
+    const w = new AudioLogWriter(join(base, 'no-such-dir', 'audio.jsonl'), 10)
+    w.logChunkOpen({ path: 'audio/x.wav', channel: 'ai', startMs: 0, sampleRate: 24000 })
+    await expect(w.close()).resolves.toBeUndefined()
   })
 })
