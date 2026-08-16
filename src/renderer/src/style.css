@@ -188,6 +188,12 @@ body {
   font-size: 12px;
   flex-shrink: 0;
 }
+/* S35 Phase3: 閲覧ヘルス(破損の明示)。バナー内で目立つが叫ばない琥珀色 */
+.viewing-health {
+  color: #f0b429;
+  margin-right: auto;
+  white-space: nowrap;
+}
 .secondary.mini {
   background: var(--bg);
   border: 1px solid var(--border);

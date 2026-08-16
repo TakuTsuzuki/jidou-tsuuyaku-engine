@@ -464,10 +464,11 @@ export class ListenPipeline {
     await mySession?.close()
     const stamp = this.sessionStamp
     this.sessionStamp = null
+    const sessionDir = this.meetingDir // closeMeetingLogでnullになる前に控える(派生描画の書き先)
     // S35: イベントログを書き切ってから停止を完了する(電源断以外で行を失わない)
     await this.closeMeetingLog()
     const segments = [...this.sessionSegments.values()]
-    if (stamp && segments.length > 0) this.saveAutomaticArtifacts(stamp, segments)
+    if (stamp && segments.length > 0) this.saveAutomaticArtifacts(stamp, segments, sessionDir)
     return this.status
   }
 
@@ -1273,7 +1274,11 @@ export class ListenPipeline {
   }
 
   /** S12: transcriptは同期保存、MinutesGeneratorは非同期実行してstopをブロックしない。 */
-  private saveAutomaticArtifacts(stamp: string, segments: TranscriptSegment[]): void {
+  private saveAutomaticArtifacts(
+    stamp: string,
+    segments: TranscriptSegment[],
+    sessionDir: string | null
+  ): void {
     const userData = app.getPath('userData')
     const myLang = this.langs.myLang
     const brief: MeetingBrief = {
@@ -1283,11 +1288,15 @@ export class ListenPipeline {
     try {
       const transcriptDir = join(userData, 'transcripts')
       mkdirSync(transcriptDir, { recursive: true })
-      writeFileSync(join(transcriptDir, `${stamp}.md`), `${renderTranscriptMarkdown(segments)}\n`, 'utf8')
+      const md = `${renderTranscriptMarkdown(segments)}\n`
+      writeFileSync(join(transcriptDir, `${stamp}.md`), md, 'utf8')
+      // S35-1: 派生描画を会議フォルダにも置く(フォルダ単体で完結した閲覧・持ち出し単位)。
+      // 旧transcripts/*.mdは既存の閲覧・エクスポート経路の互換のため併存させる
+      if (sessionDir) writeFileSync(join(sessionDir, 'transcript.md'), md, 'utf8')
     } catch (err) {
       this.sendStatus({ message: `文字起こしの自動保存に失敗: ${(err as Error).message}` })
     }
-    void this.saveAutomaticMinutes(userData, stamp, segments, brief, myLang)
+    void this.saveAutomaticMinutes(userData, stamp, segments, brief, myLang, sessionDir)
   }
 
   private async saveAutomaticMinutes(
@@ -1295,7 +1304,8 @@ export class ListenPipeline {
     stamp: string,
     segments: TranscriptSegment[],
     brief: MeetingBrief,
-    myLang: Lang
+    myLang: Lang,
+    sessionDir: string | null
   ): Promise<void> {
     let minutes: string
     try {
@@ -1310,6 +1320,7 @@ export class ListenPipeline {
       const minutesDir = join(userData, 'minutes')
       mkdirSync(minutesDir, { recursive: true })
       writeFileSync(join(minutesDir, `${stamp}.md`), `${minutes}\n`, 'utf8')
+      if (sessionDir) writeFileSync(join(sessionDir, 'minutes.md'), `${minutes}\n`, 'utf8') // S35-1
     } catch (err) {
       this.sendStatus({ message: `議事録の自動保存に失敗: ${(err as Error).message}` })
     }

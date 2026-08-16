@@ -194,6 +194,73 @@ export function foldAudioChunks(events: AudioEvent[]): AudioChunk[] {
   return [...byPath.values()]
 }
 
+/** S35 Phase3: 閲覧のヘルス(履歴UIが破損を隠さず表示するための観測値) */
+export interface MeetingHealth {
+  /** 捨てた行数(電源断truncate等)。0以外=読めた範囲で表示している印 */
+  dropped: number
+  /** seq逆行(truncate後の追記等)。ログの整合が疑わしい印 */
+  seqRegression: boolean
+  /** meeting.jsonが無い/壊れている(segments.jsonlから復元して閲覧継続=フォールバック) */
+  metaBroken: boolean
+}
+
+/** meeting.jsonの寛容な解釈。形式不明はnull(呼び出し側がフォールバックする) */
+export function parseMeetingMeta(text: string | null): MeetingMeta | null {
+  if (!text) return null
+  let raw: unknown
+  try {
+    raw = JSON.parse(text)
+  } catch {
+    return null
+  }
+  if (typeof raw !== 'object' || raw === null) return null
+  const m = raw as Record<string, unknown>
+  if (
+    typeof m.formatVersion !== 'number' ||
+    typeof m.stamp !== 'string' ||
+    typeof m.t0WallMs !== 'number'
+  ) {
+    return null
+  }
+  return {
+    formatVersion: m.formatVersion,
+    meetingId: typeof m.meetingId === 'string' ? m.meetingId : '',
+    stamp: m.stamp,
+    t0WallMs: m.t0WallMs,
+    myLang: typeof m.myLang === 'string' ? m.myLang : 'ja',
+    meetingLang: typeof m.meetingLang === 'string' ? m.meetingLang : 'auto'
+  }
+}
+
+/**
+ * S35 Phase3: 会議フォルダの閲覧データを畳む(履歴UIの読み口)。
+ * meeting.json破損はmetaBroken=trueで報告しつつ、segments.jsonlだけで閲覧を継続する
+ * (「segments.jsonlは健在なのに会議が開けない」非対称破損を読み側でも作らない)
+ */
+export function foldMeetingSession(
+  segmentsText: string,
+  meetingJsonText: string | null
+): {
+  segments: TranscriptSegment[]
+  meta: Record<string, unknown>
+  meetingMeta: MeetingMeta | null
+  health: MeetingHealth
+} {
+  const parsed = parseEventLines(segmentsText)
+  const folded = foldSegments(parsed.events)
+  const meetingMeta = parseMeetingMeta(meetingJsonText)
+  return {
+    segments: folded.segments,
+    meta: folded.meta,
+    meetingMeta,
+    health: {
+      dropped: parsed.dropped,
+      seqRegression: parsed.seqRegression,
+      metaBroken: meetingMeta === null
+    }
+  }
+}
+
 export function foldSegments(events: SegmentEvent[]): FoldedMeeting {
   const byId = new Map<string, TranscriptSegment>()
   const meta: Record<string, unknown> = {}

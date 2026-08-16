@@ -464,6 +464,25 @@ export function App(): React.JSX.Element {
             {viewing && (
               <div className="viewing-banner">
                 <span>📖 {viewing.title} を閲覧中(読み取り専用)</span>
+                {/* S35 Phase3: 破損ヘルスを隠さない(読めた範囲で表示していることの明示) */}
+                {viewing.health &&
+                  (viewing.health.dropped > 0 ||
+                    viewing.health.seqRegression ||
+                    viewing.health.metaBroken) && (
+                    <span
+                      className="viewing-health"
+                      title="会議ログの一部が壊れています。読めた範囲を表示しています"
+                    >
+                      ⚠{' '}
+                      {[
+                        viewing.health.dropped > 0 ? `${viewing.health.dropped}行破損` : null,
+                        viewing.health.seqRegression ? 'ログ順序の不整合' : null,
+                        viewing.health.metaBroken ? '会議情報(meeting.json)破損' : null
+                      ]
+                        .filter(Boolean)
+                        .join(' / ')}
+                    </span>
+                  )}
                 <button className="secondary mini" onClick={() => setViewing(null)}>
                   ライブへ戻る
                 </button>

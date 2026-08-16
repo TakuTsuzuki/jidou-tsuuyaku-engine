@@ -1,5 +1,6 @@
 import { LANG_LABEL } from './types'
 import type { Lang, ListenLang, TranscriptSegment } from './types'
+import type { MeetingHealth } from './meetingLog'
 
 /**
  * S26: 会議履歴の純ロジック(DESIGN-UI-COCKPIT-V2 §4)。
@@ -110,6 +111,24 @@ export interface HistorySessionData {
   segments: TranscriptSegment[]
   /** minutes/<stamp>.md の生Markdown(無ければnull) */
   minutesMd: string | null
+  /**
+   * S35 Phase3: 閲覧元の形式。v2=会議フォルダ(segments.jsonl畳み込み。言語・id・endMs保持)/
+   * md=旧transcripts/*.mdの逆パース(S26-3。閲覧専用の過去資産)
+   */
+  source?: 'v2' | 'md'
+  /** S35 Phase3: v2閲覧のヘルス(破損を隠さず表示する)。mdはundefined */
+  health?: MeetingHealth
+}
+
+/**
+ * S35 Phase3: 両形式の一覧マージ。同一stampは新形式(v2)が勝つ
+ * (新形式の会議はtranscripts/*.mdにも派生描画が残るため、二重表示させない)
+ */
+export function mergeHistoryEntries(v2: HistoryEntry[], md: HistoryEntry[]): HistoryEntry[] {
+  const seen = new Set(v2.map((e) => e.stamp))
+  return [...v2, ...md.filter((e) => !seen.has(e.stamp))].sort(
+    (a, b) => b.startedAtMs - a.startedAtMs
+  )
 }
 
 /** S12のstamp(meeting-YYYYMMDD-HHmmss)をローカル時刻へ復元。不正はnull */

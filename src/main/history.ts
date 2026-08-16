@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import {
   EMPTY_HISTORY_META,
   historyTitle,
+  mergeHistoryEntries,
   metaAssignSession,
   metaCreateFolder,
   metaDeleteFolder,
@@ -18,6 +19,7 @@ import {
   type HistoryMeta,
   type HistorySessionData
 } from '@shared/history'
+import { foldMeetingSession } from '@shared/meetingLog'
 import { pendingAutoTitleStamps } from '@shared/meetingTitle'
 
 /**
@@ -57,48 +59,98 @@ const list = (dir: string): string[] => {
   }
 }
 
-/** transcripts/*.md を走査して履歴一覧+フォルダを返す(新しい順)。壊れたファイル名はスキップ */
+/**
+ * 履歴一覧+フォルダを返す(新しい順)。壊れたファイル名はスキップ。
+ * S35 Phase3: 新形式(sessions/<stamp>/=segments.jsonlの存在で判定)と
+ * 旧形式(transcripts/*.md=S26-3閲覧専用)の両方を走査し、同一stampは新形式が勝つ
+ */
 export function listHistory(): HistoryListData {
   const userData = app.getPath('userData')
   const meta = loadMeta()
   const minutesSet = new Set(list(join(userData, 'minutes')))
   const recordings = list(join(userData, 'recordings'))
-  const entries = list(join(userData, 'transcripts'))
+  const entryOf = (stamp: string, hasMinutes: boolean, hasRecording: boolean): HistoryEntry[] => {
+    const started = stampToDate(stamp)
+    if (!started) return []
+    const m = meta.sessions[stamp]
+    return [
+      {
+        stamp,
+        title: m?.title || historyTitle('', started),
+        startedAtMs: started.getTime(),
+        hasMinutes,
+        hasRecording,
+        folderId: m?.folderId ?? null
+      } satisfies HistoryEntry
+    ]
+  }
+  const sessionsDir = join(userData, 'sessions')
+  const v2 = list(sessionsDir)
+    .filter((d) => existsSync(join(sessionsDir, d, 'segments.jsonl')))
+    .flatMap((stamp) =>
+      entryOf(
+        stamp,
+        minutesSet.has(`${stamp}.md`) || existsSync(join(sessionsDir, stamp, 'minutes.md')),
+        list(join(sessionsDir, stamp, 'audio')).some((f) => f.endsWith('.wav'))
+      )
+    )
+  const md = list(join(userData, 'transcripts'))
     .filter((f) => f.endsWith('.md'))
     .flatMap((f) => {
       const stamp = f.slice(0, -3)
-      const started = stampToDate(stamp)
-      if (!started) return []
-      const m = meta.sessions[stamp]
-      return [
-        {
-          stamp,
-          title: m?.title || historyTitle('', started),
-          startedAtMs: started.getTime(),
-          hasMinutes: minutesSet.has(`${stamp}.md`),
-          hasRecording: recordings.some((r) => r.startsWith(stamp)),
-          folderId: m?.folderId ?? null
-        } satisfies HistoryEntry
-      ]
+      return entryOf(
+        stamp,
+        minutesSet.has(`${stamp}.md`),
+        recordings.some((r) => r.startsWith(stamp))
+      )
     })
-    .sort((a, b) => b.startedAtMs - a.startedAtMs)
-  return { folders: loadMeta().folders, entries }
+  return { folders: loadMeta().folders, entries: mergeHistoryEntries(v2, md) }
 }
 
-/** 1セッションの閲覧データ(transcript逆パース+議事録md)。存在しなければnull */
+/**
+ * 1セッションの閲覧データ。存在しなければnull。
+ * S35 Phase3: 新形式(segments.jsonl畳み込み=言語・id・endMs保持)を優先し、
+ * meeting.json破損はヘルスで報告しつつ閲覧を継続する。無ければ旧md逆パース(S26-3)
+ */
 export function getHistorySession(stamp: string): HistorySessionData | null {
   const started = stampToDate(stamp)
   if (!started) return null // パストラバーサル防止: stamp形式以外はファイルアクセスさせない
   const userData = app.getPath('userData')
+  const m = loadMeta().sessions[stamp]
+  const title = m?.title || historyTitle('', started)
+  const oldMinutesPath = join(userData, 'minutes', `${stamp}.md`)
+
+  const sessionDir = join(userData, 'sessions', stamp)
+  const segmentsPath = join(sessionDir, 'segments.jsonl')
+  if (existsSync(segmentsPath)) {
+    let metaText: string | null = null
+    try {
+      metaText = readFileSync(join(sessionDir, 'meeting.json'), 'utf8')
+    } catch {
+      // 欠落/読取失敗はfoldMeetingSessionがmetaBrokenとして報告する
+    }
+    const folded = foldMeetingSession(readFileSync(segmentsPath, 'utf8'), metaText)
+    const folderMinutes = join(sessionDir, 'minutes.md')
+    const minutesPath = existsSync(folderMinutes) ? folderMinutes : oldMinutesPath
+    return {
+      stamp,
+      title,
+      // イベント順=確定順のため、表示はstartMs(会議相対ms)で時系列に整列する
+      segments: [...folded.segments].sort((a, b) => a.startMs - b.startMs),
+      minutesMd: existsSync(minutesPath) ? readFileSync(minutesPath, 'utf8') : null,
+      source: 'v2',
+      health: folded.health
+    }
+  }
+
   const transcriptPath = join(userData, 'transcripts', `${stamp}.md`)
   if (!existsSync(transcriptPath)) return null
-  const minutesPath = join(userData, 'minutes', `${stamp}.md`)
-  const m = loadMeta().sessions[stamp]
   return {
     stamp,
-    title: m?.title || historyTitle('', started),
+    title,
     segments: parseTranscriptMarkdown(readFileSync(transcriptPath, 'utf8')),
-    minutesMd: existsSync(minutesPath) ? readFileSync(minutesPath, 'utf8') : null
+    minutesMd: existsSync(oldMinutesPath) ? readFileSync(oldMinutesPath, 'utf8') : null,
+    source: 'md'
   }
 }
 
@@ -171,11 +223,15 @@ export function renameHistoryItem(kind: 'session' | 'folder', id: string, name: 
   saveMeta(kind === 'folder' ? metaRenameFolder(meta, id, name) : metaRenameSession(meta, id, name))
 }
 
-/** 会議の全成果物(transcript/minutes/recordings)をゴミ箱へ移動しメタを掃除する */
+/**
+ * 会議の全成果物をゴミ箱へ移動しメタを掃除する。
+ * S35-1: 新形式は会議フォルダ丸ごと(削除=フォルダ削除)。旧成果物も併せて片付ける
+ */
 async function trashSession(stamp: string): Promise<void> {
   if (!stampToDate(stamp)) return
   const userData = app.getPath('userData')
   const targets = [
+    join(userData, 'sessions', stamp),
     join(userData, 'transcripts', `${stamp}.md`),
     join(userData, 'minutes', `${stamp}.md`),
     ...list(join(userData, 'recordings'))
@@ -239,8 +295,12 @@ export function showHistoryContextMenu(
             {
               label: 'Finderで表示',
               click: () => {
+                // S35 Phase3: 新形式は会議フォルダ(音声・ログ込み)を見せる
+                const sessionDir = join(app.getPath('userData'), 'sessions', target.stamp)
                 shell.showItemInFolder(
-                  join(app.getPath('userData'), 'transcripts', `${target.stamp}.md`)
+                  existsSync(sessionDir)
+                    ? sessionDir
+                    : join(app.getPath('userData'), 'transcripts', `${target.stamp}.md`)
                 )
                 done({ action: 'none' })
               }
