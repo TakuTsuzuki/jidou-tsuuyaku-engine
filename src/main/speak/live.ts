@@ -4,7 +4,12 @@ import { sendToWindow } from '../ipcSend'
 import type { Lang, ProcessingMode, SpeakState } from '@shared/types'
 import type { SpeakPhase } from '@shared/speakMachine'
 import { config } from '../config'
-import { RealtimeTranslateSession } from '../pipeline/translate/realtimeSpeech'
+import {
+  RealtimeTranslateSession,
+  type RealtimeCallbacks,
+  type RealtimeTranslationFactory,
+  type RealtimeTranslationSession
+} from '../pipeline/translate/realtimeSpeech'
 import {
   createSimulInterpreter,
   type LiveEngineKind,
@@ -20,10 +25,11 @@ export interface LiveInterpreterDeps {
   win(): BrowserWindow | null
   phaseNow(): SpeakPhase
   /** Realtimeセッションは逐次レーンと共有の単一スロット(コーディネータ保有) */
-  getRt(): RealtimeTranslateSession | null
-  setRt(rt: RealtimeTranslateSession | null): void
+  getRt(): RealtimeTranslationSession | null
+  setRt(rt: RealtimeTranslationSession | null): void
   /** R12/R13: プロファイル+当会議ローリング文脈(コーディネータで合成) */
   buildContext(): string
+  realtimeFactory?: RealtimeTranslationFactory
   targetLang(): Lang
   /** S9-5: 受信翻訳音声の累計バイト数(コーディネータの公開カウンタ)へ加算 */
   addRtAudioBytes(byteLength: number): void
@@ -249,8 +255,8 @@ export class LiveInterpreter {
     // S8-15: translationsエンドポイントはvoice非対応(実APIプローブで3形状拒否を確認)。
     // realtimeレーンの声の不統一はAPI制約。声の固定はsimulエンジンでのみ可能
     const rtOpts = { context: this.lastContext }
-    let session: RealtimeTranslateSession
-    session = new RealtimeTranslateSession(process.env.OPENAI_API_KEY ?? '', this.deps.targetLang(), {
+    let session: RealtimeTranslationSession
+    const callbacks: RealtimeCallbacks = {
       onEvent: (ev) => {
         if (this.deps.getRt() !== session || this.deps.phaseNow() !== 'live') return
         if (ev.kind === 'error') {
@@ -287,12 +293,15 @@ export class LiveInterpreter {
             break
         }
       }
-    }, rtOpts)
+    }
+    session = this.deps.realtimeFactory
+      ? this.deps.realtimeFactory(this.deps.targetLang(), callbacks, rtOpts)
+      : new RealtimeTranslateSession(process.env.OPENAI_API_KEY ?? '', this.deps.targetLang(), callbacks, rtOpts)
     this.deps.setRt(session)
     this.voiceAgent.start(this.deviceName, session)
   }
 
-  private reconnectAfterError(session: RealtimeTranslateSession, message: string): void {
+  private reconnectAfterError(session: RealtimeTranslationSession, message: string): void {
     if (this.deps.getRt() !== session || this.deps.phaseNow() !== 'live') return
     this.deps.setRt(null)
     this.voiceAgent.stop()

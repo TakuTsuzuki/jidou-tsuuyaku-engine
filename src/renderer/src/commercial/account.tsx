@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { getCommercialErrorCopy } from './errorCopy'
+import { IPC } from '@shared/ipc'
 
 interface Profile {
   accountState: string
@@ -45,7 +46,11 @@ export function CommercialHeaderStatus(): React.JSX.Element | null {
   useEffect(() => {
     void refresh()
     const timer = window.setInterval(() => void refresh(), 30_000)
-    return () => window.clearInterval(timer)
+    const off = api()?.on(IPC.M2R.COMMERCIAL_RELAY_EVENT, () => void refresh())
+    return () => {
+      window.clearInterval(timer)
+      off?.()
+    }
   }, [refresh])
 
   if (!auth) return null
@@ -87,7 +92,10 @@ export function CommercialAccountSettings(): React.JSX.Element {
     setError(failed && !failed.ok ? failed.code : null)
   }, [])
 
-  useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    void load()
+    return api()?.on(IPC.M2R.COMMERCIAL_RELAY_EVENT, () => void load())
+  }, [load])
 
   const login = async () => {
     setWorking(true)

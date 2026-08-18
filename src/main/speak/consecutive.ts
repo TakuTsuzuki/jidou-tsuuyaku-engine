@@ -10,10 +10,14 @@ import { wavDurationMs } from '@shared/wav'
 import { config } from '../config'
 import {
   chooseSpeakLane,
-  RealtimeTranslateSession
+  RealtimeTranslateSession,
+  type RealtimeCallbacks,
+  type RealtimeTranslationFactory,
+  type RealtimeTranslationSession
 } from '../pipeline/translate/realtimeSpeech'
 import { createListenStt } from '../pipeline/stt'
 import type { SttSession } from '../pipeline/stt/SttProvider'
+import type { SttProvider } from '../pipeline/stt/SttProvider'
 import { LlmTranslator } from '../pipeline/translate/openai'
 import { getMtLane } from '../helperProcesses'
 import type { Translator } from '../pipeline/translate/Translator'
@@ -32,8 +36,8 @@ export interface ConsecutiveInterpreterDeps {
   phaseNow(): SpeakPhase
   setState(s: SpeakState): void
   /** Realtimeセッションはliveレーンと共有の単一スロット(コーディネータ保有) */
-  getRt(): RealtimeTranslateSession | null
-  setRt(rt: RealtimeTranslateSession | null): void
+  getRt(): RealtimeTranslationSession | null
+  setRt(rt: RealtimeTranslationSession | null): void
   /** S9-5: 受信翻訳音声の累計バイト数(コーディネータの公開カウンタ) */
   rtAudioBytesNow(): number
   addRtAudioBytes(byteLength: number): void
@@ -50,6 +54,10 @@ export interface ConsecutiveInterpreterDeps {
   endStreamPlayback(abort: boolean): void
   /** R12/R13: プロファイル+当会議ローリング文脈(コーディネータで合成) */
   buildContext(): string
+  prepareMode(): Promise<boolean>
+  relayAvailable(): boolean
+  realtimeFactory?: RealtimeTranslationFactory
+  cloudSttProvider?: SttProvider
   targetLang(): Lang
   /** liveStartGeneration(割込み判定世代。セマンティクスはコーディネータが保持) */
   nextGeneration(): number
@@ -112,21 +120,27 @@ export class ConsecutiveInterpreter {
     const generation = this.deps.nextGeneration()
     this.parts = []
     this.partial = ''
+    await this.deps.prepareMode()
+    if (this.deps.startSuperseded(generation)) return
     const interpreterRouteReady = await this.deps.enterRoute()
     if (this.deps.startSuperseded(generation)) return
     // S8-1: 検証済みOpenAI(S2-6)なら音声→音声のリアルタイム通訳、
     // それ以外(キー無し・無効・クレジット切れ)はローカル段階パイプライン
-    const llm = await getLlm('speak')
+    const useRelay = this.deps.relayAvailable()
+    const llm = useRelay ? null : await getLlm('speak')
     if (this.deps.startSuperseded(generation)) return
-    if (chooseSpeakLane(!!llm && !llm.local) === 'realtime') {
-      this.startRealtimeInterpreting()
+    if (useRelay || chooseSpeakLane(!!llm && !llm.local) === 'realtime') {
+      this.startRealtimeInterpreting(useRelay)
       if (interpreterRouteReady) this.deps.armVirtualMicHealthCheck()
       return
     }
     try {
       // S32-1/CORE-1: 逐次通訳のSTTもエンジン自動選択を通す(クラウド活性ならSpeak専用WS、
       // さもなくばwhisper 8179共用=従来どおり)。縮退通知はSpeakBarのメッセージ経路へ
-      const provider = createListenStt({ notify: (m) => this.deps.onMessage?.(m) })
+      const provider = createListenStt({
+        notify: (m) => this.deps.onMessage?.(m),
+        cloudProvider: this.deps.cloudSttProvider
+      })
       const stt = await provider.start({
         // S4-5: 言語は自動判定にし、自分の言語以外(=混入した相手の声)を検出言語で弾く。
         // myLangを強制すると相手の声が自言語へ幻覚変換されてゲートを通ってしまう
@@ -232,7 +246,7 @@ export class ConsecutiveInterpreter {
    * マイク音声をgpt-realtime-translateへストリームし、翻訳音声を仮想マイクへ順次送出する。
    * 入力言語は自動判定(EpiAgent同様)、出力言語は会議言語
    */
-  private startRealtimeInterpreting(): void {
+  private startRealtimeInterpreting(useRelay: boolean): void {
     this.rtPending = []
     this.rtAudioSentToPlayer = false
     this.rtSource = ''
@@ -244,8 +258,8 @@ export class ConsecutiveInterpreter {
     this.rtAudioBytesAtStart = this.deps.rtAudioBytesNow()
     this.deps.noteRtEvent()
     const rtOpts = { context: this.deps.buildContext() } // S8-15: translationsはvoice非対応(simulのみ固定可)
-    let session: RealtimeTranslateSession
-    session = new RealtimeTranslateSession(process.env.OPENAI_API_KEY ?? '', this.deps.targetLang(), {
+    let session: RealtimeTranslationSession
+    const callbacks: RealtimeCallbacks = {
       onEvent: (ev) => {
         // close後のWSキューから遅延到着したイベントを完全に遮断する。
         if (this.deps.getRt() !== session) return
@@ -282,7 +296,10 @@ export class ConsecutiveInterpreter {
             break
         }
       }
-    }, rtOpts)
+    }
+    session = useRelay && this.deps.realtimeFactory
+      ? this.deps.realtimeFactory(this.deps.targetLang(), callbacks, rtOpts)
+      : new RealtimeTranslateSession(process.env.OPENAI_API_KEY ?? '', this.deps.targetLang(), callbacks, rtOpts)
     this.deps.setRt(session)
     this.deps.setState({ phase: 'recording', partial: '' })
   }
@@ -302,10 +319,12 @@ export class ConsecutiveInterpreter {
 
     const { drainSilenceMs, drainMaxMs } = config.speak.realtime
     const tapAt = Date.now()
-    const silence = new ArrayBuffer(2400) // 50ms分のゼロPCM@24k(サーバVADの発話終端検出用)
+    const relayFlush = rt.flush
+    relayFlush?.call(rt)
+    const silence = new ArrayBuffer(2400) // Direct経路のみ: 50ms分のゼロPCM@24k(VAD終端促進)
     while (Date.now() - tapAt < drainMaxMs) {
       if (this.deps.phaseNow() !== 'speaking' || this.deps.getRt() !== rt) return // barge-inされた
-      rt.sendAudio24(silence)
+      if (!relayFlush) rt.sendAudio24(silence)
       await new Promise((r) => setTimeout(r, 150))
       // 最低1.5sは翻訳開始を待ち、その後イベントが途絶えたら完了とみなす
       if (Date.now() - tapAt >= 1500 && Date.now() - this.deps.lastRtEventAt() >= drainSilenceMs) break

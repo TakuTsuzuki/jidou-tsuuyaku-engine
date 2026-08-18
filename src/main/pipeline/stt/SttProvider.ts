@@ -24,6 +24,8 @@ export interface SttSessionOptions {
 }
 
 export interface SttSession {
+  /** relay等、同じsessionが正規化済み翻訳更新も供給する場合。 */
+  readonly providesTranslations?: boolean
   sendAudio(pcm16: Buffer): void
   /** 現在の発話バッファを即時確定させfinalイベントを発火する(PTT停止時などに使用) */
   flush?(): void

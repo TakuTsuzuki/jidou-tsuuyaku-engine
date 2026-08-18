@@ -87,6 +87,8 @@ export const IPC = {
     SPEAK_STATE: 'speak:state',
     /** パイプライン状態(STTエンジン・翻訳可否など) */
     STATUS: 'app:status',
+    /** S39: relayのquota/purchase/usage表示更新(allowlisted DTOのみ)。 */
+    COMMERCIAL_RELAY_EVENT: 'commercial:relay:event',
     /** S31-4: 履歴の内容が変わった(自動命名・議事録の遅延保存)。rendererは一覧を再取得する */
     HISTORY_CHANGED: 'history:changed',
     // TTS_AUDIO('speak:tts-audio')/SPEAK_AUDIO_CHUNK('speak:audio-chunk')/

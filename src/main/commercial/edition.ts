@@ -5,11 +5,15 @@ export const BUNDLE_MARKER = 'jido-commercial-edition'
 import { ipcMain } from 'electron'
 import { IPC } from '@shared/ipc'
 import { CommercialController } from './auth'
+import type { EditionRuntime } from '../editionBridge'
+import { CommercialRelayCoordinator } from './relay/coordinator'
 
 /** T98: the only edition-neutral bootstrap bridge into Commercial main code. */
-export function createCommercialEdition() {
+export function createCommercialEdition(): EditionRuntime {
   const controller = new CommercialController()
+  const relay = new CommercialRelayCoordinator(controller)
   return {
+    relay,
     install(): void {
       controller.install()
       ipcMain.handle(IPC.R2M.COMMERCIAL_AUTH_GET, () => ({ ok: true as const, value: controller.authState() }))

@@ -120,14 +120,14 @@ ANTIPATTERNS.md の各エントリ。**「前提」欄が空のエントリを�
 
 | レーン | ローカルモード | クラウドモード | 分離 |
 |---|---|---|---|
-| 聞く・相手ch | `whisper-server:8178` | クラウド活性時=OpenAI Realtime STT(**相手ch専用WS**)/ 非活性は`whisper-server:8178`へ縮退(S32-1) | ✅ 専用プロセス/専用WS |
-| 聞く・自分ch | `whisper-server:8179`(auto固定。理由は [AP-06](ANTIPATTERNS.md#ap-06)) | クラウド活性時=OpenAI Realtime STT(**自分ch専用WS**。auto=language省略の多言語自動判定)/ 非活性は同左 | ✅ 専用プロセス/専用WS |
-| 逐次通訳・STT | `whisper-server:8179`(**自分chと同一プロセス**) | クラウド活性時=OpenAI Realtime STT(**Speak専用WS**)/ 非活性はローカル欄と同じ | ⚠️ whisper経路のみ**共用**。下記の前提つき |
-| 字幕翻訳 | `translate-apple` lane=`listen` | OpenAI LLM | ✅ S30-3 / S30-9 |
-| 逐次通訳・翻訳 | `translate-apple` lane=`speak` | OpenAI Rewriter | ✅ S30-9 |
-| 逐次通訳・音声合成 | `tts-apple`(AVSpeech) | OpenAI TTS(キー無し→Apple) | ✅ 別ヘルパー |
+| 聞く・相手ch | `whisper-server:8178` | Personal/BYOK=OpenAI Realtime STT(相手ch専用WS) / Commercial=relay `lane=remote` / 非活性は`whisper-server:8178`へ縮退(S32-1/S39) | ✅ 専用プロセス / cloud provider lane |
+| 聞く・自分ch | `whisper-server:8179`(auto固定。理由は [AP-06](ANTIPATTERNS.md#ap-06)) | Personal/BYOK=OpenAI Realtime STT(自分ch専用WS) / Commercial=relay `lane=my` / 非活性は同左 | ✅ 専用プロセス / cloud provider lane |
+| 逐次通訳・STT | `whisper-server:8179`(**自分chと同一プロセス**) | Personal/BYOK=OpenAI Realtime STT(Speak専用WS) / Commercial=relay mode=`consecutive`, `lane=my` / 非活性はローカル欄と同じ | ⚠️ whisper経路のみ**共用**。下記の前提つき |
+| 字幕翻訳 | `translate-apple` lane=`listen` | Personal/BYOK=OpenAI LLM / Commercial=relay `translation_result`(remote/my) | ✅ S30-3 / S30-9 / S39 |
+| 逐次通訳・翻訳 | `translate-apple` lane=`speak` | Personal/BYOK=OpenAI Rewriter / Commercial=relay mode=`consecutive`, `translation_result(my)` | ✅ S30-9 / S39 |
+| 逐次通訳・音声合成 | `tts-apple`(AVSpeech) | Personal/BYOK=OpenAI TTS(キー無し→Apple) / Commercial=relay `audio_out(my)` | ✅ 別ヘルパー / relay response |
 | 通訳音声の再生(S33-4b) | `audio-play --stream` session=`speak-tts`(逐次TTS) | 同左+session=`speak-stream`(realtime/live音声) | ✅ 別プロセス(main所有。旧rendererのHTMLAudio/AudioWorkletはS33-4bで撤去) |
-| 同時通訳 | `llm-apple` lane=`live`(※localは同時通訳を提供しない) | `gpt-realtime-translate` / SimulEngine | ✅ S30-15 |
+| 同時通訳 | `llm-apple` lane=`live`(※localは同時通訳を提供しない) | Personal/BYOK=`gpt-realtime-translate` / SimulEngine、Commercial=relay mode=`simul`, `audio_out(my)` | ✅ S30-15 / S39 |
 | LiveMinutes / 会議状態抽出 | `llm-apple` lane=`live-minutes`(同じ背景tick・同じLLM) | OpenAI LLM(同左) | ✅ S30-15 / S36-2 |
 | 議事録(確定) | `llm-apple` lane=`minutes` | OpenAI LLM | ✅ S30-15 |
 | プロファイル蒸留 | `llm-apple` lane=`distill` | OpenAI LLM | ✅ S30-15 |
@@ -195,9 +195,11 @@ rendererに音声資産は残っておらず、残るは段階4c(残渣掃除・
 - ローカルの推論は端末リソース(CPU/メモリ/ANE)を共有する。**プロセスを増やすほど端末が重くなる**
   ([AP-02](ANTIPATTERNS.md#ap-02) 議事録が会議中ずっと走って端末が重くなった件)。
   したがってレーン分離は**アイドル時のプロセス停止とセットで設計する**(S30-15はこれを満たす)
-- クラウドモードでは各リクエストが独立したHTTP/WSなので、この原則は主にローカルモードで効く。
-  cloud 側のLLMは単一の OpenAI クライアントのままでよい。ただし**STTのRealtime WSは
-  レーン別(相手ch・自分ch・Speak)に別セッションを張る**(S32-1。1本のWSに多重化しない)
+- Personal/BYOKのcloud側は各リクエストが独立し、STT Realtime WSも相手ch・自分ch・Speakで
+  別セッションを張る(S32-1)。Commercialは課金modeを持つ**1 meeting=1 relay logical session**へ
+  remote/myを多重化する(S39)。この例外を許す前提は、relay契約がprovider operationをlane別に
+  正規化し、engine側が共有queueで推論を直列化しないこと。mode/language変更では同じmeeting_idの
+  新sessionへ交換し、relay断は全cloud laneをローカルへフェイルオープンして会議を止めない。
 
 ---
 

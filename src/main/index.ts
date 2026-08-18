@@ -80,6 +80,8 @@ function applyProcessingMode(mode: ProcessingMode): void {
  * ユーザーが明示的にlocalを選んだ場合はそのまま。
  */
 function effectiveProcessingMode(saved: ProcessingMode): ProcessingMode {
+  const relay = commercialEdition?.relay
+  if (saved === 'cloud' && relay?.configured()) return relay.available() ? 'cloud' : 'local'
   return saved === 'cloud' && !getCloudHealth().isActive() ? 'local' : saved
 }
 
@@ -229,16 +231,30 @@ app.whenReady().then(() => {
 
   const settings = loadSettings()
   applyToEnv(settings) // GUI設定 > .env
+  commercialEdition = createCommercialEdition()
+  commercialEdition.install()
+  const relay = commercialEdition.relay?.configured() ? commercialEdition.relay : null
+  // S39/T99: Commercial relay構成ではprovider keyを端末から使わない。旧Personal設定が
+  // userDataに残っていてもOpenAI直叩きへ戻さず、relay障害時はApple/whisperへ縮退する。
+  if (relay) delete process.env.OPENAI_API_KEY
   // S20-1: JIDO_PROCESSING_MODEは検証用の逃がし弁(E2E localプロファイル等)。保存設定より優先
   const envMode = process.env.JIDO_PROCESSING_MODE
-  setProcessingMode(envMode === 'local' || envMode === 'cloud' ? envMode : settings.processingMode)
+  setProcessingMode(
+    envMode === 'local' || envMode === 'cloud'
+      ? envMode
+      : relay && settings.processingMode === 'cloud'
+        ? 'cloud'
+        : settings.processingMode
+  )
 
   // S6-11: 前回クラッシュでaudio-state.jsonが残っていたら既定入力を実マイクへ復元
   void recoverAudioRouteAtStartup()
 
   listen = new ListenPipeline(
     () => cockpit,
-    () => (speak ? speak.aiOutIntervals() : [])
+    () => (speak ? speak.aiOutIntervals() : []),
+    relay?.sttProvider,
+    relay?.translationProvider
   )
   listen.setBrief(settings.meetingBrief) // R12: 保存済みの会議ブリーフ(議題・用語集)を復元
   speak = new SpeakController(
@@ -249,7 +265,10 @@ app.whenReady().then(() => {
     (phase) => {
       listen.setSpeakPhase(phase)
       mic?.setPhase(phase)
-      if (phase === 'idle') applyPendingProcessingMode()
+      if (phase === 'idle') {
+        applyPendingProcessingMode()
+        void relay?.setMode('listen')
+      }
     },
     // 自分のAI発話も発言ログ・議事録へ記録
     // S4-6: idはSpeak側が採番。送達補正(同一idの再呼び出し)が同じセグメントを上書きする
@@ -262,15 +281,17 @@ app.whenReady().then(() => {
       mic?.setRealMicLabel(label)
     },
     // S17-5: live中のme記録はS-Tが唯一の情報源。partialもListenと同じIPCで更新する
-    (draft) => listen.addSpeakTranscript(draft)
+    (draft) => listen.addSpeakTranscript(draft),
+    undefined,
+    undefined,
+    relay ?? undefined
   )
   // S35-8: aiチャンネル録音の書き込み先はListenが所有する現在の会議フォルダ
   speak.aiAudioTarget = () => listen.aiAudioTarget()
 
   // S32-2: クラウド活性(オンライン+APIキー)の監視。起動時は常にクラウド前提で、
   // 最初のプローブ失敗から「クラウドなし」表示+whisper縮退+実効local化(idle境界)へ倒す
-  const cloudHealth = getCloudHealth()
-  cloudHealth.onChange((active) => {
+  const onCloudAvailability = (active: boolean): void => {
     listen.setCloudActive(active)
     // S20-1: 実効モードの反映はSpeak idle境界のみ。JIDO_PROCESSING_MODE(検証用の
     // 逃がし弁)使用時はクラウド活性でモードを動かさない(E2Eの決定性を守る)
@@ -283,8 +304,30 @@ app.whenReady().then(() => {
     } else {
       pendingProcessingMode = desired
     }
-  })
-  cloudHealth.start()
+  }
+  if (relay) {
+    let relayWasUnavailable = false
+    relay.setHooks({
+      onMessage: (message) => listen.announceMessage(message),
+      onUiEvent: (event) => cockpit?.webContents.send(IPC.M2R.COMMERCIAL_RELAY_EVENT, event),
+      onAvailability: (state) => {
+        relayWasUnavailable ||= !state.available
+        onCloudAvailability(state.available)
+        if (state.available && relayWasUnavailable) {
+          relayWasUnavailable = false
+          void listen.restartSttForProviderChange()
+        }
+      },
+      onCloudLaneStopped: () => {
+        if (speak.phaseNow() === 'live') speak.stopLive()
+        else if (speak.phaseNow() !== 'idle') speak.cancel()
+      }
+    })
+  } else {
+    const cloudHealth = getCloudHealth()
+    cloudHealth.onChange(onCloudAvailability)
+    cloudHealth.start()
+  }
 
   // S9/V1/V2/V5: 実デバイスを切り替えずパイプラインへ直接注入する。
   // startDebugServer内でJIDO_E2E=1を必須にしているため、通常起動ではソケットを作らない。
@@ -299,7 +342,13 @@ app.whenReady().then(() => {
   ipcMain.handle(IPC.R2M.LISTEN_START, async (_e, opts?: ListenOptions) => {
     await ensureMicAccess()
     const stamp = meetingStamp(new Date())
-    if (!listen.getStatus().listening) listen.setSessionStamp(stamp)
+    if (!listen.getStatus().listening) {
+      listen.setSessionStamp(stamp)
+      if (relay && loadSettings().processingMode === 'cloud') {
+        const ready = await relay.startMeeting(stamp, opts ?? listen.getLangs())
+        applyProcessingMode(ready ? 'cloud' : 'local')
+      }
+    }
     // S7-7(v3): マイク取込の開始・既定入力への追従はMicSessionControllerが
     // listening遷移(listen.onListeningChange)を購読して行う
     const status = await listen.start(opts)
@@ -319,9 +368,12 @@ app.whenReady().then(() => {
     tap?.stop()
     tap = null
     speak.stopLive()
-    return listen.stop()
+    const status = await listen.stop()
+    await relay?.stopMeeting()
+    return status
   })
-  ipcMain.handle(IPC.R2M.LISTEN_SET_LANGS, (_e, opts: ListenOptions) => {
+  ipcMain.handle(IPC.R2M.LISTEN_SET_LANGS, async (_e, opts: ListenOptions) => {
+    await relay?.setLanguages(opts)
     const done = listen.setLangsLive(opts) // langsは同期更新される
     speak.onLangsChanged() // S11-3: 稼働中Realtime通訳(live/recording)の出力言語も追従
     return done
@@ -567,8 +619,6 @@ app.whenReady().then(() => {
 
   setupHotkeys(settings)
   createCockpit()
-  commercialEdition = createCommercialEdition()
-  commercialEdition.install()
   if (pendingCommercialDeepLink) {
     void commercialEdition.handleDeepLink(pendingCommercialDeepLink)
     pendingCommercialDeepLink = null
@@ -630,6 +680,8 @@ app.on('will-quit', (e) => {
       // S12-4: Listen中の終了でも発言ログ・議事録を保存する(停止忘れ→⌘Qで会議記録が
       // 丸ごと消える実地リスクの防止。録音wavは連続書き込みだがmd保存はstop()のみだった)
       await listen?.stop().catch(() => {})
+      await commercialEdition?.relay?.stopMeeting().catch(() => {})
+      commercialEdition?.relay?.dispose()
       // S33-4a: マイク取込セッションの区間制御を畳む(feed本体はstopTrackedSessionsが安全網)
       mic?.dispose()
       // S33-2: セッション系ヘルパー(tap/voiceAgent/micFeed/embedClient)の安全網。

@@ -82,6 +82,19 @@ export function resample16to24(input: Int16Array): Int16Array {
   return out
 }
 
+/** Relay ClientAudio用: 24kHz PCM16を時間長を保って16kHzへ変換する。 */
+export function downsample24to16(input: Int16Array): Int16Array {
+  const out = new Int16Array(Math.floor((input.length * 2) / 3))
+  for (let i = 0; i < out.length; i++) {
+    const position = i * 1.5
+    const left = Math.floor(position)
+    const right = Math.min(left + 1, input.length - 1)
+    const fraction = position - left
+    out[i] = Math.round(input[left] + (input[right] - input[left]) * fraction)
+  }
+  return out
+}
+
 /**
  * 入出力の時間長を保つ線形補間リサンプル(Float32)。
  * (旧pcm-stream-player workletの自前実装はS33-4bのネイティブ再生移設で撤去済み。

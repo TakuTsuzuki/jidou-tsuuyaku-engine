@@ -18,7 +18,10 @@ class AutoSelectStt implements SttProvider {
   private readonly openai = new OpenAiRealtimeStt(config.openaiStt)
   private readonly whisper = new LocalWhisperStt(config.localWhisper)
 
-  constructor(private readonly notify?: (message: string) => void) {}
+  constructor(
+    private readonly notify?: (message: string) => void,
+    private readonly cloudProvider?: SttProvider
+  ) {}
 
   /** 直近セッションの実エンジン名(UIのsttEngine表示用。開始前は'auto-stt') */
   get name(): string {
@@ -36,7 +39,8 @@ class AutoSelectStt implements SttProvider {
     }
     if (engine === 'openai') {
       try {
-        const session = await this.openai.start({
+        const provider = this.cloudProvider ?? this.openai
+        const session = await provider.start({
           ...opts,
           // S32-2: セッション途中のWS断も失敗シグナルとして状態機械へ届ける
           // (即時再プローブ→実際にオフラインなら次セッションからwhisperへ縮退)
@@ -45,7 +49,7 @@ class AutoSelectStt implements SttProvider {
             opts.onError(err)
           }
         })
-        this.lastEngine = this.openai.name
+        this.lastEngine = provider.name
         return session
       } catch (err) {
         // S32-1: クラウド経路失敗はwhisper縮退(フェイルオープン。Listen継続が最優先)
@@ -71,11 +75,13 @@ class AutoSelectStt implements SttProvider {
 export function createListenStt(opts?: {
   diarize?: boolean
   notify?: (message: string) => void
+  /** Commercial relay editionだけが注入。Personal/BYOKは従来のOpenAI直結。 */
+  cloudProvider?: SttProvider
 }): SttProvider {
   const provider: SttProvider =
     config.listen.stt.engine === 'localWhisper'
       ? new LocalWhisperStt(config.localWhisper)
-      : new AutoSelectStt(opts?.notify)
+      : new AutoSelectStt(opts?.notify, opts?.cloudProvider)
   if (opts?.diarize && config.diarize.enabled && existsSync(config.diarize.modelPath)) {
     return new DiarizingStt(provider, config.diarize)
   }

@@ -498,6 +498,19 @@ whisper.cppをフォールバック/ローカル用に、Apple SpeechAnalyzerを
 | S38-1 | **CommercialのみのPKCE browser login**: deep link callbackは`COMMERCIAL_AUTH_SCHEME='jidotsuyaku'`と`auth/callback`を単一config定数で構成し、state/verifierをmainだけで生成・照合してSupabase token endpointへ交換する。access/refresh tokenはElectron `safeStorage`で永続化し、renderer IPCには`authenticated` booleanと表示用profile/残量DTOだけを返す。前提(CORE-0b): PersonalのBYOK経路と認証・課金障害をcompile-timeに隔離するため、Commercial本体は`src/main/commercial/`と`src/renderer/src/commercial/`だけに置く | `commercial.test.ts`(PKCE state不一致拒否、公開stateのtoken非存在)+`build:personal` |
 | S38-2 | **残高・同意・購入導線**: Commercial HeaderBarは`GET /api/quota`を30秒周期で表示し、設定内で`/api/me`、`/api/consents/current`/`/api/consents`、`/api/catalog`を表示・操作する。packはcatalog確認後にmain生成`Idempotency-Key`付き`POST /api/purchases/pack`を行い、返却`checkout_url`がHTTPS・userinfoなし・portなし・allowlist host完全一致のときだけ外部browserへ開く。serverの`code`はUX-SPEC §12 v1固定copyへ写像し、生のprovider/DB/Stripe errorを画面へ出さない。カード入力UIは作らない | `commercial.test.ts`(allowlist変異、error copy v1網羅) |
 
+### S39. Commercial relay client (T99)
+
+契約の正はroot [AsyncAPI](../../docs/contracts/asyncapi.yaml) / [OpenAPI](../../docs/contracts/openapi.yaml)。
+engine文書は実装上の差し込み方と縮退だけを所有し、wire schemaを複製しない。
+
+| ID | 仕様 | テスト |
+|---|---|---|
+| S39-1 | **Commercial限定session lifecycle**: relay実装は`src/main/commercial/relay/`に隔離し、Personal/BYOKのprovider直結は不変。Commercial relay構成ではS38のsafeStorage tokenをmain内だけで使い、`POST /api/sessions`(Idempotency-Key)、応答喪失時の`GET /api/sessions/active`、`DELETE`を実装する。1 meeting=1 logical sessionで通常はmode=`listen`。逐次=`consecutive`、同時=`simul`、言語変更はいずれも現sessionを終了し、同じmeeting_idで新sessionを作る。Commercial relay構成では残存BYOK keyもprovider直結へ使わない | `relay.test.ts`(StartSessionRequest zh含む、HTTP Bearer/冪等回復)+`build:personal`/`preflight:dist` |
+| S39-2 | **AsyncAPI v1 WS**: UpgradeだけにBearerを置き、queryは`session_id/meeting_id/session_generation/last_acked_seq`の4項。ClientAudio seqはlogical session内でremote/my共通単調増加、受信最大seqをACKし、replayを通常処理する。同一seq・同一payloadは許容し、改変replayは`seq_integrity`。heartbeatは10秒。stale_tokenはS38 token更新後に即再接続、takeover_limited/1012/異常断は指数backoff、契約上retry不可の4403 reasonは停止する。`session_ended(replaced)`は同じlogical sessionへ再接続し、`heartbeat_lost/idle_timeout/max_duration/error`は新sessionを再作成する | `relay.test.ts`(query、global audio seq、ACK/replay、close/session終端裁定、heartbeat、stale token再接続) |
+| S39-3 | **provider境界と音声**: Relay STTは`SttProvider`、push翻訳は`TranslationProvider`、音声通訳は`RealtimeTranslationSession`の実装として注入する。`stt_result→SttEvent`、`translation_result→TranslationUpdate`、24kHz PCM16 `audio_out(my)`→既存`sendRealtimeAudio`経路へ写像する。入力はcapture正規形PCM16/16kHz/monoを変えず、逐次確定は`ClientFlush{lane:'my'}`。relay結果も既存`gateSttEvent`を通り、capture/AudioJournalは変更しない(CORE-2/4) | `relay.test.ts`(DTO写像、16k audio payload)+`openaiSpeech.test.ts`/`sttFailOpen.test.ts`回帰 |
+| S39-4 | **S32型フェイルオープン**: quota_exhausted、接続不能、stale_tokenではcloud laneだけを停止し、Listen STTはAudioJournalを保持したままwhisperへ、逐次はApple/whisperへ縮退する。同時通訳は停止してidleへ戻す。relay logical sessionの再接続readyでListen STTをrelayへ復帰する。quota_warning/purchase_prompt/quota_exhaustedは既存status通知とCommercial quota表示更新へ流し、usage_evidenceはallowlisted eventとして受理・ACKする | `relay.test.ts`(availability reducer)+`sttFailOpen.test.ts`+PM受入: WS断注入E2E |
+| S39-5 | **重複・欠落の扱い**: replayはat-least-onceとしてutterance_id/segment_idの既存upsertへ渡す。`audio_out`はtransientで再生し直さず、実欠落を表す`translation_gap`だけをユーザー通知する。relay交換中に既存session facadeへ届いたPCMはCommercial coordinatorで保留し、新session ready後に送るため、mode/language切替を理由にcapture層で破棄しない | `relay.test.ts`(同一replay許容/改変拒否)+PM受入: V系+WS断注入 |
+
 ## H. 検証・E2E
 
 ### S9. E2Eセルフチェック境界

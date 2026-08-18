@@ -156,6 +156,16 @@ export class CommercialController {
     return { signedIn: this.tokens.read() !== null, profile: this.profile }
   }
 
+  /** T99: relayのHTTP/WS Upgrade専用。tokenはmain内だけを通りrenderer DTOへ出ない。 */
+  async relayAccessToken(forceRefresh = false): Promise<string | null> {
+    const config = commercialRuntimeConfig()
+    const tokens = this.tokens.read()
+    if (!config || !tokens) return null
+    if (!forceRefresh) return tokens.access_token
+    if (!(await this.refreshTokens(config, tokens))) return null
+    return this.tokens.read()?.access_token ?? null
+  }
+
   async beginLogin(): Promise<CommercialResult> {
     const config = commercialRuntimeConfig()
     if (!config) return { ok: false, code: 'server_unavailable' }

@@ -17,7 +17,10 @@ import { IPC } from '@shared/ipc'
 import { sendToWindow } from './ipcSend'
 import type { Lang, ListenOptions, SpeakState } from '@shared/types'
 import { config } from './config'
-import type { RealtimeTranslateSession } from './pipeline/translate/realtimeSpeech'
+import type {
+  RealtimeTranslationFactory,
+  RealtimeTranslationSession
+} from './pipeline/translate/realtimeSpeech'
 import { getLlm, getProcessingMode } from './pipeline/llm'
 import { isCloudSttActive } from './cloudHealth'
 import type { ContextStore } from './pipeline/context/ContextStore'
@@ -83,7 +86,7 @@ export class SpeakController {
   private holdMode = false
 
   /** S8: Realtimeセッションは逐次レーンとliveレーンで共有の単一スロット */
-  private rt: RealtimeTranslateSession | null = null
+  private rt: RealtimeTranslationSession | null = null
   private rtLastEventAt = 0
   /**
    * startRecording/startLiveのawait中にcancel・stopLive等が割り込んだかを判定する世代カウンタ。
@@ -163,7 +166,15 @@ export class SpeakController {
      */
     route?: AudioRouteManager,
     /** S33-4b: ネイティブ再生の注入口(テスト用)。省略時=audio-playヘルパーで生成 */
-    playback?: SpeakPlayback
+    playback?: SpeakPlayback,
+    /** Commercial relay時だけ注入。Personal/BYOKはundefinedで既存直結を維持する。 */
+    private readonly relay?: {
+      configured(): boolean
+      available(): boolean
+      setMode(mode: 'listen' | 'consecutive' | 'simul'): Promise<boolean>
+      realtimeFactory: RealtimeTranslationFactory
+      sttProvider: import('./pipeline/stt/SttProvider').SttProvider
+    }
   ) {
     this.route = route ?? new AudioRouteManager(acquireDeviceOps('audio-route'))
     this.playback =
@@ -205,6 +216,10 @@ export class SpeakController {
       sendRealtimeAudio: (buf) => this.sendRealtimeAudio(buf),
       sendTtsAudio: (buf, durationMs) => this.sendTtsAudio(buf, durationMs),
       buildContext: () => this.buildInterpreterContext(),
+      prepareMode: () => this.relay?.setMode('consecutive') ?? Promise.resolve(false),
+      relayAvailable: () => this.relay?.available() ?? false,
+      realtimeFactory: this.relay?.realtimeFactory,
+      cloudSttProvider: this.relay?.sttProvider,
       targetLang: () => this.targetLang(),
       nextGeneration: () => ++this.liveStartGeneration,
       startSuperseded: (generation) => this.recordingStartSuperseded(generation),
@@ -233,6 +248,7 @@ export class SpeakController {
         this.rt = rt
       },
       buildContext: () => this.buildInterpreterContext(),
+      realtimeFactory: this.relay?.realtimeFactory,
       targetLang: () => this.targetLang(),
       addRtAudioBytes: (byteLength) => {
         this.rtAudioBytes += byteLength
@@ -437,7 +453,8 @@ export class SpeakController {
     // クラウド専用=S30-6の判定をクラウド活性まで拡張。実効モードの反映はidle境界=S20-1
     // なので、切替前の隙間をここで塞ぐ)。engineOverride(デバッグAPI/E2E=S16-4)は
     // 逃がし弁として素通しする(S16-7のキー無しsimul検証等)
-    if (!engineOverride && !isCloudSttActive()) {
+    const relayReady = this.relay?.configured() ? await this.relay.setMode('simul') : false
+    if (!engineOverride && !relayReady && !isCloudSttActive()) {
       this.onMessage?.(
         '⚠ クラウドなし(オフラインまたはAPIキー未設定)のため同時通訳を開始できません。接続とAPIキーをご確認ください'
       )
@@ -452,17 +469,18 @@ export class SpeakController {
       await this.route.exit()
       if (generation !== this.liveStartGeneration || this.phaseNow() !== 'idle') return
     }
-    const llm = await getLlm('live')
+    const llm = relayReady ? null : await getLlm('live')
     if (generation !== this.liveStartGeneration || this.phaseNow() !== 'idle') return
     // S16: エンジン解決。realtime=検証済みOpenAIキー必須(従来仕様)/simul=LLMがあれば動く
     const engine =
       engineOverride ??
+      (relayReady ? 'realtime' :
       resolveLiveEngine(config.speak.liveEngine, {
         hasOpenAiKey: !!llm && !llm.local,
         hasLlm: !!llm,
         localMode: getProcessingMode() === 'local'
-      })
-    if (engine === 'realtime' && (!llm || llm.local)) {
+      }))
+    if (engine === 'realtime' && !relayReady && (!llm || llm.local)) {
       this.onMessage?.('同時通訳には検証済みのOpenAIキーが必要です(⚙設定)')
       return
     }

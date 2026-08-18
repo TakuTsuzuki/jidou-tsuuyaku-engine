@@ -50,10 +50,10 @@ import {
 import { LogArbiter, type AiOutInterval } from '@shared/logArbiter'
 import { ChannelIngest, type IngestCounters } from './audio/ingest'
 import { createListenStt } from './pipeline/stt'
-import type { SttEvent, SttSession } from './pipeline/stt/SttProvider'
+import type { SttEvent, SttProvider, SttSession } from './pipeline/stt/SttProvider'
 import { LlmTranslator } from './pipeline/translate/openai'
 import { getMtLane } from './helperProcesses'
-import type { Translator } from './pipeline/translate/Translator'
+import type { TranslationProvider, Translator } from './pipeline/translate/Translator'
 import {
   getLlm,
   getProcessingMode,
@@ -83,6 +83,8 @@ interface SegmentTranslationJob {
 export class ListenPipeline {
   private session: SttSession | null = null
   private mySession: SttSession | null = null // 自分の実マイク常時書き起こし(S7-1)
+  private remoteProvidesTranslations = false
+  private myProvidesTranslations = false
   private store = new ContextStore()
   private llm: Llm | null = null
   private providerRefreshGeneration = 0
@@ -126,7 +128,9 @@ export class ListenPipeline {
 
   constructor(
     private win: () => BrowserWindow | null,
-    aiOutIntervals: () => AiOutInterval[] = () => []
+    aiOutIntervals: () => AiOutInterval[] = () => [],
+    private readonly cloudSttProvider?: SttProvider,
+    pushTranslations?: TranslationProvider
   ) {
     this.arbiter = new LogArbiter(config.listen.logArbiter, aiOutIntervals)
     this.status = {
@@ -140,6 +144,8 @@ export class ListenPipeline {
       // 旧virtualMicCandidates(rendererのsink解決用候補伝搬)はS33-4bで撤去:
       // sink解決はmainのSpeakPlaybackへ一元化され、rendererは音声を扱わない
     }
+    pushTranslations?.subscribe('remote', (update) => this.onPushTranslation(update, 'remote'))
+    pushTranslations?.subscribe('my', (update) => this.onPushTranslation(update, 'my'))
     void this.refreshProviders()
   }
 
@@ -468,6 +474,8 @@ export class ListenPipeline {
     const mySession = this.mySession
     this.session = null
     this.mySession = null
+    this.remoteProvidesTranslations = false
+    this.myProvidesTranslations = false
     await session?.close()
     await mySession?.close()
     const stamp = this.sessionStamp
@@ -650,7 +658,11 @@ export class ListenPipeline {
 
   private async startRemoteSession(): Promise<string> {
     // S32-1: クラウドSTT失敗時のwhisper縮退はユーザーへ通知する(黙って品質が変わらない)
-    const provider = createListenStt({ diarize: true, notify: (m) => this.announceMessage(m) })
+    const provider = createListenStt({
+      diarize: true,
+      notify: (m) => this.announceMessage(m),
+      cloudProvider: this.cloudSttProvider
+    })
     const generation = ++this.remoteGeneration
     this.remoteClockAnchorMs = null
     let errored = false
@@ -672,13 +684,17 @@ export class ListenPipeline {
       throw new Error(errored ? 'STTセッションが起動中に終了しました' : 'STT起動が中断されました')
     }
     this.session = session
+    this.remoteProvidesTranslations = session.providesTranslations === true
     return provider.name
   }
 
   private async startMySession(): Promise<void> {
     const generation = ++this.myGeneration
     let errored = false
-    const session = await createListenStt({ notify: (m) => this.announceMessage(m) }).start({
+    const session = await createListenStt({
+      notify: (m) => this.announceMessage(m),
+      cloudProvider: this.cloudSttProvider
+    }).start({
       language: 'auto', // 会議言語で直接話す場合もあるため自動判定(AP-06。クラウドでも維持)
       sampleRate: config.listen.stt.sampleRate,
       channel: 'my', // S1-9
@@ -694,12 +710,14 @@ export class ListenPipeline {
       throw new Error(errored ? '自分音声STTセッションが起動中に終了しました' : 'STT起動が中断されました')
     }
     this.mySession = session
+    this.myProvidesTranslations = session.providesTranslations === true
   }
 
   private onRemoteSessionError(generation: number, err: Error): void {
     if (generation !== this.remoteGeneration) return
     const failed = this.session
     this.session = null
+    this.remoteProvidesTranslations = false
     void failed?.close().catch(() => {})
     this.sendStatus({ sttReady: false, message: `STTエラー: ${err.message}` })
   }
@@ -708,6 +726,7 @@ export class ListenPipeline {
     if (generation !== this.myGeneration) return
     const failed = this.mySession
     this.mySession = null
+    this.myProvidesTranslations = false
     void failed?.close().catch(() => {})
     this.sendStatus({ message: `自分音声STTエラー: ${err.message}` })
   }
@@ -890,8 +909,45 @@ export class ListenPipeline {
     if (track === 'remote') {
       this.rememberRemoteSegment(seg, eventWallMs)
     }
-    this.scheduleTranslation(seg)
+    const pushTranslation = track === 'remote' ? this.remoteProvidesTranslations : this.myProvidesTranslations
+    if (!pushTranslation) this.scheduleTranslation(seg)
     this.scheduleLiveMinutes()
+  }
+
+  /** relay translation_resultを既存TranslationUpdate/ContextStoreへ写像する。 */
+  private onPushTranslation(update: TranslationUpdate, lane: 'remote' | 'my'): void {
+    const segmentId = lane === 'my' ? `my-${update.segmentId}` : update.segmentId
+    const mapped = { ...update, segmentId }
+    this.sendTranslation(mapped)
+    if (!update.done) return
+    const segment = this.latestFinalSegments.get(segmentId)
+    if (!segment) return
+    const translated: TranscriptSegment = {
+      ...segment,
+      translations: { ...segment.translations, [update.lang]: update.text }
+    }
+    this.latestFinalSegments.set(segmentId, translated)
+    this.sessionSegments.set(segmentId, translated)
+    this.store.addSegment(translated)
+    this.meetingLog?.logUpsert(translated)
+  }
+
+  /** relay復帰時にlocal STT facadeを閉じ、次の起動をCommercial providerへ戻す。 */
+  async restartSttForProviderChange(): Promise<void> {
+    if (!this.status.listening) return
+    const remote = this.session
+    const my = this.mySession
+    this.session = null
+    this.mySession = null
+    this.remoteProvidesTranslations = false
+    this.myProvidesTranslations = false
+    this.remoteGeneration++
+    this.myGeneration++
+    await Promise.all([remote?.close().catch(() => {}), my?.close().catch(() => {})])
+    await Promise.all([
+      this.restartRemoteSession('relay接続が回復したためクラウドSTTへ復帰しました'),
+      this.restartMySession()
+    ])
   }
 
   /**

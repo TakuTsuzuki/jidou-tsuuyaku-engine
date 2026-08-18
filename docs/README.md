@@ -47,7 +47,7 @@
 | [TASKS.md](TASKS.md) | 小 | オープンタスクのみ。完了サイクルは要約1行 |
 | [HANDOVER.md](HANDOVER.md) | 中 | 引き継ぎ書。現在地・次の主題・既知問題 |
 | [BILLING.md](BILLING.md) | 小 | server決済文書への転送ポインタ+engineに残る決済責務 |
-| `codex/` 配下 | — | **現役の実装指示書・監査結果**(完了分は `archive/codex/` へ)。現況: [RUNLOG T98 Commercial UI](codex/RUNLOG-T98.md)・[RUNLOG T97 Personalビルド](codex/RUNLOG-T97.md)・[T81 会議状態の構造化推定(S36-2)](codex/T81-meeting-state-extraction.md)・[T80 文脈圧縮(S36-1)](codex/T80-context-compression.md)・[T76監査指示](codex/T76-spec-implementation-audit.md)・[T76監査結果](codex/T76-audit-result.md)・[T79テスト列監査](codex/T79-test-column-audit.md)・[T77 STT品質引き継ぎ](codex/T77-stt-quality-handover.md) |
+| `codex/` 配下 | — | **現役の実装指示書・監査結果**(完了分は `archive/codex/` へ)。現況: [RUNLOG T99 relay client](codex/RUNLOG-T99.md)・[RUNLOG T98 Commercial UI](codex/RUNLOG-T98.md)・[RUNLOG T97 Personalビルド](codex/RUNLOG-T97.md)・[T81 会議状態の構造化推定(S36-2)](codex/T81-meeting-state-extraction.md)・[T80 文脈圧縮(S36-1)](codex/T80-context-compression.md)・[T76監査指示](codex/T76-spec-implementation-audit.md)・[T76監査結果](codex/T76-audit-result.md)・[T79テスト列監査](codex/T79-test-column-audit.md)・[T77 STT品質引き継ぎ](codex/T77-stt-quality-handover.md) |
 
 ## 読む順(実装者向け)
 

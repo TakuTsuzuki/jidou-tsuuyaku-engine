@@ -71,6 +71,7 @@ export class DiarizingStt implements SttProvider {
     void client.start()
 
     return {
+      providesTranslations: innerSession.providesTranslations,
       sendAudio: (pcm16) => {
         if (closing) return
         ring.push(pcm16)

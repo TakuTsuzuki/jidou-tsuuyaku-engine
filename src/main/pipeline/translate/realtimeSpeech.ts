@@ -85,8 +85,24 @@ export interface RealtimeTranslateOptions {
   context?: string
 }
 
+/** Direct OpenAIとCommercial relayが共有する音声通訳session境界。 */
+export interface RealtimeTranslationSession {
+  updateContext(context: string): void
+  setTargetLang(lang: Lang): void
+  sendAudio24(pcm24: ArrayBuffer): void
+  /** relayのPTT確定(ClientFlush)。Direct経路は未実装なのでoptional。 */
+  flush?(): void
+  close(): void
+}
+
+export type RealtimeTranslationFactory = (
+  targetLang: Lang,
+  callbacks: RealtimeCallbacks,
+  options?: RealtimeTranslateOptions
+) => RealtimeTranslationSession
+
 /** 通訳モード1回分のWSセッション。入力言語は自動判定、出力言語のみ指定 */
-export class RealtimeTranslateSession {
+export class RealtimeTranslateSession implements RealtimeTranslationSession {
   private ws: WebSocket
   private open = false
   private queue: string[] = [] // open前に届いたフレームを保持

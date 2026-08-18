@@ -1,4 +1,4 @@
-import type { Lang } from '@shared/types'
+import type { Lang, TranslationUpdate } from '@shared/types'
 
 export interface TranslateRequest {
   text: string
@@ -21,4 +21,16 @@ export interface TranslateRequest {
 export interface Translator {
   readonly name: string
   translateStream(req: TranslateRequest): AsyncIterable<string>
+}
+
+/**
+ * relayのように入力audioと同じlogical sessionから正規化済み更新がpushされる翻訳境界。
+ * request/response型Translatorとは実行形が異なるため、同じinterfaceへ無理に多重化しない。
+ */
+export interface TranslationProvider {
+  readonly name: string
+  subscribe(
+    lane: 'remote' | 'my',
+    onUpdate: (update: TranslationUpdate) => void
+  ): () => void
 }

@@ -85,7 +85,9 @@ const api = {
     if (!valid.includes(channel)) throw new Error(`unknown channel: ${channel}`)
     const wrapped = (_e: Electron.IpcRendererEvent, ...args: unknown[]): void => listener(...args)
     ipcRenderer.on(channel, wrapped)
-    return () => ipcRenderer.removeListener(channel, wrapped)
+    return () => {
+      ipcRenderer.removeListener(channel, wrapped)
+    }
   }
 }
 
