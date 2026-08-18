@@ -481,6 +481,13 @@ whisper.cppをフォールバック/ローカル用に、Apple SpeechAnalyzerを
 | S32-3 | **Apple STT撤去**: `scripts/stt-apple.swift`/`vendor/bin/stt-apple`/`appleSpeech.ts`/`config.appleStt`/`appleSpeech.test.ts`を削除(**translate-apple / tts-apple / llm-appleは残置**=ローカルレーンの正)。縮退の防御は`sttFailOpen.test.ts`がクラウド→whisperの形で継続(同じ性質の防御を残す)。実験スクリプト(apple-stt-smoke/stt-bench-apple)はretiredヘッダー明記で史料残置。全消費者の列挙はコミットe8f091aに記録。復元はgit履歴 | `packaging.test.ts`(stt-apple.swiftを同梱必須から除去+復活禁止コメント)+grep残存ゼロ確認 |
 | S32-4 | **モード意味論とUI文言**: 実効モード=`cloud`設定 かつ クラウド活性(`effectiveProcessingMode`)。オフライン・キー無しの間はcloud設定でも**実効local**へ倒し「クラウドなし」を表示、回復で自動復帰。反映は**Speak idle境界のみ**(S20-1維持)、`JIDO_PROCESSING_MODE`使用時はクラウド活性でモードを動かさない(E2E決定性)。同時通訳はクラウド非活性でも開始不可(S30-6のクラウド専用判定を活性まで拡張。engineOverride=デバッグAPI/E2Eは逃がし弁として素通し)。設定UIは**クラウド(正式版・推奨)/ローカル(ベータ)**の位置づけを明記 | 設定UI/HeaderBar目視+`liveSimulRecovery.test.ts`(override素通し)+`npm test` |
 
+### S37. Edition別配布ビルド(P-09 / T97)
+
+| ID | 仕様 | テスト |
+|---|---|---|
+| S37-1 | **Personal / Commercialはcompile-timeに別バンドル化する**。既定の`npm run build`はPersonal、配布可能な`.app`は`npm run build:personal` / `npm run build:commercial`でそれぞれ`dist/personal` / `dist/commercial`へ生成する。electron-viteの`@edition/main`・`@edition/renderer` aliasは選択editionの入口だけを解決し、Rollup pluginが全chunkのmodule graphを検査する。Personal graphに`src/main/commercial/`または`src/renderer/src/commercial/`が混じればbuildを失敗させる。前提(CORE-0b): Personalはserver不要のBYOK直接続を、Commercialの認証・課金・relay実装の進捗や障害から隔離するため、実行時フラグではなくcompile-time分離にする。T98/T99の商用コードは必ず上記commercialディレクトリ配下へ置く | `packaging.test.ts`(コマンド契約)+`npm run build:personal` / `npm run build:commercial` |
+| S37-2 | **`preflight:dist`はeditionを実成果物で検査する**。main/rendererが出力するedition manifestのeditionとCommercial module listを照合し、Personalでは商用module 0件かつ`jido-commercial-edition`不在、Commercialでは商用moduleありかつPersonal BYOK設定marker不在を要求する。manifestは相対module IDだけを保持し、開発者の絶対パスを配布物へ入れない | `packaging.test.ts`(商用marker変異→Personal preflight失敗)+`npm run preflight:dist -- --edition=personal|commercial` |
+
 ## H. 検証・E2E
 
 ### S9. E2Eセルフチェック境界

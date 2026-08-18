@@ -2,6 +2,7 @@ import { join } from 'node:path'
 import { PCM_SAMPLE_RATE } from '@shared/pcm'
 import { VIRTUAL_MIC_CANDIDATES } from '@shared/virtualMic'
 import { appRoot } from './paths'
+import { BUNDLE_MARKER, EDITION } from '@edition/main'
 
 const projectRoot = appRoot
 const virtualMicOverride = process.env.JIDO_VIRTUAL_MIC?.trim()
@@ -14,6 +15,8 @@ const virtualMicOverride = process.env.JIDO_VIRTUAL_MIC?.trim()
  * ネットワーク往復ゼロ・キー不要・無料で、精度はlarge-v3-turboでクラウド同等(§5a)。
  */
 export const config = {
+  /** P-09: electron-vite alias chooses this at compile time, never at runtime. */
+  edition: { name: EDITION, bundleMarker: BUNDLE_MARKER },
   /** S6: 通訳AI音声注入口。JIDO_VIRTUAL_MICはE2E/実験用の最優先候補。 */
   virtualMic: {
     candidates: virtualMicOverride

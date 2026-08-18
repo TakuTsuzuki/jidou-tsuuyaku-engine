@@ -41,7 +41,9 @@
   },
   "scripts": {
     "dev": "electron-vite dev",
-    "build": "electron-vite build",
+    "build": "JIDO_EDITION=personal electron-vite build",
+    "build:personal": "bash scripts/build-edition.sh personal",
+    "build:commercial": "bash scripts/build-edition.sh commercial",
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit",
     "check:docs": "node ../scripts/check-docs.mjs",

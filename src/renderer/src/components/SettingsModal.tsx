@@ -7,6 +7,7 @@ import type {
 } from '@shared/types'
 import { PTT_KEY_LABEL } from '@shared/types'
 import { formatGlossary, parseGlossary } from '@shared/brief'
+import { EditionCredentialSettings } from '@edition/renderer'
 
 const PTT_KEYS: PttKey[] = ['fn', 'rcmd', 'ropt', 'rctrl', 'none']
 
@@ -113,15 +114,6 @@ export function SettingsModal({
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <h3>設定</h3>
 
-            <h4>アカウント</h4>
-            <label className="settings-row">
-              <span>
-                プラン
-                <small>商用プランは準備中です。現在はAPIキー(下記)でご利用ください</small>
-              </span>
-              <span className="account-placeholder">—</span>
-            </label>
-
         <h4>処理モード</h4>
         <div className="settings-row">
           <span>
@@ -164,23 +156,14 @@ export function SettingsModal({
           </p>
         )}
 
-            <h4 id="settings-apiKey">APIキー</h4>
-            <label className="settings-row">
-              <span>
-                OpenAI
-                <small>リアルタイム通訳と高品質翻訳に使用。未設定なら端末内AIへ自動フォールバック</small>
-              </span>
-              <input
-                type="password"
-                value={openaiKeyDraft}
-                placeholder={s.hasOpenaiKey ? '設定済み(変更する場合のみ入力)' : '未設定'}
-                autoComplete="off"
-                onChange={(e) => {
-                  setOpenaiKeyDraft(e.target.value)
-                  setSaved(false)
-                }}
-              />
-            </label>
+        <EditionCredentialSettings
+          hasOpenaiKey={s.hasOpenaiKey}
+          draft={openaiKeyDraft}
+          onDraftChange={(value) => {
+            setOpenaiKeyDraft(value)
+            setSaved(false)
+          }}
+        />
 
             <h4>会議ブリーフ</h4>
             <label className="settings-row">

@@ -1,5 +1,7 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { tmpdir } from 'node:os'
+import { spawnSync } from 'node:child_process'
 import { describe, expect, it } from 'vitest'
 
 /**
@@ -39,7 +41,68 @@ const BUILD_TIME_ASSETS = ['vendor/', 'data/models']
 const isBuildTimeAsset = (from: string): boolean =>
   BUILD_TIME_ASSETS.some((prefix) => from.startsWith(prefix))
 
+const buildTimeAssetsReady = (): boolean =>
+  extraResources().every((entry) => !isBuildTimeAsset(entry.from) || existsSync(join(root, entry.from)))
+
+function writeEditionManifest(dir: string, edition: 'personal' | 'commercial'): void {
+  const commercialModuleIds = edition === 'commercial' ? ['src/renderer/src/commercial/edition.tsx'] : []
+  for (const role of ['main', 'renderer']) {
+    const target = join(dir, role)
+    writeFileSync(
+      join(target, 'edition-bundle-manifest.json'),
+      JSON.stringify({ edition, role, commercialModuleIds })
+    )
+  }
+}
+
+function runEditionPreflight(dir: string, edition: 'personal' | 'commercial') {
+  return spawnSync('bash', ['scripts/preflight-dist.sh', `--edition=${edition}`, `--bundle-dir=${dir}`], {
+    cwd: root,
+    encoding: 'utf8'
+  })
+}
+
 describe('S30-16 配布設定(extraResources)', () => {
+  it('P-09: Personal / Commercial の配布ビルドをそれぞれ起動でき、既定buildはPersonalである', () => {
+    const scripts = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts as Record<
+      string,
+      string
+    >
+    expect(scripts['build:personal']).toBeTypeOf('string')
+    expect(scripts['build:commercial']).toBeTypeOf('string')
+    expect(scripts.build).toContain('JIDO_EDITION=personal')
+  })
+
+  it.skipIf(!buildTimeAssetsReady())(
+    'P-09: Personal bundle rejects commercial code and preflight validates the selected edition',
+    () => {
+      const dir = mkdtempSync(join(tmpdir(), 'jido-edition-preflight-'))
+      try {
+        for (const role of ['main', 'renderer']) {
+          const target = join(dir, role)
+          // manifestが実ビルドで吐くものと同じ契約を満たす最小bundle fixture。
+          // preflight自体を通し、商用マーカー混入時だけ失敗することを検証する。
+          mkdirSync(target, { recursive: true })
+        }
+        writeEditionManifest(dir, 'personal')
+        writeFileSync(join(dir, 'renderer', 'app.js'), 'jido-personal-byok-settings')
+        expect(runEditionPreflight(dir, 'personal').status).toBe(0)
+
+        writeFileSync(join(dir, 'renderer', 'commercial-leak.js'), 'jido-commercial-edition')
+        const leaked = runEditionPreflight(dir, 'personal')
+        expect(leaked.status).not.toBe(0)
+        expect(leaked.stdout + leaked.stderr).toContain('commercial code')
+
+        rmSync(join(dir, 'renderer', 'commercial-leak.js'))
+        writeEditionManifest(dir, 'commercial')
+        writeFileSync(join(dir, 'renderer', 'app.js'), 'jido-commercial-edition')
+        expect(runEditionPreflight(dir, 'commercial').status).toBe(0)
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    }
+  )
+
   it('ビルド時生成でないfromは実在する(タイポ・移動漏れの検出)', () => {
     const missing = extraResources()
       .map((entry) => entry.from)

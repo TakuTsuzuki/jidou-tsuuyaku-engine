@@ -10,6 +10,25 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# P-09: the resource check below is edition-agnostic; the compiled bundle check
+# is not. The default deliberately matches `npm run build` = Personal.
+edition='personal'
+bundle_dir='out'
+for arg in "$@"; do
+  case "$arg" in
+    --edition=*) edition="${arg#--edition=}" ;;
+    --bundle-dir=*) bundle_dir="${arg#--bundle-dir=}" ;;
+    *)
+      echo "usage: npm run preflight:dist -- [--edition=personal|commercial] [--bundle-dir=out]" >&2
+      exit 64
+      ;;
+  esac
+done
+if [[ "$edition" != 'personal' && "$edition" != 'commercial' ]]; then
+  echo "NG: unknown edition: $edition (expected personal or commercial)" >&2
+  exit 64
+fi
+
 # 出力するサイズは「実際に同梱される量」であること。ディレクトリ全体のサイズを出すと
 # filter で絞ってあっても巨大な数字が見え、「絞り込みが効いていない」と誤読される
 # (S30-16 の 343MB→120KB を直した当人が誤読しかけた)。
@@ -69,5 +88,55 @@ MSG
   exit 1
 fi
 
+edition_failed=0
+for role in main renderer; do
+  manifest="$bundle_dir/$role/edition-bundle-manifest.json"
+  if [ ! -f "$manifest" ]; then
+    printf '  NG   %s (edition bundle manifestがありません。先にedition buildを実行してください)\n' "$manifest"
+    edition_failed=1
+    continue
+  fi
+  if ! node - "$manifest" "$edition" <<'NODE'
+const fs = require('node:fs')
+const [manifestPath, edition] = process.argv.slice(2)
+try {
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
+  const commercial = manifest.commercialModuleIds
+  if (manifest.edition !== edition || !Array.isArray(commercial)) process.exit(1)
+  if (edition === 'personal' && commercial.length !== 0) process.exit(1)
+  if (edition === 'commercial' && commercial.length === 0) process.exit(1)
+} catch {
+  process.exit(1)
+}
+NODE
+  then
+    printf '  NG   %s (edition=%s のbundle契約に一致しません)\n' "$manifest" "$edition"
+    edition_failed=1
+  else
+    printf '  OK   %-32s %s\n' "$role bundle manifest" "$edition"
+  fi
+done
+
+if [ "$edition" = 'personal' ]; then
+  forbidden_marker='jido-commercial-edition'
+  forbidden_label='commercial code'
+else
+  forbidden_marker='jido-personal-byok-settings'
+  forbidden_label='Personal BYOK settings'
+fi
+if [ -d "$bundle_dir" ]; then
+  matches=$(grep -RIl --exclude='edition-bundle-manifest.json' -- "$forbidden_marker" "$bundle_dir" 2>/dev/null || true)
+  if [ -n "$matches" ]; then
+    printf '  NG   %s bundle contains forbidden %s:\n%s\n' "$edition" "$forbidden_label" "$matches"
+    edition_failed=1
+  else
+    printf '  OK   %s bundle contains no forbidden %s\n' "$edition" "$forbidden_label"
+  fi
+fi
+
+if [ "$edition_failed" -ne 0 ]; then
+  exit 1
+fi
+
 echo
-echo "OK: extraResources の実体はすべて存在します"
+echo "OK: extraResources の実体と $edition edition bundle は検査済みです"

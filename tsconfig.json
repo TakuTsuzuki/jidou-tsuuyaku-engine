@@ -12,7 +12,9 @@
     "resolveJsonModule": true,
     "types": ["node"],
     "paths": {
-      "@shared/*": ["./src/shared/*"]
+      "@shared/*": ["./src/shared/*"],
+      "@edition/main": ["./src/main/personal/edition.ts"],
+      "@edition/renderer": ["./src/renderer/src/personal/edition.tsx"]
     }
   },
   "include": ["src", "electron.vite.config.ts"]
