@@ -137,6 +137,7 @@ Apple最下位+幻覚傾向(AP-20)というユーザー決定。S27-1〜S27-6 �
 | ID | 仕様 | テスト |
 |---|---|---|
 | S36-1 | **リアルタイムレーンへ注入する会議文脈は推定トークン上限を持つ**。`ContextStore.promptContext(maxTokens=config.context.promptMaxTokens)`は「ブリーフ→用語集→ここまでの要約→直近の確定発言」の優先順で組み立て、全体が上限へ収まることを`estimateTokens`で保証する。`verbatimRecentSegments`(既定12)より古い確定発言は**破棄せず**`buildContextDigest`(`src/shared/contextDigest.ts`: 書記素クラスタ単位の切り詰め・文境界優先・連続重複の畳み込み・言語非依存=CORE-5)で`# ここまでの要約`へ畳む。旧実装は上限なしで直近30セグメントを生のまま積み、`rollingSummary`の生成実装が存在しなかった(`TODO(M3)`)。**CORE-2**: `segments`配列からセグメントは削除しない(`finalSegments()`は履歴・エクスポート・debugServerの正で全件返す)。圧縮は「プロンプトへ何を入れるか」だけの話。**AP-23**: 文脈組み立ての入口は`listen.ts`(字幕翻訳)・`consecutive.ts`(逐次通訳)・`LiveMinutesGenerator`(議事録)の3箇所あり、全てが上限付きAPIを通る | `contextDigest.test.ts`(純ロジック9件)+`contextStore.test.ts`(上限・単調増加しないこと・要約への畳み込み・S13-1初期化・finalSegments全件) |
+| S36-2 | **会議状態の構造化推定**: 文字起こしレーンが、会議の**分野・登場人物(名前/所属/役割)・重要用語・ここまでの流れ**を`MeetingState`として推定し、`ContextStore.setMeetingState`経由で`# 会議の状態`セクション(上限`config.context.stateMaxTokens`)として全レーンの文脈注入へ反映する(ユーザー決定 2026-08-18: 会議品質の担保に重要なものは構造化して持たせる)。抽出は`MeetingStateExtractor`が**LiveMinutesと同じtick・同じLLMインスタンス**(=文字起こしパートの背景レーン)で実行し、previous_state方式で更新する。**翻訳・通訳レーンは抽出を一切待たない**(CORE-1: 翻訳側は同期で現在値を読むだけ)。LLM出力はスキーマを守らない前提で`normalizeMeetingState`が正規化し(S30-12)、失敗・不正JSONは既存状態を維持するフェイルオープン。スレッド初期化(S13-1)で状態も破棄。デバッグAPI`GET /context`(S9系・JIDO_E2E限定)で注入文脈の実物とトークン数を観測できる。全体上限1200は不変(定数で後日調整) | `meetingState.test.ts`(正規化・レンダリング上限・注入・フェイルオープン)+`debugServer.test.ts` |
 
 ## C. 通訳(逐次・同時)
 

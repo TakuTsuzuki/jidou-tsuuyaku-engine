@@ -62,6 +62,7 @@ import {
 } from './pipeline/llm'
 import type { Llm } from './pipeline/llm'
 import { ContextStore } from './pipeline/context/ContextStore'
+import { MeetingStateExtractor } from './pipeline/context/MeetingStateExtractor'
 import { distillProfile } from './pipeline/profile/distill'
 import { profilePromptSection } from './pipeline/profile/inject'
 import { loadProfile, saveProfile } from './pipeline/profile/store'
@@ -87,6 +88,7 @@ export class ListenPipeline {
   private providerRefreshGeneration = 0
   private translator: Translator | null = null
   private liveMinutes: LiveMinutesGenerator | null = null
+  private meetingStateExtractor: MeetingStateExtractor | null = null
   private liveTimer: ReturnType<typeof setTimeout> | null = null
   private liveBusy = false
   /** S30-13: Listen開始時刻(議事録の生成猶予の起点)。未開始はnull */
@@ -165,6 +167,9 @@ export class ListenPipeline {
     const minutesLlm = await getLlm('live-minutes', true)
     if (generation !== this.providerRefreshGeneration) return
     this.liveMinutes = minutesLlm ? new LiveMinutesGenerator(minutesLlm, this.store) : null
+    this.meetingStateExtractor = minutesLlm
+      ? new MeetingStateExtractor(minutesLlm, this.store)
+      : null
     // 初期化完了前に到着し翻訳を保留したセグメントを再スケジュール
     // (起動直後の最初の発言が無言で未翻訳のまま残る実バグの対策)
     if (this.translator && this.pendingTranslate.size > 0) {
@@ -359,6 +364,7 @@ export class ListenPipeline {
 
     // previousを持つ生成器を作り直し、LiveMinutesの内部状態も破棄する。
     this.liveMinutes = this.llm ? new LiveMinutesGenerator(this.llm, this.store) : null
+    this.meetingStateExtractor = this.llm ? new MeetingStateExtractor(this.llm, this.store) : null
     this.setSessionStamp(stamp)
     // S35: スレッド初期化=新しい会議。前の会議のログを閉じ、新フォルダを開く。
     // startedWallMs(表示時刻の起点=S19-3)は触らない: セグメントのstartMsは
@@ -949,6 +955,7 @@ export class ListenPipeline {
     if (this.liveTimer) clearTimeout(this.liveTimer)
     const threadGeneration = this.threadGeneration
     const generator = this.liveMinutes
+    const stateExtractor = this.meetingStateExtractor
     this.liveTimer = setTimeout(
       async () => {
         if (threadGeneration !== this.threadGeneration) return
@@ -959,6 +966,7 @@ export class ListenPipeline {
           const live = await generator.update(this.langs.myLang)
           if (threadGeneration !== this.threadGeneration) return
           sendToWindow(this.win(), IPC.M2R.LIVE_MINUTES, live)
+          await stateExtractor?.update(this.langs.myLang)
         } catch {
           // 一時的な生成エラーは次の更新に任せる
         } finally {

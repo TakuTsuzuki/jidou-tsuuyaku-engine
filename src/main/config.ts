@@ -197,7 +197,11 @@ export const config = {
     /** ダイジェスト(# ここまでの要約)へ配分する上限 */
     digestMaxTokens: 400,
     /** ダイジェスト1行あたりの上限 */
-    digestPerLineMaxTokens: 40
+    digestPerLineMaxTokens: 40,
+    /** S36-2: 会議状態セクションの上限 */
+    stateMaxTokens: 250,
+    /** S36-2: 抽出LLMへ渡す直近発言の上限(入力側) */
+    extractInputMaxTokens: 1000
   },
   /** S1-12: キャプチャ〜STT間のロスレスリング(50msフレーム換算で容量を決める) */
   journal: {

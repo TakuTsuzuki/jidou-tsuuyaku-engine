@@ -128,7 +128,7 @@ ANTIPATTERNS.md の各エントリ。**「前提」欄が空のエントリを�
 | 逐次通訳・音声合成 | `tts-apple`(AVSpeech) | OpenAI TTS(キー無し→Apple) | ✅ 別ヘルパー |
 | 通訳音声の再生(S33-4b) | `audio-play --stream` session=`speak-tts`(逐次TTS) | 同左+session=`speak-stream`(realtime/live音声) | ✅ 別プロセス(main所有。旧rendererのHTMLAudio/AudioWorkletはS33-4bで撤去) |
 | 同時通訳 | `llm-apple` lane=`live`(※localは同時通訳を提供しない) | `gpt-realtime-translate` / SimulEngine | ✅ S30-15 |
-| LiveMinutes | `llm-apple` lane=`live-minutes` | OpenAI LLM | ✅ S30-15 |
+| LiveMinutes / 会議状態抽出 | `llm-apple` lane=`live-minutes`(同じ背景tick・同じLLM) | OpenAI LLM(同左) | ✅ S30-15 / S36-2 |
 | 議事録(確定) | `llm-apple` lane=`minutes` | OpenAI LLM | ✅ S30-15 |
 | プロファイル蒸留 | `llm-apple` lane=`distill` | OpenAI LLM | ✅ S30-15 |
 

@@ -7,11 +7,17 @@ import type {
   SpeakState,
   TranscriptSegment
 } from '@shared/types'
+import type { MeetingState } from './pipeline/context/meetingState'
+import { estimateTokens } from './pipeline/profile/tokens'
 
 export interface DebugListen {
   getStatus(): AppStatus
   getLangs(): ListenOptions
-  getStore(): { finalSegments(): TranscriptSegment[] }
+  getStore(): {
+    finalSegments(): TranscriptSegment[]
+    promptContext(): string
+    getMeetingState(): MeetingState | null
+  }
   start(opts?: ListenOptions): Promise<AppStatus>
   stop(): Promise<AppStatus>
   pushAudio(frame: ArrayBuffer): void
@@ -141,6 +147,19 @@ export async function dispatchDebugRequest(
         flow: speak.flowCounters(),
         listenFlow: listen.listenFlow(),
         segments: listen.getStore().finalSegments()
+      }
+    }
+  }
+
+  if (method === 'GET' && url.pathname === '/context') {
+    const store = listen.getStore()
+    const context = store.promptContext()
+    return {
+      status: 200,
+      body: {
+        estTokens: estimateTokens(context),
+        context,
+        meetingState: store.getMeetingState()
       }
     }
   }

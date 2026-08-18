@@ -2,6 +2,10 @@ import type { MeetingBrief, TranscriptSegment } from '@shared/types'
 import { buildContextDigest } from '@shared/contextDigest'
 import { config } from '../../config'
 import { estimateTokens } from '../profile/tokens'
+import {
+  renderMeetingState,
+  type MeetingState
+} from './meetingState'
 
 interface ContextSection {
   title: string
@@ -31,6 +35,7 @@ export class ContextStore {
   private segments: TranscriptSegment[] = []
   private rollingSummary = ''
   private stylePairs: StylePair[] = []
+  private meetingState: MeetingState | null = null
   brief: MeetingBrief = { agenda: '', participants: '', myRole: '', glossary: [] }
 
   addSegment(seg: TranscriptSegment): void {
@@ -49,6 +54,27 @@ export class ContextStore {
     // TODO(M4): data/style-profile.json へ永続化
   }
 
+  setMeetingState(state: MeetingState | null): void {
+    this.meetingState = state
+      ? {
+          ...state,
+          people: state.people.map((person) => ({ ...person })),
+          terms: [...state.terms]
+        }
+      : null
+  }
+
+  /** デバッグ観測・抽出器のprevious_state用の読み取りスナップショット。 */
+  getMeetingState(): MeetingState | null {
+    return this.meetingState
+      ? {
+          ...this.meetingState,
+          people: this.meetingState.people.map((person) => ({ ...person })),
+          terms: [...this.meetingState.terms]
+        }
+      : null
+  }
+
   /**
    * R20: 現在のスレッドに属する文脈をすべて破棄する。
    * briefは会議レベルの設定(設定UIで入力・settings.jsonへ永続化)のためスレッド初期化では保持する
@@ -57,6 +83,7 @@ export class ContextStore {
     this.segments = []
     this.rollingSummary = ''
     this.stylePairs = []
+    this.meetingState = null
   }
 
   /**
@@ -105,6 +132,13 @@ export class ContextStore {
     addIfFits('# 議題', this.brief.agenda)
     for (const entry of this.brief.glossary) {
       addIfFits('# 用語集(訳語はこれに従う)', `${entry.term} = ${entry.translation}`)
+    }
+    if (this.meetingState) {
+      const renderedState = renderMeetingState(
+        this.meetingState,
+        config.context.stateMaxTokens
+      )
+      for (const line of renderedState.split('\n')) addIfFits('# 会議の状態', line)
     }
     for (const line of summaryLines) addIfFits('# ここまでの要約', line)
 

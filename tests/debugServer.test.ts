@@ -6,6 +6,7 @@ import {
   dispatchDebugRequest,
   startDebugServer
 } from '../src/main/debugServer'
+import { ContextStore } from '../src/main/pipeline/context/ContextStore'
 
 const initialStatus: AppStatus = {
   listening: false,
@@ -18,7 +19,7 @@ function fixtures(): {
   listen: {
     getStatus: () => AppStatus
     getLangs: () => ListenOptions
-    getStore: () => { finalSegments: () => TranscriptSegment[] }
+    getStore: () => ContextStore
     start: ReturnType<typeof vi.fn>
     stop: ReturnType<typeof vi.fn>
     pushAudio: ReturnType<typeof vi.fn>
@@ -61,7 +62,11 @@ function fixtures(): {
     listen: {
       getStatus: () => initialStatus,
       getLangs: () => ({ meetingLang: 'auto', myLang: 'ja' }),
-      getStore: () => ({ finalSegments: () => [segment] }),
+      getStore: () => {
+        const store = new ContextStore()
+        store.addSegment(segment)
+        return store
+      },
       start: vi.fn(async () => ({ ...initialStatus, listening: true })),
       stop: vi.fn(async () => initialStatus),
       pushAudio: vi.fn(),
@@ -176,6 +181,25 @@ describe('S9 E2Eセルフチェック境界', () => {
     expect(speak.stopLive).toHaveBeenCalledOnce()
 
     await expect(call('yes')).rejects.toThrow('on must be boolean')
+  })
+
+  it('S36-2: 注入文脈の実物と推定トークン数を参照できる', async () => {
+    const { listen, speak } = fixtures()
+    const result = await dispatchDebugRequest(
+      'GET',
+      new URL('http://127.0.0.1/context'),
+      Buffer.alloc(0),
+      listen,
+      speak,
+      0
+    )
+
+    expect(result.status).toBe(200)
+    expect(result.body).toEqual({
+      estTokens: expect.any(Number),
+      context: expect.any(String),
+      meetingState: null
+    })
   })
 
   it('S9-3: PCMを1600バイトずつ注入しfinalize時は1秒の無音を追加する', async () => {
