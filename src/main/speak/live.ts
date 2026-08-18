@@ -6,7 +6,7 @@ import type { SpeakPhase } from '@shared/speakMachine'
 import { config } from '../config'
 import { RealtimeTranslateSession } from '../pipeline/translate/realtimeSpeech'
 import {
-  createLiveInterpreter,
+  createSimulInterpreter,
   type LiveEngineKind,
   type LiveInterpreterSession
 } from '../pipeline/simul'
@@ -154,8 +154,7 @@ export class LiveInterpreter {
   private createSimulSession(): void {
     this.lastContext = this.deps.buildContext()
     let session: LiveInterpreterSession
-    session = createLiveInterpreter(
-      'simul',
+    session = createSimulInterpreter(
       { llm: this.llm, processingMode: this.processingMode },
       // S8-15改: 声の設定項目は廃止(realtimeはAPI制約で声固定不可、simulはconfig既定voice)
       { targetLang: this.deps.targetLang(), context: this.lastContext },

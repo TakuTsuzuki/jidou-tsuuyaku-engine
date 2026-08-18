@@ -8,7 +8,6 @@ import { CartesiaStreamTts } from '../tts/cartesia'
 import { OpenAiStreamTts } from '../tts/openaiStream'
 import { createLocalTts } from '../tts'
 import { SayStreamTts } from '../tts/sayStream'
-import { RealtimeLaneAdapter } from './RealtimeLaneAdapter'
 import { SimulSession } from './SimulSession'
 import type { TranslateFn } from './IncrementalTranslator'
 import type {
@@ -75,10 +74,8 @@ export function llmTranslateFn(llm: Llm): TranslateFn {
   }
 }
 
-export interface LiveInterpreterDeps {
-  /** realtimeレーン用(kind='realtime'で必須) */
-  openAiApiKey?: string
-  /** simulレーンの翻訳LLM(kind='simul'で必須) */
+export interface SimulInterpreterDeps {
+  /** simulレーンの翻訳LLM(必須) */
   llm?: Llm | null
   /** テスト差替用。省略時はLocalWhisperStt(config.localWhisper+config.speak.simul.stt) */
   stt?: SttProvider
@@ -89,26 +86,16 @@ export interface LiveInterpreterDeps {
 }
 
 /**
- * S16: liveエンジンのファクトリ(speak.tsの唯一の入口)。
- *
- * 使用例(統合側):
- *   const kind = resolveLiveEngine(config.speak.liveEngine,
- *     { hasOpenAiKey, hasLlm: !!llm, localMode })
- *   const session = createLiveInterpreter(kind, { openAiApiKey, llm },
- *     { targetLang, context }, { onEvent: (ev) => ... })
+ * S16: simulエンジンのファクトリ(speak/live.tsのsimulレーン入口)。
+ * realtimeエンジンはspeak/live.tsがRealtimeTranslateSessionを直接生成する
+ * (rtスロット共有+24kHz直送のため。境界に包む旧RealtimeLaneAdapterは導入日から
+ * 未配線のまま死蔵となり2026-08-18撤去 → ANTIPATTERNS AP-24)。
  */
-export function createLiveInterpreter(
-  kind: LiveEngineKind,
-  deps: LiveInterpreterDeps,
+export function createSimulInterpreter(
+  deps: SimulInterpreterDeps,
   opts: LiveInterpreterOptions,
   cb: LiveInterpreterCallbacks
 ): LiveInterpreterSession {
-  if (kind === 'realtime') {
-    const apiKey = deps.openAiApiKey ?? process.env.OPENAI_API_KEY
-    if (!apiKey) throw new Error('realtimeエンジンにはOpenAIキーが必要です')
-    return new RealtimeLaneAdapter(apiKey, opts, cb)
-  }
-
   if (!deps.llm) throw new Error('simulエンジンには翻訳LLMが必要です(OpenAIまたはApple Intelligence)')
   const simul = config.speak.simul
   const tts = deps.tts ?? createStreamingTts(config.speak.simul.tts.provider, deps.processingMode)

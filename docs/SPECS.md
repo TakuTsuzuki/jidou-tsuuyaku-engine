@@ -204,7 +204,10 @@ v3: 通常時の生声は**会議アプリが実マイクを直接使う**(ア�
 | S15-2(改) | (R22-3)**文/フレーズ単位の再生位置ハイライト**: mainは逐次通訳の出力transcriptを`takeCompleteSentences`(CJK句点は即区切り・ラテンピリオドは直後空白のみ=R23言語非依存)で文に切り、文末時点の受信音声バイト数(**ストリーム相対**)をマーカー(`SPEAK_AUDIO_MARKER`)として送る。rendererは`SPEAK_PLAYBACK_POSITION`のplayedBytesと各マーカーの`endByteOffset`の比較で「いま再生中の文」を解決し(改: S33-4bで旧workletポーリングを再生位置イベント受信へ置換)、SpeakBarで済(淡)/再生中(強調)/未再生を色分けする。精度±1秒程度(transcriptと音声のdeltaは厳密同期ではない)。マーカーはidle/recordingへの遷移で破棄 | `playbackPosition.test.ts`+実機 |
 
 ### S16. liveエンジン境界とSimulEngine
-liveの通訳エンジンは `LiveInterpreterSession` interface(pipeline/simul/types.ts)越しに差し替える。
+liveの通訳エンジンは2系: **realtime**=`RealtimeTranslateSession`をspeak/live.tsが直接生成
+(rtスロット共有+24kHz直送)/ **simul**=`LiveInterpreterSession` interface(pipeline/simul/types.ts)
+越しのSimulSession(入口=`createSimulInterpreter`。realtime側を境界へ包む旧RealtimeLaneAdapterは
+未配線のまま死蔵だったため2026-08-18撤去=[AP-24](ANTIPATTERNS.md#ap-24))。
 既定は `config.speak.liveEngine='auto'` = **OpenAIキーありならrealtime、なければsimul**
 (ベンチ実測 2026-08-07: simul合計≈4.2s(whisper 351ms+LLM first token 1.4s+OpenAI TTS TTFA 1.9s)
 vs realtime≈2-4s。CARTESIA_API_KEY設定時はsimulのTTS段が~0.2sになり競合する)。

@@ -368,9 +368,11 @@ W1〜W4は実装完了。**詳細設計は [archive/DESIGN-AUDIO-ENGINE-V4.md](a
   既定入力の仮想マイク固着レースを構造的に排除。起動時クラッシュ復帰(S6-11)
 - **再生位置が第一級**(S15): workletがplayedSamples/activityを報告し、
   文ハイライト(R22-3)とサイドチェーンダッキング(R22-2)を実再生ベースで駆動
-- **liveエンジンはinterface越し**(S16): gpt-realtime-translate(既定)と自前SimulEngine
-  (逐語コミット型: commitPolicy+guardAppendでINV-1/2を機械保証、用語集・文脈注入可)を
-  `LiveInterpreterSession` 境界で差し替え可能。既定はベンチ計測で決定・縮退は片道realtime
+- **liveエンジンは2系**(S16): gpt-realtime-translate(既定。`RealtimeTranslateSession`を
+  live.tsが直接生成=rtスロット共有+24kHz直送)と自前SimulEngine(逐語コミット型:
+  commitPolicy+guardAppendでINV-1/2を機械保証、用語集・文脈注入可。`LiveInterpreterSession`
+  境界越し)。既定はベンチ計測で決定・縮退は片道realtime(未配線だった境界アダプタは
+  2026-08-18撤去=AP-24)
 
 ## 12c. 仮想マイクドライバ戦略(2026-08-10 決定)
 

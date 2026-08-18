@@ -1,4 +1,3 @@
-import { vi } from 'vitest'
 import type { Lang } from '@shared/types'
 
 /**
@@ -15,7 +14,6 @@ export type SimulTestEvent =
   | { kind: 'error'; message: string; fatal: boolean }
 
 export const simulSessions: MockSimulSession[] = []
-export const createLiveInterpreterSpy = vi.fn()
 
 export class MockSimulSession {
   readonly sentAudio: ArrayBuffer[] = []
@@ -24,7 +22,6 @@ export class MockSimulSession {
   closed = false
 
   constructor(
-    readonly kind: string,
     opts: { targetLang: Lang; context: string },
     private cb: { onEvent: (ev: SimulTestEvent) => void }
   ) {
@@ -63,17 +60,14 @@ export function resolveLiveEngine(
   return avail.hasOpenAiKey ? 'realtime' : 'simul'
 }
 
-export function createLiveInterpreter(
-  kind: 'simul' | 'realtime',
+export function createSimulInterpreter(
   deps: unknown,
   opts: { targetLang: Lang; context: string },
   cb: { onEvent: (ev: SimulTestEvent) => void }
 ): MockSimulSession {
-  createLiveInterpreterSpy(kind, deps, opts)
-  return new MockSimulSession(kind, opts, cb)
+  return new MockSimulSession(opts, cb)
 }
 
 export function resetSimulMock(): void {
   simulSessions.length = 0
-  createLiveInterpreterSpy.mockReset()
 }
