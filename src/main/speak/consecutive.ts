@@ -386,7 +386,7 @@ export class ConsecutiveInterpreter {
           targetLang: target,
           sourceLang: this.deps.getLangs().myLang,
           mode: 'speak',
-          context: this.deps.store.promptContext(),
+          context: this.deps.store.promptContext(config.context.promptMaxTokens),
           styleExamples: this.deps.store
             .styleExamples()
             .map((p) => ({ source: p.source, target: p.target }))

@@ -1,5 +1,12 @@
 import type { MeetingBrief, TranscriptSegment } from '@shared/types'
+import { buildContextDigest } from '@shared/contextDigest'
+import { config } from '../../config'
 import { estimateTokens } from '../profile/tokens'
+
+interface ContextSection {
+  title: string
+  lines: string[]
+}
 
 /**
  * 採用ペア(スタイル学習データ。編集後の文を正とする)。
@@ -30,7 +37,6 @@ export class ContextStore {
     const i = this.segments.findIndex((s) => s.id === seg.id)
     if (i >= 0) this.segments[i] = seg
     else this.segments.push(seg)
-    // TODO(M3): トークン上限を超えたら古いsegmentをrollingSummaryへ圧縮
   }
 
   /** 確定済みtranscript(時系列)。議事録エクスポート等で使用 */
@@ -53,22 +59,62 @@ export class ContextStore {
     this.stylePairs = []
   }
 
-  /** 翻訳/提案プロンプト用の文脈ブロックを組み立てる */
-  promptContext(maxRecent = 30): string {
-    const recent = this.segments
-      .filter((s) => s.isFinal)
-      .slice(-maxRecent)
-      .map((s) => `${s.speaker}: ${s.text}`)
-      .join('\n')
-    const glossary = this.brief.glossary.map((g) => `${g.term} = ${g.translation}`).join('\n')
-    return [
-      this.brief.agenda && `# 議題\n${this.brief.agenda}`,
-      glossary && `# 用語集(訳語はこれに従う)\n${glossary}`,
-      this.rollingSummary && `# ここまでの要約\n${this.rollingSummary}`,
-      recent && `# 直近の会話\n${recent}`
-    ]
-      .filter(Boolean)
-      .join('\n\n')
+  /**
+   * S36-1(R12/R14): 翻訳/提案プロンプト用の上限付き文脈。
+   * 古い確定発言は履歴から削除せず、プロンプト上でだけダイジェスト化する。
+   */
+  promptContext(maxTokens = config.context.promptMaxTokens): string {
+    const limit = this.tokenLimit(maxTokens)
+    if (limit <= 0) return ''
+
+    const finals = this.segments.filter((segment) => segment.isFinal)
+    const recentStart = Math.max(0, finals.length - config.context.verbatimRecentSegments)
+    const older = finals.slice(0, recentStart)
+    const recent = finals.slice(recentStart)
+    const digest = buildContextDigest(
+      older,
+      config.context.digestMaxTokens,
+      config.context.digestPerLineMaxTokens
+    )
+    const summaryLines = this.cappedLines(
+      [this.rollingSummary, digest].filter(Boolean).flatMap((text) => text.split('\n')),
+      config.context.digestMaxTokens
+    )
+
+    const sections: ContextSection[] = []
+    const addIfFits = (title: string, line: string, prepend = false): void => {
+      if (!line) return
+      const existing = sections.find((section) => section.title === title)
+      if (existing) {
+        if (prepend) existing.lines.unshift(line)
+        else existing.lines.push(line)
+      } else {
+        sections.push({ title, lines: [line] })
+      }
+
+      if (estimateTokens(this.renderSections(sections)) <= limit) return
+
+      if (existing) {
+        if (prepend) existing.lines.shift()
+        else existing.lines.pop()
+      } else {
+        sections.pop()
+      }
+    }
+
+    addIfFits('# 議題', this.brief.agenda)
+    for (const entry of this.brief.glossary) {
+      addIfFits('# 用語集(訳語はこれに従う)', `${entry.term} = ${entry.translation}`)
+    }
+    for (const line of summaryLines) addIfFits('# ここまでの要約', line)
+
+    // 直近発言は新しいものから採用し、表示は時系列に戻す。
+    for (let i = recent.length - 1; i >= 0; i -= 1) {
+      const segment = recent[i]
+      addIfFits('# 直近の会話', `${segment.speaker}: ${segment.text}`, true)
+    }
+
+    return this.renderSections(sections)
   }
 
   /**
@@ -78,7 +124,7 @@ export class ContextStore {
   compressedContext(maxTokens: number): string {
     if (maxTokens <= 0) return ''
 
-    const sections: Array<{ title: string; lines: string[] }> = []
+    const sections: ContextSection[] = []
     const addIfFits = (title: string, line: string): void => {
       if (!line) return
       const existing = sections.find((section) => section.title === title)
@@ -107,7 +153,22 @@ export class ContextStore {
     return this.renderSections(sections)
   }
 
-  private renderSections(sections: Array<{ title: string; lines: string[] }>): string {
+  private tokenLimit(maxTokens: number): number {
+    if (maxTokens === Number.POSITIVE_INFINITY) return Number.POSITIVE_INFINITY
+    return Number.isFinite(maxTokens) ? Math.max(0, Math.floor(maxTokens)) : 0
+  }
+
+  private cappedLines(lines: string[], maxTokens: number): string[] {
+    const capped: string[] = []
+    const limit = this.tokenLimit(maxTokens)
+    for (const line of lines) {
+      const candidate = [...capped, line].join('\n')
+      if (estimateTokens(candidate) <= limit) capped.push(line)
+    }
+    return capped
+  }
+
+  private renderSections(sections: ContextSection[]): string {
     return sections.map((section) => `${section.title}\n${section.lines.join('\n')}`).join('\n\n')
   }
 

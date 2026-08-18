@@ -1008,7 +1008,7 @@ export class ListenPipeline {
     const acc: Partial<Record<Lang, string>> = {}
     // R12/R13: 当会議のローリング文脈+過去会議の蒸留プロファイルを翻訳文脈に使う。
     // S2-11: プロファイル用語集はターゲット言語と両立する訳語に絞って注入する
-    const rolling = this.store.promptContext()
+    const rolling = this.store.promptContext(config.context.promptMaxTokens)
     await Promise.all(
       targets.map(async (target) => {
         const context = [this.profileSectionFor(target), rolling].filter(Boolean).join('\n\n')

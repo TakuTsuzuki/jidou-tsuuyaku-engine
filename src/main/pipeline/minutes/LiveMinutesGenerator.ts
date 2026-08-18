@@ -4,6 +4,7 @@ import type { Llm } from '../llm'
 import { parseJsonLoose } from '../llm'
 import { normalizeLiveMinutes } from '@shared/liveMinutes'
 import type { ContextStore } from '../context/ContextStore'
+import { config } from '../../config'
 
 const system = (lang: Lang): string => `あなたは会議のリアルタイム書記です。文字起こし(進行中)から「議論の現在地」を${LANG_LABEL[lang]}でJSON出力してください:
 {
@@ -42,7 +43,7 @@ export class LiveMinutesGenerator {
           role: 'user',
           content: [
             this.previous && `<previous_state>\n${JSON.stringify(this.previous)}\n</previous_state>`,
-            this.store.promptContext(40)
+            this.store.promptContext(config.context.promptMaxTokens)
           ]
             .filter(Boolean)
             .join('\n\n')

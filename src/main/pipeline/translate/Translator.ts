@@ -11,7 +11,7 @@ export interface TranslateRequest {
    * speak: 発話代行(要約・整形してよい。styleExamples適用)
    */
   mode: 'subtitle' | 'speak'
-  /** ContextStore.promptContext() の出力 */
+  /** ContextStore.promptContext(maxTokens) の出力 */
   context: string
   /** mode=speak時のみ: スタイルfew-shot(原文→採用された訳のペア) */
   styleExamples?: Array<{ source: string; target: string }>

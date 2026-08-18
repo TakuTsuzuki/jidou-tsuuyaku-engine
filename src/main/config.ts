@@ -184,6 +184,21 @@ export const config = {
   retention: {
     maxAudioTotalBytes: 8 * 1024 * 1024 * 1024
   },
+  /**
+   * S36-1(R12/R14): リアルタイムレーンへ注入する会議文脈の上限。
+   * 前提(CORE-0b): 発話ごとに文脈を積むため、上限がないと1リクエストの入力
+   * トークンが会議長に比例する。品質のため文脈は捨てず、古い分はダイジェストへ畳む。
+   */
+  context: {
+    /** promptContext(maxTokens) 全体の推定トークン上限 */
+    promptMaxTokens: 1200,
+    /** 原文のまま残す直近の確定発言数(これより古いものはダイジェストへ) */
+    verbatimRecentSegments: 12,
+    /** ダイジェスト(# ここまでの要約)へ配分する上限 */
+    digestMaxTokens: 400,
+    /** ダイジェスト1行あたりの上限 */
+    digestPerLineMaxTokens: 40
+  },
   /** S1-12: キャプチャ〜STT間のロスレスリング(50msフレーム換算で容量を決める) */
   journal: {
     capacityMs: 120_000,
