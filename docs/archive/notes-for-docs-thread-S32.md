@@ -1,7 +1,18 @@
+---
+id: engine/archive/s32-doc-thread-notes
+type: handover
+status: superseded
+tags: [stt]
+updated: 2026-08-18
+superseded_by: ../REQUIREMENTS.md
+---
+
 # 文書スレッドへの引き継ぎ: S32(クラウドSTT主経路)+T71(S33)による要求・索引の改訂依頼
 
-> **これは文書スレッド(「ドキュメント再設計の方針相談」)への一時的な入力メモ。**
-> 反映が済んだらこのファイルは削除してよい。実装・SPECS・PRINCIPLES(CORE-1表/CORE-4)・
+> **役割**: S32/S33文書改訂へ渡した入力を履歴として保存する。
+> **更新条件**: 更新しない。現行要求は [REQUIREMENTS](../REQUIREMENTS.md)、現行構成は
+> [ARCHITECTURE](../ARCHITECTURE.md) を参照する。
+> 実装・SPECS・PRINCIPLES(CORE-1表/CORE-4)・
 > ANTIPATTERNS(AP-20)は実装側で更新済み。ここに挙げるのは**あちらが正**とされている
 > REQUIREMENTS と AGENTS.md(索引)の残りだけ。
 

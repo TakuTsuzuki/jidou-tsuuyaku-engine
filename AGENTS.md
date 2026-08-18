@@ -1,12 +1,23 @@
 # AGENTS.md — 自動通訳くん
 
+`DOC_GOVERNANCE_VERSION: 2`
+
 会議アプリ非依存のリアルタイム通訳コクピット(macOS / Electron)。会議音声はシステム出力タップで
 取得し、既定デバイスは変更しない。日英中+auto。
 **Fnダブルタップ=逐次通訳** / **ヘッダートグル=同時通訳**(クラウドモード専用)。
-処理モードは **ローカル**(macOS内蔵AI)/ **クラウド**(API)。**STTは両モード共通で常にオンデバイス**。
+処理モードは **ローカル**(whisper STT+macOS内蔵AI)/ **クラウド**(API)。クラウドSTTの主経路は
+OpenAI Realtime transcription、開始不能・継続不能時はwhisperへ縮退する([R25](docs/REQUIREMENTS.md))。
 
 > この文書は**索引**です。規則と「いつ効くか」だけを置き、理由と適用箇所はリンク先にあります。
 > ここを長くしないこと。詳細を足したくなったら PRINCIPLES.md か ANTIPATTERNS.md へ書く。
+
+## 製品横断の文書規律
+
+文書・仕様・境界契約を変更する前に、製品ルートの
+[DOCS.md](../DOCS.md) と [DOC-STANDARDS.md](../DOC-STANDARDS.md) を読む。
+engine内部の事実はengineが所有し、製品横断の事実をここへ複製しない。API・driver境界を
+変える場合はrootの契約・互換性・traceabilityも同時更新する。変更後は
+`npm run check:docs`（rootチェッカーへの入口）を実行する。
 
 ## 読む順
 
@@ -16,12 +27,22 @@
 | 1 | [docs/PRINCIPLES.md](docs/PRINCIPLES.md) | **実装前に必ず**。不変条件の完全形とモード×レーン表 |
 | 2 | [docs/ANTIPATTERNS.md](docs/ANTIPATTERNS.md) | **詰まったら最初に**。症状インデックスから引く |
 | 3 | [docs/SPECS.md](docs/SPECS.md) | 挙動を変えるとき。現行仕様⇔テスト対応表(先にここを更新) |
-| 4 | [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) | 要求 R1〜R24 + 受け入れ検証 V1〜V11。**唯一の正** |
+| 4 | [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) | engine要求と受け入れ検証。番号・件数の正も本文に置く |
 | 5 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | レイテンシ予算・モデル選定の根拠 |
+| 6 | [製品リリース計画](../docs/operations/RELEASE-PLAN.md) | **商用リリースに必要な全部**。component固有のengine項目は同文書から参照 |
 
 文書全体の役割分担は [docs/README.md](docs/README.md) を参照。
 
+秘匿・外部相談・参考画像は [root安全索引](../confidential/README.md)だけを通常参照する。
+ユーザーの対象限定承認なしにroot `confidential/`のpayloadを読込・要約・Git追加せず、engineへ実体を戻さない。
+
 ## 不変条件(違反すると実地事故になる)
+
+**価値判断**(すべての設計判断に先行する)
+
+- **CORE-6 顧客体験と性能が最優先(お金は後からついてくる)** — 性能と金銭損失回避が
+  衝突したら性能に倒す。損失は有界なら受容し値付けで回収。fail-closedにしてよいのは
+  上界の書けない流出だけ → [PRINCIPLES.md#core-6](docs/PRINCIPLES.md#core-6)
 
 **作業原則**
 
@@ -81,13 +102,13 @@ src/main/            Electronメイン(パイプライン・設定・ホット�
   speak.ts           通訳状態機械(idle/recording/translating/speaking + live)
   audioPlan.ts       ルーティング計画の純関数 / audioSetup.ts が実行系
   audio/ingest.ts    ChannelIngest: キャプチャ→AudioJournal のロスレス取込口(CORE-2)
-  pipeline/stt/      serverPool(ch別whisper)+ appleSpeech + scheduler + streamingSession
+  pipeline/stt/      SttProvider + OpenAI Realtime + ch別whisper縮退 + scheduler
   pipeline/translate/ appleMt(lane別)/ openai / realtimeSpeech
   pipeline/simul/    liveエンジン境界 + SimulEngine(逐語コミット型)
   pipeline/          appleFm(llm-apple)/ llm.ts / tts / minutes / profile / diarize
   speak/             audioRoute(仮想マイクのトランザクション)+ consecutive / live
 src/preload/         contextBridge(チャンネル検証付き)
-src/renderer/        コクピットUI(React)+ audio/(capture・speakStream・診断)
+src/renderer/        コクピットUI(React)。音声capture/playbackはmain所有
 src/shared/          型・IPC定数・純ロジック(langs/micRouting等)← テストの主対象
 scripts/             Swiftヘルパー(audio-setup, audio-tap, stt-apple, llm-apple 等)とE2E
 tests/               vitest。describe に仕様IDを書く

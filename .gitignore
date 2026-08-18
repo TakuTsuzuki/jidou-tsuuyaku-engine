@@ -15,7 +15,7 @@ vendor/
 scripts/e2e/fixtures/
 scripts/e2e/reports/
 
-# 知財関連成果物(社外秘。コミット禁止 2026-08-08 ユーザー指示)
+# 旧engineパスへの秘匿資料の再流入防止。正本配置はroot confidential/。
 docs/IP-*
 docs/~$*
 docs/fto-triage-*

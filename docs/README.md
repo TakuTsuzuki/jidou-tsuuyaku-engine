@@ -1,9 +1,12 @@
-# 文書地図
+# engine文書地図
 
-> **役割**: どの情報がどの文書のものかを決める唯一の表。迷ったらここを見る。
+> **役割**: engine内部の情報をどの文書が所有するかを決める表。製品横断ownerは
+> [root責任分界](../../docs/architecture/RESPONSIBILITY-MAP.md)を正とする。
 > **更新条件**: 文書を追加・廃止・役割変更したとき。
+> **上位**: プロジェクト全体(engine/server/drivers横断)のハブは [../../DOCS.md](../../DOCS.md)、
+> 管理規約は [../../DOC-STANDARDS.md](../../DOC-STANDARDS.md)。
 
-## 単一情報源のオーナー
+## engine内の単一情報源オーナー
 
 **1つの事実には1つのオーナー文書がある。** 他所は要約1行+リンクまで。全文コピーは禁止。
 唯一の例外は [AGENTS.md](../AGENTS.md)(= CLAUDE.md)で、毎ターン自動で読まれるため
@@ -19,7 +22,11 @@
 | レイテンシ予算・モデル選定 | [ARCHITECTURE.md](ARCHITECTURE.md) | — |
 | UIの構成と操作設計 | [DESIGN-UI-COCKPIT-V2.md](DESIGN-UI-COCKPIT-V2.md) | 実装済み分は SPECS が正 |
 | 話者分離の設計 | [DIARIZATION.md](DIARIZATION.md) | 実装済み分は SPECS S10 が正 |
-| 商用化・配布の方針 | [COMMERCIAL-BRIEF.md](COMMERCIAL-BRIEF.md) | — |
+| 製品横断の商用化方針 | [root Commercial Brief](../../docs/business/COMMERCIAL-BRIEF.md) | engine内の旧パスは転送のみ |
+| 事業の主要数字(原価・売価・損益・法務閾値) | [root Business Numbers](../../docs/business/BUSINESS-NUMBERS.md) | 製品横断台帳。engineへ数字を複製しない |
+| 製品横断のリリース判定 | [root Release Plan](../../docs/operations/RELEASE-PLAN.md) | engine固有の実装・検証だけを本repoで持つ |
+| engine側の決済責務+server文書への転送 | [BILLING.md](BILLING.md) | 決済の設計・実装は [server側索引](../../server/docs/billing/README.md) が正 |
+| いまの現在地・引き継ぎ | [HANDOVER.md](HANDOVER.md) | セッション引き継ぎ時に最初に読む |
 | いま何をやっているか | [TASKS.md](TASKS.md) | 完了分は git 履歴 |
 
 ## 現役の文書
@@ -29,13 +36,18 @@
 | [../AGENTS.md](../AGENTS.md) | 小 | **索引**。毎ターン自動で読まれる。規則1行+トリガー+リンクのみ |
 | [PRINCIPLES.md](PRINCIPLES.md) | 中 | 不変条件 CORE-0〜CORE-5 の完全形。モード×レーン表 |
 | [ANTIPATTERNS.md](ANTIPATTERNS.md) | 中 | 症状から引く事故ログ AP-01〜。撤廃した試行の理由 |
-| [REQUIREMENTS.md](REQUIREMENTS.md) | 中 | 要求 R1〜R24 + 受け入れ検証 V1〜V11。**唯一の正** |
+| [REQUIREMENTS.md](REQUIREMENTS.md) | 中 | engine要求 R1〜R25 + 受け入れ検証 V1〜V12。engine内の**唯一の正** |
 | [SPECS.md](SPECS.md) | 大 | 現行仕様⇔テスト対応表。仕様IDはコード・テストから参照される |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | 中 | レイテンシ予算・モデル選定・音声トポロジ |
 | [DESIGN-UI-COCKPIT-V2.md](DESIGN-UI-COCKPIT-V2.md) | 大 | コクピットUIの構成・操作アクセス経路・未実装フェーズ |
 | [DIARIZATION.md](DIARIZATION.md) | 中 | 話者分離の方式比較と設計(実装は S10、調整継続中) |
-| [COMMERCIAL-BRIEF.md](COMMERCIAL-BRIEF.md) | 中 | 商用化方針・配布形態・ライセンス |
+| [COMMERCIAL-BRIEF.md](COMMERCIAL-BRIEF.md) | 小 | root商用化正本への旧パス互換ポインタ |
+| [BUSINESS-NUMBERS.md](BUSINESS-NUMBERS.md) | 小 | root事業数字正本への旧パス互換ポインタ |
+| [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md) | 小 | rootリリース正本への旧パス互換ポインタ |
 | [TASKS.md](TASKS.md) | 小 | オープンタスクのみ。完了サイクルは要約1行 |
+| [HANDOVER.md](HANDOVER.md) | 中 | 引き継ぎ書。現在地・次の主題・既知問題 |
+| [BILLING.md](BILLING.md) | 小 | server決済文書への転送ポインタ+engineに残る決済責務 |
+| `codex/` 配下 | — | **現役の実装指示書・監査結果**(完了分は `archive/codex/` へ)。現況: [T76監査指示](codex/T76-spec-implementation-audit.md)・[T76監査結果](codex/T76-audit-result.md)・[T79テスト列監査](codex/T79-test-column-audit.md)・[T77 STT品質引き継ぎ](codex/T77-stt-quality-handover.md) |
 
 ## 読む順(実装者向け)
 
@@ -67,13 +79,18 @@
 | [archive/DESIGN-LOG-ARBITER-S19.md](archive/DESIGN-LOG-ARBITER-S19.md) | S19 として実装完了 |
 | [archive/DESIGN-LOCAL-STACK.md](archive/DESIGN-LOCAL-STACK.md) | Qwen/Kokoro 前提。S30 で全面撤廃(理由は [ANTIPATTERNS](ANTIPATTERNS.md#撤廃した試行なぜやめたか)) |
 | [archive/SPECS-retired.md](archive/SPECS-retired.md) | 廃止された仕様IDの一覧 |
+| [archive/notes-for-docs-thread-S32.md](archive/notes-for-docs-thread-S32.md) | S32/S33の要求・索引改訂入力。R25/ARCHITECTUREへ反映済み |
+| [archive/product/COMMERCIAL-BRIEF-2026-08-09.md](archive/product/COMMERCIAL-BRIEF-2026-08-09.md) | root移管前の商用化相談メモ全文 |
+| [archive/product/BUSINESS-NUMBERS-2026-08-18.md](archive/product/BUSINESS-NUMBERS-2026-08-18.md) | root移管時点の事業数字台帳全文 |
+| [archive/product/RELEASE-CHECKLIST-2026-08-18.md](archive/product/RELEASE-CHECKLIST-2026-08-18.md) | root移管時点のリリースチェックリスト全文 |
 | `archive/codex/` | 完了済みの実装指示書 |
 | `archive/reviews/` | 過去のレビュー記録 |
 
-## 追跡外のファイル
+## 秘匿・追跡外の資料
 
-`docs/IP-*` と `docs/fto-triage-*` は知財関連の作業成果物で、`.gitignore` によりコミット対象外。
-リポジトリの設計文書ではない。
+知財/FTO、弁理士相談、第三者UI参考画像の実体はengineからroot `confidential/`へ移動した。
+所在と取扱規律の唯一の入口は
+[root秘匿資料索引](../../confidential/README.md)。engineへ実体や第二索引を戻さない。
 
 ## 新しい文書を作る前に
 

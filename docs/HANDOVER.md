@@ -9,10 +9,59 @@
 | | |
 |---|---|
 | ブランチ | `master`(リモート無し。ローカルのみ) |
-| テスト | `npm test` = **733件緑** / `npm run typecheck` = 緑 / `npm run check:docs` = 緑 / E2E: seq(V3×3ペア)+本線(V1/V2/V5/V8/V11)全緑(2026-08-16、S35 Phase2込み) |
+| テスト | unit = **735件緑** / typecheck = 緑(2026-08-18、Node 24) / `npm run check:docs` = 緑 / E2E: seq(V3×3ペア)+本線(V1/V2/V5/V8/V11)全緑(2026-08-16、S35 Phase2込み) |
 | 直近の完了 | **S35 Phase2〜4完了=会議データ永続化v2の完成**(§0.6)。Phase2=3ch録音配線+me行endMs実尺 / Phase3=履歴両形式読み+破損ヘルス+meeting.jsonフォールバック / Phase4=保持ポリシー(S35-9) |
 | **次の主題** | S35残: S35-7(SQLite派生索引=FTS5検索を作るときに)は未実装のまま保留(設計済み)。実会議での目視確認(§4のS32残り・meレーンVADと合流) |
+| 決済トラック | **CORE-6新設→server設計がv4.0で全面反映→R11卒業(クラスA=0)**。engine側に降りる要求6件と即時着手可の実測は**§0.7** |
 | ユーザー待ち | EC実測の実施のみ |
+
+## 0.7 決済トラック: CORE-6(性能最優先)の確立とserver設計への反映(2026-08-17〜18)
+
+**engineから見た要点**: 課金・認証の設計は server リポジトリが正本だが、**その優先順位を決める原則が
+engine の [PRINCIPLES.md CORE-6](PRINCIPLES.md#core-6) に入った**。今後リアルタイム経路へ機構を足す
+判断は、engine/server どちらでもこの原則で行う。
+
+**経緯**:
+
+1. **Taku決定(2026-08-17)**: 優先順位を反転 —— ①顧客体験・性能(会議品質)最優先
+   ②金銭損失は**有界なら受容し値付けで回収**。fail-closedが正当なのは**上界の書けない流出**
+   (破滅級)のみ。→ **CORE-6として恒久化**(AGENTS.md にも1行索引)
+2. **engine側でserver設計を全数レビュー(R10)**: 00/01/02/03/04(約6,800行)をCORE-6で判定し
+   **違反44件(PF-1〜44)**を列挙。中核は「毎tickの同期DB予約が音声転送に先行=DBのブリップが
+   そのまま転送停止に転写される」構造。**runway方式**(先行予約でホットパスのDB往復ゼロ。
+   予約→転送の順序は維持=未回収は増えない)を対案として起草
+   → [queue-perf-first-from-engine.md](../../server/docs/billing/research/reviews/queue-perf-first-from-engine.md)
+3. **決済PMが全面採用 → server設計 v4.0**: 要求 **Y0**(顧客体験・性能最優先)新設 /
+   **RB-9** を数値基準化(first-audio p95 ≤ +100ms)/ **RB-10**(課金レーンは通訳レーンを
+   ブロックしない=CORE-1の課金版)新設 / §11メータ核を **runway+grace** へ書き換え /
+   **K・N・M2・tick秒は撤廃**
+4. **R11(3系統独立レビュー)で卒業**: 判定基準を **RB-2違反 ∪ RB-10違反** とし、
+   Fable / codex CLI / 外部codex+Kimi の**全系統でクラスA=0**。ただし3系統とも
+   「**卒業 ≠ 着手可**」で一致し、現在は **v4.1便**(退役仕様の残骸掃引+着手条件クローズ)進行中
+
+**engine側に降りる要求(server v4.0 より。実装時期は決済P1に同期)**:
+
+| # | 内容 |
+|---|---|
+| 1 | **残量表示の全面変更**: 「あと約◯分」→「**残高 ¥X(現在の時価で約N時間)**+使用実績」。**「時価」の語を使う**(レート改定時に円残高は変わらず時間表示だけ減る現象の説明。景表法・特商法対策) |
+| 2 | **grace の体験**: 残高ゼロ後も `min(10分, セッション90分)` はクラウド継続→その後ローカル縮退。**未収がある間はクラウド開始不可**(チャージ導線)。開始条件に `残高 ≥ S_min` |
+| 3 | **T-01a(リレー往復遅延の実測)は即時着手可**。RB-9の数値基準と runway 幅 W の入力。製品gateは[root Release Plan](../../docs/operations/RELEASE-PLAN.md) |
+| 4 | **P0シャドーメータリングに4象限測定を追加**(D53): **text / audio × cached / uncached**。音声成分だけ測るとD53が塞ごうとした穴の縮小再生産になる |
+| 5 | **セキュリティ要求**: `checkout_url`/`portal_url` の**Stripe正規ドメイン厳密allowlist検証**(不一致=開かずエラー)/ `vendor/` 配下バイナリの**digest台帳**/ 更新フィード署名鍵の独立管理 / client sink canary |
+| 6 | ログイン=**ブラウザPKCE + Keychain(mainプロセス限定)**。APIキーはユーザーに配布しない(サーバのみが保持しリレー経由。FI-1/CE-5) |
+
+**engineが今すぐ着手してよいのは 3 と 4 だけ**(どちらもP0=設計凍結と独立)。1・2・5・6 は決済P1に同期する。
+
+> ⚠ **v4.1完了までserver 01/02の数値・受け入れ条件を確定扱いしないこと**。v4.0で挙動を反転した際に
+> **01の検証テスト列と02の受け入れ条件が旧版のまま残っている**(15クラス。R11で3系統が最重要指摘=
+> 「テストを通すとRB-10違反を実装する」逆転)。engine側が参照してよい数値は
+> [root Business Numbers](../../docs/business/BUSINESS-NUMBERS.md) 経由の確定分のみ。
+> **R9以前の裁定は所見のみ有効で、分類(A/B/C)は信用不可**(RB-2筆頭の旧前提で組まれているため)。
+
+**server側の入口**: [HANDOVER-2026-08-18-v41.md](../../server/docs/billing/HANDOVER-2026-08-18-v41.md)(決済PMの引き継ぎ書。
+ユーザー確定事項14件・作業規約・残作業はすべてここから辿れる)。engine側の決済責務の索引は
+[BILLING.md](BILLING.md) / 商用化の全期限物は
+[root Release Plan](../../docs/operations/RELEASE-PLAN.md)。
 
 ## 0.6 S35: 会議データ永続化v2(2026-08-16 設計確定・Phase1完了)
 
@@ -63,9 +112,10 @@ Appleが英語切替で崩壊した結果を受け、ユーザーが方針決定
 E2E: 本線(V1/V2/V5/V8/V11、zh含む)全緑・seq(V3×3ペア)全緑・**local系も全緑**
 (V11 me-finalの常時失敗はE2E判定側の問題と判明し2026-08-14に解消。根因と経緯はAP-21、
 残る製品側の懸念(meレーンVADのinSpeechロック)は§4参照)。残作業は §4 の表を参照。
-**文書スレッドへの引き継ぎが必要**: AGENTS.md冒頭「STTは両モード共通で常にオンデバイス」と
-リポジトリ地図の `appleSpeech` 言及、REQUIREMENTSの該当前提が本決定と矛盾する。
-要求変更(R25相当)の起草メモ= `docs/notes-for-docs-thread-S32.md`(コミットしない場合はPMが再生成)。
+**文書反映(2026-08-18)**: REQUIREMENTSへR25/V12を追加し、ARCHITECTUREのSTT選定と
+main音声所有を現行化した。起草時の入力は
+[archive/notes-for-docs-thread-S32.md](archive/notes-for-docs-thread-S32.md)へ保存した。
+AGENTS.mdの短縮索引は別ownerが更新する。
 
 ---
 
@@ -142,7 +192,7 @@ CLAUDE.md(=AGENTS.md, 105行の索引。ここを長くしない)
  ├ docs/PRINCIPLES.md    不変条件 CORE-0〜5 の完全形
  ├ docs/ANTIPATTERNS.md  AP-01〜20。冒頭の「症状インデックス」から引く
  ├ docs/SPECS.md         現行仕様⇔テスト対応表(レーン別 A〜H章)
- ├ docs/REQUIREMENTS.md  要求 R1〜R24 + 受け入れ検証 V1〜V11。唯一の正
+ ├ docs/REQUIREMENTS.md  engine要求 + 受け入れ検証。唯一の正
  └ docs/ARCHITECTURE.md  レイテンシ予算・モデル選定の根拠
 ```
 
@@ -228,13 +278,22 @@ CLAUDE.md(=AGENTS.md, 105行の索引。ここを長くしない)
 
 - **共有ワークツリー**: 複数セッションが同じツリーで並行作業する。**`git add -A` を使わない**
   (他セッションの作業中ファイルを巻き込む。実際に1回起きた)。ファイルを明示して add する
+
+  **未コミット変更の所在(2026-08-18時点。コミットはユーザー指示があったときのみ)**:
+
+  | ファイル | 状態 | 主体 |
+  |---|---|---|
+  | `docs/PRINCIPLES.md` / `AGENTS.md` | 変更 | **決済トラック(§0.7)**。CORE-6の追加+読む順へRELEASE-CHECKLISTの行 |
+  | `docs/RELEASE-CHECKLIST.md` | 未追跡 | 決済PM。商用化に必要な全項目の索引 |
+  | `docs/BILLING.md` / `docs/BUSINESS-NUMBERS.md` / root `scripts/check-docs.mjs` | 未追跡/変更 | 文書体系整備セッション(製品横断book・契約・事業数字台帳)。`npm run check:docs`はroot checkerを呼ぶ |
+  | root `confidential/` | payload未追跡 / 安全な索引のみ追跡 | 知財・外部相談・参考画像をengineから隔離 |
+
 - **E2Eがmainツリーで走っている間は、mainツリーのファイル編集も禁止**(2026-08-15実地:
   E2E実行中にrenderer/index.htmlを編集→viteのHMRが実行中のrendererを2回reloadし、
   他セッションのV8が❌になった。ポートの空き確認だけでは不十分——**編集前にE2Eスロットの
   合意を取る**。E2E側はworktreeから回すとこの class を回避できる)
-- **`docs/ref/`** はサードパーティUIのスクリーンショット。**コミットしない**
-  (`git add -A ':!docs/ref'` の運用)
-- **知財関連**(`docs/IP-*`, `docs/fto-triage-*`)は**社外秘・コミット禁止**(.gitignore済み)
+- **秘匿資料**は [root安全索引](../../confidential/README.md)配下へ隔離済み。engineへ知財・外部相談・
+  参考画像の実体を新規作成しない。通常agentはroot索引だけを読む
 - Homebrewが**x86_64(Rosetta)**。ML系は `vendor/` の arm64+Metal ビルドを使う
 - Swiftヘルパーは mtime で自動リビルド。`vendor/bin/` が古いと起動時に swiftc が走る
 - APIキーは**mainプロセスのみ**。rendererへ渡さない

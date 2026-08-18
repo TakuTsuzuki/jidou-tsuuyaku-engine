@@ -44,7 +44,7 @@
     "build": "electron-vite build",
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit",
-    "check:docs": "tsx scripts/check-doc-links.ts",
+    "check:docs": "node ../scripts/check-docs.mjs",
     "test": "vitest run",
     "test:e2e": "tsx scripts/e2e/run.ts",
     "test:e2e:local": "JIDO_E2E_PROFILE=local tsx scripts/e2e/run.ts",

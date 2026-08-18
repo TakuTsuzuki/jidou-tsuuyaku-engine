@@ -16,14 +16,14 @@
 ```
 ┌ L: Listenエージェント(相手側の書き言葉) ────────────────────────────────┐
 │ 会議出力 ─→ 実スピーカー(無変更)                                      │
-│       └→ system output tap → remote whisper → 文字翻訳 → ログ/議事録 │
+│       └→ system output tap → cloud STT / whisper縮退 → 翻訳 → ログ/議事録 │
 ├ S-V: Speak音声エージェント(同時通訳音声の一本道) ──────────────────────┤
 │ 実マイク → audio-feed(native raw/24k/480 samples)                     │
 │             → translations WS → 翻訳AI音声 → 仮想マイク → 会議アプリ      │
 ├ S-T: Speak書き言葉エージェント ────────────────────────────────────────┤
 │ S-Vのinput/output transcript deltaを購読(音声経路へは介入しない)      │
 │       → me partial即時表示 → source+実送出訳を確定 → ログ/議事録     │
-└ live外のme: renderer取込 → me whisper → ログ/議事録 ─────────────────┘
+└ live外のme: main native取込 → cloud STT / whisper縮退 → ログ/議事録 ──┘
 ```
 
 通常時は会議アプリが実マイクの生声を直接読む。通訳区間だけ既定入力を仮想マイクへ一時切替し、
@@ -31,10 +31,13 @@
 
 アプリ本体は Electron(TypeScript/React)。プロセス構成:
 
-- **main プロセス**: パイプライン実行(STT/翻訳/TTS/議事録のWS・API接続)、APIキー管理、グローバルホットキー、ウィンドウ管理
-- **renderer**: コクピットUI(常時最前面・画面外配置可能なウィンドウ)、live外のme/逐次用オーディオキャプチャ(`getUserMedia` + AudioWorklet → PCM16をmainへIPC転送)、AI訳の仮想マイク再生
+- **main プロセス**: パイプライン実行(STT/翻訳/TTS/議事録のWS・API接続)、APIキー管理、
+  `helperProcesses.ts`経由のnative音声取込・再生、グローバルホットキー、ウィンドウ管理
+- **renderer**: コクピットUI(常時最前面・画面外配置可能なウィンドウ)と利用者入力。
+  音声取込・再生の所有権を持たない(S33/AP-22)
 
-> Listen(me)と逐次通訳の取込はrenderer、同時通訳S-VはCoreAudio native取込で完全分離する。
+> Listen(me)・逐次通訳・同時通訳S-Vの取込と仮想マイク再生はmainのnative helperが所有し、
+> rendererの生存状態から音声経路を分離する。
 
 ## 2. Listen パイプライン(リスニング補助)
 
@@ -151,27 +154,17 @@ Listen停止/手動エクスポート:
 
 ## 5. モデル選定(2026-08時点)
 
-**2026-08-11更新(S27)**: 競合Kanary.appのバンドル解析で、同社STT=macOS 26純正
-SpeechAnalyzer/SpeechTranscriber・翻訳=Translation.framework(独自モデル同梱なし)と判明。
-whisperのストリーミング劣化(チャンク境界+greedy+no-fallback)が品質差の主因のため、
-**STT第一エンジンをApple SpeechAnalyzer(macOS 26+, ANE実行・費用ゼロ・オフライン)へ変更**。
-選択は`config.listen.stt.engine`('auto'既定)で行い、autoは実行時に
-OSバージョンとロケール可用性を照会して決める(R23: 特定言語前提を持たない)。
+**2026-08-14更新(S32/R25)**: 実声A/Bベンチ(213秒、日英切替込み、4エンジン)を受け、
+クラウドモードのSTT主経路をOpenAI Realtime transcriptionへ変更した。クラウドが使えない場合と
+ローカルモードはwhisper.cppへ縮退する。Apple SpeechAnalyzerは言語切替時の品質が要件を満たさず、
+STT実装ごと撤去した。Apple Translation / Foundation Models / AVSpeechはローカル翻訳・LLM・TTSとして残る。
 
-> **訂正(2026-08-11)**: 上の「whisper は縮退エンジン」という記述は**不正確**だった。
-> `decideSttEngine` は `appleSupported && language !== 'auto'` のときだけ Apple を選ぶ。
-> 自分ch(me)は `language: 'auto'` 固定(ユーザーが相手の言語でも直接話すため)なので、
-> **自分ch の STT は cloud/local どちらのモードでも常に whisper を通る**。
-> 相手ch も `meetingLang='auto'` を選べば whisper になる。
-> したがって whisper は「旧OS用の保険」ではなく **auto 言語レーンの本体エンジン**であり、
-> `ggml-large-v3-turbo.bin`(1.5GB)は必須資産。理由と前提の全体は
-> [ANTIPATTERNS.md#ap-06](ANTIPATTERNS.md#ap-06)。
-> **既知の弱点**: この経路で幻覚が出る(狭帯域マイクが主因、[AP-14](ANTIPATTERNS.md#ap-14))。
+この選定はベンチ結果を前提とする。provider/modelの変更時はja/en/zhと言語切替を含む同等ベンチを再実施する。
 
 | 役割 | 採用 | 根拠 | 代替 |
 |---|---|---|---|
-| STT 聞き取り(日英中+auto) | **Apple SpeechAnalyzer(macOS 26+)** → 縮退: ローカル whisper.cpp large-v3-turbo(Metal) | Kanary解析+ストリーミング特性。whisper根拠は§5a | Deepgram Flux(EN専用、意味ベースturn検出)、AssemblyAI Universal-3 Pro(P50 ~150ms)、ElevenLabs Scribe v2 RT |
-| STT 発話側(日英中) | **Apple SpeechAnalyzer(macOS 26+)** → 縮退: 同whisper | 同上 | OpenAI gpt-realtime-whisper、Deepgram Nova-3 multi |
+| STT 聞き取り(日英中+auto) | **OpenAI Realtime transcription**(cloud) → whisper.cpp large-v3-turbo(Metal)(local/縮退) | S32実声A/B。cloud modelはconfigで選択 | provider/model変更は同等ベンチ必須 |
+| STT 発話側(日英中) | **OpenAI Realtime transcription**(cloud) → 同whisper(local/縮退) | 同上 | 同上 |
 | EN→JA 翻訳 | **GPT-5.6 Terra** streaming(cloud)/ **Apple Translation.framework**一本(local字幕, S30-3) | 品質/速度バランス。local字幕はApple MT+再試行のみ(LLM縮退はS30で廃止) | Claude Sonnet 5、GPT-5.6 Luna(最速) |
 | JA→EN Rewriter | **GPT-5.6 Terra** + few-shotスタイル注入 | 同上 | Claude Sonnet 5 |
 | 議事録・プロファイル蒸留 | **GPT-5.6 Sol** | 非同期の品質優先処理 | Claude Opus 5 |
@@ -180,7 +173,7 @@ OSバージョンとロケール可用性を照会して決める(R23: 特定言
 
 すべて `src/main/pipeline/*/` のインターフェース(`SttProvider` / `Translator` / `TtsProvider` / `Llm`)越しに使い、**プロバイダはconfigで差し替え可能**にする。ベンチ結果や新モデルで入れ替えが効く構造が本体。
 
-### 5a. STTのローカル化(この端末での実測、2026-08-05)
+### 5a. whisperローカル縮退の実測(2026-08-05、選定は2026-08-14に更新)
 
 開発機: **MacBook Pro / Apple M5 Max(18コア)/ 128GB RAM**。
 whisper.cpp を arm64 + Metal でビルド(`vendor/whisper.cpp`。この端末のHomebrewはx86_64/RosettaのためMetal非対応バイナリしか入らず、ソースビルド必須)。
@@ -196,31 +189,32 @@ whisper-server(モデル常駐)+ large-v3-turbo での実測:
 
 すべて認識テキストは完全一致。判断:
 
-- **聞き取り/発話STTはローカル完結が最速**。クラウドSTTの往復100〜300msが消え、精度はlarge-v3-turboで同等。無料・キー不要・会議音声が外部へ出ない
+- 短い既知fixtureではwhisperが高速・完全一致だった。一方、後日の213秒実声ベンチでは反復幻覚が
+  観測されたため、**速度測定を正式版の品質選定へ一般化しない**。正式cloudはOpenAI、whisperはlocal/縮退とする
 - whisper-serverはファイル推論のみのため、`LocalWhisperStt` が擬似ストリーミングを実装(エネルギーVAD+発話バッファへの定期推論。partial ~400ms間隔、無音700msでfinal)
 - ライブ逐次処理では短窓の自動言語判定が不安定なため、相手言語の明示指定時は`language`を固定する。`auto`時はサポート外言語finalを破棄する
 - **落とし穴**: whisper-serverはlanguage省略時にenへ固定される。'auto'含め必ず明示送信する
 - **翻訳・議事録のLLMはクラウド優先**。GPT-5.6級の翻訳品質・文脈理解はローカルでは代替が難しい。キー未設定・無効時はApple Foundation Modelsへ縮退する(S30-2)
-- 弱点と代替: 意味ベースのend-of-turn検出(Deepgram Flux)やdiarizationが必要になったらクラウドSTTへconfig一つで切替可能
+- 弱点と再選定: provider/model変更は実声・言語切替・長時間入力のベンチを通し、configで切り替える
 
-### 5c. ローカル完結モード(processingMode。2026-08-11 S30改訂: Apple純正一本化)
+### 5c. ローカル完結モード(processingMode。S30/S32: Apple処理+whisper STT)
 
 設定トグル `processingMode: 'cloud' | 'local'`(既定cloud)で、テキスト処理層とTTSだけを
-端末内へ切り替える(キャプチャ層・音声経路は不変)。**2026-08-11のユーザー決定
-「シンプルに、全部Apple純正で」により、旧スタック(llama.cpp/Qwen・Kokoro/say・
-モデルDL機構=DESIGN-LOCAL-STACK.md)は全削除**した(復元はgit履歴)。
+端末内へ切り替える(キャプチャ層・音声経路は不変)。2026-08-11のS30で翻訳・LLM・TTSを
+Apple純正へ統一し、旧スタック(llama.cpp/Qwen・Kokoro/say・モデルDL機構=
+DESIGN-LOCAL-STACK.md)は全削除した。STTは2026-08-14のS32でwhisperへ再確定した。
 
 | 役割 | local選定(S30) | 備考 |
 |---|---|---|
-| STT | Apple SpeechAnalyzer(縮退: whisper.cpp=唯一残るローカルバイナリ資産) | §5冒頭・S27 |
+| STT | whisper.cpp large-v3-turbo | S32/R25。Apple SpeechAnalyzerは撤去済み |
 | 字幕翻訳 | Apple Translation.framework一本(失敗はApple再試行。source不明はNLLanguageRecognizer自動判定) | S30-3 |
 | LLM(議事録・逐次整形・simul翻訳) | **Apple Foundation Models(Apple Intelligence)** をOpenAI互換アダプタで`Llm`面へ差し込み(消費者無改修) | S30-1。コンテキスト約4Kトークン→prompt先頭切り詰め |
 | TTS | Apple AVSpeech(導入済み最良声。高品質声はOS設定から手動DL) | S30-4 |
 | live通訳 | SimulEngine強制(Realtimeはcloud専用) | 翻訳レーンはFM経由 |
 
-- **追加ダウンロードゼロ**(Kanary同構成): モデル資産はすべてOS管理(mobileassetd)。
-  アプリ配布物にモデルを同梱しない境界は§12d(COMMERCIAL-BRIEF)どおり
-- 選択原理: local時はキー有無に関係なくApple固定。Apple Intelligence不可なら
+- Apple翻訳・LLM・音声のモデル資産はOS管理(mobileassetd)でありアプリへ同梱しない。
+  whisperモデルは別途 `setup:models` で取得する必須のlocal/縮退資産
+- 選択原理: local時はSTT=whisper、翻訳/LLM/TTS=Appleで固定する。Apple Intelligence不可なら
   LLM=null+理由表示(**勝手にcloudへフォールバックしない**=データ主権を壊さない)。
   字幕翻訳はLLM非依存(Translation.frameworkだけで動く)
 - 前提条件: macOS 26+/Apple Silicon/Apple Intelligence有効(議事録系)。
@@ -275,7 +269,7 @@ Translator / Rewriter / LiveMinutesGenerator / MinutesGenerator はこのスト�
 | STTのend-of-turn誤検出 | Flux/AssemblyAIのturn検出+無音閾値をconfig化 |
 | LLM訳のhallucination | 原文(EN)を常に併記し、訳は補助という位置づけをUIで明示 |
 | APIダウン | プロバイダ差し替え可能な構造+フォールバック順序をconfig化 |
-| 機密会議の音声を外部APIへ送る | 起動時に明示、送信先一覧をREADME記載。将来ローカルモデル(Whisper large等)モード |
+| 機密会議の音声を外部APIへ送る | 起動時に明示し送信先を表示。localモードはwhisper+Apple処理で外部providerへ送らない |
 
 ## 9. Speak操作(登録キー)
 

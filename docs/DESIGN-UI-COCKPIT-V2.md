@@ -51,14 +51,14 @@
 > 位置づけ: **商用化仕様書(COMMERCIAL-SPEC.md、別スレッド執筆中)のUI章の詳細版**。
 > 課金UI(プラン画面・残量表示)は本書では**枠の確保のみ**行い、詳細は仕様書側に委ねる。
 > 主参考: **Kanary Voice**(https://kanary.download/ja/voice、キャプチャ
-> `docs/ref/commercial-ui/kanary-voice-ui.png` ※未追跡・コミット禁止)。
+> `../../confidential/references/commercial-ui/kanary-voice-ui.png` ※root秘匿領域・Git追跡外)。
 > 補助参考: Aqua Voice(左ナビ構造)・Nani!?(設定+課金動線)。詳細は COMMERCIAL-BRIEF.md §2。
 > 全体思想: **シンプルさ最優先**。参考アプリの機能を足すのではなく、現行機能を**全維持**したまま
 > 構造だけを商品らしく組み替える。
 
 ## 0. 参照文書と用語
 
-- 要求: docs/REQUIREMENTS.md(R1〜R24。本書は特に R9 LiveMinutes / R16 話者分離 /
+- 要求: [REQUIREMENTS.md](REQUIREMENTS.md)(本書は特に R9 LiveMinutes / R16 話者分離 /
   R18 録音 / R19 通訳2方式 / R20 スレッド初期化 / R22-3 再生ハイライト / R23 言語対称性 /
   R24 資料注入に触れる)
   - 注: 依頼文の「R20議事録」は ID 対応上 R9(リアルタイム議事録)+S5/S12(保存)を指す。
