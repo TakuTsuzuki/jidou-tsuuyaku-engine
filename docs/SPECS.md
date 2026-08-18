@@ -488,6 +488,13 @@ whisper.cppをフォールバック/ローカル用に、Apple SpeechAnalyzerを
 | S37-1 | **Personal / Commercialはcompile-timeに別バンドル化する**。既定の`npm run build`はPersonal、配布可能な`.app`は`npm run build:personal` / `npm run build:commercial`でそれぞれ`dist/personal` / `dist/commercial`へ生成する。electron-viteの`@edition/main`・`@edition/renderer` aliasは選択editionの入口だけを解決し、Rollup pluginが全chunkのmodule graphを検査する。Personal graphに`src/main/commercial/`または`src/renderer/src/commercial/`が混じればbuildを失敗させる。前提(CORE-0b): Personalはserver不要のBYOK直接続を、Commercialの認証・課金・relay実装の進捗や障害から隔離するため、実行時フラグではなくcompile-time分離にする。T98/T99の商用コードは必ず上記commercialディレクトリ配下へ置く | `packaging.test.ts`(コマンド契約)+`npm run build:personal` / `npm run build:commercial` |
 | S37-2 | **`preflight:dist`はeditionを実成果物で検査する**。main/rendererが出力するedition manifestのeditionとCommercial module listを照合し、Personalでは商用module 0件かつ`jido-commercial-edition`不在、Commercialでは商用moduleありかつPersonal BYOK設定marker不在を要求する。manifestは相対module IDだけを保持し、開発者の絶対パスを配布物へ入れない | `packaging.test.ts`(商用marker変異→Personal preflight失敗)+`npm run preflight:dist -- --edition=personal|commercial` |
 
+### S38. Commercial account minimum UI (T98)
+
+| ID | 仕様 | テスト |
+|---|---|---|
+| S38-1 | **CommercialのみのPKCE browser login**: deep link callbackは`COMMERCIAL_AUTH_SCHEME='jidotsuyaku'`と`auth/callback`を単一config定数で構成し、state/verifierをmainだけで生成・照合してSupabase token endpointへ交換する。access/refresh tokenはElectron `safeStorage`で永続化し、renderer IPCには`authenticated` booleanと表示用profile/残量DTOだけを返す。前提(CORE-0b): PersonalのBYOK経路と認証・課金障害をcompile-timeに隔離するため、Commercial本体は`src/main/commercial/`と`src/renderer/src/commercial/`だけに置く | `commercial.test.ts`(PKCE state不一致拒否、公開stateのtoken非存在)+`build:personal` |
+| S38-2 | **残高・同意・購入導線**: Commercial HeaderBarは`GET /api/quota`を30秒周期で表示し、設定内で`/api/me`、`/api/consents/current`/`/api/consents`、`/api/catalog`を表示・操作する。packはcatalog確認後にmain生成`Idempotency-Key`付き`POST /api/purchases/pack`を行い、返却`checkout_url`がHTTPS・userinfoなし・portなし・allowlist host完全一致のときだけ外部browserへ開く。serverの`code`はUX-SPEC §12 v1固定copyへ写像し、生のprovider/DB/Stripe errorを画面へ出さない。カード入力UIは作らない | `commercial.test.ts`(allowlist変異、error copy v1網羅) |
+
 ## H. 検証・E2E
 
 ### S9. E2Eセルフチェック境界

@@ -27,3 +27,8 @@ export function EditionCredentialSettings({
     </section>
   )
 }
+
+/** P-09: shared HeaderBar keeps a compile-time edition boundary. */
+export function EditionHeaderStatus(): null {
+  return null
+}

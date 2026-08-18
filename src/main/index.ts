@@ -14,6 +14,7 @@ import 'dotenv/config'
 import { IPC } from '@shared/ipc'
 import type { ListenOptions, ProcessingMode, SettingsPatch, UserSettings } from '@shared/types'
 import { config } from './config'
+import { createCommercialEdition } from '@edition/main'
 import { startDebugServer } from './debugServer'
 import { startPttListener } from './hotkeys'
 import {
@@ -62,6 +63,8 @@ let mic: MicSessionController | null = null
 let stopFn: (() => void) | null = null
 let tap: SystemTapHandle | null = null
 let pendingProcessingMode: ProcessingMode | null = null
+let commercialEdition: ReturnType<typeof createCommercialEdition> | null = null
+let pendingCommercialDeepLink: string | null = null
 
 /** S20-1/S20-3: 実効モードの変更はSpeak idle境界だけで行う。 */
 function applyProcessingMode(mode: ProcessingMode): void {
@@ -198,7 +201,9 @@ function setupHotkeys(settings: UserSettings): void {
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  app.on('second-instance', () => {
+  app.on('second-instance', (_event, argv) => {
+    const deepLink = argv.find((arg) => arg.includes('://'))
+    if (deepLink) void commercialEdition?.handleDeepLink(deepLink)
     const win = BrowserWindow.getAllWindows()[0]
     if (win && !win.isDestroyed()) {
       if (win.isMinimized()) win.restore()
@@ -206,6 +211,14 @@ if (!app.requestSingleInstanceLock()) {
     }
   })
 }
+
+// macOS delivers custom protocol invocations through open-url. Register before ready so the
+// callback is not lost while Electron is starting; the Commercial edition validates it later.
+app.on('open-url', (event, url) => {
+  event.preventDefault()
+  if (commercialEdition) void commercialEdition.handleDeepLink(url)
+  else pendingCommercialDeepLink = url
+})
 
 app.whenReady().then(() => {
   // 開発起動時のDockアイコン(パッケージ版はbuild/icon.icnsがバンドルされる)
@@ -554,6 +567,12 @@ app.whenReady().then(() => {
 
   setupHotkeys(settings)
   createCockpit()
+  commercialEdition = createCommercialEdition()
+  commercialEdition.install()
+  if (pendingCommercialDeepLink) {
+    void commercialEdition.handleDeepLink(pendingCommercialDeepLink)
+    pendingCommercialDeepLink = null
+  }
 
   // 起動時の自動セットアップ(S6-1): 仮想マイクドライバ導入(初回のみ管理者認証)
   if (process.env.JIDO_E2E !== '1') {

@@ -61,7 +61,17 @@ export const IPC = {
      * S7-15: 現在状態のpull取得。push(M2R.STATUS)は購読確立前のannounceを取り逃がす
      * レースがあるため、renderer初期化時に必ずpullで同期する
      */
-    STATUS_GET: 'app:status-get'
+    STATUS_GET: 'app:status-get',
+    /** S38/T98: Commercial payloads are display-only; no token channel exists. */
+    COMMERCIAL_AUTH_GET: 'commercial:auth:get',
+    COMMERCIAL_LOGIN: 'commercial:login',
+    COMMERCIAL_LOGOUT: 'commercial:logout',
+    COMMERCIAL_ACCOUNT_REFRESH: 'commercial:account:refresh',
+    COMMERCIAL_QUOTA_GET: 'commercial:quota:get',
+    COMMERCIAL_CATALOG_GET: 'commercial:catalog:get',
+    COMMERCIAL_CONSENTS_GET: 'commercial:consents:get',
+    COMMERCIAL_CONSENTS_ACCEPT: 'commercial:consents:accept',
+    COMMERCIAL_PACK_PURCHASE: 'commercial:pack:purchase'
   },
   // main → renderer
   M2R: {

@@ -69,6 +69,17 @@ const api = {
   runAudioSelfTest: (): Promise<LoopbackResult> => ipcRenderer.invoke(IPC.R2M.SETUP_DIAG),
   /** S7-15: 初期状態のpull同期(push購読前のannounce取り逃がし対策) */
   getStatus: (): Promise<AppStatus> => ipcRenderer.invoke(IPC.R2M.STATUS_GET),
+  // S38/T98: only main owns safeStorage and its tokens. Renderer receives opaque display DTOs.
+  commercialAuth: (): Promise<unknown> => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_AUTH_GET),
+  commercialLogin: (): Promise<unknown> => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_LOGIN),
+  commercialLogout: (): Promise<unknown> => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_LOGOUT),
+  commercialRefreshAccount: (): Promise<unknown> => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_ACCOUNT_REFRESH),
+  commercialQuota: (): Promise<unknown> => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_QUOTA_GET),
+  commercialCatalog: (): Promise<unknown> => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_CATALOG_GET),
+  commercialConsents: (): Promise<unknown> => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_CONSENTS_GET),
+  commercialAcceptConsents: (requirements: unknown): Promise<unknown> =>
+    ipcRenderer.invoke(IPC.R2M.COMMERCIAL_CONSENTS_ACCEPT, requirements),
+  commercialPurchasePack: (): Promise<unknown> => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_PACK_PURCHASE),
   on: (channel: string, listener: (...args: unknown[]) => void) => {
     const valid = Object.values(IPC.M2R) as string[]
     if (!valid.includes(channel)) throw new Error(`unknown channel: ${channel}`)
