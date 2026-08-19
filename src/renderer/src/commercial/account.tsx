@@ -15,7 +15,14 @@ interface Quota {
   warnLevel: 90 | 20 | 10 | 5 | null
   computedAt: string
 }
-interface Consent { kind: string; docVersion: string; docHash: string; acceptedAt: string | null }
+interface Consent { kind: string; docVersion: string; docHash: string; documentUrl: string; acceptedAt: string | null }
+
+// 同意は法的に分離すべきものを一括にしない(UX §12)。文面ごとに読んで、文面ごとに同意する。
+const CONSENT_LABELS: Record<string, string> = {
+  beta_terms: 'クローズドβ 利用規約',
+  cross_border_transfer: '外国にある第三者への個人データ提供',
+  usage_declaration: '会議参加者への説明'
+}
 interface Catalog { amountJpy: number; sen: number; priceVersion: string }
 type Result<T> = { ok: true; value: T } | { ok: false; code: unknown }
 
@@ -103,9 +110,9 @@ export function CommercialAccountSettings(): React.JSX.Element {
     setWorking(false)
     if (!result?.ok) setError(result?.code)
   }
-  const accept = async () => {
+  const accept = async (consent: Consent) => {
     setWorking(true)
-    const result = asResult<undefined>(await api()?.commercialAcceptConsents(consents.filter((consent) => !consent.acceptedAt)))
+    const result = asResult<undefined>(await api()?.commercialAcceptConsents([consent]))
     setWorking(false)
     if (result?.ok) void load()
     else setError(result?.code)
@@ -128,7 +135,18 @@ export function CommercialAccountSettings(): React.JSX.Element {
       <h4>Commercialアカウント</h4>
       <p className="settings-note">状態: {auth.profile?.accountState ?? '確認中'}。トークンはこの画面へ公開されません。</p>
       {quota && <p className="settings-note">残高 ¥{quota.balanceJpy.toLocaleString('ja-JP')} / 残り約{minutes(quota.estimatedSecondsByMode.listen)}分（最終更新: {quota.computedAt}）{quota.warnLevel ? ` / 残り${quota.warnLevel}分警告` : ''}</p>}
-      {pendingConsents.length > 0 && <div className="settings-note"><p>現行文面への同意が必要です: {pendingConsents.map((consent) => `${consent.kind} (${consent.docVersion})`).join('、')}</p><button className="link" disabled={working} onClick={() => void accept()}>必要な文面に同意する</button></div>}
+      {pendingConsents.length > 0 && (
+        <div className="settings-note">
+          <p>クラウド通訳の利用には次の文面への同意が必要です。内容を開いて確認してから、文面ごとに同意してください。</p>
+          {pendingConsents.map((consent) => (
+            <p key={consent.kind}>
+              {CONSENT_LABELS[consent.kind] ?? consent.kind}（版 {consent.docVersion}）
+              {consent.documentUrl !== '' && <>{' '}<a href={consent.documentUrl} target="_blank" rel="noreferrer">文面を読む</a></>}
+              {' '}<button className="link" disabled={working || consent.documentUrl === ''} onClick={() => void accept(consent)}>この文面に同意する</button>
+            </p>
+          ))}
+        </div>
+      )}
       {pack && !confirming && <button className="link" disabled={working} onClick={() => setConfirming(true)}>packを購入（¥{pack.amountJpy.toLocaleString('ja-JP')}）</button>}
       {confirming && pack && <div className="settings-note"><p>¥{pack.amountJpy.toLocaleString('ja-JP')}のpackを購入します。カード情報はStripeの外部ブラウザ画面で入力します。</p><button className="link" disabled={working} onClick={() => void purchase()}>外部ブラウザで購入を続ける</button>{' '}<button className="link" disabled={working} onClick={() => setConfirming(false)}>戻る</button></div>}
       <p><button className="link" disabled={working} onClick={() => { void api()?.commercialLogout(); void load() }}>ログアウト</button></p>

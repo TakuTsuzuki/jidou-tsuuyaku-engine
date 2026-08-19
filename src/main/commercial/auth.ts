@@ -59,6 +59,27 @@ export function validatePkceCallback(
 }
 
 /** E-h: scheme, host and user-info are all checked rather than using a suffix/prefix match. */
+/**
+ * 同意文面のURL検証。serverが返した値をrendererがそのまま外部ブラウザで開くため、
+ * **APIと同一origin(https・認証情報なし・既定ポート)以外は空文字へ落とす**
+ * (checkout URLと同クラスの検証=CORE-0)。空文字ならUIはリンクも同意ボタンも出さない。
+ */
+export function validateDocumentUrl(value: unknown, apiUrl: string | undefined): string {
+  if (typeof value !== 'string' || !apiUrl) return ''
+  try {
+    const url = new URL(value)
+    const api = new URL(apiUrl)
+    return url.protocol === 'https:' &&
+      url.username === '' &&
+      url.password === '' &&
+      url.origin === api.origin
+      ? url.toString()
+      : ''
+  } catch {
+    return ''
+  }
+}
+
 export function validateCheckoutUrl(rawUrl: string, allowedHosts = COMMERCIAL_CHECKOUT_ALLOWED_HOSTS): boolean {
   try {
     const url = new URL(rawUrl)
@@ -281,6 +302,7 @@ export class CommercialController {
               kind: requirement.kind,
               docVersion: typeof requirement.doc_version === 'string' ? requirement.doc_version : '',
               docHash: typeof requirement.doc_hash === 'string' ? requirement.doc_hash : '',
+              documentUrl: validateDocumentUrl(requirement.document_url, commercialRuntimeConfig()?.apiUrl),
               acceptedAt: typeof requirement.accepted_at === 'string' ? requirement.accepted_at : null
             }))
         : []

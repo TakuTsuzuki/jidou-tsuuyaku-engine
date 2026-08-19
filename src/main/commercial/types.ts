@@ -33,6 +33,11 @@ export interface CommercialConsentRequirement {
   kind: 'cross_border_transfer' | 'beta_terms' | 'usage_declaration'
   docVersion: string
   docHash: string
+  /**
+   * 同意する文面の配信URL。**同意前に読めることが要件**(UX §12)。
+   * mainがAPIと同一originであることを検証した値だけを渡す(E-h。空文字=リンクを出さない)。
+   */
+  documentUrl: string
   acceptedAt: string | null
 }
 

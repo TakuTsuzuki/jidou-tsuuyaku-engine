@@ -23,7 +23,8 @@ import {
   CommercialController,
   createPkceAttempt,
   validatePkceCallback,
-  validateCheckoutUrl
+  validateCheckoutUrl,
+  validateDocumentUrl
 } from '../src/main/commercial/auth'
 import { COMMERCIAL_AUTH_PROVIDER, commercialCallbackUrl } from '../src/main/commercial/config'
 import type { CommercialAuthState } from '../src/main/commercial/types'
@@ -44,6 +45,35 @@ describe('S38 / T98 Commercial UI security boundary', () => {
     ]) {
       expect(validateCheckoutUrl(malicious, allowed), malicious).toBe(false)
     }
+  })
+
+  // T101b: 同意文面は「読んでから同意する」もの。URLはserver由来なので、
+  // checkout URLと同じ厳密さで検証してからrendererへ渡す(E-h/CORE-0)。
+  it('E-h: 同意文面URLはAPIと同一originのhttpsだけを通す', () => {
+    const api = 'https://relay.example.test'
+    expect(validateDocumentUrl(`${api}/legal/beta_terms`, api)).toBe(`${api}/legal/beta_terms`)
+
+    for (const malicious of [
+      'https://relay.example.test.attacker.invalid/legal/beta_terms',
+      'https://relay.example.test@attacker.invalid/legal/beta_terms',
+      'https://relay.example.test:444/legal/beta_terms',
+      'http://relay.example.test/legal/beta_terms',
+      'javascript:alert(1)',
+      'file:///etc/passwd',
+      ''
+    ]) {
+      expect(validateDocumentUrl(malicious, api), malicious).toBe('')
+    }
+    expect(validateDocumentUrl(`${api}/legal/beta_terms`, undefined)).toBe('')
+    expect(validateDocumentUrl(42, api)).toBe('')
+  })
+
+  it('同意UIは文面ごとに1つずつ同意する(一括同意のボタンを持たない)', () => {
+    const ui = readFileSync(resolve(__dirname, '../src/renderer/src/commercial/account.tsx'), 'utf8')
+    expect(ui).toContain('この文面に同意する')
+    expect(ui).not.toContain('必要な文面に同意する')
+    // 文面を開けないときは同意させない。
+    expect(ui).toContain("consent.documentUrl === ''")
   })
 
   it('PKCE callback はstate不一致を拒否する', () => {
