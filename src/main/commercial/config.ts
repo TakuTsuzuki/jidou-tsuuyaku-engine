@@ -1,6 +1,8 @@
 /** B-2: owner can rename the deep-link scheme by changing this one constant. */
 export const COMMERCIAL_AUTH_SCHEME = 'jidotsuyaku'
 export const COMMERCIAL_AUTH_CALLBACK_PATH = 'auth/callback'
+/** owner裁定(DEC-04補遺)=Google。ログイン方式を替えるときの変更点はこの定数1つ。 */
+export const COMMERCIAL_AUTH_PROVIDER = 'google'
 
 export const COMMERCIAL_CHECKOUT_ALLOWED_HOSTS = (
   process.env.JIDO_COMMERCIAL_CHECKOUT_ALLOWED_HOSTS ?? 'checkout.stripe.com'

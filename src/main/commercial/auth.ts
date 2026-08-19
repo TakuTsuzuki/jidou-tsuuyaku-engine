@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { app, safeStorage, shell } from 'electron'
 import {
+  COMMERCIAL_AUTH_PROVIDER,
   COMMERCIAL_AUTH_SCHEME,
   COMMERCIAL_CHECKOUT_ALLOWED_HOSTS,
   commercialCallbackUrl,
@@ -171,6 +172,7 @@ export class CommercialController {
     if (!config) return { ok: false, code: 'server_unavailable' }
     this.attempt = createPkceAttempt()
     const url = new URL(`${config.supabaseUrl}/auth/v1/authorize`)
+    url.searchParams.set('provider', COMMERCIAL_AUTH_PROVIDER) // Supabase /authorize は provider 必須
     url.searchParams.set('response_type', 'code')
     url.searchParams.set('redirect_to', commercialCallbackUrl())
     url.searchParams.set('code_challenge', challengeFor(this.attempt.verifier))

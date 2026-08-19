@@ -495,7 +495,7 @@ whisper.cppをフォールバック/ローカル用に、Apple SpeechAnalyzerを
 
 | ID | 仕様 | テスト |
 |---|---|---|
-| S38-1 | **CommercialのみのPKCE browser login**: deep link callbackは`COMMERCIAL_AUTH_SCHEME='jidotsuyaku'`と`auth/callback`を単一config定数で構成し、state/verifierをmainだけで生成・照合してSupabase token endpointへ交換する。access/refresh tokenはElectron `safeStorage`で永続化し、renderer IPCには`authenticated` booleanと表示用profile/残量DTOだけを返す。前提(CORE-0b): PersonalのBYOK経路と認証・課金障害をcompile-timeに隔離するため、Commercial本体は`src/main/commercial/`と`src/renderer/src/commercial/`だけに置く | `commercial.test.ts`(PKCE state不一致拒否、公開stateのtoken非存在)+`build:personal` |
+| S38-1 | **CommercialのみのPKCE browser login**: deep link callbackは`COMMERCIAL_AUTH_SCHEME='jidotsuyaku'`と`auth/callback`を単一config定数で構成し、state/verifierをmainだけで生成・照合してSupabase token endpointへ交換する。authorize要求の`provider`はconfig定数`COMMERCIAL_AUTH_PROVIDER`(owner裁定=Google)から付け、文字列を直書きしない。access/refresh tokenはElectron `safeStorage`で永続化し、renderer IPCには`authenticated` booleanと表示用profile/残量DTOだけを返す。前提(CORE-0b): PersonalのBYOK経路と認証・課金障害をcompile-timeに隔離するため、Commercial本体は`src/main/commercial/`と`src/renderer/src/commercial/`だけに置く | `commercial.test.ts`(PKCE state不一致拒否、公開stateのtoken非存在)+`build:personal` |
 | S38-2 | **残高・同意・購入導線**: Commercial HeaderBarは`GET /api/quota`を30秒周期で表示し、設定内で`/api/me`、`/api/consents/current`/`/api/consents`、`/api/catalog`を表示・操作する。packはcatalog確認後にmain生成`Idempotency-Key`付き`POST /api/purchases/pack`を行い、返却`checkout_url`がHTTPS・userinfoなし・portなし・allowlist host完全一致のときだけ外部browserへ開く。serverの`code`はUX-SPEC §12 v1固定copyへ写像し、生のprovider/DB/Stripe errorを画面へ出さない。カード入力UIは作らない | `commercial.test.ts`(allowlist変異、error copy v1網羅) |
 
 ### S39. Commercial relay client (T99)

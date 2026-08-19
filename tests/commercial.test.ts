@@ -1,16 +1,31 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+
+const electronMock = vi.hoisted(() => ({ opened: [] as string[], userDataDir: '/dev/null/jido-test' }))
+
+vi.mock('electron', () => ({
+  app: { getPath: () => electronMock.userDataDir, setAsDefaultProtocolClient: () => true },
+  safeStorage: { isEncryptionAvailable: () => false },
+  shell: {
+    openExternal: async (url: string) => {
+      electronMock.opened.push(url)
+    }
+  }
+}))
+
 import {
   ERROR_COPY_MAP,
   getCommercialErrorCopy,
   V1_COMMERCIAL_ERROR_CODES
 } from '../src/renderer/src/commercial/errorCopy'
 import {
+  CommercialController,
   createPkceAttempt,
   validatePkceCallback,
   validateCheckoutUrl
 } from '../src/main/commercial/auth'
+import { COMMERCIAL_AUTH_PROVIDER, commercialCallbackUrl } from '../src/main/commercial/config'
 import type { CommercialAuthState } from '../src/main/commercial/types'
 import { IPC } from '@shared/ipc'
 
@@ -52,6 +67,43 @@ describe('S38 / T98 Commercial UI security boundary', () => {
     expect(Object.values(IPC.R2M)).not.toContain('commercial:token:get')
     const preload = readFileSync(resolve(__dirname, '../src/preload/index.ts'), 'utf8')
     expect(preload).not.toMatch(/access[_-]?token|refresh[_-]?token/i)
+  })
+
+  describe('S38-1 authorize URL', () => {
+    const savedEnv = { ...process.env }
+
+    beforeEach(() => {
+      electronMock.opened.length = 0
+      process.env.JIDO_COMMERCIAL_API_URL = 'https://api.example.invalid'
+      process.env.JIDO_COMMERCIAL_SUPABASE_URL = 'https://project.supabase.invalid'
+      process.env.JIDO_COMMERCIAL_SUPABASE_ANON_KEY = 'anon-key'
+    })
+
+    afterEach(() => {
+      process.env = { ...savedEnv }
+    })
+
+    it('owner裁定のprovider(Google)をconfig定数から付与する', async () => {
+      expect(COMMERCIAL_AUTH_PROVIDER).toBe('google')
+      const result = await new CommercialController().beginLogin()
+      expect(result).toEqual({ ok: true, value: undefined })
+      expect(electronMock.opened).toHaveLength(1)
+      const url = new URL(electronMock.opened[0])
+      expect(url.origin + url.pathname).toBe('https://project.supabase.invalid/auth/v1/authorize')
+      expect(url.searchParams.get('provider')).toBe(COMMERCIAL_AUTH_PROVIDER)
+    })
+
+    it('PKCEパラメータは従来どおり全て付く(回帰防止)', async () => {
+      const result = await new CommercialController().beginLogin()
+      expect(result.ok).toBe(true)
+      const params = new URL(electronMock.opened[0]).searchParams
+      expect(params.get('response_type')).toBe('code')
+      expect(params.get('redirect_to')).toBe(commercialCallbackUrl())
+      expect(params.get('code_challenge_method')).toBe('S256')
+      expect(params.get('code_challenge')).toMatch(/^[A-Za-z0-9_-]{43}$/)
+      expect((params.get('state') ?? '').length).toBeGreaterThan(0)
+      expect(params.get('code_challenge')).not.toBe(params.get('state'))
+    })
   })
 
   it('UX-SPEC §12 v1 error codes have fixed copy and exclude unsettled_arrears', () => {
