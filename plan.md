@@ -189,11 +189,17 @@ WIPは進行に伴い「レビュー済みか、削除済みか」のどちら�
 6. API key/processing mode saveはLanguagePreferencesStoreへ入れない。
 7. Start gateのコード経路をproduction/fixtureで分岐させない。差異はprovider/catalog注入のみ（F-24）。
 8. billing通知dedupe keyのcloud epoch依存（`index.ts:125-131`）はmeetingId単独fallbackへ直す（F-06）。
-9. 各Phase完了時点で「全UI導線からproduction相当のStartが成功する」こと（DEC-V2-06）。
+9. Phase 0〜3は、各Phase完了時点でproduction相当smokeを実行し、Phase 0で固定したF-01 baselineから
+   新たな回帰がないことを証明する。新しいshared/store/IPC moduleをruntimeへ初めて接続するPhaseでは、
+   その接続境界をproduction相当smokeへ追加する。hydration gateを撤去してStartを復旧するPhase 4以後は、
+   「全UI導線からproduction相当のStartが成功する」ことを必須gateとする
+   （owner裁定2026-08-22。Phase 1 G3 plan矛盾の解消）。
 
 ### 1.6 mandatory E2E matrix
 
 全実機行に環境dump（env、packaged種別、edition、userData、provider real/mock、network calls）を必須とする。
+Phase 0〜3のproduction相当E2Eはcross-function invariant 9どおりbaseline非回帰をgateとし、Start成功を
+先取りしない。Phase 4以後は該当Phaseの変更を接続した上でStart成功を必須とする。
 「production相当」の定義: fixture env無し、SELECTABLE=その時点のqualified集合（Phase 4〜6ではwave Aの
 4言語、**出荷時は12言語全て**=OD-2）、capability注入なし、実provider経路。
 
