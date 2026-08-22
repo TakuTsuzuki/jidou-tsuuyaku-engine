@@ -417,6 +417,10 @@ describe('Language Settings V2 Phase 3: typed IPC and composition', () => {
       { senderFrame: { url: 'http://127.0.0.1:5173/' } },
       { kind: 'set_pair', selfLanguage: 'ja', otherLanguage: 'ko', expectedRevision: 1 }
     )).resolves.toMatchObject({ ok: true, snapshot: { preferences: { otherLanguage: 'ko' } } })
+    await expect(snapshot({ senderFrame: { url: 'file:///app/renderer/index.html' } })).resolves.toMatchObject({
+      ok: true,
+      snapshot: { preferences: { revision: 2, selfLanguage: 'ja', otherLanguage: 'ko' } }
+    })
   })
 
   it('wires one main service/store after whenReady and never uses getLocale for V2 initialization', async () => {

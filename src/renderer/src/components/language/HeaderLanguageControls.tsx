@@ -1,120 +1,161 @@
 import { useEffect, useId, useState } from 'react'
 import {
-  isKnownLanguageId,
-  type LanguageCatalog,
-  type LanguageMode,
-  type LanguagePair,
-  type LanguageProfileV1
-} from '@shared/languageProfile'
+  CORE_LANGUAGE_METADATA,
+  isCoreLanguageId,
+  type CoreLanguageId
+} from '@shared/coreLanguages'
+import { changeSelfLanguage, type LanguagePair } from '@shared/languagePreferences'
+import { useLanguagePreferences } from '../../language/LanguagePreferencesProvider'
 import { HEADER_LANGUAGE_CHANGE_ERROR_COPY } from './copy'
 
-interface Selection extends LanguagePair {
-  readonly mode: LanguageMode
+function choices(
+  selectable: readonly CoreLanguageId[],
+  current: CoreLanguageId | null
+): readonly CoreLanguageId[] {
+  return current !== null && !selectable.includes(current)
+    ? [...selectable, current]
+    : selectable
+}
+
+function optionLabel(id: CoreLanguageId, unavailable: boolean): string {
+  const metadata = CORE_LANGUAGE_METADATA[id]
+  return unavailable
+    ? `${metadata.labelJa} / ${metadata.endonym} (現在利用できません)`
+    : metadata.endonym
 }
 
 export function HeaderLanguageControls({
-  catalog,
-  profile,
-  languageIds,
-  current,
-  pending,
-  statusMessage,
-  expectedSnapshotRevision,
-  onApply
+  surface = 'header'
 }: {
-  catalog: LanguageCatalog
-  profile: LanguageProfileV1
-  languageIds?: readonly LanguageProfileV1['enabledLanguages'][number][]
-  current: Selection
-  pending: Selection | null
-  statusMessage?: string | null
-  expectedSnapshotRevision: number
-  onApply: (command: Selection & { readonly expectedSnapshotRevision: number }) => Promise<void> | void
-}): React.JSX.Element {
-  const [displayed, setDisplayed] = useState<Selection>(pending ?? current)
+  surface?: 'header' | 'settings'
+} = {}): React.JSX.Element {
+  const language = useLanguagePreferences()
+  const snapshot = language.snapshot
+  const current = snapshot.preferences
+  const [displayed, setDisplayed] = useState<LanguagePair>({
+    selfLanguage: current.selfLanguage,
+    otherLanguage: current.otherLanguage
+  })
   const [applying, setApplying] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const errorId = useId()
-  const labels = new Map(catalog.listed.map((language) => [language.id, language.labelJa]))
-  const choices = languageIds ?? profile.enabledLanguages
-  const busy = applying || pending !== null
+  const busy = applying || snapshot.pending
 
   useEffect(() => {
-    if (pending) {
-      setDisplayed(pending)
-      return
-    }
-    if (!applying) setDisplayed(current)
-  }, [
-    applying,
-    current.meetingLanguage,
-    current.mode,
-    current.myLanguage,
-    pending?.meetingLanguage,
-    pending?.mode,
-    pending?.myLanguage
-  ])
+    if (applying) return
+    setDisplayed({
+      selfLanguage: current.selfLanguage,
+      otherLanguage: current.otherLanguage
+    })
+  }, [applying, current.otherLanguage, current.revision, current.selfLanguage])
 
-  async function changePair(field: 'meetingLanguage' | 'myLanguage', rawValue: string): Promise<void> {
-    if (busy || !isKnownLanguageId(rawValue)) return
-    const next: Selection = {
-      myLanguage: field === 'myLanguage' ? rawValue : displayed.myLanguage,
-      meetingLanguage: field === 'meetingLanguage' ? rawValue : displayed.meetingLanguage,
-      mode: current.mode
+  async function change(field: 'selfLanguage' | 'otherLanguage', raw: string): Promise<void> {
+    if (busy) return
+    const before: LanguagePair = {
+      selfLanguage: current.selfLanguage,
+      otherLanguage: current.otherLanguage
     }
-    if (next.myLanguage === next.meetingLanguage) return
+    let optimistic: LanguagePair
+    let command
+    if (field === 'selfLanguage') {
+      const changed = changeSelfLanguage(before, raw, snapshot.selectableLanguages)
+      if (!changed.ok || !changed.changed) return
+      optimistic = changed.pair
+      command = {
+        kind: 'set_self_language' as const,
+        selfLanguage: changed.pair.selfLanguage,
+        expectedRevision: current.revision
+      }
+    } else {
+      const nextOther = raw === '' ? null : isCoreLanguageId(raw) ? raw : undefined
+      if (nextOther === undefined || nextOther === current.selfLanguage || nextOther === current.otherLanguage) return
+      if (nextOther !== null && !snapshot.selectableLanguages.includes(nextOther)) return
+      optimistic = { selfLanguage: current.selfLanguage, otherLanguage: nextOther }
+      command = {
+        kind: 'set_pair' as const,
+        selfLanguage: current.selfLanguage,
+        otherLanguage: nextOther,
+        expectedRevision: current.revision
+      }
+    }
 
-    setDisplayed(next)
+    setDisplayed(optimistic)
     setApplying(true)
     setError(null)
-    try {
-      await onApply({ ...next, expectedSnapshotRevision })
-    } catch {
-      setDisplayed(current)
+    const result = await language.command(command)
+    if (result.ok) {
+      setDisplayed({
+        selfLanguage: result.snapshot.preferences.selfLanguage,
+        otherLanguage: result.snapshot.preferences.otherLanguage
+      })
+    } else {
+      setDisplayed(before)
       setError(HEADER_LANGUAGE_CHANGE_ERROR_COPY)
-    } finally {
-      setApplying(false)
     }
+    setApplying(false)
+  }
+
+  const selfOptions = choices(snapshot.selectableLanguages, displayed.selfLanguage)
+  const otherOptions = choices(snapshot.selectableLanguages, displayed.otherLanguage)
+    .filter((id) => id !== displayed.selfLanguage)
+  const fields = {
+    self: (
+      <label className="language-header-field" key="self">
+        <span>自分の言語</span>
+        <select
+          aria-label="自分の言語"
+          value={displayed.selfLanguage}
+          disabled={busy}
+          aria-describedby={error ? errorId : undefined}
+          onChange={(event) => void change('selfLanguage', event.target.value)}
+        >
+          {selfOptions.map((id) => (
+            <option key={id} value={id}>
+              {optionLabel(id, !snapshot.selectableLanguages.includes(id))}
+            </option>
+          ))}
+        </select>
+        {surface === 'settings' && (
+          <span className="language-endonym">
+            <bdi lang={displayed.selfLanguage} dir="auto">{CORE_LANGUAGE_METADATA[displayed.selfLanguage].endonym}</bdi>
+          </span>
+        )}
+      </label>
+    ),
+    other: (
+      <label className="language-header-field" key="other">
+        <span>{surface === 'settings' ? '会議で使う相手の言語' : '相手の言語'}</span>
+        <select
+          aria-label={surface === 'settings' ? '会議で使う相手の言語' : '相手の言語'}
+          value={displayed.otherLanguage ?? ''}
+          disabled={busy}
+          aria-describedby={error ? errorId : undefined}
+          onChange={(event) => void change('otherLanguage', event.target.value)}
+        >
+          <option value="">選択してください</option>
+          {otherOptions.map((id) => (
+            <option key={id} value={id}>
+              {optionLabel(id, !snapshot.selectableLanguages.includes(id))}
+            </option>
+          ))}
+        </select>
+        {surface === 'settings' && displayed.otherLanguage !== null && (
+          <span className="language-endonym">
+            <bdi lang={displayed.otherLanguage} dir="auto">{CORE_LANGUAGE_METADATA[displayed.otherLanguage].endonym}</bdi>
+          </span>
+        )}
+      </label>
+    )
   }
 
   return (
     <div
-      data-language-shared-root="header"
-      className="language-header-controls"
+      data-language-shared-root={surface}
+      className={`language-header-controls language-pair-${surface}`}
       aria-busy={busy || undefined}
     >
-      <label className="language-header-field">
-        <span>相手の言語</span>
-        <select
-          value={displayed.meetingLanguage}
-          disabled={busy}
-          aria-describedby={error ? errorId : undefined}
-          onChange={(event) => void changePair('meetingLanguage', event.target.value)}
-        >
-          {choices.map((id) => (
-            <option key={id} value={id} disabled={id === displayed.myLanguage}>
-              {labels.get(id) ?? id}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="language-header-field">
-        <span>自分の言語</span>
-        <select
-          value={displayed.myLanguage}
-          disabled={busy}
-          aria-describedby={error ? errorId : undefined}
-          onChange={(event) => void changePair('myLanguage', event.target.value)}
-        >
-          {choices.map((id) => (
-            <option key={id} value={id} disabled={id === displayed.meetingLanguage}>
-              {labels.get(id) ?? id}
-            </option>
-          ))}
-        </select>
-      </label>
+      {surface === 'settings' ? [fields.self, fields.other] : [fields.other, fields.self]}
       {error && <p id={errorId} className="language-runtime-error" role="alert">{error}</p>}
-      {statusMessage && <p className="language-runtime-status" role="status" aria-live="polite">{statusMessage}</p>}
     </div>
   )
 }

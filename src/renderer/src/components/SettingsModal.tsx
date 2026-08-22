@@ -79,6 +79,17 @@ export function SettingsModal({
     })
   }, [focusSection])
 
+  useEffect(() => {
+    if (suspended) return
+    const closeOnEscape = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      onClose()
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [onClose, suspended])
+
   const set = <K extends keyof SettingsPatch>(k: K, v: SettingsPatch[K]): void => {
     setS((prev) => (prev ? { ...prev, [k]: v } : prev))
     setPatch((prev) => ({ ...prev, [k]: v }))

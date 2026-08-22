@@ -17,6 +17,7 @@ import personalPresentation from '../src/shared/billing/personal-billing-present
 import { App } from '../src/renderer/src/App'
 import { DEFAULT_SETTINGS } from '../src/shared/types'
 import { IPC } from '../src/shared/ipc'
+import { LanguagePreferencesProvider } from '../src/renderer/src/language/LanguagePreferencesProvider'
 
 vi.mock('../src/renderer/src/components/language/SettingsLanguageEditor', () => ({
   SettingsLanguageEditor: () => <section data-language-shared-root="settings" />
@@ -349,10 +350,22 @@ describe('S38-3 / T103 App single-sheet integration', () => {
       }),
       getSettings: vi.fn().mockResolvedValue({ ...safe, hasOpenaiKey: false }),
       saveSettings: vi.fn().mockImplementation(async (patch: object) => ({ ...safe, ...patch, hasOpenaiKey: false })),
-      historyList: vi.fn().mockResolvedValue({ entries: [], folders: [] })
+      historyList: vi.fn().mockResolvedValue({ entries: [], folders: [] }),
+      languagePreferencesSnapshot: vi.fn().mockResolvedValue({
+        ok: true,
+        snapshot: {
+          hydration: 'ready',
+          preferences: {
+            schemaVersion: 2, revision: 1, selfLanguage: 'ja', otherLanguage: 'en',
+            selfLanguageSource: 'system', v1MtimeAtMigration: null
+          },
+          selectableLanguages: ['en', 'ja', 'zh-Hans', 'ko'], pending: false, issue: 'none'
+        }
+      }),
+      languagePreferencesCommand: vi.fn()
     } as never
 
-    const view = render(<App />)
+    const view = render(<LanguagePreferencesProvider><App /></LanguagePreferencesProvider>)
     const headerEntry = await screen.findByRole('button', { name: '料金と利用状況' })
     await user.click(headerEntry)
     expect(await screen.findByRole('dialog', { name: '料金と利用状況' })).toBeVisible()

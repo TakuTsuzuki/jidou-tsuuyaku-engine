@@ -28,7 +28,7 @@ const billingStates = [
 
 test.describe.configure({ mode: 'serial' })
 
-test('Wizard, Header, Settings, error and close-flush are identical across editions', async () => {
+test('Header, Settings, notices and close persistence are identical across editions', async () => {
   mkdirSync(artifacts, { recursive: true })
   const personal = await collectEdition('personal')
   const commercial = await collectEdition('commercial')
@@ -50,19 +50,11 @@ test('Wizard, Header, Settings, error and close-flush are identical across editi
 test('Increase Contrast keeps the 320px billing sheet bounded with a stronger focus ring', async () => {
   buildEdition('personal')
   const userData = mkdtempSync(join(tmpdir(), 'jido-contrast-personal-'))
+  seedPreferences(userData, 'ja-JP')
   const { app, page, networkRequests } = await launchEdition('personal', userData)
   try {
     await page.setViewportSize({ width: 320, height: 900 })
     await page.emulateMedia({ colorScheme: 'dark', contrast: 'more', reducedMotion: 'reduce' })
-    const japanesePrimary = page.getByRole('radio', { name: /日本語/u })
-    if (!await japanesePrimary.isChecked()) await japanesePrimary.click()
-    await page.getByRole('button', { name: '次へ' }).click()
-    const english = page.getByRole('checkbox', { name: /英語/u })
-    if (!await english.isChecked()) await english.click()
-    await page.getByRole('button', { name: '次へ' }).click()
-    await page.getByLabel('相手の言語').selectOption('en')
-    await page.getByRole('combobox', { name: '会議開始時の機能' }).selectOption('listen')
-    await page.getByRole('button', { name: '設定を完了' }).click()
     await expect(page.locator('[data-language-shared-root="header"]')).toBeVisible()
     await page.locator('button.billing-header-button').click()
 
@@ -120,34 +112,10 @@ async function collectEdition(edition: Edition): Promise<Map<string, Capture>> {
 
 async function runEdition(edition: Edition, locale: typeof locales[number]): Promise<Map<string, Capture>> {
   const userData = mkdtempSync(join(tmpdir(), `jido-language-${edition}-`))
+  seedPreferences(userData, locale)
   const { app, page, networkRequests } = await launchEdition(edition, userData, locale)
   const captures = new Map<string, Capture>()
   try {
-    await expect(page.locator('[data-language-shared-root="setup"]')).toBeVisible()
-    const japanesePrimary = page.getByRole('radio', { name: /日本語/u })
-    if (!await japanesePrimary.isChecked()) await japanesePrimary.click()
-    await captureVariants(page, edition, 'wizard-step1', 'setup', captures)
-
-    await page.getByRole('button', { name: '次へ' }).click()
-    for (const language of ['日本語', '英語', '中国語（簡体字）', '韓国語']) {
-      const checkbox = page.getByRole('checkbox', { name: new RegExp(language, 'u') })
-      if (!await checkbox.isChecked()) await checkbox.click()
-      await expect(checkbox).toBeChecked()
-    }
-    await captureVariants(page, edition, 'wizard-step2', 'setup', captures)
-    await page.getByRole('button', { name: /韓国語の利用可能な処理を表示/ }).click()
-    await captureVariants(page, edition, 'wizard-step2-detail', 'setup', captures)
-    await page.getByRole('button', { name: '次へ' }).click()
-    await captureVariants(page, edition, 'wizard-step3', 'setup', captures)
-
-    await page.getByLabel('相手の言語').selectOption('ja')
-    await page.getByRole('combobox', { name: '会議開始時の機能' }).selectOption('listen')
-    await page.getByRole('button', { name: '設定を完了' }).click()
-    await expect(page.getByRole('alert')).toContainText('別の言語')
-    await captureVariants(page, edition, 'wizard-validation-error', 'setup', captures)
-
-    await page.getByLabel('相手の言語').selectOption('en')
-    await page.getByRole('button', { name: '設定を完了' }).click()
     await expect(page.locator('[data-language-shared-root="header"]')).toBeVisible()
     await captureVariants(page, edition, 'header-normal', 'header', captures)
     await page.setViewportSize({ width: 320, height: 900 })
@@ -171,16 +139,16 @@ async function runEdition(edition: Edition, locale: typeof locales[number]): Pro
     await page.getByRole('button', { name: '料金と利用状況を閉じる' }).click()
     await page.setViewportSize({ width: 1440, height: 900 })
     const headerLanguage = page.locator('[data-language-shared-root="header"]')
-    await expect(headerLanguage.getByLabel('相手の言語')).toHaveValue('en')
-    await expect(headerLanguage.getByLabel('自分の言語')).toHaveValue('ja')
+    const initial = expectedPair(locale)
+    await expect(headerLanguage.getByLabel('相手の言語')).toHaveValue(initial.otherLanguage)
+    await expect(headerLanguage.getByLabel('自分の言語')).toHaveValue(initial.selfLanguage)
     await expect(headerLanguage.getByRole('dialog')).toHaveCount(0)
     await expect(headerLanguage).not.toContainText('聞く')
     await expect(headerLanguage).not.toContainText('使い方')
     await expect(page.getByRole('button', { name: /逐次通訳する/u })).toBeVisible()
     await headerLanguage.getByLabel('相手の言語').selectOption('ko')
-    // S11-6/T104 Phase D: one select change still produces one atomic pair command.
     await expect(headerLanguage.getByLabel('相手の言語')).toHaveValue('ko')
-    await expect(headerLanguage.getByLabel('自分の言語')).toHaveValue('ja')
+    await expect(headerLanguage.getByLabel('自分の言語')).toHaveValue(initial.selfLanguage)
     await expect(headerLanguage.getByRole('dialog')).toHaveCount(0)
     await captureVariants(page, edition, 'header-language-change', 'header', captures)
 
@@ -192,17 +160,19 @@ async function runEdition(edition: Edition, locale: typeof locales[number]): Pro
     expect(settingsHeadings[0]).toBe('処理モード')
     expect(settingsHeadings.at(-1)).toBe('言語')
     for (const heading of ['料金と利用状況', '会議ブリーフ', '通訳操作', '音声デバイス(自動追従の現在状態)', '保存']) {
-      expect(settingsHeadings.indexOf(heading), `${heading} precedes language search`).toBeLessThan(settingsHeadings.length - 1)
+      expect(settingsHeadings.indexOf(heading), `${heading} precedes language settings`).toBeLessThan(settingsHeadings.length - 1)
     }
-    const [scrollBox, languageSearchBox] = await Promise.all([
-      settingsScroll.boundingBox(),
-      settingsDialog.getByRole('searchbox', { name: '言語を検索' }).boundingBox()
-    ])
-    expect(scrollBox && languageSearchBox && languageSearchBox.y >= scrollBox.y + scrollBox.height,
-      'large language search stays below the initially visible operational settings').toBe(true)
+    await expect(settingsDialog.getByLabel('自分の言語', { exact: true })).toHaveValue(initial.selfLanguage)
+    await expect(settingsDialog.getByLabel('会議で使う相手の言語', { exact: true })).toHaveValue('ko')
+    const languageSettings = settingsDialog.locator('[data-language-shared-root="settings"]')
+    await expect(languageSettings.getByRole('searchbox')).toHaveCount(0)
+    await expect(languageSettings.getByRole('checkbox')).toHaveCount(0)
+    await expect(languageSettings.getByRole('table')).toHaveCount(0)
     await captureVariants(page, edition, 'settings-language', 'settings', captures)
 
-    await settingsDialog.getByRole('button', { name: '閉じる' }).click()
+    await page.keyboard.press('Escape')
+    await expect(settingsDialog).toHaveCount(0)
+    await expect(page.locator('button.settings-btn')).toBeFocused()
     await page.locator('button.billing-header-button').click()
     const billing = page.locator('[data-billing-shared-root="account"]')
     await expect(billing).toBeVisible()
@@ -246,6 +216,25 @@ async function runEdition(edition: Edition, locale: typeof locales[number]): Pro
 
   if (locale === 'ja-JP') await verifyCloseFlush(edition)
   return captures
+}
+
+function expectedPair(locale: typeof locales[number]): {
+  readonly selfLanguage: 'ja' | 'en'
+  readonly otherLanguage: 'en' | 'ja'
+} {
+  if (locale === 'en-US') return { selfLanguage: 'en', otherLanguage: 'ja' }
+  return { selfLanguage: 'ja', otherLanguage: 'en' }
+}
+
+function seedPreferences(userData: string, locale: typeof locales[number]): void {
+  const pair = expectedPair(locale)
+  writeFileSync(join(userData, 'language-preferences-v2.json'), `${JSON.stringify({
+    schemaVersion: 2,
+    revision: 1,
+    ...pair,
+    selfLanguageSource: 'system',
+    v1MtimeAtMigration: null
+  })}\n`)
 }
 
 function buildEdition(edition: Edition): void {
@@ -499,17 +488,26 @@ async function captureVariants(
 
 async function verifyCloseFlush(edition: Edition): Promise<void> {
   const userData = mkdtempSync(join(tmpdir(), `jido-language-close-${edition}-`))
+  seedPreferences(userData, 'ja-JP')
   const { app, page, networkRequests } = await launchEdition(edition, userData)
   const actualUserData = await app.evaluate(({ app }) => app.getPath('userData'))
-  await expect(page.locator('[data-language-shared-root="setup"]')).toBeVisible()
-  await page.getByRole('button', { name: '次へ' }).click()
+  await expect(page.locator('[data-language-shared-root="header"]')).toBeVisible()
+  await page.getByLabel('相手の言語').selectOption('ko')
+  await expect.poll(() => {
+    const value = JSON.parse(readFileSync(join(actualUserData, 'language-preferences-v2.json'), 'utf8')) as {
+      revision: number
+      otherLanguage: string | null
+    }
+    return { revision: value.revision, otherLanguage: value.otherLanguage }
+  }).toEqual({ revision: 2, otherLanguage: 'ko' })
   await page.close({ runBeforeUnload: true })
   await expect.poll(() => app.windows().length).toBe(0)
-  const persisted = JSON.parse(readFileSync(join(actualUserData, 'language-setup-progress.json'), 'utf8')) as {
-    currentStep: number
-    draft: { primaryLanguage: string | null }
+  const persisted = JSON.parse(readFileSync(join(actualUserData, 'language-preferences-v2.json'), 'utf8')) as {
+    revision: number
+    selfLanguage: string
+    otherLanguage: string | null
   }
-  expect(persisted).toMatchObject({ currentStep: 2, draft: { primaryLanguage: 'ja' } })
+  expect(persisted).toMatchObject({ revision: 2, selfLanguage: 'ja', otherLanguage: 'ko' })
   expect(networkRequests).toEqual([])
   await app.close().catch(() => undefined)
 }

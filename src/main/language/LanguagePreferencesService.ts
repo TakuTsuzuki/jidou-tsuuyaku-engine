@@ -150,9 +150,10 @@ export class LanguagePreferencesService {
     return () => this.listeners.delete(listener)
   }
 
-  hydrate(): Promise<LanguagePreferencesSnapshot> {
+  async hydrate(): Promise<LanguagePreferencesSnapshot> {
     this.hydratePromise ??= this.hydrateOnce()
-    return this.hydratePromise
+    await this.hydratePromise
+    return this.current
   }
 
   execute(command: unknown): Promise<LanguagePreferencesCommandResult> {

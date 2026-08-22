@@ -4,6 +4,7 @@ import { App } from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import './style.css'
 import { LanguageProvider } from './language/LanguageProvider'
+import { LanguagePreferencesProvider } from './language/LanguagePreferencesProvider'
 
 /**
  * S31-5: **最上位のエラー境界**。
@@ -17,9 +18,11 @@ import { LanguageProvider } from './language/LanguageProvider'
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <ErrorBoundary label="コクピット" onRecover={() => window.location.reload()}>
-      <LanguageProvider>
-        <App />
-      </LanguageProvider>
+      <LanguagePreferencesProvider>
+        <LanguageProvider>
+          <App />
+        </LanguageProvider>
+      </LanguagePreferencesProvider>
     </ErrorBoundary>
   </React.StrictMode>
 )

@@ -3,7 +3,6 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { createFreshLanguageDraft, type LanguageProfileV1 } from '../src/shared/languageProfile'
 import { LanguageSetupRoute } from '../src/renderer/src/components/language/LanguageSetupRoute'
-import { HeaderLanguageControls } from '../src/renderer/src/components/language/HeaderLanguageControls'
 import { SettingsLanguageSection } from '../src/renderer/src/components/language/SettingsLanguageSection'
 import { CapabilityMatrix } from '../src/renderer/src/components/language/CapabilityMatrix'
 import { LanguageHydrationRoute } from '../src/renderer/src/components/language/LanguageHydrationRoute'
@@ -107,40 +106,6 @@ describe('T104 Phase C: shared language UI', () => {
     await user.click(screen.getByRole('button', { name: '保存中…' }))
     expect(complete).toHaveBeenCalledTimes(1)
     resolveSave?.()
-  })
-
-  it('shows meeting then my language and rolls back after a stale atomic change', async () => {
-    const user = userEvent.setup()
-    const apply = vi.fn().mockRejectedValue(new Error('stale_snapshot'))
-    render(
-      <HeaderLanguageControls
-        catalog={catalogFixture}
-        profile={{ schemaVersion: 1, status: 'complete', ...catalogFixture.identity, primaryLanguage: 'ja', enabledLanguages: ['zh-Hans', 'en', 'ja', 'ko'], defaultMeetingLanguage: 'en', preferredMode: 'listen' }}
-        current={{ myLanguage: 'ja', meetingLanguage: 'en', mode: 'listen' }}
-        pending={null}
-        expectedSnapshotRevision={4}
-        onApply={apply}
-      />
-    )
-    expect(screen.getAllByRole('combobox')).toEqual([
-      screen.getByLabelText('相手の言語'),
-      screen.getByLabelText('自分の言語')
-    ])
-    expect(screen.queryByRole('dialog')).toBeNull()
-    await user.selectOptions(screen.getByLabelText('相手の言語'), 'ko')
-    expect(apply).toHaveBeenCalledWith({ myLanguage: 'ja', meetingLanguage: 'ko', mode: 'listen', expectedSnapshotRevision: 4 })
-    expect(screen.getByRole('alert')).toHaveTextContent('元の言語設定に戻しました')
-    expect(screen.getByLabelText('相手の言語')).toHaveValue('en')
-  })
-
-  it('prevents same-language header selections without opening a dialog', () => {
-    const apply = vi.fn()
-    const profile = { schemaVersion: 1 as const, status: 'complete' as const, ...catalogFixture.identity, primaryLanguage: 'ja', enabledLanguages: ['zh-Hans', 'en', 'ja', 'ko'], defaultMeetingLanguage: 'en', preferredMode: 'listen' as const }
-    render(<HeaderLanguageControls catalog={catalogFixture} profile={profile} current={{ myLanguage: 'ja', meetingLanguage: 'en', mode: 'listen' }} pending={null} expectedSnapshotRevision={0} onApply={apply} />)
-    expect(within(screen.getByLabelText('相手の言語')).getByRole('option', { name: '日本語' })).toBeDisabled()
-    expect(within(screen.getByLabelText('自分の言語')).getByRole('option', { name: '英語' })).toBeDisabled()
-    expect(screen.queryByRole('dialog')).toBeNull()
-    expect(apply).not.toHaveBeenCalled()
   })
 
   it('provides searchable Settings fields without select-all and pair-relative truthful badges', async () => {

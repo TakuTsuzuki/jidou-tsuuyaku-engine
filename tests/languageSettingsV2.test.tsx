@@ -1,0 +1,240 @@
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type {
+  LanguagePreferencesCommand,
+  LanguagePreferencesCommandResult,
+  LanguagePreferencesSnapshot
+} from '../src/shared/languagePreferences'
+import {
+  LanguagePreferencesProvider,
+  useLanguagePreferences
+} from '../src/renderer/src/language/LanguagePreferencesProvider'
+import { HeaderLanguageControls } from '../src/renderer/src/components/language/HeaderLanguageControls'
+import { SettingsLanguageEditor } from '../src/renderer/src/components/language/SettingsLanguageEditor'
+import { LanguagePreferenceNotices } from '../src/renderer/src/components/language/LanguagePreferenceNotices'
+
+function snapshot(
+  overrides: Partial<LanguagePreferencesSnapshot> = {}
+): LanguagePreferencesSnapshot {
+  return {
+    hydration: 'ready',
+    preferences: {
+      schemaVersion: 2,
+      revision: 4,
+      selfLanguage: 'ja',
+      otherLanguage: 'en',
+      selfLanguageSource: 'user',
+      v1MtimeAtMigration: null
+    },
+    selectableLanguages: ['en', 'ja', 'zh-Hans', 'ko'],
+    pending: false,
+    issue: 'none',
+    ...overrides
+  }
+}
+
+function installCockpit(initial: LanguagePreferencesSnapshot, execute = vi.fn()): {
+  execute: typeof execute
+  push(next: LanguagePreferencesSnapshot): void
+} {
+  let listener: ((value: unknown) => void) | null = null
+  Object.defineProperty(window, 'cockpit', {
+    configurable: true,
+    value: {
+      languagePreferencesSnapshot: vi.fn().mockResolvedValue({ ok: true, snapshot: initial }),
+      languagePreferencesCommand: execute,
+      on: vi.fn((channel: string, callback: (value: unknown) => void) => {
+        if (channel === 'language:preferences:snapshot') listener = callback
+        return () => { listener = null }
+      })
+    }
+  })
+  return { execute, push: (next) => listener?.(next) }
+}
+
+function Consumer(): React.JSX.Element {
+  const language = useLanguagePreferences()
+  return <span>{`${language.snapshot.hydration}:${language.snapshot.preferences.selfLanguage}`}</span>
+}
+
+afterEach(() => {
+  Reflect.deleteProperty(window, 'cockpit')
+})
+
+describe('Language Settings V2 Phase 5 UI', () => {
+  it('keeps both selects disabled until the main-owned revision has hydrated', async () => {
+    let resolveSnapshot!: (value: { ok: true; snapshot: LanguagePreferencesSnapshot }) => void
+    const execute = vi.fn()
+    Object.defineProperty(window, 'cockpit', {
+      configurable: true,
+      value: {
+        languagePreferencesSnapshot: vi.fn(() => new Promise((resolve) => { resolveSnapshot = resolve })),
+        languagePreferencesCommand: execute,
+        on: vi.fn(() => () => {})
+      }
+    })
+    const user = userEvent.setup()
+    render(<LanguagePreferencesProvider><HeaderLanguageControls /></LanguagePreferencesProvider>)
+    const self = screen.getByLabelText('自分の言語')
+    const other = screen.getByLabelText('相手の言語')
+    expect(self).toBeDisabled()
+    expect(other).toBeDisabled()
+    await user.selectOptions(self, 'ja')
+    expect(execute).not.toHaveBeenCalled()
+
+    resolveSnapshot({ ok: true, snapshot: snapshot() })
+    await waitFor(() => expect(self).not.toBeDisabled())
+    expect(other).not.toBeDisabled()
+  })
+
+  it('always owns a context while hydrating and accepts the typed main snapshot', async () => {
+    installCockpit(snapshot())
+    render(<LanguagePreferencesProvider><Consumer /></LanguagePreferencesProvider>)
+    expect(screen.getByText('loading:en')).toBeTruthy()
+    await screen.findByText('ready:ja')
+  })
+
+  it('renders Header in fixed other→self order without wizard/search/mode UI', async () => {
+    installCockpit(snapshot())
+    render(<LanguagePreferencesProvider><HeaderLanguageControls /></LanguagePreferencesProvider>)
+    await screen.findByDisplayValue('English')
+    expect(screen.getAllByRole('combobox')).toEqual([
+      screen.getByLabelText('相手の言語'),
+      screen.getByLabelText('自分の言語')
+    ])
+    expect(screen.queryByRole('searchbox')).toBeNull()
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    expect(screen.queryByText(/使い方|聞く|会議開始時の機能/u)).toBeNull()
+  })
+
+  it('shows selectable options plus an unavailable current value and excludes same-language other', async () => {
+    installCockpit(snapshot({
+      preferences: { ...snapshot().preferences, selfLanguage: 'fr', otherLanguage: 'en' }
+    }))
+    render(<LanguagePreferencesProvider><HeaderLanguageControls /></LanguagePreferencesProvider>)
+    const self = await screen.findByLabelText('自分の言語')
+    await waitFor(() => expect(self).toHaveValue('fr'))
+    expect(within(self).getByRole('option', { name: 'フランス語 / Français (現在利用できません)' })).toBeTruthy()
+    expect(within(screen.getByLabelText('相手の言語')).queryByRole('option', { name: /フランス語/u })).toBeNull()
+  })
+
+  it('sends one set_self_language command and lets main perform the swap', async () => {
+    const user = userEvent.setup()
+    const next = snapshot({
+      preferences: { ...snapshot().preferences, revision: 5, selfLanguage: 'en', otherLanguage: 'ja' }
+    })
+    const execute = vi.fn<(command: LanguagePreferencesCommand) => Promise<LanguagePreferencesCommandResult>>()
+      .mockResolvedValue({ ok: true, snapshot: next })
+    installCockpit(snapshot(), execute)
+    render(<LanguagePreferencesProvider><HeaderLanguageControls /></LanguagePreferencesProvider>)
+    await user.selectOptions(await screen.findByLabelText('自分の言語'), 'en')
+    await waitFor(() => expect(execute).toHaveBeenCalledWith({
+      kind: 'set_self_language',
+      selfLanguage: 'en',
+      expectedRevision: 4
+    }))
+    expect(screen.getByLabelText('相手の言語')).toHaveValue('ja')
+    expect(screen.getByLabelText('自分の言語')).toHaveValue('en')
+    expect(within(screen.getByLabelText('相手の言語')).queryByRole('option', { name: 'English' })).toBeNull()
+  })
+
+  it('disables both selects while saving and rolls back with one alert after failure', async () => {
+    const user = userEvent.setup()
+    let finish: ((result: LanguagePreferencesCommandResult) => void) | null = null
+    const execute = vi.fn(() => new Promise<LanguagePreferencesCommandResult>((resolve) => { finish = resolve }))
+    installCockpit(snapshot(), execute)
+    render(<LanguagePreferencesProvider><HeaderLanguageControls /></LanguagePreferencesProvider>)
+    await user.selectOptions(await screen.findByLabelText('相手の言語'), 'ko')
+    expect(screen.getByLabelText('相手の言語')).toBeDisabled()
+    expect(screen.getByLabelText('自分の言語')).toBeDisabled()
+    finish?.({ ok: false, reason: 'save_failed', snapshot: snapshot() })
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('元の言語設定に戻しました'))
+    expect(screen.getByLabelText('相手の言語')).toHaveValue('en')
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+  })
+
+  it('rolls back and re-enables both selects after the typed renderer timeout', async () => {
+    const user = userEvent.setup()
+    const execute = vi.fn<(command: LanguagePreferencesCommand) => Promise<LanguagePreferencesCommandResult>>()
+      .mockResolvedValue({ ok: false, reason: 'deadline_exceeded', snapshot: snapshot() })
+    installCockpit(snapshot(), execute)
+    render(<LanguagePreferencesProvider><HeaderLanguageControls /></LanguagePreferencesProvider>)
+    await user.selectOptions(await screen.findByLabelText('相手の言語'), 'ko')
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('元の言語設定に戻しました'))
+    expect(screen.getByLabelText('相手の言語')).toHaveValue('en')
+    expect(screen.getByLabelText('自分の言語')).toHaveValue('ja')
+    expect(screen.getByLabelText('相手の言語')).not.toBeDisabled()
+    expect(screen.getByLabelText('自分の言語')).not.toBeDisabled()
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+  })
+
+  it('keeps Settings usable during read_error and renders only the two daily selects', async () => {
+    installCockpit(snapshot({ hydration: 'read_error' }))
+    render(<LanguagePreferencesProvider><SettingsLanguageEditor /></LanguagePreferencesProvider>)
+    await screen.findByRole('heading', { name: '言語' })
+    expect(screen.getAllByRole('combobox')).toEqual([
+      screen.getByLabelText('自分の言語', { exact: true }),
+      screen.getByLabelText('会議で使う相手の言語', { exact: true })
+    ])
+    expect(screen.queryByRole('searchbox')).toBeNull()
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    expect(screen.queryByRole('table')).toBeNull()
+    expect(screen.queryByText(/会議開始時の機能|おすすめ|地域|ステップ|次へ|設定を完了/u)).toBeNull()
+  })
+
+  it('shows read error in the cockpit and keeps each nonmodal notice singular', async () => {
+    const current = snapshot({
+      hydration: 'read_error',
+      issue: 'migration_review_required',
+      preferences: { ...snapshot().preferences, revision: 44, otherLanguage: null }
+    })
+    const cockpit = installCockpit(current)
+    const view = render(
+      <LanguagePreferencesProvider>
+        <button>● 開始</button>
+        <LanguagePreferenceNotices />
+      </LanguagePreferencesProvider>
+    )
+    expect(await screen.findByText('相手の言語を選ぶと、翻訳と通訳を利用できます。')).toBeTruthy()
+    expect(screen.getByText('言語設定を復元できません')).toHaveAttribute(
+      'data-language-preferences-indicator',
+      'read-error'
+    )
+    expect(await screen.findByText('以前の言語設定の一部を引き継げませんでした。言語を確認してください。')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '● 開始' })).not.toBeDisabled()
+    expect(screen.queryByRole('dialog', { name: /言語/u })).toBeNull()
+    cockpit.push(current)
+    cockpit.push(current)
+    expect(screen.getAllByText('以前の言語設定の一部を引き継げませんでした。言語を確認してください。')).toHaveLength(1)
+
+    view.unmount()
+    installCockpit(current)
+    const remounted = render(
+      <LanguagePreferencesProvider><LanguagePreferenceNotices /></LanguagePreferencesProvider>
+    )
+    await screen.findByText('言語設定を復元できません')
+    expect(screen.queryByText('以前の言語設定の一部を引き継げませんでした。言語を確認してください。')).toBeNull()
+    remounted.unmount()
+
+    installCockpit(current)
+    const settings = render(<LanguagePreferencesProvider><SettingsLanguageEditor /></LanguagePreferencesProvider>)
+    const section = await screen.findByRole('region', { name: '言語' })
+    const review = within(section).getByText('以前の言語設定の一部を引き継げませんでした。言語を確認してください。')
+    expect(review.parentElement).toBe(section)
+    expect(settings.container.querySelectorAll('.language-migration-review')).toHaveLength(1)
+  })
+
+  it('uses bdi lang+dir=auto for Arabic and keeps every target keyboard reachable', async () => {
+    installCockpit(snapshot({
+      preferences: { ...snapshot().preferences, selfLanguage: 'ar' },
+      selectableLanguages: ['en', 'ja', 'ar']
+    }))
+    render(<LanguagePreferencesProvider><SettingsLanguageEditor /></LanguagePreferencesProvider>)
+    const arabic = await screen.findByText('العربية', { selector: 'bdi' })
+    expect(arabic.tagName).toBe('BDI')
+    expect(arabic).toHaveAttribute('lang', 'ar')
+    expect(arabic).toHaveAttribute('dir', 'auto')
+    expect(screen.getAllByRole('combobox').every((control) => control.tabIndex >= 0)).toBe(true)
+  })
+})

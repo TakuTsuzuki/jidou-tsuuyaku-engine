@@ -72,7 +72,6 @@ import {
   buildRecordingStartInput
 } from './audio/recordingStartInput'
 import { startRecordingCore } from './audio/startRecordingCore'
-import { legacyListenOptionsToPreferencesCommand } from './language/legacyListenLanguageShim'
 import {
   resolveLanguageCatalogForRuntime,
   selectApplicationForProcessingMode
@@ -109,10 +108,6 @@ let languageBootstrap: LanguageBootstrap | null = null
 let languageHydrator: LanguageHydrator | null = null
 let languageRuntime: LanguageRuntimeCoordinator | null = null
 let whisperModelManager: WhisperModelManager | null = null
-let languageCloseApprovedWebContentsId: number | null = null
-let languageQuitApproved = false
-let languageQuitStartedAt: number | null = null
-let languageQuitTimer: ReturnType<typeof setTimeout> | null = null
 const languageUiParityRun =
   process.env.JIDO_E2E_UI_PARITY === '1' &&
   process.env.JIDO_E2E === '1' &&
@@ -187,14 +182,6 @@ function startLanguageHydration(): number {
   if (!languageBootstrap) throw new Error('language_controller_unavailable')
   languageHydrator ??= new LanguageHydrator(onLanguageHydrateEmission, 10_000)
   return languageHydrator.start((signal) => languageBootstrap!.readHydration(signal))
-}
-
-function continueLanguageQuit(): void {
-  if (languageQuitApproved) return
-  languageQuitApproved = true
-  if (languageQuitTimer) clearTimeout(languageQuitTimer)
-  languageQuitTimer = null
-  app.quit()
 }
 
 /** S20-1/S20-3: 実効モードの変更はSpeak idle境界だけで行う。 */
@@ -281,7 +268,6 @@ function openMicPrivacySettings(): void {
 }
 
 function createCockpit(): void {
-  languageCloseApprovedWebContentsId = null
   cockpit = new BrowserWindow({
     width: 1280,
     height: 640,
@@ -300,17 +286,6 @@ function createCockpit(): void {
   cockpit.setContentProtection(loadSettings().screenShareProtection)
   cockpit.on('focus', () => {
     void recoverPurchaseSingleFlight()
-  })
-  cockpit.on('close', (event) => {
-    if (
-      languageBootstrap?.snapshot.hydration === 'needs_setup' &&
-      cockpit &&
-      languageCloseApprovedWebContentsId !== cockpit.webContents.id &&
-      !languageQuitApproved
-    ) {
-      event.preventDefault()
-      cockpit.webContents.send(IPC.M2R.LANGUAGE_CLOSE_REQUEST)
-    }
   })
   // S26-8⑥: 選択テキスト・編集欄のmacOS標準コンテキストメニュー
   attachTextContextMenu(cockpit)
@@ -783,28 +758,9 @@ app.whenReady().then(() => {
     return status
   })
   ipcMain.handle(IPC.R2M.LISTEN_SET_LANGS, async (_e, payload: unknown) => {
-    const command = legacyListenOptionsToPreferencesCommand(
-      payload,
-      languagePreferences.snapshot.preferences.revision
-    )
-    if ('ok' in command && !command.ok) return command
-    const result = await languagePreferences.execute(command)
-    if (!result.ok) return result
-    const next = result.snapshot.preferences
-    const opts: ListenOptions = {
-      myLang: isSelectableLanguageId(next.selfLanguage)
-        ? toWireV1(next.selfLanguage)
-        : 'en',
-      meetingLang: isSelectableLanguageId(next.otherLanguage)
-        ? toWireV1(next.otherLanguage)
-        : 'auto'
-    }
-    const localDone = listen.setLangsLive(opts)
-    const relayDone = relay?.setLanguages(opts)
-    speak.onLangsChanged()
-    await Promise.allSettled([relayDone])
-    await localDone
-    return result
+    console.warn('[language] deprecated LISTEN_SET_LANGS ignored; use language preferences IPC')
+    void payload
+    return { ok: true as const, snapshot: languagePreferences.snapshot }
   })
   ipcMain.handle(IPC.R2M.THREAD_RESET, () => {
     listen.resetThread(meetingStamp(new Date()))
@@ -1040,16 +996,6 @@ app.whenReady().then(() => {
     kind: 'unavailable' as const,
     reason: 'updater_not_configured' as const
   }))
-  ipcMain.handle(IPC.R2M.LANGUAGE_CLOSE_READY, (event, flushed: boolean) => {
-    if (!flushed || !cockpit || event.sender.id !== cockpit.webContents.id) return
-    languageCloseApprovedWebContentsId = event.sender.id
-    cockpit.close()
-  })
-  ipcMain.handle(IPC.R2M.LANGUAGE_QUIT_READY, (event, _flushed: boolean) => {
-    if (!cockpit || event.sender.id !== cockpit.webContents.id) return
-    continueLanguageQuit()
-  })
-
   // 設定(GUIで完結)。GETはキー実値を含まないSafeSettings、SETは差分パッチを受ける。
   // 旧実装は全設定(APIキー平文含む)をrendererと往復させており不変条件違反だった
   ipcMain.handle(IPC.R2M.SETTINGS_GET, () => toSafeSettings(loadSettings()))
@@ -1139,26 +1085,7 @@ app.whenReady().then(() => {
   })
 })
 
-/** S30-11: 終了処理が固まってもプロセスを残さないための上限(この時間で強制exit) */
 const QUIT_CLEANUP_TIMEOUT_MS = 8_000
-
-app.on('before-quit', (event) => {
-  if (
-    languageQuitApproved ||
-    languageBootstrap?.snapshot.hydration !== 'needs_setup' ||
-    !cockpit ||
-    cockpit.isDestroyed()
-  ) {
-    return
-  }
-  event.preventDefault()
-  if (languageQuitStartedAt !== null) return
-  languageQuitStartedAt = Date.now()
-  cockpit.webContents.send(IPC.M2R.LANGUAGE_QUIT_REQUEST, {
-    deadlineMs: QUIT_CLEANUP_TIMEOUT_MS
-  })
-  languageQuitTimer = setTimeout(continueLanguageQuit, QUIT_CLEANUP_TIMEOUT_MS)
-})
 
 app.on('will-quit', (e) => {
   globalShortcut.unregisterAll()
@@ -1175,10 +1102,7 @@ app.on('will-quit', (e) => {
   // 「窓は閉じたのにプロセスとヘルパーが残り続ける」ゾンビ状態になる(実地2026-08-11/AP-09)。
   // 期限とexitの一意性は純ロジック(guardedQuit)が持ち、テストで守られている
   guardedQuit({
-    timeoutMs: Math.max(
-      0,
-      QUIT_CLEANUP_TIMEOUT_MS - (languageQuitStartedAt === null ? 0 : Date.now() - languageQuitStartedAt)
-    ),
+    timeoutMs: QUIT_CLEANUP_TIMEOUT_MS,
     onTimeout: () =>
       console.error(`[quit] cleanup timed out after ${QUIT_CLEANUP_TIMEOUT_MS}ms; forcing exit`),
     exit: () => app.exit(0),

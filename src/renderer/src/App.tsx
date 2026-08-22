@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type {
   AppStatus,
-  Lang,
-  ListenLang,
   LiveMinutes,
   MinutesExportResult,
   PttKey,
@@ -38,6 +36,10 @@ import {
   type SpeakPlaybackPosition
 } from '@shared/playbackPosition'
 import { useOptionalLanguage } from './language/LanguageProvider'
+import { useLanguagePreferences } from './language/LanguagePreferencesProvider'
+import { isSelectableLanguageId } from '@shared/coreLanguages'
+import { toWireV1 } from '@shared/generated/languageCapabilities'
+import { LanguagePreferenceNotices } from './components/language/LanguagePreferenceNotices'
 import { createEditionBillingGateway } from '@edition/renderer'
 import { AccountBillingSurface } from './billing/AccountBillingSurface'
 import { initialBillingState, reduceBillingState } from './billing/reducer'
@@ -77,14 +79,13 @@ function billingParityState(name: unknown, surface: BillingState['surface']): Bi
  * 境界はドラッグでリサイズ(S26-5)。共有セーフモード(S22)でサイドバー等を隠す。
  */
 export function App(): React.JSX.Element {
-  const language = useOptionalLanguage()
+  const runtimeLanguage = useOptionalLanguage()
+  const languagePreferences = useLanguagePreferences()
   const [segments, setSegments] = useState<TranscriptSegment[]>([])
   const [liveMinutes, setLiveMinutes] = useState<LiveMinutes | null>(null)
   const [status, setStatus] = useState<AppStatus | null>(null)
   const [speakState, setSpeakState] = useState<SpeakState>({ phase: 'idle' })
   const [draftEn, setDraftEn] = useState('')
-  const [meetingLang, setMeetingLang] = useState<ListenLang>('auto')
-  const [myLang, setMyLang] = useState<Lang>('ja')
   const [exporting, setExporting] = useState(false)
   // S31-3: 議事録パネルの「更新」(即時再生成。ファイルは書かない)
   const [refreshingMinutes, setRefreshingMinutes] = useState(false)
@@ -128,6 +129,7 @@ export function App(): React.JSX.Element {
   const bannerBillingButtonRef = useRef<HTMLButtonElement>(null)
   const settingsBillingButtonRef = useRef<HTMLButtonElement>(null)
   const settingsModalRef = useRef<HTMLDivElement>(null)
+  const settingsButtonRef = useRef<HTMLButtonElement>(null)
   const settingsScrollTopRef = useRef(0)
   const billingLoadGenerationRef = useRef(0)
   const layoutRef = useRef<UiLayout>(DEFAULT_UI_LAYOUT)
@@ -314,8 +316,6 @@ export function App(): React.JSX.Element {
       .then((s) => {
         settingsRef.current = s ?? null
         if (s) {
-          setMeetingLang(s.meetingLang)
-          setMyLang(s.myLang)
           setPttKey(s.pttKey)
           // 保存済みレイアウトはキー単位で検証して復元(旧形式・欠損キーは既定値へ)
           const l = s.uiLayout as Partial<UiLayout> | undefined
@@ -348,8 +348,12 @@ export function App(): React.JSX.Element {
   // S33-4a/4b: マイク取込(S7系)も再生(barge-in停止・デバッグ録音タップ含む)も
   // mainへ移設済み。rendererに音声資産は残っていない
   const listening = !!status?.listening
+  const selfLanguage = languagePreferences.snapshot.preferences.selfLanguage
+  const otherLanguage = languagePreferences.snapshot.preferences.otherLanguage
+  const myLang = isSelectableLanguageId(selfLanguage) ? toWireV1(selfLanguage) : 'en'
+  const meetingLang = isSelectableLanguageId(otherLanguage) ? toWireV1(otherLanguage) : 'auto'
   const billingMode = billingModeForLanguage(
-    language?.snapshot.committed?.mode ?? language?.snapshot.preferredMode ?? null
+    runtimeLanguage?.snapshot.committed?.mode ?? runtimeLanguage?.snapshot.preferredMode ?? null
   )
   const billingBadge = quotaBadgePresentation(
     billingGatewayRef.current.kind,
@@ -665,8 +669,6 @@ export function App(): React.JSX.Element {
       <div className="main-region" inert={billingState.surface !== 'closed'}>
         <HeaderBar
           status={status}
-          meetingLang={meetingLang}
-          myLang={myLang}
           speakPhase={speakState.phase}
           sidebarVisible={responsivePanels.headerSidebarVisible}
           rightVisible={responsivePanels.headerRightVisible}
@@ -677,16 +679,6 @@ export function App(): React.JSX.Element {
             ? setCompactPanel((current) => current === 'right' ? null : 'right')
             : applyLayout({ ...layout, rightVisible: !layout.rightVisible }, true)}
           onOpenMenu={openOverflowMenu}
-          onMeetingLangChange={(l) => {
-            setMeetingLang(l)
-            persistSetting({ meetingLang: l })
-            if (listening) void window.cockpit?.setListenLangs({ meetingLang: l, myLang })
-          }}
-          onMyLangChange={(l) => {
-            setMyLang(l)
-            persistSetting({ myLang: l })
-            if (listening) void window.cockpit?.setListenLangs({ meetingLang, myLang: l })
-          }}
           onToggleListen={() => void toggleListen()}
           onToggleLive={() => void window.cockpit?.speakLive(speakState.phase !== 'live')}
           onOpenSettings={() => {
@@ -699,9 +691,11 @@ export function App(): React.JSX.Element {
           }}
           onOpenBilling={() => void openBilling('header')}
           onRetryWhisperModel={() => void window.cockpit?.retryWhisperModel()}
+          settingsButtonRef={settingsButtonRef}
           billingButtonRef={headerBillingButtonRef}
           billingBadge={billingBadge}
         />
+        <LanguagePreferenceNotices />
         {billingBanner && billingState.surface === 'closed' && (
           <div className={`billing-banner ${billingBanner}`} role={billingBanner === 'exhausted' ? 'alert' : 'status'} aria-live={billingBanner === 'exhausted' ? 'assertive' : 'polite'}>
             <span>{billingBanner === 'exhausted' ? '残高が不足したため、ローカル処理で会議を続けています。' : 'クラウド利用枠が少なくなっています。'}</span>
@@ -819,7 +813,10 @@ export function App(): React.JSX.Element {
             virtualMicLabel: status?.virtualMicLabel ?? null
           }}
           focusSection={settingsFocus}
-          onClose={() => setShowSettings(false)}
+          onClose={() => {
+            setShowSettings(false)
+            setTimeout(() => settingsButtonRef.current?.focus({ preventScroll: true }), 0)
+          }}
           onSaved={(next) => {
             settingsRef.current = next
             setPttKey(next.pttKey)

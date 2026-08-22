@@ -69,7 +69,10 @@ export function saveSettings(s: UserSettings): void {
  * 残ったため、見た目と実providerが食い違い、次の開始操作が成立しなかった。
  */
 export function mergeSettingsPatch(previous: UserSettings, patch: SettingsPatch): UserSettings {
-  const next = { ...previous, ...patch }
+  const nonLanguagePatch = { ...patch }
+  delete nonLanguagePatch.myLang
+  delete nonLanguagePatch.meetingLang
+  const next = { ...previous, ...nonLanguagePatch }
   if (
     patch.openaiApiKey !== undefined &&
     patch.openaiApiKey.trim().length > 0 &&

@@ -1,16 +1,11 @@
-import type { AppStatus, Lang, ListenLang, SpeakState } from '@shared/types'
-import { LANG_LABEL } from '@shared/types'
+import type { AppStatus, SpeakState } from '@shared/types'
 import { LLM_TIER_LABEL, llmTier } from '@shared/llmTier'
 import { EllipsisIcon, SidebarLeftIcon, SidebarRightIcon } from './icons'
 import { EditionHeaderStatus } from '@edition/renderer'
-import { useOptionalLanguage } from '../language/LanguageProvider'
 import { HeaderLanguageControls } from './language/HeaderLanguageControls'
 import type { RefObject } from 'react'
 import { SttRecoveryBanner } from './SttRecoveryBanner'
 import { whisperModelPresentation } from '@shared/whisperModelStatus'
-
-const MEETING_LANGS: ListenLang[] = ['auto', 'en', 'zh', 'ja', 'ko']
-const MY_LANGS: Lang[] = ['ja', 'en', 'zh', 'ko']
 
 /**
  * 上部ツールバー(S26-7 / DESIGN-UI-COCKPIT-V2 v1.6)。情報設計の思想:
@@ -24,28 +19,23 @@ const MY_LANGS: Lang[] = ['ja', 'en', 'zh', 'ko']
  */
 export function HeaderBar({
   status,
-  meetingLang,
-  myLang,
   speakPhase,
   sidebarVisible,
   rightVisible,
   onToggleSidebar,
   onToggleRight,
   onOpenMenu,
-  onMeetingLangChange,
-  onMyLangChange,
   onToggleListen,
   onToggleLive,
   onOpenSettings,
   onOpenApiSettings,
   onOpenBilling,
   onRetryWhisperModel,
+  settingsButtonRef,
   billingButtonRef,
   billingBadge
 }: {
   status: AppStatus | null
-  meetingLang: ListenLang
-  myLang: Lang
   speakPhase: SpeakState['phase']
   sidebarVisible: boolean
   rightVisible: boolean
@@ -53,8 +43,6 @@ export function HeaderBar({
   onToggleRight: () => void
   /** S26-7: 「…」オーバーフローメニューを開く(ネイティブ) */
   onOpenMenu: () => void
-  onMeetingLangChange: (l: ListenLang) => void
-  onMyLangChange: (l: Lang) => void
   onToggleListen: () => void
   onToggleLive: () => void
   onOpenSettings: () => void
@@ -62,6 +50,7 @@ export function HeaderBar({
   onOpenApiSettings: () => void
   onOpenBilling: () => void
   onRetryWhisperModel?: () => void
+  settingsButtonRef?: RefObject<HTMLButtonElement | null>
   billingButtonRef?: RefObject<HTMLButtonElement | null>
   billingBadge: { label: string; accessibleName: string; tone: 'neutral' | 'healthy' | 'warning' | 'danger' }
 }): React.JSX.Element {
@@ -73,7 +62,6 @@ export function HeaderBar({
   const cloudDown = status?.cloudActive === false
   // S8-10(v3): 会話中(Listen中)は任意のタイミングで切替可。逐次通訳の実行中にONすると中断して移行する
   const liveDisabled = !listening || localMode || cloudDown
-  const language = useOptionalLanguage()
   const whisperPresentation = status?.whisperModelState
     ? whisperModelPresentation(status.whisperModelState)
     : null
@@ -139,57 +127,7 @@ export function HeaderBar({
         </button>
       )}
 
-      {language && language.snapshot.preferredPair && language.snapshot.preferredMode ? (
-        <HeaderLanguageControls
-          catalog={language.catalog}
-          profile={language.snapshot.profile}
-          languageIds={language.catalog.listed
-            .map((item) => item.id)
-            .filter((id) => language.snapshot.profile.enabledLanguages.includes(id) || language.snapshot.pinnedActiveLanguages.includes(id))}
-          current={language.snapshot.committed
-            ? { ...language.snapshot.committed.pair, mode: language.snapshot.committed.mode }
-            : { ...language.snapshot.preferredPair, mode: language.snapshot.preferredMode }}
-          pending={language.snapshot.pending ? { ...language.snapshot.pending.pair, mode: language.snapshot.pending.mode } : null}
-          statusMessage={language.snapshot.pendingMessage}
-          expectedSnapshotRevision={language.snapshot.snapshotRevision}
-          onApply={(command) => language.command({
-            kind: 'change_active_capability',
-            expectedSnapshotRevision: command.expectedSnapshotRevision,
-            pair: { myLanguage: command.myLanguage, meetingLanguage: command.meetingLanguage },
-            mode: command.mode
-          }).then(() => undefined)}
-        />
-      ) : <>
-      <fieldset className="side-group">
-        <legend>相手の言語</legend>
-        <select
-          value={meetingLang}
-          title="相手が話す言語(明示指定時は認識言語を固定。自動判定は日英中以外の確定を除外)"
-          onChange={(e) => onMeetingLangChange(e.target.value as ListenLang)}
-        >
-          {MEETING_LANGS.map((l) => (
-            <option key={l} value={l}>
-              {LANG_LABEL[l]}
-            </option>
-          ))}
-        </select>
-      </fieldset>
-
-      <fieldset className="side-group">
-        <legend>自分の言語</legend>
-        <select
-          value={myLang}
-          title="自分が話す言語(字幕の翻訳先でもある。マイクはシステム既定と同じ実機へ自動追従)"
-          onChange={(e) => onMyLangChange(e.target.value as Lang)}
-        >
-          {MY_LANGS.map((l) => (
-            <option key={l} value={l}>
-              {LANG_LABEL[l]}
-            </option>
-          ))}
-        </select>
-      </fieldset>
-      </>}
+      <HeaderLanguageControls />
 
       {/* 状態表示(右寄せ) */}
       <span className="status">
@@ -232,7 +170,7 @@ export function HeaderBar({
       >
         <EllipsisIcon />
       </button>
-      <button className="settings-btn" title="設定(APIキー・通訳キー・デバイス状態など)" onClick={onOpenSettings}>
+      <button ref={settingsButtonRef} className="settings-btn" title="設定(APIキー・通訳キー・デバイス状態など)" onClick={onOpenSettings}>
         ⚙ 設定
       </button>
       {!rightVisible && (

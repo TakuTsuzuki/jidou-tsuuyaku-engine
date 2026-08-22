@@ -868,6 +868,20 @@ body {
     grid-row: 2;
   }
 }
+@container center-pane (max-width: 300px) {
+  .speakbar:not(.phase-live) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .speakbar:not(.phase-live) .interpret-btn,
+  .speakbar:not(.phase-live) .send {
+    grid-column: 1;
+    width: 100%;
+    min-width: 0;
+    justify-content: center;
+  }
+  .speakbar:not(.phase-live) .interpret-btn { grid-row: 2; }
+  .speakbar:not(.phase-live) .send { grid-row: 3; }
+}
 
 /* S30-12: 描画エラー時の代替表示(パネル単位で切り離し、画面全体は生かす) */
 .panel-error {
@@ -939,7 +953,7 @@ main[data-language-shared-root='hydration'] {
   background: var(--accent);
 }
 .language-setup-route fieldset,
-.settings-language-editor section {
+.settings-language-editor {
   display: grid;
   gap: 14px;
   min-width: 0;
@@ -956,7 +970,7 @@ main[data-language-shared-root='hydration'] {
   font-weight: 700;
 }
 .language-setup-route label,
-.settings-language-editor label {
+.settings-language-editor .language-header-field {
   min-height: 28px;
 }
 .language-setup-route > [role='alert'] {
@@ -968,7 +982,6 @@ main[data-language-shared-root='hydration'] {
 }
 .language-setup-route input[type='search'],
 .language-setup-route select,
-.settings-language-editor input[type='search'],
 .settings-language-editor select {
   min-height: 36px;
   width: 100%;
@@ -1119,6 +1132,41 @@ main[data-language-shared-root='hydration'] button {
   cursor: wait;
   opacity: 0.72;
 }
+.language-pair-settings {
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  min-inline-size: 0;
+  max-inline-size: none;
+}
+.language-endonym {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.language-preference-notices {
+  display: grid;
+  gap: 6px;
+}
+.language-preference-notice,
+.language-migration-review,
+.language-settings-error {
+  margin: 0;
+  padding: 8px 10px;
+  border-inline-start: 3px solid var(--info);
+  background: color-mix(in srgb, var(--info) 8%, transparent);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.language-preference-notice.error,
+.language-settings-error {
+  border-inline-start-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+}
+.language-preference-notice.review,
+.language-migration-review {
+  border-inline-start-color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 8%, transparent);
+}
 .language-runtime-error,
 .language-runtime-status {
   grid-column: 1 / -1;
@@ -1222,6 +1270,14 @@ main[data-language-shared-root='hydration'] :focus-visible {
   height: 18px;
   flex: 0 0 auto;
   accent-color: var(--accent);
+}
+@media (max-width: 960px) {
+  .status {
+    flex: 1 1 100%;
+    min-width: 0;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
 }
 @media (max-width: 420px) {
   html,

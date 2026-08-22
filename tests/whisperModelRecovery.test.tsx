@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { SttRecoveryBanner } from '../src/renderer/src/components/SttRecoveryBanner'
 import { whisperModelPresentation } from '../src/shared/whisperModelStatus'
 import { HeaderBar } from '../src/renderer/src/components/HeaderBar'
+import { LanguagePreferencesProvider } from '../src/renderer/src/language/LanguagePreferencesProvider'
 
 describe('OD-4 whisper model recovery presentation', () => {
   it('uses the fixed preparing copy during automatic download and exposes no manual action yet', () => {
@@ -38,35 +39,54 @@ describe('OD-4 whisper model recovery presentation', () => {
   })
 
   it('keeps download preparation visible when unrelated status messages arrive later', () => {
+    window.cockpit = {
+      on: vi.fn(() => () => {}),
+      languagePreferencesSnapshot: vi.fn().mockResolvedValue({
+        ok: true,
+        snapshot: {
+          hydration: 'ready',
+          preferences: {
+            schemaVersion: 2,
+            revision: 1,
+            selfLanguage: 'ja',
+            otherLanguage: 'en',
+            selfLanguageSource: 'system',
+            v1MtimeAtMigration: null
+          },
+          selectableLanguages: ['en', 'ja', 'zh-Hans', 'ko'],
+          pending: false,
+          issue: 'none'
+        }
+      }),
+      languagePreferencesCommand: vi.fn()
+    } as never
     render(
-      <HeaderBar
-        status={{
-          listening: false,
-          sttEngine: '-',
-          sttReady: false,
-          translatorReady: false,
-          processingMode: 'local',
-          message: '翻訳エンジンを切替中…',
-          whisperModelState: { kind: 'downloading', resumedBytes: 123 }
-        }}
-        meetingLang="en"
-        myLang="ja"
-        speakPhase="idle"
-        sidebarVisible
-        rightVisible
-        onToggleSidebar={vi.fn()}
-        onToggleRight={vi.fn()}
-        onOpenMenu={vi.fn()}
-        onMeetingLangChange={vi.fn()}
-        onMyLangChange={vi.fn()}
-        onToggleListen={vi.fn()}
-        onToggleLive={vi.fn()}
-        onOpenSettings={vi.fn()}
-        onOpenApiSettings={vi.fn()}
-        onOpenBilling={vi.fn()}
-        onRetryWhisperModel={vi.fn()}
-        billingBadge={{ label: '料金と利用状況', accessibleName: '料金と利用状況', tone: 'neutral' }}
-      />
+      <LanguagePreferencesProvider>
+        <HeaderBar
+          status={{
+            listening: false,
+            sttEngine: '-',
+            sttReady: false,
+            translatorReady: false,
+            processingMode: 'local',
+            message: '翻訳エンジンを切替中…',
+            whisperModelState: { kind: 'downloading', resumedBytes: 123 }
+          }}
+          speakPhase="idle"
+          sidebarVisible
+          rightVisible
+          onToggleSidebar={vi.fn()}
+          onToggleRight={vi.fn()}
+          onOpenMenu={vi.fn()}
+          onToggleListen={vi.fn()}
+          onToggleLive={vi.fn()}
+          onOpenSettings={vi.fn()}
+          onOpenApiSettings={vi.fn()}
+          onOpenBilling={vi.fn()}
+          onRetryWhisperModel={vi.fn()}
+          billingBadge={{ label: '料金と利用状況', accessibleName: '料金と利用状況', tone: 'neutral' }}
+        />
+      </LanguagePreferencesProvider>
     )
     expect(screen.getByRole('status')).toHaveTextContent('音声認識の準備中')
     expect(screen.queryByText('翻訳エンジンを切替中…')).toBeNull()

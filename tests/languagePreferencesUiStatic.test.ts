@@ -1,0 +1,75 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { DEFAULT_SETTINGS } from '../src/shared/types'
+import { mergeSettingsPatch } from '../src/main/settings'
+
+const root = process.cwd()
+const read = (path: string): string => readFileSync(join(root, path), 'utf8')
+
+describe('Language Settings V2 Phase 5 production surface', () => {
+  it('does not let legacy settings patches write myLang or meetingLang', () => {
+    const next = mergeSettingsPatch(
+      { ...DEFAULT_SETTINGS, myLang: 'ja', meetingLang: 'en' },
+      { myLang: 'ko', meetingLang: 'zh' }
+    )
+    expect(next.myLang).toBe('ja')
+    expect(next.meetingLang).toBe('en')
+  })
+
+  it('has no renderer LISTEN_SET_LANGS call or legacy language settings write', () => {
+    const renderer = [
+      'src/renderer/src/App.tsx',
+      'src/renderer/src/components/HeaderBar.tsx',
+      'src/renderer/src/components/SettingsModal.tsx'
+    ].map(read).join('\n')
+    expect(renderer).not.toMatch(/\.setListenLangs\s*\(/u)
+    expect(renderer).not.toMatch(/persistSetting\s*\(\s*\{\s*(?:myLang|meetingLang)/u)
+    expect(renderer).not.toMatch(/saveSettings\s*\(\s*\{[^}]*\b(?:myLang|meetingLang)\b/su)
+  })
+
+  it('keeps one V2 provider owner for both existing Header controls and Settings', () => {
+    const headerBar = read('src/renderer/src/components/HeaderBar.tsx')
+    const header = read('src/renderer/src/components/language/HeaderLanguageControls.tsx')
+    const settings = read('src/renderer/src/components/language/SettingsLanguageEditor.tsx')
+    expect(headerBar).toContain('<HeaderLanguageControls')
+    expect(header).toContain('useLanguagePreferences()')
+    expect(settings).toContain('useLanguagePreferences()')
+    expect(header).not.toContain('useLanguage()')
+    expect(settings).not.toContain('useLanguage()')
+  })
+
+  it('removes every wizard/search/filter/matrix owner from production routes', () => {
+    const production = [
+      'src/renderer/src/main.tsx',
+      'src/renderer/src/App.tsx',
+      'src/renderer/src/components/HeaderBar.tsx',
+      'src/renderer/src/components/SettingsModal.tsx',
+      'src/renderer/src/components/language/HeaderLanguageControls.tsx',
+      'src/renderer/src/components/language/SettingsLanguageEditor.tsx'
+    ].map(read).join('\n')
+    for (const forbidden of [
+      'LanguageSetupRoute',
+      'SettingsLanguageSection',
+      'CapabilityMatrix',
+      'searchLanguages',
+      'region filter',
+      'enabledLanguages'
+    ]) expect(production).not.toContain(forbidden)
+  })
+
+  it('keeps simultaneous before the existing HeaderLanguageControls in the production DOM source', () => {
+    const headerBar = read('src/renderer/src/components/HeaderBar.tsx')
+    expect(headerBar.indexOf('className={`live-switch')).toBeGreaterThan(0)
+    expect(headerBar.indexOf('<HeaderLanguageControls')).toBeGreaterThan(
+      headerBar.indexOf('className={`live-switch')
+    )
+  })
+
+  it('removes needs_setup from close and quit gates', () => {
+    const main = read('src/main/index.ts')
+    for (const block of main.match(/(?:before-quit|close)[\s\S]{0,1800}/gu) ?? []) {
+      expect(block).not.toContain('needs_setup')
+    }
+  })
+})

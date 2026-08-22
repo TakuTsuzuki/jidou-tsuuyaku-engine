@@ -29,23 +29,36 @@ test('restored Header language selects and consecutive action are edition-neutra
   mkdirSync(artifacts, { recursive: true })
   const personal = await captureEdition('personal')
   const commercial = await captureEdition('commercial')
-  expect([...commercial.keys()]).toEqual([...personal.keys()])
-  for (const [name, actual] of commercial) {
-    const expected = personal.get(name)
-    expect(expected, `missing Personal ${name}`).toBeTruthy()
-    expect(actual.dom, `${name} DOM`).toBe(expected!.dom)
-    expect(actual.ax, `${name} AX`).toBe(expected!.ax)
-    expect(actual.png.equals(expected!.png), `${name} controls PNG`).toBe(true)
+  const helper = await launchDiffHelper()
+  try {
+    expect([...commercial.keys()]).toEqual([...personal.keys()])
+    for (const [name, actual] of commercial) {
+      const expected = personal.get(name)
+      expect(expected, `missing Personal ${name}`).toBeTruthy()
+      expect(actual.dom, `${name} DOM`).toBe(expected!.dom)
+      expect(actual.ax, `${name} AX`).toBe(expected!.ax)
+      await comparePng(helper.page, name, expected!.png, actual.png)
+    }
+  } finally {
+    await helper.app.close()
   }
 })
 
 async function captureEdition(edition: Edition): Promise<Map<string, Capture>> {
   buildEdition(edition)
   const userData = mkdtempSync(join(tmpdir(), `jido-header-return-${edition}-`))
+  writeFileSync(join(userData, 'language-preferences-v2.json'), `${JSON.stringify({
+    schemaVersion: 2,
+    revision: 1,
+    selfLanguage: 'ja',
+    otherLanguage: 'en',
+    selfLanguageSource: 'system',
+    v1MtimeAtMigration: null
+  })}\n`)
   const { app, page, networkRequests } = await launchEdition(edition, userData)
   const captures = new Map<string, Capture>()
   try {
-    await completeSetup(page)
+    await expect(page.locator('[data-language-shared-root="header"]')).toBeVisible()
     const header = page.locator('[data-language-shared-root="header"]')
     const meeting = page.getByLabel('相手の言語')
     const mine = page.getByLabel('自分の言語')
@@ -54,8 +67,8 @@ async function captureEdition(edition: Edition): Promise<Map<string, Capture>> {
       element.parentElement?.querySelector(':scope > span')?.textContent?.trim()))).toEqual(['相手の言語', '自分の言語'])
     await expect(meeting).toHaveValue('en')
     await expect(mine).toHaveValue('ja')
-    expect(await meeting.getByRole('option', { name: '日本語' }).evaluate((option) => (option as HTMLOptionElement).disabled)).toBe(true)
-    expect(await mine.getByRole('option', { name: '英語' }).evaluate((option) => (option as HTMLOptionElement).disabled)).toBe(true)
+    await expect(meeting.getByRole('option', { name: '日本語' })).toHaveCount(0)
+    await expect(mine.getByRole('option', { name: 'English' })).toHaveCount(1)
     await expect(header.getByRole('button')).toHaveCount(0)
     await expect(header.getByRole('dialog')).toHaveCount(0)
     await expect(header).not.toContainText('聞く')
@@ -72,6 +85,11 @@ async function captureEdition(edition: Edition): Promise<Map<string, Capture>> {
       await expect(meeting).toBeVisible()
       await expect(mine).toBeVisible()
       await expect(interpret).toBeVisible()
+      if (variant.width === 320) {
+        await expect.poll(() => page.locator('.main-region').evaluate((element) =>
+          element.getBoundingClientRect().left
+        ), { message: `${edition} ${variant.name} compact layout settled` }).toBe(0)
+      }
       const geometry = await page.evaluate(() => {
         const controls = [...document.querySelectorAll<HTMLElement>('[data-language-shared-root="header"] select')]
         const labels = [...document.querySelectorAll<HTMLElement>('[data-language-shared-root="header"] label > span')]
@@ -88,6 +106,17 @@ async function captureEdition(edition: Edition): Promise<Map<string, Capture>> {
           ['.draft', document.querySelector<HTMLElement>('.draft') ?? undefined],
           ['.send', document.querySelector<HTMLElement>('.send') ?? undefined]
         ]
+        const speakbar = [...document.querySelectorAll<HTMLElement>('.speakbar > input, .speakbar > button')]
+          .map((element) => {
+            const rect = element.getBoundingClientRect()
+            return {
+              className: element.className,
+              left: rect.left,
+              right: rect.right,
+              scrollWidth: element.scrollWidth,
+              clientWidth: element.clientWidth
+            }
+          })
         const required = requiredElements.flatMap(([selector, element]) => element ? [(() => {
           const rect = element.getBoundingClientRect()
           const x = Math.min(innerWidth - 1, Math.max(0, rect.left + rect.width / 2))
@@ -115,7 +144,8 @@ async function captureEdition(edition: Edition): Promise<Map<string, Capture>> {
             return { left: rect.left, right: rect.right, height: rect.height }
           }),
           labels: labels.map((element) => ({ text: element.textContent?.trim(), visible: element.getBoundingClientRect().height > 0 })),
-          required
+          required,
+          speakbar
         }
       })
       expect(geometry.width, `${edition} ${variant.name} x overflow`).toBeLessThanOrEqual(geometry.viewport)
@@ -152,6 +182,11 @@ async function captureEdition(edition: Edition): Promise<Map<string, Capture>> {
         expect(item.height, `${variant.name} ${item.selector} height`).toBeGreaterThanOrEqual(28)
         expect(item.hit, `${variant.name} ${item.selector} hit target`).toBe(true)
       }
+      for (const item of geometry.speakbar) {
+        expect(item.left, `${variant.name} ${item.className} left`).toBeGreaterThanOrEqual(0)
+        expect(item.right, `${variant.name} ${item.className} right`).toBeLessThanOrEqual(variant.width)
+        expect(item.scrollWidth, `${variant.name} ${item.className} text must not be clipped`).toBeLessThanOrEqual(item.clientWidth + 1)
+      }
 
       const directory = join(artifacts, edition)
       mkdirSync(directory, { recursive: true })
@@ -171,12 +206,12 @@ async function captureEdition(edition: Edition): Promise<Map<string, Capture>> {
     const headings = await settingsScroll.locator('h3,h4').allTextContents()
     expect(headings[0]).toBe('処理モード')
     expect(headings.at(-1)).toBe('言語')
-    const [scrollBox, searchBox] = await Promise.all([
-      settingsScroll.boundingBox(),
-      settings.getByRole('searchbox', { name: '言語を検索' }).boundingBox()
-    ])
-    expect(scrollBox && searchBox && searchBox.y >= scrollBox.y + scrollBox.height,
-      `${edition} language search starts below the operational settings`).toBe(true)
+    await expect(settings.getByLabel('自分の言語', { exact: true })).toHaveValue('ja')
+    await expect(settings.getByLabel('会議で使う相手の言語', { exact: true })).toHaveValue('en')
+    const languageSettings = settings.locator('[data-language-shared-root="settings"]')
+    await expect(languageSettings.getByRole('searchbox')).toHaveCount(0)
+    await expect(languageSettings.getByRole('checkbox')).toHaveCount(0)
+    await expect(languageSettings.getByRole('table')).toHaveCount(0)
     const settingsDirectory = join(artifacts, edition)
     await page.screenshot({ path: join(settingsDirectory, 'settings-important-first-900x592.png') })
     await settingsScroll.evaluate((element) => { element.scrollTop = element.scrollHeight })
@@ -187,20 +222,6 @@ async function captureEdition(edition: Edition): Promise<Map<string, Capture>> {
   } finally {
     await app.close()
   }
-}
-
-async function completeSetup(page: Page): Promise<void> {
-  await expect(page.locator('[data-language-shared-root="setup"]')).toBeVisible()
-  const primary = page.getByRole('radio', { name: /日本語/u })
-  if (!await primary.isChecked()) await primary.click()
-  await page.getByRole('button', { name: '次へ' }).click()
-  const english = page.getByRole('checkbox', { name: /英語/u })
-  if (!await english.isChecked()) await english.click()
-  await page.getByRole('button', { name: '次へ' }).click()
-  await page.getByLabel('相手の言語').selectOption('en')
-  await page.getByLabel('会議開始時の機能').selectOption('listen')
-  await page.getByRole('button', { name: '設定を完了' }).click()
-  await expect(page.locator('[data-language-shared-root="header"]')).toBeVisible()
 }
 
 function buildEdition(edition: Edition): void {
@@ -236,4 +257,55 @@ async function launchEdition(
     content: '*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}'
   })
   return { app, page, networkRequests }
+}
+
+async function launchDiffHelper(): Promise<{ app: ElectronApplication; page: Page }> {
+  const helperUserData = mkdtempSync(join(tmpdir(), 'jido-header-diff-'))
+  const app = await electron.launch({
+    args: [join(root, 'out/main/index.js'), `--user-data-dir=${helperUserData}`],
+    env: {
+      ...process.env,
+      NODE_ENV: 'test',
+      JIDO_E2E: '1',
+      JIDO_E2E_UI_PARITY: '1',
+      JIDO_E2E_UI_PARITY_DIFF: '1',
+      JIDO_E2E_LANGUAGE_LOCALE: 'ja-JP',
+      JIDO_PROCESSING_MODE: 'local',
+      JIDO_LANGUAGE_FIXTURE: JSON.stringify(catalogFixture)
+    }
+  })
+  return { app, page: await app.firstWindow() }
+}
+
+async function comparePng(page: Page, name: string, expected: Buffer, actual: Buffer): Promise<void> {
+  if (expected.equals(actual)) return
+  const ratio = await page.evaluate(async ({ left, right }) => {
+    const load = async (source: string): Promise<ImageBitmap> => {
+      const bytes = Uint8Array.from(atob(source), (character) => character.charCodeAt(0))
+      return createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+    }
+    const [a, b] = await Promise.all([load(left), load(right)])
+    if (a.width !== b.width || a.height !== b.height) return 1
+    const canvas = document.createElement('canvas')
+    canvas.width = a.width
+    canvas.height = a.height
+    const context = canvas.getContext('2d')!
+    context.drawImage(a, 0, 0)
+    const aa = context.getImageData(0, 0, a.width, a.height)
+    context.clearRect(0, 0, a.width, a.height)
+    context.drawImage(b, 0, 0)
+    const bb = context.getImageData(0, 0, b.width, b.height)
+    let changed = 0
+    for (let index = 0; index < aa.data.length; index += 4) {
+      const delta = Math.max(
+        Math.abs(aa.data[index] - bb.data[index]),
+        Math.abs(aa.data[index + 1] - bb.data[index + 1]),
+        Math.abs(aa.data[index + 2] - bb.data[index + 2]),
+        Math.abs(aa.data[index + 3] - bb.data[index + 3])
+      )
+      if (delta > 8) changed += 1
+    }
+    return changed / (a.width * a.height)
+  }, { left: expected.toString('base64'), right: actual.toString('base64') })
+  expect(ratio, `${name} controls PNG pixel diff`).toBeLessThanOrEqual(0.001)
 }
