@@ -6,6 +6,8 @@ import { BUNDLE_MARKER, EDITION } from '@edition/main'
 
 const projectRoot = appRoot
 const virtualMicOverride = process.env.JIDO_VIRTUAL_MIC?.trim()
+const e2eCloudHealthProbe =
+  process.env.JIDO_E2E === '1' ? process.env.JIDO_E2E_CLOUD_HEALTH_URL?.trim() : undefined
 
 /**
  * モデル/プロバイダ選択・閾値の単一の集約点(不変条件「ハードコード禁止」)。
@@ -21,7 +23,16 @@ export const config = {
   virtualMic: {
     candidates: virtualMicOverride
       ? ([virtualMicOverride, ...VIRTUAL_MIC_CANDIDATES] as readonly string[])
-      : VIRTUAL_MIC_CANDIDATES
+      : VIRTUAL_MIC_CANDIDATES,
+    selfTest: {
+      /**
+       * NinjaMic 16chをmonoで読み戻すとCoreAudio channel mixで約1/100へ減衰する実測
+       * (S9-7/V9)に合わせる。仮想マイクのidleはデジタル無音なので0.2%で判別できる。
+       */
+      peakThreshold: 64,
+      readyTimeoutMs: 2_000,
+      listenMs: 900
+    }
   },
   /**
    * S32-1: クラウドSTT=OpenAI Realtime transcription(WebSocket、partial+final)。
@@ -44,7 +55,7 @@ export const config = {
    * (401応答でも「到達」)。判定純関数は@shared/cloudHealth。
    */
   cloudHealth: {
-    probeUrl: 'https://api.openai.com/v1/models',
+    probeUrl: e2eCloudHealthProbe || 'https://api.openai.com/v1/models',
     probeTimeoutMs: 3_000,
     /** オンライン確認後の再検査間隔 */
     okIntervalMs: 30_000,
@@ -231,6 +242,21 @@ export const config = {
     maxRestartsPerMinute: 6,
     voiceProcessing: process.env.JIDO_CAPTURE_EC === '1'
   },
+  /**
+   * S40-1(AP-26): 取込chの健全性監視と自己修復の閾値。
+   *
+   * 相手ch(システム出力タップ)は**会議の自然な沈黙が正当なデジタル無音**なので、
+   * マイク(S7-11の15s)と同じ窓では誤警告になる(実地2026-08-20: 誰も話していない
+   * 15秒で「会議音声が届いていません」が出て、会議終了まで画面に残った)。
+   * 警告窓は沈黙より長く取り、タップ再起動はさらに待ってから、回数上限付きで行う。
+   */
+  captureHealth: {
+    remoteSilentWindowMs: 60_000,
+    /** この本数の無音窓が連続したらタップを再起動する(60s × 3 = 180s) */
+    remoteRepairAfterWindows: 3,
+    /** 1会議あたりのタップ再起動上限(暴走で音声を落とし続けない) */
+    maxRemoteRepairs: 2
+  },
   listen: {
     /** S19: 発言ログ調停の履歴窓・類似閾値・時間マージン */
     logArbiter: {
@@ -252,7 +278,9 @@ export const config = {
       engine: (process.env.JIDO_STT_ENGINE === 'openai' ||
       process.env.JIDO_STT_ENGINE === 'localWhisper'
         ? process.env.JIDO_STT_ENGINE
-        : 'auto') as 'auto' | 'openai' | 'localWhisper'
+        : 'auto') as 'auto' | 'openai' | 'localWhisper',
+      /** Cloud completed turns are reordered/merged before product-level commit. */
+      stabilization: { quietMs: 1_800, maxWaitMs: 4_000 }
       // 会議言語/自分の言語はUIの言語選択(ListenOptions)で指定する
     },
     translator: {

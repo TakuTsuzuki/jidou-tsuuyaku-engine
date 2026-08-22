@@ -12,7 +12,9 @@ import type {
   TranscriptSegment,
   TranslationUpdate
 } from '@shared/types'
+import { applyTranslationUpdate, upsertTranscriptSegment } from '@shared/transcriptTimeline'
 import { IPC } from '@shared/ipc'
+import { displaySpeakerLabel } from '@shared/speakerLabel'
 import type { HistoryEntry, HistoryFolder, HistorySessionData } from '@shared/history'
 import {
   DEFAULT_UI_LAYOUT,
@@ -35,6 +37,37 @@ import {
   type SpeakMarker,
   type SpeakPlaybackPosition
 } from '@shared/playbackPosition'
+import { useOptionalLanguage } from './language/LanguageProvider'
+import { createEditionBillingGateway } from '@edition/renderer'
+import { AccountBillingSurface } from './billing/AccountBillingSurface'
+import { initialBillingState, reduceBillingState } from './billing/reducer'
+import type {
+  BillingState,
+  ConsentDocument,
+  MoneySnapshot,
+  PriceSnapshot,
+  PurchaseActionPresentation
+} from './billing/types'
+import { parseMoneySnapshot } from './billing/types'
+import { billingModeForLanguage, quotaBadgePresentation } from './billing/format'
+import { resolveResponsivePanels, type CompactPanel } from './responsiveLayout'
+
+function billingParityState(name: unknown, surface: BillingState['surface']): BillingState | null {
+  const base = { ...initialBillingState(), surface, activeAttemptId: 'pur_e2e_read_only' }
+  switch (name) {
+    case 'loading': return { ...base, purchaseUi: { kind: 'loading_snapshot' } }
+    case 'empty': return { ...base, purchaseUi: { kind: 'snapshot_unavailable' } }
+    case 'checkout_ready': return { ...base, purchaseUi: { kind: 'checkout_open', attemptId: base.activeAttemptId! }, serverPurchase: 'checkout_ready', watcher: 'active' }
+    case 'processing': return { ...base, purchaseUi: { kind: 'awaiting_payment', attemptId: base.activeAttemptId! }, serverPurchase: 'payment_processing', watcher: 'active' }
+    case 'credited': return { ...base, purchaseUi: { kind: 'awaiting_payment', attemptId: base.activeAttemptId! }, serverPurchase: 'credited' }
+    case 'expired': return { ...base, purchaseUi: { kind: 'awaiting_payment', attemptId: base.activeAttemptId! }, serverPurchase: 'expired' }
+    case 'needs_review': return { ...base, purchaseUi: { kind: 'failed', localSupportReference: 'psr_e2e_read_only' }, serverPurchase: 'needs_review' }
+    case 'delayed': return { ...base, purchaseUi: { kind: 'awaiting_payment', attemptId: base.activeAttemptId! }, serverPurchase: 'payment_processing', watcher: 'delayed' }
+    case 'paused': return { ...base, purchaseUi: { kind: 'awaiting_payment', attemptId: base.activeAttemptId! }, serverPurchase: 'payment_processing', watcher: 'monitoring_paused' }
+    case 'offline': return { ...base, purchaseUi: { kind: 'failed', localSupportReference: 'loc_e2e_read_only' }, activeAttemptId: null, watcher: 'transport_error' }
+    default: return null
+  }
+}
 
 /**
  * コクピット v2(docs/DESIGN-UI-COCKPIT-V2.md §2)
@@ -44,6 +77,7 @@ import {
  * 境界はドラッグでリサイズ(S26-5)。共有セーフモード(S22)でサイドバー等を隠す。
  */
 export function App(): React.JSX.Element {
+  const language = useOptionalLanguage()
   const [segments, setSegments] = useState<TranscriptSegment[]>([])
   const [liveMinutes, setLiveMinutes] = useState<LiveMinutes | null>(null)
   const [status, setStatus] = useState<AppStatus | null>(null)
@@ -55,6 +89,14 @@ export function App(): React.JSX.Element {
   // S31-3: 議事録パネルの「更新」(即時再生成。ファイルは書かない)
   const [refreshingMinutes, setRefreshingMinutes] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
+  const [settingsSuspended, setSettingsSuspended] = useState(false)
+  const [billingState, setBillingState] = useState<BillingState>(initialBillingState)
+  const [billingMoney, setBillingMoney] = useState<MoneySnapshot | null>(null)
+  const [billingPrice, setBillingPrice] = useState<PriceSnapshot | null>(null)
+  const [billingAction, setBillingAction] = useState<PurchaseActionPresentation | null>(null)
+  const [billingSnapshotId, setBillingSnapshotId] = useState<string | null>(null)
+  const [billingLegalDocuments, setBillingLegalDocuments] = useState<readonly ConsentDocument[]>([])
+  const [billingBanner, setBillingBanner] = useState<'warning' | 'exhausted' | null>(null)
   // S26-8: クリッカブルステータスから設定を開く時の節指定(LLMバッジ→apiKey等)
   const [settingsFocus, setSettingsFocus] = useState<'apiKey' | 'devices' | null>(null)
   // S31-1: 通訳ボタンのキーバッジ用。refではなくstateで持つ(⚙で変えたら即座に見た目へ出す)
@@ -72,16 +114,47 @@ export function App(): React.JSX.Element {
   const [liveBadge, setLiveBadge] = useState(0)
   // S26-5: 3カラムレイアウト(スプリッタ幅・折りたたみ)。設定から復元
   const [layout, setLayout] = useState<UiLayout>(DEFAULT_UI_LAYOUT)
+  const [compactViewport, setCompactViewport] = useState(false)
+  const [compactPanel, setCompactPanel] = useState<CompactPanel>(null)
   const prevSpeakPhase = useRef<SpeakState['phase']>('idle')
   // S18-1: ネイティブ再生のプレイヤー世代(playback-stalled自動復旧で進む)。
   // 世代が変わったら再生位置0リセットなので、live中は旧基準のマーカーを破棄する
   const playbackGeneration = useRef(-1)
   const settingsRef = useRef<SafeSettings | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
+  const billingGatewayRef = useRef(createEditionBillingGateway())
+  const billingOriginRef = useRef<'header' | 'banner' | 'settings'>('header')
+  const headerBillingButtonRef = useRef<HTMLButtonElement>(null)
+  const bannerBillingButtonRef = useRef<HTMLButtonElement>(null)
+  const settingsBillingButtonRef = useRef<HTMLButtonElement>(null)
+  const settingsModalRef = useRef<HTMLDivElement>(null)
+  const settingsScrollTopRef = useRef(0)
+  const billingLoadGenerationRef = useRef(0)
   const layoutRef = useRef<UiLayout>(DEFAULT_UI_LAYOUT)
   const viewingRef = useRef(false)
   layoutRef.current = layout
   viewingRef.current = viewing !== null
+
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return
+    const query = window.matchMedia('(max-width: 420px)')
+    const sync = (): void => {
+      setCompactViewport(query.matches)
+      if (!query.matches) setCompactPanel(null)
+    }
+    sync()
+    query.addEventListener('change', sync)
+    return () => query.removeEventListener('change', sync)
+  }, [])
+
+  useEffect(() => {
+    if (!compactViewport || compactPanel === null) return
+    const closeOnEscape = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') setCompactPanel(null)
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [compactPanel, compactViewport])
 
   useEffect(() => {
     const offs = [
@@ -92,11 +165,8 @@ export function App(): React.JSX.Element {
           if (i < 0) {
             // S26: 閲覧モード中の新着finalはサイドバーの未読バッジで知らせる(§2.3)
             if (viewingRef.current && s.isFinal) setLiveBadge((b) => b + 1)
-            return [...prev, s]
           }
-          const next = [...prev]
-          next[i] = { ...next[i], ...s }
-          return next
+          return upsertTranscriptSegment(prev, s)
         })
       }),
       window.cockpit?.on(IPC.M2R.TRANSCRIPT_REMOVE, (payload) => {
@@ -105,13 +175,7 @@ export function App(): React.JSX.Element {
       }),
       window.cockpit?.on(IPC.M2R.TRANSLATION, (u) => {
         const t = u as TranslationUpdate
-        setSegments((prev) =>
-          prev.map((p) =>
-            p.id === t.segmentId
-              ? { ...p, translations: { ...p.translations, [t.lang]: t.text } }
-              : p
-          )
-        )
+        setSegments((prev) => applyTranslationUpdate(prev, t))
       }),
       window.cockpit?.on(IPC.M2R.LIVE_MINUTES, (l) => setLiveMinutes(l as LiveMinutes)),
       window.cockpit?.on(IPC.M2R.STATUS, (s) => setStatus(s as AppStatus)),
@@ -151,6 +215,61 @@ export function App(): React.JSX.Element {
           if (prevSpeakPhase.current === 'live') setSpeakMarkers([])
         }
         setPlayedBytes(position.playedBytes)
+      }),
+      window.cockpit?.on(IPC.M2R.COMMERCIAL_RELAY_EVENT, (payload) => {
+        if (typeof payload !== 'object' || payload === null) return
+        const event = payload as { type?: unknown; purchase?: unknown; money?: unknown; level?: unknown }
+        if (event.type === 'billing_notification_click') {
+          void openBilling('banner', (event as { surface?: unknown }).surface === 'open_recovery' ? 'open_recovery' : 'open_summary')
+        }
+        if (event.type === 'billing_parity_state') {
+          setBillingState((previous) => billingParityState(
+            (event as { state?: unknown }).state,
+            previous.surface
+          ) ?? previous)
+        }
+        if (event.type === 'money_snapshot') {
+          const nextMoney = parseMoneySnapshot(event.money)
+          if (nextMoney) setBillingMoney(nextMoney)
+        }
+        if (event.type === 'quota_exhausted') setBillingBanner('exhausted')
+        if (event.type === 'purchase_prompt' ||
+          (event.type === 'quota_warning' && (event.level === 10 || event.level === 5))) {
+          setBillingBanner('warning')
+        }
+        if (event.type === 'purchase_status' && typeof event.purchase === 'object' && event.purchase !== null) {
+          const purchase = event.purchase as {
+            purchaseAttemptId?: unknown
+            state?: unknown
+            watcher?: unknown
+            localSupportReference?: unknown
+            supportReference?: unknown
+          }
+          const attemptId = typeof purchase.purchaseAttemptId === 'string' ? purchase.purchaseAttemptId : null
+          const serverPurchase = ['checkout_ready', 'payment_processing', 'credited', 'expired', 'needs_review'].includes(String(purchase.state))
+            ? purchase.state as BillingState['serverPurchase']
+            : null
+          const watcher = ['idle', 'active', 'delayed', 'monitoring_paused', 'transport_error'].includes(String(purchase.watcher))
+            ? purchase.watcher as BillingState['watcher']
+            : 'transport_error'
+          const support = typeof purchase.supportReference === 'string'
+            ? purchase.supportReference
+            : typeof purchase.localSupportReference === 'string'
+              ? purchase.localSupportReference
+              : 'loc_unavailable'
+          setBillingState((previous) => ({
+            ...previous,
+            activeAttemptId: attemptId,
+            serverPurchase,
+            watcher,
+            purchaseUi: watcher === 'transport_error'
+              ? { kind: 'failed', localSupportReference: support }
+              : attemptId
+                ? { kind: 'awaiting_payment', attemptId }
+                : { kind: 'idle' }
+          }))
+          if (serverPurchase === 'credited') setBillingBanner(null)
+        }
       })
     ]
     // S7-15: 購読確立「後」に現在状態をpullで同期する。pushだけだと、購読前に
@@ -229,22 +348,138 @@ export function App(): React.JSX.Element {
   // S33-4a/4b: マイク取込(S7系)も再生(barge-in停止・デバッグ録音タップ含む)も
   // mainへ移設済み。rendererに音声資産は残っていない
   const listening = !!status?.listening
+  const billingMode = billingModeForLanguage(
+    language?.snapshot.committed?.mode ?? language?.snapshot.preferredMode ?? null
+  )
+  const billingBadge = quotaBadgePresentation(
+    billingGatewayRef.current.kind,
+    billingMoney,
+    billingMode,
+    billingBanner === 'exhausted'
+  )
+
+  const loadBillingSnapshot = useCallback(async (generation: number) => {
+    try {
+      const snapshot = await billingGatewayRef.current.loadSnapshot(navigator.language || 'ja-JP')
+      if (generation !== billingLoadGenerationRef.current) return
+      setBillingMoney(snapshot.money)
+      setBillingPrice(snapshot.price)
+      setBillingAction(snapshot.purchaseAction)
+      setBillingSnapshotId(snapshot.catalogSnapshotId)
+      setBillingLegalDocuments(snapshot.legalDocuments)
+      setBillingState((previous) => snapshot.state
+        ? { ...snapshot.state, surface: previous.surface }
+        : reduceBillingState(previous, { type: 'SNAPSHOT_OK' }).state)
+    } catch {
+      if (generation !== billingLoadGenerationRef.current) return
+      setBillingState((previous) => reduceBillingState(previous, { type: 'SNAPSHOT_INVALID' }).state)
+    }
+  }, [])
+
+  const openBilling = useCallback(async (
+    origin: 'header' | 'banner' | 'settings',
+    surface: 'open_summary' | 'open_recovery' = 'open_summary'
+  ) => {
+    billingOriginRef.current = origin
+    if (origin === 'settings') {
+      settingsScrollTopRef.current = settingsModalRef.current?.scrollTop ?? 0
+      setSettingsSuspended(true)
+    }
+    const generation = ++billingLoadGenerationRef.current
+    setBillingMoney(null)
+    setBillingPrice(null)
+    setBillingAction(null)
+    setBillingSnapshotId(null)
+    setBillingLegalDocuments([])
+    setBillingState((previous) => reduceBillingState(previous, { type: 'OPEN', surface }).state)
+    await loadBillingSnapshot(generation)
+  }, [loadBillingSnapshot])
+
+  const retryBillingSnapshot = useCallback(() => {
+    const generation = ++billingLoadGenerationRef.current
+    setBillingMoney(null)
+    setBillingPrice(null)
+    setBillingAction(null)
+    setBillingSnapshotId(null)
+    setBillingLegalDocuments([])
+    setBillingState((previous) => ({ ...previous, purchaseUi: { kind: 'loading_snapshot' } }))
+    void loadBillingSnapshot(generation)
+  }, [loadBillingSnapshot])
+
+  const preparePurchase = useCallback(() => {
+    if (!billingSnapshotId || !billingAction) return
+    setBillingState((previous) => {
+      const selected = reduceBillingState(previous, { type: 'SELECT_PACK', snapshotId: billingSnapshotId }).state
+      return billingAction.kind === 'commercial_checkout'
+        ? reduceBillingState(selected, { type: 'CONFIRM' }).state
+        : selected
+    })
+  }, [billingAction, billingSnapshotId])
+
+  const applyEditionResult = useCallback((result: Awaited<ReturnType<typeof billingGatewayRef.current.beginPurchase>>) => {
+    setBillingState((previous) => {
+      if (result.kind === 'started') {
+        const opening = previous.purchaseUi.kind === 'opening_checkout'
+          ? previous
+          : { ...previous, purchaseUi: { kind: 'opening_checkout', attemptId: null } as const }
+        return reduceBillingState(opening, { type: 'CHECKOUT_READY_NEW', attemptId: result.purchaseAttemptId }).state
+      }
+      if (result.kind === 'unsupported_in_personal') {
+        return reduceBillingState(previous, { type: 'PERSONAL_UNSUPPORTED' }).state
+      }
+      if (result.kind === 'catalog_changed') {
+        return reduceBillingState(previous, { type: 'CATALOG_CHANGED', snapshotId: result.snapshot.catalogSnapshotId }).state
+      }
+      return previous
+    })
+    if (result.kind === 'catalog_changed') retryBillingSnapshot()
+  }, [retryBillingSnapshot])
+
+  const closeBilling = useCallback(() => {
+    const restoreSettings = settingsSuspended
+    setBillingState((previous) => reduceBillingState(previous, { type: 'SURFACE_CLOSED' }).state)
+    setSettingsSuspended(false)
+    if (restoreSettings) {
+      window.setTimeout(() => {
+        settingsBillingButtonRef.current?.focus({ preventScroll: true })
+        if (settingsModalRef.current) settingsModalRef.current.scrollTop = settingsScrollTopRef.current
+      }, 0)
+    } else {
+      window.setTimeout(() => {
+        const origin = billingOriginRef.current === 'banner'
+          ? bannerBillingButtonRef.current
+          : headerBillingButtonRef.current
+        if (origin?.isConnected && !origin.disabled) origin.focus()
+        else headerBillingButtonRef.current?.focus()
+      }, 0)
+    }
+  }, [settingsSuspended])
 
   // R19(v4)/S8-7撤廃: 同時通訳の送出は**AI訳のみ**(EpiAgent準拠)。
   // 原声ミックス(boost+compressor+GainNode→仮想マイク)はクリップ・混濁の根源として全廃した
 
   // R15: 会議音声はmainプロセスのシステム出力タップが取得するため、rendererの取込は不要
   const toggleListen = useCallback(async () => {
-    if (status?.listening) {
-      await window.cockpit?.listenStop()
-      // S26: 停止で自動保存されたセッションを一覧へ反映(議事録の非同期生成分は追い掛け更新)
-      refreshHistory()
-      setTimeout(refreshHistory, 5000)
-      return
+    try {
+      if (status?.listening) {
+        await window.cockpit?.listenStop()
+        // S26: 停止で自動保存されたセッションを一覧へ反映(議事録の非同期生成分は追い掛け更新)
+        refreshHistory()
+        setTimeout(refreshHistory, 5000)
+        return
+      }
+      setViewing(null) // §2.3: 会議が始まるのに過去ログを見ていて気づかない事故を防ぐ
+      if (!language) throw new Error('language_controller_unavailable')
+      await window.cockpit?.listenStart({ expectedSnapshotRevision: language.snapshot.snapshotRevision })
+    } catch {
+      // IPC rejectをconsoleだけへ落とすと「ボタンが押せない」ように見える。
+      // 内部reasonは露出せず、設定確認と再試行へ誘導する固定文をヘッダーへ出す。
+      setStatus((previous) => previous ? {
+        ...previous,
+        message: '開始できませんでした。クラウド接続、APIキー、言語設定を確認して、もう一度お試しください。'
+      } : previous)
     }
-    setViewing(null) // §2.3: 会議が始まるのに過去ログを見ていて気づかない事故を防ぐ
-    await window.cockpit?.listenStart({ meetingLang, myLang })
-  }, [status?.listening, meetingLang, myLang, refreshHistory])
+  }, [status?.listening, language, refreshHistory])
 
   const exportMinutes = useCallback(async () => {
     setExporting(true)
@@ -356,7 +591,7 @@ export function App(): React.JSX.Element {
               const text = shown
                 .map((s) =>
                   [
-                    `${s.speaker}: ${s.text}`,
+                    `${displaySpeakerLabel(s.speaker)}: ${s.text}`,
                     ...Object.values(s.translations ?? {}).filter(Boolean)
                   ].join('\n')
                 )
@@ -389,13 +624,14 @@ export function App(): React.JSX.Element {
     [viewing, segments, liveMinutes, hasTranscript, exporting, exportMinutes, resetThread]
   )
 
-  const sidebarShown = layout.sidebarVisible
+  const responsivePanels = resolveResponsivePanels(layout, compactViewport, compactPanel)
+  const { sidebarShown, rightShown } = responsivePanels
 
   return (
     <div className="cockpit" ref={rootRef}>
       {sidebarShown && (
         <>
-          <div className="sidebar-slot" style={{ width: layout.sidebarWidth }}>
+          <div className={`sidebar-slot ${compactViewport ? 'compact-drawer compact-drawer-start' : ''}`} inert={billingState.surface !== 'closed'} style={{ width: layout.sidebarWidth }}>
             <HistorySidebar
               folders={historyFolders}
               entries={historyEntries}
@@ -409,10 +645,12 @@ export function App(): React.JSX.Element {
               }}
               onChanged={refreshHistory}
               onNewThread={() => void resetThread()}
-              onHide={() => applyLayout({ ...layout, sidebarVisible: false }, true)}
+              onHide={() => compactViewport
+                ? setCompactPanel(null)
+                : applyLayout({ ...layout, sidebarVisible: false }, true)}
             />
           </div>
-          <div
+          {!compactViewport && <div
             className="vsplit"
             title="ドラッグで幅を調整(ダブルクリックで既定幅)"
             onPointerDown={startSidebarDrag}
@@ -422,21 +660,23 @@ export function App(): React.JSX.Element {
                 true
               )
             }
-          />
+          />}
         </>
       )}
-      <div className="main-region">
+      <div className="main-region" inert={billingState.surface !== 'closed'}>
         <HeaderBar
           status={status}
           meetingLang={meetingLang}
           myLang={myLang}
           speakPhase={speakState.phase}
-          sidebarVisible={layout.sidebarVisible}
-          rightVisible={layout.rightVisible}
-          onToggleSidebar={() =>
-            applyLayout({ ...layout, sidebarVisible: !layout.sidebarVisible }, true)
-          }
-          onToggleRight={() => applyLayout({ ...layout, rightVisible: !layout.rightVisible }, true)}
+          sidebarVisible={responsivePanels.headerSidebarVisible}
+          rightVisible={responsivePanels.headerRightVisible}
+          onToggleSidebar={() => compactViewport
+            ? setCompactPanel((current) => current === 'sidebar' ? null : 'sidebar')
+            : applyLayout({ ...layout, sidebarVisible: !layout.sidebarVisible }, true)}
+          onToggleRight={() => compactViewport
+            ? setCompactPanel((current) => current === 'right' ? null : 'right')
+            : applyLayout({ ...layout, rightVisible: !layout.rightVisible }, true)}
           onOpenMenu={openOverflowMenu}
           onMeetingLangChange={(l) => {
             setMeetingLang(l)
@@ -458,7 +698,16 @@ export function App(): React.JSX.Element {
             setSettingsFocus('apiKey')
             setShowSettings(true)
           }}
+          onOpenBilling={() => void openBilling('header')}
+          billingButtonRef={headerBillingButtonRef}
+          billingBadge={billingBadge}
         />
+        {billingBanner && billingState.surface === 'closed' && (
+          <div className={`billing-banner ${billingBanner}`} role={billingBanner === 'exhausted' ? 'alert' : 'status'} aria-live={billingBanner === 'exhausted' ? 'assertive' : 'polite'}>
+            <span>{billingBanner === 'exhausted' ? '残高が不足したため、ローカル処理で会議を続けています。' : 'クラウド利用枠が少なくなっています。'}</span>
+            <button ref={bannerBillingButtonRef} onClick={() => void openBilling('banner', 'open_recovery')}>残高を追加</button>
+          </div>
+        )}
         <div className="content-row">
           <section className="center-col">
             {viewing && (
@@ -493,6 +742,7 @@ export function App(): React.JSX.Element {
               segments={viewing ? viewing.segments : segments}
               meetingLang={meetingLang}
               myLang={myLang}
+              listening={viewing ? false : (status?.listening ?? false)}
               onPaneMenu={(segment) => openPaneMenu('transcript', segment)}
             />
             </ErrorBoundary>
@@ -509,9 +759,9 @@ export function App(): React.JSX.Element {
               playedBytes={playedBytes}
             />
           </section>
-          {layout.rightVisible && (
+          {rightShown && (
             <>
-              <div
+              {!compactViewport && <div
                 className="vsplit"
                 title="ドラッグで幅を調整(ダブルクリックで既定幅)"
                 onPointerDown={startRightDrag}
@@ -521,8 +771,8 @@ export function App(): React.JSX.Element {
                     true
                   )
                 }
-              />
-              <div className="right-slot" style={{ width: layout.rightWidth }}>
+              />}
+              <div className={`right-slot ${compactViewport ? 'compact-drawer compact-drawer-end' : ''}`} style={{ width: layout.rightWidth }}>
                 {/* S30-12: 議事録はLLMの自由出力を描画する唯一の場所。
                     壊れた値が来ても画面全体を巻き添えにしない(通訳・字幕は動かし続ける) */}
                 <ErrorBoundary label="議事録">
@@ -542,7 +792,9 @@ export function App(): React.JSX.Element {
                       .finally(() => setTimeout(() => setRefreshingMinutes(false), 1200))
                   }}
                   onPaneMenu={() => openPaneMenu('minutes')}
-                  onHide={() => applyLayout({ ...layout, rightVisible: false }, true)}
+                  onHide={() => compactViewport
+                    ? setCompactPanel(null)
+                    : applyLayout({ ...layout, rightVisible: false }, true)}
                 />
                 </ErrorBoundary>
               </div>
@@ -550,6 +802,14 @@ export function App(): React.JSX.Element {
           )}
         </div>
       </div>
+      {compactViewport && compactPanel !== null && (
+        <button
+          type="button"
+          className="compact-panel-backdrop"
+          aria-label="サイドパネルを閉じる"
+          onClick={() => setCompactPanel(null)}
+        />
+      )}
       {showSettings && (
         <SettingsModal
           deviceInfo={{
@@ -568,7 +828,42 @@ export function App(): React.JSX.Element {
             setShowSettings(false)
             setShowGuide(true)
           }}
+          onOpenBilling={() => void openBilling('settings')}
+          billingButtonRef={settingsBillingButtonRef}
+          modalRef={settingsModalRef}
+          suspended={settingsSuspended}
         />
+      )}
+      {billingState.surface !== 'closed' && (
+        <div className="billing-sheet-backdrop" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) closeBilling()
+        }}>
+          <AccountBillingSurface
+            state={billingState}
+            money={billingMoney}
+            price={billingPrice}
+            purchaseAction={billingAction}
+            locale={navigator.language || 'ja-JP'}
+            currentLaneLabel={status?.processingMode === 'local' ? 'ローカル処理' : 'クラウド処理'}
+            onPurchaseAction={() => {
+              preparePurchase()
+              return billingGatewayRef.current.beginPurchase()
+            }}
+            onEditionResult={applyEditionResult}
+            onReopenCheckout={() => billingGatewayRef.current.reopenCheckout()}
+            onRecheck={() => {
+              void billingGatewayRef.current.recheck().then((next) => {
+                if (next) setBillingState((previous) => ({ ...next, surface: previous.surface }))
+              })
+            }}
+            onRetrySnapshot={retryBillingSnapshot}
+            legalDocuments={billingLegalDocuments}
+            onOpenLegalDocument={(kind, version) => {
+              return billingGatewayRef.current.openLegalDocument(kind, version)
+            }}
+            onClose={closeBilling}
+          />
+        </div>
       )}
       {showGuide && <SetupGuideModal status={status} onClose={() => setShowGuide(false)} />}
     </div>

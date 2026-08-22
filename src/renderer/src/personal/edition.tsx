@@ -1,4 +1,9 @@
 import type { EditionCredentialSettingsProps } from '../edition/types'
+import type { EditionBillingGateway } from '../edition/types'
+import { createPersonalBillingGateway, personalPriceSnapshot } from './billing'
+import { createPersonalPurchaseAction } from '../billing/format'
+import personalPresentation from '../../../shared/billing/personal-billing-presentation.json'
+import { parsePersonalBillingPresentation } from './billing'
 
 /** P-09 marker scanned by preflight:dist for Commercial BYOK UI leakage. */
 export const EDITION_BUNDLE_MARKER = 'jido-personal-byok-settings'
@@ -31,4 +36,26 @@ export function EditionCredentialSettings({
 /** P-09: shared HeaderBar keeps a compile-time edition boundary. */
 export function EditionHeaderStatus(): null {
   return null
+}
+
+export function createEditionBillingGateway(): EditionBillingGateway {
+  const personal = createPersonalBillingGateway()
+  return {
+    kind: 'personal',
+    async loadSnapshot() {
+      const presentation = parsePersonalBillingPresentation(personalPresentation)
+      return {
+        money: await personal.loadSnapshot(),
+        price: personalPriceSnapshot(presentation),
+        catalogSnapshotId: `personal:${presentation.source_catalog_version}`,
+        purchaseAction: createPersonalPurchaseAction(),
+        legalDocuments: presentation.legal_documents
+      }
+    },
+    beginPurchase: () => personal.beginPurchase(),
+    reopenCheckout: async () => ({ kind: 'unsupported_in_personal' }),
+    recheck: async () => null,
+    openLegalDocument: async (kind, version) =>
+      await window.cockpit?.personalBillingOpenLegal?.(kind, version) ?? false
+  }
 }

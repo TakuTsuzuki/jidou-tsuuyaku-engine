@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 
 const electronMock = vi.hoisted(() => ({ opened: [] as string[], userDataDir: '/dev/null/jido-test' }))
 
@@ -29,6 +30,7 @@ import {
 import { COMMERCIAL_AUTH_PROVIDER, commercialCallbackUrl } from '../src/main/commercial/config'
 import type { CommercialAuthState } from '../src/main/commercial/types'
 import { IPC } from '@shared/ipc'
+import { PurchaseDeviceSecretStore } from '../src/main/commercial/billing/deviceSecretStore'
 
 describe('S38 / T98 Commercial UI security boundary', () => {
   it('E-h: checkout URL はStripe hostの厳密一致だけを許可する', () => {
@@ -97,6 +99,34 @@ describe('S38 / T98 Commercial UI security boundary', () => {
     expect(Object.values(IPC.R2M)).not.toContain('commercial:token:get')
     const preload = readFileSync(resolve(__dirname, '../src/preload/index.ts'), 'utf8')
     expect(preload).not.toMatch(/access[_-]?token|refresh[_-]?token/i)
+  })
+
+  it('purchase device secretはatomic durableに作成し、既存cipher破損/safeStorage不可は再生成せずfail-closeする', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'jido-device-secret-'))
+    const path = join(dir, 'device.bin')
+    const storage = {
+      isEncryptionAvailable: () => true,
+      encryptString: (value: string) => Buffer.from(`cipher:${value}`),
+      decryptString: (value: Buffer) => {
+        const raw = value.toString()
+        if (!raw.startsWith('cipher:')) throw new Error('corrupt')
+        return raw.slice('cipher:'.length)
+      }
+    }
+    try {
+      const created = new PurchaseDeviceSecretStore(path, storage, () => Buffer.alloc(32, 7)).readOrCreate()
+      expect(created).toEqual(Buffer.alloc(32, 7))
+      expect(readdirSync(dir)).toEqual(['device.bin'])
+      expect(new PurchaseDeviceSecretStore(path, storage, () => Buffer.alloc(32, 8)).readOrCreate()).toEqual(created)
+
+      writeFileSync(path, 'truncated')
+      expect(new PurchaseDeviceSecretStore(path, storage, () => Buffer.alloc(32, 9)).readOrCreate()).toBeNull()
+      expect(readFileSync(path, 'utf8')).toBe('truncated')
+      expect(new PurchaseDeviceSecretStore(path, { ...storage, isEncryptionAvailable: () => false }).readOrCreate()).toBeNull()
+      expect(readFileSync(path, 'utf8')).toBe('truncated')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   describe('S38-1 authorize URL', () => {

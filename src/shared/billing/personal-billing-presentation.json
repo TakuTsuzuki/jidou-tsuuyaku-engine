@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "source_catalog_version": "commercial-platform-api/0.3-reference-2026-08-20",
+  "source_catalog_sha256": "1c450776be2d1cb49c97ba4898423bb789603c00e9a03a4165921e93144c0b8d",
+  "generated_at": "2026-08-20T00:00:00Z",
+  "expires_at": "2026-11-18T00:00:00Z",
+  "reference_only": true,
+  "reference_notice": "参考表示。Personal版ではこのチャージを実行しません。",
+  "provider_billing_label": "設定したproviderから直接請求",
+  "display_metadata": {
+    "amount_jpy": 1000,
+    "currency": "JPY",
+    "credit_sen": 100000,
+    "credit_expires_in_days": 180,
+    "recurring": false,
+    "tax_treatment": "tax_included",
+    "estimated_seconds_by_mode": {
+      "listen": 6000,
+      "consecutive": 3000,
+      "simul": 2000
+    },
+    "estimate_computed_at": "2026-08-20T00:00:00Z"
+  },
+  "legal_documents": [
+    {
+      "kind": "commercial_transactions",
+      "version": "2026-08-20",
+      "sha256": "3909956a19051da16e3f66f527f864483e44300c1232a762c4f4cff0c402fc98"
+    },
+    {
+      "kind": "terms",
+      "version": "2026-08-20",
+      "sha256": "f2844f58e2fb4d3f8d3e5167ce6f7e594db338538cd46cbecbf2872207786e65"
+    },
+    {
+      "kind": "privacy",
+      "version": "2026-08-20",
+      "sha256": "d9f29180fbdbdec5607f444f80f07cbefabb1f391bb899244419faca8dba6a38"
+    },
+    {
+      "kind": "refund_policy",
+      "version": "2026-08-20",
+      "sha256": "11a864f08f054eba7f11461c8f9455658f25b231a4692d5153b35e33cd42fd95"
+    }
+  ]
+}

@@ -33,6 +33,18 @@ export function normalizeLang(raw?: string): Lang | undefined {
 }
 
 /**
+ * Realtime auto transcription may omit language metadata.  Use a conservative
+ * script fallback so Japanese is not sent to a Japanese translator and shown
+ * as a fake paraphrase.  Ambiguous punctuation/numbers remain unknown.
+ */
+export function inferSupportedLang(text: string): Lang | undefined {
+  if (/[\u3040-\u30ff]/u.test(text)) return 'ja'
+  if (/\p{Script=Han}/u.test(text)) return 'zh'
+  if (/[A-Za-z]/u.test(text) && !/[\u3040-\u30ff\p{Script=Han}]/u.test(text)) return 'en'
+  return undefined
+}
+
+/**
  * S2-1(v2): 翻訳ターゲットの決定(一般化)。併記ビュー(S3 v2)に合わせ、
  * {自分の言語} ∪ {相手の言語(auto時はなし)} から原文言語を除いたものを生成する。
  * 旧仕様の {ja,en} 固定は廃止(相手=中文のとき中文訳が生成されない実地バグの原因)。

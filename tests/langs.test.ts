@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   gateSttEvent,
+  inferSupportedLang,
   isSupportedLang,
   missingTranslationTargets,
   normalizeLang,
@@ -15,6 +16,15 @@ describe('S1-6 isSupportedLang', () => {
 
   it.each(['auto', 'is', 'korean', '', undefined])('%s は対応言語ではない', (lang) => {
     expect(isSupportedLang(lang)).toBe(false)
+  })
+})
+
+describe('auto言語メタデータ欠落時の文字体系フォールバック', () => {
+  it('日本語・英語・中国語を保守的に補完し、数字だけは不明のままにする', () => {
+    expect(inferSupportedLang('これは日本語です。')).toBe('ja')
+    expect(inferSupportedLang('This is English.')).toBe('en')
+    expect(inferSupportedLang('我们讨论预算。')).toBe('zh')
+    expect(inferSupportedLang('1234')).toBeUndefined()
   })
 })
 

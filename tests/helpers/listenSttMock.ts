@@ -18,10 +18,15 @@ export interface MockListenSession {
 export const listenSessions: MockListenSession[] = []
 
 let startError: Error | null = null
+let providerName = 'mock-stt'
 
 /** 以降の start() を失敗させる(nullで解除) */
 export function setListenSttStartError(err: Error | null): void {
   startError = err
+}
+
+export function setListenSttName(name: string): void {
+  providerName = name
 }
 
 export function createListenStt(_opts?: { diarize?: boolean }): {
@@ -29,7 +34,7 @@ export function createListenStt(_opts?: { diarize?: boolean }): {
   start(opts: SttSessionOptions): Promise<MockListenSession>
 } {
   return {
-    name: 'mock-stt',
+    name: providerName,
     async start(opts: SttSessionOptions): Promise<MockListenSession> {
       if (startError) throw startError
       const session: MockListenSession = {
@@ -48,4 +53,5 @@ export function createListenStt(_opts?: { diarize?: boolean }): {
 export function resetListenSttMock(): void {
   listenSessions.length = 0
   startError = null
+  providerName = 'mock-stt'
 }

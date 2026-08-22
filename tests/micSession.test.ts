@@ -34,7 +34,12 @@ interface Harness {
 }
 
 function makeHarness(
-  options: { e2eMicLabel?: string | null; voiceProcessing?: boolean } = {},
+  options: {
+    e2eMicLabel?: string | null
+    voiceProcessing?: boolean
+    micAuthStatus?: () => string
+    onCaptureBlocked?: (info: { status: string; device: string }) => void
+  } = {},
   snapshot: MicDeviceSnapshot = DEVICES
 ): Harness {
   let handlers: MicFeedHandlers | null = null
@@ -198,6 +203,54 @@ describe('S33-4a MicSessionController(取込区間の状態機械)', () => {
     expect(h.onMessage.mock.calls.some(([m]) => String(m).includes('無音'))).toBe(true)
   })
 
+  it('S40-1: 全デバイスが無音でも窓ごとに張り替え続け、権限を疑う案内を出す', async () => {
+    // 実地事故2026-08-20: 全候補が死亡登録された後は条件が偽になり、無音のまま
+    // 通知も再試行もしない固着状態になった(15分間ゼロサンプル)
+    const onCaptureBlocked = vi.fn()
+    const h = makeHarness({ micAuthStatus: () => 'granted', onCaptureBlocked })
+    h.controller.setListening(true)
+    await flush()
+    expect(h.feed.start).toHaveBeenCalledTimes(1)
+
+    for (let i = 0; i < 200; i++) h.handlers().onFrame(silentFrame()) // 1窓: 別マイクへ
+    await flush()
+    expect(h.feed.start).toHaveBeenCalledTimes(2)
+    expect(onCaptureBlocked).not.toHaveBeenCalled()
+
+    for (let i = 0; i < 200; i++) h.handlers().onFrame(silentFrame()) // 2窓: 全滅=アプリ側の疑い
+    await flush()
+    expect(h.feed.start).toHaveBeenCalledTimes(3) // 固着せず張り替えは続く
+    expect(onCaptureBlocked).toHaveBeenCalledWith({ status: 'granted', device: expect.any(String) })
+    expect(h.onMessage.mock.calls.some(([m]) => String(m).includes('マイク'))).toBe(true)
+
+    for (let i = 0; i < 200; i++) h.handlers().onFrame(silentFrame()) // 3窓目も再試行する
+    await flush()
+    expect(h.feed.start).toHaveBeenCalledTimes(4)
+  })
+
+  it('S40-1: 権限が未許可なら状態を添えて案内する', async () => {
+    const onCaptureBlocked = vi.fn()
+    const h = makeHarness({ micAuthStatus: () => 'denied', onCaptureBlocked })
+    h.controller.setListening(true)
+    await flush()
+    for (let i = 0; i < 200; i++) h.handlers().onFrame(silentFrame())
+    await flush() // 張り替え待ち(running=falseの間のフレームは捨てられる)
+    for (let i = 0; i < 200; i++) h.handlers().onFrame(silentFrame())
+    await flush()
+    expect(onCaptureBlocked).toHaveBeenCalledWith({ status: 'denied', device: expect.any(String) })
+    expect(h.onMessage.mock.calls.some(([m]) => String(m).includes('denied'))).toBe(true)
+  })
+
+  it('S40-1: 音が戻れば回復を通知し、除外を解く(許可後にアプリ再起動を要らなくする)', async () => {
+    const h = makeHarness({ micAuthStatus: () => 'granted' })
+    h.controller.setListening(true)
+    await flush()
+    for (let i = 0; i < 200; i++) h.handlers().onFrame(silentFrame())
+    await flush()
+    h.handlers().onFrame(voicedFrame())
+    expect(h.onMessage.mock.calls.some(([m]) => String(m).includes('回復'))).toBe(true)
+  })
+
   it('S7-18: 有声フレームが混ざれば除外しない(黙っているだけでは切り替えない)', async () => {
     const h = makeHarness()
     h.controller.setListening(true)
@@ -207,6 +260,22 @@ describe('S33-4a MicSessionController(取込区間の状態機械)', () => {
     for (let i = 0; i < 190; i++) h.handlers().onFrame(silentFrame())
     await flush()
     expect(h.feed.start).toHaveBeenCalledTimes(1)
+  })
+
+  it('S40-1: 再起動上限で止めても次の1分窓で自動再開する(片道切符にしない)', async () => {
+    const h = makeHarness()
+    h.controller.setListening(true)
+    await flush()
+    for (let i = 0; i < 7; i++) {
+      h.handlers().onExit({ reason: 'exit code 1', uptimeMs: 30_000 })
+      await vi.advanceTimersByTimeAsync(1_100)
+    }
+    const stoppedAt = h.feed.start.mock.calls.length
+    expect(h.onMessage.mock.calls.some(([m]) => String(m).includes('超えたため停止'))).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(61_000) // 1分窓が明ける
+    expect(h.feed.start.mock.calls.length).toBeGreaterThan(stoppedAt)
+    expect(h.onMessage.mock.calls.some(([m]) => String(m).includes('再試行を再開'))).toBe(true)
   })
 
   it('V9: E2E上書き(JIDO_E2E_MIC)中は無音でも切り替えない(ループバックの無音は正当)', async () => {

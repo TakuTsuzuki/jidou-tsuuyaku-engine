@@ -53,6 +53,15 @@ export const IPC = {
     /** GUI設定の取得/保存 */
     SETTINGS_GET: 'settings:get',
     SETTINGS_SET: 'settings:set',
+    /** T104: main-owned language profile/controller and setup checkpoint lifecycle. */
+    LANGUAGE_SNAPSHOT_GET: 'language:snapshot-get',
+    LANGUAGE_CATALOG_GET: 'language:catalog-get',
+    LANGUAGE_COMMAND: 'language:command',
+    LANGUAGE_SETUP_LIFECYCLE: 'language:setup-lifecycle',
+    LANGUAGE_SETUP_RESET: 'language:setup-reset',
+    LANGUAGE_UPDATE_CHECK: 'language:update-check',
+    LANGUAGE_CLOSE_READY: 'language:close-ready',
+    LANGUAGE_QUIT_READY: 'language:quit-ready',
     /** macOSのプライバシー設定パネルを開く(Fnキー権限用) */
     OPEN_PRIVACY_SETTINGS: 'settings:open-privacy',
     /** 自動セットアップ(同梱ドライバの導入)の実行(S6-1) */
@@ -62,6 +71,10 @@ export const IPC = {
      * レースがあるため、renderer初期化時に必ずpullで同期する
      */
     STATUS_GET: 'app:status-get',
+    /** T103 read-only normalized fixture; main returns data only under the strict E2E parity gate. */
+    BILLING_PARITY_FIXTURE: 'billing:parity-fixture',
+    /** Personal: fixed offline artifact only; renderer sends kind/version, never href. */
+    PERSONAL_BILLING_LEGAL_OPEN: 'personal:billing:legal-open',
     /** S38/T98: Commercial payloads are display-only; no token channel exists. */
     COMMERCIAL_AUTH_GET: 'commercial:auth:get',
     COMMERCIAL_LOGIN: 'commercial:login',
@@ -71,7 +84,13 @@ export const IPC = {
     COMMERCIAL_CATALOG_GET: 'commercial:catalog:get',
     COMMERCIAL_CONSENTS_GET: 'commercial:consents:get',
     COMMERCIAL_CONSENTS_ACCEPT: 'commercial:consents:accept',
-    COMMERCIAL_PACK_PURCHASE: 'commercial:pack:purchase'
+    /** S38-4/T103: opaque purchase projection; URL/key/token stay in main. */
+    COMMERCIAL_BILLING_CATALOG: 'commercial:billing:catalog',
+    COMMERCIAL_BILLING_CONFIRM: 'commercial:billing:confirm',
+    COMMERCIAL_BILLING_STATUS: 'commercial:billing:status',
+    COMMERCIAL_BILLING_RECHECK: 'commercial:billing:recheck',
+    COMMERCIAL_BILLING_REOPEN: 'commercial:billing:reopen',
+    COMMERCIAL_BILLING_LEGAL_OPEN: 'commercial:billing:legal-open'
   },
   // main → renderer
   M2R: {
@@ -87,6 +106,10 @@ export const IPC = {
     SPEAK_STATE: 'speak:state',
     /** パイプライン状態(STTエンジン・翻訳可否など) */
     STATUS: 'app:status',
+    /** T104: generation/CAS-safe language controller snapshot. */
+    LANGUAGE_SNAPSHOT: 'language:snapshot',
+    LANGUAGE_CLOSE_REQUEST: 'language:close-request',
+    LANGUAGE_QUIT_REQUEST: 'language:quit-request',
     /** S39: relayのquota/purchase/usage表示更新(allowlisted DTOのみ)。 */
     COMMERCIAL_RELAY_EVENT: 'commercial:relay:event',
     /** S31-4: 履歴の内容が変わった(自動命名・議事録の遅延保存)。rendererは一覧を再取得する */

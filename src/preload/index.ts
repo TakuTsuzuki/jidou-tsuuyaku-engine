@@ -1,5 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { IPC } from '@shared/ipc'
+import { editionApi } from '@edition/preload'
+import type { CommercialPreloadApi, PersonalPreloadApi } from './edition/types'
 import type {
   AppStatus,
   ListenOptions,
@@ -9,6 +11,14 @@ import type {
   SetupSummary
 } from '@shared/types'
 import type { HistoryListData, HistorySessionData } from '@shared/history'
+import type {
+  LanguageCatalog,
+  LanguageCommand,
+  LanguageControllerSnapshot,
+  LanguageSetupLifecycleCommand,
+  LanguageSetupProgressResult,
+  LanguageUpdateCheckResult
+} from '@shared/languageProfile'
 
 /** rendererへ公開するAPI。チャンネルはIPC定数のみ許可 */
 const api = {
@@ -16,7 +26,8 @@ const api = {
   // main所有のネイティブセッションへ移設。マイクPCMはIPC境界を渡らない)
   // S33-4b: sendDebugTxAudio/speakPlaybackDone/reportAudioFlowも撤去(再生とsink選択が
   // main所有のネイティブ再生になり、音声PCM・再生完了・流量カウンタはIPC境界を渡らない)
-  listenStart: (opts?: ListenOptions) => ipcRenderer.invoke(IPC.R2M.LISTEN_START, opts),
+  listenStart: (command: { expectedSnapshotRevision: number }) =>
+    ipcRenderer.invoke(IPC.R2M.LISTEN_START, command),
   listenStop: () => ipcRenderer.invoke(IPC.R2M.LISTEN_STOP),
   setListenLangs: (opts: ListenOptions) => ipcRenderer.invoke(IPC.R2M.LISTEN_SET_LANGS, opts),
   threadReset: (): Promise<void> => ipcRenderer.invoke(IPC.R2M.THREAD_RESET),
@@ -63,23 +74,33 @@ const api = {
   /** 差分のみ送る。APIキーは新しい値を入れた時だけpatchに含める(空文字=削除) */
   saveSettings: (patch: SettingsPatch): Promise<SafeSettings> =>
     ipcRenderer.invoke(IPC.R2M.SETTINGS_SET, patch),
+  languageSnapshot: (): Promise<LanguageControllerSnapshot> =>
+    ipcRenderer.invoke(IPC.R2M.LANGUAGE_SNAPSHOT_GET),
+  languageCatalog: (): Promise<LanguageCatalog> =>
+    ipcRenderer.invoke(IPC.R2M.LANGUAGE_CATALOG_GET),
+  languageCommand: (command: LanguageCommand): Promise<unknown> =>
+    ipcRenderer.invoke(IPC.R2M.LANGUAGE_COMMAND, command),
+  languageSetupLifecycle: (
+    command: LanguageSetupLifecycleCommand
+  ): Promise<LanguageSetupProgressResult> =>
+    ipcRenderer.invoke(IPC.R2M.LANGUAGE_SETUP_LIFECYCLE, command),
+  languageSetupReset: (expectedRawSha256: string): Promise<unknown> =>
+    ipcRenderer.invoke(IPC.R2M.LANGUAGE_SETUP_RESET, expectedRawSha256),
+  languageUpdateCheck: (): Promise<LanguageUpdateCheckResult> =>
+    ipcRenderer.invoke(IPC.R2M.LANGUAGE_UPDATE_CHECK),
+  languageCloseReady: (flushed: boolean): Promise<void> =>
+    ipcRenderer.invoke(IPC.R2M.LANGUAGE_CLOSE_READY, flushed),
+  languageQuitReady: (flushed: boolean): Promise<void> =>
+    ipcRenderer.invoke(IPC.R2M.LANGUAGE_QUIT_READY, flushed),
   openPrivacySettings: () => ipcRenderer.invoke(IPC.R2M.OPEN_PRIVACY_SETTINGS),
   runSetup: (): Promise<SetupSummary> => ipcRenderer.invoke(IPC.R2M.SETUP_RUN),
   /** S6-7(S33-4b): AI音声経路の自己診断(mainのネイティブループバック検証) */
   runAudioSelfTest: (): Promise<LoopbackResult> => ipcRenderer.invoke(IPC.R2M.SETUP_DIAG),
   /** S7-15: 初期状態のpull同期(push購読前のannounce取り逃がし対策) */
   getStatus: (): Promise<AppStatus> => ipcRenderer.invoke(IPC.R2M.STATUS_GET),
-  // S38/T98: only main owns safeStorage and its tokens. Renderer receives opaque display DTOs.
-  commercialAuth: (): Promise<unknown> => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_AUTH_GET),
-  commercialLogin: (): Promise<unknown> => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_LOGIN),
-  commercialLogout: (): Promise<unknown> => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_LOGOUT),
-  commercialRefreshAccount: (): Promise<unknown> => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_ACCOUNT_REFRESH),
-  commercialQuota: (): Promise<unknown> => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_QUOTA_GET),
-  commercialCatalog: (): Promise<unknown> => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_CATALOG_GET),
-  commercialConsents: (): Promise<unknown> => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_CONSENTS_GET),
-  commercialAcceptConsents: (requirements: unknown): Promise<unknown> =>
-    ipcRenderer.invoke(IPC.R2M.COMMERCIAL_CONSENTS_ACCEPT, requirements),
-  commercialPurchasePack: (): Promise<unknown> => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_PACK_PURCHASE),
+  billingParityFixture: (command?: unknown): Promise<unknown> =>
+    ipcRenderer.invoke(IPC.R2M.BILLING_PARITY_FIXTURE, command),
+  ...editionApi,
   on: (channel: string, listener: (...args: unknown[]) => void) => {
     const valid = Object.values(IPC.M2R) as string[]
     if (!valid.includes(channel)) throw new Error(`unknown channel: ${channel}`)
@@ -93,4 +114,5 @@ const api = {
 
 contextBridge.exposeInMainWorld('cockpit', api)
 
-export type CockpitApi = typeof api
+/** Build-time union: Personal omits these methods at runtime; edition aliases prevent Personal callers. */
+export type CockpitApi = typeof api & CommercialPreloadApi & PersonalPreloadApi

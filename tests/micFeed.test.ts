@@ -117,6 +117,17 @@ describe('S33-4a MicFeed(audio-feed取込セッション)', () => {
     feed.stop()
   })
 
+  it('ヘルパーのok:trueは取込準備完了としてonReadyへ通知する', () => {
+    const child = fakeChild()
+    spawnMock.mockReturnValue(child)
+    const onReady = vi.fn()
+    const feed = new MicFeed({ helperPath: '/tmp/audio-feed', onFrame: () => {}, onReady })
+    feed.start('Mic')
+    child.stderr.write('{"ok":true,"device":"Mic","sampleRate":48000}\n')
+    expect(onReady).toHaveBeenCalledOnce()
+    feed.stop()
+  })
+
   it('start中の再start(デバイス変更)は前のプロセスを畳み、古いstdoutを無視する', () => {
     const first = fakeChild()
     const second = fakeChild()

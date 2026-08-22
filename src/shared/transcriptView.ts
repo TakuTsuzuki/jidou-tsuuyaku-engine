@@ -37,19 +37,24 @@ const originalLine = (s: TranscriptSegment): ViewLine => ({
   isOriginal: true
 })
 
-const slot = (s: TranscriptSegment, lang: Lang): ViewLine =>
-  s.lang === lang
-    ? { lang, text: s.text, isOriginal: true }
-    : { lang, text: s.translations?.[lang] ?? null, isOriginal: false }
+const slot = (s: TranscriptSegment, lang: Lang): ViewLine | null => {
+  if (s.lang === lang) return { lang, text: s.text, isOriginal: true }
+  const translated = s.translations?.[lang]
+  if (translated !== undefined) return { lang, text: translated, isOriginal: false }
+  const state = s.translationStates?.[lang]
+  return state === 'queued' || state === 'running'
+    ? { lang, text: null, isOriginal: false }
+    : null
+}
 
 /**
  * 「相手の言語」の解決。auto時は相手セグメントの原文言語に追従し、
  * me発話は通訳ターゲットの既定(en)へ倒す(speak.ts targetLang() と同じ規則)
  */
-const resolveMeetingLang = (s: TranscriptSegment, meetingLang: ListenLang): Lang => {
+const resolveMeetingLang = (s: TranscriptSegment, meetingLang: ListenLang): Lang | undefined => {
   if (meetingLang !== 'auto') return meetingLang
   if (s.speaker === 'me') return 'en'
-  return knownLang(s.lang) ?? 'en'
+  return knownLang(s.lang)
 }
 
 /** セグメント×ビュー → 表示行(docs/SPECS.md S3 v2) */
@@ -65,14 +70,23 @@ export function transcriptLines(
     case 'original':
       return [originalLine(s)] // S3-3
     case 'meeting':
-      return [slot(s, resolveMeetingLang(s, langs.meetingLang))] // S3-4
+      {
+        const lang = resolveMeetingLang(s, langs.meetingLang)
+        const line = lang ? slot(s, lang) : originalLine(s)
+        return line ? [line] : []
+      }
     case 'mine':
-      return [slot(s, langs.myLang)] // S3-5
+      {
+        const line = slot(s, langs.myLang)
+        return line ? [line] : []
+      }
     case 'both': {
       // S3-1: 原文行→訳行の順。訳は {自分の言語, 相手の言語} のうち原文と異なるもの
-      const targets = [langs.myLang, resolveMeetingLang(s, langs.meetingLang)]
+      const targets = [langs.myLang, resolveMeetingLang(s, langs.meetingLang)].filter(
+        (lang): lang is Lang => lang !== undefined
+      )
       const unique = [...new Set(targets)].filter((l) => l !== s.lang)
-      return [originalLine(s), ...unique.map((l) => slot(s, l))]
+      return [originalLine(s), ...unique.map((l) => slot(s, l)).filter((line): line is ViewLine => line !== null)]
     }
   }
 }

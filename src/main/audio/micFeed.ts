@@ -30,6 +30,8 @@ export interface MicFeedOptions {
   outputRate?: number
   chunkFrames?: number
   onFrame(frame: ArrayBuffer): void
+  /** audio-feedがAudioUnit開始後にok:trueを返した時点。再生との同期が必要な診断で使う。 */
+  onReady?(): void
   onError?(message: string): void
   /** stop()以外の終了通知。再起動判断(再解決・回数上限)は所有者が行う */
   onExit?(info: { reason: string; uptimeMs: number }): void
@@ -43,6 +45,7 @@ export class MicFeed {
   private readonly chunkFrames: number
   private readonly frameBytes: number
   private readonly onFrame: (frame: ArrayBuffer) => void
+  private readonly onReady?: () => void
   private readonly onError?: (message: string) => void
   private readonly onExit?: (info: { reason: string; uptimeMs: number }) => void
 
@@ -57,6 +60,7 @@ export class MicFeed {
     this.chunkFrames = options.chunkFrames ?? MIC_FEED_CHUNK_FRAMES
     this.frameBytes = this.chunkFrames * 2
     this.onFrame = options.onFrame
+    this.onReady = options.onReady
     this.onError = options.onError
     this.onExit = options.onExit
   }
@@ -144,6 +148,13 @@ export class MicFeed {
       ) {
         const message = 'error' in status ? String(status.error) : 'audio-feed failed'
         this.onError?.(message)
+      } else if (
+        typeof status === 'object' &&
+        status !== null &&
+        'ok' in status &&
+        status.ok === true
+      ) {
+        this.onReady?.()
       }
     } catch {
       this.onError?.(`audio-feedの起動応答が不正です: ${line}`)

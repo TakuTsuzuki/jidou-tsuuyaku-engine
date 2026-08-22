@@ -10,6 +10,7 @@
  * 会議内で明示的に単調増加(行順に頼らない。truncate後の追記事故を検知するため)。
  */
 import type { TranscriptSegment } from './types'
+import type { EpochPair } from './languageProfile'
 
 export const MEETING_LOG_VERSION = 1
 
@@ -27,6 +28,11 @@ export interface MeetingMeta {
   t0WallMs: number
   myLang: string
   meetingLang: string
+  /** S11-8: meeting publishと同じ原子writeで保存する初回runtime selection。 */
+  initialCapabilitySelectionV2?: {
+    readonly eventVersion: 2
+    readonly initialSelection: EpochPair
+  }
 }
 
 export function encodeEventLine(ev: SegmentEvent | AudioEvent): string {
@@ -228,7 +234,10 @@ export function parseMeetingMeta(text: string | null): MeetingMeta | null {
     stamp: m.stamp,
     t0WallMs: m.t0WallMs,
     myLang: typeof m.myLang === 'string' ? m.myLang : 'ja',
-    meetingLang: typeof m.meetingLang === 'string' ? m.meetingLang : 'auto'
+    meetingLang: typeof m.meetingLang === 'string' ? m.meetingLang : 'auto',
+    ...('initialCapabilitySelectionV2' in m
+      ? { initialCapabilitySelectionV2: m.initialCapabilitySelectionV2 as MeetingMeta['initialCapabilitySelectionV2'] }
+      : {})
   }
 }
 

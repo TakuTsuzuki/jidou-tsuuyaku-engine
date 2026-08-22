@@ -49,7 +49,9 @@ export class DiarizingStt implements SttProvider {
       ...opts,
       onEvent: (event) => {
         if (!event.isFinal) {
-          opts.onEvent(withoutSpeaker(event))
+          // partialの段階では埋め込みが未確定。S1を仮装するとUIで確定後に
+          // 話者が変わったように見えるため、内部値S?として「相手」表示へ落とす。
+          opts.onEvent({ ...event, speaker: 'S?' })
           return
         }
         finalQueue = finalQueue
@@ -171,10 +173,4 @@ function trimAndMeasure(
       rms >= thresholds.minWindowRms &&
       clipped / trimmedSamples <= thresholds.maxClippingRatio
   }
-}
-
-function withoutSpeaker(event: SttEvent): SttEvent {
-  const copy = { ...event }
-  delete copy.speaker
-  return copy
 }

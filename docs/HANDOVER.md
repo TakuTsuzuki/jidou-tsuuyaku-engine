@@ -1,4 +1,4 @@
-# 引き継ぎ書(2026-08-16)
+# 引き継ぎ書(2026-08-20現在地追記)
 
 前任(Claude=PM/実装)から後任への引き継ぎ。**最初に読む1枚**。
 規則そのものは [AGENTS.md](../CLAUDE.md) → [PRINCIPLES.md](PRINCIPLES.md) にあるので、
@@ -8,12 +8,12 @@
 
 | | |
 |---|---|
-| ブランチ | `master`(リモート無し。ローカルのみ) |
-| テスト | unit = **735件緑** / typecheck = 緑(2026-08-18、Node 24) / `npm run check:docs` = 緑 / E2E: seq(V3×3ペア)+本線(V1/V2/V5/V8/V11)全緑(2026-08-16、S35 Phase2込み) |
+| ブランチ | `master` |
+| テスト | T99受入時にunit **778/778**、typecheck、Personal build/preflight、既存V系E2Eが緑。現行版の製品Commercial E2Eと署名済み配布証跡は未完（証跡=[RUNLOG-T99](codex/RUNLOG-T99.md)） |
 | 直近の完了 | **S35 Phase2〜4完了=会議データ永続化v2の完成**(§0.6)。Phase2=3ch録音配線+me行endMs実尺 / Phase3=履歴両形式読み+破損ヘルス+meeting.jsonフォールバック / Phase4=保持ポリシー(S35-9) |
-| **次の主題** | S35残: S35-7(SQLite派生索引=FTS5検索を作るときに)は未実装のまま保留(設計済み)。実会議での目視確認(§4のS32残り・meレーンVADと合流) |
-| 決済トラック | **CORE-6新設→server設計がv4.0で全面反映→R11卒業(クラスA=0)**。engine側に降りる要求6件と即時着手可の実測は**§0.7** |
-| ユーザー待ち | EC実測の実施のみ |
+| **次の主題** | Commercialアプリ+stagingの製品E2E、有効な同条件でのQP-01再測定、署名済み配布。S35-7は将来の派生索引として保留 |
+| 決済トラック | T97 edition分離、T98認証/同意/残量/pack UI、T99 relay/fail-openは実装済み。server v1 staging sliceも検証済み。v1は`G=0`で枯渇時即停止 |
+| ユーザー待ち | β文面専門家確認、署名証明書、招待者計画。原価・遅延の有効な再測定 |
 
 ## 0.7 決済トラック: CORE-6(性能最優先)の確立とserver設計への反映(2026-08-17〜18)
 
@@ -31,34 +31,34 @@ engine の [PRINCIPLES.md CORE-6](PRINCIPLES.md#core-6) に入った**。今後�
    そのまま転送停止に転写される」構造。**runway方式**(先行予約でホットパスのDB往復ゼロ。
    予約→転送の順序は維持=未回収は増えない)を対案として起草
    → [queue-perf-first-from-engine.md](../../server/docs/billing/research/reviews/queue-perf-first-from-engine.md)
-3. **決済PMが全面採用 → server設計 v4.0**: 要求 **Y0**(顧客体験・性能最優先)新設 /
+3. **決済PMが全面採用 → server設計 v4.0（履歴）**: 要求 **Y0**(顧客体験・性能最優先)新設 /
    **RB-9** を数値基準化(first-audio p95 ≤ +100ms)/ **RB-10**(課金レーンは通訳レーンを
    ブロックしない=CORE-1の課金版)新設 / §11メータ核を **runway+grace** へ書き換え /
    **K・N・M2・tick秒は撤廃**
-4. **R11(3系統独立レビュー)で卒業**: 判定基準を **RB-2違反 ∪ RB-10違反** とし、
-   Fable / codex CLI / 外部codex+Kimi の**全系統でクラスA=0**。ただし3系統とも
-   「**卒業 ≠ 着手可**」で一致し、現在は **v4.1便**(退役仕様の残骸掃引+着手条件クローズ)進行中
+4. **その後DEC-14でv1を縮小**: v1はpack+`G=0`+残高枯渇時即停止。grace/未収はv2+。
+   T92〜T101bでserver v1、T97〜T99でengine clientを実装し、server staging sliceまで検証した。
+5. **R11(3系統独立レビュー)で設計レビューを卒業（履歴）**。その後の実装・staging状態は
+   serverの現役HANDOVERとroot traceabilityを正とする。
 
 **engine側に降りる要求(server v4.0 より。実装時期は決済P1に同期)**:
 
 | # | 内容 |
 |---|---|
 | 1 | **残量表示の全面変更**: 「あと約◯分」→「**残高 ¥X(現在の時価で約N時間)**+使用実績」。**「時価」の語を使う**(レート改定時に円残高は変わらず時間表示だけ減る現象の説明。景表法・特商法対策) |
-| 2 | **grace の体験**: 残高ゼロ後も `min(10分, セッション90分)` はクラウド継続→その後ローカル縮退。**未収がある間はクラウド開始不可**(チャージ導線)。開始条件に `残高 ≥ S_min` |
+| 2 | **v1枯渇体験**: `quota_exhausted`でcloudを即停止しlocal縮退。`min(10分, セッション90分)`のgrace/未収はv2+ |
 | 3 | **T-01a(リレー往復遅延の実測)は即時着手可**。RB-9の数値基準と runway 幅 W の入力。製品gateは[root Release Plan](../../docs/operations/RELEASE-PLAN.md) |
 | 4 | **P0シャドーメータリングに4象限測定を追加**(D53): **text / audio × cached / uncached**。音声成分だけ測るとD53が塞ごうとした穴の縮小再生産になる |
 | 5 | **セキュリティ要求**: `checkout_url`/`portal_url` の**Stripe正規ドメイン厳密allowlist検証**(不一致=開かずエラー)/ `vendor/` 配下バイナリの**digest台帳**/ 更新フィード署名鍵の独立管理 / client sink canary |
-| 6 | ログイン=**ブラウザPKCE + Keychain(mainプロセス限定)**。APIキーはユーザーに配布しない(サーバのみが保持しリレー経由。FI-1/CE-5) |
+| 6 | ログイン=**ブラウザPKCE + Electron safeStorage(mainプロセス限定)**。APIキーはユーザーに配布しない(サーバのみが保持しリレー経由。FI-1/CE-5) |
 
-**engineが今すぐ着手してよいのは 3 と 4 だけ**(どちらもP0=設計凍結と独立)。1・2・5・6 は決済P1に同期する。
+T97〜T99でv1のedition、認証/同意/残量/pack、relay/fail-openは実装済み。項目3・4は価格と
+release判定のための有効な再測定が残る。項目2のgraceはv2+で、v1実装へ混ぜない。
 
-> ⚠ **v4.1完了までserver 01/02の数値・受け入れ条件を確定扱いしないこと**。v4.0で挙動を反転した際に
-> **01の検証テスト列と02の受け入れ条件が旧版のまま残っている**(15クラス。R11で3系統が最重要指摘=
-> 「テストを通すとRB-10違反を実装する」逆転)。engine側が参照してよい数値は
-> [root Business Numbers](../../docs/business/BUSINESS-NUMBERS.md) 経由の確定分のみ。
-> **R9以前の裁定は所見のみ有効で、分類(A/B/C)は信用不可**(RB-2筆頭の旧前提で組まれているため)。
+> 現在はserver 01 v4.5、OpenAPI/AsyncAPI v0.2、rootのDEC-14を使う。server 00/01/02に残る
+> grace/未収はv2+保存設計で、v1挙動には使わない。状態と価格はserver現役HANDOVER、root traceability、
+> [Business Numbers](../../docs/business/BUSINESS-NUMBERS.md) を参照する。
 
-**server側の入口**: [HANDOVER-2026-08-18-v41.md](../../server/docs/billing/HANDOVER-2026-08-18-v41.md)(決済PMの引き継ぎ書。
+**server側の入口**: [HANDOVER-2026-08-20-T101.md](../../server/docs/billing/HANDOVER-2026-08-20-T101.md)(実装・staging後の引き継ぎ書。
 ユーザー確定事項14件・作業規約・残作業はすべてここから辿れる)。engine側の決済責務の索引は
 [BILLING.md](BILLING.md) / 商用化の全期限物は
 [root Release Plan](../../docs/operations/RELEASE-PLAN.md)。

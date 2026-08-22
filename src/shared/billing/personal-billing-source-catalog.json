@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "catalog_version": "commercial-platform-api/0.3-reference-2026-08-20",
+  "display_metadata": {
+    "amount_jpy": 1000,
+    "currency": "JPY",
+    "credit_sen": 100000,
+    "credit_expires_in_days": 180,
+    "recurring": false,
+    "tax_treatment": "tax_included",
+    "estimated_seconds_by_mode": {
+      "listen": 6000,
+      "consecutive": 3000,
+      "simul": 2000
+    },
+    "estimate_computed_at": "2026-08-20T00:00:00Z"
+  },
+  "legal_documents": [
+    {
+      "kind": "commercial_transactions",
+      "version": "2026-08-20",
+      "title": "特定商取引法に基づく表記",
+      "body": "<!doctype html><html lang=\"ja\"><meta charset=\"utf-8\"><title>特定商取引法に基づく表記</title><body><h1>特定商取引法に基づく表記</h1><p>Personal版の参考表示です。自動通訳くん内では販売またはチャージを実行しません。</p></body></html>"
+    },
+    {
+      "kind": "terms",
+      "version": "2026-08-20",
+      "title": "利用規約",
+      "body": "<!doctype html><html lang=\"ja\"><meta charset=\"utf-8\"><title>利用規約</title><body><h1>利用規約</h1><p>Personal版の利用条件に関する承認済みオフライン参照文書です。</p></body></html>"
+    },
+    {
+      "kind": "privacy",
+      "version": "2026-08-20",
+      "title": "プライバシーポリシー",
+      "body": "<!doctype html><html lang=\"ja\"><meta charset=\"utf-8\"><title>プライバシーポリシー</title><body><h1>プライバシーポリシー</h1><p>Personal版のプライバシーに関する承認済みオフライン参照文書です。</p></body></html>"
+    },
+    {
+      "kind": "refund_policy",
+      "version": "2026-08-20",
+      "title": "返金ポリシー",
+      "body": "<!doctype html><html lang=\"ja\"><meta charset=\"utf-8\"><title>返金ポリシー</title><body><h1>返金ポリシー</h1><p>Personal版では自動通訳くん内のチャージを実行しないため、この参考pack表示に対する返金は発生しません。</p></body></html>"
+    }
+  ]
+}

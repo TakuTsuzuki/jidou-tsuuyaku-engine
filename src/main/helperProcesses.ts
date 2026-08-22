@@ -246,7 +246,7 @@ export function startSystemTapSession(
     inner.stop()
   }
   trackedSessions.set(key, stop)
-  return { stop }
+  return { ready: inner.ready, stop }
 }
 
 /** live区間のマイク取込ヘルパー。start/stopの区間制御は呼び出し元(LiveInterpreter)が所有 */

@@ -38,33 +38,52 @@ export const DEAD_INPUT_WINDOW_MS = 10_000
  */
 export const SPEAK_DUCK_HANGOVER_MS = 150
 
-/** Listen中にマイクから実質無音しか届かない状態を検知する(退行・設定ミスの即時可視化)。 */
+/**
+ * 取込chから実質無音しか届かない状態の検知(退行・設定ミス・権限拒否の即時可視化)。
+ *
+ * S40-1(AP-26): **窓ごとに再発火**し、音が戻ったら`recovered`を返す。
+ * v1は「一度だけ発火」だったため、(1)自己修復が1回で打ち切られ、
+ * (2)固着したまま無通知になり、(3)復帰しても警告表示が消えなかった
+ * (2026-08-20の実地事故: 15分間ゼロサンプルのまま切替も通知もされず、
+ * 相手ch側は自然な沈黙で出た警告が会議終了まで画面に残った)。
+ */
+export type SilentInputEvent = 'silent' | 'recovered'
+
 export class SilentInputDetector {
   private silentMs = 0
-  private fired = false
+  private silent = false
 
   constructor(
     private readonly thresholdRms = SILENT_INPUT_RMS,
     private readonly windowMs = SILENT_INPUT_WINDOW_MS
   ) {}
 
-  /** frameRmsはint16スケール。戻り値trueのとき警告を一度だけ発火する */
-  observe(frameRms: number, frameMs: number): boolean {
+  /**
+   * frameRmsはint16スケール。
+   * @returns `silent`=無音窓に到達(無音が続く限り窓ごとに再送) / `recovered`=無音判定から復帰 / null=変化なし
+   */
+  observe(frameRms: number, frameMs: number): SilentInputEvent | null {
     if (frameRms >= this.thresholdRms) {
       this.silentMs = 0
-      return false
+      if (!this.silent) return null
+      this.silent = false
+      return 'recovered'
     }
     this.silentMs += frameMs
-    if (!this.fired && this.silentMs >= this.windowMs) {
-      this.fired = true
-      return true
-    }
-    return false
+    if (this.silentMs < this.windowMs) return null
+    this.silentMs = 0
+    this.silent = true
+    return 'silent'
+  }
+
+  /** いま無音判定中か(通知の重複抑制・回復通知の判断に使う) */
+  isSilent(): boolean {
+    return this.silent
   }
 
   reset(): void {
     this.silentMs = 0
-    this.fired = false
+    this.silent = false
   }
 }
 

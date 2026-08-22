@@ -2,6 +2,8 @@ import { spawn } from 'node:child_process'
 import { PCM_FRAME_BYTES } from '@shared/pcm'
 
 export interface SystemTapHandle {
+  /** audio-tapのAudioUnitが起動し、フレーム取込可能になったことを示す。 */
+  ready: Promise<boolean>
   stop(): void
 }
 
@@ -38,10 +40,20 @@ export function startSystemTap(
   let errorReported = false
   let restartCount = 0
   let restartWindowStart = Date.now()
+  let readySettled = false
+  let resolveReady!: (ready: boolean) => void
+  const ready = new Promise<boolean>((resolve) => {
+    resolveReady = (value) => {
+      if (readySettled) return
+      readySettled = true
+      resolve(value)
+    }
+  })
 
   const reportError = (message: string): void => {
     if (errorReported || stopping) return
     errorReported = true
+    resolveReady(false)
     onError(message)
   }
 
@@ -64,6 +76,13 @@ export function startSystemTap(
         ) {
           const message = 'error' in status ? String(status.error) : 'System audio tap failed'
           reportError(message)
+        } else if (
+          typeof status === 'object' &&
+          status !== null &&
+          'ok' in status &&
+          status.ok === true
+        ) {
+          resolveReady(true)
         }
       } catch {
         reportError(`Invalid audio-tap status: ${line}`)
@@ -116,6 +135,7 @@ export function startSystemTap(
   launch()
 
   return {
+    ready,
     stop(): void {
       if (stopping) return
       stopping = true

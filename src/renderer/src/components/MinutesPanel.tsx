@@ -1,4 +1,5 @@
 import type { LiveMinutes } from '@shared/types'
+import { displaySpeakerLabel } from '@shared/speakerLabel'
 import { EllipsisIcon, SidebarRightIcon } from './icons'
 
 /** S21: 右パネル用にLiveMinutesをコピー可能なMarkdownへ整形する */
@@ -7,7 +8,11 @@ export function minutesToMarkdown(live: LiveMinutes): string {
   if (live.currentIssue) lines.push(`## いまの論点`, live.currentIssue, '')
   if (live.overview) lines.push('## 概要', live.overview, '')
   if (live.points.length > 0) {
-    lines.push('## 主張', ...live.points.map((p) => `- ${p.speaker}: ${p.text}`), '')
+    lines.push(
+      '## 主張',
+      ...live.points.map((p) => `- ${displaySpeakerLabel(p.speaker)}: ${p.text}`),
+      ''
+    )
   }
   if (live.decisions.length > 0) {
     lines.push('## 決定事項', ...live.decisions.map((d) => `- ${d}`), '')
@@ -130,7 +135,7 @@ export function MinutesPanel({
                 <ul className="points">
                   {live.points.map((p, i) => (
                     <li key={i}>
-                      <span className="speaker">{p.speaker}</span> {p.text}
+                      <span className="speaker">{displaySpeakerLabel(p.speaker)}</span> {p.text}
                     </li>
                   ))}
                 </ul>

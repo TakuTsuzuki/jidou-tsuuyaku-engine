@@ -12,16 +12,24 @@ function makeDeps(devices: Array<{ name: string; inputs: number; outputs: number
   playerStarts: string[]
   feedStarts: string[]
   written: Buffer[]
+  emitReady(): void
+  emitError(message: string): void
   emitFrame(frame: ArrayBuffer): void
 } {
   const playerStarts: string[] = []
   const feedStarts: string[] = []
   const written: Buffer[] = []
-  let feedHandlers: { onFrame(frame: ArrayBuffer): void } | null = null
+  let feedHandlers: {
+    onFrame(frame: ArrayBuffer): void
+    onReady?(): void
+    onError(message: string): void
+  } | null = null
   return {
     playerStarts,
     feedStarts,
     written,
+    emitReady: () => feedHandlers?.onReady?.(),
+    emitError: (message) => feedHandlers?.onError(message),
     emitFrame: (frame) => feedHandlers?.onFrame(frame),
     deps: {
       deviceStatus: async () => ({ devices, defaultInput: 'mic' }),
@@ -37,13 +45,14 @@ function makeDeps(devices: Array<{ name: string; inputs: number; outputs: number
         isRunning: () => true
       }),
       createFeed: (handlers) => {
-        feedHandlers = handlers
+        feedHandlers = handlers as typeof feedHandlers
         return {
           start: (device: string) => feedStarts.push(device),
           stop: () => {}
         }
       },
-      listenMs: 20
+      listenMs: 20,
+      readyTimeoutMs: 20
     }
   }
 }
@@ -58,6 +67,9 @@ describe('S6-7 runVirtualMicSelfTest(main所有のループバック自己診断
     const h = makeDeps(vmicDevices)
     const resultPromise = runVirtualMicSelfTest(h.deps)
     await new Promise((resolve) => setTimeout(resolve, 0)) // deviceStatus解決→feed起動を待つ
+    expect(h.playerStarts).toHaveLength(0)
+    h.emitReady()
+    await new Promise((resolve) => setTimeout(resolve, 0))
     // ループバック: 受信側へ有意な信号が届いた
     h.emitFrame(new Int16Array(160).fill(5_000).buffer as ArrayBuffer)
     await expect(resultPromise).resolves.toBe('ok')
@@ -74,8 +86,28 @@ describe('S6-7 runVirtualMicSelfTest(main所有のループバック自己診断
     const h = makeDeps(vmicDevices)
     const resultPromise = runVirtualMicSelfTest(h.deps)
     await new Promise((resolve) => setTimeout(resolve, 0))
+    h.emitReady()
     h.emitFrame(new Int16Array(160).buffer as ArrayBuffer) // デジタル無音
     await expect(resultPromise).resolves.toBe('no-signal')
+  })
+
+  it('NinjaMic 16chの実測channel-mix減衰後でも既知トーンを検出する', async () => {
+    const h = makeDeps(vmicDevices)
+    h.deps.peakThreshold = 64
+    const resultPromise = runVirtualMicSelfTest(h.deps)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    h.emitReady()
+    h.emitFrame(new Int16Array(160).fill(96).buffer as ArrayBuffer)
+    await expect(resultPromise).resolves.toBe('ok')
+  })
+
+  it('受信helperがreadyになる前に失敗した場合は経路故障と断定せずunavailable', async () => {
+    const h = makeDeps(vmicDevices)
+    const resultPromise = runVirtualMicSelfTest(h.deps)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    h.emitError('AudioUnitInitialize failed')
+    await expect(resultPromise).resolves.toBe('unavailable')
+    expect(h.playerStarts).toHaveLength(0)
   })
 
   it('仮想マイク不在はno-device(ヘルパーを一切起動しない=フェイルクローズ)', async () => {

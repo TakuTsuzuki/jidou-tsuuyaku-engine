@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict>
+    <!-- Electron(V8)の要求。electron-builder既定テンプレートと同じ3件 -->
+    <key>com.apple.security.cs.allow-jit</key>
+    <true/>
+    <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+    <true/>
+    <key>com.apple.security.cs.disable-library-validation</key>
+    <true/>
+    <!--
+      S40-1(AP-26): Hardened Runtimeでマイクを使うには必須。
+      これが無いとtccdは「Prompting policy for hardened runtime; requires entitlement
+      com.apple.security.device.audio-input but it is missing」で**プロンプトも出さずに拒否**し、
+      CoreAudioは全サンプル0のバッファを返し続ける(=会議中に自分の声が一切入らない)。
+      2026-08-20の実地事故はこれ。電子署名を張り替えると既存のTCC許可が要件不一致になり、
+      再プロンプトが必要になった瞬間に発現する。
+    -->
+    <key>com.apple.security.device.audio-input</key>
+    <true/>
+  </dict>
+</plist>

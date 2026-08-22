@@ -8,6 +8,8 @@ export interface SttEvent {
   speaker?: string
   startMs: number
   endMs?: number
+  /** relay等が供給する論理セッション世代。ローカルproviderではListenが補う。 */
+  sessionGeneration?: number
 }
 
 export interface SttSessionOptions {

@@ -3,7 +3,7 @@ id: engine/billing-pointer
 type: index
 status: active
 tags: [billing]
-updated: 2026-08-18
+updated: 2026-08-20
 ---
 
 # 決済(課金)— engine側の責務と、設計文書の所在
@@ -21,7 +21,7 @@ updated: 2026-08-18
 02([実装計画](../../server/docs/billing/02-IMPLEMENTATION-PLAN.md))/
 04([セキュリティ運用](../../server/docs/billing/04-SECURITY-OPS.md))。
 
-## 現在地(2026-08-18)
+## 現在地(2026-08-20)
 
 - serverの版・実装可否・未解決blockerは[server課金索引](../../server/docs/billing/README.md)を唯一の正とする。
   本ポインタへ版番号や監査判定を複製しない。
@@ -34,12 +34,12 @@ updated: 2026-08-18
 
 | # | 項目 | 要点 |
 |---|---|---|
-| E-a | **P0シャドーメータリング** | BYOKのまま使用量計測=原価実測。**D53の4象限(text/audio × cached/uncached)を必ず含める**(音声成分だけ測ると塞ぐべき穴の縮小再生産になる) |
-| E-b | **T-01a リレー往復遅延の実測** | **依存なしで即時着手可**。RB-9の数値基準(first-audio p95 ≤ +100ms)と **runway幅 W** の入力 |
-| E-c | ログイン・トークン保持 | ブラウザPKCE / Keychain・**mainプロセス限定** |
+| E-a | **P0シャドーメータリング** | DEC-05は分岐Bで裁定済み。価格とhold十分性のため、**4象限(text/audio × cached/uncached)**の圧縮後実測を完了する |
+| E-b | **T-01a リレー往復遅延の実測** | harness実装済み。初回値は条件不一致で無効、同条件n≥50の再測定待ち |
+| E-c | ログイン・トークン保持 | v1実装済み。ブラウザPKCE / safeStorage・**mainプロセス限定** |
 | E-d | **残量表示(v4.0で全面変更)** | 「あと約◯分」→ **「残高 ¥X(現在の**時価**で約N時間)+使用実績」**。**「時価」の語を使う**——レート改定で円残高は変わらず時間表示だけ減る現象を説明できる(景表法・特商法対策) |
 | E-e | 低残通知・購入導線 | 会議開始前90分警告・ロット失効前通知(14日/3日)・ワンタップ購入 |
-| E-f | **grace の体験** | 残高ゼロ後も **min(10分, セッション開始から90分)** は継続 → その後ローカル縮退。**未収がある間はクラウド開始不可**(「チャージをお願いします」導線)。開始条件に **残高 ≥ S_min** |
+| E-f | **枯渇の体験** | v1は`G=0`。`quota_exhausted`でcloudだけ即停止しlocal縮退。grace/未収/S_minはv2+ |
 | E-g | ローカル縮退 | `quota_exhausted` 受信→**クラウドのみ停止**(逐次はローカル継続)。S32型フェイルオープンの再利用。CORE-1/CORE-2遵守 |
 | E-h | **URLのallowlist検証** | `checkout_url`/`portal_url` は **Stripe正規ドメインの厳密一致**で検証し、不一致は**開かずエラー**。RB-5①(受容が存在しない唯一の絶対要件)への迂回路を塞ぐ |
 | E-i | **vendor/ バイナリのdigest台帳** | 仮想オーディオドライバは全ユーザーMacの音声経路そのもの=**relay侵害より被害半径が大きい**。更新フィード署名鍵の独立管理・client sink canaryも同系統 |

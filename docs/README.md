@@ -47,7 +47,8 @@
 | [TASKS.md](TASKS.md) | 小 | オープンタスクのみ。完了サイクルは要約1行 |
 | [HANDOVER.md](HANDOVER.md) | 中 | 引き継ぎ書。現在地・次の主題・既知問題 |
 | [BILLING.md](BILLING.md) | 小 | server決済文書への転送ポインタ+engineに残る決済責務 |
-| `codex/` 配下 | — | **現役の実装指示書・監査結果**(完了分は `archive/codex/` へ)。現況: [RUNLOG T99 relay client](codex/RUNLOG-T99.md)・[RUNLOG T98 Commercial UI](codex/RUNLOG-T98.md)・[RUNLOG T97 Personalビルド](codex/RUNLOG-T97.md)・[T81 会議状態の構造化推定(S36-2)](codex/T81-meeting-state-extraction.md)・[T80 文脈圧縮(S36-1)](codex/T80-context-compression.md)・[T76監査指示](codex/T76-spec-implementation-audit.md)・[T76監査結果](codex/T76-audit-result.md)・[T79テスト列監査](codex/T79-test-column-audit.md)・[T77 STT品質引き継ぎ](codex/T77-stt-quality-handover.md) |
+| [../plan.md](../plan.md) | 中 | 言語設定V2のTDD実装順、対象file、停止条件、rollback |
+| `codex/` 配下 | — | 現役の実装指示書・監査結果。言語設定の現役指示は[../plan.md](../plan.md)。[T104](codex/T104-first-launch-language-profile.md)は57言語方針の撤回により履歴参照のみ。その他は[T103](codex/T103-shared-account-billing-surface.md)・[T102](codex/T102-mid-meeting-topup-recovery.md)・[RUNLOG T99](codex/RUNLOG-T99.md)・[RUNLOG T98](codex/RUNLOG-T98.md)・[RUNLOG T97](codex/RUNLOG-T97.md)・[T81](codex/T81-meeting-state-extraction.md)・[T80](codex/T80-context-compression.md)・[T76監査指示](codex/T76-spec-implementation-audit.md)・[T76監査結果](codex/T76-audit-result.md)・[T79](codex/T79-test-column-audit.md)・[T77](codex/T77-stt-quality-handover.md)から辿る |
 
 ## 読む順(実装者向け)
 

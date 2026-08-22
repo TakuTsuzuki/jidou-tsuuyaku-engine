@@ -20,7 +20,8 @@ class AutoSelectStt implements SttProvider {
 
   constructor(
     private readonly notify?: (message: string) => void,
-    private readonly cloudProvider?: SttProvider
+    private readonly cloudProvider?: SttProvider,
+    private readonly forceLocal = false
   ) {}
 
   /** 直近セッションの実エンジン名(UIのsttEngine表示用。開始前は'auto-stt') */
@@ -29,11 +30,13 @@ class AutoSelectStt implements SttProvider {
   }
 
   async start(opts: SttSessionOptions): Promise<SttSession> {
-    const engine = decideSttEngine({
-      engine: config.listen.stt.engine,
-      mode: getProcessingMode(),
-      cloudActive: isCloudSttActive()
-    })
+    const engine = this.forceLocal
+      ? 'whisper'
+      : decideSttEngine({
+          engine: config.listen.stt.engine,
+          mode: getProcessingMode(),
+          cloudActive: isCloudSttActive()
+        })
     if (process.env.JIDO_E2E === '1') {
       console.log(`[dbg] stt engine=${engine} lang=${opts.language} channel=${opts.channel ?? 'remote'}`)
     }
@@ -77,11 +80,13 @@ export function createListenStt(opts?: {
   notify?: (message: string) => void
   /** Commercial relay editionだけが注入。Personal/BYOKは従来のOpenAI直結。 */
   cloudProvider?: SttProvider
+  /** S11-7 local prepare/publish中は旧cloud attemptをproviderとして再選択しない。 */
+  forceLocal?: boolean
 }): SttProvider {
   const provider: SttProvider =
     config.listen.stt.engine === 'localWhisper'
       ? new LocalWhisperStt(config.localWhisper)
-      : new AutoSelectStt(opts?.notify, opts?.cloudProvider)
+      : new AutoSelectStt(opts?.notify, opts?.cloudProvider, opts?.forceLocal)
   if (opts?.diarize && config.diarize.enabled && existsSync(config.diarize.modelPath)) {
     return new DiarizingStt(provider, config.diarize)
   }

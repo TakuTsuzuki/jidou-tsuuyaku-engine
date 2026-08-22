@@ -1,11 +1,10 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { app, safeStorage, shell } from 'electron'
 import {
   COMMERCIAL_AUTH_PROVIDER,
   COMMERCIAL_AUTH_SCHEME,
-  COMMERCIAL_CHECKOUT_ALLOWED_HOSTS,
   commercialCallbackUrl,
   commercialRuntimeConfig,
   type CommercialRuntimeConfig
@@ -19,6 +18,12 @@ import type {
   CommercialQuota,
   CommercialResult
 } from './types'
+import {
+  PurchaseHttpError
+} from './billing/purchaseCoordinator'
+import { PurchaseDeviceSecretStore } from './billing/deviceSecretStore'
+
+export { validateCheckoutUrl } from './billing/purchaseCoordinator'
 
 export interface PkceAttempt {
   state: string
@@ -80,21 +85,6 @@ export function validateDocumentUrl(value: unknown, apiUrl: string | undefined):
   }
 }
 
-export function validateCheckoutUrl(rawUrl: string, allowedHosts = COMMERCIAL_CHECKOUT_ALLOWED_HOSTS): boolean {
-  try {
-    const url = new URL(rawUrl)
-    return (
-      url.protocol === 'https:' &&
-      url.username === '' &&
-      url.password === '' &&
-      url.port === '' &&
-      allowedHosts.includes(url.hostname.toLowerCase())
-    )
-  } catch {
-    return false
-  }
-}
-
 interface StoredTokens {
   access_token: string
   refresh_token: string
@@ -133,7 +123,11 @@ class TokenStore {
 }
 
 class CommercialApiError extends Error {
-  constructor(readonly code: CommercialErrorCode) {
+  constructor(
+    readonly code: CommercialErrorCode,
+    readonly status = 503,
+    readonly retryAfterSeconds?: number
+  ) {
     super(code)
   }
 }
@@ -150,7 +144,8 @@ const errorCode = (value: unknown): CommercialErrorCode => {
     'bad_request',
     'rate_limited',
     'not_found',
-    'forbidden'
+    'forbidden',
+    'catalog_changed'
   ])
   return typeof value === 'string' && known.has(value as CommercialErrorCode)
     ? (value as CommercialErrorCode)
@@ -159,6 +154,10 @@ const errorCode = (value: unknown): CommercialErrorCode => {
 
 export class CommercialController {
   private readonly tokens = new TokenStore()
+  private readonly purchaseDeviceSecret = new PurchaseDeviceSecretStore(
+    join(app.getPath('userData'), 'commercial-purchase-device-secret.bin'),
+    safeStorage
+  )
   private attempt: PkceAttempt | null = null
   private profile: CommercialProfile | null = null
   /**
@@ -166,8 +165,6 @@ export class CommercialController {
    * checkout_urlを再現させる(応答喪失でpurchase行・Checkoutを増やさない)。
    * 成功したときだけ破棄し、失敗・応答喪失の再試行では再利用する。
    */
-  private checkoutIdempotencyKey: string | null = null
-
   constructor() {}
 
   install(): void {
@@ -186,6 +183,23 @@ export class CommercialController {
     if (!forceRefresh) return tokens.access_token
     if (!(await this.refreshTokens(config, tokens))) return null
     return this.tokens.read()?.access_token ?? null
+  }
+
+  /** Account raw identifiers never leave main or enter the purchase store key. */
+  purchaseAccountBinding(): string | null {
+    const token = this.tokens.read()?.access_token
+    if (!token || !this.profile) return null
+    try {
+      const payload = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8')) as {
+        sub?: unknown
+      }
+      if (typeof payload.sub !== 'string' || payload.sub.length < 1 || payload.sub.length > 255) return null
+      const secret = this.purchaseDeviceSecret.readOrCreate()
+      if (!secret) return null
+      return `acct_${createHmac('sha256', secret).update(payload.sub).digest('hex')}`
+    } catch {
+      return null
+    }
   }
 
   async beginLogin(): Promise<CommercialResult> {
@@ -330,22 +344,46 @@ export class CommercialController {
     }
   }
 
-  async createPackCheckout(): Promise<CommercialResult> {
+  async purchaseCatalog(signal: AbortSignal): Promise<{ etag: string; body: unknown }> {
+    const response = await this.apiResponse('/api/catalog', { signal })
+    return { etag: response.headers.get('etag') ?? '', body: await response.json() as unknown }
+  }
+
+  async createPackPurchase(
+    request: { idempotencyKey: string; ifMatch: string },
+    signal: AbortSignal
+  ): Promise<unknown> {
     try {
-      const key = (this.checkoutIdempotencyKey ??= randomUUID())
-      const body = await this.apiJson<{ checkout_url?: unknown }>('/api/purchases/pack', {
+      const response = await this.apiResponse('/api/purchases/pack', {
         method: 'POST',
-        headers: { 'Idempotency-Key': key },
-        body: '{}'
+        headers: {
+          'Idempotency-Key': request.idempotencyKey,
+          'If-Match': request.ifMatch
+        },
+        body: '{}',
+        signal
       })
-      if (typeof body.checkout_url !== 'string' || !validateCheckoutUrl(body.checkout_url)) {
-        return { ok: false, code: 'server_unavailable' }
-      }
-      this.checkoutIdempotencyKey = null
-      await shell.openExternal(body.checkout_url)
-      return { ok: true, value: undefined }
+      return await response.json() as unknown
     } catch (error) {
-      return { ok: false, code: this.toErrorCode(error) }
+      if (error instanceof CommercialApiError) {
+        throw new PurchaseHttpError(error.status, error.code, error.retryAfterSeconds)
+      }
+      throw error
+    }
+  }
+
+  async purchaseStatus(purchaseAttemptId: string, signal: AbortSignal): Promise<unknown> {
+    try {
+      const response = await this.apiResponse(
+        `/api/purchases/${encodeURIComponent(purchaseAttemptId)}`,
+        { signal }
+      )
+      return await response.json() as unknown
+    } catch (error) {
+      if (error instanceof CommercialApiError) {
+        throw new PurchaseHttpError(error.status, error.code, error.retryAfterSeconds)
+      }
+      throw error
     }
   }
 
@@ -356,6 +394,10 @@ export class CommercialController {
   }
 
   private async apiJson<T>(path: string, init: RequestInit = {}, retried = false): Promise<T> {
+    return await (await this.apiResponse(path, init, retried)).json() as T
+  }
+
+  private async apiResponse(path: string, init: RequestInit = {}, retried = false): Promise<Response> {
     const config = commercialRuntimeConfig()
     const tokens = this.tokens.read()
     if (!config || !tokens) throw new CommercialApiError('stale_token')
@@ -367,13 +409,21 @@ export class CommercialController {
         ...init.headers
       }
     })
-    if (response.ok) return (await response.json()) as T
+    if (response.ok) return response
     const body = (await response.json().catch(() => ({}))) as { code?: unknown }
     const code = errorCode(body.code)
     if (code === 'stale_token' && !retried && (await this.refreshTokens(config, tokens))) {
-      return this.apiJson<T>(path, init, true)
+      return this.apiResponse(path, init, true)
     }
-    throw new CommercialApiError(code)
+    const retryAfterRaw = response.headers.get('retry-after')
+    const retryAfter = retryAfterRaw && /^\d+$/u.test(retryAfterRaw)
+      ? Number(retryAfterRaw)
+      : undefined
+    throw new CommercialApiError(
+      code,
+      response.status,
+      retryAfter !== undefined && retryAfter >= 1 && retryAfter <= 300 ? retryAfter : undefined
+    )
   }
 
   private async refreshTokens(config: CommercialRuntimeConfig, tokens: StoredTokens): Promise<boolean> {

@@ -37,10 +37,14 @@ export interface TranscriptSegment {
   text: string
   /** 言語別の訳。日英併記ビューのため、原文以外の日・英は常に生成される */
   translations?: Partial<Record<Lang, string>>
+  /** 翻訳表示は実在するジョブ状態だけから導く。未指定=要求されていない。 */
+  translationStates?: Partial<Record<Lang, TranslationState>>
   isFinal: boolean
   startMs: number
   endMs?: number
 }
+
+export type TranslationState = 'queued' | 'running' | 'done' | 'failed'
 
 /** 発言ログの表示モード(4ボタン切替。既定は併記=原文+訳) */
 export type TranscriptView = 'both' | 'original' | 'meeting' | 'mine'
@@ -143,9 +147,10 @@ export interface SetupSummary {
 
 /**
  * S6-7(S33-4b): AI音声経路の自己診断の結果。ok=経路正常(届かないなら会議アプリの
- * マイク固定が原因)/ no-signal=仮想マイクのループバック異常 / no-device=仮想マイク不在
+ * マイク固定が原因)/ no-signal=準備完了後も受信信号なし / no-device=仮想マイク不在 /
+ * unavailable=診断helperを開始できず、経路の正常・異常を判定していない
  */
-export type LoopbackResult = 'ok' | 'no-signal' | 'no-device'
+export type LoopbackResult = 'ok' | 'no-signal' | 'no-device' | 'unavailable'
 
 /** main→renderer のパイプライン状態通知 */
 export interface AppStatus {
@@ -207,4 +212,7 @@ export interface TranslationUpdate {
   lang: Lang
   text: string
   done: boolean
+  state?: TranslationState
+  /** relayが供給する論理セッション世代。旧providerとの互換のためoptional。 */
+  sessionGeneration?: number
 }

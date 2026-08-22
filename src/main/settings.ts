@@ -1,7 +1,12 @@
 import { app } from 'electron'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DEFAULT_SETTINGS, type SafeSettings, type UserSettings } from '@shared/types'
+import {
+  DEFAULT_SETTINGS,
+  type SafeSettings,
+  type SettingsPatch,
+  type UserSettings
+} from '@shared/types'
 
 /**
  * GUI設定の永続化(userData/settings.json)。
@@ -35,9 +40,44 @@ export function loadSettings(): UserSettings {
   return { ...DEFAULT_SETTINGS }
 }
 
+/**
+ * T104 upgrade input. Missing settings.json is a fresh install; DEFAULT_SETTINGS
+ * must never be mistaken for a persisted legacy `auto` choice.
+ */
+export function loadLegacyLanguageSettings(): Record<string, unknown> {
+  try {
+    if (!existsSync(settingsPath())) return {}
+    const raw = JSON.parse(readFileSync(settingsPath(), 'utf8')) as Record<string, unknown>
+    const legacy: Record<string, unknown> = {}
+    if (Object.hasOwn(raw, 'myLang')) legacy.myLang = raw.myLang
+    if (Object.hasOwn(raw, 'meetingLang')) legacy.meetingLang = raw.meetingLang
+    return legacy
+  } catch {
+    return {}
+  }
+}
+
 export function saveSettings(s: UserSettings): void {
   writeFileSync(settingsPath(), JSON.stringify(s, null, 2), { mode: 0o600 })
   applyToEnv(s)
+}
+
+/**
+ * GUIの差分保存を完全な設定へ畳み込む。
+ * 新しいOpenAI APIキーを保存する操作は、同じ操作でlocalを明示していない限り
+ * クラウドを使う意思表示として扱う。従来はキーだけ保存して処理モードがlocalに
+ * 残ったため、見た目と実providerが食い違い、次の開始操作が成立しなかった。
+ */
+export function mergeSettingsPatch(previous: UserSettings, patch: SettingsPatch): UserSettings {
+  const next = { ...previous, ...patch }
+  if (
+    patch.openaiApiKey !== undefined &&
+    patch.openaiApiKey.trim().length > 0 &&
+    patch.processingMode === undefined
+  ) {
+    next.processingMode = 'cloud'
+  }
+  return next
 }
 
 /** 設定をprocess.envへ反映(GUI設定 > .env の優先順)。空キーは.envフォールバックを保持する */

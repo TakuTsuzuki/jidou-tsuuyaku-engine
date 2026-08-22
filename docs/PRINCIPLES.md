@@ -322,9 +322,9 @@ RT出力言語のライブ追従を追加)/ Apple FM の `unsupportedLanguageOrL
 **守っているテスト**: `tests/langs.test.ts` / `tests/appleMt.test.ts`(zh→ja のケースを含む)/
 E2E V3(ja→en / en→ja / zh→ja)
 
-**前提**: 対応言語は ja / en / zh + 相手側 auto。auto は「相手の言語が不定」という意味であり、
-**自分の言語には auto を設定しない**(自分ch の STT が auto なのは別の理由 —
-[AP-06](ANTIPATTERNS.md#ap-06) を参照)。
+**前提**: 新profileのUI/session producerが扱う対応言語は具体的な ja / en / zh だけである。
+相手側`auto`はT104 migration/history読込に限り、通訳先へ使わない。自分chのSTT内部認識方法が
+`auto`なのはUI言語値とは別の理由であり、[AP-06](ANTIPATTERNS.md#ap-06)の意味ゲートを通す。
 
 ---
 

@@ -42,9 +42,16 @@ describe('S3-4 相手ビュー(会議言語のみ)', () => {
     ])
   })
 
-  it('me発話(日本語)は会議言語(en)訳を出す。未着はプレースホルダ(S3-2)', () => {
+  it('me発話(日本語)は実翻訳ジョブがある間だけプレースホルダを出す', () => {
     const me = seg({ speaker: 'me', lang: 'ja', text: 'こんにちは' })
-    expect(transcriptLines(me, 'meeting', langs)).toEqual([
+    expect(transcriptLines(me, 'meeting', langs)).toEqual([])
+    const running = seg({
+      speaker: 'me',
+      lang: 'ja',
+      text: 'こんにちは',
+      translationStates: { en: 'running' }
+    })
+    expect(transcriptLines(running, 'meeting', langs)).toEqual([
       { lang: 'en', text: null, isOriginal: false }
     ])
     const done = seg({ speaker: 'me', lang: 'ja', text: 'こんにちは', translations: { en: 'Hello' } })
@@ -78,10 +85,20 @@ describe('S3-5 自分ビュー(自分の言語のみ)', () => {
 })
 
 describe('S3-1 併記ビュー(原文→訳の順)', () => {
-  it('相手en発話: 原文en+ja訳(未着はプレースホルダ=S3-2で原文を複製しない)', () => {
+  it('相手en発話: 実ジョブなしでは謎の生成中表示を作らない', () => {
     expect(transcriptLines(seg({}), 'both', langs)).toEqual([
+      { lang: 'en', text: 'Hello there.', isOriginal: true }
+    ])
+    expect(transcriptLines(seg({ translationStates: { ja: 'queued' } }), 'both', langs)).toEqual([
       { lang: 'en', text: 'Hello there.', isOriginal: true },
       { lang: 'ja', text: null, isOriginal: false }
+    ])
+  })
+
+  it('会議言語autoかつ原文言語不明でもEnglish訳を捏造しない', () => {
+    const unknown = seg({ lang: 'auto', text: '1234' })
+    expect(transcriptLines(unknown, 'both', { meetingLang: 'auto', myLang: 'ja' })).toEqual([
+      { lang: 'unknown', text: '1234', isOriginal: true }
     ])
   })
 

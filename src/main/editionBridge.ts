@@ -1,4 +1,6 @@
 import type { ListenOptions } from '@shared/types'
+import type { RelayCloudAttemptEpoch } from '@shared/languageProfile'
+import type { MoneySnapshot } from '../renderer/src/billing/types'
 import type { SttProvider } from './pipeline/stt/SttProvider'
 import type { TranslationProvider } from './pipeline/translate/Translator'
 import type { RealtimeTranslationFactory } from './pipeline/translate/realtimeSpeech'
@@ -19,6 +21,15 @@ export interface CommercialRelayHooks {
   onUiEvent(event: CommercialRelayUiEvent): void
   onAvailability(state: RelayAvailabilityState): void
   onCloudLaneStopped(reason: RelayUnavailableReason): void
+  onCloudAttemptReady?(activeEpoch: number): void
+  onCloudAttemptFailed?(activeEpoch: number, reason: RelayUnavailableReason, retryable: boolean): void
+  onLanguageSwitchCloudGap?(gap: {
+    readonly type: 'language_switch_cloud_gap'
+    readonly meetingId: string
+    readonly fromActiveEpoch: number
+    readonly toActiveEpoch: number
+    readonly lane: 'remote' | 'my'
+  }): void
 }
 
 /** edition-neutralな注入口。実装コードはCommercial directoryから出さない。 */
@@ -29,7 +40,10 @@ export interface CommercialRelayPort {
   configured(): boolean
   available(): boolean
   setHooks(hooks: CommercialRelayHooks): void
-  startMeeting(meetingId: string, langs: ListenOptions): Promise<boolean>
+  startMeeting(meetingId: string, cloudAttempt: RelayCloudAttemptEpoch): Promise<boolean>
+  setCloudAttempt(cloudAttempt: RelayCloudAttemptEpoch | null): Promise<boolean>
+  currentCloudAttempt(): RelayCloudAttemptEpoch | null
+  wakeQuotaRecovery(cloudAttempt: RelayCloudAttemptEpoch | null): Promise<boolean>
   setMode(mode: RelayMode): Promise<boolean>
   setLanguages(langs: ListenOptions): Promise<boolean>
   stopMeeting(): Promise<void>
@@ -40,4 +54,9 @@ export interface EditionRuntime {
   readonly relay: CommercialRelayPort | null
   install(): void
   handleDeepLink(url: string): Promise<void>
+  recoverPurchase(): Promise<void>
+  setBillingEventSink(sink: (event:
+    | { type: 'purchase_status'; purchase: unknown }
+    | { type: 'money_snapshot'; money: MoneySnapshot }
+  ) => void): void
 }

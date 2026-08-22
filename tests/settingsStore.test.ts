@@ -10,7 +10,7 @@ vi.mock('electron', () => ({
   app: { getPath: () => electronMock.userDataDir }
 }))
 
-import { loadSettings, saveSettings } from '../src/main/settings'
+import { loadLegacyLanguageSettings, loadSettings, saveSettings } from '../src/main/settings'
 
 describe('S2-9: settings.jsonの永続化(loadSettings/saveSettings)', () => {
   beforeEach(() => {
@@ -23,6 +23,15 @@ describe('S2-9: settings.jsonの永続化(loadSettings/saveSettings)', () => {
 
   it('ファイルがなければ既定値を返す', () => {
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS)
+    expect(loadLegacyLanguageSettings()).toEqual({})
+  })
+
+  it('旧言語migrationは実ファイルの明示キーだけを読み、既定値をlegacyと誤認しない', () => {
+    writeFileSync(
+      join(electronMock.userDataDir, 'settings.json'),
+      JSON.stringify({ myLang: 'ja', meetingLang: 'auto', unrelated: 'ignore' })
+    )
+    expect(loadLegacyLanguageSettings()).toEqual({ myLang: 'ja', meetingLang: 'auto' })
   })
 
   it('壊れたJSONは既定値へフォールバックする', () => {

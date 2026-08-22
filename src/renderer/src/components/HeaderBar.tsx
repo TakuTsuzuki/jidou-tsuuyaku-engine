@@ -3,6 +3,9 @@ import { LANG_LABEL } from '@shared/types'
 import { LLM_TIER_LABEL, llmTier } from '@shared/llmTier'
 import { EllipsisIcon, SidebarLeftIcon, SidebarRightIcon } from './icons'
 import { EditionHeaderStatus } from '@edition/renderer'
+import { useOptionalLanguage } from '../language/LanguageProvider'
+import { HeaderLanguageControls } from './language/HeaderLanguageControls'
+import type { RefObject } from 'react'
 
 const MEETING_LANGS: ListenLang[] = ['auto', 'en', 'zh', 'ja']
 const MY_LANGS: Lang[] = ['ja', 'en', 'zh']
@@ -32,7 +35,10 @@ export function HeaderBar({
   onToggleListen,
   onToggleLive,
   onOpenSettings,
-  onOpenApiSettings
+  onOpenApiSettings,
+  onOpenBilling,
+  billingButtonRef,
+  billingBadge
 }: {
   status: AppStatus | null
   meetingLang: ListenLang
@@ -51,6 +57,9 @@ export function HeaderBar({
   onOpenSettings: () => void
   /** S26-8: クリッカブルステータス(LLMバッジ→設定のAPIキー節へ) */
   onOpenApiSettings: () => void
+  onOpenBilling: () => void
+  billingButtonRef?: RefObject<HTMLButtonElement | null>
+  billingBadge: { label: string; accessibleName: string; tone: 'neutral' | 'healthy' | 'warning' | 'danger' }
 }): React.JSX.Element {
   const listening = status?.listening ?? false
   const live = speakPhase === 'live'
@@ -60,6 +69,7 @@ export function HeaderBar({
   const cloudDown = status?.cloudActive === false
   // S8-10(v3): 会話中(Listen中)は任意のタイミングで切替可。逐次通訳の実行中にONすると中断して移行する
   const liveDisabled = !listening || localMode || cloudDown
+  const language = useOptionalLanguage()
 
   return (
     <header className="headerbar">
@@ -122,6 +132,27 @@ export function HeaderBar({
         </button>
       )}
 
+      {language && language.snapshot.preferredPair && language.snapshot.preferredMode ? (
+        <HeaderLanguageControls
+          catalog={language.catalog}
+          profile={language.snapshot.profile}
+          languageIds={language.catalog.listed
+            .map((item) => item.id)
+            .filter((id) => language.snapshot.profile.enabledLanguages.includes(id) || language.snapshot.pinnedActiveLanguages.includes(id))}
+          current={language.snapshot.committed
+            ? { ...language.snapshot.committed.pair, mode: language.snapshot.committed.mode }
+            : { ...language.snapshot.preferredPair, mode: language.snapshot.preferredMode }}
+          pending={language.snapshot.pending ? { ...language.snapshot.pending.pair, mode: language.snapshot.pending.mode } : null}
+          statusMessage={language.snapshot.pendingMessage}
+          expectedSnapshotRevision={language.snapshot.snapshotRevision}
+          onApply={(command) => language.command({
+            kind: 'change_active_capability',
+            expectedSnapshotRevision: command.expectedSnapshotRevision,
+            pair: { myLanguage: command.myLanguage, meetingLanguage: command.meetingLanguage },
+            mode: command.mode
+          }).then(() => undefined)}
+        />
+      ) : <>
       <fieldset className="side-group">
         <legend>相手の言語</legend>
         <select
@@ -151,9 +182,20 @@ export function HeaderBar({
           ))}
         </select>
       </fieldset>
+      </>}
 
       {/* 状態表示(右寄せ) */}
       <span className="status">
+        <button
+          ref={billingButtonRef}
+          className={`badge badge-link billing-header-button ${billingBadge.tone}`}
+          data-billing-truthful="edition"
+          aria-label={billingBadge.accessibleName}
+          title={billingBadge.label === '料金と利用状況' ? 'Personal版はproviderへ直接請求' : billingBadge.accessibleName}
+          onClick={onOpenBilling}
+        >
+          {billingBadge.label}
+        </button>
         <EditionHeaderStatus />
         {/* S26-8: 状態表示は入口(クリックで設定のAPIキー節へ) */}
         {/* S29-1: モデル名でなく「選ぶ理由」を出す(判定は実プロバイダ=llmLocal)。

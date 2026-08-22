@@ -1,6 +1,9 @@
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { PCM_FRAME_BYTES } from '@shared/pcm'
-import { reframe } from '../src/main/pipeline/capture/systemTap'
+import { reframe, startSystemTap } from '../src/main/pipeline/capture/systemTap'
 
 describe('S6-9: reframe(タップ出力の1600バイト境界再フレーム化)', () => {
   it('フレーム倍数ちょうどならcarryなしで分割する', () => {
@@ -46,5 +49,25 @@ describe('S6-9: reframe(タップ出力の1600バイト境界再フレーム化)
     const { carry } = reframe(src, Buffer.alloc(0))
     src.fill(0)
     expect(carry[0]).toBe(9)
+  })
+})
+
+describe('S6-9 タップ準備境界', () => {
+  it('audio-tapのok:trueを観測するまでreadyを解決しない', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'system-tap-ready-'))
+    const helper = join(dir, 'audio-tap-fixture')
+    writeFileSync(
+      helper,
+      '#!/usr/bin/env node\nsetTimeout(() => process.stderr.write(\'{"ok":true}\\n\'), 30)\nsetInterval(() => {}, 1000)\n'
+    )
+    chmodSync(helper, 0o755)
+    const tap = startSystemTap(helper, () => {}, () => {})
+    let settled = false
+    void tap.ready.then(() => { settled = true })
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    expect(settled).toBe(false)
+    await expect(tap.ready).resolves.toBe(true)
+    tap.stop()
+    rmSync(dir, { recursive: true, force: true })
   })
 })

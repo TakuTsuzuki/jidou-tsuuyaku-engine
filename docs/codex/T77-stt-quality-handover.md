@@ -22,7 +22,7 @@
 | ログの見え方 | チャンネル | エンジン |
 |---|---|---|
 | `me:` | 自分ch | **常に whisper**(auto固定) |
-| `S1:` `S2:` `S?:` | 相手ch | 言語明示→**Apple** / auto→whisper |
+| `S1:` `S2:` `S?:` | 相手ch | 新profileは具体言語→**Apple**。旧autoはT104 migration/history読込だけ |
 
 2026-08-11 の実測(全ログ集計):
 

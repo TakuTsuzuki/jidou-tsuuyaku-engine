@@ -44,6 +44,11 @@ export class ContextStore {
     else this.segments.push(seg)
   }
 
+  /** 後着した確定情報で重複・エコーと判明したセグメントを全生成文脈から除く。 */
+  removeSegment(id: string): void {
+    this.segments = this.segments.filter((segment) => segment.id !== id)
+  }
+
   /** 確定済みtranscript(時系列)。議事録エクスポート等で使用 */
   finalSegments(): TranscriptSegment[] {
     return this.segments.filter((s) => s.isFinal)
