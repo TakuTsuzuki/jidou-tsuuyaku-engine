@@ -22,6 +22,38 @@ export interface LanguagePair {
   readonly otherLanguage: CoreLanguageId | null
 }
 
+export type LanguagePreferencesCommand =
+  | {
+      readonly kind: 'set_pair'
+      readonly selfLanguage: CoreLanguageId
+      readonly otherLanguage: CoreLanguageId | null
+      readonly expectedRevision: number
+    }
+  | {
+      readonly kind: 'set_self_language'
+      readonly selfLanguage: CoreLanguageId
+      readonly expectedRevision: number
+    }
+
+export type LanguagePreferencesCommandError =
+  | 'invalid_command'
+  | 'invalid_sender'
+  | 'invalid_query'
+  | 'unknown_language'
+  | 'same_language'
+  | 'stale_revision'
+  | 'save_failed'
+  | 'deadline_exceeded'
+  | 'read_error'
+
+export type LanguagePreferencesCommandResult =
+  | { readonly ok: true; readonly snapshot: LanguagePreferencesSnapshot }
+  | { readonly ok: false; readonly reason: LanguagePreferencesCommandError; readonly snapshot?: LanguagePreferencesSnapshot }
+
+export type LanguagePreferencesSnapshotResult =
+  | { readonly ok: true; readonly snapshot: LanguagePreferencesSnapshot }
+  | { readonly ok: false; readonly reason: 'invalid_sender' | 'invalid_query' | 'read_error' | 'deadline_exceeded' }
+
 export type ChangeSelfLanguageResult =
   | { readonly ok: true; readonly changed: boolean; readonly pair: LanguagePair }
   | { readonly ok: false; readonly reason: 'unknown_language' | 'same_language' }

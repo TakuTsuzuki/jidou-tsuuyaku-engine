@@ -141,8 +141,32 @@ export class LanguagePreferencesStore {
     }
   }
 
-  save(next: LanguagePreferencesV2, expectedRevision: number): Promise<LanguagePreferencesSaveResult> {
-    const operation = this.queue.then(() => this.saveLocked(next, expectedRevision))
+  async latestV1Mtime(): Promise<number | null> {
+    const candidates = [
+      { path: this.profileV1Path, hasPair: hasProfilePair },
+      { path: this.legacySettingsPath, hasPair: hasLegacyPair }
+    ] as const
+    const values = await Promise.all(candidates.map(async ({ path, hasPair }) => {
+      const value = await readJson(path)
+      if (value.kind === 'io_error') throw new Error('v1_mtime_read_failed')
+      if (value.kind !== 'value' || !hasPair(value.value)) return null
+      try {
+        return (await stat(path)).mtimeMs
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+        throw error
+      }
+    }))
+    const existing = values.filter((value): value is number => value !== null)
+    return existing.length === 0 ? null : Math.max(...existing)
+  }
+
+  save(
+    next: LanguagePreferencesV2,
+    expectedRevision: number,
+    signal?: AbortSignal
+  ): Promise<LanguagePreferencesSaveResult> {
+    const operation = this.queue.then(() => this.saveLocked(next, expectedRevision, signal))
     this.queue = operation.then(() => undefined, () => undefined)
     return operation
   }
@@ -173,13 +197,22 @@ export class LanguagePreferencesStore {
 
   private async saveLocked(
     next: LanguagePreferencesV2,
-    expectedRevision: number
+    expectedRevision: number,
+    signal?: AbortSignal
   ): Promise<LanguagePreferencesSaveResult> {
+    if (signal?.aborted) return { ok: false, reason: 'write_failed', currentRevision: null }
     const validation = parseLanguagePreferencesV2(next)
     if (!validation.ok) {
       return { ok: false, reason: 'invalid_preferences', currentRevision: null }
     }
     const current = await this.readCurrentV2()
+    if (signal?.aborted) {
+      return {
+        ok: false,
+        reason: 'write_failed',
+        currentRevision: current.kind === 'ready' ? current.preferences.revision : null
+      }
+    }
     if (current.kind === 'future_version') {
       return { ok: false, reason: 'future_version', currentRevision: null }
     }
@@ -205,17 +238,21 @@ export class LanguagePreferencesStore {
     )
     let temporaryExists = false
     try {
+      signal?.throwIfAborted()
       const file = await open(temporary, 'wx', 0o600)
       temporaryExists = true
       try {
+        signal?.throwIfAborted()
         await file.writeFile(canonicalPreferencesBytes(preferences))
         await file.sync()
       } finally {
         await file.close()
       }
+      signal?.throwIfAborted()
       if (current.kind === 'corrupt') {
         await rename(this.v2Path, `${this.v2Path}.corrupt-${this.now()}`)
       }
+      signal?.throwIfAborted()
       await rename(temporary, this.v2Path)
       temporaryExists = false
       const directory = await open(this.userDataDirectory, 'r')

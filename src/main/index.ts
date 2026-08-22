@@ -66,6 +66,9 @@ import { LanguageBootstrap } from './language/LanguageBootstrap'
 import { LanguageRuntimeCoordinator } from './language/LanguageRuntimeCoordinator'
 import { SpeakLanguageSwitchBoundary } from './speak/languageSwitch'
 import { LanguageHydrator, type LanguageHydrateEmission } from './language/LanguageHydrator'
+import { LanguagePreferencesStore } from './language/LanguagePreferencesStore'
+import { LanguagePreferencesService } from './language/LanguagePreferencesService'
+import { registerLanguagePreferencesIpc } from './language/registerLanguagePreferencesIpc'
 import {
   resolveLanguageCatalogForRuntime,
   selectApplicationForProcessingMode
@@ -418,6 +421,15 @@ app.whenReady().then(() => {
   }
 
   const settings = loadSettings()
+  const languagePreferences = new LanguagePreferencesService({
+    store: new LanguagePreferencesStore(app.getPath('userData')),
+    preferredSystemLanguages: app.getPreferredSystemLanguages()
+  })
+  registerLanguagePreferencesIpc(ipcMain, languagePreferences)
+  languagePreferences.subscribe((next) => {
+    cockpit?.webContents.send(IPC.M2R.LANGUAGE_PREFERENCES_SNAPSHOT, next)
+  })
+  void languagePreferences.hydrate()
   const languageCatalog = resolveLanguageCatalogForRuntime(process.env, app.isPackaged)
   const languageLocale = languageUiParityRun
       ? process.env.JIDO_E2E_LANGUAGE_LOCALE || 'ja-JP'

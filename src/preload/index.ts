@@ -19,6 +19,26 @@ import type {
   LanguageSetupProgressResult,
   LanguageUpdateCheckResult
 } from '@shared/languageProfile'
+import type {
+  LanguagePreferencesCommand,
+  LanguagePreferencesCommandResult,
+  LanguagePreferencesSnapshotResult
+} from '@shared/languagePreferences'
+
+export const LANGUAGE_PREFERENCES_IPC_TIMEOUT_MS = 10_000
+
+function invokeLanguagePreferencesWithTimeout<T>(
+  promise: Promise<T>,
+  timeoutResult: T
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const deadline = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(timeoutResult), LANGUAGE_PREFERENCES_IPC_TIMEOUT_MS)
+  })
+  return Promise.race([promise, deadline]).finally(() => {
+    if (timer !== null) clearTimeout(timer)
+  })
+}
 
 /** rendererへ公開するAPI。チャンネルはIPC定数のみ許可 */
 const api = {
@@ -92,6 +112,18 @@ const api = {
     ipcRenderer.invoke(IPC.R2M.LANGUAGE_CLOSE_READY, flushed),
   languageQuitReady: (flushed: boolean): Promise<void> =>
     ipcRenderer.invoke(IPC.R2M.LANGUAGE_QUIT_READY, flushed),
+  languagePreferencesSnapshot: (): Promise<LanguagePreferencesSnapshotResult> =>
+    invokeLanguagePreferencesWithTimeout(
+      ipcRenderer.invoke(IPC.R2M.LANGUAGE_PREFERENCES_SNAPSHOT_GET),
+      { ok: false, reason: 'deadline_exceeded' }
+    ),
+  languagePreferencesCommand: (
+    command: LanguagePreferencesCommand
+  ): Promise<LanguagePreferencesCommandResult> =>
+    invokeLanguagePreferencesWithTimeout(
+      ipcRenderer.invoke(IPC.R2M.LANGUAGE_PREFERENCES_COMMAND, command),
+      { ok: false, reason: 'deadline_exceeded' }
+    ),
   openPrivacySettings: () => ipcRenderer.invoke(IPC.R2M.OPEN_PRIVACY_SETTINGS),
   runSetup: (): Promise<SetupSummary> => ipcRenderer.invoke(IPC.R2M.SETUP_RUN),
   /** S6-7(S33-4b): AI音声経路の自己診断(mainのネイティブループバック検証) */

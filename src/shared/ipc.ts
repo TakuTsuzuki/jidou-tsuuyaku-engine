@@ -62,6 +62,9 @@ export const IPC = {
     LANGUAGE_UPDATE_CHECK: 'language:update-check',
     LANGUAGE_CLOSE_READY: 'language:close-ready',
     LANGUAGE_QUIT_READY: 'language:quit-ready',
+    /** Language Settings V2 additive typed surface; legacy T104 channels remain through Phase 5. */
+    LANGUAGE_PREFERENCES_SNAPSHOT_GET: 'language:preferences:snapshot-get',
+    LANGUAGE_PREFERENCES_COMMAND: 'language:preferences:command',
     /** macOSのプライバシー設定パネルを開く(Fnキー権限用) */
     OPEN_PRIVACY_SETTINGS: 'settings:open-privacy',
     /** 自動セットアップ(同梱ドライバの導入)の実行(S6-1) */
@@ -110,6 +113,7 @@ export const IPC = {
     LANGUAGE_SNAPSHOT: 'language:snapshot',
     LANGUAGE_CLOSE_REQUEST: 'language:close-request',
     LANGUAGE_QUIT_REQUEST: 'language:quit-request',
+    LANGUAGE_PREFERENCES_SNAPSHOT: 'language:preferences:snapshot',
     /** S39: relayのquota/purchase/usage表示更新(allowlisted DTOのみ)。 */
     COMMERCIAL_RELAY_EVENT: 'commercial:relay:event',
     /** S31-4: 履歴の内容が変わった(自動命名・議事録の遅延保存)。rendererは一覧を再取得する */
