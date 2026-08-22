@@ -88,6 +88,7 @@ import { toWireV1 } from '@shared/generated/languageCapabilities'
 import { isSelectableLanguageId } from '@shared/coreLanguages'
 import { BillingNotificationDedupeStore } from './billing/notificationStore'
 import { CaptureTapLifecycle, shouldStartSystemAudioTap } from './runtimeAudioGate'
+import { createListeningRecoverySubscription } from './billing/listeningRecovery'
 
 let cockpit: BrowserWindow | null = null
 let listen: ListenPipeline
@@ -958,7 +959,13 @@ app.whenReady().then(() => {
   listen.setRemoteRepair(restartListenTap)
   // E2EのdebugServer(/listen-start=listen.start直呼び)でも取込区間が追従するよう、
   // listening遷移はListenPipeline自身から購読する
-  listen.onListeningChange = (listening) => mic?.setListening(listening)
+  const recoverPurchaseOnListening = createListeningRecoverySubscription(
+    recoverPurchaseSingleFlight
+  )
+  listen.onListeningChange = (listening) => {
+    mic?.setListening(listening)
+    recoverPurchaseOnListening(listening)
+  }
   // 起動直後の表示用(設定画面の音声デバイス欄): 一度だけ現在のデバイス状態を公開する
   void audioDeviceStatus().then(publishDeviceStatus).catch(() => {})
   // 旧AUDIO_FLOW_REPORT(rendererの再生投入カウンタ報告)はS33-4bで撤去:
