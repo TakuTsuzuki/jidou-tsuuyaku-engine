@@ -3,7 +3,7 @@
 `DOC_GOVERNANCE_VERSION: 2`
 
 会議アプリ非依存のリアルタイム通訳コクピット(macOS / Electron)。会議音声はシステム出力タップで
-取得し、既定デバイスは変更しない。日英中+auto。
+取得し、既定デバイスは変更しない。現検証buildのUIは英・日・簡体中・韓（Core上限12）。相手`auto`は移行互換だけ。
 **Fnダブルタップ=逐次通訳** / **ヘッダートグル=同時通訳**(クラウドモード専用)。
 処理モードは **ローカル**(whisper STT+macOS内蔵AI)/ **クラウド**(API)。クラウドSTTの主経路は
 OpenAI Realtime transcription、開始不能・継続不能時はwhisperへ縮退する([R25](docs/REQUIREMENTS.md))。

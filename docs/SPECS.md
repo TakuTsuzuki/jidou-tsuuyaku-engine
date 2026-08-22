@@ -46,7 +46,7 @@
 | S1-3 | partialは推論完了ごと(~400ms)、無音700msまたはflushでfinal確定。S1-6/S1-7の明示的な言語・ノイズゲート以外ではfinalを落とさない | `npm run test:listen`(結合) |
 | S1-4 | whisper-serverのlanguage応答(コード/英語名)を言語コードへ正規化する。未知言語はundefined | `langs.test.ts` |
 | S1-5 | whisper-serverの死活を監視し、落ちていたら自動再起動する。推論のfetch失敗は再起動後に1回リトライし、セッションを止めない。**spawn前にポート死活を確認し、非所有サーバが応答するなら再利用せず乗っ取る(SIGTERM→SIGKILLでkillし自前spawn。改2)**。旧「応答すれば再利用」は異常終了で孤児化した過去起動サーバ(古いビルド・モデル設定の可能性)への黙った相乗りを起こした(実地2026-08-10: 3日前の旧パス起動サーバがポート占拠)。乗っ取り方式は孤児を次回起動時に自己修復し、盲目spawnのbind不能リーク(実地15本)も防ぐ。自プロセス所有サーバは従来どおり再利用 | `serverPool.test.ts`(乗っ取り・所有再利用・新規spawn)+結合(`test:listen`)+実機 |
-| S1-6(v2) | **旧profile/内部互換の相手`auto`に限り**、STTが判定した言語がrelease manifestの現meeting有効集合外なら、そのfinalをUI・翻訳・議事録へ出さず破棄する。T104完了後の新規会議は具体的相手言語だけで、この分岐を通らない。言語判定値自体がないfinalは保持する | `langs.test.ts`+`languageProfile.test.ts`(新profile auto不可/candidate拒否)+結合 |
+| S1-6(v3) | **旧profile/内部互換の相手`auto`に限り**、STTが判定した言語がrelease manifestの現meeting有効集合外なら、そのfinalをUI・翻訳・議事録へ出さず破棄する。Language Settings V2の新規会議は具体的相手言語または`other=null`で、この分岐を通らない。言語判定値自体がないfinalは保持する | `langs.test.ts`+`languageProfile.test.ts`(V2 auto不可/candidate拒否)+結合 |
 | S1-7 | remote/meを問わず、final全体が`*...*`/`[...]`/`(...)`/`【...】`の効果音表記またはWhisper定型ノイズなら破棄する。LocalWhisperは有声区間が`minUtteranceSec`(既定0.4秒)未満ならfinal推論前に破棄する | `noise.test.ts`+結合 |
 | S1-8(v3) | **STTイベントのゲートは単一の純関数に集約し、partial・finalの両方に適用する**(v1はfinal限定でpartialが素通り→破棄されたfinalに置き換えられない孤児行が画面に残る再発バグ)。判定: (a)finalのノイズテキスト破棄(S1-7) (b)旧profile/内部互換のremote×auto時だけサポート外言語破棄(S1-6) (c)me: 検出言語がサポート外は破棄、新profileでは{自分,具体的相手}以外も破棄。言語判定値なしは保持。**finalを破棄したとき、同一発話のpartialを表示済みならrendererへ削除通知(`TRANSCRIPT_REMOVE`)を送り孤児行を残さない** | `langs.test.ts`(ゲート純関数)+`languageProfile.test.ts`+結合 |
 | S1-9 | (R21/D1)**whisper-serverはチャンネル別プロセスプール**: 相手ch専用(`ports.remote`=8178)と自分ch/Speak共用(`ports.my`=8179)を分離し、相手chの推論が他レーンの`/inference`mutexにブロックされない。セッションは`SttSessionOptions.channel`でプロセスを選択(省略時remote)。S1-5の死活監視・ポート再利用は各プロセスに適用 | `serverPool`実機(`test:listen`)+V11 |
@@ -107,7 +107,7 @@ Apple最下位+幻覚傾向(AP-20)というユーザー決定。S27-1〜S27-6 �
 ### S2. 翻訳レーン
 | ID | 仕様 | 検証 |
 |---|---|---|
-| S2-1(v5) | profile確認済みかつpair graphでverifiedの具体的な{自分の言語, 相手の言語}から原文言語を除いた訳だけを生成する。旧`meetingLang=auto`をme発話の英語targetへ倒す経路はT104で廃止する。provider言語メタデータが無いme STTの補完はrelease catalogのscript detectorで保守的に行い、同一言語の言い換えを訳として生成しない。曖昧なら原文を保持し、Englishや近い言語を捏造しない | `langs.test.ts`(ja/en/zh-Hans/ko)+`listenThread.test.ts`+`languageProfile.test.ts` |
+| S2-1(v6) | V2の具体的な{自分の言語, 相手の言語}と実行pair capabilityから、原文言語を除いた訳だけを生成する。`other=null`は翻訳0、旧`meetingLang=auto`をme発話の英語targetへ倒す経路は廃止済み。provider言語メタデータが無いme STTの補完はstatic catalogのscript detectorで保守的に行い、同一言語の言い換えを訳として生成しない。曖昧なら原文を保持し、Englishや近い言語を捏造しない | `langs.test.ts`(ja/en/zh-Hans/ko)+`listenThread.test.ts`+`languageProfile.test.ts` |
 | S2-2(v2) | 訳は `translations[lang]` に言語別格納し、ストリーミングで逐次更新する。表示状態はターゲット別`queued/running/done/failed`を実ジョブから更新し、要求されていない言語を「生成中」と表示しない | `transcriptTimeline.test.ts`+`transcriptView.test.ts` |
 | S2-3(v2) | LLMは **検証済みOpenAIキー > Apple Foundation Models > 無効** の優先で自動選択(S30-1。旧Ollama/llama.cppレーンは2026-08-11削除)。無効時はUIに明示する | `localStack.test.ts`(選択マトリクス)+目視 |
 | S2-4(v2) | `<think>`除去はJSON抽出(`parseJsonLoose`)の保険としてのみ残す(thinkingモデル=Ollama時代の遺物。ストリーミング版`stripThinkStream`と`/no_think`注入はS30-1で削除) | `llm.test.ts` |
@@ -122,7 +122,7 @@ Apple最下位+幻覚傾向(AP-20)というユーザー決定。S27-1〜S27-6 �
 ### S3. 発言ログ表示(4ビュー)
 ビュー: **併記(原文+訳)/ 原文 / 相手(相手の言語のみ)/ 自分(自分の言語のみ)**。
 「相手の言語」はprofileで確認済みの具体値に固定する。旧autoはmigration入力に限り、
-me発話をenへ倒す旧fallbackはT104で廃止する。
+me発話をenへ倒す旧fallbackはLanguage Settings V2で廃止済み。
 
 | ID | 仕様 | 検証 |
 |---|---|---|

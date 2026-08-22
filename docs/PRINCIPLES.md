@@ -323,7 +323,7 @@ RT出力言語のライブ追従を追加)/ Apple FM の `unsupportedLanguageOrL
 E2E V3(ja→en / en→ja / zh→ja)
 
 **前提**: 新profileのUI/session producerが扱う対応言語は具体的な ja / en / zh だけである。
-相手側`auto`はT104 migration/history読込に限り、通訳先へ使わない。自分chのSTT内部認識方法が
+相手側`auto`はLanguage Settings V2 migration/history読込に限り、通訳先へ使わない。自分chのSTT内部認識方法が
 `auto`なのはUI言語値とは別の理由であり、[AP-06](ANTIPATTERNS.md#ap-06)の意味ゲートを通す。
 
 ---

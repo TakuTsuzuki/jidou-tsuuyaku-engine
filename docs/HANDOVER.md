@@ -1,4 +1,4 @@
-# 引き継ぎ書(2026-08-20現在地追記)
+# 引き継ぎ書(2026-08-23現在地)
 
 前任(Claude=PM/実装)から後任への引き継ぎ。**最初に読む1枚**。
 規則そのものは [AGENTS.md](../CLAUDE.md) → [PRINCIPLES.md](PRINCIPLES.md) にあるので、
@@ -8,12 +8,22 @@
 
 | | |
 |---|---|
-| ブランチ | `master` |
-| テスト | T99受入時にunit **778/778**、typecheck、Personal build/preflight、既存V系E2Eが緑。現行版の製品Commercial E2Eと署名済み配布証跡は未完（証跡=[RUNLOG-T99](codex/RUNLOG-T99.md)） |
-| 直近の完了 | **S35 Phase2〜4完了=会議データ永続化v2の完成**(§0.6)。Phase2=3ch録音配線+me行endMs実尺 / Phase3=履歴両形式読み+破損ヘルス+meeting.jsonフォールバック / Phase4=保持ポリシー(S35-9) |
-| **次の主題** | Commercialアプリ+stagingの製品E2E、有効な同条件でのQP-01再測定、署名済み配布。S35-7は将来の派生索引として保留 |
+| ブランチ | `feature/language-v2` |
+| テスト | Language V2対象43/43、engine全体1279/1279（serverPool 3件は通常macOS権限で確認）、typecheck/docs green。実tap、実Start→Whisper→WAV/segments/history、signed Personal deep strictまでgreen。証跡=[Language V2 runlog](../../docs/codex/RUNLOG-LANGUAGE-V2.md) |
+| 直近の完了 | Core 12型/wire/provider境界、V2 preferences、macOS初回値の完全sticky、Header/Settings 2 select、録音非依存Start、Apple local翻訳の端末readiness。root=`cf4debf`、engine=`ccb2cf9` |
+| **次の主題** | Phase 7の12言語qualification（現SELECTABLEは`en/ja/zh-Hans/ko`）、現commitのCommercial build/E2E、Phase 8 cleanup。全LE2E/TCC/chaos前にPhase 9 composition-root移動を始めない |
 | 決済トラック | T97 edition分離、T98認証/同意/残量/pack UI、T99 relay/fail-openは実装済み。server v1 staging sliceも検証済み。v1は`G=0`で枯渇時即停止 |
 | ユーザー待ち | β文面専門家確認、署名証明書、招待者計画。原価・遅延の有効な再測定 |
+
+### Language Settings V2の境界
+
+- Startはmic permission、tap ready、AudioJournal writeだけを必須gateとする。言語hydrate、翻訳、NinjaMic、
+  billing、Apple言語データの状態で録音/STTを止めない。
+- Coreは12、検証buildのSELECTABLEは4、翻訳可否はpair capability。3層を同じ「対応言語」と呼ばない。
+- Apple端末状態は`installed/supported/unsupported/unknown`。Settings表示時とlocal逐次開始直前にforce probe。
+  `supported`は明示prepareだけでdownloadし、unknown/unsupportedは翻訳featureだけを止める。
+- 実Start smoke後のApple Intelligence議事録生成は当該端末で`llm-apple exited`。録音/STT/永続化とは
+  別レーンで、Language V2成功証拠にも失敗判定にも混ぜない。再現時はminutesレーンとして調査する。
 
 ## 0.7 決済トラック: CORE-6(性能最優先)の確立とserver設計への反映(2026-08-17〜18)
 

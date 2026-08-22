@@ -39,6 +39,7 @@
 | (症状なし)interface境界・ファクトリを導入するとき / 「唯一の入口」を本番が通っていない | [AP-24](#ap-24) **先に読む** |
 | クラウド設定なのにWhisperと表示 / 実ドライバは正常なのにループバック故障と出る | [AP-29](#ap-29) |
 | local会議だけquota警告が出ない / 言語保存失敗で実行pairも動く | [AP-30](#ap-30) |
+| Apple言語データの確認が終わらず開始できない / 未対応言語で録音まで止まる | [AP-31](#ap-31) |
 
 ---
 
@@ -1066,6 +1067,32 @@ cloud epochがない場合は`local`キーでdedupeする。
 変える場合はdedupe契約も同時に再検討する。
 
 **関連**: S11-10 / R26-10 / [CORE-0](PRINCIPLES.md#core-0)
+
+---
+
+## AP-31
+
+### 端末翻訳readinessを録音・文字起こしのreadinessとみなす
+
+**症状**: Apple Translationのprobeがtimeoutする、言語データが未導入、またはpairが非対応というだけで、
+「● 開始」が押せない、録音が始まらない、文字起こしまで止まる。
+
+**根因**: 「言語が使える」を、言語select、録音/STT、local翻訳の3層で同じbooleanにまとめた。
+端末・OS版・download状態に依存する翻訳availabilityをStartのpreconditionへ流すと、任意機能の障害が
+CORE-2の音声保存経路を巻き込む。
+
+**対処**: Core/SELECTABLE/pair capabilityを分離し、Apple pair状態を
+`installed/supported/unsupported/unknown`へ閉じる。Settingsとlocal逐次開始直前だけforce probeし、
+installed以外はlocal翻訳featureだけを拒否する。Startはmic permission、tap ready、AudioJournal writeだけを見る。
+
+**同性質の箇所**: NinjaMic、quota、API key、provider health、議事録AI、言語profile hydrateも任意レーンである。
+それぞれの失敗をStartへ接続せず、該当機能の近くでclosed reasonと回復actionを出す。
+
+**前提**: 録音は利用者が明示したStart操作であり、必要なTCC permissionと保存容量は別途満たす。
+翻訳結果が出ない区間でもAudioJournalを保持するため、後から原因調査できる。
+
+**関連**: R26-11 / S11-11 / [CORE-1](PRINCIPLES.md#core-1) /
+[CORE-2](PRINCIPLES.md#core-2)
 
 ---
 

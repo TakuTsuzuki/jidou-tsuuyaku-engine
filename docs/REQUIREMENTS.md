@@ -154,7 +154,7 @@ Zoom実地テスト(2026-08-06)の知見: 既定出力を仮想デバイスへ�
 
 | ID | 要求 |
 |---|---|
-| R23(v4) | **すべての機能はrelease manifestで公開する有向言語ペアに成立する**。(a) 実装・プロンプト・閾値・UIに特定言語ペアをハードコードしない (b) セッション中の言語切替後もR1〜R22が壊れない (c) 新機能は既定ja→en、非既定zh-Hans/ko、T106後はWave 1/2 pairを検証する (d) 57 target metadataとsource/target/mode/path/provider snapshot別のgreen tupleを分離し、listedだけでsessionを開始しない。pathはlocal/direct/relayで、旧`auto`入力の読込互換はR26 migrationだけに残し、通訳先へ使わない |
+| R23(v5) | **言語機能はCore-12の型境界と実行pair capabilityを分離する**。(a) 実装・prompt・閾値・UIへ特定pairを手書きしない (b) セッション中のpair切替後もR1〜R22を壊さない (c) 新機能は現SELECTABLEのja/en/zh-Hans/koと、qualification後の非既定Core言語を最低1件検証する (d) SELECTABLEを翻訳品質の根拠にせず、source/target/mode/path/provider snapshot別のqualified capabilityだけで翻訳を開始する。pathはlocal/direct/relay、旧`auto`はR26 migration読込互換だけに残し通訳先へ使わない |
 
 ## R24: 資料コンテクスト注入(2026-08-09 ユーザー指示。商談ユースケース)
 
