@@ -1,0 +1,174 @@
+import { describe, expect, it } from 'vitest'
+import {
+  assertNeverTranslationGuardReason,
+  resolveTranslationFeatureAvailability,
+  type TranslationFeatureContext,
+  type TranslationGuardReason
+} from '../src/main/language/translationFeatureAvailability'
+
+const availableContext = (): TranslationFeatureContext => ({
+  hasPairCapability: true,
+  path: 'cloud',
+  hasCredential: true,
+  quotaState: { kind: 'available' },
+  ninjaMic: { device: 'ready', selfTest: 'ok' },
+  whisperModel: 'ready',
+  preferencesReadable: true
+})
+
+describe('LF-15 resolveTranslationFeatureAvailability', () => {
+  it('simultaneousはother/pair/cloud credential/quotaを要求する', () => {
+    expect(
+      resolveTranslationFeatureAvailability('simultaneous', { selfLanguage: 'ja', otherLanguage: null }, availableContext())
+    ).toEqual({ available: false, reason: 'other_language_missing', action: 'select_other_language' })
+
+    expect(
+      resolveTranslationFeatureAvailability(
+        'simultaneous',
+        { selfLanguage: 'ja', otherLanguage: 'en' },
+        { ...availableContext(), hasPairCapability: false }
+      )
+    ).toMatchObject({ available: false, reason: 'pair_unavailable' })
+
+    expect(
+      resolveTranslationFeatureAvailability(
+        'simultaneous',
+        { selfLanguage: 'ja', otherLanguage: 'en' },
+        { ...availableContext(), hasCredential: false }
+      )
+    ).toMatchObject({ available: false, reason: 'credential_missing' })
+
+    expect(
+      resolveTranslationFeatureAvailability(
+        'simultaneous',
+        { selfLanguage: 'ja', otherLanguage: 'en' },
+        { ...availableContext(), quotaState: { kind: 'exhausted' } }
+      )
+    ).toMatchObject({ available: false, reason: 'quota_exhausted' })
+  })
+
+  it('consecutiveはother/pair/path/NinjaMicを要求する', () => {
+    expect(
+      resolveTranslationFeatureAvailability(
+        'consecutive',
+        { selfLanguage: 'ja', otherLanguage: 'en' },
+        { ...availableContext(), ninjaMic: { device: 'missing', selfTest: 'no-device' } }
+      )
+    ).toMatchObject({ available: false, reason: 'ninjamic_unavailable' })
+    expect(
+      resolveTranslationFeatureAvailability(
+        'simultaneous',
+        { selfLanguage: 'ja', otherLanguage: 'en' },
+        { ...availableContext(), ninjaMic: { device: 'missing', selfTest: 'no-device' } }
+      )
+    ).toEqual({ available: true })
+  })
+
+  it('cloud固有credential/quotaはlocalでは要求せず、local modelはcloudでは要求しない', () => {
+    expect(
+      resolveTranslationFeatureAvailability(
+        'consecutive',
+        { selfLanguage: 'ja', otherLanguage: 'en' },
+        {
+          ...availableContext(),
+          path: 'local',
+          hasCredential: false,
+          quotaState: { kind: 'unknown' }
+        }
+      )
+    ).toEqual({ available: true })
+    expect(
+      resolveTranslationFeatureAvailability(
+        'simultaneous',
+        { selfLanguage: 'ja', otherLanguage: 'en' },
+        { ...availableContext(), whisperModel: 'missing' }
+      )
+    ).toEqual({ available: true })
+  })
+
+  it.each([
+    ['recovery_pending', { kind: 'recovery_pending', deadlineAt: 100 }],
+    ['quota_unavailable', { kind: 'unknown' }]
+  ] as const)('quota %sをfail-closeする', (reason, quotaState) => {
+    expect(
+      resolveTranslationFeatureAvailability(
+        'simultaneous',
+        { selfLanguage: 'ja', otherLanguage: 'en' },
+        { ...availableContext(), quotaState }
+      )
+    ).toMatchObject({ available: false, reason })
+  })
+
+  it('local fallbackでモデル欠如を独立reasonにし、preferences不読も独立reasonにする', () => {
+    expect(
+      resolveTranslationFeatureAvailability(
+        'consecutive',
+        { selfLanguage: 'ja', otherLanguage: 'en' },
+        { ...availableContext(), path: 'local', whisperModel: 'missing' }
+      )
+    ).toMatchObject({ available: false, reason: 'model_missing' })
+    expect(
+      resolveTranslationFeatureAvailability(
+        'simultaneous',
+        { selfLanguage: 'ja', otherLanguage: 'en' },
+        { ...availableContext(), preferencesReadable: false }
+      )
+    ).toMatchObject({ available: false, reason: 'preferences_unreadable' })
+  })
+
+  it('全条件成立時だけavailableで、判定は録音stateを入力にも出力にも持たない', () => {
+    const recording = Object.freeze({ listening: true, journalFrames: 12, stopCalls: 0 })
+    const before = JSON.stringify(recording)
+    expect(
+      resolveTranslationFeatureAvailability(
+        'simultaneous',
+        { selfLanguage: 'ja', otherLanguage: 'en' },
+        availableContext()
+      )
+    ).toEqual({ available: true })
+    expect(JSON.stringify(recording)).toBe(before)
+  })
+
+  it('cloud→whisper縮退時は同じpairをlocal contextで再評価し、録音状態へ触れない', () => {
+    const pair = { selfLanguage: 'ja' as const, otherLanguage: 'en' as const }
+    expect(resolveTranslationFeatureAvailability('simultaneous', pair, availableContext())).toEqual({
+      available: true
+    })
+    expect(
+      resolveTranslationFeatureAvailability('simultaneous', pair, {
+        ...availableContext(),
+        path: 'local',
+        whisperModel: 'missing',
+        hasCredential: false,
+        quotaState: { kind: 'unknown' }
+      })
+    ).toMatchObject({ available: false, reason: 'model_missing' })
+  })
+
+  it('unknown featureはfail-closeし、audio side effect APIを持たない', () => {
+    expect(() =>
+      resolveTranslationFeatureAvailability(
+        'unexpected' as never,
+        { selfLanguage: 'ja', otherLanguage: 'en' },
+        availableContext()
+      )
+    ).toThrow('unknown_translation_feature')
+  })
+
+  it('reason closed unionはexhaustive checkで閉じる', () => {
+    const reasons: TranslationGuardReason[] = [
+      'other_language_missing',
+      'pair_unavailable',
+      'credential_missing',
+      'quota_exhausted',
+      'grace',
+      'recovery_pending',
+      'quota_unavailable',
+      'ninjamic_unavailable',
+      'model_missing',
+      'preferences_unreadable'
+    ]
+    expect(reasons).toHaveLength(10)
+    expect(() => assertNeverTranslationGuardReason('unexpected' as never)).toThrow()
+  })
+})

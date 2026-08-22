@@ -1,7 +1,7 @@
 import { DEFAULT_UI_LAYOUT, type UiLayout } from './cockpitLayout'
 
-/** 対応言語(日英中) */
-export type Lang = 'ja' | 'en' | 'zh'
+/** wave-4対応言語(日英中韓) */
+export type Lang = 'ja' | 'en' | 'zh' | 'ko'
 /** 聞き取り言語の指定('auto'は自動判定) */
 export type ListenLang = Lang | 'auto'
 
@@ -16,6 +16,7 @@ export const LANG_LABEL: Record<ListenLang, string> = {
   ja: '日本語',
   en: 'English',
   zh: '中文',
+  ko: '한국어',
   auto: '自動判定'
 }
 

@@ -7,8 +7,8 @@ import { useOptionalLanguage } from '../language/LanguageProvider'
 import { HeaderLanguageControls } from './language/HeaderLanguageControls'
 import type { RefObject } from 'react'
 
-const MEETING_LANGS: ListenLang[] = ['auto', 'en', 'zh', 'ja']
-const MY_LANGS: Lang[] = ['ja', 'en', 'zh']
+const MEETING_LANGS: ListenLang[] = ['auto', 'en', 'zh', 'ja', 'ko']
+const MY_LANGS: Lang[] = ['ja', 'en', 'zh', 'ko']
 
 /**
  * 上部ツールバー(S26-7 / DESIGN-UI-COCKPIT-V2 v1.6)。情報設計の思想:

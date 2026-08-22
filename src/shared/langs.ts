@@ -9,9 +9,9 @@ export interface SttGateInput {
   lang: string | undefined
 }
 
-/** S1-6: Listenが受け入れる認識言語(日英中)かを判定する型ガード。 */
+/** S1-6: Listenが受け入れるwave-4認識言語かを判定する型ガード。 */
 export function isSupportedLang(lang: string | undefined): lang is Lang {
-  return lang === 'ja' || lang === 'en' || lang === 'zh'
+  return lang === 'ja' || lang === 'en' || lang === 'zh' || lang === 'ko'
 }
 
 /** S1-4: whisper-serverのlanguage応答(コード or 英語名)を対応言語コードへ正規化 */
@@ -27,6 +27,9 @@ export function normalizeLang(raw?: string): Lang | undefined {
     case 'chinese':
     case 'mandarin':
       return 'zh'
+    case 'ko':
+    case 'korean':
+      return 'ko'
     default:
       return undefined
   }
@@ -40,7 +43,11 @@ export function normalizeLang(raw?: string): Lang | undefined {
 export function inferSupportedLang(text: string): Lang | undefined {
   if (/[\u3040-\u30ff]/u.test(text)) return 'ja'
   if (/\p{Script=Han}/u.test(text)) return 'zh'
-  if (/[A-Za-z]/u.test(text) && !/[\u3040-\u30ff\p{Script=Han}]/u.test(text)) return 'en'
+  if (/\p{Script=Hangul}/u.test(text)) return 'ko'
+  if (
+    /[A-Za-z]/u.test(text) &&
+    !/[\u3040-\u30ff\p{Script=Han}\p{Script=Hangul}]/u.test(text)
+  ) return 'en'
   return undefined
 }
 

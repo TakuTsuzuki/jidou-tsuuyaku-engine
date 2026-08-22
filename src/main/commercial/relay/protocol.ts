@@ -180,7 +180,7 @@ export interface RelayTranslationResult {
   session_generation: number
   segment_id: string
   lane: RelayLane
-  language: 'ja' | 'en' | 'zh'
+  language: 'ja' | 'en' | 'zh' | 'ko'
   text: string
   done: boolean
 }

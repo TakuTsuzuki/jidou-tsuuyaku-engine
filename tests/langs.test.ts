@@ -38,8 +38,12 @@ describe('S1-4 normalizeLang', () => {
     expect(normalizeLang('mandarin')).toBe('zh')
     expect(normalizeLang('zh')).toBe('zh')
   })
+  it('韓国語はwave-4として正規化する', () => {
+    expect(normalizeLang('ko')).toBe('ko')
+    expect(normalizeLang('korean')).toBe('ko')
+  })
   it('未知・空はundefined', () => {
-    expect(normalizeLang('korean')).toBeUndefined()
+    expect(normalizeLang('italian')).toBeUndefined()
     expect(normalizeLang('')).toBeUndefined()
     expect(normalizeLang(undefined)).toBeUndefined()
   })

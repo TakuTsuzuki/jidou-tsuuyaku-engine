@@ -13,7 +13,7 @@ export interface SttEvent {
 }
 
 export interface SttSessionOptions {
-  language: 'ja' | 'en' | 'zh' | 'auto'
+  language: 'ja' | 'en' | 'zh' | 'ko' | 'auto'
   sampleRate: number // PCM16 mono
   /**
    * S1-9: 推論を実行するwhisper-serverプロセスの選択。

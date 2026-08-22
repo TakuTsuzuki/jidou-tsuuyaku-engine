@@ -54,7 +54,7 @@ export function decideSttEngine(input: {
  */
 export function buildTranscriptionSessionUpdate(
   model: string,
-  language: 'ja' | 'en' | 'zh' | 'auto'
+  language: 'ja' | 'en' | 'zh' | 'ko' | 'auto'
 ): object {
   return {
     type: 'session.update',

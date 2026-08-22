@@ -19,7 +19,7 @@ import type {
  */
 
 /** Cartesiaの言語コード(Lang→)。R23: 対応言語の追加はここと@shared/typesのみ */
-const CARTESIA_LANG: Record<Lang, string> = { ja: 'ja', en: 'en', zh: 'zh' }
+const CARTESIA_LANG: Record<Lang, string> = { ja: 'ja', en: 'en', zh: 'zh', ko: 'ko' }
 
 interface CartesiaResponse {
   type?: string

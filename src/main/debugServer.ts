@@ -167,8 +167,8 @@ export async function dispatchDebugRequest(
   if (method === 'POST' && url.pathname === '/listen-start') {
     const parsed = readJson(body)
     const current = listen.getLangs()
-    const meetingLang = optionalLang(parsed.meetingLang, ['auto', 'ja', 'en', 'zh'])
-    const myLang = optionalLang(parsed.myLang, ['ja', 'en', 'zh'])
+    const meetingLang = optionalLang(parsed.meetingLang, ['auto', 'ja', 'en', 'zh', 'ko'])
+    const myLang = optionalLang(parsed.myLang, ['ja', 'en', 'zh', 'ko'])
     const opts =
       meetingLang || myLang
         ? { meetingLang: meetingLang ?? current.meetingLang, myLang: myLang ?? current.myLang }

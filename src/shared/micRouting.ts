@@ -1,4 +1,4 @@
-import type { SpeakState } from './types'
+import type { Lang, SpeakState } from './types'
 
 export type SpeakPhase = SpeakState['phase']
 
@@ -144,7 +144,7 @@ export function holdRealtimeAudio(phase: SpeakPhase): boolean {
  */
 export function acceptInterpreterUtterance(
   detected: string | undefined,
-  myLang: 'ja' | 'en' | 'zh'
+  myLang: Lang
 ): boolean {
   return detected === undefined || detected === myLang
 }

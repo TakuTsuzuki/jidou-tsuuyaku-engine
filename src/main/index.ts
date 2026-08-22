@@ -69,6 +69,7 @@ import { LanguageHydrator, type LanguageHydrateEmission } from './language/Langu
 import { LanguagePreferencesStore } from './language/LanguagePreferencesStore'
 import { LanguagePreferencesService } from './language/LanguagePreferencesService'
 import { registerLanguagePreferencesIpc } from './language/registerLanguagePreferencesIpc'
+import { legacyListenOptionsToPreferencesCommand } from './language/legacyListenLanguageShim'
 import {
   resolveLanguageCatalogForRuntime,
   selectApplicationForProcessingMode
@@ -81,6 +82,7 @@ import {
   type RelayCloudAttemptEpoch
 } from '@shared/languageProfile'
 import { toWireV1 } from '@shared/generated/languageCapabilities'
+import { isSelectableLanguageId } from '@shared/coreLanguages'
 import { BillingNotificationDedupeStore } from './billing/notificationStore'
 import { shouldStartSystemAudioTap } from './runtimeAudioGate'
 
@@ -551,10 +553,20 @@ app.whenReady().then(() => {
       languageBootstrap.catalog
     )
   }
-  const toListenOptions = (selection: { pair: { myLanguage: string; meetingLanguage: string } }): ListenOptions => ({
-    myLang: toWireV1(selection.pair.myLanguage as Parameters<typeof toWireV1>[0]) as ListenOptions['myLang'],
-    meetingLang: toWireV1(selection.pair.meetingLanguage as Parameters<typeof toWireV1>[0]) as ListenOptions['meetingLang']
-  })
+  const toListenOptions = (selection: {
+    pair: { myLanguage: string; meetingLanguage: string }
+  }): ListenOptions => {
+    if (
+      !isSelectableLanguageId(selection.pair.myLanguage) ||
+      !isSelectableLanguageId(selection.pair.meetingLanguage)
+    ) {
+      throw new Error('language_not_selectable')
+    }
+    return {
+      myLang: toWireV1(selection.pair.myLanguage),
+      meetingLang: toWireV1(selection.pair.meetingLanguage)
+    }
+  }
   const switchBoundary = new SpeakLanguageSwitchBoundary({
     phaseNow: () => speak.phaseNow(),
     waitUntilIdle: () => speak.waitUntilIdle(),
@@ -761,17 +773,29 @@ app.whenReady().then(() => {
     languageRuntime?.endMeeting()
     return status
   })
-  ipcMain.handle(IPC.R2M.LISTEN_SET_LANGS, async (_e, opts: ListenOptions) => {
-    if (languageBootstrap?.snapshot.hydration === 'ready') {
-      throw new Error('atomic_language_command_required')
+  ipcMain.handle(IPC.R2M.LISTEN_SET_LANGS, async (_e, payload: unknown) => {
+    const command = legacyListenOptionsToPreferencesCommand(
+      payload,
+      languagePreferences.snapshot.preferences.revision
+    )
+    if ('ok' in command && !command.ok) return command
+    const result = await languagePreferences.execute(command)
+    if (!result.ok) return result
+    const next = result.snapshot.preferences
+    const opts: ListenOptions = {
+      myLang: isSelectableLanguageId(next.selfLanguage)
+        ? toWireV1(next.selfLanguage)
+        : 'en',
+      meetingLang: isSelectableLanguageId(next.otherLanguage)
+        ? toWireV1(next.otherLanguage)
+        : 'auto'
     }
-    // Local lane transition starts synchronously and must not be skipped when
-    // relay replacement fails. Both lanes converge independently.
-    const done = listen.setLangsLive(opts)
+    const localDone = listen.setLangsLive(opts)
     const relayDone = relay?.setLanguages(opts)
-    speak.onLangsChanged() // S11-3: 稼働中Realtime通訳(live/recording)の出力言語も追従
+    speak.onLangsChanged()
     await Promise.allSettled([relayDone])
-    return await done
+    await localDone
+    return result
   })
   ipcMain.handle(IPC.R2M.THREAD_RESET, () => {
     listen.resetThread(meetingStamp(new Date()))

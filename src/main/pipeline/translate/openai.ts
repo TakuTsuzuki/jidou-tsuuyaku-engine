@@ -5,7 +5,8 @@ import type { TranslateRequest, Translator } from './Translator'
 const LANG_NAME: Record<Lang, string> = {
   ja: '日本語',
   en: 'English',
-  zh: '中文(简体)'
+  zh: '中文(简体)',
+  ko: '한국어'
 }
 
 const subtitleSystem = (target: Lang): string => `あなたは同時通訳者です。与えられた会議の文脈を踏まえ、発話(言語不問)を自然で簡潔な${LANG_NAME[target]}に訳してください。
