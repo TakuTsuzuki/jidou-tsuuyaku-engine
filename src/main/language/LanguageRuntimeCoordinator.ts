@@ -64,6 +64,22 @@ export class LanguageRuntimeCoordinator {
     const previousPending = this.controller.snapshot.pending
     const from = this.controller.snapshot.committed
     const generation = this.controller.requestSelection(selection)
+    await this.applyReservedTransition(generation, previousPending, from)
+  }
+
+  async changeSavedPair(pair: LanguagePair, expectedPreferencesRevision: number): Promise<void> {
+    const previousPending = this.controller.snapshot.pending
+    const from = this.controller.snapshot.committed
+    const generation = this.controller.requestRuntimePairTransition(pair, expectedPreferencesRevision)
+    if (generation === null) return
+    await this.applyReservedTransition(generation, previousPending, from)
+  }
+
+  private async applyReservedTransition(
+    generation: number,
+    previousPending: EpochPair | null,
+    from: EpochPair | null
+  ): Promise<void> {
     const to = this.controller.snapshot.pending
     if (!to) throw new Error('selection_not_reserved')
 

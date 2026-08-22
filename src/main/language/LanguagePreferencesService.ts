@@ -28,6 +28,13 @@ export interface LanguagePreferencesRepository {
 export interface LanguagePreferencesServiceOptions {
   readonly store: LanguagePreferencesRepository
   readonly preferredSystemLanguages: readonly string[]
+  readonly requestRuntimePairTransition?: (
+    pair: {
+      readonly myLanguage: LanguagePreferencesV2['selfLanguage']
+      readonly meetingLanguage: NonNullable<LanguagePreferencesV2['otherLanguage']>
+    },
+    preferencesRevision: number
+  ) => void
 }
 
 type SnapshotListener = (snapshot: LanguagePreferencesSnapshot) => void
@@ -168,6 +175,19 @@ export class LanguagePreferencesService {
     return next
   }
 
+  private startRuntimePairTransition(preferences: LanguagePreferencesV2): void {
+    if (preferences.otherLanguage === null) return
+    try {
+      this.options.requestRuntimePairTransition?.(
+        { myLanguage: preferences.selfLanguage, meetingLanguage: preferences.otherLanguage },
+        preferences.revision
+      )
+    } catch {
+      // The durable preference remains authoritative. Runtime keeps its old
+      // pair and the next feature start consumes the saved pair.
+    }
+  }
+
   private async safeSave(
     next: LanguagePreferencesV2,
     expectedRevision: number,
@@ -295,12 +315,14 @@ export class LanguagePreferencesService {
     if (timer !== null) clearTimeout(timer)
     if (outcome.ok) {
       const next = this.publish(snapshot('ready', outcome.preferences))
+      this.startRuntimePairTransition(outcome.preferences)
       return { ok: true, snapshot: next }
     }
     if (outcome.reason === 'stale_revision') {
       const reloaded = await this.options.store.load()
       if (reloaded.kind === 'ready' && sameIntent(reloaded.preferences, intended.preferences)) {
         const next = this.publish(snapshot('ready', reloaded.preferences))
+        this.startRuntimePairTransition(reloaded.preferences)
         return { ok: true, snapshot: next }
       }
       this.publish(previous)

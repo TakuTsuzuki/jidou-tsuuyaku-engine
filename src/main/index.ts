@@ -409,7 +409,11 @@ app.whenReady().then(() => {
   const settings = loadSettings()
   const languagePreferences = new LanguagePreferencesService({
     store: new LanguagePreferencesStore(app.getPath('userData')),
-    preferredSystemLanguages: app.getPreferredSystemLanguages()
+    preferredSystemLanguages: app.getPreferredSystemLanguages(),
+    requestRuntimePairTransition: (pair, preferencesRevision) => {
+      if (!listen?.getStatus().listening || !languageRuntime) return
+      void languageRuntime.changeSavedPair(pair, preferencesRevision).catch(() => undefined)
+    }
   })
   registerLanguagePreferencesIpc(ipcMain, languagePreferences)
   languagePreferences.subscribe((next) => {
@@ -621,24 +625,8 @@ app.whenReady().then(() => {
     publish: publishLanguageSnapshot
   })
   languageBootstrap.setRuntimeCommandHandler(async (command) => {
-    if (!languageBootstrap || !languageRuntime) throw new Error('language_runtime_unavailable')
-    if (!listen.getStatus().listening) {
-      // idle Headerは会議epochを作らず、次回の原子profile選択として保存する。
-      selectRuntimeCapability(command.pair, command.mode)
-      const profile = languageBootstrap.snapshot.profile
-      if (!profile) throw new Error('language_profile_not_ready')
-      await languageBootstrap.controller.saveProfile(
-        {
-          ...profile,
-          primaryLanguage: command.pair.myLanguage,
-          defaultMeetingLanguage: command.pair.meetingLanguage,
-          preferredMode: command.mode
-        },
-        command.expectedSnapshotRevision
-      )
-      return
-    }
-    await languageRuntime.change(command)
+    console.warn('[language] deprecated LANGUAGE_COMMAND ignored; use language preferences IPC')
+    void command
   })
 
   // S32-2: クラウド活性(オンライン+APIキー)の監視。起動時は常にクラウド前提で、
@@ -964,10 +952,8 @@ app.whenReady().then(() => {
   ipcMain.handle(IPC.R2M.LANGUAGE_COMMAND, async (_event, command: LanguageCommand) => {
     if (!languageBootstrap) throw new Error('language_controller_unavailable')
     if (!command || typeof command !== 'object') throw new Error('invalid_language_command')
-    const result = await languageBootstrap.command(command)
-    const snapshot = 'snapshot' in result ? result.snapshot : result
-    cockpit?.webContents.send(IPC.M2R.LANGUAGE_SNAPSHOT, snapshot)
-    return result
+    console.warn('[language] deprecated LANGUAGE_COMMAND ignored; use language preferences IPC')
+    return languageBootstrap.snapshot
   })
   ipcMain.handle(
     IPC.R2M.LANGUAGE_SETUP_LIFECYCLE,

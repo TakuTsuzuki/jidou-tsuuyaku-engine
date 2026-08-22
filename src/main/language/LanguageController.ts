@@ -1,4 +1,5 @@
 import {
+  createApplicationSelection,
   createFreshLanguageDraft,
   validateLanguageProfile,
   type EpochPair,
@@ -102,6 +103,7 @@ function cloudFact(epoch: EpochPair): CloudApplicationEpoch | null {
 export class LanguageController {
   private state: LanguageControllerSnapshot = initialSnapshot()
   private requestGeneration = 0
+  private acceptedPreferencesRevision = 0
 
   constructor(
     private readonly repository: LanguageSettingsRepository,
@@ -241,6 +243,40 @@ export class LanguageController {
         : []
     }
     return this.requestGeneration
+  }
+
+  /** LF-16: durable preferences成功後のmainからだけ呼ぶruntime pair予約。 */
+  requestRuntimePairTransition(
+    pair: LanguagePair,
+    expectedPreferencesRevision: number
+  ): number | null {
+    if (
+      !Number.isSafeInteger(expectedPreferencesRevision) ||
+      expectedPreferencesRevision <= this.acceptedPreferencesRevision
+    ) {
+      throw new Error('stale_preferences_revision')
+    }
+    this.acceptedPreferencesRevision = expectedPreferencesRevision
+    const current = this.state.committed
+    if (!current) return null
+    if (
+      current.pair.myLanguage === pair.myLanguage &&
+      current.pair.meetingLanguage === pair.meetingLanguage
+    ) return null
+
+    const selection = createApplicationSelection(
+      pair,
+      current.mode,
+      current.displayPath,
+      {
+        local: current.applications.local.kind === 'required',
+        cloud: current.applications.cloud.kind === 'required'
+          ? current.applications.cloud.path
+          : false
+      },
+      this.catalog
+    )
+    return this.requestSelection(selection)
   }
 
   authorizeSelection(requestGeneration: number): boolean {

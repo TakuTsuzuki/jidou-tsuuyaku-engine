@@ -38,6 +38,7 @@
 | ユニット全緑なのに特定の入口(デバッグAPI等)からだけ動かない | [AP-23](#ap-23) |
 | (症状なし)interface境界・ファクトリを導入するとき / 「唯一の入口」を本番が通っていない | [AP-24](#ap-24) **先に読む** |
 | クラウド設定なのにWhisperと表示 / 実ドライバは正常なのにループバック故障と出る | [AP-29](#ap-29) |
+| local会議だけquota警告が出ない / 言語保存失敗で実行pairも動く | [AP-30](#ap-30) |
 
 ---
 
@@ -1040,6 +1041,31 @@ helper起動不能と無信号を分ける。模擬provider E2Eの`--leave-open`
 
 **関連**: S6-7 / S9-7(v2) / S32-1 / S32-4 / [CORE-0](PRINCIPLES.md#core-0) /
 [CORE-2](PRINCIPLES.md#core-2)
+
+---
+
+## AP-30
+
+### preferences、runtime epoch、cloud epochを1つのrevisionとみなす
+
+**症状**: 言語の保存結果と会議中の実行pairが巻き戻る。またはlocal会議だけ
+quota警告が表示されない。
+
+**根因**: preferences保存CASのsnapshot revision、runtimeのactiveEpoch、cloud sessionのepochを
+同一視すると、save前にruntimeを動かしたり、cloud epochがないだけでmeeting通知を
+抑止してしまう。
+
+**対処**: LF-09成功後だけLF-16を起動し、preferences revisionをCAS、activeEpochを
+controller内部の音声境界として分離する。billing通知はmeetingIdを必須ownerにし、
+cloud epochがない場合は`local`キーでdedupeする。
+
+**同性質の箇所**: preferences、課金catalog revision、provider session generation、音声epochは
+それぞれownerと失効条件が異なる。統合せず境界で対応付ける。
+
+**前提**: 1会議のmeetingIdが不変であるためlocal fallbackが成立する。meetingIdの意味を
+変える場合はdedupe契約も同時に再検討する。
+
+**関連**: S11-10 / R26-10 / [CORE-0](PRINCIPLES.md#core-0)
 
 ---
 

@@ -225,6 +225,48 @@ describe('Language Settings V2 Phase 3: hydrate and sticky initialization', () =
 })
 
 describe('Language Settings V2 Phase 3: command CAS, deadline, and retry', () => {
+  it('starts LF-16 only after a successful pair save and never after save failure', async () => {
+    const transition = vi.fn()
+    const store = new FakeRepository()
+    const service = new LanguagePreferencesService({
+      store,
+      preferredSystemLanguages: [],
+      requestRuntimePairTransition: transition
+    })
+    await service.hydrate()
+
+    await expect(service.execute({
+      kind: 'set_pair', selfLanguage: 'ja', otherLanguage: 'ko', expectedRevision: 1
+    })).resolves.toMatchObject({ ok: true })
+    expect(transition).toHaveBeenCalledTimes(1)
+    expect(transition).toHaveBeenCalledWith(
+      { myLanguage: 'ja', meetingLanguage: 'ko' },
+      2
+    )
+
+    store.saveImpl = async () => ({ ok: false, reason: 'write_failed', currentRevision: 2 })
+    await expect(service.execute({
+      kind: 'set_pair', selfLanguage: 'ja', otherLanguage: 'en', expectedRevision: 2
+    })).resolves.toMatchObject({ ok: false, reason: 'save_failed' })
+    expect(transition).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps a durable preferences success when the main-internal runtime port rejects', async () => {
+    const service = new LanguagePreferencesService({
+      store: new FakeRepository(),
+      preferredSystemLanguages: [],
+      requestRuntimePairTransition: () => { throw new Error('runtime_stale') }
+    })
+    await service.hydrate()
+
+    await expect(service.execute({
+      kind: 'set_pair', selfLanguage: 'ja', otherLanguage: 'ko', expectedRevision: 1
+    })).resolves.toMatchObject({
+      ok: true,
+      snapshot: { preferences: { revision: 2, selfLanguage: 'ja', otherLanguage: 'ko' } }
+    })
+  })
+
   it('saves set_pair and set_self_language as user choices, including an other-only change', async () => {
     const store = new FakeRepository()
     const service = new LanguagePreferencesService({ store, preferredSystemLanguages: [] })
@@ -431,6 +473,11 @@ describe('Language Settings V2 Phase 3: typed IPC and composition', () => {
     expect(source.match(/getPreferredSystemLanguages\(\)/gu)).toHaveLength(1)
     expect(source.indexOf('app.whenReady().then')).toBeLessThan(source.indexOf('getPreferredSystemLanguages()'))
     expect(source).toContain('registerLanguagePreferencesIpc(ipcMain, languagePreferences)')
+    expect(source).toContain('requestRuntimePairTransition: (pair, preferencesRevision) => {')
+    expect(source).toContain('if (!listen?.getStatus().listening || !languageRuntime) return')
+    expect(source).toContain('languageRuntime.changeSavedPair(pair, preferencesRevision)')
+    expect(source).toContain('deprecated LANGUAGE_COMMAND ignored; use language preferences IPC')
+    expect(source).not.toContain('await languageRuntime.change(command)')
     expect(serviceSource).not.toMatch(/console\.|getLocale\(|getPreferredSystemLanguages\(|writeFile|readFile/u)
     expect(source).not.toMatch(/new LanguagePreferencesStore\([^)]*\)[\s\S]*new LanguagePreferencesStore\(/u)
 
