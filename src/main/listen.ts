@@ -78,6 +78,10 @@ import { loadProfile, saveProfile } from './pipeline/profile/store'
 import type { SpeakTranscriptDraft } from './speak/transcriptAgent'
 import type { EpochPair } from '@shared/languageProfile'
 import type { LanguagePairChangedV2 } from '@shared/languageHistory'
+import {
+  whisperModelPresentation,
+  type WhisperModelDownloadState
+} from '@shared/whisperModelStatus'
 
 interface SegmentTranslationJob {
   running: boolean
@@ -263,6 +267,23 @@ export class ListenPipeline {
       patch.message = 'クラウド接続が回復しました(次のセッションからクラウド処理へ復帰します)'
     }
     this.sendStatus(patch)
+  }
+
+  /** OD-4: model acquisition status is display-only and never changes recording state. */
+  setWhisperModelState(state: WhisperModelDownloadState): void {
+    const presentation = whisperModelPresentation(state)
+    if (presentation.message !== null) {
+      this.sendStatus({ message: presentation.message, whisperModelState: state })
+      return
+    }
+    const modelMessages = [
+      whisperModelPresentation({ kind: 'downloading', resumedBytes: 0 }).message,
+      whisperModelPresentation({ kind: 'failed', reason: 'io_error' }).message
+    ]
+    this.sendStatus({
+      ...(modelMessages.includes(this.status.message ?? null) ? { message: undefined } : {}),
+      whisperModelState: state
+    })
   }
 
   /**

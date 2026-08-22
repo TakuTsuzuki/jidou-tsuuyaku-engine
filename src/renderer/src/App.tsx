@@ -698,6 +698,7 @@ export function App(): React.JSX.Element {
             setShowSettings(true)
           }}
           onOpenBilling={() => void openBilling('header')}
+          onRetryWhisperModel={() => void window.cockpit?.retryWhisperModel()}
           billingButtonRef={headerBillingButtonRef}
           billingBadge={billingBadge}
         />

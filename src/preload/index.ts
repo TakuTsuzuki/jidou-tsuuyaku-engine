@@ -129,6 +129,7 @@ const api = {
   runAudioSelfTest: (): Promise<LoopbackResult> => ipcRenderer.invoke(IPC.R2M.SETUP_DIAG),
   /** S7-15: 初期状態のpull同期(push購読前のannounce取り逃がし対策) */
   getStatus: (): Promise<AppStatus> => ipcRenderer.invoke(IPC.R2M.STATUS_GET),
+  retryWhisperModel: (): Promise<void> => ipcRenderer.invoke(IPC.R2M.STT_MODEL_RETRY),
   billingParityFixture: (command?: unknown): Promise<unknown> =>
     ipcRenderer.invoke(IPC.R2M.BILLING_PARITY_FIXTURE, command),
   ...editionApi,

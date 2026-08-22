@@ -210,6 +210,13 @@ exit 0
     expect(assets.filter((from) => !existsSync(join(root, from)))).toEqual([])
   })
 
+  it('OD-4: whisperモデルは初回自動DLのため.appへ同梱せず、話者モデルだけを同梱する', () => {
+    const resources = extraResources()
+    const froms = resources.map((entry) => entry.from)
+    expect(froms).not.toContain('data/models')
+    expect(froms).toContain('data/models/speaker')
+  })
+
   it('削除済みスタックのパスを同梱しない(Kokoro/llama.cppの残骸検出)', () => {
     const froms = extraResources().map((entry) => entry.from)
     for (const dead of ['llama', 'kokoro', 'onnxruntime']) {
@@ -261,9 +268,10 @@ exit 0
     expect(froms.filter((from) => from.includes('blackhole'))).toEqual([])
   })
 
-  it('whisperモデルは同梱する(自分chのSTTは常にwhisperを通る必須資産。T74)', () => {
+  it('OD-4: whisperモデルは初回自動DLに限定し、配布物に混入させない', () => {
     const froms = extraResources().map((entry) => entry.from)
-    expect(froms).toContain('data/models')
+    expect(froms).not.toContain('data/models')
+    expect(froms).not.toContain('data/models/ggml-large-v3-turbo.bin')
   })
 })
 

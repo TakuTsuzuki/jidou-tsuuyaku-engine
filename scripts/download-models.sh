@@ -3,8 +3,8 @@
 # 保存先の単一ソースは src/main/config.ts(localWhisper.modelPath / diarize.modelPath)。
 # シェル単体で実行できるようURLは重複しているため、変更時はconfig.tsと同時に更新する。
 #
-# S30-16: ここで取得したモデルは package.json の extraResources 経由で .app に同梱される
-# (自分chのSTTは常にwhisperを通るため必須資産。初回DLにはしない=AP-06/T74)。
+# OD-4: Whisperは製品初回起動でuserDataへ自動取得し、.appには同梱しない。
+# このscriptのWhisper取得はCLI/E2E/ベンチ用。話者モデルだけがextraResources対象。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p data/models data/models/speaker

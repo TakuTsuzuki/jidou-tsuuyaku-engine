@@ -360,6 +360,20 @@ body {
 .badge.cloud { color: var(--info); border-color: var(--info); }
 .warn { color: var(--warning); font-size: 12px; white-space: nowrap; }
 .msg { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stt-recovery {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--warning);
+  font-size: 12px;
+}
+.stt-recovery > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stt-recovery .secondary { min-height: 28px; white-space: nowrap; }
 
 .pane { background: var(--panel); padding: 12px 16px; overflow-y: auto; }
 .pane h2 {
@@ -1265,6 +1279,8 @@ main[data-language-shared-root='hydration'] :focus-visible {
     flex-wrap: wrap;
     justify-content: flex-start;
   }
+  .stt-recovery { flex-wrap: wrap; }
+  .stt-recovery > span { white-space: normal; }
   .language-header-controls {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     flex: 1 1 100%;

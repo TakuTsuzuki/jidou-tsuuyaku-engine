@@ -450,11 +450,11 @@ Qwen/llama.cpp・Kokoro/say・モデルDL機構は削除(旧仕様の復元はgi
 **改訂(2026-08-14 S32-3)**: STT=SpeechAnalyzerは撤去し、**ローカルSTTはwhisper.cpp一本**
 (実声A/Bベンチの品質判断。翻訳・LLM・TTSのApple一本化はそのまま)。
 縮退レーン(Qwen/llama.cpp・Ollama・Kokoro・say)とモデルDL機構は全削除する。
-**訂正(2026-08-11)**: 当初「追加ダウンロードゼロ」と書いたが、**STTについては成立しない**。
+**訂正(2026-08-22 OD-4)**: 当初「追加ダウンロードゼロ」と書いたが、**STTについては成立しない**。
 自分chは`language:'auto'`固定でApple SpeechTranscriberが使えず常にwhisperを通るため、
 `ggml-large-v3-turbo.bin`(約1.5GB)は**必須資産**([AP-06](ANTIPATTERNS.md#ap-06))。
-T74のユーザー決定によりビルド時に取得して`.app`へ同梱するので、**利用者から見た追加DLはゼロ**
-(S30-16)。「同梱しない」という意味ではない。
+OD-4により初回起動時にバックグラウンドで`userData/models`へ自動取得する。
+DL中も録音とAudioJournalは開始し、checksum検証後のみatomic配置してSTTが合流する。
 Windows展開を見据えた抽象は作らない(Mac一本化決定に従う。必要になった時に別途設計)。
 
 | ID | 仕様 | テスト |
@@ -473,9 +473,9 @@ Windows展開を見据えた抽象は作らない(Mac一本化決定に従う。
 | S30-13 | **議事録の生成ペース(ユーザー決定 2026-08-11)**: 旧実装は確定発言のたびに4秒デバウンスでオンデバイスLLMを走らせ、会議中ずっと生成が続いて端末が重くなっていた。`config.liveMinutes`で (a) Listen開始から`startDelayMs`(既定5分)は生成しない(序盤は材料が乏しく幻覚も出やすい)、(b) 以後は`intervalMs`(既定5分)に1回だけ更新、(c) 実行中の再入は積み上げず次周期に委ねる。`refreshLiveMinutesNow()`(議事録書き出し前・UIの即時更新)は猶予と間隔を無視して即時生成する | `npm test`+実機(会議中の負荷) |
 | S30-14改 | **仮想マイクはNinjaMicが主経路、BlackHoleは非常口(ユーザー決定 2026-08-12)**: 候補は`['NinjaMic 16ch', 'BlackHole 16ch']`の順。**BlackHoleを同梱・自動導入しない**理由はGPL-3.0(頒布リスク。ARCHITECTURE §12c)であって「使わせない」ではない。**NinjaMicが入らない/壊れた端末で、ユーザーが自分でBlackHoleを入れれば通訳音声は相手へ届く**。旧v1(2026-08-11)は候補をNinjaMic1つに絞ったが、これは非常口ごと塞いでいた。**再発防止の要は候補の数ではなく順序と単一解決関数**である。仮想マイクが2つ入っている端末では「アプリは片方へ再生/診断と会議アプリはもう片方を参照」という食い違いが起き、AI音声が届かないのに原因が見えない事故になった(実測: 相手が聞く音の録音が25分間RMS=0)。あわせてrendererのデバッグ用仮想マイク録音も**再生先と同じ`resolveVirtualMicName`の優先順**で解決する(旧実装は列挙順の先頭を掴んでいた)。候補外の仮想デバイスしか無い端末は「仮想マイク未検出」として扱い、勝手に別デバイスへ流さない。明示指定は`JIDO_VIRTUAL_MIC`で上書き。**同梱側の機構**: インストーラが導入するpkgは`vendor/drivers/NinjaMic.pkg`だけ(`packaging.test.ts`が宣言を、`npm run preflight:dist`が実体を検査し、`vendor/drivers`にBlackHoleのpkgを置くとビルド前に落ちる)。コード内の`BH16`表記は歴史的名称として互換維持 | `virtualMic.test.ts`(両方入り→NinjaMic優先/NinjaMic無し→BlackHoleへ解決)+`packaging.test.ts`+`npm run preflight:dist`(GPL pkgを置いてexit 1を確認済み)+`audioPlan.test.ts` |
 | S30-15 | **FMもレーン別プロセス(S30-9の適用範囲を議事録系へ拡張)**: `getLlm(lane)`は**laneが必須**(既定値を作らない)。新しい消費者が無意識に他レーンへ相乗りして「重い生成がリアルタイム処理を待たせる」事故を再発させないための型による強制。レーンは`subtitle`/`speak`/`live`/`live-minutes`/`minutes`/`distill`で、localではレーンごとに別の`llm-apple`プロセスを持つ(`getAppleFmClient`が登録簿。同一レーンは使い回し)。プロセス生成は遅延なので使わないレーンは無コスト。**無操作`config.appleFm.idleShutdownMs`(既定90秒)でレーンのプロセスを停止**し、常駐を増やしっぱなしにしない(次の要求で自動再起動)。`will-quit`で全レーンを畳む。cloudは従来どおり単一のOpenAIクライアント(ネットワーク越しで分離不要)。実測: 確定議事録(4.1秒)の生成中にリアルタイム議事録1.35秒・逐次通訳1.35秒が並行完了 | `appleFm.test.ts`(レーン別インスタンス・同一レーン再利用・未使用レーンは非起動・アイドル停止・停止後の再起動) |
-| S30-16 | **配布物の棚卸しと機構的な検証(AP-17)**: `extraResources`から実体の無い`vendor/llama.cpp/build/bin`を削除し、`scripts`は丸ごと同梱をやめて実行時に要るものだけ(`*.swift`と`speaker-embed-helper.cjs`)へ絞る(**`scripts/e2e`の343MBが配布物に入っていた**。絞り込み後120KB)。`download-models.sh`のKokoro取得と、存在しない`config.localAssets`を単一ソースとする冒頭コメントを削除。whisperモデルは**必須資産として同梱**する(自分chのSTTは常にwhisperを通るためモデルが無いと基本機能が成立しない=T74)。`npm test`も`typecheck`も`extraResources`を見ないため、削除の広げ忘れは**パッケージビルドを回すまで発覚しない**。`packaging.test.ts`で from の実在・削除済みスタックの残骸・scriptsの絞りすぎ/絞り足りなさを機械的に守る | `packaging.test.ts` |
+| S30-16 | **配布物の棚卸しと機構的な検証(AP-17/OD-4)**: `scripts`は実行時に要るものだけへ絞り、ネイティブhelperと話者埋め込みモデルを同梱する。Whisper 1.6GBモデルは`extraResources`から外し、初回起動で`userData/models`へ自動取得する。`packaging.test.ts`が宣言を、`preflight:dist`が同梱資産実体を守る | `packaging.test.ts`+`whisperModelDownload.test.ts` |
 | S30-17(T72/T73) | **アイドル停止を翻訳・TTSへも適用(S30-15の適用範囲を広げる)**: FMだけが`idleShutdownMs`でプロセスを畳み、`AppleTranslator`/`AppleTts`は`dispose()`まで常駐し続けていた(CORE-0「片側だけ直した」状態)。両者に`config.*.idleShutdownMs`(既定90秒)を追加し、実行中の要求が無くなったら常駐プロセスを終了する(次の要求で`ensureChild`が自動再起動)。レーン分離でプロセス数が増えるため、使っていないレーンを畳むのは分離とセットの作法。翻訳側はレーン別インスタンスとアイドル停止のテストが**存在しなかった**ため併せて追加した(実装だけあってCORE-1の機構的裏づけが無い状態の解消) | `appleMt.test.ts`(レーン別・アイドル停止・停止後の再起動)+`appleFm.test.ts` |
-| S30-5 | **ダウンロードゼロ**: `config.localAssets`・modelDownload・`LOCAL_MODELS_*` IPC・設定/診断のモデルDL UI・onnxruntime-node/kuromoji/pinyin-pro/phonemizer依存を全削除。設定のローカル選択時は「すべてmacOS内蔵AIで処理・追加ダウンロード不要」を表示。Whisper(縮退用STT)のモデルのみ従来どおり`npm run setup:models` | typecheck+`npm test`(参照ゼロ)+設定UI目視 |
+| S30-5 | **旧汎用モデルDL機構の撤去**: `config.localAssets`・`LOCAL_MODELS_*`・旧多モデルUI・不要依存は戻さない。例外はOD-4のWhisper単一artifact取得だけで、URL/hash/配置先/retryを`WhisperModelManager`が所有する | typecheck+`whisperModelDownload.test.ts` |
 | S30-16改 | **配布検証の関心分離(AP-18)**: `packaging.test.ts` が `extraResources` の実体存在を `existsSync` で検証しており、`.gitignore`対象の `vendor/**`・`data/models` が無いworktree・クリーンクローン・CIで**必ず失敗**した(worktree並行が標準運用のため事実上いつでも赤)。**宣言の正しさ=ユニットテスト / 実体の存在=`npm run preflight:dist`** へ分離。テスト側はビルド時生成資産を「1つでも揃っていれば全部揃うことを要求」の条件付き検証にした。撤廃資産・タイポの検出力は不変(注入試験で確認) | `packaging.test.ts`(worktreeで緑)+`npm run preflight:dist` |
 
 ### S32. クラウドSTT主経路(2026-08-14)
@@ -492,6 +492,7 @@ whisper.cppをフォールバック/ローカル用に、Apple SpeechAnalyzerを
 | S32-2 | **クラウド活性の状態機械と表示**: 活性=インターネット到達かつAPIキーあり。判定は純関数(`@shared/cloudHealth`: `reduceCloudHealth`/`isCloudActive`)、実行系は`src/main/cloudHealth.ts`(軽量HEADプローブ=401でも「到達」。オンライン30s周期/オフライン指数バックオフ2s→30s、STT失敗シグナル`noteCloudSttFailure`で即時再プローブ)。**起動時は常にクラウド前提**=未判定(online=null)は活性扱い(ユーザー決定 2026-08-14。逆にすると起動直後のListenが毎回whisperで始まる)。状態変化は既存status IPC(`AppStatus.cloudActive`)でpushし、非活性中はヘッダーに**「クラウドなし」バッジ**(クリックで設定へ=S26-8④)+遷移時のみannounce(復帰時は「次のセッションから復帰」) | `cloudHealth.test.ts`(遷移・バックオフ・活性判定)+実機UI |
 | S32-3 | **Apple STT撤去**: `scripts/stt-apple.swift`/`vendor/bin/stt-apple`/`appleSpeech.ts`/`config.appleStt`/`appleSpeech.test.ts`を削除(**translate-apple / tts-apple / llm-appleは残置**=ローカルレーンの正)。縮退の防御は`sttFailOpen.test.ts`がクラウド→whisperの形で継続(同じ性質の防御を残す)。実験スクリプト(apple-stt-smoke/stt-bench-apple)はretiredヘッダー明記で史料残置。全消費者の列挙はコミットe8f091aに記録。復元はgit履歴 | `packaging.test.ts`(stt-apple.swiftを同梱必須から除去+復活禁止コメント)+grep残存ゼロ確認 |
 | S32-4 | **モード意味論とUI文言**: 実効モード=`cloud`設定 かつ クラウド活性(`effectiveProcessingMode`)。オフライン・キー無しの間はcloud設定でも**実効local**へ倒し「クラウドなし」を表示、回復で自動復帰。反映は**Speak idle境界のみ**(S20-1維持)、`JIDO_PROCESSING_MODE`使用時はクラウド活性でモードを動かさない(E2E決定性)。同時通訳はクラウド非活性でも開始不可(S30-6のクラウド専用判定を活性まで拡張。engineOverride=デバッグAPI/E2Eは逃がし弁として素通し)。設定UIは**クラウド(正式版・推奨)/ローカル(ベータ)**の位置づけを明記。セットアップ診断表示は`audioRuntimeSummary`のみが生成し、cloudの主経路はOpenAI Realtime、実際に縮退したときだけWhisperを使用中と表示する | 設定UI/HeaderBar目視+`audioRuntimeSummary.test.ts`+`liveSimulRecovery.test.ts`(override素通し)+`npm test` |
+| S32-5 | **Whisper初回自動取得(OD-4)**: `app.whenReady()`後にユーザー操作なしで開始し、`userData/models/ggml-large-v3-turbo.bin`へRange resumeする。SHA-256検証後にだけfile fsync→同一dir rename→dir fsyncして公開する。DLはStartからawaitせず、録音+AudioJournalを継続し、完了時は稼働中かつSTT未readyの場合だけLF-14再試行で合流する。自動取得失敗時のみ`model_missing`+手動再取得を表示する。**モデル更新時はURL/SHA-256/期待sizeを同一engine releaseで同時更新し、checksum REDとfresh-install LE2E-19を再実行する** | `whisperModelDownload.test.ts`+`whisperModelRecovery.test.tsx`+LE2E-19 |
 
 ### S37. Edition別配布ビルド(P-09 / T97)
 

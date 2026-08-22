@@ -6,6 +6,8 @@ import { EditionHeaderStatus } from '@edition/renderer'
 import { useOptionalLanguage } from '../language/LanguageProvider'
 import { HeaderLanguageControls } from './language/HeaderLanguageControls'
 import type { RefObject } from 'react'
+import { SttRecoveryBanner } from './SttRecoveryBanner'
+import { whisperModelPresentation } from '@shared/whisperModelStatus'
 
 const MEETING_LANGS: ListenLang[] = ['auto', 'en', 'zh', 'ja', 'ko']
 const MY_LANGS: Lang[] = ['ja', 'en', 'zh', 'ko']
@@ -37,6 +39,7 @@ export function HeaderBar({
   onOpenSettings,
   onOpenApiSettings,
   onOpenBilling,
+  onRetryWhisperModel,
   billingButtonRef,
   billingBadge
 }: {
@@ -58,6 +61,7 @@ export function HeaderBar({
   /** S26-8: クリッカブルステータス(LLMバッジ→設定のAPIキー節へ) */
   onOpenApiSettings: () => void
   onOpenBilling: () => void
+  onRetryWhisperModel?: () => void
   billingButtonRef?: RefObject<HTMLButtonElement | null>
   billingBadge: { label: string; accessibleName: string; tone: 'neutral' | 'healthy' | 'warning' | 'danger' }
 }): React.JSX.Element {
@@ -70,6 +74,9 @@ export function HeaderBar({
   // S8-10(v3): 会話中(Listen中)は任意のタイミングで切替可。逐次通訳の実行中にONすると中断して移行する
   const liveDisabled = !listening || localMode || cloudDown
   const language = useOptionalLanguage()
+  const whisperPresentation = status?.whisperModelState
+    ? whisperModelPresentation(status.whisperModelState)
+    : null
 
   return (
     <header className="headerbar">
@@ -210,7 +217,12 @@ export function HeaderBar({
             {LLM_TIER_LABEL[llmTier(status.llmLocal)].badge}
           </button>
         )}
-        {status?.message && <span className="msg">{status.message}</span>}
+        {whisperPresentation?.message ? (
+          <SttRecoveryBanner
+            presentation={whisperPresentation}
+            onRetry={onRetryWhisperModel ?? (() => undefined)}
+          />
+        ) : status?.message ? <span className="msg">{status.message}</span> : null}
       </span>
 
       <button

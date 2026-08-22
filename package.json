@@ -28,8 +28,8 @@
         "to": "vendor/whisper.cpp/build/bin"
       },
       {
-        "from": "data/models",
-        "to": "data/models"
+        "from": "data/models/speaker",
+        "to": "data/models/speaker"
       },
       {
         "from": "scripts",

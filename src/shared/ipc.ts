@@ -74,6 +74,8 @@ export const IPC = {
      * レースがあるため、renderer初期化時に必ずpullで同期する
      */
     STATUS_GET: 'app:status-get',
+    /** OD-4: retry a failed background Whisper model acquisition. */
+    STT_MODEL_RETRY: 'stt:model-retry',
     /** T103 read-only normalized fixture; main returns data only under the strict E2E parity gate. */
     BILLING_PARITY_FIXTURE: 'billing:parity-fixture',
     /** Personal: fixed offline artifact only; renderer sends kind/version, never href. */

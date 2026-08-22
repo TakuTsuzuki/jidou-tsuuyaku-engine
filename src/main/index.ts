@@ -89,6 +89,10 @@ import { isSelectableLanguageId } from '@shared/coreLanguages'
 import { BillingNotificationDedupeStore } from './billing/notificationStore'
 import { CaptureTapLifecycle, shouldStartSystemAudioTap } from './runtimeAudioGate'
 import { createListeningRecoverySubscription } from './billing/listeningRecovery'
+import {
+  resolveWhisperModelPath,
+  WhisperModelManager
+} from './pipeline/stt/WhisperModelManager'
 
 let cockpit: BrowserWindow | null = null
 let listen: ListenPipeline
@@ -104,6 +108,7 @@ let billingNotificationDedupe: BillingNotificationDedupeStore | null = null
 let languageBootstrap: LanguageBootstrap | null = null
 let languageHydrator: LanguageHydrator | null = null
 let languageRuntime: LanguageRuntimeCoordinator | null = null
+let whisperModelManager: WhisperModelManager | null = null
 let languageCloseApprovedWebContentsId: number | null = null
 let languageQuitApproved = false
 let languageQuitStartedAt: number | null = null
@@ -406,6 +411,17 @@ app.on('open-url', (event, url) => {
 })
 
 app.whenReady().then(() => {
+  const whisperModelPath = resolveWhisperModelPath(app.getPath('userData'))
+  config.localWhisper.modelPath = whisperModelPath
+  whisperModelManager = new WhisperModelManager({
+    modelPath: whisperModelPath,
+    onState: (state) => listen?.setWhisperModelState(state),
+    onReady: () => {
+      const status = listen?.getStatus()
+      if (status?.listening && !status.sttReady) void listen.retrySttManually(true)
+    }
+  })
+  whisperModelManager.startInBackground()
   billingNotificationDedupe = new BillingNotificationDedupeStore(
     join(app.getPath('userData'), 'billing-notification-dedupe.json')
   )
@@ -497,6 +513,7 @@ app.whenReady().then(() => {
     relay?.sttProvider,
     relay?.translationProvider
   )
+  listen.setWhisperModelState(whisperModelManager.snapshot())
   listenTapLifecycle = new CaptureTapLifecycle({
     ensurePermission: async () => hasMicAccess(),
     timeoutMs: 10_000,
@@ -983,6 +1000,9 @@ app.whenReady().then(() => {
   // speaking→idleはmainがネイティブ再生の排水完了を直接検知して駆動する(R10)
   // S7-15: renderer初期化時の状態pull(push購読確立前のannounce取り逃がし対策)
   ipcMain.handle(IPC.R2M.STATUS_GET, () => listen.getStatus())
+  ipcMain.handle(IPC.R2M.STT_MODEL_RETRY, () => {
+    whisperModelManager?.retryInBackground()
+  })
   ipcMain.handle(IPC.R2M.LANGUAGE_SNAPSHOT_GET, () => languageBootstrap?.snapshot)
   ipcMain.handle(IPC.R2M.LANGUAGE_CATALOG_GET, () => languageBootstrap?.catalog)
   ipcMain.handle(IPC.R2M.LANGUAGE_COMMAND, async (_event, command: LanguageCommand) => {
