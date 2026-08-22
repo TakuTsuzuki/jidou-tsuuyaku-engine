@@ -44,6 +44,16 @@ function installCockpit(initial: LanguagePreferencesSnapshot, execute = vi.fn())
     value: {
       languagePreferencesSnapshot: vi.fn().mockResolvedValue({ ok: true, snapshot: initial }),
       languagePreferencesCommand: execute,
+      localTranslationReadiness: vi.fn().mockResolvedValue({
+        ok: true,
+        pair: { source: initial.preferences.selfLanguage, target: initial.preferences.otherLanguage ?? 'en' },
+        readiness: 'installed'
+      }),
+      prepareLocalTranslation: vi.fn().mockResolvedValue({
+        ok: true,
+        pair: { source: initial.preferences.selfLanguage, target: initial.preferences.otherLanguage ?? 'en' },
+        readiness: 'installed'
+      }),
       on: vi.fn((channel: string, callback: (value: unknown) => void) => {
         if (channel === 'language:preferences:snapshot') listener = callback
         return () => { listener = null }
@@ -236,5 +246,46 @@ describe('Language Settings V2 Phase 5 UI', () => {
     expect(arabic).toHaveAttribute('lang', 'ar')
     expect(arabic).toHaveAttribute('dir', 'auto')
     expect(screen.getAllByRole('combobox').every((control) => control.tabIndex >= 0)).toBe(true)
+  })
+
+  it('force-checks the current pair in Settings and prepares supported Apple language assets only on action', async () => {
+    const user = userEvent.setup()
+    const current = snapshot()
+    const cockpit = installCockpit(current)
+    const api = window.cockpit!
+    vi.mocked(api.localTranslationReadiness)
+      .mockResolvedValueOnce({ ok: true, pair: { source: 'ja', target: 'en' }, readiness: 'supported' })
+      .mockResolvedValueOnce({ ok: true, pair: { source: 'ja', target: 'en' }, readiness: 'unknown' })
+    vi.mocked(api.prepareLocalTranslation)
+      .mockResolvedValueOnce({ ok: true, pair: { source: 'ja', target: 'en' }, readiness: 'installed' })
+
+    render(<LanguagePreferencesProvider><SettingsLanguageEditor /></LanguagePreferencesProvider>)
+    expect(await screen.findByText('ローカル翻訳の言語データを準備してください。')).toBeTruthy()
+    expect(api.localTranslationReadiness).toHaveBeenCalledWith({ source: 'ja', target: 'en' })
+    await user.click(screen.getByRole('button', { name: '言語データを準備' }))
+    expect(await screen.findByText('ローカル翻訳を利用できます。')).toBeTruthy()
+    expect(api.prepareLocalTranslation).toHaveBeenCalledWith({ source: 'ja', target: 'en' })
+
+    await user.click(screen.getByRole('button', { name: '再確認' }))
+    expect(await screen.findByText('ローカル翻訳の状態を確認できません。録音と文字起こしは利用できます。')).toBeTruthy()
+    cockpit.push(current)
+  })
+
+  it('distinguishes terminal unsupported guidance from retryable unknown guidance', async () => {
+    const current = snapshot()
+    installCockpit(current)
+    vi.mocked(window.cockpit!.localTranslationReadiness).mockResolvedValue({
+      ok: true,
+      pair: { source: 'ja', target: 'en' },
+      readiness: 'unsupported'
+    })
+
+    render(<LanguagePreferencesProvider><SettingsLanguageEditor /></LanguagePreferencesProvider>)
+
+    expect(await screen.findByText(
+      'この言語ペアのローカル翻訳は利用できません。クラウドを使用してください。'
+    )).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '言語データを準備' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '再確認' })).toBeNull()
   })
 })

@@ -19,7 +19,7 @@ function profile(overrides: Partial<LanguageProfileV1> = {}): LanguageProfileV1 
     catalogManifestSha256: catalogFixture.identity.catalogManifestSha256,
     status: 'complete',
     primaryLanguage: 'ja',
-    enabledLanguages: ['zh-Hans', 'en', 'ja', 'ko'],
+    enabledLanguages: ['en', 'ja', 'zh-Hans', 'ko'],
     defaultMeetingLanguage: 'en',
     preferredMode: 'simultaneous',
     ...overrides
@@ -28,19 +28,19 @@ function profile(overrides: Partial<LanguageProfileV1> = {}): LanguageProfileV1 
 
 describe('T104 Phase A: catalog/profile/migration', () => {
   it('consumes the generated T105 catalog without promoting suspended evidence', () => {
-    expect(productionLanguageCatalog.listed).toHaveLength(57)
-    expect(productionLanguageCatalog.identity.catalogRevision).toBe('2026-08-21.1')
+    expect(productionLanguageCatalog.listed).toHaveLength(12)
+    expect(productionLanguageCatalog.identity.catalogRevision).toBe('2026-08-23.1')
     expect(productionLanguageCatalog.acceptedPredecessors).toHaveLength(1)
     expect(productionLanguageCatalog.capabilities).toHaveLength(0)
   })
-  it('keeps the 57-language seed stable without contradictory listed/tombstone IDs', () => {
-    expect(catalogFixture.listed).toHaveLength(57)
-    expect(new Set(catalogFixture.listed.map((l) => l.id)).size).toBe(57)
-    expect(new Set(catalogFixture.listed.map((l) => l.labelJa)).size).toBe(57)
-    expect(catalogFixture.listed.map((l) => l.id).slice(0, 4)).toEqual(['af', 'ar', 'hy', 'az'])
+  it('keeps exact Core-12 fixture metadata without contradictory listed/tombstone IDs', () => {
+    expect(catalogFixture.listed).toHaveLength(12)
+    expect(new Set(catalogFixture.listed.map((l) => l.id)).size).toBe(12)
+    expect(new Set(catalogFixture.listed.map((l) => l.labelJa)).size).toBe(12)
+    expect(catalogFixture.listed.map((l) => l.id).slice(0, 4)).toEqual(['en', 'ja', 'zh-Hans', 'ko'])
     expect(catalogFixture.listed.some((l) => l.id === 'xx-suspended')).toBe(false)
     expect(catalogFixture.tombstones).toEqual([])
-    expect(new Set(catalogFixture.listed.map((language) => language.id)).size).toBe(57)
+    expect(new Set(catalogFixture.listed.map((language) => language.id)).size).toBe(12)
   })
 
   it('accepts a valid interpretation profile and rejects structural or capability errors', () => {
@@ -82,7 +82,7 @@ describe('T104 Phase A: catalog/profile/migration', () => {
     expect(migrateLegacyLanguageSettings({ myLang: 'ja', meetingLang: 'zh' }, catalogFixture)).toMatchObject({
       kind: 'needs_setup',
       reason: 'legacy_pair',
-      draft: { primaryLanguage: 'ja', enabledLanguages: ['zh-Hans', 'ja'], defaultMeetingLanguage: 'zh-Hans' }
+      draft: { primaryLanguage: 'ja', enabledLanguages: ['ja', 'zh-Hans'], defaultMeetingLanguage: 'zh-Hans' }
     })
     expect(migrateLegacyLanguageSettings({ myLang: 'ja', meetingLang: 'auto' }, catalogFixture)).toMatchObject({
       kind: 'needs_setup',
@@ -122,7 +122,7 @@ describe('T104 Phase A: catalog/profile/migration', () => {
 
   it('supports label/endonym/alias/region search and pair-relative capability summaries', () => {
     expect(searchLanguages('한국', catalogFixture).map((l) => l.id)).toEqual(['ko'])
-    expect(searchLanguages('Tagalog', catalogFixture).map((l) => l.id)).toEqual(['fil'])
+    expect(searchLanguages('Tagalog', catalogFixture)).toEqual([])
     expect(searchLanguages('southeast_asia', catalogFixture).some((l) => l.id === 'vi')).toBe(true)
     expect(summarizePairCapability('ja', 'ko', catalogFixture)).toMatchObject({
       available: true,

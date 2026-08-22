@@ -137,7 +137,7 @@ describe('S26-3: parseTranscriptMarkdown(既存保存形式の逆パース)', ()
     const md = [
       '# 見出し',
       '- **[00:05] S2**: text',
-      '  - Français: ignoré',
+      '  - ロシア語: 無視',
       '  - 日本語: 訳文',
       'ただの段落'
     ].join('\n')

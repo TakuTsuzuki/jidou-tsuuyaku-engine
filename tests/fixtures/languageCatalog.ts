@@ -1,4 +1,5 @@
 import seed from '../../../docs/contracts/language-target-catalog.seed.json'
+import { CORE_LANGUAGE_IDS } from '../../src/shared/coreLanguages'
 import { isKnownLanguageId } from '../../src/shared/languageProfile'
 import type {
   AvailableCapability,
@@ -6,19 +7,26 @@ import type {
   ListedLanguage
 } from '../../src/shared/languageProfile'
 
-const availableIds = new Set(['ja', 'en', 'zh-Hans', 'ko'])
+const availableIds = new Set(CORE_LANGUAGE_IDS)
+const coreOrder = new Map(CORE_LANGUAGE_IDS.map((id, index) => [id, index]))
 
-const listed = seed.languages.map((language): ListedLanguage => {
-  if (!isKnownLanguageId(language.id)) throw new Error(`unknown fixture language: ${language.id}`)
-  return {
-    id: language.id,
-    labelJa: language.label_ja,
-    endonym: language.endonym,
-    searchAliases: language.search_aliases,
-    regionTags: language.region_tags,
-    status: 'listed'
-  }
-})
+const listed = seed.languages
+  .filter((language) => availableIds.has(language.id as (typeof CORE_LANGUAGE_IDS)[number]))
+  .sort((left, right) =>
+    (coreOrder.get(left.id as (typeof CORE_LANGUAGE_IDS)[number]) ?? Number.MAX_SAFE_INTEGER) -
+    (coreOrder.get(right.id as (typeof CORE_LANGUAGE_IDS)[number]) ?? Number.MAX_SAFE_INTEGER)
+  )
+  .map((language): ListedLanguage => {
+    if (!isKnownLanguageId(language.id)) throw new Error(`unknown fixture language: ${language.id}`)
+    return {
+      id: language.id,
+      labelJa: language.label_ja,
+      endonym: language.endonym,
+      searchAliases: language.search_aliases,
+      regionTags: language.region_tags,
+      status: 'listed'
+    }
+  })
 
 const capabilities: AvailableCapability[] = []
 for (const source of availableIds) {

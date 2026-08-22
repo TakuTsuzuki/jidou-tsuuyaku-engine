@@ -1,7 +1,7 @@
 import { DEFAULT_UI_LAYOUT, type UiLayout } from './cockpitLayout'
 
-/** wave-4対応言語(日英中韓) */
-export type Lang = 'ja' | 'en' | 'zh' | 'ko'
+/** Core 12 wire language codes. Product IDs zh-Hans/pt-BR are mapped at the boundary. */
+export type Lang = 'en' | 'ja' | 'zh' | 'ko' | 'es' | 'fr' | 'de' | 'pt' | 'hi' | 'id' | 'vi' | 'ar'
 /** 聞き取り言語の指定('auto'は自動判定) */
 export type ListenLang = Lang | 'auto'
 
@@ -13,10 +13,18 @@ export type ListenLang = Lang | 'auto'
 export type ProcessingMode = 'cloud' | 'local'
 
 export const LANG_LABEL: Record<ListenLang, string> = {
-  ja: '日本語',
   en: 'English',
+  ja: '日本語',
   zh: '中文',
   ko: '한국어',
+  es: 'Español',
+  fr: 'Français',
+  de: 'Deutsch',
+  pt: 'Português do Brasil',
+  hi: 'हिन्दी',
+  id: 'Bahasa Indonesia',
+  vi: 'Tiếng Việt',
+  ar: 'العربية',
   auto: '自動判定'
 }
 

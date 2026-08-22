@@ -203,6 +203,7 @@ exact 12 / `SELECTABLE_LANGUAGE_IDS`から生成し、初回起動時だけmacOS
 | R26-8(v3) | 言語UIはPersonal/Commercial共通component/copy/stateを使い、keyboard、Full Keyboard Access、Escape/focus return、320/934/1440px、200% zoom、light/dark/Increase Contrastを満たす。Arabic endonymは`bdi[lang=ar][dir=auto]`で隔離し、国旗・色・言語コードだけで表さない |
 | R26-9(v5) | 製品選択肢はexact 12のstatic release定数とし、各言語のqualificationがgreenになったreleaseだけでSELECTABLEへ含める。言語追加はengine releaseで行い、動的catalog更新・57言語metadata UI・日常のsurfaceの品質matrix/badgeは作らない |
 | R26-10 | V2 pairの保存成功後だけLF-16をmain内部起動する。idle/same pair/save failureはruntimeを変えず、activeはpreferences revisionをCASにしてsafe boundary後に新epochへ切り替える。epochはrendererに公開せず、旧callbackを無視する。local会議の課金通知dedupeはcloud epoch非依存のmeetingId fallbackを使う |
+| R26-11 | Apple local翻訳はpairごとに`installed/supported/unsupported/unknown`をmainが保持する。Settings表示時と逐次通訳開始直前はcacheでなく強制probeし、有限timeout/失敗は事前状態がない場合unknown。既知supportedは一時失敗で降格せず、ユーザーの明示prepare成功後だけinstalledになる。installed以外はlocal翻訳featureだけを止め、録音/STT/AudioJournal/議事録は止めない |
 
 ## V: セルフチェック機構(受け入れテスト)
 

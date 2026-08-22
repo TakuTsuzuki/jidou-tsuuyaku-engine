@@ -1223,6 +1223,21 @@ main[data-language-shared-root='hydration'] :focus-visible {
   display: grid;
   gap: 12px;
 }
+.local-translation-readiness {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-soft);
+}
+.local-translation-readiness p { margin: 0; line-height: 1.5; }
+.local-translation-readiness-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.local-translation-readiness-actions button { min-height: 36px; }
 .settings-language-editor section > label {
   display: grid;
   gap: 4px;

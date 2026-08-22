@@ -60,8 +60,8 @@ describe('T104 Phase C: shared language UI', () => {
       expect(screen.getByRole('checkbox', { name })).toBeChecked()
     }
     const search = screen.getByRole('searchbox', { name: '仕事や会話で使う言語を検索' })
-    await user.type(search, 'Tagalog')
-    expect(screen.getByText(/フィリピノ語/)).toBeTruthy()
+    await user.type(search, 'Vietnamese')
+    expect(screen.getByText(/ベトナム語/)).toBeTruthy()
     await user.clear(search)
     await user.type(search, 'not-a-language')
     expect(screen.getByText(/一致する言語はありません/)).toBeTruthy()
@@ -112,9 +112,8 @@ describe('T104 Phase C: shared language UI', () => {
     const user = userEvent.setup()
     render(<SettingsLanguageSection catalog={catalogFixture} value={createFreshLanguageDraft('ja-JP', catalogFixture)} onChange={vi.fn()} />)
     expect(screen.queryByRole('button', { name: /すべて選択/ })).toBeNull()
-    await user.type(screen.getByRole('searchbox', { name: '言語を検索' }), 'Tagalog')
-    expect(screen.getAllByText(/フィリピノ語/).length).toBeGreaterThan(0)
-    expect(screen.getByText('現在利用できません')).toBeTruthy()
+    await user.type(screen.getByRole('searchbox', { name: '言語を検索' }), 'Vietnamese')
+    expect(screen.getAllByText(/ベトナム語/).length).toBeGreaterThan(0)
   })
 
   it('gives capability matrices complete table semantics without focusable status cells', () => {

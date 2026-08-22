@@ -9,6 +9,7 @@ import {
 const availableContext = (): TranslationFeatureContext => ({
   hasPairCapability: true,
   path: 'cloud',
+  localPairReadiness: 'installed',
   hasCredential: true,
   quotaState: { kind: 'available' },
   ninjaMic: { device: 'ready', selfTest: 'ok' },
@@ -84,6 +85,55 @@ describe('LF-15 resolveTranslationFeatureAvailability', () => {
         { ...availableContext(), whisperModel: 'missing' }
       )
     ).toEqual({ available: true })
+  })
+
+  it('localだけApple pair readinessを3状態+unknownで判定しcloudには波及させない', () => {
+    const pair = { selfLanguage: 'en' as const, otherLanguage: 'hi' as const }
+    expect(
+      resolveTranslationFeatureAvailability('consecutive', pair, {
+        ...availableContext(),
+        path: 'local',
+        localPairReadiness: 'installed'
+      })
+    ).toEqual({ available: true })
+    expect(
+      resolveTranslationFeatureAvailability('consecutive', pair, {
+        ...availableContext(),
+        path: 'local',
+        localPairReadiness: 'supported'
+      })
+    ).toEqual({
+      available: false,
+      reason: 'local_language_download_required',
+      action: 'download_local_language'
+    })
+    expect(
+      resolveTranslationFeatureAvailability('consecutive', pair, {
+        ...availableContext(),
+        path: 'local',
+        localPairReadiness: 'unsupported'
+      })
+    ).toEqual({ available: false, reason: 'pair_unavailable', action: 'switch_path_or_language' })
+    expect(
+      resolveTranslationFeatureAvailability('consecutive', pair, {
+        ...availableContext(),
+        path: 'local',
+        localPairReadiness: 'unknown'
+      })
+    ).toEqual({
+      available: false,
+      reason: 'local_language_status_unknown',
+      action: 'retry_local_language_check'
+    })
+    for (const localPairReadiness of ['installed', 'supported', 'unsupported', 'unknown'] as const) {
+      expect(
+        resolveTranslationFeatureAvailability('consecutive', pair, {
+          ...availableContext(),
+          path: 'cloud',
+          localPairReadiness
+        })
+      ).toEqual({ available: true })
+    }
   })
 
   it.each([
@@ -166,9 +216,21 @@ describe('LF-15 resolveTranslationFeatureAvailability', () => {
       'quota_unavailable',
       'ninjamic_unavailable',
       'model_missing',
-      'preferences_unreadable'
+      'preferences_unreadable',
+      'local_language_download_required',
+      'local_language_status_unknown'
     ]
-    expect(reasons).toHaveLength(10)
+    expect(reasons).toHaveLength(12)
     expect(() => assertNeverTranslationGuardReason('unexpected' as never)).toThrow()
+  })
+
+  it('legacy tombstoneはinstalledへ化けずlocal pair_unavailableになる', () => {
+    expect(
+      resolveTranslationFeatureAvailability(
+        'consecutive',
+        { selfLanguage: 'en', otherLanguage: 'ru' as never },
+        { ...availableContext(), path: 'local', hasPairCapability: false, localPairReadiness: 'unknown' }
+      )
+    ).toEqual({ available: false, reason: 'pair_unavailable', action: 'switch_path_or_language' })
   })
 })

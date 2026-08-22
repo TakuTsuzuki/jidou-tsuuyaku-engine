@@ -65,6 +65,9 @@ export const IPC = {
     /** Language Settings V2 additive typed surface; legacy T104 channels remain through Phase 5. */
     LANGUAGE_PREFERENCES_SNAPSHOT_GET: 'language:preferences:snapshot-get',
     LANGUAGE_PREFERENCES_COMMAND: 'language:preferences:command',
+    /** Device-local Apple Translation pair status; never changes the fixed language allowlist. */
+    LANGUAGE_LOCAL_READINESS: 'language:local-readiness',
+    LANGUAGE_LOCAL_PREPARE: 'language:local-prepare',
     /** macOSのプライバシー設定パネルを開く(Fnキー権限用) */
     OPEN_PRIVACY_SETTINGS: 'settings:open-privacy',
     /** 自動セットアップ(同梱ドライバの導入)の実行(S6-1) */

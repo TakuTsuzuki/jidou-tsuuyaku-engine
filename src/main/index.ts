@@ -68,6 +68,12 @@ import { LanguageHydrator, type LanguageHydrateEmission } from './language/Langu
 import { LanguagePreferencesStore } from './language/LanguagePreferencesStore'
 import { LanguagePreferencesService } from './language/LanguagePreferencesService'
 import { registerLanguagePreferencesIpc } from './language/registerLanguagePreferencesIpc'
+import { LocalTranslationReadinessService } from './language/LocalTranslationReadinessService'
+import { registerLocalTranslationReadinessIpc } from './language/registerLocalTranslationReadinessIpc'
+import {
+  prepareApplePair,
+  probeApplePairReadiness
+} from './pipeline/translate/appleMt'
 import {
   buildRecordingStartInput
 } from './audio/recordingStartInput'
@@ -416,6 +422,20 @@ app.whenReady().then(() => {
     }
   })
   registerLanguagePreferencesIpc(ipcMain, languagePreferences)
+  const localTranslationReadiness = new LocalTranslationReadinessService({
+    probe: (pair, options) => probeApplePairReadiness(
+      config.appleMt,
+      toWireV1(pair.source),
+      toWireV1(pair.target),
+      options
+    ),
+    prepare: (pair) => prepareApplePair(
+      config.appleMt,
+      toWireV1(pair.source),
+      toWireV1(pair.target)
+    )
+  })
+  registerLocalTranslationReadinessIpc(ipcMain, localTranslationReadiness)
   languagePreferences.subscribe((next) => {
     cockpit?.webContents.send(IPC.M2R.LANGUAGE_PREFERENCES_SNAPSHOT, next)
   })
@@ -926,6 +946,26 @@ app.whenReady().then(() => {
   listen.onListeningChange = (listening) => {
     mic?.setListening(listening)
     recoverPurchaseOnListening(listening)
+  }
+  speak.beforeConsecutiveStart = async () => {
+    if (getProcessingMode() !== 'local') return true
+    const preferences = languagePreferences.snapshot.preferences
+    if (preferences.otherLanguage === null) {
+      listen.announceMessage('相手の言語を選ぶと逐次通訳を利用できます。録音と文字起こしは継続します。')
+      return false
+    }
+    const readiness = await localTranslationReadiness.recheckBeforeFeatureStart({
+      source: preferences.selfLanguage,
+      target: preferences.otherLanguage
+    })
+    if (readiness === 'installed') return true
+    const message = readiness === 'supported'
+      ? 'ローカル翻訳の言語データを準備してください。設定の「言語データを準備」から開始できます。'
+      : readiness === 'unsupported'
+        ? 'この言語ペアのローカル翻訳は利用できません。クラウドを使用してください。'
+        : 'ローカル翻訳の状態を確認できません。録音と文字起こしは継続します。設定から再確認してください。'
+    listen.announceMessage(message)
+    return false
   }
   // 起動直後の表示用(設定画面の音声デバイス欄): 一度だけ現在のデバイス状態を公開する
   void audioDeviceStatus().then(publishDeviceStatus).catch(() => {})

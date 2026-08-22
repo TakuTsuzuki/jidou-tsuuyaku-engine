@@ -131,6 +131,9 @@ export class SpeakController {
   /** S35 Phase2: 逐次発話の実区間(壁時計)。beginRecordingで開始、確定/中断で終了 */
   private utterStartedWallMs: number | null = null
   private utterEndedWallMs: number | null = null
+  private translationStartPending = false
+  /** Language V2: optional main-owned readiness gate for consecutive translation only. */
+  beforeConsecutiveStart: (() => Promise<boolean>) | null = null
 
   /** 逐次通訳レーン(録音→翻訳→発話。realtime/localの2経路) */
   private readonly consecutive: ConsecutiveInterpreter
@@ -298,6 +301,26 @@ export class SpeakController {
 
   /** void文脈からの録音開始。失敗をunhandledRejectionにせずユーザーへ通知する(R10) */
   private beginRecording(): void {
+    if (!this.beforeConsecutiveStart) {
+      this.startConsecutiveRecording()
+      return
+    }
+    if (this.translationStartPending) return
+    this.translationStartPending = true
+    void this.beginRecordingAfterReadiness()
+  }
+
+  private async beginRecordingAfterReadiness(): Promise<void> {
+    try {
+      if (!(await this.beforeConsecutiveStart!())) return
+      if (this.state.phase !== 'idle') return
+      this.startConsecutiveRecording()
+    } finally {
+      this.translationStartPending = false
+    }
+  }
+
+  private startConsecutiveRecording(): void {
     // S35 Phase2: 発話区間の起点(me行の実尺=録音チャンク参照の前提)
     this.utterStartedWallMs = Date.now()
     this.utterEndedWallMs = null

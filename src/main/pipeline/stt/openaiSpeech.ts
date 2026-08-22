@@ -1,5 +1,6 @@
 import WebSocket from 'ws'
 import { resample16to24 } from '@shared/pcm'
+import type { ListenLang } from '@shared/types'
 import type { SttEvent, SttProvider, SttSession, SttSessionOptions } from './SttProvider'
 
 /**
@@ -54,7 +55,7 @@ export function decideSttEngine(input: {
  */
 export function buildTranscriptionSessionUpdate(
   model: string,
-  language: 'ja' | 'en' | 'zh' | 'ko' | 'auto'
+  language: ListenLang
 ): object {
   return {
     type: 'session.update',

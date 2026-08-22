@@ -7,6 +7,7 @@ import {
   type LanguagePair,
   type RunnableCapabilitySelection
 } from '../../shared/languageProfile'
+import { CORE_LANGUAGE_IDS } from '../../shared/coreLanguages'
 import type { ProcessingMode } from '../../shared/types'
 
 function parseFixture(raw: string): LanguageCatalog {
@@ -23,7 +24,7 @@ function parseFixture(raw: string): LanguageCatalog {
     typeof catalog.identity.catalogRevision !== 'string' ||
     !/^[a-f0-9]{64}$/u.test(catalog.identity.catalogManifestSha256) ||
     !Array.isArray(catalog.listed) ||
-    catalog.listed.length !== 57 ||
+    catalog.listed.length !== CORE_LANGUAGE_IDS.length ||
     !Array.isArray(catalog.capabilities) ||
     !Array.isArray(catalog.tombstones)
   ) {

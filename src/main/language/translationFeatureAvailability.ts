@@ -1,4 +1,5 @@
 import type { LanguagePair } from '@shared/languagePreferences'
+import type { ApplePairReadiness } from '../pipeline/translate/appleMt'
 
 export type TranslationFeature = 'simultaneous' | 'consecutive'
 export type TranslationPath = 'local' | 'cloud'
@@ -13,6 +14,8 @@ export type TranslationGuardReason =
   | 'ninjamic_unavailable'
   | 'model_missing'
   | 'preferences_unreadable'
+  | 'local_language_download_required'
+  | 'local_language_status_unknown'
 
 export type QuotaState =
   | { readonly kind: 'available' }
@@ -25,6 +28,7 @@ export type QuotaState =
 export interface TranslationFeatureContext {
   readonly hasPairCapability: boolean
   readonly path: TranslationPath
+  readonly localPairReadiness: ApplePairReadiness
   readonly hasCredential: boolean
   readonly quotaState: QuotaState
   readonly ninjaMic: {
@@ -46,6 +50,8 @@ type TranslationGuardAction =
   | 'rerun_ninjamic_diagnostics'
   | 'download_model'
   | 'repair_preferences'
+  | 'download_local_language'
+  | 'retry_local_language_check'
 
 export type TranslationFeatureAvailability =
   | { readonly available: true }
@@ -78,6 +84,18 @@ export function resolveTranslationFeatureAvailability(
   }
   if (!ctx.hasPairCapability) return unavailable('pair_unavailable', 'switch_path_or_language')
   if (ctx.path === 'local') {
+    switch (ctx.localPairReadiness) {
+      case 'installed':
+        break
+      case 'supported':
+        return unavailable('local_language_download_required', 'download_local_language')
+      case 'unsupported':
+        return unavailable('pair_unavailable', 'switch_path_or_language')
+      case 'unknown':
+        return unavailable('local_language_status_unknown', 'retry_local_language_check')
+      default:
+        return assertNeverTranslationGuardReason(ctx.localPairReadiness)
+    }
     if (ctx.whisperModel === 'missing') return unavailable('model_missing', 'download_model')
   } else {
     if (!ctx.hasCredential) return unavailable('credential_missing', 'configure_api_key')

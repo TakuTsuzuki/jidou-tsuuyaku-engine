@@ -72,6 +72,17 @@ export const productionLanguageCatalog: LanguageCatalog = Object.freeze({
     catalogManifestSha256: identity.manifest_sha256
   })),
   listed,
-  tombstones: [],
+  tombstones: LANGUAGE_CAPABILITIES.legacy_tombstones.map((language) => ({
+    id: language.id,
+    labelJa: language.label_ja,
+    endonym: language.endonym,
+    status: language.status,
+    disposition: {
+      reason: language.disposition.reason,
+      newSession: language.disposition.new_session,
+      existingSession: language.disposition.existing_session,
+      reconnect: language.disposition.reconnect
+    }
+  })),
   capabilities
 })

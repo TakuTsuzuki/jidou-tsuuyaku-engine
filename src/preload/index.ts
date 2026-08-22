@@ -24,6 +24,10 @@ import type {
   LanguagePreferencesCommandResult,
   LanguagePreferencesSnapshotResult
 } from '@shared/languagePreferences'
+import type {
+  LocalTranslationPair,
+  LocalTranslationReadinessResult
+} from '@shared/localTranslationReadiness'
 
 export const LANGUAGE_PREFERENCES_IPC_TIMEOUT_MS = 10_000
 
@@ -123,6 +127,17 @@ const api = {
       ipcRenderer.invoke(IPC.R2M.LANGUAGE_PREFERENCES_COMMAND, command),
       { ok: false, reason: 'deadline_exceeded' }
     ),
+  localTranslationReadiness: (
+    pair: LocalTranslationPair
+  ): Promise<LocalTranslationReadinessResult> =>
+    invokeLanguagePreferencesWithTimeout(
+      ipcRenderer.invoke(IPC.R2M.LANGUAGE_LOCAL_READINESS, pair),
+      { ok: false, reason: 'deadline_exceeded' }
+    ),
+  prepareLocalTranslation: (
+    pair: LocalTranslationPair
+  ): Promise<LocalTranslationReadinessResult> =>
+    ipcRenderer.invoke(IPC.R2M.LANGUAGE_LOCAL_PREPARE, pair),
   openPrivacySettings: () => ipcRenderer.invoke(IPC.R2M.OPEN_PRIVACY_SETTINGS),
   runSetup: (): Promise<SetupSummary> => ipcRenderer.invoke(IPC.R2M.SETUP_RUN),
   /** S6-7(S33-4b): AI音声経路の自己診断(mainのネイティブループバック検証) */

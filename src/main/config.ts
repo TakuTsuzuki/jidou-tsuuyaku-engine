@@ -69,7 +69,10 @@ export const config = {
     helperBin: join(projectRoot, 'vendor/bin/translate-apple'),
     label: 'Apple Translation (on-device)',
     /** R23: 言語コード→Locale.Language識別子。言語追加はここだけで済ませる */
-    languages: { ja: 'ja', en: 'en', zh: 'zh-Hans', ko: 'ko' } as Record<string, string>,
+    languages: {
+      en: 'en', ja: 'ja', zh: 'zh-Hans', ko: 'ko', es: 'es', fr: 'fr', de: 'de',
+      pt: 'pt-BR', hi: 'hi', id: 'id', vi: 'vi', ar: 'ar'
+    } as const,
     requestTimeoutMs: 10_000,
     /** S30-17: 無操作でレーンの常駐プロセスを畳む(FMと同じ作法。次の要求で再起動) */
     idleShutdownMs: 90_000
@@ -102,7 +105,10 @@ export const config = {
     helperBin: join(projectRoot, 'vendor/bin/tts-apple'),
     label: 'Apple AVSpeech (on-device)',
     /** R23: 言語コード→BCP47。言語追加はここだけで済ませる */
-    locales: { ja: 'ja-JP', en: 'en-US', zh: 'zh-CN', ko: 'ko-KR' } as Record<string, string>,
+    locales: {
+      en: 'en-US', ja: 'ja-JP', zh: 'zh-CN', ko: 'ko-KR', es: 'es-MX', fr: 'fr-FR',
+      de: 'de-DE', pt: 'pt-BR', hi: 'hi-IN', id: 'id-ID', vi: 'vi-VN', ar: 'ar-001'
+    } as const,
     requestTimeoutMs: 15_000,
     /** S30-17: 無操作で常駐プロセスを畳む(FM・翻訳と同じ作法) */
     idleShutdownMs: 90_000

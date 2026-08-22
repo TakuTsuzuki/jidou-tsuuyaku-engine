@@ -1,8 +1,14 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { AppleTranslator, type AppleMtOptions } from '../src/main/pipeline/translate/appleMt'
+import {
+  AppleTranslator,
+  prepareApplePair,
+  probeApplePairReadiness,
+  type AppleMtOptions
+} from '../src/main/pipeline/translate/appleMt'
+import { SELECTABLE_LANGUAGE_IDS } from '../src/shared/coreLanguages'
 
 /**
  * S30-3: localモード字幕翻訳=Apple Translation一本(LLM縮退なし)。
@@ -65,6 +71,118 @@ afterAll(() => {
 })
 
 describe('S30-3 AppleTranslator(Apple一本+再試行)', () => {
+  it('Apple pair readinessをinstalled/supported/unsupported/unknownのまま保持し、forceで再確認する', async () => {
+    const probeHelper = join(dir, 'fake-probe-translate-apple')
+    writeFileSync(
+      probeHelper,
+      `#!/usr/bin/env node
+const args = process.argv.slice(2)
+if (args[0] === 'probe') {
+  const pairs = Object.fromEntries(args.slice(1).map((pair) => [pair,
+    pair === 'en:ja' ? 'installed' : pair === 'en:hi' ? 'supported' : 'unsupported']))
+  console.log(JSON.stringify({ available: true, pairs }))
+} else if (args[0] === 'prepare') {
+  console.log(JSON.stringify({ status: 'installed' }))
+}
+`
+    )
+    chmodSync(probeHelper, 0o755)
+    const probeOpts = {
+      ...opts,
+      helperSrc: probeHelper,
+      helperBin: probeHelper,
+      languages: { en: 'en', ja: 'ja', hi: 'hi', ar: 'ar' }
+    }
+    await expect(probeApplePairReadiness(probeOpts, 'en', 'ja')).resolves.toBe('installed')
+    await expect(probeApplePairReadiness(probeOpts, 'en', 'hi')).resolves.toBe('supported')
+    await expect(probeApplePairReadiness(probeOpts, 'en', 'ar')).resolves.toBe('unsupported')
+    await expect(probeApplePairReadiness(probeOpts, 'xx', 'ja')).resolves.toBe('unknown')
+    await expect(probeApplePairReadiness(probeOpts, 'en', 'hi', { force: true })).resolves.toBe('supported')
+    expect(SELECTABLE_LANGUAGE_IDS).toEqual(['en', 'ja', 'zh-Hans', 'ko'])
+    const coreSource = readFileSync(join(process.cwd(), 'src/shared/coreLanguages.ts'), 'utf8')
+    const preferencesSource = readFileSync(
+      join(process.cwd(), 'src/main/language/LanguagePreferencesService.ts'),
+      'utf8'
+    )
+    expect(coreSource).not.toContain('appleMt')
+    expect(preferencesSource).not.toContain('probeApplePair')
+  })
+
+  it('feature開始直前のforce再probeがstale installed cacheを上書きする', async () => {
+    const state = join(dir, 'probe-state.txt')
+    const probeHelper = join(dir, 'fake-changing-probe-translate-apple')
+    writeFileSync(state, 'installed')
+    writeFileSync(
+      probeHelper,
+      `#!/usr/bin/env node
+const fs = require('node:fs')
+const status = fs.readFileSync(${JSON.stringify(state)}, 'utf8').trim()
+const pair = process.argv[3]
+console.log(JSON.stringify({ available: true, pairs: { [pair]: status } }))
+`
+    )
+    chmodSync(probeHelper, 0o755)
+    const probeOpts = {
+      ...opts,
+      helperSrc: probeHelper,
+      helperBin: probeHelper,
+      languages: { en: 'en', hi: 'hi' }
+    }
+    await expect(probeApplePairReadiness(probeOpts, 'en', 'hi')).resolves.toBe('installed')
+    writeFileSync(state, 'unsupported')
+    await expect(probeApplePairReadiness(probeOpts, 'en', 'hi')).resolves.toBe('installed')
+    await expect(
+      probeApplePairReadiness(probeOpts, 'en', 'hi', { force: true })
+    ).resolves.toBe('unsupported')
+  })
+
+  it('supported pairのprepare後にinstalledを返し、失敗はunknownへ閉じる', async () => {
+    const probeHelper = join(dir, 'fake-prepare-translate-apple')
+    writeFileSync(
+      probeHelper,
+      `#!/usr/bin/env node
+if (process.argv[2] === 'prepare') console.log(JSON.stringify({ status: 'installed' }))
+else process.exit(2)
+`
+    )
+    chmodSync(probeHelper, 0o755)
+    const prepareOpts = {
+      ...opts,
+      helperSrc: probeHelper,
+      helperBin: probeHelper,
+      languages: { en: 'en', hi: 'hi' }
+    }
+    await expect(prepareApplePair(prepareOpts, 'en', 'hi')).resolves.toBe('installed')
+    await expect(prepareApplePair(prepareOpts, 'xx', 'hi')).resolves.toBe('unknown')
+
+    const failingHelper = join(dir, 'fake-failing-prepare-translate-apple')
+    writeFileSync(failingHelper, '#!/usr/bin/env node\nprocess.exit(2)\n')
+    chmodSync(failingHelper, 0o755)
+    await expect(
+      prepareApplePair(
+        { ...prepareOpts, helperSrc: failingHelper, helperBin: failingHelper },
+        'en',
+        'hi'
+      )
+    ).resolves.toBe('unknown')
+  })
+  it('Apple probeが応答しない場合は有限timeoutでunknownへ閉じる', async () => {
+    const hangingHelper = join(dir, 'fake-hanging-probe-translate-apple')
+    writeFileSync(hangingHelper, '#!/usr/bin/env node\nsetInterval(() => {}, 1_000)\n')
+    chmodSync(hangingHelper, 0o755)
+    const startedAt = Date.now()
+
+    await expect(probeApplePairReadiness({
+      ...opts,
+      helperSrc: hangingHelper,
+      helperBin: hangingHelper,
+      languages: { en: 'en', ja: 'ja' },
+      requestTimeoutMs: 50
+    }, 'en', 'ja', { force: true })).resolves.toBe('unknown')
+
+    expect(Date.now() - startedAt).toBeLessThan(2_000)
+  })
+
   it('sourceLang既知は言語表で変換して1チャンクyieldする', async () => {
     const text = await collect(makeTranslator(), {
       text: 'hello',

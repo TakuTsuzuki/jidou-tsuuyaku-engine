@@ -28,7 +28,7 @@ function readyProfile(): LanguageProfileV1 {
     catalogManifestSha256: catalogFixture.identity.catalogManifestSha256,
     status: 'complete',
     primaryLanguage: 'ja',
-    enabledLanguages: ['zh-Hans', 'en', 'ja', 'ko'],
+    enabledLanguages: ['en', 'ja', 'zh-Hans', 'ko'],
     defaultMeetingLanguage: 'en',
     preferredMode: 'simultaneous'
   }
@@ -283,6 +283,10 @@ describe('T104 Phase B: LanguageController', () => {
 
   it('accepts fixture injection only for unpackaged E2E tests and rejects production/package use', () => {
     const fixture = JSON.stringify(catalogFixture)
+    expect(catalogFixture.listed.map((language) => language.id)).toEqual([
+      'en', 'ja', 'zh-Hans', 'ko', 'es', 'fr',
+      'de', 'pt-BR', 'hi', 'id', 'vi', 'ar'
+    ])
     expect(resolveLanguageCatalogForRuntime({ JIDO_LANGUAGE_FIXTURE: fixture, JIDO_E2E: '1', NODE_ENV: 'test' }, false).identity).toEqual(catalogFixture.identity)
     expect(() => resolveLanguageCatalogForRuntime({ JIDO_LANGUAGE_FIXTURE: fixture, NODE_ENV: 'test' }, false)).toThrow('language_fixture_forbidden')
     expect(() => resolveLanguageCatalogForRuntime({ JIDO_LANGUAGE_FIXTURE: fixture, JIDO_E2E: '1', NODE_ENV: 'production' }, false)).toThrow('language_fixture_forbidden')

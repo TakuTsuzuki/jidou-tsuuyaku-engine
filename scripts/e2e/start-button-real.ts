@@ -161,7 +161,15 @@ async function waitForVisibleApp(port: number, timeoutMs: number): Promise<void>
 }
 
 async function completeSetup(page: Page): Promise<void> {
-  await page.locator('[data-language-shared-root="setup"]').waitFor({ timeout: 30_000 })
+  const setup = page.locator('[data-language-shared-root="setup"]')
+  const header = page.locator('[data-language-shared-root="header"]')
+  await Promise.race([
+    setup.waitFor({ timeout: 30_000 }),
+    header.waitFor({ timeout: 30_000 })
+  ])
+  // Language Settings V2 has no mandatory first-run wizard. Keep the legacy
+  // branch so this real-audio smoke still diagnoses older persisted profiles.
+  if (await header.isVisible()) return
   const primary = page.getByRole('radio', { name: /日本語/u })
   if (!await primary.isChecked()) await primary.click()
   await page.getByRole('button', { name: '次へ' }).click()
@@ -171,7 +179,7 @@ async function completeSetup(page: Page): Promise<void> {
   await page.getByLabel('相手の言語').selectOption('en')
   await page.getByLabel('会議開始時の機能').selectOption('listen')
   await page.getByRole('button', { name: '設定を完了' }).click()
-  await page.locator('[data-language-shared-root="header"]').waitFor({ timeout: 15_000 })
+  await header.waitFor({ timeout: 15_000 })
 }
 
 async function waitForTranscript(page: Page, timeoutMs: number): Promise<boolean> {

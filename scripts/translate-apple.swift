@@ -48,6 +48,28 @@ func runProbe(pairs: [String]) async {
 }
 
 @available(macOS 26.0, *)
+func runPrepare(source: String, target: String) async {
+  do {
+    let session = TranslationSession(
+      installedSource: Locale.Language(identifier: source),
+      target: Locale.Language(identifier: target)
+    )
+    try await session.prepareTranslation()
+    let status = await LanguageAvailability().status(
+      from: Locale.Language(identifier: source),
+      to: Locale.Language(identifier: target)
+    )
+    switch status {
+    case .installed: emitLine(["status": "installed"])
+    case .supported: emitLine(["status": "supported"])
+    default: emitLine(["status": "unsupported"])
+    }
+  } catch {
+    emitLine(["status": "unknown", "error": error.localizedDescription])
+  }
+}
+
+@available(macOS 26.0, *)
 actor SessionCache {
   private var sessions: [String: TranslationSession] = [:]
 
@@ -129,6 +151,12 @@ Task {
       await runProbe(pairs: Array(arguments.dropFirst()))
     case "serve":
       await runServe()
+    case "prepare":
+      guard arguments.count == 3 else {
+        FileHandle.standardError.write("usage: translate-apple prepare <source> <target>\n".data(using: .utf8)!)
+        exit(64)
+      }
+      await runPrepare(source: arguments[1], target: arguments[2])
     default:
       FileHandle.standardError.write("unknown mode: \(mode)\n".data(using: .utf8)!)
       exit(64)

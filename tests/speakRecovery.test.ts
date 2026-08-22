@@ -136,6 +136,38 @@ describe('R10: ローカルSTTレーンの失敗経路', () => {
   })
 })
 
+describe('Language V2: 端末のローカル翻訳可否は逐次通訳だけをguardする', () => {
+  it('未導入のペアでは録音を開始せず、rapid tapも単1回の実測に集約する', async () => {
+    const { controller } = makeSpeakController()
+    let resolveReadiness!: (available: boolean) => void
+    const beforeConsecutiveStart = vi.fn(() => new Promise<boolean>((resolve) => {
+      resolveReadiness = resolve
+    }))
+    controller.beforeConsecutiveStart = beforeConsecutiveStart
+
+    controller.onHotkeyTap()
+    controller.onHotkeyTap()
+    expect(beforeConsecutiveStart).toHaveBeenCalledTimes(1)
+    expect(controller.phaseNow()).toBe('idle')
+    expect(sttSessions).toHaveLength(0)
+
+    resolveReadiness(false)
+    await vi.waitFor(() => expect(beforeConsecutiveStart).toHaveBeenCalledTimes(1))
+    expect(controller.phaseNow()).toBe('idle')
+    expect(sttSessions).toHaveLength(0)
+  })
+
+  it('強制再確認でinstalledのときだけ既存の逐次録音を開始する', async () => {
+    const { controller } = makeSpeakController()
+    controller.beforeConsecutiveStart = vi.fn().mockResolvedValue(true)
+
+    controller.onHotkeyTap()
+
+    await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
+    expect(sttSessions).toHaveLength(1)
+  })
+})
+
 describe('S8-10: startRecordingとstartLiveの競合', () => {
   it('録音開始のawait中にliveが確定したら、録音レーンでliveセッションを上書きしない', async () => {
     process.env.OPENAI_API_KEY = 'test-key'

@@ -285,17 +285,18 @@ describe('LF-14 Start core: STTは録音の必須gateではない', () => {
       'simultaneous',
       { selfLanguage: 'ja', otherLanguage: 'en' },
       {
-        hasPairCapability: true,
-        path: 'cloud',
-        hasCredential: true,
-        quotaState: { kind: 'exhausted' },
+        hasPairCapability: false,
+        path: 'local',
+        localPairReadiness: 'unsupported',
+        hasCredential: false,
+        quotaState: { kind: 'unknown' },
         ninjaMic: { device: 'ready', selfTest: 'ok' },
         whisperModel: 'ready',
         preferencesReadable: true
       }
     )
     pipeline.pushAudio(new Int16Array(800).buffer as ArrayBuffer)
-    expect(guarded).toMatchObject({ available: false, reason: 'quota_exhausted' })
+    expect(guarded).toMatchObject({ available: false, reason: 'pair_unavailable' })
     expect(pipeline.getStatus()).toMatchObject({ listening: true, sttReady: before.sttReady })
     expect(pipeline.listenFlow().remote.ingestFrames).toBe(1)
 

@@ -54,7 +54,81 @@ async function ensureHelper(opts: AppleMtOptions): Promise<void> {
   return buildPromise
 }
 
-const pairCache = new Map<string, boolean>()
+export type ApplePairReadiness = 'installed' | 'supported' | 'unsupported' | 'unknown'
+
+const pairCache = new Map<string, ApplePairReadiness>()
+
+const cacheKey = (opts: AppleMtOptions, source: string, target: string): string =>
+  `${opts.helperBin}\u0000${source}:${target}`
+
+const parseReadiness = (value: unknown): ApplePairReadiness =>
+  value === 'installed' || value === 'supported' || value === 'unsupported' ? value : 'unknown'
+
+/**
+ * Apple Translationの端末別pair状態。通常呼出しは表示高速化用cacheを使い、
+ * Settings表示時とfeature開始直前はforce=trueで端末を再照会する。
+ */
+export async function probeApplePairReadiness(
+  opts: AppleMtOptions,
+  sourceLang: string,
+  targetLang: string,
+  options: { readonly force?: boolean } = {}
+): Promise<ApplePairReadiness> {
+  const source = opts.languages[sourceLang]
+  const target = opts.languages[targetLang]
+  if (!source || !target || source === target) return 'unknown'
+  const key = cacheKey(opts, source, target)
+  if (!options.force) {
+    const cached = pairCache.get(key)
+    if (cached !== undefined) return cached
+  }
+  try {
+    await ensureHelper(opts)
+    const pair = `${source}:${target}`
+    const stdout = await new Promise<string>((resolve, reject) => {
+      execFile(opts.helperBin, ['probe', pair], { timeout: opts.requestTimeoutMs }, (err, out) =>
+        err ? reject(err) : resolve(out)
+      )
+    })
+    const parsed = JSON.parse(stdout.trim()) as {
+      available?: boolean
+      pairs?: Record<string, unknown>
+    }
+    const readiness = parsed.available ? parseReadiness(parsed.pairs?.[pair]) : 'unknown'
+    pairCache.set(key, readiness)
+    return readiness
+  } catch {
+    pairCache.set(key, 'unknown')
+    return 'unknown'
+  }
+}
+
+/** ユーザー操作でsupported pairのApple言語資産を準備する。 */
+export async function prepareApplePair(
+  opts: AppleMtOptions,
+  sourceLang: string,
+  targetLang: string
+): Promise<ApplePairReadiness> {
+  const source = opts.languages[sourceLang]
+  const target = opts.languages[targetLang]
+  if (!source || !target || source === target) return 'unknown'
+  const key = cacheKey(opts, source, target)
+  try {
+    await ensureHelper(opts)
+    const stdout = await new Promise<string>((resolve, reject) => {
+      execFile(opts.helperBin, ['prepare', source, target], { timeout: 120_000 }, (err, out) =>
+        err ? reject(err) : resolve(out)
+      )
+    })
+    const parsed = JSON.parse(stdout.trim()) as { status?: unknown }
+    const readiness = parseReadiness(parsed.status)
+    pairCache.set(key, readiness)
+    return readiness
+  } catch {
+    pairCache.set(key, 'unknown')
+    return 'unknown'
+  }
+}
 
 /** ペア導入状況の照会(プロセス内キャッシュ)。不調はfalse=LLM縮退。 */
 export async function probeApplePair(
@@ -62,33 +136,7 @@ export async function probeApplePair(
   sourceLang: string,
   targetLang: string
 ): Promise<boolean> {
-  const source = opts.languages[sourceLang]
-  const target = opts.languages[targetLang]
-  if (!source || !target) return false
-  const key = `${source}:${target}`
-  const cached = pairCache.get(key)
-  if (cached !== undefined) return cached
-  try {
-    await ensureHelper(opts)
-    const codes = Object.values(opts.languages)
-    const pairs = codes.flatMap((a) => codes.filter((b) => b !== a).map((b) => `${a}:${b}`))
-    const stdout = await new Promise<string>((resolve, reject) => {
-      execFile(opts.helperBin, ['probe', ...pairs], { timeout: 30_000 }, (err, out) =>
-        err ? reject(err) : resolve(out)
-      )
-    })
-    const parsed = JSON.parse(stdout.trim()) as {
-      available: boolean
-      pairs: Record<string, string>
-    }
-    for (const pair of pairs) {
-      pairCache.set(pair, parsed.available && parsed.pairs[pair] === 'installed')
-    }
-    return pairCache.get(key) ?? false
-  } catch {
-    pairCache.set(key, false)
-    return false
-  }
+  return (await probeApplePairReadiness(opts, sourceLang, targetLang)) === 'installed'
 }
 
 type HelperProcess = ChildProcessByStdio<Writable, Readable, Readable>
