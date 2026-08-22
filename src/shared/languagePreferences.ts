@@ -26,6 +26,23 @@ export type ChangeSelfLanguageResult =
   | { readonly ok: true; readonly changed: boolean; readonly pair: LanguagePair }
   | { readonly ok: false; readonly reason: 'unknown_language' | 'same_language' }
 
+export type ParseLanguagePreferencesV2Result =
+  | { readonly ok: true; readonly preferences: LanguagePreferencesV2 }
+  | { readonly ok: false; readonly reason: 'parse_error' | 'future_version' | 'unknown_language' | 'invalid_field' }
+
+export interface MigrateLanguagePreferencesV1Input {
+  readonly languageSettings: unknown
+  readonly legacySettings: unknown
+  readonly preferredSystemLanguages: readonly string[]
+  readonly selectableLanguages: readonly CoreLanguageId[]
+  readonly v1MtimeAtMigration: number | null
+}
+
+export interface MigratedLanguagePreferencesV1 {
+  readonly preferences: LanguagePreferencesV2
+  readonly issue: 'none' | 'migration_review_required'
+}
+
 function canonicalizeLegacyPrimaryLanguage(tag: string): string {
   const [primary, ...rest] = tag.split('-')
   return [primary.toLowerCase() === 'in' ? 'id' : primary, ...rest].join('-')
@@ -128,5 +145,138 @@ export function changeSelfLanguage(
     ok: true,
     changed: true,
     pair: { selfLanguage: next, otherLanguage: current.otherLanguage }
+  }
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+}
+
+export function parseLanguagePreferencesV2(raw: unknown): ParseLanguagePreferencesV2Result {
+  if (!isPlainRecord(raw)) return { ok: false, reason: 'parse_error' }
+  if (typeof raw.schemaVersion === 'number' && Number.isSafeInteger(raw.schemaVersion) && raw.schemaVersion > 2) {
+    return { ok: false, reason: 'future_version' }
+  }
+  if (raw.schemaVersion !== 2) return { ok: false, reason: 'invalid_field' }
+  if (!isCoreLanguageId(raw.selfLanguage)) return { ok: false, reason: 'unknown_language' }
+  if (raw.otherLanguage !== null && !isCoreLanguageId(raw.otherLanguage)) {
+    return { ok: false, reason: 'unknown_language' }
+  }
+  if (
+    !Number.isSafeInteger(raw.revision) ||
+    (raw.revision as number) < 0 ||
+    (raw.selfLanguageSource !== 'system' && raw.selfLanguageSource !== 'user') ||
+    (raw.v1MtimeAtMigration !== null &&
+      (typeof raw.v1MtimeAtMigration !== 'number' ||
+        !Number.isFinite(raw.v1MtimeAtMigration) ||
+        raw.v1MtimeAtMigration < 0)) ||
+    raw.selfLanguage === raw.otherLanguage
+  ) {
+    return { ok: false, reason: 'invalid_field' }
+  }
+  return {
+    ok: true,
+    preferences: {
+      schemaVersion: 2,
+      revision: raw.revision as number,
+      selfLanguage: raw.selfLanguage,
+      otherLanguage: raw.otherLanguage,
+      selfLanguageSource: raw.selfLanguageSource,
+      v1MtimeAtMigration: raw.v1MtimeAtMigration as number | null
+    }
+  }
+}
+
+function legacyLanguageId(value: unknown): CoreLanguageId | null {
+  if (value === 'zh') return 'zh-Hans'
+  return isCoreLanguageId(value) ? value : null
+}
+
+function nestedProfile(raw: unknown): Record<string, unknown> | null {
+  if (!isPlainRecord(raw)) return null
+  return isPlainRecord(raw.languageProfile) ? raw.languageProfile : raw
+}
+
+function selectOtherLanguage(
+  selfLanguage: CoreLanguageId,
+  preferredSystemLanguages: readonly string[],
+  selectableLanguages: readonly CoreLanguageId[]
+): CoreLanguageId | null {
+  if (selfLanguage !== 'en') return 'en'
+  for (const raw of preferredSystemLanguages) {
+    const canonical = canonicalizePreferredLanguage(raw)
+    if (canonical === null) continue
+    const mapped = mapPreferredLanguage(canonical, selectableLanguages)
+    if (mapped !== null && mapped !== selfLanguage) return mapped
+  }
+  return null
+}
+
+function migrationMtime(value: number | null): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
+}
+
+export function migrateLanguagePreferencesV1(
+  input: MigrateLanguagePreferencesV1Input
+): MigratedLanguagePreferencesV1 {
+  const profile = nestedProfile(input.languageSettings)
+  const legacy = isPlainRecord(input.legacySettings) ? input.legacySettings : null
+  const profileSelfRaw = profile?.primaryLanguage
+  const legacySelfRaw = legacy?.myLang
+  const selectedSelfRaw = typeof profileSelfRaw === 'string'
+    ? profileSelfRaw
+    : typeof legacySelfRaw === 'string'
+      ? legacySelfRaw
+      : null
+  const selectedOtherRaw = typeof profileSelfRaw === 'string'
+    ? profile?.defaultMeetingLanguage
+    : typeof legacySelfRaw === 'string'
+      ? legacy?.meetingLang
+      : null
+  const v1MtimeAtMigration = selectedSelfRaw === null ? null : migrationMtime(input.v1MtimeAtMigration)
+
+  if (selectedSelfRaw !== null) {
+    const selfLanguage = legacyLanguageId(selectedSelfRaw)
+    if (selfLanguage !== null) {
+      const migratedOther = legacyLanguageId(selectedOtherRaw)
+      const otherLanguage = migratedOther !== null && migratedOther !== selfLanguage
+        ? migratedOther
+        : selectOtherLanguage(selfLanguage, input.preferredSystemLanguages, input.selectableLanguages)
+      return {
+        preferences: {
+          schemaVersion: 2,
+          revision: 0,
+          selfLanguage,
+          otherLanguage,
+          selfLanguageSource: 'user',
+          v1MtimeAtMigration
+        },
+        issue: 'none'
+      }
+    }
+
+    const pair = selectInitialPair(input.preferredSystemLanguages, input.selectableLanguages)
+    return {
+      preferences: {
+        schemaVersion: 2,
+        revision: 0,
+        ...pair,
+        selfLanguageSource: 'system',
+        v1MtimeAtMigration
+      },
+      issue: 'migration_review_required'
+    }
+  }
+
+  const pair = selectInitialPair(input.preferredSystemLanguages, input.selectableLanguages)
+  return {
+    preferences: {
+      schemaVersion: 2,
+      revision: 0,
+      ...pair,
+      selfLanguageSource: 'system',
+      v1MtimeAtMigration: null
+    },
+    issue: 'none'
   }
 }

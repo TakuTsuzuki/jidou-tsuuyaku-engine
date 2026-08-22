@@ -3,6 +3,8 @@ import {
   canonicalizePreferredLanguage,
   changeSelfLanguage,
   mapPreferredLanguage,
+  migrateLanguagePreferencesV1,
+  parseLanguagePreferencesV2,
   selectInitialPair,
   type LanguagePair
 } from '../src/shared/languagePreferences'
@@ -203,5 +205,151 @@ describe('Language Settings V2 Phase 1: sticky pair changes', () => {
     expect(savedUserPair).toEqual(pair('ja', 'en'))
     expect(selectInitialPair(['fr-FR'], ALL_SELECTABLE)).not.toEqual(savedSystemPair)
     expect(selectInitialPair(['de-DE'], ALL_SELECTABLE)).not.toEqual(savedUserPair)
+  })
+})
+
+describe('Language Settings V2 Phase 2: untrusted V2 parser', () => {
+  const valid = {
+    schemaVersion: 2,
+    revision: 0,
+    selfLanguage: 'ja',
+    otherLanguage: 'en',
+    selfLanguageSource: 'system',
+    v1MtimeAtMigration: null
+  } as const
+
+  it('accepts every exact field and preserves a finite migration mtime', () => {
+    expect(parseLanguagePreferencesV2(valid)).toEqual({ ok: true, preferences: valid })
+    const migrated = { ...valid, revision: 9, selfLanguageSource: 'user', v1MtimeAtMigration: 1234.5 }
+    expect(parseLanguagePreferencesV2(migrated)).toEqual({ ok: true, preferences: migrated })
+  })
+
+  it.each([NaN, Infinity, -1, 1.5, Number.MAX_SAFE_INTEGER + 1])(
+    'rejects invalid revision %s',
+    (revision) => {
+      expect(parseLanguagePreferencesV2({ ...valid, revision })).toEqual({ ok: false, reason: 'invalid_field' })
+    }
+  )
+
+  it.each([
+    { ...valid, schemaVersion: 1 },
+    { ...valid, selfLanguageSource: 'auto' },
+    { ...valid, v1MtimeAtMigration: -1 },
+    { ...valid, v1MtimeAtMigration: '1' },
+    { ...valid, otherLanguage: 'ja' }
+  ])('rejects invalid current-schema fields', (raw) => {
+    expect(parseLanguagePreferencesV2(raw)).toEqual({ ok: false, reason: 'invalid_field' })
+  })
+
+  it.each([
+    { ...valid, selfLanguage: 'ru' },
+    { ...valid, otherLanguage: 'zh-Hant' },
+    { ...valid, otherLanguage: 'auto' }
+  ])('rejects unknown persistent language IDs', (raw) => {
+    expect(parseLanguagePreferencesV2(raw)).toEqual({ ok: false, reason: 'unknown_language' })
+  })
+
+  it.each([null, undefined, '', '{bad', [], 1])('classifies non-object input as parse_error', (raw) => {
+    expect(parseLanguagePreferencesV2(raw)).toEqual({ ok: false, reason: 'parse_error' })
+  })
+
+  it('classifies a future schema without accepting or rewriting it', () => {
+    expect(parseLanguagePreferencesV2({ schemaVersion: 3, opaque: 'keep' })).toEqual({
+      ok: false,
+      reason: 'future_version'
+    })
+  })
+})
+
+describe('Language Settings V2 Phase 2: V1 migration candidates', () => {
+  const migrate = (overrides: Partial<Parameters<typeof migrateLanguagePreferencesV1>[0]> = {}) =>
+    migrateLanguagePreferencesV1({
+      languageSettings: null,
+      legacySettings: null,
+      preferredSystemLanguages: ['ja-JP'],
+      selectableLanguages: SELECTABLE_LANGUAGE_IDS,
+      v1MtimeAtMigration: null,
+      ...overrides
+    })
+
+  it('migrates the profile-store pair losslessly with user source and mtime', () => {
+    expect(migrate({
+      languageSettings: {
+        schemaVersion: 1,
+        languageProfile: { primaryLanguage: 'ja', defaultMeetingLanguage: 'ko' }
+      },
+      legacySettings: { myLang: 'en', meetingLang: 'ja' },
+      v1MtimeAtMigration: 1234.5
+    })).toEqual({
+      preferences: {
+        schemaVersion: 2,
+        revision: 0,
+        selfLanguage: 'ja',
+        otherLanguage: 'ko',
+        selfLanguageSource: 'user',
+        v1MtimeAtMigration: 1234.5
+      },
+      issue: 'none'
+    })
+  })
+
+  it('maps the legacy zh alias and repairs invalid/same other without changing self', () => {
+    expect(migrate({ languageSettings: { primaryLanguage: 'zh', defaultMeetingLanguage: 'zh' } })).toMatchObject({
+      preferences: { selfLanguage: 'zh-Hans', otherLanguage: 'en', selfLanguageSource: 'user' },
+      issue: 'none'
+    })
+    expect(migrate({ languageSettings: { primaryLanguage: 'en', defaultMeetingLanguage: 'en' } })).toMatchObject({
+      preferences: { selfLanguage: 'en', otherLanguage: 'ja', selfLanguageSource: 'user' }
+    })
+  })
+
+  it('falls back to OS selection with a review issue for a core-external V1 self', () => {
+    expect(migrate({
+      languageSettings: { primaryLanguage: 'ru', defaultMeetingLanguage: 'en' },
+      preferredSystemLanguages: ['ko-KR'],
+      v1MtimeAtMigration: 777
+    })).toEqual({
+      preferences: {
+        schemaVersion: 2,
+        revision: 0,
+        selfLanguage: 'ko',
+        otherLanguage: 'en',
+        selfLanguageSource: 'system',
+        v1MtimeAtMigration: 777
+      },
+      issue: 'migration_review_required'
+    })
+  })
+
+  it('uses settings.json only when language-settings.json has no migration pair', () => {
+    expect(migrate({
+      languageSettings: { schemaVersion: 1, unrelated: true },
+      legacySettings: { myLang: 'en', meetingLang: 'zh' },
+      preferredSystemLanguages: ['ja-JP'],
+      v1MtimeAtMigration: 456
+    })).toMatchObject({
+      preferences: {
+        selfLanguage: 'en',
+        otherLanguage: 'zh-Hans',
+        selfLanguageSource: 'user',
+        v1MtimeAtMigration: 456
+      },
+      issue: 'none'
+    })
+  })
+
+  it('creates a revision-zero system candidate when both V1 inputs are absent or unreadable', () => {
+    expect(migrate()).toEqual({
+      preferences: {
+        schemaVersion: 2,
+        revision: 0,
+        selfLanguage: 'ja',
+        otherLanguage: 'en',
+        selfLanguageSource: 'system',
+        v1MtimeAtMigration: null
+      },
+      issue: 'none'
+    })
+    expect(migrate({ languageSettings: '{bad', legacySettings: [] })).toEqual(migrate())
   })
 })
