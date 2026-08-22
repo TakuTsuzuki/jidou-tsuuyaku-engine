@@ -72,6 +72,8 @@ describe('SEC-5 / T103 billing capability and DTO boundary', () => {
     expect(main).toContain("showBillingNotification('exhausted')")
     expect(main).toContain("showBillingNotification('warning-10')")
     expect(main).toContain('BillingNotificationDedupeStore')
+    expect(main).toContain('currentCloudAttempt()?.activeEpoch ?? null')
+    expect(main).not.toContain('!meetingId || !cloudGeneration')
     expect(main).toContain('meetingId, cloudGeneration, eventKind: kind')
   })
 

@@ -13,7 +13,7 @@ import { dirname } from 'node:path'
 
 export interface BillingNotificationIdentity {
   meetingId: string
-  cloudGeneration: number
+  cloudGeneration: number | null
   eventKind: 'warning-10' | 'exhausted'
 }
 
@@ -21,8 +21,9 @@ const MAX_KEYS = 512
 
 function keyOf(identity: BillingNotificationIdentity): string | null {
   if (!identity.meetingId || identity.meetingId.length > 255 ||
-    !Number.isSafeInteger(identity.cloudGeneration) || identity.cloudGeneration < 1) return null
-  return `${identity.meetingId}:${identity.cloudGeneration}:${identity.eventKind}`
+    (identity.cloudGeneration !== null &&
+      (!Number.isSafeInteger(identity.cloudGeneration) || identity.cloudGeneration < 1))) return null
+  return `${identity.meetingId}:${identity.cloudGeneration ?? 'local'}:${identity.eventKind}`
 }
 
 /** Main-owned UI notification memory. Contains no account, provider, or purchase transport. */

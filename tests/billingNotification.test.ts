@@ -24,4 +24,20 @@ describe('T103 durable OS notification dedupe', () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  it('cloud epochのないlocal会議もmeetingId単独fallbackで通知を1回にする', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'jido-billing-notification-local-'))
+    const path = join(dir, 'dedupe.json')
+    try {
+      const first = new BillingNotificationDedupeStore(path)
+      expect(first.claim({ meetingId: 'meeting-local', cloudGeneration: null, eventKind: 'warning-10' })).toBe(true)
+      expect(first.claim({ meetingId: 'meeting-local', cloudGeneration: null, eventKind: 'warning-10' })).toBe(false)
+      expect(first.claim({ meetingId: 'meeting-local', cloudGeneration: null, eventKind: 'exhausted' })).toBe(true)
+
+      const restarted = new BillingNotificationDedupeStore(path)
+      expect(restarted.claim({ meetingId: 'meeting-local', cloudGeneration: null, eventKind: 'warning-10' })).toBe(false)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })

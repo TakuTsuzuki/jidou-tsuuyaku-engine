@@ -134,8 +134,8 @@ function recoverPurchaseSingleFlight(): Promise<void> {
 function showBillingNotification(kind: 'warning-10' | 'exhausted'): void {
   if (cockpit?.isFocused() || !Notification.isSupported()) return
   const meetingId = listen?.currentMeetingId()
-  const cloudGeneration = languageBootstrap?.controller.currentCloudAttempt()?.activeEpoch
-  if (!meetingId || !cloudGeneration ||
+  const cloudGeneration = languageBootstrap?.controller.currentCloudAttempt()?.activeEpoch ?? null
+  if (!meetingId ||
     !billingNotificationDedupe?.claim({ meetingId, cloudGeneration, eventKind: kind })) return
   const notification = new Notification({
     title: kind === 'exhausted' ? '会議は続いています' : 'クラウド利用枠が少なくなっています',
