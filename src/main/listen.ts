@@ -4,6 +4,7 @@ import { sendToWindow } from './ipcSend'
 import type {
   AppStatus,
   Lang,
+  ListenLang,
   ListenOptions,
   LiveMinutes,
   MeetingBrief,
@@ -17,9 +18,14 @@ import { shouldGenerateLiveMinutes } from '@shared/liveMinutesSchedule'
 import { app, dialog } from 'electron'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
-import { homedir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { saveMinutesToFolder } from './minutesFile'
-import { AudioLogWriter, initMeetingFolder, MeetingLogWriter } from './sessionLog'
+import {
+  AudioLogWriter,
+  initMeetingFolder,
+  MeetingLogWriter,
+  probeAudioJournalWrite
+} from './sessionLog'
 import { MeetingRecorder } from './pipeline/capture/recorder'
 import { enforceAudioRetention } from './retention'
 import { unlink } from 'node:fs/promises'
@@ -103,10 +109,12 @@ export class ListenPipeline {
   /** S30-13: 直近に議事録を生成した時刻(最短間隔の判定) */
   private lastLiveMinutesAtMs = 0
   private healthTimer: ReturnType<typeof setInterval> | null = null
-  private remoteRestarting = false
+  private remoteRetryTimer: ReturnType<typeof setTimeout> | null = null
+  private remoteRetryAttempts = 0
+  private remoteRetryExhausted = false
+  private sttGapStartedAt: number | null = null
   private myRestarting = false
   /** S1-12: 復帰は無期限指数バックオフ(1s→30s上限)。打ち切りによる永久死を廃止 */
-  private remoteBackoff = newBackoff()
   private myBackoff = newBackoff()
   private retryStrugglingNotified = false
   private remoteGeneration = 0
@@ -134,6 +142,7 @@ export class ListenPipeline {
   private micRec: MeetingRecorder | null = null
   private threadGeneration = 0
   private status: AppStatus
+  private readonly sessionsDir: () => string
 
   private readonly arbiter: LogArbiter
 
@@ -141,8 +150,15 @@ export class ListenPipeline {
     private win: () => BrowserWindow | null,
     aiOutIntervals: () => AiOutInterval[] = () => [],
     private readonly cloudSttProvider?: SttProvider,
-    pushTranslations?: TranslationProvider
+    pushTranslations?: TranslationProvider,
+    sessionsDir?: () => string
   ) {
+    this.sessionsDir =
+      sessionsDir ??
+      (() =>
+        typeof app?.getPath === 'function'
+          ? join(app.getPath('userData'), 'sessions')
+          : join(tmpdir(), `jido-listen-tests-${process.pid}`, 'sessions'))
     this.arbiter = new LogArbiter(config.listen.logArbiter, aiOutIntervals)
     this.remoteAssembler = new TranscriptAssembler({
       ...config.listen.stt.stabilization,
@@ -294,10 +310,10 @@ export class ListenPipeline {
    * S35: 会議フォルダを開き、segments.jsonlのライターを張る。
    * 失敗しても会議は止めない(永続化は補助機能。メモリ+md描画の従来経路は生きている)
    */
-  private openMeetingLog(stamp: string): void {
+  private openMeetingLog(stamp: string, critical = false): void {
     void this.closeMeetingLog()
     try {
-      const folder = initMeetingFolder(join(app.getPath('userData'), 'sessions'), {
+      const folder = initMeetingFolder(this.sessionsDir(), {
         stamp,
         t0WallMs: this.startedWallMs > 0 ? this.startedWallMs : Date.now(),
         myLang: this.langs.myLang,
@@ -306,6 +322,7 @@ export class ListenPipeline {
           ? { initialSelection: this.initialCapabilitySelection }
           : {})
       })
+      probeAudioJournalWrite(folder.dir)
       this.meetingLog = new MeetingLogWriter(folder.segmentsPath)
       this.audioLog = new AudioLogWriter(folder.audioLogPath)
       this.meetingDir = folder.dir
@@ -321,6 +338,7 @@ export class ListenPipeline {
       this.audioLog = null
       this.meetingDir = null
       this.meetingId = null
+      if (critical) throw err
       this.sendStatus({ message: `会議フォルダの作成に失敗: ${(err as Error).message}` })
     }
   }
@@ -452,9 +470,12 @@ export class ListenPipeline {
     return section
   }
 
-  async start(opts?: ListenOptions, runtime?: { forceLocal?: boolean }): Promise<AppStatus> {
-    if (opts) this.langs = opts
+  async start(
+    opts?: ListenOptions,
+    runtime?: { forceLocal?: boolean; sttHint?: ListenLang }
+  ): Promise<AppStatus> {
     if (this.status.listening) return this.status
+    if (opts) this.langs = opts
     // S30-13: 議事録の生成猶予(startDelayMs)の起点
     this.listenStartedAtMs = Date.now()
     this.lastLiveMinutesAtMs = 0
@@ -465,8 +486,11 @@ export class ListenPipeline {
     this.speakSegmentStarts.clear()
     this.speakSegmentEnds.clear()
     this.acceptedSpeakFinalIds.clear()
-    this.remoteBackoff = newBackoff()
     this.myBackoff = newBackoff()
+    this.clearRemoteRetry()
+    this.remoteRetryAttempts = 0
+    this.remoteRetryExhausted = false
+    this.sttGapStartedAt = null
     this.retryStrugglingNotified = false
     this.silentInput.reset()
     this.remoteSilent.reset()
@@ -489,36 +513,36 @@ export class ListenPipeline {
     // S35: stampが未設定の入口(デバッグAPI等)でも会議フォルダが漏れないよう、
     // 既定生成はListen自身が持つ(呼び出し側の義務にすると入口ごとに漏れる)
     if (!this.sessionStamp) this.sessionStamp = meetingStamp(new Date())
-    this.openMeetingLog(this.sessionStamp)
+    try {
+      this.openMeetingLog(this.sessionStamp, true)
+    } catch (err) {
+      this.sendStatus({
+        listening: false,
+        sttReady: false,
+        message: `録音ジャーナルを作成できません: ${(err as Error).message}`
+      })
+      return this.status
+    }
     try {
       this.loadedProfile = loadProfile(app.getPath('userData'))
     } catch {
       this.loadedProfile = null
     }
     this.profileSectionByLang.clear()
-    try {
-      const providerName = await this.startRemoteSession(runtime?.forceLocal)
-      this.sendStatus({
-        listening: true,
-        sttReady: true,
-        sttEngine: sttEngineLabel(providerName)
-      })
-      // S7-1: 自分の実マイクの常時書き起こし(話者me)。失敗してもListen本体は止めない
-      try {
-        await this.startMySession(runtime?.forceLocal)
-      } catch (err) {
-        this.mySession = null
-        this.sendStatus({ message: `自分音声STTエラー: ${(err as Error).message}` })
-      }
-      this.startHealthChecks()
-    } catch (err) {
-      this.sendStatus({ listening: false, sttReady: false, message: (err as Error).message })
-    }
+    this.sendStatus({
+      listening: true,
+      sttReady: false,
+      message: '音声認識の準備中です。録音は開始しています。'
+    })
+    this.startHealthChecks()
+    void this.startInitialRemoteSession(runtime?.forceLocal)
+    void this.startInitialMySession(runtime?.forceLocal, runtime?.sttHint ?? 'auto')
     return this.status
   }
 
   async stop(): Promise<AppStatus> {
     this.stopHealthChecks()
+    this.clearRemoteRetry()
     this.remoteAssembler.flush()
     this.sendStatus({ listening: false })
     this.remoteGeneration++
@@ -535,6 +559,7 @@ export class ListenPipeline {
     const stamp = this.sessionStamp
     this.sessionStamp = null
     this.initialCapabilitySelection = null
+    this.closeSttGap('stopped')
     const sessionDir = this.meetingDir // closeMeetingLogでnullになる前に控える(派生描画の書き先)
     // S35: イベントログを書き切ってから停止を完了する(電源断以外で行を失わない)
     await this.closeMeetingLog()
@@ -832,7 +857,7 @@ export class ListenPipeline {
     return provider.name
   }
 
-  private async startMySession(forceLocal = false): Promise<void> {
+  private async startMySession(forceLocal = false, language: ListenLang = 'auto'): Promise<void> {
     const generation = ++this.myGeneration
     let errored = false
     const session = await createListenStt({
@@ -840,7 +865,7 @@ export class ListenPipeline {
       cloudProvider: this.cloudSttProvider,
       forceLocal
     }).start({
-      language: 'auto', // 会議言語で直接話す場合もあるため自動判定(AP-06。クラウドでも維持)
+      language,
       sampleRate: config.listen.stt.sampleRate,
       channel: 'my', // S1-9
 
@@ -869,6 +894,8 @@ export class ListenPipeline {
     this.remoteProvidesTranslations = false
     void failed?.close().catch(() => {})
     this.sendStatus({ sttReady: false, message: `STTエラー: ${err.message}` })
+    this.openSttGap(err.message)
+    this.scheduleRemoteRetry(false)
   }
 
   private onMySessionError(generation: number, err: Error): void {
@@ -894,9 +921,6 @@ export class ListenPipeline {
   private checkSessionHealth(): void {
     if (!this.status.listening) return
     const now = Date.now()
-    if (!this.session && !this.remoteRestarting && now >= this.remoteBackoff.nextAt) {
-      void this.restartRemoteSession()
-    }
     if (!this.mySession && !this.myRestarting && now >= this.myBackoff.nextAt) {
       void this.restartMySession()
     }
@@ -926,26 +950,138 @@ export class ListenPipeline {
     successMessage = 'STTセッションを自動復帰しました',
     forceLocal = false
   ): Promise<void> {
-    this.remoteRestarting = true
     try {
       const providerName = await this.startRemoteSession(forceLocal)
       if (!this.status.listening) return
-      this.noteRestartSuccess(this.remoteBackoff)
+      this.remoteRetryAttempts = 0
+      this.remoteRetryExhausted = false
+      this.closeSttGap('recovered')
       this.sendStatus({
         sttReady: true,
         sttEngine: sttEngineLabel(providerName),
         message: successMessage
       })
-      // S1-12: 死亡中にジャーナルへ溜まったフレームへ追い付く
       this.drainRemote()
     } catch (err) {
-      this.noteRestartFailure(this.remoteBackoff)
-      if (this.status.listening) {
-        this.sendStatus({ sttReady: false, message: `STT再起動失敗: ${(err as Error).message}` })
-      }
-    } finally {
-      this.remoteRestarting = false
+      if (!this.status.listening) return
+      this.openSttGap((err as Error).message)
+      this.sendStatus({ sttReady: false, message: `STT再起動失敗: ${(err as Error).message}` })
+      this.scheduleRemoteRetry(forceLocal)
     }
+  }
+
+  private async startInitialRemoteSession(forceLocal = false): Promise<void> {
+    try {
+      const providerName = await this.startRemoteSession(forceLocal)
+      if (!this.status.listening) return
+      this.remoteRetryAttempts = 0
+      this.remoteRetryExhausted = false
+      this.closeSttGap('ready')
+      this.sendStatus({
+        sttReady: true,
+        sttEngine: sttEngineLabel(providerName),
+        message: undefined
+      })
+      this.drainRemote()
+    } catch (err) {
+      if (!this.status.listening) return
+      this.openSttGap((err as Error).message)
+      this.sendStatus({
+        sttReady: false,
+        message: `音声認識の準備中です。録音は継続しています: ${(err as Error).message}`
+      })
+      this.scheduleRemoteRetry(forceLocal)
+    }
+  }
+
+  private async startInitialMySession(
+    forceLocal = false,
+    language: ListenLang = 'auto'
+  ): Promise<void> {
+    try {
+      await this.startMySession(forceLocal, language)
+    } catch (err) {
+      this.mySession = null
+      if (this.status.listening) {
+        this.sendStatus({ message: `自分音声STTエラー: ${(err as Error).message}` })
+      }
+    }
+  }
+
+  private scheduleRemoteRetry(forceLocal: boolean): void {
+    if (!this.status.listening || this.remoteRetryTimer || this.remoteRetryExhausted) return
+    const delay = STT_RETRY_DELAYS_MS[this.remoteRetryAttempts]
+    if (delay === undefined) {
+      this.remoteRetryExhausted = true
+      this.sendStatus({
+        sttReady: false,
+        message: '音声認識を開始できません。録音は継続しています。状態を確認して手動で再試行してください。'
+      })
+      return
+    }
+    this.remoteRetryTimer = setTimeout(() => {
+      this.remoteRetryTimer = null
+      this.remoteRetryAttempts++
+      void this.attemptScheduledRemoteRetry(forceLocal)
+    }, delay)
+  }
+
+  private async attemptScheduledRemoteRetry(forceLocal: boolean): Promise<void> {
+    if (!this.status.listening) return
+    try {
+      const providerName = await this.startRemoteSession(forceLocal)
+      if (!this.status.listening) return
+      this.remoteRetryExhausted = false
+      this.closeSttGap('recovered')
+      this.sendStatus({
+        sttReady: true,
+        sttEngine: sttEngineLabel(providerName),
+        message: 'STTセッションを自動復帰しました'
+      })
+      this.drainRemote()
+    } catch (err) {
+      if (!this.status.listening) return
+      this.sendStatus({ sttReady: false, message: `STT再起動失敗: ${(err as Error).message}` })
+      this.scheduleRemoteRetry(forceLocal)
+    }
+  }
+
+  private clearRemoteRetry(): void {
+    if (this.remoteRetryTimer) clearTimeout(this.remoteRetryTimer)
+    this.remoteRetryTimer = null
+  }
+
+  private openSttGap(reason: string): void {
+    if (this.sttGapStartedAt !== null) return
+    this.sttGapStartedAt = Date.now()
+    this.logMeetingMeta({ event: 'stt_gap_started', at: this.sttGapStartedAt, reason })
+  }
+
+  private closeSttGap(reason: string): void {
+    if (this.sttGapStartedAt === null) return
+    const startedAt = this.sttGapStartedAt
+    this.sttGapStartedAt = null
+    this.logMeetingMeta({
+      event: 'stt_gap_ended',
+      at: Date.now(),
+      startedAt,
+      reason
+    })
+  }
+
+  sttRetrySnapshot(): { attempts: number; exhausted: boolean } {
+    return { attempts: this.remoteRetryAttempts, exhausted: this.remoteRetryExhausted }
+  }
+
+  sttGapSnapshot(): { open: boolean; startedAt: number | null } {
+    return { open: this.sttGapStartedAt !== null, startedAt: this.sttGapStartedAt }
+  }
+
+  async retrySttManually(forceLocal = false): Promise<void> {
+    this.clearRemoteRetry()
+    this.remoteRetryAttempts = 0
+    this.remoteRetryExhausted = false
+    await this.attemptScheduledRemoteRetry(forceLocal)
   }
 
   private async restartMySession(
@@ -1704,7 +1840,10 @@ function pauseStart(current: number | null, paused: boolean, nowMs: number): num
   return current ?? nowMs
 }
 
-/** S1-12: STT復帰の無期限指数バックオフ */
+/** LF-14: initial failure後のremote STT retryはこの5回で打ち切る。 */
+const STT_RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 16_000] as const
+
+/** 自分chの既存health retry。remote chは上のLF-14 bounded timerが所有する。 */
 const HEALTH_CHECK_INTERVAL_MS = 2_000
 const RESTART_BACKOFF_MIN_MS = 1_000
 const RESTART_BACKOFF_MAX_MS = 30_000

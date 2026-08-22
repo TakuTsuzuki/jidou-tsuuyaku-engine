@@ -29,7 +29,6 @@ import { attachTextContextMenu, showHeaderMenu, showPaneMenu } from './headerMen
 import { migrateMeetingTitles } from './autoTitleMigration'
 import { recoverAudioRouteAtStartup } from './speak/audioRoute'
 import { MeetingRecorder } from './pipeline/capture/recorder'
-import type { SystemTapHandle } from './pipeline/capture/systemTap'
 import { appRoot } from './paths'
 import { meetingStamp } from '@shared/stamp'
 import { applyGainInt16, downsample48to16, downsample48to24, STT_LANE_GAIN, toArrayBuffer } from '@shared/pcm'
@@ -69,6 +68,10 @@ import { LanguageHydrator, type LanguageHydrateEmission } from './language/Langu
 import { LanguagePreferencesStore } from './language/LanguagePreferencesStore'
 import { LanguagePreferencesService } from './language/LanguagePreferencesService'
 import { registerLanguagePreferencesIpc } from './language/registerLanguagePreferencesIpc'
+import {
+  buildRecordingStartInput
+} from './audio/recordingStartInput'
+import { startRecordingCore } from './audio/startRecordingCore'
 import { legacyListenOptionsToPreferencesCommand } from './language/legacyListenLanguageShim'
 import {
   resolveLanguageCatalogForRuntime,
@@ -84,14 +87,14 @@ import {
 import { toWireV1 } from '@shared/generated/languageCapabilities'
 import { isSelectableLanguageId } from '@shared/coreLanguages'
 import { BillingNotificationDedupeStore } from './billing/notificationStore'
-import { shouldStartSystemAudioTap } from './runtimeAudioGate'
+import { CaptureTapLifecycle, shouldStartSystemAudioTap } from './runtimeAudioGate'
 
 let cockpit: BrowserWindow | null = null
 let listen: ListenPipeline
 let speak: SpeakController
 let mic: MicSessionController | null = null
 let stopFn: (() => void) | null = null
-let tap: SystemTapHandle | null = null
+let listenTapLifecycle: CaptureTapLifecycle | null = null
 let pendingProcessingMode: ProcessingMode | null = null
 let commercialEdition: ReturnType<typeof createCommercialEdition> | null = null
 let pendingCommercialDeepLink: string | null = null
@@ -221,43 +224,28 @@ function applyPendingProcessingMode(): void {
  * 「無音フレーム」を返す経路があり、書き起こし全滅として現れる(実地)。
  * 未決定ならOSプロンプトを出し、拒否済みならユーザーへ設定手順を告知する。
  */
-async function ensureMicAccess(): Promise<void> {
-  if (process.platform !== 'darwin') return
+async function ensureMicAccess(): Promise<boolean> {
+  if (languageUiParityRun || process.platform !== 'darwin') return true
   const status = systemPreferences.getMediaAccessStatus('microphone')
   console.log(`[mic] access status: ${status}`)
   if (status === 'not-determined') {
     const granted = await systemPreferences.askForMediaAccess('microphone')
     console.log(`[mic] access ${granted ? 'granted' : 'denied'} by prompt`)
-    if (granted) return
+    if (granted) return true
   } else if (status === 'granted') {
-    return
+    return true
   }
   listen.announceMessage(
     '⚠ マイクへのアクセスが許可されていません。システム設定 > プライバシーとセキュリティ > マイク で「自動通訳くん」を許可して、アプリを再起動してください'
   )
+  return false
 }
 
-/** S40-1: Listen中のタップ起動。相手chの自己修復(張り替え)からも同じ経路を使う */
-async function startListenTap(): Promise<boolean> {
-  if (!shouldStartSystemAudioTap(tap !== null, languageUiParityRun)) return tap !== null || languageUiParityRun
-  // S6-10(v2)/S35-8: 会議音声の録音はListen所有の会議フォルダ録音(remote ch)へ移管。
-  // タップ出力はそのままListenへ注入し、Listenがジャーナルと録音器の両方へ配る
-  tap = startSystemTapSession(
-    'listen',
-    join(appRoot, 'vendor/bin/audio-tap'),
-    (pcm) => listen.pushAudio(toArrayBuffer(pcm)),
-    (msg) => listen.announceMessage(`会議音声タップ: ${msg}`)
-  )
-  const currentTap = tap
-  const ready = await Promise.race([
-    currentTap.ready,
-    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 10_000))
-  ])
-  if (!ready && tap === currentTap) {
-    currentTap.stop()
-    tap = null
-  }
-  return ready
+/** Status-only permission recheck used after journal/STT preparation. */
+function hasMicAccess(): boolean {
+  return languageUiParityRun ||
+    process.platform !== 'darwin' ||
+    systemPreferences.getMediaAccessStatus('microphone') === 'granted'
 }
 
 /**
@@ -267,9 +255,13 @@ async function startListenTap(): Promise<boolean> {
  */
 function restartListenTap(): void {
   if (!listen.getStatus().listening) return
-  tap?.stop()
-  tap = null
-  void startListenTap()
+  void listenTapLifecycle?.restart().then((result) => {
+    if (!result.ok && listen.getStatus().listening) {
+      listen.announceMessage(
+        '会議音声タップの自動復帰に失敗しました。録音は停止してから再開してください'
+      )
+    }
+  })
 }
 
 /** S40-1: マイク権限の設定画面(案内だけでは直せないため導線を開く。1起動につき1回) */
@@ -504,6 +496,22 @@ app.whenReady().then(() => {
     relay?.sttProvider,
     relay?.translationProvider
   )
+  listenTapLifecycle = new CaptureTapLifecycle({
+    ensurePermission: async () => hasMicAccess(),
+    timeoutMs: 10_000,
+    startTap: () => {
+      if (!shouldStartSystemAudioTap(false, languageUiParityRun)) {
+        return { ready: Promise.resolve(true), stop: () => undefined }
+      }
+      // S6-10(v2)/S35-8: 会議音声の録音はListen所有の会議フォルダ録音(remote ch)へ配る。
+      return startSystemTapSession(
+        'listen',
+        join(appRoot, 'vendor/bin/audio-tap'),
+        (pcm) => listen.pushAudio(toArrayBuffer(pcm)),
+        (msg) => listen.announceMessage(`会議音声タップ: ${msg}`)
+      )
+    }
+  })
   listen.setBrief(settings.meetingBrief) // R12: 保存済みの会議ブリーフ(議題・用語集)を復元
   speak = new SpeakController(
     () => cockpit,
@@ -565,6 +573,18 @@ app.whenReady().then(() => {
     return {
       myLang: toWireV1(selection.pair.myLanguage),
       meetingLang: toWireV1(selection.pair.meetingLanguage)
+    }
+  }
+
+  const preferencesToListenOptions = (): ListenOptions => {
+    const snapshot = languagePreferences.snapshot
+    if (snapshot.hydration !== 'ready') return { myLang: 'en', meetingLang: 'auto' }
+    const self = snapshot.preferences.selfLanguage
+    const other = snapshot.preferences.otherLanguage
+    if (!isSelectableLanguageId(self)) return { myLang: 'en', meetingLang: 'auto' }
+    return {
+      myLang: toWireV1(self),
+      meetingLang: isSelectableLanguageId(other) ? toWireV1(other) : 'auto'
     }
   }
   const switchBoundary = new SpeakLanguageSwitchBoundary({
@@ -702,71 +722,42 @@ app.whenReady().then(() => {
   // Listen(R15 タップ方式): 既定デバイスは一切変更せず、システム出力をタップして会議音声を取得
   ipcMain.handle(
     IPC.R2M.LISTEN_START,
-    async (_e, command?: { expectedSnapshotRevision?: number }) => {
-    await ensureMicAccess()
-    if (!languageBootstrap || !languageRuntime) throw new Error('language_controller_unavailable')
-    if (!languageBootstrap.controller.canStart()) throw new Error('language_profile_not_ready')
-    if (command?.expectedSnapshotRevision !== languageBootstrap.snapshot.snapshotRevision) {
-      throw new Error('stale_snapshot')
-    }
-    const stamp = meetingStamp(new Date())
-    if (!listen.getStatus().listening) {
-      const pair = languageBootstrap.snapshot.preferredPair
-      const mode = languageBootstrap.snapshot.preferredMode
-      if (!pair || !mode) throw new Error('language_profile_not_ready')
-      const selection = selectRuntimeCapability(pair, mode)
-      const generation = languageBootstrap.controller.requestSelection(selection)
-      const initialSelection = languageBootstrap.snapshot.pending
-      if (!initialSelection || initialSelection.activeEpoch !== 1) throw new Error('invalid_initial_epoch')
-      const opts = toListenOptions(initialSelection)
-      listen.setInitialCapabilitySelection(initialSelection)
-      listen.setSessionStamp(stamp)
-      // meeting.json baselineをcloud POSTより前にpublishし、capture/local laneを先に立ち上げる。
-      const localRequired = initialSelection.applications.local.kind === 'required'
-      const status = await listen.start(opts, { forceLocal: localRequired })
-      if (!status.listening || !languageBootstrap.controller.authorizeSelection(generation)) {
-        languageBootstrap.controller.failLocal(generation)
-        listen.setInitialCapabilitySelection(null)
-        publishLanguageSnapshot()
-        return status
-      }
-      if (initialSelection.applications.local.kind === 'required') {
-        languageBootstrap.controller.markLocalApplied(generation)
-      }
-      const attempt = languageBootstrap.controller.authorizeCloudAttempt(generation)
-      publishLanguageSnapshot()
-      if (attempt?.path === 'relay') {
-        const ready = relay
-          ? await relay.startMeeting(stamp, attempt as RelayCloudAttemptEpoch)
-          : false
-        await applyProcessingMode(ready ? 'cloud' : 'local')
-      } else if (attempt?.path === 'direct') {
-        if (languageRuntime.cloudReady(attempt.activeEpoch)) {
-          // hybridはlocal publish後にcloudへ差し替える。cloud-onlyは最初から
-          // cloud providerで開始済みなので、同じsessionを重複再起動しない。
-          if (localRequired) void listen.restartSttForProviderChange()
+    async () => {
+      const input = buildRecordingStartInput(
+        { systemAudioPermission: 'required', tapReadyTimeoutMs: 10_000 },
+        languagePreferences.snapshot
+      )
+      return startRecordingCore(input, {
+        currentStatus: () => listen.getStatus(),
+        ensurePermission: ensureMicAccess,
+        prepareMeeting: () => {
+          listen.setInitialCapabilitySelection(null)
+          listen.setSessionStamp(meetingStamp(new Date()))
+        },
+        startListen: async (recordingInput) => {
+          const sttHint = recordingInput.sttHint === 'auto'
+            ? 'auto'
+            : toWireV1(recordingInput.sttHint)
+          return listen.start(preferencesToListenOptions(), { sttHint })
+        },
+        startTap: async () => {
+          const result = await listenTapLifecycle?.start()
+          return result ?? { ok: false, reason: 'tap_start_failed' }
+        },
+        announceTapFailure: () => listen.announceMessage(
+          '会議音声の取得を開始できませんでした。システムオーディオ録音の許可を確認して再度開始してください'
+        ),
+        rollback: async () => {
+          const failedStatus = await listen.stop()
+          await relay?.stopMeeting()
+          languageRuntime?.endMeeting()
+          return failedStatus
         }
-      }
+      })
     }
-    // S7-7(v3): マイク取込の開始・既定入力への追従はMicSessionControllerが
-    // listening遷移(listen.onListeningChange)を購読して行う
-    const status = listen.getStatus().listening ? listen.getStatus() : await listen.start()
-    if (status.listening) {
-      const captureReady = await startListenTap()
-      if (!captureReady) {
-        listen.announceMessage('会議音声の取得を開始できませんでした。システムオーディオ録音の許可を確認して再度開始してください')
-        const failedStatus = await listen.stop()
-        await relay?.stopMeeting()
-        languageRuntime?.endMeeting()
-        return failedStatus
-      }
-      void recoverPurchaseSingleFlight()
-    }
-    return status
-  })
+  )
   ipcMain.handle(IPC.R2M.LISTEN_STOP, async () => {
-    tap?.stop()
-    tap = null
+    listenTapLifecycle?.stop()
     speak.stopLive()
     const status = await listen.stop()
     await relay?.stopMeeting()
@@ -1145,7 +1136,7 @@ app.on('before-quit', (event) => {
 app.on('will-quit', (e) => {
   globalShortcut.unregisterAll()
   stopFn?.()
-  tap?.stop()
+  listenTapLifecycle?.stop()
   getCloudHealth().stop() // S32-2: プローブタイマーを畳む
   // S33-2: 登録簿系(FM/翻訳/TTSレーン・whisperサーバ)を単一マネージャで畳む
   // (旧: stopWhisperServer() と disposeAppleFmClients() の個別呼び出し)

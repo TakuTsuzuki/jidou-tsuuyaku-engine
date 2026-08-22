@@ -46,8 +46,7 @@ const api = {
   // main所有のネイティブセッションへ移設。マイクPCMはIPC境界を渡らない)
   // S33-4b: sendDebugTxAudio/speakPlaybackDone/reportAudioFlowも撤去(再生とsink選択が
   // main所有のネイティブ再生になり、音声PCM・再生完了・流量カウンタはIPC境界を渡らない)
-  listenStart: (command: { expectedSnapshotRevision: number }) =>
-    ipcRenderer.invoke(IPC.R2M.LISTEN_START, command),
+  listenStart: () => ipcRenderer.invoke(IPC.R2M.LISTEN_START),
   listenStop: () => ipcRenderer.invoke(IPC.R2M.LISTEN_STOP),
   setListenLangs: (opts: ListenOptions) => ipcRenderer.invoke(IPC.R2M.LISTEN_SET_LANGS, opts),
   threadReset: (): Promise<void> => ipcRenderer.invoke(IPC.R2M.THREAD_RESET),

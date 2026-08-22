@@ -469,8 +469,7 @@ export function App(): React.JSX.Element {
         return
       }
       setViewing(null) // §2.3: 会議が始まるのに過去ログを見ていて気づかない事故を防ぐ
-      if (!language) throw new Error('language_controller_unavailable')
-      await window.cockpit?.listenStart({ expectedSnapshotRevision: language.snapshot.snapshotRevision })
+      await window.cockpit?.listenStart()
     } catch {
       // IPC rejectをconsoleだけへ落とすと「ボタンが押せない」ように見える。
       // 内部reasonは露出せず、設定確認と再試行へ誘導する固定文をヘッダーへ出す。
@@ -479,7 +478,7 @@ export function App(): React.JSX.Element {
         message: '開始できませんでした。クラウド接続、APIキー、言語設定を確認して、もう一度お試しください。'
       } : previous)
     }
-  }, [status?.listening, language, refreshHistory])
+  }, [status?.listening, refreshHistory])
 
   const exportMinutes = useCallback(async () => {
     setExporting(true)

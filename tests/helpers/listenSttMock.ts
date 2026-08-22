@@ -16,6 +16,8 @@ export interface MockListenSession {
 }
 
 export const listenSessions: MockListenSession[] = []
+export let listenStartAttempts = 0
+export let remoteListenStartAttempts = 0
 
 let startError: Error | null = null
 let providerName = 'mock-stt'
@@ -36,6 +38,8 @@ export function createListenStt(_opts?: { diarize?: boolean }): {
   return {
     name: providerName,
     async start(opts: SttSessionOptions): Promise<MockListenSession> {
+      listenStartAttempts++
+      if ((opts.channel ?? 'remote') === 'remote') remoteListenStartAttempts++
       if (startError) throw startError
       const session: MockListenSession = {
         opts,
@@ -52,6 +56,8 @@ export function createListenStt(_opts?: { diarize?: boolean }): {
 
 export function resetListenSttMock(): void {
   listenSessions.length = 0
+  listenStartAttempts = 0
+  remoteListenStartAttempts = 0
   startError = null
   providerName = 'mock-stt'
 }
