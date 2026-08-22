@@ -4,11 +4,8 @@ import type {
   LanguageCatalog,
   LanguageCommand,
   LanguageControllerSnapshot,
-  LanguageProfileDraft,
   LanguageProfileV1
 } from '@shared/languageProfile'
-import { LanguageHydrationRoute, type LanguageHydrationViewState } from '../components/language/LanguageHydrationRoute'
-import { LanguageSetupRoute } from '../components/language/LanguageSetupRoute'
 import { LanguageSetupDraftCoordinator } from './LanguageSetupDraftCoordinator'
 
 interface LanguageContextValue {
@@ -32,7 +29,6 @@ export function useOptionalLanguage(): LanguageContextValue | null {
 export function LanguageProvider({ children }: { children: React.ReactNode }): React.JSX.Element {
   const [catalog, setCatalog] = useState<LanguageCatalog | null>(null)
   const [snapshot, setSnapshot] = useState<LanguageControllerSnapshot | null>(null)
-  const [setupSaveError, setSetupSaveError] = useState<string | null>(null)
   const coordinatorRef = useRef<LanguageSetupDraftCoordinator | null>(null)
 
   useEffect(() => {
@@ -80,66 +76,17 @@ export function LanguageProvider({ children }: { children: React.ReactNode }): R
         save: (command) => window.cockpit!.languageSetupLifecycle(command),
         flush: (command) => window.cockpit!.languageSetupLifecycle(command)
       },
-      () => setSetupSaveError('言語設定を保存できませんでした。入力内容は保持されています。もう一度お試しください。'),
+      () => undefined,
       setupProgressRevision
     )
   }, [setupProgressRevision])
   coordinatorRef.current = coordinator
 
-  if (!catalog || !snapshot || snapshot.hydration === 'loading') {
-    return <LanguageHydrationRoute state={{ kind: 'loading' }} onRetry={() => {}} onUpdate={() => window.cockpit?.languageUpdateCheck() ?? Promise.resolve({ kind: 'unavailable', reason: 'updater_not_configured' })} onReset={() => {}} onExit={() => window.close()} />
-  }
-  if (snapshot.hydration === 'error') {
-    const issue = snapshot.issue as { kind?: string; rawSha256?: string } | undefined
-    const knownKinds: LanguageHydrationViewState['kind'][] = [
-      'read_error',
-      'future_version',
-      'catalog_update_required',
-      'catalog_integrity_error',
-      'catalog_policy_blocked',
-      'setup_progress_corrupt',
-      'setup_progress_future_version'
-    ]
-    const kind = knownKinds.includes(issue?.kind as LanguageHydrationViewState['kind'])
-      ? (issue?.kind as LanguageHydrationViewState['kind'])
-      : 'read_error'
-    return (
-      <LanguageHydrationRoute
-        state={{ kind } as LanguageHydrationViewState}
-        onRetry={() => {
-          void window.cockpit?.languageSetupLifecycle({
-            kind: 'retry_language_hydrate',
-            failedHydrateGeneration: snapshot.hydrateGeneration
-          })
-        }}
-        onUpdate={() => window.cockpit?.languageUpdateCheck() ?? Promise.resolve({ kind: 'unavailable', reason: 'updater_not_configured' })}
-        onReset={() => {
-          if (issue?.rawSha256) void window.cockpit?.languageSetupReset(issue.rawSha256)
-        }}
-        onExit={() => window.close()}
-      />
-    )
-  }
-  if (snapshot.hydration === 'needs_setup' && snapshot.draft) {
-    return (
-      <LanguageSetupRoute
-        catalog={catalog}
-        initialDraft={snapshot.draft}
-        externalError={setupSaveError}
-        onProgress={(draft: LanguageProfileDraft, currentStep) => {
-          setSetupSaveError(null)
-          coordinatorRef.current?.queue(draft, currentStep)
-        }}
-        onComplete={async (profile) => {
-          const result = await window.cockpit?.languageCommand({ kind: 'complete_setup', expectedSnapshotRevision: snapshot.snapshotRevision, profile })
-          const next = result as LanguageControllerSnapshot | undefined
-          if (next?.hydration) setSnapshot(next)
-        }}
-      />
-    )
-  }
+  // Phase 4 / CORE-2: legacy language hydration is advisory. It must never
+  // replace or hide the cockpit and therefore can never block recording Start.
+  if (!catalog || !snapshot) return <>{children}</>
   if (snapshot.hydration !== 'ready' || !snapshot.profile) {
-    return <LanguageHydrationRoute state={{ kind: 'read_error' }} onRetry={() => {}} onUpdate={() => window.cockpit?.languageUpdateCheck() ?? Promise.resolve({ kind: 'unavailable', reason: 'updater_not_configured' })} onReset={() => {}} onExit={() => window.close()} />
+    return <>{children}</>
   }
   const ready = snapshot as LanguageControllerSnapshot & { hydration: 'ready'; profile: LanguageProfileV1 }
   return (
