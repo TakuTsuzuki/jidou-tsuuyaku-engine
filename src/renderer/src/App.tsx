@@ -10,7 +10,11 @@ import type {
   TranscriptSegment,
   TranslationUpdate
 } from '@shared/types'
-import { applyTranslationUpdate, upsertTranscriptSegment } from '@shared/transcriptTimeline'
+import {
+  applyTranslationUpdate,
+  transcriptAfterListeningChange,
+  upsertTranscriptSegment
+} from '@shared/transcriptTimeline'
 import { IPC } from '@shared/ipc'
 import { displaySpeakerLabel } from '@shared/speakerLabel'
 import type { HistoryEntry, HistoryFolder, HistorySessionData } from '@shared/history'
@@ -116,6 +120,7 @@ export function App(): React.JSX.Element {
   const [compactViewport, setCompactViewport] = useState(false)
   const [compactPanel, setCompactPanel] = useState<CompactPanel>(null)
   const prevSpeakPhase = useRef<SpeakState['phase']>('idle')
+  const prevListening = useRef(false)
   // S18-1: ネイティブ再生のプレイヤー世代(playback-stalled自動復旧で進む)。
   // 世代が変わったら再生位置0リセットなので、live中は旧基準のマーカーを破棄する
   const playbackGeneration = useRef(-1)
@@ -178,7 +183,15 @@ export function App(): React.JSX.Element {
         setSegments((prev) => applyTranslationUpdate(prev, t))
       }),
       window.cockpit?.on(IPC.M2R.LIVE_MINUTES, (l) => setLiveMinutes(l as LiveMinutes)),
-      window.cockpit?.on(IPC.M2R.STATUS, (s) => setStatus(s as AppStatus)),
+      window.cockpit?.on(IPC.M2R.STATUS, (s) => {
+        const st = s as AppStatus
+        // S43-5: 録音の開始遷移=新しい会議。前セッションのログを持ち越さない
+        setSegments((prev) =>
+          transcriptAfterListeningChange(prev, prevListening.current, !!st.listening)
+        )
+        prevListening.current = !!st.listening
+        setStatus(st)
+      }),
       window.cockpit?.on(IPC.M2R.SPEAK_STATE, (s) => {
         const st = s as SpeakState
         setSpeakState(st)

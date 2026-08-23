@@ -19,6 +19,20 @@ export function upsertTranscriptSegment(
   return next.sort(compareTranscriptSegments)
 }
 
+/**
+ * S43-5: 録音の開始遷移(listening false→true)=新しい会議。前セッションの発言ログを
+ * 持ち越さない。startMsはセッション相対(S19-3)なので、持ち越すとstartMsソート(S1-13)が
+ * 旧セッションの行を新セッションの行間へ差し込む(実地: セッション跨ぎ割り込み表示)。
+ * 停止中はログを保持する(停止後の読み返しは既存UX)。
+ */
+export function transcriptAfterListeningChange(
+  segments: TranscriptSegment[],
+  prevListening: boolean,
+  nextListening: boolean
+): TranscriptSegment[] {
+  return !prevListening && nextListening ? [] : segments
+}
+
 export function compareTranscriptSegments(a: TranscriptSegment, b: TranscriptSegment): number {
   if (a.startMs !== b.startMs) return a.startMs - b.startMs
   const aEnd = a.endMs ?? a.startMs
