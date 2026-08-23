@@ -1,0 +1,3 @@
+[mic] access status: granted
+Debugger ending on ws://127.0.0.1:58047/60fe5707-070b-4674-9133-853a5bc27a45
+For help, see: https://nodejs.org/en/docs/inspector

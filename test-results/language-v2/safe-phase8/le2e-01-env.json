@@ -1,0 +1,36 @@
+{
+  "language": {
+    "hydration": "ready",
+    "preferences": {
+      "schemaVersion": 2,
+      "revision": 1,
+      "selfLanguage": "ja",
+      "otherLanguage": "en",
+      "selfLanguageSource": "system",
+      "v1MtimeAtMigration": null
+    },
+    "selectableLanguages": [
+      "en",
+      "ja",
+      "zh-Hans",
+      "ko",
+      "es",
+      "fr",
+      "de",
+      "pt-BR",
+      "hi",
+      "id",
+      "vi",
+      "ar"
+    ],
+    "pending": false,
+    "issue": "none"
+  },
+  "controls": 2,
+  "osLanguages": [
+    "ja-JP"
+  ],
+  "fixtureEnvCount": 0,
+  "networkCalls": [],
+  "userData": "/var/folders/8l/31f8kc397n56z4g0sjl9y9k40000gn/T/jido-le2e-01-Wgt6BK"
+}

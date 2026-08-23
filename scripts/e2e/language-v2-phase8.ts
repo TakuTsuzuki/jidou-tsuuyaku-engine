@@ -39,6 +39,29 @@ const REAL_ONLY = new Set<LanguageV2E2eId>([
   'LE2E-04', 'LE2E-06', 'LE2E-07', 'LE2E-07b', 'LE2E-13', 'LE2E-14'
 ])
 
+export const REQUIRED_ASSERTIONS: Readonly<Record<LanguageV2E2eId, readonly string[]>> = {
+  'LE2E-01': ['selfLanguageJa', 'otherLanguageEn', 'wizardAbsent', 'searchAbsent', 'startEnabled'],
+  'LE2E-02': ['selfLanguageEn', 'otherLanguageNull', 'unsupportedNoticeVisible', 'startEnabled'],
+  'LE2E-03': ['selfLanguageFr', 'osDidNotOverride', 'revisionUnchanged'],
+  'LE2E-04': ['tapReady', 'journalIncreased', 'sttRowVisible', 'translationCallsZero'],
+  'LE2E-05': ['readErrorVisible', 'rawPreserved', 'autoHintStartSucceeded'],
+  'LE2E-06': ['startSucceeded', 'sttSucceeded', 'consecutiveErrorPublished', 'defaultDeviceUnchanged'],
+  'LE2E-07': ['saveAck', 'cloudVisible', 'startEnabled', 'realtimeStt'],
+  'LE2E-07b': ['restartSucceeded', 'cloudVisible', 'relayStarted'],
+  'LE2E-08': ['captureContinued', 'sttContinued', 'cloudTranslationStopped', 'billingVisible', 'recoveryAndExhaustedDistinct'],
+  'LE2E-09': ['oldPhrasePreserved', 'nextBoundaryUsesNewPair', 'pcmGapZero', 'oldCallbackZero'],
+  'LE2E-10': ['v2Migrated', 'v1BytesUnchanged', 'pairPreserved', 'sourceUser', 'restartPreserved'],
+  'LE2E-11': ['osFallback', 'sourceSystem', 'reviewNoticeVisible', 'startEnabled', 'oldRawUnchanged'],
+  'LE2E-12': ['bothEditions', 'allRequiredSizes', 'essentialControlsVisible', 'keyboardReachable', 'noHorizontalOverflow'],
+  'LE2E-13': ['fixtureZero', 'firstWindowOne', 'restartWindowOne', 'startRealStt'],
+  'LE2E-14': ['fixtureZero', 'firstWindowOne', 'restartWindowOne', 'startRealStt', 'billingSurfaceVisible'],
+  'LE2E-15': ['removedChannelsAbsent'],
+  'LE2E-16': ['selectRollback', 'oneAlert', 'runtimePairUnchanged', 'recordingContinued'],
+  'LE2E-17': ['v1RoundTripNoRemigration', 'noticeOnce'],
+  'LE2E-18': ['savedValueUnchanged', 'revisionUnchanged'],
+  'LE2E-19': ['downloadStarted', 'startDuringDownload', 'recordingDuringDownload', 'autoJoinedStt', 'transcriptRowVisible']
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
@@ -89,9 +112,12 @@ export function validateLanguageV2Phase8Evidence(raw: unknown): readonly string[
         errors.push(`${id}: fixtureEnvCount must be a non-negative integer`)
       }
       if (!Array.isArray(environment.networkCalls)) errors.push(`${id}: networkCalls must be an array`)
-      if (value.status === 'pass' && REAL_ONLY.has(id as LanguageV2E2eId)) {
-        if (environment.provider !== 'real') errors.push(`${id}: real provider evidence is required`)
+      if (value.status === 'pass') {
+        if (environment.provider === 'mock') errors.push(`${id}: mock-backed pass is forbidden`)
         if (environment.fixtureEnvCount !== 0) errors.push(`${id}: fixture-backed pass is forbidden`)
+        if (REAL_ONLY.has(id as LanguageV2E2eId) && environment.provider !== 'real') {
+          errors.push(`${id}: real provider evidence is required`)
+        }
       }
     }
     if (!isRecord(value.assertions) || Object.keys(value.assertions).length === 0) {
@@ -99,6 +125,9 @@ export function validateLanguageV2Phase8Evidence(raw: unknown): readonly string[
     } else if (value.status === 'pass') {
       for (const [name, passed] of Object.entries(value.assertions)) {
         if (passed !== true) errors.push(`${id}: passing row has false assertion ${name}`)
+      }
+      for (const name of REQUIRED_ASSERTIONS[id as LanguageV2E2eId] ?? []) {
+        if (value.assertions[name] !== true) errors.push(`${id}: missing assertion ${name}`)
       }
     }
     if (!Array.isArray(value.artifacts) || value.artifacts.length === 0) {

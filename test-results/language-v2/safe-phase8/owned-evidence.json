@@ -1,0 +1,252 @@
+{
+  "schemaVersion": 1,
+  "rows": [
+    {
+      "id": "LE2E-01",
+      "status": "pass",
+      "commit": "4edf64fb48b669931be171aeb91038152891404b",
+      "capturedAt": "2026-08-23T08:28:05.688Z",
+      "environment": {
+        "edition": "personal",
+        "packaged": false,
+        "userData": "/var/folders/8l/31f8kc397n56z4g0sjl9y9k40000gn/T/jido-le2e-01-Wgt6BK",
+        "provider": "real",
+        "fixtureEnvCount": 0,
+        "networkCalls": [],
+        "osLanguages": [
+          "ja-JP"
+        ]
+      },
+      "assertions": {
+        "selfLanguageJa": true,
+        "otherLanguageEn": true,
+        "wizardAbsent": true,
+        "searchAbsent": true,
+        "startEnabled": true
+      },
+      "artifacts": [
+        "/Users/taku/自動通訳くん/engine/test-results/language-v2/safe-phase8/le2e-01-env.json",
+        "/Users/taku/自動通訳くん/engine/test-results/language-v2/safe-phase8/le2e-01.png"
+      ]
+    },
+    {
+      "id": "LE2E-02",
+      "status": "pass",
+      "commit": "4edf64fb48b669931be171aeb91038152891404b",
+      "capturedAt": "2026-08-23T08:28:06.756Z",
+      "environment": {
+        "edition": "personal",
+        "packaged": false,
+        "userData": "/var/folders/8l/31f8kc397n56z4g0sjl9y9k40000gn/T/jido-le2e-02-t1Z4pm",
+        "provider": "real",
+        "fixtureEnvCount": 0,
+        "networkCalls": [],
+        "osLanguages": [
+          "th-TH"
+        ]
+      },
+      "assertions": {
+        "selfLanguageEn": true,
+        "otherLanguageNull": true,
+        "unsupportedNoticeVisible": true,
+        "startEnabled": true
+      },
+      "artifacts": [
+        "/Users/taku/自動通訳くん/engine/test-results/language-v2/safe-phase8/le2e-02-env.json",
+        "/Users/taku/自動通訳くん/engine/test-results/language-v2/safe-phase8/le2e-02.png"
+      ]
+    },
+    {
+      "id": "LE2E-03",
+      "status": "pass",
+      "commit": "4edf64fb48b669931be171aeb91038152891404b",
+      "capturedAt": "2026-08-23T08:28:08.748Z",
+      "environment": {
+        "edition": "personal",
+        "packaged": false,
+        "userData": "/var/folders/8l/31f8kc397n56z4g0sjl9y9k40000gn/T/jido-le2e-03-c2meRY",
+        "provider": "real",
+        "fixtureEnvCount": 0,
+        "networkCalls": [],
+        "osLanguages": [
+          "ja-JP"
+        ]
+      },
+      "assertions": {
+        "selfLanguageFr": true,
+        "osDidNotOverride": true,
+        "revisionUnchanged": true
+      },
+      "artifacts": [
+        "/Users/taku/自動通訳くん/engine/test-results/language-v2/safe-phase8/le2e-03-env.json",
+        "/Users/taku/自動通訳くん/engine/test-results/language-v2/safe-phase8/le2e-03.png"
+      ]
+    },
+    {
+      "id": "LE2E-10",
+      "status": "pass",
+      "commit": "4edf64fb48b669931be171aeb91038152891404b",
+      "capturedAt": "2026-08-23T08:28:10.561Z",
+      "environment": {
+        "edition": "personal",
+        "packaged": false,
+        "userData": "/var/folders/8l/31f8kc397n56z4g0sjl9y9k40000gn/T/jido-le2e-10-k59XRU",
+        "provider": "real",
+        "fixtureEnvCount": 0,
+        "networkCalls": [],
+        "osLanguages": [
+          "ja-JP"
+        ]
+      },
+      "assertions": {
+        "v2Migrated": true,
+        "v1BytesUnchanged": true,
+        "pairPreserved": true,
+        "sourceUser": true,
+        "restartPreserved": true
+      },
+      "artifacts": [
+        "/Users/taku/自動通訳くん/engine/test-results/language-v2/safe-phase8/le2e-10-env.json",
+        "/Users/taku/自動通訳くん/engine/test-results/language-v2/safe-phase8/le2e-10.png"
+      ]
+    },
+    {
+      "id": "LE2E-11",
+      "status": "pass",
+      "commit": "4edf64fb48b669931be171aeb91038152891404b",
+      "capturedAt": "2026-08-23T08:28:12.470Z",
+      "environment": {
+        "edition": "personal",
+        "packaged": false,
+        "userData": "/var/folders/8l/31f8kc397n56z4g0sjl9y9k40000gn/T/jido-le2e-11-BQS5kZ",
+        "provider": "real",
+        "fixtureEnvCount": 0,
+        "networkCalls": [],
+        "osLanguages": [
+          "ko-KR"
+        ]
+      },
+      "assertions": {
+        "osFallback": true,
+        "sourceSystem": true,
+        "reviewNoticeVisible": true,
+        "startEnabled": true,
+        "oldRawUnchanged": true
+      },
+      "artifacts": [
+        "/Users/taku/自動通訳くん/engine/test-results/language-v2/safe-phase8/le2e-11-env.json",
+        "/Users/taku/自動通訳くん/engine/test-results/language-v2/safe-phase8/le2e-11.png"
+      ]
+    },
+    {
+      "id": "LE2E-12",
+      "status": "pass",
+      "commit": "4edf64fb48b669931be171aeb91038152891404b",
+      "capturedAt": "2026-08-23T08:28:16.062Z",
+      "environment": {
+        "edition": "both",
+        "packaged": false,
+        "userData": "/var/folders/8l/31f8kc397n56z4g0sjl9y9k40000gn/T/jido-le2e12-personal-HsktLU,/var/folders/8l/31f8kc397n56z4g0sjl9y9k40000gn/T/jido-le2e12-commercial-KJcrK9",
+        "provider": "real",
+        "fixtureEnvCount": 0,
+        "networkCalls": [],
+        "osLanguages": [
+          "ja-JP"
+        ]
+      },
+      "assertions": {
+        "bothEditions": true,
+        "allRequiredSizes": true,
+        "essentialControlsVisible": true,
+        "keyboardReachable": true,
+        "noHorizontalOverflow": true
+      },
+      "artifacts": [
+        "/Users/taku/自動通訳くん/engine/test-results/language-v2/safe-phase8/le2e-12-env.json",
+        "/Users/taku/自動通訳くん/engine/test-results/language-v2/safe-phase8/le2e-12-personal-320.png",
+        "/Users/taku/自動通訳くん/engine/test-results/language-v2/safe-phase8/le2e-12-personal-320-settings.png",
+        "/Users/taku/自動通訳くん/engine/test-results/language-v2/safe-phase8/le2e-12-personal-934.png",
+        "/Users/taku/自動通訳くん/engine/test-results/language-v2/safe-phase8/le2e-12-personal-934-settings.png",
+        "/Users/taku/自動通訳くん/engine/test-results/language-v2/safe-phase8/le2e-12-personal-desktop-200.png",
+        "/Users/taku/自動通訳くん/engine/test-results/language-v2/safe-phase8/le2e-12-personal-desktop-200-settings.png",
+        "/Users/taku/自動通訳くん/engine/test-results/language-v2/safe-phase8/le2e-12-commercial-320.png",
+        "/Users/taku/自動通訳くん/engine/test-results/language-v2/safe-phase8/le2e-12-commercial-320-settings.png",
+        "/Users/taku/自動通訳くん/engine/test-results/language-v2/safe-phase8/le2e-12-commercial-934.png",
+        "/Users/taku/自動通訳くん/engine/test-results/language-v2/safe-phase8/le2e-12-commercial-934-settings.png",
+        "/Users/taku/自動通訳くん/engine/test-results/language-v2/safe-phase8/le2e-12-commercial-desktop-200.png",
+        "/Users/taku/自動通訳くん/engine/test-results/language-v2/safe-phase8/le2e-12-commercial-desktop-200-settings.png"
+      ]
+    },
+    {
+      "id": "LE2E-15",
+      "status": "pass",
+      "commit": "4edf64fb48b669931be171aeb91038152891404b",
+      "capturedAt": "2026-08-23T08:28:16.062Z",
+      "environment": {
+        "edition": "personal",
+        "packaged": false,
+        "userData": "/Users/taku/自動通訳くん/engine",
+        "provider": "not_applicable",
+        "fixtureEnvCount": 0,
+        "networkCalls": []
+      },
+      "assertions": {
+        "removedChannelsAbsent": true
+      },
+      "artifacts": [
+        "/Users/taku/自動通訳くん/engine/test-results/language-v2/safe-phase8/le2e-15-env.json"
+      ]
+    },
+    {
+      "id": "LE2E-18",
+      "status": "pass",
+      "commit": "4edf64fb48b669931be171aeb91038152891404b",
+      "capturedAt": "2026-08-23T08:28:17.762Z",
+      "environment": {
+        "edition": "personal",
+        "packaged": false,
+        "userData": "/var/folders/8l/31f8kc397n56z4g0sjl9y9k40000gn/T/jido-le2e-18-pUdtDg",
+        "provider": "real",
+        "fixtureEnvCount": 0,
+        "networkCalls": [],
+        "osLanguages": [
+          "ko-KR"
+        ]
+      },
+      "assertions": {
+        "savedValueUnchanged": true,
+        "revisionUnchanged": true
+      },
+      "artifacts": [
+        "/Users/taku/自動通訳くん/engine/test-results/language-v2/safe-phase8/le2e-18-env.json",
+        "/Users/taku/自動通訳くん/engine/test-results/language-v2/safe-phase8/le2e-18.png"
+      ]
+    },
+    {
+      "id": "LE2E-19",
+      "status": "pass",
+      "commit": "4edf64fb48b669931be171aeb91038152891404b",
+      "capturedAt": "2026-08-23T08:28:17.763Z",
+      "environment": {
+        "edition": "personal",
+        "packaged": false,
+        "userData": "/var/folders/8l/31f8kc397n56z4g0sjl9y9k40000gn/T/jido-language-v2-whisper-fresh-CFG9sm",
+        "provider": "real",
+        "fixtureEnvCount": 0,
+        "networkCalls": []
+      },
+      "assertions": {
+        "downloadStarted": true,
+        "startDuringDownload": true,
+        "recordingDuringDownload": true,
+        "autoJoinedStt": true,
+        "transcriptRowVisible": true
+      },
+      "artifacts": [
+        "/Users/taku/自動通訳くん/engine/test-results/language-v2/phase4-whisper-auto-download.json",
+        "/Users/taku/自動通訳くん/engine/test-results/language-v2/phase4-whisper-downloading.png",
+        "/Users/taku/自動通訳くん/engine/test-results/language-v2/phase4-whisper-ready-transcript.png"
+      ]
+    }
+  ]
+}

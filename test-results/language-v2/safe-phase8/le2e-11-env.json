@@ -1,0 +1,72 @@
+{
+  "firstSnapshot": {
+    "hydration": "ready",
+    "preferences": {
+      "schemaVersion": 2,
+      "revision": 1,
+      "selfLanguage": "ko",
+      "otherLanguage": "en",
+      "selfLanguageSource": "system",
+      "v1MtimeAtMigration": 1787473690561.6335
+    },
+    "selectableLanguages": [
+      "en",
+      "ja",
+      "zh-Hans",
+      "ko",
+      "es",
+      "fr",
+      "de",
+      "pt-BR",
+      "hi",
+      "id",
+      "vi",
+      "ar"
+    ],
+    "pending": false,
+    "issue": "migration_review_required"
+  },
+  "secondSnapshot": {
+    "hydration": "ready",
+    "preferences": {
+      "schemaVersion": 2,
+      "revision": 1,
+      "selfLanguage": "ko",
+      "otherLanguage": "en",
+      "selfLanguageSource": "system",
+      "v1MtimeAtMigration": 1787473690561.6335
+    },
+    "selectableLanguages": [
+      "en",
+      "ja",
+      "zh-Hans",
+      "ko",
+      "es",
+      "fr",
+      "de",
+      "pt-BR",
+      "hi",
+      "id",
+      "vi",
+      "ar"
+    ],
+    "pending": false,
+    "issue": "none"
+  },
+  "persisted": {
+    "otherLanguage": "en",
+    "revision": 1,
+    "schemaVersion": 2,
+    "selfLanguage": "ko",
+    "selfLanguageSource": "system",
+    "v1MtimeAtMigration": 1787473690561.6335
+  },
+  "v1RawHex": "7b226c616e677561676550726f66696c65223a7b227072696d6172794c616e6775616765223a227275222c2264656661756c744d656574696e674c616e6775616765223a226672227d2c226f7061717565223a226b656570227d0a",
+  "oldRawUnchanged": true,
+  "osLanguages": [
+    "ko-KR"
+  ],
+  "fixtureEnvCount": 0,
+  "networkCalls": [],
+  "userData": "/var/folders/8l/31f8kc397n56z4g0sjl9y9k40000gn/T/jido-le2e-11-BQS5kZ"
+}

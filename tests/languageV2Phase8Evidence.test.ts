@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import {
   LANGUAGE_V2_E2E_IDS,
+  REQUIRED_ASSERTIONS,
   validateLanguageV2Phase8Evidence,
   type LanguageV2EvidenceRow
 } from '../scripts/e2e/language-v2-phase8'
@@ -21,7 +22,7 @@ function row(id: LanguageV2EvidenceRow['id']): LanguageV2EvidenceRow {
       fixtureEnvCount: 0,
       networkCalls: []
     },
-    assertions: { accepted: true },
+    assertions: Object.fromEntries(REQUIRED_ASSERTIONS[id].map((name) => [name, true])),
     artifacts: ['/tmp/evidence.json']
   }
 }
@@ -78,6 +79,34 @@ describe('Language Settings V2 Phase 8 evidence gate (LE2E-01..19)', () => {
     }
   )
 
+  it.each(['LE2E-01', 'LE2E-02', 'LE2E-03', 'LE2E-05', 'LE2E-08', 'LE2E-09',
+    'LE2E-10', 'LE2E-11', 'LE2E-12', 'LE2E-15', 'LE2E-16', 'LE2E-17',
+    'LE2E-18', 'LE2E-19'] as const)(
+    '%s cannot pass production-like acceptance with a mock provider or fixture environment',
+    (id) => {
+      const rows = LANGUAGE_V2_E2E_IDS.map(row).map((candidate) => candidate.id === id
+        ? {
+            ...candidate,
+            environment: { ...candidate.environment, provider: 'mock' as const, fixtureEnvCount: 1 }
+          }
+        : candidate)
+      const errors = validateLanguageV2Phase8Evidence({ schemaVersion: 1, rows })
+      expect(errors).toContain(`${id}: mock-backed pass is forbidden`)
+      expect(errors).toContain(`${id}: fixture-backed pass is forbidden`)
+    }
+  )
+
+  it('requires the plan-defined exact assertions instead of accepting a generic boolean', () => {
+    const rows = LANGUAGE_V2_E2E_IDS.map(row).map((candidate) => ({
+      ...candidate,
+      assertions: { accepted: true }
+    }))
+    const errors = validateLanguageV2Phase8Evidence({ schemaVersion: 1, rows })
+    expect(errors).toContain('LE2E-01: missing assertion selfLanguageJa')
+    expect(errors).toContain('LE2E-09: missing assertion pcmGapZero')
+    expect(errors).toContain('LE2E-19: missing assertion autoJoinedStt')
+  })
+
   it('does not let blocked_external masquerade as complete evidence', () => {
     const rows = LANGUAGE_V2_E2E_IDS.map(row).map((candidate) => candidate.id === 'LE2E-14'
       ? { ...candidate, status: 'blocked_external' as const, blocker: 'signed Commercial identity unavailable' }
@@ -98,5 +127,24 @@ describe('Language Settings V2 Phase 8 evidence gate (LE2E-01..19)', () => {
     expect(errors).toContain('LE2E-01: userData is required')
     expect(errors).toContain('LE2E-01: passing row has false assertion startEnabled')
     expect(errors).toContain('LE2E-01: at least one artifact is required')
+  })
+
+  it('keeps the committed ledger schema-valid, artifact-backed, and honestly incomplete', () => {
+    const ledger = JSON.parse(readFileSync(resolve(
+      import.meta.dirname,
+      '../test-results/language-v2/phase8-evidence.json'
+    ), 'utf8')) as { rows: LanguageV2EvidenceRow[] }
+    expect(validateLanguageV2Phase8Evidence({ schemaVersion: 1, rows: ledger.rows })).toEqual([])
+    expect(ledger.rows.filter((candidate) => candidate.status === 'pass').map((candidate) => candidate.id))
+      .toEqual([
+        'LE2E-01', 'LE2E-02', 'LE2E-03', 'LE2E-04', 'LE2E-05',
+        'LE2E-10', 'LE2E-11', 'LE2E-12', 'LE2E-13', 'LE2E-14',
+        'LE2E-15', 'LE2E-16', 'LE2E-17', 'LE2E-18', 'LE2E-19'
+      ])
+    expect(ledger.rows.filter((candidate) => candidate.status !== 'pass').map((candidate) => candidate.id))
+      .toEqual(['LE2E-06', 'LE2E-07', 'LE2E-07b', 'LE2E-08', 'LE2E-09'])
+    for (const candidate of ledger.rows) {
+      expect(candidate.artifacts.every((path) => existsSync(path)), candidate.id).toBe(true)
+    }
   })
 })

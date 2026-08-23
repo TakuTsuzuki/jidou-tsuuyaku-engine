@@ -1,0 +1,59 @@
+{
+  "capturedAt": "2026-08-23T08:39:54.062Z",
+  "rows": [
+    {
+      "id": "LE2E-06",
+      "status": "blocked_external",
+      "blocker": "Exact acceptance requires a real NinjaMic-unavailable device state; the retained healthy self-test is not equivalent.",
+      "assertions": {
+        "startSucceeded": false,
+        "sttSucceeded": false,
+        "consecutiveErrorPublished": false,
+        "defaultDeviceUnchanged": false
+      }
+    },
+    {
+      "id": "LE2E-07",
+      "status": "blocked_external",
+      "blocker": "A valid Personal cloud credential and realtime provider event were unavailable to this evidence packet.",
+      "assertions": {
+        "saveAck": false,
+        "cloudVisible": false,
+        "startEnabled": false,
+        "realtimeStt": false
+      }
+    },
+    {
+      "id": "LE2E-07b",
+      "status": "blocked_external",
+      "blocker": "Commercial relay contract configuration and a restart-backed provider session were unavailable.",
+      "assertions": {
+        "restartSucceeded": false,
+        "cloudVisible": false,
+        "relayStarted": false
+      }
+    },
+    {
+      "id": "LE2E-08",
+      "status": "blocked_external",
+      "blocker": "A real Commercial quota-zero account state was unavailable; fixture quota evidence cannot pass production-like acceptance.",
+      "assertions": {
+        "captureContinued": false,
+        "sttContinued": false,
+        "cloudTranslationStopped": false,
+        "billingVisible": false,
+        "recoveryAndExhaustedDistinct": false
+      }
+    },
+    {
+      "id": "LE2E-09",
+      "status": "fail",
+      "assertions": {
+        "oldPhrasePreserved": false,
+        "nextBoundaryUsesNewPair": false,
+        "pcmGapZero": false,
+        "oldCallbackZero": false
+      }
+    }
+  ]
+}

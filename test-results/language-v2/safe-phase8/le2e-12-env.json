@@ -1,0 +1,124 @@
+{
+  "results": [
+    {
+      "edition": "personal",
+      "size": {
+        "name": "320",
+        "width": 320,
+        "height": 760,
+        "zoom": 1
+      },
+      "settingsControlsVisible": true,
+      "essentialControlsVisible": true,
+      "keyboardReachable": true,
+      "noHorizontalOverflow": true,
+      "viewport": {
+        "width": 320,
+        "height": 760
+      },
+      "scrollWidth": 320,
+      "clientWidth": 320
+    },
+    {
+      "edition": "personal",
+      "size": {
+        "name": "934",
+        "width": 934,
+        "height": 592,
+        "zoom": 1
+      },
+      "settingsControlsVisible": true,
+      "essentialControlsVisible": true,
+      "keyboardReachable": true,
+      "noHorizontalOverflow": true,
+      "viewport": {
+        "width": 934,
+        "height": 592
+      },
+      "scrollWidth": 934,
+      "clientWidth": 934
+    },
+    {
+      "edition": "personal",
+      "size": {
+        "name": "desktop-200",
+        "width": 720,
+        "height": 450,
+        "zoom": 1
+      },
+      "settingsControlsVisible": true,
+      "essentialControlsVisible": true,
+      "keyboardReachable": true,
+      "noHorizontalOverflow": true,
+      "viewport": {
+        "width": 720,
+        "height": 450
+      },
+      "scrollWidth": 720,
+      "clientWidth": 720
+    },
+    {
+      "edition": "commercial",
+      "size": {
+        "name": "320",
+        "width": 320,
+        "height": 760,
+        "zoom": 1
+      },
+      "settingsControlsVisible": true,
+      "essentialControlsVisible": true,
+      "keyboardReachable": true,
+      "noHorizontalOverflow": true,
+      "viewport": {
+        "width": 320,
+        "height": 760
+      },
+      "scrollWidth": 320,
+      "clientWidth": 320
+    },
+    {
+      "edition": "commercial",
+      "size": {
+        "name": "934",
+        "width": 934,
+        "height": 592,
+        "zoom": 1
+      },
+      "settingsControlsVisible": true,
+      "essentialControlsVisible": true,
+      "keyboardReachable": true,
+      "noHorizontalOverflow": true,
+      "viewport": {
+        "width": 934,
+        "height": 592
+      },
+      "scrollWidth": 934,
+      "clientWidth": 934
+    },
+    {
+      "edition": "commercial",
+      "size": {
+        "name": "desktop-200",
+        "width": 720,
+        "height": 450,
+        "zoom": 1
+      },
+      "settingsControlsVisible": true,
+      "essentialControlsVisible": true,
+      "keyboardReachable": true,
+      "noHorizontalOverflow": true,
+      "viewport": {
+        "width": 720,
+        "height": 450
+      },
+      "scrollWidth": 720,
+      "clientWidth": 720
+    }
+  ],
+  "userDatas": [
+    "/var/folders/8l/31f8kc397n56z4g0sjl9y9k40000gn/T/jido-le2e12-personal-HsktLU",
+    "/var/folders/8l/31f8kc397n56z4g0sjl9y9k40000gn/T/jido-le2e12-commercial-KJcrK9"
+  ],
+  "fixtureEnvCount": 0,
+  "networkCalls": []
+}

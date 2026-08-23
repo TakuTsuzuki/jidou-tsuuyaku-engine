@@ -1,0 +1,17 @@
+{
+  "ok": true,
+  "id": "LE2E-13",
+  "packaged": true,
+  "fixtureEnvCount": 0,
+  "provider": "real-local-whisper",
+  "firstWindowCount": 1,
+  "restartWindowCount": 1,
+  "transcript": "visible-final-and-durable",
+  "remoteWavBytes": 140844,
+  "micWavBytes": 134444,
+  "restartSucceeded": true,
+  "environmentEvidence": "/Users/taku/自動通訳くん/engine/test-results/language-v2/signed-personal/le2e-13-env.json",
+  "screenshot": "/Users/taku/自動通訳くん/engine/test-results/language-v2/signed-personal/le2e-13-transcript.png",
+  "netlog": "/Users/taku/自動通訳くん/engine/test-results/language-v2/signed-personal/le2e-13-netlog.json",
+  "appLog": "/Users/taku/自動通訳くん/engine/test-results/language-v2/signed-personal/le2e-13-app-log.txt"
+}
