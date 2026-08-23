@@ -28,6 +28,33 @@
   `06/07b/08`は`blocked_external`、`09`はexact telemetry不足でfail。正本は
   `test-results/language-v2/phase8-evidence.json`で、`blocked_external`をcompleteに数えない。
 
+## 0.9 品質修正トラック S42〜S44(2026-08-23、Claude実装。コミット済み)
+
+ユーザー報告「訳が出ない・生成中のまま・セッション割り込み・クラウドに切り替わらない」への
+根因調査と修正。**S42〜S44の全コミットはこの日のうちにfeature/language-v2へ入り、
+unit 1353/typecheck/docs green、E2E本線(V1/V2/V5/V8/V11、zh含む)全緑**。
+
+- **S42(Phase 0)**: ①訳文消失=`markTranslationState`のTRANSCRIPT全量再送がown-property
+  `translations:undefined`で到着済み訳を消す(AP-33)→TRANSLATION state-only化 ②settings.json
+  アトミック書込+破損時corrupt退避(キー恒久消去の遮断) ③設定保存の同値no-op解消+cloud保存で
+  活性再probe(純関数`processingModeSave`) ④使い捨てuserData起動のタイトル明示(AP-34。放置
+  検証インスタンス誤認の実地事故)
+- **S43(Phase 1)**: ①結合上限15s/300字(gap=0連鎖の永久成長を遮断) ②pendingモードを録音開始
+  境界でも適用 ③セッション境界の単一リセット表`resetConversationState`(start=resetThreadの
+  部分集合だった) ④meレーンの壁時計アンカー(3クロック混在の解消) ⑤rendererは録音開始遷移で
+  発言ログをクリア ⑥Apple MTキュー1-in-flight+タイムアウト処理開始起算
+- **S44**: 速報(暫定)訳レーン=partialを初回即訳+文キャッシュ+latest-winsで訳し、確定前に
+  暫定スタイル表示(S3-6 v2)。清書(既存レーン)が確定時に置換
+- **検証環境**: `data/bench/crosstalk/`(gitignore、内部専用・非配布)にYouTube由来20動画→
+  120クリップ→交互発話5系列のデータセットと自動ランナー(`run-crosstalk.ts`。実時間ペーシング
+  注入+DOM/stateタイムライン+スクショ+レイテンシ・被覆・健全性メトリクス)。
+  **実測(seq00/01)**: 訳初出=発話開始からp50 1.8〜2.2s / p95 2.8〜3.4s、原文字幕p50 0.5s、
+  ターン被覆100%、未訳0、生成中滞留<1s、16s超セグメント0。
+  注意: 注入E2Eは`JIDO_E2E_MIC=off`+debug listen-start必須(実マイク/タップ混入=クロック
+  二重計上。S9-7 v3)
+- **残タスク**: ⑦クラウド非活性理由のUI常時表示(AppStatus.cloudState化+dead layer接続)/
+  failed訳の可視化+再試行導線 / meレーン短発話のsubtitle初出外れ値(~3s)の調査
+
 ## 緊急引き継ぎ（2026-08-23、Claude並行改修開始時点）
 
 ユーザー指示によりCodex側の実装をここで停止し、Claudeへ引き継ぐ。以下は**完了宣言ではなく、
