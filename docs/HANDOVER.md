@@ -9,9 +9,9 @@
 | | |
 |---|---|
 | ブランチ | `feature/language-v2` |
-| テスト | Node `v20.19.3`でengine全体1295/1295、typecheck/docs green。fixture env 0の実tap+実mic Start、signed PersonalのWAV/segments/history/restartはgreen。証跡=[Language V2 runlog](../../docs/codex/RUNLOG-LANGUAGE-V2.md)（root docs=`24ab0a5`） |
-| 直近の完了 | Core-12公開=`779ef24`、Phase 8 cleanup=`d8dbe4f`、NinjaMic route journal復元=`f182f71`、LF-15/16=`44969fa`+`0824857`、LF-18=`e635875` |
-| **次の主題** | stale mock evidence harnessを実機の正と分離し、LE2E-07/07b/14、TCC、real-cloud network chaosを取得。これらがexact-20でgreenになる前にPhase 9 composition-root移動を始めない |
+| テスト | Node `v20.19.3`。fullはsandbox内でserverPoolのlocalhost 3件を除く1316/1316、同3件は通常macOS権限で3/3 green（合計1319）。typecheck/docs green。exact-20 ledgerは15/20 PASS。証跡=[Language V2 runlog](../../docs/codex/RUNLOG-LANGUAGE-V2.md)（root docs=`7c99e00`、engine evidence=`7b9201b`） |
+| 直近の完了 | Core-12=`779ef24`、Phase 8 cleanup=`d8dbe4f`、NinjaMic journal=`f182f71`、LF-15/16=`44969fa`+`0824857`、LF-18=`e635875`、LE2E-05/16=`4edf64f`、LE2E-17=`e7a2a38`、evidence ledger=`7b9201b` |
+| **次の主題** | LE2E-06/07/07b/08の実外部構成、LE2E-09のphrase-boundary/PCM/callback telemetry、TCC、real-cloud network chaos、Kimi external reviewを取得。これらがgreenになる前にPhase 9 composition-root移動を始めない |
 | 決済トラック | T97 edition分離、T98認証/同意/残量/pack UI、T99 relay/fail-openは実装済み。server v1 staging sliceも検証済み。v1は`G=0`で枯渇時即停止 |
 | ユーザー待ち | β文面専門家確認、署名証明書、招待者計画。原価・遅延の有効な再測定 |
 
@@ -24,6 +24,9 @@
   `supported`は明示prepareだけでdownloadし、unknown/unsupportedは翻訳featureだけを止める。
 - 実Start smoke後のApple Intelligence議事録生成は当該端末で`llm-apple exited`。録音/STT/永続化とは
   別レーンで、Language V2成功証拠にも失敗判定にも混ぜない。再現時はminutesレーンとして調査する。
+- Phase 8 exact-20は`01/02/03/04/05/10/11/12/13/14/15/16/17/18/19`がPASS。
+  `06/07/07b/08`は`blocked_external`、`09`はexact telemetry不足でfail。正本は
+  `test-results/language-v2/phase8-evidence.json`で、`blocked_external`をcompleteに数えない。
 
 ## 0.7 決済トラック: CORE-6(性能最優先)の確立とserver設計への反映(2026-08-17〜18)
 
