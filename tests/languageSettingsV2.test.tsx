@@ -146,7 +146,8 @@ describe('Language Settings V2 Phase 5 UI', () => {
     }))
     expect(screen.getByLabelText('相手の言語')).toHaveValue('ja')
     expect(screen.getByLabelText('自分の言語')).toHaveValue('en')
-    expect(within(screen.getByLabelText('相手の言語')).queryByRole('option', { name: 'English' })).toBeNull()
+    // S46: 相手の言語の選択肢から自分の言語を除外しない(同一言語ペア=議事録モードを許可)
+    expect(within(screen.getByLabelText('相手の言語')).queryByRole('option', { name: 'English' })).not.toBeNull()
   })
 
   it('disables both selects while saving and rolls back with one alert after failure', async () => {

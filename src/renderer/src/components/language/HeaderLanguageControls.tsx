@@ -97,8 +97,8 @@ export function HeaderLanguageControls({
   }
 
   const selfOptions = choices(snapshot.selectableLanguages, displayed.selfLanguage)
+  // S46: 相手の言語=自分の言語(議事録モード)は正当。選択肢から自分の言語を除外しない
   const otherOptions = choices(snapshot.selectableLanguages, displayed.otherLanguage)
-    .filter((id) => id !== displayed.selfLanguage)
   const fields = {
     self: (
       <label className="language-header-field" key="self">
