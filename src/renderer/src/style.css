@@ -516,6 +516,8 @@ body {
 .seg-body .pending { color: var(--muted); line-height: 1.5; }
 /* S3-6: 未確定(partial)行は言語を問わずグレー表示(旧: .segment.partial .en は英語行のみだった) */
 .seg-body .partial-line { color: var(--muted); }
+/* S44-1: 速報(暫定)訳=確定前で書き換わりうる行。清書(done)で通常表示へ戻る */
+.seg-body .provisional-line { opacity: 0.72; }
 .speaker.me { color: var(--success); }
 .jump-latest {
   position: absolute;

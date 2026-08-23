@@ -61,7 +61,10 @@ export function TranscriptPane({
             ({line.lang === 'unknown' ? '訳' : `${LANG_LABEL[line.lang]}訳`}を生成中…)
           </div>
         ) : (
-          <div key={i} className={`${line.lang} ${s.isFinal ? '' : 'partial-line'}`}>
+          <div
+            key={i}
+            className={`${line.lang} ${s.isFinal ? '' : 'partial-line'} ${line.provisional ? 'provisional-line' : ''}`}
+          >
             {line.text}
           </div>
         )
@@ -123,6 +126,9 @@ export function TranscriptPane({
           <div
             key={s.id}
             className={`segment ${s.isFinal ? 'final' : 'partial'}`}
+            data-seg-id={s.id}
+            data-speaker={s.speaker === 'me' ? 'me' : 'remote'}
+            data-final={s.isFinal ? '1' : '0'}
             onContextMenu={(ev) => {
               // S26-8⑧: セグメント上=オブジェクト項目つきの3層メニュー。
               // テキスト選択中はグローバルの標準「コピー」メニュー(main)に譲る

@@ -10,6 +10,8 @@ export interface ViewLine {
   /** null = 訳が未着(プレースホルダを描画する。原文の複製は禁止 = S3-2) */
   text: string | null
   isOriginal: boolean
+  /** S44-1: 速報(暫定)訳=確定前で書き換わりうる。UIはスタイルで区別する */
+  provisional?: boolean
 }
 
 export interface ViewLangs {
@@ -40,8 +42,13 @@ const originalLine = (s: TranscriptSegment): ViewLine => ({
 const slot = (s: TranscriptSegment, lang: Lang): ViewLine | null => {
   if (s.lang === lang) return { lang, text: s.text, isOriginal: true }
   const translated = s.translations?.[lang]
-  if (translated !== undefined) return { lang, text: translated, isOriginal: false }
   const state = s.translationStates?.[lang]
+  if (translated !== undefined) {
+    // S44-1: done以前(速報・清書ストリーム中・再訳待ち)は暫定として描画する
+    return state !== undefined && state !== 'done'
+      ? { lang, text: translated, isOriginal: false, provisional: true }
+      : { lang, text: translated, isOriginal: false }
+  }
   return state === 'queued' || state === 'running'
     ? { lang, text: null, isOriginal: false }
     : null
@@ -63,8 +70,31 @@ export function transcriptLines(
   view: TranscriptView,
   langs: ViewLangs
 ): ViewLine[] {
-  // S3-6: partialはビューに関係なく原文1行のみ
-  if (!s.isFinal) return [originalLine(s)]
+  // S3-6 v2(S44-1): partialは原文+「到着済みの暫定訳」だけを出す。
+  // 未着スロットのプレースホルダ(生成中…)はpartialでは出さない(雑音防止=旧S3-6の意図)
+  if (!s.isFinal) {
+    const hasText = (line: ViewLine | null): line is ViewLine => line !== null && line.text !== null
+    switch (view) {
+      case 'original':
+        return [originalLine(s)]
+      case 'meeting': {
+        const lang = resolveMeetingLang(s, langs.meetingLang)
+        const line = lang ? slot(s, lang) : null
+        return hasText(line) ? [line] : [originalLine(s)]
+      }
+      case 'mine': {
+        const line = slot(s, langs.myLang)
+        return hasText(line) ? [line] : [originalLine(s)]
+      }
+      case 'both': {
+        const targets = [langs.myLang, resolveMeetingLang(s, langs.meetingLang)].filter(
+          (lang): lang is Lang => lang !== undefined
+        )
+        const unique = [...new Set(targets)].filter((l) => l !== s.lang)
+        return [originalLine(s), ...unique.map((l) => slot(s, l)).filter(hasText)]
+      }
+    }
+  }
 
   switch (view) {
     case 'original':

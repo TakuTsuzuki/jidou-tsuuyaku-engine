@@ -16,14 +16,34 @@ const seg = (over: Partial<TranscriptSegment>): TranscriptSegment => ({
 
 const langs = { meetingLang: 'en', myLang: 'ja' } as const
 
-describe('S3-6 partialは原文1行のみ', () => {
-  it('ビューに関係なく原文だけ返す', () => {
-    const p = seg({ isFinal: false })
+describe('S3-6 v2 partial: 暫定訳が無ければ原文1行のみ、あれば併記', () => {
+  it('暫定訳未着: ビューに関係なく原文だけ返す(プレースホルダは出さない)', () => {
+    const p = seg({ isFinal: false, translationStates: { ja: 'running' } })
     for (const view of ['both', 'original', 'meeting', 'mine'] as const) {
       expect(transcriptLines(p, view, langs)).toEqual([
         { lang: 'en', text: 'Hello there.', isOriginal: true }
       ])
     }
+  })
+
+  it('S44-1: 暫定訳が到着したpartialは併記ビューで原文+暫定訳を返す', () => {
+    const p = seg({
+      isFinal: false,
+      translations: { ja: 'こんにちは(暫定)' },
+      translationStates: { ja: 'running' }
+    })
+    expect(transcriptLines(p, 'both', langs)).toEqual([
+      { lang: 'en', text: 'Hello there.', isOriginal: true },
+      { lang: 'ja', text: 'こんにちは(暫定)', isOriginal: false, provisional: true }
+    ])
+    // 自分ビューは暫定訳のみ
+    expect(transcriptLines(p, 'mine', langs)).toEqual([
+      { lang: 'ja', text: 'こんにちは(暫定)', isOriginal: false, provisional: true }
+    ])
+    // 原文ビューは従来どおり
+    expect(transcriptLines(p, 'original', langs)).toEqual([
+      { lang: 'en', text: 'Hello there.', isOriginal: true }
+    ])
   })
 })
 
