@@ -61,6 +61,7 @@
     "test:e2e:audio-self-test": "tsx scripts/e2e/audio-self-test-real.ts",
     "test:e2e:start-real": "tsx scripts/e2e/start-button-real.ts",
     "test:e2e:language-v2": "tsx scripts/e2e/language-v2-phase8.ts",
+    "test:e2e:language-v2-rollback": "tsx scripts/e2e/language-v2-rollback-roundtrip.ts",
     "test:e2e:seq": "tsx scripts/e2e/consecutive.ts",
     "test:e2e:soak": "tsx scripts/e2e/soak.ts",
     "setup:models": "bash scripts/download-models.sh",

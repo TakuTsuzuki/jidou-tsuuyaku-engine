@@ -235,6 +235,27 @@ describe('Language Settings V2 Phase 5 UI', () => {
     expect(settings.container.querySelectorAll('.language-migration-review')).toHaveLength(1)
   })
 
+  it('shows the rollback-era V1 change notice once without applying the V1 pair', async () => {
+    const current = snapshot({
+      issue: 'v1_modified_after_rollback',
+      preferences: {
+        ...snapshot().preferences,
+        revision: 45,
+        selfLanguage: 'ja',
+        otherLanguage: 'en',
+        v1MtimeAtMigration: 2_000
+      }
+    })
+    const cockpit = installCockpit(current)
+    render(<LanguagePreferencesProvider><LanguagePreferenceNotices /></LanguagePreferencesProvider>)
+
+    expect(await screen.findByText('旧バージョンで言語設定が変更された可能性があります')).toBeTruthy()
+    cockpit.push(current)
+    cockpit.push(current)
+    expect(screen.getAllByText('旧バージョンで言語設定が変更された可能性があります')).toHaveLength(1)
+    expect(current.preferences).toMatchObject({ selfLanguage: 'ja', otherLanguage: 'en' })
+  })
+
   it('uses bdi lang+dir=auto for Arabic and keeps every target keyboard reachable', async () => {
     installCockpit(snapshot({
       preferences: { ...snapshot().preferences, selfLanguage: 'ar' },

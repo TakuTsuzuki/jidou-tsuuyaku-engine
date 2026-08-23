@@ -1,18 +1,32 @@
 import { useEffect, useState } from 'react'
+import type { LanguagePreferencesSnapshot } from '@shared/languagePreferences'
 import { useLanguagePreferences } from '../../language/LanguagePreferencesProvider'
 
-const shownMigrationRevisions = new Set<number>()
+const shownIssueRevisions = new Set<string>()
+
+function oneTimeNoticeCopy(issue: LanguagePreferencesSnapshot['issue']): string | null {
+  switch (issue) {
+    case 'migration_review_required':
+      return '以前の言語設定の一部を引き継げませんでした。言語を確認してください。'
+    case 'v1_modified_after_rollback':
+      return '旧バージョンで言語設定が変更された可能性があります'
+    case 'none':
+    case 'save_failed':
+      return null
+  }
+}
 
 export function LanguagePreferenceNotices(): React.JSX.Element {
   const { snapshot } = useLanguagePreferences()
-  const [showMigration, setShowMigration] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
 
   useEffect(() => {
-    if (snapshot.issue !== 'migration_review_required') return
-    const revision = snapshot.preferences.revision
-    if (shownMigrationRevisions.has(revision)) return
-    shownMigrationRevisions.add(revision)
-    setShowMigration(true)
+    const copy = oneTimeNoticeCopy(snapshot.issue)
+    if (copy === null) return
+    const key = `${snapshot.issue}:${snapshot.preferences.revision}`
+    if (shownIssueRevisions.has(key)) return
+    shownIssueRevisions.add(key)
+    setNotice(copy)
   }, [snapshot.issue, snapshot.preferences.revision])
 
   return (
@@ -27,9 +41,9 @@ export function LanguagePreferenceNotices(): React.JSX.Element {
           相手の言語を選ぶと、翻訳と通訳を利用できます。
         </p>
       )}
-      {showMigration && (
+      {notice && (
         <p className="language-preference-notice review">
-          以前の言語設定の一部を引き継げませんでした。言語を確認してください。
+          {notice}
         </p>
       )}
     </div>
