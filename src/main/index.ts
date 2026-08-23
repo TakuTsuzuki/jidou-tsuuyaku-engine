@@ -118,6 +118,7 @@ let pendingProcessingMode: ProcessingMode | null = null
 let commercialEdition: ReturnType<typeof createCommercialEdition> | null = null
 let pendingCommercialDeepLink: string | null = null
 let purchaseRecoveryFlight: Promise<void> | null = null
+let purchaseRecoveryStartedAt: number | null = null
 let billingNotificationDedupe: BillingNotificationDedupeStore | null = null
 let languageBootstrap: LanguageBootstrap | null = null
 let languageRuntime: LanguageRuntimeCoordinator | null = null
@@ -140,8 +141,10 @@ if (parityFixtureRequested && app.isPackaged) {
 function recoverPurchaseSingleFlight(): Promise<void> {
   if (!commercialEdition) return Promise.resolve()
   if (purchaseRecoveryFlight) return purchaseRecoveryFlight
+  purchaseRecoveryStartedAt = Date.now()
   purchaseRecoveryFlight = commercialEdition.recoverPurchase().finally(() => {
     purchaseRecoveryFlight = null
+    purchaseRecoveryStartedAt = null
   })
   return purchaseRecoveryFlight
 }
@@ -688,7 +691,10 @@ app.whenReady().then(() => {
           }
         }
         const quotaState = relay
-          ? { kind: 'unknown' as const }
+          ? await commercialEdition?.resolveQuotaState?.(requestedFeature, {
+              purchaseRecoveryStartedAt,
+              now: Date.now()
+            }) ?? { kind: 'unknown' as const }
           : { kind: 'available' as const }
         return {
           hasPairCapability,

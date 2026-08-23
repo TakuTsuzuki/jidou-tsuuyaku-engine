@@ -205,6 +205,7 @@ exact 12 / `SELECTABLE_LANGUAGE_IDS`から生成し、初回起動時だけmacOS
 | R26-10 | V2 pairの保存成功後だけLF-16をmain内部起動する。idle/same pair/save failureはruntimeを変えず、activeはpreferences revisionをCASにしてsafe boundary後に新epochへ切り替える。epochはrendererに公開せず、旧callbackを無視する。local会議の課金通知dedupeはcloud epoch非依存のmeetingId fallbackを使う |
 | R26-11 | Apple local翻訳はpairごとに`installed/supported/unsupported/unknown`をmainが保持する。Settings表示時と逐次通訳開始直前はcacheでなく強制probeし、有限timeout/失敗は事前状態がない場合unknown。既知supportedは一時失敗で降格せず、ユーザーの明示prepare成功後だけinstalledになる。installed以外はlocal翻訳featureだけを止め、録音/STT/AudioJournal/議事録は止めない |
 | R26-12 | 同時/逐次通訳はaction直前にLF-15を実行し、現在のV2 pair、bundled static capability、認可selectionの実効pathを正として利用可能性を判定する。拒否はfeatureだけに限定し、Start/capture/STT/AudioJournal/議事録は継続する。認可された初回featureは既存runtime ownerがe1を作り、relay初回sessionに渡す |
+| R26-13 | Personal BYOKはCommercial quotaへ未結線、CommercialはLF-18でcurrent feature laneを判定する。購入復旧single-flight中は開始から15秒以内（境界を含む）を`recovery_pending`、超過を`unknown`とし、quota failure/invalidは`unknown`、blocked/unentitled/seconds<=0は`exhausted`、positive+warnは`warning`、positiveは`available`とする。billing v1の`grace`は型予約のみで返さない |
 
 ## V: セルフチェック機構(受け入れテスト)
 

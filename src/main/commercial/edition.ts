@@ -20,6 +20,7 @@ import { wakeRelayAfterCredited } from './billing/creditRelayBridge'
 import { commercialQuotaMoneySnapshot } from './billing/creditRelayBridge'
 import type { RelayCloudAttemptEpoch } from '@shared/languageProfile'
 import type { MoneySnapshot } from '../../renderer/src/billing/types'
+import { resolveCommercialQuotaState } from './billing/quotaState'
 
 export interface CommercialEditionDependencies {
   currentLanguageCloudAttempt(): RelayCloudAttemptEpoch | null
@@ -136,6 +137,9 @@ export function createCommercialEdition(dependencies: CommercialEditionDependenc
       if (!(await ensurePurchaseAccount())) return
       await refreshAndPublishQuota().catch(() => undefined)
       await purchase.resume().then(() => undefined).catch(() => undefined)
+    },
+    async resolveQuotaState(feature, recovery) {
+      return resolveCommercialQuotaState(await controller.quota(), feature, recovery)
     },
     handleDeepLink(url: string): Promise<void> {
       try {

@@ -9,6 +9,10 @@ import type {
   RelayMode,
   RelayUnavailableReason
 } from './commercial/relay/protocol'
+import type {
+  QuotaState,
+  TranslationFeature
+} from './language/translationFeatureAvailability'
 
 export interface CommercialRelayUiEvent {
   type: 'quota_warning' | 'purchase_prompt' | 'quota_exhausted' | 'usage_evidence' | 'translation_gap'
@@ -55,6 +59,11 @@ export interface EditionRuntime {
   install(): void
   handleDeepLink(url: string): Promise<void>
   recoverPurchase(): Promise<void>
+  /** LF-18: Commercial-only. Personal composition must not call or implement this port. */
+  resolveQuotaState?(feature: TranslationFeature, recovery: {
+    readonly purchaseRecoveryStartedAt: number | null
+    readonly now: number
+  }): Promise<QuotaState>
   setBillingEventSink(sink: (event:
     | { type: 'purchase_status'; purchase: unknown }
     | { type: 'money_snapshot'; money: MoneySnapshot }
