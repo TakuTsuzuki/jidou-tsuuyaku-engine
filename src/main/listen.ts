@@ -440,12 +440,17 @@ export class ListenPipeline {
    * S13-1/R20: STT・タップ・録音を継続したまま、現在スレッドだけを初期化する。
    * 世代を進めることで、初期化前に開始済みの非同期結果も新スレッドへ混入させない。
    */
-  resetThread(stamp: string): void {
+  /**
+   * S43-3: 会話状態のリセット(単一のリセット表)。
+   * resetThread(スレッド初期化)とstart(新しい録音セッション)の両方がここを通る。
+   * 旧実装はstart()がこの表の部分集合しか持たず、threadGenerationが停止→開始で
+   * 進まないため、停止間際のin-flight翻訳が新セッションのstoreへ再挿入され、
+   * ContextStore・議事録の内部状態も前の会議から漏れていた(AP-33/割り込みの一因)。
+   * 状態フィールドを足したら、start専用でない限り必ずこの表へ入れる(CORE-0)。
+   */
+  private resetConversationState(): void {
     this.threadGeneration++
     this.remoteAssembler.discard()
-    // S30-13: 新スレッドは議事録の猶予・間隔もやり直す
-    this.listenStartedAtMs = this.status.listening ? Date.now() : null
-    this.lastLiveMinutesAtMs = 0
 
     if (this.liveTimer) clearTimeout(this.liveTimer)
     this.liveTimer = null
@@ -466,6 +471,13 @@ export class ListenPipeline {
     // previousを持つ生成器を作り直し、LiveMinutesの内部状態も破棄する。
     this.liveMinutes = this.llm ? new LiveMinutesGenerator(this.llm, this.store) : null
     this.meetingStateExtractor = this.llm ? new MeetingStateExtractor(this.llm, this.store) : null
+  }
+
+  resetThread(stamp: string): void {
+    this.resetConversationState()
+    // S30-13: 新スレッドは議事録の猶予・間隔もやり直す
+    this.listenStartedAtMs = this.status.listening ? Date.now() : null
+    this.lastLiveMinutesAtMs = 0
     this.setSessionStamp(stamp)
     // S35: スレッド初期化=新しい会議。前の会議のログを閉じ、新フォルダを開く。
     // startedWallMs(表示時刻の起点=S19-3)は触らない: セグメントのstartMsは
@@ -504,16 +516,12 @@ export class ListenPipeline {
   ): Promise<AppStatus> {
     if (this.status.listening) return this.status
     if (opts) this.langs = opts
+    // S43-3: 新しい録音セッション=新しい会話。リセット表(resetConversationState)を通し、
+    // 旧セッションのin-flight翻訳・文脈・議事録状態を持ち込まない
+    this.resetConversationState()
     // S30-13: 議事録の生成猶予(startDelayMs)の起点
     this.listenStartedAtMs = Date.now()
     this.lastLiveMinutesAtMs = 0
-    this.sessionSegments.clear()
-    this.remoteAssembler.discard()
-    this.lastFinalByTrack.clear()
-    this.arbiter.reset()
-    this.speakSegmentStarts.clear()
-    this.speakSegmentEnds.clear()
-    this.acceptedSpeakFinalIds.clear()
     this.myBackoff = newBackoff()
     this.clearRemoteRetry()
     this.remoteRetryAttempts = 0
@@ -525,6 +533,7 @@ export class ListenPipeline {
     this.remoteSilentStreak = 0
     this.remoteRepairCount = 0
     this.remoteClockAnchorMs = null
+    this.myClockAnchorMs = null
     this.journalDropNotified = false
     // 新セッションのジャーナルを張り直す(前セッションの音声を新会議へ持ち込まない)
     this.remoteIngest = this.newIngest()
@@ -710,6 +719,15 @@ export class ListenPipeline {
   private journalDropNotified = false
   /** S19-3: remote STTの音声クロックに加算する壁時計アンカー。 */
   private remoteClockAnchorMs: number | null = null
+  /**
+   * S43-4: meレーン(whisper)のSTT音声クロック→壁時計アンカー。
+   * me STTセッションのstartMsは「そのセッションへ投入されたPCMの累積ms」で、
+   * セッション再作成のたびに0へ戻り、speaking中のフレーム抑止(S7-4)でも壁時計から
+   * 遅れる。remoteと同じく最初のイベントで壁時計へアンカーし、表示時刻を
+   * S19-3/S35-3(Listen開始起点の壁時計経過)へ揃える。3クロック混在は
+   * startMsソート表示(S1-13)でセッション跨ぎ割り込みとして可視化されていた
+   */
+  private myClockAnchorMs: number | null = null
   /** マイク/タップ無音の検知(製品機能): 経路退行・ミュート・入力設定ミスを画面で即可視化する */
   private silentInput = new SilentInputDetector()
   /** S40-1: 相手chは会議の沈黙が正当な無音なので、マイクより長い窓で見る */
@@ -887,6 +905,8 @@ export class ListenPipeline {
 
   private async startMySession(forceLocal = false, language: ListenLang = 'auto'): Promise<void> {
     const generation = ++this.myGeneration
+    // S43-4: 新しいme STTセッションは音声クロックが0から数え直すため、アンカーを張り直す
+    this.myClockAnchorMs = null
     let errored = false
     const session = await createListenStt({
       notify: (m) => this.announceMessage(m),
@@ -1143,6 +1163,9 @@ export class ListenPipeline {
     if (speaker !== 'me' && this.remoteClockAnchorMs === null) {
       this.remoteClockAnchorMs = eventWallMs - e.startMs
     }
+    if (speaker === 'me' && this.myClockAnchorMs === null) {
+      this.myClockAnchorMs = eventWallMs - e.startMs
+    }
     const gate = gateSttEvent(
       {
         speaker: speaker === 'me' ? 'me' : 'remote',
@@ -1166,16 +1189,12 @@ export class ListenPipeline {
       return
     }
     const detectedLang = normalizeLang(e.lang) ?? inferSupportedLang(e.text)
-    const displayStartMs =
-      speaker === 'me'
-        ? e.startMs
-        : e.startMs + (this.remoteClockAnchorMs ?? 0) - this.startedWallMs
+    // S19-3/S43-4: 表示時刻はListen開始起点の壁時計経過へ全レーン統一(me含む)
+    const clockAnchorMs =
+      (speaker === 'me' ? this.myClockAnchorMs : this.remoteClockAnchorMs) ?? 0
+    const displayStartMs = e.startMs + clockAnchorMs - this.startedWallMs
     const displayEndMs =
-      e.endMs === undefined
-        ? undefined
-        : speaker === 'me'
-          ? e.endMs
-          : e.endMs + (this.remoteClockAnchorMs ?? 0) - this.startedWallMs
+      e.endMs === undefined ? undefined : e.endMs + clockAnchorMs - this.startedWallMs
     const incoming: TranscriptSegment = {
       id,
       speaker: speaker ?? e.speaker ?? 'S1',
