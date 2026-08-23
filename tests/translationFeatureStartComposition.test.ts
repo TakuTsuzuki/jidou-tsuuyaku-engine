@@ -171,4 +171,16 @@ describe('LF-16 initial feature selection', () => {
     expect(simultaneous).toContain("prepareFeatureStart('simultaneous'")
     expect(source).toContain('relay.startMeeting(meetingId, relayAttempt)')
   })
+
+  it('publishes a cloud-only selection to the real audio runtimes at the safe boundary', () => {
+    const source = readFileSync(join(process.cwd(), 'src/main/index.ts'), 'utf8')
+    const boundary = source.slice(
+      source.indexOf('const switchBoundary = new SpeakLanguageSwitchBoundary'),
+      source.indexOf('languageRuntime = new LanguageRuntimeCoordinator')
+    )
+    expect(boundary).not.toContain('applySelection: async () => undefined')
+    expect(boundary).toContain("pending.applications.local.kind === 'required'")
+    expect(boundary).toContain('listen.setLangsLive(toListenOptions(pending))')
+    expect(boundary).toContain('speak.onLangsChanged()')
+  })
 })

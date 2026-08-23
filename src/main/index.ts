@@ -577,14 +577,23 @@ app.whenReady().then(() => {
       meetingLang: isSelectableLanguageId(other) ? toWireV1(other) : 'auto'
     }
   }
+  const runtimeLanguageBootstrap = languageBootstrap
   const switchBoundary = new SpeakLanguageSwitchBoundary({
     phaseNow: () => speak.phaseNow(),
     waitUntilIdle: () => speak.waitUntilIdle(),
     stopLiveInput: () => speak.stopLiveInputForLanguageSwap(),
     cancelUnsentLive: () => speak.cancelUnsentLiveForLanguageSwap(),
     drainCommittedLive: () => speak.drainCommittedLiveForLanguageSwap(),
-    // effective targetsはlocal publishで不可分に反映する。ここで先行書込みしない。
-    applySelection: async () => undefined,
+    applySelection: async (activeEpoch) => {
+      const pending = runtimeLanguageBootstrap.controller.snapshot.pending
+      if (!pending || pending.activeEpoch !== activeEpoch) return
+      // local-required selections publish once from prepareLocal below, after
+      // the provider is ready. Cloud-only selections have no local publisher,
+      // so the safe boundary is their sole audio-runtime publication point.
+      if (pending.applications.local.kind === 'required') return
+      await listen.setLangsLive(toListenOptions(pending))
+      speak.onLangsChanged()
+    },
     resumeLive: () => speak.startLive()
   })
   languageRuntime = new LanguageRuntimeCoordinator(languageBootstrap.controller, {

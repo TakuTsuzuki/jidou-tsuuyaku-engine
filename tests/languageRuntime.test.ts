@@ -23,6 +23,41 @@ const controller = (): LanguageController => {
 }
 
 describe('T104 Phase D main-owned runtime transaction', () => {
+  it('publishes a cloud-only pair exactly once at the safe boundary before provider start', async () => {
+    const owner = controller()
+    const calls: string[] = []
+    const prepareLocal = vi.fn()
+    const runtime = new LanguageRuntimeCoordinator(owner, {
+      select: (pair, mode) => createApplicationSelection(
+        pair,
+        mode,
+        'relay',
+        { local: false, cloud: 'relay' },
+        catalogFixture
+      ),
+      prepareLocal,
+      boundary: new SpeakLanguageSwitchBoundary({
+        phaseNow: () => 'idle',
+        waitUntilIdle: async () => undefined,
+        stopLiveInput: vi.fn(),
+        cancelUnsentLive: vi.fn(),
+        drainCommittedLive: async () => undefined,
+        applySelection: async () => { calls.push('audio-runtime') },
+        resumeLive: vi.fn(async () => undefined)
+      }),
+      setCloudAttempt: async () => { calls.push('provider'); return true },
+      log: vi.fn(),
+      publish: vi.fn()
+    })
+    await runtime.change({
+      expectedSnapshotRevision: 0,
+      pair: { myLanguage: 'ja', meetingLanguage: 'en' },
+      mode: 'simultaneous'
+    })
+    expect(calls).toEqual(['audio-runtime', 'provider'])
+    expect(prepareLocal).not.toHaveBeenCalled()
+  })
+
   it('prepares then publishes local, authorizes exact cloudAttempt, and commits only on matching ready', async () => {
     const owner = controller()
     const calls: string[] = []
