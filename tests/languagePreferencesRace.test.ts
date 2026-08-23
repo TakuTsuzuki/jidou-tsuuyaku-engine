@@ -293,7 +293,6 @@ describe('Language Settings V2 Phase 3: command CAS, deadline, and retry', () =>
     [{}, 'invalid_command'],
     [{ kind: 'unknown' }, 'invalid_command'],
     [{ kind: 'set_pair', selfLanguage: 'ru', otherLanguage: 'en', expectedRevision: 1 }, 'unknown_language'],
-    [{ kind: 'set_pair', selfLanguage: 'ja', otherLanguage: 'ja', expectedRevision: 1 }, 'same_language'],
     [{ kind: 'set_pair', selfLanguage: 'ja', otherLanguage: 'en', expectedRevision: -1 }, 'invalid_command']
   ])('rejects invalid command %# with typed %s and no write', async (command, reason) => {
     const store = new FakeRepository()
@@ -507,5 +506,27 @@ describe('Language Settings V2 Phase 3: typed IPC and composition', () => {
     expect(shared).toContain('LANGUAGE_PREFERENCES_IPC_TIMEOUT_MS = 10_000')
     expect(shared).toContain('IPC.R2M.LANGUAGE_PREFERENCES_SNAPSHOT_GET')
     expect(shared).toContain('IPC.R2M.LANGUAGE_PREFERENCES_COMMAND')
+  })
+})
+
+describe('S46: 同一言語ペア(議事録モード)', () => {
+  it('set_pair(ja,ja)を受理して永続化し、翻訳runtime遷移は起動しない', async () => {
+    const transition = vi.fn()
+    const store = new FakeRepository()
+    const service = new LanguagePreferencesService({
+      store,
+      preferredSystemLanguages: [],
+      requestRuntimePairTransition: transition
+    })
+    await service.hydrate()
+
+    const result = await service.execute({
+      kind: 'set_pair', selfLanguage: 'ja', otherLanguage: 'ja', expectedRevision: 1
+    })
+    expect(result.ok).toBe(true)
+    expect(result.snapshot.preferences.selfLanguage).toBe('ja')
+    expect(result.snapshot.preferences.otherLanguage).toBe('ja')
+    // 翻訳方向が存在しないのでruntime pair遷移は対象外(otherLanguage=nullと同じ扱い)
+    expect(transition).not.toHaveBeenCalled()
   })
 })

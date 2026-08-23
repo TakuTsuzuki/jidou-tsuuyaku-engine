@@ -40,7 +40,8 @@ export async function prepareTranslationFeatureStart(
   const snapshot = dependencies.preferences()
   const requestedPath = dependencies.path()
   const stored = snapshot.preferences
-  const pair = stored.otherLanguage === null
+  // S46: 同一言語ペアはcapability選択の対象外(availability側がsame_language_pairで案内)
+  const pair = stored.otherLanguage === null || stored.otherLanguage === stored.selfLanguage
     ? null
     : {
         myLanguage: stored.selfLanguage,

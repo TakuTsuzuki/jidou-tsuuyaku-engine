@@ -40,7 +40,6 @@ export type LanguagePreferencesCommandError =
   | 'invalid_sender'
   | 'invalid_query'
   | 'unknown_language'
-  | 'same_language'
   | 'stale_revision'
   | 'save_failed'
   | 'deadline_exceeded'
@@ -56,7 +55,7 @@ export type LanguagePreferencesSnapshotResult =
 
 export type ChangeSelfLanguageResult =
   | { readonly ok: true; readonly changed: boolean; readonly pair: LanguagePair }
-  | { readonly ok: false; readonly reason: 'unknown_language' | 'same_language' }
+  | { readonly ok: false; readonly reason: 'unknown_language' }
 
 export type ParseLanguagePreferencesV2Result =
   | { readonly ok: true; readonly preferences: LanguagePreferencesV2 }
@@ -162,9 +161,7 @@ export function changeSelfLanguage(
   if (!isValidCurrentPair(current, selectableLanguages) || !isCoreLanguageId(next) || !selectableLanguages.includes(next)) {
     return { ok: false, reason: 'unknown_language' }
   }
-  if (current.otherLanguage !== null && current.selfLanguage === current.otherLanguage) {
-    return { ok: false, reason: 'same_language' }
-  }
+  // S46: 同一言語ペア(議事録モード)は正当な状態。ここで拒否しない
   if (next === current.selfLanguage) return { ok: true, changed: false, pair: current }
   if (next === current.otherLanguage) {
     return {
@@ -201,8 +198,7 @@ export function parseLanguagePreferencesV2(raw: unknown): ParseLanguagePreferenc
     (raw.v1MtimeAtMigration !== null &&
       (typeof raw.v1MtimeAtMigration !== 'number' ||
         !Number.isFinite(raw.v1MtimeAtMigration) ||
-        raw.v1MtimeAtMigration < 0)) ||
-    raw.selfLanguage === raw.otherLanguage
+        raw.v1MtimeAtMigration < 0))
   ) {
     return { ok: false, reason: 'invalid_field' }
   }

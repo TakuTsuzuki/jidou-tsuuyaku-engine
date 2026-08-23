@@ -190,9 +190,11 @@ describe('Language Settings V2 Phase 1: sticky pair changes', () => {
       ok: false,
       reason: 'unknown_language'
     })
+    // S46: 同一ペアからの変更は正常動作(swap規則: next(ko)≠other(ja)なのでselfのみ変更)
     expect(changeSelfLanguage(pair('ja', 'ja'), 'ko', SELECTABLE_LANGUAGE_IDS)).toEqual({
-      ok: false,
-      reason: 'same_language'
+      ok: true,
+      changed: true,
+      pair: pair('ko', 'ja')
     })
     expect(changeSelfLanguage(pair('ja', 'en'), 'unknown', SELECTABLE_LANGUAGE_IDS)).toEqual({
       ok: false,
@@ -237,10 +239,18 @@ describe('Language Settings V2 Phase 2: untrusted V2 parser', () => {
     { ...valid, schemaVersion: 1 },
     { ...valid, selfLanguageSource: 'auto' },
     { ...valid, v1MtimeAtMigration: -1 },
-    { ...valid, v1MtimeAtMigration: '1' },
-    { ...valid, otherLanguage: 'ja' }
+    { ...valid, v1MtimeAtMigration: '1' }
   ])('rejects invalid current-schema fields', (raw) => {
     expect(parseLanguagePreferencesV2(raw)).toEqual({ ok: false, reason: 'invalid_field' })
+  })
+
+  it('S46: 同一言語ペアは正当として読み込む(議事録モード)', () => {
+    const result = parseLanguagePreferencesV2({ ...valid, selfLanguage: 'ja', otherLanguage: 'ja' })
+    expect(result.ok).toBe(true)
+    if (result.ok) {
+      expect(result.preferences.selfLanguage).toBe('ja')
+      expect(result.preferences.otherLanguage).toBe('ja')
+    }
   })
 
   it.each([

@@ -78,7 +78,7 @@ function hasExactKeys(value: Record<string, unknown>, keys: readonly string[]): 
 
 function validateCommand(value: unknown):
   | { readonly ok: true; readonly command: ValidatedCommand }
-  | { readonly ok: false; readonly reason: 'invalid_command' | 'unknown_language' | 'same_language' } {
+  | { readonly ok: false; readonly reason: 'invalid_command' | 'unknown_language' } {
   if (!isRecord(value) || typeof value.kind !== 'string') return { ok: false, reason: 'invalid_command' }
   if (value.kind === 'set_pair') {
     if (!hasExactKeys(value, ['kind', 'selfLanguage', 'otherLanguage', 'expectedRevision'])) {
@@ -95,7 +95,7 @@ function validateCommand(value: unknown):
     ) {
       return { ok: false, reason: 'unknown_language' }
     }
-    if (value.selfLanguage === value.otherLanguage) return { ok: false, reason: 'same_language' }
+    // S46: 同一言語ペア=翻訳なしの議事録モードとして正当(拒否しない)
     return {
       ok: true,
       command: {
@@ -176,7 +176,10 @@ export class LanguagePreferencesService {
   }
 
   private startRuntimePairTransition(preferences: LanguagePreferencesV2): void {
+    // S46: 同一言語ペアは翻訳runtimeの対象外(otherLanguage=nullと同じ扱い)。
+    // 録音・書き起こし・議事録はlisten側が保存済みペアから直接動く
     if (preferences.otherLanguage === null) return
+    if (preferences.otherLanguage === preferences.selfLanguage) return
     try {
       this.options.requestRuntimePairTransition?.(
         { myLanguage: preferences.selfLanguage, meetingLanguage: preferences.otherLanguage },
@@ -253,7 +256,7 @@ export class LanguagePreferencesService {
 
   private intendedPreferences(command: ValidatedCommand):
     | { readonly ok: true; readonly preferences: LanguagePreferencesV2; readonly changed: boolean }
-    | { readonly ok: false; readonly reason: 'unknown_language' | 'same_language' } {
+    | { readonly ok: false; readonly reason: 'unknown_language' } {
     const current = this.current.preferences
     if (command.kind === 'set_pair') {
       const changed = current.selfLanguage !== command.selfLanguage || current.otherLanguage !== command.otherLanguage

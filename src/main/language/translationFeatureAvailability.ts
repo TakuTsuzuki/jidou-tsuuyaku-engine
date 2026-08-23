@@ -5,6 +5,7 @@ export type TranslationFeature = 'simultaneous' | 'consecutive'
 export type TranslationPath = 'local' | 'cloud'
 export type TranslationGuardReason =
   | 'other_language_missing'
+  | 'same_language_pair'
   | 'pair_unavailable'
   | 'credential_missing'
   | 'quota_exhausted'
@@ -81,6 +82,10 @@ export function resolveTranslationFeatureAvailability(
   if (!ctx.preferencesReadable) return unavailable('preferences_unreadable', 'repair_preferences')
   if (pair.otherLanguage === null) {
     return unavailable('other_language_missing', 'select_other_language')
+  }
+  // S46: 同一言語ペアは議事録モード(録音・書き起こしは動く)。通訳機能だけ対象外
+  if (pair.otherLanguage === pair.selfLanguage) {
+    return unavailable('same_language_pair', 'select_other_language')
   }
   if (!ctx.hasPairCapability) return unavailable('pair_unavailable', 'switch_path_or_language')
   if (ctx.path === 'local') {

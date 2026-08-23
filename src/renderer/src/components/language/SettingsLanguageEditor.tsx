@@ -10,8 +10,9 @@ const REVIEW_COPY = '以前の言語設定の一部を引き継げませんで�
 
 export function SettingsLanguageEditor(): React.JSX.Element {
   const language = useLanguagePreferences()
-  const pair: LocalTranslationPair | null = language.snapshot.preferences.otherLanguage === null
-    ? null
+  const pair: LocalTranslationPair | null = language.snapshot.preferences.otherLanguage === null ||
+    language.snapshot.preferences.otherLanguage === language.snapshot.preferences.selfLanguage
+    ? null // S46: 同一言語ペア=翻訳なし(Apple言語データの準備確認は不要)
     : {
         source: language.snapshot.preferences.selfLanguage,
         target: language.snapshot.preferences.otherLanguage

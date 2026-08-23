@@ -657,6 +657,8 @@ app.whenReady().then(() => {
   ): void => {
     const messages: Record<typeof result.reason, string> = {
       other_language_missing: '相手の言語を選ぶと通訳を利用できます。録音と文字起こしは継続します。',
+      same_language_pair:
+        '相手の言語と自分の言語が同じため通訳は不要です(議事録モード)。録音と文字起こしは継続します。',
       pair_unavailable: 'この言語ペアの通訳は現在の処理経路では利用できません。',
       credential_missing: 'クラウド通訳にはAPIキーまたはログインが必要です。設定を確認してください。',
       quota_exhausted: 'クラウド利用枠を使い切りました。録音と文字起こしは継続します。',

@@ -68,7 +68,8 @@ export function HeaderLanguageControls({
       }
     } else {
       const nextOther = raw === '' ? null : isCoreLanguageId(raw) ? raw : undefined
-      if (nextOther === undefined || nextOther === current.selfLanguage || nextOther === current.otherLanguage) return
+      // S46: 相手の言語=自分の言語(議事録モード)は正当な選択として通す
+      if (nextOther === undefined || nextOther === current.otherLanguage) return
       if (nextOther !== null && !snapshot.selectableLanguages.includes(nextOther)) return
       optimistic = { selfLanguage: current.selfLanguage, otherLanguage: nextOther }
       command = {

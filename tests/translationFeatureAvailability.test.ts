@@ -234,3 +234,30 @@ describe('LF-15 resolveTranslationFeatureAvailability', () => {
     ).toEqual({ available: false, reason: 'pair_unavailable', action: 'switch_path_or_language' })
   })
 })
+
+describe('S46: 同一言語ペアの通訳ガード', () => {
+  it('same_language_pairを返す(録音・書き起こしは止めない=案内のみ)', async () => {
+    const { resolveTranslationFeatureAvailability } = await import(
+      '../src/main/language/translationFeatureAvailability'
+    )
+    const result = resolveTranslationFeatureAvailability(
+      'consecutive',
+      { selfLanguage: 'ja', otherLanguage: 'ja' },
+      {
+        preferencesReadable: true,
+        hasPairCapability: false,
+        path: 'local',
+        localPairReadiness: 'unknown',
+        whisperModel: 'ready',
+        hasCredential: false,
+        quotaState: { kind: 'unknown' },
+        ninjamicDiagnosis: 'ok'
+      } as never
+    )
+    expect(result).toEqual({
+      available: false,
+      reason: 'same_language_pair',
+      action: 'select_other_language'
+    })
+  })
+})

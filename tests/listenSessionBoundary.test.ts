@@ -166,3 +166,42 @@ describe('S43-5: 録音開始遷移で発言ログを持ち越さない(renderer
     expect(transcriptAfterListeningChange(segs, false, false)).toBe(segs)
   })
 })
+
+describe('S46: 同一言語ペア=議事録モード(翻訳なしで両chを書き起こす)', () => {
+  it('ja/jaで相手ch・自分chとも受理され、翻訳は一切走らない', async () => {
+    const { translateCalls } = await import('./helpers/translatorMock')
+    const send = vi.fn()
+    const win = { webContents: { send } } as unknown as BrowserWindow
+    const pipeline = new ListenPipeline(() => win)
+    await flush()
+    await pipeline.start({ meetingLang: 'ja', myLang: 'ja' })
+
+    listenSessions[0].emit({
+      utteranceId: 'r1',
+      text: '次の議題に移ります。',
+      isFinal: true,
+      lang: 'ja',
+      startMs: 0,
+      endMs: 1500
+    })
+    listenSessions[1]?.emit({
+      utteranceId: 'm1',
+      text: '承知しました。',
+      isFinal: true,
+      lang: 'ja',
+      startMs: 100,
+      endMs: 1200
+    })
+    await flush()
+    await new Promise((r) => setTimeout(r, 50))
+
+    const finals = pipeline.getStore().finalSegments()
+    expect(finals.map((s) => s.text)).toEqual(
+      expect.arrayContaining(['次の議題に移ります。', '承知しました。'])
+    )
+    // 同一言語: 翻訳ターゲットが空=清書も速報も発行されない(議事録モード)
+    expect(translateCalls).toEqual([])
+    const translations = send.mock.calls.filter(([ch]) => ch === IPC.M2R.TRANSLATION)
+    expect(translations).toEqual([])
+  })
+})

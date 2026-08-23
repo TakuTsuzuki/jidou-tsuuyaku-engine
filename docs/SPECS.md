@@ -579,6 +579,12 @@ engine文書は実装上の差し込み方と縮退だけを所有し、wire sch
 | S45-1 | 字幕翻訳のApple MTレーンをch別に分離する: `listen`=相手ch / `listen-me`=自分ch。清書・速報の両方が`translatorFor(track)`で選ぶ。同一レーン共有は同時発話(クロストーク)で先着順の直列待ちになり、速報訳テールがp95 6.4sまで伸びた(ストレス実測)。CORE-1の適用。cloud(LLM API)は並行可能なので同一インスタンス | `helperProcesses.test.ts` |
 | S45-2 | STT言語ラベルを本文スクリプトで補正する(`correctSttLang`): かな→ja / ハングル→ko の**一意対応のみ**。漢字のみ(ja/zh判別不能)とラテン文字(未対応言語との区別不能=S1-6ゲート保護)は上書きしない。ゲート(S1-8)と表示言語・翻訳ターゲットの両方に適用。実測: 1.4秒の日本語相槌がlang=koで届きmeゲートが破棄していた | `langs.test.ts` |
 
+### S46. 同一言語ペア=議事録モード(2026-08-23、ユーザー指示)
+
+| ID | 仕様 | テスト |
+|---|---|---|
+| S46-1 | **相手の言語=自分の言語は正当な状態**(議事録アプリとしての利用)。保存・読込・set_pair・UIセレクトのどこでも拒否しない。録音・書き起こし・議事録は通常どおり動き、翻訳ターゲットが空になるため清書・速報とも発行されない。翻訳runtime遷移は対象外(otherLanguage=nullと同じ扱い)。通訳機能(逐次/同時)の開始時だけ`same_language_pair`ガードで案内する(録音は止めない)。自分の言語セレクトのswap挙動は維持し、同一ペアへの到達経路は相手の言語セレクト | `languagePreferencesV2.test.ts` + `languagePreferencesRace.test.ts` + `translationFeatureAvailability.test.ts` + `listenSessionBoundary.test.ts` |
+
 ## H. 検証・E2E
 
 ### S9. E2Eセルフチェック境界
