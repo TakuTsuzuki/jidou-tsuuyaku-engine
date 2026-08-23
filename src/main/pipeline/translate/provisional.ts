@@ -38,6 +38,13 @@ interface SegmentState {
   target: Lang
   sourceLang?: Lang
   track: 'remote' | 'me'
+  /**
+   * S45-3改: 'live'=末尾未完部分も訳す(自分の行を持つ新規発話) /
+   * 'sentence'=完結文のみ・キャッシュ増分のみ訳す(結合継続)。
+   * 結合継続をliveで訳すと密集地帯で速報飛行がMTレーンを飽和させ、
+   * 清書が押し出された(ストレス実測: 未訳5件・滞留47s)。負荷を1飛行≦新規1文に有界化
+   */
+  mode: 'live' | 'sentence'
   latestText: string
   lastTranslatedText: string
   sentenceCache: Map<string, string>
@@ -84,7 +91,8 @@ export class ProvisionalTranslator {
     target: Lang,
     fullText: string,
     sourceLang: Lang | undefined,
-    track: 'remote' | 'me'
+    track: 'remote' | 'me',
+    mode: 'live' | 'sentence' = 'live'
   ): void {
     let s = this.segments.get(segmentId)
     if (!s) {
@@ -92,6 +100,7 @@ export class ProvisionalTranslator {
         target,
         sourceLang,
         track,
+        mode,
         latestText: fullText,
         lastTranslatedText: '',
         sentenceCache: new Map(),
@@ -114,6 +123,7 @@ export class ProvisionalTranslator {
       s.version++
       s.inFlight = false
       s.dirty = false
+      s.mode = mode
       s.latestText = fullText
       s.sourceLang = sourceLang
       void this.fly(segmentId)
@@ -121,6 +131,7 @@ export class ProvisionalTranslator {
     }
     s.latestText = fullText
     s.sourceLang = sourceLang
+    s.mode = mode
     if (s.inFlight) {
       s.dirty = true
       return
@@ -162,6 +173,9 @@ export class ProvisionalTranslator {
     const source = s.latestText
     try {
       const { complete, tail } = splitSentences(source)
+      if (s.mode === 'sentence' && complete.every((c) => s.sentenceCache.has(c))) {
+        return // 新規の完結文なし=訳す増分なし(負荷有界化)
+      }
       const parts: string[] = []
       for (const sentence of complete) {
         let cached = s.sentenceCache.get(sentence)
@@ -177,7 +191,7 @@ export class ProvisionalTranslator {
         }
         parts.push(cached)
       }
-      if (tail.length >= this.cfg().minTailChars) {
+      if (s.mode === 'live' && tail.length >= this.cfg().minTailChars) {
         const tailTr = await this.translate({
           text: tail,
           targetLang: s.target,

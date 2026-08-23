@@ -113,3 +113,22 @@ describe('S44-1: 初回partialは即訳(デバウンス待ちなし)', () => {
     expect(emits[0].text).toBe('ja(Immediate first.)')
   })
 })
+
+describe('S45-3改: sentenceモード(結合継続)は完結文の増分だけ訳す', () => {
+  it('新規の完結文が無ければ飛ばず、tailも訳さない', async () => {
+    const { calls, emits, tr } = harness()
+    tr.offer('seg1', 'ja', 'Done sentence.', undefined, 'me', 'sentence')
+    await delay(30)
+    expect(emits).toHaveLength(1)
+    // tailだけ伸びた: 増分なし=飛ばない(MTレーンを消費しない)
+    tr.offer('seg1', 'ja', 'Done sentence. growing tail here', undefined, 'me', 'sentence')
+    await delay(30)
+    expect(emits).toHaveLength(1)
+    expect(calls).toEqual(['Done sentence.'])
+    // 文が完結したら増分1文だけ訳して更新
+    tr.offer('seg1', 'ja', 'Done sentence. Second done.', undefined, 'me', 'sentence')
+    await delay(30)
+    expect(emits).toHaveLength(2)
+    expect(calls).toEqual(['Done sentence.', 'Second done.'])
+  })
+})
