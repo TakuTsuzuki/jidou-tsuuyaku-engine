@@ -41,6 +41,8 @@
 | local会議だけquota警告が出ない / 言語保存失敗で実行pairも動く | [AP-30](#ap-30) |
 | Apple言語データの確認が終わらず開始できない / 未対応言語で録音まで止まる | [AP-31](#ap-31) |
 | アプリ終了後も既定入力がNinjaMicのまま / 起動しても実マイクへ戻らない | [AP-32](#ap-32) |
+| 訳が「生成中…」の後に表示されず消える / 結合された長い発話だけ訳が出ない | [AP-33](#ap-33) |
+| APIキーが「未設定」に見える / クラウドに保存しても切り替わらない / 保存した会議が消えた | [AP-34](#ap-34) |
 
 ---
 
@@ -1122,6 +1124,66 @@ markerを消す。
 
 **関連**: S6-11(v2) / [CORE-0](PRINCIPLES.md#core-0) /
 [CORE-3](PRINCIPLES.md#core-3)
+
+---
+
+## AP-33
+
+### own-property undefinedのIPC全量再送が、rendererマージで到着済みデータを消す
+
+**症状**: 訳が「生成中…」と出た後、完成した訳文が一度も表示されずに行ごと消える。結合された
+長い発話(演説・連続発話)ではほぼ100%再現し、「翻訳が終わらない」ように見える。処理モード無関係。
+
+**根因**: 翻訳状態更新(`markTranslationState`)がmain store由来のセグメント全量を`TRANSCRIPT`で
+再送していた。mainのstoreは全target完了までは訳文本文を持たず、結合直後は
+`translations: undefined`を**own propertyとして**持つ。rendererのマージ
+(`upsertTranscriptSegment`の`{...prev, ...incoming}`)は値undefinedのown propertyもコピーする
+(JSのスプレッドは「キーが無い」と「値がundefined」を区別する)ため、`TRANSLATION`で
+到着した直後の訳文を上書きして消した。翻訳完了→状態done再送の順序で必ず起きる。
+2026-08-22の未レビュー一括コミット(7bead0a)で混入。
+
+**対処**: 状態変化は`TRANSLATION`のstate-only更新で送る(S42-1)。`TRANSCRIPT`再送の
+undefinedクリア意味論は、結合時の意図的クリア(`commitAcceptedFinal`)専用として維持する。
+
+**同性質の箇所**: `listen.ts`の`TRANSCRIPT`送信5箇所を列挙して判定した —
+`commitAcceptedFinal`(意図的クリア=正) / partial送(final未満はrenderer側ガードで無害) /
+me speak送(同id再送は毎回translationsを同条件で再計算=無害) / TranscriptAssembler drafts
+(訳発生前=無害) / `markTranslationState`(本件=修正)。今後「部分状態を全量再送で運ぶ」
+IPCを足すときは、送る側のstoreが受け側の持つ全フィールドを持っているかを先に確認する。
+
+**前提**: rendererマージが「own-property undefined=クリア」であること。マージ仕様を
+「undefined無視」へ変えるなら、結合時クリアの経路を先に書き換える。
+
+**関連**: S42-1 / S1-13 / [CORE-0](PRINCIPLES.md#core-0)
+
+---
+
+## AP-34
+
+### 使い捨てuserDataの検証インスタンスを放置し、ユーザーが本物と誤認する
+
+**症状**: 「APIキーが未設定になっている」「クラウドに切り替えて保存しても戻る」「昨日の会議が
+一覧に無い」。正規の`settings.json`は無傷で、コードにも該当バグが無い。
+
+**根因**: 署名検証スモークが`--user-data-dir=/private/tmp/…`(空の使い捨てプロファイル)で
+署名済みappを起動したまま、runlogに「running PID」とだけ書いて終了した(2026-08-23実地。
+PID 74003)。翌日ユーザーがそのウィンドウを正規アプリと誤認して使用。空のuserDataなので
+キー未設定→クラウド恒久非活性→「クラウドなし」、保存はすべて/tmpへ。UIに正規/検証起動の
+区別が無く、ユーザーには見分ける手段が無かった。
+
+**対処**: ①一時userData起動はウィンドウタイトルへ「検証用の一時プロファイル」を恒久表示
+(S42-4。ページ内容は不変=UI parity非影響) ②leave-openを持つハーネスは終了時kill指示を出力
+③検証手順の完了条件に「インスタンス終了+temp userDataの削除」を含める。runlogへ「running
+PID」を書いて終わるのは未完了。
+
+**同性質の箇所**: mkdtempでuserDataを作るハーネス全部(`audio-self-test-real` /
+`cloud-credential-start` / `start-button-real` / UI parityハーネス)。leave-open機構を持つのは
+`start-button-real`のみ(2026-08-23時点の列挙)。
+
+**前提**: 検証は本番と同一の.appを使う方針である(だから見た目では区別できない)。検証専用
+ビルドで区別する方式へ変えるなら、タイトルmarkerの前提は消える。
+
+**関連**: S42-4 / [CORE-0b](PRINCIPLES.md#core-0b)
 
 ---
 

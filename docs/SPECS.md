@@ -546,6 +546,15 @@ engine文書は実装上の差し込み方と縮退だけを所有し、wire sch
 | S41-2 | `test:e2e:start-real`は`otherLanguage=null`のproduction V2 storeを使い、`JIDO_E2E`/catalog/capability/billing fixtureを注入しない。renderer Startから実tapと実micの両セッションを起動し、画面final、`remote.wav`、`mic.wav`、durable segments、履歴を同時に検査しenv dumpを保存する | `npm run test:e2e:start-real` |
 | S41-3 | TCCはdev Electronと署名済み`jp.epistra.jido-tsuyaku-kun`を別identityとして扱う。署名済みappに対し、Microphoneをreset→許可→Start、reset→拒否→明示errorと設定導線、システム設定で再許可→再起動→Startを手動確認する。network chaosは実cloud session中の切断→復帰で録音/AudioJournal/STTの連続、error表示、復帰後の新しい翻訳操作の成功を証拠化する。自動再開はassertしない | Phase 8 runlog + 画面/ログ/env dump |
 
+### S42. 品質修正Phase 0(2026-08-23。訳文消失・設定保護・保存no-op・検証インスタンス誤認)
+
+| ID | 仕様 | テスト |
+|---|---|---|
+| S42-1 | 翻訳状態(queued/running/done/failed)の更新は`TRANSLATION`のstate-only更新で送る。**訳文本文を持たない`TRANSCRIPT`全量再送を行わない**: rendererのTRANSCRIPTマージはown-propertyの`translations: undefined`を「クリア」として適用するため、mainのstoreが訳文を持たない時点の全量再送は到着済みの訳文を消す(AP-33)。undefinedクリアの意味論は結合時の意図的クリア(`commitAcceptedFinal`)専用 | `translationStateResend.test.ts` |
+| S42-2 | `settings.json`(APIキー含む)はtmp+fsync+renameのアトミック書込。読込のparse失敗時は原本を`settings.json.corrupt-<ts>`へrename退避してから既定値で継続し、**壊れた原本を次の保存で黙って上書きしてキーを恒久消去しない** | `settingsStore.test.ts` |
+| S42-3 | 設定保存は保存値の同異にかかわらず実効processingModeを再評価する(同値保存=明示的な再試行要求)。cloud希望またはAPIキー変更の保存はクラウド活性を再probeする。`JIDO_PROCESSING_MODE`指定時は不介入(E2E決定性) | `processingModeSave.test.ts` |
+| S42-4 | 使い捨てuserData(一時ディレクトリ配下)での起動は、ウィンドウタイトルに検証用インスタンスであることを恒久表示する(ページ内容は不変=UI parityへ影響しない)。leave-openを持つE2Eハーネスは終了時のkill指示を出力する(AP-34) | `ephemeralProfile.test.ts` + 実機目視 |
+
 ## H. 検証・E2E
 
 ### S9. E2Eセルフチェック境界
