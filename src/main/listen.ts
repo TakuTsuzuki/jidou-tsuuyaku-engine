@@ -1647,7 +1647,12 @@ export class ListenPipeline {
     const updated = { ...current, translationStates }
     this.latestFinalSegments.set(segmentId, updated)
     this.sessionSegments.set(segmentId, updated)
-    sendToWindow(this.win(), IPC.M2R.TRANSCRIPT, updated)
+    // S42-1(AP-33): mainのstoreは訳文本文を持たないことがある(結合直後・全target完了前)。
+    // ここでTRANSCRIPT全量を再送すると、own-propertyのtranslations:undefinedが
+    // rendererのスプレッドマージで到着済みの訳文を消す。状態だけをTRANSLATIONで届ける
+    for (const target of targets) {
+      this.sendTranslation({ segmentId, lang: target, text: '', done: state === 'done', state })
+    }
   }
 
   /**
