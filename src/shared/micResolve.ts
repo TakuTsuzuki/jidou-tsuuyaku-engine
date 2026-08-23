@@ -47,6 +47,11 @@ export function resolveCaptureDeviceName(
 ): string | null {
   const { e2eMicLabel = null, realMicLabel = null, deadNames = [] } = overrides
 
+  // S9-7 v3: 'off'は取込自体を止める(注入E2Eで実マイクが混入すると、STTの
+  // 音声クロックが注入+実マイクの二重計上で実時間の約2倍に進み、表示時刻・
+  // 保存時刻が全部狂う。2026-08-23のクロストーク検証で実測)
+  if (e2eMicLabel === 'off') return null
+
   if (e2eMicLabel) {
     const match = devices.find(
       (d) => d.inputs > 0 && containsIgnoreCase(d.name, e2eMicLabel)

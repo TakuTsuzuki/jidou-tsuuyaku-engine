@@ -401,6 +401,7 @@ export class MicSessionController {
   }
 
   private warnNoDevice(message?: string): void {
+    if (this.opts.e2eMicLabel === 'off') return // S9-7 v3: 意図した取込停止は警告しない
     if (this.noDeviceWarned) return
     this.noDeviceWarned = true
     this.opts.onMessage?.(
