@@ -9,9 +9,9 @@
 | | |
 |---|---|
 | ブランチ | `feature/language-v2` |
-| テスト | Node `v20.19.3`。fullはsandbox内でserverPoolのlocalhost 3件を除く1316/1316、同3件は通常macOS権限で3/3 green（合計1319）。typecheck/docs green。exact-20 ledgerは15/20 PASS。証跡=[Language V2 runlog](../../docs/codex/RUNLOG-LANGUAGE-V2.md)（root docs=`7c99e00`、engine evidence=`7b9201b`） |
-| 直近の完了 | Core-12=`779ef24`、Phase 8 cleanup=`d8dbe4f`、NinjaMic journal=`f182f71`、LF-15/16=`44969fa`+`0824857`、LF-18=`e635875`、LE2E-05/16=`4edf64f`、LE2E-17=`e7a2a38`、evidence ledger=`7b9201b` |
-| **次の主題** | LE2E-06/07/07b/08の実外部構成、LE2E-09のphrase-boundary/PCM/callback telemetry、TCC、real-cloud network chaos、Kimi external reviewを取得。これらがgreenになる前にPhase 9 composition-root移動を始めない |
+| テスト | Node `v20.19.3`。Phase 8 evidence確定時のfullはsandbox内でserverPoolのlocalhost 3件を除く1316/1316、同3件は通常macOS権限で3/3 green（合計1319）。その後のP10-9は対象3 files/32 tests、typecheck、docs green。Claudeの並行変更開始後はfullを再実行していない。exact-20 ledgerは16/20 PASS。証跡=[Language V2 runlog](../../docs/codex/RUNLOG-LANGUAGE-V2.md)（root docs=`7c99e00`、engine evidence=`7b9201b`、real cloud=`501d8fc`） |
+| 直近の完了 | Core-12=`779ef24`、Phase 8 cleanup=`d8dbe4f`、NinjaMic journal=`f182f71`、LF-15/16=`44969fa`+`0824857`、LF-18=`e635875`、LE2E-05/16=`4edf64f`、LE2E-17=`e7a2a38`、evidence ledger=`7b9201b`、LE2E-07 real cloud=`501d8fc`、P10-9 disk warning=`d145ce8` |
+| **次の主題** | Claudeの未コミット差分を保全したまま、Phase 8のLE2E-06/07b/08/09、TCC、real-cloud network chaos、Kimi external reviewを閉じる。これらがgreenになる前にPhase 9 composition-root移動を始めない。Phase 10はP10-9以外未完了 |
 | 決済トラック | T97 edition分離、T98認証/同意/残量/pack UI、T99 relay/fail-openは実装済み。server v1 staging sliceも検証済み。v1は`G=0`で枯渇時即停止 |
 | ユーザー待ち | β文面専門家確認、署名証明書、招待者計画。原価・遅延の有効な再測定 |
 
@@ -24,9 +24,84 @@
   `supported`は明示prepareだけでdownloadし、unknown/unsupportedは翻訳featureだけを止める。
 - 実Start smoke後のApple Intelligence議事録生成は当該端末で`llm-apple exited`。録音/STT/永続化とは
   別レーンで、Language V2成功証拠にも失敗判定にも混ぜない。再現時はminutesレーンとして調査する。
-- Phase 8 exact-20は`01/02/03/04/05/10/11/12/13/14/15/16/17/18/19`がPASS。
-  `06/07/07b/08`は`blocked_external`、`09`はexact telemetry不足でfail。正本は
+- Phase 8 exact-20は`01/02/03/04/05/07/10/11/12/13/14/15/16/17/18/19`がPASS。
+  `06/07b/08`は`blocked_external`、`09`はexact telemetry不足でfail。正本は
   `test-results/language-v2/phase8-evidence.json`で、`blocked_external`をcompleteに数えない。
+
+## 緊急引き継ぎ（2026-08-23、Claude並行改修開始時点）
+
+ユーザー指示によりCodex側の実装をここで停止し、Claudeへ引き継ぐ。以下は**完了宣言ではなく、
+安全に再開するための作業境界**である。dirty treeへstash/reset/checkoutを行わないこと。
+
+### A. Claude所有として保全する未コミット差分
+
+引き継ぎ作成時に次の非artifact差分が存在した。Codexは内容を変更・stage・commitしていない。
+Claudeが並行作業中のため、この一覧以後の追加は必ず`git status --short`でも再確認する。
+
+- `docs/SPECS.md`（引き継ぎ検証中に追加変更）
+- `scripts/e2e/start-button-real.ts`
+- `src/main/index.ts`
+- `src/main/listen.ts`（`d145ce8`後の追加差分を含む）
+- `src/main/settings.ts`
+- `src/shared/ephemeralProfile.ts`（untracked）
+- `src/shared/processingModeSave.ts`（引き継ぎ検証中に追加、untracked）
+- `tests/settingsStore.test.ts`
+- `tests/ephemeralProfile.test.ts`（untracked）
+- `tests/processingModeSave.test.ts`（引き継ぎ検証中に追加、untracked）
+- `tests/translationStateResend.test.ts`（untracked）
+
+`test-results/`には大量の既存modified/untracked証跡がある。自動削除・一括stageは禁止。rootには
+business/docs系の別owner差分、serverには`src/generated/languageCapabilities.ts`の差分があるため、
+いずれもこのcampaignへ混ぜない。
+
+### B. 今回までに閉じた境界
+
+1. **LE2E-07 real Personal cloud**（`501d8fc`）: signed packaged Personal、fixture 0、保存済み
+   credentialの値を読まず、cloud保存ACK→Start enabled→OpenAI Realtime finalの可視・永続化までPASS。
+   remote WAV 257,644 bytes、mic WAV 251,244 bytes、purchase write 0。秘密を含むheader/query/log 0。
+2. **P10-9 AudioJournal空き容量警告**（`d145ce8`）: 500MB未満は警告だけを表示し、Start gateに
+   しない。対象3 files/32 tests、typecheck、docs checker green。
+3. **Phase 8 ledger**: 16/20 PASS。未完了は06/07b/08/09のみ。fixtureを実provider合格として
+   数えない。
+4. staging serverはhealth green。既存βユーザーでme/consent/document hash/catalog/quotaを検証し、
+   残高は194,089 sen。Stripe test Checkout objectは作成したが支払・production/実金writeは0。
+5. 一時的なstaging user作成スクリプト`/private/tmp/provision-jido-staging-users.cjs`は引き継ぎ時に削除。
+   service-role/JWTの取得や新規アカウント作成は安全審査で実行されていない。
+
+### C. 未完了ゲートと、止めるべき理由
+
+| 対象 | 現在地 | 次の安全な一手 |
+|---|---|---|
+| LE2E-06 | 現MacではNinjaMicが実在・healthyのため「unavailable」をfixture 0で再現不能 | NinjaMic未導入の別物理Macで、Start/STT成功・逐次だけerror・default device不変を取得。tampered helperをPASS扱いしない |
+| LE2E-07b | Commercial real relayのlogin/contract/tokenが未準備 | test/staging accountを正規フローで用意し、再起動なしのcredential/contract再評価をP10-6と一緒に検証 |
+| LE2E-08 | quota 0の実Commercialアカウントがない | staging上で専用zero-balance accountを正規admin経路から用意。fixtureや既存顧客残高変更で代用しない |
+| LE2E-09 | phrase-boundary、PCM gap 0、old callback 0をproduction telemetryで一意観測できない | 先に最小telemetry契約をowner裁定し、race E2Eを追加。debug経路で実経路を変えない |
+| TCC/chaos/Kimi | TCC revoke/regrant、実network断復帰、Kimi G gateが未取得 | macOSの不可避操作だけownerへ依頼。Kimi keyは`KIMI_API_KEY` envだけから読み、文書・ログへ保存しない |
+| Phase 9 | **未着手**。Phase 8全greenが前提 | `UiIpcRegistry`→`BillingRuntime`→`AudioRuntime`の順でmove-only。各commitでfull green、`--color-moved`確認、`index.ts` 200行以下 |
+| P10-4 | planは12言語server wire拡張を要求するが、製品設計は「server migrationなし」と記載。実DB CHECKとHTTP providerはja/en/zh(+auto)のみ | ownerに「新規additive DB migration+OpenAPI/AsyncAPI/version windowを許可」か「Commercial cloudは3言語に制限」の裁定を求める。契約だけ先行変更しない |
+| P10-5 | 有界catch-upの時間幅・dedupe/order・gap置換契約が未裁定 | 数値と順序をownerが決めるまで実装しない。live lane影響0を必須受入にする |
+| P10-6 | relay configを起動時captureする旧構造が残る | idle境界でAPI key/contractを再評価しLE2E-07bへ統合。Claudeの`index.ts`差分と競合するため先に内容をレビュー |
+| P10-7 | driver/routing/loopbackの3層state union、copy、remediation対応が未裁定 | 3構成の実測を先に固定し、closed unionをowner裁定後にTDD。healthy driverをno-signal表示しない |
+| P10-8 | major+2 release前は実施禁止 | 今は触らない |
+
+### D. 最短の再開順
+
+1. 上記Claude差分をファイル単位でレビューし、既存commitとの差分所有権を確定する。
+2. Node `v20.19.3`でtarget→typecheck→docs→fullを実行し、Claude開始時baselineを採る。
+3. LE2E-09 telemetryのowner裁定を先に取り、同時に別Mac/正規staging accountで06/07b/08を並列取得する。
+4. Phase 8の20/20、TCC、chaos、race、Kimi verdictをrunlogへ記録してからPhase 9をmove-onlyで実施する。
+5. Phase 10はP10-6を07bと束ね、P10-4/5/7は上記裁定後に独立packetで進める。P10-8は待機。
+6. 各packetはRED→GREEN→REVIEW、1 packet=1 commit。最後にPersonalの検証済みbuildをfixture env 0で
+   起動したままownerへ渡す。
+
+### E. 引き継ぎ時の注意
+
+- ユーザーが会話へ貼ったAPI key/tokenをコピー・再掲・文書化しない。保存済みcredentialは値を
+  読まずproduct pathから利用する。
+- Parallels Desktop 20.4.2は初期化済みだがVMは0台。Standard licenseではCLI作成不可。
+  GUIで別macOS環境を作るか、NinjaMic未導入の別物理Macを使う。
+- Claude並行変更開始後のfull test/build/Personal起動は未実施。以前のgreenや起動状態を最新差分の
+  合格証拠として流用しない。
 
 ## 0.7 決済トラック: CORE-6(性能最優先)の確立とserver設計への反映(2026-08-17〜18)
 
