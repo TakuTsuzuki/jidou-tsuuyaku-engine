@@ -572,6 +572,13 @@ engine文書は実装上の差し込み方と縮退だけを所有し、wire sch
 |---|---|---|
 | S44-1 | 字幕レーンにpartial由来の速報訳を流す。ProvisionalTranslator=①初回partialは即訳、以後デバウンス(config.listen.provisional) ②文キャッシュ: 完結文は1回だけ訳し、再訳は末尾未完部分のみ ③latest-wins: 同時飛行1、飛行中の更新は完了後1回だけ追走 ④settle(確定)後・reset(セッション境界)後はemitしない(清書レーンが置換) ⑤速報はstate:'running'のTRANSLATIONで届き、UIは暫定スタイルで区別(S3-6 v2)。速報レーンは文脈注入なし(低遅延優先)、失敗は黙殺(清書が最終品質を担保) | `provisionalTranslator.test.ts` + `translationStateResend.test.ts` + `transcriptView.test.ts` |
 
+### S45. ストレス実測からの修正(2026-08-23。同時発話の直列待ち・短発話の誤ラベル破棄)
+
+| ID | 仕様 | テスト |
+|---|---|---|
+| S45-1 | 字幕翻訳のApple MTレーンをch別に分離する: `listen`=相手ch / `listen-me`=自分ch。清書・速報の両方が`translatorFor(track)`で選ぶ。同一レーン共有は同時発話(クロストーク)で先着順の直列待ちになり、速報訳テールがp95 6.4sまで伸びた(ストレス実測)。CORE-1の適用。cloud(LLM API)は並行可能なので同一インスタンス | `helperProcesses.test.ts` |
+| S45-2 | STT言語ラベルを本文スクリプトで補正する(`correctSttLang`): かな→ja / ハングル→ko の**一意対応のみ**。漢字のみ(ja/zh判別不能)とラテン文字(未対応言語との区別不能=S1-6ゲート保護)は上書きしない。ゲート(S1-8)と表示言語・翻訳ターゲットの両方に適用。実測: 1.4秒の日本語相槌がlang=koで届きmeゲートが破棄していた | `langs.test.ts` |
+
 ## H. 検証・E2E
 
 ### S9. E2Eセルフチェック境界
