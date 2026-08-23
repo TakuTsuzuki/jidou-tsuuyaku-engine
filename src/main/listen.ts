@@ -1267,9 +1267,7 @@ export class ListenPipeline {
             target,
             provisionalText,
             incoming.lang === 'auto' ? undefined : incoming.lang,
-            track,
-            // S45-3改: 結合継続は完結文の増分だけ訳す(MTレーン飽和の防止)
-            merging ? 'sentence' : 'live'
+            track
           )
         }
       }
