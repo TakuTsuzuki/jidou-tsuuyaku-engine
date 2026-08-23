@@ -267,3 +267,98 @@ describe('S30-9/S30-17 翻訳レーンの分離とアイドル停止', () => {
     expect(translator.isRunning()).toBe(true)
   })
 })
+
+/**
+ * S43-6: 翻訳キューの直列化とタイムアウト起算。
+ * 実ヘルパー(translate-apple serve)はstdinを1件ずつ処理する完全直列ループ。
+ * 旧実装はキュー待ち中の要求にもrequestTimeoutMsのタイマーを起動していたため、
+ * 先頭の長文1件で後続が全滅し、失敗時の同文再投入が渋滞をさらに太らせた。
+ */
+describe('S43-6 翻訳キューの直列化(1-in-flight)とタイムアウト起算', () => {
+  it('ヘルパーには同時に1件しか流さない(overlapで落ちない)', async () => {
+    // 未応答中に次の行が来たらerrorを返す=直列制約を機械検証するフェイク
+    const strictHelper = join(dir, 'fake-serial-strict')
+    writeFileSync(
+      strictHelper,
+      `#!/usr/bin/env node
+const readline = require('node:readline')
+const rl = readline.createInterface({ input: process.stdin })
+console.log(JSON.stringify({ type: 'ready' }))
+let outstanding = 0
+rl.on('line', (line) => {
+  if (!line.trim()) return
+  const req = JSON.parse(line)
+  if (outstanding > 0) {
+    console.log(JSON.stringify({ id: req.id, error: 'overlap' }))
+    return
+  }
+  outstanding++
+  setTimeout(() => {
+    outstanding--
+    console.log(JSON.stringify({ id: req.id, text: 'ok:' + req.text }))
+  }, 300)
+})
+`
+    )
+    chmodSync(strictHelper, 0o755)
+    const translator = new AppleTranslator({
+      ...opts,
+      helperSrc: strictHelper,
+      helperBin: strictHelper,
+      label: 'apple-mt-serial'
+    })
+    translators.push(translator)
+    const results = await Promise.all([
+      collect(translator, { text: 'one', targetLang: 'ja', sourceLang: 'en' }),
+      collect(translator, { text: 'two', targetLang: 'ja', sourceLang: 'en' }),
+      collect(translator, { text: 'three', targetLang: 'ja', sourceLang: 'en' })
+    ])
+    expect(results).toEqual(['ok:one', 'ok:two', 'ok:three'])
+  })
+
+  it('requestTimeoutMsはキュー待ちを数えない(処理開始からの計測)', async () => {
+    // 1件300msの直列ヘルパー。timeout=500msでも3件連続が全部成功する
+    // (旧実装は投入時起算のため2件目以降がtimeout→再投入→連鎖失敗した)
+    const slowHelper = join(dir, 'fake-serial-slow')
+    writeFileSync(
+      slowHelper,
+      `#!/usr/bin/env node
+const readline = require('node:readline')
+const rl = readline.createInterface({ input: process.stdin })
+console.log(JSON.stringify({ type: 'ready' }))
+const queue = []
+let busy = false
+function next() {
+  if (busy || queue.length === 0) return
+  busy = true
+  const req = queue.shift()
+  setTimeout(() => {
+    console.log(JSON.stringify({ id: req.id, text: 'slow:' + req.text }))
+    busy = false
+    next()
+  }, 300)
+}
+rl.on('line', (line) => {
+  if (!line.trim()) return
+  queue.push(JSON.parse(line))
+  next()
+})
+`
+    )
+    chmodSync(slowHelper, 0o755)
+    const translator = new AppleTranslator({
+      ...opts,
+      helperSrc: slowHelper,
+      helperBin: slowHelper,
+      label: 'apple-mt-slow',
+      requestTimeoutMs: 500
+    })
+    translators.push(translator)
+    const results = await Promise.all([
+      collect(translator, { text: 'a', targetLang: 'ja', sourceLang: 'en' }),
+      collect(translator, { text: 'b', targetLang: 'ja', sourceLang: 'en' }),
+      collect(translator, { text: 'c', targetLang: 'ja', sourceLang: 'en' })
+    ])
+    expect(results).toEqual(['slow:a', 'slow:b', 'slow:c'])
+  })
+})

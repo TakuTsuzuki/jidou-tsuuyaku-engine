@@ -233,13 +233,33 @@ export class AppleTranslator implements Translator {
     return this.readyPromise
   }
 
-  private async translateOnce(req: TranslateRequest & { sourceLang?: Lang }): Promise<string> {
+  /**
+   * S43-6: ヘルパー(translate-apple serve)はstdinを1件ずつ処理する完全直列ループなので、
+   * Node側も1-in-flightで流し、requestTimeoutMsは**処理開始(dispatch)起算**で計る。
+   * 旧実装は投入時に全要求のタイマーを起動していたため、先頭の長文1件で後続の
+   * キュー待ちが全滅し、失敗時の同文再投入(translateStream)が渋滞をさらに太らせた。
+   */
+  private dispatchChain: Promise<void> = Promise.resolve()
+
+  private translateOnce(req: TranslateRequest & { sourceLang?: Lang }): Promise<string> {
     // S30-3: source不明はヘルパー側で自動判定(candidates=サポート言語に制約)
     const source = req.sourceLang ? this.opts.languages[req.sourceLang] : 'auto'
     const target = this.opts.languages[req.targetLang]
     if (!source || !target) {
-      throw new Error(`apple-mt unsupported pair: ${req.sourceLang}->${req.targetLang}`)
+      return Promise.reject(
+        new Error(`apple-mt unsupported pair: ${req.sourceLang}->${req.targetLang}`)
+      )
     }
+    const run = this.dispatchChain.then(() => this.dispatchRequest(source, target, req.text))
+    // 個々の失敗でチェーンを止めない(次の要求は通常どおり流す)
+    this.dispatchChain = run.then(
+      () => undefined,
+      () => undefined
+    )
+    return run
+  }
+
+  private async dispatchRequest(source: string, target: string, text: string): Promise<string> {
     await this.ensureChild()
     const id = this.nextId++
     return new Promise<string>((resolve, reject) => {
@@ -262,7 +282,7 @@ export class AppleTranslator implements Translator {
           id,
           source,
           target,
-          text: req.text,
+          text,
           ...(source === 'auto' ? { candidates: Object.values(this.opts.languages) } : {})
         }) + '\n'
       )
