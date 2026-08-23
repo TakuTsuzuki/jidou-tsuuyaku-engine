@@ -264,6 +264,14 @@ export const config = {
     maxRemoteRepairs: 2
   },
   listen: {
+    /**
+     * S44-1: 字幕の速報(暫定)訳。partialをデバウンス+文キャッシュで訳し、確定前に
+     * 「直して直して」型の暫定訳を出す(清書=確定時の既存レーンが置換する)
+     */
+    provisional: {
+      debounceMs: 350,
+      minTailChars: 4
+    },
     /** S19: 発言ログ調停の履歴窓・類似閾値・時間マージン */
     logArbiter: {
       windowMs: 30_000,

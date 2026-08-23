@@ -45,6 +45,7 @@ import {
   translationTargets
 } from '@shared/langs'
 import { mergeText, shouldMerge } from '@shared/segmentMerge'
+import { ProvisionalTranslator } from './pipeline/translate/provisional'
 import { TranscriptAssembler } from '@shared/transcriptAssembler'
 import { meetingStamp, pad2 } from '@shared/stamp'
 import { renderTranscriptMarkdown } from '@shared/transcriptMarkdown'
@@ -105,6 +106,31 @@ export class ListenPipeline {
   private llm: Llm | null = null
   private providerRefreshGeneration = 0
   private translator: Translator | null = null
+  /**
+   * S44-1: 速報(暫定)訳レーン。partialを文キャッシュ+latest-winsで訳して
+   * state:'running'のTRANSLATIONとして流す。確定時は清書レーン(translate)が置換する
+   */
+  private readonly provisional = new ProvisionalTranslator(
+    async (req) => {
+      const translator = this.translator
+      if (!translator) return ''
+      let out = ''
+      for await (const delta of translator.translateStream({
+        text: req.text,
+        targetLang: req.targetLang,
+        sourceLang: req.sourceLang,
+        mode: 'subtitle',
+        // 速報レーンは低遅延優先: 重い文脈注入は清書レーン(translate)に任せる
+        context: ''
+      })) {
+        out += delta
+      }
+      return out
+    },
+    (segmentId, target, text) =>
+      this.sendTranslation({ segmentId, lang: target, text, done: false, state: 'running' }),
+    () => config.listen.provisional
+  )
   private liveMinutes: LiveMinutesGenerator | null = null
   private meetingStateExtractor: MeetingStateExtractor | null = null
   private liveTimer: ReturnType<typeof setTimeout> | null = null
@@ -459,6 +485,7 @@ export class ListenPipeline {
     for (const job of this.translationJobs.values()) job.pending = null
     this.translationJobs.clear()
     this.pendingTranslate.clear()
+    this.provisional.reset()
     this.latestFinalSegments.clear()
     this.sessionSegments.clear()
     this.lastFinalByTrack.clear()
@@ -1212,6 +1239,19 @@ export class ListenPipeline {
       // finalで既存IDへ結合される断片は、別IDのpartialとしてUIに残さない。
       if (!shouldMerge(lastFinal, incoming)) {
         sendToWindow(this.win(), IPC.M2R.TRANSCRIPT, incoming)
+        // S44-1: 表示中のpartialへ速報訳を流す(providerが訳を供給するレーンは除く)
+        const providerTranslations =
+          track === 'remote' ? this.remoteProvidesTranslations : this.myProvidesTranslations
+        if (!providerTranslations && incoming.text.trim()) {
+          for (const target of this.translationTargetsFor(incoming)) {
+            this.provisional.offer(
+              incoming.id,
+              target,
+              incoming.text,
+              incoming.lang === 'auto' ? undefined : incoming.lang
+            )
+          }
+        }
       }
       return
     }
@@ -1255,6 +1295,9 @@ export class ListenPipeline {
   ): void {
     const lastFinal = this.lastFinalByTrack.get(track) ?? null
     const merged = allowMerge && shouldMerge(lastFinal, incoming)
+
+    // S44-1: 確定=清書レーンへ引き継ぎ。速報レーンはこのidへ以後emitしない
+    this.provisional.settle(incoming.id)
 
     const seg: TranscriptSegment = merged
       ? {

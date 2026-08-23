@@ -137,3 +137,55 @@ describe('S42-1: 翻訳状態の再送が訳文を消さない(7bead0a回帰)', 
     expect(wipers).toEqual([])
   })
 })
+
+describe('S44-1: 速報訳がpartial表示中に流れ、確定で清書に置換される', () => {
+  it('partialに暫定訳(state running)が付き、finalでdone訳へ置換される', async () => {
+    const { config } = await import('../src/main/config')
+    const saved = config.listen.provisional.debounceMs
+    config.listen.provisional.debounceMs = 10
+    try {
+      const send = vi.fn()
+      const win = { webContents: { send } } as unknown as BrowserWindow
+      const pipeline = new ListenPipeline(() => win)
+      await flush()
+      await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+
+      listenSessions[0].emit({
+        utteranceId: 'u1',
+        text: 'We cannot let them.',
+        isFinal: false,
+        lang: 'en',
+        startMs: 0
+      })
+      await new Promise((r) => setTimeout(r, 120))
+
+      const provisional = send.mock.calls.filter(
+        ([ch, p]) =>
+          ch === IPC.M2R.TRANSLATION &&
+          (p as TranslationUpdate).state === 'running' &&
+          (p as TranslationUpdate).text.length > 0 &&
+          !(p as TranslationUpdate).done
+      )
+      expect(provisional.length).toBeGreaterThan(0)
+      expect((provisional[0][1] as TranslationUpdate).text).toBe('ja訳:We cannot let them.')
+
+      listenSessions[0].emit({
+        utteranceId: 'u1',
+        text: 'We cannot let them.',
+        isFinal: true,
+        lang: 'en',
+        startMs: 0,
+        endMs: 1800
+      })
+      await new Promise((r) => setTimeout(r, 120))
+
+      const segments = replayRenderer(send)
+      const remote = segments.filter((s) => s.speaker !== 'me')
+      expect(remote).toHaveLength(1)
+      expect(remote[0].translations?.ja).toBe('ja訳:We cannot let them.')
+      expect(remote[0].translationStates?.ja).toBe('done')
+    } finally {
+      config.listen.provisional.debounceMs = saved
+    }
+  })
+})
