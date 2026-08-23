@@ -204,6 +204,12 @@ async function main(): Promise<void> {
     await waitForVisibleApp(debugPort, 20_000)
     preserveUserData = true
     console.log(JSON.stringify({ leaveOpen: true, pid: child.pid, debugPort, userData }))
+    // S42-4(AP-33): 放置した検証インスタンスをユーザーが本物と誤認した実地事故(2026-08-23)。
+    // leave-openを使ったら、検証が終わり次第このpidを必ずkillすること。
+    console.log(
+      `⚠ leave-open: 検証インスタンス(pid=${child.pid})が使い捨てuserDataで動き続けています。` +
+        `検証終了時に必ず kill ${child.pid} すること(放置するとユーザーが本物と誤認する)`
+    )
   }
 }
 

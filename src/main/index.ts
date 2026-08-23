@@ -10,7 +10,13 @@ import {
   systemPreferences
 } from 'electron'
 import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 import { appendFile, mkdirSync } from 'node:fs'
+import { defaultTmpRoots, isEphemeralUserData } from '@shared/ephemeralProfile'
+import {
+  decideProcessingModeOnSave,
+  shouldRefreshCloudHealthOnSave
+} from '@shared/processingModeSave'
 import 'dotenv/config'
 import { IPC } from '@shared/ipc'
 import type {
@@ -269,6 +275,18 @@ function createCockpit(): void {
       sandbox: false
     }
   })
+  // S42-4(AP-33): 使い捨てuserData(検証ハーネス起動)を正規起動と誤認しない。
+  // 2026-08-23実地: 放置された署名検証インスタンスをユーザーが本物と誤認し、
+  // 「APIキー未設定・クラウドに切り替わらない」として現れた。タイトルで恒久表示する
+  // (ページ内容には触れないのでUI parityスクリーンショットへ影響しない)
+  if (isEphemeralUserData(app.getPath('userData'), defaultTmpRoots(tmpdir()))) {
+    const marker = '自動通訳くん [検証用の一時プロファイル — 本番設定は読まれていません]'
+    cockpit.setTitle(marker)
+    cockpit.on('page-title-updated', (event) => {
+      event.preventDefault()
+      cockpit?.setTitle(marker)
+    })
+  }
   // S22: 画面共有・録画にコクピットを映さない(既定ON。設定でOFF可)。
   // macOSではNSWindow.sharingType=.noneに相当し、Zoom/Meetの共有画面に現れない
   cockpit.setContentProtection(loadSettings().screenShareProtection)
@@ -1059,23 +1077,29 @@ app.whenReady().then(() => {
     // 副作用は変更キーに応じて選択する。言語変更のたびにLLM再検出やfn-listenerの
     // kill→respawnを走らせない(レイテンシ最優先+PTT監視の瞬断防止)
     let providersRefreshed = false
-    if (
-      next.processingMode !== prev.processingMode
-    ) {
-      // S32-4: 実効モードはクラウド活性と合成する(オフラインでcloudを選んでも実効はlocal)
-      const desired = effectiveProcessingMode(next.processingMode)
-      if (speak.phaseNow() === 'idle') {
-        pendingProcessingMode = null
-        await applyProcessingMode(desired)
-        providersRefreshed = true
-      } else {
-        // 保存は済ませ、現在セッションのproviderは固定。idle復帰時に次セッション用へ反映する。
-        pendingProcessingMode = desired
-      }
-    }
-    if (patch.openaiApiKey !== undefined) {
-      // S32-2: キーの有無はクラウド活性の構成要素(活性が変われば上のonChangeが走る)
+    if (shouldRefreshCloudHealthOnSave(next.processingMode, patch.openaiApiKey !== undefined)) {
+      // S32-2/S42-3: キーの有無はクラウド活性の構成要素。cloud希望の保存は
+      // 「同じ値の保存し直し」であっても明示的な再試行要求として活性を再評価する
+      // (活性が変われば onCloudAvailability が実効モードを追従させる)
       getCloudHealth().refresh()
+    }
+    // S32-4/S42-3: 実効モードはクラウド活性と合成し、保存のたびに必ず再評価する
+    // (旧実装のprev!==nextガードは、縮退状態からの保存し直しを黙殺した)
+    const decision = decideProcessingModeOnSave({
+      savedMode: next.processingMode,
+      prevSavedMode: prev.processingMode,
+      desired: effectiveProcessingMode(next.processingMode),
+      currentMode: getProcessingMode(),
+      speakIdle: speak.phaseNow() === 'idle',
+      envOverride: !!process.env.JIDO_PROCESSING_MODE
+    })
+    if (decision === 'apply-now') {
+      pendingProcessingMode = null
+      await applyProcessingMode(effectiveProcessingMode(next.processingMode))
+      providersRefreshed = true
+    } else if (decision === 'pending') {
+      // 保存は済ませ、現在セッションのproviderは固定。idle復帰時に次セッション用へ反映する。
+      pendingProcessingMode = effectiveProcessingMode(next.processingMode)
     }
     if (patch.openaiApiKey !== undefined && !providersRefreshed) {
       await listen.refreshProviders() // LLM再検出(OpenAI/ローカル)
