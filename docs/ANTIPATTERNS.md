@@ -40,6 +40,7 @@
 | クラウド設定なのにWhisperと表示 / 実ドライバは正常なのにループバック故障と出る | [AP-29](#ap-29) |
 | local会議だけquota警告が出ない / 言語保存失敗で実行pairも動く | [AP-30](#ap-30) |
 | Apple言語データの確認が終わらず開始できない / 未対応言語で録音まで止まる | [AP-31](#ap-31) |
+| アプリ終了後も既定入力がNinjaMicのまま / 起動しても実マイクへ戻らない | [AP-32](#ap-32) |
 
 ---
 
@@ -1093,6 +1094,34 @@ installed以外はlocal翻訳featureだけを拒否する。Startはmic permissi
 
 **関連**: R26-11 / S11-11 / [CORE-1](PRINCIPLES.md#core-1) /
 [CORE-2](PRINCIPLES.md#core-2)
+
+---
+
+## AP-32
+
+### 復元失敗時にもroute journalを削除し、NinjaMicへ固着する
+
+**症状**: 通訳区間が終わった後または異常終了後も、macOSの既定入力が`NinjaMic 16ch`のままになる。
+次回起動しても実マイクへ戻らず、`audio-state.json`も残っていないため安全な復元先を特定できない。
+
+**根因**: `interpreterOff()`が`set-default-input`の成否にかかわらず`finally`でroute journalを削除していた。
+CoreAudio helperが一時失敗する、または成功を返しても実デバイスが切り替わらないと、復元先UIDだけを失い、
+次回の`recoverAudioRouteAtStartup()`はfile無しのno-opになる。現端末で観測した
+「NinjaMic固着+journal無し」がこの経路かユーザーの手動選択かは、失われたjournalなしには断定できない。
+
+**対処**: 記録済みUIDへの切替後にCoreAudioの`defaultInput`を再取得して照合し、成功確認後だけjournalを削除する。
+helper失敗、UID照合失敗、復元可能な実マイク不在ではjournalを保持し、次回起動で同じ記録済みUIDへ再試行する。
+journalが無い場合は任意の実マイクを推測して変更しない(S6-11 v2)。
+
+**同性質の箇所**: crash recovery、atomic migration、課金recoveryなど、再試行に必要なdurable markerを
+副作用の完了確認前に消す処理すべて。API/helperの成功応答だけでなく、可能な場合は実状態をread-backしてから
+markerを消す。
+
+**前提**: 復元先UIDは通訳開始直前に保存済みである。journal自体が存在しない端末では、どの実マイクが
+ユーザーの選択だったか判別できないため自動復元しない。
+
+**関連**: S6-11(v2) / [CORE-0](PRINCIPLES.md#core-0) /
+[CORE-3](PRINCIPLES.md#core-3)
 
 ---
 
