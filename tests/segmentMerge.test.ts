@@ -73,3 +73,35 @@ describe('S27-12 同語反復の検出(無音入力での幻覚)', () => {
     expect(isNoiseText('no, no, no, no, yes')).toBe(true)
   })
 })
+
+/**
+ * S43-1: 結合の上限。上限のない結合は「gap<2秒が続く限り永久成長」し
+ * (whisperの強制分割直後はgap=0で必ず連鎖)、巨大文の一括翻訳が
+ * リアルタイム性を殺した(2026-08-23実地: 演説動画で1セグメントが分単位に成長)。
+ */
+describe('S43-1 shouldMerge: 結合セグメントの上限(時間・文字数)', () => {
+  it('累積時間が上限以内なら結合し、上限を超える結合は拒否する', () => {
+    const prev = segment({ startMs: 0, endMs: 14_000 })
+    expect(shouldMerge(prev, segment({ id: 's2', startMs: 14_000, endMs: 14_900 }))).toBe(true)
+    const grown = segment({ startMs: 0, endMs: 15_000 })
+    expect(shouldMerge(grown, segment({ id: 's3', startMs: 15_000, endMs: 16_000 }))).toBe(false)
+  })
+
+  it('累積文字数が上限を超える結合は拒否する', () => {
+    const prev = segment({ startMs: 0, endMs: 3_000, text: 'a'.repeat(290) })
+    expect(shouldMerge(prev, segment({ id: 's2', startMs: 3_000, endMs: 3_500, text: 'short' }))).toBe(
+      true
+    )
+    expect(
+      shouldMerge(prev, segment({ id: 's3', startMs: 3_000, endMs: 3_500, text: 'b'.repeat(20) }))
+    ).toBe(false)
+  })
+
+  it('強制分割直後のgap=0連鎖は上限で必ず止まる(永久成長の遮断)', () => {
+    // whisperのmaxUtteranceSec=25の強制分割は utteranceStartMs=直前endMs で
+    // gap=0の断片列を作る。上限がないと無限に1セグメントへ育つ
+    let acc = segment({ startMs: 0, endMs: 25_000, text: 'x'.repeat(100) })
+    const next = segment({ id: 'chain', startMs: 25_000, endMs: 50_000, text: 'y'.repeat(100) })
+    expect(shouldMerge(acc, next)).toBe(false)
+  })
+})
