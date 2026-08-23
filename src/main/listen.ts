@@ -38,6 +38,7 @@ import { generateMeetingTitle } from './pipeline/minutes/TitleGenerator'
 import { setAutoTitle } from './history'
 import { config } from './config'
 import {
+  correctSttLang,
   gateSttEvent,
   inferSupportedLang,
   missingTranslationTargets,
@@ -106,13 +107,19 @@ export class ListenPipeline {
   private llm: Llm | null = null
   private providerRefreshGeneration = 0
   private translator: Translator | null = null
+  /** S45-1: 自分ch字幕専用の翻訳レーン(localモード)。相手chと直列待ちを共有しない */
+  private translatorMe: Translator | null = null
+
+  private translatorFor(track: 'remote' | 'me'): Translator | null {
+    return track === 'me' ? (this.translatorMe ?? this.translator) : this.translator
+  }
   /**
    * S44-1: 速報(暫定)訳レーン。partialを文キャッシュ+latest-winsで訳して
    * state:'running'のTRANSLATIONとして流す。確定時は清書レーン(translate)が置換する
    */
   private readonly provisional = new ProvisionalTranslator(
     async (req) => {
-      const translator = this.translator
+      const translator = this.translatorFor(req.track)
       if (!translator) return ''
       let out = ''
       for await (const delta of translator.translateStream({
@@ -240,6 +247,9 @@ export class ListenPipeline {
         : llm
           ? new LlmTranslator(llm)
           : null
+    // S45-1: 自分ch字幕は別レーン。cloud(LLM API)は並行可能なので同一インスタンスでよい
+    this.translatorMe =
+      getProcessingMode() === 'local' ? getMtLane('listen-me') : this.translator
     const minutesLlm = await getLlm('live-minutes', true)
     if (generation !== this.providerRefreshGeneration) return
     this.liveMinutes = minutesLlm ? new LiveMinutesGenerator(minutesLlm, this.store) : null
@@ -1215,7 +1225,9 @@ export class ListenPipeline {
       }
       return
     }
-    const detectedLang = normalizeLang(e.lang) ?? inferSupportedLang(e.text)
+    // S45-2: 表示言語・翻訳ターゲットもゲートと同じラベル補正を通す
+    // (ko誤ラベルのままだと原文言語表示と翻訳方向が狂う)
+    const detectedLang = correctSttLang(normalizeLang(e.lang), e.text) ?? inferSupportedLang(e.text)
     // S19-3/S43-4: 表示時刻はListen開始起点の壁時計経過へ全レーン統一(me含む)
     const clockAnchorMs =
       (speaker === 'me' ? this.myClockAnchorMs : this.remoteClockAnchorMs) ?? 0
@@ -1248,7 +1260,8 @@ export class ListenPipeline {
               incoming.id,
               target,
               incoming.text,
-              incoming.lang === 'auto' ? undefined : incoming.lang
+              incoming.lang === 'auto' ? undefined : incoming.lang,
+              track
             )
           }
         }
@@ -1518,7 +1531,8 @@ export class ListenPipeline {
 
   private async translate(seg: TranscriptSegment, threadGeneration: number): Promise<void> {
     if (threadGeneration !== this.threadGeneration) return
-    const translator = this.translator
+    // S45-1: 清書もch別レーン(同時発話で相手chの字幕を待たせない)
+    const translator = this.translatorFor(seg.speaker === 'me' ? 'me' : 'remote')
     if (!translator) {
       this.pendingTranslate.set(seg.id, seg)
       return

@@ -183,7 +183,13 @@ export function getFmLane(lane: LlmLane): AppleFmClient {
 }
 
 /** 翻訳レーン: listen=相手ch字幕 / speak=逐次通訳(S30-9。互いを待たせない) */
-export type AppleMtLane = 'listen' | 'speak'
+/**
+ * S45-1: 'listen'=相手ch字幕 / 'listen-me'=自分ch字幕 / 'speak'=逐次通訳。
+ * 相手と自分の字幕翻訳が同一レーンを共有すると、同時発話(クロストーク)で
+ * 先着順の直列待ちになり、速報訳のテールがp95 6.4sまで伸びた(ストレス実測)。
+ * CORE-1: レーンは互いをブロックしない
+ */
+export type AppleMtLane = 'listen' | 'listen-me' | 'speak'
 
 const mtLanes = new Map<AppleMtLane, AppleTranslator>()
 

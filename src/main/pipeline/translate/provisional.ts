@@ -27,6 +27,8 @@ export interface ProvisionalRequest {
   text: string
   targetLang: Lang
   sourceLang?: Lang
+  /** S45-1: 翻訳レーン選択用(remote/meで別プロセス。CORE-1) */
+  track: 'remote' | 'me'
 }
 
 type TranslateFn = (req: ProvisionalRequest) => Promise<string>
@@ -35,6 +37,7 @@ type EmitFn = (segmentId: string, target: Lang, text: string) => void
 interface SegmentState {
   target: Lang
   sourceLang?: Lang
+  track: 'remote' | 'me'
   latestText: string
   lastTranslatedText: string
   sentenceCache: Map<string, string>
@@ -70,13 +73,20 @@ export class ProvisionalTranslator {
   ) {}
 
   /** partial到着ごとに呼ぶ。デバウンス後にlatest-winsで訳す */
-  offer(segmentId: string, target: Lang, fullText: string, sourceLang?: Lang): void {
+  offer(
+    segmentId: string,
+    target: Lang,
+    fullText: string,
+    sourceLang: Lang | undefined,
+    track: 'remote' | 'me'
+  ): void {
     let s = this.segments.get(segmentId)
     if (s?.closed) return
     if (!s) {
       s = {
         target,
         sourceLang,
+        track,
         latestText: fullText,
         lastTranslatedText: '',
         sentenceCache: new Map(),
@@ -137,7 +147,8 @@ export class ProvisionalTranslator {
           cached = await this.translate({
             text: sentence,
             targetLang: s.target,
-            sourceLang: s.sourceLang
+            sourceLang: s.sourceLang,
+            track: s.track
           })
           if (s.closed) return
           s.sentenceCache.set(sentence, cached)
@@ -148,7 +159,8 @@ export class ProvisionalTranslator {
         const tailTr = await this.translate({
           text: tail,
           targetLang: s.target,
-          sourceLang: s.sourceLang
+          sourceLang: s.sourceLang,
+          track: s.track
         })
         if (s.closed) return
         parts.push(tailTr)

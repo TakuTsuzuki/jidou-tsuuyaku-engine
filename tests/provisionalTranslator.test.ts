@@ -39,13 +39,13 @@ describe('S44-1: 速報(暫定)訳レーン', () => {
 
   it('デバウンス後に暫定訳をemitし、完結文はキャッシュして再訳しない', async () => {
     const { calls, emits, tr } = harness()
-    tr.offer('seg1', 'ja', 'We cannot let them.')
+    tr.offer('seg1', 'ja', 'We cannot let them.', undefined, 'remote')
     await delay(30)
     expect(emits).toHaveLength(1)
     expect(emits[0].text).toBe('ja(We cannot let them.)')
 
     // 同じ文+末尾未完部分が伸びた: 完結文は再訳せず末尾だけ訳す
-    tr.offer('seg1', 'ja', 'We cannot let them. You will see')
+    tr.offer('seg1', 'ja', 'We cannot let them. You will see', undefined, 'remote')
     await delay(30)
     expect(emits).toHaveLength(2)
     expect(emits[1].text).toBe('ja(We cannot let them.)ja(You will see)')
@@ -54,10 +54,10 @@ describe('S44-1: 速報(暫定)訳レーン', () => {
 
   it('飛行中の新partialはlatest-winsで1回だけ追走する', async () => {
     const { calls, emits, tr } = harness(25)
-    tr.offer('seg1', 'ja', 'first version')
+    tr.offer('seg1', 'ja', 'first version', undefined, 'remote')
     await delay(15) // デバウンス発火→飛行中
-    tr.offer('seg1', 'ja', 'second version A')
-    tr.offer('seg1', 'ja', 'second version B')
+    tr.offer('seg1', 'ja', 'second version A', undefined, 'remote')
+    tr.offer('seg1', 'ja', 'second version B', undefined, 'remote')
     await delay(120)
     // 1回目(first)+追走1回(最新のB)。Aは訳されない
     expect(emits.map((e) => e.text)).toEqual(['ja(first version)', 'ja(second version B)'])
@@ -66,20 +66,20 @@ describe('S44-1: 速報(暫定)訳レーン', () => {
 
   it('settle後はemitしない(清書レーンとの競合防止)', async () => {
     const { emits, tr } = harness(25)
-    tr.offer('seg1', 'ja', 'will be settled')
+    tr.offer('seg1', 'ja', 'will be settled', undefined, 'remote')
     await delay(15) // 飛行中
     tr.settle('seg1')
     await delay(80)
     expect(emits).toHaveLength(0)
     // settle後の再offerも無視
-    tr.offer('seg1', 'ja', 'after settle')
+    tr.offer('seg1', 'ja', 'after settle', undefined, 'remote')
     await delay(40)
     expect(emits).toHaveLength(0)
   })
 
   it('reset後は全セグメントが無効', async () => {
     const { emits, tr } = harness()
-    tr.offer('seg1', 'ja', 'before reset')
+    tr.offer('seg1', 'ja', 'before reset', undefined, 'remote')
     tr.reset()
     await delay(40)
     expect(emits).toHaveLength(0)
@@ -87,7 +87,7 @@ describe('S44-1: 速報(暫定)訳レーン', () => {
 
   it('短すぎる末尾は訳さない(点滅防止)', async () => {
     const { calls, tr } = harness()
-    tr.offer('seg1', 'ja', 'Complete sentence. ab')
+    tr.offer('seg1', 'ja', 'Complete sentence. ab', undefined, 'remote')
     await delay(30)
     expect(calls).toEqual(['Complete sentence.'])
   })
@@ -96,7 +96,7 @@ describe('S44-1: 速報(暫定)訳レーン', () => {
 describe('S44-1: 初回partialは即訳(デバウンス待ちなし)', () => {
   it('最初のofferはデバウンス0で飛ぶ', async () => {
     const { emits, tr } = harness()
-    tr.offer('seg1', 'ja', 'Immediate first.')
+    tr.offer('seg1', 'ja', 'Immediate first.', undefined, 'remote')
     await delay(5) // debounceMs=10より短い待ちでemit済み
     expect(emits).toHaveLength(1)
     expect(emits[0].text).toBe('ja(Immediate first.)')
