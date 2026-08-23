@@ -1,0 +1,174 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, expect, it, vi } from 'vitest'
+import type { LanguagePreferencesSnapshot } from '@shared/languagePreferences'
+import { createApplicationSelection } from '@shared/languageProfile'
+import { LanguageController } from '../src/main/language/LanguageController'
+import { LanguageRuntimeCoordinator } from '../src/main/language/LanguageRuntimeCoordinator'
+import { prepareTranslationFeatureStart } from '../src/main/language/translationFeatureStart'
+import { SpeakLanguageSwitchBoundary } from '../src/main/speak/languageSwitch'
+import { catalogFixture } from './fixtures/languageCatalog'
+
+const preferences = (
+  otherLanguage: 'en' | null = 'en',
+  hydration: LanguagePreferencesSnapshot['hydration'] = 'ready'
+): LanguagePreferencesSnapshot => ({
+  hydration,
+  preferences: {
+    schemaVersion: 2,
+    revision: 1,
+    selfLanguage: 'ja',
+    otherLanguage,
+    selfLanguageSource: 'user',
+    v1MtimeAtMigration: null
+  },
+  selectableLanguages: ['en', 'ja', 'zh-Hans', 'ko'],
+  pending: false,
+  issue: hydration === 'read_error' ? 'save_failed' : 'none'
+})
+
+const availableContext = () => ({
+  hasPairCapability: true,
+  path: 'cloud' as const,
+  localPairReadiness: 'installed' as const,
+  hasCredential: true,
+  quotaState: { kind: 'available' as const },
+  ninjaMic: { device: 'ready' as const, selfTest: 'ok' as const },
+  whisperModel: 'ready' as const,
+  preferencesReadable: true
+})
+
+describe('LF-15 production feature-start composition', () => {
+  it.each(['consecutive', 'simultaneous'] as const)(
+    'authorizes %s only after the closed guard succeeds',
+    async (feature) => {
+      const authorize = vi.fn(async () => undefined)
+      const selection = createApplicationSelection(
+        { myLanguage: 'ja', meetingLanguage: 'en' },
+        feature,
+        'relay',
+        { local: false, cloud: 'relay' },
+        catalogFixture
+      )
+      const result = await prepareTranslationFeatureStart(feature, {
+        preferences: () => preferences(),
+        path: () => 'cloud',
+        select: () => selection,
+        context: async () => availableContext(),
+        authorize,
+        announce: vi.fn()
+      })
+      expect(result).toEqual({ available: true })
+      expect(authorize).toHaveBeenCalledExactlyOnceWith(selection)
+    }
+  )
+
+  it.each([
+    ['other_language_missing', preferences(null), availableContext()],
+    ['pair_unavailable', preferences(), { ...availableContext(), hasPairCapability: false }],
+    ['credential_missing', preferences(), { ...availableContext(), hasCredential: false }],
+    ['ninjamic_unavailable', preferences(), {
+      ...availableContext(), ninjaMic: { device: 'ready' as const, selfTest: 'no-signal' as const }
+    }]
+  ] as const)('%s blocks only the requested feature and never authorizes runtime', async (reason, snapshot, context) => {
+    const authorize = vi.fn()
+    const announce = vi.fn()
+    const selection = createApplicationSelection(
+      { myLanguage: 'ja', meetingLanguage: 'en' },
+      'consecutive',
+      'relay',
+      { local: false, cloud: 'relay' },
+      catalogFixture
+    )
+    const result = await prepareTranslationFeatureStart('consecutive', {
+      preferences: () => snapshot,
+      path: () => 'cloud',
+      select: () => reason === 'pair_unavailable' ? null : selection,
+      context: async () => context,
+      authorize,
+      announce
+    })
+    expect(result).toMatchObject({ available: false, reason })
+    expect(authorize).not.toHaveBeenCalled()
+    expect(announce).toHaveBeenCalledTimes(1)
+  })
+
+  it('guards a cloud-requested local fallback with the authorized local path', async () => {
+    const authorize = vi.fn()
+    const localFallback = createApplicationSelection(
+      { myLanguage: 'ja', meetingLanguage: 'en' },
+      'consecutive',
+      'local',
+      { local: true, cloud: false },
+      catalogFixture
+    )
+    const result = await prepareTranslationFeatureStart('consecutive', {
+      preferences: () => preferences(),
+      path: () => 'cloud',
+      select: () => localFallback,
+      context: async ({ path }) => ({
+        ...availableContext(),
+        path,
+        localPairReadiness: 'supported'
+      }),
+      authorize,
+      announce: vi.fn()
+    })
+    expect(result).toMatchObject({
+      available: false,
+      reason: 'local_language_download_required'
+    })
+    expect(authorize).not.toHaveBeenCalled()
+  })
+})
+
+describe('LF-16 initial feature selection', () => {
+  it('authorizes e1 through the existing runtime owner while Start itself creates no provider attempt', async () => {
+    const order: string[] = []
+    const owner = new LanguageController({ write: vi.fn(async () => undefined) }, catalogFixture)
+    const boundary = new SpeakLanguageSwitchBoundary({
+      phaseNow: () => 'idle',
+      waitUntilIdle: async () => undefined,
+      stopLiveInput: vi.fn(),
+      cancelUnsentLive: vi.fn(),
+      drainCommittedLive: vi.fn(async () => undefined),
+      applySelection: vi.fn(async () => undefined),
+      resumeLive: vi.fn(async () => undefined)
+    })
+    const runtime = new LanguageRuntimeCoordinator(owner, {
+      select: (pair, mode) => createApplicationSelection(
+        pair, mode, 'relay', { local: false, cloud: 'relay' }, catalogFixture
+      ),
+      prepareLocal: vi.fn(),
+      boundary,
+      setCloudAttempt: async (attempt) => {
+        order.push(`provider:${attempt?.activeEpoch ?? 'none'}`)
+        return true
+      },
+      log: vi.fn(),
+      publish: vi.fn()
+    })
+
+    expect(owner.currentCloudAttempt()).toBeNull()
+    expect(order).toEqual([])
+    await runtime.change({
+      expectedSnapshotRevision: 0,
+      pair: { myLanguage: 'ja', meetingLanguage: 'en' },
+      mode: 'simultaneous'
+    })
+    expect(order).toEqual(['provider:1'])
+    expect(owner.currentCloudAttempt()).toMatchObject({ activeEpoch: 1, mode: 'simultaneous' })
+  })
+
+  it('production handlers call the guard immediately before each feature and relay has a startMeeting owner', () => {
+    const source = readFileSync(join(process.cwd(), 'src/main/index.ts'), 'utf8')
+    const start = source.slice(source.indexOf('IPC.R2M.LISTEN_START'), source.indexOf('IPC.R2M.LISTEN_STOP'))
+    const consecutive = source.slice(source.indexOf('speak.beforeConsecutiveStart'), source.indexOf('IPC.R2M.SPEAK_COMMIT'))
+    const simultaneous = source.slice(source.indexOf('IPC.R2M.SPEAK_LIVE'), source.indexOf('IPC.R2M.STATUS_GET'))
+    expect(start).not.toContain('prepareTranslationFeatureStart')
+    expect(start).toContain('listen.setInitialCapabilitySelection(null)')
+    expect(consecutive).toContain("prepareFeatureStart('consecutive'")
+    expect(simultaneous).toContain("prepareFeatureStart('simultaneous'")
+    expect(source).toContain('relay.startMeeting(meetingId, relayAttempt)')
+  })
+})

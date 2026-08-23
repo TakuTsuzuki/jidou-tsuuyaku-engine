@@ -13,7 +13,13 @@ import { join } from 'node:path'
 import { appendFile, mkdirSync } from 'node:fs'
 import 'dotenv/config'
 import { IPC } from '@shared/ipc'
-import type { ListenOptions, ProcessingMode, SettingsPatch, UserSettings } from '@shared/types'
+import type {
+  ListenOptions,
+  LoopbackResult,
+  ProcessingMode,
+  SettingsPatch,
+  UserSettings
+} from '@shared/types'
 import { config } from './config'
 import { createCommercialEdition } from '@edition/main'
 import { startDebugServer } from './debugServer'
@@ -68,6 +74,11 @@ import { LanguagePreferencesService } from './language/LanguagePreferencesServic
 import { registerLanguagePreferencesIpc } from './language/registerLanguagePreferencesIpc'
 import { LocalTranslationReadinessService } from './language/LocalTranslationReadinessService'
 import { registerLocalTranslationReadinessIpc } from './language/registerLocalTranslationReadinessIpc'
+import { prepareTranslationFeatureStart } from './language/translationFeatureStart'
+import type {
+  TranslationFeature,
+  TranslationFeatureAvailability
+} from './language/translationFeatureAvailability'
 import {
   prepareApplePair,
   probeApplePairReadiness
@@ -83,7 +94,9 @@ import {
 import {
   createApplicationSelection,
   type CloudAttemptEpoch,
-  type RelayCloudAttemptEpoch
+  type EpochPair,
+  type RelayCloudAttemptEpoch,
+  type RunnableCapabilitySelection
 } from '@shared/languageProfile'
 import { toWireV1 } from '@shared/generated/languageCapabilities'
 import { isSelectableLanguageId } from '@shared/coreLanguages'
@@ -109,6 +122,7 @@ let billingNotificationDedupe: BillingNotificationDedupeStore | null = null
 let languageBootstrap: LanguageBootstrap | null = null
 let languageRuntime: LanguageRuntimeCoordinator | null = null
 let whisperModelManager: WhisperModelManager | null = null
+let latestNinjaMicSelfTest: LoopbackResult = 'unavailable'
 const languageUiParityRun =
   process.env.JIDO_E2E_UI_PARITY === '1' &&
   process.env.JIDO_E2E === '1' &&
@@ -587,7 +601,12 @@ app.whenReady().then(() => {
       }
       if (attempt.path === 'relay') {
         if (!relay) return false
-        return relay.setCloudAttempt(attempt as RelayCloudAttemptEpoch)
+        const meetingId = listen.currentMeetingId()
+        if (!meetingId) return false
+        const relayAttempt = attempt as RelayCloudAttemptEpoch
+        return relay.currentCloudAttempt()
+          ? relay.setCloudAttempt(relayAttempt)
+          : relay.startMeeting(meetingId, relayAttempt)
       }
       // Personal directはlocal provider publish後に新targetが次発話から有効。
       queueMicrotask(() => {
@@ -600,6 +619,103 @@ app.whenReady().then(() => {
     log: (change) => listen.logLanguageChange(change),
     publish: () => undefined
   })
+  const featureLanguageBootstrap = languageBootstrap
+  const featureLanguageRuntime = languageRuntime
+
+  const announceTranslationGuard = (
+    result: Exclude<TranslationFeatureAvailability, { available: true }>
+  ): void => {
+    const messages: Record<typeof result.reason, string> = {
+      other_language_missing: '相手の言語を選ぶと通訳を利用できます。録音と文字起こしは継続します。',
+      pair_unavailable: 'この言語ペアの通訳は現在の処理経路では利用できません。',
+      credential_missing: 'クラウド通訳にはAPIキーまたはログインが必要です。設定を確認してください。',
+      quota_exhausted: 'クラウド利用枠を使い切りました。録音と文字起こしは継続します。',
+      grace: 'クラウド利用枠の猶予状態を確認してください。録音と文字起こしは継続します。',
+      recovery_pending: 'クラウド利用枠を更新しています。録音と文字起こしは継続します。',
+      quota_unavailable: 'クラウド利用枠を確認できないため通訳を開始できません。録音と文字起こしは継続します。',
+      ninjamic_unavailable: 'NinjaMicの送出診断を確認できないため逐次通訳を開始できません。録音と文字起こしは継続します。',
+      model_missing: '音声認識モデルの準備完了後に通訳を再試行してください。録音は継続します。',
+      preferences_unreadable: '言語設定を読み取れないため通訳を開始できません。録音と文字起こしは継続します。',
+      local_language_download_required: 'ローカル翻訳の言語データを準備してください。',
+      local_language_status_unknown: 'ローカル翻訳の状態を確認できません。設定から再確認してください。'
+    }
+    listen.announceMessage(messages[result.reason])
+  }
+
+  const sameRuntimeSelection = (
+    current: EpochPair,
+    next: RunnableCapabilitySelection
+  ): boolean => (
+    current.pair.myLanguage === next.pair.myLanguage &&
+    current.pair.meetingLanguage === next.pair.meetingLanguage &&
+    current.mode === next.mode &&
+    current.displayPath === next.displayPath
+  )
+
+  const prepareFeatureStart = async (feature: TranslationFeature): Promise<boolean> => {
+    const availability = await prepareTranslationFeatureStart(feature, {
+      preferences: () => languagePreferences.snapshot,
+      path: () => getProcessingMode() === 'cloud' ? 'cloud' : 'local',
+      select: (pair, mode) => selectRuntimeCapability(pair, mode),
+      context: async ({ feature: requestedFeature, pair, path, hasPairCapability }) => {
+        const localPairReadiness = path === 'local' && pair &&
+          isSelectableLanguageId(pair.myLanguage) &&
+          isSelectableLanguageId(pair.meetingLanguage)
+          ? await localTranslationReadiness.recheckBeforeFeatureStart({
+              source: pair.myLanguage,
+              target: pair.meetingLanguage
+            })
+          : 'unknown'
+        let ninjaDevice: 'ready' | 'missing' | 'unavailable' = 'unavailable'
+        let ninjaSelfTest: LoopbackResult = latestNinjaMicSelfTest
+        if (requestedFeature === 'consecutive') {
+          try {
+            const deviceStatus = await audioDeviceStatus()
+            const virtualMic = resolveVirtualMicName(
+              deviceStatus.devices
+                .filter((device) => device.inputs > 0 && device.outputs > 0)
+                .map((device) => device.name),
+              config.virtualMic.candidates
+            )
+            ninjaDevice = virtualMic ? 'ready' : 'missing'
+            if (virtualMic && latestNinjaMicSelfTest === 'unavailable') {
+              latestNinjaMicSelfTest = await runConfiguredVirtualMicSelfTest()
+            }
+            ninjaSelfTest = latestNinjaMicSelfTest
+          } catch {
+            ninjaDevice = 'unavailable'
+            ninjaSelfTest = 'unavailable'
+          }
+        }
+        const quotaState = relay
+          ? { kind: 'unknown' as const }
+          : { kind: 'available' as const }
+        return {
+          hasPairCapability,
+          path,
+          localPairReadiness,
+          hasCredential: relay ? relay.configured() : loadSettings().openaiApiKey.trim().length > 0,
+          // Personal BYOK has no server quota lane and never calls LF-18.
+          quotaState,
+          ninjaMic: { device: ninjaDevice, selfTest: ninjaSelfTest },
+          whisperModel: whisperModelManager?.snapshot().kind === 'ready' ? 'ready' : 'missing',
+          preferencesReadable: languagePreferences.snapshot.hydration === 'ready'
+        }
+      },
+      authorize: async (selection) => {
+        const command = {
+          expectedSnapshotRevision: featureLanguageBootstrap.controller.snapshot.snapshotRevision,
+          pair: selection.pair,
+          mode: selection.mode
+        }
+        const current = featureLanguageBootstrap.controller.snapshot.committed
+        if (current && sameRuntimeSelection(current, selection)) return
+        await featureLanguageRuntime.change(command)
+      },
+      announce: announceTranslationGuard
+    })
+    return availability.available
+  }
 
   // S32-2: クラウド活性(オンライン+APIキー)の監視。起動時は常にクラウド前提で、
   // 最初のプローブ失敗から「クラウドなし」表示+whisper縮退+実効local化(idle境界)へ倒す
@@ -895,24 +1011,7 @@ app.whenReady().then(() => {
     recoverPurchaseOnListening(listening)
   }
   speak.beforeConsecutiveStart = async () => {
-    if (getProcessingMode() !== 'local') return true
-    const preferences = languagePreferences.snapshot.preferences
-    if (preferences.otherLanguage === null) {
-      listen.announceMessage('相手の言語を選ぶと逐次通訳を利用できます。録音と文字起こしは継続します。')
-      return false
-    }
-    const readiness = await localTranslationReadiness.recheckBeforeFeatureStart({
-      source: preferences.selfLanguage,
-      target: preferences.otherLanguage
-    })
-    if (readiness === 'installed') return true
-    const message = readiness === 'supported'
-      ? 'ローカル翻訳の言語データを準備してください。設定の「言語データを準備」から開始できます。'
-      : readiness === 'unsupported'
-        ? 'この言語ペアのローカル翻訳は利用できません。クラウドを使用してください。'
-        : 'ローカル翻訳の状態を確認できません。録音と文字起こしは継続します。設定から再確認してください。'
-    listen.announceMessage(message)
-    return false
+    return prepareFeatureStart('consecutive')
   }
   // 起動直後の表示用(設定画面の音声デバイス欄): 一度だけ現在のデバイス状態を公開する
   void audioDeviceStatus().then(publishDeviceStatus).catch(() => {})
@@ -922,6 +1021,7 @@ app.whenReady().then(() => {
   ipcMain.handle(IPC.R2M.SPEAK_LIVE, async (_e, on: boolean) => {
     if (on) {
       await ensureMicAccess()
+      if (!(await prepareFeatureStart('simultaneous'))) return
       await speak.startLive()
     } else {
       speak.stopLive()
@@ -980,7 +1080,10 @@ app.whenReady().then(() => {
   )
   ipcMain.handle(IPC.R2M.SETUP_RUN, () => ensureAudioDrivers(cockpit))
   // S6-7(S33-4b): 自己診断はmainがネイティブ再生+ネイティブ取込のループバックで行う
-  ipcMain.handle(IPC.R2M.SETUP_DIAG, runConfiguredVirtualMicSelfTest)
+  ipcMain.handle(IPC.R2M.SETUP_DIAG, async () => {
+    latestNinjaMicSelfTest = await runConfiguredVirtualMicSelfTest()
+    return latestNinjaMicSelfTest
+  })
 
   setupHotkeys(settings)
   createCockpit()
