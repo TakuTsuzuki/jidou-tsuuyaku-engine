@@ -159,27 +159,30 @@
     },
     {
       "id": "LE2E-07",
-      "status": "blocked_external",
-      "commit": "4edf64fb48b669931be171aeb91038152891404b",
-      "capturedAt": "2026-08-23T08:39:54.062Z",
+      "status": "pass",
+      "commit": "e019d2aed8ed1282a37853c4e0999bea1eb4d14d",
+      "capturedAt": "2026-08-23T08:56:46.174Z",
       "environment": {
         "edition": "personal",
-        "packaged": false,
-        "userData": "/not-run/le2e-07",
+        "packaged": true,
+        "userData": "/Users/taku/Library/Application Support/自動通訳くん",
         "provider": "real",
         "fixtureEnvCount": 0,
-        "networkCalls": []
+        "networkCalls": [
+          "wss://api.openai.com"
+        ]
       },
       "assertions": {
-        "saveAck": false,
-        "cloudVisible": false,
-        "startEnabled": false,
-        "realtimeStt": false
+        "saveAck": true,
+        "cloudVisible": true,
+        "startEnabled": true,
+        "realtimeStt": true
       },
       "artifacts": [
-        "/Users/taku/自動通訳くん/engine/test-results/language-v2/phase8-incomplete.json"
-      ],
-      "blocker": "A valid Personal cloud credential and realtime provider event were unavailable to this evidence packet."
+        "/Users/taku/自動通訳くん/engine/test-results/language-v2/real-openai/le2e-07/le2e-07-env.json",
+        "/Users/taku/自動通訳くん/engine/test-results/language-v2/real-openai/le2e-07/le2e-07-evidence.json",
+        "/Users/taku/自動通訳くん/engine/test-results/language-v2/real-openai/le2e-07/cloud-realtime-final-sanitized.png"
+      ]
     },
     {
       "id": "LE2E-07b",
