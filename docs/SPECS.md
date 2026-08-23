@@ -564,6 +564,7 @@ engine文書は実装上の差し込み方と縮退だけを所有し、wire sch
 | S43-3 | 録音セッション境界(停止→開始)は会話状態の**単一リセット表**(`resetConversationState`)を通す: threadGeneration++・翻訳ジョブ/pending/latestFinalSegments・ContextStore・議事録生成器・結合状態。停止間際のin-flight翻訳は新セッションのUI・store・保存へ届かない | `listenSessionBoundary.test.ts`(変異注入で2件落ちを確認済み) |
 | S43-4 | meレーン(whisper)の表示時刻もremoteと同じく最初のSTTイベントで壁時計へアンカーし、S19-3/S35-3(Listen開始起点の壁時計経過)へ全レーン統一する。me STTセッション再作成時はアンカーを張り直す | `listenSessionBoundary.test.ts`(変異注入で1件落ちを確認済み) |
 | S43-5 | rendererは録音の開始遷移(listening false→true)で発言ログを空にする(新しい会議)。startMsはセッション相対のため、持ち越すとstartMsソート(S1-13)が旧セッション行を新セッション行間へ差し込む。停止中の読み返しは保持 | `listenSessionBoundary.test.ts`(純関数`transcriptAfterListeningChange`) |
+| S43-6 | Apple MT翻訳キューはNode側で1-in-flightに直列化し、`requestTimeoutMs`は処理開始(dispatch)起算で計る。ヘルパーは完全直列ループのため、投入時起算のタイマーは先頭の長文1件でキュー待ちの後続を全滅させた | `appleMt.test.ts` |
 
 ## H. 検証・E2E
 
