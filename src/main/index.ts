@@ -833,6 +833,10 @@ app.whenReady().then(() => {
         currentStatus: () => listen.getStatus(),
         ensurePermission: ensureMicAccess,
         prepareMeeting: () => {
+          // S43-2: 「次のセッションから反映」の反映点。旧実装はSpeakのidle遷移だけが
+          // 反映点で、通訳(Fn/live)を使わないユーザーは録音の停止→開始でも
+          // pendingが永久滞留した(設定文言と実装の不一致)
+          applyPendingProcessingMode()
           listen.setInitialCapabilitySelection(null)
           listen.setSessionStamp(meetingStamp(new Date()))
         },
