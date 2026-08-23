@@ -23,10 +23,10 @@ const EXPECTED_CORE = [
 ] as const
 
 describe('Language Settings V2 Phase 1: exact language boundary', () => {
-  it('defines exact unique Core-12 and the currently qualified release-selectable subset', () => {
+  it('defines exact unique Core-12 as the qualified release-selectable set', () => {
     expect(CORE_LANGUAGE_IDS).toEqual(EXPECTED_CORE)
     expect(new Set(CORE_LANGUAGE_IDS).size).toBe(12)
-    expect(SELECTABLE_LANGUAGE_IDS).toEqual(['en', 'ja', 'zh-Hans', 'ko'])
+    expect(SELECTABLE_LANGUAGE_IDS).toEqual(EXPECTED_CORE)
     expect(SELECTABLE_LANGUAGE_IDS.every((id) => CORE_LANGUAGE_IDS.includes(id))).toBe(true)
     expect(SELECTABLE_LANGUAGE_IDS).toContain('en')
   })

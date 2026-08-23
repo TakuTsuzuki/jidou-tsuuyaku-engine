@@ -27,11 +27,11 @@ function profile(overrides: Partial<LanguageProfileV1> = {}): LanguageProfileV1 
 }
 
 describe('T104 Phase A: catalog/profile/migration', () => {
-  it('consumes the generated T105 catalog without promoting suspended evidence', () => {
+  it('consumes the generated qualified Core-12 catalog without exposing suspended routes', () => {
     expect(productionLanguageCatalog.listed).toHaveLength(12)
-    expect(productionLanguageCatalog.identity.catalogRevision).toBe('2026-08-23.1')
+    expect(productionLanguageCatalog.identity.catalogRevision).toBe('2026-08-23.2')
     expect(productionLanguageCatalog.acceptedPredecessors).toHaveLength(1)
-    expect(productionLanguageCatalog.capabilities).toHaveLength(0)
+    expect(productionLanguageCatalog.capabilities).toHaveLength(98)
   })
   it('keeps exact Core-12 fixture metadata without contradictory listed/tombstone IDs', () => {
     expect(catalogFixture.listed).toHaveLength(12)

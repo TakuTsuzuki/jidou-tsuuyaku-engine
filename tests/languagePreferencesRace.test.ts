@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { IPC } from '../src/shared/ipc'
+import { SELECTABLE_LANGUAGE_IDS } from '../src/shared/coreLanguages'
 import type {
   LanguagePreferencesCommand,
   LanguagePreferencesSnapshot,
@@ -32,7 +33,7 @@ function ready(overrides: Partial<LanguagePreferencesV2> = {}): LanguagePreferen
   return {
     hydration: 'ready',
     preferences: preferences(overrides),
-    selectableLanguages: ['en', 'ja', 'zh-Hans', 'ko'],
+    selectableLanguages: SELECTABLE_LANGUAGE_IDS,
     pending: false,
     issue: 'none'
   }

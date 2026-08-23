@@ -15,6 +15,7 @@ import {
 } from '../src/shared/coreLanguages'
 
 const ALL_SELECTABLE: readonly CoreLanguageId[] = CORE_LANGUAGE_IDS
+const FOUR_LANGUAGE_SUBSET = ['en', 'ja', 'zh-Hans', 'ko'] as const
 
 describe('Language Settings V2 Phase 1: macOS locale normalization', () => {
   it.each([
@@ -59,7 +60,8 @@ describe('Language Settings V2 Phase 1: macOS locale normalization', () => {
   )
 
   it('filters otherwise supported mappings through the supplied selectable set', () => {
-    expect(mapPreferredLanguage('es-419', SELECTABLE_LANGUAGE_IDS)).toBeNull()
+    expect(mapPreferredLanguage('es-419', SELECTABLE_LANGUAGE_IDS)).toBe('es')
+    expect(mapPreferredLanguage('es-419', FOUR_LANGUAGE_SUBSET)).toBeNull()
     expect(mapPreferredLanguage('ja-JP', SELECTABLE_LANGUAGE_IDS)).toBe('ja')
   })
 })
@@ -83,13 +85,13 @@ describe('Language Settings V2 Phase 1: initial pair selection', () => {
     })
     expect(selectInitialPair(['en-US', 'es-419', 'ja-JP'], SELECTABLE_LANGUAGE_IDS)).toEqual({
       selfLanguage: 'en',
-      otherLanguage: 'ja'
+      otherLanguage: 'es'
     })
   })
 
   it.each([
     [['en-US'], SELECTABLE_LANGUAGE_IDS],
-    [['en-US', 'es-419'], SELECTABLE_LANGUAGE_IDS]
+    [['en-US', 'es-419'], ['en'] as const]
   ] as const)('keeps other null when no non-English preference is selectable for %j', (preferred, selectable) => {
     expect(selectInitialPair(preferred, selectable)).toEqual({
       selfLanguage: 'en',
@@ -121,11 +123,11 @@ describe('Language Settings V2 Phase 1: initial pair selection', () => {
   })
 
   it('skips a mapped but non-selectable language and keeps preference order', () => {
-    expect(selectInitialPair(['es-419', 'ko-KR'], SELECTABLE_LANGUAGE_IDS)).toEqual({
+    expect(selectInitialPair(['es-419', 'ko-KR'], FOUR_LANGUAGE_SUBSET)).toEqual({
       selfLanguage: 'ko',
       otherLanguage: 'en'
     })
-    expect(selectInitialPair(['es-419'], SELECTABLE_LANGUAGE_IDS)).toEqual({
+    expect(selectInitialPair(['es-419'], FOUR_LANGUAGE_SUBSET)).toEqual({
       selfLanguage: 'en',
       otherLanguage: null
     })
@@ -184,7 +186,7 @@ describe('Language Settings V2 Phase 1: sticky pair changes', () => {
   })
 
   it('rejects unknown, non-selectable, and invalid current pairs without producing same-language output', () => {
-    expect(changeSelfLanguage(pair('ja', 'en'), 'es', SELECTABLE_LANGUAGE_IDS)).toEqual({
+    expect(changeSelfLanguage(pair('ja', 'en'), 'es', FOUR_LANGUAGE_SUBSET)).toEqual({
       ok: false,
       reason: 'unknown_language'
     })

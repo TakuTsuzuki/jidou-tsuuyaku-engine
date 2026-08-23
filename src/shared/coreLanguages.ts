@@ -15,7 +15,7 @@ export const CORE_LANGUAGE_IDS = [
 
 export type CoreLanguageId = (typeof CORE_LANGUAGE_IDS)[number]
 
-export const SELECTABLE_LANGUAGE_IDS = ['en', 'ja', 'zh-Hans', 'ko'] as const satisfies readonly CoreLanguageId[]
+export const SELECTABLE_LANGUAGE_IDS = CORE_LANGUAGE_IDS
 
 export type SelectableLanguageId = (typeof SELECTABLE_LANGUAGE_IDS)[number]
 

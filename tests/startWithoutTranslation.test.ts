@@ -88,16 +88,17 @@ describe('LF-13 buildRecordingStartInput', () => {
     })
   })
 
-  it('selectable外またはprovider写像不能のselfはautoへ倒し、preferencesへautoを書かない', () => {
-    const snapshot = preferences('ready', 'es', 'en')
-    const providerUnmappedButSelectable = {
-      ...snapshot,
-      selectableLanguages: [...snapshot.selectableLanguages, 'es'] as const,
-      preferences: Object.freeze({ ...snapshot.preferences })
-    }
+  it('untrusted provider写像不能のselfはautoへ倒し、preferencesへautoを書かない', () => {
+    const providerUnmappedButSelectable = structuredClone(preferences('ready'))
+    Reflect.set(providerUnmappedButSelectable.preferences, 'selfLanguage', 'ru')
+    Reflect.set(providerUnmappedButSelectable, 'selectableLanguages', [
+      ...providerUnmappedButSelectable.selectableLanguages,
+      'ru'
+    ])
+    Object.freeze(providerUnmappedButSelectable.preferences)
     Object.freeze(providerUnmappedButSelectable)
     expect(buildRecordingStartInput(audioSettings, providerUnmappedButSelectable).sttHint).toBe('auto')
-    expect(providerUnmappedButSelectable.preferences.selfLanguage).toBe('es')
+    expect(providerUnmappedButSelectable.preferences.selfLanguage).toBe('ru')
   })
 })
 

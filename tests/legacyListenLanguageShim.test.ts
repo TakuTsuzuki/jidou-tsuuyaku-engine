@@ -26,7 +26,7 @@ describe('DEC-V2-06 LISTEN_SET_LANGS compatibility shim', () => {
     expect(
       legacyListenOptionsToPreferencesCommand({ myLang: 'ja', meetingLang: 'ja' }, 9)
     ).toEqual({ ok: false, reason: 'same_language' })
-    expect(legacyListenOptionsToPreferencesCommand({ myLang: 'fr', meetingLang: 'en' }, 9))
+    expect(legacyListenOptionsToPreferencesCommand({ myLang: 'ru', meetingLang: 'en' }, 9))
       .toEqual({ ok: false, reason: 'invalid_command' })
     expect(legacyListenOptionsToPreferencesCommand(null, 9))
       .toEqual({ ok: false, reason: 'invalid_command' })
