@@ -10,8 +10,6 @@ export const IPC = {
     /** Listenパイプライン開始/停止 */
     LISTEN_START: 'listen:start',
     LISTEN_STOP: 'listen:stop',
-    /** Listen中の会議言語・自分の言語を即時反映 */
-    LISTEN_SET_LANGS: 'listen:set-langs',
     /** 現在の発言ログ・議事録・翻訳文脈を初期化 */
     THREAD_RESET: 'thread:reset',
     /** Speak: ドラフト確定(そのまま/編集後のテキスト)を送出 */
@@ -53,16 +51,7 @@ export const IPC = {
     /** GUI設定の取得/保存 */
     SETTINGS_GET: 'settings:get',
     SETTINGS_SET: 'settings:set',
-    /** T104: main-owned language profile/controller and setup checkpoint lifecycle. */
-    LANGUAGE_SNAPSHOT_GET: 'language:snapshot-get',
-    LANGUAGE_CATALOG_GET: 'language:catalog-get',
-    LANGUAGE_COMMAND: 'language:command',
-    LANGUAGE_SETUP_LIFECYCLE: 'language:setup-lifecycle',
-    LANGUAGE_SETUP_RESET: 'language:setup-reset',
-    LANGUAGE_UPDATE_CHECK: 'language:update-check',
-    LANGUAGE_CLOSE_READY: 'language:close-ready',
-    LANGUAGE_QUIT_READY: 'language:quit-ready',
-    /** Language Settings V2 additive typed surface; legacy T104 channels remain through Phase 5. */
+    /** Language Settings V2 typed surface. */
     LANGUAGE_PREFERENCES_SNAPSHOT_GET: 'language:preferences:snapshot-get',
     LANGUAGE_PREFERENCES_COMMAND: 'language:preferences:command',
     /** Device-local Apple Translation pair status; never changes the fixed language allowlist. */
@@ -114,10 +103,6 @@ export const IPC = {
     SPEAK_STATE: 'speak:state',
     /** パイプライン状態(STTエンジン・翻訳可否など) */
     STATUS: 'app:status',
-    /** T104: generation/CAS-safe language controller snapshot. */
-    LANGUAGE_SNAPSHOT: 'language:snapshot',
-    LANGUAGE_CLOSE_REQUEST: 'language:close-request',
-    LANGUAGE_QUIT_REQUEST: 'language:quit-request',
     LANGUAGE_PREFERENCES_SNAPSHOT: 'language:preferences:snapshot',
     /** S39: relayのquota/purchase/usage表示更新(allowlisted DTOのみ)。 */
     COMMERCIAL_RELAY_EVENT: 'commercial:relay:event',

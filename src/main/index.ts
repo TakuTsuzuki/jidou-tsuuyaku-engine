@@ -54,7 +54,6 @@ import { resolveVirtualMicName } from '@shared/virtualMic'
 import { guardedQuit } from '@shared/quitGuard'
 import {
   applyToEnv,
-  loadLegacyLanguageSettings,
   loadSettings,
   mergeSettingsPatch,
   saveSettings,
@@ -64,7 +63,6 @@ import { SpeakController } from './speak'
 import { LanguageBootstrap } from './language/LanguageBootstrap'
 import { LanguageRuntimeCoordinator } from './language/LanguageRuntimeCoordinator'
 import { SpeakLanguageSwitchBoundary } from './speak/languageSwitch'
-import { LanguageHydrator, type LanguageHydrateEmission } from './language/LanguageHydrator'
 import { LanguagePreferencesStore } from './language/LanguagePreferencesStore'
 import { LanguagePreferencesService } from './language/LanguagePreferencesService'
 import { registerLanguagePreferencesIpc } from './language/registerLanguagePreferencesIpc'
@@ -85,8 +83,6 @@ import {
 import {
   createApplicationSelection,
   type CloudAttemptEpoch,
-  type LanguageCommand,
-  type LanguageSetupLifecycleCommand,
   type RelayCloudAttemptEpoch
 } from '@shared/languageProfile'
 import { toWireV1 } from '@shared/generated/languageCapabilities'
@@ -111,7 +107,6 @@ let pendingCommercialDeepLink: string | null = null
 let purchaseRecoveryFlight: Promise<void> | null = null
 let billingNotificationDedupe: BillingNotificationDedupeStore | null = null
 let languageBootstrap: LanguageBootstrap | null = null
-let languageHydrator: LanguageHydrator | null = null
 let languageRuntime: LanguageRuntimeCoordinator | null = null
 let whisperModelManager: WhisperModelManager | null = null
 const languageUiParityRun =
@@ -158,36 +153,6 @@ function showBillingNotification(kind: 'warning-10' | 'exhausted'): void {
     })
   })
   notification.show()
-}
-
-function publishLanguageSnapshot(): void {
-  if (languageBootstrap) cockpit?.webContents.send(IPC.M2R.LANGUAGE_SNAPSHOT, languageBootstrap.snapshot)
-}
-
-function onLanguageHydrateEmission(emission: LanguageHydrateEmission): void {
-  if (!languageBootstrap) return
-  if (emission.kind === 'loading') {
-    languageBootstrap.controller.beginHydration(emission.hydrateGeneration)
-    publishLanguageSnapshot()
-    return
-  }
-  const { hydrateGeneration, ...state } = emission
-  void languageBootstrap
-    .acceptHydration(state, hydrateGeneration)
-    .then(publishLanguageSnapshot)
-    .catch(() => {
-      languageBootstrap?.controller.failHydration(
-        { kind: 'read_error', retryable: true },
-        hydrateGeneration
-      )
-      publishLanguageSnapshot()
-    })
-}
-
-function startLanguageHydration(): number {
-  if (!languageBootstrap) throw new Error('language_controller_unavailable')
-  languageHydrator ??= new LanguageHydrator(onLanguageHydrateEmission, 10_000)
-  return languageHydrator.start((signal) => languageBootstrap!.readHydration(signal))
 }
 
 /** S20-1/S20-3: 実効モードの変更はSpeak idle境界だけで行う。 */
@@ -302,9 +267,6 @@ function createCockpit(): void {
   })
   cockpit.webContents.on('did-finish-load', () => {
     listen.announce()
-    if (languageBootstrap) {
-      cockpit?.webContents.send(IPC.M2R.LANGUAGE_SNAPSHOT, languageBootstrap.snapshot)
-    }
   })
   // S20-17(c): renderer側の音声経路(sink解決・再生失敗)はmainのログに出ないと調査不能。
   // JIDO_E2E/JIDO_DEBUG時だけrendererのconsoleをmainのstdoutへ転送する
@@ -441,16 +403,10 @@ app.whenReady().then(() => {
   })
   void languagePreferences.hydrate()
   const languageCatalog = resolveLanguageCatalogForRuntime(process.env, app.isPackaged)
-  const languageLocale = languageUiParityRun
-      ? process.env.JIDO_E2E_LANGUAGE_LOCALE || 'ja-JP'
-      : app.getLocale()
   languageBootstrap = new LanguageBootstrap(
     app.getPath('userData'),
-    languageCatalog,
-    loadLegacyLanguageSettings(),
-    languageLocale
+    languageCatalog
   )
-  startLanguageHydration()
   applyToEnv(settings) // GUI設定 > .env
   commercialEdition = createCommercialEdition({
     currentLanguageCloudAttempt: () => {
@@ -642,11 +598,7 @@ app.whenReady().then(() => {
       return true
     },
     log: (change) => listen.logLanguageChange(change),
-    publish: publishLanguageSnapshot
-  })
-  languageBootstrap.setRuntimeCommandHandler(async (command) => {
-    console.warn('[language] deprecated LANGUAGE_COMMAND ignored; use language preferences IPC')
-    void command
+    publish: () => undefined
   })
 
   // S32-2: クラウド活性(オンライン+APIキー)の監視。起動時は常にクラウド前提で、
@@ -764,11 +716,6 @@ app.whenReady().then(() => {
     await relay?.stopMeeting()
     languageRuntime?.endMeeting()
     return status
-  })
-  ipcMain.handle(IPC.R2M.LISTEN_SET_LANGS, async (_e, payload: unknown) => {
-    console.warn('[language] deprecated LISTEN_SET_LANGS ignored; use language preferences IPC')
-    void payload
-    return { ok: true as const, snapshot: languagePreferences.snapshot }
   })
   ipcMain.handle(IPC.R2M.THREAD_RESET, () => {
     listen.resetThread(meetingStamp(new Date()))
@@ -987,41 +934,6 @@ app.whenReady().then(() => {
   ipcMain.handle(IPC.R2M.STT_MODEL_RETRY, () => {
     whisperModelManager?.retryInBackground()
   })
-  ipcMain.handle(IPC.R2M.LANGUAGE_SNAPSHOT_GET, () => languageBootstrap?.snapshot)
-  ipcMain.handle(IPC.R2M.LANGUAGE_CATALOG_GET, () => languageBootstrap?.catalog)
-  ipcMain.handle(IPC.R2M.LANGUAGE_COMMAND, async (_event, command: LanguageCommand) => {
-    if (!languageBootstrap) throw new Error('language_controller_unavailable')
-    if (!command || typeof command !== 'object') throw new Error('invalid_language_command')
-    console.warn('[language] deprecated LANGUAGE_COMMAND ignored; use language preferences IPC')
-    return languageBootstrap.snapshot
-  })
-  ipcMain.handle(
-    IPC.R2M.LANGUAGE_SETUP_LIFECYCLE,
-    (_event, command: LanguageSetupLifecycleCommand) => {
-      if (!languageBootstrap) throw new Error('language_controller_unavailable')
-      if (command.kind === 'retry_language_hydrate') {
-        if (!languageHydrator) throw new Error('language_hydrator_unavailable')
-        return languageHydrator.retryLifecycle(
-          command.failedHydrateGeneration,
-          (signal) => languageBootstrap!.readHydration(signal)
-        )
-      }
-      return languageBootstrap.lifecycle(command)
-    }
-  )
-  ipcMain.handle(IPC.R2M.LANGUAGE_SETUP_RESET, async (_event, expectedRawSha256: string) => {
-    if (!languageBootstrap) throw new Error('language_controller_unavailable')
-    if (!/^[a-f0-9]{64}$/u.test(expectedRawSha256)) throw new Error('invalid_raw_sha256')
-    const result = await languageBootstrap.resetProgress(expectedRawSha256)
-    if (result.kind === 'setup_progress_reset') {
-      startLanguageHydration()
-    }
-    return result
-  })
-  ipcMain.handle(IPC.R2M.LANGUAGE_UPDATE_CHECK, () => ({
-    kind: 'unavailable' as const,
-    reason: 'updater_not_configured' as const
-  }))
   // 設定(GUIで完結)。GETはキー実値を含まないSafeSettings、SETは差分パッチを受ける。
   // 旧実装は全設定(APIキー平文含む)をrendererと往復させており不変条件違反だった
   ipcMain.handle(IPC.R2M.SETTINGS_GET, () => toSafeSettings(loadSettings()))

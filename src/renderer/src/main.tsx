@@ -3,7 +3,6 @@ import ReactDOM from 'react-dom/client'
 import { App } from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import './style.css'
-import { LanguageProvider } from './language/LanguageProvider'
 import { LanguagePreferencesProvider } from './language/LanguagePreferencesProvider'
 
 /**
@@ -19,9 +18,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <ErrorBoundary label="コクピット" onRecover={() => window.location.reload()}>
       <LanguagePreferencesProvider>
-        <LanguageProvider>
-          <App />
-        </LanguageProvider>
+        <App />
       </LanguagePreferencesProvider>
     </ErrorBoundary>
   </React.StrictMode>

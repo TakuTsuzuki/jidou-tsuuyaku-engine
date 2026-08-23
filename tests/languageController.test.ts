@@ -1,22 +1,14 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { LanguageController, type LanguageSettingsRepository } from '../src/main/language/LanguageController'
-import { LanguageSetupProgressStore } from '../src/main/language/LanguageSetupProgressStore'
-import { LanguageHydrator } from '../src/main/language/LanguageHydrator'
-import { LanguageSetupDraftCoordinator } from '../src/renderer/src/language/LanguageSetupDraftCoordinator'
 import { resolveLanguageCatalogForRuntime } from '../src/main/language/runtimeCatalog'
 import { LanguageSettingsStore } from '../src/main/language/LanguageSettingsStore'
 import {
-  canonicalLanguageSetupBytes,
   createApplicationSelection,
   createRunnableSelection,
-  type FlushLanguageSetupProgressCommand,
-  type LanguageProfileV1,
-  type SaveLanguageSetupProgressCommand,
-  type LanguageSetupProgressResult,
-  type LanguageSetupProgressV1
+  type LanguageProfileV1
 } from '../src/shared/languageProfile'
 import { catalogFixture } from './fixtures/languageCatalog'
 import { productionLanguageCatalog } from '../src/shared/languageCatalog'
@@ -97,188 +89,6 @@ describe('T104 Phase B: LanguageController', () => {
     expect(controller.authorizeSelection(a)).toBe(false)
     expect(controller.authorizeSelection(c)).toBe(true)
     expect(controller.snapshot.pending?.pair.meetingLanguage).toBe('zh-Hans')
-  })
-
-  it('persists setup progress with revision CAS, canonical bytes, and idempotent replay', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'language-progress-'))
-    const store = new LanguageSetupProgressStore(dir)
-    const progress: LanguageSetupProgressV1 = {
-      storageVersion: 1,
-      kind: 'incomplete',
-      progressRevision: 1,
-      catalogRevision: catalogFixture.identity.catalogRevision,
-      catalogManifestSha256: catalogFixture.identity.catalogManifestSha256,
-      currentStep: 1,
-      draft: { ...new LanguageController(repository(), catalogFixture).freshDraft('ja'), confirmedThroughStep: 0 }
-    }
-    const command = { kind: 'save_setup_progress' as const, clientSaveSequence: 1, expectedProgressRevision: 0, progress }
-    await expect(store.save(command)).resolves.toEqual({ kind: 'setup_progress_saved', clientSaveSequence: 1, progressRevision: 1 })
-    await expect(store.save(command)).resolves.toEqual({ kind: 'setup_progress_saved', clientSaveSequence: 1, progressRevision: 1 })
-    await expect(store.save({ ...command, clientSaveSequence: 2 })).resolves.toMatchObject({ kind: 'stale_setup_progress', currentProgressRevision: 1 })
-    expect(await readFile(join(dir, 'language-setup-progress.json'))).toEqual(canonicalLanguageSetupBytes(progress))
-  })
-
-  it('classifies malformed/currentStep/persisted-zero/future progress without overwriting raw bytes', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'language-progress-'))
-    const path = join(dir, 'language-setup-progress.json')
-    const store = new LanguageSetupProgressStore(dir)
-    await writeFile(path, '{truncated')
-    await expect(store.load()).resolves.toMatchObject({ kind: 'setup_progress_corrupt', reason: 'malformed_json' })
-    await writeFile(path, JSON.stringify({ storageVersion: 2 }))
-    await expect(store.load()).resolves.toEqual({ kind: 'setup_progress_future_version', foundVersion: 2 })
-    await writeFile(path, JSON.stringify({ storageVersion: 1, kind: 'incomplete', progressRevision: 0 }))
-    await expect(store.load()).resolves.toMatchObject({ kind: 'setup_progress_corrupt', reason: 'schema_invalid' })
-  })
-
-  it('quarantines corrupt progress only when raw SHA matches', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'language-progress-'))
-    const path = join(dir, 'language-setup-progress.json')
-    const store = new LanguageSetupProgressStore(dir)
-    await writeFile(path, '{bad')
-    const loaded = await store.load()
-    if (loaded.kind !== 'setup_progress_corrupt') throw new Error('expected corrupt')
-    await expect(store.reset('0'.repeat(64))).resolves.toMatchObject({ kind: 'stale_setup_progress_reset' })
-    await expect(store.reset(loaded.rawSha256)).resolves.toMatchObject({ kind: 'setup_progress_reset', quarantinedRawSha256: loaded.rawSha256 })
-    await expect(store.load()).resolves.toEqual({ kind: 'absent', progressRevision: 0 })
-  })
-
-  it('uses one 10-second hydrate deadline per generation and ignores late or stale results', async () => {
-    vi.useFakeTimers()
-    try {
-      const states: string[] = []
-      let resolveFirst: ((state: { kind: 'ready'; profile: LanguageProfileV1 }) => void) | undefined
-      const first = new Promise<{ kind: 'ready'; profile: LanguageProfileV1 }>((resolve) => { resolveFirst = resolve })
-      const hydrator = new LanguageHydrator((state) => states.push(state.kind), 10_000)
-      const generation = hydrator.start(() => first)
-      await vi.advanceTimersByTimeAsync(10_000)
-      expect(states).toEqual(['loading', 'read_error'])
-      resolveFirst?.({ kind: 'ready', profile: readyProfile() })
-      await Promise.resolve()
-      expect(states).toEqual(['loading', 'read_error'])
-      expect(hydrator.retry(generation - 1, async () => ({ kind: 'ready', profile: readyProfile() }))).toBeNull()
-      const retry = hydrator.retry(generation, async () => ({ kind: 'ready', profile: readyProfile() }))
-      expect(retry).toBe(2)
-      await vi.runAllTimersAsync()
-      expect(states.slice(-2)).toEqual(['loading', 'ready'])
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('accepts one exact failed hydrate generation and rejects duplicate or stale retry I/O', async () => {
-    const states: Array<{ kind: string; hydrateGeneration: number }> = []
-    const hydrator = new LanguageHydrator((state) => states.push(state), 10_000)
-    const failed = hydrator.start(async () => {
-      throw new Error('disk unavailable')
-    })
-    await vi.waitFor(() => expect(states.at(-1)?.kind).toBe('read_error'))
-
-    expect(hydrator.retryLifecycle(failed - 1, async () => ({ kind: 'ready', profile: readyProfile() }))).toEqual({
-      kind: 'stale_hydrate_generation',
-      currentHydrateGeneration: failed
-    })
-    const accepted = hydrator.retryLifecycle(failed, async () => ({ kind: 'ready', profile: readyProfile() }))
-    expect(accepted).toEqual({ kind: 'hydrate_retry_started', hydrateGeneration: failed + 1 })
-    expect(hydrator.retryLifecycle(failed, async () => ({ kind: 'ready', profile: readyProfile() }))).toEqual({
-      kind: 'stale_hydrate_generation',
-      currentHydrateGeneration: failed + 1
-    })
-    await vi.waitFor(() => expect(states.at(-1)).toMatchObject({ kind: 'ready', hydrateGeneration: failed + 1 }))
-  })
-
-  it('keeps one setup save in flight, coalesces the latest draft, and flushes exact close ACK', async () => {
-    const saves: Array<{ command: LanguageSetupProgressResult; resolve: () => void }> = []
-    const sent: Array<{ clientSaveSequence: number; progress: LanguageSetupProgressV1 }> = []
-    const flushes: Array<{ kind: 'flush_setup_progress'; throughClientSaveSequence: number; expectedProgressRevision: number }> = []
-    const coordinator = new LanguageSetupDraftCoordinator({
-      save: async (command) => {
-        sent.push(command)
-        await new Promise<void>((resolve) => saves.push({ command: { kind: 'setup_progress_saved', clientSaveSequence: command.clientSaveSequence, progressRevision: command.progress.progressRevision }, resolve }))
-        return saves.at(-1)?.command ?? { kind: 'stale_setup_progress', clientSaveSequence: command.clientSaveSequence, currentProgressRevision: 0 }
-      },
-      flush: async (command) => {
-        flushes.push(command)
-        return { kind: 'setup_progress_flushed', throughClientSaveSequence: command.throughClientSaveSequence, progressRevision: command.expectedProgressRevision }
-      }
-    })
-    const base = new LanguageController(repository(), catalogFixture).freshDraft('ja')
-    coordinator.queue({ ...base, enabledLanguages: ['ja', 'en'] }, 2)
-    coordinator.queue({ ...base, enabledLanguages: ['ja', 'ko'] }, 2)
-    coordinator.queue({ ...base, enabledLanguages: ['ja', 'zh-Hans'] }, 2)
-    expect(sent).toHaveLength(1)
-    saves[0]?.resolve()
-    await vi.waitFor(() => expect(sent).toHaveLength(2))
-    expect(sent[1]?.progress.draft.enabledLanguages).toEqual(['ja', 'zh-Hans'])
-    const close = coordinator.requestClose()
-    saves[1]?.resolve()
-    await expect(close).resolves.toBe(true)
-    expect(flushes).toEqual([{ kind: 'flush_setup_progress', throughClientSaveSequence: 2, expectedProgressRevision: 2 }])
-  })
-
-  it('resumes a persisted setup revision instead of replaying expected revision zero', async () => {
-    const sent: SaveLanguageSetupProgressCommand[] = []
-    const coordinator = new LanguageSetupDraftCoordinator({
-      save: async (command) => {
-        sent.push(command)
-        return {
-          kind: 'setup_progress_saved',
-          clientSaveSequence: command.clientSaveSequence,
-          progressRevision: command.progress.progressRevision
-        }
-      },
-      flush: async (command) => ({
-        kind: 'setup_progress_flushed',
-        throughClientSaveSequence: command.throughClientSaveSequence,
-        progressRevision: command.expectedProgressRevision
-      })
-    }, undefined, 4)
-    coordinator.queue(new LanguageController(repository(), catalogFixture).freshDraft('ja'), 1)
-    await vi.waitFor(() => expect(sent).toHaveLength(1))
-    expect(sent[0]).toMatchObject({
-      expectedProgressRevision: 4,
-      progress: { progressRevision: 5 }
-    })
-  })
-
-  it('retries the exact latest draft and flush for Cmd+Q within one bounded deadline', async () => {
-    vi.useFakeTimers()
-    try {
-      const saves: SaveLanguageSetupProgressCommand[] = []
-      const flushes: FlushLanguageSetupProgressCommand[] = []
-      let saveAttempts = 0
-      let flushAttempts = 0
-      const coordinator = new LanguageSetupDraftCoordinator({
-        save: async (command) => {
-          saves.push(command)
-          saveAttempts += 1
-          if (saveAttempts === 1) throw new Error('response lost')
-          return {
-            kind: 'setup_progress_saved',
-            clientSaveSequence: command.clientSaveSequence,
-            progressRevision: command.progress.progressRevision
-          }
-        },
-        flush: async (command) => {
-          flushes.push(command)
-          flushAttempts += 1
-          return flushAttempts === 1
-            ? { kind: 'setup_lifecycle_failed', operation: 'flush', code: 'flush_failed', retryable: true, progressRevision: command.expectedProgressRevision }
-            : { kind: 'setup_progress_flushed', throughClientSaveSequence: command.throughClientSaveSequence, progressRevision: command.expectedProgressRevision }
-        }
-      })
-      const draft = new LanguageController(repository(), catalogFixture).freshDraft('ja')
-      coordinator.queue({ ...draft, enabledLanguages: ['ja', 'en'] }, 2)
-      await vi.waitFor(() => expect(saveAttempts).toBe(1))
-      const quit = coordinator.requestQuit({ deadlineMs: 8_000, retryDelayMs: 100 })
-      await vi.runAllTimersAsync()
-      await expect(quit).resolves.toBe(true)
-      expect(saves).toHaveLength(2)
-      expect(saves[1]).toEqual(saves[0])
-      expect(flushes).toHaveLength(2)
-      expect(flushes[1]).toEqual(flushes[0])
-    } finally {
-      vi.useRealTimers()
-    }
   })
 
   it('accepts fixture injection only for unpackaged E2E tests and rejects production/package use', () => {

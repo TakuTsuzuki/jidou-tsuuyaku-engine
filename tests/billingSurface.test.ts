@@ -10,7 +10,7 @@ import {
   billingErrorCopy
 } from '../src/renderer/src/billing/copy'
 import {
-  billingModeForLanguage,
+  billingModeForSpeakPhase,
   createCommercialPurchaseAction,
   createPersonalPurchaseAction,
   formatInstant,
@@ -243,11 +243,12 @@ describe('S38-4/T103 Phase A shared Intl formatter', () => {
 })
 
 describe('T103 QuotaBadge mode/freshness truthfulness', () => {
-  it('idle中もLanguageController committed/current modeを使いSpeak phaseから推定しない', () => {
-    expect(billingModeForLanguage('listen')).toBe('listen')
-    expect(billingModeForLanguage('consecutive')).toBe('consecutive')
-    expect(billingModeForLanguage('simultaneous')).toBe('simul')
-    expect(billingModeForLanguage(null)).toBe('listen')
+  it('実行中のSpeak phaseだけから実効課金modeを導く', () => {
+    expect(billingModeForSpeakPhase('idle')).toBe('listen')
+    expect(billingModeForSpeakPhase('recording')).toBe('consecutive')
+    expect(billingModeForSpeakPhase('translating')).toBe('consecutive')
+    expect(billingModeForSpeakPhase('speaking')).toBe('consecutive')
+    expect(billingModeForSpeakPhase('live')).toBe('simul')
   })
 
   it('Personal/loading/healthy/warning/stale/exhaustedをmode別に表す', () => {

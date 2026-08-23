@@ -35,7 +35,6 @@ import {
   type SpeakMarker,
   type SpeakPlaybackPosition
 } from '@shared/playbackPosition'
-import { useOptionalLanguage } from './language/LanguageProvider'
 import { useLanguagePreferences } from './language/LanguagePreferencesProvider'
 import { isSelectableLanguageId } from '@shared/coreLanguages'
 import { toWireV1 } from '@shared/generated/languageCapabilities'
@@ -51,7 +50,7 @@ import type {
   PurchaseActionPresentation
 } from './billing/types'
 import { parseMoneySnapshot } from './billing/types'
-import { billingModeForLanguage, quotaBadgePresentation } from './billing/format'
+import { billingModeForSpeakPhase, quotaBadgePresentation } from './billing/format'
 import { resolveResponsivePanels, type CompactPanel } from './responsiveLayout'
 
 function billingParityState(name: unknown, surface: BillingState['surface']): BillingState | null {
@@ -79,7 +78,6 @@ function billingParityState(name: unknown, surface: BillingState['surface']): Bi
  * 境界はドラッグでリサイズ(S26-5)。共有セーフモード(S22)でサイドバー等を隠す。
  */
 export function App(): React.JSX.Element {
-  const runtimeLanguage = useOptionalLanguage()
   const languagePreferences = useLanguagePreferences()
   const [segments, setSegments] = useState<TranscriptSegment[]>([])
   const [liveMinutes, setLiveMinutes] = useState<LiveMinutes | null>(null)
@@ -352,9 +350,7 @@ export function App(): React.JSX.Element {
   const otherLanguage = languagePreferences.snapshot.preferences.otherLanguage
   const myLang = isSelectableLanguageId(selfLanguage) ? toWireV1(selfLanguage) : 'en'
   const meetingLang = isSelectableLanguageId(otherLanguage) ? toWireV1(otherLanguage) : 'auto'
-  const billingMode = billingModeForLanguage(
-    runtimeLanguage?.snapshot.committed?.mode ?? runtimeLanguage?.snapshot.preferredMode ?? null
-  )
+  const billingMode = billingModeForSpeakPhase(speakState.phase)
   const billingBadge = quotaBadgePresentation(
     billingGatewayRef.current.kind,
     billingMoney,

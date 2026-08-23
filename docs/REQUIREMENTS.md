@@ -198,7 +198,7 @@ exact 12 / `SELECTABLE_LANGUAGE_IDS`から生成し、初回起動時だけmacOS
 | R26-3(v6) | Headerは`相手の言語`→`自分の言語`、Settingsは`自分の言語`と`会議で使う相手の言語`の2 selectだけとする。結合button、`聞く`、`使い方`、popover、検索、checkbox、地域filter、capability matrixは置かない。self変更がotherと同じなら1 commandでswapし、pending中は両selectをdisable、失敗/timeoutは元値へrollbackする |
 | R26-4 | 会議中にruntime言語をprofileから外してもpairは黙って変えない。desired外でもcommitted/pending/local/cloudのいずれかが参照中なら「この会議で使用中」として残し、別pairがstableになれば解除、変更しなければ終了時にdesiredへ収束する。基本言語変更も会議中は次回から適用する。過去segment/翻訳/議事録を削除・再解釈しない |
 | R26-5(v2) | `otherLanguage=null`を正常状態とし、非modal notice`相手の言語を選ぶと、翻訳と通訳を利用できます。`を出すがStartは常に操作可能とする。具体的otherが必要な翻訳/通訳操作だけをclosed reasonで拒否する |
-| R26-6(v3) | active capability切替はactiveEpoch単位のlast-write-winsとし、pair/mode/display path/local・cloud別directional capability IDs/epochを不可分なtupleで保持する。Headerのpair変更とmode-only変更はいずれも新epoch、profile保存だけ同epochとする。failed/superseded epochを再利用せず、旧epochのcallback/ready/PCMを新selectionへ適用しない。capture、AudioJournal、議事録、meeting IDは継続。逐次は旧発話完走後、liveは確定済みphrase境界で移る。localは`not_required/pending/applied/unavailable`、cloudは`not_required/pending/applied/degraded/unavailable`を分離し、required applicationのjoin前にstableを名乗らない。cloud-only pairでlocal readyを捏造せず、cloud停止時も録音/議事録を続け翻訳/通訳をidleと表示する |
+| R26-6(v4) | active capability切替はactiveEpoch単位のlast-write-winsとし、pair/mode/display path/local・cloud別directional capability IDs/epochを不可分なtupleで保持する。Headerのpair変更とmode-only変更はいずれも新epoch、profile保存だけ同epochとする。failed/superseded epochを再利用せず、旧epochのcallback/ready/PCMを新selectionへ適用しない。capture、AudioJournal、議事録、meeting IDは継続。逐次は旧発話完走後、liveは確定済みphrase境界で移る。localは`not_required/pending/applied/unavailable`、cloudは`not_required/pending/applied/degraded/unavailable`を分離し、required applicationのjoin前にstableを名乗らない。cloud-only pairでlocal readyを捏造せず、cloud停止時も録音/議事録を続け翻訳/通訳をidleと表示する。料金surfaceの実効modeはSpeak実行状態に従い、`live=simul`、`recording/translating/speaking=consecutive`、`idle=listen`とする |
 | R26-7(v3) | V2がない既存installはV1 profileを優先し、次にlegacy settings、最後にmacOS初期値の順で1回だけmigrationする。旧`auto`は`otherLanguage=null`、core外はOS列から安全再計算+`migration_review_required`とする。malformed/future V2 rawは上書きずread_errorとし、Startは止めない |
 | R26-8(v3) | 言語UIはPersonal/Commercial共通component/copy/stateを使い、keyboard、Full Keyboard Access、Escape/focus return、320/934/1440px、200% zoom、light/dark/Increase Contrastを満たす。Arabic endonymは`bdi[lang=ar][dir=auto]`で隔離し、国旗・色・言語コードだけで表さない |
 | R26-9(v5) | 製品選択肢はexact 12のstatic release定数とし、各言語のqualificationがgreenになったreleaseだけでSELECTABLEへ含める。言語追加はengine releaseで行い、動的catalog更新・57言語metadata UI・日常のsurfaceの品質matrix/badgeは作らない |
@@ -225,9 +225,11 @@ exact 12 / `SELECTABLE_LANGUAGE_IDS`から生成し、初回起動時だけmacOS
 | V12 | R25 | cloud有効時にOpenAI STTを選び、network/API keyまたはCommercial認証経路の不成立時に「クラウドなし」表示とwhisper縮退が成立することを自動判定する。cloud→縮退→cloud回復で文字起こしlaneが再開し、音声routeと会議参加が壊れないことを確認する |
 | V13(v7) | R26 | fresh/legacy/corrupt/futureでOS列1回、V2原子保存、sticky再起動、raw上書き0を検証する。Header/Settingsの2 select、self swap、pending二重操作0、rollback、other=nullでStart可、検索/checkbox/matrix/wizard 0、Personal/Commercial DOM/実AX/pixel一致、320/934/1440px・200%の必須操作到達性を検証する。runtime切替はrapid/LWW/epoch、AudioJournal drop=0、旧epoch PCM 0を別途検証する |
 | V14(v2) | R1/R10/R15 | **開始ボタンの実音声閉ループ**: freshなPersonal appでwizardを経由せずrendererの「● 開始」→「■ 停止」/録音中表示→ScreenCaptureKit system tap→local Whisper final→画面1行→停止→`remote.wav`/`segments.jsonl`→履歴1件を実操作する。UI parity fixtureをruntime証明に流用ず、再生フレーズのme/remote二重表示を0にする(`npm run test:e2e:start-real`) |
+| V15 | R10/R26 | **Language Settings V2完了gate**: plan §1.6の`LE2E-01`〜`19`（`07b`含む20行）すべてにcommitとenv dump付き証拠を要求する。実provider指定行のfixtures/mockでのpass、assertion/artifactの欠落、`blocked_external`をcompleteとする報告を機械的に拒否する。TCC拒否/再許可、実cloudのnetwork切断/復帰、preferences raceを含む | `languageV2Phase8Evidence.test.ts` + `languageV2IpcCleanup.test.ts` + `languagePreferencesRace.test.ts` + `npm run test:e2e:language-v2` |
 
 - 実行形態: `npm run test:e2e`(ヘッドレス。Electron+実オーディオデバイスを使用)
-- 運用規約: **V1〜V5がすべて✅になるまで「修正完了」とユーザーに報告しない**
+- 運用規約: **V1〜V5がすべて✅になるまで「修正完了」とユーザーに報告しない**。
+  Language Settings V2の完了報告は加えてV15を通す。
 
 ## 分業体制
 

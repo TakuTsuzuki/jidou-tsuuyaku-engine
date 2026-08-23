@@ -8,16 +8,26 @@
  * audio runtime instead of silently exercising only the visual state.
  */
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
+import {
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
-import { catalogFixture } from '../../tests/fixtures/languageCatalog'
 
 const root = resolve(__dirname, '../..')
 const artifacts = join(root, 'test-results/runtime-audio')
 const userData = mkdtempSync(join(tmpdir(), 'jido-runtime-audio-'))
 const speechAiff = join(userData, 'meeting-en.aiff')
+const networkLog = join(artifacts, 'start-button-real-netlog.json')
 const expectedKeywords = ['budget', 'review', 'friday'] as const
 const leaveOpen = process.argv.includes('--leave-open')
 const debugPort = 56_868
@@ -42,17 +52,64 @@ async function main(): Promise<void> {
     'The quarterly budget review starts next Friday.'
   ])
 
+  // LE2E-04: other=null is a valid recording-only state. Seed only the
+  // production V2 store; do not inject a catalog/provider/UI fixture.
+  writeFileSync(join(userData, 'language-preferences-v2.json'), `${JSON.stringify({
+    schemaVersion: 2,
+    revision: 1,
+    selfLanguage: 'en',
+    otherLanguage: null,
+    selfLanguageSource: 'user',
+    v1MtimeAtMigration: null
+  })}\n`)
+  const releaseModel = join(root, 'data/models/ggml-large-v3-turbo.bin')
+  if (existsSync(releaseModel)) {
+    const userModelDirectory = join(userData, 'models')
+    mkdirSync(userModelDirectory, { recursive: true })
+    symlinkSync(releaseModel, join(userModelDirectory, 'ggml-large-v3-turbo.bin'))
+  }
+
   const runtimeEnv = {
     ...process.env,
-    NODE_ENV: 'test',
-    JIDO_E2E: '1',
-    JIDO_E2E_LANGUAGE_LOCALE: 'ja-JP',
+    NODE_ENV: 'production',
     JIDO_PROCESSING_MODE: 'local',
-    JIDO_STT_ENGINE: 'localWhisper',
-    JIDO_LANGUAGE_FIXTURE: JSON.stringify(catalogFixture)
+    JIDO_STT_ENGINE: 'localWhisper'
   }
+  const forbiddenFixtureVariables = [
+    'JIDO_E2E',
+    'JIDO_E2E_UI_PARITY',
+    'JIDO_LANGUAGE_FIXTURE',
+    'JIDO_CAPABILITY_FIXTURE',
+    'JIDO_BILLING_FIXTURE'
+  ] as const
+  const residualFixtureVariables = forbiddenFixtureVariables.filter((name) => !!runtimeEnv[name])
+  if (residualFixtureVariables.length > 0) {
+    throw new Error(`production-like smoke refuses fixture env: ${residualFixtureVariables.join(',')}`)
+  }
+  const environmentEvidence = {
+    capturedAt: new Date().toISOString(),
+    edition: 'personal',
+    packaged: false,
+    userData,
+    provider: 'real-local-whisper',
+    fixtureEnvCount: 0,
+    fixtureVariables: residualFixtureVariables,
+    processingMode: runtimeEnv.JIDO_PROCESSING_MODE,
+    sttEngine: runtimeEnv.JIDO_STT_ENGINE,
+    modelSource: existsSync(releaseModel) ? 'release-model-symlink' : 'background-download',
+    networkCapturePath: networkLog
+  }
+  writeFileSync(
+    join(artifacts, 'start-button-real-env.json'),
+    `${JSON.stringify(environmentEvidence, null, 2)}\n`
+  )
   app = await electron.launch({
-    args: [`--user-data-dir=${userData}`, '--lang=ja-JP', join(root, 'out/main/index.js')],
+    args: [
+      `--user-data-dir=${userData}`,
+      `--log-net-log=${networkLog}`,
+      '--lang=ja-JP',
+      join(root, 'out/main/index.js')
+    ],
     env: runtimeEnv
   })
   // キャプチャ・STTのどの境界まで届いたかを、失敗時も捨てない。
@@ -98,9 +155,13 @@ async function main(): Promise<void> {
   if (!latest) throw new Error('no durable meeting session was written')
   const sessionDir = join(sessionsRoot, latest)
   const remoteWav = join(sessionDir, 'audio', 'remote.wav')
+  const micWav = join(sessionDir, 'audio', 'mic.wav')
   const segmentsPath = join(sessionDir, 'segments.jsonl')
   if (!existsSync(remoteWav) || statSync(remoteWav).size <= 44) {
     throw new Error('remote.wav was not recorded from the system tap')
+  }
+  if (!existsSync(micWav) || statSync(micWav).size <= 44) {
+    throw new Error('mic.wav was not recorded from the real microphone session')
   }
   if (!existsSync(segmentsPath) || !containsPlayedPhrase(readFileSync(segmentsPath, 'utf8'))) {
     throw new Error('durable segments do not contain the played phrase')
@@ -114,8 +175,11 @@ async function main(): Promise<void> {
     ok: true,
     transcript: 'visible',
     remoteWavBytes: statSync(remoteWav).size,
+    micWavBytes: statSync(micWav).size,
     durableSegments: true,
     historyCount,
+    fixtureEnvCount: 0,
+    environmentEvidence: join(artifacts, 'start-button-real-env.json'),
     screenshot: join(artifacts, 'start-button-real-transcript.png')
   }))
 

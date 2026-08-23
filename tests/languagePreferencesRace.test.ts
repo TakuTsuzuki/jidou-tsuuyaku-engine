@@ -477,7 +477,6 @@ describe('Language Settings V2 Phase 3: typed IPC and composition', () => {
     expect(source).toContain('requestRuntimePairTransition: (pair, preferencesRevision) => {')
     expect(source).toContain('if (!listen?.getStatus().listening || !languageRuntime) return')
     expect(source).toContain('languageRuntime.changeSavedPair(pair, preferencesRevision)')
-    expect(source).toContain('deprecated LANGUAGE_COMMAND ignored; use language preferences IPC')
     expect(source).not.toContain('await languageRuntime.change(command)')
     expect(serviceSource).not.toMatch(/console\.|getLocale\(|getPreferredSystemLanguages\(|writeFile|readFile/u)
     expect(source).not.toMatch(/new LanguagePreferencesStore\([^)]*\)[\s\S]*new LanguagePreferencesStore\(/u)

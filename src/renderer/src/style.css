@@ -903,56 +903,6 @@ body {
   word-break: break-all;
 }
 
-/* T104: edition-neutral language setup/profile UI. */
-.language-setup-route,
-main[data-language-shared-root='hydration'] {
-  box-sizing: border-box;
-  width: min(100%, 900px);
-  height: 100vh;
-  margin: 0 auto;
-  padding: 28px clamp(18px, 5vw, 52px) 0;
-  overflow-x: hidden;
-  overflow-y: auto;
-  scrollbar-gutter: stable;
-}
-.language-setup-header {
-  display: grid;
-  gap: 9px;
-  margin-bottom: 22px;
-}
-.language-setup-header h1 {
-  font-size: clamp(24px, 4vw, 34px);
-  line-height: 1.2;
-  letter-spacing: -0.02em;
-}
-.language-step {
-  color: var(--accent);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-.language-setup-description {
-  max-width: 66ch;
-  color: var(--muted);
-  line-height: 1.65;
-}
-.language-progress-track {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 7px;
-  max-width: 280px;
-  margin-top: 4px;
-}
-.language-progress-track span {
-  height: 4px;
-  border-radius: 999px;
-  background: var(--border);
-}
-.language-progress-track span.complete {
-  background: var(--accent);
-}
-.language-setup-route fieldset,
 .settings-language-editor {
   display: grid;
   gap: 14px;
@@ -964,24 +914,9 @@ main[data-language-shared-root='hydration'] {
   background: var(--surface-raised);
   box-shadow: 0 10px 32px rgb(0 0 0 / 8%);
 }
-.language-setup-route legend {
-  padding: 0 7px;
-  color: var(--text);
-  font-weight: 700;
-}
-.language-setup-route label,
 .settings-language-editor .language-header-field {
   min-height: 28px;
 }
-.language-setup-route > [role='alert'] {
-  margin-bottom: 14px;
-  padding: 12px 14px;
-  border: 1px solid #d05a67;
-  border-radius: 10px;
-  background: color-mix(in srgb, #d05a67 12%, var(--panel));
-}
-.language-setup-route input[type='search'],
-.language-setup-route select,
 .settings-language-editor select {
   min-height: 36px;
   width: 100%;
@@ -992,106 +927,6 @@ main[data-language-shared-root='hydration'] {
   background: var(--surface-soft);
   color: var(--text);
   font: inherit;
-}
-.language-option-list {
-  display: grid;
-  grid-auto-rows: max-content;
-  gap: 7px;
-  max-height: min(52vh, 470px);
-  padding: 4px 6px 4px 2px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-.language-primary-option,
-.language-choice-row {
-  min-width: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface-soft);
-}
-.language-setup-route .language-primary-option {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 52px;
-  line-height: 1.25;
-  cursor: pointer;
-}
-.language-primary-option:has(input:checked),
-.language-choice-row:has(input:checked) {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 9%, var(--surface-raised));
-}
-.language-primary-option small {
-  display: block;
-  margin-top: 2px;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.35;
-}
-.language-setup-route input[type='radio'],
-.language-setup-route input[type='checkbox'] {
-  width: 18px;
-  height: 18px;
-  accent-color: var(--accent);
-}
-.language-choice-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 8px;
-}
-.language-choice-row > div {
-  grid-column: 1 / -1;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
-}
-.language-choice-row > span {
-  color: var(--muted);
-  font-size: 12px;
-}
-.language-choice-row button {
-  min-height: 30px;
-  padding: 4px 9px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  background: var(--panel);
-  color: var(--text);
-  cursor: pointer;
-}
-.language-setup-actions {
-  position: sticky;
-  bottom: 0;
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 18px;
-  padding: 14px 0 18px;
-  border-top: 1px solid var(--border);
-  background: color-mix(in srgb, var(--bg) 94%, transparent);
-  backdrop-filter: blur(12px);
-}
-.language-setup-actions button,
-main[data-language-shared-root='hydration'] button {
-  min-height: 36px;
-  padding: 7px 16px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: var(--surface-raised);
-  color: var(--text);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-.language-setup-actions button:last-child {
-  border-color: var(--primary);
-  background: var(--primary);
-  color: #fff;
-}
-.language-setup-actions button:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
 }
 .language-header-controls {
   display: grid;
@@ -1183,41 +1018,11 @@ main[data-language-shared-root='hydration'] button {
 .language-runtime-status {
   color: var(--muted);
 }
-.capability-matrix-scroll {
-  max-width: 100%;
-  overflow-x: auto;
-}
-.capability-matrix-scroll th,
-.capability-matrix-scroll td {
-  padding: 8px;
-  white-space: nowrap;
-}
-.capability-matrix-scroll table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12px;
-}
-.capability-matrix-scroll caption {
-  margin-bottom: 8px;
-  color: var(--text);
-  font-weight: 700;
-  text-align: left;
-}
-.capability-matrix-scroll th,
-.capability-matrix-scroll td {
-  border-bottom: 1px solid var(--border);
-  text-align: left;
-}
-.language-setup-route :focus-visible,
 .language-header-controls :focus-visible,
-.settings-language-editor :focus-visible,
-main[data-language-shared-root='hydration'] :focus-visible {
+.settings-language-editor :focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
   scroll-margin-block: 12px;
-}
-.language-setup-header h1:focus-visible {
-  outline: none;
 }
 .settings-language-editor {
   display: grid;
@@ -1359,31 +1164,9 @@ main[data-language-shared-root='hydration'] :focus-visible {
     min-inline-size: 0;
     max-inline-size: 100%;
   }
-  .language-setup-route,
-  main[data-language-shared-root='hydration'] {
-    width: 100%;
-    padding-inline: 12px;
-  }
-  .language-setup-route label,
   .settings-language-editor label {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-  }
-  .language-choice-row {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .language-choice-row > span,
-  .language-choice-row > button {
-    justify-self: start;
-  }
-  .settings-language-editor section > ul > li {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .settings-language-editor section > ul > li > span {
-    padding-left: 26px;
-  }
-  .language-option-list {
-    max-height: 50vh;
   }
   .modal {
     width: calc(100vw - 16px);
@@ -1399,7 +1182,6 @@ main[data-language-shared-root='hydration'] :focus-visible {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .language-setup-route *,
   .language-header-controls * {
     scroll-behavior: auto !important;
     transition-duration: 0.001ms !important;

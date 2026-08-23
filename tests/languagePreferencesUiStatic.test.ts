@@ -73,3 +73,29 @@ describe('Language Settings V2 Phase 5 production surface', () => {
     }
   })
 })
+
+describe('Language Settings V2 Phase 8 renderer cleanup', () => {
+  it('has no production import, route, IPC, or CSS reachability for legacy language setup', () => {
+    const runtime = [
+      'src/renderer/src/main.tsx',
+      'src/renderer/src/App.tsx',
+      'src/renderer/src/components/HeaderBar.tsx',
+      'src/renderer/src/components/SettingsModal.tsx',
+      'src/shared/ipc.ts'
+    ].map(read).join('\n')
+    expect(runtime).not.toMatch(
+      /Language(?:SetupRoute|HydrationRoute|Provider|SetupDraftCoordinator)|SettingsLanguageSection|CapabilityMatrix|LANGUAGE_(?:SNAPSHOT|CATALOG|COMMAND|SETUP|CLOSE|QUIT)/u
+    )
+    const css = read('src/renderer/src/style.css')
+    expect(css).not.toMatch(/language-(?:setup|step|progress|option|choice)|capability-matrix|data-language-shared-root='hydration'/u)
+  })
+
+  it('has one V2 preferences provider and no legacy renderer mode/profile path', () => {
+    const main = read('src/renderer/src/main.tsx')
+    const app = read('src/renderer/src/App.tsx')
+    expect(main).toContain('<LanguagePreferencesProvider>')
+    expect(main).not.toContain('<LanguageProvider>')
+    expect(app).not.toMatch(/useOptionalLanguage|runtimeLanguage|preferredMode/u)
+    expect(app).toContain('billingModeForSpeakPhase(speakState.phase)')
+  })
+})

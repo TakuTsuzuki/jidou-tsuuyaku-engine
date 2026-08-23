@@ -4,21 +4,12 @@ import { editionApi } from '@edition/preload'
 import type { CommercialPreloadApi, PersonalPreloadApi } from './edition/types'
 import type {
   AppStatus,
-  ListenOptions,
   LoopbackResult,
   SafeSettings,
   SettingsPatch,
   SetupSummary
 } from '@shared/types'
 import type { HistoryListData, HistorySessionData } from '@shared/history'
-import type {
-  LanguageCatalog,
-  LanguageCommand,
-  LanguageControllerSnapshot,
-  LanguageSetupLifecycleCommand,
-  LanguageSetupProgressResult,
-  LanguageUpdateCheckResult
-} from '@shared/languageProfile'
 import type {
   LanguagePreferencesCommand,
   LanguagePreferencesCommandResult,
@@ -52,7 +43,6 @@ const api = {
   // main所有のネイティブ再生になり、音声PCM・再生完了・流量カウンタはIPC境界を渡らない)
   listenStart: () => ipcRenderer.invoke(IPC.R2M.LISTEN_START),
   listenStop: () => ipcRenderer.invoke(IPC.R2M.LISTEN_STOP),
-  setListenLangs: (opts: ListenOptions) => ipcRenderer.invoke(IPC.R2M.LISTEN_SET_LANGS, opts),
   threadReset: (): Promise<void> => ipcRenderer.invoke(IPC.R2M.THREAD_RESET),
   speakCommit: (textEn: string) => ipcRenderer.invoke(IPC.R2M.SPEAK_COMMIT, textEn),
   /** S31-1: 通訳ボタン(GUI)。ホットキーと同じ状態機械へ入る */
@@ -97,24 +87,6 @@ const api = {
   /** 差分のみ送る。APIキーは新しい値を入れた時だけpatchに含める(空文字=削除) */
   saveSettings: (patch: SettingsPatch): Promise<SafeSettings> =>
     ipcRenderer.invoke(IPC.R2M.SETTINGS_SET, patch),
-  languageSnapshot: (): Promise<LanguageControllerSnapshot> =>
-    ipcRenderer.invoke(IPC.R2M.LANGUAGE_SNAPSHOT_GET),
-  languageCatalog: (): Promise<LanguageCatalog> =>
-    ipcRenderer.invoke(IPC.R2M.LANGUAGE_CATALOG_GET),
-  languageCommand: (command: LanguageCommand): Promise<unknown> =>
-    ipcRenderer.invoke(IPC.R2M.LANGUAGE_COMMAND, command),
-  languageSetupLifecycle: (
-    command: LanguageSetupLifecycleCommand
-  ): Promise<LanguageSetupProgressResult> =>
-    ipcRenderer.invoke(IPC.R2M.LANGUAGE_SETUP_LIFECYCLE, command),
-  languageSetupReset: (expectedRawSha256: string): Promise<unknown> =>
-    ipcRenderer.invoke(IPC.R2M.LANGUAGE_SETUP_RESET, expectedRawSha256),
-  languageUpdateCheck: (): Promise<LanguageUpdateCheckResult> =>
-    ipcRenderer.invoke(IPC.R2M.LANGUAGE_UPDATE_CHECK),
-  languageCloseReady: (flushed: boolean): Promise<void> =>
-    ipcRenderer.invoke(IPC.R2M.LANGUAGE_CLOSE_READY, flushed),
-  languageQuitReady: (flushed: boolean): Promise<void> =>
-    ipcRenderer.invoke(IPC.R2M.LANGUAGE_QUIT_READY, flushed),
   languagePreferencesSnapshot: (): Promise<LanguagePreferencesSnapshotResult> =>
     invokeLanguagePreferencesWithTimeout(
       ipcRenderer.invoke(IPC.R2M.LANGUAGE_PREFERENCES_SNAPSHOT_GET),

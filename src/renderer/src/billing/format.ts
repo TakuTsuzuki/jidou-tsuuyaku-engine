@@ -4,7 +4,7 @@ import type {
   PurchaseActionPresentation,
   WarnLevel
 } from './types'
-import type { LanguageMode } from '@shared/languageProfile'
+import type { SpeakState } from '@shared/types'
 
 export interface FormattedMoney {
   visual: string
@@ -23,8 +23,14 @@ export interface QuotaBadgePresentation {
   tone: 'neutral' | 'healthy' | 'warning' | 'danger'
 }
 
-export function billingModeForLanguage(mode: LanguageMode | null): 'listen' | 'consecutive' | 'simul' {
-  return mode === 'simultaneous' ? 'simul' : mode === 'consecutive' ? 'consecutive' : 'listen'
+export function billingModeForSpeakPhase(
+  phase: SpeakState['phase']
+): 'listen' | 'consecutive' | 'simul' {
+  if (phase === 'live') return 'simul'
+  if (phase === 'recording' || phase === 'translating' || phase === 'speaking') {
+    return 'consecutive'
+  }
+  return 'listen'
 }
 
 export function quotaBadgePresentation(
