@@ -58,6 +58,7 @@ import {
 } from '@shared/micRouting'
 import { LogArbiter, type AiOutInterval } from '@shared/logArbiter'
 import { ChannelIngest, type IngestCounters } from './audio/ingest'
+import { inspectAudioJournalDiskSpace } from './audio/audioJournalDiskSpace'
 import { createListenStt } from './pipeline/stt'
 import type { SttEvent, SttProvider, SttSession } from './pipeline/stt/SttProvider'
 import { LlmTranslator } from './pipeline/translate/openai'
@@ -344,6 +345,12 @@ export class ListenPipeline {
           : {})
       })
       probeAudioJournalWrite(folder.dir)
+      const diskSpace = inspectAudioJournalDiskSpace(folder.dir)
+      if (diskSpace.kind === 'warning') {
+        this.sendStatus({
+          message: '⚠ 保存先の空き容量が500MB未満です。録音は継続しますが、不要な会議音声を削除してください。'
+        })
+      }
       this.meetingLog = new MeetingLogWriter(folder.segmentsPath)
       this.audioLog = new AudioLogWriter(folder.audioLogPath)
       this.meetingDir = folder.dir

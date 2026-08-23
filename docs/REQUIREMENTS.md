@@ -53,7 +53,7 @@ Google Meet 等の会議で使うリアルタイム同時通訳コクピット�
 
 | ID | 要求 |
 |---|---|
-| R10 | どのモード遷移・エラーの後でも R1〜R9 が壊れたままにならない。フェーズ詰まり(例: 発話中のままListenが止まる)・STT/WSセッション死亡は検出する。**録音Startは言語profile・翻訳capability・課金・仮想マイクで拒否せず**、権限・AudioJournal実書込・system tap readyだけをcritical gateとする。STT初回失敗時も録音とjournalを継続し、1/2/4/8/16秒の有界再試行後は手動再試行へ案内する |
+| R10 | どのモード遷移・エラーの後でも R1〜R9 が壊れたままにならない。フェーズ詰まり(例: 発話中のままListenが止まる)・STT/WSセッション死亡は検出する。**録音Startは言語profile・翻訳capability・課金・仮想マイクで拒否せず**、権限・AudioJournal実書込・system tap readyだけをcritical gateとする。STT初回失敗時も録音とjournalを継続し、1/2/4/8/16秒の有界再試行後は手動再試行へ案内する。AudioJournal保存先の空き容量が500MiB未満なら警告するが、Startは拒否しない |
 
 ## R11: 音声経路は macOS の既定入出力に揃える(2026-08-11 ユーザー訂正)
 
