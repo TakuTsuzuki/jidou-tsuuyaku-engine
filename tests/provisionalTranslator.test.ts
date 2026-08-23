@@ -64,17 +64,28 @@ describe('S44-1: 速報(暫定)訳レーン', () => {
     expect(calls).not.toContain('second version A')
   })
 
-  it('settle後はemitしない(清書レーンとの競合防止)', async () => {
+  it('settle前に開始した飛行の結果は捨てる(清書を上書きしない)', async () => {
     const { emits, tr } = harness(25)
     tr.offer('seg1', 'ja', 'will be settled', undefined, 'remote')
     await delay(15) // 飛行中
     tr.settle('seg1')
     await delay(80)
     expect(emits).toHaveLength(0)
-    // settle後の再offerも無視
-    tr.offer('seg1', 'ja', 'after settle', undefined, 'remote')
-    await delay(40)
-    expect(emits).toHaveLength(0)
+  })
+
+  it('S45-3: settle後の新offer=結合継続として再オープンし、速報を再開する', async () => {
+    const { calls, emits, tr } = harness()
+    tr.offer('seg1', 'ja', 'First sentence.', undefined, 'me')
+    await delay(30)
+    expect(emits).toHaveLength(1)
+    tr.settle('seg1') // 確定(清書へ)
+    // 後続発話が結合され、結合後テキストで速報が再開する
+    tr.offer('seg1', 'ja', 'First sentence. Second part', undefined, 'me')
+    await delay(30)
+    expect(emits).toHaveLength(2)
+    expect(emits[1].text).toBe('ja(First sentence.)ja(Second part)')
+    // 文キャッシュ持ち越し: First sentence.は再訳されない
+    expect(calls.filter((c) => c === 'First sentence.')).toHaveLength(1)
   })
 
   it('reset後は全セグメントが無効', async () => {

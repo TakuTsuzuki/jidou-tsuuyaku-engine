@@ -1249,21 +1249,26 @@ export class ListenPipeline {
 
     if (!e.isFinal) {
       // finalで既存IDへ結合される断片は、別IDのpartialとしてUIに残さない。
-      if (!shouldMerge(lastFinal, incoming)) {
-        sendToWindow(this.win(), IPC.M2R.TRANSCRIPT, incoming)
-        // S44-1: 表示中のpartialへ速報訳を流す(providerが訳を供給するレーンは除く)
-        const providerTranslations =
-          track === 'remote' ? this.remoteProvidesTranslations : this.myProvidesTranslations
-        if (!providerTranslations && incoming.text.trim()) {
-          for (const target of this.translationTargetsFor(incoming)) {
-            this.provisional.offer(
-              incoming.id,
-              target,
-              incoming.text,
-              incoming.lang === 'auto' ? undefined : incoming.lang,
-              track
-            )
-          }
+      const merging = shouldMerge(lastFinal, incoming)
+      if (!merging) sendToWindow(this.win(), IPC.M2R.TRANSCRIPT, incoming)
+      // S44-1/S45-3: 表示中の行へ速報訳を流す(providerが訳を供給するレーンは除く)。
+      // 結合されるpartialは自分の行を持たないため、結合先(直前final)の行へ
+      // 結合後テキストで速報を継続する(密集した連続発話のテール遅延の解消)
+      const providerTranslations =
+        track === 'remote' ? this.remoteProvidesTranslations : this.myProvidesTranslations
+      if (!providerTranslations && incoming.text.trim()) {
+        const provisionalId = merging ? lastFinal!.id : incoming.id
+        const provisionalText = merging
+          ? mergeText(lastFinal!.text, incoming.text, incoming.lang)
+          : incoming.text
+        for (const target of this.translationTargetsFor(incoming)) {
+          this.provisional.offer(
+            provisionalId,
+            target,
+            provisionalText,
+            incoming.lang === 'auto' ? undefined : incoming.lang,
+            track
+          )
         }
       }
       return
