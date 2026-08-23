@@ -105,3 +105,18 @@ describe('S43-1 shouldMerge: 結合セグメントの上限(時間・文字数)'
     expect(shouldMerge(acc, next)).toBe(false)
   })
 })
+
+describe('S1-2追補: 記号だけのwhisper出力はノイズ', () => {
+  it('ハイフン・ダッシュ・長音符だけの行を落とす(クロストーク実測: 自分ch「-」)', () => {
+    expect(isNoiseText('-')).toBe(true)
+    expect(isNoiseText(' - ')).toBe(true)
+    expect(isNoiseText('—')).toBe(true)
+    expect(isNoiseText('ー')).toBe(true)
+    expect(isNoiseText('...')).toBe(true)
+  })
+
+  it('ダッシュで始まる通常発話は落とさない', () => {
+    expect(isNoiseText('- Hey. - Hey.')).toBe(false)
+    expect(isNoiseText('-ねえ。')).toBe(false)
+  })
+})

@@ -23,7 +23,7 @@ export const MERGE_MAX_CHARS = 300
 
 /** 既存のwhisper定型出力。空白・周辺記号だけの出力もノイズとして扱う。 */
 const WHISPER_NOISE_RE =
-  /^[\s([{♪.]*(?:\[?(?:BLANK_AUDIO|MUSIC|inaudible|silence)\]?|ご視聴ありがとうございました。?|Thank you\.?)?[\s)\]}♪.]*$/i
+  /^[\s([{♪.\-–—ー…、。]*(?:\[?(?:BLANK_AUDIO|MUSIC|inaudible|silence)\]?|ご視聴ありがとうございました。?|Thank you\.?)?[\s)\]}♪.\-–—ー…、。]*$/i
 
 /**
  * S27-12: 同語反復の検出(無音・低品質入力での幻覚の典型形)。
