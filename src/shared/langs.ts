@@ -68,6 +68,30 @@ export function translationTargets(
   return targets
 }
 
+/**
+ * S45-2: 本文の文字種が対応言語を一意に示す場合だけ返す(ラベル補正用)。
+ * whisperの言語ラベルは短い発話で誤る(実測: 1.4秒の日本語相槌にlang=ko)。
+ * 補正は かな=ja / ハングル=ko だけに絞る:
+ * - 漢字のみはja/zh判別不能なので上書きしない
+ * - ラテン文字は未対応言語(is/de/fr等)と区別できず、enへ上書きすると
+ *   未対応言語幻覚を弾くゲート(S1-6)を無効化するため上書きしない
+ */
+export function unambiguousScriptLang(text: string): Lang | undefined {
+  if (/[\u3040-\u30ff]/u.test(text)) return 'ja'
+  if (/\p{Script=Hangul}/u.test(text)) return 'ko'
+  return undefined
+}
+
+/**
+ * S45-2: STTの言語ラベルを本文スクリプトで補正する。
+ * ラベルと本文が明確に矛盾するときだけ本文を優先する(曖昧なら常にラベル)。
+ */
+export function correctSttLang(label: Lang | undefined, text: string): Lang | undefined {
+  const script = unambiguousScriptLang(text)
+  if (script && label && script !== label) return script
+  return label ?? script
+}
+
 /** S1-8(v2): partial/final共通のSTTゲート。accept以外は表示・翻訳・議事録へ出さない。 */
 export function gateSttEvent(
   e: SttGateInput,
@@ -77,7 +101,8 @@ export function gateSttEvent(
   if (e.isFinal && isNoiseText(e.text)) return 'drop'
   if (e.lang === undefined) return 'accept'
 
-  const normalized = normalizeLang(e.lang)
+  // S45-2: ラベルと本文スクリプトの明確な矛盾は本文を優先する
+  const normalized = correctSttLang(normalizeLang(e.lang), e.text)
   if (e.speaker === 'remote') {
     return meetingLang === 'auto' && !normalized ? 'drop' : 'accept'
   }

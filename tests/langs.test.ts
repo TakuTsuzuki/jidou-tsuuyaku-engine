@@ -101,8 +101,8 @@ describe('S1-8(v2) gateSttEvent: partial/final共通STTゲート', () => {
   ) => ({ speaker, isFinal, text, lang })
 
   it('partialのアイスランド語はme/remote×autoの両方でdropする', () => {
-    expect(gateSttEvent(event('me', false, 'is'), 'ja', 'auto')).toBe('drop')
-    expect(gateSttEvent(event('remote', false, 'is'), 'ja', 'auto')).toBe('drop')
+    expect(gateSttEvent(event('me', false, 'is', 'petta er profun'), 'ja', 'auto')).toBe('drop')
+    expect(gateSttEvent(event('remote', false, 'is', 'petta er profun'), 'ja', 'auto')).toBe('drop')
   })
 
   it('partialでlang未定義はacceptする', () => {
@@ -122,24 +122,62 @@ describe('S1-8(v2) gateSttEvent: partial/final共通STTゲート', () => {
   })
 
   it('remoteはauto時のみ未対応言語をdropし、明示言語時はlang不問でacceptする', () => {
-    expect(gateSttEvent(event('remote', true, 'icelandic'), 'ja', 'auto')).toBe('drop')
+    expect(gateSttEvent(event('remote', true, 'icelandic', 'petta er profun'), 'ja', 'auto')).toBe('drop')
     expect(gateSttEvent(event('remote', true, 'is'), 'ja', 'en')).toBe('accept')
     expect(gateSttEvent(event('remote', false, 'is'), 'ja', 'zh')).toBe('accept')
   })
 
   it('meはサポート外言語をpartial/finalともdropする', () => {
-    expect(gateSttEvent(event('me', false, 'is'), 'ja', 'auto')).toBe('drop')
-    expect(gateSttEvent(event('me', true, 'icelandic'), 'ja', 'en')).toBe('drop')
+    expect(gateSttEvent(event('me', false, 'is', 'petta er profun'), 'ja', 'auto')).toBe('drop')
+    expect(gateSttEvent(event('me', true, 'icelandic', 'petta er profun'), 'ja', 'en')).toBe('drop')
   })
 
   it('me×相手言語明示は {自分, 相手} 以外をdropする', () => {
     expect(gateSttEvent(event('me', true, 'ja'), 'ja', 'en')).toBe('accept')
     expect(gateSttEvent(event('me', false, 'english'), 'ja', 'en')).toBe('accept')
-    expect(gateSttEvent(event('me', true, 'zh'), 'ja', 'en')).toBe('drop')
+    expect(gateSttEvent(event('me', true, 'zh', '我们进行预算审查'), 'ja', 'en')).toBe('drop')
   })
 
   it('me×autoは正規化可能な対応言語をacceptする', () => {
-    expect(gateSttEvent(event('me', true, 'zh'), 'ja', 'auto')).toBe('accept')
+    expect(gateSttEvent(event('me', true, 'zh', '我们进行预算审查'), 'ja', 'auto')).toBe('accept')
     expect(gateSttEvent(event('me', false, 'English'), 'ja', 'auto')).toBe('accept')
+  })
+})
+
+describe('S45-2: 言語ラベルの本文スクリプト補正(短発話のwhisper誤ラベル)', () => {
+  it('実測ケース: 日本語本文にlang=ko → 本文優先で受理する', () => {
+    // stress00実測(2026-08-23): 1.4秒の日本語相槌がlang=koで届き、meゲートが破棄した
+    expect(
+      gateSttEvent(
+        { speaker: 'me', isFinal: true, lang: 'ko', text: 'お客様という言い方ができる。' },
+        'ja',
+        'en'
+      )
+    ).toBe('accept')
+  })
+
+  it('漢字のみの本文はja/zh判別不能なのでラベルを上書きしない', () => {
+    // ja本文(漢字のみ)にlang=ja → zhへ誤補正してはならない
+    expect(
+      gateSttEvent({ speaker: 'me', isFinal: true, lang: 'ja', text: '半導体加工' }, 'ja', 'en')
+    ).toBe('accept')
+  })
+
+  it('本当にハングルの本文はkoのまま(meの対象外言語として破棄)', () => {
+    expect(
+      gateSttEvent({ speaker: 'me', isFinal: true, lang: 'ko', text: '안녕하세요' }, 'ja', 'en')
+    ).toBe('drop')
+  })
+
+  it('ラテン文字の本文はラベルを上書きしない(未対応言語ゲートS1-6を保つ)', () => {
+    // is/de/fr等の未対応言語はラテン文字なので、enへの補正はS1-6を無効化する。
+    // ラテン本文は常にラベルどおりに扱う
+    expect(
+      gateSttEvent(
+        { speaker: 'me', isFinal: true, lang: 'is', text: 'Thetta er profun i dag' },
+        'ja',
+        'en'
+      )
+    ).toBe('drop')
   })
 })
