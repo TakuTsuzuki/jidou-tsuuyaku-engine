@@ -45,12 +45,6 @@ interface SegmentState {
   inFlight: boolean
   dirty: boolean
   closed: boolean
-  /**
-   * S45-3: settle(確定)で+1する世代。確定前に開始した飛行の結果を、確定後の
-   * 清書の上へ遅れて書かないためのガード。結合継続(確定済みidへの新しいpartial)は
-   * 再オープンして新世代で速報を再開する(文キャッシュは持ち越す=増分だけ訳す)
-   */
-  version: number
 }
 
 /** 完結文の列と末尾未完部分に分ける */
@@ -87,6 +81,7 @@ export class ProvisionalTranslator {
     track: 'remote' | 'me'
   ): void {
     let s = this.segments.get(segmentId)
+    if (s?.closed) return
     if (!s) {
       s = {
         target,
@@ -98,24 +93,11 @@ export class ProvisionalTranslator {
         timer: null,
         inFlight: false,
         dirty: false,
-        closed: false,
-        version: 0
+        closed: false
       }
       this.segments.set(segmentId, s)
       // 初回partialはデバウンスを待たず即訳する(訳初出レイテンシの短縮)。
       // 以後の更新はデバウンス+latest-winsで合流する
-      void this.fly(segmentId)
-      return
-    }
-    if (s.closed) {
-      // S45-3: 結合継続(確定済みセグメントへ後続発話が結合される)の再オープン。
-      // 旧世代の飛行結果は捨てられ、文キャッシュだけを持ち越す
-      s.closed = false
-      s.version++
-      s.inFlight = false
-      s.dirty = false
-      s.latestText = fullText
-      s.sourceLang = sourceLang
       void this.fly(segmentId)
       return
     }
@@ -132,17 +114,14 @@ export class ProvisionalTranslator {
     }, this.cfg().debounceMs)
   }
 
-  /**
-   * 確定(清書レーンが引き継ぐ)。settle前に開始した飛行の結果は捨てる。
-   * S45-3: 結合継続の新しいofferは再オープンされる(打ち切りではなく世代切替)
-   */
+  /** 確定(清書レーンが引き継ぐ)。以後このセグメントへはemitしない */
   settle(segmentId: string): void {
     const s = this.segments.get(segmentId)
     if (!s) return
     s.closed = true
-    s.version++
     if (s.timer) clearTimeout(s.timer)
     s.timer = null
+    // 飛行中のflightはclosedを見て結果を捨てる。stateはreset()まで残す(再offer拒否)
   }
 
   /** セッション境界。全状態を破棄する */
@@ -158,7 +137,6 @@ export class ProvisionalTranslator {
     const s = this.segments.get(segmentId)
     if (!s || s.closed || s.inFlight) return
     s.inFlight = true
-    const version = s.version
     const source = s.latestText
     try {
       const { complete, tail } = splitSentences(source)
@@ -172,7 +150,7 @@ export class ProvisionalTranslator {
             sourceLang: s.sourceLang,
             track: s.track
           })
-          if (s.closed || s.version !== version) return
+          if (s.closed) return
           s.sentenceCache.set(sentence, cached)
         }
         parts.push(cached)
@@ -184,10 +162,10 @@ export class ProvisionalTranslator {
           sourceLang: s.sourceLang,
           track: s.track
         })
-        if (s.closed || s.version !== version) return
+        if (s.closed) return
         parts.push(tailTr)
       }
-      if (s.closed || s.version !== version || parts.length === 0) return
+      if (s.closed || parts.length === 0) return
       const joined = joinFor(s.target, parts)
       if (joined && source !== s.lastTranslatedText) {
         s.lastTranslatedText = source
