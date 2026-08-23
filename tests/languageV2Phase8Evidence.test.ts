@@ -40,6 +40,20 @@ describe('Language Settings V2 Phase 8 evidence gate (LE2E-01..19)', () => {
     expect(source).toContain('fixtureEnvCount: 0')
   })
 
+  it('keeps the mock cloud credential regression on the V2 header and the three-part fixture gate', () => {
+    const source = readFileSync(
+      resolve(import.meta.dirname, '../scripts/e2e/cloud-credential-start.ts'),
+      'utf8'
+    )
+    expect(source).toContain('Non-acceptance mock regression')
+    expect(source).toContain("NODE_ENV: 'test'")
+    expect(source).toContain("JIDO_E2E: '1'")
+    expect(source).toContain('JIDO_LANGUAGE_FIXTURE: JSON.stringify(directCatalog)')
+    expect(source).toContain('[data-language-shared-root="header"]')
+    expect(source).not.toContain('[data-language-shared-root="setup"]')
+    expect(source).not.toContain('completeSetup')
+  })
+
   it('requires the exact matrix including LE2E-07b', () => {
     const rows = LANGUAGE_V2_E2E_IDS.map(row)
     expect(validateLanguageV2Phase8Evidence({ schemaVersion: 1, rows })).toEqual([])

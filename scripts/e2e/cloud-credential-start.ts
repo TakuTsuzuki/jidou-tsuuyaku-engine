@@ -1,9 +1,10 @@
 /**
- * Regression smoke for the user-reported sequence:
+ * Non-acceptance mock regression for the user-reported sequence:
  * local -> save a new API key -> automatic cloud selection -> Start.
  *
  * Uses a dummy key, a loopback-only cloud-health probe and localWhisper as the
- * STT transport, so no provider request or paid API call is made.
+ * STT transport, so no external provider request or paid API call is made.
+ * This fixture-backed check must never be reported as LE2E-07 acceptance.
  */
 import { createServer } from 'node:http'
 import { execFileSync } from 'node:child_process'
@@ -11,7 +12,7 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { expect } from '@playwright/test'
-import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
+import { _electron as electron, type ElectronApplication } from 'playwright'
 import { catalogFixture } from '../../tests/fixtures/languageCatalog'
 
 const root = resolve(__dirname, '../..')
@@ -29,6 +30,7 @@ const directCatalog = {
 
 let app: ElectronApplication | null = null
 let localProviderRequests = 0
+let localProbeRequests = 0
 
 async function main(): Promise<void> {
   mkdirSync(artifacts, { recursive: true })
@@ -39,6 +41,7 @@ async function main(): Promise<void> {
   })
 
   const probe = createServer((request, response) => {
+    localProbeRequests += 1
     if (request.method === 'POST' && request.url?.includes('/chat/completions')) {
       localProviderRequests += 1
       request.resume()
@@ -61,21 +64,40 @@ async function main(): Promise<void> {
   if (!address || typeof address === 'string') throw new Error('probe did not bind')
 
   try {
+    // Runtime fixture injection is accepted only under the three-part gate:
+    // JIDO_E2E=1 && NODE_ENV=test && !app.isPackaged.
+    const runtimeEnv = {
+      ...process.env,
+      NODE_ENV: 'test',
+      JIDO_E2E: '1',
+      JIDO_E2E_LANGUAGE_LOCALE: 'ja-JP',
+      JIDO_E2E_CLOUD_HEALTH_URL: `http://127.0.0.1:${address.port}/health`,
+      OPENAI_BASE_URL: `http://127.0.0.1:${address.port}/v1`,
+      JIDO_STT_ENGINE: 'localWhisper',
+      JIDO_LANGUAGE_FIXTURE: JSON.stringify(directCatalog)
+    }
+    // The test must prove the GUI save transition rather than inherit a real
+    // credential from the shell. The dummy value is entered only through UI.
+    delete runtimeEnv.OPENAI_API_KEY
     app = await electron.launch({
+      cwd: userData,
       args: [`--user-data-dir=${userData}`, '--lang=ja-JP', join(root, 'out/main/index.js')],
-      env: {
-        ...process.env,
-        NODE_ENV: 'test',
-        JIDO_E2E: '1',
-        JIDO_E2E_LANGUAGE_LOCALE: 'ja-JP',
-        JIDO_E2E_CLOUD_HEALTH_URL: `http://127.0.0.1:${address.port}/health`,
-        OPENAI_BASE_URL: `http://127.0.0.1:${address.port}/v1`,
-        JIDO_STT_ENGINE: 'localWhisper',
-        JIDO_LANGUAGE_FIXTURE: JSON.stringify(directCatalog)
-      }
+      env: runtimeEnv
     })
     const page = await app.firstWindow({ timeout: 30_000 })
-    await completeSetup(page)
+    await page.locator('[data-language-shared-root="header"]').waitFor({ timeout: 30_000 })
+    const initialPair = await page.evaluate(() => ({
+      self: (document.querySelector('select[aria-label="自分の言語"]') as HTMLSelectElement | null)?.value,
+      other: (document.querySelector('select[aria-label="相手の言語"]') as HTMLSelectElement | null)?.value
+    }))
+    const fixtureLanguages = new Set(['en', 'ja', 'zh-Hans', 'ko'])
+    if (
+      !initialPair.self || !initialPair.other ||
+      !fixtureLanguages.has(initialPair.self) || !fixtureLanguages.has(initialPair.other) ||
+      initialPair.self === initialPair.other
+    ) {
+      throw new Error(`invalid V2 header pair: ${JSON.stringify(initialPair)}`)
+    }
 
     await page.locator('.settings-btn').click()
     const settings = page.getByRole('dialog', { name: '設定' })
@@ -148,26 +170,14 @@ async function main(): Promise<void> {
       startReachedListening: true,
       externalProviderRequests: 0,
       localProviderRequests,
+      localProbeRequests,
+      fixtureBackedNonAcceptance: true,
       setupScreenshot,
       screenshot: join(artifacts, 'cloud-credential-start.png')
     }))
   } finally {
     probe.close()
   }
-}
-
-async function completeSetup(page: Page): Promise<void> {
-  await page.locator('[data-language-shared-root="setup"]').waitFor({ timeout: 30_000 })
-  const primary = page.getByRole('radio', { name: /日本語/u })
-  if (!await primary.isChecked()) await primary.click()
-  await page.getByRole('button', { name: '次へ' }).click()
-  const english = page.getByRole('checkbox', { name: /英語/u })
-  if (!await english.isChecked()) await english.click()
-  await page.getByRole('button', { name: '次へ' }).click()
-  await page.getByLabel('相手の言語').selectOption('en')
-  await page.getByLabel('会議開始時の機能').selectOption('listen')
-  await page.getByRole('button', { name: '設定を完了' }).click()
-  await page.locator('[data-language-shared-root="header"]').waitFor({ timeout: 15_000 })
 }
 
 main()
