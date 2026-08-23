@@ -555,6 +555,16 @@ engine文書は実装上の差し込み方と縮退だけを所有し、wire sch
 | S42-3 | 設定保存は保存値の同異にかかわらず実効processingModeを再評価する(同値保存=明示的な再試行要求)。cloud希望またはAPIキー変更の保存はクラウド活性を再probeする。`JIDO_PROCESSING_MODE`指定時は不介入(E2E決定性) | `processingModeSave.test.ts` |
 | S42-4 | 使い捨てuserData(一時ディレクトリ配下)での起動は、ウィンドウタイトルに検証用インスタンスであることを恒久表示する(ページ内容は不変=UI parityへ影響しない)。leave-openを持つE2Eハーネスは終了時のkill指示を出力する(AP-34) | `ephemeralProfile.test.ts` + 実機目視 |
 
+### S43. 品質修正Phase 1(2026-08-23。結合上限・セッション境界・時刻系統一)
+
+| ID | 仕様 | テスト |
+|---|---|---|
+| S43-1 | セグメント結合(R17)に上限を設ける: 結合後の累積時間≤15秒・累積文字数≤300。上限超過は結合せず新セグメントとして開始する。上限のない結合はgap<2秒の連鎖(whisper強制分割直後はgap=0)で永久成長し、巨大文の一括翻訳が確定訳の到着を発話から線形に遅らせた | `segmentMerge.test.ts` |
+| S43-2 | 保留中の実効processingMode(pendingProcessingMode)は、Speak idle遷移に加えて**録音開始境界でも適用する**。設定UIの「次のセッションから反映します」と反映点を一致させる(通訳機能を使わないユーザーでも停止→開始で反映される) | 配線(index.ts LISTEN_START prepareMeeting)。判定純関数は`processingModeSave.test.ts` |
+| S43-3 | 録音セッション境界(停止→開始)は会話状態の**単一リセット表**(`resetConversationState`)を通す: threadGeneration++・翻訳ジョブ/pending/latestFinalSegments・ContextStore・議事録生成器・結合状態。停止間際のin-flight翻訳は新セッションのUI・store・保存へ届かない | `listenSessionBoundary.test.ts`(変異注入で2件落ちを確認済み) |
+| S43-4 | meレーン(whisper)の表示時刻もremoteと同じく最初のSTTイベントで壁時計へアンカーし、S19-3/S35-3(Listen開始起点の壁時計経過)へ全レーン統一する。me STTセッション再作成時はアンカーを張り直す | `listenSessionBoundary.test.ts`(変異注入で1件落ちを確認済み) |
+| S43-5 | rendererは録音の開始遷移(listening false→true)で発言ログを空にする(新しい会議)。startMsはセッション相対のため、持ち越すとstartMsソート(S1-13)が旧セッション行を新セッション行間へ差し込む。停止中の読み返しは保持 | `listenSessionBoundary.test.ts`(純関数`transcriptAfterListeningChange`) |
+
 ## H. 検証・E2E
 
 ### S9. E2Eセルフチェック境界
