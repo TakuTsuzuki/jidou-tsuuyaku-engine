@@ -133,7 +133,7 @@ me発話をenへ倒す旧fallbackはLanguage Settings V2で廃止済み。
 | S3-3 | 原文ビュー: 検出言語の原文1行のみ | `transcriptView.test.ts` |
 | S3-4 | 相手ビュー: 相手の言語の1行のみ(原文がその言語なら原文、それ以外は訳) | `transcriptView.test.ts` |
 | S3-5 | 自分ビュー: 自分の言語の1行のみ(同上) | `transcriptView.test.ts` |
-| S3-6 | partial(未確定)はビューに関係なく原文1行のみ(グレー)。確定後に訳行が現れる | `transcriptView.test.ts` |
+| S3-6 v2 | partial(未確定)は原文+**到着済みの暫定訳**(S44-1、暫定スタイル)だけを出す。未着スロットのプレースホルダはpartialでは出さない(雑音防止=v1の意図を維持)。確定後は通常の訳行 | `transcriptView.test.ts` |
 | S3-7 | 自分のAI発話(me)は「母語原文+実際に発話した訳」を通常セグメントと同じ規則で表示 | `transcriptView.test.ts` |
 | S3-8(v2) | 同一話者・同一言語の確定候補が2秒以内に続く場合は先行候補と結合する。クラウドremoteはS1-14の安定化窓内だけを再構成し、確定後は別provider IDで古い行を更新しない。非同期話者判定中に後続partialが先に表示され、そのfinalが先行IDへ結合された場合は後続partial IDを`TRANSCRIPT_REMOVE`で明示削除する。me確定文の相手音声混入はS19 LogArbiterが破棄する | `transcriptAssembler.test.ts`+`listenThread.test.ts`+`segmentMerge.test.ts` |
 
@@ -566,6 +566,12 @@ engine文書は実装上の差し込み方と縮退だけを所有し、wire sch
 | S43-5 | rendererは録音の開始遷移(listening false→true)で発言ログを空にする(新しい会議)。startMsはセッション相対のため、持ち越すとstartMsソート(S1-13)が旧セッション行を新セッション行間へ差し込む。停止中の読み返しは保持 | `listenSessionBoundary.test.ts`(純関数`transcriptAfterListeningChange`) |
 | S43-6 | Apple MT翻訳キューはNode側で1-in-flightに直列化し、`requestTimeoutMs`は処理開始(dispatch)起算で計る。ヘルパーは完全直列ループのため、投入時起算のタイマーは先頭の長文1件でキュー待ちの後続を全滅させた | `appleMt.test.ts` |
 
+### S44. 速報(暫定)訳レーン(2026-08-23。ユーザー決定=速報は「直して直して」型)
+
+| ID | 仕様 | テスト |
+|---|---|---|
+| S44-1 | 字幕レーンにpartial由来の速報訳を流す。ProvisionalTranslator=①初回partialは即訳、以後デバウンス(config.listen.provisional) ②文キャッシュ: 完結文は1回だけ訳し、再訳は末尾未完部分のみ ③latest-wins: 同時飛行1、飛行中の更新は完了後1回だけ追走 ④settle(確定)後・reset(セッション境界)後はemitしない(清書レーンが置換) ⑤速報はstate:'running'のTRANSLATIONで届き、UIは暫定スタイルで区別(S3-6 v2)。速報レーンは文脈注入なし(低遅延優先)、失敗は黙殺(清書が最終品質を担保) | `provisionalTranslator.test.ts` + `translationStateResend.test.ts` + `transcriptView.test.ts` |
+
 ## H. 検証・E2E
 
 ### S9. E2Eセルフチェック境界
@@ -578,7 +584,7 @@ engine文書は実装上の差し込み方と縮退だけを所有し、wire sch
 | S9-6 | `JIDO_DEBUG=1` は**読み取り専用**の観測モード: `GET /state` のみ許可し、注入・操作ルートは403(JIDO_E2E限定のまま)。実会議・実地デバッグ中に流量カウンタを外部ツール(duplex-debug)から安全に覗くための口 | `debugServer.test.ts` |
 | S9-6v4 | (実地デバッグの観測点)`JIDO_DEBUG=1`時、userData/debug/へ ①`dbg-mic`=マイク原音 ②`dbg-speak-out`=API生成音声 ③④`dbg-texts-*.jsonl`=live中の入力書き起こし(source)/送出訳(spoken)のdelta+絶対時刻 ⑤`dbg-vmic`=相手が聞く最終ミックス(S33-4a: mainのネイティブ取込`micFeed:debug-vmic`で録音) を保存する。**v4(S33-4b)**: 旧②'`dbg-tx-ai`(renderer再生workletの出力タップ+`AUDIO_DEBUG_TX_FRAME`)はretire——ネイティブ再生では仮想マイクへの注入枝=AI音声のみ(原声ミックスなし=R19v4)であり、⑤dbg-vmicが**同じ信号を同じ時間軸**(リング枯渇の無音含む)で記録するため、観測点として重複した。「相手が聞いた音の翻訳部分の分離真値」は⑤がそのまま担う。live中の`/state speakText`はliveレーンのsource/spoken末尾を返す。すべて製品動作(JIDO_DEBUG未設定)では不活性 | 実機(JIDO_DEBUG) |
 | S9-5 | `POST /speak/live {"on":true|false}` でライブ通訳セッション(S8-10)を直接開始/終了できる(実デバイス切替は行わない)。`GET /state` はSpeakフェーズと受信済み翻訳音声の累計バイト数(`rtAudioBytes`)を返し、V8はこれで送受信を判定する | `debugServer.test.ts`+V8 |
-| S9-7(v2) | (V9/V10: main所有の実マイク経路クローズドループ)`JIDO_E2E=1`かつ`JIDO_E2E_MIC`指定時だけ`MicSessionController`の取込デバイスを上書きする(製品動作では常に無効)。`audio-play`が既定出力を変えずWAVをfull-duplex loopbackへ再生し、`audio-feed` 48k→main 16k STT lane→local Whisper→me finalの実経路を通す。gain既定0.05≒-26dB。V9の測定器は製品の送出先解決と分離し、低chの`Microsoft Teams Audio`/BlackHoleを優先する。NinjaMic 16chのmono readbackはCoreAudio channel mixで約1/100へ減衰する実測があるためで、製品のNinjaMic優先順は変更しない。親shellのAPI keyに左右されずlocal Whisperへ固定する | `micE2eLoopback.test.ts`+`micSession.test.ts`+`npm run test:e2e:mic`+V10 |
+| S9-7(v2) | (V9/V10: main所有の実マイク経路クローズドループ)`JIDO_E2E=1`かつ`JIDO_E2E_MIC`指定時だけ`MicSessionController`の取込デバイスを上書きする(製品動作では常に無効)。`audio-play`が既定出力を変えずWAVをfull-duplex loopbackへ再生し、`audio-feed` 48k→main 16k STT lane→local Whisper→me finalの実経路を通す。gain既定0.05≒-26dB。V9の測定器は製品の送出先解決と分離し、低chの`Microsoft Teams Audio`/BlackHoleを優先する。NinjaMic 16chのmono readbackはCoreAudio channel mixで約1/100へ減衰する実測があるためで、製品のNinjaMic優先順は変更しない。親shellのAPI keyに左右されずlocal Whisperへ固定する。**v3**: `JIDO_E2E_MIC=off`は取込を完全停止する(注入E2Eへ実マイクが混入するとSTT音声クロックが二重計上され実時間の約2倍に進む。2026-08-23実測) | `micE2eLoopback.test.ts` + `micResolve.test.ts`+`micSession.test.ts`+`npm run test:e2e:mic`+V10 |
 
 ---
 
