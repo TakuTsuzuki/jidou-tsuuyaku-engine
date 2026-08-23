@@ -9,9 +9,9 @@
 | | |
 |---|---|
 | ブランチ | `feature/language-v2` |
-| テスト | Language V2対象43/43、engine全体1279/1279（serverPool 3件は通常macOS権限で確認）、typecheck/docs green。実tap、実Start→Whisper→WAV/segments/history、signed Personal deep strictまでgreen。証跡=[Language V2 runlog](../../docs/codex/RUNLOG-LANGUAGE-V2.md) |
-| 直近の完了 | Core 12型/wire/provider境界、V2 preferences、macOS初回値の完全sticky、Header/Settings 2 select、録音非依存Start、Apple local翻訳の端末readiness。root=`cf4debf`、engine=`ccb2cf9` |
-| **次の主題** | Phase 7の12言語qualification（現SELECTABLEは`en/ja/zh-Hans/ko`）、現commitのCommercial build/E2E、Phase 8 cleanup。全LE2E/TCC/chaos前にPhase 9 composition-root移動を始めない |
+| テスト | Node `v20.19.3`でengine全体1295/1295、typecheck/docs green。fixture env 0の実tap+実mic Start、signed PersonalのWAV/segments/history/restartはgreen。証跡=[Language V2 runlog](../../docs/codex/RUNLOG-LANGUAGE-V2.md)（root docs=`24ab0a5`） |
+| 直近の完了 | Core-12公開=`779ef24`、Phase 8 cleanup=`d8dbe4f`、NinjaMic route journal復元=`f182f71`、LF-15/16=`44969fa`+`0824857`、LF-18=`e635875` |
+| **次の主題** | stale mock evidence harnessを実機の正と分離し、LE2E-07/07b/14、TCC、real-cloud network chaosを取得。これらがexact-20でgreenになる前にPhase 9 composition-root移動を始めない |
 | 決済トラック | T97 edition分離、T98認証/同意/残量/pack UI、T99 relay/fail-openは実装済み。server v1 staging sliceも検証済み。v1は`G=0`で枯渇時即停止 |
 | ユーザー待ち | β文面専門家確認、署名証明書、招待者計画。原価・遅延の有効な再測定 |
 
@@ -19,7 +19,7 @@
 
 - Startはmic permission、tap ready、AudioJournal writeだけを必須gateとする。言語hydrate、翻訳、NinjaMic、
   billing、Apple言語データの状態で録音/STTを止めない。
-- Coreは12、検証buildのSELECTABLEは4、翻訳可否はpair capability。3層を同じ「対応言語」と呼ばない。
+- Core/SELECTABLEはowner裁定により12、翻訳可否はpair capability。3層を同じ「対応言語」と呼ばない。
 - Apple端末状態は`installed/supported/unsupported/unknown`。Settings表示時とlocal逐次開始直前にforce probe。
   `supported`は明示prepareだけでdownloadし、unknown/unsupportedは翻訳featureだけを止める。
 - 実Start smoke後のApple Intelligence議事録生成は当該端末で`llm-apple exited`。録音/STT/永続化とは
