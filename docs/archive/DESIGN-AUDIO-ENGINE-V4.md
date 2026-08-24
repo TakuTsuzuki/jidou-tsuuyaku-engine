@@ -2,7 +2,7 @@
 
 > 2026-08-07 ユーザー承認済みの再設計方針。REQUIREMENTS.md(唯一の正)の
 > R21〜R22・V11 と、SPECS.md の S1-9〜S1-12 / S4-2v3 / S7-17 / S14-5 / S15〜S16 系は
-> 本設計書を根拠とする。実装は docs/codex/ の指示書単位で Codex が行い、
+> 本設計書を根拠とする。実装は docs/archive/briefs/(旧docs/codex/)の指示書単位で Codex が行い、
 > Claude(PM)が受け入れ判定する。
 
 ## 1. 背景(なぜ全面再設計か)
@@ -216,7 +216,7 @@ type EngineEvent =
 ## 6. 実装フェーズと受け入れゲート
 
 各フェーズで `npm test`+`npm run typecheck`+該当E2E緑を維持。詳細な作業単位は
-docs/TASKS.md(T48〜)と docs/codex/ の指示書。
+docs/TASKS.md(T48〜)と docs/archive/briefs/(旧docs/codex/)の指示書。
 
 | フェーズ | 内容 | 状態(2026-08-07) |
 |---|---|---|
