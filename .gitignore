@@ -19,3 +19,13 @@ scripts/e2e/reports/
 docs/IP-*
 docs/~$*
 docs/fto-triage-*
+
+# Playwright等の書き捨て成果物。2026-08-24に誤追跡を解除(混入元 501d8fc)。
+# test-results/language-v2 と test-results/runtime-audio は
+# tests/languageV2Phase8Evidence.test.ts が existsSync で要求する証跡なので追跡を維持する。
+test-results/billing-parity/
+test-results/language-parity/
+test-results/header-language-return/
+test-results/gui/
+test-results/visual-contrast/
+test-results/.last-run.json
