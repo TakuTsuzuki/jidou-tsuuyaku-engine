@@ -70,11 +70,14 @@ try {
     farm(join(productRoot, path), join(synthRoot, path))
   }
   for (const component of ['server', 'drivers']) {
-    for (const path of ['AGENTS.md', 'CLAUDE.md', 'README.md', 'docs']) {
+    const paths = component === 'server'
+      ? ['AGENTS.md', 'CLAUDE.md', 'README.md', 'docs', 'examples']
+      : ['AGENTS.md', 'CLAUDE.md', 'README.md', 'docs']
+    for (const path of paths) {
       farm(join(productRoot, component, path), join(synthRoot, component, path))
     }
   }
-  for (const path of ['AGENTS.md', 'CLAUDE.md', 'README.md', 'docs']) {
+  for (const path of ['AGENTS.md', 'CLAUDE.md', 'README.md', 'docs', 'plan.md', 'test-results']) {
     farm(join(engineDir, path), join(synthRoot, 'engine', path))
   }
   console.log(`check:docs: worktree検出。engine文書=このツリー、他は ${productRoot} を合成ルートで検査`)
