@@ -1033,6 +1033,6 @@ combined opener/mode/popover不在、(8) Personal/Commercial同fixtureのDOM/AX/
 component test→Playwright Electron→macOS実機の順で先にredにする。
 
 実装の型、migration、TDD順、対象ファイルは
-[T104実装packet](codex/T104-first-launch-language-profile.md)を参照する。
+[T104実装packet](briefs/T104-first-launch-language-profile.md)を参照する。
 公式候補、pair graph、品質昇格、初回おすすめ、検索/設定の詳細は
 [root多言語対応仕様](../../docs/product/LANGUAGE-SUPPORT-SPEC.md)を正とする。
