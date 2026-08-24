@@ -31,7 +31,7 @@ describe('SEC-5 / T103 billing capability and DTO boundary', () => {
   })
 
   it('active OpenAPI v0.3 keeps session catalog identity out of the HTTP request contract', () => {
-    const openapi = read('../docs/contracts/openapi.yaml')
+    const openapi = read('../server/docs/contracts/openapi.yaml')
     expect(openapi).toContain('version: 0.3.0')
     const request = openapi.match(/StartSessionRequest:\n([\s\S]*?)(?=\n    [A-Z][A-Za-z0-9]+:)/u)?.[1]
     expect(request, 'StartSessionRequest schema').toBeTruthy()
