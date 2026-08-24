@@ -12,6 +12,8 @@ export const IPC = {
     LISTEN_STOP: 'listen:stop',
     /** 現在の発言ログ・議事録・翻訳文脈を初期化 */
     THREAD_RESET: 'thread:reset',
+    /** S47: 録音(音声の永続保存)のセッション単位オプトイン。payload: boolean */
+    RECORDING_SET: 'recording:set',
     /** Speak: ドラフト確定(そのまま/編集後のテキスト)を送出 */
     SPEAK_COMMIT: 'speak:commit',
     /**

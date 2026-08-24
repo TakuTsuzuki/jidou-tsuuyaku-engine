@@ -9,7 +9,7 @@
 | | |
 |---|---|
 | ブランチ | `feature/language-v2` |
-| テスト | Node `v20.19.3`。Phase 8 evidence確定時のfullはsandbox内でserverPoolのlocalhost 3件を除く1316/1316、同3件は通常macOS権限で3/3 green（合計1319）。その後のP10-9は対象3 files/32 tests、typecheck、docs green。Claudeの並行変更開始後はfullを再実行していない。exact-20 ledgerは16/20 PASS。証跡=[Language V2 runlog](../../docs/codex/RUNLOG-LANGUAGE-V2.md)（root docs=`7c99e00`、engine evidence=`7b9201b`、real cloud=`501d8fc`） |
+| テスト | Node `v20.19.3`。Phase 8 evidence確定時のfullはsandbox内でserverPoolのlocalhost 3件を除く1316/1316、同3件は通常macOS権限で3/3 green（合計1319）。その後のP10-9は対象3 files/32 tests、typecheck、docs green。Claudeの並行変更開始後はfullを再実行していない。exact-20 ledgerは16/20 PASS。証跡=[Language V2 runlog](../../docs/runlogs/RUNLOG-LANGUAGE-V2.md)（root docs=`7c99e00`、engine evidence=`7b9201b`、real cloud=`501d8fc`） |
 | 直近の完了 | Core-12=`779ef24`、Phase 8 cleanup=`d8dbe4f`、NinjaMic journal=`f182f71`、LF-15/16=`44969fa`+`0824857`、LF-18=`e635875`、LE2E-05/16=`4edf64f`、LE2E-17=`e7a2a38`、evidence ledger=`7b9201b`、LE2E-07 real cloud=`501d8fc`、P10-9 disk warning=`d145ce8` |
 | **次の主題** | Claudeの未コミット差分を保全したまま、Phase 8のLE2E-06/07b/08/09、TCC、real-cloud network chaos、Kimi external reviewを閉じる。これらがgreenになる前にPhase 9 composition-root移動を始めない。Phase 10はP10-9以外未完了 |
 | 決済トラック | T97 edition分離、T98認証/同意/残量/pack UI、T99 relay/fail-openは実装済み。server v1 staging sliceも検証済み。v1は`G=0`で枯渇時即停止 |
@@ -27,6 +27,16 @@
 - Phase 8 exact-20は`01/02/03/04/05/07/10/11/12/13/14/15/16/17/18/19`がPASS。
   `06/07b/08`は`blocked_external`、`09`はexact telemetry不足でfail。正本は
   `test-results/language-v2/phase8-evidence.json`で、`blocked_external`をcompleteに数えない。
+
+## 0.10 S47: 録音の明示オプトイン(2026-08-24、ユーザー決定・Claude実装)
+
+プライバシー体験の再設計。製品の基本形を「文字起こし・議事録が自動でできるアプリ」とし、
+音声の永続保存(録音)は**既定オフ→相手の許可を得てヘッダーのトグルでオン**にしたセッション
+だけ残す(S35-8の常時録音を上書き)。会議中のオンはその時点から録音(許可前の音声は残さない)、
+停止で毎回オフへ戻る。議事録はテキストのみ依存(S35-2)なので録音オフでも全機能が成立する。
+実装=`listen.setRecordingEnabled`+`recording:set` IPC+HeaderBarトグル(`rec-switch`)。
+E2E(start-real/LE2E-05・16)は本物のUIトグルで録音を有効化してからWAV証跡を検査する。
+詳細= [SPECS S47](SPECS.md) / [REQUIREMENTS R18(v2)](REQUIREMENTS.md)。
 
 ## 0.9 品質修正トラック S42〜S44(2026-08-23、Claude実装。コミット済み)
 

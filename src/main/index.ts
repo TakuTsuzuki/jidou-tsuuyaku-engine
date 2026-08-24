@@ -803,7 +803,7 @@ app.whenReady().then(() => {
       },
       onLanguageSwitchCloudGap: (gap) => {
         listen.logMeetingMeta({ event: 'language_switch_cloud_gap', ...gap })
-        listen.announceMessage('言語切り替え中にクラウドへ送れなかった音声区間がありました。録音と議事録は継続しています。')
+        listen.announceMessage('言語切り替え中にクラウドへ送れなかった音声区間がありました。文字起こしと議事録は継続しています。')
       }
     })
   } else if (!languageUiParityRun) {
@@ -864,6 +864,10 @@ app.whenReady().then(() => {
       })
     }
   )
+  // S47: 録音(音声の永続保存)のセッション単位オプトイン。既定オフ=文字起こし・議事録のみ
+  ipcMain.handle(IPC.R2M.RECORDING_SET, (_event, on: unknown) => {
+    listen.setRecordingEnabled(on === true)
+  })
   ipcMain.handle(IPC.R2M.LISTEN_STOP, async () => {
     listenTapLifecycle?.stop()
     speak.stopLive()

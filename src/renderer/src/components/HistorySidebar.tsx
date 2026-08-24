@@ -29,6 +29,7 @@ export function HistorySidebar({
   entries,
   selectedStamp,
   listening,
+  recording,
   liveBadge,
   onSelect,
   onSelectLive,
@@ -41,6 +42,8 @@ export function HistorySidebar({
   /** 閲覧中セッションのstamp(null=ライブ表示中) */
   selectedStamp: string | null
   listening: boolean
+  /** S47: 録音オプトイン中か(既定オフ。ラベルを「録音中/文字起こし中」で使い分ける) */
+  recording: boolean
   /** 閲覧モード中に届いたライブ新着件数(0=非表示) */
   liveBadge: number
   onSelect: (stamp: string) => void
@@ -198,7 +201,8 @@ export function HistorySidebar({
           onClick={onSelectLive}
         >
           <span className="session-title">
-            {listening ? '● 現在の会議(録音中)' : '現在のセッション'}
+            {/* S47: 録音は既定オフ。オプトイン中だけ「録音中」を出し、通常は文字起こし中 */}
+            {listening ? (recording ? '● 現在の会議(録音中)' : '● 現在の会議(文字起こし中)') : '現在のセッション'}
           </span>
           {liveBadge > 0 && <span className="live-badge">{liveBadge}</span>}
         </button>

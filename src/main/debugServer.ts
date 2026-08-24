@@ -9,6 +9,7 @@ import type {
 } from '@shared/types'
 import type { MeetingState } from './pipeline/context/meetingState'
 import { estimateTokens } from './pipeline/profile/tokens'
+import { transcriptJournalSnapshot } from './ipcSend'
 
 export interface DebugListen {
   getStatus(): AppStatus
@@ -132,6 +133,10 @@ export async function dispatchDebugRequest(
 ): Promise<{ status: number; body: unknown }> {
   if (process.env.JIDO_E2E !== '1' && !(method === 'GET' && url.pathname === '/state')) {
     return { status: 403, body: { error: 'read-only debug mode (JIDO_DEBUG): only GET /state' } }
+  }
+  // S9-8: 表示タイムライン監査のイベントジャーナル(JIDO_E2E限定=上のゲートが弾く)
+  if (method === 'GET' && url.pathname === '/transcript-journal') {
+    return { status: 200, body: transcriptJournalSnapshot() }
   }
   if (method === 'GET' && url.pathname === '/state') {
     return {
