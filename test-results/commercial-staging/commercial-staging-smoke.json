@@ -1,0 +1,14 @@
+{
+  "ok": true,
+  "edition": "commercial",
+  "apiUrl": "https://jidotsuyaku-relay-staging.fly.dev",
+  "staging": {
+    "healthz": 200,
+    "readyz": 200
+  },
+  "ui": {
+    "textLength": 484,
+    "hasLoginAffordance": true
+  },
+  "checkedAt": "2026-08-24T07:32:04.849Z"
+}
