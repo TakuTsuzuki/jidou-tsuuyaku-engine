@@ -60,7 +60,7 @@ updated: 2026-08-22
    git commit -m "wip: pre-language-v2 checkpoint (unreviewed mixed work)"
    ```
 
-2. 3 repoのrescue commit hashをrunlog（`docs/codex/RUNLOG-LANGUAGE-V2.md`を新設）へ記録する。
+2. 3 repoのrescue commit hashをrunlog（`docs/runlogs/RUNLOG-LANGUAGE-V2.md`を新設）へ記録する。
 3. 各repoで`rescue/pre-language-v2-20260822`から`feature/language-v2`を分岐し、以後の作業は
    そのbranchで行う。
 4. driversはdirty 0件のため操作しない。
