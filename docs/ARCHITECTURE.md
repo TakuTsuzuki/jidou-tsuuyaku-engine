@@ -18,7 +18,7 @@
 │ 会議出力 ─→ 実スピーカー(無変更)                                      │
 │       └→ system output tap → cloud STT / whisper縮退 → 翻訳 → ログ/議事録 │
 ├ S-V: Speak音声エージェント(同時通訳音声の一本道) ──────────────────────┤
-│ 実マイク → audio-feed(native raw/24k/480 samples)                     │
+│ 実マイク → audio-feed(native raw/48kHz/2400 samples=50ms)             │
 │             → translations WS → 翻訳AI音声 → 仮想マイク → 会議アプリ      │
 ├ S-T: Speak書き言葉エージェント ────────────────────────────────────────┤
 │ S-Vのinput/output transcript deltaを購読(音声経路へは介入しない)      │
@@ -58,9 +58,9 @@
   migration/history読込に限り、新会議へ渡さない。me STT内部の認識方法だけは`auto`を維持し意味ゲートを通す
 - **短窓・効果音の共通ノイズゲート**: LocalWhisperは有声0.4秒未満を推論前に破棄し、remote/meの
   finalは効果音表記とWhisper定型ノイズをUI・翻訳・議事録へ流さない
-- **発言ログは日英併記が既定**。確定セグメントごとに原文以外の日・英(+自分の言語)を並列生成し、
-  `TranscriptSegment.translations[lang]` に持つ(原文zhなら ja+en の2訳)。ビューは
-  「日英併記 / 原文 / EN / JA」の4ボタン切替(`TranscriptView`)
+- **発言ログは併記が既定**。確定セグメントの訳は
+  `TranscriptSegment.translations[lang]` に持つ。表示は「併記 / 原文 / 相手 / 自分」の4ボタンで切り替える
+  (`src/renderer/src/components/TranscriptPane.tsx`。`TranscriptView`は型名)
 - **自分の声も常時ロギング(S7-1/S17-5)**: live外は実マイクを第2のSTTセッションで書き起こし、
   live中はS-TがS-Vのinput/output transcriptを購読する。どちらも話者`me`としてログ・議事録へ合流する。
   フレームの振り分け(recordingはSpeak/idleはme-whisper/liveはどちらにも流さない)は
@@ -70,7 +70,9 @@
   AI送出タイムラインと採択済み原文・訳文履歴を使うn-gram containment判定を通ったものだけを
   store/IPCへ書き込む。判定はローカル純ロジックで、音声取込経路に破棄を追加しない(R21)。
 - **自分のAI発話も `me` セグメントとしてログ・議事録に記録**(source=母語原文、訳=実際に発話した文)
-- 翻訳リクエストには常に **直近のローリング文脈**(確定transcript末尾 ~2000トークン+古い部分の要約)と**用語集**(会議前に登録+会話中に自動抽出)をsystem promptで渡す。訳語の一貫性(例: "deployment" を一度「デプロイ」と訳したら以後も統一)を保つ。
+- 翻訳リクエストには常に **直近のローリング文脈**(`promptMaxTokens=1200`、
+  `verbatimRecentSegments=12`、`digestMaxTokens=400`)と**用語集**(会議前に登録+会話中に自動抽出)をsystem promptで渡す。
+  訳語の一貫性を保つ。
 - 長い発話は句読点区切りでLLMに先行投入し、確定時に必要なら訳を差し替える(display上は diff 置換)。
 - 話者分離はSTTのdiarizationをそのまま利用し、字幕に `S1:` `S2:` を付ける。
 
@@ -102,7 +104,7 @@ v5: 普段の発言は**会議アプリが実マイクを直接使う**(生声�
 
 ```
 ⌥Space 押下 ─→ 実マイク収音開始(会議アプリには流れない)
-   └→ JA Streaming STT ─ partial ─→ Speakバーに日本語を逐次表示
+   └→ JA Streaming STT ─ partial ─→ 発話ドックに日本語を逐次表示
 ⌥Space 解放 ─→ STT final ─→ Rewriter LLM(streaming)
    │   入力: JA発話全文 + 会議文脈 + ユーザースタイルプロファイル
    │   出力: 会議の流れに沿った自然な英語(冗長部分は要約してよい)
@@ -122,9 +124,10 @@ v5: 普段の発言は**会議アプリが実マイクを直接使う**(生声�
 
 ### 通訳モードの2レーン(S8)
 
-**リアルタイムレーン(OpenAIキー設定時の既定。逐次・同時とも)**: 実マイク16kHz PCM16→24kHzリサンプル→
-`gpt-realtime-translate`(WS `/v1/realtime/translations`)→翻訳音声24kHz→rendererの
-AudioWorkletリングバッファ(プリロール1500ms/フレーズ間1200ms・仮想マイクネイティブレートへ内部リサンプル)→仮想マイク NinjaMic 16ch。
+**リアルタイムレーン(OpenAIキー設定時の既定。逐次・同時とも)**: 実マイク48kHz PCM16を
+main入口で24kHzへ整数比ダウンサンプル→`gpt-realtime-translate`(WS `/v1/realtime/translations`)→
+翻訳音声24kHz→main所有のネイティブ再生(`audio-play --stream`、初回/フレーズ間とも固定300msプリロール)→
+仮想マイク NinjaMic 16ch。
 入力言語自動判定。逐次では受信音声を確定タップまでmainでバッファ(S8-9)、同時では即時再生(S8-10)。
 input/output transcriptを「me」セグメントとしてログ・議事録・スタイル学習へ記録。
 終了タップ後は無音フレームを送ってサーバVADの確定を促し、残出力をドレインしてからidleへ。
@@ -137,7 +140,7 @@ S4-5言語ゲート)→LLM整形→TTS→仮想マイク、のバッチ型。
 ## 4. 議事録パイプライン
 
 ```
-発話確定イベント毎(デバウンス ~3s):
+開始5分後、以後は最短5分間隔(直近確定から4秒のquiet後):
   確定transcript + 前回のLive Minutes
     → LiveMinutesGenerator(高速モデル、非同期)
     → { 現在の論点、話者ごとの要点、決定事項、未解決論点 }
@@ -148,7 +151,8 @@ Listen停止/手動エクスポート:
     → Markdown議事録
 ```
 
-- Live Minutesは表示安定性のため前回状態をプロンプトへ渡し、発話確定から4秒デバウンスで差分更新する。
+- Live Minutesは表示安定性のため前回状態をプロンプトへ渡す。発話ごとのデバウンス生成は廃止し、
+  `liveMinutes={startDelayMs:5分, intervalMs:5分, quietMs:4_000}`の低頻度tickで更新する。
 - 保存用議事録と過去会議プロファイル蒸留は共用の品質優先モデルを使う。
 - 生成失敗は文字起こし保存を妨げず、注記付きMarkdownを残す。
 
@@ -168,7 +172,7 @@ STT実装ごと撤去した。Apple Translation / Foundation Models / AVSpeech�
 | EN→JA 翻訳 | **GPT-5.6 Terra** streaming(cloud)/ **Apple Translation.framework**一本(local字幕, S30-3) | 品質/速度バランス。local字幕はApple MT+再試行のみ(LLM縮退はS30で廃止) | Claude Sonnet 5、GPT-5.6 Luna(最速) |
 | JA→EN Rewriter | **GPT-5.6 Terra** + few-shotスタイル注入 | 同上 | Claude Sonnet 5 |
 | 議事録・プロファイル蒸留 | **GPT-5.6 Sol** | 非同期の品質優先処理 | Claude Opus 5 |
-| TTS | **Cartesia Sonic** | TTFA ~40–90ms で最速クラス | ElevenLabs Flash v2.5(表現力)、OpenAI gpt-realtime-2 |
+| TTS | **Cartesia Sonic** | TTFA ~40–90ms で最速クラス | ElevenLabs Flash v2.5(表現力)、OpenAI `gpt-4o-mini-tts` |
 | 統合S2S | **gpt-realtime-translate** | 音声→音声直訳専用モデル、$0.034/分 | — |
 
 すべて `src/main/pipeline/*/` のインターフェース(`SttProvider` / `Translator` / `TtsProvider` / `Llm`)越しに使い、**プロバイダはconfigで差し替え可能**にする。ベンチ結果や新モデルで入れ替えが効く構造が本体。
@@ -227,13 +231,13 @@ DESIGN-LOCAL-STACK.md)は全削除した。STTは2026-08-14のS32でwhisperへ�
 - Listen中も変更可能。受付/UI pendingは即時だが、音声・訳・TTSの実効値はS11-7の発話/phrase境界で切り替える
 - 字幕はSTTの原文をそのまま表示、訳は`myLang`へ(同一言語なら訳をスキップ)
 - Translatorはmode: 'subtitle'(逐語・正確)/'speak'(要約・整形可)×targetLangの汎用設計
-- Deepgram Fluxは現状EN専用。日中会議はlocal-whisper必須(configコメント参照)
+- 現行STTはOpenAI Realtime transcriptionをcloudの主経路とし、開始不能・継続不能時はwhisper.cppへ縮退する。
 
 ### 概算コスト(1時間の会議)
 
 | 項目 | 概算 |
 |---|---|
-| STT(Deepgram/AssemblyAI 常時) | ~$0.5–1 |
+| STT(OpenAI Realtime transcription、cloud時) | ~$0.5–1 |
 | 翻訳LLM(GPT-5.6 Terra, 常時streaming) | ~$1–3 |
 | 議事録・プロファイル蒸留 | ~$0.1–0.5 |
 | TTS(発話 10分相当) | ~$0.5–2 |
@@ -254,19 +258,22 @@ Translator / Rewriter / LiveMinutesGenerator / MinutesGenerator はこのスト�
 ## 7. UI(コクピット)
 
 - 常時最前面(オプション)・フレームレスの横長ウィンドウ。サブディスプレイや画面端に置く想定
-- コンテンツ列は全幅を使い、上段に**Listen(原文字幕 | 訳)**、下段に**Live Minutes(リアルタイム議事録)**を配置する。下部の**Speakバー**と上部のHeaderは全幅固定
-- **Live Minutes**: 発言確定ごとにデバウンス(4s)で「今のissue(1行)・話者ごとの主張の要点・
-  決定事項・未解決論点」をLLM(翻訳と同じ高速モデル)が差分更新。前回状態をプロンプトに渡して
+- 3カラム(左=履歴サイドバーが上下貫通 / 中央=発言ログ / 右=リアルタイム議事録)。
+  発話ドックは発言ログ列下端に固定し、ヘッダーはサイドバー右側の領域のみに配置する
+- 履歴サイドバー、ライブ表示と保存済み会議の閲覧切替、カラムリサイズの詳細は
+  [DESIGN-UI-COCKPIT-V2.md](DESIGN-UI-COCKPIT-V2.md) §2を正とする
+- **Live Minutes**: 開始5分後、以後は最短5分間隔+直近確定から4秒のquiet後に「今のissue(1行)・話者ごとの主張の要点・
+  決定事項・未解決論点」をLLM(翻訳と同じ高速モデル)が更新。前回状態をプロンプトに渡して
   表示の安定性を保つ(`LiveMinutesGenerator`)
 - partial はグレー→確定で黒、訳の差し替えはフェードで置換
-- グローバルホットキー: `⌥Space` PTT、`Enter` 送出、`Esc` 破棄(Speakバーfocus時)
+- グローバルホットキー: `⌥Space` PTT、`Enter` 送出、`Esc` 破棄(発話ドックfocus時)
 
 ## 8. リスクと対策
 
 | リスク | 対策 |
 |---|---|
 | 仮想マイクの設定が煩雑 | READMEに手順明記。起動時にデバイス検出して設定ガイドを表示 |
-| STTのend-of-turn誤検出 | Flux/AssemblyAIのturn検出+無音閾値をconfig化 |
+| STTのend-of-turn誤検出 | OpenAIはserver VAD、whisper.cppは`config.localWhisper.vad` / `config.listen.stt.stabilization`の閾値を使う |
 | LLM訳のhallucination | 原文(EN)を常に併記し、訳は補助という位置づけをUIで明示 |
 | APIダウン | プロバイダ差し替え可能な構造+フォールバック順序をconfig化 |
 | 機密会議の音声を外部APIへ送る | 起動時に明示し送信先を表示。localモードはwhisper+Apple処理で外部providerへ送らない |
@@ -282,42 +289,35 @@ scripts/fn-listener.swift に引数でキー名を渡し、flagsChangedのkeyCod
 - 通訳モード中もスピーカーはミュートしない(S4-4。相手の声は常に聞こえる)
 - 登録キー+他キーのコンボ(fn+矢印、⌘+C等)は無視する(KEY_COMBO通知)
 - 検出はCGEventTap(要 入力監視権限)。権限なしでも **⌥Space トグル**が常に使える
-- Rewriter失敗時・キー未設定時は原文をそのまま読み上げ。TTSはOpenAI(キー設定時)/ macOS say(キー不要)
+- Rewriter失敗時・キー未設定時は原文をそのまま読み上げ。TTSはOpenAI(キー設定時)/ Apple AVSpeech(キー不要)
 
 ## 10. 設定のGUI化
 
-すべての設定(APIキー・TTSエンジン・Fnキー有効化)は⚙設定モーダルで完結する。
+すべての設定は⚙設定モーダルで完結する。節構成の正は[コクピットUI v2設計](DESIGN-UI-COCKPIT-V2.md)。
 保存先: `userData/settings.json`(mode 600)。保存時に process.env へ反映しプロバイダを再初期化
 (`ListenPipeline.refreshProviders`)。`.env` は開発時のフォールバックで、GUI設定が優先。
 
-## 11. 議事録エクスポート
+## 11. 会議データ保存と議事録エクスポート
 
-Listen開始時に`meeting-YYYYMMDD-HHmmss`を1つ採番し、停止時に同じstampで3階層を自動保存する:
+Listen開始時に`meeting-YYYYMMDD-HHmmss`を1つ採番し、会議単位の
+`userData/sessions/<stamp>/`へ自動保存する:
 
-1. `userData/recordings/<stamp>.wav` — 16kHz mono PCM16(10分ごとにpart分割、5秒ごとにWAVヘッダ更新)
-2. `userData/transcripts/<stamp>.md` — 確定した文字起こし全文
-3. `userData/minutes/<stamp>.md` — LLM議事録(非同期生成、失敗時も注記ファイルを残す)
+1. `audio/*.wav` — remote / mic / aiの会議音声
+2. `segments.jsonl` — 確定セグメントと更新イベントの正本
+3. `transcript.md` / `minutes.md` — 文字起こしと議事録の派生描画
 
-文字起こしと議事録は確定セグメントが1件以上ある場合だけ作成する。LLM生成は停止処理を待たせない。
+旧`transcripts/*.md`は閲覧互換のため併存する。文字起こしと議事録は確定セグメントが1件以上ある場合だけ作成し、
+LLM生成は停止処理を待たせない。
 
-「📝 議事録」ボタンで、文字起こし全文+LLM議事録(概要/論点/決定事項/アクションアイテム)の
-Markdownを生成して保存する。**特定アプリへの依存は既定では持たない**(連携はオプトイン)。
+議事録パネルの「書き出す」、ヘッダー「…」メニュー、ペインメニューの手動エクスポートは、
+文字起こし全文+LLM議事録のMarkdownを登録フォルダへ保存する。
 
 - **既定: 登録フォルダへ保存**(`UserSettings.minutesFolder`)。未登録なら初回エクスポート時に
   フォルダ選択ダイアログを出し、選択を記憶する。⚙設定からも変更可。保存後はFinderで表示
 - frontmatter(`title` / `created` / `updated` / `tags: [議事録]`)はObsidian互換の汎用形式で常に付与
 - OpenAIキー未設定時は要約なしで文字起こしのみ出力(機能自体は動く)
 
-### アプリ連携(オプトイン)
-
-⚙設定の「アプリ連携: Inkdown」をONにすると、保存先が**InkdownのVault**になる:
-
-- Vaultパスは `~/Library/Application Support/inkdown/settings.json` の `vaultPath` から解決
-  (フォールバック: `~/Documents/InkdownVault`)。Inkdown未検出時はチェック不可
-- ノートは `Vault/議事録/` サブフォルダへ(Inkdownの`listNotes`はdepth3まで走査するため一覧に出る)
-- frontmatterは Inkdown の `vault.js` parseFrontmatter と互換(インライン配列のtags)
-- 保存後 `open -a Inkdown` で開く(失敗時はFinderで表示)
-- 将来ObsidianやNotion等の連携を足す場合も同じ「連携先が保存先を差し替える」モデルで拡張する
+§11 アプリ連携(Inkdown)はS5-1(v2)で廃止。保存先は登録フォルダ一本。
 
 ## 12. 音声セットアップの全自動化(S6 v3)
 

@@ -5,12 +5,6 @@ import { IPC } from '@shared/ipc'
 vi.mock('../src/main/pipeline/stt', () => import('./helpers/listenSttMock'))
 vi.mock('../src/main/pipeline/llm', () => import('./helpers/llmMock'))
 vi.mock('../src/main/settings', () => import('./helpers/settingsMock'))
-vi.mock('../src/main/inkdown', () => ({
-  inkdownStatus: () => ({ available: false, vaultPath: null }),
-  saveMinutesToFolder: vi.fn(),
-  saveMinutesToInkdown: vi.fn()
-}))
-
 import {
   listenSessions,
   resetListenSttMock,

@@ -9,7 +9,7 @@
 | | |
 |---|---|
 | ブランチ | `feature/language-v2` |
-| テスト | Node `v20.19.3`。Phase 8 evidence確定時のfullはsandbox内でserverPoolのlocalhost 3件を除く1316/1316、同3件は通常macOS権限で3/3 green（合計1319）。その後のP10-9は対象3 files/32 tests、typecheck、docs green。Claudeの並行変更開始後はfullを再実行していない。exact-20 ledgerは16/20 PASS。証跡=[Language V2 runlog](../../docs/codex/RUNLOG-LANGUAGE-V2.md)（root docs=`7c99e00`、engine evidence=`7b9201b`、real cloud=`501d8fc`） |
+| テスト | Node `v20.19.3`。Phase 8 evidence確定時のfullはsandbox内でserverPoolのlocalhost 3件を除く1316/1316、同3件は通常macOS権限で3/3 green（合計1319）。その後のP10-9は対象3 files/32 tests、typecheck、docs green。Claudeの並行変更開始後はfullを再実行していない。exact-20 ledgerは16/20 PASS。証跡=[Language V2 runlog](../../docs/runlogs/RUNLOG-LANGUAGE-V2.md)（root docs=`7c99e00`、engine evidence=`7b9201b`、real cloud=`501d8fc`） |
 | 直近の完了 | Core-12=`779ef24`、Phase 8 cleanup=`d8dbe4f`、NinjaMic journal=`f182f71`、LF-15/16=`44969fa`+`0824857`、LF-18=`e635875`、LE2E-05/16=`4edf64f`、LE2E-17=`e7a2a38`、evidence ledger=`7b9201b`、LE2E-07 real cloud=`501d8fc`、P10-9 disk warning=`d145ce8` |
 | **次の主題** | Claudeの未コミット差分を保全したまま、Phase 8のLE2E-06/07b/08/09、TCC、real-cloud network chaos、Kimi external reviewを閉じる。これらがgreenになる前にPhase 9 composition-root移動を始めない。Phase 10はP10-9以外未完了 |
 | 決済トラック | T97 edition分離、T98認証/同意/残量/pack UI、T99 relay/fail-openは実装済み。server v1 staging sliceも検証済み。v1は`G=0`で枯渇時即停止 |
