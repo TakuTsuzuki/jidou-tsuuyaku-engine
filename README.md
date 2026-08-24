@@ -20,6 +20,39 @@ Zoom / Google Meet / Teams など**プラットフォームを問わず**使え�
 
 APIキー等の設定はすべてアプリ内の **⚙設定** で完結する(`.env`は開発用フォールバック)。
 
+## Quickstart(開発者)
+
+前提は **macOS 14.2以上**、Node.js **20.19.3**(現行検証版)、CMake、Xcode Command Line Tools。
+Swiftヘルパーの自動ビルドに`swiftc`、ローカルSTTのarm64+MetalビルドにCMake/Clangを使う。
+cloneしたリポジトリのルートから、次の順で実行する。
+
+```bash
+cd vendor
+git clone --depth 1 https://github.com/ggml-org/whisper.cpp.git
+cd whisper.cpp
+cmake -B build -DGGML_METAL=ON -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j 12 --target whisper-server whisper-cli
+cd ../..
+npm install
+npm run setup:models
+npm run dev
+```
+
+コクピットが開き、言語を選んで「● 開始」まで進めれば開発起動は成功。NinjaMic 16chが未導入でも
+起動と字幕化はでき、通訳AI音声の送出だけが無効になる。初回のmacOS権限要求には画面の案内に従う。
+
+ローカル字幕が動かない場合は、開発サーバを止めて次を最初に実行する。
+
+```bash
+npm run test:listen
+```
+
+これはElectronを使わず、取得済みモデルとwhisper-serverを通して合成音声のfinalまで確認する。
+Whisperモデルは製品`.app`へ同梱せず、製品起動時は`userData/models`へバックグラウンド取得するが、
+`npm run setup:models`はCLI/E2E用の`data/models`を準備する。
+
+エンドユーザー向けインストール手順はリリース時に追加する。
+
 ## アーキテクチャ(概要)
 
 ```
@@ -63,41 +96,9 @@ APIキー等の設定はすべてアプリ内の **⚙設定** で完結する(`
 翻訳はクラウドモードでOpenAI、ローカルモードでApple内蔵AIを使う(詳細: docs/ARCHITECTURE.md §5a)。
 
 > 注意: この端末のHomebrewは x86_64(Rosetta)のため `brew install whisper-cpp` はMetal非対応。
-> `vendor/whisper.cpp` にネイティブビルドを置いている(手順は下記)。
+> `vendor/whisper.cpp` には [Quickstart](#quickstart開発者) のarm64+Metalビルドを使う。
 
-## セットアップ
-
-### エンドユーザー体験(S6: 全自動)
-
-1. アプリを起動 → 初回のみ「仮想マイクドライバをインストールします」ダイアログ →
-   **macOSの管理者パスワードを1回入力**(通訳AI音声の注入口=NinjaMic 16chのみ同梱)
-2. **既定のスピーカー・マイク・音量は一切変更しない**。「● 開始」でシステム出力をタップして
-   字幕化する(初回のみmacOSの「システムオーディオ録音」許可)。生声は実マイクからそのまま相手へ。
-   通訳モード(通訳キー2回タップ)の間だけ既定マイクが仮想マイクへ切替わり、AI音声が相手に届く。
-   会議アプリのマイクは「システムと同一(Same as System)」を推奨(1回だけ)
-4. LLMはOpenAIキー(⚙設定)があればOpenAI、なければ**Apple Foundation Modelsへ自動フォールバック**。
-   STT/ローカルTTSは常にローカルでキー不要
-
-聞こえ方: 相手の声は自分のスピーカーから通常どおり聞こえ、同時にアプリにも入る(書き起こし+翻訳)。
-自分の生声はデフォルトでそのまま相手に届き、同時に「me」として発言ログ・議事録にも記録される。
-逐次通訳(通訳キー2回タップ〜ワンタップ)の間だけ生声は相手に届かず、確定後にAI音声が代わりに届く。
-同時通訳(スイッチON)の間も生声は相手に届かず、AI訳だけが届き続ける(OFFで生声に復帰)。
-
-### 開発環境の準備(ローカルSTT: whisper.cpp)
-
-```bash
-cd vendor && git clone --depth 1 https://github.com/ggml-org/whisper.cpp.git && cd whisper.cpp && \
-  cmake -B build -DGGML_METAL=ON -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_BUILD_TYPE=Release && \
-  cmake --build build -j 12 --target whisper-server whisper-cli
-```
-
-```bash
-npm run setup:models   # CLI/E2E用Whisper+配布用話者モデルをdata/models/へ取得
-npm run test:listen    # Electronなしでローカル字幕パイプラインの結合テスト
-```
-
-製品アプリはWhisperモデルを`.app`へ同梱せず、初回起動で
-`userData/models`へバックグラウンド自動取得する。DL中も録音は開始できる。
+## 開発時の設定
 
 ### LLM
 
@@ -109,15 +110,6 @@ npm run test:listen    # Electronなしでローカル字幕パイプライン�
 録音操作(長押し/2回タップ)の登録キーは **⚙設定で変更可能**(Fn / 右⌘ / 右⌥ / 右⌃)。
 グローバルキー検出には macOS の**入力監視**権限が必要で、⚙設定の「権限設定を開く」から許可する。
 権限なしでも **⌥Space** で同じ操作ができる。
-
-### 起動(開発)
-
-```bash
-npm install
-npm run dev
-```
-
-仮想マイク(NinjaMic 16ch)未導入でも起動・字幕化でき、その場合は通訳AI音声の送出のみ無効になる。
 
 ## 使い方(想定フロー)
 
@@ -131,7 +123,7 @@ npm run dev
 ## 開発
 
 ```bash
-npm run dev        # 開発起動(HMR付き)
+npm test           # Vitest
 npm run typecheck  # 型チェック
 npm run build      # プロダクションビルド
 ```

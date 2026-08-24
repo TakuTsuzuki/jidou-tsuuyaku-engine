@@ -1,0 +1,110 @@
+[
+  {
+    "id": "S1-3",
+    "reason": "partial/finalの周期とflush確定は実whisper-serverへのPCM投入、VAD時間、プロセス応答を通す結合契約であり、純関数化するとサーバ境界と実時間スケジューリングを検証できない。npm run test:listenを正とする。"
+  },
+  {
+    "id": "S27-9",
+    "reason": "voice probe、AVSpeechSynthesizerのcancel/EOF drain、24kHz WAV生成はmacOS音声サービスとSwift helperの実挙動に依存する。フェイクプロセスだけでは音声形式やドレインを保証できないため実機スモークを正とする。"
+  },
+  {
+    "id": "S2-6",
+    "reason": "APIキーの401、クレジット枯渇、出力上限エラーの区別はOpenAIの実応答とcredential状態に依存し、モックではprovider側の分類を証明できない。小さな実呼び出しとUI表示の実機確認を正とする。"
+  },
+  {
+    "id": "S4-1",
+    "reason": "Fnのダブルタップ/長押しはmacOS入力監視、グローバルキーhelper、Electronから通訳状態機械までの結合に依存する。純粋な状態遷移テストではOSがキーイベントを届けることを守れないため実機結合を正とする。"
+  },
+  {
+    "id": "S4-4",
+    "reason": "通訳中もシステムスピーカーをミュートしないという否定的なデバイス契約は、実CoreAudioの音量と出力状態を区間前後で観測する必要がある。計画だけの単体テストでは未知のOS副作用を検出できない。"
+  },
+  {
+    "id": "S7-6(改)",
+    "reason": "raw取込とVPIOのエコー抑制差はスピーカー再生、物理マイク、部屋の回り込みを同一条件で測るA/B課題である。設定値の単体テストでは音響効果を守れないためT80の実測を正とする。"
+  },
+  {
+    "id": "S6-9改2",
+    "reason": "既定出力の実変更をCoreAudio listenerが検知し、tap helperがexit 3後に別デバイスへ再接続する一連は物理デバイスとOS通知に依存する。reframeの単体テストではこの追従を証明できない。"
+  },
+  {
+    "id": "S16-6",
+    "reason": "OpenAI/CartesiaのストリーミングTTSは外部WS、実キー、生成WAV、聴感品質と上位縮退の結合に依存する。フェイク応答ではprovider protocolと音声品質を同時に保証できないため実測を正とする。"
+  },
+  {
+    "id": "S17-1",
+    "reason": "audio-feedの48kHz取込、リサンプラcarry、input gate、stderr通知はSwiftバイナリとCoreAudioデバイス上の連続ストリームで成立する。TSへ鏡写しの純ロジックを作っても実helperを守らないため実バイナリの導通/時間軸スモークを正とする。"
+  },
+  {
+    "id": "S35-7",
+    "reason": "SQLite派生索引はFTS5検索を実装するときまで明示的に延期され、現時点に実行される製品挙動がない。実装開始時にJSONL正本との再構築・破損回復テストを同時追加する。"
+  },
+  {
+    "id": "S12-4",
+    "reason": "will-quitでlisten.stopを音声復元より先に完了させる契約はElectron終了イベントとcomposition rootの順序に依存する。対象のsrc/main/index.tsは別セッション改修中で本packetの変更禁止対象なので、専用packetで結合テスト化する。"
+  },
+  {
+    "id": "S6-12",
+    "reason": "単一インスタンスロック、二重起動の終了、既存windowへのfocusは独立したElectronプロセス2本とmacOSアプリライフサイクルに依存する。クラス単体のフェイクではOSの二重起動排除を証明できない。"
+  },
+  {
+    "id": "S33-1",
+    "reason": "これはrenderer音声責務の撤去境界を宣言し、後継S33-2〜S33-4と文書検査へ分解するメタ仕様である。単一のruntime挙動ではないためcheck:docsと各後継仕様の具体テストを正とする。"
+  },
+  {
+    "id": "S18-3",
+    "reason": "固定ヘッダと本文だけのスクロールは実CSS layout、ペイン高、スクロール量に対する可視位置の契約である。jsdomはlayoutを計算しないため、DOM単体テストではヘッダが実際に固定されることを守れない。"
+  },
+  {
+    "id": "S26-4",
+    "reason": "閲覧中もListenを継続し、未読通知を出し、Start/PTT/liveでライブ表示へ戻る契約は履歴ファイル、renderer遷移、稼働中pipelineの結合である。純関数へ切ると『止めない』という副作用不在を検証できない。"
+  },
+  {
+    "id": "S21-1",
+    "reason": "LiveMinutes各節の構造化表示とクリップボード出力は実Electron renderer上のレイアウト・選択・clipboard連携を含む。型検査だけでは可視順序とコピー結果を守れないため実機UI確認を正とする。"
+  },
+  {
+    "id": "S22-2",
+    "reason": "setContentProtectionがZoom共有やQuickTime録画からNSWindowを実際に除外するかはmacOS WindowServerと録画アプリに依存する。API呼出しのモックは保護効果を証明しないため実録画を正とする。"
+  },
+  {
+    "id": "S26-7(v2)",
+    "reason": "ヘッダーの因果順、常設/overflow配置、SVGアイコンの視認性は完成したElectron画面の情報設計を評価する仕様である。静的DOM照合だけでは幅変化やネイティブメニューを含む可視配置を守れない。"
+  },
+  {
+    "id": "S26-8(v2)",
+    "reason": "左クリック・右クリック・ペイン階層・ネイティブメニュー・設定導線の全マトリクスはElectron menuと実フォーカス対象に依存する。純ロジック化すると右クリック無反応やメニュー到達性を保証できない。"
+  },
+  {
+    "id": "S25-1",
+    "reason": "設定節の読み取り専用デバイス表示は実CoreAudioのcapture/default/virtual mic状態と診断導線を同時に確認する必要がある。fixtureだけでは実デバイスとの一致表示を守れないため実機UI確認を正とする。"
+  },
+  {
+    "id": "S31-2",
+    "reason": "ローカル時のクラウド専用バッジの常時可視性とクリック後の設定遷移は実rendererの配置・ヒット領域・モード状態を含む。文言の単体照合では常時見えることと導線を証明できない。"
+  },
+  {
+    "id": "S31-3",
+    "reason": "議事録更新ボタンからIPCを通って即時再生成し、右ペインだけ更新してファイルを書かない契約はrenderer/main/fsの結合である。既存の純関数はforce判定を守るが、UI配線と非書込は実機確認を残す。"
+  },
+  {
+    "id": "S31-5",
+    "reason": "『通訳キー』の用語とInterpretMicIconをボタン、設定、tooltip、権限通知、文書へ横断して揃える表示監査である。typecheckでは実画面に旧語や誤アイコンが残らないことを証明できない。"
+  },
+  {
+    "id": "S20-10",
+    "reason": "外向き通信をseatbeltで拒否しつつlocalhostのWhisper/Apple helperだけを許す隔離証明はmacOS sandbox-execと実プロセス接続に依存する。fetchモックでは意図しないegressを検出できないためoffline E2Eを正とする。"
+  },
+  {
+    "id": "S20-15(v2)",
+    "reason": "再検出開始直後の表示消去から非同期provider probe完了後の上書きまでを実画面で観測する仕様である。安全に単体化するにはListenPipelineのprovider lifecycleを切り出す必要があり、挙動不変を保証できないため本packetでは行わない。"
+  },
+  {
+    "id": "S41-3",
+    "reason": "TCCのreset/拒否/再許可と実cloud中のnetwork切断復帰は署名済みBundle identity、macOS設定操作、外部ネットワークに依存する。fixtureはreal provider証拠として認められないためPhase 8 runlogを正とする。"
+  },
+  {
+    "id": "S9-6v4",
+    "reason": "debug用WAV/JSONLの5観測点が同じ実時間軸で実マイク・生成音声・仮想マイク信号を記録する契約はCoreAudio実信号とファイル実物に依存する。単体テストでは観測点の音響対応を証明できない。"
+  }
+]

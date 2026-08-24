@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { writeNoteUnique } from '../src/main/minutesFile'
 
-describe('S5-1 v2: writeNoteUnique(議事録ノートの重複しない書き出し)', () => {
+describe('writeNoteUnique(退役したInkdown連携由来の重複しない書き出し資産)', () => {
   it('frontmatter付きで書き出し、既存ファイルがあれば連番を振る', () => {
     const dir = mkdtempSync(join(tmpdir(), 'inkdown-test-'))
 

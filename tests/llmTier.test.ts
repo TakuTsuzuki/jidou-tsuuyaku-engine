@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { LLM_TIER_LABEL, llmTier } from '@shared/llmTier'
 
-describe('S29-1(v2): llmTier(処理系のユーザー向け表示区分)', () => {
+describe('S30-2: llmTier(処理系のユーザー向け表示区分)', () => {
   it('実プロバイダがローカルならlocal、クラウドならcloud', () => {
     expect(llmTier(true)).toBe('local')
     expect(llmTier(false)).toBe('cloud')
