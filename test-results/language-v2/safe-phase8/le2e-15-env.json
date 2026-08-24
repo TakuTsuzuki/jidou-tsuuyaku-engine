@@ -1,0 +1,19 @@
+{
+  "removed": [
+    "LISTEN_SET_LANGS",
+    "LANGUAGE_PROFILE_GET",
+    "LANGUAGE_PROFILE_SAVE",
+    "LANGUAGE_SETUP_STATE_GET",
+    "LANGUAGE_SETUP_PROGRESS_GET",
+    "LANGUAGE_CAPABILITY_MATRIX_GET"
+  ],
+  "scannedProductionFiles": [
+    "src/main/index.ts",
+    "src/preload/index.ts",
+    "src/shared/ipc.ts",
+    "src/renderer/src/App.tsx",
+    "src/renderer/src/main.tsx"
+  ],
+  "hits": [],
+  "fixtureEnvCount": 0
+}

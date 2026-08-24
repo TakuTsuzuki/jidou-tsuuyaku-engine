@@ -37,6 +37,12 @@
 | (症状なし)rendererへ音声・実処理を置きたくなったとき | [AP-22](#ap-22) **先に読む** |
 | ユニット全緑なのに特定の入口(デバッグAPI等)からだけ動かない | [AP-23](#ap-23) |
 | (症状なし)interface境界・ファクトリを導入するとき / 「唯一の入口」を本番が通っていない | [AP-24](#ap-24) **先に読む** |
+| クラウド設定なのにWhisperと表示 / 実ドライバは正常なのにループバック故障と出る | [AP-29](#ap-29) |
+| local会議だけquota警告が出ない / 言語保存失敗で実行pairも動く | [AP-30](#ap-30) |
+| Apple言語データの確認が終わらず開始できない / 未対応言語で録音まで止まる | [AP-31](#ap-31) |
+| アプリ終了後も既定入力がNinjaMicのまま / 起動しても実マイクへ戻らない | [AP-32](#ap-32) |
+| 訳が「生成中…」の後に表示されず消える / 結合された長い発話だけ訳が出ない | [AP-33](#ap-33) |
+| APIキーが「未設定」に見える / クラウドに保存しても切り替わらない / 保存した会議が消えた | [AP-34](#ap-34) |
 
 ---
 
@@ -191,7 +197,8 @@ VAD・ゲート・ダッキング・レート制限。固定閾値を新規に�
 **根因**: STT の auto 指定で候補が全言語に開いていた。短い窓ほど誤判定しやすい。
 
 **対処**: 2段構え。
-1. 相手ch は `meetingLang` が明示(ja/en/zh)ならその言語へ固定し、`auto` 選択時だけ自動判定(S1-1)
+1. 相手ch は新profileの具体的`meetingLang`(ja/en/zh)へ固定する。`auto`はlegacy
+   migration/history読込に限り、新しい会議sessionへ渡さない(S1-1/R26)
 2. 意味層の純関数 `gateSttEvent` が、**`{myLang, meetingLang}` 以外の検出言語を破棄**する(S1-8)
 
 **同性質の箇所**: ⚠️ **自分ch は `language: 'auto'` のまま**
@@ -232,12 +239,10 @@ whisper を消すことではなく、(a) 入力デバイスの品質、(b) auto
 > こちらから無音を注ぎ続けている([AP-20](#ap-20))。
 > 「whisperが悪い→Appleへ」は**両側を取り逃がす**筋の悪い一般化になる。
 
-**ライセンスと配布(2026-08-11 ユーザー決定)**: whisper.cpp = MIT、Whisper のモデル重み =
-MIT(OpenAI)で**再配布に制約はない**。したがって **モデルはパッケージへ同梱する**
-(ビルド時に取得 → `extraResources` で `.app` へ入れる → 初回起動で使える状態にする)。
-初回DLにしない理由は、自分ch の STT が**常に** whisper を通るため、
-モデルが無ければ**アプリの基本機能が成立しない**から。任意資産ではなく必須資産。
-これにより S30 の「追加ダウンロードゼロ」がユーザー体験として初めて成立する。
+**配布境界の改訂(2026-08-22 OD-4)**: whisper.cpp/モデルの利用自体は維持するが、
+1.6GBモデルの`.app`同梱は廃止した。初回起動時に`userData/models`へバックグラウンド取得し、
+checksum検証後だけatomic配置する。**モデル不在をStart失敗へ戻さない**ことが再発防止の要で、
+DL中/失敗中もcaptureとAudioJournalは継続する。
 
 **関連**: [CORE-4](PRINCIPLES.md#core-4) / [CORE-5](PRINCIPLES.md#core-5) / S1-1 / S1-8 / S27-3
 
@@ -895,9 +900,306 @@ simul専用 `createSimulInterpreter` へ改名し「唯一の入口」の看板�
 
 ---
 
+## AP-25
+
+### providerの発話ID・completed・到着順を、そのまま製品ログの真実にする
+
+**症状**: 言語切替後に文字起こしが止まったように見え、実際にはログ途中の古い行が更新される。
+短い発話が灰色の孤児行として残る。要求していない`English訳を生成中…`が永続表示される。
+
+**根因**: (1) STT再接続ごとにprovider IDが`u0/oai-0`へ戻るのにrendererがIDだけでupsert、
+(2) 非同期話者判定とprovider completedの到着順を時系列だと仮定、(3) providerのturn boundaryを
+製品上の意味発話確定として翻訳へ即投入、(4) 翻訳スロットの存在を実ジョブ状態と分離していた。
+
+**対処**: `track + session generation + provider id`を唯一の表示IDとし、rendererは`startMs`で
+安定整列する。クラウドremote completedは短い安定化窓で再順序化・近接結合し、確定後だけを
+翻訳・ContextStore・永続化へ送る。言語切替はlast-write-winsで直列化し、旧世代callbackを捨てる。
+翻訳生成表示は`queued/running`の実ジョブがある場合だけ出す。
+
+**再発防止**: provider IDをアプリIDとして直接公開しない。`array append=時系列`、
+`completed=意味発話確定`、`null翻訳=生成中`のいずれも禁止。新providerは逆順completed、ID再利用、
+言語メタデータ欠落、rapid language switchを契約テストへ含める。
+
+**関連**: [CORE-1](PRINCIPLES.md#core-1) / [CORE-2](PRINCIPLES.md#core-2) /
+S1-13 / S1-14 / S2-2 / S3-8 / S11-1
+
+---
+
+## AP-26
+
+### 「一度だけ通知」で自己修復を打ち切り、権限拒否をデバイス故障として扱う
+
+**症状**: 会議中、自分の声が一切文字起こしされない(me確定0件・録音WAVが全サンプル0)。
+自動フェイルオーバーも警告も出ない。相手ch側は誰も話していない15秒で
+「会議音声が届いていません」が出て、音が戻っても会議終了まで表示が残る。
+
+**根因**: (1)配布物の`entitlements`に`com.apple.security.device.audio-input`が無く、
+署名の張り替えで既存のTCC許可が要件不一致になった瞬間、tccdが
+`Prompting policy for hardened runtime; requires entitlement ... but it is missing`で
+**プロンプトも出さずに拒否**し、CoreAudioが全サンプル0のバッファを返し続けた。
+Electronの`getMediaAccessStatus`は`granted`を返すため、アプリ側の自己申告は嘘になる。
+(2)`SilentInputDetector`が一度発火したら黙る設計で、無音が続く間の再修復が不可能。
+(3)S7-18の切替が「まだ死亡登録していないデバイスのときだけ」で、全候補が死亡登録
+された後(除外を無視して既定へ戻る)は**通知も再試行もしない固着**になった。
+(4)相手chの無音窓がマイクと同じ15秒で、会議の沈黙=正当なデジタル無音を故障と誤判定した。
+
+**対処**: `build/entitlements.mac.plist`を追加し、`electron-builder`の後に
+`scripts/verify-entitlements.sh`で署名済み現物を検査する(S40-1)。検知器は窓ごとに
+再発火し`recovered`を返す。マイクは無音窓ごとに必ず張り替え、2窓目以降は権限状態を
+添えて案内し設定画面を開く(S7-18 v3)。相手chは窓60秒・警告は区間1回・180秒でタップを
+張り替え(上限2回)、回復を通知する(S7-17 v2 / S40-1)。
+
+**再発防止**: 「一度だけ通知」を**修復の発火条件と兼用しない**(通知の抑制と修復の
+リトライは別問題)。修復条件に「まだ登録していない」型のガードを置くとき、全滅時の
+分岐が無通知で終わらないことを確認する。OS権限の自己申告(`getMediaAccessStatus`)を
+真実として扱わず、**実測エネルギー**で判定する。Hardened Runtime下でOS資源を使う
+機能を足したら、必要なentitlementを署名の現物で検査する経路を同時に足す。
+
+**関連**: [CORE-0](PRINCIPLES.md#core-0) / [CORE-2](PRINCIPLES.md#core-2) /
+[CORE-6](PRINCIPLES.md#core-6) / S7-11 / S7-17 / S7-18 / S40-1
+
+---
+
+## AP-27
+
+### 文字ストリームの到着時刻を、音声が話された時刻とみなす
+
+**症状**: クラウドSTTの文字起こしは出るが、話者分離だけがほぼ全件`S?`になる。
+長い発話でも話者埋め込みに渡るPCMが発話末尾のごく短い区間になり、
+有声長ゲートを満たさない。
+
+**根因**: Realtime STTの最初のtranscript deltaを受け取った瞬間の「送信済み音声長」を
+`startMs`にした。deltaは認識結果であり、発話開始イベントではない。モデル・helper・
+類似度閾値は正常なので、閾値を下げても入力区間の欠損は直らない。
+
+**対処**: server VADの`input_audio_buffer.speech_started.audio_start_ms`と
+`speech_stopped.audio_end_ms`をitem IDごとに保持し、STT finalと話者埋め込みの正規時刻にする。
+両イベントが欠落する例外経路だけ音声送信クロックへ縮退する。低信頼の内部値`S?`は
+誤同定を避けるため保持するが、顧客向けUIでは「相手」と表示する。
+
+**再発防止**: streaming providerの「音声時刻」「サーバイベント時刻」「受信壁時計」を
+同一視しない。下流がPCMを切り出すときはproviderの明示的な音声境界を契約テストし、
+文字deltaを意図的に遅延させても同じ区間が得られることを固定する。
+
+**関連**: S10-1 / S32-1 / [AP-25](#ap-25) / [CORE-2](PRINCIPLES.md#core-2)
+
+---
+
+## AP-28
+
+### 画面フィクスチャが緑なら、開始ボタンから実音声も動くとみなす
+
+**症状**: 「● 開始」を押すと停止ボタンと録音中表示には変わるが、システム音声の
+文字起こしが出ない。空ログには開始前と同じ案内が残るため、利用者には録音自体が
+始まっていないように見える。
+
+**根因**: 両editionのDOM/AX/PNG比較用にI/Oを止める必要があったが、広すぎる
+`JIDO_E2E=1`をSystem Audio tap停止条件に使った。そのfixtureでStartの見た目だけを
+撮影し、同じボタンからScreenCaptureKit・Whisper・永続ログへ届く検証を持たなかった。
+さらに実音声を流すと、スピーカー回り込みのme finalがremoteより先着した場合だけ
+既存の逆流ガードをすり抜け、同じ発話が二重表示された。
+
+**対処**: I/O 0は`JIDO_E2E_UI_PARITY`へ限定し、通常E2Eのtapを止めない。
+聞き取り中の空表示を明示する。`test:e2e:start-real`で実ボタン→system tap→local Whisper→
+画面final→停止→録音/ログ→履歴まで通す。remote後着時にも直前meを同じarbiterで再判定し、
+重複なら表示・文脈・meeting log・翻訳待ちから除く。
+
+**再発防止**: UI fixture、HTTP PCM注入、実デバイスE2Eを互いの代替にしない。
+「録音中へ遷移した」は音声導通の証明ではない。コア操作は利用者と同じボタンを押し、
+入力媒体・画面・永続物・停止後履歴の全境界を1本で検査する。多レーン調停はイベント順を
+入れ替えたテストを必須にする。
+
+**関連**: S9-2(v2) / S9-7(v2) / S19-1(v4) / V9(v2) / V14 /
+[CORE-2](PRINCIPLES.md#core-2)
+
+---
+
+## AP-29
+
+### 模擬provider画面と未校正の自己診断を、製品の実行状態とみなす
+
+**症状**: クラウドモードの音声セットアップに
+「local whisper.cpp」が主経路として表示される。同じ画面が
+「仮想マイクのループバックが機能していません」と出すが、実デバイスの
+閉ループと実音声の文字起こしは通る。
+
+**根因**: 3つの独立した不備を1つの製品故障に見せてしまった。
+1. provider契約の回帰E2Eが`JIDO_STT_ENGINE=localWhisper`と模擬cloud healthを強制するのに、
+   そのウィンドウを製品確認用に表示した。
+2. 診断が`audio-feed`のAudioUnit準備完了前にテストトーンを送信した。
+3. NinjaMic 16chのmono readbackはCoreAudio channel mixで約1/100に減衰する実測(S9-7)が
+   あるのに、2ch相当の固定閾値で故障判定した。
+
+**対処**: cloud/local/実provider表示を純粋関数`audioRuntimeSummary`へ集約し、
+cloudはOpenAI Realtimeが主経路、Whisperは実際の縮退中だけ使用中と表示する。
+診断は`ok:true`を待ってから送信し、実NinjaMicの減衰後ピークで校正する。
+helper起動不能と無信号を分ける。模擬provider E2Eの`--leave-open`は失敗させ、
+製品画面として残せない。
+
+**同性質の箇所**: ドライバ・外部provider・OS権限の診断は、fixtureの自己申告でなく
+製品と同じcomposition rootを通る実機E2Eで校正する。テスト用のエンジン強制・
+ダミー認証・I/O抑止のいずれかを使うウィンドウは、製品として残さない。
+
+**前提**: NinjaMic 16chのチャネルミックス係数が変わった場合は閾値を再実測する。
+数字の緩和だけでなく、デジタル無音の不合格と既知トーンの合格を同時に固定する。
+
+**関連**: S6-7 / S9-7(v2) / S32-1 / S32-4 / [CORE-0](PRINCIPLES.md#core-0) /
+[CORE-2](PRINCIPLES.md#core-2)
+
+---
+
+## AP-30
+
+### preferences、runtime epoch、cloud epochを1つのrevisionとみなす
+
+**症状**: 言語の保存結果と会議中の実行pairが巻き戻る。またはlocal会議だけ
+quota警告が表示されない。
+
+**根因**: preferences保存CASのsnapshot revision、runtimeのactiveEpoch、cloud sessionのepochを
+同一視すると、save前にruntimeを動かしたり、cloud epochがないだけでmeeting通知を
+抑止してしまう。
+
+**対処**: LF-09成功後だけLF-16を起動し、preferences revisionをCAS、activeEpochを
+controller内部の音声境界として分離する。billing通知はmeetingIdを必須ownerにし、
+cloud epochがない場合は`local`キーでdedupeする。
+
+**同性質の箇所**: preferences、課金catalog revision、provider session generation、音声epochは
+それぞれownerと失効条件が異なる。統合せず境界で対応付ける。
+
+**前提**: 1会議のmeetingIdが不変であるためlocal fallbackが成立する。meetingIdの意味を
+変える場合はdedupe契約も同時に再検討する。
+
+**関連**: S11-10 / R26-10 / [CORE-0](PRINCIPLES.md#core-0)
+
+---
+
+## AP-31
+
+### 端末翻訳readinessを録音・文字起こしのreadinessとみなす
+
+**症状**: Apple Translationのprobeがtimeoutする、言語データが未導入、またはpairが非対応というだけで、
+「● 開始」が押せない、録音が始まらない、文字起こしまで止まる。
+
+**根因**: 「言語が使える」を、言語select、録音/STT、local翻訳の3層で同じbooleanにまとめた。
+端末・OS版・download状態に依存する翻訳availabilityをStartのpreconditionへ流すと、任意機能の障害が
+CORE-2の音声保存経路を巻き込む。
+
+**対処**: Core/SELECTABLE/pair capabilityを分離し、Apple pair状態を
+`installed/supported/unsupported/unknown`へ閉じる。Settingsとlocal逐次開始直前だけforce probeし、
+installed以外はlocal翻訳featureだけを拒否する。Startはmic permission、tap ready、AudioJournal writeだけを見る。
+
+**同性質の箇所**: NinjaMic、quota、API key、provider health、議事録AI、言語profile hydrateも任意レーンである。
+それぞれの失敗をStartへ接続せず、該当機能の近くでclosed reasonと回復actionを出す。
+
+**前提**: 録音は利用者が明示したStart操作であり、必要なTCC permissionと保存容量は別途満たす。
+翻訳結果が出ない区間でもAudioJournalを保持するため、後から原因調査できる。
+
+**関連**: R26-11 / S11-11 / [CORE-1](PRINCIPLES.md#core-1) /
+[CORE-2](PRINCIPLES.md#core-2)
+
+---
+
+## AP-32
+
+### 復元失敗時にもroute journalを削除し、NinjaMicへ固着する
+
+**症状**: 通訳区間が終わった後または異常終了後も、macOSの既定入力が`NinjaMic 16ch`のままになる。
+次回起動しても実マイクへ戻らず、`audio-state.json`も残っていないため安全な復元先を特定できない。
+
+**根因**: `interpreterOff()`が`set-default-input`の成否にかかわらず`finally`でroute journalを削除していた。
+CoreAudio helperが一時失敗する、または成功を返しても実デバイスが切り替わらないと、復元先UIDだけを失い、
+次回の`recoverAudioRouteAtStartup()`はfile無しのno-opになる。現端末で観測した
+「NinjaMic固着+journal無し」がこの経路かユーザーの手動選択かは、失われたjournalなしには断定できない。
+
+**対処**: 記録済みUIDへの切替後にCoreAudioの`defaultInput`を再取得して照合し、成功確認後だけjournalを削除する。
+helper失敗、UID照合失敗、復元可能な実マイク不在ではjournalを保持し、次回起動で同じ記録済みUIDへ再試行する。
+journalが無い場合は任意の実マイクを推測して変更しない(S6-11 v2)。
+
+**同性質の箇所**: crash recovery、atomic migration、課金recoveryなど、再試行に必要なdurable markerを
+副作用の完了確認前に消す処理すべて。API/helperの成功応答だけでなく、可能な場合は実状態をread-backしてから
+markerを消す。
+
+**前提**: 復元先UIDは通訳開始直前に保存済みである。journal自体が存在しない端末では、どの実マイクが
+ユーザーの選択だったか判別できないため自動復元しない。
+
+**関連**: S6-11(v2) / [CORE-0](PRINCIPLES.md#core-0) /
+[CORE-3](PRINCIPLES.md#core-3)
+
+---
+
+## AP-33
+
+### own-property undefinedのIPC全量再送が、rendererマージで到着済みデータを消す
+
+**症状**: 訳が「生成中…」と出た後、完成した訳文が一度も表示されずに行ごと消える。結合された
+長い発話(演説・連続発話)ではほぼ100%再現し、「翻訳が終わらない」ように見える。処理モード無関係。
+
+**根因**: 翻訳状態更新(`markTranslationState`)がmain store由来のセグメント全量を`TRANSCRIPT`で
+再送していた。mainのstoreは全target完了までは訳文本文を持たず、結合直後は
+`translations: undefined`を**own propertyとして**持つ。rendererのマージ
+(`upsertTranscriptSegment`の`{...prev, ...incoming}`)は値undefinedのown propertyもコピーする
+(JSのスプレッドは「キーが無い」と「値がundefined」を区別する)ため、`TRANSLATION`で
+到着した直後の訳文を上書きして消した。翻訳完了→状態done再送の順序で必ず起きる。
+2026-08-22の未レビュー一括コミット(7bead0a)で混入。
+
+**対処**: 状態変化は`TRANSLATION`のstate-only更新で送る(S42-1)。`TRANSCRIPT`再送の
+undefinedクリア意味論は、結合時の意図的クリア(`commitAcceptedFinal`)専用として維持する。
+
+**同性質の箇所**: `listen.ts`の`TRANSCRIPT`送信5箇所を列挙して判定した —
+`commitAcceptedFinal`(意図的クリア=正) / partial送(final未満はrenderer側ガードで無害) /
+me speak送(同id再送は毎回translationsを同条件で再計算=無害) / TranscriptAssembler drafts
+(訳発生前=無害) / `markTranslationState`(本件=修正)。今後「部分状態を全量再送で運ぶ」
+IPCを足すときは、送る側のstoreが受け側の持つ全フィールドを持っているかを先に確認する。
+
+**前提**: rendererマージが「own-property undefined=クリア」であること。マージ仕様を
+「undefined無視」へ変えるなら、結合時クリアの経路を先に書き換える。
+
+**関連**: S42-1 / S1-13 / [CORE-0](PRINCIPLES.md#core-0)
+
+---
+
+## AP-34
+
+### 使い捨てuserDataの検証インスタンスを放置し、ユーザーが本物と誤認する
+
+**症状**: 「APIキーが未設定になっている」「クラウドに切り替えて保存しても戻る」「昨日の会議が
+一覧に無い」。正規の`settings.json`は無傷で、コードにも該当バグが無い。
+
+**根因**: 署名検証スモークが`--user-data-dir=/private/tmp/…`(空の使い捨てプロファイル)で
+署名済みappを起動したまま、runlogに「running PID」とだけ書いて終了した(2026-08-23実地。
+PID 74003)。翌日ユーザーがそのウィンドウを正規アプリと誤認して使用。空のuserDataなので
+キー未設定→クラウド恒久非活性→「クラウドなし」、保存はすべて/tmpへ。UIに正規/検証起動の
+区別が無く、ユーザーには見分ける手段が無かった。
+
+**対処**: ①一時userData起動はウィンドウタイトルへ「検証用の一時プロファイル」を恒久表示
+(S42-4。ページ内容は不変=UI parity非影響) ②leave-openを持つハーネスは終了時kill指示を出力
+③検証手順の完了条件に「インスタンス終了+temp userDataの削除」を含める。runlogへ「running
+PID」を書いて終わるのは未完了。
+
+**同性質の箇所**: mkdtempでuserDataを作るハーネス全部(`audio-self-test-real` /
+`cloud-credential-start` / `start-button-real` / UI parityハーネス)。leave-open機構を持つのは
+`start-button-real`のみ(2026-08-23時点の列挙)。
+
+**前提**: 検証は本番と同一の.appを使う方針である(だから見た目では区別できない)。検証専用
+ビルドで区別する方式へ変えるなら、タイトルmarkerの前提は消える。
+
+**関連**: S42-4 / [CORE-0b](PRINCIPLES.md#core-0b)
+
+---
+
 ## 撤廃した試行(なぜやめたか)
 
 現行仕様には存在しない。**復元を検討する前に理由を読むこと**。実装は git 履歴にある。
+
+### 結合継続への速報訳(S45-3、2026-08-23導入→同日撤回)
+
+結合されるpartial(自分の行を持たない)にも速報訳を出すため、結合先セグメントへ結合後テキストで
+速報を継続する機構を入れた(settleの世代切替・再オープン・文キャッシュ持ち越し)。
+**撤回理由**: 速報と清書が同じApple MTレーンを共有しているため、密集した連続発話で速報飛行が
+レーンを飽和させ、**主系である清書が飢えた**(ストレス実測: 未訳5件・生成中滞留47秒。
+「完結文の増分のみ」に有界化しても導入前より悪かった)。補助系の増強が主系を劣化させるなら
+入れない(CORE-6)。**再挑戦する場合の前提**: 清書優先のレーン内優先度、または速報専用レーンの
+分離を先に作ること。テール遅延(密集地帯でp95≈8〜14s)は既知の限界として残る。
 
 | 試したもの | 期間 | やめた理由 |
 |---|---|---|

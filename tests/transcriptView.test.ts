@@ -16,14 +16,34 @@ const seg = (over: Partial<TranscriptSegment>): TranscriptSegment => ({
 
 const langs = { meetingLang: 'en', myLang: 'ja' } as const
 
-describe('S3-6 partialは原文1行のみ', () => {
-  it('ビューに関係なく原文だけ返す', () => {
-    const p = seg({ isFinal: false })
+describe('S3-6 v2 partial: 暫定訳が無ければ原文1行のみ、あれば併記', () => {
+  it('暫定訳未着: ビューに関係なく原文だけ返す(プレースホルダは出さない)', () => {
+    const p = seg({ isFinal: false, translationStates: { ja: 'running' } })
     for (const view of ['both', 'original', 'meeting', 'mine'] as const) {
       expect(transcriptLines(p, view, langs)).toEqual([
         { lang: 'en', text: 'Hello there.', isOriginal: true }
       ])
     }
+  })
+
+  it('S44-1: 暫定訳が到着したpartialは併記ビューで原文+暫定訳を返す', () => {
+    const p = seg({
+      isFinal: false,
+      translations: { ja: 'こんにちは(暫定)' },
+      translationStates: { ja: 'running' }
+    })
+    expect(transcriptLines(p, 'both', langs)).toEqual([
+      { lang: 'en', text: 'Hello there.', isOriginal: true },
+      { lang: 'ja', text: 'こんにちは(暫定)', isOriginal: false, provisional: true }
+    ])
+    // 自分ビューは暫定訳のみ
+    expect(transcriptLines(p, 'mine', langs)).toEqual([
+      { lang: 'ja', text: 'こんにちは(暫定)', isOriginal: false, provisional: true }
+    ])
+    // 原文ビューは従来どおり
+    expect(transcriptLines(p, 'original', langs)).toEqual([
+      { lang: 'en', text: 'Hello there.', isOriginal: true }
+    ])
   })
 })
 
@@ -42,9 +62,16 @@ describe('S3-4 相手ビュー(会議言語のみ)', () => {
     ])
   })
 
-  it('me発話(日本語)は会議言語(en)訳を出す。未着はプレースホルダ(S3-2)', () => {
+  it('me発話(日本語)は実翻訳ジョブがある間だけプレースホルダを出す', () => {
     const me = seg({ speaker: 'me', lang: 'ja', text: 'こんにちは' })
-    expect(transcriptLines(me, 'meeting', langs)).toEqual([
+    expect(transcriptLines(me, 'meeting', langs)).toEqual([])
+    const running = seg({
+      speaker: 'me',
+      lang: 'ja',
+      text: 'こんにちは',
+      translationStates: { en: 'running' }
+    })
+    expect(transcriptLines(running, 'meeting', langs)).toEqual([
       { lang: 'en', text: null, isOriginal: false }
     ])
     const done = seg({ speaker: 'me', lang: 'ja', text: 'こんにちは', translations: { en: 'Hello' } })
@@ -78,10 +105,20 @@ describe('S3-5 自分ビュー(自分の言語のみ)', () => {
 })
 
 describe('S3-1 併記ビュー(原文→訳の順)', () => {
-  it('相手en発話: 原文en+ja訳(未着はプレースホルダ=S3-2で原文を複製しない)', () => {
+  it('相手en発話: 実ジョブなしでは謎の生成中表示を作らない', () => {
     expect(transcriptLines(seg({}), 'both', langs)).toEqual([
+      { lang: 'en', text: 'Hello there.', isOriginal: true }
+    ])
+    expect(transcriptLines(seg({ translationStates: { ja: 'queued' } }), 'both', langs)).toEqual([
       { lang: 'en', text: 'Hello there.', isOriginal: true },
       { lang: 'ja', text: null, isOriginal: false }
+    ])
+  })
+
+  it('会議言語autoかつ原文言語不明でもEnglish訳を捏造しない', () => {
+    const unknown = seg({ lang: 'auto', text: '1234' })
+    expect(transcriptLines(unknown, 'both', { meetingLang: 'auto', myLang: 'ja' })).toEqual([
+      { lang: 'unknown', text: '1234', isOriginal: true }
     ])
   })
 

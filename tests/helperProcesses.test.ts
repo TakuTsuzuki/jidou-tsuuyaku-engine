@@ -156,6 +156,9 @@ describe('S33-2 レーン登録簿(集約しても共用しない=CORE-1)', () =
   it('翻訳: listenレーンとspeakレーンは別インスタンス=別プロセス', () => {
     expect(getMtLane('listen')).toBe(getMtLane('listen'))
     expect(getMtLane('listen')).not.toBe(getMtLane('speak'))
+    // S45-1: 自分ch字幕は相手chと別レーン(同時発話で先着順に直列化させない=CORE-1)
+    expect(getMtLane('listen-me')).not.toBe(getMtLane('listen'))
+    expect(getMtLane('listen-me')).toBe(getMtLane('listen-me'))
     expect(getMtLane('listen').name).toContain('[listen]')
     // 取得時点ではプロセスを起こさない(使わないレーンは無コスト)
     expect(getMtLane('listen').isRunning()).toBe(false)

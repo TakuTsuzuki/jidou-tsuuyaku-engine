@@ -10,7 +10,9 @@
     "productName": "自動通訳くん",
     "mac": {
       "icon": "build/icon.icns",
-      "target": "dmg"
+      "target": "dmg",
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist"
     },
     "extraResources": [
       {
@@ -26,8 +28,8 @@
         "to": "vendor/whisper.cpp/build/bin"
       },
       {
-        "from": "data/models",
-        "to": "data/models"
+        "from": "data/models/speaker",
+        "to": "data/models/speaker"
       },
       {
         "from": "scripts",
@@ -49,10 +51,17 @@
     "check:docs": "node ../scripts/check-docs.mjs",
     "test": "vitest run",
     "test:e2e": "tsx scripts/e2e/run.ts",
+    "test:e2e:ui-parity": "playwright test --config playwright.language.config.ts",
+    "test:e2e:language-parity": "playwright test --config playwright.language.config.ts",
+    "test:e2e:billing-parity": "playwright test --config playwright.language.config.ts",
     "test:e2e:local": "JIDO_E2E_PROFILE=local tsx scripts/e2e/run.ts",
     "test:e2e:local:offline": "sandbox-exec -f scripts/e2e/offline.sb sh -c 'JIDO_E2E_PROFILE=local JIDO_E2E_OFFLINE=1 tsx scripts/e2e/run.ts'",
     "test:e2e:vmic": "tsx scripts/e2e/vmic-bench.ts",
     "test:e2e:mic": "tsx scripts/e2e/mic-real.ts",
+    "test:e2e:audio-self-test": "tsx scripts/e2e/audio-self-test-real.ts",
+    "test:e2e:start-real": "tsx scripts/e2e/start-button-real.ts",
+    "test:e2e:language-v2": "tsx scripts/e2e/language-v2-phase8.ts",
+    "test:e2e:language-v2-rollback": "tsx scripts/e2e/language-v2-rollback-roundtrip.ts",
     "test:e2e:seq": "tsx scripts/e2e/consecutive.ts",
     "test:e2e:soak": "tsx scripts/e2e/soak.ts",
     "setup:models": "bash scripts/download-models.sh",
@@ -74,6 +83,10 @@
     "ws": "^8.21.2"
   },
   "devDependencies": {
+    "@playwright/test": "^1.55.0",
+    "@testing-library/jest-dom": "^6.8.0",
+    "@testing-library/react": "^16.3.0",
+    "@testing-library/user-event": "^14.6.1",
     "@types/node": "^26.1.2",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.4",
@@ -82,6 +95,7 @@
     "electron": "^41.7.1",
     "electron-builder": "^26.15.3",
     "electron-vite": "^5.0.0",
+    "jsdom": "^26.1.0",
     "tsx": "^4.23.6",
     "typescript": "^7.0.2",
     "vite": "^7.3.6",

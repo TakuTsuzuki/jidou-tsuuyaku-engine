@@ -1,0 +1,14 @@
+{
+  "id": "LE2E-16",
+  "status": "pass",
+  "assertions": {
+    "selectRollback": true,
+    "oneAlert": true,
+    "runtimePairUnchanged": true,
+    "recordingContinued": true
+  },
+  "failureInjection": "macOS immutable flag on isolated preference file",
+  "fixtureEnvCount": 0,
+  "provider": "real-local-whisper",
+  "externalProviderWrites": 0
+}

@@ -131,7 +131,7 @@ describe('S10-2: DiarizingStt(final順序保証とS?フォールバック)', () 
     await session.close()
   })
 
-  it('partialはspeakerなしで即時素通しする', async () => {
+  it('partialは未確定話者S?で即時素通しする', async () => {
     const inner = new FakeInnerStt()
     const wrapper = new DiarizingStt(inner, OPTS)
     const events: SttEvent[] = []
@@ -144,7 +144,7 @@ describe('S10-2: DiarizingStt(final順序保証とS?フォールバック)', () 
 
     inner.opts.onEvent({ utteranceId: 'u0', text: 'partial', isFinal: false, startMs: 0, speaker: 'S9' })
     expect(events).toHaveLength(1)
-    expect(events[0].speaker).toBeUndefined()
+    expect(events[0].speaker).toBe('S?')
     await session.close()
   })
 })

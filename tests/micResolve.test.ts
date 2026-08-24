@@ -115,3 +115,14 @@ describe('S7-18: deadNamesによる自動フェイルオーバー解決', () => 
     ).toBe('NinjaMic 16ch')
   })
 })
+
+describe('S9-7 v3: JIDO_E2E_MIC=off で実マイク取込を完全停止', () => {
+  it('offは実在デバイスがあってもnull(注入E2Eへの実マイク混入=音声クロック二重計上の遮断)', () => {
+    const devices = [
+      { name: 'MacBook Pro Microphone', uid: 'builtin', inputs: 1 }
+    ]
+    expect(
+      resolveCaptureDeviceName(devices, 'builtin', [], { e2eMicLabel: 'off' })
+    ).toBeNull()
+  })
+})

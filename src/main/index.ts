@@ -1,6 +1,7 @@
 import {
   app,
   BrowserWindow,
+  Notification,
   dialog,
   globalShortcut,
   ipcMain,
@@ -9,10 +10,22 @@ import {
   systemPreferences
 } from 'electron'
 import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 import { appendFile, mkdirSync } from 'node:fs'
+import { defaultTmpRoots, isEphemeralUserData } from '@shared/ephemeralProfile'
+import {
+  decideProcessingModeOnSave,
+  shouldRefreshCloudHealthOnSave
+} from '@shared/processingModeSave'
 import 'dotenv/config'
 import { IPC } from '@shared/ipc'
-import type { ListenOptions, ProcessingMode, SettingsPatch, UserSettings } from '@shared/types'
+import type {
+  ListenOptions,
+  LoopbackResult,
+  ProcessingMode,
+  SettingsPatch,
+  UserSettings
+} from '@shared/types'
 import { config } from './config'
 import { createCommercialEdition } from '@edition/main'
 import { startDebugServer } from './debugServer'
@@ -28,7 +41,6 @@ import { attachTextContextMenu, showHeaderMenu, showPaneMenu } from './headerMen
 import { migrateMeetingTitles } from './autoTitleMigration'
 import { recoverAudioRouteAtStartup } from './speak/audioRoute'
 import { MeetingRecorder } from './pipeline/capture/recorder'
-import type { SystemTapHandle } from './pipeline/capture/systemTap'
 import { appRoot } from './paths'
 import { meetingStamp } from '@shared/stamp'
 import { applyGainInt16, downsample48to16, downsample48to24, STT_LANE_GAIN, toArrayBuffer } from '@shared/pcm'
@@ -39,7 +51,6 @@ import { getCloudHealth } from './cloudHealth'
 import {
   audioDeviceStatus,
   createMicFeed,
-  createPcmPlayer,
   disposeAllHelperProcesses,
   ensureAudioDrivers,
   removeLegacyAudioAggregate,
@@ -47,29 +58,130 @@ import {
   startSystemTapSession,
   stopTrackedSessions
 } from './helperProcesses'
-// S6-7(S33-4b): AI音声経路の自己診断(旧renderer diagnostics.tsのmain移設)
-import { runVirtualMicSelfTest } from './audioSelfTest'
+// S6-7: IPCは診断境界のみ呼び、CoreAudioの組立ては音声所有者に閉じる
+import { runConfiguredVirtualMicSelfTest } from './audio/diagnostics'
 // S33-4a: マイク取込はmain所有のネイティブセッション(取込PCMはIPC境界を渡らない)
 import { MicSessionController, type MicDeviceSnapshot } from './audio/micSession'
 import { resolveVirtualMicName } from '@shared/virtualMic'
 import { guardedQuit } from '@shared/quitGuard'
-import { applyToEnv, loadSettings, saveSettings, toSafeSettings } from './settings'
+import {
+  applyToEnv,
+  loadSettings,
+  mergeSettingsPatch,
+  saveSettings,
+  toSafeSettings
+} from './settings'
 import { SpeakController } from './speak'
+import { LanguageBootstrap } from './language/LanguageBootstrap'
+import { LanguageRuntimeCoordinator } from './language/LanguageRuntimeCoordinator'
+import { SpeakLanguageSwitchBoundary } from './speak/languageSwitch'
+import { LanguagePreferencesStore } from './language/LanguagePreferencesStore'
+import { LanguagePreferencesService } from './language/LanguagePreferencesService'
+import { registerLanguagePreferencesIpc } from './language/registerLanguagePreferencesIpc'
+import { LocalTranslationReadinessService } from './language/LocalTranslationReadinessService'
+import { registerLocalTranslationReadinessIpc } from './language/registerLocalTranslationReadinessIpc'
+import { prepareTranslationFeatureStart } from './language/translationFeatureStart'
+import type {
+  TranslationFeature,
+  TranslationFeatureAvailability
+} from './language/translationFeatureAvailability'
+import {
+  prepareApplePair,
+  probeApplePairReadiness
+} from './pipeline/translate/appleMt'
+import {
+  buildRecordingStartInput
+} from './audio/recordingStartInput'
+import { startRecordingCore } from './audio/startRecordingCore'
+import {
+  resolveLanguageCatalogForRuntime,
+  selectApplicationForProcessingMode
+} from './language/runtimeCatalog'
+import {
+  createApplicationSelection,
+  type CloudAttemptEpoch,
+  type EpochPair,
+  type RelayCloudAttemptEpoch,
+  type RunnableCapabilitySelection
+} from '@shared/languageProfile'
+import { toWireV1 } from '@shared/generated/languageCapabilities'
+import { isSelectableLanguageId } from '@shared/coreLanguages'
+import { BillingNotificationDedupeStore } from './billing/notificationStore'
+import { CaptureTapLifecycle, shouldStartSystemAudioTap } from './runtimeAudioGate'
+import { createListeningRecoverySubscription } from './billing/listeningRecovery'
+import {
+  resolveWhisperModelPath,
+  WhisperModelManager
+} from './pipeline/stt/WhisperModelManager'
 
 let cockpit: BrowserWindow | null = null
 let listen: ListenPipeline
 let speak: SpeakController
 let mic: MicSessionController | null = null
 let stopFn: (() => void) | null = null
-let tap: SystemTapHandle | null = null
+let listenTapLifecycle: CaptureTapLifecycle | null = null
 let pendingProcessingMode: ProcessingMode | null = null
 let commercialEdition: ReturnType<typeof createCommercialEdition> | null = null
 let pendingCommercialDeepLink: string | null = null
+let purchaseRecoveryFlight: Promise<void> | null = null
+let purchaseRecoveryStartedAt: number | null = null
+let billingNotificationDedupe: BillingNotificationDedupeStore | null = null
+let languageBootstrap: LanguageBootstrap | null = null
+let languageRuntime: LanguageRuntimeCoordinator | null = null
+let whisperModelManager: WhisperModelManager | null = null
+let latestNinjaMicSelfTest: LoopbackResult = 'unavailable'
+const languageUiParityRun =
+  process.env.JIDO_E2E_UI_PARITY === '1' &&
+  process.env.JIDO_E2E === '1' &&
+  process.env.NODE_ENV === 'test' &&
+  !app.isPackaged
+const parityFixtureRequested =
+  process.env.JIDO_E2E_UI_PARITY === '1' &&
+  process.env.JIDO_E2E === '1' &&
+  process.env.NODE_ENV === 'test'
+
+if (parityFixtureRequested && app.isPackaged) {
+  throw new Error('E2E parity fixture is forbidden in a packaged application')
+}
+
+function recoverPurchaseSingleFlight(): Promise<void> {
+  if (!commercialEdition) return Promise.resolve()
+  if (purchaseRecoveryFlight) return purchaseRecoveryFlight
+  purchaseRecoveryStartedAt = Date.now()
+  purchaseRecoveryFlight = commercialEdition.recoverPurchase().finally(() => {
+    purchaseRecoveryFlight = null
+    purchaseRecoveryStartedAt = null
+  })
+  return purchaseRecoveryFlight
+}
+
+function showBillingNotification(kind: 'warning-10' | 'exhausted'): void {
+  if (cockpit?.isFocused() || !Notification.isSupported()) return
+  const meetingId = listen?.currentMeetingId()
+  const cloudGeneration = languageBootstrap?.controller.currentCloudAttempt()?.activeEpoch ?? null
+  if (!meetingId ||
+    !billingNotificationDedupe?.claim({ meetingId, cloudGeneration, eventKind: kind })) return
+  const notification = new Notification({
+    title: kind === 'exhausted' ? '会議は続いています' : 'クラウド利用枠が少なくなっています',
+    body: kind === 'exhausted'
+      ? 'クラウド処理を停止し、利用可能なローカル処理で続行しています。'
+      : 'アプリで料金と利用状況をご確認ください。'
+  })
+  notification.on('click', () => {
+    if (cockpit?.isMinimized()) cockpit.restore()
+    cockpit?.focus()
+    cockpit?.webContents.send(IPC.M2R.COMMERCIAL_RELAY_EVENT, {
+      type: 'billing_notification_click',
+      surface: kind === 'exhausted' ? 'open_recovery' : 'open_summary'
+    })
+  })
+  notification.show()
+}
 
 /** S20-1/S20-3: 実効モードの変更はSpeak idle境界だけで行う。 */
-function applyProcessingMode(mode: ProcessingMode): void {
+async function applyProcessingMode(mode: ProcessingMode): Promise<void> {
   setProcessingMode(mode)
-  void listen.refreshProviders().catch((err) => {
+  await listen.refreshProviders().catch((err) => {
     listen.announceMessage(`処理モードの切替に失敗: ${(err as Error).message}`)
   })
 }
@@ -89,7 +201,7 @@ function applyPendingProcessingMode(): void {
   const mode = pendingProcessingMode
   if (!mode || !speak || speak.phaseNow() !== 'idle') return
   pendingProcessingMode = null
-  applyProcessingMode(mode)
+  void applyProcessingMode(mode)
 }
 
 /**
@@ -99,20 +211,54 @@ function applyPendingProcessingMode(): void {
  * 「無音フレーム」を返す経路があり、書き起こし全滅として現れる(実地)。
  * 未決定ならOSプロンプトを出し、拒否済みならユーザーへ設定手順を告知する。
  */
-async function ensureMicAccess(): Promise<void> {
-  if (process.platform !== 'darwin') return
+async function ensureMicAccess(): Promise<boolean> {
+  if (languageUiParityRun || process.platform !== 'darwin') return true
   const status = systemPreferences.getMediaAccessStatus('microphone')
   console.log(`[mic] access status: ${status}`)
   if (status === 'not-determined') {
     const granted = await systemPreferences.askForMediaAccess('microphone')
     console.log(`[mic] access ${granted ? 'granted' : 'denied'} by prompt`)
-    if (granted) return
+    if (granted) return true
   } else if (status === 'granted') {
-    return
+    return true
   }
   listen.announceMessage(
     '⚠ マイクへのアクセスが許可されていません。システム設定 > プライバシーとセキュリティ > マイク で「自動通訳くん」を許可して、アプリを再起動してください'
   )
+  return false
+}
+
+/** Status-only permission recheck used after journal/STT preparation. */
+function hasMicAccess(): boolean {
+  return languageUiParityRun ||
+    process.platform !== 'darwin' ||
+    systemPreferences.getMediaAccessStatus('microphone') === 'granted'
+}
+
+/**
+ * S40-1(AP-26): ヘルパーが生きたまま無音を流し続ける故障の自己修復。
+ * exitしないためsystemTap内の再起動機構では救えないので、所有者が張り替える。
+ * 発火条件と回数上限はListenPipeline側(config.captureHealth)が持つ。
+ */
+function restartListenTap(): void {
+  if (!listen.getStatus().listening) return
+  void listenTapLifecycle?.restart().then((result) => {
+    if (!result.ok && listen.getStatus().listening) {
+      listen.announceMessage(
+        '会議音声タップの自動復帰に失敗しました。録音は停止してから再開してください'
+      )
+    }
+  })
+}
+
+/** S40-1: マイク権限の設定画面(案内だけでは直せないため導線を開く。1起動につき1回) */
+let micSettingsOpened = false
+function openMicPrivacySettings(): void {
+  if (micSettingsOpened || process.platform !== 'darwin') return
+  micSettingsOpened = true
+  void shell
+    .openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone')
+    .catch(() => {})
 }
 
 function createCockpit(): void {
@@ -129,9 +275,24 @@ function createCockpit(): void {
       sandbox: false
     }
   })
+  // S42-4(AP-33): 使い捨てuserData(検証ハーネス起動)を正規起動と誤認しない。
+  // 2026-08-23実地: 放置された署名検証インスタンスをユーザーが本物と誤認し、
+  // 「APIキー未設定・クラウドに切り替わらない」として現れた。タイトルで恒久表示する
+  // (ページ内容には触れないのでUI parityスクリーンショットへ影響しない)
+  if (isEphemeralUserData(app.getPath('userData'), defaultTmpRoots(tmpdir()))) {
+    const marker = '自動通訳くん [検証用の一時プロファイル — 本番設定は読まれていません]'
+    cockpit.setTitle(marker)
+    cockpit.on('page-title-updated', (event) => {
+      event.preventDefault()
+      cockpit?.setTitle(marker)
+    })
+  }
   // S22: 画面共有・録画にコクピットを映さない(既定ON。設定でOFF可)。
   // macOSではNSWindow.sharingType=.noneに相当し、Zoom/Meetの共有画面に現れない
   cockpit.setContentProtection(loadSettings().screenShareProtection)
+  cockpit.on('focus', () => {
+    void recoverPurchaseSingleFlight()
+  })
   // S26-8⑥: 選択テキスト・編集欄のmacOS標準コンテキストメニュー
   attachTextContextMenu(cockpit)
 
@@ -139,7 +300,9 @@ function createCockpit(): void {
     shell.openExternal(url)
     return { action: 'deny' }
   })
-  cockpit.webContents.on('did-finish-load', () => listen.announce())
+  cockpit.webContents.on('did-finish-load', () => {
+    listen.announce()
+  })
   // S20-17(c): renderer側の音声経路(sink解決・再生失敗)はmainのログに出ないと調査不能。
   // JIDO_E2E/JIDO_DEBUG時だけrendererのconsoleをmainのstdoutへ転送する
   if (process.env.JIDO_E2E === '1' || process.env.JIDO_DEBUG === '1') {
@@ -200,7 +363,10 @@ function setupHotkeys(settings: UserSettings): void {
  * **マイクが無音になる**。デバッグAPIのポート8299もEADDRINUSEで片方が使えなくなる。
  * 実機テストで実際に起きたため、2つ目の起動は即終了させる。
  */
-if (!app.requestSingleInstanceLock()) {
+// Playwright launches isolated, unpackaged fixture instances serially. The
+// triple-gated UI parity harness uses a unique userData directory and bypasses
+// the OS-wide production lock so it cannot be rejected by another dev app.
+if (!languageUiParityRun && !app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   app.on('second-instance', (_event, argv) => {
@@ -223,6 +389,20 @@ app.on('open-url', (event, url) => {
 })
 
 app.whenReady().then(() => {
+  const whisperModelPath = resolveWhisperModelPath(app.getPath('userData'))
+  config.localWhisper.modelPath = whisperModelPath
+  whisperModelManager = new WhisperModelManager({
+    modelPath: whisperModelPath,
+    onState: (state) => listen?.setWhisperModelState(state),
+    onReady: () => {
+      const status = listen?.getStatus()
+      if (status?.listening && !status.sttReady) void listen.retrySttManually(true)
+    }
+  })
+  whisperModelManager.startInBackground()
+  billingNotificationDedupe = new BillingNotificationDedupeStore(
+    join(app.getPath('userData'), 'billing-notification-dedupe.json')
+  )
   // 開発起動時のDockアイコン(パッケージ版はbuild/icon.icnsがバンドルされる)
   if (!app.isPackaged) {
     const icon = nativeImage.createFromPath(join(__dirname, '../../build/icon.png'))
@@ -230,9 +410,76 @@ app.whenReady().then(() => {
   }
 
   const settings = loadSettings()
+  const languagePreferences = new LanguagePreferencesService({
+    store: new LanguagePreferencesStore(app.getPath('userData')),
+    preferredSystemLanguages: app.getPreferredSystemLanguages(),
+    requestRuntimePairTransition: (pair, preferencesRevision) => {
+      if (!listen?.getStatus().listening || !languageRuntime) return
+      void languageRuntime.changeSavedPair(pair, preferencesRevision).catch(() => undefined)
+    }
+  })
+  registerLanguagePreferencesIpc(ipcMain, languagePreferences)
+  const localTranslationReadiness = new LocalTranslationReadinessService({
+    probe: (pair, options) => probeApplePairReadiness(
+      config.appleMt,
+      toWireV1(pair.source),
+      toWireV1(pair.target),
+      options
+    ),
+    prepare: (pair) => prepareApplePair(
+      config.appleMt,
+      toWireV1(pair.source),
+      toWireV1(pair.target)
+    )
+  })
+  registerLocalTranslationReadinessIpc(ipcMain, localTranslationReadiness)
+  languagePreferences.subscribe((next) => {
+    cockpit?.webContents.send(IPC.M2R.LANGUAGE_PREFERENCES_SNAPSHOT, next)
+  })
+  void languagePreferences.hydrate()
+  const languageCatalog = resolveLanguageCatalogForRuntime(process.env, app.isPackaged)
+  languageBootstrap = new LanguageBootstrap(
+    app.getPath('userData'),
+    languageCatalog
+  )
   applyToEnv(settings) // GUI設定 > .env
-  commercialEdition = createCommercialEdition()
+  commercialEdition = createCommercialEdition({
+    currentLanguageCloudAttempt: () => {
+      const attempt = languageBootstrap?.controller.currentCloudAttempt() ?? null
+      return attempt?.path === 'relay' ? attempt as RelayCloudAttemptEpoch : null
+    }
+  })
   commercialEdition.install()
+  ipcMain.handle(IPC.R2M.BILLING_PARITY_FIXTURE, (event, command: unknown) => {
+    if (!languageUiParityRun) return null
+    if (typeof command === 'object' && command !== null &&
+      (command as { kind?: unknown }).kind === 'set-state') {
+      const state = (command as { state?: unknown }).state
+      const allowed = new Set([
+        'loading', 'empty', 'checkout_ready', 'processing', 'credited',
+        'expired', 'needs_review', 'delayed', 'paused', 'offline'
+      ])
+      if (typeof state !== 'string' || !allowed.has(state)) return null
+      event.sender.send(IPC.M2R.COMMERCIAL_RELAY_EVENT, { type: 'billing_parity_state', state })
+      return { ok: true }
+    }
+    if (typeof command === 'object' && command !== null &&
+      (command as { kind?: unknown }).kind === 'set-banner') {
+      event.sender.send(IPC.M2R.COMMERCIAL_RELAY_EVENT, { type: 'quota_exhausted' })
+      return { ok: true }
+    }
+    return {
+      amountJpy: 1000,
+      balanceJpy: 2000,
+      computedAt: '2026-08-20T12:34:56Z',
+      estimatedSecondsByMode: { listen: 6000, consecutive: 3000, simul: 2000 },
+      warnLevel: 20,
+      catalogSnapshotId: 'catalog_e2e_read_only',
+      legalDocuments: [
+        'commercial_transactions', 'terms', 'privacy', 'refund_policy'
+      ].map((kind) => ({ kind, version: '2026-08-20', sha256: 'a'.repeat(64) }))
+    }
+  })
   const relay = commercialEdition.relay?.configured() ? commercialEdition.relay : null
   // S39/T99: Commercial relay構成ではprovider keyを端末から使わない。旧Personal設定が
   // userDataに残っていてもOpenAI直叩きへ戻さず、relay障害時はApple/whisperへ縮退する。
@@ -256,6 +503,23 @@ app.whenReady().then(() => {
     relay?.sttProvider,
     relay?.translationProvider
   )
+  listen.setWhisperModelState(whisperModelManager.snapshot())
+  listenTapLifecycle = new CaptureTapLifecycle({
+    ensurePermission: async () => hasMicAccess(),
+    timeoutMs: 10_000,
+    startTap: () => {
+      if (!shouldStartSystemAudioTap(false, languageUiParityRun)) {
+        return { ready: Promise.resolve(true), stop: () => undefined }
+      }
+      // S6-10(v2)/S35-8: 会議音声の録音はListen所有の会議フォルダ録音(remote ch)へ配る。
+      return startSystemTapSession(
+        'listen',
+        join(appRoot, 'vendor/bin/audio-tap'),
+        (pcm) => listen.pushAudio(toArrayBuffer(pcm)),
+        (msg) => listen.announceMessage(`会議音声タップ: ${msg}`)
+      )
+    }
+  })
   listen.setBrief(settings.meetingBrief) // R12: 保存済みの会議ブリーフ(議題・用語集)を復元
   speak = new SpeakController(
     () => cockpit,
@@ -289,6 +553,205 @@ app.whenReady().then(() => {
   // S35-8: aiチャンネル録音の書き込み先はListenが所有する現在の会議フォルダ
   speak.aiAudioTarget = () => listen.aiAudioTarget()
 
+  const selectRuntimeCapability = (
+    pair: Parameters<typeof createApplicationSelection>[0],
+    mode: Parameters<typeof createApplicationSelection>[1]
+  ) => {
+    if (!languageBootstrap) throw new Error('language_controller_unavailable')
+    const processingMode = getProcessingMode()
+    const cloud = processingMode === 'cloud'
+    const cloudPath = cloud ? (relay ? 'relay' as const : 'direct' as const) : false
+    return selectApplicationForProcessingMode(
+      pair,
+      mode,
+      processingMode,
+      cloudPath,
+      languageBootstrap.catalog
+    )
+  }
+  const toListenOptions = (selection: {
+    pair: { myLanguage: string; meetingLanguage: string }
+  }): ListenOptions => {
+    if (
+      !isSelectableLanguageId(selection.pair.myLanguage) ||
+      !isSelectableLanguageId(selection.pair.meetingLanguage)
+    ) {
+      throw new Error('language_not_selectable')
+    }
+    return {
+      myLang: toWireV1(selection.pair.myLanguage),
+      meetingLang: toWireV1(selection.pair.meetingLanguage)
+    }
+  }
+
+  const preferencesToListenOptions = (): ListenOptions => {
+    const snapshot = languagePreferences.snapshot
+    if (snapshot.hydration !== 'ready') return { myLang: 'en', meetingLang: 'auto' }
+    const self = snapshot.preferences.selfLanguage
+    const other = snapshot.preferences.otherLanguage
+    if (!isSelectableLanguageId(self)) return { myLang: 'en', meetingLang: 'auto' }
+    return {
+      myLang: toWireV1(self),
+      meetingLang: isSelectableLanguageId(other) ? toWireV1(other) : 'auto'
+    }
+  }
+  const runtimeLanguageBootstrap = languageBootstrap
+  const switchBoundary = new SpeakLanguageSwitchBoundary({
+    phaseNow: () => speak.phaseNow(),
+    waitUntilIdle: () => speak.waitUntilIdle(),
+    stopLiveInput: () => speak.stopLiveInputForLanguageSwap(),
+    cancelUnsentLive: () => speak.cancelUnsentLiveForLanguageSwap(),
+    drainCommittedLive: () => speak.drainCommittedLiveForLanguageSwap(),
+    applySelection: async (activeEpoch) => {
+      const pending = runtimeLanguageBootstrap.controller.snapshot.pending
+      if (!pending || pending.activeEpoch !== activeEpoch) return
+      // local-required selections publish once from prepareLocal below, after
+      // the provider is ready. Cloud-only selections have no local publisher,
+      // so the safe boundary is their sole audio-runtime publication point.
+      if (pending.applications.local.kind === 'required') return
+      await listen.setLangsLive(toListenOptions(pending))
+      speak.onLangsChanged()
+    },
+    resumeLive: () => speak.startLive()
+  })
+  languageRuntime = new LanguageRuntimeCoordinator(languageBootstrap.controller, {
+    select: selectRuntimeCapability,
+    prepareLocal: async (selection) => ({
+      publish: async () => {
+        await listen.setLangsLive(toListenOptions(selection), { forceLocal: true })
+        speak.onLangsChanged()
+      },
+      close: async () => undefined
+    }),
+    boundary: switchBoundary,
+    setCloudAttempt: async (attempt: CloudAttemptEpoch | null) => {
+      if (!attempt) {
+        await relay?.setCloudAttempt(null)
+        return false
+      }
+      if (attempt.path === 'relay') {
+        if (!relay) return false
+        const meetingId = listen.currentMeetingId()
+        if (!meetingId) return false
+        const relayAttempt = attempt as RelayCloudAttemptEpoch
+        return relay.currentCloudAttempt()
+          ? relay.setCloudAttempt(relayAttempt)
+          : relay.startMeeting(meetingId, relayAttempt)
+      }
+      // Personal directはlocal provider publish後に新targetが次発話から有効。
+      queueMicrotask(() => {
+        if (languageRuntime?.cloudReady(attempt.activeEpoch)) {
+          void listen.restartSttForProviderChange()
+        }
+      })
+      return true
+    },
+    log: (change) => listen.logLanguageChange(change),
+    publish: () => undefined
+  })
+  const featureLanguageBootstrap = languageBootstrap
+  const featureLanguageRuntime = languageRuntime
+
+  const announceTranslationGuard = (
+    result: Exclude<TranslationFeatureAvailability, { available: true }>
+  ): void => {
+    const messages: Record<typeof result.reason, string> = {
+      other_language_missing: '相手の言語を選ぶと通訳を利用できます。録音と文字起こしは継続します。',
+      same_language_pair:
+        '相手の言語と自分の言語が同じため通訳は不要です(議事録モード)。録音と文字起こしは継続します。',
+      pair_unavailable: 'この言語ペアの通訳は現在の処理経路では利用できません。',
+      credential_missing: 'クラウド通訳にはAPIキーまたはログインが必要です。設定を確認してください。',
+      quota_exhausted: 'クラウド利用枠を使い切りました。録音と文字起こしは継続します。',
+      grace: 'クラウド利用枠の猶予状態を確認してください。録音と文字起こしは継続します。',
+      recovery_pending: 'クラウド利用枠を更新しています。録音と文字起こしは継続します。',
+      quota_unavailable: 'クラウド利用枠を確認できないため通訳を開始できません。録音と文字起こしは継続します。',
+      ninjamic_unavailable: 'NinjaMicの送出診断を確認できないため逐次通訳を開始できません。録音と文字起こしは継続します。',
+      model_missing: '音声認識モデルの準備完了後に通訳を再試行してください。録音は継続します。',
+      preferences_unreadable: '言語設定を読み取れないため通訳を開始できません。録音と文字起こしは継続します。',
+      local_language_download_required: 'ローカル翻訳の言語データを準備してください。',
+      local_language_status_unknown: 'ローカル翻訳の状態を確認できません。設定から再確認してください。'
+    }
+    listen.announceMessage(messages[result.reason])
+  }
+
+  const sameRuntimeSelection = (
+    current: EpochPair,
+    next: RunnableCapabilitySelection
+  ): boolean => (
+    current.pair.myLanguage === next.pair.myLanguage &&
+    current.pair.meetingLanguage === next.pair.meetingLanguage &&
+    current.mode === next.mode &&
+    current.displayPath === next.displayPath
+  )
+
+  const prepareFeatureStart = async (feature: TranslationFeature): Promise<boolean> => {
+    const availability = await prepareTranslationFeatureStart(feature, {
+      preferences: () => languagePreferences.snapshot,
+      path: () => getProcessingMode() === 'cloud' ? 'cloud' : 'local',
+      select: (pair, mode) => selectRuntimeCapability(pair, mode),
+      context: async ({ feature: requestedFeature, pair, path, hasPairCapability }) => {
+        const localPairReadiness = path === 'local' && pair &&
+          isSelectableLanguageId(pair.myLanguage) &&
+          isSelectableLanguageId(pair.meetingLanguage)
+          ? await localTranslationReadiness.recheckBeforeFeatureStart({
+              source: pair.myLanguage,
+              target: pair.meetingLanguage
+            })
+          : 'unknown'
+        let ninjaDevice: 'ready' | 'missing' | 'unavailable' = 'unavailable'
+        let ninjaSelfTest: LoopbackResult = latestNinjaMicSelfTest
+        if (requestedFeature === 'consecutive') {
+          try {
+            const deviceStatus = await audioDeviceStatus()
+            const virtualMic = resolveVirtualMicName(
+              deviceStatus.devices
+                .filter((device) => device.inputs > 0 && device.outputs > 0)
+                .map((device) => device.name),
+              config.virtualMic.candidates
+            )
+            ninjaDevice = virtualMic ? 'ready' : 'missing'
+            if (virtualMic && latestNinjaMicSelfTest === 'unavailable') {
+              latestNinjaMicSelfTest = await runConfiguredVirtualMicSelfTest()
+            }
+            ninjaSelfTest = latestNinjaMicSelfTest
+          } catch {
+            ninjaDevice = 'unavailable'
+            ninjaSelfTest = 'unavailable'
+          }
+        }
+        const quotaState = relay
+          ? await commercialEdition?.resolveQuotaState?.(requestedFeature, {
+              purchaseRecoveryStartedAt,
+              now: Date.now()
+            }) ?? { kind: 'unknown' as const }
+          : { kind: 'available' as const }
+        return {
+          hasPairCapability,
+          path,
+          localPairReadiness,
+          hasCredential: relay ? relay.configured() : loadSettings().openaiApiKey.trim().length > 0,
+          // Personal BYOK has no server quota lane and never calls LF-18.
+          quotaState,
+          ninjaMic: { device: ninjaDevice, selfTest: ninjaSelfTest },
+          whisperModel: whisperModelManager?.snapshot().kind === 'ready' ? 'ready' : 'missing',
+          preferencesReadable: languagePreferences.snapshot.hydration === 'ready'
+        }
+      },
+      authorize: async (selection) => {
+        const command = {
+          expectedSnapshotRevision: featureLanguageBootstrap.controller.snapshot.snapshotRevision,
+          pair: selection.pair,
+          mode: selection.mode
+        }
+        const current = featureLanguageBootstrap.controller.snapshot.committed
+        if (current && sameRuntimeSelection(current, selection)) return
+        await featureLanguageRuntime.change(command)
+      },
+      announce: announceTranslationGuard
+    })
+    return availability.available
+  }
+
   // S32-2: クラウド活性(オンライン+APIキー)の監視。起動時は常にクラウド前提で、
   // 最初のプローブ失敗から「クラウドなし」表示+whisper縮退+実効local化(idle境界)へ倒す
   const onCloudAvailability = (active: boolean): void => {
@@ -300,30 +763,50 @@ app.whenReady().then(() => {
     if (desired === getProcessingMode()) return
     if (speak.phaseNow() === 'idle') {
       pendingProcessingMode = null
-      applyProcessingMode(desired)
+      void applyProcessingMode(desired)
     } else {
       pendingProcessingMode = desired
     }
   }
+  commercialEdition?.setBillingEventSink((event) => {
+    cockpit?.webContents.send(IPC.M2R.COMMERCIAL_RELAY_EVENT, event)
+  })
+  void recoverPurchaseSingleFlight()
   if (relay) {
     let relayWasUnavailable = false
     relay.setHooks({
       onMessage: (message) => listen.announceMessage(message),
-      onUiEvent: (event) => cockpit?.webContents.send(IPC.M2R.COMMERCIAL_RELAY_EVENT, event),
+      onUiEvent: (event) => {
+        cockpit?.webContents.send(IPC.M2R.COMMERCIAL_RELAY_EVENT, event)
+        if (event.type === 'quota_exhausted') showBillingNotification('exhausted')
+        if (event.type === 'quota_warning' && event.level === 10) showBillingNotification('warning-10')
+      },
       onAvailability: (state) => {
         relayWasUnavailable ||= !state.available
         onCloudAvailability(state.available)
-        if (state.available && relayWasUnavailable) {
-          relayWasUnavailable = false
-          void listen.restartSttForProviderChange()
-        }
+        if (state.available && relayWasUnavailable) relayWasUnavailable = false
       },
       onCloudLaneStopped: () => {
         if (speak.phaseNow() === 'live') speak.stopLive()
         else if (speak.phaseNow() !== 'idle') speak.cancel()
+      },
+      onCloudAttemptReady: (activeEpoch) => {
+        languageRuntime?.cloudReady(activeEpoch)
+        void listen.restartSttForProviderChange()
+      },
+      onCloudAttemptFailed: (activeEpoch, reason, retryable) => {
+        languageRuntime?.cloudFailed(
+          activeEpoch,
+          reason === 'forbidden' ? 'forbidden' : reason,
+          retryable
+        )
+      },
+      onLanguageSwitchCloudGap: (gap) => {
+        listen.logMeetingMeta({ event: 'language_switch_cloud_gap', ...gap })
+        listen.announceMessage('言語切り替え中にクラウドへ送れなかった音声区間がありました。録音と議事録は継続しています。')
       }
     })
-  } else {
+  } else if (!languageUiParityRun) {
     const cloudHealth = getCloudHealth()
     cloudHealth.onChange(onCloudAvailability)
     cloudHealth.start()
@@ -331,52 +814,63 @@ app.whenReady().then(() => {
 
   // S9/V1/V2/V5: 実デバイスを切り替えずパイプラインへ直接注入する。
   // startDebugServer内でJIDO_E2E=1を必須にしているため、通常起動ではソケットを作らない。
-  void startDebugServer(listen, speak).catch((err) => {
-    console.error(`E2E debug server failed: ${(err as Error).message}`)
-  })
+  if (!languageUiParityRun) {
+    void startDebugServer(listen, speak).catch((err) => {
+      console.error(`E2E debug server failed: ${(err as Error).message}`)
+    })
+  }
   // V9のマイク上書き(JIDO_E2E_MIC)はmainの取込セッションが直接読む(下のMicSessionController)
   // S7-12: マイク中心の製品のため、初回起動時点で権限プロンプトを出す(会議中の不意の全滅を防ぐ)
-  void ensureMicAccess()
+  if (!languageUiParityRun) void ensureMicAccess()
 
   // Listen(R15 タップ方式): 既定デバイスは一切変更せず、システム出力をタップして会議音声を取得
-  ipcMain.handle(IPC.R2M.LISTEN_START, async (_e, opts?: ListenOptions) => {
-    await ensureMicAccess()
-    const stamp = meetingStamp(new Date())
-    if (!listen.getStatus().listening) {
-      listen.setSessionStamp(stamp)
-      if (relay && loadSettings().processingMode === 'cloud') {
-        const ready = await relay.startMeeting(stamp, opts ?? listen.getLangs())
-        applyProcessingMode(ready ? 'cloud' : 'local')
-      }
-    }
-    // S7-7(v3): マイク取込の開始・既定入力への追従はMicSessionControllerが
-    // listening遷移(listen.onListeningChange)を購読して行う
-    const status = await listen.start(opts)
-    if (status.listening && !tap && process.env.JIDO_E2E !== '1') {
-      // S6-10(v2)/S35-8: 会議音声の録音はListen所有の会議フォルダ録音(remote ch)へ移管。
-      // タップ出力はそのままListenへ注入し、Listenがジャーナルと録音器の両方へ配る
-      tap = startSystemTapSession(
-        'listen',
-        join(appRoot, 'vendor/bin/audio-tap'),
-        (pcm) => listen.pushAudio(toArrayBuffer(pcm)),
-        (msg) => listen.announceMessage(`会議音声タップ: ${msg}`)
+  ipcMain.handle(
+    IPC.R2M.LISTEN_START,
+    async () => {
+      const input = buildRecordingStartInput(
+        { systemAudioPermission: 'required', tapReadyTimeoutMs: 10_000 },
+        languagePreferences.snapshot
       )
+      return startRecordingCore(input, {
+        currentStatus: () => listen.getStatus(),
+        ensurePermission: ensureMicAccess,
+        prepareMeeting: () => {
+          // S43-2: 「次のセッションから反映」の反映点。旧実装はSpeakのidle遷移だけが
+          // 反映点で、通訳(Fn/live)を使わないユーザーは録音の停止→開始でも
+          // pendingが永久滞留した(設定文言と実装の不一致)
+          applyPendingProcessingMode()
+          listen.setInitialCapabilitySelection(null)
+          listen.setSessionStamp(meetingStamp(new Date()))
+        },
+        startListen: async (recordingInput) => {
+          const sttHint = recordingInput.sttHint === 'auto'
+            ? 'auto'
+            : toWireV1(recordingInput.sttHint)
+          return listen.start(preferencesToListenOptions(), { sttHint })
+        },
+        startTap: async () => {
+          const result = await listenTapLifecycle?.start()
+          return result ?? { ok: false, reason: 'tap_start_failed' }
+        },
+        announceTapFailure: () => listen.announceMessage(
+          '会議音声の取得を開始できませんでした。システムオーディオ録音の許可を確認して再度開始してください'
+        ),
+        rollback: async () => {
+          const failedStatus = await listen.stop()
+          await relay?.stopMeeting()
+          languageRuntime?.endMeeting()
+          return failedStatus
+        }
+      })
     }
-    return status
-  })
+  )
   ipcMain.handle(IPC.R2M.LISTEN_STOP, async () => {
-    tap?.stop()
-    tap = null
+    listenTapLifecycle?.stop()
     speak.stopLive()
     const status = await listen.stop()
     await relay?.stopMeeting()
+    languageRuntime?.endMeeting()
     return status
-  })
-  ipcMain.handle(IPC.R2M.LISTEN_SET_LANGS, async (_e, opts: ListenOptions) => {
-    await relay?.setLanguages(opts)
-    const done = listen.setLangsLive(opts) // langsは同期更新される
-    speak.onLangsChanged() // S11-3: 稼働中Realtime通訳(live/recording)の出力言語も追従
-    return done
   })
   ipcMain.handle(IPC.R2M.THREAD_RESET, () => {
     listen.resetThread(meetingStamp(new Date()))
@@ -536,11 +1030,28 @@ app.whenReady().then(() => {
     },
     onActiveMic: (label) => listen.setActiveMic(label),
     onDeviceStatus: publishDeviceStatus,
-    onMessage: (message) => listen.announceMessage(message)
+    onMessage: (message) => listen.announceMessage(message),
+    // S40-1: デバイス切替でも直らない無音は権限/機構の疑い。状態を添えて案内し導線を開く
+    micAuthStatus: () =>
+      process.platform === 'darwin'
+        ? systemPreferences.getMediaAccessStatus('microphone')
+        : 'unknown',
+    onCaptureBlocked: () => openMicPrivacySettings()
   })
+  // S40-1: 相手ch長時間無音のタップ張り替え(発火条件はListen側)
+  listen.setRemoteRepair(restartListenTap)
   // E2EのdebugServer(/listen-start=listen.start直呼び)でも取込区間が追従するよう、
   // listening遷移はListenPipeline自身から購読する
-  listen.onListeningChange = (listening) => mic?.setListening(listening)
+  const recoverPurchaseOnListening = createListeningRecoverySubscription(
+    recoverPurchaseSingleFlight
+  )
+  listen.onListeningChange = (listening) => {
+    mic?.setListening(listening)
+    recoverPurchaseOnListening(listening)
+  }
+  speak.beforeConsecutiveStart = async () => {
+    return prepareFeatureStart('consecutive')
+  }
   // 起動直後の表示用(設定画面の音声デバイス欄): 一度だけ現在のデバイス状態を公開する
   void audioDeviceStatus().then(publishDeviceStatus).catch(() => {})
   // 旧AUDIO_FLOW_REPORT(rendererの再生投入カウンタ報告)はS33-4bで撤去:
@@ -549,6 +1060,7 @@ app.whenReady().then(() => {
   ipcMain.handle(IPC.R2M.SPEAK_LIVE, async (_e, on: boolean) => {
     if (on) {
       await ensureMicAccess()
+      if (!(await prepareFeatureStart('simultaneous'))) return
       await speak.startLive()
     } else {
       speak.stopLive()
@@ -558,35 +1070,42 @@ app.whenReady().then(() => {
   // speaking→idleはmainがネイティブ再生の排水完了を直接検知して駆動する(R10)
   // S7-15: renderer初期化時の状態pull(push購読確立前のannounce取り逃がし対策)
   ipcMain.handle(IPC.R2M.STATUS_GET, () => listen.getStatus())
-
+  ipcMain.handle(IPC.R2M.STT_MODEL_RETRY, () => {
+    whisperModelManager?.retryInBackground()
+  })
   // 設定(GUIで完結)。GETはキー実値を含まないSafeSettings、SETは差分パッチを受ける。
   // 旧実装は全設定(APIキー平文含む)をrendererと往復させており不変条件違反だった
   ipcMain.handle(IPC.R2M.SETTINGS_GET, () => toSafeSettings(loadSettings()))
   ipcMain.handle(IPC.R2M.SETTINGS_SET, async (_e, patch: SettingsPatch) => {
     const prev = loadSettings()
-    const next = { ...prev, ...patch }
+    const next = mergeSettingsPatch(prev, patch)
     saveSettings(next)
     // 副作用は変更キーに応じて選択する。言語変更のたびにLLM再検出やfn-listenerの
     // kill→respawnを走らせない(レイテンシ最優先+PTT監視の瞬断防止)
     let providersRefreshed = false
-    if (
-      patch.processingMode !== undefined &&
-      patch.processingMode !== prev.processingMode
-    ) {
-      // S32-4: 実効モードはクラウド活性と合成する(オフラインでcloudを選んでも実効はlocal)
-      const desired = effectiveProcessingMode(next.processingMode)
-      if (speak.phaseNow() === 'idle') {
-        pendingProcessingMode = null
-        applyProcessingMode(desired)
-        providersRefreshed = true
-      } else {
-        // 保存は済ませ、現在セッションのproviderは固定。idle復帰時に次セッション用へ反映する。
-        pendingProcessingMode = desired
-      }
-    }
-    if (patch.openaiApiKey !== undefined) {
-      // S32-2: キーの有無はクラウド活性の構成要素(活性が変われば上のonChangeが走る)
+    if (shouldRefreshCloudHealthOnSave(next.processingMode, patch.openaiApiKey !== undefined)) {
+      // S32-2/S42-3: キーの有無はクラウド活性の構成要素。cloud希望の保存は
+      // 「同じ値の保存し直し」であっても明示的な再試行要求として活性を再評価する
+      // (活性が変われば onCloudAvailability が実効モードを追従させる)
       getCloudHealth().refresh()
+    }
+    // S32-4/S42-3: 実効モードはクラウド活性と合成し、保存のたびに必ず再評価する
+    // (旧実装のprev!==nextガードは、縮退状態からの保存し直しを黙殺した)
+    const decision = decideProcessingModeOnSave({
+      savedMode: next.processingMode,
+      prevSavedMode: prev.processingMode,
+      desired: effectiveProcessingMode(next.processingMode),
+      currentMode: getProcessingMode(),
+      speakIdle: speak.phaseNow() === 'idle',
+      envOverride: !!process.env.JIDO_PROCESSING_MODE
+    })
+    if (decision === 'apply-now') {
+      pendingProcessingMode = null
+      await applyProcessingMode(effectiveProcessingMode(next.processingMode))
+      providersRefreshed = true
+    } else if (decision === 'pending') {
+      // 保存は済ませ、現在セッションのproviderは固定。idle復帰時に次セッション用へ反映する。
+      pendingProcessingMode = effectiveProcessingMode(next.processingMode)
     }
     if (patch.openaiApiKey !== undefined && !providersRefreshed) {
       await listen.refreshProviders() // LLM再検出(OpenAI/ローカル)
@@ -606,16 +1125,10 @@ app.whenReady().then(() => {
   )
   ipcMain.handle(IPC.R2M.SETUP_RUN, () => ensureAudioDrivers(cockpit))
   // S6-7(S33-4b): 自己診断はmainがネイティブ再生+ネイティブ取込のループバックで行う
-  ipcMain.handle(IPC.R2M.SETUP_DIAG, () =>
-    runVirtualMicSelfTest({
-      deviceStatus: audioDeviceStatus,
-      virtualMicCandidates: config.virtualMic.candidates,
-      createPlayer: (handlers) =>
-        createPcmPlayer('self-test', { inputRate: 24_000, prerollMs: 0, ...handlers }),
-      createFeed: (handlers) =>
-        createMicFeed('self-test', { outputRate: 16_000, chunkFrames: 800, ...handlers })
-    })
-  )
+  ipcMain.handle(IPC.R2M.SETUP_DIAG, async () => {
+    latestNinjaMicSelfTest = await runConfiguredVirtualMicSelfTest()
+    return latestNinjaMicSelfTest
+  })
 
   setupHotkeys(settings)
   createCockpit()
@@ -651,16 +1164,19 @@ app.whenReady().then(() => {
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createCockpit()
+    void recoverPurchaseSingleFlight()
+  })
+  app.on('browser-window-focus', () => {
+    void recoverPurchaseSingleFlight()
   })
 })
 
-/** S30-11: 終了処理が固まってもプロセスを残さないための上限(この時間で強制exit) */
 const QUIT_CLEANUP_TIMEOUT_MS = 8_000
 
 app.on('will-quit', (e) => {
   globalShortcut.unregisterAll()
   stopFn?.()
-  tap?.stop()
+  listenTapLifecycle?.stop()
   getCloudHealth().stop() // S32-2: プローブタイマーを畳む
   // S33-2: 登録簿系(FM/翻訳/TTSレーン・whisperサーバ)を単一マネージャで畳む
   // (旧: stopWhisperServer() と disposeAppleFmClients() の個別呼び出し)

@@ -64,6 +64,17 @@ export interface MicSessionControllerOptions {
   watchIntervalMs?: number
   restartDelayMs?: number
   maxRestartsPerMinute?: number
+  /**
+   * S40-1: OSのマイク許可状態(Electron systemPreferences.getMediaAccessStatus)。
+   * 「全マイクがデジタル無音」のとき、デバイス固有の故障と権限拒否を切り分けて案内する。
+   * 注意: この値は**信用しすぎない**。署名を張り替えた直後は`granted`のまま実際には
+   * 拒否される(TCCの要件不一致→hardened runtimeのentitlement不足で無音)。実地事故2026-08-20
+   */
+  micAuthStatus?(): string
+  /** S40-1: デバイス切替でも直らない=アプリ側の権限/機構の問題。案内導線を開く */
+  onCaptureBlocked?(info: { status: string; device: string }): void
+  /** 同じ案内を出し直す最小間隔(既定60s) */
+  blockedNoticeIntervalMs?: number
 }
 
 export class MicSessionController {
@@ -88,6 +99,9 @@ export class MicSessionController {
   private restartWindowStart = 0
   private vp: boolean
   private readonly silent = new SilentInputDetector(DEAD_INPUT_RMS, DEAD_INPUT_WINDOW_MS)
+  /** S40-1: 復帰なしで連続した無音窓の数。1=デバイス固有の疑い / 2以上=アプリ側の疑い */
+  private silentStreak = 0
+  private lastBlockedNoticeAt = 0
 
   constructor(private readonly opts: MicSessionControllerOptions) {
     this.vp = opts.voiceProcessing ?? false
@@ -134,6 +148,8 @@ export class MicSessionController {
     if (!this.desired()) {
       this.suspended = false
       this.noDeviceWarned = false
+      this.silentStreak = 0
+      this.lastBlockedNoticeAt = 0
       this.clearRestartTimer()
       this.stopWatch()
       this.stopFeed()
@@ -206,20 +222,65 @@ export class MicSessionController {
     if (this.opts.e2eMicLabel) return // V9: ループバックの無音は正当
     const pcm = new Int16Array(frame)
     const frameMs = (pcm.length / MIC_FEED_OUTPUT_RATE) * 1000
-    if (
-      this.silent.observe(rmsInt16(pcm), frameMs) &&
-      this.currentDevice &&
-      !this.deadNames.has(this.currentDevice)
-    ) {
-      const dead = this.currentDevice
-      this.deadNames.add(dead)
+    const rms = rmsInt16(pcm)
+    const event = this.silent.observe(rms, frameMs)
+    if (event === 'silent') this.onSilentWindow()
+    // 回復判定は検知器のeventだけに頼れない: 張り替え(launch)が検知器をresetするため、
+    // 切替後に音が戻った場合はeventが出ない。無音窓の連続数(=セッション側の記憶)で見る
+    else if (this.silentStreak > 0 && rms >= DEAD_INPUT_RMS) this.onCaptureRecovered()
+  }
+
+  /**
+   * S7-18/S40-1: デジタル無音窓ごとの自己修復。**窓が来る限り必ず何かする**。
+   *
+   * v1は「まだ死亡登録していないデバイスのとき**だけ**切替」だったため、
+   * 全候補が死亡登録された後(resolveCaptureDeviceNameが除外を無視して既定へ戻る)は
+   * 条件が偽になり、無音のまま**通知も再試行もしない固着状態**になった(実地2026-08-20:
+   * 15分間ゼロサンプル・自動切替なし・警告なし)。
+   */
+  private onSilentWindow(): void {
+    const dead = this.currentDevice
+    if (!dead) return
+    this.silentStreak += 1
+    this.deadNames.add(dead)
+    if (this.silentStreak === 1) {
       this.opts.onMessage?.(
         `マイク「${dead}」がデジタル無音のため除外し、別のマイクへ自動切替します(S7-18)`
       )
-      this.running = false
-      this.feed?.stop()
-      void this.startFeed()
+    } else {
+      // 切替しても無音=デバイス固有ではない(権限・音声機構)。案内は間隔を空けて繰り返す
+      this.noticeCaptureBlocked(dead)
     }
+    // 張り替えは常に行う: launch()がSilentInputDetectorをresetするので次窓も必ず判定できる
+    this.running = false
+    this.feed?.stop()
+    void this.startFeed()
+  }
+
+  private noticeCaptureBlocked(device: string): void {
+    const now = Date.now()
+    if (now - this.lastBlockedNoticeAt < (this.opts.blockedNoticeIntervalMs ?? 60_000)) return
+    this.lastBlockedNoticeAt = now
+    const status = this.opts.micAuthStatus?.() ?? 'unknown'
+    this.opts.onMessage?.(
+      status === 'granted'
+        ? '⚠ どのマイクからも音が取れません(全デバイスがデジタル無音)。macOSのマイク許可が' +
+            '実際には効いていない可能性があります。システム設定 > プライバシーとセキュリティ > ' +
+            'マイク で「自動通訳くん」を確認してください(許可されれば自動で復帰します)'
+        : `⚠ マイクへのアクセスが許可されていません(${status})。システム設定 > プライバシーと` +
+            'セキュリティ > マイク で「自動通訳くん」を許可してください(許可されれば自動で復帰します)'
+    )
+    this.opts.onCaptureBlocked?.({ status, device })
+  }
+
+  /** S40-1: 音が戻ったら死亡登録を解いて回復を通知する(警告を画面に残さない) */
+  private onCaptureRecovered(): void {
+    const device = this.currentDevice
+    const wasSilent = this.silentStreak > 0
+    this.silentStreak = 0
+    this.lastBlockedNoticeAt = 0
+    if (device) this.deadNames.delete(device)
+    if (wasSilent) this.opts.onMessage?.(`✓ マイク音声が回復しました(${device ?? '取込中'})`)
   }
 
   // ---- 異常終了の再起動(S7-16/S28-1) ----
@@ -271,6 +332,7 @@ export class MicSessionController {
 
   private async watchTick(): Promise<void> {
     if (!this.desired() || this.resolving || this.watchInFlight) return
+    this.unsuspendIfWindowRolled()
     this.watchInFlight = true
     try {
       const snapshot = await this.opts.deviceStatus()
@@ -293,6 +355,23 @@ export class MicSessionController {
     } finally {
       this.watchInFlight = false
     }
+  }
+
+  /**
+   * S40-1: 再起動上限で止めた取込を、次の1分窓で自動的に再開する。
+   *
+   * 旧実装はListen停止(=区間終了)まで再開しなかったため、会議の途中で
+   * 一時的に暴走したデバイスがそのまま**会議の残り全部を無音にする**片道切符だった
+   * (自己修復が自分で永久停止する=AP-26と同じ型)。上限は暴走の抑制が目的なので、
+   * 窓が過ぎたら試行を再開してよい。
+   */
+  private unsuspendIfWindowRolled(): void {
+    if (!this.suspended) return
+    if (Date.now() - this.restartWindowStart <= 60_000) return
+    this.suspended = false
+    this.restartCount = 0
+    this.restartWindowStart = Date.now()
+    this.opts.onMessage?.('マイク取込の再試行を再開します(再起動上限の待機が明けました)')
   }
 
   private observeDevices(snapshot: MicDeviceSnapshot): void {
@@ -322,6 +401,7 @@ export class MicSessionController {
   }
 
   private warnNoDevice(message?: string): void {
+    if (this.opts.e2eMicLabel === 'off') return // S9-7 v3: 意図した取込停止は警告しない
     if (this.noDeviceWarned) return
     this.noDeviceWarned = true
     this.opts.onMessage?.(

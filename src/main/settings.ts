@@ -1,7 +1,20 @@
 import { app } from 'electron'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import {
+  closeSync,
+  existsSync,
+  fsyncSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  writeSync
+} from 'node:fs'
 import { join } from 'node:path'
-import { DEFAULT_SETTINGS, type SafeSettings, type UserSettings } from '@shared/types'
+import {
+  DEFAULT_SETTINGS,
+  type SafeSettings,
+  type SettingsPatch,
+  type UserSettings
+} from '@shared/types'
 
 /**
  * GUI設定の永続化(userData/settings.json)。
@@ -18,26 +31,88 @@ function settingsPath(): string {
 }
 
 export function loadSettings(): UserSettings {
+  const path = settingsPath()
+  if (!existsSync(path)) return { ...DEFAULT_SETTINGS }
+  let text: string
   try {
-    if (existsSync(settingsPath())) {
-      const raw = JSON.parse(readFileSync(settingsPath(), 'utf8')) as Partial<UserSettings> & {
-        fnHotkey?: boolean // 旧形式(booleanのFnトグル)からの移行
-      }
-      const migrated: Partial<UserSettings> = { ...raw }
-      if (raw.pttKey === undefined && raw.fnHotkey !== undefined) {
-        migrated.pttKey = raw.fnHotkey ? 'fn' : 'none'
-      }
-      return { ...DEFAULT_SETTINGS, ...migrated }
-    }
+    text = readFileSync(path, 'utf8')
   } catch {
-    // 壊れていたら既定値から
+    return { ...DEFAULT_SETTINGS }
   }
-  return { ...DEFAULT_SETTINGS }
+  try {
+    const raw = JSON.parse(text) as Partial<UserSettings> & {
+      fnHotkey?: boolean // 旧形式(booleanのFnトグル)からの移行
+    }
+    const migrated: Partial<UserSettings> = { ...raw }
+    if (raw.pttKey === undefined && raw.fnHotkey !== undefined) {
+      migrated.pttKey = raw.fnHotkey ? 'fn' : 'none'
+    }
+    return { ...DEFAULT_SETTINGS, ...migrated }
+  } catch (err) {
+    // S42-2: 壊れた設定(APIキー入り)を既定値で黙って上書きすると、次のsaveSettingsで
+    // キーが恒久消去される。原本をrenameで退避してから既定値で継続する
+    try {
+      renameSync(path, `${path}.corrupt-${Date.now()}`)
+    } catch {
+      // 退避に失敗しても起動は続ける(読み取り専用FS等)
+    }
+    console.error('[settings] settings.jsonが壊れています。退避して既定値で継続します:', err)
+    return { ...DEFAULT_SETTINGS }
+  }
+}
+
+/**
+ * T104 upgrade input. Missing settings.json is a fresh install; DEFAULT_SETTINGS
+ * must never be mistaken for a persisted legacy `auto` choice.
+ */
+export function loadLegacyLanguageSettings(): Record<string, unknown> {
+  try {
+    if (!existsSync(settingsPath())) return {}
+    const raw = JSON.parse(readFileSync(settingsPath(), 'utf8')) as Record<string, unknown>
+    const legacy: Record<string, unknown> = {}
+    if (Object.hasOwn(raw, 'myLang')) legacy.myLang = raw.myLang
+    if (Object.hasOwn(raw, 'meetingLang')) legacy.meetingLang = raw.meetingLang
+    return legacy
+  } catch {
+    return {}
+  }
 }
 
 export function saveSettings(s: UserSettings): void {
-  writeFileSync(settingsPath(), JSON.stringify(s, null, 2), { mode: 0o600 })
+  // S42-2: APIキーを持つファイルなので、書込中クラッシュで壊れないtmp+fsync+renameで書く
+  // (LanguagePreferencesStore.saveLockedと同型)
+  const path = settingsPath()
+  const tmp = `${path}.tmp-${process.pid}`
+  const fd = openSync(tmp, 'w', 0o600)
+  try {
+    writeSync(fd, JSON.stringify(s, null, 2))
+    fsyncSync(fd)
+  } finally {
+    closeSync(fd)
+  }
+  renameSync(tmp, path)
   applyToEnv(s)
+}
+
+/**
+ * GUIの差分保存を完全な設定へ畳み込む。
+ * 新しいOpenAI APIキーを保存する操作は、同じ操作でlocalを明示していない限り
+ * クラウドを使う意思表示として扱う。従来はキーだけ保存して処理モードがlocalに
+ * 残ったため、見た目と実providerが食い違い、次の開始操作が成立しなかった。
+ */
+export function mergeSettingsPatch(previous: UserSettings, patch: SettingsPatch): UserSettings {
+  const nonLanguagePatch = { ...patch }
+  delete nonLanguagePatch.myLang
+  delete nonLanguagePatch.meetingLang
+  const next = { ...previous, ...nonLanguagePatch }
+  if (
+    patch.openaiApiKey !== undefined &&
+    patch.openaiApiKey.trim().length > 0 &&
+    patch.processingMode === undefined
+  ) {
+    next.processingMode = 'cloud'
+  }
+  return next
 }
 
 /** 設定をprocess.envへ反映(GUI設定 > .env の優先順)。空キーは.envフォールバックを保持する */

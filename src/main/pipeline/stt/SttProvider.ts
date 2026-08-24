@@ -1,3 +1,5 @@
+import type { ListenLang } from '@shared/types'
+
 export interface SttEvent {
   /** 同一発話のpartial/finalを対応付けるID(provider内で採番) */
   utteranceId: string
@@ -8,10 +10,12 @@ export interface SttEvent {
   speaker?: string
   startMs: number
   endMs?: number
+  /** relay等が供給する論理セッション世代。ローカルproviderではListenが補う。 */
+  sessionGeneration?: number
 }
 
 export interface SttSessionOptions {
-  language: 'ja' | 'en' | 'zh' | 'auto'
+  language: ListenLang
   sampleRate: number // PCM16 mono
   /**
    * S1-9: 推論を実行するwhisper-serverプロセスの選択。

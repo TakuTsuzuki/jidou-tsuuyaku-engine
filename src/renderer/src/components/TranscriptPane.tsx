@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Lang, ListenLang, TranscriptSegment, TranscriptView } from '@shared/types'
 import { LANG_LABEL } from '@shared/types'
 import { isNearBottom, transcriptLines } from '@shared/transcriptView'
+import { displaySpeakerLabel } from '@shared/speakerLabel'
 import { EllipsisIcon } from './icons'
 
 /** S26-8⑧: ペインメニューへ渡すセグメントのコピー用テキスト */
@@ -16,11 +17,14 @@ export function TranscriptPane({
   segments,
   meetingLang,
   myLang,
+  listening,
   onPaneMenu
 }: {
   segments: TranscriptSegment[]
   meetingLang: ListenLang
   myLang: Lang
+  /** Start済みか。空ログの案内を未開始と聞き取り中で正しく分ける。 */
+  listening: boolean
   /** S26-8⑧⑨: ペインメニュー(右クリック=どこでも/ヘッダ「…」=左クリック)。segment=カーソル直下 */
   onPaneMenu: (segment?: SegmentMenuPayload) => void
 }): React.JSX.Element {
@@ -57,7 +61,10 @@ export function TranscriptPane({
             ({line.lang === 'unknown' ? '訳' : `${LANG_LABEL[line.lang]}訳`}を生成中…)
           </div>
         ) : (
-          <div key={i} className={`${line.lang} ${s.isFinal ? '' : 'partial-line'}`}>
+          <div
+            key={i}
+            className={`${line.lang} ${s.isFinal ? '' : 'partial-line'} ${line.provisional ? 'provisional-line' : ''}`}
+          >
             {line.text}
           </div>
         )
@@ -109,14 +116,19 @@ export function TranscriptPane({
         }}
       >
         {segments.length === 0 && (
-          <p className="empty">
-            「● 開始」で聞き取りを始めます。相手の発話は自動で言語判定され、原文+訳の併記で流れます。
+          <p className="empty" role="status" aria-live="polite">
+            {listening
+              ? '聞き取り中です。音声を検出すると文字起こしがここに表示されます。最初の認識には数秒かかることがあります。'
+              : '「● 開始」で聞き取りを始めます。相手の発話は自動で言語判定され、原文+訳の併記で流れます。'}
           </p>
         )}
         {segments.map((s) => (
           <div
             key={s.id}
             className={`segment ${s.isFinal ? 'final' : 'partial'}`}
+            data-seg-id={s.id}
+            data-speaker={s.speaker === 'me' ? 'me' : 'remote'}
+            data-final={s.isFinal ? '1' : '0'}
             onContextMenu={(ev) => {
               // S26-8⑧: セグメント上=オブジェクト項目つきの3層メニュー。
               // テキスト選択中はグローバルの標準「コピー」メニュー(main)に譲る
@@ -125,12 +137,12 @@ export function TranscriptPane({
               const translations = Object.values(s.translations ?? {}).filter(Boolean)
               onPaneMenu({
                 original: s.text,
-                full: [`${s.speaker}: ${s.text}`, ...translations].join('\n')
+                full: [`${displaySpeakerLabel(s.speaker)}: ${s.text}`, ...translations].join('\n')
               })
             }}
           >
             <span className={`speaker ${s.speaker === 'me' ? 'me' : ''}`}>
-              {s.speaker === 'me' ? '🎙 me' : s.speaker}
+              {s.speaker === 'me' ? '🎙 自分' : displaySpeakerLabel(s.speaker)}
             </span>
             <div className="seg-body">{renderLines(s)}</div>
           </div>

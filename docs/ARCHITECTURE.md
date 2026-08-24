@@ -53,9 +53,9 @@
 ### 設計判断
 
 - **原文字幕と訳は別レーン**。原文は partial のまま即表示(耳の代わり)。訳は発話が確定した単位で文脈込みのLLM翻訳を流す(品質優先)。「原文は速く、訳は正しく」。
-- **相手STTは会議言語を明示指定した場合、その言語へ固定**する。旧方針「認識は常にauto」は、
-  ライブの細切れ窓がアイスランド語等へ誤判定される実地結果を受け廃止した。`auto`選択時だけ
-  自動判定し、日英中以外と判定されたfinalを破棄する。me STTは言語混在を許すため`auto`を維持する
+- **相手STTは新profileの具体的な会議言語へ固定**する。旧方針「認識は常にauto」は、
+  ライブの細切れ窓がアイスランド語等へ誤判定される実地結果を受け廃止した。相手`auto`はlegacy
+  migration/history読込に限り、新会議へ渡さない。me STT内部の認識方法だけは`auto`を維持し意味ゲートを通す
 - **短窓・効果音の共通ノイズゲート**: LocalWhisperは有声0.4秒未満を推論前に破棄し、remote/meの
   finalは効果音表記とWhisper定型ノイズをUI・翻訳・議事録へ流さない
 - **発言ログは日英併記が既定**。確定セグメントごとに原文以外の日・英(+自分の言語)を並列生成し、
@@ -192,7 +192,7 @@ whisper-server(モデル常駐)+ large-v3-turbo での実測:
 - 短い既知fixtureではwhisperが高速・完全一致だった。一方、後日の213秒実声ベンチでは反復幻覚が
   観測されたため、**速度測定を正式版の品質選定へ一般化しない**。正式cloudはOpenAI、whisperはlocal/縮退とする
 - whisper-serverはファイル推論のみのため、`LocalWhisperStt` が擬似ストリーミングを実装(エネルギーVAD+発話バッファへの定期推論。partial ~400ms間隔、無音700msでfinal)
-- ライブ逐次処理では短窓の自動言語判定が不安定なため、相手言語の明示指定時は`language`を固定する。`auto`時はサポート外言語finalを破棄する
+- ライブ逐次処理では短窓の自動言語判定が不安定なため、新profileの相手言語を`language`へ固定する。legacy `auto`はmigration専用で新sessionに流さない
 - **落とし穴**: whisper-serverはlanguage省略時にenへ固定される。'auto'含め必ず明示送信する
 - **翻訳・議事録のLLMはクラウド優先**。GPT-5.6級の翻訳品質・文脈理解はローカルでは代替が難しい。キー未設定・無効時はApple Foundation Modelsへ縮退する(S30-2)
 - 弱点と再選定: provider/model変更は実声・言語切替・長時間入力のベンチを通し、configで切り替える
@@ -223,8 +223,8 @@ DESIGN-LOCAL-STACK.md)は全削除した。STTは2026-08-14のS32でwhisperへ�
 
 ## 5b. 多言語(日英中)
 
-- UIで「相手の言語」(auto/en/zh/ja)と「自分の言語」(ja/en/zh)を選択(`ListenOptions`)
-- Listen中も変更可能。相手言語変更はSTTセッションを即再起動し、自分言語変更は以後の翻訳・通訳ターゲットへ即反映する
+- UIでprofileの使用集合から「相手の言語」「自分の言語」(ja/en/zhの具体値)を選択する。same pairと`auto`は選べない
+- Listen中も変更可能。受付/UI pendingは即時だが、音声・訳・TTSの実効値はS11-7の発話/phrase境界で切り替える
 - 字幕はSTTの原文をそのまま表示、訳は`myLang`へ(同一言語なら訳をスキップ)
 - Translatorはmode: 'subtitle'(逐語・正確)/'speak'(要約・整形可)×targetLangの汎用設計
 - Deepgram Fluxは現状EN専用。日中会議はlocal-whisper必須(configコメント参照)

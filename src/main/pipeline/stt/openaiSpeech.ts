@@ -1,5 +1,6 @@
 import WebSocket from 'ws'
 import { resample16to24 } from '@shared/pcm'
+import type { ListenLang } from '@shared/types'
 import type { SttEvent, SttProvider, SttSession, SttSessionOptions } from './SttProvider'
 
 /**
@@ -14,6 +15,7 @@ import type { SttEvent, SttProvider, SttSession, SttSessionOptions } from './Stt
  * - 音声: input_audio_buffer.append {audio: base64 PCM16 24kHz mono}
  * - partial: conversation.item.input_audio_transcription.delta {item_id, delta}
  * - final:   conversation.item.input_audio_transcription.completed {item_id, transcript}
+ * - boundary: input_audio_buffer.speech_started/stopped {item_id, audio_start/end_ms}
  * - flush(PTT確定): input_audio_buffer.commit
  * WS・再接続の作法は translate/realtimeSpeech.ts(S8)を踏襲する。
  *
@@ -53,7 +55,7 @@ export function decideSttEngine(input: {
  */
 export function buildTranscriptionSessionUpdate(
   model: string,
-  language: 'ja' | 'en' | 'zh' | 'auto'
+  language: ListenLang
 ): object {
   return {
     type: 'session.update',
@@ -85,6 +87,8 @@ export function buildAudioAppend(pcm16: Buffer): string {
 export type OpenAiSttServerEvent =
   | { kind: 'delta'; itemId: string; delta: string }
   | { kind: 'completed'; itemId: string; transcript: string; lang?: string }
+  | { kind: 'speechStarted'; itemId: string; audioStartMs: number }
+  | { kind: 'speechStopped'; itemId: string; audioEndMs: number }
   | { kind: 'error'; message: string }
 
 /** サーバイベントのパース。未知タイプ・壊れたJSONはnull(セッションを止めない=S8-3と同作法) */
@@ -96,19 +100,41 @@ export function parseOpenAiSttEvent(text: string): OpenAiSttServerEvent | null {
     return null
   }
   switch (obj.type) {
+    case 'input_audio_buffer.speech_started':
+      return typeof obj.item_id === 'string' && typeof obj.audio_start_ms === 'number'
+        ? { kind: 'speechStarted', itemId: obj.item_id, audioStartMs: obj.audio_start_ms }
+        : null
+    case 'input_audio_buffer.speech_stopped':
+      return typeof obj.item_id === 'string' && typeof obj.audio_end_ms === 'number'
+        ? { kind: 'speechStopped', itemId: obj.item_id, audioEndMs: obj.audio_end_ms }
+        : null
     case 'conversation.item.input_audio_transcription.delta':
       return typeof obj.item_id === 'string' && typeof obj.delta === 'string'
         ? { kind: 'delta', itemId: obj.item_id, delta: obj.delta }
         : null
     case 'conversation.item.input_audio_transcription.completed':
+      {
+        const languages = Array.isArray(obj.languages) ? obj.languages : []
+        const firstLanguage = languages
+          .map((value) => {
+            if (typeof value === 'string') return value
+            if (value && typeof value === 'object' && 'code' in value) {
+              return typeof (value as { code?: unknown }).code === 'string'
+                ? (value as { code: string }).code
+                : undefined
+            }
+            return undefined
+          })
+          .find((value): value is string => value !== undefined)
       return typeof obj.item_id === 'string' && typeof obj.transcript === 'string'
         ? {
             kind: 'completed',
             itemId: obj.item_id,
             transcript: obj.transcript,
-            lang: typeof obj.language === 'string' ? obj.language : undefined
+            lang: typeof obj.language === 'string' ? obj.language : firstLanguage
           }
         : null
+      }
     case 'error': {
       const err = obj.error as { message?: string } | undefined
       return { kind: 'error', message: err?.message ?? 'openai-stt error' }
@@ -121,12 +147,15 @@ export function parseOpenAiSttEvent(text: string): OpenAiSttServerEvent | null {
 /**
  * S32-1: サーバイベント→SttEventの変換と発話ID採番(純ロジック、テスト対象)。
  * item_idごとに発話を分け、deltaは累積partial、completedはサーバのtranscriptを正とする。
- * 時刻はAPIが返さないため、送信済み音声時間(clockMs)でstart/endを刻む
- * (listen側は最初のイベントで壁時計へアンカーする=S19-3と同じ扱い)。
+ * start/endはserver VADの音声クロックを正とする。文字deltaの到着時刻を使うと
+ * 発話後半のみが話者推定へ渡るため、VADイベント欠落時だけclockMsへ縮退する。
  */
 export class OpenAiSttEventMapper {
   private seq = 0
-  private readonly items = new Map<string, { utteranceId: string; text: string; startMs: number }>()
+  private readonly items = new Map<
+    string,
+    { utteranceId: string; text: string; startMs: number; endMs?: number }
+  >()
 
   constructor(
     private readonly sessionLang: string,
@@ -135,11 +164,19 @@ export class OpenAiSttEventMapper {
 
   map(event: OpenAiSttServerEvent): SttEvent | null {
     if (event.kind === 'error') return null
-    const item = this.items.get(event.itemId) ?? {
-      utteranceId: `oai-${this.seq++}`,
-      text: '',
-      startMs: this.clockMs()
+    if (event.kind === 'speechStarted') {
+      const item = this.item(event.itemId)
+      item.startMs = event.audioStartMs
+      this.items.set(event.itemId, item)
+      return null
     }
+    if (event.kind === 'speechStopped') {
+      const item = this.item(event.itemId)
+      item.endMs = event.audioEndMs
+      this.items.set(event.itemId, item)
+      return null
+    }
+    const item = this.item(event.itemId)
     if (event.kind === 'delta') {
       item.text += event.delta
       this.items.set(event.itemId, item)
@@ -164,8 +201,18 @@ export class OpenAiSttEventMapper {
       // (S1-6/S1-8の言語ゲートの判定材料。判定値なしは「保持」側に倒れる)
       lang: this.sessionLang === 'auto' ? event.lang : this.sessionLang,
       startMs: item.startMs,
-      endMs: this.clockMs()
+      endMs: item.endMs ?? this.clockMs()
     }
+  }
+
+  private item(itemId: string): { utteranceId: string; text: string; startMs: number; endMs?: number } {
+    return (
+      this.items.get(itemId) ?? {
+        utteranceId: `oai-${this.seq++}`,
+        text: '',
+        startMs: this.clockMs()
+      }
+    )
   }
 }
 

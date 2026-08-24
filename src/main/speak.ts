@@ -71,6 +71,8 @@ export function phaseTimeoutMs(
  */
 export class SpeakController {
   private state: SpeakState = { phase: 'idle' }
+  private readonly idleWaiters = new Set<() => void>()
+  private liveLanguageDrainResolver: (() => void) | null = null
   private phaseWatchdog: ReturnType<typeof setTimeout> | null = null
   private virtualMicHealthCheck: ReturnType<typeof setTimeout> | null = null
   /**
@@ -129,6 +131,9 @@ export class SpeakController {
   /** S35 Phase2: 逐次発話の実区間(壁時計)。beginRecordingで開始、確定/中断で終了 */
   private utterStartedWallMs: number | null = null
   private utterEndedWallMs: number | null = null
+  private translationStartPending = false
+  /** Language V2: optional main-owned readiness gate for consecutive translation only. */
+  beforeConsecutiveStart: (() => Promise<boolean>) | null = null
 
   /** 逐次通訳レーン(録音→翻訳→発話。realtime/localの2経路) */
   private readonly consecutive: ConsecutiveInterpreter
@@ -296,6 +301,26 @@ export class SpeakController {
 
   /** void文脈からの録音開始。失敗をunhandledRejectionにせずユーザーへ通知する(R10) */
   private beginRecording(): void {
+    if (!this.beforeConsecutiveStart) {
+      this.startConsecutiveRecording()
+      return
+    }
+    if (this.translationStartPending) return
+    this.translationStartPending = true
+    void this.beginRecordingAfterReadiness()
+  }
+
+  private async beginRecordingAfterReadiness(): Promise<void> {
+    try {
+      if (!(await this.beforeConsecutiveStart!())) return
+      if (this.state.phase !== 'idle') return
+      this.startConsecutiveRecording()
+    } finally {
+      this.translationStartPending = false
+    }
+  }
+
+  private startConsecutiveRecording(): void {
     // S35 Phase2: 発話区間の起点(me行の実尺=録音チャンク参照の前提)
     this.utterStartedWallMs = Date.now()
     this.utterEndedWallMs = null
@@ -593,6 +618,12 @@ export class SpeakController {
     // 後続のcancel等が完了済み発話を「中断」として誤補正する
     this.settleDelivery('drained')
     if (this.state.phase === 'speaking') this.setState({ phase: 'idle' })
+    if (this.liveLanguageDrainResolver) {
+      const resolve = this.liveLanguageDrainResolver
+      this.liveLanguageDrainResolver = null
+      this.setState({ phase: 'idle' })
+      resolve()
+    }
   }
 
   /** S4-6: 再生決着→必要なら発言ログを実送出内容へ補正(同一IDの上書き) */
@@ -638,6 +669,38 @@ export class SpeakController {
   /** メソッド跨ぎのTS narrowingを避けて現在フェーズを読む */
   phaseNow(): SpeakState['phase'] {
     return this.state.phase
+  }
+
+  /** S11-7: 進行中の逐次発話は旧selectionのままidleまで完走させる。 */
+  waitUntilIdle(): Promise<void> {
+    if (this.state.phase === 'idle') return Promise.resolve()
+    return new Promise<void>((resolve) => this.idleWaiters.add(resolve))
+  }
+
+  /** S11-7 live swap: 旧sessionの新規入力/未送出responseだけを先に停める。 */
+  stopLiveInputForLanguageSwap(): void {
+    if (this.state.phase !== 'live') return
+    this.liveStartGeneration += 1
+    this.live.clearReconnect()
+    this.live.resetFailures()
+    this.rt = null
+    this.live.closeSession()
+    void this.aiAudio.closeLive()
+  }
+
+  cancelUnsentLiveForLanguageSwap(): void {
+    // closeSessionはproviderの未送出responseも破棄する。確定済みPCMはplayback側に残す。
+    this.live.closeSession()
+  }
+
+  /** 確定済みphraseの再生排水まで待ち、その後だけidleへ移る。 */
+  drainCommittedLiveForLanguageSwap(): Promise<void> {
+    if (this.state.phase !== 'live') return Promise.resolve()
+    if (this.liveLanguageDrainResolver) return this.waitUntilIdle()
+    return new Promise<void>((resolve) => {
+      this.liveLanguageDrainResolver = resolve
+      this.playback.endStream(false)
+    })
   }
 
   /** V5専用: ウォッチドッグ検証のため状態機を意図的に詰ませる */
@@ -829,6 +892,11 @@ export class SpeakController {
     if (s.phase === 'idle' && previousPhase !== 'idle') this.exitInterpreterRoute()
     sendToWindow(this.win(), IPC.M2R.SPEAK_STATE, s)
     this.onPhase?.(s.phase)
+    if (s.phase === 'idle' && this.idleWaiters.size > 0) {
+      const waiters = [...this.idleWaiters]
+      this.idleWaiters.clear()
+      for (const resolve of waiters) resolve()
+    }
   }
 
   /**

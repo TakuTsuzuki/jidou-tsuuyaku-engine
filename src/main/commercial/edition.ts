@@ -3,32 +3,156 @@ export const EDITION = 'commercial' as const
 export const BUNDLE_MARKER = 'jido-commercial-edition'
 
 import { ipcMain } from 'electron'
+import { app, safeStorage, shell } from 'electron'
+import { randomUUID } from 'node:crypto'
+import { join } from 'node:path'
 import { IPC } from '@shared/ipc'
 import { CommercialController } from './auth'
 import type { EditionRuntime } from '../editionBridge'
 import { CommercialRelayCoordinator } from './relay/coordinator'
+import { COMMERCIAL_CHECKOUT_ALLOWED_HOSTS, commercialRuntimeConfig } from './config'
+import {
+  CommercialPurchaseCoordinator,
+  type PurchasePublicState
+} from './billing/purchaseCoordinator'
+import { SafeStoragePurchaseStore } from './billing/purchaseStore'
+import { wakeRelayAfterCredited } from './billing/creditRelayBridge'
+import { commercialQuotaMoneySnapshot } from './billing/creditRelayBridge'
+import type { RelayCloudAttemptEpoch } from '@shared/languageProfile'
+import type { MoneySnapshot } from '../../renderer/src/billing/types'
+import { resolveCommercialQuotaState } from './billing/quotaState'
+
+export interface CommercialEditionDependencies {
+  currentLanguageCloudAttempt(): RelayCloudAttemptEpoch | null
+}
 
 /** T98: the only edition-neutral bootstrap bridge into Commercial main code. */
-export function createCommercialEdition(): EditionRuntime {
+export function createCommercialEdition(dependencies: CommercialEditionDependencies = {
+  currentLanguageCloudAttempt: () => null
+}): EditionRuntime {
   const controller = new CommercialController()
   const relay = new CommercialRelayCoordinator(controller)
+  let billingEventSink: (event:
+    | { type: 'purchase_status'; purchase: unknown }
+    | { type: 'money_snapshot'; money: MoneySnapshot }
+  ) => void = () => undefined
+  const purchase = new CommercialPurchaseCoordinator({
+    api: {
+      getCatalog: (signal) => controller.purchaseCatalog(signal),
+      createPackCheckout: (request, signal) => controller.createPackPurchase(request, signal),
+      getPurchaseStatus: (purchaseAttemptId, signal) => controller.purchaseStatus(purchaseAttemptId, signal)
+    },
+    store: new SafeStoragePurchaseStore(join(app.getPath('userData'), 'commercial-purchases.bin'), safeStorage),
+    accountBinding: () => controller.purchaseAccountBinding(),
+    apiOrigin: commercialRuntimeConfig()?.apiUrl ?? 'https://unconfigured.invalid',
+    checkoutHosts: COMMERCIAL_CHECKOUT_ALLOWED_HOSTS,
+    openExternal: (url) => shell.openExternal(url),
+    now: () => Date.now(),
+    random: () => Math.random(),
+    idempotencyKey: () => randomUUID(),
+    localSupportReference: () => `loc_${randomUUID()}`,
+    onState: (state: PurchasePublicState) => billingEventSink({ type: 'purchase_status', purchase: state }),
+    onCredited: async () => {
+      await wakeRelayAfterCredited({
+        refreshQuota: async () => {
+          const snapshot = commercialQuotaMoneySnapshot(await controller.quota())
+          if (!snapshot) throw new Error('invalid_quota_snapshot')
+          return snapshot
+        },
+        publishMoneySnapshot: (money) => billingEventSink({ type: 'money_snapshot', money }),
+        currentCloudAttempt: () => dependencies.currentLanguageCloudAttempt(),
+        wakeQuotaRecovery: (attempt) => relay.wakeQuotaRecovery(attempt)
+      })
+    }
+  })
+  const ensurePurchaseAccount = async (): Promise<boolean> => {
+    if (controller.purchaseAccountBinding()) return true
+    const refreshed = await controller.refreshAccount()
+    return refreshed.ok && controller.purchaseAccountBinding() !== null
+  }
+  const refreshAndPublishQuota = async (): Promise<void> => {
+    const snapshot = commercialQuotaMoneySnapshot(await controller.quota())
+    if (!snapshot) throw new Error('invalid_quota_snapshot')
+    billingEventSink({ type: 'money_snapshot', money: snapshot })
+  }
   return {
     relay,
+    setBillingEventSink(sink): void {
+      billingEventSink = sink
+    },
     install(): void {
       controller.install()
       ipcMain.handle(IPC.R2M.COMMERCIAL_AUTH_GET, () => ({ ok: true as const, value: controller.authState() }))
       ipcMain.handle(IPC.R2M.COMMERCIAL_LOGIN, () => controller.beginLogin())
       ipcMain.handle(IPC.R2M.COMMERCIAL_LOGOUT, () => controller.logout())
-      ipcMain.handle(IPC.R2M.COMMERCIAL_ACCOUNT_REFRESH, () => controller.refreshAccount())
+      ipcMain.handle(IPC.R2M.COMMERCIAL_ACCOUNT_REFRESH, async () => {
+        const refreshed = await controller.refreshAccount()
+        if (refreshed.ok) {
+          await refreshAndPublishQuota().catch(() => undefined)
+          await purchase.resume().catch(() => null)
+        }
+        return refreshed
+      })
       ipcMain.handle(IPC.R2M.COMMERCIAL_QUOTA_GET, () => controller.quota())
       ipcMain.handle(IPC.R2M.COMMERCIAL_CATALOG_GET, () => controller.catalog())
       ipcMain.handle(IPC.R2M.COMMERCIAL_CONSENTS_GET, () => controller.consents())
       ipcMain.handle(IPC.R2M.COMMERCIAL_CONSENTS_ACCEPT, (_event, requirements) =>
         controller.acceptConsents(Array.isArray(requirements) ? requirements : [])
       )
-      ipcMain.handle(IPC.R2M.COMMERCIAL_PACK_PURCHASE, () => controller.createPackCheckout())
+      ipcMain.handle(IPC.R2M.COMMERCIAL_BILLING_CATALOG, async () => {
+        try {
+          if (!(await ensurePurchaseAccount())) {
+            return { ok: false as const, code: 'stale_token' as const }
+          }
+          return { ok: true as const, value: await purchase.loadCatalog() }
+        } catch {
+          return { ok: false as const, code: 'server_unavailable' as const }
+        }
+      })
+      ipcMain.handle(IPC.R2M.COMMERCIAL_BILLING_CONFIRM, (_event, catalogSnapshotId: unknown) =>
+        typeof catalogSnapshotId === 'string'
+          ? purchase.confirm(catalogSnapshotId)
+          : Promise.resolve({ kind: 'temporarily_unavailable' as const, retryable: true as const })
+      )
+      ipcMain.handle(IPC.R2M.COMMERCIAL_BILLING_STATUS, async () => {
+        if (!(await ensurePurchaseAccount())) {
+          return { ok: false as const, code: 'stale_token' as const }
+        }
+        return { ok: true as const, value: await purchase.resume() }
+      })
+      ipcMain.handle(IPC.R2M.COMMERCIAL_BILLING_RECHECK, () => purchase.recheck())
+      ipcMain.handle(IPC.R2M.COMMERCIAL_BILLING_REOPEN, () => purchase.reopenCheckout())
+      ipcMain.handle(IPC.R2M.COMMERCIAL_BILLING_LEGAL_OPEN, (_event, value: unknown) => {
+        if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+        const request = value as { kind?: unknown; version?: unknown }
+        if (typeof request.kind !== 'string' || typeof request.version !== 'string') return false
+        if (!['commercial_transactions', 'terms', 'privacy', 'refund_policy'].includes(request.kind)) return false
+        return purchase.openLegalDocument(
+          request.kind as 'commercial_transactions' | 'terms' | 'privacy' | 'refund_policy',
+          request.version
+        )
+      })
+    },
+    async recoverPurchase(): Promise<void> {
+      if (!(await ensurePurchaseAccount())) return
+      await refreshAndPublishQuota().catch(() => undefined)
+      await purchase.resume().then(() => undefined).catch(() => undefined)
+    },
+    async resolveQuotaState(feature, recovery) {
+      return resolveCommercialQuotaState(await controller.quota(), feature, recovery)
     },
     handleDeepLink(url: string): Promise<void> {
+      try {
+        const parsed = new URL(url)
+        if (parsed.protocol === 'jidotsuyaku:' && parsed.host === 'purchase' && parsed.pathname === '/return') {
+          return ensurePurchaseAccount().then((ready) => {
+            if (!ready) return undefined
+            return purchase.observeReturn().then(() => undefined)
+          })
+        }
+      } catch {
+        return Promise.resolve()
+      }
       return controller.handleDeepLink(url).then(() => undefined)
     }
   }

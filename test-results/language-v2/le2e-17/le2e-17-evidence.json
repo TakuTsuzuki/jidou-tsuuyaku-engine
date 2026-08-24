@@ -1,0 +1,128 @@
+{
+  "id": "LE2E-17",
+  "status": "pass",
+  "commit": "4edf64fb48b669931be171aeb91038152891404b",
+  "oldCommit": "35a0a3c7338ef907152ede3bea648750a869c408",
+  "capturedAt": "2026-08-23T08:34:30.637Z",
+  "environment": {
+    "edition": "personal",
+    "packaged": false,
+    "userData": "/var/folders/8l/31f8kc397n56z4g0sjl9y9k40000gn/T/jido-le2e17-user-qcjO0l",
+    "provider": "not_applicable",
+    "fixtureEnvCount": 0,
+    "networkCalls": [],
+    "externalWrites": 0
+  },
+  "assertions": {
+    "v1RoundTripNoRemigration": true,
+    "noticeOnce": true
+  },
+  "detail": {
+    "migrated": {
+      "hydration": "ready",
+      "preferences": {
+        "schemaVersion": 2,
+        "revision": 1,
+        "selfLanguage": "ja",
+        "otherLanguage": "en",
+        "selfLanguageSource": "user",
+        "v1MtimeAtMigration": 1787474066720.5588
+      },
+      "selectableLanguages": [
+        "en",
+        "ja",
+        "zh-Hans",
+        "ko",
+        "es",
+        "fr",
+        "de",
+        "pt-BR",
+        "hi",
+        "id",
+        "vi",
+        "ar"
+      ],
+      "pending": false,
+      "issue": "none"
+    },
+    "afterRollback": {
+      "hydration": "ready",
+      "preferences": {
+        "schemaVersion": 2,
+        "revision": 2,
+        "selfLanguage": "ja",
+        "otherLanguage": "en",
+        "selfLanguageSource": "user",
+        "v1MtimeAtMigration": 1787474068536.5388
+      },
+      "selectableLanguages": [
+        "en",
+        "ja",
+        "zh-Hans",
+        "ko",
+        "es",
+        "fr",
+        "de",
+        "pt-BR",
+        "hi",
+        "id",
+        "vi",
+        "ar"
+      ],
+      "pending": false,
+      "issue": "v1_modified_after_rollback"
+    },
+    "restarted": {
+      "hydration": "ready",
+      "preferences": {
+        "schemaVersion": 2,
+        "revision": 2,
+        "selfLanguage": "ja",
+        "otherLanguage": "en",
+        "selfLanguageSource": "user",
+        "v1MtimeAtMigration": 1787474068536.5388
+      },
+      "selectableLanguages": [
+        "en",
+        "ja",
+        "zh-Hans",
+        "ko",
+        "es",
+        "fr",
+        "de",
+        "pt-BR",
+        "hi",
+        "id",
+        "vi",
+        "ar"
+      ],
+      "pending": false,
+      "issue": "none"
+    },
+    "rollbackNoticeCount": 1,
+    "restartNoticeCount": 0,
+    "v1": {
+      "openaiApiKey": "",
+      "pttKey": "fn",
+      "meetingLang": "ja",
+      "myLang": "ko",
+      "minutesFolder": "",
+      "inkdownIntegration": false,
+      "meetingBrief": {
+        "agenda": "",
+        "participants": "",
+        "myRole": "",
+        "glossary": []
+      }
+    }
+  },
+  "hashes": {
+    "v1SettingsSha256": "4f6c3d19225ad1c0c3e867550a2995c9326fbd878c0be52793581a36b00b457d",
+    "v2PreferencesSha256": "8b4d5d1fdd775abc99b0736a8e941c43478e88be761e556690a5133120eb9dfa"
+  },
+  "artifacts": [
+    "/Users/taku/自動通訳くん/engine/test-results/language-v2/le2e-17/le2e-17-evidence.json",
+    "/Users/taku/自動通訳くん/engine/test-results/language-v2/le2e-17/04-v2-returned-notice.png",
+    "/Users/taku/自動通訳くん/engine/test-results/language-v2/le2e-17/05-v2-restarted.png"
+  ]
+}

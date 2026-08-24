@@ -1,4 +1,4 @@
-# 引き継ぎ書(2026-08-16)
+# 引き継ぎ書(2026-08-23現在地)
 
 前任(Claude=PM/実装)から後任への引き継ぎ。**最初に読む1枚**。
 規則そのものは [AGENTS.md](../CLAUDE.md) → [PRINCIPLES.md](PRINCIPLES.md) にあるので、
@@ -8,12 +8,137 @@
 
 | | |
 |---|---|
-| ブランチ | `master`(リモート無し。ローカルのみ) |
-| テスト | unit = **735件緑** / typecheck = 緑(2026-08-18、Node 24) / `npm run check:docs` = 緑 / E2E: seq(V3×3ペア)+本線(V1/V2/V5/V8/V11)全緑(2026-08-16、S35 Phase2込み) |
-| 直近の完了 | **S35 Phase2〜4完了=会議データ永続化v2の完成**(§0.6)。Phase2=3ch録音配線+me行endMs実尺 / Phase3=履歴両形式読み+破損ヘルス+meeting.jsonフォールバック / Phase4=保持ポリシー(S35-9) |
-| **次の主題** | S35残: S35-7(SQLite派生索引=FTS5検索を作るときに)は未実装のまま保留(設計済み)。実会議での目視確認(§4のS32残り・meレーンVADと合流) |
-| 決済トラック | **CORE-6新設→server設計がv4.0で全面反映→R11卒業(クラスA=0)**。engine側に降りる要求6件と即時着手可の実測は**§0.7** |
-| ユーザー待ち | EC実測の実施のみ |
+| ブランチ | `feature/language-v2` |
+| テスト | Node `v20.19.3`。Phase 8 evidence確定時のfullはsandbox内でserverPoolのlocalhost 3件を除く1316/1316、同3件は通常macOS権限で3/3 green（合計1319）。その後のP10-9は対象3 files/32 tests、typecheck、docs green。Claudeの並行変更開始後はfullを再実行していない。exact-20 ledgerは16/20 PASS。証跡=[Language V2 runlog](../../docs/codex/RUNLOG-LANGUAGE-V2.md)（root docs=`7c99e00`、engine evidence=`7b9201b`、real cloud=`501d8fc`） |
+| 直近の完了 | Core-12=`779ef24`、Phase 8 cleanup=`d8dbe4f`、NinjaMic journal=`f182f71`、LF-15/16=`44969fa`+`0824857`、LF-18=`e635875`、LE2E-05/16=`4edf64f`、LE2E-17=`e7a2a38`、evidence ledger=`7b9201b`、LE2E-07 real cloud=`501d8fc`、P10-9 disk warning=`d145ce8` |
+| **次の主題** | Claudeの未コミット差分を保全したまま、Phase 8のLE2E-06/07b/08/09、TCC、real-cloud network chaos、Kimi external reviewを閉じる。これらがgreenになる前にPhase 9 composition-root移動を始めない。Phase 10はP10-9以外未完了 |
+| 決済トラック | T97 edition分離、T98認証/同意/残量/pack UI、T99 relay/fail-openは実装済み。server v1 staging sliceも検証済み。v1は`G=0`で枯渇時即停止 |
+| ユーザー待ち | β文面専門家確認、署名証明書、招待者計画。原価・遅延の有効な再測定 |
+
+### Language Settings V2の境界
+
+- Startはmic permission、tap ready、AudioJournal writeだけを必須gateとする。言語hydrate、翻訳、NinjaMic、
+  billing、Apple言語データの状態で録音/STTを止めない。
+- Core/SELECTABLEはowner裁定により12、翻訳可否はpair capability。3層を同じ「対応言語」と呼ばない。
+- Apple端末状態は`installed/supported/unsupported/unknown`。Settings表示時とlocal逐次開始直前にforce probe。
+  `supported`は明示prepareだけでdownloadし、unknown/unsupportedは翻訳featureだけを止める。
+- 実Start smoke後のApple Intelligence議事録生成は当該端末で`llm-apple exited`。録音/STT/永続化とは
+  別レーンで、Language V2成功証拠にも失敗判定にも混ぜない。再現時はminutesレーンとして調査する。
+- Phase 8 exact-20は`01/02/03/04/05/07/10/11/12/13/14/15/16/17/18/19`がPASS。
+  `06/07b/08`は`blocked_external`、`09`はexact telemetry不足でfail。正本は
+  `test-results/language-v2/phase8-evidence.json`で、`blocked_external`をcompleteに数えない。
+
+## 0.9 品質修正トラック S42〜S44(2026-08-23、Claude実装。コミット済み)
+
+ユーザー報告「訳が出ない・生成中のまま・セッション割り込み・クラウドに切り替わらない」への
+根因調査と修正。**S42〜S44の全コミットはこの日のうちにfeature/language-v2へ入り、
+unit 1353/typecheck/docs green、E2E本線(V1/V2/V5/V8/V11、zh含む)全緑**。
+
+- **S42(Phase 0)**: ①訳文消失=`markTranslationState`のTRANSCRIPT全量再送がown-property
+  `translations:undefined`で到着済み訳を消す(AP-33)→TRANSLATION state-only化 ②settings.json
+  アトミック書込+破損時corrupt退避(キー恒久消去の遮断) ③設定保存の同値no-op解消+cloud保存で
+  活性再probe(純関数`processingModeSave`) ④使い捨てuserData起動のタイトル明示(AP-34。放置
+  検証インスタンス誤認の実地事故)
+- **S43(Phase 1)**: ①結合上限15s/300字(gap=0連鎖の永久成長を遮断) ②pendingモードを録音開始
+  境界でも適用 ③セッション境界の単一リセット表`resetConversationState`(start=resetThreadの
+  部分集合だった) ④meレーンの壁時計アンカー(3クロック混在の解消) ⑤rendererは録音開始遷移で
+  発言ログをクリア ⑥Apple MTキュー1-in-flight+タイムアウト処理開始起算
+- **S44**: 速報(暫定)訳レーン=partialを初回即訳+文キャッシュ+latest-winsで訳し、確定前に
+  暫定スタイル表示(S3-6 v2)。清書(既存レーン)が確定時に置換
+- **検証環境**: `data/bench/crosstalk/`(gitignore、内部専用・非配布)にYouTube由来20動画→
+  120クリップ→交互発話5系列のデータセットと自動ランナー(`run-crosstalk.ts`。実時間ペーシング
+  注入+DOM/stateタイムライン+スクショ+レイテンシ・被覆・健全性メトリクス)。
+  **実測(seq00/01)**: 訳初出=発話開始からp50 1.8〜2.2s / p95 2.8〜3.4s、原文字幕p50 0.5s、
+  ターン被覆100%、未訳0、生成中滞留<1s、16s超セグメント0。
+  注意: 注入E2Eは`JIDO_E2E_MIC=off`+debug listen-start必須(実マイク/タップ混入=クロック
+  二重計上。S9-7 v3)
+- **S45(ストレス実測からの修正)**: ①字幕翻訳レーンのch別分離(listen/listen-me、CORE-1)
+  ②STT言語ラベルの本文スクリプト補正(かな→ja/ハングル→koのみ。実測: 日本語相槌のko誤ラベル破棄)。
+  結合継続への速報訳(S45-3)は導入→**同日撤回**(清書レーン飢餓。理由はANTIPATTERNS「撤廃した試行」)
+- **S46(ユーザー指示)**: **同一言語ペア=議事録モードとして正当化**。same_language拒否を
+  parse/set_pair/changeSelfLanguage/UI選択肢から全撤去。翻訳なしで録音・書き起こし・議事録が動く
+  (otherLanguage=nullと同扱い)。実機UI検証済み(ja/ja選択→ja書き起こし・翻訳行なし)
+- **ストレス/クラウド/実音響の実測**: ストレス(話速0.75-1.5x・遮り・重なり・短長混在)で未訳0・
+  被覆19-20/20。クラウド(OpenAI Realtime)は細粒度確定+訳0.5-1s。実音響(スピーカー実再生×
+  実タップ×本番同等env)PASS。既知限界=密集同時発話での速報テール(p95 6-14s、run分散大)と
+  実マイクへのスピーカー音漏れ(EC課題=既存のユーザー待ちA/B)
+- **残タスク**: ⑦クラウド非活性理由のUI常時表示(AppStatus.cloudState化+dead layer接続)/
+  failed訳の可視化+再試行導線 / 密集時の速報テール(再挑戦条件=清書優先度or速報専用レーン)
+
+## 緊急引き継ぎ（2026-08-23、Claude並行改修開始時点）
+
+ユーザー指示によりCodex側の実装をここで停止し、Claudeへ引き継ぐ。以下は**完了宣言ではなく、
+安全に再開するための作業境界**である。dirty treeへstash/reset/checkoutを行わないこと。
+
+### A. Claude所有として保全する未コミット差分
+
+引き継ぎ作成時に次の非artifact差分が存在した。Codexは内容を変更・stage・commitしていない。
+Claudeが並行作業中のため、この一覧以後の追加は必ず`git status --short`でも再確認する。
+
+- `docs/SPECS.md`（引き継ぎ検証中に追加変更）
+- `scripts/e2e/start-button-real.ts`
+- `src/main/index.ts`
+- `src/main/listen.ts`（`d145ce8`後の追加差分を含む）
+- `src/main/settings.ts`
+- `src/shared/ephemeralProfile.ts`（untracked）
+- `src/shared/processingModeSave.ts`（引き継ぎ検証中に追加、untracked）
+- `tests/settingsStore.test.ts`
+- `tests/ephemeralProfile.test.ts`（untracked）
+- `tests/processingModeSave.test.ts`（引き継ぎ検証中に追加、untracked）
+- `tests/translationStateResend.test.ts`（untracked）
+
+`test-results/`には大量の既存modified/untracked証跡がある。自動削除・一括stageは禁止。rootには
+business/docs系の別owner差分、serverには`src/generated/languageCapabilities.ts`の差分があるため、
+いずれもこのcampaignへ混ぜない。
+
+### B. 今回までに閉じた境界
+
+1. **LE2E-07 real Personal cloud**（`501d8fc`）: signed packaged Personal、fixture 0、保存済み
+   credentialの値を読まず、cloud保存ACK→Start enabled→OpenAI Realtime finalの可視・永続化までPASS。
+   remote WAV 257,644 bytes、mic WAV 251,244 bytes、purchase write 0。秘密を含むheader/query/log 0。
+2. **P10-9 AudioJournal空き容量警告**（`d145ce8`）: 500MB未満は警告だけを表示し、Start gateに
+   しない。対象3 files/32 tests、typecheck、docs checker green。
+3. **Phase 8 ledger**: 16/20 PASS。未完了は06/07b/08/09のみ。fixtureを実provider合格として
+   数えない。
+4. staging serverはhealth green。既存βユーザーでme/consent/document hash/catalog/quotaを検証し、
+   残高は194,089 sen。Stripe test Checkout objectは作成したが支払・production/実金writeは0。
+5. 一時的なstaging user作成スクリプト`/private/tmp/provision-jido-staging-users.cjs`は引き継ぎ時に削除。
+   service-role/JWTの取得や新規アカウント作成は安全審査で実行されていない。
+
+### C. 未完了ゲートと、止めるべき理由
+
+| 対象 | 現在地 | 次の安全な一手 |
+|---|---|---|
+| LE2E-06 | 現MacではNinjaMicが実在・healthyのため「unavailable」をfixture 0で再現不能 | NinjaMic未導入の別物理Macで、Start/STT成功・逐次だけerror・default device不変を取得。tampered helperをPASS扱いしない |
+| LE2E-07b | Commercial real relayのlogin/contract/tokenが未準備 | test/staging accountを正規フローで用意し、再起動なしのcredential/contract再評価をP10-6と一緒に検証 |
+| LE2E-08 | quota 0の実Commercialアカウントがない | staging上で専用zero-balance accountを正規admin経路から用意。fixtureや既存顧客残高変更で代用しない |
+| LE2E-09 | phrase-boundary、PCM gap 0、old callback 0をproduction telemetryで一意観測できない | 先に最小telemetry契約をowner裁定し、race E2Eを追加。debug経路で実経路を変えない |
+| TCC/chaos/Kimi | TCC revoke/regrant、実network断復帰、Kimi G gateが未取得 | macOSの不可避操作だけownerへ依頼。Kimi keyは`KIMI_API_KEY` envだけから読み、文書・ログへ保存しない |
+| Phase 9 | **未着手**。Phase 8全greenが前提 | `UiIpcRegistry`→`BillingRuntime`→`AudioRuntime`の順でmove-only。各commitでfull green、`--color-moved`確認、`index.ts` 200行以下 |
+| P10-4 | planは12言語server wire拡張を要求するが、製品設計は「server migrationなし」と記載。実DB CHECKとHTTP providerはja/en/zh(+auto)のみ | ownerに「新規additive DB migration+OpenAPI/AsyncAPI/version windowを許可」か「Commercial cloudは3言語に制限」の裁定を求める。契約だけ先行変更しない |
+| P10-5 | 有界catch-upの時間幅・dedupe/order・gap置換契約が未裁定 | 数値と順序をownerが決めるまで実装しない。live lane影響0を必須受入にする |
+| P10-6 | relay configを起動時captureする旧構造が残る | idle境界でAPI key/contractを再評価しLE2E-07bへ統合。Claudeの`index.ts`差分と競合するため先に内容をレビュー |
+| P10-7 | driver/routing/loopbackの3層state union、copy、remediation対応が未裁定 | 3構成の実測を先に固定し、closed unionをowner裁定後にTDD。healthy driverをno-signal表示しない |
+| P10-8 | major+2 release前は実施禁止 | 今は触らない |
+
+### D. 最短の再開順
+
+1. 上記Claude差分をファイル単位でレビューし、既存commitとの差分所有権を確定する。
+2. Node `v20.19.3`でtarget→typecheck→docs→fullを実行し、Claude開始時baselineを採る。
+3. LE2E-09 telemetryのowner裁定を先に取り、同時に別Mac/正規staging accountで06/07b/08を並列取得する。
+4. Phase 8の20/20、TCC、chaos、race、Kimi verdictをrunlogへ記録してからPhase 9をmove-onlyで実施する。
+5. Phase 10はP10-6を07bと束ね、P10-4/5/7は上記裁定後に独立packetで進める。P10-8は待機。
+6. 各packetはRED→GREEN→REVIEW、1 packet=1 commit。最後にPersonalの検証済みbuildをfixture env 0で
+   起動したままownerへ渡す。
+
+### E. 引き継ぎ時の注意
+
+- ユーザーが会話へ貼ったAPI key/tokenをコピー・再掲・文書化しない。保存済みcredentialは値を
+  読まずproduct pathから利用する。
+- Parallels Desktop 20.4.2は初期化済みだがVMは0台。Standard licenseではCLI作成不可。
+  GUIで別macOS環境を作るか、NinjaMic未導入の別物理Macを使う。
+- Claude並行変更開始後のfull test/build/Personal起動は未実施。以前のgreenや起動状態を最新差分の
+  合格証拠として流用しない。
 
 ## 0.7 決済トラック: CORE-6(性能最優先)の確立とserver設計への反映(2026-08-17〜18)
 
@@ -31,34 +156,34 @@ engine の [PRINCIPLES.md CORE-6](PRINCIPLES.md#core-6) に入った**。今後�
    そのまま転送停止に転写される」構造。**runway方式**(先行予約でホットパスのDB往復ゼロ。
    予約→転送の順序は維持=未回収は増えない)を対案として起草
    → [queue-perf-first-from-engine.md](../../server/docs/billing/research/reviews/queue-perf-first-from-engine.md)
-3. **決済PMが全面採用 → server設計 v4.0**: 要求 **Y0**(顧客体験・性能最優先)新設 /
+3. **決済PMが全面採用 → server設計 v4.0（履歴）**: 要求 **Y0**(顧客体験・性能最優先)新設 /
    **RB-9** を数値基準化(first-audio p95 ≤ +100ms)/ **RB-10**(課金レーンは通訳レーンを
    ブロックしない=CORE-1の課金版)新設 / §11メータ核を **runway+grace** へ書き換え /
    **K・N・M2・tick秒は撤廃**
-4. **R11(3系統独立レビュー)で卒業**: 判定基準を **RB-2違反 ∪ RB-10違反** とし、
-   Fable / codex CLI / 外部codex+Kimi の**全系統でクラスA=0**。ただし3系統とも
-   「**卒業 ≠ 着手可**」で一致し、現在は **v4.1便**(退役仕様の残骸掃引+着手条件クローズ)進行中
+4. **その後DEC-14でv1を縮小**: v1はpack+`G=0`+残高枯渇時即停止。grace/未収はv2+。
+   T92〜T101bでserver v1、T97〜T99でengine clientを実装し、server staging sliceまで検証した。
+5. **R11(3系統独立レビュー)で設計レビューを卒業（履歴）**。その後の実装・staging状態は
+   serverの現役HANDOVERとroot traceabilityを正とする。
 
 **engine側に降りる要求(server v4.0 より。実装時期は決済P1に同期)**:
 
 | # | 内容 |
 |---|---|
 | 1 | **残量表示の全面変更**: 「あと約◯分」→「**残高 ¥X(現在の時価で約N時間)**+使用実績」。**「時価」の語を使う**(レート改定時に円残高は変わらず時間表示だけ減る現象の説明。景表法・特商法対策) |
-| 2 | **grace の体験**: 残高ゼロ後も `min(10分, セッション90分)` はクラウド継続→その後ローカル縮退。**未収がある間はクラウド開始不可**(チャージ導線)。開始条件に `残高 ≥ S_min` |
+| 2 | **v1枯渇体験**: `quota_exhausted`でcloudを即停止しlocal縮退。`min(10分, セッション90分)`のgrace/未収はv2+ |
 | 3 | **T-01a(リレー往復遅延の実測)は即時着手可**。RB-9の数値基準と runway 幅 W の入力。製品gateは[root Release Plan](../../docs/operations/RELEASE-PLAN.md) |
 | 4 | **P0シャドーメータリングに4象限測定を追加**(D53): **text / audio × cached / uncached**。音声成分だけ測るとD53が塞ごうとした穴の縮小再生産になる |
 | 5 | **セキュリティ要求**: `checkout_url`/`portal_url` の**Stripe正規ドメイン厳密allowlist検証**(不一致=開かずエラー)/ `vendor/` 配下バイナリの**digest台帳**/ 更新フィード署名鍵の独立管理 / client sink canary |
-| 6 | ログイン=**ブラウザPKCE + Keychain(mainプロセス限定)**。APIキーはユーザーに配布しない(サーバのみが保持しリレー経由。FI-1/CE-5) |
+| 6 | ログイン=**ブラウザPKCE + Electron safeStorage(mainプロセス限定)**。APIキーはユーザーに配布しない(サーバのみが保持しリレー経由。FI-1/CE-5) |
 
-**engineが今すぐ着手してよいのは 3 と 4 だけ**(どちらもP0=設計凍結と独立)。1・2・5・6 は決済P1に同期する。
+T97〜T99でv1のedition、認証/同意/残量/pack、relay/fail-openは実装済み。項目3・4は価格と
+release判定のための有効な再測定が残る。項目2のgraceはv2+で、v1実装へ混ぜない。
 
-> ⚠ **v4.1完了までserver 01/02の数値・受け入れ条件を確定扱いしないこと**。v4.0で挙動を反転した際に
-> **01の検証テスト列と02の受け入れ条件が旧版のまま残っている**(15クラス。R11で3系統が最重要指摘=
-> 「テストを通すとRB-10違反を実装する」逆転)。engine側が参照してよい数値は
-> [root Business Numbers](../../docs/business/BUSINESS-NUMBERS.md) 経由の確定分のみ。
-> **R9以前の裁定は所見のみ有効で、分類(A/B/C)は信用不可**(RB-2筆頭の旧前提で組まれているため)。
+> 現在はserver 01 v4.5、OpenAPI/AsyncAPI v0.2、rootのDEC-14を使う。server 00/01/02に残る
+> grace/未収はv2+保存設計で、v1挙動には使わない。状態と価格はserver現役HANDOVER、root traceability、
+> [Business Numbers](../../docs/business/BUSINESS-NUMBERS.md) を参照する。
 
-**server側の入口**: [HANDOVER-2026-08-18-v41.md](../../server/docs/billing/HANDOVER-2026-08-18-v41.md)(決済PMの引き継ぎ書。
+**server側の入口**: [HANDOVER-2026-08-20-T101.md](../../server/docs/billing/HANDOVER-2026-08-20-T101.md)(実装・staging後の引き継ぎ書。
 ユーザー確定事項14件・作業規約・残作業はすべてここから辿れる)。engine側の決済責務の索引は
 [BILLING.md](BILLING.md) / 商用化の全期限物は
 [root Release Plan](../../docs/operations/RELEASE-PLAN.md)。

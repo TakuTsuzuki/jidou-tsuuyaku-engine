@@ -137,16 +137,24 @@ export async function interpreterOn(): Promise<InterpreterOnResult> {
 export async function interpreterOff(): Promise<void> {
   const state = readState()
   if (!state) return
-  try {
-    const st = await audioStatus()
-    const plan = planInterpreterOff(state, st)
-    if (plan.setInput) await run(HELPER, ['set-default-input', plan.setInput])
-  } finally {
-    try {
-      unlinkSync(stateFile())
-    } catch {
-      // なければ何もしない
+  const st = await audioStatus()
+  const plan = planInterpreterOff(state, st)
+  if (plan.setInput) {
+    await run(HELPER, ['set-default-input', plan.setInput])
+    const verified = await audioStatus()
+    if (verified.defaultInput !== plan.setInput) {
+      throw new Error('既定入力の実マイクへの復元を確認できません')
     }
+  } else {
+    const vmic = findVirtualMic(st)
+    if (vmic?.uid === st.defaultInput) {
+      throw new Error('復元可能な実マイクが見つかりません')
+    }
+  }
+  try {
+    unlinkSync(stateFile())
+  } catch {
+    // なければ何もしない
   }
 }
 

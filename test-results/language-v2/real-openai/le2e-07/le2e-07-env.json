@@ -1,0 +1,20 @@
+{
+  "capturedAt": "2026-08-23T08:56:46.174Z",
+  "edition": "personal",
+  "packaged": true,
+  "signed": true,
+  "userData": "/Users/taku/Library/Application Support/自動通訳くん",
+  "provider": "real-openai-realtime",
+  "fixtureEnvCount": 0,
+  "fixtureVariables": [],
+  "syntheticAudioOnly": true,
+  "customerAudioRead": 0,
+  "credentialValueReads": 0,
+  "authorizationLogs": 0,
+  "purchaseWrites": 0,
+  "networkEvidence": {
+    "kind": "openai-realtime-engine-plus-final-event",
+    "openAiRealtimeEvents": 1,
+    "packagedStdoutDiagnosticEvents": 0
+  }
+}

@@ -45,9 +45,18 @@ export class CloudHealthMonitor {
     this.timer = null
   }
 
-  /** APIキー変更等、状態機械の外の条件が変わったときの再評価(必要なら通知) */
+  /**
+   * APIキー変更時の再評価。
+   * 直前のoffline判定を新しいcredentialへ持ち越さない。まず未判定へ戻して
+   * キーが存在する場合はクラウド前提で即時通知し、続いて到達性を再probeする。
+   */
   refresh(): void {
+    this.state = initialCloudHealthState()
     this.emitIfChanged()
+    if (!this.started) return
+    if (this.timer) clearTimeout(this.timer)
+    this.timer = null
+    void this.probeNow()
   }
 
   /**

@@ -1,0 +1,19 @@
+{
+  "id": "LE2E-05",
+  "status": "pass",
+  "assertions": {
+    "readErrorVisible": true,
+    "rawPreserved": true,
+    "autoHintStartSucceeded": true
+  },
+  "rawSha256Before": "eee30e67e9f5176a3c629a3d2b942a7c81ad46a2b36308db80ea6802976dce2e",
+  "rawSha256After": "eee30e67e9f5176a3c629a3d2b942a7c81ad46a2b36308db80ea6802976dce2e",
+  "recording": {
+    "remote": 128044,
+    "mic": 123244,
+    "segments": "/var/folders/8l/31f8kc397n56z4g0sjl9y9k40000gn/T/jido-le2e-05-YJfXJx/sessions/meeting-20260823-172515/segments.jsonl"
+  },
+  "fixtureEnvCount": 0,
+  "provider": "real-local-whisper",
+  "externalProviderWrites": 0
+}

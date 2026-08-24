@@ -1,0 +1,30 @@
+{
+  "ok": true,
+  "packaged": true,
+  "edition": "personal",
+  "freshUserData": true,
+  "modelAbsentAtLaunch": true,
+  "autoDownloadStartedWithoutUserAction": true,
+  "bytesAtStart": 609098,
+  "startSucceededDuringDownload": true,
+  "sttReadyDuringDownload": false,
+  "recordingAndJournalDuringDownload": true,
+  "modelBytes": 1624555275,
+  "modelSha256": "1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69",
+  "downloadMs": 89020,
+  "autoJoinedStt": true,
+  "provider": "local whisper.cpp (large-v3-turbo, Metal)",
+  "transcript": "相手\nこの動画は、この動画のお気に召し上がり、 動画の動画をお楽しみにしています。\n相手\nモデルのデザインは終わりです。",
+  "remoteWavBytes": 9644,
+  "audioJournalBytes": 5041,
+  "fixtureEnvNames": [],
+  "forbiddenSecretEnvNames": [],
+  "processEnv": {
+    "NODE_ENV": null,
+    "ELECTRON_RUN_AS_NODE": null,
+    "proxyNames": []
+  },
+  "screenshotDuring": "/Users/taku/自動通訳くん/engine/test-results/language-v2/phase4-whisper-downloading.png",
+  "screenshotReady": "/Users/taku/自動通訳くん/engine/test-results/language-v2/phase4-whisper-ready-transcript.png",
+  "userData": "/var/folders/8l/31f8kc397n56z4g0sjl9y9k40000gn/T/jido-language-v2-whisper-fresh-CFG9sm"
+}

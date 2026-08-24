@@ -14,6 +14,7 @@ const edition = (() => {
 const aliases = {
   '@shared': resolve(__dirname, 'src/shared'),
   '@edition/main': resolve(__dirname, `src/main/${edition}/edition.ts`),
+  '@edition/preload': resolve(__dirname, `src/preload/${edition}/edition.ts`),
   '@edition/renderer': resolve(__dirname, `src/renderer/src/${edition}/edition.tsx`)
 }
 
@@ -23,7 +24,7 @@ const aliases = {
  * silently turn into a Personal distribution. The small manifest lets the
  * distributable preflight repeat that assertion without source-tree access.
  */
-function editionBundleGuard(role: 'main' | 'renderer', selectedEdition: Edition): Plugin {
+function editionBundleGuard(role: 'main' | 'preload' | 'renderer', selectedEdition: Edition): Plugin {
   return {
     name: `edition-bundle-guard:${role}`,
     generateBundle(_, bundle) {
@@ -33,7 +34,10 @@ function editionBundleGuard(role: 'main' | 'renderer', selectedEdition: Edition)
         // Do not embed an owner's absolute workspace path into the shipped app.
         .map((id) => relative(__dirname, id).replaceAll('\\', '/'))
         .filter(
-          (id) => id.includes('src/main/commercial/') || id.includes('src/renderer/src/commercial/')
+          (id) =>
+            id.includes('src/main/commercial/') ||
+            id.includes('src/preload/commercial/') ||
+            id.includes('src/renderer/src/commercial/')
         )
 
       if (selectedEdition === 'personal' && commercialModuleIds.length > 0) {
@@ -60,7 +64,7 @@ export default defineConfig({
     resolve: { alias: aliases }
   },
   preload: {
-    plugins: [externalizeDepsPlugin()],
+    plugins: [externalizeDepsPlugin(), editionBundleGuard('preload', edition)],
     resolve: { alias: aliases }
   },
   renderer: {

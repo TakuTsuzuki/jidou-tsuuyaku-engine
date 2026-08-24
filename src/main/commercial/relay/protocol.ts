@@ -1,4 +1,6 @@
-import type { ListenOptions, TranslationUpdate } from '@shared/types'
+import type { TranslationUpdate } from '@shared/types'
+import type { RelayCloudAttemptEpoch } from '@shared/languageProfile'
+import { toWireV1, type WireLanguageCodeV1 } from '@shared/generated/languageCapabilities'
 import type { SttEvent } from '../../pipeline/stt/SttProvider'
 
 export type RelayMode = 'listen' | 'consecutive' | 'simul'
@@ -6,16 +8,15 @@ export type RelayLane = 'remote' | 'my'
 
 export interface StartSessionInput {
   meetingId: string
-  mode: RelayMode
-  meetingLang: ListenOptions['meetingLang']
-  myLang: ListenOptions['myLang']
+  /** S11-6: POSTの唯一の認可元。current profile/settingsから再合成しない。 */
+  cloudAttempt: RelayCloudAttemptEpoch
 }
 
 export interface StartSessionRequest {
   meeting_id: string
   mode: RelayMode
-  meeting_language: ListenOptions['meetingLang']
-  my_language: ListenOptions['myLang']
+  meeting_language: WireLanguageCodeV1
+  my_language: WireLanguageCodeV1
   protocol_version: 1
   capability: {
     audio_input: { encoding: 'pcm_s16le'; sample_rate_hz: 16000; channels: 1 }
@@ -25,16 +26,99 @@ export interface StartSessionRequest {
 
 /** OpenAPI StartSessionRequest. CORE-4のlanguage必須はこの単一関数で構造的に固定する。 */
 export function buildStartSessionRequest(input: StartSessionInput): StartSessionRequest {
+  const attempt = input.cloudAttempt
+  if (attempt.path !== 'relay' || attempt.application !== 'cloud') throw new Error('relay_attempt_required')
+  if (
+    !Number.isSafeInteger(attempt.activeEpoch) ||
+    attempt.activeEpoch < 1 ||
+    !attempt.catalog.catalogRevision ||
+    !attempt.catalog.catalogManifestSha256
+  ) throw new Error('invalid_cloud_attempt')
+  const ids = attempt.directionalCapabilityIds
+  if (!Array.isArray(ids) || ids.length !== 2 || ids.some((id) => typeof id !== 'string' || id.length === 0)) {
+    throw new Error('invalid_capability_ids')
+  }
+  const { myLanguage, meetingLanguage } = attempt.pair
+  if (myLanguage === meetingLanguage || myLanguage === 'auto' as never || meetingLanguage === 'auto' as never) {
+    throw new Error('invalid_runtime_language')
+  }
+  let meetingWire: WireLanguageCodeV1
+  let myWire: WireLanguageCodeV1
+  try {
+    meetingWire = toWireV1(meetingLanguage as Parameters<typeof toWireV1>[0])
+    myWire = toWireV1(myLanguage as Parameters<typeof toWireV1>[0])
+    if (!meetingWire || !myWire) throw new Error('invalid_runtime_language')
+  } catch {
+    throw new Error('invalid_runtime_language')
+  }
+  const mode: RelayMode = attempt.mode === 'simultaneous' ? 'simul' : attempt.mode
   return {
     meeting_id: input.meetingId,
-    mode: input.mode,
-    meeting_language: input.meetingLang,
-    my_language: input.myLang,
+    mode,
+    meeting_language: meetingWire,
+    my_language: myWire,
     protocol_version: 1,
     capability: {
       audio_input: { encoding: 'pcm_s16le', sample_rate_hz: 16_000, channels: 1 },
       normalized_events: ['stt', 'translation', 'usage_evidence']
     }
+  }
+}
+
+export interface RelayEpochPcm {
+  readonly activeEpoch: number
+  readonly lane: RelayLane
+  readonly pcm: Buffer
+}
+
+export interface LanguageSwitchCloudGap {
+  readonly type: 'language_switch_cloud_gap'
+  readonly meetingId: string
+  readonly fromActiveEpoch: number
+  readonly toActiveEpoch: number
+  readonly lane: RelayLane
+}
+
+/**
+ * Relay交換中のPCMだけを所有する。AudioJournal/captureには一切触れない。
+ * new clientへ流すのはexact activeEpochのみ。old backlogは送らずlocal gapを1回記録する。
+ */
+export class RelayEpochPcmQueue {
+  private readonly pending: RelayEpochPcm[] = []
+  private readonly emittedGaps = new Set<string>()
+
+  push(item: RelayEpochPcm): void {
+    this.pending.push({ ...item, pcm: Buffer.from(item.pcm) })
+  }
+
+  clear(): void {
+    this.pending.length = 0
+    this.emittedGaps.clear()
+  }
+
+  drain(
+    meetingId: string,
+    fromActiveEpoch: number,
+    toActiveEpoch: number
+  ): { readonly items: RelayEpochPcm[]; readonly gaps: LanguageSwitchCloudGap[] } {
+    const items: RelayEpochPcm[] = []
+    const gapLanes = new Set<RelayLane>()
+    const keep: RelayEpochPcm[] = []
+    for (const item of this.pending) {
+      if (item.activeEpoch === toActiveEpoch) items.push(item)
+      else if (item.activeEpoch === fromActiveEpoch) gapLanes.add(item.lane)
+      else if (item.activeEpoch > toActiveEpoch) keep.push(item)
+    }
+    this.pending.length = 0
+    this.pending.push(...keep)
+    const gaps: LanguageSwitchCloudGap[] = []
+    for (const lane of gapLanes) {
+      const key = `${meetingId}\u0000${fromActiveEpoch}\u0000${toActiveEpoch}\u0000${lane}`
+      if (this.emittedGaps.has(key)) continue
+      this.emittedGaps.add(key)
+      gaps.push({ type: 'language_switch_cloud_gap', meetingId, fromActiveEpoch, toActiveEpoch, lane })
+    }
+    return { items, gaps }
   }
 }
 
@@ -96,7 +180,7 @@ export interface RelayTranslationResult {
   session_generation: number
   segment_id: string
   lane: RelayLane
-  language: 'ja' | 'en' | 'zh'
+  language: 'ja' | 'en' | 'zh' | 'ko'
   text: string
   done: boolean
 }
@@ -109,7 +193,8 @@ export function mapRelaySttResult(event: RelaySttResult): SttEvent {
     ...(event.language === undefined ? {} : { lang: event.language }),
     ...(event.speaker === undefined ? {} : { speaker: event.speaker }),
     startMs: event.start_ms,
-    ...(event.end_ms === undefined ? {} : { endMs: event.end_ms })
+    ...(event.end_ms === undefined ? {} : { endMs: event.end_ms }),
+    sessionGeneration: event.session_generation
   }
 }
 
@@ -118,7 +203,9 @@ export function mapRelayTranslationResult(event: RelayTranslationResult): Transl
     segmentId: event.segment_id,
     lang: event.language,
     text: event.text,
-    done: event.done
+    done: event.done,
+    state: event.done ? 'done' : 'running',
+    sessionGeneration: event.session_generation
   }
 }
 
@@ -208,6 +295,25 @@ export type RelayUnavailableReason =
   | 'quota_exhausted'
   | 'forbidden'
   | 'protocol_error'
+
+export type RelaySessionRetryKind = 'connection' | 'quota' | 'stop'
+
+/** logical session再作成の裁定。4403の接続再試行裁定とは分け、HTTP reasonにも共用する。 */
+export function decideRelaySessionRetry(reason: string): RelaySessionRetryKind {
+  if (reason === 'quota_exhausted' || reason === 'insufficient_balance') return 'quota'
+  if (reason === 'connection_failed') return 'connection'
+  return 'stop'
+}
+
+/** CORE-0b: 接続断は即時寄り、購入操作待ちの枯渇は30秒起点の別cadenceにする。 */
+export function relaySessionRetryDelayMs(
+  kind: Exclude<RelaySessionRetryKind, 'stop'>,
+  failures: number
+): number {
+  const baseMs = kind === 'quota' ? 30_000 : 1_000
+  const maxMs = kind === 'quota' ? 120_000 : 30_000
+  return Math.min(baseMs * 2 ** failures, maxMs)
+}
 
 export interface RelayAvailabilityState {
   configured: boolean

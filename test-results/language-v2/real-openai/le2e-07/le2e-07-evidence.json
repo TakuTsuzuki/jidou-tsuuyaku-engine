@@ -1,0 +1,18 @@
+{
+  "id": "LE2E-07",
+  "status": "pass",
+  "assertions": {
+    "keySaveAcknowledged": true,
+    "cloudVisible": true,
+    "startEnabled": true,
+    "realtimeSttEvent": true,
+    "visibleFinal": true,
+    "durableAudio": true,
+    "openAiNetworkCall": true
+  },
+  "providerEventCount": 0,
+  "sttEngine": "OpenAI Realtime STT (cloud)",
+  "remoteBytes": 257644,
+  "micBytes": 251244,
+  "durableTranscript": true
+}

@@ -88,14 +88,14 @@ export function InterpretButton({
         ? '翻訳中…'
         : phase === 'speaking'
           ? '中断'
-          : '通訳する'
+          : '逐次通訳する'
   const title = liveBlocked
     ? '同時通訳中は逐次通訳を使えません(同時通訳をOFFにしてください)'
     : phase === 'recording'
       ? `もう一度押すと翻訳して相手へ送ります(通訳キー: ${badge})。押しっぱなしにした場合は離すと送出します`
       : phase === 'speaking'
         ? `AI音声の送出を中断します(通訳キー: ${badge})`
-        : `クリックで通訳を開始、もう一度で相手へ送出(通訳キー: ${badge})。押しっぱなしの間だけ話す使い方もできます`
+        : `クリックで逐次通訳を開始、もう一度で相手へ送出(通訳キー: ${badge})。押しっぱなしの間だけ話す操作もできます`
 
   return (
     <button
@@ -103,6 +103,7 @@ export function InterpretButton({
       className={`interpret-btn phase-${phase}`}
       disabled={liveBlocked || phase === 'translating'}
       aria-pressed={phase === 'recording'}
+      aria-label={phase === 'idle' ? `逐次通訳する。${title}` : undefined}
       title={title}
       onPointerDown={onPointerDown}
       onPointerUp={onPointerUp}

@@ -9,9 +9,21 @@ export interface MergeableSegment {
 
 export const MERGE_GAP_MS = 2_000
 
+/**
+ * S43-1: 結合セグメントの上限。
+ * 上限のない結合は「gap<2秒が続く限り永久成長」する(whisperの強制分割直後は
+ * gap=0で必ず連鎖)。結合が大きいほど再翻訳の対象全文が伸び、確定訳の到着が
+ * 発話から線形に遅れてリアルタイム性を殺す(2026-08-23実地: 演説で分単位に成長)。
+ * 時間上限が主で、文字上限は异常密度入力へのbelt。値の根拠:
+ * whisperのsoftSplitMinSec=12/maxUtteranceSec=25の間に置き、1翻訳単位を
+ * 「読み切れる1段落」に抑える。変更時はS43-1のテストと訳質への影響を併せて見る。
+ */
+export const MERGE_MAX_DURATION_MS = 15_000
+export const MERGE_MAX_CHARS = 300
+
 /** 既存のwhisper定型出力。空白・周辺記号だけの出力もノイズとして扱う。 */
 const WHISPER_NOISE_RE =
-  /^[\s([{♪.]*(?:\[?(?:BLANK_AUDIO|MUSIC|inaudible|silence)\]?|ご視聴ありがとうございました。?|Thank you\.?)?[\s)\]}♪.]*$/i
+  /^[\s([{♪.\-–—ー…、。]*(?:\[?(?:BLANK_AUDIO|MUSIC|inaudible|silence)\]?|ご視聴ありがとうございました。?|Thank you\.?)?[\s)\]}♪.\-–—ー…、。]*$/i
 
 /**
  * S27-12: 同語反復の検出(無音・低品質入力での幻覚の典型形)。
@@ -63,15 +75,23 @@ export function isNoiseText(text: string): boolean {
   )
 }
 
-/** 直前セグメントに結合すべきか(R17): 同一話者・同一言語・時間近接(gapMs以内) */
+/**
+ * 直前セグメントに結合すべきか(R17): 同一話者・同一言語・時間近接(gapMs以内)。
+ * S43-1: 結合後の累積時間・累積文字数が上限を超える結合は行わない(新セグメントとして開始)。
+ */
 export function shouldMerge(
   prev: MergeableSegment | null,
   next: MergeableSegment,
-  gapMs = MERGE_GAP_MS
+  gapMs = MERGE_GAP_MS,
+  limits = { maxDurationMs: MERGE_MAX_DURATION_MS, maxChars: MERGE_MAX_CHARS }
 ): boolean {
   if (!prev || prev.speaker !== next.speaker || prev.lang !== next.lang) return false
   const prevEndMs = prev.endMs ?? prev.startMs
-  return next.startMs - prevEndMs <= gapMs
+  if (next.startMs - prevEndMs > gapMs) return false
+  const nextEndMs = next.endMs ?? next.startMs
+  if (nextEndMs - prev.startMs > limits.maxDurationMs) return false
+  if (prev.text.length + next.text.length > limits.maxChars) return false
+  return true
 }
 
 /** 結合後のテキスト(日中は無空白連結、それ以外はスペース連結) */

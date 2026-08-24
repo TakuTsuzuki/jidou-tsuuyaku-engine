@@ -2,7 +2,7 @@
 
 > **役割**: 何を作るかの**唯一の正**。R番号とV番号のオーナー。
 > **更新条件**: ユーザーが要求を追加・変更したとき。実装都合では変更しない。
-> **読み方**: R1〜R25が要求、§Vが受け入れ検証。SPECS.md は本書に従属する。
+> **読み方**: R1〜R26が要求、§Vが受け入れ検証。SPECS.md は本書に従属する。
 
 > 2026-08-05 起草。**この文書が唯一の正**であり、[SPECS.md](SPECS.md)(実装仕様)は本書に従属する。
 > 受け入れ判定は §V のセルフチェックがすべて✅であること。
@@ -15,7 +15,8 @@ Google Meet 等の会議で使うリアルタイム同時通訳コクピット�
 ### 表記原則(2026-08-07 ユーザー指示)
 
 本書は特定の言語名で要求を書かない。すべて**「自分の言語」「相手の言語」**
-(それぞれ ja / en / zh、相手はautoも可)のパラメータで記述する。
+(それぞれ ja / en / zh)のパラメータで記述する。旧`auto`は認識方法と通訳先を混同し、
+自分発話を英語へ暗黙fallbackしていたため、R26のprofile完成後は新規UIから選べない。
 具体的な言語名が現れるのは「既定値」「E2Eフィクスチャ」の注記のみ。
 特定言語ペアを前提にした実装は言語切替で壊れる(実地で多発)ため、R23で要求として禁止する。
 
@@ -52,7 +53,7 @@ Google Meet 等の会議で使うリアルタイム同時通訳コクピット�
 
 | ID | 要求 |
 |---|---|
-| R10 | どのモード遷移・エラーの後でも R1〜R9 が壊れたままにならない。フェーズ詰まり(例: 発話中のままListenが止まる)・STT/WSセッション死亡は**ウォッチドッグで検出し自動復帰**する |
+| R10 | どのモード遷移・エラーの後でも R1〜R9 が壊れたままにならない。フェーズ詰まり(例: 発話中のままListenが止まる)・STT/WSセッション死亡は検出する。**録音Startは言語profile・翻訳capability・課金・仮想マイクで拒否せず**、権限・AudioJournal実書込・system tap readyだけをcritical gateとする。STT初回失敗時も録音とjournalを継続し、1/2/4/8/16秒の有界再試行後は手動再試行へ案内する。AudioJournal保存先の空き容量が500MiB未満なら警告するが、Startは拒否しない |
 
 ## R11: 音声経路は macOS の既定入出力に揃える(2026-08-11 ユーザー訂正)
 
@@ -115,7 +116,7 @@ Zoom実地テスト(2026-08-06)の知見: 既定出力を仮想デバイスへ�
 |---|---|
 | R15 | **タップ方式(既定デバイス無変更)**: 「● 開始」でシステム既定出力・既定入力を**一切変更しない**。会議音声はCore Audioプロセスタップ(macOS 14.2+)で「実際に鳴っているシステム出力」から取得し、聞こえ方・音量操作はアプリなし時と完全に同一。自分の声はZoomが実マイクを直接使う(生声経路にアプリを挟まない)。**通訳モード区間のみ**既定入力→仮想マイク(NinjaMic 16ch)へ一時切替(=相手へは無音)し、AI音声をそこへ再生、終了時に即復元。旧方式(仮想デバイス2ch受信・リレー・常時パススルー)は廃止 |
 | R16 | **話者分離(段階導入)**: 相手音声を話者ごとに識別しS1/S2…でログに表示する。第1段階は設計(ローカル話者埋め込みクラスタリング/Deepgram diarizationの比較)、第2段階で実装 |
-| R17 | **発話の集約(ブツ切れ禁止)**: 同一話者の連続する確定を近接時間内(~2秒)で1セグメントへ結合し、**意味の通る単位で翻訳・再翻訳**する。翻訳出力は訳文のみ(解説・注記の混入禁止)。meチャンネルも同様。相手音声のマイク回り込みによるme二重記録は類似度ガードで抑制する |
+| R17 | **発話の集約(ブツ切れ禁止)**: providerの`completed`を製品上の発話確定と同一視しない。クラウド相手chは短い安定化窓で音声時刻順へ戻し、同一話者の連続する確定を近接時間内(~2秒)で1セグメントへ結合してから、**意味の通る単位で翻訳**する。安定化中に可変なのはログ末尾のdraftだけで、確定後は別発話IDで上書きしない。meチャンネルも同じ近接結合規則を使う。翻訳出力は訳文のみ(解説・注記の混入禁止)。相手音声のマイク回り込みによるme二重記録は類似度ガードで抑制する |
 
 ## R18: 会議音声の録音保存(デバッグ・回帰テスト素材)
 
@@ -153,7 +154,7 @@ Zoom実地テスト(2026-08-06)の知見: 既定出力を仮想デバイスへ�
 
 | ID | 要求 |
 |---|---|
-| R23 | **すべての機能は「自分の言語」「相手の言語」のどの組合せ(ja/en/zh、相手はauto含む)でも成立する**。(a) 実装・プロンプト・閾値・UIに特定言語ペアをハードコードしない(既定値としての ja/en は可。ただし必ず設定値経由で参照する) (b) セッション中の言語切替(R11相当のライブ切替)後も R1〜R22 が壊れない (c) 新機能の受け入れテストは既定ペア(自分=ja/相手=en)に加え、**最低1つの非既定ペア(zh を含む組合せ)で検証**する。言語切替で特定機能が壊れる実地バグが多発したことへの再発防止 |
+| R23(v5) | **言語機能はCore-12の型境界と実行pair capabilityを分離する**。(a) 実装・prompt・閾値・UIへ特定pairを手書きしない (b) セッション中のpair切替後もR1〜R22を壊さない (c) 新機能は現SELECTABLEのja/en/zh-Hans/koと、qualification後の非既定Core言語を最低1件検証する (d) SELECTABLEを翻訳品質の根拠にせず、source/target/mode/path/provider snapshot別のqualified capabilityだけで翻訳を開始する。pathはlocal/direct/relay、旧`auto`はR26 migration読込互換だけに残し通訳先へ使わない |
 
 ## R24: 資料コンテクスト注入(2026-08-09 ユーザー指示。商談ユースケース)
 
@@ -184,6 +185,28 @@ whisper.cppには反復幻覚、Apple SpeechAnalyzerには言語切替時の崩�
 実装済み動作の詳細は [SPECS S32](SPECS.md)、lane不変条件は
 [PRINCIPLES CORE-1](PRINCIPLES.md#core-1)を正とする。
 
+## R26: Language Settings V2(2026-08-22 owner裁定)
+
+言語設定は`selfLanguage`と`otherLanguage`の2値に限定する。選択肢はrelease-localの
+exact 12 / `SELECTABLE_LANGUAGE_IDS`から生成し、初回起動時だけmacOS優先言語列を参照する。
+以後は完全stickyとし、動的catalog、57言語検索、wizard、mode/profile UIを日常の設定に戻さない。
+
+| ID | 要求 |
+|---|---|
+| R26-1(v2) | fresh installは`app.getPreferredSystemLanguages()`をmainで1回だけ読み、決定したpairをV2 fileへ原子保存して直接cockpitを開く。初回wizard・完了操作・Start gateは設けない |
+| R26-2(v5) | `LanguagePreferencesV2={schemaVersion:2,revision,selfLanguage,otherLanguage,selfLanguageSource,v1MtimeAtMigration}`をmainの専用store/serviceだけが保存する。rendererからはtyped snapshot/command IPCだけを使い、legacy `settings.json`の`myLang/meetingLang`書込と`LISTEN_SET_LANGS`を正本にしない |
+| R26-3(v6) | Headerは`相手の言語`→`自分の言語`、Settingsは`自分の言語`と`会議で使う相手の言語`の2 selectだけとする。結合button、`聞く`、`使い方`、popover、検索、checkbox、地域filter、capability matrixは置かない。self変更がotherと同じなら1 commandでswapし、pending中は両selectをdisable、失敗/timeoutは元値へrollbackする |
+| R26-4 | 会議中にruntime言語をprofileから外してもpairは黙って変えない。desired外でもcommitted/pending/local/cloudのいずれかが参照中なら「この会議で使用中」として残し、別pairがstableになれば解除、変更しなければ終了時にdesiredへ収束する。基本言語変更も会議中は次回から適用する。過去segment/翻訳/議事録を削除・再解釈しない |
+| R26-5(v2) | `otherLanguage=null`を正常状態とし、非modal notice`相手の言語を選ぶと、翻訳と通訳を利用できます。`を出すがStartは常に操作可能とする。具体的otherが必要な翻訳/通訳操作だけをclosed reasonで拒否する |
+| R26-6(v4) | active capability切替はactiveEpoch単位のlast-write-winsとし、pair/mode/display path/local・cloud別directional capability IDs/epochを不可分なtupleで保持する。Headerのpair変更とmode-only変更はいずれも新epoch、profile保存だけ同epochとする。failed/superseded epochを再利用せず、旧epochのcallback/ready/PCMを新selectionへ適用しない。capture、AudioJournal、議事録、meeting IDは継続。逐次は旧発話完走後、liveは確定済みphrase境界で移る。localは`not_required/pending/applied/unavailable`、cloudは`not_required/pending/applied/degraded/unavailable`を分離し、required applicationのjoin前にstableを名乗らない。cloud-only pairでlocal readyを捏造せず、cloud停止時も録音/議事録を続け翻訳/通訳をidleと表示する。料金surfaceの実効modeはSpeak実行状態に従い、`live=simul`、`recording/translating/speaking=consecutive`、`idle=listen`とする |
+| R26-7(v3) | V2がない既存installはV1 profileを優先し、次にlegacy settings、最後にmacOS初期値の順で1回だけmigrationする。旧`auto`は`otherLanguage=null`、core外はOS列から安全再計算+`migration_review_required`とする。malformed/future V2 rawは上書きずread_errorとし、Startは止めない |
+| R26-8(v3) | 言語UIはPersonal/Commercial共通component/copy/stateを使い、keyboard、Full Keyboard Access、Escape/focus return、320/934/1440px、200% zoom、light/dark/Increase Contrastを満たす。Arabic endonymは`bdi[lang=ar][dir=auto]`で隔離し、国旗・色・言語コードだけで表さない |
+| R26-9(v5) | 製品選択肢はexact 12のstatic release定数とし、各言語のqualificationがgreenになったreleaseだけでSELECTABLEへ含める。言語追加はengine releaseで行い、動的catalog更新・57言語metadata UI・日常のsurfaceの品質matrix/badgeは作らない |
+| R26-10 | V2 pairの保存成功後だけLF-16をmain内部起動する。idle/same pair/save failureはruntimeを変えず、activeはpreferences revisionをCASにしてsafe boundary後に新epochへ切り替える。epochはrendererに公開せず、旧callbackを無視する。local会議の課金通知dedupeはcloud epoch非依存のmeetingId fallbackを使う |
+| R26-11 | Apple local翻訳はpairごとに`installed/supported/unsupported/unknown`をmainが保持する。Settings表示時と逐次通訳開始直前はcacheでなく強制probeし、有限timeout/失敗は事前状態がない場合unknown。既知supportedは一時失敗で降格せず、ユーザーの明示prepare成功後だけinstalledになる。installed以外はlocal翻訳featureだけを止め、録音/STT/AudioJournal/議事録は止めない |
+| R26-12 | 同時/逐次通訳はaction直前にLF-15を実行し、現在のV2 pair、bundled static capability、認可selectionの実効pathを正として利用可能性を判定する。拒否はfeatureだけに限定し、Start/capture/STT/AudioJournal/議事録は継続する。認可された初回featureは既存runtime ownerがe1を作り、relay初回sessionに渡す |
+| R26-13 | Personal BYOKはCommercial quotaへ未結線、CommercialはLF-18でcurrent feature laneを判定する。購入復旧single-flight中は開始から15秒以内（境界を含む）を`recovery_pending`、超過を`unknown`とし、quota failure/invalidは`unknown`、blocked/unentitled/seconds<=0は`exhausted`、positive+warnは`warning`、positiveは`available`とする。billing v1の`grace`は型予約のみで返さない |
+
 ## V: セルフチェック機構(受け入れテスト)
 
 「直した」と報告する前に、**仮想エージェントで R1〜R9 を自動検証**する。
@@ -198,13 +221,17 @@ whisper.cppには反復幻覚、Apple SpeechAnalyzerには言語切替時の崩�
 | V6 | R11-2 | **現状はユニット+モック**(`watchdog.test.ts`: 開始後に1回だけ警告 / 読まれていれば警告しない / idle復帰後は発火しない)。**実デバイスの開閉によるE2Eは未実装** —— 仮想マイクの開閉主体が renderer/main のどちらになるかで試験の書き方が変わるため、T71(音声I/Oの所有権をmainへ)の後に設計する |
 | V7 | R12/R14 | 文脈依存の発話(代名詞・用語)を含むテストスクリプトで、注入コンテキストが訳へ反映されることをLLM判定。注入プロンプトのトークン数が上限内であることを機械判定 |
 | V8(V12方式) | R19 | **S-Vネイティブ経路**: E2E専用でVoiceAgentの取込デバイスを仮想マイク(NinjaMic 16ch)へ上書きし、自分言語WAVを`audio-play`で仮想マイクへ再生 → `audio-feed`→VoiceAgent→通訳セッションの実経路で、翻訳音声受信バイト>0、480サンプル取込/送出カウンタ>0、S-T由来のme原文+実際の送出訳セグメント記録、OFF後idle復帰を自動判定(既定フィクスチャ: ja→en)。`/inject/mic`はlive音声へは使わない |
-| V9 | R5/R10 | **実マイク経路のクローズドループ**: 既知フレーズWAVを仮想マイク出力へ再生→ループバック入力をrendererのgetUserMedia(E2E専用上書き)で取り込み→ワークレット→IPC→whisperのmeセグメント文言一致を自動判定。低gain(-26dB)でBTマイク相当の入力レベルを模擬し、VPIO/AGC喪失級の退行を検知する(`npm run test:e2e:mic`) |
+| V9(v2) | R5/R10 | **実マイク経路のクローズドループ**: 既知フレーズWAVを低ch full-duplex loopbackへ再生→main所有`audio-feed` 48k取込→16k STT lane→local Whisper→me final文言一致を自動判定する。低gain(-26dB)でBTマイク相当を模擬し、親shellのAPI keyへ依存しない。NinjaMic 16ch mono readbackのchannel-mix減衰を製品ゲイン不良と誤判定しないよう、測定器選択は製品の仮想マイク選択と分離する(`npm run test:e2e:mic`) |
 | V10 | R18/R10 | **過去録音ソーク**: userData/recordings の実会議録音をリアルタイムペースで会議chへ注入+抜粋をV9経路(仮想マイクループバック)で自分chへ流し、状態応答・セグメント増加・idle維持を自動判定(`npm run test:e2e:soak`) |
 | V11 | R21 | **両者同時発話ロスレス**: 相手ch(タップ)と自分ch(マイク経路)へ既知WAVを**同時に**注入し、(a)相手final・me finalの両方が出る (b)相手finalの到着が注入完了から5秒以内(推論直列化の再発検知) (c)speaking強制遷移中の相手ch注入でもfinalが出る (d)`/state`のch別流量カウンタでjournalDropped=0 を自動判定 |
 | V12 | R25 | cloud有効時にOpenAI STTを選び、network/API keyまたはCommercial認証経路の不成立時に「クラウドなし」表示とwhisper縮退が成立することを自動判定する。cloud→縮退→cloud回復で文字起こしlaneが再開し、音声routeと会議参加が壊れないことを確認する |
+| V13(v7) | R26 | fresh/legacy/corrupt/futureでOS列1回、V2原子保存、sticky再起動、raw上書き0を検証する。Header/Settingsの2 select、self swap、pending二重操作0、rollback、other=nullでStart可、検索/checkbox/matrix/wizard 0、Personal/Commercial DOM/実AX/pixel一致、320/934/1440px・200%の必須操作到達性を検証する。runtime切替はrapid/LWW/epoch、AudioJournal drop=0、旧epoch PCM 0を別途検証する |
+| V14(v2) | R1/R10/R15 | **開始ボタンの実音声閉ループ**: freshなPersonal appでwizardを経由せずrendererの「● 開始」→「■ 停止」/録音中表示→ScreenCaptureKit system tap→local Whisper final→画面1行→停止→`remote.wav`/`segments.jsonl`→履歴1件を実操作する。UI parity fixtureをruntime証明に流用ず、再生フレーズのme/remote二重表示を0にする(`npm run test:e2e:start-real`) |
+| V15 | R10/R26 | **Language Settings V2完了gate**: plan §1.6の`LE2E-01`〜`19`（`07b`含む20行）すべてにcommitとenv dump付き証拠を要求する。実provider指定行のfixtures/mockでのpass、assertion/artifactの欠落、`blocked_external`をcompleteとする報告を機械的に拒否する。TCC拒否/再許可、実cloudのnetwork切断/復帰、preferences raceを含む | `languageV2Phase8Evidence.test.ts` + `languageV2IpcCleanup.test.ts` + `languagePreferencesRace.test.ts` + `npm run test:e2e:language-v2` |
 
 - 実行形態: `npm run test:e2e`(ヘッドレス。Electron+実オーディオデバイスを使用)
-- 運用規約: **V1〜V5がすべて✅になるまで「修正完了」とユーザーに報告しない**
+- 運用規約: **V1〜V5がすべて✅になるまで「修正完了」とユーザーに報告しない**。
+  Language Settings V2の完了報告は加えてV15を通す。
 
 ## 分業体制
 

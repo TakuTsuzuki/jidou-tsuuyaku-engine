@@ -39,6 +39,7 @@ export interface AudioSelfTestDeps {
   /** helperProcesses.createMicFeed('self-test', …)を注入する */
   createFeed(handlers: {
     onFrame(frame: ArrayBuffer): void
+    onReady(): void
     onError(message: string): void
     onExit(info: { reason: string; uptimeMs: number }): void
   }): SelfTestFeedLike
@@ -46,6 +47,8 @@ export interface AudioSelfTestDeps {
   toneMs?: number
   /** 受信観測窓(既定700ms=旧rendererと同じ) */
   listenMs?: number
+  /** 受信AudioUnitの起動待ち上限。未準備のままトーンを捨てない。 */
+  readyTimeoutMs?: number
   /** 受信ピーク(int16絶対値)の合格閾値。既定655≒フルスケール2%(旧0.02と同値) */
   peakThreshold?: number
 }
@@ -80,6 +83,15 @@ export async function runVirtualMicSelfTest(deps: AudioSelfTestDeps): Promise<Lo
   if (!name) return 'no-device'
 
   let peak = 0
+  let resolveReady!: (result: 'ready' | 'failed') => void
+  let readySettled = false
+  const ready = new Promise<'ready' | 'failed'>((resolve) => {
+    resolveReady = (result) => {
+      if (readySettled) return
+      readySettled = true
+      resolve(result)
+    }
+  })
   const feed = deps.createFeed({
     onFrame: (frame) => {
       const pcm = new Int16Array(frame)
@@ -88,12 +100,17 @@ export async function runVirtualMicSelfTest(deps: AudioSelfTestDeps): Promise<Lo
         if (a > peak) peak = a
       }
     },
-    onError: () => {},
-    onExit: () => {}
+    onReady: () => resolveReady('ready'),
+    onError: () => resolveReady('failed'),
+    onExit: () => resolveReady('failed')
   })
   const player = deps.createPlayer({ onError: () => {} })
   try {
     feed.start(name)
+    const timeout = setTimeout(() => resolveReady('failed'), deps.readyTimeoutMs ?? 2_000)
+    const readiness = await ready
+    clearTimeout(timeout)
+    if (readiness !== 'ready') return 'unavailable'
     player.start(name)
     player.write(selfTestTonePcm(TONE_RATE, deps.toneMs ?? 400))
     player.end()

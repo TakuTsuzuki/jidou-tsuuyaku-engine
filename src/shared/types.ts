@@ -1,7 +1,7 @@
 import { DEFAULT_UI_LAYOUT, type UiLayout } from './cockpitLayout'
 
-/** 対応言語(日英中) */
-export type Lang = 'ja' | 'en' | 'zh'
+/** Core 12 wire language codes. Product IDs zh-Hans/pt-BR are mapped at the boundary. */
+export type Lang = 'en' | 'ja' | 'zh' | 'ko' | 'es' | 'fr' | 'de' | 'pt' | 'hi' | 'id' | 'vi' | 'ar'
 /** 聞き取り言語の指定('auto'は自動判定) */
 export type ListenLang = Lang | 'auto'
 
@@ -13,9 +13,18 @@ export type ListenLang = Lang | 'auto'
 export type ProcessingMode = 'cloud' | 'local'
 
 export const LANG_LABEL: Record<ListenLang, string> = {
-  ja: '日本語',
   en: 'English',
+  ja: '日本語',
   zh: '中文',
+  ko: '한국어',
+  es: 'Español',
+  fr: 'Français',
+  de: 'Deutsch',
+  pt: 'Português do Brasil',
+  hi: 'हिन्दी',
+  id: 'Bahasa Indonesia',
+  vi: 'Tiếng Việt',
+  ar: 'العربية',
   auto: '自動判定'
 }
 
@@ -37,10 +46,14 @@ export interface TranscriptSegment {
   text: string
   /** 言語別の訳。日英併記ビューのため、原文以外の日・英は常に生成される */
   translations?: Partial<Record<Lang, string>>
+  /** 翻訳表示は実在するジョブ状態だけから導く。未指定=要求されていない。 */
+  translationStates?: Partial<Record<Lang, TranslationState>>
   isFinal: boolean
   startMs: number
   endMs?: number
 }
+
+export type TranslationState = 'queued' | 'running' | 'done' | 'failed'
 
 /** 発言ログの表示モード(4ボタン切替。既定は併記=原文+訳) */
 export type TranscriptView = 'both' | 'original' | 'meeting' | 'mine'
@@ -143,15 +156,18 @@ export interface SetupSummary {
 
 /**
  * S6-7(S33-4b): AI音声経路の自己診断の結果。ok=経路正常(届かないなら会議アプリの
- * マイク固定が原因)/ no-signal=仮想マイクのループバック異常 / no-device=仮想マイク不在
+ * マイク固定が原因)/ no-signal=準備完了後も受信信号なし / no-device=仮想マイク不在 /
+ * unavailable=診断helperを開始できず、経路の正常・異常を判定していない
  */
-export type LoopbackResult = 'ok' | 'no-signal' | 'no-device'
+export type LoopbackResult = 'ok' | 'no-signal' | 'no-device' | 'unavailable'
 
 /** main→renderer のパイプライン状態通知 */
 export interface AppStatus {
   listening: boolean
   sttEngine: string // 例: "local whisper.cpp (large-v3-turbo, Metal)"
   sttReady: boolean
+  /** OD-4: persistent model lifecycle; renderer derives preparing/recovery UI from this field. */
+  whisperModelState?: import('./whisperModelStatus').WhisperModelDownloadState
   translatorReady: boolean // LLM(OpenAI/ローカル)が利用可能か
   /** S20-14: 現在の実効処理モード。保存値ではなくセッション境界で反映済みの値。 */
   processingMode: ProcessingMode
@@ -207,4 +223,7 @@ export interface TranslationUpdate {
   lang: Lang
   text: string
   done: boolean
+  state?: TranslationState
+  /** relayが供給する論理セッション世代。旧providerとの互換のためoptional。 */
+  sessionGeneration?: number
 }

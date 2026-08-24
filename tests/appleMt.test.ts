@@ -1,8 +1,14 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { AppleTranslator, type AppleMtOptions } from '../src/main/pipeline/translate/appleMt'
+import {
+  AppleTranslator,
+  prepareApplePair,
+  probeApplePairReadiness,
+  type AppleMtOptions
+} from '../src/main/pipeline/translate/appleMt'
+import { SELECTABLE_LANGUAGE_IDS } from '../src/shared/coreLanguages'
 
 /**
  * S30-3: localモード字幕翻訳=Apple Translation一本(LLM縮退なし)。
@@ -65,6 +71,120 @@ afterAll(() => {
 })
 
 describe('S30-3 AppleTranslator(Apple一本+再試行)', () => {
+  it('Apple pair readinessをinstalled/supported/unsupported/unknownのまま保持し、forceで再確認する', async () => {
+    const probeHelper = join(dir, 'fake-probe-translate-apple')
+    writeFileSync(
+      probeHelper,
+      `#!/usr/bin/env node
+const args = process.argv.slice(2)
+if (args[0] === 'probe') {
+  const pairs = Object.fromEntries(args.slice(1).map((pair) => [pair,
+    pair === 'en:ja' ? 'installed' : pair === 'en:hi' ? 'supported' : 'unsupported']))
+  console.log(JSON.stringify({ available: true, pairs }))
+} else if (args[0] === 'prepare') {
+  console.log(JSON.stringify({ status: 'installed' }))
+}
+`
+    )
+    chmodSync(probeHelper, 0o755)
+    const probeOpts = {
+      ...opts,
+      helperSrc: probeHelper,
+      helperBin: probeHelper,
+      languages: { en: 'en', ja: 'ja', hi: 'hi', ar: 'ar' }
+    }
+    await expect(probeApplePairReadiness(probeOpts, 'en', 'ja')).resolves.toBe('installed')
+    await expect(probeApplePairReadiness(probeOpts, 'en', 'hi')).resolves.toBe('supported')
+    await expect(probeApplePairReadiness(probeOpts, 'en', 'ar')).resolves.toBe('unsupported')
+    await expect(probeApplePairReadiness(probeOpts, 'xx', 'ja')).resolves.toBe('unknown')
+    await expect(probeApplePairReadiness(probeOpts, 'en', 'hi', { force: true })).resolves.toBe('supported')
+    expect(SELECTABLE_LANGUAGE_IDS).toEqual([
+      'en', 'ja', 'zh-Hans', 'ko', 'es', 'fr', 'de', 'pt-BR', 'hi', 'id', 'vi', 'ar'
+    ])
+    const coreSource = readFileSync(join(process.cwd(), 'src/shared/coreLanguages.ts'), 'utf8')
+    const preferencesSource = readFileSync(
+      join(process.cwd(), 'src/main/language/LanguagePreferencesService.ts'),
+      'utf8'
+    )
+    expect(coreSource).not.toContain('appleMt')
+    expect(preferencesSource).not.toContain('probeApplePair')
+  })
+
+  it('feature開始直前のforce再probeがstale installed cacheを上書きする', async () => {
+    const state = join(dir, 'probe-state.txt')
+    const probeHelper = join(dir, 'fake-changing-probe-translate-apple')
+    writeFileSync(state, 'installed')
+    writeFileSync(
+      probeHelper,
+      `#!/usr/bin/env node
+const fs = require('node:fs')
+const status = fs.readFileSync(${JSON.stringify(state)}, 'utf8').trim()
+const pair = process.argv[3]
+console.log(JSON.stringify({ available: true, pairs: { [pair]: status } }))
+`
+    )
+    chmodSync(probeHelper, 0o755)
+    const probeOpts = {
+      ...opts,
+      helperSrc: probeHelper,
+      helperBin: probeHelper,
+      languages: { en: 'en', hi: 'hi' }
+    }
+    await expect(probeApplePairReadiness(probeOpts, 'en', 'hi')).resolves.toBe('installed')
+    writeFileSync(state, 'unsupported')
+    await expect(probeApplePairReadiness(probeOpts, 'en', 'hi')).resolves.toBe('installed')
+    await expect(
+      probeApplePairReadiness(probeOpts, 'en', 'hi', { force: true })
+    ).resolves.toBe('unsupported')
+  })
+
+  it('supported pairのprepare後にinstalledを返し、失敗はunknownへ閉じる', async () => {
+    const probeHelper = join(dir, 'fake-prepare-translate-apple')
+    writeFileSync(
+      probeHelper,
+      `#!/usr/bin/env node
+if (process.argv[2] === 'prepare') console.log(JSON.stringify({ status: 'installed' }))
+else process.exit(2)
+`
+    )
+    chmodSync(probeHelper, 0o755)
+    const prepareOpts = {
+      ...opts,
+      helperSrc: probeHelper,
+      helperBin: probeHelper,
+      languages: { en: 'en', hi: 'hi' }
+    }
+    await expect(prepareApplePair(prepareOpts, 'en', 'hi')).resolves.toBe('installed')
+    await expect(prepareApplePair(prepareOpts, 'xx', 'hi')).resolves.toBe('unknown')
+
+    const failingHelper = join(dir, 'fake-failing-prepare-translate-apple')
+    writeFileSync(failingHelper, '#!/usr/bin/env node\nprocess.exit(2)\n')
+    chmodSync(failingHelper, 0o755)
+    await expect(
+      prepareApplePair(
+        { ...prepareOpts, helperSrc: failingHelper, helperBin: failingHelper },
+        'en',
+        'hi'
+      )
+    ).resolves.toBe('unknown')
+  })
+  it('Apple probeが応答しない場合は有限timeoutでunknownへ閉じる', async () => {
+    const hangingHelper = join(dir, 'fake-hanging-probe-translate-apple')
+    writeFileSync(hangingHelper, '#!/usr/bin/env node\nsetInterval(() => {}, 1_000)\n')
+    chmodSync(hangingHelper, 0o755)
+    const startedAt = Date.now()
+
+    await expect(probeApplePairReadiness({
+      ...opts,
+      helperSrc: hangingHelper,
+      helperBin: hangingHelper,
+      languages: { en: 'en', ja: 'ja' },
+      requestTimeoutMs: 50
+    }, 'en', 'ja', { force: true })).resolves.toBe('unknown')
+
+    expect(Date.now() - startedAt).toBeLessThan(2_000)
+  })
+
   it('sourceLang既知は言語表で変換して1チャンクyieldする', async () => {
     const text = await collect(makeTranslator(), {
       text: 'hello',
@@ -145,5 +265,100 @@ describe('S30-9/S30-17 翻訳レーンの分離とアイドル停止', () => {
     // 畳んでも使える
     expect(await collect(translator, req)).toBe('en||ja|hello')
     expect(translator.isRunning()).toBe(true)
+  })
+})
+
+/**
+ * S43-6: 翻訳キューの直列化とタイムアウト起算。
+ * 実ヘルパー(translate-apple serve)はstdinを1件ずつ処理する完全直列ループ。
+ * 旧実装はキュー待ち中の要求にもrequestTimeoutMsのタイマーを起動していたため、
+ * 先頭の長文1件で後続が全滅し、失敗時の同文再投入が渋滞をさらに太らせた。
+ */
+describe('S43-6 翻訳キューの直列化(1-in-flight)とタイムアウト起算', () => {
+  it('ヘルパーには同時に1件しか流さない(overlapで落ちない)', async () => {
+    // 未応答中に次の行が来たらerrorを返す=直列制約を機械検証するフェイク
+    const strictHelper = join(dir, 'fake-serial-strict')
+    writeFileSync(
+      strictHelper,
+      `#!/usr/bin/env node
+const readline = require('node:readline')
+const rl = readline.createInterface({ input: process.stdin })
+console.log(JSON.stringify({ type: 'ready' }))
+let outstanding = 0
+rl.on('line', (line) => {
+  if (!line.trim()) return
+  const req = JSON.parse(line)
+  if (outstanding > 0) {
+    console.log(JSON.stringify({ id: req.id, error: 'overlap' }))
+    return
+  }
+  outstanding++
+  setTimeout(() => {
+    outstanding--
+    console.log(JSON.stringify({ id: req.id, text: 'ok:' + req.text }))
+  }, 300)
+})
+`
+    )
+    chmodSync(strictHelper, 0o755)
+    const translator = new AppleTranslator({
+      ...opts,
+      helperSrc: strictHelper,
+      helperBin: strictHelper,
+      label: 'apple-mt-serial'
+    })
+    translators.push(translator)
+    const results = await Promise.all([
+      collect(translator, { text: 'one', targetLang: 'ja', sourceLang: 'en' }),
+      collect(translator, { text: 'two', targetLang: 'ja', sourceLang: 'en' }),
+      collect(translator, { text: 'three', targetLang: 'ja', sourceLang: 'en' })
+    ])
+    expect(results).toEqual(['ok:one', 'ok:two', 'ok:three'])
+  })
+
+  it('requestTimeoutMsはキュー待ちを数えない(処理開始からの計測)', async () => {
+    // 1件300msの直列ヘルパー。timeout=500msでも3件連続が全部成功する
+    // (旧実装は投入時起算のため2件目以降がtimeout→再投入→連鎖失敗した)
+    const slowHelper = join(dir, 'fake-serial-slow')
+    writeFileSync(
+      slowHelper,
+      `#!/usr/bin/env node
+const readline = require('node:readline')
+const rl = readline.createInterface({ input: process.stdin })
+console.log(JSON.stringify({ type: 'ready' }))
+const queue = []
+let busy = false
+function next() {
+  if (busy || queue.length === 0) return
+  busy = true
+  const req = queue.shift()
+  setTimeout(() => {
+    console.log(JSON.stringify({ id: req.id, text: 'slow:' + req.text }))
+    busy = false
+    next()
+  }, 300)
+}
+rl.on('line', (line) => {
+  if (!line.trim()) return
+  queue.push(JSON.parse(line))
+  next()
+})
+`
+    )
+    chmodSync(slowHelper, 0o755)
+    const translator = new AppleTranslator({
+      ...opts,
+      helperSrc: slowHelper,
+      helperBin: slowHelper,
+      label: 'apple-mt-slow',
+      requestTimeoutMs: 500
+    })
+    translators.push(translator)
+    const results = await Promise.all([
+      collect(translator, { text: 'a', targetLang: 'ja', sourceLang: 'en' }),
+      collect(translator, { text: 'b', targetLang: 'ja', sourceLang: 'en' }),
+      collect(translator, { text: 'c', targetLang: 'ja', sourceLang: 'en' })
+    ])
+    expect(results).toEqual(['slow:a', 'slow:b', 'slow:c'])
   })
 })

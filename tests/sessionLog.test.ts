@@ -10,6 +10,8 @@ import {
   parseEventLines
 } from '@shared/meetingLog'
 import type { TranscriptSegment } from '@shared/types'
+import { createApplicationSelection } from '@shared/languageProfile'
+import { catalogFixture } from './fixtures/languageCatalog'
 
 const seg = (id: string, text: string): TranscriptSegment => ({
   id,
@@ -58,6 +60,30 @@ describe('S35-1 会議フォルダの初期化', () => {
       meetingLang: 'en'
     })
     expect(existsSync(join(folder.dir, 'meeting.json'))).toBe(true)
+    expect(existsSync(join(folder.dir, 'meeting.json.tmp'))).toBe(false)
+  })
+
+  it('S11-8: e1 capability baselineを開始成功前の同一meeting.json writeへ保存する', () => {
+    const selection = createApplicationSelection(
+      { myLanguage: 'ja', meetingLanguage: 'en' },
+      'simultaneous',
+      'relay',
+      { local: true, cloud: 'relay' },
+      catalogFixture
+    )
+    const initialSelection = { ...selection, activeEpoch: 1 }
+    const folder = initMeetingFolder(base, {
+      stamp: 'meeting-20260816-150000',
+      t0WallMs: 10,
+      myLang: 'ja',
+      meetingLang: 'en',
+      initialSelection
+    })
+    const meta = JSON.parse(readFileSync(join(folder.dir, 'meeting.json'), 'utf8'))
+    expect(meta.initialCapabilitySelectionV2).toEqual({
+      eventVersion: 2,
+      initialSelection: JSON.parse(JSON.stringify(initialSelection))
+    })
     expect(existsSync(join(folder.dir, 'meeting.json.tmp'))).toBe(false)
   })
 })

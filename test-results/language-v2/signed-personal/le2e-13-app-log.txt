@@ -1,0 +1,7 @@
+
+DevTools listening on ws://127.0.0.1:56869/devtools/browser/78a93bda-0260-487a-988f-66415cc4097f
+[mic] access status: granted
+[mic] access status: granted
+
+DevTools listening on ws://127.0.0.1:56870/devtools/browser/d597085e-ceee-407a-be99-1f553015efcc
+[mic] access status: granted

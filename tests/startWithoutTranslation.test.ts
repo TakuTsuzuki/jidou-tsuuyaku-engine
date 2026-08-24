@@ -1,0 +1,449 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { BrowserWindow } from 'electron'
+import { IPC } from '@shared/ipc'
+import type { LanguagePreferencesSnapshot } from '@shared/languagePreferences'
+import type { AppStatus } from '@shared/types'
+
+vi.mock('../src/main/pipeline/stt', () => import('./helpers/listenSttMock'))
+vi.mock('../src/main/pipeline/llm', () => import('./helpers/llmMock'))
+vi.mock('../src/main/settings', () => import('./helpers/settingsMock'))
+vi.mock('../src/main/pipeline/translate/openai', () => import('./helpers/translatorMock'))
+
+import {
+  listenSessions,
+  remoteListenStartAttempts,
+  resetListenSttMock,
+  setListenSttStartError
+} from './helpers/listenSttMock'
+import { resetLlmMock } from './helpers/llmMock'
+import { resetSettingsMock } from './helpers/settingsMock'
+import { ListenPipeline } from '../src/main/listen'
+import {
+  buildRecordingStartInput,
+  type AudioSettingsForRecordingStart
+} from '../src/main/audio/recordingStartInput'
+import { CaptureTapLifecycle } from '../src/main/runtimeAudioGate'
+import { startRecordingCore } from '../src/main/audio/startRecordingCore'
+import { resolveTranslationFeatureAvailability } from '../src/main/language/translationFeatureAvailability'
+
+const audioSettings: AudioSettingsForRecordingStart = {
+  systemAudioPermission: 'required',
+  tapReadyTimeoutMs: 10_000
+}
+
+const preferences = (
+  hydration: LanguagePreferencesSnapshot['hydration'],
+  selfLanguage: LanguagePreferencesSnapshot['preferences']['selfLanguage'] = 'ja',
+  otherLanguage: LanguagePreferencesSnapshot['preferences']['otherLanguage'] = 'en'
+): LanguagePreferencesSnapshot => ({
+  hydration,
+  preferences: {
+    schemaVersion: 2,
+    revision: 1,
+    selfLanguage,
+    otherLanguage,
+    selfLanguageSource: 'user',
+    v1MtimeAtMigration: null
+  },
+  selectableLanguages: ['en', 'ja', 'zh-Hans', 'ko'],
+  pending: false,
+  issue: hydration === 'read_error' ? 'save_failed' : 'none'
+})
+
+function statusMessages(send: ReturnType<typeof vi.fn>): string[] {
+  return send.mock.calls
+    .filter(([channel]) => channel === IPC.M2R.STATUS)
+    .map(([, status]) => (status as { message?: string }).message)
+    .filter((message): message is string => typeof message === 'string')
+}
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  resetListenSttMock()
+  resetLlmMock(null)
+  resetSettingsMock()
+})
+
+afterEach(() => {
+  vi.clearAllTimers()
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+describe('LF-13 buildRecordingStartInput', () => {
+  it.each(['loading', 'read_error'] as const)(
+    'preferences %sでも失敗せずephemeral autoを返す',
+    (hydration) => {
+      const result = buildRecordingStartInput(audioSettings, preferences(hydration))
+      expect(result.sttHint).toBe('auto')
+      expect(result.tapReadyTimeoutMs).toBe(10_000)
+    }
+  )
+
+  it('readyでselfがwave-4写像可能なら具体hintを返し、other=nullはStartに影響しない', () => {
+    expect(buildRecordingStartInput(audioSettings, preferences('ready', 'ko', null))).toMatchObject({
+      sttHint: 'ko'
+    })
+  })
+
+  it('untrusted provider写像不能のselfはautoへ倒し、preferencesへautoを書かない', () => {
+    const providerUnmappedButSelectable = structuredClone(preferences('ready'))
+    Reflect.set(providerUnmappedButSelectable.preferences, 'selfLanguage', 'ru')
+    Reflect.set(providerUnmappedButSelectable, 'selectableLanguages', [
+      ...providerUnmappedButSelectable.selectableLanguages,
+      'ru'
+    ])
+    Object.freeze(providerUnmappedButSelectable.preferences)
+    Object.freeze(providerUnmappedButSelectable)
+    expect(buildRecordingStartInput(audioSettings, providerUnmappedButSelectable).sttHint).toBe('auto')
+    expect(providerUnmappedButSelectable.preferences.selfLanguage).toBe('ru')
+  })
+})
+
+describe('LF-14 Start core: STTは録音の必須gateではない', () => {
+  const coreInput = {
+    systemAudioPermission: 'required' as const,
+    sttHint: 'auto' as const,
+    tapReadyTimeoutMs: 10_000 as const
+  }
+  const status = (listening: boolean): AppStatus => ({
+    listening,
+    sttEngine: listening ? 'test-stt' : '-',
+    sttReady: listening,
+    translatorReady: false,
+    processingMode: 'local'
+  })
+
+  it('production handlerと同じownerでpermission→meeting/journal+STT→tapの順を守る', async () => {
+    const order: string[] = []
+    let current = status(false)
+    const result = await startRecordingCore(coreInput, {
+      currentStatus: () => current,
+      ensurePermission: async () => { order.push('permission'); return true },
+      prepareMeeting: () => order.push('meeting:prepare'),
+      startListen: async () => {
+        order.push('journal+stt:start')
+        current = status(true)
+        return current
+      },
+      startTap: async () => { order.push('tap:start'); return { ok: true, changed: true } },
+      announceTapFailure: vi.fn(),
+      rollback: vi.fn()
+    })
+    expect(result.listening).toBe(true)
+    expect(order).toEqual(['permission', 'meeting:prepare', 'journal+stt:start', 'tap:start'])
+  })
+
+  it('permission拒否はListen/tapを起動せず同じhandlerを再試行できる', async () => {
+    let current = status(false)
+    const startListen = vi.fn()
+    const startTap = vi.fn()
+    const deps = {
+      currentStatus: () => current,
+      ensurePermission: vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true),
+      prepareMeeting: vi.fn(),
+      startListen: startListen.mockImplementation(async () => {
+        current = status(true)
+        return current
+      }),
+      startTap: startTap.mockResolvedValue({ ok: true, changed: true }),
+      announceTapFailure: vi.fn(),
+      rollback: vi.fn()
+    }
+    await expect(startRecordingCore(coreInput, deps)).resolves.toMatchObject({ listening: false })
+    expect(startListen).not.toHaveBeenCalled()
+    expect(startTap).not.toHaveBeenCalled()
+    await expect(startRecordingCore(coreInput, deps)).resolves.toMatchObject({ listening: true })
+  })
+
+  it('Listenのjournal/probe失敗statusではtapを開始しない', async () => {
+    const startTap = vi.fn()
+    const result = await startRecordingCore(coreInput, {
+      currentStatus: () => status(false),
+      ensurePermission: vi.fn().mockResolvedValue(true),
+      prepareMeeting: vi.fn(),
+      startListen: vi.fn().mockResolvedValue(status(false)),
+      startTap,
+      announceTapFailure: vi.fn(),
+      rollback: vi.fn()
+    })
+    expect(result.listening).toBe(false)
+    expect(startTap).not.toHaveBeenCalled()
+  })
+
+  it.each(['permission_denied', 'tap_ready_timeout', 'tap_start_failed', 'stale'] as const)(
+    'tap lifecycleの%sは起動済みListenをrollbackしretry可能にする',
+    async (reason) => {
+      const rollback = vi.fn().mockResolvedValue(status(false))
+      const announceTapFailure = vi.fn()
+      const result = await startRecordingCore(coreInput, {
+        currentStatus: () => status(false),
+        ensurePermission: vi.fn().mockResolvedValue(true),
+        prepareMeeting: vi.fn(),
+        startListen: vi.fn().mockResolvedValue(status(true)),
+        startTap: vi.fn().mockResolvedValue({ ok: false, reason }),
+        announceTapFailure,
+        rollback
+      })
+      expect(result.listening).toBe(false)
+      expect(announceTapFailure).toHaveBeenCalledTimes(1)
+      expect(rollback).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  it('listening中の再Startはproduction owner内でno-op', async () => {
+    const ensurePermission = vi.fn()
+    const result = await startRecordingCore(coreInput, {
+      currentStatus: () => status(true),
+      ensurePermission,
+      prepareMeeting: vi.fn(),
+      startListen: vi.fn(),
+      startTap: vi.fn(),
+      announceTapFailure: vi.fn(),
+      rollback: vi.fn()
+    })
+    expect(result.listening).toBe(true)
+    expect(ensurePermission).not.toHaveBeenCalled()
+  })
+
+  it('STT初回起動失敗でもlistening=trueでAudioJournalへ音声を保持する', async () => {
+    const send = vi.fn()
+    const win = { webContents: { send } } as unknown as BrowserWindow
+    const pipeline = new ListenPipeline(() => win)
+    setListenSttStartError(new Error('whisper model missing'))
+
+    const status = await pipeline.start({ meetingLang: 'auto', myLang: 'ja' })
+    pipeline.pushAudio(new Int16Array(800).buffer as ArrayBuffer)
+
+    expect(status.listening).toBe(true)
+    expect(status.sttReady).toBe(false)
+    expect(pipeline.listenFlow().remote.ingestFrames).toBe(1)
+    expect(statusMessages(send).some((message) => message.includes('音声認識'))).toBe(true)
+  })
+
+  it('1/2/4/8/16秒の5回だけ再試行し、打切り後は永続バナー+手動再試行状態にする', async () => {
+    const send = vi.fn()
+    const win = { webContents: { send } } as unknown as BrowserWindow
+    const pipeline = new ListenPipeline(() => win)
+    setListenSttStartError(new Error('offline'))
+
+    await pipeline.start({ meetingLang: 'auto', myLang: 'ja' })
+    expect(remoteListenStartAttempts).toBe(1)
+    await vi.advanceTimersByTimeAsync(999)
+    expect(remoteListenStartAttempts).toBe(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(remoteListenStartAttempts).toBe(2)
+    await vi.advanceTimersByTimeAsync(1_999)
+    expect(remoteListenStartAttempts).toBe(2)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(remoteListenStartAttempts).toBe(3)
+    await vi.advanceTimersByTimeAsync(4_000)
+    expect(remoteListenStartAttempts).toBe(4)
+    await vi.advanceTimersByTimeAsync(8_000)
+    expect(remoteListenStartAttempts).toBe(5)
+    await vi.advanceTimersByTimeAsync(16_000)
+    expect(remoteListenStartAttempts).toBe(6)
+
+    expect(listenSessions).toHaveLength(0)
+    expect(pipeline.sttRetrySnapshot()).toEqual({ attempts: 5, exhausted: true })
+    expect(statusMessages(send).at(-1)).toContain('手動で再試行')
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(pipeline.sttRetrySnapshot()).toEqual({ attempts: 5, exhausted: true })
+    expect(remoteListenStartAttempts).toBe(6)
+  })
+
+  it('STT停止区間をmeeting journalへgapとして残し、手動再試行で復帰できる', async () => {
+    const pipeline = new ListenPipeline(() => null)
+    setListenSttStartError(new Error('offline'))
+    await pipeline.start({ meetingLang: 'auto', myLang: 'ja' })
+    await vi.advanceTimersByTimeAsync(31_100)
+
+    expect(pipeline.sttGapSnapshot()).toMatchObject({ open: true })
+    setListenSttStartError(null)
+    await pipeline.retrySttManually()
+
+    expect(pipeline.getStatus().sttReady).toBe(true)
+    expect(pipeline.sttGapSnapshot()).toMatchObject({ open: false })
+  })
+
+  it('listening中の再Startはno-opで既存status/sessionを返す', async () => {
+    const pipeline = new ListenPipeline(() => null)
+    const first = await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    const count = listenSessions.length
+    const second = await pipeline.start({ meetingLang: 'ja', myLang: 'en' })
+    expect(second).toEqual(first)
+    expect(listenSessions).toHaveLength(count)
+    expect(pipeline.getLangs()).toEqual({ meetingLang: 'en', myLang: 'ja' })
+  })
+
+  it('翻訳guard failureやbilling lane停止は録音/STT/journalを停止しない', async () => {
+    const pipeline = new ListenPipeline(() => null)
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    const before = pipeline.getStatus()
+    const guarded = resolveTranslationFeatureAvailability(
+      'simultaneous',
+      { selfLanguage: 'ja', otherLanguage: 'en' },
+      {
+        hasPairCapability: false,
+        path: 'local',
+        localPairReadiness: 'unsupported',
+        hasCredential: false,
+        quotaState: { kind: 'unknown' },
+        ninjaMic: { device: 'ready', selfTest: 'ok' },
+        whisperModel: 'ready',
+        preferencesReadable: true
+      }
+    )
+    pipeline.pushAudio(new Int16Array(800).buffer as ArrayBuffer)
+    expect(guarded).toMatchObject({ available: false, reason: 'pair_unavailable' })
+    expect(pipeline.getStatus()).toMatchObject({ listening: true, sttReady: before.sttReady })
+    expect(pipeline.listenFlow().remote.ingestFrames).toBe(1)
+
+    const source = readFileSync(join(process.cwd(), 'src/main/index.ts'), 'utf8')
+    const cloudStop = source.slice(
+      source.indexOf('onCloudLaneStopped:'),
+      source.indexOf('onCloudAttemptReady:')
+    )
+    expect(cloudStop).not.toContain('listen.stop')
+    expect(cloudStop).toContain('speak.stopLive')
+    expect(cloudStop).toContain('speak.cancel')
+    expect(listenSessions[0]?.close).not.toHaveBeenCalled()
+  })
+})
+
+describe('LF-14 capture permission/tap readiness/rollback', () => {
+  it('permission拒否はtapを起動せずStart失敗、再試行可能', async () => {
+    const startTap = vi.fn()
+    const lifecycle = new CaptureTapLifecycle({
+      ensurePermission: vi.fn().mockResolvedValue(false),
+      startTap,
+      timeoutMs: 10_000
+    })
+    await expect(lifecycle.start()).resolves.toMatchObject({ ok: false, reason: 'permission_denied' })
+    expect(startTap).not.toHaveBeenCalled()
+    await expect(lifecycle.start()).resolves.toMatchObject({ ok: false, reason: 'permission_denied' })
+  })
+
+  it('tap ready timeoutは10秒でpartial helperをstopし、次のStartで再試行できる', async () => {
+    const stop = vi.fn()
+    const startTap = vi.fn()
+      .mockReturnValueOnce({ ready: new Promise<boolean>(() => {}), stop })
+      .mockReturnValueOnce({ ready: Promise.resolve(true), stop: vi.fn() })
+    const lifecycle = new CaptureTapLifecycle({
+      ensurePermission: vi.fn().mockResolvedValue(true),
+      startTap,
+      timeoutMs: 10_000
+    })
+    const pending = lifecycle.start()
+    await vi.advanceTimersByTimeAsync(10_000)
+    await expect(pending).resolves.toMatchObject({ ok: false, reason: 'tap_ready_timeout' })
+    expect(stop).toHaveBeenCalledTimes(1)
+    expect(lifecycle.active()).toBe(false)
+    await expect(lifecycle.start()).resolves.toMatchObject({ ok: true, changed: true })
+    expect(startTap).toHaveBeenCalledTimes(2)
+  })
+
+  it('tap start同期throwはhandle未取得でactive=falseを保ち、次回再試行できる', async () => {
+    const startTap = vi.fn()
+      .mockImplementationOnce(() => { throw new Error('spawn failed') })
+      .mockReturnValueOnce({ ready: Promise.resolve(true), stop: vi.fn() })
+    const lifecycle = new CaptureTapLifecycle({
+      ensurePermission: vi.fn().mockResolvedValue(true),
+      startTap,
+      timeoutMs: 10_000
+    })
+    await expect(lifecycle.start()).resolves.toMatchObject({
+      ok: false,
+      reason: 'tap_start_failed'
+    })
+    expect(lifecycle.active()).toBe(false)
+    await expect(lifecycle.start()).resolves.toMatchObject({ ok: true, changed: true })
+  })
+
+  it('tap ready promiseのrejectもpartial helperをstopし、再試行可能にする', async () => {
+    const stop = vi.fn()
+    const lifecycle = new CaptureTapLifecycle({
+      ensurePermission: vi.fn().mockResolvedValue(true),
+      startTap: vi.fn().mockReturnValue({
+        ready: Promise.reject(new Error('helper exited before ready')),
+        stop
+      }),
+      timeoutMs: 10_000
+    })
+    await expect(lifecycle.start()).resolves.toMatchObject({
+      ok: false,
+      reason: 'tap_start_failed'
+    })
+    expect(stop).toHaveBeenCalledTimes(1)
+    expect(lifecycle.active()).toBe(false)
+  })
+
+  it('並行start/restartはstale helperをready判定前にkillし、最新edgeだけtrueを返す', async () => {
+    const ready: Array<(value: boolean) => void> = []
+    const stops = [vi.fn(), vi.fn()]
+    let started = 0
+    const lifecycle = new CaptureTapLifecycle({
+      ensurePermission: vi.fn().mockResolvedValue(true),
+      startTap: vi.fn().mockImplementation(() => {
+        const index = started++
+        return {
+          ready: new Promise<boolean>((resolve) => ready.push(resolve)),
+          stop: stops[index]
+        }
+      }),
+      timeoutMs: 10_000
+    })
+
+    const oldStart = lifecycle.start()
+    await Promise.resolve()
+    const replacement = lifecycle.restart()
+    await Promise.resolve()
+    expect(stops[0]).toHaveBeenCalledTimes(1)
+    ready[0](true)
+    ready[1](true)
+    await expect(oldStart).resolves.toMatchObject({ ok: false, reason: 'stale' })
+    await expect(replacement).resolves.toMatchObject({ ok: true })
+    expect(lifecycle.active()).toBe(true)
+  })
+
+  it('active中の再Startはno-opでhelperを増やさない', async () => {
+    const startTap = vi.fn().mockReturnValue({ ready: Promise.resolve(true), stop: vi.fn() })
+    const lifecycle = new CaptureTapLifecycle({
+      ensurePermission: vi.fn().mockResolvedValue(true),
+      startTap,
+      timeoutMs: 10_000
+    })
+    await expect(lifecycle.start()).resolves.toMatchObject({ ok: true, changed: true })
+    await expect(lifecycle.start()).resolves.toMatchObject({ ok: true, changed: false })
+    expect(startTap).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('Start IPCは翻訳・言語・課金gateから独立する', () => {
+  it('LISTEN_STARTは引数なしで、旧translation gatesとpurchase recovery直呼びを持たない', () => {
+    const source = readFileSync(join(process.cwd(), 'src/main/index.ts'), 'utf8')
+    const startHandler = source.slice(
+      source.indexOf('IPC.R2M.LISTEN_START'),
+      source.indexOf('IPC.R2M.LISTEN_STOP')
+    )
+    expect(startHandler).not.toContain('expectedSnapshotRevision')
+    expect(startHandler).not.toContain('languageBootstrap.controller.canStart')
+    expect(startHandler).not.toContain('selectRuntimeCapability')
+    expect(startHandler).not.toContain('authorizeCloudAttempt')
+    expect(startHandler).not.toContain('recoverPurchaseSingleFlight')
+    expect(startHandler).toContain('startRecordingCore(input')
+    expect(source).toContain("import { startRecordingCore } from './audio/startRecordingCore'")
+  })
+
+  it('renderer/preloadのLISTEN_STARTも引数なし', () => {
+    const preload = readFileSync(join(process.cwd(), 'src/preload/index.ts'), 'utf8')
+    const app = readFileSync(join(process.cwd(), 'src/renderer/src/App.tsx'), 'utf8')
+    expect(preload).toContain('listenStart: () =>')
+    expect(preload).toContain('ipcRenderer.invoke(IPC.R2M.LISTEN_START)')
+    expect(app).toContain('window.cockpit?.listenStart()')
+    expect(app).not.toContain('expectedSnapshotRevision')
+  })
+
+})

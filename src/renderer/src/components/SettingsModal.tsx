@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { RefObject } from 'react'
 import type {
   ProcessingMode,
   PttKey,
@@ -8,6 +9,7 @@ import type {
 import { PTT_KEY_LABEL } from '@shared/types'
 import { formatGlossary, parseGlossary } from '@shared/brief'
 import { EditionCredentialSettings } from '@edition/renderer'
+import { SettingsLanguageEditor } from './language/SettingsLanguageEditor'
 
 const PTT_KEYS: PttKey[] = ['fn', 'rcmd', 'ropt', 'rctrl', 'none']
 
@@ -33,7 +35,11 @@ export function SettingsModal({
   focusSection,
   onClose,
   onSaved,
-  onOpenGuide
+  onOpenGuide,
+  onOpenBilling,
+  billingButtonRef,
+  modalRef,
+  suspended = false
 }: {
   deviceInfo: DeviceStatusInfo
   /** S26-8: クリッカブルステータスからの節ジャンプ(LLMバッジ→apiKey等) */
@@ -42,13 +48,19 @@ export function SettingsModal({
   onSaved?: (settings: SafeSettings) => void
   /** セットアップ診断(音声デバイス節から開く) */
   onOpenGuide?: () => void
-}): React.JSX.Element {
+  onOpenBilling: () => void
+  billingButtonRef?: RefObject<HTMLButtonElement | null>
+  modalRef?: RefObject<HTMLDivElement | null>
+  suspended?: boolean
+}): React.JSX.Element | null {
   const [s, setS] = useState<SafeSettings | null>(null)
   const [patch, setPatch] = useState<SettingsPatch>({})
   const [openaiKeyDraft, setOpenaiKeyDraft] = useState('')
   const [glossaryText, setGlossaryText] = useState('')
   const [saved, setSaved] = useState(false)
-
+  // mode即時保存とフッター保存は同じIPCを並行して通り得る。遅い旧応答が
+  // 新しいAPIキー保存後のcloud表示をlocalへ巻き戻さないようlast-write-winsにする。
+  const saveGeneration = useRef(0)
   useEffect(() => {
     void window.cockpit?.getSettings().then((loaded) => {
       if (!loaded) return
@@ -67,6 +79,17 @@ export function SettingsModal({
     })
   }, [focusSection])
 
+  useEffect(() => {
+    if (suspended) return
+    const closeOnEscape = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      onClose()
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [onClose, suspended])
+
   const set = <K extends keyof SettingsPatch>(k: K, v: SettingsPatch[K]): void => {
     setS((prev) => (prev ? { ...prev, [k]: v } : prev))
     setPatch((prev) => ({ ...prev, [k]: v }))
@@ -79,10 +102,11 @@ export function SettingsModal({
   }
 
   const setMode = async (processingMode: ProcessingMode): Promise<void> => {
+    const generation = ++saveGeneration.current
     setS((prev) => (prev ? { ...prev, processingMode } : prev))
     setSaved(false)
     const result = await window.cockpit?.saveSettings({ processingMode })
-    if (result) {
+    if (result && generation === saveGeneration.current) {
       setS(result)
       onSaved?.(result)
       setSaved(true)
@@ -90,18 +114,20 @@ export function SettingsModal({
   }
 
   const save = async (): Promise<void> => {
+    const generation = ++saveGeneration.current
     const keyPatch: SettingsPatch = {}
     if (openaiKeyDraft.trim()) keyPatch.openaiApiKey = openaiKeyDraft.trim()
     const result = await window.cockpit?.saveSettings({ ...patch, ...keyPatch })
-    if (result) {
+    if (result && generation === saveGeneration.current) {
       setS(result)
       onSaved?.(result)
+      setPatch({})
+      setOpenaiKeyDraft('')
+      setSaved(true)
     }
-    setPatch({})
-    setOpenaiKeyDraft('')
-    setSaved(true)
   }
 
+  if (suspended) return null
   if (!s) return <div className="modal-backdrop" onClick={onClose} />
 
   const micFollowing =
@@ -111,8 +137,9 @@ export function SettingsModal({
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
-        <h3>設定</h3>
+      <div ref={modalRef} className="modal" role="dialog" aria-modal="true" aria-labelledby="settings-title" onClick={(e) => e.stopPropagation()}>
+        <h3 id="settings-title">設定</h3>
+        <div className="modal-scroll-content">
 
         <h4>処理モード</h4>
         <div className="settings-row">
@@ -164,6 +191,17 @@ export function SettingsModal({
             setSaved(false)
           }}
         />
+
+        <h4>料金と利用状況</h4>
+        <div className="settings-row">
+          <span>
+            残高、利用中のレーン、購入の反映状況
+            <small>会議と議事録を続けたまま確認できます</small>
+          </span>
+          <button ref={billingButtonRef} className="secondary" onClick={onOpenBilling}>
+            料金と利用状況を開く
+          </button>
+        </div>
 
             <h4>会議ブリーフ</h4>
             <label className="settings-row">
@@ -293,6 +331,11 @@ export function SettingsModal({
             </small>
           </span>
         </label>
+
+        {/* 言語検索は57件の大きな一覧になるため、APIキー・料金・通訳操作・
+            音声デバイス・保存を先に確認できるよう設定本文の最後へ置く。 */}
+        <SettingsLanguageEditor />
+        </div>
 
         <div className="modal-actions">
           <span className="saved-note">{saved ? '✓ 保存しました(即時反映)' : ''}</span>

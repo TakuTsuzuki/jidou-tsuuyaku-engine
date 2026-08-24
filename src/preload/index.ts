@@ -1,14 +1,39 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { IPC } from '@shared/ipc'
+import { editionApi } from '@edition/preload'
+import type { CommercialPreloadApi, PersonalPreloadApi } from './edition/types'
 import type {
   AppStatus,
-  ListenOptions,
   LoopbackResult,
   SafeSettings,
   SettingsPatch,
   SetupSummary
 } from '@shared/types'
 import type { HistoryListData, HistorySessionData } from '@shared/history'
+import type {
+  LanguagePreferencesCommand,
+  LanguagePreferencesCommandResult,
+  LanguagePreferencesSnapshotResult
+} from '@shared/languagePreferences'
+import type {
+  LocalTranslationPair,
+  LocalTranslationReadinessResult
+} from '@shared/localTranslationReadiness'
+
+export const LANGUAGE_PREFERENCES_IPC_TIMEOUT_MS = 10_000
+
+function invokeLanguagePreferencesWithTimeout<T>(
+  promise: Promise<T>,
+  timeoutResult: T
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const deadline = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(timeoutResult), LANGUAGE_PREFERENCES_IPC_TIMEOUT_MS)
+  })
+  return Promise.race([promise, deadline]).finally(() => {
+    if (timer !== null) clearTimeout(timer)
+  })
+}
 
 /** rendererへ公開するAPI。チャンネルはIPC定数のみ許可 */
 const api = {
@@ -16,9 +41,8 @@ const api = {
   // main所有のネイティブセッションへ移設。マイクPCMはIPC境界を渡らない)
   // S33-4b: sendDebugTxAudio/speakPlaybackDone/reportAudioFlowも撤去(再生とsink選択が
   // main所有のネイティブ再生になり、音声PCM・再生完了・流量カウンタはIPC境界を渡らない)
-  listenStart: (opts?: ListenOptions) => ipcRenderer.invoke(IPC.R2M.LISTEN_START, opts),
+  listenStart: () => ipcRenderer.invoke(IPC.R2M.LISTEN_START),
   listenStop: () => ipcRenderer.invoke(IPC.R2M.LISTEN_STOP),
-  setListenLangs: (opts: ListenOptions) => ipcRenderer.invoke(IPC.R2M.LISTEN_SET_LANGS, opts),
   threadReset: (): Promise<void> => ipcRenderer.invoke(IPC.R2M.THREAD_RESET),
   speakCommit: (textEn: string) => ipcRenderer.invoke(IPC.R2M.SPEAK_COMMIT, textEn),
   /** S31-1: 通訳ボタン(GUI)。ホットキーと同じ状態機械へ入る */
@@ -63,23 +87,39 @@ const api = {
   /** 差分のみ送る。APIキーは新しい値を入れた時だけpatchに含める(空文字=削除) */
   saveSettings: (patch: SettingsPatch): Promise<SafeSettings> =>
     ipcRenderer.invoke(IPC.R2M.SETTINGS_SET, patch),
+  languagePreferencesSnapshot: (): Promise<LanguagePreferencesSnapshotResult> =>
+    invokeLanguagePreferencesWithTimeout(
+      ipcRenderer.invoke(IPC.R2M.LANGUAGE_PREFERENCES_SNAPSHOT_GET),
+      { ok: false, reason: 'deadline_exceeded' }
+    ),
+  languagePreferencesCommand: (
+    command: LanguagePreferencesCommand
+  ): Promise<LanguagePreferencesCommandResult> =>
+    invokeLanguagePreferencesWithTimeout(
+      ipcRenderer.invoke(IPC.R2M.LANGUAGE_PREFERENCES_COMMAND, command),
+      { ok: false, reason: 'deadline_exceeded' }
+    ),
+  localTranslationReadiness: (
+    pair: LocalTranslationPair
+  ): Promise<LocalTranslationReadinessResult> =>
+    invokeLanguagePreferencesWithTimeout(
+      ipcRenderer.invoke(IPC.R2M.LANGUAGE_LOCAL_READINESS, pair),
+      { ok: false, reason: 'deadline_exceeded' }
+    ),
+  prepareLocalTranslation: (
+    pair: LocalTranslationPair
+  ): Promise<LocalTranslationReadinessResult> =>
+    ipcRenderer.invoke(IPC.R2M.LANGUAGE_LOCAL_PREPARE, pair),
   openPrivacySettings: () => ipcRenderer.invoke(IPC.R2M.OPEN_PRIVACY_SETTINGS),
   runSetup: (): Promise<SetupSummary> => ipcRenderer.invoke(IPC.R2M.SETUP_RUN),
   /** S6-7(S33-4b): AI音声経路の自己診断(mainのネイティブループバック検証) */
   runAudioSelfTest: (): Promise<LoopbackResult> => ipcRenderer.invoke(IPC.R2M.SETUP_DIAG),
   /** S7-15: 初期状態のpull同期(push購読前のannounce取り逃がし対策) */
   getStatus: (): Promise<AppStatus> => ipcRenderer.invoke(IPC.R2M.STATUS_GET),
-  // S38/T98: only main owns safeStorage and its tokens. Renderer receives opaque display DTOs.
-  commercialAuth: (): Promise<unknown> => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_AUTH_GET),
-  commercialLogin: (): Promise<unknown> => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_LOGIN),
-  commercialLogout: (): Promise<unknown> => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_LOGOUT),
-  commercialRefreshAccount: (): Promise<unknown> => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_ACCOUNT_REFRESH),
-  commercialQuota: (): Promise<unknown> => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_QUOTA_GET),
-  commercialCatalog: (): Promise<unknown> => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_CATALOG_GET),
-  commercialConsents: (): Promise<unknown> => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_CONSENTS_GET),
-  commercialAcceptConsents: (requirements: unknown): Promise<unknown> =>
-    ipcRenderer.invoke(IPC.R2M.COMMERCIAL_CONSENTS_ACCEPT, requirements),
-  commercialPurchasePack: (): Promise<unknown> => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_PACK_PURCHASE),
+  retryWhisperModel: (): Promise<void> => ipcRenderer.invoke(IPC.R2M.STT_MODEL_RETRY),
+  billingParityFixture: (command?: unknown): Promise<unknown> =>
+    ipcRenderer.invoke(IPC.R2M.BILLING_PARITY_FIXTURE, command),
+  ...editionApi,
   on: (channel: string, listener: (...args: unknown[]) => void) => {
     const valid = Object.values(IPC.M2R) as string[]
     if (!valid.includes(channel)) throw new Error(`unknown channel: ${channel}`)
@@ -93,4 +133,5 @@ const api = {
 
 contextBridge.exposeInMainWorld('cockpit', api)
 
-export type CockpitApi = typeof api
+/** Build-time union: Personal omits these methods at runtime; edition aliases prevent Personal callers. */
+export type CockpitApi = typeof api & CommercialPreloadApi & PersonalPreloadApi

@@ -20,7 +20,7 @@ vi.mock('../src/main/pipeline/minutes/LiveMinutesGenerator', () => ({
   }
 }))
 
-import { listenSessions, resetListenSttMock } from './helpers/listenSttMock'
+import { listenSessions, resetListenSttMock, setListenSttName } from './helpers/listenSttMock'
 import { resetLlmMock } from './helpers/llmMock'
 import { resetSettingsMock } from './helpers/settingsMock'
 import { resetTranslatorMock, translateCalls } from './helpers/translatorMock'
@@ -72,6 +72,163 @@ describe('S11-2: 言語ライブ切替時の訳バックフィル', () => {
     const finals = pipeline.getStore().finalSegments()
     expect(finals).toHaveLength(1)
     expect(finals[0].translations).toEqual({ ja: 'ja訳:hello', zh: 'zh訳:hello' })
+  })
+})
+
+describe('S11: 言語切替のセッション整合性', () => {
+  it('再接続後にprovider idが再利用されても別セグメントになり、旧イベントは無視する', async () => {
+    const send = vi.fn()
+    const win = { webContents: { send } } as unknown as BrowserWindow
+    const pipeline = new ListenPipeline(() => win)
+    await flush()
+    await pipeline.start({ meetingLang: 'ja', myLang: 'en' })
+
+    listenSessions[0].emit({
+      utteranceId: 'u0',
+      text: '切替前です。',
+      isFinal: true,
+      lang: 'ja',
+      startMs: 0,
+      endMs: 800
+    })
+    await pipeline.setLangsLive({ meetingLang: 'auto', myLang: 'en' })
+    expect(listenSessions[2].opts.language).toBe('auto')
+    listenSessions[2].emit({
+      utteranceId: 'u0',
+      text: 'After switching.',
+      isFinal: true,
+      lang: 'en',
+      startMs: 0,
+      endMs: 800
+    })
+    listenSessions[0].emit({
+      utteranceId: 'late-old',
+      text: '旧セッションの遅延結果',
+      isFinal: true,
+      lang: 'ja',
+      startMs: 900,
+      endMs: 1_200
+    })
+
+    const finals = pipeline.getStore().finalSegments()
+    expect(finals.map((segment) => segment.text)).toEqual(['切替前です。', 'After switching.'])
+    expect(new Set(finals.map((segment) => segment.id)).size).toBe(2)
+    expect(finals.some((segment) => segment.text.includes('旧セッション'))).toBe(false)
+  })
+
+  it('連続変更は最後の言語だけでセッションを開始する', async () => {
+    const pipeline = new ListenPipeline(() => null)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    const first = pipeline.setLangsLive({ meetingLang: 'ja', myLang: 'en' })
+    const second = pipeline.setLangsLive({ meetingLang: 'zh', myLang: 'en' })
+    await Promise.all([first, second])
+    expect(listenSessions.at(-1)?.opts.language).toBe('zh')
+    expect(listenSessions.filter((session) => session.opts.channel === 'remote')).toHaveLength(2)
+  })
+
+  it('autoで言語メタデータがなくても日本語を日本語へ翻訳しない', async () => {
+    const pipeline = new ListenPipeline(() => null)
+    await flush()
+    await pipeline.start({ meetingLang: 'auto', myLang: 'ja' })
+    listenSessions[0].emit({
+      utteranceId: 'ja-auto',
+      text: 'これは日本語の発話です。',
+      isFinal: true,
+      startMs: 0,
+      endMs: 800
+    })
+    await flush()
+    expect(translateCalls).toEqual([])
+    expect(pipeline.getStore().finalSegments()[0].lang).toBe('ja')
+  })
+})
+
+describe('R17: 非同期話者判定後のpartial掃除', () => {
+  it('先行finalへ結合した別IDのpartialを明示的に削除する', async () => {
+    const send = vi.fn()
+    const win = { webContents: { send } } as unknown as BrowserWindow
+    const pipeline = new ListenPipeline(() => win)
+    await flush()
+    await pipeline.start({ meetingLang: 'ja', myLang: 'en' })
+
+    listenSessions[0].emit({
+      utteranceId: 'u2',
+      text: '後半',
+      isFinal: false,
+      lang: 'ja',
+      startMs: 1_000
+    })
+    listenSessions[0].emit({
+      utteranceId: 'u1',
+      text: '前半',
+      isFinal: true,
+      lang: 'ja',
+      speaker: 'S1',
+      startMs: 0,
+      endMs: 900
+    })
+    listenSessions[0].emit({
+      utteranceId: 'u2',
+      text: '後半',
+      isFinal: true,
+      lang: 'ja',
+      speaker: 'S1',
+      startMs: 1_000,
+      endMs: 1_400
+    })
+
+    expect(send).toHaveBeenCalledWith(IPC.M2R.TRANSCRIPT_REMOVE, { id: 'remote:g1:u2' })
+    expect(pipeline.getStore().finalSegments()).toEqual([
+      expect.objectContaining({ id: 'remote:g1:u1', text: '前半後半' })
+    ])
+  })
+})
+
+describe('S1-14: OpenAI直結remoteの製品発話確定', () => {
+  it('provider completedを即翻訳せず、逆順を戻して近接断片をまとめてから確定する', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(100_000)
+    setListenSttName('openai-realtime-stt')
+    const pipeline = new ListenPipeline(() => null)
+    await flush()
+    await pipeline.start({ meetingLang: 'ja', myLang: 'en' })
+
+    // 最初のdeltaで音声クロックをanchorし、completedだけを逆順で届ける。
+    listenSessions[0].emit({
+      utteranceId: 'early',
+      text: '前半',
+      isFinal: false,
+      lang: 'ja',
+      startMs: 0
+    })
+    listenSessions[0].emit({
+      utteranceId: 'later',
+      text: '後半。',
+      isFinal: true,
+      lang: 'ja',
+      speaker: 'S1',
+      startMs: 1_000,
+      endMs: 1_400
+    })
+    listenSessions[0].emit({
+      utteranceId: 'early',
+      text: '前半',
+      isFinal: true,
+      lang: 'ja',
+      speaker: 'S1',
+      startMs: 0,
+      endMs: 900
+    })
+
+    expect(pipeline.getStore().finalSegments()).toEqual([])
+    expect(translateCalls).toEqual([])
+    vi.advanceTimersByTime(1_800)
+    await flush()
+    expect(pipeline.getStore().finalSegments()).toEqual([
+      expect.objectContaining({ text: '前半後半。', isFinal: true })
+    ])
+    expect(translateCalls).toEqual([{ text: '前半後半。', targetLang: 'en' }])
   })
 })
 
@@ -181,8 +338,8 @@ describe('S19-3/S19-4: LogArbiter書き込み一元化と壁時計変換', () =>
       endMs: 2_000
     })
 
-    expect(send).toHaveBeenCalledWith(IPC.M2R.TRANSCRIPT_REMOVE, { id: 'remote-echo' })
-    expect(pipeline.getStore().finalSegments().some((seg) => seg.id === 'remote-echo')).toBe(false)
+    expect(send).toHaveBeenCalledWith(IPC.M2R.TRANSCRIPT_REMOVE, { id: 'remote:g1:remote-echo' })
+    expect(pipeline.getStore().finalSegments().some((seg) => seg.id.endsWith(':remote-echo'))).toBe(false)
   })
 
   it('採択済みremote原文と一致するS-T final(マイク混入)を除外しpartialも消す', async () => {
@@ -281,10 +438,49 @@ describe('S19-3/S19-4: LogArbiter書き込み一元化と壁時計変換', () =>
       endMs: 2_000
     })
 
-    expect(send).toHaveBeenCalledWith(IPC.M2R.TRANSCRIPT_REMOVE, { id: 'my-me-reverse' })
-    expect(pipeline.getStore().finalSegments().some((seg) => seg.id === 'my-me-reverse')).toBe(
+    expect(send).toHaveBeenCalledWith(IPC.M2R.TRANSCRIPT_REMOVE, { id: 'me:g1:me-reverse' })
+    expect(pipeline.getStore().finalSegments().some((seg) => seg.id.endsWith(':me-reverse'))).toBe(
       false
     )
+  })
+
+  it('スピーカー回り込みのme finalがremoteより先着しても、remote確定時に重複を取り除く', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(260_000)
+    const send = vi.fn()
+    const win = { webContents: { send } } as unknown as BrowserWindow
+    const pipeline = new ListenPipeline(() => win)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+
+    listenSessions[1].emit({
+      utteranceId: 'me-speaker-leak',
+      text: 'The quarterly budget review starts next Friday.',
+      isFinal: true,
+      lang: 'en',
+      startMs: 1_000,
+      endMs: 2_000
+    })
+    expect(pipeline.getStore().finalSegments()).toEqual([
+      expect.objectContaining({ id: 'me:g1:me-speaker-leak' })
+    ])
+
+    vi.setSystemTime(260_500)
+    listenSessions[0].emit({
+      utteranceId: 'remote-system-audio',
+      text: 'The quarterly budget review starts next Friday.',
+      isFinal: true,
+      lang: 'en',
+      startMs: 1_000,
+      endMs: 2_000
+    })
+
+    expect(send).toHaveBeenCalledWith(IPC.M2R.TRANSCRIPT_REMOVE, {
+      id: 'me:g1:me-speaker-leak'
+    })
+    expect(pipeline.getStore().finalSegments()).toEqual([
+      expect.objectContaining({ id: 'remote:g1:remote-system-audio' })
+    ])
   })
 
   it('remote音声クロックを最初のイベントで壁時計へアンカーする', async () => {
@@ -317,7 +513,13 @@ describe('S19-3/S19-4: LogArbiter書き込み一元化と壁時計変換', () =>
       endMs: 51_500
     })
 
-    const segments = sentSegments(send).filter((seg) => seg.id.startsWith('clock-'))
+    const segments = [
+      ...new Map(
+        sentSegments(send)
+          .filter((seg) => seg.id.includes(':clock-') && seg.isFinal)
+          .map((seg) => [seg.id, seg])
+      ).values()
+    ]
     expect(segments.map((seg) => seg.startMs)).toEqual([10_000, 11_000])
     expect(segments.map((seg) => seg.endMs)).toEqual([10_500, 11_500])
   })

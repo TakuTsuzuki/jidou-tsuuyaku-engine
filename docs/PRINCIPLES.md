@@ -322,9 +322,9 @@ RT出力言語のライブ追従を追加)/ Apple FM の `unsupportedLanguageOrL
 **守っているテスト**: `tests/langs.test.ts` / `tests/appleMt.test.ts`(zh→ja のケースを含む)/
 E2E V3(ja→en / en→ja / zh→ja)
 
-**前提**: 対応言語は ja / en / zh + 相手側 auto。auto は「相手の言語が不定」という意味であり、
-**自分の言語には auto を設定しない**(自分ch の STT が auto なのは別の理由 —
-[AP-06](ANTIPATTERNS.md#ap-06) を参照)。
+**前提**: 新profileのUI/session producerが扱う対応言語は具体的な ja / en / zh だけである。
+相手側`auto`はLanguage Settings V2 migration/history読込に限り、通訳先へ使わない。自分chのSTT内部認識方法が
+`auto`なのはUI言語値とは別の理由であり、[AP-06](ANTIPATTERNS.md#ap-06)の意味ゲートを通す。
 
 ---
 
@@ -344,8 +344,8 @@ E2E V3(ja→en / en→ja / zh→ja)
 ただしハッキングされて破滅するのは望まない」。課金安全を優先するあまり会議品質を落とす
 設計は、商品価値の源泉を守るために商品価値を毀損する本末転倒。
 
-**適用箇所**: server課金設計の全域(リレー・メータリング・ゲート類。正本=
-`../server/docs/billing/`、優先順位の設計反映=
+**適用箇所**: server(kakigori-server)課金設計の全域(リレー・メータリング・ゲート類。正本=
+`../../server/docs/billing/`、優先順位の設計反映=
 [R10提案](../../server/docs/billing/research/reviews/queue-perf-first-from-engine.md))/ engine側のクラウド縮退・
 ゲート設計 / 今後リアルタイム経路に機構を足すすべての判断。判断手順:
 「この機構が止め得るものは何か」→ 会議品質なら非同期化・先行予約・有界受容で置換できないか

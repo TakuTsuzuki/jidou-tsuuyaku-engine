@@ -1,11 +1,11 @@
-import type { AppStatus, Lang, ListenLang, SpeakState } from '@shared/types'
-import { LANG_LABEL } from '@shared/types'
+import type { AppStatus, SpeakState } from '@shared/types'
 import { LLM_TIER_LABEL, llmTier } from '@shared/llmTier'
 import { EllipsisIcon, SidebarLeftIcon, SidebarRightIcon } from './icons'
 import { EditionHeaderStatus } from '@edition/renderer'
-
-const MEETING_LANGS: ListenLang[] = ['auto', 'en', 'zh', 'ja']
-const MY_LANGS: Lang[] = ['ja', 'en', 'zh']
+import { HeaderLanguageControls } from './language/HeaderLanguageControls'
+import type { RefObject } from 'react'
+import { SttRecoveryBanner } from './SttRecoveryBanner'
+import { whisperModelPresentation } from '@shared/whisperModelStatus'
 
 /**
  * 上部ツールバー(S26-7 / DESIGN-UI-COCKPIT-V2 v1.6)。情報設計の思想:
@@ -19,24 +19,23 @@ const MY_LANGS: Lang[] = ['ja', 'en', 'zh']
  */
 export function HeaderBar({
   status,
-  meetingLang,
-  myLang,
   speakPhase,
   sidebarVisible,
   rightVisible,
   onToggleSidebar,
   onToggleRight,
   onOpenMenu,
-  onMeetingLangChange,
-  onMyLangChange,
   onToggleListen,
   onToggleLive,
   onOpenSettings,
-  onOpenApiSettings
+  onOpenApiSettings,
+  onOpenBilling,
+  onRetryWhisperModel,
+  settingsButtonRef,
+  billingButtonRef,
+  billingBadge
 }: {
   status: AppStatus | null
-  meetingLang: ListenLang
-  myLang: Lang
   speakPhase: SpeakState['phase']
   sidebarVisible: boolean
   rightVisible: boolean
@@ -44,13 +43,16 @@ export function HeaderBar({
   onToggleRight: () => void
   /** S26-7: 「…」オーバーフローメニューを開く(ネイティブ) */
   onOpenMenu: () => void
-  onMeetingLangChange: (l: ListenLang) => void
-  onMyLangChange: (l: Lang) => void
   onToggleListen: () => void
   onToggleLive: () => void
   onOpenSettings: () => void
   /** S26-8: クリッカブルステータス(LLMバッジ→設定のAPIキー節へ) */
   onOpenApiSettings: () => void
+  onOpenBilling: () => void
+  onRetryWhisperModel?: () => void
+  settingsButtonRef?: RefObject<HTMLButtonElement | null>
+  billingButtonRef?: RefObject<HTMLButtonElement | null>
+  billingBadge: { label: string; accessibleName: string; tone: 'neutral' | 'healthy' | 'warning' | 'danger' }
 }): React.JSX.Element {
   const listening = status?.listening ?? false
   const live = speakPhase === 'live'
@@ -60,6 +62,9 @@ export function HeaderBar({
   const cloudDown = status?.cloudActive === false
   // S8-10(v3): 会話中(Listen中)は任意のタイミングで切替可。逐次通訳の実行中にONすると中断して移行する
   const liveDisabled = !listening || localMode || cloudDown
+  const whisperPresentation = status?.whisperModelState
+    ? whisperModelPresentation(status.whisperModelState)
+    : null
 
   return (
     <header className="headerbar">
@@ -122,38 +127,20 @@ export function HeaderBar({
         </button>
       )}
 
-      <fieldset className="side-group">
-        <legend>相手の言語</legend>
-        <select
-          value={meetingLang}
-          title="相手が話す言語(明示指定時は認識言語を固定。自動判定は日英中以外の確定を除外)"
-          onChange={(e) => onMeetingLangChange(e.target.value as ListenLang)}
-        >
-          {MEETING_LANGS.map((l) => (
-            <option key={l} value={l}>
-              {LANG_LABEL[l]}
-            </option>
-          ))}
-        </select>
-      </fieldset>
-
-      <fieldset className="side-group">
-        <legend>自分の言語</legend>
-        <select
-          value={myLang}
-          title="自分が話す言語(字幕の翻訳先でもある。マイクはシステム既定と同じ実機へ自動追従)"
-          onChange={(e) => onMyLangChange(e.target.value as Lang)}
-        >
-          {MY_LANGS.map((l) => (
-            <option key={l} value={l}>
-              {LANG_LABEL[l]}
-            </option>
-          ))}
-        </select>
-      </fieldset>
+      <HeaderLanguageControls />
 
       {/* 状態表示(右寄せ) */}
       <span className="status">
+        <button
+          ref={billingButtonRef}
+          className={`badge badge-link billing-header-button ${billingBadge.tone}`}
+          data-billing-truthful="edition"
+          aria-label={billingBadge.accessibleName}
+          title={billingBadge.label === '料金と利用状況' ? 'Personal版はproviderへ直接請求' : billingBadge.accessibleName}
+          onClick={onOpenBilling}
+        >
+          {billingBadge.label}
+        </button>
         <EditionHeaderStatus />
         {/* S26-8: 状態表示は入口(クリックで設定のAPIキー節へ) */}
         {/* S29-1: モデル名でなく「選ぶ理由」を出す(判定は実プロバイダ=llmLocal)。
@@ -168,7 +155,12 @@ export function HeaderBar({
             {LLM_TIER_LABEL[llmTier(status.llmLocal)].badge}
           </button>
         )}
-        {status?.message && <span className="msg">{status.message}</span>}
+        {whisperPresentation?.message ? (
+          <SttRecoveryBanner
+            presentation={whisperPresentation}
+            onRetry={onRetryWhisperModel ?? (() => undefined)}
+          />
+        ) : status?.message ? <span className="msg">{status.message}</span> : null}
       </span>
 
       <button
@@ -178,7 +170,7 @@ export function HeaderBar({
       >
         <EllipsisIcon />
       </button>
-      <button className="settings-btn" title="設定(APIキー・通訳キー・デバイス状態など)" onClick={onOpenSettings}>
+      <button ref={settingsButtonRef} className="settings-btn" title="設定(APIキー・通訳キー・デバイス状態など)" onClick={onOpenSettings}>
         ⚙ 設定
       </button>
       {!rightVisible && (

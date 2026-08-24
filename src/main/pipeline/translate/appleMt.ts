@@ -54,7 +54,81 @@ async function ensureHelper(opts: AppleMtOptions): Promise<void> {
   return buildPromise
 }
 
-const pairCache = new Map<string, boolean>()
+export type ApplePairReadiness = 'installed' | 'supported' | 'unsupported' | 'unknown'
+
+const pairCache = new Map<string, ApplePairReadiness>()
+
+const cacheKey = (opts: AppleMtOptions, source: string, target: string): string =>
+  `${opts.helperBin}\u0000${source}:${target}`
+
+const parseReadiness = (value: unknown): ApplePairReadiness =>
+  value === 'installed' || value === 'supported' || value === 'unsupported' ? value : 'unknown'
+
+/**
+ * Apple Translationの端末別pair状態。通常呼出しは表示高速化用cacheを使い、
+ * Settings表示時とfeature開始直前はforce=trueで端末を再照会する。
+ */
+export async function probeApplePairReadiness(
+  opts: AppleMtOptions,
+  sourceLang: string,
+  targetLang: string,
+  options: { readonly force?: boolean } = {}
+): Promise<ApplePairReadiness> {
+  const source = opts.languages[sourceLang]
+  const target = opts.languages[targetLang]
+  if (!source || !target || source === target) return 'unknown'
+  const key = cacheKey(opts, source, target)
+  if (!options.force) {
+    const cached = pairCache.get(key)
+    if (cached !== undefined) return cached
+  }
+  try {
+    await ensureHelper(opts)
+    const pair = `${source}:${target}`
+    const stdout = await new Promise<string>((resolve, reject) => {
+      execFile(opts.helperBin, ['probe', pair], { timeout: opts.requestTimeoutMs }, (err, out) =>
+        err ? reject(err) : resolve(out)
+      )
+    })
+    const parsed = JSON.parse(stdout.trim()) as {
+      available?: boolean
+      pairs?: Record<string, unknown>
+    }
+    const readiness = parsed.available ? parseReadiness(parsed.pairs?.[pair]) : 'unknown'
+    pairCache.set(key, readiness)
+    return readiness
+  } catch {
+    pairCache.set(key, 'unknown')
+    return 'unknown'
+  }
+}
+
+/** ユーザー操作でsupported pairのApple言語資産を準備する。 */
+export async function prepareApplePair(
+  opts: AppleMtOptions,
+  sourceLang: string,
+  targetLang: string
+): Promise<ApplePairReadiness> {
+  const source = opts.languages[sourceLang]
+  const target = opts.languages[targetLang]
+  if (!source || !target || source === target) return 'unknown'
+  const key = cacheKey(opts, source, target)
+  try {
+    await ensureHelper(opts)
+    const stdout = await new Promise<string>((resolve, reject) => {
+      execFile(opts.helperBin, ['prepare', source, target], { timeout: 120_000 }, (err, out) =>
+        err ? reject(err) : resolve(out)
+      )
+    })
+    const parsed = JSON.parse(stdout.trim()) as { status?: unknown }
+    const readiness = parseReadiness(parsed.status)
+    pairCache.set(key, readiness)
+    return readiness
+  } catch {
+    pairCache.set(key, 'unknown')
+    return 'unknown'
+  }
+}
 
 /** ペア導入状況の照会(プロセス内キャッシュ)。不調はfalse=LLM縮退。 */
 export async function probeApplePair(
@@ -62,33 +136,7 @@ export async function probeApplePair(
   sourceLang: string,
   targetLang: string
 ): Promise<boolean> {
-  const source = opts.languages[sourceLang]
-  const target = opts.languages[targetLang]
-  if (!source || !target) return false
-  const key = `${source}:${target}`
-  const cached = pairCache.get(key)
-  if (cached !== undefined) return cached
-  try {
-    await ensureHelper(opts)
-    const codes = Object.values(opts.languages)
-    const pairs = codes.flatMap((a) => codes.filter((b) => b !== a).map((b) => `${a}:${b}`))
-    const stdout = await new Promise<string>((resolve, reject) => {
-      execFile(opts.helperBin, ['probe', ...pairs], { timeout: 30_000 }, (err, out) =>
-        err ? reject(err) : resolve(out)
-      )
-    })
-    const parsed = JSON.parse(stdout.trim()) as {
-      available: boolean
-      pairs: Record<string, string>
-    }
-    for (const pair of pairs) {
-      pairCache.set(pair, parsed.available && parsed.pairs[pair] === 'installed')
-    }
-    return pairCache.get(key) ?? false
-  } catch {
-    pairCache.set(key, false)
-    return false
-  }
+  return (await probeApplePairReadiness(opts, sourceLang, targetLang)) === 'installed'
 }
 
 type HelperProcess = ChildProcessByStdio<Writable, Readable, Readable>
@@ -185,13 +233,33 @@ export class AppleTranslator implements Translator {
     return this.readyPromise
   }
 
-  private async translateOnce(req: TranslateRequest & { sourceLang?: Lang }): Promise<string> {
+  /**
+   * S43-6: ヘルパー(translate-apple serve)はstdinを1件ずつ処理する完全直列ループなので、
+   * Node側も1-in-flightで流し、requestTimeoutMsは**処理開始(dispatch)起算**で計る。
+   * 旧実装は投入時に全要求のタイマーを起動していたため、先頭の長文1件で後続の
+   * キュー待ちが全滅し、失敗時の同文再投入(translateStream)が渋滞をさらに太らせた。
+   */
+  private dispatchChain: Promise<void> = Promise.resolve()
+
+  private translateOnce(req: TranslateRequest & { sourceLang?: Lang }): Promise<string> {
     // S30-3: source不明はヘルパー側で自動判定(candidates=サポート言語に制約)
     const source = req.sourceLang ? this.opts.languages[req.sourceLang] : 'auto'
     const target = this.opts.languages[req.targetLang]
     if (!source || !target) {
-      throw new Error(`apple-mt unsupported pair: ${req.sourceLang}->${req.targetLang}`)
+      return Promise.reject(
+        new Error(`apple-mt unsupported pair: ${req.sourceLang}->${req.targetLang}`)
+      )
     }
+    const run = this.dispatchChain.then(() => this.dispatchRequest(source, target, req.text))
+    // 個々の失敗でチェーンを止めない(次の要求は通常どおり流す)
+    this.dispatchChain = run.then(
+      () => undefined,
+      () => undefined
+    )
+    return run
+  }
+
+  private async dispatchRequest(source: string, target: string, text: string): Promise<string> {
     await this.ensureChild()
     const id = this.nextId++
     return new Promise<string>((resolve, reject) => {
@@ -214,7 +282,7 @@ export class AppleTranslator implements Translator {
           id,
           source,
           target,
-          text: req.text,
+          text,
           ...(source === 'auto' ? { candidates: Object.values(this.opts.languages) } : {})
         }) + '\n'
       )

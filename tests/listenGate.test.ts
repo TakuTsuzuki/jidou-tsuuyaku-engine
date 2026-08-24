@@ -127,8 +127,8 @@ describe('R10/S7-4: 自分ch(マイク)のフェーズ連動ゲート', () => {
   })
 })
 
-describe('S1-12/R10: STT自動復帰(無期限バックオフ+ジャーナル追い付き)', () => {
-  it('復帰は打ち切られず再試行が続き、連続失敗の通知は一度だけ', async () => {
+describe('S1-12/LF-14: STT自動復帰(有界バックオフ+ジャーナル追い付き)', () => {
+  it('1/2/4/8/16秒の5回で打ち切り、手動再試行案内を1回だけ維持する', async () => {
     const { pipeline, send } = await startedPipeline()
     void pipeline
 
@@ -136,15 +136,13 @@ describe('S1-12/R10: STT自動復帰(無期限バックオフ+ジャーナル追
     listenSessions[0].fail(new Error('died')) // 相手chが死ぬ → ヘルスチェックが再起動を試みる
 
     await vi.advanceTimersByTimeAsync(120_000)
-    const failures = statusMessages(send).filter((m) => m.includes('STT再起動失敗'))
-    // 旧仕様(3回/60sで打ち切り)なら3回で止まる。無期限バックオフでは続く
-    expect(failures.length).toBeGreaterThan(4)
-
-    const struggling = statusMessages(send).filter((m) => m.includes('自動復帰に連続して失敗'))
-    expect(struggling).toHaveLength(1)
+    expect(pipeline.sttRetrySnapshot()).toEqual({ attempts: 5, exhausted: true })
+    const manualRetry = statusMessages(send).filter((m) => m.includes('手動で再試行'))
+    expect(manualRetry).toHaveLength(1)
 
     await vi.advanceTimersByTimeAsync(60_000)
-    expect(statusMessages(send).filter((m) => m.includes('自動復帰に連続して失敗'))).toHaveLength(1)
+    expect(pipeline.sttRetrySnapshot()).toEqual({ attempts: 5, exhausted: true })
+    expect(statusMessages(send).filter((m) => m.includes('手動で再試行'))).toHaveLength(1)
   })
 
   it('セッション死亡中の相手ch音声はジャーナルに溜まり、復帰後に追い付いて投入される', async () => {

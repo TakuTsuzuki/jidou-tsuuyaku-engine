@@ -1,0 +1,13 @@
+{
+  "capturedAt": "2026-08-23T08:26:05.660Z",
+  "edition": "personal",
+  "packaged": false,
+  "userData": "/var/folders/8l/31f8kc397n56z4g0sjl9y9k40000gn/T/jido-le2e-16-DR9KZb",
+  "provider": "real-local-whisper",
+  "fixtureEnvCount": 0,
+  "fixtureVariables": [],
+  "processingMode": "local",
+  "sttEngine": "localWhisper",
+  "externalProviderWrites": 0,
+  "networkCapturePath": "/Users/taku/自動通訳くん/engine/test-results/language-v2/le2e-05-16/le2e-16-netlog.json"
+}

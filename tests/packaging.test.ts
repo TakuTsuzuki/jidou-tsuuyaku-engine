@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
@@ -45,8 +45,10 @@ const buildTimeAssetsReady = (): boolean =>
   extraResources().every((entry) => !isBuildTimeAsset(entry.from) || existsSync(join(root, entry.from)))
 
 function writeEditionManifest(dir: string, edition: 'personal' | 'commercial'): void {
-  const commercialModuleIds = edition === 'commercial' ? ['src/renderer/src/commercial/edition.tsx'] : []
-  for (const role of ['main', 'renderer']) {
+  for (const role of ['main', 'preload', 'renderer']) {
+    const commercialModuleIds = edition === 'commercial'
+      ? [`src/${role === 'renderer' ? 'renderer/src' : role}/commercial/edition.ts${role === 'renderer' ? 'x' : ''}`]
+      : []
     const target = join(dir, role)
     writeFileSync(
       join(target, 'edition-bundle-manifest.json'),
@@ -63,6 +65,91 @@ function runEditionPreflight(dir: string, edition: 'personal' | 'commercial') {
 }
 
 describe('S30-16 配布設定(extraResources)', () => {
+  it('nominal identityでもstrict-invalid現物だけad-hoc fallbackし、valid実署名は保存する', () => {
+    const finalizer = join(root, 'scripts/finalize-signature.sh')
+    expect(existsSync(finalizer)).toBe(true)
+    const build = readFileSync(join(root, 'scripts/build-edition.sh'), 'utf8')
+    expect(build).toContain('finalize-signature.sh')
+    expect(build).not.toContain('find-identity')
+
+    const dir = mkdtempSync(join(tmpdir(), 'jido-signature-finalizer-'))
+    try {
+      const fakeBin = join(dir, 'bin')
+      const app = join(dir, 'Artifact.app')
+      const log = join(dir, 'codesign.log')
+      const marker = join(dir, 'first-verify-failed')
+      mkdirSync(fakeBin)
+      mkdirSync(app)
+      const fakeCodesign = join(fakeBin, 'codesign')
+      writeFileSync(fakeCodesign, `#!/bin/sh
+printf '%s\\n' "$*" >> "$CODESIGN_LOG"
+case "$*" in
+  *--verify*)
+    if [ "$CODESIGN_CASE" = invalid ] && [ ! -e "$CODESIGN_MARKER" ]; then
+      : > "$CODESIGN_MARKER"
+      exit 1
+    fi
+    ;;
+esac
+exit 0
+`)
+      chmodSync(fakeCodesign, 0o755)
+      const run = (signatureCase: 'valid' | 'invalid') => spawnSync('bash', [finalizer, app], {
+        cwd: root,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          PATH: `${fakeBin}:${process.env.PATH ?? ''}`,
+          CODESIGN_CASE: signatureCase,
+          CODESIGN_LOG: log,
+          CODESIGN_MARKER: marker
+        }
+      })
+
+      const invalid = run('invalid')
+      expect(invalid.status, invalid.stderr).toBe(0)
+      let calls = readFileSync(log, 'utf8').trim().split('\n')
+      expect(calls.filter((call) => call.includes('--verify'))).toHaveLength(2)
+      expect(calls.filter((call) => call.includes('--force'))).toHaveLength(1)
+
+      rmSync(log)
+      rmSync(marker)
+      const valid = run('valid')
+      expect(valid.status, valid.stderr).toBe(0)
+      calls = readFileSync(log, 'utf8').trim().split('\n')
+      expect(calls.filter((call) => call.includes('--verify'))).toHaveLength(1)
+      expect(calls.filter((call) => call.includes('--force'))).toHaveLength(0)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('Personal build/preflightはsource artifact hash/90日/4 legal kindをfail-close gateする', () => {
+    const checker = join(root, 'scripts/verify-personal-billing.mjs')
+    expect(existsSync(checker)).toBe(true)
+    const build = readFileSync(join(root, 'scripts/build-edition.sh'), 'utf8')
+    const preflight = readFileSync(join(root, 'scripts/preflight-dist.sh'), 'utf8')
+    expect(build).toContain('verify-personal-billing.mjs')
+    expect(preflight).toContain('verify-personal-billing.mjs')
+
+    const valid = spawnSync(process.execPath, [checker, '--now=2026-08-21T00:00:00Z'], { cwd: root, encoding: 'utf8' })
+    expect(valid.status).toBe(0)
+    const dir = mkdtempSync(join(tmpdir(), 'jido-personal-billing-gate-'))
+    try {
+      const original = JSON.parse(readFileSync(join(root, 'src/shared/billing/personal-billing-presentation.json'), 'utf8'))
+      const badHash = join(dir, 'bad-hash.json')
+      writeFileSync(badHash, JSON.stringify({ ...original, source_catalog_sha256: '0'.repeat(64) }))
+      expect(spawnSync(process.execPath, [checker, `--presentation=${badHash}`, '--now=2026-08-21T00:00:00Z'], {
+        cwd: root, encoding: 'utf8'
+      }).status).not.toBe(0)
+      expect(spawnSync(process.execPath, [checker, '--now=2026-11-18T00:00:00.001Z'], {
+        cwd: root, encoding: 'utf8'
+      }).status).not.toBe(0)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('P-09: Personal / Commercial の配布ビルドをそれぞれ起動でき、既定buildはPersonalである', () => {
     const scripts = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts as Record<
       string,
@@ -78,7 +165,7 @@ describe('S30-16 配布設定(extraResources)', () => {
     () => {
       const dir = mkdtempSync(join(tmpdir(), 'jido-edition-preflight-'))
       try {
-        for (const role of ['main', 'renderer']) {
+        for (const role of ['main', 'preload', 'renderer']) {
           const target = join(dir, role)
           // manifestが実ビルドで吐くものと同じ契約を満たす最小bundle fixture。
           // preflight自体を通し、商用マーカー混入時だけ失敗することを検証する。
@@ -86,7 +173,8 @@ describe('S30-16 配布設定(extraResources)', () => {
         }
         writeEditionManifest(dir, 'personal')
         writeFileSync(join(dir, 'renderer', 'app.js'), 'jido-personal-byok-settings')
-        expect(runEditionPreflight(dir, 'personal').status).toBe(0)
+        const personal = runEditionPreflight(dir, 'personal')
+        expect(personal.status, personal.stdout + personal.stderr).toBe(0)
 
         writeFileSync(join(dir, 'renderer', 'commercial-leak.js'), 'jido-commercial-edition')
         const leaked = runEditionPreflight(dir, 'personal')
@@ -120,6 +208,13 @@ describe('S30-16 配布設定(extraResources)', () => {
     const present = assets.filter((from) => existsSync(join(root, from)))
     if (present.length === 0) return
     expect(assets.filter((from) => !existsSync(join(root, from)))).toEqual([])
+  })
+
+  it('OD-4: whisperモデルは初回自動DLのため.appへ同梱せず、話者モデルだけを同梱する', () => {
+    const resources = extraResources()
+    const froms = resources.map((entry) => entry.from)
+    expect(froms).not.toContain('data/models')
+    expect(froms).toContain('data/models/speaker')
   })
 
   it('削除済みスタックのパスを同梱しない(Kokoro/llama.cppの残骸検出)', () => {
@@ -173,8 +268,90 @@ describe('S30-16 配布設定(extraResources)', () => {
     expect(froms.filter((from) => from.includes('blackhole'))).toEqual([])
   })
 
-  it('whisperモデルは同梱する(自分chのSTTは常にwhisperを通る必須資産。T74)', () => {
+  it('OD-4: whisperモデルは初回自動DLに限定し、配布物に混入させない', () => {
     const froms = extraResources().map((entry) => entry.from)
-    expect(froms).toContain('data/models')
+    expect(froms).not.toContain('data/models')
+    expect(froms).not.toContain('data/models/ggml-large-v3-turbo.bin')
+  })
+})
+
+/**
+ * S40-1(AP-26): Hardened Runtime下でマイクを使うためのentitlement宣言。
+ *
+ * 実地事故2026-08-20: 署名を張り替えた瞬間に既存のTCC許可が要件不一致になり、
+ * 再プロンプトが必要になったところで
+ * 「requires entitlement com.apple.security.device.audio-input but it is missing」
+ * でtccdが拒否 → CoreAudioが全サンプル0を返し続け、15分の会議で自分の声が一切入らなかった。
+ * ビルドも署名も成功するため、宣言の側を機械で守る(現物の検査は verify-entitlements.sh)。
+ */
+describe('S40-1 マイクentitlementの宣言', () => {
+  const macBuild = (): { entitlements?: string; entitlementsInherit?: string } => {
+    const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
+      build?: { mac?: { entitlements?: string; entitlementsInherit?: string } }
+    }
+    return pkg.build?.mac ?? {}
+  }
+
+  it('build.mac が entitlements と entitlementsInherit を指している', () => {
+    const mac = macBuild()
+    expect(mac.entitlements).toBe('build/entitlements.mac.plist')
+    expect(mac.entitlementsInherit).toBe('build/entitlements.mac.plist')
+  })
+
+  it('entitlementsに audio-input と Electron必須の3件が入っている', () => {
+    const plist = readFileSync(join(root, 'build/entitlements.mac.plist'), 'utf8')
+    for (const key of [
+      'com.apple.security.device.audio-input',
+      'com.apple.security.cs.allow-jit',
+      'com.apple.security.cs.allow-unsigned-executable-memory',
+      'com.apple.security.cs.disable-library-validation'
+    ]) {
+      expect(plist).toContain(key)
+    }
+  })
+
+  it('配布ビルドが署名の現物検査(verify-entitlements.sh)を必ず通る', () => {
+    const script = readFileSync(join(root, 'scripts/build-edition.sh'), 'utf8')
+    expect(script).toContain('scripts/verify-entitlements.sh')
+    // 署名の後に検査する(順序が逆だと未署名を見て通ってしまう)
+    expect(script.indexOf('electron-builder')).toBeLessThan(
+      script.indexOf('scripts/verify-entitlements.sh')
+    )
+  })
+
+  it('builder後の現物strict-invalidだけad-hoc Hardened Runtimeで再署名する', () => {
+    const build = readFileSync(join(root, 'scripts/build-edition.sh'), 'utf8')
+    const finalizer = readFileSync(join(root, 'scripts/finalize-signature.sh'), 'utf8')
+    expect(build).not.toContain('find-identity')
+    expect(build.indexOf('electron-builder')).toBeLessThan(build.indexOf('finalize-signature.sh'))
+    expect(build.indexOf('finalize-signature.sh')).toBeLessThan(
+      build.indexOf('scripts/verify-entitlements.sh')
+    )
+    expect(finalizer).toContain('if codesign --verify --deep --strict')
+    expect(finalizer).toContain('codesign --force --deep --sign - --options runtime')
+    expect(finalizer.indexOf('if codesign --verify --deep --strict')).toBeLessThan(
+      finalizer.indexOf('codesign --force --deep --sign - --options runtime')
+    )
+    expect(finalizer.lastIndexOf('codesign --verify --deep --strict')).toBeGreaterThan(
+      finalizer.indexOf('codesign --force --deep --sign - --options runtime')
+    )
+  })
+
+  it('現物検査はentitlement表示だけでなくdeep strict署名検証を必須にする', () => {
+    const script = readFileSync(join(root, 'scripts/verify-entitlements.sh'), 'utf8')
+    expect(script).toContain('codesign --verify --deep --strict')
+  })
+
+  it('Personal/Commercialの共通Electron language parity runnerを安定aliasで実行する', () => {
+    const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { scripts: Record<string, string> }
+    expect(pkg.scripts['test:e2e:ui-parity']).toContain('playwright.language.config.ts')
+    expect(pkg.scripts['test:e2e:language-parity']).toBe(pkg.scripts['test:e2e:ui-parity'])
+    expect(existsSync(join(root, 'tests/e2e/sharedUiParity.e2e.ts'))).toBe(true)
+    const main = readFileSync(join(root, 'src/main/index.ts'), 'utf8')
+    expect(main).toMatch(/if \(process\.env\.ELECTRON_RENDERER_URL\)[\s\S]*?else \{\s+cockpit\.loadFile/u)
+    expect(main).toContain('else if (!languageUiParityRun) {\n    const cloudHealth')
+    expect(main).toContain('preferredSystemLanguages: app.getPreferredSystemLanguages()')
+    const runner = readFileSync(join(root, 'tests/e2e/sharedUiParity.e2e.ts'), 'utf8')
+    expect(runner).toContain('`--lang=${locale}`')
   })
 })

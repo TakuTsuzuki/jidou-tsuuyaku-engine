@@ -23,7 +23,6 @@ const CONSENT_LABELS: Record<string, string> = {
   cross_border_transfer: '外国にある第三者への個人データ提供',
   usage_declaration: '会議参加者への説明'
 }
-interface Catalog { amountJpy: number; sen: number; priceVersion: string }
 type Result<T> = { ok: true; value: T } | { ok: false; code: unknown }
 
 const api = () => window.cockpit
@@ -78,9 +77,7 @@ export function CommercialAccountSettings(): React.JSX.Element {
   const [auth, setAuth] = useState<AuthState | null>(null)
   const [quota, setQuota] = useState<Quota | null>(null)
   const [consents, setConsents] = useState<Consent[]>([])
-  const [catalog, setCatalog] = useState<Catalog[]>([])
   const [error, setError] = useState<unknown>(null)
-  const [confirming, setConfirming] = useState(false)
   const [working, setWorking] = useState(false)
 
   const load = useCallback(async () => {
@@ -88,14 +85,13 @@ export function CommercialAccountSettings(): React.JSX.Element {
     if (!authResult?.ok) return
     setAuth(authResult.value)
     if (!authResult.value.signedIn) return
-    const [accountResult, quotaResult, consentResult, catalogResult] = await Promise.all([
-      api()?.commercialRefreshAccount(), api()?.commercialQuota(), api()?.commercialConsents(), api()?.commercialCatalog()
+    const [accountResult, quotaResult, consentResult] = await Promise.all([
+      api()?.commercialRefreshAccount(), api()?.commercialQuota(), api()?.commercialConsents()
     ].map(async (request) => asResult<unknown>(await request)))
     if (accountResult?.ok) setAuth(accountResult.value as AuthState)
     if (quotaResult?.ok) setQuota(quotaResult.value as Quota)
     if (consentResult?.ok) setConsents(consentResult.value as Consent[])
-    if (catalogResult?.ok) setCatalog(catalogResult.value as Catalog[])
-    const failed = [accountResult, quotaResult, consentResult, catalogResult].find((result) => result && !result.ok)
+    const failed = [accountResult, quotaResult, consentResult].find((result) => result && !result.ok)
     setError(failed && !failed.ok ? failed.code : null)
   }, [])
 
@@ -117,19 +113,10 @@ export function CommercialAccountSettings(): React.JSX.Element {
     if (result?.ok) void load()
     else setError(result?.code)
   }
-  const purchase = async () => {
-    setWorking(true)
-    const result = asResult<undefined>(await api()?.commercialPurchasePack())
-    setWorking(false)
-    setConfirming(false)
-    if (!result?.ok) setError(result?.code)
-  }
-
   if (!auth?.signedIn) {
     return <section data-edition-marker="jido-commercial-edition"><h4>アカウント</h4><p className="settings-note">Commercialアカウントでログインしてください。</p><button className="link" disabled={working} onClick={() => void login()}>ブラウザでログイン</button>{error !== null && <ErrorNotice code={error} />}</section>
   }
   const pendingConsents = consents.filter((consent) => !consent.acceptedAt)
-  const pack = catalog[0]
   return (
     <section data-edition-marker="jido-commercial-edition">
       <h4>Commercialアカウント</h4>
@@ -147,8 +134,6 @@ export function CommercialAccountSettings(): React.JSX.Element {
           ))}
         </div>
       )}
-      {pack && !confirming && <button className="link" disabled={working} onClick={() => setConfirming(true)}>packを購入（¥{pack.amountJpy.toLocaleString('ja-JP')}）</button>}
-      {confirming && pack && <div className="settings-note"><p>¥{pack.amountJpy.toLocaleString('ja-JP')}のpackを購入します。カード情報はStripeの外部ブラウザ画面で入力します。</p><button className="link" disabled={working} onClick={() => void purchase()}>外部ブラウザで購入を続ける</button>{' '}<button className="link" disabled={working} onClick={() => setConfirming(false)}>戻る</button></div>}
       <p><button className="link" disabled={working} onClick={() => { void api()?.commercialLogout(); void load() }}>ログアウト</button></p>
       {error !== null && <ErrorNotice code={error} />}
     </section>

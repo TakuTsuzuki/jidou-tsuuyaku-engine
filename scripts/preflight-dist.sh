@@ -29,6 +29,10 @@ if [[ "$edition" != 'personal' && "$edition" != 'commercial' ]]; then
   exit 64
 fi
 
+if [ "$edition" = 'personal' ]; then
+  node scripts/verify-personal-billing.mjs
+fi
+
 # 出力するサイズは「実際に同梱される量」であること。ディレクトリ全体のサイズを出すと
 # filter で絞ってあっても巨大な数字が見え、「絞り込みが効いていない」と誤読される
 # (S30-16 の 343MB→120KB を直した当人が誤読しかけた)。
@@ -79,7 +83,7 @@ if [ "$missing" -ne 0 ]; then
 
 配布ビルドに必要な資産が足りません。復旧:
 
-  npm run setup:models   # data/models(whisper 約1.5GB + 話者埋め込み 約68MB)
+  npm run setup:models   # 配布に必要な話者埋め込みモデルを取得
   npm run dev            # vendor/bin のSwiftヘルパーをmtimeリビルド(一度起動すれば生成される)
 
 whisper.cpp は vendor/whisper.cpp を arm64+Metal で自前ビルドする必要があります
@@ -89,7 +93,7 @@ MSG
 fi
 
 edition_failed=0
-for role in main renderer; do
+for role in main preload renderer; do
   manifest="$bundle_dir/$role/edition-bundle-manifest.json"
   if [ ! -f "$manifest" ]; then
     printf '  NG   %s (edition bundle manifestがありません。先にedition buildを実行してください)\n' "$manifest"

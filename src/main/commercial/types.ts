@@ -53,5 +53,6 @@ export type CommercialErrorCode =
   | 'rate_limited'
   | 'not_found'
   | 'forbidden'
+  | 'catalog_changed'
 
 export type CommercialResult<T = undefined> = { ok: true; value: T } | { ok: false; code: CommercialErrorCode }

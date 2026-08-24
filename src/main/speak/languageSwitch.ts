@@ -1,0 +1,72 @@
+import type { SpeakState } from '@shared/types'
+
+export type LanguageSwapDegradeReason = 'quota_exhausted' | 'connection_failed' | 'cloud_terminal'
+
+export interface ControlledLiveResumeToken {
+  readonly activeEpoch: number
+  readonly generation: number
+}
+
+export interface SpeakLanguageSwitchDependencies {
+  phaseNow(): SpeakState['phase']
+  waitUntilIdle(): Promise<void>
+  stopLiveInput(): void
+  cancelUnsentLive(): void
+  drainCommittedLive(): Promise<void>
+  applySelection(activeEpoch: number): Promise<void>
+  resumeLive(): Promise<void>
+}
+
+/**
+ * Owns only the utterance/phrase boundary. Capture and AudioJournal are not
+ * inputs to this class and therefore cannot be stopped or discarded here.
+ */
+export class SpeakLanguageSwitchBoundary {
+  private generation = 0
+  private boundary: Promise<{ readonly wasLive: boolean }> | null = null
+  private resumeToken: ControlledLiveResumeToken | null = null
+
+  constructor(private readonly deps: SpeakLanguageSwitchDependencies) {}
+
+  async swap(activeEpoch: number): Promise<ControlledLiveResumeToken | null> {
+    const generation = ++this.generation
+    this.resumeToken = null
+    const boundary = this.boundary ??= this.waitForBoundary()
+    let result: { readonly wasLive: boolean }
+    try {
+      result = await boundary
+    } finally {
+      if (this.boundary === boundary) this.boundary = null
+    }
+    if (generation !== this.generation) return null
+    await this.deps.applySelection(activeEpoch)
+    if (generation !== this.generation || !result.wasLive) return null
+    const token = { activeEpoch, generation }
+    this.resumeToken = token
+    return token
+  }
+
+  degrade(_reason: LanguageSwapDegradeReason): void {
+    this.generation += 1
+    this.resumeToken = null
+  }
+
+  async resume(token: ControlledLiveResumeToken | null): Promise<boolean> {
+    if (!token || token !== this.resumeToken || token.generation !== this.generation) return false
+    this.resumeToken = null
+    await this.deps.resumeLive()
+    return true
+  }
+
+  private async waitForBoundary(): Promise<{ readonly wasLive: boolean }> {
+    const phase = this.deps.phaseNow()
+    if (phase === 'live') {
+      this.deps.stopLiveInput()
+      this.deps.cancelUnsentLive()
+      await this.deps.drainCommittedLive()
+      return { wasLive: true }
+    }
+    if (phase !== 'idle') await this.deps.waitUntilIdle()
+    return { wasLive: false }
+  }
+}

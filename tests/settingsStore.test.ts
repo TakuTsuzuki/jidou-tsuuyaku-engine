@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdtempSync, statSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DEFAULT_SETTINGS } from '@shared/types'
@@ -10,7 +10,7 @@ vi.mock('electron', () => ({
   app: { getPath: () => electronMock.userDataDir }
 }))
 
-import { loadSettings, saveSettings } from '../src/main/settings'
+import { loadLegacyLanguageSettings, loadSettings, saveSettings } from '../src/main/settings'
 
 describe('S2-9: settings.jsonの永続化(loadSettings/saveSettings)', () => {
   beforeEach(() => {
@@ -23,11 +23,41 @@ describe('S2-9: settings.jsonの永続化(loadSettings/saveSettings)', () => {
 
   it('ファイルがなければ既定値を返す', () => {
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS)
+    expect(loadLegacyLanguageSettings()).toEqual({})
   })
 
-  it('壊れたJSONは既定値へフォールバックする', () => {
-    writeFileSync(join(electronMock.userDataDir, 'settings.json'), '{broken json')
+  it('旧言語migrationは実ファイルの明示キーだけを読み、既定値をlegacyと誤認しない', () => {
+    writeFileSync(
+      join(electronMock.userDataDir, 'settings.json'),
+      JSON.stringify({ myLang: 'ja', meetingLang: 'auto', unrelated: 'ignore' })
+    )
+    expect(loadLegacyLanguageSettings()).toEqual({ myLang: 'ja', meetingLang: 'auto' })
+  })
+
+  it('S42-2: 壊れたJSONは原本を退避してから既定値へフォールバックする(キーを黙って消さない)', () => {
+    // 旧実装はparse失敗を握り潰して既定値を返し、次のsaveSettingsが
+    // APIキー入りの原本を空キーの既定値で上書きしていた(恒久消去)
+    writeFileSync(join(electronMock.userDataDir, 'settings.json'), '{broken "openaiApiKey"')
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS)
+    const backups = readdirSync(electronMock.userDataDir).filter((f) =>
+      f.startsWith('settings.json.corrupt-')
+    )
+    expect(backups).toHaveLength(1)
+    expect(readFileSync(join(electronMock.userDataDir, backups[0]), 'utf8')).toBe(
+      '{broken "openaiApiKey"'
+    )
+    // 退避はrename(原本は残らない)。2回目のloadは通常のfresh扱いで退避を増やさない
+    expect(loadSettings()).toEqual(DEFAULT_SETTINGS)
+    expect(
+      readdirSync(electronMock.userDataDir).filter((f) => f.startsWith('settings.json.corrupt-'))
+    ).toHaveLength(1)
+  })
+
+  it('S42-2: saveSettingsはアトミック書込で一時ファイルを残さない', () => {
+    saveSettings({ ...DEFAULT_SETTINGS, openaiApiKey: 'sk-atomic-test' })
+    const files = readdirSync(electronMock.userDataDir)
+    expect(files).toEqual(['settings.json'])
+    expect(loadSettings().openaiApiKey).toBe('sk-atomic-test')
   })
 
   it('保存→読込のラウンドトリップ(meetingBrief含む)+0600権限', () => {

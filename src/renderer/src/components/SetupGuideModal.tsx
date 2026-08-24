@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { AppStatus, LoopbackResult, SetupSummary } from '@shared/types'
-import { LLM_TIER_LABEL, llmTier } from '@shared/llmTier'
+import { audioRuntimeSummary, type RuntimeSummaryState } from '@shared/audioRuntimeSummary'
 
 /**
  * セットアップ状態と自動実行(S6)。ユーザーの手作業は
@@ -23,6 +23,9 @@ export function SetupGuideModal({
   // 仮想マイクの現在値はmainが公開する(セットアップ実行後はその結果が最新)
   const vmicOk = result?.vmic ?? (status ? status.virtualMicLabel != null : null)
   const check = (ok: boolean | null): string => (ok === null ? '…' : ok ? '✅' : '❌')
+  const runtime = audioRuntimeSummary(status)
+  const runtimeMark = (state: RuntimeSummaryState): string =>
+    state === 'ready' ? '✅' : state === 'standby' ? '◯' : state === 'degraded' ? '⚠︎' : '❌'
 
   const runSetup = async (): Promise<void> => {
     setRunning(true)
@@ -47,6 +50,7 @@ export function SetupGuideModal({
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <h3>音声セットアップ</h3>
+        <div className="modal-scroll-content">
         <p className="guide-intro">
           会議音声は<b>いま鳴っているシステム音声をそのまま取得</b>します(スピーカー・マイクの
           設定や音量は一切変更しません)。初回のみ、通訳AI音声の送出口となる仮想マイクの
@@ -55,12 +59,12 @@ export function SetupGuideModal({
         <ul className="guide-steps">
           <li>{check(vmicOk)} 通訳AI音声の送出口(仮想マイク)</li>
           <li>
-            {check(status?.sttReady ?? null)} Whisper(音声認識): {status?.sttEngine ?? '未検出'}
+            {runtimeMark(runtime.stt.state)} 音声認識: {runtime.stt.title}
+            <small>{runtime.stt.note}</small>
           </li>
           <li>
-            {check(status?.translatorReady ?? null)} 翻訳・議事録:{' '}
-            {LLM_TIER_LABEL[llmTier(status?.llmLocal)].title}
-            <small>{LLM_TIER_LABEL[llmTier(status?.llmLocal)].note}</small>
+            {runtimeMark(runtime.translation.state)} 翻訳・議事録: {runtime.translation.title}
+            <small>{runtime.translation.note}</small>
           </li>
         </ul>
         <h4>ローカルモード</h4>
@@ -95,10 +99,13 @@ export function SetupGuideModal({
             {diag === 'ok' &&
               '✅ アプリ→仮想マイクの経路は正常です。届かない場合は会議アプリのマイク設定を確認してください'}
             {diag === 'no-signal' &&
-              '❌ 仮想マイクのループバックが機能していません(coreaudiod再起動またはドライバ再インストールが必要)'}
+              '❌ 準備完了後のテスト音を仮想マイク入力で受信できませんでした。再診断しても続く場合はドライバを再セットアップしてください'}
             {diag === 'no-device' && '❌ 仮想マイクが見つかりません(自動セットアップを実行)'}
+            {diag === 'unavailable' &&
+              '⚠︎ 診断処理を開始できなかったため、音声経路の正常・異常はまだ判定していません。もう一度お試しください'}
           </p>
         )}
+        </div>
         <div className="modal-actions">
           <button className="secondary" onClick={onClose}>
             閉じる

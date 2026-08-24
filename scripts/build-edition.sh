@@ -10,6 +10,19 @@ if [[ "$edition" != 'personal' && "$edition" != 'commercial' ]]; then
 fi
 
 export JIDO_EDITION="$edition"
+if [ "$edition" = 'personal' ]; then
+  node scripts/verify-personal-billing.mjs
+fi
 npx electron-vite build
 npm run preflight:dist -- --edition="$edition"
 npx electron-builder --config electron-builder.config.cjs --publish never
+# The generated bundle, not nominal identity presence, is authoritative. Preserve
+# any strict-valid real signature; only strict-invalid output receives ad-hoc fallback.
+app=$(find "dist/$edition" -maxdepth 2 -name '*.app' -print -quit 2>/dev/null || true)
+if [ -z "$app" ]; then
+  echo "NG: dist/$edition に署名検証対象の.appがありません" >&2
+  exit 1
+fi
+bash scripts/finalize-signature.sh "$app" build/entitlements.mac.plist
+# S40-1(AP-26): 署名の現物にentitlementが乗っているかを最後に検査する
+bash scripts/verify-entitlements.sh "--edition=$edition"

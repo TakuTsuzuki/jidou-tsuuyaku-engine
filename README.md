@@ -94,9 +94,12 @@ cd vendor && git clone --depth 1 https://github.com/ggml-org/whisper.cpp.git && 
 ```
 
 ```bash
-npm run setup:models   # ggml-large-v3-turbo(~1.5GB)をdata/models/へ取得
+npm run setup:models   # CLI/E2E用Whisper+配布用話者モデルをdata/models/へ取得
 npm run test:listen    # Electronなしでローカル字幕パイプラインの結合テスト
 ```
+
+製品アプリはWhisperモデルを`.app`へ同梱せず、初回起動で
+`userData/models`へバックグラウン自動取得する。DL中も録音は開始できる。
 
 ### LLM(任意)
 

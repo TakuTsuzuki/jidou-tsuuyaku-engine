@@ -11,7 +11,16 @@
  * 時刻は**会議相対ms(performance.now基準=単調)**で書く(S35-3)。壁時計は
  * meeting.json の t0WallMs だけに閉じ、NTPジャンプで音声オフセット参照がズレる事故を防ぐ。
  */
-import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
+import {
+  closeSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+  writeSync
+} from 'node:fs'
 import { appendFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -23,6 +32,7 @@ import {
   type MeetingMeta,
   type SegmentEvent
 } from '@shared/meetingLog'
+import type { EpochPair } from '@shared/languageProfile'
 import type { TranscriptSegment } from '@shared/types'
 
 export interface MeetingFolder {
@@ -35,10 +45,35 @@ export interface MeetingFolder {
   meta: MeetingMeta
 }
 
+/** LF-14: Start前にAudioJournalの保存先へ実書込+fsyncできることを1回probeする。 */
+export function probeAudioJournalWrite(dir: string): void {
+  const path = join(dir, '.audio-journal-probe')
+  let fd: number | null = null
+  try {
+    fd = openSync(path, 'wx', 0o600)
+    writeSync(fd, Buffer.from('ok\n', 'utf8'))
+    fsyncSync(fd)
+  } finally {
+    if (fd !== null) closeSync(fd)
+    try {
+      unlinkSync(path)
+    } catch {
+      // open失敗時はprobe fileが存在しない。元のI/O errorを優先する。
+    }
+  }
+}
+
 /** 会議フォルダを作り meeting.json を書く(Listen開始時に1回)。失敗は呼び出し側で握る */
 export function initMeetingFolder(
   sessionsDir: string,
-  init: { stamp: string; t0WallMs: number; myLang: string; meetingLang: string }
+  init: {
+    stamp: string
+    t0WallMs: number
+    myLang: string
+    meetingLang: string
+    /** S11-8 durable barrier. 初回cloud POST/開始成功より前にmeeting.jsonへ入れる。 */
+    initialSelection?: EpochPair
+  }
 ): MeetingFolder {
   const dir = join(sessionsDir, init.stamp)
   mkdirSync(dir, { recursive: true })
@@ -48,7 +83,15 @@ export function initMeetingFolder(
     stamp: init.stamp,
     t0WallMs: init.t0WallMs,
     myLang: init.myLang,
-    meetingLang: init.meetingLang
+    meetingLang: init.meetingLang,
+    ...(init.initialSelection
+      ? {
+          initialCapabilitySelectionV2: {
+            eventVersion: 2 as const,
+            initialSelection: init.initialSelection
+          }
+        }
+      : {})
   }
   // フォルダ内で唯一の「全書き換え型」ファイルなのでtmp+renameで原子的に置く
   // (書きかけの電源断で「segments.jsonlは健在なのに会議が開けない」非対称破損を防ぐ)

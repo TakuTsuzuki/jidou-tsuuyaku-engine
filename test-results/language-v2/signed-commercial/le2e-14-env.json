@@ -1,0 +1,22 @@
+{
+  "capturedAt": "2026-08-23T08:18:29.538Z",
+  "commit": "be5a06062bfff8aad910eb3f8e773c103ea739d6",
+  "edition": "commercial",
+  "packaged": true,
+  "signed": true,
+  "signedByAppleDevelopment": true,
+  "hardenedRuntime": true,
+  "appBundle": "/Users/taku/自動通訳くん/engine/dist/commercial/mac-arm64/自動通訳くん.app",
+  "launchExecutable": "/Users/taku/自動通訳くん/engine/dist/commercial/mac-arm64/自動通訳くん.app/Contents/MacOS/自動通訳くん",
+  "launchMethod": "signed-app-executable-direct",
+  "userData": "/var/folders/8l/31f8kc397n56z4g0sjl9y9k40000gn/T/jido-le2e14-BW9viX",
+  "provider": "real-local-whisper",
+  "modelSource": "release-model-symlink",
+  "fixtureEnvCount": 0,
+  "fixtureVariables": [],
+  "commercialConfigVariablesPresent": 0,
+  "providerSecretVariablesPresent": 0,
+  "externalApiWrites": 0,
+  "purchaseActions": 0,
+  "networkCapturePath": "/Users/taku/自動通訳くん/engine/test-results/language-v2/signed-commercial/le2e-14-netlog.json"
+}

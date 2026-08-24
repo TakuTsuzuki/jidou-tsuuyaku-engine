@@ -79,6 +79,27 @@ describe('S32-1 parseOpenAiSttEvent(未知タイプ・壊れたJSONでセッシ�
     expect(ev).toEqual({ kind: 'delta', itemId: 'item_1', delta: 'こんに' })
   })
 
+  it('server VADの発話開始/停止から音声クロックを受け取る', () => {
+    expect(
+      parseOpenAiSttEvent(
+        JSON.stringify({
+          type: 'input_audio_buffer.speech_started',
+          item_id: 'item_vad',
+          audio_start_ms: 320
+        })
+      )
+    ).toEqual({ kind: 'speechStarted', itemId: 'item_vad', audioStartMs: 320 })
+    expect(
+      parseOpenAiSttEvent(
+        JSON.stringify({
+          type: 'input_audio_buffer.speech_stopped',
+          item_id: 'item_vad',
+          audio_end_ms: 1840
+        })
+      )
+    ).toEqual({ kind: 'speechStopped', itemId: 'item_vad', audioEndMs: 1840 })
+  })
+
   it('completedイベント(言語判定つき/なし)', () => {
     const withLang = parseOpenAiSttEvent(
       JSON.stringify({
@@ -102,6 +123,24 @@ describe('S32-1 parseOpenAiSttEvent(未知タイプ・壊れたJSONでセッシ�
       })
     )
     expect(noLang).toEqual({ kind: 'completed', itemId: 'item_3', transcript: 'Hello.', lang: undefined })
+  })
+
+  it('現行APIのlanguages配列から検出言語を受け取る', () => {
+    expect(
+      parseOpenAiSttEvent(
+        JSON.stringify({
+          type: 'conversation.item.input_audio_transcription.completed',
+          item_id: 'item_4',
+          transcript: 'こんにちは。',
+          languages: [{ code: 'ja' }]
+        })
+      )
+    ).toEqual({
+      kind: 'completed',
+      itemId: 'item_4',
+      transcript: 'こんにちは。',
+      lang: 'ja'
+    })
   })
 
   it('errorイベントとノイズ', () => {
@@ -129,6 +168,19 @@ describe('S32-1 OpenAiSttEventMapper(item_id→発話ID、deltaの累積、final
     // finalはサーバのtranscript(句読点補正済み)を正とし、delta累積で上書きしない
     expect(f).toMatchObject({ text: 'こんにちは!', isFinal: true, endMs: 1900 })
     expect(f?.utteranceId).toBe(p1?.utteranceId)
+  })
+
+  it('delta到着が遅くてもserver VADの全発話区間をfinalへ載せる', () => {
+    let clock = 2_000
+    const mapper = new OpenAiSttEventMapper('ja', () => clock)
+    expect(mapper.map({ kind: 'speechStarted', itemId: 'vad', audioStartMs: 200 })).toBeNull()
+    clock = 1_600
+    const partial = mapper.map({ kind: 'delta', itemId: 'vad', delta: '遅く届く' })
+    expect(partial).toMatchObject({ startMs: 200 })
+    expect(mapper.map({ kind: 'speechStopped', itemId: 'vad', audioEndMs: 1_400 })).toBeNull()
+    clock = 2_200
+    const final = mapper.map({ kind: 'completed', itemId: 'vad', transcript: '遅く届く。' })
+    expect(final).toMatchObject({ startMs: 200, endMs: 1_400 })
   })
 
   it('別item_idは別発話IDになる(発話跨ぎの結合破壊を防ぐ)', () => {

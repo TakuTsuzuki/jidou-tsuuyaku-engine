@@ -95,27 +95,42 @@ describe('acceptInterpreterUtterance (S4-5)', () => {
 // S7-11: マイク無音の検知(退行・ミュート・設定ミスの即時可視化)
 import { SilentInputDetector } from '@shared/micRouting'
 
-describe('S7-11 SilentInputDetector', () => {
-  it('無音が窓時間続いたら一度だけ発火する', () => {
+describe('S7-11/S40-1 SilentInputDetector', () => {
+  it('無音が窓時間続いたらsilentを返す', () => {
     const d = new SilentInputDetector(120, 1000)
-    for (let i = 0; i < 19; i++) expect(d.observe(10, 50)).toBe(false)
-    expect(d.observe(10, 50)).toBe(true) // 1000ms到達
-    expect(d.observe(10, 50)).toBe(false) // 二度目は出さない
+    for (let i = 0; i < 19; i++) expect(d.observe(10, 50)).toBeNull()
+    expect(d.observe(10, 50)).toBe('silent') // 1000ms到達
   })
 
-  it('有声フレームでカウントがリセットされる', () => {
+  it('S40-1: 無音が続く限り窓ごとに再発火する(自己修復を1回で打ち切らない)', () => {
+    const d = new SilentInputDetector(120, 1000)
+    for (let i = 0; i < 20; i++) d.observe(10, 50)
+    for (let i = 0; i < 19; i++) expect(d.observe(10, 50)).toBeNull()
+    expect(d.observe(10, 50)).toBe('silent') // 2窓目
+    expect(d.isSilent()).toBe(true)
+  })
+
+  it('S40-1: 音が戻ったらrecoveredを一度だけ返す(古い警告を打ち消せる)', () => {
+    const d = new SilentInputDetector(120, 1000)
+    for (let i = 0; i < 20; i++) d.observe(10, 50)
+    expect(d.observe(500, 50)).toBe('recovered')
+    expect(d.observe(500, 50)).toBeNull()
+    expect(d.isSilent()).toBe(false)
+  })
+
+  it('有声フレームでカウントがリセットされる(発火前の沈黙は持ち越さない)', () => {
     const d = new SilentInputDetector(120, 1000)
     for (let i = 0; i < 19; i++) d.observe(10, 50)
-    d.observe(500, 50) // 有声
-    for (let i = 0; i < 19; i++) expect(d.observe(10, 50)).toBe(false)
-    expect(d.observe(10, 50)).toBe(true)
+    expect(d.observe(500, 50)).toBeNull() // 未発火なのでrecoveredも出さない
+    for (let i = 0; i < 19; i++) expect(d.observe(10, 50)).toBeNull()
+    expect(d.observe(10, 50)).toBe('silent')
   })
 
-  it('resetで再度発火可能になる', () => {
+  it('resetで無音判定を捨てる', () => {
     const d = new SilentInputDetector(120, 100)
-    d.observe(10, 100)
-    expect(d.observe(10, 100)).toBe(false)
+    expect(d.observe(10, 100)).toBe('silent')
     d.reset()
-    expect(d.observe(10, 100)).toBe(true)
+    expect(d.isSilent()).toBe(false)
+    expect(d.observe(10, 100)).toBe('silent')
   })
 })

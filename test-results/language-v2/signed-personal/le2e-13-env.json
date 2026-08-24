@@ -1,0 +1,15 @@
+{
+  "capturedAt": "2026-08-23T07:27:38.502Z",
+  "edition": "personal",
+  "packaged": true,
+  "appPath": "/Users/taku/自動通訳くん/engine/dist/personal/mac-arm64/自動通訳くん.app",
+  "executableSha256": "e938b7917194790d477216726ba47cc14c77f3270873eeab3023d5ee60a1dd49",
+  "userData": "/var/folders/8l/31f8kc397n56z4g0sjl9y9k40000gn/T/jido-signed-personal-N20Qje",
+  "provider": "real-local-whisper",
+  "fixtureEnvCount": 0,
+  "fixtureVariables": [],
+  "processingMode": "local",
+  "sttEngine": "localWhisper",
+  "modelSource": "release-model-symlink",
+  "networkCapturePath": "/Users/taku/自動通訳くん/engine/test-results/language-v2/signed-personal/le2e-13-netlog.json"
+}
