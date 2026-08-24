@@ -32,7 +32,7 @@ describe('SEC-5 / T103 billing capability and DTO boundary', () => {
 
   it('active OpenAPI v0.3 keeps session catalog identity out of the HTTP request contract', () => {
     const openapi = read('../server/docs/contracts/openapi.yaml')
-    expect(openapi).toContain('version: 0.3.0')
+    expect(openapi).toContain('version: 0.4.0')
     const request = openapi.match(/StartSessionRequest:\n([\s\S]*?)(?=\n    [A-Z][A-Za-z0-9]+:)/u)?.[1]
     expect(request, 'StartSessionRequest schema').toBeTruthy()
     expect(request).not.toContain('catalog_revision')
@@ -43,7 +43,7 @@ describe('SEC-5 / T103 billing capability and DTO boundary', () => {
     expect(edition).toContain("parsed.host === 'purchase'")
     expect(edition).toContain("parsed.pathname === '/return'")
     expect(edition).not.toContain("parsed.host === 'billing'")
-    expect(read('../server/src/legal/documents.ts')).toContain('jidotsuyaku://purchase/return')
+    expect(read('../server/packages/core/src/legal/documents.ts')).toContain('jidotsuyaku://purchase/return')
   })
 
   it('boot/account bindとwindow/app focusがbrowserを開かずpurchase recoveryへ接続される', () => {

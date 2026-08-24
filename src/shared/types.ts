@@ -164,6 +164,11 @@ export type LoopbackResult = 'ok' | 'no-signal' | 'no-device' | 'unavailable'
 /** main→renderer のパイプライン状態通知 */
 export interface AppStatus {
   listening: boolean
+  /**
+   * S47: 録音(音声WAVの永続保存)の明示オプトイン状態。既定はfalse=文字起こし・議事録のみ。
+   * 相手の許可を得てユーザーがオンにしたセッションだけ音声が残る。停止で毎回falseへ戻る
+   */
+  recordingEnabled?: boolean
   sttEngine: string // 例: "local whisper.cpp (large-v3-turbo, Metal)"
   sttReady: boolean
   /** OD-4: persistent model lifecycle; renderer derives preparing/recovery UI from this field. */

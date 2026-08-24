@@ -102,7 +102,9 @@ async function main(): Promise<void> {
   const fixtures = generateFixtures()
   await assertDebugPortFree()
 
-  const env = { ...process.env, JIDO_E2E: '1', JIDO_VIRTUAL_MIC: virtualMic }
+  // S9-7 v3: 注入E2Eは実マイク取込を完全停止する(部屋の実音声が/inject/micの
+  // フィクスチャとR17結合するとフレーズ照合が非決定になる。run.tsと同じクラスの隔離)
+  const env = { ...process.env, JIDO_E2E: '1', JIDO_VIRTUAL_MIC: virtualMic, JIDO_E2E_MIC: 'off' }
   if (appBundle) {
     const bin = join(appBundle, 'Contents/MacOS/自動通訳くん')
     if (!existsSync(bin)) throw new Error(`app binary not found: ${bin}`)

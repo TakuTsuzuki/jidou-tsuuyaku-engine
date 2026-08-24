@@ -44,6 +44,8 @@ const api = {
   listenStart: () => ipcRenderer.invoke(IPC.R2M.LISTEN_START),
   listenStop: () => ipcRenderer.invoke(IPC.R2M.LISTEN_STOP),
   threadReset: (): Promise<void> => ipcRenderer.invoke(IPC.R2M.THREAD_RESET),
+  /** S47: 録音(音声の永続保存)のセッション単位オプトイン。既定オフ */
+  setRecording: (on: boolean): Promise<void> => ipcRenderer.invoke(IPC.R2M.RECORDING_SET, on),
   speakCommit: (textEn: string) => ipcRenderer.invoke(IPC.R2M.SPEAK_COMMIT, textEn),
   /** S31-1: 通訳ボタン(GUI)。ホットキーと同じ状態機械へ入る */
   speakPtt: (action: 'tap' | 'hold-start' | 'hold-end'): Promise<void> =>

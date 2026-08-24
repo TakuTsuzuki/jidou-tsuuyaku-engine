@@ -649,6 +649,7 @@ export function App(): React.JSX.Element {
               entries={historyEntries}
               selectedStamp={viewing?.stamp ?? null}
               listening={listening}
+              recording={!!status?.recordingEnabled}
               liveBadge={liveBadge}
               onSelect={openHistory}
               onSelectLive={() => {
@@ -689,6 +690,7 @@ export function App(): React.JSX.Element {
             : applyLayout({ ...layout, rightVisible: !layout.rightVisible }, true)}
           onOpenMenu={openOverflowMenu}
           onToggleListen={() => void toggleListen()}
+          onToggleRecording={() => void window.cockpit?.setRecording(!status?.recordingEnabled)}
           onToggleLive={() => void window.cockpit?.speakLive(speakState.phase !== 'live')}
           onOpenSettings={() => {
             setSettingsFocus(null)

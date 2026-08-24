@@ -178,6 +178,11 @@ export class ListenPipeline {
   /** S35-8: remote(タップ)/mic(自分の生声)の会議フォルダ録音。会議フォルダと同寿命 */
   private remoteRec: MeetingRecorder | null = null
   private micRec: MeetingRecorder | null = null
+  /**
+   * S47: 録音(音声WAVの永続保存)の明示オプトイン。既定オフ=文字起こし・議事録のみが基本形。
+   * 相手の許可を得てオンにしたセッションだけ音声を残す。停止で毎回falseへ戻す
+   */
+  private recordingEnabled = false
   private threadGeneration = 0
   private status: AppStatus
   private readonly sessionsDir: () => string
@@ -212,6 +217,7 @@ export class ListenPipeline {
     })
     this.status = {
       listening: false,
+      recordingEnabled: false, // S47: 録音は既定オフ(明示オプトイン)
       sttEngine: '-',
       sttReady: false,
       translatorReady: false,
@@ -384,7 +390,7 @@ export class ListenPipeline {
       const diskSpace = inspectAudioJournalDiskSpace(folder.dir)
       if (diskSpace.kind === 'warning') {
         this.sendStatus({
-          message: '⚠ 保存先の空き容量が500MB未満です。録音は継続しますが、不要な会議音声を削除してください。'
+          message: '⚠ 保存先の空き容量が500MB未満です。会議は継続しますが、不要な会議音声を削除してください。'
         })
       }
       this.meetingLog = new MeetingLogWriter(folder.segmentsPath)
@@ -393,7 +399,8 @@ export class ListenPipeline {
       this.meetingId = folder.meta.meetingId
       // S35-8: remote/micの2chはListenが録音器を所有する(会議フォルダと同寿命。
       // resetThreadでフォルダと一緒に張り替わり、E2Eの直接注入経路でも録音される)
-      if (config.recording.enabled) {
+      // S47: ユーザーが明示的に録音をオンにしたセッションだけ生成する(既定オフ)
+      if (config.recording.enabled && this.recordingEnabled) {
         this.remoteRec = this.newChannelRecorder(folder.audioDir, 'remote')
         this.micRec = this.newChannelRecorder(folder.audioDir, 'mic')
       }
@@ -460,11 +467,39 @@ export class ListenPipeline {
   }
 
   /**
+   * S47: 録音(音声の永続保存)のセッション単位オプトイン。
+   * 会議中のオンはその時点から録音を開始する(相手の許可を得てから録る=許可前の音声は残さない)。
+   * 会議中のオフは以後の書き込みを止める(オン区間に書いた分は残す)。
+   * オン/オフの時刻はmeeting metaへ追記し、いつから録っていたかの証跡を残す
+   */
+  setRecordingEnabled(on: boolean): void {
+    if (this.recordingEnabled === on) return
+    this.recordingEnabled = on
+    if (on) {
+      if (config.recording.enabled && this.meetingDir && this.audioLog && !this.remoteRec) {
+        const audioDir = join(this.meetingDir, 'audio')
+        this.remoteRec = this.newChannelRecorder(audioDir, 'remote')
+        this.micRec = this.newChannelRecorder(audioDir, 'mic')
+      }
+    } else {
+      const recorders = [this.remoteRec, this.micRec].filter(
+        (r): r is MeetingRecorder => r !== null
+      )
+      this.remoteRec = null
+      this.micRec = null
+      void Promise.all(recorders.map((r) => r.stop())).catch(() => {})
+    }
+    this.logMeetingMeta({ event: on ? 'recording_enabled' : 'recording_disabled', at: Date.now() })
+    this.sendStatus({ recordingEnabled: on })
+  }
+
+  /**
    * S35-8: aiチャンネル録音の書き込み先(SpeakのAiAudioRecorderが参照)。
    * 録音無効・会議フォルダ未開設ならnull=ai録音も止まる
    */
   aiAudioTarget(): AiAudioTarget | null {
     if (!this.meetingDir || !this.audioLog || !config.recording.enabled) return null
+    if (!this.recordingEnabled) return null // S47: 明示オプトインなしではaiチャンネルも録らない
     return {
       audioDir: join(this.meetingDir, 'audio'),
       log: this.audioLog,
@@ -618,7 +653,9 @@ export class ListenPipeline {
     this.stopHealthChecks()
     this.clearRemoteRetry()
     this.remoteAssembler.flush()
-    this.sendStatus({ listening: false })
+    // S47: 録音オプトインはセッション単位。停止で毎回オフへ戻し、次の会議へ引き継がない
+    this.recordingEnabled = false
+    this.sendStatus({ listening: false, recordingEnabled: false })
     this.remoteGeneration++
     this.myGeneration++
     const session = this.session

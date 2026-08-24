@@ -122,6 +122,12 @@ async function main(): Promise<void> {
   await start.click()
   await page.getByRole('button', { name: '■ 停止', exact: true }).waitFor({ timeout: 10_000 })
   await page.getByText(/聞き取り中です/u).waitFor({ timeout: 5_000 })
+  // S47: 録音は既定オフ(明示オプトイン)。remote.wav/mic.wavの検査は本物のUIトグルを通す
+  const recSwitch = page.getByRole('switch', { name: /録音/u })
+  await recSwitch.click()
+  if ((await recSwitch.getAttribute('aria-checked')) !== 'true') {
+    throw new Error('recording opt-in switch did not turn on')
+  }
 
   let transcriptFound = false
   for (let attempt = 1; attempt <= 2 && !transcriptFound; attempt++) {

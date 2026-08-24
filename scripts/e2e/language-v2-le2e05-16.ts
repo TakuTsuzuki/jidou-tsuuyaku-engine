@@ -66,6 +66,8 @@ async function launch(userData: string, id: string): Promise<{ app: ElectronAppl
 async function startAndTranscribe(page: Page, audio: string): Promise<void> {
   await page.getByRole('button', { name: '● 開始', exact: true }).click()
   await page.getByRole('button', { name: '■ 停止', exact: true }).waitFor({ timeout: 15_000 })
+  // S47: 録音は既定オフ(明示オプトイン)。音声証跡(remote.wav/mic.wav)は本物のUIトグルで有効化する
+  await page.getByRole('switch', { name: /録音/u }).click()
   execFileSync('/usr/bin/afplay', [audio], { stdio: 'ignore' })
   await page.waitForFunction(() => [...document.querySelectorAll('.segment.final')]
     .some((row) => /budget/iu.test(row.textContent ?? '')), undefined, { timeout: 45_000 })

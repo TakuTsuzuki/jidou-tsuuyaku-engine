@@ -495,6 +495,10 @@ body {
 .live-switch.on .live-switch-track { background: var(--accent); }
 .live-switch.on .live-switch-knob { left: 16px; background: #fff; }
 .live-switch.on .live-switch-state { color: var(--accent); }
+/* S47: 録音トグル。ON=録音中は赤系で常時可視化する(録りっぱなしの見落としを防ぐ) */
+.rec-switch.on { border-color: #e5484d; }
+.rec-switch.on .live-switch-track { background: #e5484d; }
+.rec-switch.on .live-switch-state { color: #e5484d; }
 
 .view-toggle { display: flex; gap: 0; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
 .view-toggle button {

@@ -273,7 +273,7 @@ EpiAgent `TranslationRouter` / `StreamingResampler` の音声送信経路を忠�
 | S35-5 | **書き込みは非同期直列キュー**(会議ごと1本、`fs.appendFile`、群flush約1秒)。ホットパス(キャプチャ〜STT投入)からはキュー投入のみ(R21/D6。録音器v4と同じ作法)。電源断で失うのは最終約1秒のイベントのみで、途中行truncateは読み込み時に廃棄(旧writeFileSync全書き換えの全損クラスを構造的に持たない) | `sessionLog.test.ts` / `meetingLog.test.ts` |
 | S35-6 | **前方互換の読み**: 未知フィールドは無視、未知kindはスキップ。`meeting.json`のformatVersionはフォルダ形式、各行の`v`はイベント形式のバージョン。「古いvを読める」のみ維持(新しいvを古いアプリで読めることは保証しない) | `meetingLog.test.ts` / `audioLog.test.ts` |
 | S35-7 | **SQLiteは導入するなら派生インデックスのみ**(横断検索FTS5の実装時。`node:sqlite`=Electron 41同梱Node 24で追加依存ゼロを実測確認済み)。**真実として読まない・JSONLから全再構築可能・ホットパスに置かない**(更新は会議終了時orアイドル、WAL+会議終了時checkpoint)。user_version不一致=drop&rebuild(マイグレーション資産を持たない)。会議削除は「フォルダ削除+インデックス行削除、定期VACUUMまたは再構築」をセットで | 実装時に追加 |
-| S35-8 | **録音は3ch**(ユーザー決定 2026-08-16): `remote`(相手=タップ)/`mic`(自分の生声)/`ai`(送出AI音声)。約6MB/分。誤訳検証(言ったこと⇔流れた音声の突き合わせ)まで音声で完結させる。**remote/micはListenが録音器を所有**(会議フォルダと同寿命=resetThreadで一緒に張り替わる。micはルーティングゲートの前=通訳モード中の生声も録る。掃除なし`maxTotalBytes=Infinity`で他chを消さない)。**aiはSpeakの送出2関数のミラー**(=S4-6の実送出内容と同基準): 逐次=**発話1件=1ファイル**`ai-<me-uNN>.wav`(id確定=beginDeliveryで一括書き出し。発話中クラッシュはその発話のai音声のみ失う意図した簡略化)、live=`ai-liveNN.wav`へ逐次書き(発話対応は会議相対msの重なり) | `recorder.test.ts` / `aiAudio.test.ts` + E2E V3実機 |
+| S35-8 | **(v2: S47で既定オフ化)** 録音する場合の構成は**3ch**(ユーザー決定 2026-08-16。常時録音は2026-08-24のS47で明示オプトインへ上書き): `remote`(相手=タップ)/`mic`(自分の生声)/`ai`(送出AI音声)。約6MB/分。誤訳検証(言ったこと⇔流れた音声の突き合わせ)まで音声で完結させる。**remote/micはListenが録音器を所有**(会議フォルダと同寿命=resetThreadで一緒に張り替わる。micはルーティングゲートの前=通訳モード中の生声も録る。掃除なし`maxTotalBytes=Infinity`で他chを消さない)。**aiはSpeakの送出2関数のミラー**(=S4-6の実送出内容と同基準): 逐次=**発話1件=1ファイル**`ai-<me-uNN>.wav`(id確定=beginDeliveryで一括書き出し。発話中クラッシュはその発話のai音声のみ失う意図した簡略化)、live=`ai-liveNN.wav`へ逐次書き(発話対応は会議相対msの重なり) | `recorder.test.ts` / `aiAudio.test.ts` + E2E V3実機 |
 | S35-9 | **保持ポリシー**(ユーザー決定 2026-08-16): ①履歴一覧に会議ごとの音声サイズ表示(`HistoryEntry.audioBytes`+`formatAudioBytes`。🔒=保護印) ②「録音を削除(文字と議事録は残す)」=コンテキストメニュー。WAV実体を消しS35-4の`purged`を追記(手動=trashItemで可逆/再purgeは冪等) ③音声合計が上限(`config.retention.maxAudioTotalBytes`=8GB既定)超過で**古い会議の音声だけ**自動削除(会議停止後の非同期実行+ユーザー通知。unlink=不可逆、文字・議事録は永久保存)。**保護アノテーション付きの会議は絶対に選ばない**(保護だけで上限超過でも対象外。メニューの「自動削除から保護」=S35-2のmetaイベント`{audioProtected:true}`を会議終了後にseq継続で追記)。選定は純関数`selectAudioPrunableMeetings`(古い順・保護スキップ) | `retention.test.ts`(純関数+実fs、変異注入=保護スキップ殺し/文字削除の検出確認) |
 
 > **補足**: 永続化するsegmentイベントは**確定(isFinal)のみ**(partialの逐次差し替えまで書くとログが10倍単位で膨れる。partialはクラッシュ時に失われてよい表示専用状態)。settings.json/history-meta.json/profile.jsonの非アトミック書き(同型クラス、DBレビュー指摘)は本体実装の中で共通アトミック書きユーティリティとして対処する。
@@ -585,6 +585,19 @@ engine文書は実装上の差し込み方と縮退だけを所有し、wire sch
 |---|---|---|
 | S46-1 | **相手の言語=自分の言語は正当な状態**(議事録アプリとしての利用)。保存・読込・set_pair・UIセレクトのどこでも拒否しない。録音・書き起こし・議事録は通常どおり動き、翻訳ターゲットが空になるため清書・速報とも発行されない。翻訳runtime遷移は対象外(otherLanguage=nullと同じ扱い)。通訳機能(逐次/同時)の開始時だけ`same_language_pair`ガードで案内する(録音は止めない)。自分の言語セレクトのswap挙動は維持し、同一ペアへの到達経路は相手の言語セレクト | `languagePreferencesV2.test.ts` + `languagePreferencesRace.test.ts` + `translationFeatureAvailability.test.ts` + `listenSessionBoundary.test.ts` |
 
+### S47. 録音の明示オプトイン(2026-08-24、ユーザー決定)
+
+製品の基本形は**文字起こし・議事録アプリ**であり、音声の永続保存(録音)は相手の許可を
+前提とする明示オプトイン。S35-8の常時録音(2026-08-16決定)を上書きする。
+前提(CORE-0b): 録音はプライバシー観点で相手の同意が必要な行為だが、議事録生成は
+テキスト(`segments.jsonl`)のみに依存する(S35-2)ため、音声を保存しなくても製品価値は成立する。
+
+| ID | 仕様 | テスト |
+|---|---|---|
+| S47-1 | **録音は既定オフ**。オプトインなしのセッションでは音声WAV(remote/mic/ai)を一切ディスクへ書かない。会議フォルダ・文字起こし・議事録は従来どおり保存する。ヘッダーの録音トグル(`recording:set`)が唯一の有効化経路で、`AppStatus.recordingEnabled`で状態を配信する。オフの間の履歴ラベルは「文字起こし中」(録音中と表示しない) | `recordingOptIn.test.ts` |
+| S47-2 | **オンにした時点から録音する**(許可の意味論と一致): 会議中にオンへ倒すと録音器をその場で生成し、許可前の音声は残さない。オフへ倒すと以後の書き込みを止める(オン区間に書いた分は残す)。オン/オフはmeeting metaへ`recording_enabled`/`recording_disabled`イベントとして追記し、いつから録っていたかの証跡を残す。ai チャンネル(`aiAudioTarget`)も同じゲートに従う | `recordingOptIn.test.ts` |
+| S47-3 | **トグルはセッション単位**: 停止(stop)で毎回オフへ戻し、前セッションのオンを次の会議へ引き継がない(「前回オンにしたから今回も録れていた」事故の排除)。resetThread(スレッド更新)は同一会話の継続なので引き継ぐ。E2Eの音声証跡(remote.wav/mic.wav)は本物のUIトグル経由で有効化する(環境変数の裏口を作らない) | `recordingOptIn.test.ts` + `test:e2e:start-real` |
+
 ## H. 検証・E2E
 
 ### S9. E2Eセルフチェック境界
@@ -597,6 +610,7 @@ engine文書は実装上の差し込み方と縮退だけを所有し、wire sch
 | S9-6 | `JIDO_DEBUG=1` は**読み取り専用**の観測モード: `GET /state` のみ許可し、注入・操作ルートは403(JIDO_E2E限定のまま)。実会議・実地デバッグ中に流量カウンタを外部ツール(duplex-debug)から安全に覗くための口 | `debugServer.test.ts` |
 | S9-6v4 | (実地デバッグの観測点)`JIDO_DEBUG=1`時、userData/debug/へ ①`dbg-mic`=マイク原音 ②`dbg-speak-out`=API生成音声 ③④`dbg-texts-<stamp>.jsonl`=live中の入力書き起こし(source)と送出訳(spoken)を**1ファイルへ**`{t, kind, text}`のJSONLで併記(deltaを絶対時刻つきで保存) ⑤`dbg-vmic`=相手が聞く最終ミックス(S33-4a: mainのネイティブ取込`micFeed:debug-vmic`で録音) を保存する。**v4(S33-4b)**: 旧②'`dbg-tx-ai`(renderer再生workletの出力タップ+`AUDIO_DEBUG_TX_FRAME`)はretire——ネイティブ再生では仮想マイクへの注入枝=AI音声のみ(原声ミックスなし=R19v4)であり、⑤dbg-vmicが**同じ信号を同じ時間軸**(リング枯渇の無音含む)で記録するため、観測点として重複した。「相手が聞いた音の翻訳部分の分離真値」は⑤がそのまま担う。live中の`/state speakText`はliveレーンのsource/spoken末尾を返す。すべて製品動作(JIDO_DEBUG未設定)では不活性 | 実機(JIDO_DEBUG) |
 | S9-5 | `POST /speak/live {"on":true|false}` でライブ通訳セッション(S8-10)を直接開始/終了できる(実デバイス切替は行わない)。`GET /state` はSpeakフェーズと受信済み翻訳音声の累計バイト数(`rtAudioBytes`)を返し、V8はこれで送受信を判定する | `debugServer.test.ts`+V8 |
+| S9-8 | **(V13)表示タイムライン監査**: `JIDO_E2E=1`時、mainは送達成功したTRANSCRIPT/TRANSLATION/REMOVE/STATUSを`sendToWindow`で全量ジャーナル化し、`GET /transcript-journal`で返す(undefined own-propertyはnullへ正規化=AP-33のクリア意味論をJSON化で失わない)。E2Eはrendererと同一reducer(`transcriptTimeline`)で画面の見えを再構成し、純関数`auditTranscriptJournal`で機械判定する: **違反**=確定行の縮み(相手ch)・原文不変のままの確定訳消失(AP-33類)・done後の逆行。**仕様内(notice/統計)**=partial差し替え(S3-6)・速報訳の置換(S44-1)・R17結合の成長と結合時の訳クリア(S42-1)・me確定行の送達補正(S4-6)・S19エコー抑制のremove。全ジャーナルと判定は`scripts/e2e/reports/transcript-audit.json`へ保存し人手検証可能にする | `transcriptAudit.test.ts` + `npm run test:e2e`(V13) |
 | S9-7(v2) | (V9/V10: main所有の実マイク経路クローズドループ)`JIDO_E2E=1`かつ`JIDO_E2E_MIC`指定時だけ`MicSessionController`の取込デバイスを上書きする(製品動作では常に無効)。`audio-play`が既定出力を変えずWAVをfull-duplex loopbackへ再生し、`audio-feed` 48k→main 16k STT lane→local Whisper→me finalの実経路を通す。gain既定0.05≒-26dB。V9の測定器は製品の送出先解決と分離し、低chの`Microsoft Teams Audio`/BlackHoleを優先する。NinjaMic 16chのmono readbackはCoreAudio channel mixで約1/100へ減衰する実測があるためで、製品のNinjaMic優先順は変更しない。親shellのAPI keyに左右されずlocal Whisperへ固定する。**v3**: `JIDO_E2E_MIC=off`は取込を完全停止する(注入E2Eへ実マイクが混入するとSTT音声クロックが二重計上され実時間の約2倍に進む。2026-08-23実測) | `micE2eLoopback.test.ts` + `micResolve.test.ts`+`micSession.test.ts`+`npm run test:e2e:mic`+V10 |
 
 ---

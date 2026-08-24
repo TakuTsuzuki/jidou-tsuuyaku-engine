@@ -8,12 +8,27 @@
 
 | | |
 |---|---|
-| ブランチ | `feature/language-v2` |
+| ブランチ | **`master`**(2026-08-24にPR #2で統合。以後の作業はmasterから短命branchを切る。`feature/language-v2`は役目終了) |
 | テスト | Node `v20.19.3`。Phase 8 evidence確定時のfullはsandbox内でserverPoolのlocalhost 3件を除く1316/1316、同3件は通常macOS権限で3/3 green（合計1319）。その後のP10-9は対象3 files/32 tests、typecheck、docs green。Claudeの並行変更開始後はfullを再実行していない。exact-20 ledgerは16/20 PASS。証跡=[Language V2 runlog](../../docs/runlogs/RUNLOG-LANGUAGE-V2.md)（root docs=`7c99e00`、engine evidence=`7b9201b`、real cloud=`501d8fc`） |
 | 直近の完了 | Core-12=`779ef24`、Phase 8 cleanup=`d8dbe4f`、NinjaMic journal=`f182f71`、LF-15/16=`44969fa`+`0824857`、LF-18=`e635875`、LE2E-05/16=`4edf64f`、LE2E-17=`e7a2a38`、evidence ledger=`7b9201b`、LE2E-07 real cloud=`501d8fc`、P10-9 disk warning=`d145ce8` |
-| **次の主題** | Claudeの未コミット差分を保全したまま、Phase 8のLE2E-06/07b/08/09、TCC、real-cloud network chaos、Kimi external reviewを閉じる。これらがgreenになる前にPhase 9 composition-root移動を始めない。Phase 10はP10-9以外未完了 |
+| **次の主題** | Phase 8のLE2E-06/07b/08/09、TCC、real-cloud network chaos、Kimi external reviewを閉じる。**07b/08は2026-08-24のstaging更新で実施可能になった**(migration 0022適用・relay/worker最新・実音声E2E green)。06は別物理Mac、09はowner裁定が先 |
 | 決済トラック | T97 edition分離、T98認証/同意/残量/pack UI、T99 relay/fail-openは実装済み。server v1 staging sliceも検証済み。v1は`G=0`で枯渇時即停止 |
 | ユーザー待ち | β文面専門家確認、署名証明書、招待者計画。原価・遅延の有効な再測定 |
+
+## 0.11 2026-08-24 夜: master主軸への移行と文書統制(Claude)
+
+- **S47(録音の明示オプトイン)とS9-8(表示タイムライン監査)をコミット**。作業ツリーに
+  浮いていた40ファイルを確定させ、`npm test` **1374/1374 green** / typecheck green。
+  contract testはserver側の当日変更(OpenAPI 0.4.0・packages/core再編)へ追随済み
+- **PR #2 で master へ統合し、開発の主軸をmasterへ移した**。root製品ブックも同日
+  master統合(root PR #1)。3リポジトリの主軸= engine `master` / root `master` / server `main`
+- **`docs/codex/`(実行主体名フォルダ)を3リポジトリすべてで廃止**し、証跡=`docs/runlogs/`、
+  指示書=`docs/briefs/` の内容ベース配置へ。旧パスは対応表stub。将来のagentの書き込み先を
+  指す運用指示も同時更新した(更新しないと旧フォルダが再生成される)。
+  記録=root `docs/governance/DOCUMENT-MIGRATION.md`
+- **commercial staging を最新化**: migration 0018〜0022適用、relay-api/billing-workerを
+  main最新へデプロイ、`staging:reconcile` 全項目OK、実音声E2E(zh→ja consecutive 3往復)PASS、
+  commercial editionの実起動スモーク=`scripts/e2e/commercial-staging-smoke.ts`
 
 ### Language Settings V2の境界
 
@@ -27,6 +42,16 @@
 - Phase 8 exact-20は`01/02/03/04/05/07/10/11/12/13/14/15/16/17/18/19`がPASS。
   `06/07b/08`は`blocked_external`、`09`はexact telemetry不足でfail。正本は
   `test-results/language-v2/phase8-evidence.json`で、`blocked_external`をcompleteに数えない。
+
+## 0.10 S47: 録音の明示オプトイン(2026-08-24、ユーザー決定・Claude実装)
+
+プライバシー体験の再設計。製品の基本形を「文字起こし・議事録が自動でできるアプリ」とし、
+音声の永続保存(録音)は**既定オフ→相手の許可を得てヘッダーのトグルでオン**にしたセッション
+だけ残す(S35-8の常時録音を上書き)。会議中のオンはその時点から録音(許可前の音声は残さない)、
+停止で毎回オフへ戻る。議事録はテキストのみ依存(S35-2)なので録音オフでも全機能が成立する。
+実装=`listen.setRecordingEnabled`+`recording:set` IPC+HeaderBarトグル(`rec-switch`)。
+E2E(start-real/LE2E-05・16)は本物のUIトグルで録音を有効化してからWAV証跡を検査する。
+詳細= [SPECS S47](SPECS.md) / [REQUIREMENTS R18(v2)](REQUIREMENTS.md)。
 
 ## 0.9 品質修正トラック S42〜S44(2026-08-23、Claude実装。コミット済み)
 
@@ -110,8 +135,8 @@ business/docs系の別owner差分、serverには`src/generated/languageCapabilit
 | 対象 | 現在地 | 次の安全な一手 |
 |---|---|---|
 | LE2E-06 | 現MacではNinjaMicが実在・healthyのため「unavailable」をfixture 0で再現不能 | NinjaMic未導入の別物理Macで、Start/STT成功・逐次だけerror・default device不変を取得。tampered helperをPASS扱いしない |
-| LE2E-07b | Commercial real relayのlogin/contract/tokenが未準備 | test/staging accountを正規フローで用意し、再起動なしのcredential/contract再評価をP10-6と一緒に検証 |
-| LE2E-08 | quota 0の実Commercialアカウントがない | staging上で専用zero-balance accountを正規admin経路から用意。fixtureや既存顧客残高変更で代用しない |
+| LE2E-07b | **2026-08-24に前提解消**(staging=migration 0022・最新relay・実音声E2E green)。残るのは正規Googleログインでのtest account作成(人の操作) | test/staging accountを正規フローで用意し、再起動なしのcredential/contract再評価をP10-6と一緒に検証 |
+| LE2E-08 | 同上。staging admin経路は稼働中なのでzero-balance accountを正規手順で作れる | staging上で専用zero-balance accountを正規admin経路から用意。fixtureや既存顧客残高変更で代用しない |
 | LE2E-09 | phrase-boundary、PCM gap 0、old callback 0をproduction telemetryで一意観測できない | 先に最小telemetry契約をowner裁定し、race E2Eを追加。debug経路で実経路を変えない |
 | TCC/chaos/Kimi | TCC revoke/regrant、実network断復帰、Kimi G gateが未取得 | macOSの不可避操作だけownerへ依頼。Kimi keyは`KIMI_API_KEY` envだけから読み、文書・ログへ保存しない |
 | Phase 9 | **未着手**。Phase 8全greenが前提 | `UiIpcRegistry`→`BillingRuntime`→`AudioRuntime`の順でmove-only。各commitでfull green、`--color-moved`確認、`index.ts` 200行以下 |
@@ -123,8 +148,9 @@ business/docs系の別owner差分、serverには`src/generated/languageCapabilit
 
 ### D. 最短の再開順
 
-1. 上記Claude差分をファイル単位でレビューし、既存commitとの差分所有権を確定する。
-2. Node `v20.19.3`でtarget→typecheck→docs→fullを実行し、Claude開始時baselineを採る。
+1. ~~上記Claude差分のレビュー~~ / ~~baseline採取~~ = **2026-08-24に完了**(§0.11)。
+   以後はmasterから短命branchを切って作業する。
+2. **owner裁定を1つ取る**: LE2E-09のtelemetry契約(下記C)。これが最長のクリティカルパス。
 3. LE2E-09 telemetryのowner裁定を先に取り、同時に別Mac/正規staging accountで06/07b/08を並列取得する。
 4. Phase 8の20/20、TCC、chaos、race、Kimi verdictをrunlogへ記録してからPhase 9をmove-onlyで実施する。
 5. Phase 10はP10-6を07bと束ね、P10-4/5/7は上記裁定後に独立packetで進める。P10-8は待機。
