@@ -25,7 +25,7 @@
 | 製品横断の商用化方針 | [root Commercial Brief](../../docs/business/COMMERCIAL-BRIEF.md) | engine内の旧パスは転送のみ |
 | 事業の主要数字(原価・売価・損益・法務閾値) | [root Business Numbers](../../docs/business/BUSINESS-NUMBERS.md) | 製品横断台帳。engineへ数字を複製しない |
 | 製品横断のリリース判定 | [root Release Plan](../../docs/operations/RELEASE-PLAN.md) | engine固有の実装・検証だけを本repoで持つ |
-| engine側の決済責務+server文書への転送 | [BILLING.md](BILLING.md) | 決済の設計・実装は [server側索引](../../server/docs/billing/README.md) が正 |
+| engine側の決済責務+server文書への転送 | [BILLING.md](BILLING.md) | 決済の設計・実装は **kakigori-server**(独立platform)の [server側索引](../../server/docs/billing/README.md) が正 |
 | いまの現在地・引き継ぎ | [HANDOVER.md](HANDOVER.md) | セッション引き継ぎ時に最初に読む |
 | いま何をやっているか | [TASKS.md](TASKS.md) | 完了分は git 履歴 |
 

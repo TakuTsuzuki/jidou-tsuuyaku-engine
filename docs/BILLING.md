@@ -10,16 +10,23 @@ updated: 2026-08-20
 
 > **役割**: 決済まわりで **engine(クライアント)が実装する分**の一覧と、設計正本への転送。
 > **更新条件**: server側の版が上がったとき / engine側の責務が増減したとき。
-> **注意**: 設計の正本は **serverリポジトリ**(決済はサーバ責務であり、リポジトリ境界=セキュリティ境界)。
+> **注意**: 設計の正本は **kakigori-server**(独立した課金platform。決済はplatform責務であり、
+> リポジトリ境界=セキュリティ境界)。engineはその第一製品のクライアントとしてplatformを引用する。
 > 本書に設計内容を写さない([DOC-STANDARDS](../../DOC-STANDARDS.md) §2「1事実1オーナー」)。
 
-## 設計文書の所在(server)
+## 設計文書の所在(kakigori-server)
 
-**索引: [server/docs/billing/README.md](../../server/docs/billing/README.md)** — 設計書00〜04・調査R1〜R9・
-レビュー記録の入口。個別の入口は 00([基本設計](../../server/docs/billing/00-BASIC-DESIGN.md))/
+**索引: [server/docs/README.md](../../server/docs/README.md)** — platform正本・製品プロファイル・
+運用・履歴の入口([billing索引](../../server/docs/billing/README.md)は設計書00〜04・調査・レビュー記録)。
+個別の入口は 00([基本設計](../../server/docs/billing/00-BASIC-DESIGN.md))/
 01([詳細設計=契約の正本](../../server/docs/billing/01-DETAILED-DESIGN.md))/
 02([実装計画](../../server/docs/billing/02-IMPLEMENTATION-PLAN.md))/
 04([セキュリティ運用](../../server/docs/billing/04-SECURITY-OPS.md))。
+**API契約の機械可読正本**(2026-08-24にrootから移転):
+[openapi.yaml](../../server/docs/contracts/openapi.yaml) /
+[asyncapi.yaml](../../server/docs/contracts/asyncapi.yaml)。
+engine側から見た製品固有の断面(モード・grace実引数・焼き付き台帳)は
+[server側の製品プロファイル](../../server/docs/products/jido-tsuyaku.md)。
 
 ## 現在地(2026-08-20)
 
