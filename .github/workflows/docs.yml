@@ -1,0 +1,74 @@
+name: Documentation checks
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docs_token:
+    name: Docs Tier 2 token gate
+    runs-on: ubuntu-latest
+    outputs:
+      available: ${{ steps.detect.outputs.available }}
+    steps:
+      - name: Detect cross-repository token
+        id: detect
+        env:
+          DOCS_CHECK_TOKEN: ${{ secrets.DOCS_CHECK_TOKEN }}
+        run: |
+          if [ -n "$DOCS_CHECK_TOKEN" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  docs-tier2:
+    name: Docs Tier 2 (full graph; DOCS_CHECK_TOKEN required)
+    needs: docs_token
+    if: ${{ needs.docs_token.outputs.available == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out root
+        uses: actions/checkout@v4
+        with:
+          repository: TakuTsuzuki/jidou-tsuuyaku-root
+          token: ${{ secrets.DOCS_CHECK_TOKEN }}
+
+      - name: Check out current engine revision
+        uses: actions/checkout@v4
+        with:
+          repository: TakuTsuzuki/jidou-tsuuyaku-engine
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          token: ${{ secrets.DOCS_CHECK_TOKEN }}
+          path: engine
+
+      - name: Check out server
+        uses: actions/checkout@v4
+        with:
+          repository: TakuTsuzuki/kakigori-server
+          token: ${{ secrets.DOCS_CHECK_TOKEN }}
+          path: server
+
+      - name: Check out drivers
+        uses: actions/checkout@v4
+        with:
+          repository: TakuTsuzuki/jidou-tsuuyaku-drivers
+          token: ${{ secrets.DOCS_CHECK_TOKEN }}
+          path: drivers
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Check the complete documentation graph
+        run: node scripts/check-docs.mjs
