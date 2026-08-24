@@ -108,7 +108,7 @@ describe('T103 Phase B shared AccountBillingSurface', () => {
     expect(screen.getByText(/保証時間ではありません/u)).toBeVisible()
     expect(screen.getByText(/Stripeの外部ブラウザ/u)).toBeVisible()
     expect(screen.getByText(/画面共有中/u)).toBeVisible()
-    expect(screen.getAllByText(/録音と議事録.*続/u)).toHaveLength(2)
+    expect(screen.getAllByText(/文字起こしと議事録.*続/u)).toHaveLength(2)
   })
 
   it.each(['ja-JP', 'en-US', 'ar-EG'] as const)('%sのPriceCardは見積時刻/timezoneとcurrency-name accessible金額を表示する', (locale) => {

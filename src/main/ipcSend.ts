@@ -8,6 +8,63 @@
  * 破棄済み/未生成の場合は送信せず false を返す。
  */
 import type { BrowserWindow } from 'electron'
+import { IPC } from '../shared/ipc'
+import type { TranscriptJournalEntry } from '../shared/transcriptAudit'
+
+/**
+ * S9-8: 表示タイムライン監査のイベントジャーナル(JIDO_E2E=1のときだけ記録)。
+ * rendererが実際に受信したTRANSCRIPT/TRANSLATION/REMOVE/STATUSの全量を送信順で保持し、
+ * E2Eハーネスが/transcript-journalで取得してrendererと同じreducerで再構成・検査する。
+ */
+const JOURNAL_CHANNELS: ReadonlySet<string> = new Set([
+  IPC.M2R.TRANSCRIPT,
+  IPC.M2R.TRANSCRIPT_REMOVE,
+  IPC.M2R.TRANSLATION,
+  IPC.M2R.STATUS
+])
+const JOURNAL_MAX_ENTRIES = 50_000
+const journalEntries: TranscriptJournalEntry[] = []
+let journalDropped = 0
+let journalSeq = 0
+
+/**
+ * spread時にown-property undefinedが既存値を消す意味論(AP-33の機構そのもの)を、
+ * JSON化(undefinedキー脱落)で取りこぼさないようnullへ正規化して深く複製する。
+ * 表示上 translations: null と undefined は等価(`?.[lang]`がundefinedを返す)
+ */
+function normalizeForJournal(value: unknown): unknown {
+  if (value === undefined) return null
+  if (value === null || typeof value !== 'object') return value
+  if (Array.isArray(value)) return value.map(normalizeForJournal)
+  const out: Record<string, unknown> = {}
+  for (const key of Object.keys(value as Record<string, unknown>)) {
+    out[key] = normalizeForJournal((value as Record<string, unknown>)[key])
+  }
+  return out
+}
+
+function recordJournal(channel: string, payload: unknown): void {
+  if (process.env.JIDO_E2E !== '1' || !JOURNAL_CHANNELS.has(channel)) return
+  if (journalEntries.length >= JOURNAL_MAX_ENTRIES) {
+    journalDropped += 1
+    return
+  }
+  journalSeq += 1
+  journalEntries.push({
+    seq: journalSeq,
+    atMs: Date.now(),
+    channel,
+    payload: normalizeForJournal(payload)
+  })
+}
+
+/** S9-8: ジャーナルの現在内容(debugServerの/transcript-journalが返す) */
+export function transcriptJournalSnapshot(): {
+  entries: TranscriptJournalEntry[]
+  dropped: number
+} {
+  return { entries: [...journalEntries], dropped: journalDropped }
+}
 
 export function isWindowUsable(win: BrowserWindow | null | undefined): win is BrowserWindow {
   if (!win) return false
@@ -35,6 +92,7 @@ export function sendToWindow(
   try {
     if (payload === undefined) win.webContents.send(channel)
     else win.webContents.send(channel, payload)
+    recordJournal(channel, payload) // S9-8: 送達成功分のみ=rendererが実際に受けた列
     return true
   } catch {
     // 送信直前に破棄されたレース。落とさず握り潰す(終了処理中のため後続なし)

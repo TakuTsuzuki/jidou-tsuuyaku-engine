@@ -255,7 +255,7 @@ export function AccountBillingSurface({
 
       <section data-billing-section="summary">
         <h3 aria-level={3}>会議中のご案内</h3>
-        <p>この画面を開いている間も、録音と議事録はそのまま続きます。</p>
+        <p>この画面を開いている間も、文字起こしと議事録はそのまま続きます。</p>
         <p>文字起こし: 継続 / 議事録: 継続 / 同時通訳: 自動再開しません</p>
       </section>
 
@@ -290,7 +290,7 @@ export function AccountBillingSurface({
           <p>現在の時価での推定時間であり、保証時間ではありません。</p>
           <p>Commercial版はStripeの外部ブラウザで決済します。画面共有中は共有範囲をご確認ください。</p>
         </>}
-        <p>購入画面を開いても会議、録音と議事録、利用可能なローカル処理はこのまま続きます。</p>
+        <p>購入画面を開いても会議、文字起こしと議事録、利用可能なローカル処理はこのまま続きます。</p>
         {purchaseAction?.kind === 'personal_billing_explanation' && <p>{PERSONAL_REFERENCE_NOTICE}</p>}
         {purchaseAction && <button type="button" aria-label={accessibleActionLabel} onClick={() => void handlePurchaseAction()}>
           {purchaseAction.visibleLabel}

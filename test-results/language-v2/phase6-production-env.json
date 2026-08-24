@@ -1,0 +1,37 @@
+{
+  "ok": true,
+  "edition": "personal",
+  "packaged": true,
+  "signedApp": true,
+  "fixtureEnv": [],
+  "provider": "real local whisper artifact; real ScreenCaptureKit tap",
+  "userData": "/var/folders/8l/31f8kc397n56z4g0sjl9y9k40000gn/T/jido-language-v2-phase6-prod-Nzzg7a",
+  "initial": {
+    "schemaVersion": 2,
+    "revision": 1,
+    "selfLanguage": "en",
+    "otherLanguage": "ja",
+    "selfLanguageSource": "system",
+    "v1MtimeAtMigration": null
+  },
+  "activeMeetingSaved": {
+    "schemaVersion": 2,
+    "revision": 2,
+    "selfLanguage": "en",
+    "otherLanguage": "ko",
+    "selfLanguageSource": "user",
+    "v1MtimeAtMigration": null
+  },
+  "restart": {
+    "schemaVersion": 2,
+    "revision": 2,
+    "selfLanguage": "en",
+    "otherLanguage": "ko",
+    "selfLanguageSource": "user",
+    "v1MtimeAtMigration": null
+  },
+  "listeningBeforeSave": true,
+  "listeningAfterSave": true,
+  "externalHttpRequests": [],
+  "screenshot": "/Users/taku/自動通訳くん/engine/test-results/language-v2/phase6-production-active-save.png"
+}

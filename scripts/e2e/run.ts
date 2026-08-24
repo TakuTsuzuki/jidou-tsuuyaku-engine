@@ -1,6 +1,10 @@
 import { execFile, execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import {
+  auditTranscriptJournal,
+  type TranscriptJournalEntry
+} from '../../src/shared/transcriptAudit'
 import { promisify } from 'node:util'
 import { config } from '../../src/main/config'
 import type { AppStatus, TranscriptSegment } from '../../src/shared/types'
@@ -109,12 +113,16 @@ async function main(): Promise<void> {
   const { enPcm, jaPcm, ja2Pcm, en2Pcm, en3Pcm, zhPcm, jaWav } = generateFixtures()
 
   console.log(
-    `[startup] JIDO_E2E=1 JIDO_E2E_FEED_DEVICE="${virtualMic}"${profile.kind === 'local' ? ' JIDO_PROCESSING_MODE=local' : ''} npm run dev`
+    `[startup] JIDO_E2E=1 JIDO_E2E_MIC=off JIDO_E2E_FEED_DEVICE="${virtualMic}"${profile.kind === 'local' ? ' JIDO_PROCESSING_MODE=local' : ''} npm run dev`
   )
   dev = await startDevApp(root, {
     JIDO_E2E: '1',
     JIDO_VIRTUAL_MIC: virtualMic,
     JIDO_E2E_FEED_DEVICE: virtualMic,
+    // S9-7 v3: 注入E2Eでは実マイク取込を完全停止する。実マイクが生きていると部屋の実音声が
+    // meレーンへ書き起こされ、R17結合で注入フィクスチャと合体する(V13監査で実検出。
+    // liveレーン=V8はJIDO_E2E_FEED_DEVICEの直接取込なので影響しない)
+    JIDO_E2E_MIC: 'off',
     // S32-1: E2EのSTTは常にlocalWhisper強制。実APIへ注入音声を流さず(課金・非決定性の排除)、
     // オフラインプロファイルでも従来どおり緑を維持する
     JIDO_STT_ENGINE: 'localWhisper',
@@ -403,6 +411,34 @@ async function main(): Promise<void> {
   })
   const v11Passed = !!v11Remote && v11RemoteFast && !!v11Me && !!v11DuringSpeaking && v11FlowOk && !!v11Zh
 
+  // S9-8(V13): 表示タイムライン監査。rendererへ流れた全TRANSCRIPT/TRANSLATIONイベントを
+  // 同じreducerで再構成し、確定行の縮み・確定訳の消失(AP-33類)・done後の逆行を機械判定する。
+  // 「伸び縮み」の実量(partial差し替え・速報訳置換)は統計としてレポートへ残す
+  const journalResponse = await fetch(`${baseUrl}/transcript-journal`, {
+    signal: AbortSignal.timeout(15_000)
+  })
+  const journal = (await journalResponse.json()) as {
+    entries: TranscriptJournalEntry[]
+    dropped: number
+  }
+  const audit = auditTranscriptJournal(journal.entries)
+  const auditViolations = audit.issues.filter((issue) => issue.severity === 'violation')
+  const auditReportPath = join(root, 'scripts/e2e/reports/transcript-audit.json')
+  writeFileSync(
+    auditReportPath,
+    JSON.stringify({ generatedAt: new Date().toISOString(), dropped: journal.dropped, ...audit, journal: journal.entries }, null, 2)
+  )
+  const auditPassed = auditViolations.length === 0 && journal.dropped === 0
+  results.push({
+    check: checkName(profile, 'V13 表示監査'),
+    outcome: auditPassed ? '✅' : '❌',
+    detail:
+      `events=${audit.stats.events} finals=${audit.stats.finalsSeen} partial更新=${audit.stats.partialUpdates}(縮み${audit.stats.partialShrinks}) ` +
+      `速報置換=${audit.stats.provisionalReplacements} 違反=${auditViolations.length} notice=${audit.issues.length - auditViolations.length}` +
+      (auditViolations.length > 0 ? ` 先頭: ${auditViolations[0].kind}@seq${auditViolations[0].seq}` : '') +
+      ` (report: scripts/e2e/reports/transcript-audit.json)`
+  })
+
   printResults()
   const passed =
     v1Stt &&
@@ -413,6 +449,7 @@ async function main(): Promise<void> {
     v8Passed &&
     !!liveStopped &&
     v11Passed &&
+    auditPassed &&
     localLlmPassed &&
     localLiveEnginePassed &&
     offlineProofPassed

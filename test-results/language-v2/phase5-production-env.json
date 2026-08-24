@@ -1,0 +1,22 @@
+{
+  "ok": true,
+  "edition": "personal",
+  "launchKind": "signed-packaged-personal-app",
+  "fixtureEnv": false,
+  "userData": "/var/folders/8l/31f8kc397n56z4g0sjl9y9k40000gn/T/jido-language-v2-phase5-prod-sWcmjm",
+  "preferredSystemResult": {
+    "selfLanguage": "en",
+    "otherLanguage": "ja",
+    "source": "system"
+  },
+  "persistedUserOverride": {
+    "selfLanguage": "ja",
+    "otherLanguage": "en",
+    "source": "user",
+    "revision": 2
+  },
+  "startEnabled": true,
+  "wizardCount": 0,
+  "networkRequestsAfterWindow": [],
+  "viewport934HorizontalOverflow": false
+}

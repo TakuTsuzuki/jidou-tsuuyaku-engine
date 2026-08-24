@@ -26,6 +26,7 @@ export function HeaderBar({
   onToggleRight,
   onOpenMenu,
   onToggleListen,
+  onToggleRecording,
   onToggleLive,
   onOpenSettings,
   onOpenApiSettings,
@@ -44,6 +45,8 @@ export function HeaderBar({
   /** S26-7: 「…」オーバーフローメニューを開く(ネイティブ) */
   onOpenMenu: () => void
   onToggleListen: () => void
+  /** S47: 録音(音声の永続保存)のセッション単位オプトイン。既定オフ */
+  onToggleRecording: () => void
   onToggleLive: () => void
   onOpenSettings: () => void
   /** S26-8: クリッカブルステータス(LLMバッジ→設定のAPIキー節へ) */
@@ -55,6 +58,7 @@ export function HeaderBar({
   billingBadge: { label: string; accessibleName: string; tone: 'neutral' | 'healthy' | 'warning' | 'danger' }
 }): React.JSX.Element {
   const listening = status?.listening ?? false
+  const recording = status?.recordingEnabled ?? false
   const live = speakPhase === 'live'
   // S30-6: 同時通訳はクラウド専用(ローカルでは性能が出ないため提供しない)
   const localMode = status?.processingMode === 'local'
@@ -78,6 +82,26 @@ export function HeaderBar({
       {/* セッション操作(左→右が因果順): 開始 → 同時通訳 → 言語 */}
       <button className={`listen-toggle ${listening ? 'on' : ''}`} onClick={onToggleListen}>
         {listening ? '■ 停止' : '● 開始'}
+      </button>
+
+      {/* S47: 録音は既定オフの明示オプトイン(基本形=文字起こし・議事録アプリ)。
+          相手の許可を得てオンにしたセッションだけ音声が残る。停止で毎回オフへ戻る */}
+      <button
+        className={`live-switch rec-switch ${recording ? 'on' : ''}`}
+        role="switch"
+        aria-checked={recording}
+        title={
+          recording
+            ? '録音をオフにする(以後の音声は保存されません。ここまでに録音した分は残ります)'
+            : '録音は既定でオフです。この会議の音声を残す場合は、相手の許可を得てからオンにしてください(オンにした時点から録音)。文字起こしと議事録は録音がオフでも保存されます'
+        }
+        onClick={onToggleRecording}
+      >
+        <span className="live-switch-label">録音</span>
+        <span className="live-switch-track" aria-hidden="true">
+          <span className="live-switch-knob" />
+        </span>
+        <span className="live-switch-state">{recording ? 'ON' : 'OFF'}</span>
       </button>
 
       {/* R19 v4: トグルスイッチ=同時通訳。ONの間は翻訳AI音声のみが相手へ届く(原声ミックスは廃止) */}
