@@ -38,13 +38,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out root
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: TakuTsuzuki/jidou-tsuuyaku-root
           token: ${{ secrets.DOCS_CHECK_TOKEN }}
 
       - name: Check out current engine revision
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: TakuTsuzuki/jidou-tsuuyaku-engine
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -52,21 +52,21 @@ jobs:
           path: engine
 
       - name: Check out server
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: TakuTsuzuki/kakigori-server
           token: ${{ secrets.DOCS_CHECK_TOKEN }}
           path: server
 
       - name: Check out drivers
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: TakuTsuzuki/jidou-tsuuyaku-drivers
           token: ${{ secrets.DOCS_CHECK_TOKEN }}
           path: drivers
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 20
 
