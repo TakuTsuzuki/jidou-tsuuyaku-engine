@@ -1,7 +1,34 @@
-import type { BillingState } from './types'
+import type {
+  BillingState,
+  ServerPurchaseState,
+  WatcherState
+} from './types'
+
+export const BILLING_EVENT_TYPES = [
+  'OPEN',
+  'SNAPSHOT_LOADING',
+  'SNAPSHOT_OK',
+  'SNAPSHOT_INVALID',
+  'SELECT_PACK',
+  'CONFIRM',
+  'PERSONAL_UNSUPPORTED',
+  'CATALOG_CHANGED',
+  'CHECKOUT_READY_NEW',
+  'PURCHASE_STATUS_SYNC',
+  'SURFACE_CLOSED'
+] as const
+
+export interface BillingPurchaseSnapshot {
+  activeAttemptId: string | null
+  serverPurchase: ServerPurchaseState | null
+  watcher: WatcherState
+  supportReference: string | null
+  localSupportReference: string | null
+}
 
 export type BillingEvent =
   | { type: 'OPEN'; surface: 'open_summary' | 'open_recovery' | 'open_purchase' }
+  | { type: 'SNAPSHOT_LOADING' }
   | { type: 'SNAPSHOT_OK' }
   | { type: 'SNAPSHOT_INVALID' }
   | { type: 'SELECT_PACK'; snapshotId: string }
@@ -9,48 +36,37 @@ export type BillingEvent =
   | { type: 'PERSONAL_UNSUPPORTED' }
   | { type: 'CATALOG_CHANGED'; snapshotId: string }
   | { type: 'CHECKOUT_READY_NEW'; attemptId: string }
-  | { type: 'POST_RESPONSE_LOST' }
-  | { type: 'STATUS_CHECKOUT_READY' }
-  | { type: 'REOPEN_CHECKOUT' }
+  | ({ type: 'PURCHASE_STATUS_SYNC' } & BillingPurchaseSnapshot)
   | { type: 'SURFACE_CLOSED' }
-  | { type: 'PURCHASE_RETURN_OBSERVED' }
-  | { type: 'APP_FOCUSED' }
-  | { type: 'STATUS_PROCESSING' }
-  | { type: 'STATUS_CREDITED' }
-  | { type: 'STATUS_EXPIRED' }
-  | { type: 'STATUS_NEEDS_REVIEW'; supportReference: string }
-  | { type: 'WATCHER_DELAYED' }
-  | { type: 'WATCHER_TIMEOUT' }
-  | { type: 'MANUAL_RECHECK' }
-  | { type: 'TRANSPORT_ERROR'; localSupportReference: string }
-  | { type: 'STATUS_NOT_FOUND'; localSupportReference: string }
-  | { type: 'RELAY_CONNECTING' }
-  | { type: 'CURRENT_RELAY_READY' }
+
+export const BILLING_EFFECT_TYPES = [
+  'DEVELOPER_UNKNOWN_EVENT',
+  'ANNOUNCE_CREDITED'
+] as const
 
 export type BillingEffect =
   | { type: 'DEVELOPER_UNKNOWN_EVENT'; eventType: string }
-  | { type: 'ANNOUNCE_PERSONAL_UNSUPPORTED' }
-  | { type: 'POLL_PURCHASE'; attemptId: string }
-  | { type: 'REOPEN_CHECKOUT'; attemptId: string }
-  | { type: 'REFRESH_QUOTA' }
   | { type: 'ANNOUNCE_CREDITED'; attemptId: string }
-  | { type: 'WAKE_RELAY_CANDIDATE'; attemptId: string }
-  | { type: 'ANNOUNCE_RELAY_READY' }
 
 export interface BillingTransition {
   state: BillingState
   effects: readonly BillingEffect[]
 }
 
-const EVENT_TYPES = new Set<BillingEvent['type']>([
-  'OPEN', 'SNAPSHOT_OK', 'SNAPSHOT_INVALID', 'SELECT_PACK', 'CONFIRM',
-  'PERSONAL_UNSUPPORTED', 'CATALOG_CHANGED', 'CHECKOUT_READY_NEW',
-  'POST_RESPONSE_LOST', 'STATUS_CHECKOUT_READY', 'REOPEN_CHECKOUT',
-  'SURFACE_CLOSED', 'PURCHASE_RETURN_OBSERVED', 'APP_FOCUSED',
-  'STATUS_PROCESSING', 'STATUS_CREDITED', 'STATUS_EXPIRED',
-  'STATUS_NEEDS_REVIEW', 'WATCHER_DELAYED', 'WATCHER_TIMEOUT',
-  'MANUAL_RECHECK', 'TRANSPORT_ERROR', 'STATUS_NOT_FOUND',
-  'RELAY_CONNECTING', 'CURRENT_RELAY_READY'
+const EVENT_TYPES = new Set<string>(BILLING_EVENT_TYPES)
+const SERVER_PURCHASE_STATES = new Set<ServerPurchaseState>([
+  'checkout_ready',
+  'payment_processing',
+  'credited',
+  'expired',
+  'needs_review'
+])
+const WATCHER_STATES = new Set<WatcherState>([
+  'idle',
+  'active',
+  'delayed',
+  'monitoring_paused',
+  'transport_error'
 ])
 
 export function initialBillingState(): BillingState {
@@ -67,37 +83,99 @@ export function initialBillingState(): BillingState {
 const noChange = (state: BillingState): BillingTransition => ({ state, effects: [] })
 const nonEmpty = (value: unknown): value is string =>
   typeof value === 'string' && value.trim().length > 0
+const record = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
 
-function poll(state: BillingState): BillingTransition {
-  if (!state.activeAttemptId || state.serverPurchase === 'credited' || state.serverPurchase === 'expired') {
-    return noChange(state)
+/**
+ * The sole purchase-status wire adapter. Push payloads, pull responses and manual
+ * recheck responses must all enter the reducer through this conversion.
+ */
+export function purchaseStatusEventFromWire(value: unknown): BillingEvent | null {
+  let candidate = value
+  if (record(candidate) && 'ok' in candidate) {
+    if (candidate.ok !== true) return null
+    candidate = candidate.value
   }
+  if (!record(candidate)) return null
+
+  const attempt = candidate.purchaseAttemptId
+  if (attempt !== null && !nonEmpty(attempt)) return null
+  const server = candidate.state
+  if (server !== null && !SERVER_PURCHASE_STATES.has(server as ServerPurchaseState)) return null
+  const watcher = WATCHER_STATES.has(candidate.watcher as WatcherState)
+    ? candidate.watcher as WatcherState
+    : 'transport_error'
+
   return {
-    state: { ...state, watcher: 'active' },
-    effects: [{ type: 'POLL_PURCHASE', attemptId: state.activeAttemptId }]
+    type: 'PURCHASE_STATUS_SYNC',
+    activeAttemptId: attempt as string | null,
+    serverPurchase: server as ServerPurchaseState | null,
+    watcher,
+    supportReference: nonEmpty(candidate.supportReference) ? candidate.supportReference : null,
+    localSupportReference: nonEmpty(candidate.localSupportReference) ? candidate.localSupportReference : null
   }
 }
 
-function transportError(
+/** Re-dispatches a gateway-mapped pull/recheck state without replacing reducer state. */
+export function billingStateSyncEvent(state: BillingState): BillingEvent {
+  const failedReference = state.purchaseUi.kind === 'failed'
+    ? state.purchaseUi.localSupportReference
+    : null
+  return {
+    type: 'PURCHASE_STATUS_SYNC',
+    activeAttemptId: state.activeAttemptId,
+    serverPurchase: state.serverPurchase,
+    watcher: state.watcher,
+    supportReference: state.serverPurchase === 'needs_review' ? failedReference : null,
+    localSupportReference: state.watcher === 'transport_error' ? failedReference : null
+  }
+}
+
+function syncPurchaseStatus(
   state: BillingState,
-  localSupportReference: string
+  event: Extract<BillingEvent, { type: 'PURCHASE_STATUS_SYNC' }>
 ): BillingTransition {
+  if (event.serverPurchase !== null && !event.activeAttemptId) return noChange(state)
+
+  // The confirmation/opening UI is a local transaction. A background status
+  // snapshot updates the orthogonal server axes but cannot dismiss that UI.
+  const preserveLocalPurchaseUi = state.purchaseUi.kind === 'confirming' ||
+    state.purchaseUi.kind === 'opening_checkout'
+  const supportReference = event.serverPurchase === 'needs_review'
+    ? event.supportReference ?? 'loc_unavailable'
+    : event.localSupportReference ?? 'loc_unavailable'
+  const purchaseUi = preserveLocalPurchaseUi
+    ? state.purchaseUi
+    : event.watcher === 'transport_error' || event.serverPurchase === 'needs_review'
+      ? { kind: 'failed' as const, localSupportReference: supportReference }
+      : event.activeAttemptId
+        ? { kind: 'awaiting_payment' as const, attemptId: event.activeAttemptId }
+        : { kind: 'idle' as const }
+  const effects: BillingEffect[] = []
+  if (event.serverPurchase === 'credited' &&
+    event.activeAttemptId !== null &&
+    !(state.serverPurchase === 'credited' && state.activeAttemptId === event.activeAttemptId)) {
+    effects.push({ type: 'ANNOUNCE_CREDITED', attemptId: event.activeAttemptId })
+  }
+
   return {
     state: {
       ...state,
-      watcher: 'transport_error',
-      purchaseUi: { kind: 'failed', localSupportReference }
+      purchaseUi,
+      activeAttemptId: event.activeAttemptId,
+      serverPurchase: event.serverPurchase,
+      watcher: event.watcher
     },
-    effects: []
+    effects
   }
 }
 
 /** Pure transition function. Unknown or out-of-state events cannot advance money state. */
 export function reduceBillingState(state: BillingState, candidate: BillingEvent | unknown): BillingTransition {
-  const eventType = typeof candidate === 'object' && candidate !== null && 'type' in candidate
+  const eventType = record(candidate) && 'type' in candidate
     ? String(candidate.type)
     : '(missing)'
-  if (!EVENT_TYPES.has(eventType as BillingEvent['type'])) {
+  if (!EVENT_TYPES.has(eventType)) {
     return {
       state,
       effects: [{ type: 'DEVELOPER_UNKNOWN_EVENT', eventType }]
@@ -111,6 +189,8 @@ export function reduceBillingState(state: BillingState, candidate: BillingEvent 
         state: { ...state, surface: event.surface, purchaseUi: { kind: 'loading_snapshot' } },
         effects: []
       }
+    case 'SNAPSHOT_LOADING':
+      return { state: { ...state, purchaseUi: { kind: 'loading_snapshot' } }, effects: [] }
     case 'SNAPSHOT_OK':
       return state.purchaseUi.kind === 'loading_snapshot'
         ? { state: { ...state, purchaseUi: { kind: 'idle' } }, effects: [] }
@@ -129,10 +209,7 @@ export function reduceBillingState(state: BillingState, candidate: BillingEvent 
         : noChange(state)
     case 'PERSONAL_UNSUPPORTED':
       return state.purchaseUi.kind === 'confirming'
-        ? {
-            state: { ...state, purchaseUi: { kind: 'unsupported_in_personal' } },
-            effects: [{ type: 'ANNOUNCE_PERSONAL_UNSUPPORTED' }]
-          }
+        ? { state: { ...state, purchaseUi: { kind: 'unsupported_in_personal' } }, effects: [] }
         : noChange(state)
     case 'CATALOG_CHANGED':
       return state.purchaseUi.kind === 'opening_checkout' && nonEmpty(event.snapshotId)
@@ -151,95 +228,20 @@ export function reduceBillingState(state: BillingState, candidate: BillingEvent 
             effects: []
           }
         : noChange(state)
-    case 'POST_RESPONSE_LOST':
-      return noChange(state)
-    case 'STATUS_CHECKOUT_READY':
-      return state.activeAttemptId
-        ? {
-            state: {
-              ...state,
-              serverPurchase: 'checkout_ready',
-              purchaseUi: { kind: 'awaiting_payment', attemptId: state.activeAttemptId },
-              watcher: 'active'
-            },
-            effects: []
-          }
-        : noChange(state)
-    case 'REOPEN_CHECKOUT':
-      return state.activeAttemptId && state.serverPurchase === 'checkout_ready'
-        ? {
-            state,
-            effects: [{ type: 'REOPEN_CHECKOUT', attemptId: state.activeAttemptId }]
-          }
-        : noChange(state)
+    case 'PURCHASE_STATUS_SYNC':
+      return syncPurchaseStatus(state, event)
     case 'SURFACE_CLOSED':
       return { state: { ...state, surface: 'closed' }, effects: [] }
-    case 'PURCHASE_RETURN_OBSERVED':
-    case 'APP_FOCUSED':
-      return poll(state)
-    case 'STATUS_PROCESSING':
-      return state.activeAttemptId
-        ? {
-            state: {
-              ...state,
-              serverPurchase: 'payment_processing',
-              purchaseUi: { kind: 'awaiting_payment', attemptId: state.activeAttemptId },
-              watcher: 'active'
-            },
-            effects: []
-          }
-        : noChange(state)
-    case 'STATUS_CREDITED':
-      if (!state.activeAttemptId || state.serverPurchase === 'credited') return noChange(state)
-      return {
-        state: { ...state, serverPurchase: 'credited', watcher: 'idle' },
-        effects: [
-          { type: 'REFRESH_QUOTA' },
-          { type: 'ANNOUNCE_CREDITED', attemptId: state.activeAttemptId },
-          { type: 'WAKE_RELAY_CANDIDATE', attemptId: state.activeAttemptId }
-        ]
-      }
-    case 'STATUS_EXPIRED':
-      return state.activeAttemptId
-        ? { state: { ...state, serverPurchase: 'expired', watcher: 'idle' }, effects: [] }
-        : noChange(state)
-    case 'STATUS_NEEDS_REVIEW':
-      return state.activeAttemptId && nonEmpty(event.supportReference)
-        ? {
-            state: {
-              ...state,
-              serverPurchase: 'needs_review',
-              watcher: 'idle',
-              purchaseUi: { kind: 'failed', localSupportReference: event.supportReference }
-            },
-            effects: []
-          }
-        : noChange(state)
-    case 'WATCHER_DELAYED':
-      return state.watcher === 'active'
-        ? { state: { ...state, watcher: 'delayed' }, effects: [] }
-        : noChange(state)
-    case 'WATCHER_TIMEOUT':
-      return state.watcher === 'active' || state.watcher === 'delayed'
-        ? { state: { ...state, watcher: 'monitoring_paused' }, effects: [] }
-        : noChange(state)
-    case 'MANUAL_RECHECK':
-      return poll(state)
-    case 'TRANSPORT_ERROR':
-    case 'STATUS_NOT_FOUND':
-      return nonEmpty(event.localSupportReference)
-        ? transportError(state, event.localSupportReference)
-        : noChange(state)
-    case 'RELAY_CONNECTING':
-      return state.serverPurchase === 'credited'
-        ? { state: { ...state, relay: 'reconnecting' }, effects: [] }
-        : noChange(state)
-    case 'CURRENT_RELAY_READY':
-      return state.serverPurchase === 'credited'
-        ? {
-            state: { ...state, relay: 'ready' },
-            effects: state.relay === 'ready' ? [] : [{ type: 'ANNOUNCE_RELAY_READY' }]
-          }
-        : noChange(state)
   }
+}
+
+/** Applies one reducer transition and executes every declared effect exactly once. */
+export function dispatchBillingEvent(
+  state: BillingState,
+  event: BillingEvent | unknown,
+  executeEffect: (effect: BillingEffect) => void
+): BillingTransition {
+  const transition = reduceBillingState(state, event)
+  transition.effects.forEach((effect) => executeEffect(effect))
+  return transition
 }

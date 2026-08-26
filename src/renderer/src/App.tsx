@@ -45,7 +45,14 @@ import { toWireV1 } from '@shared/generated/languageCapabilities'
 import { LanguagePreferenceNotices } from './components/language/LanguagePreferenceNotices'
 import { createEditionBillingGateway } from '@edition/renderer'
 import { AccountBillingSurface } from './billing/AccountBillingSurface'
-import { initialBillingState, reduceBillingState } from './billing/reducer'
+import {
+  billingStateSyncEvent,
+  dispatchBillingEvent,
+  initialBillingState,
+  purchaseStatusEventFromWire,
+  type BillingEffect,
+  type BillingEvent
+} from './billing/reducer'
 import type {
   BillingState,
   ConsentDocument,
@@ -57,19 +64,30 @@ import { parseMoneySnapshot } from './billing/types'
 import { billingModeForSpeakPhase, quotaBadgePresentation } from './billing/format'
 import { resolveResponsivePanels, type CompactPanel } from './responsiveLayout'
 
-function billingParityState(name: unknown, surface: BillingState['surface']): BillingState | null {
-  const base = { ...initialBillingState(), surface, activeAttemptId: 'pur_e2e_read_only' }
+function billingParityEvents(name: unknown): readonly BillingEvent[] | null {
+  const purchase = (
+    serverPurchase: BillingState['serverPurchase'],
+    watcher: BillingState['watcher'],
+    activeAttemptId: string | null = 'pur_e2e_read_only'
+  ): BillingEvent => ({
+    type: 'PURCHASE_STATUS_SYNC',
+    activeAttemptId,
+    serverPurchase,
+    watcher,
+    supportReference: serverPurchase === 'needs_review' ? 'psr_e2e_read_only' : null,
+    localSupportReference: watcher === 'transport_error' ? 'loc_e2e_read_only' : null
+  })
   switch (name) {
-    case 'loading': return { ...base, purchaseUi: { kind: 'loading_snapshot' } }
-    case 'empty': return { ...base, purchaseUi: { kind: 'snapshot_unavailable' } }
-    case 'checkout_ready': return { ...base, purchaseUi: { kind: 'checkout_open', attemptId: base.activeAttemptId! }, serverPurchase: 'checkout_ready', watcher: 'active' }
-    case 'processing': return { ...base, purchaseUi: { kind: 'awaiting_payment', attemptId: base.activeAttemptId! }, serverPurchase: 'payment_processing', watcher: 'active' }
-    case 'credited': return { ...base, purchaseUi: { kind: 'awaiting_payment', attemptId: base.activeAttemptId! }, serverPurchase: 'credited' }
-    case 'expired': return { ...base, purchaseUi: { kind: 'awaiting_payment', attemptId: base.activeAttemptId! }, serverPurchase: 'expired' }
-    case 'needs_review': return { ...base, purchaseUi: { kind: 'failed', localSupportReference: 'psr_e2e_read_only' }, serverPurchase: 'needs_review' }
-    case 'delayed': return { ...base, purchaseUi: { kind: 'awaiting_payment', attemptId: base.activeAttemptId! }, serverPurchase: 'payment_processing', watcher: 'delayed' }
-    case 'paused': return { ...base, purchaseUi: { kind: 'awaiting_payment', attemptId: base.activeAttemptId! }, serverPurchase: 'payment_processing', watcher: 'monitoring_paused' }
-    case 'offline': return { ...base, purchaseUi: { kind: 'failed', localSupportReference: 'loc_e2e_read_only' }, activeAttemptId: null, watcher: 'transport_error' }
+    case 'loading': return [{ type: 'SNAPSHOT_LOADING' }]
+    case 'empty': return [{ type: 'SNAPSHOT_LOADING' }, { type: 'SNAPSHOT_INVALID' }]
+    case 'checkout_ready': return [purchase('checkout_ready', 'active')]
+    case 'processing': return [purchase('payment_processing', 'active')]
+    case 'credited': return [purchase('credited', 'idle')]
+    case 'expired': return [purchase('expired', 'idle')]
+    case 'needs_review': return [purchase('needs_review', 'idle')]
+    case 'delayed': return [purchase('payment_processing', 'delayed')]
+    case 'paused': return [purchase('payment_processing', 'monitoring_paused')]
+    case 'offline': return [purchase(null, 'transport_error', null)]
     default: return null
   }
 }
@@ -100,6 +118,7 @@ export function App(): React.JSX.Element {
   const [billingSnapshotId, setBillingSnapshotId] = useState<string | null>(null)
   const [billingLegalDocuments, setBillingLegalDocuments] = useState<readonly ConsentDocument[]>([])
   const [billingBanner, setBillingBanner] = useState<'warning' | 'exhausted' | null>(null)
+  const [billingAnnouncement, setBillingAnnouncement] = useState<{ id: number; message: string } | null>(null)
   // S26-8: クリッカブルステータスから設定を開く時の節指定(LLMバッジ→apiKey等)
   const [settingsFocus, setSettingsFocus] = useState<'apiKey' | 'devices' | null>(null)
   // S31-1: 通訳ボタンのキーバッジ用。refではなくstateで持つ(⚙で変えたら即座に見た目へ出す)
@@ -135,10 +154,33 @@ export function App(): React.JSX.Element {
   const settingsButtonRef = useRef<HTMLButtonElement>(null)
   const settingsScrollTopRef = useRef(0)
   const billingLoadGenerationRef = useRef(0)
+  const billingStateRef = useRef<BillingState>(initialBillingState())
   const layoutRef = useRef<UiLayout>(DEFAULT_UI_LAYOUT)
   const viewingRef = useRef(false)
   layoutRef.current = layout
   viewingRef.current = viewing !== null
+  billingStateRef.current = billingState
+
+  const executeBillingEffect = useCallback((effect: BillingEffect): void => {
+    switch (effect.type) {
+      case 'DEVELOPER_UNKNOWN_EVENT':
+        console.warn(`[billing] ignored unknown event: ${effect.eventType}`)
+        return
+      case 'ANNOUNCE_CREDITED':
+        setBillingBanner(null)
+        setBillingAnnouncement((previous) => ({
+          id: (previous?.id ?? 0) + 1,
+          message: '残高へ反映しました。クラウド処理への復帰を確認しています。'
+        }))
+    }
+  }, [])
+
+  const dispatchBilling = useCallback((event: BillingEvent | unknown) => {
+    const transition = dispatchBillingEvent(billingStateRef.current, event, executeBillingEffect)
+    billingStateRef.current = transition.state
+    setBillingState(transition.state)
+    return transition
+  }, [executeBillingEffect])
 
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return
@@ -236,10 +278,8 @@ export function App(): React.JSX.Element {
           void openBilling('banner', (event as { surface?: unknown }).surface === 'open_recovery' ? 'open_recovery' : 'open_summary')
         }
         if (event.type === 'billing_parity_state') {
-          setBillingState((previous) => billingParityState(
-            (event as { state?: unknown }).state,
-            previous.surface
-          ) ?? previous)
+          billingParityEvents((event as { state?: unknown }).state)
+            ?.forEach((billingEvent) => dispatchBilling(billingEvent))
         }
         if (event.type === 'money_snapshot') {
           const nextMoney = parseMoneySnapshot(event.money)
@@ -251,37 +291,8 @@ export function App(): React.JSX.Element {
           setBillingBanner('warning')
         }
         if (event.type === 'purchase_status' && typeof event.purchase === 'object' && event.purchase !== null) {
-          const purchase = event.purchase as {
-            purchaseAttemptId?: unknown
-            state?: unknown
-            watcher?: unknown
-            localSupportReference?: unknown
-            supportReference?: unknown
-          }
-          const attemptId = typeof purchase.purchaseAttemptId === 'string' ? purchase.purchaseAttemptId : null
-          const serverPurchase = ['checkout_ready', 'payment_processing', 'credited', 'expired', 'needs_review'].includes(String(purchase.state))
-            ? purchase.state as BillingState['serverPurchase']
-            : null
-          const watcher = ['idle', 'active', 'delayed', 'monitoring_paused', 'transport_error'].includes(String(purchase.watcher))
-            ? purchase.watcher as BillingState['watcher']
-            : 'transport_error'
-          const support = typeof purchase.supportReference === 'string'
-            ? purchase.supportReference
-            : typeof purchase.localSupportReference === 'string'
-              ? purchase.localSupportReference
-              : 'loc_unavailable'
-          setBillingState((previous) => ({
-            ...previous,
-            activeAttemptId: attemptId,
-            serverPurchase,
-            watcher,
-            purchaseUi: watcher === 'transport_error'
-              ? { kind: 'failed', localSupportReference: support }
-              : attemptId
-                ? { kind: 'awaiting_payment', attemptId }
-                : { kind: 'idle' }
-          }))
-          if (serverPurchase === 'credited') setBillingBanner(null)
+          const billingEvent = purchaseStatusEventFromWire(event.purchase)
+          if (billingEvent) dispatchBilling(billingEvent)
         }
       })
     ]
@@ -289,7 +300,7 @@ export function App(): React.JSX.Element {
     // mainがannounceした状態(例: E2Eの先行listen-start)を永久に取り逃がす
     void window.cockpit?.getStatus?.().then((s) => setStatus(s))
     return () => offs.forEach((off) => off?.())
-  }, [])
+  }, [dispatchBilling])
 
   // S15-1/S18-1(S33-4b): 再生位置はmainのネイティブ再生が押してくる(SPEAK_PLAYBACK_POSITION)。
   // ここでは位置とマーカーから「いま再生中の文」を導出するだけ(旧workletポーリングは撤去)
@@ -380,14 +391,14 @@ export function App(): React.JSX.Element {
       setBillingAction(snapshot.purchaseAction)
       setBillingSnapshotId(snapshot.catalogSnapshotId)
       setBillingLegalDocuments(snapshot.legalDocuments)
-      setBillingState((previous) => snapshot.state
-        ? { ...snapshot.state, surface: previous.surface }
-        : reduceBillingState(previous, { type: 'SNAPSHOT_OK' }).state)
+      dispatchBilling(snapshot.state
+        ? billingStateSyncEvent(snapshot.state)
+        : { type: 'SNAPSHOT_OK' })
     } catch {
       if (generation !== billingLoadGenerationRef.current) return
-      setBillingState((previous) => reduceBillingState(previous, { type: 'SNAPSHOT_INVALID' }).state)
+      dispatchBilling({ type: 'SNAPSHOT_INVALID' })
     }
-  }, [])
+  }, [dispatchBilling])
 
   const openBilling = useCallback(async (
     origin: 'header' | 'banner' | 'settings',
@@ -404,9 +415,9 @@ export function App(): React.JSX.Element {
     setBillingAction(null)
     setBillingSnapshotId(null)
     setBillingLegalDocuments([])
-    setBillingState((previous) => reduceBillingState(previous, { type: 'OPEN', surface }).state)
+    dispatchBilling({ type: 'OPEN', surface })
     await loadBillingSnapshot(generation)
-  }, [loadBillingSnapshot])
+  }, [dispatchBilling, loadBillingSnapshot])
 
   const retryBillingSnapshot = useCallback(() => {
     const generation = ++billingLoadGenerationRef.current
@@ -415,42 +426,32 @@ export function App(): React.JSX.Element {
     setBillingAction(null)
     setBillingSnapshotId(null)
     setBillingLegalDocuments([])
-    setBillingState((previous) => ({ ...previous, purchaseUi: { kind: 'loading_snapshot' } }))
+    dispatchBilling({ type: 'SNAPSHOT_LOADING' })
     void loadBillingSnapshot(generation)
-  }, [loadBillingSnapshot])
+  }, [dispatchBilling, loadBillingSnapshot])
 
   const preparePurchase = useCallback(() => {
     if (!billingSnapshotId || !billingAction) return
-    setBillingState((previous) => {
-      const selected = reduceBillingState(previous, { type: 'SELECT_PACK', snapshotId: billingSnapshotId }).state
-      return billingAction.kind === 'commercial_checkout'
-        ? reduceBillingState(selected, { type: 'CONFIRM' }).state
-        : selected
-    })
-  }, [billingAction, billingSnapshotId])
+    dispatchBilling({ type: 'SELECT_PACK', snapshotId: billingSnapshotId })
+    if (billingAction.kind === 'commercial_checkout') dispatchBilling({ type: 'CONFIRM' })
+  }, [billingAction, billingSnapshotId, dispatchBilling])
 
   const applyEditionResult = useCallback((result: Awaited<ReturnType<typeof billingGatewayRef.current.beginPurchase>>) => {
-    setBillingState((previous) => {
-      if (result.kind === 'started') {
-        const opening = previous.purchaseUi.kind === 'opening_checkout'
-          ? previous
-          : { ...previous, purchaseUi: { kind: 'opening_checkout', attemptId: null } as const }
-        return reduceBillingState(opening, { type: 'CHECKOUT_READY_NEW', attemptId: result.purchaseAttemptId }).state
-      }
-      if (result.kind === 'unsupported_in_personal') {
-        return reduceBillingState(previous, { type: 'PERSONAL_UNSUPPORTED' }).state
-      }
-      if (result.kind === 'catalog_changed') {
-        return reduceBillingState(previous, { type: 'CATALOG_CHANGED', snapshotId: result.snapshot.catalogSnapshotId }).state
-      }
-      return previous
-    })
+    if (result.kind === 'started') {
+      dispatchBilling({ type: 'CHECKOUT_READY_NEW', attemptId: result.purchaseAttemptId })
+    }
+    if (result.kind === 'unsupported_in_personal') {
+      dispatchBilling({ type: 'PERSONAL_UNSUPPORTED' })
+    }
+    if (result.kind === 'catalog_changed') {
+      dispatchBilling({ type: 'CATALOG_CHANGED', snapshotId: result.snapshot.catalogSnapshotId })
+    }
     if (result.kind === 'catalog_changed') retryBillingSnapshot()
-  }, [retryBillingSnapshot])
+  }, [dispatchBilling, retryBillingSnapshot])
 
   const closeBilling = useCallback(() => {
     const restoreSettings = settingsSuspended
-    setBillingState((previous) => reduceBillingState(previous, { type: 'SURFACE_CLOSED' }).state)
+    dispatchBilling({ type: 'SURFACE_CLOSED' })
     setSettingsSuspended(false)
     if (restoreSettings) {
       window.setTimeout(() => {
@@ -466,7 +467,7 @@ export function App(): React.JSX.Element {
         else headerBillingButtonRef.current?.focus()
       }, 0)
     }
-  }, [settingsSuspended])
+  }, [dispatchBilling, settingsSuspended])
 
   // R19(v4)/S8-7撤廃: 同時通訳の送出は**AI訳のみ**(EpiAgent準拠)。
   // 原声ミックス(boost+compressor+GainNode→仮想マイク)はクリップ・混濁の根源として全廃した
@@ -842,6 +843,11 @@ export function App(): React.JSX.Element {
           suspended={settingsSuspended}
         />
       )}
+      {billingAnnouncement && (
+        <div key={billingAnnouncement.id} role="status" aria-live="polite" data-billing-announcement="credited">
+          {billingAnnouncement.message}
+        </div>
+      )}
       {billingState.surface !== 'closed' && (
         <div className="billing-sheet-backdrop" onMouseDown={(event) => {
           if (event.target === event.currentTarget) closeBilling()
@@ -861,7 +867,7 @@ export function App(): React.JSX.Element {
             onReopenCheckout={() => billingGatewayRef.current.reopenCheckout()}
             onRecheck={() => {
               void billingGatewayRef.current.recheck().then((next) => {
-                if (next) setBillingState((previous) => ({ ...next, surface: previous.surface }))
+                if (next) dispatchBilling(billingStateSyncEvent(next))
               })
             }}
             onRetrySnapshot={retryBillingSnapshot}
