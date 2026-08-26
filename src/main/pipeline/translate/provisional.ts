@@ -7,8 +7,9 @@ import type { Lang } from '@shared/types'
  * 速報=画面上で書き換わってよい / 清書=確定時に文脈込みで訳し直して置換(既存レーン)。
  *
  * 設計:
- * - デバウンス+latest-wins: セグメントごとに同時飛行1。飛行中の新partialはdirtyで
- *   完了後に1回だけ追走(IncrementalTranslatorと同型)。翻訳キュー(S43-6)を詰まらせない
+ * - ターゲット別状態: 1セグメント×Nターゲットが文キャッシュ・latest-winsを独立に持つ
+ * - デバウンス+latest-wins: セグメントごとに同時飛行1。ターゲット別の待機要求を直列に
+ *   消化し、飛行中の新partialは完了後に1回だけ追走。翻訳キュー(S43-6)を詰まらせない
  * - 文キャッシュ: 完結した文は1回だけ訳す。再訳対象は末尾の未完部分だけなので、
  *   1飛行の翻訳量はセグメント長に比例しない
  * - settle(確定)後・reset(セッション境界)後は一切emitしない(清書レーンとの競合防止)
@@ -35,6 +36,13 @@ type TranslateFn = (req: ProvisionalRequest) => Promise<string>
 type EmitFn = (segmentId: string, target: Lang, text: string) => void
 
 interface SegmentState {
+  targets: Map<Lang, TargetState>
+  queue: Lang[]
+  inFlight: boolean
+  closed: boolean
+}
+
+interface TargetState {
   target: Lang
   sourceLang?: Lang
   track: 'remote' | 'me'
@@ -43,8 +51,8 @@ interface SegmentState {
   sentenceCache: Map<string, string>
   timer: ReturnType<typeof setTimeout> | null
   inFlight: boolean
+  queued: boolean
   dirty: boolean
-  closed: boolean
 }
 
 /** 完結文の列と末尾未完部分に分ける */
@@ -80,10 +88,21 @@ export class ProvisionalTranslator {
     sourceLang: Lang | undefined,
     track: 'remote' | 'me'
   ): void {
-    let s = this.segments.get(segmentId)
-    if (s?.closed) return
-    if (!s) {
-      s = {
+    let segment = this.segments.get(segmentId)
+    if (segment?.closed) return
+    if (!segment) {
+      segment = {
+        targets: new Map(),
+        queue: [],
+        inFlight: false,
+        closed: false
+      }
+      this.segments.set(segmentId, segment)
+    }
+
+    let targetState = segment.targets.get(target)
+    if (!targetState) {
+      targetState = {
         target,
         sourceLang,
         track,
@@ -92,87 +111,122 @@ export class ProvisionalTranslator {
         sentenceCache: new Map(),
         timer: null,
         inFlight: false,
-        dirty: false,
-        closed: false
+        queued: false,
+        dirty: false
       }
-      this.segments.set(segmentId, s)
+      segment.targets.set(target, targetState)
       // 初回partialはデバウンスを待たず即訳する(訳初出レイテンシの短縮)。
-      // 以後の更新はデバウンス+latest-winsで合流する
-      void this.fly(segmentId)
+      // 他targetが飛行中なら同一セグメントの直列キューで待つ。
+      this.enqueue(segmentId, target)
       return
     }
-    s.latestText = fullText
-    s.sourceLang = sourceLang
-    if (s.inFlight) {
-      s.dirty = true
+    targetState.latestText = fullText
+    targetState.sourceLang = sourceLang
+    targetState.track = track
+    if (targetState.inFlight) {
+      targetState.dirty = true
       return
     }
-    if (s.timer) return // 既にデバウンス待ち(最新textは上で更新済み)
-    s.timer = setTimeout(() => {
-      s.timer = null
-      void this.fly(segmentId)
+    if (targetState.queued || targetState.timer) return // 待機中(最新textは上で更新済み)
+    targetState.timer = setTimeout(() => {
+      targetState.timer = null
+      this.enqueue(segmentId, target)
     }, this.cfg().debounceMs)
   }
 
   /** 確定(清書レーンが引き継ぐ)。以後このセグメントへはemitしない */
   settle(segmentId: string): void {
-    const s = this.segments.get(segmentId)
-    if (!s) return
-    s.closed = true
-    if (s.timer) clearTimeout(s.timer)
-    s.timer = null
+    const segment = this.segments.get(segmentId)
+    if (!segment) return
+    segment.closed = true
+    segment.queue = []
+    for (const targetState of segment.targets.values()) {
+      if (targetState.timer) clearTimeout(targetState.timer)
+      targetState.timer = null
+      targetState.queued = false
+    }
     // 飛行中のflightはclosedを見て結果を捨てる。stateはreset()まで残す(再offer拒否)
   }
 
   /** セッション境界。全状態を破棄する */
   reset(): void {
-    for (const s of this.segments.values()) {
-      if (s.timer) clearTimeout(s.timer)
-      s.closed = true
+    for (const segment of this.segments.values()) {
+      segment.closed = true
+      segment.queue = []
+      for (const targetState of segment.targets.values()) {
+        if (targetState.timer) clearTimeout(targetState.timer)
+        targetState.timer = null
+        targetState.queued = false
+      }
     }
     this.segments.clear()
   }
 
-  private async fly(segmentId: string): Promise<void> {
-    const s = this.segments.get(segmentId)
-    if (!s || s.closed || s.inFlight) return
-    s.inFlight = true
-    const source = s.latestText
+  private enqueue(segmentId: string, target: Lang): void {
+    const segment = this.segments.get(segmentId)
+    const targetState = segment?.targets.get(target)
+    if (!segment || segment.closed || !targetState || targetState.queued) return
+    targetState.queued = true
+    segment.queue.push(target)
+    this.drain(segmentId)
+  }
+
+  private drain(segmentId: string): void {
+    const segment = this.segments.get(segmentId)
+    if (!segment || segment.closed || segment.inFlight) return
+    for (;;) {
+      const target = segment.queue.shift()
+      if (!target) return
+      const targetState = segment.targets.get(target)
+      if (!targetState) continue
+      targetState.queued = false
+      void this.fly(segmentId, target)
+      return
+    }
+  }
+
+  private async fly(segmentId: string, target: Lang): Promise<void> {
+    const segment = this.segments.get(segmentId)
+    const targetState = segment?.targets.get(target)
+    if (!segment || segment.closed || segment.inFlight || !targetState || targetState.inFlight) return
+    segment.inFlight = true
+    targetState.inFlight = true
+    const source = targetState.latestText
     try {
       const { complete, tail } = splitSentences(source)
       const parts: string[] = []
       for (const sentence of complete) {
-        let cached = s.sentenceCache.get(sentence)
+        let cached = targetState.sentenceCache.get(sentence)
         if (cached === undefined) {
           cached = await this.translate({
             text: sentence,
-            targetLang: s.target,
-            sourceLang: s.sourceLang,
-            track: s.track
+            targetLang: targetState.target,
+            sourceLang: targetState.sourceLang,
+            track: targetState.track
           })
-          if (s.closed) return
-          s.sentenceCache.set(sentence, cached)
+          if (segment.closed) return
+          targetState.sentenceCache.set(sentence, cached)
         }
         parts.push(cached)
       }
       if (tail.length >= this.cfg().minTailChars) {
         const tailTr = await this.translate({
           text: tail,
-          targetLang: s.target,
-          sourceLang: s.sourceLang,
-          track: s.track
+          targetLang: targetState.target,
+          sourceLang: targetState.sourceLang,
+          track: targetState.track
         })
-        if (s.closed) return
+        if (segment.closed) return
         parts.push(tailTr)
       }
-      if (s.closed || parts.length === 0) return
-      const joined = joinFor(s.target, parts)
-      if (joined && source !== s.lastTranslatedText) {
-        s.lastTranslatedText = source
+      if (segment.closed || parts.length === 0) return
+      const joined = joinFor(targetState.target, parts)
+      if (joined && source !== targetState.lastTranslatedText) {
+        targetState.lastTranslatedText = source
         if (process.env.JIDO_E2E === '1') {
           console.log(`[dbg] provisional emit ${segmentId} len=${joined.length}`)
         }
-        this.emit(segmentId, s.target, joined)
+        this.emit(segmentId, targetState.target, joined)
       }
     } catch (err) {
       // 速報レーンの失敗は黙って次のpartialに任せる(清書レーンが最終品質を担保)
@@ -180,11 +234,13 @@ export class ProvisionalTranslator {
         console.log(`[dbg] provisional FAIL ${segmentId}: ${(err as Error).message}`)
       }
     } finally {
-      s.inFlight = false
-      if (s.dirty && !s.closed) {
-        s.dirty = false
-        void this.fly(segmentId)
+      targetState.inFlight = false
+      segment.inFlight = false
+      if (targetState.dirty && !segment.closed) {
+        targetState.dirty = false
+        this.enqueue(segmentId, target)
       }
+      this.drain(segmentId)
     }
   }
 }
