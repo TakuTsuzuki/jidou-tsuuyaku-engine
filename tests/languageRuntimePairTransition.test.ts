@@ -19,6 +19,96 @@ function selection(target: 'en' | 'ko' | 'zh-Hans') {
   )
 }
 
+function listenOnlyRuntime(
+  owner: LanguageController,
+  options: {
+    readonly isRunning: () => boolean
+    readonly applyPair: (pair: { readonly myLanguage: string; readonly meetingLanguage: string }) => Promise<void>
+  }
+): LanguageRuntimeCoordinator {
+  return new LanguageRuntimeCoordinator(owner, {
+    select: () => { throw new Error('listen_only_must_not_select_translation_capability') },
+    prepareLocal: async () => { throw new Error('listen_only_must_not_prepare_translation_capability') },
+    boundary: new SpeakLanguageSwitchBoundary({
+      phaseNow: () => 'idle',
+      waitUntilIdle: vi.fn(async () => undefined),
+      stopLiveInput: vi.fn(),
+      cancelUnsentLive: vi.fn(),
+      drainCommittedLive: vi.fn(async () => undefined),
+      applySelection: vi.fn(async () => undefined),
+      resumeLive: vi.fn(async () => undefined)
+    }),
+    setCloudAttempt: vi.fn(async () => true),
+    log: vi.fn(),
+    publish: vi.fn(),
+    listen: options
+  })
+}
+
+describe('S11-1/S11-2 listen-only saved pair transition', () => {
+  it('applies a saved pair to an active Listen session without reserving an interpretation epoch', async () => {
+    const owner = controller()
+    const applied: Array<{ readonly myLanguage: string; readonly meetingLanguage: string }> = []
+    const runtime = listenOnlyRuntime(owner, {
+      isRunning: () => true,
+      applyPair: async (pair) => { applied.push(pair) }
+    })
+
+    await runtime.changeSavedPair({ myLanguage: 'ja', meetingLanguage: 'ko' }, 2)
+
+    expect(applied).toEqual([{ myLanguage: 'ja', meetingLanguage: 'ko' }])
+    expect(owner.snapshot).toMatchObject({ committed: null, pending: null, epochCounter: 0 })
+  })
+
+  it('applies a pair containing zh-Hans to an active Listen-only session', async () => {
+    const owner = controller()
+    let applied: { readonly myLanguage: string; readonly meetingLanguage: string } | null = null
+    const runtime = listenOnlyRuntime(owner, {
+      isRunning: () => true,
+      applyPair: async (pair) => { applied = pair }
+    })
+
+    await runtime.changeSavedPair({ myLanguage: 'ko', meetingLanguage: 'zh-Hans' }, 2)
+
+    expect(applied).toEqual({ myLanguage: 'ko', meetingLanguage: 'zh-Hans' })
+  })
+
+  it('leaves a stopped Listen runtime untouched so the next start consumes the saved snapshot', async () => {
+    const owner = controller()
+    const applyPair = vi.fn(async () => undefined)
+    const runtime = listenOnlyRuntime(owner, { isRunning: () => false, applyPair })
+
+    await runtime.changeSavedPair({ myLanguage: 'ja', meetingLanguage: 'ko' }, 2)
+
+    expect(applyPair).not.toHaveBeenCalled()
+    expect(owner.snapshot).toMatchObject({ committed: null, pending: null, epochCounter: 0 })
+  })
+
+  it('keeps the last saved pair when active Listen-only updates finish out of order', async () => {
+    const owner = controller()
+    let releaseFirst: (() => void) | null = null
+    const firstBlocked = new Promise<void>((resolve) => { releaseFirst = resolve })
+    let activePair = { myLanguage: 'ja', meetingLanguage: 'en' }
+    const runtime = listenOnlyRuntime(owner, {
+      isRunning: () => true,
+      applyPair: async (pair) => {
+        activePair = pair
+        if (pair.meetingLanguage === 'ko') await firstBlocked
+      }
+    })
+
+    const first = runtime.changeSavedPair({ myLanguage: 'ja', meetingLanguage: 'ko' }, 2)
+    await vi.waitFor(() => expect(activePair.meetingLanguage).toBe('ko'))
+    const last = runtime.changeSavedPair({ myLanguage: 'ja', meetingLanguage: 'zh-Hans' }, 3)
+    await last
+    releaseFirst?.()
+    await first
+
+    expect(activePair).toEqual({ myLanguage: 'ja', meetingLanguage: 'zh-Hans' })
+    expect(owner.snapshot).toMatchObject({ committed: null, pending: null, epochCounter: 0 })
+  })
+})
+
 describe('Language Settings V2 Phase 6 / LF-16 runtime pair transition', () => {
   it('keeps an idle runtime untouched so the saved pair is used only by the next feature start', () => {
     const owner = controller()
