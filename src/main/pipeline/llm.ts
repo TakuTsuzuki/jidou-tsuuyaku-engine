@@ -3,6 +3,7 @@ import type { ProcessingMode } from '@shared/types'
 import { config } from '../config'
 import { probeAppleFm } from './appleFm'
 import { getFmLane } from '../helperProcesses'
+import { getOpenAiApiKey } from '../credentials'
 
 /**
  * LLMの自動選択(S2-3/S30-1): OpenAI(cloud・キー有効) > Apple Foundation Models。
@@ -122,10 +123,11 @@ async function detectAppleFm(lane: LlmLane): Promise<Llm | null> {
 async function detect(lane: LlmLane): Promise<Llm | null> {
   openAiUnavailable = null
   localLlmUnavailable = null
-  const plan = selectLlmPlan(processingMode, !!process.env.OPENAI_API_KEY)
+  const apiKey = getOpenAiApiKey()
+  const plan = selectLlmPlan(processingMode, apiKey !== null)
   if (plan === 'openai') {
     const openai: Llm = {
-      client: new OpenAI({ apiKey: process.env.OPENAI_API_KEY }),
+      client: new OpenAI({ apiKey: apiKey ?? '' }),
       fastModel: config.listen.translator.model,
       qualityModel: config.llm.qualityModel,
       label: 'OpenAI',

@@ -46,7 +46,8 @@ import { meetingStamp } from '@shared/stamp'
 import { applyGainInt16, downsample48to16, downsample48to24, STT_LANE_GAIN, toArrayBuffer } from '@shared/pcm'
 import { ListenPipeline } from './listen'
 import { getProcessingMode, setProcessingMode } from './pipeline/llm'
-import { getCloudHealth } from './cloudHealth'
+import { configureCloudSttAvailability, getCloudHealth } from './cloudHealth'
+import { configureOpenAiCredentials, getOpenAiApiKey } from './credentials'
 // S33-2/S33-3: 外部プロセスの取得・全停止とデバイス操作は単一マネージャ(helperProcesses)経由
 import {
   audioDeviceStatus,
@@ -65,7 +66,6 @@ import { MicSessionController, type MicDeviceSnapshot } from './audio/micSession
 import { resolveVirtualMicName } from '@shared/virtualMic'
 import { guardedQuit } from '@shared/quitGuard'
 import {
-  applyToEnv,
   loadSettings,
   mergeSettingsPatch,
   saveSettings,
@@ -442,7 +442,6 @@ app.whenReady().then(() => {
     app.getPath('userData'),
     languageCatalog
   )
-  applyToEnv(settings) // GUI設定 > .env
   commercialEdition = createCommercialEdition({
     currentLanguageCloudAttempt: () => {
       const attempt = languageBootstrap?.controller.currentCloudAttempt() ?? null
@@ -481,9 +480,10 @@ app.whenReady().then(() => {
     }
   })
   const relay = commercialEdition.relay?.configured() ? commercialEdition.relay : null
-  // S39/T99: Commercial relay構成ではprovider keyを端末から使わない。旧Personal設定が
-  // userDataに残っていてもOpenAI直叩きへ戻さず、relay障害時はApple/whisperへ縮退する。
-  if (relay) delete process.env.OPENAI_API_KEY
+  // S39: provider keyとクラウド活性の構成差は単一境界へ配線する。relay構成では
+  // 旧Personal設定/envが残っていても直結keyは常にnull、relay断はlocalへ縮退する。
+  configureOpenAiCredentials({ relayConfigured: relay !== null })
+  configureCloudSttAvailability(relay ? () => relay.available() : null)
   // S20-1: JIDO_PROCESSING_MODEは検証用の逃がし弁(E2E localプロファイル等)。保存設定より優先
   const envMode = process.env.JIDO_PROCESSING_MODE
   setProcessingMode(
@@ -729,7 +729,7 @@ app.whenReady().then(() => {
           hasPairCapability,
           path,
           localPairReadiness,
-          hasCredential: relay ? relay.configured() : loadSettings().openaiApiKey.trim().length > 0,
+          hasCredential: relay ? relay.configured() : getOpenAiApiKey() !== null,
           // Personal BYOK has no server quota lane and never calls LF-18.
           quotaState,
           ninjaMic: { device: ninjaDevice, selfTest: ninjaSelfTest },

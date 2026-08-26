@@ -6,6 +6,7 @@ import {
   type CloudHealthTimings
 } from '@shared/cloudHealth'
 import { config } from './config'
+import { getOpenAiApiKey } from './credentials'
 
 /**
  * S32-2: クラウド活性(オンライン+APIキー)の監視。mainプロセス所有の小さな状態機械。
@@ -30,7 +31,7 @@ export class CloudHealthMonitor {
 
   /** クラウド活性か。未判定(起動直後)は「クラウド前提」で活性扱い(ユーザー決定 2026-08-14) */
   isActive(): boolean {
-    return isCloudActive(this.state, !!process.env.OPENAI_API_KEY)
+    return isCloudActive(this.state, getOpenAiApiKey() !== null)
   }
 
   start(): void {
@@ -105,18 +106,26 @@ export class CloudHealthMonitor {
 }
 
 let monitor: CloudHealthMonitor | null = null
+let relayAvailable: (() => boolean) | null = null
 
 export function getCloudHealth(): CloudHealthMonitor {
   monitor ??= new CloudHealthMonitor()
   return monitor
 }
 
-/** STTエンジン選択(S32-1)から見た活性。監視未開始(テスト等)でもキー有無で判定できる */
+/** S39: edition bootstrapだけがrelay活性の供給元を配線し、呼び出し側へ構成分岐を漏らさない。 */
+export function configureCloudSttAvailability(available: (() => boolean) | null): void {
+  relayAvailable = available
+}
+
+/** STTエンジン選択(S32-1/S39)から見た構成対応の単一活性判定。 */
 export function isCloudSttActive(): boolean {
+  if (relayAvailable) return relayAvailable()
   return getCloudHealth().isActive()
 }
 
 /** クラウドSTTの失敗シグナル(start失敗・セッション途中のWS断)。即時再プローブの引き金 */
 export function noteCloudSttFailure(_err: Error): void {
+  if (relayAvailable) return
   getCloudHealth().noteApiFailure()
 }

@@ -27,6 +27,7 @@ import { createTts } from '../pipeline/tts'
 import type { TtsProvider } from '../pipeline/tts/TtsProvider'
 import type { ContextStore } from '../pipeline/context/ContextStore'
 import { finalizeTranscriptPair } from './transcriptAgent'
+import { getOpenAiApiKey } from '../credentials'
 
 /** コーディネータ(src/main/speak.ts)から注入する横断機能。 */
 export interface ConsecutiveInterpreterDeps {
@@ -299,7 +300,7 @@ export class ConsecutiveInterpreter {
     }
     session = useRelay && this.deps.realtimeFactory
       ? this.deps.realtimeFactory(this.deps.targetLang(), callbacks, rtOpts)
-      : new RealtimeTranslateSession(process.env.OPENAI_API_KEY ?? '', this.deps.targetLang(), callbacks, rtOpts)
+      : new RealtimeTranslateSession(getOpenAiApiKey() ?? '', this.deps.targetLang(), callbacks, rtOpts)
     this.deps.setRt(session)
     this.deps.setState({ phase: 'recording', partial: '' })
   }

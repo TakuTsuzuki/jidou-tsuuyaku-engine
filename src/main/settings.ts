@@ -15,16 +15,13 @@ import {
   type SettingsPatch,
   type UserSettings
 } from '@shared/types'
+import { setStoredOpenAiApiKey } from './credentials'
 
 /**
  * GUI設定の永続化(userData/settings.json)。
  * APIキー等の設定はすべてGUIで完結させる(.envは開発時のフォールバック)。
- * 保存時に process.env へ反映するため、既存のプロバイダ実装は無変更で動く。
+ * provider keyの取得はcredentials.tsだけが所有し、設定保存からenvへは書き戻さない。
  */
-
-const ENV_MAP: Array<[keyof UserSettings, string]> = [
-  ['openaiApiKey', 'OPENAI_API_KEY'],
-]
 
 function settingsPath(): string {
   return join(app.getPath('userData'), 'settings.json')
@@ -32,11 +29,15 @@ function settingsPath(): string {
 
 export function loadSettings(): UserSettings {
   const path = settingsPath()
-  if (!existsSync(path)) return { ...DEFAULT_SETTINGS }
+  if (!existsSync(path)) {
+    setStoredOpenAiApiKey(DEFAULT_SETTINGS.openaiApiKey)
+    return { ...DEFAULT_SETTINGS }
+  }
   let text: string
   try {
     text = readFileSync(path, 'utf8')
   } catch {
+    setStoredOpenAiApiKey(DEFAULT_SETTINGS.openaiApiKey)
     return { ...DEFAULT_SETTINGS }
   }
   try {
@@ -47,7 +48,9 @@ export function loadSettings(): UserSettings {
     if (raw.pttKey === undefined && raw.fnHotkey !== undefined) {
       migrated.pttKey = raw.fnHotkey ? 'fn' : 'none'
     }
-    return { ...DEFAULT_SETTINGS, ...migrated }
+    const settings = { ...DEFAULT_SETTINGS, ...migrated }
+    setStoredOpenAiApiKey(settings.openaiApiKey)
+    return settings
   } catch (err) {
     // S42-2: 壊れた設定(APIキー入り)を既定値で黙って上書きすると、次のsaveSettingsで
     // キーが恒久消去される。原本をrenameで退避してから既定値で継続する
@@ -57,6 +60,7 @@ export function loadSettings(): UserSettings {
       // 退避に失敗しても起動は続ける(読み取り専用FS等)
     }
     console.error('[settings] settings.jsonが壊れています。退避して既定値で継続します:', err)
+    setStoredOpenAiApiKey(DEFAULT_SETTINGS.openaiApiKey)
     return { ...DEFAULT_SETTINGS }
   }
 }
@@ -91,7 +95,7 @@ export function saveSettings(s: UserSettings): void {
     closeSync(fd)
   }
   renameSync(tmp, path)
-  applyToEnv(s)
+  setStoredOpenAiApiKey(s.openaiApiKey)
 }
 
 /**
@@ -113,14 +117,6 @@ export function mergeSettingsPatch(previous: UserSettings, patch: SettingsPatch)
     next.processingMode = 'cloud'
   }
   return next
-}
-
-/** 設定をprocess.envへ反映(GUI設定 > .env の優先順)。空キーは.envフォールバックを保持する */
-export function applyToEnv(s: UserSettings): void {
-  for (const [key, env] of ENV_MAP) {
-    const v = s[key]
-    if (typeof v === 'string' && v.trim()) process.env[env] = v.trim()
-  }
 }
 
 /**
