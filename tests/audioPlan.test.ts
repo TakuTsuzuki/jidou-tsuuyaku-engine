@@ -70,6 +70,21 @@ describe('S6-8/S7-14 planInterpreterOff: 復元(消えた復元先は実マイ�
       setInput: 'mic'
     })
   })
+  it('S7-18: 復元フォールバックはTeams Audioを飛ばして物理マイクを選ぶ', () => {
+    expect(
+      planInterpreterOff(
+        { prevInput: 'gone' },
+        st({
+          defaultInput: 'ninjamic',
+          devices: [
+            { uid: 'ninjamic', name: 'NinjaMic 16ch', inputs: 16, outputs: 16 },
+            { uid: 'teams', name: 'Microsoft Teams Audio', inputs: 1, outputs: 0 },
+            { uid: 'mic', name: 'MacBook Pro Microphone', inputs: 1, outputs: 0 }
+          ]
+        })
+      )
+    ).toEqual({ setInput: 'mic' })
+  })
   it('復元先が抜かれていても既定入力が仮想マイク以外(ユーザーが手動変更済み)なら触らない', () => {
     expect(planInterpreterOff({ prevInput: 'gone' }, st({ defaultInput: 'mic' }))).toEqual({
       setInput: null

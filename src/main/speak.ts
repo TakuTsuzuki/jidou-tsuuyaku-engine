@@ -32,15 +32,12 @@ import { SILENT_INPUT_RMS } from '@shared/micRouting'
 import { rmsInt16 } from '@shared/pcm'
 import type { SpeakTranscriptDraft } from './speak/transcriptAgent'
 import type { AiOutInterval } from '@shared/logArbiter'
-import { resolveVirtualMicName } from '@shared/virtualMic'
+import { resolveCaptureDeviceName } from '@shared/micResolve'
 import { applyRouteHealth, type RouteHealthState } from '@shared/routeHealth'
 import { DeliveryTracker, type DeliveryEnd } from '@shared/speakDelivery'
 import { AiAudioRecorder, type AiAudioTarget } from './speak/aiAudio'
 
 export const SPEAK_PHASE_TIMEOUT_MS = config.speak.phaseTimeoutMs
-
-const isVirtualMicDeviceName = (name: string): boolean =>
-  resolveVirtualMicName([name], config.virtualMic.candidates) !== null
 
 /**
  * R10: フェーズごとの最大滞留時間。本体は純ロジック層(@shared/speakMachine)にあり、
@@ -523,17 +520,17 @@ export class SpeakController {
     if (!deviceName) {
       try {
         const status = await audioDeviceStatus()
-        let device = status.devices.find((candidate) => candidate.uid === status.defaultInput)
-        if (!device || device.inputs <= 0 || isVirtualMicDeviceName(device.name)) {
-          device = status.devices.find(
-            (candidate) => candidate.inputs > 0 && !isVirtualMicDeviceName(candidate.name)
-          )
-        }
-        if (!device) {
+        const resolved = resolveCaptureDeviceName(
+          status.devices,
+          status.defaultInput,
+          config.virtualMic.candidates,
+          { deadNames: [] }
+        )
+        if (!resolved) {
           this.onMessage?.('同時通訳の実マイクを解決できません(実マイクが見つかりません)')
           return
         }
-        deviceName = device.name
+        deviceName = resolved
       } catch (err) {
         this.onMessage?.(`同時通訳の実マイク解決に失敗: ${(err as Error).message}`)
         return

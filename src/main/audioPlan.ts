@@ -4,6 +4,7 @@
  * 実行(CoreAudio操作)は audioSetup.ts / scripts/audio-setup.swift が担う。
  */
 import { resolveVirtualMicName } from '@shared/virtualMic'
+import { isPhysicalCaptureDevice } from '@shared/micResolve'
 import { config } from './config'
 
 /** 旧方式(複数出力装置)のUID。起動時の掃除にのみ使う */
@@ -84,7 +85,9 @@ export function planInterpreterOff(
   if (state.prevInput && byUid(s, state.prevInput)) return { setInput: state.prevInput }
   const current = byUid(s, s.defaultInput)
   if (state.prevInput && current && isConfiguredVirtualMicName(current.name)) {
-    const real = s.devices.find((d) => d.inputs > 0 && !isConfiguredVirtualMicName(d.name))
+    const real = s.devices.find((device) =>
+      isPhysicalCaptureDevice(device, config.virtualMic.candidates)
+    )
     if (real) return { setInput: real.uid }
   }
   return { setInput: null }
