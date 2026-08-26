@@ -128,6 +128,93 @@ export interface RelaySessionReference {
   ws_url: string
   protocol_version: 1
   session_generation: number
+  /** engine内部だけで保持するHTTP API origin。wire DTOには含めない。 */
+  apiOrigin?: string
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+
+const isString = (value: unknown): value is string => typeof value === 'string'
+const isNonEmptyString = (value: unknown): value is string => isString(value) && value.length > 0
+const isBoolean = (value: unknown): value is boolean => typeof value === 'boolean'
+const isNonNegativeNumber = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0
+const isNonNegativeInteger = (value: unknown): value is number =>
+  Number.isSafeInteger(value) && (value as number) >= 0
+const isPositiveInteger = (value: unknown): value is number =>
+  Number.isSafeInteger(value) && (value as number) >= 1
+const isOneOf = <T extends string | number>(value: unknown, allowed: readonly T[]): value is T =>
+  allowed.includes(value as T)
+
+const secureWebSocketOrigin = (value: string): string | null => {
+  try {
+    const url = new URL(value)
+    if (
+      (url.protocol !== 'wss:' && url.protocol !== 'https:') ||
+      url.username !== '' ||
+      url.password !== '' ||
+      url.search !== '' ||
+      url.hash !== ''
+    ) return null
+    url.protocol = 'https:'
+    return url.origin
+  } catch {
+    return null
+  }
+}
+
+/** Bearerを付けるrelay URLはHTTPS相当かつAPI origin/明示allowlist内だけを許可する。 */
+export function validateRelayWsUrl(
+  value: unknown,
+  apiUrl?: string,
+  allowedOrigins: readonly string[] = []
+): value is string {
+  if (!isString(value)) return false
+  const wsOrigin = secureWebSocketOrigin(value)
+  if (!wsOrigin) return false
+  const allowed = new Set<string>()
+  if (apiUrl) {
+    try {
+      const api = new URL(apiUrl)
+      if (api.protocol !== 'https:' || api.username !== '' || api.password !== '') return false
+      allowed.add(api.origin)
+    } catch {
+      return false
+    }
+  }
+  for (const origin of allowedOrigins) {
+    const normalized = secureWebSocketOrigin(origin)
+    if (normalized) allowed.add(normalized)
+  }
+  return allowed.size === 0 || allowed.has(wsOrigin)
+}
+
+/** OpenAPI SessionReference/Sessionの共通5項を検証し、余分な応答項目を落とす。 */
+export function decodeRelaySessionReference(
+  value: unknown,
+  apiUrl?: string,
+  allowedWsOrigins: readonly string[] = []
+): RelaySessionReference {
+  if (
+    !isRecord(value) ||
+    !isString(value.session_id) ||
+    !UUID.test(value.session_id) ||
+    !isNonEmptyString(value.meeting_id) ||
+    !validateRelayWsUrl(value.ws_url, apiUrl, allowedWsOrigins) ||
+    value.protocol_version !== 1 ||
+    !isNonNegativeInteger(value.session_generation)
+  ) throw new Error('protocol_error')
+  return {
+    session_id: value.session_id,
+    meeting_id: value.meeting_id,
+    ws_url: value.ws_url,
+    protocol_version: 1,
+    session_generation: value.session_generation,
+    ...(apiUrl === undefined ? {} : { apiOrigin: new URL(apiUrl).origin })
+  }
 }
 
 export interface RelayReconnectQuery {
@@ -180,7 +267,7 @@ export interface RelayTranslationResult {
   session_generation: number
   segment_id: string
   lane: RelayLane
-  language: 'ja' | 'en' | 'zh' | 'ko'
+  language: 'ja' | 'en' | 'zh'
   text: string
   done: boolean
 }
@@ -209,6 +296,134 @@ export function mapRelayTranslationResult(event: RelayTranslationResult): Transl
   }
 }
 
+const replayEnvelope = (event: Record<string, unknown>): boolean =>
+  isPositiveInteger(event.seq) && isNonNegativeInteger(event.session_generation)
+
+const lane = (value: unknown): value is RelayLane => isOneOf(value, ['remote', 'my'] as const)
+
+const base64 = (value: unknown): value is string => {
+  if (!isString(value) || value.length % 4 !== 0) return false
+  return /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u.test(value)
+}
+
+const usageKeys = new Set([
+  'input_audio_seconds',
+  'output_audio_seconds',
+  'input_text_tokens',
+  'input_text_tokens_cached',
+  'input_audio_tokens',
+  'input_audio_tokens_cached',
+  'output_text_tokens',
+  'output_audio_tokens',
+  'total_tokens'
+])
+
+const validUsage = (value: unknown): boolean => {
+  if (!isRecord(value) || Object.keys(value).some((key) => !usageKeys.has(key))) return false
+  for (const [key, item] of Object.entries(value)) {
+    if (key.endsWith('_seconds')) {
+      if (!isNonNegativeNumber(item)) return false
+    } else if (!isNonNegativeInteger(item)) return false
+  }
+  return true
+}
+
+const validUsageEvidence = (event: Record<string, unknown>): boolean => {
+  if (
+    !replayEnvelope(event) ||
+    !isString(event.usage_event_id) ||
+    !UUID.test(event.usage_event_id) ||
+    !isOneOf(event.meter_kind, ['tick', 'response'] as const) ||
+    !isOneOf(event.meter_basis, [
+      'input_audio_seconds',
+      'output_audio_seconds',
+      'sum_input_output_audio_seconds',
+      'provider_reported_billable_seconds'
+    ] as const) ||
+    !isOneOf(event.evidence_state, ['actual', 'unavailable'] as const) ||
+    !isOneOf(event.charge_basis, ['actual', 'est_fallback', 'dr_replay', 'dr_provider_estimate'] as const) ||
+    !validUsage(event.usage)
+  ) return false
+  return event.meter_kind === 'response'
+    ? isPositiveInteger(event.applies_to_seq)
+    : isNonNegativeInteger(event.audio_from_ms) && isNonNegativeInteger(event.audio_to_ms)
+}
+
+const serverEventValidators: Record<string, (event: Record<string, unknown>) => boolean> = {
+  session_ready: (event) =>
+    event.protocol_version === 1 &&
+    isString(event.session_id) && UUID.test(event.session_id) &&
+    isNonEmptyString(event.meeting_id) &&
+    isNonNegativeInteger(event.session_generation) &&
+    isNonNegativeInteger(event.last_acked_seq) &&
+    isPositiveInteger(event.replay_from_seq) &&
+    isPositiveInteger(event.lease_ttl_seconds) &&
+    isPositiveInteger(event.heartbeat_timeout_seconds),
+  stt_result: (event) =>
+    replayEnvelope(event) &&
+    isString(event.utterance_id) &&
+    lane(event.lane) &&
+    isString(event.text) &&
+    isBoolean(event.is_final) &&
+    (event.language === undefined || isString(event.language)) &&
+    (event.speaker === undefined || isString(event.speaker)) &&
+    isNonNegativeNumber(event.start_ms) &&
+    (event.end_ms === undefined || isNonNegativeNumber(event.end_ms)),
+  translation_result: (event) =>
+    replayEnvelope(event) &&
+    isString(event.segment_id) &&
+    lane(event.lane) &&
+    isOneOf(event.language, ['ja', 'en', 'zh'] as const) &&
+    isString(event.text) &&
+    isBoolean(event.done),
+  audio_out: (event) =>
+    isNonNegativeInteger(event.session_generation) &&
+    event.lane === 'my' &&
+    isNonEmptyString(event.response_id) &&
+    base64(event.data) &&
+    event.encoding === 'pcm_s16le' &&
+    event.sample_rate_hz === 24_000 &&
+    event.channels === 1,
+  usage_evidence: validUsageEvidence,
+  quota_warning: (event) =>
+    replayEnvelope(event) &&
+    isNonNegativeInteger(event.remaining_seconds) &&
+    isOneOf(event.level, [20, 10, 5] as const),
+  purchase_prompt: (event) =>
+    replayEnvelope(event) &&
+    isNonNegativeInteger(event.remaining_seconds) &&
+    isOneOf(event.level, [10, 0] as const) &&
+    event.checkout_hint === 'pack',
+  quota_exhausted: replayEnvelope,
+  session_ended: (event) =>
+    isNonNegativeInteger(event.session_generation) &&
+    isOneOf(event.reason, [
+      'normal',
+      'quota_exhausted',
+      'frozen',
+      'heartbeat_lost',
+      'idle_timeout',
+      'max_duration',
+      'error',
+      'replaced',
+      'superseded'
+    ] as const),
+  translation_gap: (event) =>
+    replayEnvelope(event) &&
+    isNonNegativeInteger(event.from_ms) &&
+    isNonNegativeInteger(event.to_ms) &&
+    event.reason === 'watermark_recovery_unavailable'
+}
+
+/** unknown typeは前方互換のためnull、既知typeの契約違反はprotocol_error。 */
+export function decodeRelayServerEvent(event: Record<string, unknown>): Record<string, unknown> | null {
+  if (!isString(event.type)) throw new Error('protocol_error')
+  const validate = serverEventValidators[event.type]
+  if (!validate) return null
+  if (!validate(event)) throw new Error('protocol_error')
+  return event
+}
+
 const replayableTypes = new Set([
   'stt_result',
   'translation_result',
@@ -229,13 +444,23 @@ const stablePayload = (value: Record<string, unknown>): string => {
   return JSON.stringify(sorted)
 }
 
-/** logical sessionを跨いで受信最大seqと同一seqの完全payloadを保持する。 */
+/** logical sessionを跨いで受信最大seqと、直近再送窓の完全payloadを保持する。 */
 export class RelaySequenceTracker {
   private maxReceived = 0
   private readonly payloadBySeq = new Map<number, string>()
 
+  constructor(private readonly maxRetainedPayloads = 256) {
+    if (!Number.isSafeInteger(maxRetainedPayloads) || maxRetainedPayloads < 1) {
+      throw new Error('invalid_relay_replay_window')
+    }
+  }
+
   get lastAckedSeq(): number {
     return this.maxReceived
+  }
+
+  get retainedPayloadCount(): number {
+    return this.payloadBySeq.size
   }
 
   accept(event: Record<string, unknown>): {
@@ -252,8 +477,14 @@ export class RelaySequenceTracker {
     const payload = stablePayload(event)
     const previous = this.payloadBySeq.get(numericSeq)
     if (previous !== undefined && previous !== payload) throw new Error('seq_integrity')
+    if (previous === undefined && numericSeq <= this.maxReceived) throw new Error('seq_integrity')
     this.payloadBySeq.set(numericSeq, payload)
     this.maxReceived = Math.max(this.maxReceived, numericSeq)
+    while (this.payloadBySeq.size > this.maxRetainedPayloads) {
+      const oldest = this.payloadBySeq.keys().next().value as number | undefined
+      if (oldest === undefined) break
+      this.payloadBySeq.delete(oldest)
+    }
     return { accepted: true, ackSeq: this.maxReceived, duplicate: previous !== undefined }
   }
 }
