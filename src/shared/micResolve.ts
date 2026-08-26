@@ -36,6 +36,18 @@ const containsIgnoreCase = (haystack: string, needle: string): boolean =>
 /** Teams等、入力を名乗るが物理マイクではない仮想デバイス(S2-7と同趣旨) */
 const isNonPhysicalName = (name: string): boolean => /teams audio/i.test(name)
 
+/** S4-3/S7-14/S8-10: 自動選択してよい物理マイク候補の共通述語。 */
+export function isPhysicalCaptureDevice(
+  device: CaptureDeviceInfo,
+  virtualMicCandidates: readonly string[]
+): boolean {
+  return (
+    device.inputs > 0 &&
+    !isVirtualMicName(device.name, virtualMicCandidates) &&
+    !isNonPhysicalName(device.name)
+  )
+}
+
 /**
  * @returns audio-feedへ渡す**具体的な**デバイス名。実マイク不在時のみnull。
  */
@@ -59,14 +71,11 @@ export function resolveCaptureDeviceName(
     if (match) return match.name
   }
 
-  const concrete = (d: CaptureDeviceInfo): boolean =>
-    d.inputs > 0 &&
-    !isVirtualMicName(d.name, virtualMicCandidates) &&
-    !isNonPhysicalName(d.name)
   const alive = (d: CaptureDeviceInfo): boolean => !deadNames.includes(d.name)
 
   const resolveWith = (aliveOnly: boolean): string | null => {
-    const usable = (d: CaptureDeviceInfo): boolean => concrete(d) && (!aliveOnly || alive(d))
+    const usable = (d: CaptureDeviceInfo): boolean =>
+      isPhysicalCaptureDevice(d, virtualMicCandidates) && (!aliveOnly || alive(d))
     if (realMicLabel) {
       const match = devices.find(
         (d) =>
