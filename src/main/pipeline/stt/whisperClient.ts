@@ -7,6 +7,17 @@ export interface WhisperInferResult {
   lang?: string
 }
 
+/** S1-4: whisperの生レスポンスを正規化済みproviderイベントへ写像する境界。 */
+export function mapWhisperResponse(json: {
+  text?: string
+  language?: string
+}): WhisperInferResult {
+  return {
+    text: json.text ?? '',
+    lang: normalizeLang(json.language)
+  }
+}
+
 /**
  * whisper-serverへの1回のWAV推論。サーバー死亡時はチャンネルのサーバーを
  * 自動再起動して1回だけリトライする(S1-5)。
@@ -42,8 +53,5 @@ export async function inferWav(
   }
   if (!res.ok) throw new Error(`whisper-server ${res.status}: ${await res.text()}`)
   const json = (await res.json()) as { text?: string; language?: string }
-  return {
-    text: json.text ?? '',
-    lang: normalizeLang(json.language) ?? json.language?.trim().toLowerCase()
-  }
+  return mapWhisperResponse(json)
 }

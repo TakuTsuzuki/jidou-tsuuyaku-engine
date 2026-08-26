@@ -1,4 +1,5 @@
 import type { Lang, SpeakState } from './types'
+import { normalizeLang } from './langs'
 
 export type SpeakPhase = SpeakState['phase']
 
@@ -146,7 +147,8 @@ export function acceptInterpreterUtterance(
   detected: string | undefined,
   myLang: Lang
 ): boolean {
-  return detected === undefined || detected === myLang
+  const normalized = normalizeLang(detected)
+  return normalized === undefined || normalized === myLang
 }
 
 /**
