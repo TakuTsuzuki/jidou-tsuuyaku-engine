@@ -24,6 +24,29 @@ describe('S16-3 chunkForTts: 文末即emit', () => {
     expect(chunkForTts('Hello there. And', opts()).emit).toBe('Hello there.')
     expect(chunkForTts('Really?! ok', opts()).emit).toBe('Really?!')
   })
+
+  it('全角の！と？でも即emitし、後続をrestへ保存する', () => {
+    expect(chunkForTts('通訳結果です！', opts())).toEqual({
+      emit: '通訳結果です！',
+      rest: ''
+    })
+    expect(chunkForTts('質問ですか？続き', opts())).toEqual({
+      emit: '質問ですか？',
+      rest: '続き'
+    })
+  })
+
+  // CORE-5: 非既定言語でも同じ終端集合を使う
+  it('zhの。と！を同じ文末として扱う', () => {
+    expect(chunkForTts('项目完成了。下一项', opts())).toEqual({
+      emit: '项目完成了。',
+      rest: '下一项'
+    })
+    expect(chunkForTts('马上开始！请稍等', opts())).toEqual({
+      emit: '马上开始！',
+      rest: '请稍等'
+    })
+  })
 })
 
 describe('S16-3 chunkForTts: 読点・カンマ境界', () => {
@@ -64,6 +87,10 @@ describe('S16-3 chunkForTts: 保存則', () => {
       'はい、',
       'こんにちはみなさん',
       'Hello there. And, more',
+      '通訳結果です！',
+      '質問ですか？続き',
+      '项目完成了。下一项',
+      '马上开始！请稍等',
       '。',
       'a、b。c、d'
     ]

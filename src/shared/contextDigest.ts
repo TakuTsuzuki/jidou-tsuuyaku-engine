@@ -1,5 +1,6 @@
 import type { TranscriptSegment } from './types'
 import { estimateTokens } from '../main/pipeline/profile/tokens'
+import { isSentenceEnd } from './sentenceEnd'
 
 /**
  * S36-1(R12/R14): 古い会議文脈を「上限付きダイジェスト」へ畳む純ロジック。
@@ -13,9 +14,6 @@ import { estimateTokens } from '../main/pipeline/profile/tokens'
  * 切り詰めは書記素クラスタ単位(サロゲートペア・結合絵文字を壊さない)で行う。
  * CORE-1/CORE-6: LLMを呼ばない同期純関数なので、どのレーンもブロックしない。
  */
-
-/** 日本語・中国語・英語などで共通に使える終止記号 */
-const SENTENCE_END = /[。．.！!？?]/
 
 /** 書記素クラスタ単位の配列化(サロゲートペア・ZWJ絵文字を分割しない) */
 function graphemes(text: string): string[] {
@@ -56,7 +54,13 @@ export function digestLine(segment: TranscriptSegment, maxTokens: number): strin
   const budget = maxTokens - estimateTokens(prefix)
   if (budget <= 0) return ''
 
-  const endIndex = body.search(SENTENCE_END)
+  let endIndex = -1
+  for (let i = 0; i < body.length; i += 1) {
+    if (isSentenceEnd(body[i])) {
+      endIndex = i
+      break
+    }
+  }
   const firstSentence = endIndex >= 0 ? body.slice(0, endIndex + 1) : body
   if (estimateTokens(firstSentence) <= budget) {
     return prefix + firstSentence

@@ -2,12 +2,13 @@
  * S16-3: TTSへ渡す単位の切り出し(純ロジック)。
  *
  * 保存則: emit + rest の連結 === 入力pendingText(文字を落とさない・増やさない)。
- * - 文末(。.!?!?)があれば即emit(最後の文末まで)
+ * - 文末があれば即emit(最後の文末まで)
  * - 読点・カンマ境界はminChars以上たまっていればemit
  * - 境界がないままmaxWaitMs経過なら全量emit(それ以外は保留)
  */
 
-const SENTENCE_END = /[。.!?!?]/
+import { lastSentenceEndIndex } from '../sentenceEnd'
+
 const CLAUSE_END = /[、,,;;]/
 
 function lastIndexMatching(text: string, re: RegExp): number {
@@ -24,7 +25,7 @@ export function chunkForTts(
   if (pendingText === '') return { emit: '', rest: '' }
 
   // 文末: 最後の文末記号まで即emit
-  const sentence = lastIndexMatching(pendingText, SENTENCE_END)
+  const sentence = lastSentenceEndIndex(pendingText)
   if (sentence >= 0) {
     return { emit: pendingText.slice(0, sentence + 1), rest: pendingText.slice(sentence + 1) }
   }
