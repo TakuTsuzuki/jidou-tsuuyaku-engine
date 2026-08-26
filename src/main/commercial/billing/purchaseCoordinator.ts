@@ -43,6 +43,14 @@ export class PurchaseHttpError extends Error {
   }
 }
 
+function isCatalogChanged(error: unknown): error is PurchaseHttpError {
+  return error instanceof PurchaseHttpError && error.status === 412 && error.code === 'catalog_changed'
+}
+
+function isTerminalPurchaseState(state: PurchaseState | null): state is 'credited' | 'expired' {
+  return state === 'credited' || state === 'expired'
+}
+
 interface CatalogProduct {
   kind: 'pack'
   priceVersion: string
@@ -366,7 +374,6 @@ async function deadline<T>(milliseconds: number, operation: (signal: AbortSignal
 export class CommercialPurchaseCoordinator {
   readonly dependencies: CommercialPurchaseCoordinatorDependencies
   private readonly snapshots = new Map<string, PrivateCatalogSnapshot>()
-  private readonly observedTerminalAccounts = new Set<string>()
   private confirmation: Promise<BillingEditionResult> | null = null
   private resumeFlight: Promise<PurchasePublicState | null> | null = null
   private reopenFlight: Promise<BillingEditionResult> | null = null
@@ -403,21 +410,14 @@ export class CommercialPurchaseCoordinator {
     if (!accountBinding || !snapshot) return { kind: 'temporarily_unavailable', retryable: true }
     const existing = this.dependencies.store.read(accountBinding)
     if (existing) {
-      const terminalWasAlreadyObserved = this.observedTerminalAccounts.has(accountBinding)
       await this.resume()
       const refreshed = this.dependencies.store.read(accountBinding)
-      if (refreshed && (refreshed.state === 'credited' || refreshed.state === 'expired')) {
-        if (!terminalWasAlreadyObserved) {
-          this.observedTerminalAccounts.add(accountBinding)
-          return { kind: 'temporarily_unavailable', retryable: true }
-        }
-        this.dependencies.store.clear(accountBinding)
-        this.observedTerminalAccounts.delete(accountBinding)
-      } else {
-        return refreshed?.purchaseAttemptId
+      if (refreshed && !isTerminalPurchaseState(refreshed.state)) {
+        return refreshed.purchaseAttemptId
           ? { kind: 'started', purchaseAttemptId: refreshed.purchaseAttemptId }
           : { kind: 'temporarily_unavailable', retryable: true }
       }
+      if (refreshed) this.dependencies.store.clear(accountBinding)
     }
     const latestResult = await deadline(GET_DEADLINE_MS, (signal) =>
       this.dependencies.api.getCatalog(signal))
@@ -460,7 +460,7 @@ export class CommercialPurchaseCoordinator {
           ifMatch: snapshot.etag
         }, signal)))
     } catch (error) {
-      if (error instanceof PurchaseHttpError && error.status === 412 && error.code === 'catalog_changed') {
+      if (isCatalogChanged(error)) {
         this.dependencies.store.clear(accountBinding)
         const latest = await this.loadCatalog()
         return { kind: 'catalog_changed', snapshot: latest }
@@ -513,7 +513,11 @@ export class CommercialPurchaseCoordinator {
             ifMatch: attempt.catalogEtag
           }, signal)))
         this.applyCheckout(attempt, checkout)
-      } catch {
+      } catch (error) {
+        if (isCatalogChanged(error)) {
+          this.dependencies.store.clear(accountBinding)
+          return this.publicState()
+        }
         this.markTransportError(attempt)
         return this.publicState()
       }
@@ -601,7 +605,7 @@ export class CommercialPurchaseCoordinator {
 
   updateWatcherClock(): void {
     const attempt = this.currentAttempt()
-    if (!attempt || attempt.state === 'credited' || attempt.state === 'expired') return
+    if (!attempt || isTerminalPurchaseState(attempt.state)) return
     const elapsed = Math.max(0, this.dependencies.now() - attempt.createdAt)
     attempt.watcher = elapsed >= PAUSED_MS
       ? 'monitoring_paused'
@@ -661,9 +665,8 @@ export class CommercialPurchaseCoordinator {
       attempt.supportReference = status.support_reference
       attempt.localSupportReference = null
       attempt.pollAttempt += 1
-      if (status.state === 'credited' || status.state === 'expired') {
+      if (isTerminalPurchaseState(status.state)) {
         attempt.watcher = 'idle'
-        this.observedTerminalAccounts.add(attempt.accountBinding)
         this.clearPoll()
       }
       this.persist(attempt)
@@ -706,7 +709,7 @@ export class CommercialPurchaseCoordinator {
   }
 
   private schedulePoll(attempt: PersistedPurchaseAttempt): void {
-    if (!attempt.purchaseAttemptId || attempt.state === 'credited' || attempt.state === 'expired' ||
+    if (!attempt.purchaseAttemptId || isTerminalPurchaseState(attempt.state) ||
       attempt.watcher === 'monitoring_paused' || attempt.watcher === 'transport_error' || this.pollTimer) return
     this.updateWatcherClock()
     const current = this.currentAttempt()

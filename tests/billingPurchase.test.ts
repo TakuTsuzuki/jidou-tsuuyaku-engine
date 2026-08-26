@@ -7,6 +7,7 @@ import {
   CommercialPurchaseCoordinator,
   MemoryPurchaseStore,
   PurchaseHttpError,
+  type PersistedPurchaseAttempt,
   type PurchaseApiPort,
   type PurchaseStatusWire
 } from '../src/main/commercial/billing/purchaseCoordinator'
@@ -85,6 +86,30 @@ function fixture(overrides: Partial<PurchaseApiPort> = {}) {
     api, opened, credited, coordinator,
     dependencies: coordinator.dependencies,
     advance: (ms: number) => { now += ms }
+  }
+}
+
+function persistedAttempt(overrides: Partial<PersistedPurchaseAttempt> = {}): PersistedPurchaseAttempt {
+  return {
+    accountBinding: 'acct_hmac_A',
+    purchaseAttemptId: null,
+    idempotencyKey: 'key_existing',
+    catalogEtag: '"catalog-v1"',
+    catalogSnapshotHash: 'a'.repeat(64),
+    createdAt: Date.parse('2026-08-21T00:00:00Z'),
+    checkoutExpiresAt: null,
+    state: null,
+    watcher: 'active',
+    pollAttempt: 0,
+    amountJpy: null,
+    creditSen: null,
+    priceVersion: null,
+    paidAt: null,
+    creditedAt: null,
+    supportReference: null,
+    localSupportReference: null,
+    creditedNotified: false,
+    ...overrides
   }
 }
 
@@ -372,6 +397,126 @@ describe('S38-4 / T103 Commercial purchase coordinator', () => {
     })
     await coordinator.resume()
     expect(delays).toEqual([expectedDelay])
+  })
+})
+
+describe('S38-4 / T122 purchase resume recovery', () => {
+  it('attemptId nullのresumeが412ならattemptをclearし、次のconfirmは新規購入として成功する', async () => {
+    const store = new MemoryPurchaseStore()
+    const create = vi.fn()
+      .mockRejectedValueOnce(new TypeError('response lost'))
+      .mockRejectedValueOnce(new PurchaseHttpError(412, 'catalog_changed'))
+      .mockResolvedValueOnce(checkout)
+    const f = fixture({ createPackCheckout: create })
+    const coordinator = new CommercialPurchaseCoordinator({ ...f.dependencies, api: f.api, store })
+    const firstSnapshot = await coordinator.loadCatalog()
+
+    await expect(coordinator.confirm(firstSnapshot.catalogSnapshotId))
+      .resolves.toEqual({ kind: 'temporarily_unavailable', retryable: true })
+    expect(store.read('acct_hmac_A')?.purchaseAttemptId).toBeNull()
+
+    await coordinator.resume()
+    expect(store.read('acct_hmac_A')).toBeNull()
+
+    const freshSnapshot = await coordinator.loadCatalog()
+    await expect(coordinator.confirm(freshSnapshot.catalogSnapshotId))
+      .resolves.toEqual({ kind: 'started', purchaseAttemptId: checkout.purchase_attempt_id })
+    expect(create.mock.calls.map(([request]) => request.idempotencyKey)).toEqual(['key_1', 'key_1', 'key_2'])
+    coordinator.dispose()
+  })
+
+  it('attemptId nullのresumeがネットワーク断ならtransport_errorとして同じattemptを保持する', async () => {
+    const store = new MemoryPurchaseStore()
+    store.write(persistedAttempt())
+    const create = vi.fn().mockRejectedValue(new TypeError('network disconnected'))
+    const f = fixture({ createPackCheckout: create })
+    const coordinator = new CommercialPurchaseCoordinator({ ...f.dependencies, api: f.api, store })
+
+    await coordinator.resume()
+
+    expect(store.read('acct_hmac_A')).toMatchObject({
+      purchaseAttemptId: null,
+      idempotencyKey: 'key_existing',
+      watcher: 'transport_error'
+    })
+    expect(create).toHaveBeenCalledWith(
+      { idempotencyKey: 'key_existing', ifMatch: '"catalog-v1"' },
+      expect.any(AbortSignal)
+    )
+  })
+
+  it('POST応答喪失後のresumeは同一idempotencyKeyと元ETagで再送する', async () => {
+    const store = new MemoryPurchaseStore()
+    const create = vi.fn()
+      .mockRejectedValueOnce(new TypeError('response lost'))
+      .mockResolvedValueOnce(checkout)
+    const f = fixture({ createPackCheckout: create })
+    const coordinator = new CommercialPurchaseCoordinator({ ...f.dependencies, api: f.api, store })
+    const snapshot = await coordinator.loadCatalog()
+
+    await coordinator.confirm(snapshot.catalogSnapshotId)
+    await coordinator.resume()
+
+    expect(create.mock.calls.map(([request]) => request)).toEqual([
+      { idempotencyKey: 'key_1', ifMatch: '"catalog-v1"' },
+      { idempotencyKey: 'key_1', ifMatch: '"catalog-v1"' }
+    ])
+    expect(store.read('acct_hmac_A')?.purchaseAttemptId).toBe(checkout.purchase_attempt_id)
+    coordinator.dispose()
+  })
+
+  it('credited attemptが永続化された再起動後も1回目のconfirmで新規購入を開始する', async () => {
+    const store = new MemoryPurchaseStore()
+    store.write(persistedAttempt({
+      purchaseAttemptId: 'pur_previous_credited',
+      checkoutExpiresAt: checkout.checkout_expires_at,
+      state: 'credited',
+      watcher: 'idle',
+      amountJpy: 1000,
+      creditSen: 100000,
+      priceVersion: 'v1',
+      paidAt: '2026-08-21T00:01:00Z',
+      creditedAt: '2026-08-21T00:01:05Z',
+      creditedNotified: true
+    }))
+    const getStatus = vi.fn()
+      .mockResolvedValueOnce({
+        ...status('credited'),
+        purchase_attempt_id: 'pur_previous_credited'
+      })
+      .mockResolvedValueOnce(status('checkout_ready'))
+    const f = fixture({ getPurchaseStatus: getStatus })
+    const restarted = new CommercialPurchaseCoordinator({ ...f.dependencies, store })
+    const snapshot = await restarted.loadCatalog()
+
+    await expect(restarted.confirm(snapshot.catalogSnapshotId))
+      .resolves.toEqual({ kind: 'started', purchaseAttemptId: checkout.purchase_attempt_id })
+    expect(f.api.createPackCheckout).toHaveBeenCalledTimes(1)
+    expect(f.api.getPurchaseStatus).toHaveBeenCalledTimes(2)
+    expect(store.read('acct_hmac_A')?.purchaseAttemptId).toBe(checkout.purchase_attempt_id)
+    restarted.dispose()
+  })
+
+  it('同時confirmはsingle-flightでPOSTを1本だけ送る', async () => {
+    let release!: (value: typeof checkout) => void
+    const pending = new Promise<typeof checkout>((resolve) => { release = resolve })
+    const create = vi.fn().mockReturnValue(pending)
+    const f = fixture({ createPackCheckout: create })
+    const snapshot = await f.coordinator.loadCatalog()
+
+    const confirmations = [
+      f.coordinator.confirm(snapshot.catalogSnapshotId),
+      f.coordinator.confirm(snapshot.catalogSnapshotId)
+    ]
+    await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1))
+    release(checkout)
+
+    await expect(Promise.all(confirmations)).resolves.toEqual([
+      { kind: 'started', purchaseAttemptId: checkout.purchase_attempt_id },
+      { kind: 'started', purchaseAttemptId: checkout.purchase_attempt_id }
+    ])
+    expect(create).toHaveBeenCalledTimes(1)
+    f.coordinator.dispose()
   })
 })
 
