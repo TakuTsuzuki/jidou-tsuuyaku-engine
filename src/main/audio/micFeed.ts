@@ -1,5 +1,9 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { join } from 'node:path'
+import {
+  withAudioDeviceUidArgument,
+  type DeviceUidResolver
+} from '@shared/virtualMic'
 import { appRoot } from '../paths'
 
 /**
@@ -29,6 +33,8 @@ export interface MicFeedOptions {
   inputGate?: number
   outputRate?: number
   chunkFrames?: number
+  /** T116: 直前のCoreAudio statusで選択済み具体名をUIDへ厳密解決する。 */
+  deviceUidForName?: DeviceUidResolver
   onFrame(frame: ArrayBuffer): void
   /** audio-feedがAudioUnit開始後にok:trueを返した時点。再生との同期が必要な診断で使う。 */
   onReady?(): void
@@ -44,6 +50,7 @@ export class MicFeed {
   private readonly outputRate: number
   private readonly chunkFrames: number
   private readonly frameBytes: number
+  private readonly deviceUidForName?: DeviceUidResolver
   private readonly onFrame: (frame: ArrayBuffer) => void
   private readonly onReady?: () => void
   private readonly onError?: (message: string) => void
@@ -59,6 +66,7 @@ export class MicFeed {
     this.outputRate = options.outputRate ?? MIC_FEED_OUTPUT_RATE
     this.chunkFrames = options.chunkFrames ?? MIC_FEED_CHUNK_FRAMES
     this.frameBytes = this.chunkFrames * 2
+    this.deviceUidForName = options.deviceUidForName
     this.onFrame = options.onFrame
     this.onReady = options.onReady
     this.onError = options.onError
@@ -74,8 +82,7 @@ export class MicFeed {
     this.stop()
     this.stopping = false
     const spawnedAt = Date.now()
-    const proc = spawn(
-      this.helperPath,
+    const args = withAudioDeviceUidArgument(
       [
         deviceName,
         String(this.inputGain),
@@ -84,6 +91,12 @@ export class MicFeed {
         String(this.outputRate),
         String(this.chunkFrames)
       ],
+      deviceName,
+      this.deviceUidForName
+    )
+    const proc = spawn(
+      this.helperPath,
+      args,
       { stdio: ['pipe', 'pipe', 'pipe'] }
     )
     this.child = proc

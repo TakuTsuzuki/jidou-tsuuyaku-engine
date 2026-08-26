@@ -34,6 +34,34 @@ describe('S33-4a MicFeed(audio-feed取込セッション)', () => {
     spawnMock.mockReset()
   })
 
+  it('CORE-4 T116: rate・chunkと厳密UID指定をaudio-feedへ渡す', () => {
+    const child = fakeChild()
+    spawnMock.mockReturnValue(child)
+    const feed = new MicFeed({
+      helperPath: '/tmp/audio-feed',
+      deviceUidForName: (name) => name === 'NinjaMic 16ch' ? 'uid-ninja' : null,
+      onFrame: () => {}
+    })
+
+    feed.start('NinjaMic 16ch')
+
+    expect(spawnMock).toHaveBeenCalledWith(
+      '/tmp/audio-feed',
+      [
+        'NinjaMic 16ch',
+        '1',
+        '0',
+        '0',
+        String(MIC_FEED_OUTPUT_RATE),
+        String(MIC_FEED_CHUNK_FRAMES),
+        '--device-uid',
+        'uid-ninja'
+      ],
+      { stdio: ['pipe', 'pipe', 'pipe'] }
+    )
+    feed.stop()
+  })
+
   it('48kHz/2400サンプル引数でspawnし、stdoutの分断を再結合してonFrameへ渡す', () => {
     const child = fakeChild()
     spawnMock.mockReturnValue(child)

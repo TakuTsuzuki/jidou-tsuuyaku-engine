@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { PCM_FRAME_BYTES } from '@shared/pcm'
+import { PCM16_16K_MONO_FORMAT, PCM_FRAME_BYTES } from '@shared/pcm'
 
 export interface SystemTapHandle {
   /** audio-tapのAudioUnitが起動し、フレーム取込可能になったことを示す。 */
@@ -62,7 +62,15 @@ export function startSystemTap(
     const proc = spawn(helperPath, [], { stdio: ['pipe', 'pipe', 'pipe'] })
     child = proc
     let carry: Buffer = Buffer.alloc(0)
+    let formatReady = false
+    let pendingStdout: Buffer[] = []
     let stderrCarry = ''
+
+    const ingest = (chunk: Buffer): void => {
+      const result = reframe(chunk, carry)
+      carry = result.carry
+      for (const frame of result.frames) onFrame(frame)
+    }
 
     const inspectStatusLine = (line: string): void => {
       if (line.trim().length === 0) return
@@ -75,13 +83,30 @@ export function startSystemTap(
           status.ok === false
         ) {
           const message = 'error' in status ? String(status.error) : 'System audio tap failed'
+          formatReady = false
+          pendingStdout = []
           reportError(message)
+          proc.kill('SIGTERM')
         } else if (
           typeof status === 'object' &&
           status !== null &&
           'ok' in status &&
           status.ok === true
         ) {
+          const receivedFormat = 'format' in status ? String(status.format) : '(missing)'
+          if (receivedFormat !== PCM16_16K_MONO_FORMAT) {
+            formatReady = false
+            pendingStdout = []
+            reportError(
+              `audio-tap format mismatch: expected ${PCM16_16K_MONO_FORMAT}, received ${receivedFormat}`
+            )
+            // 不正形式のstdoutを取込口へ流さず、closeイベントから既存の再起動系へ倒す。
+            proc.kill('SIGTERM')
+            return
+          }
+          formatReady = true
+          for (const chunk of pendingStdout) ingest(chunk)
+          pendingStdout = []
           resolveReady(true)
         }
       } catch {
@@ -90,9 +115,11 @@ export function startSystemTap(
     }
 
     proc.stdout!.on('data', (chunk: Buffer) => {
-      const result = reframe(chunk, carry)
-      carry = result.carry
-      for (const frame of result.frames) onFrame(frame)
+      if (!formatReady) {
+        pendingStdout.push(Buffer.from(chunk))
+        return
+      }
+      ingest(chunk)
     })
 
     proc.stderr!.setEncoding('utf8')

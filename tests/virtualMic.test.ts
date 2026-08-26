@@ -1,11 +1,21 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   isVirtualMicName,
+  resolveAudioDeviceUid,
   resolveVirtualMicName,
   VIRTUAL_MIC_CANDIDATES
 } from '@shared/virtualMic'
 
 describe('S6: 仮想マイク候補の共通解決', () => {
+  it('CORE-4 T116: 選択済みの完全なデバイス名だけをUIDへ解決し、部分一致しない', () => {
+    const devices = [
+      { uid: 'uid-aggregate', name: 'NinjaMic 16ch Aggregate' },
+      { uid: 'uid-ninja', name: 'NinjaMic 16ch' }
+    ]
+    expect(resolveAudioDeviceUid(devices, 'NinjaMic 16ch')).toBe('uid-ninja')
+    expect(resolveAudioDeviceUid(devices, 'NinjaMic')).toBe(null)
+  })
+
   it('S30-14改: NinjaMicが主経路、BlackHoleは非常口(候補外デバイスは解決しない)', () => {
     expect(VIRTUAL_MIC_CANDIDATES).toEqual(['NinjaMic 16ch', 'BlackHole 16ch'])
     expect(resolveVirtualMicName(['Loopback Audio 16ch', 'NinjaMic 16ch'])).toBe('NinjaMic 16ch')

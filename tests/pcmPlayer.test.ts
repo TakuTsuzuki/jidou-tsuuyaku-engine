@@ -39,6 +39,32 @@ describe('S33-4b PcmPlayer(audio-play --streamセッション)', () => {
     spawnMock.mockReset()
   })
 
+  it('CORE-4 T116: 入力rateと厳密UID指定をaudio-playへ渡す', () => {
+    const child = fakeChild()
+    spawnMock.mockReturnValue(child)
+    const player = new PcmPlayer({
+      helperPath: '/tmp/audio-play',
+      inputRate: 24_000,
+      deviceUidForName: (name) => name === 'NinjaMic 16ch' ? 'uid-ninja' : null
+    })
+
+    player.start('NinjaMic 16ch')
+
+    expect(spawnMock.mock.calls[0][1]).toEqual([
+      '--stream',
+      'NinjaMic 16ch',
+      '24000',
+      String(SPEAK_REALTIME_PREROLL_MS),
+      String(SPEAK_REALTIME_REPREROLL_MS),
+      String(SPEAK_REBUFFER_AFTER_MS),
+      String(SPEAK_DECLICK_RAMP_MS),
+      String(SPEAK_DUCK_HANGOVER_MS),
+      '--device-uid',
+      'uid-ninja'
+    ])
+    player.abort()
+  })
+
   it('--stream引数(デバイス/入力レート/プリロール系ms)でspawnし、writeをstdinへ流す', () => {
     const child = fakeChild()
     spawnMock.mockReturnValue(child)

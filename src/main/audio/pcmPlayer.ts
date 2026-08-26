@@ -7,6 +7,10 @@ import {
   SPEAK_REALTIME_REPREROLL_MS,
   SPEAK_REBUFFER_AFTER_MS
 } from '@shared/micRouting'
+import {
+  withAudioDeviceUidArgument,
+  type DeviceUidResolver
+} from '@shared/virtualMic'
 import { appRoot } from '../paths'
 
 /**
@@ -37,6 +41,8 @@ export interface PcmPlayerOptions {
   helperPath?: string
   /** stdin PCM16LE monoのサンプルレート(stream=24k、TTS=WAVのレート) */
   inputRate: number
+  /** T116: 直前のCoreAudio statusで選択済み具体名をUIDへ厳密解決する。 */
+  deviceUidForName?: DeviceUidResolver
   prerollMs?: number
   rePrerollMs?: number
   rebufferAfterMs?: number
@@ -74,8 +80,7 @@ export class PcmPlayer {
     this.stopping = false
     this.ending = false
     this.drainedSeen = false
-    const proc = spawn(
-      this.helperPath,
+    const args = withAudioDeviceUidArgument(
       [
         '--stream',
         deviceName,
@@ -86,6 +91,12 @@ export class PcmPlayer {
         String(this.opts.declickMs ?? SPEAK_DECLICK_RAMP_MS),
         String(this.opts.activityHangoverMs ?? SPEAK_DUCK_HANGOVER_MS)
       ],
+      deviceName,
+      this.opts.deviceUidForName
+    )
+    const proc = spawn(
+      this.helperPath,
+      args,
       { stdio: ['pipe', 'pipe', 'pipe'] }
     )
     this.child = proc
