@@ -304,6 +304,27 @@ describe('S39 relay contract pure logic', () => {
     ).toEqual({ accepted: true, ackSeq: 11, duplicate: false })
   })
 
+  it('S39-8: ACK済みpayloadの比較窓を有界化し、窓内replayの完全一致検証を維持する', () => {
+    const tracker = new RelaySequenceTracker(3)
+    for (let seq = 1; seq <= 5; seq += 1) {
+      tracker.accept({
+        type: 'quota_warning',
+        seq,
+        session_generation: 1,
+        remaining_seconds: 600 - seq,
+        level: 10
+      })
+    }
+    expect(tracker.retainedPayloadCount).toBe(3)
+    expect(() => tracker.accept({
+      type: 'quota_warning',
+      seq: 5,
+      session_generation: 1,
+      remaining_seconds: 0,
+      level: 10
+    })).toThrow('seq_integrity')
+  })
+
   it('4403 reason別の再接続裁定を契約どおりにする', () => {
     expect(decideRelayClose(4403, 'stale_token')).toBe('refresh_token_then_reconnect')
     expect(decideRelayClose(4403, 'takeover_limited')).toBe('backoff_reconnect')
@@ -340,6 +361,22 @@ describe('S39 relay contract pure logic', () => {
 })
 
 describe('S39 relay HTTP and WebSocket boundaries', () => {
+  it('S39-8: RelaySessionReferenceのprotocol_version不一致をHTTP境界で拒否する', async () => {
+    const api = new RelaySessionApi({
+      apiUrl: 'https://api.example',
+      accessToken: vi.fn(async () => 'access-token'),
+      fetch: vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({
+        session_id: '11111111-1111-4111-8111-111111111111',
+        meeting_id: 'meeting-http',
+        ws_url: 'wss://api.example/ws/relay',
+        protocol_version: 2,
+        session_generation: 1
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    })
+
+    await expect(api.active()).rejects.toThrow('protocol_error')
+  })
+
   it('POST /api/sessionsはBearerとIdempotency-Keyを送り、応答喪失時はactive確認後に再作成する', async () => {
     const fetcher = vi
       .fn<typeof fetch>()
@@ -349,7 +386,7 @@ describe('S39 relay HTTP and WebSocket boundaries', () => {
           JSON.stringify({
             session_id: '11111111-1111-4111-8111-111111111111',
             meeting_id: 'meeting-http',
-            ws_url: 'wss://relay.example/ws/relay',
+            ws_url: 'wss://api.example/ws/relay',
             protocol_version: 1,
             session_generation: 1
           }),
@@ -362,7 +399,7 @@ describe('S39 relay HTTP and WebSocket boundaries', () => {
           JSON.stringify({
             session_id: '22222222-2222-4222-8222-222222222222',
             meeting_id: 'meeting-http',
-            ws_url: 'wss://relay.example/ws/relay',
+            ws_url: 'wss://api.example/ws/relay',
             protocol_version: 1,
             session_generation: 2,
             rate_card_version: 'v1',
@@ -457,6 +494,133 @@ describe('S39 relay HTTP and WebSocket boundaries', () => {
     expect(new URL(opens[1]!.url).searchParams.get('session_generation')).toBe('4')
     client.stop()
     vi.useRealTimers()
+  })
+
+  it('S39-8: 必須textを欠くstt_resultは配送せずprotocol failureへ倒す', async () => {
+    class FakeSocket extends EventEmitter implements RelaySocketLike {
+      readyState = 1
+      readonly OPEN = 1
+      readonly sent: string[] = []
+      readonly closes: Array<{ code?: number; reason?: string }> = []
+      send(data: string): void { this.sent.push(data) }
+      close(code?: number, reason?: string): void { this.closes.push({ code, reason }) }
+    }
+    const socket = new FakeSocket()
+    const onEvent = vi.fn()
+    const onUnavailable = vi.fn()
+    const client = new RelayClient({
+      session: {
+        session_id: '9d2ad347-f7e4-4305-a35f-e01417ad931c',
+        meeting_id: 'meeting-ws',
+        ws_url: 'wss://api.example/ws/relay',
+        protocol_version: 1,
+        session_generation: 3
+      },
+      apiUrl: 'https://api.example',
+      accessToken: vi.fn(async () => 'access-token'),
+      socketFactory: () => socket,
+      onEvent,
+      onUnavailable
+    })
+    const starting = client.start()
+    await vi.waitFor(() => expect(socket.listenerCount('message')).toBe(1))
+    socket.emit('open')
+    socket.emit('message', JSON.stringify({
+      type: 'session_ready', protocol_version: 1,
+      session_id: '9d2ad347-f7e4-4305-a35f-e01417ad931c', meeting_id: 'meeting-ws',
+      session_generation: 4, last_acked_seq: 0, replay_from_seq: 1,
+      lease_ttl_seconds: 180, heartbeat_timeout_seconds: 300
+    }))
+    await starting
+
+    socket.emit('message', JSON.stringify({
+      type: 'stt_result', seq: 1, session_generation: 4,
+      utterance_id: 'utt-missing-text', lane: 'remote', is_final: true, start_ms: 0
+    }))
+
+    expect(onEvent).not.toHaveBeenCalled()
+    expect(onUnavailable).toHaveBeenCalledWith('protocol_error')
+    expect(socket.closes).toContainEqual({ code: 4403, reason: 'seq_integrity' })
+  })
+
+  it.each([
+    ['平文http', 'http://api.example/ws/relay'],
+    ['別origin', 'wss://attacker.example/ws/relay']
+  ])('S39-8: %sのws_urlへBearer付き接続を開始しない', async (_label, wsUrl) => {
+    const socketFactory = vi.fn()
+    const onUnavailable = vi.fn()
+    const client = new RelayClient({
+      session: {
+        session_id: '9d2ad347-f7e4-4305-a35f-e01417ad931c',
+        meeting_id: 'meeting-ws',
+        ws_url: wsUrl,
+        protocol_version: 1,
+        session_generation: 3
+      },
+      apiUrl: 'https://api.example',
+      accessToken: vi.fn(async () => 'access-token'),
+      socketFactory,
+      onEvent: vi.fn(),
+      onUnavailable
+    })
+
+    await expect(client.start()).rejects.toThrow('invalid_relay_ws_url')
+    expect(socketFactory).not.toHaveBeenCalled()
+    expect(onUnavailable).toHaveBeenCalledWith('protocol_error')
+  })
+
+  it('S39-8: 切断中audio queueはbyte上限でoldest-dropし、欠落seqをgap記録する', async () => {
+    class FakeSocket extends EventEmitter implements RelaySocketLike {
+      readyState = 1
+      readonly OPEN = 1
+      readonly sent: string[] = []
+      send(data: string): void { this.sent.push(data) }
+      close(): void {}
+    }
+    const socket = new FakeSocket()
+    const gaps: unknown[] = []
+    const client = new RelayClient({
+      session: {
+        session_id: '9d2ad347-f7e4-4305-a35f-e01417ad931c',
+        meeting_id: 'meeting-ws',
+        ws_url: 'wss://api.example/ws/relay',
+        protocol_version: 1,
+        session_generation: 3
+      },
+      apiUrl: 'https://api.example',
+      accessToken: vi.fn(async () => 'access-token'),
+      socketFactory: () => socket,
+      maxQueuedAudioBytes: 4,
+      onAudioQueueGap: (gap) => gaps.push(gap),
+      onEvent: vi.fn(),
+      onUnavailable: vi.fn()
+    })
+    client.sendAudio('remote', Buffer.from([0, 1]))
+    client.sendAudio('my', Buffer.from([2, 3]))
+    client.sendAudio('remote', Buffer.from([4, 5]))
+    expect(gaps).toEqual([{
+      type: 'relay_audio_queue_gap',
+      meetingId: 'meeting-ws',
+      fromAudioSeq: 0,
+      toAudioSeq: 0,
+      lanes: ['remote'],
+      droppedBytes: 2
+    }])
+
+    const starting = client.start()
+    await vi.waitFor(() => expect(socket.listenerCount('message')).toBe(1))
+    socket.emit('open')
+    socket.emit('message', JSON.stringify({
+      type: 'session_ready', protocol_version: 1,
+      session_id: '9d2ad347-f7e4-4305-a35f-e01417ad931c', meeting_id: 'meeting-ws',
+      session_generation: 4, last_acked_seq: 0, replay_from_seq: 1,
+      lease_ttl_seconds: 180, heartbeat_timeout_seconds: 300
+    }))
+    await starting
+    const audio = socket.sent.map((message) => JSON.parse(message)).filter((message) => message.type === 'audio')
+    expect(audio.map((message) => message.seq)).toEqual([1, 2])
+    expect(audio.reduce((bytes, message) => bytes + Buffer.from(message.data, 'base64').byteLength, 0)).toBe(4)
+    client.stop()
   })
 })
 

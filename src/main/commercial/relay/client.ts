@@ -3,7 +3,9 @@ import {
   RelaySequenceTracker,
   appendRelayQuery,
   buildClientAudio,
+  decodeRelayServerEvent,
   decideRelayClose,
+  validateRelayWsUrl,
   type RelayLane,
   type RelaySessionReference,
   type RelayUnavailableReason
@@ -22,28 +24,41 @@ export interface RelaySocketLike {
 
 export interface RelayClientOptions {
   session: RelaySessionReference
+  /** HTTP生成以外のclient注入でも同一origin検証できるようにする。 */
+  apiUrl?: string
+  allowedWsOrigins?: readonly string[]
   accessToken(forceRefresh: boolean): Promise<string | null>
   socketFactory?: (url: string, headers: Record<string, string>) => RelaySocketLike
   reconnectBaseMs?: number
   reconnectMaxMs?: number
   readyTimeoutMs?: number
+  maxQueuedAudioBytes?: number
+  onAudioQueueGap?(gap: RelayAudioQueueGap): void
   onEvent(event: Record<string, unknown>): void
   onUnavailable(reason: RelayUnavailableReason): void
   onReady?(): void
 }
 
-const knownServerTypes = new Set([
-  'session_ready',
-  'stt_result',
-  'translation_result',
-  'audio_out',
-  'usage_evidence',
-  'quota_warning',
-  'purchase_prompt',
-  'quota_exhausted',
-  'session_ended',
-  'translation_gap'
-])
+export interface RelayAudioQueueGap {
+  readonly type: 'relay_audio_queue_gap'
+  readonly meetingId: string
+  readonly fromAudioSeq: number
+  readonly toAudioSeq: number
+  readonly lanes: readonly RelayLane[]
+  readonly droppedBytes: number
+}
+
+interface QueuedMessage {
+  readonly wire: string
+  readonly audio?: {
+    readonly seq: number
+    readonly lane: RelayLane
+    readonly bytes: number
+  }
+}
+
+/** PCM16/16kHz monoの10秒。呼び出し側はmaxQueuedAudioBytesで明示上書きできる。 */
+const DEFAULT_MAX_QUEUED_AUDIO_BYTES = 16_000 * 2 * 10
 
 const toMessage = (raw: unknown): Record<string, unknown> | null => {
   try {
@@ -70,7 +85,9 @@ export class RelayClient {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null
   private readyTimer: ReturnType<typeof setTimeout> | null = null
-  private readonly queued: string[] = []
+  private readonly queued: QueuedMessage[] = []
+  private queuedAudioBytes = 0
+  private readonly maxQueuedAudioBytes: number
   private initialResolve: (() => void) | null = null
   private initialReject: ((error: Error) => void) | null = null
 
@@ -78,6 +95,10 @@ export class RelayClient {
     this.socketFactory =
       options.socketFactory ??
       ((url, headers) => new WebSocket(url, { headers }) as unknown as RelaySocketLike)
+    this.maxQueuedAudioBytes =
+      Number.isSafeInteger(options.maxQueuedAudioBytes) && (options.maxQueuedAudioBytes as number) >= 0
+        ? options.maxQueuedAudioBytes as number
+        : DEFAULT_MAX_QUEUED_AUDIO_BYTES
   }
 
   start(): Promise<void> {
@@ -92,16 +113,20 @@ export class RelayClient {
 
   sendAudio(lane: RelayLane, pcm16: Buffer): void {
     if (this.stopped || pcm16.byteLength === 0 || pcm16.byteLength % 2 !== 0) return
-    this.sendOrQueue(JSON.stringify(buildClientAudio(this.audioSeq++, lane, pcm16)))
+    const seq = this.audioSeq++
+    this.sendOrQueue({
+      wire: JSON.stringify(buildClientAudio(seq, lane, pcm16)),
+      audio: { seq, lane, bytes: pcm16.byteLength }
+    })
   }
 
   flush(lane: RelayLane): void {
-    if (!this.stopped) this.sendOrQueue(JSON.stringify({ type: 'flush', lane }))
+    if (!this.stopped) this.sendOrQueue({ wire: JSON.stringify({ type: 'flush', lane }) })
   }
 
   stop(): void {
     if (this.stopped) return
-    if (this.ready) this.safeSend(JSON.stringify({ type: 'stop' }))
+    if (this.ready) this.safeSend({ wire: JSON.stringify({ type: 'stop' }) })
     this.stopped = true
     this.ready = false
     this.clearTimers()
@@ -119,6 +144,13 @@ export class RelayClient {
   private async connect(forceRefresh: boolean): Promise<void> {
     if (this.stopped) return
     const id = ++this.connectionId
+    const apiUrl = this.options.apiUrl ?? this.options.session.apiOrigin
+    if (!validateRelayWsUrl(this.options.session.ws_url, apiUrl, this.options.allowedWsOrigins)) {
+      this.stopped = true
+      this.options.onUnavailable('protocol_error')
+      this.failInitial(new Error('invalid_relay_ws_url'))
+      return
+    }
     let token: string | null
     try {
       token = await this.options.accessToken(forceRefresh)
@@ -159,8 +191,19 @@ export class RelayClient {
 
   private onMessage(id: number, raw: unknown): void {
     if (id !== this.connectionId || this.stopped) return
-    const event = toMessage(raw)
-    if (!event || typeof event.type !== 'string' || !knownServerTypes.has(event.type)) return
+    const parsed = toMessage(raw)
+    if (!parsed) {
+      this.protocolFailure()
+      return
+    }
+    let event: Record<string, unknown> | null
+    try {
+      event = decodeRelayServerEvent(parsed)
+    } catch {
+      this.protocolFailure()
+      return
+    }
+    if (!event) return
     if (event.type === 'session_ready') {
       if (
         event.protocol_version !== 1 ||
@@ -178,7 +221,9 @@ export class RelayClient {
       if (this.readyTimer) clearTimeout(this.readyTimer)
       this.readyTimer = null
       this.startHeartbeat()
-      for (const message of this.queued.splice(0)) this.safeSend(message)
+      const pending = this.queued.splice(0)
+      this.queuedAudioBytes = 0
+      for (const message of pending) this.safeSend(message)
       this.initialResolve?.()
       this.clearInitial()
       this.options.onReady?.()
@@ -189,7 +234,7 @@ export class RelayClient {
     }
     try {
       const accepted = this.sequence.accept(event)
-      if ('seq' in event) this.safeSend(JSON.stringify({ type: 'ack', seq: accepted.ackSeq }))
+      if ('seq' in event) this.safeSend({ wire: JSON.stringify({ type: 'ack', seq: accepted.ackSeq }) })
     } catch {
       this.protocolFailure()
       return
@@ -225,20 +270,51 @@ export class RelayClient {
     try { this.socket?.close(4403, 'seq_integrity') } catch { /* terminal */ }
   }
 
-  private sendOrQueue(message: string): void {
+  private sendOrQueue(message: QueuedMessage): void {
     if (this.ready && this.isOpen()) this.safeSend(message)
-    else this.queued.push(message)
+    else this.enqueue(message)
   }
 
-  private safeSend(message: string): void {
+  private safeSend(message: QueuedMessage): void {
     if (!this.isOpen()) {
-      this.queued.push(message)
+      this.enqueue(message)
       return
     }
     try {
-      this.socket?.send(message)
+      this.socket?.send(message.wire)
     } catch {
-      this.queued.push(message)
+      this.enqueue(message)
+    }
+  }
+
+  private enqueue(message: QueuedMessage): void {
+    this.queued.push(message)
+    if (message.audio) this.queuedAudioBytes += message.audio.bytes
+    if (this.queuedAudioBytes <= this.maxQueuedAudioBytes) return
+    const dropped: NonNullable<QueuedMessage['audio']>[] = []
+    for (let index = 0; index < this.queued.length && this.queuedAudioBytes > this.maxQueuedAudioBytes;) {
+      const audio = this.queued[index]!.audio
+      if (!audio) {
+        index += 1
+        continue
+      }
+      this.queued.splice(index, 1)
+      this.queuedAudioBytes -= audio.bytes
+      dropped.push(audio)
+    }
+    if (dropped.length === 0) return
+    const lanes = [...new Set(dropped.map((item) => item.lane))]
+    try {
+      this.options.onAudioQueueGap?.({
+        type: 'relay_audio_queue_gap',
+        meetingId: this.options.session.meeting_id,
+        fromAudioSeq: dropped[0]!.seq,
+        toAudioSeq: dropped.at(-1)!.seq,
+        lanes,
+        droppedBytes: dropped.reduce((sum, item) => sum + item.bytes, 0)
+      })
+    } catch {
+      // 観測hookの失敗でaudio/control経路を止めない。
     }
   }
 
@@ -250,7 +326,7 @@ export class RelayClient {
   private startHeartbeat(): void {
     this.stopHeartbeat()
     this.heartbeatTimer = setInterval(() => {
-      if (this.ready) this.safeSend(JSON.stringify({ type: 'heartbeat' }))
+      if (this.ready) this.safeSend({ wire: JSON.stringify({ type: 'heartbeat' }) })
     }, 10_000)
   }
 
