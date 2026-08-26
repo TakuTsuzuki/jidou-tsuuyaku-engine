@@ -104,7 +104,8 @@ export class ListenPipeline {
   private remoteProvidesTranslations = false
   private myProvidesTranslations = false
   private store = new ContextStore()
-  private llm: Llm | null = null
+  /** S30-13/S13-1: reset後も世代ガード済みの議事録専用レーンを使う。 */
+  private minutesLlm: Llm | null = null
   private providerRefreshGeneration = 0
   private translator: Translator | null = null
   /** S45-1: 自分ch字幕専用の翻訳レーン(localモード)。相手chと直列待ちを共有しない */
@@ -238,13 +239,14 @@ export class ListenPipeline {
    */
   async refreshProviders(): Promise<void> {
     const generation = ++this.providerRefreshGeneration
+    // refresh中のresetが、前世代の議事録LLMで生成器を作り直さないよう未確定に戻す。
+    this.minutesLlm = null
     // S20-15: 再検出中を即時可視化する(旧エンジン名を出し続けると
     // 「切替が反映されない」ように見える実地フィードバック対策)
     this.sendStatus({ llmEngine: undefined, llmLocal: undefined, message: '翻訳エンジンを切替中…' })
     // S30-15: レーンごとに別プロセス。字幕(cloud時のみLLM)と議事録は互いを待たせない
     const llm = await getLlm('subtitle', true)
     if (generation !== this.providerRefreshGeneration) return
-    this.llm = llm
     // S30-3: localモードの字幕翻訳はApple Translation一本(再試行内蔵)。LLMに依存しない
     // S33-2: listenレーンの取得は単一マネージャ(登録簿が使い回しを保証)
     this.translator =
@@ -258,9 +260,12 @@ export class ListenPipeline {
       getProcessingMode() === 'local' ? getMtLane('listen-me') : this.translator
     const minutesLlm = await getLlm('live-minutes', true)
     if (generation !== this.providerRefreshGeneration) return
-    this.liveMinutes = minutesLlm ? new LiveMinutesGenerator(minutesLlm, this.store) : null
-    this.meetingStateExtractor = minutesLlm
-      ? new MeetingStateExtractor(minutesLlm, this.store)
+    this.minutesLlm = minutesLlm
+    this.liveMinutes = this.minutesLlm
+      ? new LiveMinutesGenerator(this.minutesLlm, this.store)
+      : null
+    this.meetingStateExtractor = this.minutesLlm
+      ? new MeetingStateExtractor(this.minutesLlm, this.store)
       : null
     // 初期化完了前に到着し翻訳を保留したセグメントを再スケジュール
     // (起動直後の最初の発言が無言で未翻訳のまま残る実バグの対策)
@@ -541,8 +546,12 @@ export class ListenPipeline {
     this.store.reset()
 
     // previousを持つ生成器を作り直し、LiveMinutesの内部状態も破棄する。
-    this.liveMinutes = this.llm ? new LiveMinutesGenerator(this.llm, this.store) : null
-    this.meetingStateExtractor = this.llm ? new MeetingStateExtractor(this.llm, this.store) : null
+    this.liveMinutes = this.minutesLlm
+      ? new LiveMinutesGenerator(this.minutesLlm, this.store)
+      : null
+    this.meetingStateExtractor = this.minutesLlm
+      ? new MeetingStateExtractor(this.minutesLlm, this.store)
+      : null
   }
 
   resetThread(stamp: string): void {
