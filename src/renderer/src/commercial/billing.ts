@@ -1,5 +1,9 @@
 import { createCommercialPurchaseAction } from '../billing/format'
-import { initialBillingState } from '../billing/reducer'
+import {
+  initialBillingState,
+  purchaseStatusEventFromWire,
+  reduceBillingState
+} from '../billing/reducer'
 import type { BillingEditionResult, BillingState, MoneySnapshot, PriceSnapshot } from '../billing/types'
 import type { EditionBillingGateway, EditionBillingSnapshot } from '../edition/types'
 
@@ -27,38 +31,9 @@ function result<T>(value: unknown): { ok: true; value: T } | { ok: false } {
 }
 
 function billingState(value: unknown): BillingState | null {
-  if (typeof value !== 'object' || value === null) return null
-  const state = value as {
-    purchaseAttemptId?: unknown
-    state?: unknown
-    watcher?: unknown
-    localSupportReference?: unknown
-    supportReference?: unknown
-  }
-  const purchaseAttemptId = typeof state.purchaseAttemptId === 'string' ? state.purchaseAttemptId : null
-  const watcher = ['idle', 'active', 'delayed', 'monitoring_paused', 'transport_error'].includes(String(state.watcher))
-    ? state.watcher as BillingState['watcher']
-    : 'transport_error'
-  const serverPurchase = ['checkout_ready', 'payment_processing', 'credited', 'expired', 'needs_review'].includes(String(state.state))
-    ? state.state as BillingState['serverPurchase']
-    : null
-  const support = typeof state.supportReference === 'string'
-    ? state.supportReference
-    : typeof state.localSupportReference === 'string'
-      ? state.localSupportReference
-      : 'loc_unavailable'
-  return {
-    ...initialBillingState(),
-    surface: 'open_summary',
-    activeAttemptId: purchaseAttemptId,
-    serverPurchase,
-    watcher,
-    purchaseUi: watcher === 'transport_error'
-      ? { kind: 'failed', localSupportReference: support }
-      : purchaseAttemptId
-        ? { kind: 'awaiting_payment', attemptId: purchaseAttemptId }
-        : { kind: 'idle' }
-  }
+  const event = purchaseStatusEventFromWire(value)
+  if (!event) return null
+  return reduceBillingState(initialBillingState(), event).state
 }
 
 export function createCommercialEditionBillingGateway(

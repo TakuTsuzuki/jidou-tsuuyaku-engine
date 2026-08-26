@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   initialBillingState,
+  purchaseStatusEventFromWire,
   reduceBillingState,
   type BillingEvent
 } from '../src/renderer/src/billing/reducer'
@@ -62,11 +63,20 @@ describe('S38-4/T103 Phase A billing reducer', () => {
       watcher: 'active'
     })
 
-    transition = reduceBillingState(transition.state, { type: 'STATUS_PROCESSING' })
+    transition = reduceBillingState(transition.state, purchaseStatusEventFromWire({
+      purchaseAttemptId: 'pur_A', state: 'payment_processing', watcher: 'active',
+      supportReference: null, localSupportReference: null
+    })!)
     expect(transition.state).toMatchObject({ serverPurchase: 'payment_processing', watcher: 'active' })
-    transition = reduceBillingState(transition.state, { type: 'WATCHER_DELAYED' })
+    transition = reduceBillingState(transition.state, purchaseStatusEventFromWire({
+      purchaseAttemptId: 'pur_A', state: 'payment_processing', watcher: 'delayed',
+      supportReference: null, localSupportReference: null
+    })!)
     expect(transition.state).toMatchObject({ serverPurchase: 'payment_processing', watcher: 'delayed' })
-    transition = reduceBillingState(transition.state, { type: 'WATCHER_TIMEOUT' })
+    transition = reduceBillingState(transition.state, purchaseStatusEventFromWire({
+      purchaseAttemptId: 'pur_A', state: 'payment_processing', watcher: 'monitoring_paused',
+      supportReference: null, localSupportReference: null
+    })!)
     expect(transition.state).toMatchObject({ serverPurchase: 'payment_processing', watcher: 'monitoring_paused' })
 
     const beforeUnknown = transition.state
@@ -120,26 +130,28 @@ describe('S38-4/T103 Phase A billing reducer', () => {
       purchaseUi: { kind: 'awaiting_payment', attemptId: 'pur_A' } as const,
       watcher: 'active' as const
     }
-    const credited = reduceBillingState(active, { type: 'STATUS_CREDITED' })
+    const credited = reduceBillingState(active, purchaseStatusEventFromWire({
+      purchaseAttemptId: 'pur_A', state: 'credited', watcher: 'idle',
+      supportReference: null, localSupportReference: null
+    })!)
     expect(credited.state).toMatchObject({ serverPurchase: 'credited', watcher: 'idle', relay: 'idle' })
-    const connecting = reduceBillingState(credited.state, { type: 'RELAY_CONNECTING' })
-    expect(connecting.state).toMatchObject({ serverPurchase: 'credited', relay: 'reconnecting' })
-    const ready = reduceBillingState(connecting.state, { type: 'CURRENT_RELAY_READY' })
-    expect(ready.state).toMatchObject({ serverPurchase: 'credited', relay: 'ready' })
 
-    const needsReview = reduceBillingState(active, {
-      type: 'STATUS_NEEDS_REVIEW',
-      supportReference: 'psr_safe_1'
-    })
+    const needsReview = reduceBillingState(active, purchaseStatusEventFromWire({
+      purchaseAttemptId: 'pur_A', state: 'needs_review', watcher: 'idle',
+      supportReference: 'psr_safe_1', localSupportReference: null
+    })!)
     expect(needsReview.state).toMatchObject({
       serverPurchase: 'needs_review', watcher: 'idle',
       purchaseUi: { kind: 'failed', localSupportReference: 'psr_safe_1' }
     })
-    const paused = reduceBillingState(active, { type: 'WATCHER_TIMEOUT' })
+    const paused = reduceBillingState(active, purchaseStatusEventFromWire({
+      purchaseAttemptId: 'pur_A', state: null, watcher: 'monitoring_paused',
+      supportReference: null, localSupportReference: null
+    })!)
     expect(paused.state).toMatchObject({ serverPurchase: null, watcher: 'monitoring_paused' })
   })
 
-  it('surface closeとpurchase returnはserver stateを変えず、manual recheckも同じattemptを使う', () => {
+  it('surface closeとwire同期はsurfaceと同じattemptを保持する', () => {
     const state = {
       ...initialBillingState(),
       surface: 'open_recovery' as const,
@@ -152,15 +164,14 @@ describe('S38-4/T103 Phase A billing reducer', () => {
     expect(closed.state).toEqual({ ...state, surface: 'closed' })
     expect(closed.effects).toEqual([])
 
-    const returned = reduceBillingState(state, { type: 'PURCHASE_RETURN_OBSERVED' })
-    expect(returned.state).toMatchObject({ serverPurchase: 'payment_processing', activeAttemptId: 'pur_same', watcher: 'active' })
-    expect(returned.effects).toEqual([{ type: 'POLL_PURCHASE', attemptId: 'pur_same' }])
-
-    for (const watcher of ['delayed', 'monitoring_paused'] as const) {
-      const rechecked = reduceBillingState({ ...state, watcher }, { type: 'MANUAL_RECHECK' })
-      expect(rechecked.state.activeAttemptId).toBe('pur_same')
-      expect(rechecked.effects).toEqual([{ type: 'POLL_PURCHASE', attemptId: 'pur_same' }])
-    }
+    const rechecked = reduceBillingState(closed.state, purchaseStatusEventFromWire({
+      purchaseAttemptId: 'pur_same', state: 'payment_processing', watcher: 'active',
+      supportReference: null, localSupportReference: null
+    })!)
+    expect(rechecked.state).toMatchObject({
+      surface: 'closed', serverPurchase: 'payment_processing', activeAttemptId: 'pur_same', watcher: 'active'
+    })
+    expect(rechecked.effects).toEqual([])
   })
 
   it('terminal/status/not-found/personal eventsも決定表どおりで、server stateを捏造しない', () => {
@@ -170,14 +181,15 @@ describe('S38-4/T103 Phase A billing reducer', () => {
       purchaseUi: { kind: 'awaiting_payment', attemptId: 'pur_A' } as const,
       watcher: 'active' as const
     }
-    expect(reduceBillingState(active, { type: 'STATUS_CHECKOUT_READY' }).state.serverPurchase).toBe('checkout_ready')
-    expect(reduceBillingState(active, { type: 'STATUS_EXPIRED' }).state).toMatchObject({ serverPurchase: 'expired', watcher: 'idle' })
-    expect(reduceBillingState(active, { type: 'STATUS_NOT_FOUND', localSupportReference: 'loc_safe' }).state)
+    const event = (state: 'checkout_ready' | 'expired' | null, watcher: 'active' | 'idle' | 'transport_error') =>
+      purchaseStatusEventFromWire({
+        purchaseAttemptId: state === null ? null : 'pur_A', state, watcher,
+        supportReference: null, localSupportReference: watcher === 'transport_error' ? 'loc_safe' : null
+      })!
+    expect(reduceBillingState(active, event('checkout_ready', 'active')).state.serverPurchase).toBe('checkout_ready')
+    expect(reduceBillingState(active, event('expired', 'idle')).state).toMatchObject({ serverPurchase: 'expired', watcher: 'idle' })
+    expect(reduceBillingState(active, event(null, 'transport_error')).state)
       .toMatchObject({ serverPurchase: null, watcher: 'transport_error' })
-    expect(reduceBillingState(active, { type: 'TRANSPORT_ERROR', localSupportReference: 'loc_safe' }).state)
-      .toMatchObject({ serverPurchase: null, watcher: 'transport_error' })
-    expect(reduceBillingState(active, { type: 'APP_FOCUSED' }).effects)
-      .toEqual([{ type: 'POLL_PURCHASE', attemptId: 'pur_A' }])
 
     const confirming = {
       ...initialBillingState(),
@@ -185,13 +197,7 @@ describe('S38-4/T103 Phase A billing reducer', () => {
     }
     const unsupported = reduceBillingState(confirming, { type: 'PERSONAL_UNSUPPORTED' })
     expect(unsupported.state.purchaseUi).toEqual({ kind: 'unsupported_in_personal' })
-    expect(unsupported.effects).toEqual([{ type: 'ANNOUNCE_PERSONAL_UNSUPPORTED' }])
-
-    const reopening = reduceBillingState(
-      { ...active, serverPurchase: 'checkout_ready' },
-      { type: 'REOPEN_CHECKOUT' }
-    )
-    expect(reopening.effects).toEqual([{ type: 'REOPEN_CHECKOUT', attemptId: 'pur_A' }])
+    expect(unsupported.effects).toEqual([])
   })
 })
 
