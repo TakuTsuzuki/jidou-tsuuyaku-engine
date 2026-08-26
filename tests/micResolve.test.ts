@@ -81,6 +81,20 @@ describe('resolveCaptureDeviceName (S4-3 v4 / S7-7 v3)', () => {
 
 // S7-18: 死んだマイク(デジタル無音継続)の自動フェイルオーバー
 describe('S7-18: deadNamesによる自動フェイルオーバー解決', () => {
+  it('liveと同じ候補表でもdeadNames登録済みのデバイスを避ける', () => {
+    const liveDevices = [
+      { uid: 'uid-dead', name: 'USB Conference Mic', inputs: 1 },
+      { uid: 'uid-teams', name: 'Microsoft Teams Audio', inputs: 1 },
+      { uid: 'uid-builtin', name: 'MacBook Proのマイク', inputs: 1 }
+    ]
+
+    expect(
+      resolveCaptureDeviceName(liveDevices, 'uid-dead', CANDIDATES, {
+        deadNames: ['USB Conference Mic']
+      })
+    ).toBe('MacBook Proのマイク')
+  })
+
   it('システム既定(Shokz)が死んでいたら次の実マイク(内蔵)へ', () => {
     expect(
       resolveCaptureDeviceName(devices, 'uid-shokz', CANDIDATES, {

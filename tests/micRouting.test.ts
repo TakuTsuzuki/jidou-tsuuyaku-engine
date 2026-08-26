@@ -1,10 +1,38 @@
 import { describe, expect, it } from 'vitest'
 import {
   acceptInterpreterUtterance,
+  forceResumeLimitMs,
   holdRealtimeAudio,
   myMicCaptureActive,
-  routeMicFrame
+  pauseStart,
+  routeMicFrame,
+  shouldForceResume
 } from '@shared/micRouting'
+
+describe('S7-8 フェーズ別の取込停止クロック', () => {
+  it('translating単独で30秒を超過したら強制復帰する', () => {
+    const pausedSince = pauseStart(null, true, 'idle', 'translating', 10_000)
+
+    expect(
+      shouldForceResume(pausedSince, 40_001, forceResumeLimitMs('translating'))
+    ).toBe(true)
+  })
+
+  it('recordingは125秒に達するまで強制復帰しない', () => {
+    const pausedSince = pauseStart(null, true, 'idle', 'recording', 10_000)
+
+    expect(shouldForceResume(pausedSince, 134_999, forceResumeLimitMs('recording'))).toBe(false)
+    expect(shouldForceResume(pausedSince, 135_000, forceResumeLimitMs('recording'))).toBe(true)
+  })
+
+  it('live中は停止時間にかかわらず強制復帰しない (S17-8)', () => {
+    const pausedSince = pauseStart(null, true, 'idle', 'live', 10_000)
+
+    expect(shouldForceResume(pausedSince, Number.MAX_SAFE_INTEGER, forceResumeLimitMs('live'))).toBe(
+      false
+    )
+  })
+})
 
 // S7-4改4: マイクフレームの振り分け(規則は改3から不変。源はS33-4aでネイティブ取込へ)
 describe('routeMicFrame (S7-4改4)', () => {
@@ -77,6 +105,12 @@ describe('myMicCaptureActive (S7-4改4)', () => {
 
 // S4-5: 通訳モードの言語ゲート(相手の声の混入対策)
 describe('acceptInterpreterUtterance (S4-5)', () => {
+  it('S1-4/S1-8: STTの英語名・地域付きコードを正規化してから比較する(CORE-5: zh)', () => {
+    expect(acceptInterpreterUtterance('japanese', 'ja')).toBe(true)
+    expect(acceptInterpreterUtterance('ja-JP', 'ja')).toBe(true)
+    expect(acceptInterpreterUtterance('zh-CN', 'zh')).toBe(true)
+  })
+
   it('自分の言語と判定された発話は受理', () => {
     expect(acceptInterpreterUtterance('ja', 'ja')).toBe(true)
   })

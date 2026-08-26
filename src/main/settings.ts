@@ -15,16 +15,30 @@ import {
   type SettingsPatch,
   type UserSettings
 } from '@shared/types'
+import { setStoredOpenAiApiKey } from './credentials'
 
 /**
  * GUI設定の永続化(userData/settings.json)。
  * APIキー等の設定はすべてGUIで完結させる(.envは開発時のフォールバック)。
- * 保存時に process.env へ反映するため、既存のプロバイダ実装は無変更で動く。
+ * provider keyの取得はcredentials.tsだけが所有し、設定保存からenvへは書き戻さない。
  */
 
-const ENV_MAP: Array<[keyof UserSettings, string]> = [
-  ['openaiApiKey', 'OPENAI_API_KEY'],
-]
+type LegacyLanguageFields = {
+  readonly myLang?: unknown
+  readonly meetingLang?: unknown
+}
+
+/**
+ * Language Settings V2 migration boundary. Legacy keys are accepted only as
+ * raw migration input; current settings persistence and renderer views must
+ * never carry them forward.
+ */
+function withoutLegacyLanguageFields<T extends object>(value: T): Omit<T, keyof LegacyLanguageFields> {
+  const current = { ...value } as Record<string, unknown>
+  delete current.myLang
+  delete current.meetingLang
+  return current as Omit<T, keyof LegacyLanguageFields>
+}
 
 function settingsPath(): string {
   return join(app.getPath('userData'), 'settings.json')
@@ -32,22 +46,28 @@ function settingsPath(): string {
 
 export function loadSettings(): UserSettings {
   const path = settingsPath()
-  if (!existsSync(path)) return { ...DEFAULT_SETTINGS }
+  if (!existsSync(path)) {
+    setStoredOpenAiApiKey(DEFAULT_SETTINGS.openaiApiKey)
+    return { ...DEFAULT_SETTINGS }
+  }
   let text: string
   try {
     text = readFileSync(path, 'utf8')
   } catch {
+    setStoredOpenAiApiKey(DEFAULT_SETTINGS.openaiApiKey)
     return { ...DEFAULT_SETTINGS }
   }
   try {
-    const raw = JSON.parse(text) as Partial<UserSettings> & {
+    const raw = JSON.parse(text) as Partial<UserSettings> & LegacyLanguageFields & {
       fnHotkey?: boolean // 旧形式(booleanのFnトグル)からの移行
     }
-    const migrated: Partial<UserSettings> = { ...raw }
+    const migrated: Partial<UserSettings> = withoutLegacyLanguageFields(raw)
     if (raw.pttKey === undefined && raw.fnHotkey !== undefined) {
       migrated.pttKey = raw.fnHotkey ? 'fn' : 'none'
     }
-    return { ...DEFAULT_SETTINGS, ...migrated }
+    const settings = { ...DEFAULT_SETTINGS, ...migrated }
+    setStoredOpenAiApiKey(settings.openaiApiKey)
+    return settings
   } catch (err) {
     // S42-2: 壊れた設定(APIキー入り)を既定値で黙って上書きすると、次のsaveSettingsで
     // キーが恒久消去される。原本をrenameで退避してから既定値で継続する
@@ -57,6 +77,7 @@ export function loadSettings(): UserSettings {
       // 退避に失敗しても起動は続ける(読み取り専用FS等)
     }
     console.error('[settings] settings.jsonが壊れています。退避して既定値で継続します:', err)
+    setStoredOpenAiApiKey(DEFAULT_SETTINGS.openaiApiKey)
     return { ...DEFAULT_SETTINGS }
   }
 }
@@ -85,13 +106,13 @@ export function saveSettings(s: UserSettings): void {
   const tmp = `${path}.tmp-${process.pid}`
   const fd = openSync(tmp, 'w', 0o600)
   try {
-    writeSync(fd, JSON.stringify(s, null, 2))
+    writeSync(fd, JSON.stringify(withoutLegacyLanguageFields(s), null, 2))
     fsyncSync(fd)
   } finally {
     closeSync(fd)
   }
   renameSync(tmp, path)
-  applyToEnv(s)
+  setStoredOpenAiApiKey(s.openaiApiKey)
 }
 
 /**
@@ -101,9 +122,7 @@ export function saveSettings(s: UserSettings): void {
  * 残ったため、見た目と実providerが食い違い、次の開始操作が成立しなかった。
  */
 export function mergeSettingsPatch(previous: UserSettings, patch: SettingsPatch): UserSettings {
-  const nonLanguagePatch = { ...patch }
-  delete nonLanguagePatch.myLang
-  delete nonLanguagePatch.meetingLang
+  const nonLanguagePatch = withoutLegacyLanguageFields(patch)
   const next = { ...previous, ...nonLanguagePatch }
   if (
     patch.openaiApiKey !== undefined &&
@@ -115,20 +134,12 @@ export function mergeSettingsPatch(previous: UserSettings, patch: SettingsPatch)
   return next
 }
 
-/** 設定をprocess.envへ反映(GUI設定 > .env の優先順)。空キーは.envフォールバックを保持する */
-export function applyToEnv(s: UserSettings): void {
-  for (const [key, env] of ENV_MAP) {
-    const v = s[key]
-    if (typeof v === 'string' && v.trim()) process.env[env] = v.trim()
-  }
-}
-
 /**
  * rendererへ返す設定ビュー(不変条件「APIキーはmainプロセスのみ」)。
  * キーの実値は落とし、設定済みかどうかのフラグだけを渡す
  */
 export function toSafeSettings(s: UserSettings): SafeSettings {
-  const { openaiApiKey, ...rest } = s
+  const { openaiApiKey, ...rest } = withoutLegacyLanguageFields(s)
   return {
     ...rest,
     hasOpenaiKey: openaiApiKey.trim().length > 0

@@ -1,6 +1,7 @@
 import OpenAI from 'openai'
 import { config } from '../../config'
 import type { TtsOptions, TtsProvider } from './TtsProvider'
+import { getOpenAiApiKey } from '../../credentials'
 
 /** OpenAI TTS。キー設定時の既定(モデル・声は config.tts.openai に集約) */
 export class OpenAiTts implements TtsProvider {
@@ -8,7 +9,7 @@ export class OpenAiTts implements TtsProvider {
   private client: OpenAI
   private aborter: AbortController | null = null
 
-  constructor(apiKey: string = process.env.OPENAI_API_KEY ?? '') {
+  constructor(apiKey: string = getOpenAiApiKey() ?? '') {
     this.client = new OpenAI({ apiKey })
   }
 

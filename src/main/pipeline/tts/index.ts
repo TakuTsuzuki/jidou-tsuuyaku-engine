@@ -2,6 +2,7 @@ import type { ProcessingMode } from '@shared/types'
 import { getTtsLane, type AppleTtsLane } from '../../helperProcesses'
 import type { TtsProvider } from './TtsProvider'
 import { OpenAiTts } from './openai'
+import { getOpenAiApiKey } from '../../credentials'
 
 /**
  * S30-4: ローカルTTSはApple AVSpeech一本(導入済み最良声を使用)。
@@ -16,5 +17,5 @@ export function createLocalTts(lane: AppleTtsLane): TtsProvider {
 
 export function createTts(lane: AppleTtsLane, mode: ProcessingMode): TtsProvider {
   if (mode === 'local') return createLocalTts(lane)
-  return process.env.OPENAI_API_KEY ? new OpenAiTts() : createLocalTts(lane)
+  return getOpenAiApiKey() ? new OpenAiTts() : createLocalTts(lane)
 }

@@ -30,6 +30,10 @@ export interface LanguageRuntimeDependencies {
   setCloudAttempt(attempt: CloudAttemptEpoch | null): Promise<boolean>
   log(change: LanguagePairChangedV2): void
   publish(): void
+  readonly listen?: {
+    isRunning(): boolean
+    applyPair(pair: LanguagePair): Promise<void>
+  }
 }
 
 interface RuntimeTransition {
@@ -71,7 +75,15 @@ export class LanguageRuntimeCoordinator {
     const previousPending = this.controller.snapshot.pending
     const from = this.controller.snapshot.committed
     const generation = this.controller.requestRuntimePairTransition(pair, expectedPreferencesRevision)
-    if (generation === null) return
+    if (generation === null) {
+      // 保存済みpreferences revisionは通訳epoch未確定でも上で消費する。これが単調性の正なので、
+      // 遅れて届いた旧callbackがListenのpairを巻き戻せない。通訳レーンを再構築しない
+      // Listen-only反映ではepochを予約しない。
+      if (!this.controller.snapshot.committed && this.deps.listen?.isRunning()) {
+        await this.deps.listen.applyPair(pair)
+      }
+      return
+    }
     await this.applyReservedTransition(generation, previousPending, from)
   }
 

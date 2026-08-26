@@ -46,7 +46,8 @@ import { meetingStamp } from '@shared/stamp'
 import { applyGainInt16, downsample48to16, downsample48to24, STT_LANE_GAIN, toArrayBuffer } from '@shared/pcm'
 import { ListenPipeline } from './listen'
 import { getProcessingMode, setProcessingMode } from './pipeline/llm'
-import { getCloudHealth } from './cloudHealth'
+import { configureCloudSttAvailability, getCloudHealth } from './cloudHealth'
+import { configureOpenAiCredentials, getOpenAiApiKey } from './credentials'
 // S33-2/S33-3: 外部プロセスの取得・全停止とデバイス操作は単一マネージャ(helperProcesses)経由
 import {
   audioDeviceStatus,
@@ -65,7 +66,6 @@ import { MicSessionController, type MicDeviceSnapshot } from './audio/micSession
 import { resolveVirtualMicName } from '@shared/virtualMic'
 import { guardedQuit } from '@shared/quitGuard'
 import {
-  applyToEnv,
   loadSettings,
   mergeSettingsPatch,
   saveSettings,
@@ -414,6 +414,8 @@ app.whenReady().then(() => {
     store: new LanguagePreferencesStore(app.getPath('userData')),
     preferredSystemLanguages: app.getPreferredSystemLanguages(),
     requestRuntimePairTransition: (pair, preferencesRevision) => {
+      // start()はpreferences snapshot読取からlistening=trueまで同期的に進む。ここで停止中なら
+      // 次回startが保存済みpairを読み、稼働中ならcoordinatorのLWW反映が最後の保存を勝たせる。
       if (!listen?.getStatus().listening || !languageRuntime) return
       void languageRuntime.changeSavedPair(pair, preferencesRevision).catch(() => undefined)
     }
@@ -442,7 +444,6 @@ app.whenReady().then(() => {
     app.getPath('userData'),
     languageCatalog
   )
-  applyToEnv(settings) // GUI設定 > .env
   commercialEdition = createCommercialEdition({
     currentLanguageCloudAttempt: () => {
       const attempt = languageBootstrap?.controller.currentCloudAttempt() ?? null
@@ -481,9 +482,10 @@ app.whenReady().then(() => {
     }
   })
   const relay = commercialEdition.relay?.configured() ? commercialEdition.relay : null
-  // S39/T99: Commercial relay構成ではprovider keyを端末から使わない。旧Personal設定が
-  // userDataに残っていてもOpenAI直叩きへ戻さず、relay障害時はApple/whisperへ縮退する。
-  if (relay) delete process.env.OPENAI_API_KEY
+  // S39: provider keyとクラウド活性の構成差は単一境界へ配線する。relay構成では
+  // 旧Personal設定/envが残っていても直結keyは常にnull、relay断はlocalへ縮退する。
+  configureOpenAiCredentials({ relayConfigured: relay !== null })
+  configureCloudSttAvailability(relay ? () => relay.available() : null)
   // S20-1: JIDO_PROCESSING_MODEは検証用の逃がし弁(E2E localプロファイル等)。保存設定より優先
   const envMode = process.env.JIDO_PROCESSING_MODE
   setProcessingMode(
@@ -501,7 +503,11 @@ app.whenReady().then(() => {
     () => cockpit,
     () => (speak ? speak.aiOutIntervals() : []),
     relay?.sttProvider,
-    relay?.translationProvider
+    relay?.translationProvider,
+    undefined,
+    () => {
+      if (speak && speak.phaseNow() !== 'idle') speak.cancel()
+    }
   )
   listen.setWhisperModelState(whisperModelManager.snapshot())
   listenTapLifecycle = new CaptureTapLifecycle({
@@ -647,7 +653,17 @@ app.whenReady().then(() => {
       return true
     },
     log: (change) => listen.logLanguageChange(change),
-    publish: () => undefined
+    publish: () => undefined,
+    listen: {
+      isRunning: () => listen.getStatus().listening,
+      applyPair: async (pair) => {
+        if (!isSelectableLanguageId(pair.myLanguage) || !isSelectableLanguageId(pair.meetingLanguage)) return
+        await listen.setLangsLive({
+          myLang: toWireV1(pair.myLanguage),
+          meetingLang: toWireV1(pair.meetingLanguage)
+        })
+      }
+    }
   })
   const featureLanguageBootstrap = languageBootstrap
   const featureLanguageRuntime = languageRuntime
@@ -729,7 +745,7 @@ app.whenReady().then(() => {
           hasPairCapability,
           path,
           localPairReadiness,
-          hasCredential: relay ? relay.configured() : loadSettings().openaiApiKey.trim().length > 0,
+          hasCredential: relay ? relay.configured() : getOpenAiApiKey() !== null,
           // Personal BYOK has no server quota lane and never calls LF-18.
           quotaState,
           ninjaMic: { device: ninjaDevice, selfTest: ninjaSelfTest },
@@ -1074,6 +1090,9 @@ app.whenReady().then(() => {
   // speaking→idleはmainがネイティブ再生の排水完了を直接検知して駆動する(R10)
   // S7-15: renderer初期化時の状態pull(push購読確立前のannounce取り逃がし対策)
   ipcMain.handle(IPC.R2M.STATUS_GET, () => listen.getStatus())
+  // T124/R19: STATUSと同じpull不変条件を、再読込で失われる表示状態全体へ適用する。
+  ipcMain.handle(IPC.R2M.SPEAK_STATE_GET, () => speak.getState())
+  ipcMain.handle(IPC.R2M.LIVE_MINUTES_GET, () => listen.getLiveMinutes())
   ipcMain.handle(IPC.R2M.STT_MODEL_RETRY, () => {
     whisperModelManager?.retryInBackground()
   })

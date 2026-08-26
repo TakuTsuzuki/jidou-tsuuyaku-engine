@@ -89,6 +89,33 @@ describe('S16-5 IncrementalTranslator: 基本フロー', () => {
     expect(fake.calls.length).toBe(0)
     translator.close()
   })
+
+  it('全角？までの訳をストリーム完了前にdstへ昇格する', async () => {
+    const fake = makeFakeLlm()
+    fake.scripts.push(chunks('準備はできましたか？', 'まだ未完'))
+    const { translator, commits } = makeTranslator(fake.translate)
+
+    translator.addSource('準備状況を確認します。')
+    await waitFor(() => commits.length > 0, 'full-width question mark commit')
+
+    expect(commits).toEqual(['準備はできましたか？'])
+    expect(translator.dstCommitted).toBe('準備はできましたか？')
+    translator.close()
+  })
+
+  // CORE-5: 非既定言語でも同じ終端集合を使う
+  it('koの半角?までを同じ文末としてdstへ昇格する', async () => {
+    const fake = makeFakeLlm()
+    fake.scripts.push(chunks('준비됐어요?', ' 아직 미완성'))
+    const { translator, commits } = makeTranslator(fake.translate)
+
+    translator.addSource('준비 상태를 확인합니다.')
+    await waitFor(() => commits.length > 0, 'ko question mark commit')
+
+    expect(commits).toEqual(['준비됐어요?'])
+    expect(translator.dstCommitted).toBe('준비됐어요?')
+    translator.close()
+  })
 })
 
 describe('S16-5 IncrementalTranslator: flight直列化とdirty追走', () => {

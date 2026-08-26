@@ -7,6 +7,7 @@ import type {
   TtsStream,
   TtsStreamCallbacks
 } from './StreamingTtsProvider'
+import { getOpenAiApiKey } from '../../credentials'
 
 /**
  * S16-4: OpenAI TTSによる文単位の疑似ストリーミング実装(Cartesia縮退用)。
@@ -17,7 +18,7 @@ export class OpenAiStreamTts implements StreamingTtsProvider {
   readonly name = 'openai-stream'
   private client: OpenAI
 
-  constructor(apiKey: string = process.env.OPENAI_API_KEY ?? '') {
+  constructor(apiKey: string = getOpenAiApiKey() ?? '') {
     this.client = new OpenAI({ apiKey })
   }
 

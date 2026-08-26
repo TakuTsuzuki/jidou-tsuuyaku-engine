@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { IPC } from '../src/shared/ipc'
 import { SELECTABLE_LANGUAGE_IDS } from '../src/shared/coreLanguages'
+import { DEFAULT_SETTINGS } from '../src/shared/types'
 import type {
   LanguagePreferencesCommand,
   LanguagePreferencesSnapshot,
@@ -206,7 +207,24 @@ describe('Language Settings V2 Phase 3: hydrate and sticky initialization', () =
     expect((JSON.parse(await readFile(v2Path, 'utf8')) as LanguagePreferencesV2).revision).toBe(4)
   })
 
-  it('pins the newest relevant V1 language mtime during initial migration', async () => {
+  it('does not treat an unrelated full settings save as a rollback-era V1 language change', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'language-v2-unrelated-settings-save-'))
+    const v2Path = join(dir, 'language-preferences-v2.json')
+    await writeFile(v2Path, JSON.stringify(preferences({ revision: 4, v1MtimeAtMigration: null })))
+    await writeFile(
+      join(dir, 'settings.json'),
+      JSON.stringify({ ...DEFAULT_SETTINGS, openaiApiKey: 'unrelated-setting-change' })
+    )
+    const service = new LanguagePreferencesService({
+      store: new LanguagePreferencesStore(dir),
+      preferredSystemLanguages: ['ko-KR']
+    })
+
+    await expect(service.hydrate()).resolves.toEqual(ready({ revision: 4, v1MtimeAtMigration: null }))
+    expect((JSON.parse(await readFile(v2Path, 'utf8')) as LanguagePreferencesV2).revision).toBe(4)
+  })
+
+  it('pins the dedicated V1 language mtime during initial migration', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'language-v2-initial-fingerprint-'))
     const profilePath = join(dir, 'language-settings.json')
     const legacyPath = join(dir, 'settings.json')
@@ -221,7 +239,7 @@ describe('Language Settings V2 Phase 3: hydrate and sticky initialization', () =
 
     const hydrated = await service.hydrate()
     expect(hydrated.preferences).toMatchObject({ selfLanguage: 'ja', otherLanguage: 'en' })
-    expect(hydrated.preferences.v1MtimeAtMigration).toBe((await stat(legacyPath)).mtimeMs)
+    expect(hydrated.preferences.v1MtimeAtMigration).toBe((await stat(profilePath)).mtimeMs)
   })
 })
 

@@ -31,6 +31,24 @@ describe('S17-2 VoiceAgent', () => {
     vi.useRealTimers()
   })
 
+  it('CORE-4 T116: UID・24kHz・480サンプルを省略せずaudio-feedへ渡す', () => {
+    const child = fakeChild()
+    spawnMock.mockReturnValue(child)
+    const agent = new VoiceAgent({
+      helperPath: '/tmp/audio-feed',
+      deviceUidForName: (name) => name === 'Built-in Microphone' ? 'uid-built-in' : null
+    })
+
+    agent.start('Built-in Microphone', { sendAudio24: vi.fn(), close: vi.fn() })
+
+    expect(spawnMock).toHaveBeenCalledWith(
+      '/tmp/audio-feed',
+      ['Built-in Microphone', '1', '0', '0', '24000', '480', '--device-uid', 'uid-built-in'],
+      { stdio: ['pipe', 'pipe', 'pipe'] }
+    )
+    agent.stop()
+  })
+
   it('stdoutが480サンプル境界を跨いで分断されても再結合してsendAudio24へ素通しする', () => {
     const child = fakeChild()
     spawnMock.mockReturnValue(child)
@@ -57,8 +75,8 @@ describe('S17-2 VoiceAgent', () => {
 
     expect(spawnMock).toHaveBeenCalledWith(
       '/tmp/audio-feed',
-      // 第4引数はS28-1の音響AECフラグ(既定off='0')
-      ['Built-in Microphone', '1', '0', '0'],
+      // 第4引数=S28-1のAEC、続くrate/chunkはT116で省略禁止
+      ['Built-in Microphone', '1', '0', '0', '24000', '480'],
       { stdio: ['pipe', 'pipe', 'pipe'] }
     )
     expect(sent).toHaveLength(2)

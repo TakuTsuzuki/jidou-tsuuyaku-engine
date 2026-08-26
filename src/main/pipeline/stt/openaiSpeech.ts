@@ -1,7 +1,9 @@
 import WebSocket from 'ws'
+import { normalizeLang } from '@shared/langs'
 import { resample16to24 } from '@shared/pcm'
-import type { ListenLang } from '@shared/types'
+import type { Lang, ListenLang } from '@shared/types'
 import type { SttEvent, SttProvider, SttSession, SttSessionOptions } from './SttProvider'
+import { getOpenAiApiKey } from '../../credentials'
 
 /**
  * S32-1: OpenAI Realtime transcription(WebSocket)によるクラウドSTT主経路。
@@ -152,15 +154,20 @@ export function parseOpenAiSttEvent(text: string): OpenAiSttServerEvent | null {
  */
 export class OpenAiSttEventMapper {
   private seq = 0
+  private readonly autoLanguage: boolean
+  private readonly sessionLang: Lang | undefined
   private readonly items = new Map<
     string,
     { utteranceId: string; text: string; startMs: number; endMs?: number }
   >()
 
   constructor(
-    private readonly sessionLang: string,
+    sessionLang: string,
     private readonly clockMs: () => number
-  ) {}
+  ) {
+    this.autoLanguage = sessionLang === 'auto'
+    this.sessionLang = normalizeLang(sessionLang)
+  }
 
   map(event: OpenAiSttServerEvent): SttEvent | null {
     if (event.kind === 'error') return null
@@ -185,7 +192,7 @@ export class OpenAiSttEventMapper {
         utteranceId: item.utteranceId,
         text: item.text,
         isFinal: false,
-        lang: this.sessionLang === 'auto' ? undefined : this.sessionLang,
+        lang: this.sessionLang,
         startMs: item.startMs
       }
     }
@@ -199,7 +206,7 @@ export class OpenAiSttEventMapper {
       isFinal: true,
       // セッション言語が具体値ならそれを、autoならサーバの言語判定(あれば)を載せる
       // (S1-6/S1-8の言語ゲートの判定材料。判定値なしは「保持」側に倒れる)
-      lang: this.sessionLang === 'auto' ? event.lang : this.sessionLang,
+      lang: this.autoLanguage ? normalizeLang(event.lang) : this.sessionLang,
       startMs: item.startMs,
       endMs: item.endMs ?? this.clockMs()
     }
@@ -307,7 +314,7 @@ export class OpenAiRealtimeStt implements SttProvider {
 
   async start(sessionOpts: SttSessionOptions): Promise<SttSession> {
     // 不変条件: APIキーはmainプロセスのみ。ログ・エラーメッセージへも出さない
-    const apiKey = process.env.OPENAI_API_KEY
+    const apiKey = getOpenAiApiKey()
     if (!apiKey) throw new Error('OpenAI APIキーが未設定です')
     const model = this.opts.models[this.opts.modelChoice]
     const ws = new WebSocket(this.opts.url, {

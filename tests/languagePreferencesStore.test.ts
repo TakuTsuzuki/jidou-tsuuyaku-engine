@@ -94,6 +94,17 @@ describe('Language Settings V2 Phase 2: load priority and pure migration input',
     expect(result.v1MtimeAtMigration).toBe((await stat(join(dir, LEGACY_NAME))).mtimeMs)
   })
 
+  it('keeps detecting a true V1 trace from language-settings.json', async () => {
+    const dir = await directory()
+    const path = join(dir, V1_NAME)
+    await writeFile(path, JSON.stringify({ languageProfile: { primaryLanguage: 'ko' } }))
+    await utimes(path, 2000, 2000)
+
+    await expect(new LanguagePreferencesStore(dir).latestV1Mtime()).resolves.toBe(
+      (await stat(path)).mtimeMs
+    )
+  })
+
   it('keeps malformed and future V2 bytes untouched', async () => {
     const dir = await directory()
     const path = join(dir, V2_NAME)

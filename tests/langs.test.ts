@@ -1,5 +1,6 @@
 // S1-4 言語正規化 / S2-1 翻訳ターゲット決定(docs/SPECS.md)
 import { describe, expect, it } from 'vitest'
+import { PRODUCT_TO_WIRE_V1 } from '@shared/generated/languageCapabilities'
 import {
   gateSttEvent,
   inferSupportedLang,
@@ -10,6 +11,10 @@ import {
 } from '@shared/langs'
 
 describe('S1-6 isSupportedLang', () => {
+  it('生成カタログのLang型12言語をすべて受け入れる', () => {
+    expect(Object.values(PRODUCT_TO_WIRE_V1).every(isSupportedLang)).toBe(true)
+  })
+
   it.each(['ja', 'en', 'zh'])('%s は対応言語', (lang) => {
     expect(isSupportedLang(lang)).toBe(true)
   })
@@ -29,6 +34,39 @@ describe('auto言語メタデータ欠落時の文字体系フォールバック
 })
 
 describe('S1-4 normalizeLang', () => {
+  it('12言語のwhisper英語名と地域付きコードをwire言語へ正規化する', () => {
+    expect([
+      'english',
+      'japanese',
+      'chinese',
+      'korean',
+      'spanish',
+      'french',
+      'german',
+      'portuguese',
+      'hindi',
+      'indonesian',
+      'vietnamese',
+      'arabic'
+    ].map(normalizeLang)).toEqual([
+      'en',
+      'ja',
+      'zh',
+      'ko',
+      'es',
+      'fr',
+      'de',
+      'pt',
+      'hi',
+      'id',
+      'vi',
+      'ar'
+    ])
+    expect(normalizeLang('ja-JP')).toBe('ja')
+    expect(normalizeLang('zh-CN')).toBe('zh')
+    expect(normalizeLang('pt-BR')).toBe('pt')
+  })
+
   it('whisperの英語名・コードを正規化する', () => {
     expect(normalizeLang('japanese')).toBe('ja')
     expect(normalizeLang('ja')).toBe('ja')
@@ -99,6 +137,12 @@ describe('S1-8(v2) gateSttEvent: partial/final共通STTゲート', () => {
     lang: string | undefined,
     text = '通常の発話'
   ) => ({ speaker, isFinal, text, lang })
+
+  it("myLang='es'のme finalを対応言語として受け入れる", () => {
+    expect(gateSttEvent(event('me', true, 'es', 'Revisamos el presupuesto.'), 'es', 'zh')).toBe(
+      'accept'
+    )
+  })
 
   it('partialのアイスランド語はme/remote×autoの両方でdropする', () => {
     expect(gateSttEvent(event('me', false, 'is', 'petta er profun'), 'ja', 'auto')).toBe('drop')

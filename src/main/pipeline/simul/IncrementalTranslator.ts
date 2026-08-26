@@ -1,6 +1,7 @@
 import type { Lang } from '@shared/types'
 import { LANG_LABEL } from '@shared/types'
 import { guardAppend } from '@shared/simul/appendOnly'
+import { lastSentenceEndIndex } from '@shared/sentenceEnd'
 
 /**
  * S16-5: 逐次翻訳(INV-2/INV-3)。
@@ -31,9 +32,6 @@ export interface IncrementalTranslatorCallbacks {
   onFlightSuccess?(): void
 }
 
-/** 文末記号(dst昇格の境界)。sentenceChunkのSENTENCE_ENDと同じ集合 */
-const SENTENCE_END = /[。.!?!?]/
-
 /**
  * S30-1: 小型オンデバイスLLM(Apple FM 3B)はプロンプトのXML風タグを出力へ漏らすことがある
  * (実測: <committed_translation>等)。訳文にタグが現れることは無いため、完成タグと
@@ -48,10 +46,8 @@ export function stripTagJunk(text: string): string {
 
 /** pendingのうち文境界までを返す(最後の文末記号まで。なければ'') */
 function completeSentences(pending: string): string {
-  for (let i = pending.length - 1; i >= 0; i--) {
-    if (SENTENCE_END.test(pending[i])) return pending.slice(0, i + 1)
-  }
-  return ''
+  const endIndex = lastSentenceEndIndex(pending)
+  return endIndex >= 0 ? pending.slice(0, endIndex + 1) : ''
 }
 
 export class IncrementalTranslator {

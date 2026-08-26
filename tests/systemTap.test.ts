@@ -1,8 +1,8 @@
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
-import { PCM_FRAME_BYTES } from '@shared/pcm'
+import { describe, expect, it, vi } from 'vitest'
+import { PCM16_16K_MONO_FORMAT, PCM_FRAME_BYTES } from '@shared/pcm'
 import { reframe, startSystemTap } from '../src/main/pipeline/capture/systemTap'
 
 describe('S6-9: reframe(タップ出力の1600バイト境界再フレーム化)', () => {
@@ -58,7 +58,7 @@ describe('S6-9 タップ準備境界', () => {
     const helper = join(dir, 'audio-tap-fixture')
     writeFileSync(
       helper,
-      '#!/usr/bin/env node\nsetTimeout(() => process.stderr.write(\'{"ok":true}\\n\'), 30)\nsetInterval(() => {}, 1000)\n'
+      `#!/usr/bin/env node\nsetTimeout(() => process.stderr.write('${JSON.stringify({ ok: true, format: PCM16_16K_MONO_FORMAT })}\\n'), 30)\nsetInterval(() => {}, 1000)\n`
     )
     chmodSync(helper, 0o755)
     const tap = startSystemTap(helper, () => {}, () => {})
@@ -67,6 +67,27 @@ describe('S6-9 タップ準備境界', () => {
     await new Promise((resolve) => setTimeout(resolve, 5))
     expect(settled).toBe(false)
     await expect(tap.ready).resolves.toBe(true)
+    tap.stop()
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('CORE-4 T116: format不一致のready行では取込を開始しない', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'system-tap-format-'))
+    const helper = join(dir, 'audio-tap-fixture')
+    writeFileSync(
+      helper,
+      '#!/usr/bin/env node\nprocess.stderr.write(\'{"ok":true,"format":"pcm16-48k-mono"}\\n\')\nprocess.stdout.write(Buffer.alloc(1600))\nsetInterval(() => {}, 1000)\n'
+    )
+    chmodSync(helper, 0o755)
+    const onFrame = vi.fn()
+    const onError = vi.fn()
+    const tap = startSystemTap(helper, onFrame, onError)
+
+    await expect(tap.ready).resolves.toBe(false)
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(onFrame).not.toHaveBeenCalled()
+    expect(onError).toHaveBeenCalledWith(expect.stringContaining('pcm16-48k-mono'))
+
     tap.stop()
     rmSync(dir, { recursive: true, force: true })
   })

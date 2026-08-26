@@ -1,6 +1,7 @@
 /**
  * S32-2: クラウド活性の状態遷移(純関数)。
- * 「クラウド活性」= インターネット到達(軽量プローブ) かつ OpenAI APIキーあり。
+ * Personal/BYOKの「クラウド活性」= インターネット到達(軽量プローブ) かつ
+ * credentials境界が返すprovider credentialあり。
  * 実行系(タイマー・fetch)は src/main/cloudHealth.ts が持ち、判定はここだけでテストする。
  *
  * 前提(CORE-0b): 起動時は常にクラウド前提(ユーザー決定 2026-08-14)。
@@ -53,7 +54,7 @@ export function reduceCloudHealth(
   }
 }
 
-/** クラウド活性 = (オンライン or 未判定) かつ APIキーあり */
-export function isCloudActive(state: CloudHealthState, hasApiKey: boolean): boolean {
-  return hasApiKey && state.online !== false
+/** Personal/BYOKクラウド活性 = (オンライン or 未判定) かつprovider credentialあり */
+export function isCloudActive(state: CloudHealthState, hasProviderCredential: boolean): boolean {
+  return hasProviderCredential && state.online !== false
 }

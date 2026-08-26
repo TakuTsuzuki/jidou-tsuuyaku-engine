@@ -95,9 +95,6 @@ export interface UserSettings {
   processingMode: ProcessingMode
   /** 録音操作の登録キー(要 入力監視権限)。⌥Spaceトグルは常に併用可 */
   pttKey: PttKey
-  /** 会議言語・自分の言語(前回選択を記憶) */
-  meetingLang: ListenLang
-  myLang: Lang
   /** 議事録の保存先フォルダ(空なら初回エクスポート時に選択→記憶) */
   minutesFolder: string
   /** R12: 会議ブリーフ(議題・参加者・用語集)。翻訳文脈・議事録タイトルに使う */
@@ -112,8 +109,6 @@ export const DEFAULT_SETTINGS: UserSettings = {
   openaiApiKey: '',
   processingMode: 'cloud',
   pttKey: 'fn',
-  meetingLang: 'auto',
-  myLang: 'ja',
   minutesFolder: '',
   meetingBrief: { agenda: '', participants: '', myRole: '', glossary: [] },
   screenShareProtection: true,

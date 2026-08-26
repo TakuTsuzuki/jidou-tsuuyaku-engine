@@ -8,10 +8,14 @@
 export const PCM_SAMPLE_RATE = 16_000
 /** OpenAI Realtimeの入出力サンプルレート(プロトコル定数。S35-8のai録音もこのレート) */
 export const REALTIME_SAMPLE_RATE = 24_000
+/** audio-tap ready行が申告するパイプライン境界形式(CORE-4/T116) */
+export const PCM16_16K_MONO_FORMAT = `pcm16-${PCM_SAMPLE_RATE / 1000}k-mono`
 /** キャプチャ/タップの1フレーム長 */
 export const PCM_FRAME_MS = 50
 /** 16kHz mono PCM16 の50msフレーム = 1600バイト */
 export const PCM_FRAME_BYTES = (PCM_SAMPLE_RATE / 1000) * PCM_FRAME_MS * 2
+/** Realtime audio-feedの1チャンク長(20ms) */
+export const REALTIME_CHUNK_FRAMES = 480
 
 /** RMS(int16スケール 0〜32767)。正規化スケール(0〜1)は 32768 で割る */
 export function rmsInt16(samples: Int16Array): number {

@@ -2,13 +2,13 @@
 //
 // 2モード:
 // 1) ファイルモード(従来): WAVを一括再生。E2E(V9/V8のループバック注入)用。
-//    usage: audio-play "<device name substring>" <wav path> [gain(0..1)]
+//    usage: audio-play "<device name substring>" <wav path> [gain(0..1)] [--device-uid <uid>]
 // 2) ストリームモード(S33-4b): stdinのPCM16LE monoを指定デバイスへ連続再生する。
 //    mainプロセス所有のAI音声再生(逐次TTS/realtime/live)の実体。
 //    旧renderer AudioWorklet(pcm-stream-player)のリング意味論
 //    (プリロール/再プリロール/アンダーラン計数/デクリック/再生位置)を移植した。
 //    usage: audio-play --stream "<device>" <inputRate> <prerollMs> <rePrerollMs>
-//                       <rebufferAfterMs> <declickMs> <activityHangoverMs>
+//                       <rebufferAfterMs> <declickMs> <activityHangoverMs> [--device-uid <uid>]
 //    stdin EOF=graceful(残量を再生しきって {"event":"drained"} を出して終了)、
 //    SIGTERM=abort(即終了)。stderrへ1行JSONで status/position/drained を報告する。
 //
@@ -22,24 +22,95 @@ import CoreAudio
 import Darwin
 import Foundation
 
-func addr(_ sel: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
-    AudioObjectPropertyAddress(mSelector: sel, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+private struct DeviceResolutionError: Error, CustomStringConvertible {
+    let description: String
+    init(_ description: String) { self.description = description }
 }
 
-func deviceByName(_ contains: String) -> AudioDeviceID? {
-    var a = addr(kAudioHardwarePropertyDevices)
-    var size: UInt32 = 0
-    guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &a, 0, nil, &size) == noErr else { return nil }
-    var ids = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
-    guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &a, 0, nil, &size, &ids) == noErr else { return nil }
-    for id in ids {
-        var na = addr(kAudioObjectPropertyName)
-        var cf: CFString? = nil
-        var s = UInt32(MemoryLayout<CFString?>.size)
-        let st = withUnsafeMutablePointer(to: &cf) { AudioObjectGetPropertyData(id, &na, 0, nil, &s, $0) }
-        if st == noErr, let n = cf as String?, n.localizedCaseInsensitiveContains(contains) { return id }
+private struct ResolvedAudioDevice {
+    let id: AudioDeviceID
+    let name: String
+    let uid: String
+}
+
+private func devicePropertyAddress(_ selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
+    AudioObjectPropertyAddress(
+        mSelector: selector,
+        mScope: kAudioObjectPropertyScopeGlobal,
+        mElement: kAudioObjectPropertyElementMain
+    )
+}
+
+private func deviceStringProperty(
+    _ device: AudioDeviceID,
+    _ selector: AudioObjectPropertySelector
+) -> String? {
+    var property = devicePropertyAddress(selector)
+    var value: CFString?
+    var size = UInt32(MemoryLayout<CFString?>.size)
+    let status = withUnsafeMutablePointer(to: &value) {
+        AudioObjectGetPropertyData(device, &property, 0, nil, &size, $0)
     }
-    return nil
+    return status == noErr ? value as String? : nil
+}
+
+private func audioDeviceIDs() throws -> [AudioDeviceID] {
+    var property = devicePropertyAddress(kAudioHardwarePropertyDevices)
+    var size: UInt32 = 0
+    let system = AudioObjectID(kAudioObjectSystemObject)
+    guard AudioObjectGetPropertyDataSize(system, &property, 0, nil, &size) == noErr else {
+        throw DeviceResolutionError("could not list audio devices")
+    }
+    var devices = [AudioDeviceID](
+        repeating: 0,
+        count: Int(size) / MemoryLayout<AudioDeviceID>.size
+    )
+    guard AudioObjectGetPropertyData(system, &property, 0, nil, &size, &devices) == noErr else {
+        throw DeviceResolutionError("could not read audio devices")
+    }
+    return devices
+}
+
+private func deviceByUID(_ requestedUID: String) throws -> ResolvedAudioDevice {
+    for device in try audioDeviceIDs() {
+        guard deviceStringProperty(device, kAudioDevicePropertyDeviceUID) == requestedUID else { continue }
+        return ResolvedAudioDevice(
+            id: device,
+            name: deviceStringProperty(device, kAudioObjectPropertyName) ?? requestedUID,
+            uid: requestedUID
+        )
+    }
+    throw DeviceResolutionError("device UID not found: \(requestedUID)")
+}
+
+private func deviceByName(_ requestedName: String) throws -> ResolvedAudioDevice {
+    let devices = try audioDeviceIDs().compactMap { device -> ResolvedAudioDevice? in
+        guard let name = deviceStringProperty(device, kAudioObjectPropertyName),
+              let uid = deviceStringProperty(device, kAudioDevicePropertyDeviceUID) else { return nil }
+        return ResolvedAudioDevice(id: device, name: name, uid: uid)
+    }
+    if let exact = devices.first(where: {
+        $0.name.caseInsensitiveCompare(requestedName) == .orderedSame
+    }) {
+        return exact
+    }
+    if let partial = devices.first(where: {
+        $0.name.localizedCaseInsensitiveContains(requestedName)
+    }) {
+        return partial
+    }
+    throw DeviceResolutionError("device not found: \(requestedName)")
+}
+
+private func resolveDevice(name: String, uid: String?) throws -> ResolvedAudioDevice {
+    // UID指定時は名前へフォールバックしない。stale/missing UIDを別デバイスへ誤配線しないため。
+    if let uid { return try deviceByUID(uid) }
+    return try deviceByName(name)
+}
+
+private func optionValue(_ flag: String, in args: [String]) -> String? {
+    guard let index = args.firstIndex(of: flag), index + 1 < args.count else { return nil }
+    return args[index + 1]
 }
 
 func emitLine(_ object: [String: Any]) {
@@ -196,7 +267,7 @@ final class StreamPlayerState {
 func runStreamMode(_ args: [String]) -> Never {
     // audio-play --stream <device> <inputRate> <prerollMs> <rePrerollMs> <rebufferAfterMs> <declickMs> <activityHangoverMs>
     guard args.count >= 4, let inputRate = Int(args[3]), inputRate > 0 else {
-        fail("usage: audio-play --stream <device substring> <inputRate> [prerollMs] [rePrerollMs] [rebufferAfterMs] [declickMs] [activityHangoverMs]")
+        fail("usage: audio-play --stream <device> <inputRate> [prerollMs] [rePrerollMs] [rebufferAfterMs] [declickMs] [activityHangoverMs] [--device-uid <uid>]")
     }
     let msArg = { (index: Int, fallback: Int) -> Int in
         args.count > index ? (Int(args[index]) ?? fallback) : fallback
@@ -208,7 +279,12 @@ func runStreamMode(_ args: [String]) -> Never {
     let declickMs = msArg(7, 3)
     let activityHangoverMs = msArg(8, 150)
 
-    guard let dev = deviceByName(args[2]) else { fail("device not found: \(args[2])") }
+    let device: ResolvedAudioDevice
+    do {
+        device = try resolveDevice(name: args[2], uid: optionValue("--device-uid", in: args))
+    } catch {
+        fail(String(describing: error))
+    }
 
     let state = StreamPlayerState(
         capacity: inputRate * 30,
@@ -220,7 +296,7 @@ func runStreamMode(_ args: [String]) -> Never {
     )
 
     let engine = AVAudioEngine()
-    var devId = dev
+    var devId = device.id
     guard let outUnit = engine.outputNode.audioUnit,
           AudioUnitSetProperty(outUnit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &devId, UInt32(MemoryLayout<AudioDeviceID>.size)) == noErr
     else { fail("failed to bind output device") }
@@ -241,7 +317,7 @@ func runStreamMode(_ args: [String]) -> Never {
     } catch {
         fail("engine start failed: \(error.localizedDescription)")
     }
-    emitLine(["ok": true, "device": args[2], "inputRate": inputRate])
+    emitLine(["ok": true, "device": device.name, "deviceUID": device.uid, "inputRate": inputRate])
 
     // SIGTERM = abort(即終了。graceful drainはstdin EOFで表現する)
     signal(SIGTERM) { _ in exit(0) }
@@ -316,12 +392,17 @@ if args.count >= 2, args[1] == "--stream" {
 }
 
 // ファイルモード(従来。E2Eのループバック注入用)
-guard args.count >= 3 else { fail("usage: audio-play <device substring> <wav path> [gain]") }
+guard args.count >= 3 else { fail("usage: audio-play <device> <wav path> [gain] [--device-uid <uid>]") }
 let gain = args.count > 3 ? (Float(args[3]) ?? 1.0) : 1.0
-guard let dev = deviceByName(args[1]) else { fail("device not found: \(args[1])") }
+private let device: ResolvedAudioDevice
+do {
+    device = try resolveDevice(name: args[1], uid: optionValue("--device-uid", in: args))
+} catch {
+    fail(String(describing: error))
+}
 
 let engine = AVAudioEngine()
-var devId = dev
+var devId = device.id
 guard let outUnit = engine.outputNode.audioUnit,
       AudioUnitSetProperty(outUnit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &devId, UInt32(MemoryLayout<AudioDeviceID>.size)) == noErr
 else { fail("failed to bind output device") }
@@ -336,7 +417,7 @@ do {
     player.scheduleFile(file, at: nil)
     player.play()
     let seconds = Double(file.length) / file.processingFormat.sampleRate
-    FileHandle.standardError.write("{\"ok\":true,\"device\":\"\(args[1])\",\"seconds\":\(seconds),\"gain\":\(gain)}\n".data(using: .utf8)!)
+    emitLine(["ok": true, "device": device.name, "deviceUID": device.uid, "seconds": seconds, "gain": gain])
     Thread.sleep(forTimeInterval: seconds + 0.5)
     engine.stop()
 } catch {

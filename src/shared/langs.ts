@@ -1,38 +1,48 @@
 import type { Lang, ListenLang } from './types'
+import { PRODUCT_TO_WIRE_V1 } from './generated/languageCapabilities'
 import { isNoiseText } from './segmentMerge'
+
+const supportedLangs: ReadonlySet<string> = new Set(Object.values(PRODUCT_TO_WIRE_V1))
+
+const whisperLanguageNames: Readonly<Record<string, Lang>> = {
+  english: 'en',
+  japanese: 'ja',
+  chinese: 'zh',
+  mandarin: 'zh',
+  korean: 'ko',
+  spanish: 'es',
+  french: 'fr',
+  german: 'de',
+  portuguese: 'pt',
+  hindi: 'hi',
+  indonesian: 'id',
+  vietnamese: 'vi',
+  arabic: 'ar'
+}
 
 export interface SttGateInput {
   speaker: 'me' | 'remote'
   isFinal: boolean
   text: string
-  /** whisperの生の言語判定値 */
+  /** provider境界で正規化済みの言語判定値。旧経路との互換のためゲートでも防御的に正規化する。 */
   lang: string | undefined
 }
 
-/** S1-6: Listenが受け入れるwave-4認識言語かを判定する型ガード。 */
+/** S1-6: Listenが受け入れるカタログ掲載認識言語かを判定する型ガード。 */
 export function isSupportedLang(lang: string | undefined): lang is Lang {
-  return lang === 'ja' || lang === 'en' || lang === 'zh' || lang === 'ko'
+  return lang !== undefined && supportedLangs.has(lang)
 }
 
-/** S1-4: whisper-serverのlanguage応答(コード or 英語名)を対応言語コードへ正規化 */
+/** S1-4: STTのlanguage応答(コード・地域付きコード・英語名)をwire言語コードへ正規化 */
 export function normalizeLang(raw?: string): Lang | undefined {
-  switch ((raw ?? '').toLowerCase()) {
-    case 'ja':
-    case 'japanese':
-      return 'ja'
-    case 'en':
-    case 'english':
-      return 'en'
-    case 'zh':
-    case 'chinese':
-    case 'mandarin':
-      return 'zh'
-    case 'ko':
-    case 'korean':
-      return 'ko'
-    default:
-      return undefined
-  }
+  const normalized = (raw ?? '').trim().toLowerCase().replaceAll('_', '-')
+  if (isSupportedLang(normalized)) return normalized
+
+  const named = whisperLanguageNames[normalized]
+  if (named) return named
+
+  const base = normalized.split('-', 1)[0]
+  return isSupportedLang(base) ? base : undefined
 }
 
 /**

@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DEFAULT_SETTINGS } from '@shared/types'
+import { getOpenAiApiKey } from '../src/main/credentials'
 
 const electronMock = vi.hoisted(() => ({ userDataDir: '' }))
 
@@ -60,11 +61,25 @@ describe('S2-9: settings.jsonの永続化(loadSettings/saveSettings)', () => {
     expect(loadSettings().openaiApiKey).toBe('sk-atomic-test')
   })
 
+  it('言語設定V2: saveSettings後のsettings.jsonにlegacy言語フィールドを含めない', () => {
+    saveSettings({
+      ...DEFAULT_SETTINGS,
+      openaiApiKey: 'sk-language-v2-test',
+      myLang: 'ko',
+      meetingLang: 'zh'
+    } as typeof DEFAULT_SETTINGS & { myLang: string; meetingLang: string })
+
+    const persisted = JSON.parse(
+      readFileSync(join(electronMock.userDataDir, 'settings.json'), 'utf8')
+    ) as Record<string, unknown>
+    expect(persisted).not.toHaveProperty('myLang')
+    expect(persisted).not.toHaveProperty('meetingLang')
+  })
+
   it('保存→読込のラウンドトリップ(meetingBrief含む)+0600権限', () => {
     const settings = {
       ...DEFAULT_SETTINGS,
       openaiApiKey: 'sk-test',
-      myLang: 'en' as const,
       meetingBrief: {
         agenda: '議題A',
         participants: 'X, Y',
@@ -77,8 +92,9 @@ describe('S2-9: settings.jsonの永続化(loadSettings/saveSettings)', () => {
     expect(loadSettings()).toEqual(settings)
     const mode = statSync(join(electronMock.userDataDir, 'settings.json')).mode & 0o777
     expect(mode).toBe(0o600)
-    // saveSettingsはprocess.envへも反映する(GUI設定 > .env)
-    expect(process.env.OPENAI_API_KEY).toBe('sk-test')
+    // S39: 保存値はcredentials境界へ反映し、process.envへは書き戻さない
+    expect(getOpenAiApiKey()).toBe('sk-test')
+    expect(process.env.OPENAI_API_KEY).toBeUndefined()
   })
 
   it('旧形式(fnHotkey: boolean)からpttKeyへ移行する', () => {
@@ -95,13 +111,14 @@ describe('S2-9: settings.jsonの永続化(loadSettings/saveSettings)', () => {
     expect(loadSettings().pttKey).toBe('fn')
   })
 
-  it('古いsettings.jsonに新項目がなくても既定値で補完する', () => {
+  it('古いsettings.jsonのlegacy言語フィールドは読み捨て、新項目を既定値で補完する', () => {
     writeFileSync(
       join(electronMock.userDataDir, 'settings.json'),
       JSON.stringify({ myLang: 'zh' })
     )
     const loaded = loadSettings()
-    expect(loaded.myLang).toBe('zh')
+    expect(loaded).not.toHaveProperty('myLang')
+    expect(loaded).not.toHaveProperty('meetingLang')
     expect(loaded.meetingBrief).toEqual(DEFAULT_SETTINGS.meetingBrief)
   })
 })
