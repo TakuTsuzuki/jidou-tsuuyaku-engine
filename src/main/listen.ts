@@ -52,6 +52,7 @@ import { meetingStamp, pad2 } from '@shared/stamp'
 import { renderTranscriptMarkdown } from '@shared/transcriptMarkdown'
 import {
   forceResumeLimitMs,
+  pauseStart,
   routeMicFrame,
   shouldForceResume,
   SILENT_INPUT_RMS,
@@ -194,7 +195,8 @@ export class ListenPipeline {
     aiOutIntervals: () => AiOutInterval[] = () => [],
     private readonly cloudSttProvider?: SttProvider,
     pushTranslations?: TranslationProvider,
-    sessionsDir?: () => string
+    sessionsDir?: () => string,
+    private readonly onForceResume?: () => void
   ) {
     this.sessionsDir =
       sessionsDir ??
@@ -615,7 +617,13 @@ export class ListenPipeline {
     // 前セッションの取込停止タイムスタンプを引きずって誤った強制復帰をしない。
     // speakPhaseそのものはSpeakControllerの現在状態を映すため触らない
     this.forceResumedFromPhase = null
-    this.myPausedSinceMs = !routeMicFrame(this.speakPhase, true).toMe ? Date.now() : null
+    this.myPausedSinceMs = pauseStart(
+      null,
+      !routeMicFrame(this.speakPhase, true).toMe,
+      this.speakPhase,
+      this.speakPhase,
+      Date.now()
+    )
     // S19-3: 表示時刻はListen開始からの壁時計経過へ統一。
     // remote音声クロックは最初のSTTイベントで壁時計へアンカーする。
     this.startedWallMs = Date.now()
@@ -777,10 +785,13 @@ export class ListenPipeline {
     if (this.speakPhase === 'live' && phase !== 'live') {
       this.lastFinalByTrack.delete('me')
     }
+    const previousPhase = this.speakPhase
     this.speakPhase = phase
     this.myPausedSinceMs = pauseStart(
       this.myPausedSinceMs,
       !routeMicFrame(phase, true).toMe,
+      previousPhase,
+      phase,
       Date.now()
     )
   }
@@ -940,6 +951,7 @@ export class ListenPipeline {
     this.forceResumedFromPhase = this.speakPhase
     this.speakPhase = 'idle'
     this.myPausedSinceMs = null
+    this.onForceResume?.()
     this.announceMessage('通訳モードを自動復帰しました(取込停止タイムアウト)')
   }
 
@@ -1979,11 +1991,6 @@ export class ListenPipeline {
       console.warn(`[history] 会議タイトルの自動生成に失敗: ${(err as Error).message}`)
     }
   }
-}
-
-function pauseStart(current: number | null, paused: boolean, nowMs: number): number | null {
-  if (!paused) return null
-  return current ?? nowMs
 }
 
 /** LF-14: initial failure後のremote STT retryはこの5回で打ち切る。 */
