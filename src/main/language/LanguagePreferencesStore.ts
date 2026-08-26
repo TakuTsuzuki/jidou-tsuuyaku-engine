@@ -89,6 +89,38 @@ async function readJson(path: string): Promise<JsonReadResult> {
   }
 }
 
+async function readCurrentV2(path: string): Promise<CurrentV2> {
+  let raw: Buffer
+  try {
+    raw = await readFile(path)
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? { kind: 'absent' } : { kind: 'io_error' }
+  }
+  let value: unknown
+  try {
+    value = JSON.parse(raw.toString('utf8'))
+  } catch {
+    return { kind: 'corrupt', raw }
+  }
+  const parsed = parseLanguagePreferencesV2(value)
+  if (parsed.ok) return { kind: 'ready', preferences: parsed.preferences }
+  if (parsed.reason === 'future_version') {
+    return {
+      kind: 'future_version',
+      foundVersion: isRecord(value) && typeof value.schemaVersion === 'number' ? value.schemaVersion : 3
+    }
+  }
+  return { kind: 'corrupt', raw }
+}
+
+/** Read-only consumer entry point for features that need the durable V2 snapshot. */
+export async function loadPersistedLanguagePreferencesV2(
+  userDataDirectory: string
+): Promise<LanguagePreferencesV2 | null> {
+  const current = await readCurrentV2(join(userDataDirectory, V2_FILE_NAME))
+  return current.kind === 'ready' ? current.preferences : null
+}
+
 export class LanguagePreferencesStore {
   private readonly v2Path: string
   private readonly profileV1Path: string
@@ -143,8 +175,7 @@ export class LanguagePreferencesStore {
 
   async latestV1Mtime(): Promise<number | null> {
     const candidates = [
-      { path: this.profileV1Path, hasPair: hasProfilePair },
-      { path: this.legacySettingsPath, hasPair: hasLegacyPair }
+      { path: this.profileV1Path, hasPair: hasProfilePair }
     ] as const
     const values = await Promise.all(candidates.map(async ({ path, hasPair }) => {
       const value = await readJson(path)
@@ -172,27 +203,7 @@ export class LanguagePreferencesStore {
   }
 
   private async readCurrentV2(): Promise<CurrentV2> {
-    let raw: Buffer
-    try {
-      raw = await readFile(this.v2Path)
-    } catch (error) {
-      return (error as NodeJS.ErrnoException).code === 'ENOENT' ? { kind: 'absent' } : { kind: 'io_error' }
-    }
-    let value: unknown
-    try {
-      value = JSON.parse(raw.toString('utf8'))
-    } catch {
-      return { kind: 'corrupt', raw }
-    }
-    const parsed = parseLanguagePreferencesV2(value)
-    if (parsed.ok) return { kind: 'ready', preferences: parsed.preferences }
-    if (parsed.reason === 'future_version') {
-      return {
-        kind: 'future_version',
-        foundVersion: isRecord(value) && typeof value.schemaVersion === 'number' ? value.schemaVersion : 3
-      }
-    }
-    return { kind: 'corrupt', raw }
+    return readCurrentV2(this.v2Path)
   }
 
   private async saveLocked(

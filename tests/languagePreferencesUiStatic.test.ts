@@ -10,11 +10,11 @@ const read = (path: string): string => readFileSync(join(root, path), 'utf8')
 describe('Language Settings V2 Phase 5 production surface', () => {
   it('does not let legacy settings patches write myLang or meetingLang', () => {
     const next = mergeSettingsPatch(
-      { ...DEFAULT_SETTINGS, myLang: 'ja', meetingLang: 'en' },
-      { myLang: 'ko', meetingLang: 'zh' }
+      DEFAULT_SETTINGS,
+      { myLang: 'ko', meetingLang: 'zh' } as never
     )
-    expect(next.myLang).toBe('ja')
-    expect(next.meetingLang).toBe('en')
+    expect(next).not.toHaveProperty('myLang')
+    expect(next).not.toHaveProperty('meetingLang')
   })
 
   it('has no renderer LISTEN_SET_LANGS call or legacy language settings write', () => {
