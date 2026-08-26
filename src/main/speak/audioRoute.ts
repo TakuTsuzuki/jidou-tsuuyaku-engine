@@ -10,8 +10,10 @@ import { restoreDefaultInput, type InterpreterOnResult } from '../helperProcesse
  * v4はdesired-state方式: enter/exitは「望ましい経路」を宣言するだけで、適用は単一の
  * 直列Promiseチェーンが行う。連続する exit→enter は適用時に合流し**デバイス操作0回**
  * (逐次⇄同時の切替が高速化し、状態ファイルにも触れないためレースが構造的に消える)。
+ * v6は失敗後をunknownとして実デバイスから再同期し、キャッシュだけが独走する経路を塞ぐ。
  */
 export type RouteTarget = 'real' | 'vmic'
+type ObservedRoute = RouteTarget | 'unknown'
 
 export interface RouteOps {
   on(): Promise<InterpreterOnResult>
@@ -22,7 +24,7 @@ export interface RouteOps {
 
 export class AudioRouteManager {
   private desired: RouteTarget = 'real'
-  private current: RouteTarget = 'real'
+  private current: ObservedRoute = 'real'
   private chain: Promise<void> = Promise.resolve()
   private lastOn: InterpreterOnResult = { ok: false, realMicName: null }
   /** テスト観測用: 実際にヘルパーを叩いた回数(合流の検証) */
@@ -69,19 +71,30 @@ export class AudioRouteManager {
 
   /** アプリ終了時: 保持中でも必ず復元する。 */
   releaseAll(): Promise<void> {
-    return this.exit()
+    this.desired = 'real'
+    return this.schedule(true)
   }
 
-  private schedule(): Promise<void> {
-    this.chain = this.chain.then(() => this.apply())
+  private schedule(forceOff = false): Promise<void> {
+    this.chain = this.chain.then(() => this.apply(forceOff))
     return this.chain
   }
 
-  private async apply(): Promise<void> {
+  private async apply(forceOff = false): Promise<void> {
+    // S6-8(v6): 失敗・タイムアウト後はキャッシュで合流せず、CoreAudioの観測へ再同期する。
+    // 観測自体が失敗した場合はunknownを保ち、希望操作を実行する(fail-safe)。
+    const resynced = this.current === 'unknown' ? await this.resyncCurrent() : false
+
+    const target: RouteTarget = forceOff ? 'real' : this.desired
     // 合流: キュー待ちの間にdesiredが元へ戻っていれば何もしない(デバイス操作0回)
-    if (this.desired === this.current) return
-    if (this.desired === 'vmic') {
+    // releaseAllはアプリ終了時の安全網なので、観測状態にかかわらずoffを必ず発行する。
+    if (!forceOff && target === this.current) {
+      if (resynced && this.current === 'vmic') this.startDriftWatch()
+      return
+    }
+    if (target === 'vmic') {
       this.deviceOps++
+      let operationCompleted = false
       try {
         this.lastOn = await withTimeout(this.ops.on(), this.opTimeoutMs)
         // S6-8(v5): 切替の成否はキャッシュでなく実デバイスで照合する。
@@ -97,11 +110,13 @@ export class AudioRouteManager {
             }
           }
         }
+        operationCompleted = true
       } catch (err) {
-        // タイムアウト後に実オペが完了しデバイス状態が乖離しても、次のdesired適用が是正する
+        // タイムアウト後も下層オペは遅延完了し得るため、キャッシュでは状態を確定しない。
         this.lastOn = { ok: false, realMicName: null, reason: (err as Error).message }
+        this.current = 'unknown'
       }
-      this.current = this.lastOn.ok ? 'vmic' : 'real'
+      if (operationCompleted) this.current = this.lastOn.ok ? 'vmic' : 'real'
       if (this.current === 'vmic') this.startDriftWatch()
       else this.stopDriftWatch()
     } else {
@@ -110,9 +125,21 @@ export class AudioRouteManager {
       try {
         await withTimeout(this.ops.off(), this.opTimeoutMs)
       } catch {
-        // 復元失敗でもチェーンを止めない(次のexitで再試行される)
+        // 復元失敗後の実状態は断定せず、次の適用で観測してから再試行を判断する。
+        this.current = 'unknown'
+        return
       }
       this.current = 'real'
+    }
+  }
+
+  private async resyncCurrent(): Promise<boolean> {
+    try {
+      this.current = (await withTimeout(this.ops.isVmicNow(), this.opTimeoutMs)) ? 'vmic' : 'real'
+      return true
+    } catch {
+      // 観測失敗時はunknownのまま。apply側が合流せず希望操作を実行する。
+      return false
     }
   }
 

@@ -176,3 +176,105 @@ describe('S6-8(v4)/S6-11: AudioRouteManager(トランザクション+合流)', (
     expect(r.reason).toContain('取り消され')
   })
 })
+
+describe('S6-8(v6): AudioRouteManager(観測ベース再同期)', () => {
+  it('offが失敗したらunknownとなり、次のexitで実状態を観測してoffを再実行する', async () => {
+    let vmicNow = false
+    let offCalls = 0
+    const m = new AudioRouteManager({
+      on: async () => {
+        vmicNow = true
+        return { ok: true, realMicName: 'Built-in Mic' }
+      },
+      off: async () => {
+        offCalls++
+        if (offCalls === 1) throw new Error('復元失敗')
+        vmicNow = false
+      },
+      isVmicNow: async () => vmicNow
+    })
+
+    await m.enter()
+    await m.exit()
+    expect(offCalls).toBe(1)
+    expect(vmicNow).toBe(true)
+
+    await m.exit()
+    expect(offCalls).toBe(2)
+    expect(vmicNow).toBe(false)
+  })
+
+  it('onタイムアウト後の遅延完了でvmicになっても、次のexitが観測して復元する', async () => {
+    let vmicNow = false
+    let completeOn: (() => void) | undefined
+    let offCalls = 0
+    const m = new AudioRouteManager(
+      {
+        on: () =>
+          new Promise<InterpreterOnResult>((resolve) => {
+            completeOn = () => {
+              vmicNow = true
+              resolve({ ok: true, realMicName: 'Built-in Mic' })
+            }
+          }),
+        off: async () => {
+          offCalls++
+          vmicNow = false
+        },
+        isVmicNow: async () => vmicNow
+      },
+      10
+    )
+
+    const result = await m.enter()
+    expect(result.ok).toBe(false)
+    expect(result.reason).toContain('タイムアウト')
+
+    completeOn?.()
+    await Promise.resolve()
+    expect(vmicNow).toBe(true)
+
+    await m.exit()
+    expect(offCalls).toBe(1)
+    expect(vmicNow).toBe(false)
+  })
+
+  it("releaseAllはcurrent==='real'でもoffを発行する", async () => {
+    let offCalls = 0
+    const m = new AudioRouteManager({
+      on: async () => ({ ok: true, realMicName: 'Built-in Mic' }),
+      off: async () => {
+        offCalls++
+      },
+      isVmicNow: async () => false
+    })
+
+    await m.releaseAll()
+    expect(offCalls).toBe(1)
+  })
+
+  it('正常系enter→exit→enterはdeviceOps 3回の合流最適化を維持する', async () => {
+    let vmicNow = false
+    const log: string[] = []
+    const m = new AudioRouteManager({
+      on: async () => {
+        log.push('on')
+        vmicNow = true
+        return { ok: true, realMicName: 'Built-in Mic' }
+      },
+      off: async () => {
+        log.push('off')
+        vmicNow = false
+      },
+      isVmicNow: async () => vmicNow
+    })
+
+    await m.enter()
+    await m.exit()
+    await m.enter()
+
+    expect(log).toEqual(['on', 'off', 'on'])
+    expect(m.deviceOps).toBe(3)
+    await m.releaseAll()
+  })
+})
