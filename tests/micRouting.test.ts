@@ -77,6 +77,12 @@ describe('myMicCaptureActive (S7-4改4)', () => {
 
 // S4-5: 通訳モードの言語ゲート(相手の声の混入対策)
 describe('acceptInterpreterUtterance (S4-5)', () => {
+  it('S1-4/S1-8: STTの英語名・地域付きコードを正規化してから比較する(CORE-5: zh)', () => {
+    expect(acceptInterpreterUtterance('japanese', 'ja')).toBe(true)
+    expect(acceptInterpreterUtterance('ja-JP', 'ja')).toBe(true)
+    expect(acceptInterpreterUtterance('zh-CN', 'zh')).toBe(true)
+  })
+
   it('自分の言語と判定された発話は受理', () => {
     expect(acceptInterpreterUtterance('ja', 'ja')).toBe(true)
   })
