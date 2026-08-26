@@ -4,9 +4,11 @@ import { editionApi } from '@edition/preload'
 import type { CommercialPreloadApi, PersonalPreloadApi } from './edition/types'
 import type {
   AppStatus,
+  LiveMinutes,
   LoopbackResult,
   SafeSettings,
   SettingsPatch,
+  SpeakState,
   SetupSummary
 } from '@shared/types'
 import type { HistoryListData, HistorySessionData } from '@shared/history'
@@ -118,6 +120,11 @@ const api = {
   runAudioSelfTest: (): Promise<LoopbackResult> => ipcRenderer.invoke(IPC.R2M.SETUP_DIAG),
   /** S7-15: 初期状態のpull同期(push購読前のannounce取り逃がし対策) */
   getStatus: (): Promise<AppStatus> => ipcRenderer.invoke(IPC.R2M.STATUS_GET),
+  /** T124/R19: 再読込後の通訳送出状態をpull同期する */
+  getSpeakState: (): Promise<SpeakState> => ipcRenderer.invoke(IPC.R2M.SPEAK_STATE_GET),
+  /** T124: 再読込後のリアルタイム議事録をpull同期する */
+  getLiveMinutes: (): Promise<LiveMinutes | null> =>
+    ipcRenderer.invoke(IPC.R2M.LIVE_MINUTES_GET),
   retryWhisperModel: (): Promise<void> => ipcRenderer.invoke(IPC.R2M.STT_MODEL_RETRY),
   billingParityFixture: (command?: unknown): Promise<unknown> =>
     ipcRenderer.invoke(IPC.R2M.BILLING_PARITY_FIXTURE, command),

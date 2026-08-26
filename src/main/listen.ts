@@ -141,6 +141,8 @@ export class ListenPipeline {
     () => config.listen.provisional
   )
   private liveMinutes: LiveMinutesGenerator | null = null
+  /** T124: push済みLiveMinutesの現在値。renderer再読込時のpull同期に使う。 */
+  private liveMinutesSnapshot: LiveMinutes | null = null
   private meetingStateExtractor: MeetingStateExtractor | null = null
   private liveTimer: ReturnType<typeof setTimeout> | null = null
   private liveBusy = false
@@ -349,6 +351,19 @@ export class ListenPipeline {
     return { ...this.status }
   }
 
+  /** T124: rendererへ公開済みのLiveMinutes現在値を防御的コピーで返す。 */
+  getLiveMinutes(): LiveMinutes | null {
+    const current = this.liveMinutesSnapshot
+    if (!current) return null
+    return {
+      ...current,
+      points: current.points.map((point) => ({ ...point })),
+      decisions: [...current.decisions],
+      ...(current.actionItems ? { actionItems: [...current.actionItems] } : {}),
+      openQuestions: [...current.openQuestions]
+    }
+  }
+
   getLangs(): ListenOptions {
     return this.langs
   }
@@ -546,6 +561,7 @@ export class ListenPipeline {
     this.speakSegmentEnds.clear()
     this.acceptedSpeakFinalIds.clear()
     this.store.reset()
+    this.liveMinutesSnapshot = null
 
     // previousを持つ生成器を作り直し、LiveMinutesの内部状態も破棄する。
     this.liveMinutes = this.minutesLlm
@@ -573,6 +589,7 @@ export class ListenPipeline {
       decisions: [],
       openQuestions: []
     }
+    this.liveMinutesSnapshot = emptyLiveMinutes
     sendToWindow(this.win(), IPC.M2R.LIVE_MINUTES, emptyLiveMinutes)
     this.announceMessage('スレッドを初期化しました')
   }
@@ -1553,6 +1570,7 @@ export class ListenPipeline {
         try {
           const live = await generator.update(this.langs.myLang)
           if (threadGeneration !== this.threadGeneration) return
+          this.liveMinutesSnapshot = live
           sendToWindow(this.win(), IPC.M2R.LIVE_MINUTES, live)
           await stateExtractor?.update(this.langs.myLang)
         } catch {
