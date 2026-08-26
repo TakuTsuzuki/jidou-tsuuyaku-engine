@@ -102,3 +102,104 @@ describe('S44-1: 初回partialは即訳(デバウンス待ちなし)', () => {
     expect(emits[0].text).toBe('ja(Immediate first.)')
   })
 })
+
+describe('S44-1: 速報訳の複数ターゲット', () => {
+  it('同一セグメントのja/enが独立して速報訳をemitし、同時実行数は従来どおり1', async () => {
+    const calls: ProvisionalRequest[] = []
+    const emits: Array<{ id: string; target: string; text: string }> = []
+    let active = 0
+    let maxActive = 0
+    const tr = new ProvisionalTranslator(
+      async (req) => {
+        calls.push(req)
+        active++
+        maxActive = Math.max(maxActive, active)
+        await delay(15)
+        active--
+        return `${req.targetLang}(${req.text})`
+      },
+      (id, target, text) => emits.push({ id, target, text }),
+      cfg
+    )
+
+    tr.offer('seg-multi', 'ja', 'Shared partial', 'zh', 'remote')
+    tr.offer('seg-multi', 'en', 'Shared partial', 'zh', 'remote')
+    await delay(80)
+
+    expect(calls.map((req) => req.targetLang)).toEqual(['ja', 'en'])
+    expect(emits).toEqual([
+      { id: 'seg-multi', target: 'ja', text: 'ja(Shared partial)' },
+      { id: 'seg-multi', target: 'en', text: 'en(Shared partial)' }
+    ])
+    expect(maxActive).toBe(1)
+  })
+
+  it('zh原文からja/en併記の両ターゲットへsourceLangを保って速報訳する(CORE-5)', async () => {
+    const calls: ProvisionalRequest[] = []
+    const emits: Array<{ target: string; text: string }> = []
+    const tr = new ProvisionalTranslator(
+      async (req) => {
+        calls.push(req)
+        return `${req.targetLang}:${req.text}`
+      },
+      (_id, target, text) => emits.push({ target, text }),
+      cfg
+    )
+
+    tr.offer('seg-zh', 'ja', '今天会下雨。', 'zh', 'remote')
+    tr.offer('seg-zh', 'en', '今天会下雨。', 'zh', 'remote')
+    await delay(30)
+
+    expect(calls.map(({ sourceLang, targetLang }) => ({ sourceLang, targetLang }))).toEqual([
+      { sourceLang: 'zh', targetLang: 'ja' },
+      { sourceLang: 'zh', targetLang: 'en' }
+    ])
+    expect(emits).toEqual([
+      { target: 'ja', text: 'ja:今天会下雨。' },
+      { target: 'en', text: 'en:今天会下雨。' }
+    ])
+  })
+
+  it('同一segmentIdへの言語変更後offerは新targetで速報訳を開始する', async () => {
+    const emits: Array<{ target: string; text: string }> = []
+    const tr = new ProvisionalTranslator(
+      async (req) => `${req.targetLang}(${req.text})`,
+      (_id, target, text) => emits.push({ target, text }),
+      cfg
+    )
+
+    tr.offer('seg-change', 'ja', 'before change', 'en', 'remote')
+    await delay(20)
+    tr.offer('seg-change', 'en', 'after change', 'ja', 'remote')
+    await delay(30)
+
+    expect(emits).toEqual([
+      { target: 'ja', text: 'ja(before change)' },
+      { target: 'en', text: 'en(after change)' }
+    ])
+  })
+
+  it('単一ターゲットは初回を即時実行し、settle後に飛行中の結果を破棄する', async () => {
+    let finish!: (text: string) => void
+    const calls: ProvisionalRequest[] = []
+    const emits: string[] = []
+    const tr = new ProvisionalTranslator(
+      (req) => {
+        calls.push(req)
+        return new Promise<string>((resolve) => {
+          finish = resolve
+        })
+      },
+      (_id, _target, text) => emits.push(text),
+      cfg
+    )
+
+    tr.offer('seg-single', 'ja', 'immediate then settle', 'en', 'remote')
+    expect(calls).toHaveLength(1)
+    tr.settle('seg-single')
+    finish('discarded')
+    await delay(0)
+
+    expect(emits).toEqual([])
+  })
+})
