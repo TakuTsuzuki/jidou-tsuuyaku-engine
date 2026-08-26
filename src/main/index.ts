@@ -414,6 +414,8 @@ app.whenReady().then(() => {
     store: new LanguagePreferencesStore(app.getPath('userData')),
     preferredSystemLanguages: app.getPreferredSystemLanguages(),
     requestRuntimePairTransition: (pair, preferencesRevision) => {
+      // start()はpreferences snapshot読取からlistening=trueまで同期的に進む。ここで停止中なら
+      // 次回startが保存済みpairを読み、稼働中ならcoordinatorのLWW反映が最後の保存を勝たせる。
       if (!listen?.getStatus().listening || !languageRuntime) return
       void languageRuntime.changeSavedPair(pair, preferencesRevision).catch(() => undefined)
     }
@@ -647,7 +649,17 @@ app.whenReady().then(() => {
       return true
     },
     log: (change) => listen.logLanguageChange(change),
-    publish: () => undefined
+    publish: () => undefined,
+    listen: {
+      isRunning: () => listen.getStatus().listening,
+      applyPair: async (pair) => {
+        if (!isSelectableLanguageId(pair.myLanguage) || !isSelectableLanguageId(pair.meetingLanguage)) return
+        await listen.setLangsLive({
+          myLang: toWireV1(pair.myLanguage),
+          meetingLang: toWireV1(pair.meetingLanguage)
+        })
+      }
+    }
   })
   const featureLanguageBootstrap = languageBootstrap
   const featureLanguageRuntime = languageRuntime
