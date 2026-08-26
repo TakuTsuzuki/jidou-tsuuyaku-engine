@@ -26,6 +26,23 @@ const ENV_MAP: Array<[keyof UserSettings, string]> = [
   ['openaiApiKey', 'OPENAI_API_KEY'],
 ]
 
+type LegacyLanguageFields = {
+  readonly myLang?: unknown
+  readonly meetingLang?: unknown
+}
+
+/**
+ * Language Settings V2 migration boundary. Legacy keys are accepted only as
+ * raw migration input; current settings persistence and renderer views must
+ * never carry them forward.
+ */
+function withoutLegacyLanguageFields<T extends object>(value: T): Omit<T, keyof LegacyLanguageFields> {
+  const current = { ...value } as Record<string, unknown>
+  delete current.myLang
+  delete current.meetingLang
+  return current as Omit<T, keyof LegacyLanguageFields>
+}
+
 function settingsPath(): string {
   return join(app.getPath('userData'), 'settings.json')
 }
@@ -40,10 +57,10 @@ export function loadSettings(): UserSettings {
     return { ...DEFAULT_SETTINGS }
   }
   try {
-    const raw = JSON.parse(text) as Partial<UserSettings> & {
+    const raw = JSON.parse(text) as Partial<UserSettings> & LegacyLanguageFields & {
       fnHotkey?: boolean // 旧形式(booleanのFnトグル)からの移行
     }
-    const migrated: Partial<UserSettings> = { ...raw }
+    const migrated: Partial<UserSettings> = withoutLegacyLanguageFields(raw)
     if (raw.pttKey === undefined && raw.fnHotkey !== undefined) {
       migrated.pttKey = raw.fnHotkey ? 'fn' : 'none'
     }
@@ -85,7 +102,7 @@ export function saveSettings(s: UserSettings): void {
   const tmp = `${path}.tmp-${process.pid}`
   const fd = openSync(tmp, 'w', 0o600)
   try {
-    writeSync(fd, JSON.stringify(s, null, 2))
+    writeSync(fd, JSON.stringify(withoutLegacyLanguageFields(s), null, 2))
     fsyncSync(fd)
   } finally {
     closeSync(fd)
@@ -101,9 +118,7 @@ export function saveSettings(s: UserSettings): void {
  * 残ったため、見た目と実providerが食い違い、次の開始操作が成立しなかった。
  */
 export function mergeSettingsPatch(previous: UserSettings, patch: SettingsPatch): UserSettings {
-  const nonLanguagePatch = { ...patch }
-  delete nonLanguagePatch.myLang
-  delete nonLanguagePatch.meetingLang
+  const nonLanguagePatch = withoutLegacyLanguageFields(patch)
   const next = { ...previous, ...nonLanguagePatch }
   if (
     patch.openaiApiKey !== undefined &&
@@ -128,7 +143,7 @@ export function applyToEnv(s: UserSettings): void {
  * キーの実値は落とし、設定済みかどうかのフラグだけを渡す
  */
 export function toSafeSettings(s: UserSettings): SafeSettings {
-  const { openaiApiKey, ...rest } = s
+  const { openaiApiKey, ...rest } = withoutLegacyLanguageFields(s)
   return {
     ...rest,
     hasOpenaiKey: openaiApiKey.trim().length > 0
