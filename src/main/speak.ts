@@ -671,6 +671,11 @@ export class SpeakController {
     return this.state.phase
   }
 
+  /** T124/R19: renderer再読込時のpull同期へ現在の完全な表示状態を返す。 */
+  getState(): SpeakState {
+    return { ...this.state }
+  }
+
   /** S11-7: 進行中の逐次発話は旧selectionのままidleまで完走させる。 */
   waitUntilIdle(): Promise<void> {
     if (this.state.phase === 'idle') return Promise.resolve()

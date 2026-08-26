@@ -162,6 +162,40 @@ export function App(): React.JSX.Element {
   }, [compactPanel, compactViewport])
 
   useEffect(() => {
+    const receiveLiveMinutes = (value: unknown): void => {
+      setLiveMinutes(value as LiveMinutes | null)
+    }
+    const receiveStatus = (value: unknown): void => {
+      const st = value as AppStatus
+      const wasListening = prevListening.current
+      const nextListening = !!st.listening
+      // S43-5: updater実行時にはrefが次状態へ進んでいるため、遷移前値を先に固定する。
+      prevListening.current = nextListening
+      setSegments((prev) =>
+        transcriptAfterListeningChange(prev, wasListening, nextListening)
+      )
+      setStatus(st)
+    }
+    const receiveSpeakState = (value: unknown): void => {
+      const st = value as SpeakState
+      setSpeakState(st)
+      // §2.3: 通訳キー操作・同時通訳の開始(=会議が動き出した)で閲覧モードから自動復帰
+      if (st.phase !== 'idle') setViewing(null)
+      // 新しい発話サイクルへの遷移で前回のマーカーと再生位置を破棄する。
+      // liveは同時通訳セッションごとにマーカー連番・音声バイト位置が0へ戻る。
+      if (
+        st.phase !== prevSpeakPhase.current &&
+        (st.phase === 'idle' || st.phase === 'recording' || st.phase === 'live')
+      ) {
+        setSpeakMarkers([])
+        setPlayingMarkerIndex(-1)
+        setPlayedBytes(0)
+      }
+      prevSpeakPhase.current = st.phase
+    }
+    let statusPushSeen = false
+    let speakStatePushSeen = false
+    let liveMinutesPushSeen = false
     const offs = [
       window.cockpit?.on(IPC.M2R.TRANSCRIPT, (seg) => {
         const s = seg as TranscriptSegment
@@ -182,32 +216,17 @@ export function App(): React.JSX.Element {
         const t = u as TranslationUpdate
         setSegments((prev) => applyTranslationUpdate(prev, t))
       }),
-      window.cockpit?.on(IPC.M2R.LIVE_MINUTES, (l) => setLiveMinutes(l as LiveMinutes)),
+      window.cockpit?.on(IPC.M2R.LIVE_MINUTES, (value) => {
+        liveMinutesPushSeen = true
+        receiveLiveMinutes(value)
+      }),
       window.cockpit?.on(IPC.M2R.STATUS, (s) => {
-        const st = s as AppStatus
-        // S43-5: 録音の開始遷移=新しい会議。前セッションのログを持ち越さない
-        setSegments((prev) =>
-          transcriptAfterListeningChange(prev, prevListening.current, !!st.listening)
-        )
-        prevListening.current = !!st.listening
-        setStatus(st)
+        statusPushSeen = true
+        receiveStatus(s)
       }),
       window.cockpit?.on(IPC.M2R.SPEAK_STATE, (s) => {
-        const st = s as SpeakState
-        setSpeakState(st)
-        // §2.3: 通訳キー操作・同時通訳の開始(=会議が動き出した)で閲覧モードから自動復帰
-        if (st.phase !== 'idle') setViewing(null)
-        // 新しい発話サイクルへの遷移で前回のマーカーと再生位置を破棄する。
-        // liveは同時通訳セッションごとにマーカー連番・音声バイト位置が0へ戻る。
-        if (
-          st.phase !== prevSpeakPhase.current &&
-          (st.phase === 'idle' || st.phase === 'recording' || st.phase === 'live')
-        ) {
-          setSpeakMarkers([])
-          setPlayingMarkerIndex(-1)
-          setPlayedBytes(0)
-        }
-        prevSpeakPhase.current = st.phase
+        speakStatePushSeen = true
+        receiveSpeakState(s)
       }),
       window.cockpit?.on(IPC.M2R.SPEAK_AUDIO_MARKER, (m) => {
         const marker = m as SpeakMarker
@@ -287,7 +306,15 @@ export function App(): React.JSX.Element {
     ]
     // S7-15: 購読確立「後」に現在状態をpullで同期する。pushだけだと、購読前に
     // mainがannounceした状態(例: E2Eの先行listen-start)を永久に取り逃がす
-    void window.cockpit?.getStatus?.().then((s) => setStatus(s))
+    void window.cockpit?.getStatus?.().then((s) => {
+      if (!statusPushSeen) receiveStatus(s)
+    })
+    void window.cockpit?.getSpeakState?.().then((s) => {
+      if (!speakStatePushSeen) receiveSpeakState(s)
+    })
+    void window.cockpit?.getLiveMinutes?.().then((live) => {
+      if (!liveMinutesPushSeen) receiveLiveMinutes(live)
+    })
     return () => offs.forEach((off) => off?.())
   }, [])
 

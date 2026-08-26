@@ -1074,6 +1074,9 @@ app.whenReady().then(() => {
   // speaking→idleはmainがネイティブ再生の排水完了を直接検知して駆動する(R10)
   // S7-15: renderer初期化時の状態pull(push購読確立前のannounce取り逃がし対策)
   ipcMain.handle(IPC.R2M.STATUS_GET, () => listen.getStatus())
+  // T124/R19: STATUSと同じpull不変条件を、再読込で失われる表示状態全体へ適用する。
+  ipcMain.handle(IPC.R2M.SPEAK_STATE_GET, () => speak.getState())
+  ipcMain.handle(IPC.R2M.LIVE_MINUTES_GET, () => listen.getLiveMinutes())
   ipcMain.handle(IPC.R2M.STT_MODEL_RETRY, () => {
     whisperModelManager?.retryInBackground()
   })
