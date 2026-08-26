@@ -1,9 +1,14 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { join } from 'node:path'
+import { REALTIME_CHUNK_FRAMES, REALTIME_SAMPLE_RATE } from '@shared/pcm'
+import {
+  withAudioDeviceUidArgument,
+  type DeviceUidResolver
+} from '@shared/virtualMic'
 import { appRoot } from '../paths'
 
 /** 480 samples * 2 bytes/sample (24 kHz PCM16 mono, 20 ms). */
-export const VOICE_AGENT_FRAME_BYTES = 960
+export const VOICE_AGENT_FRAME_BYTES = REALTIME_CHUNK_FRAMES * 2
 
 const RESTART_DELAY_MS = 1_000
 const MAX_RESTARTS_PER_MINUTE = 6
@@ -20,6 +25,8 @@ export interface VoiceAgentOptions {
   inputGate?: number
   /** S28-1: Apple VoiceProcessingIOで音響AEC(既定false=従来raw)。初期化失敗はrawへ自動縮退 */
   voiceProcessing?: boolean
+  /** T116: 直前のCoreAudio statusで選択済み具体名をUIDへ厳密解決する。 */
+  deviceUidForName?: DeviceUidResolver
   onError?(message: string): void
   onChunkSent?(): void
 }
@@ -39,6 +46,7 @@ export class VoiceAgent {
   private voiceProcessing: boolean
   private readonly onError?: (message: string) => void
   private readonly onChunkSent?: () => void
+  private readonly deviceUidForName?: DeviceUidResolver
 
   private child: ChildProcessWithoutNullStreams | null = null
   private session: VoiceAgentSession | null = null
@@ -53,6 +61,7 @@ export class VoiceAgent {
     this.inputGain = options.inputGain ?? 1
     this.inputGate = options.inputGate ?? 0
     this.voiceProcessing = options.voiceProcessing ?? false
+    this.deviceUidForName = options.deviceUidForName
     this.onError = options.onError
     this.onChunkSent = options.onChunkSent
   }
@@ -88,9 +97,21 @@ export class VoiceAgent {
   private launch(): void {
     if (this.stopping || !this.session) return
     const spawnedAt = Date.now()
+    const args = withAudioDeviceUidArgument(
+      [
+        this.deviceName,
+        String(this.inputGain),
+        String(this.inputGate),
+        this.voiceProcessing ? '1' : '0',
+        String(REALTIME_SAMPLE_RATE),
+        String(REALTIME_CHUNK_FRAMES)
+      ],
+      this.deviceName,
+      this.deviceUidForName
+    )
     const proc = spawn(
       this.helperPath,
-      [this.deviceName, String(this.inputGain), String(this.inputGate), this.voiceProcessing ? '1' : '0'],
+      args,
       { stdio: ['pipe', 'pipe', 'pipe'] }
     )
     this.child = proc

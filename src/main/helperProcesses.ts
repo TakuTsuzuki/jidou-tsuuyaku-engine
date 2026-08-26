@@ -21,6 +21,7 @@ import type { LlmLane } from './pipeline/llm'
 import { findVirtualMic, type AudioStatus } from './audioPlan'
 import type { InterpreterOnResult } from './audioSetup'
 import type { SetupSummary } from '@shared/types'
+import { resolveAudioDeviceUid } from '@shared/virtualMic'
 import type { BrowserWindow } from 'electron'
 
 /**
@@ -233,6 +234,14 @@ export function ensureWhisperServer(
 /** 追跡キー: `<ヘルパー>:<区間>`。同種セッションは同時に1つ(冒頭の前提を参照) */
 const trackedSessions = new Map<string, () => void>()
 
+/**
+ * T116: audioDeviceStatusで選択に使った同じスナップショットだけをUID解決の正にする。
+ * 各クラスはstart時にこのclosureを呼ぶため、生成後に観測された最新statusにも追従する。
+ */
+let latestAudioDevices: AudioStatus['devices'] = []
+const cachedDeviceUidForName = (deviceName: string): string | null =>
+  resolveAudioDeviceUid(latestAudioDevices, deviceName)
+
 /** 診断・テスト用: 追跡中のセッションキー */
 export function trackedSessionKeys(): string[] {
   return [...trackedSessions.keys()]
@@ -257,7 +266,7 @@ export function startSystemTapSession(
 
 /** live区間のマイク取込ヘルパー。start/stopの区間制御は呼び出し元(LiveInterpreter)が所有 */
 export function createVoiceAgent(session: 'live', options: VoiceAgentOptions): VoiceAgent {
-  const agent = new VoiceAgent(options)
+  const agent = new VoiceAgent({ deviceUidForName: cachedDeviceUidForName, ...options })
   trackedSessions.set(`voiceAgent:${session}`, () => agent.stop())
   return agent
 }
@@ -271,7 +280,7 @@ export function createVoiceAgent(session: 'live', options: VoiceAgentOptions): V
 export type MicFeedSession = 'mic' | 'debug-vmic' | 'self-test'
 
 export function createMicFeed(session: MicFeedSession, options: MicFeedOptions): MicFeed {
-  const feed = new MicFeed(options)
+  const feed = new MicFeed({ deviceUidForName: cachedDeviceUidForName, ...options })
   trackedSessions.set(`micFeed:${session}`, () => feed.stop())
   return feed
 }
@@ -285,7 +294,7 @@ export function createMicFeed(session: MicFeedSession, options: MicFeedOptions):
 export type PcmPlayerSession = 'speak-tts' | 'speak-stream' | 'self-test'
 
 export function createPcmPlayer(session: PcmPlayerSession, options: PcmPlayerOptions): PcmPlayer {
-  const player = new PcmPlayer(options)
+  const player = new PcmPlayer({ deviceUidForName: cachedDeviceUidForName, ...options })
   trackedSessions.set(`pcmPlayer:${session}`, () => player.abort())
   return player
 }
@@ -407,7 +416,11 @@ export function restoreDefaultInput(
 
 /** 読み取り(非排他): デバイス一覧と既定入出力。CoreAudioの状態を変更しない */
 export function audioDeviceStatus(): Promise<AudioStatus> {
-  return loadAudioSetup().then((mod) => mod.audioStatus())
+  return loadAudioSetup().then(async (mod) => {
+    const status = await mod.audioStatus()
+    latestAudioDevices = status.devices
+    return status
+  })
 }
 
 /** 読み取り(非排他): 仮想マイクを誰かが読んでいるか(R11-2。通訳区間の経路ヘルス) */

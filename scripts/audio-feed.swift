@@ -1,5 +1,5 @@
 // 指定したCoreAudio入力デバイスを直接取り込み、mono PCM16でstdoutへ流す。
-// usage: audio-feed "<device name substring>" [inputGain] [inputGate] [voiceProcessing] [outputRate] [chunkFrames]
+// usage: audio-feed "<device name substring>" [inputGain] [inputGate] [voiceProcessing] [outputRate] [chunkFrames] [--device-uid <uid>]
 //   outputRate/chunkFramesの既定は 24000 / 480(=20ms。S17 live用の従来値と互換)。
 //   S33-4a: mainのマイク取込セッションは 48000 / 2400(=50ms。rendererの旧48k取込と同形式)で使う。
 // build: swiftc -O scripts/audio-feed.swift -o vendor/bin/audio-feed
@@ -36,53 +36,95 @@ private func check(_ status: OSStatus, _ operation: String) throws {
     }
 }
 
-private func deviceName(_ device: AudioDeviceID) -> String? {
-    var property = address(kAudioObjectPropertyName)
+private struct DeviceResolutionError: Error, CustomStringConvertible {
+    let description: String
+    init(_ description: String) { self.description = description }
+}
+
+private struct ResolvedAudioDevice {
+    let id: AudioDeviceID
+    let name: String
+    let uid: String
+}
+
+private func devicePropertyAddress(_ selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
+    AudioObjectPropertyAddress(
+        mSelector: selector,
+        mScope: kAudioObjectPropertyScopeGlobal,
+        mElement: kAudioObjectPropertyElementMain
+    )
+}
+
+private func deviceStringProperty(
+    _ device: AudioDeviceID,
+    _ selector: AudioObjectPropertySelector
+) -> String? {
+    var property = devicePropertyAddress(selector)
     var value: CFString?
     var size = UInt32(MemoryLayout<CFString?>.size)
     let status = withUnsafeMutablePointer(to: &value) {
         AudioObjectGetPropertyData(device, &property, 0, nil, &size, $0)
     }
-    guard status == noErr else { return nil }
-    return value as String?
+    return status == noErr ? value as String? : nil
 }
 
-private func deviceByName(_ substring: String) throws -> (id: AudioDeviceID, name: String) {
-    var property = address(kAudioHardwarePropertyDevices)
+private func audioDeviceIDs() throws -> [AudioDeviceID] {
+    var property = devicePropertyAddress(kAudioHardwarePropertyDevices)
     var size: UInt32 = 0
-    try check(
-        AudioObjectGetPropertyDataSize(
-            AudioObjectID(kAudioObjectSystemObject),
-            &property,
-            0,
-            nil,
-            &size
-        ),
-        "AudioObjectGetPropertyDataSize(devices)"
-    )
-
+    let system = AudioObjectID(kAudioObjectSystemObject)
+    guard AudioObjectGetPropertyDataSize(system, &property, 0, nil, &size) == noErr else {
+        throw DeviceResolutionError("could not list audio devices")
+    }
     var devices = [AudioDeviceID](
         repeating: 0,
         count: Int(size) / MemoryLayout<AudioDeviceID>.size
     )
-    try check(
-        AudioObjectGetPropertyData(
-            AudioObjectID(kAudioObjectSystemObject),
-            &property,
-            0,
-            nil,
-            &size,
-            &devices
-        ),
-        "AudioObjectGetPropertyData(devices)"
-    )
-
-    for device in devices {
-        if let name = deviceName(device), name.localizedCaseInsensitiveContains(substring) {
-            return (device, name)
-        }
+    guard AudioObjectGetPropertyData(system, &property, 0, nil, &size, &devices) == noErr else {
+        throw DeviceResolutionError("could not read audio devices")
     }
-    throw FeedError("device not found: \(substring)")
+    return devices
+}
+
+private func deviceByUID(_ requestedUID: String) throws -> ResolvedAudioDevice {
+    for device in try audioDeviceIDs() {
+        guard deviceStringProperty(device, kAudioDevicePropertyDeviceUID) == requestedUID else { continue }
+        return ResolvedAudioDevice(
+            id: device,
+            name: deviceStringProperty(device, kAudioObjectPropertyName) ?? requestedUID,
+            uid: requestedUID
+        )
+    }
+    throw DeviceResolutionError("device UID not found: \(requestedUID)")
+}
+
+private func deviceByName(_ requestedName: String) throws -> ResolvedAudioDevice {
+    let devices = try audioDeviceIDs().compactMap { device -> ResolvedAudioDevice? in
+        guard let name = deviceStringProperty(device, kAudioObjectPropertyName),
+              let uid = deviceStringProperty(device, kAudioDevicePropertyDeviceUID) else { return nil }
+        return ResolvedAudioDevice(id: device, name: name, uid: uid)
+    }
+    if let exact = devices.first(where: {
+        $0.name.caseInsensitiveCompare(requestedName) == .orderedSame
+    }) {
+        return exact
+    }
+    if let partial = devices.first(where: {
+        $0.name.localizedCaseInsensitiveContains(requestedName)
+    }) {
+        return partial
+    }
+    throw DeviceResolutionError("device not found: \(requestedName)")
+}
+
+private func resolveDevice(name: String, uid: String?) throws -> ResolvedAudioDevice {
+    // UID指定時は名前へフォールバックしない。stale/missing UIDを別デバイスへ誤配線しないため。
+    if let uid { return try deviceByUID(uid) }
+    return try deviceByName(name)
+}
+
+private func optionValue(_ flag: String, in args: [String]) -> String? {
+    guard let index = args.firstIndex(of: flag), index + 1 < args.count else { return nil }
+    return args[index + 1]
 }
 
 private func outputStreamCount(_ device: AudioDeviceID) -> Int {
@@ -208,42 +250,44 @@ private func pcm16Bytes(_ samples: ArraySlice<Float>) -> Data {
 }
 
 private func run() throws {
-    guard CommandLine.arguments.count >= 2 else {
+    let arguments = Array(CommandLine.arguments.dropFirst())
+    guard !arguments.isEmpty else {
         throw FeedError(
-            "usage: audio-feed \"<device name substring>\" [inputGain] [inputGate] [voiceProcessing] [outputRate] [chunkFrames]"
+            "usage: audio-feed \"<device name substring>\" [inputGain] [inputGate] [voiceProcessing] [outputRate] [chunkFrames] [--device-uid <uid>]"
         )
     }
 
-    let requestedName = CommandLine.arguments[1]
-    guard let inputGain = Float(CommandLine.arguments.count > 2 ? CommandLine.arguments[2] : "1.0") else {
+    let requestedName = arguments[0]
+    let requestedUID = optionValue("--device-uid", in: arguments)
+    guard let inputGain = Float(arguments.count > 1 ? arguments[1] : "1.0") else {
         throw FeedError("invalid inputGain")
     }
-    guard let inputGate = Float(CommandLine.arguments.count > 3 ? CommandLine.arguments[3] : "0") else {
+    guard let inputGate = Float(arguments.count > 2 ? arguments[2] : "0") else {
         throw FeedError("invalid inputGate")
     }
     // S28-1: 音響AEC(Apple VoiceProcessingIO)。1でVPIO、省略/0で従来のraw HAL入力。
     // VPIOはmacOSでは同一出力デバイスに鳴っている他アプリ音声(会議アプリの相手音声・
     // AI音声のスピーカー漏れ)をマイク信号から打ち消す(Kanary/FaceTimeと同方式)
-    let voiceProcessing = (CommandLine.arguments.count > 4 ? CommandLine.arguments[4] : "0") == "1"
+    let voiceProcessing = (arguments.count > 3 ? arguments[3] : "0") == "1"
     // S33-4a: 出力レート/チャンク長は引数で指定可能(省略時は従来の24kHz/480=live互換)。
     // gain/gate/VPIOの意味論は出力レートに依存しない(取込・ゲート処理はネイティブレートで行う)
     guard
         let outputRate = UInt32(
-            CommandLine.arguments.count > 5 ? CommandLine.arguments[5] : String(defaultOutputRate)
+            arguments.count > 4 ? arguments[4] : String(defaultOutputRate)
         ), outputRate > 0
     else {
         throw FeedError("invalid outputRate")
     }
     guard
         let outputChunkFrames = Int(
-            CommandLine.arguments.count > 6
-                ? CommandLine.arguments[6] : String(defaultOutputChunkFrames)
+            arguments.count > 5
+                ? arguments[5] : String(defaultOutputChunkFrames)
         ), outputChunkFrames > 0
     else {
         throw FeedError("invalid chunkFrames")
     }
 
-    let device = try deviceByName(requestedName)
+    let device = try resolveDevice(name: requestedName, uid: requestedUID)
     let nativeRate = try nominalSampleRate(device.id)
     let captureRate = UInt32(nativeRate.rounded())
 
@@ -396,6 +440,7 @@ private func run() throws {
     FileHandle.standardError.write(statusJSON([
         "ok": true,
         "device": device.name,
+        "deviceUID": device.uid,
         "rate": captureRate,
         "outputRate": outputRate,
     ]))

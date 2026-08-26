@@ -19,10 +19,42 @@
  */
 export const VIRTUAL_MIC_CANDIDATES = ['NinjaMic 16ch', 'BlackHole 16ch'] as const
 
+/** Swift音声ヘルパー3種に共通する厳密デバイス指定フラグ(T116)。 */
+export const AUDIO_DEVICE_UID_ARGUMENT = '--device-uid'
+
+export interface NamedAudioDevice {
+  uid: string
+  name: string
+}
+
+export type DeviceUidResolver = (deviceName: string) => string | null
+
 const normalize = (name: string): string => name.toLowerCase().replace(/\s+/g, ' ').trim()
 
 const containsCandidate = (name: string, candidate: string): boolean =>
   normalize(name).includes(normalize(candidate))
+
+/**
+ * CoreAudio statusで選択済みの具体名をUIDへ写像する。
+ * 部分一致や重複名の先勝ちはSwift側の再解決を再発させるため、厳密に一意な名前だけを受理する。
+ */
+export function resolveAudioDeviceUid(
+  devices: readonly NamedAudioDevice[],
+  deviceName: string
+): string | null {
+  const matches = devices.filter((device) => normalize(device.name) === normalize(deviceName))
+  return matches.length === 1 ? matches[0].uid : null
+}
+
+/** UIDが解決済みなら共通フラグを追加する。未解決時だけ旧名前契約を維持する。 */
+export function withAudioDeviceUidArgument(
+  args: string[],
+  deviceName: string,
+  resolveUid?: DeviceUidResolver
+): string[] {
+  const uid = resolveUid?.(deviceName)
+  return uid ? [...args, AUDIO_DEVICE_UID_ARGUMENT, uid] : args
+}
 
 /**
  * 名前が仮想マイク候補系か(大文字小文字無視・部分一致)。

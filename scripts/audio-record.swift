@@ -1,6 +1,6 @@
 // 指定CoreAudioデバイスの入力を、アプリとは完全に別のHALクライアントとしてWAV録音する。
 // build: swiftc -O scripts/audio-record.swift -o vendor/bin/audio-record
-// usage: audio-record "<device>" <outfile.wav> [--seconds N | --until-sigterm] [--channels 2]
+// usage: audio-record "<device>" <outfile.wav> [--device-uid <uid>] [--seconds N | --until-sigterm] [--channels 2]
 import CoreAudio
 import Darwin
 import Foundation
@@ -25,35 +25,95 @@ private func check(_ status: OSStatus, _ operation: String) throws {
     guard status == noErr else { throw RecordError("\(operation) failed (OSStatus \(status))") }
 }
 
-private func deviceName(_ device: AudioDeviceID) -> String? {
-    var address = propertyAddress(kAudioObjectPropertyName)
+private struct DeviceResolutionError: Error, CustomStringConvertible {
+    let description: String
+    init(_ description: String) { self.description = description }
+}
+
+private struct ResolvedAudioDevice {
+    let id: AudioDeviceID
+    let name: String
+    let uid: String
+}
+
+private func devicePropertyAddress(_ selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
+    AudioObjectPropertyAddress(
+        mSelector: selector,
+        mScope: kAudioObjectPropertyScopeGlobal,
+        mElement: kAudioObjectPropertyElementMain
+    )
+}
+
+private func deviceStringProperty(
+    _ device: AudioDeviceID,
+    _ selector: AudioObjectPropertySelector
+) -> String? {
+    var property = devicePropertyAddress(selector)
     var value: CFString?
     var size = UInt32(MemoryLayout<CFString?>.size)
     let status = withUnsafeMutablePointer(to: &value) {
-        AudioObjectGetPropertyData(device, &address, 0, nil, &size, $0)
+        AudioObjectGetPropertyData(device, &property, 0, nil, &size, $0)
     }
     return status == noErr ? value as String? : nil
 }
 
-private func findDevice(_ requested: String) throws -> (id: AudioDeviceID, name: String) {
-    var address = propertyAddress(kAudioHardwarePropertyDevices)
+private func audioDeviceIDs() throws -> [AudioDeviceID] {
+    var property = devicePropertyAddress(kAudioHardwarePropertyDevices)
     var size: UInt32 = 0
     let system = AudioObjectID(kAudioObjectSystemObject)
-    try check(AudioObjectGetPropertyDataSize(system, &address, 0, nil, &size), "list device size")
-    var devices = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
-    try check(AudioObjectGetPropertyData(system, &address, 0, nil, &size, &devices), "list devices")
-
-    let named = devices.compactMap { id -> (AudioDeviceID, String)? in
-        guard let name = deviceName(id) else { return nil }
-        return (id, name)
+    guard AudioObjectGetPropertyDataSize(system, &property, 0, nil, &size) == noErr else {
+        throw DeviceResolutionError("could not list audio devices")
     }
-    if let exact = named.first(where: { $0.1.caseInsensitiveCompare(requested) == .orderedSame }) {
+    var devices = [AudioDeviceID](
+        repeating: 0,
+        count: Int(size) / MemoryLayout<AudioDeviceID>.size
+    )
+    guard AudioObjectGetPropertyData(system, &property, 0, nil, &size, &devices) == noErr else {
+        throw DeviceResolutionError("could not read audio devices")
+    }
+    return devices
+}
+
+private func deviceByUID(_ requestedUID: String) throws -> ResolvedAudioDevice {
+    for device in try audioDeviceIDs() {
+        guard deviceStringProperty(device, kAudioDevicePropertyDeviceUID) == requestedUID else { continue }
+        return ResolvedAudioDevice(
+            id: device,
+            name: deviceStringProperty(device, kAudioObjectPropertyName) ?? requestedUID,
+            uid: requestedUID
+        )
+    }
+    throw DeviceResolutionError("device UID not found: \(requestedUID)")
+}
+
+private func deviceByName(_ requestedName: String) throws -> ResolvedAudioDevice {
+    let devices = try audioDeviceIDs().compactMap { device -> ResolvedAudioDevice? in
+        guard let name = deviceStringProperty(device, kAudioObjectPropertyName),
+              let uid = deviceStringProperty(device, kAudioDevicePropertyDeviceUID) else { return nil }
+        return ResolvedAudioDevice(id: device, name: name, uid: uid)
+    }
+    if let exact = devices.first(where: {
+        $0.name.caseInsensitiveCompare(requestedName) == .orderedSame
+    }) {
         return exact
     }
-    if let partial = named.first(where: { $0.1.localizedCaseInsensitiveContains(requested) }) {
+    if let partial = devices.first(where: {
+        $0.name.localizedCaseInsensitiveContains(requestedName)
+    }) {
         return partial
     }
-    throw RecordError("input device not found: \(requested)")
+    throw DeviceResolutionError("device not found: \(requestedName)")
+}
+
+private func resolveDevice(name: String, uid: String?) throws -> ResolvedAudioDevice {
+    // UID指定時は名前へフォールバックしない。stale/missing UIDを別デバイスへ誤配線しないため。
+    if let uid { return try deviceByUID(uid) }
+    return try deviceByName(name)
+}
+
+private func optionValue(_ flag: String, in args: [String]) -> String? {
+    guard let index = args.firstIndex(of: flag), index + 1 < args.count else { return nil }
+    return args[index + 1]
 }
 
 private func inputFormat(_ device: AudioDeviceID) throws -> AudioStreamBasicDescription {
@@ -209,19 +269,21 @@ private final class FloatWavWriter {
 
 private struct Options {
     let device: String
+    let deviceUID: String?
     let output: String
     let seconds: Double?
     let channels: Int
 }
 
 private let usage = """
-usage: audio-record "<device>" <outfile.wav> [--seconds N | --until-sigterm] [--channels 2]
+usage: audio-record "<device>" <outfile.wav> [--device-uid <uid>] [--seconds N | --until-sigterm] [--channels 2]
 
 Records the named CoreAudio input as IEEE Float32 WAV at the device's current sample rate.
 The default duration is --until-sigterm; SIGTERM finalizes the WAV header before exit.
   --seconds N       stop after N seconds
   --until-sigterm   record until SIGTERM (default)
   --channels N      record the first N input channels (default: 2)
+  --device-uid UID  bind the exact CoreAudio device UID (no name fallback)
   --self-test-wav P write a short device-free WAV for header verification
   -h, --help        show this help
 """
@@ -249,6 +311,7 @@ private func parseOptions() throws -> Options {
     var seconds: Double?
     var untilSignal = false
     var channels = 2
+    let deviceUID = optionValue("--device-uid", in: args)
     var index = 2
     while index < args.count {
         switch args[index] {
@@ -271,11 +334,22 @@ private func parseOptions() throws -> Options {
             }
             channels = value
             index += 2
+        case "--device-uid":
+            guard index + 1 < args.count, !args[index + 1].isEmpty else {
+                throw RecordError("--device-uid requires a UID")
+            }
+            index += 2
         default:
             throw RecordError("unknown option: \(args[index])\n\(usage)")
         }
     }
-    return Options(device: args[0], output: args[1], seconds: seconds, channels: channels)
+    return Options(
+        device: args[0],
+        deviceUID: deviceUID,
+        output: args[1],
+        seconds: seconds,
+        channels: channels
+    )
 }
 
 private func emit(_ object: [String: Any], to handle: FileHandle = .standardError) {
@@ -285,7 +359,7 @@ private func emit(_ object: [String: Any], to handle: FileHandle = .standardErro
 }
 
 private func run(_ options: Options) throws {
-    let device = try findDevice(options.device)
+    let device = try resolveDevice(name: options.device, uid: options.deviceUID)
     let format = try inputFormat(device.id)
     let availableChannels = Int(format.mChannelsPerFrame)
     guard options.channels <= availableChannels else {
@@ -343,6 +417,7 @@ private func run(_ options: Options) throws {
     emit([
         "ok": true,
         "device": device.name,
+        "deviceUID": device.uid,
         "path": options.output,
         "rate": sampleRate,
         "channels": options.channels
