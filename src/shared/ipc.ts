@@ -25,7 +25,7 @@ export const IPC = {
     SPEAK_LIVE: 'speak:live',
     /** 文字起こし全文+議事録mdを生成し登録フォルダへ保存 */
     MINUTES_EXPORT: 'minutes:export',
-    /** S31-3: リアルタイム議事録を即時再生成して右パネルへ反映(ファイルは書かない) */
+    /** S49: payloadの記述粒度で全リアルタイム議事録を即時再生成(ファイルは書かない) */
     MINUTES_REFRESH: 'minutes:refresh',
     /** 議事録保存先フォルダの選択ダイアログ */
     MINUTES_CHOOSE_FOLDER: 'minutes:choose-folder',

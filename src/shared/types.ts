@@ -1,4 +1,5 @@
 import { DEFAULT_UI_LAYOUT, type UiLayout } from './cockpitLayout'
+import type { MinutesDetail } from './minutesDetail'
 
 /** Core 12 wire language codes. Product IDs zh-Hans/pt-BR are mapped at the boundary. */
 export type Lang = 'en' | 'ja' | 'zh' | 'ko' | 'es' | 'fr' | 'de' | 'pt' | 'hi' | 'id' | 'vi' | 'ar'
@@ -128,6 +129,8 @@ export type SafeSettings = Omit<UserSettings, 'openaiApiKey'> & {
 
 /** リアルタイム議事録(右パネルに表示、数秒ごとに更新)。S21: 構造化(§6) */
 export interface LiveMinutes {
+  /** S49-2: このスナップショットを生成した記述粒度。旧データ互換のためoptional */
+  detail?: MinutesDetail
   /** いま議論している論点(1行) */
   currentIssue: string
   /** 会議全体の概要(2行以内)。旧データ互換のためoptional */

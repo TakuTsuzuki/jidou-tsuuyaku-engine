@@ -902,8 +902,10 @@ app.whenReady().then(() => {
     else speak.onPointerHoldEnd()
   })
   ipcMain.handle(IPC.R2M.MINUTES_EXPORT, () => listen.exportMinutes())
-  // S31-3: 議事録パネルの「更新」。生成のみでファイルは書かない
-  ipcMain.handle(IPC.R2M.MINUTES_REFRESH, () => listen.refreshLiveMinutesNow())
+  // S49: 議事録パネルの「全体を更新」/粒度変更。生成のみでファイルは書かない
+  ipcMain.handle(IPC.R2M.MINUTES_REFRESH, (_event, detail: unknown) =>
+    listen.refreshLiveMinutesNow(detail)
+  )
   ipcMain.handle(IPC.R2M.MINUTES_CHOOSE_FOLDER, async () => {
     if (!cockpit) return null
     const res = await dialog.showOpenDialog(cockpit, {

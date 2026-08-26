@@ -63,6 +63,7 @@ import type {
 import { parseMoneySnapshot } from './billing/types'
 import { billingModeForSpeakPhase, quotaBadgePresentation } from './billing/format'
 import { resolveResponsivePanels, type CompactPanel } from './responsiveLayout'
+import { isMinutesDetail, type MinutesDetail } from '@shared/minutesDetail'
 
 function billingParityEvents(name: unknown): readonly BillingEvent[] | null {
   const purchase = (
@@ -107,8 +108,9 @@ export function App(): React.JSX.Element {
   const [speakState, setSpeakState] = useState<SpeakState>({ phase: 'idle' })
   const [draftEn, setDraftEn] = useState('')
   const [exporting, setExporting] = useState(false)
-  // S31-3: 議事録パネルの「更新」(即時再生成。ファイルは書かない)
+  // S49: 議事録パネルの全体更新/粒度変更(即時再生成。ファイルは書かない)
   const [refreshingMinutes, setRefreshingMinutes] = useState(false)
+  const [minutesDetail, setMinutesDetail] = useState<MinutesDetail>('standard')
   const [showSettings, setShowSettings] = useState(false)
   const [settingsSuspended, setSettingsSuspended] = useState(false)
   const [billingState, setBillingState] = useState<BillingState>(initialBillingState)
@@ -143,6 +145,7 @@ export function App(): React.JSX.Element {
   // S18-1: ネイティブ再生のプレイヤー世代(playback-stalled自動復旧で進む)。
   // 世代が変わったら再生位置0リセットなので、live中は旧基準のマーカーを破棄する
   const playbackGeneration = useRef(-1)
+  const minutesRefreshTimeout = useRef<ReturnType<typeof setTimeout> | null>(null)
   const settingsRef = useRef<SafeSettings | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const billingGatewayRef = useRef(createEditionBillingGateway())
@@ -205,7 +208,12 @@ export function App(): React.JSX.Element {
 
   useEffect(() => {
     const receiveLiveMinutes = (value: unknown): void => {
-      setLiveMinutes(value as LiveMinutes | null)
+      const live = value as LiveMinutes | null
+      setLiveMinutes(live)
+      if (isMinutesDetail(live?.detail)) setMinutesDetail(live.detail)
+      if (minutesRefreshTimeout.current) clearTimeout(minutesRefreshTimeout.current)
+      minutesRefreshTimeout.current = null
+      setRefreshingMinutes(false)
     }
     const receiveStatus = (value: unknown): void => {
       const st = value as AppStatus
@@ -326,7 +334,10 @@ export function App(): React.JSX.Element {
     void window.cockpit?.getLiveMinutes?.().then((live) => {
       if (!liveMinutesPushSeen) receiveLiveMinutes(live)
     })
-    return () => offs.forEach((off) => off?.())
+    return () => {
+      offs.forEach((off) => off?.())
+      if (minutesRefreshTimeout.current) clearTimeout(minutesRefreshTimeout.current)
+    }
   }, [dispatchBilling])
 
   // S15-1/S18-1(S33-4b): 再生位置はmainのネイティブ再生が押してくる(SPEAK_PLAYBACK_POSITION)。
@@ -528,6 +539,35 @@ export function App(): React.JSX.Element {
     } finally {
       setExporting(false)
     }
+  }, [])
+
+  const refreshMinutes = useCallback((detail: MinutesDetail) => {
+    setMinutesDetail(detail)
+    setRefreshingMinutes(true)
+    if (minutesRefreshTimeout.current) clearTimeout(minutesRefreshTimeout.current)
+    minutesRefreshTimeout.current = setTimeout(() => {
+      minutesRefreshTimeout.current = null
+      setRefreshingMinutes(false)
+    }, 60_000)
+    const request = window.cockpit?.refreshMinutes?.(detail)
+    if (!request) {
+      clearTimeout(minutesRefreshTimeout.current)
+      minutesRefreshTimeout.current = null
+      setRefreshingMinutes(false)
+      return
+    }
+    void request
+      .then((scheduled) => {
+        if (scheduled) return
+        if (minutesRefreshTimeout.current) clearTimeout(minutesRefreshTimeout.current)
+        minutesRefreshTimeout.current = null
+        setRefreshingMinutes(false)
+      })
+      .catch(() => {
+        if (minutesRefreshTimeout.current) clearTimeout(minutesRefreshTimeout.current)
+        minutesRefreshTimeout.current = null
+        setRefreshingMinutes(false)
+      })
   }, [])
 
   const resetThread = useCallback(async () => {
@@ -817,13 +857,9 @@ export function App(): React.JSX.Element {
                   exporting={exporting}
                   onExport={() => void exportMinutes()}
                   refreshing={refreshingMinutes}
-                  onRefresh={() => {
-                    setRefreshingMinutes(true)
-                    void window.cockpit
-                      ?.refreshMinutes?.()
-                      // 生成完了はLIVE_MINUTESのpushで届く。ここでは連打だけ抑える
-                      .finally(() => setTimeout(() => setRefreshingMinutes(false), 1200))
-                  }}
+                  detail={minutesDetail}
+                  onDetailChange={refreshMinutes}
+                  onRefresh={() => refreshMinutes(minutesDetail)}
                   onPaneMenu={() => openPaneMenu('minutes')}
                   onHide={() => compactViewport
                     ? setCompactPanel(null)

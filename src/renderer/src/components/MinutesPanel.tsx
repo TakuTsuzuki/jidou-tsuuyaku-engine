@@ -1,6 +1,11 @@
 import type { LiveMinutes } from '@shared/types'
 import { displaySpeakerLabel } from '@shared/speakerLabel'
 import { EllipsisIcon, SidebarRightIcon } from './icons'
+import {
+  MINUTES_DETAIL_LABEL,
+  MINUTES_DETAIL_LEVELS,
+  type MinutesDetail
+} from '@shared/minutesDetail'
 
 /** S21: 右パネル用にLiveMinutesをコピー可能なMarkdownへ整形する */
 export function minutesToMarkdown(live: LiveMinutes): string {
@@ -40,6 +45,8 @@ export function MinutesPanel({
   exporting,
   onExport,
   refreshing,
+  detail,
+  onDetailChange,
   onRefresh,
   onPaneMenu,
   onHide
@@ -52,8 +59,11 @@ export function MinutesPanel({
   canExport: boolean
   exporting: boolean
   onExport: () => void
-  /** S31-3: リアルタイム議事録の即時再生成(保存しない) */
+  /** S49: リアルタイム議事録を先頭から即時再生成(保存しない) */
   refreshing: boolean
+  /** S49-2: ライブ議事録の記述粒度。 */
+  detail: MinutesDetail
+  onDetailChange: (detail: MinutesDetail) => void
   onRefresh: () => void
   /** S26-8⑧⑨: ペインメニュー(右クリック=どこでも/ヘッダ「…」=左クリック) */
   onPaneMenu: () => void
@@ -74,16 +84,16 @@ export function MinutesPanel({
       <div className="pane-head">
         <h2>{viewing ? '保存済み議事録' : 'リアルタイム議事録'}</h2>
         <div className="panel-actions">
-          {/* S31-3: 会議中に「いまのまとめ」を見たい要求への直接動線。生成のみでファイルは書かない。
+          {/* S49: 会議中に全体議事録を作り直す直接動線。生成のみでファイルは書かない。
               常設ボタンを増やさないため、低頻度の「コピー」は…メニューへ寄せた(S26-7の原則) */}
           {!viewing && (
             <button
               className="secondary mini"
               disabled={refreshing}
-              title="いまの発言ログから議事録を作り直して表示を最新にします(ファイルは保存しません)"
+              title="発言ログの最初から最後までを参照し、議事録全体を作り直します(ファイルは保存しません)"
               onClick={onRefresh}
             >
-              {refreshing ? '更新中…' : '更新'}
+              {refreshing ? '全体を更新中…' : '全体を更新'}
             </button>
           )}
           {!viewing && (
@@ -109,6 +119,23 @@ export function MinutesPanel({
           </button>
         </div>
       </div>
+      {!viewing && (
+        <div className="minutes-detail-control" role="group" aria-label="議事録の記述粒度">
+          {MINUTES_DETAIL_LEVELS.map((level) => (
+            <button
+              key={level}
+              type="button"
+              className="minutes-detail-button"
+              aria-pressed={detail === level}
+              disabled={refreshing}
+              title={`${MINUTES_DETAIL_LABEL[level]}な議事録として全体を再生成`}
+              onClick={() => onDetailChange(level)}
+            >
+              {MINUTES_DETAIL_LABEL[level]}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="minutes-body">
         {viewing ? (
           viewingMinutesMd ? (

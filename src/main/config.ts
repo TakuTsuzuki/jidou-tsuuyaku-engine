@@ -313,7 +313,9 @@ export const config = {
     /** 以後の最短更新間隔 */
     intervalMs: 5 * 60_000,
     /** 直近の確定からこの時間は生成を遅らせる(発話の途中で走らせない) */
-    quietMs: 4_000
+    quietMs: 4_000,
+    /** S49-1: 全発言を順次統合するときの1チャンク入力上限(各発言は分割しない) */
+    sourceChunkMaxTokens: 2_000
   },
   /** R13: 過去会議プロファイルの注入上限(Listen翻訳文脈・Realtime通訳文脈で共用) */
   profile: {

@@ -11,6 +11,7 @@ import type {
   SpeakState,
   SetupSummary
 } from '@shared/types'
+import type { MinutesDetail } from '@shared/minutesDetail'
 import type { HistoryListData, HistorySessionData } from '@shared/history'
 import type {
   LanguagePreferencesCommand,
@@ -54,8 +55,9 @@ const api = {
     ipcRenderer.invoke(IPC.R2M.SPEAK_PTT, action),
   speakLive: (on: boolean): Promise<void> => ipcRenderer.invoke(IPC.R2M.SPEAK_LIVE, on),
   exportMinutes: () => ipcRenderer.invoke(IPC.R2M.MINUTES_EXPORT),
-  /** S31-3: リアルタイム議事録の即時再生成(保存はしない) */
-  refreshMinutes: (): Promise<void> => ipcRenderer.invoke(IPC.R2M.MINUTES_REFRESH),
+  /** S49: 指定粒度でリアルタイム議事録を先頭から即時再生成(保存はしない) */
+  refreshMinutes: (detail: MinutesDetail): Promise<boolean> =>
+    ipcRenderer.invoke(IPC.R2M.MINUTES_REFRESH, detail),
   chooseMinutesFolder: (): Promise<string | null> =>
     ipcRenderer.invoke(IPC.R2M.MINUTES_CHOOSE_FOLDER),
   /** S26: 会議履歴の一覧・閲覧・整理(フォルダ/リネーム/削除はmainのメタ+Trash経由) */
