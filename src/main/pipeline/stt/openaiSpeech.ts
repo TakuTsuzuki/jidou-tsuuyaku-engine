@@ -3,6 +3,7 @@ import { normalizeLang } from '@shared/langs'
 import { resample16to24 } from '@shared/pcm'
 import type { Lang, ListenLang } from '@shared/types'
 import type { SttEvent, SttProvider, SttSession, SttSessionOptions } from './SttProvider'
+import { getOpenAiApiKey } from '../../credentials'
 
 /**
  * S32-1: OpenAI Realtime transcription(WebSocket)によるクラウドSTT主経路。
@@ -313,7 +314,7 @@ export class OpenAiRealtimeStt implements SttProvider {
 
   async start(sessionOpts: SttSessionOptions): Promise<SttSession> {
     // 不変条件: APIキーはmainプロセスのみ。ログ・エラーメッセージへも出さない
-    const apiKey = process.env.OPENAI_API_KEY
+    const apiKey = getOpenAiApiKey()
     if (!apiKey) throw new Error('OpenAI APIキーが未設定です')
     const model = this.opts.models[this.opts.modelChoice]
     const ws = new WebSocket(this.opts.url, {

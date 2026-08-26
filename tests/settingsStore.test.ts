@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DEFAULT_SETTINGS } from '@shared/types'
+import { getOpenAiApiKey } from '../src/main/credentials'
 
 const electronMock = vi.hoisted(() => ({ userDataDir: '' }))
 
@@ -91,8 +92,9 @@ describe('S2-9: settings.jsonの永続化(loadSettings/saveSettings)', () => {
     expect(loadSettings()).toEqual(settings)
     const mode = statSync(join(electronMock.userDataDir, 'settings.json')).mode & 0o777
     expect(mode).toBe(0o600)
-    // saveSettingsはprocess.envへも反映する(GUI設定 > .env)
-    expect(process.env.OPENAI_API_KEY).toBe('sk-test')
+    // S39: 保存値はcredentials境界へ反映し、process.envへは書き戻さない
+    expect(getOpenAiApiKey()).toBe('sk-test')
+    expect(process.env.OPENAI_API_KEY).toBeUndefined()
   })
 
   it('旧形式(fnHotkey: boolean)からpttKeyへ移行する', () => {

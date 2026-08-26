@@ -19,6 +19,7 @@ import type { Llm } from '../pipeline/llm'
 import type { VoiceAgent } from './voiceAgent'
 import { createVoiceAgent } from '../helperProcesses'
 import { TranscriptAgent, type SpeakTranscriptDraft } from './transcriptAgent'
+import { getOpenAiApiKey } from '../credentials'
 
 /** コーディネータ(src/main/speak.ts)から注入する横断機能。 */
 export interface LiveInterpreterDeps {
@@ -237,7 +238,7 @@ export class LiveInterpreter {
     // S16-7: 旧セッションの書きかけセグメントを確定してから作り直す。放置すると
     // 次セッションのspokenが旧セグメントへ投機ペアリングされ訳ずれになる
     this.transcriptAgent.flush()
-    if (process.env.OPENAI_API_KEY) {
+    if (getOpenAiApiKey()) {
       this.engine = 'realtime'
       this.deps.onMessage?.(`⚠ 自前同時通訳が続行不能のため標準エンジンへ切り替えました: ${message}`)
       try {
@@ -296,7 +297,7 @@ export class LiveInterpreter {
     }
     session = this.deps.realtimeFactory
       ? this.deps.realtimeFactory(this.deps.targetLang(), callbacks, rtOpts)
-      : new RealtimeTranslateSession(process.env.OPENAI_API_KEY ?? '', this.deps.targetLang(), callbacks, rtOpts)
+      : new RealtimeTranslateSession(getOpenAiApiKey() ?? '', this.deps.targetLang(), callbacks, rtOpts)
     this.deps.setRt(session)
     this.voiceAgent.start(this.deviceName, session)
   }
