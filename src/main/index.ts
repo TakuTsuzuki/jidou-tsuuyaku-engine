@@ -501,7 +501,11 @@ app.whenReady().then(() => {
     () => cockpit,
     () => (speak ? speak.aiOutIntervals() : []),
     relay?.sttProvider,
-    relay?.translationProvider
+    relay?.translationProvider,
+    undefined,
+    () => {
+      if (speak && speak.phaseNow() !== 'idle') speak.cancel()
+    }
   )
   listen.setWhisperModelState(whisperModelManager.snapshot())
   listenTapLifecycle = new CaptureTapLifecycle({

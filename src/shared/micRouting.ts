@@ -88,6 +88,21 @@ export class SilentInputDetector {
   }
 }
 
+/**
+ * S7-8/R10: me取込の停止起点。停止が継続していてもフェーズが変われば、そのフェーズの
+ * 上限を丸ごと使えるよう遷移時刻から測り直す。同一フェーズの再通知では起点を動かさない。
+ */
+export function pauseStart(
+  current: number | null,
+  paused: boolean,
+  previousPhase: SpeakPhase,
+  phase: SpeakPhase,
+  nowMs: number
+): number | null {
+  if (!paused) return null
+  return current === null || previousPhase !== phase ? nowMs : current
+}
+
 /** R10: 取込停止が上限を超えたかを副作用なしで判定する。 */
 export function shouldForceResume(
   pausedSinceMs: number | null,

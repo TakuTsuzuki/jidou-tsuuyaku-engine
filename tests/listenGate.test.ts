@@ -67,6 +67,41 @@ describe('S4-2(v3)/R21: 相手チャンネルは常時取込', () => {
   })
 })
 
+describe('S7-8: フェーズ別の取込停止クロックと強制復帰', () => {
+  it('recording 35秒後のtranslating遷移直後は強制復帰しない', async () => {
+    const { pipeline, send } = await startedPipeline()
+
+    pipeline.setSpeakPhase('recording')
+    await vi.advanceTimersByTimeAsync(35_000)
+    pipeline.setSpeakPhase('translating')
+    pipeline.pushMyAudio(frame())
+
+    expect(listenSessions[1].sendAudio).not.toHaveBeenCalled()
+    expect(statusMessages(send).some((m) => m.includes('自動復帰しました(取込停止'))).toBe(false)
+  })
+
+  it('S7-8: 強制復帰時にSpeak復旧コールバックを呼ぶ', async () => {
+    const onForceResume = vi.fn()
+    const send = vi.fn()
+    const win = { webContents: { send } } as unknown as BrowserWindow
+    const pipeline = new ListenPipeline(
+      () => win,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      onForceResume
+    )
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+
+    pipeline.setSpeakPhase('speaking')
+    await vi.advanceTimersByTimeAsync(31_000)
+    pipeline.pushMyAudio(frame())
+
+    expect(onForceResume).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('R10/S7-4: 自分ch(マイク)のフェーズ連動ゲート', () => {
   it('正当な長時間録音(31秒)ではme取込を誤って強制復帰しない', async () => {
     const { pipeline, send } = await startedPipeline()
