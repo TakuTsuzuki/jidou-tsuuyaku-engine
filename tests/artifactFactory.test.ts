@@ -294,6 +294,7 @@ async function exerciseSevenStages(profile: Profile): Promise<any> {
     const buildArgs = [
       '--release-profile', profile.releaseProfile, '--domain', profile.domain,
       '--app-entitlements', join(root, 'build/entitlements.mac.plist'),
+      '--embedded-pkg', fixture.pkg, '--embedded-pkg-sha256', sha256(readFileSync(fixture.pkg)),
       '--emit-signing-input-descriptor', 'appEntitlements',
       '--emit-app-packaging-manifest', 'appPackagingManifest', '--json'
     ]
@@ -474,6 +475,26 @@ describe('P37/P42 E artifact factory', () => {
     expect(scripts['test:artifact-factory']).toBe('node scripts/run-artifact-factory-fixtures.mjs')
   })
 
+  it('NinjaMic pkg materialization is exact, idempotent, and rejects missing or stale bytes', async () => {
+    const fixture = makeFixture()
+    try {
+      const library = await import('../scripts/artifact-factory-lib.mjs')
+      const destination = join(fixture.dir, 'packaged-drivers')
+      const pkgSha256 = sha256(readFileSync(fixture.pkg))
+      expect(() => library.materializeNinjaMicPackage(join(fixture.dir, 'missing.pkg'), pkgSha256, destination))
+        .toThrow('artifact is missing')
+      expect(library.materializeNinjaMicPackage(fixture.pkg, pkgSha256, destination).sha256).toBe(pkgSha256)
+      expect(library.materializeNinjaMicPackage(fixture.pkg, pkgSha256, destination).sha256).toBe(pkgSha256)
+      const materialized = join(destination, 'NinjaMic.pkg')
+      writeFileSync(materialized, 'stale-ninjamic-pkg')
+      expect(() => library.materializeNinjaMicPackage(fixture.pkg, pkgSha256, destination))
+        .toThrow('artifact hash mismatch')
+      expect(readFileSync(materialized, 'utf8')).toBe('stale-ninjamic-pkg')
+    } finally {
+      rmSync(fixture.dir, { recursive: true, force: true })
+    }
+  })
+
   it('actual root Commercial100 authorityをexact subjectに通し、dependency profileへのdowngradeを拒否する', async () => {
     const rootAuthority = fixedRootAuthority(root)
     const compatibility = JSON.parse(readFileSync(join(rootAuthority, 'docs/contracts/compatibility.json'), 'utf8'))
@@ -497,6 +518,7 @@ describe('P37/P42 E artifact factory', () => {
         '--factory-profile', profile.key, 'build', ...contextArgs(profile, 0, fixture),
         '--release-profile', profile.releaseProfile, '--domain', profile.domain,
         '--app-entitlements', join(root, 'build/entitlements.mac.plist'),
+        '--embedded-pkg', fixture.pkg, '--embedded-pkg-sha256', sha256(readFileSync(fixture.pkg)),
         '--emit-signing-input-descriptor', 'appEntitlements',
         '--emit-app-packaging-manifest', 'appPackagingManifest', '--json'
       ]
@@ -530,6 +552,7 @@ describe('P37/P42 E artifact factory', () => {
         '--factory-profile', live.key, 'build', ...contextArgs(live, 0, fixture),
         '--release-profile', live.releaseProfile, '--domain', live.domain,
         '--app-entitlements', join(root, 'build/entitlements.mac.plist'),
+        '--embedded-pkg', fixture.pkg, '--embedded-pkg-sha256', sha256(readFileSync(fixture.pkg)),
         '--emit-signing-input-descriptor', 'appEntitlements',
         '--emit-app-packaging-manifest', 'appPackagingManifest', '--json'
       ]
@@ -550,6 +573,7 @@ describe('P37/P42 E artifact factory', () => {
         '--factory-profile', 'personal', 'build', ...contextArgs(profiles[0], 0, fixture),
         '--release-profile', 'personal-invite', '--domain', 'personal',
         '--app-entitlements', join(root, 'build/entitlements.mac.plist'),
+        '--embedded-pkg', fixture.pkg, '--embedded-pkg-sha256', sha256(readFileSync(fixture.pkg)),
         '--emit-signing-input-descriptor', 'appEntitlements',
         '--emit-app-packaging-manifest', 'appPackagingManifest', '--json'
       ]
@@ -641,6 +665,7 @@ describe('P37/P42 E artifact factory', () => {
       const built = runSyncStage(profile, fixture, 'build', 0, [
         '--release-profile', profile.releaseProfile, '--domain', profile.domain,
         '--app-entitlements', join(root, 'build/entitlements.mac.plist'),
+        '--embedded-pkg', fixture.pkg, '--embedded-pkg-sha256', sha256(readFileSync(fixture.pkg)),
         '--emit-signing-input-descriptor', 'appEntitlements',
         '--emit-app-packaging-manifest', 'appPackagingManifest', '--json'
       ], buildResult)
@@ -675,6 +700,7 @@ describe('P37/P42 E artifact factory', () => {
       expect(runSyncStage(profile, fixture, 'build', 0, [
         '--release-profile', profile.releaseProfile, '--domain', profile.domain,
         '--app-entitlements', join(root, 'build/entitlements.mac.plist'),
+        '--embedded-pkg', fixture.pkg, '--embedded-pkg-sha256', sha256(readFileSync(fixture.pkg)),
         '--emit-signing-input-descriptor', 'appEntitlements',
         '--emit-app-packaging-manifest', 'appPackagingManifest', '--json'
       ], buildResult).status).toBe(0)
@@ -714,6 +740,7 @@ describe('P37/P42 E artifact factory', () => {
       const attempted = runSyncStage(profile, fixture, 'build', 0, [
         '--release-profile', profile.releaseProfile, '--domain', profile.domain,
         '--app-entitlements', join(root, 'build/entitlements.mac.plist'),
+        '--embedded-pkg', fixture.pkg, '--embedded-pkg-sha256', sha256(readFileSync(fixture.pkg)),
         '--emit-signing-input-descriptor', 'appEntitlements',
         '--emit-app-packaging-manifest', 'appPackagingManifest', '--json'
       ], result)

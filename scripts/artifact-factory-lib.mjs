@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import {
   closeSync,
+  constants,
   copyFileSync,
   cpSync,
   existsSync,
@@ -406,7 +407,7 @@ const CONTEXT_VALUES = [
 
 const STAGE_ARGUMENTS = Object.freeze({
   build: {
-    values: ['--release-profile', '--domain', '--app-entitlements', '--emit-signing-input-descriptor', '--emit-app-packaging-manifest'],
+    values: ['--release-profile', '--domain', '--app-entitlements', '--embedded-pkg', '--embedded-pkg-sha256', '--emit-signing-input-descriptor', '--emit-app-packaging-manifest'],
     flags: ['--json']
   },
   'sign-app': {
@@ -718,14 +719,32 @@ function stripSignatures(appPath) {
   for (const path of candidates) spawnSync('/usr/bin/codesign', ['--remove-signature', path], { encoding: 'utf8' })
 }
 
+export function materializeNinjaMicPackage(sourcePath, expectedSha256, destinationRoot = resolve('vendor/drivers')) {
+  const source = verifyArtifact(sourcePath, expectedSha256, 'file')
+  if (existsSync(destinationRoot) && (!lstatSync(destinationRoot).isDirectory() || lstatSync(destinationRoot).isSymbolicLink())) {
+    throw new ArtifactFactoryError('packaged driver destination is not a regular directory')
+  }
+  mkdirSync(destinationRoot, { recursive: true })
+  const unexpected = readdirSync(destinationRoot).filter((name) => name !== 'NinjaMic.pkg')
+  if (unexpected.length > 0) throw new ArtifactFactoryError('packaged driver destination contains an unowned artifact')
+  const target = join(destinationRoot, 'NinjaMic.pkg')
+  if (!existsSync(target)) copyFileSync(source.path, target, constants.COPYFILE_EXCL)
+  const materialized = verifyArtifact(target, source.sha256, 'file')
+  return materialized
+}
+
 function buildUnsignedApp(invocation, context) {
   const root = outputRoot(context)
   const appPath = join(root, `unsigned-${invocation.profile.artifactSlug}.app`)
   const fixtureApp = process.env.JIDO_ARTIFACT_FIXTURE_APP
+  const ninjaMicPkg = verifyArtifact(invocation.value('--embedded-pkg'), invocation.value('--embedded-pkg-sha256'), 'file')
   if (invocation.fixtureMode) {
     if (!fixtureApp) throw new ArtifactFactoryError('fixture app is required')
     copyTreeNoReplace(fixtureApp, appPath)
   } else {
+    materializeNinjaMicPackage(ninjaMicPkg.path, ninjaMicPkg.sha256)
+    run(process.execPath, [resolve('scripts/build-native-ninjamic-diagnostics.mjs')], { cwd: resolve('.') })
+    run(process.execPath, [resolve('scripts/build-native-audio-play.mjs')], { cwd: resolve('.') })
     const buildOutput = join(root, 'electron-builder')
     const environment = {
       ...process.env,
@@ -760,7 +779,7 @@ function buildUnsignedApp(invocation, context) {
   })
   const packaging = artifactDescriptor(packagingPath, 'file')
   return {
-    inputArtifacts: {},
+    inputArtifacts: { ninjaMicPkg: artifactForResult(ninjaMicPkg) },
     outputArtifacts: {
       [invocation.profile.unsignedAppId]: artifactForResult(app),
       [invocation.profile.sbomId]: artifactForResult(sbom)
