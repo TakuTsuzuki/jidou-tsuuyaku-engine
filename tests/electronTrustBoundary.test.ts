@@ -87,5 +87,11 @@ describe('commercial privileged Electron trust boundary', () => {
     expect(pkg.packageManager).toBe('npm@10.7.0')
     expect(pkg.engines).toEqual({ node: '20.19.3', npm: '10.7.0' })
     expect(lock.packages[''].engines).toEqual(pkg.engines)
+    expect(pkg.devDependencies['electron-builder']).toBe('26.0.20')
+    expect(lock.packages['node_modules/electron-builder'].version).toBe('26.0.20')
+    expect(lock.packages['node_modules/@electron/rebuild']).toMatchObject({
+      version: '3.7.2',
+      engines: { node: '>=12.13.0' }
+    })
   })
 })
