@@ -271,9 +271,10 @@ exit 0
       mkdirSync(join(disposable, 'scripts'), { recursive: true })
       mkdirSync(join(disposable, 'vendor/bin'), { recursive: true })
       for (const relative of [
+        'scripts/ninjamic-diagnostics.swift', 'scripts/build-native-ninjamic-diagnostics.mjs',
+        'vendor/bin/ninjamic-diagnostics', 'vendor/bin/ninjamic-diagnostics.build.json',
         'scripts/audio-play.swift', 'scripts/build-native-audio-play.mjs',
-        'vendor/bin/audio-play', 'vendor/bin/audio-play.build.json',
-        'vendor/bin/ninjamic-diagnostics'
+        'vendor/bin/audio-play', 'vendor/bin/audio-play.build.json'
       ]) {
         copyFileSync(join(root, relative), join(disposable, relative))
       }
@@ -281,6 +282,22 @@ exit 0
         cwd: root, encoding: 'utf8'
       })
       expect(run().status).toBe(0)
+      const diagnosticsSource = join(disposable, 'scripts/ninjamic-diagnostics.swift')
+      const diagnosticsSourceBytes = readFileSync(diagnosticsSource)
+      writeFileSync(diagnosticsSource, Buffer.concat([diagnosticsSourceBytes, Buffer.from('\n// stale-source-mutation\n')]))
+      const staleDiagnostics = run()
+      expect(staleDiagnostics.status).not.toBe(0)
+      expect(staleDiagnostics.stderr).toContain('source SHA-256 mismatch (stale binary)')
+      writeFileSync(diagnosticsSource, diagnosticsSourceBytes)
+      const diagnosticsBinary = join(disposable, 'vendor/bin/ninjamic-diagnostics')
+      const diagnosticsBinaryBytes = readFileSync(diagnosticsBinary)
+      const mutatedDiagnostics = Buffer.from(diagnosticsBinaryBytes)
+      mutatedDiagnostics[mutatedDiagnostics.length - 1] ^= 1
+      writeFileSync(diagnosticsBinary, mutatedDiagnostics)
+      const diagnosticsMutation = run()
+      expect(diagnosticsMutation.status).not.toBe(0)
+      expect(diagnosticsMutation.stderr).toContain('binary SHA-256 mismatch')
+      writeFileSync(diagnosticsBinary, diagnosticsBinaryBytes)
       const source = join(disposable, 'scripts/audio-play.swift')
       const sourceBytes = readFileSync(source)
       writeFileSync(source, Buffer.concat([sourceBytes, Buffer.from('\n// stale-source-mutation\n')]))
@@ -301,6 +318,11 @@ exit 0
       const missingManifest = run()
       expect(missingManifest.status).not.toBe(0)
       expect(missingManifest.stderr).toContain('audio-play.build.json')
+      copyFileSync(join(root, 'vendor/bin/audio-play.build.json'), join(disposable, 'vendor/bin/audio-play.build.json'))
+      rmSync(join(disposable, 'vendor/bin/ninjamic-diagnostics.build.json'))
+      const missingDiagnosticsManifest = run()
+      expect(missingDiagnosticsManifest.status).not.toBe(0)
+      expect(missingDiagnosticsManifest.stderr).toContain('ninjamic-diagnostics.build.json')
     } finally {
       rmSync(disposable, { recursive: true, force: true })
     }

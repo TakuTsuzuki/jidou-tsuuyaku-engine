@@ -22,6 +22,15 @@ const root = resolve(__dirname, '..')
 const cli = join(root, 'scripts/artifact-factory.mjs')
 const sha256 = (bytes: Buffer | string): string => createHash('sha256').update(bytes).digest('hex')
 
+function fixedRootAuthority(componentRoot: string): string {
+  const commonGitDirectory = spawnSync('git', [
+    '-C', componentRoot, 'rev-parse', '--path-format=absolute', '--git-common-dir'
+  ], { encoding: 'utf8' })
+  if (commonGitDirectory.status !== 0) throw new Error('component git common directory is unavailable')
+  const canonicalComponentRoot = resolve(commonGitDirectory.stdout.trim(), '..')
+  return resolve(canonicalComponentRoot, '..', '.worktrees', 'dboot-candidate')
+}
+
 function sorted(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(sorted)
   if (value && typeof value === 'object') {
@@ -466,7 +475,7 @@ describe('P37/P42 E artifact factory', () => {
   })
 
   it('actual root Commercial100 authorityをexact subjectに通し、dependency profileへのdowngradeを拒否する', async () => {
-    const rootAuthority = resolve(root, '../.worktrees/dboot-candidate')
+    const rootAuthority = fixedRootAuthority(root)
     const compatibility = JSON.parse(readFileSync(join(rootAuthority, 'docs/contracts/compatibility.json'), 'utf8'))
     const environment = JSON.parse(readFileSync(join(rootAuthority, 'docs/planning/RELEASE-ENVIRONMENT-0.3.json'), 'utf8'))
     expect(compatibility.crossComponentContracts.Commercial100).toMatchObject({
@@ -503,7 +512,7 @@ describe('P37/P42 E artifact factory', () => {
   })
 
   it('actual root authorityのcommercial-live-initialをexactに通し、initialへのdowngradeを受理しない', async () => {
-    const rootAuthority = resolve(root, '../.worktrees/dboot-candidate')
+    const rootAuthority = fixedRootAuthority(root)
     const compatibility = JSON.parse(readFileSync(join(rootAuthority, 'docs/contracts/compatibility.json'), 'utf8'))
     expect(compatibility.crossComponentContracts.CommercialLiveInitial.releaseTargetId)
       .toBe('commercial-live-initial')

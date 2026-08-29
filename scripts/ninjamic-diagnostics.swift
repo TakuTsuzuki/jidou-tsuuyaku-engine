@@ -1,6 +1,10 @@
 import CoreAudio
 import Foundation
 
+// Replaced only in the native-helper build copy.  The packaged helper emits
+// this value so the preflight can bind the Mach-O to these exact source bytes.
+private let ninjamicDiagnosticsSourceSha256 = "__NINJAMIC_DIAGNOSTICS_SOURCE_SHA256__"
+
 func address(_ selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
     AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
 }
@@ -25,7 +29,9 @@ func device(_ uid: String) -> AudioDeviceID? {
 }
 
 func emit(_ value: [String: Any]) {
-    let data = try! JSONSerialization.data(withJSONObject: value)
+    var envelope = value
+    envelope["sourceSha256"] = ninjamicDiagnosticsSourceSha256
+    let data = try! JSONSerialization.data(withJSONObject: envelope)
     print(String(data: data, encoding: .utf8)!)
 }
 

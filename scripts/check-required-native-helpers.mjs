@@ -26,6 +26,35 @@ for (const relative of required) {
 }
 
 try {
+  const manifest = JSON.parse(readFileSync(resolve(root, 'vendor/bin/ninjamic-diagnostics.build.json'), 'utf8'))
+  const exactMarkers = [
+    'device not found'
+  ]
+  if (manifest.schemaVersion !== 1 || manifest.artifactId !== 'ninjamic-diagnostics' ||
+    manifest.sourcePath !== 'scripts/ninjamic-diagnostics.swift' ||
+    manifest.buildScriptPath !== 'scripts/build-native-ninjamic-diagnostics.mjs' ||
+    manifest.binaryPath !== 'vendor/bin/ninjamic-diagnostics' ||
+    JSON.stringify(manifest.behaviorMarkers) !== JSON.stringify(exactMarkers)) {
+    throw new Error('manifest shape/owner mismatch')
+  }
+  const source = readFileSync(resolve(root, manifest.sourcePath))
+  const buildScript = readFileSync(resolve(root, manifest.buildScriptPath))
+  const binary = readFileSync(resolve(root, manifest.binaryPath))
+  const sourceSha256 = sha256(source)
+  if (manifest.sourceSha256 !== sourceSha256) throw new Error('source SHA-256 mismatch (stale binary)')
+  if (manifest.buildScriptSha256 !== sha256(buildScript)) throw new Error('build-script SHA-256 mismatch')
+  if (manifest.binarySha256 !== sha256(binary)) throw new Error('binary SHA-256 mismatch')
+  if (!binary.includes(Buffer.from(sourceSha256))) throw new Error('binary lacks exact embedded source SHA-256')
+  for (const marker of exactMarkers) {
+    if (!binary.includes(Buffer.from(marker))) throw new Error(`binary lacks behavior marker: ${marker}`)
+  }
+  process.stdout.write(`OK vendor/bin/ninjamic-diagnostics.build.json source=${sourceSha256} binary=${manifest.binarySha256}\n`)
+} catch (error) {
+  process.stderr.write(`NG vendor/bin/ninjamic-diagnostics.build.json: ${error instanceof Error ? error.message : 'missing'}\n`)
+  failed = true
+}
+
+try {
   const manifest = JSON.parse(readFileSync(resolve(root, 'vendor/bin/audio-play.build.json'), 'utf8'))
   const exactMarkers = [
     'fixed NinjaMic nmwd BEGIN identity missing',
