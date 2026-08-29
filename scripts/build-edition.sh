@@ -5,6 +5,11 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+# The clean release worktree materializes whisper.cpp only from the exact local
+# v1.9.2 source authority; no branch-tip/network fallback is permitted.
+node scripts/materialize-whisper-release-assets.mjs
+node scripts/materialize-ninjamic-pkg.mjs
+
 # P23: package only native helpers built from these exact source/builder bytes.
 # preflight independently rejects removal, mutation, or stale lineage.
 node scripts/build-native-ninjamic-diagnostics.mjs

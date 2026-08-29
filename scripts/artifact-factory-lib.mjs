@@ -743,6 +743,7 @@ function buildUnsignedApp(invocation, context) {
     copyTreeNoReplace(fixtureApp, appPath)
   } else {
     materializeNinjaMicPackage(ninjaMicPkg.path, ninjaMicPkg.sha256)
+    run(process.execPath, [resolve('scripts/materialize-whisper-release-assets.mjs')], { cwd: resolve('.') })
     run(process.execPath, [resolve('scripts/build-native-ninjamic-diagnostics.mjs')], { cwd: resolve('.') })
     run(process.execPath, [resolve('scripts/build-native-audio-play.mjs')], { cwd: resolve('.') })
     const buildOutput = join(root, 'electron-builder')
