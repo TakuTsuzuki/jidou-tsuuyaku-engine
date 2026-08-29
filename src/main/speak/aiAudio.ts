@@ -25,6 +25,8 @@ import type { AudioLogWriter } from '../sessionLog'
 export interface AiAudioTarget {
   audioDir: string
   log: AudioLogWriter
+  /** Monotonic consent part within this meeting. */
+  consentEpoch: number
   /** 壁時計ms→会議相対ms(t0WallMs起点=S35-3) */
   relMs(wallMs: number): number
 }
@@ -39,6 +41,7 @@ interface PendingUtterance {
 export class AiAudioRecorder {
   private utter: PendingUtterance | null = null
   private liveRec: MeetingRecorder | null = null
+  private liveClosePromise: Promise<void> | null = null
   private liveSeq = 0
 
   constructor(
@@ -100,7 +103,7 @@ export class AiAudioRecorder {
       return Promise.resolve()
     }
 
-    const file = `ai-${id}.wav`
+    const file = `ai-consent${String(u.target.consentEpoch).padStart(2, '0')}-${id}.wav`
     const { target } = u
     return mkdir(target.audioDir, { recursive: true })
       .then(() => writeFile(join(target.audioDir, file), wav))
@@ -127,11 +130,12 @@ export class AiAudioRecorder {
 
   /** live(同時通訳)のrealtime音声断片。連続ストリームとして逐次書き */
   pushLiveChunk(buf: ArrayBuffer): void {
+    if (this.liveClosePromise) return
     if (!this.liveRec) {
       const target = this.target()
       if (!target) return
       this.liveSeq++
-      const prefix = `ai-live${String(this.liveSeq).padStart(2, '0')}`
+      const prefix = `ai-consent${String(target.consentEpoch).padStart(2, '0')}-live${String(this.liveSeq).padStart(2, '0')}`
       this.liveRec = new MeetingRecorder(
         target.audioDir,
         {
@@ -159,8 +163,13 @@ export class AiAudioRecorder {
 
   /** liveセッション終了(stopLive/cancel)。WAVを確定しclose行まで書く */
   closeLive(): Promise<void> {
+    if (this.liveClosePromise) return this.liveClosePromise
     const rec = this.liveRec
     this.liveRec = null
-    return rec?.stop() ?? Promise.resolve()
+    if (!rec) return Promise.resolve()
+    this.liveClosePromise = rec.stop().finally(() => {
+      this.liveClosePromise = null
+    })
+    return this.liveClosePromise
   }
 }

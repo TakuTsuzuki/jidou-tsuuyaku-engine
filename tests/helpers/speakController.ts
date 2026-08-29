@@ -82,9 +82,9 @@ export function makeSpeakController(
           this.running = true
         },
         write(frame: ArrayBuffer | Buffer) {
-          if (!this.running || this.ended) return false
+          if (!this.running || this.ended) return { kind: 'closed' as const }
           this.written.push(Buffer.isBuffer(frame) ? Buffer.from(frame) : Buffer.from(frame))
-          return true
+          return { kind: 'admitted' as const, backpressured: false }
         },
         end() {
           this.ended = true

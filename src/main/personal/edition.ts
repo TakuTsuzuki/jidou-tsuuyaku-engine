@@ -2,15 +2,18 @@
 export const EDITION = 'personal' as const
 export const BUNDLE_MARKER = 'jido-personal-edition'
 
-import { app, ipcMain, shell } from 'electron'
+import { app, shell } from 'electron'
 import { join } from 'node:path'
 import { IPC } from '@shared/ipc'
 import type { EditionRuntime } from '../editionBridge'
 import { PersonalBillingAuthority, type PersonalLegalKind } from './billingAuthority'
+import { trustedIpcMain as ipcMain } from '../ipcTrust'
 
 /** P-09: preserves the shared bootstrap shape without importing Commercial code. */
 export function createCommercialEdition(_dependencies?: {
   currentLanguageCloudAttempt(): import('@shared/languageProfile').RelayCloudAttemptEpoch | null
+  stopActiveMeeting?(): Promise<import('@shared/types').MeetingFinalizationOutcome | void>
+  onCreditExpiryFacts?(facts: readonly unknown[]): void
 }): EditionRuntime {
   const authority = new PersonalBillingAuthority({
     artifactDirectory: join(app.getPath('userData'), 'personal-legal'),

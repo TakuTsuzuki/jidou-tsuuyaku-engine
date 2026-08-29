@@ -233,7 +233,7 @@ export function SettingsModal({
               <textarea
                 rows={4}
                 value={glossaryText}
-                placeholder={'Epistra = エピストラ\nPMF = プロダクトマーケットフィット'}
+                placeholder={'ACME = アクミー\nPMF = プロダクトマーケットフィット'}
                 onChange={(e) => {
                   setGlossaryText(e.target.value)
                   if (!s) return

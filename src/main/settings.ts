@@ -1,4 +1,4 @@
-import { app } from 'electron'
+import { app, safeStorage } from 'electron'
 import {
   closeSync,
   existsSync,
@@ -16,10 +16,11 @@ import {
   type UserSettings
 } from '@shared/types'
 import { setStoredOpenAiApiKey } from './credentials'
+import { LAYOUT_LIMITS } from '@shared/cockpitLayout'
 
 /**
- * GUI設定の永続化(userData/settings.json)。
- * APIキー等の設定はすべてGUIで完結させる(.envは開発時のフォールバック)。
+ * GUI設定はuserData/settings.json、provider keyはElectron safeStorageで暗号化した別blobに永続化する。
+ * 入力はGUIで完結させる(.envは開発時のフォールバック)。
  * provider keyの取得はcredentials.tsだけが所有し、設定保存からenvへは書き戻さない。
  */
 
@@ -44,28 +45,91 @@ function settingsPath(): string {
   return join(app.getPath('userData'), 'settings.json')
 }
 
+function credentialPath(): string {
+  return join(app.getPath('userData'), 'openai-api-key.bin')
+}
+
+function writeAtomic(path: string, bytes: string | Uint8Array): void {
+  const tmp = `${path}.tmp-${process.pid}`
+  const fd = openSync(tmp, 'w', 0o600)
+  try {
+    if (typeof bytes === 'string') writeSync(fd, bytes)
+    else writeSync(fd, Buffer.from(bytes))
+    fsyncSync(fd)
+  } finally {
+    closeSync(fd)
+  }
+  renameSync(tmp, path)
+}
+
+function persistOpenAiApiKey(value: string): void {
+  if (!safeStorage.isEncryptionAvailable()) {
+    if (value.length === 0 && !existsSync(credentialPath())) return
+    throw new Error('openai_api_key_safe_storage_unavailable')
+  }
+  writeAtomic(credentialPath(), safeStorage.encryptString(value))
+}
+
+/** null=暗号化store未作成。空文字は明示的に削除済み。 */
+function loadEncryptedOpenAiApiKey(): string | null {
+  const path = credentialPath()
+  if (!existsSync(path)) return null
+  if (!safeStorage.isEncryptionAvailable()) {
+    console.error('[settings] OpenAI APIキーを復号できません: safeStorage unavailable')
+    return ''
+  }
+  try {
+    return safeStorage.decryptString(readFileSync(path)).trim()
+  } catch (error) {
+    console.error('[settings] OpenAI APIキーの暗号化storeが壊れています:', error)
+    return ''
+  }
+}
+
+function withoutOpenAiApiKey<T extends object>(value: T): Omit<T, 'openaiApiKey'> {
+  const current = { ...value } as Record<string, unknown>
+  delete current.openaiApiKey
+  return current as Omit<T, 'openaiApiKey'>
+}
+
 export function loadSettings(): UserSettings {
   const path = settingsPath()
   if (!existsSync(path)) {
-    setStoredOpenAiApiKey(DEFAULT_SETTINGS.openaiApiKey)
-    return { ...DEFAULT_SETTINGS }
+    const openaiApiKey = loadEncryptedOpenAiApiKey() ?? DEFAULT_SETTINGS.openaiApiKey
+    setStoredOpenAiApiKey(openaiApiKey)
+    return { ...DEFAULT_SETTINGS, openaiApiKey }
   }
   let text: string
   try {
     text = readFileSync(path, 'utf8')
   } catch {
-    setStoredOpenAiApiKey(DEFAULT_SETTINGS.openaiApiKey)
-    return { ...DEFAULT_SETTINGS }
+    const openaiApiKey = loadEncryptedOpenAiApiKey() ?? DEFAULT_SETTINGS.openaiApiKey
+    setStoredOpenAiApiKey(openaiApiKey)
+    return { ...DEFAULT_SETTINGS, openaiApiKey }
   }
   try {
     const raw = JSON.parse(text) as Partial<UserSettings> & LegacyLanguageFields & {
       fnHotkey?: boolean // 旧形式(booleanのFnトグル)からの移行
     }
-    const migrated: Partial<UserSettings> = withoutLegacyLanguageFields(raw)
+    const legacyOpenAiApiKey = typeof raw.openaiApiKey === 'string' ? raw.openaiApiKey.trim() : ''
+    const migrated: Partial<UserSettings> = withoutOpenAiApiKey(withoutLegacyLanguageFields(raw))
     if (raw.pttKey === undefined && raw.fnHotkey !== undefined) {
       migrated.pttKey = raw.fnHotkey ? 'fn' : 'none'
     }
-    const settings = { ...DEFAULT_SETTINGS, ...migrated }
+    let openaiApiKey = loadEncryptedOpenAiApiKey()
+    if (openaiApiKey === null && legacyOpenAiApiKey) {
+      // 旧settings.jsonの平文キーは、暗号化blobのdurable化後にだけ原本から除く。
+      if (safeStorage.isEncryptionAvailable()) {
+        persistOpenAiApiKey(legacyOpenAiApiKey)
+        const scrubbed = withoutOpenAiApiKey(raw)
+        writeAtomic(path, JSON.stringify(scrubbed, null, 2))
+        openaiApiKey = legacyOpenAiApiKey
+      } else {
+        console.error('[settings] legacy OpenAI APIキーをsafeStorageへ移行できないため使用しません')
+        openaiApiKey = ''
+      }
+    }
+    const settings = { ...DEFAULT_SETTINGS, ...migrated, openaiApiKey: openaiApiKey ?? '' }
     setStoredOpenAiApiKey(settings.openaiApiKey)
     return settings
   } catch (err) {
@@ -77,8 +141,9 @@ export function loadSettings(): UserSettings {
       // 退避に失敗しても起動は続ける(読み取り専用FS等)
     }
     console.error('[settings] settings.jsonが壊れています。退避して既定値で継続します:', err)
-    setStoredOpenAiApiKey(DEFAULT_SETTINGS.openaiApiKey)
-    return { ...DEFAULT_SETTINGS }
+    const openaiApiKey = loadEncryptedOpenAiApiKey() ?? DEFAULT_SETTINGS.openaiApiKey
+    setStoredOpenAiApiKey(openaiApiKey)
+    return { ...DEFAULT_SETTINGS, openaiApiKey }
   }
 }
 
@@ -100,18 +165,11 @@ export function loadLegacyLanguageSettings(): Record<string, unknown> {
 }
 
 export function saveSettings(s: UserSettings): void {
-  // S42-2: APIキーを持つファイルなので、書込中クラッシュで壊れないtmp+fsync+renameで書く
-  // (LanguagePreferencesStore.saveLockedと同型)
+  // S42-2: provider keyはsafeStorage暗号化blobへ分離。一般設定もtmp+fsync+renameで書く。
   const path = settingsPath()
-  const tmp = `${path}.tmp-${process.pid}`
-  const fd = openSync(tmp, 'w', 0o600)
-  try {
-    writeSync(fd, JSON.stringify(withoutLegacyLanguageFields(s), null, 2))
-    fsyncSync(fd)
-  } finally {
-    closeSync(fd)
-  }
-  renameSync(tmp, path)
+  persistOpenAiApiKey(s.openaiApiKey.trim())
+  const persisted = withoutOpenAiApiKey(withoutLegacyLanguageFields(s))
+  writeAtomic(path, JSON.stringify(persisted, null, 2))
   setStoredOpenAiApiKey(s.openaiApiKey)
 }
 
@@ -132,6 +190,48 @@ export function mergeSettingsPatch(previous: UserSettings, patch: SettingsPatch)
     next.processingMode = 'cloud'
   }
   return next
+}
+
+const boundedString = (value: unknown, max: number): value is string =>
+  typeof value === 'string' && value.length <= max
+
+/** Runtime IPC decoder. Unknown keys and over-budget nested values have effect count zero. */
+export function parseSettingsPatch(value: unknown): SettingsPatch | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value) ||
+    Object.getPrototypeOf(value) !== Object.prototype) return null
+  const input = value as Record<string, unknown>
+  const allowed = new Set(['openaiApiKey', 'processingMode', 'pttKey', 'minutesFolder', 'meetingBrief',
+    'screenShareProtection', 'uiLayout'])
+  if (Object.keys(input).some((key) => !allowed.has(key))) return null
+  if ('openaiApiKey' in input && !boundedString(input.openaiApiKey, 16_384)) return null
+  if ('processingMode' in input && input.processingMode !== 'cloud' && input.processingMode !== 'local') return null
+  if ('pttKey' in input && !['fn', 'rcmd', 'ropt', 'rctrl', 'none'].includes(String(input.pttKey))) return null
+  if ('minutesFolder' in input && !boundedString(input.minutesFolder, 4_096)) return null
+  if ('screenShareProtection' in input && typeof input.screenShareProtection !== 'boolean') return null
+  if ('meetingBrief' in input) {
+    const brief = input.meetingBrief
+    if (typeof brief !== 'object' || brief === null || Array.isArray(brief)) return null
+    const record = brief as Record<string, unknown>
+    if (Object.keys(record).some((key) => !['agenda', 'participants', 'myRole', 'glossary'].includes(key)) ||
+      !boundedString(record.agenda, 20_000) || !boundedString(record.participants, 20_000) ||
+      !boundedString(record.myRole, 20_000) || !Array.isArray(record.glossary) || record.glossary.length > 256 ||
+      record.glossary.some((item) => typeof item !== 'object' || item === null || Array.isArray(item) ||
+        Object.keys(item as object).some((key) => key !== 'term' && key !== 'translation') ||
+        !boundedString((item as Record<string, unknown>).term, 2_000) ||
+        !boundedString((item as Record<string, unknown>).translation, 2_000))) return null
+  }
+  if ('uiLayout' in input) {
+    const layout = input.uiLayout
+    if (typeof layout !== 'object' || layout === null || Array.isArray(layout)) return null
+    const record = layout as Record<string, unknown>
+    if (Object.keys(record).sort().join(',') !== 'rightVisible,rightWidth,sidebarVisible,sidebarWidth' ||
+      typeof record.sidebarVisible !== 'boolean' || typeof record.rightVisible !== 'boolean' ||
+      typeof record.sidebarWidth !== 'number' || !Number.isFinite(record.sidebarWidth) ||
+      record.sidebarWidth < LAYOUT_LIMITS.sidebar.min || record.sidebarWidth > LAYOUT_LIMITS.sidebar.max ||
+      typeof record.rightWidth !== 'number' || !Number.isFinite(record.rightWidth) ||
+      record.rightWidth < LAYOUT_LIMITS.right.min || record.rightWidth > LAYOUT_LIMITS.right.max) return null
+  }
+  return input as SettingsPatch
 }
 
 /**

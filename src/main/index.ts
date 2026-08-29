@@ -4,12 +4,13 @@ import {
   Notification,
   dialog,
   globalShortcut,
-  ipcMain,
   nativeImage,
   shell,
   systemPreferences
 } from 'electron'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { appendFile, mkdirSync } from 'node:fs'
 import { defaultTmpRoots, isEphemeralUserData } from '@shared/ephemeralProfile'
@@ -23,7 +24,6 @@ import type {
   ListenOptions,
   LoopbackResult,
   ProcessingMode,
-  SettingsPatch,
   UserSettings
 } from '@shared/types'
 import { config } from './config'
@@ -35,6 +35,7 @@ import {
   getHistorySession,
   listHistory,
   renameHistoryItem,
+  runHistoryBatch,
   showHistoryContextMenu
 } from './history'
 import { attachTextContextMenu, showHeaderMenu, showPaneMenu } from './headerMenu'
@@ -68,6 +69,7 @@ import { guardedQuit } from '@shared/quitGuard'
 import {
   loadSettings,
   mergeSettingsPatch,
+  parseSettingsPatch,
   saveSettings,
   toSafeSettings
 } from './settings'
@@ -106,9 +108,25 @@ import {
 } from '@shared/languageProfile'
 import { toWireV1 } from '@shared/generated/languageCapabilities'
 import { isSelectableLanguageId } from '@shared/coreLanguages'
-import { BillingNotificationDedupeStore } from './billing/notificationStore'
+import {
+  BillingNotificationDedupeStore,
+  CreditExpiryNotificationDedupeStore,
+  creditExpiryNotificationPresentation
+} from './billing/notificationStore'
+import type { CommercialCreditExpiryFact } from './commercial/types'
 import { CaptureTapLifecycle, shouldStartSystemAudioTap } from './runtimeAudioGate'
 import { createListeningRecoverySubscription } from './billing/listeningRecovery'
+import { createEpochRegistry } from './kernel/epoch'
+import {
+  allowedExternalHttpsUrl,
+  authorizeRendererWebContents,
+  externalHttpsHosts,
+  revokeRendererWebContents,
+  trustedIpcMain
+} from './ipcTrust'
+
+const ipcMain = trustedIpcMain
+import { MeetingRuntimeCoordinator } from './runtime/MeetingRuntimeCoordinator'
 import {
   resolveWhisperModelPath,
   WhisperModelManager
@@ -118,6 +136,8 @@ let cockpit: BrowserWindow | null = null
 let listen: ListenPipeline
 let speak: SpeakController
 let mic: MicSessionController | null = null
+const runtimeEpochs = createEpochRegistry()
+let meetingRuntime: MeetingRuntimeCoordinator | null = null
 let stopFn: (() => void) | null = null
 let listenTapLifecycle: CaptureTapLifecycle | null = null
 let pendingProcessingMode: ProcessingMode | null = null
@@ -126,6 +146,7 @@ let pendingCommercialDeepLink: string | null = null
 let purchaseRecoveryFlight: Promise<void> | null = null
 let purchaseRecoveryStartedAt: number | null = null
 let billingNotificationDedupe: BillingNotificationDedupeStore | null = null
+let creditExpiryNotificationDedupe: CreditExpiryNotificationDedupeStore | null = null
 let languageBootstrap: LanguageBootstrap | null = null
 let languageRuntime: LanguageRuntimeCoordinator | null = null
 let whisperModelManager: WhisperModelManager | null = null
@@ -176,6 +197,22 @@ function showBillingNotification(kind: 'warning-10' | 'exhausted'): void {
     })
   })
   notification.show()
+}
+
+function showCreditExpiryNotifications(facts: readonly CommercialCreditExpiryFact[]): void {
+  for (const fact of facts) {
+    const presentation = creditExpiryNotificationPresentation(fact)
+    if (!presentation) continue
+    if (!creditExpiryNotificationDedupe?.claim(fact)) continue
+    listen?.announceMessage(presentation.message)
+    cockpit?.webContents.send(IPC.M2R.COMMERCIAL_RELAY_EVENT, {
+      type: 'credit_expiry_notice', expiresAt: fact.expiresAt, daysBefore: presentation.daysBefore,
+      delivery: fact.delivery
+    })
+    if (Notification.isSupported()) {
+      new Notification({ title: presentation.title, body: presentation.message }).show()
+    }
+  }
 }
 
 /** S20-1/S20-3: 実効モードの変更はSpeak idle境界だけで行う。 */
@@ -272,8 +309,17 @@ function createCockpit(): void {
     alwaysOnTop: false, // 設定でトグル予定
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
-      sandbox: false
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      webSecurity: true
     }
+  })
+  const rendererEntry = process.env.ELECTRON_RENDERER_URL ??
+    pathToFileURL(join(__dirname, '../renderer/index.html')).href
+  authorizeRendererWebContents(cockpit.webContents, rendererEntry)
+  cockpit.on('closed', () => {
+    if (cockpit) revokeRendererWebContents(cockpit.webContents)
   })
   // S42-4(AP-33): 使い捨てuserData(検証ハーネス起動)を正規起動と誤認しない。
   // 2026-08-23実地: 放置された署名検証インスタンスをユーザーが本物と誤認し、
@@ -296,8 +342,12 @@ function createCockpit(): void {
   // S26-8⑥: 選択テキスト・編集欄のmacOS標準コンテキストメニュー
   attachTextContextMenu(cockpit)
 
+  cockpit.webContents.on('will-navigate', (event) => event.preventDefault())
+  cockpit.webContents.on('will-redirect', (event) => event.preventDefault())
+  const externalHosts = externalHttpsHosts(process.env.JIDO_RENDERER_EXTERNAL_HTTPS_HOSTS)
   cockpit.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url)
+    const allowed = allowedExternalHttpsUrl(url, externalHosts)
+    if (allowed) void shell.openExternal(allowed)
     return { action: 'deny' }
   })
   cockpit.webContents.on('did-finish-load', () => {
@@ -326,7 +376,7 @@ function createCockpit(): void {
   })
 
   if (process.env.ELECTRON_RENDERER_URL) {
-    cockpit.loadURL(process.env.ELECTRON_RENDERER_URL)
+    cockpit.loadURL(rendererEntry)
   } else {
     cockpit.loadFile(join(__dirname, '../renderer/index.html'))
   }
@@ -403,6 +453,9 @@ app.whenReady().then(() => {
   billingNotificationDedupe = new BillingNotificationDedupeStore(
     join(app.getPath('userData'), 'billing-notification-dedupe.json')
   )
+  creditExpiryNotificationDedupe = new CreditExpiryNotificationDedupeStore(
+    join(app.getPath('userData'), 'credit-expiry-notification-dedupe.json')
+  )
   // 開発起動時のDockアイコン(パッケージ版はbuild/icon.icnsがバンドルされる)
   if (!app.isPackaged) {
     const icon = nativeImage.createFromPath(join(__dirname, '../../build/icon.png'))
@@ -448,7 +501,21 @@ app.whenReady().then(() => {
     currentLanguageCloudAttempt: () => {
       const attempt = languageBootstrap?.controller.currentCloudAttempt() ?? null
       return attempt?.path === 'relay' ? attempt as RelayCloudAttemptEpoch : null
-    }
+    },
+    stopActiveMeeting: async () => {
+      if (meetingRuntime) {
+        const result = await meetingRuntime.stop('logout')
+        meetingRuntime = null
+        return result.artifact
+      } else {
+        const [, status] = await Promise.all([speak?.stopForMeetingEnd(), listen?.stop()])
+        return status?.lastMeetingOutcome ?? {
+          kind: 'failed' as const,
+          issues: [{ stage: 'translation' as const, kind: 'error' as const, reason: 'missing-meeting-finalization' }]
+        }
+      }
+    },
+    onCreditExpiryFacts: showCreditExpiryNotifications
   })
   commercialEdition.install()
   ipcMain.handle(IPC.R2M.BILLING_PARITY_FIXTURE, (event, command: unknown) => {
@@ -543,7 +610,7 @@ app.whenReady().then(() => {
     // 自分のAI発話も発言ログ・議事録へ記録
     // S4-6: idはSpeak側が採番。送達補正(同一idの再呼び出し)が同じセグメントを上書きする
     // S35 Phase2: windowは発話の実区間(me行のstartMs/endMs実尺。補正呼び出しでは来ない)
-    (id, source, spoken, window) => listen.addSpeakSegment(id, source, spoken, window),
+    (id, source, spoken, window, speechOutcome) => listen.addSpeakSegment(id, source, spoken, window, speechOutcome),
     (message) => listen.announceMessage(message),
     // S6-8: 通訳モード区間の実マイク名(取込セッションの解決優先+表示用)
     (label) => {
@@ -856,13 +923,33 @@ app.whenReady().then(() => {
           // pendingが永久滞留した(設定文言と実装の不一致)
           applyPendingProcessingMode()
           listen.setInitialCapabilitySelection(null)
-          listen.setSessionStamp(meetingStamp(new Date()))
+          const stamp = meetingStamp(new Date())
+          listen.setSessionStamp(stamp)
+          let finalization: import('@shared/types').MeetingFinalizationOutcome = { kind: 'complete', issues: [] }
+          const opened = MeetingRuntimeCoordinator.create(runtimeEpochs, `meeting-${randomUUID()}`, null, {
+            abortNonessential: () => speak.stopForMeetingEnd(),
+            quiesceSources: () => listenTapLifecycle?.stop(),
+            drainData: async () => {
+              const status = await listen.stop()
+              finalization = status.lastMeetingOutcome ?? {
+                kind: 'failed',
+                issues: [{ stage: 'translation', kind: 'error', reason: 'missing-meeting-finalization' }]
+              }
+              await relay?.stopMeeting()
+            },
+            finalizeArtifacts: () => finalization,
+            releaseResources: () => languageRuntime?.endMeeting()
+          })
+          if (!opened.ok) throw new Error('meeting-runtime-admission-failed')
+          meetingRuntime = opened.coordinator
         },
         startListen: async (recordingInput) => {
           const sttHint = recordingInput.sttHint === 'auto'
             ? 'auto'
             : toWireV1(recordingInput.sttHint)
-          return listen.start(preferencesToListenOptions(), { sttHint })
+          const status = await listen.start(preferencesToListenOptions(), { sttHint })
+          if (!status.listening) await meetingRuntime?.stop('user')
+          return status
         },
         startTap: async () => {
           const result = await listenTapLifecycle?.start()
@@ -872,34 +959,56 @@ app.whenReady().then(() => {
           '会議音声の取得を開始できませんでした。システムオーディオ録音の許可を確認して再度開始してください'
         ),
         rollback: async () => {
-          const failedStatus = await listen.stop()
-          await relay?.stopMeeting()
-          languageRuntime?.endMeeting()
-          return failedStatus
+          await meetingRuntime?.stop('user')
+          meetingRuntime = null
+          return listen.getStatus()
         }
       })
     }
   )
   // S47: 録音(音声の永続保存)のセッション単位オプトイン。既定オフ=文字起こし・議事録のみ
-  ipcMain.handle(IPC.R2M.RECORDING_SET, (_event, on: unknown) => {
-    listen.setRecordingEnabled(on === true)
+  ipcMain.handle(IPC.R2M.RECORDING_SET, async (_event, value: unknown) => {
+    const request = typeof value === 'object' && value !== null ? value as Record<string, unknown> : {}
+    const enabled = request.enabled === true
+    if (enabled && (request.policyVersion !== 'recording-v1' ||
+      typeof request.attestedAt !== 'string' || !Number.isFinite(Date.parse(request.attestedAt)) ||
+      !listen.currentMeetingId())) throw new Error('recording_authorization_required')
+    if (enabled) {
+      const meetingId = listen.currentMeetingId()
+      if (!meetingId) throw new Error('recording_authorization_required')
+      await listen.setRecordingEnabled(true, {
+        policyVersion: request.policyVersion as string,
+        attestedAt: request.attestedAt as string,
+        meetingId
+      })
+      return
+    }
+    // All four admissions are detached synchronously before either close is
+    // awaited: remote, mic, AI-sequential and AI-live.
+    const aiClose = speak.disableRecordingPersistence()
+    const meetingClose = listen.setRecordingEnabled(false)
+    const closed = await Promise.allSettled([aiClose, meetingClose])
+    const failed = closed.filter((result): result is PromiseRejectedResult => result.status === 'rejected')
+    if (failed.length > 0) {
+      listen.noteRecordingCloseIncomplete(['ai-sequential', 'ai-live'], failed[0].reason)
+      throw new Error('recording_close_incomplete')
+    }
   })
   ipcMain.handle(IPC.R2M.LISTEN_STOP, async () => {
-    listenTapLifecycle?.stop()
-    speak.stopLive()
-    const status = await listen.stop()
-    await relay?.stopMeeting()
-    languageRuntime?.endMeeting()
-    return status
+    const result = await meetingRuntime?.stop('user')
+    meetingRuntime = null
+    return { ...listen.getStatus(), ...(result ? { lastMeetingOutcome: result.artifact } : {}) }
   })
-  ipcMain.handle(IPC.R2M.THREAD_RESET, () => {
-    listen.resetThread(meetingStamp(new Date()))
+  ipcMain.handle(IPC.R2M.THREAD_RESET, async () => {
+    await speak.disableRecordingPersistence()
+    await listen.resetThread(meetingStamp(new Date()))
   })
   // S31-1: 通訳ボタン(GUI)。ホットキーと同じ状態機械を叩く=経路を二重に持たない
-  ipcMain.handle(IPC.R2M.SPEAK_PTT, (_e, action: 'tap' | 'hold-start' | 'hold-end') => {
+  ipcMain.handle(IPC.R2M.SPEAK_PTT, (_e, action: unknown) => {
     if (action === 'tap') speak.onHotkeyTap()
     else if (action === 'hold-start') speak.onPointerHoldStart()
-    else speak.onPointerHoldEnd()
+    else if (action === 'hold-end') speak.onPointerHoldEnd()
+    else throw new Error('ipc_payload_invalid')
   })
   ipcMain.handle(IPC.R2M.MINUTES_EXPORT, () => listen.exportMinutes())
   // S49: 議事録パネルの「全体を更新」/粒度変更。生成のみでファイルは書かない
@@ -916,7 +1025,7 @@ app.whenReady().then(() => {
     return res.canceled ? null : (res.filePaths[0] ?? null)
   })
   // S20/S26-6: 会議履歴(閲覧+フォルダ整理・リネーム・ゴミ箱移動。音声経路には触れない)
-  ipcMain.handle(IPC.R2M.HISTORY_LIST, () => listHistory())
+  ipcMain.handle(IPC.R2M.HISTORY_LIST, () => listHistory(listen.currentSessionStamp()))
   ipcMain.handle(IPC.R2M.HISTORY_GET, (_e, stamp: string) => getHistorySession(String(stamp)))
   ipcMain.handle(IPC.R2M.HISTORY_CREATE_FOLDER, (_e, name: string) => createFolder(String(name)))
   ipcMain.handle(
@@ -926,8 +1035,11 @@ app.whenReady().then(() => {
   )
   ipcMain.handle(
     IPC.R2M.HISTORY_CONTEXT_MENU,
-    (_e, target: { kind: 'session'; stamp: string } | { kind: 'folder'; id: string }) =>
-      showHistoryContextMenu(cockpit, target)
+    (_e, target: import('@shared/history').HistoryContextTarget) =>
+      showHistoryContextMenu(cockpit, target, listen.currentSessionStamp())
+  )
+  ipcMain.handle(IPC.R2M.HISTORY_BATCH, (_event, command: unknown) =>
+    runHistoryBatch(command, listen.currentSessionStamp())
   )
   ipcMain.handle(
     IPC.R2M.HEADER_MENU,
@@ -1078,8 +1190,12 @@ app.whenReady().then(() => {
   void audioDeviceStatus().then(publishDeviceStatus).catch(() => {})
   // 旧AUDIO_FLOW_REPORT(rendererの再生投入カウンタ報告)はS33-4bで撤去:
   // 再生カウンタはmain内のSpeakPlayback.counters()で完結する(S14-1 v3)
-  ipcMain.handle(IPC.R2M.SPEAK_COMMIT, (_e, text: string) => speak.commitText(text))
-  ipcMain.handle(IPC.R2M.SPEAK_LIVE, async (_e, on: boolean) => {
+  ipcMain.handle(IPC.R2M.SPEAK_COMMIT, (_e, text: unknown) => {
+    if (typeof text !== 'string' || text.length > 20_000) throw new Error('ipc_payload_invalid')
+    return speak.commitText(text)
+  })
+  ipcMain.handle(IPC.R2M.SPEAK_LIVE, async (_e, on: unknown) => {
+    if (typeof on !== 'boolean') throw new Error('ipc_payload_invalid')
     if (on) {
       await ensureMicAccess()
       if (!(await prepareFeatureStart('simultaneous'))) return
@@ -1101,7 +1217,9 @@ app.whenReady().then(() => {
   // 設定(GUIで完結)。GETはキー実値を含まないSafeSettings、SETは差分パッチを受ける。
   // 旧実装は全設定(APIキー平文含む)をrendererと往復させており不変条件違反だった
   ipcMain.handle(IPC.R2M.SETTINGS_GET, () => toSafeSettings(loadSettings()))
-  ipcMain.handle(IPC.R2M.SETTINGS_SET, async (_e, patch: SettingsPatch) => {
+  ipcMain.handle(IPC.R2M.SETTINGS_SET, async (_e, value: unknown) => {
+    const patch = parseSettingsPatch(value)
+    if (!patch) throw new Error('ipc_payload_invalid')
     const prev = loadSettings()
     const next = mergeSettingsPatch(prev, patch)
     saveSettings(next)
@@ -1197,18 +1315,19 @@ app.whenReady().then(() => {
 })
 
 const QUIT_CLEANUP_TIMEOUT_MS = 8_000
+let quitCleanupStarted = false
+let quitExitAuthorized = false
 
-app.on('will-quit', (e) => {
-  globalShortcut.unregisterAll()
-  stopFn?.()
-  listenTapLifecycle?.stop()
-  getCloudHealth().stop() // S32-2: プローブタイマーを畳む
-  // S33-2: 登録簿系(FM/翻訳/TTSレーン・whisperサーバ)を単一マネージャで畳む
-  // (旧: stopWhisperServer() と disposeAppleFmClients() の個別呼び出し)
-  disposeAllHelperProcesses()
-  speak?.stopLive()
-  // 通訳モード中に終了しても既定入力を実マイクへ必ず復元する(S6-8 v4: ルートマネージャ経由)
+app.on('before-quit', (e) => {
+  // Cleanup must start before Electron waits for renderer windows to close.
+  // app.exit() may re-enter before-quit on some Electron/test-host combinations.
+  // The authorized terminal pass must not be prevented, and concurrent quit
+  // requests must not start a second cleanup/guard.
+  if (quitExitAuthorized) return
   e.preventDefault()
+  if (quitCleanupStarted) return
+  quitCleanupStarted = true
+  // 通訳モード中に終了しても既定入力を実マイクへ必ず復元する(S6-8 v4: ルートマネージャ経由)
   // S30-11: 片付けが1つでもハングすると app.exit(0) に到達せず、
   // 「窓は閉じたのにプロセスとヘルパーが残り続ける」ゾンビ状態になる(実地2026-08-11/AP-09)。
   // 期限とexitの一意性は純ロジック(guardedQuit)が持ち、テストで守られている
@@ -1216,12 +1335,39 @@ app.on('will-quit', (e) => {
     timeoutMs: QUIT_CLEANUP_TIMEOUT_MS,
     onTimeout: () =>
       console.error(`[quit] cleanup timed out after ${QUIT_CLEANUP_TIMEOUT_MS}ms; forcing exit`),
-    exit: () => app.exit(0),
+    exit: () => {
+      quitExitAuthorized = true
+      // At this point cleanup has completed or the 8s deadline has fired.
+      // Electron's app.exit()/process.exit()/SIGTERM can synchronously wait on
+      // an attached inspector or native teardown hook (actual packaged
+      // reproduction). Cleanup is already complete (or the 8s deadline won),
+      // so use Node's pinned direct-exit binding; keep SIGKILL only as the
+      // mechanically unreachable fallback if that pinned binding disappears.
+      const directExit = (process as NodeJS.Process & { reallyExit?: (code: number) => never }).reallyExit
+      if (directExit) directExit.call(process, 0)
+      process.kill(process.pid, 'SIGKILL')
+    },
     cleanup: async () => {
+      // Arm guardedQuit's deadline before any disposer can enter a native or
+      // helper boundary. A synchronous-looking disposer outside this guard
+      // previously stranded the actual packaged process indefinitely.
+      globalShortcut.unregisterAll()
+      stopFn?.()
+      listenTapLifecycle?.stop()
+      getCloudHealth().stop() // S32-2: プローブタイマーを畳む
+      // S33-2: 登録簿系(FM/翻訳/TTSレーン・whisperサーバ)を単一マネージャで畳む
+      // (旧: stopWhisperServer() と disposeAppleFmClients() の個別呼び出し)
+      disposeAllHelperProcesses()
+      speak?.stopLive()
       // S12-4: Listen中の終了でも発言ログ・議事録を保存する(停止忘れ→⌘Qで会議記録が
       // 丸ごと消える実地リスクの防止。録音wavは連続書き込みだがmd保存はstop()のみだった)
-      await listen?.stop().catch(() => {})
-      await commercialEdition?.relay?.stopMeeting().catch(() => {})
+      if (meetingRuntime) {
+        await meetingRuntime.stop('quit').catch(() => {})
+        meetingRuntime = null
+      } else {
+        await listen?.stop().catch(() => {})
+        await commercialEdition?.relay?.stopMeeting().catch(() => {})
+      }
       commercialEdition?.relay?.dispose()
       // S33-4a: マイク取込セッションの区間制御を畳む(feed本体はstopTrackedSessionsが安全網)
       mic?.dispose()

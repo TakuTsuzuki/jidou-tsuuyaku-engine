@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { pcm16ToWav } from '@shared/wav'
 import type { SpeakPlaybackPosition } from '@shared/playbackPosition'
+import type { NinjaMicWriterDiagnosticsV1 } from '../src/main/audio/NinjaMicWriterDiagnostics'
+import type { PlaybackTerminalFact } from '@shared/speechOutcome'
+import type { NinjaMicWriteReceiptV2 } from '../src/main/audio/NinjaMicWriteReceiptV2'
+import type { PcmWriteAdmission } from '../src/main/audio/pcmPlayer'
 import {
   shouldAcceptSpeakChunk,
   SpeakPlayback,
@@ -25,7 +29,7 @@ interface FakePlayer {
   aborted: boolean
   running: boolean
   start(device: string): void
-  write(frame: ArrayBuffer | Buffer): boolean
+  write(frame: ArrayBuffer | Buffer): PcmWriteAdmission
   end(): void
   abort(): void
   isRunning(): boolean
@@ -34,6 +38,7 @@ interface FakePlayer {
 function makeHarness(opts: {
   devices?: Array<{ name: string; inputs: number; outputs: number }>
   retryMs?: number
+  diagnostics?: NinjaMicWriterDiagnosticsV1[]
 } = {}): {
   playback: SpeakPlayback
   players: FakePlayer[]
@@ -41,6 +46,7 @@ function makeHarness(opts: {
   onStreamDrained: ReturnType<typeof vi.fn>
   onTtsDone: ReturnType<typeof vi.fn>
   onMessage: ReturnType<typeof vi.fn>
+  terminalFacts: PlaybackTerminalFact[]
   setDevices(devices: Array<{ name: string; inputs: number; outputs: number }>): void
 } {
   const players: FakePlayer[] = []
@@ -48,6 +54,8 @@ function makeHarness(opts: {
   const onStreamDrained = vi.fn()
   const onTtsDone = vi.fn()
   const onMessage = vi.fn()
+  const terminalFacts: PlaybackTerminalFact[] = []
+  const diagnostics = [...(opts.diagnostics ?? [])]
   let devices = opts.devices ?? [
     { name: 'MacBook Pro Speakers', inputs: 0, outputs: 1 },
     { name: 'NinjaMic 16ch', inputs: 16, outputs: 16 }
@@ -69,9 +77,9 @@ function makeHarness(opts: {
           this.running = true
         },
         write(frame: ArrayBuffer | Buffer) {
-          if (!this.running || this.ended) return false
+          if (!this.running || this.ended) return { kind: 'closed' as const }
           this.written.push(Buffer.isBuffer(frame) ? Buffer.from(frame) : Buffer.from(frame))
-          return true
+          return { kind: 'admitted' as const, backpressured: false }
         },
         end() {
           this.ended = true
@@ -92,6 +100,14 @@ function makeHarness(opts: {
     onPosition: (p) => positions.push(p),
     onStreamDrained,
     onTtsDone,
+    ...(opts.diagnostics ? {
+      writerDiagnostics: async () => {
+        const next = diagnostics.shift()
+        if (!next) throw new Error('diagnostics fixture exhausted')
+        return next
+      }
+    } : {}),
+    onTerminalFact: (fact) => terminalFacts.push(fact),
     onMessage,
     retryMs: opts.retryMs ?? 5
   })
@@ -102,6 +118,7 @@ function makeHarness(opts: {
     onStreamDrained,
     onTtsDone,
     onMessage,
+    terminalFacts,
     setDevices: (next) => {
       devices = next
     }
@@ -146,6 +163,23 @@ describe('S33-4b SpeakPlayback: ストリームレーン(realtime/live)', () => 
     const r3 = h.playback.pushStreamChunk(chunk(300))
     expect(r3.routedToMeeting).toBe(true)
     expect(h.players[0].written).toHaveLength(3)
+  })
+
+  it('sink解決待ちqueueは有限で、上限超過chunkをeffect0+明示的undeliveredにする', () => {
+    const h = makeHarness()
+    const oversized = new Int16Array(24_000 * 30 + 1).buffer
+    const result = h.playback.pushStreamChunk(oversized)
+    const repeated = h.playback.pushStreamChunk(oversized)
+    expect(result).toEqual({ accepted: false, routedToMeeting: false, admission: 'backpressure' })
+    expect(repeated).toEqual(result)
+    expect(h.players).toHaveLength(0)
+    expect(h.playback.counters().chunksOut).toBe(0)
+    expect(h.terminalFacts).toEqual([
+      { kind: 'undelivered', lastFact: 'none', reason: 'backpressure' },
+      { kind: 'undelivered', lastFact: 'none', reason: 'backpressure' }
+    ])
+    expect(h.onMessage).toHaveBeenCalledOnce()
+    expect(h.onMessage).toHaveBeenCalledWith(expect.stringContaining('上限'))
   })
 
   it('CORE-3/AP-05フェイルクローズ: 仮想マイク不在ではプレイヤーを一切起動しない(スピーカーへ出さない)', async () => {
@@ -286,6 +320,62 @@ describe('S33-4b SpeakPlayback: ストリームレーン(realtime/live)', () => 
 })
 
 describe('S33-4b SpeakPlayback: TTSレーン(逐次通訳ローカル/直接発話)', () => {
+  it('P23: exact nmwr/v2 correlationをpayload単位のNinjaMic committed terminalとして公開する', async () => {
+    const h = makeHarness()
+    await h.playback.playTts(Buffer.from(pcm16ToWav(new Int16Array(160), 16_000)))
+    const receipt: NinjaMicWriteReceiptV2 = {
+      abiVersion: 2, byteSize: 112, ownerClientId: 7, ownerGeneration: 9, ownerProcessId: 1234,
+      helperGeneration: 3n, routeSequence: 4n, descriptorSequence: 5n,
+      descriptorStartFrameCursor: 100n, descriptorEndFrameCursor: 580n,
+      observedCommittedFrameCounter: 580n, payloadByteCount: 320n,
+      payloadSha256: 'ab'.repeat(32)
+    }
+    h.players[0].handlers.onDrained({
+      playedFrames: 160,
+      ninjaMicWrite: { kind: 'payload-committed', receipt }
+    })
+
+    expect(h.terminalFacts).toEqual([{
+      kind: 'ninjamic-payload-committed', playbackGeneration: 1, playedFrames: 160,
+      ownerClientId: 7, ownerGeneration: 9, ownerProcessId: 1234,
+      helperGeneration: '3', routeSequence: '4', descriptorSequence: '5',
+      descriptorStartFrameCursor: '100', descriptorEndFrameCursor: '580',
+      observedCommittedFrameCounter: '580', payloadByteCount: '320',
+      payloadSha256: 'ab'.repeat(32), confirmation: 'nmwr-v2-exact'
+    }])
+    expect(h.onTtsDone).toHaveBeenCalledOnce()
+  })
+
+  it('P22/P23: nmws/v1 before/after counterは同一writer進行のみを示しpayload commitには昇格しない', async () => {
+    const diag = (counter: bigint): NinjaMicWriterDiagnosticsV1 => ({
+      abiVersion: 1, byteSize: 32, phase: 'Owned', ownerClientId: 7,
+      ownerGeneration: 9, ownerProcessId: 1234, committedFrameCounter: counter
+    })
+    const h = makeHarness({ diagnostics: [diag(100n), diag(1_700n)] })
+    await h.playback.playTts(Buffer.from(pcm16ToWav(new Int16Array(1_600), 16_000)))
+    h.players[0].handlers.onDrained({ playedFrames: 1_600 })
+    await flush()
+
+    expect(h.terminalFacts).toEqual([{
+      kind: 'driver-progress-observed', playbackGeneration: 1, playedFrames: 1_600,
+      ownerClientId: 7, ownerGeneration: 9, ownerProcessId: 1234,
+      committedFrameCounterBefore: '100', committedFrameCounterAfter: '1700',
+      committedFramesObserved: '1600', confirmation: 'payload-uncorrelated'
+    }])
+    expect(h.onTtsDone).toHaveBeenCalledOnce()
+  })
+
+  it('P22 false-green control: diagnostics consumerを除くとplayback-completed止まりでNinjaMic commitを主張しない', async () => {
+    const h = makeHarness()
+    await h.playback.playTts(Buffer.from(pcm16ToWav(new Int16Array(160), 16_000)))
+    h.players[0].handlers.onDrained({ playedFrames: 160 })
+    expect(h.terminalFacts).toEqual([{
+      kind: 'playback-completed', playbackGeneration: 1, playedFrames: 160,
+      routeProof: 'diagnostics-unavailable'
+    }])
+    expect(h.terminalFacts.some((fact) => fact.kind === 'driver-progress-observed')).toBe(false)
+  })
+
   it('WAVを解析してspeak-ttsプレイヤー(WAVレート・preroll 0)で再生し、drainedでonTtsDone', async () => {
     const h = makeHarness()
     const pcm = new Int16Array(1_600).fill(2_000)

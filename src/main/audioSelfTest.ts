@@ -1,5 +1,6 @@
 import { resolveVirtualMicName } from '@shared/virtualMic'
 import type { LoopbackResult } from '@shared/types'
+import type { PcmWriteAdmission } from './audio/pcmPlayer'
 
 /**
  * S6-7(S33-4b): AI音声経路の自己診断(mainプロセス所有)。
@@ -20,7 +21,7 @@ export interface SelfTestDeviceSnapshot {
 
 export interface SelfTestPlayerLike {
   start(deviceName: string): void
-  write(frame: ArrayBuffer | Buffer): boolean
+  write(frame: ArrayBuffer | Buffer): PcmWriteAdmission
   end(): void
   abort(): void
   isRunning(): boolean
@@ -112,7 +113,9 @@ export async function runVirtualMicSelfTest(deps: AudioSelfTestDeps): Promise<Lo
     clearTimeout(timeout)
     if (readiness !== 'ready') return 'unavailable'
     player.start(name)
-    player.write(selfTestTonePcm(TONE_RATE, deps.toneMs ?? 400))
+    if (player.write(selfTestTonePcm(TONE_RATE, deps.toneMs ?? 400)).kind !== 'admitted') {
+      return 'unavailable'
+    }
     player.end()
     await new Promise((resolve) => setTimeout(resolve, deps.listenMs ?? 700))
   } finally {

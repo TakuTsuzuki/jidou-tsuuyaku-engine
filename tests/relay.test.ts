@@ -26,7 +26,7 @@ import {
 import { CommercialRelayCoordinator } from '../src/main/commercial/relay/coordinator'
 import type { CommercialController } from '../src/main/commercial/auth'
 import type {
-  RelaySessionReference,
+  RelayStartedSessionReference,
   StartSessionInput
 } from '../src/main/commercial/relay/protocol'
 
@@ -35,12 +35,26 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-const relaySession = (generation: number): RelaySessionReference => ({
+const runway = {
+  rateCardVersion: 'rate-v1',
+  inputWindowSeconds: 60,
+  refillIntervalSeconds: 5,
+  responseHolds: 2,
+  maxTransferRealtimeMultiplier: 4 as const,
+  warningThresholds: {
+    preSessionMinutes: 90 as const,
+    inSessionMinutes: [20, 10, 5] as const,
+    purchasePrompt: { remainingMinutes: [10] as const, onExhaustion: true as const }
+  }
+}
+
+const relaySession = (generation: number): RelayStartedSessionReference => ({
   session_id: `00000000-0000-4000-8000-${String(generation).padStart(12, '0')}`,
   meeting_id: 'meeting-topup',
   ws_url: 'wss://relay.example/ws/relay',
   protocol_version: 1,
-  session_generation: generation
+  session_generation: generation,
+  runway
 })
 
 class FakeCoordinatorClient {
@@ -102,7 +116,7 @@ const relayAttempt = (
 }
 
 function coordinatorFixture(
-  start: (input: StartSessionInput, attempt: number) => Promise<RelaySessionReference>,
+  start: (input: StartSessionInput, attempt: number) => Promise<RelayStartedSessionReference>,
   fixtureOptions: { autoReady?: boolean } = {}
 ): {
   coordinator: CommercialRelayCoordinator
@@ -114,6 +128,7 @@ function coordinatorFixture(
   readyEpochs: number[]
   failedEpochs: Array<{ activeEpoch: number; retryable: boolean }>
   gaps: Array<{ type: 'language_switch_cloud_gap'; meetingId: string; fromActiveEpoch: number; toActiveEpoch: number; lane: 'remote' | 'my' }>
+  uiEvents: Array<{ type: string; runway?: unknown }>
 } {
   const starts: StartSessionInput[] = []
   let attempts = 0
@@ -149,10 +164,11 @@ function coordinatorFixture(
   const readyEpochs: number[] = []
   const failedEpochs: Array<{ activeEpoch: number; retryable: boolean }> = []
   const gaps: Array<{ type: 'language_switch_cloud_gap'; meetingId: string; fromActiveEpoch: number; toActiveEpoch: number; lane: 'remote' | 'my' }> = []
+  const uiEvents: Array<{ type: string; runway?: unknown }> = []
   let sawUnavailable = false
   coordinator.setHooks({
     onMessage: (message) => messages.push(message),
-    onUiEvent: vi.fn(),
+    onUiEvent: (event) => uiEvents.push(event),
     onAvailability: (state) => {
       availability.push({ available: state.available, reason: state.reason })
       sawUnavailable ||= !state.available
@@ -166,7 +182,7 @@ function coordinatorFixture(
     onCloudAttemptFailed: (activeEpoch, _reason, retryable) => failedEpochs.push({ activeEpoch, retryable }),
     onLanguageSwitchCloudGap: (gap) => gaps.push(gap)
   })
-  return { coordinator, starts, clients, messages, availability, recovered, readyEpochs, failedEpochs, gaps }
+  return { coordinator, starts, clients, messages, availability, recovered, readyEpochs, failedEpochs, gaps, uiEvents }
 }
 
 describe('S39 relay contract pure logic', () => {
@@ -221,6 +237,45 @@ describe('S39 relay contract pure logic', () => {
       { type: 'language_switch_cloud_gap', meetingId: 'meeting-a', fromActiveEpoch: 1, toActiveEpoch: 2, lane: 'my' }
     ])
     expect(queue.drain('meeting-a', 1, 2).gaps).toEqual([])
+  })
+
+  it('replacement PCM queueはitem/byte/timeをboundedにしcapacity超過をtyped backpressureにする', () => {
+    let now = 0
+    const queue = new RelayEpochPcmQueue({ maxItems: 2, maxBytes: 4, maxAgeMs: 10, now: () => now })
+    expect(queue.push({ activeEpoch: 1, lane: 'remote', pcm: Buffer.from([1, 2]) })).toMatchObject({ accepted: true })
+    expect(queue.push({ activeEpoch: 1, lane: 'my', pcm: Buffer.from([3, 4]) })).toMatchObject({ accepted: true })
+    expect(queue.push({ activeEpoch: 1, lane: 'remote', pcm: Buffer.from([5]) }))
+      .toEqual({ accepted: false, reason: 'capacity', queuedItems: 2, queuedBytes: 4 })
+    now = 11
+    expect(queue.push({ activeEpoch: 2, lane: 'remote', pcm: Buffer.from([6]) }))
+      .toEqual({ accepted: false, reason: 'expired', queuedItems: 0, queuedBytes: 0 })
+    expect(queue.push({ activeEpoch: 2, lane: 'remote', pcm: Buffer.from([6]) })).toMatchObject({ accepted: true })
+  })
+
+  it('relay HTTP has an absolute Abort deadline and abortAll releases a half-open request', async () => {
+    vi.useFakeTimers()
+    const signals: AbortSignal[] = []
+    const fetcher = vi.fn(async (_input: unknown, init?: RequestInit) => {
+      signals.push(init?.signal as AbortSignal)
+      return await new Promise<Response>(() => undefined)
+    })
+    const api = new RelaySessionApi({
+      apiUrl: 'https://api.example', accessToken: async () => 'token', fetch: fetcher as typeof fetch,
+      requestDeadlineMs: 25
+    })
+    const first = api.active()
+    const firstRejected = expect(first).rejects.toThrow('connection_failed')
+    await vi.advanceTimersByTimeAsync(25)
+    await firstRejected
+    expect(signals[0].aborted).toBe(true)
+
+    const second = api.active()
+    const secondRejected = expect(second).rejects.toThrow('connection_failed')
+    await Promise.resolve(); await Promise.resolve()
+    expect(fetcher).toHaveBeenCalledTimes(2)
+    api.abortAll()
+    await secondRejected
+    expect(signals[1].aborted).toBe(true)
   })
 
   it('再接続URLは契約のquery 4項だけを付け、tokenを含めない', () => {
@@ -403,8 +458,17 @@ describe('S39 relay HTTP and WebSocket boundaries', () => {
             protocol_version: 1,
             session_generation: 2,
             rate_card_version: 'v1',
-            runway: {},
-            warning_thresholds: {}
+            runway: {
+              input_window_seconds: 60,
+              refill_interval_seconds: 5,
+              response_holds: 2,
+              max_transfer_realtime_multiplier: 4
+            },
+            warning_thresholds: {
+              pre_session_minutes: 90,
+              in_session_minutes: [20, 10, 5],
+              purchase_prompt: { remaining_minutes: [10], on_exhaustion: true }
+            }
           }),
           { status: 201, headers: { 'Content-Type': 'application/json' } }
         )
@@ -625,6 +689,40 @@ describe('S39 relay HTTP and WebSocket boundaries', () => {
 })
 
 describe('S11-6/S11-7 relay activeEpoch transaction', () => {
+  it('Q20: current meetingのrate/runwayを複製固定し、次meetingだけ新versionを表示する', async () => {
+    let sourceRunway = { ...runway }
+    const fixture = coordinatorFixture(async (_input, attempt) => ({
+      ...relaySession(attempt + 1), runway: sourceRunway
+    }))
+    await fixture.coordinator.startMeeting('meeting-rate-v1', relayAttempt('en'))
+    const first = fixture.uiEvents.find((event) => event.type === 'runway_snapshot')?.runway as typeof runway
+    expect(first.rateCardVersion).toBe('rate-v1')
+    expect(Object.isFrozen(first)).toBe(true)
+
+    sourceRunway.rateCardVersion = 'mutated-outside-session'
+    expect(first.rateCardVersion).toBe('rate-v1')
+
+    await fixture.coordinator.stopMeeting()
+    sourceRunway = { ...runway, rateCardVersion: 'rate-v2', inputWindowSeconds: 75 }
+    await fixture.coordinator.startMeeting('meeting-rate-v2', relayAttempt('en', 'ja', 1))
+    const snapshots = fixture.uiEvents.filter((event) => event.type === 'runway_snapshot')
+    expect(snapshots.map((event) => (event.runway as typeof runway).rateCardVersion)).toEqual(['rate-v1', 'rate-v2'])
+    expect((snapshots.at(-1)?.runway as typeof runway).inputWindowSeconds).toBe(75)
+  })
+
+  it('Q20: logical replacementがcurrent meetingのrate/runwayを差し替えるとsessionを閉じてfail-closedにする', async () => {
+    const fixture = coordinatorFixture(async (_input, attempt) => ({
+      ...relaySession(attempt + 1),
+      runway: attempt === 0 ? runway : { ...runway, rateCardVersion: 'rate-v2' }
+    }))
+    await fixture.coordinator.startMeeting('meeting-pinned', relayAttempt('en', 'ja', 1))
+    await expect(fixture.coordinator.setCloudAttempt(relayAttempt('ko', 'ja', 2))).resolves.toBe(false)
+    const snapshots = fixture.uiEvents.filter((event) => event.type === 'runway_snapshot')
+    expect(snapshots).toHaveLength(1)
+    expect((snapshots[0]!.runway as typeof runway).rateCardVersion).toBe('rate-v1')
+    expect(fixture.availability.at(-1)).toEqual({ available: false, reason: 'protocol_error' })
+  })
+
   it('201では復帰せずcurrent WS readyだけを適用し、rapid A/Bのstale readyを無視する', async () => {
     const fixture = coordinatorFixture(async (_input, attempt) => relaySession(attempt + 1), { autoReady: false })
     const a = relayAttempt('en', 'ja', 1)
@@ -659,6 +757,7 @@ describe('S11-6/S11-7 relay activeEpoch transaction', () => {
     vi.useFakeTimers()
     const fixture = coordinatorFixture(async (_input, attempt) => relaySession(attempt + 1))
     await fixture.coordinator.startMeeting('meeting-topup', relayAttempt('en'))
+    expect(fixture.uiEvents).toContainEqual({ type: 'runway_snapshot', runway })
     fixture.clients[0]!.emit({ type: 'quota_exhausted', seq: 1, session_generation: 1 })
     await fixture.coordinator.stopMeeting()
     expect(fixture.coordinator.currentCloudAttempt()).toBeNull()

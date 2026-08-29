@@ -1,5 +1,5 @@
 import { LANG_LABEL } from './types'
-import type { Lang, ListenLang, TranscriptSegment } from './types'
+import type { Lang, ListenLang, MeetingFinalizationOutcome, TranscriptSegment } from './types'
 import type { MeetingHealth } from './meetingLog'
 
 /**
@@ -34,6 +34,33 @@ export interface HistoryListData {
   folders: HistoryFolder[]
   entries: HistoryEntry[]
 }
+
+export type HistoryBatchAction =
+  | { kind: 'move-folder'; folderId: string | null }
+  | { kind: 'delete-recordings' }
+  | { kind: 'set-audio-protected'; protected: boolean }
+  | { kind: 'trash-meetings' }
+
+/** Renderer sends identifiers only. Main resolves every path from current history. */
+export interface HistoryBatchCommand {
+  /** A user intent identity. Same id retries; a new id is a new operation. */
+  operationId: string
+  stamps: string[]
+  action: HistoryBatchAction
+}
+
+export type HistoryContextTarget =
+  | { kind: 'session'; stamp: string }
+  | { kind: 'sessions'; stamps: string[] }
+  | { kind: 'folder'; id: string }
+
+export type HistoryBatchItemResult =
+  | { stamp: string; status: 'succeeded' }
+  | { stamp: string; status: 'failed'; code: 'io-failed' | 'unsupported-legacy-format' }
+
+export type HistoryBatchResult =
+  | { kind: 'rejected'; code: 'invalid-request' | 'not-current-history' | 'active-meeting' | 'folder-not-found'; results: [] }
+  | { kind: 'success' | 'partial' | 'failed'; results: HistoryBatchItemResult[] }
 
 /**
  * S26-6: ユーザー編集メタデータ(userData/history-meta.json)。
@@ -122,6 +149,8 @@ export interface HistorySessionData {
   source?: 'v2' | 'md'
   /** S35 Phase3: v2閲覧のヘルス(破損を隠さず表示する)。mdはundefined */
   health?: MeetingHealth
+  /** Canonical terminal result folded from the append-only meeting log. */
+  finalization?: MeetingFinalizationOutcome
 }
 
 /**

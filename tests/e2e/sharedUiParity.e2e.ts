@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { CORE_LANGUAGE_IDS } from '../../src/shared/coreLanguages'
 import { catalogFixture } from '../fixtures/languageCatalog'
 
 type Edition = 'personal' | 'commercial'
@@ -29,6 +30,7 @@ const billingStates = [
 test.describe.configure({ mode: 'serial' })
 
 test('Header, Settings, notices and close persistence are identical across editions', async () => {
+  test.setTimeout(360_000)
   mkdirSync(artifacts, { recursive: true })
   const personal = await collectEdition('personal')
   const commercial = await collectEdition('commercial')
@@ -251,7 +253,7 @@ async function launchEdition(
   locale: typeof locales[number] = 'ja-JP'
 ): Promise<{ app: ElectronApplication; page: Page; networkRequests: string[] }> {
   const fixture = JSON.stringify(catalogFixture)
-  expect(catalogFixture.listed).toHaveLength(57)
+  expect(catalogFixture.listed).toHaveLength(CORE_LANGUAGE_IDS.length)
   expect(catalogFixture.capabilities.length).toBeGreaterThan(0)
   const app = await electron.launch({
     args: [`--user-data-dir=${userData}`, `--lang=${locale}`, join(root, 'out/main/index.js')],

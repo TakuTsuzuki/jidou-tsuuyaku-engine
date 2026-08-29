@@ -67,7 +67,8 @@ async function captureEdition(edition: Edition): Promise<Map<string, Capture>> {
       element.parentElement?.querySelector(':scope > span')?.textContent?.trim()))).toEqual(['相手の言語', '自分の言語'])
     await expect(meeting).toHaveValue('en')
     await expect(mine).toHaveValue('ja')
-    await expect(meeting.getByRole('option', { name: '日本語' })).toHaveCount(0)
+    // S46: same-language meeting/minutes mode is a valid product selection.
+    await expect(meeting.getByRole('option', { name: '日本語' })).toHaveCount(1)
     await expect(mine.getByRole('option', { name: 'English' })).toHaveCount(1)
     await expect(header.getByRole('button')).toHaveCount(0)
     await expect(header.getByRole('dialog')).toHaveCount(0)

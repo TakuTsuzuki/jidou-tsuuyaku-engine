@@ -207,6 +207,7 @@ body {
 }
 .session-row:hover { background: var(--bg); }
 .session-row.active { background: #21365c; }
+.session-row.selected { outline: 1px solid var(--accent); outline-offset: -1px; }
 .session-title {
   flex: 1;
   min-width: 0;
@@ -230,6 +231,29 @@ body {
   font-weight: 700;
   padding: 1px 7px;
 }
+.history-batch-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin: 4px 0 8px;
+  padding: 7px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  font-size: 11px;
+}
+.history-batch-bar select,
+.history-batch-bar button {
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--text);
+  padding: 4px 6px;
+  font-size: 11px;
+}
+.history-batch-message { color: var(--muted); font-size: 11px; margin: 4px 6px 8px; }
 
 /* S26: 閲覧モードのバナー */
 .viewing-banner {

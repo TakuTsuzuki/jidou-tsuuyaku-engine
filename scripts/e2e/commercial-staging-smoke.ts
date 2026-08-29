@@ -2,7 +2,7 @@
  * Commercial staging smoke (server更新後の受入確認):
  * commercial editionビルドを実envで起動し、
  *   ① editionがcommercialであること
- *   ② JIDO_COMMERCIAL_API_URL(staging)への到達性(healthz/readyz 200)
+ *   ② byte-fixed root/server authorityが解決したAPIへの到達性(healthz/readyz 200)
  *   ③ アプリがログイン前状態まで正常到達すること(UIスクリーンショット)
  * を検証する。認証(Google PKCE)は人間の操作なので本スモークの対象外。
  * 通訳経路そのものの実測は server/packages/core/scripts/context-cost.ts が担う。
@@ -12,6 +12,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { _electron as electron, type ElectronApplication } from 'playwright'
+import { commercialRuntimeConfig } from '../../src/main/commercial/config'
 
 const root = resolve(__dirname, '../..')
 const artifacts = join(root, 'test-results/commercial-staging')
@@ -22,11 +23,16 @@ let app: ElectronApplication | null = null
 async function main(): Promise<void> {
   mkdirSync(artifacts, { recursive: true })
 
-  const apiUrl = process.env.JIDO_COMMERCIAL_API_URL
-  if (!apiUrl) throw new Error('JIDO_COMMERCIAL_API_URL is required (.env)')
+  const runtime = commercialRuntimeConfig()
+  if (!runtime) {
+    throw new Error('byte-fixed commercial root/server authority is required')
+  }
+  const apiUrl = runtime.apiUrl
 
-  const health = await fetch(`${apiUrl}/healthz`).then((r) => r.status)
-  const ready = await fetch(`${apiUrl}/readyz`).then((r) => r.status)
+  const health = await fetch(`${apiUrl}/healthz`, { signal: AbortSignal.timeout(8_000) })
+    .then((r) => r.status)
+  const ready = await fetch(`${apiUrl}/readyz`, { signal: AbortSignal.timeout(8_000) })
+    .then((r) => r.status)
   if (health !== 200 || ready !== 200) throw new Error(`staging unhealthy: healthz=${health} readyz=${ready}`)
 
   execFileSync(join(root, 'node_modules/.bin/electron-vite'), ['build'], {
@@ -69,6 +75,11 @@ async function main(): Promise<void> {
     ok: true,
     edition: auth.edition,
     apiUrl,
+    authority: {
+      releaseTargetId: runtime.releaseTargetId,
+      credentialMetadataSha256: runtime.credentialMetadataSha256,
+      endpointMetadataSha256: runtime.endpointMetadataSha256
+    },
     staging: { healthz: health, readyz: ready },
     ui: { textLength: uiProbe.textLength, hasLoginAffordance: uiProbe.hasLoginAffordance },
     checkedAt: new Date().toISOString()

@@ -1,7 +1,10 @@
 import { resolveVirtualMicName } from '@shared/virtualMic'
 import { parseWavPcm16 } from '@shared/wav'
 import type { SpeakPlaybackPosition } from '@shared/playbackPosition'
-import type { PcmPlayerPosition } from '../audio/pcmPlayer'
+import type { PcmPlayerPosition, PcmWriteAdmission } from '../audio/pcmPlayer'
+import type { NinjaMicWriterDiagnosticsV1 } from '../audio/NinjaMicWriterDiagnostics'
+import type { PlaybackTerminalFact } from '@shared/speechOutcome'
+import type { NinjaMicPayloadCorrelation } from '../audio/NinjaMicWriteReceiptV2'
 
 /**
  * S33-4b: AI音声再生の所有者(mainプロセス)。
@@ -50,14 +53,15 @@ export interface PlaybackDeviceSnapshot {
 
 export interface SpeakPlayerHandlers {
   onPosition(position: PcmPlayerPosition): void
-  onDrained(info: { playedFrames: number }): void
+  onDrained(info: { playedFrames: number; ninjaMicWrite?: NinjaMicPayloadCorrelation }): void
   onError(message: string): void
   onExit(info: { reason: string }): void
+  onWritable(): void
 }
 
 export interface SpeakPlayerLike {
   start(deviceName: string): void
-  write(frame: ArrayBuffer | Buffer): boolean
+  write(frame: ArrayBuffer | Buffer): PcmWriteAdmission
   end(): void
   abort(): void
   isRunning(): boolean
@@ -79,6 +83,9 @@ export interface SpeakPlaybackDeps {
   onStreamDrained(): void
   /** TTS再生完了(逐次ローカルレーンのspeaking→idle遷移の駆動源=R10) */
   onTtsDone(): void
+  /** Production nmws consumer. Omitted fixtures can prove playback only, never route commit. */
+  writerDiagnostics?(): Promise<NinjaMicWriterDiagnosticsV1>
+  onTerminalFact?(fact: PlaybackTerminalFact): void
   onMessage?(message: string): void
   retryMs?: number
 }
@@ -98,6 +105,7 @@ export class SpeakPlayback {
   private generation = 0
   private routed: boolean | null = null
   private sinkWarned = false
+  private backpressureWarned = false
 
   // S14カウンタ(セッション・世代をまたぐ累計)
   private chunksOut = 0
@@ -112,35 +120,43 @@ export class SpeakPlayback {
   private tts: SpeakPlayerLike | null = null
   private ttsGeneration = 0
   private ttsCompleted = false
+  private streamWriterBaseline: NinjaMicWriterDiagnosticsV1 | null = null
+  private ttsWriterBaseline: NinjaMicWriterDiagnosticsV1 | null = null
 
   constructor(private readonly deps: SpeakPlaybackDeps) {}
 
   // ---- ストリームレーン(realtime/live 24kHz PCM16) ----
 
-  pushStreamChunk(pcm: ArrayBuffer): { accepted: boolean; routedToMeeting: boolean } {
+  pushStreamChunk(pcm: ArrayBuffer): { accepted: boolean; routedToMeeting: boolean; admission: 'admitted' | 'backpressure' | 'closed' } {
     const samples = new Int16Array(pcm)
-    if (samples.length === 0) return { accepted: false, routedToMeeting: this.routed === true }
+    if (samples.length === 0) return { accepted: false, routedToMeeting: this.routed === true, admission: 'closed' }
     if (!shouldAcceptSpeakChunk(this.lastDoneAt, Date.now())) {
-      return { accepted: false, routedToMeeting: false }
+      return { accepted: false, routedToMeeting: false, admission: 'closed' }
     }
     this.streamActive = true
-    this.chunksOut += 1
     for (let i = 0; i < samples.length; i++) {
       const a = Math.abs(samples[i] / 32_768)
       if (a > this.pushPeak) this.pushPeak = a
     }
     const frame = Buffer.from(pcm)
     if (this.stream?.isRunning()) {
-      this.stream.write(frame)
+      const admission = this.stream.write(frame)
+      if (admission.kind !== 'admitted') {
+        const queued = this.queuePending(frame)
+        if (!queued) this.reportBackpressure()
+        if (queued) this.noteChunkAccepted()
+        return { accepted: queued, routedToMeeting: false, admission: queued ? 'admitted' : admission.kind }
+      }
     } else {
       // sink解決待ち。確立時にまとめて流す(上限=リング容量相当)
-      if (this.pendingBytes + frame.byteLength <= PENDING_MAX_BYTES) {
-        this.pending.push(frame)
-        this.pendingBytes += frame.byteLength
+      if (!this.queuePending(frame)) {
+        this.reportBackpressure()
+        return { accepted: false, routedToMeeting: false, admission: 'backpressure' }
       }
       this.ensureStreamSink()
     }
-    return { accepted: true, routedToMeeting: this.routed === true }
+    this.noteChunkAccepted()
+    return { accepted: true, routedToMeeting: this.routed === true, admission: 'admitted' }
   }
 
   /**
@@ -164,6 +180,7 @@ export class SpeakPlayback {
         this.rolloverCounters()
         player.abort()
       }
+      this.deps.onTerminalFact?.({ kind: 'cancelled', playbackGeneration: this.generation })
       return
     }
     if (player?.isRunning()) {
@@ -184,6 +201,7 @@ export class SpeakPlayback {
     this.pending = []
     this.pendingBytes = 0
     this.stream = null
+    this.deps.onTerminalFact?.({ kind: 'undelivered', lastFact: 'none', reason: 'no-route' })
     queueMicrotask(() => this.deps.onStreamDrained())
   }
 
@@ -202,6 +220,9 @@ export class SpeakPlayback {
     const parsed = parseWavPcm16(bytes)
     if (!parsed) {
       this.deps.onMessage?.('TTS音声の形式を解析できないため再生できません(相手に届きません)')
+      queueMicrotask(() => this.deps.onTerminalFact?.({
+        kind: 'undelivered', lastFact: 'none', reason: 'route-closed'
+      }))
       this.completeTtsSoon(generation)
       return { routedToMeeting: false }
     }
@@ -218,9 +239,12 @@ export class SpeakPlayback {
       this.routed = false
       this.warnSinkOnce()
       this.emitUnroutedPosition()
+      this.deps.onTerminalFact?.({ kind: 'undelivered', lastFact: 'none', reason: 'no-route' })
       this.completeTtsSoon(generation)
       return { routedToMeeting: false }
     }
+    this.ttsWriterBaseline = await this.readWriterDiagnostics()
+    if (generation !== this.ttsGeneration) return { routedToMeeting: false }
     this.generation += 1
     const emittedGeneration = this.generation
     const player = this.deps.createPlayer(
@@ -236,20 +260,27 @@ export class SpeakPlayback {
             generation: emittedGeneration
           })
         },
-        onDrained: () => this.completeTts(player, generation),
+        onDrained: (info) => this.completeTts(player, generation, info.playedFrames, info.ninjaMicWrite),
         onError: (message) => console.log(`[playback] tts: ${message}`),
         // 異常終了でも完了を届ける(speaking固着=R10防止。ウォッチドッグは最終安全網)
         onExit: (info) => {
           console.log(`[playback] ttsプレイヤーが異常終了: ${info.reason}`)
-          this.completeTts(player, generation)
-        }
+          this.failTts(player, generation)
+        },
+        onWritable: () => undefined
       }
     )
     this.tts = player
     this.ttsCompleted = false
     this.routed = true
     player.start(name)
-    player.write(mono)
+    const write = player.write(mono)
+    if (write.kind !== 'admitted') {
+      player.abort()
+      if (this.tts === player) this.tts = null
+      this.deps.onTerminalFact?.({ kind: 'undelivered', lastFact: 'none', reason: 'backpressure' })
+      return { routedToMeeting: false }
+    }
     player.end()
     return { routedToMeeting: true }
   }
@@ -260,6 +291,7 @@ export class SpeakPlayback {
     const player = this.tts
     this.tts = null
     player?.abort()
+    if (player) this.deps.onTerminalFact?.({ kind: 'cancelled', playbackGeneration: this.generation })
   }
 
   // ---- 観測(S14/S9-5) ----
@@ -312,7 +344,7 @@ export class SpeakPlayback {
           this.scheduleRetry()
           return
         }
-        this.spawnStream(name)
+        void this.spawnStream(name)
       })
       .catch(() => {
         this.resolving = false
@@ -330,12 +362,16 @@ export class SpeakPlayback {
     this.endAfterSpawn = false
     this.pending = []
     this.pendingBytes = 0
+    this.deps.onTerminalFact?.({ kind: 'undelivered', lastFact: 'none', reason: 'no-route' })
     const notify = this.notifyOnDrained
     this.notifyOnDrained = false
     if (notify) this.deps.onStreamDrained()
   }
 
-  private spawnStream(deviceName: string): void {
+  private async spawnStream(deviceName: string): Promise<void> {
+    const baseline = await this.readWriterDiagnostics()
+    if ((!this.streamActive && !this.endAfterSpawn) || this.stream) return
+    this.streamWriterBaseline = baseline
     this.rolloverCounters()
     this.generation += 1
     const generation = this.generation
@@ -344,23 +380,59 @@ export class SpeakPlayback {
       { inputRate: STREAM_INPUT_RATE },
       {
         onPosition: (p) => this.onStreamPosition(player, generation, p),
-        onDrained: () => this.onStreamDrainedEvent(player),
+        onDrained: (info) => this.onStreamDrainedEvent(player, info.playedFrames, info.ninjaMicWrite),
         onError: (message) => console.log(`[playback] stream: ${message}`),
-        onExit: (info) => this.onStreamExit(player, info)
+        onExit: (info) => this.onStreamExit(player, info),
+        onWritable: () => this.flushPendingToPlayer(player)
       }
     )
     this.stream = player
     this.routed = true
     this.sinkWarned = false
     player.start(deviceName)
-    for (const frame of this.pending) player.write(frame)
-    this.pending = []
-    this.pendingBytes = 0
-    if (this.endAfterSpawn) {
+    this.flushPendingToPlayer(player)
+    if (this.endAfterSpawn && this.pending.length === 0) {
       // 解決中に届いたgraceful end: flush済みの残量を再生しきって終端する
       this.endAfterSpawn = false
       player.end()
     }
+  }
+
+  private queuePending(frame: Buffer): boolean {
+    if (this.pendingBytes + frame.byteLength > PENDING_MAX_BYTES) return false
+    this.pending.push(Buffer.from(frame))
+    this.pendingBytes += frame.byteLength
+    return true
+  }
+
+  private flushPendingToPlayer(player: SpeakPlayerLike): void {
+    if (this.stream !== player || !player.isRunning()) return
+    while (this.pending.length > 0) {
+      const frame = this.pending[0]
+      const admission = player.write(frame)
+      if (admission.kind !== 'admitted') return
+      this.pending.shift()
+      this.pendingBytes -= frame.byteLength
+      if (admission.backpressured) break
+    }
+    if (this.pending.length === 0 && this.endAfterSpawn) {
+      this.endAfterSpawn = false
+      player.end()
+    }
+  }
+
+  private reportBackpressure(): void {
+    this.routed = false
+    if (!this.backpressureWarned) {
+      this.backpressureWarned = true
+      this.deps.onMessage?.('⚠ 仮想マイクへの音声キューが上限に達したため、この音声は送出していません')
+    }
+    this.deps.onTerminalFact?.({ kind: 'undelivered', lastFact: 'none', reason: 'backpressure' })
+  }
+
+  private noteChunkAccepted(): void {
+    this.chunksOut += 1
+    this.backpressureWarned = false
   }
 
   private onStreamPosition(player: SpeakPlayerLike, generation: number, p: PcmPlayerPosition): void {
@@ -376,13 +448,17 @@ export class SpeakPlayback {
     })
   }
 
-  private onStreamDrainedEvent(player: SpeakPlayerLike): void {
+  private onStreamDrainedEvent(
+    player: SpeakPlayerLike,
+    playedFrames: number,
+    ninjaMicWrite?: NinjaMicPayloadCorrelation
+  ): void {
     if (this.stream !== player) return
     this.stream = null
     this.rolloverCounters()
     const notify = this.notifyOnDrained
     this.notifyOnDrained = false
-    if (notify) this.deps.onStreamDrained()
+    if (notify) this.publishTerminal(this.streamWriterBaseline, generationOf(this.generation), playedFrames, ninjaMicWrite, () => this.deps.onStreamDrained())
   }
 
   private onStreamExit(player: SpeakPlayerLike, info: { reason: string }): void {
@@ -390,6 +466,7 @@ export class SpeakPlayback {
     this.stream = null
     this.rolloverCounters()
     this.routed = false
+    this.deps.onTerminalFact?.({ kind: 'failed', retryable: true, reason: 'adapter-failed' })
     // drain待ち中の死亡でもspeaking→idleの駆動を絶やさない(R10)
     if (this.notifyOnDrained) {
       this.notifyOnDrained = false
@@ -443,10 +520,23 @@ export class SpeakPlayback {
     })
   }
 
-  private completeTts(player: SpeakPlayerLike, generation: number): void {
+  private completeTts(
+    player: SpeakPlayerLike,
+    generation: number,
+    playedFrames = 0,
+    ninjaMicWrite?: NinjaMicPayloadCorrelation
+  ): void {
     if (this.tts !== player || generation !== this.ttsGeneration || this.ttsCompleted) return
     this.ttsCompleted = true
     this.tts = null
+    this.publishTerminal(this.ttsWriterBaseline, generation, playedFrames, ninjaMicWrite, () => this.deps.onTtsDone())
+  }
+
+  private failTts(player: SpeakPlayerLike, generation: number): void {
+    if (this.tts !== player || generation !== this.ttsGeneration || this.ttsCompleted) return
+    this.ttsCompleted = true
+    this.tts = null
+    this.deps.onTerminalFact?.({ kind: 'failed', retryable: true, reason: 'adapter-failed' })
     this.deps.onTtsDone()
   }
 
@@ -457,7 +547,74 @@ export class SpeakPlayback {
       this.deps.onTtsDone()
     })
   }
+
+  private async readWriterDiagnostics(): Promise<NinjaMicWriterDiagnosticsV1 | null> {
+    try { return await this.deps.writerDiagnostics?.() ?? null } catch { return null }
+  }
+
+  private publishTerminal(
+    before: NinjaMicWriterDiagnosticsV1 | null,
+    playbackGeneration: number,
+    playedFrames: number,
+    ninjaMicWrite: NinjaMicPayloadCorrelation | undefined,
+    done: () => void
+  ): void {
+    if (ninjaMicWrite?.kind === 'payload-committed') {
+      const receipt = ninjaMicWrite.receipt
+      this.deps.onTerminalFact?.({
+        kind: 'ninjamic-payload-committed', playbackGeneration, playedFrames,
+        ownerClientId: receipt.ownerClientId, ownerGeneration: receipt.ownerGeneration,
+        ownerProcessId: receipt.ownerProcessId,
+        helperGeneration: receipt.helperGeneration.toString(), routeSequence: receipt.routeSequence.toString(),
+        descriptorSequence: receipt.descriptorSequence.toString(),
+        descriptorStartFrameCursor: receipt.descriptorStartFrameCursor.toString(),
+        descriptorEndFrameCursor: receipt.descriptorEndFrameCursor.toString(),
+        observedCommittedFrameCounter: receipt.observedCommittedFrameCounter.toString(),
+        payloadByteCount: receipt.payloadByteCount.toString(), payloadSha256: receipt.payloadSha256,
+        confirmation: 'nmwr-v2-exact'
+      })
+      done()
+      return
+    }
+    if (!this.deps.writerDiagnostics) {
+      this.deps.onTerminalFact?.({
+        kind: 'playback-completed', playbackGeneration, playedFrames, routeProof: 'diagnostics-unavailable'
+      })
+      done()
+      return
+    }
+    void this.readWriterDiagnostics().then((after) => {
+      let fact: PlaybackTerminalFact
+      if (!before || !after) {
+        fact = { kind: 'playback-completed', playbackGeneration, playedFrames, routeProof: 'diagnostics-unavailable' }
+      } else if (before.phase !== 'Owned' || after.phase !== 'Owned') {
+        fact = { kind: 'playback-completed', playbackGeneration, playedFrames, routeProof: 'writer-not-owned' }
+      } else if (before.ownerClientId !== after.ownerClientId ||
+        before.ownerGeneration !== after.ownerGeneration || before.ownerProcessId !== after.ownerProcessId) {
+        fact = { kind: 'playback-completed', playbackGeneration, playedFrames, routeProof: 'writer-generation-changed' }
+      } else if (after.committedFrameCounter <= before.committedFrameCounter) {
+        fact = { kind: 'playback-completed', playbackGeneration, playedFrames, routeProof: 'counter-not-advanced' }
+      } else {
+        fact = {
+          kind: 'driver-progress-observed',
+          playbackGeneration,
+          playedFrames,
+          ownerClientId: after.ownerClientId,
+          ownerGeneration: after.ownerGeneration,
+          ownerProcessId: after.ownerProcessId,
+          committedFrameCounterBefore: before.committedFrameCounter.toString(),
+          committedFrameCounterAfter: after.committedFrameCounter.toString(),
+          committedFramesObserved: (after.committedFrameCounter - before.committedFrameCounter).toString(),
+          confirmation: 'payload-uncorrelated'
+        }
+      }
+      this.deps.onTerminalFact?.(fact)
+      done()
+    })
+  }
 }
+
+const generationOf = (generation: number): number => generation
 
 /** インタリーブPCM16をモノラルへ(各フレームの全chを平均)。TTSの非モノラルWAV対策 */
 function downmixToMono(data: Buffer, channels: number): Buffer {

@@ -102,6 +102,26 @@ describe('S8-3 parseRealtimeEvent: サーバイベントのパース', () => {
 })
 
 describe('S7-19(v2) RealtimeTranslateSession: EpiAgent準拠の送信', () => {
+  it('transportのclean closeもerrorと同じく通知し、明示closeは通知しない', () => {
+    const onEvent = vi.fn()
+    const session = new RealtimeTranslateSession('test-key', 'en', { onEvent })
+    const socket = wsMock.instances.at(-1)!
+
+    socket.emit('open')
+    socket.emit('close', 1000, Buffer.from('provider shutdown'))
+    expect(onEvent).toHaveBeenCalledWith({
+      kind: 'error',
+      message: 'realtime websocket closed unexpectedly (1000: provider shutdown)'
+    })
+
+    const explicit = new RealtimeTranslateSession('test-key', 'en', { onEvent })
+    const explicitSocket = wsMock.instances.at(-1)!
+    explicit.close()
+    explicitSocket.emit('close', 1000, Buffer.alloc(0))
+    expect(onEvent).toHaveBeenCalledTimes(1)
+    session.close()
+  })
+
   it('1200サンプル×2を480サンプル×5へ分割し、端数を次回入力へ繰り越す', () => {
     const session = new RealtimeTranslateSession('test-key', 'en', { onEvent: vi.fn() })
     const socket = wsMock.instances.at(-1)!

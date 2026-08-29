@@ -58,6 +58,7 @@ function renderSurface(overrides: Partial<React.ComponentProps<typeof AccountBil
       locale="ja-JP"
       timeZone="Asia/Tokyo"
       currentLaneLabel="クラウド処理"
+      runway={null}
       onPurchaseAction={vi.fn().mockResolvedValue({ kind: 'started', purchaseAttemptId: 'pur_A' })}
       onRecheck={vi.fn()}
       onRetrySnapshot={vi.fn()}
@@ -87,7 +88,7 @@ describe('T103 Phase B shared AccountBillingSurface', () => {
     expect(screen.queryByText(/Stripeを開く/u)).toBeNull()
     view.rerender(<AccountBillingSurface
       state={{ ...initialBillingState(), surface: 'open_summary', purchaseUi: { kind: 'snapshot_unavailable' } }}
-      money={null} price={null} purchaseAction={null} locale="ja-JP" currentLaneLabel="ローカル処理"
+      money={null} price={null} purchaseAction={null} locale="ja-JP" currentLaneLabel="ローカル処理" runway={null}
       onPurchaseAction={vi.fn()} onRecheck={vi.fn()} onRetrySnapshot={retry}
       onReopenCheckout={vi.fn()} onClose={close}
     />)
@@ -98,7 +99,14 @@ describe('T103 Phase B shared AccountBillingSurface', () => {
   })
 
   it('Usage/Price cardに購入判断の必須情報と3 mode見積を表示する', () => {
-    renderSurface()
+    renderSurface({ runway: {
+      rateCardVersion: 'rate-v1', inputWindowSeconds: 60, refillIntervalSeconds: 5,
+      responseHolds: 2, maxTransferRealtimeMultiplier: 4,
+      warningThresholds: {
+        preSessionMinutes: 90, inSessionMinutes: [20, 10, 5],
+        purchasePrompt: { remainingMinutes: [10], onExhaustion: true }
+      }
+    } })
     expect(screen.getByText('Listen 約100分')).toBeVisible()
     expect(screen.getByText('逐次通訳 約50分')).toBeVisible()
     expect(screen.getByText('同時通訳 約33分')).toBeVisible()
@@ -106,7 +114,11 @@ describe('T103 Phase B shared AccountBillingSurface', () => {
     expect(screen.getByText(/チャージ日から180日で失効/u)).toBeVisible()
     expect(screen.getByText(/1回購入・自動更新なし/u)).toBeVisible()
     expect(screen.getByText(/保証時間ではありません/u)).toBeVisible()
+    expect(screen.getByText(/予約枠: 入力60秒.*応答枠2件/u)).toBeVisible()
+    expect(screen.getByText(/招待制の有料クローズドβ/u)).toHaveTextContent('日本国内の個人向け')
+    expect(screen.getByText(/招待制の有料クローズドβ/u)).toHaveTextContent('定期購入・自動チャージなし')
     expect(screen.getByText(/Stripeの外部ブラウザ/u)).toBeVisible()
+    expect(screen.getByText(/失効の14日前と3日前/u)).toHaveTextContent('到達は保証されません')
     expect(screen.getByText(/画面共有中/u)).toBeVisible()
     expect(screen.getAllByText(/文字起こしと議事録.*続/u)).toHaveLength(2)
   })

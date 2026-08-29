@@ -12,6 +12,8 @@ export const VOICE_AGENT_FRAME_BYTES = REALTIME_CHUNK_FRAMES * 2
 
 const RESTART_DELAY_MS = 1_000
 const MAX_RESTARTS_PER_MINUTE = 6
+/** audio-feedは無音時もPCMを出すため、この期間stdout=0はプロセスhangである。 */
+export const VOICE_AGENT_OUTPUT_STALL_MS = 10_000
 
 export interface VoiceAgentSession {
   sendAudio24(frame: ArrayBuffer): void
@@ -53,6 +55,7 @@ export class VoiceAgent {
   private deviceName = ''
   private stopping = true
   private restartTimer: ReturnType<typeof setTimeout> | null = null
+  private outputStallTimer: ReturnType<typeof setTimeout> | null = null
   private restartCount = 0
   private restartWindowStart = 0
 
@@ -81,6 +84,8 @@ export class VoiceAgent {
     this.stopping = true
     if (this.restartTimer) clearTimeout(this.restartTimer)
     this.restartTimer = null
+    if (this.outputStallTimer) clearTimeout(this.outputStallTimer)
+    this.outputStallTimer = null
 
     const child = this.child
     this.child = null
@@ -119,8 +124,19 @@ export class VoiceAgent {
     let stderrCarry = ''
     let restartScheduled = false
 
+    const armOutputStallWatch = (): void => {
+      if (this.outputStallTimer) clearTimeout(this.outputStallTimer)
+      this.outputStallTimer = setTimeout(() => {
+        this.outputStallTimer = null
+        if (this.stopping || this.child !== proc) return
+        proc.kill('SIGTERM')
+        scheduleRestart(`無出力が${VOICE_AGENT_OUTPUT_STALL_MS}ms継続`)
+      }, VOICE_AGENT_OUTPUT_STALL_MS)
+    }
+
     proc.stdout.on('data', (chunk: Buffer) => {
       if (this.stopping || this.child !== proc || !this.session) return
+      armOutputStallWatch()
       const combined = carry.length === 0 ? chunk : Buffer.concat([carry, chunk])
       const completeBytes = combined.length - (combined.length % VOICE_AGENT_FRAME_BYTES)
       for (let offset = 0; offset < completeBytes; offset += VOICE_AGENT_FRAME_BYTES) {
@@ -146,6 +162,8 @@ export class VoiceAgent {
     const scheduleRestart = (reason: string): void => {
       if (restartScheduled || this.stopping || this.child !== proc) return
       restartScheduled = true
+      if (this.outputStallTimer) clearTimeout(this.outputStallTimer)
+      this.outputStallTimer = null
       this.child = null
       // S28-1: VPIOが環境起因で初期化できない場合(起動直後死)はraw取込へ縮退して継続する
       if (this.voiceProcessing && Date.now() - spawnedAt < 2_000) {
@@ -180,6 +198,7 @@ export class VoiceAgent {
       const reason = signal === null ? `exit code ${code ?? 'unknown'}` : `signal ${signal}`
       scheduleRestart(reason)
     })
+    armOutputStallWatch()
   }
 
   private inspectStatusLine(line: string): void {

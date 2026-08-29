@@ -3,6 +3,12 @@
 # runtime setting: the Personal bundle must not contain Commercial modules.
 set -euo pipefail
 
+cd "$(dirname "$0")/.."
+
+# P23: package only an audio-play Mach-O built from these exact source/builder
+# bytes. preflight independently rejects removal, mutation, or stale lineage.
+node scripts/build-native-audio-play.mjs
+
 edition="${1:-}"
 if [[ "$edition" != 'personal' && "$edition" != 'commercial' ]]; then
   echo 'usage: scripts/build-edition.sh personal|commercial' >&2

@@ -26,6 +26,7 @@ export class InferenceScheduler {
   private pendingPartial: InferenceJob | null = null
   private running = false
   private closed = false
+  private drainWaiters: Array<() => void> = []
 
   constructor(
     private readonly run: (job: InferenceJob) => Promise<void>,
@@ -47,10 +48,22 @@ export class InferenceScheduler {
     void this.pump()
   }
 
+  /**
+   * P20: これまで受理した推論をすべて終える。Listen の close barrier は、
+   * flush が final を投入した直後にこの Promise を待つことで確定結果の欠落を防ぐ。
+   */
+  drain(): Promise<void> {
+    if (!this.running && this.finals.length === 0 && this.pendingPartial === null) {
+      return Promise.resolve()
+    }
+    return new Promise<void>((resolve) => this.drainWaiters.push(resolve))
+  }
+
   close(): void {
     this.closed = true
     this.finals = []
     this.pendingPartial = null
+    this.resolveDrainWaiters()
   }
 
   /** 復帰通知用: 未実行finalの数 */
@@ -73,7 +86,12 @@ export class InferenceScheduler {
       }
     } finally {
       this.running = false
+      if (this.finals.length === 0 && this.pendingPartial === null) this.resolveDrainWaiters()
     }
+  }
+
+  private resolveDrainWaiters(): void {
+    for (const resolve of this.drainWaiters.splice(0)) resolve()
   }
 
   private takePartial(): InferenceJob | null {

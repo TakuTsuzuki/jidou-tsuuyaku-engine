@@ -2,8 +2,9 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const ROOT = resolve(import.meta.dirname, '..')
+const ROOT = resolve(fileURLToPath(new URL('.', import.meta.url)), '..')
 const args = new Map(process.argv.slice(2).map((arg) => {
   const index = arg.indexOf('=')
   if (!arg.startsWith('--') || index < 3) throw new Error(`invalid argument: ${arg}`)

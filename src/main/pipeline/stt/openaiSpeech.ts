@@ -91,6 +91,7 @@ export type OpenAiSttServerEvent =
   | { kind: 'completed'; itemId: string; transcript: string; lang?: string }
   | { kind: 'speechStarted'; itemId: string; audioStartMs: number }
   | { kind: 'speechStopped'; itemId: string; audioEndMs: number }
+  | { kind: 'committed'; itemId: string }
   | { kind: 'error'; message: string }
 
 /** サーバイベントのパース。未知タイプ・壊れたJSONはnull(セッションを止めない=S8-3と同作法) */
@@ -102,6 +103,10 @@ export function parseOpenAiSttEvent(text: string): OpenAiSttServerEvent | null {
     return null
   }
   switch (obj.type) {
+    case 'input_audio_buffer.committed':
+      return typeof obj.item_id === 'string'
+        ? { kind: 'committed', itemId: obj.item_id }
+        : null
     case 'input_audio_buffer.speech_started':
       return typeof obj.item_id === 'string' && typeof obj.audio_start_ms === 'number'
         ? { kind: 'speechStarted', itemId: obj.item_id, audioStartMs: obj.audio_start_ms }
@@ -170,7 +175,7 @@ export class OpenAiSttEventMapper {
   }
 
   map(event: OpenAiSttServerEvent): SttEvent | null {
-    if (event.kind === 'error') return null
+    if (event.kind === 'error' || event.kind === 'committed') return null
     if (event.kind === 'speechStarted') {
       const item = this.item(event.itemId)
       item.startMs = event.audioStartMs
@@ -223,13 +228,20 @@ export class OpenAiSttEventMapper {
   }
 }
 
-class OpenAiRealtimeSttSession implements SttSession {
+export class OpenAiRealtimeSttSession implements SttSession {
   private readonly mapper: OpenAiSttEventMapper
   private closed = false
   private open = false
   private readonly preOpen: string[] = []
   /** 送信済み音声時間(ms)。イベント時刻の音声クロック(サンプル数基準) */
   private sentMs = 0
+  private audioSinceCommit = false
+  private pendingCommitItemId: string | null = null
+  private pendingFlush: {
+    promise: Promise<void>
+    resolve: () => void
+    reject: (error: Error) => void
+  } | null = null
 
   constructor(
     private readonly ws: WebSocket,
@@ -255,6 +267,7 @@ class OpenAiRealtimeSttSession implements SttSession {
       const ev = parseOpenAiSttEvent(String(data))
       if (!ev) return
       if (ev.kind === 'error') {
+        this.rejectPendingFlush(new Error(ev.message))
         this.opts.onError(new Error(ev.message))
         return
       }
@@ -263,6 +276,15 @@ class OpenAiRealtimeSttSession implements SttSession {
       }
       const mapped = this.mapper.map(ev)
       if (mapped) this.opts.onEvent(mapped)
+      if (ev.kind === 'committed' && this.pendingFlush) {
+        this.pendingCommitItemId = ev.itemId
+      } else if (
+        ev.kind === 'completed' &&
+        this.pendingFlush &&
+        this.pendingCommitItemId === ev.itemId
+      ) {
+        this.resolvePendingFlush()
+      }
     })
     ws.on('error', (err) => {
       clearTimeout(timer)
@@ -271,6 +293,7 @@ class OpenAiRealtimeSttSession implements SttSession {
     })
     ws.on('close', () => {
       clearTimeout(timer)
+      this.rejectPendingFlush(new Error('openai-stt closed before terminal transcription'))
       if (this.closed) return
       const err = new Error('openai-stt websocket closed unexpectedly')
       if (!this.open) onReadyError(err)
@@ -282,28 +305,56 @@ class OpenAiRealtimeSttSession implements SttSession {
     if (this.closed) return
     // D5: 送るのはセッション中の実キャプチャ音声のみ。ゼロ音声キープアライブは行わない
     const msg = buildAudioAppend(pcm16)
+    this.audioSinceCommit = true
     this.sentMs += (pcm16.byteLength >> 1) / (this.opts.sampleRate / 1000)
     if (this.open && this.ws.readyState === WebSocket.OPEN) this.ws.send(msg)
     else if (!this.open) this.preOpen.push(msg)
   }
 
   /** PTT確定等: 現バッファを即時確定(commitでサーバがfinalを返す) */
-  flush(): void {
-    if (this.closed) return
+  flush(): Promise<void> {
+    if (this.closed || !this.audioSinceCommit) return Promise.resolve()
+    if (this.pendingFlush) return this.pendingFlush.promise
     if (this.open && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify({ type: 'input_audio_buffer.commit' }))
+      this.audioSinceCommit = false
+      this.pendingCommitItemId = null
+      let resolve!: () => void
+      let reject!: (error: Error) => void
+      const promise = new Promise<void>((ok, fail) => {
+        resolve = ok
+        reject = fail
+      })
+      this.pendingFlush = { promise, resolve, reject }
+      return promise
     }
+    return Promise.reject(new Error('openai-stt is not open for terminal commit'))
   }
 
   async close(): Promise<void> {
     if (this.closed) return
     this.closed = true
+    this.rejectPendingFlush(new Error('openai-stt closed before terminal transcription'))
     this.preOpen.length = 0
     try {
       this.ws.close()
     } catch {
       // already closed
     }
+  }
+
+  private resolvePendingFlush(): void {
+    const pending = this.pendingFlush
+    this.pendingFlush = null
+    this.pendingCommitItemId = null
+    pending?.resolve()
+  }
+
+  private rejectPendingFlush(error: Error): void {
+    const pending = this.pendingFlush
+    this.pendingFlush = null
+    this.pendingCommitItemId = null
+    pending?.reject(error)
   }
 }
 

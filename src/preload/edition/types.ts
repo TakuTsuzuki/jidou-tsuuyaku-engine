@@ -7,6 +7,12 @@ export interface CommercialPreloadApi {
   commercialCatalog(): Promise<unknown>
   commercialConsents(): Promise<unknown>
   commercialAcceptConsents(requirements: unknown): Promise<unknown>
+  commercialRedeemAdmission(campaignToken: string): Promise<unknown>
+  commercialSupportCreate(input: { contact: string; severity: 'normal' | 'critical'; summary: string }): Promise<unknown>
+  commercialSupportStatus(ticketId: string): Promise<unknown>
+  commercialAccountExport(): Promise<unknown>
+  commercialAccountDelete(confirmation: 'delete-account'): Promise<unknown>
+  commercialAccountDeleteCancel(confirmation: 'recover-account'): Promise<unknown>
   commercialBillingCatalog(): Promise<unknown>
   commercialBillingConfirm(catalogSnapshotId: string): Promise<unknown>
   commercialBillingStatus(): Promise<unknown>

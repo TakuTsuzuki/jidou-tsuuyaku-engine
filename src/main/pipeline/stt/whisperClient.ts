@@ -37,7 +37,11 @@ export async function inferWav(
     form.append('response_format', 'verbose_json')
     form.append('temperature', '0')
     form.append('language', language)
-    return fetch(`http://127.0.0.1:${port}/inference`, { method: 'POST', body: form })
+    return fetch(`http://127.0.0.1:${port}/inference`, {
+      method: 'POST',
+      body: form,
+      signal: AbortSignal.timeout(cfg.inferenceTimeoutMs)
+    })
   }
 
   const startedAt = Date.now()

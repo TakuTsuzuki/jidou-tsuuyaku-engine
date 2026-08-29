@@ -9,9 +9,12 @@ import type {
   LiveMinutes,
   MeetingBrief,
   MinutesExportResult,
+  MeetingFinalizationIssue,
+  MeetingFinalizationOutcome,
   TranscriptSegment,
   TranslationUpdate
 } from '@shared/types'
+import type { TranslationTerminalOutcome } from '@shared/types'
 import { LANG_LABEL } from '@shared/types'
 import { isMinutesDetail, type MinutesDetail } from '@shared/minutesDetail'
 import { rmsInt16 } from '@shared/pcm'
@@ -82,6 +85,7 @@ import { profilePromptSection } from './pipeline/profile/inject'
 import { loadProfile, saveProfile } from './pipeline/profile/store'
 import type { SpeakTranscriptDraft } from './speak/transcriptAgent'
 import type { EpochPair } from '@shared/languageProfile'
+import type { SpeechTerminalOutcome } from '@shared/speechOutcome'
 import type { LanguagePairChangedV2 } from '@shared/languageHistory'
 import {
   whisperModelPresentation,
@@ -192,6 +196,8 @@ export class ListenPipeline {
    * 相手の許可を得てオンにしたセッションだけ音声を残す。停止で毎回falseへ戻す
    */
   private recordingEnabled = false
+  /** Monotonic within one meeting; every OFF→ON gets disjoint WAV names. */
+  private recordingConsentEpoch = 0
   private threadGeneration = 0
   private status: AppStatus
   private readonly sessionsDir: () => string
@@ -397,6 +403,10 @@ export class ListenPipeline {
     return this.meetingId
   }
 
+  currentSessionStamp(): string | null {
+    return this.sessionStamp
+  }
+
   /**
    * S35: 会議フォルダを開き、segments.jsonlのライターを張る。
    * 失敗しても会議は止めない(永続化は補助機能。メモリ+md描画の従来経路は生きている)
@@ -424,12 +434,14 @@ export class ListenPipeline {
       this.audioLog = new AudioLogWriter(folder.audioLogPath)
       this.meetingDir = folder.dir
       this.meetingId = folder.meta.meetingId
+      this.recordingConsentEpoch = 0
       // S35-8: remote/micの2chはListenが録音器を所有する(会議フォルダと同寿命。
       // resetThreadでフォルダと一緒に張り替わり、E2Eの直接注入経路でも録音される)
       // S47: ユーザーが明示的に録音をオンにしたセッションだけ生成する(既定オフ)
-      if (config.recording.enabled && this.recordingEnabled) {
-        this.remoteRec = this.newChannelRecorder(folder.audioDir, 'remote')
-        this.micRec = this.newChannelRecorder(folder.audioDir, 'mic')
+      if (config.recording.available && this.recordingEnabled) {
+        const consentEpoch = ++this.recordingConsentEpoch
+        this.remoteRec = this.newChannelRecorder(folder.audioDir, 'remote', consentEpoch)
+        this.micRec = this.newChannelRecorder(folder.audioDir, 'mic', consentEpoch)
       }
     } catch (err) {
       this.meetingLog = null
@@ -442,7 +454,11 @@ export class ListenPipeline {
   }
 
   /** S35-8: 会議フォルダ録音のチャンネル録音器(掃除なし。開閉はaudio.jsonlへ) */
-  private newChannelRecorder(audioDir: string, channel: 'remote' | 'mic'): MeetingRecorder {
+  private newChannelRecorder(
+    audioDir: string,
+    channel: 'remote' | 'mic',
+    consentEpoch: number
+  ): MeetingRecorder {
     const audioLog = this.audioLog // 開設時点のライターに束ねる(フォルダ切替で混線させない)
     const sampleRate = config.recording.sampleRate
     return new MeetingRecorder(
@@ -453,7 +469,7 @@ export class ListenPipeline {
         sampleRate,
         maxDriftMs: config.recording.maxDriftMs
       },
-      channel,
+      `${channel}-consent${String(consentEpoch).padStart(2, '0')}`,
       {
         onChunkOpen: (path, atMs) =>
           audioLog?.logChunkOpen({
@@ -499,25 +515,66 @@ export class ListenPipeline {
    * 会議中のオフは以後の書き込みを止める(オン区間に書いた分は残す)。
    * オン/オフの時刻はmeeting metaへ追記し、いつから録っていたかの証跡を残す
    */
-  setRecordingEnabled(on: boolean): void {
-    if (this.recordingEnabled === on) return
-    this.recordingEnabled = on
+  setRecordingEnabled(on: boolean, authorization?: {
+    policyVersion: string
+    attestedAt: string
+    meetingId: string
+  }): Promise<void> {
+    if (this.recordingEnabled === on) return Promise.resolve()
     if (on) {
-      if (config.recording.enabled && this.meetingDir && this.audioLog && !this.remoteRec) {
-        const audioDir = join(this.meetingDir, 'audio')
-        this.remoteRec = this.newChannelRecorder(audioDir, 'remote')
-        this.micRec = this.newChannelRecorder(audioDir, 'mic')
+      if (!config.recording.available ||
+        !this.meetingId ||
+        authorization?.meetingId !== this.meetingId ||
+        authorization.policyVersion !== 'recording-v1' ||
+        !Number.isFinite(Date.parse(authorization.attestedAt))) {
+        return Promise.reject(new Error('recording_authorization_required'))
       }
+      this.recordingEnabled = true
+      if (this.meetingDir && this.audioLog && !this.remoteRec) {
+        const audioDir = join(this.meetingDir, 'audio')
+        const consentEpoch = ++this.recordingConsentEpoch
+        this.remoteRec = this.newChannelRecorder(audioDir, 'remote', consentEpoch)
+        this.micRec = this.newChannelRecorder(audioDir, 'mic', consentEpoch)
+      }
+      this.logMeetingMeta({
+        event: 'recording_enabled',
+        at: Date.now(),
+        policyVersion: authorization?.policyVersion ?? 'missing',
+        attestedAt: authorization?.attestedAt ?? 'missing',
+        authorizedMeetingId: authorization?.meetingId ?? 'missing'
+        , consentEpoch: this.recordingConsentEpoch
+      })
+      this.sendStatus({ recordingEnabled: true })
+      return Promise.resolve()
     } else {
+      // Admission を同期的に閉じてから writer の close を待つ。
+      this.recordingEnabled = false
       const recorders = [this.remoteRec, this.micRec].filter(
         (r): r is MeetingRecorder => r !== null
       )
       this.remoteRec = null
       this.micRec = null
-      void Promise.all(recorders.map((r) => r.stop())).catch(() => {})
+      this.logMeetingMeta({ event: 'recording_disabled', at: Date.now() })
+      this.sendStatus({ recordingEnabled: false })
+      return Promise.all(recorders.map((r) => r.stop())).then(
+        () => undefined,
+        (error: unknown) => {
+          this.noteRecordingCloseIncomplete(['remote', 'mic'], error)
+          throw error
+        }
+      )
     }
-    this.logMeetingMeta({ event: on ? 'recording_enabled' : 'recording_disabled', at: Date.now() })
-    this.sendStatus({ recordingEnabled: on })
+  }
+
+  /** Durable typed marker used when any detached recording writer cannot close. */
+  noteRecordingCloseIncomplete(channels: readonly string[], error: unknown): void {
+    this.logMeetingMeta({
+      event: 'recording_close_incomplete',
+      at: Date.now(),
+      channels: [...channels],
+      recoverable: true,
+      reason: error instanceof Error ? error.message : 'recording-close-failed'
+    })
   }
 
   /**
@@ -525,11 +582,12 @@ export class ListenPipeline {
    * 録音無効・会議フォルダ未開設ならnull=ai録音も止まる
    */
   aiAudioTarget(): AiAudioTarget | null {
-    if (!this.meetingDir || !this.audioLog || !config.recording.enabled) return null
+    if (!this.meetingDir || !this.audioLog || !config.recording.available) return null
     if (!this.recordingEnabled) return null // S47: 明示オプトインなしではaiチャンネルも録らない
     return {
       audioDir: join(this.meetingDir, 'audio'),
       log: this.audioLog,
+      consentEpoch: this.recordingConsentEpoch,
       relMs: (wallMs) => Math.max(0, Math.round(wallMs - this.startedWallMs))
     }
   }
@@ -578,8 +636,13 @@ export class ListenPipeline {
       : null
   }
 
-  resetThread(stamp: string): void {
+  async resetThread(stamp: string): Promise<void> {
+    // 新 meeting は必ず録音OFF。setRecordingEnabled(false)はawaitより前に
+    // writer admissionをdetachする。会話世代も同じ同期区間で進め、旧非同期結果を封じる。
+    const recordingClose = this.setRecordingEnabled(false)
     this.resetConversationState()
+    await recordingClose
+    await this.closeMeetingLog()
     // S30-13: 新スレッドは議事録の猶予・間隔もやり直す
     this.listenStartedAtMs = this.status.listening ? Date.now() : null
     this.lastLiveMinutesAtMs = 0
@@ -623,6 +686,9 @@ export class ListenPipeline {
   ): Promise<AppStatus> {
     if (this.status.listening) return this.status
     if (opts) this.langs = opts
+    // Q15: availability=true は session default ON を意味しない。
+    this.recordingEnabled = false
+    this.sendStatus({ recordingEnabled: false })
     // S43-3: 新しい録音セッション=新しい会話。リセット表(resetConversationState)を通し、
     // 旧セッションのin-flight翻訳・文脈・議事録状態を持ち込まない
     this.resetConversationState()
@@ -682,7 +748,7 @@ export class ListenPipeline {
     this.sendStatus({
       listening: true,
       sttReady: false,
-      message: '音声認識の準備中です。録音は開始しています。'
+      message: '音声認識の準備中です。録音はOFFです。必要な会議だけ明示的に開始してください。'
     })
     this.startHealthChecks()
     void this.startInitialRemoteSession(runtime?.forceLocal)
@@ -693,21 +759,59 @@ export class ListenPipeline {
   async stop(): Promise<AppStatus> {
     this.stopHealthChecks()
     this.clearRemoteRetry()
+    // Flush already-stabilized provider finals before asking the provider for
+    // its terminal final. A second flush below captures close-time finals.
     this.remoteAssembler.flush()
     // S47: 録音オプトインはセッション単位。停止で毎回オフへ戻し、次の会議へ引き継がない
     this.recordingEnabled = false
     this.sendStatus({ listening: false, recordingEnabled: false })
-    this.remoteGeneration++
-    this.myGeneration++
     const session = this.session
     const mySession = this.mySession
+    const terminalIssues = (await Promise.all([
+      this.awaitProviderTerminal('remote-flush', () => session?.flush?.(), 2_000),
+      this.awaitProviderTerminal('my-flush', () => mySession?.flush?.(), 2_000)
+    ])).filter((issue): issue is MeetingFinalizationIssue => issue !== null)
     this.session = null
     this.mySession = null
     this.remoteProvidesTranslations = false
     this.remoteStabilizationEnabled = false
     this.myProvidesTranslations = false
-    await session?.close()
-    await mySession?.close()
+    // P20/A-06: close may synchronously/asynchronously emit the terminal STT
+    // final. Keep the captured generations current until both providers have
+    // completed their bounded close, then flush the stabilization tail.
+    terminalIssues.push(...(await Promise.all([
+      this.awaitProviderTerminal('remote-close', () => session?.close(), 2_000),
+      this.awaitProviderTerminal('my-close', () => mySession?.close(), 2_000)
+    ])).filter((issue): issue is MeetingFinalizationIssue => issue !== null))
+    this.remoteAssembler.flush()
+    const translationTimeout = await this.drainTerminalTranslationJobs(5_000)
+    if (translationTimeout) terminalIssues.push(translationTimeout)
+    const failedTranslations = [...this.sessionSegments.values()].flatMap((segment) =>
+      Object.entries(segment.translationOutcomes ?? {})
+        .filter(([, outcome]) => outcome?.kind === 'failed')
+        .map(([lang]) => `${segment.id}:${lang}`)
+    )
+    if (failedTranslations.length > 0) {
+      terminalIssues.push({
+        stage: 'translation',
+        kind: 'error',
+        reason: `terminal-translation-failed:${failedTranslations.sort().join(',')}`
+      })
+    }
+    const finalization: MeetingFinalizationOutcome = terminalIssues.length === 0
+      ? { kind: 'complete', issues: [] }
+      : terminalIssues.some((issue) => issue.kind === 'error')
+        ? { kind: 'failed', issues: terminalIssues }
+        : { kind: 'incomplete', issues: terminalIssues }
+    this.meetingLog?.logMeta({ meetingFinalization: finalization })
+    this.sendStatus({
+      lastMeetingOutcome: finalization,
+      ...(finalization.kind === 'complete'
+        ? {}
+        : { message: '会議の終了処理に未完了があります。保存済みの範囲を履歴で確認できます。' })
+    })
+    this.remoteGeneration++
+    this.myGeneration++
     const stamp = this.sessionStamp
     this.sessionStamp = null
     this.initialCapabilitySelection = null
@@ -716,7 +820,7 @@ export class ListenPipeline {
     // S35: イベントログを書き切ってから停止を完了する(電源断以外で行を失わない)
     await this.closeMeetingLog()
     const segments = [...this.sessionSegments.values()]
-    if (stamp && segments.length > 0) this.saveAutomaticArtifacts(stamp, segments, sessionDir)
+    if (stamp && segments.length > 0) this.saveAutomaticArtifacts(stamp, segments, sessionDir, finalization)
     // S35-9③: 音声合計の上限執行(会議終了後の非同期。自動削除はunlink=ゴミ箱を黙って
     // 膨らませない。保護付き会議は選定側で除外される)。失敗しても停止は完了させる
     try {
@@ -737,6 +841,53 @@ export class ListenPipeline {
       // userData未解決(テスト環境等)。保持ポリシーは次の停止時に再試行される
     }
     return this.status
+  }
+
+  private async awaitProviderTerminal(
+    stage: 'remote-flush' | 'my-flush' | 'remote-close' | 'my-close',
+    operation: () => void | Promise<void> | undefined,
+    maximumMs: number
+  ): Promise<MeetingFinalizationIssue | null> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      await Promise.race([
+        Promise.resolve().then(operation),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('provider-terminal-timeout')), maximumMs)
+        })
+      ])
+      return null
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'provider-terminal-failed'
+      this.meetingLog?.logMeta({
+        terminalSttAck: 'incomplete',
+        stage,
+        waitedMs: maximumMs,
+        reason
+      })
+      return {
+        stage,
+        kind: reason === 'provider-terminal-timeout' ? 'timeout' : 'error',
+        reason
+      }
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
+  }
+
+  /** Stop must not report success while an admitted final translation is queued. */
+  private async drainTerminalTranslationJobs(deadlineMs: number): Promise<MeetingFinalizationIssue | null> {
+    const deadline = Date.now() + deadlineMs
+    while (this.translationJobs.size > 0 && Date.now() < deadline) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 10))
+    }
+    if (this.translationJobs.size > 0) {
+      const pendingIds = [...this.translationJobs.keys()].sort().join(',')
+      this.meetingLog?.logMeta({ terminalDrain: 'incomplete', pendingTranslationIds: pendingIds })
+      this.sendStatus({ message: '終了時の一部翻訳を確定できず、未完了として保存しました。' })
+      return { stage: 'translation', kind: 'timeout', reason: `pending:${pendingIds}` }
+    }
+    return null
   }
 
   /** S11: Listen中の言語変更を即時反映し、会議言語変更時だけ相手STTを再起動する。 */
@@ -771,8 +922,10 @@ export class ListenPipeline {
       .catch(() => {})
       .then(async () => {
         await Promise.all([
-          previousRemote?.close().catch(() => {}),
-          previousMy?.close().catch(() => {})
+          this.awaitProviderTerminal('remote-flush', () => previousRemote?.flush?.(), 2_000)
+            .then(() => this.awaitProviderTerminal('remote-close', () => previousRemote?.close(), 2_000)),
+          this.awaitProviderTerminal('my-flush', () => previousMy?.flush?.(), 2_000)
+            .then(() => this.awaitProviderTerminal('my-close', () => previousMy?.close(), 2_000))
         ])
         if (!this.status.listening || revision !== this.languageRevision) return
         await Promise.all([
@@ -1453,6 +1606,9 @@ export class ListenPipeline {
     if (update.done) {
       this.store.addSegment(translated)
       this.meetingLog?.logUpsert(translated)
+      this.markTranslationOutcome(segmentId, update.lang, update.text
+        ? { kind: 'translated', provider: 'relay-session', textBytes: Buffer.byteLength(update.text, 'utf8') }
+        : { kind: 'failed', retryable: true, reason: 'invalid-output' })
     }
   }
 
@@ -1469,7 +1625,12 @@ export class ListenPipeline {
     this.myProvidesTranslations = false
     this.remoteGeneration++
     this.myGeneration++
-    await Promise.all([remote?.close().catch(() => {}), my?.close().catch(() => {})])
+    await Promise.all([
+      this.awaitProviderTerminal('remote-flush', () => remote?.flush?.(), 2_000)
+        .then(() => this.awaitProviderTerminal('remote-close', () => remote?.close(), 2_000)),
+      this.awaitProviderTerminal('my-flush', () => my?.flush?.(), 2_000)
+        .then(() => this.awaitProviderTerminal('my-close', () => my?.close(), 2_000))
+    ])
     await Promise.all([
       this.restartRemoteSession('クラウド利用枠が回復したためクラウド処理へ復帰しました'),
       this.restartMySession(null)
@@ -1675,6 +1836,7 @@ export class ListenPipeline {
             })
           }
           if (threadGeneration !== this.threadGeneration) return
+          if (!text.trim()) throw new Error('translation-invalid-output')
           acc[target] = text
           if (process.env.JIDO_E2E === '1')
             console.log(`[dbg] translate done ${seg.id}->${target} len=${text.length}`)
@@ -1686,12 +1848,18 @@ export class ListenPipeline {
             state: 'done'
           })
           this.markTranslationState(seg.id, [target], 'done')
+          this.markTranslationOutcome(seg.id, target, {
+            kind: 'translated', provider: translator.name || 'translator-adapter', textBytes: Buffer.byteLength(text, 'utf8')
+          })
         } catch (err) {
           if (threadGeneration !== this.threadGeneration) return
           if (process.env.JIDO_E2E === '1')
             console.log(`[dbg] translate FAIL ${seg.id}->${target}:`, err)
           this.sendStatus({ message: `翻訳エラー(${target}): ${(err as Error).message}` })
           this.markTranslationState(seg.id, [target], 'failed')
+          const outcome = translationFailureOutcome(err)
+          this.markTranslationOutcome(seg.id, target, outcome)
+          if (outcome.retryable) this.pendingTranslate.set(seg.id, this.latestFinalSegments.get(seg.id) ?? seg)
         }
       })
     )
@@ -1838,6 +2006,27 @@ export class ListenPipeline {
     }
   }
 
+  private markTranslationOutcome(segmentId: string, target: Lang, outcome: TranslationTerminalOutcome): void {
+    const current = this.latestFinalSegments.get(segmentId)
+    if (!current) return
+    const updated: TranscriptSegment = {
+      ...current,
+      translationOutcomes: { ...current.translationOutcomes, [target]: outcome }
+    }
+    this.latestFinalSegments.set(segmentId, updated)
+    this.sessionSegments.set(segmentId, updated)
+    this.store.addSegment(updated)
+    this.meetingLog?.logUpsert(updated)
+    this.sendTranslation({
+      segmentId,
+      lang: target,
+      text: '',
+      done: outcome.kind === 'translated',
+      state: outcome.kind === 'translated' ? 'done' : 'failed',
+      outcome
+    })
+  }
+
   /**
    * S33-4a: listening遷移の購読口(mainのMicSessionControllerが取込区間の判定に使う)。
    * IPC経由のstatus購読(renderer)と違い、E2EのdebugServer(/listen-start=listen.start直呼び)
@@ -1910,9 +2099,10 @@ export class ListenPipeline {
     id: string,
     source: string,
     spoken: string,
-    window?: { startWallMs: number; endWallMs: number }
+    window?: { startWallMs: number; endWallMs: number },
+    speechOutcome?: SpeechTerminalOutcome
   ): void {
-    this.addSpeakTranscript({ id, source, spoken, isFinal: true, window })
+    this.addSpeakTranscript({ id, source, spoken, isFinal: true, window, speechOutcome })
   }
 
   /** S17-5: S-Tのpartial/finalをListen transcriptと同じIPC/store経路に合流する。 */
@@ -1963,6 +2153,7 @@ export class ListenPipeline {
       lang: this.langs.myLang,
       text: source,
       translations: spoken && spoken !== source ? { [spokenLang]: spoken } : undefined,
+      speechOutcome: draft.speechOutcome,
       isFinal: draft.isFinal,
       startMs: times.startMs,
       endMs: times.endMs
@@ -1980,7 +2171,8 @@ export class ListenPipeline {
   private saveAutomaticArtifacts(
     stamp: string,
     segments: TranscriptSegment[],
-    sessionDir: string | null
+    sessionDir: string | null,
+    finalization: MeetingFinalizationOutcome
   ): void {
     const userData = app.getPath('userData')
     const myLang = this.langs.myLang
@@ -2007,7 +2199,8 @@ export class ListenPipeline {
       brief,
       myLang,
       minutesDetail,
-      sessionDir
+      sessionDir,
+      finalization
     )
   }
 
@@ -2018,7 +2211,8 @@ export class ListenPipeline {
     brief: MeetingBrief,
     myLang: Lang,
     minutesDetail: MinutesDetail,
-    sessionDir: string | null
+    sessionDir: string | null,
+    finalization: MeetingFinalizationOutcome
   ): Promise<void> {
     let minutes: string
     try {
@@ -2027,6 +2221,11 @@ export class ListenPipeline {
       minutes = await new MinutesGenerator(llm).generate(segments, brief, myLang, minutesDetail)
     } catch (err) {
       minutes = `> ⚠️ 生成失敗: ${(err as Error).message}`
+    }
+
+    if (finalization.kind !== 'complete') {
+      const label = finalization.kind === 'failed' ? '失敗' : '未完了'
+      minutes = `> ⚠️ 会議終了処理: ${label}。一部の文字起こしまたは翻訳が確定していない可能性があります。\n\n${minutes}`
     }
 
     try {
@@ -2059,6 +2258,18 @@ export class ListenPipeline {
       console.warn(`[history] 会議タイトルの自動生成に失敗: ${(err as Error).message}`)
     }
   }
+}
+
+function translationFailureOutcome(error: unknown): Extract<TranslationTerminalOutcome, { kind: 'failed' }> {
+  const record = typeof error === 'object' && error !== null ? error as Record<string, unknown> : {}
+  const status = typeof record.status === 'number' ? record.status : null
+  const code = typeof record.code === 'string' ? record.code.toLowerCase() : ''
+  const message = error instanceof Error ? error.message.toLowerCase() : ''
+  if (message.includes('translation-invalid-output')) return { kind: 'failed', retryable: true, reason: 'invalid-output' }
+  if (status === 401 || status === 403 || code.includes('auth')) return { kind: 'failed', retryable: false, reason: 'unauthorized' }
+  if (status === 429 || code.includes('rate')) return { kind: 'failed', retryable: true, reason: 'rate-limited' }
+  if (status !== null && status >= 500) return { kind: 'failed', retryable: true, reason: 'dependency-unavailable' }
+  return { kind: 'failed', retryable: true, reason: 'adapter-failed' }
 }
 
 /** LF-14: initial failure後のremote STT retryはこの5回で打ち切る。 */

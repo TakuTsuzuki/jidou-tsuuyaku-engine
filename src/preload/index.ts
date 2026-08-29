@@ -12,7 +12,7 @@ import type {
   SetupSummary
 } from '@shared/types'
 import type { MinutesDetail } from '@shared/minutesDetail'
-import type { HistoryListData, HistorySessionData } from '@shared/history'
+import type { HistoryBatchCommand, HistoryBatchResult, HistoryContextTarget, HistoryListData, HistorySessionData } from '@shared/history'
 import type {
   LanguagePreferencesCommand,
   LanguagePreferencesCommandResult,
@@ -48,7 +48,8 @@ const api = {
   listenStop: () => ipcRenderer.invoke(IPC.R2M.LISTEN_STOP),
   threadReset: (): Promise<void> => ipcRenderer.invoke(IPC.R2M.THREAD_RESET),
   /** S47: 録音(音声の永続保存)のセッション単位オプトイン。既定オフ */
-  setRecording: (on: boolean): Promise<void> => ipcRenderer.invoke(IPC.R2M.RECORDING_SET, on),
+  setRecording: (request: { enabled: boolean; policyVersion?: 'recording-v1'; attestedAt?: string }): Promise<void> =>
+    ipcRenderer.invoke(IPC.R2M.RECORDING_SET, request),
   speakCommit: (textEn: string) => ipcRenderer.invoke(IPC.R2M.SPEAK_COMMIT, textEn),
   /** S31-1: 通訳ボタン(GUI)。ホットキーと同じ状態機械へ入る */
   speakPtt: (action: 'tap' | 'hold-start' | 'hold-end'): Promise<void> =>
@@ -69,9 +70,11 @@ const api = {
   historyRename: (kind: 'session' | 'folder', id: string, name: string): Promise<void> =>
     ipcRenderer.invoke(IPC.R2M.HISTORY_RENAME, { kind, id, name }),
   historyContextMenu: (
-    target: { kind: 'session'; stamp: string } | { kind: 'folder'; id: string }
-  ): Promise<{ action: 'none' | 'rename' | 'changed' }> =>
+    target: HistoryContextTarget
+  ): Promise<{ action: 'none' | 'rename' | 'changed'; batchResult?: HistoryBatchResult }> =>
     ipcRenderer.invoke(IPC.R2M.HISTORY_CONTEXT_MENU, target),
+  historyBatch: (command: HistoryBatchCommand): Promise<HistoryBatchResult> =>
+    ipcRenderer.invoke(IPC.R2M.HISTORY_BATCH, command),
   /** S26-8⑧: ペインのコンテキストメニュー(オブジェクト→ペイン→グローバルの3層) */
   paneMenu: (payload: {
     pane: 'transcript' | 'minutes'

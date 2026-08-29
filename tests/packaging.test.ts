@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
@@ -254,6 +254,61 @@ exit 0
     }
   })
 
+  it('P23: packaged diagnostics/audio-playをsource→Mach-Oへbindし、missing/stale/mutationを拒否する', () => {
+    const checker = join(root, 'scripts/check-required-native-helpers.mjs')
+    expect(spawnSync(process.execPath, [checker], { cwd: root, encoding: 'utf8' }).status).toBe(0)
+    const empty = mkdtempSync(join(tmpdir(), 'missing-diagnostics-'))
+    try {
+      const missing = spawnSync(process.execPath, [checker, `--root=${empty}`], { cwd: root, encoding: 'utf8' })
+      expect(missing.status).not.toBe(0)
+      expect(missing.stderr).toContain('vendor/bin/ninjamic-diagnostics')
+      expect(missing.stderr).toContain('vendor/bin/audio-play')
+    } finally {
+      rmSync(empty, { recursive: true, force: true })
+    }
+    const disposable = mkdtempSync(join(tmpdir(), 'audio-play-lineage-'))
+    try {
+      mkdirSync(join(disposable, 'scripts'), { recursive: true })
+      mkdirSync(join(disposable, 'vendor/bin'), { recursive: true })
+      for (const relative of [
+        'scripts/audio-play.swift', 'scripts/build-native-audio-play.mjs',
+        'vendor/bin/audio-play', 'vendor/bin/audio-play.build.json',
+        'vendor/bin/ninjamic-diagnostics'
+      ]) {
+        copyFileSync(join(root, relative), join(disposable, relative))
+      }
+      const run = () => spawnSync(process.execPath, [checker, `--root=${disposable}`], {
+        cwd: root, encoding: 'utf8'
+      })
+      expect(run().status).toBe(0)
+      const source = join(disposable, 'scripts/audio-play.swift')
+      const sourceBytes = readFileSync(source)
+      writeFileSync(source, Buffer.concat([sourceBytes, Buffer.from('\n// stale-source-mutation\n')]))
+      const stale = run()
+      expect(stale.status).not.toBe(0)
+      expect(stale.stderr).toContain('source SHA-256 mismatch (stale binary)')
+      writeFileSync(source, sourceBytes)
+      const binary = join(disposable, 'vendor/bin/audio-play')
+      const binaryBytes = readFileSync(binary)
+      const mutated = Buffer.from(binaryBytes)
+      mutated[mutated.length - 1] ^= 1
+      writeFileSync(binary, mutated)
+      const binaryMutation = run()
+      expect(binaryMutation.status).not.toBe(0)
+      expect(binaryMutation.stderr).toContain('binary SHA-256 mismatch')
+      writeFileSync(binary, binaryBytes)
+      rmSync(join(disposable, 'vendor/bin/audio-play.build.json'))
+      const missingManifest = run()
+      expect(missingManifest.status).not.toBe(0)
+      expect(missingManifest.stderr).toContain('audio-play.build.json')
+    } finally {
+      rmSync(disposable, { recursive: true, force: true })
+    }
+    const audioSetup = readFileSync(join(root, 'src/main/audioSetup.ts'), 'utf8')
+    expect(audioSetup).toContain('packaged NinjaMic diagnostics binary is missing')
+    expect(audioSetup).not.toContain("swiftc', ['-O', DIAGNOSTICS_HELPER_SRC")
+  })
+
   /**
    * S30-14改: BlackHole は**候補には残すが同梱しない**(GPL-3.0。ARCHITECTURE §12c)。
    * 候補に戻したことで「ならpkgも入れておこう」という変更が自然に見えてしまうため、
@@ -267,6 +322,33 @@ exit 0
     const froms = extraResources().map((entry) => entry.from.toLowerCase())
     expect(froms.filter((from) => from.includes('blackhole'))).toEqual([])
   })
+
+  it.skipIf(!existsSync(join(root, 'vendor/drivers/NinjaMic.pkg')))(
+    'S6-1: 同梱NinjaMic pkgは個人ownerの永久IDで、旧IDはcleanup scriptにだけ残る',
+    () => {
+      const pkg = join(root, 'vendor/drivers/NinjaMic.pkg')
+      const dir = mkdtempSync(join(tmpdir(), 'ninjamic-pkg-identity-'))
+      const expanded = join(dir, 'expanded')
+      try {
+        const result = spawnSync('/usr/sbin/pkgutil', ['--expand', pkg, expanded], { encoding: 'utf8' })
+        expect(result.status, result.stdout + result.stderr).toBe(0)
+        const packageInfo = readFileSync(join(expanded, 'PackageInfo'), 'utf8')
+        expect(packageInfo).toContain('identifier="com.takutsuzuki.ninjamic"')
+        expect(packageInfo).toContain('id="com.takutsuzuki.ninjamic"')
+        expect(packageInfo).not.toContain('jp.epistra')
+        expect(packageInfo).not.toContain('jp.ninja')
+
+        const preinstall = readFileSync(join(expanded, 'Scripts/preinstall'), 'utf8')
+        const postinstall = readFileSync(join(expanded, 'Scripts/postinstall'), 'utf8')
+        expect(preinstall).toContain('com.takutsuzuki.ninjamic')
+        expect(preinstall).toContain('refusing to replace foreign')
+        expect(postinstall).toContain('pkgutil --forget "$LEGACY_RECEIPT"')
+        expect(postinstall).toContain('jp.epistra.ninjamic')
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    }
+  )
 
   it('OD-4: whisperモデルは初回自動DLに限定し、配布物に混入させない', () => {
     const froms = extraResources().map((entry) => entry.from)

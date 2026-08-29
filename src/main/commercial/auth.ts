@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto'
-import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync, writeSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { app, safeStorage, shell } from 'electron'
 import {
@@ -11,17 +11,25 @@ import {
 } from './config'
 import type {
   CommercialAuthState,
+  CommercialAdmissionReceipt,
+  CommercialAccountDeleteCancellation,
+  CommercialAccountDeleteReceipt,
+  CommercialAccountExportReceipt,
+  CommercialCreditExpiryFact,
   CommercialCatalogProduct,
   CommercialConsentRequirement,
   CommercialErrorCode,
   CommercialProfile,
   CommercialQuota,
-  CommercialResult
+  CommercialResult,
+  CommercialSupportTicket,
+  CommercialSupportTicketStatus
 } from './types'
 import {
   PurchaseHttpError
 } from './billing/purchaseCoordinator'
 import { PurchaseDeviceSecretStore } from './billing/deviceSecretStore'
+import { COMMERCIAL_LAUNCH_MODES, hasExactCommercialLaunchModes } from '@shared/commercialLaunchProfile'
 
 export { validateCheckoutUrl } from './billing/purchaseCoordinator'
 
@@ -92,8 +100,15 @@ interface StoredTokens {
 
 class TokenStore {
   private readonly path = join(app.getPath('userData'), 'commercial-auth.bin')
+  private readonly signedOutPath = join(app.getPath('userData'), 'commercial-auth-signed-out.json')
 
   read(): StoredTokens | null {
+    try {
+      // A durable tombstone dominates any older encrypted credential bytes.
+      if (readFileSync(this.signedOutPath, 'utf8')) return null
+    } catch {
+      // no tombstone
+    }
     try {
       if (!safeStorage.isEncryptionAvailable()) return null
       return JSON.parse(safeStorage.decryptString(readFileSync(this.path))) as StoredTokens
@@ -109,6 +124,40 @@ class TokenStore {
       writeFileSync(this.path, safeStorage.encryptString(JSON.stringify(tokens)), { mode: 0o600 })
       return true
     } catch {
+      return false
+    }
+  }
+
+  writeFresh(tokens: StoredTokens): boolean {
+    if (!this.write(tokens)) return false
+    try { unlinkSync(this.signedOutPath) } catch { /* first login */ }
+    this.fsyncParent()
+    return true
+  }
+
+  private fsyncParent(): void {
+    let directory: number | null = null
+    try { directory = openSync(dirname(this.signedOutPath), 'r'); fsyncSync(directory) } finally {
+      if (directory !== null) closeSync(directory)
+    }
+  }
+
+  sealSignedOut(): boolean {
+    const temporary = `${this.signedOutPath}.tmp`
+    let fd: number | null = null
+    try {
+      mkdirSync(dirname(this.signedOutPath), { recursive: true })
+      fd = openSync(temporary, 'w', 0o600)
+      writeSync(fd, JSON.stringify({ schemaVersion: 1, signedOutAt: new Date().toISOString() }))
+      fsyncSync(fd)
+      closeSync(fd)
+      fd = null
+      renameSync(temporary, this.signedOutPath)
+      this.fsyncParent()
+      return true
+    } catch {
+      if (fd !== null) { try { closeSync(fd) } catch { /* best effort */ } }
+      try { unlinkSync(temporary) } catch { /* no temporary */ }
       return false
     }
   }
@@ -145,7 +194,10 @@ const errorCode = (value: unknown): CommercialErrorCode => {
     'rate_limited',
     'not_found',
     'forbidden',
-    'catalog_changed'
+    'catalog_changed',
+    'admission_token_invalid',
+    'admission_campaign_inactive',
+    'admission_capacity_reached'
   ])
   return typeof value === 'string' && known.has(value as CommercialErrorCode)
     ? (value as CommercialErrorCode)
@@ -158,8 +210,12 @@ export class CommercialController {
     join(app.getPath('userData'), 'commercial-purchase-device-secret.bin'),
     safeStorage
   )
-  private attempt: PkceAttempt | null = null
+  private attempt: (PkceAttempt & { generation: number }) | null = null
+  private authGeneration = 0
+  private admissionSealed = false
+  private readonly activeRequests = new Set<AbortController>()
   private profile: CommercialProfile | null = null
+  private readonly supportStatusTokens = new Map<string, string>()
   /**
    * 01 §5: 同一購入試行の再送は同じIdempotency-Keyで既存purchase_intentの
    * checkout_urlを再現させる(応答喪失でpurchase行・Checkoutを増やさない)。
@@ -172,11 +228,30 @@ export class CommercialController {
   }
 
   authState(): CommercialAuthState {
-    return { signedIn: this.tokens.read() !== null, profile: this.profile }
+    return { signedIn: !this.admissionSealed && this.tokens.read() !== null, profile: this.profile }
+  }
+
+  /** Stop/logout seals all new HTTP, refresh, deep-link and purchase admission before drain begins. */
+  sealAdmission(): void {
+    if (this.admissionSealed) return
+    this.admissionSealed = true
+    this.authGeneration++
+    this.attempt = null
+    for (const request of this.activeRequests) request.abort()
+  }
+
+  /** Called only after the durable signed-out tombstone has been committed. */
+  releaseAdmissionAfterLogout(): void {
+    this.admissionSealed = false
+  }
+
+  isAdmissionSealed(): boolean {
+    return this.admissionSealed
   }
 
   /** T99: relayのHTTP/WS Upgrade専用。tokenはmain内だけを通りrenderer DTOへ出ない。 */
   async relayAccessToken(forceRefresh = false): Promise<string | null> {
+    if (this.admissionSealed) return null
     const config = commercialRuntimeConfig()
     const tokens = this.tokens.read()
     if (!config || !tokens) return null
@@ -187,6 +262,7 @@ export class CommercialController {
 
   /** Account raw identifiers never leave main or enter the purchase store key. */
   purchaseAccountBinding(): string | null {
+    if (this.admissionSealed) return null
     const token = this.tokens.read()?.access_token
     if (!token || !this.profile) return null
     try {
@@ -203,9 +279,10 @@ export class CommercialController {
   }
 
   async beginLogin(): Promise<CommercialResult> {
+    if (this.admissionSealed) return { ok: false, code: 'stale_token' }
     const config = commercialRuntimeConfig()
     if (!config) return { ok: false, code: 'server_unavailable' }
-    this.attempt = createPkceAttempt()
+    this.attempt = { ...createPkceAttempt(), generation: ++this.authGeneration }
     const url = new URL(`${config.supabaseUrl}/auth/v1/authorize`)
     url.searchParams.set('provider', COMMERCIAL_AUTH_PROVIDER) // Supabase /authorize は provider 必須
     url.searchParams.set('response_type', 'code')
@@ -218,6 +295,7 @@ export class CommercialController {
   }
 
   async handleDeepLink(rawUrl: string): Promise<CommercialResult> {
+    if (this.admissionSealed) return { ok: false, code: 'stale_token' }
     const attempt = this.attempt
     if (!attempt) return { ok: false, code: 'stale_token' }
     const callback = validatePkceCallback(rawUrl, attempt)
@@ -226,14 +304,15 @@ export class CommercialController {
     const config = commercialRuntimeConfig()
     if (!config) return { ok: false, code: 'server_unavailable' }
     try {
-      const response = await fetch(`${config.supabaseUrl}/auth/v1/token?grant_type=pkce`, {
+      const response = await this.boundFetch(`${config.supabaseUrl}/auth/v1/token?grant_type=pkce`, {
         method: 'POST',
         headers: { apikey: config.supabaseAnonKey, 'Content-Type': 'application/json' },
         body: JSON.stringify({ auth_code: callback.code, code_verifier: attempt.verifier })
       })
       const body = (await response.json().catch(() => ({}))) as Partial<StoredTokens> & { code?: unknown }
       if (!response.ok || !body.access_token || !body.refresh_token) throw new CommercialApiError(errorCode(body.code))
-      if (!this.tokens.write({ access_token: body.access_token, refresh_token: body.refresh_token })) {
+      if (attempt.generation !== this.authGeneration) throw new CommercialApiError('stale_token')
+      if (!this.tokens.writeFresh({ access_token: body.access_token, refresh_token: body.refresh_token })) {
         throw new CommercialApiError('server_unavailable')
       }
       const refreshed = await this.refreshAccount()
@@ -244,8 +323,10 @@ export class CommercialController {
   }
 
   async refreshAccount(): Promise<CommercialResult<CommercialAuthState>> {
+    const generation = this.authGeneration
     try {
       const me = await this.apiJson<Record<string, unknown>>('/api/me')
+      if (generation !== this.authGeneration) return { ok: false, code: 'stale_token' }
       this.profile = {
         accountState: me.account_state === 'closing' || me.account_state === 'closed' ? me.account_state : 'active',
         plan: typeof me.plan === 'string' ? me.plan : null,
@@ -262,16 +343,24 @@ export class CommercialController {
   async quota(): Promise<CommercialResult<CommercialQuota>> {
     try {
       const quota = await this.apiJson<Record<string, unknown>>('/api/quota')
+      const estimatedSecondsByMode = secondsMap(quota.estimated_seconds_by_mode)
+      const expiryFacts = parseCreditExpiryFacts(quota.expiry_facts)
+      const balanceJpy = nonnegativeSafeInteger(quota.balance_jpy)
+      const remainingSen = nonnegativeSafeInteger(quota.remaining_sen)
+      if (!estimatedSecondsByMode || !expiryFacts || balanceJpy === null || remainingSen === null) {
+        throw new CommercialApiError('server_unavailable')
+      }
       return {
         ok: true,
         value: {
           entitledNow: quota.entitled_now === true,
           blocked: quota.blocked === true,
-          balanceJpy: numberValue(quota.balance_jpy),
-          remainingSen: numberValue(quota.remaining_sen),
-          estimatedSecondsByMode: secondsMap(quota.estimated_seconds_by_mode),
+          balanceJpy,
+          remainingSen,
+          estimatedSecondsByMode,
           warnLevel: warningLevel(quota.warn_level),
-          computedAt: typeof quota.computed_at === 'string' ? quota.computed_at : ''
+          computedAt: typeof quota.computed_at === 'string' ? quota.computed_at : '',
+          expiryFacts
         }
       }
     } catch (error) {
@@ -282,18 +371,20 @@ export class CommercialController {
   async catalog(): Promise<CommercialResult<CommercialCatalogProduct[]>> {
     try {
       const body = await this.apiJson<{ products?: unknown }>('/api/catalog')
-      const products = Array.isArray(body.products)
-        ? body.products
-            .filter((product): product is Record<string, unknown> => typeof product === 'object' && product !== null)
-            .filter((product) => product.kind === 'pack')
-            .map((product) => ({
-              kind: 'pack' as const,
-              priceVersion: typeof product.price_version === 'string' ? product.price_version : '',
-              amountJpy: numberValue(product.amount_jpy),
-              sen: numberValue(product.sen),
-              currency: 'jpy' as const
-            }))
-        : []
+      if (!Array.isArray(body.products)) throw new CommercialApiError('server_unavailable')
+      const products: CommercialCatalogProduct[] = []
+      for (const value of body.products) {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) {
+          throw new CommercialApiError('server_unavailable')
+        }
+        const product = value as Record<string, unknown>
+        if (product.kind !== 'pack') continue
+        const amountJpy = nonnegativeSafeInteger(product.amount_jpy)
+        const sen = nonnegativeSafeInteger(product.sen)
+        if (typeof product.price_version !== 'string' || product.price_version.length === 0 ||
+          amountJpy === null || sen === null) throw new CommercialApiError('server_unavailable')
+        products.push({ kind: 'pack', priceVersion: product.price_version, amountJpy, sen, currency: 'jpy' })
+      }
       return { ok: true, value: products }
     } catch (error) {
       return { ok: false, code: this.toErrorCode(error) }
@@ -308,9 +399,7 @@ export class CommercialController {
             .filter((requirement): requirement is Record<string, unknown> => typeof requirement === 'object' && requirement !== null)
             .filter(
               (requirement): requirement is Record<string, unknown> & { kind: CommercialConsentRequirement['kind'] } =>
-                requirement.kind === 'cross_border_transfer' ||
-                requirement.kind === 'beta_terms' ||
-                requirement.kind === 'usage_declaration'
+                requirement.kind === 'terms'
             )
             .map((requirement) => ({
               kind: requirement.kind,
@@ -327,6 +416,10 @@ export class CommercialController {
   }
 
   async acceptConsents(requirements: CommercialConsentRequirement[]): Promise<CommercialResult> {
+    if (requirements.length !== 1 || requirements[0].kind !== 'terms' ||
+      requirements[0].docVersion.length === 0 || requirements[0].docHash.length === 0) {
+      return { ok: false, code: 'bad_request' }
+    }
     try {
       await this.apiJson('/api/consents', {
         method: 'POST',
@@ -339,6 +432,138 @@ export class CommercialController {
         })
       })
       return { ok: true, value: undefined }
+    } catch (error) {
+      return { ok: false, code: this.toErrorCode(error) }
+    }
+  }
+
+  /**
+   * Q22: campaign tokens are single-use request material. They are never normalized,
+   * persisted, logged, or projected back to renderer DTOs.
+   */
+  async redeemAdmission(campaignToken: string): Promise<CommercialResult<CommercialAdmissionReceipt>> {
+    const codePointLength = Array.from(campaignToken).length
+    if (codePointLength < 43 || codePointLength > 512) {
+      return { ok: false, code: 'admission_token_invalid' }
+    }
+    try {
+      const body = await this.apiJson<Record<string, unknown>>('/api/admission/redeem', {
+        method: 'POST',
+        body: JSON.stringify({ campaign_token: campaignToken })
+      })
+      if (body.admitted !== true || typeof body.idempotent !== 'boolean') {
+        throw new CommercialApiError('server_unavailable')
+      }
+      return { ok: true, value: { admitted: true, idempotent: body.idempotent } }
+    } catch (error) {
+      return { ok: false, code: this.toErrorCode(error) }
+    }
+  }
+
+  async createSupportTicket(input: {
+    contact: string
+    severity: 'normal' | 'critical'
+    summary: string
+  }): Promise<CommercialResult<CommercialSupportTicket>> {
+    if (input.contact.length < 3 || input.contact.length > 320 ||
+      !['normal', 'critical'].includes(input.severity) ||
+      input.summary.length < 1 || input.summary.length > 2_000) {
+      return { ok: false, code: 'bad_request' }
+    }
+    try {
+      const body = await this.apiJson<Record<string, unknown>>('/api/support/tickets', {
+        method: 'POST', body: JSON.stringify(input)
+      })
+      const ticketId = uuidValue(body.ticket_id)
+      const statusToken = uuidValue(body.status_token)
+      if (!ticketId || !statusToken || typeof body.state !== 'string' || body.state.length === 0 ||
+        body.intake !== '24x7-bot' || body.human_hours !== 'Japan business weekdays 10:00-18:00 JST' ||
+        body.critical_initial_response_objective !== 'PT24H' ||
+        !Array.isArray(body.bot_authority) || body.bot_authority.length !== 0) {
+        throw new CommercialApiError('server_unavailable')
+      }
+      this.supportStatusTokens.set(ticketId, statusToken)
+      return { ok: true, value: {
+        ticketId, state: body.state, intake: body.intake, humanHours: body.human_hours,
+        criticalInitialResponseObjective: body.critical_initial_response_objective, botAuthority: []
+      } }
+    } catch (error) {
+      return { ok: false, code: this.toErrorCode(error) }
+    }
+  }
+
+  async supportTicketStatus(ticketId: string): Promise<CommercialResult<CommercialSupportTicketStatus>> {
+    const statusToken = this.supportStatusTokens.get(ticketId)
+    if (!uuidValue(ticketId) || !statusToken) return { ok: false, code: 'not_found' }
+    try {
+      const body = await this.apiJson<Record<string, unknown>>(
+        `/api/support/tickets/${encodeURIComponent(ticketId)}?token=${encodeURIComponent(statusToken)}`
+      )
+      const dueAt = body.human_initial_response_due_at === null
+        ? null
+        : isoDateValue(body.human_initial_response_due_at)
+      const createdAt = isoDateValue(body.created_at)
+      if (uuidValue(body.ticket_id) !== ticketId || typeof body.state !== 'string' ||
+        (body.severity !== 'normal' && body.severity !== 'critical') || !createdAt ||
+        (body.human_initial_response_due_at !== null && !dueAt) ||
+        body.human_hours !== 'Japan business weekdays 10:00-18:00 JST') {
+        throw new CommercialApiError('server_unavailable')
+      }
+      return { ok: true, value: {
+        ticketId, state: body.state, severity: body.severity, createdAt,
+        humanInitialResponseDueAt: dueAt, humanHours: body.human_hours
+      } }
+    } catch (error) {
+      return { ok: false, code: this.toErrorCode(error) }
+    }
+  }
+
+  async requestAccountExport(): Promise<CommercialResult<CommercialAccountExportReceipt>> {
+    try {
+      const body = await this.apiJson<Record<string, unknown>>('/api/me/export')
+      if (typeof body.state !== 'string' || !SHA256.test(String(body.inventory_sha256 ?? ''))) {
+        throw new CommercialApiError('server_unavailable')
+      }
+      return { ok: true, value: { state: body.state, inventorySha256: String(body.inventory_sha256) } }
+    } catch (error) {
+      return { ok: false, code: this.toErrorCode(error) }
+    }
+  }
+
+  async requestAccountDelete(confirmation: unknown): Promise<CommercialResult<CommercialAccountDeleteReceipt>> {
+    if (confirmation !== 'delete-account') return { ok: false, code: 'bad_request' }
+    try {
+      const stepUpReceipt = await this.lifecycleAuthority('delete', 'delete-account')
+      const body = await this.apiJson<Record<string, unknown>>('/api/me', {
+        method: 'DELETE', body: JSON.stringify({ confirmation, step_up_receipt: stepUpReceipt })
+      })
+      const requestId = uuidValue(body.request_id)
+      const cancelUntil = isoDateValue(body.cancel_until)
+      const purgeDueAt = isoDateValue(body.purge_due_at)
+      if (!requestId || body.state !== 'pending' || !cancelUntil || !purgeDueAt ||
+        typeof body.external_blocker !== 'string' || body.external_blocker.length === 0) {
+        throw new CommercialApiError('server_unavailable')
+      }
+      return { ok: true, value: {
+        requestId, state: 'pending', cancelUntil, purgeDueAt, externalBlocker: body.external_blocker
+      } }
+    } catch (error) {
+      return { ok: false, code: this.toErrorCode(error) }
+    }
+  }
+
+  async cancelAccountDelete(confirmation: unknown): Promise<CommercialResult<CommercialAccountDeleteCancellation>> {
+    if (confirmation !== 'recover-account') return { ok: false, code: 'bad_request' }
+    try {
+      const stepUpReceipt = await this.lifecycleAuthority('cancel', 'recover-account')
+      const body = await this.apiJson<Record<string, unknown>>('/api/me/delete-cancellation', {
+        method: 'POST', body: JSON.stringify({ confirmation, step_up_receipt: stepUpReceipt })
+      })
+      const requestId = uuidValue(body.request_id)
+      if (!requestId || body.state !== 'cancelled' || body.sessions_restored !== false) {
+        throw new CommercialApiError('server_unavailable')
+      }
+      return { ok: true, value: { requestId, state: 'cancelled', sessionsRestored: false } }
     } catch (error) {
       return { ok: false, code: this.toErrorCode(error) }
     }
@@ -388,20 +613,40 @@ export class CommercialController {
   }
 
   logout(): CommercialResult {
+    const ownsSeal = !this.admissionSealed
+    if (ownsSeal) this.sealAdmission()
+    const tombstoned = this.tokens.sealSignedOut()
     this.tokens.clear()
     this.profile = null
-    return { ok: true, value: undefined }
+    this.supportStatusTokens.clear()
+    if (ownsSeal) this.releaseAdmissionAfterLogout()
+    return tombstoned ? { ok: true, value: undefined } : { ok: false, code: 'server_unavailable' }
   }
 
   private async apiJson<T>(path: string, init: RequestInit = {}, retried = false): Promise<T> {
     return await (await this.apiResponse(path, init, retried)).json() as T
   }
 
+  private async lifecycleAuthority(
+    action: 'delete' | 'cancel',
+    confirmation: 'delete-account' | 'recover-account'
+  ): Promise<{ snapshot: Record<string, unknown>; signature: string }> {
+    const body = await this.apiJson<Record<string, unknown>>('/api/me/lifecycle-authority', {
+      method: 'POST', body: JSON.stringify({ action, confirmation })
+    })
+    if (!body.snapshot || typeof body.snapshot !== 'object' || Array.isArray(body.snapshot) ||
+      typeof body.signature !== 'string' || body.signature.length === 0) {
+      throw new CommercialApiError('server_unavailable')
+    }
+    return { snapshot: body.snapshot as Record<string, unknown>, signature: body.signature }
+  }
+
   private async apiResponse(path: string, init: RequestInit = {}, retried = false): Promise<Response> {
+    if (this.admissionSealed) throw new CommercialApiError('stale_token')
     const config = commercialRuntimeConfig()
     const tokens = this.tokens.read()
     if (!config || !tokens) throw new CommercialApiError('stale_token')
-    const response = await fetch(`${config.apiUrl}${path}`, {
+    const response = await this.boundFetch(`${config.apiUrl}${path}`, {
       ...init,
       headers: {
         Authorization: `Bearer ${tokens.access_token}`,
@@ -427,14 +672,17 @@ export class CommercialController {
   }
 
   private async refreshTokens(config: CommercialRuntimeConfig, tokens: StoredTokens): Promise<boolean> {
+    if (this.admissionSealed) return false
+    const generation = this.authGeneration
     try {
-      const response = await fetch(`${config.supabaseUrl}/auth/v1/token?grant_type=refresh_token`, {
+      const response = await this.boundFetch(`${config.supabaseUrl}/auth/v1/token?grant_type=refresh_token`, {
         method: 'POST',
         headers: { apikey: config.supabaseAnonKey, 'Content-Type': 'application/json' },
         body: JSON.stringify({ refresh_token: tokens.refresh_token })
       })
       const body = (await response.json().catch(() => ({}))) as Partial<StoredTokens>
-      return response.ok && !!body.access_token && !!body.refresh_token && this.tokens.write(body as StoredTokens)
+      return response.ok && !!body.access_token && !!body.refresh_token &&
+        generation === this.authGeneration && this.tokens.write(body as StoredTokens)
     } catch {
       return false
     }
@@ -443,12 +691,77 @@ export class CommercialController {
   private toErrorCode(error: unknown): CommercialErrorCode {
     return error instanceof CommercialApiError ? error.code : 'server_unavailable'
   }
+
+  private async boundFetch(input: string, init: RequestInit): Promise<Response> {
+    if (this.admissionSealed) throw new CommercialApiError('stale_token')
+    const generation = this.authGeneration
+    const controller = new AbortController()
+    const callerSignal = init.signal
+    const abortFromCaller = (): void => controller.abort()
+    if (callerSignal?.aborted) controller.abort()
+    else callerSignal?.addEventListener('abort', abortFromCaller, { once: true })
+    this.activeRequests.add(controller)
+    try {
+      const response = await fetch(input, { ...init, signal: controller.signal })
+      if (this.admissionSealed || generation !== this.authGeneration) {
+        throw new CommercialApiError('stale_token')
+      }
+      return response
+    } catch (error) {
+      if (this.admissionSealed || generation !== this.authGeneration) {
+        throw new CommercialApiError('stale_token')
+      }
+      throw error
+    } finally {
+      this.activeRequests.delete(controller)
+      callerSignal?.removeEventListener('abort', abortFromCaller)
+    }
+  }
 }
 
-const numberValue = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0)
-const secondsMap = (value: unknown): CommercialQuota['estimatedSecondsByMode'] => {
-  const map = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
-  return { listen: numberValue(map.listen), consecutive: numberValue(map.consecutive), simul: numberValue(map.simul) }
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu
+const SHA256 = /^[a-f0-9]{64}$/u
+const uuidValue = (value: unknown): string | null =>
+  typeof value === 'string' && UUID.test(value) ? value : null
+const isoDateValue = (value: unknown): string | null =>
+  typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : null
+
+function parseCreditExpiryFacts(value: unknown): CommercialCreditExpiryFact[] | null {
+  if (!Array.isArray(value)) return null
+  const seen = new Set<string>()
+  const parsed: CommercialCreditExpiryFact[] = []
+  for (const item of value) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return null
+    const fact = item as Record<string, unknown>
+    const grantId = typeof fact.grant_id === 'string'
+      ? fact.grant_id
+      : typeof fact.grant_id === 'number' && Number.isSafeInteger(fact.grant_id)
+        ? String(fact.grant_id)
+        : null
+    const noticeWindow = fact.notice_window === 'P14D' || fact.notice_window === 'P3D'
+      ? fact.notice_window
+      : null
+    if (!grantId || !/^[1-9]\d*$/u.test(grantId) || typeof fact.expires_at !== 'string' ||
+      !Number.isFinite(Date.parse(fact.expires_at)) || !noticeWindow ||
+      fact.delivery !== 'best-effort-in-app') return null
+    const key = `${grantId}:${fact.expires_at}:${noticeWindow}`
+    if (seen.has(key)) return null
+    seen.add(key)
+    parsed.push({
+      grantId, expiresAt: fact.expires_at, noticeWindow,
+      delivery: 'best-effort-in-app'
+    })
+  }
+  return parsed
+}
+
+const nonnegativeSafeInteger = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null
+const secondsMap = (value: unknown): CommercialQuota['estimatedSecondsByMode'] | null => {
+  if (!hasExactCommercialLaunchModes(value)) return null
+  if (!COMMERCIAL_LAUNCH_MODES.every((mode) => typeof value[mode] === 'number' &&
+    Number.isSafeInteger(value[mode]) && (value[mode] as number) >= 0)) return null
+  return { listen: value.listen as number, consecutive: value.consecutive as number, simul: value.simul as number }
 }
 const warningLevel = (value: unknown): CommercialQuota['warnLevel'] =>
   value === 90 || value === 20 || value === 10 || value === 5 ? value : null

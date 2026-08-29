@@ -120,7 +120,7 @@ macOS 26ネイティブ・**完全ローカル処理**(SpeechAnalyzer)・マイ�
 - **クロスプラットフォーム化(2026-08-09 設計確定)**: 商品はMac/Windows両対応。
   共用コア=TSパイプライン(維持)、OS依存の音声レイヤ(タップ・仮想マイク・デバイス
   制御・ホットキー)は **Rust製クロスプラットフォーム音声コア**へ書き直す。
-  **参照実装=EpiAgent**(/Users/taku/projects/EpiAgent、epistra自社privateリポジトリ、
+  **参照実装=過去の個人開発プロトタイプ**。
   C++17全3,856行・第三者ライブラリゼロ)。EpiAgentはWindowsで
   実マイク→WASAPI→Realtime翻訳→VB-CABLE→会議アプリ の全経路を実証済みで、
   送信側挙動はv8で既に「EpiAgent完全準拠」化した実績がある。WASAPI/CoreAudio呼び出しを

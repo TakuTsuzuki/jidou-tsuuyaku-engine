@@ -239,6 +239,84 @@ describe('S6-8(v6): AudioRouteManager(観測ベース再同期)', () => {
     expect(vmicNow).toBe(false)
   })
 
+  it('P23/A-07: exitが戻った後の遅延ONを自動補償し、追加exitなしでrealへ戻す', async () => {
+    let vmicNow = false
+    let completeOn: (() => void) | undefined
+    let offCalls = 0
+    const m = new AudioRouteManager({
+      on: () => new Promise<InterpreterOnResult>((resolve) => {
+        completeOn = () => { vmicNow = true; resolve({ ok: true, realMicName: 'Built-in Mic' }) }
+      }),
+      off: async () => { offCalls++; vmicNow = false },
+      isVmicNow: async () => vmicNow
+    }, 10)
+
+    await expect(m.enter()).resolves.toMatchObject({ ok: false })
+    await m.exit()
+    completeOn?.()
+    await vi.waitFor(() => expect(offCalls).toBeGreaterThan(0))
+    expect(vmicNow).toBe(false)
+  })
+
+  it('P23/A-07: old ONの遅延完了を補償後、new ON世代を再適用してvmicへ収束する', async () => {
+    let vmicNow = false
+    let onCalls = 0
+    let offCalls = 0
+    const resolvers: Array<() => void> = []
+    const m = new AudioRouteManager({
+      on: () => {
+        onCalls++
+        return new Promise<InterpreterOnResult>((resolve) => {
+          resolvers.push(() => {
+            vmicNow = true
+            resolve({ ok: true, realMicName: 'Built-in Mic' })
+          })
+        })
+      },
+      off: async () => { offCalls++; vmicNow = false },
+      isVmicNow: async () => vmicNow
+    }, 100)
+
+    await expect(m.enter()).resolves.toMatchObject({ ok: false })
+    const newEnter = m.enter()
+    await vi.waitFor(() => expect(onCalls).toBe(2))
+    resolvers[1]()
+    await expect(newEnter).resolves.toMatchObject({ ok: true })
+
+    // The stale generation completes last. Its compensating OFF must not erase
+    // the newer desired ON: it is followed by a fresh generation-owned ON.
+    resolvers[0]()
+    await vi.waitFor(() => expect(onCalls).toBe(3))
+    expect(offCalls).toBeGreaterThanOrEqual(1)
+    resolvers[2]()
+    await vi.waitFor(() => expect(vmicNow).toBe(true))
+    await m.releaseAll()
+  })
+
+  it('timed-out ONの同じ世代は遅延完了しても補償後に再入場しない', async () => {
+    let vmicNow = false
+    let onCalls = 0
+    let completeOn: (() => void) | undefined
+    const m = new AudioRouteManager({
+      on: () => {
+        onCalls++
+        return new Promise<InterpreterOnResult>((resolve) => {
+          completeOn = () => {
+            vmicNow = true
+            resolve({ ok: true, realMicName: 'Built-in Mic' })
+          }
+        })
+      },
+      off: async () => { vmicNow = false },
+      isVmicNow: async () => vmicNow
+    }, 10)
+
+    await expect(m.enter()).resolves.toMatchObject({ ok: false })
+    completeOn?.()
+    await vi.waitFor(() => expect(vmicNow).toBe(false))
+    expect(onCalls).toBe(1)
+  })
+
   it("releaseAllはcurrent==='real'でもoffを発行する", async () => {
     let offCalls = 0
     const m = new AudioRouteManager({

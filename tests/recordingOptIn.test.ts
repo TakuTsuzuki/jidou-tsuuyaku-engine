@@ -1,6 +1,6 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
-import { existsSync, readdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { basename, join } from 'node:path'
 import type { BrowserWindow } from 'electron'
 
 const electronMock = vi.hoisted(() => {
@@ -32,18 +32,18 @@ vi.mock('../src/main/pipeline/minutes/LiveMinutesGenerator', () => ({
   }
 }))
 
-import { resetListenSttMock } from './helpers/listenSttMock'
+import { listenSessions, resetListenSttMock } from './helpers/listenSttMock'
 import { resetLlmMock } from './helpers/llmMock'
 import { resetSettingsMock } from './helpers/settingsMock'
 import { resetTranslatorMock } from './helpers/translatorMock'
 import { ListenPipeline } from '../src/main/listen'
+import { getHistorySession } from '../src/main/history'
 
 async function flush(): Promise<void> {
   for (let i = 0; i < 12; i++) await Promise.resolve()
 }
 
-function newPipeline(): ListenPipeline {
-  const send = vi.fn()
+function newPipeline(send = vi.fn()): ListenPipeline {
   const win = { webContents: { send } } as unknown as BrowserWindow
   return new ListenPipeline(() => win)
 }
@@ -57,6 +57,16 @@ function wavFiles(sessionDir: string): string[] {
   const audioDir = join(sessionDir, 'audio')
   if (!existsSync(audioDir)) return []
   return readdirSync(audioDir).filter((f) => f.endsWith('.wav'))
+}
+
+function authorize(pipeline: ListenPipeline): Promise<void> {
+  const meetingId = pipeline.currentMeetingId()
+  if (!meetingId) throw new Error('test meeting missing')
+  return pipeline.setRecordingEnabled(true, {
+    policyVersion: 'recording-v1',
+    attestedAt: new Date().toISOString(),
+    meetingId
+  })
 }
 
 beforeEach(() => {
@@ -73,6 +83,17 @@ afterEach(() => {
 })
 
 describe('S47-1: 録音は既定オフ(文字起こし・議事録アプリが基本形)', () => {
+  it('設定で録音機能が利用可能でもsession opt-in前の表示は録音OFFを明示する', async () => {
+    const send = vi.fn()
+    const pipeline = newPipeline(send)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    const emitted = JSON.stringify(send.mock.calls)
+    expect(emitted).toContain('録音はOFFです')
+    expect(emitted).not.toContain('録音は開始されます')
+    await pipeline.stop()
+  })
+
   it('オプトインなしのセッションでは音声WAVを一切残さない(文字起こしは残る)', async () => {
     const pipeline = newPipeline()
     await flush()
@@ -93,19 +114,20 @@ describe('S47-1: 録音は既定オフ(文字起こし・議事録アプリが�
     await flush()
     await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
     expect(pipeline.aiAudioTarget()).toBeNull()
-    pipeline.setRecordingEnabled(true)
+    await authorize(pipeline)
     expect(pipeline.aiAudioTarget()).not.toBeNull()
     await pipeline.stop()
   })
 })
 
 describe('S47-2: 明示的にオンにしたセッションだけ録音が残る', () => {
-  it('開始前にオンへ倒すと、そのセッションはremote/micを録音する', async () => {
+  it('meeting-bound authorizationなしでは開始前にオンへ倒せない', async () => {
     const pipeline = newPipeline()
     await flush()
-    pipeline.setRecordingEnabled(true)
+    await expect(pipeline.setRecordingEnabled(true)).rejects.toThrow('recording_authorization_required')
     await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
-    expect(pipeline.getStatus().recordingEnabled).toBe(true)
+    expect(pipeline.getStatus().recordingEnabled).toBe(false)
+    await authorize(pipeline)
     pipeline.pushAudio(silentFrame())
     pipeline.pushMyAudio(silentFrame())
     const dir = pipeline.currentSessionDir()
@@ -121,7 +143,7 @@ describe('S47-2: 明示的にオンにしたセッションだけ録音が残る
     await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
     pipeline.pushAudio(silentFrame()) // 許可前の音声
     const dir = pipeline.currentSessionDir()
-    pipeline.setRecordingEnabled(true)
+    await authorize(pipeline)
     pipeline.pushAudio(silentFrame())
     pipeline.pushMyAudio(silentFrame())
     await pipeline.stop()
@@ -131,12 +153,46 @@ describe('S47-2: 明示的にオンにしたセッションだけ録音が残る
   it('会議の途中でオフにすると、以後の音声は書かれない(書いた分は残る)', async () => {
     const pipeline = newPipeline()
     await flush()
-    pipeline.setRecordingEnabled(true)
     await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    await authorize(pipeline)
     pipeline.pushAudio(silentFrame())
-    pipeline.setRecordingEnabled(false)
+    await pipeline.setRecordingEnabled(false)
     expect(pipeline.getStatus().recordingEnabled).toBe(false)
     expect(pipeline.aiAudioTarget()).toBeNull()
+    await pipeline.stop()
+  })
+
+  it('同一meetingのOFF→ONはmonotonic consent partで旧remote/mic WAVを非破壊保存する', async () => {
+    const pipeline = newPipeline()
+    await flush()
+    await pipeline.start({ meetingLang: 'zh', myLang: 'ja' })
+    const dir = pipeline.currentSessionDir()!
+
+    await authorize(pipeline)
+    pipeline.pushAudio(silentFrame())
+    pipeline.pushAudio(silentFrame())
+    pipeline.pushMyAudio(silentFrame())
+    await pipeline.setRecordingEnabled(false)
+    const firstRemote = wavFiles(dir).find((file) => file.startsWith('remote-consent01'))
+    const firstMic = wavFiles(dir).find((file) => file.startsWith('mic-consent01'))
+    expect(firstRemote).toBeTruthy()
+    expect(firstMic).toBeTruthy()
+    const remoteBefore = readFileSync(join(dir, 'audio', firstRemote!))
+    const micBefore = readFileSync(join(dir, 'audio', firstMic!))
+
+    await authorize(pipeline)
+    pipeline.pushAudio(silentFrame())
+    pipeline.pushMyAudio(silentFrame())
+    await pipeline.setRecordingEnabled(false)
+
+    expect(readFileSync(join(dir, 'audio', firstRemote!))).toEqual(remoteBefore)
+    expect(readFileSync(join(dir, 'audio', firstMic!))).toEqual(micBefore)
+    expect(wavFiles(dir).filter((file) => file.startsWith('remote-consent'))).toEqual([
+      'remote-consent01.wav', 'remote-consent02.wav'
+    ])
+    expect(wavFiles(dir).filter((file) => file.startsWith('mic-consent'))).toEqual([
+      'mic-consent01.wav', 'mic-consent02.wav'
+    ])
     await pipeline.stop()
   })
 })
@@ -145,8 +201,8 @@ describe('S47-3: 録音トグルはセッション単位(停止で毎回オフ�
   it('前セッションでオンでも、次のセッションは改めてオンにしない限り録音しない', async () => {
     const pipeline = newPipeline()
     await flush()
-    pipeline.setRecordingEnabled(true)
     await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    await authorize(pipeline)
     pipeline.pushAudio(silentFrame())
     await pipeline.stop()
     expect(pipeline.getStatus().recordingEnabled).toBe(false)
@@ -158,5 +214,47 @@ describe('S47-3: 録音トグルはセッション単位(停止で毎回オフ�
     const dir = pipeline.currentSessionDir()
     await pipeline.stop()
     expect(wavFiles(dir!)).toEqual([])
+  })
+
+  it('thread resetは新meetingの録音を必ずOFFへ戻し、再opt-inまでWAVを作らない', async () => {
+    const pipeline = newPipeline()
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    await authorize(pipeline)
+    pipeline.pushAudio(silentFrame())
+    const oldDir = pipeline.currentSessionDir()!
+
+    await pipeline.resetThread(`${Date.now()}-reset`)
+    expect(pipeline.getStatus().recordingEnabled).toBe(false)
+    const newDir = pipeline.currentSessionDir()!
+    expect(newDir).not.toBe(oldDir)
+    pipeline.pushAudio(silentFrame())
+    pipeline.pushMyAudio(silentFrame())
+    await pipeline.stop()
+
+    expect(wavFiles(oldDir).length).toBeGreaterThan(0)
+    expect(wavFiles(newDir)).toEqual([])
+  })
+})
+
+describe('P20: terminal finalization is visible in persisted products', () => {
+  it('failed stop is folded into history and prepended to generated minutes', async () => {
+    const pipeline = newPipeline()
+    await flush()
+    await pipeline.start({ meetingLang: 'zh', myLang: 'ja' })
+    const dir = pipeline.currentSessionDir()!
+    const stamp = basename(dir)
+    listenSessions[0].emit({
+      utteranceId: 'persist-terminal-failure', text: '終了結果の保存テスト',
+      isFinal: true, lang: 'zh', startMs: 0, endMs: 500
+    })
+    await flush()
+    listenSessions[0].flush.mockRejectedValueOnce(new Error('terminal-stt-error'))
+
+    const status = await pipeline.stop()
+    expect(status.lastMeetingOutcome?.kind).toBe('failed')
+    expect(getHistorySession(stamp)?.finalization?.kind).toBe('failed')
+    await vi.waitFor(() => expect(existsSync(join(dir, 'minutes.md'))).toBe(true))
+    expect(readFileSync(join(dir, 'minutes.md'), 'utf8')).toContain('会議終了処理: 失敗')
   })
 })

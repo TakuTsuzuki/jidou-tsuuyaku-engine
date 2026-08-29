@@ -13,6 +13,8 @@ import {
   type MinutesDetail
 } from '@shared/minutesDetail'
 import { compareTranscriptSegments } from '@shared/transcriptTimeline'
+import { speechOutcomeLabel } from '@shared/speechOutcome'
+import { translationOutcomeLabels } from '@shared/translationOutcome'
 
 const system = (lang: Lang, detail: MinutesDetail): string => `あなたは会議のリアルタイム書記です。会議冒頭から現在までの累積状態と、続きの文字起こしを統合し、${LANG_LABEL[lang]}でJSON出力してください:
 {
@@ -52,15 +54,21 @@ function formatTime(ms: number): string {
 }
 
 function coverSegment(segment: TranscriptSegment, index: number, total: number): CoveredSegment {
+  const terminal = [
+    ...(segment.speechOutcome ? [`delivery: ${speechOutcomeLabel(segment.speechOutcome)}`] : []),
+    ...translationOutcomeLabels(segment.translationOutcomes)
+  ]
   return {
     fingerprint: JSON.stringify([
       segment.id,
       segment.speaker,
       segment.text,
       segment.startMs,
-      segment.endMs ?? null
+      segment.endMs ?? null,
+      segment.speechOutcome ?? null,
+      segment.translationOutcomes ?? null
     ]),
-    rendered: `[${index + 1}/${total}][${formatTime(segment.startMs)}] ${segment.speaker}: ${segment.text}`
+    rendered: `[${index + 1}/${total}][${formatTime(segment.startMs)}] ${segment.speaker}: ${segment.text}${terminal.length ? ` [terminal: ${terminal.join('; ')}]` : ''}`
   }
 }
 

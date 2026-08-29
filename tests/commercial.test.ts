@@ -2,12 +2,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { createHash } from 'node:crypto'
 
-const electronMock = vi.hoisted(() => ({ opened: [] as string[], userDataDir: '/dev/null/jido-test' }))
+const electronMock = vi.hoisted(() => ({
+  opened: [] as string[],
+  userDataDir: '/dev/null/jido-test',
+  encryptionAvailable: false
+}))
 
 vi.mock('electron', () => ({
   app: { getPath: () => electronMock.userDataDir, setAsDefaultProtocolClient: () => true },
-  safeStorage: { isEncryptionAvailable: () => false },
+  safeStorage: {
+    isEncryptionAvailable: () => electronMock.encryptionAvailable,
+    encryptString: (value: string) => Buffer.from(value),
+    decryptString: (value: Buffer) => value.toString('utf8')
+  },
   shell: {
     openExternal: async (url: string) => {
       electronMock.opened.push(url)
@@ -70,10 +79,13 @@ describe('S38 / T98 Commercial UI security boundary', () => {
     expect(validateDocumentUrl(42, api)).toBe('')
   })
 
-  it('同意UIは文面ごとに1つずつ同意する(一括同意のボタンを持たない)', () => {
+  it('sensitive-useはordinary Terms 1件だけで開示し、追加ack kindを持たない', () => {
     const ui = readFileSync(resolve(__dirname, '../src/renderer/src/commercial/account.tsx'), 'utf8')
-    expect(ui).toContain('この文面に同意する')
-    expect(ui).not.toContain('必要な文面に同意する')
+    expect(ui).toContain('利用規約に同意する')
+    expect(ui).not.toContain('cross_border_transfer')
+    expect(ui).not.toContain('usage_declaration')
+    expect(ui).not.toContain('beta_terms')
+    expect(ui).toContain('用途や内容を検査せず')
     // 文面を開けないときは同意させない。
     expect(ui).toContain("consent.documentUrl === ''")
   })
@@ -131,15 +143,48 @@ describe('S38 / T98 Commercial UI security boundary', () => {
 
   describe('S38-1 authorize URL', () => {
     const savedEnv = { ...process.env }
+    let authorityDir = ''
+    let rootAuthorityPath = ''
+    let serverAuthorityPath = ''
+    const sha = (bytes: string) => createHash('sha256').update(bytes).digest('hex')
+    const writeAuthority = (path: string, value: unknown): string => {
+      const bytes = JSON.stringify(value)
+      writeFileSync(path, bytes)
+      return sha(bytes)
+    }
 
     beforeEach(() => {
       electronMock.opened.length = 0
-      process.env.JIDO_COMMERCIAL_API_URL = 'https://api.example.invalid'
-      process.env.JIDO_COMMERCIAL_SUPABASE_URL = 'https://project.supabase.invalid'
+      electronMock.encryptionAvailable = true
+      authorityDir = mkdtempSync(join(tmpdir(), 'commercial-authority-'))
+      electronMock.userDataDir = authorityDir
+      rootAuthorityPath = join(authorityDir, 'root.json')
+      serverAuthorityPath = join(authorityDir, 'server.json')
+      const common = {
+        releaseTargetId: 'commercial-live-initial', endpointClass: 'live',
+        apiOrigin: 'https://api.example.invalid', supabaseOrigin: 'https://project.supabase.invalid',
+        credentialIssuerId: 'issuer-fixture', stripeAccountRef: 'account-fixture',
+        providerCredentialRef: 'provider-ref', operatorCredentialRef: 'operator-ref',
+        stripeCredentialRef: 'stripe-ref'
+      }
+      process.env.JIDO_COMMERCIAL_ROOT_AUTHORITY_PATH = rootAuthorityPath
+      process.env.JIDO_COMMERCIAL_ROOT_AUTHORITY_SHA256 = writeAuthority(rootAuthorityPath, {
+        status: 'configured',
+        commercialLive: { ...common, dependencyProfileSemanticLabel: 'commercial-sandbox-initial', stripeMode: 'live' }
+      })
       process.env.JIDO_COMMERCIAL_SUPABASE_ANON_KEY = 'anon-key'
+      process.env.JIDO_COMMERCIAL_SERVER_AUTHORITY_PATH = serverAuthorityPath
+      process.env.JIDO_COMMERCIAL_SERVER_AUTHORITY_SHA256 = writeAuthority(serverAuthorityPath, {
+        schemaVersion: '1.0.0', ...common,
+        supabaseAnonKeySha256: sha('anon-key')
+      })
     })
 
     afterEach(() => {
+      vi.restoreAllMocks()
+      rmSync(authorityDir, { recursive: true, force: true })
+      electronMock.encryptionAvailable = false
+      electronMock.userDataDir = '/dev/null/jido-test'
       process.env = { ...savedEnv }
     })
 
@@ -153,6 +198,19 @@ describe('S38 / T98 Commercial UI security boundary', () => {
       expect(url.searchParams.get('provider')).toBe(COMMERCIAL_AUTH_PROVIDER)
     })
 
+    it('canonical commercial-100 identityをdependency live authorityからdowngradeせず保持する', async () => {
+      const { resolveCommercialRuntimeConfig } = await import('../src/main/commercial/config')
+      const config = resolveCommercialRuntimeConfig(process.env)
+      expect(config).toMatchObject({
+        releaseTargetId: 'commercial-100',
+        dependencyReleaseTargetId: 'commercial-live-initial',
+        contractId: 'Commercial100',
+        environmentAuthorityPointer: 'docs/planning/RELEASE-ENVIRONMENT-0.3.json#/commercial100'
+      })
+      expect(config?.releaseTargetId).not.toBe(config?.dependencyReleaseTargetId)
+      expect(config?.releaseTargetId).not.toBe('initial')
+    })
+
     it('PKCEパラメータは従来どおり全て付く(回帰防止)', async () => {
       const result = await new CommercialController().beginLogin()
       expect(result.ok).toBe(true)
@@ -163,6 +221,211 @@ describe('S38 / T98 Commercial UI security boundary', () => {
       expect(params.get('code_challenge')).toMatch(/^[A-Za-z0-9_-]{43}$/)
       expect((params.get('state') ?? '').length).toBeGreaterThan(0)
       expect(params.get('code_challenge')).not.toBe(params.get('state'))
+    })
+
+    it('cross-pair authority bytesはclient構築前に拒否しfetch/shell effect 0', async () => {
+      process.env.JIDO_COMMERCIAL_SERVER_AUTHORITY_SHA256 = writeAuthority(serverAuthorityPath, {
+        schemaVersion: '1.0.0', releaseTargetId: 'commercial-live-initial', endpointClass: 'sandbox',
+        apiOrigin: 'https://api.example.invalid', supabaseOrigin: 'https://project.supabase.invalid',
+        credentialIssuerId: 'issuer-fixture', stripeAccountRef: 'account-fixture',
+        providerCredentialRef: 'provider-ref', operatorCredentialRef: 'operator-ref', stripeCredentialRef: 'stripe-ref',
+        supabaseAnonKeySha256: sha('anon-key')
+      })
+      const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      const result = await new CommercialController().beginLogin()
+      expect(result).toEqual({ ok: false, code: 'server_unavailable' })
+      expect(fetchSpy).not.toHaveBeenCalled()
+      expect(electronMock.opened).toEqual([])
+      fetchSpy.mockRestore()
+    })
+
+    it('root canonical dependency profile labelだけを受理し旧live labelはshell/fetch effect 0', async () => {
+      const canonical = JSON.parse(readFileSync(rootAuthorityPath, 'utf8')) as { commercialLive: Record<string, unknown> }
+      canonical.commercialLive.dependencyProfileSemanticLabel = 'commercial-live-initial'
+      process.env.JIDO_COMMERCIAL_ROOT_AUTHORITY_SHA256 = writeAuthority(rootAuthorityPath, canonical)
+      const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      await expect(new CommercialController().beginLogin()).resolves.toEqual({ ok: false, code: 'server_unavailable' })
+      expect(fetchSpy).not.toHaveBeenCalled()
+      expect(electronMock.opened).toEqual([])
+    })
+
+    describe('authenticated commercial runtime contracts', () => {
+      const installAuthBytes = () => {
+        writeFileSync(join(authorityDir, 'commercial-auth.bin'), JSON.stringify({
+          access_token: 'access-fixture', refresh_token: 'refresh-fixture'
+        }))
+      }
+
+      it('43文字未満をmainで拒否し、fetch effect 0にする', async () => {
+        installAuthBytes()
+        const fetchSpy = vi.spyOn(globalThis, 'fetch')
+        await expect(new CommercialController().redeemAdmission('too-short')).resolves.toEqual({
+          ok: false, code: 'admission_token_invalid'
+        })
+        expect(fetchSpy).not.toHaveBeenCalled()
+      })
+
+      it('実エントリポイントへraw tokenを1回だけ送りtyped receiptを返す', async () => {
+        installAuthBytes()
+        const token = 't'.repeat(43)
+        const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
+          admitted: true, idempotent: false
+        }), { status: 200, headers: { 'content-type': 'application/json' } }))
+        await expect(new CommercialController().redeemAdmission(token)).resolves.toEqual({
+          ok: true, value: { admitted: true, idempotent: false }
+        })
+        expect(fetchSpy).toHaveBeenCalledTimes(1)
+        expect(fetchSpy).toHaveBeenCalledWith('https://api.example.invalid/api/admission/redeem', expect.objectContaining({
+          method: 'POST', body: JSON.stringify({ campaign_token: token })
+        }))
+      })
+
+      it.each([
+        'admission_token_invalid',
+        'admission_campaign_inactive',
+        'admission_capacity_reached'
+      ] as const)('server public code %sをprovider detailなしで保存する', async (code) => {
+        installAuthBytes()
+        vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ code }), {
+          status: 403, headers: { 'content-type': 'application/json' }
+        }))
+        await expect(new CommercialController().redeemAdmission('t'.repeat(43))).resolves.toEqual({
+          ok: false, code
+        })
+      })
+
+      it('malformed successはtyped successにせずfail-closedにする', async () => {
+        installAuthBytes()
+        vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ admitted: true }), {
+          status: 200, headers: { 'content-type': 'application/json' }
+        }))
+        await expect(new CommercialController().redeemAdmission('t'.repeat(43))).resolves.toEqual({
+          ok: false, code: 'server_unavailable'
+        })
+      })
+
+      it.each([Number.NaN, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, '1000', null])(
+        'money DTO %sは¥0へ変換せずquota全体をfail-closedにする', async (invalid) => {
+          installAuthBytes()
+          vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
+            entitled_now: true, blocked: false, balance_jpy: invalid, remaining_sen: 100,
+            estimated_seconds_by_mode: { listen: 1, consecutive: 1, simul: 1 }, warn_level: null,
+            computed_at: '2026-08-29T00:00:00Z', expiry_facts: []
+          }), { status: 200, headers: { 'content-type': 'application/json' } }))
+          await expect(new CommercialController().quota()).resolves.toEqual({ ok: false, code: 'server_unavailable' })
+        }
+      )
+
+      it('support create/statusはserver exact contractをconsumeしstatus tokenをrendererへ返さない', async () => {
+        installAuthBytes()
+        const fetchSpy = vi.spyOn(globalThis, 'fetch')
+          .mockResolvedValueOnce(new Response(JSON.stringify({
+            ticket_id: '00000000-0000-4000-8000-000000000001',
+            status_token: '00000000-0000-4000-8000-000000000002', state: 'open', intake: '24x7-bot',
+            human_hours: 'Japan business weekdays 10:00-18:00 JST',
+            critical_initial_response_objective: 'PT24H', bot_authority: []
+          }), { status: 202, headers: { 'content-type': 'application/json' } }))
+          .mockResolvedValueOnce(new Response(JSON.stringify({
+            ticket_id: '00000000-0000-4000-8000-000000000001', state: 'open', severity: 'critical',
+            created_at: '2026-08-29T00:00:00Z', human_initial_response_due_at: '2026-08-30T00:00:00Z',
+            human_hours: 'Japan business weekdays 10:00-18:00 JST'
+          }), { status: 200, headers: { 'content-type': 'application/json' } }))
+        const controller = new CommercialController()
+        const created = await controller.createSupportTicket({ contact: 'person@example.test', severity: 'critical', summary: 'help' })
+        expect(created).toEqual({ ok: true, value: expect.objectContaining({ ticketId: '00000000-0000-4000-8000-000000000001', botAuthority: [] }) })
+        expect(JSON.stringify(created)).not.toContain('00000000-0000-4000-8000-000000000002')
+        await expect(controller.supportTicketStatus('00000000-0000-4000-8000-000000000001'))
+          .resolves.toEqual({ ok: true, value: expect.objectContaining({ state: 'open', severity: 'critical' }) })
+        expect(String(fetchSpy.mock.calls[1][0])).toContain('token=00000000-0000-4000-8000-000000000002')
+      })
+
+      it('account deleteはfresh lifecycle authority→typed DELETEのexact 2 effectだけを許可する', async () => {
+        installAuthBytes()
+        const fetchSpy = vi.spyOn(globalThis, 'fetch')
+          .mockResolvedValueOnce(new Response(JSON.stringify({ snapshot: { version: 'AccountDeleteRequestAuthority/v1' }, signature: 'signed' }), { status: 200 }))
+          .mockResolvedValueOnce(new Response(JSON.stringify({
+            request_id: '00000000-0000-4000-8000-000000000003', state: 'pending',
+            cancel_until: '2026-09-05T00:00:00Z', purge_due_at: '2026-09-28T00:00:00Z',
+            external_blocker: 'AUTH_IDENTITY_DELETE_RECEIPT_REQUIRED'
+          }), { status: 202 }))
+        const controller = new CommercialController()
+        await expect(controller.requestAccountDelete('delete-account')).resolves.toEqual({
+          ok: true, value: expect.objectContaining({ state: 'pending', requestId: '00000000-0000-4000-8000-000000000003' })
+        })
+        expect(fetchSpy).toHaveBeenNthCalledWith(1, 'https://api.example.invalid/api/me/lifecycle-authority', expect.objectContaining({
+          method: 'POST', body: JSON.stringify({ action: 'delete', confirmation: 'delete-account' })
+        }))
+        expect(fetchSpy).toHaveBeenNthCalledWith(2, 'https://api.example.invalid/api/me', expect.objectContaining({
+          method: 'DELETE', body: JSON.stringify({ confirmation: 'delete-account', step_up_receipt: {
+            snapshot: { version: 'AccountDeleteRequestAuthority/v1' }, signature: 'signed'
+          } })
+        }))
+      })
+
+      it('logout admission seal aborts pending POST and forbids all post-seal network effect', async () => {
+        installAuthBytes()
+        let observedSignal: AbortSignal | undefined
+        const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+          observedSignal = init?.signal ?? undefined
+          return await new Promise<Response>((_resolve, reject) => {
+            observedSignal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true })
+          })
+        })
+        const controller = new CommercialController()
+        const pending = controller.redeemAdmission('t'.repeat(43))
+        await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledOnce())
+        controller.sealAdmission()
+        await expect(pending).resolves.toEqual({ ok: false, code: 'stale_token' })
+        expect(observedSignal?.aborted).toBe(true)
+        await expect(controller.redeemAdmission('t'.repeat(43))).resolves.toEqual({ ok: false, code: 'stale_token' })
+        expect(fetchSpy).toHaveBeenCalledOnce()
+        controller.releaseAdmissionAfterLogout()
+      })
+
+      it('Q24: quota expiry_facts int64/RFC3339/P14D-P3D/best-effortをactual GET consumerでdecodeする', async () => {
+        installAuthBytes()
+        vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
+          entitled_now: true,
+          blocked: false,
+          balance_jpy: 1_000,
+          remaining_sen: 100_000,
+          estimated_seconds_by_mode: { listen: 100, consecutive: 50, simul: 25 },
+          warn_level: null,
+          computed_at: '2026-08-29T00:00:00Z',
+          expiry_facts: [
+            { grant_id: '9223372036854775807', expires_at: '2026-09-12T00:00:00Z', notice_window: 'P14D', delivery: 'best-effort-in-app' },
+            { grant_id: 42, expires_at: '2026-09-01T00:00:00Z', notice_window: 'P3D', delivery: 'best-effort-in-app' }
+          ]
+        }), { status: 200, headers: { 'content-type': 'application/json' } }))
+        const result = await new CommercialController().quota()
+        expect(result.ok && result.value.expiryFacts).toEqual([
+          { grantId: '9223372036854775807', expiresAt: '2026-09-12T00:00:00Z', noticeWindow: 'P14D', delivery: 'best-effort-in-app' },
+          { grantId: '42', expiresAt: '2026-09-01T00:00:00Z', noticeWindow: 'P3D', delivery: 'best-effort-in-app' }
+        ])
+      })
+
+      it('Q24: unknown notice window/duplicate/unsafe int64はquota全体をunknownにする', async () => {
+        installAuthBytes()
+        const invalidFacts = [
+          [{ grant_id: 42, expires_at: '2026-09-01T00:00:00Z', notice_window: 'P7D', delivery: 'best-effort-in-app' }],
+          [
+            { grant_id: 42, expires_at: '2026-09-01T00:00:00Z', notice_window: 'P3D', delivery: 'best-effort-in-app' },
+            { grant_id: 42, expires_at: '2026-09-01T00:00:00Z', notice_window: 'P3D', delivery: 'best-effort-in-app' }
+          ],
+          [{ grant_id: Number.MAX_SAFE_INTEGER + 1, expires_at: '2026-09-01T00:00:00Z', notice_window: 'P3D', delivery: 'best-effort-in-app' }]
+        ]
+        const fetchSpy = vi.spyOn(globalThis, 'fetch')
+        for (const expiry_facts of invalidFacts) {
+          fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({
+            entitled_now: true, blocked: false, balance_jpy: 1_000, remaining_sen: 100_000,
+            estimated_seconds_by_mode: { listen: 100, consecutive: 50, simul: 25 },
+            warn_level: null, computed_at: '2026-08-29T00:00:00Z', expiry_facts
+          }), { status: 200, headers: { 'content-type': 'application/json' } }))
+          await expect(new CommercialController().quota()).resolves.toEqual({
+            ok: false, code: 'server_unavailable'
+          })
+        }
+      })
     })
   })
 

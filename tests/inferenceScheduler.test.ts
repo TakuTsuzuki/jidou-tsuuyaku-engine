@@ -138,4 +138,23 @@ describe('S1-10: InferenceScheduler(final絶対保証+partial畳み込み)', () 
 
     expect(r.started).toHaveLength(1)
   })
+
+  it('drain()は実行中partialと、その後ろに受理したfinalが完了するまで解決しない', async () => {
+    const r = deferredRunner()
+    const s = new InferenceScheduler(r.run, vi.fn())
+    s.offerPartial(job('u0', false))
+    await flush()
+    s.submitFinal(job('u0', true))
+    let drained = false
+    const terminal = s.drain().then(() => { drained = true })
+
+    r.resolveNext()
+    await flush()
+    expect(r.started.map((entry) => entry.isFinal)).toEqual([false, true])
+    expect(drained).toBe(false)
+
+    r.resolveNext()
+    await terminal
+    expect(drained).toBe(true)
+  })
 })

@@ -106,15 +106,18 @@ export class StreamingWhisperSession implements SttSession {
   }
 
   /** PTT停止時など、無音を待たず現在のバッファを即時確定する */
-  flush(): void {
-    if (this.closed) return
+  flush(): Promise<void> {
+    if (this.closed) return Promise.resolve()
     if (this.utteranceSamples > 0) {
       this.vadState = { ...this.vadState, inSpeech: false, silenceMs: 0 }
       this.finalizeUtterance()
     }
+    return this.scheduler.drain()
   }
 
   async close(): Promise<void> {
+    if (this.closed) return
+    await this.flush()
     this.closed = true
     clearInterval(this.partialTimer)
     this.scheduler.close()

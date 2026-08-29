@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto'
 import {
   buildStartSessionRequest,
   decodeRelaySessionReference,
+  decodeRelayStartedSessionReference,
   type RelaySessionReference,
+  type RelayStartedSessionReference,
   type StartSessionInput
 } from './protocol'
 
@@ -12,6 +14,7 @@ export interface RelaySessionApiOptions {
   fetch?: typeof fetch
   idempotencyKey?: () => string
   allowedWsOrigins?: readonly string[]
+  requestDeadlineMs?: number
 }
 
 export class RelayHttpError extends Error {
@@ -24,13 +27,14 @@ export class RelayHttpError extends Error {
 export class RelaySessionApi {
   private readonly fetcher: typeof fetch
   private readonly newKey: () => string
+  private readonly activeRequests = new Map<AbortController, (error: Error) => void>()
 
   constructor(private readonly options: RelaySessionApiOptions) {
     this.fetcher = options.fetch ?? fetch
     this.newKey = options.idempotencyKey ?? randomUUID
   }
 
-  async start(input: StartSessionInput): Promise<RelaySessionReference> {
+  async start(input: StartSessionInput): Promise<RelayStartedSessionReference> {
     const request = buildStartSessionRequest(input)
     const key = this.newKey()
     try {
@@ -58,16 +62,29 @@ export class RelaySessionApi {
     await this.request<void>(`/api/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' })
   }
 
+  /** Stop/logout uses this before waiting for session replacement. */
+  abortAll(): void {
+    for (const [controller, reject] of this.activeRequests) {
+      controller.abort()
+      reject(new RelayHttpError('connection_failed'))
+    }
+    this.activeRequests.clear()
+  }
+
   private async postSession(
     body: ReturnType<typeof buildStartSessionRequest>,
     idempotencyKey: string
-  ): Promise<RelaySessionReference> {
+  ): Promise<RelayStartedSessionReference> {
     const value = await this.request<unknown>('/api/sessions', {
       method: 'POST',
       headers: { 'Idempotency-Key': idempotencyKey },
       body: JSON.stringify(body)
     })
-    return this.decodeSession(value)
+    try {
+      return decodeRelayStartedSessionReference(value, this.options.apiUrl, this.options.allowedWsOrigins)
+    } catch {
+      throw new RelayHttpError('protocol_error')
+    }
   }
 
   private decodeSession(value: unknown): RelaySessionReference {
@@ -79,12 +96,32 @@ export class RelaySessionApi {
   }
 
   private async request<T>(path: string, init: RequestInit = {}, refreshed = false): Promise<T> {
-    const token = await this.options.accessToken(refreshed)
-    if (!token) throw new RelayHttpError('stale_token')
-    const headers = new Headers(init.headers)
-    headers.set('Authorization', `Bearer ${token}`)
-    if (init.body !== undefined) headers.set('Content-Type', 'application/json')
-    const response = await this.fetcher(`${this.options.apiUrl}${path}`, { ...init, headers })
+    const controller = new AbortController()
+    let rejectAbort: (error: Error) => void = () => undefined
+    const aborted = new Promise<never>((_resolve, reject) => { rejectAbort = reject })
+    this.activeRequests.set(controller, rejectAbort)
+    const deadlineMs = this.options.requestDeadlineMs ?? 8_000
+    let rejectDeadline: (error: Error) => void = () => undefined
+    const timedOut = new Promise<never>((_resolve, reject) => { rejectDeadline = reject })
+    const timer = setTimeout(() => {
+      controller.abort()
+      rejectDeadline(new RelayHttpError('connection_failed'))
+    }, deadlineMs)
+    timer.unref?.()
+    let response: Response
+    try {
+      response = await Promise.race([(async () => {
+        const token = await this.options.accessToken(refreshed)
+        if (!token) throw new RelayHttpError('stale_token')
+        const headers = new Headers(init.headers)
+        headers.set('Authorization', `Bearer ${token}`)
+        if (init.body !== undefined) headers.set('Content-Type', 'application/json')
+        return this.fetcher(`${this.options.apiUrl}${path}`, { ...init, headers, signal: controller.signal })
+      })(), timedOut, aborted])
+    } finally {
+      clearTimeout(timer)
+      this.activeRequests.delete(controller)
+    }
     if (response.ok) {
       if (response.status === 204) return undefined as T
       try {

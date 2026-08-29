@@ -1,4 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { createHash, randomBytes, type Hash } from 'node:crypto'
 import { join } from 'node:path'
 import {
   SPEAK_DECLICK_RAMP_MS,
@@ -12,6 +13,22 @@ import {
   type DeviceUidResolver
 } from '@shared/virtualMic'
 import { appRoot } from '../paths'
+import {
+  correlateNinjaMicPayloadV2,
+  decodeNinjaMicWriteReceiptV2,
+  type NinjaMicPayloadCorrelation,
+  type NinjaMicWriteReceiptV2
+} from './NinjaMicWriteReceiptV2'
+import { AudioRouteCoordinator } from './AudioRouteCoordinator'
+import { AudioOutputMixer } from './AudioOutputMixer'
+import { NINJAMIC_MAX_DATA_CREDITS_V1, NINJAMIC_MAX_DATA_FRAMES_V1 } from './NinjaMicHelperProtocolV1'
+
+const PROCESS_HELPER_GENERATION = (() => {
+  const value = randomBytes(8).readBigUInt64LE()
+  return value === 0n ? 1n : value
+})()
+let nextRouteSequence = 0n
+let nextDescriptorSequence = 0n
 
 /**
  * S33-4b: AI音声のネイティブ再生セッション(audio-play --stream)。
@@ -51,11 +68,20 @@ export interface PcmPlayerOptions {
   /** 250ms周期の再生位置(入力レートフレーム)・アクティビティ・欠落統計 */
   onPosition?(position: PcmPlayerPosition): void
   /** graceful drain完了(stdin EOF後、リングを再生しきった) */
-  onDrained?(info: { playedFrames: number }): void
+  onDrained?(info: { playedFrames: number; ninjaMicWrite?: NinjaMicPayloadCorrelation }): void
   onError?(message: string): void
   /** abort()/drained完了以外の終了(クラッシュ・デバイス消滅)。再解決は所有者が行う */
   onExit?(info: { reason: string }): void
+  /** Node pipe accepted the prior frame and is ready for another bounded admission. */
+  onWritable?(): void
+  /** Explicit opt-out exists for non-production compatibility fixtures only. NinjaMic defaults to fixed NMRD/NMAK. */
+  fixedDescriptorBridge?: boolean
 }
+
+export type PcmWriteAdmission =
+  | { kind: 'admitted'; backpressured: boolean }
+  | { kind: 'backpressure' }
+  | { kind: 'closed' }
 
 export class PcmPlayer {
   private readonly helperPath: string
@@ -64,6 +90,34 @@ export class PcmPlayer {
   private stopping = true
   private ending = false
   private drainedSeen = false
+  private helperGeneration = 0n
+  private routeSequence = 0n
+  private descriptorSequence = 0n
+  private payloadHash: Hash | null = null
+  private payloadSha256: string | null = null
+  private payloadByteCount = 0n
+  private descriptorBegin: {
+    ownerClientId: number
+    ownerGeneration: number
+    ownerProcessId: number
+    descriptorStartFrameCursor: bigint
+  } | null = null
+  private writeReceipt: NinjaMicWriteReceiptV2 | null = null
+  private writeReceiptReady: Promise<void> = Promise.resolve()
+  private resolveWriteReceipt: (() => void) | null = null
+  private writeBlocked = false
+  private fixedBridge = false
+  private routeTransport: AudioRouteCoordinator | null = null
+  private mixer: AudioOutputMixer | null = null
+  private mixerReady = false
+  private fixedQueue: Buffer[] = []
+  private fixedQueueBytes = 0
+  private fixedInflight = 0
+  private fixedSourceSequence = 1n
+  private fixedHasSamples = false
+  private fixedEosSent = false
+  private fixedSealStarted = false
+  private lastPlayedFrames = 0
 
   constructor(options: PcmPlayerOptions) {
     this.opts = options
@@ -80,6 +134,28 @@ export class PcmPlayer {
     this.stopping = false
     this.ending = false
     this.drainedSeen = false
+    this.helperGeneration = PROCESS_HELPER_GENERATION
+    this.routeSequence = ++nextRouteSequence
+    this.descriptorSequence = ++nextDescriptorSequence
+    this.payloadHash = createHash('sha256')
+    this.payloadSha256 = null
+    this.payloadByteCount = 0n
+    this.descriptorBegin = null
+    this.writeReceipt = null
+    this.writeReceiptReady = new Promise<void>((resolve) => { this.resolveWriteReceipt = resolve })
+    this.writeBlocked = false
+    this.fixedBridge = this.opts.fixedDescriptorBridge !== false && deviceName.toLowerCase().includes('ninjamic')
+    this.routeTransport = null
+    this.mixer = null
+    this.mixerReady = false
+    this.fixedQueue = []
+    this.fixedQueueBytes = 0
+    this.fixedInflight = 0
+    this.fixedSourceSequence = 1n
+    this.fixedHasSamples = false
+    this.fixedEosSent = false
+    this.fixedSealStarted = false
+    this.lastPlayedFrames = 0
     const args = withAudioDeviceUidArgument(
       [
         '--stream',
@@ -89,7 +165,14 @@ export class PcmPlayer {
         String(this.opts.rePrerollMs ?? SPEAK_REALTIME_REPREROLL_MS),
         String(this.opts.rebufferAfterMs ?? SPEAK_REBUFFER_AFTER_MS),
         String(this.opts.declickMs ?? SPEAK_DECLICK_RAMP_MS),
-        String(this.opts.activityHangoverMs ?? SPEAK_DUCK_HANGOVER_MS)
+        String(this.opts.activityHangoverMs ?? SPEAK_DUCK_HANGOVER_MS),
+        '--helper-generation',
+        this.helperGeneration.toString(),
+        '--route-sequence',
+        this.routeSequence.toString(),
+        '--descriptor-sequence',
+        this.descriptorSequence.toString(),
+        ...(this.fixedBridge ? ['--descriptor-protocol-v1'] : [])
       ],
       deviceName,
       this.opts.deviceUidForName
@@ -102,6 +185,12 @@ export class PcmPlayer {
     this.child = proc
     // 相手プロセスの先落ち(EPIPE)でmainを道連れにしない
     proc.stdin.on('error', () => {})
+    proc.stdin.on('drain', () => {
+      if (this.fixedBridge) return
+      if (this.child !== proc || this.stopping || this.ending) return
+      this.writeBlocked = false
+      this.opts.onWritable?.()
+    })
     let stderrCarry = ''
     proc.stderr.setEncoding('utf8')
     proc.stderr.on('data', (chunk: string) => {
@@ -118,20 +207,47 @@ export class PcmPlayer {
       const reason = signal === null ? `exit code ${code ?? 'unknown'}` : `signal ${signal}`
       this.notifyExit(proc, reason)
     })
+    if (this.fixedBridge) {
+      try {
+        const transport = new AudioRouteCoordinator(proc)
+        const mixer = new AudioOutputMixer(transport, this.helperGeneration, this.opts.inputRate)
+        this.routeTransport = transport
+        this.mixer = mixer
+        void mixer.openRoute(this.routeSequence).then(() => {
+          if (this.child !== proc || this.stopping) return
+          this.mixerReady = true
+          this.pumpFixedBridge()
+          this.opts.onWritable?.()
+        }).catch((error: unknown) => this.failFixedBridge(error))
+      } catch (error) {
+        this.failFixedBridge(error)
+      }
+    }
   }
 
   /** PCM16LE monoフレームをヘルパーへ。end()後・停止中はfalse(遅延chunkの破棄) */
-  write(frame: ArrayBuffer | Buffer): boolean {
+  write(frame: ArrayBuffer | Buffer): PcmWriteAdmission {
     const child = this.child
-    if (!child || this.stopping || this.ending) return false
-    child.stdin.write(Buffer.isBuffer(frame) ? frame : Buffer.from(frame))
-    return true
+    if (!child || this.stopping || this.ending) return { kind: 'closed' }
+    if (this.fixedBridge) return this.writeFixedBridge(frame)
+    if (this.writeBlocked) return { kind: 'backpressure' }
+    const bytes = Buffer.isBuffer(frame) ? frame : Buffer.from(frame)
+    this.payloadHash?.update(bytes)
+    this.payloadByteCount += BigInt(bytes.byteLength)
+    const writable = child.stdin.write(bytes)
+    this.writeBlocked = !writable
+    return { kind: 'admitted', backpressured: !writable }
   }
 
   /** graceful drain: stdinを閉じる。ヘルパーは残量を再生しきってdrained報告→終了する */
   end(): void {
     if (!this.child || this.ending) return
     this.ending = true
+    this.finishPayloadHash()
+    if (this.fixedBridge) {
+      this.pumpFixedBridge()
+      return
+    }
     this.child.stdin.end()
   }
 
@@ -140,9 +256,17 @@ export class PcmPlayer {
     this.stopping = true
     const child = this.child
     this.child = null
+    const transport = this.routeTransport
+    this.routeTransport = null
+    this.mixer = null
+    this.fixedQueue = []
+    this.fixedQueueBytes = 0
     if (child) {
-      child.stdin.end()
-      child.kill('SIGTERM')
+      if (transport) transport.fence('player-aborted')
+      else {
+        child.stdin.end()
+        child.kill('SIGTERM')
+      }
     }
   }
 
@@ -166,21 +290,167 @@ export class PcmPlayer {
       if (!('event' in status)) return
       if (status.event === 'position') {
         const p = status as Partial<PcmPlayerPosition>
+        const playedFrames = Number(p.playedFrames ?? 0)
+        this.lastPlayedFrames = playedFrames
         this.opts.onPosition?.({
-          playedFrames: Number(p.playedFrames ?? 0),
+          playedFrames,
           playing: p.playing === true,
           underruns: Number(p.underruns ?? 0),
           rebuffers: Number(p.rebuffers ?? 0)
         })
         return
       }
+      if (status.event === 'descriptor-begin') {
+        const raw = status as Record<string, unknown>
+        this.descriptorBegin = {
+          ownerClientId: Number(raw.ownerClientId),
+          ownerGeneration: Number(raw.ownerGeneration),
+          ownerProcessId: Number(raw.ownerProcessId),
+          descriptorStartFrameCursor: BigInt(String(raw.descriptorStartFrameCursor))
+        }
+        return
+      }
+      if (status.event === 'write-receipt-v2' && 'bytesBase64' in status) {
+        this.writeReceipt = decodeNinjaMicWriteReceiptV2(Buffer.from(String(status.bytesBase64), 'base64'))
+        this.resolveWriteReceipt?.()
+        this.resolveWriteReceipt = null
+        return
+      }
       if (status.event === 'drained') {
+        if (this.fixedBridge) return
         this.drainedSeen = true
         const played = 'playedFrames' in status ? Number(status.playedFrames) : 0
-        this.opts.onDrained?.({ playedFrames: played })
+        const ninjaMicWrite = this.correlateWriteReceipt()
+        this.opts.onDrained?.(ninjaMicWrite ? { playedFrames: played, ninjaMicWrite } : { playedFrames: played })
       }
     } catch {
       this.opts.onError?.(`audio-playの応答が不正です: ${line}`)
     }
+  }
+
+  private finishPayloadHash(): void {
+    if (this.payloadSha256 !== null || !this.payloadHash) return
+    this.payloadSha256 = this.payloadHash.digest('hex')
+    this.payloadHash = null
+  }
+
+  private correlateWriteReceipt(): NinjaMicPayloadCorrelation | undefined {
+    this.finishPayloadHash()
+    const begin = this.descriptorBegin
+    const receipt = this.writeReceipt
+    if (!begin || !receipt || !this.payloadSha256 || this.payloadByteCount <= 0n) return undefined
+    return correlateNinjaMicPayloadV2({
+      ...begin,
+      helperGeneration: this.helperGeneration,
+      routeSequence: this.routeSequence,
+      descriptorSequence: this.descriptorSequence,
+      descriptorEndFrameCursor: receipt.descriptorEndFrameCursor,
+      payloadByteCount: this.payloadByteCount,
+      payloadSha256: this.payloadSha256
+    }, { kind: 'receipt-v2', receipt })
+  }
+
+  private writeFixedBridge(frame: ArrayBuffer | Buffer): PcmWriteAdmission {
+    const bytes = Buffer.isBuffer(frame) ? Buffer.from(frame) : Buffer.from(frame)
+    if (bytes.byteLength === 0 || bytes.byteLength % 2 !== 0) {
+      this.opts.onError?.('PCM16LE payload size is invalid')
+      return { kind: 'closed' }
+    }
+    const maxBytes = this.opts.inputRate * 2 * 30
+    if (this.fixedQueueBytes + bytes.byteLength > maxBytes) return { kind: 'backpressure' }
+    this.fixedQueue.push(bytes)
+    this.fixedQueueBytes += bytes.byteLength
+    this.fixedHasSamples = true
+    this.pumpFixedBridge()
+    return {
+      kind: 'admitted',
+      backpressured: !this.mixerReady || this.fixedInflight >= NINJAMIC_MAX_DATA_CREDITS_V1
+    }
+  }
+
+  private pumpFixedBridge(): void {
+    const mixer = this.mixer
+    if (!mixer || !this.mixerReady || this.stopping || this.fixedSealStarted) return
+    while (this.fixedQueue.length > 0 && this.fixedInflight < NINJAMIC_MAX_DATA_CREDITS_V1) {
+      const factor = 48_000 / this.opts.inputRate
+      if (![1, 2, 3].includes(factor)) return this.failFixedBridge(new Error('unsupported-source-rate'))
+      const maxSourceFrames = Math.floor(NINJAMIC_MAX_DATA_FRAMES_V1 / factor)
+      const head = this.fixedQueue[0]
+      const takeBytes = Math.min(head.byteLength, maxSourceFrames * 2)
+      const owned = Buffer.from(head.subarray(0, takeBytes))
+      if (takeBytes === head.byteLength) this.fixedQueue.shift()
+      else this.fixedQueue[0] = Buffer.from(head.subarray(takeBytes))
+      this.fixedQueueBytes -= takeBytes
+      const samples = new Float32Array(takeBytes / 2)
+      for (let index = 0; index < samples.length; index++) samples[index] = owned.readInt16LE(index * 2) / 32_768
+      const sequence = this.fixedSourceSequence++
+      this.fixedInflight++
+      void mixer.submitSourceChunk(sequence, samples).then((outcome) => {
+        if (outcome.kind !== 'sent' || !outcome.routed) throw new Error(
+          outcome.kind === 'sent' ? 'fixed-bridge-unproven-route' : `fixed-bridge-${outcome.kind}`
+        )
+      }).then(() => {
+        this.fixedInflight--
+        this.opts.onWritable?.()
+        this.pumpFixedBridge()
+      }).catch((error: unknown) => this.failFixedBridge(error))
+    }
+    if (!this.ending || this.fixedQueue.length > 0 || this.fixedInflight > 0) return
+    if (this.fixedHasSamples && !this.fixedEosSent) {
+      this.fixedEosSent = true
+      this.fixedInflight++
+      const sequence = this.fixedSourceSequence++
+      void mixer.finishSource(sequence).then((outcome) => {
+        if (outcome.kind !== 'sent' || !outcome.routed) throw new Error(
+          outcome.kind === 'sent' ? 'fixed-eos-unproven-route' : `fixed-eos-${outcome.kind}`
+        )
+      }).then(() => {
+        this.fixedInflight--
+        this.pumpFixedBridge()
+      }).catch((error: unknown) => this.failFixedBridge(error))
+      return
+    }
+    if (!this.fixedHasSamples || this.fixedEosSent) this.sealFixedBridge(mixer)
+  }
+
+  private sealFixedBridge(mixer: AudioOutputMixer): void {
+    if (this.fixedSealStarted || this.fixedInflight > 0) return
+    this.fixedSealStarted = true
+    void mixer.sealAndDrain().then((report) => {
+      if (report.kind !== 'flushed') throw new Error('fixed-bridge-drain-incomplete')
+      const evidence = mixer.payloadEvidence()
+      this.payloadByteCount = evidence.payloadByteCount
+      this.payloadSha256 = evidence.payloadSha256
+      return this.awaitWriteReceipt()
+    }).then(() => {
+      const ninjaMicWrite = this.correlateWriteReceipt()
+      if (!ninjaMicWrite || ninjaMicWrite.kind !== 'payload-committed') {
+        throw new Error(`fixed-bridge-nmwr-${ninjaMicWrite?.reason ?? 'missing'}`)
+      }
+      this.drainedSeen = true
+      this.opts.onDrained?.({ playedFrames: this.lastPlayedFrames, ninjaMicWrite })
+    }).catch((error: unknown) => this.failFixedBridge(error))
+  }
+
+  private async awaitWriteReceipt(): Promise<void> {
+    if (this.writeReceipt) return
+    let timeout: ReturnType<typeof setTimeout> | null = null
+    try {
+      await Promise.race([
+        this.writeReceiptReady,
+        new Promise<never>((_resolve, reject) => {
+          timeout = setTimeout(() => reject(new Error('fixed-bridge-nmwr-timeout')), 5_000)
+        })
+      ])
+    } finally {
+      if (timeout !== null) clearTimeout(timeout)
+    }
+  }
+
+  private failFixedBridge(error: unknown): void {
+    if (this.stopping) return
+    const message = error instanceof Error ? error.message : 'fixed-bridge-failed'
+    this.opts.onError?.(message)
+    this.routeTransport?.fence(message)
   }
 }

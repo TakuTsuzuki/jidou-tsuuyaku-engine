@@ -23,6 +23,7 @@ export interface RouteOps {
 }
 
 export class AudioRouteManager {
+  private desiredGeneration = 0
   private desired: RouteTarget = 'real'
   private current: ObservedRoute = 'real'
   private chain: Promise<void> = Promise.resolve()
@@ -55,6 +56,7 @@ export class AudioRouteManager {
 
   /** 仮想マイク経路を要求し、適用結果(実マイク名など)を返す。 */
   async enter(): Promise<InterpreterOnResult> {
+    this.desiredGeneration++
     this.desired = 'vmic'
     await this.schedule()
     if (this.current === 'vmic') return this.lastOn
@@ -65,12 +67,14 @@ export class AudioRouteManager {
 
   /** 実マイクへの復元を要求(冪等)。 */
   exit(): Promise<void> {
+    this.desiredGeneration++
     this.desired = 'real'
     return this.schedule()
   }
 
   /** アプリ終了時: 保持中でも必ず復元する。 */
   releaseAll(): Promise<void> {
+    this.desiredGeneration++
     this.desired = 'real'
     return this.schedule(true)
   }
@@ -93,10 +97,12 @@ export class AudioRouteManager {
       return
     }
     if (target === 'vmic') {
+      const operationGeneration = this.desiredGeneration
       this.deviceOps++
       let operationCompleted = false
+      const pendingOn = this.ops.on()
       try {
-        this.lastOn = await withTimeout(this.ops.on(), this.opTimeoutMs)
+        this.lastOn = await withTimeout(pendingOn, this.opTimeoutMs)
         // S6-8(v5): 切替の成否はキャッシュでなく実デバイスで照合する。
         // BT/他アプリに即座に奪い返された場合は1回だけ再適用を試みる
         if (this.lastOn.ok && !(await this.verified())) {
@@ -115,6 +121,15 @@ export class AudioRouteManager {
         // タイムアウト後も下層オペは遅延完了し得るため、キャッシュでは状態を確定しない。
         this.lastOn = { ok: false, realMicName: null, reason: (err as Error).message }
         this.current = 'unknown'
+        // A timed-out CoreAudio ON may still complete later. It is no longer
+        // authorized to establish a route, so compensate it with an explicit
+        // OFF even when the caller's exit already returned.
+        void pendingOn.then(
+          () => this.schedule(true).then(() => {
+            if (this.desired === 'vmic' && this.desiredGeneration > operationGeneration) void this.schedule()
+          }),
+          () => undefined
+        )
       }
       if (operationCompleted) this.current = this.lastOn.ok ? 'vmic' : 'real'
       if (this.current === 'vmic') this.startDriftWatch()
@@ -124,9 +139,12 @@ export class AudioRouteManager {
       this.stopDriftWatch()
       try {
         await withTimeout(this.ops.off(), this.opTimeoutMs)
-      } catch {
+      } catch (error) {
         // 復元失敗後の実状態は断定せず、次の適用で観測してから再試行を判断する。
         this.current = 'unknown'
+        this.onDriftMessage?.(
+          `⚠ 通訳終了後の既定入力復元に失敗しました: ${(error as Error).message}`
+        )
         return
       }
       this.current = 'real'

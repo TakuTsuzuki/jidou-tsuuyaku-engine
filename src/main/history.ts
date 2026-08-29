@@ -1,7 +1,18 @@
 import { app, Menu, shell, type BrowserWindow } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import {
+  closeSync,
+  existsSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync
+} from 'node:fs'
+import { dirname, join } from 'node:path'
 import {
   EMPTY_HISTORY_META,
   historyTitle,
@@ -16,6 +27,10 @@ import {
   stampToDate,
   type HistoryEntry,
   type HistoryListData,
+  type HistoryBatchCommand,
+  type HistoryBatchItemResult,
+  type HistoryBatchResult,
+  type HistoryContextTarget,
   type HistoryMeta,
   type HistorySessionData
 } from '@shared/history'
@@ -31,6 +46,31 @@ import { isAudioProtected, meetingAudioBytes, purgeMeetingAudio, setAudioProtect
  */
 
 const metaPath = (): string => join(app.getPath('userData'), 'history-meta.json')
+const batchJournalPath = (): string => join(app.getPath('userData'), 'history-batch-journal.json')
+
+function writeJsonDurable(path: string, value: unknown): void {
+  const directory = dirname(path)
+  const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`
+  let file: number | null = null
+  let directoryHandle: number | null = null
+  try {
+    mkdirSync(directory, { recursive: true })
+    file = openSync(temporary, 'wx', 0o600)
+    writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, 'utf8')
+    fsyncSync(file)
+    closeSync(file)
+    file = null
+    renameSync(temporary, path)
+    directoryHandle = openSync(directory, 'r')
+    fsyncSync(directoryHandle)
+    closeSync(directoryHandle)
+    directoryHandle = null
+  } finally {
+    if (file !== null) try { closeSync(file) } catch { /* already closed */ }
+    if (directoryHandle !== null) try { closeSync(directoryHandle) } catch { /* already closed */ }
+    try { unlinkSync(temporary) } catch { /* renamed or never created */ }
+  }
+}
 
 function loadMeta(): HistoryMeta {
   try {
@@ -49,7 +89,45 @@ function loadMeta(): HistoryMeta {
 }
 
 function saveMeta(meta: HistoryMeta): void {
-  writeFileSync(metaPath(), JSON.stringify(meta, null, 2), 'utf8')
+  writeJsonDurable(metaPath(), meta)
+}
+
+interface HistoryBatchJournalOperation {
+  operationId: string
+  command: HistoryBatchCommand
+  results: Record<string, HistoryBatchItemResult>
+  admittedAt: string
+}
+
+interface HistoryBatchJournal {
+  version: 2
+  operations: HistoryBatchJournalOperation[]
+}
+
+function loadBatchJournal(): HistoryBatchJournal | null {
+  try {
+    const value = JSON.parse(readFileSync(batchJournalPath(), 'utf8')) as {
+      version?: number
+      operations?: HistoryBatchJournalOperation[]
+    }
+    // v1 derived idempotency from command content. It cannot safely represent
+    // A→B→A as three intents, so migrate to an empty v2 journal instead of
+    // carrying false success receipts into the explicit-ID authority.
+    if (value.version === 1) return { version: 2, operations: [] }
+    if (value.version !== 2 || !Array.isArray(value.operations) || value.operations.length > 64) return null
+    if (value.operations.some((operation) => !operation || typeof operation.operationId !== 'string' ||
+      !operation.command || !Array.isArray(operation.command.stamps) ||
+      typeof operation.results !== 'object' || operation.results === null)) return null
+    return value as HistoryBatchJournal
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT'
+      ? { version: 2, operations: [] }
+      : null
+  }
+}
+
+function saveBatchJournal(journal: HistoryBatchJournal): void {
+  writeJsonDurable(batchJournalPath(), journal)
 }
 
 const list = (dir: string): string[] => {
@@ -65,7 +143,7 @@ const list = (dir: string): string[] => {
  * S35 Phase3: 新形式(sessions/<stamp>/=segments.jsonlの存在で判定)と
  * 旧形式(transcripts/*.md=S26-3閲覧専用)の両方を走査し、同一stampは新形式が勝つ
  */
-export function listHistory(): HistoryListData {
+export function listHistory(activeStamp: string | null = null): HistoryListData {
   const userData = app.getPath('userData')
   const meta = loadMeta()
   const minutesSet = new Set(list(join(userData, 'minutes')))
@@ -112,7 +190,10 @@ export function listHistory(): HistoryListData {
         recordings.some((r) => r.startsWith(stamp))
       )
     })
-  return { folders: loadMeta().folders, entries: mergeHistoryEntries(v2, md) }
+  return {
+    folders: loadMeta().folders,
+    entries: mergeHistoryEntries(v2, md).filter((entry) => entry.stamp !== activeStamp)
+  }
 }
 
 /**
@@ -147,7 +228,8 @@ export function getHistorySession(stamp: string): HistorySessionData | null {
       segments: [...folded.segments].sort((a, b) => a.startMs - b.startMs),
       minutesMd: existsSync(minutesPath) ? readFileSync(minutesPath, 'utf8') : null,
       source: 'v2',
-      health: folded.health
+      health: folded.health,
+      finalization: folded.health.finalization ?? undefined
     }
   }
 
@@ -250,10 +332,140 @@ async function trashSession(stamp: string): Promise<void> {
   saveMeta(metaRemoveSession(loadMeta(), stamp))
 }
 
+function parseBatchCommand(value: unknown): HistoryBatchCommand | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const command = value as Partial<HistoryBatchCommand>
+  if (typeof command.operationId !== 'string' ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(command.operationId) ||
+    !Array.isArray(command.stamps) || command.stamps.length === 0 ||
+    command.stamps.length > 10_000 || command.stamps.some((stamp) => typeof stamp !== 'string') ||
+    new Set(command.stamps).size !== command.stamps.length ||
+    !command.action || typeof command.action !== 'object') return null
+  const action = command.action as Partial<HistoryBatchCommand['action']>
+  if (action.kind === 'move-folder' && (action.folderId === null || typeof action.folderId === 'string')) {
+    return { operationId: command.operationId, stamps: [...command.stamps], action: { kind: 'move-folder', folderId: action.folderId } }
+  }
+  if (action.kind === 'delete-recordings') return { operationId: command.operationId, stamps: [...command.stamps], action: { kind: action.kind } }
+  if (action.kind === 'trash-meetings') return { operationId: command.operationId, stamps: [...command.stamps], action: { kind: action.kind } }
+  if (action.kind === 'set-audio-protected' && typeof action.protected === 'boolean') {
+    return { operationId: command.operationId, stamps: [...command.stamps], action: { kind: action.kind, protected: action.protected } }
+  }
+  return null
+}
+
+let historyBatchTail: Promise<void> = Promise.resolve()
+
+/** Q16/Q17: one main-owned writer serializes journal admission, effects, and per-item receipts. */
+export function runHistoryBatch(value: unknown, activeStamp: string | null): Promise<HistoryBatchResult> {
+  const result = historyBatchTail.then(
+    () => runHistoryBatchExclusive(value, activeStamp),
+    () => runHistoryBatchExclusive(value, activeStamp)
+  )
+  historyBatchTail = result.then(() => undefined, () => undefined)
+  return result
+}
+
+async function runHistoryBatchExclusive(value: unknown, activeStamp: string | null): Promise<HistoryBatchResult> {
+  const command = parseBatchCommand(value)
+  if (!command || command.stamps.some((stamp) => !stampToDate(stamp))) {
+    return { kind: 'rejected', code: 'invalid-request', results: [] }
+  }
+  if (activeStamp && command.stamps.includes(activeStamp)) {
+    return { kind: 'rejected', code: 'active-meeting', results: [] }
+  }
+  const journal = loadBatchJournal()
+  if (!journal) return { kind: 'rejected', code: 'invalid-request', results: [] }
+  let operation = journal.operations.find((candidate) => candidate.operationId === command.operationId)
+  const current = listHistory()
+  if (operation && JSON.stringify(operation.command) !== JSON.stringify(command)) {
+    return { kind: 'rejected', code: 'invalid-request', results: [] }
+  }
+  if (!operation) {
+    const currentStamps = new Set(current.entries.map((entry) => entry.stamp))
+    if (command.stamps.some((stamp) => !currentStamps.has(stamp))) {
+      return { kind: 'rejected', code: 'not-current-history', results: [] }
+    }
+  }
+  if (command.action.kind === 'move-folder') {
+    const targetFolderId = command.action.folderId
+    if (targetFolderId !== null && !current.folders.some((folder) => folder.id === targetFolderId)) {
+      return { kind: 'rejected', code: 'folder-not-found', results: [] }
+    }
+  }
+
+  if (!operation) {
+    operation = { operationId: command.operationId, command, results: {}, admittedAt: new Date().toISOString() }
+    journal.operations = [...journal.operations, operation].slice(-64)
+    try { saveBatchJournal(journal) } catch {
+      return { kind: 'rejected', code: 'invalid-request', results: [] }
+    }
+  }
+
+  const results: HistoryBatchItemResult[] = []
+  for (const stamp of command.stamps) {
+    const previous = operation.results[stamp]
+    if (previous?.status === 'succeeded') {
+      results.push(previous)
+      continue
+    }
+    try {
+      const sessionDir = join(app.getPath('userData'), 'sessions', stamp)
+      switch (command.action.kind) {
+        case 'move-folder':
+          saveMeta(metaAssignSession(loadMeta(), stamp, command.action.folderId))
+          break
+        case 'delete-recordings': {
+          const outcome = existsSync(join(sessionDir, 'segments.jsonl'))
+            ? await purgeMeetingAudio(sessionDir, (path) => shell.trashItem(path))
+            : { failedPaths: [] as string[] }
+          const legacy = list(join(app.getPath('userData'), 'recordings'))
+            .filter((file) => file.startsWith(stamp))
+          const legacySettled = await Promise.allSettled(
+            legacy.map((file) => shell.trashItem(join(app.getPath('userData'), 'recordings', file)))
+          )
+          if (outcome.failedPaths.length > 0 || legacySettled.some((item) => item.status === 'rejected')) {
+            throw new Error('audio-trash-partial')
+          }
+          break
+        }
+        case 'set-audio-protected':
+          if (!existsSync(join(sessionDir, 'segments.jsonl'))) {
+            const result = { stamp, status: 'failed', code: 'unsupported-legacy-format' } as const
+            operation.results[stamp] = result
+            saveBatchJournal(journal)
+            results.push(result)
+            continue
+          }
+          if (isAudioProtected(sessionDir) !== command.action.protected) {
+            setAudioProtected(sessionDir, command.action.protected)
+          }
+          break
+        case 'trash-meetings':
+          await trashSession(stamp)
+          break
+      }
+      const result = { stamp, status: 'succeeded' } as const
+      operation.results[stamp] = result
+      saveBatchJournal(journal)
+      results.push(result)
+    } catch {
+      const result = { stamp, status: 'failed', code: 'io-failed' } as const
+      operation.results[stamp] = result
+      try { saveBatchJournal(journal) } catch { /* pre-effect journal remains retryable */ }
+      results.push(result)
+    }
+  }
+  const succeeded = results.filter((result) => result.status === 'succeeded').length
+  return {
+    kind: succeeded === results.length ? 'success' : succeeded === 0 ? 'failed' : 'partial',
+    results
+  }
+}
+
 export type HistoryMenuResult =
   | { action: 'none' }
   | { action: 'rename' }
-  | { action: 'changed' }
+  | { action: 'changed'; batchResult?: HistoryBatchResult }
 
 /**
  * S26-6: macOS標準のコンテキストメニュー(右クリック)。
@@ -263,7 +475,8 @@ export type HistoryMenuResult =
  */
 export function showHistoryContextMenu(
   window: BrowserWindow | null,
-  target: { kind: 'session'; stamp: string } | { kind: 'folder'; id: string }
+  target: HistoryContextTarget,
+  activeStamp: string | null = null
 ): Promise<HistoryMenuResult> {
   return new Promise((resolve) => {
     let resolved = false
@@ -273,6 +486,57 @@ export function showHistoryContextMenu(
         resolved = true
         resolve(r)
       }
+    }
+    const sessionStamps = target.kind === 'session'
+      ? [target.stamp]
+      : target.kind === 'sessions'
+        ? target.stamps
+        : []
+    if (sessionStamps.length > 0) {
+      const current = new Set(listHistory().entries.map((entry) => entry.stamp))
+      if (new Set(sessionStamps).size !== sessionStamps.length ||
+        sessionStamps.some((stamp) => !stampToDate(stamp) || !current.has(stamp) || stamp === activeStamp)) {
+        done({ action: 'none' })
+        return
+      }
+    }
+    const run = (stamps: string[], action: HistoryBatchCommand['action']): void => {
+      pending = true
+      void runHistoryBatch({ operationId: randomUUID(), stamps, action }, activeStamp).then(
+        (batchResult) => done({ action: 'changed', batchResult }),
+        () => done({ action: 'none' })
+      )
+    }
+    if (target.kind === 'sessions') {
+      const stamps = target.stamps
+      if (stamps.length < 2) {
+        done({ action: 'none' })
+        return
+      }
+      const menu = Menu.buildFromTemplate([
+        { label: `${stamps.length}件選択`, enabled: false },
+        {
+          label: 'フォルダへ移動',
+          submenu: [
+            { label: 'すべての会議（未分類）', click: () => run(stamps, { kind: 'move-folder', folderId: null }) },
+            { type: 'separator' },
+            ...loadMeta().folders.map((folder): Electron.MenuItemConstructorOptions => ({
+              label: folder.name,
+              click: () => run(stamps, { kind: 'move-folder', folderId: folder.id })
+            }))
+          ]
+        },
+        { label: '録音のみ削除', click: () => run(stamps, { kind: 'delete-recordings' }) },
+        { label: '録音を自動削除から保護', click: () => run(stamps, { kind: 'set-audio-protected', protected: true }) },
+        { label: '録音の保護を解除', click: () => run(stamps, { kind: 'set-audio-protected', protected: false }) },
+        { type: 'separator' },
+        { label: `${stamps.length}件の会議をゴミ箱に入れる`, click: () => run(stamps, { kind: 'trash-meetings' }) }
+      ])
+      menu.popup({
+        window: window ?? undefined,
+        callback: () => setTimeout(() => !pending && done({ action: 'none' }), 50)
+      })
+      return
     }
     // S35-9: 保持ポリシーの手動操作(新形式で音声がある会議のみ出す)
     const sessionDir =
@@ -285,22 +549,16 @@ export function showHistoryContextMenu(
             {
               // ②: 音声実体だけ削除(purgedイベント追記)。手動操作はゴミ箱=可逆(S26-6と同じ)
               label: '録音を削除(文字と議事録は残す)',
-              click: () => {
-                pending = true
-                void purgeMeetingAudio(sessionDir, (p) => shell.trashItem(p)).then(() =>
-                  done({ action: 'changed' })
-                )
-              }
+              click: () => run([target.stamp], { kind: 'delete-recordings' })
             },
             {
               // ③の保護印: 上限超過の自動削除から守る(S35-2 metaイベント)
               label: '録音を自動削除から保護',
               type: 'checkbox',
               checked: isAudioProtected(sessionDir),
-              click: () => {
-                setAudioProtected(sessionDir, !isAudioProtected(sessionDir))
-                done({ action: 'changed' })
-              }
+              click: () => run([target.stamp], {
+                kind: 'set-audio-protected', protected: !isAudioProtected(sessionDir)
+              })
             }
           ]
         : []
@@ -313,19 +571,13 @@ export function showHistoryContextMenu(
               submenu: [
                 {
                   label: 'すべての会議(未分類)',
-                  click: () => {
-                    saveMeta(metaAssignSession(loadMeta(), target.stamp, null))
-                    done({ action: 'changed' })
-                  }
+                  click: () => run([target.stamp], { kind: 'move-folder', folderId: null })
                 },
                 { type: 'separator' },
                 ...loadMeta().folders.map(
                   (f): Electron.MenuItemConstructorOptions => ({
                     label: f.name,
-                    click: () => {
-                      saveMeta(metaAssignSession(loadMeta(), target.stamp, f.id))
-                      done({ action: 'changed' })
-                    }
+                    click: () => run([target.stamp], { kind: 'move-folder', folderId: f.id })
                   })
                 )
               ]
@@ -347,10 +599,7 @@ export function showHistoryContextMenu(
             { type: 'separator' },
             {
               label: 'ゴミ箱へ入れる',
-              click: () => {
-                pending = true
-                void trashSession(target.stamp).then(() => done({ action: 'changed' }))
-              }
+              click: () => run([target.stamp], { kind: 'trash-meetings' })
             }
           ]
         : [

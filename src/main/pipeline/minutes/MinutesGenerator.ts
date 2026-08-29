@@ -8,6 +8,8 @@ import {
   type MinutesDetail
 } from '@shared/minutesDetail'
 import { compareTranscriptSegments } from '@shared/transcriptTimeline'
+import { speechOutcomeLabel } from '@shared/speechOutcome'
+import { translationOutcomeLabels } from '@shared/translationOutcome'
 
 const system = (lang: Lang, detail: MinutesDetail): string => `あなたは議事録作成の専門家です。会議の文字起こし全体から${LANG_LABEL[lang]}で実用的な議事録を作成してください。
 以下の構成のMarkdown本文のみを出力(前置き・コードフェンス禁止、見出しは##):
@@ -35,7 +37,13 @@ export class MinutesGenerator {
   ): Promise<string> {
     const transcript = [...segments]
       .sort(compareTranscriptSegments)
-      .map((segment) => `${segment.speaker}: ${segment.text}`)
+      .map((segment) => {
+        const terminal = [
+          ...(segment.speechOutcome ? [`delivery: ${speechOutcomeLabel(segment.speechOutcome)}`] : []),
+          ...translationOutcomeLabels(segment.translationOutcomes)
+        ]
+        return `${segment.speaker}: ${segment.text}${terminal.length ? ` [terminal: ${terminal.join('; ')}]` : ''}`
+      })
       .join('\n')
     const briefBlock = [
       brief.agenda && `議題: ${brief.agenda}`,

@@ -2,10 +2,21 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   groupHistory,
   historyTimeLabel,
+  type HistoryBatchAction,
+  type HistoryContextTarget,
   type HistoryFolder,
   type HistoryEntry
 } from '@shared/history'
 import { formatAudioBytes } from '@shared/retention'
+import {
+  EMPTY_HISTORY_SELECTION,
+  clickHistorySelection,
+  moveHistoryFocus,
+  reconcileHistorySelection,
+  rightClickHistorySelection,
+  selectAllVisibleHistory,
+  type HistorySelectionState
+} from '../historySelection'
 import {
   ComposeIcon,
   EllipsisIcon,
@@ -62,6 +73,10 @@ export function HistorySidebar({
   /** null=すべての会議 */
   const [folderId, setFolderId] = useState<string | null>(null)
   const [editing, setEditing] = useState<Editing>(null)
+  const [selection, setSelection] = useState<HistorySelectionState>(EMPTY_HISTORY_SELECTION)
+  const [moveFolderId, setMoveFolderId] = useState('')
+  const [batchBusy, setBatchBusy] = useState(false)
+  const [batchMessage, setBatchMessage] = useState('')
   const editInput = useRef<HTMLInputElement>(null)
   useEffect(() => {
     editInput.current?.focus()
@@ -78,7 +93,84 @@ export function HistorySidebar({
     const q = query.trim().toLowerCase()
     return q ? inFolder.filter((e) => e.title.toLowerCase().includes(q)) : inFolder
   }, [entries, folderId, query])
+  const visibleStamps = useMemo(() => visibleEntries.map((entry) => entry.stamp), [visibleEntries])
   const groups = useMemo(() => groupHistory(visibleEntries, Date.now()), [visibleEntries])
+
+  useEffect(() => {
+    setSelection((current) => reconcileHistorySelection(current, visibleStamps))
+  }, [visibleStamps])
+
+  const applySelection = (next: HistorySelectionState): void => {
+    setSelection(next)
+    if (next.focusedStamp) onSelect(next.focusedStamp)
+    else onSelectLive()
+  }
+
+  const selectedInVisibleOrder = (): string[] =>
+    visibleStamps.filter((stamp) => selection.selectedStamps.has(stamp))
+
+  const runBatch = async (action: HistoryBatchAction): Promise<void> => {
+    const stamps = selectedInVisibleOrder()
+    if (stamps.length === 0 || batchBusy) return
+    setBatchBusy(true)
+    setBatchMessage('')
+    try {
+      const result = await window.cockpit?.historyBatch?.({
+        operationId: crypto.randomUUID(),
+        stamps,
+        action
+      })
+      if (!result || result.kind === 'rejected') {
+        setBatchMessage('操作できませんでした。履歴を更新して再試行してください。')
+        onChanged()
+        return
+      }
+      const failed = new Set(
+        result.results.filter((item) => item.status === 'failed').map((item) => item.stamp)
+      )
+      const next = reconcileHistorySelection(
+        {
+          selectedStamps: failed,
+          focusedStamp: visibleStamps.find((stamp) => failed.has(stamp)) ?? null,
+          rangeAnchor: visibleStamps.find((stamp) => failed.has(stamp)) ?? null
+        },
+        visibleStamps
+      )
+      applySelection(next)
+      setBatchMessage(
+        result.kind === 'success'
+          ? `${result.results.length}件の操作が完了しました`
+          : `${result.results.length - failed.size}件完了、${failed.size}件は未完了です。未完了の会議を選択したままにしました`
+      )
+      onChanged()
+    } finally {
+      setBatchBusy(false)
+    }
+  }
+
+  const handleHistoryKey = (event: React.KeyboardEvent<HTMLDivElement>): void => {
+    const target = event.target as HTMLElement
+    if (['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName)) return
+    if (event.metaKey && event.key.toLowerCase() === 'a') {
+      event.preventDefault()
+      applySelection(event.shiftKey ? EMPTY_HISTORY_SELECTION : selectAllVisibleHistory(visibleStamps))
+      return
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      applySelection(EMPTY_HISTORY_SELECTION)
+      return
+    }
+    if (event.metaKey && event.key === 'Backspace') {
+      event.preventDefault()
+      void runBatch({ kind: 'trash-meetings' })
+      return
+    }
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      event.preventDefault()
+      applySelection(moveHistoryFocus(selection, visibleStamps, event.key === 'ArrowUp' ? -1 : 1, event.shiftKey))
+    }
+  }
 
   const commitEdit = (): void => {
     if (!editing) return
@@ -89,12 +181,30 @@ export function HistorySidebar({
   }
 
   const openMenu = (
-    target: { kind: 'session'; stamp: string } | { kind: 'folder'; id: string }
+    target: HistoryContextTarget
   ): void => {
     void window.cockpit?.historyContextMenu?.(target).then((r) => {
       if (!r) return
-      if (r.action === 'changed') onChanged()
+      if (r.action === 'changed') {
+        if (r.batchResult && r.batchResult.kind !== 'rejected') {
+          const failed = new Set(
+            r.batchResult.results.filter((item) => item.status === 'failed').map((item) => item.stamp)
+          )
+          applySelection(reconcileHistorySelection({
+            selectedStamps: failed,
+            focusedStamp: visibleStamps.find((stamp) => failed.has(stamp)) ?? null,
+            rangeAnchor: visibleStamps.find((stamp) => failed.has(stamp)) ?? null
+          }, visibleStamps))
+          setBatchMessage(r.batchResult.kind === 'success'
+            ? `${r.batchResult.results.length}件の操作が完了しました`
+            : `${r.batchResult.results.length - failed.size}件完了、${failed.size}件は未完了です。未完了の会議を選択したままにしました`)
+        } else if (r.batchResult?.kind === 'rejected') {
+          setBatchMessage('操作できませんでした。履歴を更新して再試行してください。')
+        }
+        onChanged()
+      }
       if (r.action === 'rename') {
+        if (target.kind === 'sessions') return
         const id = target.kind === 'session' ? target.stamp : target.id
         const current =
           target.kind === 'session'
@@ -151,7 +261,14 @@ export function HistorySidebar({
           <SidebarLeftIcon />
         </button>
       </div>
-      <div className="sidebar-list">
+      <div
+        className="sidebar-list"
+        role="listbox"
+        aria-label="会議履歴"
+        aria-multiselectable="true"
+        tabIndex={0}
+        onKeyDown={handleHistoryKey}
+      >
         {/* フォルダ節(メモ.app型)。「すべての会議」は常設の仮想フォルダ */}
         <div className="group-label">フォルダ</div>
         <button
@@ -198,7 +315,10 @@ export function HistorySidebar({
         {/* 会議リスト(選択フォルダ内・日付グルーピング) */}
         <button
           className={`session-row live-row ${selectedStamp === null ? 'active' : ''}`}
-          onClick={onSelectLive}
+          onClick={() => {
+            setSelection(EMPTY_HISTORY_SELECTION)
+            onSelectLive()
+          }}
         >
           <span className="session-title">
             {/* S47: 録音は既定オフ。オプトイン中だけ「録音中」を出し、通常は文字起こし中 */}
@@ -206,19 +326,51 @@ export function HistorySidebar({
           </span>
           {liveBadge > 0 && <span className="live-badge">{liveBadge}</span>}
         </button>
+        {selection.selectedStamps.size > 0 && (
+          <div className="history-batch-bar" aria-label="選択した会議の一括操作">
+            <strong>{selection.selectedStamps.size}件選択</strong>
+            <select
+              aria-label="移動先フォルダ"
+              value={moveFolderId}
+              disabled={batchBusy}
+              onChange={(event) => setMoveFolderId(event.target.value)}
+            >
+              <option value="">すべての会議（未分類）</option>
+              {folders.map((folder) => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
+            </select>
+            <button disabled={batchBusy} onClick={() => void runBatch({ kind: 'move-folder', folderId: moveFolderId || null })}>フォルダへ移動</button>
+            <button disabled={batchBusy} onClick={() => void runBatch({ kind: 'delete-recordings' })}>録音のみ削除</button>
+            <button disabled={batchBusy} onClick={() => void runBatch({ kind: 'set-audio-protected', protected: true })}>保護</button>
+            <button disabled={batchBusy} onClick={() => void runBatch({ kind: 'set-audio-protected', protected: false })}>保護を解除</button>
+            <button disabled={batchBusy} onClick={() => void runBatch({ kind: 'trash-meetings' })}>ゴミ箱へ入れる</button>
+          </div>
+        )}
+        {batchMessage && <p className="history-batch-message" role="status">{batchMessage}</p>}
         {groups.map((g) => (
           <div key={g.label} className="session-group">
             <div className="group-label">{g.label}</div>
             {g.entries.map((e) => (
               <button
                 key={e.stamp}
-                className={`session-row ${selectedStamp === e.stamp ? 'active' : ''}`}
+                role="option"
+                aria-selected={selection.selectedStamps.has(e.stamp)}
+                className={`session-row ${selectedStamp === e.stamp ? 'active' : ''} ${selection.selectedStamps.has(e.stamp) ? 'selected' : ''}`}
                 title={`${e.title}(${historyTimeLabel(e.startedAtMs)})`}
-                onClick={() => onSelect(e.stamp)}
-                onDoubleClick={() => setEditing({ kind: 'session', id: e.stamp, draft: e.title })}
+                onClick={(event) => applySelection(clickHistorySelection(selection, e.stamp, visibleStamps, {
+                  meta: event.metaKey,
+                  shift: event.shiftKey
+                }))}
+                onDoubleClick={() => {
+                  if (selection.selectedStamps.size <= 1) {
+                    setEditing({ kind: 'session', id: e.stamp, draft: e.title })
+                  }
+                }}
                 onContextMenu={(ev) => {
                   ev.preventDefault()
-                  openMenu({ kind: 'session', stamp: e.stamp })
+                  const next = rightClickHistorySelection(selection, e.stamp, visibleStamps)
+                  applySelection(next)
+                  if (next.selectedStamps.size === 1) openMenu({ kind: 'session', stamp: e.stamp })
+                  else openMenu({ kind: 'sessions', stamps: visibleStamps.filter((stamp) => next.selectedStamps.has(stamp)) })
                 }}
               >
                 {renameField('session', e.stamp) ?? (
@@ -240,6 +392,7 @@ export function HistorySidebar({
                   title="会議の操作(名前を変更・フォルダへ移動・Finderで表示・削除)"
                   onClick={(ev) => {
                     ev.stopPropagation()
+                    applySelection(clickHistorySelection(selection, e.stamp, visibleStamps, { meta: false, shift: false }))
                     openMenu({ kind: 'session', stamp: e.stamp })
                   }}
                 >

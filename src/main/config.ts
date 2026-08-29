@@ -126,6 +126,8 @@ export const config = {
      * 自分ch/Speakのpartial推論が相手の書き起こしをブロックしないようにする。
      */
     ports: { remote: 8178, my: 8179 },
+    /** serverがexitせず推論だけhangする場合も字幕レーンを永久停止させない。 */
+    inferenceTimeoutMs: 30_000,
     /** partial推論の間隔ms */
     partialIntervalMs: 400,
     /** 1発話バッファの上限秒(超えたら強制final) */
@@ -186,7 +188,8 @@ export const config = {
    * maxTotalBytesは旧1GBローリングの名残で現役の消費者なし(保持上限はS35-9で別途config化)
    */
   recording: {
-    enabled: true,
+    /** 録音機能を提供できるか。各会議の既定値ではなく、session admission は常にOFF。 */
+    available: true,
     maxTotalBytes: 1024 * 1024 * 1024, // 1GB
     chunkMs: 10 * 60_000,
     sampleRate: PCM_SAMPLE_RATE,

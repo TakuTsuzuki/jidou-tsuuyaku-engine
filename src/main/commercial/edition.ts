@@ -2,7 +2,6 @@
 export const EDITION = 'commercial' as const
 export const BUNDLE_MARKER = 'jido-commercial-edition'
 
-import { ipcMain } from 'electron'
 import { app, safeStorage, shell } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
@@ -20,10 +19,66 @@ import { wakeRelayAfterCredited } from './billing/creditRelayBridge'
 import { commercialQuotaMoneySnapshot } from './billing/creditRelayBridge'
 import type { RelayCloudAttemptEpoch } from '@shared/languageProfile'
 import type { MoneySnapshot } from '../../renderer/src/billing/types'
+import type { CommercialCreditExpiryFact } from './types'
+import type { MeetingFinalizationOutcome } from '@shared/types'
 import { resolveCommercialQuotaState } from './billing/quotaState'
+import { trustedIpcMain as ipcMain } from '../ipcTrust'
 
 export interface CommercialEditionDependencies {
   currentLanguageCloudAttempt(): RelayCloudAttemptEpoch | null
+  stopActiveMeeting?(): Promise<MeetingFinalizationOutcome | void>
+  onCreditExpiryFacts?(facts: readonly CommercialCreditExpiryFact[]): void
+}
+
+/** Seals watcher admission, drains relay, then commits the auth tombstone. */
+export async function logoutCommercialResources(deps: {
+  sealAdmission(): void
+  disposePurchase(): void
+  stopActiveMeeting?(): Promise<MeetingFinalizationOutcome | void>
+  stopRelay(): Promise<void>
+  commitLogout(): ReturnType<CommercialController['logout']>
+  releaseAdmission(): void
+  totalDeadlineMs?: number
+}) {
+  deps.sealAdmission()
+  deps.disposePurchase()
+  const deadline = Date.now() + (deps.totalDeadlineMs ?? 25_000)
+  const failures: string[] = []
+  let meetingOutcome: MeetingFinalizationOutcome | undefined
+  const stop = async <T>(name: string, operation: (() => Promise<T>) | undefined): Promise<T | undefined> => {
+    if (!operation) return
+    const remaining = Math.max(0, deadline - Date.now())
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      return await Promise.race([
+        operation(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('logout-total-deadline-exceeded')), remaining)
+        })
+      ])
+    } catch (error) {
+      failures.push(`${name}:${error instanceof Error ? error.message : 'failed'}`)
+      return undefined
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
+  }
+  const stoppedMeeting = await stop('meeting', deps.stopActiveMeeting)
+  if (stoppedMeeting) meetingOutcome = stoppedMeeting
+  if (meetingOutcome && meetingOutcome.kind !== 'complete') {
+    failures.push(`meeting:${meetingOutcome.kind}`)
+  }
+  await stop('relay', deps.stopRelay)
+  // Resource finalization failure never revives an admitted auth session.
+  const tombstone = deps.commitLogout()
+  deps.releaseAdmission()
+  return failures.length > 0 && tombstone.ok
+    ? {
+        ok: false as const,
+        code: 'server_unavailable' as const,
+        ...(meetingOutcome && meetingOutcome.kind !== 'complete' ? { meetingOutcome } : {})
+      }
+    : tombstone
 }
 
 /** T98: the only edition-neutral bootstrap bridge into Commercial main code. */
@@ -66,15 +121,28 @@ export function createCommercialEdition(dependencies: CommercialEditionDependenc
     }
   })
   const ensurePurchaseAccount = async (): Promise<boolean> => {
+    if (controller.isAdmissionSealed()) return false
     if (controller.purchaseAccountBinding()) return true
     const refreshed = await controller.refreshAccount()
-    return refreshed.ok && controller.purchaseAccountBinding() !== null
+    const ready = refreshed.ok && controller.purchaseAccountBinding() !== null
+    if (ready) purchase.openAdmission()
+    return ready
   }
   const refreshAndPublishQuota = async (): Promise<void> => {
-    const snapshot = commercialQuotaMoneySnapshot(await controller.quota())
+    const quota = await controller.quota()
+    const snapshot = commercialQuotaMoneySnapshot(quota)
     if (!snapshot) throw new Error('invalid_quota_snapshot')
     billingEventSink({ type: 'money_snapshot', money: snapshot })
+    if (quota.ok) dependencies.onCreditExpiryFacts?.(quota.value.expiryFacts)
   }
+  const logoutResources = () => logoutCommercialResources({
+    sealAdmission: () => controller.sealAdmission(),
+    disposePurchase: () => purchase.dispose(),
+    stopActiveMeeting: dependencies.stopActiveMeeting,
+    stopRelay: () => relay.stopMeeting(),
+    commitLogout: () => controller.logout(),
+    releaseAdmission: () => controller.releaseAdmissionAfterLogout()
+  })
   return {
     relay,
     setBillingEventSink(sink): void {
@@ -84,10 +152,11 @@ export function createCommercialEdition(dependencies: CommercialEditionDependenc
       controller.install()
       ipcMain.handle(IPC.R2M.COMMERCIAL_AUTH_GET, () => ({ ok: true as const, value: controller.authState() }))
       ipcMain.handle(IPC.R2M.COMMERCIAL_LOGIN, () => controller.beginLogin())
-      ipcMain.handle(IPC.R2M.COMMERCIAL_LOGOUT, () => controller.logout())
+      ipcMain.handle(IPC.R2M.COMMERCIAL_LOGOUT, logoutResources)
       ipcMain.handle(IPC.R2M.COMMERCIAL_ACCOUNT_REFRESH, async () => {
         const refreshed = await controller.refreshAccount()
         if (refreshed.ok) {
+          purchase.openAdmission()
           await refreshAndPublishQuota().catch(() => undefined)
           await purchase.resume().catch(() => null)
         }
@@ -98,6 +167,40 @@ export function createCommercialEdition(dependencies: CommercialEditionDependenc
       ipcMain.handle(IPC.R2M.COMMERCIAL_CONSENTS_GET, () => controller.consents())
       ipcMain.handle(IPC.R2M.COMMERCIAL_CONSENTS_ACCEPT, (_event, requirements) =>
         controller.acceptConsents(Array.isArray(requirements) ? requirements : [])
+      )
+      ipcMain.handle(IPC.R2M.COMMERCIAL_ADMISSION_REDEEM, (_event, campaignToken: unknown) =>
+        typeof campaignToken === 'string'
+          ? controller.redeemAdmission(campaignToken)
+          : Promise.resolve({ ok: false as const, code: 'admission_token_invalid' as const })
+      )
+      ipcMain.handle(IPC.R2M.COMMERCIAL_SUPPORT_CREATE, (_event, value: unknown) => {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) {
+          return Promise.resolve({ ok: false as const, code: 'bad_request' as const })
+        }
+        const input = value as Record<string, unknown>
+        if (typeof input.contact !== 'string' ||
+          (input.severity !== 'normal' && input.severity !== 'critical') ||
+          typeof input.summary !== 'string') {
+          return Promise.resolve({ ok: false as const, code: 'bad_request' as const })
+        }
+        return controller.createSupportTicket({
+          contact: input.contact, severity: input.severity, summary: input.summary
+        })
+      })
+      ipcMain.handle(IPC.R2M.COMMERCIAL_SUPPORT_STATUS, (_event, ticketId: unknown) =>
+        typeof ticketId === 'string'
+          ? controller.supportTicketStatus(ticketId)
+          : Promise.resolve({ ok: false as const, code: 'not_found' as const })
+      )
+      ipcMain.handle(IPC.R2M.COMMERCIAL_ACCOUNT_EXPORT, () => controller.requestAccountExport())
+      ipcMain.handle(IPC.R2M.COMMERCIAL_ACCOUNT_DELETE, async (_event, confirmation: unknown) => {
+        const requested = await controller.requestAccountDelete(confirmation)
+        if (!requested.ok) return requested
+        const loggedOut = await logoutResources()
+        return loggedOut.ok ? requested : loggedOut
+      })
+      ipcMain.handle(IPC.R2M.COMMERCIAL_ACCOUNT_DELETE_CANCEL, (_event, confirmation: unknown) =>
+        controller.cancelAccountDelete(confirmation)
       )
       ipcMain.handle(IPC.R2M.COMMERCIAL_BILLING_CATALOG, async () => {
         try {
@@ -153,7 +256,9 @@ export function createCommercialEdition(dependencies: CommercialEditionDependenc
       } catch {
         return Promise.resolve()
       }
-      return controller.handleDeepLink(url).then(() => undefined)
+      return controller.handleDeepLink(url).then((result) => {
+        if (result.ok) purchase.openAdmission()
+      })
     }
   }
 }

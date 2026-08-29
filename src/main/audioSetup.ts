@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { app, dialog, type BrowserWindow } from 'electron'
 import {
-  AGG_UID,
+  LEGACY_AGG_UIDS,
   findVirtualMic,
   planInterpreterOff,
   planInterpreterOn,
@@ -13,14 +13,21 @@ import {
 } from './audioPlan'
 import type { SetupSummary } from '@shared/types'
 import { appRoot } from './paths'
+import { planNinjaMicInstall } from './ninjaMicIdentity'
+import {
+  decodeNinjaMicWriterDiagnosticsV1,
+  type NinjaMicWriterDiagnosticsV1
+} from './audio/NinjaMicWriterDiagnostics'
 
 const run = promisify(execFile)
 const projectRoot = appRoot
 const HELPER = join(projectRoot, 'vendor/bin/audio-setup')
 const HELPER_SRC = join(projectRoot, 'scripts/audio-setup.swift')
-// S30-14: 仮想マイクは NinjaMic 16ch(pkg id: jp.epistra.ninjamic, install先=HALプラグイン)。
+const DIAGNOSTICS_HELPER = join(projectRoot, 'vendor/bin/ninjamic-diagnostics')
+// S30-14: 仮想マイクは NinjaMic 16ch(identityはninjaMicIdentity.ts、install先=HALプラグイン)。
 // BlackHoleは候補・同梱ともに廃止済み(shared/virtualMic.ts のVIRTUAL_MIC_CANDIDATESが単一ソース)
 const DRIVER_PKG = join(projectRoot, 'vendor/drivers/NinjaMic.pkg')
+const DRIVER_BUNDLE_INFO = '/Library/Audio/Plug-Ins/HAL/NinjaMic.driver/Contents/Info.plist'
 const stateFile = (): string => join(app.getPath('userData'), 'audio-state.json')
 
 /**
@@ -32,6 +39,14 @@ async function ensureHelper(): Promise<void> {
   if (existsSync(HELPER) && statSync(HELPER).mtimeMs >= statSync(HELPER_SRC).mtimeMs) return
   mkdirSync(dirname(HELPER), { recursive: true })
   await run('swiftc', ['-O', HELPER_SRC, '-o', HELPER])
+}
+
+async function ensureDiagnosticsHelper(): Promise<void> {
+  // P23: 配布物のproduction consumerは実行時compileへfallbackしない。
+  // preflightで固定したMach-O binaryが欠けたbundleはfail closed。
+  if (!existsSync(DIAGNOSTICS_HELPER) || (statSync(DIAGNOSTICS_HELPER).mode & 0o111) === 0) {
+    throw new Error('packaged NinjaMic diagnostics binary is missing')
+  }
 }
 
 export async function audioStatus(): Promise<AudioStatus> {
@@ -54,13 +69,52 @@ export async function isVirtualMicInUse(): Promise<boolean> {
   }
 }
 
+/** P23 production consumer for the frozen NinjaMic `nmws` diagnostics ABI. */
+export async function ninjaMicWriterDiagnostics(): Promise<NinjaMicWriterDiagnosticsV1> {
+  await ensureDiagnosticsHelper()
+  const st = await audioStatus()
+  const vmic = findVirtualMic(st)
+  if (!vmic) throw new Error('NinjaMic device not found')
+  const { stdout } = await run(DIAGNOSTICS_HELPER, [vmic.uid], { timeout: 2_000, maxBuffer: 64 * 1024 })
+  const result = JSON.parse(stdout) as { ok?: unknown; bytesBase64?: unknown; error?: unknown }
+  if (result.ok !== true || typeof result.bytesBase64 !== 'string') {
+    throw new Error(typeof result.error === 'string' ? result.error : 'nmws read failed')
+  }
+  return decodeNinjaMicWriterDiagnosticsV1(Buffer.from(result.bytesBase64, 'base64'))
+}
+
 /**
  * S6-1(v3): 同梱ドライバの自動インストール。必要なのは通訳AI音声の注入口
  * 仮想マイクのみ。会議音声の取得はシステム出力タップで行うため旧2chデバイスは不要
  */
 export async function ensureDrivers(parent: BrowserWindow | null): Promise<SetupSummary> {
   let st = await audioStatus()
-  if (findVirtualMic(st)) return summarize(st)
+  const selectedVirtualMic = findVirtualMic(st)
+  const ninjaMicDevicePresent = st.devices.some((device) =>
+    device.name.toLowerCase().includes('ninjamic 16ch')
+  )
+  const fallbackDevicePresent = selectedVirtualMic !== undefined && !ninjaMicDevicePresent
+  const installedBundleId = await readInstalledNinjaMicBundleId()
+  const installAction = planNinjaMicInstall({
+    bundleId: installedBundleId,
+    ninjaMicDevicePresent,
+    fallbackDevicePresent
+  })
+
+  if (installAction === 'none') {
+    try {
+      await ninjaMicWriterDiagnostics()
+      return summarize(st)
+    } catch (error) {
+      return { ...summarize(st), error: `NinjaMic diagnostics ABIを確認できません: ${(error as Error).message}` }
+    }
+  }
+  if (installAction === 'block') {
+    return {
+      ...summarize(st),
+      error: `NinjaMic.driverに別の製品(${installedBundleId ?? '不明'})があるため自動更新を中止しました`
+    }
+  }
 
   if (!existsSync(DRIVER_PKG)) {
     return { ...summarize(st), error: 'ドライバpkgが見つかりません(vendor/drivers)' }
@@ -69,9 +123,11 @@ export async function ensureDrivers(parent: BrowserWindow | null): Promise<Setup
   const opts = {
     type: 'info' as const,
     title: '初回セットアップ',
-    message: '仮想マイクドライバをインストールします',
+    message: installAction === 'migrate'
+      ? '仮想マイクドライバを新しい正式IDへ更新します'
+      : '仮想マイクドライバをインストールします',
     detail:
-      '通訳AI音声を会議アプリへ届けるための仮想マイクをインストールします。\nmacOSの管理者パスワードの入力を求められます(初回のみ)。',
+      '通訳AI音声を会議アプリへ届けるための仮想マイクをインストールします。\nmacOSの管理者パスワードの入力を求められます。',
     buttons: ['インストール', '後で'],
     defaultId: 0,
     cancelId: 1
@@ -105,6 +161,22 @@ export async function ensureDrivers(parent: BrowserWindow | null): Promise<Setup
     }
   }
   return summarize(st)
+}
+
+async function readInstalledNinjaMicBundleId(): Promise<string | null> {
+  if (!existsSync(DRIVER_BUNDLE_INFO)) return null
+  try {
+    const { stdout } = await run('/usr/bin/plutil', [
+      '-extract',
+      'CFBundleIdentifier',
+      'raw',
+      DRIVER_BUNDLE_INFO
+    ])
+    return stdout.trim() || null
+  } catch {
+    // An unreadable bundle at the owner-controlled path is foreign/unknown and must not be overwritten.
+    return '<unreadable>'
+  }
 }
 
 export interface InterpreterOnResult {
@@ -162,7 +234,7 @@ export async function interpreterOff(): Promise<void> {
 export async function removeLegacyAggregate(): Promise<void> {
   try {
     const st = await audioStatus()
-    if (st.devices.some((d) => d.uid === AGG_UID)) {
+    if (st.devices.some((d) => LEGACY_AGG_UIDS.includes(d.uid as (typeof LEGACY_AGG_UIDS)[number]))) {
       await run(HELPER, ['destroy-aggregate'])
     }
   } catch {

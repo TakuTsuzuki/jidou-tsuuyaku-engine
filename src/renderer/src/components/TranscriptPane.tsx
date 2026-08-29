@@ -4,6 +4,8 @@ import { LANG_LABEL } from '@shared/types'
 import { isNearBottom, transcriptLines } from '@shared/transcriptView'
 import { displaySpeakerLabel } from '@shared/speakerLabel'
 import { EllipsisIcon } from './icons'
+import { speechOutcomeLabel } from '@shared/speechOutcome'
+import { translationOutcomeLabels } from '@shared/translationOutcome'
 
 /** S26-8⑧: ペインメニューへ渡すセグメントのコピー用テキスト */
 export type SegmentMenuPayload = { original: string; full: string }
@@ -144,7 +146,15 @@ export function TranscriptPane({
             <span className={`speaker ${s.speaker === 'me' ? 'me' : ''}`}>
               {s.speaker === 'me' ? '🎙 自分' : displaySpeakerLabel(s.speaker)}
             </span>
-            <div className="seg-body">{renderLines(s)}</div>
+            <div className="seg-body">
+              {renderLines(s)}
+              {(s.speechOutcome || s.translationOutcomes) && (
+                <div className="terminal-outcomes" data-terminal-outcomes="true">
+                  {s.speechOutcome && <div>{speechOutcomeLabel(s.speechOutcome)}</div>}
+                  {translationOutcomeLabels(s.translationOutcomes).map((label) => <div key={label}>{label}</div>)}
+                </div>
+              )}
+            </div>
           </div>
         ))}
       </div>

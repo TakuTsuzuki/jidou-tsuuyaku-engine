@@ -16,7 +16,10 @@ export const V1_COMMERCIAL_ERROR_CODES = [
   'bad_request',
   'rate_limited',
   'not_found',
-  'forbidden'
+  'forbidden',
+  'admission_token_invalid',
+  'admission_campaign_inactive',
+  'admission_capacity_reached'
 ] as const
 
 export const ERROR_COPY_MAP: Record<(typeof V1_COMMERCIAL_ERROR_CODES)[number], ErrorCopyEntry> = {
@@ -30,7 +33,10 @@ export const ERROR_COPY_MAP: Record<(typeof V1_COMMERCIAL_ERROR_CODES)[number], 
   bad_request: { title: 'この操作を完了できません', action: '画面を更新してから、もう一度操作する', retryable: false },
   rate_limited: { title: 'リクエストが多すぎます', action: '少し待ってから再試行する', retryable: true },
   not_found: { title: '対象が見つかりません', action: '対象を個別に特定させず、一覧画面へ戻る', retryable: false },
-  forbidden: { title: 'この操作は許可されていません', action: '安全な理由説明とサポート窓口の案内を表示し、自動での再試行は行わない', retryable: false }
+  forbidden: { title: 'この操作は許可されていません', action: '安全な理由説明とサポート窓口の案内を表示し、自動での再試行は行わない', retryable: false },
+  admission_token_invalid: { title: '招待トークンが無効です', action: '招待元から共有されたトークンを確認する', retryable: false },
+  admission_campaign_inactive: { title: '招待トークンを利用できません', action: '期限切れ、停止または失効しているため、招待元に確認する', retryable: false },
+  admission_capacity_reached: { title: '今回の受付枠は満員です', action: '次の受付についてサポート窓口で確認する', retryable: false }
 }
 
 const fallback: ErrorCopyEntry = {

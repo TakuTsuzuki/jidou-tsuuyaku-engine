@@ -63,7 +63,8 @@ const cfg = (port: number): WhisperPoolConfig => ({
   serverBin: makeFakeWhisperBin(mkdtempSync(join(tmpdir(), 'fake-whisper-'))),
   modelPath: '/dev/null',
   threads: 1,
-  ports: { remote: port, my: port }
+  ports: { remote: port, my: port },
+  inferenceTimeoutMs: 30_000
 })
 
 let squatter: ChildProcess | null = null

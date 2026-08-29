@@ -5,17 +5,33 @@ import { join } from 'node:path'
 import { DEFAULT_SETTINGS } from '@shared/types'
 import { getOpenAiApiKey } from '../src/main/credentials'
 
-const electronMock = vi.hoisted(() => ({ userDataDir: '' }))
-
-vi.mock('electron', () => ({
-  app: { getPath: () => electronMock.userDataDir }
+const electronMock = vi.hoisted(() => ({
+  userDataDir: '',
+  encryptionAvailable: true
 }))
 
-import { loadLegacyLanguageSettings, loadSettings, saveSettings } from '../src/main/settings'
+vi.mock('electron', () => ({
+  app: { getPath: () => electronMock.userDataDir },
+  safeStorage: {
+    isEncryptionAvailable: () => electronMock.encryptionAvailable,
+    encryptString: (value: string) => Buffer.from(
+      `encrypted:${Buffer.from(value, 'utf8').toString('base64')}`,
+      'utf8'
+    ),
+    decryptString: (value: Buffer) => {
+      const text = value.toString('utf8')
+      if (!text.startsWith('encrypted:')) throw new Error('cipher invalid')
+      return Buffer.from(text.slice('encrypted:'.length), 'base64').toString('utf8')
+    }
+  }
+}))
+
+import { loadLegacyLanguageSettings, loadSettings, parseSettingsPatch, saveSettings } from '../src/main/settings'
 
 describe('S2-9: settings.jsonの永続化(loadSettings/saveSettings)', () => {
   beforeEach(() => {
     electronMock.userDataDir = mkdtempSync(join(tmpdir(), 'settings-test-'))
+    electronMock.encryptionAvailable = true
   })
 
   afterEach(() => {
@@ -25,6 +41,15 @@ describe('S2-9: settings.jsonの永続化(loadSettings/saveSettings)', () => {
   it('ファイルがなければ既定値を返す', () => {
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS)
     expect(loadLegacyLanguageSettings()).toEqual({})
+  })
+
+  it('privileged SETTINGS_SET decoder rejects unknown keys, invalid layout and oversized secrets', () => {
+    expect(parseSettingsPatch({ processingMode: 'local', screenShareProtection: true }))
+      .toEqual({ processingMode: 'local', screenShareProtection: true })
+    expect(parseSettingsPatch({ processingMode: 'local', arbitraryPath: '/tmp/escape' })).toBeNull()
+    expect(parseSettingsPatch({ uiLayout: { sidebarWidth: -1, sidebarVisible: true, rightWidth: 300, rightVisible: true } }))
+      .toBeNull()
+    expect(parseSettingsPatch({ openaiApiKey: 'x'.repeat(16_385) })).toBeNull()
   })
 
   it('旧言語migrationは実ファイルの明示キーだけを読み、既定値をlegacyと誤認しない', () => {
@@ -57,8 +82,24 @@ describe('S2-9: settings.jsonの永続化(loadSettings/saveSettings)', () => {
   it('S42-2: saveSettingsはアトミック書込で一時ファイルを残さない', () => {
     saveSettings({ ...DEFAULT_SETTINGS, openaiApiKey: 'sk-atomic-test' })
     const files = readdirSync(electronMock.userDataDir)
-    expect(files).toEqual(['settings.json'])
+    expect(files).toEqual(['openai-api-key.bin', 'settings.json'])
+    expect(readFileSync(join(electronMock.userDataDir, 'settings.json'), 'utf8'))
+      .not.toContain('sk-atomic-test')
+    expect(readFileSync(join(electronMock.userDataDir, 'openai-api-key.bin'), 'utf8'))
+      .not.toContain('sk-atomic-test')
     expect(loadSettings().openaiApiKey).toBe('sk-atomic-test')
+  })
+
+  it('legacy plaintext API keyをsafeStorageへ一度だけ移し、settings.jsonから除く', () => {
+    writeFileSync(join(electronMock.userDataDir, 'settings.json'), JSON.stringify({
+      openaiApiKey: 'sk-legacy', processingMode: 'cloud'
+    }))
+
+    expect(loadSettings().openaiApiKey).toBe('sk-legacy')
+    expect(readFileSync(join(electronMock.userDataDir, 'settings.json'), 'utf8'))
+      .not.toContain('sk-legacy')
+    expect(readFileSync(join(electronMock.userDataDir, 'openai-api-key.bin'), 'utf8'))
+      .not.toContain('sk-legacy')
   })
 
   it('言語設定V2: saveSettings後のsettings.jsonにlegacy言語フィールドを含めない', () => {

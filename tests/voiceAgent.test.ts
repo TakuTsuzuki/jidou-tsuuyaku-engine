@@ -6,7 +6,11 @@ const { spawnMock } = vi.hoisted(() => ({ spawnMock: vi.fn() }))
 
 vi.mock('node:child_process', () => ({ spawn: spawnMock }))
 
-import { VoiceAgent, VOICE_AGENT_FRAME_BYTES } from '../src/main/speak/voiceAgent'
+import {
+  VoiceAgent,
+  VOICE_AGENT_FRAME_BYTES,
+  VOICE_AGENT_OUTPUT_STALL_MS
+} from '../src/main/speak/voiceAgent'
 
 function fakeChild(): EventEmitter & {
   stdin: PassThrough
@@ -114,5 +118,26 @@ describe('S17-2 VoiceAgent', () => {
     agent.stop()
     expect(second.kill).toHaveBeenCalledWith('SIGTERM')
     expect(session.close).toHaveBeenCalledOnce()
+  })
+
+  it('exitしないaudio-feedの無出力ハングを期限でkillし再起動する', async () => {
+    vi.useFakeTimers()
+    const first = fakeChild()
+    const second = fakeChild()
+    spawnMock.mockReturnValueOnce(first).mockReturnValueOnce(second)
+    const onError = vi.fn()
+    const session = { sendAudio24: vi.fn(), close: vi.fn() }
+    const agent = new VoiceAgent({ helperPath: '/tmp/audio-feed', onError })
+
+    agent.start('Built-in Microphone', session)
+    await vi.advanceTimersByTimeAsync(VOICE_AGENT_OUTPUT_STALL_MS - 1)
+    expect(first.kill).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(first.kill).toHaveBeenCalledWith('SIGTERM')
+    expect(onError).toHaveBeenCalledWith(expect.stringContaining('無出力'))
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(spawnMock).toHaveBeenCalledTimes(2)
+
+    agent.stop()
   })
 })

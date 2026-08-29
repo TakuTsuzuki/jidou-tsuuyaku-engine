@@ -13,6 +13,7 @@
  * **切り詰めはマーカーがある場合だけ行い、無い場合は捏造せず全文+注記に留める。**
  */
 import type { SpeakMarker } from './playbackPosition'
+import { bindSpeechTerminalOutcome, type PlaybackTerminalFact, type SpeechTerminalOutcome } from './speechOutcome'
 
 /** 再生の決着理由。drained=排水完了 / aborted=barge-in等の中断 / stalled=watchdog停滞 */
 export type DeliveryEnd = 'drained' | 'aborted' | 'stalled'
@@ -28,7 +29,7 @@ export interface DeliveryObservation {
 }
 
 export interface DeliveryResolution {
-  status: 'delivered' | 'interrupted' | 'undelivered'
+  status: 'playback-completed' | 'interrupted' | 'undelivered'
   /** 発言ログに残すべき本文(deliveredならspokenと同一) */
   text: string
 }
@@ -40,7 +41,7 @@ export const DELIVERY_NOTE_UNDELIVERED = '(⚠未送出)'
 
 export function resolveDelivery(obs: DeliveryObservation): DeliveryResolution {
   if (obs.end === 'drained') {
-    return { status: 'delivered', text: obs.spoken }
+    return { status: 'playback-completed', text: obs.spoken }
   }
   if (obs.playedBytes <= 0) {
     return { status: 'undelivered', text: `${obs.spoken}${DELIVERY_NOTE_UNDELIVERED}` }
@@ -80,9 +81,19 @@ export interface DeliveryCorrection {
  */
 export class DeliveryTracker {
   private pending: (PendingDelivery & { playedBytes: number }) | null = null
+  private terminalFact: PlaybackTerminalFact | null = null
+  private terminalOutcome: SpeechTerminalOutcome | null = null
+  private terminalPublication: { id: string; source: string; spoken: string; outcome: SpeechTerminalOutcome } | null = null
 
   begin(delivery: PendingDelivery): void {
     this.pending = { ...delivery, markers: [...delivery.markers], playedBytes: 0 }
+    this.terminalFact = null
+    this.terminalOutcome = null
+    this.terminalPublication = null
+  }
+
+  noteTerminal(fact: PlaybackTerminalFact): void {
+    if (this.pending) this.terminalFact = fact
   }
 
   notePosition(playedBytes: number): void {
@@ -93,7 +104,7 @@ export class DeliveryTracker {
   /** 決着。補正不要(完了・全文一致)ならnull。呼び出し後は追跡解除される */
   settle(end: DeliveryEnd): DeliveryCorrection | null {
     const pending = this.pending
-    if (!pending) return null
+    if (!pending) { this.terminalOutcome = null; return null }
     this.pending = null
     const resolved = resolveDelivery({
       end,
@@ -101,7 +112,28 @@ export class DeliveryTracker {
       markers: pending.markers,
       spoken: pending.spoken
     })
+    const fallback: PlaybackTerminalFact = resolved.status === 'undelivered'
+      ? { kind: 'undelivered', lastFact: 'none', reason: 'no-route' }
+      : resolved.status === 'interrupted'
+        ? { kind: 'cancelled', playbackGeneration: 0 }
+        : { kind: 'failed', retryable: true, reason: 'diagnostics-invalid' }
+    this.terminalOutcome = bindSpeechTerminalOutcome(pending.id, this.terminalFact ?? fallback)
+    this.terminalPublication = { id: pending.id, source: pending.source, spoken: resolved.text, outcome: this.terminalOutcome }
+    this.terminalFact = null
     if (resolved.text === pending.spoken) return null
     return { id: pending.id, source: pending.source, text: resolved.text }
+  }
+
+  takeTerminalOutcome(): SpeechTerminalOutcome | null {
+    const outcome = this.terminalOutcome
+    this.terminalOutcome = null
+    return outcome
+  }
+
+  takeTerminalPublication(): { id: string; source: string; spoken: string; outcome: SpeechTerminalOutcome } | null {
+    const publication = this.terminalPublication
+    this.terminalPublication = null
+    this.terminalOutcome = null
+    return publication
   }
 }

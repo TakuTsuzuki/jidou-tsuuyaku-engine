@@ -19,6 +19,14 @@ export interface CommercialQuota {
   estimatedSecondsByMode: { listen: number; consecutive: number; simul: number }
   warnLevel: 90 | 20 | 10 | 5 | null
   computedAt: string
+  expiryFacts: CommercialCreditExpiryFact[]
+}
+
+export interface CommercialCreditExpiryFact {
+  grantId: string
+  expiresAt: string
+  noticeWindow: 'P14D' | 'P3D'
+  delivery: 'best-effort-in-app'
 }
 
 export interface CommercialCatalogProduct {
@@ -30,7 +38,8 @@ export interface CommercialCatalogProduct {
 }
 
 export interface CommercialConsentRequirement {
-  kind: 'cross_border_transfer' | 'beta_terms' | 'usage_declaration'
+  /** Sensitive-use disclosures are part of ordinary Terms; no extra acknowledgement kinds. */
+  kind: 'terms'
   docVersion: string
   docHash: string
   /**
@@ -54,5 +63,51 @@ export type CommercialErrorCode =
   | 'not_found'
   | 'forbidden'
   | 'catalog_changed'
+  | 'admission_token_invalid'
+  | 'admission_campaign_inactive'
+  | 'admission_capacity_reached'
+
+export interface CommercialAdmissionReceipt {
+  admitted: true
+  idempotent: boolean
+}
+
+export interface CommercialSupportTicket {
+  ticketId: string
+  state: string
+  intake: '24x7-bot'
+  humanHours: 'Japan business weekdays 10:00-18:00 JST'
+  criticalInitialResponseObjective: 'PT24H'
+  /** Bot authority is deliberately empty: no refund, credit or account mutation. */
+  botAuthority: []
+}
+
+export interface CommercialSupportTicketStatus {
+  ticketId: string
+  state: string
+  severity: 'normal' | 'critical'
+  createdAt: string
+  humanInitialResponseDueAt: string | null
+  humanHours: 'Japan business weekdays 10:00-18:00 JST'
+}
+
+export interface CommercialAccountExportReceipt {
+  state: string
+  inventorySha256: string
+}
+
+export interface CommercialAccountDeleteReceipt {
+  requestId: string
+  state: 'pending'
+  cancelUntil: string
+  purgeDueAt: string
+  externalBlocker: string
+}
+
+export interface CommercialAccountDeleteCancellation {
+  requestId: string
+  state: 'cancelled'
+  sessionsRestored: false
+}
 
 export type CommercialResult<T = undefined> = { ok: true; value: T } | { ok: false; code: CommercialErrorCode }

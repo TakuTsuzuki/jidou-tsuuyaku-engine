@@ -30,7 +30,7 @@ describe('S4-6 resolveDelivery: 再生決着→ログ本文の補正', () => {
       markers,
       spoken: 'First sentence. Second sentence.'
     })
-    expect(r).toEqual({ status: 'delivered', text: 'First sentence. Second sentence.' })
+    expect(r).toEqual({ status: 'playback-completed', text: 'First sentence. Second sentence.' })
   })
 
   it('中断時はマーカーで実送出分へ切り詰め、中断注記を付ける', () => {

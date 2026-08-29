@@ -1,6 +1,7 @@
 import { downsample24to16 } from '@shared/pcm'
 import type { Lang, ListenOptions, TranslationUpdate } from '@shared/types'
 import type { RelayCloudAttemptEpoch } from '@shared/languageProfile'
+import type { CommercialRunwaySnapshot } from '@shared/commercialLaunchProfile'
 import type {
   CommercialRelayHooks,
   CommercialRelayPort,
@@ -27,13 +28,17 @@ import {
   type RelayAvailabilityState,
   type RelayLane,
   type RelayMode,
-  type RelaySessionReference,
+  type RelayStartedSessionReference,
   type RelaySttResult,
   type RelayTranslationResult,
   type RelayUnavailableReason
 } from './protocol'
 
-type RelayCoordinatorApi = Pick<RelaySessionApi, 'start' | 'end'>
+type RelayCoordinatorApi = {
+  start(input: Parameters<RelaySessionApi['start']>[0]): Promise<RelayStartedSessionReference>
+  end(sessionId: string): Promise<void>
+  abortAll?(): void
+}
 type RelayCoordinatorClient = Pick<RelayClient, 'start' | 'stop' | 'sendAudio' | 'flush'>
 
 export interface CommercialRelayCoordinatorDependencies {
@@ -76,6 +81,55 @@ function sameCloudAttempt(
   )
 }
 
+function pinRunway(value: CommercialRunwaySnapshot): CommercialRunwaySnapshot {
+  return Object.freeze({
+    rateCardVersion: value.rateCardVersion,
+    inputWindowSeconds: value.inputWindowSeconds,
+    refillIntervalSeconds: value.refillIntervalSeconds,
+    responseHolds: value.responseHolds,
+    maxTransferRealtimeMultiplier: 4,
+    warningThresholds: Object.freeze({
+      preSessionMinutes: 90,
+      inSessionMinutes: Object.freeze([20, 10, 5] as const),
+      purchasePrompt: Object.freeze({
+        remainingMinutes: Object.freeze([10] as const),
+        onExhaustion: true as const
+      })
+    })
+  })
+}
+
+function sameRunway(left: CommercialRunwaySnapshot, right: CommercialRunwaySnapshot): boolean {
+  return left.rateCardVersion === right.rateCardVersion &&
+    left.inputWindowSeconds === right.inputWindowSeconds &&
+    left.refillIntervalSeconds === right.refillIntervalSeconds &&
+    left.responseHolds === right.responseHolds &&
+    left.maxTransferRealtimeMultiplier === right.maxTransferRealtimeMultiplier &&
+    left.warningThresholds.preSessionMinutes === right.warningThresholds.preSessionMinutes &&
+    left.warningThresholds.inSessionMinutes.every((value, index) =>
+      value === right.warningThresholds.inSessionMinutes[index]
+    ) &&
+    left.warningThresholds.purchasePrompt.remainingMinutes[0] ===
+      right.warningThresholds.purchasePrompt.remainingMinutes[0] &&
+    left.warningThresholds.purchasePrompt.onExhaustion ===
+      right.warningThresholds.purchasePrompt.onExhaustion
+}
+
+async function bounded<T>(operation: Promise<T>, milliseconds: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error('relay_operation_deadline_exceeded')), milliseconds)
+        timer.unref?.()
+      })
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
 /**
  * 1 meeting = 1 logical relay sessionの所有者。Listen/Speakのfacadeはsession再作成を跨いで残り、
  * mode/language変更時だけ同じmeeting_idでHTTP sessionを張り替える。
@@ -93,6 +147,8 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
   private api: RelayCoordinatorApi | null = null
   private client: RelayCoordinatorClient | null = null
   private meetingId: string | null = null
+  /** Q20: first accepted POST /sessions response owns the whole meeting's immutable rate/runway. */
+  private meetingRunway: CommercialRunwaySnapshot | null = null
   private cloudAttempt: RelayCloudAttemptEpoch | null = null
   private mode: RelayMode = 'listen'
   private operation: Promise<boolean> = Promise.resolve(false)
@@ -154,6 +210,7 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
 
   startMeeting(meetingId: string, cloudAttempt: RelayCloudAttemptEpoch): Promise<boolean> {
     this.resetSessionRetries()
+    if (this.meetingId !== meetingId) this.meetingRunway = null
     this.meetingId = meetingId
     this.cloudAttempt = cloudAttempt
     this.mode = cloudAttempt.mode === 'simultaneous' ? 'simul' : cloudAttempt.mode
@@ -172,6 +229,7 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
       this.clientEpoch = null
       this.clientReady = false
       this.currentSessionId = null
+      this.hooks.onUiEvent({ type: 'runway_unavailable' })
       return api && sessionId
         ? api.end(sessionId).catch(() => undefined).then(() => false)
         : Promise.resolve(false)
@@ -221,7 +279,9 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
 
   async stopMeeting(): Promise<void> {
     this.resetSessionRetries()
-    await this.operation.catch(() => false)
+    this.api?.abortAll?.()
+    this.client?.stop()
+    await bounded(this.operation.catch(() => false), 8_000).catch(() => false)
     const client = this.client
     const api = this.api
     const sessionId = this.currentSessionId
@@ -229,9 +289,11 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
     this.clientEpoch = null
     this.clientReady = false
     this.currentSessionId = null
+    this.hooks.onUiEvent({ type: 'runway_unavailable' })
     client?.stop()
     if (api && sessionId) await api.end(sessionId).catch(() => undefined)
     this.meetingId = null
+    this.meetingRunway = null
     this.cloudAttempt = null
     this.queuedAudio.clear()
     this.queuedFlush.length = 0
@@ -240,10 +302,13 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
 
   dispose(): void {
     this.resetSessionRetries()
+    this.api?.abortAll?.()
     this.client?.stop()
     this.client = null
     this.currentSessionId = null
+    this.hooks.onUiEvent({ type: 'runway_unavailable' })
     this.meetingId = null
+    this.meetingRunway = null
     this.registrations.clear()
     this.activeByLane.clear()
     this.translationListeners.clear()
@@ -275,10 +340,11 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
       this.clientEpoch = null
       this.clientReady = false
       this.currentSessionId = null
+      this.hooks.onUiEvent({ type: 'runway_unavailable' })
       previousClient?.stop()
       if (previousId) await this.api.end(previousId).catch(() => undefined)
 
-      let session: RelaySessionReference
+      let session: RelayStartedSessionReference
       try {
         session = await this.api.start({
           meetingId,
@@ -298,7 +364,14 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
         await this.api.end(session.session_id).catch(() => undefined)
         return false
       }
+      if (this.meetingRunway && !sameRunway(this.meetingRunway, session.runway)) {
+        await this.api.end(session.session_id).catch(() => undefined)
+        this.degrade('protocol_error')
+        return false
+      }
+      this.meetingRunway ??= pinRunway(session.runway)
       this.currentSessionId = session.session_id
+      this.hooks.onUiEvent({ type: 'runway_snapshot', runway: this.meetingRunway })
       let client: RelayCoordinatorClient
       client = this.createClient({
         session,
@@ -323,7 +396,7 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
       this.clientEpoch = attempt.activeEpoch
       this.clientReady = false
       try {
-        await client.start()
+        await bounded(client.start(), 8_000)
         this.sessionRetryFailures = 0
         this.quotaRetryFailures = 0
         return true
@@ -394,12 +467,27 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
 
   private sendAudio(lane: RelayLane, pcm: Buffer, activeEpoch: number): void {
     if (this.client && this.state.available && this.clientEpoch === activeEpoch) this.client.sendAudio(lane, pcm)
-    else this.queuedAudio.push({ activeEpoch, lane, pcm })
+    else {
+      const admission = this.queuedAudio.push({ activeEpoch, lane, pcm })
+      if (!admission.accepted) {
+        this.queuedAudio.clear()
+        this.queuedFlush.length = 0
+        this.degrade('backpressure')
+      }
+    }
   }
 
   private flush(lane: RelayLane, activeEpoch: number): void {
     if (this.client && this.state.available && this.clientEpoch === activeEpoch) this.client.flush(lane)
-    else this.queuedFlush.push({ lane, activeEpoch })
+    else if (!this.queuedFlush.some((item) => item.lane === lane && item.activeEpoch === activeEpoch)) {
+      if (this.queuedFlush.length >= 32) {
+        this.queuedAudio.clear()
+        this.queuedFlush.length = 0
+        this.degrade('backpressure')
+      } else {
+        this.queuedFlush.push({ lane, activeEpoch })
+      }
+    }
   }
 
   private flushQueuedAudio(activeEpoch: number): void {

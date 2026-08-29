@@ -19,6 +19,7 @@ describe('S35-8 AiAudioRecorder: 逐次発話=1ファイル+audio.jsonl連携', 
     target = {
       audioDir: join(base, 'audio'),
       log,
+      consentEpoch: 1,
       // 会議相対ms(S35-3): テストでは壁時計-1000の注入クロック
       relMs: (wallMs: number) => wallMs - 1_000
     }
@@ -38,7 +39,7 @@ describe('S35-8 AiAudioRecorder: 逐次発話=1ファイル+audio.jsonl連携', 
     rec.pushStreamChunk(new ArrayBuffer(24_000)) // 0.5秒
     await rec.commitUtterance('me-u1')
 
-    const wav = readFileSync(join(base, 'audio', 'ai-me-u1.wav'))
+    const wav = readFileSync(join(base, 'audio', 'ai-consent01-me-u1.wav'))
     expect(wavDurationMs(wav)).toBe(1500)
     expect(parseWavPcm16(wav)?.sampleRate).toBe(24_000)
 
@@ -47,7 +48,7 @@ describe('S35-8 AiAudioRecorder: 逐次発話=1ファイル+audio.jsonl連携', 
     const chunks = foldAudioChunks(events)
     expect(chunks).toHaveLength(1)
     expect(chunks[0]).toMatchObject({
-      path: 'audio/ai-me-u1.wav',
+      path: 'audio/ai-consent01-me-u1.wav',
       channel: 'ai',
       sampleRate: 24_000,
       durationMs: 1500,
@@ -63,13 +64,13 @@ describe('S35-8 AiAudioRecorder: 逐次発話=1ファイル+audio.jsonl連携', 
     rec.pushTtsWav(wav)
     await rec.commitUtterance('me-u2')
 
-    const written = readFileSync(join(base, 'audio', 'ai-me-u2.wav'))
+    const written = readFileSync(join(base, 'audio', 'ai-consent01-me-u2.wav'))
     expect(written.equals(wav)).toBe(true)
 
     const { events } = await readAudioLog()
     const chunks = foldAudioChunks(events)
     expect(chunks[0]).toMatchObject({
-      path: 'audio/ai-me-u2.wav',
+      path: 'audio/ai-consent01-me-u2.wav',
       channel: 'ai',
       sampleRate: 22_050,
       durationMs: 1000,
@@ -105,17 +106,17 @@ describe('S35-8 AiAudioRecorder: 逐次発話=1ファイル+audio.jsonl連携', 
     rec.pushLiveChunk(new ArrayBuffer(24_000)) // 0.5秒
     await rec.closeLive()
 
-    const wav1 = readFileSync(join(base, 'audio', 'ai-live01.wav'))
+    const wav1 = readFileSync(join(base, 'audio', 'ai-consent01-live01.wav'))
     expect(wavDurationMs(wav1)).toBe(2000)
-    const wav2 = readFileSync(join(base, 'audio', 'ai-live02.wav'))
+    const wav2 = readFileSync(join(base, 'audio', 'ai-consent01-live02.wav'))
     expect(wavDurationMs(wav2)).toBe(500)
 
     const { events, dropped } = await readAudioLog()
     expect(dropped).toBe(0)
     const chunks = foldAudioChunks(events)
     expect(chunks.map((c) => [c.path, c.channel, c.durationMs, c.closed])).toEqual([
-      ['audio/ai-live01.wav', 'ai', 2000, true],
-      ['audio/ai-live02.wav', 'ai', 500, true]
+      ['audio/ai-consent01-live01.wav', 'ai', 2000, true],
+      ['audio/ai-consent01-live02.wav', 'ai', 500, true]
     ])
   })
 })

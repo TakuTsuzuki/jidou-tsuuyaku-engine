@@ -6,6 +6,7 @@ import {
 } from '../billing/reducer'
 import type { BillingEditionResult, BillingState, MoneySnapshot, PriceSnapshot } from '../billing/types'
 import type { EditionBillingGateway, EditionBillingSnapshot } from '../edition/types'
+import { COMMERCIAL_PRIMARY_PACK } from '@shared/commercialLaunchProfile'
 
 export interface CommercialBillingPort {
   loadSnapshot(): Promise<MoneySnapshot>
@@ -96,7 +97,10 @@ export function createCommercialEditionBillingGateway(
         legalDocuments: EditionBillingSnapshot['legalDocuments']
       }>(catalogResponse)
       if (!quota.ok || !catalog.ok || !Number.isSafeInteger(quota.value.balanceJpy) ||
-        !Number.isSafeInteger(catalog.value.product.amountJpy)) throw new Error('invalid_billing_snapshot')
+        catalog.value.product.amountJpy !== COMMERCIAL_PRIMARY_PACK.amountJpy ||
+        catalog.value.product.creditSen !== COMMERCIAL_PRIMARY_PACK.creditSen ||
+        catalog.value.product.creditExpiresInDays !== COMMERCIAL_PRIMARY_PACK.creditExpiresInDays ||
+        catalog.value.product.recurring !== false) throw new Error('invalid_billing_snapshot')
       catalogSnapshotId = catalog.value.catalogSnapshotId
       const warning = quota.value.warnLevel
       return {

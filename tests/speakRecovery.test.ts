@@ -11,7 +11,7 @@ vi.mock('../src/main/settings', () => import('./helpers/settingsMock'))
 vi.mock('../src/main/speak/voiceAgent', () => import('./helpers/voiceAgentMock'))
 
 import { audioStatus, interpreterOff, interpreterOn, resetAudioSetupMock } from './helpers/audioSetupMock'
-import { resetLlmMock } from './helpers/llmMock'
+import { getLlm, resetLlmMock } from './helpers/llmMock'
 import { resetRealtimeMock, sessions } from './helpers/realtimeMock'
 import { resetLocalWhisperMock, setSttStartError, sttSessions } from './helpers/localWhisperMock'
 import { resetTtsMock, synthesize } from './helpers/ttsMock'
@@ -134,9 +134,52 @@ describe('R10: ローカルSTTレーンの失敗経路', () => {
     // enterInterpreterRoute済みなので、失敗時も既定入力を仮想マイクから実マイクへ戻す
     expect(interpreterOff).toHaveBeenCalled()
   })
+
+  it('ルート切替後のLLM準備例外でも既定入力を復元し、次のPTTを妨げない', async () => {
+    getLlm.mockRejectedValueOnce(new Error('llm prepare failed'))
+    const { controller, onMessage } = makeSpeakController()
+
+    controller.onFnHold()
+
+    await vi.waitFor(() => expect(onMessage).toHaveBeenCalledWith(
+      expect.stringContaining('llm prepare failed')
+    ))
+    await vi.waitFor(() => expect(interpreterOff).toHaveBeenCalled())
+    expect(controller.phaseNow()).toBe('idle')
+  })
+
+  it('idle復帰時の既定入力復元失敗をユーザーへ通知する', async () => {
+    const { controller, onMessage } = makeSpeakController()
+    controller.onFnHold()
+    await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
+    interpreterOff.mockRejectedValue(new Error('restore failed'))
+
+    controller.cancel()
+
+    await vi.waitFor(() => expect(onMessage).toHaveBeenCalledWith(
+      expect.stringContaining('restore failed')
+    ))
+    expect(controller.phaseNow()).toBe('idle')
+  })
 })
 
 describe('Language V2: 端末のローカル翻訳可否は逐次通訳だけをguardする', () => {
+  it('開始準備がsettleしなくても15秒で可視失敗し、次のPTTを再試行できる', async () => {
+    vi.useFakeTimers()
+    const { controller, onMessage } = makeSpeakController()
+    const never = vi.fn(() => new Promise<boolean>(() => undefined))
+    controller.beforeConsecutiveStart = never
+
+    controller.onFnHold()
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(onMessage).toHaveBeenCalledWith(expect.stringContaining('タイムアウト'))
+
+    controller.beforeConsecutiveStart = vi.fn().mockResolvedValue(false)
+    controller.onFnHold()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(controller.beforeConsecutiveStart).toHaveBeenCalledOnce()
+  })
+
   it('未導入のペアでは録音を開始せず、rapid tapも単1回の実測に集約する', async () => {
     const { controller } = makeSpeakController()
     let resolveReadiness!: (available: boolean) => void

@@ -416,7 +416,8 @@ W1〜W4は実装完了。**詳細設計は [archive/DESIGN-AUDIO-ENGINE-V4.md](a
 運用ルール:
 
 1. **同梱するpkgは `vendor/drivers/NinjaMic.pkg` のみ**(自動セットアップ導線= `audioSetup.ts`
-   の `DRIVER_PKG`)。GPLドライバのpkgはリポジトリにも配布物にも置かない
+   の `DRIVER_PKG`)。NinjaMicのbundle/package IDは`com.takutsuzuki.ninjamic`に固定し、
+   旧IDはcleanup aliasに限定する。GPLドライバのpkgはリポジトリにも配布物にも置かない
 2. BlackHole 等のGPLドライバを主経路へ戻す変更・pkg を同梱する変更は、本節の再決定
    (ライセンス再評価)を伴わない限り禁止
 3. NinjaMic の外部仕様変更は `../drivers/docs/` の仕様書・検証手順の更新を伴うこと

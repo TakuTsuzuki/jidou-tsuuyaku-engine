@@ -8,7 +8,11 @@
 import CoreAudio
 import Foundation
 
-let AGG_UID = "jp.epistra.jido-tsuyaku.multi-output"
+// Cleanup aliases only. This helper no longer creates aggregate devices.
+let LEGACY_AGG_UIDS = [
+    "com.takutsuzuki.jido-tsuyaku.multi-output",
+    "jp.epistra.jido-tsuyaku.multi-output",
+]
 
 func propAddr(_ selector: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> AudioObjectPropertyAddress {
     AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
@@ -117,12 +121,18 @@ case "running":
     }
 
 case "destroy-aggregate":
-    if let existing = deviceByUID(AGG_UID) {
-        let status = AudioHardwareDestroyAggregateDevice(existing)
-        emit(["ok": status == noErr, "destroyed": status == noErr])
-    } else {
-        emit(["ok": true, "destroyed": false])
+    var destroyed = false
+    for uid in LEGACY_AGG_UIDS {
+        if let existing = deviceByUID(uid) {
+            let status = AudioHardwareDestroyAggregateDevice(existing)
+            if status != noErr {
+                emit(["ok": false, "error": "OSStatus \(status)", "uid": uid])
+                exit(1)
+            }
+            destroyed = true
+        }
     }
+    emit(["ok": true, "destroyed": destroyed])
 
 case "set-default-output", "set-default-input":
     guard args.count > 2, let dev = deviceByUID(args[2]) else {

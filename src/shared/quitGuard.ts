@@ -1,7 +1,7 @@
 /**
  * S30-11: 終了時の片付けに期限を切り、**必ず一度だけ終了する**ための純ロジック。
  *
- * 実地事故(2026-08-11): `will-quit` で `preventDefault()` したあとの非同期連鎖
+ * 実地事故(2026-08-11): quit eventで `preventDefault()` したあとの非同期連鎖
  * (議事録保存 → 既定入力の復元)が1つでも固まると `app.exit(0)` に到達せず、
  * **窓を閉じてもプロセスとヘルパーが残るゾンビ状態**になった(AP-09)。
  *
@@ -35,8 +35,9 @@ export function guardedQuit(deps: QuitGuardDeps): void {
     deps.onTimeout?.()
     exitOnce()
   }, deps.timeoutMs)
-  // Node側のタイマーで終了を引き延ばさない
-  ;(timer as unknown as { unref?: () => void }).unref?.()
+  // before-quit is prevented until cleanup or this deadline wins. This timer must
+  // stay referenced: unref() can leave Electron alive with no referenced Node
+  // handle, so the deadline callback never gets a chance to authorize exit.
 
   void Promise.resolve()
     .then(() => deps.cleanup())

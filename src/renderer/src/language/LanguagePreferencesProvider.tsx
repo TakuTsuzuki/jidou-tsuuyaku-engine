@@ -29,6 +29,14 @@ interface LanguagePreferencesContextValue {
 
 const LanguagePreferencesContext = createContext<LanguagePreferencesContextValue | null>(null)
 
+/** Main owns the revision. Late initial reads and command replies must never roll the UI back. */
+export function acceptMonotonicLanguageSnapshot(
+  current: LanguagePreferencesSnapshot,
+  candidate: LanguagePreferencesSnapshot
+): LanguagePreferencesSnapshot {
+  return candidate.preferences.revision < current.preferences.revision ? current : candidate
+}
+
 export function useLanguagePreferences(): LanguagePreferencesContextValue {
   const value = useContext(LanguagePreferencesContext)
   if (!value) throw new Error('LanguagePreferencesProvider is missing')
@@ -45,15 +53,19 @@ export function LanguagePreferencesProvider({
   useEffect(() => {
     let alive = true
     const off = window.cockpit?.on(IPC.M2R.LANGUAGE_PREFERENCES_SNAPSHOT, (next) => {
-      if (alive) setSnapshot(next as LanguagePreferencesSnapshot)
+      if (alive) setSnapshot((current) =>
+        acceptMonotonicLanguageSnapshot(current, next as LanguagePreferencesSnapshot)
+      )
     })
     void window.cockpit?.languagePreferencesSnapshot().then((result) => {
       if (!alive) return
       if (result.ok) {
-        setSnapshot(result.snapshot)
+        setSnapshot((current) => acceptMonotonicLanguageSnapshot(current, result.snapshot))
         return
       }
-      setSnapshot((current) => ({ ...current, hydration: 'read_error', pending: false }))
+      setSnapshot((current) => current.hydration === 'ready'
+        ? current
+        : { ...current, hydration: 'read_error', pending: false })
     })
     return () => {
       alive = false
@@ -66,7 +78,9 @@ export function LanguagePreferencesProvider({
     command: async (command) => {
       const result = await window.cockpit?.languagePreferencesCommand(command)
       if (!result) return { ok: false, reason: 'deadline_exceeded', snapshot }
-      if (result.snapshot) setSnapshot(result.snapshot)
+      if (result.snapshot) setSnapshot((current) =>
+        acceptMonotonicLanguageSnapshot(current, result.snapshot!)
+      )
       return result
     }
   }), [snapshot])

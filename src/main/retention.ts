@@ -70,7 +70,7 @@ export function setAudioProtected(sessionDir: string, on: boolean): void {
 export async function purgeMeetingAudio(
   sessionDir: string,
   remove: (path: string) => Promise<void>
-): Promise<void> {
+): Promise<{ purgedPaths: string[]; failedPaths: string[]; remainingPaths: string[] }> {
   const audioLogPath = join(sessionDir, 'audio.jsonl')
   let events: ReturnType<typeof parseAudioEventLines>['events'] = []
   try {
@@ -84,24 +84,31 @@ export async function purgeMeetingAudio(
   // 実体の削除はイベント記録に無い孤児WAVも含めて全て(残すと表示上「削除済み」なのに容量が残る)
   const audioDir = join(sessionDir, 'audio')
   const wavs = existsSync(audioDir) ? readdirSync(audioDir).filter((f) => f.endsWith('.wav')) : []
-  if (toPurge.length === 0 && wavs.length === 0) return
+  if (toPurge.length === 0 && wavs.length === 0) return { purgedPaths: [], failedPaths: [], remainingPaths: [] }
+  const failedPaths: string[] = []
   for (const f of wavs) {
+    const relativePath = `audio/${f}`
     try {
       await remove(join(audioDir, f))
     } catch {
-      // 個別の削除失敗は続行(次回のpurgeで再試行される)
+      failedPaths.push(relativePath)
     }
   }
 
-  if (toPurge.length === 0) return
+  const remainingPaths = existsSync(audioDir)
+    ? readdirSync(audioDir).filter((f) => f.endsWith('.wav')).map((f) => `audio/${f}`).sort()
+    : []
+  if (toPurge.length === 0) return { purgedPaths: [], failedPaths: failedPaths.sort(), remainingPaths }
+  const purged = toPurge.filter((chunk) => !remainingPaths.includes(chunk.path))
   let nextSeq = events.reduce((max, e) => Math.max(max, e.seq), 0)
   const at = events.reduce((max, e) => Math.max(max, e.at), 0)
-  const lines = toPurge
+  const lines = purged
     .map((c) =>
       encodeEventLine({ v: MEETING_LOG_VERSION, seq: ++nextSeq, at, kind: 'purged', path: c.path })
     )
     .join('')
   appendFileSync(audioLogPath, lines, 'utf8')
+  return { purgedPaths: purged.map((chunk) => chunk.path), failedPaths: failedPaths.sort(), remainingPaths }
 }
 
 /** sessionsDir配下の会議ごとの音声使用量(自動削除の選定材料+一覧のサイズ表示) */

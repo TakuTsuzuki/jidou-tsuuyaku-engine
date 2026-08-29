@@ -8,7 +8,8 @@ import type {
   ConsentDocument,
   MoneySnapshot,
   PriceSnapshot,
-  PurchaseActionPresentation
+  PurchaseActionPresentation,
+  CommercialRunwaySnapshot
 } from './types'
 import {
   PERSONAL_REFERENCE_NOTICE,
@@ -23,6 +24,7 @@ export interface AccountBillingSurfaceProps {
   locale: string
   timeZone?: string
   currentLaneLabel: string
+  runway: CommercialRunwaySnapshot | null
   onPurchaseAction(): BillingEditionResult | Promise<BillingEditionResult>
   onEditionResult?(result: BillingEditionResult): void
   onReopenCheckout(): BillingEditionResult | Promise<BillingEditionResult>
@@ -130,6 +132,7 @@ export function AccountBillingSurface({
   locale,
   timeZone,
   currentLaneLabel,
+  runway,
   onPurchaseAction,
   onEditionResult,
   onReopenCheckout,
@@ -278,16 +281,25 @@ export function AccountBillingSurface({
           <li>逐次通訳 {modeEstimate(modeRows.consecutive)}</li>
           <li>同時通訳 {modeEstimate(modeRows.simul)}</li>
         </ul>}
+        {runway ? <p data-runway-reservation="confirmed">
+          予約枠: 入力{runway.inputWindowSeconds}秒 / {runway.refillIntervalSeconds}秒ごとに補充 / 応答枠{runway.responseHolds}件
+          （料金表 {runway.rateCardVersion}）
+        </p> : <p data-runway-reservation="unavailable">現在の会議の予約枠は未確認です。</p>}
       </section>
 
       <section data-billing-section="price" data-billing-truthful="edition">
         <h3 aria-level={3}>料金と購入</h3>
+        {price?.kind === 'commercial_pack' && <>
+          <p>招待制の有料クローズドβ / 日本国内の個人向け / 日本円 / 1回前払い / 定期購入・自動チャージなし</p>
+          <p>無料体験やプロモーションではなく、招待された利用者本人が¥1,000のクレジットを購入する経路です。</p>
+        </>}
         {purchaseAction?.kind === 'personal_billing_explanation' && <p>{PERSONAL_REFERENCE_NOTICE}</p>}
         {price && <>
           <p aria-label={`価格 ${amount!.accessible}`}>{amount!.visual}（{price.taxTreatment === 'tax_included' ? '税込' : price.taxTreatment === 'tax_exempt' ? '非課税' : '税別'}）</p>
           <p aria-label={`クレジット ${credit!.accessible}`}>{credit!.visual}分のクレジット / チャージ日から180日で失効 / 1回購入・自動更新なし</p>
           {estimateComputedAt && <p>見積計算: <time dateTime={price.estimateComputedAt} aria-label={estimateComputedAt.detailed}>{estimateComputedAt.visual}</time></p>}
           <p>現在の時価での推定時間であり、保証時間ではありません。</p>
+          <p>クレジット失効の14日前と3日前に、アプリ起動時のアプリ内表示とmacOS通知を最善努力で行います。通知の到達は保証されません。</p>
           <p>Commercial版はStripeの外部ブラウザで決済します。画面共有中は共有範囲をご確認ください。</p>
         </>}
         <p>購入画面を開いても会議、文字起こしと議事録、利用可能なローカル処理はこのまま続きます。</p>
@@ -339,6 +351,8 @@ export function AccountBillingSurface({
       <section data-billing-section="support">
         <h3 aria-level={3}>サポート</h3>
         <p>反映が続けて確認できない場合は、重複購入を避けてから再確認してください。</p>
+        <p>アカウント設定のサポート欄から24時間bot受付・チケット作成・状態確認を利用できます。有人対応は日本の平日10:00–18:00、重大事象の初動目標は24時間以内です。</p>
+        <p>botは返金、クレジット、アカウントの変更を行いません。</p>
         <button type="button" onClick={onRecheck}>もう一度確認</button>
       </section>
     </aside>

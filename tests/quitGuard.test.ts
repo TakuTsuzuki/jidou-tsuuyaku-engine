@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { guardedQuit } from '@shared/quitGuard'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 /**
  * S30-11(AP-09): 終了時の片付けに期限を切り、必ず一度だけ終了する。
@@ -67,5 +69,27 @@ describe('S30-11 終了処理の期限とexitの一意性', () => {
       timeoutMs: 8_000
     })
     await vi.waitFor(() => expect(exit).toHaveBeenCalledOnce())
+  })
+
+  it('production before-quitはwindow close前にcleanupし、authorized app.exitをpreventしない', () => {
+    const source = readFileSync(resolve(import.meta.dirname, '../src/main/index.ts'), 'utf8')
+    const handler = source.slice(source.indexOf("app.on('before-quit'"))
+    expect(handler.indexOf('if (quitExitAuthorized) return')).toBeLessThan(handler.indexOf('e.preventDefault()'))
+    expect(handler.indexOf('if (quitCleanupStarted) return')).toBeLessThan(handler.indexOf('guardedQuit({'))
+    expect(handler.indexOf('guardedQuit({')).toBeLessThan(handler.indexOf('globalShortcut.unregisterAll()'))
+    expect(handler).toContain(`exit: () => {
+      quitExitAuthorized = true
+      // At this point cleanup has completed or the 8s deadline has fired.
+      // Electron's app.exit()/process.exit()/SIGTERM can synchronously wait on
+      // an attached inspector or native teardown hook (actual packaged
+      // reproduction). Cleanup is already complete (or the 8s deadline won),
+      // so use Node's pinned direct-exit binding; keep SIGKILL only as the
+      // mechanically unreachable fallback if that pinned binding disappears.
+      const directExit = (process as NodeJS.Process & { reallyExit?: (code: number) => never }).reallyExit
+      if (directExit) directExit.call(process, 0)
+      process.kill(process.pid, 'SIGKILL')
+    }`)
+    const guardSource = readFileSync(resolve(import.meta.dirname, '../src/shared/quitGuard.ts'), 'utf8')
+    expect(guardSource).not.toContain('.unref?.()')
   })
 })

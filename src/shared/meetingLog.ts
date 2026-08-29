@@ -9,7 +9,7 @@
  * 続行(電源断で末尾行が書きかけになるのは正常系)。書き手の義務(S35-2): seqは
  * 会議内で明示的に単調増加(行順に頼らない。truncate後の追記事故を検知するため)。
  */
-import type { TranscriptSegment } from './types'
+import type { MeetingFinalizationOutcome, TranscriptSegment } from './types'
 import type { EpochPair } from './languageProfile'
 
 export const MEETING_LOG_VERSION = 1
@@ -208,6 +208,8 @@ export interface MeetingHealth {
   seqRegression: boolean
   /** meeting.jsonが無い/壊れている(segments.jsonlから復元して閲覧継続=フォールバック) */
   metaBroken: boolean
+  /** Missing only for legacy/crash-truncated meetings. */
+  finalization: MeetingFinalizationOutcome | null
 }
 
 /** meeting.jsonの寛容な解釈。形式不明はnull(呼び出し側がフォールバックする) */
@@ -258,6 +260,8 @@ export function foldMeetingSession(
   const parsed = parseEventLines(segmentsText)
   const folded = foldSegments(parsed.events)
   const meetingMeta = parseMeetingMeta(meetingJsonText)
+  const rawFinalization = folded.meta.meetingFinalization
+  const finalization = parseMeetingFinalization(rawFinalization)
   return {
     segments: folded.segments,
     meta: folded.meta,
@@ -265,9 +269,35 @@ export function foldMeetingSession(
     health: {
       dropped: parsed.dropped,
       seqRegression: parsed.seqRegression,
-      metaBroken: meetingMeta === null
+      metaBroken: meetingMeta === null,
+      finalization
     }
   }
+}
+
+function parseMeetingFinalization(value: unknown): MeetingFinalizationOutcome | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const record = value as Record<string, unknown>
+  if (record.kind === 'complete' && Array.isArray(record.issues) && record.issues.length === 0) {
+    return { kind: 'complete', issues: [] }
+  }
+  if ((record.kind !== 'incomplete' && record.kind !== 'failed') || !Array.isArray(record.issues)) return null
+  const issues = record.issues.flatMap((candidate) => {
+    if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return []
+    const issue = candidate as Record<string, unknown>
+    const stages = new Set([
+      'remote-flush', 'my-flush', 'remote-close', 'my-close', 'translation',
+      'abort', 'quiesce', 'drain', 'recording', 'artifact', 'release'
+    ])
+    if (!stages.has(String(issue.stage)) || (issue.kind !== 'timeout' && issue.kind !== 'error') || typeof issue.reason !== 'string') return []
+    return [{
+      stage: issue.stage as import('./types').MeetingFinalizationIssue['stage'],
+      kind: issue.kind as import('./types').MeetingFinalizationIssue['kind'],
+      reason: issue.reason
+    }]
+  })
+  if (issues.length !== record.issues.length || issues.length === 0) return null
+  return { kind: record.kind, issues }
 }
 
 export function foldSegments(events: SegmentEvent[]): FoldedMeeting {

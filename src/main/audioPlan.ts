@@ -8,7 +8,10 @@ import { isPhysicalCaptureDevice } from '@shared/micResolve'
 import { config } from './config'
 
 /** 旧方式(複数出力装置)のUID。起動時の掃除にのみ使う */
-export const AGG_UID = 'jp.epistra.jido-tsuyaku.multi-output'
+export const LEGACY_AGG_UIDS = [
+  'com.takutsuzuki.jido-tsuyaku.multi-output',
+  'jp.epistra.jido-tsuyaku.multi-output'
+] as const
 
 export interface AudioDeviceInfo {
   uid: string

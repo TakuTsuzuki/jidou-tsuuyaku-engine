@@ -56,7 +56,10 @@ export function applyTranslationUpdate(
       translationStates: {
         ...segment.translationStates,
         [update.lang]: update.state ?? (update.done ? 'done' : 'running')
-      }
+      },
+      translationOutcomes: update.outcome
+        ? { ...segment.translationOutcomes, [update.lang]: update.outcome }
+        : segment.translationOutcomes
     }
   })
 }

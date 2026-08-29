@@ -39,6 +39,8 @@ export const IPC = {
     HISTORY_RENAME: 'history:rename',
     /** S26-6: ネイティブコンテキストメニュー表示。payload: 対象、戻り: HistoryMenuResult */
     HISTORY_CONTEXT_MENU: 'history:context-menu',
+    /** Q16: stamp-only typed batch; paths are resolved in main from current history. */
+    HISTORY_BATCH: 'history:batch',
     /** S26-7: ヘッダー「…」オーバーフローメニュー。payload: 現在状態、戻り: HeaderMenuResult */
     HEADER_MENU: 'header:menu',
     /** S26-8⑧: ペインのコンテキストメニュー(3層フォールバック)。戻り: PaneMenuResult */
@@ -87,6 +89,12 @@ export const IPC = {
     COMMERCIAL_CATALOG_GET: 'commercial:catalog:get',
     COMMERCIAL_CONSENTS_GET: 'commercial:consents:get',
     COMMERCIAL_CONSENTS_ACCEPT: 'commercial:consents:accept',
+    COMMERCIAL_ADMISSION_REDEEM: 'commercial:admission:redeem',
+    COMMERCIAL_SUPPORT_CREATE: 'commercial:support:create',
+    COMMERCIAL_SUPPORT_STATUS: 'commercial:support:status',
+    COMMERCIAL_ACCOUNT_EXPORT: 'commercial:account:export',
+    COMMERCIAL_ACCOUNT_DELETE: 'commercial:account:delete',
+    COMMERCIAL_ACCOUNT_DELETE_CANCEL: 'commercial:account:delete-cancel',
     /** S38-4/T103: opaque purchase projection; URL/key/token stay in main. */
     COMMERCIAL_BILLING_CATALOG: 'commercial:billing:catalog',
     COMMERCIAL_BILLING_CONFIRM: 'commercial:billing:confirm',

@@ -105,6 +105,56 @@ describe('Language Settings V2 Phase 5 UI', () => {
     await screen.findByText('ready:ja')
   })
 
+  it('keeps a newer pushed revision when the initial snapshot resolves late', async () => {
+    let resolveSnapshot!: (value: { ok: true; snapshot: LanguagePreferencesSnapshot }) => void
+    let listener: ((value: unknown) => void) | null = null
+    Object.defineProperty(window, 'cockpit', {
+      configurable: true,
+      value: {
+        languagePreferencesSnapshot: vi.fn(() => new Promise((resolve) => { resolveSnapshot = resolve })),
+        languagePreferencesCommand: vi.fn(),
+        on: vi.fn((_channel: string, callback: (value: unknown) => void) => {
+          listener = callback
+          return () => { listener = null }
+        })
+      }
+    })
+    render(<LanguagePreferencesProvider><Consumer /></LanguagePreferencesProvider>)
+    listener?.(snapshot({
+      preferences: { ...snapshot().preferences, revision: 5, selfLanguage: 'ko' }
+    }))
+    expect(await screen.findByText('ready:ko')).toBeTruthy()
+    resolveSnapshot({ ok: true, snapshot: snapshot() })
+    await Promise.resolve()
+    expect(screen.getByText('ready:ko')).toBeTruthy()
+  })
+
+  it('ignores a late command reply older than the latest main push', async () => {
+    let resolveCommand!: (value: LanguagePreferencesCommandResult) => void
+    const cockpit = installCockpit(snapshot(), vi.fn(() =>
+      new Promise<LanguagePreferencesCommandResult>((resolve) => { resolveCommand = resolve })
+    ))
+    function CommandConsumer(): React.JSX.Element {
+      const language = useLanguagePreferences()
+      return <><Consumer /><button onClick={() => void language.command({
+        kind: 'set_pair', selfLanguage: 'ja', otherLanguage: 'ko', expectedRevision: 4
+      })}>change</button></>
+    }
+    const user = userEvent.setup()
+    render(<LanguagePreferencesProvider><CommandConsumer /></LanguagePreferencesProvider>)
+    await screen.findByText('ready:ja')
+    await user.click(screen.getByRole('button', { name: 'change' }))
+    cockpit.push(snapshot({
+      preferences: { ...snapshot().preferences, revision: 6, selfLanguage: 'zh-Hans' }
+    }))
+    expect(await screen.findByText('ready:zh-Hans')).toBeTruthy()
+    resolveCommand({ ok: true, snapshot: snapshot({
+      preferences: { ...snapshot().preferences, revision: 5, selfLanguage: 'ko' }
+    }) })
+    await Promise.resolve()
+    expect(screen.getByText('ready:zh-Hans')).toBeTruthy()
+  })
+
   it('renders Header in fixed other→self order without wizard/search/mode UI', async () => {
     installCockpit(snapshot())
     render(<LanguagePreferencesProvider><HeaderLanguageControls /></LanguagePreferencesProvider>)

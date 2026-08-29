@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
+  OpenAiRealtimeSttSession,
   OpenAiSttEventMapper,
   buildAudioAppend,
   buildTranscriptionSessionUpdate,
@@ -68,6 +69,12 @@ describe('S32-1 buildTranscriptionSessionUpdate(CORE-4: languageは必ずこの�
 })
 
 describe('S32-1 parseOpenAiSttEvent(未知タイプ・壊れたJSONでセッションを止めない)', () => {
+  it('commit acknowledgementをterminal drainのcorrelation eventとして読む', () => {
+    expect(parseOpenAiSttEvent(JSON.stringify({
+      type: 'input_audio_buffer.committed',
+      item_id: 'item-terminal'
+    }))).toEqual({ kind: 'committed', itemId: 'item-terminal' })
+  })
   it('deltaイベント', () => {
     const ev = parseOpenAiSttEvent(
       JSON.stringify({
@@ -149,6 +156,57 @@ describe('S32-1 parseOpenAiSttEvent(未知タイプ・壊れたJSONでセッシ�
     )
     expect(parseOpenAiSttEvent(JSON.stringify({ type: 'session.updated' }))).toBeNull()
     expect(parseOpenAiSttEvent('{broken json')).toBeNull()
+  })
+})
+
+describe('P20: OpenAI WS flush terminal barrier', () => {
+  it('commit ackだけでは解決せず、同じitemのcompletedをconsumerへ渡した後に解決する', async () => {
+    const handlers = new Map<string, Array<(...args: unknown[]) => void>>()
+    const sent: string[] = []
+    const ws = {
+      readyState: 1,
+      on: (name: string, handler: (...args: unknown[]) => void) => {
+        handlers.set(name, [...(handlers.get(name) ?? []), handler])
+      },
+      send: (message: string) => sent.push(message),
+      close: vi.fn()
+    }
+    const emit = (name: string, ...args: unknown[]) => {
+      for (const handler of handlers.get(name) ?? []) handler(...args)
+    }
+    const events: string[] = []
+    const session = new OpenAiRealtimeSttSession(
+      ws as never,
+      {
+        language: 'ja', sampleRate: 16_000,
+        onEvent: (event) => events.push(event.text),
+        onError: vi.fn()
+      },
+      { type: 'session.update' },
+      vi.fn(),
+      vi.fn(),
+      1_000
+    )
+    emit('open')
+    session.sendAudio(Buffer.alloc(1_600))
+    let resolved = false
+    const flushPromise = session.flush().then(() => { resolved = true })
+    expect(JSON.parse(sent.at(-1)!)).toEqual({ type: 'input_audio_buffer.commit' })
+
+    emit('message', JSON.stringify({ type: 'input_audio_buffer.committed', item_id: 'terminal-1' }))
+    await Promise.resolve()
+    expect(resolved).toBe(false)
+
+    emit('message', JSON.stringify({
+      type: 'conversation.item.input_audio_transcription.completed',
+      item_id: 'terminal-1',
+      transcript: '最後の発話'
+    }))
+    await flushPromise
+    expect(events).toEqual(['最後の発話'])
+    expect(resolved).toBe(true)
+    await session.close()
+    expect(ws.close).toHaveBeenCalledOnce()
   })
 })
 

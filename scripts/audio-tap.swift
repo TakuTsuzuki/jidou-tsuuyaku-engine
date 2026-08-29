@@ -185,7 +185,7 @@ private final class PCMConverter {
 
 @available(macOS 14.2, *)
 private final class TapRunner {
-    private let audioQueue = DispatchQueue(label: "jp.epistra.audio-tap.capture", qos: .userInteractive)
+    private let audioQueue = DispatchQueue(label: "com.takutsuzuki.audio-tap.capture", qos: .userInteractive)
     private var tapID = AudioObjectID(kAudioObjectUnknown)
     private var aggregateDeviceID = AudioDeviceID(kAudioObjectUnknown)
     private var ioProcID: AudioDeviceIOProcID?
@@ -224,7 +224,7 @@ private final class TapRunner {
         do {
             let format = try tapFormat(tapID)
             let outputUID = try defaultOutputDeviceUID()
-            let aggregateUID = "jp.epistra.jido-tsuyaku.system-tap.\(UUID().uuidString)"
+            let aggregateUID = "com.takutsuzuki.jido-tsuyaku.system-tap.\(UUID().uuidString)"
             let aggregateDescription: [String: Any] = [
                 kAudioAggregateDeviceNameKey: "自動通訳くん System Tap",
                 kAudioAggregateDeviceUIDKey: aggregateUID,

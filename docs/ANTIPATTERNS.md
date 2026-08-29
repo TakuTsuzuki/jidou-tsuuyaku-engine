@@ -49,6 +49,11 @@
 | 追加言語で自分chだけ全滅 / 全角！？で訳が遅延 / 2言語目の速報訳が出ない | [AP-37](#ap-37) |
 | relay構成なのにOpenAI直叩きが復活 / 誤レート音声で幻覚訳 / AI音声が別デバイスへ | [AP-38](#ap-38) |
 | (症状なし)状態のコピー・一覧の複製・境界の新経路を足すとき | [AP-36](#ap-36)〜[AP-38](#ap-38) **先に読む** |
+| 録音をOFF→ONすると前半のWAVが消える | [AP-40](#ap-40) |
+| 停止は成功表示だが語尾の文字起こし/翻訳が欠ける | [AP-41](#ap-41) |
+| 履歴をA→B→Aと移動したら最後のAが効かない | [AP-42](#ap-42) |
+| renderer内の別frame/navigationから課金・account IPCを呼べる | [AP-45](#ap-45) |
+| liveが通知なしで無音化 / helperは生存したまま出力停止 / Whisperが永久待ち | [AP-46](#ap-46) |
 
 ---
 
@@ -1324,6 +1329,123 @@ main状態へ通し、表示と保存で別の要約規則を作らない。
 
 **関連**: S49 / S36-1 / [CORE-0](PRINCIPLES.md#core-0) / [CORE-0b](PRINCIPLES.md#core-0b) /
 [CORE-6](PRINCIPLES.md#core-6)
+
+---
+
+## AP-40
+
+### 同一会議の録音OFF→ONで旧WAVをtruncateする
+
+**症状**: 録音をオフにして再びオンにすると、先の録音区間が消える。
+
+**根因**: recorder instance内part番号だけを使い、再生成後も`remote.wav`/`mic.wav`を`w`で開いた。
+
+**対処**: meeting所有の単調consent epochを採番し、remote/mic/aiの全録音名をepochで分離した(S35-8b/S47-2)。
+
+**同性質の箇所**: writer instanceの再生成をまたいで同じbasenameを使うログ・artifact。
+
+**前提**: 録音は会議中に複数回トグルできる。
+
+---
+
+## AP-41
+
+### terminal timeout/errorをmeeting completeと誤報する
+
+**症状**: 停止/ログアウトは成功するが、最後のSTT finalまたは翻訳が欠ける。
+
+**根因**: timeout/errorをmetaへ書くだけで`stop()`が通常statusを返し、上位finalizerも常にcompleteを返した。
+
+**対処**: `MeetingFinalizationOutcome`を1型正本にし、stop/logout/renderer/history/minutesへactual resultを伝播する(S47-4)。
+
+**同性質の箇所**: bounded timeoutをlogだけに残してAPIはsuccessを返すfinalizer全般。
+
+**前提**: 保存済みartifactは利用可能なので、timeoutは全破棄ではなくtyped incompleteとする。
+
+---
+
+## AP-42
+
+### command内容hashをoperation identityにする
+
+**症状**: 会議をフォルダA→B→Aと移動したとき、最後のAが過去のsuccessとして実行されない。
+
+**根因**: stamps+actionのSHA-256で「新intent」と「同intentの再試行」を区別できなかった。
+
+**対処**: user actionごとにUUIDを発行し、main journalはIDだけをretry identityとした(S26-6b)。
+
+**同性質の箇所**: refund/purchase/move/deleteなど、同じpayloadの新intentを許すcommand全般。
+
+**前提**: 再試行は同ID、ユーザーの新操作は新IDを持つ。
+
+---
+
+## AP-43
+
+### 壊れたmoney responseを残高0・価格0に丸める
+
+**症状**: server応答のfieldが欠落・小数・範囲外でもUIが0円と表示し、購入可能に見える。
+
+**根因**: default値でmoney DTOをdecodeし、server正本のinteger sen/JPY不変条件をclient境界で再検査しなかった。
+
+**対処**: money fieldをnonnegative safe integerに閉じ、1 fieldでも違反すればresponse全体をfail-closedにした(S38-7)。
+
+**同性質の箇所**: quota、catalog、purchase status、refund、balance表示の全money consumer。
+
+**前提**: moneyの単位と丸めはserver正本であり、clientは推定補正しない。
+
+---
+
+## AP-44
+
+### logoutの排水中に新規HTTP/browser effectを入れる
+
+**症状**: ログアウトと同時に購入・PKCE・refreshが始まり、tombstone後にtokenやcheckoutが復活する。
+
+**根因**: tombstone書き込みをbarrierとし、排水の先頭でadmissionをsealしていなかった。
+
+**対処**: auth/purchaseの共通sealをlogoutの第1手にし、in-flight Abort→watch/relay drain→tombstoneの順を固定した(S38-5)。
+
+**同性質の箇所**: account delete、app quit、session replacement、provider stop。
+
+**前提**: logout後の再開は新しい明示login lifecycleだけが許可する。
+
+---
+
+## AP-45
+
+### IPC名とpayloadだけを検証し、呼び出しframeを信用する
+
+**症状**: renderer内の別frameや予期しないnavigation先から、課金・account削除・外部browserの高権限IPCへ到達できる。
+
+**根因**: preloadのchannel allowlistをauthorizationとみなし、mainが`senderFrame`・WebContents・exact URLを照合していなかった。
+
+**対処**: 全`ipcMain.handle`を単一のtrust guardに通し、authorized main frame以外はhandler effect前にreject。BrowserWindowのsandbox/CSP/navigation default denyとpayload decoderも同じ境界で固定した(S37-5)。
+
+**同性質の箇所**: 課金、account lifecycle、ファイル、音声デバイス、shellを操作する全renderer→main IPC。
+
+**前提**: rendererは表示層であり、preload APIへ到達できること自体は権限付与を意味しない。
+
+---
+
+## AP-46
+
+### processの`error`/`exit`だけを生存判定にし、通信の静かな死を生存と誤認する
+
+**症状**: 同時通訳が突然無音になっても表示も復帰もない。逐次は1発言が消え、
+WhisperはHTTP応答待ちのまま止まる。再生拒否中でもカウンタだけ進み、自己監視は健全と誤認する。
+
+**根因**: WebSocketの`error`だけ、子プロセスの`exit`だけ、HTTPのrejectだけをterminalとし、
+clean close・無出力hang・無限応答待ち・admission前計数を同じfailure classとして扱っていなかった。
+
+**対処**: S50で、所有者が意図したcloseと予期しないcloseを分離する。WS/child/HTTP/再生queueの
+それぞれに有界terminalを置き、生存カウンタはeffectがadmitされた後にだけ進める。
+開始トランザクションは切替後の準備例外も含め、失敗時は復元と可視化まで行う。
+
+**同性質の箇所**: stream、watch、IPC、worker、native helperを追加するときは、明示終了・予期外終了・
+ハング・部分admissionを別の負例で固定する。
+
+**関連**: S50 / R10 / [CORE-0](PRINCIPLES.md#core-0) / [CORE-3](PRINCIPLES.md#core-3)
 
 ---
 

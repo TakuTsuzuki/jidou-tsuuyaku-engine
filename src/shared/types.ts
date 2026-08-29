@@ -1,5 +1,6 @@
 import { DEFAULT_UI_LAYOUT, type UiLayout } from './cockpitLayout'
 import type { MinutesDetail } from './minutesDetail'
+import type { SpeechTerminalOutcome } from './speechOutcome'
 
 /** Core 12 wire language codes. Product IDs zh-Hans/pt-BR are mapped at the boundary. */
 export type Lang = 'en' | 'ja' | 'zh' | 'ko' | 'es' | 'fr' | 'de' | 'pt' | 'hi' | 'id' | 'vi' | 'ar'
@@ -49,12 +50,46 @@ export interface TranscriptSegment {
   translations?: Partial<Record<Lang, string>>
   /** 翻訳表示は実在するジョブ状態だけから導く。未指定=要求されていない。 */
   translationStates?: Partial<Record<Lang, TranslationState>>
+  translationOutcomes?: Partial<Record<Lang, TranslationTerminalOutcome>>
+  /** Exact terminal effect fact; absence means the segment is not a Speak delivery. */
+  speechOutcome?: SpeechTerminalOutcome
   isFinal: boolean
   startMs: number
   endMs?: number
 }
 
 export type TranslationState = 'queued' | 'running' | 'done' | 'failed'
+export type TranslationTerminalOutcome =
+  | { kind: 'translated'; provider: string; textBytes: number }
+  | { kind: 'failed'; retryable: boolean; reason: 'dependency-unavailable' | 'rate-limited' | 'unauthorized' | 'invalid-output' | 'adapter-failed' }
+
+/**
+ * P20: one canonical terminal result for a meeting.  A bounded timeout is
+ * incomplete (the preserved artifacts are still usable); an explicit
+ * dependency error is failed.  Both are distinct from complete in every
+ * consumer, including stop/logout, history and generated minutes.
+ */
+export type MeetingFinalizationIssue = Readonly<{
+  stage:
+    | 'remote-flush'
+    | 'my-flush'
+    | 'remote-close'
+    | 'my-close'
+    | 'translation'
+    | 'abort'
+    | 'quiesce'
+    | 'drain'
+    | 'recording'
+    | 'artifact'
+    | 'release'
+  kind: 'timeout' | 'error'
+  reason: string
+}>
+
+export type MeetingFinalizationOutcome =
+  | Readonly<{ kind: 'complete'; issues: readonly [] }>
+  | Readonly<{ kind: 'incomplete'; issues: readonly MeetingFinalizationIssue[] }>
+  | Readonly<{ kind: 'failed'; issues: readonly MeetingFinalizationIssue[] }>
 
 /** 発言ログの表示モード(4ボタン切替。既定は併記=原文+訳) */
 export type TranscriptView = 'both' | 'original' | 'meeting' | 'mine'
@@ -89,7 +124,7 @@ export interface MeetingBrief {
   glossary: Array<{ term: string; translation: string }>
 }
 
-/** GUI設定(userData/settings.jsonに保存。APIキー含めすべてGUIで完結) */
+/** GUI入力設定。provider keyだけはsafeStorage暗号化blob、その他はsettings.jsonに保存。 */
 export interface UserSettings {
   openaiApiKey: string
   /** S20: cloud=OpenAI優先、local=端末内のllama.cpp/sayで完結 */
@@ -167,6 +202,8 @@ export interface AppStatus {
    * 相手の許可を得てユーザーがオンにしたセッションだけ音声が残る。停止で毎回falseへ戻る
    */
   recordingEnabled?: boolean
+  /** Most recently sealed meeting; absent while no meeting has been stopped. */
+  lastMeetingOutcome?: MeetingFinalizationOutcome
   sttEngine: string // 例: "local whisper.cpp (large-v3-turbo, Metal)"
   sttReady: boolean
   /** OD-4: persistent model lifecycle; renderer derives preparing/recovery UI from this field. */
@@ -227,6 +264,7 @@ export interface TranslationUpdate {
   text: string
   done: boolean
   state?: TranslationState
+  outcome?: TranslationTerminalOutcome
   /** relayが供給する論理セッション世代。旧providerとの互換のためoptional。 */
   sessionGeneration?: number
 }

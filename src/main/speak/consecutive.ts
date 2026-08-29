@@ -121,21 +121,21 @@ export class ConsecutiveInterpreter {
     const generation = this.deps.nextGeneration()
     this.parts = []
     this.partial = ''
-    await this.deps.prepareMode()
-    if (this.deps.startSuperseded(generation)) return
-    const interpreterRouteReady = await this.deps.enterRoute()
-    if (this.deps.startSuperseded(generation)) return
-    // S8-1: 検証済みOpenAI(S2-6)なら音声→音声のリアルタイム通訳、
-    // それ以外(キー無し・無効・クレジット切れ)はローカル段階パイプライン
-    const useRelay = this.deps.relayAvailable()
-    const llm = useRelay ? null : await getLlm('speak')
-    if (this.deps.startSuperseded(generation)) return
-    if (useRelay || chooseSpeakLane(!!llm && !llm.local) === 'realtime') {
-      this.startRealtimeInterpreting(useRelay)
-      if (interpreterRouteReady) this.deps.armVirtualMicHealthCheck()
-      return
-    }
     try {
+      await this.deps.prepareMode()
+      if (this.deps.startSuperseded(generation)) return
+      const interpreterRouteReady = await this.deps.enterRoute()
+      if (this.deps.startSuperseded(generation)) return
+      // S8-1: 検証済みOpenAI(S2-6)なら音声→音声のリアルタイム通訳、
+      // それ以外(キー無し・無効・クレジット切れ)はローカル段階パイプライン
+      const useRelay = this.deps.relayAvailable()
+      const llm = useRelay ? null : await getLlm('speak')
+      if (this.deps.startSuperseded(generation)) return
+      if (useRelay || chooseSpeakLane(!!llm && !llm.local) === 'realtime') {
+        this.startRealtimeInterpreting(useRelay)
+        if (interpreterRouteReady) this.deps.armVirtualMicHealthCheck()
+        return
+      }
       // S32-1/CORE-1: 逐次通訳のSTTもエンジン自動選択を通す(クラウド活性ならSpeak専用WS、
       // さもなくばwhisper 8179共用=従来どおり)。縮退通知はSpeakBarのメッセージ経路へ
       const provider = createListenStt({
@@ -479,7 +479,6 @@ export class ConsecutiveInterpreter {
       if (pair) {
         const id = `me-u${++this.utterSeq}`
         this.deps.onSpoken?.(id, pair.source, pair.spoken || pair.source)
-        // S4-6: ローカルTTSは文マーカーが無いため切り詰め粒度なし(中断は全文+注記)
         this.deps.beginDelivery?.(id, pair.source, pair.spoken || pair.source, [])
       }
       // スタイル学習データとして蓄積(録音経由のみ)

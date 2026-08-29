@@ -26,13 +26,11 @@ function keyOf(identity: BillingNotificationIdentity): string | null {
   return `${identity.meetingId}:${identity.cloudGeneration ?? 'local'}:${identity.eventKind}`
 }
 
-/** Main-owned UI notification memory. Contains no account, provider, or purchase transport. */
-export class BillingNotificationDedupeStore {
+class DurableNotificationKeyStore {
   constructor(private readonly path: string) {}
 
-  claim(identity: BillingNotificationIdentity): boolean {
-    const key = keyOf(identity)
-    if (!key) return false
+  claim(key: string): boolean {
+    if (!key || key.length > 1_024) return false
     const current = this.read()
     if (!current || current.includes(key)) return false
     const next = [...current, key].slice(-MAX_KEYS)
@@ -76,5 +74,61 @@ export class BillingNotificationDedupeStore {
       if (directoryHandle !== null) try { closeSync(directoryHandle) } catch { /* already closed */ }
       try { unlinkSync(temporary) } catch { /* renamed or never created */ }
     }
+  }
+}
+
+/** Main-owned UI notification memory. Contains no account, provider, or purchase transport. */
+export class BillingNotificationDedupeStore {
+  private readonly keys: DurableNotificationKeyStore
+
+  constructor(path: string) { this.keys = new DurableNotificationKeyStore(path) }
+
+  claim(identity: BillingNotificationIdentity): boolean {
+    const key = keyOf(identity)
+    return key !== null && this.keys.claim(`meeting:${key}`)
+  }
+}
+
+export interface CreditExpiryNotificationIdentity {
+  grantId: string
+  expiresAt: string
+  noticeWindow: 'P14D' | 'P3D'
+}
+
+export interface CreditExpiryNotificationPresentation {
+  daysBefore: 14 | 3
+  title: string
+  message: string
+}
+
+/** Q24 fixed projection used by both in-app and macOS notification consumers. */
+export function creditExpiryNotificationPresentation(
+  identity: CreditExpiryNotificationIdentity,
+  locale = 'ja-JP'
+): CreditExpiryNotificationPresentation | null {
+  if (!/^[1-9]\d*$/u.test(identity.grantId) || !Number.isFinite(Date.parse(identity.expiresAt)) ||
+    (identity.noticeWindow !== 'P14D' && identity.noticeWindow !== 'P3D')) return null
+  const daysBefore = identity.noticeWindow === 'P14D' ? 14 : 3
+  const expires = new Intl.DateTimeFormat(locale, { dateStyle: 'long' }).format(new Date(identity.expiresAt))
+  return {
+    daysBefore,
+    title: `クレジット失効の${daysBefore}日前です`,
+    message: `クレジットの失効まで${daysBefore}日です（${expires}）。起動時の最善努力通知で、到達は保証されません。`
+  }
+}
+
+/** Durable app-start dedupe. Contains only server-issued content-free expiry facts. */
+export class CreditExpiryNotificationDedupeStore {
+  private readonly keys: DurableNotificationKeyStore
+
+  constructor(path: string) {
+    this.keys = new DurableNotificationKeyStore(path)
+  }
+
+  claim(identity: CreditExpiryNotificationIdentity): boolean {
+    if (!creditExpiryNotificationPresentation(identity)) return false
+    return this.keys.claim(
+      `credit:${identity.grantId}:${identity.expiresAt}:${identity.noticeWindow}`
+    )
   }
 }

@@ -14,15 +14,9 @@ interface Quota {
   estimatedSecondsByMode: { listen: number; consecutive: number; simul: number }
   warnLevel: 90 | 20 | 10 | 5 | null
   computedAt: string
+  expiryFacts: Array<{ grantId: string; expiresAt: string; noticeWindow: 'P14D' | 'P3D'; delivery: 'best-effort-in-app' }>
 }
-interface Consent { kind: string; docVersion: string; docHash: string; documentUrl: string; acceptedAt: string | null }
-
-// 同意は法的に分離すべきものを一括にしない(UX §12)。文面ごとに読んで、文面ごとに同意する。
-const CONSENT_LABELS: Record<string, string> = {
-  beta_terms: 'クローズドβ 利用規約',
-  cross_border_transfer: '外国にある第三者への個人データ提供',
-  usage_declaration: '会議参加者への説明'
-}
+interface Consent { kind: 'terms'; docVersion: string; docHash: string; documentUrl: string; acceptedAt: string | null }
 type Result<T> = { ok: true; value: T } | { ok: false; code: unknown }
 
 const api = () => window.cockpit
@@ -79,6 +73,13 @@ export function CommercialAccountSettings(): React.JSX.Element {
   const [consents, setConsents] = useState<Consent[]>([])
   const [error, setError] = useState<unknown>(null)
   const [working, setWorking] = useState(false)
+  const [campaignToken, setCampaignToken] = useState('')
+  const [admitted, setAdmitted] = useState(false)
+  const [supportContact, setSupportContact] = useState('')
+  const [supportSummary, setSupportSummary] = useState('')
+  const [supportSeverity, setSupportSeverity] = useState<'normal' | 'critical'>('normal')
+  const [supportTicket, setSupportTicket] = useState<{ ticketId: string; state: string } | null>(null)
+  const [lifecycleMessage, setLifecycleMessage] = useState('')
 
   const load = useCallback(async () => {
     const authResult = asResult<AuthState>(await api()?.commercialAuth())
@@ -113,8 +114,72 @@ export function CommercialAccountSettings(): React.JSX.Element {
     if (result?.ok) void load()
     else setError(result?.code)
   }
+  const redeemAdmission = async () => {
+    const token = campaignToken
+    setCampaignToken('')
+    setWorking(true)
+    const result = asResult<{ admitted: true; idempotent: boolean }>(await api()?.commercialRedeemAdmission(token))
+    setWorking(false)
+    if (result?.ok) {
+      setAdmitted(true)
+      setError(null)
+      void load()
+    } else {
+      setError(result?.code ?? 'admission_token_invalid')
+    }
+  }
+  const createSupportTicket = async () => {
+    setWorking(true)
+    const result = asResult<{ ticketId: string; state: string }>(await api()?.commercialSupportCreate({
+      contact: supportContact, severity: supportSeverity, summary: supportSummary
+    }))
+    setWorking(false)
+    if (result?.ok) {
+      setSupportTicket(result.value)
+      setSupportSummary('')
+      setError(null)
+    } else setError(result?.code)
+  }
+  const refreshSupportTicket = async () => {
+    if (!supportTicket) return
+    setWorking(true)
+    const result = asResult<{ ticketId: string; state: string }>(
+      await api()?.commercialSupportStatus(supportTicket.ticketId)
+    )
+    setWorking(false)
+    if (result?.ok) { setSupportTicket(result.value); setError(null) }
+    else setError(result?.code)
+  }
+  const exportAccount = async () => {
+    setWorking(true)
+    const result = asResult<{ state: string; inventorySha256: string }>(await api()?.commercialAccountExport())
+    setWorking(false)
+    if (result?.ok) {
+      setLifecycleMessage(`エクスポート要求を受け付けました（状態: ${result.value.state}）`)
+      setError(null)
+    } else setError(result?.code)
+  }
+  const deleteAccount = async () => {
+    setWorking(true)
+    const result = asResult<{ requestId: string; cancelUntil: string; purgeDueAt: string }>(
+      await api()?.commercialAccountDelete('delete-account')
+    )
+    setWorking(false)
+    if (result?.ok) {
+      setLifecycleMessage(`削除要求を受け付けました。取消期限: ${new Date(result.value.cancelUntil).toLocaleString('ja-JP')}。通常データは${new Date(result.value.purgeDueAt).toLocaleDateString('ja-JP')}までに処理されます。`)
+      setAuth({ signedIn: false, profile: null })
+      setError(null)
+    } else setError(result?.code)
+  }
+  const cancelAccountDelete = async () => {
+    setWorking(true)
+    const result = asResult<{ state: 'cancelled' }>(await api()?.commercialAccountDeleteCancel('recover-account'))
+    setWorking(false)
+    if (result?.ok) { setLifecycleMessage('アカウント削除要求を取り消しました。会議セッションは自動復元されません。'); void load() }
+    else setError(result?.code)
+  }
   if (!auth?.signedIn) {
-    return <section data-edition-marker="jido-commercial-edition"><h4>アカウント</h4><p className="settings-note">Commercialアカウントでログインしてください。</p><button className="link" disabled={working} onClick={() => void login()}>ブラウザでログイン</button>{error !== null && <ErrorNotice code={error} />}</section>
+    return <section data-edition-marker="jido-commercial-edition"><h4>アカウント</h4><p className="settings-note">Commercialアカウントでログインしてください。</p>{lifecycleMessage && <p className="settings-note" role="status">{lifecycleMessage}</p>}<button className="link" disabled={working} onClick={() => void login()}>ブラウザでログイン</button>{error !== null && <ErrorNotice code={error} />}</section>
   }
   const pendingConsents = consents.filter((consent) => !consent.acceptedAt)
   return (
@@ -122,18 +187,58 @@ export function CommercialAccountSettings(): React.JSX.Element {
       <h4>Commercialアカウント</h4>
       <p className="settings-note">状態: {auth.profile?.accountState ?? '確認中'}。トークンはこの画面へ公開されません。</p>
       {quota && <p className="settings-note">残高 ¥{quota.balanceJpy.toLocaleString('ja-JP')} / 残り約{minutes(quota.estimatedSecondsByMode.listen)}分（最終更新: {quota.computedAt}）{quota.warnLevel ? ` / 残り${quota.warnLevel}分警告` : ''}</p>}
+      {quota?.expiryFacts.map((fact) => <p className="settings-note" key={`${fact.grantId}:${fact.noticeWindow}`}>
+        クレジットは{new Date(fact.expiresAt).toLocaleDateString('ja-JP')}に失効します（{fact.noticeWindow === 'P14D' ? '14' : '3'}日前）。アプリ起動時の最善努力通知で、到達は保証されません。
+      </p>)}
+      {!admitted ? (
+        <div className="settings-note" data-commercial-admission="campaign-token">
+          <p>有料クローズドβの共有招待トークンを入力してください。</p>
+          <label>招待トークン{' '}
+            <input
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              value={campaignToken}
+              disabled={working}
+              onChange={(event) => setCampaignToken(event.currentTarget.value)}
+            />
+          </label>{' '}
+          <button className="link" disabled={working || campaignToken.length === 0} onClick={() => void redeemAdmission()}>
+            招待を確認する
+          </button>
+        </div>
+      ) : <p className="settings-note" role="status">招待の確認が完了しました。</p>}
       {pendingConsents.length > 0 && (
         <div className="settings-note">
-          <p>クラウド通訳の利用には次の文面への同意が必要です。内容を開いて確認してから、文面ごとに同意してください。</p>
+          <p>クラウド通訳の利用には通常の利用規約への同意が必要です。用途や内容を検査せず、医療・法務を一律に禁止しません。</p>
+          <p>音声と文字は外部のOpenAI APIへ送信されます。標準APIの保持条件が適用され、ZDRはこの提供条件ではありません。送信したくない機密情報を入力せず、出力は独立して確認してください。本サービスは緊急対応や専門家助言ではなく、正確性・法令適合を保証しません。</p>
           {pendingConsents.map((consent) => (
             <p key={consent.kind}>
-              {CONSENT_LABELS[consent.kind] ?? consent.kind}（版 {consent.docVersion}）
+              利用規約（版 {consent.docVersion}）
               {consent.documentUrl !== '' && <>{' '}<a href={consent.documentUrl} target="_blank" rel="noreferrer">文面を読む</a></>}
-              {' '}<button className="link" disabled={working || consent.documentUrl === ''} onClick={() => void accept(consent)}>この文面に同意する</button>
+              {' '}<button className="link" disabled={working || consent.documentUrl === ''} onClick={() => void accept(consent)}>利用規約に同意する</button>
             </p>
           ))}
         </div>
       )}
+      <div className="settings-note" data-commercial-support-entry="bot-ticket">
+        <p>サポート: アプリ内から24時間受付し、botが案内またはチケット・メールを作成します。状態も同じ窓口で確認できます。</p>
+        <p>有人対応は日本の平日10:00–18:00、重大事象の初動目標は24時間以内です。botは返金・クレジット・アカウントを変更できません。</p>
+        <label>連絡先 <input value={supportContact} maxLength={320} disabled={working} onChange={(event) => setSupportContact(event.currentTarget.value)} /></label>{' '}
+        <label>重要度 <select value={supportSeverity} disabled={working} onChange={(event) => setSupportSeverity(event.currentTarget.value as 'normal' | 'critical')}><option value="normal">通常</option><option value="critical">重大</option></select></label>
+        <p><label>問い合わせ内容<br /><textarea value={supportSummary} maxLength={2000} disabled={working} onChange={(event) => setSupportSummary(event.currentTarget.value)} /></label></p>
+        <button type="button" disabled={working || supportContact.length < 3 || supportSummary.length === 0} onClick={() => void createSupportTicket()}>チケットを作成</button>
+        {supportTicket && <p role="status">チケット {supportTicket.ticketId} — {supportTicket.state}{' '}<button type="button" disabled={working} onClick={() => void refreshSupportTicket()}>状態を更新</button></p>}
+      </div>
+      <div className="settings-note" data-commercial-account-lifecycle>
+        <p>アカウントデータのエクスポートと削除を要求できます。クラウドアカウントを削除しても、このMacの会議履歴は削除されません。</p>
+        <button type="button" disabled={working} onClick={() => void exportAccount()}>アカウントデータをエクスポート</button>{' '}
+        {auth.profile?.accountState === 'closing'
+          ? <button type="button" disabled={working} onClick={() => void cancelAccountDelete()}>削除要求を取り消す</button>
+          : <button type="button" disabled={working} onClick={() => void deleteAccount()}>アカウント削除を要求</button>}
+        <p>削除要求には直近の再認証が必要です。未充足の場合は再ログインしてから実行してください。要求後は直ちにセッションと新規購入・provider effectを停止し、7日間の取消期間後に通常データを処理します。</p>
+        {lifecycleMessage && <p role="status">{lifecycleMessage}</p>}
+      </div>
       <p><button className="link" disabled={working} onClick={() => { void api()?.commercialLogout(); void load() }}>ログアウト</button></p>
       {error !== null && <ErrorNotice code={error} />}
     </section>

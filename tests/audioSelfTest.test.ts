@@ -38,7 +38,7 @@ function makeDeps(devices: Array<{ name: string; inputs: number; outputs: number
         start: (device: string) => playerStarts.push(device),
         write: (frame: ArrayBuffer | Buffer) => {
           written.push(Buffer.isBuffer(frame) ? frame : Buffer.from(frame))
-          return true
+          return { kind: 'admitted' as const, backpressured: false }
         },
         end: () => {},
         abort: () => {},

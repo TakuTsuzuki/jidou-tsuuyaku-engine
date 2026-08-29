@@ -95,6 +95,10 @@ describe('S38-4/T103 Phase A billing reducer', () => {
       ...commercialSnapshot,
       estimatedSecondsByMode: { listen: -1, consecutive: 0, simul: 0 }
     })).toBeNull()
+    expect(parseMoneySnapshot({
+      ...commercialSnapshot,
+      estimatedSecondsByMode: { listen: 1, consecutive: 1, simul: 1, experimental: 1 }
+    })).toBeNull()
 
     const invalid = reduceBillingState(
       { ...initialBillingState(), surface: 'open_summary', purchaseUi: { kind: 'loading_snapshot' } },

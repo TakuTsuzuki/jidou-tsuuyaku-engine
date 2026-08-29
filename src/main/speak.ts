@@ -5,6 +5,7 @@ import {
   acquireDeviceOps,
   audioDeviceStatus,
   createPcmPlayer,
+  ninjaMicWriterDiagnostics,
   virtualMicInUse
 } from './helperProcesses'
 import { AudioRouteManager } from './speak/audioRoute'
@@ -36,6 +37,7 @@ import { resolveCaptureDeviceName } from '@shared/micResolve'
 import { applyRouteHealth, type RouteHealthState } from '@shared/routeHealth'
 import { DeliveryTracker, type DeliveryEnd } from '@shared/speakDelivery'
 import { AiAudioRecorder, type AiAudioTarget } from './speak/aiAudio'
+import type { SpeechTerminalOutcome } from '@shared/speechOutcome'
 
 export const SPEAK_PHASE_TIMEOUT_MS = config.speak.phaseTimeoutMs
 
@@ -129,6 +131,7 @@ export class SpeakController {
   private utterStartedWallMs: number | null = null
   private utterEndedWallMs: number | null = null
   private translationStartPending = false
+  private static readonly TRANSLATION_START_DEADLINE_MS = 15_000
   /** Language V2: optional main-owned readiness gate for consecutive translation only. */
   beforeConsecutiveStart: (() => Promise<boolean>) | null = null
 
@@ -153,7 +156,8 @@ export class SpeakController {
       id: string,
       source: string,
       spoken: string,
-      window?: { startWallMs: number; endWallMs: number }
+      window?: { startWallMs: number; endWallMs: number },
+      speechOutcome?: SpeechTerminalOutcome
     ) => void,
     /** ステータスメッセージ表示(エラー通知) */
     private onMessage?: (message: string) => void,
@@ -195,6 +199,8 @@ export class SpeakController {
         // R10: speaking→idleはmainがネイティブ再生の排水完了を直接検知して駆動する
         onStreamDrained: () => this.onPlaybackDone(),
         onTtsDone: () => this.onPlaybackDone(),
+        writerDiagnostics: ninjaMicWriterDiagnostics,
+        onTerminalFact: (fact) => this.deliveryTracker.noteTerminal(fact),
         onMessage: (message) => this.onMessage?.(message)
       })
     this.consecutive = new ConsecutiveInterpreter({
@@ -308,11 +314,22 @@ export class SpeakController {
   }
 
   private async beginRecordingAfterReadiness(): Promise<void> {
+    let timeout: ReturnType<typeof setTimeout> | null = null
     try {
-      if (!(await this.beforeConsecutiveStart!())) return
+      const ready = await Promise.race([
+        this.beforeConsecutiveStart!(),
+        new Promise<false>((resolve) => {
+          timeout = setTimeout(() => {
+            this.onMessage?.('通訳の開始準備がタイムアウトしました。接続・残高・音声経路を確認して再試行してください')
+            resolve(false)
+          }, SpeakController.TRANSLATION_START_DEADLINE_MS)
+        })
+      ])
+      if (!ready) return
       if (this.state.phase !== 'idle') return
       this.startConsecutiveRecording()
     } finally {
+      if (timeout) clearTimeout(timeout)
       this.translationStartPending = false
     }
   }
@@ -426,7 +443,31 @@ export class SpeakController {
   /** 通訳モード終了時の復元(冪等。E2E注入時はデバイス未変更なので何も起きない) */
   private exitInterpreterRoute(): void {
     this.onInterpreterMic?.(null)
-    void this.route.exit().catch(() => {})
+    void this.route.exit().catch((err: unknown) => {
+      this.onMessage?.(`通訳終了後の既定入力復元に失敗: ${(err as Error).message}`)
+    })
+  }
+
+  /** Recording OFF barrier for both AI sequential and AI live channels. */
+  async disableRecordingPersistence(): Promise<void> {
+    this.aiAudio.discardUtterance()
+    await this.aiAudio.closeLive()
+  }
+
+  /** Meeting reset/logout/quit の単一停止barrier。admissionはcancelで同期的に閉じる。 */
+  async stopForMeetingEnd(maximumMs = 5_000): Promise<void> {
+    this.cancel()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      await Promise.race([
+        Promise.all([this.disableRecordingPersistence(), this.route.exit()]).then(() => undefined),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('speak-stop-timeout')), maximumMs)
+        })
+      ])
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
   }
 
   /**
@@ -625,8 +666,11 @@ export class SpeakController {
 
   /** S4-6: 再生決着→必要なら発言ログを実送出内容へ補正(同一IDの上書き) */
   private settleDelivery(end: DeliveryEnd): void {
-    const correction = this.deliveryTracker.settle(end)
-    if (correction) this.onSpoken?.(correction.id, correction.source, correction.text)
+    this.deliveryTracker.settle(end)
+    const publication = this.deliveryTracker.takeTerminalPublication()
+    if (publication) {
+      this.onSpoken?.(publication.id, publication.source, publication.spoken, undefined, publication.outcome)
+    }
   }
 
   cancel(): void {

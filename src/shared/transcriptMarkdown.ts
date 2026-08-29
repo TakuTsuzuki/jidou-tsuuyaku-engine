@@ -1,5 +1,6 @@
 import { LANG_LABEL } from './types'
 import type { Lang, TranscriptSegment } from './types'
+import { speechOutcomeLabel } from './speechOutcome'
 
 /** S12: 自動保存と手動議事録エクスポートで共用する文字起こしMarkdown。 */
 export function renderTranscriptMarkdown(segments: TranscriptSegment[]): string {
@@ -9,7 +10,8 @@ export function renderTranscriptMarkdown(segments: TranscriptSegment[]): string 
       const translations = Object.entries(segment.translations ?? {}).map(
         ([lang, text]) => `  - ${LANG_LABEL[lang as Lang]}: ${singleLine(String(text))}`
       )
-      return [head, ...translations].join('\n')
+      const outcome = segment.speechOutcome ? `  - delivery: ${speechOutcomeLabel(segment.speechOutcome)}` : null
+      return [head, ...translations, ...(outcome ? [outcome] : [])].join('\n')
     })
     .join('\n')
 }

@@ -1,5 +1,6 @@
 import { containment, textNgrams } from '@shared/logArbiter'
 import { config } from '../config'
+import type { SpeechTerminalOutcome } from '@shared/speechOutcome'
 
 export type TranscriptStream = 'source' | 'spoken'
 
@@ -8,6 +9,7 @@ export interface SpeakTranscriptDraft {
   source: string
   spoken: string
   isFinal: boolean
+  speechOutcome?: SpeechTerminalOutcome
   /**
    * S35 Phase2: 発話の実区間(壁時計ms)。逐次通訳の確定経路のみコーディネータが付与し、
    * 発言ログのstartMs/endMs実尺(録音チャンクへのオフセット参照の前提)になる。

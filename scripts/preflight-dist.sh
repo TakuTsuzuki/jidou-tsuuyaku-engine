@@ -33,6 +33,9 @@ if [ "$edition" = 'personal' ]; then
   node scripts/verify-personal-billing.mjs
 fi
 
+# P23: nmws/nmwr production consumer is a packaged Mach-O, never runtime-compiled source.
+node scripts/check-required-native-helpers.mjs
+
 # 出力するサイズは「実際に同梱される量」であること。ディレクトリ全体のサイズを出すと
 # filter で絞ってあっても巨大な数字が見え、「絞り込みが効いていない」と誤読される
 # (S30-16 の 343MB→120KB を直した当人が誤読しかけた)。

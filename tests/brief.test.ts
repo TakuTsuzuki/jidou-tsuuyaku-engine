@@ -3,8 +3,8 @@ import { formatGlossary, parseGlossary } from '@shared/brief'
 
 describe('R12: 会議ブリーフの用語集パース', () => {
   it('「原語 = 訳語」の行をパースする', () => {
-    expect(parseGlossary('Epistra = エピストラ\nPMF = プロダクトマーケットフィット')).toEqual([
-      { term: 'Epistra', translation: 'エピストラ' },
+    expect(parseGlossary('ACME = アクミー\nPMF = プロダクトマーケットフィット')).toEqual([
+      { term: 'ACME', translation: 'アクミー' },
       { term: 'PMF', translation: 'プロダクトマーケットフィット' }
     ])
   })

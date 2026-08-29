@@ -3,10 +3,15 @@
   "productName": "自動通訳くん",
   "version": "0.1.0",
   "private": true,
+  "packageManager": "npm@10.7.0",
+  "engines": {
+    "node": "20.19.3",
+    "npm": "10.7.0"
+  },
   "description": "自動通訳くん — プラットフォーム非依存のリアルタイム同時通訳コクピット(macOS)",
   "main": "out/main/index.js",
   "build": {
-    "appId": "jp.epistra.jido-tsuyaku-kun",
+    "appId": "com.takutsuzuki.jido-tsuyaku-kun",
     "productName": "自動通訳くん",
     "mac": {
       "icon": "build/icon.icns",
@@ -44,8 +49,14 @@
   "scripts": {
     "dev": "electron-vite dev",
     "build": "JIDO_EDITION=personal electron-vite build",
+    "build:native:audio-play": "node scripts/build-native-audio-play.mjs",
     "build:personal": "bash scripts/build-edition.sh personal",
     "build:commercial": "bash scripts/build-edition.sh commercial",
+    "artifact:personal": "node scripts/artifact-factory.mjs --factory-profile personal",
+    "artifact:commercial-sandbox": "node scripts/artifact-factory.mjs --factory-profile commercial-sandbox",
+    "artifact:commercial-live": "node scripts/artifact-factory.mjs --factory-profile commercial-live",
+    "artifact:commercial-100": "node scripts/artifact-factory.mjs --factory-profile commercial-100",
+    "test:artifact-factory": "node scripts/run-artifact-factory-fixtures.mjs",
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit",
     "check:docs": "node scripts/check-docs.mjs",
@@ -54,6 +65,7 @@
     "test:e2e:ui-parity": "playwright test --config playwright.language.config.ts",
     "test:e2e:language-parity": "playwright test --config playwright.language.config.ts",
     "test:e2e:billing-parity": "playwright test --config playwright.language.config.ts",
+    "test:e2e:commercial-100-packaged": "tsx scripts/e2e/commercial-100-packaged-journey.ts",
     "test:e2e:local": "JIDO_E2E_PROFILE=local tsx scripts/e2e/run.ts",
     "test:e2e:local:offline": "sandbox-exec -f scripts/e2e/offline.sb sh -c 'JIDO_E2E_PROFILE=local JIDO_E2E_OFFLINE=1 tsx scripts/e2e/run.ts'",
     "test:e2e:vmic": "tsx scripts/e2e/vmic-bench.ts",

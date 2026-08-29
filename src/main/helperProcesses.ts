@@ -20,6 +20,7 @@ import { EmbedClient, type EmbedClientOptions } from './pipeline/diarize/embedCl
 import type { LlmLane } from './pipeline/llm'
 import { findVirtualMic, type AudioStatus } from './audioPlan'
 import type { InterpreterOnResult } from './audioSetup'
+import type { NinjaMicWriterDiagnosticsV1 } from './audio/NinjaMicWriterDiagnostics'
 import type { SetupSummary } from '@shared/types'
 import { resolveAudioDeviceUid } from '@shared/virtualMic'
 import type { BrowserWindow } from 'electron'
@@ -426,6 +427,11 @@ export function audioDeviceStatus(): Promise<AudioStatus> {
 /** 読み取り(非排他): 仮想マイクを誰かが読んでいるか(R11-2。通訳区間の経路ヘルス) */
 export function virtualMicInUse(): Promise<boolean> {
   return loadAudioSetup().then((mod) => mod.isVirtualMicInUse())
+}
+
+/** Read-only nmws ABI consumer routed through the single helper manager. */
+export function ninjaMicWriterDiagnostics(): Promise<NinjaMicWriterDiagnosticsV1> {
+  return loadAudioSetup().then((mod) => mod.ninjaMicWriterDiagnostics())
 }
 
 /** セットアップ(非排他・短命): 仮想マイクドライバの自動導入(S6-1)。既定入力に触れない */

@@ -35,4 +35,17 @@ describe('S12 renderTranscriptMarkdown', () => {
         - English: I will check."
     `)
   })
+
+  it('P22: route-specific terminal outcomeをtranscript artifactへ永続表示する', () => {
+    const segment: TranscriptSegment = {
+      id: 'me-1', speaker: 'me', lang: 'ja', text: '確認します。', isFinal: true, startMs: 0,
+      speechOutcome: {
+        effectKey: 'me-1', kind: 'driver-progress-observed', playbackGeneration: 3,
+        playedFrames: 480, ownerClientId: 7, ownerGeneration: 9, ownerProcessId: 1234,
+        committedFrameCounterBefore: '100', committedFrameCounterAfter: '580',
+        committedFramesObserved: '480', confirmation: 'payload-uncorrelated'
+      }
+    }
+    expect(renderTranscriptMarkdown([segment])).toContain('driver進行を観測(payload送出は未確認)')
+  })
 })

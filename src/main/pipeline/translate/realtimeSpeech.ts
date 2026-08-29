@@ -1,7 +1,7 @@
 /**
  * S8: リアルタイム通訳レーン(gpt-realtime-translate)。
  * 実マイク音声を音声→音声で直接翻訳し、仮想マイクへストリーミングする。
- * 参考実装: epistra/EpiAgent(feeder/src/macos_openai_translation.mm)
+ * WebSocketによるRealtime音声翻訳セッション。
  */
 
 import WebSocket from 'ws'
@@ -105,6 +105,8 @@ export type RealtimeTranslationFactory = (
 export class RealtimeTranslateSession implements RealtimeTranslationSession {
   private ws: WebSocket
   private open = false
+  private closedByClient = false
+  private transportTerminalNotified = false
   private queue: string[] = [] // open前に届いたフレームを保持
   /** S7-19(v2): EpiAgent同様、WS送信は20ms(480 samples@24k)単位。端数は次回へ繰り越す */
   private pendingInputPcm = new Int16Array(0)
@@ -151,7 +153,15 @@ export class RealtimeTranslateSession implements RealtimeTranslationSession {
       if (!ev) return
       this.cb.onEvent(ev)
     })
-    this.ws.on('error', (err) => this.cb.onEvent({ kind: 'error', message: err.message }))
+    this.ws.on('error', (err) => this.notifyTransportTerminal(err.message))
+    this.ws.on('close', (code, reason) => {
+      this.open = false
+      this.queue = []
+      this.pendingInputPcm = new Int16Array(0)
+      if (this.closedByClient) return
+      const suffix = reason.byteLength > 0 ? `: ${reason.toString()}` : ''
+      this.notifyTransportTerminal(`realtime websocket closed unexpectedly (${code}${suffix})`)
+    })
   }
 
   /**
@@ -206,6 +216,7 @@ export class RealtimeTranslateSession implements RealtimeTranslationSession {
   }
 
   close(): void {
+    this.closedByClient = true
     this.open = false
     this.queue = []
     this.pendingInputPcm = new Int16Array(0)
@@ -218,5 +229,11 @@ export class RealtimeTranslateSession implements RealtimeTranslationSession {
 
   private sendSessionUpdate(): void {
     this.ws.send(JSON.stringify(buildSessionUpdate(this.targetLang)))
+  }
+
+  private notifyTransportTerminal(message: string): void {
+    if (this.closedByClient || this.transportTerminalNotified) return
+    this.transportTerminalNotified = true
+    this.cb.onEvent({ kind: 'error', message })
   }
 }

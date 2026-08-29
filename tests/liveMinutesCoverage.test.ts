@@ -119,4 +119,27 @@ describe('S49-1 リアルタイム議事録の全発言coverage', () => {
     expect(wire).toContain('冒頭の主要イシュー')
     expect(wire).toContain('末尾の決定事項')
   })
+
+  it('translation/delivery terminal outcomeをpromptへ渡し、同じsegmentのoutcome確定でも再構築する', async () => {
+    const { calls, llm } = fakeLlm()
+    const store = new ContextStore()
+    store.addSegment({
+      ...segment('terminal', '訳の状態を確認する。', 0),
+      translationOutcomes: { en: { kind: 'failed', retryable: true, reason: 'dependency-unavailable' } },
+      speechOutcome: { effectKey: 'terminal', kind: 'undelivered', lastFact: 'none', reason: 'no-route' }
+    })
+    const generator = new LiveMinutesGenerator(llm as never, store, { sourceChunkMaxTokens: 200 })
+    await generator.update('ja')
+    expect(JSON.stringify(calls)).toContain('English訳失敗(dependency-unavailable, retryable=true)')
+    expect(JSON.stringify(calls)).toContain('未送出(no-route)')
+
+    calls.length = 0
+    store.addSegment({
+      ...segment('terminal', '訳の状態を確認する。', 0),
+      translations: { en: 'Check the translation state.' },
+      translationOutcomes: { en: { kind: 'translated', provider: 'production-adapter', textBytes: 28 } }
+    })
+    await generator.update('ja')
+    expect(JSON.stringify(calls)).toContain('English訳完了(production-adapter, 28 bytes)')
+  })
 })

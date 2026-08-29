@@ -3,7 +3,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-import { BillingNotificationDedupeStore } from '../src/main/billing/notificationStore'
+import {
+  BillingNotificationDedupeStore,
+  CreditExpiryNotificationDedupeStore,
+  creditExpiryNotificationPresentation
+} from '../src/main/billing/notificationStore'
 
 describe('T103 durable OS notification dedupe', () => {
   it('meetingId:cloudGeneration:eventKindでA/B会議は各1回、A内retryとprocess restartは追加0にする', () => {
@@ -36,6 +40,52 @@ describe('T103 durable OS notification dedupe', () => {
 
       const restarted = new BillingNotificationDedupeStore(path)
       expect(restarted.claim({ meetingId: 'meeting-local', cloudGeneration: null, eventKind: 'warning-10' })).toBe(false)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('Q24 credit expiry app-start notifications', () => {
+  it('P14D/P3Dを別の通知として各1回だけdurable claimする', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'jido-credit-expiry-notification-'))
+    const path = join(dir, 'dedupe.json')
+    const base = { grantId: '42', expiresAt: '2026-09-12T00:00:00Z' }
+    try {
+      const first = new CreditExpiryNotificationDedupeStore(path)
+      expect(first.claim({ ...base, noticeWindow: 'P14D' })).toBe(true)
+      expect(first.claim({ ...base, noticeWindow: 'P14D' })).toBe(false)
+      expect(first.claim({ ...base, noticeWindow: 'P3D' })).toBe(true)
+      const restarted = new CreditExpiryNotificationDedupeStore(path)
+      expect(restarted.claim({ ...base, noticeWindow: 'P14D' })).toBe(false)
+      expect(restarted.claim({ ...base, noticeWindow: 'P3D' })).toBe(false)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('exact 14日/3日と到達非保証を同じpresentationからapp/macOS用に作る', () => {
+    const fourteen = creditExpiryNotificationPresentation({
+      grantId: '7', expiresAt: '2026-09-12T00:00:00Z', noticeWindow: 'P14D'
+    })
+    const three = creditExpiryNotificationPresentation({
+      grantId: '7', expiresAt: '2026-09-12T00:00:00Z', noticeWindow: 'P3D'
+    })
+    expect(fourteen).toMatchObject({ daysBefore: 14, title: 'クレジット失効の14日前です' })
+    expect(three).toMatchObject({ daysBefore: 3, title: 'クレジット失効の3日前です' })
+    expect(fourteen?.message).toContain('到達は保証されません')
+  })
+
+  it('invalid grant/date/windowはclaimもpresentationも0にする', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'jido-credit-expiry-invalid-'))
+    try {
+      const store = new CreditExpiryNotificationDedupeStore(join(dir, 'dedupe.json'))
+      expect(store.claim({ grantId: '0', expiresAt: '2026-09-12T00:00:00Z', noticeWindow: 'P14D' })).toBe(false)
+      expect(store.claim({ grantId: '7', expiresAt: 'invalid', noticeWindow: 'P3D' })).toBe(false)
+      expect(store.claim({ grantId: '7', expiresAt: '2026-09-12T00:00:00Z', noticeWindow: 'P7D' } as never)).toBe(false)
+      expect(creditExpiryNotificationPresentation({
+        grantId: '7', expiresAt: '2026-09-12T00:00:00Z', noticeWindow: 'P7D'
+      } as never)).toBeNull()
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

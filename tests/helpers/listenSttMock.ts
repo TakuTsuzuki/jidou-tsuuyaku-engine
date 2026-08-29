@@ -10,6 +10,7 @@ import type { SttEvent } from '../../src/main/pipeline/stt/SttProvider'
 export interface MockListenSession {
   opts: SttSessionOptions
   sendAudio: Mock
+  flush: Mock
   close: Mock
   emit(e: SttEvent): void
   fail(err: Error): void
@@ -44,6 +45,7 @@ export function createListenStt(_opts?: { diarize?: boolean }): {
       const session: MockListenSession = {
         opts,
         sendAudio: vi.fn(),
+        flush: vi.fn(),
         close: vi.fn().mockResolvedValue(undefined),
         emit: (e) => opts.onEvent(e),
         fail: (err) => opts.onError(err)

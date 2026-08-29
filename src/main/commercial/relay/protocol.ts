@@ -1,5 +1,6 @@
 import type { TranslationUpdate } from '@shared/types'
 import type { RelayCloudAttemptEpoch } from '@shared/languageProfile'
+import type { CommercialRunwaySnapshot } from '@shared/commercialLaunchProfile'
 import { toWireV1, type WireLanguageCodeV1 } from '@shared/generated/languageCapabilities'
 import type { SttEvent } from '../../pipeline/stt/SttProvider'
 
@@ -71,6 +72,14 @@ export interface RelayEpochPcm {
   readonly pcm: Buffer
 }
 
+export type RelayQueueAdmission =
+  | { readonly accepted: true; readonly queuedItems: number; readonly queuedBytes: number }
+  | { readonly accepted: false; readonly reason: 'item_too_large' | 'capacity' | 'expired'; readonly queuedItems: number; readonly queuedBytes: number }
+
+interface PendingRelayEpochPcm extends RelayEpochPcm {
+  readonly enqueuedAt: number
+}
+
 export interface LanguageSwitchCloudGap {
   readonly type: 'language_switch_cloud_gap'
   readonly meetingId: string
@@ -84,15 +93,36 @@ export interface LanguageSwitchCloudGap {
  * new clientへ流すのはexact activeEpochのみ。old backlogは送らずlocal gapを1回記録する。
  */
 export class RelayEpochPcmQueue {
-  private readonly pending: RelayEpochPcm[] = []
+  private readonly pending: PendingRelayEpochPcm[] = []
   private readonly emittedGaps = new Set<string>()
+  private queuedBytes = 0
 
-  push(item: RelayEpochPcm): void {
-    this.pending.push({ ...item, pcm: Buffer.from(item.pcm) })
+  constructor(private readonly limits: {
+    maxItems: number
+    maxBytes: number
+    maxAgeMs: number
+    now(): number
+  } = { maxItems: 128, maxBytes: 1_048_576, maxAgeMs: 5_000, now: () => Date.now() }) {}
+
+  push(item: RelayEpochPcm): RelayQueueAdmission {
+    if (this.evictExpired()) {
+      return { accepted: false, reason: 'expired', queuedItems: this.pending.length, queuedBytes: this.queuedBytes }
+    }
+    if (item.pcm.byteLength > this.limits.maxBytes) {
+      return { accepted: false, reason: 'item_too_large', queuedItems: this.pending.length, queuedBytes: this.queuedBytes }
+    }
+    if (this.pending.length >= this.limits.maxItems || this.queuedBytes + item.pcm.byteLength > this.limits.maxBytes) {
+      return { accepted: false, reason: 'capacity', queuedItems: this.pending.length, queuedBytes: this.queuedBytes }
+    }
+    const pcm = Buffer.from(item.pcm)
+    this.pending.push({ ...item, pcm, enqueuedAt: this.limits.now() })
+    this.queuedBytes += pcm.byteLength
+    return { accepted: true, queuedItems: this.pending.length, queuedBytes: this.queuedBytes }
   }
 
   clear(): void {
     this.pending.length = 0
+    this.queuedBytes = 0
     this.emittedGaps.clear()
   }
 
@@ -103,14 +133,17 @@ export class RelayEpochPcmQueue {
   ): { readonly items: RelayEpochPcm[]; readonly gaps: LanguageSwitchCloudGap[] } {
     const items: RelayEpochPcm[] = []
     const gapLanes = new Set<RelayLane>()
-    const keep: RelayEpochPcm[] = []
+    const keep: PendingRelayEpochPcm[] = []
+    const threshold = this.limits.now() - this.limits.maxAgeMs
     for (const item of this.pending) {
-      if (item.activeEpoch === toActiveEpoch) items.push(item)
+      if (item.enqueuedAt < threshold) gapLanes.add(item.lane)
+      else if (item.activeEpoch === toActiveEpoch) items.push(item)
       else if (item.activeEpoch === fromActiveEpoch) gapLanes.add(item.lane)
       else if (item.activeEpoch > toActiveEpoch) keep.push(item)
     }
     this.pending.length = 0
     this.pending.push(...keep)
+    this.queuedBytes = keep.reduce((total, item) => total + item.pcm.byteLength, 0)
     const gaps: LanguageSwitchCloudGap[] = []
     for (const lane of gapLanes) {
       const key = `${meetingId}\u0000${fromActiveEpoch}\u0000${toActiveEpoch}\u0000${lane}`
@@ -119,6 +152,17 @@ export class RelayEpochPcmQueue {
       gaps.push({ type: 'language_switch_cloud_gap', meetingId, fromActiveEpoch, toActiveEpoch, lane })
     }
     return { items, gaps }
+  }
+
+  private evictExpired(): boolean {
+    const threshold = this.limits.now() - this.limits.maxAgeMs
+    if (this.pending.length === 0 || this.pending[0].enqueuedAt >= threshold) return false
+    const before = this.pending.length
+    const keep = this.pending.filter((item) => item.enqueuedAt >= threshold)
+    this.pending.length = 0
+    this.pending.push(...keep)
+    this.queuedBytes = keep.reduce((total, item) => total + item.pcm.byteLength, 0)
+    return keep.length !== before
   }
 }
 
@@ -130,6 +174,11 @@ export interface RelaySessionReference {
   session_generation: number
   /** engine内部だけで保持するHTTP API origin。wire DTOには含めない。 */
   apiOrigin?: string
+}
+
+/** Immutable reservation policy returned only by POST /api/sessions. */
+export interface RelayStartedSessionReference extends RelaySessionReference {
+  readonly runway: CommercialRunwaySnapshot
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu
@@ -214,6 +263,50 @@ export function decodeRelaySessionReference(
     protocol_version: 1,
     session_generation: value.session_generation,
     ...(apiUrl === undefined ? {} : { apiOrigin: new URL(apiUrl).origin })
+  }
+}
+
+export function decodeRelayStartedSessionReference(
+  value: unknown,
+  apiUrl?: string,
+  allowedWsOrigins: readonly string[] = []
+): RelayStartedSessionReference {
+  const session = decodeRelaySessionReference(value, apiUrl, allowedWsOrigins)
+  if (!isRecord(value) || !isNonEmptyString(value.rate_card_version) || !isRecord(value.runway) ||
+    !isPositiveInteger(value.runway.input_window_seconds) ||
+    !isPositiveInteger(value.runway.refill_interval_seconds) ||
+    !isPositiveInteger(value.runway.response_holds) ||
+    value.runway.max_transfer_realtime_multiplier !== 4 ||
+    !isRecord(value.warning_thresholds) ||
+    value.warning_thresholds.pre_session_minutes !== 90 ||
+    !Array.isArray(value.warning_thresholds.in_session_minutes) ||
+    value.warning_thresholds.in_session_minutes.length !== 3 ||
+    value.warning_thresholds.in_session_minutes[0] !== 20 ||
+    value.warning_thresholds.in_session_minutes[1] !== 10 ||
+    value.warning_thresholds.in_session_minutes[2] !== 5 ||
+    !isRecord(value.warning_thresholds.purchase_prompt) ||
+    !Array.isArray(value.warning_thresholds.purchase_prompt.remaining_minutes) ||
+    value.warning_thresholds.purchase_prompt.remaining_minutes.length !== 1 ||
+    value.warning_thresholds.purchase_prompt.remaining_minutes[0] !== 10 ||
+    value.warning_thresholds.purchase_prompt.on_exhaustion !== true
+  ) throw new Error('protocol_error')
+  return {
+    ...session,
+    runway: Object.freeze({
+      rateCardVersion: value.rate_card_version,
+      inputWindowSeconds: value.runway.input_window_seconds,
+      refillIntervalSeconds: value.runway.refill_interval_seconds,
+      responseHolds: value.runway.response_holds,
+      maxTransferRealtimeMultiplier: 4,
+      warningThresholds: Object.freeze({
+        preSessionMinutes: 90,
+        inSessionMinutes: Object.freeze([20, 10, 5] as const),
+        purchasePrompt: Object.freeze({
+          remainingMinutes: Object.freeze([10] as const),
+          onExhaustion: true as const
+        })
+      })
+    })
   }
 }
 
@@ -526,6 +619,7 @@ export type RelayUnavailableReason =
   | 'quota_exhausted'
   | 'forbidden'
   | 'protocol_error'
+  | 'backpressure'
 
 export type RelaySessionRetryKind = 'connection' | 'quota' | 'stop'
 

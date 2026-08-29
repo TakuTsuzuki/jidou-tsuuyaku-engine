@@ -13,6 +13,15 @@ export const editionApi: CommercialPreloadApi = {
   commercialConsents: () => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_CONSENTS_GET),
   commercialAcceptConsents: (requirements) =>
     ipcRenderer.invoke(IPC.R2M.COMMERCIAL_CONSENTS_ACCEPT, requirements),
+  commercialRedeemAdmission: (campaignToken) =>
+    ipcRenderer.invoke(IPC.R2M.COMMERCIAL_ADMISSION_REDEEM, campaignToken),
+  commercialSupportCreate: (input) => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_SUPPORT_CREATE, input),
+  commercialSupportStatus: (ticketId) => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_SUPPORT_STATUS, ticketId),
+  commercialAccountExport: () => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_ACCOUNT_EXPORT),
+  commercialAccountDelete: (confirmation) =>
+    ipcRenderer.invoke(IPC.R2M.COMMERCIAL_ACCOUNT_DELETE, confirmation),
+  commercialAccountDeleteCancel: (confirmation) =>
+    ipcRenderer.invoke(IPC.R2M.COMMERCIAL_ACCOUNT_DELETE_CANCEL, confirmation),
   commercialBillingCatalog: () => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_BILLING_CATALOG),
   commercialBillingConfirm: (catalogSnapshotId) =>
     ipcRenderer.invoke(IPC.R2M.COMMERCIAL_BILLING_CONFIRM, catalogSnapshotId),

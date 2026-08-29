@@ -18,7 +18,7 @@ vi.mock('../src/main/pipeline/minutes/LiveMinutesGenerator', () => ({
 import { listenSessions, resetListenSttMock, setListenSttName } from './helpers/listenSttMock'
 import { resetLlmMock } from './helpers/llmMock'
 import { resetSettingsMock } from './helpers/settingsMock'
-import { resetTranslatorMock, translateCalls } from './helpers/translatorMock'
+import { resetTranslatorMock, setTranslatorError, translateCalls } from './helpers/translatorMock'
 import { ListenPipeline } from '../src/main/listen'
 
 function sentSegments(send: ReturnType<typeof vi.fn>): TranscriptSegment[] {
@@ -67,6 +67,116 @@ describe('S11-2: 言語ライブ切替時の訳バックフィル', () => {
     const finals = pipeline.getStore().finalSegments()
     expect(finals).toHaveLength(1)
     expect(finals[0].translations).toEqual({ ja: 'ja訳:hello', zh: 'zh訳:hello' })
+  })
+})
+
+describe('P20/A-06: provider terminal final composition', () => {
+  it('stopはflushで遅延到着したfinalの翻訳確定を待ってから戻る', async () => {
+    const pipeline = new ListenPipeline(() => null)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    // This composition test owns provider finalization, not filesystem export.
+    pipeline.setSessionStamp('')
+
+    listenSessions[0].flush.mockImplementationOnce(() => new Promise<void>((resolve) => {
+      setTimeout(() => {
+        listenSessions[0].emit({
+          utteranceId: 'terminal-final',
+          text: 'provider terminal final',
+          isFinal: true,
+          lang: 'en',
+          startMs: 0,
+          endMs: 900
+        })
+        resolve()
+      }, 20)
+    }))
+
+    await pipeline.stop()
+
+    expect(listenSessions[0].flush).toHaveBeenCalledOnce()
+    expect(listenSessions[0].close).toHaveBeenCalledOnce()
+    expect(translateCalls).toContainEqual({ text: 'provider terminal final', targetLang: 'ja' })
+    expect(pipeline.getStore().finalSegments()).toContainEqual(
+      expect.objectContaining({ text: 'provider terminal final', translations: { ja: 'ja訳:provider terminal final' } })
+    )
+  })
+
+  it('provider terminal timeout is canonical incomplete, never complete', async () => {
+    vi.useFakeTimers()
+    const pipeline = new ListenPipeline(() => null)
+    await flush()
+    await pipeline.start({ meetingLang: 'zh', myLang: 'ja' })
+    listenSessions[0].flush.mockImplementationOnce(() => new Promise<void>(() => undefined))
+
+    const stopping = pipeline.stop()
+    await vi.advanceTimersByTimeAsync(2_100)
+    const status = await stopping
+
+    expect(status.lastMeetingOutcome).toMatchObject({
+      kind: 'incomplete',
+      issues: [expect.objectContaining({ stage: 'remote-flush', kind: 'timeout' })]
+    })
+  })
+
+  it('provider and terminal translation errors produce canonical failed', async () => {
+    const pipeline = new ListenPipeline(() => null)
+    await flush()
+    await pipeline.start({ meetingLang: 'zh', myLang: 'ja' })
+    pipeline.setSessionStamp('')
+    setTranslatorError(new Error('terminal translator unavailable'))
+    listenSessions[0].emit({
+      utteranceId: 'terminal-translation-error', text: '終了前の発言', isFinal: true,
+      lang: 'zh', startMs: 0, endMs: 500
+    })
+    await flush()
+    listenSessions[0].flush.mockRejectedValueOnce(new Error('terminal provider error'))
+
+    const status = await pipeline.stop()
+    expect(status.lastMeetingOutcome?.kind).toBe('failed')
+    expect(status.lastMeetingOutcome?.issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ stage: 'remote-flush', kind: 'error' }),
+      expect.objectContaining({ stage: 'translation', kind: 'error' })
+    ]))
+  })
+})
+
+describe('P22: typed production outcomes', () => {
+  it('Speak terminal outcomeをactual transcript/storeへ同一effect keyで永続化する', async () => {
+    const pipeline = new ListenPipeline(() => null)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    pipeline.addSpeakSegment('me-u1', '確認します', 'I will check', undefined, {
+      effectKey: 'me-u1', kind: 'playback-completed', playbackGeneration: 3,
+      playedFrames: 480, routeProof: 'diagnostics-unavailable'
+    })
+    expect(pipeline.getStore().finalSegments()).toContainEqual(expect.objectContaining({
+      id: 'me-u1', speechOutcome: expect.objectContaining({
+        effectKey: 'me-u1', kind: 'playback-completed', routeProof: 'diagnostics-unavailable'
+      })
+    }))
+  })
+
+  it('retryable translation dependency failureをtyped保存しprovider refreshで回復する', async () => {
+    const pipeline = new ListenPipeline(() => null)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    setTranslatorError(new Error('adapter temporarily unavailable'))
+    listenSessions[0].emit({
+      utteranceId: 'retry-translation', text: 'retry me', isFinal: true,
+      lang: 'en', startMs: 0, endMs: 500
+    })
+    await flush()
+    expect(pipeline.getStore().finalSegments()[0].translationOutcomes?.ja).toMatchObject({
+      kind: 'failed', retryable: true, reason: 'adapter-failed'
+    })
+
+    setTranslatorError(null)
+    await pipeline.refreshProviders()
+    await flush()
+    expect(pipeline.getStore().finalSegments()[0].translationOutcomes?.ja).toMatchObject({
+      kind: 'translated', provider: 'mock-translator'
+    })
   })
 })
 
@@ -245,7 +355,7 @@ describe('S13-1/R20: スレッド初期化', () => {
     await flush()
     expect(pipeline.getStore().finalSegments()).toHaveLength(1)
 
-    pipeline.resetThread('meeting-test-2')
+    await pipeline.resetThread('meeting-test-2')
 
     expect(pipeline.getStore().finalSegments()).toHaveLength(0)
     expect(pipeline.getStore().brief.agenda).toBe('価格戦略')
@@ -265,7 +375,7 @@ describe('S13-1/R20: スレッド初期化', () => {
     await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
 
     listenSessions[0].emit({ utteranceId: 'u1', text: 'old thread', isFinal: true, lang: 'en', startMs: 0, endMs: 900 })
-    pipeline.resetThread('meeting-test-2') // 翻訳ジョブ完了前に初期化
+    await pipeline.resetThread('meeting-test-2') // 翻訳ジョブ完了前に初期化
     await flush()
 
     expect(pipeline.getStore().finalSegments()).toHaveLength(0)

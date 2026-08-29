@@ -1,3 +1,5 @@
+import { hasExactCommercialLaunchModes } from '@shared/commercialLaunchProfile'
+export type { CommercialRunwaySnapshot } from '@shared/commercialLaunchProfile'
 export const BILLING_MODES = ['listen', 'consecutive', 'simul'] as const
 export type BillingMode = (typeof BILLING_MODES)[number]
 export type WarnLevel = 90 | 20 | 10 | 5 | null
@@ -128,7 +130,7 @@ function parseFreshness(value: unknown): Freshness | null {
 }
 
 function parseModeNumbers(value: unknown): Record<BillingMode, number> | null {
-  if (!record(value)) return null
+  if (!record(value) || !hasExactCommercialLaunchModes(value)) return null
   if (!BILLING_MODES.every((mode) => nonNegativeInteger(value[mode]))) return null
   return {
     listen: value.listen as number,
@@ -138,7 +140,7 @@ function parseModeNumbers(value: unknown): Record<BillingMode, number> | null {
 }
 
 function parseModeWarnings(value: unknown): Record<BillingMode, WarnLevel> | null {
-  if (!record(value) || !BILLING_MODES.every((mode) => WARN_LEVELS.has(value[mode] as WarnLevel))) return null
+  if (!record(value) || !hasExactCommercialLaunchModes(value) || !BILLING_MODES.every((mode) => WARN_LEVELS.has(value[mode] as WarnLevel))) return null
   return {
     listen: value.listen as WarnLevel,
     consecutive: value.consecutive as WarnLevel,

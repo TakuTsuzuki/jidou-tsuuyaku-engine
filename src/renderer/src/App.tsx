@@ -115,6 +115,7 @@ export function App(): React.JSX.Element {
   const [settingsSuspended, setSettingsSuspended] = useState(false)
   const [billingState, setBillingState] = useState<BillingState>(initialBillingState)
   const [billingMoney, setBillingMoney] = useState<MoneySnapshot | null>(null)
+  const [commercialRunway, setCommercialRunway] = useState<import('./billing/types').CommercialRunwaySnapshot | null>(null)
   const [billingPrice, setBillingPrice] = useState<PriceSnapshot | null>(null)
   const [billingAction, setBillingAction] = useState<PurchaseActionPresentation | null>(null)
   const [billingSnapshotId, setBillingSnapshotId] = useState<string | null>(null)
@@ -312,6 +313,10 @@ export function App(): React.JSX.Element {
           const nextMoney = parseMoneySnapshot(event.money)
           if (nextMoney) setBillingMoney(nextMoney)
         }
+        if (event.type === 'runway_snapshot' && typeof (event as { runway?: unknown }).runway === 'object') {
+          setCommercialRunway((event as { runway: import('./billing/types').CommercialRunwaySnapshot }).runway)
+        }
+        if (event.type === 'runway_unavailable') setCommercialRunway(null)
         if (event.type === 'quota_exhausted') setBillingBanner('exhausted')
         if (event.type === 'purchase_prompt' ||
           (event.type === 'quota_warning' && (event.level === 10 || event.level === 5))) {
@@ -514,7 +519,8 @@ export function App(): React.JSX.Element {
   const toggleListen = useCallback(async () => {
     try {
       if (status?.listening) {
-        await window.cockpit?.listenStop()
+        const stopped = await window.cockpit?.listenStop() as AppStatus | undefined
+        if (stopped) setStatus(stopped)
         // S26: 停止で自動保存されたセッションを一覧へ反映(議事録の非同期生成分は追い掛け更新)
         refreshHistory()
         setTimeout(refreshHistory, 5000)
@@ -758,7 +764,9 @@ export function App(): React.JSX.Element {
             : applyLayout({ ...layout, rightVisible: !layout.rightVisible }, true)}
           onOpenMenu={openOverflowMenu}
           onToggleListen={() => void toggleListen()}
-          onToggleRecording={() => void window.cockpit?.setRecording(!status?.recordingEnabled)}
+          onToggleRecording={() => void window.cockpit?.setRecording(status?.recordingEnabled
+            ? { enabled: false }
+            : { enabled: true, policyVersion: 'recording-v1', attestedAt: new Date().toISOString() })}
           onToggleLive={() => void window.cockpit?.speakLive(speakState.phase !== 'live')}
           onOpenSettings={() => {
             setSettingsFocus(null)
@@ -805,6 +813,15 @@ export function App(): React.JSX.Element {
                         .join(' / ')}
                     </span>
                   )}
+                {viewing.finalization && viewing.finalization.kind !== 'complete' && (
+                  <span
+                    className="viewing-health"
+                    role="status"
+                    title="会議終了時に一部の処理が確定しませんでした"
+                  >
+                    ⚠ 終了処理{viewing.finalization.kind === 'failed' ? '失敗' : '未完了'}
+                  </span>
+                )}
                 <button className="secondary mini" onClick={() => setViewing(null)}>
                   ライブへ戻る
                 </button>
@@ -922,6 +939,7 @@ export function App(): React.JSX.Element {
             purchaseAction={billingAction}
             locale={navigator.language || 'ja-JP'}
             currentLaneLabel={status?.processingMode === 'local' ? 'ローカル処理' : 'クラウド処理'}
+            runway={commercialRunway}
             onPurchaseAction={() => {
               preparePurchase()
               return billingGatewayRef.current.beginPurchase()

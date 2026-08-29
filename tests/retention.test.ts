@@ -140,6 +140,31 @@ describe('S35-9 main/retention: purge・保護印・上限執行(実fs)', () => 
     expect(new Set(seqs).size).toBe(seqs.length)
   })
 
+  it('P13/A-13: 個別削除失敗のpathはpurgedへ進めず、残存pathとして返す', async () => {
+    const d = dir('partial-failure')
+    const audioDir = join(d, 'audio')
+    mkdirSync(audioDir, { recursive: true })
+    writeFileSync(join(audioDir, 'remote.wav'), Buffer.alloc(4))
+    writeFileSync(join(audioDir, 'mic.wav'), Buffer.alloc(4))
+    writeFileSync(join(d, 'audio.jsonl'), [
+      encodeEventLine({ v: 1, seq: 1, at: 1, kind: 'chunk-open', chunk: { path: 'audio/remote.wav', channel: 'remote', startMs: 0, sampleRate: 16000 } }),
+      encodeEventLine({ v: 1, seq: 2, at: 1, kind: 'chunk-close', path: 'audio/remote.wav', durationMs: 1 }),
+      encodeEventLine({ v: 1, seq: 3, at: 1, kind: 'chunk-open', chunk: { path: 'audio/mic.wav', channel: 'mic', startMs: 0, sampleRate: 16000 } }),
+      encodeEventLine({ v: 1, seq: 4, at: 1, kind: 'chunk-close', path: 'audio/mic.wav', durationMs: 1 })
+    ].join(''))
+    const result = await purgeMeetingAudio(d, async (path) => {
+      if (path.endsWith('mic.wav')) throw new Error('busy')
+      rmSync(path)
+    })
+    expect(result.failedPaths).toEqual(['audio/mic.wav'])
+    expect(result.remainingPaths).toEqual(['audio/mic.wav'])
+    expect(foldAudioChunks(parseAudioEventLines(readFileSync(join(d, 'audio.jsonl'), 'utf8')).events))
+      .toEqual(expect.arrayContaining([
+        expect.objectContaining({ path: 'audio/remote.wav', purged: true }),
+        expect.objectContaining({ path: 'audio/mic.wav', purged: false })
+      ]))
+  })
+
   it('purge済みの再purgeは何もしない(purgedイベントを重ねない)', async () => {
     makeMeeting('meeting-20260816-120000', [1000])
     const d = dir('meeting-20260816-120000')

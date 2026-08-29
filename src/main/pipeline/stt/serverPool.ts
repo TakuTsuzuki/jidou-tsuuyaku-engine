@@ -15,6 +15,8 @@ export interface WhisperPoolConfig {
   threads: number
   /** チャンネル→ポート(config.localWhisper.ports に集約) */
   ports: Record<WhisperChannel, number>
+  /** 1回の/inference上限。超過は既存の再取得+1回retryへ合流する。 */
+  inferenceTimeoutMs: number
 }
 
 const servers = new Map<number, ChildProcess>()

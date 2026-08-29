@@ -1,5 +1,6 @@
 import type { ListenOptions } from '@shared/types'
 import type { RelayCloudAttemptEpoch } from '@shared/languageProfile'
+import type { CommercialRunwaySnapshot } from '@shared/commercialLaunchProfile'
 import type { MoneySnapshot } from '../renderer/src/billing/types'
 import type { SttProvider } from './pipeline/stt/SttProvider'
 import type { TranslationProvider } from './pipeline/translate/Translator'
@@ -15,9 +16,10 @@ import type {
 } from './language/translationFeatureAvailability'
 
 export interface CommercialRelayUiEvent {
-  type: 'quota_warning' | 'purchase_prompt' | 'quota_exhausted' | 'usage_evidence' | 'translation_gap'
+  type: 'quota_warning' | 'purchase_prompt' | 'quota_exhausted' | 'usage_evidence' | 'translation_gap' | 'runway_snapshot' | 'runway_unavailable'
   remainingSeconds?: number
   level?: number
+  runway?: CommercialRunwaySnapshot
 }
 
 export interface CommercialRelayHooks {

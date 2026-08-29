@@ -7,7 +7,12 @@ import { DEFAULT_SETTINGS } from '@shared/types'
 const electronMock = vi.hoisted(() => ({ userDataDir: '' }))
 
 vi.mock('electron', () => ({
-  app: { getPath: () => electronMock.userDataDir }
+  app: { getPath: () => electronMock.userDataDir },
+  safeStorage: {
+    isEncryptionAvailable: () => true,
+    encryptString: (value: string) => Buffer.from(value, 'utf8'),
+    decryptString: (value: Buffer) => value.toString('utf8')
+  }
 }))
 
 import {

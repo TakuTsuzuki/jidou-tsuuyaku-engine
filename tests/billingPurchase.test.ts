@@ -134,6 +134,16 @@ describe('S38-4 / T103 Commercial purchase coordinator', () => {
     })
   })
 
+  it('launch mode setはlisten/consecutive/simul完全一致でexperimental追加も拒否する', async () => {
+    const body = structuredClone(catalog)
+    body.products[0].estimated_seconds_by_mode = {
+      ...body.products[0].estimated_seconds_by_mode,
+      experimental: 1
+    } as never
+    const f = fixture({ getCatalog: vi.fn().mockResolvedValue({ etag: '"catalog-v1"', body }) })
+    await expect(f.coordinator.loadCatalog()).rejects.toThrow('invalid_catalog')
+  })
+
   it('confirm二重押下は1 intent/1 key/owned GET/1 browser openへ収束する', async () => {
     const f = fixture()
     const snapshot = await f.coordinator.loadCatalog()
@@ -146,6 +156,30 @@ describe('S38-4 / T103 Commercial purchase coordinator', () => {
     expect(f.api.getPurchaseStatus).toHaveBeenCalledTimes(1)
     expect(f.opened).toEqual([checkout.checkout_url])
     expect(JSON.stringify(f.coordinator.publicState())).not.toMatch(/checkout\.stripe|key_1/u)
+  })
+
+  it('dispose seals total purchase admission, aborts pending POST, and prevents late browser effect until explicit new lifecycle', async () => {
+    let postSignal: AbortSignal | undefined
+    const createPackCheckout = vi.fn(async (_request, signal: AbortSignal) => {
+      postSignal = signal
+      return await new Promise<never>((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true })
+      })
+    })
+    const f = fixture({ createPackCheckout })
+    const snapshot = await f.coordinator.loadCatalog()
+    const pending = f.coordinator.confirm(snapshot.catalogSnapshotId)
+    await vi.waitFor(() => expect(createPackCheckout).toHaveBeenCalledOnce())
+    f.coordinator.dispose()
+    await expect(pending).resolves.toEqual({ kind: 'temporarily_unavailable', retryable: true })
+    expect(postSignal?.aborted).toBe(true)
+    expect(f.opened).toEqual([])
+    await expect(f.coordinator.confirm(snapshot.catalogSnapshotId))
+      .resolves.toEqual({ kind: 'temporarily_unavailable', retryable: true })
+    expect(createPackCheckout).toHaveBeenCalledOnce()
+
+    f.coordinator.openAdmission()
+    await expect(f.coordinator.loadCatalog()).resolves.toMatchObject({ product: { amountJpy: 1000 } })
   })
 
   it.each(['confirm', 'reopen', 'legal'] as const)('%sのopenExternalがnever-resolveでも10秒でcallerを解放しlate settlementを無視する', async (operation) => {
