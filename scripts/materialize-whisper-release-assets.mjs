@@ -47,6 +47,11 @@ const target = resolve(root, WHISPER_RUNTIME_RELATIVE)
 const targetParent = dirname(target)
 const staging = join(targetParent, `.bin-materializing-${process.pid}`)
 const backup = join(targetParent, `.bin-previous-${process.pid}`)
+if (existsSync(target)) {
+  verifyWhisperReleaseAssets(root)
+  process.stdout.write(`OK ${WHISPER_RUNTIME_RELATIVE} source=${WHISPER_SOURCE_AUTHORITY.commit} reused=true\n`)
+  process.exit(0)
+}
 try {
   const configureArgs = ['-S', source, '-B', build, '-DCMAKE_BUILD_TYPE=Release']
   for (const [key, value] of Object.entries(WHISPER_BUILD_OPTIONS)) configureArgs.push(`-D${key}=${value}`)
