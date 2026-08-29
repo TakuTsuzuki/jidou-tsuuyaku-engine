@@ -10,6 +10,7 @@ import type {
 import type { MeetingState } from './pipeline/context/meetingState'
 import { estimateTokens } from './pipeline/profile/tokens'
 import { transcriptJournalSnapshot } from './ipcSend'
+import { contentFreeDebugErrorClass } from './debugPrivacy'
 
 export interface DebugListen {
   getStatus(): AppStatus
@@ -118,7 +119,10 @@ async function handleRequest(
     json(res, result.status, result.body)
   } catch (err) {
     const status = err instanceof HttpError ? err.status : 500
-    json(res, status, { error: (err as Error).message })
+    const error = process.env.JIDO_DEBUG === '1' && process.env.JIDO_E2E !== '1'
+      ? contentFreeDebugErrorClass(err)
+      : (err as Error).message
+    json(res, status, { error })
   }
 }
 
@@ -139,6 +143,31 @@ export async function dispatchDebugRequest(
     return { status: 200, body: transcriptJournalSnapshot() }
   }
   if (method === 'GET' && url.pathname === '/state') {
+    if (process.env.JIDO_DEBUG === '1' && process.env.JIDO_E2E !== '1') {
+      const status = listen.getStatus()
+      return {
+        status: 200,
+        body: {
+          status: {
+            listening: status.listening,
+            recordingEnabled: status.recordingEnabled ?? false,
+            sttReady: status.sttReady,
+            translatorReady: status.translatorReady,
+            processingMode: status.processingMode ?? 'unknown',
+            cloudActive: status.cloudActive ?? null,
+            pttReady: status.pttReady ?? null
+          },
+          speak: speak.phaseNow(),
+          speakPhase: speak.phaseNow(),
+          rtAudioBytes: speak.rtAudioBytes,
+          ttsAudioBytes: speak.ttsAudioBytes,
+          liveEngine: speak.liveEngineNow(),
+          flow: speak.flowCounters(),
+          listenFlow: listen.listenFlow(),
+          segmentCount: listen.getStore().finalSegments().length
+        }
+      }
+    }
     return {
       status: 200,
       body: {

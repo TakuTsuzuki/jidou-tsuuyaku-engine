@@ -272,7 +272,6 @@ export class SpeakController {
       endStreamPlayback: (abort) => this.playback.endStream(abort),
       setState: (s) => this.setState(s),
       onMessage: (message) => this.onMessage?.(message),
-      onDebugText: (kind, text) => this.onDebugText?.(kind, text),
       onTranscript: (draft) => this.onTranscript?.(draft)
     })
   }
@@ -768,13 +767,7 @@ export class SpeakController {
   }
 
 
-  /** S9-6拡張: JIDO_DEBUG時のみindex.tsが設定する送出音声の傍受口(デバッグ録音用) */
-  onDebugAudioOut?: (buf: ArrayBuffer) => void
-
-  /** S9-6拡張v3: JIDO_DEBUG時のみindex.tsが設定する内部テキストの傍受口(dbg-texts JSONL用) */
-  onDebugText?: (kind: 'source' | 'spoken', text: string) => void
-
-  /** S9-6拡張: 内部テキストの観測(認識ソース/送出訳。読み取り専用/state用) */
+  /** E2E操作モードの内部テキスト観測。JIDO_DEBUG /stateには公開しない。 */
   debugTexts(): { source: string; spoken: string } {
     // live中はliveレーンの入力書き起こし/送出訳(v3で追加)、それ以外は逐次レーンの値
     return this.phaseNow() === 'live' ? this.live.textsNow() : this.consecutive.textsNow()
@@ -783,7 +776,6 @@ export class SpeakController {
   /** S33-4b: realtime/live翻訳音声(24k PCM16)をネイティブ再生へ投入する。 */
   private sendRealtimeAudio(buf: ArrayBuffer): boolean {
     const now = Date.now()
-    this.onDebugAudioOut?.(buf)
     const { accepted } = this.playback.pushStreamChunk(buf)
     if (!accepted) return false
     // S35-8: 送出成功分だけをaiチャンネルへ録音(=S4-6の「実際に流そうとした音声」)

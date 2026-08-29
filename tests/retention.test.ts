@@ -9,7 +9,8 @@ import {
   meetingAudioBytes,
   purgeMeetingAudio,
   setAudioProtected,
-  enforceAudioRetention
+  enforceAudioRetention,
+  formatAudioRetentionOutcome
 } from '../src/main/retention'
 import {
   encodeEventLine,
@@ -194,8 +195,11 @@ describe('S35-9 main/retention: purge・保護印・上限執行(実fs)', () => 
     makeMeeting('meeting-20260815-100000', [600]) // 次に古い→消える
     makeMeeting('meeting-20260816-100000', [600]) // 最新→残る
     setAudioProtected(dir('meeting-20260814-100000'), true)
-    const purged = await enforceAudioRetention(base, 1300, async (p) => rmSync(p))
-    expect(purged).toEqual(['meeting-20260815-100000'])
+    const outcome = await enforceAudioRetention(base, 1300, async (p) => rmSync(p))
+    expect(outcome).toEqual({
+      purgedStamps: ['meeting-20260815-100000'],
+      failedMeetings: []
+    })
     expect(existsSync(join(dir('meeting-20260814-100000'), 'audio', 'remote-0.wav'))).toBe(true)
     expect(existsSync(join(dir('meeting-20260815-100000'), 'audio', 'remote-0.wav'))).toBe(false)
     expect(existsSync(join(dir('meeting-20260816-100000'), 'audio', 'remote-0.wav'))).toBe(true)
@@ -205,7 +209,37 @@ describe('S35-9 main/retention: purge・保護印・上限執行(実fs)', () => 
 
   it('enforceAudioRetention: 上限内なら何もしない', async () => {
     makeMeeting('meeting-20260816-100000', [600])
-    const purged = await enforceAudioRetention(base, 10_000, async (p) => rmSync(p))
-    expect(purged).toEqual([])
+    const outcome = await enforceAudioRetention(base, 10_000, async (p) => rmSync(p))
+    expect(outcome).toEqual({ purgedStamps: [], failedMeetings: [] })
+    expect(formatAudioRetentionOutcome(outcome)).toBeNull()
+  })
+
+  it('S2: unlink失敗を成功件数に含めず、残存WAVを次回の削除で再試行できる', async () => {
+    const stamp = 'meeting-20260815-100000'
+    makeMeeting(stamp, [600, 400])
+    const first = await enforceAudioRetention(base, 0, async (path) => {
+      if (path.endsWith('remote-1.wav')) throw new Error('busy')
+      rmSync(path)
+    })
+
+    expect(first).toEqual({
+      purgedStamps: [],
+      failedMeetings: [{
+        stamp,
+        failedPaths: ['audio/remote-1.wav'],
+        remainingPaths: ['audio/remote-1.wav']
+      }]
+    })
+    expect(existsSync(join(dir(stamp), 'audio', 'remote-1.wav'))).toBe(true)
+    expect(formatAudioRetentionOutcome(first)).toBe(
+      '古い会議1件の録音を削除できず、WAVが残っています。履歴の「録音のみ削除」から再試行できます。'
+    )
+
+    const retry = await enforceAudioRetention(base, 0, async (path) => rmSync(path))
+    expect(retry).toEqual({ purgedStamps: [stamp], failedMeetings: [] })
+    expect(existsSync(join(dir(stamp), 'audio', 'remote-1.wav'))).toBe(false)
+    expect(formatAudioRetentionOutcome(retry)).toBe(
+      '録音の合計が上限を超えたため、古い会議1件の音声を削除しました(文字・議事録は残っています)'
+    )
   })
 })

@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes } from 'node:crypto'
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync, writeSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { app, safeStorage, shell } from 'electron'
@@ -216,6 +216,9 @@ export class CommercialController {
   private readonly activeRequests = new Set<AbortController>()
   private profile: CommercialProfile | null = null
   private readonly supportStatusTokens = new Map<string, string>()
+  private readonly appBootMeasurementId = randomUUID()
+  private readonly appBootOccurredAt = new Date().toISOString()
+  private appBootMeasurementRecorded = false
   /**
    * 01 §5: 同一購入試行の再送は同じIdempotency-Keyで既存purchase_intentの
    * checkout_urlを再現させる(応答喪失でpurchase行・Checkoutを増やさない)。
@@ -337,6 +340,28 @@ export class CommercialController {
     } catch (error) {
       if (this.toErrorCode(error) === 'stale_token') this.logout()
       return { ok: false, code: this.toErrorCode(error) }
+    }
+  }
+
+  /** Best-effort experiment funnel marker. The fixed body cannot carry meeting content or secrets. */
+  async recordAppBootMeasurement(): Promise<boolean> {
+    if (this.appBootMeasurementRecorded) return true
+    try {
+      const body = await this.apiJson<Record<string, unknown>>('/api/initial-market/measurements', {
+        method: 'POST',
+        body: JSON.stringify({
+          event_id: this.appBootMeasurementId,
+          milestone: 'app_boot',
+          occurred_at: this.appBootOccurredAt
+        })
+      })
+      if (body.accepted !== true || typeof body.idempotent !== 'boolean' || !uuidValue(body.event_id)) {
+        return false
+      }
+      this.appBootMeasurementRecorded = true
+      return true
+    } catch {
+      return false
     }
   }
 

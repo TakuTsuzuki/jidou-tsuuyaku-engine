@@ -505,7 +505,14 @@ const serverEventValidators: Record<string, (event: Record<string, unknown>) => 
     replayEnvelope(event) &&
     isNonNegativeInteger(event.from_ms) &&
     isNonNegativeInteger(event.to_ms) &&
-    event.reason === 'watermark_recovery_unavailable'
+    event.reason === 'watermark_recovery_unavailable',
+  delivery_challenge: (event) =>
+    replayEnvelope(event) &&
+    isString(event.usage_event_id) && UUID.test(event.usage_event_id) &&
+    isNonNegativeInteger(event.usage_generation) &&
+    isPositiveInteger(event.applies_to_seq) &&
+    isNonNegativeInteger(event.provided_duration_ms) &&
+    (event.provided_duration_ms as number) <= 21_600_000
 }
 
 /** unknown typeは前方互換のためnull、既知typeの契約違反はprotocol_error。 */
@@ -524,7 +531,8 @@ const replayableTypes = new Set([
   'quota_warning',
   'purchase_prompt',
   'quota_exhausted',
-  'translation_gap'
+  'translation_gap',
+  'delivery_challenge'
 ])
 
 const stablePayload = (value: Record<string, unknown>): string => {

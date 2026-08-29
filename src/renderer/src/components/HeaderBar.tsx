@@ -6,6 +6,7 @@ import { HeaderLanguageControls } from './language/HeaderLanguageControls'
 import type { RefObject } from 'react'
 import { SttRecoveryBanner } from './SttRecoveryBanner'
 import { whisperModelPresentation } from '@shared/whisperModelStatus'
+import { LOCAL_MEETING_RETENTION_DISCLOSURE_JA } from '@shared/retention'
 
 /**
  * 上部ツールバー(S26-7 / DESIGN-UI-COCKPIT-V2 v1.6)。情報設計の思想:
@@ -92,8 +93,8 @@ export function HeaderBar({
         aria-checked={recording}
         title={
           recording
-            ? '録音をオフにする(以後の音声は保存されません。ここまでに録音した分は残ります)'
-            : '録音は既定でオフです。この会議の音声を残す場合は、相手の許可を得てからオンにしてください(オンにした時点から録音)。文字起こしと議事録は録音がオフでも保存されます'
+            ? `録音をオフにする(以後の音声は保存されません。ここまでに録音した分は残ります)。${LOCAL_MEETING_RETENTION_DISCLOSURE_JA}`
+            : `録音は既定でオフです。この会議の音声を残す場合は、相手の許可を得てからオンにしてください(オンにした時点から録音)。${LOCAL_MEETING_RETENTION_DISCLOSURE_JA}`
         }
         onClick={onToggleRecording}
       >

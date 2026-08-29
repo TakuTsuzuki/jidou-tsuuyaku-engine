@@ -28,6 +28,7 @@ import type { TtsProvider } from '../pipeline/tts/TtsProvider'
 import type { ContextStore } from '../pipeline/context/ContextStore'
 import { finalizeTranscriptPair } from './transcriptAgent'
 import { getOpenAiApiKey } from '../credentials'
+import { contentFreeDebugErrorClass } from '../debugPrivacy'
 
 /** コーディネータ(src/main/speak.ts)から注入する横断機能。 */
 export interface ConsecutiveInterpreterDeps {
@@ -97,7 +98,7 @@ export class ConsecutiveInterpreter {
   private rtSource = ''
   private rtSpoken = ''
 
-  /** S9-6拡張: 内部テキストの観測(読み取り専用/state用。JIDO_DEBUGデバッグ環境) */
+  /** E2E操作モードの/state用内部テキスト観測。 */
   textsNow(): { source: string; spoken: string } {
     return { source: this.rtSource, spoken: this.rtSpoken }
   }
@@ -149,11 +150,13 @@ export class ConsecutiveInterpreter {
         sampleRate: config.listen.stt.sampleRate,
         channel: 'my', // S1-9: 相手ch専用プロセスをブロックしない
         onEvent: (e) => {
-          if (process.env.JIDO_E2E === '1' || process.env.JIDO_DEBUG === '1') {
+          if (process.env.JIDO_E2E === '1') {
             if (e.isFinal)
               console.log(
                 `[dbg] seq stt final lang=${e.lang} myLang=${this.deps.getLangs().myLang} text="${e.text}"`
               )
+          } else if (process.env.JIDO_DEBUG === '1' && e.isFinal) {
+            console.log(`[dbg] seq stt final lang=${e.lang} chars=${[...e.text].length}`)
           }
           if (this.deps.phaseNow() !== 'recording') return
           const accept = acceptInterpreterUtterance(e.lang, this.deps.getLangs().myLang)
@@ -385,8 +388,10 @@ export class ConsecutiveInterpreter {
     if (this.deps.phaseNow() !== 'recording') return
 
     const source = this.joinedText().trim()
-    if (process.env.JIDO_E2E === '1' || process.env.JIDO_DEBUG === '1') {
+    if (process.env.JIDO_E2E === '1') {
       console.log(`[dbg] seq commit source="${source}" parts=${this.parts.length}`)
+    } else if (process.env.JIDO_DEBUG === '1') {
+      console.log(`[dbg] seq commit sourceChars=${[...source].length} parts=${this.parts.length}`)
     }
     if (!source) {
       this.deps.setState({ phase: 'idle' })
@@ -422,8 +427,10 @@ export class ConsecutiveInterpreter {
           this.deps.onMessage?.('翻訳エンジンが応答を拒否したため原文を読み上げます')
         }
       } catch (err) {
-        if (process.env.JIDO_E2E === '1' || process.env.JIDO_DEBUG === '1') {
+        if (process.env.JIDO_E2E === '1') {
           console.log(`[dbg] seq translate FAILED: ${(err as Error).message}`)
+        } else if (process.env.JIDO_DEBUG === '1') {
+          console.log(`[dbg] seq translate FAILED class=${contentFreeDebugErrorClass(err)}`)
         }
         // 翻訳失敗時は原文読み上げにフォールバック
       }

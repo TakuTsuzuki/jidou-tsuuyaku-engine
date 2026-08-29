@@ -59,6 +59,16 @@ function wavFiles(sessionDir: string): string[] {
   return readdirSync(audioDir).filter((f) => f.endsWith('.wav'))
 }
 
+function descendantFiles(directory: string, prefix = ''): string[] {
+  if (!existsSync(directory)) return []
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const relative = join(prefix, entry.name)
+    return entry.isDirectory()
+      ? descendantFiles(join(directory, entry.name), relative)
+      : [relative]
+  })
+}
+
 function authorize(pipeline: ListenPipeline): Promise<void> {
   const meetingId = pipeline.currentMeetingId()
   if (!meetingId) throw new Error('test meeting missing')
@@ -77,6 +87,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  delete process.env.JIDO_DEBUG
   vi.clearAllTimers()
   vi.useRealTimers()
   vi.clearAllMocks()
@@ -107,6 +118,22 @@ describe('S47-1: 録音は既定オフ(文字起こし・議事録アプリが�
     expect(wavFiles(dir!)).toEqual([])
     // 会議フォルダ(文字起こし・議事録の保存先)は録音オフでも開設される
     expect(existsSync(dir!)).toBe(true)
+  })
+
+  it('JIDO_DEBUG=1でもauthorizationなしのproduction pipelineはraw WAV/debug JSONLを開かない', async () => {
+    process.env.JIDO_DEBUG = '1'
+    const pipeline = newPipeline()
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    pipeline.pushAudio(silentFrame())
+    pipeline.pushMyAudio(silentFrame())
+    const dir = pipeline.currentSessionDir()!
+    await pipeline.stop()
+
+    const files = descendantFiles(dir)
+    expect(pipeline.getStatus().recordingEnabled).toBe(false)
+    expect(files.filter((file) => file.endsWith('.wav'))).toEqual([])
+    expect(files.filter((file) => /(?:^|\/)dbg-.*\.jsonl$/u.test(file))).toEqual([])
   })
 
   it('録音オフの間はaiチャンネルの書き込み先も供給しない', async () => {

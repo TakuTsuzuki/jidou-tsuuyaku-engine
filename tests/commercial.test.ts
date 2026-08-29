@@ -426,6 +426,26 @@ describe('S38 / T98 Commercial UI security boundary', () => {
           })
         }
       })
+
+      it('initial-market app_bootは内容非保持の固定schemaで送り、失敗再試行は同じevent idを使う', async () => {
+        installAuthBytes()
+        const fetchSpy = vi.spyOn(globalThis, 'fetch')
+          .mockRejectedValueOnce(new Error('offline'))
+          .mockResolvedValueOnce(new Response(JSON.stringify({
+            accepted: true, idempotent: false, event_id: '00000000-0000-4000-8000-000000000001'
+          }), { status: 202, headers: { 'content-type': 'application/json' } }))
+        const controller = new CommercialController()
+        await expect(controller.recordAppBootMeasurement()).resolves.toBe(false)
+        await expect(controller.recordAppBootMeasurement()).resolves.toBe(true)
+        const bodies = fetchSpy.mock.calls.map(([, init]) => JSON.parse(String(init?.body)) as Record<string, unknown>)
+        expect(bodies[0]?.event_id).toBe(bodies[1]?.event_id)
+        expect(bodies[0]).toEqual({
+          event_id: bodies[0]?.event_id,
+          milestone: 'app_boot',
+          occurred_at: expect.any(String)
+        })
+        expect(JSON.stringify(bodies)).not.toMatch(/audio|transcript|translation|body|payload|secret|token|credential|text/iu)
+      })
     })
   })
 

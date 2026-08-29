@@ -238,6 +238,7 @@ export function createCommercialEdition(dependencies: CommercialEditionDependenc
     },
     async recoverPurchase(): Promise<void> {
       if (!(await ensurePurchaseAccount())) return
+      await controller.recordAppBootMeasurement()
       await refreshAndPublishQuota().catch(() => undefined)
       await purchase.resume().then(() => undefined).catch(() => undefined)
     },

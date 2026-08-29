@@ -121,8 +121,8 @@ export const HELPER_PROCESS_DECLARATIONS: readonly HelperProcessDeclaration[] = 
   {
     module: 'main/audio/micFeed.ts',
     helper:
-      'audio-feed(S33-4a: 自分マイクのネイティブ取込。mic=Listen/Speak取込区間の48k取込 / ' +
-      'debug-vmic=JIDO_DEBUG時の仮想マイク最終ミックス録音)',
+      'audio-feed(S33-4a: 自分マイクのネイティブ取込。' +
+      'mic=Listen/Speak取込区間の48k取込 / self-test=S6-7自己診断)',
     ownership: 'session',
     acquisition: 'createMicFeed'
   },
@@ -274,11 +274,11 @@ export function createVoiceAgent(session: 'live', options: VoiceAgentOptions): V
 
 /**
  * S33-4a: 自分マイクのネイティブ取込セッション。
- * mic=Listen/Speak取込区間(区間判定=micRouting.myMicCaptureActive。start/stopは
- * MicSessionControllerが所有) / debug-vmic=JIDO_DEBUG時の観測録音(アプリと同寿命)。
+ * mic=Listen/Speak取込区間(区間判=micRouting.myMicCaptureActive。start/stopは
+ * MicSessionControllerが所有) / self-test=S6-7の診断区間。
  * VoiceAgent(live)と同じaudio-feedバイナリだが**プロセスは別**(CORE-1: 集約は共用ではない)
  */
-export type MicFeedSession = 'mic' | 'debug-vmic' | 'self-test'
+export type MicFeedSession = 'mic' | 'self-test'
 
 export function createMicFeed(session: MicFeedSession, options: MicFeedOptions): MicFeed {
   const feed = new MicFeed({ deviceUidForName: cachedDeviceUidForName, ...options })

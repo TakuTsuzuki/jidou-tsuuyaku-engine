@@ -31,7 +31,7 @@ import {
   probeAudioJournalWrite
 } from './sessionLog'
 import { MeetingRecorder } from './pipeline/capture/recorder'
-import { enforceAudioRetention } from './retention'
+import { enforceAudioRetention, formatAudioRetentionOutcome } from './retention'
 import { unlink } from 'node:fs/promises'
 import type { AiAudioTarget } from './speak/aiAudio'
 import { resolveSpeakTimes } from '@shared/speakTiming'
@@ -829,12 +829,9 @@ export class ListenPipeline {
         config.retention.maxAudioTotalBytes,
         (p) => unlink(p)
       )
-        .then((purged) => {
-          if (purged.length > 0) {
-            this.announceMessage(
-              `録音の合計が上限を超えたため、古い会議${purged.length}件の音声を削除しました(文字・議事録は残っています)`
-            )
-          }
+        .then((outcome) => {
+          const message = formatAudioRetentionOutcome(outcome)
+          if (message) this.announceMessage(message)
         })
         .catch(() => {})
     } catch {

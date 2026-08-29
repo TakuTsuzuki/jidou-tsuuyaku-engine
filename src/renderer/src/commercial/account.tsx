@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { getCommercialErrorCopy } from './errorCopy'
 import { IPC } from '@shared/ipc'
+import { LOCAL_MEETING_RETENTION_DISCLOSURE_JA } from '@shared/retention'
 
 interface Profile {
   accountState: string
@@ -186,6 +187,7 @@ export function CommercialAccountSettings(): React.JSX.Element {
     <section data-edition-marker="jido-commercial-edition">
       <h4>Commercialアカウント</h4>
       <p className="settings-note">状態: {auth.profile?.accountState ?? '確認中'}。トークンはこの画面へ公開されません。</p>
+      <p className="settings-note">{LOCAL_MEETING_RETENTION_DISCLOSURE_JA}</p>
       {quota && <p className="settings-note">残高 ¥{quota.balanceJpy.toLocaleString('ja-JP')} / 残り約{minutes(quota.estimatedSecondsByMode.listen)}分（最終更新: {quota.computedAt}）{quota.warnLevel ? ` / 残り${quota.warnLevel}分警告` : ''}</p>}
       {quota?.expiryFacts.map((fact) => <p className="settings-note" key={`${fact.grantId}:${fact.noticeWindow}`}>
         クレジットは{new Date(fact.expiresAt).toLocaleDateString('ja-JP')}に失効します（{fact.noticeWindow === 'P14D' ? '14' : '3'}日前）。アプリ起動時の最善努力通知で、到達は保証されません。

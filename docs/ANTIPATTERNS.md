@@ -48,6 +48,8 @@
 | 復元失敗後にマイク無音固着 / 「自動復帰」告知だけで実態が戻らない / 再読込で字幕が消える | [AP-36](#ap-36) |
 | 追加言語で自分chだけ全滅 / 全角！？で訳が遅延 / 2言語目の速報訳が出ない | [AP-37](#ap-37) |
 | relay構成なのにOpenAI直叩きが復活 / 誤レート音声で幻覚訳 / AI音声が別デバイスへ | [AP-38](#ap-38) |
+| 録音OFFなのにdebug WAV/発話JSONLが残る / debug出力に会議本文が出る | [AP-47](#ap-47) |
+| 自動削除でWAVが残ったのに「削除しました」と通知される | [AP-48](#ap-48) |
 | (症状なし)状態のコピー・一覧の複製・境界の新経路を足すとき | [AP-36](#ap-36)〜[AP-38](#ap-38) **先に読む** |
 | 録音をOFF→ONすると前半のWAVが消える | [AP-40](#ap-40) |
 | 停止は成功表示だが語尾の文字起こし/翻訳が欠ける | [AP-41](#ap-41) |
@@ -1446,6 +1448,45 @@ clean close・無出力hang・無限応答待ち・admission前計数を同じfa
 ハング・部分admissionを別の負例で固定する。
 
 **関連**: S50 / R10 / [CORE-0](PRINCIPLES.md#core-0) / [CORE-3](PRINCIPLES.md#core-3)
+
+---
+
+## AP-47
+
+### デバッグフラグを録音・本文保存の別authorityにする
+
+**症状**: 画面上は録音OFFなのに、`JIDO_DEBUG=1`でマイク・AI音声のWAVと
+source/spoken JSONLが`userData/debug`へ残り、`/state`とconsoleからも会議本文を取得できる。
+
+**根因**: 診断の利便性を録音許可と同一視し、S47の会議単位authorizationと別のwriterを
+process envだけで起動した。
+
+**対処**: 配布用`JIDO_DEBUG`はstate・count・error classのみに限る。debug専用WAV/JSONL writerと
+`debug-vmic`を廃止し、音声保存はRecordingCoordinatorの明示opt-in経路だけに戻す(S9-6/S47)。
+
+**同性質の箇所**: support bundle、crash log、telemetry、HTTP debug endpoint、helperの一時ファイル。
+
+**前提**: E2Eハーネスの操作・検証境界と、配布アプリの診断境界は同じものではない。
+
+---
+
+## AP-48
+
+### 一括削除の予定対象数を実際の削除成功数として通知する
+
+**症状**: 保持上限の自動削除で一部WAVの`unlink`が失敗して実体が残っても、
+「古い会議N件の音声を削除しました」と対象件数を成功件数にすり替えて表示する。
+
+**根因**: `purgeMeetingAudio`はpathごとの`purged/failed/remaining`を返していたが、
+上位の`enforceAudioRetention`がそれを捨て、選定時のstamp一覧をそのまま成功として返していた。
+
+**対処**: 上限執行はWAV残存0だけを`purgedStamps`、残存ありを`failedMeetings`へ集約する。
+通知は成功件数と失敗件数を分け、失敗ではWAV残存と履歴からの再試行可能性を示す。
+
+**同性質の箇所**: 履歴のbatch Trashは既に会議ごとのtyped resultを集約する。
+履歴の手動録音削除も`purgeMeetingAudio`の結果を直接判定し、予定対象数だけで成功通知しない。
+
+**関連**: S35-9 / [CORE-0](PRINCIPLES.md#core-0)
 
 ---
 

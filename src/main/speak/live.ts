@@ -43,8 +43,6 @@ export interface LiveInterpreterDeps {
   endStreamPlayback(abort: boolean): void
   setState(s: SpeakState): void
   onMessage?(message: string): void
-  /** S9-6拡張v3: live中の内部テキスト観測(source=入力書き起こし/spoken=送出訳)。JIDO_DEBUG用 */
-  onDebugText?(kind: 'source' | 'spoken', text: string): void
   /** S17-5: S-Tのpartial/finalをListenと同じsegment経路へ流す。 */
   onTranscript?(draft: SpeakTranscriptDraft): void
 }
@@ -198,13 +196,11 @@ export class LiveInterpreter {
                 endByteOffset: this.audioBytesSent
               })
               this.spokenTail = (this.spokenTail + ev.delta).slice(-200)
-              this.deps.onDebugText?.('spoken', ev.delta)
               this.transcriptAgent.push('spoken', ev.delta)
               this.deps.setState({ phase: 'live', text: this.spokenTail })
               break
             case 'inputTranscript':
               this.sourceTail = (this.sourceTail + ev.delta).slice(-200)
-              this.deps.onDebugText?.('source', ev.delta)
               this.transcriptAgent.push('source', ev.delta)
               break
           }
@@ -283,13 +279,11 @@ export class LiveInterpreter {
               endByteOffset: this.audioBytesSent
             })
             this.spokenTail = (this.spokenTail + ev.delta).slice(-200)
-            this.deps.onDebugText?.('spoken', ev.delta)
             this.transcriptAgent.push('spoken', ev.delta)
             this.deps.setState({ phase: 'live', text: this.spokenTail })
             break
           case 'inputTranscript':
             this.sourceTail = (this.sourceTail + ev.delta).slice(-200)
-            this.deps.onDebugText?.('source', ev.delta)
             this.transcriptAgent.push('source', ev.delta)
             break
         }

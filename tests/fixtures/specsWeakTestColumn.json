@@ -102,9 +102,5 @@
   {
     "id": "S41-3",
     "reason": "TCCのreset/拒否/再許可と実cloud中のnetwork切断復帰は署名済みBundle identity、macOS設定操作、外部ネットワークに依存する。fixtureはreal provider証拠として認められないためPhase 8 runlogを正とする。"
-  },
-  {
-    "id": "S9-6v4",
-    "reason": "debug用WAV/JSONLの5観測点が同じ実時間軸で実マイク・生成音声・仮想マイク信号を記録する契約はCoreAudio実信号とファイル実物に依存する。単体テストでは観測点の音響対応を証明できない。"
   }
 ]

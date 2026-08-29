@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import { PCM_SAMPLE_RATE } from '@shared/pcm'
 import { VIRTUAL_MIC_CANDIDATES } from '@shared/virtualMic'
+import { AUDIO_RETENTION_MAX_TOTAL_BYTES } from '@shared/retention'
 import { appRoot } from './paths'
 import { BUNDLE_MARKER, EDITION } from '@edition/main'
 
@@ -201,11 +202,11 @@ export const config = {
   },
   /**
    * S35-9: 会議音声の保持ポリシー。合計がこの上限を超えたら古い会議の音声だけを
-   * 自動削除する(文字・議事録は永久保存。audioProtected付き会議は対象外)。
+   * 自動削除する(文字・翻訳・議事録は会議削除まで保持。audioProtected付き会議は対象外)。
    * 8GB≒約22時間分(3ch合計 約6MB/分)
    */
   retention: {
-    maxAudioTotalBytes: 8 * 1024 * 1024 * 1024
+    maxAudioTotalBytes: AUDIO_RETENTION_MAX_TOTAL_BYTES
   },
   /**
    * S36-1(R12/R14): リアルタイムレーンへ注入する会議文脈の上限。

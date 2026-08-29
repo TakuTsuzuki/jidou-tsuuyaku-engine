@@ -86,6 +86,7 @@ export class RelayClient {
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null
   private readyTimer: ReturnType<typeof setTimeout> | null = null
   private readonly queued: QueuedMessage[] = []
+  private readonly handledFinalResultSeqs = new Set<number>()
   private queuedAudioBytes = 0
   private readonly maxQueuedAudioBytes: number
   private initialResolve: (() => void) | null = null
@@ -232,14 +233,41 @@ export class RelayClient {
     if (event.type === 'session_ended' && typeof event.reason === 'string') {
       this.sessionEndedReason = event.reason
     }
+    let accepted: ReturnType<RelaySequenceTracker['accept']>
     try {
-      const accepted = this.sequence.accept(event)
-      if ('seq' in event) this.safeSend({ wire: JSON.stringify({ type: 'ack', seq: accepted.ackSeq }) })
+      accepted = this.sequence.accept(event)
     } catch {
       this.protocolFailure()
       return
     }
-    this.options.onEvent(event)
+    if (event.type === 'delivery_challenge') {
+      if (this.handledFinalResultSeqs.has(event.applies_to_seq as number)) {
+        this.safeSend({ wire: JSON.stringify({
+          type: 'delivery_ack',
+          usage_event_id: event.usage_event_id,
+          usage_generation: event.usage_generation,
+          seq: event.applies_to_seq,
+          provided_duration_ms: event.provided_duration_ms
+        }) })
+      }
+      this.safeSend({ wire: JSON.stringify({ type: 'ack', seq: accepted.ackSeq }) })
+      return
+    }
+    try {
+      this.options.onEvent(event)
+    } catch {
+      this.protocolFailure()
+      return
+    }
+    if (event.type === 'translation_result' && event.done === true && 'seq' in event) {
+      this.handledFinalResultSeqs.add(event.seq as number)
+      while (this.handledFinalResultSeqs.size > 256) {
+        const oldest = this.handledFinalResultSeqs.values().next().value
+        if (oldest === undefined) break
+        this.handledFinalResultSeqs.delete(oldest)
+      }
+    }
+    if ('seq' in event) this.safeSend({ wire: JSON.stringify({ type: 'ack', seq: accepted.ackSeq }) })
   }
 
   private onClose(code: number, reason: string): void {

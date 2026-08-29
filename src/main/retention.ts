@@ -23,6 +23,32 @@ import {
 import { selectAudioPrunableMeetings, type MeetingAudioUsage } from '@shared/retention'
 import { stampToDate } from '@shared/history'
 
+export interface AudioRetentionFailure {
+  stamp: string
+  failedPaths: string[]
+  remainingPaths: string[]
+}
+
+export interface AudioRetentionOutcome {
+  purgedStamps: string[]
+  failedMeetings: AudioRetentionFailure[]
+}
+
+export function formatAudioRetentionOutcome(outcome: AudioRetentionOutcome): string | null {
+  const messages: string[] = []
+  if (outcome.purgedStamps.length > 0) {
+    messages.push(
+      `録音の合計が上限を超えたため、古い会議${outcome.purgedStamps.length}件の音声を削除しました(文字・議事録は残っています)`
+    )
+  }
+  if (outcome.failedMeetings.length > 0) {
+    messages.push(
+      `古い会議${outcome.failedMeetings.length}件の録音を削除できず、WAVが残っています。履歴の「録音のみ削除」から再試行できます。`
+    )
+  }
+  return messages.length > 0 ? messages.join(' ') : null
+}
+
 /** 会議フォルダの音声合計バイト数(audio/*.wav)。無ければ0 */
 export function meetingAudioBytes(sessionDir: string): number {
   try {
@@ -137,18 +163,30 @@ export function listMeetingAudioUsage(sessionsDir: string): MeetingAudioUsage[] 
 }
 
 /**
- * 上限執行(S35-9③)。超過分だけ古い会議の音声をpurgeし、対象stampを返す。
+ * 上限執行(S35-9③)。超過分だけ古い会議の音声をpurgeし、
+ * 実際にWAVが残らなかった会議と、削除失敗でWAVが残った会議を分けて返す。
  * 会議停止後に非同期で走る(ホットパス外)
  */
 export async function enforceAudioRetention(
   sessionsDir: string,
   maxTotalBytes: number,
   remove: (path: string) => Promise<void>
-): Promise<string[]> {
+): Promise<AudioRetentionOutcome> {
   const usage = listMeetingAudioUsage(sessionsDir)
   const targets = selectAudioPrunableMeetings(usage, maxTotalBytes)
+  const purgedStamps: string[] = []
+  const failedMeetings: AudioRetentionFailure[] = []
   for (const stamp of targets) {
-    await purgeMeetingAudio(join(sessionsDir, stamp), remove)
+    const result = await purgeMeetingAudio(join(sessionsDir, stamp), remove)
+    if (result.remainingPaths.length === 0) {
+      purgedStamps.push(stamp)
+    } else {
+      failedMeetings.push({
+        stamp,
+        failedPaths: result.failedPaths,
+        remainingPaths: result.remainingPaths
+      })
+    }
   }
-  return targets
+  return { purgedStamps, failedMeetings }
 }

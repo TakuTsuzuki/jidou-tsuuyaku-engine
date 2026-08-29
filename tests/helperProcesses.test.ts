@@ -273,9 +273,9 @@ describe('S33-2 セッション所有(区間終了=停止の追跡)', () => {
 
   it('voiceAgent/micFeed/embedClientも追跡され、stopTrackedSessionsが全停止する(will-quit安全網)', async () => {
     createVoiceAgent('live', { helperPath: '/nonexistent/audio-feed' })
-    // S33-4a: マイク取込セッション(mic)と観測録音(debug-vmic)は別キーで追跡される
+    // S33-4a: マイク取込セッション(mic)と自己診断(self-test)は別キーで追跡される
     createMicFeed('mic', { helperPath: '/nonexistent/audio-feed', onFrame: () => {} })
-    createMicFeed('debug-vmic', { helperPath: '/nonexistent/audio-feed', onFrame: () => {} })
+    createMicFeed('self-test', { helperPath: '/nonexistent/audio-feed', onFrame: () => {} })
     const client = createEmbedClient('diarize', {
       helper: '/nonexistent/helper.js',
       modelPath: '/nonexistent/model.onnx',
@@ -283,7 +283,7 @@ describe('S33-2 セッション所有(区間終了=停止の追跡)', () => {
     })
     expect(trackedSessionKeys()).toContain('voiceAgent:live')
     expect(trackedSessionKeys()).toContain('micFeed:mic')
-    expect(trackedSessionKeys()).toContain('micFeed:debug-vmic')
+    expect(trackedSessionKeys()).toContain('micFeed:self-test')
     expect(trackedSessionKeys()).toContain('embedClient:diarize')
     stopTrackedSessions()
     expect(trackedSessionKeys()).toEqual([])

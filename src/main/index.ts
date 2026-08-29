@@ -12,7 +12,6 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
-import { appendFile, mkdirSync } from 'node:fs'
 import { defaultTmpRoots, isEphemeralUserData } from '@shared/ephemeralProfile'
 import {
   decideProcessingModeOnSave,
@@ -41,7 +40,6 @@ import {
 import { attachTextContextMenu, showHeaderMenu, showPaneMenu } from './headerMenu'
 import { migrateMeetingTitles } from './autoTitleMigration'
 import { recoverAudioRouteAtStartup } from './speak/audioRoute'
-import { MeetingRecorder } from './pipeline/capture/recorder'
 import { appRoot } from './paths'
 import { meetingStamp } from '@shared/stamp'
 import { applyGainInt16, downsample48to16, downsample48to24, STT_LANE_GAIN, toArrayBuffer } from '@shared/pcm'
@@ -117,6 +115,7 @@ import type { CommercialCreditExpiryFact } from './commercial/types'
 import { CaptureTapLifecycle, shouldStartSystemAudioTap } from './runtimeAudioGate'
 import { createListeningRecoverySubscription } from './billing/listeningRecovery'
 import { createEpochRegistry } from './kernel/epoch'
+import { contentFreeRendererConsoleLine } from './debugPrivacy'
 import {
   allowedExternalHttpsUrl,
   authorizeRendererWebContents,
@@ -353,11 +352,15 @@ function createCockpit(): void {
   cockpit.webContents.on('did-finish-load', () => {
     listen.announce()
   })
-  // S20-17(c): renderer側の音声経路(sink解決・再生失敗)はmainのログに出ないと調査不能。
-  // JIDO_E2E/JIDO_DEBUG時だけrendererのconsoleをmainのstdoutへ転送する
+  // S20-17(c): E2Eは従来の本文付き観測。配布用JIDO_DEBUGは構造情報のみ。
   if (process.env.JIDO_E2E === '1' || process.env.JIDO_DEBUG === '1') {
     cockpit.webContents.on('console-message', (details) => {
       const message = details.message ?? ''
+      if (process.env.JIDO_E2E !== '1') {
+        const line = contentFreeRendererConsoleLine({ level: details.level, message })
+        if (line) console.log(line)
+        return
+      }
       // 調査に要るのは自前の[dbg]と、画面が壊れる原因になるerror/warningだけ
       if (message.startsWith('[dbg]')) console.log(`[renderer] ${message}`)
       else if (details.level === 'error' || details.level === 'warning') {
@@ -1059,65 +1062,10 @@ app.whenReady().then(() => {
     ) => showPaneMenu(cockpit, p)
   )
 
-  // S9-6拡張: JIDO_DEBUG=1のときだけ、実地デバッグ用に「マイク入力」「仮想マイク送出AI音声」
-  // 「仮想マイク最終ミックス(=相手が実際に聞く音)」をuserData/debug/へWAV保存する
-  let dbgMicRec: MeetingRecorder | null = null
-  let dbgVmicRec: MeetingRecorder | null = null
+  // S9-6/S47: 配布用debugは読み取り専用・内容非保持。
+  // 音声WAVはRecordingCoordinatorの会議単位opt-in経路だけが書き込む。
   if (process.env.JIDO_DEBUG === '1') {
-    const dbgDir = join(app.getPath('userData'), 'debug')
-    const stamp = meetingStamp(new Date())
-    dbgMicRec = new MeetingRecorder(
-      dbgDir,
-      { maxTotalBytes: 512 * 1024 * 1024, chunkMs: 10 * 60_000, sampleRate: 16_000 },
-      `dbg-mic-${stamp}`
-    )
-    const dbgSpeakRec = new MeetingRecorder(
-      dbgDir,
-      { maxTotalBytes: 512 * 1024 * 1024, chunkMs: 10 * 60_000, sampleRate: 24_000 },
-      `dbg-speak-out-${stamp}`
-    )
-    speak.onDebugAudioOut = (buf) => dbgSpeakRec.push(Buffer.from(buf))
-    // 相手が実際に聞く音: 仮想マイク入力をmainがネイティブ取込して録音する(16k PCM16)。
-    // S33-4a: 旧renderer並行キャプチャ+AUDIO_DEBUG_VMIC_FRAME(IPC逆流)の置き換え
-    dbgVmicRec = new MeetingRecorder(
-      dbgDir,
-      { maxTotalBytes: 512 * 1024 * 1024, chunkMs: 10 * 60_000, sampleRate: 16_000 },
-      `dbg-vmic-${stamp}`
-    )
-    const dbgVmicFeed = createMicFeed('debug-vmic', {
-      outputRate: 16_000,
-      chunkFrames: 800, // 50ms
-      onFrame: (frame) => dbgVmicRec?.push(Buffer.from(frame)),
-      onExit: () => setTimeout(startDbgVmic, 5_000)
-    })
-    // 仮想マイクが未導入・列挙前でも5秒周期で自己回復する(デバッグ専用の簡易リトライ)
-    function startDbgVmic(): void {
-      void audioDeviceStatus()
-        .then((st) => {
-          const name = resolveVirtualMicName(
-            st.devices.filter((d) => d.inputs > 0).map((d) => d.name),
-            config.virtualMic.candidates
-          )
-          if (name) dbgVmicFeed.start(name)
-          else setTimeout(startDbgVmic, 5_000)
-        })
-        .catch(() => setTimeout(startDbgVmic, 5_000))
-    }
-    startDbgVmic()
-    // 旧dbg-tx-ai(renderer worklet出力タップ)はS33-4bで撤去: ネイティブ再生では
-    // 仮想マイクへの注入枝=AI音声のみ(原声ミックスなし=R19v4)であり、
-    // dbg-vmic(最終ミックスのネイティブ取込)が同じ信号を同じ時間軸で記録する
-    // S9-6拡張v3: live中の内部テキスト(source=入力書き起こし/spoken=送出訳)をJSONLで永続化。
-    // /stateの1秒サンプリング(末尾200字)では失われるdeltaを絶対時刻つきで残す
-    const dbgTextsPath = join(dbgDir, `dbg-texts-${stamp}.jsonl`)
-    mkdirSync(dbgDir, { recursive: true })
-    speak.onDebugText = (kind, text) => {
-      appendFile(dbgTextsPath, JSON.stringify({ t: Date.now(), kind, text }) + '\n', () => {})
-    }
-    console.log(
-      `[debug] 録音先: ${dbgDir} (dbg-mic-${stamp}.wav / dbg-speak-out-${stamp}.wav / ` +
-        `dbg-vmic-${stamp}.wav=相手が聞く最終ミックス(=注入AI枝) / dbg-texts-${stamp}.jsonl)`
-    )
+    console.log('[debug] content-free observation enabled (GET /state: state, counts, error class only)')
   }
 
   // S33-4a: 自分マイクの取込セッション(main所有のaudio-feed。S7-4のダッキング=
@@ -1158,7 +1106,6 @@ app.whenReady().then(() => {
       const i16 = applyGainInt16(downsample48to16(i48), STT_LANE_GAIN)
       const i24 = downsample48to24(i48)
       const frame16 = i16.buffer as ArrayBuffer
-      dbgMicRec?.push(Buffer.from(frame16))
       speak.pushAudio(frame16, i24.buffer as ArrayBuffer)
       listen.pushMyAudio(frame16)
     },

@@ -560,6 +560,187 @@ describe('S39 relay HTTP and WebSocket boundaries', () => {
     vi.useRealTimers()
   })
 
+  it('S1-2: 正規化結果のhandler成功後だけdurable delivery ACKを返す', async () => {
+    class FakeSocket extends EventEmitter implements RelaySocketLike {
+      readyState = 1
+      readonly OPEN = 1
+      readonly sent: string[] = []
+      send(data: string): void { this.sent.push(data) }
+      close(): void {}
+    }
+    const socket = new FakeSocket()
+    const handled: string[] = []
+    const client = new RelayClient({
+      session: {
+        session_id: '9d2ad347-f7e4-4305-a35f-e01417ad931c',
+        meeting_id: 'meeting-ws',
+        ws_url: 'wss://relay.example/ws/relay',
+        protocol_version: 1,
+        session_generation: 3
+      },
+      accessToken: vi.fn(async () => 'access-token'),
+      socketFactory: () => socket,
+      onEvent: (event) => { handled.push(String(event.type)) },
+      onUnavailable: vi.fn()
+    })
+    const starting = client.start()
+    await vi.waitFor(() => expect(socket.listenerCount('message')).toBe(1))
+    socket.emit('open')
+    socket.emit('message', JSON.stringify({
+      type: 'session_ready', protocol_version: 1,
+      session_id: '9d2ad347-f7e4-4305-a35f-e01417ad931c', meeting_id: 'meeting-ws',
+      session_generation: 4, last_acked_seq: 0, replay_from_seq: 1,
+      lease_ttl_seconds: 180, heartbeat_timeout_seconds: 300
+    }))
+    await starting
+    socket.emit('message', JSON.stringify({
+      type: 'translation_result', seq: 1, session_generation: 4,
+      segment_id: 'segment-1', lane: 'remote', language: 'ja', text: '結果', done: true
+    }))
+    socket.emit('message', JSON.stringify({
+      type: 'delivery_challenge', seq: 2, session_generation: 4,
+      usage_event_id: '87e9d97b-3dd7-4d53-9a6d-d46f6a3ac432',
+      usage_generation: 4, applies_to_seq: 1, provided_duration_ms: 1200
+    }))
+
+    expect(handled).toEqual(['translation_result'])
+    expect(socket.sent.map((wire) => JSON.parse(wire))).toContainEqual({
+      type: 'delivery_ack',
+      usage_event_id: '87e9d97b-3dd7-4d53-9a6d-d46f6a3ac432',
+      usage_generation: 4,
+      seq: 1,
+      provided_duration_ms: 1200
+    })
+    client.stop()
+  })
+
+  it('S1-2: reconnect後の旧generation challengeも処理済み結果へexact ACKする', async () => {
+    vi.useFakeTimers()
+    class FakeSocket extends EventEmitter implements RelaySocketLike {
+      readyState = 1
+      readonly OPEN = 1
+      readonly sent: string[] = []
+      send(data: string): void { this.sent.push(data) }
+      close(): void {}
+    }
+    const sockets: FakeSocket[] = []
+    const client = new RelayClient({
+      session: {
+        session_id: '9d2ad347-f7e4-4305-a35f-e01417ad931c',
+        meeting_id: 'meeting-ws', ws_url: 'wss://relay.example/ws/relay',
+        protocol_version: 1, session_generation: 3
+      },
+      accessToken: vi.fn(async () => 'access-token'),
+      socketFactory: () => {
+        const socket = new FakeSocket()
+        sockets.push(socket)
+        return socket
+      },
+      reconnectBaseMs: 100,
+      onEvent: vi.fn(), onUnavailable: vi.fn()
+    })
+    const starting = client.start()
+    await vi.waitFor(() => expect(sockets).toHaveLength(1))
+    sockets[0]!.emit('open')
+    sockets[0]!.emit('message', JSON.stringify({
+      type: 'session_ready', protocol_version: 1,
+      session_id: '9d2ad347-f7e4-4305-a35f-e01417ad931c', meeting_id: 'meeting-ws',
+      session_generation: 4, last_acked_seq: 0, replay_from_seq: 1,
+      lease_ttl_seconds: 180, heartbeat_timeout_seconds: 300
+    }))
+    await starting
+    sockets[0]!.emit('message', JSON.stringify({
+      type: 'translation_result', seq: 1, session_generation: 4,
+      segment_id: 'segment-1', lane: 'remote', language: 'ja', text: '結果', done: true
+    }))
+    expect(sockets[0]!.sent.map((wire) => JSON.parse(wire))).toContainEqual({ type: 'ack', seq: 1 })
+
+    sockets[0]!.emit('close', 1012, Buffer.from('reconnect'))
+    await vi.advanceTimersByTimeAsync(100)
+    await vi.waitFor(() => expect(sockets).toHaveLength(2))
+    sockets[1]!.emit('open')
+    sockets[1]!.emit('message', JSON.stringify({
+      type: 'session_ready', protocol_version: 1,
+      session_id: '9d2ad347-f7e4-4305-a35f-e01417ad931c', meeting_id: 'meeting-ws',
+      session_generation: 5, last_acked_seq: 1, replay_from_seq: 2,
+      lease_ttl_seconds: 180, heartbeat_timeout_seconds: 300
+    }))
+    sockets[1]!.emit('message', JSON.stringify({
+      type: 'delivery_challenge', seq: 2, session_generation: 4,
+      usage_event_id: '87e9d97b-3dd7-4d53-9a6d-d46f6a3ac432',
+      usage_generation: 4, applies_to_seq: 1, provided_duration_ms: 1200
+    }))
+    expect(sockets[1]!.sent.map((wire) => JSON.parse(wire))).toContainEqual({
+      type: 'delivery_ack',
+      usage_event_id: '87e9d97b-3dd7-4d53-9a6d-d46f6a3ac432',
+      usage_generation: 4, seq: 1, provided_duration_ms: 1200
+    })
+    client.stop()
+    vi.useRealTimers()
+  })
+
+  it('S1-2: handler throwと未処理seqはdelivery ACK 0にする', async () => {
+    class FakeSocket extends EventEmitter implements RelaySocketLike {
+      readyState = 1
+      readonly OPEN = 1
+      readonly sent: string[] = []
+      readonly closes: Array<{ code?: number; reason?: string }> = []
+      send(data: string): void { this.sent.push(data) }
+      close(code?: number, reason?: string): void { this.closes.push({ code, reason }) }
+    }
+    const session = {
+      session_id: '9d2ad347-f7e4-4305-a35f-e01417ad931c',
+      meeting_id: 'meeting-ws', ws_url: 'wss://relay.example/ws/relay',
+      protocol_version: 1 as const, session_generation: 3
+    }
+    const ready = (socket: FakeSocket): void => {
+      socket.emit('open')
+      socket.emit('message', JSON.stringify({
+        type: 'session_ready', protocol_version: 1,
+        session_id: session.session_id, meeting_id: session.meeting_id,
+        session_generation: 4, last_acked_seq: 0, replay_from_seq: 1,
+        lease_ttl_seconds: 180, heartbeat_timeout_seconds: 300
+      }))
+    }
+
+    const unknownSocket = new FakeSocket()
+    const unknown = new RelayClient({
+      session: { ...session }, accessToken: vi.fn(async () => 'access-token'),
+      socketFactory: () => unknownSocket, onEvent: vi.fn(), onUnavailable: vi.fn()
+    })
+    const unknownStart = unknown.start()
+    await vi.waitFor(() => expect(unknownSocket.listenerCount('message')).toBe(1))
+    ready(unknownSocket)
+    await unknownStart
+    unknownSocket.emit('message', JSON.stringify({
+      type: 'delivery_challenge', seq: 1, session_generation: 4,
+      usage_event_id: '87e9d97b-3dd7-4d53-9a6d-d46f6a3ac432',
+      usage_generation: 4, applies_to_seq: 99, provided_duration_ms: 1200
+    }))
+    expect(unknownSocket.sent.map((wire) => JSON.parse(wire)))
+      .not.toContainEqual(expect.objectContaining({ type: 'delivery_ack' }))
+    unknown.stop()
+
+    const throwingSocket = new FakeSocket()
+    const throwing = new RelayClient({
+      session: { ...session }, accessToken: vi.fn(async () => 'access-token'),
+      socketFactory: () => throwingSocket,
+      onEvent: () => { throw new Error('renderer delivery failed') },
+      onUnavailable: vi.fn()
+    })
+    const throwingStart = throwing.start()
+    await vi.waitFor(() => expect(throwingSocket.listenerCount('message')).toBe(1))
+    ready(throwingSocket)
+    await throwingStart
+    throwingSocket.emit('message', JSON.stringify({
+      type: 'translation_result', seq: 1, session_generation: 4,
+      segment_id: 'segment-1', lane: 'remote', language: 'ja', text: '結果', done: true
+    }))
+    expect(throwingSocket.sent.map((wire) => JSON.parse(wire)))
+      .not.toContainEqual(expect.objectContaining({ type: 'delivery_ack' }))
+    expect(throwingSocket.closes).toContainEqual({ code: 4403, reason: 'seq_integrity' })
+  })
+
   it('S39-8: 必須textを欠くstt_resultは配送せずprotocol failureへ倒す', async () => {
     class FakeSocket extends EventEmitter implements RelaySocketLike {
       readyState = 1

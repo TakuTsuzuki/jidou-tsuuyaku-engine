@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import type OpenAI from 'openai'
+import { contentFreeDebugErrorClass } from '../debugPrivacy'
 
 /**
  * S30-1: Apple Foundation Models(Apple Intelligence)によるオンデバイスLLM。
@@ -312,10 +313,15 @@ export class AppleFmClient {
       onError: (err) => {
         error = err
         // S20-17(c): FMの失敗はプロンプト依存(unsupportedLanguageOrLocale等)のため現物を残す
-        if (process.env.JIDO_E2E === '1' || process.env.JIDO_DEBUG === '1') {
+        if (process.env.JIDO_E2E === '1') {
           console.log(
             `[dbg] apple-fm error: ${err.message} systemLen=${req.system.length} promptLen=${req.prompt.length}\n` +
               `[dbg] apple-fm system<<<${req.system}>>>\n[dbg] apple-fm prompt<<<${req.prompt}>>>`
+          )
+        } else if (process.env.JIDO_DEBUG === '1') {
+          console.log(
+            `[dbg] apple-fm error class=${contentFreeDebugErrorClass(err)} ` +
+              `systemChars=${[...req.system].length} promptChars=${[...req.prompt].length}`
           )
         }
         notify()

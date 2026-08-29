@@ -100,6 +100,7 @@ function fixtures(): {
 
 afterEach(() => {
   delete process.env.JIDO_E2E
+  delete process.env.JIDO_DEBUG
 })
 
 // S9-2/S9-3/S9-5はE2Eモードの操作系ルートを検証する(S9-6の読み取り専用モードとは別)
@@ -154,6 +155,37 @@ describe('S9 E2Eセルフチェック境界', () => {
 
     await call('POST', '/debug/force-phase', Buffer.from(JSON.stringify({ phase: 'speaking' })))
     expect(speak.debugForcePhase).toHaveBeenCalledWith('speaking')
+  })
+
+  it('S9-6: JIDO_DEBUGの/stateは本文を0件にして構造カウンタだけを返す', async () => {
+    delete process.env.JIDO_E2E
+    process.env.JIDO_DEBUG = '1'
+    const { listen, speak } = fixtures()
+    listen.getStatus = () => ({ ...initialStatus, message: '利用者の発話本文' })
+    speak.debugTexts = () => ({ source: '未公開の原文', spoken: 'secret translation' })
+
+    const result = await dispatchDebugRequest(
+      'GET',
+      new URL('http://127.0.0.1/state'),
+      Buffer.alloc(0),
+      listen,
+      speak,
+      0
+    )
+    const encoded = JSON.stringify(result.body)
+
+    expect(result.status).toBe(200)
+    expect(encoded).not.toContain('利用者の発話本文')
+    expect(encoded).not.toContain('未公開の原文')
+    expect(encoded).not.toContain('secret translation')
+    expect(encoded).not.toContain('budget')
+    expect(encoded).not.toContain('予算')
+    expect(result.body).toMatchObject({
+      speakPhase: 'idle',
+      segmentCount: 1,
+      flow: { micFramesIn: 10, gateFramesOut: 10 },
+      listenFlow: { remote: { finalsEmitted: 2 }, me: { finalsEmitted: 1 } }
+    })
   })
 
   it('S9-5: live通訳を開始・停止し状態判定用カウンタを返す', async () => {
