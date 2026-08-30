@@ -98,7 +98,8 @@ function verifiedCodeSignature(path: string, deep: boolean): {
   const rawTeamId = /^TeamIdentifier=(.+)$/mu.exec(details)?.[1]?.trim()
   const teamId = rawTeamId && rawTeamId !== 'not set' ? rawTeamId : null
   const hardenedRuntime = /^CodeDirectory .+flags=.+\([^)]*runtime[^)]*\)/mu.test(details)
-  const secureTimestamp = /^Timestamp=.+$/mu.test(details)
+  const timestamp = /^Timestamp=(.+)$/mu.exec(details)?.[1]?.trim()
+  const secureTimestamp = Boolean(timestamp && timestamp !== 'none')
   if (/^Signature=adhoc$/mu.test(details) || /flags=.+\([^)]*adhoc[^)]*\)/mu.test(details)) {
     throw new Error(`packaged code signature is ad-hoc: ${path}`)
   }
@@ -111,8 +112,13 @@ function verifiedCodeSignature(path: string, deep: boolean): {
   return { teamId, designatedRequirement, hardenedRuntime, secureTimestamp }
 }
 
-function isExactDeveloperIdRequirement(requirement: string, teamId: string): boolean {
-  return requirement.includes('anchor apple generic') &&
+function isExactDeveloperIdRequirement(
+  requirement: string,
+  teamId: string,
+  expectedIdentifier?: string
+): boolean {
+  return (!expectedIdentifier || requirement.includes(`identifier "${expectedIdentifier}"`)) &&
+    requirement.includes('anchor apple generic') &&
     requirement.includes('certificate leaf[field.1.2.840.113635.100.6.1.13]') &&
     requirement.includes(`certificate leaf[subject.OU] = ${teamId}`)
 }
@@ -247,7 +253,11 @@ function assertPackagedBytes(): {
       helperSignature.teamId !== expectedTeamId ||
       !appSignature.hardenedRuntime || !helperSignature.hardenedRuntime ||
       !appSignature.secureTimestamp || !helperSignature.secureTimestamp ||
-      !isExactDeveloperIdRequirement(appSignature.designatedRequirement, expectedTeamId) ||
+      !isExactDeveloperIdRequirement(
+        appSignature.designatedRequirement,
+        expectedTeamId,
+        'com.takutsuzuki.jido-tsuyaku-kun'
+      ) ||
       !isExactDeveloperIdRequirement(helperSignature.designatedRequirement, expectedTeamId)) {
       throw new Error('packaged Developer ID requirement does not match the expected release identity')
     }

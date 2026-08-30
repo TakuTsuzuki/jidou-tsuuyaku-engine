@@ -40,7 +40,8 @@ updated: 2026-08-30
   正当に変更するため、post-package oracleはraw SHAを再要求せず、source SHA/behavior markerの埋込とhelperの
   strict signature、appのdeep strict signatureを検証する。post-sign phaseでは`JIDO_EXPECTED_TEAM_ID`が必須で、
   app/helper両方のTeam ID、non-ad-hoc Hardened Runtime、designated requirementのApple generic anchor、
-  Developer ID Application leaf OID、leaf OUを照合する。`codesign -d`の`Authority=`表示は証明書の
+  Developer ID Application leaf OID、leaf OUを照合し、app DRはexact bundle identifierも要求する。
+  `Timestamp=none`はsecure timestampとして扱わない。`codesign -d`の`Authority=`表示は証明書の
   表示可否で`(unavailable)`になりうるため判定に使わず、expected CNはsigning actionのreceiptが所有する。
 - ceremony順序を循環させないためoracleはtyped phaseを必須にする。`pre-sign-configured`はunsigned directoryの
   config/loginと隔離コピーtree不変だけを検査し、結果を明示的にnon-release evidenceとする。`post-sign-release`は
