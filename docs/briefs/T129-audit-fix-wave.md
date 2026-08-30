@@ -45,3 +45,12 @@ J-8(3ツリー契約整合)はserver canon統合のDoD項目としてwave外(own
 4. 音声経路(T131)はE2E V1/V2/V5/V8を実ツリーで実行
 5. SPECS.md反映+ANTIPATTERNSへW1を1件追加(リリース資産は「バイト固定」でなく
    「ロード可能性」まで検査する)はPMが統合コミットで実施
+
+## 統合結果(2026-08-30)
+
+- T130〜T135全採用・競合ゼロでmerge済み。実ツリーゲート=unit 1667/1667+typecheck+
+  E2E V1/V2/V5/V8/V11/V13 全緑、`test:listen`で再ビルドwhisperの実起動を確認
+- W1負のoracle実証: 旧バイトで新検査FAIL→再materialize→検査PASS+`@loader_path`のみ+実行成功
+- **wave外の追加修正(ユーザー実機発見)**: lifecycle終端ラベルの顧客表面漏れ4面を閉塞
+  (S51-6 / AP-50、commit `2a4ca06`)
+- SPECS反映=S1-12(v4)・S6-9改2・S51-1〜S51-6、AP追加=AP-49/AP-50
