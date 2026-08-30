@@ -11,6 +11,16 @@ const e2eCloudHealthProbe =
   process.env.JIDO_E2E === '1' ? process.env.JIDO_E2E_CLOUD_HEALTH_URL?.trim() : undefined
 
 /**
+ * T132: extraResourcesのhelperからasar内JS依存を探索する起点。
+ * 前提(CORE-0b): packaged時のappRootはContents/Resources、dev時はプロジェクトrootを指す。
+ */
+export function resolveSpeakerEmbedNodePath(assetRoot: string, packaged: boolean): string {
+  return packaged
+    ? join(assetRoot, 'app.asar', 'node_modules')
+    : join(assetRoot, 'node_modules')
+}
+
+/**
  * モデル/プロバイダ選択・閾値の単一の集約点(不変条件「ハードコード禁止」)。
  * 根拠は docs/ARCHITECTURE.md §5(2026-08時点の選定)。
  *
@@ -167,6 +177,7 @@ export const config = {
     enabled: true,
     modelPath: join(projectRoot, 'data/models/speaker/eres2netv2_zh.onnx'),
     helper: join(projectRoot, 'scripts/speaker-embed-helper.cjs'),
+    nodePath: resolveSpeakerEmbedNodePath(projectRoot, __dirname.includes('app.asar')),
     ringSec: 15,
     marginMs: 120,
     minVoicedMs: 500,
