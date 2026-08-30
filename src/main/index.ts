@@ -122,7 +122,13 @@ import {
   revokeRendererWebContents,
   trustedIpcMain
 } from './ipcTrust'
+import {
+  registerLastResortProcessHandlers,
+  sendToWindow,
+  withUsableWindow
+} from './ipcSend'
 
+registerLastResortProcessHandlers()
 const ipcMain = trustedIpcMain
 import { MeetingRuntimeCoordinator } from './runtime/MeetingRuntimeCoordinator'
 import {
@@ -175,7 +181,11 @@ function recoverPurchaseSingleFlight(): Promise<void> {
 }
 
 function showBillingNotification(kind: 'warning-10' | 'exhausted'): void {
-  if (cockpit?.isFocused() || !Notification.isSupported()) return
+  let cockpitFocused = false
+  withUsableWindow(cockpit, (window) => {
+    cockpitFocused = window.isFocused()
+  })
+  if (cockpitFocused || !Notification.isSupported()) return
   const meetingId = listen?.currentMeetingId()
   const cloudGeneration = languageBootstrap?.controller.currentCloudAttempt()?.activeEpoch ?? null
   if (!meetingId ||
@@ -187,11 +197,13 @@ function showBillingNotification(kind: 'warning-10' | 'exhausted'): void {
       : 'アプリで料金と利用状況をご確認ください。'
   })
   notification.on('click', () => {
-    if (cockpit?.isMinimized()) cockpit.restore()
-    cockpit?.focus()
-    cockpit?.webContents.send(IPC.M2R.COMMERCIAL_RELAY_EVENT, {
-      type: 'billing_notification_click',
-      surface: kind === 'exhausted' ? 'open_recovery' : 'open_summary'
+    withUsableWindow(cockpit, (window) => {
+      if (window.isMinimized()) window.restore()
+      window.focus()
+      sendToWindow(window, IPC.M2R.COMMERCIAL_RELAY_EVENT, {
+        type: 'billing_notification_click',
+        surface: kind === 'exhausted' ? 'open_recovery' : 'open_summary'
+      })
     })
   })
   notification.show()
@@ -203,7 +215,7 @@ function showCreditExpiryNotifications(facts: readonly CommercialCreditExpiryFac
     if (!presentation) continue
     if (!creditExpiryNotificationDedupe?.claim(fact)) continue
     listen?.announceMessage(presentation.message)
-    cockpit?.webContents.send(IPC.M2R.COMMERCIAL_RELAY_EVENT, {
+    sendToWindow(cockpit, IPC.M2R.COMMERCIAL_RELAY_EVENT, {
       type: 'credit_expiry_notice', expiresAt: fact.expiresAt, daysBefore: presentation.daysBefore,
       delivery: fact.delivery
     })
@@ -297,7 +309,7 @@ function openMicPrivacySettings(): void {
 }
 
 function createCockpit(): void {
-  cockpit = new BrowserWindow({
+  const window = new BrowserWindow({
     width: 1280,
     height: 640,
     minWidth: 900,
@@ -313,11 +325,14 @@ function createCockpit(): void {
       webSecurity: true
     }
   })
+  cockpit = window
   const rendererEntry = process.env.ELECTRON_RENDERER_URL ??
     pathToFileURL(join(__dirname, '../renderer/index.html')).href
-  authorizeRendererWebContents(cockpit.webContents, rendererEntry)
-  cockpit.on('closed', () => {
-    if (cockpit) revokeRendererWebContents(cockpit.webContents)
+  const rendererWebContents = window.webContents
+  authorizeRendererWebContents(rendererWebContents, rendererEntry)
+  window.on('closed', () => {
+    revokeRendererWebContents(rendererWebContents)
+    if (cockpit === window) cockpit = null
   })
   // S42-4(AP-33): 使い捨てuserData(検証ハーネス起動)を正規起動と誤認しない。
   // 2026-08-23実地: 放置された署名検証インスタンスをユーザーが本物と誤認し、
@@ -325,35 +340,35 @@ function createCockpit(): void {
   // (ページ内容には触れないのでUI parityスクリーンショットへ影響しない)
   if (isEphemeralUserData(app.getPath('userData'), defaultTmpRoots(tmpdir()))) {
     const marker = '自動通訳くん [検証用の一時プロファイル — 本番設定は読まれていません]'
-    cockpit.setTitle(marker)
-    cockpit.on('page-title-updated', (event) => {
+    window.setTitle(marker)
+    window.on('page-title-updated', (event) => {
       event.preventDefault()
-      cockpit?.setTitle(marker)
+      withUsableWindow(window, (usableWindow) => usableWindow.setTitle(marker))
     })
   }
   // S22: 画面共有・録画にコクピットを映さない(既定ON。設定でOFF可)。
   // macOSではNSWindow.sharingType=.noneに相当し、Zoom/Meetの共有画面に現れない
-  cockpit.setContentProtection(loadSettings().screenShareProtection)
+  window.setContentProtection(loadSettings().screenShareProtection)
   cockpit.on('focus', () => {
     void recoverPurchaseSingleFlight()
   })
   // S26-8⑥: 選択テキスト・編集欄のmacOS標準コンテキストメニュー
-  attachTextContextMenu(cockpit)
+  attachTextContextMenu(window)
 
   cockpit.webContents.on('will-navigate', (event) => event.preventDefault())
   cockpit.webContents.on('will-redirect', (event) => event.preventDefault())
   const externalHosts = externalHttpsHosts(process.env.JIDO_RENDERER_EXTERNAL_HTTPS_HOSTS)
-  cockpit.webContents.setWindowOpenHandler(({ url }) => {
+  rendererWebContents.setWindowOpenHandler(({ url }) => {
     const allowed = allowedExternalHttpsUrl(url, externalHosts)
     if (allowed) void shell.openExternal(allowed)
     return { action: 'deny' }
   })
-  cockpit.webContents.on('did-finish-load', () => {
+  rendererWebContents.on('did-finish-load', () => {
     listen.announce()
   })
   // S20-17(c): E2Eは従来の本文付き観測。配布用JIDO_DEBUGは構造情報のみ。
   if (process.env.JIDO_E2E === '1' || process.env.JIDO_DEBUG === '1') {
-    cockpit.webContents.on('console-message', (details) => {
+    rendererWebContents.on('console-message', (details) => {
       const message = details.message ?? ''
       if (process.env.JIDO_E2E !== '1') {
         const line = contentFreeRendererConsoleLine({ level: details.level, message })
@@ -369,11 +384,11 @@ function createCockpit(): void {
   }
   // S30-11: 画面(renderer)の異常終了・無応答は今まで無記録だった。
   // 「アプリが落ちた」の切り分けに要るので必ず記録し、ユーザーにも知らせる
-  cockpit.webContents.on('render-process-gone', (_e, details) => {
+  rendererWebContents.on('render-process-gone', (_e, details) => {
     console.error(`[renderer] process gone: reason=${details.reason} exitCode=${details.exitCode}`)
     listen?.announceMessage(`画面プロセスが停止しました(${details.reason})。⌘Rで再読み込みできます`)
   })
-  cockpit.webContents.on('unresponsive', () => {
+  rendererWebContents.on('unresponsive', () => {
     console.error('[renderer] unresponsive')
   })
 
@@ -491,7 +506,7 @@ app.whenReady().then(() => {
   })
   registerLocalTranslationReadinessIpc(ipcMain, localTranslationReadiness)
   languagePreferences.subscribe((next) => {
-    cockpit?.webContents.send(IPC.M2R.LANGUAGE_PREFERENCES_SNAPSHOT, next)
+    sendToWindow(cockpit, IPC.M2R.LANGUAGE_PREFERENCES_SNAPSHOT, next)
   })
   void languagePreferences.hydrate()
   const languageCatalog = resolveLanguageCatalogForRuntime(process.env, app.isPackaged)
@@ -859,7 +874,7 @@ app.whenReady().then(() => {
     }
   }
   commercialEdition?.setBillingEventSink((event) => {
-    cockpit?.webContents.send(IPC.M2R.COMMERCIAL_RELAY_EVENT, event)
+    sendToWindow(cockpit, IPC.M2R.COMMERCIAL_RELAY_EVENT, event)
   })
   void recoverPurchaseSingleFlight()
   if (relay) {
@@ -867,7 +882,7 @@ app.whenReady().then(() => {
     relay.setHooks({
       onMessage: (message) => listen.announceMessage(message),
       onUiEvent: (event) => {
-        cockpit?.webContents.send(IPC.M2R.COMMERCIAL_RELAY_EVENT, event)
+        sendToWindow(cockpit, IPC.M2R.COMMERCIAL_RELAY_EVENT, event)
         if (event.type === 'quota_exhausted') showBillingNotification('exhausted')
         if (event.type === 'quota_warning' && event.level === 10) showBillingNotification('warning-10')
       },
@@ -1205,7 +1220,9 @@ app.whenReady().then(() => {
     if (patch.meetingBrief !== undefined) listen.setBrief(next.meetingBrief)
     // S22: 画面共有保護の変更は稼働中ウィンドウへ即時反映
     if (patch.screenShareProtection !== undefined) {
-      cockpit?.setContentProtection(next.screenShareProtection)
+      withUsableWindow(cockpit, (window) => {
+        window.setContentProtection(next.screenShareProtection)
+      })
     }
     return toSafeSettings(next)
   })

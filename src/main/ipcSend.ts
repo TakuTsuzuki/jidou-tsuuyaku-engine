@@ -82,6 +82,23 @@ export function isWindowUsable(win: BrowserWindow | null | undefined): win is Br
   }
 }
 
+/**
+ * 送信以外のBrowserWindow操作も、破棄確認と操作の間にcloseされ得る。
+ * そのレースを含めて例外をmainへ漏らさず、実行できた場合だけtrueを返す。
+ */
+export function withUsableWindow(
+  win: BrowserWindow | null | undefined,
+  action: (usableWindow: BrowserWindow) => void
+): boolean {
+  if (!isWindowUsable(win)) return false
+  try {
+    action(win)
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** 破棄済みウィンドウへは送らない。送れたらtrue。 */
 export function sendToWindow(
   win: BrowserWindow | null | undefined,
@@ -98,4 +115,42 @@ export function sendToWindow(
     // 送信直前に破棄されたレース。落とさず握り潰す(終了処理中のため後続なし)
     return false
   }
+}
+
+type LastResortEvent = 'uncaughtException' | 'unhandledRejection'
+type LastResortHandler = (reason: unknown) => void
+type LastResortRegistrar = (
+  event: LastResortEvent,
+  handler: LastResortHandler
+) => unknown
+type LastResortReporter = (message: string, reason: unknown) => unknown
+
+const registerOnProcess: LastResortRegistrar = (event, handler) => {
+  if (event === 'uncaughtException') process.on('uncaughtException', handler)
+  else process.on('unhandledRejection', handler)
+}
+
+/**
+ * T134/J-6: mainの最後の網。既存の局所catchは変えず、そこから漏れた例外だけを記録する。
+ * handler自身から再入した場合とconsole.error自体の失敗は黙って止め、終了処理中の無限連鎖を防ぐ。
+ */
+export function registerLastResortProcessHandlers(
+  register: LastResortRegistrar = registerOnProcess,
+  report: LastResortReporter = (message, reason) => console.error(message, reason)
+): void {
+  let reporting = false
+  const handlerFor = (event: LastResortEvent): LastResortHandler => (reason) => {
+    if (reporting) return
+    reporting = true
+    try {
+      report(`[main] ${event}`, reason)
+    } catch {
+      // last-resortの記録失敗から新しい未捕捉例外を作らない
+    } finally {
+      reporting = false
+    }
+  }
+
+  register('uncaughtException', handlerFor('uncaughtException'))
+  register('unhandledRejection', handlerFor('unhandledRejection'))
 }
