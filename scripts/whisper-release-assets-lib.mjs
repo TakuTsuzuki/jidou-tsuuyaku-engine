@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto'
+import { execFileSync, spawnSync } from 'node:child_process'
 import {
   lstatSync, readFileSync, readlinkSync, readdirSync
 } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { isAbsolute, join, resolve } from 'node:path'
 
 export const WHISPER_RUNTIME_RELATIVE = 'vendor/whisper.cpp/build/bin'
 export const WHISPER_MANIFEST_NAME = 'jido-whisper-release-assets.json'
@@ -34,6 +35,7 @@ export const WHISPER_REGULAR_FILES = Object.freeze([
   'whisper-cli',
   'whisper-server'
 ])
+export const WHISPER_EXECUTABLE_FILES = Object.freeze(['whisper-server', 'whisper-cli'])
 export const WHISPER_SYMLINKS = Object.freeze({
   'libggml-base.0.dylib': 'libggml-base.0.18.1.dylib',
   'libggml-base.dylib': 'libggml-base.0.dylib',
@@ -56,6 +58,33 @@ function fail(message) {
   throw new Error(message)
 }
 
+export function parseMachORpaths(otoolOutput) {
+  const rpaths = []
+  let inRpathCommand = false
+  for (const line of otoolOutput.split(/\r?\n/)) {
+    const command = line.match(/^\s*cmd\s+(\S+)\s*$/)
+    if (command) {
+      inRpathCommand = command[1] === 'LC_RPATH'
+      continue
+    }
+    if (!inRpathCommand) continue
+    const path = line.match(/^\s*path\s+(.+?)\s+\(offset\s+\d+\)\s*$/)
+    if (path) {
+      rpaths.push(path[1])
+      inRpathCommand = false
+    }
+  }
+  return rpaths
+}
+
+export function assertPortableMachORpaths(label, rpaths) {
+  const absolute = rpaths.find((rpath) => isAbsolute(rpath))
+  if (absolute) fail(`non-portable LC_RPATH in ${label}: ${absolute}`)
+  if (!rpaths.some((rpath) => rpath === '@loader_path' || rpath.startsWith('@loader_path/'))) {
+    fail(`missing @loader_path LC_RPATH in ${label}`)
+  }
+}
+
 function exactObject(actual, expected, label) {
   if (!actual || typeof actual !== 'object' || Array.isArray(actual)) fail(`${label} must be an object`)
   const actualKeys = Object.keys(actual).sort()
@@ -66,7 +95,7 @@ function exactObject(actual, expected, label) {
   }
 }
 
-export function verifyWhisperReleaseAssets(root) {
+export function verifyWhisperReleaseAssetLineage(root) {
   const runtime = resolve(root, WHISPER_RUNTIME_RELATIVE)
   const manifestPath = join(runtime, WHISPER_MANIFEST_NAME)
   let manifest
@@ -142,5 +171,42 @@ export function verifyWhisperReleaseAssets(root) {
   if (entries.size !== WHISPER_REGULAR_FILES.length + Object.keys(WHISPER_SYMLINKS).length) {
     fail('manifest contains an unexpected file entry')
   }
+  return manifest
+}
+
+function inspectExecutableRpaths(runtime, path) {
+  const absolute = join(runtime, path)
+  let output
+  try {
+    output = execFileSync('/usr/bin/otool', ['-l', absolute], { encoding: 'utf8' })
+  } catch (error) {
+    fail(`cannot inspect LC_RPATH in ${path}: ${error instanceof Error ? error.message : 'unknown'}`)
+  }
+  assertPortableMachORpaths(path, parseMachORpaths(output))
+}
+
+function smokeWhisperServer(runtime) {
+  const path = join(runtime, 'whisper-server')
+  const result = spawnSync(path, ['--help'], {
+    cwd: runtime,
+    encoding: 'utf8',
+    timeout: 10_000,
+    killSignal: 'SIGKILL'
+  })
+  const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`.trim()
+  if (result.error) fail(`whisper-server load smoke failed: ${result.error.message}`)
+  if (/Library not loaded|\bdyld\[\d+\]:/i.test(output)) {
+    fail(`whisper-server load smoke failed: dyld could not load bundled libraries: ${output}`)
+  }
+  if (result.status !== 0) {
+    fail(`whisper-server load smoke failed: exit=${result.status ?? 'null'} signal=${result.signal ?? 'none'}${output ? `: ${output}` : ''}`)
+  }
+}
+
+export function verifyWhisperReleaseAssets(root) {
+  const manifest = verifyWhisperReleaseAssetLineage(root)
+  const runtime = resolve(root, WHISPER_RUNTIME_RELATIVE)
+  for (const path of WHISPER_EXECUTABLE_FILES) inspectExecutableRpaths(runtime, path)
+  smokeWhisperServer(runtime)
   return manifest
 }
