@@ -7,8 +7,9 @@ import {
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import {
-  sha256File, verifyWhisperReleaseAssets, WHISPER_BUILD_OPTIONS, WHISPER_MANIFEST_NAME,
-  WHISPER_REGULAR_FILES, WHISPER_RUNTIME_RELATIVE, WHISPER_SOURCE_AUTHORITY, WHISPER_SYMLINKS
+  assertPortableMachORpaths, parseMachORpaths, sha256File, verifyWhisperReleaseAssets,
+  WHISPER_BUILD_OPTIONS, WHISPER_EXECUTABLE_FILES, WHISPER_MANIFEST_NAME, WHISPER_REGULAR_FILES,
+  WHISPER_RUNTIME_RELATIVE, WHISPER_SOURCE_AUTHORITY, WHISPER_SYMLINKS
 } from './whisper-release-assets-lib.mjs'
 
 if (process.argv.length !== 2) {
@@ -41,17 +42,38 @@ if (sha256File(join(source, 'LICENSE')) !== WHISPER_SOURCE_AUTHORITY.licenseSha2
   throw new Error('pinned local whisper.cpp license mismatch')
 }
 
-const temporary = mkdtempSync(join(tmpdir(), 'jido-whisper-release-build-'))
-const build = join(temporary, 'build')
 const target = resolve(root, WHISPER_RUNTIME_RELATIVE)
 const targetParent = dirname(target)
 const staging = join(targetParent, `.bin-materializing-${process.pid}`)
 const backup = join(targetParent, `.bin-previous-${process.pid}`)
 if (existsSync(target)) {
-  verifyWhisperReleaseAssets(root)
-  process.stdout.write(`OK ${WHISPER_RUNTIME_RELATIVE} source=${WHISPER_SOURCE_AUTHORITY.commit} reused=true\n`)
-  process.exit(0)
+  try {
+    verifyWhisperReleaseAssets(root)
+    process.stdout.write(`OK ${WHISPER_RUNTIME_RELATIVE} source=${WHISPER_SOURCE_AUTHORITY.commit} reused=true\n`)
+    process.exit(0)
+  } catch (error) {
+    process.stderr.write(`existing whisper.cpp release assets failed verification; rebuilding: ${error instanceof Error ? error.message : 'unknown'}\n`)
+  }
 }
+const temporary = mkdtempSync(join(tmpdir(), 'jido-whisper-release-build-'))
+const build = join(temporary, 'build')
+const executableFiles = new Set(WHISPER_EXECUTABLE_FILES)
+
+const makeRpathPortable = (path, destination) => {
+  const originalRpaths = parseMachORpaths(run('/usr/bin/otool', ['-l', destination]))
+  for (const rpath of originalRpaths) {
+    if (rpath.startsWith('/')) {
+      run('/usr/bin/install_name_tool', ['-delete_rpath', rpath, destination])
+    }
+  }
+  if (!originalRpaths.includes('@loader_path')) {
+    run('/usr/bin/install_name_tool', ['-add_rpath', '@loader_path', destination])
+  }
+  run('/usr/bin/codesign', ['--force', '--sign', '-', destination])
+  const rewrittenRpaths = parseMachORpaths(run('/usr/bin/otool', ['-l', destination]))
+  assertPortableMachORpaths(path, rewrittenRpaths)
+}
+
 try {
   const configureArgs = ['-S', source, '-B', build, '-DCMAKE_BUILD_TYPE=Release']
   for (const [key, value] of Object.entries(WHISPER_BUILD_OPTIONS)) configureArgs.push(`-D${key}=${value}`)
@@ -75,6 +97,7 @@ try {
     const destination = join(staging, path)
     copyFileSync(built, destination)
     chmodSync(destination, 0o755)
+    if (executableFiles.has(path)) makeRpathPortable(path, destination)
     const stat = lstatSync(destination)
     files.push({ path, kind: 'file', byteLength: stat.size, sha256: sha256File(destination), mode: '755' })
   }
