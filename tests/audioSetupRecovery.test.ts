@@ -22,6 +22,12 @@ vi.mock('node:child_process', () => ({
   execFile: harness.execFile
 }))
 
+// This suite owns route-journal recovery, not the Swift helper build policy.
+// Keep it independent of whether a worktree has populated vendor/bin.
+vi.mock('../src/main/swiftHelper', () => ({
+  swiftHelperNeedsBuild: () => false
+}))
+
 import { interpreterOff } from '../src/main/audioSetup'
 
 const STATUS = {

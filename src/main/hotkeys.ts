@@ -1,11 +1,12 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, statSync } from 'node:fs'
+import { mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { PttKey } from '@shared/types'
 import { PTT_KEY_LABEL } from '@shared/types'
 import { PTT_HOLD_MS } from '@shared/ptt'
 
 import { appRoot } from './paths'
+import { swiftHelperNeedsBuild } from './swiftHelper'
 
 const projectRoot = appRoot
 const PTT_BIN = join(projectRoot, 'vendor/bin/fn-listener')
@@ -18,25 +19,35 @@ export interface PttHandlers {
   combo(): void // 対象キー+他キー(PTT操作としては無視)
 }
 
+export interface PttListenerOptions {
+  isPackaged?: boolean
+  helperBin?: string
+  helperSrc?: string
+}
+
 /**
  * PTTキーのグローバル監視(scripts/fn-listener.swift をspawn)。
  * 対象キーはGUI設定(UserSettings.pttKey)から渡す。
- * バイナリが無ければswiftcでビルドする。権限不足はonStatusで通知(⌥Spaceは常に併用可)。
+ * 開発時はバイナリが無ければswiftcでビルドする。配布版は同梱バイナリだけを使う。
+ * 権限不足・同梱漏れはonStatusで通知(⌥Spaceは常に併用可)。
  */
 export function startPttListener(
   key: Exclude<PttKey, 'none'>,
   handlers: PttHandlers,
   onStatus: (message: string) => void,
   /** S31-1: 監視が実際に生きているか(false=権限なし/ビルド失敗/プロセス終了)。UIのキーバッジ用 */
-  onReady: (ready: boolean) => void = () => {}
+  onReady: (ready: boolean) => void = () => {},
+  options: PttListenerOptions = {}
 ): () => void {
+  const helperBin = options.helperBin ?? PTT_BIN
+  const helperSrc = options.helperSrc ?? PTT_SRC
   let proc: ChildProcess | null = null
   let holdTimer: ReturnType<typeof setTimeout> | null = null
   let disposed = false
 
   const run = (): void => {
     if (disposed) return
-    proc = spawn(PTT_BIN, [key], { stdio: ['ignore', 'pipe', 'ignore'] })
+    proc = spawn(helperBin, [key], { stdio: ['ignore', 'pipe', 'ignore'] })
     let buf = ''
     proc.stdout?.on('data', (d: Buffer) => {
       buf += d.toString()
@@ -80,12 +91,20 @@ export function startPttListener(
   }
 
   const ensureBinaryAndRun = (): void => {
-    // ソースよりバイナリが新しければそのまま使う(古ければ自動リビルド)
-    if (existsSync(PTT_BIN) && statSync(PTT_BIN).mtimeMs >= statSync(PTT_SRC).mtimeMs) {
-      return run()
+    try {
+      if (!swiftHelperNeedsBuild({
+        helperBin,
+        helperSrc,
+        label: 'fn-listener',
+        isPackaged: options.isPackaged
+      })) return run()
+    } catch (error) {
+      onReady(false)
+      onStatus(`通訳キーのリスナーを利用できません: ${(error as Error).message}(⌥Spaceは使えます)`)
+      return
     }
-    mkdirSync(dirname(PTT_BIN), { recursive: true })
-    execFile('swiftc', ['-O', PTT_SRC, '-o', PTT_BIN], (err) => {
+    mkdirSync(dirname(helperBin), { recursive: true })
+    execFile('swiftc', ['-O', helperSrc, '-o', helperBin], (err) => {
       if (err) {
         onReady(false)
         onStatus(`通訳キーのリスナーのビルドに失敗: ${err.message}(⌥Spaceは使えます)`)
