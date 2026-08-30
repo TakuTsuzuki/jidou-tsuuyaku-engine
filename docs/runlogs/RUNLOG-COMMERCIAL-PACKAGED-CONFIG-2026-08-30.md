@@ -36,6 +36,15 @@ updated: 2026-08-30
   projection・publishable keyとplist callback宣言を再検証する。
 - packaged oracleはactual app.asar/Resources/Info.plistを読み、全`JIDO_COMMERCIAL_*`を除いた起動から
   HTTPS Supabase authorize `openExternal`を1件だけ捕捉し、callback前network/actual browser effect 0を要求する。
+- native helperのpre-sign raw SHA一致は`check-required-native-helpers.mjs`が所有する。codesignはMach-O bytesを
+  正当に変更するため、post-package oracleはraw SHAを再要求せず、source SHA/behavior markerの埋込とhelperの
+  strict signature、appのdeep strict signatureを検証する。`JIDO_EXPECTED_TEAM_ID`は常に必須で、
+  app/helper両方のTeam ID、non-ad-hoc Hardened Runtime、designated requirementのApple generic anchor、
+  Developer ID Application leaf OID、leaf OUを照合する。`codesign -d`の`Authority=`表示は証明書の
+  表示可否で`(unavailable)`になりうるため判定に使わず、expected CNはsigning actionのreceiptが所有する。
+- ceremony順序を循環させないためoracleはtyped phaseを必須にする。`pre-sign-configured`はunsigned directoryの
+  config/loginと隔離コピーtree不変だけを検査し、結果を明示的にnon-release evidenceとする。`post-sign-release`は
+  新plan/GO後だけ実行し、Team/DR/Hardened Runtime/secure timestamp/deep strictを満たした場合だけartifact admissionとする。
 
 ## TDD / verification
 
@@ -49,15 +58,24 @@ updated: 2026-08-30
 | 全unit回帰 | `npm test -- --reporter=dot` | sandbox外で1647 passed / 8 failed / 2 skipped。8件はrepo内worktreeからの`../server`/`../drivers`不在とgit-ignored native/helper/model不在に限定。変更対象のfocused suiteは全緑 |
 | type | `npm run typecheck` | exit 0 |
 | Commercial compile | `JIDO_EDITION=commercial npx electron-vite build` | exit 0、main/preload/renderer生成 |
-| docs | `npm run check:docs` | `OK: 345 Markdown、159 metadata ID、2 manifest、governance v2` |
+| canonical authority materialize | root `cbf4a75.../RELEASE-ENVIRONMENT-0.3.json` + server `6003ad90.../commercial-live-public-authority.json` + publishable key | resource SHA `64d05dfac3706b4742e7dbc3f9d7c85d81b9ae2b15de04857e516aaf20c43651`、secret/service-role marker 0 |
+| actual package preflight | `npm run preflight:dist -- --edition=commercial` + `electron-builder --config electron-builder.config.cjs --publish never` | native/helper/whisper/edition manifest/runtime resource/Info.plist PASS。local artifactはDeveloper ID ceremonyを行わずad-hoc deep strictで最終化 |
+| post-sign oracle regression | pre-sign manifest binary SHAとpost-sign packaged Mach-O raw SHAが異なるactual artifact | raw SHA差を正当なcodesign mutationとして分離。source SHA `af750d34...38ff0`、埋込SHA、exact 3 behavior marker、helper strict/app deep strictでGREEN |
+| configured-login path diagnostic | expected Team gate追加前のlocal ad-hoc appで`npm run test:e2e:commercial-100-packaged` | browser pathだけGREEN。actual app.asar SHA `79835699...c5957`、2675 entries、root SHA `829e6902...30b0`、server SHA `c9b39501...592c`、key SHA `e22a48bf...e4b6`、Supabase Google PKCE authorize 1件捕捉、actual browser 0/network 0。ただしrelease admission証拠には採用しない |
+| docs | `npm run check:docs` | `OK: 355 Markdown、161 metadata ID、2 manifest、governance v2`（既知の到達距離WARNのみ） |
 | hygiene | `git diff --check` | exit 0 |
 
 ## Candidate verdict / remaining admission
 
-**実装candidateはS4修正済み。実リリースadmissionは未完了**。rootの
-`RELEASE-ENVIRONMENT-0.3.json`がowner承認済み`configured` authorityになること、およびserverの
-secret-free commercial-live public authority候補がcanonical main上のexact commit/path/hashとして確定することが残る。
-その2入力とpublishable keyをceremonyでbuild-time入力し、actual package oracleを通した新artifactが必要である。
-本candidateはproduction key bytes、service-role key、tokenをsource/docへ保存していない。
-owner-configured production authorityが未確定で、このworktreeにはgit-ignored native release assetsも無いため、
-actual `.app` package/configured-login E2Eはこのcandidate作成中には実行していない（成功とは記録しない）。
+canonical public authorityの同梱とconfigured-login browser pathは成立したが、**実装candidateのS4判定は再びRED**。
+root authorityはcommit `cbf4a75eedf530426b82352bcc936273ca59a8b1` / SHA
+`829e69021b81f44c75eb4260861ffdba98667baf5645b64d3cc70ae6f4f830b0`、server authorityはcommit
+`6003ad90a4f19df78d9ee4579392ab7a8679f686` / SHA
+`c9b39501db2cf1d30502617712e7cec66c6104a95b8f19fa6ebb682d4b6a592c`で固定した。
+本candidateはservice-role key/tokenをsource/docへ保存せず、同梱keyはpublishable keyだけである。
+
+actual起動中に`fn-listener`、`llm-apple`、`audio-setup`をResourcesへ再コンパイルし、署名済みbundleを変更する経路が
+見つかった。packaged runtime compile禁止、全helperのbuild-time materialize/lineage固定、Commercial finalizerの
+ad-hoc fallback禁止、起動前後のdirectory-tree/signature不変oracleが入るまでNO-SHIPである。
+Developer ID署名、notary、upload、deploy、paymentは実行していない。新release tuple/effect-zero planと別のOWNER GO、
+distribution-approved NinjaMic pkgを入力にしてofficial artifact factoryを最初から実行するまで、配布artifact完成とは記録しない。
