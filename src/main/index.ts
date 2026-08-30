@@ -1315,6 +1315,21 @@ app.whenReady().then(() => {
   app.on('browser-window-focus', () => {
     void recoverPurchaseSingleFlight()
   })
+}).catch((error: unknown) => {
+  // 起動経路の最後の防波堤(監査minor): whenReady内の想定外throwを「ウィンドウも
+  // ダイアログも出ない無言の起動不能」にしない。原因を見せてから終了する。
+  const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
+  console.error('[startup] fatal initialization error', error)
+  try {
+    dialog.showErrorBox(
+      '起動に失敗しました',
+      `初期化中にエラーが発生したため起動できませんでした。\n\n${detail}\n\n` +
+      '再起動しても解決しない場合は、このメッセージを添えてサポートへご連絡ください。'
+    )
+  } catch {
+    // dialogすら使えない環境ではログのみ
+  }
+  app.exit(1)
 })
 
 const QUIT_CLEANUP_TIMEOUT_MS = 8_000
