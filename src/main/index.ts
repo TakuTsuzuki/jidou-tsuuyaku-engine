@@ -10,7 +10,6 @@ import {
 } from 'electron'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { defaultTmpRoots, isEphemeralUserData } from '@shared/ephemeralProfile'
 import {
@@ -136,7 +135,7 @@ let listen: ListenPipeline
 let speak: SpeakController
 let mic: MicSessionController | null = null
 const runtimeEpochs = createEpochRegistry()
-let meetingRuntime: MeetingRuntimeCoordinator | null = null
+const meetingRuntime = new MeetingRuntimeCoordinator(runtimeEpochs)
 let stopFn: (() => void) | null = null
 let listenTapLifecycle: CaptureTapLifecycle | null = null
 let pendingProcessingMode: ProcessingMode | null = null
@@ -506,9 +505,8 @@ app.whenReady().then(() => {
       return attempt?.path === 'relay' ? attempt as RelayCloudAttemptEpoch : null
     },
     stopActiveMeeting: async () => {
-      if (meetingRuntime) {
-        const result = await meetingRuntime.stop('logout')
-        meetingRuntime = null
+      const result = await meetingRuntime.stop('logout')
+      if (result) {
         return result.artifact
       } else {
         const [, status] = await Promise.all([speak?.stopForMeetingEnd(), listen?.stop()])
@@ -628,6 +626,12 @@ app.whenReady().then(() => {
   )
   // S35-8: aiチャンネル録音の書き込み先はListenが所有する現在の会議フォルダ
   speak.aiAudioTarget = () => listen.aiAudioTarget()
+  // A-16: production Speak entrypoint obtains every consecutive utterance from
+  // the active meeting epoch; phase names remain display state only.
+  speak.admitConsecutiveUtterance = (id) => {
+    const admitted = meetingRuntime.admitUtterance(id)
+    return admitted.ok ? admitted.scope : null
+  }
 
   const selectRuntimeCapability = (
     pair: Parameters<typeof createApplicationSelection>[0],
@@ -917,7 +921,7 @@ app.whenReady().then(() => {
         { systemAudioPermission: 'required', tapReadyTimeoutMs: 10_000 },
         languagePreferences.snapshot
       )
-      return startRecordingCore(input, {
+      return meetingRuntime.start(({ activate, canCommit, stop }) => startRecordingCore(input, {
         currentStatus: () => listen.getStatus(),
         ensurePermission: ensureMicAccess,
         prepareMeeting: () => {
@@ -929,7 +933,7 @@ app.whenReady().then(() => {
           const stamp = meetingStamp(new Date())
           listen.setSessionStamp(stamp)
           let finalization: import('@shared/types').MeetingFinalizationOutcome = { kind: 'complete', issues: [] }
-          const opened = MeetingRuntimeCoordinator.create(runtimeEpochs, `meeting-${randomUUID()}`, null, {
+          activate({
             abortNonessential: () => speak.stopForMeetingEnd(),
             quiesceSources: () => listenTapLifecycle?.stop(),
             drainData: async () => {
@@ -943,15 +947,13 @@ app.whenReady().then(() => {
             finalizeArtifacts: () => finalization,
             releaseResources: () => languageRuntime?.endMeeting()
           })
-          if (!opened.ok) throw new Error('meeting-runtime-admission-failed')
-          meetingRuntime = opened.coordinator
         },
         startListen: async (recordingInput) => {
           const sttHint = recordingInput.sttHint === 'auto'
             ? 'auto'
             : toWireV1(recordingInput.sttHint)
           const status = await listen.start(preferencesToListenOptions(), { sttHint })
-          if (!status.listening) await meetingRuntime?.stop('user')
+          if (!status.listening) await stop('user')
           return status
         },
         startTap: async () => {
@@ -962,11 +964,11 @@ app.whenReady().then(() => {
           '会議音声の取得を開始できませんでした。システムオーディオ録音の許可を確認して再度開始してください'
         ),
         rollback: async () => {
-          await meetingRuntime?.stop('user')
-          meetingRuntime = null
+          await stop('user')
           return listen.getStatus()
-        }
-      })
+        },
+        canCommit
+      }))
     }
   )
   // S47: 録音(音声の永続保存)のセッション単位オプトイン。既定オフ=文字起こし・議事録のみ
@@ -998,13 +1000,12 @@ app.whenReady().then(() => {
     }
   })
   ipcMain.handle(IPC.R2M.LISTEN_STOP, async () => {
-    const result = await meetingRuntime?.stop('user')
-    meetingRuntime = null
+    const result = await meetingRuntime.stop('user')
     return { ...listen.getStatus(), ...(result ? { lastMeetingOutcome: result.artifact } : {}) }
   })
   ipcMain.handle(IPC.R2M.THREAD_RESET, async () => {
-    await speak.disableRecordingPersistence()
-    await listen.resetThread(meetingStamp(new Date()))
+    const stamp = meetingStamp(new Date())
+    await meetingRuntime.reset((canCommit) => listen.resetThread(stamp, canCommit))
   })
   // S31-1: 通訳ボタン(GUI)。ホットキーと同じ状態機械を叩く=経路を二重に持たない
   ipcMain.handle(IPC.R2M.SPEAK_PTT, (_e, action: unknown) => {
@@ -1308,10 +1309,8 @@ app.on('before-quit', (e) => {
       speak?.stopLive()
       // S12-4: Listen中の終了でも発言ログ・議事録を保存する(停止忘れ→⌘Qで会議記録が
       // 丸ごと消える実地リスクの防止。録音wavは連続書き込みだがmd保存はstop()のみだった)
-      if (meetingRuntime) {
-        await meetingRuntime.stop('quit').catch(() => {})
-        meetingRuntime = null
-      } else {
+      const stopped = await meetingRuntime.stop('quit').catch(() => null)
+      if (!stopped) {
         await listen?.stop().catch(() => {})
         await commercialEdition?.relay?.stopMeeting().catch(() => {})
       }

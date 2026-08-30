@@ -613,7 +613,7 @@ engine文書は実装上の差し込み方と縮退だけを所有し、wire sch
 | S47-1 | **録音は既定オフ**。オプトインなしのセッションでは音声WAV(remote/mic/ai)を一切ディスクへ書かない。`JIDO_DEBUG=1`も裏口にせず、debug専用WAV/本文JSONL writerは持たない。会議フォルダ・文字起こし・議事録は従来どおり保存する。ヘッダーの録音トグル(`recording:set`)が唯一の有効化経路で、`AppStatus.recordingEnabled`で状態を配信する。機能availabilityがtrueでもsession opt-in前のstatus/copyは「録音はOFF」であり開始を予告しない。オフの間の履歴ラベルは「文字起こし中」(録音中と表示しない) | `recordingOptIn.test.ts`+`debugPrivacy.test.ts` |
 | S47-2 | **オンにした時点から録音する**(許可の意味論と一致): 会議中にオンへ倒すと録音器を生成し、許可前の音声は残さない。オフ後の書き込みは0だが、オン区間のWAVは残す。各OFF→ONの単調consent epochをmeeting metaとWAV名へ追記し、再ONは必ず新partを開いて旧partをtruncateしない。aiも同じgate/epochに従う | `recordingOptIn.test.ts` |
 | S47-3 | **トグルはセッション単位**: 停止(stop)またはresetThreadで毎回オフへ戻し、前セッション/前meetingのオンを引き継がない。E2E証跡は本物のUIトグル経由で有効化する(環境変数の裏口を作らない) | `recordingOptIn.test.ts` + `test:e2e:start-real` |
-| S47-4 | **terminal resultは成功と混ぜない**: stop開始と同期に新utterance admissionをsealし、STT flush/closeとadmitted translationを有界drainする。timeout=`incomplete`、dependency error=`failed`の`MeetingFinalizationOutcome`とし、stop/logout/renderer/append-only meeting meta/history/minutesへ同じ型を伝播する | `listenThread.test.ts` + `redesign/personalRuntime.test.ts` + `redesign/commercialLifecycle.test.ts` + `recordingOptIn.test.ts` |
+| S47-4 | **meeting lifecycleとterminal resultを一元化する**: `LISTEN_START`、`LISTEN_STOP`、`THREAD_RESET`、logout、quitはprocess-wideの`MeetingRuntimeCoordinator`が持つ同じFIFOを通る。meeting resource IDは固定し、start/resetごとにepochを単調増加させる。stop/reset要求はcleanupのawaitより先にmeetingをsealし、admitted `UtteranceScope`を同期invalidateする。resetは次epochを開いてからSpeak/routeとListen/recording/logを期限付きで畳み、各await後の`canCommit`で旧resetの新stamp/openを拒否する。重複stop/resetはsingle-flightとし、timeout=`incomplete`、dependency error=`failed`を成功表示と混ぜない。stopの`MeetingFinalizationOutcome`はlogout/renderer/append-only meeting meta/history/minutesへ同じ型で伝播する | `listenThread.test.ts` + `redesign/personalRuntime.test.ts` + `speakRecovery.test.ts` + `startWithoutTranslation.test.ts` + `recordingOptIn.test.ts` |
 
 ### S48. TS⇔Swift音声ヘルパー境界の契約(2026-08-26、T113/T116)
 
@@ -644,6 +644,7 @@ engine文書は実装上の差し込み方と縮退だけを所有し、wire sch
 | S50-2 | local Whisper推論HTTPは30秒のabsolute timeoutを持ち、hangはAbortして既存の単一再試行へ合流する。再生流量の`playerChunksOut`は実際に直送または保留queueへadmitしたchunkだけを数え、受入拒否で`playback-stalled`を假装回復しない。同一backpressure episodeのユーザー警告は1回に抑制する | `whisperClient.test.ts` + `speakPlayback.test.ts` |
 | S50-3 | 逐次通訳のreadinessは15秒で終端化し、pending/PTT沈黙を残さない。仮想マイク切替後のLLM/STT準備例外も開始トランザクションに含め、必ずidleへ戻し既定入力を復元する。復元自体の失敗は握りつぶさず、route状態をunknownとしてユーザーへ1回通知する | `speakRecovery.test.ts` + `audioRoute.test.ts` |
 | S50-4 | Commercial staging smokeはrootとserverの固定byte authorityからだけendpointを構成し、旧単独envで差し替えない。health/readyは有界deadlineを持ち、reportは使用したauthority hashを含む | `commercial100PackagedJourney.test.ts` |
+| S50-5 | **逐次発話の権限判定にphaseを使わない**: production `SpeakController`はactive meetingから発話ごとの`UtteranceScope(meeting epoch + utterance epoch)`をadmitする。cancel/stop/resetはscopeを同期invalidateし、STT callback、MT delta/final、TTS result、再生投入、表示、発言ログ、delivery、style保存は各副作用直前のtoken commit guardを通る。旧callbackは新発話が同じ`translating`/`speaking`へ戻ってもeffect zeroとし、conditional cleanupは同一scopeだけをclearする | `speakRecovery.test.ts` + `redesign/personalRuntime.test.ts` + `startWithoutTranslation.test.ts` |
 
 ## H. 検証・E2E
 

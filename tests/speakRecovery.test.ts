@@ -5,6 +5,7 @@ import { config } from '../src/main/config'
 vi.mock('../src/main/audioSetup', () => import('./helpers/audioSetupMock'))
 vi.mock('../src/main/pipeline/llm', () => import('./helpers/llmMock'))
 vi.mock('../src/main/pipeline/translate/realtimeSpeech', () => import('./helpers/realtimeMock'))
+vi.mock('../src/main/pipeline/translate/openai', () => import('./helpers/translatorMock'))
 vi.mock('../src/main/pipeline/stt/localWhisper', () => import('./helpers/localWhisperMock'))
 vi.mock('../src/main/pipeline/tts', () => import('./helpers/ttsMock'))
 vi.mock('../src/main/settings', () => import('./helpers/settingsMock'))
@@ -13,17 +14,28 @@ vi.mock('../src/main/speak/voiceAgent', () => import('./helpers/voiceAgentMock')
 import { audioStatus, interpreterOff, interpreterOn, resetAudioSetupMock } from './helpers/audioSetupMock'
 import { getLlm, resetLlmMock } from './helpers/llmMock'
 import { resetRealtimeMock, sessions } from './helpers/realtimeMock'
+import { resetTranslatorMock, setTranslatorStreamFactory } from './helpers/translatorMock'
 import { resetLocalWhisperMock, setSttStartError, sttSessions } from './helpers/localWhisperMock'
 import { resetTtsMock, synthesize } from './helpers/ttsMock'
 import { resetSettingsMock } from './helpers/settingsMock'
 import { resetVoiceAgentMock, voiceAgentStarts } from './helpers/voiceAgentMock'
 import { fakeContextStore } from './helpers/fakeContextStore'
 import { cleanupSpeakControllers, makeSpeakController } from './helpers/speakController'
+import { createEpochRegistry } from '../src/main/kernel/epoch'
+import { MeetingRuntimeCoordinator } from '../src/main/runtime/MeetingRuntimeCoordinator'
+
+const deferred = <T>() => {
+  let resolve!: (value: T) => void
+  let reject!: (error: unknown) => void
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no })
+  return { promise, resolve, reject }
+}
 
 beforeEach(() => {
   resetAudioSetupMock()
   resetLlmMock(null)
   resetRealtimeMock()
+  resetTranslatorMock()
   resetLocalWhisperMock()
   resetTtsMock()
   resetSettingsMock()
@@ -104,6 +116,135 @@ describe('S8-5/R10: TTS結果が空でもspeakingに固着しない', () => {
 
     expect(controller.aiOutIntervals()).toEqual([{ startMs: 50_000, endMs: 51_000 }])
     now.mockRestore()
+  })
+
+  it('A-16: cancel後に旧TTSが逆順完了しても新発話の再生を置き換えない', async () => {
+    const oldTts = deferred<Buffer>()
+    const newTts = deferred<Buffer>()
+    const wav = Buffer.from(pcm16ToWav(new Int16Array(16_000), 16_000))
+    synthesize
+      .mockImplementationOnce(() => oldTts.promise)
+      .mockImplementationOnce(() => newTts.promise)
+    const { controller, playbackPlayers, onSpoken } = makeSpeakController()
+
+    const oldCompletion = controller.commitText('old utterance')
+    await vi.waitFor(() => expect(synthesize).toHaveBeenCalledTimes(1))
+    controller.cancel()
+    controller.cancel() // duplicate cancel must remain idempotent
+
+    const newCompletion = controller.commitText('new utterance')
+    await vi.waitFor(() => expect(synthesize).toHaveBeenCalledTimes(2))
+    newTts.resolve(wav)
+    await newCompletion
+    await vi.waitFor(() => expect(playbackPlayers).toHaveLength(1))
+
+    oldTts.resolve(wav)
+    await oldCompletion
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(playbackPlayers).toHaveLength(1)
+    expect(playbackPlayers[0].written.length).toBeGreaterThan(0)
+    expect(onSpoken).toHaveBeenCalledTimes(1)
+    expect(onSpoken).toHaveBeenCalledWith(
+      expect.any(String),
+      'new utterance',
+      'new utterance',
+      undefined
+    )
+    expect(controller.phaseNow()).toBe('speaking')
+  })
+})
+
+describe('A-16: cancelled utterance ABA', () => {
+  it('u1のlate MT delta/finalをu2 translating中の表示・TTSへ混入させない', async () => {
+    const oldDelta = deferred<string>()
+    const oldFinal = deferred<string>()
+    const newDelta = deferred<string>()
+    const newFinal = deferred<string>()
+    const started = [deferred<void>(), deferred<void>()]
+    const streams = [
+      { delta: oldDelta.promise, final: oldFinal.promise },
+      { delta: newDelta.promise, final: newFinal.promise }
+    ]
+    let streamIndex = 0
+    setTranslatorStreamFactory(() => {
+      const index = streamIndex++
+      return (async function* () {
+        started[index].resolve()
+        yield await streams[index].delta
+        yield await streams[index].final
+      })()
+    })
+    // local=true avoids the realtime lane; cloud processing still selects LlmTranslator.
+    resetLlmMock({ local: true })
+    const store = fakeContextStore()
+    const { controller, onSpoken } = makeSpeakController({ store })
+
+    controller.onHotkeyTap()
+    await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
+    sttSessions[0].emit({ text: 'old source', isFinal: true, lang: 'ja' })
+    controller.onHotkeyTap()
+    await started[0].promise
+    expect(controller.phaseNow()).toBe('translating')
+
+    controller.cancel()
+    controller.onHotkeyTap()
+    await vi.waitFor(() => expect(sttSessions).toHaveLength(2))
+    sttSessions[1].emit({ text: 'new source', isFinal: true, lang: 'ja' })
+    controller.onHotkeyTap()
+    await started[1].promise
+    newDelta.resolve('NEW')
+    await vi.waitFor(() => expect(controller.getState()).toMatchObject({
+      phase: 'translating', source: 'new source', partial: 'NEW'
+    }))
+
+    oldDelta.resolve('OLD')
+    oldFinal.resolve('-FINAL')
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(controller.getState()).toMatchObject({
+      phase: 'translating', source: 'new source', partial: 'NEW'
+    })
+
+    resetTtsMock(Buffer.from(pcm16ToWav(new Int16Array(16_000), 16_000)))
+    newFinal.resolve('')
+    await vi.waitFor(() => expect(synthesize).toHaveBeenCalledWith('NEW', { lang: 'en' }))
+    expect(synthesize).not.toHaveBeenCalledWith(expect.stringContaining('OLD'), expect.anything())
+    expect(store.addStylePair).toHaveBeenCalledTimes(1)
+    expect(store.addStylePair).toHaveBeenCalledWith(expect.objectContaining({
+      source: 'new source', target: 'NEW'
+    }))
+    expect(onSpoken).toHaveBeenCalledTimes(1)
+  })
+
+  it('resetが旧TTS tokenを同期invalidateし、reset後の新発話だけを再生する', async () => {
+    const epochs = createEpochRegistry()
+    const runtime = new MeetingRuntimeCoordinator(epochs, 'speak-reset-integration')
+    await runtime.start(async ({ activate }) => { activate({}) })
+    const oldTts = deferred<Buffer>()
+    const wav = Buffer.from(pcm16ToWav(new Int16Array(16_000), 16_000))
+    synthesize.mockImplementationOnce(() => oldTts.promise).mockResolvedValueOnce(wav)
+    const { controller, playbackPlayers, onSpoken } = makeSpeakController({
+      admitUtterance: (id) => {
+        const admitted = runtime.admitUtterance(id)
+        return admitted.ok ? admitted.scope : null
+      }
+    })
+
+    const oldCompletion = controller.commitText('old before reset')
+    await vi.waitFor(() => expect(synthesize).toHaveBeenCalledTimes(1))
+    await runtime.reset(async () => undefined)
+    oldTts.resolve(wav)
+    await oldCompletion
+
+    await controller.commitText('new after reset')
+    await vi.waitFor(() => expect(playbackPlayers).toHaveLength(1))
+    expect(onSpoken).toHaveBeenCalledTimes(1)
+    expect(onSpoken).toHaveBeenCalledWith(
+      expect.any(String),
+      'new after reset',
+      'new after reset',
+      undefined
+    )
   })
 })
 

@@ -6,13 +6,25 @@ export class UtteranceScope {
   private cancelled = false
   private readonly committed = new Map<UtteranceStage, unknown>()
 
-  private constructor(private readonly epochs: EpochRegistry, readonly token: EpochToken) {}
+  private constructor(
+    private readonly epochs: EpochRegistry,
+    readonly token: EpochToken,
+    private readonly onCancelled?: () => void
+  ) {}
 
-  static create(epochs: EpochRegistry, meeting: EpochToken, utteranceId: string, expectedEpoch: number | null) {
+  static create(
+    epochs: EpochRegistry,
+    meeting: EpochToken,
+    utteranceId: string,
+    expectedEpoch: number | null,
+    onCancelled?: () => void
+  ) {
     const opened = epochs.openExpected({ kind: 'utterance', resourceId: `${meeting.key.resourceId}:${utteranceId}` }, expectedEpoch, [meeting])
     if (!opened.ok) return opened
-    return { ok: true as const, scope: new UtteranceScope(epochs, opened.token) }
+    return { ok: true as const, scope: new UtteranceScope(epochs, opened.token, onCancelled) }
   }
+
+  canCommit(): boolean { return !this.cancelled && this.epochs.canCommit(this.token) }
 
   commitStage<T>(stage: UtteranceStage, value: T): ExternalEpochResult<T> {
     if (this.cancelled || !this.epochs.canCommit(this.token)) {
@@ -29,5 +41,6 @@ export class UtteranceScope {
     this.cancelled = true
     this.epochs.seal(this.token)
     this.epochs.invalidate(this.token)
+    this.onCancelled?.()
   }
 }

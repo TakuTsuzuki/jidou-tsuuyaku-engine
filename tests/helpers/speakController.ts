@@ -8,6 +8,8 @@ import { SpeakPlayback, type SpeakPlayerHandlers } from '../../src/main/speak/pl
 import type { SpeakTranscriptDraft } from '../../src/main/speak/transcriptAgent'
 import type { SpeakPlaybackPosition } from '../../src/shared/playbackPosition'
 import { fakeContextStore } from './fakeContextStore'
+import { createEpochRegistry } from '../../src/main/kernel/epoch'
+import { UtteranceScope } from '../../src/main/runtime/UtteranceScope'
 
 /**
  * S33-3: デバイス操作の実行権はプロセスで同時に1系統だけ。テストファイルごとに
@@ -41,6 +43,7 @@ export interface SpeakControllerHarness {
   /** win.webContents.send のスパイ(IPCチャンネル・payloadの検証用) */
   send: Mock
   onTranscript: Mock<(draft: SpeakTranscriptDraft) => void>
+  onSpoken: Mock
   /** S33-4b: 生成されたネイティブ再生プレイヤー(音声送出の検証用) */
   playbackPlayers: FakePlaybackPlayer[]
   /** S33-4b: rendererへ送られる再生位置イベント(SPEAK_PLAYBACK_POSITION) */
@@ -56,9 +59,14 @@ const live: SpeakController[] = []
  * (排水完了→idle・barge-in停止の意味論を実装ごと検証するため)
  */
 export function makeSpeakController(
-  opts: { store?: ContextStore; win?: boolean } = {}
+  opts: {
+    store?: ContextStore
+    win?: boolean
+    admitUtterance?: (id: string) => UtteranceScope | null
+  } = {}
 ): SpeakControllerHarness {
   const onMessage = vi.fn()
+  const onSpoken = vi.fn()
   const onTranscript = vi.fn<(draft: SpeakTranscriptDraft) => void>()
   const send = vi.fn()
   const win =
@@ -119,15 +127,32 @@ export function makeSpeakController(
     () => ({ myLang: 'ja', meetingLang: 'en' }),
     opts.store ?? fakeContextStore(),
     undefined,
-    undefined,
+    onSpoken,
     onMessage,
     undefined,
     onTranscript,
     new AudioRouteManager(deviceOps),
     playback
   )
+  // Production uses MeetingRuntimeCoordinator for this callback. The harness
+  // supplies the same real EpochRegistry/UtteranceScope mechanism without
+  // introducing an application lifecycle into every Speak unit test.
+  if (opts.admitUtterance) {
+    controller.admitConsecutiveUtterance = opts.admitUtterance
+  } else {
+    const epochs = createEpochRegistry()
+    const meeting = epochs.openExpected({ kind: 'meeting', resourceId: 'speak-harness' }, null)
+    if (!meeting.ok) throw new Error('speak harness meeting admission failed')
+    let expectedUtteranceEpoch: number | null = null
+    controller.admitConsecutiveUtterance = (id) => {
+      const opened = UtteranceScope.create(epochs, meeting.token, id, expectedUtteranceEpoch)
+      if (!opened.ok) return null
+      expectedUtteranceEpoch = opened.scope.token.epoch
+      return opened.scope
+    }
+  }
   live.push(controller)
-  return { controller, onMessage, send, onTranscript, playbackPlayers, playbackPositions }
+  return { controller, onMessage, onSpoken, send, onTranscript, playbackPlayers, playbackPositions }
 }
 
 export function cleanupSpeakControllers(): void {

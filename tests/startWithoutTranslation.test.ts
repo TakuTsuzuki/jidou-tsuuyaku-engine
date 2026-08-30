@@ -446,4 +446,13 @@ describe('Start IPCは翻訳・言語・課金gateから独立する', () => {
     expect(app).not.toContain('expectedSnapshotRevision')
   })
 
+  it('A-12/A-16: production IPCとSpeakが同じMeetingRuntimeCoordinatorへ到達する', () => {
+    const source = readFileSync(join(process.cwd(), 'src/main/index.ts'), 'utf8')
+    expect(source).toContain('const meetingRuntime = new MeetingRuntimeCoordinator(runtimeEpochs)')
+    expect(source).toContain('meetingRuntime.start(({ activate, canCommit, stop }) => startRecordingCore')
+    expect(source).toContain('speak.admitConsecutiveUtterance = (id) => {')
+    expect(source).toContain('const admitted = meetingRuntime.admitUtterance(id)')
+    expect(source).toContain('await meetingRuntime.reset((canCommit) => listen.resetThread(stamp, canCommit))')
+  })
+
 })

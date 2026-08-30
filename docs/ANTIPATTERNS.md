@@ -1443,6 +1443,8 @@ clean close・無出力hang・無限応答待ち・admission前計数を同じfa
 **対処**: S50で、所有者が意図したcloseと予期しないcloseを分離する。WS/child/HTTP/再生queueの
 それぞれに有界terminalを置き、生存カウンタはeffectがadmitされた後にだけ進める。
 開始トランザクションは切替後の準備例外も含め、失敗時は復元と可視化まで行う。
+同じphase名へ戻るABAは生存・所有の証拠にせず、発話ごとのepoch tokenをMT/TTS/再生/ログの
+commit直前に検証する。meetingのstart/stop/resetは同じFIFOを通し、reset要求時に旧発話を先にinvalidateする。
 
 **同性質の箇所**: stream、watch、IPC、worker、native helperを追加するときは、明示終了・予期外終了・
 ハング・部分admissionを別の負例で固定する。

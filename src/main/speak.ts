@@ -38,6 +38,7 @@ import { applyRouteHealth, type RouteHealthState } from '@shared/routeHealth'
 import { DeliveryTracker, type DeliveryEnd } from '@shared/speakDelivery'
 import { AiAudioRecorder, type AiAudioTarget } from './speak/aiAudio'
 import type { SpeechTerminalOutcome } from '@shared/speechOutcome'
+import type { UtteranceScope } from './runtime/UtteranceScope'
 
 export const SPEAK_PHASE_TIMEOUT_MS = config.speak.phaseTimeoutMs
 
@@ -134,6 +135,8 @@ export class SpeakController {
   private static readonly TRANSLATION_START_DEADLINE_MS = 15_000
   /** Language V2: optional main-owned readiness gate for consecutive translation only. */
   beforeConsecutiveStart: (() => Promise<boolean>) | null = null
+  /** Main-owned MeetingRuntimeCoordinator admission; required by every production utterance. */
+  admitConsecutiveUtterance: ((id: string) => UtteranceScope | null) | null = null
 
   /** 逐次通訳レーン(録音→翻訳→発話。realtime/localの2経路) */
   private readonly consecutive: ConsecutiveInterpreter
@@ -237,6 +240,7 @@ export class SpeakController {
       armVirtualMicHealthCheck: () => this.armVirtualMicHealthCheck(),
       armSpeakingWatchdog: (ttsDurationMs) => this.armPhaseWatchdog('speaking', ttsDurationMs),
       cancel: () => this.cancel(),
+      admitUtterance: (id) => this.admitConsecutiveUtterance?.(id) ?? null,
       onMessage: (message) => this.onMessage?.(message),
       onSpoken: (id, source, spoken) =>
         this.onSpoken?.(id, source, spoken, this.utteranceWindow()),
@@ -655,6 +659,7 @@ export class SpeakController {
     // 後続のcancel等が完了済み発話を「中断」として誤補正する
     this.settleDelivery('drained')
     if (this.state.phase === 'speaking') this.setState({ phase: 'idle' })
+    this.consecutive.finishPlayback()
     if (this.liveLanguageDrainResolver) {
       const resolve = this.liveLanguageDrainResolver
       this.liveLanguageDrainResolver = null
@@ -675,6 +680,7 @@ export class SpeakController {
   cancel(): void {
     this.liveStartGeneration += 1
     this.live.clearReconnect()
+    this.consecutive.invalidateCurrentUtterance()
     // S35 Phase2: 録音中の中断は中断時刻を発話区間の終端にする(flushの記録より先に確定)
     if (this.utterStartedWallMs !== null && this.utterEndedWallMs === null) {
       this.utterEndedWallMs = Date.now()

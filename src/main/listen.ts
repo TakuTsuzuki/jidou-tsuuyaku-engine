@@ -636,16 +636,19 @@ export class ListenPipeline {
       : null
   }
 
-  async resetThread(stamp: string): Promise<void> {
+  async resetThread(stamp: string, canCommit: () => boolean = () => true): Promise<void> {
     // 新 meeting は必ず録音OFF。setRecordingEnabled(false)はawaitより前に
     // writer admissionをdetachする。会話世代も同じ同期区間で進め、旧非同期結果を封じる。
     const recordingClose = this.setRecordingEnabled(false)
     this.resetConversationState()
     await recordingClose
+    if (!canCommit()) return
     await this.closeMeetingLog()
+    if (!canCommit()) return
     // S30-13: 新スレッドは議事録の猶予・間隔もやり直す
     this.listenStartedAtMs = this.status.listening ? Date.now() : null
     this.lastLiveMinutesAtMs = 0
+    if (!canCommit()) return
     this.setSessionStamp(stamp)
     // S35: スレッド初期化=新しい会議。前の会議のログを閉じ、新フォルダを開く。
     // startedWallMs(表示時刻の起点=S19-3)は触らない: セグメントのstartMsは

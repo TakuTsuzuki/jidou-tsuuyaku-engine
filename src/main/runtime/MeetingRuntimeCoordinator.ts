@@ -2,10 +2,19 @@ import type { EpochRegistry, EpochToken } from '../kernel/epoch'
 import { UtteranceScope } from './UtteranceScope'
 import type { MeetingFinalizationIssue, MeetingFinalizationOutcome } from '@shared/types'
 
-export type MeetingState = 'Starting' | 'Active' | 'Sealing' | 'Draining' | 'Finalizing' | 'Invalidating' | 'Releasing' | 'Stopped' | 'Failed'
+export type MeetingState =
+  | 'Starting'
+  | 'Active'
+  | 'Sealing'
+  | 'Draining'
+  | 'Finalizing'
+  | 'Invalidating'
+  | 'Releasing'
+  | 'Stopped'
+  | 'Failed'
 export type FinalArtifactOutcome = MeetingFinalizationOutcome
 export interface MeetingRuntimeDeps {
-  /** Stop 全体の絶対上限。phase ごとの相対timeoutを足し合わせない。 */
+  /** Stop/reset 全体の絶対上限。phase ごとの相対timeoutを足し合わせない。 */
   stopTotalDeadlineMs?: number
   abortNonessential?(): void | Promise<void>
   quiesceSources?(): void | Promise<void>
@@ -14,44 +23,281 @@ export interface MeetingRuntimeDeps {
   finalizeArtifacts?(): FinalArtifactOutcome | Promise<FinalArtifactOutcome>
   releaseResources?(): void | Promise<void>
 }
-export type MeetingStopResult = Readonly<{ state: 'Stopped' | 'Failed'; disposition: 'stopped' | 'failed'; artifact: FinalArtifactOutcome }>
+export type MeetingStopResult = Readonly<{
+  state: 'Stopped' | 'Failed'
+  disposition: 'stopped' | 'failed'
+  artifact: FinalArtifactOutcome
+}>
 
+interface MeetingGeneration {
+  readonly token: EpochToken
+  readonly deps: MeetingRuntimeDeps
+  lifecycle: MeetingState
+  stopPromise: Promise<MeetingStopResult> | null
+  readonly nextUtteranceEpoch: Map<string, number>
+  readonly utterances: Set<UtteranceScope>
+}
+
+export interface MeetingStartContext {
+  activate(deps: MeetingRuntimeDeps): EpochToken
+  canCommit(): boolean
+  stop(reason: 'user' | 'reset' | 'quit' | 'logout'): Promise<MeetingStopResult | null>
+}
+
+/**
+ * Process-wide meeting lifecycle owner.
+ *
+ * Start/stop/reset share one FIFO. The stable meeting resource id makes every
+ * accepted meeting/reset a monotonic epoch instead of creating unrelated e1
+ * tokens from random ids. Utterance invalidation remains synchronous at the
+ * stop/reset request boundary; cleanup then runs inside the FIFO.
+ */
 export class MeetingRuntimeCoordinator {
-  private lifecycle: MeetingState = 'Active'
-  private stopPromise: Promise<MeetingStopResult> | null = null
-  private nextUtteranceEpoch = new Map<string, number>()
+  private active: MeetingGeneration | null = null
+  private lastLifecycle: MeetingState = 'Stopped'
+  private queueTail: Promise<void> = Promise.resolve()
+  private startPromise: Promise<unknown> | null = null
+  private stopPromise: Promise<MeetingStopResult | null> | null = null
+  private resetPromise: Promise<void> | null = null
+  private requestEpoch = 0
 
-  private constructor(private readonly epochs: EpochRegistry, readonly token: EpochToken, private readonly deps: MeetingRuntimeDeps) {}
+  constructor(
+    private readonly epochs: EpochRegistry,
+    private readonly resourceId = 'desktop-meeting'
+  ) {}
 
-  static create(epochs: EpochRegistry, meetingId: string, expectedEpoch: number | null, deps: MeetingRuntimeDeps) {
-    const opened = epochs.openExpected({ kind: 'meeting', resourceId: meetingId }, expectedEpoch)
-    if (!opened.ok) return opened
-    return { ok: true as const, coordinator: new MeetingRuntimeCoordinator(epochs, opened.token, deps) }
+  state(): MeetingState {
+    return this.active?.lifecycle ?? this.lastLifecycle
   }
 
-  state(): MeetingState { return this.lifecycle }
+  currentToken(): EpochToken | null {
+    return this.active?.token ?? null
+  }
+
+  start<T>(operation: (context: MeetingStartContext) => Promise<T>): Promise<T> {
+    if (this.startPromise) return this.startPromise as Promise<T>
+    const requestEpoch = this.requestEpoch
+    const started = this.enqueue(async () => operation({
+      activate: (deps) => {
+        if (requestEpoch !== this.requestEpoch) throw new Error('meeting-start-superseded')
+        return this.activate(deps).token
+      },
+      canCommit: () => requestEpoch === this.requestEpoch,
+      stop: (reason) => this.stopCurrent(reason)
+    }))
+    this.startPromise = started
+    void started.finally(() => {
+      if (this.startPromise === started) this.startPromise = null
+    }).catch(() => undefined)
+    return started
+  }
 
   admitUtterance(id: string) {
-    if (this.lifecycle !== 'Active' || !this.epochs.canAdmit(this.token)) return { ok: false as const, reason: 'sealed' as const }
-    const expected = this.nextUtteranceEpoch.get(id) ?? null
-    const opened = UtteranceScope.create(this.epochs, this.token, id, expected)
-    if (opened.ok) this.nextUtteranceEpoch.set(id, opened.scope.token.epoch)
+    const generation = this.active
+    if (!generation || generation.lifecycle !== 'Active' || !this.epochs.canAdmit(generation.token)) {
+      return { ok: false as const, reason: 'sealed' as const }
+    }
+    const utteranceKey = {
+      kind: 'utterance' as const,
+      resourceId: `${generation.token.key.resourceId}:${id}`
+    }
+    const expected = generation.nextUtteranceEpoch.get(id) ?? this.epochs.currentEpoch(utteranceKey)
+    let scope: UtteranceScope
+    const opened = UtteranceScope.create(
+      this.epochs,
+      generation.token,
+      id,
+      expected,
+      () => generation.utterances.delete(scope)
+    )
+    if (!opened.ok) return opened
+    scope = opened.scope
+    generation.nextUtteranceEpoch.set(id, scope.token.epoch)
+    generation.utterances.add(scope)
     return opened
   }
 
-  stop(_reason: 'user' | 'reset' | 'quit' | 'logout'): Promise<MeetingStopResult> {
-    if (this.stopPromise) return this.stopPromise
-    this.stopPromise = this.runStop()
-    return this.stopPromise
+  /** cancel/stop/reset calls this before awaiting any cleanup. */
+  invalidateUtterances(): void {
+    const generation = this.active
+    if (!generation) return
+    for (const scope of [...generation.utterances]) scope.cancel()
+    generation.utterances.clear()
   }
 
-  private async runStop(): Promise<MeetingStopResult> {
-    const deadline = Date.now() + (this.deps.stopTotalDeadlineMs ?? 25_000)
-    this.lifecycle = 'Sealing'
-    this.epochs.seal(this.token)
+  stop(reason: 'user' | 'reset' | 'quit' | 'logout'): Promise<MeetingStopResult | null> {
+    if (this.stopPromise) return this.stopPromise
+    this.requestEpoch += 1
+    if (this.active) {
+      this.active.lifecycle = 'Sealing'
+      this.epochs.seal(this.active.token)
+    }
+    this.invalidateUtterances()
+    const stopped = this.enqueue(() => this.stopCurrent(reason))
+    this.stopPromise = stopped
+    void stopped.finally(() => {
+      if (this.stopPromise === stopped) this.stopPromise = null
+    }).catch(() => undefined)
+    return stopped
+  }
+
+  reset(effect: (canCommit: () => boolean) => Promise<void>): Promise<void> {
+    if (this.resetPromise) return this.resetPromise
+    this.requestEpoch += 1
+    const requestEpoch = this.requestEpoch
+    if (this.active) {
+      this.active.lifecycle = 'Invalidating'
+      this.epochs.seal(this.active.token)
+    }
+    this.invalidateUtterances()
+    const reset = this.enqueue(() => this.runReset(effect, requestEpoch))
+    this.resetPromise = reset
+    void reset.finally(() => {
+      if (this.resetPromise === reset) this.resetPromise = null
+    }).catch(() => undefined)
+    return reset
+  }
+
+  private enqueue<T>(operation: () => Promise<T>): Promise<T> {
+    const run = this.queueTail.then(operation, operation)
+    this.queueTail = run.then(() => undefined, () => undefined)
+    return run
+  }
+
+  private activate(deps: MeetingRuntimeDeps): MeetingGeneration {
+    if (this.active && this.epochs.canAdmit(this.active.token)) {
+      throw new Error('meeting-runtime-already-active')
+    }
+    const key = { kind: 'meeting' as const, resourceId: this.resourceId }
+    const opened = this.epochs.openExpected(key, this.epochs.currentEpoch(key))
+    if (!opened.ok) throw new Error('meeting-runtime-admission-failed')
+    const generation: MeetingGeneration = {
+      token: opened.token,
+      deps,
+      lifecycle: 'Active',
+      stopPromise: null,
+      nextUtteranceEpoch: new Map(),
+      utterances: new Set()
+    }
+    this.active = generation
+    this.lastLifecycle = 'Active'
+    return generation
+  }
+
+  private stopCurrent(
+    reason: 'user' | 'reset' | 'quit' | 'logout'
+  ): Promise<MeetingStopResult | null> {
+    const generation = this.active
+    if (!generation) return Promise.resolve(null)
+    if (generation.stopPromise) return generation.stopPromise
+    generation.stopPromise = this.runStop(generation, reason)
+    return generation.stopPromise
+  }
+
+  private async runStop(
+    generation: MeetingGeneration,
+    _reason: 'user' | 'reset' | 'quit' | 'logout'
+  ): Promise<MeetingStopResult> {
+    const deadline = Date.now() + (generation.deps.stopTotalDeadlineMs ?? 25_000)
+    generation.lifecycle = 'Sealing'
+    this.epochs.seal(generation.token)
+    for (const scope of [...generation.utterances]) scope.cancel()
+    generation.utterances.clear()
     const failures: MeetingFinalizationIssue[] = []
-    const attempt = async <T>(
-      name: Extract<MeetingFinalizationIssue['stage'], 'abort' | 'quiesce' | 'drain' | 'recording' | 'artifact' | 'release'>,
+    const attempt = this.attemptUntil(deadline, failures)
+    await attempt('abort', generation.deps.abortNonessential)
+    await attempt('quiesce', generation.deps.quiesceSources)
+    generation.lifecycle = 'Draining'
+    await attempt('drain', generation.deps.drainData)
+    await attempt('recording', generation.deps.finalizeRecording)
+    generation.lifecycle = 'Finalizing'
+    let artifact = await attempt('artifact', generation.deps.finalizeArtifacts) ?? {
+      kind: 'complete',
+      issues: []
+    } as FinalArtifactOutcome
+    generation.lifecycle = 'Invalidating'
+    this.epochs.invalidate(generation.token)
+    generation.lifecycle = 'Releasing'
+    await attempt('release', generation.deps.releaseResources)
+    if (failures.length) artifact = {
+      kind: 'failed',
+      issues: [...artifact.issues, ...failures]
+    }
+    const failed = artifact.kind === 'failed'
+    generation.lifecycle = failed ? 'Failed' : 'Stopped'
+    this.lastLifecycle = generation.lifecycle
+    if (this.active === generation) this.active = null
+    return {
+      state: failed ? 'Failed' : 'Stopped',
+      disposition: failed ? 'failed' : 'stopped',
+      artifact
+    }
+  }
+
+  private async runReset(
+    effect: (canCommit: () => boolean) => Promise<void>,
+    requestEpoch: number
+  ): Promise<void> {
+    const previous = this.active
+    if (!previous) {
+      const failures: MeetingFinalizationIssue[] = []
+      const attempt = this.attemptUntil(Date.now() + 25_000, failures)
+      await attempt('artifact', () => effect(() => requestEpoch === this.requestEpoch))
+      if (failures.length) {
+        this.lastLifecycle = 'Failed'
+        throw new Error(`meeting-reset-failed:${failures.map((issue) => issue.reason).join(',')}`)
+      }
+      return
+    }
+
+    // Linearization point: the old meeting/utterances are invalid before cleanup begins.
+    previous.lifecycle = 'Invalidating'
+    this.epochs.seal(previous.token)
+    for (const scope of [...previous.utterances]) scope.cancel()
+    previous.utterances.clear()
+    this.epochs.invalidate(previous.token)
+
+    const key = previous.token.key
+    const opened = this.epochs.openExpected(key, previous.token.epoch)
+    if (!opened.ok) {
+      this.active = null
+      this.lastLifecycle = 'Failed'
+      throw new Error('meeting-reset-epoch-admission-failed')
+    }
+    const next: MeetingGeneration = {
+      token: opened.token,
+      deps: previous.deps,
+      lifecycle: 'Starting',
+      stopPromise: null,
+      nextUtteranceEpoch: new Map(),
+      utterances: new Set()
+    }
+    this.active = next
+    const failures: MeetingFinalizationIssue[] = []
+    const deadline = Date.now() + (previous.deps.stopTotalDeadlineMs ?? 25_000)
+    const attempt = this.attemptUntil(deadline, failures)
+    await attempt('abort', previous.deps.abortNonessential)
+    await attempt('artifact', () => effect(
+      () => requestEpoch === this.requestEpoch && this.active === next &&
+        next.lifecycle === 'Starting' && this.epochs.canCommit(next.token)
+    ))
+    if (failures.length) {
+      this.epochs.invalidate(next.token)
+      next.lifecycle = 'Failed'
+      this.lastLifecycle = 'Failed'
+      if (this.active === next) this.active = null
+      throw new Error(`meeting-reset-failed:${failures.map((issue) => issue.reason).join(',')}`)
+    }
+    next.lifecycle = 'Active'
+    this.lastLifecycle = 'Active'
+  }
+
+  private attemptUntil(deadline: number, failures: MeetingFinalizationIssue[]) {
+    return async <T>(
+      name: Extract<
+        MeetingFinalizationIssue['stage'],
+        'abort' | 'quiesce' | 'drain' | 'recording' | 'artifact' | 'release'
+      >,
       fn: (() => T | Promise<T>) | undefined
     ): Promise<T | undefined> => {
       if (!fn) return undefined
@@ -75,23 +321,5 @@ export class MeetingRuntimeCoordinator {
         if (timer) clearTimeout(timer)
       }
     }
-    await attempt('abort', this.deps.abortNonessential)
-    await attempt('quiesce', this.deps.quiesceSources)
-    this.lifecycle = 'Draining'
-    await attempt('drain', this.deps.drainData)
-    await attempt('recording', this.deps.finalizeRecording)
-    this.lifecycle = 'Finalizing'
-    let artifact = await attempt('artifact', this.deps.finalizeArtifacts) ?? { kind: 'complete', issues: [] } as FinalArtifactOutcome
-    this.lifecycle = 'Invalidating'
-    this.epochs.invalidate(this.token)
-    this.lifecycle = 'Releasing'
-    await attempt('release', this.deps.releaseResources)
-    if (failures.length) artifact = {
-      kind: 'failed',
-      issues: [...artifact.issues, ...failures]
-    }
-    const failed = artifact.kind === 'failed'
-    this.lifecycle = failed ? 'Failed' : 'Stopped'
-    return { state: failed ? 'Failed' : 'Stopped', disposition: failed ? 'failed' : 'stopped', artifact }
   }
 }

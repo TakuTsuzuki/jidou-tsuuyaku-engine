@@ -29,6 +29,7 @@ import type { ContextStore } from '../pipeline/context/ContextStore'
 import { finalizeTranscriptPair } from './transcriptAgent'
 import { getOpenAiApiKey } from '../credentials'
 import { contentFreeDebugErrorClass } from '../debugPrivacy'
+import type { UtteranceScope, UtteranceStage } from '../runtime/UtteranceScope'
 
 /** コーディネータ(src/main/speak.ts)から注入する横断機能。 */
 export interface ConsecutiveInterpreterDeps {
@@ -71,6 +72,8 @@ export interface ConsecutiveInterpreterDeps {
   /** speakingフェーズのウォッチドッグを既知TTS尺で張り直す(R10) */
   armSpeakingWatchdog(ttsDurationMs: number): void
   cancel(): void
+  /** Active MeetingRuntimeCoordinatorから発話epochを取得するproduction admission。 */
+  admitUtterance(id: string): UtteranceScope | null
   onMessage?(message: string): void
   /** 発言ログ・議事録への記録。idはS4-6送達補正が同一セグメントを上書きするための鍵 */
   onSpoken?(id: string, source: string, spoken: string): void
@@ -114,26 +117,74 @@ export class ConsecutiveInterpreter {
   private rtMarkers: SpeakMarker[] = []
   private rtEmitted = false
   private utterSeq = 0
+  private scope: UtteranceScope | null = null
 
   constructor(private readonly deps: ConsecutiveInterpreterDeps) {}
 
+  /** cancel/stop/resetのawaitより先に呼ぶ同期invalidate。 */
+  invalidateCurrentUtterance(): void {
+    const scope = this.scope
+    if (!scope) return
+    scope.cancel()
+    if (this.scope === scope) this.scope = null
+  }
+
+  /** ネイティブ再生のidentity-guard済みterminal callbackから呼ぶ。 */
+  finishPlayback(): void {
+    this.invalidateCurrentUtterance()
+  }
+
+  private admit(): UtteranceScope | null {
+    this.invalidateCurrentUtterance()
+    const scope = this.deps.admitUtterance('consecutive')
+    if (!scope) {
+      this.deps.onMessage?.('会議セッションが有効でないため通訳を開始できません')
+      return null
+    }
+    this.scope = scope
+    return scope
+  }
+
+  private owns(scope: UtteranceScope): boolean {
+    return this.scope === scope && scope.canCommit()
+  }
+
+  private commit<T>(scope: UtteranceScope, stage: UtteranceStage, value: T): boolean {
+    return this.scope === scope && scope.commitStage(stage, value).ok
+  }
+
+  private finish(scope: UtteranceScope): void {
+    if (this.scope !== scope) return
+    scope.cancel()
+    if (this.scope === scope) this.scope = null
+  }
+
+  private startWasSuperseded(scope: UtteranceScope, generation: number): boolean {
+    if (!this.owns(scope)) return true
+    if (!this.deps.startSuperseded(generation)) return false
+    this.finish(scope)
+    return true
+  }
+
   async startRecording(): Promise<void> {
     if (this.deps.phaseNow() !== 'idle') return
+    const scope = this.admit()
+    if (!scope) return
     const generation = this.deps.nextGeneration()
     this.parts = []
     this.partial = ''
     try {
       await this.deps.prepareMode()
-      if (this.deps.startSuperseded(generation)) return
+      if (this.startWasSuperseded(scope, generation)) return
       const interpreterRouteReady = await this.deps.enterRoute()
-      if (this.deps.startSuperseded(generation)) return
+      if (this.startWasSuperseded(scope, generation)) return
       // S8-1: 検証済みOpenAI(S2-6)なら音声→音声のリアルタイム通訳、
       // それ以外(キー無し・無効・クレジット切れ)はローカル段階パイプライン
       const useRelay = this.deps.relayAvailable()
       const llm = useRelay ? null : await getLlm('speak')
-      if (this.deps.startSuperseded(generation)) return
+      if (this.startWasSuperseded(scope, generation)) return
       if (useRelay || chooseSpeakLane(!!llm && !llm.local) === 'realtime') {
-        this.startRealtimeInterpreting(useRelay)
+        this.startRealtimeInterpreting(useRelay, scope)
         if (interpreterRouteReady) this.deps.armVirtualMicHealthCheck()
         return
       }
@@ -150,6 +201,7 @@ export class ConsecutiveInterpreter {
         sampleRate: config.listen.stt.sampleRate,
         channel: 'my', // S1-9: 相手ch専用プロセスをブロックしない
         onEvent: (e) => {
+          if (!this.commit(scope, 'stt', e.isFinal ? 'final' : 'delta')) return
           if (process.env.JIDO_E2E === '1') {
             if (e.isFinal)
               console.log(
@@ -158,7 +210,6 @@ export class ConsecutiveInterpreter {
           } else if (process.env.JIDO_DEBUG === '1' && e.isFinal) {
             console.log(`[dbg] seq stt final lang=${e.lang} chars=${[...e.text].length}`)
           }
-          if (this.deps.phaseNow() !== 'recording') return
           const accept = acceptInterpreterUtterance(e.lang, this.deps.getLangs().myLang)
           if (e.isFinal) {
             if (accept) this.parts.push(e.text)
@@ -171,12 +222,12 @@ export class ConsecutiveInterpreter {
         },
         onError: (err) => {
           // R10: whisper-server死亡等を握りつぶすと120秒ウォッチドッグまで無反応になる
-          if (this.deps.phaseNow() !== 'recording') return
+          if (!this.commit(scope, 'stt', 'error')) return
           this.deps.onMessage?.(`録音中のSTTエラー: ${err.message}`)
           this.deps.cancel()
         }
       })
-      if (this.deps.startSuperseded(generation)) {
+      if (this.startWasSuperseded(scope, generation) || !this.commit(scope, 'capture', 'ready')) {
         void stt.close()
         return
       }
@@ -184,9 +235,11 @@ export class ConsecutiveInterpreter {
       this.deps.setState({ phase: 'recording', partial: '' })
       if (interpreterRouteReady) this.deps.armVirtualMicHealthCheck()
     } catch (err) {
+      if (!this.owns(scope)) return
       // enterInterpreterRoute済みのため、開始失敗時も既定入力を実マイクへ必ず復元する(S6-8)
       this.deps.exitRoute()
       this.deps.setState({ phase: 'idle' })
+      this.finish(scope)
       throw err
     }
   }
@@ -250,7 +303,7 @@ export class ConsecutiveInterpreter {
    * マイク音声をgpt-realtime-translateへストリームし、翻訳音声を仮想マイクへ順次送出する。
    * 入力言語は自動判定(EpiAgent同様)、出力言語は会議言語
    */
-  private startRealtimeInterpreting(useRelay: boolean): void {
+  private startRealtimeInterpreting(useRelay: boolean, scope: UtteranceScope): void {
     this.rtPending = []
     this.rtAudioSentToPlayer = false
     this.rtSource = ''
@@ -266,7 +319,7 @@ export class ConsecutiveInterpreter {
     const callbacks: RealtimeCallbacks = {
       onEvent: (ev) => {
         // close後のWSキューから遅延到着したイベントを完全に遮断する。
-        if (this.deps.getRt() !== session) return
+        if (this.deps.getRt() !== session || !this.commit(scope, 'translation', ev.kind)) return
         this.deps.noteRtEvent()
         switch (ev.kind) {
           case 'audio': {
@@ -312,9 +365,9 @@ export class ConsecutiveInterpreter {
    * S8-5: 通訳モード終了。マイク送信を止め、無音を送ってサーバVADの確定を促し、
    * 残出力をドレイン(イベント途絶800ms、最大5s)してからidleへ戻る
    */
-  private async finishRealtime(): Promise<void> {
+  private async finishRealtime(scope: UtteranceScope): Promise<void> {
     const rt = this.deps.getRt()
-    if (!rt) return
+    if (!rt || !this.commit(scope, 'translation', 'finalizing')) return
     this.deps.setState({ phase: 'speaking', text: this.rtSpoken || '…' })
     for (const buf of this.rtPending) {
       if (this.deps.sendRealtimeAudio(buf)) this.rtAudioSentToPlayer = true
@@ -327,40 +380,46 @@ export class ConsecutiveInterpreter {
     relayFlush?.call(rt)
     const silence = new ArrayBuffer(2400) // Direct経路のみ: 50ms分のゼロPCM@24k(VAD終端促進)
     while (Date.now() - tapAt < drainMaxMs) {
-      if (this.deps.phaseNow() !== 'speaking' || this.deps.getRt() !== rt) return // barge-inされた
+      if (!this.owns(scope) || this.deps.phaseNow() !== 'speaking' || this.deps.getRt() !== rt) return
       if (!relayFlush) rt.sendAudio24(silence)
       await new Promise((r) => setTimeout(r, 150))
       // 最低1.5sは翻訳開始を待ち、その後イベントが途絶えたら完了とみなす
       if (Date.now() - tapAt >= 1500 && Date.now() - this.deps.lastRtEventAt() >= drainSilenceMs) break
     }
-    if (this.deps.phaseNow() !== 'speaking' || this.deps.getRt() !== rt) return
+    if (!this.commit(scope, 'translation', 'final') || this.deps.phaseNow() !== 'speaking' || this.deps.getRt() !== rt) return
 
     this.deps.setRt(null)
     rt.close()
     // S15-2: 末尾の未確定文をマーカーとして確定させてから再生を終端する
     if (this.rtMarkerBuf.trim()) this.sendSpeakMarker(this.rtMarkerBuf.trim())
     this.rtMarkerBuf = ''
+    if (!this.commit(scope, 'route', 'playback-end')) return
     this.deps.endStreamPlayback(false)
 
     const source = this.rtSource.trim()
     const spoken = this.rtSpoken.trim()
     const pair = finalizeTranscriptPair(source, spoken)
     if (pair) {
+      if (!this.commit(scope, 'log', 'prepare')) return
       const id = `me-u${++this.utterSeq}`
       this.rtEmitted = true
       this.deps.onSpoken?.(id, pair.source, pair.spoken || pair.source)
       // S4-6: 音声を実際に再生系へ投入した発話だけ送達を追跡する(投入ゼロは記録のみ)
       if (this.rtAudioSentToPlayer) {
+        if (!this.commit(scope, 'log', 'delivery')) return
         this.deps.beginDelivery?.(id, pair.source, pair.spoken || pair.source, [...this.rtMarkers])
       }
       if (source && spoken) {
+        if (!this.commit(scope, 'log', 'style')) return
         this.deps.store.addStylePair({ source, target: spoken, editedByUser: false, at: Date.now() })
       }
     }
     // S8-5(v2): 音声を送った場合はネイティブ再生の排水完了通知まで仮想マイク入力を維持する。
     // 送出ゼロなら完了通知を待たず、従来どおり即時復帰する。
     if (!this.rtAudioSentToPlayer) {
+      if (!this.commit(scope, 'route', 'empty')) return
       this.deps.setState({ phase: 'idle' })
+      this.finish(scope)
       return
     }
     // R10(v2): speakingウォッチドッグを「受信済み音声の実尺+余裕」で張り直す。
@@ -371,7 +430,9 @@ export class ConsecutiveInterpreter {
 
   async stopAndTranslate(): Promise<void> {
     if (this.deps.phaseNow() !== 'recording') return
-    if (this.deps.getRt()) return this.finishRealtime()
+    const scope = this.scope
+    if (!scope || !this.owns(scope)) return
+    if (this.deps.getRt()) return this.finishRealtime(scope)
 
     // 残りバッファを確定(finalイベント到達を最大2.5s待つ)
     const hadPartial = this.partial.length > 0
@@ -383,9 +444,14 @@ export class ConsecutiveInterpreter {
       })
       this.finalWaiter = null
     }
-    await this.stt?.close()
+    try {
+      await this.stt?.close()
+    } catch (error) {
+      if (!this.owns(scope)) return
+      throw error
+    }
     this.stt = null
-    if (this.deps.phaseNow() !== 'recording') return
+    if (!this.commit(scope, 'stt', 'closed') || this.deps.phaseNow() !== 'recording') return
 
     const source = this.joinedText().trim()
     if (process.env.JIDO_E2E === '1') {
@@ -395,14 +461,22 @@ export class ConsecutiveInterpreter {
     }
     if (!source) {
       this.deps.setState({ phase: 'idle' })
+      this.finish(scope)
       return
     }
 
     // 翻訳。失敗時は原文をそのまま読み上げ対象にする(無言で落とさない)
     const target = this.deps.targetLang()
     let translated = source
-    const translator = await this.resolveTranslator()
+    let translator: Translator | null
+    try {
+      translator = await this.resolveTranslator()
+    } catch (error) {
+      if (!this.owns(scope)) return
+      throw error
+    }
     if (translator) {
+      if (!this.commit(scope, 'translation', 'started')) return
       this.deps.setState({ phase: 'translating', source, partial: '' })
       try {
         let acc = ''
@@ -416,7 +490,7 @@ export class ConsecutiveInterpreter {
             .styleExamples()
             .map((p) => ({ source: p.source, target: p.target }))
         })) {
-          if (this.deps.phaseNow() !== 'translating') return // barge-inされた
+          if (!this.commit(scope, 'translation', delta) || this.deps.phaseNow() !== 'translating') return
           acc += delta
           this.deps.setState({ phase: 'translating', source, partial: acc })
         }
@@ -427,6 +501,7 @@ export class ConsecutiveInterpreter {
           this.deps.onMessage?.('翻訳エンジンが応答を拒否したため原文を読み上げます')
         }
       } catch (err) {
+        if (!this.owns(scope)) return
         if (process.env.JIDO_E2E === '1') {
           console.log(`[dbg] seq translate FAILED: ${(err as Error).message}`)
         } else if (process.env.JIDO_DEBUG === '1') {
@@ -435,8 +510,8 @@ export class ConsecutiveInterpreter {
         // 翻訳失敗時は原文読み上げにフォールバック
       }
     }
-    if (this.deps.phaseNow() === 'idle') return
-    await this.speakText(translated, source)
+    if (!this.commit(scope, 'translation', translated) || this.deps.phaseNow() === 'idle') return
+    await this.speakText(translated, source, scope)
   }
 
   /**
@@ -459,41 +534,53 @@ export class ConsecutiveInterpreter {
   async commitText(text: string): Promise<void> {
     if (this.deps.phaseNow() === 'recording' || this.deps.phaseNow() === 'live') return
     this.deps.cancel()
-    await this.speakText(text.trim(), '')
+    const scope = this.admit()
+    if (!scope) return
+    await this.speakText(text.trim(), '', scope)
   }
 
-  private async speakText(text: string, source: string): Promise<void> {
+  private async speakText(text: string, source: string, scope: UtteranceScope): Promise<void> {
+    if (!this.owns(scope)) return
     if (!text) {
       this.deps.setState({ phase: 'idle' })
+      this.finish(scope)
       return
     }
+    if (!this.commit(scope, 'tts', 'started')) return
     this.deps.setState({ phase: 'speaking', text })
     try {
       this.tts = createTts('speak', getProcessingMode())
       const wav = await this.tts.synthesize(text, { lang: this.deps.targetLang() })
-      if (this.deps.phaseNow() !== 'speaking') return // barge-in等で破棄済み
+      if (!this.commit(scope, 'tts', wav.byteLength) || this.deps.phaseNow() !== 'speaking') return
       if (wav.length === 0) {
         // SayTtsのcancel等は空WAVを返す。再生未投入だと完了通知(onPlaybackDone)が
         // 永遠に来ず、speaking固着→Listen相手ch停止の事故になる(R10)
         this.deps.setState({ phase: 'idle' })
+        this.finish(scope)
         return
       }
       const durationMs = wavDurationMs(wav)
       if (durationMs !== undefined) this.deps.armSpeakingWatchdog(durationMs)
+      if (!this.commit(scope, 'route', 'enqueue')) return
       this.deps.sendTtsAudio(toArrayBuffer(wav), durationMs)
       // 自分の発話も会話ログ・議事録へ記録する
       const pair = finalizeTranscriptPair(source || text, text)
       if (pair) {
         const id = `me-u${++this.utterSeq}`
+        if (!this.commit(scope, 'log', 'spoken')) return
         this.deps.onSpoken?.(id, pair.source, pair.spoken || pair.source)
+        if (!this.commit(scope, 'log', 'delivery')) return
         this.deps.beginDelivery?.(id, pair.source, pair.spoken || pair.source, [])
       }
       // スタイル学習データとして蓄積(録音経由のみ)
       if (source) {
+        if (!this.commit(scope, 'log', 'style')) return
         this.deps.store.addStylePair({ source, target: text, editedByUser: false, at: Date.now() })
       }
     } catch {
+      if (!this.owns(scope)) return
       this.deps.setState({ phase: 'idle' })
+      this.finish(scope)
     }
   }
 

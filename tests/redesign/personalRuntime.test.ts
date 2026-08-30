@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createEpochRegistry } from '../../src/main/kernel/epoch'
-import { MeetingRuntimeCoordinator } from '../../src/main/runtime/MeetingRuntimeCoordinator'
+import {
+  MeetingRuntimeCoordinator,
+  type MeetingRuntimeDeps
+} from '../../src/main/runtime/MeetingRuntimeCoordinator'
 import { RecordingCoordinator, type RecordingAuthorization } from '../../src/main/runtime/RecordingCoordinator'
 import { UtteranceScope } from '../../src/main/runtime/UtteranceScope'
 import { bindSpeechTerminalOutcome } from '../../src/main/kernel/outcome'
@@ -14,42 +17,64 @@ const deferred = <T>() => {
 }
 
 describe('0.3 P10/P20 meeting lifecycle', () => {
-  it('serializes Start and returns typed StaleEpoch for a competing creator', async () => {
+  const activeCoordinator = async (
+    deps: MeetingRuntimeDeps = {}
+  ) => {
     const epochs = createEpochRegistry()
-    const first = MeetingRuntimeCoordinator.create(epochs, 'meeting-a', null, {})
-    expect(first.ok).toBe(true)
-    const second = MeetingRuntimeCoordinator.create(epochs, 'meeting-a', null, {})
-    expect(second).toMatchObject({ ok: false, code: 'StaleEpoch', expectedCurrentEpoch: 1 })
+    const coordinator = new MeetingRuntimeCoordinator(epochs, 'test-meeting')
+    await coordinator.start(async ({ activate }) => { activate(deps) })
+    return { epochs, coordinator }
+  }
+
+  it('serializes Start as one in-flight operation and advances one stable meeting epoch', async () => {
+    const epochs = createEpochRegistry()
+    const coordinator = new MeetingRuntimeCoordinator(epochs, 'meeting-a')
+    const gate = deferred<void>()
+    const first = coordinator.start(async ({ activate }) => {
+      activate({})
+      await gate.promise
+      return 'started'
+    })
+    const competing = vi.fn(async () => 'competing')
+    const second = coordinator.start(competing)
+    expect(second).toBe(first)
+    gate.resolve()
+    await expect(first).resolves.toBe('started')
+    expect(competing).not.toHaveBeenCalled()
+    expect(coordinator.currentToken()?.epoch).toBe(1)
+    await coordinator.stop('user')
+    await coordinator.start(async ({ activate }) => { activate({}) })
+    expect(coordinator.currentToken()?.epoch).toBe(2)
   })
 
   it('seals admission, flushes queued finals, finalizes artifacts, then invalidates', async () => {
     const calls: string[] = []
-    const epochs = createEpochRegistry()
-    const opened = MeetingRuntimeCoordinator.create(epochs, 'meeting-a', null, {
+    const { epochs, coordinator } = await activeCoordinator({
       quiesceSources: async () => { calls.push('quiesce') },
       drainData: async () => { calls.push('drain') },
       finalizeRecording: async () => { calls.push('recording') },
       finalizeArtifacts: async () => { calls.push('artifact'); return { kind: 'complete', issues: [] } },
       releaseResources: async () => { calls.push('release') }
     })
-    if (!opened.ok) throw new Error('open failed')
-    expect(opened.coordinator.admitUtterance('u1').ok).toBe(true)
-    const result = await opened.coordinator.stop('user')
+    expect(coordinator.admitUtterance('u1').ok).toBe(true)
+    const token = coordinator.currentToken()!
+    const result = await coordinator.stop('user')
     expect(result).toMatchObject({ state: 'Stopped', disposition: 'stopped' })
     expect(calls).toEqual(['quiesce', 'drain', 'recording', 'artifact', 'release'])
-    expect(opened.coordinator.admitUtterance('u2')).toMatchObject({ ok: false, reason: 'sealed' })
-    expect(epochs.canCommit(opened.coordinator.token)).toBe(false)
+    expect(coordinator.admitUtterance('u2')).toMatchObject({ ok: false, reason: 'sealed' })
+    expect(epochs.canCommit(token)).toBe(false)
   })
 
   it('seals utterance admission synchronously while stop is draining', async () => {
     const gate = deferred<void>()
-    const epochs = createEpochRegistry()
-    const opened = MeetingRuntimeCoordinator.create(epochs, 'stopping-meeting', null, {
+    const { coordinator } = await activeCoordinator({
       drainData: () => gate.promise
     })
-    if (!opened.ok) throw new Error('open failed')
-    const stopping = opened.coordinator.stop('logout')
-    expect(opened.coordinator.admitUtterance('late-during-stop')).toMatchObject({
+    const admitted = coordinator.admitUtterance('old')
+    if (!admitted.ok) throw new Error('utterance open failed')
+    const stopping = coordinator.stop('logout')
+    expect(admitted.scope.canCommit()).toBe(false)
+    expect(coordinator.admitUtterance('late-during-stop')).toMatchObject({
       ok: false,
       reason: 'sealed'
     })
@@ -59,46 +84,110 @@ describe('0.3 P10/P20 meeting lifecycle', () => {
 
   it('concurrent Stop callers share one barrier', async () => {
     const gate = deferred<void>()
-    const epochs = createEpochRegistry()
-    const opened = MeetingRuntimeCoordinator.create(epochs, 'm', null, { drainData: () => gate.promise })
-    if (!opened.ok) throw new Error('open failed')
-    const a = opened.coordinator.stop('user')
-    const b = opened.coordinator.stop('quit')
+    const { coordinator } = await activeCoordinator({ drainData: () => gate.promise })
+    const a = coordinator.stop('user')
+    const b = coordinator.stop('quit')
     expect(a).toBe(b)
     gate.resolve()
     await expect(a).resolves.toMatchObject({ state: 'Stopped' })
   })
 
   it('invalidates and releases even when quiesce/drain fail', async () => {
-    const epochs = createEpochRegistry(); const released = vi.fn()
-    const opened = MeetingRuntimeCoordinator.create(epochs, 'failure-meeting', null, {
+    const released = vi.fn()
+    const { epochs, coordinator } = await activeCoordinator({
       quiesceSources: async () => { throw new Error('tap') },
       drainData: async () => { throw new Error('stt') },
       releaseResources: released
     })
-    if (!opened.ok) throw new Error('open failed')
-    await expect(opened.coordinator.stop('quit')).resolves.toMatchObject({ state: 'Failed', disposition: 'failed' })
-    expect(epochs.canCommit(opened.coordinator.token)).toBe(false)
+    const token = coordinator.currentToken()!
+    await expect(coordinator.stop('quit')).resolves.toMatchObject({ state: 'Failed', disposition: 'failed' })
+    expect(epochs.canCommit(token)).toBe(false)
     expect(released).toHaveBeenCalledOnce()
   })
 
   it('uses one total deadline, invalidates, and reaches typed Failed even when a phase never settles', async () => {
-    const epochs = createEpochRegistry()
     const released = vi.fn()
-    const opened = MeetingRuntimeCoordinator.create(epochs, 'timeout-meeting', null, {
+    const { epochs, coordinator } = await activeCoordinator({
       stopTotalDeadlineMs: 15,
       abortNonessential: () => new Promise<void>(() => undefined),
       releaseResources: released
     })
-    if (!opened.ok) throw new Error('open failed')
+    const token = coordinator.currentToken()!
     const started = Date.now()
-    await expect(opened.coordinator.stop('reset')).resolves.toMatchObject({
+    await expect(coordinator.stop('reset')).resolves.toMatchObject({
       state: 'Failed',
       artifact: { kind: 'failed' }
     })
     expect(Date.now() - started).toBeLessThan(250)
-    expect(epochs.canCommit(opened.coordinator.token)).toBe(false)
+    expect(epochs.canCommit(token)).toBe(false)
     expect(released).toHaveBeenCalledOnce()
+  })
+
+  it('serializes start→reset, invalidates the old utterance before waiting, then activates epoch 2', async () => {
+    const epochs = createEpochRegistry()
+    const coordinator = new MeetingRuntimeCoordinator(epochs, 'start-reset')
+    const started = deferred<void>()
+    const finishStart = deferred<void>()
+    const order: string[] = []
+    let oldScope: UtteranceScope | null = null
+    const starting = coordinator.start(async ({ activate, canCommit }) => {
+      activate({})
+      const admitted = coordinator.admitUtterance('consecutive')
+      if (!admitted.ok) throw new Error('utterance open failed')
+      oldScope = admitted.scope
+      order.push('start-wait')
+      started.resolve()
+      await finishStart.promise
+      order.push('start-finished')
+      return canCommit()
+    })
+    await started.promise
+
+    const resetting = coordinator.reset(async (canCommit) => {
+      order.push('reset')
+      expect(canCommit()).toBe(true)
+    })
+    expect(oldScope!.canCommit()).toBe(false)
+    finishStart.resolve()
+
+    await expect(starting).resolves.toBe(false)
+    await resetting
+    expect(order).toEqual(['start-wait', 'start-finished', 'reset'])
+    expect(coordinator.currentToken()?.epoch).toBe(2)
+    expect(coordinator.state()).toBe('Active')
+    expect(coordinator.admitUtterance('consecutive').ok).toBe(true)
+  })
+
+  it('serializes stop→reset and leaves one deterministic Stopped terminal state', async () => {
+    const drain = deferred<void>()
+    const drainStarted = deferred<void>()
+    const { coordinator } = await activeCoordinator({
+      drainData: () => { drainStarted.resolve(); return drain.promise }
+    })
+    const stopping = coordinator.stop('user')
+    await drainStarted.promise
+    const resetEffect = vi.fn(async () => undefined)
+    const resetting = coordinator.reset(resetEffect)
+    drain.resolve()
+    await expect(stopping).resolves.toMatchObject({ state: 'Stopped' })
+    await resetting
+    expect(resetEffect).toHaveBeenCalledOnce()
+    expect(coordinator.state()).toBe('Stopped')
+    expect(coordinator.currentToken()).toBeNull()
+  })
+
+  it('coalesces duplicate reset and converges cleanup failure to Failed', async () => {
+    const { coordinator } = await activeCoordinator({
+      abortNonessential: async () => { throw new Error('route-cleanup') }
+    })
+    const effect = vi.fn(async () => undefined)
+    const first = coordinator.reset(effect)
+    const second = coordinator.reset(effect)
+    expect(second).toBe(first)
+    await expect(first).rejects.toThrow('meeting-reset-failed:route-cleanup')
+    expect(effect).toHaveBeenCalledOnce()
+    expect(coordinator.state()).toBe('Failed')
+    expect(coordinator.currentToken()).toBeNull()
   })
 })
 

@@ -19,17 +19,23 @@ export async function startRecordingCore(
     readonly startTap: () => Promise<CaptureTapStartResult>
     readonly announceTapFailure: () => void
     readonly rollback: () => Promise<AppStatus>
+    /** MeetingRuntimeCoordinator の start/reset/stop ownership guard。 */
+    readonly canCommit?: () => boolean
   }
 ): Promise<AppStatus> {
+  const canCommit = deps.canCommit ?? (() => true)
   const current = deps.currentStatus()
   if (current.listening) return current
   if (!(await deps.ensurePermission())) return deps.currentStatus()
+  if (!canCommit()) return deps.currentStatus()
 
   deps.prepareMeeting()
   const listening = await deps.startListen(input)
+  if (!canCommit()) return deps.currentStatus()
   if (!listening.listening) return listening
 
   const tap = await deps.startTap()
+  if (!canCommit()) return deps.currentStatus()
   if (tap.ok) return deps.currentStatus()
 
   deps.announceTapFailure()
