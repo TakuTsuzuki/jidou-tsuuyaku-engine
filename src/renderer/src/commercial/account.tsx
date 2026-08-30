@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { getCommercialErrorCopy } from './errorCopy'
 import { IPC } from '@shared/ipc'
 import { LOCAL_MEETING_RETENTION_DISCLOSURE_JA } from '@shared/retention'
+import { parseMoneySnapshot } from '../billing/types'
 
 interface Profile {
   accountState: string
@@ -17,12 +18,25 @@ interface Quota {
   computedAt: string
   expiryFacts: Array<{ grantId: string; expiresAt: string; noticeWindow: 'P14D' | 'P3D'; delivery: 'best-effort-in-app' }>
 }
+type HeaderQuota = Pick<Quota, 'estimatedSecondsByMode' | 'warnLevel' | 'computedAt'>
 interface Consent { kind: 'terms'; docVersion: string; docHash: string; documentUrl: string; acceptedAt: string | null }
 type Result<T> = { ok: true; value: T } | { ok: false; code: unknown }
 
 const api = () => window.cockpit
 const asResult = <T,>(value: unknown): Result<T> => value as Result<T>
 const minutes = (seconds: number) => Math.max(0, Math.ceil(seconds / 60))
+
+function headerQuotaFromRelayEvent(payload: unknown): HeaderQuota | null {
+  if (typeof payload !== 'object' || payload === null ||
+    (payload as { type?: unknown }).type !== 'money_snapshot') return null
+  const money = parseMoneySnapshot((payload as { money?: unknown }).money)
+  if (!money || money.kind !== 'commercial_balance' || money.freshness.kind === 'unavailable') return null
+  return {
+    estimatedSecondsByMode: money.estimatedSecondsByMode,
+    warnLevel: money.warnLevelByMode.listen,
+    computedAt: money.freshness.computedAt
+  }
+}
 
 function ErrorNotice({ code }: { code: unknown }): React.JSX.Element {
   const copy = getCommercialErrorCopy(code)
@@ -31,7 +45,7 @@ function ErrorNotice({ code }: { code: unknown }): React.JSX.Element {
 
 export function CommercialHeaderStatus(): React.JSX.Element | null {
   const [auth, setAuth] = useState<AuthState | null>(null)
-  const [quota, setQuota] = useState<Quota | null>(null)
+  const [quota, setQuota] = useState<HeaderQuota | null>(null)
   const [error, setError] = useState<unknown>(null)
 
   const refresh = useCallback(async () => {
@@ -47,7 +61,12 @@ export function CommercialHeaderStatus(): React.JSX.Element | null {
   useEffect(() => {
     void refresh()
     const timer = window.setInterval(() => void refresh(), 30_000)
-    const off = api()?.on(IPC.M2R.COMMERCIAL_RELAY_EVENT, () => void refresh())
+    const off = api()?.on(IPC.M2R.COMMERCIAL_RELAY_EVENT, (payload) => {
+      const next = headerQuotaFromRelayEvent(payload)
+      if (!next) return
+      setQuota(next)
+      setError(null)
+    })
     return () => {
       window.clearInterval(timer)
       off?.()

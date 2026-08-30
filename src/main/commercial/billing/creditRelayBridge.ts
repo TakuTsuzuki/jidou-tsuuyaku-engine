@@ -1,5 +1,30 @@
 import type { RelayCloudAttemptEpoch } from '@shared/languageProfile'
+import { isDeepStrictEqual } from 'node:util'
 import { parseMoneySnapshot, type MoneySnapshot } from '../../../renderer/src/billing/types'
+
+export type CommercialBillingEvent =
+  | { type: 'purchase_status'; purchase: unknown }
+  | { type: 'money_snapshot'; money: MoneySnapshot }
+
+export interface CommercialBillingEventPublisher {
+  publish(event: CommercialBillingEvent): boolean
+}
+
+/** M-3: each event class publishes only a deep change from its last delivered snapshot. */
+export function createCommercialBillingEventPublisher(
+  sink: (event: CommercialBillingEvent) => void
+): CommercialBillingEventPublisher {
+  const previous = new Map<CommercialBillingEvent['type'], CommercialBillingEvent>()
+  return {
+    publish(event): boolean {
+      const last = previous.get(event.type)
+      if (last && isDeepStrictEqual(last, event)) return false
+      previous.set(event.type, structuredClone(event))
+      sink(event)
+      return true
+    }
+  }
+}
 
 export interface CreditedRelayWakePort {
   refreshQuota(): Promise<MoneySnapshot>

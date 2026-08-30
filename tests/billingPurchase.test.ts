@@ -11,7 +11,11 @@ import {
   type PurchaseApiPort,
   type PurchaseStatusWire
 } from '../src/main/commercial/billing/purchaseCoordinator'
-import { commercialQuotaMoneySnapshot, wakeRelayAfterCredited } from '../src/main/commercial/billing/creditRelayBridge'
+import {
+  commercialQuotaMoneySnapshot,
+  createCommercialBillingEventPublisher,
+  wakeRelayAfterCredited
+} from '../src/main/commercial/billing/creditRelayBridge'
 import { SafeStoragePurchaseStore } from '../src/main/commercial/billing/purchaseStore'
 
 const legal = [
@@ -555,6 +559,38 @@ describe('S38-4 / T122 purchase resume recovery', () => {
 })
 
 describe('S39-7 / T103 credited relay bridge', () => {
+  it('money/purchaseを種別ごとにdeep equal比較し、変化したsnapshotだけをpublishする', () => {
+    const sink = vi.fn()
+    const publisher = createCommercialBillingEventPublisher(sink)
+    const moneyEvent = {
+      type: 'money_snapshot' as const,
+      money: {
+        kind: 'commercial_balance' as const,
+        balanceJpy: 1_000,
+        estimatedSecondsByMode: { listen: 6000, consecutive: 3000, simul: 2000 },
+        warnLevelByMode: { listen: null, consecutive: null, simul: null },
+        freshness: { kind: 'fresh' as const, computedAt: '2026-08-21T00:00:00Z' }
+      }
+    }
+    expect(publisher.publish(moneyEvent)).toBe(true)
+    expect(publisher.publish(structuredClone(moneyEvent))).toBe(false)
+
+    // The publisher owns the prior snapshot; mutating the caller's old object is still a change.
+    moneyEvent.money.balanceJpy = 900
+    expect(publisher.publish(moneyEvent)).toBe(true)
+    expect(publisher.publish(structuredClone(moneyEvent))).toBe(false)
+
+    const purchaseEvent = {
+      type: 'purchase_status' as const,
+      purchase: { purchaseAttemptId: 'pur_fixture', state: 'payment_processing', watcher: 'active' }
+    }
+    expect(publisher.publish(purchaseEvent)).toBe(true)
+    expect(publisher.publish(structuredClone(purchaseEvent))).toBe(false)
+    purchaseEvent.purchase.watcher = 'delayed'
+    expect(publisher.publish(purchaseEvent)).toBe(true)
+    expect(sink).toHaveBeenCalledTimes(4)
+  })
+
   it('validated quotaをMoneySnapshotとしてpublishしてからowner attemptを1回だけwakeする', async () => {
     const money = commercialQuotaMoneySnapshot({ ok: true, value: {
       balanceJpy: 1000,

@@ -15,8 +15,12 @@ import {
   type PurchasePublicState
 } from './billing/purchaseCoordinator'
 import { SafeStoragePurchaseStore } from './billing/purchaseStore'
-import { wakeRelayAfterCredited } from './billing/creditRelayBridge'
-import { commercialQuotaMoneySnapshot } from './billing/creditRelayBridge'
+import {
+  commercialQuotaMoneySnapshot,
+  createCommercialBillingEventPublisher,
+  type CommercialBillingEventPublisher,
+  wakeRelayAfterCredited
+} from './billing/creditRelayBridge'
 import type { RelayCloudAttemptEpoch } from '@shared/languageProfile'
 import type { MoneySnapshot } from '../../renderer/src/billing/types'
 import type { CommercialCreditExpiryFact } from './types'
@@ -87,10 +91,13 @@ export function createCommercialEdition(dependencies: CommercialEditionDependenc
 }): EditionRuntime {
   const controller = new CommercialController()
   const relay = new CommercialRelayCoordinator(controller)
-  let billingEventSink: (event:
-    | { type: 'purchase_status'; purchase: unknown }
-    | { type: 'money_snapshot'; money: MoneySnapshot }
-  ) => void = () => undefined
+  let billingEventPublisher: CommercialBillingEventPublisher | null = null
+  const publishPurchaseStatus = (state: PurchasePublicState): void => {
+    billingEventPublisher?.publish({ type: 'purchase_status', purchase: state })
+  }
+  const publishMoneySnapshot = (money: MoneySnapshot): void => {
+    billingEventPublisher?.publish({ type: 'money_snapshot', money })
+  }
   const purchase = new CommercialPurchaseCoordinator({
     api: {
       getCatalog: (signal) => controller.purchaseCatalog(signal),
@@ -106,7 +113,7 @@ export function createCommercialEdition(dependencies: CommercialEditionDependenc
     random: () => Math.random(),
     idempotencyKey: () => randomUUID(),
     localSupportReference: () => `loc_${randomUUID()}`,
-    onState: (state: PurchasePublicState) => billingEventSink({ type: 'purchase_status', purchase: state }),
+    onState: publishPurchaseStatus,
     onCredited: async () => {
       await wakeRelayAfterCredited({
         refreshQuota: async () => {
@@ -114,7 +121,7 @@ export function createCommercialEdition(dependencies: CommercialEditionDependenc
           if (!snapshot) throw new Error('invalid_quota_snapshot')
           return snapshot
         },
-        publishMoneySnapshot: (money) => billingEventSink({ type: 'money_snapshot', money }),
+        publishMoneySnapshot,
         currentCloudAttempt: () => dependencies.currentLanguageCloudAttempt(),
         wakeQuotaRecovery: (attempt) => relay.wakeQuotaRecovery(attempt)
       })
@@ -132,7 +139,7 @@ export function createCommercialEdition(dependencies: CommercialEditionDependenc
     const quota = await controller.quota()
     const snapshot = commercialQuotaMoneySnapshot(quota)
     if (!snapshot) throw new Error('invalid_quota_snapshot')
-    billingEventSink({ type: 'money_snapshot', money: snapshot })
+    publishMoneySnapshot(snapshot)
     if (quota.ok) dependencies.onCreditExpiryFacts?.(quota.value.expiryFacts)
   }
   const logoutResources = () => logoutCommercialResources({
@@ -146,7 +153,8 @@ export function createCommercialEdition(dependencies: CommercialEditionDependenc
   return {
     relay,
     setBillingEventSink(sink): void {
-      billingEventSink = sink
+      // A newly attached renderer has no prior delivery state, so its first snapshot must pass.
+      billingEventPublisher = createCommercialBillingEventPublisher(sink)
     },
     install(): void {
       controller.install()
