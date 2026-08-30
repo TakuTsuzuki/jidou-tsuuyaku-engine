@@ -22,7 +22,52 @@ describe('commercial-100 packaged customer journey oracle', () => {
       'commercial:logout'
     ]) expect(source).toContain(channel)
     expect(source).toContain("env.JIDO_EDITION = 'commercial'")
-    expect(source).toContain('unconfigured packaged login emitted effects')
+    expect(source).toContain('commercial-runtime-config.v1.json')
+    expect(source).toContain('resolveCommercialRuntimeConfigWithPackagedFallback')
+    expect(source).toContain('configured packaged login did not reach the intercepted authorize URL')
+    expect(source).toContain('networkEffects: 0')
+    expect(source).toContain('manifest.schemaVersion !== 2')
+    expect(source).not.toContain('manifest.binarySha256 !== audioPlayBinarySha256')
+    expect(source).toContain("type PackagedE2ePhase = 'pre-sign-configured' | 'post-sign-release'")
+    expect(source).toContain("evidenceClass: 'pre-sign-non-release'")
+    expect(source).toContain("evidenceClass: 'post-sign-release-admission'")
+    expect(source).toContain("'--verify', ...(deep ? ['--deep'] : []), '--strict'")
+    expect(source).toContain('JIDO_EXPECTED_TEAM_ID is required and must be a 10-character Team ID')
+    expect(source).toContain('packaged Developer ID requirement does not match the expected release identity')
+    expect(source).toContain('certificate leaf[field.1.2.840.113635.100.6.1.13]')
+    expect(source).toContain('certificate leaf[subject.OU] = ${teamId}')
+    expect(source).toContain("timestamp && timestamp !== 'none'")
+    expect(source).toContain("'com.takutsuzuki.jido-tsuyaku-kun'")
+    expect(source).toContain('requirement.includes(`identifier "${expectedIdentifier}"`)')
+    expect(source).toContain('packaged code signature is ad-hoc')
+    expect(source).toContain('!appSignature.secureTimestamp || !helperSignature.secureTimestamp')
+    expect(source).toContain('cpSync(sourceAppPath, appPath')
+    expect(source).toContain('directoryTreeSha256(appPath) !== packaged.appDirectorySha256')
+    expect(source).toContain('packaged app directory tree changed during configured login')
+    expect(source).toContain("verifiedCodeSignature(appPath, true)")
+
+    const nativeProducer = readFileSync(resolve(
+      import.meta.dirname,
+      '../scripts/build-native-lib.mjs'
+    ), 'utf8')
+    expect(nativeProducer).toContain('export const MANIFEST_SCHEMA_VERSION = 2')
+    expect(nativeProducer).toContain('schemaVersion: MANIFEST_SCHEMA_VERSION')
+
+    const runtimeConfig = readFileSync(resolve(
+      import.meta.dirname,
+      '../src/main/commercial/config.ts'
+    ), 'utf8')
+    expect(runtimeConfig).toContain('join(appRoot, COMMERCIAL_RUNTIME_CONFIG_RESOURCE_NAME)')
+    expect(runtimeConfig).not.toContain('process.resourcesPath')
+  })
+
+  it('missing/hash-mismatched packaged config is covered by an effect-zero oracle', () => {
+    const runtimeTest = readFileSync(resolve(
+      import.meta.dirname,
+      '../tests/commercialRuntimeConfig.test.ts'
+    ), 'utf8')
+    expect(runtimeTest).toContain('resource欠落・root bytes hash mismatch')
+    expect(runtimeTest).toContain('partialまたはmismatch時は有効なpackaged resourceへ逃げない')
   })
 
   it('cannot be weakened to inspect build output instead of packaged app.asar', () => {

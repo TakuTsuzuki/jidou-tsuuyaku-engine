@@ -52,6 +52,8 @@
 | 自動削除でWAVが残ったのに「削除しました」と通知される | [AP-48](#ap-48) |
 | 開発機では動くのに顧客Mac/クリーン環境で同梱バイナリが即死する | [AP-49](#ap-49) |
 | 発言ログ・議事録に「訳完了(OpenAI, 75 bytes)」等の内部デバッグ表記が出る | [AP-50](#ap-50) |
+| 開発環境ではCommercial loginが動くが、顧客がFinder起動すると未構成またはOAuth callback不達になる | [AP-51](#ap-51) |
+| 署名済み.appを初回起動するとResourcesが増えdeep strict署名が壊れる | [AP-52](#ap-52) |
 | (症状なし)状態のコピー・一覧の複製・境界の新経路を足すとき | [AP-36](#ap-36)〜[AP-38](#ap-38) **先に読む** |
 | 録音をOFF→ONすると前半のWAVが消える | [AP-40](#ap-40) |
 | 停止は成功表示だが語尾の文字起こし/翻訳が欠ける | [AP-41](#ap-41) |
@@ -1545,6 +1547,78 @@ effect gating(P22)であり、provider名やbyte数は顧客に意味を持た�
 ユーザーへ伝える」で満たす。発話ごとの内部レシートを常時見せることではない。
 
 **関連**: S51-6 / S47-4 / [CORE-6](PRINCIPLES.md#core-6)
+
+---
+
+## AP-51
+
+### process.envだけを配布runtime configのauthorityにし、artifactへmaterializeしない
+
+**症状**: 開発環境やceremony shellではCommercial loginが動くが、署名済み`.app`を顧客がFinderから
+通常起動すると`commercialRuntimeConfig()`がnullになり、login/API originが
+`unconfigured.invalid`へ閉じて全顧客がログインできない。
+
+**根因**: runtime consumerはroot/server authority path+SHAとSupabase publishable keyの5入力を
+`process.env`だけから読んでいた。一方、通常build・electron-builder・artifact factoryのどれも
+そのpublic入力を署名対象Resourcesへ生成・同梱していなかった。package oracleも
+「未構成loginがeffect 0」をgreenにするだけで、顧客journeyに必要なconfigured pathを検査しなかった。
+加えてruntimeには`setAsDefaultProtocolClient`と`open-url` handlerがあっても、builderが
+`CFBundleURLTypes`を出しておらず、ブラウザからのOAuth callbackをOSが`.app`へ配送できなかった。
+
+**対処**: S37-7。Commercial buildだけがexact authority bytesを検証してresourceへmaterializeし、
+runtimeはexplicitな完全env overrideを優先しつつ、envが全て無いFinder起動ではhash検証済みresourceを
+読む。partial env、authority mismatch、resource欠落/改変はeffect 0でfail-closedにする。
+actual `.app/Contents/Resources`を読むconfigured login oracleを正にし、Personalへのresource/key混入を
+別のnegative oracleで拒否する。customer Commercialだけが`Info.plist`へ`jidotsuyaku`をexact宣言し、
+artifact factoryのsign前gateとactual packaged oracleの双方でresource内容とcallback宣言を検証する。
+
+**同性質の箇所**: Commercial public configのconsumerを全列挙した結果、認証(`auth.ts`)・API呼出し・
+relay coordinatorはいずれも`commercialRuntimeConfig()`へ収束しており、個別修正は不要。
+producerは`build-edition.sh`とartifact factoryの2本で、両方を同じmaterializerへ通す。
+今後、配布時に必要なpublic endpoint/certificate pin/feature manifestをenvへ追加する場合も、
+Finder起動時のauthority bytesとactual Resources oracleを同じ変更で追加する。
+
+**前提**: Supabase publishable keyとpublic endpoint metadataは配布可能である。access/refresh token、
+service-role key、provider/operator credentialの実体は配布不可で、resource生成入力としても拒否する。
+macOS署名はresource全体の改変防止を担うが、runtimeもroot/serverのexact bytesを各SHA-256へ照合する。
+
+**関連**: S37-7 / S37-6 / S38-1 / S39-9 / [CORE-0](PRINCIPLES.md#core-0) /
+[CORE-0b](PRINCIPLES.md#core-0b) / [CORE-6](PRINCIPLES.md#core-6)
+
+---
+
+## AP-52
+
+### 署名後の配布バンドル内でネイティブhelperをコンパイルする
+
+**症状**: Commercial `.app`を署名後にFinderから起動すると、
+`Contents/Resources/vendor/bin`へhelperが追加され、起動前は合格した
+`codesign --verify --deep --strict`が起動後に失敗する。少なくとも`fn-listener` / `llm-apple` /
+`audio-setup`の生成を実測し、同じfallbackを持つ5consumer全体が再発可能だった。
+
+**根因**: packaged consumer側に実行時`swiftc`を禁止するガードを追加したが、
+release producerが必要な5本をクリーンworktreeで事前生成していなかった。さらにガードは
+「実行可能ファイルがある」だけを見ており、source/binary系譜の古いhelperを通し得た。
+一方の署名finalizerはstrict-invalidなCommercial現物もad-hoc再署名し、
+顧客配布に必要なDeveloper ID意味論/Teamの不一致を隠した。
+
+**対処**: S53。必要10helperを1つのbuild-time materializerとP23系譜検査へ閉じ、
+packaged runtimeはexact source SHAとbinary内の埋込source SHA/世代markerを読取りのみで検査し、
+missing/staleでeffect zeroとする(raw binary SHAは署名前preflightの所有)。
+Commercial finalizerはouter appのnon-ad-hoc、exact Team、Developer ID leaf OIDを含むdesignated
+requirement、Hardened Runtime、secure timestampを必須にし、ad-hoc fallbackをPersonal localに限定する。
+Authority表示は正常署名でも`(unavailable)`になるため使わず、nestedのexact署名証拠は
+AppPackagingManifestとsign broker receiptが所有する。
+
+**同性質の箇所**: 署名対象の`Resources`に対する初回起動時download・展開・
+cache生成も同じ事故になる。書込み必要なデータは`userData`等のバンドル外へ出し、
+配布物内の実行資産は署名前に閉じる。
+
+**前提**(CORE-0b): Personalの開発起動はXcode toolchainがある運営者Macであり、
+source mtimeによる自動リビルドを維持する。顧客Macにtoolchainがあることは一切前提にしない。
+
+**関連**: S53 / S51-3 / S52-10 / [CORE-0](PRINCIPLES.md#core-0) /
+[CORE-0b](PRINCIPLES.md#core-0b) / M4
 
 ---
 

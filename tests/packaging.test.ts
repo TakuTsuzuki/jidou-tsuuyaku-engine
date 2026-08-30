@@ -65,7 +65,7 @@ function runEditionPreflight(dir: string, edition: 'personal' | 'commercial') {
 }
 
 describe('S30-16 配布設定(extraResources)', () => {
-  it('nominal identityでもstrict-invalid現物だけad-hoc fallbackし、valid実署名は保存する', () => {
+  it('Personalだけstrict-invalid現物をad-hoc fallbackし、Commercialはexact Developer ID/Team以外を拒否する', () => {
     const finalizer = join(root, 'scripts/finalize-signature.sh')
     expect(existsSync(finalizer)).toBe(true)
     const build = readFileSync(join(root, 'scripts/build-edition.sh'), 'utf8')
@@ -84,6 +84,13 @@ describe('S30-16 配布設定(extraResources)', () => {
       writeFileSync(fakeCodesign, `#!/bin/sh
 printf '%s\\n' "$*" >> "$CODESIGN_LOG"
 case "$*" in
+  *-dvvv*)
+    printf 'Authority=(unavailable)\nTeamIdentifier=%s\nSignature=%s\n%s\nTimestamp=%s\n' \
+      "$CODESIGN_TEAM" "$CODESIGN_SIGNATURE" "$CODESIGN_RUNTIME" "$CODESIGN_TIMESTAMP" >&2
+    ;;
+  *'-d -r-'*)
+    printf '%s\n' "$CODESIGN_REQUIREMENT" >&2
+    ;;
   *--verify*)
     if [ "$CODESIGN_CASE" = invalid ] && [ ! -e "$CODESIGN_MARKER" ]; then
       : > "$CODESIGN_MARKER"
@@ -94,7 +101,17 @@ esac
 exit 0
 `)
       chmodSync(fakeCodesign, 0o755)
-      const run = (signatureCase: 'valid' | 'invalid') => spawnSync('bash', [finalizer, app], {
+      const run = (
+        edition: 'personal' | 'commercial',
+        signatureCase: 'valid' | 'invalid',
+        actual: {
+          team?: string
+          signature?: string
+          runtime?: string
+          timestamp?: string
+          requirement?: string
+        } = {}
+      ) => spawnSync('bash', [finalizer, app, 'build/entitlements.mac.plist', edition], {
         cwd: root,
         encoding: 'utf8',
         env: {
@@ -102,11 +119,21 @@ exit 0
           PATH: `${fakeBin}:${process.env.PATH ?? ''}`,
           CODESIGN_CASE: signatureCase,
           CODESIGN_LOG: log,
-          CODESIGN_MARKER: marker
+          CODESIGN_MARKER: marker,
+          CODESIGN_TEAM: actual.team ?? 'FIXTURE123',
+          CODESIGN_SIGNATURE: actual.signature ?? 'size=9000',
+          CODESIGN_RUNTIME: actual.runtime ?? 'CodeDirectory v=20500 size=900 flags=0x10000(runtime)',
+          CODESIGN_TIMESTAMP: actual.timestamp ?? 'Aug 30, 2026 at 22:30:00',
+          CODESIGN_REQUIREMENT: actual.requirement ?? (
+            'designated => identifier "com.takutsuzuki.jido-tsuyaku-kun" and anchor apple generic ' +
+            'and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ ' +
+            'and certificate leaf[subject.OU] = "FIXTURE123"'
+          ),
+          JIDO_EXPECTED_TEAM_ID: 'FIXTURE123'
         }
       })
 
-      const invalid = run('invalid')
+      const invalid = run('personal', 'invalid')
       expect(invalid.status, invalid.stderr).toBe(0)
       let calls = readFileSync(log, 'utf8').trim().split('\n')
       expect(calls.filter((call) => call.includes('--verify'))).toHaveLength(2)
@@ -114,11 +141,41 @@ exit 0
 
       rmSync(log)
       rmSync(marker)
-      const valid = run('valid')
+      const valid = run('personal', 'valid')
       expect(valid.status, valid.stderr).toBe(0)
       calls = readFileSync(log, 'utf8').trim().split('\n')
       expect(calls.filter((call) => call.includes('--verify'))).toHaveLength(1)
       expect(calls.filter((call) => call.includes('--force'))).toHaveLength(0)
+
+      rmSync(log)
+      const commercialValid = run('commercial', 'valid')
+      expect(commercialValid.status, commercialValid.stderr).toBe(0)
+      calls = readFileSync(log, 'utf8').trim().split('\n')
+      expect(calls.filter((call) => call.includes('--verify'))).toHaveLength(1)
+      expect(calls.filter((call) => call.includes('-dvvv'))).toHaveLength(1)
+      expect(calls.filter((call) => call.includes('-d -r-'))).toHaveLength(1)
+      expect(calls.filter((call) => call.includes('--force'))).toHaveLength(0)
+
+      for (const [label, signatureCase, actual] of [
+        ['strict-invalid', 'invalid', {}],
+        ['wrong-team', 'valid', { team: 'WRONGTEAM' }],
+        ['wrong-requirement-oid', 'valid', {
+          requirement: 'designated => identifier "com.takutsuzuki.jido-tsuyaku-kun" and anchor apple generic and certificate leaf[subject.OU] = "FIXTURE123"'
+        }],
+        ['wrong-requirement-team', 'valid', {
+          requirement: 'designated => identifier "com.takutsuzuki.jido-tsuyaku-kun" and anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = "WRONGTEAM"'
+        }],
+        ['ad-hoc', 'valid', { signature: 'adhoc' }],
+        ['no-runtime', 'valid', { runtime: 'CodeDirectory v=20500 size=900 flags=0x0(none)' }],
+        ['no-timestamp', 'valid', { timestamp: 'none' }]
+      ] as const) {
+        rmSync(log, { force: true })
+        rmSync(marker, { force: true })
+        const rejected = run('commercial', signatureCase, actual)
+        expect(rejected.status, `${label}: ${rejected.stderr}`).not.toBe(0)
+        calls = readFileSync(log, 'utf8').trim().split('\n')
+        expect(calls.filter((call) => call.includes('--force')), label).toHaveLength(0)
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -158,6 +215,55 @@ exit 0
     expect(scripts['build:personal']).toBeTypeOf('string')
     expect(scripts['build:commercial']).toBeTypeOf('string')
     expect(scripts.build).toContain('JIDO_EDITION=personal')
+  })
+
+  it('S37-7: Commercialだけがgenerated runtime resourceを要求・同梱しPersonalは含めない', () => {
+    const configPath = join(root, 'electron-builder.config.cjs')
+    const resourceDir = mkdtempSync(join(tmpdir(), 'jido-commercial-builder-config-'))
+    const resourcePath = join(resourceDir, 'commercial-runtime-config.v1.json')
+    writeFileSync(resourcePath, '{"fixture":true}')
+    const inspect = "const c=require('./electron-builder.config.cjs');process.stdout.write(JSON.stringify({extraResources:c.extraResources,mac:c.mac}))"
+    const run = (edition: 'personal' | 'commercial', path?: string, extraEnv: NodeJS.ProcessEnv = {}) => spawnSync(
+      process.execPath,
+      ['-e', inspect],
+      {
+        cwd: root, encoding: 'utf8', env: {
+          ...process.env, JIDO_EDITION: edition,
+          ...(path ? { JIDO_COMMERCIAL_RUNTIME_RESOURCE_PATH: path } : {}),
+          ...extraEnv
+        }
+      }
+    )
+    try {
+      const personal = run('personal', resourcePath)
+      expect(personal.status, personal.stderr).toBe(0)
+      expect(personal.stdout).not.toContain('commercial-runtime-config.v1.json')
+      expect(personal.stdout).not.toContain('CFBundleURLTypes')
+      const missing = run('commercial')
+      expect(missing.status).not.toBe(0)
+      const commercial = run('commercial', resourcePath)
+      expect(commercial.status, commercial.stderr).toBe(0)
+      expect(commercial.stdout).toContain('commercial-runtime-config.v1.json')
+      expect(commercial.stdout).toContain('CFBundleURLTypes')
+      expect(commercial.stdout).toContain('jidotsuyaku')
+
+      const dependencyOnly = run('commercial', undefined, { JIDO_COMMERCIAL_LIVE_ARTIFACT: '1' })
+      expect(dependencyOnly.status, dependencyOnly.stderr).toBe(0)
+      expect(dependencyOnly.stdout).not.toContain('commercial-runtime-config.v1.json')
+      expect(dependencyOnly.stdout).not.toContain('CFBundleURLTypes')
+    } finally {
+      rmSync(resourceDir, { recursive: true, force: true })
+    }
+
+    const build = readFileSync(join(root, 'scripts/build-edition.sh'), 'utf8')
+    const factory = readFileSync(join(root, 'scripts/artifact-factory-lib.mjs'), 'utf8')
+    expect(build).toContain('materialize-commercial-runtime-config.ts')
+    expect(build.indexOf('materialize-commercial-runtime-config.ts')).toBeLessThan(build.indexOf('electron-builder'))
+    expect(build).toContain('unset JIDO_COMMERCIAL_SANDBOX_ARTIFACT JIDO_COMMERCIAL_LIVE_ARTIFACT')
+    expect(factory).toContain("resolve('scripts/materialize-commercial-runtime-config.ts')")
+    expect(factory).toContain('JIDO_COMMERCIAL_RUNTIME_RESOURCE_PATH')
+    expect(factory).toContain("invocation.profileKey === 'commercial-100'")
+    expect(factory).toContain('delete environment.JIDO_COMMERCIAL_LIVE_ARTIFACT')
   })
 
   it.skipIf(!buildTimeAssetsReady())(
@@ -270,9 +376,10 @@ exit 0
     try {
       mkdirSync(join(disposable, 'scripts'), { recursive: true })
       mkdirSync(join(disposable, 'vendor/bin'), { recursive: true })
-      // S52-10: 検査対象はNATIVE_HELPERSテーブルの5ヘルパー+共通ビルドライブラリ
+      // S53-1: 検査対象はNATIVE_HELPERSテーブルの10ヘルパー+共通ビルドライブラリ
       const lineageHelpers = [
-        'ninjamic-diagnostics', 'audio-play', 'audio-feed', 'audio-tap', 'audio-record'
+        'ninjamic-diagnostics', 'audio-play', 'audio-feed', 'audio-tap', 'audio-record',
+        'fn-listener', 'audio-setup', 'llm-apple', 'translate-apple', 'tts-apple'
       ]
       const lineageFiles = ['scripts/build-native-lib.mjs', ...lineageHelpers.flatMap((id) => [
         `scripts/${id}.swift`, `scripts/build-native-${id}.mjs`,
@@ -332,6 +439,20 @@ exit 0
     const audioSetup = readFileSync(join(root, 'src/main/audioSetup.ts'), 'utf8')
     expect(audioSetup).toContain('packaged NinjaMic diagnostics binary is missing')
     expect(audioSetup).not.toContain("swiftc', ['-O', DIAGNOSTICS_HELPER_SRC")
+  })
+
+  it('S53-1: edition buildとartifact factoryは同一の10本materializerをpreflight/package前に実行する', () => {
+    const editionBuild = readFileSync(join(root, 'scripts/build-edition.sh'), 'utf8')
+    const factory = readFileSync(join(root, 'scripts/artifact-factory-lib.mjs'), 'utf8')
+    const materializer = join(root, 'scripts/build-required-native-helpers.mjs')
+    expect(existsSync(materializer)).toBe(true)
+    for (const source of [editionBuild, factory]) {
+      expect(source).toContain('build-required-native-helpers.mjs')
+    }
+    expect(editionBuild.indexOf('build-required-native-helpers.mjs'))
+      .toBeLessThan(editionBuild.indexOf('preflight:dist'))
+    expect(factory.indexOf('build-required-native-helpers.mjs'))
+      .toBeLessThan(factory.indexOf("node_modules/.bin/electron-builder"))
   })
 
   /**
@@ -426,7 +547,7 @@ describe('S40-1 マイクentitlementの宣言', () => {
     )
   })
 
-  it('builder後の現物strict-invalidだけad-hoc Hardened Runtimeで再署名する', () => {
+  it('builder後のCommercialは予期Developer ID/Teamのみ、Personal localだけad-hoc fallbackで回復する', () => {
     const build = readFileSync(join(root, 'scripts/build-edition.sh'), 'utf8')
     const finalizer = readFileSync(join(root, 'scripts/finalize-signature.sh'), 'utf8')
     expect(build).not.toContain('find-identity')
@@ -434,7 +555,16 @@ describe('S40-1 マイクentitlementの宣言', () => {
     expect(build.indexOf('finalize-signature.sh')).toBeLessThan(
       build.indexOf('scripts/verify-entitlements.sh')
     )
+    expect(build).toContain('"$edition"')
+    expect(finalizer).toContain("JIDO_EXPECTED_TEAM_ID")
     expect(finalizer).toContain('if codesign --verify --deep --strict')
+    expect(finalizer).toContain('TeamIdentifier=')
+    expect(finalizer).toContain('Signature=adhoc')
+    expect(finalizer).toContain('1.2.840.113635.100.6.1.13')
+    expect(finalizer).toContain('anchor apple generic')
+    expect(finalizer).toContain('certificate leaf[subject.OU]')
+    expect(finalizer).toContain('(runtime)')
+    expect(finalizer).toContain('Timestamp=')
     expect(finalizer).toContain('codesign --force --deep --sign - --options runtime')
     expect(finalizer.indexOf('if codesign --verify --deep --strict')).toBeLessThan(
       finalizer.indexOf('codesign --force --deep --sign - --options runtime')

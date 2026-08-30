@@ -5,17 +5,6 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-# The clean release worktree materializes whisper.cpp only from the exact local
-# v1.9.2 source authority; no branch-tip/network fallback is permitted.
-node scripts/materialize-whisper-release-assets.mjs
-node scripts/materialize-speaker-release-assets.mjs
-node scripts/materialize-ninjamic-pkg.mjs
-
-# P23: package only native helpers built from these exact source/builder bytes.
-# preflight independently rejects removal, mutation, or stale lineage.
-node scripts/build-native-ninjamic-diagnostics.mjs
-node scripts/build-native-audio-play.mjs
-
 edition="${1:-}"
 if [[ "$edition" != 'personal' && "$edition" != 'commercial' ]]; then
   echo 'usage: scripts/build-edition.sh personal|commercial' >&2
@@ -23,6 +12,34 @@ if [[ "$edition" != 'personal' && "$edition" != 'commercial' ]]; then
 fi
 
 export JIDO_EDITION="$edition"
+unset JIDO_COMMERCIAL_SANDBOX_ARTIFACT JIDO_COMMERCIAL_LIVE_ARTIFACT
+runtime_config_dir=''
+cleanup_runtime_config() {
+  if [ -n "$runtime_config_dir" ]; then
+    rm -rf -- "$runtime_config_dir"
+  fi
+}
+trap cleanup_runtime_config EXIT
+
+if [ "$edition" = 'commercial' ]; then
+  runtime_config_dir=$(mktemp -d "${TMPDIR:-/tmp}/jido-commercial-runtime-config.XXXXXX")
+  export JIDO_COMMERCIAL_RUNTIME_RESOURCE_PATH="$runtime_config_dir/commercial-runtime-config.v1.json"
+  ./node_modules/.bin/tsx scripts/materialize-commercial-runtime-config.ts \
+    "--output=$JIDO_COMMERCIAL_RUNTIME_RESOURCE_PATH"
+else
+  unset JIDO_COMMERCIAL_RUNTIME_RESOURCE_PATH
+fi
+
+# The clean release worktree materializes whisper.cpp only from the exact local
+# v1.9.2 source authority; no branch-tip/network fallback is permitted.
+node scripts/materialize-whisper-release-assets.mjs
+node scripts/materialize-speaker-release-assets.mjs
+node scripts/materialize-ninjamic-pkg.mjs
+
+# S53/P23: package only the complete required helper set built from these exact
+# source/builder bytes. preflight independently rejects omission/mutation/stale lineage.
+node scripts/build-required-native-helpers.mjs
+
 if [ "$edition" = 'personal' ]; then
   node scripts/verify-personal-billing.mjs
 fi
@@ -36,6 +53,6 @@ if [ -z "$app" ]; then
   echo "NG: dist/$edition に署名検証対象の.appがありません" >&2
   exit 1
 fi
-bash scripts/finalize-signature.sh "$app" build/entitlements.mac.plist
+bash scripts/finalize-signature.sh "$app" build/entitlements.mac.plist "$edition"
 # S40-1(AP-26): 署名の現物にentitlementが乗っているかを最後に検査する
 bash scripts/verify-entitlements.sh "--edition=$edition"

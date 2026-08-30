@@ -9,12 +9,14 @@ import {
   lstatSync,
   linkSync,
   mkdirSync,
+  mkdtempSync,
   openSync,
   readFileSync,
   readSync,
   readdirSync,
   readlinkSync,
   realpathSync,
+  rmSync,
   statSync,
   symlinkSync,
   unlinkSync,
@@ -23,6 +25,7 @@ import {
   writeFileSync,
   writeSync
 } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { spawnSync } from 'node:child_process'
 
@@ -780,16 +783,6 @@ function buildUnsignedApp(invocation, context) {
     copyTreeNoReplace(fixtureApp, appPath)
   } else {
     if (invocation.profileKey === 'commercial-live') assertNinjaMicPkgDistributable(ninjaMicPkg.path)
-    materializeNinjaMicPackage(ninjaMicPkg.path, ninjaMicPkg.sha256)
-    run(process.execPath, [resolve('scripts/materialize-whisper-release-assets.mjs')], { cwd: resolve('.') })
-    run(process.execPath, [resolve('scripts/materialize-speaker-release-assets.mjs')], { cwd: resolve('.') })
-    run(process.execPath, [resolve('scripts/build-native-ninjamic-diagnostics.mjs')], { cwd: resolve('.') })
-    run(process.execPath, [resolve('scripts/build-native-audio-play.mjs')], { cwd: resolve('.') })
-    // S52-10(F-4): マイク・タップ系ヘルパーも同じ系譜方式でソースから再現ビルドする
-    run(process.execPath, [resolve('scripts/build-native-audio-feed.mjs')], { cwd: resolve('.') })
-    run(process.execPath, [resolve('scripts/build-native-audio-tap.mjs')], { cwd: resolve('.') })
-    run(process.execPath, [resolve('scripts/build-native-audio-record.mjs')], { cwd: resolve('.') })
-    const buildOutput = join(root, 'electron-builder')
     const environment = {
       ...process.env,
       JIDO_EDITION: invocation.profile.edition,
@@ -797,16 +790,53 @@ function buildUnsignedApp(invocation, context) {
       ...(invocation.profileKey === 'commercial-live' ? { JIDO_COMMERCIAL_LIVE_ARTIFACT: '1' } : {}),
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     }
-    run(resolve('node_modules/.bin/electron-vite'), ['build'], { env: environment, cwd: resolve('.') })
-    run(resolve('node_modules/.bin/electron-builder'), [
-      '--dir', '--config', 'electron-builder.config.cjs', '--publish', 'never',
-      `--config.directories.output=${buildOutput}`
-    ], { env: environment, cwd: resolve('.') })
-    const built = join(buildOutput, 'mac-arm64', '自動通訳くん.app')
-    requireDirectory(built, 'electron-builder unsigned app')
-    copyTreeNoReplace(built, appPath)
-    stripSignatures(appPath)
-    normalizeTree(appPath)
+    let runtimeConfigDirectory
+    if (invocation.profileKey === 'personal') {
+      for (const key of [
+        'JIDO_COMMERCIAL_RUNTIME_RESOURCE_PATH',
+        'JIDO_COMMERCIAL_ROOT_AUTHORITY_PATH',
+        'JIDO_COMMERCIAL_ROOT_AUTHORITY_SHA256',
+        'JIDO_COMMERCIAL_SERVER_AUTHORITY_PATH',
+        'JIDO_COMMERCIAL_SERVER_AUTHORITY_SHA256',
+        'JIDO_COMMERCIAL_SUPABASE_ANON_KEY'
+      ]) delete environment[key]
+    } else if (invocation.profileKey === 'commercial-100') {
+      delete environment.JIDO_COMMERCIAL_SANDBOX_ARTIFACT
+      delete environment.JIDO_COMMERCIAL_LIVE_ARTIFACT
+      runtimeConfigDirectory = mkdtempSync(join(tmpdir(), 'jido-artifact-commercial-runtime-'))
+      environment.JIDO_COMMERCIAL_RUNTIME_RESOURCE_PATH = join(
+        runtimeConfigDirectory,
+        'commercial-runtime-config.v1.json'
+      )
+    } else {
+      delete environment.JIDO_COMMERCIAL_RUNTIME_RESOURCE_PATH
+    }
+    try {
+      if (invocation.profileKey === 'commercial-100') {
+        run(resolve('node_modules/.bin/tsx'), [
+          resolve('scripts/materialize-commercial-runtime-config.ts'),
+          `--output=${environment.JIDO_COMMERCIAL_RUNTIME_RESOURCE_PATH}`
+        ], { env: environment, cwd: resolve('.') })
+      }
+      materializeNinjaMicPackage(ninjaMicPkg.path, ninjaMicPkg.sha256)
+      run(process.execPath, [resolve('scripts/materialize-whisper-release-assets.mjs')], { cwd: resolve('.') })
+      run(process.execPath, [resolve('scripts/materialize-speaker-release-assets.mjs')], { cwd: resolve('.') })
+      // S53-1: 全10helperを単一required setから署名前にmaterializeする。
+      run(process.execPath, [resolve('scripts/build-required-native-helpers.mjs')], { cwd: resolve('.') })
+      const buildOutput = join(root, 'electron-builder')
+      run(resolve('node_modules/.bin/electron-vite'), ['build'], { env: environment, cwd: resolve('.') })
+      run(resolve('node_modules/.bin/electron-builder'), [
+        '--dir', '--config', 'electron-builder.config.cjs', '--publish', 'never',
+        `--config.directories.output=${buildOutput}`
+      ], { env: environment, cwd: resolve('.') })
+      const built = join(buildOutput, 'mac-arm64', '自動通訳くん.app')
+      requireDirectory(built, 'electron-builder unsigned app')
+      copyTreeNoReplace(built, appPath)
+      stripSignatures(appPath)
+      normalizeTree(appPath)
+    } finally {
+      if (runtimeConfigDirectory) rmSync(runtimeConfigDirectory, { recursive: true, force: true })
+    }
   }
   const app = artifactDescriptor(appPath, 'directory-tree-v1')
   const sbomPath = join(root, `${invocation.profile.artifactSlug}-sbom.json`)
@@ -844,6 +874,68 @@ export function validateEntitlements(path) {
   return parsed
 }
 
+function validateCommercial100AppBoundary(appPath, profileKey) {
+  if (profileKey !== 'commercial-100') return
+  const resource = join(appPath, 'Contents/Resources/commercial-runtime-config.v1.json')
+  requireRegular(resource, 'Commercial100 packaged runtime config')
+  if (statSync(resource).size === 0 || statSync(resource).size > 3 * 1024 * 1024) {
+    throw new ArtifactFactoryError('Commercial100 packaged runtime config size rejected')
+  }
+  let value
+  try { value = JSON.parse(readFileSync(resource, 'utf8')) } catch {
+    throw new ArtifactFactoryError('Commercial100 packaged runtime config JSON rejected')
+  }
+  exactKeys(value, [
+    'schemaVersion', 'releaseTargetId', 'rootAuthoritySha256', 'rootAuthorityBase64',
+    'serverAuthoritySha256', 'serverAuthorityBase64', 'supabasePublishableKey'
+  ], 'Commercial100 packaged runtime config')
+  const rootBytes = Buffer.from(value.rootAuthorityBase64 ?? '', 'base64')
+  const serverBytes = Buffer.from(value.serverAuthorityBase64 ?? '', 'base64')
+  if (value.schemaVersion !== '1.0.0' || value.releaseTargetId !== 'commercial-100' ||
+    !SHA256.test(value.rootAuthoritySha256 ?? '') || !SHA256.test(value.serverAuthoritySha256 ?? '') ||
+    rootBytes.length === 0 || serverBytes.length === 0 ||
+    rootBytes.toString('base64') !== value.rootAuthorityBase64 ||
+    serverBytes.toString('base64') !== value.serverAuthorityBase64 ||
+    sha256Bytes(rootBytes) !== value.rootAuthoritySha256 || sha256Bytes(serverBytes) !== value.serverAuthoritySha256 ||
+    !/^sb_publishable_[A-Za-z0-9_-]+$/u.test(value.supabasePublishableKey ?? '')) {
+    throw new ArtifactFactoryError('Commercial100 packaged runtime config hash/key rejected')
+  }
+  let rootAuthority
+  let serverAuthority
+  try {
+    rootAuthority = JSON.parse(rootBytes.toString('utf8'))
+    serverAuthority = JSON.parse(serverBytes.toString('utf8'))
+  } catch {
+    throw new ArtifactFactoryError('Commercial100 packaged authority JSON rejected')
+  }
+  const live = rootAuthority?.commercialLive
+  const exactHttpsOrigin = (value) => {
+    try {
+      const parsed = new URL(value)
+      return parsed.protocol === 'https:' && parsed.origin === String(value).replace(/\/$/u, '')
+    } catch { return false }
+  }
+  const projectedFields = [
+    'releaseTargetId', 'endpointClass', 'apiOrigin', 'supabaseOrigin', 'credentialIssuerId',
+    'stripeAccountRef', 'providerCredentialRef', 'operatorCredentialRef', 'stripeCredentialRef'
+  ]
+  if (rootAuthority?.status !== 'configured' || !live || serverAuthority?.schemaVersion !== '1.0.0' ||
+    live.releaseTargetId !== 'commercial-live-initial' || live.endpointClass !== 'live' ||
+    live.dependencyProfileSemanticLabel !== 'commercial-sandbox-initial' || live.stripeMode !== 'live' ||
+    !exactHttpsOrigin(live.apiOrigin) || !exactHttpsOrigin(live.supabaseOrigin) ||
+    projectedFields.some((field) => !live[field] || serverAuthority[field] !== live[field]) ||
+    serverAuthority.supabaseAnonKeySha256 !== sha256Bytes(Buffer.from(value.supabasePublishableKey))) {
+    throw new ArtifactFactoryError('Commercial100 packaged authority projection rejected')
+  }
+  const info = parsePlist(join(appPath, 'Contents/Info.plist'))
+  const callbackTypes = info.CFBundleURLTypes
+  if (!Array.isArray(callbackTypes) || callbackTypes.length !== 1 ||
+    callbackTypes[0]?.CFBundleURLName !== '自動通訳くん Commercial OAuth callback' ||
+    canonicalString(callbackTypes[0]?.CFBundleURLSchemes) !== canonicalString(['jidotsuyaku'])) {
+    throw new ArtifactFactoryError('Commercial100 callback URL declaration rejected')
+  }
+}
+
 function signApp(invocation, context) {
   if (invocation.value('--signing-profile-id') !== 'electron-app-distribution-v1') throw new ArtifactFactoryError('app signing profile rejected')
   const app = verifyArtifact(invocation.value('--unsigned-app'), invocation.value('--unsigned-app-sha256'), 'directory-tree-v1')
@@ -867,6 +959,7 @@ function signApp(invocation, context) {
   if (typeof info.NSMicrophoneUsageDescription !== 'string' || !info.NSMicrophoneUsageDescription.trim()) {
     throw new ArtifactFactoryError('NSMicrophoneUsageDescription rejected')
   }
+  validateCommercial100AppBoundary(app.path, invocation.profileKey)
   const expectedTeam = invocation.value('--expected-team-id')
   if (!expectedTeam) throw new ArtifactFactoryError('expected Team ID is required')
   const expectedDecodedEntitlementsSetSha256 = sha256Bytes(Buffer.from(canonicalString(

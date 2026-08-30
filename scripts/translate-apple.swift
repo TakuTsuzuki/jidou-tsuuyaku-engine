@@ -18,6 +18,10 @@ import NaturalLanguage
 import Translation
 #endif
 
+// build-native-translate-apple.mjsがビルド用copyだけにexact source SHAを埋め込む。
+private let compiledTranslateAppleSourceSha256 = "__TRANSLATE_APPLE_SOURCE_SHA256__"
+private let translateAppleBehaviorMarker = "jido.native.translate-apple.lineage.v1"
+
 func emitLine(_ object: [String: Any]) {
   guard let data = try? JSONSerialization.data(withJSONObject: object),
         let line = String(data: data, encoding: .utf8) else { return }
@@ -147,6 +151,8 @@ guard let mode = arguments.first else {
 Task {
   if #available(macOS 26.0, *) {
     switch mode {
+    case "source-sha256":
+      print("\(compiledTranslateAppleSourceSha256) \(translateAppleBehaviorMarker)")
     case "probe":
       await runProbe(pairs: Array(arguments.dropFirst()))
     case "serve":
@@ -162,7 +168,9 @@ Task {
       exit(64)
     }
   } else {
-    if mode == "probe" {
+    if mode == "source-sha256" {
+      print("\(compiledTranslateAppleSourceSha256) \(translateAppleBehaviorMarker)")
+    } else if mode == "probe" {
       emitLine(["available": false, "pairs": [String: String]()])
     } else {
       emitLine(["type": "error", "message": "Translation requires macOS 26+"])

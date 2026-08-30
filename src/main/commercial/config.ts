@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { appRoot } from '../paths'
 
 /** B-2: owner can rename the deep-link scheme by changing this one constant. */
 export const COMMERCIAL_AUTH_SCHEME = 'jidotsuyaku'
@@ -86,6 +88,28 @@ interface ServerLiveAuthority {
 type AuthorityEnv = NodeJS.ProcessEnv
 type ReadBytes = (path: string) => Buffer
 const SHA256 = /^[a-f0-9]{64}$/u
+const PUBLISHABLE_KEY = /^sb_publishable_[A-Za-z0-9_-]+$/u
+const MAX_AUTHORITY_BYTES = 1024 * 1024
+const MAX_RESOURCE_BYTES = 3 * 1024 * 1024
+const AUTHORITY_ENV_KEYS = [
+  'JIDO_COMMERCIAL_ROOT_AUTHORITY_PATH',
+  'JIDO_COMMERCIAL_ROOT_AUTHORITY_SHA256',
+  'JIDO_COMMERCIAL_SERVER_AUTHORITY_PATH',
+  'JIDO_COMMERCIAL_SERVER_AUTHORITY_SHA256',
+  'JIDO_COMMERCIAL_SUPABASE_ANON_KEY'
+] as const
+export const COMMERCIAL_RUNTIME_CONFIG_RESOURCE_NAME = 'commercial-runtime-config.v1.json'
+
+interface CommercialRuntimeConfigResource {
+  schemaVersion: '1.0.0'
+  releaseTargetId: 'commercial-100'
+  rootAuthoritySha256: string
+  rootAuthorityBase64: string
+  serverAuthoritySha256: string
+  serverAuthorityBase64: string
+  supabasePublishableKey: string
+}
+
 const nonempty = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0
 const digest = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex')
 const exactHttpsOrigin = (value: unknown): string | null => {
@@ -167,8 +191,134 @@ export function resolveCommercialRuntimeConfig(
   }
 }
 
+function readAuthorityBytes(path: unknown, expectedSha256: unknown, readBytes: ReadBytes): Buffer | null {
+  if (!nonempty(path) || typeof expectedSha256 !== 'string' || !SHA256.test(expectedSha256)) return null
+  try {
+    const bytes = readBytes(path)
+    if (bytes.length === 0 || bytes.length > MAX_AUTHORITY_BYTES || digest(bytes) !== expectedSha256) return null
+    return bytes
+  } catch {
+    return null
+  }
+}
+
+function validPublishableKey(value: unknown): value is string {
+  return typeof value === 'string' && value === value.trim() && value.length <= 512 && PUBLISHABLE_KEY.test(value)
+}
+
+/**
+ * Build-time boundary: validate the exact root/server authority bytes before they enter an app.
+ * Paths are deliberately omitted from the resource because they are build-host details.
+ */
+export function createCommercialRuntimeConfigResource(
+  env: AuthorityEnv,
+  readBytes: ReadBytes = (path) => readFileSync(path)
+): Buffer | null {
+  const rootBytes = readAuthorityBytes(
+    env.JIDO_COMMERCIAL_ROOT_AUTHORITY_PATH,
+    env.JIDO_COMMERCIAL_ROOT_AUTHORITY_SHA256,
+    readBytes
+  )
+  const serverBytes = readAuthorityBytes(
+    env.JIDO_COMMERCIAL_SERVER_AUTHORITY_PATH,
+    env.JIDO_COMMERCIAL_SERVER_AUTHORITY_SHA256,
+    readBytes
+  )
+  const publishableKey = env.JIDO_COMMERCIAL_SUPABASE_ANON_KEY
+  if (!rootBytes || !serverBytes || !validPublishableKey(publishableKey)) return null
+
+  const rootPath = env.JIDO_COMMERCIAL_ROOT_AUTHORITY_PATH!
+  const serverPath = env.JIDO_COMMERCIAL_SERVER_AUTHORITY_PATH!
+  const exactBytes = new Map([[rootPath, rootBytes], [serverPath, serverBytes]])
+  if (!resolveCommercialRuntimeConfig(env, (path) => {
+    const bytes = exactBytes.get(path)
+    if (!bytes) throw new Error('authority path escaped the fixed build-time pair')
+    return bytes
+  })) return null
+
+  const resource: CommercialRuntimeConfigResource = {
+    schemaVersion: '1.0.0',
+    releaseTargetId: COMMERCIAL_RELEASE_TARGET_ID,
+    rootAuthoritySha256: env.JIDO_COMMERCIAL_ROOT_AUTHORITY_SHA256!,
+    rootAuthorityBase64: rootBytes.toString('base64'),
+    serverAuthoritySha256: env.JIDO_COMMERCIAL_SERVER_AUTHORITY_SHA256!,
+    serverAuthorityBase64: serverBytes.toString('base64'),
+    supabasePublishableKey: publishableKey
+  }
+  return Buffer.from(JSON.stringify(resource), 'utf8')
+}
+
+function decodeCanonicalBase64(value: unknown): Buffer | null {
+  if (!nonempty(value)) return null
+  try {
+    const bytes = Buffer.from(value, 'base64')
+    if (bytes.length === 0 || bytes.length > MAX_AUTHORITY_BYTES || bytes.toString('base64') !== value) return null
+    return bytes
+  } catch {
+    return null
+  }
+}
+
+function resolvePackagedCommercialRuntimeConfig(
+  resourcePath: string,
+  readBytes: ReadBytes
+): CommercialRuntimeConfig | null {
+  try {
+    const bytes = readBytes(resourcePath)
+    if (bytes.length === 0 || bytes.length > MAX_RESOURCE_BYTES) return null
+    const value = JSON.parse(bytes.toString('utf8')) as Record<string, unknown>
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+    const expectedKeys = [
+      'releaseTargetId', 'rootAuthorityBase64', 'rootAuthoritySha256', 'schemaVersion',
+      'serverAuthorityBase64', 'serverAuthoritySha256', 'supabasePublishableKey'
+    ]
+    if (JSON.stringify(Object.keys(value).sort()) !== JSON.stringify(expectedKeys)) return null
+    if (value.schemaVersion !== '1.0.0' || value.releaseTargetId !== COMMERCIAL_RELEASE_TARGET_ID ||
+      typeof value.rootAuthoritySha256 !== 'string' || !SHA256.test(value.rootAuthoritySha256) ||
+      typeof value.serverAuthoritySha256 !== 'string' || !SHA256.test(value.serverAuthoritySha256) ||
+      !validPublishableKey(value.supabasePublishableKey)) return null
+
+    const rootBytes = decodeCanonicalBase64(value.rootAuthorityBase64)
+    const serverBytes = decodeCanonicalBase64(value.serverAuthorityBase64)
+    if (!rootBytes || !serverBytes || digest(rootBytes) !== value.rootAuthoritySha256 ||
+      digest(serverBytes) !== value.serverAuthoritySha256) return null
+
+    const rootPath = 'packaged://root-authority'
+    const serverPath = 'packaged://server-authority'
+    const fixedBytes = new Map([[rootPath, rootBytes], [serverPath, serverBytes]])
+    return resolveCommercialRuntimeConfig({
+      JIDO_COMMERCIAL_ROOT_AUTHORITY_PATH: rootPath,
+      JIDO_COMMERCIAL_ROOT_AUTHORITY_SHA256: value.rootAuthoritySha256,
+      JIDO_COMMERCIAL_SERVER_AUTHORITY_PATH: serverPath,
+      JIDO_COMMERCIAL_SERVER_AUTHORITY_SHA256: value.serverAuthoritySha256,
+      JIDO_COMMERCIAL_SUPABASE_ANON_KEY: value.supabasePublishableKey
+    }, (path) => {
+      const authorityBytes = fixedBytes.get(path)
+      if (!authorityBytes) throw new Error('packaged authority path escaped the fixed pair')
+      return authorityBytes
+    })
+  } catch {
+    return null
+  }
+}
+
+/** Explicit env is an all-or-none override. A partial/drifted override never falls back silently. */
+export function resolveCommercialRuntimeConfigWithPackagedFallback(
+  env: AuthorityEnv,
+  resourcePath: string,
+  readBytes: ReadBytes = (path) => readFileSync(path)
+): CommercialRuntimeConfig | null {
+  if (AUTHORITY_ENV_KEYS.some((key) => Object.prototype.hasOwnProperty.call(env, key))) {
+    return resolveCommercialRuntimeConfig(env, readBytes)
+  }
+  return resolvePackagedCommercialRuntimeConfig(resourcePath, readBytes)
+}
+
 export function commercialRuntimeConfig(): CommercialRuntimeConfig | null {
-  return resolveCommercialRuntimeConfig(process.env)
+  return resolveCommercialRuntimeConfigWithPackagedFallback(
+    process.env,
+    join(appRoot, COMMERCIAL_RUNTIME_CONFIG_RESOURCE_NAME)
+  )
 }
 
 export function commercialCallbackUrl(): string {

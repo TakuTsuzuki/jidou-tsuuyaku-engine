@@ -1,13 +1,40 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import {
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  readlinkSync,
+  rmSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, join, resolve } from 'node:path'
+import { basename, join, relative, resolve, sep } from 'node:path'
 import { extractFile, listPackage } from '@electron/asar'
 import { _electron as electron, type ElectronApplication } from 'playwright'
+import {
+  COMMERCIAL_RUNTIME_CONFIG_RESOURCE_NAME,
+  resolveCommercialRuntimeConfigWithPackagedFallback
+} from '../../src/main/commercial/config'
 
 const root = resolve(import.meta.dirname, '../..')
-const defaultApp = join(root, 'dist/commercial/mac-arm64/自動通訳くん.app')
-const appPath = resolve(process.env.JIDO_COMMERCIAL_100_APP_PATH ?? defaultApp)
+type PackagedE2ePhase = 'pre-sign-configured' | 'post-sign-release'
+const phaseInput = process.env.JIDO_COMMERCIAL_PACKAGED_E2E_PHASE
+if (phaseInput !== 'pre-sign-configured' && phaseInput !== 'post-sign-release') {
+  throw new Error(
+    'JIDO_COMMERCIAL_PACKAGED_E2E_PHASE must be pre-sign-configured or post-sign-release'
+  )
+}
+const e2ePhase: PackagedE2ePhase = phaseInput
+const defaultSourceApp = join(root, 'dist/commercial/mac-arm64/自動通訳くん.app')
+const sourceAppPath = resolve(process.env.JIDO_COMMERCIAL_100_APP_PATH ?? defaultSourceApp)
+const isolatedAppRoot = mkdtempSync(join(tmpdir(), 'jido-commercial-100-app-'))
+const appPath = join(isolatedAppRoot, basename(sourceAppPath))
+if (existsSync(sourceAppPath)) {
+  cpSync(sourceAppPath, appPath, { recursive: true, dereference: false, preserveTimestamps: true })
+}
 const packagedExecutable = join(appPath, 'Contents/MacOS', basename(appPath, '.app'))
 // Playwright cannot attach its CDP harness to the Hardened Runtime packaged executable.
 // It therefore boots the exact packaged app.asar with the pinned local Electron test host.
@@ -15,16 +42,109 @@ const packagedExecutable = join(appPath, 'Contents/MacOS', basename(appPath, '.a
 const testHostExecutable = join(root, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron')
 const asarPath = join(appPath, 'Contents/Resources/app.asar')
 const packagedResources = join(appPath, 'Contents/Resources')
+const runtimeResourceName = 'commercial-runtime-config.v1.json'
 const userData = mkdtempSync(join(tmpdir(), 'jido-commercial-100-packaged-'))
 
 const sha256 = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex')
 const includes = (bytes: Buffer, value: string): boolean => bytes.includes(Buffer.from(value, 'utf8'))
+const sha256Pattern = /^[0-9a-f]{64}$/u
+
+function directoryTreeSha256(directory: string): string {
+  const entries: Array<Record<string, string | number>> = []
+  const walk = (current: string): void => {
+    for (const name of readdirSync(current).sort((left, right) =>
+      Buffer.compare(Buffer.from(left), Buffer.from(right)))) {
+      const path = join(current, name)
+      const logicalPath = relative(directory, path).split(sep).join('/')
+      const stat = lstatSync(path)
+      const mode = stat.mode & 0o777
+      if (stat.isDirectory() && !stat.isSymbolicLink()) {
+        entries.push({ path: logicalPath, kind: 'directory', mode })
+        walk(path)
+      } else if (stat.isFile() && !stat.isSymbolicLink()) {
+        entries.push({
+          path: logicalPath,
+          kind: 'file',
+          mode,
+          length: stat.size,
+          sha256: sha256(readFileSync(path))
+        })
+      } else if (stat.isSymbolicLink()) {
+        entries.push({ path: logicalPath, kind: 'symlink', mode, target: readlinkSync(path) })
+      } else {
+        throw new Error(`packaged app contains unsupported tree entry: ${logicalPath}`)
+      }
+    }
+  }
+  walk(directory)
+  return sha256(Buffer.from(JSON.stringify(entries)))
+}
+
+function verifiedCodeSignature(path: string, deep: boolean): {
+  teamId: string | null
+  designatedRequirement: string
+  hardenedRuntime: boolean
+  secureTimestamp: boolean
+} {
+  const verification = spawnSync('/usr/bin/codesign', [
+    '--verify', ...(deep ? ['--deep'] : []), '--strict', '--verbose=4', path
+  ], { encoding: 'utf8' })
+  if (verification.status !== 0) {
+    throw new Error(`packaged code signature is not strict-valid: ${path}`)
+  }
+  const description = spawnSync('/usr/bin/codesign', ['-dvvv', path], { encoding: 'utf8' })
+  if (description.status !== 0) throw new Error(`packaged code signature identity is unreadable: ${path}`)
+  const details = `${description.stdout}${description.stderr}`
+  const rawTeamId = /^TeamIdentifier=(.+)$/mu.exec(details)?.[1]?.trim()
+  const teamId = rawTeamId && rawTeamId !== 'not set' ? rawTeamId : null
+  const hardenedRuntime = /^CodeDirectory .+flags=.+\([^)]*runtime[^)]*\)/mu.test(details)
+  const timestamp = /^Timestamp=(.+)$/mu.exec(details)?.[1]?.trim()
+  const secureTimestamp = Boolean(timestamp && timestamp !== 'none')
+  if (/^Signature=adhoc$/mu.test(details) || /flags=.+\([^)]*adhoc[^)]*\)/mu.test(details)) {
+    throw new Error(`packaged code signature is ad-hoc: ${path}`)
+  }
+  const requirementResult = spawnSync('/usr/bin/codesign', ['-d', '-r-', path], { encoding: 'utf8' })
+  if (requirementResult.status !== 0) {
+    throw new Error(`packaged designated requirement is unreadable: ${path}`)
+  }
+  const requirementDetails = `${requirementResult.stdout}${requirementResult.stderr}`
+  const designatedRequirement = /^designated => (.+)$/mu.exec(requirementDetails)?.[1]?.trim() ?? ''
+  return { teamId, designatedRequirement, hardenedRuntime, secureTimestamp }
+}
+
+function isExactDeveloperIdRequirement(
+  requirement: string,
+  teamId: string,
+  expectedIdentifier?: string
+): boolean {
+  return (!expectedIdentifier || requirement.includes(`identifier "${expectedIdentifier}"`)) &&
+    requirement.includes('anchor apple generic') &&
+    requirement.includes('certificate leaf[field.1.2.840.113635.100.6.1.13]') &&
+    requirement.includes(`certificate leaf[subject.OU] = ${teamId}`)
+}
 
 function assertPackagedBytes(): {
   appAsarSha256: string
   entries: number
   audioPlaySourceSha256: string
   audioPlayBinarySha256: string
+  rootAuthoritySha256: string
+  serverAuthoritySha256: string
+  supabasePublishableKeySha256: string
+  supabaseOrigin: string
+  callbackScheme: 'jidotsuyaku'
+  codeSignature:
+    | { evidenceClass: 'pre-sign-non-release'; verified: false }
+    | {
+        evidenceClass: 'post-sign-release-admission'
+        strictVerified: true
+        deepStrictVerified: true
+        secureTimestampVerified: true
+        expectedTeamId: string
+        actualTeamId: string
+        developerIdRequirementSha256: string
+      }
+  appDirectorySha256: string
 } {
   if (!existsSync(packagedExecutable) || !existsSync(testHostExecutable) || !existsSync(asarPath)) {
     throw new Error(`packaged Commercial app is missing: ${appPath}`)
@@ -60,6 +180,7 @@ function assertPackagedBytes(): {
     'commercial:account:export',
     'commercial:account:delete',
     'commercial:logout',
+    'open-url',
     'listen',
     'consecutive',
     'simul'
@@ -97,18 +218,90 @@ function assertPackagedBytes(): {
     'fixed NinjaMic descriptor FINALIZE failed:',
     'write-receipt-v2'
   ]
-  if (manifest.schemaVersion !== 1 || manifest.sourceSha256 !== audioPlaySourceSha256 ||
-    manifest.binarySha256 !== audioPlayBinarySha256 ||
+  if (manifest.schemaVersion !== 2 || manifest.sourceSha256 !== audioPlaySourceSha256 ||
+    typeof manifest.binarySha256 !== 'string' || !sha256Pattern.test(manifest.binarySha256) ||
     JSON.stringify(manifest.behaviorMarkers) !== JSON.stringify(exactMarkers) ||
     !audioPlayBinary.includes(Buffer.from(audioPlaySourceSha256)) ||
     exactMarkers.some((marker) => !audioPlayBinary.includes(Buffer.from(marker)))) {
     throw new Error('packaged audio-play source/Mach-O lineage is stale or incomplete')
   }
+
+  // Raw Mach-O bytes necessarily change when codesign replaces the link-time
+  // signature. The pre-sign helper gate owns manifest.binarySha256 equality.
+  // Only the post-sign phase may produce release-signature admission evidence.
+  let codeSignature:
+    | { evidenceClass: 'pre-sign-non-release'; verified: false }
+    | {
+        evidenceClass: 'post-sign-release-admission'
+        strictVerified: true
+        deepStrictVerified: true
+        secureTimestampVerified: true
+        expectedTeamId: string
+        actualTeamId: string
+        developerIdRequirementSha256: string
+      } = { evidenceClass: 'pre-sign-non-release', verified: false }
+  if (e2ePhase === 'post-sign-release') {
+    const helperSignature = verifiedCodeSignature(
+      join(packagedResources, 'vendor/bin/audio-play'), false
+    )
+    const appSignature = verifiedCodeSignature(appPath, true)
+    const expectedTeamId = process.env.JIDO_EXPECTED_TEAM_ID?.trim()
+    if (!expectedTeamId || !/^[A-Z0-9]{10}$/u.test(expectedTeamId)) {
+      throw new Error('JIDO_EXPECTED_TEAM_ID is required and must be a 10-character Team ID')
+    }
+    if (appSignature.teamId !== expectedTeamId ||
+      helperSignature.teamId !== expectedTeamId ||
+      !appSignature.hardenedRuntime || !helperSignature.hardenedRuntime ||
+      !appSignature.secureTimestamp || !helperSignature.secureTimestamp ||
+      !isExactDeveloperIdRequirement(
+        appSignature.designatedRequirement,
+        expectedTeamId,
+        'com.takutsuzuki.jido-tsuyaku-kun'
+      ) ||
+      !isExactDeveloperIdRequirement(helperSignature.designatedRequirement, expectedTeamId)) {
+      throw new Error('packaged Developer ID requirement does not match the expected release identity')
+    }
+    codeSignature = {
+      evidenceClass: 'post-sign-release-admission',
+      strictVerified: true,
+      deepStrictVerified: true,
+      secureTimestampVerified: true,
+      expectedTeamId,
+      actualTeamId: appSignature.teamId,
+      developerIdRequirementSha256: sha256(Buffer.from(appSignature.designatedRequirement))
+    }
+  }
+  if (COMMERCIAL_RUNTIME_CONFIG_RESOURCE_NAME !== runtimeResourceName) {
+    throw new Error('packaged runtime resource name drifted between producer and oracle')
+  }
+  const runtimeResourcePath = join(packagedResources, runtimeResourceName)
+  const runtime = resolveCommercialRuntimeConfigWithPackagedFallback({}, runtimeResourcePath)
+  if (!runtime || !runtime.supabaseAnonKey.startsWith('sb_publishable_')) {
+    throw new Error('packaged Commercial runtime config is missing, drifted, or not publishable-key-only')
+  }
+
+  const infoPlist = JSON.parse(execFileSync('/usr/bin/plutil', [
+    '-convert', 'json', '-o', '-', join(appPath, 'Contents/Info.plist')
+  ], { encoding: 'utf8' })) as {
+    CFBundleURLTypes?: Array<{ CFBundleURLName?: unknown; CFBundleURLSchemes?: unknown }>
+  }
+  if (!Array.isArray(infoPlist.CFBundleURLTypes) || infoPlist.CFBundleURLTypes.length !== 1 ||
+    infoPlist.CFBundleURLTypes[0]?.CFBundleURLName !== '自動通訳くん Commercial OAuth callback' ||
+    JSON.stringify(infoPlist.CFBundleURLTypes[0]?.CFBundleURLSchemes) !== JSON.stringify(['jidotsuyaku'])) {
+    throw new Error('packaged Info.plist does not declare the exact Commercial OAuth callback scheme')
+  }
   return {
     appAsarSha256: sha256(readFileSync(asarPath)),
     entries: entries.length,
     audioPlaySourceSha256,
-    audioPlayBinarySha256
+    audioPlayBinarySha256,
+    rootAuthoritySha256: runtime.endpointMetadataSha256,
+    serverAuthoritySha256: runtime.credentialMetadataSha256,
+    supabasePublishableKeySha256: createHash('sha256').update(runtime.supabaseAnonKey).digest('hex'),
+    supabaseOrigin: runtime.supabaseUrl,
+    callbackScheme: 'jidotsuyaku',
+    codeSignature,
+    appDirectorySha256: directoryTreeSha256(appPath)
   }
 }
 
@@ -146,7 +339,7 @@ async function main(): Promise<void> {
     const login = window.getByRole('button', { name: 'ログイン', exact: true })
     console.error('[commercial-100] waiting for login entrypoint')
     await login.waitFor()
-    console.error('[commercial-100] invoking unconfigured login')
+    console.error('[commercial-100] invoking configured packaged login')
     await login.click({ force: true })
     await window.waitForTimeout(150)
     const effects = await app.evaluate(() =>
@@ -154,8 +347,26 @@ async function main(): Promise<void> {
         __commercial100Effects?: { external: string[]; network: string[] }
       }).__commercial100Effects ?? { external: [], network: [] }
     )
-    if (effects.external.length !== 0 || effects.network.length !== 0) {
-      throw new Error(`unconfigured packaged login emitted effects: ${JSON.stringify(effects)}`)
+    if (effects.external.length !== 1 || effects.network.length !== 0) {
+      throw new Error(`configured packaged login did not reach the intercepted authorize URL: ${JSON.stringify(effects)}`)
+    }
+    const authorize = new URL(effects.external[0])
+    const exactSearchKeys = [
+      'code_challenge', 'code_challenge_method', 'provider', 'redirect_to', 'response_type', 'state'
+    ]
+    if (authorize.protocol !== 'https:' || authorize.origin !== packaged.supabaseOrigin ||
+      authorize.pathname !== '/auth/v1/authorize' ||
+      JSON.stringify([...authorize.searchParams.keys()].sort()) !== JSON.stringify(exactSearchKeys) ||
+      authorize.searchParams.get('provider') !== 'google' ||
+      authorize.searchParams.get('response_type') !== 'code' ||
+      authorize.searchParams.get('redirect_to') !== 'jidotsuyaku://auth/callback' ||
+      authorize.searchParams.get('code_challenge_method') !== 'S256' ||
+      !/^[A-Za-z0-9_-]{43}$/u.test(authorize.searchParams.get('code_challenge') ?? '') ||
+      !/^[A-Za-z0-9_-]{43}$/u.test(authorize.searchParams.get('state') ?? '')) {
+      throw new Error(`configured packaged authorize URL is invalid: ${authorize.toString()}`)
+    }
+    if (directoryTreeSha256(appPath) !== packaged.appDirectorySha256) {
+      throw new Error('packaged app directory tree changed during configured login')
     }
     console.error('[commercial-100] requesting production app quit')
     const child = app.process()
@@ -180,14 +391,25 @@ async function main(): Promise<void> {
     })
     if (!await exited) throw new Error('packaged production quit exceeded 10 seconds')
     app = null
+    if (directoryTreeSha256(appPath) !== packaged.appDirectorySha256) {
+      throw new Error('packaged app directory tree changed during production quit')
+    }
+    if (e2ePhase === 'post-sign-release') {
+      verifiedCodeSignature(join(packagedResources, 'vendor/bin/audio-play'), false)
+      verifiedCodeSignature(appPath, true)
+    }
     console.log(JSON.stringify({
       ok: true,
       releaseTargetId: 'commercial-100',
       dependencyReleaseTargetId: 'commercial-live-initial',
       contractId: 'Commercial100',
+      e2ePhase,
+      evidenceClass: e2ePhase === 'post-sign-release'
+        ? 'release-artifact-admission'
+        : 'configured-login-non-release',
       launchHost: 'pinned-local-electron-loading-packaged-asar',
       packaged,
-      unconfiguredLogin: { externalEffects: 0, networkEffects: 0 },
+      configuredLogin: { interceptedExternalEffects: 1, actualExternalEffects: 0, networkEffects: 0 },
       productionQuitWithinMs: 10_000
     }))
   } finally {
@@ -199,4 +421,7 @@ async function main(): Promise<void> {
 void main().catch((error) => {
   console.error(error)
   process.exitCode = 1
+}).finally(() => {
+  rmSync(isolatedAppRoot, { recursive: true, force: true })
+  rmSync(userData, { recursive: true, force: true })
 })

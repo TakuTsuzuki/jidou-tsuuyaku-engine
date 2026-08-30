@@ -21,6 +21,10 @@ import Foundation
 import FoundationModels
 #endif
 
+// build-native-llm-apple.mjsがビルド用copyだけにexact source SHAを埋め込む。
+private let compiledLlmAppleSourceSha256 = "__LLM_APPLE_SOURCE_SHA256__"
+private let llmAppleBehaviorMarker = "jido.native.llm-apple.lineage.v1"
+
 let emitLock = NSLock()
 func emitLine(_ object: [String: Any]) {
   guard let data = try? JSONSerialization.data(withJSONObject: object),
@@ -155,6 +159,9 @@ guard let mode = arguments.first else {
 
 if #available(macOS 26.0, *) {
   switch mode {
+  case "source-sha256":
+    print("\(compiledLlmAppleSourceSha256) \(llmAppleBehaviorMarker)")
+    exit(0)
   case "probe":
     if let reason = availabilityReason() {
       emitLine(["available": false, "reason": reason])
@@ -169,6 +176,10 @@ if #available(macOS 26.0, *) {
     exit(64)
   }
 } else {
+  if mode == "source-sha256" {
+    print("\(compiledLlmAppleSourceSha256) \(llmAppleBehaviorMarker)")
+    exit(0)
+  }
   if mode == "probe" {
     emitLine(["available": false, "reason": "osTooOld"])
     exit(0)
