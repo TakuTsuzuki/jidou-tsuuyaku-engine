@@ -52,6 +52,7 @@
 | 自動削除でWAVが残ったのに「削除しました」と通知される | [AP-48](#ap-48) |
 | 開発機では動くのに顧客Mac/クリーン環境で同梱バイナリが即死する | [AP-49](#ap-49) |
 | 発言ログ・議事録に「訳完了(OpenAI, 75 bytes)」等の内部デバッグ表記が出る | [AP-50](#ap-50) |
+| 開発環境ではCommercial loginが動くが、顧客がFinder起動すると未構成またはOAuth callback不達になる | [AP-51](#ap-51) |
 | (症状なし)状態のコピー・一覧の複製・境界の新経路を足すとき | [AP-36](#ap-36)〜[AP-38](#ap-38) **先に読む** |
 | 録音をOFF→ONすると前半のWAVが消える | [AP-40](#ap-40) |
 | 停止は成功表示だが語尾の文字起こし/翻訳が欠ける | [AP-41](#ap-41) |
@@ -1545,6 +1546,43 @@ effect gating(P22)であり、provider名やbyte数は顧客に意味を持た�
 ユーザーへ伝える」で満たす。発話ごとの内部レシートを常時見せることではない。
 
 **関連**: S51-6 / S47-4 / [CORE-6](PRINCIPLES.md#core-6)
+
+---
+
+## AP-51
+
+### process.envだけを配布runtime configのauthorityにし、artifactへmaterializeしない
+
+**症状**: 開発環境やceremony shellではCommercial loginが動くが、署名済み`.app`を顧客がFinderから
+通常起動すると`commercialRuntimeConfig()`がnullになり、login/API originが
+`unconfigured.invalid`へ閉じて全顧客がログインできない。
+
+**根因**: runtime consumerはroot/server authority path+SHAとSupabase publishable keyの5入力を
+`process.env`だけから読んでいた。一方、通常build・electron-builder・artifact factoryのどれも
+そのpublic入力を署名対象Resourcesへ生成・同梱していなかった。package oracleも
+「未構成loginがeffect 0」をgreenにするだけで、顧客journeyに必要なconfigured pathを検査しなかった。
+加えてruntimeには`setAsDefaultProtocolClient`と`open-url` handlerがあっても、builderが
+`CFBundleURLTypes`を出しておらず、ブラウザからのOAuth callbackをOSが`.app`へ配送できなかった。
+
+**対処**: S37-7。Commercial buildだけがexact authority bytesを検証してresourceへmaterializeし、
+runtimeはexplicitな完全env overrideを優先しつつ、envが全て無いFinder起動ではhash検証済みresourceを
+読む。partial env、authority mismatch、resource欠落/改変はeffect 0でfail-closedにする。
+actual `.app/Contents/Resources`を読むconfigured login oracleを正にし、Personalへのresource/key混入を
+別のnegative oracleで拒否する。customer Commercialだけが`Info.plist`へ`jidotsuyaku`をexact宣言し、
+artifact factoryのsign前gateとactual packaged oracleの双方でresource内容とcallback宣言を検証する。
+
+**同性質の箇所**: Commercial public configのconsumerを全列挙した結果、認証(`auth.ts`)・API呼出し・
+relay coordinatorはいずれも`commercialRuntimeConfig()`へ収束しており、個別修正は不要。
+producerは`build-edition.sh`とartifact factoryの2本で、両方を同じmaterializerへ通す。
+今後、配布時に必要なpublic endpoint/certificate pin/feature manifestをenvへ追加する場合も、
+Finder起動時のauthority bytesとactual Resources oracleを同じ変更で追加する。
+
+**前提**: Supabase publishable keyとpublic endpoint metadataは配布可能である。access/refresh token、
+service-role key、provider/operator credentialの実体は配布不可で、resource生成入力としても拒否する。
+macOS署名はresource全体の改変防止を担うが、runtimeもroot/serverのexact bytesを各SHA-256へ照合する。
+
+**関連**: S37-7 / S37-6 / S38-1 / S39-9 / [CORE-0](PRINCIPLES.md#core-0) /
+[CORE-0b](PRINCIPLES.md#core-0b) / [CORE-6](PRINCIPLES.md#core-6)
 
 ---
 

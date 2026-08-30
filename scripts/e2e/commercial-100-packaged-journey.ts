@@ -1,9 +1,14 @@
 import { createHash } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { extractFile, listPackage } from '@electron/asar'
 import { _electron as electron, type ElectronApplication } from 'playwright'
+import {
+  COMMERCIAL_RUNTIME_CONFIG_RESOURCE_NAME,
+  resolveCommercialRuntimeConfigWithPackagedFallback
+} from '../../src/main/commercial/config'
 
 const root = resolve(import.meta.dirname, '../..')
 const defaultApp = join(root, 'dist/commercial/mac-arm64/自動通訳くん.app')
@@ -15,6 +20,7 @@ const packagedExecutable = join(appPath, 'Contents/MacOS', basename(appPath, '.a
 const testHostExecutable = join(root, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron')
 const asarPath = join(appPath, 'Contents/Resources/app.asar')
 const packagedResources = join(appPath, 'Contents/Resources')
+const runtimeResourceName = 'commercial-runtime-config.v1.json'
 const userData = mkdtempSync(join(tmpdir(), 'jido-commercial-100-packaged-'))
 
 const sha256 = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex')
@@ -25,6 +31,11 @@ function assertPackagedBytes(): {
   entries: number
   audioPlaySourceSha256: string
   audioPlayBinarySha256: string
+  rootAuthoritySha256: string
+  serverAuthoritySha256: string
+  supabasePublishableKeySha256: string
+  supabaseOrigin: string
+  callbackScheme: 'jidotsuyaku'
 } {
   if (!existsSync(packagedExecutable) || !existsSync(testHostExecutable) || !existsSync(asarPath)) {
     throw new Error(`packaged Commercial app is missing: ${appPath}`)
@@ -60,6 +71,7 @@ function assertPackagedBytes(): {
     'commercial:account:export',
     'commercial:account:delete',
     'commercial:logout',
+    'open-url',
     'listen',
     'consecutive',
     'simul'
@@ -104,11 +116,36 @@ function assertPackagedBytes(): {
     exactMarkers.some((marker) => !audioPlayBinary.includes(Buffer.from(marker)))) {
     throw new Error('packaged audio-play source/Mach-O lineage is stale or incomplete')
   }
+
+  if (COMMERCIAL_RUNTIME_CONFIG_RESOURCE_NAME !== runtimeResourceName) {
+    throw new Error('packaged runtime resource name drifted between producer and oracle')
+  }
+  const runtimeResourcePath = join(packagedResources, runtimeResourceName)
+  const runtime = resolveCommercialRuntimeConfigWithPackagedFallback({}, runtimeResourcePath)
+  if (!runtime || !runtime.supabaseAnonKey.startsWith('sb_publishable_')) {
+    throw new Error('packaged Commercial runtime config is missing, drifted, or not publishable-key-only')
+  }
+
+  const infoPlist = JSON.parse(execFileSync('/usr/bin/plutil', [
+    '-convert', 'json', '-o', '-', join(appPath, 'Contents/Info.plist')
+  ], { encoding: 'utf8' })) as {
+    CFBundleURLTypes?: Array<{ CFBundleURLName?: unknown; CFBundleURLSchemes?: unknown }>
+  }
+  if (!Array.isArray(infoPlist.CFBundleURLTypes) || infoPlist.CFBundleURLTypes.length !== 1 ||
+    infoPlist.CFBundleURLTypes[0]?.CFBundleURLName !== '自動通訳くん Commercial OAuth callback' ||
+    JSON.stringify(infoPlist.CFBundleURLTypes[0]?.CFBundleURLSchemes) !== JSON.stringify(['jidotsuyaku'])) {
+    throw new Error('packaged Info.plist does not declare the exact Commercial OAuth callback scheme')
+  }
   return {
     appAsarSha256: sha256(readFileSync(asarPath)),
     entries: entries.length,
     audioPlaySourceSha256,
-    audioPlayBinarySha256
+    audioPlayBinarySha256,
+    rootAuthoritySha256: runtime.endpointMetadataSha256,
+    serverAuthoritySha256: runtime.credentialMetadataSha256,
+    supabasePublishableKeySha256: createHash('sha256').update(runtime.supabaseAnonKey).digest('hex'),
+    supabaseOrigin: runtime.supabaseUrl,
+    callbackScheme: 'jidotsuyaku'
   }
 }
 
@@ -146,7 +183,7 @@ async function main(): Promise<void> {
     const login = window.getByRole('button', { name: 'ログイン', exact: true })
     console.error('[commercial-100] waiting for login entrypoint')
     await login.waitFor()
-    console.error('[commercial-100] invoking unconfigured login')
+    console.error('[commercial-100] invoking configured packaged login')
     await login.click({ force: true })
     await window.waitForTimeout(150)
     const effects = await app.evaluate(() =>
@@ -154,8 +191,23 @@ async function main(): Promise<void> {
         __commercial100Effects?: { external: string[]; network: string[] }
       }).__commercial100Effects ?? { external: [], network: [] }
     )
-    if (effects.external.length !== 0 || effects.network.length !== 0) {
-      throw new Error(`unconfigured packaged login emitted effects: ${JSON.stringify(effects)}`)
+    if (effects.external.length !== 1 || effects.network.length !== 0) {
+      throw new Error(`configured packaged login did not reach the intercepted authorize URL: ${JSON.stringify(effects)}`)
+    }
+    const authorize = new URL(effects.external[0])
+    const exactSearchKeys = [
+      'code_challenge', 'code_challenge_method', 'provider', 'redirect_to', 'response_type', 'state'
+    ]
+    if (authorize.protocol !== 'https:' || authorize.origin !== packaged.supabaseOrigin ||
+      authorize.pathname !== '/auth/v1/authorize' ||
+      JSON.stringify([...authorize.searchParams.keys()].sort()) !== JSON.stringify(exactSearchKeys) ||
+      authorize.searchParams.get('provider') !== 'google' ||
+      authorize.searchParams.get('response_type') !== 'code' ||
+      authorize.searchParams.get('redirect_to') !== 'jidotsuyaku://auth/callback' ||
+      authorize.searchParams.get('code_challenge_method') !== 'S256' ||
+      !/^[A-Za-z0-9_-]{43}$/u.test(authorize.searchParams.get('code_challenge') ?? '') ||
+      !/^[A-Za-z0-9_-]{43}$/u.test(authorize.searchParams.get('state') ?? '')) {
+      throw new Error(`configured packaged authorize URL is invalid: ${authorize.toString()}`)
     }
     console.error('[commercial-100] requesting production app quit')
     const child = app.process()
@@ -187,7 +239,7 @@ async function main(): Promise<void> {
       contractId: 'Commercial100',
       launchHost: 'pinned-local-electron-loading-packaged-asar',
       packaged,
-      unconfiguredLogin: { externalEffects: 0, networkEffects: 0 },
+      configuredLogin: { interceptedExternalEffects: 1, actualExternalEffects: 0, networkEffects: 0 },
       productionQuitWithinMs: 10_000
     }))
   } finally {

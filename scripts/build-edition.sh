@@ -5,6 +5,31 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+edition="${1:-}"
+if [[ "$edition" != 'personal' && "$edition" != 'commercial' ]]; then
+  echo 'usage: scripts/build-edition.sh personal|commercial' >&2
+  exit 64
+fi
+
+export JIDO_EDITION="$edition"
+unset JIDO_COMMERCIAL_SANDBOX_ARTIFACT JIDO_COMMERCIAL_LIVE_ARTIFACT
+runtime_config_dir=''
+cleanup_runtime_config() {
+  if [ -n "$runtime_config_dir" ]; then
+    rm -rf -- "$runtime_config_dir"
+  fi
+}
+trap cleanup_runtime_config EXIT
+
+if [ "$edition" = 'commercial' ]; then
+  runtime_config_dir=$(mktemp -d "${TMPDIR:-/tmp}/jido-commercial-runtime-config.XXXXXX")
+  export JIDO_COMMERCIAL_RUNTIME_RESOURCE_PATH="$runtime_config_dir/commercial-runtime-config.v1.json"
+  ./node_modules/.bin/tsx scripts/materialize-commercial-runtime-config.ts \
+    "--output=$JIDO_COMMERCIAL_RUNTIME_RESOURCE_PATH"
+else
+  unset JIDO_COMMERCIAL_RUNTIME_RESOURCE_PATH
+fi
+
 # The clean release worktree materializes whisper.cpp only from the exact local
 # v1.9.2 source authority; no branch-tip/network fallback is permitted.
 node scripts/materialize-whisper-release-assets.mjs
@@ -16,13 +41,6 @@ node scripts/materialize-ninjamic-pkg.mjs
 node scripts/build-native-ninjamic-diagnostics.mjs
 node scripts/build-native-audio-play.mjs
 
-edition="${1:-}"
-if [[ "$edition" != 'personal' && "$edition" != 'commercial' ]]; then
-  echo 'usage: scripts/build-edition.sh personal|commercial' >&2
-  exit 64
-fi
-
-export JIDO_EDITION="$edition"
 if [ "$edition" = 'personal' ]; then
   node scripts/verify-personal-billing.mjs
 fi

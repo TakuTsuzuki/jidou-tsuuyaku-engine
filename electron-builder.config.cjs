@@ -1,8 +1,32 @@
+const { lstatSync } = require('node:fs')
+const { resolve } = require('node:path')
 const { build: baseBuild } = require('./package.json')
 
 const edition = process.env.JIDO_EDITION
 if (edition !== 'personal' && edition !== 'commercial') {
   throw new Error('JIDO_EDITION must be personal or commercial when packaging')
+}
+
+const dependencyOnlyCommercialArtifact = edition === 'commercial' && (
+  process.env.JIDO_COMMERCIAL_SANDBOX_ARTIFACT === '1' ||
+  process.env.JIDO_COMMERCIAL_LIVE_ARTIFACT === '1'
+)
+const customerCommercialArtifact = edition === 'commercial' && !dependencyOnlyCommercialArtifact
+let commercialRuntimeResource
+if (customerCommercialArtifact) {
+  const input = process.env.JIDO_COMMERCIAL_RUNTIME_RESOURCE_PATH
+  if (!input) throw new Error('Commercial customer packaging requires generated runtime config resource')
+  const absolute = resolve(input)
+  let info
+  try {
+    info = lstatSync(absolute)
+  } catch {
+    throw new Error('Commercial runtime config resource is missing')
+  }
+  if (!info.isFile() || info.isSymbolicLink()) {
+    throw new Error('Commercial runtime config resource must be a physical file')
+  }
+  commercialRuntimeResource = { from: absolute, to: 'commercial-runtime-config.v1.json' }
 }
 
 /**
@@ -17,12 +41,30 @@ module.exports = {
   // cache is unavailable (for example, an offline demo Mac).
   electronDist: 'node_modules/electron/dist',
   directories: { output: `dist/${edition}` },
+  extraResources: [
+    ...(baseBuild.extraResources ?? []),
+    ...(commercialRuntimeResource ? [commercialRuntimeResource] : [])
+  ],
   // Package only the compile output. In particular, a previous edition under
   // dist/ must never be recursively absorbed into the next edition's asar.
   files: ['out/**/*', 'package.json'],
   // A local Personal demo is handed off as a double-clickable .app. DMG
   // creation needs hdiutil device attachment and is therefore a release
   // packaging concern, not a prerequisite for this unsigned local build.
-  mac: { ...baseBuild.mac, target: 'dir' },
+  mac: {
+    ...baseBuild.mac,
+    target: 'dir',
+    ...(customerCommercialArtifact
+      ? {
+          extendInfo: {
+            ...(baseBuild.mac?.extendInfo ?? {}),
+            CFBundleURLTypes: [{
+              CFBundleURLName: '自動通訳くん Commercial OAuth callback',
+              CFBundleURLSchemes: ['jidotsuyaku']
+            }]
+          }
+        }
+      : {})
+  },
   artifactName: `jido-tsuyaku-kun-${edition}-\${version}-\${arch}.\${ext}`
 }

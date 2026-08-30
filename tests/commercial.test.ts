@@ -239,6 +239,37 @@ describe('S38 / T98 Commercial UI security boundary', () => {
       fetchSpy.mockRestore()
     })
 
+    it.each([
+      {
+        label: 'env全欠落かつpackaged resource欠落',
+        mutate: () => {
+          for (const key of [
+            'JIDO_COMMERCIAL_ROOT_AUTHORITY_PATH',
+            'JIDO_COMMERCIAL_ROOT_AUTHORITY_SHA256',
+            'JIDO_COMMERCIAL_SERVER_AUTHORITY_PATH',
+            'JIDO_COMMERCIAL_SERVER_AUTHORITY_SHA256',
+            'JIDO_COMMERCIAL_SUPABASE_ANON_KEY'
+          ]) delete process.env[key]
+        }
+      },
+      {
+        label: 'partial env override',
+        mutate: () => { delete process.env.JIDO_COMMERCIAL_SERVER_AUTHORITY_SHA256 }
+      },
+      {
+        label: 'publishable key hash drift',
+        mutate: () => { process.env.JIDO_COMMERCIAL_SUPABASE_ANON_KEY = 'wrong-key' }
+      }
+    ])('$label はloginのshell/fetch effect 0へ閉じる', async ({ mutate }) => {
+      mutate()
+      const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      await expect(new CommercialController().beginLogin()).resolves.toEqual({
+        ok: false, code: 'server_unavailable'
+      })
+      expect(fetchSpy).not.toHaveBeenCalled()
+      expect(electronMock.opened).toEqual([])
+    })
+
     it('root canonical dependency profile labelだけを受理し旧live labelはshell/fetch effect 0', async () => {
       const canonical = JSON.parse(readFileSync(rootAuthorityPath, 'utf8')) as { commercialLive: Record<string, unknown> }
       canonical.commercialLive.dependencyProfileSemanticLabel = 'commercial-live-initial'

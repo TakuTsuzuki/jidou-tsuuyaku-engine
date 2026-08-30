@@ -22,7 +22,26 @@ describe('commercial-100 packaged customer journey oracle', () => {
       'commercial:logout'
     ]) expect(source).toContain(channel)
     expect(source).toContain("env.JIDO_EDITION = 'commercial'")
-    expect(source).toContain('unconfigured packaged login emitted effects')
+    expect(source).toContain('commercial-runtime-config.v1.json')
+    expect(source).toContain('resolveCommercialRuntimeConfigWithPackagedFallback')
+    expect(source).toContain('configured packaged login did not reach the intercepted authorize URL')
+    expect(source).toContain('networkEffects: 0')
+
+    const runtimeConfig = readFileSync(resolve(
+      import.meta.dirname,
+      '../src/main/commercial/config.ts'
+    ), 'utf8')
+    expect(runtimeConfig).toContain('join(appRoot, COMMERCIAL_RUNTIME_CONFIG_RESOURCE_NAME)')
+    expect(runtimeConfig).not.toContain('process.resourcesPath')
+  })
+
+  it('missing/hash-mismatched packaged config is covered by an effect-zero oracle', () => {
+    const runtimeTest = readFileSync(resolve(
+      import.meta.dirname,
+      '../tests/commercialRuntimeConfig.test.ts'
+    ), 'utf8')
+    expect(runtimeTest).toContain('resource欠落・root bytes hash mismatch')
+    expect(runtimeTest).toContain('partialまたはmismatch時は有効なpackaged resourceへ逃げない')
   })
 
   it('cannot be weakened to inspect build output instead of packaged app.asar', () => {

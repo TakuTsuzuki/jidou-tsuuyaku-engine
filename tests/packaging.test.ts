@@ -160,6 +160,55 @@ exit 0
     expect(scripts.build).toContain('JIDO_EDITION=personal')
   })
 
+  it('S37-7: Commercialだけがgenerated runtime resourceを要求・同梱しPersonalは含めない', () => {
+    const configPath = join(root, 'electron-builder.config.cjs')
+    const resourceDir = mkdtempSync(join(tmpdir(), 'jido-commercial-builder-config-'))
+    const resourcePath = join(resourceDir, 'commercial-runtime-config.v1.json')
+    writeFileSync(resourcePath, '{"fixture":true}')
+    const inspect = "const c=require('./electron-builder.config.cjs');process.stdout.write(JSON.stringify({extraResources:c.extraResources,mac:c.mac}))"
+    const run = (edition: 'personal' | 'commercial', path?: string, extraEnv: NodeJS.ProcessEnv = {}) => spawnSync(
+      process.execPath,
+      ['-e', inspect],
+      {
+        cwd: root, encoding: 'utf8', env: {
+          ...process.env, JIDO_EDITION: edition,
+          ...(path ? { JIDO_COMMERCIAL_RUNTIME_RESOURCE_PATH: path } : {}),
+          ...extraEnv
+        }
+      }
+    )
+    try {
+      const personal = run('personal', resourcePath)
+      expect(personal.status, personal.stderr).toBe(0)
+      expect(personal.stdout).not.toContain('commercial-runtime-config.v1.json')
+      expect(personal.stdout).not.toContain('CFBundleURLTypes')
+      const missing = run('commercial')
+      expect(missing.status).not.toBe(0)
+      const commercial = run('commercial', resourcePath)
+      expect(commercial.status, commercial.stderr).toBe(0)
+      expect(commercial.stdout).toContain('commercial-runtime-config.v1.json')
+      expect(commercial.stdout).toContain('CFBundleURLTypes')
+      expect(commercial.stdout).toContain('jidotsuyaku')
+
+      const dependencyOnly = run('commercial', undefined, { JIDO_COMMERCIAL_LIVE_ARTIFACT: '1' })
+      expect(dependencyOnly.status, dependencyOnly.stderr).toBe(0)
+      expect(dependencyOnly.stdout).not.toContain('commercial-runtime-config.v1.json')
+      expect(dependencyOnly.stdout).not.toContain('CFBundleURLTypes')
+    } finally {
+      rmSync(resourceDir, { recursive: true, force: true })
+    }
+
+    const build = readFileSync(join(root, 'scripts/build-edition.sh'), 'utf8')
+    const factory = readFileSync(join(root, 'scripts/artifact-factory-lib.mjs'), 'utf8')
+    expect(build).toContain('materialize-commercial-runtime-config.ts')
+    expect(build.indexOf('materialize-commercial-runtime-config.ts')).toBeLessThan(build.indexOf('electron-builder'))
+    expect(build).toContain('unset JIDO_COMMERCIAL_SANDBOX_ARTIFACT JIDO_COMMERCIAL_LIVE_ARTIFACT')
+    expect(factory).toContain("resolve('scripts/materialize-commercial-runtime-config.ts')")
+    expect(factory).toContain('JIDO_COMMERCIAL_RUNTIME_RESOURCE_PATH')
+    expect(factory).toContain("invocation.profileKey === 'commercial-100'")
+    expect(factory).toContain('delete environment.JIDO_COMMERCIAL_LIVE_ARTIFACT')
+  })
+
   it.skipIf(!buildTimeAssetsReady())(
     'P-09: Personal bundle rejects commercial code and preflight validates the selected edition',
     () => {

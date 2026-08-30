@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { describe, expect, it } from 'vitest'
+import { createCommercialRuntimeConfigResource } from '../src/main/commercial/config'
 
 const root = resolve(__dirname, '..')
 const cli = join(root, 'scripts/artifact-factory.mjs')
@@ -115,7 +116,7 @@ interface Fixture {
   pkg: string
 }
 
-function makeFixture(): Fixture {
+function makeFixture(commercial100 = false): Fixture {
   const dir = mkdtempSync(join(tmpdir(), 'jido-artifact-factory-'))
   const workspace = join(dir, 'WorkspaceManifest.json')
   const toolchain = join(dir, 'ToolchainManifest.json')
@@ -134,9 +135,46 @@ function makeFixture(): Fixture {
 <key>CFBundleExecutable</key><string>Fixture</string>
 <key>CFBundleIdentifier</key><string>com.takutsuzuki.jido-tsuyaku-kun</string>
 <key>NSMicrophoneUsageDescription</key><string>通訳のためにマイクを使用します。</string>
+${commercial100 ? `<key>CFBundleURLTypes</key><array><dict>
+<key>CFBundleURLName</key><string>自動通訳くん Commercial OAuth callback</string>
+<key>CFBundleURLSchemes</key><array><string>jidotsuyaku</string></array>
+</dict></array>` : ''}
 </dict></plist>`)
   writeFileSync(join(app, 'Contents/MacOS/Fixture'), Buffer.from('cffaedfe00000000', 'hex'))
   chmodSync(join(app, 'Contents/MacOS/Fixture'), 0o755)
+  if (commercial100) {
+    const key = 'sb_publishable_artifact_factory_fixture'
+    const authorityDirectory = join(dir, 'authority')
+    mkdirSync(authorityDirectory)
+    const rootAuthorityPath = join(authorityDirectory, 'root.json')
+    const serverAuthorityPath = join(authorityDirectory, 'server.json')
+    const common = {
+      releaseTargetId: 'commercial-live-initial', endpointClass: 'live',
+      apiOrigin: 'https://api.example.invalid', supabaseOrigin: 'https://project.supabase.invalid',
+      credentialIssuerId: 'issuer-fixture', stripeAccountRef: 'account-fixture',
+      providerCredentialRef: 'provider-ref', operatorCredentialRef: 'operator-ref',
+      stripeCredentialRef: 'stripe-ref'
+    }
+    writeFileSync(rootAuthorityPath, JSON.stringify({
+      status: 'configured',
+      commercialLive: {
+        ...common, dependencyProfileSemanticLabel: 'commercial-sandbox-initial', stripeMode: 'live'
+      }
+    }))
+    writeFileSync(serverAuthorityPath, JSON.stringify({
+      schemaVersion: '1.0.0', ...common, supabaseAnonKeySha256: sha256(key)
+    }))
+    const resource = createCommercialRuntimeConfigResource({
+      JIDO_COMMERCIAL_ROOT_AUTHORITY_PATH: rootAuthorityPath,
+      JIDO_COMMERCIAL_ROOT_AUTHORITY_SHA256: sha256(readFileSync(rootAuthorityPath)),
+      JIDO_COMMERCIAL_SERVER_AUTHORITY_PATH: serverAuthorityPath,
+      JIDO_COMMERCIAL_SERVER_AUTHORITY_SHA256: sha256(readFileSync(serverAuthorityPath)),
+      JIDO_COMMERCIAL_SUPABASE_ANON_KEY: key
+    })
+    if (!resource) throw new Error('cannot construct Commercial100 artifact fixture')
+    mkdirSync(join(app, 'Contents/Resources'))
+    writeFileSync(join(app, 'Contents/Resources/commercial-runtime-config.v1.json'), resource)
+  }
   normalizeFixtureTree(app)
   const pkg = join(dir, 'NinjaMic.pkg')
   writeFileSync(pkg, 'fixture-ninjamic-pkg')
@@ -288,7 +326,7 @@ function brokerResponse(request: any, publicResult: any, output: any, receipt: a
 }
 
 async function exerciseSevenStages(profile: Profile): Promise<any> {
-  const fixture = makeFixture()
+  const fixture = makeFixture(profile.key === 'commercial-100')
   try {
     const result = (step: number) => join(fixture.dir, `step-${step}.json`)
     const buildArgs = [
@@ -660,6 +698,58 @@ describe('P37/P42 E artifact factory', () => {
     expect(terminal.commandId).toBe(profile.commandId)
     expect(terminal.stepIndex).toBe(6)
   }, 30_000)
+
+  it.each([
+    {
+      label: 'runtime resource欠落',
+      mutate: (fixture: Fixture) => rmSync(join(
+        fixture.app, 'Contents/Resources/commercial-runtime-config.v1.json'
+      )),
+      reason: 'Commercial100 packaged runtime config is missing'
+    },
+    {
+      label: 'callback scheme drift',
+      mutate: (fixture: Fixture) => {
+        const path = join(fixture.app, 'Contents/Info.plist')
+        writeFileSync(path, readFileSync(path, 'utf8').replace('jidotsuyaku', 'wrong-scheme'))
+      },
+      reason: 'Commercial100 callback URL declaration rejected'
+    }
+  ])('Commercial100 $label はbroker前effect 0でsign-appを拒否する', ({ mutate, reason }) => {
+    const profile = profiles.find((candidate) => candidate.key === 'commercial-100')!
+    const fixture = makeFixture(true)
+    try {
+      mutate(fixture)
+      normalizeFixtureTree(fixture.app)
+      const buildResult = join(fixture.dir, 'boundary-build-result.json')
+      const built = runSyncStage(profile, fixture, 'build', 0, [
+        '--release-profile', profile.releaseProfile, '--domain', profile.domain,
+        '--app-entitlements', join(root, 'build/entitlements.mac.plist'),
+        '--embedded-pkg', fixture.pkg, '--embedded-pkg-sha256', sha256(readFileSync(fixture.pkg)),
+        '--emit-signing-input-descriptor', 'appEntitlements',
+        '--emit-app-packaging-manifest', 'appPackagingManifest', '--json'
+      ], buildResult)
+      expect(built.status, built.stderr).toBe(0)
+      const build = readResult(buildResult).metrics
+      const rejectedPath = join(fixture.dir, 'boundary-sign-result.json')
+      const rejected = runSyncStage(profile, fixture, 'sign-app', 1, [
+        '--unsigned-app', build.outputArtifacts.unsignedCommercial100App.path,
+        '--unsigned-app-sha256', build.outputArtifacts.unsignedCommercial100App.sha256,
+        '--expected-team-id', 'FIXTURETEAM', '--signing-profile-id', 'electron-app-distribution-v1',
+        '--entitlements', build.signingInputs.appEntitlements.path,
+        '--entitlements-sha256', build.signingInputs.appEntitlements.sha256,
+        '--packaging-manifest', build.signingInputs.appPackagingManifest.path,
+        '--packaging-manifest-sha256', build.signingInputs.appPackagingManifest.sha256,
+        '--require-signable-set-exact', '--require-entitlements-exact', '--require-hardened-runtime',
+        '--require-secure-timestamp', '--require-microphone-usage-description', '--verify-deep-strict', '--json'
+      ], rejectedPath)
+      expect([1, 64]).toContain(rejected.status)
+      expect(readResult(rejectedPath).metrics.blocked).toMatchObject({ externalEffects: 0 })
+      expect(readResult(rejectedPath).metrics.blocked.reason).toContain(reason)
+    } finally {
+      rmSync(fixture.dir, { recursive: true, force: true })
+    }
+  })
 
   it('valid sign-app without FD3 produces a durable typed external-owner blocker and no signed output', () => {
     const profile = profiles[0]
