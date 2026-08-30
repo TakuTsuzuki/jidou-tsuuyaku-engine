@@ -5,7 +5,12 @@
  * win()はnullでなく破棄済みオブジェクトを返すため `?.` では守れない。
  */
 import { describe, expect, it, vi } from 'vitest'
-import { isWindowUsable, sendToWindow } from '../src/main/ipcSend'
+import {
+  isWindowUsable,
+  registerLastResortProcessHandlers,
+  sendToWindow,
+  withUsableWindow
+} from '../src/main/ipcSend'
 import type { BrowserWindow } from 'electron'
 
 const win = (over: Record<string, unknown> = {}): BrowserWindow =>
@@ -64,5 +69,58 @@ describe('IPC送信ガード', () => {
     const w = { webContents: { send } } as unknown as BrowserWindow
     expect(sendToWindow(w, 'ch')).toBe(true)
     expect(send).toHaveBeenCalledWith('ch')
+  })
+
+  it('破棄済みウィンドウではsend以外の操作も呼ばず、例外を出さない', () => {
+    const action = vi.fn()
+    const destroyed = win({ isDestroyed: () => true })
+
+    expect(withUsableWindow(destroyed, action)).toBe(false)
+    expect(action).not.toHaveBeenCalled()
+  })
+
+  it('利用可否確認後に破棄されるレースでもwindow操作の例外を外へ出さない', () => {
+    const w = win()
+
+    expect(withUsableWindow(w, () => {
+      throw new TypeError('Object has been destroyed')
+    })).toBe(false)
+  })
+})
+
+describe('T134/J-6 main process last-resort handlers', () => {
+  type LastResortHandler = (reason: unknown) => void
+
+  it('uncaughtExceptionとunhandledRejectionを登録し、console.error境界へ記録する', () => {
+    const handlers = new Map<string, LastResortHandler>()
+    const report = vi.fn()
+
+    registerLastResortProcessHandlers(
+      (event, handler) => handlers.set(event, handler),
+      report
+    )
+
+    expect([...handlers.keys()]).toEqual(['uncaughtException', 'unhandledRejection'])
+    const uncaught = new Error('uncaught boom')
+    const rejected = new Error('rejected boom')
+    handlers.get('uncaughtException')?.(uncaught)
+    handlers.get('unhandledRejection')?.(rejected)
+    expect(report).toHaveBeenNthCalledWith(1, '[main] uncaughtException', uncaught)
+    expect(report).toHaveBeenNthCalledWith(2, '[main] unhandledRejection', rejected)
+  })
+
+  it('記録処理から同じhandlerへ再入しても無限再帰せず、例外を外へ出さない', () => {
+    const handlers = new Map<string, LastResortHandler>()
+    const report = vi.fn(() => {
+      handlers.get('uncaughtException')?.(new Error('nested'))
+      throw new Error('logger failed')
+    })
+    registerLastResortProcessHandlers(
+      (event, handler) => handlers.set(event, handler),
+      report
+    )
+
+    expect(() => handlers.get('uncaughtException')?.(new Error('outer'))).not.toThrow()
+    expect(report).toHaveBeenCalledTimes(1)
   })
 })
