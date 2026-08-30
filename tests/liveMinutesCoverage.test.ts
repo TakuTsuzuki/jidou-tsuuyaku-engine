@@ -120,7 +120,9 @@ describe('S49-1 リアルタイム議事録の全発言coverage', () => {
     expect(wire).toContain('末尾の決定事項')
   })
 
-  it('translation/delivery terminal outcomeをpromptへ渡し、同じsegmentのoutcome確定でも再構築する', async () => {
+  it('terminal outcomeはLLM promptへ混入させず、outcomeだけの確定では再生成しない', async () => {
+    // 2026-08-30ユーザー裁定: lifecycle終端情報は内部観測(journal/停止時集約)専用。
+    // 議事録LLM入力・発言ログUIなど顧客向け表面に出さない。
     const { calls, llm } = fakeLlm()
     const store = new ContextStore()
     store.addSegment({
@@ -130,8 +132,11 @@ describe('S49-1 リアルタイム議事録の全発言coverage', () => {
     })
     const generator = new LiveMinutesGenerator(llm as never, store, { sourceChunkMaxTokens: 200 })
     await generator.update('ja')
-    expect(JSON.stringify(calls)).toContain('English訳失敗(dependency-unavailable, retryable=true)')
-    expect(JSON.stringify(calls)).toContain('未送出(no-route)')
+    const wire = JSON.stringify(calls)
+    expect(wire).toContain('訳の状態を確認する')
+    expect(wire).not.toContain('訳失敗')
+    expect(wire).not.toContain('未送出')
+    expect(wire).not.toContain('terminal:')
 
     calls.length = 0
     store.addSegment({
@@ -140,6 +145,7 @@ describe('S49-1 リアルタイム議事録の全発言coverage', () => {
       translationOutcomes: { en: { kind: 'translated', provider: 'production-adapter', textBytes: 28 } }
     })
     await generator.update('ja')
-    expect(JSON.stringify(calls)).toContain('English訳完了(production-adapter, 28 bytes)')
+    expect(JSON.stringify(calls)).not.toContain('訳完了')
+    expect(JSON.stringify(calls)).not.toContain('bytes')
   })
 })

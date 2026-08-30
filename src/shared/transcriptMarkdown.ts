@@ -1,8 +1,10 @@
 import { LANG_LABEL } from './types'
 import type { Lang, TranscriptSegment } from './types'
-import { speechOutcomeLabel } from './speechOutcome'
 
-/** S12: 自動保存と手動議事録エクスポートで共用する文字起こしMarkdown。 */
+/**
+ * S12: 自動保存と手動議事録エクスポートで共用する文字起こしMarkdown。
+ * lifecycle終端情報(delivery等)は内部観測専用で、顧客向け書き出しへ混入させない(2026-08-30裁定)
+ */
 export function renderTranscriptMarkdown(segments: TranscriptSegment[]): string {
   return segments
     .map((segment) => {
@@ -10,8 +12,7 @@ export function renderTranscriptMarkdown(segments: TranscriptSegment[]): string 
       const translations = Object.entries(segment.translations ?? {}).map(
         ([lang, text]) => `  - ${LANG_LABEL[lang as Lang]}: ${singleLine(String(text))}`
       )
-      const outcome = segment.speechOutcome ? `  - delivery: ${speechOutcomeLabel(segment.speechOutcome)}` : null
-      return [head, ...translations, ...(outcome ? [outcome] : [])].join('\n')
+      return [head, ...translations].join('\n')
     })
     .join('\n')
 }

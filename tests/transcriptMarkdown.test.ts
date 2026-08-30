@@ -36,7 +36,7 @@ describe('S12 renderTranscriptMarkdown', () => {
     `)
   })
 
-  it('P22: route-specific terminal outcomeをtranscript artifactへ永続表示する', () => {
+  it('terminal outcomeは顧客向けtranscript書き出しへ混入させない(2026-08-30裁定)', () => {
     const segment: TranscriptSegment = {
       id: 'me-1', speaker: 'me', lang: 'ja', text: '確認します。', isFinal: true, startMs: 0,
       speechOutcome: {
@@ -46,6 +46,9 @@ describe('S12 renderTranscriptMarkdown', () => {
         committedFramesObserved: '480', confirmation: 'payload-uncorrelated'
       }
     }
-    expect(renderTranscriptMarkdown([segment])).toContain('driver進行を観測(payload送出は未確認)')
+    const rendered = renderTranscriptMarkdown([segment])
+    expect(rendered).toContain('確認します。')
+    expect(rendered).not.toContain('delivery')
+    expect(rendered).not.toContain('driver進行')
   })
 })
