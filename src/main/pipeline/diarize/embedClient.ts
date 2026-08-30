@@ -1,5 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import readline from 'node:readline'
+import { config } from '../../config'
 
 interface PendingRequest {
   resolve: (embedding: number[] | null) => void
@@ -98,8 +99,12 @@ export class EmbedClient {
     if (this.readyPromise) return this.readyPromise
     if (this.disabled || this.closing) return Promise.reject(new Error('speaker embedding disabled'))
 
+    const nodePath = config.diarize.nodePath
+    if (process.env.JIDO_DEBUG === '1') {
+      console.log(`[dbg] speaker-embed starting NODE_PATH=${nodePath}`)
+    }
     const child = spawn(process.execPath, [this.opts.helper, this.opts.modelPath], {
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', NODE_PATH: nodePath },
       stdio: ['pipe', 'pipe', 'pipe']
     })
     this.child = child
@@ -129,7 +134,7 @@ export class EmbedClient {
     )
 
     const lines = readline.createInterface({ input: child.stdout, crlfDelay: Infinity })
-    lines.on('line', (line) => this.handleLine(line, settleReady))
+    lines.on('line', (line) => this.handleLine(line, nodePath, settleReady))
     const failed = (error: Error): void => {
       settleReady?.(error)
       if (this.child !== child) return
@@ -146,7 +151,11 @@ export class EmbedClient {
     return ready
   }
 
-  private handleLine(line: string, settleReady?: (error?: Error) => void): void {
+  private handleLine(
+    line: string,
+    nodePath: string,
+    settleReady?: (error?: Error) => void
+  ): void {
     let message: HelperMessage
     try {
       message = JSON.parse(line) as HelperMessage
@@ -154,8 +163,18 @@ export class EmbedClient {
       return
     }
     if (message.ready !== undefined) {
-      if (message.ready && Number.isInteger(message.dim) && (message.dim ?? 0) > 0) settleReady?.()
-      else settleReady?.(new Error(String(message.error ?? 'speaker embedding helper failed')))
+      if (message.ready && Number.isInteger(message.dim) && (message.dim ?? 0) > 0) {
+        if (process.env.JIDO_DEBUG === '1') {
+          console.log(`[dbg] speaker-embed ready dim=${message.dim} NODE_PATH=${nodePath}`)
+        }
+        settleReady?.()
+      } else {
+        const error = String(message.error ?? 'speaker embedding helper failed')
+        if (process.env.JIDO_DEBUG === '1') {
+          console.log(`[dbg] speaker-embed unavailable NODE_PATH=${nodePath} error=${error}`)
+        }
+        settleReady?.(new Error(error))
+      }
       return
     }
     if (message.id === undefined || message.id === null) return
