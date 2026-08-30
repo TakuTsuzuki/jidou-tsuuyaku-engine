@@ -223,7 +223,7 @@ describe('LF-14 Start core: STTは録音の必須gateではない', () => {
     expect(statusMessages(send).some((message) => message.includes('音声認識'))).toBe(true)
   })
 
-  it('1/2/4/8/16秒の5回だけ再試行し、打切り後は永続バナー+手動再試行状態にする', async () => {
+  it('1/2/4/8/16秒の高速再試行後は60秒cadenceへ移り、自動再試行を止めない', async () => {
     const send = vi.fn()
     const win = { webContents: { send } } as unknown as BrowserWindow
     const pipeline = new ListenPipeline(() => win)
@@ -248,10 +248,10 @@ describe('LF-14 Start core: STTは録音の必須gateではない', () => {
 
     expect(listenSessions).toHaveLength(0)
     expect(pipeline.sttRetrySnapshot()).toEqual({ attempts: 5, exhausted: true })
-    expect(statusMessages(send).at(-1)).toContain('手動で再試行')
+    expect(statusMessages(send).at(-1)).toContain('自動で再試行を続けます')
     await vi.advanceTimersByTimeAsync(60_000)
     expect(pipeline.sttRetrySnapshot()).toEqual({ attempts: 5, exhausted: true })
-    expect(remoteListenStartAttempts).toBe(6)
+    expect(remoteListenStartAttempts).toBe(7)
   })
 
   it('STT停止区間をmeeting journalへgapとして残し、手動再試行で復帰できる', async () => {

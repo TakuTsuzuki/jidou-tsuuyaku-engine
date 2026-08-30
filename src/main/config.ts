@@ -264,6 +264,19 @@ export const config = {
     voiceProcessing: process.env.JIDO_CAPTURE_EC === '1'
   },
   /**
+   * S6-9改2/T131: system audio tapの再起動制御。
+   * 前提(CORE-0b): 短時間の通常再起動はデバイス変更へ素早く追従する一方、
+   * 1分6回を超えるexitはhelper自体の継続障害とみなし、30秒cadenceへ落として
+   * CPU/通知負荷を有界にする。ready後60秒の生存でのみ通常cadenceへ戻す。
+   */
+  systemTap: {
+    restartDelayMs: 1_000,
+    restartWindowMs: 60_000,
+    maxRestartsPerWindow: 6,
+    stormBackoffMs: 30_000,
+    stableRunMs: 60_000
+  },
+  /**
    * S40-1(AP-26): 取込chの健全性監視と自己修復の閾値。
    *
    * 相手ch(システム出力タップ)は**会議の自然な沈黙が正当なデジタル無音**なので、
@@ -308,6 +321,15 @@ export const config = {
       process.env.JIDO_STT_ENGINE === 'localWhisper'
         ? process.env.JIDO_STT_ENGINE
         : 'auto') as 'auto' | 'openai' | 'localWhisper',
+      /**
+       * LF-14/T131: 初回起動の高速再試行は5回まで。5回連続失敗後も、
+       * 会議を止めず60秒cadenceで無期限に自己回復を試みる。
+       * セッション確立成功で連続失敗数は0へ戻る。
+       */
+      retry: {
+        delaysMs: [1_000, 2_000, 4_000, 8_000, 16_000] as const,
+        exhaustedIntervalMs: 60_000
+      },
       /** Cloud completed turns are reordered/merged before product-level commit. */
       stabilization: { quietMs: 1_800, maxWaitMs: 4_000 }
       // 会議言語/自分の言語はUIの言語選択(ListenOptions)で指定する

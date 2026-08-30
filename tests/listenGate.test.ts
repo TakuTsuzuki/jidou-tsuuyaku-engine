@@ -7,6 +7,7 @@ vi.mock('../src/main/pipeline/llm', () => import('./helpers/llmMock'))
 vi.mock('../src/main/settings', () => import('./helpers/settingsMock'))
 import {
   listenSessions,
+  remoteListenStartAttempts,
   resetListenSttMock,
   setListenSttStartError
 } from './helpers/listenSttMock'
@@ -23,11 +24,16 @@ function statusMessages(send: ReturnType<typeof vi.fn>): string[] {
     .filter((m): m is string => typeof m === 'string')
 }
 
-async function startedPipeline(): Promise<{ pipeline: ListenPipeline; send: ReturnType<typeof vi.fn> }> {
+async function startedPipeline(
+  langs: { meetingLang: 'en' | 'zh'; myLang: 'ja' | 'ko' } = {
+    meetingLang: 'en',
+    myLang: 'ja'
+  }
+): Promise<{ pipeline: ListenPipeline; send: ReturnType<typeof vi.fn> }> {
   const send = vi.fn()
   const win = { webContents: { send } } as unknown as BrowserWindow
   const pipeline = new ListenPipeline(() => win)
-  await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+  await pipeline.start(langs)
   expect(listenSessions).toHaveLength(2) // [0]=相手ch, [1]=meチャンネル
   return { pipeline, send }
 }
@@ -157,21 +163,56 @@ describe('R10/S7-4: 自分ch(マイク)のフェーズ連動ゲート', () => {
 })
 
 describe('S1-12/LF-14: STT自動復帰(有界バックオフ+ジャーナル追い付き)', () => {
-  it('1/2/4/8/16秒の5回で打ち切り、手動再試行案内を1回だけ維持する', async () => {
-    const { pipeline, send } = await startedPipeline()
-    void pipeline
+  it('T131/CORE-5: zh→koで成功と死亡を6回以上繰り返しても連続失敗予算を持ち越さず復帰する', async () => {
+    const { pipeline, send } = await startedPipeline({ meetingLang: 'zh', myLang: 'ko' })
+
+    for (let cycle = 0; cycle < 6; cycle++) {
+      const current = listenSessions.filter((session) => session.opts.channel === 'remote').at(-1)!
+      current.fail(new Error(`died-${cycle}`))
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(pipeline.sttRetrySnapshot()).toEqual({ attempts: 0, exhausted: false })
+    }
+
+    const revived = listenSessions.filter((session) => session.opts.channel === 'remote').at(-1)!
+    expect(revived.opts.language).toBe('zh')
+    revived.emit({
+      utteranceId: 'zh-recovered',
+      text: '会议继续进行。',
+      isFinal: true,
+      lang: 'zh',
+      startMs: 0,
+      endMs: 1_000
+    })
+
+    expect(remoteListenStartAttempts).toBe(7)
+    expect(send).toHaveBeenCalledWith(
+      IPC.M2R.TRANSCRIPT,
+      expect.objectContaining({ text: '会议继续进行。', lang: 'zh', isFinal: true })
+    )
+  })
+
+  it('T131: 連続5回の失敗後も60秒cadenceで再試行し、成功で通常状態へ戻る', async () => {
+    const { pipeline, send } = await startedPipeline({ meetingLang: 'zh', myLang: 'ko' })
 
     setListenSttStartError(new Error('boom'))
-    listenSessions[0].fail(new Error('died')) // 相手chが死ぬ → ヘルスチェックが再起動を試みる
+    listenSessions[0].fail(new Error('died'))
 
-    await vi.advanceTimersByTimeAsync(120_000)
+    await vi.advanceTimersByTimeAsync(31_000)
     expect(pipeline.sttRetrySnapshot()).toEqual({ attempts: 5, exhausted: true })
-    const manualRetry = statusMessages(send).filter((m) => m.includes('手動で再試行'))
-    expect(manualRetry).toHaveLength(1)
+    expect(remoteListenStartAttempts).toBe(6)
+    expect(statusMessages(send).filter((m) => m.includes('自動で再試行を続けます'))).toHaveLength(1)
 
+    await vi.advanceTimersByTimeAsync(59_999)
+    expect(remoteListenStartAttempts).toBe(6)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(remoteListenStartAttempts).toBe(7)
+    expect(pipeline.sttRetrySnapshot()).toEqual({ attempts: 5, exhausted: true })
+
+    setListenSttStartError(null)
     await vi.advanceTimersByTimeAsync(60_000)
-    expect(pipeline.sttRetrySnapshot()).toEqual({ attempts: 5, exhausted: true })
-    expect(statusMessages(send).filter((m) => m.includes('手動で再試行'))).toHaveLength(1)
+    expect(remoteListenStartAttempts).toBe(8)
+    expect(pipeline.sttRetrySnapshot()).toEqual({ attempts: 0, exhausted: false })
+    expect(statusMessages(send).some((m) => m.includes('自動復帰しました'))).toBe(true)
   })
 
   it('セッション死亡中の相手ch音声はジャーナルに溜まり、復帰後に追い付いて投入される', async () => {
