@@ -755,3 +755,51 @@ describe('P37/P42 E artifact factory', () => {
     }
   })
 })
+
+describe('S52-8 appPackagingEntries: 単体実行ヘルパーの署名entitlements', () => {
+  it('Mach-O実行ヘルパーはexact-profile、ライブラリ(.dylib/.node)はnoneで署名対象にする', async () => {
+    const { appPackagingEntries } = await import('../scripts/artifact-factory-lib.mjs')
+    const dir = mkdtempSync(join(tmpdir(), 'jido-packaging-entries-'))
+    try {
+      const app = join(dir, 'Fixture.app')
+      mkdirSync(join(app, 'Contents/MacOS'), { recursive: true })
+      mkdirSync(join(app, 'Contents/Resources/vendor/bin'), { recursive: true })
+      writeFileSync(join(app, 'Contents/Info.plist'), `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>Fixture</string>
+</dict></plist>`)
+      writeFileSync(join(app, 'Contents/MacOS/Fixture'), Buffer.from('cffaedfe00000000', 'hex'))
+      writeFileSync(join(app, 'Contents/Resources/vendor/bin/audio-feed'), Buffer.from('cffaedfe11111111', 'hex'))
+      writeFileSync(join(app, 'Contents/Resources/vendor/bin/libwhisper.dylib'), Buffer.from('cffaedfe22222222', 'hex'))
+      normalizeFixtureTree(app)
+      const entries = appPackagingEntries(app)
+      const byPath = new Map(entries.map((entry: { path: string }) => [entry.path, entry]))
+      expect((byPath.get('Contents/Resources/vendor/bin/audio-feed') as { entitlementMode: string }).entitlementMode)
+        .toBe('exact-profile')
+      expect((byPath.get('Contents/Resources/vendor/bin/libwhisper.dylib') as { entitlementMode: string }).entitlementMode)
+        .toBe('none')
+      expect((byPath.get('.') as { entitlementMode: string }).entitlementMode).toBe('exact-profile')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('S52-9 assertNinjaMicPkgDistributable: 配布不能pkgのfail-fast', () => {
+  it('sidecar欠落・distributionAllowed:false は拒否し、trueは通す', async () => {
+    const { assertNinjaMicPkgDistributable } = await import('../scripts/artifact-factory-lib.mjs')
+    const dir = mkdtempSync(join(tmpdir(), 'jido-ninjamic-gate-'))
+    try {
+      const pkg = join(dir, 'NinjaMic.pkg')
+      writeFileSync(pkg, 'fixture-pkg')
+      expect(() => assertNinjaMicPkgDistributable(pkg)).toThrow(/lineage sidecar/)
+      writeFileSync(`${pkg}.build.json`, JSON.stringify({ distributionAllowed: false }))
+      expect(() => assertNinjaMicPkgDistributable(pkg)).toThrow(/not distribution-approved/)
+      writeFileSync(`${pkg}.build.json`, JSON.stringify({ distributionAllowed: true }))
+      expect(() => assertNinjaMicPkgDistributable(pkg)).not.toThrow()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})

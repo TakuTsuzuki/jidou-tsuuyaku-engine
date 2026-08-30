@@ -8,6 +8,7 @@ import WebSocket from 'ws'
 import type { Lang } from '@shared/types'
 import { resample16to24 } from '@shared/pcm'
 import { config } from '../../config'
+import { attachWsHeartbeat } from '../wsHeartbeat'
 
 const REALTIME_SEND_CHUNK_SAMPLES = 480 // 20ms @ 24kHz (EpiAgent sendChunkFrames_)
 
@@ -132,6 +133,21 @@ export class RealtimeTranslateSession implements RealtimeTranslationSession {
       }
       for (const m of this.queue) this.ws.send(m)
       this.queue = []
+      // S52-3: 「閉じずに沈黙する」WS(half-open TCP・サーバwedge)はerror/closeイベントを
+      // 出さないため、ping/pongで検知してterminateし、既存のtransport終端通知
+      // (→live.tsのreconnectAfterError/recordFailure)へ合流させる。検知しない場合、
+      // 同時通訳ONのまま相手へ無音が届き続け、誰も気づけない
+      attachWsHeartbeat(this.ws, {
+        intervalMs: config.speak.realtime.heartbeatIntervalMs,
+        onDead: () => {
+          this.notifyTransportTerminal('realtime websocket silent (heartbeat timeout)')
+          try {
+            this.ws.terminate()
+          } catch {
+            // すでに死んでいる場合はcloseイベント側に任せる
+          }
+        }
+      })
     })
     this.ws.on('message', (data) => {
       if (process.env.JIDO_E2E === '1') {
@@ -209,7 +225,11 @@ export class RealtimeTranslateSession implements RealtimeTranslationSession {
         audio: Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength).toString('base64')
       })
       if (this.open && this.ws.readyState === WebSocket.OPEN) this.ws.send(msg)
-      else if (!this.open) this.queue.push(msg)
+      else if (!this.open) {
+        this.queue.push(msg)
+        // S52-3: open前キューは有界(超過は古い方から破棄)。接続確立が長引いても無限蓄積しない
+        if (this.queue.length > config.speak.realtime.preOpenQueueMaxFrames) this.queue.shift()
+      }
       offset += REALTIME_SEND_CHUNK_SAMPLES
     }
     this.pendingInputPcm = combined.slice(offset)

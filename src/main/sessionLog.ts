@@ -6,7 +6,7 @@
  *
  * 書き込みは**非同期直列キュー+群flush約1秒**(S35-5)。ホットパス(キャプチャ〜STT投入)
  * からはメモリ追加のみで、fsへは触れない(R21/D6。録音器v4と同じ作法)。
- * 書き込み失敗はログのみ(永続化は補助機能。パイプラインを止めない)。
+ * 書き込み失敗はパイプラインを止めず、失敗chunkは次のflushで再試行される(S52-14)。
  *
  * 時刻は**会議相対ms(performance.now基準=単調)**で書く(S35-3)。壁時計は
  * meeting.json の t0WallMs だけに閉じ、NTPジャンプで音声オフセット参照がズレる事故を防ぐ。
@@ -34,6 +34,7 @@ import {
 } from '@shared/meetingLog'
 import type { EpochPair } from '@shared/languageProfile'
 import type { TranscriptSegment } from '@shared/types'
+import { config } from './config'
 
 export interface MeetingFolder {
   dir: string
@@ -109,48 +110,116 @@ export function initMeetingFolder(
   }
 }
 
+/** S52-14: 追記失敗の通知・保持上限オプション(MeetingLogWriter / AudioLogWriter 共通) */
+export interface JsonlWriteOptions {
+  /**
+   * 書き込み失敗episodeの初回に1回だけ呼ばれる(UI通知用)。
+   * 回復して書けたらepisode終了とし、再度失敗したらもう1回だけ呼ぶ
+   */
+  onWriteError?: (error: unknown) => void
+  /** 再試行保持バッファの上限bytes。超過は古い行から捨てる(既定=config.sessionLog) */
+  maxRetryBufferBytes?: number
+}
+
 /**
  * S35-5: 非同期直列キュー+群flush(既定約1秒)の追記口。
- * MeetingLogWriter / AudioLogWriter で共用。書き込み失敗はログのみ
- * (永続化は補助機能。パイプラインを止めない。次のflushは再試行される)
+ * MeetingLogWriter / AudioLogWriter で共用。書き込み失敗はパイプラインを止めない
+ * (永続化は補助機能)。S52-14: 失敗chunkはバッファ先頭へ戻して次flushで再試行し、
+ * 恒久失敗でもメモリが有界になるよう保持上限(超過=古い行から破棄)を持つ。
  */
 class JsonlAppendQueue {
   private chain: Promise<void> = Promise.resolve()
   private buf: string[] = []
+  private bufBytes = 0
   private flushTimer: ReturnType<typeof setTimeout> | null = null
   private closed = false
+  /** S52-14: 失敗episode中か(初回失敗でだけonWriteErrorを呼ぶ) */
+  private failing = false
+  /** S52-14: 上限超過で破棄が起きたか(警告を1回に抑える) */
+  private droppedLines = false
+  private readonly maxRetryBufferBytes: number
 
   constructor(
     private readonly filePath: string,
-    private readonly flushMs: number
-  ) {}
+    private readonly flushMs: number,
+    private readonly options: JsonlWriteOptions = {}
+  ) {
+    this.maxRetryBufferBytes = options.maxRetryBufferBytes ?? config.sessionLog.maxRetryBufferBytes
+  }
 
   push(line: string): void {
     if (this.closed) return
     this.buf.push(line)
+    this.bufBytes += Buffer.byteLength(line, 'utf8')
+    this.trimToLimit()
     if (this.flushTimer) return
+    this.armFlushTimer()
+  }
+
+  private armFlushTimer(): void {
     this.flushTimer = setTimeout(() => this.flush(), this.flushMs)
     ;(this.flushTimer as unknown as { unref?: () => void }).unref?.()
+  }
+
+  /** S52-14: 保持上限超過は古い行から捨てる(最新1行は常に残す=次回retry対象を空にしない) */
+  private trimToLimit(): void {
+    while (this.bufBytes > this.maxRetryBufferBytes && this.buf.length > 1) {
+      const dropped = this.buf.shift() as string
+      this.bufBytes -= Buffer.byteLength(dropped, 'utf8')
+      if (!this.droppedLines) {
+        this.droppedLines = true
+        console.warn(`[sessionLog] 再試行バッファ上限超過。古いイベントを破棄 ${this.filePath}`)
+      }
+    }
   }
 
   private flush(): void {
     if (this.flushTimer) clearTimeout(this.flushTimer)
     this.flushTimer = null
     if (this.buf.length === 0) return
-    const chunk = this.buf.join('')
+    // 取り出しは実行時に行う(chain直列化で、失敗の書き戻し後も追記順序が保たれる)
+    this.chain = this.chain.then(() => this.writeBuffered())
+  }
+
+  /** 例外を漏らさない(chainを常に解決状態に保つ) */
+  private async writeBuffered(): Promise<void> {
+    if (this.buf.length === 0) return
+    const lines = this.buf
+    const bytes = this.bufBytes
     this.buf = []
-    this.chain = this.chain
-      .then(() => appendFile(this.filePath, chunk, 'utf8'))
-      .catch((err: unknown) => {
-        console.warn(`[sessionLog] 追記失敗 ${this.filePath}: ${(err as Error).message}`)
-      })
+    this.bufBytes = 0
+    try {
+      await appendFile(this.filePath, lines.join(''), 'utf8')
+      this.failing = false
+    } catch (err) {
+      // S52-14: 失敗chunkはバッファ先頭へ戻す(prepend=追記専用ログの順序維持)
+      this.buf = lines.concat(this.buf)
+      this.bufBytes += bytes
+      this.trimToLimit()
+      if (!this.failing) {
+        this.failing = true
+        try {
+          this.options.onWriteError?.(err)
+        } catch {
+          // 通知側の失敗で書き込み系を壊さない
+        }
+      }
+      console.warn(`[sessionLog] 追記失敗 ${this.filePath}: ${(err as Error).message}`)
+      // 新イベントが来なくても次flush周期で再試行が回るよう再武装する
+      if (!this.closed && !this.flushTimer) this.armFlushTimer()
+    }
   }
 
   /** 残りを書き切ってから解決する(終了シーケンスから待てる) */
   async close(): Promise<void> {
-    this.flush()
     this.closed = true
+    this.flush()
     await this.chain
+    if (this.buf.length > 0) {
+      // 失敗で書き戻された分を最後にもう1回だけ試す(駄目なら諦める=会議を止めない)
+      this.chain = this.chain.then(() => this.writeBuffered())
+      await this.chain
+    }
   }
 }
 
@@ -167,9 +236,10 @@ export class MeetingLogWriter {
   constructor(
     filePath: string,
     flushMs = 1_000,
-    nowPerf: () => number = () => performance.now()
+    nowPerf: () => number = () => performance.now(),
+    options: JsonlWriteOptions = {}
   ) {
-    this.queue = new JsonlAppendQueue(filePath, flushMs)
+    this.queue = new JsonlAppendQueue(filePath, flushMs, options)
     this.nowPerf = nowPerf
     this.t0Perf = nowPerf()
   }
@@ -221,9 +291,10 @@ export class AudioLogWriter {
   constructor(
     filePath: string,
     flushMs = 1_000,
-    nowPerf: () => number = () => performance.now()
+    nowPerf: () => number = () => performance.now(),
+    options: JsonlWriteOptions = {}
   ) {
-    this.queue = new JsonlAppendQueue(filePath, flushMs)
+    this.queue = new JsonlAppendQueue(filePath, flushMs, options)
     this.nowPerf = nowPerf
     this.t0Perf = nowPerf()
   }

@@ -53,7 +53,12 @@ export class AiAudioRecorder {
      * 詰めて書くとオフセット写像が狂うため、正方向累積ドリフトで切って再アンカーする
      * (先行バッファ=負方向は再生が連続する限り正しいので切らない)
      */
-    private readonly liveMaxDriftMs?: number
+    private readonly liveMaxDriftMs?: number,
+    /**
+     * S52-15: live録音器が書込失敗でbroken(恒久停止)へ遷移した瞬間の通知(録音器ごとに1回)。
+     * 生成元(SpeakController)が既存のonMessage経路へ接続する
+     */
+    private readonly onBroken?: (error: unknown) => void
   ) {}
 
   /** 逐次通訳のrealtime音声断片(24k PCM16)。送出成功分だけ呼ぶこと */
@@ -154,7 +159,9 @@ export class AiAudioRecorder {
               sampleRate: REALTIME_SAMPLE_RATE
             }),
           onChunkClose: (path, durationMs) =>
-            target.log.logChunkClose(`audio/${basename(path)}`, durationMs)
+            target.log.logChunkClose(`audio/${basename(path)}`, durationMs),
+          // S52-15: 書込失敗でのAI録音停止を無言にしない
+          onBroken: (error) => this.onBroken?.(error)
         }
       )
     }

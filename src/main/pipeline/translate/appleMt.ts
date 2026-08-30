@@ -268,6 +268,11 @@ export class AppleTranslator implements Translator {
     return new Promise<string>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id)
+        // S52-13: pendingを消すだけではハング(応答停止したまま生存)から戻れない。
+        // 再起動契機はexitのみなので、プロセスごと破棄して既存のensureChild再spawnに
+        // 復旧を任せる(新しい復旧機構は作らない)。タイムアウトはdispatch起算(S43-6)
+        // なのでspawn→timeout→killの周期は要求周期で有界=killループにならない
+        this.dispose()
         reject(new Error('apple-mt request timeout'))
       }, this.opts.requestTimeoutMs)
       this.pending.set(id, {

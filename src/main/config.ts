@@ -59,7 +59,13 @@ export const config = {
       | 'quality',
     label: 'OpenAI Realtime STT (cloud)',
     /** WSオープンまでの許容時間。超過はstart失敗→whisper縮退(S32-1フェイルオープン) */
-    readyTimeoutMs: 10_000
+    readyTimeoutMs: 10_000,
+    /**
+     * S52-2: プロトコルping/pongの間隔。pong無応答が1インターバル続いたら
+     * 「閉じずに沈黙するWS」(half-open TCP・サーバwedge)とみなしerror経路へ合流する
+     * (検知遅延は最大2*interval。wsHeartbeat.ts参照)
+     */
+    heartbeatIntervalMs: 10_000
   },
   /**
    * S32-2: クラウド活性(オンライン+APIキー)の監視。プローブはOpenAI到達性の軽量HEAD
@@ -212,6 +218,13 @@ export const config = {
     maxDriftMs: 500
   },
   /**
+   * S52-14: 会議ログ(segments/audio.jsonl)追記失敗時の再試行保持バッファ上限。
+   * 恒久的なディスクフルでもメモリ使用を有界に保つ(超過は古いイベントから破棄)
+   */
+  sessionLog: {
+    maxRetryBufferBytes: 4 * 1024 * 1024
+  },
+  /**
    * S35-9: 会議音声の保持ポリシー。合計がこの上限を超えたら古い会議の音声だけを
    * 自動削除する(文字・翻訳・議事録は会議削除まで保持。audioProtected付き会議は対象外)。
    * 8GB≒約22時間分(3ch合計 約6MB/分)
@@ -328,14 +341,28 @@ export const config = {
        */
       retry: {
         delaysMs: [1_000, 2_000, 4_000, 8_000, 16_000] as const,
-        exhaustedIntervalMs: 60_000
+        exhaustedIntervalMs: 60_000,
+        /**
+         * S52-2: 「セッション確立成功後、転写イベントを1つも受けないままエラーで死ぬ」が
+         * この回数連続したら、その会議の残りはローカルwhisperへ強制する(クォータ枯渇・
+         * 支払失効等はWS確立自体は成功するため、start失敗ベースの縮退では捕まらない)。
+         * 転写イベントを1つでも受けたら連続数は0へ戻る。強制は会議停止/リセット/
+         * refreshProvidersで解除され、次の会議はまたクラウドから試す
+         */
+        forceLocalAfterNoEventFailures: 3
       },
       /** Cloud completed turns are reordered/merged before product-level commit. */
       stabilization: { quietMs: 1_800, maxWaitMs: 4_000 }
       // 会議言語/自分の言語はUIの言語選択(ListenOptions)で指定する
     },
     translator: {
-      model: 'gpt-5.6-terra'
+      model: 'gpt-5.6-terra',
+      /**
+       * S52-4: retryable翻訳失敗(瞬断・rate limit等)の自動再試行間隔。
+       * pendingTranslateへ積んだ時点で単一タイマーを張り、既存のdrain処理
+       * (refreshProvidersと同じ)を呼ぶ。世代ガードで会議跨ぎの発火は遮断する
+       */
+      pendingRetryMs: 30_000
     }
   },
   /**
@@ -419,7 +446,14 @@ export const config = {
       drainSilenceMs: 800,
       drainMaxMs: 5000,
       /** R12/R14: live中の文脈再注入の周期(変化があった時だけsession.updateを送る) */
-      contextRefreshMs: 15_000
+      contextRefreshMs: 15_000,
+      /**
+       * S52-3: WS沈黙検知(プロトコルping/pong)の間隔。pong無応答が1インターバル続いたら
+       * 死亡判定し既存のtransport終端経路へ合流する(検知遅延は最大2*interval)
+       */
+      heartbeatIntervalMs: 10_000,
+      /** S52-3: WS open前の音声キュー上限(20msフレーム数=30秒ぶん)。超過は古い方から捨てる */
+      preOpenQueueMaxFrames: 1_500
     },
     /**
      * S16: liveエンジン選択。'auto'=キー・モデルの有無で解決(既定はrealtime優先)。

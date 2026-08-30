@@ -536,7 +536,31 @@ export class ConsecutiveInterpreter {
     this.deps.cancel()
     const scope = this.admit()
     if (!scope) return
-    await this.speakText(text.trim(), '', scope)
+    const trimmed = text.trim()
+    if (!trimmed) {
+      this.deps.setState({ phase: 'idle' })
+      this.finish(scope)
+      return
+    }
+    // S52-12: 直接発話もTTSは仮想マイクへ再生されるため、録音経路(startRecording)と同じ
+    // ルート進入+仮想マイク健全性チェックを踏む(踏まないと既定入力が実マイクのままで
+    // 相手に一切届かない)。二重進入はaudioRouteのdesired-state直列キューが冪等に合流し、
+    // 退出は既存のidle遷移(コーディネータのsetState)に任せる=新しい退出経路を作らない
+    const generation = this.deps.nextGeneration()
+    try {
+      const interpreterRouteReady = await this.deps.enterRoute()
+      if (this.startWasSuperseded(scope, generation)) return
+      if (interpreterRouteReady) this.deps.armVirtualMicHealthCheck()
+    } catch (err) {
+      if (!this.owns(scope)) return
+      // 録音経路のcatch(S6-8)と同じ後始末。呼び元(IPC invoke)へは投げ直さず通知で閉じる
+      this.deps.onMessage?.(`通訳モードの入力切替に失敗: ${(err as Error).message}`)
+      this.deps.exitRoute()
+      this.deps.setState({ phase: 'idle' })
+      this.finish(scope)
+      return
+    }
+    await this.speakText(trimmed, '', scope)
   }
 
   private async speakText(text: string, source: string, scope: UtteranceScope): Promise<void> {
@@ -579,6 +603,9 @@ export class ConsecutiveInterpreter {
       }
     } catch {
       if (!this.owns(scope)) return
+      // S52-11: TTS失敗を無言でidleへ戻さない(翻訳失敗の原文フォールバック通知と対称)。
+      // リトライ・代替TTSはしない(CORE-6: 有界な損失は通知して受容する)
+      this.deps.onMessage?.('音声合成に失敗したため、この発話は相手に再生されませんでした')
       this.deps.setState({ phase: 'idle' })
       this.finish(scope)
     }

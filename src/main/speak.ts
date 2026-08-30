@@ -126,7 +126,9 @@ export class SpeakController {
   private readonly aiAudio = new AiAudioRecorder(
     () => this.aiAudioTarget?.() ?? null,
     config.recording.chunkMs,
-    config.recording.maxDriftMs
+    config.recording.maxDriftMs,
+    // S52-15: 書込失敗によるAI録音の恒久停止(broken遷移)をユーザーへ1回通知する
+    () => this.onMessage?.('AI音声の録音書き込みに失敗したため、この会議のAI録音を停止しました')
   )
   /** S35 Phase2: 逐次発話の実区間(壁時計)。beginRecordingで開始、確定/中断で終了 */
   private utterStartedWallMs: number | null = null

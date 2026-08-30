@@ -16,6 +16,7 @@
     "mac": {
       "icon": "build/icon.icns",
       "target": "dmg",
+      "minimumSystemVersion": "26.0",
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist"
     },

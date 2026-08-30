@@ -315,6 +315,16 @@ export class LiveInterpreter {
       return
     }
 
+    // S52-3: 再接続エピソードの初回だけ通知する。再接続窓(audio-feed再spawn+WS確立で
+    // 2.5秒以上)の発話は全損するため、無通知だと本人も相手も欠落を検知できない
+    // (live.ts:S16-7と同型の実地事故)。セッションが正常イベントを返すとfailuresが0へ
+    // 戻り=エピソード終了、次の切断でまた1回通知される。連続失敗では連打しない
+    if (this.failures === 1) {
+      this.deps.onMessage?.(
+        '同時通訳の接続が切れました。再接続しています(この間の発話は通訳されません)'
+      )
+    }
+
     this.clearReconnect()
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null
