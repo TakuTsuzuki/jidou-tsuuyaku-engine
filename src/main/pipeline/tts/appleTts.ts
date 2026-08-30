@@ -1,9 +1,10 @@
 import { execFile, spawn, type ChildProcessByStdio } from 'node:child_process'
-import { existsSync, mkdirSync, statSync } from 'node:fs'
+import { mkdirSync } from 'node:fs'
 import { readFile, unlink } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import type { TtsOptions, TtsProvider } from './TtsProvider'
+import { swiftHelperNeedsBuild } from '../../swiftHelper'
 
 /**
  * S27-9/S30-4: Apple AVSpeechSynthesizer(macOS 26+)によるオンデバイスTTS。
@@ -23,17 +24,19 @@ export interface AppleTtsOptions {
   requestTimeoutMs: number
   /** S30-17: 無操作がこの時間続いたら常駐プロセスを終了する(次の合成で自動再起動) */
   idleShutdownMs: number
+  /** テストから注入可能。productionはElectronのapp.isPackagedで判定する。 */
+  isPackaged?: boolean
 }
 
 let buildPromise: Promise<void> | null = null
 
 async function ensureHelper(opts: AppleTtsOptions): Promise<void> {
-  if (
-    existsSync(opts.helperBin) &&
-    statSync(opts.helperBin).mtimeMs >= statSync(opts.helperSrc).mtimeMs
-  ) {
-    return
-  }
+  if (!swiftHelperNeedsBuild({
+    helperBin: opts.helperBin,
+    helperSrc: opts.helperSrc,
+    label: 'tts-apple',
+    isPackaged: opts.isPackaged
+  })) return
   buildPromise ??= new Promise<void>((resolve, reject) => {
     mkdirSync(dirname(opts.helperBin), { recursive: true })
     execFile('swiftc', ['-O', opts.helperSrc, '-o', opts.helperBin], (err) =>

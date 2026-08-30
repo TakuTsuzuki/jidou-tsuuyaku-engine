@@ -1,9 +1,10 @@
 import { execFile, spawn, type ChildProcessByStdio } from 'node:child_process'
-import { existsSync, mkdirSync, statSync } from 'node:fs'
+import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import type OpenAI from 'openai'
 import { contentFreeDebugErrorClass } from '../debugPrivacy'
+import { swiftHelperNeedsBuild } from '../swiftHelper'
 
 /**
  * S30-1: Apple Foundation Models(Apple Intelligence)によるオンデバイスLLM。
@@ -41,6 +42,8 @@ export interface AppleFmOptions {
   /** deltaが途絶したらエラー化する無応答タイムアウト(生成中はdeltaが継続的に届く) */
   inactivityTimeoutMs: number
   temperature: number
+  /** テストから注入可能。productionはElectronのapp.isPackagedで判定する。 */
+  isPackaged?: boolean
 }
 
 /** 消費者が実際に使っているOpenAI chat.completions.createの入力面 */
@@ -90,12 +93,12 @@ export function buildFmRequest(params: FmChatParams, opts: AppleFmOptions): FmRe
 let buildPromise: Promise<void> | null = null
 
 async function ensureHelper(opts: AppleFmOptions): Promise<void> {
-  if (
-    existsSync(opts.helperBin) &&
-    statSync(opts.helperBin).mtimeMs >= statSync(opts.helperSrc).mtimeMs
-  ) {
-    return
-  }
+  if (!swiftHelperNeedsBuild({
+    helperBin: opts.helperBin,
+    helperSrc: opts.helperSrc,
+    label: 'llm-apple',
+    isPackaged: opts.isPackaged
+  })) return
   buildPromise ??= new Promise<void>((resolve, reject) => {
     mkdirSync(dirname(opts.helperBin), { recursive: true })
     execFile('swiftc', ['-O', opts.helperSrc, '-o', opts.helperBin], (err) =>
