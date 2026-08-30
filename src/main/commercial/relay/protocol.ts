@@ -1,7 +1,11 @@
 import type { TranslationUpdate } from '@shared/types'
 import type { RelayCloudAttemptEpoch } from '@shared/languageProfile'
 import type { CommercialRunwaySnapshot } from '@shared/commercialLaunchProfile'
-import { toWireV1, type WireLanguageCodeV1 } from '@shared/generated/languageCapabilities'
+import {
+  PRODUCT_TO_WIRE_V1,
+  toWireV1,
+  type WireLanguageCodeV1
+} from '@shared/generated/languageCapabilities'
 import type { SttEvent } from '../../pipeline/stt/SttProvider'
 
 export type RelayMode = 'listen' | 'consecutive' | 'simul'
@@ -197,6 +201,9 @@ const isPositiveInteger = (value: unknown): value is number =>
   Number.isSafeInteger(value) && (value as number) >= 1
 const isOneOf = <T extends string | number>(value: unknown, allowed: readonly T[]): value is T =>
   allowed.includes(value as T)
+const relayWireLanguages: ReadonlySet<string> = new Set(Object.values(PRODUCT_TO_WIRE_V1))
+const isRelayWireLanguage = (value: unknown): value is WireLanguageCodeV1 =>
+  isString(value) && relayWireLanguages.has(value)
 
 const secureWebSocketOrigin = (value: string): string | null => {
   try {
@@ -360,7 +367,7 @@ export interface RelayTranslationResult {
   session_generation: number
   segment_id: string
   lane: RelayLane
-  language: 'ja' | 'en' | 'zh'
+  language: WireLanguageCodeV1
   text: string
   done: boolean
 }
@@ -466,7 +473,7 @@ const serverEventValidators: Record<string, (event: Record<string, unknown>) => 
     replayEnvelope(event) &&
     isString(event.segment_id) &&
     lane(event.lane) &&
-    isOneOf(event.language, ['ja', 'en', 'zh'] as const) &&
+    isRelayWireLanguage(event.language) &&
     isString(event.text) &&
     isBoolean(event.done),
   audio_out: (event) =>
