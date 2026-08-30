@@ -101,25 +101,32 @@ export function CommercialAccountSettings(): React.JSX.Element {
   const [supportTicket, setSupportTicket] = useState<{ ticketId: string; state: string } | null>(null)
   const [lifecycleMessage, setLifecycleMessage] = useState('')
 
-  const load = useCallback(async () => {
+  // M-3: COMMERCIAL_ACCOUNT_REFRESH is the one call that republishes billing
+  // events, so it must never run from the event listener below — that edge is
+  // what turned refresh into a renderer⇔main⇔server loop. Events re-read via
+  // the publish-free getters only; the full refresh stays on mount and on
+  // explicit user actions.
+  const readState = useCallback(async (accountRequest?: Promise<unknown>) => {
     const authResult = asResult<AuthState>(await api()?.commercialAuth())
     if (!authResult?.ok) return
     setAuth(authResult.value)
     if (!authResult.value.signedIn) return
     const [accountResult, quotaResult, consentResult] = await Promise.all([
-      api()?.commercialRefreshAccount(), api()?.commercialQuota(), api()?.commercialConsents()
-    ].map(async (request) => asResult<unknown>(await request)))
+      accountRequest, api()?.commercialQuota(), api()?.commercialConsents()
+    ].map(async (request) => (request ? asResult<unknown>(await request) : undefined)))
     if (accountResult?.ok) setAuth(accountResult.value as AuthState)
     if (quotaResult?.ok) setQuota(quotaResult.value as Quota)
     if (consentResult?.ok) setConsents(consentResult.value as Consent[])
     const failed = [accountResult, quotaResult, consentResult].find((result) => result && !result.ok)
     setError(failed && !failed.ok ? failed.code : null)
   }, [])
+  const load = useCallback(
+    async () => readState(api()?.commercialRefreshAccount()), [readState])
 
   useEffect(() => {
     void load()
     return api()?.on(IPC.M2R.COMMERCIAL_RELAY_EVENT, () => void load())
-  }, [load])
+  }, [load, readState])
 
   const login = async () => {
     setWorking(true)

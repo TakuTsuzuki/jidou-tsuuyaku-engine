@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const mainHarness = vi.hoisted(() => ({
   handlers: new Map<string, (event: unknown, ...args: unknown[]) => unknown>(),
   purchaseOnState: null as ((state: unknown) => void) | null,
+  quotaCalls: 0,
   quota: {
     balanceJpy: 1_000,
     estimatedSecondsByMode: { listen: 100, consecutive: 50, simul: 30 },
@@ -53,7 +54,16 @@ vi.mock('../src/main/commercial/auth', () => ({
     isAdmissionSealed() { return false }
     purchaseAccountBinding() { return 'acct_fixture' }
     refreshAccount() { return Promise.resolve({ ok: true, value: this.authState() }) }
-    quota() { return Promise.resolve({ ok: true, value: structuredClone(mainHarness.quota) }) }
+    quota() {
+      // Production get_quota stamps computed_at with clock_timestamp(): no two
+      // responses ever share a timestamp. The mock must churn the same way or
+      // a timestamp-sensitive dedupe would pass here and fail in production.
+      mainHarness.quotaCalls += 1
+      return Promise.resolve({ ok: true, value: {
+        ...structuredClone(mainHarness.quota),
+        computedAt: `2026-08-29T00:00:00.${String(mainHarness.quotaCalls).padStart(3, '0')}Z`
+      } })
+    }
     catalog() { return Promise.resolve({ ok: true, value: {} }) }
     consents() { return Promise.resolve({ ok: true, value: [] }) }
     acceptConsents() { return Promise.resolve({ ok: true, value: undefined }) }

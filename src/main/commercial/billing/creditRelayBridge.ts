@@ -10,7 +10,19 @@ export interface CommercialBillingEventPublisher {
   publish(event: CommercialBillingEvent): boolean
 }
 
-/** M-3: each event class publishes only a deep change from its last delivered snapshot. */
+/**
+ * M-3: each event class publishes only a deep change from its last delivered snapshot.
+ * The server stamps every quota response with a fresh computed_at (clock_timestamp),
+ * so freshness timestamps are excluded from the comparison — otherwise no two
+ * production snapshots would ever compare equal and the dedupe would never fire.
+ */
+function comparable(event: CommercialBillingEvent): unknown {
+  if (event.type !== 'money_snapshot' || !('freshness' in event.money)) return event
+  const freshness = { ...(event.money.freshness as Record<string, unknown>) }
+  delete freshness.computedAt
+  return { ...event, money: { ...event.money, freshness } }
+}
+
 export function createCommercialBillingEventPublisher(
   sink: (event: CommercialBillingEvent) => void
 ): CommercialBillingEventPublisher {
@@ -18,7 +30,7 @@ export function createCommercialBillingEventPublisher(
   return {
     publish(event): boolean {
       const last = previous.get(event.type)
-      if (last && isDeepStrictEqual(last, event)) return false
+      if (last && isDeepStrictEqual(comparable(last), comparable(event))) return false
       previous.set(event.type, structuredClone(event))
       sink(event)
       return true
