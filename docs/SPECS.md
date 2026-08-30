@@ -660,6 +660,31 @@ S1-12(v4)とS6-9改2の更新も本waveによる。
 | S51-5 | **(J-7/CORE-5)relay `translation_result`の言語validatorは生成済みwire言語集合から導出する**: ハードコード列挙(ja/en/zh)を残さない。未知言語は拒否 | `relay.test.ts`(ko/zh通過・未知拒否) |
 | S51-6 | **lifecycle終端情報は内部観測専用**(2026-08-30ユーザー裁定): 発話ごとの`speechOutcome`/`translationOutcomes`はjournal・停止時集約(S47-4)・effect gating(P22)にのみ使い、**顧客向け表面(発言ログUI・議事録LLM入力・transcript.md書き出し)へラベルを出さない**。「日本語訳完了(OpenAI, 75 bytes)」等の内部ラベルが4面に漏れていた実地事故の再発防止。outcomeだけの確定はLiveMinutesの再カバレッジも起こさない | `transcriptPaneListening.test.tsx`+`liveMinutesCoverage.test.ts`+`transcriptMarkdown.test.ts` |
 
+### S52. 監査修正wave 2026-08-30(第2回ブラインド監査所見の閉塞)
+
+監査記録=[RUNLOG 2026-08-30リリース監査](runlogs/RUNLOG-AUDIT-2026-08-30-RELEASE.md)。
+主クラスは2つ: **「クラウド接続が閉じずに沈黙する故障の無検知」**(S52-1〜5)と
+**「エラーを分類したのに回復・通知しない非対称」**(S52-4/11/13〜15)。
+
+| ID | 仕様 | テスト |
+|---|---|---|
+| S52-1 | **WS沈黙検知の共通部品** `attachWsHeartbeat`: プロトコルping/pongで「閉じずに沈黙するWS」(half-open TCP・スリープ復帰・サーバwedge)を検知しonDeadを1回呼ぶ。検知のみを担い、terminate・再接続は呼び側の既存復旧機構に任せる(CORE-0: STT/realtimeの両WSが同一部品) | `wsHeartbeat.test.ts` |
+| S52-2 | **クラウドSTTの沈黙検知と強制縮退**: セッションWSはopen時にheartbeat(`config.openaiStt.heartbeatIntervalMs`=10s)を張り、死亡は既存onError経路へ合流+terminate。さらに「確立成功後、転写イベント0のままエラー死」が連続`forceLocalAfterNoEventFailures`(=3)回で会議の残りをローカルwhisperへ強制し1回通知する(イベント受信でstreakリセット、停止/リセット/refreshProvidersで解除。クォータ枯渇等の「接続はできるが使えない」無限循環の遮断) | `openaiSttHeartbeat.test.ts`+`cloudSttForcedFallback.test.ts` |
+| S52-3 | **live realtime WSの故障3クラスの可視化・有界化**: (a)沈黙WSはheartbeat(`config.speak.realtime.heartbeatIntervalMs`)で検知→terminate→既存transport終端通知→再接続機構へ合流(「同時通訳ONのまま相手に無音」の遮断) (b)再接続エピソードの初回失敗で1回だけ「再接続中(この間の発話は通訳されません)」を通知し、正常イベント復帰でエピソードを畳む(3連続失敗の停止メッセージは従来どおり) (c)WS open前の音声キューは`preOpenQueueMaxFrames`(30s)で有界、超過は古い方から破棄 | `realtimeSpeech.test.ts`+`liveReconnectNotice.test.ts` |
+| S52-4 | **retryable翻訳失敗の自動drain**: pendingTranslateへ積んだ契機で単一の有界タイマー(`config.listen.translator.pendingRetryMs`=30s)が既存drain処理(refreshProvidersと共通の`drainPendingTranslations`)を呼び、API瞬断回復後に自動で訳を確定させる。世代ガードで会議跨ぎ発火を遮断、resetで破棄 | `pendingTranslateDrain.test.ts` |
+| S52-5 | **relay復帰時のlive自動再開**: relay断(`onCloudLaneStopped`)で止めた同時通訳は、復帰(`onCloudAttemptReady`)が120秒窓内かつidleなら自動で再開する(listenレーンは自動でクラウドへ戻るのにliveだけ手動再ONが要る非対称の解消)。手動OFFはこの経路を通らないため対象外 | (index.ts配線。実機確認=会議中のrelay再起動) |
+| S52-6 | **スレッド初期化も録音4系統を閉じる**: THREAD_RESETはトグルOFF(RECORDING_SET)と同じくAI 2系統(逐次/live)の`disableRecordingPersistence`を必ず呼ぶ(listen側2系統はresetThread内)。閉じ漏れはlive継続中の訳音声が「録音OFF表示」のまま旧会議フォルダへ書かれ続けるS47違反(監査所見) | `recordingOptIn.test.ts`(既存)+index.ts配線 |
+| S52-7 | **commercial配布物の無構成起動は明示エラー**: `app.isPackaged`かつcommercial editionでrelay実行時構成(authority)が無い場合、起動時にエラーダイアログを表示する(無言でBYOKの顔に縮退させない。会議機能はローカルで続行) | index.ts配線(factory実走J-4/J-5で実機確認) |
+| S52-8 | **配布署名: 単体実行ヘルパーはappと同じentitlementsで署名する**: AppPackagingManifestのmach-o-leafのうちライブラリ(.dylib/.node)以外は`entitlementMode: 'exact-profile'`(audio-input含む)。Hardened Runtime+entitlements空のヘルパーはtccdがプロンプトなしでマイク拒否する(S40-1と同クラス。ローカル署名の--deepでは露見しない) | `artifactFactory.test.ts`(S52-8) |
+| S52-9 | **NinjaMic.pkgの配布ゲート**: commercial-liveのパッケージ開始時に系譜sidecarの`distributionAllowed: true`を要求し、無署名preflight pkgの同梱を公証段でなくパッケージ開始時に落とす | `artifactFactory.test.ts`(S52-9) |
+| S52-10 | **ネイティブヘルパーの系譜検査をクラス適用(F-4)**: `audio-feed`/`audio-tap`/`audio-record`もP23系譜方式(`build-native-lib.mjs`のNATIVE_HELPERSテーブル+SHA manifest)でソースから再現ビルドし、`check-required-native-helpers.mjs`が5ヘルパーのstale binaryと、**vendor/bin全Mach-Oのminos ≦ `build.mac.minimumSystemVersion`(=26.0)** を検査する(minos 26.0のヘルパーをLSMinimumSystemVersion 12.0のappが同梱していた監査所見F-1の再発防止)。旧audio-feedバイナリは`--device-uid`無視で別デバイス誤配線し得た(実害経路) | `node scripts/check-required-native-helpers.mjs`+`npm run test:tap` |
+| S52-11 | **TTS失敗は無言にしない**: 逐次通訳のTTS例外は「音声合成に失敗したため、この発話は相手に再生されませんでした」を1回通知してidleへ戻す(翻訳失敗の原文フォールバック+通知と対称。リトライ・代替TTSはしない=有界損失の受容) | `speakRecovery.test.ts`(S52-11) |
+| S52-12 | **Speakバー直接発話(commitText)も録音経路と同一の仮想マイク経路に乗る**: TTS再生前にenterRoute+仮想マイク健全性チェックを踏む(踏まないとTTSは仮想マイクへ再生されるのに既定入力が実マイクのままで相手に一切届かない)。進入失敗の扱いは録音経路と同一、退出は既存のidle遷移のexitRouteに任せる | `speakRecovery.test.ts`(S52-12) |
+| S52-13 | **translate-appleのハング復旧**: リクエストタイムアウトでヘルパープロセスを破棄し、次要求の既存再spawn機構で復旧する(pendingの消去だけでは1-in-flightチェーンが会議終了まで閉塞) | `appleMt.test.ts`(S52-13) |
+| S52-14 | **会議ログ追記失敗の再試行**: segments/audio.jsonlの失敗chunkはバッファへ戻し順序を保って次flushで再試行する。保持上限(`config.sessionLog.maxRetryBufferBytes`=4MB)超過は古い方から破棄。失敗episodeの初回のみ`onWriteError`でUI通知へ配線 | `sessionLog.test.ts`(S52-14) |
+| S52-15 | **録音・ログ書込失敗の可視化**: MeetingRecorderの書込失敗(broken遷移)は`onBroken`で1回、会議ログ書込失敗は`onWriteError`で会議ごとに1回、既存通知経路でユーザーへ可視化する(明示オプトインした録音が無言で消えない。パイプラインは止めない)。broken遷移はmeeting metaへ`recording_broken`行を残す | `recorder.test.ts`(S52-15)+`recordingBrokenNotice.test.ts`+`aiAudio.test.ts` |
+| S52-16 | **debugServerのpackagedゲート**: パッケージ配布物ではJIDO_E2E(注入・全文読み出し)を無効化し、JIDO_DEBUG(content-freeの/stateのみ)だけを顧客診断用に残す(parityフィクスチャのpackagedガードと同クラス) | `debugServer.test.ts`(S52-16) |
+
 ## H. 検証・E2E
 
 ### S9. E2Eセルフチェック境界

@@ -289,3 +289,30 @@ describe('S35-8 MeetingRecorder: チャンクフック(会議フォルダ録音�
     expect(readdirSync(dir)).toContain('mic.wav')
   })
 })
+
+describe('S52-15 MeetingRecorder: 書き込み失敗でbrokenへ遷移した瞬間にonBrokenを1回だけ呼ぶ', () => {
+  it('open失敗(書込不能ディレクトリ)でonBrokenが1回だけ呼ばれ、以後のpushは沈黙する', async () => {
+    const { mkdtempSync, chmodSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const { MeetingRecorder } = await import('../src/main/pipeline/capture/recorder')
+
+    const dir = mkdtempSync(join(tmpdir(), 'recorder-broken-'))
+    const errors: unknown[] = []
+    const recorder = new MeetingRecorder(
+      dir,
+      { maxTotalBytes: Infinity, chunkMs: 60_000, sampleRate: 16_000 },
+      'mic',
+      { onBroken: (error) => errors.push(error) }
+    )
+    chmodSync(dir, 0o500) // 以後のWAV openを失敗させる
+    try {
+      recorder.push(Buffer.alloc(1600))
+      recorder.push(Buffer.alloc(1600))
+      await recorder.stop()
+    } finally {
+      chmodSync(dir, 0o700)
+    }
+    expect(errors).toHaveLength(1)
+  })
+})

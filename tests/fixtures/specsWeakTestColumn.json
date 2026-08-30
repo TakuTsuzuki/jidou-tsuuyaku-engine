@@ -98,5 +98,17 @@
   {
     "id": "S41-3",
     "reason": "TCCのreset/拒否/再許可と実cloud中のnetwork切断復帰は署名済みBundle identity、macOS設定操作、外部ネットワークに依存する。fixtureはreal provider証拠として認められないためPhase 8 runlogを正とする。"
+  },
+  {
+    "id": "S52-5",
+    "reason": "relay断→ready復帰でのlive自動再開はindex.tsのフック配線で、単体ハーネスがcomposition rootを跨げない。実機でrelayサーバ再起動を跨ぐ会議スモークを正とする。"
+  },
+  {
+    "id": "S52-7",
+    "reason": "app.isPackaged+dialog.showErrorBoxの起動時ダイアログはElectron composition rootの結合で、factory実走時検査(J-4/J-5)の実機起動スモークを正とする。"
+  },
+  {
+    "id": "S52-10",
+    "reason": "系譜検査はvitestでなくnode scripts/check-required-native-helpers.mjs自体が機械oracle(stale binaryネガティブ実証済み)。タップ実挙動はtest:tap実機スモークを正とする。"
   }
 ]

@@ -163,6 +163,19 @@ export class ListenPipeline {
   private remoteRetryTimer: ReturnType<typeof setTimeout> | null = null
   private remoteRetryAttempts = 0
   private remoteRetryExhausted = false
+  /** S52-2: 現世代remoteセッションの実エンジンがクラウド系か(whisper以外) */
+  private remoteSessionWasCloud = false
+  /** S52-2: 現世代remoteセッションが転写イベントを1つでも受けたか */
+  private remoteSessionSawSttEvent = false
+  /** S52-2: 「確立成功後、転写イベント0のままエラー死」の連続数(イベント受信で0へ) */
+  private cloudSttNoEventStreak = 0
+  /** S52-2: 会議の残りをローカルwhisperへ強制(停止/リセット/refreshProvidersで解除) */
+  private cloudSttForcedLocal = false
+  /** S52-4: retryable翻訳失敗の自動drainタイマー(単一。多重スケジュール禁止) */
+  private pendingTranslateRetryTimer: ReturnType<typeof setTimeout> | null = null
+  /** S52-15: 録音・会議ログの書込失敗通知は会議ごとに1回 */
+  private recordingBrokenNotified = false
+  private sessionLogWriteErrorNotified = false
   private sttGapStartedAt: number | null = null
   private myRestarting = false
   /** S1-12: 復帰は無期限指数バックオフ(1s→30s上限)。打ち切りによる永久死を廃止 */
@@ -256,6 +269,10 @@ export class ListenPipeline {
     const generation = ++this.providerRefreshGeneration
     // refresh中のresetが、前世代の議事録LLMで生成器を作り直さないよう未確定に戻す。
     this.minutesLlm = null
+    // S52-2: プロバイダ再構成は縮退判断の前提が変わる(キー再設定等)。
+    // クラウド強制縮退を解除し、次のSTTセッションはまたクラウドから試す
+    this.cloudSttForcedLocal = false
+    this.cloudSttNoEventStreak = 0
     // S20-15: 再検出中を即時可視化する(旧エンジン名を出し続けると
     // 「切替が反映されない」ように見える実地フィードバック対策)
     this.sendStatus({ llmEngine: undefined, llmLocal: undefined, message: '翻訳エンジンを切替中…' })
@@ -284,13 +301,7 @@ export class ListenPipeline {
       : null
     // 初期化完了前に到着し翻訳を保留したセグメントを再スケジュール
     // (起動直後の最初の発言が無言で未翻訳のまま残る実バグの対策)
-    if (this.translator && this.pendingTranslate.size > 0) {
-      const pending = [...this.pendingTranslate.values()]
-      this.pendingTranslate.clear()
-      for (const seg of pending) {
-        this.scheduleTranslation(this.latestFinalSegments.get(seg.id) ?? seg)
-      }
-    }
+    this.drainPendingTranslations()
     const openAiIssue = openAiUnavailableReason()
     const localIssue = localLlmUnavailableReason()
     const localMode = getProcessingMode() === 'local'
@@ -430,11 +441,19 @@ export class ListenPipeline {
           message: '⚠ 保存先の空き容量が500MB未満です。会議は継続しますが、不要な会議音声を削除してください。'
         })
       }
-      this.meetingLog = new MeetingLogWriter(folder.segmentsPath)
-      this.audioLog = new AudioLogWriter(folder.audioLogPath)
+      // S52-15: 書込失敗(ディスク満杯等)の初回1回の可視化。永続化は補助機能のまま
+      // (パイプラインは止めない)、無言で欠けるのだけを防ぐ
+      this.meetingLog = new MeetingLogWriter(folder.segmentsPath, undefined, undefined, {
+        onWriteError: (error) => this.noteSessionLogWriteError(error)
+      })
+      this.audioLog = new AudioLogWriter(folder.audioLogPath, undefined, undefined, {
+        onWriteError: (error) => this.noteSessionLogWriteError(error)
+      })
       this.meetingDir = folder.dir
       this.meetingId = folder.meta.meetingId
       this.recordingConsentEpoch = 0
+      this.recordingBrokenNotified = false
+      this.sessionLogWriteErrorNotified = false
       // S35-8: remote/micの2chはListenが録音器を所有する(会議フォルダと同寿命。
       // resetThreadでフォルダと一緒に張り替わり、E2Eの直接注入経路でも録音される)
       // S47: ユーザーが明示的に録音をオンにしたセッションだけ生成する(既定オフ)
@@ -479,8 +498,35 @@ export class ListenPipeline {
             sampleRate
           }),
         onChunkClose: (path, durationMs) =>
-          audioLog?.logChunkClose(`audio/${basename(path)}`, durationMs)
+          audioLog?.logChunkClose(`audio/${basename(path)}`, durationMs),
+        // S52-15: 書込失敗でbroken遷移した瞬間の可視化(明示オプトインした録音が無言で消えない)
+        onBroken: (error) => this.noteRecordingBroken(channel, error)
       }
+    )
+  }
+
+  /** S52-15: 録音書込失敗の可視化。broken遷移は録音器ごとに1回、ユーザー通知は会議ごとに1回 */
+  private noteRecordingBroken(channel: 'remote' | 'mic', error: unknown): void {
+    this.logMeetingMeta({
+      event: 'recording_broken',
+      at: Date.now(),
+      channel,
+      reason: error instanceof Error ? error.message : 'recording-write-failed'
+    })
+    if (this.recordingBrokenNotified) return
+    this.recordingBrokenNotified = true
+    this.announceMessage(
+      '⚠ 録音の書き込みに失敗したため、この会議の録音を停止しました(文字起こしは継続します)'
+    )
+  }
+
+  /** S52-15: 会議ログ(segments/audio jsonl)の書込失敗を初回1回だけユーザーへ可視化する */
+  private noteSessionLogWriteError(error: unknown): void {
+    if (this.sessionLogWriteErrorNotified) return
+    this.sessionLogWriteErrorNotified = true
+    const reason = error instanceof Error ? `(${error.message})` : ''
+    this.announceMessage(
+      `⚠ 会議ログの書き込みに失敗しています。ディスク容量を確認してください${reason}`
     )
   }
 
@@ -616,6 +662,12 @@ export class ListenPipeline {
     for (const job of this.translationJobs.values()) job.pending = null
     this.translationJobs.clear()
     this.pendingTranslate.clear()
+    // S52-4: pendingを捨てたらdrainタイマーも畳む(世代ガードに加えた即時停止)
+    if (this.pendingTranslateRetryTimer) clearTimeout(this.pendingTranslateRetryTimer)
+    this.pendingTranslateRetryTimer = null
+    // S52-2: クラウド強制縮退は会議(スレッド)単位。次の会議はまたクラウドから試す
+    this.cloudSttForcedLocal = false
+    this.cloudSttNoEventStreak = 0
     this.provisional.reset()
     this.latestFinalSegments.clear()
     this.sessionSegments.clear()
@@ -1147,10 +1199,13 @@ export class ListenPipeline {
       diarize: true,
       notify: (m) => this.announceMessage(m),
       cloudProvider: this.cloudSttProvider,
-      forceLocal
+      // S52-2: クラウド強制縮退中は起動経路を問わずwhisperを選ぶ(既存のforceLocal継ぎ目へ合流)
+      forceLocal: forceLocal || this.cloudSttForcedLocal
     })
     const generation = ++this.remoteGeneration
     this.remoteClockAnchorMs = null
+    this.remoteSessionWasCloud = false
+    this.remoteSessionSawSttEvent = false
     let errored = false
     const session = await provider.start({
       // S1-1/S1-6: 短い窓のauto誤判定を防ぐため、明示された会議言語をwhisperへ渡す。
@@ -1158,7 +1213,11 @@ export class ListenPipeline {
       sampleRate: config.listen.stt.sampleRate,
       channel: 'remote', // S1-9: 相手ch専用プロセス(自分ch/Speakにブロックされない)
       onEvent: (e) => {
-        if (generation === this.remoteGeneration) this.onSttEvent(e, undefined, generation)
+        if (generation !== this.remoteGeneration) return
+        // S52-2: 転写イベントを1つでも受けたら「no-event連続エラー死」の予算は回復する
+        this.remoteSessionSawSttEvent = true
+        this.cloudSttNoEventStreak = 0
+        this.onSttEvent(e, undefined, generation)
       },
       onError: (err) => {
         errored = true
@@ -1172,6 +1231,8 @@ export class ListenPipeline {
     this.session = session
     this.remoteProvidesTranslations = session.providesTranslations === true
     this.remoteStabilizationEnabled = usesClientTranscriptStabilization(provider.name)
+    // S52-2: whisper以外(openai/commercial relay)はクラウド系。恒常故障の予算計上対象
+    this.remoteSessionWasCloud = provider.name !== 'local-whisper'
     // T131/CORE-0: どの起動経路から来ても、確立成功を単一の同期点として
     // retry timerと連続失敗予算をリセットする。片側だけのリセットを作らない。
     this.clearRemoteRetry()
@@ -1188,7 +1249,8 @@ export class ListenPipeline {
     const session = await createListenStt({
       notify: (m) => this.announceMessage(m),
       cloudProvider: this.cloudSttProvider,
-      forceLocal
+      // S52-2: 会議単位のクラウド強制縮退はmeレーンにも同様に効く
+      forceLocal: forceLocal || this.cloudSttForcedLocal
     }).start({
       language,
       sampleRate: config.listen.stt.sampleRate,
@@ -1220,6 +1282,22 @@ export class ListenPipeline {
     void failed?.close().catch(() => {})
     this.sendStatus({ sttReady: false, message: `STTエラー: ${err.message}` })
     this.openSttGap(err.message)
+    // S52-2: 「確立成功後、転写イベント0のままエラー死」はクォータ枯渇・支払失効等の
+    // クラウド恒常故障の形。start失敗ベースの縮退(S32-1)では捕まらず、リトライが
+    // 再びopenaiを選ぶ無限循環になり、試行ごとにジャーナル音声を失う。連続予算を
+    // 超えたら会議の残りをローカルwhisperへ強制する(転写イベント受信で予算は回復)
+    if (this.remoteSessionWasCloud && !this.remoteSessionSawSttEvent) {
+      this.cloudSttNoEventStreak += 1
+      if (
+        !this.cloudSttForcedLocal &&
+        this.cloudSttNoEventStreak >= config.listen.stt.retry.forceLocalAfterNoEventFailures
+      ) {
+        this.cloudSttForcedLocal = true
+        this.announceMessage(
+          '⚠ クラウド文字起こしに連続して失敗したため、この会議はローカル文字起こしへ切り替えました'
+        )
+      }
+    }
     this.scheduleRemoteRetry(false)
   }
 
@@ -1785,6 +1863,36 @@ export class ListenPipeline {
   /** 翻訳器の初期化前に確定したセグメント(準備でき次第再翻訳する) */
   private pendingTranslate = new Map<string, TranscriptSegment>()
 
+  /**
+   * 保留セグメント(翻訳器未初期化・S52-4 retryable失敗)の再スケジュール。
+   * refreshProvidersと自動リトライタイマーが同じ処理を共有する(CORE-0)
+   */
+  private drainPendingTranslations(): void {
+    if (!this.translator || this.pendingTranslate.size === 0) return
+    const pending = [...this.pendingTranslate.values()]
+    this.pendingTranslate.clear()
+    for (const seg of pending) {
+      this.scheduleTranslation(this.latestFinalSegments.get(seg.id) ?? seg)
+    }
+  }
+
+  /**
+   * S52-4: retryable失敗をpendingへ積んだ契機で、有界の単一タイマーを張って自動drainする。
+   * 旧実装はdrain契機がrefreshProviders・言語変更しかなく、API瞬断が回復しても字幕訳が
+   * failedのまま残り、停止時に会議全体がterminal-translation-failedになっていた。
+   * 再失敗すればtranslateのcatchが再びここを呼ぶ(タイマーは常に1本)。
+   */
+  private schedulePendingTranslateRetry(): void {
+    if (this.pendingTranslateRetryTimer) return
+    const threadGeneration = this.threadGeneration
+    this.pendingTranslateRetryTimer = setTimeout(() => {
+      this.pendingTranslateRetryTimer = null
+      // 世代ガード: 会議跨ぎ・リセット跨ぎ・停止後の発火は遮断する
+      if (threadGeneration !== this.threadGeneration || !this.status.listening) return
+      this.drainPendingTranslations()
+    }, config.listen.translator.pendingRetryMs)
+  }
+
   private translationTargetsFor(seg: TranscriptSegment): Lang[] {
     const meetingTarget =
       this.langs.meetingLang !== 'auto'
@@ -1862,7 +1970,10 @@ export class ListenPipeline {
           this.markTranslationState(seg.id, [target], 'failed')
           const outcome = translationFailureOutcome(err)
           this.markTranslationOutcome(seg.id, target, outcome)
-          if (outcome.retryable) this.pendingTranslate.set(seg.id, this.latestFinalSegments.get(seg.id) ?? seg)
+          if (outcome.retryable) {
+            this.pendingTranslate.set(seg.id, this.latestFinalSegments.get(seg.id) ?? seg)
+            this.schedulePendingTranslateRetry() // S52-4: 回復時に自動で再翻訳する
+          }
         }
       })
     )

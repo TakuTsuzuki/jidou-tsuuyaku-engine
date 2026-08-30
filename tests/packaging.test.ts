@@ -270,12 +270,15 @@ exit 0
     try {
       mkdirSync(join(disposable, 'scripts'), { recursive: true })
       mkdirSync(join(disposable, 'vendor/bin'), { recursive: true })
-      for (const relative of [
-        'scripts/ninjamic-diagnostics.swift', 'scripts/build-native-ninjamic-diagnostics.mjs',
-        'vendor/bin/ninjamic-diagnostics', 'vendor/bin/ninjamic-diagnostics.build.json',
-        'scripts/audio-play.swift', 'scripts/build-native-audio-play.mjs',
-        'vendor/bin/audio-play', 'vendor/bin/audio-play.build.json'
-      ]) {
+      // S52-10: 検査対象はNATIVE_HELPERSテーブルの5ヘルパー+共通ビルドライブラリ
+      const lineageHelpers = [
+        'ninjamic-diagnostics', 'audio-play', 'audio-feed', 'audio-tap', 'audio-record'
+      ]
+      const lineageFiles = ['scripts/build-native-lib.mjs', ...lineageHelpers.flatMap((id) => [
+        `scripts/${id}.swift`, `scripts/build-native-${id}.mjs`,
+        `vendor/bin/${id}`, `vendor/bin/${id}.build.json`
+      ])]
+      for (const relative of lineageFiles) {
         copyFileSync(join(root, relative), join(disposable, relative))
       }
       const run = () => spawnSync(process.execPath, [checker, `--root=${disposable}`], {

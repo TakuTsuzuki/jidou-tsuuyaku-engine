@@ -11,7 +11,13 @@ vi.mock('../src/main/pipeline/tts', () => import('./helpers/ttsMock'))
 vi.mock('../src/main/settings', () => import('./helpers/settingsMock'))
 vi.mock('../src/main/speak/voiceAgent', () => import('./helpers/voiceAgentMock'))
 
-import { audioStatus, interpreterOff, interpreterOn, resetAudioSetupMock } from './helpers/audioSetupMock'
+import {
+  audioStatus,
+  interpreterOff,
+  interpreterOn,
+  isVirtualMicInUse,
+  resetAudioSetupMock
+} from './helpers/audioSetupMock'
 import { getLlm, resetLlmMock } from './helpers/llmMock'
 import { resetRealtimeMock, sessions } from './helpers/realtimeMock'
 import { resetTranslatorMock, setTranslatorStreamFactory } from './helpers/translatorMock'
@@ -23,6 +29,11 @@ import { fakeContextStore } from './helpers/fakeContextStore'
 import { cleanupSpeakControllers, makeSpeakController } from './helpers/speakController'
 import { createEpochRegistry } from '../src/main/kernel/epoch'
 import { MeetingRuntimeCoordinator } from '../src/main/runtime/MeetingRuntimeCoordinator'
+import { UtteranceScope } from '../src/main/runtime/UtteranceScope'
+import {
+  ConsecutiveInterpreter,
+  type ConsecutiveInterpreterDeps
+} from '../src/main/speak/consecutive'
 
 const deferred = <T>() => {
   let resolve!: (value: T) => void
@@ -152,6 +163,152 @@ describe('S8-5/R10: TTS結果が空でもspeakingに固着しない', () => {
       undefined
     )
     expect(controller.phaseNow()).toBe('speaking')
+  })
+})
+
+/**
+ * S52-12の単体ハーネス: ConsecutiveInterpreterへフェイクdepsを直接注入し、
+ * ルート進入(enterRoute)の呼び出し・失敗経路をコーディネータ実装なしで検証する。
+ */
+function makeConsecutiveHarness(overrides: Partial<ConsecutiveInterpreterDeps> = {}): {
+  deps: ConsecutiveInterpreterDeps
+  interpreter: ConsecutiveInterpreter
+} {
+  const epochs = createEpochRegistry()
+  const meeting = epochs.openExpected({ kind: 'meeting', resourceId: 'consecutive-unit' }, null)
+  if (!meeting.ok) throw new Error('consecutive unit meeting admission failed')
+  let expectedUtteranceEpoch: number | null = null
+  let phase: ReturnType<ConsecutiveInterpreterDeps['phaseNow']> = 'idle'
+  let generation = 0
+  const deps: ConsecutiveInterpreterDeps = {
+    win: () => null,
+    getLangs: () => ({ myLang: 'ja', meetingLang: 'en' }),
+    store: fakeContextStore(),
+    phaseNow: () => phase,
+    setState: vi.fn((s) => {
+      phase = s.phase
+    }),
+    getRt: () => null,
+    setRt: vi.fn(),
+    rtAudioBytesNow: () => 0,
+    addRtAudioBytes: vi.fn(),
+    noteRtEvent: vi.fn(),
+    lastRtEventAt: () => 0,
+    sendRealtimeAudio: () => true,
+    sendTtsAudio: vi.fn(() => true),
+    endStreamPlayback: vi.fn(),
+    buildContext: () => '',
+    prepareMode: () => Promise.resolve(false),
+    relayAvailable: () => false,
+    targetLang: () => 'en',
+    nextGeneration: () => ++generation,
+    startSuperseded: () => false,
+    enterRoute: vi.fn(async () => true),
+    exitRoute: vi.fn(),
+    armVirtualMicHealthCheck: vi.fn(),
+    armSpeakingWatchdog: vi.fn(),
+    cancel: vi.fn(),
+    admitUtterance: (id) => {
+      const opened = UtteranceScope.create(epochs, meeting.token, id, expectedUtteranceEpoch)
+      if (!opened.ok) return null
+      expectedUtteranceEpoch = opened.scope.token.epoch
+      return opened.scope
+    },
+    onMessage: vi.fn(),
+    ...overrides
+  }
+  return { deps, interpreter: new ConsecutiveInterpreter(deps) }
+}
+
+describe('S52-12: Speakバー直接発話(commitText)も仮想マイク経路に乗る', () => {
+  const wav = () => Buffer.from(pcm16ToWav(new Int16Array(16_000), 16_000))
+
+  it('録音経路(startRecording)と同じくenterRoute→健全性チェックを踏んでから発話する', async () => {
+    resetTtsMock(wav())
+    const { deps, interpreter } = makeConsecutiveHarness()
+
+    await interpreter.commitText('こんにちは')
+
+    expect(deps.enterRoute).toHaveBeenCalledTimes(1)
+    expect(deps.armVirtualMicHealthCheck).toHaveBeenCalledTimes(1)
+    expect(deps.sendTtsAudio).toHaveBeenCalledTimes(1)
+  })
+
+  it('enterRoute例外時はTTSを再生せず、通知・ルート復元してidleへ戻る(録音経路のcatchと同型)', async () => {
+    resetTtsMock(wav())
+    const { deps, interpreter } = makeConsecutiveHarness({
+      enterRoute: vi.fn().mockRejectedValue(new Error('route enter failed'))
+    })
+
+    await interpreter.commitText('こんにちは')
+
+    expect(synthesize).not.toHaveBeenCalled()
+    expect(deps.sendTtsAudio).not.toHaveBeenCalled()
+    expect(deps.onMessage).toHaveBeenCalledWith(expect.stringContaining('route enter failed'))
+    expect(deps.exitRoute).toHaveBeenCalled()
+    expect(deps.setState).toHaveBeenCalledWith({ phase: 'idle' })
+  })
+
+  it('ルート進入がok:falseでも録音経路と同じく発話は続行し、健全性チェックだけ張らない', async () => {
+    // 通知(「AI音声は相手に届きません」)はenterRoute実装側(speak.ts)が発行済み(CORE-6: 続行)
+    resetTtsMock(wav())
+    const { deps, interpreter } = makeConsecutiveHarness({ enterRoute: vi.fn(async () => false) })
+
+    await interpreter.commitText('こんにちは')
+
+    expect(deps.armVirtualMicHealthCheck).not.toHaveBeenCalled()
+    expect(deps.sendTtsAudio).toHaveBeenCalledTimes(1)
+  })
+
+  it('統合: commitTextで既定入力を仮想マイクへ切替え、排水完了のidle復帰で復元する', async () => {
+    resetTtsMock(wav())
+    const { controller, playbackPlayers } = makeSpeakController()
+
+    await controller.commitText('こんにちは')
+
+    expect(interpreterOn).toHaveBeenCalledTimes(1)
+    expect(controller.phaseNow()).toBe('speaking')
+    await vi.waitFor(() => expect(playbackPlayers).toHaveLength(1))
+    playbackPlayers[0].handlers.onDrained({ playedFrames: 16_000 })
+    expect(controller.phaseNow()).toBe('idle')
+    // 退出は既存のidle遷移(setStateのexitRoute)が行う=新しい退出経路を作らない
+    await vi.waitFor(() => expect(interpreterOff).toHaveBeenCalled())
+  })
+
+  it('統合: 空文字の直接発話はルートへ入らずidleのまま', async () => {
+    const { controller } = makeSpeakController()
+
+    await controller.commitText('   ')
+
+    expect(interpreterOn).not.toHaveBeenCalled()
+    expect(controller.phaseNow()).toBe('idle')
+  })
+
+  it('統合(R11-2): 直接発話でも仮想マイク健全性チェックが張られ、会議アプリ未読を警告する', async () => {
+    vi.useFakeTimers()
+    resetTtsMock(wav())
+    isVirtualMicInUse.mockResolvedValue(false)
+    const { controller, onMessage } = makeSpeakController()
+
+    await controller.commitText('こんにちは')
+    expect(controller.phaseNow()).toBe('speaking')
+    await vi.advanceTimersByTimeAsync(config.speak.routeHealth.firstCheckMs)
+
+    expect(onMessage).toHaveBeenCalledWith(expect.stringContaining('仮想マイクを読んでいません'))
+  })
+})
+
+describe('S52-11: TTS失敗を無言にしない', () => {
+  it('synthesize例外は通知を出してidleへ戻り、ルートも復元する', async () => {
+    synthesize.mockRejectedValueOnce(new Error('tts boom'))
+    const { controller, onMessage, playbackPlayers } = makeSpeakController()
+
+    await controller.commitText('こんにちは')
+
+    expect(onMessage).toHaveBeenCalledWith(expect.stringContaining('音声合成に失敗'))
+    expect(controller.phaseNow()).toBe('idle')
+    expect(playbackPlayers).toHaveLength(0)
+    await vi.waitFor(() => expect(interpreterOff).toHaveBeenCalled())
   })
 })
 

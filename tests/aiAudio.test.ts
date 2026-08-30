@@ -1,5 +1,5 @@
 // S35-8: aiチャンネル(送出AI音声)の会議フォルダ録音(docs/SPECS.md)
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -95,6 +95,21 @@ describe('S35-8 AiAudioRecorder: 逐次発話=1ファイル+audio.jsonl連携', 
     await rec.commitUtterance('me-u1')
     await rec.closeLive()
     expect(existsSync(join(base, 'audio'))).toBe(false)
+  })
+
+  it('S52-15: live録音の書込失敗(broken遷移)はonBrokenコールバックで1回だけ通知される', async () => {
+    mkdirSync(target.audioDir, { recursive: true })
+    chmodSync(target.audioDir, 0o500) // 以後のWAV openを失敗させる
+    const broken: unknown[] = []
+    const rec = new AiAudioRecorder(() => target, 600_000, undefined, (error) => broken.push(error))
+    try {
+      rec.pushLiveChunk(new ArrayBuffer(48_000))
+      rec.pushLiveChunk(new ArrayBuffer(48_000))
+      await rec.closeLive()
+    } finally {
+      chmodSync(target.audioDir, 0o700)
+    }
+    expect(broken).toHaveLength(1)
   })
 
   it('liveストリームはai-liveNN.wavへ順次書き、closeLive()でclose行まで確定する', async () => {

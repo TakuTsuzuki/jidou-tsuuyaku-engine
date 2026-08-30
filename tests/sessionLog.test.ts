@@ -1,9 +1,11 @@
-import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { AudioLogWriter, MeetingLogWriter, initMeetingFolder } from '../src/main/sessionLog'
 import {
+  MEETING_LOG_VERSION,
+  encodeEventLine,
   foldAudioChunks,
   foldSegments,
   parseAudioEventLines,
@@ -153,6 +155,103 @@ describe('S35-5 MeetingLogWriter(非同期直列キュー+群flush)', () => {
     await w.close()
     const { events } = parseEventLines(readFileSync(file, 'utf8'))
     expect(events.map((e) => e.at)).toEqual([100, 350])
+  })
+})
+
+/**
+ * S52-14: 追記失敗chunkの黙殺をやめる。失敗分はバッファへ戻して次flushで再試行し
+ * (追記専用ログの順序維持)、恒久ディスクフルでもメモリが有界になるよう保持上限を持つ。
+ * onWriteErrorは失敗episodeの初回に1回だけ呼ぶ(UI通知用。回復後の再失敗でもう1回)。
+ */
+describe('S52-14 追記失敗の再試行・保持上限・onWriteError', () => {
+  let base: string
+  let dir: string
+  let file: string
+  beforeEach(() => {
+    base = mkdtempSync(join(tmpdir(), 'jido-s48-'))
+    dir = join(base, 'meeting') // beforeEachでは作らない=ENOENTで追記失敗を再現
+    file = join(dir, 'segments.jsonl')
+  })
+  afterEach(() => rmSync(base, { recursive: true, force: true }))
+
+  it('追記失敗chunkは保持され、回復後に欠落なく順序どおり書かれる', async () => {
+    const w = new MeetingLogWriter(file, 20)
+    w.logUpsert(seg('a', 'one'))
+    await delay(60) // 初回flushはENOENTで失敗(旧実装はここでchunkが永久欠落した)
+    expect(existsSync(file)).toBe(false)
+    w.logUpsert(seg('b', 'two'))
+    mkdirSync(dir, { recursive: true })
+    await w.close()
+    const { events, seqRegression } = parseEventLines(readFileSync(file, 'utf8'))
+    expect(events.map((e) => e.seq)).toEqual([1, 2])
+    expect(seqRegression).toBe(false)
+  })
+
+  it('新イベントが来なくても次flush周期で再試行される(ヘッダコメントの約束の実装)', async () => {
+    const w = new MeetingLogWriter(file, 30)
+    w.logUpsert(seg('a', 'x'))
+    await delay(90) // 失敗を少なくとも1回経験
+    mkdirSync(dir, { recursive: true })
+    await delay(150) // close()なしで再試行タイマーだけで書ける
+    expect(existsSync(file)).toBe(true)
+    await w.close()
+    expect(parseEventLines(readFileSync(file, 'utf8')).events).toHaveLength(1)
+  })
+
+  it('保持バッファ上限超過は古いイベントから捨てる(恒久ディスクフルでもメモリ有界)', async () => {
+    const text = 'x'.repeat(100)
+    // 注入クロック固定でat=0=全行同一バイト長。上限=ちょうど2行分
+    const lineBytes = Buffer.byteLength(
+      encodeEventLine({ v: MEETING_LOG_VERSION, seq: 1, at: 0, kind: 'upsert', segment: seg('a', text) })
+    )
+    const w = new MeetingLogWriter(file, 20, () => 0, { maxRetryBufferBytes: 2 * lineBytes })
+    w.logUpsert(seg('a', text))
+    w.logUpsert(seg('b', text))
+    await delay(60) // 失敗→2行が書き戻される
+    w.logUpsert(seg('c', text))
+    w.logUpsert(seg('d', text))
+    await delay(60)
+    mkdirSync(dir, { recursive: true })
+    await w.close()
+    const { events } = parseEventLines(readFileSync(file, 'utf8'))
+    // 新しい側(c,d)が生き残り、古い側(a,b)から捨てられている
+    expect(events.map((e) => (e.kind === 'upsert' ? e.segment.id : ''))).toEqual(['c', 'd'])
+  })
+
+  it('onWriteErrorは失敗episodeの初回だけ。回復後の再失敗でもう1回だけ呼ばれる', async () => {
+    const errors: unknown[] = []
+    const w = new MeetingLogWriter(file, 20, undefined, {
+      onWriteError: (err) => errors.push(err)
+    })
+    w.logUpsert(seg('a', 'x'))
+    await delay(60)
+    expect(errors).toHaveLength(1)
+    w.logUpsert(seg('b', 'y'))
+    await delay(60) // 連続失敗では増えない
+    expect(errors).toHaveLength(1)
+    mkdirSync(dir, { recursive: true })
+    await delay(60) // 回復して書けた=episode終了
+    expect(existsSync(file)).toBe(true)
+    rmSync(dir, { recursive: true, force: true }) // 再びディスク不能
+    w.logUpsert(seg('c', 'z'))
+    await delay(60)
+    expect(errors).toHaveLength(2)
+    mkdirSync(dir, { recursive: true })
+    await w.close()
+  })
+
+  it('AudioLogWriterも同じ再試行機構を共有する(CORE-0: 同クラスの全箇所)', async () => {
+    const audioFile = join(dir, 'audio.jsonl')
+    const errors: unknown[] = []
+    const w = new AudioLogWriter(audioFile, 20, undefined, {
+      onWriteError: (err) => errors.push(err)
+    })
+    w.logChunkOpen({ path: 'audio/x.wav', channel: 'remote', startMs: 0, sampleRate: 16000 })
+    await delay(60)
+    expect(errors).toHaveLength(1)
+    mkdirSync(dir, { recursive: true })
+    await w.close()
+    expect(parseAudioEventLines(readFileSync(audioFile, 'utf8')).events).toHaveLength(1)
   })
 })
 

@@ -69,6 +69,12 @@ interface DebugServerOptions {
   port?: number
   /** テストでのみ使う差し替え。実アプリは5ms。 */
   frameDelayMs?: number
+  /**
+   * S52-16: パッケージ配布物では注入・全文読み出し(JIDO_E2E)を無効化する
+   * (parityフィクスチャのpackedガード(index.ts)と同クラス)。読み取り専用の
+   * JIDO_DEBUG(/stateのみ・content-free)は顧客診断用に残す。
+   */
+  packaged?: boolean
 }
 
 export const DEBUG_SERVER_HOST = '127.0.0.1'
@@ -87,11 +93,12 @@ export async function startDebugServer(
   options: DebugServerOptions = {}
 ): Promise<Server | null> {
   // S9-6: JIDO_DEBUG=1 は読み取り専用(/stateのみ)の観測口。注入・操作はE2E限定
-  if (process.env.JIDO_E2E !== '1' && process.env.JIDO_DEBUG !== '1') return null
+  const e2eAllowed = process.env.JIDO_E2E === '1' && !(options.packaged ?? false)
+  if (!e2eAllowed && process.env.JIDO_DEBUG !== '1') return null
 
   const frameDelayMs = options.frameDelayMs ?? 5
   const server = createServer((req, res) => {
-    void handleRequest(req, res, listen, speak, frameDelayMs)
+    void handleRequest(req, res, listen, speak, frameDelayMs, e2eAllowed)
   })
   await new Promise<void>((resolve, reject) => {
     const onError = (err: Error): void => reject(err)
@@ -109,17 +116,18 @@ async function handleRequest(
   res: ServerResponse,
   listen: DebugListen,
   speak: DebugSpeak,
-  frameDelayMs: number
+  frameDelayMs: number,
+  e2eAllowed: boolean
 ): Promise<void> {
   try {
     const url = new URL(req.url ?? '/', `http://${DEBUG_SERVER_HOST}`)
     const method = req.method ?? 'GET'
     const body = method === 'POST' ? await readBody(req) : Buffer.alloc(0)
-    const result = await dispatchDebugRequest(method, url, body, listen, speak, frameDelayMs)
+    const result = await dispatchDebugRequest(method, url, body, listen, speak, frameDelayMs, e2eAllowed)
     json(res, result.status, result.body)
   } catch (err) {
     const status = err instanceof HttpError ? err.status : 500
-    const error = process.env.JIDO_DEBUG === '1' && process.env.JIDO_E2E !== '1'
+    const error = !e2eAllowed
       ? contentFreeDebugErrorClass(err)
       : (err as Error).message
     json(res, status, { error })
@@ -133,9 +141,10 @@ export async function dispatchDebugRequest(
   body: Buffer,
   listen: DebugListen,
   speak: DebugSpeak,
-  frameDelayMs = 5
+  frameDelayMs = 5,
+  e2eAllowed = process.env.JIDO_E2E === '1'
 ): Promise<{ status: number; body: unknown }> {
-  if (process.env.JIDO_E2E !== '1' && !(method === 'GET' && url.pathname === '/state')) {
+  if (!e2eAllowed && !(method === 'GET' && url.pathname === '/state')) {
     return { status: 403, body: { error: 'read-only debug mode (JIDO_DEBUG): only GET /state' } }
   }
   // S9-8: 表示タイムライン監査のイベントジャーナル(JIDO_E2E限定=上のゲートが弾く)
@@ -143,7 +152,7 @@ export async function dispatchDebugRequest(
     return { status: 200, body: transcriptJournalSnapshot() }
   }
   if (method === 'GET' && url.pathname === '/state') {
-    if (process.env.JIDO_DEBUG === '1' && process.env.JIDO_E2E !== '1') {
+    if (!e2eAllowed) {
       const status = listen.getStatus()
       return {
         status: 200,

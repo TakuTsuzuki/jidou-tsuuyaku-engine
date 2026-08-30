@@ -359,9 +359,17 @@ export function appPackagingEntries(appPath) {
   }))
   for (const file of files) {
     if (ownedPrimary.has(file.relativePath)) continue
-    if (!isMachO(file.path) && !['.dylib', '.node'].some((suffix) => file.relativePath.endsWith(suffix))) continue
+    const isLibraryLeaf = ['.dylib', '.node'].some((suffix) => file.relativePath.endsWith(suffix))
+    if (!isMachO(file.path) && !isLibraryLeaf) continue
+    // S52-8: 単体実行ヘルパー(audio-feed/audio-record/audio-tap等)はappと同じ
+    // entitlementsで署名する。Hardened Runtime+entitlements空のヘルパーはtccdが
+    // プロンプトなしでマイクを拒否する(S40-1実地事故と同クラス。ローカル署名経路
+    // finalize-signature.shの--deepは全ネストへ同plistを塗るため開発機では露見しない)。
+    // ライブラリ(.dylib/.node)はentitlementsの適用対象外なので従来どおり空
     entries.push({
-      path: file.relativePath, kind: 'mach-o-leaf', entitlementMode: 'none', inputSha256: sha256File(file.path)
+      path: file.relativePath, kind: 'mach-o-leaf',
+      entitlementMode: isLibraryLeaf ? 'none' : 'exact-profile',
+      inputSha256: sha256File(file.path)
     })
   }
   const rank = { 'mach-o-leaf': 0, framework: 1, xpc: 2, appex: 3, 'nested-app': 4 }
@@ -719,6 +727,35 @@ function stripSignatures(appPath) {
   for (const path of candidates) spawnSync('/usr/bin/codesign', ['--remove-signature', path], { encoding: 'utf8' })
 }
 
+/**
+ * S52-9: commercial-liveの配布物へ同梱するNinjaMic.pkgは、系譜sidecarが
+ * distributionAllowed:true(=Developer ID Installer署名済みとしてowner承認済み)で
+ * あることを要求する。現行の正準pkgはunsigned-local-preflight固定なので、この検査が
+ * 無いと無署名HALドライバ入りdmgが公証段で初めて落ちる(リリース監査所見F-3)。
+ * ここで落として「リリース当日にnotarizeで発覚」を「パッケージ開始時に発覚」へ前倒しする。
+ */
+export function assertNinjaMicPkgDistributable(pkgPath) {
+  const lineagePath = `${pkgPath}.build.json`
+  if (!existsSync(lineagePath)) {
+    throw new ArtifactFactoryError(
+      'NinjaMic.pkg lineage sidecar (.build.json) not found; commercial-live requires a distribution-approved pkg'
+    )
+  }
+  let lineage
+  try {
+    lineage = JSON.parse(readFileSync(lineagePath, 'utf8'))
+  } catch {
+    throw new ArtifactFactoryError('NinjaMic.pkg lineage sidecar is unreadable')
+  }
+  if (lineage.distributionAllowed !== true) {
+    throw new ArtifactFactoryError(
+      'NinjaMic.pkg is not distribution-approved (distributionAllowed !== true): ' +
+      'sign the pkg with a Developer ID Installer identity in the drivers repo and refresh its lineage sidecar ' +
+      'before commercial-live packaging'
+    )
+  }
+}
+
 export function materializeNinjaMicPackage(sourcePath, expectedSha256, destinationRoot = resolve('vendor/drivers')) {
   const source = verifyArtifact(sourcePath, expectedSha256, 'file')
   if (existsSync(destinationRoot) && (!lstatSync(destinationRoot).isDirectory() || lstatSync(destinationRoot).isSymbolicLink())) {
@@ -742,11 +779,16 @@ function buildUnsignedApp(invocation, context) {
     if (!fixtureApp) throw new ArtifactFactoryError('fixture app is required')
     copyTreeNoReplace(fixtureApp, appPath)
   } else {
+    if (invocation.profileKey === 'commercial-live') assertNinjaMicPkgDistributable(ninjaMicPkg.path)
     materializeNinjaMicPackage(ninjaMicPkg.path, ninjaMicPkg.sha256)
     run(process.execPath, [resolve('scripts/materialize-whisper-release-assets.mjs')], { cwd: resolve('.') })
     run(process.execPath, [resolve('scripts/materialize-speaker-release-assets.mjs')], { cwd: resolve('.') })
     run(process.execPath, [resolve('scripts/build-native-ninjamic-diagnostics.mjs')], { cwd: resolve('.') })
     run(process.execPath, [resolve('scripts/build-native-audio-play.mjs')], { cwd: resolve('.') })
+    // S52-10(F-4): マイク・タップ系ヘルパーも同じ系譜方式でソースから再現ビルドする
+    run(process.execPath, [resolve('scripts/build-native-audio-feed.mjs')], { cwd: resolve('.') })
+    run(process.execPath, [resolve('scripts/build-native-audio-tap.mjs')], { cwd: resolve('.') })
+    run(process.execPath, [resolve('scripts/build-native-audio-record.mjs')], { cwd: resolve('.') })
     const buildOutput = join(root, 'electron-builder')
     const environment = {
       ...process.env,

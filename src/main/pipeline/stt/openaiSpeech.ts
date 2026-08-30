@@ -4,6 +4,7 @@ import { resample16to24 } from '@shared/pcm'
 import type { Lang, ListenLang } from '@shared/types'
 import type { SttEvent, SttProvider, SttSession, SttSessionOptions } from './SttProvider'
 import { getOpenAiApiKey } from '../../credentials'
+import { attachWsHeartbeat } from '../wsHeartbeat'
 
 /**
  * S32-1: OpenAI Realtime transcription(WebSocket)によるクラウドSTT主経路。
@@ -33,6 +34,8 @@ export interface OpenAiSttOptions {
   label: string
   /** WSオープン+session.update送信までの許容時間(超過はstart失敗→whisper縮退) */
   readyTimeoutMs: number
+  /** S52-2: プロトコルping/pongの間隔(0=無効。沈黙WSをonError経路へ合流させる) */
+  heartbeatIntervalMs: number
 }
 
 /**
@@ -249,7 +252,8 @@ export class OpenAiRealtimeSttSession implements SttSession {
     sessionUpdate: object,
     onReady: () => void,
     onReadyError: (err: Error) => void,
-    readyTimeoutMs: number
+    readyTimeoutMs: number,
+    heartbeatIntervalMs = 0
   ) {
     this.mapper = new OpenAiSttEventMapper(opts.language, () => this.sentMs)
     const timer = setTimeout(
@@ -261,6 +265,26 @@ export class OpenAiRealtimeSttSession implements SttSession {
       ws.send(JSON.stringify(sessionUpdate))
       this.open = true
       for (const msg of this.preOpen.splice(0)) ws.send(msg)
+      // S52-2: 「閉じずに沈黙する」WS(half-open TCP・スリープ復帰・AP切替・サーバwedge)は
+      // error/closeイベントを出さない。ping/pongで検知しterminateして、既存のonError経路
+      // (→listen側のonRemoteSessionErrorリトライ機構)へ合流させる。検知しない場合、
+      // 字幕が無言で止まり続け、音声はジャーナルから消費済みで失われる。
+      // detachはwsHeartbeat内のcloseリスナーが自動で行う(realtimeSpeech S52-3と同一部品)
+      if (heartbeatIntervalMs > 0) {
+        attachWsHeartbeat(ws, {
+          intervalMs: heartbeatIntervalMs,
+          onDead: () => {
+            if (!this.closed) {
+              this.opts.onError(new Error('openai-stt websocket silent (heartbeat timeout)'))
+            }
+            try {
+              ws.terminate()
+            } catch {
+              // すでに死んでいる場合はcloseイベント側に任せる
+            }
+          }
+        })
+      }
       onReady()
     })
     ws.on('message', (data) => {
@@ -398,7 +422,8 @@ export class OpenAiRealtimeStt implements SttProvider {
             reject(err)
           }
         },
-        this.opts.readyTimeoutMs
+        this.opts.readyTimeoutMs,
+        this.opts.heartbeatIntervalMs
       )
     })
   }

@@ -274,6 +274,61 @@ describe('S30-9/S30-17 翻訳レーンの分離とアイドル停止', () => {
  * 旧実装はキュー待ち中の要求にもrequestTimeoutMsのタイマーを起動していたため、
  * 先頭の長文1件で後続が全滅し、失敗時の同文再投入が渋滞をさらに太らせた。
  */
+/**
+ * S52-13: リクエストタイムアウト時はpendingのrejectだけでなく**子プロセスも破棄**する。
+ * 再起動契機がexitのみだと、応答停止したまま生きているヘルパー(Translation frameworkの
+ * 言語資産DL待ち等)が1-in-flight直列チェーンを永久に塞ぎ、以降の字幕訳が全滅する。
+ */
+describe('S52-13 ハングしたヘルパーの破棄と再spawn', () => {
+  it('requestタイムアウトで子プロセスをkillし、次要求は既存の再spawn機構で成功する', async () => {
+    const spawnLog = join(dir, 'hang-spawn-log.txt')
+    const hangHelper = join(dir, 'fake-hang-translate-apple')
+    // 起動ごとにpidを記録し、text=HANGへは永久に応答しない(プロセスは生き続ける)
+    writeFileSync(
+      hangHelper,
+      `#!/usr/bin/env node
+const fs = require('node:fs')
+fs.appendFileSync(${JSON.stringify(spawnLog)}, process.pid + '\\n')
+const readline = require('node:readline')
+const rl = readline.createInterface({ input: process.stdin })
+console.log(JSON.stringify({ type: 'ready' }))
+rl.on('line', (line) => {
+  if (!line.trim()) return
+  const req = JSON.parse(line)
+  if (req.text.includes('HANG')) return
+  console.log(JSON.stringify({ id: req.id, text: 'ok:' + req.text }))
+})
+`
+    )
+    chmodSync(hangHelper, 0o755)
+    const translator = new AppleTranslator({
+      ...opts,
+      helperSrc: hangHelper,
+      helperBin: hangHelper,
+      label: 'apple-mt-hang',
+      requestTimeoutMs: 200
+    })
+    translators.push(translator)
+    await expect(
+      collect(translator, { text: 'HANG waiting for language assets', targetLang: 'ja', sourceLang: 'en' })
+    ).rejects.toThrow('apple-mt request timeout')
+    // タイムアウト時点でプロセスは破棄済み(pendingを消すだけでは足りない)
+    expect(translator.isRunning()).toBe(false)
+    // 後続要求は既存のensureChild再spawnで新プロセスが立ち、成功する
+    expect(await collect(translator, { text: 'after', targetLang: 'ja', sourceLang: 'en' })).toBe(
+      'ok:after'
+    )
+    expect(translator.isRunning()).toBe(true)
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    // 初回(+S30-3の同一要求1回再試行)で2 spawn、回復で1 spawn=killループにならない
+    const pids = readFileSync(spawnLog, 'utf8').trim().split('\n').map(Number)
+    expect(pids).toHaveLength(3)
+    // ハングしていた旧プロセスは実際にkillされている
+    expect(() => process.kill(pids[0], 0)).toThrow()
+    expect(() => process.kill(pids[1], 0)).toThrow()
+  })
+})
+
 describe('S43-6 翻訳キューの直列化(1-in-flight)とタイムアウト起算', () => {
   it('ヘルパーには同時に1件しか流さない(overlapで落ちない)', async () => {
     // 未応答中に次の行が来たらerrorを返す=直列制約を機械検証するフェイク

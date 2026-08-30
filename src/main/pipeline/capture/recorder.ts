@@ -41,6 +41,12 @@ export interface RecorderOptions {
 export interface RecorderChunkHooks {
   onChunkOpen?(path: string, atMs: number): void
   onChunkClose?(path: string, durationMs: number): void
+  /**
+   * S52-15: 書き込み失敗で録音器が恒久停止(broken)へ遷移した瞬間に1回だけ呼ぶ。
+   * 明示オプトインした録音が無言で消えるのを防ぐため、呼び側はユーザー通知へ配線する
+   * (録音は補助機能なのでパイプラインは止めない、という既存設計は変えない)
+   */
+  onBroken?(error: unknown): void
 }
 
 const HEADER_PATCH_INTERVAL_MS = 5_000
@@ -94,9 +100,12 @@ export class MeetingRecorder {
     const now = Date.now() // fake-timer下のテストとローテーション判定のため積んだ時点で採取
     this.chain = this.chain
       .then(() => this.write(pcm, now))
-      .catch(() => {
+      .catch((error) => {
         // 録音は補助機能。失敗してもパイプラインを止めない
-        this.broken = true
+        if (!this.broken) {
+          this.broken = true
+          this.hooks?.onBroken?.(error)
+        }
         return this.closeQuietly()
       })
   }

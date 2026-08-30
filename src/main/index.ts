@@ -565,6 +565,17 @@ app.whenReady().then(() => {
     }
   })
   const relay = commercialEdition.relay?.configured() ? commercialEdition.relay : null
+  // S52-7: commercial配布物が実行時構成(authority)なしで起動したら明示エラーにする。
+  // 無言でBYOK(personal)の顔に縮退すると、支払済み顧客に「APIキー未設定」という
+  // 意味不明の表示で全クラウド機能が沈黙する(リリース監査所見)。会議機能自体は
+  // ローカルで続行できるためダイアログ表示のみで起動は止めない
+  if (app.isPackaged && commercialEdition.relay && !relay) {
+    dialog.showErrorBox(
+      '商用構成が見つかりません',
+      'この商用ビルドに実行時構成(接続情報)が同梱されていません。配布パッケージが不完全です。' +
+      'ローカル処理のみで起動します。販売元にお問い合わせください。'
+    )
+  }
   // S39: provider keyとクラウド活性の構成差は単一境界へ配線する。relay構成では
   // 旧Personal設定/envが残っていても直結keyは常にnull、relay断はlocalへ縮退する。
   configureOpenAiCredentials({ relayConfigured: relay !== null })
@@ -879,6 +890,9 @@ app.whenReady().then(() => {
   void recoverPurchaseSingleFlight()
   if (relay) {
     let relayWasUnavailable = false
+    // S52-5: relay断でliveを止めた時刻。復帰(ready)がこの窓内なら自動再開する
+    const LIVE_CLOUD_RESUME_WINDOW_MS = 120_000
+    let liveStoppedByCloudAt: number | null = null
     relay.setHooks({
       onMessage: (message) => listen.announceMessage(message),
       onUiEvent: (event) => {
@@ -892,12 +906,28 @@ app.whenReady().then(() => {
         if (state.available && relayWasUnavailable) relayWasUnavailable = false
       },
       onCloudLaneStopped: () => {
-        if (speak.phaseNow() === 'live') speak.stopLive()
-        else if (speak.phaseNow() !== 'idle') speak.cancel()
+        if (speak.phaseNow() === 'live') {
+          // S52-5: relay断で止めたliveは復帰時に自動再開する(下のonCloudAttemptReady)。
+          // 手動OFFはこの経路を通らないため対象外
+          liveStoppedByCloudAt = Date.now()
+          speak.stopLive()
+        } else if (speak.phaseNow() !== 'idle') speak.cancel()
       },
       onCloudAttemptReady: (activeEpoch) => {
         languageRuntime?.cloudReady(activeEpoch)
         void listen.restartSttForProviderChange()
+        // S52-5: 瞬断→復帰の窓内なら同時通訳を自動再開する。listenレーンは自動で
+        // クラウドへ戻るのにliveだけ手動再ONが要る非対称の解消(リリース監査所見)。
+        // 窓を超えた古い停止は復元しない(ユーザーが会議を離れている可能性)
+        const stoppedAt = liveStoppedByCloudAt
+        liveStoppedByCloudAt = null
+        if (
+          stoppedAt !== null &&
+          Date.now() - stoppedAt <= LIVE_CLOUD_RESUME_WINDOW_MS &&
+          speak.phaseNow() === 'idle'
+        ) {
+          void speak.startLive()
+        }
       },
       onCloudAttemptFailed: (activeEpoch, reason, retryable) => {
         languageRuntime?.cloudFailed(
@@ -920,7 +950,7 @@ app.whenReady().then(() => {
   // S9/V1/V2/V5: 実デバイスを切り替えずパイプラインへ直接注入する。
   // startDebugServer内でJIDO_E2E=1を必須にしているため、通常起動ではソケットを作らない。
   if (!languageUiParityRun) {
-    void startDebugServer(listen, speak).catch((err) => {
+    void startDebugServer(listen, speak, { packaged: app.isPackaged }).catch((err) => {
       console.error(`E2E debug server failed: ${(err as Error).message}`)
     })
   }
@@ -1020,7 +1050,15 @@ app.whenReady().then(() => {
   })
   ipcMain.handle(IPC.R2M.THREAD_RESET, async () => {
     const stamp = meetingStamp(new Date())
+    // S52-6: リセットもトグルOFF(RECORDING_SET)と同じ4系統(remote/mic/AI逐次/AI live)を
+    // 閉じる。listen側2系統はresetThread内で閉じるが、AI側を閉じないとlive継続中の
+    // 訳音声が「録音OFF表示」のまま旧会議フォルダへ書かれ続ける(リリース監査所見)
+    const aiClose = speak.disableRecordingPersistence()
     await meetingRuntime.reset((canCommit) => listen.resetThread(stamp, canCommit))
+    const [closed] = await Promise.allSettled([aiClose])
+    if (closed.status === 'rejected') {
+      listen.noteRecordingCloseIncomplete(['ai-sequential', 'ai-live'], closed.reason)
+    }
   })
   // S31-1: 通訳ボタン(GUI)。ホットキーと同じ状態機械を叩く=経路を二重に持たない
   ipcMain.handle(IPC.R2M.SPEAK_PTT, (_e, action: unknown) => {
