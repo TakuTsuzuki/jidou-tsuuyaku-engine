@@ -5,6 +5,14 @@
 // ビルド: swiftc -O scripts/fn-listener.swift -o vendor/bin/fn-listener
 import Cocoa
 
+// build-native-fn-listener.mjsがビルド用copyだけにexact source SHAを埋め込む。
+private let compiledFnListenerSourceSha256 = "__FN_LISTENER_SOURCE_SHA256__"
+private let fnListenerBehaviorMarker = "jido.native.fn-listener.lineage.v1"
+if CommandLine.arguments.dropFirst().first == "--source-sha256" {
+    print("\(compiledFnListenerSourceSha256) \(fnListenerBehaviorMarker)")
+    exit(0)
+}
+
 // 修飾キーはflagsChangedイベントのkeyCodeで左右を判別する
 let KEYCODES: [String: Int64] = [
     "fn": 63,

@@ -41,6 +41,26 @@ export const NATIVE_HELPERS = Object.freeze({
   'audio-record': Object.freeze({
     placeholder: null,
     behaviorMarkers: Object.freeze(['--device-uid', 'device UID not found'])
+  }),
+  'fn-listener': Object.freeze({
+    placeholder: '__FN_LISTENER_SOURCE_SHA256__',
+    behaviorMarkers: Object.freeze(['jido.native.fn-listener.lineage.v1'])
+  }),
+  'audio-setup': Object.freeze({
+    placeholder: '__AUDIO_SETUP_SOURCE_SHA256__',
+    behaviorMarkers: Object.freeze(['jido.native.audio-setup.lineage.v1'])
+  }),
+  'llm-apple': Object.freeze({
+    placeholder: '__LLM_APPLE_SOURCE_SHA256__',
+    behaviorMarkers: Object.freeze(['jido.native.llm-apple.lineage.v1'])
+  }),
+  'translate-apple': Object.freeze({
+    placeholder: '__TRANSLATE_APPLE_SOURCE_SHA256__',
+    behaviorMarkers: Object.freeze(['jido.native.translate-apple.lineage.v1'])
+  }),
+  'tts-apple': Object.freeze({
+    placeholder: '__TTS_APPLE_SOURCE_SHA256__',
+    behaviorMarkers: Object.freeze(['jido.native.tts-apple.lineage.v1'])
   })
 })
 

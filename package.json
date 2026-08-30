@@ -51,6 +51,7 @@
     "dev": "electron-vite dev",
     "build": "JIDO_EDITION=personal electron-vite build",
     "build:native:audio-play": "node scripts/build-native-audio-play.mjs",
+    "build:native:required": "node scripts/build-required-native-helpers.mjs",
     "build:personal": "bash scripts/build-edition.sh personal",
     "build:commercial": "bash scripts/build-edition.sh commercial",
     "artifact:personal": "node scripts/artifact-factory.mjs --factory-profile personal",

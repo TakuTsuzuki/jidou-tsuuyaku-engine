@@ -16,6 +16,10 @@
 import AVFoundation
 import Foundation
 
+// build-native-tts-apple.mjsがビルド用copyだけにexact source SHAを埋め込む。
+private let compiledTtsAppleSourceSha256 = "__TTS_APPLE_SOURCE_SHA256__"
+private let ttsAppleBehaviorMarker = "jido.native.tts-apple.lineage.v1"
+
 func emitLine(_ object: [String: Any]) {
   guard let data = try? JSONSerialization.data(withJSONObject: object),
         let line = String(data: data, encoding: .utf8) else { return }
@@ -216,6 +220,9 @@ guard let mode = arguments.first else {
 }
 
 switch mode {
+case "source-sha256":
+  print("\(compiledTtsAppleSourceSha256) \(ttsAppleBehaviorMarker)")
+  exit(0)
 case "probe":
   runProbe(localeIds: Array(arguments.dropFirst()))
   exit(0)

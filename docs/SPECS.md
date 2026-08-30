@@ -686,6 +686,13 @@ S1-12(v4)とS6-9改2の更新も本waveによる。
 | S52-15 | **録音・ログ書込失敗の可視化**: MeetingRecorderの書込失敗(broken遷移)は`onBroken`で1回、会議ログ書込失敗は`onWriteError`で会議ごとに1回、既存通知経路でユーザーへ可視化する(明示オプトインした録音が無言で消えない。パイプラインは止めない)。broken遷移はmeeting metaへ`recording_broken`行を残す | `recorder.test.ts`(S52-15)+`recordingBrokenNotice.test.ts`+`aiAudio.test.ts` |
 | S52-16 | **debugServerのpackagedゲート**: パッケージ配布物ではJIDO_E2E(注入・全文読み出し)を無効化し、JIDO_DEBUG(content-freeの/stateのみ)だけを顧客診断用に残す(parityフィクスチャのpackagedガードと同クラス) | `debugServer.test.ts`(S52-16) |
 
+### S53. Commercial署名バンドルの不変条件(2026-08-30、Finder起動実測の閉塞)
+
+| ID | 仕様 | テスト |
+|---|---|---|
+| S53-1 | **Commercial releaseが使う5本のSwift helperは署名前に必ずmaterializeする**: `fn-listener` / `audio-setup` / `llm-apple` / `translate-apple` / `tts-apple`を既存5本と同じP23系譜manifest(source/build-script/build-lib/binary SHA-256)へ加え、通常edition buildとartifact factoryの両producerが同一の10本materializerをpreflight前に実行する。**署名前preflight**はraw binary SHAもexact検証する。**署名後runtime**はDeveloper ID署名がMach-O bytesを正当に変えるためraw SHAを再要求せず、manifest owner/exact source SHA/binary内埋込source SHA/世代markerをread-only検証する。改変防止はcodesign deep/strictが所有する。missing/staleは顧客可視エラー経路へfail-closeし、packaged/test-host target asarで`swiftc`を起動しない | `swiftHelperLineage.test.ts` + `packagedSwiftHelpers.test.ts` + `packaging.test.ts` + `node scripts/check-required-native-helpers.mjs` |
+| S53-2 | **Commercial finalizerはDeveloper IDの意味論をexactに必須化する**: outer appのdeep/strict検証、non-ad-hoc、exact 10文字Team ID、designated requirementのBundle ID / Apple generic anchor / Developer ID Application leaf OID / leaf OU=Team、Hardened Runtime、secure timestampを要求する。`codesign -dvvv`のAuthority displayは正常Developer IDでも`(unavailable)`になるため判定に使わない。nested signableごとのexact identity/entitlementはAppPackagingManifestとsign broker receiptが所有する。Commercialは不一致を再署名せず失敗し、Personal localだけがad-hoc fallbackを維持する | `packaging.test.ts` + `artifactFactory.test.ts` |
+
 ## H. 検証・E2E
 
 ### S9. E2Eセルフチェック境界

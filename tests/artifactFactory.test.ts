@@ -514,7 +514,7 @@ describe('P37/P42 E artifact factory', () => {
     const factory = readFileSync(join(root, 'scripts/artifact-factory-lib.mjs'), 'utf8')
     expect(factory).toContain("resolve('scripts/materialize-whisper-release-assets.mjs')")
     expect(factory).toContain("resolve('scripts/materialize-speaker-release-assets.mjs')")
-    expect(factory).toContain("resolve('scripts/build-native-ninjamic-diagnostics.mjs')")
+    expect(factory).toContain("resolve('scripts/build-required-native-helpers.mjs')")
   })
 
   it('NinjaMic pkg materialization is exact, idempotent, and rejects missing or stale bytes', async () => {

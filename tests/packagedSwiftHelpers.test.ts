@@ -1,9 +1,11 @@
+import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const harness = vi.hoisted(() => ({
   binariesExist: true,
   execFile: vi.fn(),
+  readFileSync: vi.fn(),
   spawn: vi.fn(),
   statSync: vi.fn()
 }))
@@ -22,6 +24,7 @@ vi.mock('node:fs', async (importOriginal) => {
     ...actual,
     existsSync: vi.fn(() => harness.binariesExist),
     mkdirSync: vi.fn(),
+    readFileSync: harness.readFileSync,
     statSync: harness.statSync
   }
 })
@@ -45,14 +48,34 @@ const handlers: PttHandlers = {
 }
 
 const appleBase = {
-  helperSrc: '/fixtures/helper.swift',
-  helperBin: '/fixtures/helper',
+  helperSrc: '/fixtures/scripts/llm-apple.swift',
+  helperBin: '/fixtures/vendor/bin/llm-apple',
   label: 'packaged-helper-test',
   isPackaged: true
 }
 
 function swiftcCalls(): unknown[][] {
   return harness.execFile.mock.calls.filter(([file]) => file === 'swiftc')
+}
+
+const lineageIds = [
+  'fn-listener', 'audio-setup', 'llm-apple', 'translate-apple', 'tts-apple'
+] as const
+
+function lineageId(path: string): typeof lineageIds[number] {
+  const id = lineageIds.find((candidate) => path.includes(candidate))
+  if (!id) throw new Error(`unknown lineage fixture path: ${path}`)
+  return id
+}
+
+const sha256 = (bytes: Buffer): string =>
+  createHash('sha256').update(bytes).digest('hex')
+
+const fixtureBytes = (kind: 'source' | 'binary', id: string): Buffer => {
+  const source = Buffer.from(`source:${id}`)
+  return kind === 'source'
+    ? source
+    : Buffer.from(`binary:${id}\0${sha256(source)}\0behavior:${id}`)
 }
 
 function installSuccessfulExecMock(): void {
@@ -107,19 +130,19 @@ async function exerciseAllFive(isPackaged: boolean): Promise<{
   const pttStatus = vi.fn()
   const stopPtt = startPttListener('fn', handlers, pttStatus, vi.fn(), {
     isPackaged,
-    helperSrc: '/fixtures/fn.swift',
-    helperBin: '/fixtures/fn'
+    helperSrc: '/fixtures/scripts/fn-listener.swift',
+    helperBin: '/fixtures/vendor/bin/fn-listener'
   })
   await audioStatus({
     isPackaged,
-    helperSrc: '/fixtures/audio.swift',
-    helperBin: '/fixtures/audio'
+    helperSrc: '/fixtures/scripts/audio-setup.swift',
+    helperBin: '/fixtures/vendor/bin/audio-setup'
   })
   await probeAppleFm({
     ...appleBase,
     isPackaged,
-    helperSrc: '/fixtures/fm.swift',
-    helperBin: '/fixtures/fm',
+    helperSrc: '/fixtures/scripts/llm-apple.swift',
+    helperBin: '/fixtures/vendor/bin/llm-apple',
     maxPromptChars: 6_000,
     defaultMaxTokens: 700,
     idleShutdownMs: 90_000,
@@ -129,8 +152,8 @@ async function exerciseAllFive(isPackaged: boolean): Promise<{
   await probeApplePairReadiness({
     ...appleBase,
     isPackaged,
-    helperSrc: '/fixtures/mt.swift',
-    helperBin: '/fixtures/mt',
+    helperSrc: '/fixtures/scripts/translate-apple.swift',
+    helperBin: '/fixtures/vendor/bin/translate-apple',
     languages: { zh: 'zh-Hans', ja: 'ja' },
     requestTimeoutMs: 3_000,
     idleShutdownMs: 90_000
@@ -138,8 +161,8 @@ async function exerciseAllFive(isPackaged: boolean): Promise<{
   await probeAppleVoice({
     ...appleBase,
     isPackaged,
-    helperSrc: '/fixtures/tts.swift',
-    helperBin: '/fixtures/tts',
+    helperSrc: '/fixtures/scripts/tts-apple.swift',
+    helperBin: '/fixtures/vendor/bin/tts-apple',
     locales: { zh: `zh-CN-T133-${isPackaged ? 'packaged' : 'dev'}` },
     requestTimeoutMs: 3_000,
     idleShutdownMs: 90_000
@@ -151,6 +174,24 @@ describe('T133 packaged Swift helper closure (CORE-0/P23)', () => {
   beforeEach(() => {
     harness.binariesExist = true
     harness.execFile.mockReset()
+    harness.readFileSync.mockReset().mockImplementation((pathValue: unknown, encoding?: unknown) => {
+      const path = String(pathValue)
+      const id = lineageId(path)
+      if (path.endsWith('.build.json')) {
+        const value = JSON.stringify({
+          schemaVersion: 2,
+          artifactId: id,
+          sourcePath: `scripts/${id}.swift`,
+          sourceSha256: sha256(fixtureBytes('source', id)),
+          sourceShaEmbedded: true,
+          binaryPath: `vendor/bin/${id}`,
+          binarySha256: sha256(fixtureBytes('binary', id)),
+          behaviorMarkers: [`behavior:${id}`]
+        })
+        return encoding === 'utf8' ? value : Buffer.from(value)
+      }
+      return fixtureBytes(path.endsWith('.swift') ? 'source' : 'binary', id)
+    })
     harness.statSync.mockReset().mockImplementation((path: string) => ({
       mode: 0o100755,
       // A newer source forces the development rebuild branch in the legacy code.
@@ -221,6 +262,8 @@ describe('T133 packaged Swift helper closure (CORE-0/P23)', () => {
 
     await vi.waitFor(() => expect(pttStatus).toHaveBeenCalledWith(expect.stringContaining('⌥Space')))
     expect(swiftcCalls()).toHaveLength(0)
+    expect(harness.execFile).toHaveBeenCalledTimes(0)
+    expect(harness.spawn).toHaveBeenCalledTimes(0)
     stopPtt()
   })
 

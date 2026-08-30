@@ -821,12 +821,8 @@ function buildUnsignedApp(invocation, context) {
       materializeNinjaMicPackage(ninjaMicPkg.path, ninjaMicPkg.sha256)
       run(process.execPath, [resolve('scripts/materialize-whisper-release-assets.mjs')], { cwd: resolve('.') })
       run(process.execPath, [resolve('scripts/materialize-speaker-release-assets.mjs')], { cwd: resolve('.') })
-      run(process.execPath, [resolve('scripts/build-native-ninjamic-diagnostics.mjs')], { cwd: resolve('.') })
-      run(process.execPath, [resolve('scripts/build-native-audio-play.mjs')], { cwd: resolve('.') })
-      // S52-10(F-4): マイク・タップ系ヘルパーも同じ系譜方式でソースから再現ビルドする
-      run(process.execPath, [resolve('scripts/build-native-audio-feed.mjs')], { cwd: resolve('.') })
-      run(process.execPath, [resolve('scripts/build-native-audio-tap.mjs')], { cwd: resolve('.') })
-      run(process.execPath, [resolve('scripts/build-native-audio-record.mjs')], { cwd: resolve('.') })
+      // S53-1: 全10helperを単一required setから署名前にmaterializeする。
+      run(process.execPath, [resolve('scripts/build-required-native-helpers.mjs')], { cwd: resolve('.') })
       const buildOutput = join(root, 'electron-builder')
       run(resolve('node_modules/.bin/electron-vite'), ['build'], { env: environment, cwd: resolve('.') })
       run(resolve('node_modules/.bin/electron-builder'), [

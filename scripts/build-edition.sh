@@ -36,10 +36,9 @@ node scripts/materialize-whisper-release-assets.mjs
 node scripts/materialize-speaker-release-assets.mjs
 node scripts/materialize-ninjamic-pkg.mjs
 
-# P23: package only native helpers built from these exact source/builder bytes.
-# preflight independently rejects removal, mutation, or stale lineage.
-node scripts/build-native-ninjamic-diagnostics.mjs
-node scripts/build-native-audio-play.mjs
+# S53/P23: package only the complete required helper set built from these exact
+# source/builder bytes. preflight independently rejects omission/mutation/stale lineage.
+node scripts/build-required-native-helpers.mjs
 
 if [ "$edition" = 'personal' ]; then
   node scripts/verify-personal-billing.mjs
@@ -54,6 +53,6 @@ if [ -z "$app" ]; then
   echo "NG: dist/$edition に署名検証対象の.appがありません" >&2
   exit 1
 fi
-bash scripts/finalize-signature.sh "$app" build/entitlements.mac.plist
+bash scripts/finalize-signature.sh "$app" build/entitlements.mac.plist "$edition"
 # S40-1(AP-26): 署名の現物にentitlementが乗っているかを最後に検査する
 bash scripts/verify-entitlements.sh "--edition=$edition"

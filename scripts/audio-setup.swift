@@ -8,6 +8,10 @@
 import CoreAudio
 import Foundation
 
+// build-native-audio-setup.mjsがビルド用copyだけにexact source SHAを埋め込む。
+private let compiledAudioSetupSourceSha256 = "__AUDIO_SETUP_SOURCE_SHA256__"
+private let audioSetupBehaviorMarker = "jido.native.audio-setup.lineage.v1"
+
 // Cleanup aliases only. This helper no longer creates aggregate devices.
 let LEGACY_AGG_UIDS = [
     "com.takutsuzuki.jido-tsuyaku.multi-output",
@@ -105,6 +109,9 @@ let args = CommandLine.arguments
 let cmd = args.count > 1 ? args[1] : "status"
 
 switch cmd {
+case "source-sha256":
+    print("\(compiledAudioSetupSourceSha256) \(audioSetupBehaviorMarker)")
+
 case "status":
     emit(statusJSON())
 
