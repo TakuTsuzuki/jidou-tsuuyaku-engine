@@ -62,3 +62,19 @@
       呼出回数が有界(≤2)であることを断言するテスト(先に赤=現行は発散)
   (b) quota変化時(例: 残高減)には1回だけイベントが届き表示が更新される
   (c) 既存commercial系テスト全green / `npm test` / `npm run typecheck` green
+
+## Packet 1 — 同型箇所列挙(2026-08-30)
+
+`app.whenReady()`から`createCockpit()`までを、同期構築・JSON読込・fixture/reference・
+validate/parse/resolve/throwで走査した。一般化した原因は「表示専用の参考データの鮮度・整合性を
+起動可否のauthorityとして扱うこと」。結果は次のとおり。
+
+| 箇所 | 判定 | 理由・処置 |
+|---|---|---|
+| `src/main/personal/billingAuthority.ts` | 該当・修正 | Personalの価格等は参考表示なので、全検証失敗を`stale + reason`へ縮退した。法定文書はkind/version/body hashを個別に再検証できたものだけ閲覧を維持し、更新案内を出す |
+| `src/main/settings.ts#loadSettings` | 非該当・修正不要 | ユーザー設定であり参考データではない。読込/parse失敗は既に退避+既定値で起動継続する |
+| `src/main/language/runtimeCatalog.ts#resolveLanguageCatalogForRuntime` | 非該当・修正不要 | 本番は静的catalogを使う。throw経路は`JIDO_LANGUAGE_FIXTURE`というE2E専用runtime authorityの不正注入を拒む境界で、参考表示の期限ではない |
+| `src/main/billing/notificationStore.ts`の起動時constructor | 非該当・修正不要 | constructorはpath保持だけで検証しない。後続read失敗も通知を抑止するだけで起動を止めない |
+| Commercialの`resolveCommercialRuntimeConfig` | 非該当・修正不要 | compile-time別editionの接続・credential authority。欠落/不整合は`null`となり、既存の明示警告+ローカル起動へ縮退する |
+
+したがって、同じ原因クラスで残る起動停止箇所はない。
