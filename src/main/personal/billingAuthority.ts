@@ -22,14 +22,30 @@ interface AuthorityLegalDocument {
   body: string
 }
 
+export type PersonalBillingAuthorityStaleReason =
+  | 'personal_billing_artifact_hash_mismatch'
+  | 'expired_personal_billing_presentation'
+  | 'invalid_personal_billing_artifact'
+
 export interface PersonalBillingAuthoritySnapshot {
+  stale: boolean
+  reason: PersonalBillingAuthorityStaleReason | null
   legalDocuments: readonly AuthorityLegalDocument[]
+}
+
+export interface PersonalLegalOpenResult {
+  opened: boolean
+  userMessage: string | null
 }
 
 const LEGAL_KINDS = new Set<PersonalLegalKind>([
   'commercial_transactions', 'terms', 'privacy', 'refund_policy'
 ])
 const PRESENTATION_LIFETIME_MS = 90 * 86_400_000
+const EXPIRED_UPDATE_MESSAGE =
+  '料金・法的文書の参考情報の期限が切れています。アプリを最新版に更新して、最新情報を確認してください。'
+const INVALID_UPDATE_MESSAGE =
+  '料金・法的文書の参考情報を確認できません。アプリを最新版に更新して、もう一度お試しください。'
 
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -39,68 +55,139 @@ function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex')
 }
 
-export function validatePersonalBillingAuthority(
+function jsonSha256(value: unknown): string | null {
+  try {
+    const serialized = JSON.stringify(value)
+    return typeof serialized === 'string' ? sha256(serialized) : null
+  } catch {
+    return null
+  }
+}
+
+function jsonEqual(left: unknown, right: unknown): boolean {
+  try {
+    return JSON.stringify(left) === JSON.stringify(right)
+  } catch {
+    return false
+  }
+}
+
+function validatedLegalDocuments(
   presentation: unknown,
-  sourceCatalog: unknown,
-  now = new Date()
-): PersonalBillingAuthoritySnapshot {
+  sourceCatalog: unknown
+): {
+    legalDocuments: AuthorityLegalDocument[]
+    invalid: boolean
+    hashMismatch: boolean
+  } {
+  // Presentation freshness governs reference prices, while each legal document can be
+  // independently retained only when its fixed kind/version/body digest still binds.
   if (!record(presentation) || !record(sourceCatalog) ||
     presentation.schema_version !== 1 || sourceCatalog.schema_version !== 1 ||
-    typeof presentation.source_catalog_version !== 'string' ||
-    presentation.source_catalog_version !== sourceCatalog.catalog_version ||
-    typeof presentation.source_catalog_sha256 !== 'string' ||
-    presentation.source_catalog_sha256 !== sha256(JSON.stringify(sourceCatalog))) {
-    throw new Error('personal_billing_artifact_hash_mismatch')
+    !Array.isArray(presentation.legal_documents) ||
+    !Array.isArray(sourceCatalog.legal_documents)) {
+    return { legalDocuments: [], invalid: true, hashMismatch: false }
   }
-  const generatedAt = Date.parse(String(presentation.generated_at))
-  const expiresAt = Date.parse(String(presentation.expires_at))
-  if (!Number.isFinite(generatedAt) || !Number.isFinite(expiresAt) ||
-    expiresAt - generatedAt !== PRESENTATION_LIFETIME_MS ||
-    !Number.isFinite(now.getTime()) || now.getTime() > expiresAt) {
-    throw new Error('expired_personal_billing_presentation')
-  }
-  if (presentation.reference_only !== true ||
-    JSON.stringify(presentation.display_metadata) !== JSON.stringify(sourceCatalog.display_metadata) ||
-    !Array.isArray(presentation.legal_documents) || presentation.legal_documents.length !== 4 ||
-    !Array.isArray(sourceCatalog.legal_documents) || sourceCatalog.legal_documents.length !== 4) {
-    throw new Error('invalid_personal_billing_artifact')
-  }
-  const sourceByKind = new Map<string, Record<string, unknown>>()
+
+  let invalid = presentation.legal_documents.length !== LEGAL_KINDS.size ||
+    sourceCatalog.legal_documents.length !== LEGAL_KINDS.size
+  let hashMismatch = false
+  const sourceByKind = new Map<PersonalLegalKind, Record<string, unknown>>()
+  const duplicateSourceKinds = new Set<PersonalLegalKind>()
   for (const value of sourceCatalog.legal_documents) {
-    if (!record(value) || typeof value.kind !== 'string' || sourceByKind.has(value.kind)) {
-      throw new Error('invalid_personal_billing_artifact')
+    if (!record(value) || typeof value.kind !== 'string' ||
+      !LEGAL_KINDS.has(value.kind as PersonalLegalKind) ||
+      typeof value.version !== 'string' || typeof value.body !== 'string') {
+      invalid = true
+      continue
     }
-    sourceByKind.set(value.kind, value)
+    const kind = value.kind as PersonalLegalKind
+    if (sourceByKind.has(kind)) {
+      invalid = true
+      duplicateSourceKinds.add(kind)
+      sourceByKind.delete(kind)
+      continue
+    }
+    if (!duplicateSourceKinds.has(kind)) sourceByKind.set(kind, value)
   }
+
   const legalDocuments: AuthorityLegalDocument[] = []
-  const seen = new Set<string>()
+  const seen = new Set<PersonalLegalKind>()
   for (const value of presentation.legal_documents) {
     if (!record(value) || typeof value.kind !== 'string' ||
-      !LEGAL_KINDS.has(value.kind as PersonalLegalKind) || seen.has(value.kind) ||
+      !LEGAL_KINDS.has(value.kind as PersonalLegalKind) ||
       typeof value.version !== 'string' || typeof value.sha256 !== 'string') {
-      throw new Error('invalid_personal_billing_artifact')
+      invalid = true
+      continue
     }
-    const source = sourceByKind.get(value.kind)
+    const kind = value.kind as PersonalLegalKind
+    if (seen.has(kind)) {
+      invalid = true
+      continue
+    }
+    seen.add(kind)
+    const source = sourceByKind.get(kind)
     if (!source || source.version !== value.version || typeof source.body !== 'string' ||
       sha256(source.body) !== value.sha256) {
-      throw new Error('personal_billing_artifact_hash_mismatch')
+      hashMismatch = true
+      continue
     }
-    seen.add(value.kind)
     legalDocuments.push({
-      kind: value.kind as PersonalLegalKind,
+      kind,
       version: value.version,
       sha256: value.sha256,
       body: source.body
     })
   }
-  if (seen.size !== LEGAL_KINDS.size) throw new Error('invalid_personal_billing_artifact')
-  return { legalDocuments }
+  if (seen.size !== LEGAL_KINDS.size || sourceByKind.size !== LEGAL_KINDS.size) invalid = true
+  return { legalDocuments, invalid, hashMismatch }
+}
+
+export function validatePersonalBillingAuthority(
+  presentation: unknown,
+  sourceCatalog: unknown,
+  now = new Date()
+): PersonalBillingAuthoritySnapshot {
+  const legal = validatedLegalDocuments(presentation, sourceCatalog)
+  if (!record(presentation) || !record(sourceCatalog)) {
+    return {
+      stale: true,
+      reason: 'personal_billing_artifact_hash_mismatch',
+      legalDocuments: legal.legalDocuments
+    }
+  }
+  let reason: PersonalBillingAuthorityStaleReason | null = null
+  if (presentation.schema_version !== 1 || sourceCatalog.schema_version !== 1 ||
+    typeof presentation.source_catalog_version !== 'string' ||
+    presentation.source_catalog_version !== sourceCatalog.catalog_version ||
+    typeof presentation.source_catalog_sha256 !== 'string' ||
+    presentation.source_catalog_sha256 !== jsonSha256(sourceCatalog)) {
+    reason = 'personal_billing_artifact_hash_mismatch'
+  }
+  if (reason === null) {
+    const generatedAt = Date.parse(String(presentation.generated_at))
+    const expiresAt = Date.parse(String(presentation.expires_at))
+    if (!Number.isFinite(generatedAt) || !Number.isFinite(expiresAt) ||
+      expiresAt - generatedAt !== PRESENTATION_LIFETIME_MS ||
+      !Number.isFinite(now.getTime()) || now.getTime() > expiresAt) {
+      reason = 'expired_personal_billing_presentation'
+    }
+  }
+  if (reason === null && (presentation.reference_only !== true ||
+    !jsonEqual(presentation.display_metadata, sourceCatalog.display_metadata) || legal.invalid)) {
+    reason = 'invalid_personal_billing_artifact'
+  }
+  if (reason === null && legal.hashMismatch) {
+    reason = 'personal_billing_artifact_hash_mismatch'
+  }
+  return { stale: reason !== null, reason, legalDocuments: legal.legalDocuments }
 }
 
 export class PersonalBillingAuthority {
   private readonly artifactDirectory: string
   private readonly openPath: (path: string) => Promise<string>
   private readonly now: () => Date
+  private readonly initialSnapshot: PersonalBillingAuthoritySnapshot
 
   constructor(dependencies: {
     artifactDirectory: string
@@ -110,18 +197,35 @@ export class PersonalBillingAuthority {
     this.artifactDirectory = dependencies.artifactDirectory
     this.openPath = dependencies.openPath
     this.now = dependencies.now ?? (() => new Date())
-    validatePersonalBillingAuthority(presentationFixture, sourceCatalogFixture, this.now())
+    this.initialSnapshot = validatePersonalBillingAuthority(
+      presentationFixture,
+      sourceCatalogFixture,
+      this.now()
+    )
   }
 
-  async openLegalDocument(kind: PersonalLegalKind, version: string): Promise<boolean> {
-    if (!LEGAL_KINDS.has(kind)) return false
+  snapshot(): PersonalBillingAuthoritySnapshot {
+    return this.initialSnapshot
+  }
+
+  async openLegalDocument(kind: PersonalLegalKind, version: string): Promise<PersonalLegalOpenResult> {
+    if (!LEGAL_KINDS.has(kind)) return { opened: false, userMessage: null }
     const snapshot = validatePersonalBillingAuthority(presentationFixture, sourceCatalogFixture, this.now())
+    const userMessage = snapshot.reason === 'expired_personal_billing_presentation'
+      ? EXPIRED_UPDATE_MESSAGE
+      : snapshot.stale ? INVALID_UPDATE_MESSAGE : null
     const document = snapshot.legalDocuments.find((candidate) =>
       candidate.kind === kind && candidate.version === version)
-    if (!document || sha256(document.body) !== document.sha256) return false
+    if (!document || sha256(document.body) !== document.sha256) {
+      return { opened: false, userMessage }
+    }
     const path = join(this.artifactDirectory, `${document.kind}-${document.sha256}.html`)
-    if (!this.writeArtifact(path, document.body)) return false
-    return await this.openPath(path) === ''
+    if (!this.writeArtifact(path, document.body)) return { opened: false, userMessage }
+    try {
+      return { opened: await this.openPath(path) === '', userMessage }
+    } catch {
+      return { opened: false, userMessage }
+    }
   }
 
   private writeArtifact(path: string, body: string): boolean {

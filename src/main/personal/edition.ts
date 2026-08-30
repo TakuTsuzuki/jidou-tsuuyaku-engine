@@ -2,7 +2,7 @@
 export const EDITION = 'personal' as const
 export const BUNDLE_MARKER = 'jido-personal-edition'
 
-import { app, shell } from 'electron'
+import { app, dialog, shell } from 'electron'
 import { join } from 'node:path'
 import { IPC } from '@shared/ipc'
 import type { EditionRuntime } from '../editionBridge'
@@ -22,12 +22,29 @@ export function createCommercialEdition(_dependencies?: {
   return {
     relay: null,
     install(): void {
-      ipcMain.handle(IPC.R2M.PERSONAL_BILLING_LEGAL_OPEN, (_event, value: unknown) => {
+      ipcMain.handle(IPC.R2M.PERSONAL_BILLING_LEGAL_OPEN, async (_event, value: unknown) => {
         if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
         const request = value as { kind?: unknown; version?: unknown }
         if (typeof request.kind !== 'string' || typeof request.version !== 'string') return false
         if (!['commercial_transactions', 'terms', 'privacy', 'refund_policy'].includes(request.kind)) return false
-        return authority.openLegalDocument(request.kind as PersonalLegalKind, request.version)
+        const result = await authority.openLegalDocument(
+          request.kind as PersonalLegalKind,
+          request.version
+        )
+        if (result.userMessage) {
+          try {
+            await dialog.showMessageBox({
+              type: 'warning',
+              title: '料金・法的文書の更新が必要です',
+              message: result.userMessage,
+              buttons: ['OK'],
+              defaultId: 0
+            })
+          } catch {
+            // The renderer still receives false when the document could not be opened.
+          }
+        }
+        return result.opened
       })
     },
     setBillingEventSink(): void {},

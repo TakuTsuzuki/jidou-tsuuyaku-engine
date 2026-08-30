@@ -10,19 +10,62 @@ import {
   validatePersonalBillingAuthority
 } from '../src/main/personal/billingAuthority'
 
-describe('T103 Personal main billing presentation authority', () => {
+describe('S37-3/T136 Personal main billing presentation authority', () => {
   it('actual source artifact hash/90日/4 kind+version+body hashをmainで検証する', () => {
     const valid = validatePersonalBillingAuthority(presentation, sourceCatalog, new Date('2026-08-21T00:00:00Z'))
+    expect(valid).toMatchObject({ stale: false, reason: null })
     expect(valid.legalDocuments).toHaveLength(4)
     expect(new Set(valid.legalDocuments.map((document) => document.kind))).toEqual(new Set([
       'commercial_transactions', 'terms', 'privacy', 'refund_policy'
     ]))
-    expect(() => validatePersonalBillingAuthority(
+    expect(validatePersonalBillingAuthority(
       { ...presentation, source_catalog_sha256: '0'.repeat(64) }, sourceCatalog, new Date('2026-08-21T00:00:00Z')
-    )).toThrow('personal_billing_artifact_hash_mismatch')
-    expect(() => validatePersonalBillingAuthority(
+    )).toMatchObject({ stale: true, reason: 'personal_billing_artifact_hash_mismatch' })
+    expect(validatePersonalBillingAuthority(
       presentation, sourceCatalog, new Date('2026-11-18T00:00:00.001Z')
-    )).toThrow('expired_personal_billing_presentation')
+    )).toMatchObject({
+      stale: true,
+      reason: 'expired_personal_billing_presentation',
+      legalDocuments: expect.arrayContaining([
+        expect.objectContaining({ kind: 'terms', version: '2026-08-20' })
+      ])
+    })
+    const documentHashMismatch = validatePersonalBillingAuthority({
+      ...presentation,
+      legal_documents: presentation.legal_documents.map((document) =>
+        document.kind === 'terms' ? { ...document, sha256: '0'.repeat(64) } : document)
+    }, sourceCatalog, new Date('2026-08-21T00:00:00Z'))
+    expect(documentHashMismatch).toMatchObject({
+      stale: true,
+      reason: 'personal_billing_artifact_hash_mismatch'
+    })
+    expect(documentHashMismatch.legalDocuments.map((document) => document.kind)).not.toContain('terms')
+  })
+
+  it('T136: 期限切れでもconstructorはthrowせずstale snapshotを返し、検証済み法定文書は更新案内付きで開く', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'jido-personal-legal-stale-'))
+    const openPath = vi.fn().mockResolvedValue('')
+    try {
+      let authority: PersonalBillingAuthority | undefined
+      expect(() => {
+        authority = new PersonalBillingAuthority({
+          artifactDirectory: dir,
+          openPath,
+          now: () => new Date('2026-11-19T00:00:00Z')
+        })
+      }).not.toThrow()
+      expect(authority!.snapshot()).toMatchObject({
+        stale: true,
+        reason: 'expired_personal_billing_presentation'
+      })
+      await expect(authority!.openLegalDocument('terms', '2026-08-20')).resolves.toEqual({
+        opened: true,
+        userMessage: expect.stringMatching(/期限.*最新版/u)
+      })
+      expect(openPath).toHaveBeenCalledOnce()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   it('typed kind/versionの4文書だけをlocal artifactとして開きarbitrary href/network/Commercial IPCを受け取らない', async () => {
@@ -35,11 +78,14 @@ describe('T103 Personal main billing presentation authority', () => {
         now: () => new Date('2026-08-21T00:00:00Z')
       })
       for (const document of presentation.legal_documents) {
-        await expect(authority.openLegalDocument(document.kind, document.version)).resolves.toBe(true)
+        await expect(authority.openLegalDocument(document.kind, document.version)).resolves.toEqual({
+          opened: true,
+          userMessage: null
+        })
       }
       expect(openPath).toHaveBeenCalledTimes(4)
-      await expect(authority.openLegalDocument('https://attacker.invalid' as never, '2026-08-20')).resolves.toBe(false)
-      await expect(authority.openLegalDocument('terms', 'wrong')).resolves.toBe(false)
+      await expect(authority.openLegalDocument('https://attacker.invalid' as never, '2026-08-20')).resolves.toMatchObject({ opened: false })
+      await expect(authority.openLegalDocument('terms', 'wrong')).resolves.toMatchObject({ opened: false })
       expect(openPath).toHaveBeenCalledTimes(4)
       expect(JSON.stringify(openPath.mock.calls)).not.toMatch(/https?:|commercial:/u)
     } finally {
