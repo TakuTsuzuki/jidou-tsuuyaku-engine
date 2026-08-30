@@ -1,8 +1,104 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { CommercialAccountSettings } from '../src/renderer/src/commercial/account'
+const mainHarness = vi.hoisted(() => ({
+  handlers: new Map<string, (event: unknown, ...args: unknown[]) => unknown>(),
+  purchaseOnState: null as ((state: unknown) => void) | null,
+  quota: {
+    balanceJpy: 1_000,
+    estimatedSecondsByMode: { listen: 100, consecutive: 50, simul: 30 },
+    warnLevel: null as 90 | 20 | 10 | 5 | null,
+    computedAt: '2026-08-29T00:00:00Z',
+    expiryFacts: [] as unknown[]
+  }
+}))
+
+vi.mock('electron', () => ({
+  app: { getPath: () => '/tmp/jido-commercial-loop-test' },
+  safeStorage: {
+    isEncryptionAvailable: () => true,
+    encryptString: (value: string) => Buffer.from(value),
+    decryptString: (value: Buffer) => value.toString('utf8')
+  },
+  shell: { openExternal: vi.fn().mockResolvedValue(undefined) }
+}))
+
+vi.mock('../src/main/ipcTrust', () => ({
+  trustedIpcMain: {
+    handle: (channel: string, listener: (event: unknown, ...args: unknown[]) => unknown) => {
+      mainHarness.handlers.set(channel, listener)
+    }
+  }
+}))
+
+vi.mock('../src/main/commercial/config', () => ({
+  COMMERCIAL_CHECKOUT_ALLOWED_HOSTS: ['checkout.stripe.com'],
+  commercialRuntimeConfig: () => null
+}))
+
+vi.mock('../src/main/commercial/auth', () => ({
+  CommercialController: class {
+    install(): void {}
+    authState() {
+      return {
+        signedIn: true,
+        profile: { accountState: 'active', plan: null, subscriptionStatus: null, nextBillingAt: null }
+      }
+    }
+    beginLogin() { return Promise.resolve({ ok: true, value: undefined }) }
+    logout() { return { ok: true, value: undefined } }
+    sealAdmission(): void {}
+    releaseAdmissionAfterLogout(): void {}
+    isAdmissionSealed() { return false }
+    purchaseAccountBinding() { return 'acct_fixture' }
+    refreshAccount() { return Promise.resolve({ ok: true, value: this.authState() }) }
+    quota() { return Promise.resolve({ ok: true, value: structuredClone(mainHarness.quota) }) }
+    catalog() { return Promise.resolve({ ok: true, value: {} }) }
+    consents() { return Promise.resolve({ ok: true, value: [] }) }
+    acceptConsents() { return Promise.resolve({ ok: true, value: undefined }) }
+    redeemAdmission() { return Promise.resolve({ ok: true, value: { admitted: true, idempotent: false } }) }
+    recordAppBootMeasurement() { return Promise.resolve() }
+  }
+}))
+
+vi.mock('../src/main/commercial/relay/coordinator', () => ({
+  CommercialRelayCoordinator: class {
+    constructor(_controller: unknown) {}
+    stopMeeting() { return Promise.resolve() }
+    wakeQuotaRecovery() { return Promise.resolve(false) }
+  }
+}))
+
+vi.mock('../src/main/commercial/billing/purchaseStore', () => ({
+  SafeStoragePurchaseStore: class {
+    constructor(_path: string, _safeStorage: unknown) {}
+  }
+}))
+
+vi.mock('../src/main/commercial/billing/purchaseCoordinator', () => ({
+  CommercialPurchaseCoordinator: class {
+    constructor(dependencies: { onState?: (state: unknown) => void }) {
+      mainHarness.purchaseOnState = dependencies.onState ?? null
+    }
+    openAdmission(): void {}
+    dispose(): void {}
+    resume() {
+      const state = {
+        purchaseAttemptId: 'pur_fixture', state: 'payment_processing', watcher: 'active',
+        amountJpy: 1_000, creditSen: 1_000, priceVersion: 'v1',
+        checkoutExpiresAt: '2026-08-30T00:00:00Z', paidAt: null, creditedAt: null,
+        supportReference: null, localSupportReference: null
+      }
+      mainHarness.purchaseOnState?.(structuredClone(state))
+      return Promise.resolve(state)
+    }
+  }
+}))
+
+import { IPC } from '@shared/ipc'
+import { createCommercialEdition } from '../src/main/commercial/edition'
+import { CommercialAccountSettings, CommercialHeaderStatus } from '../src/renderer/src/commercial/account'
 
 const signedIn = {
   signedIn: true,
@@ -10,6 +106,7 @@ const signedIn = {
 }
 
 function installCockpit(redeem: ReturnType<typeof vi.fn>) {
+  const listeners = new Map<string, Set<(payload: unknown) => void>>()
   window.cockpit = {
     commercialAuth: vi.fn().mockResolvedValue({ ok: true, value: signedIn }),
     commercialRefreshAccount: vi.fn().mockResolvedValue({ ok: true, value: signedIn }),
@@ -25,9 +122,83 @@ function installCockpit(redeem: ReturnType<typeof vi.fn>) {
     }),
     commercialConsents: vi.fn().mockResolvedValue({ ok: true, value: [] }),
     commercialRedeemAdmission: redeem,
-    on: vi.fn().mockReturnValue(() => undefined)
+    on: vi.fn((channel: string, listener: (payload: unknown) => void) => {
+      const channelListeners = listeners.get(channel) ?? new Set<(payload: unknown) => void>()
+      channelListeners.add(listener)
+      listeners.set(channel, channelListeners)
+      return () => channelListeners.delete(listener)
+    })
   } as never
+  return {
+    emit(channel: string, payload: unknown): void {
+      for (const listener of listeners.get(channel) ?? []) listener(payload)
+    }
+  }
 }
+
+function installRuntimeCockpit() {
+  const listeners = new Set<(payload: unknown) => void>()
+  const runtime = createCommercialEdition()
+  let deliveredEvents = 0
+  runtime.setBillingEventSink((event) => {
+    if (listeners.size === 0 || deliveredEvents >= 12) return
+    deliveredEvents += 1
+    queueMicrotask(() => {
+      for (const listener of listeners) listener(event)
+    })
+  })
+  runtime.install()
+
+  // Model an already-visible purchase state. A stable resume must not re-publish it.
+  mainHarness.purchaseOnState?.({
+    purchaseAttemptId: 'pur_fixture', state: 'payment_processing', watcher: 'active',
+    amountJpy: 1_000, creditSen: 1_000, priceVersion: 'v1',
+    checkoutExpiresAt: '2026-08-30T00:00:00Z', paidAt: null, creditedAt: null,
+    supportReference: null, localSupportReference: null
+  })
+
+  const invoke = (channel: string, ...args: unknown[]) => {
+    const handler = mainHarness.handlers.get(channel)
+    if (!handler) throw new Error(`missing handler: ${channel}`)
+    return handler({}, ...args)
+  }
+  const commercialAuth = vi.fn(() => invoke(IPC.R2M.COMMERCIAL_AUTH_GET))
+  const commercialRefreshAccount = vi.fn(() => invoke(IPC.R2M.COMMERCIAL_ACCOUNT_REFRESH))
+  const commercialQuota = vi.fn(() => invoke(IPC.R2M.COMMERCIAL_QUOTA_GET))
+  const commercialConsents = vi.fn(() => invoke(IPC.R2M.COMMERCIAL_CONSENTS_GET))
+  window.cockpit = {
+    commercialAuth,
+    commercialRefreshAccount,
+    commercialQuota,
+    commercialConsents,
+    commercialRedeemAdmission: vi.fn(),
+    on: vi.fn((channel: string, listener: (payload: unknown) => void) => {
+      if (channel !== IPC.M2R.COMMERCIAL_RELAY_EVENT) return () => undefined
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    })
+  } as never
+  return {
+    commercialRefreshAccount,
+    commercialQuota,
+    deliveredEvents: () => deliveredEvents,
+    emit(payload: unknown): void {
+      for (const listener of listeners) listener(payload)
+    }
+  }
+}
+
+beforeEach(() => {
+  mainHarness.handlers.clear()
+  mainHarness.purchaseOnState = null
+  mainHarness.quota = {
+    balanceJpy: 1_000,
+    estimatedSecondsByMode: { listen: 100, consecutive: 50, simul: 30 },
+    warnLevel: null,
+    computedAt: '2026-08-29T00:00:00Z',
+    expiryFacts: []
+  }
+})
 
 afterEach(() => {
   delete window.cockpit
@@ -118,5 +289,60 @@ describe('commercial support/account lifecycle renderer consumer', () => {
     await user.click(screen.getByRole('button', { name: 'アカウント削除を要求' }))
     expect(remove).toHaveBeenCalledWith('delete-account')
     expect(await screen.findByRole('status')).toHaveTextContent('削除要求を受け付けました')
+  })
+})
+
+describe('SPECS Commercial課金表示 / M-3 relay event convergence', () => {
+  it('同一quota/purchaseの実イベント再配送はaccount refreshを2回以内で不動点にする', async () => {
+    const fixture = installRuntimeCockpit()
+    render(<CommercialAccountSettings />)
+
+    await waitFor(() => expect(fixture.commercialRefreshAccount).toHaveBeenCalled())
+    await new Promise((resolve) => window.setTimeout(resolve, 50))
+    expect(fixture.commercialRefreshAccount.mock.calls.length).toBeLessThanOrEqual(2)
+  })
+
+  it('quotaが変化した時だけイベントを1回再配送しaccount表示を更新する', async () => {
+    const fixture = installRuntimeCockpit()
+    render(<CommercialAccountSettings />)
+    expect(await screen.findByText(/残高 ¥1,000/)).toBeVisible()
+    await new Promise((resolve) => window.setTimeout(resolve, 20))
+
+    const before = fixture.deliveredEvents()
+    mainHarness.quota = {
+      ...mainHarness.quota,
+      balanceJpy: 900,
+      estimatedSecondsByMode: { listen: 60, consecutive: 30, simul: 20 },
+      computedAt: '2026-08-29T00:01:00Z'
+    }
+    await fixture.commercialRefreshAccount()
+
+    expect(await screen.findByText(/残高 ¥900/)).toBeVisible()
+    await new Promise((resolve) => window.setTimeout(resolve, 20))
+    expect(fixture.deliveredEvents() - before).toBe(1)
+  })
+
+  it('Headerはmoney_snapshot payloadで更新し他relay eventからserver GETを発火しない', async () => {
+    const fixture = installRuntimeCockpit()
+    render(<CommercialHeaderStatus />)
+    expect(await screen.findByText(/残り約2分/)).toBeVisible()
+    expect(fixture.commercialQuota).toHaveBeenCalledTimes(1)
+
+    fixture.emit({ type: 'purchase_status', purchase: { state: 'payment_processing' } })
+    await new Promise((resolve) => window.setTimeout(resolve, 0))
+    expect(fixture.commercialQuota).toHaveBeenCalledTimes(1)
+
+    fixture.emit({
+      type: 'money_snapshot',
+      money: {
+        kind: 'commercial_balance',
+        balanceJpy: 900,
+        estimatedSecondsByMode: { listen: 300, consecutive: 150, simul: 100 },
+        warnLevelByMode: { listen: 20, consecutive: 20, simul: 20 },
+        freshness: { kind: 'fresh', computedAt: '2026-08-29T00:01:00Z' }
+      }
+    })
+    expect(await screen.findByText(/残り約5分/)).toBeVisible()
+    expect(fixture.commercialQuota).toHaveBeenCalledTimes(1)
   })
 })
