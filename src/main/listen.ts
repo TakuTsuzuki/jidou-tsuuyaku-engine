@@ -1172,6 +1172,11 @@ export class ListenPipeline {
     this.session = session
     this.remoteProvidesTranslations = session.providesTranslations === true
     this.remoteStabilizationEnabled = usesClientTranscriptStabilization(provider.name)
+    // T131/CORE-0: どの起動経路から来ても、確立成功を単一の同期点として
+    // retry timerと連続失敗予算をリセットする。片側だけのリセットを作らない。
+    this.clearRemoteRetry()
+    this.remoteRetryAttempts = 0
+    this.remoteRetryExhausted = false
     return provider.name
   }
 
@@ -1273,8 +1278,6 @@ export class ListenPipeline {
     try {
       const providerName = await this.startRemoteSession(forceLocal)
       if (!this.status.listening) return
-      this.remoteRetryAttempts = 0
-      this.remoteRetryExhausted = false
       this.closeSttGap('recovered')
       this.sendStatus({
         sttReady: true,
@@ -1294,8 +1297,6 @@ export class ListenPipeline {
     try {
       const providerName = await this.startRemoteSession(forceLocal)
       if (!this.status.listening) return
-      this.remoteRetryAttempts = 0
-      this.remoteRetryExhausted = false
       this.closeSttGap('ready')
       this.sendStatus({
         sttReady: true,
@@ -1329,19 +1330,22 @@ export class ListenPipeline {
   }
 
   private scheduleRemoteRetry(forceLocal: boolean): void {
-    if (!this.status.listening || this.remoteRetryTimer || this.remoteRetryExhausted) return
-    const delay = STT_RETRY_DELAYS_MS[this.remoteRetryAttempts]
-    if (delay === undefined) {
+    if (!this.status.listening || this.remoteRetryTimer) return
+    let delay = this.remoteRetryExhausted
+      ? config.listen.stt.retry.exhaustedIntervalMs
+      : config.listen.stt.retry.delaysMs[this.remoteRetryAttempts]
+    if (delay === undefined && !this.remoteRetryExhausted) {
       this.remoteRetryExhausted = true
+      const intervalSec = Math.round(config.listen.stt.retry.exhaustedIntervalMs / 1_000)
       this.sendStatus({
         sttReady: false,
-        message: '音声認識を開始できません。録音は継続しています。状態を確認して手動で再試行してください。'
+        message: `音声認識を開始できません。録音は継続し、${intervalSec}秒ごとに自動で再試行を続けます。`
       })
-      return
+      delay = config.listen.stt.retry.exhaustedIntervalMs
     }
     this.remoteRetryTimer = setTimeout(() => {
       this.remoteRetryTimer = null
-      this.remoteRetryAttempts++
+      if (!this.remoteRetryExhausted) this.remoteRetryAttempts++
       void this.attemptScheduledRemoteRetry(forceLocal)
     }, delay)
   }
@@ -1351,7 +1355,6 @@ export class ListenPipeline {
     try {
       const providerName = await this.startRemoteSession(forceLocal)
       if (!this.status.listening) return
-      this.remoteRetryExhausted = false
       this.closeSttGap('recovered')
       this.sendStatus({
         sttReady: true,
@@ -2272,10 +2275,7 @@ function translationFailureOutcome(error: unknown): Extract<TranslationTerminalO
   return { kind: 'failed', retryable: true, reason: 'adapter-failed' }
 }
 
-/** LF-14: initial failure後のremote STT retryはこの5回で打ち切る。 */
-const STT_RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 16_000] as const
-
-/** 自分chの既存health retry。remote chは上のLF-14 bounded timerが所有する。 */
+/** 自分chの既存health retry。remote chはconfig.listen.stt.retryのtimerが所有する。 */
 const HEALTH_CHECK_INTERVAL_MS = 2_000
 const RESTART_BACKOFF_MIN_MS = 1_000
 const RESTART_BACKOFF_MAX_MS = 30_000

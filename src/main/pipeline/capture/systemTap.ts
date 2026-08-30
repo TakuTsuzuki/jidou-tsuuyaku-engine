@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import { PCM16_16K_MONO_FORMAT, PCM_FRAME_BYTES } from '@shared/pcm'
+import { config } from '../../config'
 
 export interface SystemTapHandle {
   /** audio-tapのAudioUnitが起動し、フレーム取込可能になったことを示す。 */
@@ -27,8 +28,6 @@ export function reframe(
 
 /** S6-9改2: 既定出力デバイス変更でヘルパーが自ら終了するときのexitコード(親が追従再起動する) */
 export const TAP_EXIT_DEVICE_CHANGED = 3
-const TAP_RESTART_DELAY_MS = 1000
-const TAP_MAX_RESTARTS_PER_MINUTE = 6
 
 export function startSystemTap(
   helperPath: string,
@@ -40,6 +39,9 @@ export function startSystemTap(
   let errorReported = false
   let restartCount = 0
   let restartWindowStart = Date.now()
+  let stormMode = false
+  let restartTimer: ReturnType<typeof setTimeout> | null = null
+  let stabilityTimer: ReturnType<typeof setTimeout> | null = null
   let readySettled = false
   let resolveReady!: (ready: boolean) => void
   const ready = new Promise<boolean>((resolve) => {
@@ -55,6 +57,31 @@ export function startSystemTap(
     errorReported = true
     resolveReady(false)
     onError(message)
+  }
+
+  const clearStabilityTimer = (): void => {
+    if (stabilityTimer) clearTimeout(stabilityTimer)
+    stabilityTimer = null
+  }
+
+  const beginStabilityWindow = (): void => {
+    clearStabilityTimer()
+    stabilityTimer = setTimeout(() => {
+      stabilityTimer = null
+      if (stopping) return
+      restartCount = 0
+      restartWindowStart = Date.now()
+      if (!stormMode) return
+      stormMode = false
+      onError('System audio tap recovered after stable operation')
+    }, config.systemTap.stableRunMs)
+  }
+
+  const scheduleLaunch = (delayMs: number): void => {
+    restartTimer = setTimeout(() => {
+      restartTimer = null
+      launch()
+    }, delayMs)
   }
 
   const launch = (): void => {
@@ -104,10 +131,12 @@ export function startSystemTap(
             proc.kill('SIGTERM')
             return
           }
+          const becameReady = !formatReady
           formatReady = true
           for (const chunk of pendingStdout) ingest(chunk)
           pendingStdout = []
           resolveReady(true)
+          if (becameReady) beginStabilityWindow()
         }
       } catch {
         reportError(`Invalid audio-tap status: ${line}`)
@@ -135,26 +164,32 @@ export function startSystemTap(
     })
 
     proc.on('close', (code, signal) => {
+      clearStabilityTimer()
       if (stderrCarry.length > 0) inspectStatusLine(stderrCarry)
       if (stopping) return
       // S6-9改2/R10: ヘルパーの終了は自動再起動で自己回復する。
       // exit 3=既定出力デバイス変更の追従(実地: Shokz再接続後に相手の書き起こしが全滅)。
-      // その他の不意の死も再起動で救い、暴走ループだけ頻度上限で打ち切る
+      // その他の不意の死も再起動で救う。暴走時は打ち切らず、低頻度へ移行する。
       const now = Date.now()
-      if (now - restartWindowStart > 60_000) {
+      if (!stormMode && now - restartWindowStart > config.systemTap.restartWindowMs) {
         restartCount = 0
         restartWindowStart = now
       }
-      if (restartCount < TAP_MAX_RESTARTS_PER_MINUTE) {
+      if (!stormMode && restartCount < config.systemTap.maxRestartsPerWindow) {
         restartCount += 1
         if (code !== TAP_EXIT_DEVICE_CHANGED) {
           const reason = signal === null ? `exit code ${code ?? 'unknown'}` : `signal ${signal}`
           console.warn(`[tap] unexpected exit (${reason}); restarting`)
         }
-        setTimeout(launch, TAP_RESTART_DELAY_MS)
+        scheduleLaunch(config.systemTap.restartDelayMs)
       } else {
         const reason = signal === null ? `exit code ${code ?? 'unknown'}` : `signal ${signal}`
-        reportError(`System audio tap keeps exiting (${reason})`)
+        if (!stormMode) {
+          stormMode = true
+          const backoffSec = Math.round(config.systemTap.stormBackoffMs / 1_000)
+          onError(`System audio tap keeps exiting (${reason}); retrying every ${backoffSec} seconds`)
+        }
+        scheduleLaunch(config.systemTap.stormBackoffMs)
       }
     })
   }
@@ -166,6 +201,9 @@ export function startSystemTap(
     stop(): void {
       if (stopping) return
       stopping = true
+      if (restartTimer) clearTimeout(restartTimer)
+      restartTimer = null
+      clearStabilityTimer()
       child?.stdin?.end()
       child?.kill('SIGTERM')
     }

@@ -77,15 +77,3 @@ export function bindSpeechTerminalOutcome(effectKey: string, fact: PlaybackTermi
   return { ...fact, effectKey }
 }
 
-export function speechOutcomeLabel(outcome: SpeechTerminalOutcome): string {
-  switch (outcome.kind) {
-    case 'ninjamic-payload-committed': return 'NinjaMicへのpayload送出をnmwr/v2で確認済み'
-    case 'driver-progress-observed': return 'driver進行を観測(payload送出は未確認)'
-    case 'relay-provider-accepted': return 'relay provider受理済み(参加者提示未確認)'
-    case 'remote-delivery-ack': return 'remote delivery ack確認済み'
-    case 'playback-completed': return `再生完了・route未確認(${outcome.routeProof})`
-    case 'undelivered': return `未送出(${outcome.reason})`
-    case 'cancelled': return '送出取消'
-    case 'failed': return `送出失敗(${outcome.reason}, retryable=${outcome.retryable})`
-  }
-}

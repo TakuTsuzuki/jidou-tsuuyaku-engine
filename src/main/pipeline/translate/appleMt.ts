@@ -1,9 +1,10 @@
 import { execFile, spawn, type ChildProcessByStdio } from 'node:child_process'
-import { existsSync, mkdirSync, statSync } from 'node:fs'
+import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import type { Lang } from '@shared/types'
 import type { TranslateRequest, Translator } from './Translator'
+import { swiftHelperNeedsBuild } from '../../swiftHelper'
 
 /**
  * S27-7/S30-3: Apple Translation.framework(macOS 26+)によるオンデバイス字幕翻訳。
@@ -32,17 +33,19 @@ export interface AppleMtOptions {
    * レーン分離でプロセス数が増えるため、使っていないレーンは必ず畳む
    */
   idleShutdownMs: number
+  /** テストから注入可能。productionはElectronのapp.isPackagedで判定する。 */
+  isPackaged?: boolean
 }
 
 let buildPromise: Promise<void> | null = null
 
 async function ensureHelper(opts: AppleMtOptions): Promise<void> {
-  if (
-    existsSync(opts.helperBin) &&
-    statSync(opts.helperBin).mtimeMs >= statSync(opts.helperSrc).mtimeMs
-  ) {
-    return
-  }
+  if (!swiftHelperNeedsBuild({
+    helperBin: opts.helperBin,
+    helperSrc: opts.helperSrc,
+    label: 'translate-apple',
+    isPackaged: opts.isPackaged
+  })) return
   buildPromise ??= new Promise<void>((resolve, reject) => {
     mkdirSync(dirname(opts.helperBin), { recursive: true })
     execFile('swiftc', ['-O', opts.helperSrc, '-o', opts.helperBin], (err) =>

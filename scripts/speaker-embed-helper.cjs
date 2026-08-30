@@ -2,6 +2,8 @@
 
 const readline = require('node:readline')
 
+const nodePath = process.env.NODE_PATH?.trim() || '(unset)'
+
 function write(message) {
   process.stdout.write(`${JSON.stringify(message)}\n`)
 }
@@ -14,7 +16,8 @@ try {
   extractor = new SpeakerEmbeddingExtractor({ model, provider: 'cpu', debug: 0 })
   write({ ready: true, dim: extractor.dim })
 } catch (error) {
-  write({ ready: false, error: error instanceof Error ? error.message : String(error) })
+  const message = error instanceof Error ? error.message : String(error)
+  write({ ready: false, error: `${message}; sherpa-onnx-node NODE_PATH=${nodePath}` })
   process.exitCode = 1
   setImmediate(() => process.exit(1))
 }

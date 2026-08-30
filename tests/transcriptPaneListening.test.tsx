@@ -18,7 +18,7 @@ describe('S3/S26: 発言ログの開始状態', () => {
     expect(screen.queryByText(/「● 開始」で聞き取りを始めます/u)).toBeNull()
   })
 
-  it('live/history共通paneでtranslationとdeliveryの非成功を表示する', () => {
+  it('terminal outcomeを発言ログへ表示しない(2026-08-30裁定: 内部観測専用)', () => {
     render(<TranscriptPane
       segments={[{
         id: 'outcome', speaker: 'me', lang: 'ja', text: '確認', isFinal: true, startMs: 0,
@@ -30,7 +30,9 @@ describe('S3/S26: 発言ログの開始状態', () => {
       }]}
       meetingLang="en" myLang="ja" listening={false} onPaneMenu={() => undefined}
     />)
-    expect(screen.getByText('driver進行を観測(payload送出は未確認)')).toBeTruthy()
-    expect(screen.getByText('English訳失敗(rate-limited, retryable=true)')).toBeTruthy()
+    expect(screen.getByText('確認')).toBeTruthy()
+    expect(screen.queryByText(/driver進行/)).toBeNull()
+    expect(screen.queryByText(/訳失敗/)).toBeNull()
+    expect(document.querySelector('[data-terminal-outcomes]')).toBeNull()
   })
 })

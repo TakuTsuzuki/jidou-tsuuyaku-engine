@@ -8,6 +8,7 @@ import {
   appendRelayQuery,
   buildClientAudio,
   buildStartSessionRequest,
+  decodeRelayServerEvent,
   decideRelayClose,
   decideRelaySessionRetry,
   decideRelaySessionEnded,
@@ -16,6 +17,7 @@ import {
   reduceRelayAvailability
 } from '../src/main/commercial/relay/protocol'
 import { createApplicationSelection, type RelayCloudAttemptEpoch } from '@shared/languageProfile'
+import { PRODUCT_TO_WIRE_V1 } from '@shared/generated/languageCapabilities'
 import { catalogFixture } from './fixtures/languageCatalog'
 import { RelaySessionApi } from '../src/main/commercial/relay/http'
 import {
@@ -203,6 +205,39 @@ describe('S39 relay contract pure logic', () => {
         normalized_events: ['stt', 'translation', 'usage_evidence']
       }
     })
+  })
+
+  it('T135/CORE-5: translation_resultはko / zhを含むCore12の全relay wire言語を受理する', () => {
+    const languages = Object.values(PRODUCT_TO_WIRE_V1)
+    expect(languages).toEqual(expect.arrayContaining(['ko', 'zh']))
+    for (const language of languages) {
+      const event = {
+        type: 'translation_result',
+        seq: 1,
+        session_generation: 1,
+        segment_id: `segment-${language}`,
+        lane: 'remote',
+        language,
+        text: 'translated',
+        done: true
+      }
+      expect(decodeRelayServerEvent(event)).toEqual(event)
+    }
+  })
+
+  it('T135/CORE-5: translation_resultはautoと未知言語を拒否する', () => {
+    for (const language of ['auto', 'xx']) {
+      expect(() => decodeRelayServerEvent({
+        type: 'translation_result',
+        seq: 1,
+        session_generation: 1,
+        segment_id: `segment-${language}`,
+        lane: 'remote',
+        language,
+        text: 'translated',
+        done: true
+      })).toThrow('protocol_error')
+    }
   })
 
   it('S11-6: cloudAttemptだけからDTOを作り、auto/same/direct/不完全tupleをPOST前に拒否する', () => {

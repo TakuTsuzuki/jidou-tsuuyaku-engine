@@ -2,11 +2,9 @@ import { createHash } from 'node:crypto'
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { spawnSync } from 'node:child_process'
 import { describe, expect, it } from 'vitest'
 
 const root = resolve(__dirname, '..')
-const checker = join(root, 'scripts/check-whisper-release-assets.mjs')
 const runtimeRelative = 'vendor/whisper.cpp/build/bin'
 const regularFiles = [
   'libggml-base.0.18.1.dylib',
@@ -81,11 +79,33 @@ function writeFixture(fixtureRoot: string): string {
   return manifestPath
 }
 
-function run(fixtureRoot: string) {
-  return spawnSync(process.execPath, [checker, `--root=${fixtureRoot}`], { cwd: root, encoding: 'utf8' })
-}
-
 describe('clean release whisper.cpp asset materialization', () => {
+  it('T130 LC_RPATH解析は絶対pathを拒否し、@loader_pathを必須にする', async () => {
+    const { assertPortableMachORpaths, parseMachORpaths } = await import('../scripts/whisper-release-assets-lib.mjs')
+    const temporaryBuild = '/private/var/folders/example with spaces/jido-whisper-release-build-123/build/bin'
+    const otool = [
+      'Load command 12',
+      '          cmd LC_LOAD_DYLIB',
+      '      cmdsize 64',
+      '         name /usr/lib/libc++.1.dylib (offset 24)',
+      'Load command 13',
+      '          cmd LC_RPATH',
+      '      cmdsize 120',
+      `         path ${temporaryBuild} (offset 12)`,
+      'Load command 14',
+      '          cmd LC_RPATH',
+      '      cmdsize 40',
+      '         path @loader_path (offset 12)'
+    ].join('\n')
+
+    const rpaths = parseMachORpaths(otool)
+    expect(rpaths).toEqual([temporaryBuild, '@loader_path'])
+    expect(() => assertPortableMachORpaths('whisper-server', rpaths)).toThrow(temporaryBuild)
+    expect(() => assertPortableMachORpaths('whisper-server', ['@loader_path'])).not.toThrow()
+    expect(() => assertPortableMachORpaths('whisper-server', ['@loader_path/../Frameworks'])).not.toThrow()
+    expect(() => assertPortableMachORpaths('whisper-server', [])).toThrow('@loader_path')
+  })
+
   it('build/preflightがpinned local source materializerとlineage checkerを必ず通す', () => {
     const build = readFileSync(join(root, 'scripts/build-edition.sh'), 'utf8')
     const preflight = readFileSync(join(root, 'scripts/preflight-dist.sh'), 'utf8')
@@ -93,43 +113,35 @@ describe('clean release whisper.cpp asset materialization', () => {
     expect(preflight).toContain('check-whisper-release-assets.mjs')
   })
 
-  it('exact source authority・runtime setのpositiveを通し、missing/stale/extraを拒否する', () => {
+  it('exact source authority・runtime setのpositiveを通し、missing/stale/extraを拒否する', async () => {
+    const { verifyWhisperReleaseAssetLineage } = await import('../scripts/whisper-release-assets-lib.mjs')
     const fixtureRoot = mkdtempSync(join(tmpdir(), 'jido-whisper-assets-'))
     try {
       const manifestPath = writeFixture(fixtureRoot)
-      const positive = run(fixtureRoot)
-      expect(positive.status, positive.stdout + positive.stderr).toBe(0)
+      expect(() => verifyWhisperReleaseAssetLineage(fixtureRoot)).not.toThrow()
 
       const server = join(fixtureRoot, runtimeRelative, 'whisper-server')
       const originalServer = readFileSync(server)
       const mutatedServer = Buffer.from(originalServer)
       mutatedServer[mutatedServer.length - 1] ^= 1
       writeFileSync(server, mutatedServer)
-      const stale = run(fixtureRoot)
-      expect(stale.status).not.toBe(0)
-      expect(stale.stderr).toContain('SHA-256 mismatch')
+      expect(() => verifyWhisperReleaseAssetLineage(fixtureRoot)).toThrow('SHA-256 mismatch')
 
       writeFileSync(server, originalServer)
       chmodSync(server, 0o755)
       unlinkSync(server)
-      const missing = run(fixtureRoot)
-      expect(missing.status).not.toBe(0)
-      expect(missing.stderr).toContain('missing runtime file: whisper-server')
+      expect(() => verifyWhisperReleaseAssetLineage(fixtureRoot)).toThrow('missing runtime file: whisper-server')
 
       writeFileSync(server, originalServer)
       chmodSync(server, 0o755)
       writeFileSync(join(fixtureRoot, runtimeRelative, 'unreviewed.dylib'), 'extra')
-      const extra = run(fixtureRoot)
-      expect(extra.status).not.toBe(0)
-      expect(extra.stderr).toContain('unexpected runtime entry: unreviewed.dylib')
+      expect(() => verifyWhisperReleaseAssetLineage(fixtureRoot)).toThrow('unexpected runtime entry: unreviewed.dylib')
 
       rmSync(join(fixtureRoot, runtimeRelative, 'unreviewed.dylib'))
       const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
       manifest.source.commit = '0'.repeat(40)
       writeFileSync(manifestPath, JSON.stringify(manifest))
-      const wrongAuthority = run(fixtureRoot)
-      expect(wrongAuthority.status).not.toBe(0)
-      expect(wrongAuthority.stderr).toContain('source authority mismatch')
+      expect(() => verifyWhisperReleaseAssetLineage(fixtureRoot)).toThrow('source authority mismatch')
     } finally {
       rmSync(fixtureRoot, { recursive: true, force: true })
     }

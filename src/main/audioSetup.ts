@@ -18,6 +18,7 @@ import {
   decodeNinjaMicWriterDiagnosticsV1,
   type NinjaMicWriterDiagnosticsV1
 } from './audio/NinjaMicWriterDiagnostics'
+import { swiftHelperNeedsBuild } from './swiftHelper'
 
 const run = promisify(execFile)
 const projectRoot = appRoot
@@ -35,10 +36,23 @@ const stateFile = (): string => join(app.getPath('userData'), 'audio-state.json'
  * 計画(audioPlan.ts, テスト済み)をCoreAudioヘルパーで実行する
  */
 
-async function ensureHelper(): Promise<void> {
-  if (existsSync(HELPER) && statSync(HELPER).mtimeMs >= statSync(HELPER_SRC).mtimeMs) return
-  mkdirSync(dirname(HELPER), { recursive: true })
-  await run('swiftc', ['-O', HELPER_SRC, '-o', HELPER])
+export interface AudioSetupHelperOptions {
+  isPackaged?: boolean
+  helperBin?: string
+  helperSrc?: string
+}
+
+async function ensureHelper(options: AudioSetupHelperOptions = {}): Promise<void> {
+  const helperBin = options.helperBin ?? HELPER
+  const helperSrc = options.helperSrc ?? HELPER_SRC
+  if (!swiftHelperNeedsBuild({
+    helperBin,
+    helperSrc,
+    label: 'audio-setup',
+    isPackaged: options.isPackaged
+  })) return
+  mkdirSync(dirname(helperBin), { recursive: true })
+  await run('swiftc', ['-O', helperSrc, '-o', helperBin])
 }
 
 async function ensureDiagnosticsHelper(): Promise<void> {
@@ -49,9 +63,9 @@ async function ensureDiagnosticsHelper(): Promise<void> {
   }
 }
 
-export async function audioStatus(): Promise<AudioStatus> {
-  await ensureHelper()
-  const { stdout } = await run(HELPER, ['status'])
+export async function audioStatus(options: AudioSetupHelperOptions = {}): Promise<AudioStatus> {
+  await ensureHelper(options)
+  const { stdout } = await run(options.helperBin ?? HELPER, ['status'])
   return JSON.parse(stdout) as AudioStatus
 }
 
