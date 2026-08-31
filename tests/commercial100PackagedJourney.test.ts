@@ -83,6 +83,8 @@ describe('commercial-100 packaged customer journey oracle', () => {
       '../scripts/e2e/commercial-100-packaged-journey.ts'
     ), 'utf8')
     expect(source).toContain('Contents/Resources/app.asar')
+    expect(source).toContain('infoPlist.CFBundleExecutable')
+    expect(source).not.toContain("basename(appPath, '.app')")
     expect(source).toContain("extractFile(asarPath, 'out/main/index.js')")
     expect(source).toContain("extractFile(asarPath, 'out/preload/index.js')")
     expect(source).toContain("manifest.edition !== 'commercial'")

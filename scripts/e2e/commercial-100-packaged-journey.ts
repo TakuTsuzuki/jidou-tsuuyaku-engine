@@ -35,7 +35,6 @@ const appPath = join(isolatedAppRoot, basename(sourceAppPath))
 if (existsSync(sourceAppPath)) {
   cpSync(sourceAppPath, appPath, { recursive: true, dereference: false, preserveTimestamps: true })
 }
-const packagedExecutable = join(appPath, 'Contents/MacOS', basename(appPath, '.app'))
 // Playwright cannot attach its CDP harness to the Hardened Runtime packaged executable.
 // It therefore boots the exact packaged app.asar with the pinned local Electron test host.
 // Signature/notary identity remains a separate external ceremony and is never claimed here.
@@ -146,6 +145,17 @@ function assertPackagedBytes(): {
       }
   appDirectorySha256: string
 } {
+  const infoPlist = JSON.parse(execFileSync('/usr/bin/plutil', [
+    '-convert', 'json', '-o', '-', join(appPath, 'Contents/Info.plist')
+  ], { encoding: 'utf8' })) as {
+    CFBundleExecutable?: unknown
+    CFBundleURLTypes?: Array<{ CFBundleURLName?: unknown; CFBundleURLSchemes?: unknown }>
+  }
+  if (typeof infoPlist.CFBundleExecutable !== 'string' ||
+    infoPlist.CFBundleExecutable.length === 0 || /[/\\]/u.test(infoPlist.CFBundleExecutable)) {
+    throw new Error('packaged Info.plist does not declare a safe CFBundleExecutable')
+  }
+  const packagedExecutable = join(appPath, 'Contents/MacOS', infoPlist.CFBundleExecutable)
   if (!existsSync(packagedExecutable) || !existsSync(testHostExecutable) || !existsSync(asarPath)) {
     throw new Error(`packaged Commercial app is missing: ${appPath}`)
   }
@@ -280,11 +290,6 @@ function assertPackagedBytes(): {
     throw new Error('packaged Commercial runtime config is missing, drifted, or not publishable-key-only')
   }
 
-  const infoPlist = JSON.parse(execFileSync('/usr/bin/plutil', [
-    '-convert', 'json', '-o', '-', join(appPath, 'Contents/Info.plist')
-  ], { encoding: 'utf8' })) as {
-    CFBundleURLTypes?: Array<{ CFBundleURLName?: unknown; CFBundleURLSchemes?: unknown }>
-  }
   if (!Array.isArray(infoPlist.CFBundleURLTypes) || infoPlist.CFBundleURLTypes.length !== 1 ||
     infoPlist.CFBundleURLTypes[0]?.CFBundleURLName !== '自動通訳くん Commercial OAuth callback' ||
     JSON.stringify(infoPlist.CFBundleURLTypes[0]?.CFBundleURLSchemes) !== JSON.stringify(['jidotsuyaku'])) {

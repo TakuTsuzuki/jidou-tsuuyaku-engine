@@ -81,3 +81,21 @@ updated: 2026-08-31
   publish-free getterへ変更する。mainはedition identityでdirect providerを禁止し、PKCEをsingle-flight化する。
 - artifact側は既存`commercial-100` resource/callback/pre-sign gateを変更しない。再ceremonyのprofile selectorを
   `commercial-live-initial`からcustomer `commercial-100`へ正し、dependency artifactは再利用しない。
+
+## K5 negative/restored oracles
+
+- Node 20.19.3 focusedは未認証pending、signed-out effect zero、quota timeout→retry、entitlement false/blocked、
+  relay event publish-free、login rejection復旧、PKCE concurrent single-flight、Commercial config欠落時の
+  provider fail-closeを通した。artifact factory 21/21はlocal Unix socket許可下で通過した。
+- clean `commercial-100` buildはengine `f93918a4a6392897c262538bbadf484fbaafd4f6`、root
+  `2359ab48330e7acc56b631e5e3e028da45721896`、server
+  `ce2013412331aebacdabdc957195163d6f971e1d`、drivers
+  `fdc9f046dad1029911407802574e5b8d3750f265`をbind。unsigned app factory SHA-256
+  (directory-tree-v1)は`4d36b796c0c538d22bcce62d66fd3395162eeb03eb13b424f2efe9deb35a3e5e`、
+  app.asar SHA-256は`1bedf2bc4e150d1bf7cfe89851d8324e0335c62aecc6ea03599088ca86e147e5`。
+- actual packaged-asar UI oracleは通常clickでPASS。表示は`ログイン後に利用状況`、`モード: クラウド`、
+  `クラウド利用: ログイン後に確認`、login enabled。click前external/network 0、click後intercepted
+  `openExternal` 1、network 0。authorizeはexact Supabase origin、Google、PKCE、
+  `jidotsuyaku://auth/callback`。quit前後のapp treeは不変だった。
+- oracle自身が`.app`ファイル名を実行名と仮定し、factoryの`unsigned-commercial-100.app`を誤ってmissingに
+  したため、actual `Info.plist/CFBundleExecutable`をclosed validationして解決するよう修正した。
