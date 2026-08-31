@@ -62,6 +62,7 @@ export const FACTORY_PROFILES = Object.freeze({
     unsignedDmgId: 'unsignedPersonalDmg',
     signedDmgInputName: 'unsignedPersonalDmg',
     signedDmgOutputName: 'signed-personal-dmg',
+    notaryDmgInputName: 'signedPersonalDmg',
     terminalDmgId: 'personalDmg',
     terminalSbomId: 'sbom',
     publishDmgReceiptName: 'personal-dmg-store-receipt'
@@ -79,6 +80,7 @@ export const FACTORY_PROFILES = Object.freeze({
     unsignedDmgId: 'unsignedCommercialSandboxDmg',
     signedDmgInputName: 'unsignedCommercialSandboxDmg',
     signedDmgOutputName: 'signed-commercial-sandbox-dmg',
+    notaryDmgInputName: 'signedCommercialSandboxDmg',
     terminalDmgId: 'commercialSandboxDmg',
     terminalSbomId: 'commercialSandboxSbom',
     publishDmgReceiptName: 'commercial-sandbox-dmg-store-receipt'
@@ -96,6 +98,7 @@ export const FACTORY_PROFILES = Object.freeze({
     unsignedDmgId: 'unsignedCommercialLiveDmg',
     signedDmgInputName: 'unsignedCommercialLiveDmg',
     signedDmgOutputName: 'signed-commercial-live-dmg',
+    notaryDmgInputName: 'signedCommercialLiveDmg',
     terminalDmgId: 'commercialLiveDmg',
     terminalSbomId: 'commercialLiveSbom',
     publishDmgReceiptName: 'commercial-live-dmg-store-receipt'
@@ -113,6 +116,7 @@ export const FACTORY_PROFILES = Object.freeze({
     unsignedDmgId: 'unsignedCommercial100Dmg',
     signedDmgInputName: 'unsignedCommercial100Dmg',
     signedDmgOutputName: 'signed-commercial-100-dmg',
+    notaryDmgInputName: 'signedCommercial100Dmg',
     terminalDmgId: 'commercial100Dmg',
     terminalSbomId: 'commercial100Sbom',
     publishDmgReceiptName: 'commercial-100-dmg-store-receipt'
@@ -142,7 +146,8 @@ function sorted(value) {
 export const canonicalString = (value) => JSON.stringify(sorted(value))
 export const sha256Bytes = (bytes) => createHash('sha256').update(bytes).digest('hex')
 export const sha256File = (path) => sha256Bytes(readFileSync(path))
-const now = () => new Date().toISOString().replace(/\.\d{3}Z$/u, '.000Z')
+export const artifactTimestamp = (instant = new Date()) => instant.toISOString()
+const now = () => artifactTimestamp()
 
 function requireSha(value, label) {
   if (!SHA256.test(value ?? '')) throw new ArtifactFactoryError(`${label} must be lowercase sha256`)
@@ -183,6 +188,7 @@ function validateLogicalName(name) {
 export function directoryTreeManifest(root) {
   const absolute = resolve(root)
   requireDirectory(absolute, 'directory-tree-v1 root')
+  const canonicalRoot = realpathSync(absolute)
   const rootInfo = lstatSync(absolute)
   if (modeString(rootInfo) !== '0755' || rootInfo.mtimeMs !== 0) {
     throw new ArtifactFactoryError('directory-tree-v1 root metadata is not normalized')
@@ -214,11 +220,19 @@ export function directoryTreeManifest(root) {
           throw new ArtifactFactoryError(`unsafe symlink target: ${logical}`)
         }
         const resolved = resolve(dirname(child), target)
-        const contained = relative(absolute, resolved)
-        if (contained === '..' || contained.startsWith(`..${sep}`) || isAbsolute(contained) || !existsSync(resolved)) {
+        const lexicalTarget = relative(absolute, resolved)
+        if (lexicalTarget === '..' || lexicalTarget.startsWith(`..${sep}`) || isAbsolute(lexicalTarget)) {
           throw new ArtifactFactoryError(`escaping/dangling symlink: ${logical}`)
         }
-        const relativeTarget = relative(absolute, resolved).split(sep).join('/')
+        let canonicalTarget
+        try { canonicalTarget = realpathSync(resolved) } catch {
+          throw new ArtifactFactoryError(`escaping/dangling symlink: ${logical}`)
+        }
+        const contained = relative(canonicalRoot, canonicalTarget)
+        if (contained === '..' || contained.startsWith(`..${sep}`) || isAbsolute(contained)) {
+          throw new ArtifactFactoryError(`escaping/dangling symlink: ${logical}`)
+        }
+        const relativeTarget = contained.split(sep).join('/')
         symlinks.set(logical, relativeTarget)
         entries.push({ path: logical, kind: 'symlink', mode: '0755', target })
       } else {
@@ -283,7 +297,12 @@ function normalizeTree(root) {
 function copyTreeNoReplace(source, destination) {
   if (existsSync(destination)) throw new ArtifactFactoryError(`output already exists: ${destination}`)
   mkdirSync(dirname(destination), { recursive: true })
-  cpSync(source, destination, { recursive: true, dereference: false, errorOnExist: true })
+  cpSync(source, destination, {
+    recursive: true,
+    dereference: false,
+    verbatimSymlinks: true,
+    errorOnExist: true
+  })
   normalizeTree(destination)
 }
 
@@ -517,7 +536,7 @@ export function writeCanonicalNoReplace(path, value) {
   let handle
   try {
     handle = openSync(temporary, 'wx', 0o600)
-    writeSync(handle, `${canonicalString(value)}\n`)
+    writeSync(handle, canonicalString(value))
     fsyncSync(handle)
     closeSync(handle)
     handle = undefined
@@ -593,15 +612,21 @@ function exactKeys(value, expected, label) {
 
 function validateHello(hello, context) {
   exactKeys(hello, ['schemaVersion', 'sessionId', 'subject', 'runId', 'commandId', 'stepIndex', 'brokerExecutableSha256', 'executionManifestSha256'], 'broker hello')
-  exactKeys(hello.subject, ['phase', 'releaseProfile', 'baselineApprovalSha256', 'designBundleSha256', 'releaseEnvironmentSha256', 'sourceSnapshotSha256', 'credentialBrokerReceiptKeyRefSha256', 'workspaceManifestSha256', 'toolchainSha256', 'materializationAttempt'], 'broker pre-candidate subject')
+  const ceremony = hello.subject?.subjectType === 'InitialPaidReleaseCeremonySubject/v1'
+  exactKeys(hello.subject, ceremony
+    ? ['phase', 'subjectType', 'commandId', 'releaseProfile', 'releaseEnvironmentSha256', 'credentialBrokerReceiptKeyRefSha256', 'ceremonyPlanSha256', 'sourceAuthoritySha256', 'shipGateSha256', 'shipReceiptSha256', 'workspaceManifestSha256', 'toolchainSha256', 'materializationAttempt', 'notarySubmitPolicy']
+    : ['phase', 'releaseProfile', 'baselineApprovalSha256', 'designBundleSha256', 'releaseEnvironmentSha256', 'sourceSnapshotSha256', 'credentialBrokerReceiptKeyRefSha256', 'workspaceManifestSha256', 'toolchainSha256', 'materializationAttempt'], 'broker pre-candidate subject')
   exactKeys(hello.subject.materializationAttempt, ['attemptId', 'path', 'sha256'], 'broker materialization attempt')
+  const authorityHashes = ceremony
+    ? ['releaseEnvironmentSha256', 'credentialBrokerReceiptKeyRefSha256', 'ceremonyPlanSha256', 'sourceAuthoritySha256', 'shipGateSha256', 'shipReceiptSha256']
+    : ['baselineApprovalSha256', 'designBundleSha256', 'releaseEnvironmentSha256', 'sourceSnapshotSha256', 'credentialBrokerReceiptKeyRefSha256']
   if (hello.schemaVersion !== '1.0.0' || !SHA256.test(hello.sessionId) || hello.commandId !== context.commandId ||
     hello.stepIndex !== context.stepIndex || hello.subject?.phase !== 'pre-candidate' ||
     hello.subject?.releaseProfile !== context.releaseProfile ||
+    (ceremony && (hello.subject.commandId !== context.commandId || context.releaseProfile !== 'commercial-live-initial' || hello.subject.notarySubmitPolicy !== 'reconcile-or-submit')) ||
     hello.subject.workspaceManifestSha256 !== context.workspaceManifestSha256 ||
     hello.subject.toolchainSha256 !== context.toolchainSha256 ||
-    ['baselineApprovalSha256', 'designBundleSha256', 'releaseEnvironmentSha256', 'sourceSnapshotSha256', 'credentialBrokerReceiptKeyRefSha256']
-      .some((field) => !SHA256.test(hello.subject[field] ?? '')) ||
+    authorityHashes.some((field) => !SHA256.test(hello.subject[field] ?? '')) ||
     typeof hello.subject.materializationAttempt.attemptId !== 'string' ||
     typeof hello.subject.materializationAttempt.path !== 'string' ||
     !SHA256.test(hello.subject.materializationAttempt.sha256 ?? '') ||
@@ -691,7 +716,7 @@ function outputRoot(context) {
 }
 
 function artifactForResult(descriptor) {
-  return { path: descriptor.path, sha256: descriptor.sha256 }
+  return { path: descriptor.path, sha256: descriptor.sha256, artifactKind: descriptor.artifactKind }
 }
 
 function buildSbom(profile, context, path) {
@@ -1020,7 +1045,11 @@ function assembleDmg(invocation, context) {
     const source = join(root, 'dmg-source')
     if (existsSync(source)) throw new ArtifactFactoryError('DMG staging output exists')
     mkdirSync(source)
-    cpSync(app.path, join(source, '自動通訳くん.app'), { recursive: true, dereference: false })
+    cpSync(app.path, join(source, '自動通訳くん.app'), {
+      recursive: true,
+      dereference: false,
+      verbatimSymlinks: true
+    })
     copyFileSync(pkg.path, join(source, 'NinjaMic.pkg'), 0)
     copyFileSync(sbom.path, join(source, 'SBOM.json'), 0)
     run('/usr/bin/hdiutil', ['create', '-quiet', '-fs', 'HFS+', '-srcfolder', source, dmgPath])
@@ -1074,7 +1103,7 @@ function notarizeDmg(invocation, context) {
   const responses = consumeBroker(context, [{
     operationId: `notarize-${invocation.profile.artifactSlug}-dmg`,
     action: 'notary-submit', audience: `${context.commandId}/step-4`, scopes: ['notary:submit'],
-    inputs: [{ name: invocation.profile.signedDmgOutputName, descriptor: dmg }],
+    inputs: [{ name: invocation.profile.notaryDmgInputName, descriptor: dmg }],
     outputNames: ['notary-receipt'],
     validatePublicResult: (value, outputs) => {
       exactKeys(value, PUBLIC_RESULT_FIELDS.notary, 'notary public result')
@@ -1190,12 +1219,14 @@ function publish(invocation, context) {
   const operations = [
     {
       artifactId: invocation.profile.terminalDmgId, descriptor: stapled,
+      inputName: invocation.profile.terminalDmgId,
       operationId: `publish-${invocation.profile.artifactSlug}-dmg`,
       outputName: invocation.profile.publishDmgReceiptName,
       objectKey: `v0.3/${context.releaseProfile}/${invocation.profile.terminalDmgId}/${stapled.sha256}`
     },
     {
       artifactId: invocation.profile.terminalSbomId, descriptor: sbom,
+      inputName: 'sbom',
       operationId: `publish-${invocation.profile.artifactSlug}-sbom`,
       outputName: 'sbom-store-receipt',
       objectKey: `v0.3/${context.releaseProfile}/${invocation.profile.terminalSbomId}/${sbom.sha256}`
@@ -1204,7 +1235,7 @@ function publish(invocation, context) {
   const responses = consumeBroker(context, operations.map((operation) => ({
     operationId: operation.operationId, action: 'artifact-store-create',
     audience: `${context.commandId}/step-6`, scopes: ['artifact-store:create-no-replace'],
-    inputs: [{ name: operation.artifactId, descriptor: operation.descriptor }], outputNames: [operation.outputName],
+    inputs: [{ name: operation.inputName, descriptor: operation.descriptor }], outputNames: [operation.outputName],
     validatePublicResult: (value, outputs) => {
       exactKeys(value, PUBLIC_RESULT_FIELDS.store, 'immutable store public result')
       if (value.action !== 'artifact-store-create' || value.resultStatus !== 'created-or-identical' ||

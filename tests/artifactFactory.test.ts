@@ -7,8 +7,10 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readlinkSync,
   readdirSync,
   rmSync,
+  symlinkSync,
   utimesSync,
   writeFileSync
 } from 'node:fs'
@@ -70,6 +72,7 @@ interface Profile {
   sbomBuildId: string
   unsignedDmgId: string
   signedDmgName: string
+  notaryDmgInputName: string
   terminalDmgId: string
   terminalSbomId: string
   dmgReceiptName: string
@@ -80,6 +83,7 @@ const profiles: Profile[] = [
     key: 'personal', commandId: 'E-artifact-factory-personal', releaseProfile: 'personal-invite',
     domain: 'personal', unsignedAppId: 'unsignedPersonalApp', signedAppName: 'signed-personal-app',
     sbomBuildId: 'personalSbom', unsignedDmgId: 'unsignedPersonalDmg', signedDmgName: 'signed-personal-dmg',
+    notaryDmgInputName: 'signedPersonalDmg',
     terminalDmgId: 'personalDmg', terminalSbomId: 'sbom', dmgReceiptName: 'personal-dmg-store-receipt'
   },
   {
@@ -87,6 +91,7 @@ const profiles: Profile[] = [
     domain: 'commercialSandbox', unsignedAppId: 'unsignedCommercialSandboxApp',
     signedAppName: 'signed-commercial-sandbox-app', sbomBuildId: 'commercialSandboxSbom',
     unsignedDmgId: 'unsignedCommercialSandboxDmg', signedDmgName: 'signed-commercial-sandbox-dmg',
+    notaryDmgInputName: 'signedCommercialSandboxDmg',
     terminalDmgId: 'commercialSandboxDmg', terminalSbomId: 'commercialSandboxSbom',
     dmgReceiptName: 'commercial-sandbox-dmg-store-receipt'
   },
@@ -95,6 +100,7 @@ const profiles: Profile[] = [
     domain: 'commercialLive', unsignedAppId: 'unsignedCommercialLiveApp',
     signedAppName: 'signed-commercial-live-app', sbomBuildId: 'commercialLiveSbom',
     unsignedDmgId: 'unsignedCommercialLiveDmg', signedDmgName: 'signed-commercial-live-dmg',
+    notaryDmgInputName: 'signedCommercialLiveDmg',
     terminalDmgId: 'commercialLiveDmg', terminalSbomId: 'commercialLiveSbom',
     dmgReceiptName: 'commercial-live-dmg-store-receipt'
   },
@@ -103,6 +109,7 @@ const profiles: Profile[] = [
     domain: 'commercial100', unsignedAppId: 'unsignedCommercial100App',
     signedAppName: 'signed-commercial-100-app', sbomBuildId: 'commercial100Sbom',
     unsignedDmgId: 'unsignedCommercial100Dmg', signedDmgName: 'signed-commercial-100-dmg',
+    notaryDmgInputName: 'signedCommercial100Dmg',
     terminalDmgId: 'commercial100Dmg', terminalSbomId: 'commercial100Sbom',
     dmgReceiptName: 'commercial-100-dmg-store-receipt'
   }
@@ -237,17 +244,27 @@ async function runBrokerStage(
   let peerFinishedResolve!: () => void
   const peerFinished = new Promise<void>((resolvePeer) => { peerFinishedResolve = resolvePeer })
   const server = createServer((socket) => {
+    const legacySubject = {
+      phase: 'pre-candidate', releaseProfile: profile.releaseProfile,
+      baselineApprovalSha256: '1'.repeat(64), designBundleSha256: '2'.repeat(64),
+      releaseEnvironmentSha256: '3'.repeat(64), sourceSnapshotSha256: '4'.repeat(64),
+      credentialBrokerReceiptKeyRefSha256: '5'.repeat(64),
+      workspaceManifestSha256: sha256(readFileSync(fixture.workspace)),
+      toolchainSha256: sha256(readFileSync(fixture.toolchain)),
+      materializationAttempt: { attemptId: 'fixture-attempt', path: '/fixture/attempt', sha256: '8'.repeat(64) }
+    }
     writeFrame(socket, {
       schemaVersion: '1.0.0', sessionId: 'a'.repeat(64),
-      subject: {
-        phase: 'pre-candidate', releaseProfile: profile.releaseProfile,
-        baselineApprovalSha256: '1'.repeat(64), designBundleSha256: '2'.repeat(64),
-        releaseEnvironmentSha256: '3'.repeat(64), sourceSnapshotSha256: '4'.repeat(64),
-        credentialBrokerReceiptKeyRefSha256: '5'.repeat(64),
-        workspaceManifestSha256: sha256(readFileSync(fixture.workspace)),
-        toolchainSha256: sha256(readFileSync(fixture.toolchain)),
-        materializationAttempt: { attemptId: 'fixture-attempt', path: '/fixture/attempt', sha256: '8'.repeat(64) }
-      },
+      subject: profile.key === 'commercial-live' ? {
+        phase: 'pre-candidate', subjectType: 'InitialPaidReleaseCeremonySubject/v1',
+        commandId: profile.commandId, releaseProfile: profile.releaseProfile,
+        releaseEnvironmentSha256: '3'.repeat(64), credentialBrokerReceiptKeyRefSha256: '5'.repeat(64),
+        ceremonyPlanSha256: '1'.repeat(64), sourceAuthoritySha256: '2'.repeat(64),
+        shipGateSha256: '4'.repeat(64), shipReceiptSha256: '6'.repeat(64),
+        workspaceManifestSha256: legacySubject.workspaceManifestSha256,
+        toolchainSha256: legacySubject.toolchainSha256,
+        materializationAttempt: legacySubject.materializationAttempt, notarySubmitPolicy: 'reconcile-or-submit'
+      } : legacySubject,
       runId: 'fixture-run', commandId: profile.commandId, stepIndex: step,
       brokerExecutableSha256: 'b'.repeat(64), executionManifestSha256: 'c'.repeat(64)
     })
@@ -338,6 +355,8 @@ async function exerciseSevenStages(profile: Profile): Promise<any> {
     ]
     const built = runSyncStage(profile, fixture, 'build', 0, buildArgs, result(0))
     expect(built.status, built.stderr).toBe(0)
+    const rawStep0 = readFileSync(result(0), 'utf8')
+    expect(rawStep0).toBe(canonical(JSON.parse(rawStep0)))
     const step0 = readResult(result(0))
     expect(Object.keys(step0)).toEqual([
       'commandId', 'components', 'domain', 'finishedAt', 'metrics', 'releaseProfile',
@@ -436,12 +455,15 @@ async function exerciseSevenStages(profile: Profile): Promise<any> {
     const notarized = await runBrokerStage(profile, fixture, 'notarize-dmg', 4, [
       '--signed-dmg', signedDmg.path, '--signed-dmg-sha256', signedDmg.sha256,
       '--signed-dmg-artifact-kind', 'file', '--json'
-    ], result(4), [(request) => brokerResponse(request, {
-      action: 'notary-submit', resultStatus: 'accepted', submittedArtifactSha256: signedDmg.sha256,
-      submissionIdSha256: notaryValue.submissionIdSha256, notaryStatus: 'Accepted',
-      notaryLogSha256: notaryValue.notaryLogSha256, notaryReceiptSha256: notary.sha256,
-      acceptedAt: notaryValue.acceptedAt
-    }, { name: 'notary-receipt', ...notary }, notaryOperationReceipt)])
+    ], result(4), [(request) => {
+      expect(request.inputDescriptors.map((entry: any) => entry.name)).toEqual([profile.notaryDmgInputName])
+      return brokerResponse(request, {
+        action: 'notary-submit', resultStatus: 'accepted', submittedArtifactSha256: signedDmg.sha256,
+        submissionIdSha256: notaryValue.submissionIdSha256, notaryStatus: 'Accepted',
+        notaryLogSha256: notaryValue.notaryLogSha256, notaryReceiptSha256: notary.sha256,
+        acceptedAt: notaryValue.acceptedAt
+      }, { name: 'notary-receipt', ...notary }, notaryOperationReceipt)
+    }])
     expect(notarized.status, notarized.stderr).toBe(0)
 
     const stapled = runSyncStage(profile, fixture, 'staple-verify-dmg', 5, [
@@ -467,15 +489,18 @@ async function exerciseSevenStages(profile: Profile): Promise<any> {
       const operationReceiptPath = join(fixture.dir, `broker/store-operation-receipt-${index}.json`)
       writeCanonical(operationReceiptPath, { fixture: 'store-operation-receipt', artifactId: publication.artifactId })
       const operationReceipt = await descriptor(operationReceiptPath, 'file')
-      publishResponders.push((request) => brokerResponse(request, {
-        action: 'artifact-store-create', resultStatus: 'created-or-identical',
-        objectKey: `v0.3/${profile.releaseProfile}/${publication.artifactId}/${publication.descriptor.sha256}`,
-        createOutcome: index === 0 ? 'created' : 'already-exists-identical',
-        expectedSha256: publication.descriptor.sha256,
-        expectedByteLength: readFileSync(publication.descriptor.path).length,
-        providerEtagSha256: '9'.repeat(64), storeReceiptSha256: output.sha256,
-        conditionalCreate: true, overwriteAttemptCount: 0, existingObjectByteEqual: index !== 0
-      }, { name: publication.outputName, ...output }, operationReceipt))
+      publishResponders.push((request) => {
+        expect(request.inputDescriptors.map((entry: any) => entry.name)).toEqual([index === 0 ? profile.terminalDmgId : 'sbom'])
+        return brokerResponse(request, {
+          action: 'artifact-store-create', resultStatus: 'created-or-identical',
+          objectKey: `v0.3/${profile.releaseProfile}/${publication.artifactId}/${publication.descriptor.sha256}`,
+          createOutcome: index === 0 ? 'created' : 'already-exists-identical',
+          expectedSha256: publication.descriptor.sha256,
+          expectedByteLength: readFileSync(publication.descriptor.path).length,
+          providerEtagSha256: '9'.repeat(64), storeReceiptSha256: output.sha256,
+          conditionalCreate: true, overwriteAttemptCount: 0, existingObjectByteEqual: index !== 0
+        }, { name: publication.outputName, ...output }, operationReceipt)
+      })
     }
     const published = await runBrokerStage(profile, fixture, 'publish', 6, [
       '--stapled-dmg', terminal.path, '--stapled-dmg-sha256', terminal.sha256,
@@ -492,6 +517,8 @@ async function exerciseSevenStages(profile: Profile): Promise<any> {
     expect(published.requestCount).toBe(2)
     const step6 = readResult(result(6))
     expect(Object.keys(step6.metrics.outputArtifacts).sort()).toEqual([profile.terminalDmgId, profile.terminalSbomId].sort())
+    expect(step6.metrics.outputArtifacts[profile.terminalDmgId].artifactKind).toBe('file')
+    expect(step6.metrics.outputArtifacts[profile.terminalSbomId].artifactKind).toBe('file')
     expect(step6.metrics.publishResults.map((entry: any) => entry.artifactId).sort())
       .toEqual([profile.terminalDmgId, profile.terminalSbomId].sort())
     expect(step6.metrics.signedPreStapleSha256).toBe(signedDmg.sha256)
@@ -504,6 +531,12 @@ async function exerciseSevenStages(profile: Profile): Promise<any> {
 }
 
 describe('P37/P42 E artifact factory', () => {
+  it('artifact result timestamps preserve millisecond ordering against the runner start', async () => {
+    const library = await import('../scripts/artifact-factory-lib.mjs')
+    expect(library.artifactTimestamp(new Date('2026-08-31T00:25:28.789Z')))
+      .toBe('2026-08-31T00:25:28.789Z')
+  })
+
   it('package command surface materializes all exact production catalog commands', () => {
     const scripts = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts
     expect(scripts['artifact:personal']).toBe('node scripts/artifact-factory.mjs --factory-profile personal')
@@ -515,6 +548,40 @@ describe('P37/P42 E artifact factory', () => {
     expect(factory).toContain("resolve('scripts/materialize-whisper-release-assets.mjs')")
     expect(factory).toContain("resolve('scripts/materialize-speaker-release-assets.mjs')")
     expect(factory).toContain("resolve('scripts/build-required-native-helpers.mjs')")
+  })
+
+  it('S53-3 app tree copies preserve relative framework symlinks verbatim', async () => {
+    const profile = profiles[0]
+    const fixture = makeFixture()
+    try {
+      symlinkSync('Fixture', join(fixture.app, 'Contents/MacOS/FixtureAlias'))
+      normalizeFixtureTree(fixture.app)
+      const result = join(fixture.dir, 'symlink-build-result.json')
+      const built = runSyncStage(profile, fixture, 'build', 0, [
+        '--release-profile', profile.releaseProfile, '--domain', profile.domain,
+        '--app-entitlements', join(root, 'build/entitlements.mac.plist'),
+        '--embedded-pkg', fixture.pkg, '--embedded-pkg-sha256', sha256(readFileSync(fixture.pkg)),
+        '--emit-signing-input-descriptor', 'appEntitlements',
+        '--emit-app-packaging-manifest', 'appPackagingManifest', '--json'
+      ], result)
+      expect(built.status, built.stderr).toBe(0)
+      const output = readResult(result).metrics.outputArtifacts.unsignedPersonalApp.path
+      expect(readlinkSync(join(output, 'Contents/MacOS/FixtureAlias'))).toBe('Fixture')
+
+      const framework = join(fixture.dir, 'FrameworkTree/Fixture.framework')
+      mkdirSync(join(framework, 'Versions/A'), { recursive: true })
+      writeFileSync(join(framework, 'Versions/A/Fixture'), 'framework-binary')
+      symlinkSync('A', join(framework, 'Versions/Current'))
+      symlinkSync('Versions/Current/Fixture', join(framework, 'Fixture'))
+      normalizeFixtureTree(join(fixture.dir, 'FrameworkTree'))
+      const library = await import('../scripts/artifact-factory-lib.mjs')
+      const manifest = library.directoryTreeManifest(join(fixture.dir, 'FrameworkTree'))
+      expect(manifest.entries).toContainEqual({
+        path: 'Fixture.framework/Fixture', kind: 'symlink', mode: '0755', target: 'Versions/Current/Fixture'
+      })
+    } finally {
+      rmSync(fixture.dir, { recursive: true, force: true })
+    }
   })
 
   it('NinjaMic pkg materialization is exact, idempotent, and rejects missing or stale bytes', async () => {

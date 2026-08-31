@@ -54,7 +54,8 @@
 | 発言ログ・議事録に「訳完了(OpenAI, 75 bytes)」等の内部デバッグ表記が出る | [AP-50](#ap-50) |
 | 開発環境ではCommercial loginが動くが、顧客がFinder起動すると未構成またはOAuth callback不達になる | [AP-51](#ap-51) |
 | 署名済み.appを初回起動するとResourcesが増えdeep strict署名が壊れる | [AP-52](#ap-52) |
-| 未認証なのにクラウド利用可に見える / 利用状況が永久待機 / Loginが反応しない | [AP-53](#ap-53) |
+| Electron buildは成功したのにartifact factoryがframeworkの絶対symlinkで停止する | [AP-53](#ap-53) |
+| 未認証なのにクラウド利用可に見える / 利用状況が永久待機 / Loginが反応しない | [AP-54](#ap-54) |
 | (症状なし)状態のコピー・一覧の複製・境界の新経路を足すとき | [AP-36](#ap-36)〜[AP-38](#ap-38) **先に読む** |
 | 録音をOFF→ONすると前半のWAVが消える | [AP-40](#ap-40) |
 | 停止は成功表示だが語尾の文字起こし/翻訳が欠ける | [AP-41](#ap-41) |
@@ -1624,6 +1625,25 @@ source mtimeによる自動リビルドを維持する。顧客Macにtoolchain�
 ---
 
 ## AP-53
+
+### 配布バンドルのコピーで相対symlinkを絶対化する
+
+**症状**: `electron-builder`出力のframeworkは正しい相対symlinkだが、
+artifact factoryへ取り込んだ後だけ元ビルドディレクトリを指す絶対symlinkになり、
+directory-tree gateが署名前にeffect zeroで停止する。
+
+**根因**: Node `cpSync`は`dereference: false`だけではリンク文字列を保存せず、
+既定でコピー元を基準に解決した絶対ターゲットをコピー先に書く。
+
+**対処**: S53-3。`.app`取込とDMG組立の両コピーで
+`verbatimSymlinks: true`を要求する。frameworkの「リンク先パスが別リンクを通る」標準連鎖は
+realpath後もtree内にあることを要求して許可する。絶対・脱出・dangling・cycleの拒否は弱めない。
+
+**関連**: S53-3 / [CORE-0](PRINCIPLES.md#core-0) / M4
+
+---
+
+## AP-54
 
 ### dependency artifactと未認証の過渡状態をcustomer readinessへ代用する
 
