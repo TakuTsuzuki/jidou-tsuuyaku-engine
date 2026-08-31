@@ -309,7 +309,7 @@ function openMicPrivacySettings(): void {
     .catch(() => {})
 }
 
-function createCockpit(): void {
+function createCockpit(screenShareProtection: boolean, onVisible?: () => void): void {
   const window = new BrowserWindow({
     width: 1280,
     height: 640,
@@ -318,6 +318,7 @@ function createCockpit(): void {
     title: '自動通訳くん',
     // コクピットは画面端/サブディスプレイ常駐を想定
     alwaysOnTop: false, // 設定でトグル予定
+    show: false,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: true,
@@ -349,7 +350,7 @@ function createCockpit(): void {
   }
   // S22: 画面共有・録画にコクピットを映さない(既定ON。設定でOFF可)。
   // macOSではNSWindow.sharingType=.noneに相当し、Zoom/Meetの共有画面に現れない
-  window.setContentProtection(loadSettings().screenShareProtection)
+  window.setContentProtection(screenShareProtection)
   cockpit.on('focus', () => {
     void recoverPurchaseSingleFlight()
   })
@@ -398,6 +399,10 @@ function createCockpit(): void {
   } else {
     cockpit.loadFile(join(__dirname, '../renderer/index.html'))
   }
+  // S55: make a usable main window observable before any Commercial credential
+  // worker is admitted. The worker may wait on a locked/legacy Keychain.
+  window.show()
+  onVisible?.()
 }
 
 function setupHotkeys(settings: UserSettings): void {
@@ -480,7 +485,7 @@ app.whenReady().then(() => {
     if (!icon.isEmpty()) app.dock?.setIcon(icon)
   }
 
-  const settings = loadSettings()
+  const settings = loadSettings({ deferOpenAiCredential: String(EDITION) === 'commercial' })
   const languagePreferences = new LanguagePreferencesService({
     store: new LanguagePreferencesStore(app.getPath('userData')),
     preferredSystemLanguages: app.getPreferredSystemLanguages(),
@@ -880,7 +885,9 @@ app.whenReady().then(() => {
     // S20-1: 実効モードの反映はSpeak idle境界のみ。JIDO_PROCESSING_MODE(検証用の
     // 逃がし弁)使用時はクラウド活性でモードを動かさない(E2Eの決定性を守る)
     if (process.env.JIDO_PROCESSING_MODE) return
-    const desired = effectiveProcessingMode(loadSettings().processingMode)
+    const desired = effectiveProcessingMode(loadSettings({
+      deferOpenAiCredential: String(EDITION) === 'commercial'
+    }).processingMode)
     if (desired === getProcessingMode()) return
     if (speak.phaseNow() === 'idle') {
       pendingProcessingMode = null
@@ -892,7 +899,6 @@ app.whenReady().then(() => {
   commercialEdition?.setBillingEventSink((event) => {
     sendToWindow(cockpit, IPC.M2R.COMMERCIAL_RELAY_EVENT, event)
   })
-  void recoverPurchaseSingleFlight()
   if (relay) {
     let relayWasUnavailable = false
     // S52-5: relay断でliveを止めた時刻。復帰(ready)がこの窓内なら自動再開する
@@ -1226,11 +1232,13 @@ app.whenReady().then(() => {
   })
   // 設定(GUIで完結)。GETはキー実値を含まないSafeSettings、SETは差分パッチを受ける。
   // 旧実装は全設定(APIキー平文含む)をrendererと往復させており不変条件違反だった
-  ipcMain.handle(IPC.R2M.SETTINGS_GET, () => toSafeSettings(loadSettings()))
+  ipcMain.handle(IPC.R2M.SETTINGS_GET, () => toSafeSettings(loadSettings({
+    deferOpenAiCredential: String(EDITION) === 'commercial'
+  })))
   ipcMain.handle(IPC.R2M.SETTINGS_SET, async (_e, value: unknown) => {
     const patch = parseSettingsPatch(value)
     if (!patch) throw new Error('ipc_payload_invalid')
-    const prev = loadSettings()
+    const prev = loadSettings({ deferOpenAiCredential: String(EDITION) === 'commercial' })
     const next = mergeSettingsPatch(prev, patch)
     saveSettings(next)
     // 副作用は変更キーに応じて選択する。言語変更のたびにLLM再検出やfn-listenerの
@@ -1286,7 +1294,9 @@ app.whenReady().then(() => {
   })
 
   setupHotkeys(settings)
-  createCockpit()
+  createCockpit(settings.screenShareProtection, () => {
+    void commercialEdition?.hydrateCredential().then(() => recoverPurchaseSingleFlight())
+  })
   if (pendingCommercialDeepLink) {
     void commercialEdition.handleDeepLink(pendingCommercialDeepLink)
     pendingCommercialDeepLink = null
@@ -1311,14 +1321,14 @@ app.whenReady().then(() => {
   // 起動直後の重い処理を避けるため少し遅らせ、E2Eでは実行しない
   if (process.env.JIDO_E2E !== '1') {
     setTimeout(() => {
-      void migrateMeetingTitles(() => cockpit).catch((err: unknown) => {
+      void migrateMeetingTitles(() => cockpit, settings.meetingBrief).catch((err: unknown) => {
         console.warn(`[history] 過去会議の自動命名に失敗: ${(err as Error).message}`)
       })
     }, 5_000)
   }
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createCockpit()
+    if (BrowserWindow.getAllWindows().length === 0) createCockpit(settings.screenShareProtection)
     void recoverPurchaseSingleFlight()
   })
   app.on('browser-window-focus', () => {

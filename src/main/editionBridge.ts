@@ -59,6 +59,7 @@ export interface CommercialRelayPort {
 export interface EditionRuntime {
   readonly relay: CommercialRelayPort | null
   install(): void
+  hydrateCredential(): Promise<void>
   handleDeepLink(url: string): Promise<void>
   recoverPurchase(): Promise<void>
   /** LF-18: Commercial-only. Personal composition must not call or implement this port. */

@@ -1678,6 +1678,44 @@ customer packaging laneを足す場合も、契約状態と実行modeを混ぜ�
 
 ---
 
+## AP-55
+
+### Promiseを返す起動処理の同期prefixでKeychainを読む
+
+**症状**: `/Applications`のCommercial appはprocessだけ存在しmain windowが0のままになった。
+実process sampleではmain threadの全1590 sampleが`SecItemCopyMatching`→
+`SecKeychainItemCopyContent`に滞留し、`createCockpit()`より前へ戻らなかった。
+
+**根因**: `loadSettings()`がCommercialでは使用禁止のPersonal/BYOK OpenAI credentialまで
+同期`safeStorage.decryptString()`で復号し、さらに`async recoverPurchase()`も最初の`await`より前に
+Commercial tokenを同期復号していた。関数がPromiseを返すことは、その最初の同期prefixを
+main thread外へ移さない。renderer側の`Promise.race`もmain processのKeychain待ちを中断できない。
+
+**対処**: S55。Commercial設定読込はOpenAI credentialをdeferし、同じsettings snapshotでwindowを
+先に表示する。Commercial tokenだけを同一product executableの隔離workerで復号し、deadline・
+generation・worker killでlate completionを無効化する。worker guardと本体はbuild後も別chunkに保ち、
+親のexact userData pathをbounded stdin envelopeで渡す。失敗時はsigned-outを正として
+credential unavailableを表示し、loginは操作可能なままにする。
+
+**検証上の罠**: sourceのdynamic importだけを見ても隔離の証拠にならない。Rollupの
+`inlineDynamicImports`はworker guardと本体top-levelを同一chunkへflattenし、worker flagでも本体を先に
+起動した。さらにtest hostの親userDataをworkerへ渡さないoracleはdefault実profileを読みfalse-greenに
+なった。build済みbootstrap/worker/main chunkを検査し、requested profileとsafeStorageへ入るdecoy profileを
+対比して、direct worker拒否・exact path選択・実行前後process 0を確認する。
+
+**同性質の箇所**: 起動前のcredential consumerを全列挙し、一般設定のOpenAI blob、Commercial auth
+token、purchase store/device secretを確認した。purchase store/device secretは購入・認証済み操作時の
+consumerであり起動window gateの前には読まない。今後safeStorage readを追加するときは、`async`関数内か
+ではなく「native同期呼出しがどのprocess/threadで走るか」を検査する。
+
+**前提**(CORE-0b): Electron 41.7.1にはasync safeStorage APIがない。将来exact runtimeへ
+公式async APIが入った場合は、同一process workerを維持する理由を再評価する。
+
+**関連**: S55 / S42-2 / S54 / [CORE-0](PRINCIPLES.md#core-0) /
+[CORE-0b](PRINCIPLES.md#core-0b) / [CORE-6](PRINCIPLES.md#core-6)
+
+---
+
 ## 撤廃した試行(なぜやめたか)
 
 現行仕様には存在しない。**復元を検討する前に理由を読むこと**。実装は git 履歴にある。

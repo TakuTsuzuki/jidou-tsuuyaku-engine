@@ -1,7 +1,7 @@
 import { app, type BrowserWindow } from 'electron'
 import { IPC } from '@shared/ipc'
 import { toWireV1 } from '@shared/generated/languageCapabilities'
-import type { Lang } from '@shared/types'
+import type { Lang, MeetingBrief } from '@shared/types'
 import { sendToWindow } from './ipcSend'
 import {
   autoTitleMigrationDone,
@@ -12,7 +12,6 @@ import {
 } from './history'
 import { getLlm } from './pipeline/llm'
 import { generateMeetingTitle } from './pipeline/minutes/TitleGenerator'
-import { loadSettings } from './settings'
 import { loadPersistedLanguagePreferencesV2 } from './language/LanguagePreferencesStore'
 
 /** S11-5のhydrate未完了時と同じユーザー言語fallback。 */
@@ -35,7 +34,10 @@ async function loadAutoTitleLanguage(): Promise<Lang> {
  *
  * 逐次実行かつ低優先。会議中(Listen中)は走らせない
  */
-export async function migrateMeetingTitles(win: () => BrowserWindow | null): Promise<void> {
+export async function migrateMeetingTitles(
+  win: () => BrowserWindow | null,
+  meetingBrief: MeetingBrief
+): Promise<void> {
   if (autoTitleMigrationDone()) return
   const stamps = untitledStamps()
   if (stamps.length === 0) {
@@ -47,7 +49,6 @@ export async function migrateMeetingTitles(win: () => BrowserWindow | null): Pro
   // LLMが無い間は印を付けない(キー設定後の次回起動で実行できるようにする)
   if (!llm) return
 
-  const { meetingBrief } = loadSettings()
   const myLang = await loadAutoTitleLanguage()
   let named = 0
   for (const stamp of stamps) {

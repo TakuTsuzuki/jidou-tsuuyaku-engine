@@ -160,6 +160,24 @@ export const HELPER_PROCESS_DECLARATIONS: readonly HelperProcessDeclaration[] = 
     }
   },
   {
+    module: 'main/commercial/credentialReader.ts',
+    helper: '同一product executableのcredential隔離worker(S55。Keychain同期readをmain thread外へ隔離)',
+    ownership: 'instance',
+    exempt: {
+      reason:
+        '起動window表示後に1回だけ生成する短命process。AbortSignal+deadlineがSIGKILLを所有し、' +
+        '音声helperのlane/session登録簿とは寿命も権限も共有しない'
+    }
+  },
+  {
+    module: 'main/commercial/credentialWorker.ts',
+    helper: 'lsof(exact parent executable identity probe。credential worker内の短命検査)',
+    ownership: 'instance',
+    exempt: {
+      reason: '隔離worker内の1回限りの親process検査。常駐せず、結果を使った後はworkerごと終了する'
+    }
+  },
+  {
     module: 'main/audioSetup.ts',
     helper:
       'audio-setup(promisify(execFile)×7。set-default-input含むCORE-3実行系)。' +

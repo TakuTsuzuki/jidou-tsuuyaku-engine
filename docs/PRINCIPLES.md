@@ -171,7 +171,7 @@ rendererに音声資産は残っておらず、残るは段階4c(残渣掃除・
 | **`audioSetup.ts`** | `promisify(execFile)` で `run()` を7回。`set-default-input` を含む **[CORE-3](#core-3) の実行系**。`execFile(` の grep では**1件も引っかからない** |
 | 短命 `execFile`(ビルド) | swiftc 自動リビルド 4箇所(`appleFm` / `appleMt` / `appleTts` / `hotkeys`。`appleSpeech`はS32-3で撤去) |
 | 短命 `execFile`(probe) | 可用性判定 3箇所(`appleFm` / `appleMt` / `appleTts`) |
-| その他 | `serverPool.ts` の `lsof`(ポート所有者検出)/ `minutesFile.ts` の `open -R` |
+| その他 | `serverPool.ts` の `lsof`(ポート所有者検出)/ `minutesFile.ts` の `open -R` / S55 Commercial credential隔離workerとworker内`lsof`親identity probe(短命instance) |
 
 > **数え方の注意**: `audioSetup.ts` は `const run = promisify(execFile)` でラップしているため、
 > **`spawn(` / `execFile(` の grep では検出できない**。「N箇所」を数えるときは

@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
-import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync, writeSync } from 'node:fs'
+import { closeSync, fsyncSync, mkdirSync, openSync, renameSync, unlinkSync, writeFileSync, writeSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { app, safeStorage, shell } from 'electron'
 import {
@@ -30,6 +30,12 @@ import {
 } from './billing/purchaseCoordinator'
 import { PurchaseDeviceSecretStore } from './billing/deviceSecretStore'
 import { COMMERCIAL_LAUNCH_MODES, hasExactCommercialLaunchModes } from '@shared/commercialLaunchProfile'
+import {
+  CommercialCredentialHydrator,
+  type CommercialCredentialReader,
+  type CommercialStoredTokens
+} from './credentialHydration'
+import { commercialCredentialReader } from './credentialReader'
 
 export { validateCheckoutUrl } from './billing/purchaseCoordinator'
 
@@ -93,28 +99,27 @@ export function validateDocumentUrl(value: unknown, apiUrl: string | undefined):
   }
 }
 
-interface StoredTokens {
-  access_token: string
-  refresh_token: string
-}
+type StoredTokens = CommercialStoredTokens
 
 class TokenStore {
   private readonly path = join(app.getPath('userData'), 'commercial-auth.bin')
   private readonly signedOutPath = join(app.getPath('userData'), 'commercial-auth-signed-out.json')
+  private readonly hydrator: CommercialCredentialHydrator
+
+  constructor(reader: CommercialCredentialReader, onAccepted: (tokens: StoredTokens) => void) {
+    this.hydrator = new CommercialCredentialHydrator(reader, onAccepted)
+  }
 
   read(): StoredTokens | null {
-    try {
-      // A durable tombstone dominates any older encrypted credential bytes.
-      if (readFileSync(this.signedOutPath, 'utf8')) return null
-    } catch {
-      // no tombstone
-    }
-    try {
-      if (!safeStorage.isEncryptionAvailable()) return null
-      return JSON.parse(safeStorage.decryptString(readFileSync(this.path))) as StoredTokens
-    } catch {
-      return null
-    }
+    return this.hydrator.snapshot().tokens
+  }
+
+  status(): ReturnType<CommercialCredentialHydrator['snapshot']>['credentialStatus'] {
+    return this.hydrator.snapshot().credentialStatus
+  }
+
+  hydrate(timeoutMs: number): Promise<ReturnType<CommercialCredentialHydrator['snapshot']>> {
+    return this.hydrator.hydrate(timeoutMs)
   }
 
   write(tokens: StoredTokens): boolean {
@@ -122,6 +127,7 @@ class TokenStore {
     try {
       mkdirSync(dirname(this.path), { recursive: true })
       writeFileSync(this.path, safeStorage.encryptString(JSON.stringify(tokens)), { mode: 0o600 })
+      this.hydrator.install(tokens)
       return true
     } catch {
       return false
@@ -163,6 +169,7 @@ class TokenStore {
   }
 
   clear(): void {
+    this.hydrator.clear()
     try {
       unlinkSync(this.path)
     } catch {
@@ -205,7 +212,7 @@ const errorCode = (value: unknown): CommercialErrorCode => {
 }
 
 export class CommercialController {
-  private readonly tokens = new TokenStore()
+  private readonly tokens: TokenStore
   private readonly purchaseDeviceSecret = new PurchaseDeviceSecretStore(
     join(app.getPath('userData'), 'commercial-purchase-device-secret.bin'),
     safeStorage
@@ -225,14 +232,30 @@ export class CommercialController {
    * checkout_urlを再現させる(応答喪失でpurchase行・Checkoutを増やさない)。
    * 成功したときだけ破棄し、失敗・応答喪失の再試行では再利用する。
    */
-  constructor() {}
+  private readonly credentialTimeoutMs: number
+
+  constructor(options: {
+    credentialReader?: CommercialCredentialReader
+    credentialTimeoutMs?: number
+  } = {}) {
+    this.credentialTimeoutMs = options.credentialTimeoutMs ?? 5_000
+    this.tokens = new TokenStore(options.credentialReader ?? commercialCredentialReader, () => undefined)
+  }
+
+  hydrateCredential(): Promise<ReturnType<CommercialCredentialHydrator['snapshot']>> {
+    return this.tokens.hydrate(this.credentialTimeoutMs)
+  }
 
   install(): void {
     app.setAsDefaultProtocolClient(COMMERCIAL_AUTH_SCHEME)
   }
 
   authState(): CommercialAuthState {
-    return { signedIn: !this.admissionSealed && this.tokens.read() !== null, profile: this.profile }
+    return {
+      signedIn: !this.admissionSealed && this.tokens.read() !== null,
+      profile: this.profile,
+      credentialStatus: this.tokens.status()
+    }
   }
 
   /** Stop/logout seals all new HTTP, refresh, deep-link and purchase admission before drain begins. */

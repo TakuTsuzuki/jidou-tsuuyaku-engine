@@ -48,6 +48,9 @@ export function createCommercialEdition(_dependencies?: {
       })
     },
     setBillingEventSink(): void {},
+    hydrateCredential(): Promise<void> {
+      return Promise.resolve()
+    },
     recoverPurchase(): Promise<void> {
       return Promise.resolve()
     },

@@ -14,6 +14,7 @@
     "paths": {
       "@shared/*": ["./src/shared/*"],
       "@edition/main": ["./src/main/personal/edition.ts"],
+      "@edition/credentialWorker": ["./src/main/personal/credentialWorker.ts"],
       "@edition/preload": ["./src/preload/personal/edition.ts"],
       "@edition/renderer": ["./src/renderer/src/personal/edition.tsx"]
     }

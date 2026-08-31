@@ -9,6 +9,7 @@ export interface CommercialProfile {
 export interface CommercialAuthState {
   signedIn: boolean
   profile: CommercialProfile | null
+  credentialStatus?: 'loading' | 'available' | 'missing' | 'unavailable'
 }
 
 export interface CommercialQuota {

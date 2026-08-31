@@ -244,6 +244,9 @@ export function createCommercialEdition(dependencies: CommercialEditionDependenc
         )
       })
     },
+    async hydrateCredential(): Promise<void> {
+      await controller.hydrateCredential()
+    },
     async recoverPurchase(): Promise<void> {
       if (!(await ensurePurchaseAccount())) return
       await controller.recordAppBootMeasurement()

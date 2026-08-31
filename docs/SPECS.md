@@ -341,14 +341,14 @@ EpiAgent `TranslationRouter` / `StreamingResampler` の音声送信経路を忠�
 > renderer音声資産の実測(878行+App.tsxのマイク開閉制御。4a時点の史料)は
 > [HANDOVER §1.2](HANDOVER.md) を参照。
 
-#### プロセス所有権の分類(2026-08-15実測。数え方: `node:child_process` のimport元10ファイル)
+#### プロセス所有権の分類(2026-08-15実測、S55更新。数え方: `node:child_process` のimport元12ファイル)
 
 | 所有権 | 対象 | 備考 |
 |---|---|---|
 | レーン登録簿(lane別に1つ) | `appleFm`(S30-15済)/ `appleMt` / `appleTts` / `serverPool`(ch別whisper=チャンネル登録簿) | ②=S33-2で単一マネージャへ集約済み(取得は`getFmLane`/`getMtLane`/`getTtsLane`/`ensureWhisperServer`。lane/channel必須・既定値なし) |
 | セッション(区間ごと) | `systemTap`(Listen区間)/ `voiceAgent`(live区間)/ `micFeed`(S33-4a: `mic`=Listen/Speak取込区間=`myMicCaptureActive`が真の間 / `self-test`=S6-7診断)/ `pcmPlayer`(S33-4b: `speak-tts`=逐次TTS再生区間 / `speak-stream`=realtime・live音声ストリーム区間 / `self-test`=S6-7診断。**逐次TTSとliveは別プロセス=CORE-1**)/ `embedClient`(diarize) | 区間終了で必ず停止。アイドル停止は不適用(区間が寿命)。S33-2でマネージャが追跡し、will-quitの`stopTrackedSessions()`が冪等な安全網 |
 | 単一(アプリに1つ) | `hotkeys`(PTT監視) | **T71対象外**(別系統。分離に混ぜない)。宣言表には理由つきexemptで登録 |
-| インスタンス(呼び出しごと) | `minutesFile`(`open -R`)/ swiftcリビルド・可用性probe(`appleFm`/`appleMt`/`appleTts`) | 短命。登録簿は不要だが分類には属する(`minutesFile`は理由つきexempt) |
+| インスタンス(呼び出しごと) | `minutesFile`(`open -R`)/ swiftcリビルド・可用性probe(`appleFm`/`appleMt`/`appleTts`)/ S55 Commercial credential隔離worker / worker内`lsof`親identity probe | 短命。登録簿は不要だが分類には属する(`minutesFile`とcredential 2 consumerは理由つきexempt)。credential workerはwindow表示後のdeadline+AbortSignalが寿命を所有する |
 | **デバイス操作(第5分類)** | `audioSetup.ts`(`promisify(execFile)`×7。**CORE-3の実行系**。`spawn(`/`execFile(`のgrepに引っかからない) | ③=S33-3で同じマネージャの管轄へ移行済み(2026-08-15)。既定入力の切替は**実行権**`acquireDeviceOps('audio-route')`の単一アクセサ経由、読み取り/セットアップ/復元専用は非排他API(`audioDeviceStatus`/`virtualMicInUse`/`ensureAudioDrivers`/`removeLegacyAudioAggregate`/`restoreDefaultInput`) |
 
 共有を許す資源は `{ shared: true, reason: '...', guardedBy: '...' }` の宣言必須。
@@ -700,6 +700,18 @@ S1-12(v4)とS6-9改2の更新も本waveによる。
 |---|---|---|
 | S54-1 | **未認証中のloginを利用状況refreshから分離する**: Commercial header/accountはauth未確定・signed-out・quota timeout/failureのいずれでもloginを操作可能にし、login操作中だけ二重押下を抑止する。mainはPKCE開始をsingle-flight化し、1操作episodeにつきGoogle `/auth/v1/authorize`を1回だけ`openExternal`する。利用状況確認は8秒で終端化し、失敗後は再確認導線を出す。Commercialのmode名と利用可否を別表示にし、authenticated quotaの`entitledNow=true`かつ`blocked=false`が確認できるまでcloud利用可と表示しない。Commercial構成欠落時はPersonal BYOK/cloud-healthへ縮退しない | `commercialAdmission.test.tsx` + `commercial.test.ts` + `commercialBootstrap.test.ts` + `commercial-100-packaged-journey.ts` |
 | S54-2 | **顧客へ渡すCommercial appはcustomer artifact profileでなければならない**: `commercial-live-initial`はserver/driver依存物検証用であり、顧客DMGのSHIP証拠に代用しない。顧客配布は`commercial-100` profileから生成し、実`.app`のhash検証済みruntime resource、exact `jidotsuyaku` callback宣言、Finder相当envでの未認証truthful UI、login click前browser/network effect 0、1 click=1 Google PKCE URLをsign前後に検査する | `artifactFactory.test.ts` + `commercial100PackagedJourney.test.ts` + `commercial-100-packaged-journey.ts` |
+
+### S55. Commercial起動時credential hydrationの非同期隔離(2026-08-31、Finder起動S4閉塞)
+
+前提(CORE-0b): Electron 41.7.1の`safeStorage`復号は同期APIだけであり、macOSのlegacy Keychain・
+locked Keychain・ACL確認待ちは呼出し元threadを無期限に止め得る。一方Commercial runtimeは
+Personal/BYOKのOpenAI credentialを使わないため、そのlegacy blobを起動時に復号する理由がない。
+
+| ID | 仕様 | テスト |
+|---|---|---|
+| S55-1 | **Commercialの最初のmain windowを表示するまでKeychain/safeStorageを呼ばない**。一般設定はcredentialをdeferして読み、`createCockpit`は同じsettings snapshotを使う。Personalは従来どおり保存済みOpenAI credentialを同期復元する。画面共有保護は原因扱いせず、保存値の適用だけを維持する | `commercialCredentialStartup.test.ts` + packaged legacy-Keychain window oracle |
+| S55-2 | **Commercial token復号は同じ署名対象 executableの隔離workerで行う**。worker guardとfull mainはbuild後も別chunkに保ち、workerはexact parent executable以外を拒否する。親のexact userData pathをclosed/bounded stdin requestで渡し、worker自身のdefault profileへfallbackしない。mainはwindow表示後にだけworkerを起動する。deadline超過・worker異常・locked/ACL待ちはworkerを終了して`credentialStatus=unavailable`へ終端し、遅延完了をgenerationで捨てる。rendererへtokenを渡さず、`loading`中だけbounded pollして終端状態を速やかに反映し、未認証表示とログイン操作を維持する | `commercialCredentialStartup.test.ts` + `commercialAdmission.test.tsx` + `commercial-keychain-startup.ts` |
+| S55-3 | **credential hydrationだけではnetwork/login effectを発生させない**。成功時もin-memory tokenを確立するだけで、購入回復・account refreshはhydration完了後の既存ownerが別操作として行う。timeout/late completionはauth/profile/relay/purchaseを変更しない | `commercialCredentialStartup.test.ts` |
 
 ## H. 検証・E2E
 

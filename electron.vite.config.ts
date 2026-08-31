@@ -14,6 +14,7 @@ const edition = (() => {
 const aliases = {
   '@shared': resolve(__dirname, 'src/shared'),
   '@edition/main': resolve(__dirname, `src/main/${edition}/edition.ts`),
+  '@edition/credentialWorker': resolve(__dirname, `src/main/${edition}/credentialWorker.ts`),
   '@edition/preload': resolve(__dirname, `src/preload/${edition}/edition.ts`),
   '@edition/renderer': resolve(__dirname, `src/renderer/src/${edition}/edition.tsx`)
 }
@@ -61,7 +62,15 @@ function editionBundleGuard(role: 'main' | 'preload' | 'renderer', selectedEditi
 export default defineConfig({
   main: {
     plugins: [externalizeDepsPlugin(), editionBundleGuard('main', edition)],
-    resolve: { alias: aliases }
+    resolve: { alias: aliases },
+    build: {
+      rollupOptions: {
+        input: { index: resolve(__dirname, 'src/main/bootstrap.ts') },
+        // S55: index.js must stay a tiny guard. Keeping dynamic chunks beside
+        // it preserves the existing __dirname-relative preload/renderer paths.
+        output: { chunkFileNames: '[name]-[hash].js' }
+      }
+    }
   },
   preload: {
     plugins: [externalizeDepsPlugin(), editionBundleGuard('preload', edition)],

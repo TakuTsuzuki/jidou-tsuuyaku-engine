@@ -377,6 +377,35 @@ describe('SPECS Commercial課金表示 / M-3 relay event convergence', () => {
 })
 
 describe('S54 Commercial未認証readiness', () => {
+  it('credential timeoutはfail-visible signed-outとなりlogin/network effect 0のままloginを再開できる', async () => {
+    const login = vi.fn().mockResolvedValue({ ok: true, value: undefined })
+    const quota = vi.fn()
+    const auth = vi.fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        value: { signedIn: false, profile: null, credentialStatus: 'loading' }
+      })
+      .mockResolvedValue({
+        ok: true,
+        value: { signedIn: false, profile: null, credentialStatus: 'unavailable' }
+      })
+    window.cockpit = {
+      commercialAuth: auth,
+      commercialLogin: login,
+      commercialQuota: quota,
+      on: vi.fn(() => () => undefined)
+    } as never
+
+    render(<CommercialHeaderStatus status={{ processingMode: 'cloud', llmLocal: false } as never} />)
+    expect(await screen.findByText('保存済みのログイン情報を読み込めません')).toBeVisible()
+    expect(auth).toHaveBeenCalledTimes(2)
+    const button = screen.getByRole('button', { name: 'ログイン' })
+    expect(button).toBeEnabled()
+    expect(quota).not.toHaveBeenCalled()
+    fireEvent.click(button)
+    await waitFor(() => expect(login).toHaveBeenCalledOnce())
+  })
+
   it('auth確認待ちでもloginを操作でき、利用状況とcloud可否を未認証としてtruthful表示する', async () => {
     let resolveAuth!: (value: unknown) => void
     const auth = new Promise((resolve) => { resolveAuth = resolve })

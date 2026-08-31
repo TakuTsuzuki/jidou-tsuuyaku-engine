@@ -29,12 +29,6 @@ vi.mock('../src/main/pipeline/llm', () => ({ getLlm: async () => ({ fake: 'llm' 
 vi.mock('../src/main/pipeline/minutes/TitleGenerator', () => ({
   generateMeetingTitle: fakes.generateMeetingTitle
 }))
-vi.mock('../src/main/settings', () => ({
-  loadSettings: () => ({
-    meetingBrief: { agenda: '', participants: '', myRole: '', glossary: [] },
-    myLang: 'ja'
-  })
-}))
 vi.mock('../src/main/language/LanguagePreferencesStore', () => ({
   loadPersistedLanguagePreferencesV2: fakes.loadPreferences
 }))
@@ -55,7 +49,10 @@ describe('Language Settings V2: auto title migration language source', () => {
   })
 
   it('uses the V2 self language when naming legacy meetings', async () => {
-    await migrateMeetingTitles(() => null)
+    await migrateMeetingTitles(
+      () => null,
+      { agenda: '', participants: '', myRole: '', glossary: [] }
+    )
 
     expect(fakes.generateMeetingTitle).toHaveBeenCalledTimes(1)
     expect(fakes.generateMeetingTitle.mock.calls[0]?.[3]).toBe('zh')

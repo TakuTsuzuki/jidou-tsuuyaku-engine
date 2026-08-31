@@ -92,10 +92,18 @@ function withoutOpenAiApiKey<T extends object>(value: T): Omit<T, 'openaiApiKey'
   return current as Omit<T, 'openaiApiKey'>
 }
 
-export function loadSettings(): UserSettings {
+export interface LoadSettingsOptions {
+  /** Commercial relay never consumes the Personal/BYOK credential. */
+  deferOpenAiCredential?: boolean
+}
+
+export function loadSettings(options: LoadSettingsOptions = {}): UserSettings {
+  const deferredCredential = options.deferOpenAiCredential === true
   const path = settingsPath()
   if (!existsSync(path)) {
-    const openaiApiKey = loadEncryptedOpenAiApiKey() ?? DEFAULT_SETTINGS.openaiApiKey
+    const openaiApiKey = deferredCredential
+      ? ''
+      : loadEncryptedOpenAiApiKey() ?? DEFAULT_SETTINGS.openaiApiKey
     setStoredOpenAiApiKey(openaiApiKey)
     return { ...DEFAULT_SETTINGS, openaiApiKey }
   }
@@ -103,7 +111,9 @@ export function loadSettings(): UserSettings {
   try {
     text = readFileSync(path, 'utf8')
   } catch {
-    const openaiApiKey = loadEncryptedOpenAiApiKey() ?? DEFAULT_SETTINGS.openaiApiKey
+    const openaiApiKey = deferredCredential
+      ? ''
+      : loadEncryptedOpenAiApiKey() ?? DEFAULT_SETTINGS.openaiApiKey
     setStoredOpenAiApiKey(openaiApiKey)
     return { ...DEFAULT_SETTINGS, openaiApiKey }
   }
@@ -116,8 +126,8 @@ export function loadSettings(): UserSettings {
     if (raw.pttKey === undefined && raw.fnHotkey !== undefined) {
       migrated.pttKey = raw.fnHotkey ? 'fn' : 'none'
     }
-    let openaiApiKey = loadEncryptedOpenAiApiKey()
-    if (openaiApiKey === null && legacyOpenAiApiKey) {
+    let openaiApiKey = deferredCredential ? '' : loadEncryptedOpenAiApiKey()
+    if (!deferredCredential && openaiApiKey === null && legacyOpenAiApiKey) {
       // 旧settings.jsonの平文キーは、暗号化blobのdurable化後にだけ原本から除く。
       if (safeStorage.isEncryptionAvailable()) {
         persistOpenAiApiKey(legacyOpenAiApiKey)
@@ -141,7 +151,9 @@ export function loadSettings(): UserSettings {
       // 退避に失敗しても起動は続ける(読み取り専用FS等)
     }
     console.error('[settings] settings.jsonが壊れています。退避して既定値で継続します:', err)
-    const openaiApiKey = loadEncryptedOpenAiApiKey() ?? DEFAULT_SETTINGS.openaiApiKey
+    const openaiApiKey = deferredCredential
+      ? ''
+      : loadEncryptedOpenAiApiKey() ?? DEFAULT_SETTINGS.openaiApiKey
     setStoredOpenAiApiKey(openaiApiKey)
     return { ...DEFAULT_SETTINGS, openaiApiKey }
   }

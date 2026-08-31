@@ -321,6 +321,15 @@ describe('S38 / T98 Commercial UI security boundary', () => {
           access_token: 'access-fixture', refresh_token: 'refresh-fixture'
         }))
       }
+      const authenticatedController = async (): Promise<CommercialController> => {
+        const controller = new CommercialController({
+          credentialReader: async () => ({
+            access_token: 'access-fixture', refresh_token: 'refresh-fixture'
+          })
+        })
+        await controller.hydrateCredential()
+        return controller
+      }
 
       it('43文字未満をmainで拒否し、fetch effect 0にする', async () => {
         installAuthBytes()
@@ -337,7 +346,7 @@ describe('S38 / T98 Commercial UI security boundary', () => {
         const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
           admitted: true, idempotent: false
         }), { status: 200, headers: { 'content-type': 'application/json' } }))
-        await expect(new CommercialController().redeemAdmission(token)).resolves.toEqual({
+        await expect((await authenticatedController()).redeemAdmission(token)).resolves.toEqual({
           ok: true, value: { admitted: true, idempotent: false }
         })
         expect(fetchSpy).toHaveBeenCalledTimes(1)
@@ -355,7 +364,7 @@ describe('S38 / T98 Commercial UI security boundary', () => {
         vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ code }), {
           status: 403, headers: { 'content-type': 'application/json' }
         }))
-        await expect(new CommercialController().redeemAdmission('t'.repeat(43))).resolves.toEqual({
+        await expect((await authenticatedController()).redeemAdmission('t'.repeat(43))).resolves.toEqual({
           ok: false, code
         })
       })
@@ -365,7 +374,7 @@ describe('S38 / T98 Commercial UI security boundary', () => {
         vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ admitted: true }), {
           status: 200, headers: { 'content-type': 'application/json' }
         }))
-        await expect(new CommercialController().redeemAdmission('t'.repeat(43))).resolves.toEqual({
+        await expect((await authenticatedController()).redeemAdmission('t'.repeat(43))).resolves.toEqual({
           ok: false, code: 'server_unavailable'
         })
       })
@@ -378,7 +387,7 @@ describe('S38 / T98 Commercial UI security boundary', () => {
             estimated_seconds_by_mode: { listen: 1, consecutive: 1, simul: 1 }, warn_level: null,
             computed_at: '2026-08-29T00:00:00Z', expiry_facts: []
           }), { status: 200, headers: { 'content-type': 'application/json' } }))
-          await expect(new CommercialController().quota()).resolves.toEqual({ ok: false, code: 'server_unavailable' })
+          await expect((await authenticatedController()).quota()).resolves.toEqual({ ok: false, code: 'server_unavailable' })
         }
       )
 
@@ -396,7 +405,7 @@ describe('S38 / T98 Commercial UI security boundary', () => {
             created_at: '2026-08-29T00:00:00Z', human_initial_response_due_at: '2026-08-30T00:00:00Z',
             human_hours: 'Japan business weekdays 10:00-18:00 JST'
           }), { status: 200, headers: { 'content-type': 'application/json' } }))
-        const controller = new CommercialController()
+        const controller = await authenticatedController()
         const created = await controller.createSupportTicket({ contact: 'person@example.test', severity: 'critical', summary: 'help' })
         expect(created).toEqual({ ok: true, value: expect.objectContaining({ ticketId: '00000000-0000-4000-8000-000000000001', botAuthority: [] }) })
         expect(JSON.stringify(created)).not.toContain('00000000-0000-4000-8000-000000000002')
@@ -414,7 +423,7 @@ describe('S38 / T98 Commercial UI security boundary', () => {
             cancel_until: '2026-09-05T00:00:00Z', purge_due_at: '2026-09-28T00:00:00Z',
             external_blocker: 'AUTH_IDENTITY_DELETE_RECEIPT_REQUIRED'
           }), { status: 202 }))
-        const controller = new CommercialController()
+        const controller = await authenticatedController()
         await expect(controller.requestAccountDelete('delete-account')).resolves.toEqual({
           ok: true, value: expect.objectContaining({ state: 'pending', requestId: '00000000-0000-4000-8000-000000000003' })
         })
@@ -437,7 +446,7 @@ describe('S38 / T98 Commercial UI security boundary', () => {
             observedSignal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true })
           })
         })
-        const controller = new CommercialController()
+        const controller = await authenticatedController()
         const pending = controller.redeemAdmission('t'.repeat(43))
         await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledOnce())
         controller.sealAdmission()
@@ -463,7 +472,7 @@ describe('S38 / T98 Commercial UI security boundary', () => {
             { grant_id: 42, expires_at: '2026-09-01T00:00:00Z', notice_window: 'P3D', delivery: 'best-effort-in-app' }
           ]
         }), { status: 200, headers: { 'content-type': 'application/json' } }))
-        const result = await new CommercialController().quota()
+        const result = await (await authenticatedController()).quota()
         expect(result.ok && result.value.expiryFacts).toEqual([
           { grantId: '9223372036854775807', expiresAt: '2026-09-12T00:00:00Z', noticeWindow: 'P14D', delivery: 'best-effort-in-app' },
           { grantId: '42', expiresAt: '2026-09-01T00:00:00Z', noticeWindow: 'P3D', delivery: 'best-effort-in-app' }
@@ -487,7 +496,7 @@ describe('S38 / T98 Commercial UI security boundary', () => {
             estimated_seconds_by_mode: { listen: 100, consecutive: 50, simul: 25 },
             warn_level: null, computed_at: '2026-08-29T00:00:00Z', expiry_facts
           }), { status: 200, headers: { 'content-type': 'application/json' } }))
-          await expect(new CommercialController().quota()).resolves.toEqual({
+          await expect((await authenticatedController()).quota()).resolves.toEqual({
             ok: false, code: 'server_unavailable'
           })
         }
@@ -500,7 +509,7 @@ describe('S38 / T98 Commercial UI security boundary', () => {
           .mockResolvedValueOnce(new Response(JSON.stringify({
             accepted: true, idempotent: false, event_id: '00000000-0000-4000-8000-000000000001'
           }), { status: 202, headers: { 'content-type': 'application/json' } }))
-        const controller = new CommercialController()
+        const controller = await authenticatedController()
         await expect(controller.recordAppBootMeasurement()).resolves.toBe(false)
         await expect(controller.recordAppBootMeasurement()).resolves.toBe(true)
         const bodies = fetchSpy.mock.calls.map(([, init]) => JSON.parse(String(init?.body)) as Record<string, unknown>)

@@ -11,7 +11,11 @@ interface Profile {
   subscriptionStatus: string | null
   nextBillingAt: string | null
 }
-interface AuthState { signedIn: boolean; profile: Profile | null }
+interface AuthState {
+  signedIn: boolean
+  profile: Profile | null
+  credentialStatus?: 'loading' | 'available' | 'missing' | 'unavailable'
+}
 interface Quota {
   entitledNow: boolean
   blocked: boolean
@@ -27,6 +31,7 @@ interface Consent { kind: 'terms'; docVersion: string; docHash: string; document
 type Result<T> = { ok: true; value: T } | { ok: false; code: unknown }
 
 const COMMERCIAL_READINESS_TIMEOUT_MS = 8_000
+const CREDENTIAL_HYDRATION_POLL_MS = 200
 
 const api = () => window.cockpit
 const asResult = <T,>(value: unknown): Result<T> => value as Result<T>
@@ -44,8 +49,16 @@ function headerQuotaFromRelayEvent(payload: unknown): HeaderMoneyUpdate | null {
   }
 }
 
+const commercialErrorCopy = (code: unknown) => code === 'credential_unavailable'
+  ? {
+      title: '保存済みのログイン情報を読み込めません',
+      action: 'ログインボタンからブラウザでログインし直す',
+      retryable: true
+    }
+  : getCommercialErrorCopy(code)
+
 function ErrorNotice({ code }: { code: unknown }): React.JSX.Element {
-  const copy = getCommercialErrorCopy(code)
+  const copy = commercialErrorCopy(code)
   return <p className="settings-note" role="alert"><strong>{copy.title}</strong> — {copy.action}</p>
 }
 
@@ -89,7 +102,9 @@ export function CommercialHeaderStatus({
       setAuth(authResult.value)
       if (!authResult.value.signedIn) {
         setQuota(null)
-        setReadError(null)
+        setReadError(authResult.value.credentialStatus === 'unavailable'
+          ? 'credential_unavailable'
+          : null)
         return
       }
       setReadError(null)
@@ -132,6 +147,12 @@ export function CommercialHeaderStatus({
       off?.()
     }
   }, [refresh])
+
+  useEffect(() => {
+    if (auth?.credentialStatus !== 'loading') return
+    const timer = window.setInterval(() => void refresh(), CREDENTIAL_HYDRATION_POLL_MS)
+    return () => window.clearInterval(timer)
+  }, [auth?.credentialStatus, refresh])
 
   const signedIn = auth?.signedIn === true
   const mode = status?.processingMode === 'local'
@@ -198,7 +219,7 @@ export function CommercialHeaderStatus({
       </span>
       {(loginError || (!signedIn && readError)) && (
         <span className="badge mode-note" role="alert">
-          {getCommercialErrorCopy(loginError ?? readError).title}
+          {commercialErrorCopy(loginError ?? readError).title}
         </span>
       )}
     </>
@@ -235,7 +256,9 @@ export function CommercialAccountSettings(): React.JSX.Element {
       if (!authResult.value.signedIn) {
         setQuota(null)
         setConsents([])
-        setError(null)
+        setError(authResult.value.credentialStatus === 'unavailable'
+          ? 'credential_unavailable'
+          : null)
         return
       }
       const [accountResult, quotaResult, consentResult] = await Promise.all([
@@ -260,6 +283,12 @@ export function CommercialAccountSettings(): React.JSX.Element {
     void load()
     return api()?.on(IPC.M2R.COMMERCIAL_RELAY_EVENT, () => void readState(false))
   }, [load, readState])
+
+  useEffect(() => {
+    if (auth?.credentialStatus !== 'loading') return
+    const timer = window.setInterval(() => void readState(false), CREDENTIAL_HYDRATION_POLL_MS)
+    return () => window.clearInterval(timer)
+  }, [auth?.credentialStatus, readState])
 
   const login = async () => {
     setWorking(true)
