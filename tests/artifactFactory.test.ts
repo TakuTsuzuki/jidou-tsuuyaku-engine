@@ -239,17 +239,27 @@ async function runBrokerStage(
   let peerFinishedResolve!: () => void
   const peerFinished = new Promise<void>((resolvePeer) => { peerFinishedResolve = resolvePeer })
   const server = createServer((socket) => {
+    const legacySubject = {
+      phase: 'pre-candidate', releaseProfile: profile.releaseProfile,
+      baselineApprovalSha256: '1'.repeat(64), designBundleSha256: '2'.repeat(64),
+      releaseEnvironmentSha256: '3'.repeat(64), sourceSnapshotSha256: '4'.repeat(64),
+      credentialBrokerReceiptKeyRefSha256: '5'.repeat(64),
+      workspaceManifestSha256: sha256(readFileSync(fixture.workspace)),
+      toolchainSha256: sha256(readFileSync(fixture.toolchain)),
+      materializationAttempt: { attemptId: 'fixture-attempt', path: '/fixture/attempt', sha256: '8'.repeat(64) }
+    }
     writeFrame(socket, {
       schemaVersion: '1.0.0', sessionId: 'a'.repeat(64),
-      subject: {
-        phase: 'pre-candidate', releaseProfile: profile.releaseProfile,
-        baselineApprovalSha256: '1'.repeat(64), designBundleSha256: '2'.repeat(64),
-        releaseEnvironmentSha256: '3'.repeat(64), sourceSnapshotSha256: '4'.repeat(64),
-        credentialBrokerReceiptKeyRefSha256: '5'.repeat(64),
-        workspaceManifestSha256: sha256(readFileSync(fixture.workspace)),
-        toolchainSha256: sha256(readFileSync(fixture.toolchain)),
-        materializationAttempt: { attemptId: 'fixture-attempt', path: '/fixture/attempt', sha256: '8'.repeat(64) }
-      },
+      subject: profile.key === 'commercial-live' ? {
+        phase: 'pre-candidate', subjectType: 'InitialPaidReleaseCeremonySubject/v1',
+        commandId: profile.commandId, releaseProfile: profile.releaseProfile,
+        releaseEnvironmentSha256: '3'.repeat(64), credentialBrokerReceiptKeyRefSha256: '5'.repeat(64),
+        ceremonyPlanSha256: '1'.repeat(64), sourceAuthoritySha256: '2'.repeat(64),
+        shipGateSha256: '4'.repeat(64), shipReceiptSha256: '6'.repeat(64),
+        workspaceManifestSha256: legacySubject.workspaceManifestSha256,
+        toolchainSha256: legacySubject.toolchainSha256,
+        materializationAttempt: legacySubject.materializationAttempt, notarySubmitPolicy: 'reconcile-or-submit'
+      } : legacySubject,
       runId: 'fixture-run', commandId: profile.commandId, stepIndex: step,
       brokerExecutableSha256: 'b'.repeat(64), executionManifestSha256: 'c'.repeat(64)
     })

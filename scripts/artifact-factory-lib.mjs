@@ -608,15 +608,21 @@ function exactKeys(value, expected, label) {
 
 function validateHello(hello, context) {
   exactKeys(hello, ['schemaVersion', 'sessionId', 'subject', 'runId', 'commandId', 'stepIndex', 'brokerExecutableSha256', 'executionManifestSha256'], 'broker hello')
-  exactKeys(hello.subject, ['phase', 'releaseProfile', 'baselineApprovalSha256', 'designBundleSha256', 'releaseEnvironmentSha256', 'sourceSnapshotSha256', 'credentialBrokerReceiptKeyRefSha256', 'workspaceManifestSha256', 'toolchainSha256', 'materializationAttempt'], 'broker pre-candidate subject')
+  const ceremony = hello.subject?.subjectType === 'InitialPaidReleaseCeremonySubject/v1'
+  exactKeys(hello.subject, ceremony
+    ? ['phase', 'subjectType', 'commandId', 'releaseProfile', 'releaseEnvironmentSha256', 'credentialBrokerReceiptKeyRefSha256', 'ceremonyPlanSha256', 'sourceAuthoritySha256', 'shipGateSha256', 'shipReceiptSha256', 'workspaceManifestSha256', 'toolchainSha256', 'materializationAttempt', 'notarySubmitPolicy']
+    : ['phase', 'releaseProfile', 'baselineApprovalSha256', 'designBundleSha256', 'releaseEnvironmentSha256', 'sourceSnapshotSha256', 'credentialBrokerReceiptKeyRefSha256', 'workspaceManifestSha256', 'toolchainSha256', 'materializationAttempt'], 'broker pre-candidate subject')
   exactKeys(hello.subject.materializationAttempt, ['attemptId', 'path', 'sha256'], 'broker materialization attempt')
+  const authorityHashes = ceremony
+    ? ['releaseEnvironmentSha256', 'credentialBrokerReceiptKeyRefSha256', 'ceremonyPlanSha256', 'sourceAuthoritySha256', 'shipGateSha256', 'shipReceiptSha256']
+    : ['baselineApprovalSha256', 'designBundleSha256', 'releaseEnvironmentSha256', 'sourceSnapshotSha256', 'credentialBrokerReceiptKeyRefSha256']
   if (hello.schemaVersion !== '1.0.0' || !SHA256.test(hello.sessionId) || hello.commandId !== context.commandId ||
     hello.stepIndex !== context.stepIndex || hello.subject?.phase !== 'pre-candidate' ||
     hello.subject?.releaseProfile !== context.releaseProfile ||
+    (ceremony && (hello.subject.commandId !== context.commandId || context.releaseProfile !== 'commercial-live-initial' || hello.subject.notarySubmitPolicy !== 'reconcile-or-submit')) ||
     hello.subject.workspaceManifestSha256 !== context.workspaceManifestSha256 ||
     hello.subject.toolchainSha256 !== context.toolchainSha256 ||
-    ['baselineApprovalSha256', 'designBundleSha256', 'releaseEnvironmentSha256', 'sourceSnapshotSha256', 'credentialBrokerReceiptKeyRefSha256']
-      .some((field) => !SHA256.test(hello.subject[field] ?? '')) ||
+    authorityHashes.some((field) => !SHA256.test(hello.subject[field] ?? '')) ||
     typeof hello.subject.materializationAttempt.attemptId !== 'string' ||
     typeof hello.subject.materializationAttempt.path !== 'string' ||
     !SHA256.test(hello.subject.materializationAttempt.sha256 ?? '') ||
