@@ -135,11 +135,12 @@ function makeFixture(commercial100 = false): Fixture {
   })
   writeCanonical(toolchain, { node: process.version, fixture: true })
   const app = join(dir, 'Fixture.app')
+  const executableName = commercial100 ? '自動通訳くん' : 'Fixture'
   mkdirSync(join(app, 'Contents/MacOS'), { recursive: true })
   writeFileSync(join(app, 'Contents/Info.plist'), `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleExecutable</key><string>Fixture</string>
+<key>CFBundleExecutable</key><string>${executableName}</string>
 <key>CFBundleIdentifier</key><string>com.takutsuzuki.jido-tsuyaku-kun</string>
 <key>NSMicrophoneUsageDescription</key><string>通訳のためにマイクを使用します。</string>
 ${commercial100 ? `<key>CFBundleURLTypes</key><array><dict>
@@ -147,8 +148,8 @@ ${commercial100 ? `<key>CFBundleURLTypes</key><array><dict>
 <key>CFBundleURLSchemes</key><array><string>jidotsuyaku</string></array>
 </dict></array>` : ''}
 </dict></plist>`)
-  writeFileSync(join(app, 'Contents/MacOS/Fixture'), Buffer.from('cffaedfe00000000', 'hex'))
-  chmodSync(join(app, 'Contents/MacOS/Fixture'), 0o755)
+  writeFileSync(join(app, 'Contents/MacOS', executableName), Buffer.from('cffaedfe00000000', 'hex'))
+  chmodSync(join(app, 'Contents/MacOS', executableName), 0o755)
   if (commercial100) {
     const key = 'sb_publishable_artifact_factory_fixture'
     const authorityDirectory = join(dir, 'authority')
@@ -531,6 +532,33 @@ async function exerciseSevenStages(profile: Profile): Promise<any> {
 }
 
 describe('P37/P42 E artifact factory', () => {
+  it('Commercial100 boundary binds CFBundleExecutable to package producer authority', async () => {
+    const library = await import('../scripts/artifact-factory-lib.mjs')
+    const fixture = makeFixture(true)
+    try {
+      expect(() => library.validateCommercial100AppBoundary(fixture.app, 'commercial-100')).not.toThrow()
+      const plist = join(fixture.app, 'Contents/Info.plist')
+      writeFileSync(plist, readFileSync(plist, 'utf8').replace('自動通訳くん</string>', '別の実行ファイル</string>'))
+      writeFileSync(join(fixture.app, 'Contents/MacOS/別の実行ファイル'), Buffer.from('cffaedfe00000000', 'hex'))
+      chmodSync(join(fixture.app, 'Contents/MacOS/別の実行ファイル'), 0o755)
+      expect(() => library.validateCommercial100AppBoundary(fixture.app, 'commercial-100'))
+        .toThrow(/CFBundleExecutable producer binding/)
+    } finally {
+      rmSync(fixture.dir, { recursive: true, force: true })
+    }
+  })
+
+  it('AppPackagingManifest rejects a non-executable primary before broker effect', async () => {
+    const library = await import('../scripts/artifact-factory-lib.mjs')
+    const fixture = makeFixture(true)
+    try {
+      chmodSync(join(fixture.app, 'Contents/MacOS/自動通訳くん'), 0o644)
+      expect(() => library.appPackagingEntries(fixture.app)).toThrow(/container primary missing/)
+    } finally {
+      rmSync(fixture.dir, { recursive: true, force: true })
+    }
+  })
+
   it('artifact result timestamps preserve millisecond ordering against the runner start', async () => {
     const library = await import('../scripts/artifact-factory-lib.mjs')
     expect(library.artifactTimestamp(new Date('2026-08-31T00:25:28.789Z')))
@@ -925,8 +953,9 @@ describe('S52-8 appPackagingEntries: 単体実行ヘルパーの署名entitlemen
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>Fixture</string>
-</dict></plist>`)
+      </dict></plist>`)
       writeFileSync(join(app, 'Contents/MacOS/Fixture'), Buffer.from('cffaedfe00000000', 'hex'))
+      chmodSync(join(app, 'Contents/MacOS/Fixture'), 0o755)
       writeFileSync(join(app, 'Contents/Resources/vendor/bin/audio-feed'), Buffer.from('cffaedfe11111111', 'hex'))
       writeFileSync(join(app, 'Contents/Resources/vendor/bin/libwhisper.dylib'), Buffer.from('cffaedfe22222222', 'hex'))
       normalizeFixtureTree(app)

@@ -18,6 +18,7 @@ import {
   COMMERCIAL_RUNTIME_CONFIG_RESOURCE_NAME,
   resolveCommercialRuntimeConfigWithPackagedFallback
 } from '../../src/main/commercial/config'
+import { assertDeclaredPackagedExecutable } from './packaged-executable'
 
 const root = resolve(import.meta.dirname, '../..')
 type PackagedE2ePhase = 'pre-sign-configured' | 'post-sign-release'
@@ -43,6 +44,10 @@ const asarPath = join(appPath, 'Contents/Resources/app.asar')
 const packagedResources = join(appPath, 'Contents/Resources')
 const runtimeResourceName = 'commercial-runtime-config.v1.json'
 const userData = mkdtempSync(join(tmpdir(), 'jido-commercial-100-packaged-'))
+const packageAuthority = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
+  build?: { productName?: unknown }
+}
+const expectedExecutable = packageAuthority.build?.productName
 
 const sha256 = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex')
 const includes = (bytes: Buffer, value: string): boolean => bytes.includes(Buffer.from(value, 'utf8'))
@@ -151,12 +156,12 @@ function assertPackagedBytes(): {
     CFBundleExecutable?: unknown
     CFBundleURLTypes?: Array<{ CFBundleURLName?: unknown; CFBundleURLSchemes?: unknown }>
   }
-  if (typeof infoPlist.CFBundleExecutable !== 'string' ||
-    infoPlist.CFBundleExecutable.length === 0 || /[/\\]/u.test(infoPlist.CFBundleExecutable)) {
-    throw new Error('packaged Info.plist does not declare a safe CFBundleExecutable')
-  }
-  const packagedExecutable = join(appPath, 'Contents/MacOS', infoPlist.CFBundleExecutable)
-  if (!existsSync(packagedExecutable) || !existsSync(testHostExecutable) || !existsSync(asarPath)) {
+  assertDeclaredPackagedExecutable(
+    appPath,
+    infoPlist.CFBundleExecutable,
+    typeof expectedExecutable === 'string' ? expectedExecutable : ''
+  )
+  if (!existsSync(testHostExecutable) || !existsSync(asarPath)) {
     throw new Error(`packaged Commercial app is missing: ${appPath}`)
   }
   const entries = listPackage(asarPath)

@@ -342,7 +342,8 @@ export function appPackagingEntries(appPath) {
     const target = resolve(executable)
     const contained = relative(container.path, target)
     if (contained === '..' || contained.startsWith(`..${sep}`) || isAbsolute(contained) ||
-      !existsSync(target) || lstatSync(target).isSymbolicLink() || !lstatSync(target).isFile() || !isMachO(target)) {
+      !existsSync(target) || lstatSync(target).isSymbolicLink() || !lstatSync(target).isFile() ||
+      (lstatSync(target).mode & 0o111) === 0 || !isMachO(target)) {
       throw new ArtifactFactoryError(`container primary missing: ${container.relativePath}`)
     }
     const physical = realpathSync(target)
@@ -899,7 +900,7 @@ export function validateEntitlements(path) {
   return parsed
 }
 
-function validateCommercial100AppBoundary(appPath, profileKey) {
+export function validateCommercial100AppBoundary(appPath, profileKey) {
   if (profileKey !== 'commercial-100') return
   const resource = join(appPath, 'Contents/Resources/commercial-runtime-config.v1.json')
   requireRegular(resource, 'Commercial100 packaged runtime config')
@@ -953,6 +954,18 @@ function validateCommercial100AppBoundary(appPath, profileKey) {
     throw new ArtifactFactoryError('Commercial100 packaged authority projection rejected')
   }
   const info = parsePlist(join(appPath, 'Contents/Info.plist'))
+  const packageAuthority = JSON.parse(readFileSync(resolve('package.json'), 'utf8'))
+  const expectedExecutable = packageAuthority?.build?.productName
+  if (typeof expectedExecutable !== 'string' || expectedExecutable.length === 0 ||
+    info.CFBundleExecutable !== expectedExecutable || info.CFBundleExecutable === '.' ||
+    info.CFBundleExecutable === '..' || /[/\\]/u.test(info.CFBundleExecutable)) {
+    throw new ArtifactFactoryError('Commercial100 CFBundleExecutable producer binding rejected')
+  }
+  const executablePath = join(appPath, 'Contents/MacOS', expectedExecutable)
+  if (!existsSync(executablePath) || lstatSync(executablePath).isSymbolicLink() ||
+    !lstatSync(executablePath).isFile() || (lstatSync(executablePath).mode & 0o111) === 0) {
+    throw new ArtifactFactoryError('Commercial100 CFBundleExecutable physical executable rejected')
+  }
   const callbackTypes = info.CFBundleURLTypes
   if (!Array.isArray(callbackTypes) || callbackTypes.length !== 1 ||
     callbackTypes[0]?.CFBundleURLName !== '自動通訳くん Commercial OAuth callback' ||

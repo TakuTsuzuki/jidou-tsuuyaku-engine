@@ -84,6 +84,7 @@ describe('commercial-100 packaged customer journey oracle', () => {
     ), 'utf8')
     expect(source).toContain('Contents/Resources/app.asar')
     expect(source).toContain('infoPlist.CFBundleExecutable')
+    expect(source).toContain('assertDeclaredPackagedExecutable')
     expect(source).not.toContain("basename(appPath, '.app')")
     expect(source).toContain("extractFile(asarPath, 'out/main/index.js')")
     expect(source).toContain("extractFile(asarPath, 'out/preload/index.js')")
