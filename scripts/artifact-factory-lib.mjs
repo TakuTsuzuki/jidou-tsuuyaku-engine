@@ -183,6 +183,7 @@ function validateLogicalName(name) {
 export function directoryTreeManifest(root) {
   const absolute = resolve(root)
   requireDirectory(absolute, 'directory-tree-v1 root')
+  const canonicalRoot = realpathSync(absolute)
   const rootInfo = lstatSync(absolute)
   if (modeString(rootInfo) !== '0755' || rootInfo.mtimeMs !== 0) {
     throw new ArtifactFactoryError('directory-tree-v1 root metadata is not normalized')
@@ -214,11 +215,19 @@ export function directoryTreeManifest(root) {
           throw new ArtifactFactoryError(`unsafe symlink target: ${logical}`)
         }
         const resolved = resolve(dirname(child), target)
-        const contained = relative(absolute, resolved)
-        if (contained === '..' || contained.startsWith(`..${sep}`) || isAbsolute(contained) || !existsSync(resolved)) {
+        const lexicalTarget = relative(absolute, resolved)
+        if (lexicalTarget === '..' || lexicalTarget.startsWith(`..${sep}`) || isAbsolute(lexicalTarget)) {
           throw new ArtifactFactoryError(`escaping/dangling symlink: ${logical}`)
         }
-        const relativeTarget = relative(absolute, resolved).split(sep).join('/')
+        let canonicalTarget
+        try { canonicalTarget = realpathSync(resolved) } catch {
+          throw new ArtifactFactoryError(`escaping/dangling symlink: ${logical}`)
+        }
+        const contained = relative(canonicalRoot, canonicalTarget)
+        if (contained === '..' || contained.startsWith(`..${sep}`) || isAbsolute(contained)) {
+          throw new ArtifactFactoryError(`escaping/dangling symlink: ${logical}`)
+        }
+        const relativeTarget = contained.split(sep).join('/')
         symlinks.set(logical, relativeTarget)
         entries.push({ path: logical, kind: 'symlink', mode: '0755', target })
       } else {

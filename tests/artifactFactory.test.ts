@@ -519,11 +519,12 @@ describe('P37/P42 E artifact factory', () => {
     expect(factory).toContain("resolve('scripts/build-required-native-helpers.mjs')")
   })
 
-  it('S53-3 app tree copies preserve relative framework symlinks verbatim', () => {
+  it('S53-3 app tree copies preserve relative framework symlinks verbatim', async () => {
     const profile = profiles[0]
     const fixture = makeFixture()
     try {
       symlinkSync('Fixture', join(fixture.app, 'Contents/MacOS/FixtureAlias'))
+      normalizeFixtureTree(fixture.app)
       const result = join(fixture.dir, 'symlink-build-result.json')
       const built = runSyncStage(profile, fixture, 'build', 0, [
         '--release-profile', profile.releaseProfile, '--domain', profile.domain,
@@ -535,6 +536,18 @@ describe('P37/P42 E artifact factory', () => {
       expect(built.status, built.stderr).toBe(0)
       const output = readResult(result).metrics.outputArtifacts.unsignedPersonalApp.path
       expect(readlinkSync(join(output, 'Contents/MacOS/FixtureAlias'))).toBe('Fixture')
+
+      const framework = join(fixture.dir, 'FrameworkTree/Fixture.framework')
+      mkdirSync(join(framework, 'Versions/A'), { recursive: true })
+      writeFileSync(join(framework, 'Versions/A/Fixture'), 'framework-binary')
+      symlinkSync('A', join(framework, 'Versions/Current'))
+      symlinkSync('Versions/Current/Fixture', join(framework, 'Fixture'))
+      normalizeFixtureTree(join(fixture.dir, 'FrameworkTree'))
+      const library = await import('../scripts/artifact-factory-lib.mjs')
+      const manifest = library.directoryTreeManifest(join(fixture.dir, 'FrameworkTree'))
+      expect(manifest.entries).toContainEqual({
+        path: 'Fixture.framework/Fixture', kind: 'symlink', mode: '0755', target: 'Versions/Current/Fixture'
+      })
     } finally {
       rmSync(fixture.dir, { recursive: true, force: true })
     }

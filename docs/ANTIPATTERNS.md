@@ -1635,7 +1635,8 @@ directory-tree gateが署名前にeffect zeroで停止する。
 既定でコピー元を基準に解決した絶対ターゲットをコピー先に書く。
 
 **対処**: S53-3。`.app`取込とDMG組立の両コピーで
-`verbatimSymlinks: true`を要求する。絶対・脱出・dangling・cycleの拒否は弱めない。
+`verbatimSymlinks: true`を要求する。frameworkの「リンク先パスが別リンクを通る」標準連鎖は
+realpath後もtree内にあることを要求して許可する。絶対・脱出・dangling・cycleの拒否は弱めない。
 
 **関連**: S53-3 / [CORE-0](PRINCIPLES.md#core-0) / M4
 
