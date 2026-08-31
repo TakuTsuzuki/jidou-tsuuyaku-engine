@@ -716,7 +716,7 @@ function outputRoot(context) {
 }
 
 function artifactForResult(descriptor) {
-  return { path: descriptor.path, sha256: descriptor.sha256 }
+  return { path: descriptor.path, sha256: descriptor.sha256, artifactKind: descriptor.artifactKind }
 }
 
 function buildSbom(profile, context, path) {

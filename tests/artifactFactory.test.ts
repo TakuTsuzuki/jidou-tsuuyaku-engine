@@ -517,6 +517,8 @@ async function exerciseSevenStages(profile: Profile): Promise<any> {
     expect(published.requestCount).toBe(2)
     const step6 = readResult(result(6))
     expect(Object.keys(step6.metrics.outputArtifacts).sort()).toEqual([profile.terminalDmgId, profile.terminalSbomId].sort())
+    expect(step6.metrics.outputArtifacts[profile.terminalDmgId].artifactKind).toBe('file')
+    expect(step6.metrics.outputArtifacts[profile.terminalSbomId].artifactKind).toBe('file')
     expect(step6.metrics.publishResults.map((entry: any) => entry.artifactId).sort())
       .toEqual([profile.terminalDmgId, profile.terminalSbomId].sort())
     expect(step6.metrics.signedPreStapleSha256).toBe(signedDmg.sha256)
