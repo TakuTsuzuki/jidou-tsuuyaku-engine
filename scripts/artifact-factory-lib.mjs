@@ -673,7 +673,9 @@ function validateHello(hello, context) {
   if (hello.schemaVersion !== '1.0.0' || !SHA256.test(hello.sessionId) || hello.commandId !== context.commandId ||
     hello.stepIndex !== context.stepIndex || hello.subject?.phase !== 'pre-candidate' ||
     hello.subject?.releaseProfile !== context.releaseProfile ||
-    (ceremony && (hello.subject.commandId !== context.commandId || context.releaseProfile !== 'commercial-live-initial' || hello.subject.notarySubmitPolicy !== 'reconcile-or-submit')) ||
+    (ceremony && (hello.subject.commandId !== context.commandId ||
+      !['commercial-live-initial', 'commercial-100'].includes(context.releaseProfile) ||
+      hello.subject.notarySubmitPolicy !== 'reconcile-or-submit')) ||
     hello.subject.workspaceManifestSha256 !== context.workspaceManifestSha256 ||
     hello.subject.toolchainSha256 !== context.toolchainSha256 ||
     authorityHashes.some((field) => !SHA256.test(hello.subject[field] ?? '')) ||

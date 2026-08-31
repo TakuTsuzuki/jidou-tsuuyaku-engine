@@ -256,7 +256,7 @@ async function runBrokerStage(
     }
     writeFrame(socket, {
       schemaVersion: '1.0.0', sessionId: 'a'.repeat(64),
-      subject: profile.key === 'commercial-live' ? {
+      subject: ['commercial-live', 'commercial-100'].includes(profile.key) ? {
         phase: 'pre-candidate', subjectType: 'InitialPaidReleaseCeremonySubject/v1',
         commandId: profile.commandId, releaseProfile: profile.releaseProfile,
         releaseEnvironmentSha256: '3'.repeat(64), credentialBrokerReceiptKeyRefSha256: '5'.repeat(64),
