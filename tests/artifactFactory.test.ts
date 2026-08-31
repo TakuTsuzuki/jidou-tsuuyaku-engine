@@ -532,6 +532,42 @@ async function exerciseSevenStages(profile: Profile): Promise<any> {
 }
 
 describe('P37/P42 E artifact factory', () => {
+  it('Commercial100 derives exact public authority paths and hashes from the frozen workspace manifest', async () => {
+    const library = await import('../scripts/artifact-factory-lib.mjs')
+    const productRoot = mkdtempSync(join(tmpdir(), 'commercial100-workspace-'))
+    const engineRoot = join(productRoot, 'engine/.worktrees/release')
+    const rootAuthority = join(productRoot, '.worktrees/root-release/docs/planning/RELEASE-ENVIRONMENT-0.3.json')
+    const serverAuthority = join(productRoot, 'server/.worktrees/server-release/packages/core/config/commercial-live-public-authority.json')
+    try {
+      mkdirSync(engineRoot, { recursive: true })
+      writeCanonical(rootAuthority, { status: 'configured' })
+      writeCanonical(serverAuthority, { schemaVersion: '1.0.0' })
+      const workspace = { workspaces: {
+        engine: { path: 'engine/.worktrees/release' },
+        root: { path: '.worktrees/root-release' },
+        server: { path: 'server/.worktrees/server-release' }
+      } }
+      const environment = library.commercial100AuthorityEnvironment(workspace, engineRoot, {
+        JIDO_COMMERCIAL_SUPABASE_ANON_KEY: 'sb_publishable_fixture'
+      })
+      expect(environment.JIDO_COMMERCIAL_ROOT_AUTHORITY_PATH).toBe(rootAuthority)
+      expect(environment.JIDO_COMMERCIAL_ROOT_AUTHORITY_SHA256).toBe(sha256(readFileSync(rootAuthority)))
+      expect(environment.JIDO_COMMERCIAL_SERVER_AUTHORITY_PATH).toBe(serverAuthority)
+      expect(environment.JIDO_COMMERCIAL_SERVER_AUTHORITY_SHA256).toBe(sha256(readFileSync(serverAuthority)))
+
+      const partial = library.commercial100AuthorityEnvironment(workspace, engineRoot, {
+        JIDO_COMMERCIAL_ROOT_AUTHORITY_PATH: rootAuthority
+      })
+      expect(partial.JIDO_COMMERCIAL_ROOT_AUTHORITY_SHA256).toBeUndefined()
+      expect(() => library.commercial100AuthorityEnvironment({ workspaces: {
+        ...workspace.workspaces,
+        server: { path: '../server-release' }
+      } }, engineRoot, {})).toThrow(/server workspace path is invalid/)
+    } finally {
+      rmSync(productRoot, { recursive: true, force: true })
+    }
+  })
+
   it('Commercial100 boundary binds CFBundleExecutable to package producer authority', async () => {
     const library = await import('../scripts/artifact-factory-lib.mjs')
     const fixture = makeFixture(true)

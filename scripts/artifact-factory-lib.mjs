@@ -519,9 +519,58 @@ export function loadArtifactContext(invocation) {
     releaseProfile: invocation.profile.releaseProfile,
     domain: invocation.profile.domain,
     components: Object.fromEntries(keys.map((key) => [key, workspace.workspaces[key].commitSha])),
+    workspace,
+    workspacePath,
     workspaceManifestSha256: sha256File(workspacePath),
     toolchainSha256: sha256File(toolchainPath),
     startedAt: now()
+  }
+}
+
+function closedWorkspaceRelativePath(value, label) {
+  if (typeof value !== 'string' || value.length === 0 || isAbsolute(value)) {
+    throw new ArtifactFactoryError(`${label} workspace path is invalid`)
+  }
+  const parts = value.split('/')
+  if (parts.some((part) => part.length === 0 || part === '.' || part === '..')) {
+    throw new ArtifactFactoryError(`${label} workspace path is invalid`)
+  }
+  return parts
+}
+
+export function commercial100AuthorityEnvironment(workspace, engineWorkspaceRoot, baseEnvironment = {}) {
+  const authorityKeys = [
+    'JIDO_COMMERCIAL_ROOT_AUTHORITY_PATH',
+    'JIDO_COMMERCIAL_ROOT_AUTHORITY_SHA256',
+    'JIDO_COMMERCIAL_SERVER_AUTHORITY_PATH',
+    'JIDO_COMMERCIAL_SERVER_AUTHORITY_SHA256'
+  ]
+  if (authorityKeys.some((key) => typeof baseEnvironment[key] === 'string' && baseEnvironment[key].length > 0)) {
+    return { ...baseEnvironment }
+  }
+
+  const engineParts = closedWorkspaceRelativePath(workspace?.workspaces?.engine?.path, 'engine')
+  const productRoot = resolve(engineWorkspaceRoot, ...engineParts.map(() => '..'))
+  const expectedEngineRoot = resolve(productRoot, ...engineParts)
+  requireDirectory(engineWorkspaceRoot, 'engine workspace root')
+  requireDirectory(expectedEngineRoot, 'WorkspaceManifest engine root')
+  if (realpathSync(engineWorkspaceRoot) !== realpathSync(expectedEngineRoot)) {
+    throw new ArtifactFactoryError('WorkspaceManifest engine root does not match artifact factory cwd')
+  }
+
+  const rootParts = closedWorkspaceRelativePath(workspace?.workspaces?.root?.path, 'root')
+  const serverParts = closedWorkspaceRelativePath(workspace?.workspaces?.server?.path, 'server')
+  const rootAuthorityPath = resolve(productRoot, ...rootParts, 'docs/planning/RELEASE-ENVIRONMENT-0.3.json')
+  const serverAuthorityPath = resolve(productRoot, ...serverParts, 'packages/core/config/commercial-live-public-authority.json')
+  requireRegular(rootAuthorityPath, 'Commercial root authority')
+  requireRegular(serverAuthorityPath, 'Commercial server authority')
+
+  return {
+    ...baseEnvironment,
+    JIDO_COMMERCIAL_ROOT_AUTHORITY_PATH: rootAuthorityPath,
+    JIDO_COMMERCIAL_ROOT_AUTHORITY_SHA256: sha256File(rootAuthorityPath),
+    JIDO_COMMERCIAL_SERVER_AUTHORITY_PATH: serverAuthorityPath,
+    JIDO_COMMERCIAL_SERVER_AUTHORITY_SHA256: sha256File(serverAuthorityPath)
   }
 }
 
@@ -809,7 +858,7 @@ function buildUnsignedApp(invocation, context) {
     copyTreeNoReplace(fixtureApp, appPath)
   } else {
     if (invocation.profileKey === 'commercial-live') assertNinjaMicPkgDistributable(ninjaMicPkg.path)
-    const environment = {
+    let environment = {
       ...process.env,
       JIDO_EDITION: invocation.profile.edition,
       ...(invocation.profileKey === 'commercial-sandbox' ? { JIDO_COMMERCIAL_SANDBOX_ARTIFACT: '1' } : {}),
@@ -829,6 +878,7 @@ function buildUnsignedApp(invocation, context) {
     } else if (invocation.profileKey === 'commercial-100') {
       delete environment.JIDO_COMMERCIAL_SANDBOX_ARTIFACT
       delete environment.JIDO_COMMERCIAL_LIVE_ARTIFACT
+      environment = commercial100AuthorityEnvironment(context.workspace, resolve('.'), environment)
       runtimeConfigDirectory = mkdtempSync(join(tmpdir(), 'jido-artifact-commercial-runtime-'))
       environment.JIDO_COMMERCIAL_RUNTIME_RESOURCE_PATH = join(
         runtimeConfigDirectory,
