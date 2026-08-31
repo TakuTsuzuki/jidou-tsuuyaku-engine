@@ -489,15 +489,18 @@ async function exerciseSevenStages(profile: Profile): Promise<any> {
       const operationReceiptPath = join(fixture.dir, `broker/store-operation-receipt-${index}.json`)
       writeCanonical(operationReceiptPath, { fixture: 'store-operation-receipt', artifactId: publication.artifactId })
       const operationReceipt = await descriptor(operationReceiptPath, 'file')
-      publishResponders.push((request) => brokerResponse(request, {
-        action: 'artifact-store-create', resultStatus: 'created-or-identical',
-        objectKey: `v0.3/${profile.releaseProfile}/${publication.artifactId}/${publication.descriptor.sha256}`,
-        createOutcome: index === 0 ? 'created' : 'already-exists-identical',
-        expectedSha256: publication.descriptor.sha256,
-        expectedByteLength: readFileSync(publication.descriptor.path).length,
-        providerEtagSha256: '9'.repeat(64), storeReceiptSha256: output.sha256,
-        conditionalCreate: true, overwriteAttemptCount: 0, existingObjectByteEqual: index !== 0
-      }, { name: publication.outputName, ...output }, operationReceipt))
+      publishResponders.push((request) => {
+        expect(request.inputDescriptors.map((entry: any) => entry.name)).toEqual([index === 0 ? profile.terminalDmgId : 'sbom'])
+        return brokerResponse(request, {
+          action: 'artifact-store-create', resultStatus: 'created-or-identical',
+          objectKey: `v0.3/${profile.releaseProfile}/${publication.artifactId}/${publication.descriptor.sha256}`,
+          createOutcome: index === 0 ? 'created' : 'already-exists-identical',
+          expectedSha256: publication.descriptor.sha256,
+          expectedByteLength: readFileSync(publication.descriptor.path).length,
+          providerEtagSha256: '9'.repeat(64), storeReceiptSha256: output.sha256,
+          conditionalCreate: true, overwriteAttemptCount: 0, existingObjectByteEqual: index !== 0
+        }, { name: publication.outputName, ...output }, operationReceipt)
+      })
     }
     const published = await runBrokerStage(profile, fixture, 'publish', 6, [
       '--stapled-dmg', terminal.path, '--stapled-dmg-sha256', terminal.sha256,

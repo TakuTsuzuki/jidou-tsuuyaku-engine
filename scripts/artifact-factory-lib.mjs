@@ -1219,12 +1219,14 @@ function publish(invocation, context) {
   const operations = [
     {
       artifactId: invocation.profile.terminalDmgId, descriptor: stapled,
+      inputName: invocation.profile.terminalDmgId,
       operationId: `publish-${invocation.profile.artifactSlug}-dmg`,
       outputName: invocation.profile.publishDmgReceiptName,
       objectKey: `v0.3/${context.releaseProfile}/${invocation.profile.terminalDmgId}/${stapled.sha256}`
     },
     {
       artifactId: invocation.profile.terminalSbomId, descriptor: sbom,
+      inputName: 'sbom',
       operationId: `publish-${invocation.profile.artifactSlug}-sbom`,
       outputName: 'sbom-store-receipt',
       objectKey: `v0.3/${context.releaseProfile}/${invocation.profile.terminalSbomId}/${sbom.sha256}`
@@ -1233,7 +1235,7 @@ function publish(invocation, context) {
   const responses = consumeBroker(context, operations.map((operation) => ({
     operationId: operation.operationId, action: 'artifact-store-create',
     audience: `${context.commandId}/step-6`, scopes: ['artifact-store:create-no-replace'],
-    inputs: [{ name: operation.artifactId, descriptor: operation.descriptor }], outputNames: [operation.outputName],
+    inputs: [{ name: operation.inputName, descriptor: operation.descriptor }], outputNames: [operation.outputName],
     validatePublicResult: (value, outputs) => {
       exactKeys(value, PUBLIC_RESULT_FIELDS.store, 'immutable store public result')
       if (value.action !== 'artifact-store-create' || value.resultStatus !== 'created-or-identical' ||
