@@ -531,7 +531,7 @@ export function writeCanonicalNoReplace(path, value) {
   let handle
   try {
     handle = openSync(temporary, 'wx', 0o600)
-    writeSync(handle, `${canonicalString(value)}\n`)
+    writeSync(handle, canonicalString(value))
     fsyncSync(handle)
     closeSync(handle)
     handle = undefined

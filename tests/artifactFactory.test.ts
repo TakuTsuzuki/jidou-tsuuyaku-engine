@@ -340,6 +340,8 @@ async function exerciseSevenStages(profile: Profile): Promise<any> {
     ]
     const built = runSyncStage(profile, fixture, 'build', 0, buildArgs, result(0))
     expect(built.status, built.stderr).toBe(0)
+    const rawStep0 = readFileSync(result(0), 'utf8')
+    expect(rawStep0).toBe(canonical(JSON.parse(rawStep0)))
     const step0 = readResult(result(0))
     expect(Object.keys(step0)).toEqual([
       'commandId', 'components', 'domain', 'finishedAt', 'metrics', 'releaseProfile',
