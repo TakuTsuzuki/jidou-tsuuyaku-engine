@@ -559,6 +559,16 @@ describe('P37/P42 E artifact factory', () => {
         JIDO_COMMERCIAL_ROOT_AUTHORITY_PATH: rootAuthority
       })
       expect(partial.JIDO_COMMERCIAL_ROOT_AUTHORITY_SHA256).toBeUndefined()
+      const explicitEmpty = library.commercial100AuthorityEnvironment(workspace, engineRoot, {
+        JIDO_COMMERCIAL_ROOT_AUTHORITY_PATH: ''
+      })
+      expect(explicitEmpty.JIDO_COMMERCIAL_ROOT_AUTHORITY_PATH).toBe('')
+      expect(explicitEmpty.JIDO_COMMERCIAL_ROOT_AUTHORITY_SHA256).toBeUndefined()
+      const explicitUndefined = library.commercial100AuthorityEnvironment(workspace, engineRoot, {
+        JIDO_COMMERCIAL_SERVER_AUTHORITY_PATH: undefined
+      })
+      expect(Object.hasOwn(explicitUndefined, 'JIDO_COMMERCIAL_SERVER_AUTHORITY_PATH')).toBe(true)
+      expect(explicitUndefined.JIDO_COMMERCIAL_SERVER_AUTHORITY_SHA256).toBeUndefined()
       expect(() => library.commercial100AuthorityEnvironment({ workspaces: {
         ...workspace.workspaces,
         server: { path: '../server-release' }

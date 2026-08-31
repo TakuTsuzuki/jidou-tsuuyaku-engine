@@ -545,7 +545,7 @@ export function commercial100AuthorityEnvironment(workspace, engineWorkspaceRoot
     'JIDO_COMMERCIAL_SERVER_AUTHORITY_PATH',
     'JIDO_COMMERCIAL_SERVER_AUTHORITY_SHA256'
   ]
-  if (authorityKeys.some((key) => typeof baseEnvironment[key] === 'string' && baseEnvironment[key].length > 0)) {
+  if (authorityKeys.some((key) => Object.hasOwn(baseEnvironment, key))) {
     return { ...baseEnvironment }
   }
 
