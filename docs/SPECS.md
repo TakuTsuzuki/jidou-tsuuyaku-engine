@@ -693,6 +693,13 @@ S1-12(v4)とS6-9改2の更新も本waveによる。
 | S53-1 | **Commercial releaseが使う5本のSwift helperは署名前に必ずmaterializeする**: `fn-listener` / `audio-setup` / `llm-apple` / `translate-apple` / `tts-apple`を既存5本と同じP23系譜manifest(source/build-script/build-lib/binary SHA-256)へ加え、通常edition buildとartifact factoryの両producerが同一の10本materializerをpreflight前に実行する。**署名前preflight**はraw binary SHAもexact検証する。**署名後runtime**はDeveloper ID署名がMach-O bytesを正当に変えるためraw SHAを再要求せず、manifest owner/exact source SHA/binary内埋込source SHA/世代markerをread-only検証する。改変防止はcodesign deep/strictが所有する。missing/staleは顧客可視エラー経路へfail-closeし、packaged/test-host target asarで`swiftc`を起動しない | `swiftHelperLineage.test.ts` + `packagedSwiftHelpers.test.ts` + `packaging.test.ts` + `node scripts/check-required-native-helpers.mjs` |
 | S53-2 | **Commercial finalizerはDeveloper IDの意味論をexactに必須化する**: outer appのdeep/strict検証、non-ad-hoc、exact 10文字Team ID、designated requirementのBundle ID / Apple generic anchor / Developer ID Application leaf OID / leaf OU=Team、Hardened Runtime、secure timestampを要求する。`codesign -dvvv`のAuthority displayは正常Developer IDでも`(unavailable)`になるため判定に使わない。nested signableごとのexact identity/entitlementはAppPackagingManifestとsign broker receiptが所有する。Commercialは不一致を再署名せず失敗し、Personal localだけがad-hoc fallbackを維持する | `packaging.test.ts` + `artifactFactory.test.ts` |
 
+### S54. Commercial未認証readinessと顧客artifactの同一性(2026-08-31、実配布物S4閉塞)
+
+| ID | 仕様 | テスト |
+|---|---|---|
+| S54-1 | **未認証中のloginを利用状況refreshから分離する**: Commercial header/accountはauth未確定・signed-out・quota timeout/failureのいずれでもloginを操作可能にし、login操作中だけ二重押下を抑止する。mainはPKCE開始をsingle-flight化し、1操作episodeにつきGoogle `/auth/v1/authorize`を1回だけ`openExternal`する。利用状況確認は8秒で終端化し、失敗後は再確認導線を出す。Commercialのmode名と利用可否を別表示にし、authenticated quotaの`entitledNow=true`かつ`blocked=false`が確認できるまでcloud利用可と表示しない。Commercial構成欠落時はPersonal BYOK/cloud-healthへ縮退しない | `commercialAdmission.test.tsx` + `commercial.test.ts` + `commercialBootstrap.test.ts` + `commercial-100-packaged-journey.ts` |
+| S54-2 | **顧客へ渡すCommercial appはcustomer artifact profileでなければならない**: `commercial-live-initial`はserver/driver依存物検証用であり、顧客DMGのSHIP証拠に代用しない。顧客配布は`commercial-100` profileから生成し、実`.app`のhash検証済みruntime resource、exact `jidotsuyaku` callback宣言、Finder相当envでの未認証truthful UI、login click前browser/network effect 0、1 click=1 Google PKCE URLをsign前後に検査する | `artifactFactory.test.ts` + `commercial100PackagedJourney.test.ts` + `commercial-100-packaged-journey.ts` |
+
 ## H. 検証・E2E
 
 ### S9. E2Eセルフチェック境界

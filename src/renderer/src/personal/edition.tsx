@@ -1,4 +1,5 @@
 import type { EditionCredentialSettingsProps } from '../edition/types'
+import type { EditionHeaderStatusProps } from '../edition/types'
 import type { EditionBillingGateway } from '../edition/types'
 import { createPersonalBillingGateway, personalPriceSnapshot } from './billing'
 import { createPersonalPurchaseAction } from '../billing/format'
@@ -34,7 +35,13 @@ export function EditionCredentialSettings({
 }
 
 /** P-09: shared HeaderBar keeps a compile-time edition boundary. */
-export function EditionHeaderStatus(): null {
+export const SHOW_SHARED_BILLING_BADGE = true
+export const SHOW_GENERIC_LLM_TIER_BADGE = true
+export const SHOW_GENERIC_CLOUD_DIAGNOSTIC_BADGE = true
+export const EDITION_CLOUD_UNAVAILABLE_TITLE =
+  '同時通訳はクラウド接続が必要です。インターネット接続とAPIキー(⚙設定)をご確認ください'
+
+export function EditionHeaderStatus(_: EditionHeaderStatusProps): null {
   return null
 }
 

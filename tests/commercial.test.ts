@@ -7,7 +7,8 @@ import { createHash } from 'node:crypto'
 const electronMock = vi.hoisted(() => ({
   opened: [] as string[],
   userDataDir: '/dev/null/jido-test',
-  encryptionAvailable: false
+  encryptionAvailable: false,
+  openExternal: vi.fn<(url: string) => Promise<void>>()
 }))
 
 vi.mock('electron', () => ({
@@ -18,9 +19,7 @@ vi.mock('electron', () => ({
     decryptString: (value: Buffer) => value.toString('utf8')
   },
   shell: {
-    openExternal: async (url: string) => {
-      electronMock.opened.push(url)
-    }
+    openExternal: (url: string) => electronMock.openExternal(url)
   }
 }))
 
@@ -155,6 +154,9 @@ describe('S38 / T98 Commercial UI security boundary', () => {
 
     beforeEach(() => {
       electronMock.opened.length = 0
+      electronMock.openExternal.mockReset().mockImplementation(async (url: string) => {
+        electronMock.opened.push(url)
+      })
       electronMock.encryptionAvailable = true
       authorityDir = mkdtempSync(join(tmpdir(), 'commercial-authority-'))
       electronMock.userDataDir = authorityDir
@@ -221,6 +223,39 @@ describe('S38 / T98 Commercial UI security boundary', () => {
       expect(params.get('code_challenge')).toMatch(/^[A-Za-z0-9_-]{43}$/)
       expect((params.get('state') ?? '').length).toBeGreaterThan(0)
       expect(params.get('code_challenge')).not.toBe(params.get('state'))
+    })
+
+    it('同時login要求はsingle-flightでexact authorize URLを1回だけ開く', async () => {
+      let release!: () => void
+      electronMock.openExternal.mockImplementation(async (url: string) => {
+        electronMock.opened.push(url)
+        await new Promise<void>((resolve) => { release = resolve })
+      })
+      const controller = new CommercialController()
+      const first = controller.beginLogin()
+      const second = controller.beginLogin()
+      expect(electronMock.opened).toHaveLength(1)
+      release()
+      await expect(Promise.all([first, second])).resolves.toEqual([
+        { ok: true, value: undefined },
+        { ok: true, value: undefined }
+      ])
+      expect(electronMock.openExternal).toHaveBeenCalledTimes(1)
+      const opened = new URL(electronMock.opened[0])
+      expect(opened.origin + opened.pathname).toBe('https://project.supabase.invalid/auth/v1/authorize')
+      expect(opened.searchParams.get('provider')).toBe('google')
+      expect(opened.searchParams.get('redirect_to')).toBe(commercialCallbackUrl())
+    })
+
+    it('openExternal失敗はtyped failureで終端し、次のloginを再試行できる', async () => {
+      electronMock.openExternal
+        .mockRejectedValueOnce(new Error('browser unavailable'))
+        .mockImplementationOnce(async (url: string) => { electronMock.opened.push(url) })
+      const controller = new CommercialController()
+      await expect(controller.beginLogin()).resolves.toEqual({ ok: false, code: 'server_unavailable' })
+      await expect(controller.beginLogin()).resolves.toEqual({ ok: true, value: undefined })
+      expect(electronMock.openExternal).toHaveBeenCalledTimes(2)
+      expect(electronMock.opened).toHaveLength(1)
     })
 
     it('cross-pair authority bytesはclient構築前に拒否しfetch/shell effect 0', async () => {

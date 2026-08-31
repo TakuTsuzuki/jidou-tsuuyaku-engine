@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import type { EditionHeaderStatusProps } from '../edition/types'
 import { getCommercialErrorCopy } from './errorCopy'
 import { IPC } from '@shared/ipc'
 import { LOCAL_MEETING_RETENTION_DISCLOSURE_JA } from '@shared/retention'
@@ -12,21 +13,26 @@ interface Profile {
 }
 interface AuthState { signedIn: boolean; profile: Profile | null }
 interface Quota {
+  entitledNow: boolean
+  blocked: boolean
   balanceJpy: number
   estimatedSecondsByMode: { listen: number; consecutive: number; simul: number }
   warnLevel: 90 | 20 | 10 | 5 | null
   computedAt: string
   expiryFacts: Array<{ grantId: string; expiresAt: string; noticeWindow: 'P14D' | 'P3D'; delivery: 'best-effort-in-app' }>
 }
-type HeaderQuota = Pick<Quota, 'estimatedSecondsByMode' | 'warnLevel' | 'computedAt'>
+type HeaderQuota = Pick<Quota, 'entitledNow' | 'blocked' | 'estimatedSecondsByMode' | 'warnLevel' | 'computedAt'>
+type HeaderMoneyUpdate = Pick<HeaderQuota, 'estimatedSecondsByMode' | 'warnLevel' | 'computedAt'>
 interface Consent { kind: 'terms'; docVersion: string; docHash: string; documentUrl: string; acceptedAt: string | null }
 type Result<T> = { ok: true; value: T } | { ok: false; code: unknown }
+
+const COMMERCIAL_READINESS_TIMEOUT_MS = 8_000
 
 const api = () => window.cockpit
 const asResult = <T,>(value: unknown): Result<T> => value as Result<T>
 const minutes = (seconds: number) => Math.max(0, Math.ceil(seconds / 60))
 
-function headerQuotaFromRelayEvent(payload: unknown): HeaderQuota | null {
+function headerQuotaFromRelayEvent(payload: unknown): HeaderMoneyUpdate | null {
   if (typeof payload !== 'object' || payload === null ||
     (payload as { type?: unknown }).type !== 'money_snapshot') return null
   const money = parseMoneySnapshot((payload as { money?: unknown }).money)
@@ -43,20 +49,75 @@ function ErrorNotice({ code }: { code: unknown }): React.JSX.Element {
   return <p className="settings-note" role="alert"><strong>{copy.title}</strong> — {copy.action}</p>
 }
 
-export function CommercialHeaderStatus(): React.JSX.Element | null {
+async function boundedRead<T>(request: Promise<T> | undefined): Promise<T> {
+  if (!request) throw new Error('commercial-api-unavailable')
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      request,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error('commercial-readiness-timeout')),
+          COMMERCIAL_READINESS_TIMEOUT_MS
+        )
+      })
+    ])
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
+}
+
+export function CommercialHeaderStatus({
+  status,
+  onOpenBilling,
+  billingButtonRef
+}: EditionHeaderStatusProps = {}): React.JSX.Element {
   const [auth, setAuth] = useState<AuthState | null>(null)
   const [quota, setQuota] = useState<HeaderQuota | null>(null)
-  const [error, setError] = useState<unknown>(null)
+  const [readError, setReadError] = useState<unknown>(null)
+  const [loginError, setLoginError] = useState<unknown>(null)
+  const [loginWorking, setLoginWorking] = useState(false)
 
   const refresh = useCallback(async () => {
-    const authResult = asResult<AuthState>(await api()?.commercialAuth())
-    if (!authResult?.ok) return
-    setAuth(authResult.value)
-    if (!authResult.value.signedIn) return
-    const quotaResult = asResult<Quota>(await api()?.commercialQuota())
-    if (quotaResult?.ok) { setQuota(quotaResult.value); setError(null) }
-    else if (quotaResult) setError(quotaResult.code)
+    try {
+      const authResult = asResult<AuthState>(await boundedRead(api()?.commercialAuth()))
+      if (!authResult?.ok) {
+        setAuth(null)
+        setReadError(authResult?.code ?? 'server_unavailable')
+        return
+      }
+      setAuth(authResult.value)
+      if (!authResult.value.signedIn) {
+        setQuota(null)
+        setReadError(null)
+        return
+      }
+      setReadError(null)
+      const quotaResult = asResult<Quota>(await boundedRead(api()?.commercialQuota()))
+      if (quotaResult?.ok) {
+        setQuota(quotaResult.value)
+        setReadError(null)
+      } else {
+        setReadError(quotaResult?.code ?? 'server_unavailable')
+      }
+    } catch {
+      setReadError('server_unavailable')
+    }
   }, [])
+
+  const login = useCallback(async () => {
+    if (loginWorking) return
+    setLoginWorking(true)
+    setLoginError(null)
+    try {
+      const result = asResult<undefined>(await boundedRead(api()?.commercialLogin()))
+      if (!result?.ok) setLoginError(result?.code ?? 'server_unavailable')
+    } catch {
+      setLoginError('server_unavailable')
+    } finally {
+      setLoginWorking(false)
+    }
+  }, [loginWorking])
 
   useEffect(() => {
     void refresh()
@@ -64,8 +125,7 @@ export function CommercialHeaderStatus(): React.JSX.Element | null {
     const off = api()?.on(IPC.M2R.COMMERCIAL_RELAY_EVENT, (payload) => {
       const next = headerQuotaFromRelayEvent(payload)
       if (!next) return
-      setQuota(next)
-      setError(null)
+      setQuota((current) => current ? { ...current, ...next } : null)
     })
     return () => {
       window.clearInterval(timer)
@@ -73,17 +133,75 @@ export function CommercialHeaderStatus(): React.JSX.Element | null {
     }
   }, [refresh])
 
-  if (!auth) return null
-  if (!auth.signedIn) {
-    return <button className="badge badge-link" onClick={() => void api()?.commercialLogin()}>ログイン</button>
-  }
-  if (error) return <span className="badge mode-note">{getCommercialErrorCopy(error).title}</span>
-  if (!quota) return <span className="badge mode-note">残高を確認中</span>
-  const remaining = minutes(quota.estimatedSecondsByMode.listen)
+  const signedIn = auth?.signedIn === true
+  const mode = status?.processingMode === 'local'
+    ? 'ローカル'
+    : status?.processingMode === 'cloud'
+      ? 'クラウド'
+      : '確認中'
+  const entitled = signedIn && quota?.entitledNow === true && quota.blocked === false &&
+    quota.estimatedSecondsByMode.listen > 0
+  const availability = !signedIn
+    ? 'login-required'
+    : readError
+      ? 'unavailable'
+      : quota
+        ? entitled ? 'available' : 'unavailable'
+        : 'checking'
+  const availabilityLabel = availability === 'available'
+    ? 'クラウド利用可'
+    : availability === 'login-required'
+      ? 'クラウド利用: ログイン後に確認'
+      : availability === 'checking'
+        ? 'クラウド利用: 確認中'
+        : readError
+          ? 'クラウド利用: 確認できません'
+          : 'クラウド利用不可'
+
   return (
-    <span className={`badge ${quota.warnLevel ? 'cloud' : 'ok'}`} title={`最終更新: ${quota.computedAt}`}>
-      残り約{remaining}分{quota.warnLevel ? `（残り${quota.warnLevel}分警告）` : ''}
-    </span>
+    <>
+      {!signedIn && (
+        <button
+          className="badge badge-link"
+          disabled={loginWorking}
+          onClick={() => void login()}
+        >
+          {loginWorking ? 'ログインを開いています' : 'ログイン'}
+        </button>
+      )}
+      {!signedIn ? (
+        <span className="badge mode-note" data-billing-truthful="edition">ログイン後に利用状況</span>
+      ) : readError ? (
+        <button className="badge badge-link mode-note" onClick={() => void refresh()}>
+          利用状況を再確認
+        </button>
+      ) : quota ? (
+        <button
+          ref={billingButtonRef}
+          className={`badge badge-link ${quota.warnLevel ? 'cloud' : 'ok'}`}
+          data-billing-truthful="edition"
+          title={`最終更新: ${quota.computedAt}`}
+          onClick={onOpenBilling}
+        >
+          残り約{minutes(quota.estimatedSecondsByMode.listen)}分
+          {quota.warnLevel ? `（残り${quota.warnLevel}分警告）` : ''}
+        </button>
+      ) : (
+        <span className="badge mode-note" data-billing-truthful="edition">利用状況を確認中</span>
+      )}
+      <span className="badge mode-note" data-commercial-processing-mode={mode}>モード: {mode}</span>
+      <span
+        className={`badge ${availability === 'available' ? 'ok' : 'mode-note'}`}
+        data-commercial-cloud-availability={availability}
+      >
+        {availabilityLabel}
+      </span>
+      {(loginError || (!signedIn && readError)) && (
+        <span className="badge mode-note" role="alert">
+          {getCommercialErrorCopy(loginError ?? readError).title}
+        </span>
+      )}
+    </>
   )
 }
 
@@ -106,33 +224,53 @@ export function CommercialAccountSettings(): React.JSX.Element {
   // what turned refresh into a renderer⇔main⇔server loop. Events re-read via
   // the publish-free getters only; the full refresh stays on mount and on
   // explicit user actions.
-  const readState = useCallback(async (accountRequest?: Promise<unknown>) => {
-    const authResult = asResult<AuthState>(await api()?.commercialAuth())
-    if (!authResult?.ok) return
-    setAuth(authResult.value)
-    if (!authResult.value.signedIn) return
-    const [accountResult, quotaResult, consentResult] = await Promise.all([
-      accountRequest, api()?.commercialQuota(), api()?.commercialConsents()
-    ].map(async (request) => (request ? asResult<unknown>(await request) : undefined)))
-    if (accountResult?.ok) setAuth(accountResult.value as AuthState)
-    if (quotaResult?.ok) setQuota(quotaResult.value as Quota)
-    if (consentResult?.ok) setConsents(consentResult.value as Consent[])
-    const failed = [accountResult, quotaResult, consentResult].find((result) => result && !result.ok)
-    setError(failed && !failed.ok ? failed.code : null)
+  const readState = useCallback(async (refreshAccount: boolean) => {
+    try {
+      const authResult = asResult<AuthState>(await boundedRead(api()?.commercialAuth()))
+      if (!authResult?.ok) {
+        setError(authResult?.code ?? 'server_unavailable')
+        return
+      }
+      setAuth(authResult.value)
+      if (!authResult.value.signedIn) {
+        setQuota(null)
+        setConsents([])
+        setError(null)
+        return
+      }
+      const [accountResult, quotaResult, consentResult] = await Promise.all([
+        refreshAccount ? api()?.commercialRefreshAccount() : undefined,
+        api()?.commercialQuota(), api()?.commercialConsents()
+      ].map(async (request) => (request
+        ? asResult<unknown>(await boundedRead(request))
+        : undefined)))
+      if (accountResult?.ok) setAuth(accountResult.value as AuthState)
+      if (quotaResult?.ok) setQuota(quotaResult.value as Quota)
+      if (consentResult?.ok) setConsents(consentResult.value as Consent[])
+      const failed = [accountResult, quotaResult, consentResult].find((result) => result && !result.ok)
+      setError(failed && !failed.ok ? failed.code : null)
+    } catch {
+      setError('server_unavailable')
+    }
   }, [])
   const load = useCallback(
-    async () => readState(api()?.commercialRefreshAccount()), [readState])
+    async () => readState(true), [readState])
 
   useEffect(() => {
     void load()
-    return api()?.on(IPC.M2R.COMMERCIAL_RELAY_EVENT, () => void load())
+    return api()?.on(IPC.M2R.COMMERCIAL_RELAY_EVENT, () => void readState(false))
   }, [load, readState])
 
   const login = async () => {
     setWorking(true)
-    const result = asResult<undefined>(await api()?.commercialLogin())
-    setWorking(false)
-    if (!result?.ok) setError(result?.code)
+    try {
+      const result = asResult<undefined>(await boundedRead(api()?.commercialLogin()))
+      if (!result?.ok) setError(result?.code ?? 'server_unavailable')
+    } catch {
+      setError('server_unavailable')
+    } finally {
+      setWorking(false)
+    }
   }
   const accept = async (consent: Consent) => {
     setWorking(true)

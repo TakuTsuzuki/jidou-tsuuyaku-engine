@@ -25,7 +25,7 @@ import type {
   UserSettings
 } from '@shared/types'
 import { config } from './config'
-import { createCommercialEdition } from '@edition/main'
+import { createCommercialEdition, EDITION } from '@edition/main'
 import { startDebugServer } from './debugServer'
 import { startPttListener } from './hotkeys'
 import {
@@ -46,6 +46,7 @@ import { ListenPipeline } from './listen'
 import { getProcessingMode, setProcessingMode } from './pipeline/llm'
 import { configureCloudSttAvailability, getCloudHealth } from './cloudHealth'
 import { configureOpenAiCredentials, getOpenAiApiKey } from './credentials'
+import { commercialProviderBootstrap } from './editionProviderBootstrap'
 // S33-2/S33-3: 外部プロセスの取得・全停止とデバイス操作は単一マネージャ(helperProcesses)経由
 import {
   audioDeviceStatus,
@@ -565,6 +566,10 @@ app.whenReady().then(() => {
     }
   })
   const relay = commercialEdition.relay?.configured() ? commercialEdition.relay : null
+  const providerBootstrap = commercialProviderBootstrap(
+    EDITION,
+    relay ? () => relay.available() : null
+  )
   // S52-7: commercial配布物が実行時構成(authority)なしで起動したら明示エラーにする。
   // 無言でBYOK(personal)の顔に縮退すると、支払済み顧客に「APIキー未設定」という
   // 意味不明の表示で全クラウド機能が沈黙する(リリース監査所見)。会議機能自体は
@@ -578,8 +583,8 @@ app.whenReady().then(() => {
   }
   // S39: provider keyとクラウド活性の構成差は単一境界へ配線する。relay構成では
   // 旧Personal設定/envが残っていても直結keyは常にnull、relay断はlocalへ縮退する。
-  configureOpenAiCredentials({ relayConfigured: relay !== null })
-  configureCloudSttAvailability(relay ? () => relay.available() : null)
+  configureOpenAiCredentials({ relayConfigured: providerBootstrap.directProviderForbidden })
+  configureCloudSttAvailability(providerBootstrap.cloudAvailabilitySource)
   // S20-1: JIDO_PROCESSING_MODEは検証用の逃がし弁(E2E localプロファイル等)。保存設定より優先
   const envMode = process.env.JIDO_PROCESSING_MODE
   setProcessingMode(
@@ -941,10 +946,14 @@ app.whenReady().then(() => {
         listen.announceMessage('言語切り替え中にクラウドへ送れなかった音声区間がありました。文字起こしと議事録は継続しています。')
       }
     })
-  } else if (!languageUiParityRun) {
+  } else if (providerBootstrap.usePersonalCloudMonitor && !languageUiParityRun) {
     const cloudHealth = getCloudHealth()
     cloudHealth.onChange(onCloudAvailability)
     cloudHealth.start()
+  } else if (!languageUiParityRun) {
+    // A Commercial build without an admitted relay must not resurrect Personal
+    // BYOK/cloud-health state. Keep every cloud lane visibly and operationally off.
+    onCloudAvailability(false)
   }
 
   // S9/V1/V2/V5: 実デバイスを切り替えずパイプラインへ直接注入する。

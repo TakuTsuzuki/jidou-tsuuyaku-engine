@@ -1,7 +1,13 @@
 import type { AppStatus, SpeakState } from '@shared/types'
 import { LLM_TIER_LABEL, llmTier } from '@shared/llmTier'
 import { EllipsisIcon, SidebarLeftIcon, SidebarRightIcon } from './icons'
-import { EditionHeaderStatus } from '@edition/renderer'
+import {
+  EditionHeaderStatus,
+  EDITION_CLOUD_UNAVAILABLE_TITLE,
+  SHOW_GENERIC_CLOUD_DIAGNOSTIC_BADGE,
+  SHOW_GENERIC_LLM_TIER_BADGE,
+  SHOW_SHARED_BILLING_BADGE
+} from '@edition/renderer'
 import { HeaderLanguageControls } from './language/HeaderLanguageControls'
 import type { RefObject } from 'react'
 import { SttRecoveryBanner } from './SttRecoveryBanner'
@@ -113,7 +119,7 @@ export function HeaderBar({
         disabled={liveDisabled}
         title={
           cloudDown
-            ? '同時通訳はクラウド接続が必要です。インターネット接続とAPIキー(⚙設定)をご確認ください'
+            ? EDITION_CLOUD_UNAVAILABLE_TITLE
             : localMode
             ? '同時通訳はクラウド(ハイパフォーマンス)モード専用です(⚙設定で切替)。ローカルでは逐次通訳(通訳キー)をご利用ください'
             : !listening
@@ -132,7 +138,7 @@ export function HeaderBar({
       </button>
       {/* S32-2: クラウド非活性は常時可視化(S31-2と同型のクリッカブルバッジ)。
           この間はSTTがローカルwhisperへ縮退し、同時通訳は使えない */}
-      {cloudDown && (
+      {SHOW_GENERIC_CLOUD_DIAGNOSTIC_BADGE && cloudDown && (
         <button
           className="badge badge-link mode-note"
           title="インターネット接続を確認できないか、APIキーが未設定です。クラウド機能(高品質STT・同時通訳)を停止し、ローカルwhisperで縮退中。回復すると自動で復帰します。クリックで設定へ"
@@ -142,7 +148,7 @@ export function HeaderBar({
         </button>
       )}
       {/* S31-2: 無効の理由を常時見せる。ツールチップはホバーしないと読めない */}
-      {localMode && !cloudDown && (
+      {SHOW_GENERIC_CLOUD_DIAGNOSTIC_BADGE && localMode && !cloudDown && (
         <button
           className="badge badge-link mode-note"
           title="同時通訳はクラウド(ハイパフォーマンス)モードでのみ動きます。クリックで処理モード設定へ"
@@ -156,22 +162,29 @@ export function HeaderBar({
 
       {/* 状態表示(右寄せ) */}
       <span className="status">
-        <button
-          ref={billingButtonRef}
-          className={`badge badge-link billing-header-button ${billingBadge.tone}`}
-          data-billing-truthful="edition"
-          aria-label={billingBadge.accessibleName}
-          title={billingBadge.label === '料金と利用状況' ? 'Personal版はproviderへ直接請求' : billingBadge.accessibleName}
-          onClick={onOpenBilling}
-        >
-          {billingBadge.label}
-        </button>
-        <EditionHeaderStatus />
+        {SHOW_SHARED_BILLING_BADGE && (
+          <button
+            ref={billingButtonRef}
+            className={`badge badge-link billing-header-button ${billingBadge.tone}`}
+            data-billing-truthful="edition"
+            aria-label={billingBadge.accessibleName}
+            title={billingBadge.label === '料金と利用状況' ? 'Personal版はproviderへ直接請求' : billingBadge.accessibleName}
+            onClick={onOpenBilling}
+          >
+            {billingBadge.label}
+          </button>
+        )}
+        <EditionHeaderStatus
+          status={status}
+          onOpenBilling={onOpenBilling}
+          billingButtonRef={billingButtonRef}
+        />
         {/* S26-8: 状態表示は入口(クリックで設定のAPIキー節へ) */}
         {/* S29-1: モデル名でなく「選ぶ理由」を出す(判定は実プロバイダ=llmLocal)。
             llmLocal不明かつtranslatorReady=trueは版ズレ・切替中の過渡状態なので
             「未設定」と断定せず非表示(誤った警告・誤ったセキュア表示の両方を防ぐ) */}
-        {status && (status.llmLocal !== undefined || !status.translatorReady) && (
+        {SHOW_GENERIC_LLM_TIER_BADGE && status &&
+          (status.llmLocal !== undefined || !status.translatorReady) && (
           <button
             className={`badge badge-link ${status.llmLocal === false ? 'cloud' : 'ok'}`}
             title={`${LLM_TIER_LABEL[llmTier(status.llmLocal)].note}。クリックで処理モード設定へ`}

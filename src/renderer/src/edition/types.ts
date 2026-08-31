@@ -4,6 +4,15 @@ export interface EditionCredentialSettingsProps {
   onDraftChange: (value: string) => void
 }
 
+import type { RefObject } from 'react'
+import type { AppStatus } from '@shared/types'
+
+export interface EditionHeaderStatusProps {
+  status?: AppStatus | null
+  onOpenBilling?: () => void
+  billingButtonRef?: RefObject<HTMLButtonElement | null>
+}
+
 import type {
   BillingEditionResult,
   BillingState,

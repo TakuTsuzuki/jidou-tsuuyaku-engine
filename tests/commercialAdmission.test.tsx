@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -7,6 +7,8 @@ const mainHarness = vi.hoisted(() => ({
   purchaseOnState: null as ((state: unknown) => void) | null,
   quotaCalls: 0,
   quota: {
+    entitledNow: true,
+    blocked: false,
     balanceJpy: 1_000,
     estimatedSecondsByMode: { listen: 100, consecutive: 50, simul: 30 },
     warnLevel: null as 90 | 20 | 10 | 5 | null,
@@ -123,6 +125,8 @@ function installCockpit(redeem: ReturnType<typeof vi.fn>) {
     commercialQuota: vi.fn().mockResolvedValue({
       ok: true,
       value: {
+        entitledNow: true,
+        blocked: false,
         balanceJpy: 1_000,
         estimatedSecondsByMode: { listen: 100, consecutive: 50, simul: 30 },
         warnLevel: null,
@@ -131,6 +135,7 @@ function installCockpit(redeem: ReturnType<typeof vi.fn>) {
       }
     }),
     commercialConsents: vi.fn().mockResolvedValue({ ok: true, value: [] }),
+    commercialLogin: vi.fn().mockResolvedValue({ ok: true, value: undefined }),
     commercialRedeemAdmission: redeem,
     on: vi.fn((channel: string, listener: (payload: unknown) => void) => {
       const channelListeners = listeners.get(channel) ?? new Set<(payload: unknown) => void>()
@@ -181,6 +186,7 @@ function installRuntimeCockpit() {
     commercialRefreshAccount,
     commercialQuota,
     commercialConsents,
+    commercialLogin: vi.fn().mockResolvedValue({ ok: true, value: undefined }),
     commercialRedeemAdmission: vi.fn(),
     on: vi.fn((channel: string, listener: (payload: unknown) => void) => {
       if (channel !== IPC.M2R.COMMERCIAL_RELAY_EVENT) return () => undefined
@@ -202,6 +208,8 @@ beforeEach(() => {
   mainHarness.handlers.clear()
   mainHarness.purchaseOnState = null
   mainHarness.quota = {
+    entitledNow: true,
+    blocked: false,
     balanceJpy: 1_000,
     estimatedSecondsByMode: { listen: 100, consecutive: 50, simul: 30 },
     warnLevel: null,
@@ -211,6 +219,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   delete window.cockpit
 })
 
@@ -312,6 +321,16 @@ describe('SPECS Commercial課金表示 / M-3 relay event convergence', () => {
     expect(fixture.commercialRefreshAccount.mock.calls.length).toBeLessThanOrEqual(2)
   })
 
+  it('relay eventはpublish-free getterだけを読みaccount refreshを再発火しない', async () => {
+    const fixture = installRuntimeCockpit()
+    render(<CommercialAccountSettings />)
+    await waitFor(() => expect(fixture.commercialRefreshAccount).toHaveBeenCalledTimes(1))
+
+    fixture.emit({ type: 'purchase_status', purchase: { state: 'payment_processing' } })
+    await waitFor(() => expect(fixture.commercialQuota.mock.calls.length).toBeGreaterThan(1))
+    expect(fixture.commercialRefreshAccount).toHaveBeenCalledTimes(1)
+  })
+
   it('quotaが変化した時だけイベントを1回再配送しaccount表示を更新する', async () => {
     const fixture = installRuntimeCockpit()
     render(<CommercialAccountSettings />)
@@ -354,5 +373,130 @@ describe('SPECS Commercial課金表示 / M-3 relay event convergence', () => {
     })
     expect(await screen.findByText(/残り約5分/)).toBeVisible()
     expect(fixture.commercialQuota).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('S54 Commercial未認証readiness', () => {
+  it('auth確認待ちでもloginを操作でき、利用状況とcloud可否を未認証としてtruthful表示する', async () => {
+    let resolveAuth!: (value: unknown) => void
+    const auth = new Promise((resolve) => { resolveAuth = resolve })
+    const login = vi.fn().mockResolvedValue({ ok: true, value: undefined })
+    const quota = vi.fn()
+    window.cockpit = {
+      commercialAuth: vi.fn(() => auth),
+      commercialLogin: login,
+      commercialQuota: quota,
+      on: vi.fn(() => () => undefined)
+    } as never
+
+    render(<CommercialHeaderStatus status={{ processingMode: 'cloud', llmLocal: false } as never} />)
+    const button = screen.getByRole('button', { name: 'ログイン' })
+    expect(button).toBeEnabled()
+    expect(screen.getByText('ログイン後に利用状況')).toBeVisible()
+    expect(screen.getByText('モード: クラウド')).toBeVisible()
+    expect(screen.getByText('クラウド利用: ログイン後に確認')).toBeVisible()
+    expect(screen.queryByText(/クラウド\(ハイパフォーマンス\)/)).not.toBeInTheDocument()
+
+    fireEvent.click(button)
+    await waitFor(() => expect(login).toHaveBeenCalledTimes(1))
+    expect(quota).not.toHaveBeenCalled()
+    resolveAuth({ ok: true, value: { signedIn: false, profile: null } })
+    await act(async () => { await auth })
+  })
+
+  it('signed-in quota待機を8秒で再確認へ終端し、復旧後だけcloud利用可を表示する', async () => {
+    vi.useFakeTimers()
+    let resolveQuota!: (value: unknown) => void
+    const pendingQuota = new Promise((resolve) => { resolveQuota = resolve })
+    const quota = vi.fn()
+      .mockImplementationOnce(() => pendingQuota)
+      .mockResolvedValueOnce({
+        ok: true,
+        value: {
+          entitledNow: true,
+          blocked: false,
+          balanceJpy: 1_000,
+          estimatedSecondsByMode: { listen: 120, consecutive: 60, simul: 40 },
+          warnLevel: null,
+          computedAt: '2026-08-31T10:00:00Z',
+          expiryFacts: []
+        }
+      })
+    window.cockpit = {
+      commercialAuth: vi.fn().mockResolvedValue({ ok: true, value: signedIn }),
+      commercialLogin: vi.fn(),
+      commercialQuota: quota,
+      on: vi.fn(() => () => undefined)
+    } as never
+
+    render(<CommercialHeaderStatus status={{ processingMode: 'cloud', llmLocal: false } as never} />)
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(screen.getByText('利用状況を確認中')).toBeVisible()
+    expect(screen.getByText('クラウド利用: 確認中')).toBeVisible()
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(8_001) })
+    const retry = screen.getByRole('button', { name: '利用状況を再確認' })
+    expect(retry).toBeEnabled()
+    expect(screen.getByText('クラウド利用: 確認できません')).toBeVisible()
+
+    fireEvent.click(retry)
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(quota).toHaveBeenCalledTimes(2)
+    expect(screen.getByText(/残り約2分/)).toBeVisible()
+    expect(screen.getByText('クラウド利用可')).toBeVisible()
+    resolveQuota({ ok: false, code: 'server_unavailable' })
+    vi.useRealTimers()
+  })
+
+  it('account未認証ではrefresh/quota/consent effect 0、login失敗後も再操作できる', async () => {
+    const login = vi.fn()
+      .mockRejectedValueOnce(new Error('open failed'))
+      .mockResolvedValueOnce({ ok: true, value: undefined })
+    const refreshAccount = vi.fn()
+    const quota = vi.fn()
+    const consents = vi.fn()
+    window.cockpit = {
+      commercialAuth: vi.fn().mockResolvedValue({ ok: true, value: { signedIn: false, profile: null } }),
+      commercialLogin: login,
+      commercialRefreshAccount: refreshAccount,
+      commercialQuota: quota,
+      commercialConsents: consents,
+      on: vi.fn(() => () => undefined)
+    } as never
+    const user = userEvent.setup()
+    render(<CommercialAccountSettings />)
+
+    const button = await screen.findByRole('button', { name: 'ブラウザでログイン' })
+    expect(refreshAccount).not.toHaveBeenCalled()
+    expect(quota).not.toHaveBeenCalled()
+    expect(consents).not.toHaveBeenCalled()
+    await user.click(button)
+    expect(await screen.findByRole('alert')).toBeVisible()
+    expect(button).toBeEnabled()
+    await user.click(button)
+    expect(login).toHaveBeenCalledTimes(2)
+  })
+
+  it('認証済みでもentitlement否定またはblockedならcloud利用可へ昇格しない', async () => {
+    window.cockpit = {
+      commercialAuth: vi.fn().mockResolvedValue({ ok: true, value: signedIn }),
+      commercialQuota: vi.fn().mockResolvedValue({
+        ok: true,
+        value: {
+          entitledNow: false,
+          blocked: true,
+          balanceJpy: 1_000,
+          estimatedSecondsByMode: { listen: 120, consecutive: 60, simul: 40 },
+          warnLevel: null,
+          computedAt: '2026-08-31T10:00:00Z',
+          expiryFacts: []
+        }
+      }),
+      on: vi.fn(() => () => undefined)
+    } as never
+    render(<CommercialHeaderStatus status={{ processingMode: 'cloud', llmLocal: false } as never} />)
+
+    expect(await screen.findByText('クラウド利用不可')).toBeVisible()
+    expect(screen.queryByText('クラウド利用可')).not.toBeInTheDocument()
   })
 })

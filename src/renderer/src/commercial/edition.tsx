@@ -5,6 +5,11 @@ import { createCommercialEditionBillingGateway } from './billing'
 
 /** P-09 marker scanned by preflight:dist for Personal commercial-code leakage. */
 export const EDITION_BUNDLE_MARKER = 'jido-commercial-edition'
+export const SHOW_SHARED_BILLING_BADGE = false
+export const SHOW_GENERIC_LLM_TIER_BADGE = false
+export const SHOW_GENERIC_CLOUD_DIAGNOSTIC_BADGE = false
+export const EDITION_CLOUD_UNAVAILABLE_TITLE =
+  'Commercialクラウドの接続・ログイン・利用状況を確認してください'
 
 /**
  * T98 Commercial surface: it intentionally has no BYOK input.

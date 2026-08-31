@@ -54,6 +54,7 @@
 | 発言ログ・議事録に「訳完了(OpenAI, 75 bytes)」等の内部デバッグ表記が出る | [AP-50](#ap-50) |
 | 開発環境ではCommercial loginが動くが、顧客がFinder起動すると未構成またはOAuth callback不達になる | [AP-51](#ap-51) |
 | 署名済み.appを初回起動するとResourcesが増えdeep strict署名が壊れる | [AP-52](#ap-52) |
+| 未認証なのにクラウド利用可に見える / 利用状況が永久待機 / Loginが反応しない | [AP-53](#ap-53) |
 | (症状なし)状態のコピー・一覧の複製・境界の新経路を足すとき | [AP-36](#ap-36)〜[AP-38](#ap-38) **先に読む** |
 | 録音をOFF→ONすると前半のWAVが消える | [AP-40](#ap-40) |
 | 停止は成功表示だが語尾の文字起こし/翻訳が欠ける | [AP-41](#ap-41) |
@@ -1619,6 +1620,39 @@ source mtimeによる自動リビルドを維持する。顧客Macにtoolchain�
 
 **関連**: S53 / S51-3 / S52-10 / [CORE-0](PRINCIPLES.md#core-0) /
 [CORE-0b](PRINCIPLES.md#core-0b) / M4
+
+---
+
+## AP-53
+
+### dependency artifactと未認証の過渡状態をcustomer readinessへ代用する
+
+**症状**: 公証済みCommercial appをFinder起動しても`ログイン`がbrowserへ進まず、headerは
+`利用状況を確認中`のまま終端しない。同時に未認証なのにcyanの
+`クラウド（ハイパフォーマンス）`が有効な契約状態のように見える。
+
+**根因**: 顧客配布にdependency検証用`commercial-live-initial` profileを使い、customer profileだけが
+持つruntime authority resourceとOAuth callback宣言を欠いたまま署名・公証した。renderer側でも
+generic billing badgeは画面を開くまで取得しないnull snapshotを永久pendingとして表示し、generic LLM
+badgeは認証・entitlementでなくprovider modeだけをcyan表示した。さらにCommercial構成欠落時のmainが
+Personal BYOK/cloud-healthへ縮退し、古い端末設定を「cloud active」と解釈し得た。loginはrendererの
+usage refreshと失敗状態を共有し、mainにもPKCE開始のsingle-flightがなかった。
+
+**対処**: S54。Commercial headerはauth、usage、mode、availabilityを別状態として表示し、未認証時は
+loginを常時操作可能、cloud availabilityを未確認/利用不可へfail-closeする。quota待機は有界timeoutと
+再確認へ終端し、relay eventはpublish-free getterだけを読む。mainはcompile-time editionでPersonal直結を
+禁止し、PKCE開始をsingle-flight化する。顧客SHIP証拠は`commercial-100` actual appだけが所有する。
+
+**同性質の箇所**: header、設定/account surface、setup/diagnosticsのcloud表記、Commercial構成欠落時の
+provider bootstrap、artifact factory/ceremonyのprofile selectorを同時に確認する。新しいedition別badgeや
+customer packaging laneを足す場合も、契約状態と実行modeを混ぜず、dependency artifactを顧客成果物へ
+昇格させない。
+
+**前提**(CORE-0b): 未認証は「cloud契約なし」と断定せず「ログイン後に確認」と表示する。ただし、
+確認前に利用可能と表示・実行することはない。`commercial-live-initial`自体は依存物検証用途として残す。
+
+**関連**: S54 / S37-7 / S39-8 / [CORE-0](PRINCIPLES.md#core-0) /
+[CORE-0b](PRINCIPLES.md#core-0b) / [CORE-6](PRINCIPLES.md#core-6)
 
 ---
 

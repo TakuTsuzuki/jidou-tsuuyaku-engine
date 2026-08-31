@@ -211,6 +211,7 @@ export class CommercialController {
     safeStorage
   )
   private attempt: (PkceAttempt & { generation: number }) | null = null
+  private loginInFlight: Promise<CommercialResult> | null = null
   private authGeneration = 0
   private admissionSealed = false
   private readonly activeRequests = new Set<AbortController>()
@@ -281,20 +282,36 @@ export class CommercialController {
     }
   }
 
-  async beginLogin(): Promise<CommercialResult> {
-    if (this.admissionSealed) return { ok: false, code: 'stale_token' }
+  beginLogin(): Promise<CommercialResult> {
+    if (this.admissionSealed) return Promise.resolve({ ok: false, code: 'stale_token' })
+    if (this.loginInFlight) return this.loginInFlight
+    const operation = this.openLoginOnce()
+    this.loginInFlight = operation
+    void operation.finally(() => {
+      if (this.loginInFlight === operation) this.loginInFlight = null
+    })
+    return operation
+  }
+
+  private async openLoginOnce(): Promise<CommercialResult> {
     const config = commercialRuntimeConfig()
     if (!config) return { ok: false, code: 'server_unavailable' }
     this.attempt = { ...createPkceAttempt(), generation: ++this.authGeneration }
+    const attempt = this.attempt
     const url = new URL(`${config.supabaseUrl}/auth/v1/authorize`)
     url.searchParams.set('provider', COMMERCIAL_AUTH_PROVIDER) // Supabase /authorize は provider 必須
     url.searchParams.set('response_type', 'code')
     url.searchParams.set('redirect_to', commercialCallbackUrl())
-    url.searchParams.set('code_challenge', challengeFor(this.attempt.verifier))
+    url.searchParams.set('code_challenge', challengeFor(attempt.verifier))
     url.searchParams.set('code_challenge_method', 'S256')
-    url.searchParams.set('state', this.attempt.state)
-    await shell.openExternal(url.toString())
-    return { ok: true, value: undefined }
+    url.searchParams.set('state', attempt.state)
+    try {
+      await shell.openExternal(url.toString())
+      return { ok: true, value: undefined }
+    } catch {
+      if (this.attempt === attempt) this.attempt = null
+      return { ok: false, code: 'server_unavailable' }
+    }
   }
 
   async handleDeepLink(rawUrl: string): Promise<CommercialResult> {

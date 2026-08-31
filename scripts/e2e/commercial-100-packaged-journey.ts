@@ -339,8 +339,36 @@ async function main(): Promise<void> {
     const login = window.getByRole('button', { name: 'ログイン', exact: true })
     console.error('[commercial-100] waiting for login entrypoint')
     await login.waitFor()
+    if (!await login.isEnabled()) throw new Error('unauthenticated packaged login is not actionable')
+    const usage = window.locator('[data-billing-truthful="edition"]')
+    const availability = window.locator('[data-commercial-cloud-availability]')
+    const mode = window.locator('[data-commercial-processing-mode]')
+    await availability.waitFor()
+    const unauthenticatedUi = {
+      usage: (await usage.textContent())?.trim() ?? '',
+      availability: (await availability.textContent())?.trim() ?? '',
+      availabilityState: await availability.getAttribute('data-commercial-cloud-availability'),
+      mode: (await mode.textContent())?.trim() ?? '',
+      statusText: (await window.locator('header .status').innerText()).trim()
+    }
+    if (unauthenticatedUi.usage !== 'ログイン後に利用状況' ||
+      unauthenticatedUi.availability !== 'クラウド利用: ログイン後に確認' ||
+      unauthenticatedUi.availabilityState !== 'login-required' ||
+      !unauthenticatedUi.mode.startsWith('モード: ') ||
+      unauthenticatedUi.statusText.includes('クラウド(ハイパフォーマンス)') ||
+      unauthenticatedUi.statusText.includes('クラウド（ハイパフォーマンス）')) {
+      throw new Error(`unauthenticated Commercial UI is not truthful: ${JSON.stringify(unauthenticatedUi)}`)
+    }
+    const effectsBeforeClick = await app.evaluate(() =>
+      (globalThis as typeof globalThis & {
+        __commercial100Effects?: { external: string[]; network: string[] }
+      }).__commercial100Effects ?? { external: [], network: [] }
+    )
+    if (effectsBeforeClick.external.length !== 0 || effectsBeforeClick.network.length !== 0) {
+      throw new Error(`packaged login caused an effect before click: ${JSON.stringify(effectsBeforeClick)}`)
+    }
     console.error('[commercial-100] invoking configured packaged login')
-    await login.click({ force: true })
+    await login.click()
     await window.waitForTimeout(150)
     const effects = await app.evaluate(() =>
       (globalThis as typeof globalThis & {
@@ -409,7 +437,14 @@ async function main(): Promise<void> {
         : 'configured-login-non-release',
       launchHost: 'pinned-local-electron-loading-packaged-asar',
       packaged,
-      configuredLogin: { interceptedExternalEffects: 1, actualExternalEffects: 0, networkEffects: 0 },
+      unauthenticatedUi,
+      configuredLogin: {
+        preClickExternalEffects: 0,
+        preClickNetworkEffects: 0,
+        interceptedExternalEffects: 1,
+        actualExternalEffects: 0,
+        networkEffects: 0
+      },
       productionQuitWithinMs: 10_000
     }))
   } finally {
