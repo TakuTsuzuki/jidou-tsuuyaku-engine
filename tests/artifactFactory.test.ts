@@ -7,8 +7,10 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readlinkSync,
   readdirSync,
   rmSync,
+  symlinkSync,
   utimesSync,
   writeFileSync
 } from 'node:fs'
@@ -515,6 +517,27 @@ describe('P37/P42 E artifact factory', () => {
     expect(factory).toContain("resolve('scripts/materialize-whisper-release-assets.mjs')")
     expect(factory).toContain("resolve('scripts/materialize-speaker-release-assets.mjs')")
     expect(factory).toContain("resolve('scripts/build-required-native-helpers.mjs')")
+  })
+
+  it('S53-3 app tree copies preserve relative framework symlinks verbatim', () => {
+    const profile = profiles[0]
+    const fixture = makeFixture()
+    try {
+      symlinkSync('Fixture', join(fixture.app, 'Contents/MacOS/FixtureAlias'))
+      const result = join(fixture.dir, 'symlink-build-result.json')
+      const built = runSyncStage(profile, fixture, 'build', 0, [
+        '--release-profile', profile.releaseProfile, '--domain', profile.domain,
+        '--app-entitlements', join(root, 'build/entitlements.mac.plist'),
+        '--embedded-pkg', fixture.pkg, '--embedded-pkg-sha256', sha256(readFileSync(fixture.pkg)),
+        '--emit-signing-input-descriptor', 'appEntitlements',
+        '--emit-app-packaging-manifest', 'appPackagingManifest', '--json'
+      ], result)
+      expect(built.status, built.stderr).toBe(0)
+      const output = readResult(result).metrics.outputArtifacts.unsignedPersonalApp.path
+      expect(readlinkSync(join(output, 'Contents/MacOS/FixtureAlias'))).toBe('Fixture')
+    } finally {
+      rmSync(fixture.dir, { recursive: true, force: true })
+    }
   })
 
   it('NinjaMic pkg materialization is exact, idempotent, and rejects missing or stale bytes', async () => {

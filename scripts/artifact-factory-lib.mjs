@@ -283,7 +283,12 @@ function normalizeTree(root) {
 function copyTreeNoReplace(source, destination) {
   if (existsSync(destination)) throw new ArtifactFactoryError(`output already exists: ${destination}`)
   mkdirSync(dirname(destination), { recursive: true })
-  cpSync(source, destination, { recursive: true, dereference: false, errorOnExist: true })
+  cpSync(source, destination, {
+    recursive: true,
+    dereference: false,
+    verbatimSymlinks: true,
+    errorOnExist: true
+  })
   normalizeTree(destination)
 }
 
@@ -1020,7 +1025,11 @@ function assembleDmg(invocation, context) {
     const source = join(root, 'dmg-source')
     if (existsSync(source)) throw new ArtifactFactoryError('DMG staging output exists')
     mkdirSync(source)
-    cpSync(app.path, join(source, '自動通訳くん.app'), { recursive: true, dereference: false })
+    cpSync(app.path, join(source, '自動通訳くん.app'), {
+      recursive: true,
+      dereference: false,
+      verbatimSymlinks: true
+    })
     copyFileSync(pkg.path, join(source, 'NinjaMic.pkg'), 0)
     copyFileSync(sbom.path, join(source, 'SBOM.json'), 0)
     run('/usr/bin/hdiutil', ['create', '-quiet', '-fs', 'HFS+', '-srcfolder', source, dmgPath])
