@@ -142,7 +142,8 @@ function sorted(value) {
 export const canonicalString = (value) => JSON.stringify(sorted(value))
 export const sha256Bytes = (bytes) => createHash('sha256').update(bytes).digest('hex')
 export const sha256File = (path) => sha256Bytes(readFileSync(path))
-const now = () => new Date().toISOString().replace(/\.\d{3}Z$/u, '.000Z')
+export const artifactTimestamp = (instant = new Date()) => instant.toISOString()
+const now = () => artifactTimestamp()
 
 function requireSha(value, label) {
   if (!SHA256.test(value ?? '')) throw new ArtifactFactoryError(`${label} must be lowercase sha256`)

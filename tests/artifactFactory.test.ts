@@ -508,6 +508,12 @@ async function exerciseSevenStages(profile: Profile): Promise<any> {
 }
 
 describe('P37/P42 E artifact factory', () => {
+  it('artifact result timestamps preserve millisecond ordering against the runner start', async () => {
+    const library = await import('../scripts/artifact-factory-lib.mjs')
+    expect(library.artifactTimestamp(new Date('2026-08-31T00:25:28.789Z')))
+      .toBe('2026-08-31T00:25:28.789Z')
+  })
+
   it('package command surface materializes all exact production catalog commands', () => {
     const scripts = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts
     expect(scripts['artifact:personal']).toBe('node scripts/artifact-factory.mjs --factory-profile personal')
