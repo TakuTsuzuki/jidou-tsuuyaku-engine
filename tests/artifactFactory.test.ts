@@ -72,6 +72,7 @@ interface Profile {
   sbomBuildId: string
   unsignedDmgId: string
   signedDmgName: string
+  notaryDmgInputName: string
   terminalDmgId: string
   terminalSbomId: string
   dmgReceiptName: string
@@ -82,6 +83,7 @@ const profiles: Profile[] = [
     key: 'personal', commandId: 'E-artifact-factory-personal', releaseProfile: 'personal-invite',
     domain: 'personal', unsignedAppId: 'unsignedPersonalApp', signedAppName: 'signed-personal-app',
     sbomBuildId: 'personalSbom', unsignedDmgId: 'unsignedPersonalDmg', signedDmgName: 'signed-personal-dmg',
+    notaryDmgInputName: 'signedPersonalDmg',
     terminalDmgId: 'personalDmg', terminalSbomId: 'sbom', dmgReceiptName: 'personal-dmg-store-receipt'
   },
   {
@@ -89,6 +91,7 @@ const profiles: Profile[] = [
     domain: 'commercialSandbox', unsignedAppId: 'unsignedCommercialSandboxApp',
     signedAppName: 'signed-commercial-sandbox-app', sbomBuildId: 'commercialSandboxSbom',
     unsignedDmgId: 'unsignedCommercialSandboxDmg', signedDmgName: 'signed-commercial-sandbox-dmg',
+    notaryDmgInputName: 'signedCommercialSandboxDmg',
     terminalDmgId: 'commercialSandboxDmg', terminalSbomId: 'commercialSandboxSbom',
     dmgReceiptName: 'commercial-sandbox-dmg-store-receipt'
   },
@@ -97,6 +100,7 @@ const profiles: Profile[] = [
     domain: 'commercialLive', unsignedAppId: 'unsignedCommercialLiveApp',
     signedAppName: 'signed-commercial-live-app', sbomBuildId: 'commercialLiveSbom',
     unsignedDmgId: 'unsignedCommercialLiveDmg', signedDmgName: 'signed-commercial-live-dmg',
+    notaryDmgInputName: 'signedCommercialLiveDmg',
     terminalDmgId: 'commercialLiveDmg', terminalSbomId: 'commercialLiveSbom',
     dmgReceiptName: 'commercial-live-dmg-store-receipt'
   },
@@ -105,6 +109,7 @@ const profiles: Profile[] = [
     domain: 'commercial100', unsignedAppId: 'unsignedCommercial100App',
     signedAppName: 'signed-commercial-100-app', sbomBuildId: 'commercial100Sbom',
     unsignedDmgId: 'unsignedCommercial100Dmg', signedDmgName: 'signed-commercial-100-dmg',
+    notaryDmgInputName: 'signedCommercial100Dmg',
     terminalDmgId: 'commercial100Dmg', terminalSbomId: 'commercial100Sbom',
     dmgReceiptName: 'commercial-100-dmg-store-receipt'
   }
@@ -450,12 +455,15 @@ async function exerciseSevenStages(profile: Profile): Promise<any> {
     const notarized = await runBrokerStage(profile, fixture, 'notarize-dmg', 4, [
       '--signed-dmg', signedDmg.path, '--signed-dmg-sha256', signedDmg.sha256,
       '--signed-dmg-artifact-kind', 'file', '--json'
-    ], result(4), [(request) => brokerResponse(request, {
-      action: 'notary-submit', resultStatus: 'accepted', submittedArtifactSha256: signedDmg.sha256,
-      submissionIdSha256: notaryValue.submissionIdSha256, notaryStatus: 'Accepted',
-      notaryLogSha256: notaryValue.notaryLogSha256, notaryReceiptSha256: notary.sha256,
-      acceptedAt: notaryValue.acceptedAt
-    }, { name: 'notary-receipt', ...notary }, notaryOperationReceipt)])
+    ], result(4), [(request) => {
+      expect(request.inputDescriptors.map((entry: any) => entry.name)).toEqual([profile.notaryDmgInputName])
+      return brokerResponse(request, {
+        action: 'notary-submit', resultStatus: 'accepted', submittedArtifactSha256: signedDmg.sha256,
+        submissionIdSha256: notaryValue.submissionIdSha256, notaryStatus: 'Accepted',
+        notaryLogSha256: notaryValue.notaryLogSha256, notaryReceiptSha256: notary.sha256,
+        acceptedAt: notaryValue.acceptedAt
+      }, { name: 'notary-receipt', ...notary }, notaryOperationReceipt)
+    }])
     expect(notarized.status, notarized.stderr).toBe(0)
 
     const stapled = runSyncStage(profile, fixture, 'staple-verify-dmg', 5, [

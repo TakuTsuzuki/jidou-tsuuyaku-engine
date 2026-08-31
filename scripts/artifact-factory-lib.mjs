@@ -62,6 +62,7 @@ export const FACTORY_PROFILES = Object.freeze({
     unsignedDmgId: 'unsignedPersonalDmg',
     signedDmgInputName: 'unsignedPersonalDmg',
     signedDmgOutputName: 'signed-personal-dmg',
+    notaryDmgInputName: 'signedPersonalDmg',
     terminalDmgId: 'personalDmg',
     terminalSbomId: 'sbom',
     publishDmgReceiptName: 'personal-dmg-store-receipt'
@@ -79,6 +80,7 @@ export const FACTORY_PROFILES = Object.freeze({
     unsignedDmgId: 'unsignedCommercialSandboxDmg',
     signedDmgInputName: 'unsignedCommercialSandboxDmg',
     signedDmgOutputName: 'signed-commercial-sandbox-dmg',
+    notaryDmgInputName: 'signedCommercialSandboxDmg',
     terminalDmgId: 'commercialSandboxDmg',
     terminalSbomId: 'commercialSandboxSbom',
     publishDmgReceiptName: 'commercial-sandbox-dmg-store-receipt'
@@ -96,6 +98,7 @@ export const FACTORY_PROFILES = Object.freeze({
     unsignedDmgId: 'unsignedCommercialLiveDmg',
     signedDmgInputName: 'unsignedCommercialLiveDmg',
     signedDmgOutputName: 'signed-commercial-live-dmg',
+    notaryDmgInputName: 'signedCommercialLiveDmg',
     terminalDmgId: 'commercialLiveDmg',
     terminalSbomId: 'commercialLiveSbom',
     publishDmgReceiptName: 'commercial-live-dmg-store-receipt'
@@ -113,6 +116,7 @@ export const FACTORY_PROFILES = Object.freeze({
     unsignedDmgId: 'unsignedCommercial100Dmg',
     signedDmgInputName: 'unsignedCommercial100Dmg',
     signedDmgOutputName: 'signed-commercial-100-dmg',
+    notaryDmgInputName: 'signedCommercial100Dmg',
     terminalDmgId: 'commercial100Dmg',
     terminalSbomId: 'commercial100Sbom',
     publishDmgReceiptName: 'commercial-100-dmg-store-receipt'
@@ -1099,7 +1103,7 @@ function notarizeDmg(invocation, context) {
   const responses = consumeBroker(context, [{
     operationId: `notarize-${invocation.profile.artifactSlug}-dmg`,
     action: 'notary-submit', audience: `${context.commandId}/step-4`, scopes: ['notary:submit'],
-    inputs: [{ name: invocation.profile.signedDmgOutputName, descriptor: dmg }],
+    inputs: [{ name: invocation.profile.notaryDmgInputName, descriptor: dmg }],
     outputNames: ['notary-receipt'],
     validatePublicResult: (value, outputs) => {
       exactKeys(value, PUBLIC_RESULT_FIELDS.notary, 'notary public result')
