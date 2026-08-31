@@ -1,8 +1,47 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
+import { copyPackagedAppVerbatim } from '../scripts/e2e/copy-packaged-app'
+
 describe('commercial-100 packaged customer journey oracle', () => {
+  it('preserves relative framework symlink bytes in the isolated signed-app copy', () => {
+    const root = mkdtempSync(join(tmpdir(), 'commercial-copy-oracle-'))
+    const source = join(root, 'source.app')
+    const destination = join(root, 'isolated.app')
+    try {
+      mkdirSync(join(source, 'Contents/Frameworks/Probe.framework/Versions/A'), { recursive: true })
+      writeFileSync(join(source, 'Contents/Frameworks/Probe.framework/Versions/A/Probe'), 'probe')
+      symlinkSync('A', join(source, 'Contents/Frameworks/Probe.framework/Versions/Current'))
+      symlinkSync(
+        'Versions/Current/Probe',
+        join(source, 'Contents/Frameworks/Probe.framework/Probe')
+      )
+
+      copyPackagedAppVerbatim(source, destination)
+
+      expect(readlinkSync(join(
+        destination,
+        'Contents/Frameworks/Probe.framework/Versions/Current'
+      ))).toBe('A')
+      expect(readlinkSync(join(
+        destination,
+        'Contents/Frameworks/Probe.framework/Probe'
+      ))).toBe('Versions/Current/Probe')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('binds the distributed app bytes to exact product identity and all customer effect entrypoints', () => {
     const source = readFileSync(resolve(
       import.meta.dirname,
@@ -48,7 +87,8 @@ describe('commercial-100 packaged customer journey oracle', () => {
     expect(source).toContain('requirement.includes(`identifier "${expectedIdentifier}"`)')
     expect(source).toContain('packaged code signature is ad-hoc')
     expect(source).toContain('!appSignature.secureTimestamp || !helperSignature.secureTimestamp')
-    expect(source).toContain('cpSync(sourceAppPath, appPath')
+    expect(source).toContain('copyPackagedAppVerbatim(sourceAppPath, appPath)')
+    expect(source).toContain('isolated packaged app bytes differ from the signed source app')
     expect(source).toContain('directoryTreeSha256(appPath) !== packaged.appDirectorySha256')
     expect(source).toContain('packaged app directory tree changed during configured login')
     expect(source).toContain("verifiedCodeSignature(appPath, true)")

@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto'
 import { execFileSync, spawnSync } from 'node:child_process'
 import {
-  cpSync,
   existsSync,
   lstatSync,
   mkdtempSync,
@@ -19,6 +18,7 @@ import {
   resolveCommercialRuntimeConfigWithPackagedFallback
 } from '../../src/main/commercial/config'
 import { assertDeclaredPackagedExecutable } from './packaged-executable'
+import { copyPackagedAppVerbatim } from './copy-packaged-app'
 
 const root = resolve(import.meta.dirname, '../..')
 type PackagedE2ePhase = 'pre-sign-configured' | 'post-sign-release'
@@ -33,9 +33,6 @@ const defaultSourceApp = join(root, 'dist/commercial/mac-arm64/自動通訳く�
 const sourceAppPath = resolve(process.env.JIDO_COMMERCIAL_100_APP_PATH ?? defaultSourceApp)
 const isolatedAppRoot = mkdtempSync(join(tmpdir(), 'jido-commercial-100-app-'))
 const appPath = join(isolatedAppRoot, basename(sourceAppPath))
-if (existsSync(sourceAppPath)) {
-  cpSync(sourceAppPath, appPath, { recursive: true, dereference: false, preserveTimestamps: true })
-}
 // Playwright cannot attach its CDP harness to the Hardened Runtime packaged executable.
 // It therefore boots the exact packaged app.asar with the pinned local Electron test host.
 // Signature/notary identity remains a separate external ceremony and is never claimed here.
@@ -82,6 +79,14 @@ function directoryTreeSha256(directory: string): string {
   }
   walk(directory)
   return sha256(Buffer.from(JSON.stringify(entries)))
+}
+
+if (existsSync(sourceAppPath)) {
+  const sourceDirectorySha256 = directoryTreeSha256(sourceAppPath)
+  copyPackagedAppVerbatim(sourceAppPath, appPath)
+  if (directoryTreeSha256(appPath) !== sourceDirectorySha256) {
+    throw new Error('isolated packaged app bytes differ from the signed source app')
+  }
 }
 
 function verifiedCodeSignature(path: string, deep: boolean): {
