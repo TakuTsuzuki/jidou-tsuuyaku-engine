@@ -1,0 +1,70 @@
+{
+  "schemaVersion": "1.0.0",
+  "capturedAt": "2026-09-01T18:51:41+09:00",
+  "privacy": {
+    "audioContentStored": false,
+    "transcriptContentStored": false,
+    "credentialMaterialStored": false,
+    "urlStored": false
+  },
+  "product": {
+    "bundleId": "com.takutsuzuki.jido-tsuyaku-kun",
+    "diagnosticReportWindowDays": 30,
+    "matchingCrashReports": 0,
+    "observedMainPid": 26329,
+    "observedContinuousRuntimeMinutesAtLeast": 73,
+    "rendererOrNativeHelperErrors": 0,
+    "verdict": "no-product-crash-signature-observed"
+  },
+  "classifiedProductLifecycles": [
+    {
+      "pid": 48695,
+      "startedAt": "2026-09-01T15:13:00+09:00",
+      "endedAt": "2026-09-01T17:26:48+09:00",
+      "classification": "expected-quit-apple-event"
+    },
+    {
+      "pid": 26352,
+      "startedAt": "2026-09-01T17:29:31.484+09:00",
+      "endedAt": "2026-09-01T17:29:31.747+09:00",
+      "classification": "expected-single-instance-rejection"
+    },
+    {
+      "pid": 35159,
+      "classification": "known-keychain-startup-hang-not-crash"
+    }
+  ],
+  "testHostCrashes": {
+    "count": 4,
+    "bundleId": "com.github.Electron",
+    "responsibleProcess": "ChatGPT",
+    "parentProcess": "node",
+    "termination": "SIGABRT-during-AppKit-RegisterApplication",
+    "classification": "playwright-test-host-not-distributed-product",
+    "diagnosticReports": [
+      "/Users/taku/Library/Logs/DiagnosticReports/Electron-2026-09-01-175231.ips",
+      "/Users/taku/Library/Logs/DiagnosticReports/Electron-2026-09-01-183729.ips",
+      "/Users/taku/Library/Logs/DiagnosticReports/Electron-2026-09-01-183737.ips",
+      "/Users/taku/Library/Logs/DiagnosticReports/Retired/Electron-2026-08-31-224357.ips"
+    ]
+  },
+  "retiredHelperReports": {
+    "process": "whisper-server",
+    "classifications": [
+      "three-development-build-launches-missing-libwhisper",
+      "one-development-helper-abort-during-Metal-cleanup-after-parent-exit"
+    ],
+    "correlatedWithCurrentDistributedProduct": false,
+    "diagnosticReportGlob": "/Users/taku/Library/Logs/DiagnosticReports/Retired/whisper-server-*.ips"
+  },
+  "observabilityGap": {
+    "present": true,
+    "missing": [
+      "content-free-persistent-lifecycle-journal",
+      "child-process-gone-event",
+      "expected-quit-terminal-marker",
+      "unclosed-run-detection-on-next-boot"
+    ],
+    "decision": "do-not-change-product-code-without-a-reproduced-product-crash"
+  }
+}
