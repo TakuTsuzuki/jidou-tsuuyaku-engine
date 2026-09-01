@@ -713,6 +713,12 @@ Personal/BYOKのOpenAI credentialを使わないため、そのlegacy blobを起
 | S55-2 | **Commercial token復号は同じ署名対象 executableの隔離workerで行う**。worker guardとfull mainはbuild後も別chunkに保ち、workerはexact parent executable以外を拒否する。親のexact userData pathをclosed/bounded stdin requestで渡し、worker自身のdefault profileへfallbackしない。mainはwindow表示後にだけworkerを起動する。deadline超過・worker異常・locked/ACL待ちはworkerを終了して`credentialStatus=unavailable`へ終端し、遅延完了をgenerationで捨てる。rendererへtokenを渡さず、`loading`中だけbounded pollして終端状態を速やかに反映し、未認証表示とログイン操作を維持する | `commercialCredentialStartup.test.ts` + `commercialAdmission.test.tsx` + `commercial-keychain-startup.ts` |
 | S55-3 | **credential hydrationだけではnetwork/login effectを発生させない**。成功時もin-memory tokenを確立するだけで、購入回復・account refreshはhydration完了後の既存ownerが別操作として行う。timeout/late completionはauth/profile/relay/purchaseを変更しない | `commercialCredentialStartup.test.ts` |
 
+### S56. NinjaMic remote AudioServerPlugIn custom property transport(2026-09-01、実機S4閉塞)
+
+| ID | 仕様 | テスト |
+|---|---|---|
+| S56-1 | **nmws/nmwd/nmwrのpayloadはremote CoreAudio境界だけCFDataで運ぶ**。driverは`cust`で3 selectorをCFPropertyList/qualifierなしとして公開し、Swift helperはCFPropertyListRef pointer sizeでGet/Setする。CFData内容の32/104/112-byte little-endian layout、Node decoder、payload SHA/cursor correlationは変更しない。CFData以外、長さ違い、未宣言selectorはeffect 0で拒否する。in-process driver table testだけで合格とせず、installed signed driverに対する`AudioObjectGetPropertyData`実呼出しと短いpayload receiptを受入証拠にする | drivers Rust custom-property/CFData test + `pcmPlayer.test.ts` + `ninjamic-diagnostics`実機 + short payload route E2E |
+
 ## H. 検証・E2E
 
 ### S9. E2Eセルフチェック境界

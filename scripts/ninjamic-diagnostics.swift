@@ -39,12 +39,15 @@ guard CommandLine.arguments.count == 2, let id = device(CommandLine.arguments[1]
     emit(["ok": false, "error": "device not found"]); exit(1)
 }
 var nmws = address(AudioObjectPropertySelector(0x6e6d7773))
-var size: UInt32 = 32
-var bytes = [UInt8](repeating: 0, count: 32)
-let status = bytes.withUnsafeMutableBytes {
-    AudioObjectGetPropertyData(id, &nmws, 0, nil, &size, $0.baseAddress!)
+var size = UInt32(MemoryLayout<CFPropertyList?>.size)
+var value: CFPropertyList?
+let status = withUnsafeMutablePointer(to: &value) {
+    AudioObjectGetPropertyData(id, &nmws, 0, nil, &size, $0)
 }
-guard status == noErr, size == 32 else {
+guard status == noErr,
+      size == UInt32(MemoryLayout<CFPropertyList?>.size),
+      let data = value as? Data,
+      data.count == 32 else {
     emit(["ok": false, "error": status == noErr ? "wrong byte size" : "OSStatus \(status)"]); exit(1)
 }
-emit(["ok": true, "bytesBase64": Data(bytes).base64EncodedString()])
+emit(["ok": true, "bytesBase64": data.base64EncodedString()])

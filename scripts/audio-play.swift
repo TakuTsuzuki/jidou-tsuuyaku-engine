@@ -152,12 +152,15 @@ private struct NinjaMicDescriptorIdentity {
 
 private func getDeviceProperty(_ device: AudioDeviceID, selector: String, size: Int) throws -> Data {
     var property = devicePropertyAddress(fourCC(selector))
-    var byteCount = UInt32(size)
-    var data = Data(count: size)
-    let status = data.withUnsafeMutableBytes { bytes in
-        AudioObjectGetPropertyData(device, &property, 0, nil, &byteCount, bytes.baseAddress!)
+    var value: CFPropertyList?
+    var byteCount = UInt32(MemoryLayout<CFPropertyList?>.size)
+    let status = withUnsafeMutablePointer(to: &value) { pointer in
+        AudioObjectGetPropertyData(device, &property, 0, nil, &byteCount, pointer)
     }
-    guard status == noErr, byteCount == UInt32(size) else {
+    guard status == noErr,
+          byteCount == UInt32(MemoryLayout<CFPropertyList?>.size),
+          let data = value as? Data,
+          data.count == size else {
         throw DeviceResolutionError("\(selector) read failed: \(status)")
     }
     return data
@@ -165,8 +168,16 @@ private func getDeviceProperty(_ device: AudioDeviceID, selector: String, size: 
 
 private func setDeviceProperty(_ device: AudioDeviceID, selector: String, data: Data) throws {
     var property = devicePropertyAddress(fourCC(selector))
-    let status = data.withUnsafeBytes { bytes in
-        AudioObjectSetPropertyData(device, &property, 0, nil, UInt32(data.count), bytes.baseAddress!)
+    var value: CFPropertyList? = data as CFData
+    let status = withUnsafePointer(to: &value) { pointer in
+        AudioObjectSetPropertyData(
+            device,
+            &property,
+            0,
+            nil,
+            UInt32(MemoryLayout<CFPropertyList?>.size),
+            pointer
+        )
     }
     guard status == noErr else { throw DeviceResolutionError("\(selector) write failed: \(status)") }
 }

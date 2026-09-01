@@ -379,6 +379,17 @@ describe('S33-4b PcmPlayer(audio-play --streamセッション)', () => {
     expect(args[3]).toBe('0')
   })
 
+  it('S56: remote AudioServerPlugIn境界ではnmws/nmwd/nmwr raw payloadをCFDataで運ぶ', () => {
+    const helper = readFileSync(resolve('scripts/audio-play.swift'), 'utf8')
+    const diagnostics = readFileSync(resolve('scripts/ninjamic-diagnostics.swift'), 'utf8')
+    for (const source of [helper, diagnostics]) {
+      expect(source).toContain('MemoryLayout<CFPropertyList?>.size')
+      expect(source).toContain('value as? Data')
+    }
+    expect(helper).toContain('data as CFData')
+    expect(helper).not.toContain('UInt32(data.count), bytes.baseAddress!')
+  })
+
   it('drivers actual first-WRITE_MIX contractへzero-only probe→nmws/PID validation→route-readyの順でbindする', () => {
     const helper = readFileSync(resolve('scripts/audio-play.swift'), 'utf8')
     const driver = readFileSync(resolve('../drivers/mac/ninjamic/src/ffi.rs'), 'utf8')

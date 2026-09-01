@@ -1716,6 +1716,30 @@ consumerであり起動window gateの前には読まない。今後safeStorage r
 
 ---
 
+## AP-56
+
+### AudioServerPlugInのin-process callback試験をremote HAL transportの証拠にする
+
+**症状**: 署名・公証済みNinjaMic bundleはfactory生成とdevice UID列挙に成功するが、配布helperから
+`nmws`を読むと`OSStatus 'who?'`になり、writer ownership/receipt経路を開始できない。
+
+**根因**: driver interface tableを直接呼ぶRust testではraw 32/104/112-byte bufferが通った一方、現在のmacOSは
+AudioServerPlugInを別processに載せる。独自selectorを`kAudioObjectPropertyCustomPropertyInfoList`へ
+宣言しておらず、HAL shellはdriver callbackへ到達する前にUnknown Propertyで拒否した。またApple公開transportは
+None / CFString / CFPropertyListだけをmarshalし、任意raw structをそのまま運ばない。
+
+**対処**: S56。3 selectorをCFPropertyListとしてexact宣言し、既存binary payloadをCFDataで包む。
+driver内部のfieldwise validationとNode decoderは同じbytesを扱う。検証はin-process testに加え、installed signed
+driverへ通常client APIでアクセスし、nmws readとnmwd→nmwr correlationまで通す。
+
+**同性質の箇所**: nmwsだけでなく、同じcustom property classのnmwd/nmwrを同時に変更する。
+将来独自selectorを追加する場合も`cust`宣言、marshal可能型、実HAL client oracleを必須にする。
+
+**関連**: S56 / S48-2 / [CORE-0](PRINCIPLES.md#core-0) /
+[CORE-0b](PRINCIPLES.md#core-0b) / [CORE-3](PRINCIPLES.md#core-3)
+
+---
+
 ## 撤廃した試行(なぜやめたか)
 
 現行仕様には存在しない。**復元を検討する前に理由を読むこと**。実装は git 履歴にある。
