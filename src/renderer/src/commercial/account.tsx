@@ -155,74 +155,100 @@ export function CommercialHeaderStatus({
   }, [auth?.credentialStatus, refresh])
 
   const signedIn = auth?.signedIn === true
-  const mode = status?.processingMode === 'local'
-    ? 'ローカル'
-    : status?.processingMode === 'cloud'
-      ? 'クラウド'
-      : '確認中'
+  const hasReadError = readError != null
+  const preferredMode = status?.processingMode === 'cloud' ? 'cloud' : 'local'
   const entitled = signedIn && quota?.entitledNow === true && quota.blocked === false &&
     quota.estimatedSecondsByMode.listen > 0
   const availability = !signedIn
     ? 'login-required'
-    : readError
+    : hasReadError
       ? 'unavailable'
       : quota
         ? entitled ? 'available' : 'unavailable'
         : 'checking'
-  const availabilityLabel = availability === 'available'
-    ? 'クラウド利用可'
-    : availability === 'login-required'
-      ? 'クラウド利用: ログイン後に確認'
-      : availability === 'checking'
-        ? 'クラウド利用: 確認中'
-        : readError
-          ? 'クラウド利用: 確認できません'
-          : 'クラウド利用不可'
+  const effectiveMode = availability === 'checking'
+    ? 'checking'
+    : availability === 'available' && preferredMode === 'cloud'
+      ? 'cloud'
+      : 'local'
+  const serviceLabel = effectiveMode === 'checking'
+    ? 'クラウド利用を確認中'
+    : effectiveMode === 'cloud'
+      ? 'クラウド処理'
+      : 'ローカル処理'
+  const serviceTitle = availability === 'login-required'
+    ? 'クラウド機能はログイン後に利用できます。現在はローカルで処理します。'
+    : availability === 'checking'
+      ? '利用資格と残高を確認しています。確認中はクラウド処理を利用可能とは表示しません。'
+      : availability === 'available'
+        ? effectiveMode === 'cloud'
+          ? 'クラウド機能を利用しています。'
+          : 'クラウド機能は利用できます。現在はローカルで処理しています。'
+        : 'クラウド機能を利用できないため、ローカルで処理します。'
+  const issue = loginError
+    ? commercialErrorCopy(loginError).title
+    : hasReadError
+      ? signedIn ? '利用状況を確認できません' : commercialErrorCopy(readError).title
+      : null
+  const quotaLabel = quota
+    ? entitled ? `残り約${minutes(quota.estimatedSecondsByMode.listen)}分` : 'チャージ'
+    : '利用状況'
+  const quotaAccessibleName = quota
+    ? entitled
+      ? `料金と利用状況。残り約${minutes(quota.estimatedSecondsByMode.listen)}分${quota.warnLevel ? `。残り${quota.warnLevel}分警告` : ''}`
+      : '残高がありません。料金と利用状況を開いてチャージ'
+    : '料金と利用状況。確認中'
 
   return (
-    <>
+    <div className="commercial-header-status" data-commercial-header-status>
+      <span
+        className={`header-service-state is-${effectiveMode}`}
+        data-commercial-processing-mode={effectiveMode}
+        data-commercial-cloud-availability={availability}
+        title={serviceTitle}
+        role={effectiveMode === 'checking' ? 'status' : undefined}
+      >
+        <span className="header-service-dot" aria-hidden="true" />
+        <span>{serviceLabel}</span>
+      </span>
+      {issue && (
+        <span className="commercial-account-note" role="alert" title={issue}>{issue}</span>
+      )}
       {!signedIn && (
         <button
-          className="badge badge-link"
+          className="commercial-account-action"
+          data-commercial-account-action
+          data-billing-truthful="edition"
           disabled={loginWorking}
           onClick={() => void login()}
         >
-          {loginWorking ? 'ログインを開いています' : 'ログイン'}
+          {loginWorking ? 'ブラウザを開いています…' : 'ログイン'}
         </button>
       )}
-      {!signedIn ? (
-        <span className="badge mode-note" data-billing-truthful="edition">ログイン後に利用状況</span>
-      ) : readError ? (
-        <button className="badge badge-link mode-note" onClick={() => void refresh()}>
-          利用状況を再確認
+      {signedIn && hasReadError && (
+        <button
+          className="commercial-account-action is-warning"
+          data-commercial-account-action
+          data-billing-truthful="edition"
+          onClick={() => void refresh()}
+        >
+          再確認
         </button>
-      ) : quota ? (
+      )}
+      {signedIn && !hasReadError && (
         <button
           ref={billingButtonRef}
-          className={`badge badge-link ${quota.warnLevel ? 'cloud' : 'ok'}`}
+          className={`commercial-account-action ${quota?.warnLevel || (quota && !entitled) ? 'is-warning' : ''}`}
+          data-commercial-account-action
           data-billing-truthful="edition"
-          title={`最終更新: ${quota.computedAt}`}
+          aria-label={quotaAccessibleName}
+          title={quota ? `最終更新: ${quota.computedAt}` : '料金と利用状況を開く'}
           onClick={onOpenBilling}
         >
-          残り約{minutes(quota.estimatedSecondsByMode.listen)}分
-          {quota.warnLevel ? `（残り${quota.warnLevel}分警告）` : ''}
+          {quotaLabel}
         </button>
-      ) : (
-        <span className="badge mode-note" data-billing-truthful="edition">利用状況を確認中</span>
       )}
-      <span className="badge mode-note" data-commercial-processing-mode={mode}>モード: {mode}</span>
-      <span
-        className={`badge ${availability === 'available' ? 'ok' : 'mode-note'}`}
-        data-commercial-cloud-availability={availability}
-      >
-        {availabilityLabel}
-      </span>
-      {(loginError || (!signedIn && readError)) && (
-        <span className="badge mode-note" role="alert">
-          {commercialErrorCopy(loginError ?? readError).title}
-        </span>
-      )}
-    </>
+    </div>
   )
 }
 

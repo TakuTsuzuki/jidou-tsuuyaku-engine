@@ -1,6 +1,6 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { catalogFixture } from '../fixtures/languageCatalog'
@@ -9,6 +9,10 @@ type Edition = 'personal' | 'commercial'
 type Capture = { readonly dom: string; readonly ax: string; readonly png: Buffer }
 
 const root = process.cwd()
+const electronVite = [
+  join(root, 'node_modules/.bin/electron-vite'),
+  join(root, '../../node_modules/.bin/electron-vite')
+].find(existsSync) ?? join(root, 'node_modules/.bin/electron-vite')
 const artifacts = join(root, 'test-results/header-language-return')
 const variants = [
   { name: 'desktop-light', width: 1440, height: 900, colorScheme: 'light' as const },
@@ -101,7 +105,7 @@ async function captureEdition(edition: Edition): Promise<Map<string, Capture>> {
           ['.live-switch', document.querySelector<HTMLElement>('.live-switch') ?? undefined],
           ['header meeting select', languageSelects[0]],
           ['header self select', languageSelects[1]],
-          ['.billing-header-button', document.querySelector<HTMLElement>('.billing-header-button') ?? undefined],
+          ['header account action', document.querySelector<HTMLElement>('.billing-header-button, [data-commercial-account-action]') ?? undefined],
           ['.settings-btn', document.querySelector<HTMLElement>('.settings-btn') ?? undefined],
           ['.interpret-btn', document.querySelector<HTMLElement>('.interpret-btn') ?? undefined],
           ['.draft', document.querySelector<HTMLElement>('.draft') ?? undefined],
@@ -168,7 +172,7 @@ async function captureEdition(edition: Edition): Promise<Map<string, Capture>> {
         '.live-switch',
         'header meeting select',
         'header self select',
-        '.billing-header-button',
+        'header account action',
         '.settings-btn',
         '.interpret-btn',
         '.draft',
@@ -226,7 +230,7 @@ async function captureEdition(edition: Edition): Promise<Map<string, Capture>> {
 }
 
 function buildEdition(edition: Edition): void {
-  execFileSync(join(root, 'node_modules/.bin/electron-vite'), ['build'], {
+  execFileSync(electronVite, ['build'], {
     cwd: root,
     env: { ...process.env, JIDO_EDITION: edition },
     stdio: 'inherit'

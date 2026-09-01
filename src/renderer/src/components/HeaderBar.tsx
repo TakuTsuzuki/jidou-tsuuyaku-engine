@@ -1,11 +1,9 @@
 import type { AppStatus, SpeakState } from '@shared/types'
-import { LLM_TIER_LABEL, llmTier } from '@shared/llmTier'
-import { EllipsisIcon, SidebarLeftIcon, SidebarRightIcon } from './icons'
+import { EllipsisIcon, SettingsIcon, SidebarLeftIcon, SidebarRightIcon } from './icons'
 import {
   EditionHeaderStatus,
   EDITION_CLOUD_UNAVAILABLE_TITLE,
   SHOW_GENERIC_CLOUD_DIAGNOSTIC_BADGE,
-  SHOW_GENERIC_LLM_TIER_BADGE,
   SHOW_SHARED_BILLING_BADGE
 } from '@edition/renderer'
 import { HeaderLanguageControls } from './language/HeaderLanguageControls'
@@ -36,7 +34,6 @@ export function HeaderBar({
   onToggleRecording,
   onToggleLive,
   onOpenSettings,
-  onOpenApiSettings,
   onOpenBilling,
   onRetryWhisperModel,
   settingsButtonRef,
@@ -56,8 +53,6 @@ export function HeaderBar({
   onToggleRecording: () => void
   onToggleLive: () => void
   onOpenSettings: () => void
-  /** S26-8: クリッカブルステータス(LLMバッジ→設定のAPIキー節へ) */
-  onOpenApiSettings: () => void
   onOpenBilling: () => void
   onRetryWhisperModel?: () => void
   settingsButtonRef?: RefObject<HTMLButtonElement | null>
@@ -76,12 +71,22 @@ export function HeaderBar({
   const whisperPresentation = status?.whisperModelState
     ? whisperModelPresentation(status.whisperModelState)
     : null
+  const genericServiceMode = !status
+    ? 'checking'
+    : cloudDown || localMode
+      ? 'local'
+      : 'cloud'
+  const genericServiceLabel = genericServiceMode === 'checking'
+    ? '処理状態を確認中'
+    : genericServiceMode === 'cloud'
+      ? 'クラウド処理'
+      : 'ローカル処理'
 
   return (
     <header className="headerbar">
       {/* macOS原則: パネルを閉じるトグルはパネル自身の中。ヘッダーに出すのは閉後の再表示手段のみ */}
       {!sidebarVisible && (
-        <button className="icon-btn panel-toggle" title="サイドバーを表示" onClick={onToggleSidebar}>
+        <button className="icon-btn panel-toggle panel-toggle-leading" title="サイドバーを表示" onClick={onToggleSidebar}>
           <SidebarLeftIcon />
         </button>
       )}
@@ -91,77 +96,70 @@ export function HeaderBar({
         {listening ? '■ 停止' : '● 開始'}
       </button>
 
-      {/* S47: 録音は既定オフの明示オプトイン(基本形=文字起こし・議事録アプリ)。
-          相手の許可を得てオンにしたセッションだけ音声が残る。停止で毎回オフへ戻る */}
-      <button
-        className={`live-switch rec-switch ${recording ? 'on' : ''}`}
-        role="switch"
-        aria-checked={recording}
-        title={
-          recording
-            ? `録音をオフにする(以後の音声は保存されません。ここまでに録音した分は残ります)。${LOCAL_MEETING_RETENTION_DISCLOSURE_JA}`
-            : `録音は既定でオフです。この会議の音声を残す場合は、相手の許可を得てからオンにしてください(オンにした時点から録音)。${LOCAL_MEETING_RETENTION_DISCLOSURE_JA}`
-        }
-        onClick={onToggleRecording}
-      >
-        <span className="live-switch-label">録音</span>
-        <span className="live-switch-track" aria-hidden="true">
-          <span className="live-switch-knob" />
-        </span>
-        <span className="live-switch-state">{recording ? 'ON' : 'OFF'}</span>
-      </button>
-
-      {/* R19 v4: トグルスイッチ=同時通訳。ONの間は翻訳AI音声のみが相手へ届く(原声ミックスは廃止) */}
-      <button
-        className={`live-switch ${live ? 'on' : ''}`}
-        role="switch"
-        aria-checked={live}
-        disabled={liveDisabled}
-        title={
-          cloudDown
-            ? EDITION_CLOUD_UNAVAILABLE_TITLE
-            : localMode
-            ? '同時通訳はクラウド(ハイパフォーマンス)モード専用です(⚙設定で切替)。ローカルでは逐次通訳(通訳キー)をご利用ください'
-            : !listening
-              ? '「● 開始」中のみ使えます(ONの間、翻訳AI音声のみを相手へ送出)'
-              : live
-                ? '同時通訳を停止して生声のみに戻す'
-                : '同時通訳を開始(翻訳AI音声のみを相手へ送出。生声を届けたい時はOFF。逐次通訳の実行中なら中断して切替)'
-        }
-        onClick={onToggleLive}
-      >
-        <span className="live-switch-label">同時通訳</span>
-        <span className="live-switch-track" aria-hidden="true">
-          <span className="live-switch-knob" />
-        </span>
-        <span className="live-switch-state">{live ? 'ON' : 'OFF'}</span>
-      </button>
-      {/* S32-2: クラウド非活性は常時可視化(S31-2と同型のクリッカブルバッジ)。
-          この間はSTTがローカルwhisperへ縮退し、同時通訳は使えない */}
-      {SHOW_GENERIC_CLOUD_DIAGNOSTIC_BADGE && cloudDown && (
+      <div className="session-options" aria-label="セッションオプション">
+        {/* S47: 録音は既定オフの明示オプトイン(基本形=文字起こし・議事録アプリ)。
+            相手の許可を得てオンにしたセッションだけ音声が残る。停止で毎回オフへ戻る */}
         <button
-          className="badge badge-link mode-note"
-          title="インターネット接続を確認できないか、APIキーが未設定です。クラウド機能(高品質STT・同時通訳)を停止し、ローカルwhisperで縮退中。回復すると自動で復帰します。クリックで設定へ"
-          onClick={onOpenApiSettings}
+          className={`live-switch rec-switch ${recording ? 'on' : ''}`}
+          role="switch"
+          aria-label="音声を保存"
+          aria-checked={recording}
+          title={
+            recording
+              ? `録音をオフにする(以後の音声は保存されません。ここまでに録音した分は残ります)。${LOCAL_MEETING_RETENTION_DISCLOSURE_JA}`
+              : `録音は既定でオフです。この会議の音声を残す場合は、相手の許可を得てからオンにしてください(オンにした時点から録音)。${LOCAL_MEETING_RETENTION_DISCLOSURE_JA}`
+          }
+          onClick={onToggleRecording}
         >
-          クラウドなし
+          <span className="live-switch-label">音声を保存</span>
+          <span className="live-switch-track" aria-hidden="true">
+            <span className="live-switch-knob" />
+          </span>
         </button>
-      )}
-      {/* S31-2: 無効の理由を常時見せる。ツールチップはホバーしないと読めない */}
-      {SHOW_GENERIC_CLOUD_DIAGNOSTIC_BADGE && localMode && !cloudDown && (
-        <button
-          className="badge badge-link mode-note"
-          title="同時通訳はクラウド(ハイパフォーマンス)モードでのみ動きます。クリックで処理モード設定へ"
-          onClick={onOpenApiSettings}
-        >
-          クラウド専用
-        </button>
-      )}
 
+        {/* R19 v4: トグルスイッチ=同時通訳。ONの間は翻訳AI音声のみが相手へ届く(原声ミックスは廃止) */}
+        <button
+          className={`live-switch ${live ? 'on' : ''}`}
+          role="switch"
+          aria-checked={live}
+          disabled={liveDisabled}
+          title={
+            cloudDown
+              ? EDITION_CLOUD_UNAVAILABLE_TITLE
+              : localMode
+              ? '同時通訳はクラウド(ハイパフォーマンス)モード専用です(設定で切替)。ローカルでは逐次通訳(通訳キー)をご利用ください'
+              : !listening
+                ? '「● 開始」中のみ使えます(オンの間、翻訳AI音声のみを相手へ送出)'
+                : live
+                  ? '同時通訳を停止して生声のみに戻す'
+                  : '同時通訳を開始(翻訳AI音声のみを相手へ送出。生声を届けたい時はオフ。逐次通訳の実行中なら中断して切替)'
+          }
+          onClick={onToggleLive}
+        >
+          <span className="live-switch-label">同時通訳</span>
+          <span className="live-switch-track" aria-hidden="true">
+            <span className="live-switch-knob" />
+          </span>
+        </button>
+      </div>
       <HeaderLanguageControls />
 
       {/* 状態表示(右寄せ) */}
-      <span className="status">
+      <div className="status">
+        {/* Personalのprovider/modeもbackend状態ごとのbadgeに分割せず、1つのplain stateへ統合 */}
+        {SHOW_GENERIC_CLOUD_DIAGNOSTIC_BADGE && (
+          <span
+            className={`header-service-state is-${genericServiceMode}`}
+            title={cloudDown
+              ? 'クラウド接続を利用できないためローカルで処理しています。'
+              : genericServiceMode === 'cloud'
+                ? 'クラウドで処理しています。'
+                : 'ローカルで処理しています。同時通訳はクラウドモード専用です。'}
+          >
+            <span className="header-service-dot" aria-hidden="true" />
+            <span>{genericServiceLabel}</span>
+          </span>
+        )}
         {SHOW_SHARED_BILLING_BADGE && (
           <button
             ref={billingButtonRef}
@@ -179,40 +177,33 @@ export function HeaderBar({
           onOpenBilling={onOpenBilling}
           billingButtonRef={billingButtonRef}
         />
-        {/* S26-8: 状態表示は入口(クリックで設定のAPIキー節へ) */}
-        {/* S29-1: モデル名でなく「選ぶ理由」を出す(判定は実プロバイダ=llmLocal)。
-            llmLocal不明かつtranslatorReady=trueは版ズレ・切替中の過渡状態なので
-            「未設定」と断定せず非表示(誤った警告・誤ったセキュア表示の両方を防ぐ) */}
-        {SHOW_GENERIC_LLM_TIER_BADGE && status &&
-          (status.llmLocal !== undefined || !status.translatorReady) && (
-          <button
-            className={`badge badge-link ${status.llmLocal === false ? 'cloud' : 'ok'}`}
-            title={`${LLM_TIER_LABEL[llmTier(status.llmLocal)].note}。クリックで処理モード設定へ`}
-            onClick={onOpenApiSettings}
-          >
-            {LLM_TIER_LABEL[llmTier(status.llmLocal)].badge}
-          </button>
-        )}
         {whisperPresentation?.message ? (
           <SttRecoveryBanner
             presentation={whisperPresentation}
             onRetry={onRetryWhisperModel ?? (() => undefined)}
           />
         ) : status?.message ? <span className="msg">{status.message}</span> : null}
-      </span>
+      </div>
 
       <button
-        className="icon-btn"
+        className="icon-btn header-overflow-button"
         title="その他の操作(スレッド更新・議事録の書き出し)"
         onClick={onOpenMenu}
       >
         <EllipsisIcon />
       </button>
-      <button ref={settingsButtonRef} className="settings-btn" title="設定(APIキー・通訳キー・デバイス状態など)" onClick={onOpenSettings}>
-        ⚙ 設定
+      <button
+        ref={settingsButtonRef}
+        className="settings-btn"
+        aria-label="設定"
+        title="設定(APIキー・通訳キー・デバイス状態など)"
+        onClick={onOpenSettings}
+      >
+        <SettingsIcon />
+        <span>設定</span>
       </button>
       {!rightVisible && (
-        <button className="icon-btn panel-toggle" title="議事録パネルを表示" onClick={onToggleRight}>
+        <button className="icon-btn panel-toggle panel-toggle-trailing" title="議事録パネルを表示" onClick={onToggleRight}>
           <SidebarRightIcon />
         </button>
       )}

@@ -355,21 +355,25 @@ async function main(): Promise<void> {
     console.error('[commercial-100] waiting for login entrypoint')
     await login.waitFor()
     if (!await login.isEnabled()) throw new Error('unauthenticated packaged login is not actionable')
-    const usage = window.locator('[data-billing-truthful="edition"]')
-    const availability = window.locator('[data-commercial-cloud-availability]')
-    const mode = window.locator('[data-commercial-processing-mode]')
-    await availability.waitFor()
+    const summary = window.locator('[data-commercial-header-status]')
+    const state = summary.locator('[data-commercial-cloud-availability]')
+    await state.waitFor()
     const unauthenticatedUi = {
-      usage: (await usage.textContent())?.trim() ?? '',
-      availability: (await availability.textContent())?.trim() ?? '',
-      availabilityState: await availability.getAttribute('data-commercial-cloud-availability'),
-      mode: (await mode.textContent())?.trim() ?? '',
+      state: (await state.textContent())?.trim() ?? '',
+      availabilityState: await state.getAttribute('data-commercial-cloud-availability'),
+      mode: await state.getAttribute('data-commercial-processing-mode'),
+      actionCount: await summary.getByRole('button').count(),
+      pillCount: await summary.locator('.badge').count(),
       statusText: (await window.locator('header .status').innerText()).trim()
     }
-    if (unauthenticatedUi.usage !== 'ログイン後に利用状況' ||
-      unauthenticatedUi.availability !== 'クラウド利用: ログイン後に確認' ||
+    if (unauthenticatedUi.state !== 'ローカル処理' ||
       unauthenticatedUi.availabilityState !== 'login-required' ||
-      !unauthenticatedUi.mode.startsWith('モード: ') ||
+      unauthenticatedUi.mode !== 'local' ||
+      unauthenticatedUi.actionCount !== 1 ||
+      unauthenticatedUi.pillCount !== 0 ||
+      unauthenticatedUi.statusText.includes('ログイン後に利用状況') ||
+      unauthenticatedUi.statusText.includes('モード:') ||
+      unauthenticatedUi.statusText.includes('クラウド利用:') ||
       unauthenticatedUi.statusText.includes('クラウド(ハイパフォーマンス)') ||
       unauthenticatedUi.statusText.includes('クラウド（ハイパフォーマンス）')) {
       throw new Error(`unauthenticated Commercial UI is not truthful: ${JSON.stringify(unauthenticatedUi)}`)

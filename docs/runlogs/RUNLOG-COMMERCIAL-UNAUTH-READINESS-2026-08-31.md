@@ -3,7 +3,7 @@ id: engine/runlog-commercial-unauth-readiness-2026-08-31
 type: review
 status: active
 tags: [commercial, release, ui, oauth, e2e]
-updated: 2026-08-31
+updated: 2026-09-01
 ---
 
 # RUNLOG — Commercial未認証readiness / customer artifact
@@ -99,3 +99,29 @@ updated: 2026-08-31
   `jidotsuyaku://auth/callback`。quit前後のapp treeは不変だった。
 - oracle自身が`.app`ファイル名を実行名と仮定し、factoryの`unsigned-commercial-100.app`を誤ってmissingに
   したため、actual `Info.plist/CFBundleExecutable`をclosed validationして解決するよう修正した。
+
+## 2026-09-01 K6 visual hierarchy recheck
+
+- **frozen baseline**: installed/notarizedで再現したスクリーンショット
+  `/Users/taku/Desktop/screenshot/Screenshot 2026-09-01 at 17.36.43.png`。実物では「ログイン」
+  `ログイン後に利用状況`、`mode`、cloud availabilityが同じcapsuleで横並びし、
+  録音/同時通訳も囲い付きチップ+ON/OFF文字の二重表現だった。
+- **design decision**: Apple HIGのtoolbar/button/label/layoutと、視認性・現実状態の可視化・
+  minimalist designを受入基準とした。backend状態数と表示control数を1:1にせず、
+  plain state+現在必要な1 actionへ統合する。
+- **candidate mechanism**: `CommercialHeaderStatus`は未認証でplain `ローカル処理`+
+  `ログイン`1ボタン、認証後も最大1ボタン。`HeaderBar`は「音声を保存」/
+  「同時通訳」をplain switchにし、ON/OFF文字、個別枠、Unicode設定アイコンを除去。
+  viewportではなく左右パネルを除いたmain-regionの960/800/520pxで意図的な
+  grid再配置を行い、狭幅の設定はaccessible name付きアイコンに畳む。
+- **actual visual evidence**: Electron 41の実rendererで強制dark / reduce-motion。
+  `test-results/ui-ux/commercial-header/desktop-1440x900.png`
+  (`0ba3733cebfd35f7465e382c45d6bdb8912a6e8e60780c37d0dd71dd0f896c7b`)、
+  `compact-934x811.png`
+  (`0a79b848c0283a7516aed6531352fdcabb3b551a073ebe1188fd2d7cc3920283`)、
+  `reflow-320x900.png`
+  (`ec70b8b8abee6b3b428c7123db1a7718160691c64d1bbddcc1ab9df5ce6ceb68`)。
+  3幅で横overflow 0、全button/selectの中心hit、幅/高さ28px以上、header高さ42%未満を機械判定。
+- **false-green challenge**: 初回320pxで言語selectが4.42pxはみ出しRED。上段の固定幅
+  設定ボタンがgrid全体を広げていたため、狭幅だけ設定labelをアイコンへ畳んだ。
+  復旧後は3幅すべてGREEN。purchase / payment / production network / sign / notary effectは0。

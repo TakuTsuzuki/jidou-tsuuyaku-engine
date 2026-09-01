@@ -83,6 +83,8 @@ body {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  container-type: inline-size;
+  container-name: main-region;
 }
 .content-row {
   flex: 1;
@@ -291,9 +293,9 @@ body {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  row-gap: 6px;
-  padding: 8px 16px;
+  gap: 12px;
+  row-gap: 8px;
+  padding: 9px 16px;
   border-bottom: 1px solid var(--border);
 }
 .side-group {
@@ -343,6 +345,10 @@ body {
   padding: 5px 8px;
   max-width: 260px;
 }
+.headerbar > .icon-btn {
+  min-width: 32px;
+  min-height: 32px;
+}
 .listen-toggle {
   background: var(--primary);
   border: none;
@@ -359,13 +365,74 @@ body {
 /* ステータスは右寄せの伸縮領域(左=操作系と右=補助系の間を埋める) */
 .status {
   display: flex;
-  flex: 1 0 max-content;
-  min-width: max-content;
+  flex: 1 1 220px;
+  min-width: 0;
   align-items: center;
   justify-content: flex-end;
-  gap: 6px;
+  gap: 8px;
   overflow: visible;
 }
+.commercial-header-status {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 9px;
+}
+.header-service-state {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.header-service-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.header-service-state.is-cloud { color: var(--info); }
+.header-service-state.is-checking .header-service-dot {
+  background: transparent;
+  border: 1px solid currentColor;
+}
+.commercial-account-note {
+  max-width: min(24vw, 230px);
+  overflow: hidden;
+  color: var(--warning);
+  font-size: 11px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.commercial-account-action {
+  min-height: 32px;
+  padding: 5px 12px;
+  border: 1px solid var(--control-border);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.commercial-account-action:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.commercial-account-action:active:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.commercial-account-action.is-warning { color: var(--warning); }
+.commercial-account-action:disabled { opacity: 0.6; cursor: wait; }
 .badge {
   font-size: 11px;
   color: var(--muted);
@@ -374,7 +441,13 @@ body {
   padding: 2px 8px;
   white-space: nowrap;
 }
-.billing-header-button { min-height: 28px; }
+.billing-header-button {
+  min-height: 32px;
+  padding: 5px 12px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 600;
+}
 .badge.ok { color: var(--success); border-color: var(--success); }
 /* S26-8: クリッカブルステータス(バッジをbutton化しても見た目は維持) */
 .badge-link { background: none; font: inherit; cursor: pointer; }
@@ -384,6 +457,7 @@ body {
 .badge.cloud { color: var(--info); border-color: var(--info); }
 .warn { color: var(--warning); font-size: 12px; white-space: nowrap; }
 .msg { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.status-message-compact { display: none; }
 .stt-recovery {
   display: inline-flex;
   align-items: center;
@@ -488,40 +562,58 @@ body {
 .pane-head h2 { margin-bottom: 0; }
 /* 設定ボタン: 歯車アイコン単体だと視認性が低いためラベル付き・大きめにする */
 .settings-btn {
-  background: var(--panel);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
   color: var(--text);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 7px;
   padding: 7px 14px;
   font-size: 13px;
   white-space: nowrap;
   cursor: pointer;
 }
-.settings-btn:hover { border-color: var(--accent); }
+.settings-btn:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
 
-/* 同時通訳トグル(R19 v3)。状態(ON/OFF)を常時可視化するスイッチUI */
-.live-switch {
+/* セッションの副次設定。主操作の「開始」と競合させず、標準switchの形に揃える。 */
+.session-options {
   display: flex;
   align-items: center;
+  gap: 2px;
+  padding-inline-start: 9px;
+  border-inline-start: 1px solid var(--border-subtle);
+}
+.live-switch {
+  display: inline-flex;
+  align-items: center;
   gap: 7px;
-  padding: 5px 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--panel);
+  min-height: 32px;
+  padding: 5px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
   color: var(--text);
   font-size: 12px;
   cursor: pointer;
 }
-.live-switch:hover:not(:disabled) { border-color: var(--accent); }
+.live-switch:hover:not(:disabled) {
+  background: var(--subtle);
+}
 .live-switch:disabled { opacity: 0.45; cursor: not-allowed; }
 .live-switch-label { white-space: nowrap; }
 .live-switch-track {
   position: relative;
-  width: 30px;
+  width: 28px;
   height: 16px;
+  flex: 0 0 28px;
   border-radius: 8px;
   background: var(--border);
-  transition: background 0.15s ease;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 16%);
+  transition: background 0.15s ease, box-shadow 0.15s ease;
 }
 .live-switch-knob {
   position: absolute;
@@ -533,20 +625,10 @@ body {
   background: var(--muted);
   transition: left 0.15s ease, background 0.15s ease;
 }
-.live-switch-state {
-  min-width: 26px;
-  color: var(--muted);
-  font-weight: 700;
-  font-size: 11px;
-}
-.live-switch.on { border-color: var(--accent); }
 .live-switch.on .live-switch-track { background: var(--accent); }
 .live-switch.on .live-switch-knob { left: 16px; background: #fff; }
-.live-switch.on .live-switch-state { color: var(--accent); }
 /* S47: 録音トグル。ON=録音中は赤系で常時可視化する(録りっぱなしの見落としを防ぐ) */
-.rec-switch.on { border-color: #e5484d; }
 .rec-switch.on .live-switch-track { background: #e5484d; }
-.rec-switch.on .live-switch-state { color: #e5484d; }
 
 .view-toggle { display: flex; gap: 0; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
 .view-toggle button {
@@ -1145,12 +1227,88 @@ body {
   flex: 0 0 auto;
   accent-color: var(--accent);
 }
-@media (max-width: 960px) {
+/* The header shares the window with resizable side panels. Reflow against the
+   actual main-region width, not the outer viewport, so labels never collapse
+   into ellipses simply because both panels are open. */
+@container main-region (max-width: 960px) {
+  .headerbar {
+    display: grid;
+    grid-template-columns: max-content max-content max-content minmax(0, 1fr) max-content max-content max-content;
+    grid-template-areas:
+      'leading start options status more settings trailing'
+      'language language language language language language language';
+    gap: 8px;
+  }
+  .panel-toggle-leading { grid-area: leading; }
+  .listen-toggle { grid-area: start; }
+  .session-options { grid-area: options; }
+  .language-header-controls {
+    grid-area: language;
+    width: min(100%, 360px);
+    max-inline-size: 360px;
+  }
   .status {
-    flex: 1 1 100%;
+    grid-area: status;
+    flex: none;
+    min-width: 0;
+    justify-content: flex-end;
+  }
+  .commercial-header-status { flex: 0 0 auto; }
+  .status .msg {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+  .status-message-full { display: none; }
+  .status-message-compact { display: inline; }
+  .header-overflow-button { grid-area: more; }
+  .settings-btn { grid-area: settings; }
+  .panel-toggle-trailing { grid-area: trailing; }
+}
+@container main-region (max-width: 800px) {
+  .headerbar {
+    grid-template-columns: max-content max-content max-content minmax(0, 1fr) max-content max-content max-content;
+    grid-template-areas:
+      'leading start options . more settings trailing'
+      'language language language language language language language'
+      'status status status status status status status';
+  }
+  .headerbar > * { max-inline-size: 100%; }
+  .session-options {
+    width: 100%;
+    padding-inline-start: 0;
+    border-inline-start: 0;
+    justify-content: flex-start;
+  }
+  .language-header-controls {
+    width: auto;
+    min-inline-size: 0;
+    max-inline-size: none;
+    justify-self: stretch;
+  }
+  .status {
+    width: 100%;
     min-width: 0;
     flex-wrap: wrap;
     justify-content: flex-start;
+  }
+  .commercial-header-status {
+    width: auto;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+}
+@container main-region (max-width: 520px) {
+  .headerbar {
+    grid-template-columns: max-content max-content minmax(0, 1fr) max-content max-content max-content;
+    grid-template-areas:
+      'leading start . more settings trailing'
+      'options options options options options options'
+      'language language language language language language'
+      'status status status status status status';
+  }
+  .commercial-header-status {
+    width: 100%;
+    justify-content: flex-end;
   }
 }
 @media (max-width: 420px) {
@@ -1194,6 +1352,12 @@ body {
   .compact-drawer-start { inset-inline-start: 0; }
   .compact-drawer-end { inset-inline-end: 0; }
   .headerbar {
+    grid-template-columns: max-content max-content minmax(0, 1fr) max-content max-content max-content;
+    grid-template-areas:
+      'leading start . more settings trailing'
+      'options options options options options options'
+      'language language language language language language'
+      'status status status status status status';
     padding-inline: 8px;
     overflow-x: hidden;
   }
@@ -1203,20 +1367,41 @@ body {
     min-width: 44px;
     min-height: 44px;
   }
+  .settings-btn {
+    min-width: 44px;
+    min-height: 44px;
+    padding-inline: 10px;
+  }
+  .settings-btn > span { display: none; }
   .status {
-    flex: 1 1 100%;
+    width: 100%;
     min-width: 0;
     flex-wrap: wrap;
     justify-content: flex-start;
+  }
+  .session-options {
+    width: 100%;
+    padding-inline-start: 0;
+    border-inline-start: 0;
+    justify-content: flex-start;
+  }
+  .commercial-header-status {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+  .commercial-account-note {
+    max-width: 100%;
+    white-space: normal;
   }
   .stt-recovery { flex-wrap: wrap; }
   .stt-recovery > span { white-space: normal; }
   .language-header-controls {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     flex: 1 1 100%;
-    width: 100%;
+    width: auto;
     min-inline-size: 0;
-    max-inline-size: 100%;
+    max-inline-size: none;
+    justify-self: stretch;
   }
   .settings-language-editor label {
     display: grid;

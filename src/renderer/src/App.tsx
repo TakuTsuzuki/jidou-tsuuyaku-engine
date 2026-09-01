@@ -772,10 +772,6 @@ export function App(): React.JSX.Element {
             setSettingsFocus(null)
             setShowSettings(true)
           }}
-          onOpenApiSettings={() => {
-            setSettingsFocus('apiKey')
-            setShowSettings(true)
-          }}
           onOpenBilling={() => void openBilling('header')}
           onRetryWhisperModel={() => void window.cockpit?.retryWhisperModel()}
           settingsButtonRef={settingsButtonRef}

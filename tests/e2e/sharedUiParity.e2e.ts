@@ -1,6 +1,6 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { CORE_LANGUAGE_IDS } from '../../src/shared/coreLanguages'
@@ -10,6 +10,10 @@ type Edition = 'personal' | 'commercial'
 type Capture = { readonly dom: string; readonly ax: string; readonly png: Buffer }
 
 const root = process.cwd()
+const electronVite = [
+  join(root, 'node_modules/.bin/electron-vite'),
+  join(root, '../../node_modules/.bin/electron-vite')
+].find(existsSync) ?? join(root, 'node_modules/.bin/electron-vite')
 const artifacts = join(root, 'test-results/language-parity')
 const variants = [
   { name: 'desktop-light', width: 1440, height: 900, colorScheme: 'light' as const },
@@ -136,9 +140,22 @@ async function runEdition(edition: Edition, locale: typeof locales[number]): Pro
     // Default 934px window with the sidebar open previously shrank `.status` below its
     // billing child and placed the CTA underneath the language control.
     await page.setViewportSize({ width: 934, height: 811 })
-    await page.locator('button.billing-header-button').click()
-    await expect(page.locator('[data-billing-shared-root="account"]')).toBeVisible()
-    await page.getByRole('button', { name: '料金と利用状況を閉じる' }).click()
+    const headerAccountAction = page.locator(edition === 'personal'
+      ? 'button.billing-header-button'
+      : 'button[data-commercial-account-action]')
+    await expect(headerAccountAction).toBeVisible()
+    expect(await headerAccountAction.evaluate((element) => {
+      const rect = element.getBoundingClientRect()
+      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+      return hit === element || element.contains(hit)
+    })).toBe(true)
+    if (edition === 'personal') {
+      await headerAccountAction.click()
+      await expect(page.locator('[data-billing-shared-root="account"]')).toBeVisible()
+      await page.getByRole('button', { name: '料金と利用状況を閉じる' }).click()
+    } else {
+      await expect(headerAccountAction).toHaveText('ログイン')
+    }
     await page.setViewportSize({ width: 1440, height: 900 })
     const headerLanguage = page.locator('[data-language-shared-root="header"]')
     const initial = expectedPair(locale)
@@ -148,6 +165,7 @@ async function runEdition(edition: Edition, locale: typeof locales[number]): Pro
     await expect(headerLanguage).not.toContainText('聞く')
     await expect(headerLanguage).not.toContainText('使い方')
     await expect(page.getByRole('button', { name: /逐次通訳する/u })).toBeVisible()
+    await headerLanguage.getByLabel('相手の言語').focus()
     await headerLanguage.getByLabel('相手の言語').selectOption('ko')
     await expect(headerLanguage.getByLabel('相手の言語')).toHaveValue('ko')
     await expect(headerLanguage.getByLabel('自分の言語')).toHaveValue(initial.selfLanguage)
@@ -170,12 +188,18 @@ async function runEdition(edition: Edition, locale: typeof locales[number]): Pro
     await expect(languageSettings.getByRole('searchbox')).toHaveCount(0)
     await expect(languageSettings.getByRole('checkbox')).toHaveCount(0)
     await expect(languageSettings.getByRole('table')).toHaveCount(0)
+    // Readiness resolves asynchronously after Settings opens. Capture both editions
+    // only after the shared state machine reaches a terminal presentation; otherwise
+    // launch timing, rather than UI parity, decides the screenshot/DOM diff.
+    await expect(settingsDialog.locator('.local-translation-readiness'))
+      .not.toContainText('ローカル翻訳の状態を確認しています。')
     await captureVariants(page, edition, 'settings-language', 'settings', captures)
 
     await page.keyboard.press('Escape')
     await expect(settingsDialog).toHaveCount(0)
     await expect(page.locator('button.settings-btn')).toBeFocused()
-    await page.locator('button.billing-header-button').click()
+    await page.locator('button.settings-btn').click()
+    await page.getByRole('dialog', { name: '設定' }).getByRole('button', { name: '料金と利用状況を開く', exact: true }).click()
     const billing = page.locator('[data-billing-shared-root="account"]')
     await expect(billing).toBeVisible()
     await expect(billing).toHaveAttribute('aria-busy', 'false')
@@ -193,6 +217,9 @@ async function runEdition(edition: Edition, locale: typeof locales[number]): Pro
     }
 
     await page.getByRole('button', { name: '料金と利用状況を閉じる' }).click()
+    await expect(page.getByRole('dialog', { name: '設定' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog', { name: '設定' })).toHaveCount(0)
     await app.evaluate(({ BrowserWindow }) => {
       BrowserWindow.getAllWindows()[0]?.webContents.send('commercial:relay:event', { type: 'quota_exhausted' })
     })
@@ -240,7 +267,7 @@ function seedPreferences(userData: string, locale: typeof locales[number]): void
 }
 
 function buildEdition(edition: Edition): void {
-  execFileSync(join(root, 'node_modules/.bin/electron-vite'), ['build'], {
+  execFileSync(electronVite, ['build'], {
     cwd: root,
     env: { ...process.env, JIDO_EDITION: edition },
     stdio: 'inherit'
@@ -301,6 +328,7 @@ async function captureVariants(
   for (const variant of variants) {
     await page.setViewportSize({ width: variant.width, height: variant.height })
     await page.emulateMedia({ colorScheme: variant.colorScheme, reducedMotion: 'reduce' })
+    await page.mouse.move(variant.width - 2, variant.height - 2)
     expect(await page.evaluate(() => ({ width: innerWidth, height: innerHeight }))).toEqual({
       width: variant.width,
       height: variant.height
@@ -325,10 +353,13 @@ async function captureVariants(
         expect(compactLayout.mainRight, `${scenario}-${variant.name} main right`).toBeLessThanOrEqual(compactLayout.viewportWidth)
       }
       if (rootName === 'header') {
+        const accountAction = edition === 'personal'
+          ? page.locator('.billing-header-button')
+          : page.locator('[data-commercial-account-action]')
         for (const button of [
           page.locator('.listen-toggle'),
           page.locator('.settings-btn'),
-          page.locator('.billing-header-button'),
+          accountAction,
           page.getByTitle('サイドバーを表示'),
           page.getByTitle('議事録パネルを表示')
         ]) {
@@ -402,11 +433,16 @@ async function captureVariants(
           node.className = 'badge badge-link billing-header-button neutral'
           node.removeAttribute('aria-label')
           node.removeAttribute('title')
+          node.removeAttribute('data-commercial-account-action')
         }
         const status = clone.querySelector('.status')
+        const truthfulAction = status?.querySelector<HTMLElement>('[data-billing-truthful="edition"]')
+        if (status && truthfulAction && truthfulAction.parentElement !== status) status.prepend(truthfulAction)
         for (const node of status?.querySelectorAll(':scope > :not([data-billing-truthful="edition"])') ?? []) node.remove()
         status?.insertAdjacentHTML('beforeend', '<span>edition-specific truthful status</span>')
         document.body.appendChild(clone)
+        clone.style.height = `${Math.ceil(clone.getBoundingClientRect().height)}px`
+        clone.style.overflow = 'hidden'
       })
       captureLocator = page.locator('.headerbar[data-parity-clone]')
     } else if (rootName === 'settings') {
@@ -475,7 +511,9 @@ async function captureVariants(
         await captureLocator.evaluate((element) => { element.scrollTop = 0 })
       }
       const dom = await captureLocator.evaluate((element) =>
-        element.outerHTML.replace(/\sdata-edition="[^"]*"/gu, ''))
+        element.outerHTML
+          .replace(/\sdata-edition="[^"]*"/gu, '')
+          .replace(/_r_[0-9a-z]+_/giu, 'react-generated-id'))
       const ax = await captureLocator.ariaSnapshot()
       captures.set(key, { dom, ax, png })
     } finally {

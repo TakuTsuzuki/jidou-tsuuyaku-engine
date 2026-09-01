@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -421,9 +421,17 @@ describe('S54 Commercial未認証readiness', () => {
     render(<CommercialHeaderStatus status={{ processingMode: 'cloud', llmLocal: false } as never} />)
     const button = screen.getByRole('button', { name: 'ログイン' })
     expect(button).toBeEnabled()
-    expect(screen.getByText('ログイン後に利用状況')).toBeVisible()
-    expect(screen.getByText('モード: クラウド')).toBeVisible()
-    expect(screen.getByText('クラウド利用: ログイン後に確認')).toBeVisible()
+    const summary = document.querySelector<HTMLElement>('[data-commercial-header-status]')
+    expect(summary).not.toBeNull()
+    expect(within(summary!).getAllByRole('button')).toEqual([button])
+    const state = within(summary!).getByText('ローカル処理').closest<HTMLElement>('[data-commercial-processing-mode]')
+    expect(state).not.toBeNull()
+    expect(state).toHaveAttribute('data-commercial-processing-mode', 'local')
+    expect(state).toHaveAttribute('data-commercial-cloud-availability', 'login-required')
+    expect(summary!.querySelector('.badge')).toBeNull()
+    expect(screen.queryByText('ログイン後に利用状況')).not.toBeInTheDocument()
+    expect(screen.queryByText(/モード:/u)).not.toBeInTheDocument()
+    expect(screen.queryByText(/クラウド利用:/u)).not.toBeInTheDocument()
     expect(screen.queryByText(/クラウド\(ハイパフォーマンス\)/)).not.toBeInTheDocument()
 
     fireEvent.click(button)
@@ -460,19 +468,20 @@ describe('S54 Commercial未認証readiness', () => {
 
     render(<CommercialHeaderStatus status={{ processingMode: 'cloud', llmLocal: false } as never} />)
     await act(async () => { await Promise.resolve(); await Promise.resolve() })
-    expect(screen.getByText('利用状況を確認中')).toBeVisible()
-    expect(screen.getByText('クラウド利用: 確認中')).toBeVisible()
+    expect(screen.getByText('クラウド利用を確認中')).toBeVisible()
+    expect(screen.getByRole('button', { name: /料金と利用状況。確認中/u })).toBeEnabled()
 
     await act(async () => { await vi.advanceTimersByTimeAsync(8_001) })
-    const retry = screen.getByRole('button', { name: '利用状況を再確認' })
+    const retry = screen.getByRole('button', { name: '再確認' })
     expect(retry).toBeEnabled()
-    expect(screen.getByText('クラウド利用: 確認できません')).toBeVisible()
+    expect(screen.getByText('ローカル処理')).toBeVisible()
+    expect(screen.getByRole('alert')).toHaveTextContent('利用状況を確認できません')
 
     fireEvent.click(retry)
     await act(async () => { await Promise.resolve(); await Promise.resolve() })
     expect(quota).toHaveBeenCalledTimes(2)
     expect(screen.getByText(/残り約2分/)).toBeVisible()
-    expect(screen.getByText('クラウド利用可')).toBeVisible()
+    expect(screen.getByText('クラウド処理')).toBeVisible()
     resolveQuota({ ok: false, code: 'server_unavailable' })
     vi.useRealTimers()
   })
@@ -525,7 +534,10 @@ describe('S54 Commercial未認証readiness', () => {
     } as never
     render(<CommercialHeaderStatus status={{ processingMode: 'cloud', llmLocal: false } as never} />)
 
-    expect(await screen.findByText('クラウド利用不可')).toBeVisible()
-    expect(screen.queryByText('クラウド利用可')).not.toBeInTheDocument()
+    expect(await screen.findByText('ローカル処理')).toBeVisible()
+    const state = document.querySelector('[data-commercial-cloud-availability]')
+    expect(state).toHaveAttribute('data-commercial-cloud-availability', 'unavailable')
+    expect(screen.getByRole('button', { name: /チャージ/u })).toBeEnabled()
+    expect(screen.queryByText('クラウド処理')).not.toBeInTheDocument()
   })
 })

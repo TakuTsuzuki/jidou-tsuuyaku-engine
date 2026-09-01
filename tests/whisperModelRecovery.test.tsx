@@ -81,7 +81,6 @@ describe('OD-4 whisper model recovery presentation', () => {
           onToggleListen={vi.fn()}
           onToggleLive={vi.fn()}
           onOpenSettings={vi.fn()}
-          onOpenApiSettings={vi.fn()}
           onOpenBilling={vi.fn()}
           onRetryWhisperModel={vi.fn()}
           billingBadge={{ label: '料金と利用状況', accessibleName: '料金と利用状況', tone: 'neutral' }}

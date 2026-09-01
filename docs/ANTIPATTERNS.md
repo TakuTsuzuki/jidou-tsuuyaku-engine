@@ -56,6 +56,7 @@
 | 署名済み.appを初回起動するとResourcesが増えdeep strict署名が壊れる | [AP-52](#ap-52) |
 | Electron buildは成功したのにartifact factoryがframeworkの絶対symlinkで停止する | [AP-53](#ap-53) |
 | 未認証なのにクラウド利用可に見える / 利用状況が永久待機 / Loginが反応しない | [AP-54](#ap-54) |
+| headerに操作と状態の丸いチップが並ぶ / スイッチの隣にON/OFFも出る | [AP-57](#ap-57) |
 | (症状なし)状態のコピー・一覧の複製・境界の新経路を足すとき | [AP-36](#ap-36)〜[AP-38](#ap-38) **先に読む** |
 | 録音をOFF→ONすると前半のWAVが消える | [AP-40](#ap-40) |
 | 停止は成功表示だが語尾の文字起こし/翻訳が欠ける | [AP-41](#ap-41) |
@@ -1737,6 +1738,39 @@ driverへ通常client APIでアクセスし、nmws readとnmwd→nmwr correlatio
 
 **関連**: S56 / S48-2 / [CORE-0](PRINCIPLES.md#core-0) /
 [CORE-0b](PRINCIPLES.md#core-0b) / [CORE-3](PRINCIPLES.md#core-3)
+
+---
+
+## AP-57
+
+### 操作と状態を同じcapsuleで並べ、switchにON/OFF文字も足す
+
+**症状**: Commercial未認証headerに「ログイン」「ログイン後に利用状況」
+「モード: ローカル」「クラウド利用: ログイン後に確認」が同じ丸い枠で並び、
+押せるものと読むだけのものを瞬時に判別できない。録音と同時通訳は囲い付きチップ内で、
+switchのノブ位置に加えて`ON`/`OFF`も表示し、一つの状態を二重に説明していた。
+
+**根因**: server側で必要なauth / quota / mode / entitlementの状態機械を、そのまま
+1状態=1badgeとして画面へ全部投影した。データの正しさは確保したが、ユーザーの
+次の操作と意思決定に必要な事実へ統合しなかった。またswitchのvisual stateを
+状態表現と信頼せず、文字で重複させた。
+
+**対処**: S26-7(v3)。未認証Commercialはplainな「ローカル処理」と「ログイン」
+1操作に統合。認証後も残量/再確認/チャージの実効actionを1つだけ表示する。
+録音と同時通訳はplain label+switchとし、ON/OFF文字と個別capsuleを削除。
+1440 / 934 / 320pxの実Electron描画で、単一action、ターゲット中心hit、横はみ出し0、
+意図的な行再配置を検査する。
+
+**同性質の箇所**: setupの診断バッジ、残高警告、provider mode、デバイス状態、
+処理中メッセージ。新しいbackend状態を追加しても直接badgeを1個増やさず、
+「今表示すべき事実」「今可能な操作」へ畳み込む。
+
+**前提**(CORE-0b): 詳細のauth / quota / entitlement状態は失わず、account sheetと
+accessibility attributeが所有する。headerは全状態の監視盤ではなく、会議中の次の行動を
+数秒で判断するツールバーである。
+
+**関連**: S26-7(v3) / S31-2(v2) / S47-1 / S54-1 /
+[CORE-0](PRINCIPLES.md#core-0) / [CORE-0b](PRINCIPLES.md#core-0b)
 
 ---
 
