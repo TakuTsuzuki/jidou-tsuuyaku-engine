@@ -57,6 +57,7 @@
 | Electron buildは成功したのにartifact factoryがframeworkの絶対symlinkで停止する | [AP-53](#ap-53) |
 | 未認証なのにクラウド利用可に見える / 利用状況が永久待機 / Loginが反応しない | [AP-54](#ap-54) |
 | headerに操作と状態の丸いチップが並ぶ / スイッチの隣にON/OFFも出る | [AP-57](#ap-57) |
+| 「アプリが落ちた」が製品main / renderer / helper / test host / 正常終了のどれか判別できない | [AP-58](#ap-58) |
 | (症状なし)状態のコピー・一覧の複製・境界の新経路を足すとき | [AP-36](#ap-36)〜[AP-38](#ap-38) **先に読む** |
 | 録音をOFF→ONすると前半のWAVが消える | [AP-40](#ap-40) |
 | 停止は成功表示だが語尾の文字起こし/翻訳が欠ける | [AP-41](#ap-41) |
@@ -1770,6 +1771,36 @@ accessibility attributeが所有する。headerは全状態の監視盤ではな
 数秒で判断するツールバーである。
 
 **関連**: S26-7(v3) / S31-2(v2) / S47-1 / S54-1 /
+[CORE-0](PRINCIPLES.md#core-0) / [CORE-0b](PRINCIPLES.md#core-0b)
+
+---
+
+## AP-58
+
+### consoleとOS crash reportだけでprocess lifecycleを推測する
+
+**症状**: 「頻繁にクラッシュする」という申告に対し、DiagnosticReportsにはUIテスト用の
+`com.github.Electron` SIGABRT、unified logには`osascript`による正常Quit、製品側には
+二重起動を即終了するprocessが同時に現れる。個々の記録は正しくても、run単位の開始・window表示・
+期待終了・正常closeが結ばれていないため、製品mainの異常終了と検証harnessを断定できない。
+
+**根因**: rendererの`render-process-gone`とmainのlast-resort handlerはconsoleだけへ出し、
+main自身のSIGKILL/電源断では終端行を残せなかった。正常終了のclosed markerもなく、OSが`.ips`を
+作らない終了は「crash reportなし」以上に分類できなかった。
+
+**対処**: S57。single-instance取得後のprimaryだけがcontent-freeなrun journalとatomic active markerを
+非同期で作る。正常cleanupだけmarkerを消し、残ったmarkerは次回起動で
+`previous-run-unclean`へ変換する。renderer/helperのreason+exit codeとmain例外classを同じrun IDへ束縛する。
+ログは256KiB×2本に制限し、書込失敗で起動や会議を止めない。
+
+**禁止**: `Error.message`/stack、child service name、argv/env、URL、audio/transcript/prompt、
+provider responseを「調査に便利だから」とjournalへ足さない。原因の本文が必要なら、本人同席の
+一時診断を別authorityで行い、この常設ログのschemaを広げない。
+
+**同性質の箇所**: native helperの生死、renderer再読込、cleanup timeout、OS update/reboot、
+検証用Electron。process名や`.ips`ファイル名だけで製品事故へ帰属させず、artifact/bundle/parent/runを照合する。
+
+**関連**: S57 / S30-11 / S42-4 / S52-16 /
 [CORE-0](PRINCIPLES.md#core-0) / [CORE-0b](PRINCIPLES.md#core-0b)
 
 ---

@@ -23,7 +23,8 @@ describe('T134/J-6 main process last-resort hardening', () => {
   })
 
   it('main初期化時にlast-resort handlersを登録する', () => {
-    expect(source).toContain('registerLastResortProcessHandlers()')
+    expect(source).toContain('registerLastResortProcessHandlers(undefined,')
+    expect(source).toContain('lifecycleJournal?.recordProcessFault(')
   })
 
   it('window-all-closedは従来どおりmacOSを含めapp.quitする', () => {

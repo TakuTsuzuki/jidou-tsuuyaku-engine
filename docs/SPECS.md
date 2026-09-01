@@ -719,6 +719,14 @@ Personal/BYOKのOpenAI credentialを使わないため、そのlegacy blobを起
 |---|---|---|
 | S56-1 | **nmws/nmwd/nmwrのpayloadはremote CoreAudio境界だけCFDataで運ぶ**。driverは`cust`で3 selectorをCFPropertyList/qualifierなしとして公開し、Swift helperはCFPropertyListRef pointer sizeでGet/Setする。CFData内容の32/104/112-byte little-endian layout、Node decoder、payload SHA/cursor correlationは変更しない。CFData以外、長さ違い、未宣言selectorはeffect 0で拒否する。in-process driver table testだけで合格とせず、installed signed driverに対する`AudioObjectGetPropertyData`実呼出しと短いpayload receiptを受入証拠にする | drivers Rust custom-property/CFData test + `pcmPlayer.test.ts` + `ninjamic-diagnostics`実機 + short payload route E2E |
 
+### S57. content-free process lifecycle journal(2026-09-01、クラッシュ切分け)
+
+| ID | 仕様 | テスト |
+|---|---|---|
+| S57-1 | **Personal/Commercialのprimary main processは、閉じたschemaのlifecycle NDJSONだけを`userData`へ残す**。eventは`run-start` / `app-ready` / `window-shown` / `expected-quit` / `run-closed` / `render-process-gone` / `child-process-gone` / `unresponsive` / `uncaughtException` / `unhandledRejection` / `previous-run-unclean`に限定する。共通fieldはschema version、時刻、UUID run ID、PID、app/Electron version、editionだけ。例外はclass名、process終了はclosed reason/typeとexit codeだけを保存し、message/stack/name/service name、音声、書き起こし、URL、token、provider body、renderer payloadを受け取るfieldを持たない | `lifecycleJournal.test.ts`(closed schema / secret-bearing error negative) |
+| S57-2 | **起動critical pathでfilesystemをawaitしない**。single-instance lockを取得したprimaryだけが非同期直列writerを開始し、`window.show()`より前のKeychain/network/audio依存を追加しない。書込失敗は握り潰して製品機能を継続する。active logは256KiB、backup 1本の最大2ファイルへrotateし、両方0600で作る | `lifecycleJournal.test.ts`(rotation / filesystem failure effect-zero) |
+| S57-3 | **正常終了だけがactive markerを消す**。run開始時にatomic markerを置き、既存markerがあれば前回runを`previous-run-unclean`として記録する。`before-quit`は期待終了だけを記録し、既存の8秒cleanupが完了した後に`run-closed`をappendして、自分のrun IDと一致するmarkerだけを削除する。crash/SIGKILL/cleanup timeoutではmarkerを残し、次回起動で正常終了・main crash・renderer/helper異常を区別できる | `lifecycleJournal.test.ts`(unclean/restored/ABA owner check) + `quitGuard.test.ts` |
+
 ## H. 検証・E2E
 
 ### S9. E2Eセルフチェック境界

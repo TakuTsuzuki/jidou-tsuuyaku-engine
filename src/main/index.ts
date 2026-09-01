@@ -128,8 +128,16 @@ import {
   sendToWindow,
   withUsableWindow
 } from './ipcSend'
+import { ProcessLifecycleJournal } from './lifecycleJournal'
 
-registerLastResortProcessHandlers()
+let lifecycleJournal: ProcessLifecycleJournal | null = null
+registerLastResortProcessHandlers(undefined, (message, reason) => {
+  console.error(message, reason)
+  lifecycleJournal?.recordProcessFault(
+    message.endsWith('uncaughtException') ? 'uncaughtException' : 'unhandledRejection',
+    reason
+  )
+})
 const ipcMain = trustedIpcMain
 import { MeetingRuntimeCoordinator } from './runtime/MeetingRuntimeCoordinator'
 import {
@@ -387,10 +395,12 @@ function createCockpit(screenShareProtection: boolean, onVisible?: () => void): 
   // S30-11: 画面(renderer)の異常終了・無応答は今まで無記録だった。
   // 「アプリが落ちた」の切り分けに要るので必ず記録し、ユーザーにも知らせる
   rendererWebContents.on('render-process-gone', (_e, details) => {
+    lifecycleJournal?.recordRendererGone(details)
     console.error(`[renderer] process gone: reason=${details.reason} exitCode=${details.exitCode}`)
     listen?.announceMessage(`画面プロセスが停止しました(${details.reason})。⌘Rで再読み込みできます`)
   })
   rendererWebContents.on('unresponsive', () => {
+    lifecycleJournal?.recordUnresponsive()
     console.error('[renderer] unresponsive')
   })
 
@@ -402,6 +412,7 @@ function createCockpit(screenShareProtection: boolean, onVisible?: () => void): 
   // S55: make a usable main window observable before any Commercial credential
   // worker is admitted. The worker may wait on a locked/legacy Keychain.
   window.show()
+  lifecycleJournal?.recordWindowShown()
   onVisible?.()
 }
 
@@ -442,6 +453,21 @@ function setupHotkeys(settings: UserSettings): void {
 if (!languageUiParityRun && !app.requestSingleInstanceLock()) {
   app.quit()
 } else {
+  // S57: start is intentionally fire-and-forget. The asynchronous writer has
+  // no credential, network, audio, or renderer dependency and therefore cannot
+  // extend the critical path to the first visible window.
+  lifecycleJournal = new ProcessLifecycleJournal({
+    userDataPath: app.getPath('userData'),
+    build: {
+      appVersion: app.getVersion(),
+      electronVersion: process.versions.electron ?? 'unknown',
+      edition: EDITION
+    }
+  })
+  void lifecycleJournal.start()
+  app.on('child-process-gone', (_event, details) => {
+    lifecycleJournal?.recordChildGone(details)
+  })
   app.on('second-instance', (_event, argv) => {
     const deepLink = argv.find((arg) => arg.includes('://'))
     if (deepLink) void commercialEdition?.handleDeepLink(deepLink)
@@ -462,6 +488,7 @@ app.on('open-url', (event, url) => {
 })
 
 app.whenReady().then(() => {
+  lifecycleJournal?.recordReady()
   const whisperModelPath = resolveWhisperModelPath(app.getPath('userData'))
   config.localWhisper.modelPath = whisperModelPath
   whisperModelManager = new WhisperModelManager({
@@ -1338,6 +1365,7 @@ app.whenReady().then(() => {
   // 起動経路の最後の防波堤(監査minor): whenReady内の想定外throwを「ウィンドウも
   // ダイアログも出ない無言の起動不能」にしない。原因を見せてから終了する。
   const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
+  lifecycleJournal?.recordExpectedQuit('startup-fatal')
   console.error('[startup] fatal initialization error', error)
   try {
     dialog.showErrorBox(
@@ -1364,6 +1392,7 @@ app.on('before-quit', (e) => {
   e.preventDefault()
   if (quitCleanupStarted) return
   quitCleanupStarted = true
+  lifecycleJournal?.recordExpectedQuit('before-quit')
   // 通訳モード中に終了しても既定入力を実マイクへ必ず復元する(S6-8 v4: ルートマネージャ経由)
   // S30-11: 片付けが1つでもハングすると app.exit(0) に到達せず、
   // 「窓は閉じたのにプロセスとヘルパーが残り続ける」ゾンビ状態になる(実地2026-08-11/AP-09)。
@@ -1414,6 +1443,10 @@ app.on('before-quit', (e) => {
       await (speak ? speak.releaseAudioRoute() : restoreDefaultInput('will-quit-fallback')).catch(
         () => {}
       )
+      // Normal cleanup is the only path allowed to remove the active marker.
+      // If the deadline wins, SIGKILL occurs first and the next start correctly
+      // records the unfinished run instead of manufacturing a clean terminal.
+      await lifecycleJournal?.close('clean')
     }
   })
 })
