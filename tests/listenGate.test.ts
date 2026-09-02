@@ -254,6 +254,19 @@ describe('S1-12/LF-14: STT自動復帰(有界バックオフ+ジャーナル追�
     // 推論hang後のfailureでも、再送時刻はerror発生時刻から逆算せずcapture時刻を保持する。
     await vi.advanceTimersByTimeAsync(30_000)
     listenSessions[0].fail(new Error('inference died before next final'))
+    // failure callbackはrewindより先に旧世代を無効化する。close/queueから遅れて来た
+    // finalは保存されず、同じPCMの新世代再送と二重化しない。
+    listenSessions[0].emit({
+      utteranceId: 'late-old-generation',
+      text: 'late stale text',
+      isFinal: true,
+      lang: 'en',
+      startMs: 20_000,
+      endMs: 25_000
+    })
+    expect(pipeline.getStore().finalSegments()).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ text: 'late stale text' })])
+    )
     await vi.advanceTimersByTimeAsync(1_000)
     const revived = listenSessions.filter((session) => session.opts.channel === 'remote').at(-1)!
     expect(revived).not.toBe(listenSessions[0])

@@ -1421,6 +1421,9 @@ export class ListenPipeline {
 
   private onRemoteSessionError(generation: number, err: Error): void {
     if (generation !== this.remoteGeneration) return
+    // rewindより先に失敗世代を無効化する。close/flushに遅れて旧sessionのfinalが
+    // 到着してもonEvent closureの世代guardでeffect 0となり、再送PCMと二重確定しない。
+    this.remoteGeneration++
     this.remoteAssembler.flush()
     this.lastFinalByTrack.delete('remote')
     const failed = this.session
@@ -1452,6 +1455,7 @@ export class ListenPipeline {
 
   private onMySessionError(generation: number, err: Error): void {
     if (generation !== this.myGeneration) return
+    this.myGeneration++
     const failed = this.mySession
     this.mySession = null
     this.replayUnacknowledgedAudio('me')
