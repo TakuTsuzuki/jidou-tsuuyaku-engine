@@ -66,6 +66,7 @@
 | renderer内の別frame/navigationから課金・account IPCを呼べる | [AP-45](#ap-45) |
 | liveが通知なしで無音化 / helperは生存したまま出力停止 / Whisperが永久待ち | [AP-46](#ap-46) |
 | 自分の言語を変えると相手の言語がflip / 会議中の切替後に日英が逆・揺れる | [AP-60](#ap-60) |
+| test/main終了後もspeaker-embed-helperがPPID 1・高CPUで残る | [AP-62](#ap-62) |
 
 ---
 
@@ -1921,6 +1922,34 @@ final到着壁時計は同一音声の同一性を示さない。真正同時発
 
 **関連**: S58 / [CORE-2](PRINCIPLES.md#core-2) / [CORE-4](PRINCIPLES.md#core-4) /
 [AP-06](#ap-06) / [AP-14](#ap-14)
+
+---
+
+## AP-62
+
+### native推論中のhelperへSIGTERMだけを送り、終了確認前に追跡を外す
+
+**症状**: `speaker-embed-helper`がtest/main終了後もPPID 1で残り、複数processが長期間CPUを消費する。
+Listenやテストを繰り返すほど本数が増える。
+
+**根因**: sherpaの同期`compute()`をhelperのstdin/SIGTERMを扱う同じNode threadで実行していたため、
+native call中は終了handlerもstdin EOFも処理できなかった。Electron側もrequest/startup timeoutで
+childを追跡から先に外してSIGTERMを1回送るだけで、終了確認なしに次世代をspawnした。
+応答しない旧世代は以後どのownerからも到達不能になった。
+
+**対処**: S59。同期native推論をworker threadへ隔離し、親helperのI/O/終了loopを常時応答可能にする。
+親pipe EOFとSIGTERMはrequestの完了を待たずhelper全体を終了する。Electron側の失敗・closeは
+副作用を持たない埋め込みchildを強制終了してから参照を捨て、retryで世代を重ねない。
+
+**同性質の箇所**: native addon/Swift helper/workerへ同期処理を委譲する全process。`kill()`の戻り値を
+cleanup完了と数えず、(a) control handlerが重処理と別threadで動く、(b)親消失をEOFで検知する、
+(c)ownerが有界な強制終了を持つ、の3点を確認する。whisper-server等の外部service ownershipは
+ポート/登録簿を持つ別classであり、今回のinstance childと同じ回収方法へ統合しない。
+
+**前提**: speaker embeddingはローカル・再計算可能・永続副作用なしで、停止時にin-flight結果を
+失っても表示は`S?`へ縮退できる。したがって応答しないchildの強制終了は、孤児化より損失が小さい。
+
+**関連**: S59 / [CORE-0](PRINCIPLES.md#core-0) / [AP-09](#ap-09) / [AP-46](#ap-46)
 
 ---
 

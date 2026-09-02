@@ -1439,7 +1439,7 @@ app.on('before-quit', (e) => {
       mic?.dispose()
       // S33-2: セッション系ヘルパー(tap/voiceAgent/micFeed/embedClient)の安全網。
       // 各所有者(上のtap?.stop / speak.stopLive / listen.stop)が先に停止済みでも冪等
-      stopTrackedSessions()
+      await stopTrackedSessions()
       // S33-3: 既定入力の復元はdisposeAllHelperProcesses(will-quit冒頭)と独立に必ず走る。
       // speak未生成の異常系は復元専用の安全網(実行権と独立、offのみ)で復元する
       await (speak ? speak.releaseAudioRoute() : restoreDefaultInput('will-quit-fallback')).catch(

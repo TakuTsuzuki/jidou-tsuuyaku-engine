@@ -16,6 +16,9 @@ interface HelperMessage {
   error?: unknown
 }
 
+const HELPER_TERM_GRACE_MS = 100
+const HELPER_KILL_CONFIRM_MS = 1_000
+
 export interface EmbedClientOptions {
   helper: string
   modelPath: string
@@ -32,10 +35,12 @@ export class EmbedClient {
   private restartUsed = false
   private disabled = false
   private closing = false
+  private stopping: Promise<void> | null = null
 
   constructor(private readonly opts: EmbedClientOptions) {}
 
   async start(): Promise<boolean> {
+    if (this.stopping) await this.stopping
     if (this.disabled) return false
     if (this.starting) return this.starting
     const operation = this.startWithRetry()
@@ -54,7 +59,7 @@ export class EmbedClient {
     } catch {
       if (!this.restartUsed) {
         this.restartUsed = true
-        this.stopChild(new Error('speaker embedding helper failed during startup'))
+        await this.stopChild(new Error('speaker embedding helper failed during startup'))
         try {
           await this.ensureStarted()
           return true
@@ -62,7 +67,7 @@ export class EmbedClient {
           // 二度目の起動失敗で、このListen session中は恒久的にS?へデグレードする。
         }
       }
-      this.disable()
+      await this.disable()
       return false
     }
   }
@@ -75,7 +80,7 @@ export class EmbedClient {
     } catch {
       if (!this.restartUsed) {
         this.restartUsed = true
-        this.stopChild(new Error('speaker embedding helper stopped'))
+        await this.stopChild(new Error('speaker embedding helper stopped'))
         if (await this.start()) {
           try {
             return await this.request(pcm)
@@ -84,15 +89,15 @@ export class EmbedClient {
           }
         }
       }
-      this.disable()
+      await this.disable()
       return null
     }
   }
 
-  close(): void {
+  async close(): Promise<void> {
     this.closing = true
     this.disabled = true
-    this.stopChild(new Error('speaker embedding client closed'))
+    await this.stopChild(new Error('speaker embedding client closed'))
   }
 
   private ensureStarted(): Promise<void> {
@@ -216,12 +221,63 @@ export class EmbedClient {
     })
   }
 
-  private stopChild(error: Error): void {
+  private stopChild(error: Error): Promise<void> {
+    if (this.stopping) return this.stopping
+    const operation = this.stopOwnedChild(error)
+    this.stopping = operation
+    void operation.then(() => {
+      if (this.stopping === operation) this.stopping = null
+    }, () => {
+      if (this.stopping === operation) this.stopping = null
+    })
+    return operation
+  }
+
+  private async stopOwnedChild(error: Error): Promise<void> {
     const child = this.child
-    this.child = null
-    this.readyPromise = null
     this.rejectPending(error)
-    if (child && child.exitCode === null) child.kill('SIGTERM')
+    this.readyPromise = null
+    if (!child) return
+
+    // S59/AP-62: keep ownership of this exact generation until OS exit/close.
+    // Retry cannot start while `stopping` is pending. stdin EOF and TERM give
+    // the protocol parent a graceful edge; a native/hung child is fenced by a
+    // bounded KILL. Embeddings are replayable and fail open to S?.
+    child.stdin.end()
+    if (this.isChildRunning(child)) child.kill('SIGTERM')
+    if (!(await this.waitForChildStop(child, HELPER_TERM_GRACE_MS))) {
+      child.kill('SIGKILL')
+      if (!(await this.waitForChildStop(child, HELPER_KILL_CONFIRM_MS))) {
+        throw new Error('speaker embedding helper did not exit after SIGKILL')
+      }
+    }
+    if (this.child === child) this.child = null
+  }
+
+  private isChildRunning(child: ChildProcessWithoutNullStreams): boolean {
+    return this.child === child && child.exitCode === null && child.signalCode === null
+  }
+
+  private waitForChildStop(
+    child: ChildProcessWithoutNullStreams,
+    timeoutMs: number
+  ): Promise<boolean> {
+    if (!this.isChildRunning(child)) return Promise.resolve(true)
+    return new Promise<boolean>((resolve) => {
+      let settled = false
+      const finish = (stopped: boolean): void => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        child.off('exit', onStop)
+        child.off('close', onStop)
+        resolve(stopped)
+      }
+      const onStop = (): void => finish(true)
+      const timer = setTimeout(() => finish(!this.isChildRunning(child)), timeoutMs)
+      child.once('exit', onStop)
+      child.once('close', onStop)
+    })
   }
 
   private rejectPending(error: Error): void {
@@ -232,8 +288,8 @@ export class EmbedClient {
     this.pending.clear()
   }
 
-  private disable(): void {
+  private async disable(): Promise<void> {
     this.disabled = true
-    this.stopChild(new Error('speaker embedding disabled'))
+    await this.stopChild(new Error('speaker embedding disabled'))
   }
 }

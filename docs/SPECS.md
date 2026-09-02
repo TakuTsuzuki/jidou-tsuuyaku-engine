@@ -87,6 +87,12 @@ Apple最下位+幻覚傾向(AP-20)というユーザー決定。S27-1〜S27-6 �
 | S10-3 | 音声時刻は投入済みPCM16/16kHz monoのサンプル数で管理し、finalの時刻窓を固定長リングバッファから切り出す。短い・小音量・clipping過多の窓はcentroidを更新せず、クラスタ状態はListenのstart/stopごとに破棄する | `diarize.test.ts`(ring境界・EMA更新有無) |
 | S10-4 | R17の確定後処理順は `STT final → speaker確定 → 同一話者集約 → 翻訳/ContextStore/議事録` とし、`S?`を既知話者へ推測結合しない | `segmentMerge.test.ts`+PM実機E2E(R16/R17) |
 
+### S59. speaker embedding helperの親子lifecycle
+
+| ID | 仕様 | 検証 |
+|---|---|---|
+| S59-1 | **sherpa speaker embeddingの同期native推論はhelperの親I/O threadで実行しない**。推論はworker threadへ隔離し、親helperはstdin EOF / SIGTERMを推論中でも受理して直ちに全processを終了する。Electron main側はrequest timeout・startup retry・Listen closeのどの停止でも対象childを追跡から外す前に強制終了し、旧childが生存中に次世代を起動しない。親main/test hostの終了後に`speaker-embed-helper`をPPID 1・CPU稼働で残さない。話者埋め込み失敗は従来どおり当該Listenを`S?`へ縮退し、STT/翻訳を止めない | `speakerEmbedLifecycle.test.ts`(推論worker busy中のstdin EOF、SIGTERM無視fixtureのtimeout/retry後child 0、restored正常応答) + `speakerEmbedResolution.test.ts` |
+
 ### S11. 言語のライブ切替
 | ID | 仕様 | 検証 |
 |---|---|---|

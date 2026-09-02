@@ -92,7 +92,7 @@ async function main(): Promise<void> {
     console.table(rows)
     console.log(`configured threshold: ${config.diarize.similarThreshold.toFixed(2)}`)
   } finally {
-    client.close()
+    await client.close()
     await rm(work, { recursive: true, force: true })
   }
 }

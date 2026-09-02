@@ -251,7 +251,7 @@ export function ensureWhisperServer(
 // ---------------------------------------------------------------------------
 
 /** 追跡キー: `<ヘルパー>:<区間>`。同種セッションは同時に1つ(冒頭の前提を参照) */
-const trackedSessions = new Map<string, () => void>()
+const trackedSessions = new Map<string, () => void | Promise<void>>()
 
 /**
  * T116: audioDeviceStatusで選択に使った同じスナップショットだけをUID解決の正にする。
@@ -330,15 +330,16 @@ export function createEmbedClient(session: 'diarize', options: EmbedClientOption
  * 各stop/closeは冪等なので、区間の所有者(tap?.stop / speak.stopLive / listen.stop)が
  * 先に停止していても二重停止にならない。
  */
-export function stopTrackedSessions(): void {
-  for (const stop of [...trackedSessions.values()]) {
+export async function stopTrackedSessions(): Promise<void> {
+  const stops = [...trackedSessions.values()]
+  trackedSessions.clear()
+  await Promise.allSettled(stops.map(async (stop) => {
     try {
-      stop()
+      await stop()
     } catch {
       // 終了経路では個別の失敗より全停止の完走を優先する(AP-09ゾンビ防止と同じ姿勢)
     }
-  }
-  trackedSessions.clear()
+  }))
 }
 
 // ---------------------------------------------------------------------------
