@@ -232,4 +232,76 @@ describe('S1-12/LF-14: STT自動復帰(有界バックオフ+ジャーナル追�
     expect(revived.sendAudio.mock.calls.length).toBeGreaterThanOrEqual(5)
     expect(statusMessages(send).some((m) => m.includes('取りこぼしました'))).toBe(false)
   })
+
+  it('final前にsessionが死んでも、最後のfinal以降の未確定tailだけをbyte-exact再送する', async () => {
+    const { pipeline, send } = await startedPipeline()
+    const frames = Array.from({ length: 500 }, (_, index) => {
+      const bytes = new Uint8Array(1_600)
+      bytes.fill(index % 251)
+      return bytes.buffer
+    })
+    for (const pcm of frames) pipeline.pushAudio(pcm)
+    expect(listenSessions[0].sendAudio).toHaveBeenCalledTimes(500)
+    listenSessions[0].emit({
+      utteranceId: 'already-final',
+      text: 'already committed',
+      isFinal: true,
+      lang: 'en',
+      startMs: 0,
+      endMs: 20_000
+    })
+
+    // 推論hang後のfailureでも、再送時刻はerror発生時刻から逆算せずcapture時刻を保持する。
+    await vi.advanceTimersByTimeAsync(30_000)
+    listenSessions[0].fail(new Error('inference died before next final'))
+    await vi.advanceTimersByTimeAsync(1_000)
+    const revived = listenSessions.filter((session) => session.opts.channel === 'remote').at(-1)!
+    expect(revived).not.toBe(listenSessions[0])
+    expect(revived.sendAudio).toHaveBeenCalledTimes(100)
+    for (let i = 0; i < 100; i++) {
+      expect((revived.sendAudio.mock.calls[i][0] as Buffer).equals(Buffer.from(frames[i + 400]))).toBe(true)
+    }
+
+    // 確定済み20秒は新世代へ送られないので、再認識の文言が変わっても
+    // 同一laneに重複/矛盾文を生む入力自体が存在しない。
+    send.mockClear()
+    revived.emit({
+      utteranceId: 'previously-unfinalized-tail',
+      text: 'new recovered tail',
+      isFinal: true,
+      lang: 'en',
+      startMs: 0,
+      endMs: 5_000
+    })
+    expect(pipeline.getStore().finalSegments()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ text: 'already committed' }),
+      expect.objectContaining({ text: 'new recovered tail' })
+    ]))
+  })
+
+  it('意味層gateで非表示にしたfinalもaudio ackとして進め、それ以前を再送しない', async () => {
+    const { pipeline } = await startedPipeline()
+    const frames = Array.from({ length: 14 }, (_, index) => {
+      const bytes = new Uint8Array(1_600)
+      bytes.fill(index + 1)
+      return bytes.buffer
+    })
+    for (const pcm of frames) pipeline.pushAudio(pcm)
+    listenSessions[0].emit({
+      utteranceId: 'noise-final',
+      text: '[BLANK_AUDIO]',
+      isFinal: true,
+      lang: 'en',
+      startMs: 0,
+      endMs: 500
+    })
+
+    listenSessions[0].fail(new Error('died after gated final'))
+    await vi.advanceTimersByTimeAsync(1_000)
+    const revived = listenSessions.filter((session) => session.opts.channel === 'remote').at(-1)!
+    expect(revived.sendAudio).toHaveBeenCalledTimes(4)
+    for (let i = 0; i < 4; i++) {
+      expect((revived.sendAudio.mock.calls[i][0] as Buffer).equals(Buffer.from(frames[i + 10]))).toBe(true)
+    }
+  })
 })

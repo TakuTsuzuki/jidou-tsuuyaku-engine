@@ -31,6 +31,28 @@ async function flush(): Promise<void> {
   for (let i = 0; i < 12; i++) await Promise.resolve()
 }
 
+function acousticFrame(index: number, scale = 1): ArrayBuffer {
+  const samples = new Int16Array(800)
+  for (let i = 0; i < samples.length; i++) {
+    const absolute = index * samples.length + i
+    samples[i] = Math.round(
+      scale * (7_000 * Math.sin(absolute * 0.071) + 2_500 * Math.sin(absolute * 0.017 + 0.4))
+    )
+  }
+  return samples.buffer
+}
+
+function independentAcousticFrame(index: number): ArrayBuffer {
+  const samples = new Int16Array(800)
+  for (let i = 0; i < samples.length; i++) {
+    const absolute = index * samples.length + i
+    samples[i] = Math.round(
+      6_000 * Math.sin(absolute * 0.043 + 1.2) + 2_500 * Math.sin(absolute * 0.013)
+    )
+  }
+  return samples.buffer
+}
+
 beforeEach(() => {
   resetListenSttMock()
   resetLlmMock({ local: false, label: 'test-llm' })
@@ -623,10 +645,14 @@ describe('S19-3/S19-4: LogArbiter書き込み一元化と壁時計変換', () =>
     await flush()
     await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
 
-    const remoteFrame = Buffer.alloc(1_600, 0x11)
-    const micFrame = Buffer.alloc(1_600, 0x22)
+    const remoteFrame = Buffer.from(acousticFrame(0))
+    const micFrame = Buffer.from(acousticFrame(0, 0.2))
     pipeline.pushAudio(remoteFrame.buffer.slice(remoteFrame.byteOffset, remoteFrame.byteOffset + remoteFrame.byteLength))
     pipeline.pushMyAudio(micFrame.buffer.slice(micFrame.byteOffset, micFrame.byteOffset + micFrame.byteLength))
+    for (let i = 1; i < 10; i++) {
+      pipeline.pushAudio(acousticFrame(i))
+      pipeline.pushMyAudio(acousticFrame(i, 0.2))
+    }
     expect((listenSessions[0].sendAudio.mock.calls[0][0] as Buffer).equals(remoteFrame)).toBe(true)
     expect((listenSessions[1].sendAudio.mock.calls[0][0] as Buffer).equals(micFrame)).toBe(true)
 
@@ -636,7 +662,7 @@ describe('S19-3/S19-4: LogArbiter書き込み一元化と壁時計変換', () =>
       isFinal: true,
       lang: 'en',
       startMs: 0,
-      endMs: 2_000
+      endMs: 500
     })
 
     // remote推論を待つ間に別の正当なme finalが来る。旧実装はlastFinalだけを
@@ -658,7 +684,7 @@ describe('S19-3/S19-4: LogArbiter書き込み一元化と壁時計変換', () =>
       isFinal: true,
       lang: 'en',
       startMs: 0,
-      endMs: 2_000
+      endMs: 500
     })
 
     expect(send).toHaveBeenCalledWith(IPC.M2R.TRANSCRIPT_REMOVE, {
@@ -708,6 +734,44 @@ describe('S19-3/S19-4: LogArbiter書き込み一元化と壁時計変換', () =>
     ]))
   })
 
+  it('同時刻・同文でも音響的に独立した本物meをsemantic一致だけで削除しない', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(325_000)
+    const send = vi.fn()
+    const win = { webContents: { send } } as unknown as BrowserWindow
+    const pipeline = new ListenPipeline(() => win)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    for (let i = 0; i < 10; i++) {
+      pipeline.pushAudio(acousticFrame(i))
+      pipeline.pushMyAudio(independentAcousticFrame(i))
+    }
+    listenSessions[0].emit({
+      utteranceId: 'remote-same-words',
+      text: 'Please confirm the schedule.',
+      isFinal: true,
+      lang: 'en',
+      startMs: 0,
+      endMs: 500
+    })
+    listenSessions[1].emit({
+      utteranceId: 'me-independent-same-words',
+      text: 'Please confirm the schedule.',
+      isFinal: true,
+      lang: 'en',
+      startMs: 0,
+      endMs: 500
+    })
+
+    expect(send).not.toHaveBeenCalledWith(IPC.M2R.TRANSCRIPT_REMOVE, {
+      id: 'me:g1:me-independent-same-words'
+    })
+    expect(pipeline.getStore().finalSegments()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'remote:g1:remote-same-words' }),
+      expect.objectContaining({ id: 'me:g1:me-independent-same-words' })
+    ]))
+  })
+
   it('同じ本文でも音声区間が離れた本物の復唱を到着壁時計だけで削除しない', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(330_000)
@@ -744,6 +808,94 @@ describe('S19-3/S19-4: LogArbiter書き込み一元化と壁時計変換', () =>
       expect.objectContaining({ id: 'remote:g1:remote-earlier-audio' }),
       expect.objectContaining({ id: 'me:g1:me-later-genuine-repeat' })
     ]))
+  })
+
+  it('逐次通訳の取込停止後もme音声時計を会議時刻へ戻し、過去remoteとの誤照合を防ぐ', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(390_000)
+    const send = vi.fn()
+    const win = { webContents: { send } } as unknown as BrowserWindow
+    const pipeline = new ListenPipeline(() => win)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    pipeline.pushAudio(new ArrayBuffer(1_600))
+    pipeline.pushMyAudio(new ArrayBuffer(1_600))
+
+    listenSessions[0].emit({
+      utteranceId: 'remote-before-pause',
+      text: 'Please confirm the schedule.',
+      isFinal: true,
+      lang: 'en',
+      startMs: 0,
+      endMs: 50
+    })
+    pipeline.setSpeakPhase('recording')
+    await vi.advanceTimersByTimeAsync(5_000)
+    pipeline.pushMyAudio(new ArrayBuffer(1_600)) // route gate: STT音声時計へは入らない
+    pipeline.setSpeakPhase('idle')
+    for (let i = 0; i < 10; i++) {
+      pipeline.pushAudio(acousticFrame(i))
+      pipeline.pushMyAudio(acousticFrame(i, 0.2))
+    }
+    listenSessions[1].emit({
+      utteranceId: 'me-after-pause',
+      text: 'Please confirm the schedule.',
+      isFinal: true,
+      lang: 'en',
+      startMs: 50,
+      endMs: 100
+    })
+
+    expect(send).not.toHaveBeenCalledWith(IPC.M2R.TRANSCRIPT_REMOVE, {
+      id: 'me:g1:me-after-pause'
+    })
+    expect(pipeline.getStore().finalSegments()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'remote:g1:remote-before-pause' }),
+      expect.objectContaining({ id: 'me:g1:me-after-pause' })
+    ]))
+  })
+
+  it('取込停止後の同時刻remote speaker bleedはpiecewise時計で引き続き除外する', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(420_000)
+    const send = vi.fn()
+    const win = { webContents: { send } } as unknown as BrowserWindow
+    const pipeline = new ListenPipeline(() => win)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    pipeline.pushAudio(new ArrayBuffer(1_600))
+    pipeline.pushMyAudio(new ArrayBuffer(1_600))
+    pipeline.setSpeakPhase('recording')
+    await vi.advanceTimersByTimeAsync(5_000)
+    pipeline.setSpeakPhase('idle')
+    for (let i = 0; i < 10; i++) {
+      pipeline.pushAudio(acousticFrame(i))
+      pipeline.pushMyAudio(acousticFrame(i, 0.2))
+    }
+
+    listenSessions[0].emit({
+      utteranceId: 'remote-after-pause',
+      text: 'The quarterly budget review starts next Friday.',
+      isFinal: true,
+      lang: 'en',
+      startMs: 50,
+      endMs: 550
+    })
+    listenSessions[1].emit({
+      utteranceId: 'me-bleed-after-pause',
+      text: 'The quarterly budget review starts next Friday.',
+      isFinal: true,
+      lang: 'en',
+      startMs: 50,
+      endMs: 550
+    })
+
+    expect(send).toHaveBeenCalledWith(IPC.M2R.TRANSCRIPT_REMOVE, {
+      id: 'me:g1:me-bleed-after-pause'
+    })
+    expect(pipeline.getStore().finalSegments()).toEqual([
+      expect.objectContaining({ id: 'remote:g1:remote-after-pause' })
+    ])
   })
 
   it('remote音声クロックを最初のイベントで壁時計へアンカーする', async () => {

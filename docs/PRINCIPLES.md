@@ -222,7 +222,8 @@ rendererに音声資産は残っておらず、残るは段階4c(残渣掃除・
 - 破棄判定は `src/shared/langs.ts` の `gateSttEvent`(純関数)に一元化。
   partial・final の**全経路**がここを通る。final 破棄時は孤児 partial を `TRANSCRIPT_REMOVE` で消す
 - 二重レーンの同一音声だけは、STT後の純関数 `src/shared/crossLaneEcho.ts` が
-  **音声タイムラインの重なり+remote原文との本文一致**で判定する。音量比でPCMをゼロ化・破棄しない
+  **音声タイムラインの重なり+remote原文との本文一致+in-memory PCM相関**で判定する。
+  同時刻・同文だけでは音響的同一性を証明できない。音量比でPCMをゼロ化・破棄しない
 - 送出音声を堰き止め得る部品(SilenceGate 等)は**フェイルオープン必須**
   (適応閾値+一定時間無転送で自動バイパス+警告)
 
@@ -230,7 +231,8 @@ rendererに音声資産は残っておらず、残るは段階4c(残渣掃除・
 [AP-03](ANTIPATTERNS.md#ap-03)
 
 **守っているテスト**: `tests/audioJournal.test.ts` / `tests/listenGate.test.ts` /
-`tests/langs.test.ts` / `tests/crossLaneEcho.test.ts` / `tests/listenThread.test.ts` /
+`tests/langs.test.ts` / `tests/crossLaneEcho.test.ts` / `tests/crossLanePcm.test.ts` /
+`tests/listenThread.test.ts` /
 `tests/flowMonitor.test.ts`(流量の自己監視, S14)
 
 **前提**: 意味層で捨てるということは、**無駄な推論コストを払う**ということ。これは意図的な

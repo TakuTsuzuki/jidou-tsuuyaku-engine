@@ -41,7 +41,7 @@ describe('S6-9改2/T131: system tap再起動嵐からの自己回復', () => {
     vi.useRealTimers()
   })
 
-  it('1分間の7回目のexit 3後も30秒backoffで再起動し、60秒安定後は通常cadenceへ戻る', async () => {
+  it('1分間の7回目のunexpected exit後も30秒backoffで再起動し、60秒PCM安定後は通常cadenceへ戻る', async () => {
     const children: FakeChild[] = []
     spawnMock.mockImplementation(() => {
       const child = fakeChild()
@@ -49,27 +49,26 @@ describe('S6-9改2/T131: system tap再起動嵐からの自己回復', () => {
       return child
     })
     const notifications = vi.fn()
-    const { startSystemTap, TAP_EXIT_DEVICE_CHANGED } =
-      await import('../src/main/pipeline/capture/systemTap')
+    const { startSystemTap } = await import('../src/main/pipeline/capture/systemTap')
     const tap = startSystemTap('/fixture/audio-tap', vi.fn(), notifications)
 
     announceReady(children[0])
     await expect(tap.ready).resolves.toBe(true)
 
     for (let exit = 1; exit <= 6; exit++) {
-      children.at(-1)!.emit('close', TAP_EXIT_DEVICE_CHANGED, null)
+      children.at(-1)!.emit('close', 1, null)
       await vi.advanceTimersByTimeAsync(1_000)
       announceReady(children.at(-1)!)
     }
 
-    children.at(-1)!.emit('close', TAP_EXIT_DEVICE_CHANGED, null)
+    children.at(-1)!.emit('close', 1, null)
     await vi.advanceTimersByTimeAsync(29_999)
     expect(children).toHaveLength(7)
     await vi.advanceTimersByTimeAsync(1)
     expect(children).toHaveLength(8)
     announceReady(children.at(-1)!)
 
-    children.at(-1)!.emit('close', TAP_EXIT_DEVICE_CHANGED, null)
+    children.at(-1)!.emit('close', 1, null)
     await vi.advanceTimersByTimeAsync(30_000)
     expect(children).toHaveLength(9)
     announceReady(children.at(-1)!)
@@ -79,12 +78,49 @@ describe('S6-9改2/T131: system tap再起動嵐からの自己回復', () => {
     await vi.advanceTimersByTimeAsync(60_000)
     expect(notifications.mock.calls.filter(([m]) => String(m).includes('recovered'))).toHaveLength(1)
 
-    children.at(-1)!.emit('close', TAP_EXIT_DEVICE_CHANGED, null)
+    children.at(-1)!.emit('close', 1, null)
     await vi.advanceTimersByTimeAsync(999)
     expect(children).toHaveLength(9)
     await vi.advanceTimersByTimeAsync(1)
     expect(children).toHaveLength(10)
 
+    tap.stop()
+  })
+
+  it('再起動childもstatusだけでは回復扱いにせず、PCM 0なら期限内に終了して再試行する', async () => {
+    const children: FakeChild[] = []
+    spawnMock.mockImplementation(() => {
+      const child = fakeChild()
+      children.push(child)
+      return child
+    })
+    const notifications = vi.fn()
+    const { startSystemTap } = await import('../src/main/pipeline/capture/systemTap')
+    const { config } = await import('../src/main/config')
+    const tap = startSystemTap('/fixture/audio-tap', vi.fn(), notifications)
+    announceReady(children[0])
+    await expect(tap.ready).resolves.toBe(true)
+
+    children[0].emit('close', 1, null)
+    await vi.advanceTimersByTimeAsync(config.systemTap.restartDelayMs)
+    const restarted = children[1]
+    restarted.stderr.emit(
+      'data',
+      `${JSON.stringify({ ok: true, format: PCM16_16K_MONO_FORMAT })}\n`
+    )
+    await vi.advanceTimersByTimeAsync(config.systemTap.firstFrameTimeoutMs - 1)
+    expect(restarted.kill).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(restarted.kill).toHaveBeenCalledWith('SIGTERM')
+    expect(notifications).toHaveBeenCalledWith(
+      'System audio tap started but produced no PCM frame'
+    )
+    expect(notifications.mock.calls.some(([m]) => String(m).includes('recovered'))).toBe(false)
+
+    restarted.emit('close', null, 'SIGTERM')
+    await vi.advanceTimersByTimeAsync(config.systemTap.restartDelayMs)
+    expect(children).toHaveLength(3)
+    announceReady(children[2])
     tap.stop()
   })
 })

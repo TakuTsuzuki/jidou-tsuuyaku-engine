@@ -1900,14 +1900,21 @@ aggregateがInput/Output化してHAL IO threadが競合した。さらにconvert
 nominal rateを採用した。mainはhelperの`ok:true`だけでreadyを返したため、PCM 0でもUIは準備完了だった。
 
 **対処**: S58-1。aggregateをtap-onlyにし、tap ASBDを唯一のclock authorityにした。main readyは
-最初の完全な正規化PCM frame送達まで保留する。実Personal/TCC文脈で20.85秒wallに20.85秒remote、
+最初の完全な正規化PCM frame送達まで保留し、relaunchも10秒内の最初のPCMを必須とする。
+stabilityはstatusでなくPCM後から数える。実Personal/TCC文脈で20.85秒wallに20.85秒remote、
 part 0、Input-onlyを確認した。
 
 **二次症状と境界**: remote音声が実マイクへ小さく回り込むと、独立whisperの推論完了順によって
 me finalが先着する。同時刻mic/remoteの短区間を別々に推論すると本文hashは一致したが、到着差は
 10秒を超え、旧S19は「最後のme 1件」しか後着照合せず取り逃がした。音量比だけでmic PCMを
-ゼロ化すると小声の真正発話も失うため禁止。S58-2はPCM不変のまま、STT session音声時刻+本文で
-全bounded historyを意味層照合する。
+ゼロ化すると小声の真正発話も失うため禁止。時刻+本文だけでも、同時に同文を話した真正meを
+speaker bleedと断定できない。S58-2はPCM不変のまま、piecewise STT音声時刻+本文+bounded
+in-memory正規化PCM相関で全historyを照合し、3証拠のどれかが欠ければ保持する。
+
+**session死の継ぎ目**: Journal cursorはSTTへの`sendAudio`時点ではfinal受領を意味しない。final前に
+providerが死んだ場合は、確定済みの最終`final.endMs`以降の未確定tailだけを、capture時刻付きで
+最大26秒replayする。確定済み音声まで固定長で巻き戻し、再認識した本文でdedupeする設計は、本文が
+変わると重複/矛盾文を残すため禁止。error時刻からcapture時刻を逆算しない。
 
 **前提**: process tapはaggregate自身の入力stream/clock sourceである。remote/meの推論queueは独立し、
 final到着壁時計は同一音声の同一性を示さない。真正同時発話を守るため、音量の大小は破棄根拠にしない。

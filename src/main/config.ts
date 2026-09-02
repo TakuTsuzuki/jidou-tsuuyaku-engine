@@ -287,7 +287,9 @@ export const config = {
     restartWindowMs: 60_000,
     maxRestartsPerWindow: 6,
     stormBackoffMs: 30_000,
-    stableRunMs: 60_000
+    stableRunMs: 60_000,
+    /** helper statusだけでなく、各launchで最初の完全PCM frameを要求する期限。 */
+    firstFrameTimeoutMs: 10_000
   },
   /**
    * S40-1(AP-26): 取込chの健全性監視と自己修復の閾値。
@@ -328,10 +330,22 @@ export const config = {
      */
     crossLaneEcho: {
       alignmentToleranceMs: 1_500,
-      maxHistorySegments: 256
+      maxHistorySegments: 256,
+      /** 通常のscheduler jitterと、STT投入停止によるcapture時計の断絶を分ける。 */
+      audioClockDiscontinuityMs: 500,
+      maxAudioClockAnchors: 256,
+      maxAcousticChecks: 4,
+      pcmCorrelationThreshold: 0.75,
+      maxCorrelationLagMs: 500,
+      correlationLagStepMs: 20,
+      correlationDownsampleFactor: 8,
+      minCorrelationEvidenceMs: 400,
+      maxCorrelationEvidenceMs: 4_000
     },
     stt: {
       sampleRate: PCM_SAMPLE_RATE,
+      /** local最大発話25s+pre-rollを、final前session死で一度だけ重複再送できる上限。 */
+      failureReplayMs: 26_000,
       /**
        * S32-1: STTエンジン選択。'auto'=実効モードcloudかつクラウド活性(オンライン+APIキー)
        * ならOpenAI Realtime、さもなくばローカルwhisperへ縮退。判定は純関数decideSttEngine。

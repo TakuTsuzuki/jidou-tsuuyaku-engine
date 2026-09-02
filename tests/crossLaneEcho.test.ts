@@ -1,9 +1,27 @@
 import { describe, expect, it } from 'vitest'
-import { isCrossLaneTranscriptEcho } from '@shared/crossLaneEcho'
+import {
+  isCrossLaneTranscriptEcho,
+  mapAudioClockInterval,
+  mapAudioClockMs
+} from '@shared/crossLaneEcho'
 
 const cfg = { containmentThreshold: 0.55, alignmentToleranceMs: 1_500 }
 
 describe('S57-2 audio-timeline cross-lane echo arbitration', () => {
+  it('me STT投入が止まった区間をpiecewise anchorで会議時計へ戻す', () => {
+    const anchors = [
+      { audioMs: 0, meetingMs: 0 },
+      { audioMs: 50, meetingMs: 5_000 }
+    ]
+    expect(mapAudioClockMs(anchors, 25)).toBe(25)
+    expect(mapAudioClockMs(anchors, 50)).toBe(5_000)
+    expect(mapAudioClockMs(anchors, 100)).toBe(5_050)
+    expect(mapAudioClockMs([], 100)).toBeNull()
+    expect(mapAudioClockInterval(anchors, 0, 50)).toBeNull()
+    expect(mapAudioClockInterval(anchors, 0, 49)).toEqual({ startMs: 0, endMs: 49 })
+    expect(mapAudioClockInterval(anchors, 50, 100)).toEqual({ startMs: 5_000, endMs: 5_050 })
+  })
+
   it('STT到着が遅れても、同じ音声区間から出たremote漏れだけをechoと判定する', () => {
     expect(
       isCrossLaneTranscriptEcho(
@@ -19,7 +37,8 @@ describe('S57-2 audio-timeline cross-lane echo arbitration', () => {
           startMs: 10_000,
           endMs: 12_700
         }],
-        cfg
+        cfg,
+        () => true
       )
     ).toBe(true)
   })
@@ -34,20 +53,28 @@ describe('S57-2 audio-timeline cross-lane echo arbitration', () => {
           startMs: 10_000,
           endMs: 12_700
         }],
-        cfg
+        cfg,
+        () => false
       )
     ).toBe(false)
   })
 
   it('remote無音時のmeと、離れた時刻で本当に復唱した同文meを保持する', () => {
     const me = { id: 'me-repeat', text: 'Please confirm the schedule.', startMs: 40_000, endMs: 42_000 }
-    expect(isCrossLaneTranscriptEcho(me, [], cfg)).toBe(false)
+    expect(isCrossLaneTranscriptEcho(me, [], cfg, () => false)).toBe(false)
     expect(
       isCrossLaneTranscriptEcho(
         me,
         [{ id: 'remote-old', text: me.text, startMs: 10_000, endMs: 12_000 }],
-        cfg
+        cfg,
+        () => true
       )
     ).toBe(false)
+  })
+
+  it('同時刻・同文でも音響的に独立した本物meはspeaker bleedと断定しない', () => {
+    const me = { id: 'me-independent', text: 'Please confirm.', startMs: 5_000, endMs: 6_000 }
+    const remote = { id: 'remote', text: me.text, startMs: 5_000, endMs: 6_000 }
+    expect(isCrossLaneTranscriptEcho(me, [remote], cfg, () => false)).toBe(false)
   })
 })

@@ -65,8 +65,11 @@ import {
 import { LogArbiter, type AiOutInterval } from '@shared/logArbiter'
 import {
   isCrossLaneTranscriptEcho,
+  mapAudioClockInterval,
+  type AudioClockAnchor,
   type AudioTimelineTranscript
 } from '@shared/crossLaneEcho'
+import { CrossLanePcmEvidence } from '@shared/crossLanePcm'
 import { ChannelIngest, type IngestCounters } from './audio/ingest'
 import { inspectAudioJournalDiskSpace } from './audio/audioJournalDiskSpace'
 import { createListenStt } from './pipeline/stt'
@@ -193,12 +196,26 @@ export class ListenPipeline {
   /** R17: マージ判定はトラック(remote/me)ごとに独立(相互汚染の防止) */
   private lastFinalByTrack = new Map<'remote' | 'me', TranscriptSegment>()
   /** S57-2: final到着時刻ではなく、各STT sessionへ最初のPCMを送った音声時刻で照合する。 */
-  private remoteSessionAudioOriginMs: number | null = null
-  private mySessionAudioOriginMs: number | null = null
+  private remoteSessionAudioClockMs = 0
+  private mySessionAudioClockMs = 0
+  /** 現STT世代がfinalで確定した音声時計。障害復帰はこれ以降のみを再送する。 */
+  private remoteLastFinalAudioEndMs = 0
+  private myLastFinalAudioEndMs = 0
+  private remoteAudioClockAnchors: AudioClockAnchor[] = []
+  private myAudioClockAnchors: AudioClockAnchor[] = []
   private remotePendingAudioStartMs: number | null = null
   private myPendingAudioStartMs: number | null = null
   private remoteAudioFinals: AudioTimelineTranscript[] = []
   private meAudioFinals: AudioTimelineTranscript[] = []
+  private readonly crossLanePcm = new CrossLanePcmEvidence(config.journal.capacityMs, {
+    sampleRate: config.listen.stt.sampleRate,
+    threshold: config.listen.crossLaneEcho.pcmCorrelationThreshold,
+    maxLagMs: config.listen.crossLaneEcho.maxCorrelationLagMs,
+    lagStepMs: config.listen.crossLaneEcho.correlationLagStepMs,
+    downsampleFactor: config.listen.crossLaneEcho.correlationDownsampleFactor,
+    minEvidenceMs: config.listen.crossLaneEcho.minCorrelationEvidenceMs,
+    maxEvidenceMs: config.listen.crossLaneEcho.maxCorrelationEvidenceMs
+  })
   private latestFinalSegments = new Map<string, TranscriptSegment>()
   private translationJobs = new Map<string, SegmentTranslationJob>()
   private sessionSegments = new Map<string, TranscriptSegment>()
@@ -684,8 +701,9 @@ export class ListenPipeline {
     this.lastFinalByTrack.clear()
     this.remoteAudioFinals = []
     this.meAudioFinals = []
-    this.remoteSessionAudioOriginMs = null
-    this.mySessionAudioOriginMs = null
+    this.crossLanePcm.reset()
+    this.resetRemoteSessionAudioClock()
+    this.resetMySessionAudioClock()
     this.remotePendingAudioStartMs = null
     this.myPendingAudioStartMs = null
     this.arbiter.reset()
@@ -778,8 +796,8 @@ export class ListenPipeline {
     this.remoteRepairCount = 0
     this.remoteClockAnchorMs = null
     this.myClockAnchorMs = null
-    this.remoteSessionAudioOriginMs = null
-    this.mySessionAudioOriginMs = null
+    this.resetRemoteSessionAudioClock()
+    this.resetMySessionAudioClock()
     this.remotePendingAudioStartMs = null
     this.myPendingAudioStartMs = null
     this.journalDropNotified = false
@@ -848,8 +866,8 @@ export class ListenPipeline {
     ])).filter((issue): issue is MeetingFinalizationIssue => issue !== null)
     this.session = null
     this.mySession = null
-    this.remoteSessionAudioOriginMs = null
-    this.mySessionAudioOriginMs = null
+    this.resetRemoteSessionAudioClock()
+    this.resetMySessionAudioClock()
     this.remotePendingAudioStartMs = null
     this.myPendingAudioStartMs = null
     this.remoteProvidesTranslations = false
@@ -986,14 +1004,14 @@ export class ListenPipeline {
     const previousMy = myLangChanged ? this.mySession : null
     if (meetingLangChanged) {
       this.session = null
-      this.remoteSessionAudioOriginMs = null
+      this.resetRemoteSessionAudioClock()
       this.remotePendingAudioStartMs = null
       this.remoteProvidesTranslations = false
       this.remoteGeneration++
     }
     if (myLangChanged) {
       this.mySession = null
-      this.mySessionAudioOriginMs = null
+      this.resetMySessionAudioClock()
       this.myPendingAudioStartMs = null
       this.myProvidesTranslations = false
       this.myGeneration++
@@ -1101,15 +1119,101 @@ export class ListenPipeline {
     return new ChannelIngest(Math.ceil(config.journal.capacityMs / config.journal.frameMs))
   }
 
+  private resetRemoteSessionAudioClock(): void {
+    this.remoteSessionAudioClockMs = 0
+    this.remoteLastFinalAudioEndMs = 0
+    this.remoteAudioClockAnchors = []
+  }
+
+  private resetMySessionAudioClock(): void {
+    this.mySessionAudioClockMs = 0
+    this.myLastFinalAudioEndMs = 0
+    this.myAudioClockAnchors = []
+  }
+
+  private replayUnacknowledgedAudio(track: 'remote' | 'me'): void {
+    const sessionAudioClockMs =
+      track === 'remote' ? this.remoteSessionAudioClockMs : this.mySessionAudioClockMs
+    const lastFinalAudioEndMs =
+      track === 'remote' ? this.remoteLastFinalAudioEndMs : this.myLastFinalAudioEndMs
+    const unacknowledgedFrames = Math.ceil(
+      Math.max(0, sessionAudioClockMs - lastFinalAudioEndMs) / config.journal.frameMs
+    )
+    const retentionFrames = Math.ceil(
+      Math.min(config.listen.stt.failureReplayMs, config.journal.capacityMs) /
+        config.journal.frameMs
+    )
+    const replayFrames = Math.min(unacknowledgedFrames, retentionFrames)
+    const ingest = track === 'remote' ? this.remoteIngest : this.meIngest
+    const replay = ingest.replayLast(replayFrames)
+    if (replay.frames <= 0) {
+      if (track === 'remote') this.remotePendingAudioStartMs = null
+      else this.myPendingAudioStartMs = null
+      return
+    }
+    const nowMeetingMs = Math.max(0, Date.now() - this.startedWallMs)
+    const replayStartMs =
+      replay.captureStartMs ??
+      Math.max(0, nowMeetingMs - replay.frames * config.journal.frameMs)
+    if (track === 'remote') {
+      this.remotePendingAudioStartMs = replayStartMs
+    } else {
+      this.myPendingAudioStartMs = replayStartMs
+    }
+  }
+
+  private rememberAudioBatch(
+    track: 'remote' | 'me',
+    frames: readonly Buffer[],
+    droppedFrames: number
+  ): void {
+    if (frames.length === 0) return
+    const remote = track === 'remote'
+    const audioMs = remote ? this.remoteSessionAudioClockMs : this.mySessionAudioClockMs
+    const pendingStartMs = remote ? this.remotePendingAudioStartMs : this.myPendingAudioStartMs
+    // Journal overflow discards the oldest pending frames. Move the capture anchor to the
+    // first frame that will actually reach STT instead of attributing it to discarded audio.
+    const meetingMs =
+      (pendingStartMs ?? Math.max(0, Date.now() - this.startedWallMs)) +
+      droppedFrames * config.journal.frameMs
+    const anchors = remote ? this.remoteAudioClockAnchors : this.myAudioClockAnchors
+    const last = anchors.at(-1)
+    const expectedMeetingMs = last
+      ? last.meetingMs + (audioMs - last.audioMs)
+      : Number.NaN
+    if (
+      !last ||
+      Math.abs(meetingMs - expectedMeetingMs) > config.listen.crossLaneEcho.audioClockDiscontinuityMs
+    ) {
+      anchors.push({ audioMs, meetingMs })
+      if (anchors.length > config.listen.crossLaneEcho.maxAudioClockAnchors) {
+        anchors.splice(0, anchors.length - config.listen.crossLaneEcho.maxAudioClockAnchors)
+      }
+    }
+    const batchMs = frames.reduce(
+      (sum, frame) => sum + (frame.byteLength / 2 / config.listen.stt.sampleRate) * 1_000,
+      0
+    )
+    if (remote) {
+      this.remoteSessionAudioClockMs += batchMs
+      this.remotePendingAudioStartMs = null
+    } else {
+      this.mySessionAudioClockMs += batchMs
+      this.myPendingAudioStartMs = null
+    }
+  }
+
   /** 相手ch(システム出力タップ)。いかなるフェーズでも取り込む(R21/S4-2v3) */
   pushAudio(frame: ArrayBuffer): void {
-    this.forceResumeStalePause(Date.now())
+    const now = Date.now()
+    this.forceResumeStalePause(now)
     const pcm = Buffer.from(frame)
+    this.crossLanePcm.push('remote', Math.max(0, now - this.startedWallMs), pcm)
     this.remoteRec?.push(pcm) // S35-8: remoteチャンネル録音(キュー投入のみ=ホットパス安全)
-    if (this.remoteSessionAudioOriginMs === null && this.remotePendingAudioStartMs === null) {
+    if (this.remotePendingAudioStartMs === null) {
       this.remotePendingAudioStartMs = Math.max(0, Date.now() - this.startedWallMs)
     }
-    this.remoteIngest.push(pcm)
+    this.remoteIngest.push(pcm, Math.max(0, now - this.startedWallMs))
     const samples = new Int16Array(frame)
     const remoteEvent = this.remoteSilent.observe(
       rmsInt16(samples),
@@ -1123,13 +1227,16 @@ export class ListenPipeline {
   /** 自分の実マイクフレーム(S7-4: idleかつListen中のみme書き起こしへ)。
    *  源はS33-4a以降mainのネイティブ取込セッション(旧: rendererのAUDIO_MIC_FRAME) */
   pushMyAudio(frame: ArrayBuffer): void {
-    this.forceResumeStalePause(Date.now())
+    const now = Date.now()
+    this.forceResumeStalePause(now)
     // S35-8: micチャンネル録音はルーティングゲートの**前**(通訳モード中の生声も
     // 「言ったこと⇔流れた音声」の突き合わせ対象。R21: 破棄判定より上流で録る)
-    this.micRec?.push(Buffer.from(frame))
+    const micPcm = Buffer.from(frame)
+    this.micRec?.push(micPcm)
+    this.crossLanePcm.push('me', Math.max(0, now - this.startedWallMs), micPcm)
     // recordingはSpeak、liveはS-V(音声)+S-T(書き言葉)が所有するためme-whisperへは流さない。
     if (!routeMicFrame(this.speakPhase, this.status.listening).toMe) return
-    if (this.mySessionAudioOriginMs === null && this.myPendingAudioStartMs === null) {
+    if (this.myPendingAudioStartMs === null) {
       this.myPendingAudioStartMs = Math.max(0, Date.now() - this.startedWallMs)
     }
     const pcm = new Int16Array(frame)
@@ -1140,7 +1247,7 @@ export class ListenPipeline {
     } else if (micEvent === 'recovered') {
       this.announceMessage('✓ マイク音声が回復しました')
     }
-    this.meIngest.push(Buffer.from(frame))
+    this.meIngest.push(Buffer.from(frame), Math.max(0, now - this.startedWallMs))
     this.drainMy()
   }
 
@@ -1149,11 +1256,7 @@ export class ListenPipeline {
     if (!this.session) return
     const { frames, dropped } = this.remoteIngest.take()
     if (dropped > 0) this.notifyJournalDrop(dropped)
-    if (frames.length > 0 && this.remoteSessionAudioOriginMs === null) {
-      this.remoteSessionAudioOriginMs =
-        this.remotePendingAudioStartMs ?? Math.max(0, Date.now() - this.startedWallMs)
-      this.remotePendingAudioStartMs = null
-    }
+    this.rememberAudioBatch('remote', frames, dropped)
     for (const f of frames) this.session.sendAudio(f)
   }
 
@@ -1161,11 +1264,7 @@ export class ListenPipeline {
     if (!this.mySession) return
     const { frames, dropped } = this.meIngest.take()
     if (dropped > 0) this.notifyJournalDrop(dropped)
-    if (frames.length > 0 && this.mySessionAudioOriginMs === null) {
-      this.mySessionAudioOriginMs =
-        this.myPendingAudioStartMs ?? Math.max(0, Date.now() - this.startedWallMs)
-      this.myPendingAudioStartMs = null
-    }
+    this.rememberAudioBatch('me', frames, dropped)
     for (const f of frames) this.mySession.sendAudio(f)
   }
 
@@ -1248,7 +1347,7 @@ export class ListenPipeline {
     })
     const generation = ++this.remoteGeneration
     this.remoteClockAnchorMs = null
-    this.remoteSessionAudioOriginMs = null
+    this.resetRemoteSessionAudioClock()
     this.remoteSessionWasCloud = false
     this.remoteSessionSawSttEvent = false
     let errored = false
@@ -1290,7 +1389,7 @@ export class ListenPipeline {
     const generation = ++this.myGeneration
     // S43-4: 新しいme STTセッションは音声クロックが0から数え直すため、アンカーを張り直す
     this.myClockAnchorMs = null
-    this.mySessionAudioOriginMs = null
+    this.resetMySessionAudioClock()
     let errored = false
     const session = await createListenStt({
       notify: (m) => this.announceMessage(m),
@@ -1326,8 +1425,8 @@ export class ListenPipeline {
     this.lastFinalByTrack.delete('remote')
     const failed = this.session
     this.session = null
-    this.remoteSessionAudioOriginMs = null
-    this.remotePendingAudioStartMs = null
+    this.replayUnacknowledgedAudio('remote')
+    this.resetRemoteSessionAudioClock()
     this.remoteProvidesTranslations = false
     void failed?.close().catch(() => {})
     this.sendStatus({ sttReady: false, message: `STTエラー: ${err.message}` })
@@ -1355,8 +1454,8 @@ export class ListenPipeline {
     if (generation !== this.myGeneration) return
     const failed = this.mySession
     this.mySession = null
-    this.mySessionAudioOriginMs = null
-    this.myPendingAudioStartMs = null
+    this.replayUnacknowledgedAudio('me')
+    this.resetMySessionAudioClock()
     this.myProvidesTranslations = false
     void failed?.close().catch(() => {})
     this.sendStatus({ message: `自分音声STTエラー: ${err.message}` })
@@ -1562,6 +1661,25 @@ export class ListenPipeline {
       callbackGeneration ??
       (track === 'remote' ? this.remoteGeneration : this.myGeneration)
     const id = scopedSegmentId(track, sourceGeneration, e.utteranceId)
+    if (e.isFinal) {
+      // providerがfinalで確定した位置は、本文が意味層gateで非表示に
+      // なっても再送しない。現世代の投入済み音声時計を上限にし、異常値で
+      // 未確定tailを飛び越さない。
+      const sessionAudioClockMs =
+        track === 'remote' ? this.remoteSessionAudioClockMs : this.mySessionAudioClockMs
+      const acknowledgedEndMs = Math.min(
+        sessionAudioClockMs,
+        Math.max(0, e.startMs, e.endMs ?? e.startMs)
+      )
+      if (track === 'remote') {
+        this.remoteLastFinalAudioEndMs = Math.max(
+          this.remoteLastFinalAudioEndMs,
+          acknowledgedEndMs
+        )
+      } else {
+        this.myLastFinalAudioEndMs = Math.max(this.myLastFinalAudioEndMs, acknowledgedEndMs)
+      }
+    }
     if (speaker !== 'me' && this.remoteClockAnchorMs === null) {
       this.remoteClockAnchorMs = eventWallMs - e.startMs
     }
@@ -1609,16 +1727,14 @@ export class ListenPipeline {
       startMs: displayStartMs,
       endMs: displayEndMs
     }
-    const sessionAudioOriginMs =
-      track === 'remote' ? this.remoteSessionAudioOriginMs : this.mySessionAudioOriginMs
+    const audioClockAnchors =
+      track === 'remote' ? this.remoteAudioClockAnchors : this.myAudioClockAnchors
+    const mappedAudioInterval = e.isFinal
+      ? mapAudioClockInterval(audioClockAnchors, e.startMs, e.endMs ?? e.startMs)
+      : null
     const audioTimeline: AudioTimelineTranscript | null =
-      e.isFinal && sessionAudioOriginMs !== null
-        ? {
-            id,
-            text: e.text,
-            startMs: sessionAudioOriginMs + e.startMs,
-            endMs: sessionAudioOriginMs + (e.endMs ?? e.startMs)
-          }
+      mappedAudioInterval !== null
+        ? { id, text: e.text, ...mappedAudioInterval }
         : null
 
     const lastFinal = this.lastFinalByTrack.get(track) ?? null
@@ -1654,8 +1770,9 @@ export class ListenPipeline {
       audioTimeline !== null &&
       isCrossLaneTranscriptEcho(audioTimeline, this.remoteAudioFinals, {
         containmentThreshold: config.listen.logArbiter.containmentThreshold,
-        alignmentToleranceMs: config.listen.crossLaneEcho.alignmentToleranceMs
-      })
+        alignmentToleranceMs: config.listen.crossLaneEcho.alignmentToleranceMs,
+        maxAcousticChecks: config.listen.crossLaneEcho.maxAcousticChecks
+      }, (me, remote) => this.crossLanePcm.correlated(me, remote))
     if (process.env.JIDO_E2E === '1') {
       console.log(`[dbg] arbiter track=${track} verdict=${verdict} id=${id}`)
     }
@@ -1776,8 +1893,8 @@ export class ListenPipeline {
     const my = this.mySession
     this.session = null
     this.mySession = null
-    this.remoteSessionAudioOriginMs = null
-    this.mySessionAudioOriginMs = null
+    this.resetRemoteSessionAudioClock()
+    this.resetMySessionAudioClock()
     this.remotePendingAudioStartMs = null
     this.myPendingAudioStartMs = null
     this.remoteProvidesTranslations = false
@@ -1855,8 +1972,9 @@ export class ListenPipeline {
         if (
           isCrossLaneTranscriptEcho(me, [remoteAudio], {
             containmentThreshold: config.listen.logArbiter.containmentThreshold,
-            alignmentToleranceMs: config.listen.crossLaneEcho.alignmentToleranceMs
-          })
+            alignmentToleranceMs: config.listen.crossLaneEcho.alignmentToleranceMs,
+            maxAcousticChecks: config.listen.crossLaneEcho.maxAcousticChecks
+          }, (candidate, reference) => this.crossLanePcm.correlated(candidate, reference))
         ) {
           removeIds.add(me.id)
         }
