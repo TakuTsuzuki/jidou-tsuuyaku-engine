@@ -42,6 +42,23 @@ describe('S11-3/S11-7 Speak language phrase boundary', () => {
     expect(await boundary.resume(token)).toBe(false)
   })
 
+  it('deactivates live translation at a phrase boundary without applying or resuming a selection', async () => {
+    const calls: string[] = []
+    const boundary = new SpeakLanguageSwitchBoundary({
+      phaseNow: () => 'live',
+      waitUntilIdle: vi.fn(async () => undefined),
+      stopLiveInput: vi.fn(() => calls.push('stop-input')),
+      cancelUnsentLive: vi.fn(() => calls.push('cancel-unsent')),
+      drainCommittedLive: vi.fn(async () => calls.push('drain')),
+      applySelection: vi.fn(async (epoch) => calls.push(`apply:${epoch}`)),
+      resumeLive: vi.fn(async () => calls.push('resume'))
+    })
+
+    await boundary.deactivate()
+
+    expect(calls).toEqual(['stop-input', 'cancel-unsent', 'drain'])
+  })
+
   it.each(['quota_exhausted', 'connection_failed', 'cloud_terminal'] as const)(
     'degraded %s invalidates controlled live resume permanently',
     async (reason) => {

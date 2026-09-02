@@ -46,6 +46,20 @@ export class SpeakLanguageSwitchBoundary {
     return token
   }
 
+  /** same/null pair: 進行中phraseの境界まで待ち、通訳を再開せず停止する。 */
+  async deactivate(): Promise<void> {
+    const generation = ++this.generation
+    this.resumeToken = null
+    const boundary = this.boundary ??= this.waitForBoundary()
+    try {
+      await boundary
+    } finally {
+      if (this.boundary === boundary) this.boundary = null
+    }
+    // 後着swap/deactivateがあれば、後着だけが次の効果を所有する。
+    if (generation !== this.generation) return
+  }
+
   degrade(_reason: LanguageSwapDegradeReason): void {
     this.generation += 1
     this.resumeToken = null

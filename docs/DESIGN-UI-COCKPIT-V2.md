@@ -86,7 +86,7 @@
 | 現行画面要素 | 実装 | 対応仕様ID | 刷新後の行き先 |
 |---|---|---|---|
 | 🔄 スレッド更新(確認ダイアログ付き) | HeaderBar | R20 / S13-1 / S26-7 | 低頻度操作として常設せず「…」ネイティブメニューへ収納(履歴設計 §4 により「初期化=現セッションの保存完了+新セッション開始」の意味づけを明確化) |
-| `相手の言語`→`自分の言語`の常設2 select | HeaderBar | S1-1 / S11-1 / R23 | profileの使用言語を候補にし、1 select変更をpair+current modeの1 atomic commandで適用。same-language optionはdisabled。mode/opener/popoverは置かない。ライブ切替・訳バックフィル S11-2 は維持 |
+| `相手の言語`→`自分の言語`の常設2 select | HeaderBar | S1-1 / S11-1 / R23 | profileの使用言語を候補にし、1 select変更は編集対象fieldだけを更新する。same-language pairも選択可能。mode/opener/popoverは置かない。ライブ切替・訳バックフィル S11-2 は維持 |
 | ● 開始 / ■ 停止 | HeaderBar | R1〜R9 起点 | セッション操作群の先頭。画面で唯一の高emphasisボタンとする |
 | 音声保存 / 同時通訳スイッチ | HeaderBar | S47 / R19 v4 / S8-10 | ラベル+スイッチ。個別のcapsule枠とON/OFF文字は置かない。同時通訳のツールチップは「翻訳AI音声のみを相手へ送出」とする |
 | 📝 議事録(手動エクスポート) | HeaderBar | S12-3 / S5-1 | ヘッダーに維持(自動保存 S12-1 は継続。エクスポート=登録フォルダへの書き出しと再定義。**Inkdown連携は廃止**=§9.4) |
@@ -997,7 +997,7 @@ future/update requiredは`更新を確認`も出す。見出しへinitial focus�
 |---|---|---|
 | settings fileなし | OS localeがcatalog内ならprimary候補。jaならavailable ja/en/zh-Hans/koをおすすめcheck済み | 完了まで不可 |
 | 旧 concrete pair | primary=旧my、旧ja/en/zhだけをja/en/zh-Hansへlossless移行、default相手=旧meeting。koは自動追加しない | 1回の確認完了まで不可 |
-| 旧 field欠落/same pair | 読めるmyだけ候補、default相手は未確定 | 具体値確認まで不可 |
+| 旧 field欠落 | 読めるmyだけ候補、default相手は未確定 | 具体値確認まで不可。same pairは正当な議事録pairとして保持 |
 | 旧 auto | primary=旧my、既存3候補だけを移行、相手は未確定。旧英語fallbackを説明 | 具体値確認まで不可 |
 | invalid/corrupt | 有効値を捏造せず修復wizard | 完了まで不可 |
 | 将来schema | read-only errorとupgrade案内 | 古いbinaryでは不可・上書き禁止 |

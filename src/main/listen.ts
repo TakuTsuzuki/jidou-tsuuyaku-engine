@@ -4,7 +4,6 @@ import { sendToWindow } from './ipcSend'
 import type {
   AppStatus,
   Lang,
-  ListenLang,
   ListenOptions,
   LiveMinutes,
   MeetingBrief,
@@ -737,7 +736,7 @@ export class ListenPipeline {
 
   async start(
     opts?: ListenOptions,
-    runtime?: { forceLocal?: boolean; sttHint?: ListenLang }
+    runtime?: { forceLocal?: boolean }
   ): Promise<AppStatus> {
     if (this.status.listening) return this.status
     if (opts) this.langs = opts
@@ -807,7 +806,7 @@ export class ListenPipeline {
     })
     this.startHealthChecks()
     void this.startInitialRemoteSession(runtime?.forceLocal)
-    void this.startInitialMySession(runtime?.forceLocal, runtime?.sttHint ?? 'auto')
+    void this.startInitialMySession(runtime?.forceLocal)
     return this.status
   }
 
@@ -1241,7 +1240,7 @@ export class ListenPipeline {
     return provider.name
   }
 
-  private async startMySession(forceLocal = false, language: ListenLang = 'auto'): Promise<void> {
+  private async startMySession(forceLocal = false): Promise<void> {
     const generation = ++this.myGeneration
     // S43-4: 新しいme STTセッションは音声クロックが0から数え直すため、アンカーを張り直す
     this.myClockAnchorMs = null
@@ -1252,7 +1251,9 @@ export class ListenPipeline {
       // S52-2: 会議単位のクラウド強制縮退はmeレーンにも同様に効く
       forceLocal: forceLocal || this.cloudSttForcedLocal
     }).start({
-      language,
+      // selfLanguageをme STTの唯一のhintとする。初回・言語切替・障害復帰・
+      // provider切替の全経路がこの値からsessionを作り、別のsttHintを保持しない。
+      language: this.langs.myLang,
       sampleRate: config.listen.stt.sampleRate,
       channel: 'my', // S1-9
 
@@ -1393,12 +1394,9 @@ export class ListenPipeline {
     }
   }
 
-  private async startInitialMySession(
-    forceLocal = false,
-    language: ListenLang = 'auto'
-  ): Promise<void> {
+  private async startInitialMySession(forceLocal = false): Promise<void> {
     try {
-      await this.startMySession(forceLocal, language)
+      await this.startMySession(forceLocal)
     } catch (err) {
       this.mySession = null
       if (this.status.listening) {

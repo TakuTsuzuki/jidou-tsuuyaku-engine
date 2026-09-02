@@ -168,7 +168,7 @@ describe('Language Settings V2 Phase 5 UI', () => {
     expect(screen.queryByText(/使い方|聞く|会議開始時の機能/u)).toBeNull()
   })
 
-  it('shows selectable options plus an unavailable current value and excludes same-language other', async () => {
+  it('shows selectable options plus an unavailable current value without inventing an unavailable other option', async () => {
     installCockpit(snapshot({
       preferences: { ...snapshot().preferences, selfLanguage: 'fr', otherLanguage: 'en' }
     }))
@@ -179,10 +179,10 @@ describe('Language Settings V2 Phase 5 UI', () => {
     expect(within(screen.getByLabelText('相手の言語')).queryByRole('option', { name: /フランス語/u })).toBeNull()
   })
 
-  it('sends one set_self_language command and lets main perform the swap', async () => {
+  it('sends one set_self_language command and leaves the other field unchanged', async () => {
     const user = userEvent.setup()
     const next = snapshot({
-      preferences: { ...snapshot().preferences, revision: 5, selfLanguage: 'en', otherLanguage: 'ja' }
+      preferences: { ...snapshot().preferences, revision: 5, selfLanguage: 'en', otherLanguage: 'en' }
     })
     const execute = vi.fn<(command: LanguagePreferencesCommand) => Promise<LanguagePreferencesCommandResult>>()
       .mockResolvedValue({ ok: true, snapshot: next })
@@ -194,7 +194,7 @@ describe('Language Settings V2 Phase 5 UI', () => {
       selfLanguage: 'en',
       expectedRevision: 4
     }))
-    expect(screen.getByLabelText('相手の言語')).toHaveValue('ja')
+    expect(screen.getByLabelText('相手の言語')).toHaveValue('en')
     expect(screen.getByLabelText('自分の言語')).toHaveValue('en')
     // S46: 相手の言語の選択肢から自分の言語を除外しない(同一言語ペア=議事録モードを許可)
     expect(within(screen.getByLabelText('相手の言語')).queryByRole('option', { name: 'English' })).not.toBeNull()

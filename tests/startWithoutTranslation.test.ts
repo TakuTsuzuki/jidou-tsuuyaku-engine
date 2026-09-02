@@ -3,7 +3,6 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BrowserWindow } from 'electron'
 import { IPC } from '@shared/ipc'
-import type { LanguagePreferencesSnapshot } from '@shared/languagePreferences'
 import type { AppStatus } from '@shared/types'
 
 vi.mock('../src/main/pipeline/stt', () => import('./helpers/listenSttMock'))
@@ -33,25 +32,6 @@ const audioSettings: AudioSettingsForRecordingStart = {
   tapReadyTimeoutMs: 10_000
 }
 
-const preferences = (
-  hydration: LanguagePreferencesSnapshot['hydration'],
-  selfLanguage: LanguagePreferencesSnapshot['preferences']['selfLanguage'] = 'ja',
-  otherLanguage: LanguagePreferencesSnapshot['preferences']['otherLanguage'] = 'en'
-): LanguagePreferencesSnapshot => ({
-  hydration,
-  preferences: {
-    schemaVersion: 2,
-    revision: 1,
-    selfLanguage,
-    otherLanguage,
-    selfLanguageSource: 'user',
-    v1MtimeAtMigration: null
-  },
-  selectableLanguages: ['en', 'ja', 'zh-Hans', 'ko'],
-  pending: false,
-  issue: hydration === 'read_error' ? 'save_failed' : 'none'
-})
-
 function statusMessages(send: ReturnType<typeof vi.fn>): string[] {
   return send.mock.calls
     .filter(([channel]) => channel === IPC.M2R.STATUS)
@@ -73,39 +53,15 @@ afterEach(() => {
 })
 
 describe('LF-13 buildRecordingStartInput', () => {
-  it.each(['loading', 'read_error'] as const)(
-    'preferences %sでも失敗せずephemeral autoを返す',
-    (hydration) => {
-      const result = buildRecordingStartInput(audioSettings, preferences(hydration))
-      expect(result.sttHint).toBe('auto')
-      expect(result.tapReadyTimeoutMs).toBe(10_000)
-    }
-  )
-
-  it('readyでselfがwave-4写像可能なら具体hintを返し、other=nullはStartに影響しない', () => {
-    expect(buildRecordingStartInput(audioSettings, preferences('ready', 'ko', null))).toMatchObject({
-      sttHint: 'ko'
-    })
-  })
-
-  it('untrusted provider写像不能のselfはautoへ倒し、preferencesへautoを書かない', () => {
-    const providerUnmappedButSelectable = structuredClone(preferences('ready'))
-    Reflect.set(providerUnmappedButSelectable.preferences, 'selfLanguage', 'ru')
-    Reflect.set(providerUnmappedButSelectable, 'selectableLanguages', [
-      ...providerUnmappedButSelectable.selectableLanguages,
-      'ru'
-    ])
-    Object.freeze(providerUnmappedButSelectable.preferences)
-    Object.freeze(providerUnmappedButSelectable)
-    expect(buildRecordingStartInput(audioSettings, providerUnmappedButSelectable).sttHint).toBe('auto')
-    expect(providerUnmappedButSelectable.preferences.selfLanguage).toBe('ru')
+  it('keeps the Start input audio-only so language cannot diverge from ListenOptions', () => {
+    expect(buildRecordingStartInput(audioSettings)).toEqual(audioSettings)
+    expect(buildRecordingStartInput(audioSettings)).not.toHaveProperty('sttHint')
   })
 })
 
 describe('LF-14 Start core: STTは録音の必須gateではない', () => {
   const coreInput = {
     systemAudioPermission: 'required' as const,
-    sttHint: 'auto' as const,
     tapReadyTimeoutMs: 10_000 as const
   }
   const status = (listening: boolean): AppStatus => ({

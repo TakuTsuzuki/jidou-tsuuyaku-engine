@@ -189,6 +189,37 @@ describe('T104 Phase B: LanguageController', () => {
     expect(controller.snapshot).toMatchObject({ committed: null, pending: null, localApplied: null, cloudAttempt: null, cloudApplied: null, epochCounter: 0, phase: 'stable' })
   })
 
+  it('keeps the suspended mode/path basis until a rebuilt distinct runtime actually commits', () => {
+    const controller = new LanguageController(repository(), catalogFixture)
+    const original = createApplicationSelection(
+      { myLanguage: 'ja', meetingLanguage: 'en' },
+      'consecutive',
+      'local',
+      { local: true, cloud: false },
+      catalogFixture
+    )
+    controller.setCommittedForPhaseBoundary(original, 1)
+    controller.requestListenOnlyPreferencesTransition(2)
+
+    const failed = controller.requestRuntimePairTransition(
+      { myLanguage: 'ja', meetingLanguage: 'ko' },
+      3
+    )
+    expect(failed).not.toBeNull()
+    expect(controller.failLocal(failed!)).toBe(true)
+
+    const retry = controller.requestRuntimePairTransition(
+      { myLanguage: 'ja', meetingLanguage: 'zh-Hans' },
+      4
+    )
+    expect(retry).not.toBeNull()
+    expect(controller.snapshot.pending).toMatchObject({
+      mode: 'consecutive',
+      displayPath: 'local',
+      pair: { myLanguage: 'ja', meetingLanguage: 'zh-Hans' }
+    })
+  })
+
   it('S11-7 cloud-only treats local as not_required and commits only on current ready', () => {
     const controller = new LanguageController(repository(), catalogFixture)
     controller.finishHydration({ kind: 'ready', profile: readyProfile() })

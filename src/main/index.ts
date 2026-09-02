@@ -520,7 +520,10 @@ app.whenReady().then(() => {
       // start()はpreferences snapshot読取からlistening=trueまで同期的に進む。ここで停止中なら
       // 次回startが保存済みpairを読み、稼働中ならcoordinatorのLWW反映が最後の保存を勝たせる。
       if (!listen?.getStatus().listening || !languageRuntime) return
-      void languageRuntime.changeSavedPair(pair, preferencesRevision).catch(() => undefined)
+      void languageRuntime.changeSavedPair({
+        myLanguage: pair.selfLanguage,
+        meetingLanguage: pair.otherLanguage
+      }, preferencesRevision).catch(() => undefined)
     }
   })
   registerLanguagePreferencesIpc(ipcMain, languagePreferences)
@@ -794,10 +797,13 @@ app.whenReady().then(() => {
     listen: {
       isRunning: () => listen.getStatus().listening,
       applyPair: async (pair) => {
-        if (!isSelectableLanguageId(pair.myLanguage) || !isSelectableLanguageId(pair.meetingLanguage)) return
+        if (
+          !isSelectableLanguageId(pair.myLanguage) ||
+          (pair.meetingLanguage !== null && !isSelectableLanguageId(pair.meetingLanguage))
+        ) return
         await listen.setLangsLive({
           myLang: toWireV1(pair.myLanguage),
-          meetingLang: toWireV1(pair.meetingLanguage)
+          meetingLang: pair.meetingLanguage === null ? 'auto' : toWireV1(pair.meetingLanguage)
         })
       }
     }
@@ -1005,8 +1011,7 @@ app.whenReady().then(() => {
     IPC.R2M.LISTEN_START,
     async () => {
       const input = buildRecordingStartInput(
-        { systemAudioPermission: 'required', tapReadyTimeoutMs: 10_000 },
-        languagePreferences.snapshot
+        { systemAudioPermission: 'required', tapReadyTimeoutMs: 10_000 }
       )
       return meetingRuntime.start(({ activate, canCommit, stop }) => startRecordingCore(input, {
         currentStatus: () => listen.getStatus(),
@@ -1035,11 +1040,8 @@ app.whenReady().then(() => {
             releaseResources: () => languageRuntime?.endMeeting()
           })
         },
-        startListen: async (recordingInput) => {
-          const sttHint = recordingInput.sttHint === 'auto'
-            ? 'auto'
-            : toWireV1(recordingInput.sttHint)
-          const status = await listen.start(preferencesToListenOptions(), { sttHint })
+        startListen: async () => {
+          const status = await listen.start(preferencesToListenOptions())
           if (!status.listening) await stop('user')
           return status
         },

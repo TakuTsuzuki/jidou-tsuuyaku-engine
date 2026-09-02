@@ -181,6 +181,32 @@ describe('P22: typed production outcomes', () => {
 })
 
 describe('S11: 言語切替のセッション整合性', () => {
+  it('selfの選択値を初回・ライブ切替・provider再接続のmeレーンSTTへ常に渡す', async () => {
+    const pipeline = new ListenPipeline(() => null)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    await flush()
+    expect(listenSessions.find((session) => session.opts.channel === 'my')?.opts.language).toBe('ja')
+
+    await pipeline.setLangsLive({ meetingLang: 'en', myLang: 'ko' })
+    expect(listenSessions.filter((session) => session.opts.channel === 'my').at(-1)?.opts.language).toBe('ko')
+
+    await pipeline.restartSttForProviderChange()
+    expect(listenSessions.filter((session) => session.opts.channel === 'my').at(-1)?.opts.language).toBe('ko')
+  })
+
+  it('self STT障害の自動復帰でも現在のself選択を保つ', async () => {
+    vi.useFakeTimers()
+    const pipeline = new ListenPipeline(() => null)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'vi' })
+    await flush()
+    const initialMy = listenSessions.find((session) => session.opts.channel === 'my')
+    initialMy?.fail(new Error('injected my STT failure'))
+    await vi.advanceTimersByTimeAsync(2_100)
+    expect(listenSessions.filter((session) => session.opts.channel === 'my').at(-1)?.opts.language).toBe('vi')
+  })
+
   it('再接続後にprovider idが再利用されても別セグメントになり、旧イベントは無視する', async () => {
     const send = vi.fn()
     const win = { webContents: { send } } as unknown as BrowserWindow

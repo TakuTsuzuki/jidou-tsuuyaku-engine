@@ -65,6 +65,7 @@
 | 履歴をA→B→Aと移動したら最後のAが効かない | [AP-42](#ap-42) |
 | renderer内の別frame/navigationから課金・account IPCを呼べる | [AP-45](#ap-45) |
 | liveが通知なしで無音化 / helperは生存したまま出力停止 / Whisperが永久待ち | [AP-46](#ap-46) |
+| 自分の言語を変えると相手の言語がflip / 会議中の切替後に日英が逆・揺れる | [AP-60](#ap-60) |
 
 ---
 
@@ -1833,6 +1834,56 @@ Personal課金CTA 0を座標で検証し、同じ実描画をスクリーンシ�
 
 **関連**: S26-7(v4) / [AP-57](#ap-57) /
 [CORE-0](PRINCIPLES.md#core-0) / [CORE-0b](PRINCIPLES.md#core-0b)
+
+---
+
+## AP-60
+
+### 言語selectorの片方を変えると反対fieldとSTT言語が巻き込まれる
+
+**症状**: `other=en, self=ja`で自分だけをEnglishへ変えると、相手が日本語へ
+flipした。会議中の変更後は、日本語を英語として、英語を日本語として認識するなど、
+UIと実行中セッションが一致しなかった。
+
+**根因**: 4つの「便利な内部状態」が、selectorは独立入力という契約を壊した。
+
+1. `changeSelfLanguage` がnext===otherを自動swapと解釈し、未編集のotherまで変えた。
+2. 録音開始の`sttHint`と`ListenOptions.myLang`が別の言語SSOTになり、初回だけ具体値、
+   ライブ切替・provider切替・障害復帰は`auto`という経路差ができた。
+3. same-language/`other=null`の保存callbackをruntime境界で捨て、UI/永続値だけが更新された。
+4. same/nullのcleanup中に新しいdistinct revisionが来ても世代を進めない分岐があり、
+   遅延した古いcleanupが最新pairを上書きできた。
+
+**対処**: 各selectorを「対象fieldだけを置換する純関数」にし、same-languageをUI・保存・
+V1 migration・Listenの全境界で保持する。汎用Listenのme STTは`ListenOptions.myLang`だけから
+exact hintを作り、別`sttHint`を撤去する。保存成功した全revisionをruntimeへ渡し、distinct pairは
+翻訳epoch、same/nullはphrase boundaryでPersonal/local/relay通訳を物理停止+exact Listen pairとする。
+最後のauthorized mode/path/application basisはcontroller内だけに会議終了まで保存し、後続distinctで
+new epochを再構築する。どの受理revisionでも単調generationを進め、古いasync cleanup/boundaryは
+反映前に認可を失う。
+
+**検証上の罠**: 最終的な保存値だけをassertしても、STTセッション内のhintと遅延callbackは
+見えない。UI commandの反対field不変、V1 same pair復元、初回/ライブ/provider/障害復帰の
+`channel=my` request、same/null→distinctとdistinct→same/nullの両交差、
+distinct→same/null→distinctの通訳物理停止/再構築を、個別のoracleで見る。
+
+**同性質の箇所**:
+
+- Header/Settings、preferences service/store/migration、IPC composition rootは全て同exact pairを通す。
+- 汎用Listenのremoteは`otherLanguage`(未指定だけ`auto`)、meは`selfLanguage`を初回・切替・復帰の
+  全sessionで使う。
+- translation capabilityは異なる2言語が必要な機能境界のため、`languageProfile`/relay/
+  `translationFeatureAvailability`のsame-language拒否は正しい。この拒否をpreferences/Listenへ広げない。
+- `speak/consecutive.ts`と`pipeline/simul/SourceTracker.ts`の`language:'auto'`は、マイクに混入した
+  相手発話を判定して拒否するsource-isolation経路である。exact selfで相手音声を強制認識すると
+  意味ゲートを素通りし得るため変えない。
+
+**前提**(CORE-0b): 言語selectorはユーザーの明示入力であり、同じ言語の組み合わせも議事録として
+正当。翻訳・通訳の可否は選択可否と分け、機能開始境界でだけ判定する。
+
+**関連**: S1-1 / S11-10 / S11-14 / S46-1 / [CORE-0](PRINCIPLES.md#core-0) /
+[CORE-0b](PRINCIPLES.md#core-0b) / [CORE-4](PRINCIPLES.md#core-4) /
+[CORE-5](PRINCIPLES.md#core-5)
 
 ---
 

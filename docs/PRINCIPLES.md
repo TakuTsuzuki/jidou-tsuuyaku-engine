@@ -52,7 +52,7 @@
 
 | # | 直した対象 | 広げなかった対象 | 結果 |
 |---|---|---|---|
-| 1 | 相手chのSTT言語固定([AP-06](ANTIPATTERNS.md#ap-06)) | 自分chは `auto` のまま | 自分ch側の暴走リスクが残存 |
+| 1 | 相手chのSTT言語固定([AP-06](ANTIPATTERNS.md#ap-06)) | 自分chは `auto` のまま | 自分ch側の暴走リスクが残存したが、2026-09-02に[AP-60](ANTIPATTERNS.md#ap-60)でListenの全lifecycleへ自分選択値を適用 |
 | 2 | whisper のch別プロセス化([AP-03](ANTIPATTERNS.md#ap-03)) | Apple FM は単一プロセスのまま | [AP-01](ANTIPATTERNS.md#ap-01) 翻訳 0.6s→**19.4s** |
 | 3 | 逐次翻訳をFMから退避(S30-9) | 議事録・LiveMinutes のFM共有は残置 | 構造的保証が無いまま → S30-15 で解消 |
 | 4 | 議事録を5分に1回へ低頻度化(S30-13) | プロセス分離という構造対処はせず | 症状の緩和のみ → S30-15 で解消 |
@@ -90,9 +90,10 @@ FM を全レーンで分離)。**インスタンス修正がクラス修正へ�
 **なぜ**: 決定だけが記録され前提が失われると、**前提が消えた後も決定だけが生き残る**か、逆に
 **生きている決定が「古い残骸」に見えて壊される**。両方が実際に起きた。
 
-- 「自分chのSTTは `auto`」は記録されていたが、前提(=ユーザーは相手の言語でも直接話す /
-  whisper は判定と書き起こしを1パスで行える)が未記録だった。結果、Apple 導入後に
-  「whisper は撤廃済みの残骸」と誤読され、**動いている設計を壊す提案が出た**(2026-08-11)
+- 「自分chのSTTは `auto`」は、ユーザーが相手言語でも直接話すという前提で選ばれた。
+  しかし議事録用途ではselectorの値が後続STTの契約であり、その前提は消滅した。
+  2026-09-02以降、汎用Listenは自分選択値をexact hintとし、音声混入を判定する逐次/同時通訳の
+  source-isolation経路だけが、別の明示前提で`auto`を維持する([AP-60](ANTIPATTERNS.md#ap-60))。
 - 「whisper-server はch別プロセス」は前提(=推論が単一 mutex で直列化する)が本文に
   埋もれていたため、同じ性質を持つ Apple FM へ一般化されなかった([AP-01](ANTIPATTERNS.md#ap-01))
 
@@ -121,7 +122,7 @@ ANTIPATTERNS.md の各エントリ。**「前提」欄が空のエントリを�
 | レーン | ローカルモード | クラウドモード | 分離 |
 |---|---|---|---|
 | 聞く・相手ch | `whisper-server:8178` | Personal/BYOK=OpenAI Realtime STT(相手ch専用WS) / Commercial=relay `lane=remote` / 非活性は`whisper-server:8178`へ縮退(S32-1/S39) | ✅ 専用プロセス / cloud provider lane |
-| 聞く・自分ch | `whisper-server:8179`(auto固定。理由は [AP-06](ANTIPATTERNS.md#ap-06)) | Personal/BYOK=OpenAI Realtime STT(自分ch専用WS) / Commercial=relay `lane=my` / 非活性は同左 | ✅ 専用プロセス / cloud provider lane |
+| 聞く・自分ch | `whisper-server:8179`(保存済み`selfLanguage`をexact hint) | Personal/BYOK=OpenAI Realtime STT(自分ch専用WS、同exact hint) / Commercial=relay `lane=my` / 非活性は同左 | ✅ 専用プロセス / cloud provider lane |
 | 逐次通訳・STT | `whisper-server:8179`(**自分chと同一プロセス**) | Personal/BYOK=OpenAI Realtime STT(Speak専用WS) / Commercial=relay mode=`consecutive`, `lane=my` / 非活性はローカル欄と同じ | ⚠️ whisper経路のみ**共用**。下記の前提つき |
 | 字幕翻訳 | `translate-apple` lane=`listen` | Personal/BYOK=OpenAI LLM / Commercial=relay `translation_result`(remote/my) | ✅ S30-3 / S30-9 / S39 |
 | 逐次通訳・翻訳 | `translate-apple` lane=`speak` | Personal/BYOK=OpenAI Rewriter / Commercial=relay mode=`consecutive`, `translation_result(my)` | ✅ S30-9 / S39 |
@@ -289,7 +290,8 @@ rendererに音声資産は残っておらず、残るは段階4c(残渣掃除・
 **破った事故**: 英語幻覚訳(S1系。language 省略時)
 
 **守っているテスト**: `tests/wav.test.ts` / `tests/streamingSession.test.ts` /
-`tests/openaiSpeech.test.ts`(S32-1: 'auto'の省略マップと具体言語の明示)
+`tests/openaiSpeech.test.ts`(S32-1: 'auto'の省略マップと具体言語の明示) /
+`tests/listenThread.test.ts`(自分選択値を初回・ライブ切替・provider切替・障害復帰の全経路で維持)
 
 **前提**: whisper は `language` 引数で auto を受け付け、**判定結果を応答に含めて返す**
 (`json.language`)。この1パス特性が [AP-06](ANTIPATTERNS.md#ap-06) の設計を成立させている。
@@ -322,9 +324,9 @@ RT出力言語のライブ追従を追加)/ Apple FM の `unsupportedLanguageOrL
 **守っているテスト**: `tests/langs.test.ts` / `tests/appleMt.test.ts`(zh→ja のケースを含む)/
 E2E V3(ja→en / en→ja / zh→ja)
 
-**前提**: 新profileのUI/session producerが扱う対応言語は具体的な ja / en / zh だけである。
-相手側`auto`はLanguage Settings V2 migration/history読込に限り、通訳先へ使わない。自分chのSTT内部認識方法が
-`auto`なのはUI言語値とは別の理由であり、[AP-06](ANTIPATTERNS.md#ap-06)の意味ゲートを通す。
+**前提**: UI/session producerが扱う言語はstatic catalogの具体IDである。
+相手側`auto`は`otherLanguage=null`のListen文字起こしだけに写し、通訳先へ使わない。
+汎用Listenの自分chは`selfLanguage`をexact hintにし、初回・切替・障害復帰で別のヒント状態を持たない。
 
 ---
 
