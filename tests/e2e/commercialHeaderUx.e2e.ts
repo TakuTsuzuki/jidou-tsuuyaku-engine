@@ -153,3 +153,89 @@ test('Commercial header separates actions from state and remains composed at rel
     await app.close()
   }
 })
+
+test('Personal header stays composed at the actual 1280x640 owner window', async () => {
+  test.setTimeout(120_000)
+  execFileSync(electronVite, ['build'], {
+    cwd: root,
+    env: { ...process.env, PATH: `${node20Bin}:${process.env.PATH ?? ''}`, JIDO_EDITION: 'personal' },
+    stdio: 'inherit'
+  })
+
+  const userData = mkdtempSync(join(tmpdir(), 'jido-personal-header-'))
+  writeFileSync(join(userData, 'language-preferences-v2.json'), `${JSON.stringify({
+    schemaVersion: 2,
+    revision: 1,
+    selfLanguage: 'en',
+    otherLanguage: 'ja',
+    selfLanguageSource: 'user',
+    v1MtimeAtMigration: null
+  })}\n`)
+  const app = await electron.launch({
+    args: [`--user-data-dir=${userData}`, join(root, 'out/main/index.js')],
+    env: {
+      ...process.env,
+      PATH: `${node20Bin}:${process.env.PATH ?? ''}`,
+      NODE_ENV: 'test',
+      JIDO_EDITION: 'personal',
+      JIDO_E2E: '1',
+      JIDO_E2E_UI_PARITY: '1',
+      JIDO_PROCESSING_MODE: 'local'
+    }
+  })
+  try {
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1280, height: 640 })
+    await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
+    const header = page.locator('.headerbar')
+    await expect(header).toBeVisible()
+    await expect(header.getByRole('button', { name: '料金と利用状況' })).toHaveCount(0)
+    await expect(header.locator('.header-service-state')).toHaveText('ローカル処理')
+
+    const geometry = await header.evaluate((element) => {
+      const rect = (selector: string): DOMRect => {
+        const target = element.querySelector<HTMLElement>(selector)
+        if (!target) throw new Error(`missing ${selector}`)
+        return target.getBoundingClientRect()
+      }
+      const start = rect('.listen-toggle')
+      const settings = rect('.settings-btn')
+      const languages = rect('.language-header-controls')
+      const status = rect('.status')
+      const controls = [...element.querySelectorAll<HTMLElement>('button, select')].map((control) => {
+        const box = control.getBoundingClientRect()
+        return { left: box.left, right: box.right, top: box.top, bottom: box.bottom }
+      })
+      return {
+        documentWidth: document.documentElement.scrollWidth,
+        viewportWidth: innerWidth,
+        headerHeight: element.getBoundingClientRect().height,
+        start: { top: start.top, bottom: start.bottom },
+        settings: { top: settings.top, bottom: settings.bottom },
+        languages: { top: languages.top, bottom: languages.bottom },
+        status: { top: status.top, bottom: status.bottom },
+        controls
+      }
+    })
+    expect(geometry.documentWidth).toBeLessThanOrEqual(geometry.viewportWidth)
+    expect(Math.abs(geometry.settings.top - geometry.start.top)).toBeLessThanOrEqual(2)
+    expect(geometry.languages.top).toBeGreaterThanOrEqual(geometry.start.bottom)
+    const startCenter = (geometry.start.top + geometry.start.bottom) / 2
+    const statusCenter = (geometry.status.top + geometry.status.bottom) / 2
+    expect(Math.abs(statusCenter - startCenter)).toBeLessThanOrEqual(2)
+    expect(geometry.headerHeight).toBeLessThanOrEqual(118)
+    for (const control of geometry.controls) {
+      expect(control.left).toBeGreaterThanOrEqual(0)
+      expect(control.right).toBeLessThanOrEqual(geometry.viewportWidth)
+    }
+
+    const output = join(root, 'test-results/ui-ux/commercial-header')
+    mkdirSync(output, { recursive: true })
+    await page.screenshot({
+      path: join(output, 'personal-owner-window-1280x640.png'),
+      animations: 'disabled'
+    })
+  } finally {
+    await app.close()
+  }
+})

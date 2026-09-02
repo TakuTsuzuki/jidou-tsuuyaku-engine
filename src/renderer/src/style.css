@@ -1230,7 +1230,10 @@ body {
 /* The header shares the window with resizable side panels. Reflow against the
    actual main-region width, not the outer viewport, so labels never collapse
    into ellipses simply because both panels are open. */
-@container main-region (max-width: 960px) {
+/* 1280pxの標準ウィンドウでも240pxサイドバーを表示するとmain-regionは約1035px。
+   旧960px境界ではその実機帯だけbase flexの自然折返しになり、設定が孤立した2段目へ
+   落ちた。言語を専用行へ送るgridは、標準ウィンドウ帯を含む1120pxから適用する。 */
+@container main-region (max-width: 1120px) {
   .headerbar {
     display: grid;
     grid-template-columns: max-content max-content max-content minmax(0, 1fr) max-content max-content max-content;

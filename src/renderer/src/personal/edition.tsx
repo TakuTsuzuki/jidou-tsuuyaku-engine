@@ -35,7 +35,9 @@ export function EditionCredentialSettings({
 }
 
 /** P-09: shared HeaderBar keeps a compile-time edition boundary. */
-export const SHOW_SHARED_BILLING_BADGE = true
+// Personalのprovider直課金説明はSettingsから到達できる。会議中の主ツールバーへ
+// 恒常CTAとして重複させず、セッション操作と実行状態だけを残す。
+export const SHOW_SHARED_BILLING_BADGE = false
 export const SHOW_GENERIC_LLM_TIER_BADGE = true
 export const SHOW_GENERIC_CLOUD_DIAGNOSTIC_BADGE = true
 export const EDITION_CLOUD_UNAVAILABLE_TITLE =

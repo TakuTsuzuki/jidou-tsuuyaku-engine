@@ -347,7 +347,7 @@ describe('T103 Phase B edition gateways and Personal fixture', () => {
 })
 
 describe('S38-3 / T103 App single-sheet integration', () => {
-  it('Header/banner/Settingsの3導線が同じsheetを開き、Settings draft/focusとcockpitを復元する', async () => {
+  it('Personalはheaderへ課金CTAを重複させず、banner/Settingsから同じsheetを開いて復元する', async () => {
     const user = userEvent.setup()
     const listeners = new Map<string, (...args: unknown[]) => void>()
     const { openaiApiKey: _secret, ...safe } = DEFAULT_SETTINGS
@@ -378,20 +378,18 @@ describe('S38-3 / T103 App single-sheet integration', () => {
     } as never
 
     const view = render(<LanguagePreferencesProvider><App /></LanguagePreferencesProvider>)
-    const headerEntry = await screen.findByRole('button', { name: '料金と利用状況' })
-    await user.click(headerEntry)
-    expect(await screen.findByRole('dialog', { name: '料金と利用状況' })).toBeVisible()
-    expect(view.container.querySelector('.main-region')).toHaveAttribute('inert')
-    await user.click(screen.getByRole('button', { name: '料金と利用状況を閉じる' }))
+    await screen.findByRole('button', { name: '設定' })
+    expect(screen.queryByRole('button', { name: '料金と利用状況' })).toBeNull()
 
     listeners.get(IPC.M2R.COMMERCIAL_RELAY_EVENT)?.({ type: 'quota_exhausted' })
     const bannerEntry = await screen.findByRole('button', { name: '残高を追加' })
     await user.click(bannerEntry)
     expect(await screen.findByRole('dialog', { name: '料金と利用状況' })).toBeVisible()
+    expect(view.container.querySelector('.main-region')).toHaveAttribute('inert')
     await user.click(screen.getByRole('button', { name: '料金と利用状況を閉じる' }))
     await waitFor(() => expect(screen.getByRole('button', { name: '残高を追加' })).toHaveFocus())
 
-    await user.click(screen.getByRole('button', { name: '⚙ 設定' }))
+    await user.click(screen.getByRole('button', { name: '設定' }))
     expect(await screen.findByRole('dialog', { name: '設定' })).toBeVisible()
     const agenda = screen.getByPlaceholderText('例: 新製品の価格戦略レビュー')
     await user.clear(agenda)
