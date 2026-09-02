@@ -74,6 +74,14 @@ async function captureEdition(edition: Edition): Promise<Map<string, Capture>> {
     // S46: same-language meeting/minutes mode is a valid product selection.
     await expect(meeting.getByRole('option', { name: '日本語' })).toHaveCount(1)
     await expect(mine.getByRole('option', { name: 'English' })).toHaveCount(1)
+    // Editing one selector must never synthesize a swap in the other field.
+    // en/en is a valid transcription/minutes pair, so keep the untouched meeting field exact.
+    await mine.selectOption('en')
+    await expect(mine).toHaveValue('en')
+    await expect(meeting).toHaveValue('en')
+    await mine.selectOption('ja')
+    await expect(mine).toHaveValue('ja')
+    await expect(meeting).toHaveValue('en')
     await expect(header.getByRole('button')).toHaveCount(0)
     await expect(header.getByRole('dialog')).toHaveCount(0)
     await expect(header).not.toContainText('聞く')
@@ -172,7 +180,7 @@ async function captureEdition(edition: Edition): Promise<Map<string, Capture>> {
         '.live-switch',
         'header meeting select',
         'header self select',
-        'header account action',
+        ...(edition === 'commercial' ? ['header account action'] : []),
         '.settings-btn',
         '.interpret-btn',
         '.draft',
