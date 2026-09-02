@@ -70,34 +70,6 @@ private func currentProcessObjectID() throws -> AudioObjectID? {
     return objectID == kAudioObjectUnknown ? nil : objectID
 }
 
-private func defaultOutputDeviceUID() throws -> String {
-    var defaultAddress = propertyAddress(kAudioHardwarePropertyDefaultOutputDevice)
-    var deviceID = AudioDeviceID(kAudioObjectUnknown)
-    var deviceSize = UInt32(MemoryLayout<AudioDeviceID>.size)
-    let deviceStatus = AudioObjectGetPropertyData(
-        systemObject,
-        &defaultAddress,
-        0,
-        nil,
-        &deviceSize,
-        &deviceID
-    )
-    guard deviceStatus == noErr, deviceID != kAudioObjectUnknown else {
-        throw TapFailure("Could not read default output device: \(statusDescription(deviceStatus))")
-    }
-
-    var uidAddress = propertyAddress(kAudioDevicePropertyDeviceUID)
-    var uid: CFString?
-    var uidSize = UInt32(MemoryLayout<CFString?>.size)
-    let uidStatus = withUnsafeMutablePointer(to: &uid) { pointer in
-        AudioObjectGetPropertyData(deviceID, &uidAddress, 0, nil, &uidSize, pointer)
-    }
-    guard uidStatus == noErr, let uid else {
-        throw TapFailure("Could not read default output device UID: \(statusDescription(uidStatus))")
-    }
-    return uid as String
-}
-
 private func tapFormat(_ tapID: AudioObjectID) throws -> AudioStreamBasicDescription {
     var address = propertyAddress(kAudioTapPropertyFormat)
     var format = AudioStreamBasicDescription()
@@ -193,7 +165,6 @@ private final class TapRunner {
     private var signalSource: DispatchSourceSignal?
     private var stdinSource: DispatchSourceRead?
     private var shuttingDown = false
-    private var deviceListenerBlock: AudioObjectPropertyListenerBlock?
 
     func start() throws {
         let excludedProcesses = try currentProcessObjectID().map { [$0] } ?? []
@@ -223,18 +194,17 @@ private final class TapRunner {
 
         do {
             let format = try tapFormat(tapID)
-            let outputUID = try defaultOutputDeviceUID()
             let aggregateUID = "com.takutsuzuki.jido-tsuyaku.system-tap.\(UUID().uuidString)"
+            // A process tap is itself the aggregate's input stream and clock source.  Adding the
+            // physical default output as a subdevice makes the aggregate an Input/Output session.
+            // On a Bluetooth headset whose microphone is open, CoreAudio then binds the aggregate
+            // to the 16 kHz HFP clock while the tap stream remains 48 kHz.  The result is a second
+            // IO thread conflict and only ~0.3 s of PCM per wall second.  Keep the aggregate tap-only.
             let aggregateDescription: [String: Any] = [
                 kAudioAggregateDeviceNameKey: "自動通訳くん System Tap",
                 kAudioAggregateDeviceUIDKey: aggregateUID,
-                kAudioAggregateDeviceMainSubDeviceKey: outputUID,
                 kAudioAggregateDeviceIsPrivateKey: true,
                 kAudioAggregateDeviceIsStackedKey: false,
-                kAudioAggregateDeviceTapAutoStartKey: true,
-                kAudioAggregateDeviceSubDeviceListKey: [[
-                    kAudioSubDeviceUIDKey: outputUID
-                ]],
                 kAudioAggregateDeviceTapListKey: [[
                     kAudioSubTapUIDKey: description.uuid.uuidString,
                     kAudioSubTapDriftCompensationKey: true
@@ -251,19 +221,10 @@ private final class TapRunner {
             }
             aggregateDeviceID = createdAggregate
 
-            // 実地バグ: kAudioTapPropertyFormatの申告レート(例:48k)と、集約デバイスが
-            // 実際に配送するレート(例:16k)が一致しないことがある。申告を信じると
-            // 音声が数倍速に潰れ、whisperが定型句を幻覚する。必ず実効レートを読む
-            var effectiveRate = format.mSampleRate
-            var rateAddress = propertyAddress(kAudioDevicePropertyNominalSampleRate)
-            var nominal = Float64(0)
-            var rateSize = UInt32(MemoryLayout<Float64>.size)
-            if AudioObjectGetPropertyData(aggregateDeviceID, &rateAddress, 0, nil, &rateSize, &nominal) == noErr,
-               nominal > 0 {
-                effectiveRate = nominal
-            }
-            FileHandle.standardError.write("{\"debug\":\"format\",\"tapRate\":\(format.mSampleRate),\"deviceRate\":\(effectiveRate),\"ch\":\(format.mChannelsPerFrame)}\n".data(using: .utf8)!)
-            converter = PCMConverter(sourceSampleRate: effectiveRate) { [weak self] in
+            // The callback contains the process tap stream, so its ASBD is the only sampling
+            // authority.  A physical output's nominal rate is unrelated and must not be used.
+            FileHandle.standardError.write("{\"debug\":\"format\",\"tapRate\":\(format.mSampleRate),\"ch\":\(format.mChannelsPerFrame)}\n".data(using: .utf8)!)
+            converter = PCMConverter(sourceSampleRate: format.mSampleRate) { [weak self] in
                 DispatchQueue.main.async {
                     self?.shutdown(exitCode: 0)
                 }
@@ -290,27 +251,6 @@ private final class TapRunner {
             cleanup()
             throw error
         }
-        installDefaultOutputListener()
-    }
-
-    /// S6-9改2: アグリゲートは起動時の既定出力に固定されるため、既定出力が変わったら
-    /// (BTヘッドセット再接続等)終了コード3で自ら終わり、親プロセスの自動再起動で
-    /// 新しいデバイスへ追従する(実地バグ: Shokz再接続後に相手の書き起こしが全滅)
-    private func installDefaultOutputListener() {
-        var address = propertyAddress(kAudioHardwarePropertyDefaultOutputDevice)
-        let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
-            FileHandle.standardError.write(
-                "{\"debug\":\"default-output-changed\",\"action\":\"exit-for-restart\"}\n".data(using: .utf8)!
-            )
-            DispatchQueue.main.async { self?.shutdown(exitCode: 3) }
-        }
-        let status = AudioObjectAddPropertyListenerBlock(
-            AudioObjectID(kAudioObjectSystemObject),
-            &address,
-            DispatchQueue.main,
-            block
-        )
-        if status == noErr { deviceListenerBlock = block }
     }
 
     func installLifecycleHandlers() {

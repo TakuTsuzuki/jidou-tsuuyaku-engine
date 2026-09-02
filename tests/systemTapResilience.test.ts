@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { PCM16_16K_MONO_FORMAT } from '@shared/pcm'
+import { PCM16_16K_MONO_FORMAT, PCM_FRAME_BYTES } from '@shared/pcm'
 
 const spawnMock = vi.hoisted(() => vi.fn())
 
@@ -27,6 +27,7 @@ function announceReady(child: FakeChild): void {
     'data',
     `${JSON.stringify({ ok: true, format: PCM16_16K_MONO_FORMAT })}\n`
   )
+  child.stdout.emit('data', Buffer.alloc(PCM_FRAME_BYTES))
 }
 
 describe('S6-9改2/T131: system tap再起動嵐からの自己回復', () => {

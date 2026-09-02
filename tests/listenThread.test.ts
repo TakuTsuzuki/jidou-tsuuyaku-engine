@@ -614,6 +614,138 @@ describe('S19-3/S19-4: LogArbiter書き込み一元化と壁時計変換', () =>
     ])
   })
 
+  it('同じ音声時刻のremote finalが推論待ちで20秒遅着しても、先着me echoを取り除く', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(270_000)
+    const send = vi.fn()
+    const win = { webContents: { send } } as unknown as BrowserWindow
+    const pipeline = new ListenPipeline(() => win)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+
+    const remoteFrame = Buffer.alloc(1_600, 0x11)
+    const micFrame = Buffer.alloc(1_600, 0x22)
+    pipeline.pushAudio(remoteFrame.buffer.slice(remoteFrame.byteOffset, remoteFrame.byteOffset + remoteFrame.byteLength))
+    pipeline.pushMyAudio(micFrame.buffer.slice(micFrame.byteOffset, micFrame.byteOffset + micFrame.byteLength))
+    expect((listenSessions[0].sendAudio.mock.calls[0][0] as Buffer).equals(remoteFrame)).toBe(true)
+    expect((listenSessions[1].sendAudio.mock.calls[0][0] as Buffer).equals(micFrame)).toBe(true)
+
+    listenSessions[1].emit({
+      utteranceId: 'me-delayed-echo',
+      text: 'The quarterly budget review starts next Friday.',
+      isFinal: true,
+      lang: 'en',
+      startMs: 0,
+      endMs: 2_000
+    })
+
+    // remote推論を待つ間に別の正当なme finalが来る。旧実装はlastFinalだけを
+    // 再判定するため、ひとつ前のechoを永続化したまま取り逃がした。
+    vi.setSystemTime(280_000)
+    listenSessions[1].emit({
+      utteranceId: 'me-after-echo',
+      text: '少し音量を下げます',
+      isFinal: true,
+      lang: 'ja',
+      startMs: 3_000,
+      endMs: 4_000
+    })
+
+    vi.setSystemTime(290_000)
+    listenSessions[0].emit({
+      utteranceId: 'remote-delayed-source',
+      text: 'The quarterly budget review starts next Friday.',
+      isFinal: true,
+      lang: 'en',
+      startMs: 0,
+      endMs: 2_000
+    })
+
+    expect(send).toHaveBeenCalledWith(IPC.M2R.TRANSCRIPT_REMOVE, {
+      id: 'me:g1:me-delayed-echo'
+    })
+    expect(pipeline.getStore().finalSegments()).toEqual([
+      expect.objectContaining({ id: 'me:g1:me-after-echo' }),
+      expect.objectContaining({ id: 'remote:g1:remote-delayed-source' })
+    ])
+  })
+
+  it('同じ音声時刻でも本文が異なるquiet genuine meはremote遅着後も保持する', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(300_000)
+    const send = vi.fn()
+    const win = { webContents: { send } } as unknown as BrowserWindow
+    const pipeline = new ListenPipeline(() => win)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    pipeline.pushAudio(new ArrayBuffer(1_600))
+    pipeline.pushMyAudio(new ArrayBuffer(1_600))
+
+    listenSessions[1].emit({
+      utteranceId: 'me-quiet-genuine',
+      text: '少し音量を下げます',
+      isFinal: true,
+      lang: 'ja',
+      startMs: 0,
+      endMs: 2_000
+    })
+    vi.setSystemTime(320_000)
+    listenSessions[0].emit({
+      utteranceId: 'remote-loud',
+      text: 'The quarterly budget review starts next Friday.',
+      isFinal: true,
+      lang: 'en',
+      startMs: 0,
+      endMs: 2_000
+    })
+
+    expect(send).not.toHaveBeenCalledWith(IPC.M2R.TRANSCRIPT_REMOVE, {
+      id: 'me:g1:me-quiet-genuine'
+    })
+    expect(pipeline.getStore().finalSegments()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'me:g1:me-quiet-genuine' }),
+      expect.objectContaining({ id: 'remote:g1:remote-loud' })
+    ]))
+  })
+
+  it('同じ本文でも音声区間が離れた本物の復唱を到着壁時計だけで削除しない', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(330_000)
+    const send = vi.fn()
+    const win = { webContents: { send } } as unknown as BrowserWindow
+    const pipeline = new ListenPipeline(() => win)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    pipeline.pushAudio(new ArrayBuffer(1_600))
+    pipeline.pushMyAudio(new ArrayBuffer(1_600))
+
+    listenSessions[0].emit({
+      utteranceId: 'remote-earlier-audio',
+      text: 'Please confirm the schedule.',
+      isFinal: true,
+      lang: 'en',
+      startMs: 0,
+      endMs: 2_000
+    })
+    vi.setSystemTime(330_500)
+    listenSessions[1].emit({
+      utteranceId: 'me-later-genuine-repeat',
+      text: 'Please confirm the schedule.',
+      isFinal: true,
+      lang: 'en',
+      startMs: 40_000,
+      endMs: 42_000
+    })
+
+    expect(send).not.toHaveBeenCalledWith(IPC.M2R.TRANSCRIPT_REMOVE, {
+      id: 'me:g1:me-later-genuine-repeat'
+    })
+    expect(pipeline.getStore().finalSegments()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'remote:g1:remote-earlier-audio' }),
+      expect.objectContaining({ id: 'me:g1:me-later-genuine-repeat' })
+    ]))
+  })
+
   it('remote音声クロックを最初のイベントで壁時計へアンカーする', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(300_000)

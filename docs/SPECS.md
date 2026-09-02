@@ -727,6 +727,13 @@ Personal/BYOKのOpenAI credentialを使わないため、そのlegacy blobを起
 | S57-2 | **起動critical pathでfilesystemをawaitしない**。single-instance lockを取得したprimaryだけが非同期直列writerを開始し、`window.show()`より前のKeychain/network/audio依存を追加しない。書込失敗は握り潰して製品機能を継続する。active logは256KiB、backup 1本の最大2ファイルへrotateし、両方0600で作る | `lifecycleJournal.test.ts`(rotation / filesystem failure effect-zero) |
 | S57-3 | **正常終了だけがactive markerを消す**。run開始時にatomic markerを置き、既存markerがあれば前回runを`previous-run-unclean`として記録する。`before-quit`は期待終了だけを記録し、既存の8秒cleanupが完了した後に`run-closed`をappendして、自分のrun IDと一致するmarkerだけを削除する。crash/SIGKILL/cleanup timeoutではmarkerを残し、次回起動で正常終了・main crash・renderer/helper異常を区別できる | `lifecycleJournal.test.ts`(unclean/restored/ABA owner check) + `quitGuard.test.ts` |
 
+### S58. Personal system audio tap連続性とcross-lane speaker bleed(2026-09-01、YouTube実機S4閉塞)
+
+| ID | 仕様 | テスト |
+|---|---|---|
+| S58-1 | **process tap aggregateはtapだけを入力/clock sourceにする**。物理既定出力をmain subdevice/subdevice listへ加えない。Bluetooth HFPマイク使用時に物理出力が16kHzへ切り替わっても、tap ASBD(通常48kHz)を唯一の変換元レートとする。既定出力変更listenerは不要で、tapは全system outputを継続取得する。helperの`ok:true`だけをreadyにせず、形式検証済みの最初のPCM16/16k/mono frameをmainへ渡した時点だけreadyとする。実機受入はwall時間とremote WAV音声時間の比が≈1、drift part分割0、aggregate Input-only | `audioTapSource.test.ts` + `systemTap.test.ts` + `systemTapResilience.test.ts` + Personal実機(20.85s wall / 20.85s audio、単一WAV) |
+| S58-2 | **cross-lane speaker bleedはPCMを破棄せず、STT後の意味層で除外する**。remote/meの独立whisperは同じ音声でもfinal到着が数十秒ずれるため、到着壁時計と「直前me 1件」だけを根拠にしない。各STT sessionへ最初のPCMを渡した会議相対時刻をoriginとし、音声区間が許容差内で重なり、me本文のn-gram containmentがremote原文へ閾値以上のときだけmeをrenderer/store/session log/翻訳待ちからremoveする。履歴は件数上限で有界化する。重なった小声の真正meでも本文が異なれば保持し、remote無音時・離れた時刻の復唱も保持する | `crossLaneEcho.test.ts` + `listenThread.test.ts`(20秒遅着、quiet genuine overlap、PCM byte-exact) |
+
 ## H. 検証・E2E
 
 ### S9. E2Eセルフチェック境界

@@ -1884,6 +1884,36 @@ distinct→same/null→distinctの通訳物理停止/再構築を、個別のora
 **関連**: S1-1 / S11-10 / S11-14 / S46-1 / [CORE-0](PRINCIPLES.md#core-0) /
 [CORE-0b](PRINCIPLES.md#core-0b) / [CORE-4](PRINCIPLES.md#core-4) /
 [CORE-5](PRINCIPLES.md#core-5)
+---
+
+## AP-61
+
+### process tap aggregateへ物理出力を混ぜ、readyをstatusだけで確定する
+
+**症状**: YouTubeを再生しても相手chのローカル文字起こしがほぼ出ない。録音を有効にすると
+remote WAVは約1秒ごとに0.300秒だけ増え、wall/audio比≈0.366、drift>500msでpartが連発した。
+残った短片をwhisperへ渡すため、長い無関係文や別言語音写も発生した。
+
+**根因**: `audio-tap`がprocess tapに加えてmacOS既定物理出力をaggregate subdeviceへ追加していた。
+Bluetoothヘッドセットのマイクが開くと物理出力はHFP 16kHz、process tapは48kHzのままになり、
+aggregateがInput/Output化してHAL IO threadが競合した。さらにconverterがtap ASBDでなく物理側
+nominal rateを採用した。mainはhelperの`ok:true`だけでreadyを返したため、PCM 0でもUIは準備完了だった。
+
+**対処**: S58-1。aggregateをtap-onlyにし、tap ASBDを唯一のclock authorityにした。main readyは
+最初の完全な正規化PCM frame送達まで保留する。実Personal/TCC文脈で20.85秒wallに20.85秒remote、
+part 0、Input-onlyを確認した。
+
+**二次症状と境界**: remote音声が実マイクへ小さく回り込むと、独立whisperの推論完了順によって
+me finalが先着する。同時刻mic/remoteの短区間を別々に推論すると本文hashは一致したが、到着差は
+10秒を超え、旧S19は「最後のme 1件」しか後着照合せず取り逃がした。音量比だけでmic PCMを
+ゼロ化すると小声の真正発話も失うため禁止。S58-2はPCM不変のまま、STT session音声時刻+本文で
+全bounded historyを意味層照合する。
+
+**前提**: process tapはaggregate自身の入力stream/clock sourceである。remote/meの推論queueは独立し、
+final到着壁時計は同一音声の同一性を示さない。真正同時発話を守るため、音量の大小は破棄根拠にしない。
+
+**関連**: S58 / [CORE-2](PRINCIPLES.md#core-2) / [CORE-4](PRINCIPLES.md#core-4) /
+[AP-06](#ap-06) / [AP-14](#ap-14)
 
 ---
 

@@ -90,13 +90,20 @@ export function startSystemTap(
     child = proc
     let carry: Buffer = Buffer.alloc(0)
     let formatReady = false
+    let frameReady = false
     let pendingStdout: Buffer[] = []
     let stderrCarry = ''
 
     const ingest = (chunk: Buffer): void => {
       const result = reframe(chunk, carry)
       carry = result.carry
-      for (const frame of result.frames) onFrame(frame)
+      for (const frame of result.frames) {
+        onFrame(frame)
+        if (!frameReady) {
+          frameReady = true
+          resolveReady(true)
+        }
+      }
     }
 
     const inspectStatusLine = (line: string): void => {
@@ -135,7 +142,6 @@ export function startSystemTap(
           formatReady = true
           for (const chunk of pendingStdout) ingest(chunk)
           pendingStdout = []
-          resolveReady(true)
           if (becameReady) beginStabilityWindow()
         }
       } catch {

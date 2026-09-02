@@ -221,6 +221,8 @@ rendererに音声資産は残っておらず、残るは段階4c(残渣掃除・
   AudioJournal(120s リング, S1-12)へ入る
 - 破棄判定は `src/shared/langs.ts` の `gateSttEvent`(純関数)に一元化。
   partial・final の**全経路**がここを通る。final 破棄時は孤児 partial を `TRANSCRIPT_REMOVE` で消す
+- 二重レーンの同一音声だけは、STT後の純関数 `src/shared/crossLaneEcho.ts` が
+  **音声タイムラインの重なり+remote原文との本文一致**で判定する。音量比でPCMをゼロ化・破棄しない
 - 送出音声を堰き止め得る部品(SilenceGate 等)は**フェイルオープン必須**
   (適応閾値+一定時間無転送で自動バイパス+警告)
 
@@ -228,7 +230,8 @@ rendererに音声資産は残っておらず、残るは段階4c(残渣掃除・
 [AP-03](ANTIPATTERNS.md#ap-03)
 
 **守っているテスト**: `tests/audioJournal.test.ts` / `tests/listenGate.test.ts` /
-`tests/langs.test.ts` / `tests/flowMonitor.test.ts`(流量の自己監視, S14)
+`tests/langs.test.ts` / `tests/crossLaneEcho.test.ts` / `tests/listenThread.test.ts` /
+`tests/flowMonitor.test.ts`(流量の自己監視, S14)
 
 **前提**: 意味層で捨てるということは、**無駄な推論コストを払う**ということ。これは意図的な
 トレードオフであり、「重いから音声層で間引く」という最適化を持ち込んではいけない。
@@ -277,6 +280,7 @@ rendererに音声資産は残っておらず、残るは段階4c(残渣掃除・
 1. 音声は **PCM16 / 16kHz / mono** に正規化してからパイプラインへ渡す
    (Realtime通訳のみ内部で24kHzへ変換)
 2. **STT への要求は `language` を必ず明示する**('auto' を含む)
+3. process tapの変換元sample rateは**tap ASBDだけ**を正とし、物理出力のnominal rateを混ぜない
 
 **なぜ**: (2) を省略すると whisper-server は **en 固定**になり、日本語音声に対して
 英語の幻覚訳が出る。無音のまま気づかないのではなく、**もっともらしい誤りが出る**ため
@@ -285,13 +289,16 @@ rendererに音声資産は残っておらず、残るは段階4c(残渣掃除・
 **適用箇所**: `src/main/pipeline/stt/whisperClient.ts`(`form.append('language', language)`)/
 `src/main/pipeline/stt/openaiSpeech.ts`(`buildTranscriptionSessionUpdate`。'auto' だけを
 フィールド省略=Realtimeの多言語自動判定へマップし、**省略を書けるのはこの関数の中だけ**)/
-`src/shared/wav.ts` / `src/main/pipeline/capture/`。E2E注入経路も同じ形式に揃える。
+`src/shared/wav.ts` / `src/main/pipeline/capture/` / `scripts/audio-tap.swift`。
+E2E注入経路も同じ形式に揃える。
 
-**破った事故**: 英語幻覚訳(S1系。language 省略時)
+**破った事故**: 英語幻覚訳(S1系。language 省略時) / Bluetooth HFPの16k物理clockを
+48k process tapへ誤適用し、remote PCMがwall時間の約3割だけ届いた(S57-1)
 
 **守っているテスト**: `tests/wav.test.ts` / `tests/streamingSession.test.ts` /
 `tests/openaiSpeech.test.ts`(S32-1: 'auto'の省略マップと具体言語の明示) /
-`tests/listenThread.test.ts`(自分選択値を初回・ライブ切替・provider切替・障害復帰の全経路で維持)
+`tests/listenThread.test.ts`(自分選択値を初回・ライブ切替・provider切替・障害復帰の全経路で維持) /
+`tests/audioTapSource.test.ts` / `tests/systemTap.test.ts`
 
 **前提**: whisper は `language` 引数で auto を受け付け、**判定結果を応答に含めて返す**
 (`json.language`)。この1パス特性が [AP-06](ANTIPATTERNS.md#ap-06) の設計を成立させている。

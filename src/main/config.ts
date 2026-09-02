@@ -322,6 +322,14 @@ export const config = {
       /** AI音声チャンク(ネイティブ再生への投入)を同一送出区間とみなす最大間隔 */
       aiOutMergeGapMs: 2_000
     },
+    /**
+     * S57-2: remote/meの独立STTでfinal到着順がずれても、同じ音声区間の同文だけを
+     * me側speaker bleedとして後段除外する。PCMは一切変更しない(CORE-2)。
+     */
+    crossLaneEcho: {
+      alignmentToleranceMs: 1_500,
+      maxHistorySegments: 256
+    },
     stt: {
       sampleRate: PCM_SAMPLE_RATE,
       /**

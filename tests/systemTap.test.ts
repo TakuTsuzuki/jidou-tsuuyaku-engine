@@ -53,12 +53,12 @@ describe('S6-9: reframe(タップ出力の1600バイト境界再フレーム化)
 })
 
 describe('S6-9 タップ準備境界', () => {
-  it('audio-tapのok:trueを観測するまでreadyを解決しない', async () => {
+  it('audio-tapの形式確定と最初の完全PCMフレームまでreadyを解決しない', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'system-tap-ready-'))
     const helper = join(dir, 'audio-tap-fixture')
     writeFileSync(
       helper,
-      `#!/usr/bin/env node\nsetTimeout(() => process.stderr.write('${JSON.stringify({ ok: true, format: PCM16_16K_MONO_FORMAT })}\\n'), 30)\nsetInterval(() => {}, 1000)\n`
+      `#!/usr/bin/env node\nsetTimeout(() => process.stderr.write('${JSON.stringify({ ok: true, format: PCM16_16K_MONO_FORMAT })}\\n'), 30)\nsetTimeout(() => process.stdout.write(Buffer.alloc(${PCM_FRAME_BYTES})), 60)\nsetInterval(() => {}, 1000)\n`
     )
     chmodSync(helper, 0o755)
     const tap = startSystemTap(helper, () => {}, () => {})
@@ -66,7 +66,26 @@ describe('S6-9 タップ準備境界', () => {
     void tap.ready.then(() => { settled = true })
     await new Promise((resolve) => setTimeout(resolve, 5))
     expect(settled).toBe(false)
+    await new Promise((resolve) => setTimeout(resolve, 35))
+    expect(settled).toBe(false)
     await expect(tap.ready).resolves.toBe(true)
+    tap.stop()
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('ok:trueでもPCMが1フレームも届かなけれreadyにしない', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'system-tap-no-frame-'))
+    const helper = join(dir, 'audio-tap-fixture')
+    writeFileSync(
+      helper,
+      `#!/usr/bin/env node\nprocess.stderr.write('${JSON.stringify({ ok: true, format: PCM16_16K_MONO_FORMAT })}\\n')\nsetInterval(() => {}, 1000)\n`
+    )
+    chmodSync(helper, 0o755)
+    const tap = startSystemTap(helper, () => {}, () => {})
+    let settled = false
+    void tap.ready.then(() => { settled = true })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(settled).toBe(false)
     tap.stop()
     rmSync(dir, { recursive: true, force: true })
   })
