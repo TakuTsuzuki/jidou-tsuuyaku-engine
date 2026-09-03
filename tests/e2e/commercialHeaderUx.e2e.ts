@@ -96,22 +96,22 @@ test('Commercial header separates actions from state and remains composed at rel
     await expect(page.locator('header .status')).not.toContainText('モード:')
     await expect(page.locator('header .status')).not.toContainText('クラウド利用:')
 
-    const recording = page.getByRole('switch', { name: '音声を保存', exact: true })
-    const simultaneous = page.getByRole('switch', { name: '同時通訳' })
-    await expect(recording).toContainText('音声を保存')
-    await expect(recording).not.toContainText(/\b(?:ON|OFF)\b/u)
-    await expect(simultaneous).not.toContainText(/\b(?:ON|OFF)\b/u)
+    await expect(page.getByRole('switch')).toHaveCount(0)
+    await expect(page.locator('header')).not.toContainText('音声を保存')
+    await expect(page.locator('header')).not.toContainText('同時通訳')
+    await expect(page.locator('.header-overflow-button')).toBeVisible()
     await expect(page.locator('button.settings-btn').locator('svg')).toHaveCount(1)
 
     const output = join(root, 'test-results/ui-ux/commercial-header')
     mkdirSync(output, { recursive: true })
     for (const viewport of [
-      { name: 'desktop', width: 1440, height: 900 },
-      { name: 'compact', width: 934, height: 811 },
-      { name: 'reflow', width: 320, height: 900 }
+      { name: 'desktop', width: 1440, height: 900, colorScheme: 'dark' as const },
+      { name: 'desktop-light', width: 1440, height: 900, colorScheme: 'light' as const },
+      { name: 'compact', width: 934, height: 811, colorScheme: 'dark' as const },
+      { name: 'reflow', width: 320, height: 900, colorScheme: 'dark' as const }
     ]) {
       await page.setViewportSize({ width: viewport.width, height: viewport.height })
-      await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
+      await page.emulateMedia({ colorScheme: viewport.colorScheme, reducedMotion: 'reduce' })
       await expect(page.locator('.headerbar')).toBeVisible()
       const geometry = await page.locator('.headerbar').evaluate((header) => {
         const controls = [...header.querySelectorAll<HTMLElement>('button, select')]

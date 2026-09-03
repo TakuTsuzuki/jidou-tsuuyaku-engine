@@ -381,8 +381,8 @@ describe('Start IPCは翻訳・言語・課金gateから独立する', () => {
   it('LISTEN_STARTは引数なしで、旧translation gatesとpurchase recovery直呼びを持たない', () => {
     const source = readFileSync(join(process.cwd(), 'src/main/index.ts'), 'utf8')
     const startHandler = source.slice(
-      source.indexOf('IPC.R2M.LISTEN_START'),
-      source.indexOf('IPC.R2M.LISTEN_STOP')
+      source.indexOf('const startListening'),
+      source.indexOf('IPC.R2M.RECORDING_SET')
     )
     expect(startHandler).not.toContain('expectedSnapshotRevision')
     expect(startHandler).not.toContain('languageBootstrap.controller.canStart')

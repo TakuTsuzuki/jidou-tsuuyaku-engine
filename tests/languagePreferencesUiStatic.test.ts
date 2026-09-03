@@ -58,12 +58,12 @@ describe('Language Settings V2 Phase 5 production surface', () => {
     ]) expect(production).not.toContain(forbidden)
   })
 
-  it('keeps simultaneous before the existing HeaderLanguageControls in the production DOM source', () => {
+  it('keeps language controls persistent while moving simultaneous mode out of the header', () => {
     const headerBar = read('src/renderer/src/components/HeaderBar.tsx')
-    expect(headerBar.indexOf('className={`live-switch')).toBeGreaterThan(0)
-    expect(headerBar.indexOf('<HeaderLanguageControls')).toBeGreaterThan(
-      headerBar.indexOf('className={`live-switch')
-    )
+    const menuOwner = read('src/main/headerMenu.ts')
+    expect(headerBar).toContain('<HeaderLanguageControls')
+    expect(headerBar).not.toContain('className={`live-switch')
+    expect(menuOwner).toContain("click: () => done({ action: 'toggle-live' })")
   })
 
   it('removes needs_setup from close and quit gates', () => {

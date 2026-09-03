@@ -400,6 +400,18 @@ export class ListenPipeline {
     return { ...this.status }
   }
 
+  /** S60: initial projection for a newly opened caption renderer. */
+  getTranscriptSegments(): TranscriptSegment[] {
+    return [...this.sessionSegments.values()]
+      .sort((a, b) => a.startMs - b.startMs || a.id.localeCompare(b.id))
+      .map((segment) => ({
+        ...segment,
+        ...(segment.translations ? { translations: { ...segment.translations } } : {}),
+        ...(segment.translationStates ? { translationStates: { ...segment.translationStates } } : {}),
+        ...(segment.translationOutcomes ? { translationOutcomes: { ...segment.translationOutcomes } } : {})
+      }))
+  }
+
   /** T124: rendererへ公開済みのLiveMinutes現在値を防御的コピーで返す。 */
   getLiveMinutes(): LiveMinutes | null {
     const current = this.liveMinutesSnapshot

@@ -27,7 +27,9 @@ describe('T134/J-6 main process last-resort hardening', () => {
     expect(source).toContain('lifecycleJournal?.recordProcessFault(')
   })
 
-  it('window-all-closedは従来どおりmacOSを含めapp.quitする', () => {
-    expect(source).toMatch(/app\.on\('window-all-closed', \(\) => \{\s*app\.quit\(\)\s*\}\)/)
+  it('macOSはwindow 0でも会議を保ち、他OSだけ明示終了する', () => {
+    expect(source).toMatch(/app\.on\('window-all-closed',[\s\S]*process\.platform !== 'darwin'[\s\S]*app\.quit\(\)/)
+    expect(source).toContain("app.on('activate', () => {")
+    expect(source).toContain('restoreMainWindow?.()')
   })
 })

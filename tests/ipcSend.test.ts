@@ -7,6 +7,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   isWindowUsable,
+  registerBroadcastWindow,
   registerLastResortProcessHandlers,
   sendToWindow,
   withUsableWindow
@@ -49,6 +50,32 @@ describe('IPC送信ガード', () => {
     const w = win({ webContents: { isDestroyed: () => false, send } })
     expect(sendToWindow(w, 'ch', 42)).toBe(true)
     expect(send).toHaveBeenCalledWith('ch', 42)
+  })
+
+  it('S60: primary不在でも登録済みcaptionへ同じpayloadを1回broadcastする', () => {
+    const send = vi.fn()
+    const caption = win({ webContents: { isDestroyed: () => false, send } })
+    const unregister = registerBroadcastWindow(caption)
+    try {
+      expect(sendToWindow(null, 'listen:transcript', { id: 's1' })).toBe(true)
+      expect(send).toHaveBeenCalledTimes(1)
+      expect(send).toHaveBeenCalledWith('listen:transcript', { id: 's1' })
+    } finally {
+      unregister()
+    }
+    expect(sendToWindow(null, 'listen:transcript', { id: 's2' })).toBe(false)
+  })
+
+  it('S60: primary自身が登録済みでも二重送信しない', () => {
+    const send = vi.fn()
+    const primary = win({ webContents: { isDestroyed: () => false, send } })
+    const unregister = registerBroadcastWindow(primary)
+    try {
+      expect(sendToWindow(primary, 'app:status', 42)).toBe(true)
+      expect(send).toHaveBeenCalledTimes(1)
+    } finally {
+      unregister()
+    }
   })
 
   it('送信中に破棄されるレースでも例外を外へ出さない', () => {

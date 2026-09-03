@@ -108,7 +108,9 @@ export function showPaneMenu(
   })
 }
 
-export type HeaderMenuResult = { action: 'none' | 'reset' | 'export' }
+export type HeaderMenuResult = {
+  action: 'none' | 'reset' | 'export' | 'toggle-recording' | 'toggle-live' | 'show-caption'
+}
 
 /**
  * S26-7: ヘッダー「…」オーバーフローメニュー(ネイティブ)。
@@ -118,7 +120,14 @@ export type HeaderMenuResult = { action: 'none' | 'reset' | 'export' }
  */
 export function showHeaderMenu(
   window: BrowserWindow | null,
-  state: { hasTranscript: boolean; exporting: boolean }
+  state: {
+    hasTranscript: boolean
+    exporting: boolean
+    listening: boolean
+    recording: boolean
+    live: boolean
+    liveAvailable: boolean
+  }
 ): Promise<HeaderMenuResult> {
   return new Promise((resolve) => {
     let resolved = false
@@ -129,6 +138,29 @@ export function showHeaderMenu(
       }
     }
     const menu = Menu.buildFromTemplate([
+      {
+        label: '字幕ウィンドウを表示',
+        accelerator: 'Control+Alt+Space',
+        click: () => done({ action: 'show-caption' })
+      },
+      { type: 'separator' },
+      {
+        label: state.recording
+          ? '会議音声の保存を停止'
+          : '会議音声を保存…',
+        type: 'checkbox',
+        checked: state.recording,
+        enabled: state.listening,
+        click: () => done({ action: 'toggle-recording' })
+      },
+      {
+        label: state.live ? '同時通訳を停止' : '同時通訳を開始',
+        type: 'checkbox',
+        checked: state.live,
+        enabled: state.live || state.liveAvailable,
+        click: () => done({ action: 'toggle-live' })
+      },
+      { type: 'separator' },
       {
         label: 'スレッド更新(ログ・議事録を初期化して新しい会議へ)…',
         click: () => done({ action: 'reset' })

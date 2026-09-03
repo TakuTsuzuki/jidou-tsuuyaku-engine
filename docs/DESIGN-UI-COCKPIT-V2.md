@@ -6,8 +6,9 @@
 > **読み方**: §2(IA)と §2.7(操作アクセス経路の設計原則)だけで実装の大半に足りる。
 > §1・§9.2・§11 は決定の経緯([CORE-0b](PRINCIPLES.md#core-0b) の「前提」に相当)。
 >
-> **状態(2026-08-11)**: §2〜§4・§10 は S21〜S26 として実装済み。
-> §7(字幕小窓)は S23、§8(オフライン劣化)は S24 として**予約・未実装**。
+> **状態(2026-09-03)**: §2〜§4・§10 は S21〜S26 として実装済み。
+> §7(字幕レール・background動作・surface分離)は S60 として実装・実Electron検証済み。
+> §8(オフライン劣化)は S24 として**予約・未実装**。
 > §3(画面共有セーフティ)は S22-1 として実装当日に**廃止**
 > ([archive/SPECS-retired.md](archive/SPECS-retired.md))。
 > `COMMERCIAL-SPEC.md` は**未作成**(構想のみ。本書中の参照は保留の意)。
@@ -56,6 +57,14 @@
 > `ローカル処理`+唯一の`Login`操作へ集約する。録音/同時通訳は囲い付きチップと
 > ON/OFF文字の二重表示をやめ、ラベル+スイッチへ統一する。狭幅は意図的な複数行とし、
 > 折り返しによる偶発的なボタン列を作らない(SPECS S26-7(v3))。
+> **v1.11 2026-09-03(ユーザー決定)**: ⑮会議中の主表示を、全機能を常時見せるコクピットだけでなく
+> **相手の原文+自分向け訳に集中した縦長の字幕レール**として提供する。明示起動は本体を表示し、
+> ウィンドウを閉じてもsessionは継続でき、字幕レールだけでも使える。session状態とsurface状態を
+> 別の軸にし、window生成が二重captureを始める設計を禁止する。⑯themeはdark固定を撤回し、
+> macOS appearanceへ自動追従する。彩度の低いgraphite/warm-neutral、1色のaccent、hairline、
+> わずかな面の明度差で階層を作り、虹色・発光・大面積gradient・装飾的なAI表現を使わない。
+> ⑰v1.10の録音/同時通訳の常設switchも撤回し、native overflowへ収納する。実行中だけ小さな
+> semantic indicatorを残し、主操作「開始」と言語選択へ視線を集中させる。
 > 位置づけ: **商用化仕様書(COMMERCIAL-SPEC.md、別スレッド執筆中)のUI章の詳細版**。
 > 課金UI(プラン画面・残量表示)は本書では**枠の確保のみ**行い、詳細は仕様書側に委ねる。
 > 主参考: **Kanary Voice**(https://kanary.download/ja/voice、キャプチャ
@@ -88,7 +97,7 @@
 | 🔄 スレッド更新(確認ダイアログ付き) | HeaderBar | R20 / S13-1 / S26-7 | 低頻度操作として常設せず「…」ネイティブメニューへ収納(履歴設計 §4 により「初期化=現セッションの保存完了+新セッション開始」の意味づけを明確化) |
 | `相手の言語`→`自分の言語`の常設2 select | HeaderBar | S1-1 / S11-1 / R23 | profileの使用言語を候補にし、1 select変更は編集対象fieldだけを更新する。same-language pairも選択可能。mode/opener/popoverは置かない。ライブ切替・訳バックフィル S11-2 は維持 |
 | ● 開始 / ■ 停止 | HeaderBar | R1〜R9 起点 | セッション操作群の先頭。画面で唯一の高emphasisボタンとする |
-| 音声保存 / 同時通訳スイッチ | HeaderBar | S47 / R19 v4 / S8-10 | ラベル+スイッチ。個別のcapsule枠とON/OFF文字は置かない。同時通訳のツールチップは「翻訳AI音声のみを相手へ送出」とする |
+| 音声保存 / 同時通訳 | HeaderBar | S47 / R19 v4 / S8-10 | 常設controlから外し「…」ネイティブメニューへ収納する。実行中だけ小さなsemantic dotを表示し、capsule・ON/OFF文字・独立switchを並べない。同時通訳の説明は「翻訳AI音声のみを相手へ送出」とする |
 | 📝 議事録(手動エクスポート) | HeaderBar | S12-3 / S5-1 | ヘッダーに維持(自動保存 S12-1 は継続。エクスポート=登録フォルダへの書き出しと再定義。**Inkdown連携は廃止**=§9.4) |
 | ⚙ 設定 | HeaderBar | S2-9 / S2-10 | ヘッダーに維持 |
 | 処理状態・利用状況・認証操作 | HeaderBar | S26-7 / S54 | 状態はplain label、操作は1つのbutton。契約・mode・将来操作を複数badgeに分解しない |
@@ -269,7 +278,8 @@ macOS HIGの定石を本製品の規範として明文化する。**以後、操
 | 操作 | 対象上の直接操作(左クリック) | 右クリック | …メニュー | キーボード |
 |---|---|---|---|---|
 | Listen開始/停止 | ◎ ヘッダー「● 開始」 | — | — | — |
-| 同時通訳ON/OFF | ◎ ヘッダートグル | — | — | — |
+| 同時通訳ON/OFF | — | — | ◎ ヘッダー「…」のnative checkbox | — |
+| 字幕レール表示 | ◎ 字幕レールの「本体」/閉じる | — | ◎ ヘッダー「…」 | ◎ ⌃⌥Space |
 | pair変更 | ◎ Headerの`相手の言語`→`自分の言語`常設select | — | — | ◎ Tab/矢印、select 1操作=pair+current modeのatomic command |
 | 逐次通訳 | ◎ ドラフト欄+🔊 | — | — | ◎ Fn2回/⌥Space |
 | 新しい会議(スレッド更新) | ★ サイドバーヘッダの新規会議ボタン(square.and.pencil相当。メモ.appの新規ノートと同位置) | — | ◎ | — |
@@ -435,43 +445,83 @@ interface StructuredMinutes {
 - R23: 要約言語は自分の言語設定に追従(現行 MinutesGenerator の lang 引数どおり)。
   R24 の資料注入が入った場合、要約プロンプトへも同じ蒸留物枠組みが乗る(本書では枠のみ)
 
-## 7. ライブ字幕フローティング小窓(バイリンガル)
+## 7. 会議を邪魔しない字幕レールとbackground動作
 
-Kanary の「2言語が並んで表示」するフローティング字幕を、本製品の既存データ購読で実現する。
+前提(CORE-0b): 通訳中に最も頻繁に必要なのは「相手がいま何と言ったか」と、その直前数件を
+短期記憶の外へ退避すること。履歴・議事録・設定は会議後または必要時に本体で見ればよく、
+会議中ずっと3カラムを前面へ置く必要はない。一方、明示起動時から小窓だけを出すと初見利用者は
+製品全体と開始状態を理解しにくい。そこで本体を標準面、字幕レールを補助面とし、どちらも同じ
+process-wide sessionを読むだけにする。
 
-### 7.1 ウィンドウ仕様
+### 7.1 sessionとsurfaceの直交
 
-- 別 `BrowserWindow`: frameless・`alwaysOnTop('screen-saver')`・
-  `visibleOnAllWorkspaces(true)`(フルスクリーンの Zoom/Meet の上にも出す)・
-  resizable。既定サイズ 720×160、位置・サイズ・フォント倍率は UserSettings へ永続化
-- `setContentProtection(true)` 既定ON(§3.2-4。自分専用ビューを共有相手に見せない)
-- ドラッグ移動: ウィンドウ全域 `-webkit-app-region: drag`(ボタン類のみ no-drag)
-- 開閉: ヘッダーの 🪟 トグル+アプリメニュー。コクピット本体の最小化とは独立に存続
-  (**小窓だけ出して本体は Dock へ、が主ユースケース**)
-- IPC: main の既存ブロードキャスト(TRANSCRIPT / TRANSLATION / STATUS / SPEAK_STATE)を
-  小窓の webContents へも送るだけ(送信先を「全ウィンドウ」へ一般化。チャンネル定数・
-  ペイロードは無変更。preload は本体と共用)
+```text
+session: inactive | starting | active | stopping | failed
+surface: hidden | main | caption-rail | main+caption-rail
+```
 
-### 7.2 表示仕様
+- 明示的なFinder/Dock起動は本体を必ず表示する。Dock再activationも本体を復元する
+- `Command+W`または最後のwindowを閉じてもmacOSではapp/sessionを終了しない。`Command+Q`だけが
+  既存の有界cleanupを通ってappを終了する。表示0枚でもcapture/STT/保存はmain processで継続する
+- windowのopen/closeはsurfaceだけを変え、`LISTEN_START`を暗黙に呼ばない。hotkeyの「クイック字幕」
+  だけは明示コマンドとして、inactiveなら1回だけStartして字幕レールを表示する
+- 二つのwindowは同じstatus/transcript streamを購読するviewであり、音声process・meeting ID・
+  billing sessionを作らない。片方のrendererが落ちても音声はmainで継続する(CORE-1/CORE-6)
+
+### 7.2 字幕レールのwindow契約
+
+- 別 `BrowserWindow`: frameless・resizable、既定420×520、最小320×180。`alwaysOnTop('floating')`、
+  `visibleOnAllWorkspaces(true, { visibleOnFullScreen: true })`。`showInactive()`で表示し、Zoom/Meetや
+  presentationのkeyboard focusを奪わない。`screen-saver` levelはsystem UIまで覆うため使わない
+- 最初は現在displayの右端へ16pt余白で置く。移動・resize後のboundsを保存し、display構成変更後は
+  `screen.getDisplayMatching`のworkAreaへclampする。画面外の保存値をそのまま復元しない
+- `setContentProtection(settings.screenShareProtection)`を本体と同じauthorityから適用する
+- toolbar以外はpointer操作を要求しない。上端のdrag region、閉じる、常時前面の状態、
+  「本体を開く」を持つ。閉じてもsessionは継続するとtooltipとaccessible nameで明示する
+- `Control+Option+Space`を既定のクイック字幕hotkeyとする。登録失敗時は既存shortcutを奪わず、
+  本体statusへ「ショートカットを登録できませんでした」と1回だけ出す。既存`Option+Space`の
+  逐次通訳hotkeyとは別commandであり、同じgestureへ二つの意味を重ねない
+- caption surfaceは同一のself-contained preloadを`--jido-surface=caption`で分岐し、closed command
+  (`caption:close` / `caption:open-main`)とstatus/transcript/language snapshotだけを公開する。
+  status/transcriptは既存payloadを全rendererへbroadcastし、API key・token・音声PCMは渡さない
+
+### 7.3 表示仕様
 
 ```
 ┌───────────────────────────────────────────────┐
-│ S1  We're committing to CSV in this quarter.  │ ← 原文(相手の言語)大
-│     エクスポートは今四半期にCSV対応を行います。   │ ← 自分の言語訳 小
-│ me  では見積もりに進みましょう。(partial…)      │
+│  エクスポートは今四半期にCSV対応します。          │ ← 自分向け訳・主
+│  We're committing to CSV in this quarter.      │ ← 相手の原文・従
+│                                                │
+│  では価格の確認に進みましょう。                  │
+│  Let's move on to pricing.                     │
 └───────────────────────────────────────────────┘
 ```
 
-- 直近 N 発話(既定2)を表示。partial は原文行のみグレー(S3-6 と同規則)、確定後に訳行が
-  ストリーミングで埋まる(S2-2)。表示行の決定は純関数 `subtitleLine`(小窓専用=§2.4。
-  S2-8 の「subtitle出力は指定言語の訳文1つのみ」に整合)
-- **バイリンガル=原文+自分の言語訳**を既定とし、表示言語は本体の言語設定に追従
-  (R23: 言語ペアはハードコードしない。小窓独自のセレクタは置かない=シンプルさ優先。
-  必要になったら Phase 3 で検討)
-- live(同時通訳)中は最下行に自分の送出訳カラオケ(S18-1 のデータをそのまま購読)を
-  1段表示するオプション(既定ON。相手に聞こえている内容の確認は R19 運用の安心材料)
-- 無発話 10 秒でウィンドウを半透明化(ホバーで復帰)。クリックスルーはしない
-  (移動・リサイズ操作と両立しないため。要望が出たら「ロックモード」として追加)
+- **相手レーンだけ**を履歴として表示し、自分の常時文字起こしは既定で混ぜない。通訳送出中だけ、
+  最下部の小さな状態行で送出訳を示す。自分専用windowは必要性が実測されるまで追加しない
+- 自分向け訳を17px/semiboldの主情報、相手原文を12px/regularの従情報とする。訳がまだ無いpartialは
+  原文を主位置に一時表示し、確定訳到着で同じcard内を更新する。言語ペアは本体に追従し、独自selectは置かない
+- rendererは最大100発話を保持するが、既定高さでは新しい3件程度だけが見える。下端が最新で、
+  縦に伸ばすほど過去が増える。手動で上へscrollしたらauto-followを停止し、新着を勝手に追わず
+  `新しい発話 N件・最新へ`を出す。最新へ戻した時だけfollowを再開する
+- idleの大きな空状態や設定説明は置かない。開始前は「クイック字幕は待機中」、active無発話時は
+  「聞いています」の1行だけ。10秒無発話で全windowを薄くする演出は、見失いや状態誤認を生むため撤回する
+- cardを囲いすぎず、group間の余白と1px separatorで履歴を形成する。speaker番号は複数相手が実際に
+  確定した場合だけ小さく表示し、内部`S?`やengine名を見せない
+
+### 7.4 視覚言語(theme / material / motion)
+
+- system light/darkへ即時追従し、製品内のtheme toggleは置かない。darkは黒ではなく低彩度graphite、
+  lightは純白ではなくwarm-neutralをcanvasにする。accentは低彩度blue 1色に絞り、success/warning/dangerは
+  状態の意味がある箇所だけで使う
+- gradientは大面積の装飾に使わず、canvas上の2〜3%の明度差とtoolbarのごく薄い縦方向toneだけに限定する。
+  glow、紫-青gradient、glassmorphism、星・sparkle・ロボットicon、過剰なpillを禁止する
+- 面の階層は`canvas / surface / raised`の3段、境界は半透明hairline、shadowはfloating windowとpopoverだけ。
+  controlsを全て枠で囲わず、主action 1つ・通常action・plain stateの3階層を守る
+- fontはsystem UI。数字はtabular、本文は日本語/Latinとも行高1.45以上。mainの密度は8pt grid、
+  captionは12pt基準。interactive targetは最低28×28pt、keyboard focus ringは色だけでなく2px outline
+- motionは120〜180msのopacity/transformに限定し、`prefers-reduced-motion`では無効化する。
+  transcript arrivalでlayoutを跳ねさせず、scroll位置をユーザーから奪わない
 
 ## 8. オフライン劣化動作のマトリクス
 
@@ -513,7 +563,7 @@ Kanary の「2言語が並んで表示」するフローティング字幕を、
 | フェーズ | 内容 | 根拠 |
 |---|---|---|
 | **P1(初回リリースに入れる)** | ①3カラム骨格(上下貫通サイドバー+SpeakBarのログ下端ドック化+右パネル議事録+中央全縦化+リサイズスプリッタ§2.6)②履歴データ設計(jsonl+index+md逆パース)と一覧・閲覧 ③要約の構造化(StructuredMinutes+右パネル表示)④画面共有セーフティ(🛡+contentProtection)⑤オフラインバッジとグレーアウト表示 ⑥設定画面の再構成(§10。Inkdown削除+デバイス状態表示)⑦stale文言修正(§9.3) | 商用の顔になる骨格+「履歴が見える」「共有しても安全」は商談デモの前提条件 |
-| **P2** | ①フローティング字幕小窓 ②全文検索 ③要約の後追い再生成・コピー | 小窓は別ウィンドウ基盤(IPC一般化)が P1 の安定後が安全。検索は履歴データが溜まってから価値が出る |
+| **P2** | ①字幕レール(S60で実装済み) ②全文検索 ③要約の後追い再生成・コピー | 字幕レールはsession非依存window基盤へ収束済み。検索は履歴データが溜まってから価値が出る |
 | **P3** | ①録音プレイヤー(波形+シーク)②R24 資料注入UI(設定の添付欄)③課金UI実装(COMMERCIAL-SPEC 確定後)④ローカルLLM明示既定の設定 | 依存先(商用仕様書・サーバ側)が未確定 |
 
 各フェーズとも完了の定義(CLAUDE.md)に従う: 純関数(subtitleLine /
@@ -618,7 +668,8 @@ S24(オフライン劣化)・S25(設定画面・デバイス状態表示)** を�
 - 設定画面は §10 の節構成へ再構成し、現在のマイク等のデバイス状態を可視化(v1.2)
 - Inkdown連携は廃止(§9.4)
 - レイアウト骨格・その他の設計はレビュー済み(「ざっくりこれで大丈夫」)
-- 初版themeはレビュー済みのダーク配色へ固定し、system appearanceによる自動反転を行わない。将来ライト配色を提供する場合も、明示的な製品設定によるopt-inとし、機能修正と同時に配色・デザインパターンを変更しない
+- themeはsystem appearanceへ自動追従する(v1.11で旧dark固定決定を上書き)。製品内toggleは置かず、
+  dark/lightの双方を同じsemantic tokenとcontrast基準で検証する
 
 ### 11.2 未決(選択肢+推奨)
 
@@ -645,7 +696,12 @@ S24(オフライン劣化)・S25(設定画面・デバイス状態表示)** を�
   contentProtection ON 時に Zoom/Meet/QuickTime 録画へアプリが映らない(実機)
 - 履歴: 旧形式 md のみのセッションが一覧に出て閲覧できる。stamp 互換。Inkdown 連携の
   削除後も既存 Vault へ保存済みの md が壊れない(アプリは以後touchしないだけ)
-- 字幕小窓: 非既定言語ペア(zh 含む)での原文+訳表示(R23。V系フィクスチャ再利用)
+- 字幕レール: 非既定言語ペア(zh含む)で、訳主/原文従、相手レーンだけ、manual scroll中の新着保持、
+  resizeで履歴量が増える。表示/close/reopenでmeeting ID・capture process数が変わらない
+- 明示起動でmain 1枚、`Command+W`後はprocess/session継続、Dock activationでmain復元、
+  `Control+Option+Space`でfocusを奪わずcaption 1枚だけが現れる。shortcut競合時は既存ownerを奪わない
+- 320×180/420×520/720×240と複数displayのworkArea変更で、toolbar・最新訳・最新へbuttonが画面外へ出ない
+- system light/dark、Increase Contrast、Reduce Motionで意味・階層・focusが保たれ、色だけの状態表現がない
 - 設定の音声デバイス表示: 表示されるマイク名が実際のキャプチャデバイスと一致し、
   S7-18 フェイルオーバー発動時に理由つきで追従する(実機)
 - オフライン: ネットワーク遮断状態で ✅ 列の機能が全て動き、グレーアウト理由が表示される。
@@ -1021,7 +1077,7 @@ locale事前選択は`ja-*`、`en-*`、`ko-*`、`zh-CN/zh-SG/zh-Hans`だけを�
 - interactive targetは24×24 CSS px以上またはWCAG 2.2 SC 2.5.8のspacing例外を満たし、macOS主要controlは
   28×28pt相当を標準とする。focus ringは常時可視でsticky/scroll/overlayに隠れない。
 - keyboard、macOS Full Keyboard Access、VoiceOver、200% zoom、400% text spacing、reduced motion、
-  system light/darkの双方で同じダーク配色が維持されることとcontrastを検証する。色だけのstatusは禁止。
+  system light/darkの双方で意味と階層を維持しながら配色が追従することとcontrastを検証する。色だけのstatusは禁止。
 - Personal/Commercialはcatalog、controller、Wizard、Checklist、Header、Settings節を共用する。同じfixtureの
   DOM/accessibility tree/screenshotにedition差を許さない。
 - profileはlocal-only。network、login、課金状態に依存せず、言語設定だけでCommercial IPC/APIを増やさない。
@@ -1033,7 +1089,7 @@ stable-key JSON+LF UTF-8 canonical equality、malformed/truncated/step不整合/
 future read-only、raw SHA resetのatomic quarantine成功/失敗/stale/response loss、hydrate generation連打/late resultを検証する。
 (2) Step 1/2の57検索とorphan説明、
 (3) ar/he/fa/urのbidi isolationと方向accessible sentence、(4) capability詳細のkeyboard/VoiceOver/Escape focus return、
-(5) 100%/200% zoom・400% text spacingでtarget size/focus-not-obscured、(6) system light/dark双方で自動反転せず同じダーク配色を維持したWCAG 2.2 AA contrast、
+(5) 100%/200% zoom・400% text spacingでtarget size/focus-not-obscured、(6) system light/dark双方でsystem appearanceへ追従したWCAG 2.2 AA contrast、
 (7) Headerの2 selectのlabel/value/order/AX、same option disabled、pending disabled、atomic command、rollback/retry、
 combined opener/mode/popover不在、(8) Personal/Commercial同fixtureのDOM/AX/PNG parityを
 component test→Playwright Electron→macOS実機の順で先にredにする。

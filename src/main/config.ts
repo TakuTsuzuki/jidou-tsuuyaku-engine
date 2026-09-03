@@ -508,7 +508,8 @@ export const config = {
     }
   },
   hotkeys: {
-    pushToTalk: 'Alt+Space'
+    pushToTalk: 'Alt+Space',
+    quickCaption: 'Control+Alt+Space'
   }
 }
 

@@ -102,7 +102,7 @@ describe('T124 / S43-5 renderer state resync', () => {
     render(<App />)
 
     await waitFor(() => {
-      expect(screen.getByRole('switch', { name: /同時通訳/u })).toHaveAttribute('aria-checked', 'true')
+      expect(screen.getByRole('button', { name: /その他の操作（同時通訳中）/u })).toBeVisible()
     })
     expect(screen.getByText(/同時通訳中/u)).toBeVisible()
     expect(screen.getByText(liveMinutes.currentIssue)).toBeVisible()

@@ -64,6 +64,7 @@ import { parseMoneySnapshot } from './billing/types'
 import { billingModeForSpeakPhase, quotaBadgePresentation } from './billing/format'
 import { resolveResponsivePanels, type CompactPanel } from './responsiveLayout'
 import { isMinutesDetail, type MinutesDetail } from '@shared/minutesDetail'
+import { LOCAL_MEETING_RETENTION_DISCLOSURE_JA } from '@shared/retention'
 
 function billingParityEvents(name: unknown): readonly BillingEvent[] | null {
   const purchase = (
@@ -657,11 +658,32 @@ export function App(): React.JSX.Element {
   // 実処理(確認ダイアログ・状態更新)はここで行う
   const hasTranscript = segments.some((s) => s.isFinal)
   const openOverflowMenu = useCallback(() => {
-    void window.cockpit?.headerMenu?.({ hasTranscript, exporting }).then((r) => {
+    const listening = status?.listening ?? false
+    const recording = status?.recordingEnabled ?? false
+    const live = speakState.phase === 'live'
+    const liveAvailable = listening && status?.processingMode !== 'local' && status?.cloudActive !== false
+    void window.cockpit?.headerMenu?.({
+      hasTranscript,
+      exporting,
+      listening,
+      recording,
+      live,
+      liveAvailable
+    }).then((r) => {
       if (r?.action === 'reset') void resetThread()
       if (r?.action === 'export') void exportMinutes()
+      if (r?.action === 'show-caption') void window.cockpit?.captionShow()
+      if (r?.action === 'toggle-live') void window.cockpit?.speakLive(!live)
+      if (r?.action === 'toggle-recording') {
+        if (!recording && !window.confirm(
+          `相手の許可を得た会議だけ音声を保存してください。\n\n${LOCAL_MEETING_RETENTION_DISCLOSURE_JA}\n\nこの会議の音声保存を開始しますか？`
+        )) return
+        void window.cockpit?.setRecording(recording
+          ? { enabled: false }
+          : { enabled: true, policyVersion: 'recording-v1', attestedAt: new Date().toISOString() })
+      }
     })
-  }, [hasTranscript, exporting, resetThread, exportMinutes])
+  }, [hasTranscript, exporting, status, speakState.phase, resetThread, exportMinutes])
 
   // S26-8⑧: ペインメニュー(オブジェクト→ペイン→グローバルの3層)。表示はmain、実行はここ
   const openPaneMenu = useCallback(
@@ -764,10 +786,6 @@ export function App(): React.JSX.Element {
             : applyLayout({ ...layout, rightVisible: !layout.rightVisible }, true)}
           onOpenMenu={openOverflowMenu}
           onToggleListen={() => void toggleListen()}
-          onToggleRecording={() => void window.cockpit?.setRecording(status?.recordingEnabled
-            ? { enabled: false }
-            : { enabled: true, policyVersion: 'recording-v1', attestedAt: new Date().toISOString() })}
-          onToggleLive={() => void window.cockpit?.speakLive(speakState.phase !== 'live')}
           onOpenSettings={() => {
             setSettingsFocus(null)
             setShowSettings(true)

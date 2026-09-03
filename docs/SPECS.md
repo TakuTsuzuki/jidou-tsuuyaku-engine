@@ -93,6 +93,19 @@ Apple最下位+幻覚傾向(AP-20)というユーザー決定。S27-1〜S27-6 �
 |---|---|---|
 | S59-1 | **sherpa speaker embeddingの同期native推論はhelperの親I/O threadで実行しない**。推論はworker threadへ隔離し、親helperはstdin EOF / SIGTERMを推論中でも受理して直ちに全processを終了する。Electron main側はrequest timeout・startup retry・Listen closeのどの停止でも対象childを追跡から外す前に強制終了し、旧childが生存中に次世代を起動しない。親main/test hostの終了後に`speaker-embed-helper`をPPID 1・CPU稼働で残さない。話者埋め込み失敗は従来どおり当該Listenを`S?`へ縮退し、STT/翻訳を止めない | `speakerEmbedLifecycle.test.ts`(推論worker busy中のstdin EOF、SIGTERM無視fixtureのtimeout/retry後child 0、restored正常応答) + `speakerEmbedResolution.test.ts` |
 
+### S60. session非依存surfaceと字幕レール(2026-09-03、ユーザー決定)
+
+前提(CORE-0b): 会議中の主価値は相手の直近発話を理解・保持することであり、履歴・議事録・設定を
+常時前面に置くことではない。一方、音声sessionはwindowより長命で、rendererの有無に依存させない。
+
+| ID | 仕様 | 検証 |
+|---|---|---|
+| S60-1 | **session状態とsurface状態を直交させる**。明示起動/Dock activationはmainを表示する。macOSで最後のwindowを閉じてもappとactive Listenは終了せず、`Command+Q`だけが既存cleanupを通す。main/captionの生成・close・renderer crashはcapture/STT/meeting/billing sessionを開始・複製・停止しない。main不在でもmain processはstatus/transcriptを所有する | `windowSurfaceState.test.ts` + Electron surface E2E |
+| S60-2 | **字幕レールは相手発話に集中した単一の補助window**。420×520既定、320×180最小、resizable、floating always-on-top、all Spaces/fullscreen visible、`showInactive`で会議appのfocusを奪わない。保存boundsはworkAreaへclampし、content protectionはmainと同じ設定に従う。caption closeはsessionを止めず、本体を開く操作は既存mainを復元する | `windowSurfaceState.test.ts` + Electron surface E2E |
+| S60-3 | **字幕表示は訳を主、原文を従とし、相手レーンだけを最大100件保持する**。既定高さでは直近約3件、resizeで過去を増やす。manual scroll中は位置を維持して新着件数を表示し、`最新へ`でのみfollowを再開する。partialは原文を主位置に一時表示し、訳到着で同じcardを更新する。same-language/zh等の非既定pairも同じ純関数を通す | `captionProjection.test.ts` + `captionRail.test.tsx` + screenshot E2E |
+| S60-4 | **クイック字幕hotkeyは既存逐次通訳hotkeyと分離する**。既定`Control+Option+Space`はinactive時だけListenをsingle-flightで開始してcaptionを表示し、active時はsurfaceだけをtoggleする。登録失敗は既存shortcutを奪わず、1回だけ可視通知する。window操作からListen開始を暗黙実行する別経路を増やさない | `windowSurfaceState.test.ts` + Electron surface E2E |
+| S60-5 | **視覚themeはsystem light/darkへ追従するsemantic tokenだけで構成する**。graphite/warm-neutralのcanvas、単一blue accent、3段surface、hairline、限定shadowを用い、装飾gradient/glow/過剰pillを置かない。主actionはviewごとに1つ。Reduce Motion/Increase Contrast/keyboard focusを保ち、320px〜1440pxで横overflowを出さない | `premiumTheme.test.ts` + light/dark/compact screenshot E2E |
+
 ### S11. 言語のライブ切替
 | ID | 仕様 | 検証 |
 |---|---|---|
@@ -413,7 +426,7 @@ EpiAgent `TranslationRouter` / `StreamingResampler` の音声送信経路を忠�
 | S26-6 | **履歴の整理と基本操作(メモ.app型)**: サイドバー上段=フォルダ(常設「すべての会議」+ユーザーフォルダ、件数バッジ)、下段=選択フォルダ内の会議。フォルダ分類・表示名は`userData/history-meta.json`のみに持ち、会議本体(md/wav)は無改変。**右クリック=ネイティブコンテキストメニュー**(会議: 名前を変更/フォルダへ移動/Finderで表示/ゴミ箱へ入れる。フォルダ: 名前を変更/削除)。削除は`shell.trashItem`(可逆)で対象に**会議フォルダ`sessions/<stamp>/`丸ごと**を含む(S35-1: 削除=フォルダ削除)。Finderで表示は新形式なら会議フォルダを開く。フォルダ削除は中の会議を未分類へ戻すのみ(データ非破壊)。**リネームはダブルクリックまたはメニューからinline編集**(Enter確定/Escキャンセル、空文字で日時タイトルへ復帰)。閲覧中の会議が削除されたらライブ表示へ自動復帰 | `history.test.ts`(メタ純関数)+実機 |
 | S21-1 | **右パネル=リアルタイム議事録**: LiveMinutesを構造化表示(いまの論点/概要/主張/決定事項/アクションアイテム/未解決の問い)。`LiveMinutes.overview`/`actionItems`は追加フィールド(旧データ互換のためoptional)。[コピー]でMarkdown整形をクリップボードへ | typecheck+実機 |
 | S22-2 | **画面キャプチャ除外**: `BrowserWindow.setContentProtection`(macOS: NSWindow.sharingType=.none)でコクピットを画面共有・録画から除外。`UserSettings.screenShareProtection`(既定ON)で切替可、設定変更は稼働中ウィンドウへ即時反映 | 実機(Zoom/QuickTime録画) |
-| S26-7(v4) | **ヘッダーの情報設計**: 操作と状態を同じcapsule語彙で並べない。最重要操作は先頭の「● 開始」1つ。セッション中に使う「音声を保存」/「同時通訳」は囲い付きチップでなくラベル+スイッチとし、ON/OFF文字をノブ位置と二重表示しない。Commercialの未認証時は非操作の「ローカル処理」と操作「ログイン」だけを表示し、`mode:`/利用可否/将来の操作を複数badgeへ分裂させない。認証後も操作は残量またはチャージの1つに集約する。Personalのprovider直課金説明は設定内を正本入口とし、会議中のヘッダーへ恒常CTAを重複表示しない。低頻度操作は「…」、設定はSVGアイコンへ収納する。改行はウィンドウ全体でなく左右パネルを除いた実ヘッダー幅で判定し、1120px以下は言語、800px以下は状態、520px以下はセッションオプションも別行にする。アプリ名はOSタイトルバーと重複させない | `commercialAdmission.test.tsx` + `commercialHeaderUx.e2e.ts` + 1440/1280×640/934/320px実描画 |
+| S26-7(v5) | **ヘッダーの情報設計**: 操作と状態を同じcapsule語彙で並べない。最重要操作は先頭の「● 開始」1つ。セッション設定の「音声保存」/「同時通訳」は常設switchにせずnative overflowへ収納し、実行中だけ小さなsemantic indicatorを表示する。Commercialの未認証時は非操作の「ローカル処理」と操作「ログイン」だけを表示し、`mode:`/利用可否/将来の操作を複数badgeへ分裂させない。認証後も操作は残量またはチャージの1つに集約する。Personalのprovider直課金説明は設定内を正本入口とし、会議中のヘッダーへ恒常CTAを重複表示しない。低頻度操作は「…」、設定はSVGアイコンへ収納する。改行はウィンドウ全体でなく左右パネルを除いた実ヘッダー幅で判定し、1120px以下は言語、800px以下は状態を別行にする。アプリ名はOSタイトルバーと重複させない | `commercialAdmission.test.tsx` + `commercialHeaderUx.e2e.ts` + 1440/1280×640/934/320px実描画 |
 | S26-8(v2) | **操作アクセス経路の設計原則**(DESIGN-UI-COCKPIT-V2 §2.7のマトリクスが正): ①操作は結果が現れる対象の上に置く(名詞→動詞) ②主要操作は最低2経路(対象上の左クリック+メニュー)。**右クリックのみ・メニューのみの操作を禁止** ③リスト行の副次操作はホバー露出の「…」ボタン(左クリックで右クリックと同一のネイティブメニュー) ④状態表示はクリックで扱える場所への入口(LLMバッジ→設定APIキー節、経路警告→診断) ⑤破壊的操作は直接操作に置かずメニュー+可逆(Trash)のみ ⑥**全域のテキスト用コンテキストメニュー**(macOS標準): 編集欄=カット/コピー/ペースト/すべて選択、選択テキスト=コピー(`attachTextContextMenu`。Electronは既定で右クリックメニューを出さないため明示配線) ⑦発言ログのセグメント右クリック=「原文をコピー/原文+訳をコピー」(選択中はグローバルのコピーに譲る) ⑧**階層フォールバック**: コンテンツペイン上の右クリックは必ず「オブジェクト項目→ペイン項目→グローバル項目」の3層メニューを出す(`showPaneMenu`)。**ペイン上の右クリックが無反応であることを禁止**。発言ログ=セグメントコピー/すべてコピー/書き出す、議事録=コピー/書き出す ⑨**ペインヘッダの「…」**: 各ペインのヘッダ右端に「…」を置き、ペインの右クリックと同一メニューを左クリックで開ける(行「…」のペイン版) ⑩**どこからでも設定へ**: 全ペインメニューの末尾に「新しい会議を開始…」「設定…」を含める。具体の追加: 議事録パネルヘッダ「書き出す」/サイドバーヘッダ「新しい会議」/履歴行ホバー「…」/LLMバッジ・経路警告のクリック導線 | 実機(目視)+§2.7マトリクス照合 |
 | S25-1 | **設定画面の節構成**: アカウント(枠のみ)/APIキー/通訳操作/会議ブリーフ/音声デバイス/保存。音声デバイス節は読み取り専用の状態表示(いまキャプチャ中の実マイク・システム既定との一致・仮想マイク検出)+診断導線。デバイス選択UIは置かない(S7-7自動追従の不変条件) | typecheck+実機 |
 

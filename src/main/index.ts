@@ -5,10 +5,13 @@ import {
   dialog,
   globalShortcut,
   nativeImage,
+  nativeTheme,
+  screen,
   shell,
   systemPreferences
 } from 'electron'
 import { join } from 'node:path'
+import { readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { tmpdir } from 'node:os'
 import { defaultTmpRoots, isEphemeralUserData } from '@shared/ephemeralProfile'
@@ -125,10 +128,17 @@ import {
 } from './ipcTrust'
 import {
   registerLastResortProcessHandlers,
+  registerBroadcastWindow,
   sendToWindow,
   withUsableWindow
 } from './ipcSend'
 import { ProcessLifecycleJournal } from './lifecycleJournal'
+import {
+  clampCaptionBounds,
+  defaultCaptionBounds,
+  quickCaptionPlan,
+  type WindowBounds
+} from '@shared/windowSurface'
 
 let lifecycleJournal: ProcessLifecycleJournal | null = null
 registerLastResortProcessHandlers(undefined, (message, reason) => {
@@ -146,6 +156,11 @@ import {
 } from './pipeline/stt/WhisperModelManager'
 
 let cockpit: BrowserWindow | null = null
+let captionWindow: BrowserWindow | null = null
+let restoreMainWindow: (() => void) | null = null
+let startListenFromUserAction: (() => Promise<unknown>) | null = null
+let quickCaptionStartFlight: Promise<unknown> | null = null
+let currentScreenShareProtection = true
 let listen: ListenPipeline
 let speak: SpeakController
 let mic: MicSessionController | null = null
@@ -317,7 +332,7 @@ function openMicPrivacySettings(): void {
     .catch(() => {})
 }
 
-function createCockpit(screenShareProtection: boolean, onVisible?: () => void): void {
+function createCockpit(screenShareProtection: boolean, onVisible?: () => void): BrowserWindow {
   const window = new BrowserWindow({
     width: 1280,
     height: 640,
@@ -414,12 +429,152 @@ function createCockpit(screenShareProtection: boolean, onVisible?: () => void): 
   window.show()
   lifecycleJournal?.recordWindowShown()
   onVisible?.()
+  return window
+}
+
+const CAPTION_BOUNDS_FILE = 'caption-window-bounds.v1.json'
+
+function readCaptionBounds(): WindowBounds {
+  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+  const fallback = defaultCaptionBounds(display.workArea)
+  try {
+    const parsed = JSON.parse(readFileSync(join(app.getPath('userData'), CAPTION_BOUNDS_FILE), 'utf8')) as Partial<WindowBounds>
+    if (typeof parsed.x !== 'number' || typeof parsed.y !== 'number' ||
+      typeof parsed.width !== 'number' || typeof parsed.height !== 'number') return fallback
+    const remembered = { x: parsed.x, y: parsed.y, width: parsed.width, height: parsed.height }
+    const rememberedDisplay = screen.getDisplayMatching(remembered)
+    return clampCaptionBounds(remembered, rememberedDisplay.workArea)
+  } catch {
+    return fallback
+  }
+}
+
+function persistCaptionBounds(window: BrowserWindow): void {
+  if (window.isDestroyed()) return
+  const destination = join(app.getPath('userData'), CAPTION_BOUNDS_FILE)
+  const temporary = `${destination}.tmp`
+  try {
+    const bounds = window.getBounds()
+    writeFileSync(temporary, `${JSON.stringify(bounds)}\n`, { encoding: 'utf8', mode: 0o600 })
+    renameSync(temporary, destination)
+  } catch (error) {
+    console.warn(`[caption] could not persist window bounds: ${(error as Error).message}`)
+  }
+}
+
+function createCaptionWindow(screenShareProtection: boolean): BrowserWindow {
+  if (captionWindow && !captionWindow.isDestroyed()) return captionWindow
+  const bounds = readCaptionBounds()
+  const window = new BrowserWindow({
+    ...bounds,
+    minWidth: 320,
+    minHeight: 180,
+    title: '字幕 — 自動通訳くん',
+    frame: false,
+    show: false,
+    resizable: true,
+    minimizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#151719' : '#f3f2ef',
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      additionalArguments: ['--jido-surface=caption'],
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      webSecurity: true
+    }
+  })
+  captionWindow = window
+  window.setAlwaysOnTop(true, 'floating')
+  window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+  window.setContentProtection(screenShareProtection)
+
+  const rendererEntry = process.env.ELECTRON_RENDERER_URL ??
+    pathToFileURL(join(__dirname, '../renderer/index.html')).href
+  const entry = new URL(rendererEntry)
+  entry.searchParams.set('surface', 'caption')
+  const rendererWebContents = window.webContents
+  authorizeRendererWebContents(rendererWebContents, entry.href)
+  const unregisterBroadcast = registerBroadcastWindow(window)
+  let boundsTimer: ReturnType<typeof setTimeout> | null = null
+  const scheduleBoundsSave = (): void => {
+    if (boundsTimer) clearTimeout(boundsTimer)
+    boundsTimer = setTimeout(() => persistCaptionBounds(window), 250)
+  }
+  window.on('move', scheduleBoundsSave)
+  window.on('resize', scheduleBoundsSave)
+  window.on('closed', () => {
+    if (boundsTimer) clearTimeout(boundsTimer)
+    revokeRendererWebContents(rendererWebContents)
+    unregisterBroadcast()
+    if (captionWindow === window) captionWindow = null
+  })
+  rendererWebContents.on('will-navigate', (event) => event.preventDefault())
+  rendererWebContents.on('will-redirect', (event) => event.preventDefault())
+  rendererWebContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  rendererWebContents.on('did-finish-load', () => listen.announce())
+  rendererWebContents.on('render-process-gone', (_event, details) => {
+    lifecycleJournal?.recordRendererGone(details)
+    console.error(`[caption] renderer gone: reason=${details.reason} exitCode=${details.exitCode}`)
+  })
+  rendererWebContents.on('unresponsive', () => {
+    lifecycleJournal?.recordUnresponsive()
+    console.error('[caption] renderer unresponsive')
+  })
+
+  if (process.env.ELECTRON_RENDERER_URL) void window.loadURL(entry.href)
+  else void window.loadFile(join(__dirname, '../renderer/index.html'), { query: { surface: 'caption' } })
+  window.once('ready-to-show', () => window.showInactive())
+  return window
+}
+
+function showCaptionWindow(screenShareProtection: boolean): void {
+  if (captionWindow && !captionWindow.isDestroyed()) {
+    if (!captionWindow.isVisible()) captionWindow.showInactive()
+    return
+  }
+  createCaptionWindow(screenShareProtection)
+}
+
+function hideCaptionWindow(): void {
+  withUsableWindow(captionWindow, (window) => {
+    persistCaptionBounds(window)
+    window.hide()
+  })
+}
+
+function runQuickCaption(screenShareProtection: boolean): void {
+  const visible = !!captionWindow && !captionWindow.isDestroyed() && captionWindow.isVisible()
+  const plan = quickCaptionPlan({ listening: listen.getStatus().listening, captionVisible: visible })
+  if (plan.captionAction === 'hide') hideCaptionWindow()
+  else showCaptionWindow(screenShareProtection)
+  if (!plan.startListening || quickCaptionStartFlight) return
+  quickCaptionStartFlight = (startListenFromUserAction?.() ?? Promise.resolve()).catch(() => {
+    listen.announceMessage('聞き取りを開始できませんでした。本体ウィンドウで状態をご確認ください。')
+    restoreMainWindow?.()
+  }).finally(() => {
+    quickCaptionStartFlight = null
+  })
 }
 
 function setupHotkeys(settings: UserSettings): void {
   // ⌥Space: トグル型(録音開始→停止→barge-in)。権限不要のフォールバック
   if (!globalShortcut.isRegistered(config.hotkeys.pushToTalk)) {
-    globalShortcut.register(config.hotkeys.pushToTalk, () => speak.onHotkeyTap())
+    const registered = globalShortcut.register(config.hotkeys.pushToTalk, () => speak.onHotkeyTap())
+    if (!registered) listen.announceMessage('⌥Spaceは他のアプリが使用中です。設定から別の通訳キーを選べます。')
+  }
+  // S60: one shortcut owns only the quick-caption intent. A registration
+  // conflict stays visible; it never silently steals or replaces another app.
+  if (!globalShortcut.isRegistered(config.hotkeys.quickCaption)) {
+    const registered = globalShortcut.register(
+      config.hotkeys.quickCaption,
+      () => runQuickCaption(currentScreenShareProtection)
+    )
+    if (!registered) {
+      listen.announceMessage('クイック字幕のショートカット(⌃⌥Space)は他のアプリが使用中です。本体の「…」から字幕を開けます。')
+    }
   }
   // 登録キー(GUIで選択): 長押し/ダブルタップ録音(要 入力監視権限)
   stopFn?.()
@@ -471,11 +626,7 @@ if (!languageUiParityRun && !app.requestSingleInstanceLock()) {
   app.on('second-instance', (_event, argv) => {
     const deepLink = argv.find((arg) => arg.includes('://'))
     if (deepLink) void commercialEdition?.handleDeepLink(deepLink)
-    const win = BrowserWindow.getAllWindows()[0]
-    if (win && !win.isDestroyed()) {
-      if (win.isMinimized()) win.restore()
-      win.focus()
-    }
+    restoreMainWindow?.()
   })
 }
 
@@ -1006,10 +1157,9 @@ app.whenReady().then(() => {
   // S7-12: マイク中心の製品のため、初回起動時点で権限プロンプトを出す(会議中の不意の全滅を防ぐ)
   if (!languageUiParityRun) void ensureMicAccess()
 
-  // Listen(R15 タップ方式): 既定デバイスは一切変更せず、システム出力をタップして会議音声を取得
-  ipcMain.handle(
-    IPC.R2M.LISTEN_START,
-    async () => {
+  // Listen(R15 タップ方式): button and quick-caption shortcut share this one
+  // command. Surface choice never creates a second audio/session owner.
+  const startListening = async (): Promise<unknown> => {
       const input = buildRecordingStartInput(
         { systemAudioPermission: 'required', tapReadyTimeoutMs: 10_000 }
       )
@@ -1058,8 +1208,9 @@ app.whenReady().then(() => {
         },
         canCommit
       }))
-    }
-  )
+  }
+  startListenFromUserAction = startListening
+  ipcMain.handle(IPC.R2M.LISTEN_START, startListening)
   // S47: 録音(音声の永続保存)のセッション単位オプトイン。既定オフ=文字起こし・議事録のみ
   ipcMain.handle(IPC.R2M.RECORDING_SET, async (_event, value: unknown) => {
     const request = typeof value === 'object' && value !== null ? value as Record<string, unknown> : {}
@@ -1144,7 +1295,14 @@ app.whenReady().then(() => {
   )
   ipcMain.handle(
     IPC.R2M.HEADER_MENU,
-    (_e, state: { hasTranscript: boolean; exporting: boolean }) => showHeaderMenu(cockpit, state)
+    (_e, state: {
+      hasTranscript: boolean
+      exporting: boolean
+      listening: boolean
+      recording: boolean
+      live: boolean
+      liveAvailable: boolean
+    }) => showHeaderMenu(cockpit, state)
   )
   ipcMain.handle(
     IPC.R2M.PANE_MENU,
@@ -1253,6 +1411,11 @@ app.whenReady().then(() => {
   // speaking→idleはmainがネイティブ再生の排水完了を直接検知して駆動する(R10)
   // S7-15: renderer初期化時の状態pull(push購読確立前のannounce取り逃がし対策)
   ipcMain.handle(IPC.R2M.STATUS_GET, () => listen.getStatus())
+  ipcMain.handle(IPC.R2M.TRANSCRIPT_GET, () => listen.getTranscriptSegments())
+  ipcMain.handle(IPC.R2M.CAPTION_TOGGLE, () => runQuickCaption(currentScreenShareProtection))
+  ipcMain.handle(IPC.R2M.CAPTION_SHOW, () => showCaptionWindow(currentScreenShareProtection))
+  ipcMain.handle(IPC.R2M.CAPTION_CLOSE, () => hideCaptionWindow())
+  ipcMain.handle(IPC.R2M.CAPTION_OPEN_MAIN, () => restoreMainWindow?.())
   // T124/R19: STATUSと同じpull不変条件を、再読込で失われる表示状態全体へ適用する。
   ipcMain.handle(IPC.R2M.SPEAK_STATE_GET, () => speak.getState())
   ipcMain.handle(IPC.R2M.LIVE_MINUTES_GET, () => listen.getLiveMinutes())
@@ -1304,7 +1467,11 @@ app.whenReady().then(() => {
     if (patch.meetingBrief !== undefined) listen.setBrief(next.meetingBrief)
     // S22: 画面共有保護の変更は稼働中ウィンドウへ即時反映
     if (patch.screenShareProtection !== undefined) {
+      currentScreenShareProtection = next.screenShareProtection
       withUsableWindow(cockpit, (window) => {
+        window.setContentProtection(next.screenShareProtection)
+      })
+      withUsableWindow(captionWindow, (window) => {
         window.setContentProtection(next.screenShareProtection)
       })
     }
@@ -1322,10 +1489,22 @@ app.whenReady().then(() => {
     return latestNinjaMicSelfTest
   })
 
+  currentScreenShareProtection = settings.screenShareProtection
+  let initialMainWindowShown = false
+  restoreMainWindow = () => {
+    if (withUsableWindow(cockpit, (window) => {
+      if (window.isMinimized()) window.restore()
+      window.show()
+      window.focus()
+    })) return
+    createCockpit(currentScreenShareProtection, () => {
+      if (initialMainWindowShown) return
+      initialMainWindowShown = true
+      void commercialEdition?.hydrateCredential().then(() => recoverPurchaseSingleFlight())
+    })
+  }
   setupHotkeys(settings)
-  createCockpit(settings.screenShareProtection, () => {
-    void commercialEdition?.hydrateCredential().then(() => recoverPurchaseSingleFlight())
-  })
+  restoreMainWindow()
   if (pendingCommercialDeepLink) {
     void commercialEdition.handleDeepLink(pendingCommercialDeepLink)
     pendingCommercialDeepLink = null
@@ -1357,7 +1536,7 @@ app.whenReady().then(() => {
   }
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createCockpit(settings.screenShareProtection)
+    restoreMainWindow?.()
     void recoverPurchaseSingleFlight()
   })
   app.on('browser-window-focus', () => {
@@ -1454,5 +1633,7 @@ app.on('before-quit', (e) => {
 })
 
 app.on('window-all-closed', () => {
-  app.quit()
+  // S60: on macOS the product can keep the meeting/session alive with zero
+  // windows. Dock activation restores the main window; Command-Q still quits.
+  if (process.platform !== 'darwin') app.quit()
 })

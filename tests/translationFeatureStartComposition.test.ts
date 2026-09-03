@@ -162,7 +162,7 @@ describe('LF-16 initial feature selection', () => {
 
   it('production handlers call the guard immediately before each feature and relay has a startMeeting owner', () => {
     const source = readFileSync(join(process.cwd(), 'src/main/index.ts'), 'utf8')
-    const start = source.slice(source.indexOf('IPC.R2M.LISTEN_START'), source.indexOf('IPC.R2M.LISTEN_STOP'))
+    const start = source.slice(source.indexOf('const startListening'), source.indexOf('IPC.R2M.RECORDING_SET'))
     const consecutive = source.slice(source.indexOf('speak.beforeConsecutiveStart'), source.indexOf('IPC.R2M.SPEAK_COMMIT'))
     const simultaneous = source.slice(source.indexOf('IPC.R2M.SPEAK_LIVE'), source.indexOf('IPC.R2M.STATUS_GET'))
     expect(start).not.toContain('prepareTranslationFeatureStart')

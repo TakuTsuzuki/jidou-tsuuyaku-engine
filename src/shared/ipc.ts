@@ -10,6 +10,12 @@ export const IPC = {
     /** Listenパイプライン開始/停止 */
     LISTEN_START: 'listen:start',
     LISTEN_STOP: 'listen:stop',
+    /** S60: caption rail is a view over the same process-owned meeting state. */
+    TRANSCRIPT_GET: 'listen:transcript-get',
+    CAPTION_TOGGLE: 'caption:toggle',
+    CAPTION_SHOW: 'caption:show',
+    CAPTION_CLOSE: 'caption:close',
+    CAPTION_OPEN_MAIN: 'caption:open-main',
     /** 現在の発言ログ・議事録・翻訳文脈を初期化 */
     THREAD_RESET: 'thread:reset',
     /** S47: 録音(音声の永続保存)のセッション単位オプトイン。payload: boolean */
