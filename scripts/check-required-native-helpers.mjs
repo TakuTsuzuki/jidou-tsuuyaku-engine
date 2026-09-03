@@ -103,9 +103,15 @@ try {
     thirdPartyNoticesSha256: sha256(
       readFileSync(resolve(root, AUDIO_AEC_PATHS.thirdPartyNotices))
     ),
+    abseilLicenseSha256: sha256(readFileSync(resolve(root, AUDIO_AEC_PATHS.abseilLicense))),
+    rebuildScriptSha256: sha256(readFileSync(resolve(root, AUDIO_AEC_PATHS.rebuildScript))),
+    mesonLauncherSha256: sha256(readFileSync(resolve(root, AUDIO_AEC_PATHS.mesonLauncher))),
+    abseilSourceSha256: sha256(readFileSync(resolve(root, AUDIO_AEC_PATHS.abseilSource))),
+    abseilPatchSha256: sha256(readFileSync(resolve(root, AUDIO_AEC_PATHS.abseilPatch))),
+    buildReceiptSha256: sha256(readFileSync(resolve(root, AUDIO_AEC_PATHS.buildReceipt))),
     binarySha256: sha256(readFileSync(resolve(root, AUDIO_AEC_PATHS.binary)))
   }
-  if (prebuiltManifest.schemaVersion !== 1 || prebuiltManifest.artifactId !== 'audio-aec' ||
+  if (prebuiltManifest.schemaVersion !== 2 || prebuiltManifest.artifactId !== 'audio-aec' ||
       prebuiltManifest.protocol !== AUDIO_AEC_PROTOCOL) {
     throw new Error('prebuilt manifest owner/protocol mismatch')
   }
@@ -120,6 +126,25 @@ try {
   }
   for (const marker of AUDIO_AEC_BEHAVIOR_MARKERS) {
     if (!binary.includes(Buffer.from(marker))) throw new Error(`binary lacks behavior marker: ${marker}`)
+  }
+  if (!binary.includes(Buffer.from(hashes.sourceSha256))) {
+    throw new Error('binary lacks exact embedded source SHA-256')
+  }
+  const receipt = JSON.parse(readFileSync(resolve(root, AUDIO_AEC_PATHS.buildReceipt), 'utf8'))
+  if (receipt.schemaVersion !== 1 || receipt.artifactId !== 'audio-aec' ||
+      receipt.target !== 'aarch64-apple-darwin' || receipt.sourceShaEmbedded !== true ||
+      receipt.buildCommand !== 'cargo build --release --locked --offline --target aarch64-apple-darwin' ||
+      receipt.meson !== '1.9.0' || receipt.binaryArchitectures !== 'arm64' ||
+      receipt.minimumMacOS !== prebuiltManifest.minimumMacOS ||
+      typeof receipt.ninja !== 'string' || receipt.ninja.length === 0) {
+    throw new Error('build receipt shape/toolchain mismatch')
+  }
+  for (const key of [
+    'cargoTomlSha256', 'cargoLockSha256', 'sourceSha256', 'licenseSha256',
+    'thirdPartyNoticesSha256', 'abseilLicenseSha256', 'rebuildScriptSha256',
+    'mesonLauncherSha256', 'abseilSourceSha256', 'abseilPatchSha256', 'binarySha256'
+  ]) {
+    if (receipt[key] !== hashes[key]) throw new Error(`build receipt ${key} mismatch`)
   }
   process.stdout.write(
     `OK ${AUDIO_AEC_PATHS.manifest} source=${hashes.sourceSha256} binary=${hashes.binarySha256}\n`

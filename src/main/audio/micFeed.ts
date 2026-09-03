@@ -5,6 +5,7 @@ import {
   type DeviceUidResolver
 } from '@shared/virtualMic'
 import { appRoot } from '../paths'
+import { AudioFrameTimeline, type AudioFrameTiming } from './frameTimeline'
 
 /**
  * S33-4a: 自分マイクのネイティブ取込(audio-feedの取込枝)。
@@ -35,7 +36,7 @@ export interface MicFeedOptions {
   chunkFrames?: number
   /** T116: 直前のCoreAudio statusで選択済み具体名をUIDへ厳密解決する。 */
   deviceUidForName?: DeviceUidResolver
-  onFrame(frame: ArrayBuffer): void
+  onFrame(frame: ArrayBuffer, timing: AudioFrameTiming): void
   /** audio-feedが最初の完全PCM frameを返した時点。statusだけのfalse-readyを許さない。 */
   onReady?(): void
   /** S62: status後にPCMが来ないcaptureを異常終了へ合流させる期限。 */
@@ -53,11 +54,12 @@ export class MicFeed {
   private readonly chunkFrames: number
   private readonly frameBytes: number
   private readonly deviceUidForName?: DeviceUidResolver
-  private readonly onFrame: (frame: ArrayBuffer) => void
+  private readonly onFrame: (frame: ArrayBuffer, timing: AudioFrameTiming) => void
   private readonly onReady?: () => void
   private readonly firstFrameTimeoutMs: number
   private readonly onError?: (message: string) => void
   private readonly onExit?: (info: { reason: string; uptimeMs: number }) => void
+  private streamGeneration = 0
 
   private child: ChildProcessWithoutNullStreams | null = null
   private stopping = true
@@ -110,6 +112,7 @@ export class MicFeed {
     let ready = false
     let forcedExitReason: string | null = null
     let firstFrameTimer: ReturnType<typeof setTimeout> | null = null
+    const timeline = new AudioFrameTimeline(() => ++this.streamGeneration)
 
     const clearFirstFrameTimer = (): void => {
       if (firstFrameTimer) clearTimeout(firstFrameTimer)
@@ -128,10 +131,12 @@ export class MicFeed {
       const combined = carry.length === 0 ? chunk : Buffer.concat([carry, chunk])
       const completeBytes = combined.length - (combined.length % this.frameBytes)
       if (completeBytes > 0) notifyReady()
-      for (let offset = 0; offset < completeBytes; offset += this.frameBytes) {
+      const timings = timeline.stampBurst(completeBytes / this.frameBytes)
+      for (let offset = 0, index = 0; offset < completeBytes; offset += this.frameBytes, index += 1) {
         const frame = combined.subarray(offset, offset + this.frameBytes)
         this.onFrame(
-          frame.buffer.slice(frame.byteOffset, frame.byteOffset + frame.byteLength) as ArrayBuffer
+          frame.buffer.slice(frame.byteOffset, frame.byteOffset + frame.byteLength) as ArrayBuffer,
+          timings[index]
         )
       }
       carry = Buffer.from(combined.subarray(completeBytes))

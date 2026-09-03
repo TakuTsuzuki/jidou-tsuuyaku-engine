@@ -110,10 +110,10 @@ Apple最下位+幻覚傾向(AP-20)というユーザー決定。S27-1〜S27-6 �
 
 | ID | 仕様 | テスト |
 |---|---|---|
-| S62-1 | **通常Listen/meは、productのsystem tap PCMをfar-end、STT用gain前の実マイクPCMをnear-endとしてWebRTC AEC3へ渡す**。16kHz mono / 50msのpairと世代・連番をhelper protocolで固定し、STT用6倍gainはAEC出力へ一度だけ掛ける。remote STT、Speak/live入力は変更せず、raw診断録音はAEC/gain上流を保存する | `acousticEcho.test.ts` + `listenMicSignal.test.ts` + local実音声replay |
+| S62-1 | **通常Listen/meは、productのsystem tap PCMをfar-end、STT用gain前の実マイクPCMをnear-endとしてWebRTC AEC3へ渡す**。各capture ownerがpipe callback到着壁時計ではなくsample cadence由来の単調audio time・世代・連番を50ms frameごとに付け、far-endはnear-endへ1対1で一度だけ消費する。欠落は25msだけ待ってzero-fill、250ms超のPCM停止・helper再起動はdiscontinuityとしてAEC状態をresetする。STT用6倍gainはAEC出力へ一度だけ掛け、remote STT、Speak/live入力は変更せず、raw診断録音はAEC/gain上流を保存する | `frameTimeline.test.ts` + `systemTap.test.ts` + `micFeed.test.ts` + `acousticEcho.test.ts` + `listenMicSignal.test.ts` + local実音声replay |
 | S62-2 | raw mic 1 frameにつきprocessedまたはraw fallbackを必ずexact 1回返す。200ms超過・起動無応答・helper crash・不正magic/世代/連番はcaptureを止めず、該当rawを通した後にhelperだけをTERM→KILL→再起動する。回復/縮退は本文なしの状態通知にする | `acousticEcho.test.ts` |
 | S62-3 | raw録音と音響証拠はAEC/gain上流、Listen/meのVAD/Journal/STTはAEC→6倍gain下流に置く。frame cadence / audio timeline / Journal投入を削らない。AEC residual向けVAD下限はmeだけ500、remoteとSpeakは変更しない。旧corpusのcapture stage/gainはmanifestへ固定し、二重gain/未gainのfalse判定を拒否する。後段cross-lane相関は補助防壁であってAECの代替にしない | `acousticEcho.test.ts` + `listenMicSignal.test.ts` + `recordingOptIn.test.ts` + local実音声replay |
-| S62-4 | helperはBSD-3の`webrtc-audio-processing=2.1.0`を固定source/lock/license/prebuilt SHAへ束縛し、通常buildはnetwork/Mesonに依存しない。署名前checkerがraw Mach-O SHAと全入力を検査し、artifact factoryが全Mach-OをDeveloper ID署名する | `packaging.test.ts` + `check-required-native-helpers.mjs` |
+| S62-4 | helperはBSD-3の`webrtc-audio-processing=2.1.0`を固定source/lock/license/Abseil source+patch/prebuilt SHAへ束縛し、通常buildはnetwork/Mesonに依存しない。release prebuilt再生成はclean Cargo target・offline・arm64固定で行い、source SHAをMach-Oへ埋め、Meson/Ninja/Rust/Cargo/SDK/Clangと全入力・出力をbuild receiptへ固定する。署名前checkerがraw Mach-O SHA・埋込source SHA・receipt・全入力を検査し、artifact factoryが全Mach-OをDeveloper ID署名する | `packaging.test.ts` + `rebuild-native-audio-aec.mjs` + `check-required-native-helpers.mjs` |
 
 ### S11. 言語のライブ切替
 | ID | 仕様 | 検証 |

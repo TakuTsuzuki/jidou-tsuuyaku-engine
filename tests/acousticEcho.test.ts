@@ -12,6 +12,7 @@ vi.mock('node:child_process', async (importOriginal) => {
 })
 
 import { AEC_FRAME_BYTES, AcousticEchoSession } from '../src/main/audio/acousticEcho'
+import type { AudioFrameTiming } from '../src/main/audio/frameTimeline'
 
 interface FakeChild extends EventEmitter {
   stdin: PassThrough
@@ -39,6 +40,10 @@ function pcm(value: number): Buffer {
   return result
 }
 
+function timing(sequence: number, audioTimeMs = 10_000 + sequence * 50, streamGeneration = 1): AudioFrameTiming {
+  return { streamGeneration, sequence, audioTimeMs, discontinuity: sequence === 0 }
+}
+
 describe('S62 Listen/me system-audio reference AEC', () => {
   beforeEach(() => spawnMock.mockReset())
 
@@ -58,8 +63,8 @@ describe('S62 Listen/me system-audio reference AEC', () => {
     ready(child)
     const remote = pcm(1_000)
     const mic = pcm(2_000)
-    session.pushRemote(remote, 10_000)
-    session.pushMic(mic, 10_010)
+    session.pushRemote(remote, timing(0, 10_000))
+    session.pushMic(mic, timing(0, 10_010))
 
     expect(request.subarray(0, 4).toString()).toBe('JAE1')
     expect(request.subarray(16, 16 + AEC_FRAME_BYTES)).toEqual(remote)
@@ -94,7 +99,7 @@ describe('S62 Listen/me system-audio reference AEC', () => {
       session.setActive(true)
       ready(child)
       const raw = pcm(999)
-      session.pushMic(raw)
+      session.pushMic(raw, timing(0))
       await vi.advanceTimersByTimeAsync(201)
       expect(delivered).toEqual([raw])
       child.stdout.write(Buffer.concat([Buffer.from('JAO1'), request.subarray(4, 16), pcm(1)]))
@@ -126,7 +131,7 @@ describe('S62 Listen/me system-audio reference AEC', () => {
       session.setActive(true)
       ready(first)
       const raw = pcm(711)
-      session.pushMic(raw)
+      session.pushMic(raw, timing(0))
       first.emit('close', 1, null)
       expect(delivered).toEqual([raw])
       await vi.advanceTimersByTimeAsync(51)
@@ -170,7 +175,7 @@ describe('S62 Listen/me system-audio reference AEC', () => {
       onFrame: (processed) => delivered.push(Buffer.from(processed))
     })
     const raw = pcm(321)
-    session.pushMic(raw)
+    session.pushMic(raw, timing(0))
     expect(delivered).toEqual([raw])
     expect(spawnMock).not.toHaveBeenCalled()
     expect(session.counters().micInput).toBe(1)
@@ -182,13 +187,102 @@ describe('S62 Listen/me system-audio reference AEC', () => {
     let request = Buffer.alloc(0)
     child.stdin.on('data', (chunk: Buffer) => { request = Buffer.concat([request, chunk]) })
     const session = new AcousticEchoSession({
-      helperPath: '/tmp/audio-aec', maxReferenceSkewMs: 20, onFrame: () => {}
+      helperPath: '/tmp/audio-aec', maxReferenceSkewMs: 20, referenceWaitMs: 0,
+      onFrame: () => {}
     })
     session.setActive(true)
     ready(child)
-    session.pushRemote(pcm(100), 1_000)
-    session.pushMic(pcm(200), 1_100)
+    session.pushRemote(pcm(100), timing(0, 1_000))
+    session.pushMic(pcm(200), timing(0, 1_100))
     expect(request.subarray(16, 16 + AEC_FRAME_BYTES)).toEqual(Buffer.alloc(AEC_FRAME_BYTES))
+    session.stop()
+  })
+
+  it('burst内のaudio timeでremoteを1対1消費し、同じ参照を再利用しない', () => {
+    const child = fakeChild()
+    spawnMock.mockReturnValue(child)
+    let request = Buffer.alloc(0)
+    child.stdin.on('data', (chunk: Buffer) => { request = Buffer.concat([request, chunk]) })
+    const session = new AcousticEchoSession({
+      helperPath: '/tmp/audio-aec', onFrame: () => {}
+    })
+    session.setActive(true)
+    ready(child)
+    for (let index = 0; index < 3; index += 1) {
+      session.pushRemote(pcm(100 + index), timing(index))
+    }
+    for (let index = 0; index < 3; index += 1) {
+      session.pushMic(pcm(200 + index), timing(index))
+    }
+    const packetBytes = 16 + AEC_FRAME_BYTES * 2
+    expect(request).toHaveLength(packetBytes * 3)
+    expect([0, 1, 2].map((index) =>
+      request.readInt16LE(index * packetBytes + 16)
+    )).toEqual([100, 101, 102])
+    session.stop()
+  })
+
+  it('既存captureの途中でAECを有効化しても最初に観測したowner位置から開始する', () => {
+    const child = fakeChild()
+    spawnMock.mockReturnValue(child)
+    let request = Buffer.alloc(0)
+    child.stdin.on('data', (chunk: Buffer) => { request = Buffer.concat([request, chunk]) })
+    const session = new AcousticEchoSession({ helperPath: '/tmp/audio-aec', onFrame: () => {} })
+    session.setActive(true)
+    ready(child)
+    session.pushRemote(pcm(121), timing(5, 11_000))
+    session.pushMic(pcm(221), timing(9, 11_000))
+    expect(request.subarray(16, 16 + AEC_FRAME_BYTES)).toEqual(pcm(121))
+    session.stop()
+  })
+
+  it('remoteが少し遅れても期限内なら対応frameを待ち、欠落時だけzero-fillする', async () => {
+    vi.useFakeTimers()
+    try {
+      const child = fakeChild()
+      spawnMock.mockReturnValue(child)
+      let request = Buffer.alloc(0)
+      child.stdin.on('data', (chunk: Buffer) => { request = Buffer.concat([request, chunk]) })
+      const session = new AcousticEchoSession({
+        helperPath: '/tmp/audio-aec', referenceWaitMs: 25, onFrame: () => {}
+      })
+      session.setActive(true)
+      ready(child)
+      session.pushMic(pcm(300), timing(0))
+      expect(request).toHaveLength(0)
+      session.pushRemote(pcm(111), timing(0))
+      expect(request.subarray(16, 16 + AEC_FRAME_BYTES)).toEqual(pcm(111))
+
+      session.pushMic(pcm(301), timing(1))
+      await vi.advanceTimersByTimeAsync(26)
+      const packetBytes = 16 + AEC_FRAME_BYTES * 2
+      expect(request.subarray(packetBytes + 16, packetBytes + 16 + AEC_FRAME_BYTES))
+        .toEqual(Buffer.alloc(AEC_FRAME_BYTES))
+      session.stop()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('capture再起動のdiscontinuityは旧pendingを一度だけrawへ戻してAEC状態世代を進める', () => {
+    const child = fakeChild()
+    spawnMock.mockReturnValue(child)
+    const delivered: Buffer[] = []
+    let request = Buffer.alloc(0)
+    child.stdin.on('data', (chunk: Buffer) => { request = Buffer.concat([request, chunk]) })
+    const session = new AcousticEchoSession({
+      helperPath: '/tmp/audio-aec', referenceWaitMs: 1_000,
+      onFrame: (processed) => delivered.push(Buffer.from(processed))
+    })
+    session.setActive(true)
+    ready(child)
+    const oldRaw = pcm(401)
+    session.pushMic(oldRaw, timing(0, 10_000, 1))
+    session.pushMic(pcm(402), timing(0, 20_000, 2))
+    expect(delivered).toEqual([oldRaw])
+    session.pushRemote(pcm(99), timing(0, 20_000, 1))
+    expect(request.readUInt32LE(4)).toBeGreaterThan(1)
+    expect(request.subarray(16, 16 + AEC_FRAME_BYTES)).toEqual(pcm(99))
     session.stop()
   })
 })

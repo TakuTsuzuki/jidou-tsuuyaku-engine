@@ -16,6 +16,7 @@ import { startSystemTap, type SystemTapHandle } from './pipeline/capture/systemT
 import { VoiceAgent, type VoiceAgentOptions } from './speak/voiceAgent'
 import { MicFeed, type MicFeedOptions } from './audio/micFeed'
 import { AcousticEchoSession, type AcousticEchoOptions } from './audio/acousticEcho'
+import type { AudioFrameTiming } from './audio/frameTimeline'
 import { PcmPlayer, type PcmPlayerOptions } from './audio/pcmPlayer'
 import { EmbedClient, type EmbedClientOptions } from './pipeline/diarize/embedClient'
 import type { LlmLane } from './pipeline/llm'
@@ -277,7 +278,7 @@ export function trackedSessionKeys(): string[] {
 export function startSystemTapSession(
   session: 'listen',
   helperPath: string,
-  onFrame: (pcm16: Buffer) => void,
+  onFrame: (pcm16: Buffer, timing: AudioFrameTiming) => void,
   onError: (msg: string) => void
 ): SystemTapHandle {
   const inner = startSystemTap(helperPath, onFrame, onError)

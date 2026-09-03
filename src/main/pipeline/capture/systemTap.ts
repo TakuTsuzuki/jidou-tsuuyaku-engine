@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import { PCM16_16K_MONO_FORMAT, PCM_FRAME_BYTES } from '@shared/pcm'
 import { config } from '../../config'
+import { AudioFrameTimeline, type AudioFrameTiming } from '../../audio/frameTimeline'
 
 export interface SystemTapHandle {
   /** audio-tapのAudioUnitが起動し、フレーム取込可能になったことを示す。 */
@@ -28,7 +29,7 @@ export function reframe(
 
 export function startSystemTap(
   helperPath: string,
-  onFrame: (pcm16: Buffer) => void,
+  onFrame: (pcm16: Buffer, timing: AudioFrameTiming) => void,
   onError: (msg: string) => void
 ): SystemTapHandle {
   let child: ReturnType<typeof spawn> | null = null
@@ -40,6 +41,7 @@ export function startSystemTap(
   let restartTimer: ReturnType<typeof setTimeout> | null = null
   let stabilityTimer: ReturnType<typeof setTimeout> | null = null
   let readySettled = false
+  let streamGeneration = 0
   let resolveReady!: (ready: boolean) => void
   const ready = new Promise<boolean>((resolve) => {
     resolveReady = (value) => {
@@ -91,6 +93,7 @@ export function startSystemTap(
     let firstFrameTimer: ReturnType<typeof setTimeout> | null = null
     let pendingStdout: Buffer[] = []
     let stderrCarry = ''
+    const timeline = new AudioFrameTimeline(() => ++streamGeneration)
 
     const clearFirstFrameTimer = (): void => {
       if (firstFrameTimer) clearTimeout(firstFrameTimer)
@@ -110,8 +113,9 @@ export function startSystemTap(
     const ingest = (chunk: Buffer): void => {
       const result = reframe(chunk, carry)
       carry = result.carry
-      for (const frame of result.frames) {
-        onFrame(frame)
+      const timings = timeline.stampBurst(result.frames.length)
+      for (let index = 0; index < result.frames.length; index += 1) {
+        onFrame(result.frames[index], timings[index])
         if (!frameReady) {
           frameReady = true
           clearFirstFrameTimer()

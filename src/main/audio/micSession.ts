@@ -8,6 +8,7 @@ import {
 import { resolveCaptureDeviceName, type CaptureDeviceInfo } from '@shared/micResolve'
 import { rmsInt16 } from '@shared/pcm'
 import { MIC_FEED_OUTPUT_RATE } from './micFeed'
+import type { AudioFrameTiming } from './frameTimeline'
 
 /**
  * S33-4a: main所有のマイク取込セッション制御。
@@ -34,7 +35,7 @@ export interface MicDeviceSnapshot {
 }
 
 export interface MicFeedHandlers {
-  onFrame(frame: ArrayBuffer): void
+  onFrame(frame: ArrayBuffer, timing: AudioFrameTiming): void
   onError(message: string): void
   onExit(info: { reason: string; uptimeMs: number }): void
 }
@@ -51,7 +52,7 @@ export interface MicSessionControllerOptions {
   deviceStatus(): Promise<MicDeviceSnapshot>
   virtualMicCandidates: readonly string[]
   /** 取込フレーム(48kHz PCM16 mono/50ms)。分配(16k/24k)は呼び出し元が行う */
-  onFrame(frame48: ArrayBuffer): void
+  onFrame(frame48: ArrayBuffer, timing: AudioFrameTiming): void
   /** いま実際に取込中のデバイス名(S25設定画面の表示用)。null=取込停止 */
   onActiveMic?(deviceName: string | null): void
   /** デバイス一覧の観測ごとに通知(systemMicLabel等の表示更新用) */
@@ -184,7 +185,7 @@ export class MicSessionController {
   private launch(deviceName: string): void {
     if (!this.feed) {
       this.feed = this.opts.createFeed({
-        onFrame: (frame) => this.handleFrame(frame),
+        onFrame: (frame, timing) => this.handleFrame(frame, timing),
         onError: (message) => this.opts.onMessage?.(`マイク取込: ${message}`),
         onExit: (info) => this.handleExit(info)
       })
@@ -216,9 +217,9 @@ export class MicSessionController {
 
   // ---- フレーム観測(S7-18) ----
 
-  private handleFrame(frame: ArrayBuffer): void {
+  private handleFrame(frame: ArrayBuffer, timing: AudioFrameTiming): void {
     if (!this.running) return // 停止直後の遅延フレームは流さない
-    this.opts.onFrame(frame)
+    this.opts.onFrame(frame, timing)
     if (this.opts.e2eMicLabel) return // V9: ループバックの無音は正当
     const pcm = new Int16Array(frame)
     const frameMs = (pcm.length / MIC_FEED_OUTPUT_RATE) * 1000

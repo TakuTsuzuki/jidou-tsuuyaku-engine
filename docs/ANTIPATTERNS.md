@@ -1969,7 +1969,10 @@ speaker出力参照を持つ必要があるのに、入力streamだけの`BuiltI
 最大相関0.218(閾値0.75)となり捕捉不能だった。
 
 **対処**: S62。既存system tapのPCMをfar-end、**STT用6倍gainより前**の実マイクPCMをnear-endとして
-WebRTC AEC3へ50ms単位で対にして渡す。raw録音はAECの上流、6倍gainはAEC処理済みsampleへ一度だけ
+WebRTC AEC3へ50ms単位で対にして渡す。pipe callbackの`Date.now()`は使わず、capture ownerがsample
+cadence由来audio time・世代・連番を各frameへ付ける。burstの複数frameへ同じ時刻を付けたり、1枚の
+far-endを複数near-endへ使い回さない。欠落は短く待ってzero-fill、stall/relaunchはdiscontinuityで
+AEC状態を切る。raw録音はAECの上流、6倍gainはAEC処理済みsampleへ一度だけ
 適用しListen/meのVAD/STTだけへ流す。helperの故障・
 200ms超過では該当raw frameを一度だけ通し、captureを止めない。無発話+YouTube 179.05秒の保存A/Bで
 me発話窓7→0、YouTube+真正発話38.35秒でme発話窓3を保持し、両方ともframe欠落0を確認した。
@@ -1981,6 +1984,8 @@ Speak/liveのマイクやremote STTへ処理済み音声を横流しせず、liv
 
 **前提**: system tapとmicが16kHz mono / 50msへ連続変換され、同じ会議区間で動くこと。
 raw縮退は文字起こし継続を優先するが、speaker環境で回り込み防止を保証しないため無言で隠さない。
+prebuiltのmanifestだけを手更新しても系譜証明にならない。clean offline rebuildのreceipt、Mach-O内の
+exact source SHA、署名前のraw binary SHAが揃う場合だけsourceと配布bytesの一致を数える。
 
 **関連**: S62 / S28-1 / [CORE-0](PRINCIPLES.md#core-0) /
 [CORE-0b](PRINCIPLES.md#core-0b) / [CORE-2](PRINCIPLES.md#core-2) / [AP-61](#ap-61)

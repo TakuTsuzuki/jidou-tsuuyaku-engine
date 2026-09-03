@@ -66,9 +66,13 @@ describe('S33-4a MicFeed(audio-feed取込セッション)', () => {
     const child = fakeChild()
     spawnMock.mockReturnValue(child)
     const frames: Buffer[] = []
+    const timings: Array<{ sequence: number; audioTimeMs: number; discontinuity: boolean }> = []
     const feed = new MicFeed({
       helperPath: '/tmp/audio-feed',
-      onFrame: (f) => frames.push(Buffer.from(f))
+      onFrame: (f, timing) => {
+        frames.push(Buffer.from(f))
+        timings.push(timing)
+      }
     })
 
     feed.start('MacBook Pro Microphone')
@@ -94,6 +98,11 @@ describe('S33-4a MicFeed(audio-feed取込セッション)', () => {
     expect(frames).toHaveLength(2)
     expect(frames[0]).toEqual(source.subarray(0, FRAME_BYTES))
     expect(frames[1]).toEqual(source.subarray(FRAME_BYTES, FRAME_BYTES * 2))
+    expect(timings.map(({ sequence, discontinuity }) => ({ sequence, discontinuity }))).toEqual([
+      { sequence: 0, discontinuity: true },
+      { sequence: 1, discontinuity: false }
+    ])
+    expect(timings[1].audioTimeMs - timings[0].audioTimeMs).toBe(50)
 
     feed.stop()
     feed.stop() // 冪等

@@ -7,13 +7,14 @@ use webrtc_audio_processing_config::{
 const INPUT_MAGIC: &[u8; 4] = b"JAE1";
 const OUTPUT_MAGIC: &[u8; 4] = b"JAO1";
 const PROTOCOL_MARKER: &str = "jido.audio-aec.protocol.v1";
+const SOURCE_SHA256: &str = env!("JIDO_AEC_SOURCE_SHA256");
 const SAMPLE_RATE: u32 = 16_000;
 const FRAME_10MS_SAMPLES: usize = 160;
 const FRAME_50MS_SAMPLES: usize = 800;
 const FRAME_50MS_BYTES: usize = FRAME_50MS_SAMPLES * 2;
 const HEADER_BYTES: usize = 16;
 
-fn processor() -> io::Result<Processor> {
+fn create_processor() -> io::Result<Processor> {
     let processor = Processor::new(SAMPLE_RATE)
         .map_err(|error| io::Error::other(error.to_string()))?;
     processor.set_config(Config {
@@ -88,18 +89,24 @@ fn read_header_or_eof(input: &mut impl Read) -> io::Result<Option<[u8; HEADER_BY
 }
 
 fn run_stream() -> io::Result<()> {
-    let processor = processor()?;
+    let mut processor = create_processor()?;
+    let mut protocol_generation: Option<u32> = None;
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
     let mut payload = vec![0_u8; FRAME_50MS_BYTES * 2];
     eprintln!(
-        "{{\"ok\":true,\"protocol\":\"{}\",\"sampleRate\":{},\"frameSamples\":{}}}",
-        PROTOCOL_MARKER, SAMPLE_RATE, FRAME_50MS_SAMPLES
+        "{{\"ok\":true,\"protocol\":\"{}\",\"sourceSha256\":\"{}\",\"sampleRate\":{},\"frameSamples\":{}}}",
+        PROTOCOL_MARKER, SOURCE_SHA256, SAMPLE_RATE, FRAME_50MS_SAMPLES
     );
 
     while let Some(header) = read_header_or_eof(&mut input)? {
         if &header[0..4] != INPUT_MAGIC {
             return Err(io::Error::new(ErrorKind::InvalidData, "invalid audio-aec magic"));
+        }
+        let next_generation = u32::from_le_bytes(header[4..8].try_into().unwrap());
+        if protocol_generation != Some(next_generation) {
+            processor = create_processor()?;
+            protocol_generation = Some(next_generation);
         }
         input.read_exact(&mut payload)?;
         let render = decode_pcm(&payload[..FRAME_50MS_BYTES]);
@@ -114,13 +121,16 @@ fn run_stream() -> io::Result<()> {
 }
 
 fn self_test() -> io::Result<()> {
-    let processor = processor()?;
+    let processor = create_processor()?;
     let silence = vec![0_i16; FRAME_50MS_SAMPLES];
     let output = process_pair(&processor, &silence, &silence)?;
     if output.len() != FRAME_50MS_BYTES || output.iter().any(|byte| *byte != 0) {
         return Err(io::Error::other("audio-aec self-test mismatch"));
     }
-    eprintln!("{{\"ok\":true,\"selfTest\":true,\"protocol\":\"{}\"}}", PROTOCOL_MARKER);
+    eprintln!(
+        "{{\"ok\":true,\"selfTest\":true,\"protocol\":\"{}\",\"sourceSha256\":\"{}\"}}",
+        PROTOCOL_MARKER, SOURCE_SHA256
+    );
     Ok(())
 }
 

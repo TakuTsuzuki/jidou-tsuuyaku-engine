@@ -1,6 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { join } from 'node:path'
 import { appRoot } from '../paths'
+import type { AudioFrameTiming } from './frameTimeline'
 
 export const AEC_FRAME_BYTES = 1_600 // 16 kHz mono PCM16, 50 ms
 const PACKET_HEADER_BYTES = 16
@@ -10,15 +11,19 @@ const OUTPUT_MAGIC = Buffer.from('JAO1')
 
 interface PendingCapture {
   raw: Buffer
-  atMs: number
+  audioTimeMs: number
+  protocolGeneration: number
+  referenceDeadlineMs: number
   sent: boolean
   timer: ReturnType<typeof setTimeout>
+  referenceTimer: ReturnType<typeof setTimeout>
 }
 
 export interface AcousticEchoOptions {
   helperPath?: string
   maxLatencyMs?: number
   maxReferenceSkewMs?: number
+  referenceWaitMs?: number
   restartDelayMs?: number
   readyTimeoutMs?: number
   onFrame(processed: ArrayBuffer, raw: ArrayBuffer): void
@@ -47,6 +52,7 @@ export class AcousticEchoSession {
   private readonly helperPath: string
   private readonly maxLatencyMs: number
   private readonly maxReferenceSkewMs: number
+  private readonly referenceWaitMs: number
   private readonly restartDelayMs: number
   private readonly readyTimeoutMs: number
   private readonly onFrame: AcousticEchoOptions['onFrame']
@@ -55,6 +61,7 @@ export class AcousticEchoSession {
   private active = false
   private ready = false
   private generation = 0
+  private protocolGeneration = 1
   private sequence = 0n
   private stdoutCarry = Buffer.alloc(0)
   private stderrCarry = ''
@@ -63,6 +70,10 @@ export class AcousticEchoSession {
   private terminationTimers = new Map<ChildProcessWithoutNullStreams, ReturnType<typeof setTimeout>>()
   private outageNotified = false
   private remoteFrames: Array<{ atMs: number; pcm: Buffer }> = []
+  private remoteStreamGeneration: number | null = null
+  private micStreamGeneration: number | null = null
+  private remoteSequence = -1
+  private micSequence = -1
   private pending = new Map<bigint, PendingCapture>()
   private counts: AcousticEchoCounters = {
     remoteInput: 0,
@@ -85,6 +96,7 @@ export class AcousticEchoSession {
     this.helperPath = options.helperPath ?? join(appRoot, 'vendor/bin/audio-aec')
     this.maxLatencyMs = options.maxLatencyMs ?? 200
     this.maxReferenceSkewMs = options.maxReferenceSkewMs ?? 250
+    this.referenceWaitMs = options.referenceWaitMs ?? 25
     this.restartDelayMs = options.restartDelayMs ?? 1_000
     this.readyTimeoutMs = options.readyTimeoutMs ?? 1_000
     this.onFrame = options.onFrame
@@ -95,6 +107,11 @@ export class AcousticEchoSession {
     if (this.active === active) return
     this.active = active
     this.remoteFrames = []
+    this.remoteStreamGeneration = null
+    this.micStreamGeneration = null
+    this.remoteSequence = -1
+    this.micSequence = -1
+    this.protocolGeneration += 1
     if (active) {
       this.launch()
     } else {
@@ -102,7 +119,7 @@ export class AcousticEchoSession {
     }
   }
 
-  pushRemote(frame: Buffer | ArrayBuffer, atMs = Date.now()): void {
+  pushRemote(frame: Buffer | ArrayBuffer, timing: AudioFrameTiming): void {
     if (!this.active) return
     const pcm = toFrameBuffer(frame)
     if (!pcm) return
@@ -110,11 +127,16 @@ export class AcousticEchoSession {
     const rms = pcmRms(pcm)
     this.remoteRmsSum += rms
     if (isSpeechLevel(rms)) this.counts.remoteActive += 1
-    this.remoteFrames.push({ atMs, pcm })
+    if (!this.acceptTiming('remote', timing)) {
+      this.counts.lateOrInvalid += 1
+      return
+    }
+    this.remoteFrames.push({ atMs: timing.audioTimeMs, pcm })
     while (this.remoteFrames.length > 20) this.remoteFrames.shift()
+    this.flushWaitingMic()
   }
 
-  pushMic(frame: Buffer | ArrayBuffer, atMs = Date.now()): void {
+  pushMic(frame: Buffer | ArrayBuffer, timing: AudioFrameTiming): void {
     const raw = toFrameBuffer(frame)
     if (!raw) return
     this.counts.micInput += 1
@@ -125,11 +147,26 @@ export class AcousticEchoSession {
       this.deliver(raw, raw, false)
       return
     }
+    if (!this.acceptTiming('mic', timing)) {
+      this.counts.lateOrInvalid += 1
+      this.deliver(raw, raw, false)
+      return
+    }
     if (!this.child) this.launch()
     const seq = this.sequence++
     const timer = setTimeout(() => this.fallback(seq), this.maxLatencyMs)
-    this.pending.set(seq, { raw, atMs, sent: false, timer })
-    if (this.ready) this.send(seq)
+    const referenceDeadlineMs = Date.now() + this.referenceWaitMs
+    const referenceTimer = setTimeout(() => this.send(seq, true), this.referenceWaitMs)
+    this.pending.set(seq, {
+      raw,
+      audioTimeMs: timing.audioTimeMs,
+      protocolGeneration: this.protocolGeneration,
+      referenceDeadlineMs,
+      sent: false,
+      timer,
+      referenceTimer
+    })
+    if (this.ready) this.send(seq, false)
   }
 
   counters(): AcousticEchoCounters {
@@ -216,7 +253,7 @@ export class AcousticEchoSession {
         this.clearReadyTimer()
         if (this.outageNotified) this.onMessage?.('音響エコー抑制が回復しました')
         this.outageNotified = false
-        for (const seq of this.pending.keys()) this.send(seq)
+        for (const seq of this.pending.keys()) this.send(seq, Date.now() >= (this.pending.get(seq)?.referenceDeadlineMs ?? 0))
       } else if (value.ok === false) {
         if (this.child) this.terminate(this.child)
       }
@@ -225,34 +262,85 @@ export class AcousticEchoSession {
     }
   }
 
-  private send(seq: bigint): void {
+  private send(seq: bigint, allowZeroReference: boolean): void {
     const pending = this.pending.get(seq)
     const child = this.child
     if (!pending || pending.sent || !child || !this.ready) return
+    const remote = this.takeClosestRemote(pending.audioTimeMs)
+    if (!remote && !allowZeroReference && Date.now() < pending.referenceDeadlineMs) return
     pending.sent = true
+    clearTimeout(pending.referenceTimer)
     const header = Buffer.alloc(PACKET_HEADER_BYTES)
     INPUT_MAGIC.copy(header, 0)
-    header.writeUInt32LE(this.generation, 4)
+    header.writeUInt32LE(pending.protocolGeneration, 4)
     header.writeBigUInt64LE(seq, 8)
-    const remote = this.closestRemote(pending.atMs) ?? Buffer.alloc(AEC_FRAME_BYTES)
     try {
-      child.stdin.write(Buffer.concat([header, remote, pending.raw]))
+      child.stdin.write(Buffer.concat([header, remote ?? Buffer.alloc(AEC_FRAME_BYTES), pending.raw]))
     } catch {
       this.fallback(seq)
     }
   }
 
-  private closestRemote(atMs: number): Buffer | null {
-    let closest: { atMs: number; pcm: Buffer } | null = null
+  private takeClosestRemote(atMs: number): Buffer | null {
+    let closestIndex = -1
     let skew = Number.POSITIVE_INFINITY
-    for (const frame of this.remoteFrames) {
+    for (let index = 0; index < this.remoteFrames.length; index += 1) {
+      const frame = this.remoteFrames[index]
       const nextSkew = Math.abs(frame.atMs - atMs)
       if (nextSkew < skew) {
-        closest = frame
+        closestIndex = index
         skew = nextSkew
       }
     }
-    return closest && skew <= this.maxReferenceSkewMs ? closest.pcm : null
+    if (closestIndex < 0 || skew > this.maxReferenceSkewMs) {
+      this.remoteFrames = this.remoteFrames.filter((frame) => frame.atMs >= atMs - this.maxReferenceSkewMs)
+      return null
+    }
+    const [closest] = this.remoteFrames.splice(closestIndex, 1)
+    this.remoteFrames = this.remoteFrames.filter((frame) => frame.atMs >= atMs - this.maxReferenceSkewMs)
+    return closest.pcm
+  }
+
+  private flushWaitingMic(): void {
+    for (const [seq, pending] of this.pending) {
+      if (pending.sent) continue
+      this.send(seq, Date.now() >= pending.referenceDeadlineMs)
+    }
+  }
+
+  private acceptTiming(lane: 'remote' | 'mic', timing: AudioFrameTiming): boolean {
+    if (!Number.isInteger(timing.streamGeneration) || timing.streamGeneration < 1 ||
+        !Number.isInteger(timing.sequence) || timing.sequence < 0 ||
+        !Number.isFinite(timing.audioTimeMs) || timing.audioTimeMs < 0 ||
+        timing.discontinuity !== (timing.sequence === 0)) return false
+
+    const generationKey = lane === 'remote' ? 'remoteStreamGeneration' : 'micStreamGeneration'
+    const sequenceKey = lane === 'remote' ? 'remoteSequence' : 'micSequence'
+    const currentGeneration = this[generationKey]
+    const currentSequence = this[sequenceKey]
+    if (currentGeneration === null) {
+      // AECを既存captureの途中で有効化した場合、ownerの現在位置を初期anchorとして採る。
+      this[generationKey] = timing.streamGeneration
+      this[sequenceKey] = timing.sequence
+      return true
+    }
+    if (timing.streamGeneration < currentGeneration) return false
+    if (timing.streamGeneration === currentGeneration) {
+      if (timing.sequence !== currentSequence + 1 || timing.discontinuity) return false
+      this[sequenceKey] = timing.sequence
+      return true
+    }
+    if (!timing.discontinuity || timing.sequence !== 0) return false
+    this.resetProtocolTimeline()
+    this[generationKey] = timing.streamGeneration
+    this[sequenceKey] = timing.sequence
+    return true
+  }
+
+  private resetProtocolTimeline(): void {
+    this.protocolGeneration += 1
+    this.remoteFrames = []
+    this.fallbackAll()
   }
 
   private inspectOutput(packet: Buffer, generation: number): void {
@@ -263,7 +351,7 @@ export class AcousticEchoSession {
     }
     const packetGeneration = packet.readUInt32LE(4)
     const seq = packet.readBigUInt64LE(8)
-    if (packetGeneration !== generation || generation !== this.generation) {
+    if (generation !== this.generation) {
       this.counts.lateOrInvalid += 1
       return
     }
@@ -272,24 +360,31 @@ export class AcousticEchoSession {
       this.counts.lateOrInvalid += 1
       return
     }
+    if (packetGeneration !== pending.protocolGeneration ||
+        pending.protocolGeneration !== this.protocolGeneration) {
+      this.counts.lateOrInvalid += 1
+      return
+    }
     clearTimeout(pending.timer)
+    clearTimeout(pending.referenceTimer)
     this.pending.delete(seq)
     const processed = Buffer.from(packet.subarray(PACKET_HEADER_BYTES))
     this.deliver(processed, pending.raw, true)
   }
 
-  private fallback(seq: bigint): void {
+  private fallback(seq: bigint, restartUnresponsiveHelper = true): void {
     const pending = this.pending.get(seq)
     if (!pending) return
     clearTimeout(pending.timer)
+    clearTimeout(pending.referenceTimer)
     this.pending.delete(seq)
     this.deliver(pending.raw, pending.raw, false)
     // ready後に応答しないhelperをraw fallbackのまま永久放置しない。
-    if (this.active && this.child) this.terminate(this.child)
+    if (restartUnresponsiveHelper && this.active && this.child) this.terminate(this.child)
   }
 
   private fallbackAll(): void {
-    for (const seq of [...this.pending.keys()]) this.fallback(seq)
+    for (const seq of [...this.pending.keys()]) this.fallback(seq, false)
   }
 
   private deliver(processed: Buffer, raw: Buffer, processedByAec: boolean): void {

@@ -84,13 +84,17 @@ updated: 2026-09-03
   `251`を処理後`9`へ下げ、観測時点`877/877` processed・fallback 0・invalid 0だったが、その後も
   YouTube由来me finalが発生した。複数tap競合下のprobeをrelease合格証拠に数えず、単一app実機V16を残す。
 - **配布境界**: Rust source/Cargo.lock/BSD-3 license/prebuilt arm64 binaryを追跡し、prebuilt binary SHA
-  `fd425525590496630f209da0666c911d16386c571fb23c5b519f4e0444789d21`へ固定した。
+  `08570ad05c9b4c81e51dfccf694d9f128c4cdce21408648d6272e298973312db`へ固定した。
   通常buildはnetwork/Meson不要。署名前checkerがsource/lock/license/prebuilt/実配置bytes/marker/minOSを
   再照合し、artifact factoryの全Mach-O署名対象へ既存規則で含める。WebRTC / PFFFT /
   RNNoise等の第三者通知もSHA
-  `7d729ae25ad314d87fa1163bd7c86ff2c34032e89a917b21470928679f9d06be`へ固定し、
+  `5876c9a9db96ed4800a2af0107b022a875e875bed63bace80cf19b93d138a81d`へ固定し、
   `Contents/Resources/licenses/audio-aec-third-party-notices.txt`へ同梱する。欠落と1 byte改変は
   `check-required-native-helpers.mjs`が拒否する。
+  独立監査の指摘後、Abseil source/patchをtracked cacheへ固定し、clean offline rebuildを2回行って
+  binary SHAが同一であることを確認した。Mach-Oにはsource SHA
+  `e8bc42fbd452b26755fcd2a9aae28c2065d5539fc0d0c339bc117736f70a572f`を埋込み、toolchain/input/output
+  receipt SHA `bc75b5bfb88de3b6f5cba2d9f2764ffcdeaaeb28e18e08d3ad73c81011c6d9a6`へ束縛した。
 
 ## Round log
 
@@ -105,6 +109,13 @@ updated: 2026-09-03
   NinjaMic asset不在、sandboxのUnix socket、既存fixed port競合に限定した。一度検出した
   spec test-column欠落は修正後のfocused testでPASS。root docs checkerは別作業中のS61 Settings正本と
   provider calibration証拠が当該隔離worktreeに無いため5件REDであり、S62の文書衝突ではない。
+- Round 2: 独立監査のMajor 2件だけを補正。capture ownerのsample-clockを導入し、同一stdout burstを
+  50msごとの別frameへ展開、far-end 1対1消費、25ms zero-fill、250ms stall/relaunch discontinuity、
+  helper内AEC processor resetを実装した。source自己申告manifestを廃し、source SHA埋込Mach-Oとclean
+  offline build receiptへ置換した。focused 11 files / 129 tests、typecheck、native checker、Personal clean
+  package / deep strict / helper self-test / 3 license同梱はPASS。保存WAV再実行も3581/3581で誤me窓0、
+  767/767で真正me窓3を保持した。full suiteは201 files / 1837 tests PASS、11 tests RED。REDは従来と同じ
+  Unix socket sandbox、隔離worktreeのserver/drivers/NinjaMic不在、fixed port実行環境に限定した。
 
 ## 最終判定
 

@@ -821,8 +821,8 @@ app.whenReady().then(() => {
       return startSystemTapSession(
         'listen',
         join(appRoot, 'vendor/bin/audio-tap'),
-        (pcm) => {
-          acousticEcho?.pushRemote(pcm)
+        (pcm, timing) => {
+          acousticEcho?.pushRemote(pcm, timing)
           listen.pushAudio(toArrayBuffer(pcm))
         },
         (msg) => listen.announceMessage(`会議音声タップ: ${msg}`)
@@ -1378,10 +1378,10 @@ app.whenReady().then(() => {
     // live中停止するため、同じ実マイクへ二重captureを作らない(S17-3/S17-5)。
     // S7-19(v4): 48k取込をここで一度だけ整数比変換し、16k(Listen me/ローカルSTT/simul)と
     // 24k(realtime直送)へ分配する
-    onFrame: (frame48) => {
+    onFrame: (frame48, timing) => {
       const frames = splitListenMicFrame(frame48)
       speak.pushAudio(frames.speakInput16, frames.realtimeInput24)
-      if (acousticEcho) acousticEcho.pushMic(frames.aecInput16)
+      if (acousticEcho) acousticEcho.pushMic(frames.aecInput16, timing)
       else listen.pushMyAudio(frames.speakInput16)
     },
     onActiveMic: (label) => listen.setActiveMic(label),

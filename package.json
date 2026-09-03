@@ -52,6 +52,10 @@
       {
         "from": "native/audio-aec/THIRD_PARTY_NOTICES.txt",
         "to": "licenses/audio-aec-third-party-notices.txt"
+      },
+      {
+        "from": "native/audio-aec/ABSEIL_LICENSE",
+        "to": "licenses/audio-aec-Abseil-Apache-2.txt"
       }
     ]
   },

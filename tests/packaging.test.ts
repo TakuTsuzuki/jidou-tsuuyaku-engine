@@ -386,12 +386,18 @@ exit 0
         `vendor/bin/${id}`, `vendor/bin/${id}.build.json`
       ]),
       'scripts/build-native-audio-aec.mjs',
+      'scripts/rebuild-native-audio-aec.mjs',
+      'scripts/tooling/audio-aec/meson',
       'native/audio-aec/Cargo.toml',
       'native/audio-aec/Cargo.lock',
       'native/audio-aec/src/main.rs',
       'native/audio-aec/LICENSE',
       'native/audio-aec/THIRD_PARTY_NOTICES.txt',
+      'native/audio-aec/ABSEIL_LICENSE',
+      'native/audio-aec/vendor/meson-package-cache/abseil-cpp-20240722.0.tar.gz',
+      'native/audio-aec/vendor/meson-package-cache/abseil-cpp_20240722.0-3_patch.zip',
       'native/audio-aec/prebuilt/macos-arm64/audio-aec',
+      'native/audio-aec/prebuilt/macos-arm64/build-receipt.json',
       'native/audio-aec/prebuilt/macos-arm64/manifest.json',
       'vendor/bin/audio-aec',
       'vendor/bin/audio-aec.build.json']
@@ -451,6 +457,13 @@ exit 0
       expect(aecNoticesMutation.status).not.toBe(0)
       expect(aecNoticesMutation.stderr).toContain('thirdPartyNoticesSha256 mismatch')
       writeFileSync(aecNotices, aecNoticesBytes)
+      const aecRebuild = join(disposable, 'scripts/rebuild-native-audio-aec.mjs')
+      const aecRebuildBytes = readFileSync(aecRebuild)
+      writeFileSync(aecRebuild, Buffer.concat([aecRebuildBytes, Buffer.from('\n// mutation\n')]))
+      const aecRebuildMutation = run()
+      expect(aecRebuildMutation.status).not.toBe(0)
+      expect(aecRebuildMutation.stderr).toContain('rebuildScriptSha256 mismatch')
+      writeFileSync(aecRebuild, aecRebuildBytes)
       rmSync(join(disposable, 'vendor/bin/audio-play.build.json'))
       const missingManifest = run()
       expect(missingManifest.status).not.toBe(0)
@@ -477,6 +490,10 @@ exit 0
     expect(resources).toContainEqual({
       from: 'native/audio-aec/THIRD_PARTY_NOTICES.txt',
       to: 'licenses/audio-aec-third-party-notices.txt'
+    })
+    expect(resources).toContainEqual({
+      from: 'native/audio-aec/ABSEIL_LICENSE',
+      to: 'licenses/audio-aec-Abseil-Apache-2.txt'
     })
   })
 
