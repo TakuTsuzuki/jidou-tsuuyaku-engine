@@ -7,9 +7,12 @@ import type {
   SafeSettings,
   SettingsPatch,
   SpeakState,
+  TranscriptDisplayPreferences,
   TranscriptSegment,
   TranslationUpdate
 } from '@shared/types'
+import { DEFAULT_TRANSCRIPT_DISPLAY } from '@shared/types'
+import { normalizeTranscriptDisplay } from '@shared/transcriptView'
 import {
   applyTranslationUpdate,
   transcriptAfterListeningChange,
@@ -140,6 +143,9 @@ export function App(): React.JSX.Element {
   const [liveBadge, setLiveBadge] = useState(0)
   // S26-5: 3カラムレイアウト(スプリッタ幅・折りたたみ)。設定から復元
   const [layout, setLayout] = useState<UiLayout>(DEFAULT_UI_LAYOUT)
+  const [transcriptDisplay, setTranscriptDisplay] = useState<TranscriptDisplayPreferences>(
+    DEFAULT_TRANSCRIPT_DISPLAY
+  )
   const [compactViewport, setCompactViewport] = useState(false)
   const [compactPanel, setCompactPanel] = useState<CompactPanel>(null)
   const prevSpeakPhase = useRef<SpeakState['phase']>('idle')
@@ -383,6 +389,7 @@ export function App(): React.JSX.Element {
         settingsRef.current = s ?? null
         if (s) {
           setPttKey(s.pttKey)
+          setTranscriptDisplay(normalizeTranscriptDisplay(s.transcriptDisplay))
           // 保存済みレイアウトはキー単位で検証して復元(旧形式・欠損キーは既定値へ)
           const l = s.uiLayout as Partial<UiLayout> | undefined
           setLayout({
@@ -410,6 +417,11 @@ export function App(): React.JSX.Element {
       if (saved) settingsRef.current = saved
     })
   }, [])
+
+  const changeTranscriptDisplay = useCallback((next: TranscriptDisplayPreferences) => {
+    setTranscriptDisplay(next)
+    persistSetting({ transcriptDisplay: next })
+  }, [persistSetting])
 
   // S33-4a/4b: マイク取込(S7系)も再生(barge-in停止・デバッグ録音タップ含む)も
   // mainへ移設済み。rendererに音声資産は残っていない
@@ -847,6 +859,8 @@ export function App(): React.JSX.Element {
               meetingLang={meetingLang}
               myLang={myLang}
               listening={viewing ? false : (status?.listening ?? false)}
+              display={transcriptDisplay}
+              onDisplayChange={changeTranscriptDisplay}
               onPaneMenu={(segment) => openPaneMenu('transcript', segment)}
             />
             </ErrorBoundary>

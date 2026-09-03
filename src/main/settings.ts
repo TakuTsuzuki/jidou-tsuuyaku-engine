@@ -15,6 +15,7 @@ import {
   type SettingsPatch,
   type UserSettings
 } from '@shared/types'
+import { normalizeTranscriptDisplay } from '@shared/transcriptView'
 import { setStoredOpenAiApiKey } from './credentials'
 import { LAYOUT_LIMITS } from '@shared/cockpitLayout'
 
@@ -139,7 +140,12 @@ export function loadSettings(options: LoadSettingsOptions = {}): UserSettings {
         openaiApiKey = ''
       }
     }
-    const settings = { ...DEFAULT_SETTINGS, ...migrated, openaiApiKey: openaiApiKey ?? '' }
+    const settings = {
+      ...DEFAULT_SETTINGS,
+      ...migrated,
+      transcriptDisplay: normalizeTranscriptDisplay(migrated.transcriptDisplay),
+      openaiApiKey: openaiApiKey ?? ''
+    }
     setStoredOpenAiApiKey(settings.openaiApiKey)
     return settings
   } catch (err) {
@@ -213,7 +219,7 @@ export function parseSettingsPatch(value: unknown): SettingsPatch | null {
     Object.getPrototypeOf(value) !== Object.prototype) return null
   const input = value as Record<string, unknown>
   const allowed = new Set(['openaiApiKey', 'processingMode', 'pttKey', 'minutesFolder', 'meetingBrief',
-    'screenShareProtection', 'uiLayout'])
+    'screenShareProtection', 'uiLayout', 'transcriptDisplay'])
   if (Object.keys(input).some((key) => !allowed.has(key))) return null
   if ('openaiApiKey' in input && !boundedString(input.openaiApiKey, 16_384)) return null
   if ('processingMode' in input && input.processingMode !== 'cloud' && input.processingMode !== 'local') return null
@@ -242,6 +248,14 @@ export function parseSettingsPatch(value: unknown): SettingsPatch | null {
       record.sidebarWidth < LAYOUT_LIMITS.sidebar.min || record.sidebarWidth > LAYOUT_LIMITS.sidebar.max ||
       typeof record.rightWidth !== 'number' || !Number.isFinite(record.rightWidth) ||
       record.rightWidth < LAYOUT_LIMITS.right.min || record.rightWidth > LAYOUT_LIMITS.right.max) return null
+  }
+  if ('transcriptDisplay' in input) {
+    const display = input.transcriptDisplay
+    if (typeof display !== 'object' || display === null || Array.isArray(display)) return null
+    const record = display as Record<string, unknown>
+    if (Object.keys(record).sort().join(',') !== 'format,speakers' ||
+      (record.format !== 'translated_with_original' && record.format !== 'original') ||
+      (record.speakers !== 'both' && record.speakers !== 'remote' && record.speakers !== 'me')) return null
   }
   return input as SettingsPatch
 }

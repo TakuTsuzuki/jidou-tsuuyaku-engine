@@ -6,7 +6,8 @@ export default defineConfig({
     'sharedUiParity.e2e.ts',
     'headerLanguageReturn.e2e.ts',
     'commercialHeaderUx.e2e.ts',
-    'captionRail.e2e.ts'
+    'captionRail.e2e.ts',
+    'transcriptDisplay.e2e.ts'
   ],
   fullyParallel: false,
   workers: 1,

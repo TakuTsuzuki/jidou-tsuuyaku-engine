@@ -46,7 +46,7 @@ export interface TranscriptSegment {
   lang: ListenLang
   /** 原文(検出言語のまま) */
   text: string
-  /** 言語別の訳。日英併記ビューのため、原文以外の日・英は常に生成される */
+  /** 言語別の訳。表示filterと独立して必要な相手laneの訳を保持する。 */
   translations?: Partial<Record<Lang, string>>
   /** 翻訳表示は実在するジョブ状態だけから導く。未指定=要求されていない。 */
   translationStates?: Partial<Record<Lang, TranslationState>>
@@ -91,8 +91,19 @@ export type MeetingFinalizationOutcome =
   | Readonly<{ kind: 'incomplete'; issues: readonly MeetingFinalizationIssue[] }>
   | Readonly<{ kind: 'failed'; issues: readonly MeetingFinalizationIssue[] }>
 
-/** 発言ログの表示モード(4ボタン切替。既定は併記=原文+訳) */
-export type TranscriptView = 'both' | 'original' | 'meeting' | 'mine'
+/** 発言ログの表示形式と発話者filterは独立した軸として保持する。 */
+export type TranscriptDisplayFormat = 'translated_with_original' | 'original'
+export type TranscriptSpeakerFilter = 'both' | 'remote' | 'me'
+
+export interface TranscriptDisplayPreferences {
+  format: TranscriptDisplayFormat
+  speakers: TranscriptSpeakerFilter
+}
+
+export const DEFAULT_TRANSCRIPT_DISPLAY: TranscriptDisplayPreferences = {
+  format: 'translated_with_original',
+  speakers: 'both'
+}
 
 /**
  * Speakバーの状態遷移。逐次通訳はPTTでidle→recording→translating/speaking→idle、
@@ -139,6 +150,8 @@ export interface UserSettings {
   screenShareProtection: boolean
   /** S26-5: 3カラムのレイアウト状態(スプリッタ幅・折りたたみ)。再起動を跨いで復元 */
   uiLayout: UiLayout
+  /** S3: 表示形式と発話者filterの独立した表示設定。 */
+  transcriptDisplay: TranscriptDisplayPreferences
 }
 
 export const DEFAULT_SETTINGS: UserSettings = {
@@ -148,7 +161,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
   minutesFolder: '',
   meetingBrief: { agenda: '', participants: '', myRole: '', glossary: [] },
   screenShareProtection: true,
-  uiLayout: DEFAULT_UI_LAYOUT
+  uiLayout: DEFAULT_UI_LAYOUT,
+  transcriptDisplay: DEFAULT_TRANSCRIPT_DISPLAY
 }
 
 /** SETTINGS_SETへ渡す差分。含まれたキーだけ更新する(APIキーは空文字で削除) */

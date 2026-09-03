@@ -1,8 +1,16 @@
-import type { Lang, ListenLang, TranscriptSegment, TranscriptView } from './types'
+import {
+  DEFAULT_TRANSCRIPT_DISPLAY,
+  type Lang,
+  type ListenLang,
+  type TranscriptDisplayFormat,
+  type TranscriptDisplayPreferences,
+  type TranscriptSegment,
+  type TranscriptSpeakerFilter
+} from './types'
 
 /**
  * 発言ログ1セグメントの表示行(S3系仕様の純ロジック。UIはこれを描画するだけ)。
- * v2: ビューは言語固定(EN/JA)ではなく「相手の言語/自分の言語」の意味論(一般化)。
+ * 表示形式と発話者filterを別の軸にし、言語選択とも分離する。
  */
 export interface ViewLine {
   /** 表示スロットの言語。'unknown'=検出不能の原文 */
@@ -64,59 +72,51 @@ const resolveMeetingLang = (s: TranscriptSegment, meetingLang: ListenLang): Lang
   return knownLang(s.lang)
 }
 
-/** セグメント×ビュー → 表示行(docs/SPECS.md S3 v2) */
+/** 保存値と旧設定ファイルの境界で表示設定を正規化する。 */
+export function normalizeTranscriptDisplay(value: unknown): TranscriptDisplayPreferences {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return { ...DEFAULT_TRANSCRIPT_DISPLAY }
+  }
+  const record = value as Record<string, unknown>
+  const format = record.format === 'translated_with_original' || record.format === 'original'
+    ? record.format
+    : DEFAULT_TRANSCRIPT_DISPLAY.format
+  const speakers = record.speakers === 'both' || record.speakers === 'remote' || record.speakers === 'me'
+    ? record.speakers
+    : DEFAULT_TRANSCRIPT_DISPLAY.speakers
+  return { format, speakers }
+}
+
+/** 議事録データは両laneのまま保持し、表示射影だけを純関数で絞る。 */
+export function filterTranscriptSegments(
+  segments: readonly TranscriptSegment[],
+  speakers: TranscriptSpeakerFilter
+): TranscriptSegment[] {
+  if (speakers === 'both') return [...segments]
+  return segments.filter((segment) =>
+    speakers === 'me' ? segment.speaker === 'me' : segment.speaker !== 'me'
+  )
+}
+
+/** 発話の相手laneに届ける訳語を解決する。 */
+function translationDisplayLang(s: TranscriptSegment, langs: ViewLangs): Lang | undefined {
+  return s.speaker === 'me' ? resolveMeetingLang(s, langs.meetingLang) : langs.myLang
+}
+
+/** セグメント×表示形式 → 表示行(docs/SPECS.md S3 v3)。 */
 export function transcriptLines(
   s: TranscriptSegment,
-  view: TranscriptView,
+  format: TranscriptDisplayFormat,
   langs: ViewLangs
 ): ViewLine[] {
-  // S3-6 v2(S44-1): partialは原文+「到着済みの暫定訳」だけを出す。
-  // 未着スロットのプレースホルダ(生成中…)はpartialでは出さない(雑音防止=旧S3-6の意図)
-  if (!s.isFinal) {
-    const hasText = (line: ViewLine | null): line is ViewLine => line !== null && line.text !== null
-    switch (view) {
-      case 'original':
-        return [originalLine(s)]
-      case 'meeting': {
-        const lang = resolveMeetingLang(s, langs.meetingLang)
-        const line = lang ? slot(s, lang) : null
-        return hasText(line) ? [line] : [originalLine(s)]
-      }
-      case 'mine': {
-        const line = slot(s, langs.myLang)
-        return hasText(line) ? [line] : [originalLine(s)]
-      }
-      case 'both': {
-        const targets = [langs.myLang, resolveMeetingLang(s, langs.meetingLang)].filter(
-          (lang): lang is Lang => lang !== undefined
-        )
-        const unique = [...new Set(targets)].filter((l) => l !== s.lang)
-        return [originalLine(s), ...unique.map((l) => slot(s, l)).filter(hasText)]
-      }
-    }
-  }
+  const original = originalLine(s)
+  if (format === 'original') return [original]
 
-  switch (view) {
-    case 'original':
-      return [originalLine(s)] // S3-3
-    case 'meeting':
-      {
-        const lang = resolveMeetingLang(s, langs.meetingLang)
-        const line = lang ? slot(s, lang) : originalLine(s)
-        return line ? [line] : []
-      }
-    case 'mine':
-      {
-        const line = slot(s, langs.myLang)
-        return line ? [line] : []
-      }
-    case 'both': {
-      // S3-1: 原文行→訳行の順。訳は {自分の言語, 相手の言語} のうち原文と異なるもの
-      const targets = [langs.myLang, resolveMeetingLang(s, langs.meetingLang)].filter(
-        (lang): lang is Lang => lang !== undefined
-      )
-      const unique = [...new Set(targets)].filter((l) => l !== s.lang)
-      return [originalLine(s), ...unique.map((l) => slot(s, l)).filter((line): line is ViewLine => line !== null)]
-    }
-  }
+  const target = translationDisplayLang(s, langs)
+  if (!target || target === s.lang) return [original]
+  const translated = slot(s, target)
+  if (!translated) return [original]
+  // partialは未着プレースホルダを出さず、到着済みの暫定訳だけを出す。
+  if (!s.isFinal && translated.text === null) return [original]
+  return [translated, original]
 }

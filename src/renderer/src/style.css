@@ -642,18 +642,56 @@ body {
 /* S47: 録音トグル。ON=録音中は赤系で常時可視化する(録りっぱなしの見落としを防ぐ) */
 .rec-switch.on .live-switch-track { background: #e5484d; }
 
-.view-toggle { display: flex; gap: 0; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
-.view-toggle button {
-  background: var(--bg);
+.transcript-display-controls {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 7px 10px;
+  margin: -2px 0 12px;
+}
+.transcript-display-control {
+  display: grid;
+  gap: 3px;
+}
+.transcript-display-label {
+  padding-inline-start: 2px;
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+}
+.transcript-segments {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid color-mix(in srgb, var(--border) 82%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bg) 76%, var(--panel));
+}
+.transcript-segments button {
+  min-height: 28px;
+  background: transparent;
   border: none;
-  border-right: 1px solid var(--border);
+  border-radius: 6px;
   color: var(--muted);
   font-size: 11px;
-  padding: 4px 10px;
+  font-weight: 600;
+  padding: 4px 9px;
+  white-space: nowrap;
   cursor: pointer;
 }
-.view-toggle button:last-child { border-right: none; }
-.view-toggle button.active { background: var(--accent); color: #fff; }
+.transcript-segments button:hover { color: var(--text); background: var(--hover); }
+.transcript-segments button.active {
+  color: var(--text);
+  background: var(--panel);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 20%), inset 0 0 0 1px color-mix(in srgb, var(--border) 80%, transparent);
+}
+.transcript-segments button:focus-visible {
+  position: relative;
+  z-index: 1;
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
 .segment { display: flex; gap: 8px; align-items: baseline; margin-bottom: 12px; }
 .seg-body { flex: 1; min-width: 0; }
 .seg-body .en { font-size: 15px; line-height: 1.5; }

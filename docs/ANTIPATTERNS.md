@@ -67,6 +67,8 @@
 | liveが通知なしで無音化 / helperは生存したまま出力停止 / Whisperが永久待ち | [AP-46](#ap-46) |
 | 自分の言語を変えると相手の言語がflip / 会議中の切替後に日英が逆・揺れる | [AP-60](#ap-60) |
 | test/main終了後もspeaker-embed-helperがPPID 1・高CPUで残る | [AP-62](#ap-62) |
+| 表示言語を変えると最新字幕が最後まで訳されない / 切替前の訳が後から混じる | [AP-63](#ap-63) |
+| 発言ログの「表示形式」と「誰を表示するか」が同じ切替に混じる | [AP-64](#ap-64) |
 
 ---
 
@@ -1950,6 +1952,57 @@ cleanup完了と数えず、(a) control handlerが重処理と別threadで動く
 失っても表示は`S?`へ縮退できる。したがって応答しないchildの強制終了は、孤児化より損失が小さい。
 
 **関連**: S59 / [CORE-0](PRINCIPLES.md#core-0) / [AP-09](#ap-09) / [AP-46](#ap-46)
+
+---
+
+## AP-63
+
+### 言語切替の既存字幕をFIFO投入し、翻訳結果を言語revisionに束縛しない
+
+**症状**: 会議途中で表示言語を変えると古い発話から訳され、最新情報が最も遅くなる。
+再翻訳中に新着発話が来ても古いbackfillの後ろへ滞留する。
+言語を連続変更すると、旧言語のdeltaと確定結果が現行表示へ遅着する。
+
+**根因**: `Map`の挿入順で過去セグメントを走査し、セグメントごとに即時非同期実行していた。
+翻訳作業は会議の`threadGeneration`だけを持ち、言語選択の`languageRevision`と対象言語を捕捉していなかった。
+
+**対処**: remote/meの独立laneごとに明示queueを持つ。
+queueはliveをbackfillより先に取り出し、backfillは`startMs`のnewest-firstで取り出す。
+各workに`threadGeneration`、`languageRevision`、targetsを捕捉し、delta送信、状態更新、確定送信、ContextStoreとsession log保存の直前で現行性を検査する。
+
+**同性質の箇所**: retryable保留queue、同一セグメントの伸長再翻訳、provider初期化後のdrain、言語切替時のSTT再起動、速報訳、LiveMinutesの世代切替を列挙する。
+このうち清書訳の通常到着、backfill、retry drainを同じqueueとfenceへ収束した。
+STT、速報訳、LiveMinutesは既存の独自generationまたはrevision guardを持つことを再確認した。
+
+**前提**: 実行中のprovider呼び出しは途中cancel APIを持たない。
+その呼び出しが戻るまで同laneの次workは始まらないが、旧結果の外部効果は0とする。
+
+**関連**: S11-2(v2) / R26-14 / [CORE-0](PRINCIPLES.md#core-0) / [CORE-1](PRINCIPLES.md#core-1) / [AP-33](#ap-33)
+
+---
+
+## AP-64
+
+### 直交する表示形式と発話者filterを1つのsegmented controlに混ぜる
+
+**症状**: 「併記 / 原文 / 相手 / 自分」が同じ択一切替に並び、訳を見たいのか、誰の発話を見たいのかを同時に選べない。
+例えば「相手のみ」で「訳＋原文」を見る状態を表現できない。
+
+**根因**: 言語行の構成と発話者filterを`TranscriptView`の単一列挙値に圧縮し、React componentのローカルstateだけで持っていた。
+表示設定の所有者と永続化境界がなかった。
+
+**対処**: `TranscriptDisplayPreferences={format,speakers}`の二軸へ分解する。
+Appが状態を単一所有して`UserSettings`へ差分保存し、`TranscriptPane`はcontrolled componentとする。
+表示射影は純関数とし、元のsegments、ContextStore、議事録データを変更しない。
+二つのcontrolは独立したaccessible group nameと`aria-pressed`を持つ。
+
+**同性質の箇所**: 表示形式、発話者、ソート、検索、期間、自動追従はそれぞれ直交し得る。
+履歴閲覧とlive表示は同じ表示projectionを共用し、一方だけに別stateを作らない。
+
+**前提**: filterは表示だけに作用し、エクスポートや議事録の意味を変えない。
+保存済みの設定が不正な場合は軸ごとに既定値へ正規化する。
+
+**関連**: S3(v3) / R26-14 / [CORE-0](PRINCIPLES.md#core-0) / [CORE-5](PRINCIPLES.md#core-5)
 
 ---
 

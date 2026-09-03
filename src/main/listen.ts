@@ -97,11 +97,17 @@ import {
   whisperModelPresentation,
   type WhisperModelDownloadState
 } from '@shared/whisperModelStatus'
+import {
+  enqueueTranslationWork,
+  takeNextTranslationWork,
+  type TranslationTrack,
+  type TranslationWork,
+  type TranslationWorkOrigin
+} from '@shared/translationWorkQueue'
 
-interface SegmentTranslationJob {
-  running: boolean
-  pending: TranscriptSegment | null
-  threadGeneration: number
+interface TranslationLaneRuntime {
+  running: TranslationWork | null
+  pending: TranslationWork[]
 }
 
 /**
@@ -217,7 +223,12 @@ export class ListenPipeline {
     maxEvidenceMs: config.listen.crossLaneEcho.maxCorrelationEvidenceMs
   })
   private latestFinalSegments = new Map<string, TranscriptSegment>()
-  private translationJobs = new Map<string, SegmentTranslationJob>()
+  /** S11-2: remote/meの翻訳laneは独立し、各lane内の優先度は明示queueが所有する。 */
+  private translationLanes: Record<TranslationTrack, TranslationLaneRuntime> = {
+    remote: { running: null, pending: [] },
+    me: { running: null, pending: [] }
+  }
+  private translationSequence = 0
   private sessionSegments = new Map<string, TranscriptSegment>()
   private sessionStamp: string | null = null
   private initialCapabilitySelection: EpochPair | null = null
@@ -698,8 +709,12 @@ export class ListenPipeline {
     this.liveBusy = false
     this.pendingFullMinutesRefresh = false
 
-    for (const job of this.translationJobs.values()) job.pending = null
-    this.translationJobs.clear()
+    for (const lane of Object.values(this.translationLanes)) {
+      // 旧workのfinallyが新会議のlaneをkickしないよう、捕捉済みruntimeの所有権を切る。
+      lane.running = null
+      lane.pending = []
+    }
+    this.translationSequence = 0
     this.pendingTranslate.clear()
     // S52-4: pendingを捨てたらdrainタイマーも畳む(世代ガードに加えた即時停止)
     if (this.pendingTranslateRetryTimer) clearTimeout(this.pendingTranslateRetryTimer)
@@ -984,11 +999,12 @@ export class ListenPipeline {
   /** Stop must not report success while an admitted final translation is queued. */
   private async drainTerminalTranslationJobs(deadlineMs: number): Promise<MeetingFinalizationIssue | null> {
     const deadline = Date.now() + deadlineMs
-    while (this.translationJobs.size > 0 && Date.now() < deadline) {
+    while (this.activeTranslationWorks().length > 0 && Date.now() < deadline) {
       await new Promise<void>((resolve) => setTimeout(resolve, 10))
     }
-    if (this.translationJobs.size > 0) {
-      const pendingIds = [...this.translationJobs.keys()].sort().join(',')
+    const remaining = this.activeTranslationWorks()
+    if (remaining.length > 0) {
+      const pendingIds = [...new Set(remaining.map((work) => work.segment.id))].sort().join(',')
       this.meetingLog?.logMeta({ terminalDrain: 'incomplete', pendingTranslationIds: pendingIds })
       this.sendStatus({ message: '終了時の一部翻訳を確定できず、未完了として保存しました。' })
       return { stage: 'translation', kind: 'timeout', reason: `pending:${pendingIds}` }
@@ -1001,8 +1017,15 @@ export class ListenPipeline {
     const meetingLangChanged = opts.meetingLang !== this.langs.meetingLang
     const myLangChanged = opts.myLang !== this.langs.myLang
     this.langs = opts
-    if (meetingLangChanged || myLangChanged) this.backfillTranslations()
-    if (!this.status.listening || (!meetingLangChanged && !myLangChanged)) return
+    if (!meetingLangChanged && !myLangChanged) return
+
+    // 言語改訂はSTTの稼働有無にかかわらず同期的に進める。
+    // 実行中の旧結果はrevision fenceで破棄し、保留分は現revisionで組み直す。
+    const revision = ++this.languageRevision
+    for (const lane of Object.values(this.translationLanes)) lane.pending = []
+    this.pendingTranslate.clear()
+    this.backfillTranslations()
+    if (!this.status.listening) return
 
     // Last-write-wins: invalidate callbacks synchronously, then serialize the
     // close/start transition. Rapid ja→auto→zh changes cannot revive an old WS.
@@ -1011,7 +1034,6 @@ export class ListenPipeline {
       this.lastFinalByTrack.delete('remote')
     }
     if (myLangChanged) this.lastFinalByTrack.delete('me')
-    const revision = ++this.languageRevision
     const previousRemote = meetingLangChanged ? this.session : null
     const previousMy = myLangChanged ? this.mySession : null
     if (meetingLangChanged) {
@@ -1048,15 +1070,16 @@ export class ListenPipeline {
     return this.languageTransition
   }
 
-  /** S11-2: 現在の言語設定で不足する訳を、直近100件の確定セグメントへ追加生成する。 */
+  /** S11-2: 現在の言語設定で不足する訳を、直近100件へnewest-firstで追加生成する。 */
   private backfillTranslations(): void {
     const recentFinals = [...this.sessionSegments.values()]
       .filter((seg) => seg.isFinal)
-      .slice(-100)
+      .sort((left, right) => right.startMs - left.startMs)
+      .slice(0, 100)
     for (const seg of recentFinals) {
       const targets = this.translationTargetsFor(seg)
       if (missingTranslationTargets(targets, seg.translations).length > 0) {
-        this.scheduleTranslation(seg)
+        this.scheduleTranslation(seg, 'backfill')
       }
     }
   }
@@ -2000,10 +2023,10 @@ export class ListenPipeline {
   }
 
   private removeAcceptedMeSegment(id: string): void {
-    const job = this.translationJobs.get(id)
-    if (job) job.pending = null
-    this.translationJobs.delete(id)
-    this.pendingTranslate.delete(id)
+    for (const lane of Object.values(this.translationLanes)) {
+      lane.pending = lane.pending.filter((work) => work.segment.id !== id)
+    }
+    this.pendingTranslate.delete(`me:${id}`)
     this.latestFinalSegments.delete(id)
     this.sessionSegments.delete(id)
     this.store.removeSegment(id)
@@ -2019,35 +2042,63 @@ export class ListenPipeline {
     else this.lastFinalByTrack.delete('me')
   }
 
-  /** R17: 同一セグメントの翻訳は並列化せず、実行中の更新は最新の1件に畳み込む。 */
-  private scheduleTranslation(seg: TranscriptSegment): void {
+  /** R17/S11-2: 同laneを直列化し、live優先・backfill newest-firstで次の1件を選ぶ。 */
+  private scheduleTranslation(
+    seg: TranscriptSegment,
+    origin: TranslationWorkOrigin = 'live'
+  ): void {
     const targets = missingTranslationTargets(this.translationTargetsFor(seg), seg.translations)
     if (targets.length === 0) return
     this.markTranslationState(seg.id, targets, 'queued')
-    let job = this.translationJobs.get(seg.id)
-    if (!job) {
-      job = { running: false, pending: null, threadGeneration: this.threadGeneration }
-      this.translationJobs.set(seg.id, job)
-    }
-    if (job.threadGeneration !== this.threadGeneration) return
-    job.pending = this.latestFinalSegments.get(seg.id) ?? seg
-    if (job.running) return
-
-    job.running = true
-    void this.runTranslationJob(seg.id, job)
+    const latest = this.latestFinalSegments.get(seg.id) ?? seg
+    this.enqueueTranslation({
+      segment: latest,
+      track: latest.speaker === 'me' ? 'me' : 'remote',
+      origin,
+      threadGeneration: this.threadGeneration,
+      languageRevision: this.languageRevision,
+      sequence: this.translationSequence++,
+      targets
+    })
   }
 
-  private async runTranslationJob(id: string, job: SegmentTranslationJob): Promise<void> {
-    try {
-      while (job.pending && job.threadGeneration === this.threadGeneration) {
-        const latest = job.pending
-        job.pending = null
-        await this.translate(latest, job.threadGeneration)
-      }
-    } finally {
-      job.running = false
-      if (this.translationJobs.get(id) === job) this.translationJobs.delete(id)
+  private enqueueTranslation(work: TranslationWork): void {
+    const lane = this.translationLanes[work.track]
+    lane.pending = enqueueTranslationWork(lane.pending, work)
+    this.startNextTranslation(work.track)
+  }
+
+  private startNextTranslation(track: TranslationTrack): void {
+    const lane = this.translationLanes[track]
+    if (lane.running) return
+    let next: TranslationWork | null = null
+    while (!next && lane.pending.length > 0) {
+      const selected = takeNextTranslationWork(lane.pending)
+      lane.pending = selected.pending
+      if (selected.work && this.isTranslationWorkCurrent(selected.work)) next = selected.work
     }
+    if (!next) return
+    lane.running = next
+    void this.translate(next).finally(() => {
+      // resetConversationStateは実行中workの所有権を切る。旧finallyは新laneに触れない。
+      if (lane.running !== next) return
+      lane.running = null
+      this.startNextTranslation(track)
+    })
+  }
+
+  private activeTranslationWorks(): TranslationWork[] {
+    return (Object.values(this.translationLanes) as TranslationLaneRuntime[]).flatMap((lane) => [
+      ...(lane.running ? [lane.running] : []),
+      ...lane.pending
+    ])
+  }
+
+  private isTranslationWorkCurrent(work: TranslationWork): boolean {
+    if (work.threadGeneration !== this.threadGeneration ||
+      work.languageRevision !== this.languageRevision) return false
+    const latest = this.latestFinalSegments.get(work.segment.id)
+    return latest !== undefined && latest.text === work.segment.text
   }
 
   /** リアルタイム議事録の更新(発言確定からデバウンス。実行中はスキップし次回に回す) */
@@ -2120,23 +2171,30 @@ export class ListenPipeline {
     return true
   }
 
-  /**
-   * 日英併記ビューのため、原文以外の 日・英(+自分の言語)を常に並列生成する。
-   * 例: 原文en→ja訳 / 原文ja→en訳 / 原文zh→ja訳+en訳
-   */
   /** 翻訳器の初期化前に確定したセグメント(準備でき次第再翻訳する) */
-  private pendingTranslate = new Map<string, TranscriptSegment>()
+  private pendingTranslate = new Map<string, TranslationWork>()
 
   /**
    * 保留セグメント(翻訳器未初期化・S52-4 retryable失敗)の再スケジュール。
    * refreshProvidersと自動リトライタイマーが同じ処理を共有する(CORE-0)
    */
   private drainPendingTranslations(): void {
-    if (!this.translator || this.pendingTranslate.size === 0) return
+    if (this.pendingTranslate.size === 0) return
     const pending = [...this.pendingTranslate.values()]
     this.pendingTranslate.clear()
-    for (const seg of pending) {
-      this.scheduleTranslation(this.latestFinalSegments.get(seg.id) ?? seg)
+    for (const work of pending) {
+      if (!this.isTranslationWorkCurrent(work) || !this.translatorFor(work.track)) continue
+      const latest = this.latestFinalSegments.get(work.segment.id)
+      if (!latest) continue
+      const targets = missingTranslationTargets(work.targets, latest.translations)
+      if (targets.length === 0) continue
+      this.markTranslationState(latest.id, targets, 'queued')
+      this.enqueueTranslation({
+        ...work,
+        segment: latest,
+        sequence: this.translationSequence++,
+        targets
+      })
     }
   }
 
@@ -2167,18 +2225,20 @@ export class ListenPipeline {
     return translationTargets(seg.lang, this.langs.myLang, meetingTarget)
   }
 
-  private async translate(seg: TranscriptSegment, threadGeneration: number): Promise<void> {
-    if (threadGeneration !== this.threadGeneration) return
+  private async translate(work: TranslationWork): Promise<void> {
+    if (!this.isTranslationWorkCurrent(work)) return
+    const seg = work.segment
     // S45-1: 清書もch別レーン(同時発話で相手chの字幕を待たせない)
-    const translator = this.translatorFor(seg.speaker === 'me' ? 'me' : 'remote')
+    const translator = this.translatorFor(work.track)
     if (!translator) {
-      this.pendingTranslate.set(seg.id, seg)
+      this.pendingTranslate.set(`${work.track}:${seg.id}`, work)
       return
     }
-    // S2-1(v2): 相手の言語(auto時はme発話のみen既定)を含めてターゲットを決める
+    const latestAtStart = this.latestFinalSegments.get(seg.id)
+    if (!latestAtStart) return
     const targets = missingTranslationTargets(
-      this.translationTargetsFor(seg),
-      seg.translations
+      work.targets,
+      latestAtStart.translations
     )
     if (targets.length === 0) return
     this.markTranslationState(seg.id, targets, 'running')
@@ -2200,7 +2260,7 @@ export class ListenPipeline {
             mode: 'subtitle',
             context
           })) {
-            if (threadGeneration !== this.threadGeneration) return
+            if (!this.isTranslationWorkCurrent(work)) return
             text += delta
             this.sendTranslation({
               segmentId: seg.id,
@@ -2210,7 +2270,7 @@ export class ListenPipeline {
               state: 'running'
             })
           }
-          if (threadGeneration !== this.threadGeneration) return
+          if (!this.isTranslationWorkCurrent(work)) return
           if (!text.trim()) throw new Error('translation-invalid-output')
           acc[target] = text
           if (process.env.JIDO_E2E === '1')
@@ -2227,7 +2287,7 @@ export class ListenPipeline {
             kind: 'translated', provider: translator.name || 'translator-adapter', textBytes: Buffer.byteLength(text, 'utf8')
           })
         } catch (err) {
-          if (threadGeneration !== this.threadGeneration) return
+          if (!this.isTranslationWorkCurrent(work)) return
           if (process.env.JIDO_E2E === '1')
             console.log(`[dbg] translate FAIL ${seg.id}->${target}:`, err)
           this.sendStatus({ message: `翻訳エラー(${target}): ${(err as Error).message}` })
@@ -2235,13 +2295,17 @@ export class ListenPipeline {
           const outcome = translationFailureOutcome(err)
           this.markTranslationOutcome(seg.id, target, outcome)
           if (outcome.retryable) {
-            this.pendingTranslate.set(seg.id, this.latestFinalSegments.get(seg.id) ?? seg)
+            const current = this.latestFinalSegments.get(seg.id)
+            if (current) this.pendingTranslate.set(`${work.track}:${seg.id}`, {
+              ...work,
+              segment: current
+            })
             this.schedulePendingTranslateRetry() // S52-4: 回復時に自動で再翻訳する
           }
         }
       })
     )
-    if (threadGeneration !== this.threadGeneration) return
+    if (!this.isTranslationWorkCurrent(work)) return
     // 実行中に原文が伸長された旧結果で、最新のContextStoreを巻き戻さない。
     const latest = this.latestFinalSegments.get(seg.id)
     if (latest && latest.text === seg.text) {

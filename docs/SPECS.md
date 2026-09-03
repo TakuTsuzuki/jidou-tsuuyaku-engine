@@ -111,7 +111,7 @@ Apple最下位+幻覚傾向(AP-20)というユーザー決定。S27-1〜S27-6 �
 |---|---|---|
 | S11-1(v5) | Listen中も相手/自分の言語セレクタを操作できる。変更はmain所有controllerの**last-write-winsなactiveEpoch付き直列状態遷移**とし、同期記録→旧callback/readyをepochで無効化→S11-7の発話/phrase境界→旧session close→最新epochだけstartの順を保証する。CASはV2 preferences revision、epochはmain内部採番とし、save failure/same pair/feature idleはruntime epochを作らない。切替中の音声はS1-12 AudioJournalへ保持し、rapid変更で中間sessionを復活させない。cloud失敗はローカルListenを止めずretryable/terminalを真実表示する。字幕・通訳targetはS11-7境界以後へ反映し、進行中発話を途中で別言語へ書き換えない | `languageRuntimePairTransition.test.ts`+`languageController.test.ts`+`listenThread.test.ts`+`audioJournal.test.ts`+実機 |
 | S11-3(v3) | (実地バグ: live中に相手言語を変えても音声翻訳が旧言語のまま)言語変更は**稼働中のRealtime通訳セッション(live/逐次recording)にもS11-7の安全な境界で必ず追従**する。旧`session.update`即時再送で1発話を混在させず、逐次は現在発話完走後、liveは現在の確定phrase完走+未送出旧target cancel後に新activeEpoch sessionを作る。言語を開始時に固定してよいのはセッション再生成で追従する箇所のみ | `realtimeSpeech.test.ts`+`speakLanguageSwitch.test.ts`+実機 |
-| S11-2 | (実地バグ 2026-08-06)言語変更時、**既存の確定セグメントへ新ターゲットの訳をバックフィル**する: 現在の言語設定で必要なターゲット(S2-1)のうち未生成のものだけを直近100セグメントへ追加生成する。既生成の訳は再翻訳せず、保存時も既存訳へマージする(`translations`を丸ごと置換して既存訳を消さない)。結合(S2-8)による再翻訳は従来どおり全ターゲットを引き直す | `langs.test.ts`+実機 |
+| S11-2(v2) | (実地バグ 2026-08-06、優先度不備 2026-09-03)言語変更時、現在の言語設定で必要な未生成訳だけを直近100件の確定発話へ**newest-first**でbackfillする。同laneの新着live発話は未処理の過去backfillより常に先に取り出す。各workは`threadGeneration`と`languageRevision`と対象言語を捕捉し、連続変更後の旧revisionのdelta、確定、状態、保存をeffect zeroとする。remote/meはCORE-1に従い独立laneとする。既生成の訳は再翻訳せず既存訳へマージする | `translationWorkQueue.test.ts`+`listenThread.test.ts`+Electron E2E |
 | S11-4(v5) | **static core-12 preferences**: `CORE_LANGUAGE_IDS`はexact 12、`SELECTABLE_LANGUAGE_IDS`はrelease内で固定し、renderer/main/Personal/Commercialが単一の配列とlabel/endonymを共有する。`LanguagePreferencesV2`はself/otherだけをmain所有storeへ原子保存し、OS優先言語は初回のみ、以後は完全sticky。dynamic catalog、57言語検索、enabled集合、wizard/mode/matrix UIをruntime正本にしない。**v6(T126)**: legacyの`myLang`/`meetingLang`はUserSettings・SafeSettings・settings.jsonから撤去し、旧値は初回移行入力としてのみ読み捨てる。rollback-era V1更新検出は専用`language-settings.json`だけを対象とし(settings.jsonのmtimeを見ない)、自動タイトルの言語はV2の`selfLanguage`(未hydrate時は既存fallbackと同じen)を使う | `coreLanguages.test.ts`+`languagePreferencesV2.test.ts`+`languageSettingsV2.test.tsx`+`languagePreferencesAutoTitle.test.ts` |
 | S11-5(v6) | **legacy profile hydrationはStart非依存**: `loading / needs_setup / ready / error`の旧profile状態は互換UIとして読み続けるが、cockpit DOMを置換・非表示にせず、renderer/mainとも`LISTEN_START`のgateに使わない。V2 preferencesがloading/corruptでもStartはephemeral `ListenOptions{myLang=en, meetingLang=auto}`で権限→AudioJournal実書込→STT非同期起動→system tap readyへ進む。録音開始入力に別の`sttHint`を持たず、me STT言語は必ず`ListenOptions.myLang`から決める。profile/catalog/capability/quota/NinjaMic/API keyは翻訳・通訳機能だけをguardし、録音・STTを止めない | `startWithoutTranslation.test.ts`+`listenThread.test.ts`+production-like Start E2E |
 | S11-6(v4) | **desired profileとruntime selectionを分離**: 設定は次回用profile、headerだけがruntime pair/modeのlive変更入口。mainが`desiredProfile / preferredPair / preferredMode / committed / pending / localApplied / cloudAttempt / cloudApplied / snapshotRevision / epochCounter / phase`を所有する。runtime値は`EpochPair={catalog:{catalogRevision,catalogManifestSha256},pair,mode,displayPath,applications:{local,cloud},activeEpoch}`として不可分で、application factも同じcatalog identityとdirectional capability IDsを保持する。session/T102のcatalog identityはcurrent profile/catalogから再合成せず`cloudAttempt.catalog`だけから生成する。OpenAPI v0.3ではHTTP `catalog_revision`送信0、T105-B2/OpenAPI v0.4がactive後だけattempt由来revisionを送る。profileはany practical pathで検証し、実行時だけexact capabilityを検証する。profile保存はsnapshotRevisionだけ更新し、meeting開始/Headerのpairまたはmode変更だけ未再利用epochを採番する。renderer先行確定・分割fire-and-forget・古い応答巻戻しを禁止する | `languageController.test.ts`(CAS/catalog identity/epoch tuple/application IDs/LWW/pin/save failure/cloud-only/disjoint mode)+`languageSetup.test.tsx` |
@@ -141,21 +141,25 @@ Apple最下位+幻覚傾向(AP-20)というユーザー決定。S27-1〜S27-6 �
 | S2-11 | (実地2026-08-08)蒸留プロファイルの用語集は言語メタデータを持たないため、注入時に**ターゲット言語と文字体系が両立する訳語だけに絞る**(R23): en=かな/漢字を含む訳語を除外、zh=かなを含む訳語を除外、ja=「かな無し+簡体字専用字あり」の明確なzh訳語のみ除外(保守的判定)。言語切替テストでzh訳語に汚染された用語集が「必ず用語集の訳語を使う」指示と結合し、会話冒頭(文脈空)のja訳が中国語で出力された事故の根治。Listen翻訳はターゲット別に注入、Speak通訳もtargetLangで絞る | `profile.test.ts` |
 | S2-10 | (R12)会議ブリーフ(議題・参加者・用語集)は`UserSettings.meetingBrief`へ永続化し、設定UIで編集する(旧`BRIEF_UPDATE`チャンネルは廃止)。用語集は「原語 = 訳語」の行形式で入力し、翻訳プロンプト(S2)とRealtime文脈(S8-6)へ反映、議題は議事録タイトルに使う。スレッド初期化(S13-1)ではブリーフを保持する | `brief.test.ts` |
 
-### S3. 発言ログ表示(4ビュー)
-ビュー: **併記(原文+訳)/ 原文 / 相手(相手の言語のみ)/ 自分(自分の言語のみ)**。
-「相手の言語」はprofileで確認済みの具体値に固定する。旧autoはmigration入力に限り、
-me発話をenへ倒す旧fallbackはLanguage Settings V2で廃止済み。
+### S3. 発言ログ表示(2つの直交軸)
+
+表示形式は**`訳＋原文` / `原文`**とする。
+発話者filterは**`両方` / `相手のみ` / `自分のみ`**とする。
+二つの軸を1つのsegmented controlや列挙値へ混ぜない。
+「相手の言語」はprofileで確認済みの具体値に固定する。
+旧autoはmigration入力に限り、me発話をenへ倒す旧fallbackはLanguage Settings V2で廃止済みである。
 
 | ID | 仕様 | 検証 |
 |---|---|---|
-| S3-1 | 併記(既定): **原文行→訳行**の順。訳は {自分の言語, 相手の言語} のうち原文と異なるものだけ | `transcriptView.test.ts` |
+| S3-1(v3) | `訳＋原文`(既定)は**訳行→原文行**の順とする。相手発話は自分の言語訳、自分発話は相手の言語訳を表示し、原文と同じ言語は重複させない | `transcriptView.test.ts` |
 | S3-2(v2) | **同一テキストを同一セグメント内で二重表示しない**。プレースホルダ(text: null)は対応する翻訳ジョブが`queued/running`のときだけ表示する。`not-requested`相当(状態なし)・`failed`では生成中表示を出さない | `transcriptView.test.ts` |
-| S3-3 | 原文ビュー: 検出言語の原文1行のみ | `transcriptView.test.ts` |
-| S3-4 | 相手ビュー: 相手の言語の1行のみ(原文がその言語なら原文、それ以外は訳) | `transcriptView.test.ts` |
-| S3-5 | 自分ビュー: 自分の言語の1行のみ(同上) | `transcriptView.test.ts` |
-| S3-6 v2 | partial(未確定)は原文+**到着済みの暫定訳**(S44-1、暫定スタイル)だけを出す。未着スロットのプレースホルダはpartialでは出さない(雑音防止=v1の意図を維持)。確定後は通常の訳行 | `transcriptView.test.ts` |
+| S3-3(v2) | `原文`形式は発話者filterと無関係に検出言語の原文1行だけを表示する | `transcriptView.test.ts` |
+| S3-4(v2) | `相手のみ`は`speaker !== 'me'`のセグメントだけを表示する。原データと議事録保存は変更しない | `transcriptView.test.ts`+`transcriptPaneListening.test.tsx` |
+| S3-5(v2) | `自分のみ`は`speaker === 'me'`のセグメントだけを表示する。原データと議事録保存は変更しない | `transcriptView.test.ts`+`transcriptPaneListening.test.tsx` |
+| S3-6(v3) | partial(未確定)は**到着済みの暫定訳→原文**(S44-1、暫定スタイル)だけを出す。未着スロットのプレースホルダはpartialでは出さない(雑音防止=v1の意図を維持)。確定後は通常の訳行にする | `transcriptView.test.ts` |
 | S3-7 | 自分のAI発話(me)は「母語原文+実際に発話した訳」を通常セグメントと同じ規則で表示 | `transcriptView.test.ts` |
 | S3-8(v2) | 同一話者・同一言語の確定候補が2秒以内に続く場合は先行候補と結合する。クラウドremoteはS1-14の安定化窓内だけを再構成し、確定後は別provider IDで古い行を更新しない。非同期話者判定中に後続partialが先に表示され、そのfinalが先行IDへ結合された場合は後続partial IDを`TRANSCRIPT_REMOVE`で明示削除する。me確定文の相手音声混入はS19 LogArbiterが破棄する | `transcriptAssembler.test.ts`+`listenThread.test.ts`+`segmentMerge.test.ts` |
+| S3-9 | 表示設定は`UserSettings.transcriptDisplay={format,speakers}`の明示状態として永続化し、旧・不正値は軸ごとに既定値へ正規化する。二つのcontrolはそれぞれaccessible group nameと`aria-pressed`を持ち、ボタンの標準keyboard操作で切り替える | `settingsStore.test.ts`+`transcriptPaneListening.test.tsx`+`transcriptDisplay.e2e.ts` |
 
 ### S36. 文脈圧縮(コンテキストコンパクション)
 発話ごとに会議ログを生のままプロンプトへ積むと、1リクエストの入力トークンが会議長に比例して
@@ -399,7 +403,7 @@ EpiAgent `TranslationRouter` / `StreamingResampler` の音声送信経路を忠�
 |---|---|---|
 | S18-1(改) | **liveカラオケ進捗**: liveレーン(realtime/simul両方)は`outputTranscript`デルタ受信ごとに`SPEAK_AUDIO_MARKER`で`{id, text:デルタ, endByteOffset:その時点の累計送出音声バイト数(24k PCM16)}`を送る。rendererはSpeakBarのlive表示を2段にし、下段へ現在文(直近の文境界から)を折り返しつきで全文表示、**mainの再生位置イベント(`SPEAK_PLAYBACK_POSITION`のplayedBytes。改=S33-4bで旧workletバイトオフセットから入力の意味を付け替え)**と各マーカーの`endByteOffset`の比較で送出済み部分をカラオケ式に色分けする。表示窓の決定(`liveKaraokeWindow`: 再生済みの完結文は落とし、現在文+未送出を残す。上限300字)は`@shared`の純関数で**無改変のまま再利用**。live突入・離脱でマーカーはリセット、保持は直近100個に制限。playback-stalled自動復旧のプレイヤー世代交代(generation変化)でも旧基準マーカーを破棄する | `playbackPosition.test.ts`(liveKaraokeWindow)+実機 |
 | S18-2 | **発言ログのstick-to-bottom**: 自動追従は「最下部付近(40px以内)にいるとき」のみ行い、上へスクロール中は新着で位置を動かさない。最下部付近判定は`@shared`純関数`isNearBottom(scrollTop, scrollHeight, clientHeight, threshold=40)`。最下部を外れたらログ右下に↓ボタンをオーバーレイ表示し、押下で最下部へ移動して追従再開する | `transcriptView.test.ts`(isNearBottom)+実機 |
-| S18-3 | **表示切替の常時表示**: 発言ログのペインをflexカラム化し、ヘッダ(タイトル+併記/原文/相手/自分)は固定、スクロールは本文(`.segments`)のみに限定する。ヘッダはスクロール量に関わらず常に見える | 実機(目視) |
+| S18-3(v2) | **表示切替の常時表示**: 発言ログのペインをflexカラム化し、タイトルと二つの直交controlを固定する。スクロールは本文(`.segments`)だけに限定する。320pxでは各controlを意図的に折り返し、横オーバーフローを起こさない | `transcriptDisplay.e2e.ts`+実スクリーンショット |
 
 ### S19. 発言ログ調停者(LogArbiter)
 設計の経緯は[archive/DESIGN-LOG-ARBITER-S19.md](archive/DESIGN-LOG-ARBITER-S19.md)(役割終了)。現行の正は本書。書き込みエージェント3者(L-相手/L-自分whisper/S-T)の

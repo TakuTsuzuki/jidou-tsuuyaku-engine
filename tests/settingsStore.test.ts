@@ -50,6 +50,15 @@ describe('S2-9: settings.jsonの永続化(loadSettings/saveSettings)', () => {
     expect(parseSettingsPatch({ uiLayout: { sidebarWidth: -1, sidebarVisible: true, rightWidth: 300, rightVisible: true } }))
       .toBeNull()
     expect(parseSettingsPatch({ openaiApiKey: 'x'.repeat(16_385) })).toBeNull()
+    expect(parseSettingsPatch({
+      transcriptDisplay: { format: 'original', speakers: 'me' }
+    })).toEqual({ transcriptDisplay: { format: 'original', speakers: 'me' } })
+    expect(parseSettingsPatch({
+      transcriptDisplay: { format: 'legacy', speakers: 'both' }
+    })).toBeNull()
+    expect(parseSettingsPatch({
+      transcriptDisplay: { format: 'original', speakers: 'both', hidden: true }
+    })).toBeNull()
   })
 
   it('旧言語migrationは実ファイルの明示キーだけを読み、既定値をlegacyと誤認しない', () => {
@@ -136,6 +145,21 @@ describe('S2-9: settings.jsonの永続化(loadSettings/saveSettings)', () => {
     // S39: 保存値はcredentials境界へ反映し、process.envへは書き戻さない
     expect(getOpenAiApiKey()).toBe('sk-test')
     expect(process.env.OPENAI_API_KEY).toBeUndefined()
+  })
+
+  it('発言ログの2軸設定を永続化し、旧・不正値は軸ごとに既定値へ戻す', () => {
+    saveSettings({
+      ...DEFAULT_SETTINGS,
+      transcriptDisplay: { format: 'original', speakers: 'remote' }
+    })
+    expect(loadSettings().transcriptDisplay).toEqual({ format: 'original', speakers: 'remote' })
+
+    writeFileSync(join(electronMock.userDataDir, 'settings.json'), JSON.stringify({
+      transcriptDisplay: { format: 'legacy', speakers: 'me' }
+    }))
+    expect(loadSettings().transcriptDisplay).toEqual({
+      format: 'translated_with_original', speakers: 'me'
+    })
   })
 
   it('旧形式(fnHotkey: boolean)からpttKeyへ移行する', () => {
