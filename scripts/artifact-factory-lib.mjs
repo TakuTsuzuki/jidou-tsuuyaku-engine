@@ -867,6 +867,14 @@ function buildUnsignedApp(invocation, context) {
       ...(invocation.profileKey === 'commercial-live' ? { JIDO_COMMERCIAL_LIVE_ARTIFACT: '1' } : {}),
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     }
+
+    // S63/R27: fixture-effect-zeroだけは公開CI用。全実artifact buildは
+    // rawを外部送信・出力しないOWNER-local release gateを最初に通す。
+    run(process.execPath, [resolve('scripts/owner-local-corpus-gate.mjs')], {
+      env: environment,
+      cwd: resolve('.')
+    })
+
     let runtimeConfigDirectory
     if (invocation.profileKey === 'personal') {
       for (const key of [

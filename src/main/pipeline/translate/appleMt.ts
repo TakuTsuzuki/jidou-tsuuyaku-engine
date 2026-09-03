@@ -1,4 +1,4 @@
-import { execFile, spawn, type ChildProcessByStdio } from 'node:child_process'
+import { execFile, spawn, type ChildProcess, type ChildProcessByStdio } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
@@ -161,6 +161,16 @@ export class AppleTranslator implements Translator {
   /** テスト・診断用: レーンの常駐プロセスが生きているか */
   isRunning(): boolean {
     return !!this.child && this.child.exitCode === null && this.child.signalCode === null
+  }
+
+  /** OWNER端末回帰gateが、自分の起動したhelperの終了だけを照合するためのPID。 */
+  processId(): number | null {
+    return this.child?.pid ?? null
+  }
+
+  /** PID番号の再利用を跨がずに、runner所有の子processだけを待つ。 */
+  ownedProcess(): ChildProcess | null {
+    return this.child
   }
 
   constructor(private readonly opts: AppleMtOptions) {

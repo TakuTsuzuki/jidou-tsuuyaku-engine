@@ -266,6 +266,26 @@ describe('S30-9/S30-17 翻訳レーンの分離とアイドル停止', () => {
     expect(await collect(translator, req)).toBe('en||ja|hello')
     expect(translator.isRunning()).toBe(true)
   })
+
+  it('回帰runnerが所有プロセスだけを監視できる', async () => {
+    const translator = makeTranslator()
+    expect(translator.processId()).toBeNull()
+    await collect(translator, {
+      text: 'process probe',
+      targetLang: 'ja',
+      sourceLang: 'en',
+      mode: 'subtitle',
+      context: ''
+    })
+    const pid = translator.processId()
+    const child = translator.ownedProcess()
+    expect(pid).toBeTypeOf('number')
+    expect(pid).toBeGreaterThan(0)
+    expect(child?.pid).toBe(pid)
+    translator.dispose()
+    expect(translator.processId()).toBeNull()
+    expect(translator.ownedProcess()).toBeNull()
+  })
 })
 
 /**
