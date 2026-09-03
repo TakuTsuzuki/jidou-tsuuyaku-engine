@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "artifactId": "audio-aec",
+  "target": "aarch64-apple-darwin",
+  "minimumMacOS": "14.2",
+  "cargoTomlSha256": "e8005feb116aa88f0cbd17201f60387f9542f8acc59905a523da1972debfbd9e",
+  "cargoLockSha256": "bf56f98f701bb8de0fe5c73ce8aba6ef4bbc01a13b61de7d5e468d2065113099",
+  "sourceSha256": "06fe71bca8ea676b31e8669442488cb2f06f354c8f2ce29ce1ad6453d285fd5a",
+  "licenseSha256": "a2a8d91e7361a1e0eb0621f554b508a5c2abe2dccf3955bc9eefbb3bbdf2bd93",
+  "thirdPartyNoticesSha256": "7d729ae25ad314d87fa1163bd7c86ff2c34032e89a917b21470928679f9d06be",
+  "binarySha256": "fd425525590496630f209da0666c911d16386c571fb23c5b519f4e0444789d21",
+  "protocol": "jido.audio-aec.protocol.v1",
+  "dependency": "webrtc-audio-processing=2.1.0",
+  "buildMode": "cargo --release --locked --offline; bundled WebRTC AEC3"
+}

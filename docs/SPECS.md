@@ -106,6 +106,15 @@ Apple最下位+幻覚傾向(AP-20)というユーザー決定。S27-1〜S27-6 �
 | S60-4 | **クイック字幕hotkeyは既存逐次通訳hotkeyと分離する**。既定`Control+Option+Space`はinactive時だけListenをsingle-flightで開始してcaptionを表示し、active時はsurfaceだけをtoggleする。登録失敗は既存shortcutを奪わず、1回だけ可視通知する。window操作からListen開始を暗黙実行する別経路を増やさない | `windowSurfaceState.test.ts` + Electron surface E2E |
 | S60-5 | **視覚themeはsystem light/darkへ追従するsemantic tokenだけで構成する**。graphite/warm-neutralのcanvas、単一blue accent、3段surface、hairline、限定shadowを用い、装飾gradient/glow/過剰pillを置かない。主actionはviewごとに1つ。Reduce Motion/Increase Contrast/keyboard focusを保ち、320px〜1440pxで横overflowを出さない | `premiumTheme.test.ts` + light/dark/compact screenshot E2E |
 
+### S62. スピーカー利用時のマイク音響エコー抑制(2026-09-03、実機事故)
+
+| ID | 仕様 | テスト |
+|---|---|---|
+| S62-1 | **通常Listen/meは、productのsystem tap PCMをfar-end、STT用gain前の実マイクPCMをnear-endとしてWebRTC AEC3へ渡す**。16kHz mono / 50msのpairと世代・連番をhelper protocolで固定し、STT用6倍gainはAEC出力へ一度だけ掛ける。remote STT、Speak/live入力は変更せず、raw診断録音はAEC/gain上流を保存する | `acousticEcho.test.ts` + `listenMicSignal.test.ts` + local実音声replay |
+| S62-2 | raw mic 1 frameにつきprocessedまたはraw fallbackを必ずexact 1回返す。200ms超過・起動無応答・helper crash・不正magic/世代/連番はcaptureを止めず、該当rawを通した後にhelperだけをTERM→KILL→再起動する。回復/縮退は本文なしの状態通知にする | `acousticEcho.test.ts` |
+| S62-3 | raw録音と音響証拠はAEC/gain上流、Listen/meのVAD/Journal/STTはAEC→6倍gain下流に置く。frame cadence / audio timeline / Journal投入を削らない。AEC residual向けVAD下限はmeだけ500、remoteとSpeakは変更しない。旧corpusのcapture stage/gainはmanifestへ固定し、二重gain/未gainのfalse判定を拒否する。後段cross-lane相関は補助防壁であってAECの代替にしない | `acousticEcho.test.ts` + `listenMicSignal.test.ts` + `recordingOptIn.test.ts` + local実音声replay |
+| S62-4 | helperはBSD-3の`webrtc-audio-processing=2.1.0`を固定source/lock/license/prebuilt SHAへ束縛し、通常buildはnetwork/Mesonに依存しない。署名前checkerがraw Mach-O SHAと全入力を検査し、artifact factoryが全Mach-OをDeveloper ID署名する | `packaging.test.ts` + `check-required-native-helpers.mjs` |
+
 ### S11. 言語のライブ切替
 | ID | 仕様 | 検証 |
 |---|---|---|
@@ -180,7 +189,7 @@ me発話をenへ倒す旧fallbackはLanguage Settings V2で廃止済み。
 | S4-1 | 通訳キー2回タップ(または長押し)で**通訳モード開始**、ワンタップで確定→翻訳→AI発話、翻訳中/発話中タップはbarge-in | 結合(実機) |
 | S4-2(v3) | (R21)**相手チャンネルの取込は一切停止しない**(v2の「TTS発話中のみ停止」を撤廃)。自TTS/AI訳の回り込みはS19 LogArbiterがAI送出時間窓+n-gram containmentで破棄し、表示済みpartialは`TRANSCRIPT_REMOVE`(S1-8)で消す。`remoteIngestPaused`と関連の強制復帰機構は削除済み | `logArbiter.test.ts`+`listenGate.test.ts`+V11 |
 | S4-4 | 通訳モード録音中もシステムスピーカーはミュートしない(相手の声は常に自分の耳に届く) | 実機 |
-| S4-5 | **通訳モードは自分の発話だけを拾う**。STTは言語自動判定とし、自分の言語以外と判定された区切りは破棄する(スピーカーから回り込む相手の声の混入対策)。マイクの音響エコー対策はS7-6(改)を参照(現行既定はraw+意味層防御) | `micRouting.test.ts`+実機 |
+| S4-5 | **通訳モードは自分の発話だけを拾う**。STTは言語自動判定とし、自分の言語以外と判定された区切りは破棄する。通常Listenのスピーカー回り込みはS62の実音響AECを主防壁、言語判定+S19の意味層を補助防壁とする。liveの境界はS62-4 | `micRouting.test.ts`+実機 |
 | S4-3 | PTTマイクの解決: 明示選択はそのまま。「システム既定」選択時、会議ルーティング中(既定入力=仮想マイク)は実マイク(ルーティング前の既定入力)へ解決する。見つからなければ非仮想の先頭 | `micResolve.test.ts` |
 | S4-6 | **送達確認(2026-08-16 ユーザー要求)**: 発言ログ・議事録のme行は「再生キューへ入れた全文」ではなく**実際に相手へ流れた内容**を最終記録とする。記録(ライティング)と発話(再生)は並行で同期しないため、再生の決着を待って非同期に補正する(数秒〜十数秒遅れてよい)。①発話IDはSpeak側が採番し、補正は`addSpeakTranscript`の**同一ID上書き経路**(S17-9/S19-4と同じ)で行う ②決着は3種: 排水完了=全文一致で補正なし / barge-in中断=S15-2文マーカー(`endByteOffset`≤実排水バイト)で実送出分へ切り詰め+`(送出中断)`注記(マーカーが無いローカルTTSは切り詰めを**捏造せず**全文+注記) / 停滞=1バイトも再生されていなければ`(⚠未送出)`注記(AP-19類の事故が**ログ自体に**残る) ③barge-inでfinishRealtime未到達のまま破棄される発話も、音声投入済みなら破棄前に記録する(旧実装は記録ゼロ) ④決着は発話1件につき一度だけ・再生位置は単調最大(世代交代の0リセットで後退しない)・追跡外イベントに反応しない(`DeliveryTracker`の不変条件) | `speakDelivery.test.ts`(14件。CORE-5: zh訳文の切り詰め含む)+配線はV3実機(E2Eは他セッションのサーバ占有中につき未実施→実施後にここを更新) |
 
@@ -191,16 +200,16 @@ v3: 通常時の生声は**会議アプリが実マイクを直接使う**(ア�
 | ID | 仕様 | 検証 |
 |---|---|---|
 | S7-1 | Listen中のidleでは自分の実マイクをキャプチャし、話者「me」として言語自動判定で書き起こし・翻訳・議事録に含める | `micRouting.test.ts`+結合 |
-| S7-4改4 | マイクフレームはrecording→Speak(逐次通訳)のみ、idleかつListen中→me-whisperのみ、`live`→どこへも流さない(`routeMicFrame('live')`→toSpeak=false/toMe=false)。liveは音声入力=S17のnative VoiceAgent、me書き言葉=S17-5のS-Tを唯一の情報源とし、二重書き起こしを禁止する。**改4(S33-4a)**: 取込はmain所有のネイティブセッション(`MicSessionController`)になり、区間判定は同じ純関数`myMicCaptureActive`(translating/speaking中は取込セッション自体を停止=ダッキングの意味論は不変。live中もセッションは維持するが、Listen/Speakどちらにも投入しない)。旧「rendererキャプチャ」への言及は撤去済み | `micRouting.test.ts`+`micSession.test.ts`(S7-4ダッキング)+`transcriptAgent.test.ts`+実機 |
+| S7-4改5 | マイクフレームはrecording→Speak(逐次通訳)のみ、idleかつListen中→me-whisperのみ、`live`→どこへも流さない。liveは音声入力=S17のnative VoiceAgent、me書き言葉=S17-5のS-Tを唯一の情報源とする。main所有`MicSessionController`はtranslating/speakingに加えてlive中も取込セッション自体を停止し、VoiceAgentとの二重captureを作らない | `micRouting.test.ts`+`micSession.test.ts`+`transcriptAgent.test.ts`+実機 |
 | S7-5 | 通訳モードで話した内容は「me: 原文+実際に発話した訳」としてログ・議事録に記録する(S3-7) | `transcriptView.test.ts` |
-| S7-6(改) | 自分のマイクの音響エコー対策: **現行既定はraw素通し**(S7-19 v2の決定を踏襲。旧「EC有効で開く」はS7-19と矛盾しており、実装の実態=EC無しへ本行を合わせた。音響ECの是非はT80①のraw vs VPIO実測A/Bでユーザー判断待ち。`JIDO_CAPTURE_EC=1`でVPIOを試せる)。回り込みは意味層の防御=me確定へのS3-8類似度ガード+S19 LogArbiterが破棄する | 実装(config.micCapture)+実機 |
+| S7-6(改2) | 自分マイクの音響エコー対策はS62。Mac内蔵スピーカー利用を通常条件として、通常Listenはsystem tap参照AECを既定ONにする。意味層のS19は室内反射で波形・文字列が変形した実回り込みを取り逃がすため補助防壁とし、音響AECの代替にしない | `acousticEcho.test.ts`+実音声replay |
 | S7-7(v4) | マイク解決は常に**具体的な実マイク名**へ固定する('default'追従禁止。通訳モード区間の既定入力切替で仮想マイクを拾わないため)。**v3(S33-4a)**: 解決はmainの純関数`resolveCaptureDeviceName`(CoreAudioデバイス一覧。優先=E2E上書き>通訳区間のrealMicLabel>既定入力>実マイク先頭)で行い、既定入力の変更・デバイス構成変化は`MicSessionController`のデバイス監視(`config.micCapture.deviceWatchMs`=2秒周期)が検知して取込を張り替える。v2のrenderer再調停(devicechange+ブートレース対策)はrenderer取込ごと撤去し、監視周期のポーリングが後継。'default'疑似IDの穴はCoreAudio一覧に疑似デバイスが無いためクラスごと消滅。**v4(T115)**: live開始(S8-10)の取込元解決と復元フォールバック(S7-14)も`resolveCaptureDeviceName`とその物理候補述語を共有し、仮想マイク・非物理入力(Teams Audio等)・deadNamesの除外規則を3経路で一致させる | `micResolve.test.ts`+`micResolveLive.test.ts`+`micSession.test.ts`(S7-7追従)+V9 |
-| S7-10(v5) | マイク取込セッションは常に1本だけ(v4「多重getUserMedia禁止」のネイティブ版=S33-4a)。mainの`micFeed:mic`が単一の取込を所有し、張り替えは必ず旧プロセスを畳んでから行う。live中は本セッションとVoiceAgent(S17)が同一実マイクを別プロセスで読むが、CoreAudioの複数クライアント読みであり送出経路は排他(routeMicFrame)。旧v3の「liveミックスとMediaStream共有」は原声ミックス撤廃(S8-7/R19v4)と3エージェント分離(S17)により廃止 | `micRouting.test.ts`+`micFeed.test.ts`(再start時の旧プロセス破棄)+実機 |
+| S7-10(v6) | マイク取込sessionは常に1本。idle Listen / recordingはmainの`micFeed:mic`、liveはVoiceAgentだけが所有し、phase境界で前者を停止してから後者を開始する。張り替えは必ず旧processを畳み、同一実マイクを2processで並行captureしない | `micRouting.test.ts`+`micSession.test.ts`+`micFeed.test.ts`+実機 |
 | S7-11(v2) | (製品機能・退行の即時可視化)Listen中、meチャンネルへ届くマイクフレームが実質無音(int16 RMS<120)のまま15秒続いたら「マイクから音声が届いていません」を通知する(マイクミュート・入力設定ミス・経路退行の検知。Listen開始でリセット)。**v2(S40-1)**: 検知は**無音窓ごとに再評価**し、音が戻ったら「✓ マイク音声が回復しました」で打ち消す。旧v1の「一度だけ発火」は、警告が実態から遅れて画面に残り続け、復帰も分からなかった | `micRouting.test.ts` |
 | S7-12 | (パッケージ版の実地: マイク取込が全無音)macOSのマイク権限(TCC)を起動時・Listen開始時・同時通訳開始時に確認する: 未決定なら`askForMediaAccess`でOSプロンプトを表示、拒否済みならシステム設定の手順を通知する。開発時はdev用Electronの既得権限で動くため欠落が露見しない。S33-4a後: 取込はネイティブヘルパー(audio-feed。親アプリのTCC権限で動く=VoiceAgentと同様)になり、旧「Chromiumが権限なしで無音フレームを返す」穴は取込からは消滅(権限確認・プロンプトは維持) | 実機(パッケージ版E2E) |
 | S6-9改2 | (S57-1で改訂)システム出力tap aggregateは物理既定出力へ固定しないため、既定出力listener/exit 3追従を持たない。helperの不意の死は親が1秒後に自動再起動する。暴走ループ(6回/分超)は**打ち切らず30秒cadenceの低頻度再起動へ移行**し、各launchの最初のPCM後60秒の安定稼働で通常cadenceへ復帰・通知は状態遷移時のみ | `systemTapResilience.test.ts`+S57-1実機 |
 | S7-16(改) | (V9/V3パッケージ検証で発見: 起動→即開始でマイク取込とBH16送出がセッション中ずっと無音固着)音声デバイス解決は**すべて再試行つき**にする。**改(S33-4a)**: 取込側(旧a=列挙probe再試行 / 旧b=startCapture再試行)は`MicSessionController`へ移設——未解決・取得失敗は監視周期(2秒)で自動再試行(通知は一度だけ)、ヘルパー異常終了は1秒後に再解決つき再起動(上限6回/分)。(c)**改2(S33-4b)**: 再生のsink(仮想マイク)未解決はmainの`SpeakPlayback`がストリーム区間存命中1秒間隔で再解決を試み、成功時に途中から経路を確立する(chunkは保留→確立時にflush。旧rendererのミュート+retrySinkを置換)。プレイヤー異常終了も再解決つきで張り替える。E2E(V9/V3)は意図的に起動直後へlisten-start/tapを打ち、この自己回復を回帰検証する | `micSession.test.ts`(S7-16再試行・再起動上限)+`speakPlayback.test.ts`(sink再解決・異常終了の張り替え)+V9/V3(パッケージ版) |
-| S7-19(v4) | 逐次・Listen(me)のマイク取込は**main所有のaudio-feed(AUHAL raw素通し)48kHz/50msフレーム**とし、main入口の`downsample48to24`/`downsample48to16`+STT_LANE_GAINを使う(v3のrenderer AudioContext取込をS33-4aでネイティブへ移設。**形式・分配・ゲインは不変**でChromium/IPCを通らなくなっただけ)。**live音声通訳は例外**で、S17のVoiceAgent(24kHz/480サンプル)。**EC既定はraw**(CORE-0b: 旧rendererの既定=EC/NS/AGC全falseを実装から特定して踏襲。前提コメントは`config.micCapture`)。`JIDO_CAPTURE_EC=1`はVPIO(S28-1と同じ音響AEC。AGCはヘルパー側OFF)へマップし、T80①のA/Bはraw vs VPIOの比較になる。`OpenAI-Safety-Identifier: jido-tsuyaku-local`はRealtime WSで維持する | `sendside.test.ts`+`realtimeSpeech.test.ts`+`voiceAgent.test.ts`+`micFeed.test.ts`(48k/2400引数・VPIOフラグ)+V3/V9 |
+| S7-19(v5) | 逐次・Listen(me)のマイク取込はmain所有`audio-feed`のraw 48kHz/50ms frameとし、main入口の`downsample48to24`/`downsample48to16`+STT_LANE_GAINを維持する。Listen/meの16kHzだけをS62 AECへ分岐し、rawとprocessedのframe数を一致させる。liveはS17 VoiceAgentの24kHz/480 samplesでAEC対象外 | `sendside.test.ts`+`voiceAgent.test.ts`+`micFeed.test.ts`+`acousticEcho.test.ts`+実音声replay |
 | S8-16(v9) | **InputGate(EpiAgent方式)**: live realtimeのゲートはS17-1の`audio-feed`内で、RMS≥閾値 or peak≥閾値×4なら700ms開放し、閉時も同尺ゼロを送って時間軸を維持する。既定threshold=0(無効)。`shared/inputGate.ts`と`config.speak.live.inputGate`は参照元として残すが、mainのliveレーンには配線しない | `sendside.test.ts`+S17-1実機 |
 | S7-15(v2) | (V9パッケージ検証で発見)AppStatusのrenderer同期は**push購読+初期pull**の二段構え: M2R.STATUSのpushだけでは、renderer購読確立前にmainがannounceした状態(例: 先行するlisten-start)を永久に取り逃がす。rendererは購読確立直後に`STATUS_GET`(R2M)で現在状態をpullする。did-finish-load→announce()は継続(通常経路の即時性)。S33-4a後: マイク取込はrenderer状態に依存しなくなったが、表示状態(listening・デバイス表示等)の取り逃がし防止として本仕様は残る。**v2(T124)**: 同じ二段構えをSPEAK_STATE/LIVE_MINUTESにも適用(`SPEAK_STATE_GET`/`LIVE_MINUTES_GET`)。push/pullは同一受信処理を通し(listening遷移判定=S43-5を含む)、通常pushを先に受けた後の遅いpullは破棄する(再読込直後の字幕全消去・SpeakBar巻き戻りの根治) | V9(パッケージ版)+実機+`rendererResync.test.tsx`+`rendererResyncIpc.test.ts` |
 | S7-14(改) | (実地: Shokz電源OFF後に内蔵マイクへ移らずミックス/STTが無音固着)マイクデバイス消失への自動追従: (a)**改(S33-4a)**: 旧rendererの`ended`トラック検査の後継は、`MicSessionController`のデバイス監視(解決先が変われば張り替え。消失デバイスは一覧から消え解決が実在マイクへ倒れる)+S7-18の無音検知+ヘルパー異常終了時の再解決つき再起動 (b)mainの通訳モード復元(`planInterpreterOff`)は、復元先デバイスが消えていて既定入力がBH16のままの場合、実在する実マイクへフォールバックする(ユーザーが手動変更済みなら触らない)。無音の仮想マイクに固着する経路を残さない | `audioPlan.test.ts`+`micSession.test.ts`(監視追従・異常終了再起動)+実機 |
@@ -467,7 +476,7 @@ Qwen/llama.cpp・Kokoro/say・モデルDL機構は削除(旧仕様の復元はgi
 ### S28. 音響エコー抑制
 | ID | 仕様 | テスト |
 |---|---|---|
-| S28-1 | **同時通訳マイクの音響AEC(opt-in)**: `audio-feed`第4引数`1`でApple VoiceProcessingIO取込(同一出力デバイスに鳴る他アプリ音声=会議相手音声・AI音声のスピーカー漏れをマイク信号から打ち消す。Kanary/FaceTime同方式)。AGCは自前ゲインと干渉するため無効化。`config.speak.live.voiceProcessing`(既定false=S7-19(v2)のraw取込を維持)、`JIDO_VOICE_PROCESSING=1/0`で強制。**フェイルオープン**: VPIO起動2秒以内の異常終了はVoiceAgentがraw取込へ自動縮退して継続。既定ONへの昇格は実機A/B(スピーカー再生環境でS19-1 drop-echo発生数と訳質を比較)の結果で判断する。ヘッドレス環境ではVPIO初期化が進まないことを実測済み(TCC/デーモン依存)——実機アプリ文脈での検証が受け入れ条件 | `voiceAgent.test.ts`(引数・縮退)+実機A/B(未) |
+| S28-1(v2) | **同時通訳マイクの音響AEC(opt-in)**: `audio-feed`第4引数`1`は旧Apple VoiceProcessingIOを要求する。`config.speak.live.voiceProcessing`は`JIDO_VOICE_PROCESSING=1`だけで有効。開始不能はrawへ一度だけ縮退し、ヘッドセット推奨を可視通知する。通常Listen/meのsystem tap参照AEC(S62)とは別境界で、liveの既定ON昇格にはNinjaMic routeを保ったactual artifact A/Bが必要 | `voiceAgent.test.ts`+実機A/B(未) |
 
 ### S30. ローカル=Apple純正一本化
 ローカルモードの全処理をmacOS内蔵AIへ一本化(2026-08-11): STT=SpeechAnalyzer(S27)、

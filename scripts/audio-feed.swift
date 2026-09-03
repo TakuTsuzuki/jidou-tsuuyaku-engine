@@ -249,6 +249,78 @@ private func pcm16Bytes(_ samples: ArraySlice<Float>) -> Data {
     return data
 }
 
+private func streamCapturedAudio(
+    capture: CaptureBuffer,
+    captureRate: UInt32,
+    outputRate: UInt32,
+    outputChunkFrames: Int,
+    inputGain: Float,
+    inputGate: Float
+) {
+    let stopped = StopState()
+    signal(SIGTERM, SIG_IGN)
+    let signalSource = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .global(qos: .userInteractive))
+    signalSource.setEventHandler {
+        stopped.stop()
+        capture.available.signal()
+    }
+    signalSource.resume()
+
+    let stdinSource = DispatchSource.makeReadSource(fileDescriptor: STDIN_FILENO, queue: .global(qos: .userInteractive))
+    stdinSource.setEventHandler {
+        var byte: UInt8 = 0
+        let count = Darwin.read(STDIN_FILENO, &byte, 1)
+        if count == 0 || (count < 0 && errno != EINTR && errno != EAGAIN) {
+            stopped.stop()
+            capture.available.signal()
+        }
+    }
+    stdinSource.setCancelHandler {}
+    stdinSource.resume()
+
+    let resampler = StreamingResampler(inputRate: captureRate, outputRate: outputRate)
+    var pending: [Float] = []
+    var gateOpenUntil = DispatchTime.now()
+
+    while !stopped.isStopped() {
+        capture.available.wait()
+        if stopped.isStopped() { break }
+
+        var captured = capture.takeAll()
+        if captured.isEmpty { continue }
+
+        for index in captured.indices {
+            captured[index] = min(max(captured[index] * inputGain, -1.0), 1.0)
+        }
+
+        if inputGate > 0 {
+            var peak: Float = 0
+            var squareSum = 0.0
+            for sample in captured {
+                peak = max(peak, abs(sample))
+                squareSum += Double(sample) * Double(sample)
+            }
+            let rms = sqrt(squareSum / Double(captured.count))
+            let now = DispatchTime.now()
+            if rms >= Double(inputGate) || peak >= inputGate * 4 {
+                gateOpenUntil = now + .milliseconds(700)
+            } else if now > gateOpenUntil {
+                captured = [Float](repeating: 0, count: captured.count)
+            }
+        }
+
+        pending.append(contentsOf: resampler.process(captured))
+        while pending.count >= outputChunkFrames {
+            let bytes = pcm16Bytes(pending.prefix(outputChunkFrames))
+            FileHandle.standardOutput.write(bytes)
+            pending.removeFirst(outputChunkFrames)
+        }
+    }
+
+    stdinSource.cancel()
+    signalSource.cancel()
+}
+
 private func run() throws {
     let arguments = Array(CommandLine.arguments.dropFirst())
     guard !arguments.isEmpty else {
@@ -443,70 +515,16 @@ private func run() throws {
         "deviceUID": device.uid,
         "rate": captureRate,
         "outputRate": outputRate,
+        "voiceProcessing": voiceProcessing,
     ]))
-
-    let stopped = StopState()
-    signal(SIGTERM, SIG_IGN)
-    let signalSource = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .global(qos: .userInteractive))
-    signalSource.setEventHandler {
-        stopped.stop()
-        capture.available.signal()
-    }
-    signalSource.resume()
-
-    let stdinSource = DispatchSource.makeReadSource(fileDescriptor: STDIN_FILENO, queue: .global(qos: .userInteractive))
-    stdinSource.setEventHandler {
-        var byte: UInt8 = 0
-        let count = Darwin.read(STDIN_FILENO, &byte, 1)
-        if count == 0 || (count < 0 && errno != EINTR && errno != EAGAIN) {
-            stopped.stop()
-            capture.available.signal()
-        }
-    }
-    stdinSource.setCancelHandler {}
-    stdinSource.resume()
-
-    let resampler = StreamingResampler(inputRate: captureRate, outputRate: outputRate)
-    var pending: [Float] = []
-    var gateOpenUntil = DispatchTime.now()
-
-    while !stopped.isStopped() {
-        capture.available.wait()
-        if stopped.isStopped() { break }
-
-        var captured = capture.takeAll()
-        if captured.isEmpty { continue }
-
-        for index in captured.indices {
-            captured[index] = min(max(captured[index] * inputGain, -1.0), 1.0)
-        }
-
-        if inputGate > 0 {
-            var peak: Float = 0
-            var squareSum = 0.0
-            for sample in captured {
-                peak = max(peak, abs(sample))
-                squareSum += Double(sample) * Double(sample)
-            }
-            let rms = sqrt(squareSum / Double(captured.count))
-            let now = DispatchTime.now()
-            if rms >= Double(inputGate) || peak >= inputGate * 4 {
-                gateOpenUntil = now + .milliseconds(700)
-            } else if now > gateOpenUntil {
-                captured = [Float](repeating: 0, count: captured.count)
-            }
-        }
-
-        pending.append(contentsOf: resampler.process(captured))
-        while pending.count >= outputChunkFrames {
-            let bytes = pcm16Bytes(pending.prefix(outputChunkFrames))
-            FileHandle.standardOutput.write(bytes)
-            pending.removeFirst(outputChunkFrames)
-        }
-    }
-
-    stdinSource.cancel()
-    signalSource.cancel()
+    streamCapturedAudio(
+        capture: capture,
+        captureRate: captureRate,
+        outputRate: outputRate,
+        outputChunkFrames: outputChunkFrames,
+        inputGain: inputGain,
+        inputGate: inputGate
+    )
 }
 
 do {

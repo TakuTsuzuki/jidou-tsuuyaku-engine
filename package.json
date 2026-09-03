@@ -44,6 +44,14 @@
           "*.swift",
           "speaker-embed-helper.cjs"
         ]
+      },
+      {
+        "from": "native/audio-aec/LICENSE",
+        "to": "licenses/audio-aec-BSD-3.txt"
+      },
+      {
+        "from": "native/audio-aec/THIRD_PARTY_NOTICES.txt",
+        "to": "licenses/audio-aec-third-party-notices.txt"
       }
     ]
   },

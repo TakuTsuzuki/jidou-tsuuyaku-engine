@@ -87,9 +87,9 @@ describe('myMicCaptureActive (S7-4改4)', () => {
     expect(myMicCaptureActive(true, 'speaking')).toBe(false)
   })
 
-  it('live中はListen状態にかかわらずキャプチャする', () => {
-    expect(myMicCaptureActive(true, 'live')).toBe(true)
-    expect(myMicCaptureActive(false, 'live')).toBe(true)
+  it('live中は専用VoiceAgentだけが所有するため通常MicSessionを停止する', () => {
+    expect(myMicCaptureActive(true, 'live')).toBe(false)
+    expect(myMicCaptureActive(false, 'live')).toBe(false)
   })
 
   it('Listen停止中でも通訳モード録音中はキャプチャ(単体PTT動作)', () => {

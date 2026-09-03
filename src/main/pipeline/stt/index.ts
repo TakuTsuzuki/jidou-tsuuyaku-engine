@@ -4,7 +4,7 @@ import { isCloudSttActive, noteCloudSttFailure } from '../../cloudHealth'
 import { getProcessingMode } from '../llm'
 import { DiarizingStt } from '../diarize/DiarizingStt'
 import type { SttProvider, SttSession, SttSessionOptions } from './SttProvider'
-import { LocalWhisperStt } from './localWhisper'
+import { LocalWhisperStt, type LocalWhisperOptions } from './localWhisper'
 import { OpenAiRealtimeStt, decideSttEngine } from './openaiSpeech'
 
 /**
@@ -16,13 +16,16 @@ import { OpenAiRealtimeStt, decideSttEngine } from './openaiSpeech'
 class AutoSelectStt implements SttProvider {
   private lastEngine: string | null = null
   private readonly openai = new OpenAiRealtimeStt(config.openaiStt)
-  private readonly whisper = new LocalWhisperStt(config.localWhisper)
+  private readonly whisper: LocalWhisperStt
 
   constructor(
     private readonly notify?: (message: string) => void,
     private readonly cloudProvider?: SttProvider,
-    private readonly forceLocal = false
-  ) {}
+    private readonly forceLocal = false,
+    localWhisper: LocalWhisperOptions = config.localWhisper
+  ) {
+    this.whisper = new LocalWhisperStt(localWhisper)
+  }
 
   /** 直近セッションの実エンジン名(UIのsttEngine表示用。開始前は'auto-stt') */
   get name(): string {
@@ -82,11 +85,18 @@ export function createListenStt(opts?: {
   cloudProvider?: SttProvider
   /** S11-7 local prepare/publish中は旧cloud attemptをproviderとして再選択しない。 */
   forceLocal?: boolean
+  /** レーン固有のlocal fallback設定。未指定時はconfig.localWhisper。 */
+  localWhisper?: LocalWhisperOptions
 }): SttProvider {
   const provider: SttProvider =
     config.listen.stt.engine === 'localWhisper'
-      ? new LocalWhisperStt(config.localWhisper)
-      : new AutoSelectStt(opts?.notify, opts?.cloudProvider, opts?.forceLocal)
+      ? new LocalWhisperStt(opts?.localWhisper ?? config.localWhisper)
+      : new AutoSelectStt(
+          opts?.notify,
+          opts?.cloudProvider,
+          opts?.forceLocal,
+          opts?.localWhisper ?? config.localWhisper
+        )
   if (opts?.diarize && config.diarize.enabled && existsSync(config.diarize.modelPath)) {
     return new DiarizingStt(provider, config.diarize)
   }

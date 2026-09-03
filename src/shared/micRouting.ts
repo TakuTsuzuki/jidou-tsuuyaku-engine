@@ -169,11 +169,11 @@ export function acceptInterpreterUtterance(
 /**
  * S7-4改4: 自分のマイクをキャプチャすべきか(S33-4a以降はmainのMicSessionControllerが
  * 取込セッションの区間判定に使う。旧: rendererのgetUserMedia開閉判定)。
- * idleのListen(me書き起こし)、recording(Speak入力)、live(将来用途)で開く。
- * liveフレームはrouteMicFrameでListen/Speakのどちらにも投入しない。
+ * idleのListen(me書き起こし)とrecording(Speak入力)でだけ開く。
+ * liveは専用VoiceAgentが同じマイクを所有するため、本セッションを停止して二重VPIOを避ける。
  * translating/speaking中は取込セッション自体を止め、macOSのボイスプロセッシングが
  * AI音声をダッキングする要因を除く(S7-4の意味論はネイティブ化後も維持)。
  */
 export function myMicCaptureActive(listening: boolean, phase: SpeakPhase): boolean {
-  return (listening && phase === 'idle') || phase === 'recording' || phase === 'live'
+  return (listening && phase === 'idle') || phase === 'recording'
 }

@@ -1238,12 +1238,12 @@ export class ListenPipeline {
 
   /** 自分の実マイクフレーム(S7-4: idleかつListen中のみme書き起こしへ)。
    *  源はS33-4a以降mainのネイティブ取込セッション(旧: rendererのAUDIO_MIC_FRAME) */
-  pushMyAudio(frame: ArrayBuffer): void {
+  pushMyAudio(frame: ArrayBuffer, rawFrame: ArrayBuffer = frame): void {
     const now = Date.now()
     this.forceResumeStalePause(now)
     // S35-8: micチャンネル録音はルーティングゲートの**前**(通訳モード中の生声も
     // 「言ったこと⇔流れた音声」の突き合わせ対象。R21: 破棄判定より上流で録る)
-    const micPcm = Buffer.from(frame)
+    const micPcm = Buffer.from(rawFrame)
     this.micRec?.push(micPcm)
     this.crossLanePcm.push('me', Math.max(0, now - this.startedWallMs), micPcm)
     // recordingはSpeak、liveはS-V(音声)+S-T(書き言葉)が所有するためme-whisperへは流さない。
@@ -1406,6 +1406,15 @@ export class ListenPipeline {
     const session = await createListenStt({
       notify: (m) => this.announceMessage(m),
       cloudProvider: this.cloudSttProvider,
+      // S62: AEC residualはrawマイクより小さい。自分レーンだけ実音声A/Bで固定した
+      // VAD下限を使い、remoteレーンとSpeakの判定を変えない。
+      localWhisper: {
+        ...config.localWhisper,
+        vad: {
+          ...config.localWhisper.vad,
+          absMinRms: config.listen.acousticEcho.meVadAbsMinRms
+        }
+      },
       // S52-2: 会議単位のクラウド強制縮退はmeレーンにも同様に効く
       forceLocal: forceLocal || this.cloudSttForcedLocal
     }).start({

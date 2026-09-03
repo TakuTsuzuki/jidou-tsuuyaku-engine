@@ -116,7 +116,7 @@ Zoom実地テスト(2026-08-06)の知見: 既定出力を仮想デバイスへ�
 |---|---|
 | R15 | **タップ方式(既定デバイス無変更)**: 「● 開始」でシステム既定出力・既定入力を**一切変更しない**。会議音声はCore Audioプロセスタップ(macOS 14.2+)で「実際に鳴っているシステム出力」から取得し、聞こえ方・音量操作はアプリなし時と完全に同一。自分の声はZoomが実マイクを直接使う(生声経路にアプリを挟まない)。**通訳モード区間のみ**既定入力→仮想マイク(NinjaMic 16ch)へ一時切替(=相手へは無音)し、AI音声をそこへ再生、終了時に即復元。旧方式(仮想デバイス2ch受信・リレー・常時パススルー)は廃止 |
 | R16 | **話者分離(段階導入)**: 相手音声を話者ごとに識別しS1/S2…でログに表示する。第1段階は設計(ローカル話者埋め込みクラスタリング/Deepgram diarizationの比較)、第2段階で実装 |
-| R17 | **発話の集約(ブツ切れ禁止)**: providerの`completed`を製品上の発話確定と同一視しない。クラウド相手chは短い安定化窓で音声時刻順へ戻し、同一話者の連続する確定を近接時間内(~2秒)で1セグメントへ結合してから、**意味の通る単位で翻訳**する。安定化中に可変なのはログ末尾のdraftだけで、確定後は別発話IDで上書きしない。meチャンネルも同じ近接結合規則を使う。翻訳出力は訳文のみ(解説・注記の混入禁止)。相手音声のマイク回り込みによるme二重記録は類似度ガードで抑制する |
+| R17(v2) | **発話の集約(ブツ切れ禁止)**: providerの`completed`を製品上の発話確定と同一視しない。クラウド相手chは短い安定化窓で音声時刻順へ戻し、同一話者の連続する確定を近接時間内(~2秒)で1セグメントへ結合してから、**意味の通る単位で翻訳**する。安定化中に可変なのはログ末尾のdraftだけで、確定後は別発話IDで上書きしない。meチャンネルも同じ近接結合規則を使う。翻訳出力は訳文のみ(解説・注記の混入禁止)。Macスピーカー利用時はsystem tapをfar-end参照にするAECをListen/meへ適用し、相手音声をmeへ二重記録しない。後段の類似度ガードだけをAECの代替にしない |
 
 ## R18: 会議音声の録音保存(明示オプトイン)
 
@@ -128,7 +128,7 @@ Zoom実地テスト(2026-08-06)の知見: 既定出力を仮想デバイスへ�
 
 | ID | 要求 |
 |---|---|
-| R19 | (v4, 2026-08-08 ユーザー指示=EpiAgent完全準拠)通訳は2方式を**設定ではなくUI操作で使い分ける**: Fnダブルタップ=常に逐次通訳(R6-R8)、ヘッダーの🌐トグル=同時通訳ON/OFF(Listen中のみ有効。ONの間はFn操作無効)。**同時通訳はPTT操作を使わない常時通訳**で、相手に届くのは**翻訳AI音声のみ**(v3の原声ミックスはクリップ・混濁の根源として廃止)。この区間は既定入力→仮想マイクへ切替え、AI訳を仮想マイクへ送出する。自分の生声を届けたい場合は同時通訳をOFFにする(生声のみ=素通し) |
+| R19 | (v5)通訳は2方式を**設定ではなくUI操作で使い分ける**: Fnダブルタップ=常に逐次通訳(R6-R8)、ヘッダーの「その他の操作」内=同時通訳ON/OFF(Listen中のみ有効。ONの間はFn操作無効)。**同時通訳はPTT操作を使わない常時通訳**で、相手に届くのは**翻訳AI音声のみ**(v3の原声ミックスはクリップ・混濁の根源として廃止)。この区間は既定入力→仮想マイクへ切替え、AI訳を仮想マイクへ送出する。自分の生声を届けたい場合は同時通訳をOFFにする(生声のみ=素通し) |
 
 ## R20: スレッド初期化
 
@@ -230,6 +230,7 @@ exact 12 / `SELECTABLE_LANGUAGE_IDS`から生成し、初回起動時だけmacOS
 | V13(v8) | R26 | fresh/legacy/corrupt/futureでOS列1回、V2原子保存、sticky再起動、raw上書き0を検証する。Header/Settingsの2 select、self/otherの単独更新と反対field不変、same-language保持、pending二重操作0、rollback、other=nullでStart可、検索/checkbox/matrix/wizard 0、Personal/Commercial DOM/実AX/pixel一致、320/934/1440px・200%の必須操作到達性を検証する。runtime切替はrapid/LWW/epoch、same/null↔distinct交差、AudioJournal drop=0、旧epoch PCM 0を別途検証する |
 | V14(v2) | R1/R10/R15 | **開始ボタンの実音声閉ループ**: freshなPersonal appでwizardを経由せずrendererの「● 開始」→「■ 停止」/録音中表示→ScreenCaptureKit system tap→local Whisper final→画面1行→停止→`remote.wav`/`segments.jsonl`→履歴1件を実操作する。UI parity fixtureをruntime証明に流用ず、再生フレーズのme/remote二重表示を0にする(`npm run test:e2e:start-real`) |
 | V15 | R10/R26 | **Language Settings V2完了gate**: plan §1.6の`LE2E-01`〜`19`（`07b`含む20行）すべてにcommitとenv dump付き証拠を要求する。実provider指定行のfixtures/mockでのpass、assertion/artifactの欠落、`blocked_external`をcompleteとする報告を機械的に拒否する。TCC拒否/再許可、実cloudのnetwork切断/復帰、preferences raceを含む | `languageV2Phase8Evidence.test.ts` + `languageV2IpcCleanup.test.ts` + `languagePreferencesRace.test.ts` + `npm run test:e2e:language-v2` |
+| V16 | R17 | **内蔵speaker→内蔵micの実音響AEC**: actual appで既知発話をspeaker再生し、無発話区間はremote finalあり/me final 0、同じ再生中の真正ユーザー発話はme finalあり、PCM frame cadenceとJournal drop=0を確認する。OWNER同意済みraw WAVはGit非追跡のlocal診断領域へ保持し、本文を外部送信しない。AEC helper開始不能・stall・不正応答はraw継続、重複0、欠落0、画面通知を確認する |
 
 - 実行形態: `npm run test:e2e`(ヘッドレス。Electron+実オーディオデバイスを使用)
 - 運用規約: **V1〜V5がすべて✅になるまで「修正完了」とユーザーに報告しない**。

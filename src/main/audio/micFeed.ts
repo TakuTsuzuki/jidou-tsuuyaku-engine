@@ -36,8 +36,10 @@ export interface MicFeedOptions {
   /** T116: 直前のCoreAudio statusで選択済み具体名をUIDへ厳密解決する。 */
   deviceUidForName?: DeviceUidResolver
   onFrame(frame: ArrayBuffer): void
-  /** audio-feedがAudioUnit開始後にok:trueを返した時点。再生との同期が必要な診断で使う。 */
+  /** audio-feedが最初の完全PCM frameを返した時点。statusだけのfalse-readyを許さない。 */
   onReady?(): void
+  /** S62: status後にPCMが来ないcaptureを異常終了へ合流させる期限。 */
+  firstFrameTimeoutMs?: number
   onError?(message: string): void
   /** stop()以外の終了通知。再起動判断(再解決・回数上限)は所有者が行う */
   onExit?(info: { reason: string; uptimeMs: number }): void
@@ -53,6 +55,7 @@ export class MicFeed {
   private readonly deviceUidForName?: DeviceUidResolver
   private readonly onFrame: (frame: ArrayBuffer) => void
   private readonly onReady?: () => void
+  private readonly firstFrameTimeoutMs: number
   private readonly onError?: (message: string) => void
   private readonly onExit?: (info: { reason: string; uptimeMs: number }) => void
 
@@ -69,6 +72,7 @@ export class MicFeed {
     this.deviceUidForName = options.deviceUidForName
     this.onFrame = options.onFrame
     this.onReady = options.onReady
+    this.firstFrameTimeoutMs = options.firstFrameTimeoutMs ?? 1_500
     this.onError = options.onError
     this.onExit = options.onExit
   }
@@ -103,11 +107,27 @@ export class MicFeed {
     let carry = Buffer.alloc(0)
     let stderrCarry = ''
     let exited = false
+    let ready = false
+    let forcedExitReason: string | null = null
+    let firstFrameTimer: ReturnType<typeof setTimeout> | null = null
+
+    const clearFirstFrameTimer = (): void => {
+      if (firstFrameTimer) clearTimeout(firstFrameTimer)
+      firstFrameTimer = null
+    }
+
+    const notifyReady = (): void => {
+      if (ready) return
+      ready = true
+      clearFirstFrameTimer()
+      this.onReady?.()
+    }
 
     proc.stdout.on('data', (chunk: Buffer) => {
       if (this.stopping || this.child !== proc) return
       const combined = carry.length === 0 ? chunk : Buffer.concat([carry, chunk])
       const completeBytes = combined.length - (combined.length % this.frameBytes)
+      if (completeBytes > 0) notifyReady()
       for (let offset = 0; offset < completeBytes; offset += this.frameBytes) {
         const frame = combined.subarray(offset, offset + this.frameBytes)
         this.onFrame(
@@ -128,8 +148,9 @@ export class MicFeed {
     const notifyExit = (reason: string): void => {
       if (exited || this.stopping || this.child !== proc) return
       exited = true
+      clearFirstFrameTimer()
       this.child = null
-      this.onExit?.({ reason, uptimeMs: Date.now() - spawnedAt })
+      this.onExit?.({ reason: forcedExitReason ?? reason, uptimeMs: Date.now() - spawnedAt })
     }
     proc.on('error', (error) => notifyExit(error.message))
     proc.on('close', (code, signal) => {
@@ -137,6 +158,14 @@ export class MicFeed {
       const reason = signal === null ? `exit code ${code ?? 'unknown'}` : `signal ${signal}`
       notifyExit(reason)
     })
+
+    firstFrameTimer = setTimeout(() => {
+      if (ready || this.stopping || this.child !== proc) return
+      forcedExitReason = 'first PCM frame timeout'
+      this.onError?.('audio-feedは起動しましたが音声フレームを返しませんでした')
+      proc.stdin.end()
+      proc.kill('SIGTERM')
+    }, this.firstFrameTimeoutMs)
   }
 
   stop(): void {
@@ -161,13 +190,6 @@ export class MicFeed {
       ) {
         const message = 'error' in status ? String(status.error) : 'audio-feed failed'
         this.onError?.(message)
-      } else if (
-        typeof status === 'object' &&
-        status !== null &&
-        'ok' in status &&
-        status.ok === true
-      ) {
-        this.onReady?.()
       }
     } catch {
       this.onError?.(`audio-feedの起動応答が不正です: ${line}`)

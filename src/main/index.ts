@@ -44,7 +44,7 @@ import { migrateMeetingTitles } from './autoTitleMigration'
 import { recoverAudioRouteAtStartup } from './speak/audioRoute'
 import { appRoot } from './paths'
 import { meetingStamp } from '@shared/stamp'
-import { applyGainInt16, downsample48to16, downsample48to24, STT_LANE_GAIN, toArrayBuffer } from '@shared/pcm'
+import { toArrayBuffer } from '@shared/pcm'
 import { ListenPipeline } from './listen'
 import { getProcessingMode, setProcessingMode } from './pipeline/llm'
 import { configureCloudSttAvailability, getCloudHealth } from './cloudHealth'
@@ -53,6 +53,7 @@ import { commercialProviderBootstrap } from './editionProviderBootstrap'
 // S33-2/S33-3: 外部プロセスの取得・全停止とデバイス操作は単一マネージャ(helperProcesses)経由
 import {
   audioDeviceStatus,
+  createAcousticEchoSession,
   createMicFeed,
   disposeAllHelperProcesses,
   ensureAudioDrivers,
@@ -61,6 +62,8 @@ import {
   startSystemTapSession,
   stopTrackedSessions
 } from './helperProcesses'
+import type { AcousticEchoSession } from './audio/acousticEcho'
+import { gainListenSttAfterAec, splitListenMicFrame } from './audio/listenMicSignal'
 // S6-7: IPCは診断境界のみ呼び、CoreAudioの組立ては音声所有者に閉じる
 import { runConfiguredVirtualMicSelfTest } from './audio/diagnostics'
 // S33-4a: マイク取込はmain所有のネイティブセッション(取込PCMはIPC境界を渡らない)
@@ -164,6 +167,7 @@ let currentScreenShareProtection = true
 let listen: ListenPipeline
 let speak: SpeakController
 let mic: MicSessionController | null = null
+let acousticEcho: AcousticEchoSession | null = null
 const runtimeEpochs = createEpochRegistry()
 const meetingRuntime = new MeetingRuntimeCoordinator(runtimeEpochs)
 let stopFn: (() => void) | null = null
@@ -794,6 +798,17 @@ app.whenReady().then(() => {
       if (speak && speak.phaseNow() !== 'idle') speak.cancel()
     }
   )
+  acousticEcho = createAcousticEchoSession('listen', {
+    maxLatencyMs: config.listen.acousticEcho.maxLatencyMs,
+    maxReferenceSkewMs: config.listen.acousticEcho.maxReferenceSkewMs,
+    restartDelayMs: config.listen.acousticEcho.restartDelayMs,
+    onFrame: (processed, raw) => {
+      // AECはremote/micの生PCMを同じスケールで比較する。STT向け6xゲインは
+      // エコー除去後にだけ適用し、raw診断録音には加えない。
+      listen.pushMyAudio(gainListenSttAfterAec(processed), raw)
+    },
+    onMessage: (message) => listen.announceMessage(message)
+  })
   listen.setWhisperModelState(whisperModelManager.snapshot())
   listenTapLifecycle = new CaptureTapLifecycle({
     ensurePermission: async () => hasMicAccess(),
@@ -806,7 +821,10 @@ app.whenReady().then(() => {
       return startSystemTapSession(
         'listen',
         join(appRoot, 'vendor/bin/audio-tap'),
-        (pcm) => listen.pushAudio(toArrayBuffer(pcm)),
+        (pcm) => {
+          acousticEcho?.pushRemote(pcm)
+          listen.pushAudio(toArrayBuffer(pcm))
+        },
         (msg) => listen.announceMessage(`会議音声タップ: ${msg}`)
       )
     }
@@ -1149,7 +1167,11 @@ app.whenReady().then(() => {
   // S9/V1/V2/V5: 実デバイスを切り替えずパイプラインへ直接注入する。
   // startDebugServer内でJIDO_E2E=1を必須にしているため、通常起動ではソケットを作らない。
   if (!languageUiParityRun) {
-    void startDebugServer(listen, speak, { packaged: app.isPackaged }).catch((err) => {
+    void startDebugServer(listen, speak, {
+      packaged: app.isPackaged,
+      acousticEchoCounters: () => acousticEcho?.counters() ?? null,
+      startMeeting: () => startListening()
+    }).catch((err) => {
       console.error(`E2E debug server failed: ${(err as Error).message}`)
     })
   }
@@ -1352,18 +1374,15 @@ app.whenReady().then(() => {
     watchIntervalMs: config.micCapture.deviceWatchMs,
     restartDelayMs: config.micCapture.restartDelayMs,
     maxRestartsPerMinute: config.micCapture.maxRestartsPerMinute,
-    // live音声はVoiceAgentが直取込し、me書き言葉はS-Tが作るため、このフレームは
-    // live中どちらにも流入しない(S17-3/S17-5。振り分けはrouteMicFrame)。
+    // live音声はVoiceAgentが直取込し、me書き言葉はS-Tが作る。通常MicSessionは
+    // live中停止するため、同じ実マイクへ二重captureを作らない(S17-3/S17-5)。
     // S7-19(v4): 48k取込をここで一度だけ整数比変換し、16k(Listen me/ローカルSTT/simul)と
     // 24k(realtime直送)へ分配する
     onFrame: (frame48) => {
-      const i48 = new Int16Array(frame48)
-      // S7-19(v2): STTレーンのみゲイン補償(raw取込でVAD下限割れを防ぐ)。24kはraw直送
-      const i16 = applyGainInt16(downsample48to16(i48), STT_LANE_GAIN)
-      const i24 = downsample48to24(i48)
-      const frame16 = i16.buffer as ArrayBuffer
-      speak.pushAudio(frame16, i24.buffer as ArrayBuffer)
-      listen.pushMyAudio(frame16)
+      const frames = splitListenMicFrame(frame48)
+      speak.pushAudio(frames.speakInput16, frames.realtimeInput24)
+      if (acousticEcho) acousticEcho.pushMic(frames.aecInput16)
+      else listen.pushMyAudio(frames.speakInput16)
     },
     onActiveMic: (label) => listen.setActiveMic(label),
     onDeviceStatus: publishDeviceStatus,
@@ -1383,6 +1402,7 @@ app.whenReady().then(() => {
     recoverPurchaseSingleFlight
   )
   listen.onListeningChange = (listening) => {
+    acousticEcho?.setActive(listening)
     mic?.setListening(listening)
     recoverPurchaseOnListening(listening)
   }

@@ -11,6 +11,7 @@ import type { MeetingState } from './pipeline/context/meetingState'
 import { estimateTokens } from './pipeline/profile/tokens'
 import { transcriptJournalSnapshot } from './ipcSend'
 import { contentFreeDebugErrorClass } from './debugPrivacy'
+import type { AcousticEchoCounters } from './audio/acousticEcho'
 
 export interface DebugListen {
   getStatus(): AppStatus
@@ -75,6 +76,10 @@ interface DebugServerOptions {
    * JIDO_DEBUG(/stateのみ・content-free)は顧客診断用に残す。
    */
   packaged?: boolean
+  /** S57: 本文を含まないAECの入出力・fail-open件数。 */
+  acousticEchoCounters?: () => AcousticEchoCounters | null
+  /** S57 E2E: UIと同じmeeting owner経由で実captureを開始する。packagedでは到達不能。 */
+  startMeeting?: () => Promise<unknown>
 }
 
 export const DEBUG_SERVER_HOST = '127.0.0.1'
@@ -98,7 +103,16 @@ export async function startDebugServer(
 
   const frameDelayMs = options.frameDelayMs ?? 5
   const server = createServer((req, res) => {
-    void handleRequest(req, res, listen, speak, frameDelayMs, e2eAllowed)
+    void handleRequest(
+      req,
+      res,
+      listen,
+      speak,
+      frameDelayMs,
+      e2eAllowed,
+      options.acousticEchoCounters,
+      options.startMeeting
+    )
   })
   await new Promise<void>((resolve, reject) => {
     const onError = (err: Error): void => reject(err)
@@ -117,13 +131,25 @@ async function handleRequest(
   listen: DebugListen,
   speak: DebugSpeak,
   frameDelayMs: number,
-  e2eAllowed: boolean
+  e2eAllowed: boolean,
+  acousticEchoCounters?: () => AcousticEchoCounters | null,
+  startMeeting?: () => Promise<unknown>
 ): Promise<void> {
   try {
     const url = new URL(req.url ?? '/', `http://${DEBUG_SERVER_HOST}`)
     const method = req.method ?? 'GET'
     const body = method === 'POST' ? await readBody(req) : Buffer.alloc(0)
-    const result = await dispatchDebugRequest(method, url, body, listen, speak, frameDelayMs, e2eAllowed)
+    const result = await dispatchDebugRequest(
+      method,
+      url,
+      body,
+      listen,
+      speak,
+      frameDelayMs,
+      e2eAllowed,
+      acousticEchoCounters,
+      startMeeting
+    )
     json(res, result.status, result.body)
   } catch (err) {
     const status = err instanceof HttpError ? err.status : 500
@@ -142,7 +168,9 @@ export async function dispatchDebugRequest(
   listen: DebugListen,
   speak: DebugSpeak,
   frameDelayMs = 5,
-  e2eAllowed = process.env.JIDO_E2E === '1'
+  e2eAllowed = process.env.JIDO_E2E === '1',
+  acousticEchoCounters?: () => AcousticEchoCounters | null,
+  startMeeting?: () => Promise<unknown>
 ): Promise<{ status: number; body: unknown }> {
   if (!e2eAllowed && !(method === 'GET' && url.pathname === '/state')) {
     return { status: 403, body: { error: 'read-only debug mode (JIDO_DEBUG): only GET /state' } }
@@ -173,6 +201,7 @@ export async function dispatchDebugRequest(
           liveEngine: speak.liveEngineNow(),
           flow: speak.flowCounters(),
           listenFlow: listen.listenFlow(),
+          acousticEcho: acousticEchoCounters?.() ?? null,
           segmentCount: listen.getStore().finalSegments().length
         }
       }
@@ -189,6 +218,7 @@ export async function dispatchDebugRequest(
         speakText: speak.debugTexts(),
         flow: speak.flowCounters(),
         listenFlow: listen.listenFlow(),
+        acousticEcho: acousticEchoCounters?.() ?? null,
         segments: listen.getStore().finalSegments()
       }
     }
@@ -205,6 +235,11 @@ export async function dispatchDebugRequest(
         meetingState: store.getMeetingState()
       }
     }
+  }
+
+  if (method === 'POST' && url.pathname === '/meeting-start') {
+    if (!startMeeting) throw new HttpError(409, 'meeting start unavailable')
+    return { status: 200, body: await startMeeting() }
   }
 
   if (method === 'POST' && url.pathname === '/listen-start') {

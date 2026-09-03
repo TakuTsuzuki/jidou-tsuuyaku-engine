@@ -59,7 +59,7 @@ export interface MicSessionControllerOptions {
   onMessage?(message: string): void
   /** V9: E2E上書き(JIDO_E2E_MIC)。S7-18の除外を適用しない */
   e2eMicLabel?: string | null
-  /** JIDO_CAPTURE_EC=1: VPIO(音響AEC)。既定false=raw素通し(S7-19) */
+  /** JIDO_CAPTURE_EC=1: 旧Apple VPIOの診断用opt-in。通常Listen AECはS62が所有する。 */
   voiceProcessing?: boolean
   watchIntervalMs?: number
   restartDelayMs?: number
@@ -292,7 +292,9 @@ export class MicSessionController {
     // S28-1: VPIOが環境起因で初期化できない場合(起動直後死)はrawへ縮退して継続する
     if (this.vp && info.uptimeMs < 2_000) {
       this.vp = false
-      this.opts.onMessage?.('音響AEC(VoiceProcessingIO)を初期化できないためraw取込へ縮退します')
+      this.opts.onMessage?.(
+        '音響エコー抑制を開始できないためrawマイクで継続します。スピーカー利用時はヘッドセットを使用してください'
+      )
     } else {
       this.opts.onMessage?.(`マイク取込が異常終了しました(${info.reason})`)
     }

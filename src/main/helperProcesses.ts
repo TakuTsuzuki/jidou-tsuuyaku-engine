@@ -15,6 +15,7 @@ import {
 import { startSystemTap, type SystemTapHandle } from './pipeline/capture/systemTap'
 import { VoiceAgent, type VoiceAgentOptions } from './speak/voiceAgent'
 import { MicFeed, type MicFeedOptions } from './audio/micFeed'
+import { AcousticEchoSession, type AcousticEchoOptions } from './audio/acousticEcho'
 import { PcmPlayer, type PcmPlayerOptions } from './audio/pcmPlayer'
 import { EmbedClient, type EmbedClientOptions } from './pipeline/diarize/embedClient'
 import type { LlmLane } from './pipeline/llm'
@@ -125,6 +126,12 @@ export const HELPER_PROCESS_DECLARATIONS: readonly HelperProcessDeclaration[] = 
       'mic=Listen/Speak取込区間の48k取込 / self-test=S6-7自己診断)',
     ownership: 'session',
     acquisition: 'createMicFeed'
+  },
+  {
+    module: 'main/audio/acousticEcho.ts',
+    helper: 'audio-aec(Listen区間のsystem-audio参照WebRTC AEC3)',
+    ownership: 'session',
+    acquisition: 'createAcousticEchoSession'
   },
   {
     module: 'main/audio/pcmPlayer.ts',
@@ -302,6 +309,16 @@ export function createMicFeed(session: MicFeedSession, options: MicFeedOptions):
   const feed = new MicFeed({ deviceUidForName: cachedDeviceUidForName, ...options })
   trackedSessions.set(`micFeed:${session}`, () => feed.stop())
   return feed
+}
+
+/** Listen区間のremote参照+mic captureを処理する単一AEC3 session。 */
+export function createAcousticEchoSession(
+  session: 'listen',
+  options: AcousticEchoOptions
+): AcousticEchoSession {
+  const processor = new AcousticEchoSession(options)
+  trackedSessions.set(`acousticEcho:${session}`, () => processor.stop())
+  return processor
 }
 
 /**

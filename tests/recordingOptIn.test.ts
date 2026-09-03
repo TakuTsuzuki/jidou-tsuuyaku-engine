@@ -177,6 +177,26 @@ describe('S47-2: 明示的にオンにしたセッションだけ録音が残る
     expect(wavFiles(dir!).length).toBeGreaterThan(0)
   })
 
+  it('S62: mic録音はAEC前raw、me STTはAEC後processedを受け取る', async () => {
+    const pipeline = newPipeline()
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    await authorize(pipeline)
+    const processed = new Int16Array(800)
+    const raw = new Int16Array(800)
+    raw.fill(1_234)
+    pipeline.pushMyAudio(processed.buffer, raw.buffer)
+    const dir = pipeline.currentSessionDir()!
+    expect(listenSessions[1].sendAudio).toHaveBeenCalledOnce()
+    expect(listenSessions[1].sendAudio.mock.calls[0][0]).toEqual(Buffer.from(processed.buffer))
+    await pipeline.stop()
+
+    const mic = wavFiles(dir).find((file) => file.startsWith('mic-consent'))
+    expect(mic).toBeTruthy()
+    const wav = readFileSync(join(dir, 'audio', mic!))
+    expect(wav.subarray(-raw.byteLength)).toEqual(Buffer.from(raw.buffer))
+  })
+
   it('会議の途中でオフにすると、以後の音声は書かれない(書いた分は残る)', async () => {
     const pipeline = newPipeline()
     await flush()

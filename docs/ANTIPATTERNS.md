@@ -67,6 +67,7 @@
 | liveが通知なしで無音化 / helperは生存したまま出力停止 / Whisperが永久待ち | [AP-46](#ap-46) |
 | 自分の言語を変えると相手の言語がflip / 会議中の切替後に日英が逆・揺れる | [AP-60](#ap-60) |
 | test/main終了後もspeaker-embed-helperがPPID 1・高CPUで残る | [AP-62](#ap-62) |
+| Macスピーカーの相手音声が「自分」にも重複表示される / AEC指定で0 bytesになる | [AP-63](#ap-63) |
 
 ---
 
@@ -1950,6 +1951,39 @@ cleanup完了と数えず、(a) control handlerが重処理と別threadで動く
 失っても表示は`S?`へ縮退できる。したがって応答しないchildの強制終了は、孤児化より損失が小さい。
 
 **関連**: S59 / [CORE-0](PRINCIPLES.md#core-0) / [AP-09](#ap-09) / [AP-46](#ap-46)
+
+---
+
+## AP-63
+
+### OSのvoice processingまたは意味層filterだけを、別アプリsystem audioの音響AECとみなす
+
+**症状**: Mac内蔵スピーカーでYouTube・会議音声を再生すると、相手の発話とほぼ同じ行が
+「自分」にも表示される。旧`audio-feed`をvoice-processing指定で内蔵マイクへ起動すると
+`AudioUnitInitialize -10875`で終了しPCM 0、rawへ縮退していた。
+
+**根因**: VoiceProcessingIOはinput/output双方を同じvoice-processing modeでrenderして
+speaker出力参照を持つ必要があるのに、入力streamだけの`BuiltInMicrophoneDevice`を
+`CurrentDevice`へ指定し、output IOを無効化していた。後段の時刻+本文+PCM相関は同一デジタル信号の
+混入には有効だが、室内反射・マイク特性で変形した実音響回り込みでは、49.25秒の保存A/Bで
+最大相関0.218(閾値0.75)となり捕捉不能だった。
+
+**対処**: S62。既存system tapのPCMをfar-end、**STT用6倍gainより前**の実マイクPCMをnear-endとして
+WebRTC AEC3へ50ms単位で対にして渡す。raw録音はAECの上流、6倍gainはAEC処理済みsampleへ一度だけ
+適用しListen/meのVAD/STTだけへ流す。helperの故障・
+200ms超過では該当raw frameを一度だけ通し、captureを止めない。無発話+YouTube 179.05秒の保存A/Bで
+me発話窓7→0、YouTube+真正発話38.35秒でme発話窓3を保持し、両方ともframe欠落0を確認した。
+旧録音は旧経路の6倍gain適用後なので、manifestの`captureStage/appliedGain`に従いAEC前に1/6へ戻してから
+現製品と同じAEC→6倍順でreplayする。gain lineageを無視したreplayを合格証拠にしない。
+
+**同性質の箇所**: 通常Listen/me、診断self-test、live VoiceAgent。通常AECはListenの二入力が揃う区間だけ。
+Speak/liveのマイクやremote STTへ処理済み音声を横流しせず、live中は通常MicSessionを止める。
+
+**前提**: system tapとmicが16kHz mono / 50msへ連続変換され、同じ会議区間で動くこと。
+raw縮退は文字起こし継続を優先するが、speaker環境で回り込み防止を保証しないため無言で隠さない。
+
+**関連**: S62 / S28-1 / [CORE-0](PRINCIPLES.md#core-0) /
+[CORE-0b](PRINCIPLES.md#core-0b) / [CORE-2](PRINCIPLES.md#core-2) / [AP-61](#ap-61)
 
 ---
 

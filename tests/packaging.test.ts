@@ -376,7 +376,7 @@ exit 0
     try {
       mkdirSync(join(disposable, 'scripts'), { recursive: true })
       mkdirSync(join(disposable, 'vendor/bin'), { recursive: true })
-      // S53-1: 検査対象はNATIVE_HELPERSテーブルの10ヘルパー+共通ビルドライブラリ
+      // S53-1/S62: Swift 10ヘルパー+WebRTC AEC3 helperを系譜ごと検査する。
       const lineageHelpers = [
         'ninjamic-diagnostics', 'audio-play', 'audio-feed', 'audio-tap', 'audio-record',
         'fn-listener', 'audio-setup', 'llm-apple', 'translate-apple', 'tts-apple'
@@ -384,8 +384,19 @@ exit 0
       const lineageFiles = ['scripts/build-native-lib.mjs', ...lineageHelpers.flatMap((id) => [
         `scripts/${id}.swift`, `scripts/build-native-${id}.mjs`,
         `vendor/bin/${id}`, `vendor/bin/${id}.build.json`
-      ])]
+      ]),
+      'scripts/build-native-audio-aec.mjs',
+      'native/audio-aec/Cargo.toml',
+      'native/audio-aec/Cargo.lock',
+      'native/audio-aec/src/main.rs',
+      'native/audio-aec/LICENSE',
+      'native/audio-aec/THIRD_PARTY_NOTICES.txt',
+      'native/audio-aec/prebuilt/macos-arm64/audio-aec',
+      'native/audio-aec/prebuilt/macos-arm64/manifest.json',
+      'vendor/bin/audio-aec',
+      'vendor/bin/audio-aec.build.json']
       for (const relative of lineageFiles) {
+        mkdirSync(join(disposable, relative, '..'), { recursive: true })
         copyFileSync(join(root, relative), join(disposable, relative))
       }
       const run = () => spawnSync(process.execPath, [checker, `--root=${disposable}`], {
@@ -424,6 +435,22 @@ exit 0
       expect(binaryMutation.status).not.toBe(0)
       expect(binaryMutation.stderr).toContain('binary SHA-256 mismatch')
       writeFileSync(binary, binaryBytes)
+      const aecBinary = join(disposable, 'vendor/bin/audio-aec')
+      const aecBytes = readFileSync(aecBinary)
+      const mutatedAec = Buffer.from(aecBytes)
+      mutatedAec[mutatedAec.length - 1] ^= 1
+      writeFileSync(aecBinary, mutatedAec)
+      const aecMutation = run()
+      expect(aecMutation.status).not.toBe(0)
+      expect(aecMutation.stderr).toContain('audio-aec.build.json')
+      writeFileSync(aecBinary, aecBytes)
+      const aecNotices = join(disposable, 'native/audio-aec/THIRD_PARTY_NOTICES.txt')
+      const aecNoticesBytes = readFileSync(aecNotices)
+      writeFileSync(aecNotices, Buffer.concat([aecNoticesBytes, Buffer.from('\nmutation\n')]))
+      const aecNoticesMutation = run()
+      expect(aecNoticesMutation.status).not.toBe(0)
+      expect(aecNoticesMutation.stderr).toContain('thirdPartyNoticesSha256 mismatch')
+      writeFileSync(aecNotices, aecNoticesBytes)
       rmSync(join(disposable, 'vendor/bin/audio-play.build.json'))
       const missingManifest = run()
       expect(missingManifest.status).not.toBe(0)
@@ -439,6 +466,18 @@ exit 0
     const audioSetup = readFileSync(join(root, 'src/main/audioSetup.ts'), 'utf8')
     expect(audioSetup).toContain('packaged NinjaMic diagnostics binary is missing')
     expect(audioSetup).not.toContain("swiftc', ['-O', DIAGNOSTICS_HELPER_SRC")
+  })
+
+  it('S62: AEC本体と内包DSPの通知を配布物に同梱する', () => {
+    const resources = extraResources()
+    expect(resources).toContainEqual({
+      from: 'native/audio-aec/LICENSE',
+      to: 'licenses/audio-aec-BSD-3.txt'
+    })
+    expect(resources).toContainEqual({
+      from: 'native/audio-aec/THIRD_PARTY_NOTICES.txt',
+      to: 'licenses/audio-aec-third-party-notices.txt'
+    })
   })
 
   it('S53-1: edition buildとartifact factoryは同一の10本materializerをpreflight/package前に実行する', () => {

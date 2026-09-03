@@ -260,12 +260,8 @@ export const config = {
    * S33-4a: 自分マイクのネイティブ取込セッション(audio-feed、main所有)。
    * 出力はrenderer取込時代と同じ48kHz/50msフレーム=S7-19の整数比変換と
    * S1-12の50msジャーナル前提を変えない(CORE-2: 源が変わるだけ)。
-   * 前提(CORE-0b): ECの既定は素通し(raw)。旧renderer実装の既定挙動を実装から特定した
-   * (App.tsx: `status.captureVoiceProcessing ?? false`→EC/NS/AGC全false、
-   * 製品動作でcaptureVoiceProcessingは常に未設定=S7-19 v2のraw決定)。
-   * JIDO_CAPTURE_EC=1 はVPIO(音響AEC。AGCはaudio-feed側でOFF=S28-1)へマップする。
-   * Chromium ECという選択肢は取込のネイティブ化で消えたため、以後のT80①A/Bは
-   * raw(AUHAL素通し) vs VPIO の比較になる
+   * ECの既定はraw。Listen/meの通常AECは下のsystem-audio参照AECが所有し、
+   * JIDO_CAPTURE_EC=1は旧Apple VPIOの診断用opt-inにだけ残す。
    */
   micCapture: {
     outputRate: 48_000,
@@ -307,6 +303,17 @@ export const config = {
     maxRemoteRepairs: 2
   },
   listen: {
+    /**
+     * S62: Listen/meだけに適用するsystem-audio参照AEC。録音はrawのまま、
+     * STT投入だけを処理する。helper故障時はmaxLatencyMs後にrawへ1回だけ縮退する。
+     */
+    acousticEcho: {
+      maxLatencyMs: 200,
+      maxReferenceSkewMs: 250,
+      restartDelayMs: 1_000,
+      /** 実YouTube無発話=0、同時発話=保持のA/Bから固定したme専用下限。 */
+      meVadAbsMinRms: 500
+    },
     /**
      * S44-1: 字幕の速報(暫定)訳。partialをデバウンス+文キャッシュで訳し、確定前に
      * 「直して直して」型の暫定訳を出す(清書=確定時の既存レーンが置換する)
@@ -451,10 +458,9 @@ export const config = {
     live: {
       inputGate: { thresholdRms: 0, holdMs: 700 },
       /**
-       * S28-1: 同時通訳マイクの音響AEC(Apple VoiceProcessingIO)。
-       * S7-19(v2)のraw取込決定を上書きするopt-in。実機A/B(エコー環境での
-       * S19-1 drop-echo発生数比較)で有効性を確認してから既定ONを判断する。
-       * JIDO_VOICE_PROCESSING=1/0 で強制上書き可
+       * S28-1: liveは実マイクを固定した後に既定入力をNinjaMicへ切り替えるため、
+       * default input/output pairを必要とするAVAudioEngine voice processingは既定OFF。
+       * `JIDO_VOICE_PROCESSING=1`は実機診断用opt-inで、開始不能時はrawへ明示縮退する。
        */
       voiceProcessing: process.env.JIDO_VOICE_PROCESSING === '1'
     },

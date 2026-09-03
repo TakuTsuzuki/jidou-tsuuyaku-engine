@@ -1,0 +1,16 @@
+[package]
+name = "jido-audio-aec"
+version = "0.1.0"
+edition = "2021"
+license = "BSD-3-Clause"
+publish = false
+
+[dependencies]
+webrtc-audio-processing = { version = "=2.1.0", features = ["bundled"] }
+webrtc-audio-processing-config = "=2.1.0"
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 1
+panic = "abort"
