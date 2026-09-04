@@ -29,4 +29,24 @@ updated: 2026-09-04
 
 ## 候補と検証
 
-候補commit、PR、コマンド、結果、artifact hashは統合時に追記する。Developer ID署名・notarization・staple・clean installが未完の場合、ソース統合と未署名ローカルbuildの成功を配布可能と誤記しない。
+- source candidate: `f6dc4d2defba58de6333f93d6f39b16790a2b2f0`
+- branch: `codex/personal-beta-share-20260904`
+- environment: macOS Darwin 25.4.0 arm64、Node 20.19.3、Electron 41.7.1
+- drivers input: `e476912a652f9a945bcc0097157a7c6fd1fcc8ee`
+- `tsc --noEmit`: PASS
+- Personal focused tests: 13 files、115 PASS、2 skip
+- `npm run build:personal`: PASS
+- Personal main/preload/renderer manifest: PASS。Commercial module 0
+- packaged app: `dist/personal/mac-arm64/自動通訳くん.app`、417 MB、`app.asar` SHA-256 `a72c25b349b9cb2f167a81ab44c71fb2aa2f4c2a933c9e8b94c56c6f265d9b87`
+- bundled NinjaMic pkg SHA-256: `09a0bbec06730220c010385e9211cc7306e650579320454183979719d500fed4`
+- staged source diff secret scan: 6.21 MB、検出0
+
+build前に残っていた片側だけの`vendor/drivers/NinjaMic.pkg`は削除せず`/private/tmp/jido-personal-partial-20260904-1558/`へ退避し、cleanなdrivers sourceからpkgとlineage manifestを再生成した。最初の検証shellはNode 18、次はsystem toolを欠く縮小PATHだったため、最終結果にはNode 20.19.3、Cargo、`/usr/bin`、`/usr/sbin`を明示した成功runだけを採用する。
+
+## 配布HOLD
+
+- このMacのDeveloper ID Application identityは0件。appはdeep strict検証済みのad-hoc署名で、`TeamIdentifier=not set`。
+- NinjaMic manifestは`distributionAllowed=false`のunsigned local preflight。
+- Developer ID署名、notarization、staple、clean Macへのinstall試験は未実施。
+
+したがって、この時点で許可できるのはprivate GitHubへのソース統合までである。生成済み`.app`を知人へ配布せず、Developer ID Applicationでapp、Developer ID InstallerでNinjaMic pkgを署名し、notary/staple/Gatekeeper検証を通した同一commitのartifactを次の配布候補とする。
