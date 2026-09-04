@@ -55,6 +55,7 @@
 | 発言ログ・議事録に「訳完了(OpenAI, 75 bytes)」等の内部デバッグ表記が出る | [AP-50](#ap-50) |
 | 開発環境ではCommercial loginが動くが、顧客がFinder起動すると未構成またはOAuth callback不達になる | [AP-51](#ap-51) |
 | 署名済み.appを初回起動するとResourcesが増えdeep strict署名が壊れる | [AP-52](#ap-52) |
+| 日常用Personal buildがDeveloper ID署名になる / リリースしていないのにTCC identityが変わる | [AP-65](#ap-65) |
 | Electron buildは成功したのにartifact factoryがframeworkの絶対symlinkで停止する | [AP-53](#ap-53) |
 | 未認証なのにクラウド利用可に見える / 利用状況が永久待機 / Loginが反応しない | [AP-54](#ap-54) |
 | headerに操作と状態の丸いチップが並ぶ / スイッチの隣にON/OFFも出る | [AP-57](#ap-57) |
@@ -2034,6 +2035,38 @@ provider adapterでの黙示切り詰めはconsumerを問わず禁止する。
 
 **関連**: S49(v3) / S30-1 / R9(v3) / [AP-39](#ap-39) /
 [CORE-0](PRINCIPLES.md#core-0) / [CORE-0b](PRINCIPLES.md#core-0b) / [CORE-6](PRINCIPLES.md#core-6)
+
+---
+
+## AP-65
+
+### 日常用Personal buildでDeveloper ID署名を黙って温存する
+
+**症状**: 実装途中のPersonal版を日常利用のためにbuildしただけなのに、
+キーチェーンに配布用証明書がある環境ではDeveloper ID署名済みのappになり得る。
+開発版の差し替えが配布ceremonyのようにTCC identityや署名証跡を変え、
+しかも「なぜ今回だけ実署名になったか」がbuild commandから見えない。
+
+**根因**: `build:personal`がelectron-builderのidentity自動発見を許し、後段finalizerも
+deep/strictであれば署名種別を問わず「正しい現物」として温存していた。
+「現物の署名が整合する」と「このbuildがリリースを意図する」を同じ入口で判定し、
+証明書の偶然な存在にrelease authorityを与えていた。
+
+**対処**: S53-2。通常の`build:personal`はidentity自動発見を禁止し、finalizerが
+入力の署名状態に関係なくad-hoc Hardened Runtimeへ正規化する。
+Developer ID署名・DMG署名・公証は、明示的に起動する`artifact:personal`の別pipelineだけが所有する。
+
+**同性質の箇所**: Personalの通常build、UI preview、開発用のローカル再buildが同じ非配布classである。
+いずれも証明書の自動発見をrelease意図の代用にしない。
+Commercialは現行の`build:commercial`自体がexact Developer ID/Teamを要求する別契約なので、
+このPersonal local変更で黙って弱めない。正式releaseの共通化はartifact factoryのstageで保つ。
+
+**前提**: 現時点のPersonalは自分のMacで日常使う開発buildであり、第三者配布ではない。
+実装をfreezeして配布するときは、同じappを後付けで署名せず、
+`artifact:personal`から固定revisionと全stageのreceiptを作り直す。
+
+**関連**: S53-2 / S40-1 / [CORE-0](PRINCIPLES.md#core-0) /
+[CORE-0b](PRINCIPLES.md#core-0b) / [AP-26](#ap-26)
 
 ---
 

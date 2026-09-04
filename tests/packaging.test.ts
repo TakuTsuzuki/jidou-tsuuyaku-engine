@@ -70,7 +70,7 @@ function runEditionPreflight(dir: string, edition: 'personal' | 'commercial', bu
 }
 
 describe('S30-16 配布設定(extraResources)', () => {
-  it('Personalだけstrict-invalid現物をad-hoc fallbackし、Commercialはexact Developer ID/Team以外を拒否する', () => {
+  it('Personal localは元の署名状態に関係なくad-hocへ正規化し、Commercialはexact Developer ID/Team以外を拒否する', () => {
     const finalizer = join(root, 'scripts/finalize-signature.sh')
     expect(existsSync(finalizer)).toBe(true)
     const build = readFileSync(join(root, 'scripts/build-edition.sh'), 'utf8')
@@ -96,9 +96,11 @@ case "$*" in
   *'-d -r-'*)
     printf '%s\n' "$CODESIGN_REQUIREMENT" >&2
     ;;
+  *--force*)
+    : > "$CODESIGN_MARKER"
+    ;;
   *--verify*)
     if [ "$CODESIGN_CASE" = invalid ] && [ ! -e "$CODESIGN_MARKER" ]; then
-      : > "$CODESIGN_MARKER"
       exit 1
     fi
     ;;
@@ -141,7 +143,7 @@ exit 0
       const invalid = run('personal', 'invalid')
       expect(invalid.status, invalid.stderr).toBe(0)
       let calls = readFileSync(log, 'utf8').trim().split('\n')
-      expect(calls.filter((call) => call.includes('--verify'))).toHaveLength(2)
+      expect(calls.filter((call) => call.includes('--verify'))).toHaveLength(1)
       expect(calls.filter((call) => call.includes('--force'))).toHaveLength(1)
 
       rmSync(log)
@@ -150,7 +152,7 @@ exit 0
       expect(valid.status, valid.stderr).toBe(0)
       calls = readFileSync(log, 'utf8').trim().split('\n')
       expect(calls.filter((call) => call.includes('--verify'))).toHaveLength(1)
-      expect(calls.filter((call) => call.includes('--force'))).toHaveLength(0)
+      expect(calls.filter((call) => call.includes('--force'))).toHaveLength(1)
 
       rmSync(log)
       const commercialValid = run('commercial', 'valid')
@@ -585,17 +587,20 @@ describe('S40-1 マイクentitlementの宣言', () => {
     )
   })
 
-  it('builder後のCommercialは予期Developer ID/Teamのみ、Personal localだけad-hoc fallbackで回復する', () => {
+  it('builder後のCommercialは予期Developer ID/Teamのみ、Personal localは常にad-hocで正規化する', () => {
     const build = readFileSync(join(root, 'scripts/build-edition.sh'), 'utf8')
     const finalizer = readFileSync(join(root, 'scripts/finalize-signature.sh'), 'utf8')
     expect(build).not.toContain('find-identity')
+    expect(build).toContain("export CSC_IDENTITY_AUTO_DISCOVERY='false'")
+    expect(build.indexOf("export CSC_IDENTITY_AUTO_DISCOVERY='false'")).toBeLessThan(
+      build.indexOf('electron-builder')
+    )
     expect(build.indexOf('electron-builder')).toBeLessThan(build.indexOf('finalize-signature.sh'))
     expect(build.indexOf('finalize-signature.sh')).toBeLessThan(
       build.indexOf('scripts/verify-entitlements.sh')
     )
     expect(build).toContain('"$edition"')
     expect(finalizer).toContain("JIDO_EXPECTED_TEAM_ID")
-    expect(finalizer).toContain('if codesign --verify --deep --strict')
     expect(finalizer).toContain('TeamIdentifier=')
     expect(finalizer).toContain('Signature=adhoc')
     expect(finalizer).toContain('1.2.840.113635.100.6.1.13')
@@ -604,11 +609,8 @@ describe('S40-1 マイクentitlementの宣言', () => {
     expect(finalizer).toContain('(runtime)')
     expect(finalizer).toContain('Timestamp=')
     expect(finalizer).toContain('codesign --force --deep --sign - --options runtime')
-    expect(finalizer.indexOf('if codesign --verify --deep --strict')).toBeLessThan(
-      finalizer.indexOf('codesign --force --deep --sign - --options runtime')
-    )
-    expect(finalizer.lastIndexOf('codesign --verify --deep --strict')).toBeGreaterThan(
-      finalizer.indexOf('codesign --force --deep --sign - --options runtime')
+    expect(finalizer.indexOf('codesign --force --deep --sign - --options runtime')).toBeLessThan(
+      finalizer.lastIndexOf('codesign --verify --deep --strict')
     )
   })
 

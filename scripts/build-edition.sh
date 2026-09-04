@@ -41,13 +41,17 @@ node scripts/materialize-ninjamic-pkg.mjs
 node scripts/build-required-native-helpers.mjs
 
 if [ "$edition" = 'personal' ]; then
+  # Normal Personal builds are local development artifacts. Never let an
+  # installed Developer ID identity silently turn this path into a release.
+  # The separate artifact factory owns explicit signing and notarization.
+  export CSC_IDENTITY_AUTO_DISCOVERY='false'
   node scripts/verify-personal-billing.mjs
 fi
 npx electron-vite build
 npm run preflight:dist -- --edition="$edition"
 npx electron-builder --config electron-builder.config.cjs --publish never
-# The generated bundle, not nominal identity presence, is authoritative. Preserve
-# any strict-valid real signature; only strict-invalid output receives ad-hoc fallback.
+# The generated bundle, not nominal identity presence, is authoritative.
+# Personal local is normalized to ad-hoc; Commercial keeps its exact release gate.
 app=$(find "dist/$edition" -maxdepth 2 -name '*.app' -print -quit 2>/dev/null || true)
 if [ -z "$app" ]; then
   echo "NG: dist/$edition に署名検証対象の.appがありません" >&2
