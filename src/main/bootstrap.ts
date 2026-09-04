@@ -1,5 +1,5 @@
 void import('@edition/credentialWorker').then(async (worker) => {
-  if (worker.isCommercialCredentialWorkerInvocation()) {
+  if (worker.isCredentialWorkerInvocation()) {
     await worker.runCredentialWorker()
     return
   }

@@ -18,7 +18,10 @@
       "target": "dmg",
       "minimumSystemVersion": "26.0",
       "entitlements": "build/entitlements.mac.plist",
-      "entitlementsInherit": "build/entitlements.mac.plist"
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "extendInfo": {
+        "NSSpeechRecognitionUsageDescription": "会議音声を端末上でリアルタイム文字起こしするため、音声認識を使用します。"
+      }
     },
     "extraResources": [
       {
@@ -44,6 +47,18 @@
           "*.swift",
           "speaker-embed-helper.cjs"
         ]
+      },
+      {
+        "from": "native/audio-aec/LICENSE",
+        "to": "licenses/audio-aec-BSD-3.txt"
+      },
+      {
+        "from": "native/audio-aec/THIRD_PARTY_NOTICES.txt",
+        "to": "licenses/audio-aec-third-party-notices.txt"
+      },
+      {
+        "from": "native/audio-aec/ABSEIL_LICENSE",
+        "to": "licenses/audio-aec-Abseil-Apache-2.txt"
       }
     ]
   },
@@ -53,6 +68,7 @@
     "build:compile:personal": "JIDO_EDITION=personal electron-vite build",
     "build:compile:commercial": "JIDO_EDITION=commercial electron-vite build",
     "build:native:audio-play": "node scripts/build-native-audio-play.mjs",
+    "build:native:stt-apple": "node scripts/build-native-stt-apple.mjs",
     "build:native:required": "node scripts/build-required-native-helpers.mjs",
     "build:personal": "bash scripts/build-edition.sh personal",
     "build:commercial": "bash scripts/build-edition.sh commercial",

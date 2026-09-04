@@ -14,6 +14,22 @@ export interface SttEvent {
   sessionGeneration?: number
 }
 
+/**
+ * Provider固有の挙動を名前判定せずconsumerへ伝える契約。
+ * 未宣言providerは従来挙動(volatileを速報翻訳へ使用)として扱う。
+ */
+export interface SttSessionCapabilities {
+  supportsAutoLanguage: boolean
+  ownsEndpointing: boolean
+  emitsVolatile: boolean
+  emitsAudioRange: boolean
+  requiresInstalledAsset: boolean
+  /** raw volatileを翻訳へ渡すか。Appleはfinalが速いためfinal-only。 */
+  volatileTranslation: 'raw' | 'final-only'
+  /** trueなら話者推定待ちよりfinal表示latencyを優先する。 */
+  lowLatencyFinals: boolean
+}
+
 export interface SttSessionOptions {
   language: ListenLang
   sampleRate: number // PCM16 mono
@@ -30,13 +46,14 @@ export interface SttSessionOptions {
 export interface SttSession {
   /** relay等、同じsessionが正規化済み翻訳更新も供給する場合。 */
   readonly providesTranslations?: boolean
+  readonly capabilities?: Readonly<SttSessionCapabilities>
   sendAudio(pcm16: Buffer): void
   /** 現在の発話バッファを即時確定させfinalイベントを発火する(PTT停止時などに使用) */
   flush?(): void | Promise<void>
   close(): Promise<void>
 }
 
-/** ストリーミングSTTの共通インターフェース(実装: localWhisper。DiarizingSttがラップする) */
+/** ストリーミングSTTの共通インターフェース(Apple/Whisper/OpenAI/relay。DiarizingSttがラップする) */
 export interface SttProvider {
   readonly name: string
   start(opts: SttSessionOptions): Promise<SttSession>

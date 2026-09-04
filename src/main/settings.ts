@@ -1,4 +1,4 @@
-import { app, safeStorage } from 'electron'
+import { app } from 'electron'
 import {
   closeSync,
   existsSync,
@@ -15,12 +15,12 @@ import {
   type SettingsPatch,
   type UserSettings
 } from '@shared/types'
-import { setStoredOpenAiApiKey } from './credentials'
+import { getStoredOpenAiApiKey, setStoredOpenAiApiKey } from './credentials'
 import { LAYOUT_LIMITS } from '@shared/cockpitLayout'
 import { normalizeTranscriptDisplay } from '@shared/transcriptView'
 
 /**
- * GUI設定はuserData/settings.json、provider keyはElectron safeStorageで暗号化した別blobに永続化する。
+ * GUI設定はuserData/settings.json、provider keyは隔離workerがKeychain暗号化した別blobに永続化する。
  * 入力はGUIで完結させる(.envは開発時のフォールバック)。
  * provider keyの取得はcredentials.tsだけが所有し、設定保存からenvへは書き戻さない。
  */
@@ -46,10 +46,6 @@ function settingsPath(): string {
   return join(app.getPath('userData'), 'settings.json')
 }
 
-function credentialPath(): string {
-  return join(app.getPath('userData'), 'openai-api-key.bin')
-}
-
 function writeAtomic(path: string, bytes: string | Uint8Array): void {
   const tmp = `${path}.tmp-${process.pid}`
   const fd = openSync(tmp, 'w', 0o600)
@@ -63,30 +59,6 @@ function writeAtomic(path: string, bytes: string | Uint8Array): void {
   renameSync(tmp, path)
 }
 
-function persistOpenAiApiKey(value: string): void {
-  if (!safeStorage.isEncryptionAvailable()) {
-    if (value.length === 0 && !existsSync(credentialPath())) return
-    throw new Error('openai_api_key_safe_storage_unavailable')
-  }
-  writeAtomic(credentialPath(), safeStorage.encryptString(value))
-}
-
-/** null=暗号化store未作成。空文字は明示的に削除済み。 */
-function loadEncryptedOpenAiApiKey(): string | null {
-  const path = credentialPath()
-  if (!existsSync(path)) return null
-  if (!safeStorage.isEncryptionAvailable()) {
-    console.error('[settings] OpenAI APIキーを復号できません: safeStorage unavailable')
-    return ''
-  }
-  try {
-    return safeStorage.decryptString(readFileSync(path)).trim()
-  } catch (error) {
-    console.error('[settings] OpenAI APIキーの暗号化storeが壊れています:', error)
-    return ''
-  }
-}
-
 function withoutOpenAiApiKey<T extends object>(value: T): Omit<T, 'openaiApiKey'> {
   const current = { ...value } as Record<string, unknown>
   delete current.openaiApiKey
@@ -94,18 +66,15 @@ function withoutOpenAiApiKey<T extends object>(value: T): Omit<T, 'openaiApiKey'
 }
 
 export interface LoadSettingsOptions {
-  /** Commercial relay never consumes the Personal/BYOK credential. */
+  /** Compatibility marker. S55 v2では全readが常にcredential-deferred。 */
   deferOpenAiCredential?: boolean
 }
 
 export function loadSettings(options: LoadSettingsOptions = {}): UserSettings {
-  const deferredCredential = options.deferOpenAiCredential === true
+  void options
   const path = settingsPath()
   if (!existsSync(path)) {
-    const openaiApiKey = deferredCredential
-      ? ''
-      : loadEncryptedOpenAiApiKey() ?? DEFAULT_SETTINGS.openaiApiKey
-    setStoredOpenAiApiKey(openaiApiKey)
+    const openaiApiKey = getStoredOpenAiApiKey() ?? DEFAULT_SETTINGS.openaiApiKey
     const e2eUiLanguage = process.env.JIDO_E2E_UI_LANGUAGE
     const explicitE2eUiLanguage = process.env.JIDO_E2E === '1' &&
       (e2eUiLanguage === 'system' || e2eUiLanguage === 'ja' || e2eUiLanguage === 'en')
@@ -123,41 +92,24 @@ export function loadSettings(options: LoadSettingsOptions = {}): UserSettings {
   try {
     text = readFileSync(path, 'utf8')
   } catch {
-    const openaiApiKey = deferredCredential
-      ? ''
-      : loadEncryptedOpenAiApiKey() ?? DEFAULT_SETTINGS.openaiApiKey
-    setStoredOpenAiApiKey(openaiApiKey)
+    const openaiApiKey = getStoredOpenAiApiKey() ?? DEFAULT_SETTINGS.openaiApiKey
     return { ...DEFAULT_SETTINGS, openaiApiKey }
   }
   try {
     const raw = JSON.parse(text) as Partial<UserSettings> & LegacyLanguageFields & {
       fnHotkey?: boolean // 旧形式(booleanのFnトグル)からの移行
     }
-    const legacyOpenAiApiKey = typeof raw.openaiApiKey === 'string' ? raw.openaiApiKey.trim() : ''
     const migrated: Partial<UserSettings> = withoutOpenAiApiKey(withoutLegacyLanguageFields(raw))
     if (raw.pttKey === undefined && raw.fnHotkey !== undefined) {
       migrated.pttKey = raw.fnHotkey ? 'fn' : 'none'
     }
-    let openaiApiKey = deferredCredential ? '' : loadEncryptedOpenAiApiKey()
-    if (!deferredCredential && openaiApiKey === null && legacyOpenAiApiKey) {
-      // 旧settings.jsonの平文キーは、暗号化blobのdurable化後にだけ原本から除く。
-      if (safeStorage.isEncryptionAvailable()) {
-        persistOpenAiApiKey(legacyOpenAiApiKey)
-        const scrubbed = withoutOpenAiApiKey(raw)
-        writeAtomic(path, JSON.stringify(scrubbed, null, 2))
-        openaiApiKey = legacyOpenAiApiKey
-      } else {
-        console.error('[settings] legacy OpenAI APIキーをsafeStorageへ移行できないため使用しません')
-        openaiApiKey = ''
-      }
-    }
+    const openaiApiKey = getStoredOpenAiApiKey() ?? ''
     const settings = {
       ...DEFAULT_SETTINGS,
       ...migrated,
       transcriptDisplay: normalizeTranscriptDisplay(migrated.transcriptDisplay),
       openaiApiKey: openaiApiKey ?? ''
     }
-    setStoredOpenAiApiKey(settings.openaiApiKey)
     return settings
   } catch (err) {
     // S42-2: 壊れた設定(APIキー入り)を既定値で黙って上書きすると、次のsaveSettingsで
@@ -168,10 +120,7 @@ export function loadSettings(options: LoadSettingsOptions = {}): UserSettings {
       // 退避に失敗しても起動は続ける(読み取り専用FS等)
     }
     console.error('[settings] settings.jsonが壊れています。退避して既定値で継続します:', err)
-    const openaiApiKey = deferredCredential
-      ? ''
-      : loadEncryptedOpenAiApiKey() ?? DEFAULT_SETTINGS.openaiApiKey
-    setStoredOpenAiApiKey(openaiApiKey)
+    const openaiApiKey = getStoredOpenAiApiKey() ?? DEFAULT_SETTINGS.openaiApiKey
     return { ...DEFAULT_SETTINGS, openaiApiKey }
   }
 }
@@ -193,13 +142,55 @@ export function loadLegacyLanguageSettings(): Record<string, unknown> {
   }
 }
 
-export function saveSettings(s: UserSettings): void {
-  // S42-2: provider keyはsafeStorage暗号化blobへ分離。一般設定もtmp+fsync+renameで書く。
+/**
+ * Personal credential workerが暗号化blobを確立した後だけ呼ぶ。workerは一般設定を
+ * 書き戻さず、mainの最新snapshotから旧平文fieldだけを除去する。
+ */
+export function scrubLegacyOpenAiApiKey(): void {
   const path = settingsPath()
-  persistOpenAiApiKey(s.openaiApiKey.trim())
-  const persisted = withoutOpenAiApiKey(withoutLegacyLanguageFields(s))
+  try {
+    if (!existsSync(path)) return
+    const raw = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>
+    if (!Object.hasOwn(raw, 'openaiApiKey')) return
+    const scrubbed = withoutOpenAiApiKey(raw)
+    writeAtomic(path, JSON.stringify(scrubbed, null, 2))
+  } catch {
+    // 壊れた一般設定の退避/回復はloadSettingsの既存ownerに任せる。
+  }
+}
+
+function currentLegacyOpenAiApiKey(path: string): string | null {
+  try {
+    if (!existsSync(path)) return null
+    const raw = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>
+    const value = typeof raw.openaiApiKey === 'string' ? raw.openaiApiKey.trim() : ''
+    return value && value.length <= 16_384 ? value : null
+  } catch {
+    return null
+  }
+}
+
+export interface SaveSettingsOptions {
+  /**
+   * falseなら一般設定だけを保存し、未完了のhydrationを空値で上書きしない。
+   * 暗号blobの永続化は値にかかわらずPersonal credential workerだけが所有する。
+   */
+  updateOpenAiCredentialCache?: boolean
+}
+
+export function saveSettings(s: UserSettings, options: SaveSettingsOptions = {}): void {
+  // S42-2/S55: provider keyは隔離workerの暗号化blob、一般設定はmainのJSONが所有する。
+  const path = settingsPath()
+  const updateCredentialCache = options.updateOpenAiCredentialCache !== false
+  const nonSecretSettings = withoutOpenAiApiKey(withoutLegacyLanguageFields(s))
+  // Until the worker durably publishes the encrypted blob, a legacy plaintext field
+  // may still be the sole credential copy. An unrelated autosave must carry it forward.
+  const legacyOpenAiApiKey = updateCredentialCache ? null : currentLegacyOpenAiApiKey(path)
+  const persisted = legacyOpenAiApiKey
+    ? { ...nonSecretSettings, openaiApiKey: legacyOpenAiApiKey }
+    : nonSecretSettings
   writeAtomic(path, JSON.stringify(persisted, null, 2))
-  setStoredOpenAiApiKey(s.openaiApiKey)
+  if (updateCredentialCache) setStoredOpenAiApiKey(s.openaiApiKey)
 }
 
 /** GUIの差分保存を完全な設定へ畳み込む。資格情報と利用モードは別の意思決定。 */

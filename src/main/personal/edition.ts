@@ -8,8 +8,16 @@ import { IPC } from '@shared/ipc'
 import type { EditionRuntime } from '../editionBridge'
 import { PersonalBillingAuthority, type PersonalLegalKind } from './billingAuthority'
 import { trustedIpcMain as ipcMain } from '../ipcTrust'
-import { loadSettings } from '../settings'
+import { loadSettings, scrubLegacyOpenAiApiKey } from '../settings'
 import { resolveUiLanguage } from '@shared/uiLanguage'
+import {
+  getStoredOpenAiCredentialRevision,
+  setStoredOpenAiApiKey
+} from '../credentials'
+import { PersonalCredentialHydrator } from './credentialHydration'
+import { personalCredentialReader, writePersonalCredentialInWorker } from './credentialReader'
+
+const PERSONAL_CREDENTIAL_TIMEOUT_MS = 5_000
 
 /** P-09: preserves the shared bootstrap shape without importing Commercial code. */
 export function createCommercialEdition(_dependencies?: {
@@ -39,10 +47,23 @@ export function createCommercialEdition(_dependencies?: {
     artifactDirectory: join(app.getPath('userData'), 'personal-legal'),
     openPath: (path) => shell.openPath(path)
   })
+  const credentialHydrator = new PersonalCredentialHydrator(personalCredentialReader)
+  let credentialHydration: Promise<void> | null = null
+  let credentialWriteChain: Promise<void> = Promise.resolve()
+  let credentialClosed = false
+  const activeCredentialWrites = new Set<AbortController>()
   return {
     relay: null,
     managedLlm: null,
     install(): void {
+      app.once?.('before-quit', () => {
+        // Close admission before aborting active work. Otherwise an already queued
+        // write could start a fresh worker after the quit cleanup has run.
+        credentialClosed = true
+        credentialHydrator.cancel()
+        for (const abort of activeCredentialWrites) abort.abort()
+        activeCredentialWrites.clear()
+      })
       ipcMain.handle(IPC.R2M.PERSONAL_BILLING_LEGAL_OPEN, async (_event, value: unknown) => {
         if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
         const request = value as { kind?: unknown; version?: unknown }
@@ -54,7 +75,10 @@ export function createCommercialEdition(_dependencies?: {
         )
         if (result.userMessage) {
           try {
-            const language = resolveUiLanguage(loadSettings().uiLanguage, app.getLocale())
+            const language = resolveUiLanguage(
+              loadSettings({ deferOpenAiCredential: true }).uiLanguage,
+              app.getLocale()
+            )
             await dialog.showMessageBox({
               type: 'warning',
               title: language === 'ja' ? '料金・法的文書の更新が必要です' : 'Pricing and legal information needs an update',
@@ -73,7 +97,41 @@ export function createCommercialEdition(_dependencies?: {
     },
     setBillingEventSink(): void {},
     hydrateCredential(): Promise<void> {
-      return Promise.resolve()
+      if (credentialClosed) return Promise.resolve()
+      if (credentialHydration) return credentialHydration
+      const credentialRevision = getStoredOpenAiCredentialRevision()
+      credentialHydration = credentialHydrator.hydrate(PERSONAL_CREDENTIAL_TIMEOUT_MS)
+        .then((snapshot) => {
+          // A user-entered replacement wins over an older Keychain result that arrived late.
+          if (snapshot.credentialStatus === 'available' && snapshot.apiKey &&
+            getStoredOpenAiCredentialRevision() === credentialRevision) {
+            setStoredOpenAiApiKey(snapshot.apiKey)
+            scrubLegacyOpenAiApiKey()
+          }
+        })
+      return credentialHydration
+    },
+    replaceDirectProviderCredential(apiKey: string): Promise<void> {
+      if (credentialClosed) {
+        return Promise.reject(new Error('personal_credential_worker_closed'))
+      }
+      credentialHydrator.cancel()
+      const write = credentialWriteChain.catch(() => undefined).then(async () => {
+        if (credentialClosed) throw new Error('personal_credential_worker_closed')
+        const abort = new AbortController()
+        activeCredentialWrites.add(abort)
+        const timer = setTimeout(() => abort.abort(), PERSONAL_CREDENTIAL_TIMEOUT_MS)
+        try {
+          await writePersonalCredentialInWorker(apiKey, abort.signal)
+          setStoredOpenAiApiKey(apiKey)
+          scrubLegacyOpenAiApiKey()
+        } finally {
+          clearTimeout(timer)
+          activeCredentialWrites.delete(abort)
+        }
+      })
+      credentialWriteChain = write
+      return write
     },
     recoverPurchase(): Promise<void> {
       return Promise.resolve()

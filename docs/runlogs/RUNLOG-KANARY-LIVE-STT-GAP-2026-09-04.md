@@ -1,0 +1,364 @@
+---
+id: engine/runlog-kanary-live-stt-gap-2026-09-04
+type: review
+status: active
+tags: [audio, stt, translate, ui]
+updated: 2026-09-05
+---
+
+# RUNLOG — Kanary型ローカル字幕との性能差と再設計
+
+> **役割**: Kanary Voiceの公開表示・配布artifact・公開再現実装と、現行engineのローカル字幕を
+> 同じ観点で比較したfocused監査、再現計測、次の設計判断を保存する。
+> 現行挙動の正は[S62](../SPECS.md#s62-macos端末内live-sttのspeechanalyzer化2026-09-04owner指示)と
+> [ARCHITECTURE](../ARCHITECTURE.md)。本書は比較証跡、実装判断、適用限界を所有する。
+
+## 結論
+
+**差の主因はUIやElectronそのものではなく、旧来のローカルSTTが真のstreaming modelではないこと**である。
+Whisper経路の`whisper-server`は400msごとに最大10秒のWAVを作り、同じ発話を先頭からbatch再推論する。
+この方式は短いfixtureで最初のpartialだけは速かったが、途中の誤認識を書き換え続け、発話末尾から
+finalまで約0.9〜1.0秒を要し、1 laneだけで約1.76GiB RSSを使った。
+
+KanaryはSpeechAnalyzerを使うだけでなく、captureからanalyzerまでをnative PCM bufferの連続streamとして
+構成し、volatile表示、finalized履歴、翻訳queueを別状態にしている。配布binaryにはさらに
+「volatileが一定時間安定したらfinalize」「無音finalizeがtimeoutしたら入力再開後にrecover」という専用状態機械がある。
+
+したがってWhisperのpartial間隔を詰めるのではなく、次を実装した。
+
+1. Apple SpeechAnalyzerをmodern local live providerとして再構築した。
+2. volatileは画面だけへ即時表示し、翻訳・永続化・議事録はfinalizedだけを受ける。
+3. macOS 26+、明示locale、asset/権限導入済みでAppleを自動優先し、不成立はWhisperへ縮退する。
+4. 日本語・英語の短い同一PCMで優位を確認したが、日英混在の実会議と60分二レーン評価は別の受入gateとして残す。
+
+判定は **implementation GO / qualified auto-selection GO / 全localeへの一律外挿NO-GO**。
+閉じたprobeで条件を満たす端末だけAppleへ進むため、未評価言語の品質でListenを止めない。
+
+## 初回調査時のAuditPlan
+
+> 以下は実装前に固定した監査境界である。後続のユーザ指示によるasset導入・既定選択の
+> 変更と再qualificationは「実装と再qualification」に分けて記録する。
+
+- **mode / decision**: focused K0/K2/K5/K6。低遅延local字幕の構造差、重量差、旧Apple撤去判断の
+  前提変化を調べ、最小の再実験境界を決める。
+- **frozen subject**: root `cd4463f5251eb7ba0605b9c09377f0caad8405e0`、engine
+  `20b4c43e806bc4c685065128f1b80874e4d2acfb`、Kanary 3.5.0 build 74、macOS 26.4
+  build 25E246、arm64、2026-09-04。
+- **public artifact**: `Kanary-3.5.0.zip` 13,182,236 bytes、SHA-256
+  `341eb0ee7d3299585e535beccef1f5c7f94c703c51cb12c6f9cd6a99c17b3af1`。
+- **scope**: 公式ページ(SRC-52)、Apple一次資料(SRC-51)、Developer ID署名・notarize済み配布binaryの
+  import/symbol/string/metadata静的観測、engine source/history、MIT公開再現実装`vo`
+  commit `439f4e91058d7b4163208473810d5719300075d1`(SRC-53)、英語合成fixture 3本。
+- **forbidden effects**: Kanary.appの実行、private data読取、配布binaryからのsource復元、
+  日本語speech assetのsystem install、現行既定providerの変更。
+- **hard gate**: 日本語実会議で精度non-inferior、反復幻覚なし、長時間安定、asset/lifecycle回復が
+  verifiedになるまでR25-5/S32-3を変更しない。
+- **stop condition**: 差の因果をmodel / transport / state / display / translationへ分解し、
+  同一音源のlatency・RSSを記録し、段階実装と受入条件を確定する。
+
+## 観測したKanary 3.5.0
+
+公式ページが確認できるのは次の製品表明である(SRC-52)。
+
+- macOS 26 Tahoe以降、Apple Silicon専用。
+- system audioとmicrophoneを別channelで扱う。
+- SpeechAnalyzerの端末内文字起こしとtimestamp、発話中のlive captions、端末内offline翻訳。
+- 音声をcloudへ送らない。
+
+公式Voiceページ自体は静止画であり、動画は埋め込まれていなかった。今回、媒体データを取得して
+フレーム計測できた公開動画は、KanaryをApple APIで再現した`vo`の65.17秒demo(SRC-53)である。
+動画では英語発話開始の約0.9秒後に
+volatile行が現れ、単語断片をin-place更新し、finalized後に別行へ固定してから翻訳待ちへ移る。
+これはKanaryそのもののlatency証明ではなく、同じAPI構成で成立する表示挙動の証拠として扱う。
+
+配布binaryはSwift native appで、live字幕のhot pathにElectron、Node、Whisper modelは存在しない。
+静的観測から確認できる構成は次のとおり。
+
+- `KanaryRecordingCapture`が`LiveAudioChunk(samples:[Float], sampleRate, channelCount,
+  hostTime, sampleTime, hasSignal)`を生成し、Core Audio process tapでsystem audioを取る。
+- `LiveAudioChunkStream(bufferingNewest:)`がsubmitted/dropped chunks・frames・audio durationを計測する。
+- `LiveCaptionEngine.run(chunks:localeIdentifier:eventHandler:stabilitySleeper:)`が
+  `LiveAnalyzerInputConverter`を介してSpeechAnalyzerへ流す。
+- `LiveCaptionSegmentStore.applyVolatile`と`applyFinalized`が別APIで、volatileはchannelごとに1本、
+  finalized history・translation jobとは分離される。
+- `VolatileStabilityFinalizeScheduler`は`thresholdSeconds`、`minimumTextLength`、
+  `minimumRangeDurationSeconds`、current/fired signatureを持ち、安定したvolatileからfinalizeを要求する。
+- `LiveCaptionFinalizeDiagnostics`はfinalize要求と対応finalのlatency、no-final timeoutを追跡する。
+- `SilenceFinalizeTimeoutRecoveryGate`はcaption event観測、stall、timeout後のnon-silent入力秒数を状態に持つ。
+- 翻訳は`LiveTranslationEngine` actorと独立queueで、depth、oldest lag、latency、連続失敗、
+  session reset、finalized/translation成功数を計測する。
+
+上記は型名・field・log formatからの**静的推論**であり、private thresholdの既定値や実行時の
+分岐率までは確定していない。一方、capture→SpeechAnalyzer→volatile/final storeという主経路、
+bounded input、finalize/recovery/translationの責務分離は複数の独立symbolで直接確認できた。
+
+## 公開再現実装`vo`から確認できた成立条件
+
+MIT公開source(SRC-53)はKanaryのsourceではないが、同じApple APIで軽いlive字幕を成立させる
+再現可能な比較対象である。
+
+- 1 channelごとに`AudioSource → AVAudioConverter → SpeechAnalyzer + SpeechTranscriber`を
+  同じSwift process内で直結する。
+- `reportingOptions: [.volatileResults, .fastResults]`とaudio time range、transcription confidenceを使う。
+- captureを先に開始してからanalyzerをprepareし、約1.5秒のANE compile中の語頭をstreamに保持する。
+- volatileはlive regionだけを更新し、JSONL・translation・確定履歴へ流さない。
+- translation modelは先にprepareし、finalized chunkだけを最大4並列で訳す。到着順が逆でも
+  renderer actorがsource順にcommitする。
+- 複数localeが必要なときだけtranscriberを並列起動し、最初のfinalから最大300ms待って
+  audio range overlapとconfidenceでwinnerを選ぶ。単一localeはtimerなしのfast pathである。
+- mic/system channelは別analyzerで並行し、共有するのはsequence counterとrenderer actorだけである。
+- file再解析はcapacity 8のbounded analyzer inputでbackpressureをかける。live captureはwall-clockで
+  paceされるが、Kanaryはさらに`bufferingNewest`とdrop metricsを持つ。
+
+## 現行engineとの差
+
+```text
+Kanary / vo
+CoreAudio Float buffer ─→ native converter ─→ SpeechAnalyzer async input/results
+                                              ├─ volatile ─→ live-only store ─→ UI
+                                              └─ finalized ─→ history ─→ translation queue
+
+現行local
+CoreAudio Float ─→ 手書き16k PCM16変換 ─→ stdout ─→ Node frame/journal/copy
+                 ─→ 400ms timer ─→ 最大10秒WAV化 ─→ HTTP ─→ whisper batch再decode
+                                                     ├─ partial ─→ UI + 即時速報翻訳
+                                                     └─ VAD無音700ms後 ─→ final再decode
+```
+
+現行sourceの直接根拠は次のとおり。
+
+- `scripts/audio-tap.swift:109-155`がFloatを手書き線形補間で16k PCM16へ変換し、800 sample単位でstdoutへ書く。
+- `src/main/pipeline/capture/systemTap.ts:11-26,110-173`がNodeで50ms frameへ再構成する。
+- `src/main/pipeline/stt/streamingSession.ts:27-34,61-63,144-173`が400ms timerごとに最大10秒の
+  tailをWAV化し、file inferenceを投げる。
+- `src/main/config.ts:145-167`がchannel別Whisper process、400ms partial、10秒窓、700ms hangoverを定める。
+- `src/main/listen.ts:1866-1883`と`pipeline/translate/provisional.ts:103-120`により、最初のpartialを
+  即UI表示し、その不安定な全文をただちに速報翻訳へ投入する。
+
+50ms PCM frameとNode IPCは追加copyではあるが、今回の測定では最大の遅延源ではない。
+支配項は、増え続ける音声窓をbatch modelへ再投入する計算量、VAD 700ms、final用の追加推論である。
+
+## 同一音源ベンチ
+
+英語speech assetだけが導入済みだったため、16kHz mono PCM16の合成fixtureを実時間で供給した。
+Appleは撤去前helper(commit `a66c3ba`)をmacOS 26.4で再buildし、
+`volatileResults + fastResults`を使用した。Whisperは現行`StreamingWhisperSession`を別portで起動した。
+値はprocess/model ready後のaudio投入開始を0とする。`final lag = first final - fixture duration`。
+
+| fixture | duration | engine | ready | first volatile | first final | final lag | final |
+|---|---:|---|---:|---:|---:|---:|---|
+| `seq-en.wav` | 3,066ms | Apple | 90ms | 1,024ms | 3,185ms | 119ms | exact |
+|  |  | Whisper | 626ms | **653ms** | 4,082ms | 1,016ms | exact |
+| `en2.wav` | 2,740ms | Apple | 99ms | 1,023ms | 2,879ms | 139ms | exact |
+|  |  | Whisper | 618ms | **657ms** | 3,668ms | 928ms | exact |
+| `en3.wav` | 2,878ms | Apple | 87ms | 1,022ms | 2,995ms | 117ms | exact |
+|  |  | Whisper | 620ms | **641ms** | 3,811ms | 933ms | exact |
+| **median** | — | Apple | **90ms** | 1,023ms | — | **119ms** | 3/3 exact |
+|  | — | Whisper | 620ms | **653ms** | — | 933ms | 3/3 exact |
+
+反証も含む。Whisperはfirst partialだけなら約370ms早い。Apple採用を「最初の文字が必ず速い」から
+正当化してはいけない。差はその後で、Whisperは`a quarter`、`skyrocketed`、`The contrary`などへ
+一時的に逸れながら約400msごとに全文を置換した。Appleは約1秒ごとのburst内でprefixを細かく伸ばし、
+3本とも末尾から140ms以内にexact finalへ固定した。体感上の「スパスパ」は初出だけでなく、
+更新の単調さ、確定の速さ、確定後に表示が動かないことから生じる。
+
+idle時のRSS実測は、Whisper 1 laneが`1,842,192 KiB`、同じrunのNode hostが`127,248 KiB`。
+製品はremote/myの2 process設計なので、Whisperだけで概算約3.5GiBになる。Apple側はhelper
+`17,904 KiB`、そのrunに対応するlocal speech XPC `59,968 KiB`だった。常駐CoreSpeech daemonを
+含めても観測process群は約104MiBで、OS共有serviceを単純加算できない点を差し引いても桁が違う。
+
+### 計測の限界
+
+- 合成英語3本だけで、雑音、遠距離、固有名詞、日英混在、実会議speakerを含まない。
+- Apple側は旧helperであり、Kanaryのstability finalize/recoveryやnative capture直結を含まない。
+- `ready`はprocess内model準備後。初回asset download、cold boot、2 channel同時負荷は別測定が必要。
+- ここまでの初回調査では日本語assetを導入しなかった。下の実装再検証では、明示的な
+  実機試験の一環として日本語・英語を導入した。
+
+## 実装と再qualification(2026-09-04〜05)
+
+### 実装した境界
+
+- `stt-apple.swift`を`SpeechTranscriber(.volatileResults,.fastResults)`の常駐streaming helperとして新規実装。
+  PCM16/16kHz/monoは50ms chunkでanalyzerへ渡し、入力停止を補う偽無音は生成しない。
+- provider capabilityで`volatileTranslation=final-only`と`lowLatencyFinals=true`を宣言。volatileは表示するが
+  速報翻訳へ送らず、finalは話者embeddingを待たず`S?`で即時確定する。
+- LocalとBoost縮退はexact localeの対応・導入・TCC許可をprobeし、全て成立時のみApple。
+  `auto`、不明、未導入、非対応、Apple起動失敗はWhisperへフェイルオープン。
+- asset取得とSpeech Recognition許可は既存の明示的な端末内言語準備操作に限定。会議Startから分離した。
+- appとhelperの両方へ`NSSpeechRecognitionUsageDescription`を埋め込み、`stt-apple`を
+  source SHAとbehavior marker付きの11番目の必須native helperにした。
+
+### 同一PCMの再ベンチ
+
+macOS 26.4 / Apple Siliconで日本語`ja-JP`と英語`en-US`のSpeech assetを導入し、
+TCC許可済みのapp bundle文脈で新helperへ16kHz PCMを50msごとに実時間供給した。
+Whisperは同じPCMを現行`StreamingWhisperSession`へ供給した。`first partial`は音声供給開始後、
+`final lag`は最後の50ms chunk供給後からfinalまでとした。
+
+| fixture | language | duration | Apple ready | Apple first partial | Apple final lag | Whisper ready | Whisper first partial | Whisper final lag | final |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---|
+| `seq-ja.wav` | ja | 3,509ms | 101ms | 1,100ms | 189ms | 828ms | 648ms | 1,010ms | 両方exact |
+| `ja2.wav` | ja | 3,960ms | 90ms | 1,108ms | 203ms | 619ms | 640ms | 960ms | 両方exact |
+| `seq-en.wav` | en | 3,066ms | 121ms | 1,115ms | 224ms | 619ms | 643ms | 1,018ms | 両方exact |
+| `en2.wav` | en | 2,740ms | 95ms | 1,109ms | 187ms | 618ms | 653ms | 921ms | 両方exact |
+| `en3.wav` | en | 2,878ms | 86ms | 1,115ms | 203ms | 619ms | 633ms | 919ms | 両方exact |
+| **median** | — | — | **95ms** | 1,109ms | **203ms** | 619ms | **643ms** | 960ms | **5/5 exact** |
+
+解釈は明確である。Whisperは最初の文字だけは約466ms早い。その代わり、Appleはprocess readyが
+524ms早く、発話末からfinalまでの中央値を960msから203msへ**757ms / 79%短縮**した。
+Whisper partialは`a quarter`、`skyrocketed`、「来週の記事」、「契約7日」などを途中表示したが、
+Appleはprefixに近い更新から早くfinalに固定した。「スパスパ出る」体感の主因は、初出ではなく
+この安定性と確定遅延の短さである。
+
+### 長時間・resourceの点検
+
+- Appleは30秒/480,000 frameの実時間入力を2回完走。`inputFrames == analyzerFrames == 480000`でdrop 0、
+  helper crash 0。経過は31.4〜31.5秒で、音声timelineを実時間から遅らせていない。
+- Whisperも30秒入力を完走した。ただし短い音声の反復fixtureなので、このsoak転写は品質判定に使わない。
+- 点観測RSSはApple helper約19MiB、Whisper 1 lane約1.82GiB。AppleはOS共有speech service/ANEの
+  専有量をこの値では表せないため、総使用量の厳密な比ではない。Whisperは2 lane設計のため、
+  model processだけで概算3.6GiBとなる。
+
+### ビルド・回帰検証
+
+- `npm run typecheck`: PASS。
+- S62関連の9 files / 106 tests: PASS。
+- 全suiteは作業開始前から削除されていた`phase8-evidence.json`依存testのみ除外し、
+  **218 files / 1,996 passed / 2 skipped**。localhost/Unix socketを使うtestも通常macOS権限でPASS。
+- `build:native:required`で11 helperを全再生成し、source SHA、behavior marker、minos 26.0を検査済み。
+- Personal artifactを生成し、deep strict署名、Hardened Runtime、audio-input entitlement、
+  appの`NSSpeechRecognitionUsageDescription`、同梱`stt-apple`/manifest/embedded Info.plistを確認。
+- root `check-docs` は上記の既存削除に含まれる
+  `test-results/runtime-audio/start-button-real-transcript.png`参照不整合1件で停止。
+  今回のSPECS test-column整合は3/3 PASSで、既存削除は復元・変更していない。
+
+### 残る受入gate
+
+- 日英混在、雑音、遠距離、複数話者、固有名詞を含む実会議corpusのblind比較。
+- remote/my同時の60分soak、device切替、helper kill、asset欠落からの自動縮退。
+- signed Personal/Commercial artifactの初回TCC、asset準備、再起動後の自動選択。
+
+これらは未評価言語への品質主張を禁ずるgateであり、導入済みexact localeだけに閉じた
+自動選択を妨げるものではない。
+
+## 旧Apple撤去判断の再評価
+
+2026-08-14の撤去判断は当時は妥当だった。日本語・英語混在でAppleが最下位となり、無音を
+250msごとに注入するkeepaliveが反復幻覚を増やし、`auto` localeを持たないことが要件と衝突した。
+
+ただし現在は二つの前提が変わった。
+
+1. remoteは具体的な`meetingLang`、meは具体的な`myLang`からsessionを作る。旧資料の
+   「自分channelは常にautoなのでApple不可」は現在のsourceと一致しない。
+2. Kanary 3.5.0と`vo`は、locale不明を無理に単一transcriberへ任せず、明示locale fast pathか、
+   少数localeの並列transcriber + confidence arbitrationで解いている。
+
+復元してはいけないのは旧実装そのものである。特に、capture停止と時刻gapを同じ扱いにする
+ゼロPCM keepalive、16k Node streamの後ろへさらにconverter processを足す構造、AppleだけVAD・
+noise gate・restart契約を欠くprovider、asset downloadを会議Start中に始める挙動は再採用しない。
+
+## 初回提案architecture v5(現在はS62としてPhase 0〜1実装済み)
+
+### Phase 0 — shadow providerと計測面
+
+製品挙動を変えず、`JIDO_STT_ENGINE=appleSpeech`だけで起動できるexperimental providerを作る。
+
+- `SpeechTranscriber`は明示BCP-47、`volatileResults + fastResults`、audio time range、confidence。
+- speech assetはSettings/起動前prepareで導入状態を示す。会議Startはdownloadを待たない。
+- eventへ`capturedAt / analyzerFedAt / providerEmittedAt / renderedAt / finalizedAt`とaudio rangeを付け、
+  `first-voice→first-volatile`、`end-of-speech→final`、revision回数、drop、queue lagを記録する。
+- provider capabilityを`supportsAuto / ownsEndpointing / emitsVolatile / emitsAudioRange /
+  requiresInstalledAsset`として宣言し、Appleだけ前処理装備が欠けても「動く」状態を禁止する。
+- remote/myを独立sessionにし、片方のprepare・finalize・翻訳が他方を待たせない。
+
+### Phase 1 — 字幕状態を二層化
+
+`SttEvent.isFinal`だけで全consumerを駆動せず、意味を明示する。
+
+```text
+volatile event ─→ VolatileCaptionStore(laneごとに1本、上書き、非永続) ─→ CaptionRail
+       │
+       └─ stable signature + silence ─→ finalize request / provider final
+                                        └─ FinalizedTranscriptStore(append/upsert)
+                                             ├─ translation
+                                             ├─ minutes
+                                             ├─ diarization
+                                             └─ meeting log
+```
+
+- raw volatileは即表示するが、翻訳へは流さない。最初の2〜3文字や一時的なhallucinationを
+  翻訳modelへ増幅させない。
+- 同じtext + audio rangeが一定時間変わらず、最低文字数/最低rangeを満たしたときだけfinalizeを要求する。
+  threshold値はKanary binaryから推測せず、日本語実会議で決める。
+- silence finalizeに対応finalが来ない場合はtimeoutを記録し、次のnon-silent入力でanalyzerを再構築する。
+- finalの翻訳はlane別queueで行い、結果順が逆でもsegment identityで正しいsourceへ結び付ける。
+- 速報訳が必要ならraw volatileではなくstable prefixだけをlatest-winsで訳し、final訳が同じIDを置換する。
+
+### Phase 2 — native captureとanalyzerの融合
+
+Phase 0でApple優位が確認できてから、system tap/mic captureとSpeechAnalyzerを同じnative runtimeへ寄せる。
+
+- Core Audio callbackではowned buffer化とnonblocking enqueueだけを行い、recognition/UI/IOを実行しない。
+- sourceのFloat/native sample rateを`AVAudioConverter`でanalyzer best formatへ1回だけ変換する。
+- text eventは専用fdのNDJSONまたはXPC、録音/journal用PCMは別fdにし、textとaudioのbackpressureを分離する。
+- analyzer入力は有界latest bufferとし、normal runでdrop 0をgate化する。overflow時は失ったaudio rangeを
+  明示し、古いPCMを高速追走してlive表示を何秒も遅らせない。
+- AudioJournalと録音は残す。native ASR停止がcapture/recordingを止めないCORE-2を維持する。
+
+### Phase 3 — 選択規則
+
+qualification後の候補規則は次で、現行cloud Boostは変更しない。
+
+| 状態 | live STT |
+|---|---|
+| Boost active | OpenAI/relayの現行provider |
+| Local、macOS 26、明示locale、asset導入済み、qualified pair | Apple SpeechAnalyzer |
+| Local、`auto`またはasset/locale未対応 | Whisper fallback |
+| Apple runtime stall/crash | journalを保ったままApple再起動、上限後Whisperへ明示縮退 |
+| 過去録音の高品質再解析 | liveとは別policy。Whisper/Appleをcorpusで選ぶ |
+
+多言語autoは、UIで候補言語が2〜3個へ絞れている場合だけ`vo`型の並列transcriber + confidenceを
+実験する。12言語同時起動のような無制限fan-outは行わない。
+
+## 残るPromotion gate
+
+同じ実会議corpusをcurrent Whisper / Apple Phase 0 / cloudでblind比較し、次をすべて満たすまで
+local既定を変えない。数値は設計目標であり、今回の3 fixture実測を品質保証へ外挿しない。
+
+| gate | Apple experimentalの受入条件 |
+|---|---|
+| latency | first visible p95 ≤1.2s、end-of-speech→final p95 ≤350ms、translation first line p95 ≤1.8s |
+| stability | 1 utterance当たりの非prefix大幅revisionを測定し、Whisperより少ない。final後rewrite 0 |
+| quality | ja/en各実会議と日英固有名詞corpusで、製品合意CER/WERを満たしWhisperにnon-inferior |
+| mixed language | locale切替、短い外来語、日英交互発話で重複/反復hallucination/全損 0 |
+| resource | 2 channel + translationのSTT増分RSS p95 ≤400MiB、audio callback overrun/drop 0 |
+| endurance | 60分×remote/my同時、device切替、10秒無音、長発話、asset missing、helper killで自動回復 |
+| semantics | audio range単調、channel identity、final→translation対応、録音/journal不変をV11/V13で確認 |
+| packaging | helper/entitlement/TCC/min OS/asset診断をsigned Personal/Commercial artifactで確認 |
+
+## Adversarial convergence
+
+### 1回目
+
+| axis | 反論 | 判定 |
+|---|---|---|
+| A: architecture | Electron全廃やnative app全面改修が必要ではないか | 不成立。支配項はWhisper batch再decode。Phase 0はprovider境界だけで測れ、native融合は優位確認後に限定できる |
+| B: semantic | raw volatileを翻訳しなければ訳が遅くなる | 一部成立。stable prefix laneを選択肢として残し、raw短断片の誤訳増幅とTTFTを実測で比較する |
+| C: wrapper/distribution | Apple asset、locale、TCC、helper crashで配布時に壊れる | 成立。asset preflight、capability契約、signed artifact実機testをpromotion hard gateへ追加した |
+
+### 2回目
+
+- **新しい証拠要求**: 日本語asset導入後の実会議corpus、2 channel同時RSS、Kanary相当の
+  stability finalize有無A/B、translation込みTTFT。合成英語の追加反復では新しい判断は増えない。
+- **残る重大反例**: Appleの日本語実会議品質が旧ベンチ同様に劣る場合。これは設計で隠さず、
+  Whisper fallbackを残し、Apple default promotionを中止する。
+- **収束理由**: 上の反例を判定するPhase 0とhard gateが具体化し、同じ証拠なし反論の反復になった。
+
+## 実装状態と次の検証
+
+1. ✅ Phase 0: modern Apple provider、capability contract、エンジン選択、asset/TCC境界、配布helperをTDDで追加。
+2. ✅ Phase 1: volatileのUI-only表示、final-only翻訳、低遅延finalの話者embedding非待機を実装。
+3. ✅ 日本語/英語assetを明示的に準備し、5 fixtureの同一PCM A/Bと30秒stream integrityを実測。
+4. ⬜ 実会議corpusのblind比較と60分×2 lane soak、signed artifact初回許可をリリース受入で実施。
+5. ⬜ 上記profileでNode PCM境界がcopy/dropの支配項と判明した場合だけPhase 2のcapture融合へ進む。

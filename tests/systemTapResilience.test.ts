@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PCM16_16K_MONO_FORMAT, PCM_FRAME_BYTES } from '@shared/pcm'
+import type { AudioFrameTiming } from '../src/main/audio/frameTimeline'
 
 const spawnMock = vi.hoisted(() => vi.fn())
 
@@ -122,5 +123,47 @@ describe('S6-9改2/T131: system tap再起動嵐からの自己回復', () => {
     expect(children).toHaveLength(3)
     announceReady(children[2])
     tap.stop()
+  })
+
+  it('handle自体を作り直してもstream generationはprocess内で単調増加する', async () => {
+    const children: FakeChild[] = []
+    spawnMock.mockImplementation(() => {
+      const child = fakeChild()
+      children.push(child)
+      return child
+    })
+    const { startSystemTap } = await import('../src/main/pipeline/capture/systemTap')
+    const { CaptureTapLifecycle } = await import('../src/main/runtimeAudioGate')
+    const framesByHandle: AudioFrameTiming[][] = []
+    const lifecycle = new CaptureTapLifecycle({
+      ensurePermission: vi.fn().mockResolvedValue(true),
+      startTap: () => {
+        const frames: AudioFrameTiming[] = []
+        framesByHandle.push(frames)
+        return startSystemTap(
+          '/fixture/audio-tap',
+          (_pcm, timing) => frames.push(timing),
+          vi.fn()
+        )
+      },
+      timeoutMs: 10_000
+    })
+
+    const first = lifecycle.start()
+    await Promise.resolve()
+    announceReady(children[0])
+    await expect(first).resolves.toMatchObject({ ok: true, changed: true })
+
+    const replacement = lifecycle.restart()
+    await Promise.resolve()
+    announceReady(children[1])
+    await expect(replacement).resolves.toMatchObject({ ok: true, changed: true })
+
+    expect(framesByHandle[0]).toHaveLength(1)
+    expect(framesByHandle[1]).toHaveLength(1)
+    expect(framesByHandle[1][0]).toMatchObject({ sequence: 0, discontinuity: true })
+    expect(framesByHandle[1][0].streamGeneration)
+      .toBeGreaterThan(framesByHandle[0][0].streamGeneration)
+    lifecycle.stop()
   })
 })

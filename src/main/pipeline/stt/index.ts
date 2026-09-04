@@ -3,8 +3,10 @@ import { config } from '../../config'
 import { isCloudSttActive, noteCloudSttFailure } from '../../cloudHealth'
 import { getProcessingMode } from '../llm'
 import { DiarizingStt } from '../diarize/DiarizingStt'
+import { createAppleSpeechProvider } from '../../helperProcesses'
 import type { SttProvider, SttSession, SttSessionOptions } from './SttProvider'
-import { LocalWhisperStt } from './localWhisper'
+import { decideLocalSttEngine, probeAppleSpeechReadiness } from './appleSpeech'
+import { LocalWhisperStt, type LocalWhisperOptions } from './localWhisper'
 import { OpenAiRealtimeStt, decideSttEngine } from './openaiSpeech'
 
 /**
@@ -16,13 +18,17 @@ import { OpenAiRealtimeStt, decideSttEngine } from './openaiSpeech'
 class AutoSelectStt implements SttProvider {
   private lastEngine: string | null = null
   private readonly openai = new OpenAiRealtimeStt(config.openaiStt)
-  private readonly whisper = new LocalWhisperStt(config.localWhisper)
+  private readonly apple = createAppleSpeechProvider(config.appleStt)
+  private readonly whisper: LocalWhisperStt
 
   constructor(
     private readonly notify?: (message: string) => void,
     private readonly cloudProvider?: SttProvider,
-    private readonly forceLocal = false
-  ) {}
+    private readonly forceLocal = false,
+    localWhisper: LocalWhisperOptions = config.localWhisper
+  ) {
+    this.whisper = new LocalWhisperStt(localWhisper)
+  }
 
   /** 直近セッションの実エンジン名(UIのsttEngine表示用。開始前は'auto-stt') */
   get name(): string {
@@ -31,7 +37,7 @@ class AutoSelectStt implements SttProvider {
 
   async start(opts: SttSessionOptions): Promise<SttSession> {
     const engine = this.forceLocal
-      ? 'whisper'
+      ? 'localWhisper'
       : decideSttEngine({
           engine: config.listen.stt.engine,
           mode: getProcessingMode(),
@@ -55,20 +61,53 @@ class AutoSelectStt implements SttProvider {
         this.lastEngine = provider.name
         return session
       } catch (err) {
-        // S32-1: クラウド経路失敗はwhisper縮退(フェイルオープン。Listen継続が最優先)
+        // クラウド失敗後もローカル自動選択(Apple→whisper)でListenを継続する。
         noteCloudSttFailure(err as Error)
         this.notify?.(
-          `⚠ クラウドSTTに接続できないためローカルwhisperで続行します(${(err as Error).message})`
+          `⚠ クラウドSTTに接続できないためローカルSTT` +
+          `（Apple/whisper自動選択）で続行します(${(err as Error).message})`
         )
         if (process.env.JIDO_E2E === '1') {
-          console.log(`[dbg] stt openai start failed -> whisper: ${(err as Error).message}`)
+          console.log(`[dbg] stt openai start failed -> local: ${(err as Error).message}`)
         }
+      }
+    }
+    return this.startLocal(opts)
+  }
+
+  private async startLocal(opts: SttSessionOptions): Promise<SttSession> {
+    const configured = config.listen.stt.engine
+    const preference = configured === 'appleSpeech' || configured === 'localWhisper'
+      ? configured
+      : 'auto'
+    const readiness = await probeAppleSpeechReadiness(config.appleStt, opts.language)
+    const localEngine = decideLocalSttEngine({
+      engine: preference,
+      language: opts.language,
+      appleReadiness: readiness
+    })
+    if (localEngine === 'appleSpeech') {
+      try {
+        const session = await this.apple.start(opts)
+        this.lastEngine = this.apple.name
+        return session
+      } catch (error) {
+        // Explicit mode is a benchmark/diagnostic contract; silently changing engines invalidates evidence.
+        if (preference === 'appleSpeech') throw error
+        this.notify?.(
+          `⚠ Apple SpeechAnalyzerを開始できないためwhisperで続行します(${(error as Error).message})`
+        )
       }
     }
     const session = await this.whisper.start(opts)
     this.lastEngine = this.whisper.name
     return session
   }
+}
+
+/** UI/status policy: Apple and whisper are both fully on-device. */
+export function isLocalSttProviderName(name: string): boolean {
+  return name === 'apple-speech' || name === 'local-whisper'
 }
 
 /**
@@ -82,11 +121,18 @@ export function createListenStt(opts?: {
   cloudProvider?: SttProvider
   /** S11-7 local prepare/publish中は旧cloud attemptをproviderとして再選択しない。 */
   forceLocal?: boolean
+  /** レーン固有のlocal fallback設定。未指定時はconfig.localWhisper。 */
+  localWhisper?: LocalWhisperOptions
 }): SttProvider {
   const provider: SttProvider =
     config.listen.stt.engine === 'localWhisper'
-      ? new LocalWhisperStt(config.localWhisper)
-      : new AutoSelectStt(opts?.notify, opts?.cloudProvider, opts?.forceLocal)
+      ? new LocalWhisperStt(opts?.localWhisper ?? config.localWhisper)
+      : new AutoSelectStt(
+          opts?.notify,
+          opts?.cloudProvider,
+          opts?.forceLocal,
+          opts?.localWhisper ?? config.localWhisper
+        )
   if (opts?.diarize && config.diarize.enabled && existsSync(config.diarize.modelPath)) {
     return new DiarizingStt(provider, config.diarize)
   }

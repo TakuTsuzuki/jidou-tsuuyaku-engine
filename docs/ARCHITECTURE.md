@@ -16,14 +16,15 @@
 ```
 ┌ L: Listenエージェント(相手側の書き言葉) ────────────────────────────────┐
 │ 会議出力 ─→ 実スピーカー(無変更)                                      │
-│       └→ system output tap → cloud STT / whisper縮退 → 翻訳 → ログ/議事録 │
+│       └→ system output tap ─┬→ Apple/cloud STT / whisper縮退 → ログ/議事録│
+│                             └→ AEC far-end参照                         │
 ├ S-V: Speak音声エージェント(同時通訳音声の一本道) ──────────────────────┤
 │ 実マイク → audio-feed(native raw/48kHz/2400 samples=50ms)             │
 │             → translations WS → 翻訳AI音声 → 仮想マイク → 会議アプリ      │
 ├ S-T: Speak書き言葉エージェント ────────────────────────────────────────┤
 │ S-Vのinput/output transcript deltaを購読(音声経路へは介入しない)      │
 │       → me partial即時表示 → source+実送出訳を確定 → ログ/議事録     │
-└ live外のme: main native取込 → cloud STT / whisper縮退 → ログ/議事録 ──┘
+└ live外のme: 実マイクraw → AEC near-end → Apple/cloud STT / whisper縮退 ┘
 ```
 
 通常時は会議アプリが実マイクの生声を直接読む。通訳区間だけ既定入力を仮想マイクへ一時切替し、
@@ -43,6 +44,8 @@
 
 ```
 システム出力タップ ─(16kHz PCM16, 50msフレーム)→ Streaming STT
+       └─ raw far-end ─┐
+実マイク raw 16k ──────┴→ WebRTC AEC3 → STT用gain → me Streaming STT
    ├─ partial(~150–300ms) ────────────→ EN字幕ペイン(即時、グレー表示)
    └─ final(発話区切り) ─→ EN字幕確定 ─→ Translator(LLM streaming)
                                              │  + ローリング文脈
@@ -66,6 +69,10 @@
   フレームの振り分け(recordingはSpeak/idleはme-whisper/liveはどちらにも流さない)は
   `src/shared/micRouting.ts`の純関数。
   同一話者の近接確定は結合して意味単位で再翻訳(R17, segmentMerge.ts)
+- **スピーカー回り込みはSTT前に抑制(S64)**: system tapのraw 16kをfar-end、gain前の実マイクraw
+  16kをnear-endとしてWebRTC AEC3へ50ms単位で渡す。remote STTと録音はrawのまま、me STTだけ
+  AEC後に6倍gainする。処理不能時は200ms以内に同じrawをexact 1回返し、captureを止めない。
+  後段のcross-lane判定は内部混線への補助防壁で、物理的な室内反射の代用にはしない
 - **発言ログの採否はLogArbiterへ一元化(S19)**: remote/me-whisper/S-Tのfinalは、
   AI送出タイムラインと採択済み原文・訳文履歴を使うn-gram containment判定を通ったものだけを
   store/IPCへ書き込む。判定はローカル純ロジックで、音声取込経路に破棄を追加しない(R21)。
@@ -100,7 +107,8 @@ v5: 普段の発言は**会議アプリが実マイクを直接使う**(生声�
   live中のme-whisperは停止する。PTT操作は無効。WSエラーは自動再接続、タイムアウトなし
 
 どちらも録音中スピーカーはミュートしない(相手の声は常に聞こえる, S4-4)。
-相手チャンネルは通訳フェーズにかかわらず常時取り込み、AI訳の回り込みだけをLogArbiterのテキスト意味層で除外する(S4-2v3/S19/R21)。
+相手チャンネルは通訳フェーズにかかわらず常時取り込む。通常Listenの実スピーカー→実マイク回り込みは
+S64のsystem-audio参照AEC、通訳AI訳のログ回り込みはLogArbiterのテキスト意味層で除外する(S4-2v3/S19/R21)。
 
 ```
 ⌥Space 押下 ─→ 実マイク収音開始(会議アプリには流れない)
@@ -171,17 +179,18 @@ Listen停止:
 
 ## 5. モデル選定(2026-08時点)
 
-**2026-08-14更新(S32/R25)**: 実声A/Bベンチ(213秒、日英切替込み、4エンジン)を受け、
-クラウドモードのSTT主経路をOpenAI Realtime transcriptionへ変更した。クラウドが使えない場合と
-ローカルモードはwhisper.cppへ縮退する。Apple SpeechAnalyzerは言語切替時の品質が要件を満たさず、
-STT実装ごと撤去した。Apple Translation / Foundation Models / AVSpeechはローカル翻訳・LLM・TTSとして残る。
+**2026-09-04更新(S62/R25-5v2)**: BoostのSTT主経路はOpenAI Realtime transcriptionのまま。
+端末内は、導入済みexact localeでApple SpeechAnalyzerの真のstreaming経路を優先し、
+`auto`・asset/権限不備・非対応・起動失敗時はwhisper.cppへ縮退する。旧Apple実装の
+言語切替崩れと偽無音keepaliveは復活させない。Apple Translation / Foundation Models /
+AVSpeechは引き続きローカル翻訳・LLM・TTSの正である。
 
 この選定はベンチ結果を前提とする。provider/modelの変更時はja/en/zhと言語切替を含む同等ベンチを再実施する。
 
 | 役割 | 採用 | 根拠 | 代替 |
 |---|---|---|---|
-| STT 聞き取り(日英中+auto) | **OpenAI Realtime transcription**(cloud) → whisper.cpp large-v3-turbo(Metal)(local/縮退) | S32実声A/B。cloud modelはconfigで選択 | provider/model変更は同等ベンチ必須 |
-| STT 発話側(日英中) | **OpenAI Realtime transcription**(cloud) → 同whisper(local/縮退) | 同上 | 同上 |
+| STT 聞き取り(日英中) | **OpenAI Realtime transcription**(Boost) / **Apple SpeechAnalyzer**(Localの導入済みexact locale) → whisper.cpp large-v3-turbo(Metal)(端末内縮退) | S32/S62実測。cloud modelはconfigで選択 | `auto`と未qualification localeはWhisper |
+| STT 発話側(日英中) | Boost=OpenAI / Local=Apple優先→Whisper | 同上。remote/myは別session | provider/model変更は同等ベンチ必須 |
 | EN→JA 翻訳 | **GPT-5.6 Terra** streaming(cloud)/ **Apple Translation.framework**一本(local字幕, S30-3) | 品質/速度バランス。local字幕はApple MT+再試行のみ(LLM縮退はS30で廃止) | Claude Sonnet 5、GPT-5.6 Luna(最速) |
 | JA→EN Rewriter | **GPT-5.6 Terra** + few-shotスタイル注入 | 同上 | Claude Sonnet 5 |
 | 議事録・プロファイル蒸留 | **GPT-5.6 Sol** | 非同期の品質優先処理 | Claude Opus 5 |
@@ -214,15 +223,16 @@ whisper-server(モデル常駐)+ large-v3-turbo での実測:
 - **Localでは翻訳・議事録を端末内で完結**する。Boostはcloud STT・翻訳・議事録を必須bundleとして別の会議scopeで開始し、Commercial議事録はmetered relayだけを使う。必須lane不成立時はactiveを名乗らず、議事録だけの稼働中障害はApple Foundation Modelsへ部分縮退する(S39-10)
 - 弱点と再選定: provider/model変更は実声・言語切替・長時間入力のベンチを通し、configで切り替える
 
-### 5c. ローカル完結モード(processingMode。S30/S32: Apple処理+whisper STT)
+### 5c. ローカル完結モード(processingMode。S30/S62: Apple処理+Whisper縮退)
 
 利用者向けの設定トグルは置かず、会議はLocalで開始する。HeaderのBoost入場buttonだけが現在または次の1会議へcloud bundleの明示intentを与える。旧`processingMode`は移行互換の内部projectionであり、表示やcloud effectのauthorityにしない。キャプチャ層・音声経路はmode選択と独立である。2026-08-11のS30で翻訳・LLM・TTSを
 Apple純正へ統一し、旧スタック(llama.cpp/Qwen・Kokoro/say・モデルDL機構=
-DESIGN-LOCAL-STACK.md)は全削除した。STTは2026-08-14のS32でwhisperへ再確定した。
+DESIGN-LOCAL-STACK.md)は全削除した。STTは2026-09-04のS62でApple streaming優先+
+Whisperフォールバックへ改訂した。
 
 | 役割 | local選定(S30) | 備考 |
 |---|---|---|
-| STT | whisper.cpp large-v3-turbo | S32/R25。Apple SpeechAnalyzerは撤去済み |
+| STT | Apple SpeechAnalyzer(導入済みexact locale) → whisper.cpp large-v3-turbo | S62/R25-5v2。会議Startでassetをdownloadしない |
 | 字幕翻訳 | Apple Translation.framework一本(失敗はApple再試行。source不明はNLLanguageRecognizer自動判定) | S30-3 |
 | LLM(議事録・逐次整形・simul翻訳) | **Apple Foundation Models(Apple Intelligence)** をOpenAI互換アダプタで`Llm`面へ差し込み | S30-1。上限超過は明示失敗。議事録は意味単位で事前分割 |
 | TTS | Apple AVSpeech(導入済み最良声。高品質声はOS設定から手動DL) | S30-4 |

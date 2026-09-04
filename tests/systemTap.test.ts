@@ -53,6 +53,27 @@ describe('S6-9: reframe(タップ出力の1600バイト境界再フレーム化)
 })
 
 describe('S6-9 タップ準備境界', () => {
+  it('1回のstdout burstでも各frameへ別のaudio timeを付ける', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'system-tap-timeline-'))
+    const helper = join(dir, 'audio-tap-fixture')
+    writeFileSync(
+      helper,
+      `#!/usr/bin/env node\nprocess.stderr.write('${JSON.stringify({ ok: true, format: PCM16_16K_MONO_FORMAT })}\\n')\nprocess.stdout.write(Buffer.alloc(${PCM_FRAME_BYTES * 3}))\nsetInterval(() => {}, 1000)\n`
+    )
+    chmodSync(helper, 0o755)
+    const timings: Array<{ sequence: number; audioTimeMs: number; discontinuity: boolean }> = []
+    const tap = startSystemTap(helper, (_frame, timing) => timings.push(timing), () => {})
+    await expect(tap.ready).resolves.toBe(true)
+    expect(timings.map(({ sequence, discontinuity }) => ({ sequence, discontinuity }))).toEqual([
+      { sequence: 0, discontinuity: true },
+      { sequence: 1, discontinuity: false },
+      { sequence: 2, discontinuity: false }
+    ])
+    expect(timings.map((value) => value.audioTimeMs - timings[0].audioTimeMs)).toEqual([0, 50, 100])
+    tap.stop()
+    rmSync(dir, { recursive: true, force: true })
+  })
+
   it('audio-tapの形式確定と最初の完全PCMフレームまでreadyを解決しない', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'system-tap-ready-'))
     const helper = join(dir, 'audio-tap-fixture')

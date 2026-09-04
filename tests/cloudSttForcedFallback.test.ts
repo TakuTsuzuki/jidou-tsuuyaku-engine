@@ -28,6 +28,7 @@ const sttMock = vi.hoisted(() => ({
 }))
 
 vi.mock('../src/main/pipeline/stt', () => ({
+  isLocalSttProviderName: (name: string) => name === 'local-whisper' || name === 'apple-speech',
   createListenStt: (opts?: { diarize?: boolean; forceLocal?: boolean }) => ({
     // whisper以外の名前=クラウド系として予算計上される(listen側はprovider.nameで判定)
     name: opts?.forceLocal ? 'local-whisper' : 'openai-realtime-stt',

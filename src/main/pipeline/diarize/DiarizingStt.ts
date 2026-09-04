@@ -35,12 +35,8 @@ export class DiarizingStt implements SttProvider {
 
   async start(opts: SttSessionOptions): Promise<SttSession> {
     const ring = new PcmRingBuffer(opts.sampleRate, this.config.ringSec)
-    // S33-2: diarize区間の話者埋め込みヘルパーは単一マネージャから取得(will-quit安全網つき)
-    const client = createEmbedClient('diarize', {
-      helper: this.config.helper,
-      modelPath: this.config.modelPath,
-      timeoutMs: this.config.embedTimeoutMs
-    })
+    let client: EmbedClient | null = null
+    let lowLatencyFinals = false
     let cluster: ClusterState = emptyClusterState()
     let finalQueue = Promise.resolve()
     let closing = false
@@ -54,10 +50,19 @@ export class DiarizingStt implements SttProvider {
           opts.onEvent({ ...event, speaker: 'S?' })
           return
         }
+        // SpeechAnalyzer already owns a tight endpoint. Waiting up to 800ms for a
+        // separate speaker embedding would erase most of its final-latency advantage.
+        if (lowLatencyFinals || !client) {
+          opts.onEvent({ ...event, speaker: 'S?' })
+          return
+        }
+        const currentClient = client
         finalQueue = finalQueue
           .then(async () => {
             try {
-              const result = await this.assignSpeaker(event, ring, client, cluster, opts.sampleRate)
+              const result = await this.assignSpeaker(
+                event, ring, currentClient, cluster, opts.sampleRate
+              )
               cluster = result.state
               opts.onEvent({ ...event, speaker: result.label })
             } catch {
@@ -69,14 +74,24 @@ export class DiarizingStt implements SttProvider {
       }
     })
 
-    // モデルロードはSTT起動を失敗させない。失敗時はclientがS?へ自己デグレードする。
-    void client.start()
+    lowLatencyFinals = innerSession.capabilities?.lowLatencyFinals === true
+    if (!lowLatencyFinals) {
+      // S33-2: diarize区間の話者埋め込みヘルパーは単一マネージャから取得。
+      client = createEmbedClient('diarize', {
+        helper: this.config.helper,
+        modelPath: this.config.modelPath,
+        timeoutMs: this.config.embedTimeoutMs
+      })
+      // モデルロードはSTT起動を失敗させない。失時はS?へ縮退。
+      void client.start()
+    }
 
     return {
+      capabilities: innerSession.capabilities,
       providesTranslations: innerSession.providesTranslations,
       sendAudio: (pcm16) => {
         if (closing) return
-        ring.push(pcm16)
+        if (client) ring.push(pcm16)
         innerSession.sendAudio(pcm16)
       },
       flush: () => innerSession.flush?.(),
@@ -87,7 +102,7 @@ export class DiarizingStt implements SttProvider {
           await innerSession.close()
           await finalQueue
         } finally {
-          await client.close()
+          await client?.close()
           cluster = emptyClusterState()
         }
       }

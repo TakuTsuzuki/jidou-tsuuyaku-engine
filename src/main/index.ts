@@ -47,7 +47,7 @@ import { migrateMeetingTitles } from './autoTitleMigration'
 import { recoverAudioRouteAtStartup } from './speak/audioRoute'
 import { appRoot } from './paths'
 import { meetingStamp } from '@shared/stamp'
-import { applyGainInt16, downsample48to16, downsample48to24, STT_LANE_GAIN, toArrayBuffer } from '@shared/pcm'
+import { toArrayBuffer } from '@shared/pcm'
 import { ListenPipeline } from './listen'
 import {
   configureManagedCloudLlmProvider,
@@ -63,6 +63,7 @@ import {
 // S33-2/S33-3: 外部プロセスの取得・全停止とデバイス操作は単一マネージャ(helperProcesses)経由
 import {
   audioDeviceStatus,
+  createAcousticEchoSession,
   createMicFeed,
   disposeAllHelperProcesses,
   ensureAudioDrivers,
@@ -75,6 +76,8 @@ import {
 import { runConfiguredVirtualMicSelfTest } from './audio/diagnostics'
 // S33-4a: マイク取込はmain所有のネイティブセッション(取込PCMはIPC境界を渡らない)
 import { MicSessionController, type MicDeviceSnapshot } from './audio/micSession'
+import type { AcousticEchoSession } from './audio/acousticEcho'
+import { gainListenSttAfterAec, splitListenMicFrame } from './audio/listenMicSignal'
 import { resolveVirtualMicName } from '@shared/virtualMic'
 import { guardedQuit } from '@shared/quitGuard'
 import {
@@ -132,6 +135,7 @@ import {
   prepareApplePair,
   probeApplePairReadiness
 } from './pipeline/translate/appleMt'
+import { prepareAppleSpeechAsset } from './pipeline/stt/appleSpeech'
 import {
   buildRecordingStartInput
 } from './audio/recordingStartInput'
@@ -204,6 +208,7 @@ let currentScreenShareProtection = true
 let listen: ListenPipeline
 let speak: SpeakController
 let mic: MicSessionController | null = null
+let acousticEcho: AcousticEchoSession | null = null
 const runtimeEpochs = createEpochRegistry()
 const meetingRuntime = new MeetingRuntimeCoordinator(runtimeEpochs)
 let stopFn: (() => void) | null = null
@@ -765,7 +770,7 @@ function openMicPrivacySettings(): void {
 
 function currentUiLanguage(): UiLanguage {
   const preference = loadSettings({
-    deferOpenAiCredential: String(EDITION) === 'commercial'
+    deferOpenAiCredential: true
   }).uiLanguage
   return resolveUiLanguage(preference, app.getLocale())
 }
@@ -1105,7 +1110,10 @@ app.whenReady().then(() => {
     if (!icon.isEmpty()) app.dock?.setIcon(icon)
   }
 
-  const settings = loadSettings({ deferOpenAiCredential: String(EDITION) === 'commercial' })
+  // S55 v2: safeStorage may wait indefinitely on a locked/stale Keychain ACL. Every edition
+  // reads only non-secret settings on the main thread; Personal hydrates its key in the
+  // same-executable worker after the first usable window is visible.
+  const settings = loadSettings({ deferOpenAiCredential: true })
   const languagePreferences = new LanguagePreferencesService({
     store: new LanguagePreferencesStore(app.getPath('userData')),
     preferredSystemLanguages: app.getPreferredSystemLanguages(),
@@ -1127,11 +1135,20 @@ app.whenReady().then(() => {
       toWireV1(pair.target),
       options
     ),
-    prepare: (pair) => prepareApplePair(
-      config.appleMt,
-      toWireV1(pair.source),
-      toWireV1(pair.target)
-    )
+    prepare: async (pair) => {
+      const source = toWireV1(pair.source)
+      const target = toWireV1(pair.target)
+      const readiness = await prepareApplePair(config.appleMt, source, target)
+      if (readiness === 'installed') {
+        // The existing explicit "download local language" action authorizes the matching
+        // STT assets too. Run them serially so first-use TCC cannot race two helper
+        // processes. Failures do not block Local because whisper remains available.
+        for (const language of new Set([source, target])) {
+          await prepareAppleSpeechAsset(config.appleStt, language)
+        }
+      }
+      return readiness
+    }
   })
   registerLocalTranslationReadinessIpc(ipcMain, localTranslationReadiness)
   languagePreferences.subscribe((next) => {
@@ -1286,6 +1303,19 @@ app.whenReady().then(() => {
   )
   listen.setProcessingDegradedSink((reason) => publishBoostDegraded(reason))
   listen.setWhisperModelState(whisperModelManager.snapshot())
+  // S64: system tapをfar-end、実マイクをnear-endとしてWebRTC AEC3へ投入する。
+  // STT lane gainはAEC後だけに掛け、録音・相関証拠はraw micを保持する。
+  acousticEcho = createAcousticEchoSession('listen', {
+    maxLatencyMs: config.listen.acousticEcho.maxLatencyMs,
+    maxReferenceSkewMs: config.listen.acousticEcho.maxReferenceSkewMs,
+    referenceWaitMs: config.listen.acousticEcho.referenceWaitMs,
+    restartDelayMs: config.listen.acousticEcho.restartDelayMs,
+    readyTimeoutMs: config.listen.acousticEcho.readyTimeoutMs,
+    onFrame: (processed) => {
+      listen.pushMyAudio(gainListenSttAfterAec(processed))
+    },
+    onMessage: (message) => listen.announceMessage(message)
+  })
   if (languageUiParityRun && process.env.JIDO_E2E_HEADER_ISSUE === '1') {
     listen.announceMessage('NinjaMic diagnostics ABI: Command failed: /Users/private/workspace/vendor/bin/helper --token secret')
     listen.setSystemIssue({
@@ -1304,7 +1334,11 @@ app.whenReady().then(() => {
       return startSystemTapSession(
         'listen',
         join(appRoot, 'vendor/bin/audio-tap'),
-        (pcm) => listen.pushAudio(toArrayBuffer(pcm)),
+        (pcm, timing) => {
+          acousticEcho?.pushRemote(pcm, timing)
+          // remote STT/recordingは従来どおりsystem tapのraw PCMを受け取る。
+          listen.pushAudio(toArrayBuffer(pcm))
+        },
         (msg) => listen.announceMessage(`会議音声タップ: ${msg}`)
       )
     }
@@ -1622,7 +1656,7 @@ app.whenReady().then(() => {
     // 逃がし弁)使用時はクラウド活性でモードを動かさない(E2Eの決定性を守る)
     if (process.env.JIDO_PROCESSING_MODE) return
     const desired = desiredProcessingMode(loadSettings({
-      deferOpenAiCredential: String(EDITION) === 'commercial'
+      deferOpenAiCredential: true
     }).processingMode)
     // Commercial relayのready側はonCloudAttemptReadyが、controllerのepoch確定と
     // provider世代交代を同じPromiseで所有する。availability通知と二重で走らせない。
@@ -1796,7 +1830,10 @@ app.whenReady().then(() => {
   // S9/V1/V2/V5: 実デバイスを切り替えずパイプラインへ直接注入する。
   // startDebugServer内でJIDO_E2E=1を必須にしているため、通常起動ではソケットを作らない。
   if (!languageUiParityRun) {
-    void startDebugServer(listen, speak, { packaged: app.isPackaged }).catch((err) => {
+    void startDebugServer(listen, speak, {
+      packaged: app.isPackaged,
+      acousticEchoCounters: () => acousticEcho?.counters() ?? null
+    }).catch((err) => {
       console.error(`E2E debug server failed: ${(err as Error).message}`)
     })
   }
@@ -2183,16 +2220,15 @@ app.whenReady().then(() => {
     maxRestartsPerMinute: config.micCapture.maxRestartsPerMinute,
     // live音声はVoiceAgentが直取込し、me書き言葉はS-Tが作るため、このフレームは
     // live中どちらにも流入しない(S17-3/S17-5。振り分けはrouteMicFrame)。
-    // S7-19(v4): 48k取込をここで一度だけ整数比変換し、16k(Listen me/ローカルSTT/simul)と
-    // 24k(realtime直送)へ分配する
-    onFrame: (frame48) => {
-      const i48 = new Int16Array(frame48)
-      // S7-19(v2): STTレーンのみゲイン補償(raw取込でVAD下限割れを防ぐ)。24kはraw直送
-      const i16 = applyGainInt16(downsample48to16(i48), STT_LANE_GAIN)
-      const i24 = downsample48to24(i48)
-      const frame16 = i16.buffer as ArrayBuffer
-      speak.pushAudio(frame16, i24.buffer as ArrayBuffer)
-      listen.pushMyAudio(frame16)
+    // S64: 48k取込を一度だけ分岐する。逐次通訳は従来のgain済み16k、Realtimeはraw 24k。
+    // Listen meだけはraw 16kをAEC near-endへ入れ、結果を上のonFrameからSTTへ渡す。
+    onFrame: (frame48, timing) => {
+      const frames = splitListenMicFrame(frame48)
+      // 録音同意はAECの最大200ms待ち後ではなく、capture時点で固定する。
+      listen.pushMyRawAudio(frames.aecInput16)
+      speak.pushAudio(frames.speakInput16, frames.realtimeInput24)
+      if (acousticEcho) acousticEcho.pushMic(frames.aecInput16, timing)
+      else listen.pushMyAudio(frames.speakInput16)
     },
     onActiveMic: (label) => listen.setActiveMic(label),
     onDeviceStatus: publishDeviceStatus,
@@ -2212,6 +2248,7 @@ app.whenReady().then(() => {
     recoverPurchaseSingleFlight
   )
   listen.onListeningChange = (listening) => {
+    acousticEcho?.setActive(listening)
     mic?.setListening(listening)
     recoverPurchaseOnListening(listening)
   }
@@ -2288,74 +2325,93 @@ app.whenReady().then(() => {
   // 設定(GUIで完結)。GETはキー実値を含まないSafeSettings、SETは差分パッチを受ける。
   // 旧実装は全設定(APIキー平文含む)をrendererと往復させており不変条件違反だった
   ipcMain.handle(IPC.R2M.SETTINGS_GET, () => toSafeSettings(loadSettings({
-    deferOpenAiCredential: String(EDITION) === 'commercial'
+    deferOpenAiCredential: true
   })))
   ipcMain.handle(IPC.R2M.UI_LANGUAGE_GET, () => loadSettings({
-    deferOpenAiCredential: String(EDITION) === 'commercial'
+    deferOpenAiCredential: true
   }).uiLanguage)
+  // SETTINGS_SET effects include an asynchronous credential worker. Serialize the
+  // complete read→merge→persist transaction so a later patch cannot be overwritten
+  // by an earlier request resuming from a stale settings snapshot.
+  let settingsMutationChain: Promise<unknown> = Promise.resolve()
   ipcMain.handle(IPC.R2M.SETTINGS_SET, async (_e, value: unknown) => {
     const patch = parseSettingsPatch(value)
     if (!patch) throw new Error('ipc_payload_invalid')
-    const prev = loadSettings({ deferOpenAiCredential: String(EDITION) === 'commercial' })
-    const next = mergeSettingsPatch(prev, patch)
-    saveSettings(next)
-    // 副作用は変更キーに応じて選択する。言語変更のたびにLLM再検出やfn-listenerの
-    // kill→respawnを走らせない(レイテンシ最優先+PTT監視の瞬断防止)
-    let providersRefreshed = false
-    if (shouldRefreshCloudHealthOnSave(next.processingMode, patch.openaiApiKey !== undefined)) {
-      // S32-2/S42-3: キーの有無はクラウド活性の構成要素。cloud希望の保存は
-      // 「同じ値の保存し直し」であっても明示的な再試行要求として活性を再評価する
-      // (活性が変われば onCloudAvailability が実効モードを追従させる)
-      getCloudHealth().refresh()
-    }
-    // S32-4/S42-3: 実効モードはクラウド活性と合成し、保存のたびに必ず再評価する
-    // (旧実装のprev!==nextガードは、縮退状態からの保存し直しを黙殺した)
-    const desiredSavedMode: ProcessingMode = cloudEffectsCommitted() ? 'cloud' : 'local'
-    const previousDesiredSavedMode: ProcessingMode = desiredSavedMode
-    const effectiveDesiredMode = effectiveProcessingMode(desiredSavedMode)
-    const decision = decideProcessingModeOnSave({
-      savedMode: desiredSavedMode,
-      prevSavedMode: previousDesiredSavedMode,
-      desired: effectiveDesiredMode,
-      currentMode: getProcessingMode(),
-      speakIdle: speak.phaseNow() === 'idle',
-      envOverride: !!process.env.JIDO_PROCESSING_MODE
-    })
-    if (decision === 'apply-now') {
-      pendingProcessingMode.clear()
-      await applyProcessingMode(effectiveDesiredMode)
-      providersRefreshed = true
-    } else if (decision === 'pending') {
-      // 保存は済ませ、現在セッションのproviderは固定。idle復帰時に次セッション用へ反映する。
-      pendingProcessingMode.queue({
-        mode: effectiveDesiredMode,
-        meetingIntentGeneration: meetingModeIntentGeneration
+    const applySettingsMutation = async () => {
+      if (patch.openaiApiKey !== undefined) {
+        const replaceCredential = commercialEdition?.replaceDirectProviderCredential
+        if (!replaceCredential) throw new Error('direct_provider_credential_unavailable')
+        await replaceCredential(patch.openaiApiKey)
+      }
+      // Read the settings snapshot only after the asynchronous worker completes.
+      // Synchronous saves from other owners (for example the minutes-folder picker)
+      // that happen while Keychain is pending therefore cannot be overwritten.
+      const prev = loadSettings({ deferOpenAiCredential: true })
+      const next = mergeSettingsPatch(prev, patch)
+      // safeStorage never runs on main. The worker above owns explicit key writes; an
+      // unrelated preference save neither changes the cache nor touches the encrypted blob.
+      saveSettings(next, { updateOpenAiCredentialCache: false })
+      // 副作用は変更キーに応じて選択する。言語変更のたびにLLM再検出やfn-listenerの
+      // kill→respawnを走らせない(レイテンシ最優先+PTT監視の瞬断防止)
+      let providersRefreshed = false
+      if (shouldRefreshCloudHealthOnSave(next.processingMode, patch.openaiApiKey !== undefined)) {
+        // S32-2/S42-3: キーの有無はクラウド活性の構成要素。cloud希望の保存は
+        // 「同じ値の保存し直し」であっても明示的な再試行要求として活性を再評価する
+        // (活性が変われば onCloudAvailability が実効モードを追従させる)
+        getCloudHealth().refresh()
+      }
+      // S32-4/S42-3: 実効モードはクラウド活性と合成し、保存のたびに必ず再評価する
+      // (旧実装のprev!==nextガードは、縮退状態からの保存し直しを黙殺した)
+      const desiredSavedMode: ProcessingMode = cloudEffectsCommitted() ? 'cloud' : 'local'
+      const previousDesiredSavedMode: ProcessingMode = desiredSavedMode
+      const effectiveDesiredMode = effectiveProcessingMode(desiredSavedMode)
+      const decision = decideProcessingModeOnSave({
+        savedMode: desiredSavedMode,
+        prevSavedMode: previousDesiredSavedMode,
+        desired: effectiveDesiredMode,
+        currentMode: getProcessingMode(),
+        speakIdle: speak.phaseNow() === 'idle',
+        envOverride: !!process.env.JIDO_PROCESSING_MODE
       })
+      if (decision === 'apply-now') {
+        pendingProcessingMode.clear()
+        await applyProcessingMode(effectiveDesiredMode)
+        providersRefreshed = true
+      } else if (decision === 'pending') {
+        // 保存は済ませ、現在セッションのproviderは固定。idle復帰時に次セッション用へ反映する。
+        pendingProcessingMode.queue({
+          mode: effectiveDesiredMode,
+          meetingIntentGeneration: meetingModeIntentGeneration
+        })
+      }
+      if (patch.openaiApiKey !== undefined && !providersRefreshed) {
+        await listen.refreshProviders() // LLM再検出(OpenAI/ローカル)
+      }
+      if (patch.pttKey !== undefined && patch.pttKey !== prev.pttKey) setupHotkeys(next)
+      if (patch.meetingBrief !== undefined) listen.setBrief(next.meetingBrief)
+      // S22: 画面共有保護の変更は稼働中ウィンドウへ即時反映
+      if (patch.screenShareProtection !== undefined) {
+        currentScreenShareProtection = next.screenShareProtection
+        withUsableWindow(cockpit, (window) => {
+          window.setContentProtection(next.screenShareProtection)
+        })
+        withUsableWindow(captionWindow, (window) => {
+          window.setContentProtection(next.screenShareProtection)
+        })
+      }
+      if (patch.uiLanguage !== undefined) {
+        const resolvedLanguage = resolveUiLanguage(next.uiLanguage, app.getLocale())
+        sendToWindow(cockpit, IPC.M2R.UI_LANGUAGE_CHANGED, next.uiLanguage)
+        sendToWindow(captionWindow, IPC.M2R.UI_LANGUAGE_CHANGED, next.uiLanguage)
+        withUsableWindow(captionWindow, (window) => {
+          window.setTitle(uiText(resolvedLanguage, '字幕 — 自動通訳くん', 'Captions — 自動通訳くん'))
+        })
+      }
+      return toSafeSettings(next)
     }
-    if (patch.openaiApiKey !== undefined && !providersRefreshed) {
-      await listen.refreshProviders() // LLM再検出(OpenAI/ローカル)
-    }
-    if (patch.pttKey !== undefined && patch.pttKey !== prev.pttKey) setupHotkeys(next)
-    if (patch.meetingBrief !== undefined) listen.setBrief(next.meetingBrief)
-    // S22: 画面共有保護の変更は稼働中ウィンドウへ即時反映
-    if (patch.screenShareProtection !== undefined) {
-      currentScreenShareProtection = next.screenShareProtection
-      withUsableWindow(cockpit, (window) => {
-        window.setContentProtection(next.screenShareProtection)
-      })
-      withUsableWindow(captionWindow, (window) => {
-        window.setContentProtection(next.screenShareProtection)
-      })
-    }
-    if (patch.uiLanguage !== undefined) {
-      const resolvedLanguage = resolveUiLanguage(next.uiLanguage, app.getLocale())
-      sendToWindow(cockpit, IPC.M2R.UI_LANGUAGE_CHANGED, next.uiLanguage)
-      sendToWindow(captionWindow, IPC.M2R.UI_LANGUAGE_CHANGED, next.uiLanguage)
-      withUsableWindow(captionWindow, (window) => {
-        window.setTitle(uiText(resolvedLanguage, '字幕 — 自動通訳くん', 'Captions — 自動通訳くん'))
-      })
-    }
-    return toSafeSettings(next)
+    const result = settingsMutationChain.then(applySettingsMutation, applySettingsMutation)
+    settingsMutationChain = result.then(() => undefined, () => undefined)
+    return result
   })
   ipcMain.handle(IPC.R2M.OPEN_PRIVACY_SETTINGS, () =>
     shell.openExternal(
@@ -2398,6 +2454,10 @@ app.whenReady().then(() => {
       if (initialMainWindowShown) return
       initialMainWindowShown = true
       void commercialEdition?.hydrateCredential().then(async () => {
+        if (providerBootstrap.usePersonalCloudMonitor) {
+          await listen.refreshProviders()
+          getCloudHealth().refresh()
+        }
         await refreshBoostEntry()
         await recoverPurchaseSingleFlight()
       })

@@ -6,6 +6,7 @@ import * as manager from '../src/main/helperProcesses'
 import {
   HELPER_PROCESS_DECLARATIONS,
   acquireDeviceOps,
+  createAcousticEchoSession,
   createEmbedClient,
   createMicFeed,
   createVoiceAgent,
@@ -118,10 +119,12 @@ describe('S33-2 取得APIの迂回禁止(直接生成の機械検出)', () => {
     { pattern: /\bgetAppleFmClient\(/, allowedIn: ['main/helperProcesses.ts', 'main/pipeline/appleFm.ts'] },
     { pattern: /\bnew AppleTranslator\(/, allowedIn: ['main/helperProcesses.ts', 'main/pipeline/translate/appleMt.ts'] },
     { pattern: /\bnew AppleTts\(/, allowedIn: ['main/helperProcesses.ts', 'main/pipeline/tts/appleTts.ts'] },
+    { pattern: /\bnew AppleSpeechStt\(/, allowedIn: ['main/helperProcesses.ts', 'main/pipeline/stt/appleSpeech.ts'] },
     { pattern: /\bensureServer\(/, allowedIn: ['main/helperProcesses.ts', 'main/pipeline/stt/serverPool.ts'] },
     { pattern: /\bstartSystemTap\(/, allowedIn: ['main/helperProcesses.ts', 'main/pipeline/capture/systemTap.ts'] },
     { pattern: /\bnew VoiceAgent\(/, allowedIn: ['main/helperProcesses.ts', 'main/speak/voiceAgent.ts'] },
     { pattern: /\bnew MicFeed\(/, allowedIn: ['main/helperProcesses.ts', 'main/audio/micFeed.ts'] },
+    { pattern: /\bnew AcousticEchoSession\(/, allowedIn: ['main/helperProcesses.ts', 'main/audio/acousticEcho.ts'] },
     { pattern: /\bnew EmbedClient\(/, allowedIn: ['main/helperProcesses.ts', 'main/pipeline/diarize/embedClient.ts'] },
     // --- S33-3: デバイス操作(CORE-3実行系)の迂回禁止 ---
     // audioSetupのimport(値・型・動的いずれも)はマネージャだけに許す。
@@ -271,11 +274,12 @@ describe('S33-2 セッション所有(区間終了=停止の追跡)', () => {
     expect(trackedSessionKeys()).not.toContain('systemTap:listen')
   })
 
-  it('voiceAgent/micFeed/embedClientも追跡され、stopTrackedSessionsが全停止する(will-quit安全網)', async () => {
+  it('voiceAgent/micFeed/AEC/embedClientも追跡され、stopTrackedSessionsが全停止する(will-quit安全網)', async () => {
     createVoiceAgent('live', { helperPath: '/nonexistent/audio-feed' })
     // S33-4a: マイク取込セッション(mic)と自己診断(self-test)は別キーで追跡される
     createMicFeed('mic', { helperPath: '/nonexistent/audio-feed', onFrame: () => {} })
     createMicFeed('self-test', { helperPath: '/nonexistent/audio-feed', onFrame: () => {} })
+    createAcousticEchoSession('listen', { helperPath: '/nonexistent/audio-aec', onFrame: () => {} })
     const client = createEmbedClient('diarize', {
       helper: '/nonexistent/helper.js',
       modelPath: '/nonexistent/model.onnx',
@@ -284,6 +288,7 @@ describe('S33-2 セッション所有(区間終了=停止の追跡)', () => {
     expect(trackedSessionKeys()).toContain('voiceAgent:live')
     expect(trackedSessionKeys()).toContain('micFeed:mic')
     expect(trackedSessionKeys()).toContain('micFeed:self-test')
+    expect(trackedSessionKeys()).toContain('acousticEcho:listen')
     expect(trackedSessionKeys()).toContain('embedClient:diarize')
     await stopTrackedSessions()
     expect(trackedSessionKeys()).toEqual([])

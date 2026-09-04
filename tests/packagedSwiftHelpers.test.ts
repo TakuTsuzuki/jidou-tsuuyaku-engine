@@ -25,7 +25,8 @@ vi.mock('node:fs', async (importOriginal) => {
     existsSync: vi.fn(() => harness.binariesExist),
     mkdirSync: vi.fn(),
     readFileSync: harness.readFileSync,
-    statSync: harness.statSync
+    statSync: harness.statSync,
+    writeFileSync: vi.fn()
   }
 })
 
@@ -37,6 +38,7 @@ vi.mock('node:child_process', () => ({
 import { audioStatus } from '../src/main/audioSetup'
 import { startPttListener, type PttHandlers } from '../src/main/hotkeys'
 import { probeAppleFm } from '../src/main/pipeline/appleFm'
+import { probeAppleSpeechReadiness } from '../src/main/pipeline/stt/appleSpeech'
 import { probeApplePairReadiness } from '../src/main/pipeline/translate/appleMt'
 import { probeAppleVoice } from '../src/main/pipeline/tts/appleTts'
 
@@ -55,11 +57,13 @@ const appleBase = {
 }
 
 function swiftcCalls(): unknown[][] {
-  return harness.execFile.mock.calls.filter(([file]) => file === 'swiftc')
+  return harness.execFile.mock.calls.filter(
+    ([file, args]) => file === 'swiftc' || (file === 'xcrun' && (args as string[])[0] === 'swiftc')
+  )
 }
 
 const lineageIds = [
-  'fn-listener', 'audio-setup', 'llm-apple', 'translate-apple', 'tts-apple'
+  'fn-listener', 'audio-setup', 'stt-apple', 'llm-apple', 'translate-apple', 'tts-apple'
 ] as const
 
 function lineageId(path: string): typeof lineageIds[number] {
@@ -103,6 +107,13 @@ function installSuccessfulExecMock(): void {
             'zh-CN-T133-dev': { id: 'voice', name: 'Voice', quality: 'default' }
           }
         }))
+      } else if (args[0] === 'probe' && file.includes('stt')) {
+        callback(null, JSON.stringify({
+          available: true,
+          authorization: 'authorized',
+          supported: { 'zh-CN': true },
+          installed: { 'zh-CN': true }
+        }))
       } else {
         callback(null, '')
       }
@@ -123,7 +134,7 @@ function installFailingCompilerMock(): void {
   )
 }
 
-async function exerciseAllFive(isPackaged: boolean): Promise<{
+async function exerciseAllSix(isPackaged: boolean): Promise<{
   stopPtt: () => void
   pttStatus: ReturnType<typeof vi.fn>
 }> {
@@ -138,6 +149,17 @@ async function exerciseAllFive(isPackaged: boolean): Promise<{
     helperSrc: '/fixtures/scripts/audio-setup.swift',
     helperBin: '/fixtures/vendor/bin/audio-setup'
   })
+  await probeAppleSpeechReadiness({
+    helperSrc: '/fixtures/scripts/stt-apple.swift',
+    helperBin: '/fixtures/vendor/bin/stt-apple',
+    label: 'packaged-helper-test',
+    locales: { zh: 'zh-CN' },
+    readyTimeoutMs: 3_000,
+    probeTimeoutMs: 3_000,
+    assetTimeoutMs: 3_000,
+    stability: { stabilityMs: 350, minimumTextLength: 4, minimumRangeMs: 400 },
+    isPackaged
+  }, 'zh', { force: true })
   await probeAppleFm({
     ...appleBase,
     isPackaged,
@@ -209,8 +231,8 @@ describe('T133 packaged Swift helper closure (CORE-0/P23)', () => {
     installSuccessfulExecMock()
   })
 
-  it('packagedでは5系統ともsourceのmtimeを見ずswiftcを一度も起動しない', async () => {
-    const { stopPtt } = await exerciseAllFive(true)
+  it('packagedでは6系統ともsourceのmtimeを見ずswiftcを一度も起動しない', async () => {
+    const { stopPtt } = await exerciseAllSix(true)
     stopPtt()
 
     expect(swiftcCalls()).toHaveLength(0)
@@ -259,6 +281,17 @@ describe('T133 packaged Swift helper closure (CORE-0/P23)', () => {
       requestTimeoutMs: 3_000,
       idleShutdownMs: 90_000
     }, 'zh')).resolves.toBeNull()
+    await expect(probeAppleSpeechReadiness({
+      helperSrc: '/missing/stt.swift',
+      helperBin: '/missing/stt',
+      label: 'missing',
+      locales: { zh: 'zh-CN' },
+      readyTimeoutMs: 3_000,
+      probeTimeoutMs: 3_000,
+      assetTimeoutMs: 3_000,
+      stability: { stabilityMs: 350, minimumTextLength: 4, minimumRangeMs: 400 },
+      isPackaged: true
+    }, 'zh', { force: true })).resolves.toBe('unknown')
 
     await vi.waitFor(() => expect(pttStatus).toHaveBeenCalledWith(expect.stringContaining('⌥Space')))
     expect(swiftcCalls()).toHaveLength(0)
@@ -267,12 +300,12 @@ describe('T133 packaged Swift helper closure (CORE-0/P23)', () => {
     stopPtt()
   })
 
-  it('devでは5系統とも従来どおりsourceが新しければswiftc再ビルドへ入る', async () => {
-    const { stopPtt } = await exerciseAllFive(false)
+  it('devでは6系統とも従来どおりsourceが新しければswiftc再ビルドへ入る', async () => {
+    const { stopPtt } = await exerciseAllSix(false)
     stopPtt()
 
-    expect(swiftcCalls()).toHaveLength(5)
+    expect(swiftcCalls()).toHaveLength(6)
     expect(harness.statSync.mock.calls.filter(([path]) => String(path).endsWith('.swift')))
-      .toHaveLength(5)
+      .toHaveLength(6)
   })
 })

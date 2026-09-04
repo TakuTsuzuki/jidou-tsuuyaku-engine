@@ -54,6 +54,14 @@ else
   failed=1
 fi
 
+# SpeechAnalyzer/SpeechTranscriberの利用目的。音声取得と音声認識は別のTCC宣言。
+if /usr/libexec/PlistBuddy -c 'Print :NSSpeechRecognitionUsageDescription' "$app/Contents/Info.plist" >/dev/null 2>&1; then
+  echo '  OK   Info.plist NSSpeechRecognitionUsageDescription'
+else
+  echo '  NG   Info.plist に NSSpeechRecognitionUsageDescription がありません'
+  failed=1
+fi
+
 # 先に文字列へ落とす: `set -o pipefail` + `grep -q`(先に終わる)はSIGPIPEでcodesign側が
 # 非ゼロになり、実際には有効なのに「無効」と誤判定する
 signature=$(codesign -dv --verbose=2 "$app" 2>&1 || true)

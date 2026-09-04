@@ -1,5 +1,8 @@
 import { vi, type Mock } from 'vitest'
-import type { SttSessionOptions } from '../../src/main/pipeline/stt/SttProvider'
+import type {
+  SttSessionCapabilities,
+  SttSessionOptions
+} from '../../src/main/pipeline/stt/SttProvider'
 import type { SttEvent } from '../../src/main/pipeline/stt/SttProvider'
 
 /**
@@ -12,6 +15,7 @@ export interface MockListenSession {
   sendAudio: Mock
   flush: Mock
   close: Mock
+  capabilities?: Readonly<SttSessionCapabilities>
   emit(e: SttEvent): void
   fail(err: Error): void
 }
@@ -22,6 +26,7 @@ export let remoteListenStartAttempts = 0
 
 let startError: Error | null = null
 let providerName = 'mock-stt'
+let capabilities: Readonly<SttSessionCapabilities> | undefined
 
 /** 以降の start() を失敗させる(nullで解除) */
 export function setListenSttStartError(err: Error | null): void {
@@ -30,6 +35,14 @@ export function setListenSttStartError(err: Error | null): void {
 
 export function setListenSttName(name: string): void {
   providerName = name
+}
+
+export function setListenSttCapabilities(value?: Readonly<SttSessionCapabilities>): void {
+  capabilities = value
+}
+
+export function isLocalSttProviderName(name: string): boolean {
+  return name === 'local-whisper' || name === 'apple-speech'
 }
 
 export function createListenStt(_opts?: { diarize?: boolean }): {
@@ -44,6 +57,7 @@ export function createListenStt(_opts?: { diarize?: boolean }): {
       if (startError) throw startError
       const session: MockListenSession = {
         opts,
+        capabilities,
         sendAudio: vi.fn(),
         flush: vi.fn(),
         close: vi.fn().mockResolvedValue(undefined),
@@ -62,4 +76,5 @@ export function resetListenSttMock(): void {
   remoteListenStartAttempts = 0
   startError = null
   providerName = 'mock-stt'
+  capabilities = undefined
 }

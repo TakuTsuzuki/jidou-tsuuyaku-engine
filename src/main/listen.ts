@@ -89,7 +89,7 @@ import {
 import { CrossLanePcmEvidence } from '@shared/crossLanePcm'
 import { ChannelIngest, type IngestCounters } from './audio/ingest'
 import { inspectAudioJournalDiskSpace } from './audio/audioJournalDiskSpace'
-import { createListenStt } from './pipeline/stt'
+import { createListenStt, isLocalSttProviderName } from './pipeline/stt'
 import type { SttEvent, SttProvider, SttSession } from './pipeline/stt/SttProvider'
 import { LlmTranslator } from './pipeline/translate/openai'
 import { getMtLane } from './helperProcesses'
@@ -139,6 +139,9 @@ export class ListenPipeline {
   private mySession: SttSession | null = null // 自分の実マイク常時書き起こし(S7-1)
   private remoteProvidesTranslations = false
   private myProvidesTranslations = false
+  /** Apple volatile text is display-only; translating every revision wastes the latency win. */
+  private remoteAllowsProvisionalTranslation = true
+  private myAllowsProvisionalTranslation = true
   private store = new ContextStore()
   /** S30-13/S13-1: reset後も世代ガード済みの議事録専用レーンを使う。 */
   private minutesLlm: Llm | null = null
@@ -222,7 +225,7 @@ export class ListenPipeline {
   private readonly remoteAssembler: TranscriptAssembler
   /** R17: マージ判定はトラック(remote/me)ごとに独立(相互汚染の防止) */
   private lastFinalByTrack = new Map<'remote' | 'me', TranscriptSegment>()
-  /** S57-2: final到着時刻ではなく、各STT sessionへ最初のPCMを送った音声時刻で照合する。 */
+  /** S58-2: final到着時刻ではなく、各STT sessionへ最初のPCMを送った音声時刻で照合する。 */
   private remoteSessionAudioClockMs = 0
   private mySessionAudioClockMs = 0
   /** 現STT世代がfinalで確定した音声時計。障害復帰はこれ以降のみを再送する。 */
@@ -980,8 +983,10 @@ export class ListenPipeline {
     this.remotePendingAudioStartMs = null
     this.myPendingAudioStartMs = null
     this.remoteProvidesTranslations = false
+    this.remoteAllowsProvisionalTranslation = true
     this.remoteStabilizationEnabled = false
     this.myProvidesTranslations = false
+    this.myAllowsProvisionalTranslation = true
     // P20/A-06: close may synchronously/asynchronously emit the terminal STT
     // final. Keep the captured generations current until both providers have
     // completed their bounded close, then flush the stabilization tail.
@@ -1122,6 +1127,7 @@ export class ListenPipeline {
       this.resetRemoteSessionAudioClock()
       this.remotePendingAudioStartMs = null
       this.remoteProvidesTranslations = false
+      this.remoteAllowsProvisionalTranslation = true
       this.remoteGeneration++
     }
     if (myLangChanged) {
@@ -1129,6 +1135,7 @@ export class ListenPipeline {
       this.resetMySessionAudioClock()
       this.myPendingAudioStartMs = null
       this.myProvidesTranslations = false
+      this.myAllowsProvisionalTranslation = true
       this.myGeneration++
     }
     this.languageTransition = this.languageTransition
@@ -1340,16 +1347,22 @@ export class ListenPipeline {
     this.drainRemote()
   }
 
-  /** 自分の実マイクフレーム(S7-4: idleかつListen中のみme書き起こしへ)。
+  /**
+   * AEC/gain前の実マイク。capture callbackで即時呼び、その時点の録音同意だけを使う。
+   * AECの最大200ms待ち後に録音状態を見直すと、同意前PCMが同意後WAVへ混入し得る。
+   */
+  pushMyRawAudio(rawFrame: ArrayBuffer): void {
+    const now = Date.now()
+    const micPcm = Buffer.from(rawFrame)
+    this.micRec?.push(micPcm)
+    this.crossLanePcm.push('me', Math.max(0, now - this.startedWallMs), micPcm)
+  }
+
+  /** 自分のAEC処理後フレーム(S7-4: idleかつListen中のみme書き起こしへ)。
    *  源はS33-4a以降mainのネイティブ取込セッション(旧: rendererのAUDIO_MIC_FRAME) */
   pushMyAudio(frame: ArrayBuffer): void {
     const now = Date.now()
     this.forceResumeStalePause(now)
-    // S35-8: micチャンネル録音はルーティングゲートの**前**(通訳モード中の生声も
-    // 「言ったこと⇔流れた音声」の突き合わせ対象。R21: 破棄判定より上流で録る)
-    const micPcm = Buffer.from(frame)
-    this.micRec?.push(micPcm)
-    this.crossLanePcm.push('me', Math.max(0, now - this.startedWallMs), micPcm)
     // recordingはSpeak、liveはS-V(音声)+S-T(書き言葉)が所有するためme-whisperへは流さない。
     if (!routeMicFrame(this.speakPhase, this.status.listening).toMe) return
     if (this.myPendingAudioStartMs === null) {
@@ -1490,9 +1503,10 @@ export class ListenPipeline {
     }
     this.session = session
     this.remoteProvidesTranslations = session.providesTranslations === true
+    this.remoteAllowsProvisionalTranslation =
+      session.capabilities?.volatileTranslation !== 'final-only'
     this.remoteStabilizationEnabled = usesClientTranscriptStabilization(provider.name)
-    // S52-2: whisper以外(openai/commercial relay)はクラウド系。恒常故障の予算計上対象
-    this.remoteSessionWasCloud = provider.name !== 'local-whisper'
+    this.remoteSessionWasCloud = !isLocalSttProviderName(provider.name)
     // T131/CORE-0: どの起動経路から来ても、確立成功を単一の同期点として
     // retry timerと連続失敗予算をリセットする。片側だけのリセットを作らない。
     this.clearRemoteRetry()
@@ -1510,6 +1524,15 @@ export class ListenPipeline {
     const provider = createListenStt({
       notify: (m) => this.announceMessage(m),
       cloudProvider: this.cloudSttProvider,
+      // S64: AEC residualはrawマイクより小さい。自分レーンのWhisper縮退だけ
+      // 実音声A/Bで固定したVAD下限を使い、remote・Apple Speech・Speakは変えない。
+      localWhisper: {
+        ...config.localWhisper,
+        vad: {
+          ...config.localWhisper.vad,
+          absMinRms: config.listen.acousticEcho.meVadAbsMinRms
+        }
+      },
       // S52-2: 会議単位のクラウド強制縮退はmeレーンにも同様に効く
       forceLocal: forceLocal || this.cloudSttForcedLocal
     })
@@ -1534,8 +1557,10 @@ export class ListenPipeline {
       throw new Error(errored ? '自分音声STTセッションが起動中に終了しました' : 'STT起動が中断されました')
     }
     this.mySession = session
-    this.mySessionWasCloud = provider.name !== 'local-whisper'
+    this.mySessionWasCloud = !isLocalSttProviderName(provider.name)
     this.myProvidesTranslations = session.providesTranslations === true
+    this.myAllowsProvisionalTranslation =
+      session.capabilities?.volatileTranslation !== 'final-only'
   }
 
   private onRemoteSessionError(generation: number, err: Error): void {
@@ -1550,6 +1575,7 @@ export class ListenPipeline {
     this.replayUnacknowledgedAudio('remote')
     this.resetRemoteSessionAudioClock()
     this.remoteProvidesTranslations = false
+    this.remoteAllowsProvisionalTranslation = true
     void failed?.close().catch(() => {})
     this.sendStatus({ sttReady: false, message: `STTエラー: ${err.message}` })
     this.openSttGap(err.message)
@@ -1581,6 +1607,7 @@ export class ListenPipeline {
     this.replayUnacknowledgedAudio('me')
     this.resetMySessionAudioClock()
     this.myProvidesTranslations = false
+    this.myAllowsProvisionalTranslation = true
     void failed?.close().catch(() => {})
     this.sendStatus({ message: `自分音声STTエラー: ${err.message}` })
   }
@@ -1870,7 +1897,10 @@ export class ListenPipeline {
         // S44-1: 表示中のpartialへ速報訳を流す(providerが訳を供給するレーンは除く)
         const providerTranslations =
           track === 'remote' ? this.remoteProvidesTranslations : this.myProvidesTranslations
-        if (!providerTranslations && incoming.text.trim()) {
+        const allowsProvisional = track === 'remote'
+          ? this.remoteAllowsProvisionalTranslation
+          : this.myAllowsProvisionalTranslation
+        if (!providerTranslations && allowsProvisional && incoming.text.trim()) {
           for (const target of this.translationTargetsFor(incoming)) {
             this.provisional.offer(
               incoming.id,
@@ -2031,7 +2061,9 @@ export class ListenPipeline {
     this.remotePendingAudioStartMs = null
     this.myPendingAudioStartMs = null
     this.remoteProvidesTranslations = false
+    this.remoteAllowsProvisionalTranslation = true
     this.myProvidesTranslations = false
+    this.myAllowsProvisionalTranslation = true
     this.remoteGeneration++
     this.myGeneration++
     await Promise.all([
@@ -2538,7 +2570,7 @@ export class ListenPipeline {
 
   /** 登録フォルダを返す。未登録/消失時は選択ダイアログを出して記憶する */
   private async resolveMinutesFolder(): Promise<string | null> {
-    const settings = loadSettings()
+    const settings = loadSettings({ deferOpenAiCredential: true })
     if (settings.minutesFolder && existsSync(settings.minutesFolder)) {
       return settings.minutesFolder
     }
@@ -2552,7 +2584,10 @@ export class ListenPipeline {
     const win = this.win()
     const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
     const dir = res.canceled ? null : (res.filePaths[0] ?? null)
-    if (dir) saveSettings({ ...settings, minutesFolder: dir })
+    if (dir) saveSettings(
+      { ...settings, minutesFolder: dir },
+      { updateOpenAiCredentialCache: false }
+    )
     return dir
   }
 
@@ -2879,6 +2914,7 @@ function newBackoff(): RestartBackoff {
 /** UI表示用のSTTエンジン名(モデル名・ラベルは config に集約) */
 function sttEngineLabel(providerName: string): string {
   if (providerName === 'local-whisper') return config.localWhisper.label
+  if (providerName === 'apple-speech') return config.appleStt.label
   if (providerName === 'openai-realtime-stt') return config.openaiStt.label
   return providerName
 }

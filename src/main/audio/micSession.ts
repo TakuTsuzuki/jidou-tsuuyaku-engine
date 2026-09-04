@@ -8,6 +8,7 @@ import {
 import { resolveCaptureDeviceName, type CaptureDeviceInfo } from '@shared/micResolve'
 import { rmsInt16 } from '@shared/pcm'
 import { MIC_FEED_OUTPUT_RATE } from './micFeed'
+import type { AudioFrameTiming } from './frameTimeline'
 
 /**
  * S33-4a: main所有のマイク取込セッション制御。
@@ -34,7 +35,7 @@ export interface MicDeviceSnapshot {
 }
 
 export interface MicFeedHandlers {
-  onFrame(frame: ArrayBuffer): void
+  onFrame(frame: ArrayBuffer, timing: AudioFrameTiming): void
   onError(message: string): void
   onExit(info: { reason: string; uptimeMs: number }): void
 }
@@ -51,7 +52,7 @@ export interface MicSessionControllerOptions {
   deviceStatus(): Promise<MicDeviceSnapshot>
   virtualMicCandidates: readonly string[]
   /** 取込フレーム(48kHz PCM16 mono/50ms)。分配(16k/24k)は呼び出し元が行う */
-  onFrame(frame48: ArrayBuffer): void
+  onFrame(frame48: ArrayBuffer, timing: AudioFrameTiming): void
   /** いま実際に取込中のデバイス名(S25設定画面の表示用)。null=取込停止 */
   onActiveMic?(deviceName: string | null): void
   /** デバイス一覧の観測ごとに通知(systemMicLabel等の表示更新用) */
@@ -59,7 +60,7 @@ export interface MicSessionControllerOptions {
   onMessage?(message: string): void
   /** V9: E2E上書き(JIDO_E2E_MIC)。S7-18の除外を適用しない */
   e2eMicLabel?: string | null
-  /** JIDO_CAPTURE_EC=1: VPIO(音響AEC)。既定false=raw素通し(S7-19) */
+  /** JIDO_CAPTURE_EC=1: 旧Apple VPIOの診断用opt-in。通常Listen AECはS64が所有する。 */
   voiceProcessing?: boolean
   watchIntervalMs?: number
   restartDelayMs?: number
@@ -184,7 +185,7 @@ export class MicSessionController {
   private launch(deviceName: string): void {
     if (!this.feed) {
       this.feed = this.opts.createFeed({
-        onFrame: (frame) => this.handleFrame(frame),
+        onFrame: (frame, timing) => this.handleFrame(frame, timing),
         onError: (message) => this.opts.onMessage?.(`マイク取込: ${message}`),
         onExit: (info) => this.handleExit(info)
       })
@@ -216,9 +217,9 @@ export class MicSessionController {
 
   // ---- フレーム観測(S7-18) ----
 
-  private handleFrame(frame: ArrayBuffer): void {
+  private handleFrame(frame: ArrayBuffer, timing: AudioFrameTiming): void {
     if (!this.running) return // 停止直後の遅延フレームは流さない
-    this.opts.onFrame(frame)
+    this.opts.onFrame(frame, timing)
     if (this.opts.e2eMicLabel) return // V9: ループバックの無音は正当
     const pcm = new Int16Array(frame)
     const frameMs = (pcm.length / MIC_FEED_OUTPUT_RATE) * 1000
@@ -292,7 +293,9 @@ export class MicSessionController {
     // S28-1: VPIOが環境起因で初期化できない場合(起動直後死)はrawへ縮退して継続する
     if (this.vp && info.uptimeMs < 2_000) {
       this.vp = false
-      this.opts.onMessage?.('音響AEC(VoiceProcessingIO)を初期化できないためraw取込へ縮退します')
+      this.opts.onMessage?.(
+        '旧VoiceProcessingIOを開始できないためrawマイクで継続します。通常Listenではsystem-audio参照AECを継続します'
+      )
     } else {
       this.opts.onMessage?.(`マイク取込が異常終了しました(${info.reason})`)
     }

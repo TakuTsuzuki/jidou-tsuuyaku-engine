@@ -4,6 +4,7 @@ import {
   type MicDeviceSnapshot,
   type MicFeedHandlers
 } from '../src/main/audio/micSession'
+import type { AudioFrameTiming } from '../src/main/audio/frameTimeline'
 
 /**
  * S33-4a: main所有のマイク取込セッション制御。
@@ -89,6 +90,9 @@ const voicedFrame = (): ArrayBuffer => {
   pcm.fill(3_000)
   return pcm.buffer as ArrayBuffer
 }
+const firstTiming: AudioFrameTiming = {
+  streamGeneration: 1, sequence: 0, audioTimeMs: 1_000, discontinuity: true
+}
 
 describe('S33-4a MicSessionController(取込区間の状態機械)', () => {
   beforeEach(() => vi.useFakeTimers())
@@ -139,11 +143,21 @@ describe('S33-4a MicSessionController(取込区間の状態機械)', () => {
     expect(h.feed.start).toHaveBeenCalledWith('MacBook Proのマイク', false)
   })
 
-  it('live中も取込セッションは維持する(フレームの投入可否はmicRouting/routeMicFrameが決める)', async () => {
+  it('live中は専用VoiceAgentとの二重captureを避けて通常取込を開始しない', async () => {
     const h = makeHarness()
     h.controller.setPhase('live')
     await flush()
+    expect(h.feed.start).not.toHaveBeenCalled()
+  })
+
+  it('Listen idleからliveへ入ると通常取込を先に停止する', async () => {
+    const h = makeHarness()
+    h.controller.setListening(true)
+    await flush()
     expect(h.feed.start).toHaveBeenCalledTimes(1)
+    h.controller.setPhase('live')
+    expect(h.feed.stop).toHaveBeenCalledTimes(1)
+    expect(h.onActiveMic).toHaveBeenLastCalledWith(null)
   })
 
   it('セッション終了: Listen停止で取込を停止し、S7-18の除外リストもリセットする', async () => {
@@ -160,8 +174,8 @@ describe('S33-4a MicSessionController(取込区間の状態機械)', () => {
     h.controller.setListening(true)
     await flush()
     const frame = voicedFrame()
-    h.handlers().onFrame(frame)
-    expect(h.onFrame).toHaveBeenCalledWith(frame)
+    h.handlers().onFrame(frame, firstTiming)
+    expect(h.onFrame).toHaveBeenCalledWith(frame, firstTiming)
   })
 
   it('S7-7(v3): 既定入力の変更をデバイス監視で検知して取込を張り替える', async () => {
@@ -320,6 +334,9 @@ describe('S33-4a MicSessionController(取込区間の状態機械)', () => {
     h.handlers().onExit({ reason: 'exit code 1', uptimeMs: 500 })
     await vi.advanceTimersByTimeAsync(1_100)
     expect(h.feed.start).toHaveBeenLastCalledWith('OpenComm2 by Shokz_II', false)
+    expect(h.onMessage).toHaveBeenCalledWith(
+      expect.stringContaining('system-audio参照AECを継続')
+    )
   })
 
   it('dispose()は取込と監視タイマーを畳む(will-quit)', async () => {

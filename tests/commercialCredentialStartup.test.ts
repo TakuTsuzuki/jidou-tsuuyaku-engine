@@ -178,6 +178,7 @@ describe('S55 Commercial startup credential isolation', () => {
     expect(config).not.toContain('inlineDynamicImports')
     expect(config).toContain("chunkFileNames: '[name]-[hash].js'")
     expect(bootstrap).toContain("import('@edition/credentialWorker')")
+    expect(bootstrap).toContain('worker.isCredentialWorkerInvocation()')
     expect(bootstrap).toContain("import('./index')")
     expect(readFileSync(resolve(__dirname, '../src/main/commercial/credentialReader.ts'), 'utf8'))
       .toContain("child.kill('SIGKILL')")

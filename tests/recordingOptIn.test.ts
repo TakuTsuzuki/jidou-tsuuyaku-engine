@@ -53,6 +53,11 @@ function silentFrame(): ArrayBuffer {
   return new Int16Array(800).buffer
 }
 
+function pushCapturedMyAudio(pipeline: ListenPipeline, frame: ArrayBuffer): void {
+  pipeline.pushMyRawAudio(frame)
+  pipeline.pushMyAudio(frame)
+}
+
 function wavFiles(sessionDir: string): string[] {
   const audioDir = join(sessionDir, 'audio')
   if (!existsSync(audioDir)) return []
@@ -111,7 +116,7 @@ describe('S47-1: 録音は既定オフ(文字起こし・議事録アプリが�
     await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
     expect(pipeline.getStatus().recordingEnabled).toBe(false)
     pipeline.pushAudio(silentFrame())
-    pipeline.pushMyAudio(silentFrame())
+    pushCapturedMyAudio(pipeline, silentFrame())
     const dir = pipeline.currentSessionDir()
     expect(dir).toBeTruthy()
     await pipeline.stop()
@@ -126,7 +131,7 @@ describe('S47-1: 録音は既定オフ(文字起こし・議事録アプリが�
     await flush()
     await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
     pipeline.pushAudio(silentFrame())
-    pipeline.pushMyAudio(silentFrame())
+    pushCapturedMyAudio(pipeline, silentFrame())
     const dir = pipeline.currentSessionDir()!
     await pipeline.stop()
 
@@ -156,7 +161,7 @@ describe('S47-2: 明示的にオンにしたセッションだけ録音が残る
     expect(pipeline.getStatus().recordingEnabled).toBe(false)
     await authorize(pipeline)
     pipeline.pushAudio(silentFrame())
-    pipeline.pushMyAudio(silentFrame())
+    pushCapturedMyAudio(pipeline, silentFrame())
     const dir = pipeline.currentSessionDir()
     await pipeline.stop()
     const files = wavFiles(dir!)
@@ -172,9 +177,67 @@ describe('S47-2: 明示的にオンにしたセッションだけ録音が残る
     const dir = pipeline.currentSessionDir()
     await authorize(pipeline)
     pipeline.pushAudio(silentFrame())
-    pipeline.pushMyAudio(silentFrame())
+    pushCapturedMyAudio(pipeline, silentFrame())
     await pipeline.stop()
     expect(wavFiles(dir!).length).toBeGreaterThan(0)
+  })
+
+  it('S64: mic録音はAEC前raw、me STTはAEC後processedを受け取る', async () => {
+    const pipeline = newPipeline()
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    await authorize(pipeline)
+    const processed = new Int16Array(800)
+    const raw = new Int16Array(800)
+    raw.fill(1_234)
+    pipeline.pushMyRawAudio(raw.buffer)
+    pipeline.pushMyAudio(processed.buffer)
+    const dir = pipeline.currentSessionDir()!
+    expect(listenSessions[1].sendAudio).toHaveBeenCalledOnce()
+    expect(listenSessions[1].sendAudio.mock.calls[0][0]).toEqual(Buffer.from(processed.buffer))
+    await pipeline.stop()
+
+    const mic = wavFiles(dir).find((file) => file.startsWith('mic-consent'))
+    expect(mic).toBeTruthy()
+    const wav = readFileSync(join(dir, 'audio', mic!))
+    expect(wav.subarray(-raw.byteLength)).toEqual(Buffer.from(raw.buffer))
+  })
+
+  it('S64/S47: 同意前captureの遅着AEC callbackを同意後WAVへ書かない', async () => {
+    const pipeline = newPipeline()
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+
+    const beforeConsentRaw = new Int16Array(800)
+    const beforeConsentProcessed = new Int16Array(800)
+    const afterConsentRaw = new Int16Array(800)
+    const afterConsentProcessed = new Int16Array(800)
+    beforeConsentRaw.fill(1_111)
+    beforeConsentProcessed.fill(3_333)
+    afterConsentRaw.fill(2_222)
+    afterConsentProcessed.fill(4_444)
+
+    // capture時はOFF。その後ONになっても、遅着processedからrawを録り直さない。
+    pipeline.pushMyRawAudio(beforeConsentRaw.buffer)
+    await authorize(pipeline)
+    pipeline.pushMyAudio(beforeConsentProcessed.buffer)
+    pipeline.pushMyRawAudio(afterConsentRaw.buffer)
+    pipeline.pushMyAudio(afterConsentProcessed.buffer)
+    const dir = pipeline.currentSessionDir()!
+
+    expect(listenSessions[1].sendAudio).toHaveBeenCalledTimes(2)
+    expect(listenSessions[1].sendAudio.mock.calls[0][0])
+      .toEqual(Buffer.from(beforeConsentProcessed.buffer))
+    expect(listenSessions[1].sendAudio.mock.calls[1][0])
+      .toEqual(Buffer.from(afterConsentProcessed.buffer))
+    await pipeline.stop()
+
+    const mic = wavFiles(dir).find((file) => file.startsWith('mic-consent'))
+    expect(mic).toBeTruthy()
+    const wav = readFileSync(join(dir, 'audio', mic!))
+    const dataBytes = wav.readUInt32LE(40)
+    expect(dataBytes).toBe(afterConsentRaw.byteLength)
+    expect(wav.subarray(44, 44 + dataBytes)).toEqual(Buffer.from(afterConsentRaw.buffer))
   })
 
   it('会議の途中でオフにすると、以後の音声は書かれない(書いた分は残る)', async () => {
@@ -198,7 +261,7 @@ describe('S47-2: 明示的にオンにしたセッションだけ録音が残る
     await authorize(pipeline)
     pipeline.pushAudio(silentFrame())
     pipeline.pushAudio(silentFrame())
-    pipeline.pushMyAudio(silentFrame())
+    pushCapturedMyAudio(pipeline, silentFrame())
     await pipeline.setRecordingEnabled(false)
     const firstRemote = wavFiles(dir).find((file) => file.startsWith('remote-consent01'))
     const firstMic = wavFiles(dir).find((file) => file.startsWith('mic-consent01'))
@@ -209,7 +272,7 @@ describe('S47-2: 明示的にオンにしたセッションだけ録音が残る
 
     await authorize(pipeline)
     pipeline.pushAudio(silentFrame())
-    pipeline.pushMyAudio(silentFrame())
+    pushCapturedMyAudio(pipeline, silentFrame())
     await pipeline.setRecordingEnabled(false)
 
     expect(readFileSync(join(dir, 'audio', firstRemote!))).toEqual(remoteBefore)
@@ -256,7 +319,7 @@ describe('S47-3: 録音トグルはセッション単位(停止で毎回オフ�
     const newDir = pipeline.currentSessionDir()!
     expect(newDir).not.toBe(oldDir)
     pipeline.pushAudio(silentFrame())
-    pipeline.pushMyAudio(silentFrame())
+    pushCapturedMyAudio(pipeline, silentFrame())
     await pipeline.stop()
 
     expect(wavFiles(oldDir).length).toBeGreaterThan(0)

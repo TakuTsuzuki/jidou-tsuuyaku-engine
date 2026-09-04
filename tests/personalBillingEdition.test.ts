@@ -5,15 +5,31 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const electronMock = vi.hoisted(() => ({
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
+  beforeQuitListeners: [] as Array<() => void>,
   openPath: vi.fn().mockResolvedValue(''),
   showMessageBox: vi.fn().mockResolvedValue({ response: 0 }),
   userDataDirectory: ''
 }))
 
 vi.mock('electron', () => ({
-  app: { getPath: () => electronMock.userDataDirectory, getLocale: () => 'ja-JP' },
+  app: {
+    getPath: () => electronMock.userDataDirectory,
+    getLocale: () => 'ja-JP',
+    once: (event: string, listener: () => void) => {
+      if (event === 'before-quit') electronMock.beforeQuitListeners.push(listener)
+    }
+  },
   dialog: { showMessageBox: electronMock.showMessageBox },
   shell: { openPath: electronMock.openPath }
+}))
+
+const credentialMock = vi.hoisted(() => ({
+  write: vi.fn<(apiKey: string, signal: AbortSignal) => Promise<void>>()
+}))
+
+vi.mock('../src/main/personal/credentialReader', () => ({
+  personalCredentialReader: async () => null,
+  writePersonalCredentialInWorker: credentialMock.write
 }))
 
 vi.mock('../src/main/ipcTrust', () => ({
@@ -35,8 +51,10 @@ afterEach(() => {
   vi.useRealTimers()
   rmSync(electronMock.userDataDirectory, { recursive: true, force: true })
   electronMock.handlers.clear()
+  electronMock.beforeQuitListeners.length = 0
   electronMock.openPath.mockClear()
   electronMock.showMessageBox.mockClear()
+  credentialMock.write.mockReset()
 })
 
 describe('S37-3/T136 Personal edition billing degradation', () => {
@@ -63,5 +81,28 @@ describe('S37-3/T136 Personal edition billing degradation', () => {
       type: 'warning',
       message: expect.stringMatching(/期限.*最新版/u)
     }))
+  })
+
+  it('before-quitはactive writeを中断し、queued writeのworker起動を再許可しない', async () => {
+    credentialMock.write.mockImplementation((_apiKey, signal) => new Promise<void>((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
+    }))
+    const edition = createCommercialEdition({ currentLanguageCloudAttempt: () => null })
+    edition.install()
+
+    const first = edition.replaceDirectProviderCredential?.('sk-first')
+    const second = edition.replaceDirectProviderCredential?.('sk-second')
+    const results = Promise.allSettled([first, second])
+    await vi.waitFor(() => expect(credentialMock.write).toHaveBeenCalledTimes(1))
+
+    for (const listener of electronMock.beforeQuitListeners) listener()
+
+    await expect(results).resolves.toEqual([
+      expect.objectContaining({ status: 'rejected' }),
+      expect.objectContaining({ status: 'rejected' })
+    ])
+    expect(credentialMock.write).toHaveBeenCalledTimes(1)
+    await expect(edition.replaceDirectProviderCredential?.('sk-after-quit')).rejects
+      .toThrow('personal_credential_worker_closed')
   })
 })

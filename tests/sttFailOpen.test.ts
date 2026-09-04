@@ -9,13 +9,27 @@ import type { SttSession, SttSessionOptions } from '../src/main/pipeline/stt/Stt
  * 症状が出るのはクラウドへ届かない環境だけなので、開発機では気づけない。
  */
 
-const { openaiStart, whisperStart, cloudActive, noteFailure, notify } = vi.hoisted(() => ({
+const { openaiStart, appleStart, appleProbe, whisperStart, cloudActive, noteFailure, notify } = vi.hoisted(() => ({
   openaiStart: vi.fn(),
+  appleStart: vi.fn(),
+  appleProbe: vi.fn(),
   whisperStart: vi.fn(),
   cloudActive: vi.fn(),
   noteFailure: vi.fn(),
   notify: vi.fn()
 }))
+
+vi.mock('../src/main/pipeline/stt/appleSpeech', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/main/pipeline/stt/appleSpeech')>()
+  return {
+    ...actual,
+    probeAppleSpeechReadiness: appleProbe,
+    AppleSpeechStt: class {
+      readonly name = 'apple-speech'
+      start = appleStart
+    }
+  }
+})
 
 vi.mock('../src/main/pipeline/stt/openaiSpeech', async (importOriginal) => {
   // decideSttEngine等の純関数は本物を使い、WSを張る部分だけ差し替える
@@ -68,6 +82,8 @@ const opts = (language: SttSessionOptions['language']): SttSessionOptions => ({
 describe('S32-1 STTのフェイルオープン(クラウド失敗→whisper縮退)', () => {
   beforeEach(() => {
     openaiStart.mockReset()
+    appleStart.mockReset()
+    appleProbe.mockReset().mockResolvedValue('unknown')
     whisperStart.mockReset()
     cloudActive.mockReset()
     noteFailure.mockReset()
@@ -123,7 +139,7 @@ describe('S32-1 STTのフェイルオープン(クラウド失敗→whisper縮�
     expect(whisperStart).toHaveBeenCalledOnce()
   })
 
-  it('ローカルモードは活性でも常にwhisper(全処理オンデバイスの約束)', async () => {
+  it('ローカルモードでApple assetが不明/未導入ならwhisperで完結する', async () => {
     modeRef.current = 'local'
     whisperStart.mockResolvedValue(session('whisper'))
 
@@ -131,6 +147,22 @@ describe('S32-1 STTのフェイルオープン(クラウド失敗→whisper縮�
 
     expect(openaiStart).not.toHaveBeenCalled()
     expect(whisperStart).toHaveBeenCalledOnce()
+  })
+
+  it('ローカルモードで導入済み言語assetがあればAppleを優先する', async () => {
+    modeRef.current = 'local'
+    appleProbe.mockResolvedValue('installed')
+    const appleSession = session('apple')
+    appleStart.mockResolvedValue(appleSession)
+
+    const returned = await createListenStt().start(opts('ja'))
+
+    returned.sendAudio(Buffer.alloc(320))
+    expect(appleSession.sendAudio).toHaveBeenCalledOnce()
+    expect(appleStart).toHaveBeenCalledOnce()
+    expect(whisperStart).not.toHaveBeenCalled()
+    await returned.close()
+    expect(appleSession.close).toHaveBeenCalledOnce()
   })
 
   it('セッション途中のWS断(onError)も失敗シグナルとして状態機械へ届く', async () => {

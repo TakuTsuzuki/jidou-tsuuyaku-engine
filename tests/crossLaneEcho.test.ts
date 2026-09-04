@@ -7,7 +7,7 @@ import {
 
 const cfg = { containmentThreshold: 0.55, alignmentToleranceMs: 1_500 }
 
-describe('S57-2 audio-timeline cross-lane echo arbitration', () => {
+describe('S58-2 audio-timeline cross-lane echo arbitration', () => {
   it('me STT投入が止まった区間をpiecewise anchorで会議時計へ戻す', () => {
     const anchors = [
       { audioMs: 0, meetingMs: 0 },
@@ -76,5 +76,21 @@ describe('S57-2 audio-timeline cross-lane echo arbitration', () => {
     const me = { id: 'me-independent', text: 'Please confirm.', startMs: 5_000, endMs: 6_000 }
     const remote = { id: 'remote', text: me.text, startMs: 5_000, endMs: 6_000 }
     expect(isCrossLaneTranscriptEcho(me, [remote], cfg, () => false)).toBe(false)
+  })
+
+  it('me側が複数発話を連結しても、部分集合のremote漏れを双方向containmentで止める', () => {
+    const me = {
+      id: 'me-batched-echo',
+      text: 'The quarterly budget review starts next Friday. We will send the agenda tomorrow.',
+      startMs: 10_000,
+      endMs: 25_000
+    }
+    const remote = {
+      id: 'remote-short-final',
+      text: 'We will send the agenda tomorrow.',
+      startMs: 18_000,
+      endMs: 21_000
+    }
+    expect(isCrossLaneTranscriptEcho(me, [remote], cfg, () => true)).toBe(true)
   })
 })

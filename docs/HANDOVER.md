@@ -1,4 +1,4 @@
-# 引き継ぎ書(2026-08-23現在地)
+# 引き継ぎ書(2026-09-05現在地)
 
 前任(Claude=PM/実装)から後任への引き継ぎ。**最初に読む1枚**。
 規則そのものは [AGENTS.md](../CLAUDE.md) → [PRINCIPLES.md](PRINCIPLES.md) にあるので、
@@ -14,6 +14,43 @@
 | **次の主題** | Phase 8のLE2E-06/07b/08/09、TCC、real-cloud network chaos、Kimi external reviewを閉じる。**07b/08は2026-08-24のstaging更新で実施可能になった**(migration 0022適用・relay/worker最新・実音声E2E green)。06は別物理Mac、09はowner裁定が先 |
 | 決済トラック | T97 edition分離、T98認証/同意/残量/pack UI、T99 relay/fail-openは実装済み。server v1 staging sliceも検証済み。v1は`G=0`で枯渇時即停止 |
 | ユーザー待ち | β文面専門家確認、署名証明書、招待者計画。原価・遅延の有効な再測定 |
+
+## 0.13 S64: Macスピーカー回り込みの再発防止(2026-09-05)
+
+- 2026-09-05実Personalで相手発話が「自分」へ重複した。原因はApple STTではなく、前日に
+  `bcd0410`+`43f1a2d`で検証したAECが`codex/release-quality-audit`だけに残り、主軸と起動artifactに
+  未統合だったこと。旧artifactはraw micを6倍gainして直接me STTへ送っていた。
+- S64でsystem tap raw 16kをfar-end、gain前mic raw 16kをnear-endとしてWebRTC AEC3へ投入する。
+  AEC後だけをApple/Whisper共通のme STTへ渡し、録音・音響証拠はrawを保持する。remote、逐次、liveは
+  変更しない。helper異常時も200ms以内に各raw frameをexact 1回返してcaptureを継続する。
+- 昨日の同意済み実音声を現行helperで再測定: 本人無言+スピーカー179.05秒は3581/3581 frame、
+  raw fallback 0、誤me発話窓0。同時発話38.35秒は767/767、本人発話3窓を保持。AEC処理係数は
+  0.0134 / 0.0132(実時間の約1.3%)。
+- 現行Personal単一appの実スピーカー306.65秒はremote 6136 / mic 6133 / processed 6133、fallback・
+  不正0、raw mic平均RMS 226→AEC後27。remote final 29、durable me 0。raw録音はcapture時に同意判定し、
+  AEC callback遅延による同意前frameの遡及録音も反証済み。
+- native helperは固定Cargo source/lock、Abseil source+patch、BSD-3/第三者通知、arm64 prebuilt、
+  offline build receiptへ束縛し、11 Swift helperと同じmaterializer/preflightで配布する。
+- 最終package起動時にPersonalの同期Keychain復号がmainを止めたためS55を全editionへ拡張した。
+  window表示後の5秒bounded read/write worker、late revision fence、一般設定保存のcredential effect 0、
+  legacy no-clobber移行、設定patch直列化、quit後のworker再起動防止を実装。最終packageはKeychain
+  待ち中もUI/debugが起動し、5秒deadline後のworker残留0。
+- 残るgateは現行Personal単一appでの実スピーカー+本人同時発話。詳細は
+  [runlog](runlogs/RUNLOG-SPEAKER-ECHO-RECOVERY-2026-09-05.md)。
+
+## 0.12 S62: Kanary型macOS端末内STT(2026-09-05)
+
+- 旧S32-3のApple STT撤去はS62で改訂。偽無音keepaliveを持たないmodern
+  `SpeechAnalyzer` streaming helperを新規実装した。旧S27実装の復元ではない。
+- LocalとBoost縮退は、exact localeかつasset/TCC導入済みならAppleを自動優先。
+  `auto`、未導入、非対応、起動失敗はWhisperへフェイルオープンする。
+- Apple volatileはUIにだけ表示し、翻訳・保存・議事録はfinalだけで駆動。低遅延finalは
+  speaker embeddingを待たない。remote/myは別helper session。
+- 日英5 fixtureはApple/Whisperとも5/5 exact。end-to-final中央値は960ms→203ms、
+  30秒streamは480,000 frame全数投入/drop 0。詳細と限界は
+  [runlog](runlogs/RUNLOG-KANARY-LIVE-STT-GAP-2026-09-04.md)。
+- 残るgateは実会議corpus、60分×2 lane、signed artifact初回TCC。これらの結果を
+  未評価localeへ外挿しない。
 
 ## 0.11 2026-08-24 夜: master主軸への移行と文書統制(Claude)
 
@@ -246,7 +283,7 @@ release判定のための有効な再測定が残る。項目2のgraceはv2+で�
 **検索の相談結果(2026-08-16)**: 今は作らない。将来はFTS5から(S35-7)。意味検索はこの規模
 (年10万発言)なら総当たりで足りる。RAG的発展は検索UIでなく**翻訳の文脈注入**(R12/R13の延長)へ。
 
-## 0.5 S32: クラウドSTT主経路(2026-08-14 ユーザー決定)
+## 0.5 S32: クラウドSTT主経路(2026-08-14の履歴、端末内は0.12/S62で改訂)
 
 実声A/Bベンチ(213秒、日英切替込み。4エンジン比較)でOpenAIがほぼ完璧・whisperが反復幻覚1件・
 Appleが英語切替で崩壊した結果を受け、ユーザーが方針決定:
@@ -397,7 +434,7 @@ CLAUDE.md(=AGENTS.md, 105行の索引。ここを長くしない)
 
 | # | 内容 | 状態 |
 |---|---|---|
-| ~~AP-20~~ | Apple STTの幻覚(ゲート無し+S27-1無音注入) | ✅ **クラスごと解消(S32-3)**。Apple STT撤去で幻覚源と無音注入源が同時消滅。クラウドへS27-1は移植していない。教訓はANTIPATTERNS AP-20に残置 |
+| ~~AP-20~~ | 旧Apple STTの幻覚(ゲート無し+S27-1無音注入) | ✅ **クラスごと解消(S62)**。後継実装は偽無音の生成経路を持たず、asset/TCC/exact localeが不成立ならWhisperへ縮退。finalは共通後段ゲートを通す |
 | ~~S27-11~~ | Apple STTの語尾切れ修正(未マージブランチ) | ✅ **不要化(S32-3)**。対象の`stt-apple.swift`自体を撤去したためマージ対象が消滅 |
 | **S32残り** | クラウドSTTの実地受け入れ | E2E全プロファイル済(§0.5)だが、**実会議でのクラウド→whisper縮退の実地確認**と、オフライン中の「クラウドなし」表示の目視が未実施 |
 | S17-1残り | `StreamingResampler` の carry 保持が未検証。**壊れるとチャンク境界のプチプチ/ピッチずれが出るが、音として気づきにくくE2Eも通る** | T71後に(`audio-feed`がmainへ移るのでテストが書き直しになる) |

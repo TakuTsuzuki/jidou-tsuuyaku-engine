@@ -23,6 +23,7 @@ function fixtures(): {
     start: ReturnType<typeof vi.fn>
     stop: ReturnType<typeof vi.fn>
     pushAudio: ReturnType<typeof vi.fn>
+    pushMyRawAudio: ReturnType<typeof vi.fn>
     pushMyAudio: ReturnType<typeof vi.fn>
     listenFlow: () => {
       remote: { ingestFrames: number; journalDropped: number; sttConsumed: number; finalsEmitted: number }
@@ -32,6 +33,7 @@ function fixtures(): {
   speak: {
     phaseNow: () => 'idle' | 'recording' | 'translating' | 'speaking' | 'live'
     rtAudioBytes: number
+    ttsAudioBytes: number
     flowCounters: () => {
       micFramesIn: number
       gateFramesOut: number
@@ -70,6 +72,7 @@ function fixtures(): {
       start: vi.fn(async () => ({ ...initialStatus, listening: true })),
       stop: vi.fn(async () => initialStatus),
       pushAudio: vi.fn(),
+      pushMyRawAudio: vi.fn(),
       pushMyAudio: vi.fn(),
       // S14-5: ch別流量カウンタ
       listenFlow: () => ({
@@ -80,6 +83,7 @@ function fixtures(): {
     speak: {
       phaseNow: () => 'idle',
       rtAudioBytes: 321,
+      ttsAudioBytes: 654,
       flowCounters: () => ({
         micFramesIn: 10,
         gateFramesOut: 10,
@@ -128,6 +132,7 @@ describe('S9 E2Eセルフチェック境界', () => {
       speak: 'idle',
       speakPhase: 'idle',
       rtAudioBytes: 321,
+      ttsAudioBytes: 654,
       liveEngine: 'realtime',
       speakText: { source: '', spoken: '' },
       listenFlow: {
@@ -141,6 +146,7 @@ describe('S9 E2Eセルフチェック境界', () => {
         playerChunksOut: 3,
         playedFrames: 3
       },
+      acousticEcho: null,
       segments: [expect.objectContaining({ id: 'u0' })]
     })
 
@@ -170,7 +176,21 @@ describe('S9 E2Eセルフチェック境界', () => {
       Buffer.alloc(0),
       listen,
       speak,
-      0
+      0,
+      false,
+      () => ({
+        remoteInput: 10,
+        remoteActive: 7,
+        micInput: 10,
+        rawMicActive: 2,
+        processed: 10,
+        processedActive: 1,
+        rawFallback: 0,
+        lateOrInvalid: 0,
+        remoteMeanRms: 800,
+        rawMicMeanRms: 400,
+        processedMeanRms: 80
+      })
     )
     const encoded = JSON.stringify(result.body)
 
@@ -183,8 +203,10 @@ describe('S9 E2Eセルフチェック境界', () => {
     expect(result.body).toMatchObject({
       speakPhase: 'idle',
       segmentCount: 1,
+      acceptedSegments: { remote: 1, me: 0 },
       flow: { micFramesIn: 10, gateFramesOut: 10 },
-      listenFlow: { remote: { finalsEmitted: 2 }, me: { finalsEmitted: 1 } }
+      listenFlow: { remote: { finalsEmitted: 2 }, me: { finalsEmitted: 1 } },
+      acousticEcho: { processed: 10, rawFallback: 0, processedActive: 1 }
     })
   })
 

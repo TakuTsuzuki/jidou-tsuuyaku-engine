@@ -60,6 +60,11 @@ function independentAcousticFrame(index: number): ArrayBuffer {
   return samples.buffer
 }
 
+function pushCapturedMyAudio(pipeline: ListenPipeline, frame: ArrayBuffer): void {
+  pipeline.pushMyRawAudio(frame)
+  pipeline.pushMyAudio(frame)
+}
+
 beforeEach(() => {
   resetListenSttMock()
   resetLlmMock({ local: false, label: 'test-llm' })
@@ -330,7 +335,7 @@ describe('S11: 言語切替のセッション整合性', () => {
     const remote = listenSessions.filter((session) => session.opts.channel === 'remote').at(-1)!
     const mine = listenSessions.filter((session) => session.opts.channel === 'my').at(-1)!
     pipeline.pushAudio(acousticFrame(1))
-    pipeline.pushMyAudio(acousticFrame(2))
+    pushCapturedMyAudio(pipeline, acousticFrame(2))
     expect(remote.sendAudio).not.toHaveBeenCalled()
     expect(mine.sendAudio).not.toHaveBeenCalled()
 
@@ -784,10 +789,13 @@ describe('S19-3/S19-4: LogArbiter書き込み一元化と壁時計変換', () =>
     const remoteFrame = Buffer.from(acousticFrame(0))
     const micFrame = Buffer.from(acousticFrame(0, 0.2))
     pipeline.pushAudio(remoteFrame.buffer.slice(remoteFrame.byteOffset, remoteFrame.byteOffset + remoteFrame.byteLength))
-    pipeline.pushMyAudio(micFrame.buffer.slice(micFrame.byteOffset, micFrame.byteOffset + micFrame.byteLength))
+    pushCapturedMyAudio(
+      pipeline,
+      micFrame.buffer.slice(micFrame.byteOffset, micFrame.byteOffset + micFrame.byteLength)
+    )
     for (let i = 1; i < 10; i++) {
       pipeline.pushAudio(acousticFrame(i))
-      pipeline.pushMyAudio(acousticFrame(i, 0.2))
+      pushCapturedMyAudio(pipeline, acousticFrame(i, 0.2))
     }
     expect((listenSessions[0].sendAudio.mock.calls[0][0] as Buffer).equals(remoteFrame)).toBe(true)
     expect((listenSessions[1].sendAudio.mock.calls[0][0] as Buffer).equals(micFrame)).toBe(true)
@@ -841,7 +849,7 @@ describe('S19-3/S19-4: LogArbiter書き込み一元化と壁時計変換', () =>
     await flush()
     await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
     pipeline.pushAudio(new ArrayBuffer(1_600))
-    pipeline.pushMyAudio(new ArrayBuffer(1_600))
+    pushCapturedMyAudio(pipeline, new ArrayBuffer(1_600))
 
     listenSessions[1].emit({
       utteranceId: 'me-quiet-genuine',
@@ -880,7 +888,7 @@ describe('S19-3/S19-4: LogArbiter書き込み一元化と壁時計変換', () =>
     await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
     for (let i = 0; i < 10; i++) {
       pipeline.pushAudio(acousticFrame(i))
-      pipeline.pushMyAudio(independentAcousticFrame(i))
+      pushCapturedMyAudio(pipeline, independentAcousticFrame(i))
     }
     listenSessions[0].emit({
       utteranceId: 'remote-same-words',
@@ -917,7 +925,7 @@ describe('S19-3/S19-4: LogArbiter書き込み一元化と壁時計変換', () =>
     await flush()
     await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
     pipeline.pushAudio(new ArrayBuffer(1_600))
-    pipeline.pushMyAudio(new ArrayBuffer(1_600))
+    pushCapturedMyAudio(pipeline, new ArrayBuffer(1_600))
 
     listenSessions[0].emit({
       utteranceId: 'remote-earlier-audio',
@@ -955,7 +963,7 @@ describe('S19-3/S19-4: LogArbiter書き込み一元化と壁時計変換', () =>
     await flush()
     await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
     pipeline.pushAudio(new ArrayBuffer(1_600))
-    pipeline.pushMyAudio(new ArrayBuffer(1_600))
+    pushCapturedMyAudio(pipeline, new ArrayBuffer(1_600))
 
     listenSessions[0].emit({
       utteranceId: 'remote-before-pause',
@@ -967,11 +975,11 @@ describe('S19-3/S19-4: LogArbiter書き込み一元化と壁時計変換', () =>
     })
     pipeline.setSpeakPhase('recording')
     await vi.advanceTimersByTimeAsync(5_000)
-    pipeline.pushMyAudio(new ArrayBuffer(1_600)) // route gate: STT音声時計へは入らない
+    pushCapturedMyAudio(pipeline, new ArrayBuffer(1_600)) // route gate: STT音声時計へは入らない
     pipeline.setSpeakPhase('idle')
     for (let i = 0; i < 10; i++) {
       pipeline.pushAudio(acousticFrame(i))
-      pipeline.pushMyAudio(acousticFrame(i, 0.2))
+      pushCapturedMyAudio(pipeline, acousticFrame(i, 0.2))
     }
     listenSessions[1].emit({
       utteranceId: 'me-after-pause',
@@ -1000,13 +1008,13 @@ describe('S19-3/S19-4: LogArbiter書き込み一元化と壁時計変換', () =>
     await flush()
     await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
     pipeline.pushAudio(new ArrayBuffer(1_600))
-    pipeline.pushMyAudio(new ArrayBuffer(1_600))
+    pushCapturedMyAudio(pipeline, new ArrayBuffer(1_600))
     pipeline.setSpeakPhase('recording')
     await vi.advanceTimersByTimeAsync(5_000)
     pipeline.setSpeakPhase('idle')
     for (let i = 0; i < 10; i++) {
       pipeline.pushAudio(acousticFrame(i))
-      pipeline.pushMyAudio(acousticFrame(i, 0.2))
+      pushCapturedMyAudio(pipeline, acousticFrame(i, 0.2))
     }
 
     listenSessions[0].emit({

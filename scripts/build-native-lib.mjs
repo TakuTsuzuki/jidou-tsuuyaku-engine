@@ -50,6 +50,17 @@ export const NATIVE_HELPERS = Object.freeze({
     placeholder: '__AUDIO_SETUP_SOURCE_SHA256__',
     behaviorMarkers: Object.freeze(['jido.native.audio-setup.lineage.v1'])
   }),
+  'stt-apple': Object.freeze({
+    placeholder: '__STT_APPLE_SOURCE_SHA256__',
+    behaviorMarkers: Object.freeze(['jido.native.stt-apple.streaming-v2']),
+    embeddedInfoPlist: `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>com.takutsuzuki.jido-tsuyaku.stt-apple</string>
+<key>CFBundleName</key><string>JidoSpeechAnalyzer</string>
+<key>NSSpeechRecognitionUsageDescription</key>
+<string>会議音声を端末上でリアルタイム文字起こしするため、音声認識を使用します。</string>
+</dict></plist>`
+  }),
   'llm-apple': Object.freeze({
     placeholder: '__LLM_APPLE_SOURCE_SHA256__',
     behaviorMarkers: Object.freeze(['jido.native.llm-apple.lineage.v1'])
@@ -72,8 +83,11 @@ const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex')
  * @param {string} config.buildScriptFilename  ラッパーの import.meta.filename
  * @param {readonly string[]} config.behaviorMarkers  バイナリに必ず含まれる挙動マーカー文字列
  * @param {string | null} [config.placeholder]  ソース内SHA埋め込みプレースホルダ(無いソースはnull)
+ * @param {string | null} [config.embeddedInfoPlist] CLIヘルパー自身に必要なInfo.plistセクション
  */
-export function buildNativeHelper({ artifactId, buildScriptFilename, behaviorMarkers, placeholder = null }) {
+export function buildNativeHelper({
+  artifactId, buildScriptFilename, behaviorMarkers, placeholder = null, embeddedInfoPlist = null
+}) {
   const root = resolve(import.meta.dirname, '..')
   const sourceRelative = `scripts/${artifactId}.swift`
   const binaryRelative = `vendor/bin/${artifactId}`
@@ -93,14 +107,30 @@ export function buildNativeHelper({ artifactId, buildScriptFilename, behaviorMar
   mkdirSync(resolve(root, 'vendor/bin'), { recursive: true })
   const temporary = mkdtempSync(join(tmpdir(), `jido-${artifactId}-build-`))
   const mainPath = join(temporary, 'main.swift')
+  const infoPlistPath = join(temporary, 'Info.plist')
   const temporaryBinary = resolve(root, `vendor/bin/.${artifactId}-${process.pid}.tmp`)
   const temporaryManifest = resolve(root, `vendor/bin/.${artifactId}-build-${process.pid}.tmp`)
   try {
     writeFileSync(mainPath, placeholder === null ? sourceText : sourceText.replace(placeholder, sourceSha256))
+    if (embeddedInfoPlist !== null) writeFileSync(infoPlistPath, embeddedInfoPlist)
     const compilerVersion = execFileSync('xcrun', ['swiftc', '--version'], { encoding: 'utf8' }).trim()
-    execFileSync('xcrun', [
-      'swiftc', '-module-cache-path', join(temporary, 'module-cache'), '-O', mainPath, '-o', temporaryBinary
-    ], { cwd: root, stdio: 'inherit' })
+    const compileArgs = [
+      'swiftc', '-module-cache-path', join(temporary, 'module-cache'), '-O', mainPath,
+      ...(embeddedInfoPlist === null ? [] : [
+        '-Xlinker', '-sectcreate', '-Xlinker', '__TEXT', '-Xlinker', '__info_plist',
+        '-Xlinker', infoPlistPath
+      ]),
+      '-o', temporaryBinary
+    ]
+    execFileSync('xcrun', compileArgs, { cwd: root, stdio: 'inherit' })
+    if (embeddedInfoPlist !== null) {
+      // Re-sign after adding __info_plist so the usage-description slot is bound.
+      // The distribution signer replaces this ad-hoc signature later.
+      execFileSync('codesign', ['--force', '--sign', '-', temporaryBinary], {
+        cwd: root,
+        stdio: 'inherit'
+      })
+    }
     chmodSync(temporaryBinary, 0o755)
     const binary = readFileSync(temporaryBinary)
     const magic = binary.subarray(0, 4)
@@ -121,6 +151,7 @@ export function buildNativeHelper({ artifactId, buildScriptFilename, behaviorMar
       sourcePath: sourceRelative,
       sourceSha256,
       sourceShaEmbedded: placeholder !== null,
+      embeddedInfoPlist: embeddedInfoPlist !== null,
       buildScriptPath: buildScriptRelative,
       buildScriptSha256: sha256(readFileSync(resolve(root, buildScriptRelative))),
       buildLibPath: BUILD_LIB_RELATIVE,
@@ -149,6 +180,7 @@ export function buildNativeHelperById(artifactId, buildScriptFilename) {
     artifactId,
     buildScriptFilename,
     behaviorMarkers: entry.behaviorMarkers,
-    placeholder: entry.placeholder
+    placeholder: entry.placeholder,
+    embeddedInfoPlist: entry.embeddedInfoPlist ?? null
   })
 }

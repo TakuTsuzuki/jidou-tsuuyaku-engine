@@ -16,10 +16,15 @@ vi.mock('../src/main/pipeline/minutes/LiveMinutesGenerator', () => ({
   }
 }))
 
-import { listenSessions, resetListenSttMock } from './helpers/listenSttMock'
+import {
+  listenSessions,
+  resetListenSttMock,
+  setListenSttCapabilities,
+  setListenSttName
+} from './helpers/listenSttMock'
 import { resetLlmMock } from './helpers/llmMock'
 import { resetSettingsMock } from './helpers/settingsMock'
-import { resetTranslatorMock } from './helpers/translatorMock'
+import { resetTranslatorMock, translateCalls } from './helpers/translatorMock'
 import { ListenPipeline } from '../src/main/listen'
 
 /**
@@ -182,5 +187,48 @@ describe('S44-1: 速報訳がpartial表示中に流れ、確定で清書に置�
     } finally {
       config.listen.provisional.debounceMs = saved
     }
+  })
+
+  it('Appleのvolatileは表示だけ更新し、翻訳はfinalの1回だけ実行する', async () => {
+    setListenSttName('apple-speech')
+    setListenSttCapabilities({
+      supportsAutoLanguage: false,
+      ownsEndpointing: true,
+      emitsVolatile: true,
+      emitsAudioRange: true,
+      requiresInstalledAsset: true,
+      volatileTranslation: 'final-only',
+      lowLatencyFinals: true
+    })
+    const send = vi.fn()
+    const win = { webContents: { send } } as unknown as BrowserWindow
+    const pipeline = new ListenPipeline(() => win)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+
+    for (const text of ['We', 'We need', 'We need a budget review']) {
+      listenSessions[0].emit({
+        utteranceId: 'apple-0', text, isFinal: false, lang: 'en', startMs: 0, endMs: 900
+      })
+    }
+    await new Promise((resolve) => setTimeout(resolve, 450))
+    expect(translateCalls).toEqual([])
+    expect(send.mock.calls.some(
+      ([channel, payload]) => channel === IPC.M2R.TRANSCRIPT &&
+        (payload as TranscriptSegment).text === 'We need a budget review'
+    )).toBe(true)
+
+    listenSessions[0].emit({
+      utteranceId: 'apple-0',
+      text: 'We need a budget review.',
+      isFinal: true,
+      lang: 'en',
+      startMs: 0,
+      endMs: 1_800
+    })
+    await flush()
+    expect(translateCalls).toEqual([
+      { text: 'We need a budget review.', targetLang: 'ja' }
+    ])
   })
 })

@@ -25,7 +25,7 @@ export interface VoiceAgentOptions {
   inputGain?: number
   /** Float sample scale (0..1). Zero disables the gate. */
   inputGate?: number
-  /** S28-1: Apple VoiceProcessingIOで音響AEC(既定false=従来raw)。初期化失敗はrawへ自動縮退 */
+  /** S28-1: liveのApple voice processingは診断用opt-in。初期化失敗はrawへ明示縮退。 */
   voiceProcessing?: boolean
   /** T116: 直前のCoreAudio statusで選択済み具体名をUIDへ厳密解決する。 */
   deviceUidForName?: DeviceUidResolver
@@ -168,7 +168,9 @@ export class VoiceAgent {
       // S28-1: VPIOが環境起因で初期化できない場合(起動直後死)はraw取込へ縮退して継続する
       if (this.voiceProcessing && Date.now() - spawnedAt < 2_000) {
         this.voiceProcessing = false
-        this.onError?.('音響AEC(VoiceProcessingIO)を初期化できないためraw取込へ縮退します')
+        this.onError?.(
+          '旧VoiceProcessingIOを開始できないためrawマイクで継続します。スピーカー利用時はヘッドセットを使用してください'
+        )
       } else {
         this.onError?.(`audio-feedが異常終了しました(${reason})`)
       }

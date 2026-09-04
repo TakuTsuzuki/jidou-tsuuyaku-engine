@@ -12,3 +12,7 @@ for (const artifactId of Object.keys(NATIVE_HELPERS)) {
     stdio: 'inherit'
   })
 }
+execFileSync(process.execPath, [resolve(root, 'scripts/build-native-audio-aec.mjs')], {
+  cwd: root,
+  stdio: 'inherit'
+})

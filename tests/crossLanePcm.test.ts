@@ -23,7 +23,7 @@ function sourceSignal(seconds = 2): Int16Array {
   return out
 }
 
-describe('S57-2 bounded cross-lane PCM identity', () => {
+describe('S58-2 bounded cross-lane PCM identity', () => {
   it('scaled/delayed同一sourceは高相関として証明する', () => {
     const source = sourceSignal()
     const delayed = new Int16Array(source.length)
