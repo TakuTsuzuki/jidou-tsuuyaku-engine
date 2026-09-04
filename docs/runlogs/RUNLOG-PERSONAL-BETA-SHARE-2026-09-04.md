@@ -40,6 +40,7 @@ updated: 2026-09-04
 - packaged app: `dist/personal/mac-arm64/自動通訳くん.app`、417 MB、`app.asar` SHA-256 `a72c25b349b9cb2f167a81ab44c71fb2aa2f4c2a933c9e8b94c56c6f265d9b87`
 - bundled NinjaMic pkg SHA-256: `09a0bbec06730220c010385e9211cc7306e650579320454183979719d500fed4`
 - staged source diff secret scan: 6.21 MB、検出0
+- clean detached engine worktreeの文書検査: engine内の違反0。合成対象rootの未コミット文書4件が、root側に存在しない`provider-cost-calibration-summary-2026-08-30.json`を参照するため全体結果はFAIL。今回のengine候補とroot変更を同じPRへ混ぜず、root ownerへ分離する。
 
 build前に残っていた片側だけの`vendor/drivers/NinjaMic.pkg`は削除せず`/private/tmp/jido-personal-partial-20260904-1558/`へ退避し、cleanなdrivers sourceからpkgとlineage manifestを再生成した。最初の検証shellはNode 18、次はsystem toolを欠く縮小PATHだったため、最終結果にはNode 20.19.3、Cargo、`/usr/bin`、`/usr/sbin`を明示した成功runだけを採用する。
 
