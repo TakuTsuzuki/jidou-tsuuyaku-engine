@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: engine-${{ github.workflow }}-${{ github.ref }}
@@ -38,6 +39,8 @@ jobs:
         with:
           node-version: 20.19.3
           cache: npm
+      - name: Pin repository npm version
+        run: npm install --global npm@10.7.0
       - name: Install exact dependencies
         run: npm ci
       - name: Typecheck shared core and both adapters
