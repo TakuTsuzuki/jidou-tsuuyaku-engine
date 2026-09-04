@@ -41,6 +41,13 @@ if (
   !/^[0-9a-f]{64}$/.test(manifest.exportDigestSha256) ||
   !Array.isArray(manifest.managedFiles)
 ) problems.push('invalid Personal upstream manifest')
+if (Array.isArray(manifest.managedFiles)) {
+  const tracked = new Set(files)
+  const missingManagedFiles = manifest.managedFiles.filter((path) => !tracked.has(path))
+  if (missingManagedFiles.length > 0) {
+    problems.push(`managed export files are not tracked: ${missingManagedFiles.join(', ')}`)
+  }
+}
 
 const pkg = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'))
 if (pkg.name !== 'jidou-tsuuyaku-personal' || pkg.private !== true) problems.push('package identity is not Personal/private')

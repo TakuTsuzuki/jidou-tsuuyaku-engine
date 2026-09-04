@@ -19,6 +19,12 @@ data/
 # ネイティブビルド・同梱バイナリ(README手順で再現可能)
 vendor/
 native/audio-aec/target/
+!native/audio-aec/vendor/
+native/audio-aec/vendor/*
+!native/audio-aec/vendor/meson-package-cache/
+native/audio-aec/vendor/meson-package-cache/*
+!native/audio-aec/vendor/meson-package-cache/abseil-cpp-20240722.0.tar.gz
+!native/audio-aec/vendor/meson-package-cache/abseil-cpp_20240722.0-3_patch.zip
 
 # E2Eが生成する音声フィクスチャ
 scripts/e2e/fixtures/

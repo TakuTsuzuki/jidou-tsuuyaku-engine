@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { spawnSync } from 'node:child_process'
+import { resolve } from 'node:path'
 import {
   classifyPersonalSourcePath,
   classifyDownstreamChange,
@@ -35,6 +37,13 @@ describe('Personal source export boundary', () => {
       'native/audio-aec/vendor/meson-package-cache/abseil-cpp_20240722.0-3_patch.zip'
     ]
     for (const path of required) expect(classifyPersonalSourcePath(path).export, path).toBe(true)
+    const repositoryRoot = resolve(import.meta.dirname, '..')
+    for (const path of required.filter((candidate) => candidate.includes('/vendor/'))) {
+      const ignored = spawnSync('/usr/bin/git', ['check-ignore', '--no-index', '-q', path], {
+        cwd: repositoryRoot
+      })
+      expect(ignored.status, `${path} must survive a downstream git add`).toBe(1)
+    }
     expect(classifyPersonalSourcePath('native/audio-aec/target/release/audio-aec').export).toBe(false)
     expect(classifyPersonalSourcePath('native/future-private/input.bin').export).toBe(false)
   })
