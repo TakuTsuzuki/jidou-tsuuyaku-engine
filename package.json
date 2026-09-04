@@ -8,7 +8,7 @@
     "node": "20.19.3",
     "npm": "10.7.0"
   },
-  "description": "自動通訳くん — プラットフォーム非依存のリアルタイム同時通訳コクピット(macOS)",
+  "description": "多言語会議の文字起こし、翻訳、議事録、通訳を一つにするmacOSアプリ",
   "main": "out/main/index.js",
   "build": {
     "appId": "com.takutsuzuki.jido-tsuyaku-kun",
