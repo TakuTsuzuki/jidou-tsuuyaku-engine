@@ -41,6 +41,8 @@ updated: 2026-09-04
 - bundled NinjaMic pkg SHA-256: `09a0bbec06730220c010385e9211cc7306e650579320454183979719d500fed4`
 - staged source diff secret scan: 6.21 MB、検出0
 - clean detached engine worktreeの文書検査: engine内の違反0。合成対象rootの未コミット文書4件が、root側に存在しない`provider-cost-calibration-summary-2026-08-30.json`を参照するため全体結果はFAIL。今回のengine候補とroot変更を同じPRへ混ぜず、root ownerへ分離する。
+- clean detached PR headのfull Vitest: 218中212 files、1999 PASS、4 skip、7 environment failures。失敗はworktree内に兄弟server/drivers、無視対象speaker model/native helper、過去evidenceがない固定パス参照で、候補コードのassertion failureは0。
+- `npm audit --omit=dev`: production dependencyの既知脆弱性0。`npm ci`の全依存監査が報告した16 high / 1 criticalはdev dependency側であり、Personal配布runtimeへは含まれない。
 
 build前に残っていた片側だけの`vendor/drivers/NinjaMic.pkg`は削除せず`/private/tmp/jido-personal-partial-20260904-1558/`へ退避し、cleanなdrivers sourceからpkgとlineage manifestを再生成した。最初の検証shellはNode 18、次はsystem toolを欠く縮小PATHだったため、最終結果にはNode 20.19.3、Cargo、`/usr/bin`、`/usr/sbin`を明示した成功runだけを採用する。
 
