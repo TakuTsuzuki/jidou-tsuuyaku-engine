@@ -20,6 +20,8 @@ describe('Personal source export boundary', () => {
     expect(classifyPersonalSourcePath('test-results/commercial-staging/result.json').export).toBe(false)
     expect(classifyPersonalSourcePath('docs/runlogs/RUNLOG-T99.md').export).toBe(false)
     expect(classifyPersonalSourcePath('scripts/artifact-factory.mjs').export).toBe(false)
+    expect(classifyPersonalSourcePath('.githooks/pre-push').export).toBe(true)
+    expect(classifyPersonalSourcePath('scripts/install-git-hooks.mjs').export).toBe(true)
     expect(classifyPersonalSourcePath('tests/helpers/listenSttMock.ts').export).toBe(true)
     expect(classifyPersonalSourcePath('tests/helpers/commercialAccountMock.ts').export).toBe(false)
     expect(classifyPersonalSourcePath('confidential/new-plan.md').export).toBe(false)
@@ -53,6 +55,7 @@ describe('Personal source export boundary', () => {
       build: 'JIDO_EDITION=personal electron-vite build',
       'check:personal-boundary': 'node scripts/check-personal-source-boundary.mjs'
     })
+    expect(generated.scripts.prepare).toBe('node scripts/install-git-hooks.mjs')
     expect(generated.scripts.test).toContain('tests/personalBillingEdition.test.ts')
     expect(generated.scripts.test).not.toContain('commercial')
     expect(Object.keys(generated.scripts)).not.toContain('build:commercial')

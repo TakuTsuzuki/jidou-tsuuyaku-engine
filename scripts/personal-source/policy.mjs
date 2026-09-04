@@ -5,6 +5,7 @@ export const PERSONAL_DOWNSTREAM_REPOSITORY = 'TakuTsuzuki/jidou-tsuuyaku-person
 
 const SOURCE_PREFIXES = Object.freeze(['build/', 'src/'])
 const SOURCE_EXACT = new Set([
+  '.githooks/pre-push',
   '.gitignore',
   '.npmrc',
   '.nvmrc',
@@ -47,6 +48,7 @@ const PERSONAL_SCRIPT_EXACT = new Set([
   'scripts/finalize-signature.sh',
   'scripts/fn-listener.swift',
   'scripts/llm-apple.swift',
+  'scripts/install-git-hooks.mjs',
   'scripts/materialize-ninjamic-pkg.mjs',
   'scripts/materialize-speaker-release-assets.mjs',
   'scripts/materialize-whisper-release-assets.mjs',
@@ -172,6 +174,8 @@ export function createPersonalPackage(source) {
     test: `vitest run ${PERSONAL_TEST_FILES.join(' ')}`,
     typecheck: source.scripts?.typecheck ?? 'tsc --noEmit',
     'check:personal-boundary': 'node scripts/check-personal-source-boundary.mjs',
+    prepare: 'node scripts/install-git-hooks.mjs',
+    'hooks:install': 'node scripts/install-git-hooks.mjs',
     'setup:models': source.scripts?.['setup:models'],
     'preflight:dist': source.scripts?.['preflight:dist'],
     'test:listen': source.scripts?.['test:listen'],
