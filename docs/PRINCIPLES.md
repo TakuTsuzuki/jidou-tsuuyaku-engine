@@ -32,6 +32,7 @@
 | [CORE-4](#core-4) | 音声形式とSTT要求の正規化 | システム |
 | [CORE-5](#core-5) | 特定言語ペアをハードコードしない | システム |
 | [CORE-6](#core-6) | 顧客体験と性能が最優先(お金は後からついてくる) | 価値判断 |
+| [CORE-7](#core-7) | UIは利用者の仕事と状態空間を一つの正本から投影する | UI/UX |
 
 > **接頭辞の注意**: 全体原則は `CORE-n`。コード中の `INV-1`〜`INV-4` は
 > **SimulEngine の逐語コミット不変条件**(`commitPolicy` / `guardAppend` / finalize完走)と
@@ -374,6 +375,80 @@ R10で改訂中)。
 伴うこと。上界が書けなくなった経路には本原則の「受容」を適用しない ③CORE-1
 (レーンは互いをブロックしない)の課金版という位置づけ——課金レーンもまた
 通訳レーンをブロックしてはならない。
+
+---
+
+## CORE-7
+
+### UIは利用者の仕事と状態空間を一つの正本から投影する
+
+**規則**: コンポーネントを書く前に、利用者がその場で終えたい仕事、現在の料金と権限、
+プライバシー上の意味、起こり得る状態を確認する。
+既存仕様は入力であり、正しさの証明ではない。
+現行の商品と利用者の仕事に合わなければ、仕様と受入条件を先に直す。
+
+画面は次の一方向だけで構成する。
+
+```text
+domain owner → typed state → pure presentation selector → component
+```
+
+状態は正常時だけでなく、入場前、待機中、処理中、成功、縮退、確認不能、終了処理中、
+再試行待ちを列挙し、同時に成立しない組合せを判別共用体で表せないようにする。
+Header、設定、アカウント、料金、確認画面は同じ状態snapshotとselectorを使う。
+各画面が認証、残高、provider、処理状態を独自に再解釈してはならない。
+外部効果が完了する前に、成功、停止、ローカル復帰を表示しない。
+
+一つの画面には一つの主要な仕事と一つの主actionを置く。
+表示順は「現在どうなっているか」「次に何をすればよいか」「必要なら理由」とし、状態と次のactionを一目で把握できるようにする。
+判断に使わない説明、重複した状態、装飾、選択肢は削る。
+詳細、内部診断、法的補足は必要な時に開ける場所へ退避し、主要面へ常時並べない。
+内部command、provider名、stack traceを利用者向けエラーとして露出せず、主要面は一文と一actionで示す。
+トーンは落ち着き、率直さ、精密さを保ち、誇張した訴求や遊びの装飾で重要度を作らない。
+色とmotionは状態または操作結果を伝える場合だけ使う。
+
+情報が収まらないときは、文言と構造を減らす。
+文字を小さくする、途中で切る、低コントラストにする方法で解決しない。
+狭幅、200% zoom、長い翻訳文でも主要状態とactionが隠れず、スクロール後も現在地を失わない構造にする。
+
+controlは意味に合わせる。
+その場の実行はbutton、選択中かどうかの反転はpressed toggle、永続設定はswitch、有限の選択はselectかradioを使う。
+ログイン、購入、再確認など次の一手がある操作を行き止まりのdisabledにしない。
+反復する有界リスクの操作へ確認を置く場合は、利用者が以後の確認を省略できるようにする。
+
+課金導線は、価値が必要になった瞬間にだけ提示する。
+未ログインや残高不足でもローカル作業を失わせず、何が解禁され、何を消費し、データが端末外へ出るか、
+どの市場通貨で支払うかを同じ導線で明示する。
+
+**なぜ**: 2026-09-03から09-04のUI改訂では、旧仕様の「クラウド正式版／ローカルbeta」が
+商品実態と逆転し、Boost操作が設定や料金画面の行き止まりへ分岐していた。
+さらに、同じ処理状態を各画面が別々に解釈したため、クラウド停止後も利用枠使用中と表示する、
+終了処理前にローカル復帰を表示する、未ログイン操作が反応しないという矛盾が生じた。
+説明を足しても、状態と表示の所有者が分かれたままでは矛盾を防げない。
+
+**適用箇所**:
+
+- Header、発言ログ、字幕、議事録、設定、初回導線、アカウント、料金、確認、障害回復の全画面。
+- 処理状態の正本は[rootの処理モード状態モデル](../../docs/product/PROCESSING-MODE-STATE-MODEL.md)とし、renderer固有の状態projectionを増やさない。
+- 視覚言語と操作配置は[コクピット設計](DESIGN-UI-COCKPIT-V2.md)を具体値の正本とし、本原則へ寸法や文言を複製しない。
+- edition差は明示されたcapability、料金、権限から導き、PersonalとCommercialで共通の仕事を別componentにしない。
+- 文言変更は日本語だけで閉じず、全対応言語、長文化、右から左へ書く言語、same-language pairを同じ状態fixtureで確認する。
+
+**破った事故**: [設定と言語と発言ログの最終統合記録](runlogs/RUNLOG-SETTINGS-LANGUAGE-TRANSCRIPT-INTEGRATION-2026-09-04.md)に、
+古い商品表現、raw error、Boostと同時通訳の不整合、認証と残高の二重解釈、小さい文字と過剰説明、
+日本語だけでは発見できなかった英語表示の欠落を記録している。
+
+**守っているテスト**: `tests/processingState.test.ts`と`tests/processingStateOwner.test.ts`が状態とowner、
+`tests/headerPerformanceMode.test.tsx`と`tests/settingsCloudTransition.test.tsx`が主要操作、
+`tests/billingSurface.test.tsx`と`tests/authEntrySheet.test.tsx`が課金と認証の回復導線を検査する。
+`tests/e2e/sharedUiParity.e2e.ts`、`tests/e2e/commercialHeaderUx.e2e.ts`、
+`tests/e2e/uiLanguage.e2e.ts`、`tests/e2e/transcriptDisplay.e2e.ts`は実Electronでedition、幅、zoom、theme、
+keyboard、accessibility tree、言語、active、empty、loadingを検査する。
+安全条件とpresentation fenceは、guardまたはselectorを意図的に外した変異でテストが落ちることまで確認する。
+
+**前提**: 本原則は全画面を同じ見た目にする要求ではない。
+仕事、状態、actionの意味を共通にし、文脈に応じた情報密度と表現の差はdesign tokenとcomponent variantで持つ。
+正確な料金、法務文面、provider能力、対応言語は各正本から受け取り、UI側で推測しない。
 
 ---
 

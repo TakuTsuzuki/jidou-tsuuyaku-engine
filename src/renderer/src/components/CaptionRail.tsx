@@ -10,10 +10,13 @@ import {
 } from '@shared/transcriptTimeline'
 import { toWireV1 } from '@shared/generated/languageCapabilities'
 import { isSelectableLanguageId } from '@shared/coreLanguages'
+import { useUiLanguage } from '../language/UiLanguageProvider'
 
 const FOLLOW_THRESHOLD_PX = 36
 
 export function CaptionRail(): React.JSX.Element {
+  const uiLanguage = useUiLanguage()
+  const t = uiLanguage.text
   const [segments, setSegments] = useState<TranscriptSegment[]>([])
   const [status, setStatus] = useState<AppStatus | null>(null)
   const [preferences, setPreferences] = useState<LanguagePreferencesSnapshot | null>(null)
@@ -95,7 +98,10 @@ export function CaptionRail(): React.JSX.Element {
     const selected = preferences?.preferences.selfLanguage
     return selected && isSelectableLanguageId(selected) ? toWireV1(selected) : 'ja'
   }, [preferences])
-  const items = useMemo(() => captionItems(segments, myLanguage), [segments, myLanguage])
+  const items = useMemo(
+    () => captionItems(segments, myLanguage, uiLanguage.language),
+    [segments, myLanguage, uiLanguage.language]
+  )
 
   useEffect(() => {
     if (!following) return
@@ -118,11 +124,11 @@ export function CaptionRail(): React.JSX.Element {
       <header className="caption-rail-toolbar">
         <div className={`caption-rail-state ${status?.listening ? 'is-live' : ''}`} aria-live="polite">
           <span className="caption-rail-state-dot" aria-hidden="true" />
-          {status?.listening ? '聞き取り中' : '待機中'}
+          {status?.listening ? t('聞き取り中', 'Listening') : t('待機中', 'Standby')}
         </div>
         <div className="caption-rail-actions">
-          <button type="button" onClick={() => void window.captionRail?.captionOpenMain()} title="本体ウィンドウを開く">本体</button>
-          <button type="button" onClick={() => void window.captionRail?.captionClose()} aria-label="字幕ウィンドウを閉じる">×</button>
+          <button type="button" onClick={() => void window.captionRail?.captionOpenMain()} title={t('本体ウィンドウを開く', 'Open main window')}>{t('本体', 'Main')}</button>
+          <button type="button" onClick={() => void window.captionRail?.captionClose()} aria-label={t('字幕ウィンドウを閉じる', 'Close captions window')}>×</button>
         </div>
       </header>
 
@@ -138,7 +144,7 @@ export function CaptionRail(): React.JSX.Element {
       >
         {items.length === 0 ? (
           <div className="caption-rail-empty">
-            <p>{status?.listening ? '相手の発話を待っています' : 'ショートカットで聞き取りを開始'}</p>
+            <p>{status?.listening ? t('相手の発話を待っています', 'Waiting for the other participant to speak') : t('ショートカットで聞き取りを開始', 'Start listening with the shortcut')}</p>
             <span>⌃⌥Space</span>
           </div>
         ) : items.map((item) => (
@@ -154,7 +160,7 @@ export function CaptionRail(): React.JSX.Element {
 
       {!following && unseen > 0 && (
         <button className="caption-follow-button" type="button" onClick={resumeFollowing}>
-          新しい発話 {unseen}件 · 最新へ
+          {t(`新しい発話 ${unseen}件 · 最新へ`, `${unseen} new ${unseen === 1 ? 'utterance' : 'utterances'} · Jump to latest`)}
         </button>
       )}
     </main>

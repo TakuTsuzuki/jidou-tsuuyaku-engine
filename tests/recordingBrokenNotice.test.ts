@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BrowserWindow } from 'electron'
 import { IPC } from '@shared/ipc'
 import type { AppStatus } from '@shared/types'
+import { operationalNoticeText } from '@shared/uiMessages'
 import type { RecorderChunkHooks } from '../src/main/pipeline/capture/recorder'
 
 /**
@@ -101,7 +102,10 @@ async function flush(): Promise<void> {
 function statusMessages(send: ReturnType<typeof vi.fn>): string[] {
   return send.mock.calls
     .filter(([channel]) => channel === IPC.M2R.STATUS)
-    .map(([, payload]) => (payload as AppStatus).message)
+    .map(([, payload]) => {
+      const value = payload as AppStatus
+      return value.notice ? operationalNoticeText(value.notice.messageId, 'ja') : value.message
+    })
     .filter((m): m is string => typeof m === 'string')
 }
 

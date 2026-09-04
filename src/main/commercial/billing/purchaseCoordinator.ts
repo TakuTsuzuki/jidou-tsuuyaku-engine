@@ -165,6 +165,8 @@ export interface CommercialPurchaseCoordinatorDependencies {
   localSupportReference(): string
   onCredited(attemptId: string): void | Promise<void>
   onState?(state: PurchasePublicState): void
+  /** Lowest-level authority for every catalog/checkout/status/shell effect. */
+  saleAllowed(): boolean
   setTimer?(callback: () => void, delayMs: number): ReturnType<typeof setTimeout>
   clearTimer?(timer: ReturnType<typeof setTimeout>): void
 }
@@ -405,6 +407,7 @@ export class CommercialPurchaseCoordinator {
   }
 
   async loadCatalog(): Promise<PurchaseCatalogPresentation> {
+    if (!this.saleAllowed()) throw new Error('commercial_live_sale_disabled')
     const result = await this.admittedDeadline(GET_DEADLINE_MS, (signal) => this.dependencies.api.getCatalog(signal))
     const snapshot = parseCatalog(result.body, result.etag, this.dependencies.apiOrigin)
     this.snapshots.set(snapshot.id, snapshot)
@@ -416,7 +419,9 @@ export class CommercialPurchaseCoordinator {
   }
 
   confirm(catalogSnapshotId: string): Promise<BillingEditionResult> {
-    if (this.admissionSealed) return Promise.resolve({ kind: 'temporarily_unavailable', retryable: true })
+    if (this.admissionSealed || !this.saleAllowed()) {
+      return Promise.resolve({ kind: 'temporarily_unavailable', retryable: true })
+    }
     if (this.confirmation) return this.confirmation
     this.confirmation = this.confirmOnce(catalogSnapshotId).finally(() => {
       this.confirmation = null
@@ -480,7 +485,9 @@ export class CommercialPurchaseCoordinator {
           ifMatch: snapshot.etag
         }, signal)))
     } catch (error) {
-      if (this.admissionSealed) return { kind: 'temporarily_unavailable', retryable: true }
+      if (this.admissionSealed || !this.saleAllowed()) {
+        return { kind: 'temporarily_unavailable', retryable: true }
+      }
       if (isCatalogChanged(error)) {
         this.dependencies.store.clear(accountBinding)
         const latest = await this.loadCatalog()
@@ -497,6 +504,7 @@ export class CommercialPurchaseCoordinator {
     }
     this.applyCheckout(attempt, checkout)
     const owned = await this.queryOwnedStatus(attempt)
+    if (!this.saleAllowed()) return { kind: 'temporarily_unavailable', retryable: true }
     if (!owned || owned.state !== 'checkout_ready' || !owned.checkout_url ||
       Date.parse(owned.checkout_expires_at) <= this.dependencies.now() ||
       !validateCheckoutUrl(owned.checkout_url, this.dependencies.checkoutHosts)) {
@@ -506,6 +514,7 @@ export class CommercialPurchaseCoordinator {
     try {
       await this.admittedDeadline(SHELL_DEADLINE_MS, () => this.dependencies.openExternal(owned.checkout_url!))
     } catch {
+      if (!this.saleAllowed()) return { kind: 'temporarily_unavailable', retryable: true }
       this.markLocalFailure(attempt)
       return { kind: 'temporarily_unavailable', retryable: true }
     }
@@ -515,6 +524,17 @@ export class CommercialPurchaseCoordinator {
 
   async resume(): Promise<PurchasePublicState | null> {
     if (this.admissionSealed) return null
+    if (!this.saleAllowed()) {
+      const accountBinding = this.dependencies.accountBinding()
+      const legacy = accountBinding ? this.dependencies.store.read(accountBinding) : null
+      // A pre-POST attempt belongs to the obsolete product and has no remote
+      // object to reconcile. Quarantine it locally without any network effect.
+      if (accountBinding && legacy && !legacy.purchaseAttemptId) {
+        this.dependencies.store.clear(accountBinding)
+        return null
+      }
+      return this.publicState()
+    }
     if (this.resumeFlight) return this.resumeFlight
     this.resumeFlight = this.resumeOnce().finally(() => {
       this.resumeFlight = null
@@ -536,6 +556,7 @@ export class CommercialPurchaseCoordinator {
           }, signal)))
         this.applyCheckout(attempt, checkout)
       } catch (error) {
+        if (this.admissionSealed || !this.saleAllowed()) return this.publicState()
         if (isCatalogChanged(error)) {
           this.dependencies.store.clear(accountBinding)
           return this.publicState()
@@ -550,7 +571,7 @@ export class CommercialPurchaseCoordinator {
   }
 
   async recheck(): Promise<PurchasePublicState | null> {
-    if (this.admissionSealed) return null
+    if (this.admissionSealed || !this.saleAllowed()) return this.publicState()
     const attempt = this.currentAttempt()
     if (!attempt?.purchaseAttemptId) return this.publicState()
     attempt.watcher = 'active'
@@ -566,7 +587,9 @@ export class CommercialPurchaseCoordinator {
   }
 
   async reopenCheckout(): Promise<BillingEditionResult> {
-    if (this.admissionSealed) return { kind: 'temporarily_unavailable', retryable: true }
+    if (this.admissionSealed || !this.saleAllowed()) {
+      return { kind: 'temporarily_unavailable', retryable: true }
+    }
     if (this.reopenFlight) return this.reopenFlight
     this.reopenFlight = this.reopenCheckoutOnce().finally(() => {
       this.reopenFlight = null
@@ -578,6 +601,7 @@ export class CommercialPurchaseCoordinator {
     const attempt = this.currentAttempt()
     if (!attempt?.purchaseAttemptId) return { kind: 'temporarily_unavailable', retryable: true }
     const owned = await this.queryOwnedStatus(attempt)
+    if (!this.saleAllowed()) return { kind: 'temporarily_unavailable', retryable: true }
     if (!owned || owned.state !== 'checkout_ready' || !owned.checkout_url ||
       Date.parse(owned.checkout_expires_at) <= this.dependencies.now() ||
       !validateCheckoutUrl(owned.checkout_url, this.dependencies.checkoutHosts)) {
@@ -588,13 +612,14 @@ export class CommercialPurchaseCoordinator {
       await this.admittedDeadline(SHELL_DEADLINE_MS, () => this.dependencies.openExternal(owned.checkout_url!))
       return { kind: 'started', purchaseAttemptId: attempt.purchaseAttemptId }
     } catch {
+      if (!this.saleAllowed()) return { kind: 'temporarily_unavailable', retryable: true }
       this.markLocalFailure(attempt)
       return { kind: 'temporarily_unavailable', retryable: true }
     }
   }
 
   async openLegalDocument(kind: LegalDocument['kind'], version: string): Promise<boolean> {
-    if (this.admissionSealed) return false
+    if (this.admissionSealed || !this.saleAllowed()) return false
     const document = [...this.snapshots.values()]
       .flatMap((snapshot) => snapshot.legalDocuments)
       .find((candidate) => candidate.kind === kind && candidate.version === version)
@@ -656,6 +681,10 @@ export class CommercialPurchaseCoordinator {
     this.admissionSealed = false
   }
 
+  private saleAllowed(): boolean {
+    return this.dependencies.saleAllowed()
+  }
+
   private currentAttempt(): PersistedPurchaseAttempt | null {
     const accountBinding = this.dependencies.accountBinding()
     return accountBinding ? this.dependencies.store.read(accountBinding) : null
@@ -673,6 +702,7 @@ export class CommercialPurchaseCoordinator {
   }
 
   private async queryOwnedStatus(attempt: PersistedPurchaseAttempt): Promise<PurchaseStatusWire | null> {
+    if (!this.saleAllowed()) return null
     if (!attempt.purchaseAttemptId) return null
     const attemptId = attempt.purchaseAttemptId
     if (this.ownedStatusFlight?.attemptId === attemptId) return this.ownedStatusFlight.promise
@@ -684,7 +714,7 @@ export class CommercialPurchaseCoordinator {
   }
 
   private async queryOwnedStatusOnce(attempt: PersistedPurchaseAttempt): Promise<PurchaseStatusWire | null> {
-    if (this.admissionSealed) return null
+    if (this.admissionSealed || !this.saleAllowed()) return null
     if (!attempt.purchaseAttemptId) return null
     try {
       const status = parseStatus(
@@ -714,7 +744,7 @@ export class CommercialPurchaseCoordinator {
       }
       return status
     } catch (error) {
-      if (this.admissionSealed) return null
+      if (this.admissionSealed || !this.saleAllowed()) return null
       if (error instanceof PurchaseHttpError &&
         (error.status === 429 || error.status === 503) &&
         Number.isInteger(error.retryAfterSeconds) &&
@@ -734,13 +764,13 @@ export class CommercialPurchaseCoordinator {
     milliseconds: number,
     operation: (signal: AbortSignal) => Promise<T>
   ): Promise<T> {
-    if (this.admissionSealed) throw new Error('purchase_admission_sealed')
+    if (this.admissionSealed || !this.saleAllowed()) throw new Error('purchase_admission_sealed')
     const generation = this.admissionGeneration
     const controller = new AbortController()
     this.activeOperations.add(controller)
     try {
       const value = await deadline(milliseconds, operation, controller)
-      if (this.admissionSealed || generation !== this.admissionGeneration) {
+      if (this.admissionSealed || !this.saleAllowed() || generation !== this.admissionGeneration) {
         throw new Error('purchase_admission_sealed')
       }
       return value
@@ -767,7 +797,7 @@ export class CommercialPurchaseCoordinator {
   }
 
   private schedulePoll(attempt: PersistedPurchaseAttempt): void {
-    if (this.admissionSealed || !attempt.purchaseAttemptId || isTerminalPurchaseState(attempt.state) ||
+    if (this.admissionSealed || !this.saleAllowed() || !attempt.purchaseAttemptId || isTerminalPurchaseState(attempt.state) ||
       attempt.watcher === 'monitoring_paused' || attempt.watcher === 'transport_error' || this.pollTimer) return
     this.updateWatcherClock()
     const current = this.currentAttempt()

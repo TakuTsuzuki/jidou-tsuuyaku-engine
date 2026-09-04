@@ -7,6 +7,14 @@ export interface EditionProviderBootstrap {
   usePersonalCloudMonitor: boolean
 }
 
+/** UI preview uses an injected effect-zero relay even without runtime secrets. */
+export function shouldAttachCommercialRelay(
+  configured: boolean,
+  uiPreviewFixture: boolean
+): boolean {
+  return configured || uiPreviewFixture
+}
+
 /** S54: edition identity, not runtime-config success, owns provider isolation. */
 export function commercialProviderBootstrap(
   edition: EditionName,

@@ -1,7 +1,8 @@
 import type { LanguagePair } from '@shared/languagePreferences'
 import type { ApplePairReadiness } from '../pipeline/translate/appleMt'
 
-export type TranslationFeature = 'simultaneous' | 'consecutive'
+/** Cloud usage lanes. `listen` is Boost without AI voice delivery. */
+export type TranslationFeature = 'listen' | 'simultaneous' | 'consecutive'
 export type TranslationPath = 'local' | 'cloud'
 export type TranslationGuardReason =
   | 'other_language_missing'
@@ -76,7 +77,7 @@ export function resolveTranslationFeatureAvailability(
   pair: LanguagePair,
   ctx: TranslationFeatureContext
 ): TranslationFeatureAvailability {
-  if (feature !== 'simultaneous' && feature !== 'consecutive') {
+  if (feature !== 'listen' && feature !== 'simultaneous' && feature !== 'consecutive') {
     throw new Error('unknown_translation_feature')
   }
   if (!ctx.preferencesReadable) return unavailable('preferences_unreadable', 'repair_preferences')

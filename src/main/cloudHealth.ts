@@ -7,13 +7,14 @@ import {
 } from '@shared/cloudHealth'
 import { config } from './config'
 import { getOpenAiApiKey } from './credentials'
+import type { BoostEntry } from '@shared/processingState'
 
 /**
  * S32-2: クラウド活性(オンライン+APIキー)の監視。mainプロセス所有の小さな状態機械。
  * - 判定ロジックは純関数(@shared/cloudHealth)。ここはタイマーとfetchの実行系だけ
- * - プローブは軽量HEAD(応答が401でも「到達」)。失敗はオフライン扱いでバックオフ再試行
+ * - プローブは保存済みkeyを使うauthenticated GET。2xx以外はreadyにしない
  * - STT等のAPI失敗シグナル(noteCloudSttFailure)は即時再プローブの引き金にする
- * - 状態変化はonChangeで通知し、listen側が status IPC(AppStatus.cloudActive)へ載せる
+ * - 状態変化はonChangeで通知し、listen側がMeetingProcessingStateの入場証明/縮退入力にする
  */
 export class CloudHealthMonitor {
   private state: CloudHealthState = initialCloudHealthState()
@@ -29,9 +30,20 @@ export class CloudHealthMonitor {
     this.listeners.push(cb)
   }
 
-  /** クラウド活性か。未判定(起動直後)は「クラウド前提」で活性扱い(ユーザー決定 2026-08-14) */
+  /** S61: 確認済みprovider availabilityだけを活性とする。 */
   isActive(): boolean {
     return isCloudActive(this.state, getOpenAiApiKey() !== null)
+  }
+
+  /** Personal/BYOKのrenderer-independent Boost admission projection。 */
+  boostEntry(): BoostEntry {
+    if (getOpenAiApiKey() === null) return { kind: 'action_required', action: 'configure_provider' }
+    if (this.state.online === null) return { kind: 'checking' }
+    if (!this.isActive()) {
+      return { kind: 'unavailable', reason: 'service_unavailable', retry: 'bounded' }
+    }
+    const checkedAt = new Date().toISOString()
+    return { kind: 'ready', proofRevision: checkedAt, checkedAt }
   }
 
   start(): void {
@@ -74,11 +86,14 @@ export class CloudHealthMonitor {
     this.probing = true
     let ok = false
     try {
+      const apiKey = getOpenAiApiKey()
+      if (!apiKey) throw new Error('provider_credential_missing')
       const res = await fetch(config.cloudHealth.probeUrl, {
-        method: 'HEAD',
+        method: 'GET',
+        headers: { Authorization: `Bearer ${apiKey}` },
         signal: AbortSignal.timeout(config.cloudHealth.probeTimeoutMs)
       })
-      ok = res.status > 0 // 401等でも「到達している」=オンライン
+      ok = res.ok
     } catch {
       ok = false
     } finally {

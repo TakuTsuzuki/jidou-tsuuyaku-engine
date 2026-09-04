@@ -25,8 +25,8 @@ const variants = [
   { name: 'reported900x592-dark', width: 900, height: 592, colorScheme: 'dark' as const },
   { name: 'reflow-light', width: 320, height: 900, colorScheme: 'light' as const },
   { name: 'reflow-dark', width: 320, height: 900, colorScheme: 'dark' as const },
-  { name: 'zoom200-light', width: 720, height: 450, colorScheme: 'light' as const },
-  { name: 'zoom200-dark', width: 720, height: 450, colorScheme: 'dark' as const }
+  { name: 'zoom200-light', width: 720, height: 450, colorScheme: 'light' as const, zoom: 2 },
+  { name: 'zoom200-dark', width: 720, height: 450, colorScheme: 'dark' as const, zoom: 2 }
 ]
 
 test('restored Header language selects and consecutive action are edition-neutral at every required viewport', async () => {
@@ -94,6 +94,7 @@ async function captureEdition(edition: Edition): Promise<Map<string, Capture>> {
     for (const variant of variants) {
       await page.setViewportSize({ width: variant.width, height: variant.height })
       await page.emulateMedia({ colorScheme: variant.colorScheme, reducedMotion: 'reduce' })
+      await setWindowZoom(app, 'zoom' in variant ? variant.zoom : 1)
       await expect(header).toBeVisible()
       await expect(meeting).toBeVisible()
       await expect(mine).toBeVisible()
@@ -110,10 +111,9 @@ async function captureEdition(edition: Edition): Promise<Map<string, Capture>> {
         const languageSelects = [...document.querySelectorAll<HTMLElement>('[data-language-shared-root="header"] select')]
         const requiredElements: Array<readonly [string, HTMLElement | undefined]> = [
           ['.listen-toggle', document.querySelector<HTMLElement>('.listen-toggle') ?? undefined],
-          ['.live-switch', document.querySelector<HTMLElement>('.live-switch') ?? undefined],
+          ['.performance-toggle', document.querySelector<HTMLElement>('.performance-toggle') ?? undefined],
           ['header meeting select', languageSelects[0]],
           ['header self select', languageSelects[1]],
-          ['header account action', document.querySelector<HTMLElement>('.billing-header-button, [data-commercial-account-action]') ?? undefined],
           ['.settings-btn', document.querySelector<HTMLElement>('.settings-btn') ?? undefined],
           ['.interpret-btn', document.querySelector<HTMLElement>('.interpret-btn') ?? undefined],
           ['.draft', document.querySelector<HTMLElement>('.draft') ?? undefined],
@@ -143,12 +143,16 @@ async function captureEdition(edition: Edition): Promise<Map<string, Capture>> {
             bottom: rect.bottom,
             width: rect.width,
             height: rect.height,
-            hit: hit === element || element.contains(hit)
+            hit: hit === element || element.contains(hit),
+            hitElement: hit instanceof HTMLElement ? `${hit.tagName}.${hit.className}` : String(hit)
           }
         })()] : [])
         return {
           width: document.documentElement.scrollWidth,
           viewport: innerWidth,
+          clientWidth: document.documentElement.clientWidth,
+          visualViewport: window.visualViewport?.width,
+          devicePixelRatio,
           viewportHeight: innerHeight,
           mainLeft: main?.left,
           mainRight: main?.right,
@@ -161,6 +165,9 @@ async function captureEdition(edition: Edition): Promise<Map<string, Capture>> {
           speakbar
         }
       })
+      const directory = join(artifacts, edition)
+      mkdirSync(directory, { recursive: true })
+      await page.screenshot({ path: join(directory, `header-${variant.name}-viewport.png`) })
       expect(geometry.width, `${edition} ${variant.name} x overflow`).toBeLessThanOrEqual(geometry.viewport)
       if (variant.width === 320) {
         expect(geometry.mainLeft).toBe(0)
@@ -171,16 +178,15 @@ async function captureEdition(edition: Edition): Promise<Map<string, Capture>> {
         { text: '自分の言語', visible: true }
       ])
       for (const control of geometry.controls) {
-        expect(control.left).toBeGreaterThanOrEqual(0)
-        expect(control.right).toBeLessThanOrEqual(variant.width)
-        expect(control.height).toBeGreaterThanOrEqual(36)
+        expect(control.left, `${edition} ${variant.name} language control left`).toBeGreaterThanOrEqual(0)
+        expect(control.right, `${edition} ${variant.name} language control right; viewport=${geometry.viewport}, client=${geometry.clientWidth}, visual=${geometry.visualViewport}, dpr=${geometry.devicePixelRatio}, document=${geometry.width}`).toBeLessThanOrEqual(geometry.viewport)
+        expect(control.height, `${edition} ${variant.name} language control height`).toBeGreaterThanOrEqual(36)
       }
       expect(geometry.required.map((item) => item.selector)).toEqual([
         '.listen-toggle',
-        '.live-switch',
+        '.performance-toggle',
         'header meeting select',
         'header self select',
-        ...(edition === 'commercial' ? ['header account action'] : []),
         '.settings-btn',
         '.interpret-btn',
         '.draft',
@@ -188,22 +194,33 @@ async function captureEdition(edition: Edition): Promise<Map<string, Capture>> {
       ])
       for (const item of geometry.required) {
         expect(item.left, `${variant.name} ${item.selector} left`).toBeGreaterThanOrEqual(0)
-        expect(item.right, `${variant.name} ${item.selector} right`).toBeLessThanOrEqual(variant.width)
-        expect(item.top, `${variant.name} ${item.selector} top`).toBeGreaterThanOrEqual(0)
-        expect(item.bottom, `${variant.name} ${item.selector} bottom`).toBeLessThanOrEqual(geometry.viewportHeight)
+        expect(item.right, `${variant.name} ${item.selector} right`).toBeLessThanOrEqual(geometry.viewport)
         expect(item.width, `${variant.name} ${item.selector} width`).toBeGreaterThanOrEqual(28)
         expect(item.height, `${variant.name} ${item.selector} height`).toBeGreaterThanOrEqual(28)
-        expect(item.hit, `${variant.name} ${item.selector} hit target`).toBe(true)
+        if (!('zoom' in variant)) {
+          expect(item.top, `${variant.name} ${item.selector} top`).toBeGreaterThanOrEqual(0)
+          expect(item.bottom, `${variant.name} ${item.selector} bottom`).toBeLessThanOrEqual(geometry.viewportHeight)
+          expect(item.hit, `${variant.name} ${item.selector} hit target; center resolved to ${item.hitElement}`).toBe(true)
+        }
       }
       for (const item of geometry.speakbar) {
         expect(item.left, `${variant.name} ${item.className} left`).toBeGreaterThanOrEqual(0)
-        expect(item.right, `${variant.name} ${item.className} right`).toBeLessThanOrEqual(variant.width)
+        expect(item.right, `${variant.name} ${item.className} right`).toBeLessThanOrEqual(geometry.viewport)
         expect(item.scrollWidth, `${variant.name} ${item.className} text must not be clipped`).toBeLessThanOrEqual(item.clientWidth + 1)
       }
 
-      const directory = join(artifacts, edition)
-      mkdirSync(directory, { recursive: true })
-      await page.screenshot({ path: join(directory, `header-${variant.name}-viewport.png`) })
+      if ('zoom' in variant) {
+        // At 200%, vertical scrolling is allowed by WCAG reflow; prove the
+        // meeting actions remain reachable instead of demanding one-screen fit.
+        for (const action of [interpret, page.locator('.send')]) {
+          await action.scrollIntoViewIfNeeded()
+          const box = await action.boundingBox()
+          expect(box?.y ?? -1, `${variant.name} vertically reachable action`).toBeGreaterThanOrEqual(0)
+          expect((box?.y ?? 0) + (box?.height ?? 0), `${variant.name} vertically reachable action`).toBeLessThanOrEqual(geometry.viewportHeight)
+        }
+        await page.evaluate(() => window.scrollTo(0, 0))
+      }
+
       const png = await header.screenshot({ path: join(directory, `header-${variant.name}-controls.png`) })
       captures.set(variant.name, {
         dom: (await header.evaluate((element) => element.outerHTML)).replace(/\saria-busy="[^"]*"/gu, ''),
@@ -212,29 +229,48 @@ async function captureEdition(edition: Edition): Promise<Map<string, Capture>> {
       })
     }
     await page.setViewportSize({ width: 900, height: 592 })
+    await setWindowZoom(app, 1)
     await page.locator('button.settings-btn').click()
     const settings = page.getByRole('dialog', { name: '設定' })
     const settingsScroll = settings.locator('.modal-scroll-content')
     await expect(settings).toBeVisible()
-    const headings = await settingsScroll.locator('h3,h4').allTextContents()
-    expect(headings[0]).toBe('処理モード')
-    expect(headings.at(-1)).toBe('言語')
+    await expect(settingsScroll.getByRole('heading', { name: '一般' })).toBeVisible()
+    await expect(settings.getByLabel('アプリの表示言語')).toBeVisible()
+    await expect(settings.getByRole('checkbox', { name: /ブースト切替前に確認/u })).toBeChecked()
+    await expect(settings.getByRole('radio')).toHaveCount(0)
+    const settingsDirectory = join(artifacts, edition)
+    await page.screenshot({ path: join(settingsDirectory, 'settings-general-900x592.png') })
+    await settings.getByRole('button', { name: '言語' }).click()
+    await expect(settingsScroll.getByRole('heading', { name: '言語' })).toBeVisible()
     await expect(settings.getByLabel('自分の言語', { exact: true })).toHaveValue('ja')
     await expect(settings.getByLabel('会議で使う相手の言語', { exact: true })).toHaveValue('en')
     const languageSettings = settings.locator('[data-language-shared-root="settings"]')
     await expect(languageSettings.getByRole('searchbox')).toHaveCount(0)
     await expect(languageSettings.getByRole('checkbox')).toHaveCount(0)
     await expect(languageSettings.getByRole('table')).toHaveCount(0)
-    const settingsDirectory = join(artifacts, edition)
-    await page.screenshot({ path: join(settingsDirectory, 'settings-important-first-900x592.png') })
-    await settingsScroll.evaluate((element) => { element.scrollTop = element.scrollHeight })
-    await page.screenshot({ path: join(settingsDirectory, 'settings-language-last-900x592.png') })
+    await page.screenshot({ path: join(settingsDirectory, 'settings-language-900x592.png') })
+    await settings.getByRole('button', { name: 'アカウント' }).click()
+    await expect(settingsScroll.getByRole('heading', { name: 'アカウント', exact: true })).toBeVisible()
+    await page.screenshot({ path: join(settingsDirectory, 'settings-account-900x592.png') })
+    await settings.getByRole('button', { name: /料金と利用状況/u }).click()
+    const billing = page.getByRole('dialog', { name: '料金と利用状況' })
+    await expect(billing).toBeVisible()
+    await expect(billing).toHaveAttribute('data-billing-presentation', 'decision')
+    await page.screenshot({ path: join(settingsDirectory, 'billing-decision-900x592.png') })
+    await billing.getByRole('button', { name: '料金と利用状況を閉じる' }).click()
+    await expect(settings).toBeVisible()
     expect(networkRequests).toEqual([])
     expect(app.windows()).toHaveLength(1)
     return captures
   } finally {
     await app.close()
   }
+}
+
+async function setWindowZoom(app: ElectronApplication, factor: number): Promise<void> {
+  await app.evaluate(({ BrowserWindow }, zoomFactor) => {
+    BrowserWindow.getAllWindows()[0]?.webContents.setZoomFactor(zoomFactor)
+  }, factor)
 }
 
 function buildEdition(edition: Edition): void {
@@ -255,6 +291,7 @@ async function launchEdition(
       ...process.env,
       NODE_ENV: 'test',
       JIDO_E2E: '1',
+      JIDO_E2E_UI_LANGUAGE: 'ja',
       JIDO_E2E_UI_PARITY: '1',
       JIDO_E2E_LANGUAGE_LOCALE: 'ja-JP',
       JIDO_PROCESSING_MODE: 'local',
@@ -280,6 +317,7 @@ async function launchDiffHelper(): Promise<{ app: ElectronApplication; page: Pag
       ...process.env,
       NODE_ENV: 'test',
       JIDO_E2E: '1',
+      JIDO_E2E_UI_LANGUAGE: 'ja',
       JIDO_E2E_UI_PARITY: '1',
       JIDO_E2E_UI_PARITY_DIFF: '1',
       JIDO_E2E_LANGUAGE_LOCALE: 'ja-JP',

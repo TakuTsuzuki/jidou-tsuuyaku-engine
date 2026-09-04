@@ -68,8 +68,8 @@ export const config = {
     heartbeatIntervalMs: 10_000
   },
   /**
-   * S32-2: クラウド活性(オンライン+APIキー)の監視。プローブはOpenAI到達性の軽量HEAD
-   * (401応答でも「到達」)。判定純関数は@shared/cloudHealth。
+   * S61: Personal Boost入場前のprovider認証probe。
+   * 2xxだけを利用可能とし、未判定や401をcloud activeにしない。
    */
   cloudHealth: {
     probeUrl: e2eCloudHealthProbe || 'https://api.openai.com/v1/models',
@@ -102,7 +102,7 @@ export const config = {
     helperSrc: join(projectRoot, 'scripts/llm-apple.swift'),
     helperBin: join(projectRoot, 'vendor/bin/llm-apple'),
     label: 'Apple Intelligence (on-device)',
-    /** オンデバイスFMのコンテキストは約4Kトークン。超過分は古い側から切り詰める */
+    /** オンデバイスFMのコンテキストは約4Kトークン。超過要求は生成前に拒否する */
     maxPromptChars: 6_000,
     /** deltaが途絶したらエラー化する無応答タイムアウト(生成中はdeltaが継続的に届く) */
     inactivityTimeoutMs: 30_000,
@@ -400,7 +400,7 @@ export const config = {
     intervalMs: 5 * 60_000,
     /** 直近の確定からこの時間は生成を遅らせる(発話の途中で走らせない) */
     quietMs: 4_000,
-    /** S49-1: 全発言を順次統合するときの1チャンク入力上限(各発言は分割しない) */
+    /** S49: 根拠抽出のtoken上限。文字上限も同時に満たし、長い1発言は根拠IDを保って分割する。 */
     sourceChunkMaxTokens: 2_000
   },
   /** R13: 過去会議プロファイルの注入上限(Listen翻訳文脈・Realtime通訳文脈で共用) */

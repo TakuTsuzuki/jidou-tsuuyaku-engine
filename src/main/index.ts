@@ -25,8 +25,11 @@ import type {
   ListenOptions,
   LoopbackResult,
   ProcessingMode,
+  SetupSummary,
+  UiLanguage,
   UserSettings
 } from '@shared/types'
+import { resolveUiLanguage, uiText } from '@shared/uiLanguage'
 import { config } from './config'
 import { createCommercialEdition, EDITION } from '@edition/main'
 import { startDebugServer } from './debugServer'
@@ -46,10 +49,17 @@ import { appRoot } from './paths'
 import { meetingStamp } from '@shared/stamp'
 import { applyGainInt16, downsample48to16, downsample48to24, STT_LANE_GAIN, toArrayBuffer } from '@shared/pcm'
 import { ListenPipeline } from './listen'
-import { getProcessingMode, setProcessingMode } from './pipeline/llm'
+import {
+  configureManagedCloudLlmProvider,
+  getProcessingMode,
+  setProcessingMode
+} from './pipeline/llm'
 import { configureCloudSttAvailability, getCloudHealth } from './cloudHealth'
 import { configureOpenAiCredentials, getOpenAiApiKey } from './credentials'
-import { commercialProviderBootstrap } from './editionProviderBootstrap'
+import {
+  commercialProviderBootstrap,
+  shouldAttachCommercialRelay
+} from './editionProviderBootstrap'
 // S33-2/S33-3: 外部プロセスの取得・全停止とデバイス操作は単一マネージャ(helperProcesses)経由
 import {
   audioDeviceStatus,
@@ -75,6 +85,36 @@ import {
   toSafeSettings
 } from './settings'
 import { SpeakController } from './speak'
+import {
+  coordinateMeetingModeSelection,
+  createMeetingSimultaneousHandler,
+  PendingMeetingModeTransition,
+  SimultaneousIntentAuthority
+} from './meetingProcessingMode'
+import {
+  activateBoost,
+  beginBoostAdmission,
+  beginLeavingBoost,
+  boostIntentIsCurrent,
+  boostSelected,
+  degradeBoost,
+  localProcessing,
+  meetingScope,
+  readyBoost,
+  recoverBoost,
+  startBoost,
+  withBoostAllowance,
+  withSimultaneousRuntime,
+  type AdmissionProof,
+  type BoostDegradedReason,
+  type BoostEntry,
+  type CoreLaneSnapshot,
+  type MeetingProcessingState
+} from '@shared/processingState'
+import {
+  ProcessingStateOwner,
+  type LeaveCleanupToken
+} from './processingStateOwner'
 import { LanguageBootstrap } from './language/LanguageBootstrap'
 import { LanguageRuntimeCoordinator } from './language/LanguageRuntimeCoordinator'
 import { SpeakLanguageSwitchBoundary } from './speak/languageSwitch'
@@ -168,7 +208,18 @@ const runtimeEpochs = createEpochRegistry()
 const meetingRuntime = new MeetingRuntimeCoordinator(runtimeEpochs)
 let stopFn: (() => void) | null = null
 let listenTapLifecycle: CaptureTapLifecycle | null = null
-let pendingProcessingMode: ProcessingMode | null = null
+const pendingProcessingMode = new PendingMeetingModeTransition()
+let processingModeTransitionGeneration = 0
+let meetingModeIntentGeneration = 0
+let processingStateOwner: ProcessingStateOwner | null = null
+let processingModeTransition: Promise<void> = Promise.resolve()
+let directBoostReadyTransition: {
+  authority: MeetingProcessingState
+  promise: Promise<boolean>
+} | null = null
+let commercialMinutesRecoveryTimer: ReturnType<typeof setTimeout> | null = null
+let commercialMinutesRecoveryGeneration = 0
+const simultaneousIntent = new SimultaneousIntentAuthority()
 let commercialEdition: ReturnType<typeof createCommercialEdition> | null = null
 let pendingCommercialDeepLink: string | null = null
 let purchaseRecoveryFlight: Promise<void> | null = null
@@ -184,6 +235,8 @@ const languageUiParityRun =
   process.env.JIDO_E2E === '1' &&
   process.env.NODE_ENV === 'test' &&
   !app.isPackaged
+const commercialUiPreviewRun = languageUiParityRun &&
+  process.env.JIDO_E2E_COMMERCIAL_UI_PREVIEW === '1'
 const parityFixtureRequested =
   process.env.JIDO_E2E_UI_PARITY === '1' &&
   process.env.JIDO_E2E === '1' &&
@@ -214,11 +267,14 @@ function showBillingNotification(kind: 'warning-10' | 'exhausted'): void {
   const cloudGeneration = languageBootstrap?.controller.currentCloudAttempt()?.activeEpoch ?? null
   if (!meetingId ||
     !billingNotificationDedupe?.claim({ meetingId, cloudGeneration, eventKind: kind })) return
+  const language = currentUiLanguage()
   const notification = new Notification({
-    title: kind === 'exhausted' ? '会議は続いています' : 'クラウド利用枠が少なくなっています',
+    title: kind === 'exhausted'
+      ? uiText(language, '会議は続いています', 'Your meeting is continuing')
+      : uiText(language, 'クラウド利用枠が少なくなっています', 'Cloud allowance is running low'),
     body: kind === 'exhausted'
-      ? 'クラウド処理を停止し、利用可能なローカル処理で続行しています。'
-      : 'アプリで料金と利用状況をご確認ください。'
+      ? uiText(language, 'クラウド処理を停止し、利用可能なローカル処理で続行しています。', 'Cloud processing stopped. The meeting is continuing with available on-device processing.')
+      : uiText(language, 'アプリで料金と利用状況をご確認ください。', 'Check plans and usage in the app.')
   })
   notification.on('click', () => {
     withUsableWindow(cockpit, (window) => {
@@ -235,7 +291,8 @@ function showBillingNotification(kind: 'warning-10' | 'exhausted'): void {
 
 function showCreditExpiryNotifications(facts: readonly CommercialCreditExpiryFact[]): void {
   for (const fact of facts) {
-    const presentation = creditExpiryNotificationPresentation(fact)
+    const language = currentUiLanguage()
+    const presentation = creditExpiryNotificationPresentation(fact, language === 'ja' ? 'ja-JP' : 'en-US')
     if (!presentation) continue
     if (!creditExpiryNotificationDedupe?.claim(fact)) continue
     listen?.announceMessage(presentation.message)
@@ -249,12 +306,43 @@ function showCreditExpiryNotifications(facts: readonly CommercialCreditExpiryFac
   }
 }
 
-/** S20-1/S20-3: 実効モードの変更はSpeak idle境界だけで行う。 */
-async function applyProcessingMode(mode: ProcessingMode): Promise<void> {
-  setProcessingMode(mode)
-  await listen.refreshProviders().catch((err) => {
-    listen.announceMessage(`処理モードの切替に失敗: ${(err as Error).message}`)
-  })
+/**
+ * S20-1/S20-3(v2): 実効モードと稼働中STTの世代交代を1本の直列barrierにする。
+ * 後着操作を最終正とし、「表示はLocalだが旧cloud sessionが課金継続」を防ぐ。
+ */
+async function applyProcessingMode(
+  mode: ProcessingMode,
+  options: { suppressSuccess?: boolean; deferAudioUntilProcessingCommit?: boolean } = {}
+): Promise<void> {
+  const generation = ++processingModeTransitionGeneration
+  processingModeTransition = processingModeTransition
+    .catch(() => undefined)
+    .then(async () => {
+      if (generation !== processingModeTransitionGeneration) return
+      if (mode === 'cloud' && options.deferAudioUntilProcessingCommit === true) {
+        listen.holdProviderEffectsUntilProcessingCommit()
+      }
+      setProcessingMode(mode)
+      await listen.refreshProviders()
+      if (generation !== processingModeTransitionGeneration) return
+      await listen.restartSttForProviderChange({
+        forceLocal: mode === 'local',
+        deferAudioUntilProcessingCommit:
+          mode === 'cloud' && options.deferAudioUntilProcessingCommit === true,
+        successMessage: options.suppressSuccess
+          ? undefined
+          : mode === 'local'
+            ? '端末内処理に切り替えました'
+            : 'ブーストに切り替えました'
+      })
+    })
+  try {
+    await processingModeTransition
+  } catch (error) {
+    console.warn('[processing] provider transition failed', error)
+    listen.announceMessage('処理モードを切り替えられませんでした。会議は現在の処理で継続しています。')
+    throw new Error('processing_mode_transition_failed')
+  }
 }
 
 /**
@@ -268,11 +356,354 @@ function effectiveProcessingMode(saved: ProcessingMode): ProcessingMode {
   return saved === 'cloud' && !getCloudHealth().isActive() ? 'local' : saved
 }
 
+function relayReasonToBoostDegraded(reason: string): BoostDegradedReason {
+  if (reason === 'quota_exhausted') return 'quota_exhausted'
+  if (reason === 'forbidden') return 'account_blocked'
+  if (reason === 'connection_failed' || reason === 'stale_token') return 'connection_failed'
+  return 'service_unavailable'
+}
+
+function processingSnapshot(): MeetingProcessingState {
+  return processingStateOwner?.snapshot() ?? listen?.getStatus().processingState ?? localProcessing({ kind: 'checking' })
+}
+
+function publishProcessingState(state: MeetingProcessingState): void {
+  if (processingStateOwner) {
+    processingStateOwner.dispatch({ type: 'replace', state })
+    return
+  }
+  listen.setProcessingState(state)
+}
+
+function publishLeaveCleanupCompleted(
+  token: LeaveCleanupToken | null,
+  state: Extract<MeetingProcessingState, { kind: 'local' }>
+): void {
+  if (processingStateOwner && token) {
+    processingStateOwner.dispatch({ type: 'leave_cleanup_completed', token, state })
+    return
+  }
+  // A concurrent cleanup owner (notably authority loss) keeps terminal
+  // publication. Callers may still perform their local effects but cannot
+  // complete someone else's leaving transaction.
+  if (!processingStateOwner || processingStateOwner.snapshot().kind !== 'boost_leaving') {
+    publishProcessingState(state)
+  }
+}
+
+function publishBoostEntry(entry: BoostEntry): void {
+  if (processingStateOwner) {
+    processingStateOwner.dispatch({ type: 'entry_resolved', entry })
+    return
+  }
+  listen.setBoostEntry(entry)
+}
+
+function publishBoostDegraded(reason: BoostDegradedReason): void {
+  if (processingStateOwner) {
+    processingStateOwner.dispatch({ type: 'cloud_degraded', reason })
+    return
+  }
+  listen.setBoostDegraded(reason)
+}
+
+function relayCoreLanesReady(lanes: CoreLaneSnapshot): boolean {
+  return lanes.remoteStt === 'cloud' && lanes.myStt === 'cloud' && lanes.translation === 'cloud'
+}
+
+function allCoreLanesReady(lanes: CoreLaneSnapshot): boolean {
+  return relayCoreLanesReady(lanes) && lanes.minutes === 'cloud'
+}
+
+function cancelCommercialMinutesRecovery(): void {
+  commercialMinutesRecoveryGeneration += 1
+  if (commercialMinutesRecoveryTimer) clearTimeout(commercialMinutesRecoveryTimer)
+  commercialMinutesRecoveryTimer = null
+}
+
+function scheduleCommercialMinutesRecovery(
+  authority: Extract<MeetingProcessingState, { kind: 'boost_degraded' }>,
+  relayEpoch: number,
+  accountGeneration: number,
+  attempt = 0
+): void {
+  cancelCommercialMinutesRecovery()
+  const recoveryGeneration = commercialMinutesRecoveryGeneration
+  const delays = [2_000, 5_000, 15_000] as const
+  const delay = delays[Math.min(attempt, delays.length - 1)]
+  commercialMinutesRecoveryTimer = setTimeout(() => {
+    commercialMinutesRecoveryTimer = null
+    void (async () => {
+      const current = processingSnapshot()
+      const relay = commercialEdition?.relay
+      if (recoveryGeneration !== commercialMinutesRecoveryGeneration ||
+        current.kind !== 'boost_degraded' || current.reason !== 'minutes_unavailable' ||
+        current.scope.generation !== authority.scope.generation ||
+        current.scope.meetingId !== authority.scope.meetingId || current.intentId !== authority.intentId ||
+        commercialEdition?.authorityGeneration?.() !== accountGeneration ||
+        relay?.currentCloudAttempt()?.activeEpoch !== relayEpoch) return
+
+      commercialEdition?.managedLlm?.retryAvailability()
+      const minutesCloud = await listen.refreshMinutesProvider().catch(() => false)
+      const afterRefresh = processingSnapshot()
+      if (recoveryGeneration !== commercialMinutesRecoveryGeneration ||
+        afterRefresh.kind !== 'boost_degraded' || afterRefresh.reason !== 'minutes_unavailable' ||
+        afterRefresh.scope.generation !== authority.scope.generation ||
+        afterRefresh.intentId !== authority.intentId ||
+        commercialEdition?.authorityGeneration?.() !== accountGeneration ||
+        relay?.currentCloudAttempt()?.activeEpoch !== relayEpoch) return
+
+      const lanes = listen.processingLaneSnapshot()
+      if (minutesCloud && allCoreLanesReady(lanes)) {
+        const starting = recoverBoost(afterRefresh, {
+          revision: `minutes-ready-${relayEpoch}-${attempt}`,
+          checkedAt: new Date().toISOString()
+        })
+        if (starting.kind === 'boost_starting') {
+          publishProcessingState(activateBoost(starting, undefined, lanes))
+        }
+        return
+      }
+      const boundedDone = attempt >= delays.length - 1
+      const degraded = degradeBoost(afterRefresh, 'minutes_unavailable', {
+        lanes,
+        recovery: boundedDone ? 'after_user_action' : 'automatic_bounded'
+      })
+      publishProcessingState(degraded)
+      if (!boundedDone && degraded.kind === 'boost_degraded') {
+        scheduleCommercialMinutesRecovery(degraded, relayEpoch, accountGeneration, attempt + 1)
+      }
+    })()
+  }, delay)
+  commercialMinutesRecoveryTimer.unref?.()
+}
+
+async function degradeCommercialMinutes(
+  reason: 'minutes_unavailable' | 'provider_unavailable' = 'minutes_unavailable'
+): Promise<void> {
+  const before = processingSnapshot()
+  if (before.kind !== 'boost_active' &&
+    !(before.kind === 'boost_degraded' && before.reason === reason)) return
+  await listen.refreshMinutesProvider().catch(() => false)
+  const current = processingSnapshot()
+  if ((current.kind !== 'boost_active' &&
+    !(current.kind === 'boost_degraded' && current.reason === reason)) ||
+    current.scope.generation !== before.scope.generation || current.intentId !== before.intentId) return
+  const lanes = listen.processingLaneSnapshot()
+  const degraded = degradeBoost(current, reason, {
+    lanes,
+    recovery: reason === 'minutes_unavailable' ? 'automatic_bounded' : 'none'
+  })
+  publishProcessingState(degraded)
+  if (reason !== 'minutes_unavailable') return
+  const relayEpoch = commercialEdition?.relay?.currentCloudAttempt()?.activeEpoch
+  const accountGeneration = commercialEdition?.authorityGeneration?.()
+  if (degraded.kind === 'boost_degraded' && relayEpoch !== undefined && accountGeneration !== undefined) {
+    scheduleCommercialMinutesRecovery(degraded, relayEpoch, accountGeneration)
+  }
+}
+
+async function stopCommercialCloudBundle(
+  reason: 'quota_exhausted' | 'account_blocked'
+): Promise<void> {
+  cancelCommercialMinutesRecovery()
+  const before = processingSnapshot()
+  if (before.kind !== 'boost_active' && before.kind !== 'boost_degraded') return
+  const relay = commercialEdition?.relay
+
+  // Revoke relay PCM/flush and user-requested outbound audio before awaiting
+  // provider replacement. A minutes 402/403 is a bundle-wide authority fact,
+  // not an isolated model outage.
+  simultaneousIntent.requestOff()
+  relay?.stopForExternalFailure(reason === 'quota_exhausted' ? 'quota_exhausted' : 'forbidden')
+  const stopSimultaneous = speak.phaseNow() === 'live'
+    ? speak.stopLive().catch(() => undefined)
+    : Promise.resolve(speak.phaseNow() === 'idle' ? undefined : speak.cancel())
+  await Promise.all([
+    stopSimultaneous,
+    // A quota stop keeps the selected attempt identity so the established
+    // slow retry / credited wake path can obtain fresh server proof. Policy
+    // revocation is terminal and therefore performs strict attempt cleanup.
+    reason === 'account_blocked'
+      ? languageRuntime?.deactivateCloudForLocal() ?? Promise.resolve()
+      : Promise.resolve()
+  ])
+  await applyProcessingMode('local', { suppressSuccess: true }).catch(() => undefined)
+
+  const current = processingSnapshot()
+  if ((current.kind !== 'boost_active' && current.kind !== 'boost_degraded') ||
+    current.scope.generation !== before.scope.generation || current.intentId !== before.intentId) return
+  publishProcessingState(degradeBoost(current, reason, {
+    lanes: listen.processingLaneSnapshot(),
+    recovery: reason === 'quota_exhausted' ? 'after_user_action' : 'none'
+  }))
+  publishSimultaneousRuntime('recovery_required')
+  if (reason === 'quota_exhausted') showBillingNotification('exhausted')
+}
+
+function handleManagedLlmFailure(
+  reason: 'minutes_unavailable' | 'quota_exhausted' | 'account_blocked' | 'provider_unavailable'
+): void {
+  if (reason === 'quota_exhausted' || reason === 'account_blocked') {
+    void stopCommercialCloudBundle(reason)
+    return
+  }
+  void degradeCommercialMinutes(reason)
+}
+
+function publishSimultaneousRuntime(
+  simultaneous: 'starting' | 'on' | 'stopping' | 'off' | 'recovery_required'
+): void {
+  const current = processingSnapshot()
+  const next = withSimultaneousRuntime(current, simultaneous)
+  if (next !== current) publishProcessingState(next)
+}
+
+function meetingScopeNow(generation = meetingModeIntentGeneration): ReturnType<typeof meetingScope> {
+  return meetingScope(generation, listen.currentMeetingId())
+}
+
+function cloudEffectsCommitted(): boolean {
+  const state = processingSnapshot()
+  return state.kind === 'boost_active' ||
+    (state.kind === 'boost_degraded' && Object.values(state.lanes).some((lane) => lane === 'cloud'))
+}
+
+function boostCloudActive(): boolean {
+  const state = processingSnapshot()
+  return state.kind === 'boost_active' ||
+    (state.kind === 'boost_degraded' && relayCoreLanesReady(state.lanes))
+}
+
+function boostIntentCanStart(generation: number, intentId: string): boolean {
+  const state = processingSnapshot()
+  return state.kind !== 'boost_active' && boostIntentIsCurrent(state, generation, intentId)
+}
+
+function boostIntentStillOwnsResult(generation: number, intentId: string): boolean {
+  return boostIntentIsCurrent(processingSnapshot(), generation, intentId)
+}
+
+/**
+ * Personal/BYOK transport readiness is not cloud-effect authority. Hold both
+ * STT journals until the exact processing revision is committed as active,
+ * mirroring the relay cloudEffectEpoch gate.
+ */
+function activateDirectBoostForCurrentMeeting(
+  generation: number,
+  intentId: string
+): Promise<boolean> {
+  const authority = processingSnapshot()
+  if (!boostIntentCanStart(generation, intentId)) return Promise.resolve(false)
+  if (directBoostReadyTransition?.authority === authority) {
+    return directBoostReadyTransition.promise
+  }
+  const promise = (async (): Promise<boolean> => {
+    if (speak.phaseNow() !== 'idle') await speak.waitUntilIdle()
+    if (processingSnapshot() !== authority || !boostIntentCanStart(generation, intentId)) return false
+    try {
+      await applyProcessingMode('cloud', {
+        deferAudioUntilProcessingCommit: true
+      })
+    } catch {
+      return false
+    }
+    if (processingSnapshot() !== authority || !boostIntentCanStart(generation, intentId) ||
+      !listen.cloudCoreReady()) return false
+    const starting = authority.kind === 'boost_degraded'
+      ? recoverBoost(authority, {
+          revision: `direct-ready-${generation}`,
+          checkedAt: new Date().toISOString()
+        })
+      : authority
+    if (starting.kind !== 'boost_starting') return false
+    publishProcessingState(activateBoost(starting))
+    const committed = processingSnapshot()
+    const accepted = committed.kind === 'boost_active' &&
+      committed.scope.generation === generation && committed.intentId === intentId
+    if (accepted) listen.releaseProviderEffectsAfterProcessingCommit()
+    return accepted
+  })()
+  directBoostReadyTransition = { authority, promise }
+  void promise.finally(() => {
+    if (directBoostReadyTransition?.promise === promise) directBoostReadyTransition = null
+  })
+  return promise
+}
+
+function desiredProcessingMode(_savedDefault: ProcessingMode): ProcessingMode {
+  return cloudEffectsCommitted() ? effectiveProcessingMode('cloud') : 'local'
+}
+
+async function applyProcessingModeAtBoundary(
+  mode: ProcessingMode,
+  options: { suppressSuccess?: boolean; deferAudioUntilProcessingCommit?: boolean } = {}
+): Promise<void> {
+  // Explicit Local closes the cloud attempt/provider before publishing the
+  // effective local STT generation. When queued for a consecutive utterance,
+  // this entire operation runs only after that utterance reaches idle.
+  if (mode === 'local') await languageRuntime?.deactivateCloudForLocal()
+  if (mode === getProcessingMode()) return
+  await applyProcessingMode(mode, options)
+}
+
+async function applyOrQueueProcessingMode(
+  mode: ProcessingMode,
+  options: { suppressSuccess?: boolean; meetingIntentGeneration?: number } = {}
+): Promise<void> {
+  const intentGeneration = options.meetingIntentGeneration ?? meetingModeIntentGeneration
+  if (process.env.JIDO_PROCESSING_MODE || (mode !== 'local' && mode === getProcessingMode())) return
+  if (speak.phaseNow() === 'idle') {
+    pendingProcessingMode.clear()
+    await applyProcessingModeAtBoundary(mode, options)
+  } else {
+    pendingProcessingMode.queue({
+      mode,
+      meetingIntentGeneration: intentGeneration,
+      suppressSuccess: options.suppressSuccess
+    })
+  }
+}
+
+async function restoreDefaultProcessingMode(
+  cause: 'meeting_ended' | 'authority_lost' = 'meeting_ended',
+  entry: BoostEntry = { kind: 'checking' }
+): Promise<void> {
+  cancelCommercialMinutesRecovery()
+  const previous = processingSnapshot()
+  let leaveToken: LeaveCleanupToken | null = null
+  if (boostSelected(previous) && previous.kind !== 'boost_leaving') {
+    const leaving = beginLeavingBoost(previous, cause, [
+      'audio_route', 'simultaneous', 'cloud_session', 'retry',
+      ...(cause === 'authority_lost' ? ['account' as const] : [])
+    ])
+    publishProcessingState(leaving)
+    if (processingSnapshot() === leaving) {
+      leaveToken = processingStateOwner?.captureLeaveCleanup() ?? null
+    }
+  }
+  meetingModeIntentGeneration += 1
+  simultaneousIntent.requestOff()
+  try {
+    await applyOrQueueProcessingMode('local')
+  } catch (error) {
+    if (leaveToken) {
+      processingStateOwner?.dispatch({ type: 'leave_cleanup_failed', token: leaveToken })
+    }
+    throw error
+  }
+  publishLeaveCleanupCompleted(leaveToken, localProcessing(
+    entry, meetingScopeNow(), 'idle'
+  ))
+}
+
 function applyPendingProcessingMode(): void {
-  const mode = pendingProcessingMode
-  if (!mode || !speak || speak.phaseNow() !== 'idle') return
-  pendingProcessingMode = null
-  void applyProcessingMode(mode)
+  if (!speak || speak.phaseNow() !== 'idle') return
+  const pending = pendingProcessingMode.takeIfCurrent(meetingModeIntentGeneration)
+  if (!pending) return
+  void applyProcessingModeAtBoundary(pending.mode, {
+    suppressSuccess: pending.suppressSuccess
+  })
 }
 
 /**
@@ -332,6 +763,13 @@ function openMicPrivacySettings(): void {
     .catch(() => {})
 }
 
+function currentUiLanguage(): UiLanguage {
+  const preference = loadSettings({
+    deferOpenAiCredential: String(EDITION) === 'commercial'
+  }).uiLanguage
+  return resolveUiLanguage(preference, app.getLocale())
+}
+
 function createCockpit(screenShareProtection: boolean, onVisible?: () => void): BrowserWindow {
   const window = new BrowserWindow({
     width: 1280,
@@ -364,11 +802,15 @@ function createCockpit(screenShareProtection: boolean, onVisible?: () => void): 
   // 「APIキー未設定・クラウドに切り替わらない」として現れた。タイトルで恒久表示する
   // (ページ内容には触れないのでUI parityスクリーンショットへ影響しない)
   if (isEphemeralUserData(app.getPath('userData'), defaultTmpRoots(tmpdir()))) {
-    const marker = '自動通訳くん [検証用の一時プロファイル — 本番設定は読まれていません]'
-    window.setTitle(marker)
+    const marker = (): string => uiText(
+      currentUiLanguage(),
+      '自動通訳くん [検証用の一時プロファイル — 本番設定は読まれていません]',
+      '自動通訳くん [Temporary test profile — production settings are not loaded]'
+    )
+    window.setTitle(marker())
     window.on('page-title-updated', (event) => {
       event.preventDefault()
-      withUsableWindow(window, (usableWindow) => usableWindow.setTitle(marker))
+      withUsableWindow(window, (usableWindow) => usableWindow.setTitle(marker()))
     })
   }
   // S22: 画面共有・録画にコクピットを映さない(既定ON。設定でOFF可)。
@@ -378,7 +820,7 @@ function createCockpit(screenShareProtection: boolean, onVisible?: () => void): 
     void recoverPurchaseSingleFlight()
   })
   // S26-8⑥: 選択テキスト・編集欄のmacOS標準コンテキストメニュー
-  attachTextContextMenu(window)
+  attachTextContextMenu(window, currentUiLanguage)
 
   cockpit.webContents.on('will-navigate', (event) => event.preventDefault())
   cockpit.webContents.on('will-redirect', (event) => event.preventDefault())
@@ -469,7 +911,7 @@ function createCaptionWindow(screenShareProtection: boolean): BrowserWindow {
     ...bounds,
     minWidth: 320,
     minHeight: 180,
-    title: '字幕 — 自動通訳くん',
+    title: uiText(currentUiLanguage(), '字幕 — 自動通訳くん', 'Captions — 自動通訳くん'),
     frame: false,
     show: false,
     resizable: true,
@@ -702,11 +1144,23 @@ app.whenReady().then(() => {
     languageCatalog
   )
   commercialEdition = createCommercialEdition({
+    uiPreviewFixture: commercialUiPreviewRun,
     currentLanguageCloudAttempt: () => {
       const attempt = languageBootstrap?.controller.currentCloudAttempt() ?? null
       return attempt?.path === 'relay' ? attempt as RelayCloudAttemptEpoch : null
     },
     stopActiveMeeting: async () => {
+      const processing = processingSnapshot()
+      if (processingStateOwner) {
+        // This typed takeover invalidates any user/meeting cleanup lease. Only
+        // the post-tombstone account_invalidated event may complete this leave.
+        processingStateOwner.dispatch({ type: 'authority_loss_started' })
+      } else if (boostSelected(processing) && processing.kind !== 'boost_leaving') {
+        publishProcessingState(beginLeavingBoost(processing, 'authority_lost', [
+          'audio_route', 'simultaneous', 'cloud_session', 'retry', 'account'
+        ]))
+      }
+      simultaneousIntent.requestOff()
       const result = await meetingRuntime.stop('logout')
       if (result) {
         return result.artifact
@@ -718,6 +1172,33 @@ app.whenReady().then(() => {
         }
       }
     },
+    onAccountCleanupFailed: () => {
+      const token = processingStateOwner?.captureLeaveCleanup() ?? null
+      if (token) processingStateOwner?.dispatch({ type: 'leave_cleanup_failed', token })
+    },
+    captureManagedLlmEffect: () => {
+      const relay = commercialEdition?.relay
+      const relayEpoch = relay?.currentCloudAttempt()?.activeEpoch
+      const state = processingSnapshot()
+      if (relayEpoch === undefined || state.lanes.minutes !== 'cloud') return null
+      const token = processingStateOwner?.captureCloudEffect(relayEpoch) ?? null
+      if (!token) return null
+      return {
+        isCurrent: () => processingSnapshot().lanes.minutes === 'cloud' &&
+          processingStateOwner?.authorizesCloudEffect(
+            token,
+            relay?.currentCloudAttempt()?.activeEpoch ?? null
+          ) === true,
+        idempotencyScope: () => ({
+          accountEpoch: token.accountEpoch,
+          meetingGeneration: token.meetingGeneration,
+          meetingId: token.meetingId,
+          intentId: token.intentId,
+          relayEpoch: token.relayEpoch
+        })
+      }
+    },
+    onManagedLlmUnavailable: handleManagedLlmFailure,
     onCreditExpiryFacts: showCreditExpiryNotifications
   })
   commercialEdition.install()
@@ -744,6 +1225,7 @@ app.whenReady().then(() => {
       balanceJpy: 2000,
       computedAt: '2026-08-20T12:34:56Z',
       estimatedSecondsByMode: { listen: 6000, consecutive: 3000, simul: 2000 },
+      warnLevelByMode: { listen: 90, consecutive: 10, simul: 5 },
       warnLevel: 20,
       catalogSnapshotId: 'catalog_e2e_read_only',
       legalDocuments: [
@@ -751,7 +1233,11 @@ app.whenReady().then(() => {
       ].map((kind) => ({ kind, version: '2026-08-20', sha256: 'a'.repeat(64) }))
     }
   })
-  const relay = commercialEdition.relay?.configured() ? commercialEdition.relay : null
+  const relayCandidate = commercialEdition.relay
+  const relay = relayCandidate && shouldAttachCommercialRelay(
+    relayCandidate.configured(),
+    commercialUiPreviewRun
+  ) ? relayCandidate : null
   const providerBootstrap = commercialProviderBootstrap(
     EDITION,
     relay ? () => relay.available() : null
@@ -771,14 +1257,13 @@ app.whenReady().then(() => {
   // 旧Personal設定/envが残っていても直結keyは常にnull、relay断はlocalへ縮退する。
   configureOpenAiCredentials({ relayConfigured: providerBootstrap.directProviderForbidden })
   configureCloudSttAvailability(providerBootstrap.cloudAvailabilitySource)
+  configureManagedCloudLlmProvider(commercialEdition.managedLlm)
   // S20-1: JIDO_PROCESSING_MODEは検証用の逃がし弁(E2E localプロファイル等)。保存設定より優先
   const envMode = process.env.JIDO_PROCESSING_MODE
   setProcessingMode(
     envMode === 'local' || envMode === 'cloud'
       ? envMode
-      : relay && settings.processingMode === 'cloud'
-        ? 'cloud'
-        : settings.processingMode
+      : desiredProcessingMode(settings.processingMode)
   )
 
   // S6-11: 前回クラッシュでaudio-state.jsonが残っていたら既定入力を実マイクへ復元
@@ -794,7 +1279,20 @@ app.whenReady().then(() => {
       if (speak && speak.phaseNow() !== 'idle') speak.cancel()
     }
   )
+  processingStateOwner = new ProcessingStateOwner(
+    listen.getStatus().processingState,
+    (state) => listen.setProcessingState(state),
+    () => commercialEdition?.authorityGeneration?.() ?? 0
+  )
+  listen.setProcessingDegradedSink((reason) => publishBoostDegraded(reason))
   listen.setWhisperModelState(whisperModelManager.snapshot())
+  if (languageUiParityRun && process.env.JIDO_E2E_HEADER_ISSUE === '1') {
+    listen.announceMessage('NinjaMic diagnostics ABI: Command failed: /Users/private/workspace/vendor/bin/helper --token secret')
+    listen.setSystemIssue({
+      code: 'audio-output-setup',
+      messageId: 'audio-output-check-failed'
+    })
+  }
   listenTapLifecycle = new CaptureTapLifecycle({
     ensurePermission: async () => hasMicAccess(),
     timeoutMs: 10_000,
@@ -852,10 +1350,10 @@ app.whenReady().then(() => {
 
   const selectRuntimeCapability = (
     pair: Parameters<typeof createApplicationSelection>[0],
-    mode: Parameters<typeof createApplicationSelection>[1]
+    mode: Parameters<typeof createApplicationSelection>[1],
+    processingMode: ProcessingMode = getProcessingMode()
   ) => {
     if (!languageBootstrap) throw new Error('language_controller_unavailable')
-    const processingMode = getProcessingMode()
     const cloud = processingMode === 'cloud'
     const cloudPath = cloud ? (relay ? 'relay' as const : 'direct' as const) : false
     return selectApplicationForProcessingMode(
@@ -909,7 +1407,7 @@ app.whenReady().then(() => {
       await listen.setLangsLive(toListenOptions(pending))
       speak.onLangsChanged()
     },
-    resumeLive: () => speak.startLive()
+    resumeLive: async () => { await speak.startLive() }
   })
   languageRuntime = new LanguageRuntimeCoordinator(languageBootstrap.controller, {
     select: selectRuntimeCapability,
@@ -961,6 +1459,7 @@ app.whenReady().then(() => {
   })
   const featureLanguageBootstrap = languageBootstrap
   const featureLanguageRuntime = languageRuntime
+  let cloudReadyTransition: Promise<boolean> = Promise.resolve(false)
 
   const announceTranslationGuard = (
     result: Exclude<TranslationFeatureAvailability, { available: true }>
@@ -994,11 +1493,17 @@ app.whenReady().then(() => {
     current.displayPath === next.displayPath
   )
 
-  const prepareFeatureStart = async (feature: TranslationFeature): Promise<boolean> => {
+  let languageRuntimeTransitionDepth = 0
+  const prepareFeatureStart = async (
+    feature: TranslationFeature,
+    requestedProcessingMode: ProcessingMode = getProcessingMode(),
+    stillAuthorized: () => boolean = () => true
+  ): Promise<boolean> => {
+    let quotaAllowance: import('@shared/processingState').AllowancePresentation | null = null
     const availability = await prepareTranslationFeatureStart(feature, {
       preferences: () => languagePreferences.snapshot,
-      path: () => getProcessingMode() === 'cloud' ? 'cloud' : 'local',
-      select: (pair, mode) => selectRuntimeCapability(pair, mode),
+      path: () => requestedProcessingMode === 'cloud' ? 'cloud' : 'local',
+      select: (pair, mode) => selectRuntimeCapability(pair, mode, requestedProcessingMode),
       context: async ({ feature: requestedFeature, pair, path, hasPairCapability }) => {
         const localPairReadiness = path === 'local' && pair &&
           isSelectableLanguageId(pair.myLanguage) &&
@@ -1029,65 +1534,150 @@ app.whenReady().then(() => {
             ninjaSelfTest = 'unavailable'
           }
         }
-        const quotaState = relay
+        const quotaResolution = relay
           ? await commercialEdition?.resolveQuotaState?.(requestedFeature, {
               purchaseRecoveryStartedAt,
               now: Date.now()
-            }) ?? { kind: 'unknown' as const }
-          : { kind: 'available' as const }
+            }) ?? { state: { kind: 'unknown' as const }, allowance: null }
+          : { state: { kind: 'available' as const }, allowance: null }
+        quotaAllowance = quotaResolution.allowance
         return {
           hasPairCapability,
           path,
           localPairReadiness,
           hasCredential: relay ? relay.configured() : getOpenAiApiKey() !== null,
           // Personal BYOK has no server quota lane and never calls LF-18.
-          quotaState,
+          quotaState: quotaResolution.state,
           ninjaMic: { device: ninjaDevice, selfTest: ninjaSelfTest },
           whisperModel: whisperModelManager?.snapshot().kind === 'ready' ? 'ready' : 'missing',
           preferencesReadable: languagePreferences.snapshot.hydration === 'ready'
         }
       },
       authorize: async (selection) => {
+        if (!stillAuthorized()) return
         const command = {
           expectedSnapshotRevision: featureLanguageBootstrap.controller.snapshot.snapshotRevision,
-          pair: selection.pair,
-          mode: selection.mode
+          selection
         }
         const current = featureLanguageBootstrap.controller.snapshot.committed
         if (current && sameRuntimeSelection(current, selection)) return
-        await featureLanguageRuntime.change(command)
+        languageRuntimeTransitionDepth++
+        try {
+          await featureLanguageRuntime.changeSelection(command)
+        } finally {
+          languageRuntimeTransitionDepth--
+        }
       },
-      announce: announceTranslationGuard
+      // A cancelled Local/OFF command must not leave behind a warning for an
+      // operation the user no longer requested.
+      announce: (result) => {
+        if (stillAuthorized()) announceTranslationGuard(result)
+      }
     })
-    return availability.available
+    if (!availability.available) return false
+    if (!stillAuthorized()) return false
+    if (requestedProcessingMode === 'cloud' && relay) {
+      const accepted = await cloudReadyTransition
+      if (!stillAuthorized()) return false
+      if (!accepted || !relay.available()) {
+        listen.announceMessage('クラウドに接続できませんでした。会議は端末内処理で継続しています。')
+        return false
+      }
+      if (quotaAllowance && stillAuthorized()) {
+        const processing = processingSnapshot()
+        publishProcessingState(withBoostAllowance(processing, quotaAllowance))
+      }
+    }
+    return true
+  }
+
+  const resolveBoostEntry = async (): Promise<BoostEntry> => {
+    if (relay) {
+      return commercialEdition?.resolveBoostEntry?.() ?? {
+        kind: 'unavailable', reason: 'verification_failed', retry: 'manual'
+      }
+    }
+    return getCloudHealth().boostEntry()
+  }
+
+  const refreshBoostEntry = async (): Promise<BoostEntry> => {
+    const entry = await resolveBoostEntry()
+    publishBoostEntry(entry)
+    return entry
+  }
+
+  const activateCommercialBoostForCurrentMeeting = async (
+    stillAuthorized: () => boolean = () => true
+  ): Promise<boolean> => {
+    if (!relay || !listen.currentMeetingId()) return true
+    return prepareFeatureStart('listen', 'cloud', stillAuthorized)
   }
 
   // S32-2: クラウド活性(オンライン+APIキー)の監視。起動時は常にクラウド前提で、
   // 最初のプローブ失敗から「クラウドなし」表示+whisper縮退+実効local化(idle境界)へ倒す
   const onCloudAvailability = (active: boolean): void => {
-    listen.setCloudActive(active)
+    if (!relay) publishBoostEntry(getCloudHealth().boostEntry())
+    if (!active) publishBoostDegraded('connection_failed')
     // S20-1: 実効モードの反映はSpeak idle境界のみ。JIDO_PROCESSING_MODE(検証用の
     // 逃がし弁)使用時はクラウド活性でモードを動かさない(E2Eの決定性を守る)
     if (process.env.JIDO_PROCESSING_MODE) return
-    const desired = effectiveProcessingMode(loadSettings({
+    const desired = desiredProcessingMode(loadSettings({
       deferOpenAiCredential: String(EDITION) === 'commercial'
     }).processingMode)
+    // Commercial relayのready側はonCloudAttemptReadyが、controllerのepoch確定と
+    // provider世代交代を同じPromiseで所有する。availability通知と二重で走らせない。
+    if (relay && active) return
+    if (!relay && active) {
+      const current = processingSnapshot()
+      if ((current.kind === 'boost_starting' ||
+        (current.kind === 'boost_degraded' && current.recovery !== 'none')) &&
+        current.scope.meetingId !== null) {
+        void activateDirectBoostForCurrentMeeting(
+          current.scope.generation,
+          current.intentId
+        ).then(async (ready) => {
+          if (!ready && processingSnapshot() === current) {
+            await applyProcessingMode('local', { suppressSuccess: true }).catch(() => undefined)
+          }
+        })
+        return
+      }
+      // Provider readiness is a fact, never cloud-effect authority. Local,
+      // idle-ready, non-recoverable degraded, and leaving states stay local;
+      // only the gated activation branch above may cross into direct cloud.
+      return
+    }
     if (desired === getProcessingMode()) return
     if (speak.phaseNow() === 'idle') {
-      pendingProcessingMode = null
+      pendingProcessingMode.clear()
       void applyProcessingMode(desired)
     } else {
-      pendingProcessingMode = desired
+      pendingProcessingMode.queue({
+        mode: desired,
+        meetingIntentGeneration: meetingModeIntentGeneration
+      })
     }
   }
   commercialEdition?.setBillingEventSink((event) => {
+    if (event.type === 'account_invalidated') {
+      meetingModeIntentGeneration += 1
+      simultaneousIntent.requestOff()
+      pendingProcessingMode.clear()
+      const processing = processingSnapshot()
+      const leaveToken = processing.kind === 'boost_leaving' &&
+        processing.cause === 'authority_lost'
+        ? processingStateOwner?.captureLeaveCleanup() ?? null
+        : null
+      publishLeaveCleanupCompleted(leaveToken, localProcessing(
+        { kind: 'action_required', action: 'login' },
+        meetingScopeNow(),
+        listen.getStatus().listening ? 'active' : 'idle'
+      ))
+    }
     sendToWindow(cockpit, IPC.M2R.COMMERCIAL_RELAY_EVENT, event)
   })
   if (relay) {
     let relayWasUnavailable = false
-    // S52-5: relay断でliveを止めた時刻。復帰(ready)がこの窓内なら自動再開する
-    const LIVE_CLOUD_RESUME_WINDOW_MS = 120_000
-    let liveStoppedByCloudAt: number | null = null
     relay.setHooks({
       onMessage: (message) => listen.announceMessage(message),
       onUiEvent: (event) => {
@@ -1096,33 +1686,86 @@ app.whenReady().then(() => {
         if (event.type === 'quota_warning' && event.level === 10) showBillingNotification('warning-10')
       },
       onAvailability: (state) => {
-        relayWasUnavailable ||= !state.available
+        relayWasUnavailable ||= !state.available && state.reason !== null
         onCloudAvailability(state.available)
         if (state.available && relayWasUnavailable) relayWasUnavailable = false
       },
-      onCloudLaneStopped: () => {
+      onCloudLaneStopped: (reason) => {
+        cancelCommercialMinutesRecovery()
+        publishBoostDegraded(relayReasonToBoostDegraded(reason))
         if (speak.phaseNow() === 'live') {
-          // S52-5: relay断で止めたliveは復帰時に自動再開する(下のonCloudAttemptReady)。
-          // 手動OFFはこの経路を通らないため対象外
-          liveStoppedByCloudAt = Date.now()
-          speak.stopLive()
-        } else if (speak.phaseNow() !== 'idle') speak.cancel()
+          // S52-5(v2): Boost本体の復帰と、相手への音声送出再開は分ける。
+          // reasonにかかわらず同時通訳は明示ONまで停止を保つ。
+          void speak.stopLive()
+            .then(() => publishSimultaneousRuntime('recovery_required'))
+            .catch(() => {
+              publishSimultaneousRuntime('recovery_required')
+              listen.announceMessage('同時通訳を停止しましたが、音声入力の復元を確認できません。音声セットアップを確認してください。')
+            })
+        } else {
+          if (speak.phaseNow() !== 'idle') speak.cancel()
+          publishSimultaneousRuntime('recovery_required')
+        }
       },
       onCloudAttemptReady: (activeEpoch) => {
-        languageRuntime?.cloudReady(activeEpoch)
-        void listen.restartSttForProviderChange()
-        // S52-5: 瞬断→復帰の窓内なら同時通訳を自動再開する。listenレーンは自動で
-        // クラウドへ戻るのにliveだけ手動再ONが要る非対称の解消(リリース監査所見)。
-        // 窓を超えた古い停止は復元しない(ユーザーが会議を離れている可能性)
-        const stoppedAt = liveStoppedByCloudAt
-        liveStoppedByCloudAt = null
-        if (
-          stoppedAt !== null &&
-          Date.now() - stoppedAt <= LIVE_CLOUD_RESUME_WINDOW_MS &&
-          speak.phaseNow() === 'idle'
-        ) {
-          void speak.startLive()
-        }
+        const token = processingStateOwner?.captureCloudEffect(activeEpoch) ?? null
+        cloudReadyTransition = (async (): Promise<boolean> => {
+          if (!token || !processingStateOwner?.authorizesCloudEffect(
+            token,
+            relay.currentCloudAttempt()?.activeEpoch ?? null
+          )) return false
+          if (languageRuntime && !languageRuntime.cloudReady(activeEpoch)) return false
+          // A previous meeting or relay epoch must not lend its model proof to
+          // this admission. The recheck is non-billable and provider-effect 0.
+          commercialEdition?.managedLlm?.retryAvailability()
+          await applyProcessingMode('cloud')
+          if (!processingStateOwner.authorizesCloudEffect(
+            token,
+            relay.currentCloudAttempt()?.activeEpoch ?? null
+          )) {
+            await applyProcessingModeAtBoundary('local', { suppressSuccess: true })
+            return false
+          }
+          const current = processingSnapshot()
+          const starting = current.kind === 'boost_degraded'
+            ? recoverBoost(current, {
+                revision: `relay-ready-${activeEpoch}`,
+                checkedAt: new Date().toISOString()
+              })
+            : current
+          const lanes = listen.processingLaneSnapshot()
+          if (!relayCoreLanesReady(lanes)) {
+            await applyProcessingModeAtBoundary('local', { suppressSuccess: true })
+            return false
+          }
+          if (starting.kind === 'boost_starting') {
+            if (allCoreLanesReady(lanes)) {
+              cancelCommercialMinutesRecovery()
+              publishProcessingState(activateBoost(starting, undefined, lanes))
+            } else {
+              const degraded = degradeBoost(starting, 'minutes_unavailable', {
+                lanes,
+                recovery: 'automatic_bounded'
+              })
+              publishProcessingState(degraded)
+              const accountGeneration = commercialEdition?.authorityGeneration?.()
+              if (degraded.kind === 'boost_degraded' && accountGeneration !== undefined) {
+                scheduleCommercialMinutesRecovery(degraded, activeEpoch, accountGeneration)
+              }
+            }
+          }
+          const accepted = processingSnapshot()
+          const committed = (accepted.kind === 'boost_active' ||
+            (accepted.kind === 'boost_degraded' && relayCoreLanesReady(accepted.lanes))) &&
+            accepted.scope.generation === token.meetingGeneration &&
+            accepted.scope.meetingId === token.meetingId &&
+            accepted.intentId === token.intentId
+          if (!committed) {
+            await applyProcessingModeAtBoundary('local', { suppressSuccess: true })
+          }
+          return committed
+        })()
+        return cloudReadyTransition
       },
       onCloudAttemptFailed: (activeEpoch, reason, retryable) => {
         languageRuntime?.cloudFailed(
@@ -1130,6 +1773,10 @@ app.whenReady().then(() => {
           reason === 'forbidden' ? 'forbidden' : reason,
           retryable
         )
+        const state = processingSnapshot()
+        if (state.kind === 'boost_active' || state.kind === 'boost_ready') {
+          publishBoostDegraded(relayReasonToBoostDegraded(reason))
+        }
       },
       onLanguageSwitchCloudGap: (gap) => {
         listen.logMeetingMeta({ event: 'language_switch_cloud_gap', ...gap })
@@ -1191,9 +1838,66 @@ app.whenReady().then(() => {
           })
         },
         startListen: async () => {
+          const beforeStart = processingSnapshot()
           const status = await listen.start(preferencesToListenOptions())
           if (!status.listening) await stop('user')
-          return status
+          if (!status.listening) return listen.getStatus()
+          const scope = meetingScopeNow(beforeStart.scope.generation)
+          if (beforeStart.kind === 'local') {
+            publishProcessingState(localProcessing(beforeStart.entry, scope, 'active'))
+            return listen.getStatus()
+          }
+          if (beforeStart.kind !== 'boost_ready') return listen.getStatus()
+
+          // idle proof is presentation-only. Meeting start always obtains fresh
+          // account/quota/provider evidence before a session or spend effect.
+          const entry = await resolveBoostEntry()
+          if (entry.kind !== 'ready') {
+            if (entry.kind === 'action_required' && entry.action === 'login') {
+              ++meetingModeIntentGeneration
+              publishProcessingState(localProcessing(entry, meetingScopeNow(), 'active'))
+            } else {
+              publishProcessingState(degradeBoost(
+                beforeStart,
+                entry.kind === 'action_required' && entry.action === 'add_time'
+                  ? 'quota_exhausted'
+                  : 'service_unavailable',
+                { scope, meeting: 'active' }
+              ))
+            }
+            return listen.getStatus()
+          }
+          const proof: AdmissionProof = { revision: entry.proofRevision, checkedAt: entry.checkedAt }
+          publishProcessingState(startBoost(beforeStart, proof, scope))
+          if (relay) {
+            const ready = await activateCommercialBoostForCurrentMeeting(
+              () => boostIntentStillOwnsResult(scope.generation, beforeStart.intentId)
+            )
+            if (!ready) {
+              const current = processingSnapshot()
+              if (boostIntentIsCurrent(current, scope.generation, beforeStart.intentId)) {
+                publishProcessingState(degradeBoost(current, 'connection_failed', {
+                  scope, meeting: 'active'
+                }))
+                await languageRuntime?.deactivateCloudForLocal()
+                await applyProcessingMode('local')
+              }
+            }
+          } else {
+            const ready = await activateDirectBoostForCurrentMeeting(
+              scope.generation,
+              beforeStart.intentId
+            )
+            const current = processingSnapshot()
+            if (!ready && current.kind !== 'local' && current.kind !== 'boost_leaving' &&
+              current.scope.generation === scope.generation) {
+              await applyProcessingMode('local')
+              publishProcessingState(degradeBoost(current, 'provider_unavailable', {
+                scope, meeting: 'active', recovery: 'none'
+              }))
+            }
+          }
+          return listen.getStatus()
         },
         startTap: async () => {
           const result = await listenTapLifecycle?.start()
@@ -1241,7 +1945,128 @@ app.whenReady().then(() => {
   })
   ipcMain.handle(IPC.R2M.LISTEN_STOP, async () => {
     const result = await meetingRuntime.stop('user')
+    await restoreDefaultProcessingMode()
     return { ...listen.getStatus(), ...(result ? { lastMeetingOutcome: result.artifact } : {}) }
+  })
+  ipcMain.handle(IPC.R2M.BOOST_ENTRY_CHECK, async () => {
+    const current = processingSnapshot()
+    if (current.kind !== 'local') return listen.getStatus()
+    const requestGeneration = meetingModeIntentGeneration
+    const intentId = `boost-check-${requestGeneration}-${Date.now()}`
+    publishProcessingState(beginBoostAdmission(current, 'checking', intentId))
+    const entry = await resolveBoostEntry()
+    if (requestGeneration !== meetingModeIntentGeneration) return listen.getStatus()
+    publishProcessingState(localProcessing(entry, current.scope, current.meeting))
+    return listen.getStatus()
+  })
+  ipcMain.handle(IPC.R2M.MEETING_PROCESSING_MODE_SET, async (_event, value: unknown) => {
+    if (value !== 'local' && value !== 'cloud') throw new Error('ipc_payload_invalid')
+    if (value === 'local') {
+      cancelCommercialMinutesRecovery()
+      const previous = processingSnapshot()
+      if (previous.kind === 'local') return listen.getStatus()
+      const intentGeneration = ++meetingModeIntentGeneration
+      let leaveToken: LeaveCleanupToken | null = null
+      simultaneousIntent.requestOff()
+      pendingProcessingMode.clear()
+      if (boostSelected(previous)) {
+        const leaving = beginLeavingBoost(previous, 'user', [
+          'audio_route', 'simultaneous', 'cloud_session', 'retry'
+        ])
+        publishProcessingState(leaving)
+        if (processingSnapshot() === leaving) {
+          leaveToken = processingStateOwner?.captureLeaveCleanup() ?? null
+        }
+      } else {
+        publishProcessingState(localProcessing(
+          { kind: 'checking' }, meetingScopeNow(intentGeneration),
+          listen.getStatus().listening ? 'active' : 'idle'
+        ))
+      }
+      try {
+        await coordinateMeetingModeSelection('local', {
+          phaseNow: () => speak.phaseNow(),
+          stopSpeak: () => speak.stopForLocalMode(),
+          applyOrQueue: (mode, options) => applyOrQueueProcessingMode(mode, {
+            ...options,
+            meetingIntentGeneration: intentGeneration
+          })
+        })
+      } catch (error) {
+        // route/cloud cleanupが未完ならLocal成功を先取りしない。停止中の
+        // disabled dead-endにもせず、同じLocal操作で再試行できる状態を公開する。
+        if (leaveToken) {
+          processingStateOwner?.dispatch({ type: 'leave_cleanup_failed', token: leaveToken })
+        }
+        throw error
+      }
+      publishLeaveCleanupCompleted(leaveToken, localProcessing(
+        { kind: 'checking' }, meetingScopeNow(intentGeneration),
+        listen.getStatus().listening ? 'active' : 'idle'
+      ))
+      void refreshBoostEntry()
+      return listen.getStatus()
+    }
+
+    const current = processingSnapshot()
+    if (current.kind === 'boost_active' || current.kind === 'boost_ready' || current.kind === 'boost_starting') {
+      return listen.getStatus()
+    }
+    if (current.kind === 'boost_leaving') throw new Error('boost_transition_busy')
+    const requestGeneration = meetingModeIntentGeneration
+    const intentId = `boost-${requestGeneration + 1}-${Date.now()}`
+    const meeting = listen.getStatus().listening ? 'active' as const : 'idle' as const
+    const base = current.kind === 'local'
+      ? current
+      : localProcessing({ kind: 'checking' }, meetingScopeNow(requestGeneration), meeting)
+    publishProcessingState(beginBoostAdmission(base, 'checking', intentId))
+    const entry = await resolveBoostEntry()
+    if (requestGeneration !== meetingModeIntentGeneration) throw new Error('boost_superseded')
+    if (entry.kind !== 'ready') {
+      publishProcessingState(localProcessing(entry, meetingScopeNow(requestGeneration), meeting))
+      throw new Error(entry.kind === 'action_required' ? `boost_${entry.action}_required` : 'boost_unavailable')
+    }
+    pendingProcessingMode.clear()
+    const intentGeneration = ++meetingModeIntentGeneration
+    const admittedBase = localProcessing(entry, meetingScopeNow(intentGeneration), meeting)
+    const admitted = beginBoostAdmission(admittedBase, 'checking', intentId)
+    const proof: AdmissionProof = { revision: entry.proofRevision, checkedAt: entry.checkedAt }
+    if (!listen.getStatus().listening) {
+      publishProcessingState(readyBoost(admitted, proof))
+      return listen.getStatus()
+    }
+    publishProcessingState(startBoost(admitted, proof))
+    if (relay) {
+      const ready = await activateCommercialBoostForCurrentMeeting(
+        () => boostIntentStillOwnsResult(intentGeneration, intentId)
+      )
+      if (intentGeneration !== meetingModeIntentGeneration) throw new Error('boost_superseded')
+      if (!ready) {
+        ++meetingModeIntentGeneration
+        await languageRuntime?.deactivateCloudForLocal()
+        await relay.setCloudAttempt(null)
+        await applyProcessingMode('local')
+        publishProcessingState(localProcessing(
+          { kind: 'unavailable', reason: 'service_unavailable', retry: 'manual' },
+          meetingScopeNow(), 'active'
+        ))
+        throw new Error('boost_unavailable')
+      }
+      return listen.getStatus()
+    }
+
+    const ready = await activateDirectBoostForCurrentMeeting(intentGeneration, intentId)
+    if (intentGeneration !== meetingModeIntentGeneration) throw new Error('boost_superseded')
+    if (!ready) {
+      ++meetingModeIntentGeneration
+      await applyProcessingMode('local')
+      publishProcessingState(localProcessing(
+        { kind: 'unavailable', reason: 'verification_failed', retry: 'manual' },
+        meetingScopeNow(), 'active'
+      ))
+      throw new Error('boost_unavailable')
+    }
+    return listen.getStatus()
   })
   ipcMain.handle(IPC.R2M.THREAD_RESET, async () => {
     const stamp = meetingStamp(new Date())
@@ -1269,9 +2094,10 @@ app.whenReady().then(() => {
   )
   ipcMain.handle(IPC.R2M.MINUTES_CHOOSE_FOLDER, async () => {
     if (!cockpit) return null
+    const language = currentUiLanguage()
     const res = await dialog.showOpenDialog(cockpit, {
-      title: '議事録の保存先フォルダを選択',
-      buttonLabel: 'このフォルダにする',
+      title: uiText(language, '議事録の保存先フォルダを選択', 'Choose a folder for minutes'),
+      buttonLabel: uiText(language, 'このフォルダにする', 'Choose this folder'),
       properties: ['openDirectory', 'createDirectory']
     })
     return res.canceled ? null : (res.filePaths[0] ?? null)
@@ -1302,6 +2128,8 @@ app.whenReady().then(() => {
       recording: boolean
       live: boolean
       liveAvailable: boolean
+      liveRequiresBoost: boolean
+      uiLanguage?: UiLanguage
     }) => showHeaderMenu(cockpit, state)
   )
   ipcMain.handle(
@@ -1314,6 +2142,7 @@ app.whenReady().then(() => {
         hasContent: boolean
         canExport: boolean
         exporting: boolean
+        uiLanguage?: UiLanguage
       }
     ) => showPaneMenu(cockpit, p)
   )
@@ -1387,7 +2216,16 @@ app.whenReady().then(() => {
     recoverPurchaseOnListening(listening)
   }
   speak.beforeConsecutiveStart = async () => {
-    return prepareFeatureStart('consecutive')
+    const processing = processingSnapshot()
+    if (processing.kind === 'boost_admitting' || processing.kind === 'boost_starting' ||
+      processing.kind === 'boost_leaving') {
+      listen.announceMessage('処理モードの切り替え完了後に通訳を開始してください')
+      return false
+    }
+    return prepareFeatureStart(
+      'consecutive',
+      processing.kind === 'boost_active' ? 'cloud' : 'local'
+    )
   }
   // 起動直後の表示用(設定画面の音声デバイス欄): 一度だけ現在のデバイス状態を公開する
   void audioDeviceStatus().then(publishDeviceStatus).catch(() => {})
@@ -1397,15 +2235,40 @@ app.whenReady().then(() => {
     if (typeof text !== 'string' || text.length > 20_000) throw new Error('ipc_payload_invalid')
     return speak.commitText(text)
   })
+  const simultaneousIntentHandler = createMeetingSimultaneousHandler({
+    authority: simultaneousIntent,
+    clearResumeAuthorization: () => undefined,
+    ensureMicAccess,
+    currentMeetingGeneration: () => meetingModeIntentGeneration,
+    boostSelected: boostCloudActive,
+    prepareFeature: (feature, processingMode, stillAuthorized) =>
+      prepareFeatureStart(feature, processingMode, stillAuthorized),
+    // UI preview keeps the production intent/quota/relay orchestration and
+    // replaces only the physical audio effect port. This is not a handler or
+    // processing-state bypass.
+    startLive: commercialUiPreviewRun
+      ? async () => {
+          speak.debugForcePhase('live')
+          return true
+        }
+      : () => speak.startLive(),
+    stopLive: commercialUiPreviewRun
+      ? async () => { speak.debugForcePhase('idle') }
+      : () => speak.stopLive(),
+    // Boost remains ON, but OFF means self voice plus the cheaper Listen
+    // cloud lane. Do not leave the relay pinned to simultaneous billing.
+    shouldDowngradeToListen: () => Boolean(
+      relay &&
+      listen.getStatus().listening &&
+      boostCloudActive()
+    ),
+    deactivateCloudForLocal: (stillAuthorized) =>
+      languageRuntime?.deactivateCloudForLocal(stillAuthorized) ?? Promise.resolve(),
+    applyEffectiveLocal: () => applyProcessingMode('local', { suppressSuccess: true }),
+    publishState: publishSimultaneousRuntime
+  })
   ipcMain.handle(IPC.R2M.SPEAK_LIVE, async (_e, on: unknown) => {
-    if (typeof on !== 'boolean') throw new Error('ipc_payload_invalid')
-    if (on) {
-      await ensureMicAccess()
-      if (!(await prepareFeatureStart('simultaneous'))) return
-      await speak.startLive()
-    } else {
-      speak.stopLive()
-    }
+    await simultaneousIntentHandler(on)
   })
   // 旧SPEAK_PLAYBACK_DONE(rendererの再生完了通知)はS33-4bで撤去:
   // speaking→idleはmainがネイティブ再生の排水完了を直接検知して駆動する(R10)
@@ -1427,6 +2290,9 @@ app.whenReady().then(() => {
   ipcMain.handle(IPC.R2M.SETTINGS_GET, () => toSafeSettings(loadSettings({
     deferOpenAiCredential: String(EDITION) === 'commercial'
   })))
+  ipcMain.handle(IPC.R2M.UI_LANGUAGE_GET, () => loadSettings({
+    deferOpenAiCredential: String(EDITION) === 'commercial'
+  }).uiLanguage)
   ipcMain.handle(IPC.R2M.SETTINGS_SET, async (_e, value: unknown) => {
     const patch = parseSettingsPatch(value)
     if (!patch) throw new Error('ipc_payload_invalid')
@@ -1444,21 +2310,27 @@ app.whenReady().then(() => {
     }
     // S32-4/S42-3: 実効モードはクラウド活性と合成し、保存のたびに必ず再評価する
     // (旧実装のprev!==nextガードは、縮退状態からの保存し直しを黙殺した)
+    const desiredSavedMode: ProcessingMode = cloudEffectsCommitted() ? 'cloud' : 'local'
+    const previousDesiredSavedMode: ProcessingMode = desiredSavedMode
+    const effectiveDesiredMode = effectiveProcessingMode(desiredSavedMode)
     const decision = decideProcessingModeOnSave({
-      savedMode: next.processingMode,
-      prevSavedMode: prev.processingMode,
-      desired: effectiveProcessingMode(next.processingMode),
+      savedMode: desiredSavedMode,
+      prevSavedMode: previousDesiredSavedMode,
+      desired: effectiveDesiredMode,
       currentMode: getProcessingMode(),
       speakIdle: speak.phaseNow() === 'idle',
       envOverride: !!process.env.JIDO_PROCESSING_MODE
     })
     if (decision === 'apply-now') {
-      pendingProcessingMode = null
-      await applyProcessingMode(effectiveProcessingMode(next.processingMode))
+      pendingProcessingMode.clear()
+      await applyProcessingMode(effectiveDesiredMode)
       providersRefreshed = true
     } else if (decision === 'pending') {
       // 保存は済ませ、現在セッションのproviderは固定。idle復帰時に次セッション用へ反映する。
-      pendingProcessingMode = effectiveProcessingMode(next.processingMode)
+      pendingProcessingMode.queue({
+        mode: effectiveDesiredMode,
+        meetingIntentGeneration: meetingModeIntentGeneration
+      })
     }
     if (patch.openaiApiKey !== undefined && !providersRefreshed) {
       await listen.refreshProviders() // LLM再検出(OpenAI/ローカル)
@@ -1475,6 +2347,14 @@ app.whenReady().then(() => {
         window.setContentProtection(next.screenShareProtection)
       })
     }
+    if (patch.uiLanguage !== undefined) {
+      const resolvedLanguage = resolveUiLanguage(next.uiLanguage, app.getLocale())
+      sendToWindow(cockpit, IPC.M2R.UI_LANGUAGE_CHANGED, next.uiLanguage)
+      sendToWindow(captionWindow, IPC.M2R.UI_LANGUAGE_CHANGED, next.uiLanguage)
+      withUsableWindow(captionWindow, (window) => {
+        window.setTitle(uiText(resolvedLanguage, '字幕 — 自動通訳くん', 'Captions — 自動通訳くん'))
+      })
+    }
     return toSafeSettings(next)
   })
   ipcMain.handle(IPC.R2M.OPEN_PRIVACY_SETTINGS, () =>
@@ -1482,7 +2362,24 @@ app.whenReady().then(() => {
       'x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent'
     )
   )
-  ipcMain.handle(IPC.R2M.SETUP_RUN, () => ensureAudioDrivers(cockpit))
+  const runAudioSetup = async (): Promise<SetupSummary> => {
+    try {
+      const summary = await ensureAudioDrivers(cockpit, currentUiLanguage())
+      listen.setSystemIssue(summary.issue)
+      return summary
+    } catch {
+      const summary: SetupSummary = {
+        vmic: listen.getStatus().virtualMicLabel != null,
+        issue: {
+          code: 'audio-output-setup',
+          messageId: 'audio-output-setup-failed'
+        }
+      }
+      listen.setSystemIssue(summary.issue)
+      return summary
+    }
+  }
+  ipcMain.handle(IPC.R2M.SETUP_RUN, runAudioSetup)
   // S6-7(S33-4b): 自己診断はmainがネイティブ再生+ネイティブ取込のループバックで行う
   ipcMain.handle(IPC.R2M.SETUP_DIAG, async () => {
     latestNinjaMicSelfTest = await runConfiguredVirtualMicSelfTest()
@@ -1500,7 +2397,10 @@ app.whenReady().then(() => {
     createCockpit(currentScreenShareProtection, () => {
       if (initialMainWindowShown) return
       initialMainWindowShown = true
-      void commercialEdition?.hydrateCredential().then(() => recoverPurchaseSingleFlight())
+      void commercialEdition?.hydrateCredential().then(async () => {
+        await refreshBoostEntry()
+        await recoverPurchaseSingleFlight()
+      })
     })
   }
   setupHotkeys(settings)
@@ -1514,13 +2414,13 @@ app.whenReady().then(() => {
   if (process.env.JIDO_E2E !== '1') {
     void (async () => {
       try {
-        const summary = await ensureAudioDrivers(cockpit)
-        if (summary.error) {
-          listen.announceMessage(`セットアップ未完了: ${summary.error}`)
-        }
+        await runAudioSetup()
         await removeLegacyAudioAggregate() // 旧方式「自動通訳くん Output」が残っていたら掃除
-      } catch (err) {
-        listen.announceMessage(`自動セットアップに失敗: ${(err as Error).message}`)
+      } catch {
+        listen.setSystemIssue({
+          code: 'audio-output-setup',
+          messageId: 'audio-output-setup-failed'
+        })
       }
     })()
   }
@@ -1605,7 +2505,7 @@ app.on('before-quit', (e) => {
       // S33-2: 登録簿系(FM/翻訳/TTSレーン・whisperサーバ)を単一マネージャで畳む
       // (旧: stopWhisperServer() と disposeAppleFmClients() の個別呼び出し)
       disposeAllHelperProcesses()
-      speak?.stopLive()
+      await speak?.stopLive()
       // S12-4: Listen中の終了でも発言ログ・議事録を保存する(停止忘れ→⌘Qで会議記録が
       // 丸ごと消える実地リスクの防止。録音wavは連続書き込みだがmd保存はstop()のみだった)
       const stopped = await meetingRuntime.stop('quit').catch(() => null)

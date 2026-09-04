@@ -51,6 +51,10 @@ export class MockRealtimeSession {
     this.sentAudio.push(frame)
   }
 
+  sendAudio24(frame: ArrayBuffer): void {
+    this.sentAudio.push(frame)
+  }
+
   updateContext(context: string): void {
     this.context = context
     this.contextUpdates.push(context)

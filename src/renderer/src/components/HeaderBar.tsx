@@ -2,18 +2,18 @@ import type { AppStatus, SpeakState } from '@shared/types'
 import { EllipsisIcon, SettingsIcon, SidebarLeftIcon, SidebarRightIcon } from './icons'
 import {
   EditionHeaderStatus,
-  SHOW_GENERIC_CLOUD_DIAGNOSTIC_BADGE,
   SHOW_SHARED_BILLING_BADGE
 } from '@edition/renderer'
 import { HeaderLanguageControls } from './language/HeaderLanguageControls'
 import type { RefObject } from 'react'
-import { SttRecoveryBanner } from './SttRecoveryBanner'
-import { whisperModelPresentation } from '@shared/whisperModelStatus'
+import { useUiLanguage } from '../language/UiLanguageProvider'
+import { systemIssueText } from '@shared/uiMessages'
+import { processingPresentation } from '@shared/processingState'
 
 /**
  * 上部ツールバー(S26-7 / DESIGN-UI-COCKPIT-V2 v1.6)。情報設計の思想:
- * - 左端=セッション操作を因果順に: 「● 開始」(最重要・先頭)→「同時通訳」
- *   (開始中のみ意味を持つ)→ 言語設定(セッションの構成)
+ * - 左端=セッション操作を因果順に: 「● 開始」(最重要・先頭)→
+ *   会議単位の「ブースト」→言語設定(セッションの構成)
  * - 右端=状態と補助: ステータス → 「…」オーバーフローメニュー(低頻度操作:
  *   スレッド更新/議事録書き出し/共有セーフ)→ 設定 → パネル再表示トグル
  * - 常設ボタンは最小限。絵文字アイコンは使わない(SVG=icons.tsx)。
@@ -29,10 +29,13 @@ export function HeaderBar({
   onToggleRight,
   onOpenMenu,
   onToggleListen,
+  onTogglePerformance,
+  onToggleSimultaneous,
+  onOpenIssue,
   onOpenSettings,
   onOpenBilling,
-  onRetryWhisperModel,
   settingsButtonRef,
+  performanceButtonRef,
   billingButtonRef,
   billingBadge
 }: {
@@ -45,70 +48,91 @@ export function HeaderBar({
   /** S26-7: 「…」オーバーフローメニューを開く(ネイティブ) */
   onOpenMenu: () => void
   onToggleListen: () => void
+  /** This meeting only; the saved default remains unchanged. */
+  onTogglePerformance: () => void
+  /** Boost stays active; this changes only AI translated-audio delivery. */
+  onToggleSimultaneous: () => void
+  onOpenIssue: () => void
   onOpenSettings: () => void
   onOpenBilling: () => void
-  onRetryWhisperModel?: () => void
   settingsButtonRef?: RefObject<HTMLButtonElement | null>
+  performanceButtonRef?: RefObject<HTMLButtonElement | null>
   billingButtonRef?: RefObject<HTMLButtonElement | null>
   billingBadge: { label: string; accessibleName: string; tone: 'neutral' | 'healthy' | 'warning' | 'danger' }
 }): React.JSX.Element {
+  const uiLanguage = useUiLanguage()
+  const t = uiLanguage.text
   const listening = status?.listening ?? false
-  // S30-6: 同時通訳はクラウド専用(ローカルでは性能が出ないため提供しない)
-  const localMode = status?.processingMode === 'local'
-  // S32-2: クラウド非活性(オフライン/キー未設定)。STTはwhisper縮退・同時通訳は不可
-  const cloudDown = status?.cloudActive === false
-  const whisperPresentation = status?.whisperModelState
-    ? whisperModelPresentation(status.whisperModelState)
+  const processing = status
+    ? processingPresentation(status.processingState, uiLanguage.language)
     : null
-  const genericServiceMode = !status
-    ? 'checking'
-    : cloudDown || localMode
-      ? 'local'
-      : 'cloud'
-  const genericServiceLabel = genericServiceMode === 'checking'
-    ? '処理状態を確認中'
-    : genericServiceMode === 'cloud'
-      ? 'クラウド処理'
-      : 'ローカル処理'
 
   return (
     <header className="headerbar">
       {/* macOS原則: パネルを閉じるトグルはパネル自身の中。ヘッダーに出すのは閉後の再表示手段のみ */}
       {!sidebarVisible && (
-        <button className="icon-btn panel-toggle panel-toggle-leading" title="サイドバーを表示" onClick={onToggleSidebar}>
+        <button className="icon-btn panel-toggle panel-toggle-leading" title={t('サイドバーを表示', 'Show sidebar')} onClick={onToggleSidebar}>
           <SidebarLeftIcon />
         </button>
       )}
 
-      {/* The only persistent session action. Optional modes live in the native overflow. */}
+      {/* Start and meeting-scoped Boost are the two persistent session actions. */}
       <button className={`listen-toggle ${listening ? 'on' : ''}`} onClick={onToggleListen}>
-        {listening ? '■ 停止' : '● 開始'}
+        {listening ? t('■ 停止', '■ Stop') : t('● 開始', '● Start')}
       </button>
+      <button
+        ref={performanceButtonRef}
+        type="button"
+        className={`performance-toggle ${processing?.boostPressed ? 'is-active' : ''} ${processing?.tone === 'warning' ? 'is-warning' : ''}`}
+        aria-pressed={processing?.boostPressed ?? false}
+        aria-label={processing?.boostPressed
+          ? t('ブーストを解除して端末内処理へ戻す', 'Turn off Boost and return to on-device processing')
+          : t('ブーストの利用可否を確認する', 'Check and enter Boost')}
+        aria-busy={processing?.boostBusy || undefined}
+        title={processing?.boostDetail ?? t('処理状態を確認中', 'Checking processing status')}
+        disabled={!status || processing?.boostBusy === true}
+        onClick={onTogglePerformance}
+      >
+        <span>{t('ブースト', 'Boost')}</span>
+        <small>{processing?.boostDetail ?? t('確認中', 'Checking')}</small>
+      </button>
+      {processing?.simultaneousVisible && (
+        <label className={`simultaneous-toggle ${speakPhase === 'live' ? 'is-active' : ''}`}>
+          <span>{t('同時通訳', 'Simultaneous')}</span>
+          <input
+            type="checkbox"
+            role="switch"
+            aria-label={t('同時通訳', 'Simultaneous interpretation')}
+            checked={speakPhase === 'live'}
+            disabled={!listening || !processing.simultaneousEnabled}
+            title={processing.simultaneousReason ?? t('AI訳音声を相手へ送ります。オフでもブーストは続きます', 'Send interpreted AI speech. Boost continues when this is off.')}
+            onChange={onToggleSimultaneous}
+          />
+          <span className="simultaneous-switch-track" aria-hidden="true"><span /></span>
+        </label>
+      )}
       <HeaderLanguageControls />
 
       {/* 状態表示(右寄せ) */}
       <div className="status">
-        {/* Personalのprovider/modeもbackend状態ごとのbadgeに分割せず、1つのplain stateへ統合 */}
-        {SHOW_GENERIC_CLOUD_DIAGNOSTIC_BADGE && (
-          <span
-            className={`header-service-state is-${genericServiceMode}`}
-            title={cloudDown
-              ? 'クラウド接続を利用できないためローカルで処理しています。'
-              : genericServiceMode === 'cloud'
-                ? 'クラウドで処理しています。'
-                : 'ローカルで処理しています。同時通訳はクラウドモード専用です。'}
-          >
-            <span className="header-service-dot" aria-hidden="true" />
-            <span>{genericServiceLabel}</span>
-          </span>
-        )}
+        <span
+          className={`header-service-state is-${processing?.tone ?? 'checking'}`}
+          title={processing?.boostDetail ?? t('処理状態を確認中', 'Checking processing status')}
+          role={!status || processing?.boostBusy ? 'status' : undefined}
+          data-processing-state={status?.processingState.kind ?? 'checking'}
+        >
+          <span className="header-service-dot" aria-hidden="true" />
+          <span>{processing?.status ?? t('処理状態を確認中', 'Checking processing status')}</span>
+        </span>
         {SHOW_SHARED_BILLING_BADGE && (
           <button
             ref={billingButtonRef}
             className={`badge badge-link billing-header-button ${billingBadge.tone}`}
             data-billing-truthful="edition"
             aria-label={billingBadge.accessibleName}
-            title={billingBadge.label === '料金と利用状況' ? 'Personal版はproviderへ直接請求' : billingBadge.accessibleName}
+            title={billingBadge.label === t('料金と利用状況', 'Plans & usage')
+              ? t('Personal版はproviderへ直接請求されます', 'The Personal edition is billed directly by the provider')
+              : billingBadge.accessibleName}
             onClick={onOpenBilling}
           >
             {billingBadge.label}
@@ -118,18 +142,30 @@ export function HeaderBar({
           status={status}
           onOpenBilling={onOpenBilling}
           billingButtonRef={billingButtonRef}
+          billingBadge={billingBadge}
+          billingMode={speakPhase === 'live'
+            ? 'simul'
+            : speakPhase === 'recording' || speakPhase === 'translating' || speakPhase === 'speaking'
+              ? 'consecutive'
+              : 'listen'}
         />
-        {whisperPresentation?.message ? (
-          <SttRecoveryBanner
-            presentation={whisperPresentation}
-            onRetry={onRetryWhisperModel ?? (() => undefined)}
-          />
-        ) : status?.message ? <span className="msg">{status.message}</span> : null}
+        {status?.systemIssue && (
+          <button
+            type="button"
+            className="header-issue-button"
+            aria-label={t('一部機能に問題があります。詳細を確認', 'Some features need attention. View details')}
+            title={systemIssueText(status.systemIssue, uiLanguage.language).summary}
+            onClick={onOpenIssue}
+          >
+            <span aria-hidden="true">!</span>
+            <span>{t('問題があります', 'Needs attention')}</span>
+          </button>
+        )}
       </div>
 
       <button
         className={`icon-btn header-overflow-button ${status?.recordingEnabled || speakPhase === 'live' ? 'has-active-mode' : ''}`}
-        title={`その他の操作${status?.recordingEnabled ? '（音声保存中）' : ''}${speakPhase === 'live' ? '（同時通訳中）' : ''}`}
+        title={`${t('その他の操作', 'More actions')}${status?.recordingEnabled ? t('（音声保存中）', ' (recording audio)') : ''}${speakPhase === 'live' ? t('（同時通訳中）', ' (simultaneous interpretation active)') : ''}`}
         onClick={onOpenMenu}
       >
         <EllipsisIcon />
@@ -143,14 +179,14 @@ export function HeaderBar({
       <button
         ref={settingsButtonRef}
         className="settings-btn"
-        aria-label="設定"
-        title="設定(APIキー・通訳キー・デバイス状態など)"
+        aria-label={t('設定', 'Settings')}
+        title={t('設定(APIキー・通訳キー・デバイス状態など)', 'Settings (account, languages, audio, and privacy)')}
         onClick={onOpenSettings}
       >
         <SettingsIcon />
       </button>
       {!rightVisible && (
-        <button className="icon-btn panel-toggle panel-toggle-trailing" title="議事録パネルを表示" onClick={onToggleRight}>
+        <button className="icon-btn panel-toggle panel-toggle-trailing" title={t('議事録パネルを表示', 'Show minutes panel')} onClick={onToggleRight}>
           <SidebarRightIcon />
         </button>
       )}

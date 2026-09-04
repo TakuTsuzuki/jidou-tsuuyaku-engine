@@ -1,0 +1,70 @@
+import type { AppOperationalNotice, AppSystemIssue, UiLanguage } from './types'
+
+type LocalizedText = Readonly<{ ja: string; en: string }>
+
+const OPERATIONAL_NOTICE_TEXT: Record<AppOperationalNotice['messageId'], LocalizedText> = {
+  'simultaneous-started': { ja: '同時通訳を開始しました。AI訳音声を相手へ送ります。', en: 'Simultaneous interpretation started. Interpreted AI speech is being sent to the other participant.' },
+  'simultaneous-stopped': { ja: '同時通訳を終了し、生声に戻しました。', en: 'Simultaneous interpretation stopped. Your natural voice is restored.' },
+  'processing-local': { ja: '端末内処理に切り替えました。', en: 'Switched to on-device processing.' },
+  'processing-boost': { ja: 'ブーストに切り替えました。', en: 'Boost is now on.' },
+  'boost-login-required': { ja: 'ブーストにはCommercialアカウントへのログインが必要です。', en: 'Sign in to your Commercial account to use Boost.' },
+  'allowance-exhausted': { ja: 'クラウド利用枠がありません。料金と利用状況を確認してください。', en: 'No cloud allowance remains. Review plans and usage.' },
+  'allowance-recovered': { ja: 'クラウド利用枠が回復しました。', en: 'Cloud allowance is available again.' },
+  'cloud-stt-local-fallback': { ja: 'クラウド文字起こしに連続して失敗したため、この会議はローカル文字起こしへ切り替えました。', en: 'Cloud transcription repeatedly failed, so this meeting switched to on-device transcription.' },
+  'cloud-unavailable': { ja: 'クラウド処理を利用できません。会議は端末内処理で継続しています。', en: 'Cloud processing is unavailable. The meeting is continuing on-device.' },
+  'recording-write-failed': { ja: '録音の書き込みに失敗したため、この会議の録音を停止しました。文字起こしは継続します。', en: 'Audio recording stopped because the file could not be written. Transcription is continuing.' },
+  'meeting-log-write-failed': { ja: '会議ログの書き込みに失敗しています。ディスク容量を確認してください。', en: 'The meeting log could not be written. Check available disk space.' },
+  'recording-off-preparing': { ja: '音声認識の準備中です。録音はOFFです。必要な会議だけ明示的に開始してください。', en: 'Speech recognition is being prepared. Audio recording is off and starts only when you explicitly enable it.' },
+  'meeting-audio-repairing': { ja: '会議音声の経路を自動修復しています。', en: 'Repairing the meeting-audio path automatically.' },
+  'meeting-audio-missing': { ja: '会議音声が届いていません。会議アプリの出力と音声権限を確認してください。', en: 'Meeting audio is not arriving. Check the meeting app output and audio permissions.' },
+  'meeting-audio-recovered': { ja: '会議音声が回復しました。', en: 'Meeting audio has recovered.' },
+  'mic-audio-recovered': { ja: 'マイク音声が回復しました。', en: 'Microphone audio has recovered.' },
+  'interpretation-route-recovered': { ja: '通訳モードを自動復帰しました（取込停止タイムアウト）。', en: 'Interpretation mode was restored automatically after an input-stop timeout.' },
+  'audio-input-issue': { ja: '音声入力に問題があります。デバイスと権限を確認してください。', en: 'There is a problem with audio input. Check the device and permissions.' },
+  'stt-retrying': { ja: '音声認識を開始できません。会議は継続し、60秒ごとに自動で再試行を続けます。', en: 'Speech recognition could not start. The meeting continues while the app retries every 60 seconds.' },
+  'stt-reconnecting': { ja: '音声認識を再接続しています。会議は継続しています。', en: 'Reconnecting speech recognition. The meeting is continuing.' },
+  'stt-preparing': { ja: '音声認識を準備しています。会議は継続し、自動で再試行します。', en: 'Preparing speech recognition. The meeting continues while the app retries automatically.' },
+  'stt-recovered': { ja: '音声認識が自動復帰しました。', en: 'Speech recognition recovered automatically.' },
+  'minutes-saved': { ja: '議事録を保存しました。', en: 'Minutes saved.' },
+  'meeting-updated': { ja: '会議データを更新しました。', en: 'Meeting data updated.' },
+  'translation-checking': { ja: '翻訳・通訳の状態を確認しています。会議は継続しています。', en: 'Checking translation and interpretation. The meeting is continuing.' },
+  'system-check-failed': { ja: '一部の処理を確認できませんでした。設定から状態を確認してください。', en: 'Some processing status could not be confirmed. Check the status in Settings.' }
+}
+
+const SYSTEM_ISSUE_TEXT: Record<AppSystemIssue['messageId'], Readonly<{ summary: LocalizedText; detail: LocalizedText }>> = {
+  'audio-output-check-failed': {
+    summary: { ja: 'AI音声の出力を確認できません', en: 'Could not verify AI audio output' },
+    detail: { ja: '文字起こし・翻訳・議事録は利用できます。同時通訳を使う前に音声セットアップを確認してください。', en: 'Transcription, translation, and minutes remain available. Check audio setup before using simultaneous interpretation.' }
+  },
+  'audio-output-conflict': {
+    summary: { ja: '既存の音声機能と競合しています', en: 'An existing audio component conflicts with this setup' },
+    detail: { ja: '安全のため自動更新を中止しました。文字起こしと議事録はそのまま利用できます。音声セットアップから状態を確認してください。', en: 'Automatic updating stopped for safety. Transcription and minutes remain available; review the status in Audio setup.' }
+  },
+  'audio-output-package-missing': {
+    summary: { ja: 'AI音声の準備ファイルが見つかりません', en: 'AI audio setup files are missing' },
+    detail: { ja: 'このアプリのインストールが不完全です。文字起こしと議事録は利用できます。販売元へお問い合わせください。', en: 'This app installation is incomplete. Transcription and minutes remain available; contact your distributor.' }
+  },
+  'audio-output-setup-pending': {
+    summary: { ja: 'AI音声の準備はまだ完了していません', en: 'AI audio setup is not complete' },
+    detail: { ja: '文字起こし・翻訳・議事録は利用できます。同時通訳を使う前に音声セットアップを完了してください。', en: 'Transcription, translation, and minutes remain available. Complete audio setup before using simultaneous interpretation.' }
+  },
+  'audio-output-setup-failed': {
+    summary: { ja: 'AI音声を準備できませんでした', en: 'Could not prepare AI audio' },
+    detail: { ja: '文字起こし・翻訳・議事録は利用できます。音声セットアップからもう一度お試しください。', en: 'Transcription, translation, and minutes remain available. Try again from Audio setup.' }
+  }
+}
+
+export function operationalNoticeText(
+  messageId: AppOperationalNotice['messageId'],
+  language: UiLanguage
+): string {
+  return OPERATIONAL_NOTICE_TEXT[messageId][language]
+}
+
+export function systemIssueText(
+  issue: AppSystemIssue,
+  language: UiLanguage
+): Readonly<{ summary: string; detail: string }> {
+  const value = SYSTEM_ISSUE_TEXT[issue.messageId]
+  return { summary: value.summary[language], detail: value.detail[language] }
+}

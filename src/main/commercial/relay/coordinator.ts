@@ -5,7 +5,8 @@ import type { CommercialRunwaySnapshot } from '@shared/commercialLaunchProfile'
 import type {
   CommercialRelayHooks,
   CommercialRelayPort,
-  CommercialRelayUiEvent
+  CommercialRelayUiEvent,
+  RelayCleanupReceipt
 } from '../../editionBridge'
 import type { SttProvider, SttSession, SttSessionOptions } from '../../pipeline/stt/SttProvider'
 import type { TranslationProvider } from '../../pipeline/translate/Translator'
@@ -28,6 +29,7 @@ import {
   type RelayAvailabilityState,
   type RelayLane,
   type RelayMode,
+  type RelaySessionReference,
   type RelayStartedSessionReference,
   type RelaySttResult,
   type RelayTranslationResult,
@@ -36,6 +38,8 @@ import {
 
 type RelayCoordinatorApi = {
   start(input: Parameters<RelaySessionApi['start']>[0]): Promise<RelayStartedSessionReference>
+  active?(): Promise<RelaySessionReference | null>
+  activeForCleanup?(): Promise<RelaySessionReference | null>
   end(sessionId: string): Promise<void>
   abortAll?(): void
 }
@@ -46,6 +50,37 @@ export interface CommercialRelayCoordinatorDependencies {
   createApi(options: RelaySessionApiOptions): RelayCoordinatorApi
   createClient(options: RelayClientOptions): RelayCoordinatorClient
 }
+
+const EFFECT_ZERO_PREVIEW_CONFIG: CommercialRuntimeConfig = Object.freeze({
+  releaseTargetId: 'commercial-100',
+  dependencyReleaseTargetId: 'commercial-live-initial',
+  contractId: 'Commercial100',
+  environmentAuthorityPointer: 'docs/planning/RELEASE-ENVIRONMENT-0.3.json#/commercial100',
+  apiUrl: 'https://commercial-ui-preview.invalid',
+  supabaseUrl: 'https://commercial-ui-preview.invalid',
+  supabaseAnonKey: 'effect-zero-preview',
+  environment: 'live',
+  credentialIssuerId: 'effect-zero-preview',
+  accountRef: 'effect-zero-preview',
+  credentialMetadataSha256: '0'.repeat(64),
+  endpointMetadataSha256: '0'.repeat(64)
+})
+
+const EFFECT_ZERO_PREVIEW_RUNWAY: CommercialRunwaySnapshot = Object.freeze({
+  rateCardVersion: 'effect-zero-preview',
+  inputWindowSeconds: 60,
+  refillIntervalSeconds: 5,
+  responseHolds: 2,
+  maxTransferRealtimeMultiplier: 4,
+  warningThresholds: Object.freeze({
+    preSessionMinutes: 90,
+    inSessionMinutes: Object.freeze([20, 10, 5] as const),
+    purchasePrompt: Object.freeze({
+      remainingMinutes: Object.freeze([10] as const),
+      onExhaustion: true
+    })
+  })
+})
 
 interface SttRegistration {
   readonly id: number
@@ -162,6 +197,8 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
   private readonly queuedFlush: Array<{ lane: RelayLane; activeEpoch: number }> = []
   private clientEpoch: number | null = null
   private clientReady = false
+  /** Audio/spend gate. Transport readiness alone never authorizes cloud effects. */
+  private cloudEffectEpoch: number | null = null
   private lastReadyEpoch: number | null = null
   private sessionRetryTimer: ReturnType<typeof setTimeout> | null = null
   private sessionRetryFailures = 0
@@ -217,22 +254,10 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
     return this.replaceSession()
   }
 
-  setCloudAttempt(cloudAttempt: RelayCloudAttemptEpoch | null): Promise<boolean> {
+  async setCloudAttempt(cloudAttempt: RelayCloudAttemptEpoch | null): Promise<boolean> {
     if (!cloudAttempt) {
-      this.resetSessionRetries()
-      this.cloudAttempt = null
-      const client = this.client
-      const api = this.api
-      const sessionId = this.currentSessionId
-      client?.stop()
-      this.client = null
-      this.clientEpoch = null
-      this.clientReady = false
-      this.currentSessionId = null
-      this.hooks.onUiEvent({ type: 'runway_unavailable' })
-      return api && sessionId
-        ? api.end(sessionId).catch(() => undefined).then(() => false)
-        : Promise.resolve(false)
+      await this.revokeCloudAttemptStrict()
+      return false
     }
     const changed = !sameCloudAttempt(this.cloudAttempt, cloudAttempt)
     this.cloudAttempt = cloudAttempt
@@ -246,6 +271,20 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
 
   currentCloudAttempt(): RelayCloudAttemptEpoch | null {
     return this.cloudAttempt
+  }
+
+  stopForExternalFailure(reason: 'quota_exhausted' | 'forbidden'): void {
+    // A failure from another required Boost lane (currently metered minutes)
+    // revokes this relay's PCM/flush authority synchronously. Session DELETE
+    // remains owned by the normal strict Local cleanup boundary.
+    this.client?.stop()
+    this.queuedAudio.clear()
+    this.queuedFlush.length = 0
+    this.degrade(reason)
+    // A quota fact retains the selected attempt and uses the same bounded
+    // cadence/credited wake as relay-originated exhaustion. Forbidden is a
+    // terminal account-policy fact; its caller performs strict cleanup.
+    if (reason === 'quota_exhausted') this.scheduleQuotaRetry()
   }
 
   /** T103 consumer passes the single lock-snapshot it obtained for this credited wake. */
@@ -277,27 +316,12 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
     return Promise.resolve(langs.meetingLang === meeting && langs.myLang === mine && this.available())
   }
 
-  async stopMeeting(): Promise<void> {
-    this.resetSessionRetries()
-    this.api?.abortAll?.()
-    this.client?.stop()
-    await bounded(this.operation.catch(() => false), 8_000).catch(() => false)
-    const client = this.client
-    const api = this.api
-    const sessionId = this.currentSessionId
-    this.client = null
-    this.clientEpoch = null
-    this.clientReady = false
-    this.currentSessionId = null
-    this.hooks.onUiEvent({ type: 'runway_unavailable' })
-    client?.stop()
-    if (api && sessionId) await api.end(sessionId).catch(() => undefined)
+  async stopMeeting(): Promise<RelayCleanupReceipt> {
+    const receipt = await this.revokeCloudAttemptStrict()
     this.meetingId = null
     this.meetingRunway = null
-    this.cloudAttempt = null
-    this.queuedAudio.clear()
-    this.queuedFlush.length = 0
     this.lastReadyEpoch = null
+    return receipt
   }
 
   dispose(): void {
@@ -316,12 +340,75 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
     this.cloudAttempt = null
     this.clientEpoch = null
     this.clientReady = false
+    this.cloudEffectEpoch = null
     this.lastReadyEpoch = null
     this.queuedAudio.clear()
     this.queuedFlush.length = 0
   }
 
   private currentSessionId: string | null = null
+
+  /**
+   * Privacy/spend commit barrier shared by explicit Local, meeting end and
+   * account teardown. It retains reconciliation identity on failure so the
+   * same leaving transaction can retry; process disposal has a separate
+   * best-effort path in dispose().
+   */
+  private async revokeCloudAttemptStrict(): Promise<RelayCleanupReceipt> {
+    this.resetSessionRetries()
+    const api = this.api
+    const meetingId = this.meetingId
+    const knownSessionId = this.currentSessionId
+    const pendingOperation = this.operation
+    const endedSessionIds = new Set<string>()
+
+    // Invalidate attempt authority before waiting so a late 201 cannot attach
+    // a client or publish a new ready epoch.
+    this.cloudAttempt = null
+    api?.abortAll?.()
+    this.client?.stop()
+    this.client = null
+    this.clientEpoch = null
+    this.clientReady = false
+    this.cloudEffectEpoch = null
+    this.queuedAudio.clear()
+    this.queuedFlush.length = 0
+    this.hooks.onUiEvent({ type: 'runway_unavailable' })
+
+    try {
+      await bounded(pendingOperation, 10_000)
+    } catch (error) {
+      // A settled rejected operation must not poison every later cleanup
+      // retry. Server reconciliation below remains possible because meeting
+      // and session identity are retained until a successful receipt.
+      if (this.operation === pendingOperation) this.operation = Promise.resolve(false)
+      throw error
+    }
+
+    const end = async (sessionId: string): Promise<void> => {
+      if (!api || endedSessionIds.has(sessionId)) return
+      await api.end(sessionId)
+      endedSessionIds.add(sessionId)
+    }
+    if (knownSessionId) await end(knownSessionId)
+
+    // Abort can cross a server commit after the client loses the 201. The
+    // server-authoritative active lookup is therefore part of the receipt,
+    // not an optional diagnostic.
+    if (api && meetingId && (api.activeForCleanup || api.active)) {
+      const active = api.activeForCleanup
+        ? await api.activeForCleanup()
+        : await api.active!()
+      if (active?.meeting_id === meetingId) await end(active.session_id)
+    }
+
+    this.currentSessionId = null
+    return {
+      kind: 'relay_cleanup_verified',
+      meetingId,
+      endedSessionIds: Object.freeze([...endedSessionIds])
+    }
+  }
 
   private replaceSession(): Promise<boolean> {
     const run = async (): Promise<boolean> => {
@@ -332,7 +419,8 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
       if (!config || !meetingId || !attempt) return false
       this.api ??= this.createApi({
         apiUrl: config.apiUrl,
-        accessToken: (refresh) => this.auth.relayAccessToken(refresh)
+        accessToken: (refresh) => this.auth.relayAccessToken(refresh),
+        cleanupAccessToken: () => this.auth.relayCleanupAccessToken()
       })
       const previousClient = this.client
       const previousId = this.currentSessionId
@@ -343,6 +431,7 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
       this.hooks.onUiEvent({ type: 'runway_unavailable' })
       previousClient?.stop()
       if (previousId) await this.api.end(previousId).catch(() => undefined)
+      if (this.meetingId !== meetingId || !sameCloudAttempt(this.cloudAttempt, attempt)) return false
 
       let session: RelayStartedSessionReference
       try {
@@ -351,6 +440,9 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
           cloudAttempt: attempt
         })
       } catch (error) {
+        // Explicit Local/OFF owns this cancellation. Do not turn an expected
+        // abort into a degraded/retry fact that can revive the old attempt.
+        if (this.meetingId !== meetingId || !sameCloudAttempt(this.cloudAttempt, attempt)) return false
         const reason = this.httpReason(error)
         const recoveringQuota = this.state.reason === 'quota_exhausted'
         this.degrade(reason)
@@ -361,7 +453,9 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
         return false
       }
       if (this.meetingId !== meetingId || !sameCloudAttempt(this.cloudAttempt, attempt)) {
-        await this.api.end(session.session_id).catch(() => undefined)
+        // A late 201 is still an owned reservation. Failure to revoke it must
+        // fail the Local commit barrier instead of being hidden.
+        await this.api.end(session.session_id)
         return false
       }
       if (this.meetingRunway && !sameRunway(this.meetingRunway, session.runway)) {
@@ -387,9 +481,35 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
           this.clientEpoch = attempt.activeEpoch
           this.clientReady = true
           this.setAvailability({ type: 'ready' })
-          this.flushQueuedAudio(attempt.activeEpoch)
-          this.lastReadyEpoch = attempt.activeEpoch
-          this.hooks.onCloudAttemptReady?.(attempt.activeEpoch)
+          this.cloudEffectEpoch = null
+          void Promise.resolve(this.hooks.onCloudAttemptReady?.(attempt.activeEpoch) ?? false)
+            .then((accepted) => {
+              if (!accepted || this.client !== client ||
+                !sameCloudAttempt(this.cloudAttempt, attempt) ||
+                this.clientEpoch !== attempt.activeEpoch || !this.clientReady) {
+                if (this.client === client) {
+                  client.stop()
+                  this.degrade('connection_failed')
+                }
+                this.cloudEffectEpoch = null
+                this.queuedAudio.clear()
+                this.queuedFlush.length = 0
+                return
+              }
+              this.cloudEffectEpoch = attempt.activeEpoch
+              this.flushQueuedAudio(attempt.activeEpoch)
+              this.lastReadyEpoch = attempt.activeEpoch
+            })
+            .catch((error) => {
+              console.warn('[commercial-relay] processing owner rejected ready with an error', error)
+              if (this.client === client) {
+                client.stop()
+                this.degrade('connection_failed')
+              }
+              this.cloudEffectEpoch = null
+              this.queuedAudio.clear()
+              this.queuedFlush.length = 0
+            })
         }
       })
       this.client = client
@@ -466,7 +586,9 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
   }
 
   private sendAudio(lane: RelayLane, pcm: Buffer, activeEpoch: number): void {
-    if (this.client && this.state.available && this.clientEpoch === activeEpoch) this.client.sendAudio(lane, pcm)
+    if (this.client && this.state.available && this.clientEpoch === activeEpoch && this.cloudEffectEpoch === activeEpoch) {
+      this.client.sendAudio(lane, pcm)
+    }
     else {
       const admission = this.queuedAudio.push({ activeEpoch, lane, pcm })
       if (!admission.accepted) {
@@ -478,7 +600,9 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
   }
 
   private flush(lane: RelayLane, activeEpoch: number): void {
-    if (this.client && this.state.available && this.clientEpoch === activeEpoch) this.client.flush(lane)
+    if (this.client && this.state.available && this.clientEpoch === activeEpoch && this.cloudEffectEpoch === activeEpoch) {
+      this.client.flush(lane)
+    }
     else if (!this.queuedFlush.some((item) => item.lane === lane && item.activeEpoch === activeEpoch)) {
       if (this.queuedFlush.length >= 32) {
         this.queuedAudio.clear()
@@ -493,7 +617,8 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
   private flushQueuedAudio(activeEpoch: number): void {
     const client = this.client
     const meetingId = this.meetingId
-    if (!client || !meetingId || !this.state.available || this.clientEpoch !== activeEpoch) return
+    if (!client || !meetingId || !this.state.available || this.clientEpoch !== activeEpoch ||
+      this.cloudEffectEpoch !== activeEpoch) return
     const from = this.lastReadyEpoch ?? activeEpoch
     const drained = this.queuedAudio.drain(meetingId, from, activeEpoch)
     for (const item of drained.items) client.sendAudio(item.lane, item.pcm)
@@ -596,7 +721,9 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
       reason = 'quota_exhausted'
     }
     const wasAvailable = this.state.available
+    const previousReason = this.state.reason
     this.clientReady = false
+    this.cloudEffectEpoch = null
     this.setAvailability({ type: 'unavailable', reason })
     const activeEpoch = this.cloudAttempt?.activeEpoch
     if (activeEpoch !== undefined) {
@@ -614,13 +741,16 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
       }
       this.activeByLane.clear()
       this.realtime?.onError(`relay unavailable: ${reason}`)
-      this.hooks.onCloudLaneStopped(reason)
       const copy =
         reason === 'quota_exhausted'
           ? '⚠ クラウド利用枠を使い切ったためクラウド処理を停止し、ローカル処理で会議を継続します'
           : '⚠ relayへ接続できないためクラウド処理を停止し、ローカル処理で会議を継続します'
       this.hooks.onMessage(copy)
     }
+    // Stop authorization follows reason transitions, not only the coarse
+    // available→unavailable edge. A quota/policy stop that arrives during an
+    // outage must still revoke an older connection auto-resume token.
+    if (wasAvailable || previousReason !== reason) this.hooks.onCloudLaneStopped(reason)
   }
 
   private setAvailability(event: Parameters<typeof reduceRelayAvailability>[1]): void {
@@ -676,6 +806,46 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
     this.sessionRetryFailures = 0
     this.quotaRetryFailures = 0
   }
+}
+
+/**
+ * Real coordinator/owner handshake with inert ports for the explicit UI preview.
+ * This proves the same configured → session → transport-ready → cloud-effect
+ * capability chain as production without network, audio transfer, or billing.
+ */
+export function createEffectZeroCommercialRelay(
+  auth: CommercialController
+): CommercialRelayCoordinator {
+  let active: RelaySessionReference | null = null
+  return new CommercialRelayCoordinator(auth, {
+    runtimeConfig: () => EFFECT_ZERO_PREVIEW_CONFIG,
+    createApi: () => ({
+      start: async (input) => {
+        const generation = input.cloudAttempt.activeEpoch
+        const session: RelayStartedSessionReference = {
+          session_id: `00000000-0000-4000-8000-${String(generation).padStart(12, '0').slice(-12)}`,
+          meeting_id: input.meetingId,
+          ws_url: 'wss://commercial-ui-preview.invalid/relay',
+          protocol_version: 1,
+          session_generation: generation,
+          runway: EFFECT_ZERO_PREVIEW_RUNWAY
+        }
+        active = session
+        return session
+      },
+      active: async () => active,
+      end: async (sessionId) => {
+        if (active?.session_id === sessionId) active = null
+      },
+      abortAll: () => undefined
+    }),
+    createClient: (options) => ({
+      start: async () => { options.onReady?.() },
+      stop: () => undefined,
+      sendAudio: () => undefined,
+      flush: () => undefined
+    })
+  })
 }
 
 class RelayRealtimeSession implements RealtimeTranslationSession {

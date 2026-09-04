@@ -100,7 +100,7 @@ describe('S39/S32 クラウドSTT活性の構成別SSoT', () => {
     const localSession = session('whisper')
     openaiStart.mockResolvedValue(cloudSession)
     whisperStart.mockResolvedValue(localSession)
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ status: 200 }))
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 200 })))
     const observed: boolean[] = []
     const monitor = getCloudHealth()
     monitor.onChange((active) => observed.push(active))

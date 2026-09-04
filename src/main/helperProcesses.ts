@@ -21,7 +21,7 @@ import type { LlmLane } from './pipeline/llm'
 import { findVirtualMic, type AudioStatus } from './audioPlan'
 import type { InterpreterOnResult } from './audioSetup'
 import type { NinjaMicWriterDiagnosticsV1 } from './audio/NinjaMicWriterDiagnostics'
-import type { SetupSummary } from '@shared/types'
+import type { SetupSummary, UiLanguage } from '@shared/types'
 import { resolveAudioDeviceUid } from '@shared/virtualMic'
 import type { BrowserWindow } from 'electron'
 
@@ -454,8 +454,11 @@ export function ninjaMicWriterDiagnostics(): Promise<NinjaMicWriterDiagnosticsV1
 }
 
 /** セットアップ(非排他・短命): 仮想マイクドライバの自動導入(S6-1)。既定入力に触れない */
-export function ensureAudioDrivers(parent: BrowserWindow | null): Promise<SetupSummary> {
-  return loadAudioSetup().then((mod) => mod.ensureDrivers(parent))
+export function ensureAudioDrivers(
+  parent: BrowserWindow | null,
+  uiLanguage: UiLanguage = 'ja'
+): Promise<SetupSummary> {
+  return loadAudioSetup().then((mod) => mod.ensureDrivers(parent, uiLanguage))
 }
 
 /** 掃除(非排他・短命): 旧方式(複数出力装置)の残骸削除。既定入力に触れない */

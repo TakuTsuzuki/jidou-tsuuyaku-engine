@@ -510,6 +510,106 @@ describe('Language V2: 端末のローカル翻訳可否は逐次通訳だけを
 })
 
 describe('S8-10: startRecordingとstartLiveの競合', () => {
+  it('未確認のcloud credentialだけではliveを開始しない', async () => {
+    process.env.OPENAI_API_KEY = 'test-key'
+    resetLlmMock({ local: false })
+    const { controller, onMessage } = makeSpeakController({ cloudSttAvailable: false })
+
+    await expect(controller.startLive()).resolves.toBe(false)
+
+    expect(controller.phaseNow()).toBe('idle')
+    expect(sessions).toHaveLength(0)
+    expect(onMessage).toHaveBeenCalledWith(expect.stringContaining('クラウドなし'))
+  })
+
+  it('Local選択は進行中のcloud逐次録音を即時失効し、後続PCMを送らない', async () => {
+    process.env.OPENAI_API_KEY = 'test-key'
+    resetLlmMock({ local: false })
+    const { controller } = makeSpeakController()
+    controller.onHotkeyTap()
+    await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
+    expect(sessions).toHaveLength(1)
+    controller.pushAudio(new ArrayBuffer(1_600), new ArrayBuffer(2_400))
+    expect(sessions[0].sentAudio).toHaveLength(1)
+
+    await controller.stopForLocalMode()
+
+    expect(controller.phaseNow()).toBe('idle')
+    expect(sessions[0].closed).toBe(true)
+    controller.pushAudio(new ArrayBuffer(1_600), new ArrayBuffer(2_400))
+    expect(sessions[0].sentAudio).toHaveLength(1)
+  })
+
+  it('relay admission待ちでLocalを選ぶと、後着readyからliveを開始しない', async () => {
+    const relayAdmission = deferred<boolean>()
+    const { controller } = makeSpeakController({
+      relay: {
+        configured: () => true,
+        available: () => false,
+        setMode: vi.fn(() => relayAdmission.promise),
+        realtimeFactory: vi.fn() as never,
+        sttProvider: {} as never
+      }
+    })
+
+    const starting = controller.startLive()
+    await vi.waitFor(() => expect(controller.phaseNow()).toBe('idle'))
+    await controller.stopForLocalMode()
+    relayAdmission.resolve(true)
+    await starting
+
+    expect(controller.phaseNow()).toBe('idle')
+    expect(sessions).toHaveLength(0)
+    expect(interpreterOn).not.toHaveBeenCalled()
+  })
+
+  it('同時通訳の起動待ち中でLocalを選ぶと、後着のliveと仮想マイクを確立しない', async () => {
+    process.env.OPENAI_API_KEY = 'test-key'
+    resetLlmMock({ local: false })
+    let releaseDeviceLookup!: () => void
+    audioStatus.mockImplementationOnce(() => new Promise((resolve) => {
+      releaseDeviceLookup = () => resolve({
+        defaultInput: 'mic',
+        defaultOutput: 'speaker',
+        devices: [{ uid: 'mic', name: 'Built-in Mic', inputs: 1, outputs: 0 }]
+      })
+    }))
+
+    const { controller } = makeSpeakController()
+    const starting = controller.startLive()
+    await vi.waitFor(() => expect(audioStatus).toHaveBeenCalled())
+    await controller.stopForLocalMode()
+    releaseDeviceLookup()
+    await starting
+
+    expect(controller.phaseNow()).toBe('idle')
+    expect(sessions).toHaveLength(0)
+    expect(interpreterOn).not.toHaveBeenCalled()
+  })
+
+  it('仮想マイクへ切り替えられない時はliveを公開せずrelayをListenへ戻す', async () => {
+    process.env.OPENAI_API_KEY = 'test-key'
+    resetLlmMock({ local: false })
+    interpreterOn.mockResolvedValueOnce({ ok: false, reason: 'route unavailable' })
+    const relay = {
+      configured: () => true,
+      available: () => true,
+      setMode: vi.fn().mockResolvedValue(true),
+      realtimeFactory: vi.fn() as never,
+      sttProvider: {} as never
+    }
+    const { controller, onMessage } = makeSpeakController({ relay })
+
+    await controller.startLive()
+
+    expect(controller.phaseNow()).toBe('idle')
+    expect(sessions).toHaveLength(0)
+    expect(relay.setMode).toHaveBeenNthCalledWith(1, 'simul')
+    expect(relay.setMode).toHaveBeenCalledTimes(1)
+    expect(onMessage).toHaveBeenCalledWith(expect.stringContaining('音声セットアップ'))
+    expect(onMessage).not.toHaveBeenCalledWith(expect.stringContaining('同時通訳ON'))
+  })
+
   it('録音開始のawait中にliveが確定したら、録音レーンでliveセッションを上書きしない', async () => {
     process.env.OPENAI_API_KEY = 'test-key'
     resetLlmMock({ local: false })
@@ -634,9 +734,47 @@ describe('R12/R14: live中の文脈定期更新', () => {
     await vi.advanceTimersByTimeAsync(config.speak.realtime.contextRefreshMs)
     expect(sessions[0].contextUpdates).toEqual(['新しい発言を含む文脈'])
 
-    controller.stopLive()
+    await controller.stopLive()
     context = '停止後の文脈'
     await vi.advanceTimersByTimeAsync(config.speak.realtime.contextRefreshMs * 2)
     expect(sessions[0].contextUpdates).toEqual(['新しい発言を含む文脈'])
+  })
+})
+
+describe('同時通訳OFFの音声境界', () => {
+  it('残音を即時停止し、実マイク復元後だけidleを公開する', async () => {
+    process.env.OPENAI_API_KEY = 'test-key'
+    resetLlmMock({ local: false })
+    const routeRestored = deferred<void>()
+    interpreterOff.mockImplementationOnce(() => routeRestored.promise)
+    const { controller, playbackPlayers, onMessage } = makeSpeakController()
+    await controller.startLive()
+    sessions[0].emit({ kind: 'audio', pcm: Buffer.alloc(480) })
+    await vi.waitFor(() => expect(playbackPlayers).toHaveLength(1))
+
+    const stopping = controller.stopLive()
+
+    expect(playbackPlayers[0].aborted).toBe(true)
+    expect(controller.phaseNow()).toBe('live')
+    expect(onMessage).not.toHaveBeenCalledWith(expect.stringContaining('生声のみに戻しました'))
+
+    routeRestored.resolve()
+    await stopping
+    expect(controller.phaseNow()).toBe('idle')
+    expect(onMessage).toHaveBeenCalledWith('同時通訳OFF: 生声のみに戻しました')
+  })
+
+  it('実マイク復元を確認できない場合はliveを閉じるが、生声復帰の成功表示はしない', async () => {
+    process.env.OPENAI_API_KEY = 'test-key'
+    resetLlmMock({ local: false })
+    const { controller, onMessage } = makeSpeakController()
+    await controller.startLive()
+    interpreterOff.mockRejectedValueOnce(new Error('restore failed'))
+
+    await expect(controller.stopLive()).rejects.toThrow('audio_route_restore_unconfirmed')
+
+    expect(controller.phaseNow()).toBe('idle')
+    expect(sessions[0].closed).toBe(true)
+    expect(onMessage).not.toHaveBeenCalledWith(expect.stringContaining('生声のみに戻しました'))
   })
 })

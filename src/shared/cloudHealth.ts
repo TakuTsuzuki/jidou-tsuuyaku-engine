@@ -4,10 +4,8 @@
  * credentials境界が返すprovider credentialあり。
  * 実行系(タイマー・fetch)は src/main/cloudHealth.ts が持ち、判定はここだけでテストする。
  *
- * 前提(CORE-0b): 起動時は常にクラウド前提(ユーザー決定 2026-08-14)。
- * したがって未判定(online=null)は「活性」として扱い、最初のプローブ失敗で初めて縮退する。
- * 逆(未判定=非活性)にすると、起動直後のListen開始が毎回whisperで始まり
- * 「クラウド主経路」の決定に反する。
+ * S61: 未判定は利用可能ではない。
+ * 明示Boostの入場前にfreshなprobeを完了し、未確認のままcloud effectを開始しない。
  */
 
 export interface CloudHealthTimings {
@@ -54,7 +52,7 @@ export function reduceCloudHealth(
   }
 }
 
-/** Personal/BYOKクラウド活性 = (オンライン or 未判定) かつprovider credentialあり */
+/** Personal/BYOKクラウド活性 = 確認済みオンライン かつprovider credentialあり */
 export function isCloudActive(state: CloudHealthState, hasProviderCredential: boolean): boolean {
-  return hasProviderCredential && state.online !== false
+  return hasProviderCredential && state.online === true
 }

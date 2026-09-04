@@ -16,6 +16,13 @@ const profile: LanguageProfileV1 = {
   preferredMode: 'listen'
 }
 
+const deferred = <T>() => {
+  let resolve!: (value: T) => void
+  let reject!: (error: unknown) => void
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no })
+  return { promise, resolve, reject }
+}
+
 const controller = (): LanguageController => {
   const value = new LanguageController({ write: vi.fn(async () => undefined) }, catalogFixture)
   value.finishHydration({ kind: 'ready', profile })
@@ -161,6 +168,105 @@ describe('T104 Phase D main-owned runtime transaction', () => {
     await expect(runtime.change({ expectedSnapshotRevision: 0, pair: { myLanguage: 'ja', meetingLanguage: 'en' }, mode: 'listen' })).rejects.toThrow('unsupported_language_pair')
     expect(prepare).not.toHaveBeenCalled()
     expect(cloud).not.toHaveBeenCalled()
+  })
+
+  it('uses a trusted explicit cloud selection while the effective provider is still local', async () => {
+    const owner = controller()
+    const selectedByEffectiveMode = vi.fn(() => {
+      throw new Error('stale-effective-mode-must-not-reselect')
+    })
+    const cloud = vi.fn(async () => true)
+    const runtime = new LanguageRuntimeCoordinator(owner, {
+      select: selectedByEffectiveMode,
+      prepareLocal: vi.fn(),
+      boundary: new SpeakLanguageSwitchBoundary({
+        phaseNow: () => 'idle', waitUntilIdle: async () => undefined, stopLiveInput: vi.fn(), cancelUnsentLive: vi.fn(),
+        drainCommittedLive: async () => undefined, applySelection: async () => undefined, resumeLive: vi.fn(async () => undefined)
+      }),
+      setCloudAttempt: cloud,
+      log: vi.fn(),
+      publish: vi.fn()
+    })
+    const selection = createApplicationSelection(
+      { myLanguage: 'ja', meetingLanguage: 'en' },
+      'listen',
+      'relay',
+      { local: false, cloud: 'relay' },
+      catalogFixture
+    )
+
+    await runtime.changeSelection({ expectedSnapshotRevision: 0, selection })
+
+    expect(selectedByEffectiveMode).not.toHaveBeenCalled()
+    expect(cloud).toHaveBeenCalledWith(expect.objectContaining({ mode: 'listen', path: 'relay' }))
+  })
+
+  it('explicit Local invalidates a pending cloud epoch and awaits provider closure', async () => {
+    const owner = controller()
+    const closed = deferred<void>()
+    const cloud = vi.fn((attempt) => attempt ? Promise.resolve(true) : closed.promise.then(() => false))
+    const runtime = new LanguageRuntimeCoordinator(owner, {
+      select: (pair, mode) => createApplicationSelection(
+        pair, mode, 'relay', { local: false, cloud: 'relay' }, catalogFixture
+      ),
+      prepareLocal: vi.fn(),
+      boundary: new SpeakLanguageSwitchBoundary({
+        phaseNow: () => 'idle', waitUntilIdle: async () => undefined, stopLiveInput: vi.fn(), cancelUnsentLive: vi.fn(),
+        drainCommittedLive: async () => undefined, applySelection: async () => undefined, resumeLive: vi.fn(async () => undefined)
+      }),
+      setCloudAttempt: cloud,
+      log: vi.fn(),
+      publish: vi.fn()
+    })
+    await runtime.change({
+      expectedSnapshotRevision: 0,
+      pair: { myLanguage: 'ja', meetingLanguage: 'en' },
+      mode: 'listen'
+    })
+
+    let resolved = false
+    const stopping = runtime.deactivateCloudForLocal().then(() => { resolved = true })
+    await Promise.resolve()
+    expect(resolved).toBe(false)
+    expect(owner.snapshot.cloudAttempt).toBeNull()
+    closed.resolve()
+    await stopping
+    expect(resolved).toBe(true)
+  })
+
+  it('superseded Local degradation does not publish stale effective state', async () => {
+    const owner = controller()
+    const closed = deferred<void>()
+    const publish = vi.fn()
+    const boundary = new SpeakLanguageSwitchBoundary({
+      phaseNow: () => 'idle', waitUntilIdle: async () => undefined, stopLiveInput: vi.fn(), cancelUnsentLive: vi.fn(),
+      drainCommittedLive: async () => undefined, applySelection: async () => undefined, resumeLive: vi.fn(async () => undefined)
+    })
+    const degrade = vi.spyOn(boundary, 'degrade')
+    const cloud = vi.fn(() => closed.promise.then(() => false))
+    const runtime = new LanguageRuntimeCoordinator(owner, {
+      select: (pair, mode) => createApplicationSelection(
+        pair, mode, 'relay', { local: false, cloud: 'relay' }, catalogFixture
+      ),
+      prepareLocal: vi.fn(),
+      boundary,
+      setCloudAttempt: cloud,
+      log: vi.fn(),
+      publish
+    })
+    let authorized = true
+
+    const stopping = runtime.deactivateCloudForLocal(() => authorized)
+    await vi.waitFor(() => expect(cloud).toHaveBeenCalledWith(null))
+    authorized = false
+    closed.resolve()
+    await stopping
+
+    expect(degrade).toHaveBeenCalledTimes(1)
+    expect(publish).not.toHaveBeenCalled()
+    await runtime.deactivateCloudForLocal(() => false)
+    expect(degrade).toHaveBeenCalledTimes(1)
+    expect(cloud).toHaveBeenCalledTimes(1)
   })
 
   it('accepts initial e1 relay ready registered by LISTEN_START even without a Header transition token', () => {

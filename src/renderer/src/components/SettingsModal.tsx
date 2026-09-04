@@ -1,35 +1,60 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
-import type {
-  ProcessingMode,
-  PttKey,
-  SafeSettings,
-  SettingsPatch
-} from '@shared/types'
+import type { PttKey, SafeSettings, SettingsPatch, UiLanguagePreference } from '@shared/types'
 import { PTT_KEY_LABEL } from '@shared/types'
 import { formatGlossary, parseGlossary } from '@shared/brief'
 import { EditionCredentialSettings } from '@edition/renderer'
 import { SettingsLanguageEditor } from './language/SettingsLanguageEditor'
+import { useUiLanguage } from '../language/UiLanguageProvider'
 
 const PTT_KEYS: PttKey[] = ['fn', 'rcmd', 'ropt', 'rctrl', 'none']
+const PTT_KEY_LABEL_EN: Record<PttKey, string> = {
+  fn: 'Fn (Globe)',
+  rcmd: 'Right ⌘ Command',
+  ropt: 'Right ⌥ Option',
+  rctrl: 'Right ⌃ Control',
+  none: 'None (use ⌥Space)'
+}
+const TEXT_SAVE_DELAY_MS = 450
 
-/** S25: 設定内の音声デバイス状態表示(読み取り専用)に使う現在値 */
+type SettingsSection = 'general' | 'language' | 'meeting' | 'audio' | 'privacy' | 'account'
+type SaveState = 'idle' | 'saving' | 'saved' | 'error'
+
+const SECTIONS: readonly { id: SettingsSection; ja: string; en: string }[] = [
+  { id: 'general', ja: '一般', en: 'General' },
+  { id: 'language', ja: '言語', en: 'Languages' },
+  { id: 'meeting', ja: '会議', en: 'Meeting' },
+  { id: 'audio', ja: '音声', en: 'Audio' },
+  { id: 'privacy', ja: '保存とプライバシー', en: 'Storage & privacy' },
+  { id: 'account', ja: 'アカウント', en: 'Account' }
+]
+
+const FOCUSABLE = [
+  'button:not([disabled])',
+  'input:not([disabled])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  'a[href]',
+  '[tabindex]:not([tabindex="-1"])'
+].join(',')
+
+function mergeSafeSettings(base: SafeSettings, patch: SettingsPatch): SafeSettings {
+  const { openaiApiKey, ...visible } = patch
+  return {
+    ...base,
+    ...visible,
+    ...(openaiApiKey === undefined ? {} : { hasOpenaiKey: openaiApiKey.trim().length > 0 })
+  }
+}
+
+/** S25: read-only device facts owned by the main-process audio runtime. */
 export interface DeviceStatusInfo {
-  /** いまアプリが実際にキャプチャしている実マイクのラベル(未確立はnull) */
   activeMicLabel: string | null
-  /** システム既定入力のデバイス名 */
   systemMicLabel: string | null
-  /** 検出済み仮想マイク(AI音声注入口)のラベル(未検出はnull) */
   virtualMicLabel: string | null
 }
 
-/**
- * 設定モーダル(S25 / DESIGN-UI-COCKPIT-V2 §10)。
- * 節構成: アカウント(枠) / APIキー / 通訳操作 / 会議ブリーフ / 音声デバイス / 保存。
- * APIキーの実値はmainから受け取らない(SafeSettings)。入力欄は「新しい値を入れた時だけ」
- * 差分パッチに含めて送る(空のまま保存=変更なし)。
- * S30-5: ローカルモードは全部Apple純正(追加ダウンロード不要)のためモデルDL UIは無い。
- */
+/** Stable, infrequent preferences; meeting-time processing mode stays in Header. */
 export function SettingsModal({
   deviceInfo,
   focusSection,
@@ -37,315 +62,364 @@ export function SettingsModal({
   onSaved,
   onOpenGuide,
   onOpenBilling,
+  onAccountStateChanged,
+  billingSummary,
   billingButtonRef,
+  diagnosticButtonRef,
   modalRef,
   suspended = false
 }: {
   deviceInfo: DeviceStatusInfo
-  /** S26-8: クリッカブルステータスからの節ジャンプ(LLMバッジ→apiKey等) */
-  focusSection?: 'apiKey' | 'devices' | null
+  focusSection?: 'apiKey' | 'devices' | 'consent' | null
   onClose: () => void
   onSaved?: (settings: SafeSettings) => void
-  /** セットアップ診断(音声デバイス節から開く) */
   onOpenGuide?: () => void
   onOpenBilling: () => void
+  onAccountStateChanged?: () => void
+  billingSummary?: string
   billingButtonRef?: RefObject<HTMLButtonElement | null>
+  diagnosticButtonRef?: RefObject<HTMLButtonElement | null>
   modalRef?: RefObject<HTMLDivElement | null>
   suspended?: boolean
 }): React.JSX.Element | null {
+  const uiLanguage = useUiLanguage()
+  const t = uiLanguage.text
   const [s, setS] = useState<SafeSettings | null>(null)
-  const [patch, setPatch] = useState<SettingsPatch>({})
+  const [activeSection, setActiveSection] = useState<SettingsSection>(
+    focusSection === 'apiKey' || focusSection === 'consent' ? 'account' : focusSection === 'devices' ? 'audio' : 'general'
+  )
   const [openaiKeyDraft, setOpenaiKeyDraft] = useState('')
   const [glossaryText, setGlossaryText] = useState('')
-  const [saved, setSaved] = useState(false)
-  // mode即時保存とフッター保存は同じIPCを並行して通り得る。遅い旧応答が
-  // 新しいAPIキー保存後のcloud表示をlocalへ巻き戻さないようlast-write-winsにする。
-  const saveGeneration = useRef(0)
+  const [saveState, setSaveState] = useState<SaveState>('idle')
+  const saveStateRef = useRef<SaveState>('idle')
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const navRef = useRef<HTMLElement>(null)
+  const titleRef = useRef<HTMLHeadingElement>(null)
+  const sRef = useRef<SafeSettings | null>(null)
+  const pendingPatchRef = useRef<SettingsPatch>({})
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const saveGenerationRef = useRef(0)
+  const saveChainRef = useRef<Promise<SafeSettings | undefined>>(Promise.resolve(undefined))
+
+  const updateSaveState = useCallback((next: SaveState): void => {
+    saveStateRef.current = next
+    setSaveState(next)
+  }, [])
+
+  useEffect(() => { sRef.current = s }, [s])
+
   useEffect(() => {
+    let current = true
     void window.cockpit?.getSettings().then((loaded) => {
-      if (!loaded) return
+      if (!current || !loaded) return
+      sRef.current = loaded
       setS(loaded)
       setGlossaryText(formatGlossary(loaded.meetingBrief.glossary))
-      // S26-8: 入口(バッジ等)から指定された節へスクロール(描画後)
-      if (focusSection) {
-        setTimeout(
-          () =>
-            document
-              .getElementById(`settings-${focusSection}`)
-              ?.scrollIntoView({ block: 'start', behavior: 'smooth' }),
-          50
-        )
-      }
+      window.setTimeout(() => {
+        const target = focusSection ? document.getElementById(`settings-${focusSection}`) : null
+        target?.scrollIntoView?.({ block: 'center' })
+        if (focusSection === 'consent' && target) target.focus({ preventScroll: true })
+        else titleRef.current?.focus({ preventScroll: true })
+      }, 0)
     })
+    return () => { current = false }
   }, [focusSection])
+
+  const persist = useCallback(async (patch: SettingsPatch): Promise<boolean> => {
+    if (Object.keys(patch).length === 0) return true
+    const generation = ++saveGenerationRef.current
+    updateSaveState('saving')
+    const task = saveChainRef.current
+      .catch(() => undefined)
+      .then(() => window.cockpit?.saveSettings(patch))
+    saveChainRef.current = task
+    try {
+      const result = await task
+      if (!result) throw new Error('settings_unavailable')
+      if (generation === saveGenerationRef.current) {
+        const merged = mergeSafeSettings(result, pendingPatchRef.current)
+        sRef.current = merged
+        setS(merged)
+        updateSaveState(Object.keys(pendingPatchRef.current).length === 0 ? 'saved' : 'saving')
+        onSaved?.(result)
+      }
+      return true
+    } catch {
+      // A failed autosave must remain retryable. Newer local edits win if the
+      // same field changed again while this request was in flight.
+      pendingPatchRef.current = { ...patch, ...pendingPatchRef.current }
+      if (generation === saveGenerationRef.current) updateSaveState('error')
+      return false
+    }
+  }, [onSaved, updateSaveState])
+
+  const flushPending = useCallback(async (): Promise<boolean> => {
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current)
+      saveTimerRef.current = null
+    }
+    const patch = pendingPatchRef.current
+    pendingPatchRef.current = {}
+    if (Object.keys(patch).length > 0) return persist(patch)
+    await saveChainRef.current.catch(() => undefined)
+    return saveStateRef.current !== 'error'
+  }, [persist])
+
+  useEffect(() => () => {
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
+  }, [])
+
+  const scheduleSave = (patch: SettingsPatch, delayMs = 0): void => {
+    const current = sRef.current
+    if (current) {
+      const next = mergeSafeSettings(current, patch)
+      sRef.current = next
+      setS(next)
+    }
+    pendingPatchRef.current = { ...pendingPatchRef.current, ...patch }
+    updateSaveState('saving')
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
+    if (delayMs === 0) {
+      saveTimerRef.current = null
+      void flushPending()
+    } else {
+      saveTimerRef.current = setTimeout(() => {
+        saveTimerRef.current = null
+        void flushPending()
+      }, delayMs)
+    }
+  }
+
+  const requestClose = useCallback(async (): Promise<void> => {
+    if (await flushPending()) onClose()
+  }, [flushPending, onClose])
 
   useEffect(() => {
     if (suspended) return
-    const closeOnEscape = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') return
-      event.preventDefault()
-      onClose()
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        void requestClose()
+        return
+      }
+      if (event.key !== 'Tab' || !dialogRef.current) return
+      const focusable = Array.from(dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE))
+        .filter((element) => !element.hidden && element.getAttribute('aria-hidden') !== 'true')
+      if (focusable.length === 0) return
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      const active = document.activeElement as HTMLElement | null
+      const activeIsControl = active ? focusable.includes(active) : false
+      if (event.shiftKey && (active === first || !activeIsControl)) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && (active === last || !activeIsControl)) {
+        event.preventDefault()
+        first.focus()
+      }
     }
-    window.addEventListener('keydown', closeOnEscape)
-    return () => window.removeEventListener('keydown', closeOnEscape)
-  }, [onClose, suspended])
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [requestClose, suspended])
 
-  const set = <K extends keyof SettingsPatch>(k: K, v: SettingsPatch[K]): void => {
-    setS((prev) => (prev ? { ...prev, [k]: v } : prev))
-    setPatch((prev) => ({ ...prev, [k]: v }))
-    setSaved(false)
+  useEffect(() => {
+    let frame = 0
+    const revealActiveSection = (): void => {
+      window.cancelAnimationFrame(frame)
+      frame = window.requestAnimationFrame(() => {
+        const nav = navRef.current
+        if (!nav || nav.scrollWidth <= nav.clientWidth + 1) return
+        nav.querySelector<HTMLElement>('[aria-current="page"]')
+          ?.scrollIntoView({ block: 'nearest', inline: 'center' })
+      })
+    }
+    revealActiveSection()
+    window.addEventListener('resize', revealActiveSection)
+    return () => {
+      window.removeEventListener('resize', revealActiveSection)
+      window.cancelAnimationFrame(frame)
+    }
+  }, [activeSection])
+
+  if (suspended) return null
+
+  const selectSection = (section: SettingsSection): void => {
+    setActiveSection(section)
+    window.setTimeout(() => {
+      if (modalRef?.current) modalRef.current.scrollTop = 0
+      document.getElementById(`settings-panel-${section}`)?.focus({ preventScroll: true })
+    }, 0)
   }
 
   const setBriefField = (field: 'agenda' | 'participants' | 'myRole', value: string): void => {
-    if (!s) return
-    set('meetingBrief', { ...s.meetingBrief, [field]: value })
+    const current = sRef.current
+    if (!current) return
+    scheduleSave({ meetingBrief: { ...current.meetingBrief, [field]: value } }, TEXT_SAVE_DELAY_MS)
   }
 
-  const setMode = async (processingMode: ProcessingMode): Promise<void> => {
-    const generation = ++saveGeneration.current
-    setS((prev) => (prev ? { ...prev, processingMode } : prev))
-    setSaved(false)
-    const result = await window.cockpit?.saveSettings({ processingMode })
-    if (result && generation === saveGeneration.current) {
-      setS(result)
-      onSaved?.(result)
-      setSaved(true)
-    }
+  const saveCredential = async (value: string): Promise<void> => {
+    if (!(await flushPending())) return
+    if (await persist({ openaiApiKey: value })) setOpenaiKeyDraft('')
   }
 
-  const save = async (): Promise<void> => {
-    const generation = ++saveGeneration.current
-    const keyPatch: SettingsPatch = {}
-    if (openaiKeyDraft.trim()) keyPatch.openaiApiKey = openaiKeyDraft.trim()
-    const result = await window.cockpit?.saveSettings({ ...patch, ...keyPatch })
-    if (result && generation === saveGeneration.current) {
-      setS(result)
-      onSaved?.(result)
-      setPatch({})
-      setOpenaiKeyDraft('')
-      setSaved(true)
-    }
-  }
-
-  if (suspended) return null
-  if (!s) return <div className="modal-backdrop" onClick={onClose} />
-
-  const micFollowing =
-    deviceInfo.activeMicLabel &&
-    deviceInfo.systemMicLabel &&
+  const micFollowing = !!s && !!deviceInfo.activeMicLabel && !!deviceInfo.systemMicLabel &&
     deviceInfo.activeMicLabel === deviceInfo.systemMicLabel
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div ref={modalRef} className="modal" role="dialog" aria-modal="true" aria-labelledby="settings-title" onClick={(e) => e.stopPropagation()}>
-        <h3 id="settings-title">設定</h3>
-        <div className="modal-scroll-content">
+    <div className="modal-backdrop" onMouseDown={(event) => {
+      if (event.target === event.currentTarget) void requestClose()
+    }}>
+      <div ref={dialogRef} className="modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+        <header className="settings-modal-header">
+          <h1 id="settings-title" ref={titleRef} tabIndex={-1}>{t('設定', 'Settings')}</h1>
+          <button type="button" className="settings-close" aria-label={t('設定を閉じる', 'Close settings')} onClick={() => void requestClose()}><span aria-hidden="true">×</span></button>
+        </header>
 
-        <h4>処理モード</h4>
-        <div className="settings-row">
-          <span>
-            翻訳・議事録・通訳音声
-            <small>通訳中の変更は現在のセッションを保ち、次のセッションから反映します</small>
-          </span>
-          <span className="mode-toggle">
-            <label>
-              <input
-                type="radio"
-                name="processing-mode"
-                checked={s.processingMode === 'cloud'}
-                onChange={() => void setMode('cloud')}
-              />
-              クラウド(正式版・推奨)
-              <small>
-                有料・最高品質(音声認識・翻訳・同時通訳)。要APIキーとインターネット。
-                オフライン時は自動でローカルへ縮退します
-              </small>
-            </label>
-            <label>
-              <input
-                type="radio"
-                name="processing-mode"
-                checked={s.processingMode === 'local'}
-                onChange={() => void setMode('local')}
-              />
-              ローカル(ベータ)
-              <small>
-                無料・オフライン可・追加ダウンロード不要。クラウドが使えないときの
-                フォールバックとしても動作します(同時通訳は不可)
-              </small>
-            </label>
-          </span>
-        </div>
-        {s.processingMode === 'local' && (
-          <p className="settings-note local-model-ready">
-            ✓ すべてmacOS内蔵AI(Apple Intelligence)で処理。追加ダウンロードは不要です。
-            要件を満たさない場合はヘッダーに案内が表示されます
-          </p>
+        {!s ? (
+          <div className="settings-loading" role="status">{t('設定を読み込んでいます…', 'Loading settings…')}</div>
+        ) : (
+          <div className="settings-layout">
+            <nav ref={navRef} className="settings-nav" aria-label={t('設定項目', 'Settings sections')}>
+              {SECTIONS.map((section) => (
+                <button
+                  key={section.id}
+                  type="button"
+                  className={activeSection === section.id ? 'is-active' : ''}
+                  aria-current={activeSection === section.id ? 'page' : undefined}
+                  onClick={() => selectSection(section.id)}
+                >
+                  {t(section.ja, section.en)}
+                </button>
+              ))}
+            </nav>
+
+            <main ref={modalRef} className="modal-scroll-content settings-panel-scroll">
+              {activeSection === 'general' && (
+                <section id="settings-panel-general" className="settings-panel" tabIndex={-1} aria-labelledby="settings-general-heading">
+                  <h2 id="settings-general-heading">{t('一般', 'General')}</h2>
+                  <label className="settings-field settings-field-inline app-language-setting">
+                    <span>{t('アプリの表示言語', 'App language')} <small>{t('会議の言語は変わりません', 'Meeting languages stay unchanged')}</small></span>
+                    <select
+                      aria-label={t('アプリの表示言語', 'App language')}
+                      value={s.uiLanguage}
+                      onChange={(event) => scheduleSave({ uiLanguage: event.target.value as UiLanguagePreference })}
+                    >
+                      <option value="system">{t('システム設定に合わせる', 'Use system setting')} ({uiLanguage.language === 'ja' ? '日本語' : 'English'})</option>
+                      <option value="ja">日本語</option>
+                      <option value="en">English</option>
+                    </select>
+                  </label>
+                  <label className="privacy-toggle boost-confirm-setting">
+                    <input
+                      type="checkbox"
+                      checked={s.confirmBeforeBoost}
+                      onChange={(event) => scheduleSave({ confirmBeforeBoost: event.target.checked })}
+                    />
+                    <span>{t('ブースト切替前に確認', 'Confirm before Boost')}<small>{t('クラウド送信と利用枠を確認します', 'Review cloud sharing and allowance')}</small></span>
+                  </label>
+                </section>
+              )}
+
+              {activeSection === 'language' && (
+                <section id="settings-panel-language" className="settings-panel" tabIndex={-1} aria-labelledby="settings-language-heading">
+                  <h2 id="settings-language-heading">{t('言語', 'Meeting languages')}</h2>
+                  <SettingsLanguageEditor showHeading={false} />
+                </section>
+              )}
+
+              {activeSection === 'meeting' && (
+                <section id="settings-panel-meeting" className="settings-panel" tabIndex={-1} aria-labelledby="settings-meeting-heading">
+                  <h2 id="settings-meeting-heading">{t('会議', 'Meeting')}</h2>
+                  <p className="settings-section-lead">{t('固有名詞や議事録の精度に使います。', 'Helps with names and meeting notes.')}</p>
+                  <label className="settings-field">
+                    <span>{t('議題', 'Agenda')} <small>{t('議事録タイトルにも使います', 'Also used for the minutes title')}</small></span>
+                    <input type="text" value={s.meetingBrief.agenda} placeholder={t('例：新製品の価格戦略レビュー', 'Example: New product pricing review')} onChange={(event) => setBriefField('agenda', event.target.value)} />
+                  </label>
+                  <label className="settings-field">
+                    <span>{t('参加者', 'Participants')}</span>
+                    <input type="text" value={s.meetingBrief.participants} placeholder={t('例：山田（営業）、Smith（US本社）', 'Example: Alex (Sales), Priya (US HQ)')} onChange={(event) => setBriefField('participants', event.target.value)} />
+                  </label>
+                  <label className="settings-field">
+                    <span>{t('用語集', 'Glossary')} <small>{t('「原語 = 訳語」を1行ずつ入力します', 'Enter one “source term = translation” per line')}</small></span>
+                    <textarea rows={6} value={glossaryText} placeholder={t('ACME = アクミー\nPMF = プロダクトマーケットフィット', 'ACME = Acme\nPMF = product-market fit')} onChange={(event) => {
+                      const value = event.target.value
+                      setGlossaryText(value)
+                      const current = sRef.current
+                      if (current) scheduleSave({ meetingBrief: { ...current.meetingBrief, glossary: parseGlossary(value) } }, TEXT_SAVE_DELAY_MS)
+                    }} />
+                  </label>
+                </section>
+              )}
+
+              {activeSection === 'audio' && (
+                <section id="settings-panel-audio" className="settings-panel" tabIndex={-1} aria-labelledby="settings-audio-heading">
+                  <h2 id="settings-audio-heading">{t('音声', 'Audio')}</h2>
+                  <label className="settings-field settings-field-inline">
+                    <span>{t('通訳キー', 'Interpret shortcut')} <small>{t('長押し、または2回タップで逐次通訳します', 'Hold or double-tap for consecutive interpretation')}</small></span>
+                    <select value={s.pttKey} onChange={(event) => scheduleSave({ pttKey: event.target.value as PttKey })}>
+                      {PTT_KEYS.map((key) => <option key={key} value={key}>{uiLanguage.language === 'ja' ? PTT_KEY_LABEL[key] : PTT_KEY_LABEL_EN[key]}</option>)}
+                    </select>
+                  </label>
+                  <p className="settings-inline-note">{t('入力監視権限が必要です。⌥Spaceは権限なしで利用できます。', 'Input Monitoring permission is required. ⌥Space works without it.')} <button type="button" className="link" onClick={() => void window.cockpit?.openPrivacySettings()}>{t('権限設定を開く…', 'Open permission settings…')}</button></p>
+                  <div id="settings-devices" className="device-status-card">
+                    <div><span>{t('自分のマイク', 'Your microphone')}</span><code>{deviceInfo.activeMicLabel ?? t('会議開始時に自動接続', 'Connects when the meeting starts')}</code><small>{micFollowing ? t('システム既定入力に追従中', 'Following the system default input') : t('利用可能なマイクへ自動追従します', 'Automatically follows an available microphone')}</small></div>
+                    <div><span>{t('通訳音声の出力', 'Interpreted audio output')}</span><code className={deviceInfo.virtualMicLabel ? '' : 'device-missing'}>{deviceInfo.virtualMicLabel ?? t('未検出', 'Not detected')}</code><small>{t('AI音声を会議アプリへ届ける仮想マイクです', 'The virtual microphone that delivers interpreted speech to the meeting app')}</small></div>
+                  </div>
+                  <button
+                    ref={diagnosticButtonRef}
+                    type="button"
+                    className="secondary settings-diagnostic"
+                    onClick={() => void flushPending().then((ok) => { if (ok) onOpenGuide?.() })}
+                  >{t('音声セットアップを診断…', 'Check audio setup…')}</button>
+                </section>
+              )}
+
+              {activeSection === 'privacy' && (
+                <section id="settings-panel-privacy" className="settings-panel" tabIndex={-1} aria-labelledby="settings-privacy-heading">
+                  <h2 id="settings-privacy-heading">{t('保存とプライバシー', 'Storage & privacy')}</h2>
+                  <div className="settings-field settings-field-inline">
+                    <span>{t('議事録の保存先', 'Minutes folder')} <small>{t('未設定の場合は最初の書き出し時に選びます', 'If unset, you will choose it on the first export')}</small></span>
+                    <span className="folder-picker"><code className="folder-path">{s.minutesFolder || t('未設定', 'Not set')}</code><button type="button" className="secondary" onClick={() => void window.cockpit?.chooseMinutesFolder().then((dir) => { if (dir) scheduleSave({ minutesFolder: dir }) })}>{t('選択…', 'Choose…')}</button></span>
+                  </div>
+                  <label className="privacy-toggle">
+                    <input type="checkbox" checked={s.screenShareProtection} onChange={(event) => scheduleSave({ screenShareProtection: event.target.checked })} />
+                    <span>{t('画面共有への映り込みを抑える', 'Reduce accidental screen sharing')} <small>{t('macOSへキャプチャ除外を要求しますが、共有方法やアプリによっては映る場合があります。共有開始前にプレビューで確認してください。', 'The app asks macOS to exclude this window, but some sharing methods may still capture it. Check the preview before sharing.')}</small></span>
+                  </label>
+                </section>
+              )}
+
+              {activeSection === 'account' && (
+                <section id="settings-panel-account" className="settings-panel" tabIndex={-1} aria-labelledby="settings-account-heading">
+                  <h2 id="settings-account-heading">{t('アカウント', 'Account')}</h2>
+                  <EditionCredentialSettings
+                    hasOpenaiKey={s.hasOpenaiKey}
+                    draft={openaiKeyDraft}
+                    onDraftChange={setOpenaiKeyDraft}
+                    onSaveCredential={() => void saveCredential(openaiKeyDraft.trim())}
+                    onClearCredential={() => void saveCredential('')}
+                    savingCredential={saveState === 'saving'}
+                    onAccountStateChanged={onAccountStateChanged}
+                    focusConsent={focusSection === 'consent'}
+                  />
+                  <div className="billing-entry">
+                    <div>
+                      <strong>{t('料金と利用状況', 'Plans & usage')}</strong>
+                      {billingSummary && billingSummary !== '利用状況を確認中' && billingSummary !== 'Checking usage' &&
+                        <span className="billing-summary">{billingSummary}</span>}
+                    </div>
+                    <button ref={billingButtonRef} type="button" className="primary" onClick={() => void flushPending().then((ok) => { if (ok) onOpenBilling() })}>{t('料金と利用状況…', 'Plans & usage…')}</button>
+                  </div>
+                </section>
+              )}
+            </main>
+          </div>
         )}
 
-        <EditionCredentialSettings
-          hasOpenaiKey={s.hasOpenaiKey}
-          draft={openaiKeyDraft}
-          onDraftChange={(value) => {
-            setOpenaiKeyDraft(value)
-            setSaved(false)
-          }}
-        />
-
-        <h4>料金と利用状況</h4>
-        <div className="settings-row">
-          <span>
-            残高、利用中のレーン、購入の反映状況
-            <small>会議と議事録を続けたまま確認できます</small>
+        <footer className="settings-modal-footer" aria-live="polite">
+          <span className={`settings-save-state is-${saveState}`}>
+            {saveState === 'saving' ? t('保存中…', 'Saving…') : saveState === 'saved' ? t('保存済み', 'Saved') : saveState === 'error' ? t('保存できませんでした。接続を確認して再度変更してください。', 'Could not save. Check your connection and try the change again.') : ''}
           </span>
-          <button ref={billingButtonRef} className="secondary" onClick={onOpenBilling}>
-            料金と利用状況を開く
-          </button>
-        </div>
-
-            <h4>会議ブリーフ</h4>
-            <label className="settings-row">
-              <span>
-                議題
-                <small>議事録タイトルと通訳・翻訳の文脈に使われます</small>
-              </span>
-              <input
-                type="text"
-                value={s.meetingBrief.agenda}
-                placeholder="例: 新製品の価格戦略レビュー"
-                onChange={(e) => setBriefField('agenda', e.target.value)}
-              />
-            </label>
-            <label className="settings-row">
-              <span>参加者</span>
-              <input
-                type="text"
-                value={s.meetingBrief.participants}
-                placeholder="例: 山田(営業)、Smith(US本社)"
-                onChange={(e) => setBriefField('participants', e.target.value)}
-              />
-            </label>
-            <label className="settings-row">
-              <span>
-                用語集
-                <small>「原語 = 訳語」を1行ずつ。翻訳はこの訳語を優先します</small>
-              </span>
-              <textarea
-                rows={4}
-                value={glossaryText}
-                placeholder={'ACME = アクミー\nPMF = プロダクトマーケットフィット'}
-                onChange={(e) => {
-                  setGlossaryText(e.target.value)
-                  if (!s) return
-                  set('meetingBrief', { ...s.meetingBrief, glossary: parseGlossary(e.target.value) })
-                }}
-              />
-            </label>
-
-        <h4>通訳操作</h4>
-        <label className="settings-row">
-          <span>
-            通訳キー(長押し/2回タップ)
-            <small>
-              要「入力監視」権限。⌥Spaceトグルは権限なしで常に使えます{' '}
-              <button className="link" onClick={() => void window.cockpit?.openPrivacySettings()}>
-                権限設定を開く
-              </button>
-            </small>
-          </span>
-          <select value={s.pttKey} onChange={(e) => set('pttKey', e.target.value as PttKey)}>
-            {PTT_KEYS.map((k) => (
-              <option key={k} value={k}>
-                {PTT_KEY_LABEL[k]}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        {/* S25: 音声デバイスの現在状態(読み取り専用)。マイクは自動追従(S7-7/S7-18)のため
-            選択UIは置かず、「いま何が使われているか」を見えるようにするだけに留める */}
-        <h4 id="settings-devices">音声デバイス(自動追従の現在状態)</h4>
-        <div className="settings-row">
-          <span>
-            自分のマイク
-            <small>
-              {micFollowing
-                ? 'システム既定入力に追従中'
-                : deviceInfo.activeMicLabel
-                  ? `システム既定(${deviceInfo.systemMicLabel ?? '不明'})と異なるマイクを使用中(無音デバイスの自動回避など)`
-                  : 'キャプチャ未開始(「● 開始」で自動的に接続されます)'}
-            </small>
-          </span>
-          <code className="device-label">{deviceInfo.activeMicLabel ?? '—'}</code>
-        </div>
-        <div className="settings-row">
-          <span>
-            仮想マイク(AI音声の注入口)
-            <small>通訳AI音声はこのデバイス経由で会議アプリへ届きます</small>
-          </span>
-          <code className={`device-label ${deviceInfo.virtualMicLabel ? '' : 'device-missing'}`}>
-            {deviceInfo.virtualMicLabel ?? '⚠ 未検出(診断を実行してください)'}
-          </code>
-        </div>
-        <label className="settings-row">
-          <span>
-            セットアップ診断
-            <small>音声経路(仮想マイク・会議アプリのマイク設定)の状態確認と自己診断テスト</small>
-          </span>
-          <button className="secondary" onClick={onOpenGuide}>
-            🩺 診断を開く…
-          </button>
-        </label>
-
-        <h4>保存</h4>
-        <label className="settings-row">
-          <span>
-            議事録の保存先フォルダ
-            <small>未設定なら初回保存時に選択ダイアログが出ます(選択は記憶されます)</small>
-          </span>
-          <span className="folder-picker">
-            <code className="folder-path">{s.minutesFolder || '(未設定)'}</code>
-            <button
-              className="secondary"
-              onClick={() => {
-                void window.cockpit?.chooseMinutesFolder().then((dir) => {
-                  if (dir) set('minutesFolder', dir)
-                })
-              }}
-            >
-              選択…
-            </button>
-          </span>
-        </label>
-        <label className="settings-row checkbox">
-          <input
-            type="checkbox"
-            checked={s.screenShareProtection}
-            onChange={(e) => set('screenShareProtection', e.target.checked)}
-          />
-          <span>
-            画面共有にこのアプリを映さない
-            <small>
-              ONの間、Zoom/Meet等の画面共有・録画にコクピットが表示されません(S22)。
-              アプリ自体をデモで見せたい時だけOFFにしてください
-            </small>
-          </span>
-        </label>
-
-        {/* 言語検索は57件の大きな一覧になるため、APIキー・料金・通訳操作・
-            音声デバイス・保存を先に確認できるよう設定本文の最後へ置く。 */}
-        <SettingsLanguageEditor />
-        </div>
-
-        <div className="modal-actions">
-          <span className="saved-note">{saved ? '✓ 保存しました(即時反映)' : ''}</span>
-          <button className="secondary" onClick={onClose}>
-            閉じる
-          </button>
-          <button className="primary" onClick={() => void save()}>
-            保存
-          </button>
-        </div>
+        </footer>
       </div>
     </div>
   )

@@ -1,3 +1,5 @@
+import type { MeetingFinalizationOutcome } from '@shared/types'
+
 /** Renderer-safe commercial account state. Tokens never appear in this module's public DTOs. */
 export interface CommercialProfile {
   accountState: 'active' | 'closing' | 'closed'
@@ -10,6 +12,8 @@ export interface CommercialAuthState {
   signedIn: boolean
   profile: CommercialProfile | null
   credentialStatus?: 'loading' | 'available' | 'missing' | 'unavailable'
+  /** Revoking seals every effect while preserving truthful sign-in until cleanup commits. */
+  accountLifecycle?: 'loading' | 'active' | 'revoking' | 'signed_out'
 }
 
 export interface CommercialQuota {
@@ -18,6 +22,12 @@ export interface CommercialQuota {
   balanceJpy: number
   remainingSen: number
   estimatedSecondsByMode: { listen: number; consecutive: number; simul: number }
+  warnLevelByMode: {
+    listen: 90 | 20 | 10 | 5 | null
+    consecutive: 90 | 20 | 10 | 5 | null
+    simul: 90 | 20 | 10 | 5 | null
+  }
+  /** Global worst-case warning; notifications only, never paired with one mode's runway. */
   warnLevel: 90 | 20 | 10 | 5 | null
   computedAt: string
   expiryFacts: CommercialCreditExpiryFact[]
@@ -103,6 +113,15 @@ export interface CommercialAccountDeleteReceipt {
   cancelUntil: string
   purgeDueAt: string
   externalBlocker: string
+  /**
+   * The server-side deletion request is already authoritative when this is
+   * present. It reports only that this Mac could not finish every local
+   * meeting/relay cleanup step before signing out.
+   */
+  localCleanupWarning?: {
+    code: 'local_cleanup_incomplete'
+    meetingOutcome?: MeetingFinalizationOutcome
+  }
 }
 
 export interface CommercialAccountDeleteCancellation {

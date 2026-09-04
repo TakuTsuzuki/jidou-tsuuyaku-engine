@@ -24,6 +24,7 @@ import {
   NewFolderIcon,
   SidebarLeftIcon
 } from './icons'
+import { useUiLanguage } from '../language/UiLanguageProvider'
 
 /** inline編集(名前を変更)の対象 */
 type Editing = { kind: 'session' | 'folder'; id: string; draft: string } | null
@@ -69,6 +70,7 @@ export function HistorySidebar({
    */
   onHide: () => void
 }): React.JSX.Element {
+  const { text: t, language: uiLanguage } = useUiLanguage()
   const [query, setQuery] = useState('')
   /** null=すべての会議 */
   const [folderId, setFolderId] = useState<string | null>(null)
@@ -121,7 +123,7 @@ export function HistorySidebar({
         action
       })
       if (!result || result.kind === 'rejected') {
-        setBatchMessage('操作できませんでした。履歴を更新して再試行してください。')
+        setBatchMessage(t('操作できませんでした。履歴を更新して再試行してください。', 'Could not complete the action. Refresh history and try again.'))
         onChanged()
         return
       }
@@ -139,8 +141,8 @@ export function HistorySidebar({
       applySelection(next)
       setBatchMessage(
         result.kind === 'success'
-          ? `${result.results.length}件の操作が完了しました`
-          : `${result.results.length - failed.size}件完了、${failed.size}件は未完了です。未完了の会議を選択したままにしました`
+          ? t(`${result.results.length}件の操作が完了しました`, `${result.results.length} actions completed`)
+          : t(`${result.results.length - failed.size}件完了、${failed.size}件は未完了です。未完了の会議を選択したままにしました`, `${result.results.length - failed.size} completed; ${failed.size} did not. Unfinished meetings remain selected.`)
       )
       onChanged()
     } finally {
@@ -183,7 +185,7 @@ export function HistorySidebar({
   const openMenu = (
     target: HistoryContextTarget
   ): void => {
-    void window.cockpit?.historyContextMenu?.(target).then((r) => {
+    void window.cockpit?.historyContextMenu?.({ ...target, uiLanguage }).then((r) => {
       if (!r) return
       if (r.action === 'changed') {
         if (r.batchResult && r.batchResult.kind !== 'rejected') {
@@ -196,10 +198,10 @@ export function HistorySidebar({
             rangeAnchor: visibleStamps.find((stamp) => failed.has(stamp)) ?? null
           }, visibleStamps))
           setBatchMessage(r.batchResult.kind === 'success'
-            ? `${r.batchResult.results.length}件の操作が完了しました`
-            : `${r.batchResult.results.length - failed.size}件完了、${failed.size}件は未完了です。未完了の会議を選択したままにしました`)
+            ? t(`${r.batchResult.results.length}件の操作が完了しました`, `${r.batchResult.results.length} actions completed`)
+            : t(`${r.batchResult.results.length - failed.size}件完了、${failed.size}件は未完了です。未完了の会議を選択したままにしました`, `${r.batchResult.results.length - failed.size} completed; ${failed.size} did not. Unfinished meetings remain selected.`))
         } else if (r.batchResult?.kind === 'rejected') {
-          setBatchMessage('操作できませんでした。履歴を更新して再試行してください。')
+          setBatchMessage(t('操作できませんでした。履歴を更新して再試行してください。', 'Could not complete the action. Refresh history and try again.'))
         }
         onChanged()
       }
@@ -232,7 +234,7 @@ export function HistorySidebar({
     ) : null
 
   const createFolder = (): void => {
-    void window.cockpit?.historyCreateFolder?.('新規フォルダ').then(() => onChanged())
+    void window.cockpit?.historyCreateFolder?.(t('新規フォルダ', 'New Folder')).then(() => onChanged())
   }
 
   const folderCount = (id: string): number => entries.filter((e) => e.folderId === id).length
@@ -242,35 +244,35 @@ export function HistorySidebar({
       <div className="sidebar-head">
         <button
           className="icon-btn"
-          title="新しい会議を開始(現在のログ・議事録・文脈を初期化)"
+          title={t('新しい会議を開始（現在のログ・議事録・文脈を初期化）', 'Start a new meeting (clear the current transcript, minutes, and context)')}
           onClick={onNewThread}
         >
           <ComposeIcon />
         </button>
-        <button className="icon-btn" title="新規フォルダ" onClick={createFolder}>
+        <button className="icon-btn" title={t('新規フォルダ', 'New folder')} onClick={createFolder}>
           <NewFolderIcon />
         </button>
         <input
           className="sidebar-search"
           type="search"
-          placeholder="検索"
+          placeholder={t('検索', 'Search')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
-        <button className="icon-btn" title="サイドバーを非表示" onClick={onHide}>
+        <button className="icon-btn" title={t('サイドバーを非表示', 'Hide sidebar')} onClick={onHide}>
           <SidebarLeftIcon />
         </button>
       </div>
       <div
         className="sidebar-list"
         role="listbox"
-        aria-label="会議履歴"
+        aria-label={t('会議履歴', 'Meeting history')}
         aria-multiselectable="true"
         tabIndex={0}
         onKeyDown={handleHistoryKey}
       >
         {/* フォルダ節(メモ.app型)。「すべての会議」は常設の仮想フォルダ */}
-        <div className="group-label">フォルダ</div>
+        <div className="group-label">{t('フォルダ', 'Folders')}</div>
         <button
           className={`folder-row ${folderId === null ? 'selected' : ''}`}
           onClick={() => setFolderId(null)}
@@ -278,7 +280,7 @@ export function HistorySidebar({
           <span className="folder-icon">
             <FolderIcon />
           </span>
-          <span className="session-title">すべての会議</span>
+          <span className="session-title">{t('すべての会議', 'All meetings')}</span>
           <span className="folder-count">{entries.length}</span>
         </button>
         {folders.map((f) => (
@@ -301,7 +303,7 @@ export function HistorySidebar({
             <span
               className="row-menu icon-btn"
               role="button"
-              title="フォルダの操作(名前を変更・削除)"
+              title={t('フォルダの操作（名前を変更・削除）', 'Folder actions (rename or delete)')}
               onClick={(ev) => {
                 ev.stopPropagation()
                 openMenu({ kind: 'folder', id: f.id })
@@ -322,27 +324,31 @@ export function HistorySidebar({
         >
           <span className="session-title">
             {/* S47: 録音は既定オフ。オプトイン中だけ「録音中」を出し、通常は文字起こし中 */}
-            {listening ? (recording ? '● 現在の会議(録音中)' : '● 現在の会議(文字起こし中)') : '現在のセッション'}
+            {listening
+              ? recording
+                ? t('● 現在の会議（録音中）', '● Current meeting (recording)')
+                : t('● 現在の会議（文字起こし中）', '● Current meeting (transcribing)')
+              : t('現在のセッション', 'Current session')}
           </span>
           {liveBadge > 0 && <span className="live-badge">{liveBadge}</span>}
         </button>
         {selection.selectedStamps.size > 0 && (
-          <div className="history-batch-bar" aria-label="選択した会議の一括操作">
-            <strong>{selection.selectedStamps.size}件選択</strong>
+          <div className="history-batch-bar" aria-label={t('選択した会議の一括操作', 'Actions for selected meetings')}>
+            <strong>{t(`${selection.selectedStamps.size}件選択`, `${selection.selectedStamps.size} selected`)}</strong>
             <select
-              aria-label="移動先フォルダ"
+              aria-label={t('移動先フォルダ', 'Destination folder')}
               value={moveFolderId}
               disabled={batchBusy}
               onChange={(event) => setMoveFolderId(event.target.value)}
             >
-              <option value="">すべての会議（未分類）</option>
+              <option value="">{t('すべての会議（未分類）', 'All meetings (unfiled)')}</option>
               {folders.map((folder) => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
             </select>
-            <button disabled={batchBusy} onClick={() => void runBatch({ kind: 'move-folder', folderId: moveFolderId || null })}>フォルダへ移動</button>
-            <button disabled={batchBusy} onClick={() => void runBatch({ kind: 'delete-recordings' })}>録音のみ削除</button>
-            <button disabled={batchBusy} onClick={() => void runBatch({ kind: 'set-audio-protected', protected: true })}>保護</button>
-            <button disabled={batchBusy} onClick={() => void runBatch({ kind: 'set-audio-protected', protected: false })}>保護を解除</button>
-            <button disabled={batchBusy} onClick={() => void runBatch({ kind: 'trash-meetings' })}>ゴミ箱へ入れる</button>
+            <button disabled={batchBusy} onClick={() => void runBatch({ kind: 'move-folder', folderId: moveFolderId || null })}>{t('フォルダへ移動', 'Move to folder')}</button>
+            <button disabled={batchBusy} onClick={() => void runBatch({ kind: 'delete-recordings' })}>{t('録音のみ削除', 'Delete recordings only')}</button>
+            <button disabled={batchBusy} onClick={() => void runBatch({ kind: 'set-audio-protected', protected: true })}>{t('保護', 'Protect')}</button>
+            <button disabled={batchBusy} onClick={() => void runBatch({ kind: 'set-audio-protected', protected: false })}>{t('保護を解除', 'Remove protection')}</button>
+            <button disabled={batchBusy} onClick={() => void runBatch({ kind: 'trash-meetings' })}>{t('ゴミ箱へ入れる', 'Move to Trash')}</button>
           </div>
         )}
         {batchMessage && <p className="history-batch-message" role="status">{batchMessage}</p>}
@@ -389,7 +395,7 @@ export function HistorySidebar({
                 <span
                   className="row-menu icon-btn"
                   role="button"
-                  title="会議の操作(名前を変更・フォルダへ移動・Finderで表示・削除)"
+                  title={t('会議の操作（名前を変更・フォルダへ移動・Finderで表示・削除）', 'Meeting actions (rename, move, show in Finder, or delete)')}
                   onClick={(ev) => {
                     ev.stopPropagation()
                     applySelection(clickHistorySelection(selection, e.stamp, visibleStamps, { meta: false, shift: false }))
@@ -405,10 +411,10 @@ export function HistorySidebar({
         {groups.length === 0 && (
           <p className="empty">
             {query
-              ? '一致する会議がありません'
+              ? t('一致する会議がありません', 'No matching meetings')
               : folderId
-                ? 'このフォルダは空です(会議を右クリック→「フォルダへ移動」)'
-                : '会議を終了するとここに履歴が並びます'}
+                ? t('このフォルダは空です（会議を右クリック→「フォルダへ移動」）', 'This folder is empty. Right-click a meeting to move it here.')
+                : t('会議を終了するとここに履歴が並びます', 'Completed meetings appear here')}
           </p>
         )}
       </div>

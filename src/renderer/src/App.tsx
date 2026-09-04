@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { CSSProperties } from 'react'
 import type {
   AppStatus,
   LiveMinutes,
@@ -7,9 +8,11 @@ import type {
   SafeSettings,
   SettingsPatch,
   SpeakState,
+  TranscriptDisplayPreferences,
   TranscriptSegment,
   TranslationUpdate
 } from '@shared/types'
+import { DEFAULT_TRANSCRIPT_DISPLAY } from '@shared/types'
 import {
   applyTranslationUpdate,
   transcriptAfterListeningChange,
@@ -32,6 +35,9 @@ import { HeaderBar } from './components/HeaderBar'
 import { HistorySidebar } from './components/HistorySidebar'
 import { SettingsModal } from './components/SettingsModal'
 import { SetupGuideModal } from './components/SetupGuideModal'
+import { BoostConfirmDialog } from './components/BoostConfirmDialog'
+import { AuthEntrySheet } from './components/AuthEntrySheet'
+import { OperationalStatusNotice } from './components/OperationalStatusNotice'
 // S33-4b: 音声の再生・sink解決・流量報告はmain所有のネイティブ再生へ移設した。
 // rendererが受け取るのは表示イベント(SPEAK_AUDIO_MARKER / SPEAK_PLAYBACK_POSITION)のみ
 import {
@@ -63,8 +69,15 @@ import type {
 import { parseMoneySnapshot } from './billing/types'
 import { billingModeForSpeakPhase, quotaBadgePresentation } from './billing/format'
 import { resolveResponsivePanels, type CompactPanel } from './responsiveLayout'
-import { isMinutesDetail, type MinutesDetail } from '@shared/minutesDetail'
+import { boostSelected, effectiveProcessingMode } from '@shared/processingState'
+import {
+  LIVE_MINUTES_DEFAULT_DETAIL,
+  isMinutesDetail,
+  type MinutesDetail
+} from '@shared/minutesDetail'
 import { LOCAL_MEETING_RETENTION_DISCLOSURE_JA } from '@shared/retention'
+import { normalizeTranscriptDisplay } from '@shared/transcriptView'
+import { useUiLanguage } from './language/UiLanguageProvider'
 
 function billingParityEvents(name: unknown): readonly BillingEvent[] | null {
   const purchase = (
@@ -103,6 +116,7 @@ function billingParityEvents(name: unknown): readonly BillingEvent[] | null {
  */
 export function App(): React.JSX.Element {
   const languagePreferences = useLanguagePreferences()
+  const uiLanguage = useUiLanguage()
   const [segments, setSegments] = useState<TranscriptSegment[]>([])
   const [liveMinutes, setLiveMinutes] = useState<LiveMinutes | null>(null)
   const [status, setStatus] = useState<AppStatus | null>(null)
@@ -111,11 +125,19 @@ export function App(): React.JSX.Element {
   const [exporting, setExporting] = useState(false)
   // S49: 議事録パネルの全体更新/粒度変更(即時再生成。ファイルは書かない)
   const [refreshingMinutes, setRefreshingMinutes] = useState(false)
-  const [minutesDetail, setMinutesDetail] = useState<MinutesDetail>('standard')
+  const [minutesDetail, setMinutesDetail] = useState<MinutesDetail>(LIVE_MINUTES_DEFAULT_DETAIL)
   const [showSettings, setShowSettings] = useState(false)
+  const [boostConfirmOpen, setBoostConfirmOpen] = useState(false)
+  const [authEntryOpen, setAuthEntryOpen] = useState(false)
+  const [boostIntent, setBoostIntent] = useState<'performance' | 'simultaneous'>('performance')
+  const [boostWorking, setBoostWorking] = useState(false)
+  const [boostResumeSignal, setBoostResumeSignal] = useState(0)
   const [settingsSuspended, setSettingsSuspended] = useState(false)
   const [billingState, setBillingState] = useState<BillingState>(initialBillingState)
   const [billingMoney, setBillingMoney] = useState<MoneySnapshot | null>(null)
+  const [billingPresentation, setBillingPresentation] = useState<
+    'design_preview' | 'live_catalog' | 'personal_reference' | null
+  >(null)
   const [commercialRunway, setCommercialRunway] = useState<import('./billing/types').CommercialRunwaySnapshot | null>(null)
   const [billingPrice, setBillingPrice] = useState<PriceSnapshot | null>(null)
   const [billingAction, setBillingAction] = useState<PurchaseActionPresentation | null>(null)
@@ -124,7 +146,7 @@ export function App(): React.JSX.Element {
   const [billingBanner, setBillingBanner] = useState<'warning' | 'exhausted' | null>(null)
   const [billingAnnouncement, setBillingAnnouncement] = useState<{ id: number; message: string } | null>(null)
   // S26-8: クリッカブルステータスから設定を開く時の節指定(LLMバッジ→apiKey等)
-  const [settingsFocus, setSettingsFocus] = useState<'apiKey' | 'devices' | null>(null)
+  const [settingsFocus, setSettingsFocus] = useState<'apiKey' | 'devices' | 'consent' | null>(null)
   // S31-1: 通訳ボタンのキーバッジ用。refではなくstateで持つ(⚙で変えたら即座に見た目へ出す)
   const [pttKey, setPttKey] = useState<PttKey>('fn')
   const [showGuide, setShowGuide] = useState(false)
@@ -140,7 +162,11 @@ export function App(): React.JSX.Element {
   const [liveBadge, setLiveBadge] = useState(0)
   // S26-5: 3カラムレイアウト(スプリッタ幅・折りたたみ)。設定から復元
   const [layout, setLayout] = useState<UiLayout>(DEFAULT_UI_LAYOUT)
+  const [transcriptDisplay, setTranscriptDisplay] = useState<TranscriptDisplayPreferences>(
+    DEFAULT_TRANSCRIPT_DISPLAY
+  )
   const [compactViewport, setCompactViewport] = useState(false)
+  const [viewportExtent, setViewportExtent] = useState({ width: 420, height: 640 })
   const [compactPanel, setCompactPanel] = useState<CompactPanel>(null)
   const prevSpeakPhase = useRef<SpeakState['phase']>('idle')
   const prevListening = useRef(false)
@@ -151,12 +177,22 @@ export function App(): React.JSX.Element {
   const settingsRef = useRef<SafeSettings | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const billingGatewayRef = useRef(createEditionBillingGateway())
-  const billingOriginRef = useRef<'header' | 'banner' | 'settings'>('header')
+  const billingOriginRef = useRef<'header' | 'banner' | 'settings' | 'boost'>('header')
   const headerBillingButtonRef = useRef<HTMLButtonElement>(null)
   const bannerBillingButtonRef = useRef<HTMLButtonElement>(null)
   const settingsBillingButtonRef = useRef<HTMLButtonElement>(null)
+  const settingsDiagnosticButtonRef = useRef<HTMLButtonElement>(null)
   const settingsModalRef = useRef<HTMLDivElement>(null)
   const settingsButtonRef = useRef<HTMLButtonElement>(null)
+  const settingsReturnFocusRef = useRef<HTMLElement | null>(null)
+  const performanceButtonRef = useRef<HTMLButtonElement>(null)
+  const boostReturnFocusRef = useRef<HTMLElement | null>(null)
+  const boostResumeIntentRef = useRef<{
+    intent: 'performance' | 'simultaneous'
+    generation: number
+  } | null>(null)
+  const setupGuideReturnFocusRef = useRef<HTMLElement | null>(null)
+  const setupGuideFromSettingsRef = useRef(false)
   const settingsScrollTopRef = useRef(0)
   const billingLoadGenerationRef = useRef(0)
   const billingStateRef = useRef<BillingState>(initialBillingState())
@@ -165,6 +201,14 @@ export function App(): React.JSX.Element {
   layoutRef.current = layout
   viewingRef.current = viewing !== null
   billingStateRef.current = billingState
+
+  const openSettingsModal = useCallback((focus: 'apiKey' | 'devices' | 'consent' | null = null): void => {
+    settingsReturnFocusRef.current = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null
+    setSettingsFocus(focus)
+    setShowSettings(true)
+  }, [])
 
   const executeBillingEffect = useCallback((effect: BillingEffect): void => {
     switch (effect.type) {
@@ -175,10 +219,16 @@ export function App(): React.JSX.Element {
         setBillingBanner(null)
         setBillingAnnouncement((previous) => ({
           id: (previous?.id ?? 0) + 1,
-          message: '残高へ反映しました。クラウド処理への復帰を確認しています。'
+          message: uiLanguage.text(
+            '残高へ反映しました。クラウド処理への復帰を確認しています。',
+            'Allowance added. Checking whether cloud processing can resume.'
+          )
         }))
+        if (billingOriginRef.current === 'boost' && boostResumeIntentRef.current) {
+          setBoostResumeSignal((value) => value + 1)
+        }
     }
-  }, [])
+  }, [uiLanguage])
 
   const dispatchBilling = useCallback((event: BillingEvent | unknown) => {
     const transition = dispatchBillingEvent(billingStateRef.current, event, executeBillingEffect)
@@ -191,12 +241,25 @@ export function App(): React.JSX.Element {
     if (typeof window.matchMedia !== 'function') return
     const query = window.matchMedia('(max-width: 420px)')
     const sync = (): void => {
-      setCompactViewport(query.matches)
-      if (!query.matches) setCompactPanel(null)
+      // Electron page zoom can shrink the rendered viewport without changing the
+      // width used by matchMedia. Include the live layout/visual viewport so 200%
+      // zoom receives the same one-column treatment as a native 320px window.
+      const compact = query.matches
+        || window.innerWidth <= 420
+        || (window.visualViewport?.width ?? Number.POSITIVE_INFINITY) <= 420
+      setViewportExtent({ width: window.innerWidth, height: window.innerHeight })
+      setCompactViewport(compact)
+      if (!compact) setCompactPanel(null)
     }
     sync()
     query.addEventListener('change', sync)
-    return () => query.removeEventListener('change', sync)
+    window.addEventListener('resize', sync)
+    window.visualViewport?.addEventListener('resize', sync)
+    return () => {
+      query.removeEventListener('change', sync)
+      window.removeEventListener('resize', sync)
+      window.visualViewport?.removeEventListener('resize', sync)
+    }
   }, [])
 
   useEffect(() => {
@@ -303,6 +366,13 @@ export function App(): React.JSX.Element {
       window.cockpit?.on(IPC.M2R.COMMERCIAL_RELAY_EVENT, (payload) => {
         if (typeof payload !== 'object' || payload === null) return
         const event = payload as { type?: unknown; purchase?: unknown; money?: unknown; level?: unknown }
+        if (event.type === 'account_invalidated') {
+          billingLoadGenerationRef.current += 1
+          setBillingMoney(null)
+          setCommercialRunway(null)
+          setBillingBanner(null)
+          setBillingAnnouncement(null)
+        }
         if (event.type === 'billing_notification_click') {
           void openBilling('banner', (event as { surface?: unknown }).surface === 'open_recovery' ? 'open_recovery' : 'open_summary')
         }
@@ -383,6 +453,7 @@ export function App(): React.JSX.Element {
         settingsRef.current = s ?? null
         if (s) {
           setPttKey(s.pttKey)
+          setTranscriptDisplay(normalizeTranscriptDisplay(s.transcriptDisplay))
           // 保存済みレイアウトはキー単位で検証して復元(旧形式・欠損キーは既定値へ)
           const l = s.uiLayout as Partial<UiLayout> | undefined
           setLayout({
@@ -411,6 +482,11 @@ export function App(): React.JSX.Element {
     })
   }, [])
 
+  const changeTranscriptDisplay = useCallback((next: TranscriptDisplayPreferences) => {
+    setTranscriptDisplay(next)
+    persistSetting({ transcriptDisplay: next })
+  }, [persistSetting])
+
   // S33-4a/4b: マイク取込(S7系)も再生(barge-in停止・デバッグ録音タップ含む)も
   // mainへ移設済み。rendererに音声資産は残っていない
   const listening = !!status?.listening
@@ -423,14 +499,18 @@ export function App(): React.JSX.Element {
     billingGatewayRef.current.kind,
     billingMoney,
     billingMode,
-    billingBanner === 'exhausted'
+    billingBanner === 'exhausted',
+    uiLanguage.locale
   )
 
   const loadBillingSnapshot = useCallback(async (generation: number) => {
     try {
-      const snapshot = await billingGatewayRef.current.loadSnapshot(navigator.language || 'ja-JP')
+      const snapshot = await billingGatewayRef.current.loadSnapshot(uiLanguage.locale)
       if (generation !== billingLoadGenerationRef.current) return
-      setBillingMoney(snapshot.money)
+      setBillingPresentation(snapshot.presentation)
+      // A design preview deliberately performs no quota read. Preserve the
+      // latest independently published balance/runway snapshot in that case.
+      if (snapshot.money) setBillingMoney(snapshot.money)
       setBillingPrice(snapshot.price)
       setBillingAction(snapshot.purchaseAction)
       setBillingSnapshotId(snapshot.catalogSnapshotId)
@@ -442,10 +522,10 @@ export function App(): React.JSX.Element {
       if (generation !== billingLoadGenerationRef.current) return
       dispatchBilling({ type: 'SNAPSHOT_INVALID' })
     }
-  }, [dispatchBilling])
+  }, [dispatchBilling, uiLanguage.locale])
 
   const openBilling = useCallback(async (
-    origin: 'header' | 'banner' | 'settings',
+    origin: 'header' | 'banner' | 'settings' | 'boost',
     surface: 'open_summary' | 'open_recovery' = 'open_summary'
   ) => {
     billingOriginRef.current = origin
@@ -454,7 +534,7 @@ export function App(): React.JSX.Element {
       setSettingsSuspended(true)
     }
     const generation = ++billingLoadGenerationRef.current
-    setBillingMoney(null)
+    setBillingPresentation(null)
     setBillingPrice(null)
     setBillingAction(null)
     setBillingSnapshotId(null)
@@ -465,7 +545,7 @@ export function App(): React.JSX.Element {
 
   const retryBillingSnapshot = useCallback(() => {
     const generation = ++billingLoadGenerationRef.current
-    setBillingMoney(null)
+    setBillingPresentation(null)
     setBillingPrice(null)
     setBillingAction(null)
     setBillingSnapshotId(null)
@@ -506,12 +586,35 @@ export function App(): React.JSX.Element {
       window.setTimeout(() => {
         const origin = billingOriginRef.current === 'banner'
           ? bannerBillingButtonRef.current
-          : headerBillingButtonRef.current
-        if (origin?.isConnected && !origin.disabled) origin.focus()
+          : billingOriginRef.current === 'boost'
+            ? boostReturnFocusRef.current
+            : headerBillingButtonRef.current
+        if (origin?.isConnected && !(origin instanceof HTMLButtonElement && origin.disabled)) origin.focus()
         else headerBillingButtonRef.current?.focus()
       }, 0)
     }
   }, [dispatchBilling, settingsSuspended])
+
+  const openSetupGuide = useCallback((fromSettings: boolean): void => {
+    setupGuideReturnFocusRef.current = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null
+    setupGuideFromSettingsRef.current = fromSettings
+    if (fromSettings) setSettingsSuspended(true)
+    setShowGuide(true)
+  }, [])
+
+  const closeSetupGuide = useCallback((): void => {
+    const restoreSettings = setupGuideFromSettingsRef.current
+    setShowGuide(false)
+    if (restoreSettings) setSettingsSuspended(false)
+    window.setTimeout(() => {
+      const origin = restoreSettings
+        ? settingsDiagnosticButtonRef.current
+        : setupGuideReturnFocusRef.current
+      if (origin?.isConnected) origin.focus({ preventScroll: true })
+    }, 0)
+  }, [])
 
   // R19(v4)/S8-7撤廃: 同時通訳の送出は**AI訳のみ**(EpiAgent準拠)。
   // 原声ミックス(boost+compressor+GainNode→仮想マイク)はクリップ・混濁の根源として全廃した
@@ -534,10 +637,262 @@ export function App(): React.JSX.Element {
       // 内部reasonは露出せず、設定確認と再試行へ誘導する固定文をヘッダーへ出す。
       setStatus((previous) => previous ? {
         ...previous,
-        message: '開始できませんでした。クラウド接続、APIキー、言語設定を確認して、もう一度お試しください。'
+        message: uiLanguage.text(
+          '開始できませんでした。クラウド接続、APIキー、言語設定を確認して、もう一度お試しください。',
+          'Could not start. Check cloud access, credentials, and meeting languages, then try again.'
+        )
       } : previous)
     }
-  }, [status?.listening, refreshHistory])
+  }, [status?.listening, refreshHistory, uiLanguage])
+
+  const enableBoost = useCallback(async (intent: 'performance' | 'simultaneous'): Promise<void> => {
+    const next = await window.cockpit?.setMeetingProcessingMode('cloud')
+    if (next) setStatus(next)
+    if (intent === 'simultaneous' && status?.listening) {
+      await window.cockpit?.speakLive(true)
+    }
+  }, [status?.listening])
+
+  const restoreBoostFocus = useCallback((): void => {
+    window.setTimeout(() => {
+      const origin = boostReturnFocusRef.current
+      if (origin?.isConnected && !(origin instanceof HTMLButtonElement && origin.disabled)) {
+        origin.focus({ preventScroll: true })
+      } else {
+        performanceButtonRef.current?.focus({ preventScroll: true })
+      }
+    }, 0)
+  }, [])
+
+  const refreshBoostEntry = useCallback(async (): Promise<AppStatus | null> => {
+    const next = await window.cockpit?.checkBoostEntry()
+    if (!next) return null
+    setStatus(next)
+    return next
+  }, [])
+
+  const presentBlockedBoostEntry = useCallback(async (
+    checked: AppStatus,
+    intent: 'performance' | 'simultaneous'
+  ): Promise<boolean> => {
+    const state = checked.processingState
+    if (state.kind !== 'local' || state.entry.kind === 'ready') return false
+    if (state.entry.kind === 'checking' || state.entry.kind === 'unavailable') return true
+    setBoostIntent(intent)
+    boostResumeIntentRef.current = { intent, generation: state.scope.generation }
+    switch (state.entry.action) {
+      case 'login':
+        setAuthEntryOpen(true)
+        return true
+      case 'add_time':
+      case 'contact_support':
+        await openBilling('boost', 'open_recovery')
+        return true
+      case 'accept_consent':
+        openSettingsModal('consent')
+        return true
+      case 'configure_provider':
+        boostResumeIntentRef.current = null
+        openSettingsModal('apiKey')
+        return true
+    }
+  }, [openBilling, openSettingsModal])
+
+  const beginReadyBoost = useCallback(async (
+    intent: 'performance' | 'simultaneous'
+  ): Promise<void> => {
+    setBoostIntent(intent)
+    if (settingsRef.current?.confirmBeforeBoost !== false) {
+      setBoostConfirmOpen(true)
+      return
+    }
+    try {
+      await enableBoost(intent)
+    } catch {
+      const latest = await window.cockpit?.getStatus().catch(() => null)
+      if (latest) {
+        setStatus(latest)
+        if (await presentBlockedBoostEntry(latest, intent)) return
+      }
+      setStatus((previous) => previous ? {
+        ...previous,
+        message: uiLanguage.text(
+          'ブーストを開始できませんでした。表示された理由を確認してください。',
+          'Could not start Boost. Check the reason shown in the status.'
+        )
+      } : previous)
+    }
+  }, [enableBoost, presentBlockedBoostEntry, uiLanguage])
+
+  const routeBoostEntry = useCallback(async (
+    checked: AppStatus,
+    intent: 'performance' | 'simultaneous'
+  ): Promise<void> => {
+    const state = checked.processingState
+    if (state.kind !== 'local') return
+    if (state.entry.kind === 'ready') {
+      boostResumeIntentRef.current = null
+      await beginReadyBoost(intent)
+      return
+    }
+    await presentBlockedBoostEntry(checked, intent)
+  }, [beginReadyBoost, presentBlockedBoostEntry])
+
+  const togglePerformance = useCallback(async (intent: 'performance' | 'simultaneous' = 'performance') => {
+    // Keep the actual invoking control across every async recovery path. For
+    // a native overflow command this is the overflow button that opened it.
+    boostReturnFocusRef.current = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null
+    const isBoostSelected = status ? boostSelected(status.processingState) : false
+    // The overflow command is a semantic "start simultaneous" action. During
+    // degraded Boost it retries readiness; it must never fall through to the
+    // visually opposite Boost-OFF branch.
+    if (isBoostSelected && intent === 'simultaneous') {
+      try {
+        await enableBoost(intent)
+      } catch {
+        const latest = await window.cockpit?.getStatus().catch(() => null)
+        if (latest) setStatus(latest)
+        setStatus((previous) => previous ? {
+          ...previous,
+          message: uiLanguage.text(
+            '同時通訳を開始できませんでした。接続と利用状況を確認してください。',
+            'Could not start simultaneous interpretation. Check your connection and allowance.'
+          )
+        } : previous)
+      }
+      return
+    }
+    if (!isBoostSelected) {
+      try {
+        const checked = await refreshBoostEntry()
+        if (checked) await routeBoostEntry(checked, intent)
+      } catch {
+        setStatus((previous) => previous ? {
+          ...previous,
+          message: uiLanguage.text(
+            'ブーストの利用可否を確認できません。ローカルで継続しています。',
+            'Boost access could not be verified. Continuing on-device.'
+          )
+        } : previous)
+      }
+      return
+    }
+    try {
+      const next = await window.cockpit?.setMeetingProcessingMode('local')
+      if (next) setStatus(next)
+    } catch {
+      setStatus((previous) => previous ? {
+        ...previous,
+        message: uiLanguage.text(
+          '処理モードを切り替えられませんでした。接続と利用状況を確認してください。',
+          'Could not change processing mode. Check your connection and allowance.'
+        )
+      } : previous)
+    }
+  }, [enableBoost, refreshBoostEntry, routeBoostEntry, status, uiLanguage])
+
+  const openBoostAuthBrowser = useCallback(async (): Promise<boolean> => {
+    const result = await window.cockpit?.commercialLogin?.() as { ok?: unknown } | undefined
+    return result?.ok === true
+  }, [])
+
+  const checkBoostAuthentication = useCallback(async (): Promise<boolean> => {
+    const result = await window.cockpit?.commercialAuth?.() as {
+      ok?: unknown
+      value?: { signedIn?: unknown; credentialStatus?: unknown; accountLifecycle?: unknown }
+    } | undefined
+    return result?.ok === true && result.value?.signedIn === true &&
+      result.value.accountLifecycle !== 'revoking'
+  }, [])
+
+  const resumeBoostAfterAuthentication = useCallback(async (): Promise<void> => {
+    const pending = boostResumeIntentRef.current
+    if (!pending) {
+      setAuthEntryOpen(false)
+      return
+    }
+    const checked = await refreshBoostEntry()
+    if (!checked || checked.processingState.kind !== 'local' ||
+      checked.processingState.scope.generation !== pending.generation) {
+      boostResumeIntentRef.current = null
+      setAuthEntryOpen(false)
+      return
+    }
+    setAuthEntryOpen(false)
+    await routeBoostEntry(checked, pending.intent)
+  }, [refreshBoostEntry, routeBoostEntry])
+
+  useEffect(() => {
+    if (boostResumeSignal === 0) return
+    const pending = boostResumeIntentRef.current
+    if (!pending) return
+    void (async () => {
+      const checked = await refreshBoostEntry().catch(() => null)
+      if (!checked || checked.processingState.kind !== 'local' ||
+        checked.processingState.scope.generation !== pending.generation) {
+        boostResumeIntentRef.current = null
+        return
+      }
+      if (checked.processingState.entry.kind !== 'ready') return
+      if (billingStateRef.current.surface !== 'closed') closeBilling()
+      if (showSettings) setShowSettings(false)
+      await routeBoostEntry(checked, pending.intent)
+    })()
+  }, [boostResumeSignal, closeBilling, refreshBoostEntry, routeBoostEntry, showSettings])
+
+  const confirmBoost = useCallback(async (skipFutureConfirmation: boolean) => {
+    setBoostWorking(true)
+    try {
+      if (skipFutureConfirmation) {
+        const current = settingsRef.current
+        if (current) settingsRef.current = { ...current, confirmBeforeBoost: false }
+        void window.cockpit?.saveSettings({ confirmBeforeBoost: false }).then((saved) => {
+          if (saved) settingsRef.current = saved
+        }).catch(() => {
+          // The meeting action remains immediate. A failed preference write only
+          // means the disclosure may appear again after restart.
+        })
+      }
+      await enableBoost(boostIntent)
+      setBoostConfirmOpen(false)
+      restoreBoostFocus()
+    } catch {
+      // Commit-time admission can differ from the earlier confirmation proof.
+      // Reuse the main-owned reason instead of projecting every failure to billing.
+      setBoostConfirmOpen(false)
+      const latest = await window.cockpit?.getStatus().catch(() => null)
+      if (latest) {
+        setStatus(latest)
+        if (await presentBlockedBoostEntry(latest, boostIntent)) return
+      }
+      setStatus((previous) => previous ? {
+        ...previous,
+        message: uiLanguage.text(
+          'ブーストを開始できませんでした。接続と利用状況を確認してください。',
+          'Could not start Boost. Check your connection and allowance.'
+        )
+      } : previous)
+    } finally {
+      setBoostWorking(false)
+    }
+  }, [boostIntent, enableBoost, presentBlockedBoostEntry, restoreBoostFocus, uiLanguage])
+
+  const toggleSimultaneous = useCallback(async (): Promise<void> => {
+    if (!status?.listening) return
+    try {
+      await window.cockpit?.speakLive(speakState.phase !== 'live')
+    } catch {
+      setStatus((previous) => previous ? {
+        ...previous,
+        message: uiLanguage.text(
+          '同時通訳を切り替えられませんでした。音声セットアップを確認してください。',
+          'Could not change simultaneous interpretation. Check the audio setup.'
+        )
+      } : previous)
+    }
+  }, [speakState.phase, status?.listening, uiLanguage])
 
   const exportMinutes = useCallback(async () => {
     setExporting(true)
@@ -578,13 +933,16 @@ export function App(): React.JSX.Element {
   }, [])
 
   const resetThread = useCallback(async () => {
-    if (!window.confirm('現在の発言ログ・議事録・文脈を初期化しますか？')) return
+    if (!window.confirm(uiLanguage.text(
+      '現在の発言ログ・議事録・文脈を初期化しますか？',
+      'Clear the current transcript, minutes, and meeting context?'
+    ))) return
     await window.cockpit?.threadReset()
     setSegments([])
     setLiveMinutes(null)
     setDraftEn('')
     refreshHistory()
-  }, [refreshHistory])
+  }, [refreshHistory, uiLanguage])
 
   // S31-4: 会議の自動命名・議事録の遅延保存はLLM待ちで数秒〜かかる。
   // 完了をmainからpushしてもらい、一覧のタイトルを取りこぼさず反映する
@@ -661,29 +1019,39 @@ export function App(): React.JSX.Element {
     const listening = status?.listening ?? false
     const recording = status?.recordingEnabled ?? false
     const live = speakState.phase === 'live'
-    const liveAvailable = listening && status?.processingMode !== 'local' && status?.cloudActive !== false
+    const liveAvailable = listening && status?.processingState.kind === 'boost_active'
+    const liveRequiresBoost = listening && !live && !liveAvailable
     void window.cockpit?.headerMenu?.({
       hasTranscript,
       exporting,
       listening,
       recording,
       live,
-      liveAvailable
+      liveAvailable,
+      liveRequiresBoost,
+      uiLanguage: uiLanguage.language
     }).then((r) => {
       if (r?.action === 'reset') void resetThread()
       if (r?.action === 'export') void exportMinutes()
       if (r?.action === 'show-caption') void window.cockpit?.captionShow()
-      if (r?.action === 'toggle-live') void window.cockpit?.speakLive(!live)
+      if (r?.action === 'toggle-live') {
+        if (live) void window.cockpit?.speakLive(false)
+        else if (liveAvailable) void window.cockpit?.speakLive(true)
+        else void togglePerformance('simultaneous')
+      }
       if (r?.action === 'toggle-recording') {
         if (!recording && !window.confirm(
-          `相手の許可を得た会議だけ音声を保存してください。\n\n${LOCAL_MEETING_RETENTION_DISCLOSURE_JA}\n\nこの会議の音声保存を開始しますか？`
+          uiLanguage.text(
+            `相手の許可を得た会議だけ音声を保存してください。\n\n${LOCAL_MEETING_RETENTION_DISCLOSURE_JA}\n\nこの会議の音声保存を開始しますか？`,
+            'Save audio only for meetings where every participant has agreed. Audio recording is off by default and stored on this Mac only for the current meeting.\n\nStart saving audio for this meeting?'
+          )
         )) return
         void window.cockpit?.setRecording(recording
           ? { enabled: false }
           : { enabled: true, policyVersion: 'recording-v1', attestedAt: new Date().toISOString() })
       }
     })
-  }, [hasTranscript, exporting, status, speakState.phase, resetThread, exportMinutes])
+  }, [hasTranscript, exporting, status, speakState.phase, resetThread, exportMinutes, togglePerformance, uiLanguage])
 
   // S26-8⑧: ペインメニュー(オブジェクト→ペイン→グローバルの3層)。表示はmain、実行はここ
   const openPaneMenu = useCallback(
@@ -692,14 +1060,14 @@ export function App(): React.JSX.Element {
       const hasContent =
         pane === 'transcript' ? shown.length > 0 : !!(viewing ? viewing.minutesMd : liveMinutes)
       void window.cockpit
-        ?.paneMenu?.({ pane, segment, hasContent, canExport: hasTranscript, exporting })
+        ?.paneMenu?.({ pane, segment, hasContent, canExport: hasTranscript, exporting, uiLanguage: uiLanguage.language })
         .then((r) => {
           switch (r?.action) {
             case 'copyAll': {
               const text = shown
                 .map((s) =>
                   [
-                    `${displaySpeakerLabel(s.speaker)}: ${s.text}`,
+                    `${displaySpeakerLabel(s.speaker, uiLanguage.language)}: ${s.text}`,
                     ...Object.values(s.translations ?? {}).filter(Boolean)
                   ].join('\n')
                 )
@@ -711,7 +1079,7 @@ export function App(): React.JSX.Element {
               const md = viewing
                 ? (viewing.minutesMd ?? '')
                 : liveMinutes
-                  ? minutesToMarkdown(liveMinutes)
+                  ? minutesToMarkdown(liveMinutes, uiLanguage.language)
                   : ''
               if (md) void navigator.clipboard.writeText(md)
               break
@@ -723,23 +1091,29 @@ export function App(): React.JSX.Element {
               void resetThread()
               break
             case 'settings':
-              setSettingsFocus(null)
-              setShowSettings(true)
+              openSettingsModal()
               break
           }
         })
     },
-    [viewing, segments, liveMinutes, hasTranscript, exporting, exportMinutes, resetThread]
+    [viewing, segments, liveMinutes, hasTranscript, exporting, exportMinutes, resetThread, openSettingsModal, uiLanguage]
   )
 
   const responsivePanels = resolveResponsivePanels(layout, compactViewport, compactPanel)
   const { sidebarShown, rightShown } = responsivePanels
 
   return (
-    <div className="cockpit" ref={rootRef}>
+    <div
+      className={`cockpit ${compactViewport ? 'is-compact' : ''}`}
+      ref={rootRef}
+      style={{
+        '--effective-viewport-width': `${viewportExtent.width}px`,
+        '--effective-viewport-height': `${viewportExtent.height}px`
+      } as CSSProperties}
+    >
       {sidebarShown && (
         <>
-          <div className={`sidebar-slot ${compactViewport ? 'compact-drawer compact-drawer-start' : ''}`} inert={billingState.surface !== 'closed'} style={{ width: layout.sidebarWidth }}>
+          <div className={`sidebar-slot ${compactViewport ? 'compact-drawer compact-drawer-start' : ''}`} inert={billingState.surface !== 'closed' || boostConfirmOpen || authEntryOpen || showSettings || showGuide} style={{ width: layout.sidebarWidth }}>
             <HistorySidebar
               folders={historyFolders}
               entries={historyEntries}
@@ -761,7 +1135,7 @@ export function App(): React.JSX.Element {
           </div>
           {!compactViewport && <div
             className="vsplit"
-            title="ドラッグで幅を調整(ダブルクリックで既定幅)"
+            title={uiLanguage.text('ドラッグで幅を調整(ダブルクリックで既定幅)', 'Drag to resize (double-click to restore the default width)')}
             onPointerDown={startSidebarDrag}
             onDoubleClick={() =>
               applyLayout(
@@ -772,7 +1146,7 @@ export function App(): React.JSX.Element {
           />}
         </>
       )}
-      <div className="main-region" inert={billingState.surface !== 'closed'}>
+      <div className="main-region" inert={billingState.surface !== 'closed' || boostConfirmOpen || authEntryOpen || showSettings || showGuide}>
         <HeaderBar
           status={status}
           speakPhase={speakState.phase}
@@ -786,28 +1160,36 @@ export function App(): React.JSX.Element {
             : applyLayout({ ...layout, rightVisible: !layout.rightVisible }, true)}
           onOpenMenu={openOverflowMenu}
           onToggleListen={() => void toggleListen()}
+          onTogglePerformance={() => void togglePerformance()}
+          onToggleSimultaneous={() => void toggleSimultaneous()}
+          onOpenIssue={() => openSetupGuide(false)}
           onOpenSettings={() => {
-            setSettingsFocus(null)
-            setShowSettings(true)
+            openSettingsModal()
           }}
           onOpenBilling={() => void openBilling('header')}
-          onRetryWhisperModel={() => void window.cockpit?.retryWhisperModel()}
           settingsButtonRef={settingsButtonRef}
+          performanceButtonRef={performanceButtonRef}
           billingButtonRef={headerBillingButtonRef}
           billingBadge={billingBadge}
+        />
+        <OperationalStatusNotice
+          status={status}
+          onRetryWhisperModel={() => void window.cockpit?.retryWhisperModel()}
         />
         <LanguagePreferenceNotices />
         {billingBanner && billingState.surface === 'closed' && (
           <div className={`billing-banner ${billingBanner}`} role={billingBanner === 'exhausted' ? 'alert' : 'status'} aria-live={billingBanner === 'exhausted' ? 'assertive' : 'polite'}>
-            <span>{billingBanner === 'exhausted' ? '残高が不足したため、ローカル処理で会議を続けています。' : 'クラウド利用枠が少なくなっています。'}</span>
-            <button ref={bannerBillingButtonRef} onClick={() => void openBilling('banner', 'open_recovery')}>残高を追加</button>
+            <span>{billingBanner === 'exhausted'
+              ? uiLanguage.text('残高が不足したため、ローカル処理で会議を続けています。', 'Cloud allowance has run out. The meeting is continuing on-device.')
+              : uiLanguage.text('クラウド利用枠が少なくなっています。', 'Cloud allowance is running low.')}</span>
+            <button ref={bannerBillingButtonRef} onClick={() => void openBilling('banner', 'open_recovery')}>{uiLanguage.text('残高を追加', 'Top up')}</button>
           </div>
         )}
         <div className="content-row">
           <section className="center-col">
             {viewing && (
               <div className="viewing-banner">
-                <span>📖 {viewing.title} を閲覧中(読み取り専用)</span>
+                <span>{uiLanguage.text(`📖 ${viewing.title} を閲覧中（読み取り専用）`, `📖 Viewing ${viewing.title} (read only)`)}</span>
                 {/* S35 Phase3: 破損ヘルスを隠さない(読めた範囲で表示していることの明示) */}
                 {viewing.health &&
                   (viewing.health.dropped > 0 ||
@@ -815,13 +1197,13 @@ export function App(): React.JSX.Element {
                     viewing.health.metaBroken) && (
                     <span
                       className="viewing-health"
-                      title="会議ログの一部が壊れています。読めた範囲を表示しています"
+                      title={uiLanguage.text('会議ログの一部が壊れています。読めた範囲を表示しています', 'Part of the meeting log is damaged. Showing the readable content.')}
                     >
                       ⚠{' '}
                       {[
-                        viewing.health.dropped > 0 ? `${viewing.health.dropped}行破損` : null,
-                        viewing.health.seqRegression ? 'ログ順序の不整合' : null,
-                        viewing.health.metaBroken ? '会議情報(meeting.json)破損' : null
+                        viewing.health.dropped > 0 ? uiLanguage.text(`${viewing.health.dropped}行破損`, `${viewing.health.dropped} damaged lines`) : null,
+                        viewing.health.seqRegression ? uiLanguage.text('ログ順序の不整合', 'Log sequence mismatch') : null,
+                        viewing.health.metaBroken ? uiLanguage.text('会議情報（meeting.json）破損', 'Meeting metadata damaged') : null
                       ]
                         .filter(Boolean)
                         .join(' / ')}
@@ -831,22 +1213,24 @@ export function App(): React.JSX.Element {
                   <span
                     className="viewing-health"
                     role="status"
-                    title="会議終了時に一部の処理が確定しませんでした"
+                    title={uiLanguage.text('会議終了時に一部の処理が確定しませんでした', 'Some processing did not complete when the meeting ended')}
                   >
-                    ⚠ 終了処理{viewing.finalization.kind === 'failed' ? '失敗' : '未完了'}
+                    {uiLanguage.text(`⚠ 終了処理${viewing.finalization.kind === 'failed' ? '失敗' : '未完了'}`, `⚠ Finalization ${viewing.finalization.kind === 'failed' ? 'failed' : 'incomplete'}`)}
                   </span>
                 )}
                 <button className="secondary mini" onClick={() => setViewing(null)}>
-                  ライブへ戻る
+                  {uiLanguage.text('ライブへ戻る', 'Return to live')}
                 </button>
               </div>
             )}
-            <ErrorBoundary label="発言ログ">
+            <ErrorBoundary label={uiLanguage.text('発言ログ', 'Transcript')}>
             <TranscriptPane
               segments={viewing ? viewing.segments : segments}
               meetingLang={meetingLang}
               myLang={myLang}
               listening={viewing ? false : (status?.listening ?? false)}
+              display={transcriptDisplay}
+              onDisplayChange={changeTranscriptDisplay}
               onPaneMenu={(segment) => openPaneMenu('transcript', segment)}
             />
             </ErrorBoundary>
@@ -857,7 +1241,7 @@ export function App(): React.JSX.Element {
               pttKey={pttKey}
               pttReady={status?.pttReady ?? false}
               routeWarning={virtualMicMissing}
-              onRouteWarningClick={() => setShowGuide(true)}
+              onRouteWarningClick={() => openSetupGuide(false)}
               speakMarkers={speakMarkers}
               playingMarkerIndex={playingMarkerIndex}
               playedBytes={playedBytes}
@@ -867,7 +1251,7 @@ export function App(): React.JSX.Element {
             <>
               {!compactViewport && <div
                 className="vsplit"
-                title="ドラッグで幅を調整(ダブルクリックで既定幅)"
+                title={uiLanguage.text('ドラッグで幅を調整(ダブルクリックで既定幅)', 'Drag to resize (double-click to restore the default width)')}
                 onPointerDown={startRightDrag}
                 onDoubleClick={() =>
                   applyLayout(
@@ -879,7 +1263,7 @@ export function App(): React.JSX.Element {
               <div className={`right-slot ${compactViewport ? 'compact-drawer compact-drawer-end' : ''}`} style={{ width: layout.rightWidth }}>
                 {/* S30-12: 議事録はLLMの自由出力を描画する唯一の場所。
                     壊れた値が来ても画面全体を巻き添えにしない(通訳・字幕は動かし続ける) */}
-                <ErrorBoundary label="議事録">
+                <ErrorBoundary label={uiLanguage.text('議事録', 'Minutes')}>
                 <MinutesPanel
                   live={liveMinutes}
                   viewingMinutesMd={viewing ? viewing.minutesMd : null}
@@ -906,7 +1290,7 @@ export function App(): React.JSX.Element {
         <button
           type="button"
           className="compact-panel-backdrop"
-          aria-label="サイドパネルを閉じる"
+          aria-label={uiLanguage.text('サイドパネルを閉じる', 'Close side panel')}
           onClick={() => setCompactPanel(null)}
         />
       )}
@@ -921,20 +1305,57 @@ export function App(): React.JSX.Element {
           focusSection={settingsFocus}
           onClose={() => {
             setShowSettings(false)
-            setTimeout(() => settingsButtonRef.current?.focus({ preventScroll: true }), 0)
+            setTimeout(() => {
+              const origin = settingsReturnFocusRef.current
+              if (origin?.isConnected && !(origin instanceof HTMLButtonElement && origin.disabled)) {
+                origin.focus({ preventScroll: true })
+              } else {
+                settingsButtonRef.current?.focus({ preventScroll: true })
+              }
+            }, 0)
           }}
           onSaved={(next) => {
             settingsRef.current = next
             setPttKey(next.pttKey)
+            uiLanguage.setPreference(next.uiLanguage)
           }}
           onOpenGuide={() => {
-            setShowSettings(false)
-            setShowGuide(true)
+            openSetupGuide(true)
           }}
           onOpenBilling={() => void openBilling('settings')}
+          onAccountStateChanged={() => {
+            if (boostResumeIntentRef.current) setBoostResumeSignal((value) => value + 1)
+          }}
+          billingSummary={billingBadge.label}
           billingButtonRef={settingsBillingButtonRef}
+          diagnosticButtonRef={settingsDiagnosticButtonRef}
           modalRef={settingsModalRef}
           suspended={settingsSuspended}
+        />
+      )}
+      {boostConfirmOpen && billingState.surface === 'closed' && (
+        <BoostConfirmDialog
+          intent={boostIntent}
+          working={boostWorking}
+          onConfirm={(skipFutureConfirmation) => void confirmBoost(skipFutureConfirmation)}
+          onClose={() => {
+            setBoostConfirmOpen(false)
+            setBoostIntent('performance')
+            restoreBoostFocus()
+          }}
+        />
+      )}
+      {authEntryOpen && billingState.surface === 'closed' && !boostConfirmOpen && (
+        <AuthEntrySheet
+          onOpenBrowser={openBoostAuthBrowser}
+          onCheckAuthenticated={checkBoostAuthentication}
+          onAuthenticated={resumeBoostAfterAuthentication}
+          onClose={() => {
+            setAuthEntryOpen(false)
+            boostResumeIntentRef.current = null
+            setBoostIntent('performance')
+            restoreBoostFocus()
+          }}
         />
       )}
       {billingAnnouncement && (
@@ -943,16 +1364,20 @@ export function App(): React.JSX.Element {
         </div>
       )}
       {billingState.surface !== 'closed' && (
-        <div className="billing-sheet-backdrop" onMouseDown={(event) => {
+        <div className={`billing-sheet-backdrop ${billingState.surface === 'open_recovery' ? 'is-recovery' : 'is-decision'}`} onMouseDown={(event) => {
           if (event.target === event.currentTarget) closeBilling()
         }}>
           <AccountBillingSurface
             state={billingState}
+            pricingPresentation={billingPresentation}
             money={billingMoney}
             price={billingPrice}
             purchaseAction={billingAction}
-            locale={navigator.language || 'ja-JP'}
-            currentLaneLabel={status?.processingMode === 'local' ? 'ローカル処理' : 'クラウド処理'}
+            locale={uiLanguage.locale}
+            currentLaneLabel={!status || effectiveProcessingMode(status.processingState) === 'local'
+              ? uiLanguage.text('ローカル処理', 'On-device processing')
+              : uiLanguage.text('クラウド処理', 'Cloud processing')}
+            meetingActive={listening}
             runway={commercialRunway}
             onPurchaseAction={() => {
               preparePurchase()
@@ -974,7 +1399,7 @@ export function App(): React.JSX.Element {
           />
         </div>
       )}
-      {showGuide && <SetupGuideModal status={status} onClose={() => setShowGuide(false)} />}
+      {showGuide && <SetupGuideModal status={status} onClose={closeSetupGuide} />}
     </div>
   )
 }

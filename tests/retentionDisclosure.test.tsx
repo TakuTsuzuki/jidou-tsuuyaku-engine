@@ -8,6 +8,7 @@ import {
   LOCAL_MEETING_RETENTION_DISCLOSURE_JA,
   formatAudioBytes
 } from '../src/shared/retention'
+import { localProcessing } from '../src/shared/processingState'
 
 vi.mock('../src/renderer/src/components/language/HeaderLanguageControls', () => ({
   HeaderLanguageControls: () => null
@@ -23,7 +24,7 @@ function renderHeader(recordingEnabled: boolean): void {
       sttEngine: 'test',
       sttReady: true,
       translatorReady: true,
-      processingMode: 'local'
+      processingState: localProcessing({ kind: 'checking' })
     }}
     speakPhase="idle"
     sidebarVisible
@@ -32,6 +33,7 @@ function renderHeader(recordingEnabled: boolean): void {
     onToggleRight={noop}
     onOpenMenu={noop}
     onToggleListen={noop}
+    onTogglePerformance={noop}
     onToggleRecording={noop}
     onToggleLive={noop}
     onOpenSettings={noop}

@@ -10,7 +10,8 @@ import type {
   SettingsPatch,
   SpeakState,
   SetupSummary,
-  TranscriptSegment
+  TranscriptSegment,
+  UiLanguage
 } from '@shared/types'
 import type { MinutesDetail } from '@shared/minutesDetail'
 import type { HistoryBatchCommand, HistoryBatchResult, HistoryContextTarget, HistoryListData, HistorySessionData } from '@shared/history'
@@ -47,6 +48,10 @@ const api = {
   // main所有のネイティブ再生になり、音声PCM・再生完了・流量カウンタはIPC境界を渡らない)
   listenStart: () => ipcRenderer.invoke(IPC.R2M.LISTEN_START),
   listenStop: () => ipcRenderer.invoke(IPC.R2M.LISTEN_STOP),
+  setMeetingProcessingMode: (mode: 'local' | 'cloud'): Promise<AppStatus> =>
+    ipcRenderer.invoke(IPC.R2M.MEETING_PROCESSING_MODE_SET, mode),
+  checkBoostEntry: (): Promise<AppStatus> =>
+    ipcRenderer.invoke(IPC.R2M.BOOST_ENTRY_CHECK),
   getTranscript: (): Promise<TranscriptSegment[]> => ipcRenderer.invoke(IPC.R2M.TRANSCRIPT_GET),
   captionToggle: (): Promise<void> => ipcRenderer.invoke(IPC.R2M.CAPTION_TOGGLE),
   captionShow: (): Promise<void> => ipcRenderer.invoke(IPC.R2M.CAPTION_SHOW),
@@ -76,7 +81,7 @@ const api = {
   historyRename: (kind: 'session' | 'folder', id: string, name: string): Promise<void> =>
     ipcRenderer.invoke(IPC.R2M.HISTORY_RENAME, { kind, id, name }),
   historyContextMenu: (
-    target: HistoryContextTarget
+    target: HistoryContextTarget & { uiLanguage?: UiLanguage }
   ): Promise<{ action: 'none' | 'rename' | 'changed'; batchResult?: HistoryBatchResult }> =>
     ipcRenderer.invoke(IPC.R2M.HISTORY_CONTEXT_MENU, target),
   historyBatch: (command: HistoryBatchCommand): Promise<HistoryBatchResult> =>
@@ -88,6 +93,7 @@ const api = {
     hasContent: boolean
     canExport: boolean
     exporting: boolean
+    uiLanguage?: UiLanguage
   }): Promise<{
     action: 'none' | 'copyAll' | 'copyMinutes' | 'export' | 'reset' | 'settings'
   }> => ipcRenderer.invoke(IPC.R2M.PANE_MENU, payload),
@@ -99,6 +105,8 @@ const api = {
     recording: boolean
     live: boolean
     liveAvailable: boolean
+    liveRequiresBoost: boolean
+    uiLanguage?: UiLanguage
   }): Promise<{ action: 'none' | 'reset' | 'export' | 'toggle-recording' | 'toggle-live' | 'show-caption' }> =>
     ipcRenderer.invoke(IPC.R2M.HEADER_MENU, state),
   /** 取得はAPIキー実値を含まないSafeSettings(不変条件: キーはmainのみ) */
@@ -161,6 +169,7 @@ const api = {
  * display state and surface commands.
  */
 const captionApi = {
+  getUiLanguage: (): Promise<SafeSettings['uiLanguage']> => ipcRenderer.invoke(IPC.R2M.UI_LANGUAGE_GET),
   getStatus: (): Promise<AppStatus> => ipcRenderer.invoke(IPC.R2M.STATUS_GET),
   getTranscript: (): Promise<TranscriptSegment[]> => ipcRenderer.invoke(IPC.R2M.TRANSCRIPT_GET),
   languagePreferencesSnapshot: (): Promise<LanguagePreferencesSnapshotResult> =>
@@ -173,6 +182,7 @@ const captionApi = {
       IPC.M2R.TRANSCRIPT_REMOVE,
       IPC.M2R.TRANSLATION,
       IPC.M2R.STATUS,
+      IPC.M2R.UI_LANGUAGE_CHANGED,
       IPC.M2R.LANGUAGE_PREFERENCES_SNAPSHOT
     ] as string[]
     if (!captionChannels.includes(channel)) throw new Error(`unknown caption channel: ${channel}`)

@@ -4,7 +4,6 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   BILLING_EFFECT_TYPES,
   BILLING_EVENT_TYPES,
-  billingStateSyncEvent,
   dispatchBillingEvent,
   initialBillingState,
   purchaseStatusEventFromWire
@@ -58,7 +57,7 @@ describe('S38-3 / S38-4 / T123 billing reducer wiring', () => {
     expect(announce).toHaveBeenCalledWith({ type: 'ANNOUNCE_CREDITED', attemptId: 'pur_wire_A' })
   })
 
-  it('push/pull/recheckは同じwire入力から同じBillingStateへ収束する', async () => {
+  it('非live設計previewはpurchase pull/recheckを呼ばず、副作用のない初期状態へ収束する', async () => {
     const api = {
       billingParityFixture: vi.fn().mockResolvedValue(null),
       commercialQuota: vi.fn().mockResolvedValue({ ok: true, value: {
@@ -84,19 +83,21 @@ describe('S38-3 / S38-4 / T123 billing reducer wiring', () => {
       commercialBillingRecheck: vi.fn().mockResolvedValue(wireCredited)
     }
     const gateway = createCommercialEditionBillingGateway(() => api as never)
-    const event = purchaseStatusEventFromWire(wireCredited)
-    expect(event).not.toBeNull()
-
-    const push = dispatchBillingEvent(initialBillingState(), event!, vi.fn()).state
     const snapshot = await gateway.loadSnapshot('ja-JP')
     const rechecked = await gateway.recheck()
-    const pull = dispatchBillingEvent(initialBillingState(), billingStateSyncEvent(snapshot.state!), vi.fn()).state
-    const recheck = dispatchBillingEvent(initialBillingState(), billingStateSyncEvent(rechecked!), vi.fn()).state
 
-    expect(push).toEqual(pull)
-    expect(pull).toEqual(recheck)
-    expect(api.commercialBillingStatus).toHaveBeenCalledTimes(1)
-    expect(api.commercialBillingRecheck).toHaveBeenCalledTimes(1)
+    expect(snapshot).toMatchObject({
+      presentation: 'design_preview',
+      catalogSnapshotId: null,
+      purchaseAction: null
+    })
+    expect(snapshot.state).toBeUndefined()
+    expect(rechecked).toBeNull()
+    expect(api.billingParityFixture).not.toHaveBeenCalled()
+    expect(api.commercialQuota).not.toHaveBeenCalled()
+    expect(api.commercialBillingCatalog).not.toHaveBeenCalled()
+    expect(api.commercialBillingStatus).not.toHaveBeenCalled()
+    expect(api.commercialBillingRecheck).not.toHaveBeenCalled()
   })
 
   it('export済みevent/effectはすべて実配線され、AppのBillingState書込口はdispatcherだけである', () => {

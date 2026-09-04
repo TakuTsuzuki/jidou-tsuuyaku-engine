@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
+import type { UiLanguage } from '@shared/types'
 
 /**
  * S30-12/S31-5: 描画エラーで**画面が消えるのを防ぐ**境界。
@@ -15,7 +16,7 @@ import { Component, type ErrorInfo, type ReactNode } from 'react'
  * 最上位(main.tsx)とパネル単位の両方に置く。
  */
 export class ErrorBoundary extends Component<
-  { children: ReactNode; label: string; onRecover?: () => void },
+  { children: ReactNode; label: string; onRecover?: () => void; language?: UiLanguage },
   { error: Error | null }
 > {
   state: { error: Error | null } = { error: null }
@@ -37,15 +38,18 @@ export class ErrorBoundary extends Component<
   render(): ReactNode {
     const { error } = this.state
     if (!error) return this.props.children
+    const english = this.props.language === 'en' ||
+      (this.props.language === undefined && document.documentElement.lang.toLowerCase().startsWith('en'))
+    const t = (ja: string, en: string): string => english ? en : ja
     return (
       <div className="panel-error">
         <p>
-          ⚠︎ {this.props.label}の表示でエラーが発生しました
-          {this.props.onRecover ? '' : '(通訳・字幕は動作しています)'}
+          ⚠︎ {t(`${this.props.label}の表示でエラーが発生しました`, `${this.props.label} could not be displayed.`)}
+          {this.props.onRecover ? '' : t('(通訳・字幕は動作しています)', ' (Interpretation and captions are still running.)')}
         </p>
-        <p className="panel-error-detail">{error.message}</p>
+        <p className="panel-error-detail">{t('内部詳細は診断ログに保存しました。会議内容やシステム情報はこの画面に表示しません。', 'Technical details were saved to the diagnostic log. Meeting content and system information are not shown here.')}</p>
         <button className="secondary" onClick={this.recover}>
-          {this.props.onRecover ? '再読み込み' : '再表示'}
+          {this.props.onRecover ? t('再読み込み', 'Reload') : t('再表示', 'Show again')}
         </button>
       </div>
     )

@@ -446,9 +446,13 @@ export class SpeakController {
   }
 
   /** 通訳モード終了時の復元(冪等。E2E注入時はデバイス未変更なので何も起きない) */
-  private exitInterpreterRoute(): void {
+  private async restoreInterpreterRoute(): Promise<void> {
     this.onInterpreterMic?.(null)
-    void this.route.exit().catch((err: unknown) => {
+    await this.route.exit()
+  }
+
+  private exitInterpreterRoute(): void {
+    void this.restoreInterpreterRoute().catch((err: unknown) => {
       this.onMessage?.(`通訳終了後の既定入力復元に失敗: ${(err as Error).message}`)
     })
   }
@@ -507,38 +511,44 @@ export class SpeakController {
   // ---- 同時通訳(live)の開始/停止 ----
 
   /** S8-10/S16: Listen連動の同時通訳セッションを開始する(engineOverrideはE2E/デバッグ用)。 */
-  async startLive(engineOverride?: LiveEngineKind): Promise<void> {
-    if (this.phaseNow() === 'live') return
+  async startLive(engineOverride?: LiveEngineKind): Promise<boolean> {
+    if (this.phaseNow() === 'live') return true
     // S30-6: ローカルモードでは同時通訳を提供しない(オンデバイスLLMでは同時通訳の
     // パフォーマンスが出ないためのユーザー仕様決定 2026-08-11)。逐次通訳は利用可
     if (getProcessingMode() === 'local') {
       this.onMessage?.(
         '同時通訳はクラウド(ハイパフォーマンス)モード専用です(⚙設定で切替)。ローカルでは逐次通訳(通訳キー)をご利用ください'
       )
-      return
+      return false
     }
+    // Reserve the generation before the first await. Relay admission may wait
+    // on network/authorization while phase is still idle; an intervening
+    // Boost OFF must invalidate that continuation rather than letting it
+    // allocate a newer generation after the revocation.
+    let generation = ++this.liveStartGeneration
     // S32-4: クラウド非活性(オフライン/キー無し)でも開始しない(既存どおり同時通訳は
     // クラウド専用=S30-6の判定をクラウド活性まで拡張。実効モードの反映はidle境界=S20-1
     // なので、切替前の隙間をここで塞ぐ)。engineOverride(デバッグAPI/E2E=S16-4)は
     // 逃がし弁として素通しする(S16-7のキー無しsimul検証等)
     const relayReady = this.relay?.configured() ? await this.relay.setMode('simul') : false
+    if (generation !== this.liveStartGeneration || this.phaseNow() === 'live') return false
     if (!engineOverride && !relayReady && !isCloudSttActive()) {
       this.onMessage?.(
         '⚠ クラウドなし(オフラインまたはAPIキー未設定)のため同時通訳を開始できません。接続とAPIキーをご確認ください'
       )
-      return
+      return false
     }
     // S8-10(v3): 会話中の任意タイミングでONできる。逐次通訳の実行中は中断(barge-in)して切り替える
     const interruptedConsecutive = this.phaseNow() !== 'idle'
     if (interruptedConsecutive) this.cancel()
-    const generation = ++this.liveStartGeneration
+    if (interruptedConsecutive) generation = ++this.liveStartGeneration
     // cancelの復元はdesired-state queueで非同期。実マイク名解決の前に完了を待つ。
     if (interruptedConsecutive) {
       await this.route.exit()
-      if (generation !== this.liveStartGeneration || this.phaseNow() !== 'idle') return
+      if (generation !== this.liveStartGeneration || this.phaseNow() !== 'idle') return false
     }
     const llm = relayReady ? null : await getLlm('live')
-    if (generation !== this.liveStartGeneration || this.phaseNow() !== 'idle') return
+    if (generation !== this.liveStartGeneration || this.phaseNow() !== 'idle') return false
     // S16: エンジン解決。realtime=検証済みOpenAIキー必須(従来仕様)/simul=LLMがあれば動く
     const engine =
       engineOverride ??
@@ -550,11 +560,11 @@ export class SpeakController {
       }))
     if (engine === 'realtime' && !relayReady && (!llm || llm.local)) {
       this.onMessage?.('同時通訳には検証済みのOpenAIキーが必要です(⚙設定)')
-      return
+      return false
     }
     if (engine === 'simul' && !llm) {
       this.onMessage?.('同時通訳にはLLMが必要です(⚙でOpenAIキーを設定するかApple Intelligenceを有効化)')
-      return
+      return false
     }
 
     // S17-2: 仮想マイクへ既定入力を切り替える前に、直接取込する実マイク名を固定する。
@@ -574,21 +584,28 @@ export class SpeakController {
         )
         if (!resolved) {
           this.onMessage?.('同時通訳の実マイクを解決できません(実マイクが見つかりません)')
-          return
+          return false
         }
         deviceName = resolved
       } catch (err) {
         this.onMessage?.(`同時通訳の実マイク解決に失敗: ${(err as Error).message}`)
-        return
+        return false
       }
     }
-    if (generation !== this.liveStartGeneration || this.phaseNow() !== 'idle') return
+    if (generation !== this.liveStartGeneration || this.phaseNow() !== 'idle') return false
 
     const interpreterRouteReady = await this.enterInterpreterRoute()
     if (generation !== this.liveStartGeneration || this.phaseNow() !== 'idle') {
       // stopLiveが非同期開始待ちを取り消した場合も、既に切り替えた入力は必ず復元する。
-      if (this.phaseNow() === 'idle') this.exitInterpreterRoute()
-      return
+      if (this.phaseNow() === 'idle') await this.restoreInterpreterRoute()
+      return false
+    }
+    // 同時通訳では仮想マイクが安全境界そのもの。経路を確認できない状態で
+    // liveを公開すると、生声を相手へ漏らしながら「AI訳を送出中」と表示してしまう。
+    // relayの料金laneも安価なListenへ戻し、明示的な再試行を待つ。
+    if (!interpreterRouteReady) {
+      this.onMessage?.('同時通訳の音声出力を準備できませんでした。音声セットアップを確認してください。')
+      return false
     }
     this.live.prepare(deviceName, engine, llm, getProcessingMode())
     this.consecutive.clearPending()
@@ -599,28 +616,69 @@ export class SpeakController {
       this.live.startContextRefresh()
       // 開始が無通知だと「押しても何も起きない」ように見える(実地フィードバック)ため明示する
       this.onMessage?.('🌐 同時通訳ON: AI訳を相手へ送出します')
-      if (interpreterRouteReady) this.armVirtualMicHealthCheck()
+      this.armVirtualMicHealthCheck()
+      return true
     } catch (err) {
       this.onMessage?.(`同時通訳の開始に失敗: ${(err as Error).message}`)
       this.rt = null
       this.live.closeSession()
       this.exitInterpreterRoute()
       this.setState({ phase: 'idle' })
+      return false
     }
   }
 
-  /** S8-10: liveの入力を止め、ネイティブ再生の残音は再生しきって終了する。 */
-  stopLive(): void {
+  /**
+   * S8-10(v2): 明示OFFは送信・残音・仮想マイク経路の停止barrier。
+   * UIが「生声に戻った」と表示してから最大5秒間も仮想マイクが残ると、
+   * ユーザーの明示操作と実際の音声経路が逆になる。そのため成功の状態公開は
+   * ネイティブ経路復元と録音writer closeの後だけにする。
+   */
+  async stopLive(): Promise<void> {
     this.liveStartGeneration += 1
-    if (this.phaseNow() !== 'live') return
+    if (this.phaseNow() !== 'live') {
+      // public phaseがidleでも、開始処理がroute.enter待ちまで進んでいる場合がある。
+      // OFFはその遅延継続を失効させたうえで、実マイク復元も確認する。
+      if (this.phaseNow() === 'idle') await this.releaseAudioRoute()
+      return
+    }
     this.live.clearReconnect()
     this.live.resetFailures()
     this.rt = null
     this.live.closeSession()
-    void this.aiAudio.closeLive() // S35-8: liveストリーム録音をclose行まで確定
-    this.playback.endStream(false)
+    // ユーザーのOFFは「今すぐ生声」の命令。残音をドレインすると
+    // OFF後もAI音声が相手へ送出されるため、ここは明示的にabortする。
+    this.playback.endStream(true)
+    const terminal = await Promise.allSettled([
+      this.aiAudio.closeLive(),
+      this.restoreInterpreterRoute()
+    ])
+    // live session/cloud audioはrouteの成否と独立にterminalへ進める。
+    // routeが不明でもswitchをONのまま残す方が危険なので、非liveを公開し、
+    // 「生声へ復帰」の成功文言だけを抑止して呼出し元へ部分失敗を返す。
     this.setState({ phase: 'idle' })
+    const failed = terminal.find((result): result is PromiseRejectedResult => result.status === 'rejected')
+    if (failed) throw failed.reason
     this.onMessage?.('同時通訳OFF: 生声のみに戻しました')
+  }
+
+  /**
+   * Local is a synchronous privacy/spend revocation boundary. This method is
+   * deliberately unconditional: `phase === idle` can still mean startLive is
+   * awaiting relay/device setup. `cancel` invalidates that continuation and
+   * releaseAll proves the real-input route before Local may be acknowledged.
+   */
+  async stopForLocalMode(): Promise<void> {
+    // Local/OFF is not a preference for the next utterance. It revokes the
+    // current recording/translation/TTS/live scope immediately. All terminal
+    // receipts are awaited before main may publish visible Local.
+    const terminal = await Promise.allSettled([
+      this.cancelNow(false),
+      this.disableRecordingPersistence(),
+      this.releaseAudioRoute()
+    ])
+    const failed = terminal.find((result): result is PromiseRejectedResult => result.status === 'rejected')
+    if (failed) throw failed.reason
   }
 
   /** S16: 現在のliveエンジン(E2E /state・診断用) */
@@ -646,8 +704,9 @@ export class SpeakController {
   }
 
   /** Speakバーからの直接発話 */
-  commitText(text: string): Promise<void> {
-    return this.consecutive.commitText(text)
+  async commitText(text: string): Promise<void> {
+    if (this.beforeConsecutiveStart && !(await this.beforeConsecutiveStart())) return
+    await this.consecutive.commitText(text)
   }
 
   /**
@@ -679,7 +738,7 @@ export class SpeakController {
     }
   }
 
-  cancel(): void {
+  private cancelNow(closeLiveRecording = true): Promise<void> {
     this.liveStartGeneration += 1
     this.live.clearReconnect()
     this.consecutive.invalidateCurrentUtterance()
@@ -695,7 +754,6 @@ export class SpeakController {
     if (wasLive) {
       this.rt = null
       this.live.closeSession()
-      void this.aiAudio.closeLive() // S35-8: liveストリーム録音をclose行まで確定
     } else {
       const rt = this.rt
       if (rt) {
@@ -707,9 +765,18 @@ export class SpeakController {
     this.playback.abortAll()
     // S4-6: 中断として決着(abort前に観測済みの再生位置で実送出分を確定する)
     this.settleDelivery('aborted')
-    this.consecutive.closeStt()
+    const sttClose = this.consecutive.closeStt()
     this.consecutive.releaseFinalWaiter()
     this.setState({ phase: 'idle' })
+    return wasLive && closeLiveRecording
+      ? Promise.all([sttClose, this.aiAudio.closeLive()]).then(() => undefined)
+      : sttClose
+  }
+
+  cancel(): void {
+    void this.cancelNow().catch((error: unknown) => {
+      this.onMessage?.(`通訳の停止処理に失敗: ${(error as Error).message}`)
+    })
   }
 
   // ---- helpers ----
@@ -757,9 +824,10 @@ export class SpeakController {
   }
 
   /** V5専用: ウォッチドッグ検証のため状態機を意図的に詰ませる */
-  debugForcePhase(phase: 'speaking' | 'recording' | 'idle'): void {
+  debugForcePhase(phase: 'speaking' | 'recording' | 'live' | 'idle'): void {
     if (phase === 'speaking') this.setState({ phase, text: 'E2E forced phase' })
     else if (phase === 'recording') this.setState({ phase, partial: '' })
+    else if (phase === 'live') this.setState({ phase, text: '' })
     else this.setState({ phase })
   }
 
@@ -1010,7 +1078,7 @@ export class SpeakController {
     const rt = this.rt
     this.rt = null
     rt?.close()
-    this.consecutive.closeStt()
+    void this.consecutive.closeStt().catch(() => undefined)
     this.consecutive.releaseFinalWaiter()
     this.playback.abortAll()
     // S4-6: 停滞として決着(1バイトも再生されていなければログに⚠未送出が残る=AP-19の可視化)

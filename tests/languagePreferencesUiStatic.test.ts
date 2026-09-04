@@ -84,7 +84,7 @@ describe('Language Settings V2 Phase 8 renderer cleanup', () => {
       'src/shared/ipc.ts'
     ].map(read).join('\n')
     expect(runtime).not.toMatch(
-      /Language(?:SetupRoute|HydrationRoute|Provider|SetupDraftCoordinator)|SettingsLanguageSection|CapabilityMatrix|LANGUAGE_(?:SNAPSHOT|CATALOG|COMMAND|SETUP|CLOSE|QUIT)/u
+      /\bLanguage(?:SetupRoute|HydrationRoute|Provider|SetupDraftCoordinator)\b|SettingsLanguageSection|CapabilityMatrix|LANGUAGE_(?:SNAPSHOT|CATALOG|COMMAND|SETUP|CLOSE|QUIT)/u
     )
     const css = read('src/renderer/src/style.css')
     expect(css).not.toMatch(/language-(?:setup|step|progress|option|choice)|capability-matrix|data-language-shared-root='hydration'/u)

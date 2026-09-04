@@ -110,10 +110,13 @@ export function creditExpiryNotificationPresentation(
     (identity.noticeWindow !== 'P14D' && identity.noticeWindow !== 'P3D')) return null
   const daysBefore = identity.noticeWindow === 'P14D' ? 14 : 3
   const expires = new Intl.DateTimeFormat(locale, { dateStyle: 'long' }).format(new Date(identity.expiresAt))
+  const english = !locale.toLowerCase().startsWith('ja')
   return {
     daysBefore,
-    title: `クレジット失効の${daysBefore}日前です`,
-    message: `クレジットの失効まで${daysBefore}日です（${expires}）。起動時の最善努力通知で、到達は保証されません。`
+    title: english ? `Credit expires in ${daysBefore} days` : `クレジット失効の${daysBefore}日前です`,
+    message: english
+      ? `Credit expires in ${daysBefore} days (${expires}). This is a best-effort notification shown when the app starts; delivery is not guaranteed.`
+      : `クレジットの失効まで${daysBefore}日です（${expires}）。起動時の最善努力通知で、到達は保証されません。`
   }
 }
 

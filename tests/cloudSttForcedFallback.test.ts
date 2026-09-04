@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BrowserWindow } from 'electron'
 import { IPC } from '@shared/ipc'
 import type { AppStatus } from '@shared/types'
+import { operationalNoticeText } from '@shared/uiMessages'
 import type { SttSessionOptions } from '../src/main/pipeline/stt/SttProvider'
 
 /**
@@ -50,6 +51,8 @@ vi.mock('../src/main/settings', () => import('./helpers/settingsMock'))
 vi.mock('../src/main/pipeline/translate/openai', () => import('./helpers/translatorMock'))
 vi.mock('../src/main/pipeline/minutes/LiveMinutesGenerator', () => ({
   LiveMinutesGenerator: class {
+    replaceLlm(): void {}
+
     async update(): Promise<object> {
       return { currentIssue: '', points: [], decisions: [], openQuestions: [] }
     }
@@ -85,7 +88,10 @@ async function failRemoteAndRetry(err = new Error('insufficient_quota')): Promis
 function statusMessages(send: ReturnType<typeof vi.fn>): string[] {
   return send.mock.calls
     .filter(([channel]) => channel === IPC.M2R.STATUS)
-    .map(([, payload]) => (payload as AppStatus).message)
+    .map(([, payload]) => {
+      const value = payload as AppStatus
+      return value.notice ? operationalNoticeText(value.notice.messageId, 'ja') : value.message
+    })
     .filter((m): m is string => typeof m === 'string')
 }
 

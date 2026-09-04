@@ -54,7 +54,7 @@ describe('Q16 macOS history batch renderer', () => {
 
     await waitFor(() => expect(context).toHaveBeenCalledTimes(1))
     expect(context).toHaveBeenCalledWith({
-      kind: 'sessions', stamps: ['meeting-20260829-100000', 'meeting-20260829-090000']
+      kind: 'sessions', stamps: ['meeting-20260829-100000', 'meeting-20260829-090000'], uiLanguage: 'ja'
     })
     expect(rowA).toHaveAttribute('aria-selected', 'true')
     expect(rowB).toHaveAttribute('aria-selected', 'true')

@@ -4,6 +4,9 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { CORE_LANGUAGE_IDS } from '../../src/shared/coreLanguages'
+import { catalogFixture } from '../fixtures/languageCatalog'
+import { REVIEWED_CORE_LANGUAGE_PRESENTATION } from '../fixtures/coreLanguagePresentation'
 
 const root = process.cwd()
 const node20Bin = dirname(process.execPath)
@@ -52,7 +55,7 @@ function liveAuthorityFixture(directory: string): NodeJS.ProcessEnv {
   }
 }
 
-test('Commercial header separates actions from state and remains composed at release widths', async () => {
+test('Commercial UI preview exposes Boost, simultaneous delivery and mode-aware runway without external effects', async () => {
   test.setTimeout(120_000)
   execFileSync(electronVite, ['build'], {
     cwd: root,
@@ -78,29 +81,51 @@ test('Commercial header separates actions from state and remains composed at rel
       NODE_ENV: 'test',
       JIDO_EDITION: 'commercial',
       JIDO_E2E: '1',
+      JIDO_E2E_UI_LANGUAGE: 'ja',
       JIDO_E2E_UI_PARITY: '1',
-      JIDO_PROCESSING_MODE: 'local'
+      JIDO_E2E_COMMERCIAL_UI_PREVIEW: '1',
+      JIDO_LANGUAGE_FIXTURE: JSON.stringify(catalogFixture),
+      JIDO_E2E_HEADER_ISSUE: '1'
     }
   })
   try {
     const page = await app.firstWindow()
-    await page.getByRole('button', { name: 'ログイン', exact: true }).waitFor()
-    const summary = page.locator('[data-commercial-header-status]')
-    await expect(summary.getByRole('button')).toHaveCount(1)
-    await expect(summary.locator('.badge')).toHaveCount(0)
-    await expect(summary.locator('[data-commercial-cloud-availability]')).toHaveText('ローカル処理')
-    await expect(summary.locator('[data-commercial-cloud-availability]')).toHaveAttribute(
-      'data-commercial-cloud-availability', 'login-required'
-    )
+    const header = page.locator('.headerbar')
+    await expect(header).toBeVisible()
+    await expect(header.locator('[data-commercial-header-status]')).toHaveCount(0)
+    await expect(header.locator('.billing-header-button')).toHaveCount(0)
+    await expect(header.locator('.header-service-state')).toHaveText('開始すると端末内で処理します')
     await expect(page.locator('header .status')).not.toContainText('ログイン後に利用状況')
     await expect(page.locator('header .status')).not.toContainText('モード:')
     await expect(page.locator('header .status')).not.toContainText('クラウド利用:')
+    await expect(page.locator('header')).not.toContainText(/Command failed|\/Users\/private|diagnostics ABI/u)
+    const issue = page.getByRole('button', { name: '一部機能に問題があります。詳細を確認' })
+    await expect(issue).toBeVisible()
+    await issue.click()
+    const setup = page.getByRole('dialog', { name: '音声セットアップ' })
+    await expect(setup).toContainText('AI音声の出力を確認できません')
+    await expect(setup).not.toContainText(/Command failed|\/Users\/private|diagnostics ABI/u)
+    await setup.getByRole('button', { name: '閉じる' }).click()
 
-    await expect(page.getByRole('switch')).toHaveCount(0)
+    const simultaneous = page.getByRole('switch', { name: '同時通訳' })
+    await expect(simultaneous).toHaveCount(0)
+    await page.getByRole('button', { name: 'ブーストの利用可否を確認する' }).click()
+    const initialBoostDialog = page.getByRole('dialog', { name: 'この会議をブースト' })
+    await expect(initialBoostDialog).toBeVisible()
+    await initialBoostDialog.getByRole('button', { name: 'この会議でブースト' }).click()
+    await expect(initialBoostDialog).toHaveCount(0)
+    await expect(simultaneous).toHaveCount(1)
+    await expect(simultaneous).toBeDisabled()
     await expect(page.locator('header')).not.toContainText('音声を保存')
-    await expect(page.locator('header')).not.toContainText('同時通訳')
+    await expect(page.locator('header')).toContainText('同時通訳')
     await expect(page.locator('.header-overflow-button')).toBeVisible()
     await expect(page.locator('button.settings-btn').locator('svg')).toHaveCount(1)
+
+    await page.getByRole('button', { name: '● 開始', exact: true }).click()
+    await expect(simultaneous).toBeEnabled()
+    await simultaneous.click()
+    await expect(simultaneous).toBeChecked()
+    await expect(page.getByRole('button', { name: 'ブーストを解除して端末内処理へ戻す' })).toContainText('残り約33分')
 
     const output = join(root, 'test-results/ui-ux/commercial-header')
     mkdirSync(output, { recursive: true })
@@ -112,13 +137,32 @@ test('Commercial header separates actions from state and remains composed at rel
     ]) {
       await page.setViewportSize({ width: viewport.width, height: viewport.height })
       await page.emulateMedia({ colorScheme: viewport.colorScheme, reducedMotion: 'reduce' })
+      if (viewport.width <= 420) await expect(page.locator('.cockpit')).toHaveClass(/is-compact/u)
       await expect(page.locator('.headerbar')).toBeVisible()
       const geometry = await page.locator('.headerbar').evaluate((header) => {
-        const controls = [...header.querySelectorAll<HTMLElement>('button, select')]
+        const controls = [...header.querySelectorAll<HTMLElement>('button, select, .simultaneous-toggle')]
+          .filter((element) => element.getBoundingClientRect().width > 0)
+        const boxes = controls.map((element) => {
+          const rect = element.getBoundingClientRect()
+          return { element, rect }
+        })
+        const overlaps: string[] = []
+        for (let left = 0; left < boxes.length; left += 1) {
+          for (let right = left + 1; right < boxes.length; right += 1) {
+            const a = boxes[left]
+            const b = boxes[right]
+            const width = Math.min(a.rect.right, b.rect.right) - Math.max(a.rect.left, b.rect.left)
+            const height = Math.min(a.rect.bottom, b.rect.bottom) - Math.max(a.rect.top, b.rect.top)
+            if (width > 1 && height > 1 && !a.element.contains(b.element) && !b.element.contains(a.element)) {
+              overlaps.push(`${a.element.textContent?.trim()} <> ${b.element.textContent?.trim()}`)
+            }
+          }
+        }
         return {
           documentWidth: document.documentElement.scrollWidth,
           viewportWidth: innerWidth,
           headerHeight: header.getBoundingClientRect().height,
+          overlaps,
           controls: controls.map((element) => {
             const rect = element.getBoundingClientRect()
             const x = Math.max(0, Math.min(innerWidth - 1, rect.left + rect.width / 2))
@@ -137,6 +181,7 @@ test('Commercial header separates actions from state and remains composed at rel
       })
       expect(geometry.documentWidth).toBeLessThanOrEqual(geometry.viewportWidth)
       expect(geometry.headerHeight).toBeLessThan(viewport.height * 0.42)
+      expect(geometry.overlaps, `${viewport.name}:header overlaps`).toEqual([])
       for (const control of geometry.controls) {
         expect(control.left, `${viewport.name}:${control.name}:left`).toBeGreaterThanOrEqual(0)
         expect(control.right, `${viewport.name}:${control.name}:right`).toBeLessThanOrEqual(geometry.viewportWidth)
@@ -149,6 +194,186 @@ test('Commercial header separates actions from state and remains composed at rel
         animations: 'disabled'
       })
     }
+
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.getByRole('button', { name: '設定', exact: true }).click()
+    await page.getByRole('button', { name: 'アカウント', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Pro（UIプレビュー）' })).toBeVisible()
+    await expect(page.getByText(/月額プラン＋必要なときだけ追加時間/u)).toBeVisible()
+    await page.screenshot({
+      path: join(output, 'commercial-account-settings-1440x900.png'),
+      animations: 'disabled'
+    })
+    const accountTypography = await page.getByRole('dialog', { name: '設定' }).evaluate((dialog) => ({
+      heading: Number.parseFloat(getComputedStyle(dialog.querySelector('.settings-panel h2')!).fontSize),
+      body: [...dialog.querySelectorAll<HTMLElement>('*')]
+        .filter((element) => element.getClientRects().length > 0)
+        .filter((element) => [...element.childNodes].some((node) =>
+          node.nodeType === Node.TEXT_NODE && Boolean(node.textContent?.trim())
+        ))
+        .map((element) => ({
+          text: element.textContent?.trim().slice(0, 80) ?? '',
+          size: Number.parseFloat(getComputedStyle(element).fontSize)
+        }))
+    }))
+    expect(accountTypography.heading).toBeGreaterThanOrEqual(24)
+    expect(accountTypography.body.length).toBeGreaterThan(0)
+    expect(
+      accountTypography.body.filter(({ size }) => size < 13),
+      'Settings must not hide meaning in text smaller than 13px'
+    ).toEqual([])
+
+    await page.setViewportSize({ width: 320, height: 900 })
+    await expect(page.locator('.cockpit')).toHaveClass(/is-compact/u)
+    const compactSettings = page.getByRole('dialog', { name: '設定' })
+    expect(await compactSettings.evaluate((dialog) => dialog.scrollWidth <= dialog.clientWidth + 1)).toBe(true)
+    await expect.poll(() => compactSettings.evaluate((dialog) => {
+      const nav = dialog.querySelector<HTMLElement>('.settings-nav')!
+      const current = nav.querySelector<HTMLElement>('[aria-current="page"]')!
+      const navRect = nav.getBoundingClientRect()
+      const currentRect = current.getBoundingClientRect()
+      return current.textContent?.trim() === 'アカウント' &&
+        currentRect.left >= navRect.left && currentRect.right <= navRect.right
+    })).toBe(true)
+    await page.screenshot({
+      path: join(output, 'commercial-account-settings-320x900.png'),
+      animations: 'disabled'
+    })
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.getByRole('button', { name: '料金と利用状況…', exact: true }).click()
+    const pricing = page.getByRole('dialog', { name: '料金と利用状況' })
+    await expect(pricing.getByRole('heading', { name: '料金プラン', exact: true })).toBeVisible()
+    await expect(pricing.getByLabel(/3,980/u)).toBeVisible()
+    await pricing.getByRole('button', { name: '3×', exact: true }).click()
+    await expect(pricing.getByText('Pro 3×', { exact: true })).toBeVisible()
+    await expect(pricing.getByLabel(/12,800/u)).toBeVisible()
+    await expect(pricing.getByRole('list', { name: 'プリペイド価格' }).getByLabel(/16,000/u)).toBeVisible()
+    await expect(pricing.getByText('プレビュー · 購入不可', { exact: true })).toBeVisible()
+    await expect(pricing.getByRole('button', { name: /Stripe/u })).toHaveCount(0)
+    await page.screenshot({
+      path: join(output, 'commercial-pricing-preview-1440x900.png'),
+      animations: 'disabled'
+    })
+    const pricingTypography = await pricing.evaluate((sheet) => ({
+      heading: Number.parseFloat(getComputedStyle(sheet.querySelector(':scope > h2')!).fontSize),
+      body: [...sheet.querySelectorAll<HTMLElement>('*')]
+        .filter((element) => element.getClientRects().length > 0)
+        .filter((element) => [...element.childNodes].some((node) =>
+          node.nodeType === Node.TEXT_NODE && Boolean(node.textContent?.trim())
+        ))
+        .map((element) => ({
+          text: element.textContent?.trim().slice(0, 80) ?? '',
+          size: Number.parseFloat(getComputedStyle(element).fontSize)
+        }))
+    }))
+    expect(pricingTypography.heading).toBeGreaterThanOrEqual(24)
+    expect(pricingTypography.body.length).toBeGreaterThan(0)
+    expect(
+      pricingTypography.body.filter(({ size }) => size < 13),
+      'Pricing must not hide meaning in text smaller than 13px'
+    ).toEqual([])
+
+    await page.setViewportSize({ width: 320, height: 900 })
+    await expect(page.locator('.cockpit')).toHaveClass(/is-compact/u)
+    expect(await pricing.evaluate((sheet) => sheet.scrollWidth <= sheet.clientWidth + 1)).toBe(true)
+    await page.screenshot({
+      path: join(output, 'commercial-pricing-preview-320x900.png'),
+      animations: 'disabled'
+    })
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await pricing.getByRole('button', { name: '料金と利用状況を閉じる' }).click()
+    await expect(page.getByRole('heading', { name: 'Pro（UIプレビュー）' })).toBeVisible()
+    await page.getByRole('button', { name: '一般', exact: true }).click()
+    const confirmPreference = page.getByRole('checkbox', { name: /ブースト切替前に確認/u })
+    await expect(confirmPreference).toBeChecked()
+    await page.screenshot({
+      path: join(output, 'commercial-general-settings-1440x900.png'),
+      animations: 'disabled'
+    })
+    await page.getByRole('button', { name: '設定を閉じる' }).click()
+
+    const boostOff = page.getByRole('button', { name: 'ブーストを解除して端末内処理へ戻す' })
+    await boostOff.click()
+    await expect(page.getByRole('switch', { name: '同時通訳' })).toHaveCount(0)
+    await page.getByRole('button', { name: 'ブーストの利用可否を確認する' }).click()
+    const boostDialog = page.getByRole('dialog', { name: 'この会議をブースト' })
+    await expect(boostDialog).toBeVisible()
+    const skipConfirmation = boostDialog.getByRole('checkbox', { name: /次回からこの確認を省略/u })
+    await skipConfirmation.check()
+    await page.screenshot({
+      path: join(output, 'commercial-boost-confirm-1440x900.png'),
+      animations: 'disabled'
+    })
+    await boostDialog.getByRole('button', { name: 'この会議でブースト' }).click()
+    await expect(boostDialog).toHaveCount(0)
+    await page.getByRole('button', { name: 'ブーストを解除して端末内処理へ戻す' }).click()
+    await page.getByRole('button', { name: 'ブーストの利用可否を確認する' }).click()
+    await expect(boostDialog).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'ブーストを解除して端末内処理へ戻す' })).toBeVisible()
+
+    const selfLanguageBefore = await page.getByLabel('自分の言語').inputValue()
+    const otherLanguageBefore = await page.getByLabel('相手の言語').inputValue()
+    await page.getByRole('button', { name: '設定', exact: true }).click()
+    await page.getByRole('combobox', { name: 'アプリの表示言語' }).selectOption('en')
+    const englishSettings = page.getByRole('dialog', { name: 'Settings' })
+    await expect(englishSettings).toBeVisible()
+    await expect(page.getByLabel('My language')).toHaveValue(selfLanguageBefore)
+    await expect(page.getByLabel('Other language')).toHaveValue(otherLanguageBefore)
+    await englishSettings.getByRole('button', { name: 'Account', exact: true }).click()
+    await expect(englishSettings.getByRole('heading', { name: 'Pro (UI preview)' })).toBeVisible()
+    await page.screenshot({
+      path: join(output, 'commercial-account-signed-in-en-1440x900.png'),
+      animations: 'disabled'
+    })
+
+    await englishSettings.getByRole('button', { name: 'Sign out' }).click()
+    await expect(englishSettings.getByRole('heading', { name: 'Account', exact: true })).toBeVisible()
+    await expect(englishSettings.getByRole('button', { name: 'Sign in with browser' })).toBeVisible()
+    const signedOutHeader = page.locator('.headerbar')
+    await expect(signedOutHeader.getByText('On-device processing')).toBeVisible()
+    // Settings makes the background inert by design, so inspect the rendered
+    // header state without asking the accessibility tree for an inert control.
+    await expect(signedOutHeader.locator('[data-commercial-header-status]')).toHaveCount(0)
+    await expect(signedOutHeader.locator('.billing-header-button')).toHaveCount(0)
+    await expect(signedOutHeader.getByText(/min left/u)).toHaveCount(0)
+    await expect(signedOutHeader.locator('.listen-toggle')).toContainText('Start')
+    await expect(signedOutHeader.getByText('Using allowance')).toHaveCount(0)
+    await expect(signedOutHeader.locator('.simultaneous-toggle')).toHaveCount(0)
+    await page.screenshot({
+      path: join(output, 'commercial-account-signed-out-en-1440x900.png'),
+      animations: 'disabled'
+    })
+
+    await englishSettings.getByRole('button', { name: 'Close settings' }).click()
+    await page.getByRole('button', { name: 'Check and enter Boost' }).click()
+    const authEntry = page.getByRole('dialog', { name: 'Sign in for Boost' })
+    await expect(authEntry).toContainText('On-device mode stays available without an account.')
+    await page.screenshot({
+      path: join(output, 'commercial-boost-login-en-1440x900.png'),
+      animations: 'disabled'
+    })
+    await authEntry.getByRole('button', { name: 'Sign in with browser' }).click()
+    await expect(authEntry).toHaveCount(0)
+
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    const signedInSettings = page.getByRole('dialog', { name: 'Settings' })
+    await signedInSettings.getByRole('button', { name: 'Account', exact: true }).click()
+    await expect(signedInSettings.getByRole('heading', { name: 'Pro (UI preview)' })).toBeVisible()
+    await signedInSettings.getByRole('button', { name: 'Plans & usage…' }).click()
+    const englishPricing = page.getByRole('dialog', { name: 'Plans & usage' })
+    await expect(englishPricing.getByRole('heading', { name: 'Plans', exact: true })).toBeVisible()
+    await expect(englishPricing.getByText('¥3,980', { exact: true })).toBeVisible()
+    await page.screenshot({
+      path: join(output, 'commercial-pricing-preview-en-1440x900.png'),
+      animations: 'disabled'
+    })
+    await page.setViewportSize({ width: 320, height: 900 })
+    await expect(page.locator('.cockpit')).toHaveClass(/is-compact/u)
+    expect(await englishPricing.evaluate((sheet) => sheet.scrollWidth <= sheet.clientWidth + 1)).toBe(true)
+    await page.screenshot({
+      path: join(output, 'commercial-pricing-preview-en-320x900.png'),
+      animations: 'disabled'
+    })
   } finally {
     await app.close()
   }
@@ -179,8 +404,10 @@ test('Personal header stays composed at the actual 1280x640 owner window', async
       NODE_ENV: 'test',
       JIDO_EDITION: 'personal',
       JIDO_E2E: '1',
+      JIDO_E2E_UI_LANGUAGE: 'ja',
       JIDO_E2E_UI_PARITY: '1',
-      JIDO_PROCESSING_MODE: 'local'
+      JIDO_PROCESSING_MODE: 'local',
+      JIDO_LANGUAGE_FIXTURE: JSON.stringify(catalogFixture)
     }
   })
   try {
@@ -190,7 +417,7 @@ test('Personal header stays composed at the actual 1280x640 owner window', async
     const header = page.locator('.headerbar')
     await expect(header).toBeVisible()
     await expect(header.getByRole('button', { name: '料金と利用状況' })).toHaveCount(0)
-    await expect(header.locator('.header-service-state')).toHaveText('ローカル処理')
+    await expect(header.locator('.header-service-state')).toHaveText('開始すると端末内で処理します')
 
     const geometry = await header.evaluate((element) => {
       const rect = (selector: string): DOMRect => {
@@ -233,6 +460,83 @@ test('Personal header stays composed at the actual 1280x640 owner window', async
     mkdirSync(output, { recursive: true })
     await page.screenshot({
       path: join(output, 'personal-owner-window-1280x640.png'),
+      animations: 'disabled'
+    })
+
+    const language = header.locator('[data-language-shared-root="header"]')
+    const self = language.getByLabel('自分の言語')
+    const other = language.getByLabel('相手の言語')
+    expect(await self.locator('option').allTextContents()).toEqual(
+      REVIEWED_CORE_LANGUAGE_PRESENTATION.map(({ endonym }) => endonym)
+    )
+    expect(await other.locator('option').allTextContents()).toEqual([
+      '選択してください',
+      ...REVIEWED_CORE_LANGUAGE_PRESENTATION.map(({ endonym }) => endonym)
+    ])
+
+    for (const [index, selfLanguage] of CORE_LANGUAGE_IDS.entries()) {
+      const otherLanguage = CORE_LANGUAGE_IDS[(index + 1) % CORE_LANGUAGE_IDS.length]
+      await expect(self, `${selfLanguage}: speaker selector becomes writable`).toBeEnabled()
+      await self.selectOption(selfLanguage)
+      await expect(self, `${selfLanguage}: speaker selection is committed`).toHaveValue(selfLanguage)
+      await expect(self).toBeEnabled()
+      await expect(other).toBeEnabled()
+      await other.selectOption(otherLanguage)
+      await expect(other, `${selfLanguage}→${otherLanguage}: meeting language is committed`).toHaveValue(otherLanguage)
+      await expect(other).toBeEnabled()
+      await expect(language.locator('.language-runtime-error')).toHaveCount(0)
+    }
+
+    await page.setViewportSize({ width: 320, height: 900 })
+    await expect(page.locator('.cockpit')).toHaveClass(/is-compact/u)
+    const narrowGeometry = await language.evaluate((element) => {
+      const controls = [...element.querySelectorAll<HTMLElement>('select')]
+      return {
+        documentWidth: document.documentElement.scrollWidth,
+        viewportWidth: innerWidth,
+        controls: controls.map((control) => {
+          const rect = control.getBoundingClientRect()
+          const hit = document.elementFromPoint(
+            Math.max(0, Math.min(innerWidth - 1, rect.left + rect.width / 2)),
+            Math.max(0, Math.min(innerHeight - 1, rect.top + rect.height / 2))
+          )
+          return {
+            left: rect.left,
+            right: rect.right,
+            height: rect.height,
+            hit: hit === control || control.contains(hit)
+          }
+        })
+      }
+    })
+    expect(narrowGeometry.documentWidth).toBeLessThanOrEqual(narrowGeometry.viewportWidth)
+    for (const control of narrowGeometry.controls) {
+      expect(control.left).toBeGreaterThanOrEqual(0)
+      expect(control.right).toBeLessThanOrEqual(narrowGeometry.viewportWidth)
+      expect(control.height).toBeGreaterThanOrEqual(28)
+      expect(control.hit).toBe(true)
+    }
+    await page.screenshot({
+      path: join(output, 'personal-arabic-speaker-320x900.png'),
+      animations: 'disabled'
+    })
+
+    await page.setViewportSize({ width: 1280, height: 640 })
+    await expect(self).toBeEnabled()
+    await self.selectOption('en')
+    await expect(self).toHaveValue('en')
+    await expect(other).toBeEnabled()
+    await other.selectOption('en')
+    await expect(other).toHaveValue('en')
+    await page.locator('button.settings-btn').click()
+    const settings = page.getByRole('dialog', { name: '設定' })
+    await settings.getByRole('button', { name: '言語' }).click()
+    await expect(settings.getByText(
+      '同じ言語では通訳せず、録音・文字起こし・議事録を続けます。'
+    )).toBeVisible()
+    await expect(settings.locator('.local-translation-readiness')).toHaveCount(0)
+    await page.screenshot({
+      path: join(output, 'personal-english-minutes-mode-1280x640.png'),
       animations: 'disabled'
     })
   } finally {

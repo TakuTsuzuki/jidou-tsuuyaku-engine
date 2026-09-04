@@ -75,10 +75,45 @@ export class LanguageRuntimeCoordinator {
     }
     // exact capability検証をside effect/新epoch予約より先に完了する。
     const selection = this.deps.select(command.pair, command.mode)
+    await this.changeSelection({
+      expectedSnapshotRevision: command.expectedSnapshotRevision,
+      selection
+    })
+  }
+
+  /**
+   * A trusted main-process policy owner may already have selected an exact
+   * path (for example an explicit Commercial Boost while the effective mode
+   * is still local). Preserve that authorized selection instead of deriving
+   * it again from the stale effective provider state.
+   */
+  async changeSelection(command: {
+    readonly expectedSnapshotRevision: number
+    readonly selection: RunnableCapabilitySelection
+  }): Promise<void> {
+    if (command.expectedSnapshotRevision !== this.controller.snapshot.snapshotRevision) {
+      throw new Error('stale_snapshot')
+    }
+    const selection = command.selection
     const previousPending = this.controller.snapshot.pending
     const from = this.controller.snapshot.committed
     const generation = this.controller.requestSelection(selection)
     await this.applyReservedTransition(generation, previousPending, from)
+  }
+
+  /**
+   * Explicit Local is a privacy/spend stop command. Invalidate every pending
+   * language transition and await relay/session closure before its caller can
+   * acknowledge the mode switch.
+   */
+  async deactivateCloudForLocal(stillAuthorized: () => boolean = () => true): Promise<void> {
+    if (!stillAuthorized()) return
+    this.deps.boundary.degrade('cloud_terminal')
+    this.transitions.clear()
+    this.controller.endMeeting()
+    await this.deps.setCloudAttempt(null)
+    if (!stillAuthorized()) return
+    this.deps.publish()
   }
 
   async changeSavedPair(pair: SavedLanguagePair, expectedPreferencesRevision: number): Promise<void> {

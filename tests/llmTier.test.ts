@@ -30,9 +30,11 @@ describe('S30-2: llmTier(処理系のユーザー向け表示区分)', () => {
     }
   })
 
-  it('localは無料、cloudは有料・品質を明示する(選択理由が伝わる)', () => {
-    expect(LLM_TIER_LABEL.local.note).toContain('無料')
-    expect(LLM_TIER_LABEL.cloud.note).toContain('有料')
-    expect(LLM_TIER_LABEL.cloud.note).toContain('品質')
+  it('端末内の普段使いとcloudの高性能・利用枠消費を明示する', () => {
+    expect(LLM_TIER_LABEL.local.note).toContain('端末内')
+    expect(LLM_TIER_LABEL.local.note).toContain('オフライン')
+    expect(LLM_TIER_LABEL.cloud.note).toContain('高性能')
+    expect(LLM_TIER_LABEL.cloud.note).toContain('利用枠を消費')
+    expect(LLM_TIER_LABEL.cloud.note).not.toContain('有料')
   })
 })

@@ -84,6 +84,7 @@ function fixture(overrides: Partial<PurchaseApiPort> = {}) {
     random: () => 0.5,
     idempotencyKey: () => `key_${++key}`,
     localSupportReference: () => 'loc_01234567-89ab-cdef-0123-456789abcdef',
+    saleAllowed: () => true,
     onCredited: credited
   })
   return {
@@ -118,6 +119,54 @@ function persistedAttempt(overrides: Partial<PersistedPurchaseAttempt> = {}): Pe
 }
 
 describe('S38-4 / T103 Commercial purchase coordinator', () => {
+  it('正式販売OFFは保存済みpre-POST attemptをローカル隔離し、全外部効果を0にする', async () => {
+    const store = new MemoryPurchaseStore()
+    store.write(persistedAttempt())
+    const f = fixture()
+    const coordinator = new CommercialPurchaseCoordinator({
+      ...f.dependencies,
+      store,
+      saleAllowed: () => false
+    })
+
+    await expect(coordinator.resume()).resolves.toBeNull()
+    await expect(coordinator.loadCatalog()).rejects.toThrow('commercial_live_sale_disabled')
+    await expect(coordinator.confirm('legacy-catalog')).resolves.toEqual({
+      kind: 'temporarily_unavailable', retryable: true
+    })
+    await expect(coordinator.recheck()).resolves.toBeNull()
+    await expect(coordinator.reopenCheckout()).resolves.toEqual({
+      kind: 'temporarily_unavailable', retryable: true
+    })
+
+    expect(store.read('acct_hmac_A')).toBeNull()
+    expect(f.api.getCatalog).not.toHaveBeenCalled()
+    expect(f.api.createPackCheckout).not.toHaveBeenCalled()
+    expect(f.api.getPurchaseStatus).not.toHaveBeenCalled()
+    expect(f.opened).toEqual([])
+  })
+
+  it('購入status待ち中に販売authorityが失効したらbrowserと後続effectを閉じる', async () => {
+    let releaseStatus!: (value: PurchaseStatusWire) => void
+    const pendingStatus = new Promise<PurchaseStatusWire>((resolve) => { releaseStatus = resolve })
+    const f = fixture({ getPurchaseStatus: vi.fn().mockReturnValue(pendingStatus) })
+    let saleAllowed = true
+    const coordinator = new CommercialPurchaseCoordinator({
+      ...f.dependencies,
+      saleAllowed: () => saleAllowed
+    })
+    const snapshot = await coordinator.loadCatalog()
+    const pending = coordinator.confirm(snapshot.catalogSnapshotId)
+    await vi.waitFor(() => expect(f.api.getPurchaseStatus).toHaveBeenCalledTimes(1))
+
+    saleAllowed = false
+    releaseStatus(status('checkout_ready'))
+
+    await expect(pending).resolves.toEqual({ kind: 'temporarily_unavailable', retryable: true })
+    expect(f.opened).toEqual([])
+    expect(f.credited).not.toHaveBeenCalled()
+  })
+
   it('strong ETagをIf-Matchへ送り、412はcatalog_changedでattemptを作らない', async () => {
     const f = fixture({ createPackCheckout: vi.fn().mockRejectedValue(new PurchaseHttpError(412, 'catalog_changed')) })
     const snapshot = await f.coordinator.loadCatalog()
@@ -588,13 +637,16 @@ describe('S39-7 / T103 credited relay bridge', () => {
     expect(publisher.publish(structuredClone(purchaseEvent))).toBe(false)
     purchaseEvent.purchase.watcher = 'delayed'
     expect(publisher.publish(purchaseEvent)).toBe(true)
-    expect(sink).toHaveBeenCalledTimes(4)
+    expect(publisher.publish({ type: 'account_invalidated' })).toBe(true)
+    expect(publisher.publish({ type: 'account_invalidated' })).toBe(true)
+    expect(sink).toHaveBeenCalledTimes(6)
   })
 
   it('validated quotaをMoneySnapshotとしてpublishしてからowner attemptを1回だけwakeする', async () => {
     const money = commercialQuotaMoneySnapshot({ ok: true, value: {
       balanceJpy: 1000,
       estimatedSecondsByMode: { listen: 6000, consecutive: 3000, simul: 2000 },
+      warnLevelByMode: { listen: null, consecutive: 20, simul: 5 },
       warnLevel: 20,
       computedAt: '2026-08-21T00:00:00Z'
     } })

@@ -9,6 +9,8 @@ vi.mock('../src/main/settings', () => import('./helpers/settingsMock'))
 vi.mock('../src/main/pipeline/translate/openai', () => import('./helpers/translatorMock'))
 vi.mock('../src/main/pipeline/minutes/LiveMinutesGenerator', () => ({
   LiveMinutesGenerator: class {
+    replaceLlm(): void {}
+
     async update(): Promise<object> {
       return { currentIssue: '', points: [], decisions: [], openQuestions: [] }
     }
@@ -18,7 +20,12 @@ vi.mock('../src/main/pipeline/minutes/LiveMinutesGenerator', () => ({
 import { listenSessions, resetListenSttMock, setListenSttName } from './helpers/listenSttMock'
 import { resetLlmMock } from './helpers/llmMock'
 import { resetSettingsMock } from './helpers/settingsMock'
-import { resetTranslatorMock, setTranslatorError, translateCalls } from './helpers/translatorMock'
+import {
+  resetTranslatorMock,
+  setTranslatorError,
+  setTranslatorStreamFactory,
+  translateCalls
+} from './helpers/translatorMock'
 import { ListenPipeline } from '../src/main/listen'
 
 function sentSegments(send: ReturnType<typeof vi.fn>): TranscriptSegment[] {
@@ -89,6 +96,117 @@ describe('S11-2: 言語ライブ切替時の訳バックフィル', () => {
     const finals = pipeline.getStore().finalSegments()
     expect(finals).toHaveLength(1)
     expect(finals[0].translations).toEqual({ ja: 'ja訳:hello', zh: 'zh訳:hello' })
+  })
+
+  it('既存字幕は最新発話から再翻訳し、新着発話を過去backfillより先に処理する', async () => {
+    const pipeline = new ListenPipeline(() => null)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+
+    listenSessions[0].emit({ utteranceId: 'old', text: 'oldest', isFinal: true, lang: 'en', startMs: 0, endMs: 900 })
+    listenSessions[0].emit({ utteranceId: 'middle', text: 'middle', isFinal: true, lang: 'en', startMs: 5_000, endMs: 5_900 })
+    listenSessions[0].emit({ utteranceId: 'new', text: 'newest', isFinal: true, lang: 'en', startMs: 10_000, endMs: 10_900 })
+    await flush()
+
+    resetTranslatorMock()
+    let releaseNewest: (() => void) | undefined
+    const newestGate = new Promise<void>((resolve) => { releaseNewest = resolve })
+    setTranslatorStreamFactory((request) => (async function *translate(): AsyncGenerator<string> {
+      if (request.text === 'newest') await newestGate
+      yield `${request.targetLang}訳:${request.text}`
+    })())
+
+    await pipeline.setLangsLive({ meetingLang: 'en', myLang: 'zh' })
+    await vi.waitFor(() => expect(translateCalls).toHaveLength(1))
+    expect(translateCalls[0]).toEqual({ text: 'newest', targetLang: 'zh' })
+
+    const latestRemote = listenSessions.filter((session) => session.opts.channel === 'remote').at(-1)
+    latestRemote?.emit({ utteranceId: 'live', text: 'live arrival', isFinal: true, lang: 'en',
+      startMs: 15_000, endMs: 15_900 })
+    await flush()
+    expect(translateCalls).toHaveLength(1)
+
+    releaseNewest?.()
+    await vi.waitFor(() => expect(translateCalls.map((call) => call.text)).toEqual([
+      'newest', 'live arrival', 'middle', 'oldest'
+    ]))
+  })
+
+  it('連続言語変更で旧revisionの翻訳を送信と保存のどちらにも混ぜない', async () => {
+    const send = vi.fn()
+    const win = { webContents: { send } } as unknown as BrowserWindow
+    const pipeline = new ListenPipeline(() => win)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    listenSessions[0].emit({ utteranceId: 'revision', text: 'revision fence', isFinal: true,
+      lang: 'en', startMs: 0, endMs: 900 })
+    await flush()
+
+    resetTranslatorMock()
+    let releaseZh: (() => void) | undefined
+    const zhGate = new Promise<void>((resolve) => { releaseZh = resolve })
+    setTranslatorStreamFactory((request) => (async function *translate(): AsyncGenerator<string> {
+      if (request.targetLang === 'zh') await zhGate
+      yield `${request.targetLang}訳:${request.text}`
+    })())
+
+    await pipeline.setLangsLive({ meetingLang: 'en', myLang: 'zh' })
+    await vi.waitFor(() => expect(translateCalls).toContainEqual({ text: 'revision fence', targetLang: 'zh' }))
+    const eventBoundary = send.mock.calls.length
+    await pipeline.setLangsLive({ meetingLang: 'en', myLang: 'ko' })
+    releaseZh?.()
+    await vi.waitFor(() => expect(translateCalls).toContainEqual({ text: 'revision fence', targetLang: 'ko' }))
+    await flush()
+
+    const lateTranslations = send.mock.calls.slice(eventBoundary)
+      .filter(([channel]) => channel === IPC.M2R.TRANSLATION)
+      .map(([, payload]) => payload as { lang: string })
+    expect(lateTranslations.some((payload) => payload.lang === 'zh')).toBe(false)
+    expect(pipeline.getStore().finalSegments()[0].translations).toEqual({
+      ja: 'ja訳:revision fence', ko: 'ko訳:revision fence'
+    })
+  })
+
+  it('会議を跨いで同じIDと原文が再利用されても旧generationの訳を送信・保存しない', async () => {
+    const send = vi.fn()
+    const win = { webContents: { send } } as unknown as BrowserWindow
+    const pipeline = new ListenPipeline(() => win)
+    await flush()
+
+    let releaseOld: (() => void) | undefined
+    const oldGate = new Promise<void>((resolve) => { releaseOld = resolve })
+    let invocation = 0
+    setTranslatorStreamFactory(() => {
+      const current = ++invocation
+      return (async function *translate(): AsyncGenerator<string> {
+        if (current === 1) await oldGate
+        yield current === 1 ? '旧会議の訳' : '新会議の訳'
+      })()
+    })
+
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    listenSessions[0].emit({ utteranceId: 'aba-id', text: 'identical source', isFinal: true,
+      lang: 'en', startMs: 0, endMs: 900 })
+    await vi.waitFor(() => expect(translateCalls).toHaveLength(1))
+
+    await pipeline.resetThread('meeting-generation-2')
+    const secondMeetingBoundary = send.mock.calls.length
+    listenSessions[0].emit({ utteranceId: 'aba-id', text: 'identical source', isFinal: true,
+      lang: 'en', startMs: 1_000, endMs: 1_900 })
+    await vi.waitFor(() => expect(translateCalls).toHaveLength(2))
+    await vi.waitFor(() => expect(pipeline.getStore().finalSegments()[0]?.translations?.ja)
+      .toBe('新会議の訳'))
+
+    releaseOld?.()
+    await flush()
+
+    const secondMeetingTranslations = send.mock.calls.slice(secondMeetingBoundary)
+      .filter(([channel]) => channel === IPC.M2R.TRANSLATION)
+      .map(([, payload]) => (payload as { text?: string }).text)
+    expect(secondMeetingTranslations).not.toContain('旧会議の訳')
+    expect(pipeline.getStore().finalSegments()).toEqual([
+      expect.objectContaining({ text: 'identical source', translations: { ja: '新会議の訳' } })
+    ])
   })
 })
 
@@ -203,6 +321,24 @@ describe('P22: typed production outcomes', () => {
 })
 
 describe('S11: 言語切替のセッション整合性', () => {
+  it('direct cloud session ready後もprocessing commitまではPCMをjournalに保持する', async () => {
+    const pipeline = new ListenPipeline(() => null)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+
+    await pipeline.restartSttForProviderChange({ deferAudioUntilProcessingCommit: true })
+    const remote = listenSessions.filter((session) => session.opts.channel === 'remote').at(-1)!
+    const mine = listenSessions.filter((session) => session.opts.channel === 'my').at(-1)!
+    pipeline.pushAudio(acousticFrame(1))
+    pipeline.pushMyAudio(acousticFrame(2))
+    expect(remote.sendAudio).not.toHaveBeenCalled()
+    expect(mine.sendAudio).not.toHaveBeenCalled()
+
+    pipeline.releaseProviderEffectsAfterProcessingCommit()
+    expect(remote.sendAudio).toHaveBeenCalledOnce()
+    expect(mine.sendAudio).toHaveBeenCalledOnce()
+  })
+
   it('selfの選択値を初回・ライブ切替・provider再接続のmeレーンSTTへ常に渡す', async () => {
     const pipeline = new ListenPipeline(() => null)
     await flush()

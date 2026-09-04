@@ -150,7 +150,7 @@ describe('S55 Commercial startup credential isolation', () => {
     )).toBe(false)
   })
 
-  it('production wiring shows the window before hydration/recovery and keeps login enabled on read failure', () => {
+  it('production wiring shows the window before hydration/recovery and keeps auth out of the Header truth', () => {
     const main = readFileSync(resolve(__dirname, '../src/main/index.ts'), 'utf8')
     const account = readFileSync(resolve(__dirname, '../src/renderer/src/commercial/account.tsx'), 'utf8')
     const config = readFileSync(resolve(__dirname, '../electron.vite.config.ts'), 'utf8')
@@ -170,7 +170,10 @@ describe('S55 Commercial startup credential isolation', () => {
       .not.toContain('loadSettings()')
     expect(main).toContain('migrateMeetingTitles(() => cockpit, settings.meetingBrief)')
     expect(account).toContain('credentialStatus')
-    expect(account).toContain('disabled={loginWorking}')
+    expect(account).toContain('export function CommercialHeaderStatus')
+    expect(account).toContain('return null')
+    expect(account).not.toContain('setInterval(() => void refresh(), 30_000)')
+    expect(account).toContain('disabled={working}')
     expect(config).toContain("'@edition/credentialWorker'")
     expect(config).not.toContain('inlineDynamicImports')
     expect(config).toContain("chunkFileNames: '[name]-[hash].js'")

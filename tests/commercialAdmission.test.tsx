@@ -5,12 +5,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const mainHarness = vi.hoisted(() => ({
   handlers: new Map<string, (event: unknown, ...args: unknown[]) => unknown>(),
   purchaseOnState: null as ((state: unknown) => void) | null,
+  saleEffectCalls: { catalog: 0, confirm: 0, status: 0, recheck: 0, reopen: 0, legal: 0 },
+  externalEffectCalls: { controllerInstall: 0, controllerQuota: 0, shellOpen: 0 },
   quotaCalls: 0,
   quota: {
     entitledNow: true,
     blocked: false,
     balanceJpy: 1_000,
     estimatedSecondsByMode: { listen: 100, consecutive: 50, simul: 30 },
+    warnLevelByMode: { listen: null, consecutive: 20, simul: 10 },
     warnLevel: null as 90 | 20 | 10 | 5 | null,
     computedAt: '2026-08-29T00:00:00Z',
     expiryFacts: [] as unknown[]
@@ -24,7 +27,10 @@ vi.mock('electron', () => ({
     encryptString: (value: string) => Buffer.from(value),
     decryptString: (value: Buffer) => value.toString('utf8')
   },
-  shell: { openExternal: vi.fn().mockResolvedValue(undefined) }
+  shell: { openExternal: vi.fn(() => {
+    mainHarness.externalEffectCalls.shellOpen += 1
+    return Promise.resolve(undefined)
+  }) }
 }))
 
 vi.mock('../src/main/ipcTrust', () => ({
@@ -42,7 +48,7 @@ vi.mock('../src/main/commercial/config', () => ({
 
 vi.mock('../src/main/commercial/auth', () => ({
   CommercialController: class {
-    install(): void {}
+    install(): void { mainHarness.externalEffectCalls.controllerInstall += 1 }
     authState() {
       return {
         signedIn: true,
@@ -54,9 +60,13 @@ vi.mock('../src/main/commercial/auth', () => ({
     sealAdmission(): void {}
     releaseAdmissionAfterLogout(): void {}
     isAdmissionSealed() { return false }
+    hasStoredAuthority() { return true }
+    authorityGeneration() { return 0 }
+    setAuthorityLostHandler(): void {}
     purchaseAccountBinding() { return 'acct_fixture' }
     refreshAccount() { return Promise.resolve({ ok: true, value: this.authState() }) }
     quota() {
+      mainHarness.externalEffectCalls.controllerQuota += 1
       // Production get_quota stamps computed_at with clock_timestamp(): no two
       // responses ever share a timestamp. The mock must churn the same way or
       // a timestamp-sensitive dedupe would pass here and fail in production.
@@ -71,16 +81,22 @@ vi.mock('../src/main/commercial/auth', () => ({
     acceptConsents() { return Promise.resolve({ ok: true, value: undefined }) }
     redeemAdmission() { return Promise.resolve({ ok: true, value: { admitted: true, idempotent: false } }) }
     recordAppBootMeasurement() { return Promise.resolve() }
+    hydrateCredential() { return Promise.resolve() }
+    handleDeepLink() { return Promise.resolve({ ok: true, value: undefined }) }
   }
 }))
 
-vi.mock('../src/main/commercial/relay/coordinator', () => ({
-  CommercialRelayCoordinator: class {
+vi.mock('../src/main/commercial/relay/coordinator', () => {
+  class RelayCoordinator {
     constructor(_controller: unknown) {}
     stopMeeting() { return Promise.resolve() }
     wakeQuotaRecovery() { return Promise.resolve(false) }
   }
-}))
+  return {
+    CommercialRelayCoordinator: RelayCoordinator,
+    createEffectZeroCommercialRelay: (controller: unknown) => new RelayCoordinator(controller)
+  }
+})
 
 vi.mock('../src/main/commercial/billing/purchaseStore', () => ({
   SafeStoragePurchaseStore: class {
@@ -95,7 +111,20 @@ vi.mock('../src/main/commercial/billing/purchaseCoordinator', () => ({
     }
     openAdmission(): void {}
     dispose(): void {}
+    loadCatalog() {
+      mainHarness.saleEffectCalls.catalog += 1
+      return Promise.resolve({})
+    }
+    confirm() {
+      mainHarness.saleEffectCalls.confirm += 1
+      return Promise.resolve({ kind: 'checkout_opened' })
+    }
+    reopenCheckout() {
+      mainHarness.saleEffectCalls.reopen += 1
+      return Promise.resolve({ kind: 'checkout_opened' })
+    }
     resume() {
+      mainHarness.saleEffectCalls.status += 1
       const state = {
         purchaseAttemptId: 'pur_fixture', state: 'payment_processing', watcher: 'active',
         amountJpy: 1_000, creditSen: 1_000, priceVersion: 'v1',
@@ -104,6 +133,14 @@ vi.mock('../src/main/commercial/billing/purchaseCoordinator', () => ({
       }
       mainHarness.purchaseOnState?.(structuredClone(state))
       return Promise.resolve(state)
+    }
+    recheck() {
+      mainHarness.saleEffectCalls.recheck += 1
+      return Promise.resolve(null)
+    }
+    openLegalDocument() {
+      mainHarness.saleEffectCalls.legal += 1
+      return Promise.resolve(true)
     }
   }
 }))
@@ -125,10 +162,11 @@ function installCockpit(redeem: ReturnType<typeof vi.fn>) {
     commercialQuota: vi.fn().mockResolvedValue({
       ok: true,
       value: {
-        entitledNow: true,
+        entitledNow: false,
         blocked: false,
         balanceJpy: 1_000,
         estimatedSecondsByMode: { listen: 100, consecutive: 50, simul: 30 },
+        warnLevelByMode: { listen: null, consecutive: 20, simul: 10 },
         warnLevel: null,
         computedAt: '2026-08-29T00:00:00Z',
         expiryFacts: []
@@ -207,11 +245,14 @@ function installRuntimeCockpit() {
 beforeEach(() => {
   mainHarness.handlers.clear()
   mainHarness.purchaseOnState = null
+  mainHarness.saleEffectCalls = { catalog: 0, confirm: 0, status: 0, recheck: 0, reopen: 0, legal: 0 }
+  mainHarness.externalEffectCalls = { controllerInstall: 0, controllerQuota: 0, shellOpen: 0 }
   mainHarness.quota = {
     entitledNow: true,
     blocked: false,
     balanceJpy: 1_000,
     estimatedSecondsByMode: { listen: 100, consecutive: 50, simul: 30 },
+    warnLevelByMode: { listen: null, consecutive: 20, simul: 10 },
     warnLevel: null,
     computedAt: '2026-08-29T00:00:00Z',
     expiryFacts: []
@@ -231,7 +272,8 @@ describe('Q22 campaign token renderer consumer', () => {
     const user = userEvent.setup()
     render(<CommercialAccountSettings />)
 
-    const field = await screen.findByLabelText('招待トークン')
+    await user.click(await screen.findByText('招待コードを使う'))
+    const field = screen.getByLabelText('招待トークン')
     expect(field).toHaveAttribute('type', 'password')
     expect(field).toHaveAttribute('autocomplete', 'off')
     await user.type(field, token)
@@ -253,7 +295,8 @@ describe('Q22 campaign token renderer consumer', () => {
     const user = userEvent.setup()
     render(<CommercialAccountSettings />)
 
-    const field = await screen.findByLabelText('招待トークン')
+    await user.click(await screen.findByText('招待コードを使う'))
+    const field = screen.getByLabelText('招待トークン')
     await user.type(field, 't'.repeat(43))
     await user.click(screen.getByRole('button', { name: '招待を確認する' }))
     expect(await screen.findByRole('alert')).toHaveTextContent(title)
@@ -304,14 +347,130 @@ describe('commercial support/account lifecycle renderer consumer', () => {
     })
     const user = userEvent.setup()
     render(<CommercialAccountSettings />)
-    expect(await screen.findByText(/クラウドアカウントを削除しても、このMacの会議履歴は削除されません/)).toBeVisible()
+    await user.click(await screen.findByText('データとアカウント'))
+    expect(screen.getByText(/クラウドアカウントを削除しても、このMacの会議履歴は削除されません/)).toBeVisible()
     await user.click(screen.getByRole('button', { name: 'アカウント削除を要求' }))
     expect(remove).toHaveBeenCalledWith('delete-account')
     expect(await screen.findByRole('status')).toHaveTextContent('削除要求を受け付けました')
   })
+
+  it('削除受付後のlocal cleanup失敗でも取消期限を失敗表示で上書きしない', async () => {
+    installCockpit(vi.fn())
+    const remove = vi.fn().mockResolvedValue({
+      ok: true,
+      value: {
+        requestId: '00000000-0000-4000-8000-000000000003',
+        cancelUntil: '2026-09-05T00:00:00Z',
+        purgeDueAt: '2026-09-28T00:00:00Z',
+        localCleanupWarning: { code: 'local_cleanup_incomplete' }
+      }
+    })
+    Object.assign(window.cockpit!, {
+      commercialSupportCreate: vi.fn(), commercialSupportStatus: vi.fn(),
+      commercialAccountExport: vi.fn(), commercialAccountDelete: remove, commercialAccountDeleteCancel: vi.fn()
+    })
+    const user = userEvent.setup()
+    render(<CommercialAccountSettings />)
+    await user.click(await screen.findByText('データとアカウント'))
+    await user.click(screen.getByRole('button', { name: 'アカウント削除を要求' }))
+
+    const status = await screen.findByRole('status')
+    expect(status).toHaveTextContent('削除要求を受け付けました')
+    expect(status).toHaveTextContent('削除予約と取消期限は有効です')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
 })
 
 describe('SPECS Commercial課金表示 / M-3 relay event convergence', () => {
+  it('UIプレビューは認証・quota・shell・購入effectを発火しない', async () => {
+    const runtime = createCommercialEdition({
+      uiPreviewFixture: true,
+      currentLanguageCloudAttempt: () => null
+    })
+    runtime.install()
+    const invoke = (channel: string, ...args: unknown[]) => {
+      const handler = mainHarness.handlers.get(channel)
+      if (!handler) throw new Error(`missing handler: ${channel}`)
+      return handler({}, ...args)
+    }
+
+    await invoke(IPC.R2M.COMMERCIAL_AUTH_GET)
+    await invoke(IPC.R2M.COMMERCIAL_QUOTA_GET)
+    await expect(runtime.resolveBoostEntry?.()).resolves.toMatchObject({
+      kind: 'ready',
+      proofRevision: '2026-09-04T00:00:00Z:200000'
+    })
+    await expect(runtime.resolveQuotaState?.('simultaneous', {
+      purchaseRecoveryStartedAt: null,
+      now: Date.now()
+    })).resolves.toEqual({
+      state: { kind: 'warning' },
+      allowance: { remainingSeconds: 2_000, computedAt: '2026-09-04T00:00:00Z' }
+    })
+    await invoke(IPC.R2M.COMMERCIAL_BILLING_CATALOG)
+    await invoke(IPC.R2M.COMMERCIAL_BILLING_CONFIRM, 'catalog_e2e_read_only')
+    await invoke(IPC.R2M.COMMERCIAL_BILLING_LEGAL_OPEN, { kind: 'terms', version: 'preview' })
+    expect(mainHarness.externalEffectCalls).toEqual({
+      controllerInstall: 0,
+      controllerQuota: 0,
+      shellOpen: 0
+    })
+    expect(mainHarness.saleEffectCalls).toEqual({
+      catalog: 0, confirm: 0, status: 0, recheck: 0, reopen: 0, legal: 0
+    })
+  })
+
+  it('料金policyが非liveの間は旧pack checkout effectへ到達しない', async () => {
+    const runtime = createCommercialEdition()
+    runtime.install()
+    const invoke = (channel: string, ...args: unknown[]) => {
+      const handler = mainHarness.handlers.get(channel)
+      if (!handler) throw new Error(`missing handler: ${channel}`)
+      return handler({}, ...args)
+    }
+
+    await expect(invoke(IPC.R2M.COMMERCIAL_BILLING_CATALOG)).resolves.toEqual({
+      ok: false,
+      code: 'server_unavailable'
+    })
+    await expect(invoke(IPC.R2M.COMMERCIAL_BILLING_CONFIRM, 'legacy-catalog')).resolves.toEqual({
+      kind: 'temporarily_unavailable',
+      retryable: false
+    })
+    await expect(invoke(IPC.R2M.COMMERCIAL_BILLING_REOPEN)).resolves.toEqual({
+      kind: 'temporarily_unavailable',
+      retryable: false
+    })
+    expect(mainHarness.saleEffectCalls).toEqual({
+      catalog: 0, confirm: 0, status: 0, recheck: 0, reopen: 0, legal: 0
+    })
+  })
+
+  it('非live authorityは全購入entrypoint・復旧・deep linkの外部効果を0にする', async () => {
+    const runtime = createCommercialEdition()
+    runtime.install()
+    const invoke = (channel: string, ...args: unknown[]) => {
+      const handler = mainHarness.handlers.get(channel)
+      if (!handler) throw new Error(`missing handler: ${channel}`)
+      return handler({}, ...args)
+    }
+
+    await invoke(IPC.R2M.COMMERCIAL_ACCOUNT_REFRESH)
+    await invoke(IPC.R2M.COMMERCIAL_BILLING_CATALOG)
+    await invoke(IPC.R2M.COMMERCIAL_BILLING_CONFIRM, 'legacy-catalog')
+    await invoke(IPC.R2M.COMMERCIAL_BILLING_STATUS)
+    await invoke(IPC.R2M.COMMERCIAL_BILLING_RECHECK)
+    await invoke(IPC.R2M.COMMERCIAL_BILLING_REOPEN)
+    await invoke(IPC.R2M.COMMERCIAL_BILLING_LEGAL_OPEN, { kind: 'terms', version: 'legacy' })
+    await runtime.recoverPurchase()
+    await runtime.handleDeepLink('jidotsuyaku://purchase/return')
+
+    expect(mainHarness.saleEffectCalls).toEqual({
+      catalog: 0, confirm: 0, status: 0, recheck: 0, reopen: 0, legal: 0
+    })
+    expect(mainHarness.externalEffectCalls.shellOpen).toBe(0)
+  })
+
   it('同一quota/purchaseの実イベント再配送はaccount refreshを2回以内で不動点にする', async () => {
     const fixture = installRuntimeCockpit()
     render(<CommercialAccountSettings />)
@@ -334,7 +493,7 @@ describe('SPECS Commercial課金表示 / M-3 relay event convergence', () => {
   it('quotaが変化した時だけイベントを1回再配送しaccount表示を更新する', async () => {
     const fixture = installRuntimeCockpit()
     render(<CommercialAccountSettings />)
-    expect(await screen.findByText(/残高 ¥1,000/)).toBeVisible()
+    expect(within(await screen.findByLabelText('現在の利用状況')).getByText('¥1,000')).toBeVisible()
     await new Promise((resolve) => window.setTimeout(resolve, 20))
 
     const before = fixture.deliveredEvents()
@@ -346,21 +505,16 @@ describe('SPECS Commercial課金表示 / M-3 relay event convergence', () => {
     }
     await fixture.commercialRefreshAccount()
 
-    expect(await screen.findByText(/残高 ¥900/)).toBeVisible()
+    expect(within(await screen.findByLabelText('現在の利用状況')).getByText('¥900')).toBeVisible()
     await new Promise((resolve) => window.setTimeout(resolve, 20))
     expect(fixture.deliveredEvents() - before).toBe(1)
   })
 
-  it('Headerはmoney_snapshot payloadで更新し他relay eventからserver GETを発火しない', async () => {
+  it('edition Headerはauth・quota・relayを再解釈せず共有processing表示へ一元化する', async () => {
     const fixture = installRuntimeCockpit()
-    render(<CommercialHeaderStatus />)
-    expect(await screen.findByText(/残り約2分/)).toBeVisible()
-    expect(fixture.commercialQuota).toHaveBeenCalledTimes(1)
+    const { container } = render(<CommercialHeaderStatus billingMode="simul" />)
 
     fixture.emit({ type: 'purchase_status', purchase: { state: 'payment_processing' } })
-    await new Promise((resolve) => window.setTimeout(resolve, 0))
-    expect(fixture.commercialQuota).toHaveBeenCalledTimes(1)
-
     fixture.emit({
       type: 'money_snapshot',
       money: {
@@ -371,8 +525,11 @@ describe('SPECS Commercial課金表示 / M-3 relay event convergence', () => {
         freshness: { kind: 'fresh', computedAt: '2026-08-29T00:01:00Z' }
       }
     })
-    expect(await screen.findByText(/残り約5分/)).toBeVisible()
-    expect(fixture.commercialQuota).toHaveBeenCalledTimes(1)
+    act(() => fixture.emit({ type: 'account_invalidated' }))
+
+    expect(container).toBeEmptyDOMElement()
+    expect(fixture.commercialQuota).not.toHaveBeenCalled()
+    expect(fixture.commercialRefreshAccount).not.toHaveBeenCalled()
   })
 })
 
@@ -396,17 +553,17 @@ describe('S54 Commercial未認証readiness', () => {
       on: vi.fn(() => () => undefined)
     } as never
 
-    render(<CommercialHeaderStatus status={{ processingMode: 'cloud', llmLocal: false } as never} />)
+    render(<CommercialAccountSettings />)
     expect(await screen.findByText('保存済みのログイン情報を読み込めません')).toBeVisible()
     expect(auth).toHaveBeenCalledTimes(2)
-    const button = screen.getByRole('button', { name: 'ログイン' })
+    const button = screen.getByRole('button', { name: 'ブラウザでログイン' })
     expect(button).toBeEnabled()
     expect(quota).not.toHaveBeenCalled()
     fireEvent.click(button)
     await waitFor(() => expect(login).toHaveBeenCalledOnce())
   })
 
-  it('auth確認待ちでもloginを操作でき、利用状況とcloud可否を未認証としてtruthful表示する', async () => {
+  it('auth確認待ちでもAccountのloginを操作でき、quota effectは発火しない', async () => {
     let resolveAuth!: (value: unknown) => void
     const auth = new Promise((resolve) => { resolveAuth = resolve })
     const login = vi.fn().mockResolvedValue({ ok: true, value: undefined })
@@ -418,21 +575,10 @@ describe('S54 Commercial未認証readiness', () => {
       on: vi.fn(() => () => undefined)
     } as never
 
-    render(<CommercialHeaderStatus status={{ processingMode: 'cloud', llmLocal: false } as never} />)
-    const button = screen.getByRole('button', { name: 'ログイン' })
+    render(<CommercialAccountSettings />)
+    const button = screen.getByRole('button', { name: 'ブラウザでログイン' })
     expect(button).toBeEnabled()
-    const summary = document.querySelector<HTMLElement>('[data-commercial-header-status]')
-    expect(summary).not.toBeNull()
-    expect(within(summary!).getAllByRole('button')).toEqual([button])
-    const state = within(summary!).getByText('ローカル処理').closest<HTMLElement>('[data-commercial-processing-mode]')
-    expect(state).not.toBeNull()
-    expect(state).toHaveAttribute('data-commercial-processing-mode', 'local')
-    expect(state).toHaveAttribute('data-commercial-cloud-availability', 'login-required')
-    expect(summary!.querySelector('.badge')).toBeNull()
-    expect(screen.queryByText('ログイン後に利用状況')).not.toBeInTheDocument()
-    expect(screen.queryByText(/モード:/u)).not.toBeInTheDocument()
-    expect(screen.queryByText(/クラウド利用:/u)).not.toBeInTheDocument()
-    expect(screen.queryByText(/クラウド\(ハイパフォーマンス\)/)).not.toBeInTheDocument()
+    expect(screen.getByText(/端末内処理はログインなしで使えます/u)).toBeVisible()
 
     fireEvent.click(button)
     await waitFor(() => expect(login).toHaveBeenCalledTimes(1))
@@ -441,7 +587,7 @@ describe('S54 Commercial未認証readiness', () => {
     await act(async () => { await auth })
   })
 
-  it('signed-in quota待機を8秒で再確認へ終端し、復旧後だけcloud利用可を表示する', async () => {
+  it('signed-in quota待機を8秒でAccountの再確認へ終端し、復旧後に利用状況を表示する', async () => {
     vi.useFakeTimers()
     let resolveQuota!: (value: unknown) => void
     const pendingQuota = new Promise((resolve) => { resolveQuota = resolve })
@@ -454,6 +600,7 @@ describe('S54 Commercial未認証readiness', () => {
           blocked: false,
           balanceJpy: 1_000,
           estimatedSecondsByMode: { listen: 120, consecutive: 60, simul: 40 },
+          warnLevelByMode: { listen: null, consecutive: 20, simul: 10 },
           warnLevel: null,
           computedAt: '2026-08-31T10:00:00Z',
           expiryFacts: []
@@ -461,27 +608,25 @@ describe('S54 Commercial未認証readiness', () => {
       })
     window.cockpit = {
       commercialAuth: vi.fn().mockResolvedValue({ ok: true, value: signedIn }),
+      commercialRefreshAccount: vi.fn().mockResolvedValue({ ok: true, value: signedIn }),
       commercialLogin: vi.fn(),
       commercialQuota: quota,
+      commercialConsents: vi.fn().mockResolvedValue({ ok: true, value: [] }),
       on: vi.fn(() => () => undefined)
     } as never
 
-    render(<CommercialHeaderStatus status={{ processingMode: 'cloud', llmLocal: false } as never} />)
+    render(<CommercialAccountSettings />)
     await act(async () => { await Promise.resolve(); await Promise.resolve() })
-    expect(screen.getByText('クラウド利用を確認中')).toBeVisible()
-    expect(screen.getByRole('button', { name: /料金と利用状況。確認中/u })).toBeEnabled()
 
     await act(async () => { await vi.advanceTimersByTimeAsync(8_001) })
     const retry = screen.getByRole('button', { name: '再確認' })
     expect(retry).toBeEnabled()
-    expect(screen.getByText('ローカル処理')).toBeVisible()
-    expect(screen.getByRole('alert')).toHaveTextContent('利用状況を確認できません')
+    expect(screen.getByRole('alert')).toHaveTextContent('サーバに接続できません')
 
     fireEvent.click(retry)
     await act(async () => { await Promise.resolve(); await Promise.resolve() })
     expect(quota).toHaveBeenCalledTimes(2)
-    expect(screen.getByText(/残り約2分/)).toBeVisible()
-    expect(screen.getByText('クラウド処理')).toBeVisible()
+    expect(within(screen.getByLabelText('現在の利用状況')).getByText('約2分')).toBeVisible()
     resolveQuota({ ok: false, code: 'server_unavailable' })
     vi.useRealTimers()
   })
@@ -515,9 +660,10 @@ describe('S54 Commercial未認証readiness', () => {
     expect(login).toHaveBeenCalledTimes(2)
   })
 
-  it('認証済みでもentitlement否定またはblockedならcloud利用可へ昇格しない', async () => {
+  it('認証済みAccountはblocked quotaを処理モード可否へ再投影しない', async () => {
     window.cockpit = {
       commercialAuth: vi.fn().mockResolvedValue({ ok: true, value: signedIn }),
+      commercialRefreshAccount: vi.fn().mockResolvedValue({ ok: true, value: signedIn }),
       commercialQuota: vi.fn().mockResolvedValue({
         ok: true,
         value: {
@@ -525,19 +671,19 @@ describe('S54 Commercial未認証readiness', () => {
           blocked: true,
           balanceJpy: 1_000,
           estimatedSecondsByMode: { listen: 120, consecutive: 60, simul: 40 },
+          warnLevelByMode: { listen: null, consecutive: 20, simul: 10 },
           warnLevel: null,
           computedAt: '2026-08-31T10:00:00Z',
           expiryFacts: []
         }
       }),
+      commercialConsents: vi.fn().mockResolvedValue({ ok: true, value: [] }),
       on: vi.fn(() => () => undefined)
     } as never
-    render(<CommercialHeaderStatus status={{ processingMode: 'cloud', llmLocal: false } as never} />)
+    render(<CommercialAccountSettings />)
 
-    expect(await screen.findByText('ローカル処理')).toBeVisible()
-    const state = document.querySelector('[data-commercial-cloud-availability]')
-    expect(state).toHaveAttribute('data-commercial-cloud-availability', 'unavailable')
-    expect(screen.getByRole('button', { name: /チャージ/u })).toBeEnabled()
-    expect(screen.queryByText('クラウド処理')).not.toBeInTheDocument()
+    expect(await screen.findByLabelText('現在の利用状況')).toBeVisible()
+    expect(screen.queryByText(/クラウド利用可/u)).not.toBeInTheDocument()
+    expect(document.querySelector('[data-commercial-processing-mode]')).toBeNull()
   })
 })

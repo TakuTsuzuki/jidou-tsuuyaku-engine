@@ -74,6 +74,12 @@ describe('Q24 credit expiry app-start notifications', () => {
     expect(fourteen).toMatchObject({ daysBefore: 14, title: 'クレジット失効の14日前です' })
     expect(three).toMatchObject({ daysBefore: 3, title: 'クレジット失効の3日前です' })
     expect(fourteen?.message).toContain('到達は保証されません')
+    const english = creditExpiryNotificationPresentation({
+      grantId: '7', expiresAt: '2026-09-12T00:00:00Z', noticeWindow: 'P14D'
+    }, 'en-US')
+    expect(english).toMatchObject({ daysBefore: 14, title: 'Credit expires in 14 days' })
+    expect(english?.message).toContain('delivery is not guaranteed')
+    expect(english?.message).not.toMatch(/[\u3040-\u30ff\u3400-\u9fff]/u)
   })
 
   it('invalid grant/date/windowはclaimもpresentationも0にする', () => {

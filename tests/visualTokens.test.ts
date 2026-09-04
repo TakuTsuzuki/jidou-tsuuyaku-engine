@@ -84,9 +84,9 @@ describe('billing and narrow-window visual contract', () => {
     expect(css).toMatch(/data-billing-section='legal'[\s\S]*?list-style:\s*none/u)
     expect(css).toMatch(/data-billing-section='legal'[\s\S]*?white-space:\s*normal/u)
     expect(css).toMatch(/data-billing-section='legal'[\s\S]*?overflow-wrap:\s*anywhere/u)
-    expect(css).toMatch(/data-billing-section='price'[^}]*button:hover/u)
-    expect(css).toMatch(/data-billing-section='price'[^}]*button:active/u)
-    expect(css).toMatch(/data-billing-section='price'[^}]*button:disabled/u)
+    expect(css).toMatch(/data-billing-section='price'[\s\S]*?billing-primary-action:hover/u)
+    expect(css).toMatch(/data-billing-section='price'[\s\S]*?billing-primary-action:active/u)
+    expect(css).toMatch(/data-billing-section='price'[\s\S]*?billing-primary-action:disabled/u)
   })
 
   it('prevents vertical header labels and two-axis settings overflow', () => {
@@ -95,18 +95,17 @@ describe('billing and narrow-window visual contract', () => {
     expect(css).toMatch(/language-header-field\s+select[\s\S]*?min-height:\s*(?:36px|[4-9]\dpx)/u)
     expect(css).toMatch(/\.modal\s*\{[^}]*display:\s*flex[^}]*overflow:\s*hidden/su)
     expect(css).toMatch(/\.modal-scroll-content\s*\{[^}]*min-height:\s*0[^}]*overflow-x:\s*hidden[^}]*overflow-y:\s*auto/su)
-    expect(css).toMatch(/\.modal-actions\s*\{[^}]*flex:\s*0 0 auto/su)
+    expect(css).toMatch(/\.settings-modal-footer\s*\{[^}]*flex:\s*0 0 auto/su)
   })
 
-  it('keeps the large language search after the operational settings', () => {
-    const processing = settingsModal.indexOf('<h4>処理モード</h4>')
-    const devices = settingsModal.indexOf('<h4 id="settings-devices">')
-    const storage = settingsModal.indexOf('<h4>保存</h4>')
-    const languages = settingsModal.indexOf('<SettingsLanguageEditor />')
-    expect(processing).toBeGreaterThanOrEqual(0)
-    expect(devices).toBeGreaterThan(processing)
-    expect(storage).toBeGreaterThan(devices)
-    expect(languages).toBeGreaterThan(storage)
+  it('separates stable settings categories instead of one long operational list', () => {
+    for (const section of ['general', 'language', 'meeting', 'audio', 'privacy', 'account']) {
+      expect(settingsModal).toContain(`activeSection === '${section}'`)
+      expect(settingsModal).toContain(`settings-panel-${section}`)
+    }
+    expect(settingsModal).toContain('<SettingsLanguageEditor showHeading={false} />')
+    expect(settingsModal).not.toContain('クラウド(正式版・推奨)')
+    expect(settingsModal).not.toContain('ローカル(ベータ)')
   })
 
   it('keeps visible focus and honors reduced motion for the full billing surface', () => {

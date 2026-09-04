@@ -17,6 +17,7 @@ import {
 } from '@shared/types'
 import { setStoredOpenAiApiKey } from './credentials'
 import { LAYOUT_LIMITS } from '@shared/cockpitLayout'
+import { normalizeTranscriptDisplay } from '@shared/transcriptView'
 
 /**
  * GUI設定はuserData/settings.json、provider keyはElectron safeStorageで暗号化した別blobに永続化する。
@@ -105,7 +106,18 @@ export function loadSettings(options: LoadSettingsOptions = {}): UserSettings {
       ? ''
       : loadEncryptedOpenAiApiKey() ?? DEFAULT_SETTINGS.openaiApiKey
     setStoredOpenAiApiKey(openaiApiKey)
-    return { ...DEFAULT_SETTINGS, openaiApiKey }
+    const e2eUiLanguage = process.env.JIDO_E2E_UI_LANGUAGE
+    const explicitE2eUiLanguage = process.env.JIDO_E2E === '1' &&
+      (e2eUiLanguage === 'system' || e2eUiLanguage === 'ja' || e2eUiLanguage === 'en')
+      ? e2eUiLanguage
+      : undefined
+    return {
+      ...DEFAULT_SETTINGS,
+      // Tests must choose an explicit fixture language when they need one.
+      // Without it, a fresh profile follows the same OS-locale path as production.
+      ...(explicitE2eUiLanguage ? { uiLanguage: explicitE2eUiLanguage } : {}),
+      openaiApiKey
+    }
   }
   let text: string
   try {
@@ -139,7 +151,12 @@ export function loadSettings(options: LoadSettingsOptions = {}): UserSettings {
         openaiApiKey = ''
       }
     }
-    const settings = { ...DEFAULT_SETTINGS, ...migrated, openaiApiKey: openaiApiKey ?? '' }
+    const settings = {
+      ...DEFAULT_SETTINGS,
+      ...migrated,
+      transcriptDisplay: normalizeTranscriptDisplay(migrated.transcriptDisplay),
+      openaiApiKey: openaiApiKey ?? ''
+    }
     setStoredOpenAiApiKey(settings.openaiApiKey)
     return settings
   } catch (err) {
@@ -185,23 +202,10 @@ export function saveSettings(s: UserSettings): void {
   setStoredOpenAiApiKey(s.openaiApiKey)
 }
 
-/**
- * GUIの差分保存を完全な設定へ畳み込む。
- * 新しいOpenAI APIキーを保存する操作は、同じ操作でlocalを明示していない限り
- * クラウドを使う意思表示として扱う。従来はキーだけ保存して処理モードがlocalに
- * 残ったため、見た目と実providerが食い違い、次の開始操作が成立しなかった。
- */
+/** GUIの差分保存を完全な設定へ畳み込む。資格情報と利用モードは別の意思決定。 */
 export function mergeSettingsPatch(previous: UserSettings, patch: SettingsPatch): UserSettings {
   const nonLanguagePatch = withoutLegacyLanguageFields(patch)
-  const next = { ...previous, ...nonLanguagePatch }
-  if (
-    patch.openaiApiKey !== undefined &&
-    patch.openaiApiKey.trim().length > 0 &&
-    patch.processingMode === undefined
-  ) {
-    next.processingMode = 'cloud'
-  }
-  return next
+  return { ...previous, ...nonLanguagePatch }
 }
 
 const boundedString = (value: unknown, max: number): value is string =>
@@ -213,13 +217,23 @@ export function parseSettingsPatch(value: unknown): SettingsPatch | null {
     Object.getPrototypeOf(value) !== Object.prototype) return null
   const input = value as Record<string, unknown>
   const allowed = new Set(['openaiApiKey', 'processingMode', 'pttKey', 'minutesFolder', 'meetingBrief',
-    'screenShareProtection', 'uiLayout'])
+    'screenShareProtection', 'confirmBeforeBoost', 'uiLanguage', 'transcriptDisplay', 'uiLayout'])
   if (Object.keys(input).some((key) => !allowed.has(key))) return null
   if ('openaiApiKey' in input && !boundedString(input.openaiApiKey, 16_384)) return null
   if ('processingMode' in input && input.processingMode !== 'cloud' && input.processingMode !== 'local') return null
   if ('pttKey' in input && !['fn', 'rcmd', 'ropt', 'rctrl', 'none'].includes(String(input.pttKey))) return null
   if ('minutesFolder' in input && !boundedString(input.minutesFolder, 4_096)) return null
   if ('screenShareProtection' in input && typeof input.screenShareProtection !== 'boolean') return null
+  if ('confirmBeforeBoost' in input && typeof input.confirmBeforeBoost !== 'boolean') return null
+  if ('uiLanguage' in input && input.uiLanguage !== 'system' && input.uiLanguage !== 'ja' && input.uiLanguage !== 'en') return null
+  if ('transcriptDisplay' in input) {
+    const display = input.transcriptDisplay
+    if (typeof display !== 'object' || display === null || Array.isArray(display)) return null
+    const record = display as Record<string, unknown>
+    if (Object.keys(record).sort().join(',') !== 'format,speakers' ||
+      (record.format !== 'translated_with_original' && record.format !== 'original') ||
+      (record.speakers !== 'both' && record.speakers !== 'remote' && record.speakers !== 'me')) return null
+  }
   if ('meetingBrief' in input) {
     const brief = input.meetingBrief
     if (typeof brief !== 'object' || brief === null || Array.isArray(brief)) return null

@@ -11,7 +11,9 @@ export function SttRecoveryBanner({
   if (!presentation.recovery) {
     const compactMessage = presentation.message.startsWith('音声認識の準備中')
       ? '音声準備中'
-      : presentation.message.split('。', 1)[0]?.replace(/です$/u, '') ?? presentation.message
+      : presentation.message.startsWith('Preparing speech recognition')
+        ? 'Preparing speech recognition'
+        : presentation.message.split(/[。.]/u, 1)[0]?.replace(/です$/u, '') ?? presentation.message
     return (
       <span className="msg" role="status" aria-label={presentation.message} title={presentation.message}>
         <span className="status-message-full">{presentation.message}</span>

@@ -1,4 +1,6 @@
 import { app, Menu, shell, type BrowserWindow } from 'electron'
+import type { UiLanguage } from '@shared/types'
+import { uiText } from '@shared/uiLanguage'
 import { randomUUID } from 'node:crypto'
 import {
   closeSync,
@@ -475,10 +477,11 @@ export type HistoryMenuResult =
  */
 export function showHistoryContextMenu(
   window: BrowserWindow | null,
-  target: HistoryContextTarget,
+  target: HistoryContextTarget & { uiLanguage?: UiLanguage },
   activeStamp: string | null = null
 ): Promise<HistoryMenuResult> {
   return new Promise((resolve) => {
+    const t = (ja: string, en: string): string => uiText(target.uiLanguage ?? 'ja', ja, en)
     let resolved = false
     let pending = false // 非同期アクション(ゴミ箱移動)の完了待ちを閉じコールバックに潰させない
     const done = (r: HistoryMenuResult): void => {
@@ -514,11 +517,11 @@ export function showHistoryContextMenu(
         return
       }
       const menu = Menu.buildFromTemplate([
-        { label: `${stamps.length}件選択`, enabled: false },
+        { label: t(`${stamps.length}件選択`, `${stamps.length} selected`), enabled: false },
         {
-          label: 'フォルダへ移動',
+          label: t('フォルダへ移動', 'Move to folder'),
           submenu: [
-            { label: 'すべての会議（未分類）', click: () => run(stamps, { kind: 'move-folder', folderId: null }) },
+            { label: t('すべての会議（未分類）', 'All meetings (unfiled)'), click: () => run(stamps, { kind: 'move-folder', folderId: null }) },
             { type: 'separator' },
             ...loadMeta().folders.map((folder): Electron.MenuItemConstructorOptions => ({
               label: folder.name,
@@ -526,11 +529,11 @@ export function showHistoryContextMenu(
             }))
           ]
         },
-        { label: '録音のみ削除', click: () => run(stamps, { kind: 'delete-recordings' }) },
-        { label: '録音を自動削除から保護', click: () => run(stamps, { kind: 'set-audio-protected', protected: true }) },
-        { label: '録音の保護を解除', click: () => run(stamps, { kind: 'set-audio-protected', protected: false }) },
+        { label: t('録音のみ削除', 'Delete audio only'), click: () => run(stamps, { kind: 'delete-recordings' }) },
+        { label: t('録音を自動削除から保護', 'Protect audio from automatic deletion'), click: () => run(stamps, { kind: 'set-audio-protected', protected: true }) },
+        { label: t('録音の保護を解除', 'Remove audio protection'), click: () => run(stamps, { kind: 'set-audio-protected', protected: false }) },
         { type: 'separator' },
-        { label: `${stamps.length}件の会議をゴミ箱に入れる`, click: () => run(stamps, { kind: 'trash-meetings' }) }
+        { label: t(`${stamps.length}件の会議をゴミ箱に入れる`, `Move ${stamps.length} meetings to Trash`), click: () => run(stamps, { kind: 'trash-meetings' }) }
       ])
       menu.popup({
         window: window ?? undefined,
@@ -548,12 +551,12 @@ export function showHistoryContextMenu(
             { type: 'separator' },
             {
               // ②: 音声実体だけ削除(purgedイベント追記)。手動操作はゴミ箱=可逆(S26-6と同じ)
-              label: '録音を削除(文字と議事録は残す)',
+              label: t('録音を削除(文字と議事録は残す)', 'Delete audio (keep transcript and minutes)'),
               click: () => run([target.stamp], { kind: 'delete-recordings' })
             },
             {
               // ③の保護印: 上限超過の自動削除から守る(S35-2 metaイベント)
-              label: '録音を自動削除から保護',
+              label: t('録音を自動削除から保護', 'Protect audio from automatic deletion'),
               type: 'checkbox',
               checked: isAudioProtected(sessionDir),
               click: () => run([target.stamp], {
@@ -565,12 +568,12 @@ export function showHistoryContextMenu(
     const template: Electron.MenuItemConstructorOptions[] =
       target.kind === 'session'
         ? [
-            { label: '名前を変更', click: () => done({ action: 'rename' }) },
+            { label: t('名前を変更', 'Rename'), click: () => done({ action: 'rename' }) },
             {
-              label: 'フォルダへ移動',
+              label: t('フォルダへ移動', 'Move to folder'),
               submenu: [
                 {
-                  label: 'すべての会議(未分類)',
+                  label: t('すべての会議(未分類)', 'All meetings (unfiled)'),
                   click: () => run([target.stamp], { kind: 'move-folder', folderId: null })
                 },
                 { type: 'separator' },
@@ -583,7 +586,7 @@ export function showHistoryContextMenu(
               ]
             },
             {
-              label: 'Finderで表示',
+              label: t('Finderで表示', 'Show in Finder'),
               click: () => {
                 // S35 Phase3: 新形式は会議フォルダ(音声・ログ込み)を見せる
                 const sessionDir = join(app.getPath('userData'), 'sessions', target.stamp)
@@ -598,15 +601,15 @@ export function showHistoryContextMenu(
             ...retentionItems,
             { type: 'separator' },
             {
-              label: 'ゴミ箱へ入れる',
+              label: t('ゴミ箱へ入れる', 'Move to Trash'),
               click: () => run([target.stamp], { kind: 'trash-meetings' })
             }
           ]
         : [
-            { label: '名前を変更', click: () => done({ action: 'rename' }) },
+            { label: t('名前を変更', 'Rename'), click: () => done({ action: 'rename' }) },
             { type: 'separator' },
             {
-              label: 'フォルダを削除(中の会議は残る)',
+              label: t('フォルダを削除(中の会議は残る)', 'Delete folder (keep meetings)'),
               click: () => {
                 saveMeta(metaDeleteFolder(loadMeta(), target.id))
                 done({ action: 'changed' })

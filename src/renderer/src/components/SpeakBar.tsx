@@ -1,6 +1,7 @@
 import type { PttKey, SpeakState } from '@shared/types'
 import { liveKaraokeWindow, type SpeakMarker } from '@shared/playbackPosition'
 import { InterpretButton } from './InterpretButton'
+import { useUiLanguage } from '../language/UiLanguageProvider'
 
 /**
  * 発話ドック(v1.3 §2.5 / S31-1): 発話ログカラム下端の固定領域。スクロールで消えない
@@ -41,6 +42,7 @@ export function SpeakBar({
   /** S18-1: liveストリームで再生済みの入力PCM16バイト数 */
   playedBytes?: number
 }): React.JSX.Element {
+  const { text: t } = useUiLanguage()
   const phase = speakState.phase
   const liveKaraoke = liveKaraokeWindow(speakMarkers, playedBytes)
   return (
@@ -49,10 +51,10 @@ export function SpeakBar({
       {routeWarning && (
         <button
           className="route-warn"
-          title="仮想マイクが未検出。AI音声が相手に届きません。クリックでセットアップ診断を開く"
+          title={t('仮想マイクが未検出。AI音声が相手に届きません。クリックでセットアップ診断を開く', 'The virtual microphone is unavailable, so the other participant cannot hear the AI voice. Open audio setup for details.')}
           onClick={onRouteWarningClick}
         >
-          ⚠︎ 相手に未送出
+          {t('⚠︎ 相手に未送出', '⚠︎ Not sent to participant')}
         </button>
       )}
       {phase === 'idle' && (
@@ -61,7 +63,7 @@ export function SpeakBar({
             className="draft"
             value={draftEn}
             onChange={(e) => onDraftChange(e.target.value)}
-            placeholder="ここに入力してEnterでもAIが代わりに発話します"
+            placeholder={t('ここに入力してEnterでもAIが代わりに発話します', 'Type here and press Enter to have the AI speak for you')}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && draftEn) {
                 void window.cockpit?.speakCommit(draftEn)
@@ -78,25 +80,25 @@ export function SpeakBar({
               onDraftChange('')
             }}
           >
-            🔊 話す
+            {t('🔊 話す', '🔊 Speak')}
           </button>
         </>
       )}
       {phase === 'recording' && (
         <>
           <span className="rec-dot">●</span>
-          <span className="live-text">{speakState.partial || '聞いています…(もう一度タップで送出)'}</span>
+          <span className="live-text">{speakState.partial || t('聞いています…（もう一度タップで送出）', 'Listening… Tap again to send')}</span>
         </>
       )}
       {phase === 'translating' && (
         <>
-          <span className="phase-label">翻訳中</span>
+          <span className="phase-label">{t('翻訳中', 'Translating')}</span>
           <span className="live-text">{speakState.partial || speakState.source}</span>
         </>
       )}
       {phase === 'speaking' && (
         <>
-          <span className="phase-label speaking">🔊 発話中(タップで中断)</span>
+          <span className="phase-label speaking">{t('🔊 発話中（タップで中断）', '🔊 Speaking (tap to stop)')}</span>
           {speakMarkers.length > 0 && playingMarkerIndex >= 0 ? (
             <span className="live-text">
               {speakMarkers.map((marker, i) => (
@@ -117,7 +119,7 @@ export function SpeakBar({
         <div className="live-status">
           <div className="live-status-head">
             {/* R19 v4: 送出は翻訳AI音声のみ(原声ミックスは廃止) */}
-            <span className="phase-label speaking">🌐 同時通訳中(翻訳AI音声のみを相手へ送出中)</span>
+            <span className="phase-label speaking">{t('🌐 同時通訳中（翻訳AI音声のみを相手へ送出中）', '🌐 Simultaneous interpretation (sending translated AI speech)')}</span>
           </div>
           {liveKaraoke.markers.length > 0 ? (
             <div className="live-karaoke-text">

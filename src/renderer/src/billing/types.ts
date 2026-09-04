@@ -59,13 +59,13 @@ export type PurchaseActionPresentation =
       kind: 'commercial_checkout'
       visualAmount: string
       accessibleAmount: string
-      visibleLabel: `${string}チャージ — Stripeを開く`
-      accessibleDescription: 'Stripeの外部ブラウザを開きます。会議はこのまま続きます'
+      visibleLabel: string
+      accessibleDescription: string
     }
   | {
       kind: 'personal_billing_explanation'
-      visibleLabel: 'Personal版の請求方法を確認'
-      accessibleDescription: '自動通訳くん内のチャージは実行されません'
+      visibleLabel: string
+      accessibleDescription: string
     }
 
 export type ServerPurchaseState =

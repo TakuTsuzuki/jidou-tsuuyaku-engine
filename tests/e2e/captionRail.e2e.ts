@@ -27,6 +27,7 @@ test('caption rail is an independent, resizable and non-activating meeting surfa
       NODE_ENV: 'test',
       JIDO_EDITION: 'personal',
       JIDO_E2E: '1',
+      JIDO_E2E_UI_LANGUAGE: 'ja',
       JIDO_E2E_UI_PARITY: '1',
       JIDO_PROCESSING_MODE: 'local'
     }

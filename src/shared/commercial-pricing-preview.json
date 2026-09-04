@@ -1,0 +1,32 @@
+{
+  "schemaVersion": "JidoTsuyakuPricingPresentation/v1",
+  "policyVersion": "pricing-2026-09-03-owner-5",
+  "liveSaleAllowed": false,
+  "plans": {
+    "month": [
+      { "id": "free", "name": "Free", "priceJpy": 0, "local": "最初の30日は無制限・以降は毎月2時間", "cloud": "必要時にプリペイド", "recommended": false },
+      { "id": "light_monthly", "name": "Light", "priceJpy": 390, "local": "無制限", "cloud": "毎月20分相当", "recommended": false },
+      { "id": "pro", "name": "Pro", "recommended": true, "variants": {
+        "standard": { "id": "basic_monthly", "name": "Pro", "priceJpy": 3980, "local": "無制限", "cloud": "毎月約4.5時間相当" },
+        "x3": { "id": "pro_monthly", "name": "Pro 3×", "priceJpy": 12800, "local": "無制限", "cloud": "毎月約15時間相当" }
+      }}
+    ],
+    "year": [
+      { "id": "free", "name": "Free", "priceJpy": 0, "local": "最初の30日は無制限・以降は毎月2時間", "cloud": "必要時にプリペイド", "recommended": false },
+      { "id": "light_annual", "name": "Light", "priceJpy": 3900, "local": "無制限", "cloud": "毎月20分相当", "recommended": false },
+      { "id": "pro", "name": "Pro", "recommended": true, "variants": {
+        "standard": { "id": "basic_annual", "name": "Pro", "priceJpy": 39800, "local": "無制限", "cloud": "毎月約4.5時間相当" },
+        "x3": { "id": "pro_annual", "name": "Pro 3×", "priceJpy": 128000, "local": "無制限", "cloud": "毎月約15時間相当" }
+      }}
+    ]
+  },
+  "prepaid": [
+    { "hours": 1, "priceJpy": 2000 },
+    { "hours": 3, "priceJpy": 5600 },
+    { "hours": 5, "priceJpy": 8500 },
+    { "hours": 10, "priceJpy": 16000 }
+  ],
+  "memberAdditionalJpyPerHour": 1000,
+  "validityDays": 180,
+  "automaticPurchase": { "defaultEnabled": false, "thresholdMinutes": 30, "purchaseHours": 3, "spendCapDecided": false }
+}

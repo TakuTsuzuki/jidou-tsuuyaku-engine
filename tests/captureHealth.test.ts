@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { BrowserWindow } from 'electron'
 import { IPC } from '@shared/ipc'
+import type { AppStatus } from '@shared/types'
+import { operationalNoticeText } from '@shared/uiMessages'
 
 vi.mock('../src/main/pipeline/stt', () => import('./helpers/listenSttMock'))
 vi.mock('../src/main/pipeline/llm', () => import('./helpers/llmMock'))
@@ -31,7 +33,10 @@ const FRAMES_PER_WINDOW = config.captureHealth.remoteSilentWindowMs / 50
 function messages(send: ReturnType<typeof vi.fn>): string[] {
   return send.mock.calls
     .filter(([channel]) => channel === IPC.M2R.STATUS)
-    .map(([, patch]) => (patch as { message?: string }).message)
+    .map(([, patch]) => {
+      const status = patch as AppStatus
+      return status.notice ? operationalNoticeText(status.notice.messageId, 'ja') : status.message
+    })
     .filter((m): m is string => typeof m === 'string')
 }
 

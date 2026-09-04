@@ -63,6 +63,13 @@ describe('LF-15 resolveTranslationFeatureAvailability', () => {
         { ...availableContext(), ninjaMic: { device: 'missing', selfTest: 'no-device' } }
       )
     ).toEqual({ available: true })
+    expect(
+      resolveTranslationFeatureAvailability(
+        'listen',
+        { selfLanguage: 'ja', otherLanguage: 'en' },
+        { ...availableContext(), ninjaMic: { device: 'missing', selfTest: 'no-device' } }
+      )
+    ).toEqual({ available: true })
   })
 
   it('cloud固有credential/quotaはlocalでは要求せず、local modelはcloudでは要求しない', () => {

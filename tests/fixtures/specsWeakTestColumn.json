@@ -56,11 +56,7 @@
     "reason": "閲覧中もListenを継続し、未読通知を出し、Start/PTT/liveでライブ表示へ戻る契約は履歴ファイル、renderer遷移、稼働中pipelineの結合である。純関数へ切ると『止めない』という副作用不在を検証できない。"
   },
   {
-    "id": "S21-1",
-    "reason": "LiveMinutes各節の構造化表示とクリップボード出力は実Electron renderer上のレイアウト・選択・clipboard連携を含む。型検査だけでは可視順序とコピー結果を守れないため実機UI確認を正とする。"
-  },
-  {
-    "id": "S22-2",
+    "id": "S22-2(v2)",
     "reason": "setContentProtectionがZoom共有やQuickTime録画からNSWindowを実際に除外するかはmacOS WindowServerと録画アプリに依存する。API呼出しのモックは保護効果を証明しないため実録画を正とする。"
   },
   {
@@ -68,16 +64,8 @@
     "reason": "左クリック・右クリック・ペイン階層・ネイティブメニュー・設定導線の全マトリクスはElectron menuと実フォーカス対象に依存する。純ロジック化すると右クリック無反応やメニュー到達性を保証できない。"
   },
   {
-    "id": "S25-1",
+    "id": "S25-1(v2)",
     "reason": "設定節の読み取り専用デバイス表示は実CoreAudioのcapture/default/virtual mic状態と診断導線を同時に確認する必要がある。fixtureだけでは実デバイスとの一致表示を守れないため実機UI確認を正とする。"
-  },
-  {
-    "id": "S31-2(v2)",
-    "reason": "ローカル時のクラウド専用バッジの常時可視性とクリック後の設定遷移は実rendererの配置・ヒット領域・モード状態を含む。文言の単体照合では常時見えることと導線を証明できない。"
-  },
-  {
-    "id": "S31-3",
-    "reason": "議事録更新ボタンからIPCを通って即時再生成し、右ペインだけ更新してファイルを書かない契約はrenderer/main/fsの結合である。既存の純関数はforce判定を守るが、UI配線と非書込は実機確認を残す。"
   },
   {
     "id": "S31-5",
@@ -94,10 +82,6 @@
   {
     "id": "S41-3",
     "reason": "TCCのreset/拒否/再許可と実cloud中のnetwork切断復帰は署名済みBundle identity、macOS設定操作、外部ネットワークに依存する。fixtureはreal provider証拠として認められないためPhase 8 runlogを正とする。"
-  },
-  {
-    "id": "S52-5",
-    "reason": "relay断→ready復帰でのlive自動再開はindex.tsのフック配線で、単体ハーネスがcomposition rootを跨げない。実機でrelayサーバ再起動を跨ぐ会議スモークを正とする。"
   },
   {
     "id": "S52-7",

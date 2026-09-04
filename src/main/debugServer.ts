@@ -55,8 +55,8 @@ export interface DebugSpeak {
   phaseNow(): SpeakState['phase']
   pushAudio(frame16: ArrayBuffer, frame24: ArrayBuffer): void
   onHotkeyTap(): void
-  startLive(engine?: 'simul' | 'realtime'): Promise<void>
-  stopLive(): void
+  startLive(engine?: 'simul' | 'realtime'): Promise<void | boolean>
+  stopLive(): Promise<void>
   /** S16: 現在のliveエンジン(V8のエンジン別実行・診断用) */
   liveEngineNow(): 'simul' | 'realtime'
   /** S9-6拡張: 内部テキスト(認識ソース/送出訳)の観測 */
@@ -162,8 +162,7 @@ export async function dispatchDebugRequest(
             recordingEnabled: status.recordingEnabled ?? false,
             sttReady: status.sttReady,
             translatorReady: status.translatorReady,
-            processingMode: status.processingMode ?? 'unknown',
-            cloudActive: status.cloudActive ?? null,
+            processingState: status.processingState,
             pttReady: status.pttReady ?? null
           },
           speak: speak.phaseNow(),
@@ -261,7 +260,7 @@ export async function dispatchDebugRequest(
     const engine =
       parsed.engine === 'simul' || parsed.engine === 'realtime' ? parsed.engine : undefined
     if (parsed.on) await speak.startLive(engine)
-    else speak.stopLive()
+    else await speak.stopLive()
     return { status: 200, body: { ok: true, on: parsed.on, engine: speak.liveEngineNow() } }
   }
 

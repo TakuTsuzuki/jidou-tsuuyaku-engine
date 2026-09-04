@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BrowserWindow } from 'electron'
 import { IPC } from '@shared/ipc'
+import type { AppStatus } from '@shared/types'
+import { operationalNoticeText } from '@shared/uiMessages'
 
 vi.mock('../src/main/pipeline/stt', () => import('./helpers/listenSttMock'))
 vi.mock('../src/main/pipeline/llm', () => import('./helpers/llmMock'))
@@ -20,7 +22,10 @@ const frame = (): ArrayBuffer => new ArrayBuffer(1600)
 function statusMessages(send: ReturnType<typeof vi.fn>): string[] {
   return send.mock.calls
     .filter(([channel]) => channel === IPC.M2R.STATUS)
-    .map(([, status]) => (status as { message?: string }).message)
+    .map(([, status]) => {
+      const value = status as AppStatus
+      return value.notice ? operationalNoticeText(value.notice.messageId, 'ja') : value.message
+    })
     .filter((m): m is string => typeof m === 'string')
 }
 
@@ -128,7 +133,7 @@ describe('R10/S7-4: 自分ch(マイク)のフェーズ連動ゲート', () => {
     pipeline.pushMyAudio(frame())
 
     expect(listenSessions[1].sendAudio).toHaveBeenCalledTimes(1)
-    expect(statusMessages(send).some((m) => m.includes('自動復帰しました(取込停止'))).toBe(true)
+    expect(statusMessages(send).some((m) => m.includes('通訳モードを自動復帰しました'))).toBe(true)
   })
 
   it('強制復帰後も新しいフェーズ遷移でゲートが再び働く', async () => {

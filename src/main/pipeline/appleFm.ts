@@ -31,7 +31,7 @@ export interface AppleFmOptions {
    * 「会議中ずっとオンデバイスLLMが居座る」状態を作らない
    */
   idleShutdownMs: number
-  /** オンデバイスFMのコンテキスト上限(約4Kトークン)対策。超過分は古い側から切る */
+  /** オンデバイスFMのコンテキスト上限(約4Kトークン)。超過要求は明示失敗する */
   maxPromptChars: number
   /**
    * S30-10: 呼び出し側が上限を指定しなかった場合の出力トークン上限。
@@ -67,19 +67,20 @@ export interface FmRequest {
 /**
  * S30-1: OpenAI形状メッセージ→FMヘルパー要求への純変換。
  * systemは統合してinstructionsへ、それ以外は結合してpromptへ。
- * コンテキスト超過はFM側で全体エラーになるため、prompt先頭(古い側)を事前に切り詰める。
+ * コンテキスト超過を黙って切り詰めると、呼び出し側がcoverage成功と誤認する。
+ * 各consumerが意味単位で分割できるよう、ここでは生成前に明示失敗する。
  */
 export function buildFmRequest(params: FmChatParams, opts: AppleFmOptions): FmRequest {
   const system = params.messages
     .filter((m) => m.role === 'system')
     .map((m) => m.content)
     .join('\n\n')
-  let prompt = params.messages
+  const prompt = params.messages
     .filter((m) => m.role !== 'system')
     .map((m) => m.content)
     .join('\n\n')
   if (prompt.length > opts.maxPromptChars) {
-    prompt = '(前略)\n' + prompt.slice(prompt.length - opts.maxPromptChars)
+    throw new Error(`apple-fm prompt exceeds limit (${prompt.length} > ${opts.maxPromptChars})`)
   }
   const maxTokens = params.max_tokens ?? params.max_completion_tokens ?? opts.defaultMaxTokens
   return {

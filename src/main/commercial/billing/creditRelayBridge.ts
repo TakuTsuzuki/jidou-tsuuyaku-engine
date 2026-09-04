@@ -5,6 +5,7 @@ import { parseMoneySnapshot, type MoneySnapshot } from '../../../renderer/src/bi
 export type CommercialBillingEvent =
   | { type: 'purchase_status'; purchase: unknown }
   | { type: 'money_snapshot'; money: MoneySnapshot }
+  | { type: 'account_invalidated' }
 
 export interface CommercialBillingEventPublisher {
   publish(event: CommercialBillingEvent): boolean
@@ -29,6 +30,13 @@ export function createCommercialBillingEventPublisher(
   const previous = new Map<CommercialBillingEvent['type'], CommercialBillingEvent>()
   return {
     publish(event): boolean {
+      // Logout is an authority revocation, not a snapshot optimization. It must
+      // reach every mounted renderer immediately on every successful logout.
+      if (event.type === 'account_invalidated') {
+        previous.clear()
+        sink(event)
+        return true
+      }
       const last = previous.get(event.type)
       if (last && isDeepStrictEqual(comparable(last), comparable(event))) return false
       previous.set(event.type, structuredClone(event))
@@ -58,12 +66,11 @@ export function commercialQuotaMoneySnapshot(result: unknown): MoneySnapshot | n
   const value = (result as { value?: unknown }).value
   if (typeof value !== 'object' || value === null) return null
   const quota = value as Record<string, unknown>
-  const warning = quota.warnLevel
   return parseMoneySnapshot({
     kind: 'commercial_balance',
     balanceJpy: quota.balanceJpy,
     estimatedSecondsByMode: quota.estimatedSecondsByMode,
-    warnLevelByMode: { listen: warning, consecutive: warning, simul: warning },
+    warnLevelByMode: quota.warnLevelByMode,
     freshness: { kind: 'fresh', computedAt: quota.computedAt }
   })
 }

@@ -16,7 +16,7 @@ export interface Llm {
   qualityModel: string // 議事録・プロファイル蒸留(品質優先)
   label: string // UI表示名
   local: boolean // オンデバイス(Apple FM)か
-  provider?: 'openai' | 'apple'
+  provider?: 'openai' | 'apple' | 'commercial-metered'
 }
 
 /**
@@ -33,9 +33,21 @@ export type LlmLane =
   | 'minutes' // 書き出し時の確定議事録
   | 'distill' // 会議後のプロファイル蒸留
 
+/**
+ * Edition-neutral injection point for a billed cloud LLM. The provider owns
+ * only explicitly declared non-streaming lanes; direct/BYOK detection never
+ * interprets a failed managed lookup as permission to contact OpenAI directly.
+ */
+export interface ManagedCloudLlmProvider {
+  owns(lane: LlmLane): boolean
+  resolve(lane: LlmLane): Promise<Llm | null>
+  retryAvailability(): void
+}
+
 /** レーン別のLlmキャッシュ(プロバイダ検出そのものは共有する) */
 const cachedByLane = new Map<LlmLane, Llm | null>()
 let detectGeneration = 0
+let managedCloudLlmProvider: ManagedCloudLlmProvider | null = null
 let processingMode: ProcessingMode =
   process.env.JIDO_PROCESSING_MODE === 'local' ? 'local' : 'cloud'
 
@@ -52,6 +64,17 @@ export function setProcessingMode(mode: ProcessingMode): void {
   if (processingMode === mode) return
   processingMode = mode
   cachedByLane.clear()
+  detectGeneration += 1
+}
+
+export function configureManagedCloudLlmProvider(provider: ManagedCloudLlmProvider | null): void {
+  managedCloudLlmProvider = provider
+  cachedByLane.clear()
+  detectGeneration += 1
+}
+
+export function invalidateLlmLanes(lanes: readonly LlmLane[]): void {
+  for (const lane of lanes) cachedByLane.delete(lane)
   detectGeneration += 1
 }
 
@@ -123,6 +146,11 @@ async function detectAppleFm(lane: LlmLane): Promise<Llm | null> {
 async function detect(lane: LlmLane): Promise<Llm | null> {
   openAiUnavailable = null
   localLlmUnavailable = null
+  if (processingMode === 'cloud' && managedCloudLlmProvider?.owns(lane)) {
+    // A managed lookup is a non-billable capability check. Failure falls back
+    // only to the on-device model; Commercial must never escape to BYOK.
+    return await managedCloudLlmProvider.resolve(lane) ?? detectAppleFm(lane)
+  }
   const apiKey = getOpenAiApiKey()
   const plan = selectLlmPlan(processingMode, apiKey !== null)
   if (plan === 'openai') {

@@ -22,7 +22,8 @@ export interface CaptionItem {
  */
 export function captionItems(
   segments: readonly TranscriptSegment[],
-  myLanguage: Lang
+  myLanguage: Lang,
+  uiLanguage: 'ja' | 'en' = 'ja'
 ): CaptionItem[] {
   return segments
     .filter((segment) => segment.speaker !== 'me')
@@ -34,7 +35,7 @@ export function captionItems(
       const hasTranslation = translated.length > 0 && translated !== segment.text.trim()
       return {
         id: segment.id,
-        speakerLabel: displaySpeakerLabel(segment.speaker),
+        speakerLabel: displaySpeakerLabel(segment.speaker, uiLanguage),
         primary: hasTranslation ? translated : segment.text,
         primaryLanguage: hasTranslation ? myLanguage : segment.lang === 'auto' ? null : segment.lang,
         original: hasTranslation && !sameLanguage ? segment.text : null,

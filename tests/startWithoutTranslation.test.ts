@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BrowserWindow } from 'electron'
 import { IPC } from '@shared/ipc'
 import type { AppStatus } from '@shared/types'
+import { operationalNoticeText } from '@shared/uiMessages'
 
 vi.mock('../src/main/pipeline/stt', () => import('./helpers/listenSttMock'))
 vi.mock('../src/main/pipeline/llm', () => import('./helpers/llmMock'))
@@ -35,7 +36,10 @@ const audioSettings: AudioSettingsForRecordingStart = {
 function statusMessages(send: ReturnType<typeof vi.fn>): string[] {
   return send.mock.calls
     .filter(([channel]) => channel === IPC.M2R.STATUS)
-    .map(([, status]) => (status as { message?: string }).message)
+    .map(([, status]) => {
+      const value = status as AppStatus
+      return value.notice ? operationalNoticeText(value.notice.messageId, 'ja') : value.message
+    })
     .filter((message): message is string => typeof message === 'string')
 }
 

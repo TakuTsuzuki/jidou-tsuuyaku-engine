@@ -3,6 +3,7 @@ import { IPC } from '@shared/ipc'
 import { sendToWindow } from './ipcSend'
 import type {
   AppStatus,
+  AppSystemIssue,
   Lang,
   ListenOptions,
   LiveMinutes,
@@ -13,9 +14,24 @@ import type {
   TranscriptSegment,
   TranslationUpdate
 } from '@shared/types'
+import {
+  IDLE_LOCAL_LANES,
+  degradeBoost,
+  localProcessing,
+  withBoostEntry,
+  type BoostDegradedReason,
+  type BoostEntry,
+  type CoreLaneSnapshot,
+  type MeetingProcessingState
+} from '@shared/processingState'
 import type { TranslationTerminalOutcome } from '@shared/types'
 import { LANG_LABEL } from '@shared/types'
-import { isMinutesDetail, type MinutesDetail } from '@shared/minutesDetail'
+import {
+  EXPORTED_MINUTES_DETAIL,
+  LIVE_MINUTES_DEFAULT_DETAIL,
+  isMinutesDetail,
+  type MinutesDetail
+} from '@shared/minutesDetail'
 import { rmsInt16 } from '@shared/pcm'
 import { shouldGenerateLiveMinutes } from '@shared/liveMinutesSchedule'
 import { app, dialog } from 'electron'
@@ -35,6 +51,7 @@ import { unlink } from 'node:fs/promises'
 import type { AiAudioTarget } from './speak/aiAudio'
 import { resolveSpeakTimes } from '@shared/speakTiming'
 import { loadSettings, saveSettings } from './settings'
+import { resolveUiLanguage, uiText } from '@shared/uiLanguage'
 import { MinutesGenerator } from './pipeline/minutes/MinutesGenerator'
 import { LiveMinutesGenerator } from './pipeline/minutes/LiveMinutesGenerator'
 import { generateMeetingTitle } from './pipeline/minutes/TitleGenerator'
@@ -97,11 +114,18 @@ import {
   whisperModelPresentation,
   type WhisperModelDownloadState
 } from '@shared/whisperModelStatus'
+import { toPublicStatusNotice } from './publicStatusNotice'
+import {
+  enqueueTranslationWork,
+  takeNextTranslationWork,
+  type TranslationTrack,
+  type TranslationWork,
+  type TranslationWorkOrigin
+} from '@shared/translationWorkQueue'
 
-interface SegmentTranslationJob {
-  running: boolean
-  pending: TranscriptSegment | null
-  threadGeneration: number
+interface TranslationLaneRuntime {
+  running: TranslationWork | null
+  pending: TranslationWork[]
 }
 
 /**
@@ -132,6 +156,7 @@ export class ListenPipeline {
    */
   private readonly provisional = new ProvisionalTranslator(
     async (req) => {
+      if (this.providerEffectsBlockedUntilProcessingCommit) return ''
       const translator = this.translatorFor(req.track)
       if (!translator) return ''
       let out = ''
@@ -153,14 +178,15 @@ export class ListenPipeline {
   )
   private liveMinutes: LiveMinutesGenerator | null = null
   /** S49-2: Live・書き出し・停止時保存で共用する記述粒度。 */
-  private minutesDetail: MinutesDetail = 'standard'
+  /** Liveは狭い右ペイン向けに簡潔を既定とし、詳細文書はエクスポート時に別生成する。 */
+  private minutesDetail: MinutesDetail = LIVE_MINUTES_DEFAULT_DETAIL
   /** T124: push済みLiveMinutesの現在値。renderer再読込時のpull同期に使う。 */
   private liveMinutesSnapshot: LiveMinutes | null = null
   private meetingStateExtractor: MeetingStateExtractor | null = null
   private liveTimer: ReturnType<typeof setTimeout> | null = null
   private liveBusy = false
-  /** S49-2: 生成中の全体更新/粒度変更は1件に畳み、完了直後に必ず再実行する。 */
-  private pendingFullMinutesRefresh = false
+  /** S49-2: 生成中の即時投影/全体再構築は1件に畳む。rebuildが常に優先する。 */
+  private pendingLiveMinutesRefresh: 'none' | 'project' | 'rebuild' = 'none'
   /** S30-13: Listen開始時刻(議事録の生成猶予の起点)。未開始はnull */
   private listenStartedAtMs: number | null = null
   /** S30-13: 直近に議事録を生成した時刻(最短間隔の判定) */
@@ -171,6 +197,7 @@ export class ListenPipeline {
   private remoteRetryExhausted = false
   /** S52-2: 現世代remoteセッションの実エンジンがクラウド系か(whisper以外) */
   private remoteSessionWasCloud = false
+  private mySessionWasCloud = false
   /** S52-2: 現世代remoteセッションが転写イベントを1つでも受けたか */
   private remoteSessionSawSttEvent = false
   /** S52-2: 「確立成功後、転写イベント0のままエラー死」の連続数(イベント受信で0へ) */
@@ -217,7 +244,11 @@ export class ListenPipeline {
     maxEvidenceMs: config.listen.crossLaneEcho.maxCorrelationEvidenceMs
   })
   private latestFinalSegments = new Map<string, TranscriptSegment>()
-  private translationJobs = new Map<string, SegmentTranslationJob>()
+  private translationLanes: Record<TranslationTrack, TranslationLaneRuntime> = {
+    remote: { running: null, pending: [] },
+    me: { running: null, pending: [] }
+  }
+  private translationSequence = 0
   private sessionSegments = new Map<string, TranscriptSegment>()
   private sessionStamp: string | null = null
   private initialCapabilitySelection: EpochPair | null = null
@@ -241,6 +272,11 @@ export class ListenPipeline {
   private threadGeneration = 0
   private status: AppStatus
   private readonly sessionsDir: () => string
+  private readonly hasPushTranslations: boolean
+  private translationUsesCloud = false
+  private processingDegradedSink: ((reason: BoostDegradedReason) => void) | null = null
+  /** Direct-cloud sessions may be transport-ready before Boost is committed. */
+  private providerEffectsBlockedUntilProcessingCommit = false
 
   private readonly arbiter: LogArbiter
 
@@ -259,6 +295,7 @@ export class ListenPipeline {
           ? join(app.getPath('userData'), 'sessions')
           : join(tmpdir(), `jido-listen-tests-${process.pid}`, 'sessions'))
     this.arbiter = new LogArbiter(config.listen.logArbiter, aiOutIntervals)
+    this.hasPushTranslations = pushTranslations !== undefined
     this.remoteAssembler = new TranscriptAssembler({
       ...config.listen.stt.stabilization,
       onDrafts: (upserts, removeIds) => {
@@ -277,7 +314,7 @@ export class ListenPipeline {
       sttEngine: '-',
       sttReady: false,
       translatorReady: false,
-      processingMode: getProcessingMode()
+      processingState: localProcessing({ kind: 'checking' })
       // 旧captureVoiceProcessing(T80-①のrenderer EC上書き)はS33-4aで撤去:
       // JIDO_CAPTURE_ECはmainの取込セッション(config.micCapture.voiceProcessing)が直接読む
       // 旧virtualMicCandidates(rendererのsink解決用候補伝搬)はS33-4bで撤去:
@@ -311,21 +348,19 @@ export class ListenPipeline {
     this.translator =
       getProcessingMode() === 'local'
         ? getMtLane('listen')
+        : this.hasPushTranslations
+          ? null
         : llm
           ? new LlmTranslator(llm)
           : null
     // S45-1: 自分ch字幕は別レーン。cloud(LLM API)は並行可能なので同一インスタンスでよい
     this.translatorMe =
       getProcessingMode() === 'local' ? getMtLane('listen-me') : this.translator
+    this.translationUsesCloud = getProcessingMode() === 'cloud' &&
+      (this.hasPushTranslations || llm?.local === false)
     const minutesLlm = await getLlm('live-minutes', true)
     if (generation !== this.providerRefreshGeneration) return
-    this.minutesLlm = minutesLlm
-    this.liveMinutes = this.minutesLlm
-      ? new LiveMinutesGenerator(this.minutesLlm, this.store)
-      : null
-    this.meetingStateExtractor = this.minutesLlm
-      ? new MeetingStateExtractor(this.minutesLlm, this.store)
-      : null
+    this.installMinutesLlm(minutesLlm, true)
     // 初期化完了前に到着し翻訳を保留したセグメントを再スケジュール
     // (起動直後の最初の発言が無言で未翻訳のまま残る実バグの対策)
     this.drainPendingTranslations()
@@ -333,11 +368,10 @@ export class ListenPipeline {
     const localIssue = localLlmUnavailableReason()
     const localMode = getProcessingMode() === 'local'
     this.sendStatus({
-      translatorReady: !!llm,
-      processingMode: getProcessingMode(),
-      llmEngine: llm?.label,
+      translatorReady: this.hasPushTranslations && !localMode ? true : !!llm,
+      llmEngine: minutesLlm?.label ?? llm?.label,
       // S29-1: 表示は設定値でなく実プロバイダで決める(縮退時に誤った区分を出さない)
-      llmLocal: llm?.local,
+      llmLocal: minutesLlm?.local,
       message: llm
         ? openAiIssue
           ? `OpenAIが利用できないためApple Intelligenceで続行中: ${openAiIssue}`
@@ -348,26 +382,58 @@ export class ListenPipeline {
     })
   }
 
+  /** Recheck only the minutes lane; STT/translation sessions stay untouched. */
+  async refreshMinutesProvider(): Promise<boolean> {
+    const generation = ++this.providerRefreshGeneration
+    const minutesLlm = await getLlm('live-minutes', true)
+    if (generation !== this.providerRefreshGeneration) return false
+    this.installMinutesLlm(minutesLlm, true)
+    this.sendStatus({
+      llmEngine: minutesLlm?.label,
+      llmLocal: minutesLlm?.local
+    })
+    return minutesLlm?.local === false
+  }
+
+  private installMinutesLlm(minutesLlm: Llm | null, preserveMeetingLedger: boolean): void {
+    this.minutesLlm = minutesLlm
+    if (!minutesLlm) {
+      this.liveMinutes = null
+      this.meetingStateExtractor = null
+      return
+    }
+    if (preserveMeetingLedger && this.liveMinutes && this.meetingStateExtractor) {
+      this.liveMinutes.replaceLlm(minutesLlm)
+      this.meetingStateExtractor.replaceLlm(minutesLlm)
+      return
+    }
+    this.liveMinutes = new LiveMinutesGenerator(minutesLlm, this.store)
+    this.meetingStateExtractor = new MeetingStateExtractor(minutesLlm, this.store)
+  }
+
   getStore(): ContextStore {
     return this.store
   }
 
-  /**
-   * S32-2: クラウド活性の変化をUIへ反映する(CloudHealthMonitorのonChangeから)。
-   * 通知は遷移時のみ: 非活性化=縮退の告知、活性復帰=非活性を経験した後だけ告知
-   * (起動直後の「クラウドあり」は無言=正常が既定なので鳴らさない)
-   */
-  setCloudActive(active: boolean): void {
-    if (this.status.cloudActive === active) return
-    const wasInactive = this.status.cloudActive === false
-    const patch: Partial<AppStatus> = { cloudActive: active }
-    if (!active) {
-      patch.message =
-        '⚠ クラウドなし(オフラインまたはAPIキー未設定): STTはローカルwhisperで縮退し、同時通訳は利用できません'
-    } else if (wasInactive) {
-      patch.message = 'クラウド接続が回復しました(次のセッションからクラウド処理へ復帰します)'
+  /** S61: Local時のBoost入場可否。選択済みBoostの実行状態は書き換えない。 */
+  setBoostEntry(entry: BoostEntry): void {
+    const next = withBoostEntry(this.status.processingState, entry)
+    if (next !== this.status.processingState) this.sendStatus({ processingState: next })
+  }
+
+  /** S61: 入場後のcloud/lane障害をdurableなBoost degradedとして公開する。 */
+  setBoostDegraded(reason: BoostDegradedReason): void {
+    if (this.processingDegradedSink) {
+      this.processingDegradedSink(reason)
+      return
     }
-    this.sendStatus(patch)
+    const next = degradeBoost(this.status.processingState, reason)
+    if (next !== this.status.processingState) this.sendStatus({ processingState: next })
+  }
+
+  /** Production composition routes lane facts to the main processing-state owner. */
+  setProcessingDegradedSink(sink: (reason: BoostDegradedReason) => void): void {
+    this.processingDegradedSink = sink
   }
 
   /** OD-4: model acquisition status is display-only and never changes recording state. */
@@ -400,6 +466,32 @@ export class ListenPipeline {
     return { ...this.status }
   }
 
+  /** Actual core-lane evidence. Presentation and activation project this one snapshot. */
+  processingLaneSnapshot(): CoreLaneSnapshot {
+    if (!this.status.listening) return IDLE_LOCAL_LANES
+    return {
+      remoteStt: this.session
+        ? this.remoteSessionWasCloud ? 'cloud' : 'local'
+        : 'unavailable',
+      myStt: this.mySession
+        ? this.mySessionWasCloud ? 'cloud' : 'local'
+        : 'unavailable',
+      translation: this.translationUsesCloud &&
+        (!this.hasPushTranslations || (this.remoteProvidesTranslations && this.remoteSessionWasCloud))
+        ? 'cloud'
+        : 'local',
+      minutes: this.minutesLlm
+        ? this.minutesLlm.local ? 'local' : 'cloud'
+        : 'unavailable'
+    }
+  }
+
+  /** S61: active表示の最終gate。設定値でなく確立済み全必須cloud laneを確認する。 */
+  cloudCoreReady(): boolean {
+    return this.status.listening && this.status.sttReady &&
+      Object.values(this.processingLaneSnapshot()).every((lane) => lane === 'cloud')
+  }
+
   /** S60: initial projection for a newly opened caption renderer. */
   getTranscriptSegments(): TranscriptSegment[] {
     return [...this.sessionSegments.values()]
@@ -419,9 +511,11 @@ export class ListenPipeline {
     return {
       ...current,
       points: current.points.map((point) => ({ ...point })),
-      decisions: [...current.decisions],
-      ...(current.actionItems ? { actionItems: [...current.actionItems] } : {}),
-      openQuestions: [...current.openQuestions]
+      decisions: current.decisions.map((decision) => ({ ...decision })),
+      ...(current.actionItems
+        ? { actionItems: current.actionItems.map((action) => ({ ...action })) }
+        : {}),
+      openQuestions: current.openQuestions.map((question) => ({ ...question }))
     }
   }
 
@@ -696,10 +790,13 @@ export class ListenPipeline {
     if (this.liveTimer) clearTimeout(this.liveTimer)
     this.liveTimer = null
     this.liveBusy = false
-    this.pendingFullMinutesRefresh = false
+    this.pendingLiveMinutesRefresh = 'none'
 
-    for (const job of this.translationJobs.values()) job.pending = null
-    this.translationJobs.clear()
+    for (const lane of Object.values(this.translationLanes)) {
+      lane.running = null
+      lane.pending = []
+    }
+    this.translationSequence = 0
     this.pendingTranslate.clear()
     // S52-4: pendingを捨てたらdrainタイマーも畳む(世代ガードに加えた即時停止)
     if (this.pendingTranslateRetryTimer) clearTimeout(this.pendingTranslateRetryTimer)
@@ -984,11 +1081,12 @@ export class ListenPipeline {
   /** Stop must not report success while an admitted final translation is queued. */
   private async drainTerminalTranslationJobs(deadlineMs: number): Promise<MeetingFinalizationIssue | null> {
     const deadline = Date.now() + deadlineMs
-    while (this.translationJobs.size > 0 && Date.now() < deadline) {
+    while (this.activeTranslationWorks().length > 0 && Date.now() < deadline) {
       await new Promise<void>((resolve) => setTimeout(resolve, 10))
     }
-    if (this.translationJobs.size > 0) {
-      const pendingIds = [...this.translationJobs.keys()].sort().join(',')
+    const remaining = this.activeTranslationWorks()
+    if (remaining.length > 0) {
+      const pendingIds = [...new Set(remaining.map((work) => work.segment.id))].sort().join(',')
       this.meetingLog?.logMeta({ terminalDrain: 'incomplete', pendingTranslationIds: pendingIds })
       this.sendStatus({ message: '終了時の一部翻訳を確定できず、未完了として保存しました。' })
       return { stage: 'translation', kind: 'timeout', reason: `pending:${pendingIds}` }
@@ -1001,8 +1099,14 @@ export class ListenPipeline {
     const meetingLangChanged = opts.meetingLang !== this.langs.meetingLang
     const myLangChanged = opts.myLang !== this.langs.myLang
     this.langs = opts
-    if (meetingLangChanged || myLangChanged) this.backfillTranslations()
-    if (!this.status.listening || (!meetingLangChanged && !myLangChanged)) return
+    if (!meetingLangChanged && !myLangChanged) return
+
+    // Invalidate old results synchronously, then rebuild pending backfill for the new revision.
+    const revision = ++this.languageRevision
+    for (const lane of Object.values(this.translationLanes)) lane.pending = []
+    this.pendingTranslate.clear()
+    this.backfillTranslations()
+    if (!this.status.listening) return
 
     // Last-write-wins: invalidate callbacks synchronously, then serialize the
     // close/start transition. Rapid ja→auto→zh changes cannot revive an old WS.
@@ -1011,7 +1115,6 @@ export class ListenPipeline {
       this.lastFinalByTrack.delete('remote')
     }
     if (myLangChanged) this.lastFinalByTrack.delete('me')
-    const revision = ++this.languageRevision
     const previousRemote = meetingLangChanged ? this.session : null
     const previousMy = myLangChanged ? this.mySession : null
     if (meetingLangChanged) {
@@ -1052,11 +1155,12 @@ export class ListenPipeline {
   private backfillTranslations(): void {
     const recentFinals = [...this.sessionSegments.values()]
       .filter((seg) => seg.isFinal)
-      .slice(-100)
+      .sort((left, right) => right.startMs - left.startMs)
+      .slice(0, 100)
     for (const seg of recentFinals) {
       const targets = this.translationTargetsFor(seg)
       if (missingTranslationTargets(targets, seg.translations).length > 0) {
-        this.scheduleTranslation(seg)
+        this.scheduleTranslation(seg, 'backfill')
       }
     }
   }
@@ -1265,7 +1369,7 @@ export class ListenPipeline {
 
   /** S1-12: ジャーナル→STTセッション。セッション死亡中は溜まり、復帰後に追い付く */
   private drainRemote(): void {
-    if (!this.session) return
+    if (!this.session || this.providerEffectsBlockedUntilProcessingCommit) return
     const { frames, dropped } = this.remoteIngest.take()
     if (dropped > 0) this.notifyJournalDrop(dropped)
     this.rememberAudioBatch('remote', frames, dropped)
@@ -1273,7 +1377,7 @@ export class ListenPipeline {
   }
 
   private drainMy(): void {
-    if (!this.mySession) return
+    if (!this.mySession || this.providerEffectsBlockedUntilProcessingCommit) return
     const { frames, dropped } = this.meIngest.take()
     if (dropped > 0) this.notifyJournalDrop(dropped)
     this.rememberAudioBatch('me', frames, dropped)
@@ -1403,12 +1507,14 @@ export class ListenPipeline {
     this.myClockAnchorMs = null
     this.resetMySessionAudioClock()
     let errored = false
-    const session = await createListenStt({
+    const provider = createListenStt({
       notify: (m) => this.announceMessage(m),
       cloudProvider: this.cloudSttProvider,
       // S52-2: 会議単位のクラウド強制縮退はmeレーンにも同様に効く
       forceLocal: forceLocal || this.cloudSttForcedLocal
-    }).start({
+    })
+    this.mySessionWasCloud = false
+    const session = await provider.start({
       // selfLanguageをme STTの唯一のhintとする。初回・言語切替・障害復帰・
       // provider切替の全経路がこの値からsessionを作り、別のsttHintを保持しない。
       language: this.langs.myLang,
@@ -1428,6 +1534,7 @@ export class ListenPipeline {
       throw new Error(errored ? '自分音声STTセッションが起動中に終了しました' : 'STT起動が中断されました')
     }
     this.mySession = session
+    this.mySessionWasCloud = provider.name !== 'local-whisper'
     this.myProvidesTranslations = session.providesTranslations === true
   }
 
@@ -1457,6 +1564,7 @@ export class ListenPipeline {
         this.cloudSttNoEventStreak >= config.listen.stt.retry.forceLocalAfterNoEventFailures
       ) {
         this.cloudSttForcedLocal = true
+        this.setBoostDegraded('stt_forced_local')
         this.announceMessage(
           '⚠ クラウド文字起こしに連続して失敗したため、この会議はローカル文字起こしへ切り替えました'
         )
@@ -1900,9 +2008,18 @@ export class ListenPipeline {
     }
   }
 
-  /** relay復帰時にlocal STT facadeを閉じ、次の起動をCommercial providerへ戻す。 */
-  async restartSttForProviderChange(): Promise<void> {
+  /**
+   * 稼働中の2本のSTTセッションを閉じ、現在のモードで作り直す。
+   * 「設定値を変えた」だけで旧cloud/local providerを残さないためのeffect boundary。
+   */
+  async restartSttForProviderChange(options: {
+    readonly successMessage?: string
+    readonly forceLocal?: boolean
+    readonly deferAudioUntilProcessingCommit?: boolean
+  } = {}): Promise<void> {
     if (!this.status.listening) return
+    this.providerEffectsBlockedUntilProcessingCommit =
+      options.deferAudioUntilProcessingCommit === true
     this.remoteAssembler.flush()
     this.lastFinalByTrack.delete('remote')
     const remote = this.session
@@ -1924,9 +2041,32 @@ export class ListenPipeline {
         .then(() => this.awaitProviderTerminal('my-close', () => my?.close(), 2_000))
     ])
     await Promise.all([
-      this.restartRemoteSession('クラウド利用枠が回復したためクラウド処理へ復帰しました'),
-      this.restartMySession(null)
+      this.restartRemoteSession(
+        options.successMessage ?? 'クラウド利用枠が回復したためクラウド処理へ復帰しました',
+        options.forceLocal
+      ),
+      this.restartMySession(null, options.forceLocal)
     ])
+  }
+
+  /** Arm before provider refresh so translation/minutes cannot race STT setup. */
+  holdProviderEffectsUntilProcessingCommit(): void {
+    this.providerEffectsBlockedUntilProcessingCommit = true
+  }
+
+  /** Release only after the processing owner has published Boost active. */
+  releaseProviderEffectsAfterProcessingCommit(): void {
+    if (!this.providerEffectsBlockedUntilProcessingCommit) return
+    this.providerEffectsBlockedUntilProcessingCommit = false
+    this.drainRemote()
+    this.drainMy()
+    this.startNextTranslation('remote')
+    this.startNextTranslation('me')
+    if (this.pendingLiveMinutesRefresh !== 'none') {
+      const pending = this.pendingLiveMinutesRefresh
+      this.pendingLiveMinutesRefresh = 'none'
+      this.scheduleLiveMinutes({ immediate: true, rebuild: pending === 'rebuild' })
+    }
   }
 
   /**
@@ -2000,10 +2140,10 @@ export class ListenPipeline {
   }
 
   private removeAcceptedMeSegment(id: string): void {
-    const job = this.translationJobs.get(id)
-    if (job) job.pending = null
-    this.translationJobs.delete(id)
-    this.pendingTranslate.delete(id)
+    for (const lane of Object.values(this.translationLanes)) {
+      lane.pending = lane.pending.filter((work) => work.segment.id !== id)
+    }
+    this.pendingTranslate.delete(`me:${id}`)
     this.latestFinalSegments.delete(id)
     this.sessionSegments.delete(id)
     this.store.removeSegment(id)
@@ -2019,35 +2159,63 @@ export class ListenPipeline {
     else this.lastFinalByTrack.delete('me')
   }
 
-  /** R17: 同一セグメントの翻訳は並列化せず、実行中の更新は最新の1件に畳み込む。 */
-  private scheduleTranslation(seg: TranscriptSegment): void {
+  /** Lanes stay serial; live wins over backfill and backfill is newest-first. */
+  private scheduleTranslation(
+    seg: TranscriptSegment,
+    origin: TranslationWorkOrigin = 'live'
+  ): void {
     const targets = missingTranslationTargets(this.translationTargetsFor(seg), seg.translations)
     if (targets.length === 0) return
     this.markTranslationState(seg.id, targets, 'queued')
-    let job = this.translationJobs.get(seg.id)
-    if (!job) {
-      job = { running: false, pending: null, threadGeneration: this.threadGeneration }
-      this.translationJobs.set(seg.id, job)
-    }
-    if (job.threadGeneration !== this.threadGeneration) return
-    job.pending = this.latestFinalSegments.get(seg.id) ?? seg
-    if (job.running) return
-
-    job.running = true
-    void this.runTranslationJob(seg.id, job)
+    const latest = this.latestFinalSegments.get(seg.id) ?? seg
+    this.enqueueTranslation({
+      segment: latest,
+      track: latest.speaker === 'me' ? 'me' : 'remote',
+      origin,
+      threadGeneration: this.threadGeneration,
+      languageRevision: this.languageRevision,
+      sequence: this.translationSequence++,
+      targets
+    })
   }
 
-  private async runTranslationJob(id: string, job: SegmentTranslationJob): Promise<void> {
-    try {
-      while (job.pending && job.threadGeneration === this.threadGeneration) {
-        const latest = job.pending
-        job.pending = null
-        await this.translate(latest, job.threadGeneration)
-      }
-    } finally {
-      job.running = false
-      if (this.translationJobs.get(id) === job) this.translationJobs.delete(id)
+  private enqueueTranslation(work: TranslationWork): void {
+    const lane = this.translationLanes[work.track]
+    lane.pending = enqueueTranslationWork(lane.pending, work)
+    this.startNextTranslation(work.track)
+  }
+
+  private startNextTranslation(track: TranslationTrack): void {
+    if (this.providerEffectsBlockedUntilProcessingCommit) return
+    const lane = this.translationLanes[track]
+    if (lane.running) return
+    let next: TranslationWork | null = null
+    while (!next && lane.pending.length > 0) {
+      const selected = takeNextTranslationWork(lane.pending)
+      lane.pending = selected.pending
+      if (selected.work && this.isTranslationWorkCurrent(selected.work)) next = selected.work
     }
+    if (!next) return
+    lane.running = next
+    void this.translate(next).finally(() => {
+      if (lane.running !== next) return
+      lane.running = null
+      this.startNextTranslation(track)
+    })
+  }
+
+  private activeTranslationWorks(): TranslationWork[] {
+    return (Object.values(this.translationLanes) as TranslationLaneRuntime[]).flatMap((lane) => [
+      ...(lane.running ? [lane.running] : []),
+      ...lane.pending
+    ])
+  }
+
+  private isTranslationWorkCurrent(work: TranslationWork): boolean {
+    if (work.threadGeneration !== this.threadGeneration ||
+      work.languageRevision !== this.languageRevision) return false
+    const latest = this.latestFinalSegments.get(work.segment.id)
+    return latest !== undefined && latest.text === work.segment.text
   }
 
   /** リアルタイム議事録の更新(発言確定からデバウンス。実行中はスキップし次回に回す) */
@@ -2057,15 +2225,17 @@ export class ListenPipeline {
    * 開始直後は材料が乏しく幻覚も出やすいのでstartDelayMsだけ待ち、以後はintervalMsに
    * 1回だけ更新する。`force`はUIからの「今すぐ更新」・議事録書き出し前の最終更新用。
    */
-  private scheduleLiveMinutes(force = false): void {
+  private scheduleLiveMinutes(options: { immediate?: boolean; rebuild?: boolean } = {}): void {
     if (!this.liveMinutes) return
     const cfg = config.liveMinutes
     const now = Date.now()
+    const immediate = options.immediate === true
+    const rebuild = options.rebuild === true
     const allowed = shouldGenerateLiveMinutes(
       {
         sinceStartMs: this.listenStartedAtMs === null ? 0 : now - this.listenStartedAtMs,
         sinceLastMs: now - this.lastLiveMinutesAtMs,
-        force
+        force: immediate
       },
       cfg
     )
@@ -2078,17 +2248,27 @@ export class ListenPipeline {
     this.liveTimer = setTimeout(
       async () => {
         if (threadGeneration !== this.threadGeneration) return
+        if (this.providerEffectsBlockedUntilProcessingCommit) {
+          if (rebuild || this.pendingLiveMinutesRefresh === 'none') {
+            this.pendingLiveMinutesRefresh = rebuild ? 'rebuild' : 'project'
+          }
+          return
+        }
         if (this.liveBusy) {
-          // 自動更新は次周期へ任せるが、ユーザー操作は失わず1件に畳む。
-          if (force) this.pendingFullMinutesRefresh = true
+          // 自動更新は次周期へ任せる。即時要求はrebuild優先で1件に畳む。
+          if (immediate) {
+            if (rebuild || this.pendingLiveMinutesRefresh === 'none') {
+              this.pendingLiveMinutesRefresh = rebuild ? 'rebuild' : 'project'
+            }
+          }
           return
         }
         this.liveBusy = true
         this.lastLiveMinutesAtMs = Date.now()
         try {
           const live = await generator.update(this.langs.myLang, requestedDetail, {
-            // S49-1: 定期更新は新着suffixだけ。明示更新だけ先頭から全体再構築する。
-            rebuild: force
+            // S49: 定期更新は新着suffix、全体更新だけ先頭から台帳を再構築する。
+            rebuild
           })
           if (threadGeneration !== this.threadGeneration) return
           // 生成中に粒度が変わった旧結果をpushすると、rendererの選択を巻き戻す。
@@ -2101,42 +2281,51 @@ export class ListenPipeline {
         } finally {
           if (threadGeneration === this.threadGeneration) {
             this.liveBusy = false
-            if (this.pendingFullMinutesRefresh) {
-              this.pendingFullMinutesRefresh = false
-              this.scheduleLiveMinutes(true)
+            if (this.pendingLiveMinutesRefresh !== 'none') {
+              const pending = this.pendingLiveMinutesRefresh
+              this.pendingLiveMinutesRefresh = 'none'
+              this.scheduleLiveMinutes({ immediate: true, rebuild: pending === 'rebuild' })
             }
           }
         }
       },
-      force ? 0 : cfg.quietMs
+      immediate ? 0 : cfg.quietMs
     )
   }
 
   /** S49: UIの「全体を更新」・粒度変更時に先頭から即時再生成する。 */
   refreshLiveMinutesNow(detail?: unknown): boolean {
+    const detailChanged = isMinutesDetail(detail) && detail !== this.minutesDetail
     if (isMinutesDetail(detail)) this.minutesDetail = detail
     if (!this.liveMinutes) return false
-    this.scheduleLiveMinutes(true)
+    this.scheduleLiveMinutes({ immediate: true, rebuild: !detailChanged })
     return true
   }
 
-  /**
-   * 日英併記ビューのため、原文以外の 日・英(+自分の言語)を常に並列生成する。
-   * 例: 原文en→ja訳 / 原文ja→en訳 / 原文zh→ja訳+en訳
-   */
   /** 翻訳器の初期化前に確定したセグメント(準備でき次第再翻訳する) */
-  private pendingTranslate = new Map<string, TranscriptSegment>()
+  private pendingTranslate = new Map<string, TranslationWork>()
 
   /**
    * 保留セグメント(翻訳器未初期化・S52-4 retryable失敗)の再スケジュール。
    * refreshProvidersと自動リトライタイマーが同じ処理を共有する(CORE-0)
    */
   private drainPendingTranslations(): void {
-    if (!this.translator || this.pendingTranslate.size === 0) return
+    if (this.pendingTranslate.size === 0) return
     const pending = [...this.pendingTranslate.values()]
     this.pendingTranslate.clear()
-    for (const seg of pending) {
-      this.scheduleTranslation(this.latestFinalSegments.get(seg.id) ?? seg)
+    for (const work of pending) {
+      if (!this.isTranslationWorkCurrent(work) || !this.translatorFor(work.track)) continue
+      const latest = this.latestFinalSegments.get(work.segment.id)
+      if (!latest) continue
+      const targets = missingTranslationTargets(work.targets, latest.translations)
+      if (targets.length === 0) continue
+      this.markTranslationState(latest.id, targets, 'queued')
+      this.enqueueTranslation({
+        ...work,
+        segment: latest,
+        sequence: this.translationSequence++,
+        targets
+      })
     }
   }
 
@@ -2167,18 +2356,20 @@ export class ListenPipeline {
     return translationTargets(seg.lang, this.langs.myLang, meetingTarget)
   }
 
-  private async translate(seg: TranscriptSegment, threadGeneration: number): Promise<void> {
-    if (threadGeneration !== this.threadGeneration) return
+  private async translate(work: TranslationWork): Promise<void> {
+    if (!this.isTranslationWorkCurrent(work)) return
+    const seg = work.segment
     // S45-1: 清書もch別レーン(同時発話で相手chの字幕を待たせない)
-    const translator = this.translatorFor(seg.speaker === 'me' ? 'me' : 'remote')
+    const translator = this.translatorFor(work.track)
     if (!translator) {
-      this.pendingTranslate.set(seg.id, seg)
+      this.pendingTranslate.set(`${work.track}:${seg.id}`, work)
       return
     }
-    // S2-1(v2): 相手の言語(auto時はme発話のみen既定)を含めてターゲットを決める
+    const latestAtStart = this.latestFinalSegments.get(seg.id)
+    if (!latestAtStart) return
     const targets = missingTranslationTargets(
-      this.translationTargetsFor(seg),
-      seg.translations
+      work.targets,
+      latestAtStart.translations
     )
     if (targets.length === 0) return
     this.markTranslationState(seg.id, targets, 'running')
@@ -2200,7 +2391,7 @@ export class ListenPipeline {
             mode: 'subtitle',
             context
           })) {
-            if (threadGeneration !== this.threadGeneration) return
+            if (!this.isTranslationWorkCurrent(work)) return
             text += delta
             this.sendTranslation({
               segmentId: seg.id,
@@ -2210,7 +2401,7 @@ export class ListenPipeline {
               state: 'running'
             })
           }
-          if (threadGeneration !== this.threadGeneration) return
+          if (!this.isTranslationWorkCurrent(work)) return
           if (!text.trim()) throw new Error('translation-invalid-output')
           acc[target] = text
           if (process.env.JIDO_E2E === '1')
@@ -2227,7 +2418,7 @@ export class ListenPipeline {
             kind: 'translated', provider: translator.name || 'translator-adapter', textBytes: Buffer.byteLength(text, 'utf8')
           })
         } catch (err) {
-          if (threadGeneration !== this.threadGeneration) return
+          if (!this.isTranslationWorkCurrent(work)) return
           if (process.env.JIDO_E2E === '1')
             console.log(`[dbg] translate FAIL ${seg.id}->${target}:`, err)
           this.sendStatus({ message: `翻訳エラー(${target}): ${(err as Error).message}` })
@@ -2235,13 +2426,17 @@ export class ListenPipeline {
           const outcome = translationFailureOutcome(err)
           this.markTranslationOutcome(seg.id, target, outcome)
           if (outcome.retryable) {
-            this.pendingTranslate.set(seg.id, this.latestFinalSegments.get(seg.id) ?? seg)
+            const current = this.latestFinalSegments.get(seg.id)
+            if (current) this.pendingTranslate.set(`${work.track}:${seg.id}`, {
+              ...work,
+              segment: current
+            })
             this.schedulePendingTranslateRetry() // S52-4: 回復時に自動で再翻訳する
           }
         }
       })
     )
-    if (threadGeneration !== this.threadGeneration) return
+    if (!this.isTranslationWorkCurrent(work)) return
     // 実行中に原文が伸長された旧結果で、最新のContextStoreを巻き戻さない。
     const latest = this.latestFinalSegments.get(seg.id)
     if (latest && latest.text === seg.text) {
@@ -2263,7 +2458,7 @@ export class ListenPipeline {
 
     // S30-13: 書き出し前に議事録パネルも最新化する(低頻度更新にしたため取りこぼしを防ぐ)
     this.refreshLiveMinutesNow()
-    this.sendStatus({ message: '議事録を生成中…' })
+    this.sendStatus({ message: '詳細議事録を生成中…' })
     let minutes = ''
     const llm = await getLlm('minutes')
     if (llm) {
@@ -2272,7 +2467,7 @@ export class ListenPipeline {
           segs,
           this.store.brief,
           this.langs.myLang,
-          this.minutesDetail
+          EXPORTED_MINUTES_DETAIL
         )
       } catch (err) {
         minutes = `> ⚠️ 議事録の自動生成に失敗: ${(err as Error).message}`
@@ -2311,7 +2506,7 @@ export class ListenPipeline {
         return { ok: false, error: '保存先フォルダが選択されませんでした' }
       }
       const path = saveMinutesToFolder(dir, titleBase, body)
-      this.sendStatus({ message: `議事録を保存しました → ${path}` })
+      this.sendStatus({ message: `詳細議事録を保存しました → ${path}` })
       // R13: 会議終了ごとに議事録からプロファイルを蒸留(非同期・失敗は無害)。
       // S30-15: 蒸留は専用レーン(議事録生成と同じプロセスで直列化させない)
       if (llm) {
@@ -2347,10 +2542,11 @@ export class ListenPipeline {
     if (settings.minutesFolder && existsSync(settings.minutesFolder)) {
       return settings.minutesFolder
     }
+    const language = resolveUiLanguage(settings.uiLanguage, app.getLocale())
     const opts = {
-      title: '議事録の保存先フォルダを選択(次回から記憶されます)',
+      title: uiText(language, '議事録の保存先フォルダを選択(次回から記憶されます)', 'Choose a folder for minutes (remembered for next time)'),
       defaultPath: settings.minutesFolder || homedir(),
-      buttonLabel: 'ここに保存する',
+      buttonLabel: uiText(language, 'ここに保存する', 'Save here'),
       properties: ['openDirectory', 'createDirectory'] as Array<'openDirectory' | 'createDirectory'>
     }
     const win = this.win()
@@ -2414,7 +2610,12 @@ export class ListenPipeline {
 
   private sendStatus(patch: Partial<AppStatus>): void {
     const wasListening = this.status.listening
-    this.status = { ...this.status, ...patch }
+    const publicPatch: Partial<AppStatus> = { ...patch }
+    if (Object.prototype.hasOwnProperty.call(patch, 'message')) {
+      publicPatch.notice = patch.systemIssue ? undefined : toPublicStatusNotice(patch.message)
+      publicPatch.message = undefined
+    }
+    this.status = { ...this.status, ...publicPatch }
     if (this.status.listening !== wasListening) this.onListeningChange?.(this.status.listening)
     sendToWindow(this.win(), IPC.M2R.STATUS, this.status)
   }
@@ -2427,6 +2628,16 @@ export class ListenPipeline {
   /** 他モジュール(ホットキー等)からのステータスメッセージ表示 */
   announceMessage(message: string): void {
     this.sendStatus({ message })
+  }
+
+  /** User-safe issue channel. Never pass raw Error.message or a filesystem path. */
+  setSystemIssue(systemIssue: AppSystemIssue | undefined): void {
+    this.sendStatus({ systemIssue, notice: undefined, message: undefined })
+  }
+
+  /** User-visible processing truth. All mode surfaces consume this union. */
+  setProcessingState(processingState: MeetingProcessingState): void {
+    this.sendStatus({ processingState })
   }
 
   /**

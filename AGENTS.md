@@ -44,6 +44,13 @@ engine内部の事実はengineが所有し、製品横断の事実をここへ�
   衝突したら性能に倒す。損失は有界なら受容し値付けで回収。fail-closedにしてよいのは
   上界の書けない流出だけ → [PRINCIPLES.md#core-6](docs/PRINCIPLES.md#core-6)
 
+**UI/UX**
+
+- **CORE-7 UIは利用者の仕事と状態空間を一つの正本から投影する**: 仕様を仮説として確認し、
+  typed stateと単一presentation selectorを先に作る。文字を小さくして情報を詰めず、一画面一目的、
+  一文一action、詳細は段階開示。全edition、幅、zoom、theme、keyboard、言語を実画面で検査する
+  → [PRINCIPLES.md#core-7](docs/PRINCIPLES.md#core-7)
+
 **作業原則**
 
 - **CORE-0 修正はインスタンスでなくクラスに適用する** — 直したら「同じ性質を持つ他の箇所」を

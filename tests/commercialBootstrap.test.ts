@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   commercialProviderBootstrap,
+  shouldAttachCommercialRelay,
   type EditionName
 } from '../src/main/editionProviderBootstrap'
 
@@ -24,5 +25,11 @@ describe('S54 Commercial provider bootstrap fail-closed', () => {
     expect(policy.directProviderForbidden).toBe(false)
     expect(policy.usePersonalCloudMonitor).toBe(true)
     expect(policy.cloudAvailable()).toBe(false)
+  })
+
+  it('Commercial UI previewはruntime secretなしでもeffect-zero relay境界を使う', () => {
+    expect(shouldAttachCommercialRelay(false, true)).toBe(true)
+    expect(shouldAttachCommercialRelay(false, false)).toBe(false)
+    expect(shouldAttachCommercialRelay(true, false)).toBe(true)
   })
 })

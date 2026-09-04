@@ -227,6 +227,10 @@ export class CommercialController {
   private readonly appBootMeasurementId = randomUUID()
   private readonly appBootOccurredAt = new Date().toISOString()
   private appBootMeasurementRecorded = false
+  private authorityLostHandler: (
+    reason: 'api_stale_token' | 'relay_refresh_failed',
+    generation: number
+  ) => Promise<void> = async () => undefined
   /**
    * 01 §5: 同一購入試行の再送は同じIdempotency-Keyで既存purchase_intentの
    * checkout_urlを再現させる(応答喪失でpurchase行・Checkoutを増やさない)。
@@ -251,11 +255,43 @@ export class CommercialController {
   }
 
   authState(): CommercialAuthState {
+    const credentials = this.tokens.read()
+    const credentialStatus = this.tokens.status()
     return {
-      signedIn: !this.admissionSealed && this.tokens.read() !== null,
+      // Sealing means "effects are revoked", not "cleanup is complete". Keep
+      // the account signed in until the tombstone clears the credential.
+      signedIn: credentials !== null,
       profile: this.profile,
-      credentialStatus: this.tokens.status()
+      credentialStatus,
+      accountLifecycle: this.admissionSealed && credentials !== null
+        ? 'revoking'
+        : credentials !== null
+          ? 'active'
+          : credentialStatus === 'loading'
+            ? 'loading'
+            : 'signed_out'
     }
+  }
+
+  setAuthorityLostHandler(handler: typeof this.authorityLostHandler): void {
+    this.authorityLostHandler = handler
+  }
+
+  authorityGeneration(): number {
+    return this.authGeneration
+  }
+
+  hasStoredAuthority(): boolean {
+    return this.tokens.read() !== null
+  }
+
+  private async reportAuthorityLost(
+    reason: 'api_stale_token' | 'relay_refresh_failed',
+    generation: number
+  ): Promise<void> {
+    // A response from an old auth epoch must never revoke a newer login.
+    if (generation !== this.authGeneration || this.admissionSealed || !this.tokens.read()) return
+    await this.authorityLostHandler(reason, generation)
   }
 
   /** Stop/logout seals all new HTTP, refresh, deep-link and purchase admission before drain begins. */
@@ -283,8 +319,53 @@ export class CommercialController {
     const tokens = this.tokens.read()
     if (!config || !tokens) return null
     if (!forceRefresh) return tokens.access_token
-    if (!(await this.refreshTokens(config, tokens))) return null
+    const generation = this.authGeneration
+    if (!(await this.refreshTokens(config, tokens))) {
+      await this.reportAuthorityLost('relay_refresh_failed', generation)
+      return null
+    }
     return this.tokens.read()?.access_token ?? null
+  }
+
+  /** Cleanup-only authority retained while new admission is sealed. */
+  relayCleanupAccessToken(): string | null {
+    return this.tokens.read()?.access_token ?? null
+  }
+
+  /**
+   * Commercial metered-LLM transport. It deliberately understands the
+   * OpenAI-compatible nested error envelope and joins the same authority-loss
+   * lifecycle as `/api/me`; tokens never leave main-process memory.
+   */
+  async meteredLlmFetch(
+    input: RequestInfo | URL,
+    init: RequestInit = {},
+    retried = false
+  ): Promise<Response> {
+    if (this.admissionSealed) throw new CommercialApiError('stale_token')
+    const authorityGeneration = this.authGeneration
+    const runtime = commercialRuntimeConfig()
+    const tokens = this.tokens.read()
+    if (!runtime || !tokens) throw new CommercialApiError('stale_token')
+    const target = new URL(
+      typeof input === 'string' || input instanceof URL ? input.toString() : input.url
+    )
+    const api = new URL(runtime.apiUrl)
+    if (target.origin !== api.origin || !target.pathname.startsWith('/llm/v1/')) {
+      throw new CommercialApiError('bad_request', 400)
+    }
+    const sourceHeaders = input instanceof Request ? input.headers : undefined
+    const headers = new Headers(sourceHeaders)
+    new Headers(init.headers).forEach((value, key) => headers.set(key, value))
+    headers.set('Authorization', `Bearer ${tokens.access_token}`)
+    const response = await this.boundFetch(target.toString(), { ...init, headers })
+    if (response.status !== 401) return response
+
+    if (!retried && await this.relayAccessToken(true)) {
+      return this.meteredLlmFetch(input, init, true)
+    }
+    await this.reportAuthorityLost('api_stale_token', authorityGeneration)
+    return response
   }
 
   /** Account raw identifiers never leave main or enter the purchase store key. */
@@ -378,7 +459,6 @@ export class CommercialController {
       }
       return { ok: true, value: this.authState() }
     } catch (error) {
-      if (this.toErrorCode(error) === 'stale_token') this.logout()
       return { ok: false, code: this.toErrorCode(error) }
     }
   }
@@ -409,10 +489,11 @@ export class CommercialController {
     try {
       const quota = await this.apiJson<Record<string, unknown>>('/api/quota')
       const estimatedSecondsByMode = secondsMap(quota.estimated_seconds_by_mode)
+      const warnLevelByMode = warningMap(quota.warn_level_by_mode)
       const expiryFacts = parseCreditExpiryFacts(quota.expiry_facts)
       const balanceJpy = nonnegativeSafeInteger(quota.balance_jpy)
       const remainingSen = nonnegativeSafeInteger(quota.remaining_sen)
-      if (!estimatedSecondsByMode || !expiryFacts || balanceJpy === null || remainingSen === null) {
+      if (!estimatedSecondsByMode || !warnLevelByMode || !expiryFacts || balanceJpy === null || remainingSen === null) {
         throw new CommercialApiError('server_unavailable')
       }
       return {
@@ -423,6 +504,7 @@ export class CommercialController {
           balanceJpy,
           remainingSen,
           estimatedSecondsByMode,
+          warnLevelByMode,
           warnLevel: warningLevel(quota.warn_level),
           computedAt: typeof quota.computed_at === 'string' ? quota.computed_at : '',
           expiryFacts
@@ -708,6 +790,7 @@ export class CommercialController {
 
   private async apiResponse(path: string, init: RequestInit = {}, retried = false): Promise<Response> {
     if (this.admissionSealed) throw new CommercialApiError('stale_token')
+    const authorityGeneration = this.authGeneration
     const config = commercialRuntimeConfig()
     const tokens = this.tokens.read()
     if (!config || !tokens) throw new CommercialApiError('stale_token')
@@ -724,6 +807,9 @@ export class CommercialController {
     const code = errorCode(body.code)
     if (code === 'stale_token' && !retried && (await this.refreshTokens(config, tokens))) {
       return this.apiResponse(path, init, true)
+    }
+    if (code === 'stale_token') {
+      await this.reportAuthorityLost('api_stale_token', authorityGeneration)
     }
     const retryAfterRaw = response.headers.get('retry-after')
     const retryAfter = retryAfterRaw && /^\d+$/u.test(retryAfterRaw)
@@ -830,3 +916,14 @@ const secondsMap = (value: unknown): CommercialQuota['estimatedSecondsByMode'] |
 }
 const warningLevel = (value: unknown): CommercialQuota['warnLevel'] =>
   value === 90 || value === 20 || value === 10 || value === 5 ? value : null
+const warningMap = (value: unknown): CommercialQuota['warnLevelByMode'] | null => {
+  if (!hasExactCommercialLaunchModes(value)) return null
+  const valid = (candidate: unknown): candidate is 90 | 20 | 10 | 5 | null =>
+    candidate === null || candidate === 90 || candidate === 20 || candidate === 10 || candidate === 5
+  if (!COMMERCIAL_LAUNCH_MODES.every((mode) => valid(value[mode]))) return null
+  return {
+    listen: value.listen as CommercialQuota['warnLevel'],
+    consecutive: value.consecutive as CommercialQuota['warnLevel'],
+    simul: value.simul as CommercialQuota['warnLevel']
+  }
+}

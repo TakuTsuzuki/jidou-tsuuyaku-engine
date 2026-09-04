@@ -5,6 +5,7 @@ import { createPersonalBillingGateway, personalPriceSnapshot } from './billing'
 import { createPersonalPurchaseAction } from '../billing/format'
 import personalPresentation from '../../../shared/billing/personal-billing-presentation.json'
 import { parsePersonalBillingPresentation } from './billing'
+import { useUiLanguage } from '../language/UiLanguageProvider'
 
 /** P-09 marker scanned by preflight:dist for Commercial BYOK UI leakage. */
 export const EDITION_BUNDLE_MARKER = 'jido-personal-byok-settings'
@@ -12,24 +13,43 @@ export const EDITION_BUNDLE_MARKER = 'jido-personal-byok-settings'
 export function EditionCredentialSettings({
   hasOpenaiKey,
   draft,
-  onDraftChange
+  onDraftChange,
+  onSaveCredential,
+  onClearCredential,
+  savingCredential
 }: EditionCredentialSettingsProps): React.JSX.Element {
+  const { text: t } = useUiLanguage()
   return (
     <section data-edition-marker={EDITION_BUNDLE_MARKER}>
-      <h4 id="settings-apiKey">APIキー</h4>
-      <label className="settings-row">
+      <h4 id="settings-apiKey">{t('APIキー', 'API key')}</h4>
+      <label className="settings-row" id="settings-apiKey">
         <span>
           OpenAI
-          <small>リアルタイム通訳と高品質翻訳に使用。未設定なら端末内AIへ自動フォールバック</small>
+          <small>{t('Boostと同時通訳に使います。未設定でもLocalは使えます。', 'Used for Boost and simultaneous interpretation. On-device mode works without it.')}</small>
         </span>
         <input
           type="password"
           value={draft}
-          placeholder={hasOpenaiKey ? '設定済み(変更する場合のみ入力)' : '未設定'}
+          placeholder={hasOpenaiKey ? t('設定済み（変更する場合のみ入力）', 'Configured (enter only to replace)') : t('未設定', 'Not configured')}
           autoComplete="off"
           onChange={(event) => onDraftChange(event.target.value)}
         />
       </label>
+      <div className="credential-actions">
+        {hasOpenaiKey && (
+          <button type="button" className="secondary" disabled={savingCredential} onClick={onClearCredential}>
+            {t('APIキーを解除', 'Remove API key')}
+          </button>
+        )}
+        <button
+          type="button"
+          className="primary"
+          disabled={savingCredential || draft.trim().length === 0}
+          onClick={onSaveCredential}
+        >
+          {savingCredential ? t('保存中…', 'Saving…') : t('APIキーを保存', 'Save API key')}
+        </button>
+      </div>
     </section>
   )
 }
@@ -51,13 +71,14 @@ export function createEditionBillingGateway(): EditionBillingGateway {
   const personal = createPersonalBillingGateway()
   return {
     kind: 'personal',
-    async loadSnapshot() {
+    async loadSnapshot(locale) {
       const presentation = parsePersonalBillingPresentation(personalPresentation)
       return {
+        presentation: 'personal_reference',
         money: await personal.loadSnapshot(),
         price: personalPriceSnapshot(presentation),
         catalogSnapshotId: `personal:${presentation.source_catalog_version}`,
-        purchaseAction: createPersonalPurchaseAction(),
+        purchaseAction: createPersonalPurchaseAction(locale),
         legalDocuments: presentation.legal_documents
       }
     },

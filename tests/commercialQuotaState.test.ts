@@ -15,7 +15,9 @@ const quota = (overrides: Partial<CommercialQuota> = {}): CommercialResult<Comme
     balanceJpy: 1_000,
     remainingSen: 100_000,
     estimatedSecondsByMode: { listen: 6_000, consecutive: 3_000, simul: 2_000 },
+    warnLevelByMode: { listen: null, consecutive: null, simul: null },
     warnLevel: null,
+    expiryFacts: [],
     computedAt: '2026-08-23T07:00:00.000Z',
     ...overrides
   }
@@ -40,7 +42,10 @@ describe('LF-18 Commercial quota resolver', () => {
 
   it('maps positive quota to available and a warn level to warning', () => {
     expect(resolveCommercialQuotaState(quota(), 'consecutive')).toEqual({ kind: 'available' })
-    expect(resolveCommercialQuotaState(quota({ warnLevel: 20 }), 'simultaneous')).toEqual({ kind: 'warning' })
+    expect(resolveCommercialQuotaState(quota({
+      warnLevel: 20,
+      warnLevelByMode: { listen: null, consecutive: null, simul: 20 }
+    }), 'simultaneous')).toEqual({ kind: 'warning' })
   })
 
   it.each([
@@ -53,10 +58,21 @@ describe('LF-18 Commercial quota resolver', () => {
 
   it('uses the requested feature mode instead of another positive lane', () => {
     const snapshot = quota({
-      estimatedSecondsByMode: { listen: 6_000, consecutive: 3_000, simul: 0 }
+      estimatedSecondsByMode: { listen: 0, consecutive: 3_000, simul: 0 }
     })
+    expect(resolveCommercialQuotaState(snapshot, 'listen')).toEqual({ kind: 'exhausted' })
     expect(resolveCommercialQuotaState(snapshot, 'consecutive')).toEqual({ kind: 'available' })
     expect(resolveCommercialQuotaState(snapshot, 'simultaneous')).toEqual({ kind: 'exhausted' })
+  })
+
+  it('残り時間と警告を同じfeature laneから取得する', () => {
+    const snapshot = quota({
+      warnLevel: 5,
+      warnLevelByMode: { listen: null, consecutive: 20, simul: 5 }
+    })
+    expect(resolveCommercialQuotaState(snapshot, 'listen')).toEqual({ kind: 'available' })
+    expect(resolveCommercialQuotaState(snapshot, 'consecutive')).toEqual({ kind: 'warning' })
+    expect(resolveCommercialQuotaState(snapshot, 'simultaneous')).toEqual({ kind: 'warning' })
   })
 
   it.each([

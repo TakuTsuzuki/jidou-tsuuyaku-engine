@@ -14,8 +14,8 @@ export const EDITION_CLOUD_UNAVAILABLE_TITLE =
 /**
  * T98 Commercial surface: it intentionally has no BYOK input.
  */
-export function EditionCredentialSettings(_: EditionCredentialSettingsProps): React.JSX.Element {
-  return <CommercialAccountSettings />
+export function EditionCredentialSettings({ onAccountStateChanged, focusConsent }: EditionCredentialSettingsProps): React.JSX.Element {
+  return <CommercialAccountSettings onAccountStateChanged={onAccountStateChanged} focusConsent={focusConsent} />
 }
 
 export const EditionHeaderStatus = CommercialHeaderStatus

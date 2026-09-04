@@ -1,15 +1,34 @@
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { SetupGuideModal } from '../src/renderer/src/components/SetupGuideModal'
 import type { AppStatus } from '../src/shared/types'
+import {
+  activateBoost,
+  beginBoostAdmission,
+  localProcessing,
+  meetingScope,
+  readyBoost,
+  startBoost
+} from '../src/shared/processingState'
+
+const proof = { revision: 'proof-1', checkedAt: '2026-09-04T00:00:00.000Z' }
+const boostEntry = {
+  kind: 'ready' as const,
+  proofRevision: 'entry-1',
+  checkedAt: '2026-09-04T00:00:00.000Z'
+}
 
 const cloudStatus: AppStatus = {
   listening: false,
   sttEngine: 'local whisper.cpp (large-v3-turbo, Metal)',
   sttReady: false,
   translatorReady: true,
-  processingMode: 'cloud',
-  cloudActive: true,
+  processingState: activateBoost(startBoost(
+    readyBoost(beginBoostAdmission(localProcessing(boostEntry), 'checking', 'intent-1'), proof),
+    proof,
+    meetingScope(1, 'meeting-1')
+  )),
   virtualMicLabel: 'NinjaMic 16ch'
 }
 
@@ -36,5 +55,38 @@ describe('S6-7 / S32 音声セットアップ表示', () => {
     expect(scroll?.contains(screen.getByRole('button', { name: '閉じる' }))).toBe(false)
     expect(actions).toContainElement(screen.getByRole('button', { name: '閉じる' }))
     expect(actions).toContainElement(screen.getByRole('button', { name: 'AI音声経路を自己診断' }))
+  })
+
+  it('モーダルとしてフォーカスを受け、Escapeで閉じる', async () => {
+    const onClose = vi.fn()
+    const user = userEvent.setup()
+    render(<SetupGuideModal status={cloudStatus} onClose={onClose} />)
+
+    const dialog = screen.getByRole('dialog', { name: '音声セットアップ' })
+    const title = screen.getByRole('heading', { name: '音声セットアップ' })
+    expect(dialog).toBeVisible()
+    expect(title).toHaveFocus()
+    await user.keyboard('{Escape}')
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('見出しからのTabとShift+Tabをダイアログ内へ閉じ込める', async () => {
+    const user = userEvent.setup()
+    render(<SetupGuideModal status={cloudStatus} onClose={vi.fn()} />)
+
+    const title = screen.getByRole('heading', { name: '音声セットアップ' })
+    expect(title).toHaveFocus()
+    await user.tab({ shift: true })
+    expect(screen.getByRole('button', { name: '再チェック' })).toHaveFocus()
+
+    title.focus()
+    await user.tab()
+    expect(screen.getByRole('button', { name: '閉じる' })).toHaveFocus()
+  })
+
+  it('ローカル音声認識の初回データ準備を隠さない', () => {
+    render(<SetupGuideModal status={cloudStatus} onClose={vi.fn()} />)
+    expect(screen.getByText(/音声認識データは初回に自動準備/u)).toBeVisible()
+    expect(screen.queryByText(/追加ダウンロード不要/u)).toBeNull()
   })
 })
