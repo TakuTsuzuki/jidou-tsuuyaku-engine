@@ -31,12 +31,16 @@ updated: 2026-09-04
 
 ## 候補と検証
 
-- source candidate: `f6dc4d2defba58de6333f93d6f39b16790a2b2f0`
+- source candidate: `d93e93b`（edition parity / secret gateを含む。以後は記録更新のみ）
 - branch: `codex/personal-beta-share-20260904`
+- GitHub PR: `#5`（`codex/personal-beta-share-20260904` → `master`）
 - environment: macOS Darwin 25.4.0 arm64、Node 20.19.3、Electron 41.7.1
 - drivers input: `e476912a652f9a945bcc0097157a7c6fd1fcc8ee`
 - `tsc --noEmit`: PASS
 - Personal focused tests: 13 files、115 PASS、2 skip
+- edition parity tests: 15 files、190 PASS
+- packaging tests: 23 PASS（clean CIのbundle-only正例と、Personal↔Commercial相互marker混入の負例を含む）
+- Personal / Commercial compile + bundle-only preflight: ともにPASS
 - `npm run build:personal`: PASS
 - Personal main/preload/renderer manifest: PASS。Commercial module 0
 - packaged app: `dist/personal/mac-arm64/自動通訳くん.app`、417 MB、`app.asar` SHA-256 `a72c25b349b9cb2f167a81ab44c71fb2aa2f4c2a933c9e8b94c56c6f265d9b87`
