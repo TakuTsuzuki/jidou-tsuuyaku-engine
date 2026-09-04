@@ -14,12 +14,14 @@ cd "$(dirname "$0")/.."
 # is not. The default deliberately matches `npm run build` = Personal.
 edition='personal'
 bundle_dir='out'
+bundle_only=0
 for arg in "$@"; do
   case "$arg" in
     --edition=*) edition="${arg#--edition=}" ;;
     --bundle-dir=*) bundle_dir="${arg#--bundle-dir=}" ;;
+    --bundle-only) bundle_only=1 ;;
     *)
-      echo "usage: npm run preflight:dist -- [--edition=personal|commercial] [--bundle-dir=out]" >&2
+      echo "usage: npm run preflight:dist -- [--edition=personal|commercial] [--bundle-dir=out] [--bundle-only]" >&2
       exit 64
       ;;
   esac
@@ -29,22 +31,23 @@ if [[ "$edition" != 'personal' && "$edition" != 'commercial' ]]; then
   exit 64
 fi
 
-if [ "$edition" = 'personal' ]; then
-  node scripts/verify-personal-billing.mjs
-fi
+if [ "$bundle_only" -eq 0 ]; then
+  if [ "$edition" = 'personal' ]; then
+    node scripts/verify-personal-billing.mjs
+  fi
 
-# P23: nmws/nmwr production consumer is a packaged Mach-O, never runtime-compiled source.
-node scripts/check-required-native-helpers.mjs
+  # P23: nmws/nmwr production consumer is a packaged Mach-O, never runtime-compiled source.
+  node scripts/check-required-native-helpers.mjs
 
-# The runtime directory is ignored build output, so existence alone cannot
-# distinguish a clean exact build from stale local binaries.
-node scripts/check-whisper-release-assets.mjs
+  # The runtime directory is ignored build output, so existence alone cannot
+  # distinguish a clean exact build from stale local binaries.
+  node scripts/check-whisper-release-assets.mjs
 
 # 出力するサイズは「実際に同梱される量」であること。ディレクトリ全体のサイズを出すと
 # filter で絞ってあっても巨大な数字が見え、「絞り込みが効いていない」と誤読される
 # (S30-16 の 343MB→120KB を直した当人が誤読しかけた)。
-missing=0
-while IFS=$'\t' read -r p filter; do
+  missing=0
+  while IFS=$'\t' read -r p filter; do
   if [ ! -e "$p" ]; then
     printf '  NG   %-32s (見つかりません)\n' "$p"
     missing=1
@@ -69,24 +72,24 @@ while IFS=$'\t' read -r p filter; do
   )
   printf '  OK   %-32s %s (同梱分。ディレクトリ全体は %s / filter: %s)\n' \
     "$p" "${size:-?}" "$(du -sh "$p" 2>/dev/null | cut -f1)" "$filter"
-done < <(node -e "
+  done < <(node -e "
   const r = require('./package.json').build.extraResources
   for (const e of r) console.log(e.from + '\t' + (e.filter ? e.filter.join(',') : ''))
 ")
 
 # S30-14改: BlackHole(GPL-3.0)は候補には残すが**同梱しない**(ARCHITECTURE §12c)。
 # 候補に戻した以上「pkgも置いておこう」が自然に見えるため、頒布物の側を実体で止める。
-if [ -d vendor/drivers ]; then
-  gpl_pkgs=$(find vendor/drivers -iname '*blackhole*' 2>/dev/null || true)
-  if [ -n "$gpl_pkgs" ]; then
-    printf '\n  NG   vendor/drivers にGPLドライバが置かれています(同梱=頒布になります):\n%s\n' "$gpl_pkgs"
-    echo '       BlackHoleはユーザー自身が導入する非常口です。配布物からは外してください。'
-    missing=1
+  if [ -d vendor/drivers ]; then
+    gpl_pkgs=$(find vendor/drivers -iname '*blackhole*' 2>/dev/null || true)
+    if [ -n "$gpl_pkgs" ]; then
+      printf '\n  NG   vendor/drivers にGPLドライバが置かれています(同梱=頒布になります):\n%s\n' "$gpl_pkgs"
+      echo '       BlackHoleはユーザー自身が導入する非常口です。配布物からは外してください。'
+      missing=1
+    fi
   fi
-fi
 
-if [ "$missing" -ne 0 ]; then
-  cat <<'MSG'
+  if [ "$missing" -ne 0 ]; then
+    cat <<'MSG'
 
 配布ビルドに必要な資産が足りません。復旧:
 
@@ -96,7 +99,8 @@ if [ "$missing" -ne 0 ]; then
 whisper.cpp は vendor/whisper.cpp を arm64+Metal で自前ビルドする必要があります
 (この端末のHomebrewはx86_64/RosettaのためMetal非対応。README「ローカルSTT」参照)。
 MSG
-  exit 1
+    exit 1
+  fi
 fi
 
 edition_failed=0
@@ -150,4 +154,8 @@ if [ "$edition_failed" -ne 0 ]; then
 fi
 
 echo
-echo "OK: extraResources の実体と $edition edition bundle は検査済みです"
+if [ "$bundle_only" -eq 1 ]; then
+  echo "OK: $edition edition bundle は検査済みです(bundle-only)"
+else
+  echo "OK: extraResources の実体と $edition edition bundle は検査済みです"
+fi

@@ -57,8 +57,13 @@ function writeEditionManifest(dir: string, edition: 'personal' | 'commercial'): 
   }
 }
 
-function runEditionPreflight(dir: string, edition: 'personal' | 'commercial') {
-  return spawnSync('bash', ['scripts/preflight-dist.sh', `--edition=${edition}`, `--bundle-dir=${dir}`], {
+function runEditionPreflight(dir: string, edition: 'personal' | 'commercial', bundleOnly = false) {
+  return spawnSync('bash', [
+    'scripts/preflight-dist.sh',
+    `--edition=${edition}`,
+    `--bundle-dir=${dir}`,
+    ...(bundleOnly ? ['--bundle-only'] : [])
+  ], {
     cwd: root,
     encoding: 'utf8'
   })
@@ -296,6 +301,39 @@ exit 0
       }
     }
   )
+
+  it('S37-2: clean CIでも両editionのbundle契約を検査し相互混入を拒否する', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'jido-edition-bundle-only-'))
+    try {
+      for (const role of ['main', 'preload', 'renderer']) {
+        mkdirSync(join(dir, role), { recursive: true })
+      }
+
+      writeEditionManifest(dir, 'personal')
+      writeFileSync(join(dir, 'renderer', 'app.js'), 'jido-personal-byok-settings')
+      const personal = runEditionPreflight(dir, 'personal', true)
+      expect(personal.status, personal.stdout + personal.stderr).toBe(0)
+      expect(personal.stdout).toContain('bundle-only')
+
+      writeFileSync(join(dir, 'renderer', 'commercial-leak.js'), 'jido-commercial-edition')
+      const personalLeak = runEditionPreflight(dir, 'personal', true)
+      expect(personalLeak.status).not.toBe(0)
+      expect(personalLeak.stdout + personalLeak.stderr).toContain('commercial code')
+      rmSync(join(dir, 'renderer', 'commercial-leak.js'))
+
+      writeEditionManifest(dir, 'commercial')
+      writeFileSync(join(dir, 'renderer', 'app.js'), 'jido-commercial-edition')
+      const commercial = runEditionPreflight(dir, 'commercial', true)
+      expect(commercial.status, commercial.stdout + commercial.stderr).toBe(0)
+
+      writeFileSync(join(dir, 'renderer', 'personal-leak.js'), 'jido-personal-byok-settings')
+      const commercialLeak = runEditionPreflight(dir, 'commercial', true)
+      expect(commercialLeak.status).not.toBe(0)
+      expect(commercialLeak.stdout + commercialLeak.stderr).toContain('Personal BYOK settings')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 
   it('ビルド時生成でないfromは実在する(タイポ・移動漏れの検出)', () => {
     const missing = extraResources()

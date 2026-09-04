@@ -26,6 +26,8 @@ updated: 2026-09-04
 3. APIキーまたは接続確認がない場合、Localは利用可能なまま、Boostと同時通訳だけを成立させない。
 4. Personal版からログイン、残高確認、購入、Commercial relayを起動しない。
 5. 共有するartifactは、統合済みcommit、ビルド入力、SHA-256、署名・公証状態を明記する。
+6. PersonalとCommercialは共通コア・状態union・presentation selector・UIを同一revisionで使い、差分をedition adapterへ閉じる。PRごとに両editionをcompileし、相互混入と表示・状態のdriftをCIで拒否する。
+7. push前にGit全履歴をgitleaksで検査し、実APIキーやcredentialが1件でもあればpushを停止する。GitHub側でも同じsecret gateを再実行する。
 
 ## 候補と検証
 
@@ -40,6 +42,7 @@ updated: 2026-09-04
 - packaged app: `dist/personal/mac-arm64/自動通訳くん.app`、417 MB、`app.asar` SHA-256 `a72c25b349b9cb2f167a81ab44c71fb2aa2f4c2a933c9e8b94c56c6f265d9b87`
 - bundled NinjaMic pkg SHA-256: `09a0bbec06730220c010385e9211cc7306e650579320454183979719d500fed4`
 - staged source diff secret scan: 6.21 MB、検出0
+- branch全履歴secret scan: 371 commits / 9.32 MB、検出0（gitleaks 8.30.1、redacted output）
 - clean detached engine worktreeの文書検査: engine内の違反0。合成対象rootの未コミット文書4件が、root側に存在しない`provider-cost-calibration-summary-2026-08-30.json`を参照するため全体結果はFAIL。今回のengine候補とroot変更を同じPRへ混ぜず、root ownerへ分離する。
 - clean detached PR headのfull Vitest: 218中212 files、1999 PASS、4 skip、7 environment failures。失敗はworktree内に兄弟server/drivers、無視対象speaker model/native helper、過去evidenceがない固定パス参照で、候補コードのassertion failureは0。
 - `npm audit --omit=dev`: production dependencyの既知脆弱性0。`npm ci`の全依存監査が報告した16 high / 1 criticalはdev dependency側であり、Personal配布runtimeへは含まれない。

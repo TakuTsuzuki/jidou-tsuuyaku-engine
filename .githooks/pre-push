@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root=$(git rev-parse --show-toplevel)
+cd "$repo_root"
+
+if ! command -v gitleaks >/dev/null 2>&1; then
+  cat >&2 <<'MSG'
+NG: gitleaksが無いためpushを停止しました。
+実APIキーをGitHubへ送らないため、gitleaksを導入してから再実行してください。
+macOS(Homebrew): brew install gitleaks
+MSG
+  exit 1
+fi
+
+echo 'pre-push: Git全履歴の秘密情報を検査します(gitleaks、値は常にredact)。'
+gitleaks git . --redact --no-banner
