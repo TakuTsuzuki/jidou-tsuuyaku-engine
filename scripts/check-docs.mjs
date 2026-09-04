@@ -66,7 +66,7 @@ function farm(src, dst) {
 const synthRoot = mkdtempSync(join(tmpdir(), 'check-docs-'))
 let status = 1
 try {
-  for (const path of ['AGENTS.md', 'CLAUDE.md', 'DOCS.md', 'DOC-STANDARDS.md', 'docs', 'confidential']) {
+  for (const path of ['AGENTS.md', 'CLAUDE.md', 'DOCS.md', 'DOC-STANDARDS.md', 'docs', 'confidential', 'test-results']) {
     farm(join(productRoot, path), join(synthRoot, path))
   }
   for (const component of ['server', 'drivers']) {
@@ -77,7 +77,7 @@ try {
       farm(join(productRoot, component, path), join(synthRoot, component, path))
     }
   }
-  for (const path of ['AGENTS.md', 'CLAUDE.md', 'README.md', 'docs', 'plan.md', 'test-results']) {
+  for (const path of ['AGENTS.md', 'CLAUDE.md', 'README.md', 'CONTRIBUTING.md', 'docs', 'plan.md', 'test-results']) {
     farm(join(engineDir, path), join(synthRoot, 'engine', path))
   }
   console.log(`check:docs: worktree検出。engine文書=このツリー、他は ${productRoot} を合成ルートで検査`)
