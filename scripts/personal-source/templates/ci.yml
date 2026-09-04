@@ -1,0 +1,42 @@
+name: Personal source boundary
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  secrets:
+    name: Reject credentials and API keys
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  personal:
+    name: Personal source stays buildable and isolated
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20.19.3
+          cache: npm
+      - run: npm install --global npm@10.7.0
+      - name: Install exact dependencies
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: npm ci
+      - run: npm run check:personal-boundary
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm run preflight:dist -- --edition=personal --bundle-only

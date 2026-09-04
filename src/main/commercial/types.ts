@@ -1,4 +1,5 @@
 import type { MeetingFinalizationOutcome } from '@shared/types'
+import type { CloudCreditExpiryFact } from '../cloudRelayContract'
 
 /** Renderer-safe commercial account state. Tokens never appear in this module's public DTOs. */
 export interface CommercialProfile {
@@ -33,12 +34,7 @@ export interface CommercialQuota {
   expiryFacts: CommercialCreditExpiryFact[]
 }
 
-export interface CommercialCreditExpiryFact {
-  grantId: string
-  expiresAt: string
-  noticeWindow: 'P14D' | 'P3D'
-  delivery: 'best-effort-in-app'
-}
+export type CommercialCreditExpiryFact = CloudCreditExpiryFact
 
 export interface CommercialCatalogProduct {
   kind: 'pack'

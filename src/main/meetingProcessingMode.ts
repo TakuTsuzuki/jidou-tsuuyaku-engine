@@ -1,5 +1,5 @@
 import type { ProcessingMode, SpeakState } from '@shared/types'
-import type { RelayUnavailableReason } from './commercial/relay/protocol'
+import type { CloudRelayUnavailableReason } from './cloudRelayContract'
 
 export interface MeetingModeTransitionDependencies {
   phaseNow(): SpeakState['phase']
@@ -328,7 +328,7 @@ export function createMeetingSimultaneousHandler(
 }
 
 /** S61: Boost本体が復旧しても、相手へ音声を出す同時通訳は常に明示再開する。 */
-export function mayAutoResumeSimultaneous(reason: RelayUnavailableReason): boolean {
+export function mayAutoResumeSimultaneous(reason: CloudRelayUnavailableReason): boolean {
   void reason
   return false
 }

@@ -7,8 +7,15 @@ import {
   type WireLanguageCodeV1
 } from '@shared/generated/languageCapabilities'
 import type { SttEvent } from '../../pipeline/stt/SttProvider'
+import type {
+  CloudRelayAvailabilityState,
+  CloudRelayMode,
+  CloudRelayUnavailableReason
+} from '../../cloudRelayContract'
 
-export type RelayMode = 'listen' | 'consecutive' | 'simul'
+export type RelayMode = CloudRelayMode
+export type RelayUnavailableReason = CloudRelayUnavailableReason
+export type RelayAvailabilityState = CloudRelayAvailabilityState
 export type RelayLane = 'remote' | 'my'
 
 export interface StartSessionInput {
@@ -628,14 +635,6 @@ export function decideRelaySessionEnded(reason: string): RelaySessionEndedAction
   return 'stop'
 }
 
-export type RelayUnavailableReason =
-  | 'connection_failed'
-  | 'stale_token'
-  | 'quota_exhausted'
-  | 'forbidden'
-  | 'protocol_error'
-  | 'backpressure'
-
 export type RelaySessionRetryKind = 'connection' | 'quota' | 'stop'
 
 /** logical session再作成の裁定。4403の接続再試行裁定とは分け、HTTP reasonにも共用する。 */
@@ -653,12 +652,6 @@ export function relaySessionRetryDelayMs(
   const baseMs = kind === 'quota' ? 30_000 : 1_000
   const maxMs = kind === 'quota' ? 120_000 : 30_000
   return Math.min(baseMs * 2 ** failures, maxMs)
-}
-
-export interface RelayAvailabilityState {
-  configured: boolean
-  available: boolean
-  reason: RelayUnavailableReason | null
 }
 
 export type RelayAvailabilityEvent =
