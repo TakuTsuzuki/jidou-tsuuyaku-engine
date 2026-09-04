@@ -25,7 +25,7 @@ const manifest = JSON.parse(readFileSync(resolve(repo, '.personal-upstream.json'
 if (manifest.sourceRepository !== 'TakuTsuzuki/jidou-tsuuyaku-engine') fail('unexpected Personal upstream authority')
 const base = baseArgument
   ? baseArgument.slice('--base='.length)
-  : git(['tag', '--merged', 'HEAD', '--list', 'upstream-engine-*', '--sort=-version:refname']).split('\n')[0]
+  : git(['describe', '--tags', '--match', 'upstream-engine-*', '--abbrev=0', 'HEAD'])
 if (!base) fail('no upstream-engine-* baseline tag found; pass --base explicitly')
 const head = git(['rev-parse', 'HEAD'])
 const lines = git(['diff', '--name-status', '--find-renames', `${base}..${head}`]).split('\n').filter(Boolean)
