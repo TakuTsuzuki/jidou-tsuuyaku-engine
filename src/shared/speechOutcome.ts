@@ -76,4 +76,3 @@ export function bindSpeechTerminalOutcome(effectKey: string, fact: PlaybackTermi
   }
   return { ...fact, effectKey }
 }
-

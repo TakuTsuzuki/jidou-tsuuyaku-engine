@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest'
+import {
+  classifyPersonalSourcePath,
+  classifyDownstreamChange,
+  createPersonalPackage,
+  validatePersonalExportPaths
+} from '../scripts/personal-source/policy.mjs'
+
+describe('Personal source export boundary', () => {
+  it('exports shared and Personal sources but never Commercial implementations', () => {
+    expect(classifyPersonalSourcePath('src/main/index.ts')).toEqual({ export: true, reason: 'source' })
+    expect(classifyPersonalSourcePath('src/main/personal/edition.ts')).toEqual({ export: true, reason: 'source' })
+    expect(classifyPersonalSourcePath('src/main/commercial/edition.ts')).toEqual({ export: false, reason: 'commercial-exclusive' })
+    expect(classifyPersonalSourcePath('src/preload/commercial/edition.ts')).toEqual({ export: false, reason: 'commercial-exclusive' })
+    expect(classifyPersonalSourcePath('src/renderer/src/commercial/account.tsx')).toEqual({ export: false, reason: 'commercial-exclusive' })
+  })
+
+  it('does not export operational evidence, credentials, internal plans, or unknown top-level files', () => {
+    expect(classifyPersonalSourcePath('.env.commercial.example').export).toBe(false)
+    expect(classifyPersonalSourcePath('test-results/commercial-staging/result.json').export).toBe(false)
+    expect(classifyPersonalSourcePath('docs/runlogs/RUNLOG-T99.md').export).toBe(false)
+    expect(classifyPersonalSourcePath('scripts/artifact-factory.mjs').export).toBe(false)
+    expect(classifyPersonalSourcePath('tests/helpers/listenSttMock.ts').export).toBe(true)
+    expect(classifyPersonalSourcePath('tests/helpers/commercialAccountMock.ts').export).toBe(false)
+    expect(classifyPersonalSourcePath('confidential/new-plan.md').export).toBe(false)
+    expect(classifyPersonalSourcePath('future-secret.txt').export).toBe(false)
+  })
+
+  it('rejects path traversal and a semantically forbidden path even when the rest of the snapshot is valid', () => {
+    expect(() => validatePersonalExportPaths(['src/main/index.ts', '../outside'])).toThrow('unsafe export path')
+    expect(() => validatePersonalExportPaths(['src/main/index.ts', 'src/main/commercial/types.ts'])).toThrow('forbidden export path')
+  })
+
+  it('creates a fixed Personal package without Commercial build or artifact commands', () => {
+    const generated = createPersonalPackage({
+      name: 'internal',
+      private: true,
+      scripts: {
+        dev: 'electron-vite dev',
+        build: 'JIDO_EDITION=personal electron-vite build',
+        'build:commercial': 'secret-commercial-command',
+        'artifact:commercial-live': 'secret-release-command',
+        test: 'vitest run'
+      },
+      dependencies: { react: '1.0.0' },
+      devDependencies: { vitest: '1.0.0' }
+    })
+
+    expect(generated.name).toBe('jidou-tsuuyaku-personal')
+    expect(generated.private).toBe(true)
+    expect(generated.scripts).toMatchObject({
+      dev: 'JIDO_EDITION=personal electron-vite dev',
+      build: 'JIDO_EDITION=personal electron-vite build',
+      'check:personal-boundary': 'node scripts/check-personal-source-boundary.mjs'
+    })
+    expect(generated.scripts.test).toContain('tests/personalBillingEdition.test.ts')
+    expect(generated.scripts.test).not.toContain('commercial')
+    expect(Object.keys(generated.scripts)).not.toContain('build:commercial')
+    expect(JSON.stringify(generated)).not.toContain('secret-commercial-command')
+    expect(JSON.stringify(generated)).not.toContain('secret-release-command')
+  })
+
+  it('routes downstream changes for AI-assisted reverse import', () => {
+    expect(classifyDownstreamChange('src/shared/processingState.ts')).toBe('shared-candidate')
+    expect(classifyDownstreamChange('src/main/personal/edition.ts')).toBe('personal-only')
+    expect(classifyDownstreamChange('package.json')).toBe('boundary-risk')
+    expect(classifyDownstreamChange('../escape')).toBe('boundary-risk')
+  })
+})

@@ -26,6 +26,7 @@
 | 事業の主要数字(原価・売価・損益・法務閾値) | [root Business Numbers](../../docs/business/BUSINESS-NUMBERS.md) | 製品横断台帳。engineへ数字を複製しない |
 | 製品横断のリリース判定 | [root Release Plan](../../docs/operations/RELEASE-PLAN.md) | engine固有の実装・検証だけを本repoで持つ |
 | engine側の決済責務+server文書への転送 | [BILLING.md](BILLING.md) | 決済の設計・実装は **kakigori-server**(独立platform)の [server側索引](../../server/docs/billing/README.md) が正 |
+| Personal共有ソースの抽出・差分同期 | [PERSONAL-SOURCE-SYNC.md](PERSONAL-SOURCE-SYNC.md) | 内部engineを正本とし、共有repoは履歴なしの派生物にする |
 | いまの現在地・引き継ぎ | [HANDOVER.md](HANDOVER.md) | セッション引き継ぎ時に最初に読む |
 | いま何をやっているか | [TASKS.md](TASKS.md) | 完了分は git 履歴 |
 
@@ -47,6 +48,7 @@
 | [TASKS.md](TASKS.md) | 小 | オープンタスクのみ。完了サイクルは要約1行 |
 | [HANDOVER.md](HANDOVER.md) | 中 | 引き継ぎ書。現在地・次の主題・既知問題 |
 | [BILLING.md](BILLING.md) | 小 | server決済文書への転送ポインタ+engineに残る決済責務 |
+| [PERSONAL-SOURCE-SYNC.md](PERSONAL-SOURCE-SYNC.md) | 小 | Personal共有repoの抽出境界、同期、逆輸入、秘密分離 |
 | [../plan.md](../plan.md) | 中 | 言語設定V2のTDD実装順、対象file、停止条件、rollback |
 | `briefs/` 配下 | — | 現役の実装指示書・引き継ぎ。言語設定の現役指示は[../plan.md](../plan.md)。[T104](briefs/T104-first-launch-language-profile.md)は57言語方針の撤回により履歴参照のみ。その他は[T103](briefs/T103-shared-account-billing-surface.md)・[T102](briefs/T102-mid-meeting-topup-recovery.md)・[T81](briefs/T81-meeting-state-extraction.md)・[T80](briefs/T80-context-compression.md)・[T76監査指示](briefs/T76-spec-implementation-audit.md)・[T77](briefs/T77-stt-quality-handover.md)・[T107](briefs/T107-doc-truth-sync.md)(文書と実装の乖離解消)・[T112](briefs/T112-test-column-mechanization.md)(テスト列の機械化)から辿る |
 | `runlogs/` 配下 | — | 実行・検証・監査の証跡。[Personal限定β共有](runlogs/RUNLOG-PERSONAL-BETA-SHARE-2026-09-04.md)・[Settings・表示言語・字幕表示の統合](runlogs/RUNLOG-SETTINGS-LANGUAGE-TRANSCRIPT-INTEGRATION-2026-09-04.md)・[字幕レールとsurface再構成](runlogs/RUNLOG-CAPTION-RAIL-UX-2026-09-03.md)・[speaker helper lifecycle](runlogs/RUNLOG-SPEAKER-EMBED-LIFECYCLE-2026-09-02.md)・[言語選択の独立性と会議中切替](runlogs/RUNLOG-LANGUAGE-INDEPENDENT-SELECTION-2026-09-02.md)・[process lifecycle / crash切分け](runlogs/RUNLOG-PROCESS-LIFECYCLE-2026-09-01.md)・[Commercial Keychain起動隔離](runlogs/RUNLOG-COMMERCIAL-KEYCHAIN-STARTUP-2026-08-31.md)・[Commercial未認証readiness監査](runlogs/RUNLOG-COMMERCIAL-UNAUTH-READINESS-2026-08-31.md)・[2026-08-30リリース監査+S52修正wave](runlogs/RUNLOG-AUDIT-2026-08-30-RELEASE.md)・[Commercial packaged config監査](runlogs/RUNLOG-COMMERCIAL-PACKAGED-CONFIG-2026-08-30.md)・[RUNLOG T99](runlogs/RUNLOG-T99.md)・[RUNLOG T98](runlogs/RUNLOG-T98.md)・[RUNLOG T97](runlogs/RUNLOG-T97.md)・[T76監査結果](runlogs/T76-audit-result.md)・[T79](runlogs/T79-test-column-audit.md)から辿る |

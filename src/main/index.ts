@@ -154,7 +154,7 @@ import {
   CreditExpiryNotificationDedupeStore,
   creditExpiryNotificationPresentation
 } from './billing/notificationStore'
-import type { CommercialCreditExpiryFact } from './commercial/types'
+import type { CloudCreditExpiryFact } from './cloudRelayContract'
 import { CaptureTapLifecycle, shouldStartSystemAudioTap } from './runtimeAudioGate'
 import { createListeningRecoverySubscription } from './billing/listeningRecovery'
 import { createEpochRegistry } from './kernel/epoch'
@@ -289,7 +289,7 @@ function showBillingNotification(kind: 'warning-10' | 'exhausted'): void {
   notification.show()
 }
 
-function showCreditExpiryNotifications(facts: readonly CommercialCreditExpiryFact[]): void {
+function showCreditExpiryNotifications(facts: readonly CloudCreditExpiryFact[]): void {
   for (const fact of facts) {
     const language = currentUiLanguage()
     const presentation = creditExpiryNotificationPresentation(fact, language === 'ja' ? 'ja-JP' : 'en-US')

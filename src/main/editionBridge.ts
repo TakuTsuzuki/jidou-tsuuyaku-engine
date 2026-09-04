@@ -6,10 +6,10 @@ import type { SttProvider } from './pipeline/stt/SttProvider'
 import type { TranslationProvider } from './pipeline/translate/Translator'
 import type { RealtimeTranslationFactory } from './pipeline/translate/realtimeSpeech'
 import type {
-  RelayAvailabilityState,
-  RelayMode,
-  RelayUnavailableReason
-} from './commercial/relay/protocol'
+  CloudRelayAvailabilityState,
+  CloudRelayMode,
+  CloudRelayUnavailableReason
+} from './cloudRelayContract'
 import type {
   QuotaState,
   TranslationFeature
@@ -40,11 +40,11 @@ export interface RelayCleanupReceipt {
 export interface CommercialRelayHooks {
   onMessage(message: string): void
   onUiEvent(event: CommercialRelayUiEvent): void
-  onAvailability(state: RelayAvailabilityState): void
-  onCloudLaneStopped(reason: RelayUnavailableReason): void
+  onAvailability(state: CloudRelayAvailabilityState): void
+  onCloudLaneStopped(reason: CloudRelayUnavailableReason): void
   /** Accepts a transport-ready attempt only after processing SSoT commits it. */
   onCloudAttemptReady?(activeEpoch: number): boolean | Promise<boolean>
-  onCloudAttemptFailed?(activeEpoch: number, reason: RelayUnavailableReason, retryable: boolean): void
+  onCloudAttemptFailed?(activeEpoch: number, reason: CloudRelayUnavailableReason, retryable: boolean): void
   onLanguageSwitchCloudGap?(gap: {
     readonly type: 'language_switch_cloud_gap'
     readonly meetingId: string
@@ -68,7 +68,7 @@ export interface CommercialRelayPort {
   /** Revoke PCM/flush authority immediately for an external bundle failure. */
   stopForExternalFailure(reason: 'quota_exhausted' | 'forbidden'): void
   wakeQuotaRecovery(cloudAttempt: RelayCloudAttemptEpoch | null): Promise<boolean>
-  setMode(mode: RelayMode): Promise<boolean>
+  setMode(mode: CloudRelayMode): Promise<boolean>
   setLanguages(langs: ListenOptions): Promise<boolean>
   /** Strict DELETE/reconciliation barrier used before publishing Local. */
   stopMeeting(): Promise<RelayCleanupReceipt>

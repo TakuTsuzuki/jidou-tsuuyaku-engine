@@ -50,6 +50,8 @@ jobs:
         run: npm run typecheck
       - name: Test shared state and presentation parity
         run: npm run test:edition-parity
+      - name: Test Personal source extraction boundary
+        run: npm run test:personal-source-export
       - name: Compile and inspect Personal bundle
         run: |
           npm run build:compile:personal
