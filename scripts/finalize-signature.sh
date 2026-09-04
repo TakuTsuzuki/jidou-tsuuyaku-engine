@@ -60,13 +60,8 @@ if [ "$edition" = 'commercial' ]; then
   exit 0
 fi
 
-if codesign --verify --deep --strict "$app" >/dev/null 2>&1; then
-  echo "  OK   strict-valid実署名を保存: $app"
-  exit 0
-fi
-
-echo "  WARN strict-invalid現物をad-hoc Hardened Runtimeで再署名: $app"
+echo "  INFO Personal local現物をad-hoc Hardened Runtimeで正規化: $app"
 codesign --force --deep --sign - --options runtime \
   --entitlements "$entitlements" "$app"
 codesign --verify --deep --strict "$app"
-echo "  OK   ad-hoc再署名後のdeep strict検証: $app"
+echo "  OK   Personal local ad-hoc署名後のdeep strict検証: $app"
