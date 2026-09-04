@@ -285,10 +285,11 @@ export class ConsecutiveInterpreter {
     this.deps.beginDelivery?.(id, pair.source, pair.spoken || pair.source, [...this.rtMarkers])
   }
 
-  /** cancel/recoverFromTimeout用: ローカルSTTセッションの破棄 */
-  closeStt(): void {
-    void this.stt?.close()
+  /** cancel/recoverFromTimeout用: STT送信停止の完了を待てる破棄barrier。 */
+  async closeStt(): Promise<void> {
+    const stt = this.stt
     this.stt = null
+    await stt?.close()
   }
 
   /** cancel/recoverFromTimeout用: flush待ちの解除(タイムアウト防止) */

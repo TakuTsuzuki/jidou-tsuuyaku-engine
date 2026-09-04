@@ -1,4 +1,6 @@
 import { render, screen } from '@testing-library/react'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { HeaderBar } from '../src/renderer/src/components/HeaderBar'
 import {
@@ -6,6 +8,7 @@ import {
   LOCAL_MEETING_RETENTION_DISCLOSURE_JA,
   formatAudioBytes
 } from '../src/shared/retention'
+import { localProcessing } from '../src/shared/processingState'
 
 vi.mock('../src/renderer/src/components/language/HeaderLanguageControls', () => ({
   HeaderLanguageControls: () => null
@@ -21,7 +24,7 @@ function renderHeader(recordingEnabled: boolean): void {
       sttEngine: 'test',
       sttReady: true,
       translatorReady: true,
-      processingMode: 'local'
+      processingState: localProcessing({ kind: 'checking' })
     }}
     speakPhase="idle"
     sidebarVisible
@@ -30,10 +33,10 @@ function renderHeader(recordingEnabled: boolean): void {
     onToggleRight={noop}
     onOpenMenu={noop}
     onToggleListen={noop}
+    onTogglePerformance={noop}
     onToggleRecording={noop}
     onToggleLive={noop}
     onOpenSettings={noop}
-    onOpenApiSettings={noop}
     onOpenBilling={noop}
     billingBadge={{ label: '残高', accessibleName: '残高', tone: 'neutral' }}
   />)
@@ -46,13 +49,21 @@ describe('S2 local retention disclosure', () => {
     expect(LOCAL_MEETING_RETENTION_DISCLOSURE_JA).toContain('8GB')
   })
 
-  it.each([false, true])('録音=%sのactive copyが音声自動削除と文字保持を正確に示す', (recordingEnabled) => {
+  it.each([false, true])('録音=%sでも常設switchを増やさず、overflow状態だけを正確に示す', (recordingEnabled) => {
     renderHeader(recordingEnabled)
-    const recording = screen.getByRole('switch', { name: /録音/u })
-    const title = recording.getAttribute('title') ?? ''
-    expect(title).toContain(LOCAL_MEETING_RETENTION_DISCLOSURE_JA)
-    expect(title).toContain('古い未保護のWAV')
-    expect(title).toContain('完全に削除')
-    expect(title).toContain('会議を削除するまで保持')
+    expect(screen.queryByRole('switch')).toBeNull()
+    expect(screen.getByRole('button', { name: /その他の操作/u })).toHaveAttribute(
+      'title',
+      recordingEnabled ? 'その他の操作（音声保存中）' : 'その他の操作'
+    )
+    expect(screen.getByRole('button', { name: '設定' }).querySelector('svg')).not.toBeNull()
+  })
+
+  it('overflowから録音を有効化する直前に、相手の許可と保持条件を明示確認する', () => {
+    const app = readFileSync(join(__dirname, '../src/renderer/src/App.tsx'), 'utf8')
+    const menu = readFileSync(join(__dirname, '../src/main/headerMenu.ts'), 'utf8')
+    expect(menu).toContain("'会議音声を保存…'")
+    expect(app).toContain('相手の許可を得た会議だけ音声を保存してください。')
+    expect(app).toContain('LOCAL_MEETING_RETENTION_DISCLOSURE_JA')
   })
 })

@@ -228,7 +228,7 @@ describe('S33-3 デバイス操作の実行権(単一取得+will-quit独立)', (
       // will-quit冒頭の全停止(登録簿系+セッション系)が実行権を巻き込んではならない。
       // 巻き込むと「通訳モード中に⌘Q→既定入力が仮想マイクに固着」(AP-13の再来)になる
       disposeAllHelperProcesses()
-      stopTrackedSessions()
+      await stopTrackedSessions()
       await ops.off()
       expect(interpreterOff).toHaveBeenCalledTimes(1)
     } finally {
@@ -259,8 +259,8 @@ describe('S33-2 セッション所有(区間終了=停止の追跡)', () => {
   writeFileSync(fakeTap, '#!/usr/bin/env node\nsetInterval(() => {}, 1000)\n')
   chmodSync(fakeTap, 0o755)
 
-  afterAll(() => {
-    stopTrackedSessions()
+  afterAll(async () => {
+    await stopTrackedSessions()
     rmSync(dir, { recursive: true, force: true })
   })
 
@@ -285,7 +285,7 @@ describe('S33-2 セッション所有(区間終了=停止の追跡)', () => {
     expect(trackedSessionKeys()).toContain('micFeed:mic')
     expect(trackedSessionKeys()).toContain('micFeed:self-test')
     expect(trackedSessionKeys()).toContain('embedClient:diarize')
-    stopTrackedSessions()
+    await stopTrackedSessions()
     expect(trackedSessionKeys()).toEqual([])
     // 停止済みembedClientはdisabled(embedはnullを返す=S?へのデグレード経路)
     expect(await client.embed(Buffer.alloc(3200))).toBeNull()

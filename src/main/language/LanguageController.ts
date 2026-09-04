@@ -104,6 +104,8 @@ export class LanguageController {
   private state: LanguageControllerSnapshot = initialSnapshot()
   private requestGeneration = 0
   private acceptedPreferencesRevision = 0
+  /** same/nullで通訳を停めた後、次のdistinct pairへmode/pathを復元する根拠。 */
+  private suspendedRuntimeBasis: EpochPair | null = null
 
   constructor(
     private readonly repository: LanguageSettingsRepository,
@@ -206,6 +208,7 @@ export class LanguageController {
 
   setCommittedForPhaseBoundary(selection: RunnableCapabilitySelection, activeEpoch: number): void {
     const committed = epochFrom(selection, activeEpoch)
+    this.suspendedRuntimeBasis = null
     const localApplied = localFact(committed)
     const cloudApplied = cloudFact(committed)
     this.state = {
@@ -226,6 +229,7 @@ export class LanguageController {
   }
 
   requestSelection(selection: RunnableCapabilitySelection): number {
+    this.suspendedRuntimeBasis = null
     const activeEpoch = this.state.epochCounter + 1
     this.requestGeneration += 1
     const pending = epochFrom(selection, activeEpoch)
@@ -250,19 +254,23 @@ export class LanguageController {
     pair: LanguagePair,
     expectedPreferencesRevision: number
   ): number | null {
-    if (
-      !Number.isSafeInteger(expectedPreferencesRevision) ||
-      expectedPreferencesRevision <= this.acceptedPreferencesRevision
-    ) {
-      throw new Error('stale_preferences_revision')
+    this.acceptPreferencesRevision(expectedPreferencesRevision)
+    const committed = this.state.committed
+    const current = committed ?? this.suspendedRuntimeBasis
+    if (!current) {
+      // Listen-only反映にepochは作らないが、先行するnull/same pairの
+      // async cleanupを必ず無効化するためgenerationは進める。
+      this.requestGeneration += 1
+      return null
     }
-    this.acceptedPreferencesRevision = expectedPreferencesRevision
-    const current = this.state.committed
-    if (!current) return null
     if (
-      current.pair.myLanguage === pair.myLanguage &&
-      current.pair.meetingLanguage === pair.meetingLanguage
-    ) return null
+      committed &&
+      committed.pair.myLanguage === pair.myLanguage &&
+      committed.pair.meetingLanguage === pair.meetingLanguage
+    ) {
+      this.requestGeneration += 1
+      return null
+    }
 
     const selection = createApplicationSelection(
       pair,
@@ -276,7 +284,47 @@ export class LanguageController {
       },
       this.catalog
     )
-    return this.requestSelection(selection)
+    const rebuildingSuspendedRuntime = committed === null && this.suspendedRuntimeBasis !== null
+    const generation = this.requestSelection(selection)
+    // publish/readyまでは復帰の根拠を残す。prepare/cloud failureで消すと
+    // 次のdistinct revisionもListen-onlyに固着する。
+    if (rebuildingSuspendedRuntime) this.suspendedRuntimeBasis = current
+    return generation
+  }
+
+  /**
+   * 翻訳方向が無いpair(null/same-language)もpreferences revisionを消費し、
+   * 遅延中の旧翻訳epochを無効化する。Listen/STTへの反映はcoordinatorが行う。
+   */
+  requestListenOnlyPreferencesTransition(expectedPreferencesRevision: number): number {
+    this.acceptPreferencesRevision(expectedPreferencesRevision)
+    this.requestGeneration += 1
+    this.suspendedRuntimeBasis = this.state.pending ?? this.state.committed ?? this.suspendedRuntimeBasis
+    this.state = {
+      ...this.state,
+      committed: null,
+      pending: null,
+      localApplied: null,
+      cloudAttempt: null,
+      cloudApplied: null,
+      phase: 'stable',
+      localApplication: { kind: 'not_required' },
+      cloudPath: 'none',
+      cloudApplication: { kind: 'not_required' },
+      pendingMessage: null,
+      pinnedActiveLanguages: []
+    }
+    return this.requestGeneration
+  }
+
+  private acceptPreferencesRevision(expectedPreferencesRevision: number): void {
+    if (
+      !Number.isSafeInteger(expectedPreferencesRevision) ||
+      expectedPreferencesRevision <= this.acceptedPreferencesRevision
+    ) {
+      throw new Error('stale_preferences_revision')
+    }
+    this.acceptedPreferencesRevision = expectedPreferencesRevision
   }
 
   authorizeSelection(requestGeneration: number): boolean {
@@ -383,6 +431,7 @@ export class LanguageController {
 
   endMeeting(): void {
     this.requestGeneration += 1
+    this.suspendedRuntimeBasis = null
     this.state = {
       ...this.state,
       committed: null,
@@ -402,6 +451,7 @@ export class LanguageController {
 
   private commitPending(pending: EpochPair): void {
     if (this.state.pending?.activeEpoch !== pending.activeEpoch) return
+    this.suspendedRuntimeBasis = null
     const switched = this.state.committed !== null
     this.state = {
       ...this.state,

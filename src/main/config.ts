@@ -68,8 +68,8 @@ export const config = {
     heartbeatIntervalMs: 10_000
   },
   /**
-   * S32-2: クラウド活性(オンライン+APIキー)の監視。プローブはOpenAI到達性の軽量HEAD
-   * (401応答でも「到達」)。判定純関数は@shared/cloudHealth。
+   * S61: Personal Boost入場前のprovider認証probe。
+   * 2xxだけを利用可能とし、未判定や401をcloud activeにしない。
    */
   cloudHealth: {
     probeUrl: e2eCloudHealthProbe || 'https://api.openai.com/v1/models',
@@ -102,7 +102,7 @@ export const config = {
     helperSrc: join(projectRoot, 'scripts/llm-apple.swift'),
     helperBin: join(projectRoot, 'vendor/bin/llm-apple'),
     label: 'Apple Intelligence (on-device)',
-    /** オンデバイスFMのコンテキストは約4Kトークン。超過分は古い側から切り詰める */
+    /** オンデバイスFMのコンテキストは約4Kトークン。超過要求は生成前に拒否する */
     maxPromptChars: 6_000,
     /** deltaが途絶したらエラー化する無応答タイムアウト(生成中はdeltaが継続的に届く) */
     inactivityTimeoutMs: 30_000,
@@ -287,7 +287,9 @@ export const config = {
     restartWindowMs: 60_000,
     maxRestartsPerWindow: 6,
     stormBackoffMs: 30_000,
-    stableRunMs: 60_000
+    stableRunMs: 60_000,
+    /** helper statusだけでなく、各launchで最初の完全PCM frameを要求する期限。 */
+    firstFrameTimeoutMs: 10_000
   },
   /**
    * S40-1(AP-26): 取込chの健全性監視と自己修復の閾値。
@@ -322,8 +324,28 @@ export const config = {
       /** AI音声チャンク(ネイティブ再生への投入)を同一送出区間とみなす最大間隔 */
       aiOutMergeGapMs: 2_000
     },
+    /**
+     * S57-2: remote/meの独立STTでfinal到着順がずれても、同じ音声区間の同文だけを
+     * me側speaker bleedとして後段除外する。PCMは一切変更しない(CORE-2)。
+     */
+    crossLaneEcho: {
+      alignmentToleranceMs: 1_500,
+      maxHistorySegments: 256,
+      /** 通常のscheduler jitterと、STT投入停止によるcapture時計の断絶を分ける。 */
+      audioClockDiscontinuityMs: 500,
+      maxAudioClockAnchors: 256,
+      maxAcousticChecks: 4,
+      pcmCorrelationThreshold: 0.75,
+      maxCorrelationLagMs: 500,
+      correlationLagStepMs: 20,
+      correlationDownsampleFactor: 8,
+      minCorrelationEvidenceMs: 400,
+      maxCorrelationEvidenceMs: 4_000
+    },
     stt: {
       sampleRate: PCM_SAMPLE_RATE,
+      /** local最大発話25s+pre-rollを、final前session死で一度だけ重複再送できる上限。 */
+      failureReplayMs: 26_000,
       /**
        * S32-1: STTエンジン選択。'auto'=実効モードcloudかつクラウド活性(オンライン+APIキー)
        * ならOpenAI Realtime、さもなくばローカルwhisperへ縮退。判定は純関数decideSttEngine。
@@ -378,7 +400,7 @@ export const config = {
     intervalMs: 5 * 60_000,
     /** 直近の確定からこの時間は生成を遅らせる(発話の途中で走らせない) */
     quietMs: 4_000,
-    /** S49-1: 全発言を順次統合するときの1チャンク入力上限(各発言は分割しない) */
+    /** S49: 根拠抽出のtoken上限。文字上限も同時に満たし、長い1発言は根拠IDを保って分割する。 */
     sourceChunkMaxTokens: 2_000
   },
   /** R13: 過去会議プロファイルの注入上限(Listen翻訳文脈・Realtime通訳文脈で共用) */
@@ -486,7 +508,8 @@ export const config = {
     }
   },
   hotkeys: {
-    pushToTalk: 'Alt+Space'
+    pushToTalk: 'Alt+Space',
+    quickCaption: 'Control+Alt+Space'
   }
 }
 

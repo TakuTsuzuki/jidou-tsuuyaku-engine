@@ -163,13 +163,6 @@ export function changeSelfLanguage(
   }
   // S46: 同一言語ペア(議事録モード)は正当な状態。ここで拒否しない
   if (next === current.selfLanguage) return { ok: true, changed: false, pair: current }
-  if (next === current.otherLanguage) {
-    return {
-      ok: true,
-      changed: true,
-      pair: { selfLanguage: next, otherLanguage: current.selfLanguage }
-    }
-  }
   return {
     ok: true,
     changed: true,
@@ -267,7 +260,7 @@ export function migrateLanguagePreferencesV1(
     const selfLanguage = legacyLanguageId(selectedSelfRaw)
     if (selfLanguage !== null) {
       const migratedOther = legacyLanguageId(selectedOtherRaw)
-      const otherLanguage = migratedOther !== null && migratedOther !== selfLanguage
+      const otherLanguage = migratedOther !== null
         ? migratedOther
         : selectOtherLanguage(selfLanguage, input.preferredSystemLanguages, input.selectableLanguages)
       return {

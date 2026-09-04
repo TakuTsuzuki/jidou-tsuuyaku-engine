@@ -2,10 +2,10 @@
  * Internal speaker IDs are deliberately anonymous and may be uncertain (`S?`).
  * Never expose that implementation sentinel in customer-facing text.
  */
-export function displaySpeakerLabel(speaker: string): string {
+export function displaySpeakerLabel(speaker: string, language: 'ja' | 'en' = 'ja'): string {
   const normalized = speaker.trim()
-  if (normalized === 'me') return '自分'
-  if (normalized === '' || normalized === 'S?') return '相手'
+  if (normalized === 'me') return language === 'ja' ? '自分' : 'Me'
+  if (normalized === '' || normalized === 'S?') return language === 'ja' ? '相手' : 'Other'
   const numbered = /^S(\d+)$/.exec(normalized)
-  return numbered ? `相手 ${numbered[1]}` : normalized
+  return numbered ? `${language === 'ja' ? '相手' : 'Other'} ${numbered[1]}` : normalized
 }

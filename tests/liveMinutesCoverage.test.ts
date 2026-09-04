@@ -15,12 +15,7 @@ function fakeLlm() {
       choices: [{
         message: {
           content: JSON.stringify({
-            currentIssue: '全体課題',
-            overview: '会議全体を統合',
-            points: [{ speaker: 'S1', text: '主要論点' }],
-            decisions: [],
-            actionItems: [],
-            openQuestions: []
+            facts: []
           })
         }
       }]
@@ -69,7 +64,7 @@ describe('S49-1 リアルタイム議事録の全発言coverage', () => {
     expect(prompt.indexOf('時刻上は最初')).toBeLessThan(prompt.indexOf('時刻上は最後'))
   })
 
-  it('既処理prefixが不変なら新着だけを前回の全体状態へ統合する', async () => {
+  it('既処理prefixが不変なら新着だけを抽出し、生成済み議事録を入力へ戻さない', async () => {
     const { calls, llm } = fakeLlm()
     const store = new ContextStore()
     store.addSegment(segment('first', '冒頭で予算を議論した。', 0))
@@ -82,12 +77,30 @@ describe('S49-1 リアルタイム議事録の全発言coverage', () => {
 
     expect(calls).toHaveLength(1)
     const prompt = calls[0].messages.at(-1)?.content ?? ''
-    expect(prompt).toContain('previous_state')
+    expect(prompt).not.toContain('previous_state')
     expect(prompt).not.toContain('冒頭で予算を議論した')
     expect(prompt).toContain('最後に納期を決定した')
   })
 
-  it('粒度変更時は全発言を再評価して詳細向け指示を使う', async () => {
+  it('minutes provider復旧で既処理 transcriptを暗黙再送せず新着だけを送る', async () => {
+    const first = fakeLlm()
+    const recovered = fakeLlm()
+    const store = new ContextStore()
+    store.addSegment(segment('before-recovery', '復旧前の議論。', 0))
+    const generator = new LiveMinutesGenerator(first.llm as never, store, { sourceChunkMaxTokens: 200 })
+    await generator.update('ja', 'standard')
+
+    generator.replaceLlm(recovered.llm as never)
+    store.addSegment(segment('after-recovery', '復旧後の新しい議論。', 60_000))
+    await generator.update('ja', 'standard')
+
+    expect(recovered.calls).toHaveLength(1)
+    const prompt = recovered.calls[0].messages.at(-1)?.content ?? ''
+    expect(prompt).not.toContain('復旧前の議論')
+    expect(prompt).toContain('復旧後の新しい議論')
+  })
+
+  it('粒度変更は検証済み台帳の投影だけを変え、再抽出しない', async () => {
     const { calls, llm } = fakeLlm()
     const store = new ContextStore()
     store.addSegment(segment('first', '冒頭の決定事項。', 0))
@@ -98,10 +111,7 @@ describe('S49-1 リアルタイム議事録の全発言coverage', () => {
 
     await generator.update('ja', 'detailed')
 
-    const wire = JSON.stringify(calls)
-    expect(wire).toContain('冒頭の決定事項')
-    expect(wire).toContain('最後の未解決事項')
-    expect(wire).toContain('詳細')
+    expect(calls).toHaveLength(0)
   })
 
   it('明示的な全体更新は同じ粒度でも先頭から再構築する', async () => {
@@ -147,5 +157,136 @@ describe('S49-1 リアルタイム議事録の全発言coverage', () => {
     await generator.update('ja')
     expect(JSON.stringify(calls)).not.toContain('訳完了')
     expect(JSON.stringify(calls)).not.toContain('bytes')
+  })
+
+  it('LLMが同一内容を大量反復しても表示へは一件しか通さない', async () => {
+    const store = new ContextStore()
+    const text = 'がん検体の解析を住宅サービスに活用する可能性を探る。'
+    store.addSegment(segment('evidence-1', text, 0))
+    const create = async () => ({
+      choices: [{
+        message: {
+          content: JSON.stringify({
+            facts: Array.from({ length: 16 }, (_, index) => ({
+              kind: index % 3 === 0 ? 'action' : index % 3 === 1 ? 'question' : 'point',
+              segmentId: 'evidence-1',
+              quote: text
+            }))
+          })
+        }
+      }]
+    })
+    const llm = {
+      local: true,
+      fastModel: 'fake-fast',
+      qualityModel: 'fake-quality',
+      client: { chat: { completions: { create } } }
+    }
+    const generator = new LiveMinutesGenerator(llm as never, store)
+
+    const live = await generator.update('ja', 'standard')
+
+    const all = [
+      live.currentIssue,
+      ...live.points.map((point) => point.text),
+      ...live.decisions.map((item) => item.text),
+      ...(live.actionItems ?? []).map((item) => item.text),
+      ...live.openQuestions.map((item) => item.text)
+    ]
+    expect(all.filter(Boolean)).toEqual([text])
+  })
+
+  it('LLMが架空ID・改変quoteを返しても表示せず、原文の安全な抜粋へ縮退する', async () => {
+    const store = new ContextStore()
+    store.addSegment(segment('real-1', '解析条件を次回確認する。', 0))
+    const create = async () => ({
+      choices: [{
+        message: {
+          content: JSON.stringify({
+            facts: [
+              { kind: 'decision', segmentId: 'fake-999', quote: '本番採用を決定した。' },
+              { kind: 'action', segmentId: 'real-1', quote: '解析条件を本日確定する。' }
+            ]
+          })
+        }
+      }]
+    })
+    const llm = {
+      local: true,
+      fastModel: 'fake-fast',
+      qualityModel: 'fake-quality',
+      client: { chat: { completions: { create } } }
+    }
+    const generator = new LiveMinutesGenerator(llm as never, store)
+
+    const live = await generator.update('ja', 'standard')
+
+    expect(live.decisions).toEqual([])
+    expect(live.actionItems).toEqual([])
+    expect(live.currentIssue).toBe('解析条件を次回確認する。')
+    expect(live.points).toEqual([])
+  })
+
+  it('各LLM入力をApple FM上限未満へ分割し、一つの長い発言も黙って欠落させない', async () => {
+    const { calls, llm } = fakeLlm()
+    const store = new ContextStore()
+    const longText = `長い説明の先頭。${'解析条件を確認する。'.repeat(180)}長い説明の末尾。`
+    store.addSegment(segment('long', longText, 0))
+    const generator = new LiveMinutesGenerator(llm as never, store, {
+      sourceChunkMaxTokens: 10_000,
+      sourceChunkMaxChars: 900
+    })
+
+    const live = await generator.update('ja', 'standard')
+
+    expect(calls.length).toBeGreaterThan(1)
+    for (const call of calls) {
+      expect(call.messages.at(-1)?.content.length ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(900)
+    }
+    expect(JSON.stringify(calls)).toContain('長い説明の先頭')
+    expect(JSON.stringify(calls)).toContain('長い説明の末尾')
+    expect(live.currentIssue).toBe(longText)
+    expect(live.points).toEqual([])
+  })
+
+  it('複数チャンクの途中失敗ではcoverageをcommitせず、再試行で失敗前チャンクも処理する', async () => {
+    const store = new ContextStore()
+    store.addSegment(segment('first', '最初の確定発言。', 0))
+    let failSecondChunk = false
+    let attemptCalls = 0
+    let prompts: string[] = []
+    const create = async (request: { messages: Array<{ role: string; content: string }> }) => {
+      attemptCalls += 1
+      prompts.push(request.messages.at(-1)?.content ?? '')
+      if (failSecondChunk && attemptCalls === 2) throw new Error('injected chunk failure')
+      return { choices: [{ message: { content: JSON.stringify({ facts: [] }) } }] }
+    }
+    const llm = {
+      local: true,
+      fastModel: 'fake-fast',
+      qualityModel: 'fake-quality',
+      client: { chat: { completions: { create } } }
+    }
+    const generator = new LiveMinutesGenerator(llm as never, store, {
+      sourceChunkMaxTokens: 10_000,
+      sourceChunkMaxChars: 420
+    })
+    await generator.update('ja', 'standard')
+
+    const longText = `再試行対象の先頭。${'異なる解析条件を順番に確認する。'.repeat(90)}再試行対象の末尾。`
+    store.addSegment(segment('long', longText, 60_000))
+    failSecondChunk = true
+    attemptCalls = 0
+    prompts = []
+    await expect(generator.update('ja', 'standard')).rejects.toThrow('injected chunk failure')
+    expect(prompts.join('\n')).toContain('再試行対象の先頭')
+
+    failSecondChunk = false
+    attemptCalls = 0
+    prompts = []
+    await generator.update('ja', 'standard')
+    const retried = prompts.join('\n')
+    expect(retried).toContain('再試行対象の先頭')
+    expect(retried).toContain('再試行対象の末尾')
   })
 })

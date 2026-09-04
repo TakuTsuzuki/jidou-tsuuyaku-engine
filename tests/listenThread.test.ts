@@ -9,6 +9,8 @@ vi.mock('../src/main/settings', () => import('./helpers/settingsMock'))
 vi.mock('../src/main/pipeline/translate/openai', () => import('./helpers/translatorMock'))
 vi.mock('../src/main/pipeline/minutes/LiveMinutesGenerator', () => ({
   LiveMinutesGenerator: class {
+    replaceLlm(): void {}
+
     async update(): Promise<object> {
       return { currentIssue: '', points: [], decisions: [], openQuestions: [] }
     }
@@ -18,7 +20,12 @@ vi.mock('../src/main/pipeline/minutes/LiveMinutesGenerator', () => ({
 import { listenSessions, resetListenSttMock, setListenSttName } from './helpers/listenSttMock'
 import { resetLlmMock } from './helpers/llmMock'
 import { resetSettingsMock } from './helpers/settingsMock'
-import { resetTranslatorMock, setTranslatorError, translateCalls } from './helpers/translatorMock'
+import {
+  resetTranslatorMock,
+  setTranslatorError,
+  setTranslatorStreamFactory,
+  translateCalls
+} from './helpers/translatorMock'
 import { ListenPipeline } from '../src/main/listen'
 
 function sentSegments(send: ReturnType<typeof vi.fn>): TranscriptSegment[] {
@@ -29,6 +36,28 @@ function sentSegments(send: ReturnType<typeof vi.fn>): TranscriptSegment[] {
 
 async function flush(): Promise<void> {
   for (let i = 0; i < 12; i++) await Promise.resolve()
+}
+
+function acousticFrame(index: number, scale = 1): ArrayBuffer {
+  const samples = new Int16Array(800)
+  for (let i = 0; i < samples.length; i++) {
+    const absolute = index * samples.length + i
+    samples[i] = Math.round(
+      scale * (7_000 * Math.sin(absolute * 0.071) + 2_500 * Math.sin(absolute * 0.017 + 0.4))
+    )
+  }
+  return samples.buffer
+}
+
+function independentAcousticFrame(index: number): ArrayBuffer {
+  const samples = new Int16Array(800)
+  for (let i = 0; i < samples.length; i++) {
+    const absolute = index * samples.length + i
+    samples[i] = Math.round(
+      6_000 * Math.sin(absolute * 0.043 + 1.2) + 2_500 * Math.sin(absolute * 0.013)
+    )
+  }
+  return samples.buffer
 }
 
 beforeEach(() => {
@@ -67,6 +96,117 @@ describe('S11-2: 言語ライブ切替時の訳バックフィル', () => {
     const finals = pipeline.getStore().finalSegments()
     expect(finals).toHaveLength(1)
     expect(finals[0].translations).toEqual({ ja: 'ja訳:hello', zh: 'zh訳:hello' })
+  })
+
+  it('既存字幕は最新発話から再翻訳し、新着発話を過去backfillより先に処理する', async () => {
+    const pipeline = new ListenPipeline(() => null)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+
+    listenSessions[0].emit({ utteranceId: 'old', text: 'oldest', isFinal: true, lang: 'en', startMs: 0, endMs: 900 })
+    listenSessions[0].emit({ utteranceId: 'middle', text: 'middle', isFinal: true, lang: 'en', startMs: 5_000, endMs: 5_900 })
+    listenSessions[0].emit({ utteranceId: 'new', text: 'newest', isFinal: true, lang: 'en', startMs: 10_000, endMs: 10_900 })
+    await flush()
+
+    resetTranslatorMock()
+    let releaseNewest: (() => void) | undefined
+    const newestGate = new Promise<void>((resolve) => { releaseNewest = resolve })
+    setTranslatorStreamFactory((request) => (async function *translate(): AsyncGenerator<string> {
+      if (request.text === 'newest') await newestGate
+      yield `${request.targetLang}訳:${request.text}`
+    })())
+
+    await pipeline.setLangsLive({ meetingLang: 'en', myLang: 'zh' })
+    await vi.waitFor(() => expect(translateCalls).toHaveLength(1))
+    expect(translateCalls[0]).toEqual({ text: 'newest', targetLang: 'zh' })
+
+    const latestRemote = listenSessions.filter((session) => session.opts.channel === 'remote').at(-1)
+    latestRemote?.emit({ utteranceId: 'live', text: 'live arrival', isFinal: true, lang: 'en',
+      startMs: 15_000, endMs: 15_900 })
+    await flush()
+    expect(translateCalls).toHaveLength(1)
+
+    releaseNewest?.()
+    await vi.waitFor(() => expect(translateCalls.map((call) => call.text)).toEqual([
+      'newest', 'live arrival', 'middle', 'oldest'
+    ]))
+  })
+
+  it('連続言語変更で旧revisionの翻訳を送信と保存のどちらにも混ぜない', async () => {
+    const send = vi.fn()
+    const win = { webContents: { send } } as unknown as BrowserWindow
+    const pipeline = new ListenPipeline(() => win)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    listenSessions[0].emit({ utteranceId: 'revision', text: 'revision fence', isFinal: true,
+      lang: 'en', startMs: 0, endMs: 900 })
+    await flush()
+
+    resetTranslatorMock()
+    let releaseZh: (() => void) | undefined
+    const zhGate = new Promise<void>((resolve) => { releaseZh = resolve })
+    setTranslatorStreamFactory((request) => (async function *translate(): AsyncGenerator<string> {
+      if (request.targetLang === 'zh') await zhGate
+      yield `${request.targetLang}訳:${request.text}`
+    })())
+
+    await pipeline.setLangsLive({ meetingLang: 'en', myLang: 'zh' })
+    await vi.waitFor(() => expect(translateCalls).toContainEqual({ text: 'revision fence', targetLang: 'zh' }))
+    const eventBoundary = send.mock.calls.length
+    await pipeline.setLangsLive({ meetingLang: 'en', myLang: 'ko' })
+    releaseZh?.()
+    await vi.waitFor(() => expect(translateCalls).toContainEqual({ text: 'revision fence', targetLang: 'ko' }))
+    await flush()
+
+    const lateTranslations = send.mock.calls.slice(eventBoundary)
+      .filter(([channel]) => channel === IPC.M2R.TRANSLATION)
+      .map(([, payload]) => payload as { lang: string })
+    expect(lateTranslations.some((payload) => payload.lang === 'zh')).toBe(false)
+    expect(pipeline.getStore().finalSegments()[0].translations).toEqual({
+      ja: 'ja訳:revision fence', ko: 'ko訳:revision fence'
+    })
+  })
+
+  it('会議を跨いで同じIDと原文が再利用されても旧generationの訳を送信・保存しない', async () => {
+    const send = vi.fn()
+    const win = { webContents: { send } } as unknown as BrowserWindow
+    const pipeline = new ListenPipeline(() => win)
+    await flush()
+
+    let releaseOld: (() => void) | undefined
+    const oldGate = new Promise<void>((resolve) => { releaseOld = resolve })
+    let invocation = 0
+    setTranslatorStreamFactory(() => {
+      const current = ++invocation
+      return (async function *translate(): AsyncGenerator<string> {
+        if (current === 1) await oldGate
+        yield current === 1 ? '旧会議の訳' : '新会議の訳'
+      })()
+    })
+
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    listenSessions[0].emit({ utteranceId: 'aba-id', text: 'identical source', isFinal: true,
+      lang: 'en', startMs: 0, endMs: 900 })
+    await vi.waitFor(() => expect(translateCalls).toHaveLength(1))
+
+    await pipeline.resetThread('meeting-generation-2')
+    const secondMeetingBoundary = send.mock.calls.length
+    listenSessions[0].emit({ utteranceId: 'aba-id', text: 'identical source', isFinal: true,
+      lang: 'en', startMs: 1_000, endMs: 1_900 })
+    await vi.waitFor(() => expect(translateCalls).toHaveLength(2))
+    await vi.waitFor(() => expect(pipeline.getStore().finalSegments()[0]?.translations?.ja)
+      .toBe('新会議の訳'))
+
+    releaseOld?.()
+    await flush()
+
+    const secondMeetingTranslations = send.mock.calls.slice(secondMeetingBoundary)
+      .filter(([channel]) => channel === IPC.M2R.TRANSLATION)
+      .map(([, payload]) => (payload as { text?: string }).text)
+    expect(secondMeetingTranslations).not.toContain('旧会議の訳')
+    expect(pipeline.getStore().finalSegments()).toEqual([
+      expect.objectContaining({ text: 'identical source', translations: { ja: '新会議の訳' } })
+    ])
   })
 })
 
@@ -181,6 +321,50 @@ describe('P22: typed production outcomes', () => {
 })
 
 describe('S11: 言語切替のセッション整合性', () => {
+  it('direct cloud session ready後もprocessing commitまではPCMをjournalに保持する', async () => {
+    const pipeline = new ListenPipeline(() => null)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+
+    await pipeline.restartSttForProviderChange({ deferAudioUntilProcessingCommit: true })
+    const remote = listenSessions.filter((session) => session.opts.channel === 'remote').at(-1)!
+    const mine = listenSessions.filter((session) => session.opts.channel === 'my').at(-1)!
+    pipeline.pushAudio(acousticFrame(1))
+    pipeline.pushMyAudio(acousticFrame(2))
+    expect(remote.sendAudio).not.toHaveBeenCalled()
+    expect(mine.sendAudio).not.toHaveBeenCalled()
+
+    pipeline.releaseProviderEffectsAfterProcessingCommit()
+    expect(remote.sendAudio).toHaveBeenCalledOnce()
+    expect(mine.sendAudio).toHaveBeenCalledOnce()
+  })
+
+  it('selfの選択値を初回・ライブ切替・provider再接続のmeレーンSTTへ常に渡す', async () => {
+    const pipeline = new ListenPipeline(() => null)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    await flush()
+    expect(listenSessions.find((session) => session.opts.channel === 'my')?.opts.language).toBe('ja')
+
+    await pipeline.setLangsLive({ meetingLang: 'en', myLang: 'ko' })
+    expect(listenSessions.filter((session) => session.opts.channel === 'my').at(-1)?.opts.language).toBe('ko')
+
+    await pipeline.restartSttForProviderChange()
+    expect(listenSessions.filter((session) => session.opts.channel === 'my').at(-1)?.opts.language).toBe('ko')
+  })
+
+  it('self STT障害の自動復帰でも現在のself選択を保つ', async () => {
+    vi.useFakeTimers()
+    const pipeline = new ListenPipeline(() => null)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'vi' })
+    await flush()
+    const initialMy = listenSessions.find((session) => session.opts.channel === 'my')
+    initialMy?.fail(new Error('injected my STT failure'))
+    await vi.advanceTimersByTimeAsync(2_100)
+    expect(listenSessions.filter((session) => session.opts.channel === 'my').at(-1)?.opts.language).toBe('vi')
+  })
+
   it('再接続後にprovider idが再利用されても別セグメントになり、旧イベントは無視する', async () => {
     const send = vi.fn()
     const win = { webContents: { send } } as unknown as BrowserWindow
@@ -585,6 +769,268 @@ describe('S19-3/S19-4: LogArbiter書き込み一元化と壁時計変換', () =>
     })
     expect(pipeline.getStore().finalSegments()).toEqual([
       expect.objectContaining({ id: 'remote:g1:remote-system-audio' })
+    ])
+  })
+
+  it('同じ音声時刻のremote finalが推論待ちで20秒遅着しても、先着me echoを取り除く', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(270_000)
+    const send = vi.fn()
+    const win = { webContents: { send } } as unknown as BrowserWindow
+    const pipeline = new ListenPipeline(() => win)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+
+    const remoteFrame = Buffer.from(acousticFrame(0))
+    const micFrame = Buffer.from(acousticFrame(0, 0.2))
+    pipeline.pushAudio(remoteFrame.buffer.slice(remoteFrame.byteOffset, remoteFrame.byteOffset + remoteFrame.byteLength))
+    pipeline.pushMyAudio(micFrame.buffer.slice(micFrame.byteOffset, micFrame.byteOffset + micFrame.byteLength))
+    for (let i = 1; i < 10; i++) {
+      pipeline.pushAudio(acousticFrame(i))
+      pipeline.pushMyAudio(acousticFrame(i, 0.2))
+    }
+    expect((listenSessions[0].sendAudio.mock.calls[0][0] as Buffer).equals(remoteFrame)).toBe(true)
+    expect((listenSessions[1].sendAudio.mock.calls[0][0] as Buffer).equals(micFrame)).toBe(true)
+
+    listenSessions[1].emit({
+      utteranceId: 'me-delayed-echo',
+      text: 'The quarterly budget review starts next Friday.',
+      isFinal: true,
+      lang: 'en',
+      startMs: 0,
+      endMs: 500
+    })
+
+    // remote推論を待つ間に別の正当なme finalが来る。旧実装はlastFinalだけを
+    // 再判定するため、ひとつ前のechoを永続化したまま取り逃がした。
+    vi.setSystemTime(280_000)
+    listenSessions[1].emit({
+      utteranceId: 'me-after-echo',
+      text: '少し音量を下げます',
+      isFinal: true,
+      lang: 'ja',
+      startMs: 3_000,
+      endMs: 4_000
+    })
+
+    vi.setSystemTime(290_000)
+    listenSessions[0].emit({
+      utteranceId: 'remote-delayed-source',
+      text: 'The quarterly budget review starts next Friday.',
+      isFinal: true,
+      lang: 'en',
+      startMs: 0,
+      endMs: 500
+    })
+
+    expect(send).toHaveBeenCalledWith(IPC.M2R.TRANSCRIPT_REMOVE, {
+      id: 'me:g1:me-delayed-echo'
+    })
+    expect(pipeline.getStore().finalSegments()).toEqual([
+      expect.objectContaining({ id: 'me:g1:me-after-echo' }),
+      expect.objectContaining({ id: 'remote:g1:remote-delayed-source' })
+    ])
+  })
+
+  it('同じ音声時刻でも本文が異なるquiet genuine meはremote遅着後も保持する', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(300_000)
+    const send = vi.fn()
+    const win = { webContents: { send } } as unknown as BrowserWindow
+    const pipeline = new ListenPipeline(() => win)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    pipeline.pushAudio(new ArrayBuffer(1_600))
+    pipeline.pushMyAudio(new ArrayBuffer(1_600))
+
+    listenSessions[1].emit({
+      utteranceId: 'me-quiet-genuine',
+      text: '少し音量を下げます',
+      isFinal: true,
+      lang: 'ja',
+      startMs: 0,
+      endMs: 2_000
+    })
+    vi.setSystemTime(320_000)
+    listenSessions[0].emit({
+      utteranceId: 'remote-loud',
+      text: 'The quarterly budget review starts next Friday.',
+      isFinal: true,
+      lang: 'en',
+      startMs: 0,
+      endMs: 2_000
+    })
+
+    expect(send).not.toHaveBeenCalledWith(IPC.M2R.TRANSCRIPT_REMOVE, {
+      id: 'me:g1:me-quiet-genuine'
+    })
+    expect(pipeline.getStore().finalSegments()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'me:g1:me-quiet-genuine' }),
+      expect.objectContaining({ id: 'remote:g1:remote-loud' })
+    ]))
+  })
+
+  it('同時刻・同文でも音響的に独立した本物meをsemantic一致だけで削除しない', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(325_000)
+    const send = vi.fn()
+    const win = { webContents: { send } } as unknown as BrowserWindow
+    const pipeline = new ListenPipeline(() => win)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    for (let i = 0; i < 10; i++) {
+      pipeline.pushAudio(acousticFrame(i))
+      pipeline.pushMyAudio(independentAcousticFrame(i))
+    }
+    listenSessions[0].emit({
+      utteranceId: 'remote-same-words',
+      text: 'Please confirm the schedule.',
+      isFinal: true,
+      lang: 'en',
+      startMs: 0,
+      endMs: 500
+    })
+    listenSessions[1].emit({
+      utteranceId: 'me-independent-same-words',
+      text: 'Please confirm the schedule.',
+      isFinal: true,
+      lang: 'en',
+      startMs: 0,
+      endMs: 500
+    })
+
+    expect(send).not.toHaveBeenCalledWith(IPC.M2R.TRANSCRIPT_REMOVE, {
+      id: 'me:g1:me-independent-same-words'
+    })
+    expect(pipeline.getStore().finalSegments()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'remote:g1:remote-same-words' }),
+      expect.objectContaining({ id: 'me:g1:me-independent-same-words' })
+    ]))
+  })
+
+  it('同じ本文でも音声区間が離れた本物の復唱を到着壁時計だけで削除しない', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(330_000)
+    const send = vi.fn()
+    const win = { webContents: { send } } as unknown as BrowserWindow
+    const pipeline = new ListenPipeline(() => win)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    pipeline.pushAudio(new ArrayBuffer(1_600))
+    pipeline.pushMyAudio(new ArrayBuffer(1_600))
+
+    listenSessions[0].emit({
+      utteranceId: 'remote-earlier-audio',
+      text: 'Please confirm the schedule.',
+      isFinal: true,
+      lang: 'en',
+      startMs: 0,
+      endMs: 2_000
+    })
+    vi.setSystemTime(330_500)
+    listenSessions[1].emit({
+      utteranceId: 'me-later-genuine-repeat',
+      text: 'Please confirm the schedule.',
+      isFinal: true,
+      lang: 'en',
+      startMs: 40_000,
+      endMs: 42_000
+    })
+
+    expect(send).not.toHaveBeenCalledWith(IPC.M2R.TRANSCRIPT_REMOVE, {
+      id: 'me:g1:me-later-genuine-repeat'
+    })
+    expect(pipeline.getStore().finalSegments()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'remote:g1:remote-earlier-audio' }),
+      expect.objectContaining({ id: 'me:g1:me-later-genuine-repeat' })
+    ]))
+  })
+
+  it('逐次通訳の取込停止後もme音声時計を会議時刻へ戻し、過去remoteとの誤照合を防ぐ', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(390_000)
+    const send = vi.fn()
+    const win = { webContents: { send } } as unknown as BrowserWindow
+    const pipeline = new ListenPipeline(() => win)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    pipeline.pushAudio(new ArrayBuffer(1_600))
+    pipeline.pushMyAudio(new ArrayBuffer(1_600))
+
+    listenSessions[0].emit({
+      utteranceId: 'remote-before-pause',
+      text: 'Please confirm the schedule.',
+      isFinal: true,
+      lang: 'en',
+      startMs: 0,
+      endMs: 50
+    })
+    pipeline.setSpeakPhase('recording')
+    await vi.advanceTimersByTimeAsync(5_000)
+    pipeline.pushMyAudio(new ArrayBuffer(1_600)) // route gate: STT音声時計へは入らない
+    pipeline.setSpeakPhase('idle')
+    for (let i = 0; i < 10; i++) {
+      pipeline.pushAudio(acousticFrame(i))
+      pipeline.pushMyAudio(acousticFrame(i, 0.2))
+    }
+    listenSessions[1].emit({
+      utteranceId: 'me-after-pause',
+      text: 'Please confirm the schedule.',
+      isFinal: true,
+      lang: 'en',
+      startMs: 50,
+      endMs: 100
+    })
+
+    expect(send).not.toHaveBeenCalledWith(IPC.M2R.TRANSCRIPT_REMOVE, {
+      id: 'me:g1:me-after-pause'
+    })
+    expect(pipeline.getStore().finalSegments()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'remote:g1:remote-before-pause' }),
+      expect.objectContaining({ id: 'me:g1:me-after-pause' })
+    ]))
+  })
+
+  it('取込停止後の同時刻remote speaker bleedはpiecewise時計で引き続き除外する', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(420_000)
+    const send = vi.fn()
+    const win = { webContents: { send } } as unknown as BrowserWindow
+    const pipeline = new ListenPipeline(() => win)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    pipeline.pushAudio(new ArrayBuffer(1_600))
+    pipeline.pushMyAudio(new ArrayBuffer(1_600))
+    pipeline.setSpeakPhase('recording')
+    await vi.advanceTimersByTimeAsync(5_000)
+    pipeline.setSpeakPhase('idle')
+    for (let i = 0; i < 10; i++) {
+      pipeline.pushAudio(acousticFrame(i))
+      pipeline.pushMyAudio(acousticFrame(i, 0.2))
+    }
+
+    listenSessions[0].emit({
+      utteranceId: 'remote-after-pause',
+      text: 'The quarterly budget review starts next Friday.',
+      isFinal: true,
+      lang: 'en',
+      startMs: 50,
+      endMs: 550
+    })
+    listenSessions[1].emit({
+      utteranceId: 'me-bleed-after-pause',
+      text: 'The quarterly budget review starts next Friday.',
+      isFinal: true,
+      lang: 'en',
+      startMs: 50,
+      endMs: 550
+    })
+
+    expect(send).toHaveBeenCalledWith(IPC.M2R.TRANSCRIPT_REMOVE, {
+      id: 'me:g1:me-bleed-after-pause'
+    })
+    expect(pipeline.getStore().finalSegments()).toEqual([
+      expect.objectContaining({ id: 'remote:g1:remote-after-pause' })
     ])
   })
 

@@ -100,8 +100,8 @@ describe('S47-1: 録音は既定オフ(文字起こし・議事録アプリが�
     await flush()
     await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
     const emitted = JSON.stringify(send.mock.calls)
-    expect(emitted).toContain('録音はOFFです')
-    expect(emitted).not.toContain('録音は開始されます')
+    expect(emitted).toContain('recording-off-preparing')
+    expect(emitted).not.toContain('recording-on-preparing')
     await pipeline.stop()
   })
 

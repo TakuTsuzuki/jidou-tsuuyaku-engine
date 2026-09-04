@@ -144,18 +144,13 @@ describe('Language Settings V2 Phase 1: sticky pair changes', () => {
     otherLanguage
   })
 
-  const expectValidPair = (value: LanguagePair): void => {
-    expect(value.otherLanguage === null || value.selfLanguage !== value.otherLanguage).toBe(true)
-  }
-
-  it('atomically swaps when self changes to the current other language', () => {
+  it('changes only self when self changes to the current other language', () => {
     const result = changeSelfLanguage(pair('ja', 'en'), 'en', SELECTABLE_LANGUAGE_IDS)
     expect(result).toEqual({
       ok: true,
       changed: true,
-      pair: pair('en', 'ja')
+      pair: pair('en', 'en')
     })
-    if (result.ok) expectValidPair(result.pair)
   })
 
   it('preserves the other language for a different self and when other is null', () => {
@@ -171,8 +166,6 @@ describe('Language Settings V2 Phase 1: sticky pair changes', () => {
       changed: true,
       pair: pair('ja', null)
     })
-    if (changedWithOther.ok) expectValidPair(changedWithOther.pair)
-    if (changedWithoutOther.ok) expectValidPair(changedWithoutOther.pair)
   })
 
   it('returns a typed no-op for the current self language', () => {
@@ -182,15 +175,14 @@ describe('Language Settings V2 Phase 1: sticky pair changes', () => {
       changed: false,
       pair: pair('ja', 'en')
     })
-    if (result.ok) expectValidPair(result.pair)
   })
 
-  it('rejects unknown, non-selectable, and invalid current pairs without producing same-language output', () => {
+  it('rejects unknown and non-selectable values while accepting an existing same-language pair', () => {
     expect(changeSelfLanguage(pair('ja', 'en'), 'es', FOUR_LANGUAGE_SUBSET)).toEqual({
       ok: false,
       reason: 'unknown_language'
     })
-    // S46: 同一ペアからの変更は正常動作(swap規則: next(ko)≠other(ja)なのでselfのみ変更)
+    // S46: 同一ペアからの変更もselfのみを変える
     expect(changeSelfLanguage(pair('ja', 'ja'), 'ko', SELECTABLE_LANGUAGE_IDS)).toEqual({
       ok: true,
       changed: true,
@@ -305,13 +297,13 @@ describe('Language Settings V2 Phase 2: V1 migration candidates', () => {
     })
   })
 
-  it('maps the legacy zh alias and repairs invalid/same other without changing self', () => {
+  it('maps the legacy zh alias and preserves an explicitly saved same-language pair', () => {
     expect(migrate({ languageSettings: { primaryLanguage: 'zh', defaultMeetingLanguage: 'zh' } })).toMatchObject({
-      preferences: { selfLanguage: 'zh-Hans', otherLanguage: 'en', selfLanguageSource: 'user' },
+      preferences: { selfLanguage: 'zh-Hans', otherLanguage: 'zh-Hans', selfLanguageSource: 'user' },
       issue: 'none'
     })
     expect(migrate({ languageSettings: { primaryLanguage: 'en', defaultMeetingLanguage: 'en' } })).toMatchObject({
-      preferences: { selfLanguage: 'en', otherLanguage: 'ja', selfLanguageSource: 'user' }
+      preferences: { selfLanguage: 'en', otherLanguage: 'en', selfLanguageSource: 'user' }
     })
   })
 

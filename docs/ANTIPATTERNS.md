@@ -24,6 +24,7 @@
 | 相手chに `I, I, I, I…` の同語反復・脈絡のない英文が出る | [AP-20](#ap-20) |
 | 議事録に参加していない会議の内容が出る | [AP-14](#ap-14) |
 | 議事録が直近の発言だけをまとめ、会議前半の主要論点が消える | [AP-39](#ap-39) |
+| 議事録で同じ主張・アクション・未解決質問が何度も反復する | [AP-64](#ap-64) |
 | 同時通訳の訳が数秒まるごと欠ける | [AP-07](#ap-07) |
 | 発話の語尾が切れる | [AP-08](#ap-08) |
 | 小さい声・小音量の相手発話が丸ごと拾われない | [AP-15](#ap-15) |
@@ -43,7 +44,7 @@
 | Apple言語データの確認が終わらず開始できない / 未対応言語で録音まで止まる | [AP-31](#ap-31) |
 | アプリ終了後も既定入力がNinjaMicのまま / 起動しても実マイクへ戻らない | [AP-32](#ap-32) |
 | 訳が「生成中…」の後に表示されず消える / 結合された長い発話だけ訳が出ない | [AP-33](#ap-33) |
-| APIキーが「未設定」に見える / クラウドに保存しても切り替わらない / 保存した会議が消えた | [AP-34](#ap-34) |
+| APIキーが「未設定」に見える / クラウドに保存しても切り替わらない / 保存した会議が消えた / 相手だけ文字起こしされない | [AP-34](#ap-34) |
 | E2Eのmeセグメントに意味不明な日本語が混ざる / 注入フレーズが部屋の会話と結合される | [AP-35](#ap-35) |
 | 復元失敗後にマイク無音固着 / 「自動復帰」告知だけで実態が戻らない / 再読込で字幕が消える | [AP-36](#ap-36) |
 | 追加言語で自分chだけ全滅 / 全角！？で訳が遅延 / 2言語目の速報訳が出ない | [AP-37](#ap-37) |
@@ -56,12 +57,17 @@
 | 署名済み.appを初回起動するとResourcesが増えdeep strict署名が壊れる | [AP-52](#ap-52) |
 | Electron buildは成功したのにartifact factoryがframeworkの絶対symlinkで停止する | [AP-53](#ap-53) |
 | 未認証なのにクラウド利用可に見える / 利用状況が永久待機 / Loginが反応しない | [AP-54](#ap-54) |
+| headerに操作と状態の丸いチップが並ぶ / スイッチの隣にON/OFFも出る | [AP-57](#ap-57) |
+| 「アプリが落ちた」が製品main / renderer / helper / test host / 正常終了のどれか判別できない | [AP-58](#ap-58) |
+| 1280pxの実ウィンドウだけ設定が孤立した段へ落ちる / ヘッダー状態が途中で切れる | [AP-59](#ap-59) |
 | (症状なし)状態のコピー・一覧の複製・境界の新経路を足すとき | [AP-36](#ap-36)〜[AP-38](#ap-38) **先に読む** |
 | 録音をOFF→ONすると前半のWAVが消える | [AP-40](#ap-40) |
 | 停止は成功表示だが語尾の文字起こし/翻訳が欠ける | [AP-41](#ap-41) |
 | 履歴をA→B→Aと移動したら最後のAが効かない | [AP-42](#ap-42) |
 | renderer内の別frame/navigationから課金・account IPCを呼べる | [AP-45](#ap-45) |
 | liveが通知なしで無音化 / helperは生存したまま出力停止 / Whisperが永久待ち | [AP-46](#ap-46) |
+| 自分の言語を変えると相手の言語がflip / 会議中の切替後に日英が逆・揺れる | [AP-60](#ap-60) |
+| test/main終了後もspeaker-embed-helperがPPID 1・高CPUで残る | [AP-62](#ap-62) |
 
 ---
 
@@ -1190,10 +1196,24 @@ PID 74003)。翌日ユーザーがそのウィンドウを正規アプリと誤�
 キー未設定→クラウド恒久非活性→「クラウドなし」、保存はすべて/tmpへ。UIに正規/検証起動の
 区別が無く、ユーザーには見分ける手段が無かった。
 
+**再発(2026-09-04)**: CommercialのUI確認用に`JIDO_E2E_UI_PARITY=1`かつ一時userDataで
+起動したprocessを画面確認後も残し、ユーザーがそのまま実会議を開始した。同flagでは
+`shouldStartSystemAudioTap`が意図的にfalseを返し、Startはremote tapを成功扱いのno-opへ
+置換する一方、実マイクとlocal Whisperは動く。実測は同一言語`ja/ja`、local mode、me final 15、
+remote final 0、`audio-tap` process 0。別の実機tap単体確認は`ok:true`だったため、言語・Whisper・
+TCCではなく**検証processを実会議に使える状態で残したこと**が原因である。タイトルmarkerだけでは
+誤使用を構造的に防げなかった。E2E/parity flagを外したCommercial実行版へ切り替え後は、
+`audio-tap`、remote/me各Whisper、`audio-feed`が同時に生存し、新しい`ja/ja`会議でremote final
+3件を確認した。
+
 **対処**: ①一時userData起動はウィンドウタイトルへ「検証用の一時プロファイル」を恒久表示
 (S42-4。ページ内容は不変=UI parity非影響) ②leave-openを持つハーネスは終了時kill指示を出力
 ③検証手順の完了条件に「インスタンス終了+temp userDataの削除」を含める。runlogへ「running
 PID」を書いて終わるのは未完了。
+
+**未閉鎖**: UI parity processを手動確認のため残す場合は、実会議のStartを有効にしないか、
+押しても成功状態へ遷移できない構造にする。通常の実音声確認は`JIDO_E2E_UI_PARITY`を外した
+専用runnerだけで行う。検証processの自動終了を既定にするまで、本項は再発防止済みと扱わない。
 
 **同性質の箇所**: mkdtempでuserDataを作るハーネス全部(`audio-self-test-real` /
 `cloud-credential-start` / `start-button-real` / UI parityハーネス)。leave-open機構を持つのは
@@ -1324,16 +1344,18 @@ T116(UID厳密一致+format必須検証)。
 「会議全体」と書いてあっても、モデルが見ていない発言は復元できない。前回状態も入力欠落を
 補うcoverage台帳ではなく、モデル任せの表示安定化にすぎなかった。
 
-**対処**: S49で議事録専用の全発言coverageを持つ。初回・既処理prefix変更・粒度変更は先頭から
-時系列チャンクで再構築し、通常更新だけ前回の全体状態へ新着suffixを統合する。UIの粒度も同じ
-main状態へ通し、表示と保存で別の要約規則を作らない。
+**対処**: S49(v3)で確定segmentを唯一の事実正本にした。初回・既処理prefix変更は全件、通常更新は
+新着suffixを上限内チャンクで独立抽出し、生成済み議事録を次の入力へ戻さない。実在IDと完全一致quoteを
+検証した候補だけを単一台帳へ追加し、候補欠損時は原文pointへ縮退する。Liveと自動保存はこの台帳から投影する。
+手動の詳細議事録は読み物としての編集を行うため別経路に分け、全生成項目を実在evidence IDに結び付ける。
 
 **同性質の箇所**: 翻訳・通訳・状態推定・議事録は同じ文字起こしを読むが、必要な時間範囲と
 欠落許容度が違う。共通コンテキストを新しい消費者へ渡す前に、「先頭を落としてよいか」と
 「全入力を処理済みと証明できるか」を明示する。
 
 **前提**: 全発言を毎更新で再送すると長時間会議の原価が二乗化するため、ID・本文が一致する
-既処理prefixだけを前回の統合状態で代替できる。prefixが変わった場合は安全側に全再構築する。
+既処理prefixは検証済み台帳で代替する。モデルが作った文章は代替根拠にしない。prefixが変わった場合は
+台帳を捨てて全再構築する。
 
 **関連**: S49 / S36-1 / [CORE-0](PRINCIPLES.md#core-0) / [CORE-0b](PRINCIPLES.md#core-0b) /
 [CORE-6](PRINCIPLES.md#core-6)
@@ -1737,6 +1759,281 @@ driverへ通常client APIでアクセスし、nmws readとnmwd→nmwr correlatio
 
 **関連**: S56 / S48-2 / [CORE-0](PRINCIPLES.md#core-0) /
 [CORE-0b](PRINCIPLES.md#core-0b) / [CORE-3](PRINCIPLES.md#core-3)
+
+---
+
+## AP-57
+
+### 操作と状態を同じcapsuleで並べ、switchにON/OFF文字も足す
+
+**症状**: Commercial未認証headerに「ログイン」「ログイン後に利用状況」
+「モード: ローカル」「クラウド利用: ログイン後に確認」が同じ丸い枠で並び、
+押せるものと読むだけのものを瞬時に判別できない。録音と同時通訳は囲い付きチップ内で、
+switchのノブ位置に加えて`ON`/`OFF`も表示し、一つの状態を二重に説明していた。
+
+**根因**: server側で必要なauth / quota / mode / entitlementの状態機械を、そのまま
+1状態=1badgeとして画面へ全部投影した。データの正しさは確保したが、ユーザーの
+次の操作と意思決定に必要な事実へ統合しなかった。またswitchのvisual stateを
+状態表現と信頼せず、文字で重複させた。
+
+**対処**: S26-7(v3)。未認証Commercialはplainな「ローカル処理」と「ログイン」
+1操作に統合。認証後も残量/再確認/チャージの実効actionを1つだけ表示する。
+録音と同時通訳はplain label+switchとし、ON/OFF文字と個別capsuleを削除。
+1440 / 934 / 320pxの実Electron描画で、単一action、ターゲット中心hit、横はみ出し0、
+意図的な行再配置を検査する。
+
+**同性質の箇所**: setupの診断バッジ、残高警告、provider mode、デバイス状態、
+処理中メッセージ。新しいbackend状態を追加しても直接badgeを1個増やさず、
+「今表示すべき事実」「今可能な操作」へ畳み込む。
+
+**前提**(CORE-0b): 詳細のauth / quota / entitlement状態は失わず、account sheetと
+accessibility attributeが所有する。headerは全状態の監視盤ではなく、会議中の次の行動を
+数秒で判断するツールバーである。
+
+**関連**: S26-7(v3) / S31-2(v2) / S47-1 / S54-1 /
+[CORE-0](PRINCIPLES.md#core-0) / [CORE-0b](PRINCIPLES.md#core-0b)
+
+---
+
+## AP-58
+
+### consoleとOS crash reportだけでprocess lifecycleを推測する
+
+**症状**: 「頻繁にクラッシュする」という申告に対し、DiagnosticReportsにはUIテスト用の
+`com.github.Electron` SIGABRT、unified logには`osascript`による正常Quit、製品側には
+二重起動を即終了するprocessが同時に現れる。個々の記録は正しくても、run単位の開始・window表示・
+期待終了・正常closeが結ばれていないため、製品mainの異常終了と検証harnessを断定できない。
+
+**根因**: rendererの`render-process-gone`とmainのlast-resort handlerはconsoleだけへ出し、
+main自身のSIGKILL/電源断では終端行を残せなかった。正常終了のclosed markerもなく、OSが`.ips`を
+作らない終了は「crash reportなし」以上に分類できなかった。
+
+**対処**: S57。single-instance取得後のprimaryだけがcontent-freeなrun journalとatomic active markerを
+非同期で作る。正常cleanupだけmarkerを消し、残ったmarkerは次回起動で
+`previous-run-unclean`へ変換する。renderer/helperのreason+exit codeとmain例外classを同じrun IDへ束縛する。
+ログは256KiB×2本に制限し、書込失敗で起動や会議を止めない。
+
+**禁止**: `Error.message`/stack、child service name、argv/env、URL、audio/transcript/prompt、
+provider responseを「調査に便利だから」とjournalへ足さない。原因の本文が必要なら、本人同席の
+一時診断を別authorityで行い、この常設ログのschemaを広げない。
+
+**同性質の箇所**: native helperの生死、renderer再読込、cleanup timeout、OS update/reboot、
+検証用Electron。process名や`.ips`ファイル名だけで製品事故へ帰属させず、artifact/bundle/parent/runを照合する。
+
+**関連**: S57 / S30-11 / S42-4 / S52-16 /
+[CORE-0](PRINCIPLES.md#core-0) / [CORE-0b](PRINCIPLES.md#core-0b)
+
+---
+
+## AP-59
+
+### outer viewportだけを見て、左右パネルを引いた実ヘッダー幅を試さない
+
+**症状**: 1280×640の通常ウィンドウで、開始・保存・同時通訳・言語・状態・設定が
+自然折返しに任される。設定だけが孤立した2段目へ落ち、状態文は途中で切れ、Personalには
+設定内と重複する「料金と利用状況」CTAまで会議中のツールバーへ残る。一方、1440 / 934 / 320pxの
+既存スクリーンショットは整って見える。
+
+**根因**: breakpointをouter viewportの代表値として選び、240pxサイドバーを除いた
+`main-region`の実幅約1035pxを試していなかった。旧960px境界の直上だけbase flexへ戻り、
+ブラウザ任せの自然折返しが操作階層を壊した。Personal固有CTAも「共有componentを使える」ことを
+「会議中に常時表示すべき」と取り違えた。
+
+**対処**: S26-7(v4)。container queryを1120pxから明示gridへ切り替え、標準1280×640で
+開始・設定・状態を同一行、言語を専用行へ固定する。Personalの課金説明は設定内へ一本化する。
+E2Eはouter幅だけでなく実ウィンドウ1280×640で、横はみ出し0、設定と開始の同一行、言語の次行、
+Personal課金CTA 0を座標で検証し、同じ実描画をスクリーンショット確認する。
+
+**禁止**: 端点のdesktop / tablet / narrowだけを撮って中間帯を推測する。flexの自然折返しを
+「レスポンシブ対応」と数える。設定から到達できる低頻度説明を会議中の主要ツールバーへ重複させる。
+
+**同性質の箇所**: 右パネル開閉後、サイドバー幅の復元後、OS表示倍率、長いローカライズ文字列、
+認証後の残量CTA。outer viewportが同じでもコンテナ幅が変わる経路を同じbandで検証する。
+
+**関連**: S26-7(v4) / [AP-57](#ap-57) /
+[CORE-0](PRINCIPLES.md#core-0) / [CORE-0b](PRINCIPLES.md#core-0b)
+
+---
+
+## AP-60
+
+### 言語selectorの片方を変えると反対fieldとSTT言語が巻き込まれる
+
+**症状**: `other=en, self=ja`で自分だけをEnglishへ変えると、相手が日本語へ
+flipした。会議中の変更後は、日本語を英語として、英語を日本語として認識するなど、
+UIと実行中セッションが一致しなかった。
+
+**根因**: 4つの「便利な内部状態」が、selectorは独立入力という契約を壊した。
+
+1. `changeSelfLanguage` がnext===otherを自動swapと解釈し、未編集のotherまで変えた。
+2. 録音開始の`sttHint`と`ListenOptions.myLang`が別の言語SSOTになり、初回だけ具体値、
+   ライブ切替・provider切替・障害復帰は`auto`という経路差ができた。
+3. same-language/`other=null`の保存callbackをruntime境界で捨て、UI/永続値だけが更新された。
+4. same/nullのcleanup中に新しいdistinct revisionが来ても世代を進めない分岐があり、
+   遅延した古いcleanupが最新pairを上書きできた。
+
+**対処**: 各selectorを「対象fieldだけを置換する純関数」にし、same-languageをUI・保存・
+V1 migration・Listenの全境界で保持する。汎用Listenのme STTは`ListenOptions.myLang`だけから
+exact hintを作り、別`sttHint`を撤去する。保存成功した全revisionをruntimeへ渡し、distinct pairは
+翻訳epoch、same/nullはphrase boundaryでPersonal/local/relay通訳を物理停止+exact Listen pairとする。
+最後のauthorized mode/path/application basisはcontroller内だけに会議終了まで保存し、後続distinctで
+new epochを再構築する。どの受理revisionでも単調generationを進め、古いasync cleanup/boundaryは
+反映前に認可を失う。
+
+**検証上の罠**: 最終的な保存値だけをassertしても、STTセッション内のhintと遅延callbackは
+見えない。UI commandの反対field不変、V1 same pair復元、初回/ライブ/provider/障害復帰の
+`channel=my` request、same/null→distinctとdistinct→same/nullの両交差、
+distinct→same/null→distinctの通訳物理停止/再構築を、個別のoracleで見る。
+
+**同性質の箇所**:
+
+- Header/Settings、preferences service/store/migration、IPC composition rootは全て同exact pairを通す。
+- 汎用Listenのremoteは`otherLanguage`(未指定だけ`auto`)、meは`selfLanguage`を初回・切替・復帰の
+  全sessionで使う。
+- translation capabilityは異なる2言語が必要な機能境界のため、`languageProfile`/relay/
+  `translationFeatureAvailability`のsame-language拒否は正しい。この拒否をpreferences/Listenへ広げない。
+- `speak/consecutive.ts`と`pipeline/simul/SourceTracker.ts`の`language:'auto'`は、マイクに混入した
+  相手発話を判定して拒否するsource-isolation経路である。exact selfで相手音声を強制認識すると
+  意味ゲートを素通りし得るため変えない。
+
+**前提**(CORE-0b): 言語selectorはユーザーの明示入力であり、同じ言語の組み合わせも議事録として
+正当。翻訳・通訳の可否は選択可否と分け、機能開始境界でだけ判定する。
+
+**関連**: S1-1 / S11-10 / S11-14 / S46-1 / [CORE-0](PRINCIPLES.md#core-0) /
+[CORE-0b](PRINCIPLES.md#core-0b) / [CORE-4](PRINCIPLES.md#core-4) /
+[CORE-5](PRINCIPLES.md#core-5)
+---
+
+## AP-61
+
+### process tap aggregateへ物理出力を混ぜ、readyをstatusだけで確定する
+
+**症状**: YouTubeを再生しても相手chのローカル文字起こしがほぼ出ない。録音を有効にすると
+remote WAVは約1秒ごとに0.300秒だけ増え、wall/audio比≈0.366、drift>500msでpartが連発した。
+残った短片をwhisperへ渡すため、長い無関係文や別言語音写も発生した。
+
+**根因**: `audio-tap`がprocess tapに加えてmacOS既定物理出力をaggregate subdeviceへ追加していた。
+Bluetoothヘッドセットのマイクが開くと物理出力はHFP 16kHz、process tapは48kHzのままになり、
+aggregateがInput/Output化してHAL IO threadが競合した。さらにconverterがtap ASBDでなく物理側
+nominal rateを採用した。mainはhelperの`ok:true`だけでreadyを返したため、PCM 0でもUIは準備完了だった。
+
+**対処**: S58-1。aggregateをtap-onlyにし、tap ASBDを唯一のclock authorityにした。main readyは
+最初の完全な正規化PCM frame送達まで保留し、relaunchも10秒内の最初のPCMを必須とする。
+stabilityはstatusでなくPCM後から数える。実Personal/TCC文脈で20.85秒wallに20.85秒remote、
+part 0、Input-onlyを確認した。
+
+**二次症状と境界**: remote音声が実マイクへ小さく回り込むと、独立whisperの推論完了順によって
+me finalが先着する。同時刻mic/remoteの短区間を別々に推論すると本文hashは一致したが、到着差は
+10秒を超え、旧S19は「最後のme 1件」しか後着照合せず取り逃がした。音量比だけでmic PCMを
+ゼロ化すると小声の真正発話も失うため禁止。時刻+本文だけでも、同時に同文を話した真正meを
+speaker bleedと断定できない。S58-2はPCM不変のまま、piecewise STT音声時刻+本文+bounded
+in-memory正規化PCM相関で全historyを照合し、3証拠のどれかが欠ければ保持する。
+
+**session死の継ぎ目**: Journal cursorはSTTへの`sendAudio`時点ではfinal受領を意味しない。final前に
+providerが死んだ場合は、確定済みの最終`final.endMs`以降の未確定tailだけを、capture時刻付きで
+最大26秒replayする。確定済み音声まで固定長で巻き戻し、再認識した本文でdedupeする設計は、本文が
+変わると重複/矛盾文を残すため禁止。error時刻からcapture時刻を逆算しない。
+
+**前提**: process tapはaggregate自身の入力stream/clock sourceである。remote/meの推論queueは独立し、
+final到着壁時計は同一音声の同一性を示さない。真正同時発話を守るため、音量の大小は破棄根拠にしない。
+
+**関連**: S58 / [CORE-2](PRINCIPLES.md#core-2) / [CORE-4](PRINCIPLES.md#core-4) /
+[AP-06](#ap-06) / [AP-14](#ap-14)
+
+---
+
+## AP-62
+
+### native推論中のhelperへSIGTERMだけを送り、終了確認前に追跡を外す
+
+**症状**: `speaker-embed-helper`がtest/main終了後もPPID 1で残り、複数processが長期間CPUを消費する。
+Listenやテストを繰り返すほど本数が増える。
+
+**根因**: sherpaの同期`compute()`をhelperのstdin/SIGTERMを扱う同じNode threadで実行していたため、
+native call中は終了handlerもstdin EOFも処理できなかった。Electron側もrequest/startup timeoutで
+childを追跡から先に外してSIGTERMを1回送るだけで、終了確認なしに次世代をspawnした。
+応答しない旧世代は以後どのownerからも到達不能になった。
+
+**対処**: S59。同期native推論をworker threadへ隔離し、親helperのI/O/終了loopを常時応答可能にする。
+親pipe EOFとSIGTERMはrequestの完了を待たずhelper全体を終了する。Electron側の失敗・closeは
+副作用を持たない埋め込みchildを強制終了してから参照を捨て、retryで世代を重ねない。
+
+**同性質の箇所**: native addon/Swift helper/workerへ同期処理を委譲する全process。`kill()`の戻り値を
+cleanup完了と数えず、(a) control handlerが重処理と別threadで動く、(b)親消失をEOFで検知する、
+(c)ownerが有界な強制終了を持つ、の3点を確認する。whisper-server等の外部service ownershipは
+ポート/登録簿を持つ別classであり、今回のinstance childと同じ回収方法へ統合しない。
+
+**前提**: speaker embeddingはローカル・再計算可能・永続副作用なしで、停止時にin-flight結果を
+失っても表示は`S?`へ縮退できる。したがって応答しないchildの強制終了は、孤児化より損失が小さい。
+
+**関連**: S59 / [CORE-0](PRINCIPLES.md#core-0) / [AP-09](#ap-09) / [AP-46](#ap-46)
+
+---
+
+## AP-63
+
+### 技術errorと負荷の異なるモードを1行Headerに押し込む
+
+**症状**: 起動直後のHeaderで「ローカル処理セットアップ未完了」と`Command failed`、
+絶対path、ABI詳細が操作の間に入り、文字が潰れる。ブーストと同時通訳を同一状態として扱うと、
+高性能な文字起こしは続けたいが自分の言葉で話したい利用者が、送信だけを止められない。
+
+**根因**: `Error.message`をそのまmainから汎用statusへ流し、最高密度のHeaderを診断consoleとして使った。
+また、処理レーンの選択（クラウド送信・利用枠消費）と、翻訳AI音声の相手への送出を独立した状態として
+モデル化せず、デスクトップ幅だけの目視で完了判定した。
+
+**対処**: S26-7(v7)/S31-2(v4)/S61-2(v3)。公開statusは分類済み`AppSystemIssue`とし、Headerは
+「問題があります」だけを表示して詳細面へ進む。ブーストはstateful button、同時通訳はBoost中のみ現れるswitchとする。
+利用枠は現在の機能（文字起こし/逐次/同時）の単価で残り時間を投影する。Electron実描画で
+1440/934/320pxとdark/lightを固定し、全controlのビューポート逸脱、重なり、操作可否を座標とhit-testで失敗させる。
+
+**同性質の箇所**: 起動診断、provider/STT/保存error、認証・残高・接続の複合状態。
+ユーザー面にraw exception、コマンド、path、token/secretを直接出さない。省略するだけでなく、安定codeと
+次の行動がある文言へ変換し、必要な詳細は密度の低い専用面で開示する。
+
+**関連**: S26-7(v7) / S31-2(v4) / S32-4(v4) / S61-2(v3) /
+[CORE-0](PRINCIPLES.md#core-0) / [CORE-4](PRINCIPLES.md#core-4)
+
+---
+
+## AP-64
+
+### 生成済み議事録を事実として再投入し、反復を自己増幅させる
+
+**症状**: 2026-09-04の日本語同士のlocal会議で、一つの主張が「主張」に5回以上、
+「未解決の問い」に6回以上並び、同じ文がアクションにも現れた。
+発言ログは両話者とも増え続けており、破損は議事録だけに発生した。
+
+**根因**: 旧`LiveMinutesGenerator`はモデルが直前に作った自由文JSONを
+「正しい累積議事録」と宣言して次回プロンプトへ渡した。
+反復や誤分類を構造検査せず`normalizeLiveMinutes`の型変換だけで受理したため、一度混入した誤りが
+次の生成で事実扱いされ、更新ごとに増幅した。
+同時に、1チャンクを推定2,000 tokenまで許す一方、Apple FM adapterは6,000文字を超えたpromptの
+先頭を黙って切っていた。
+実会議の170確定発言では最初のチャンクが7,976文字となり、モデルへ渡す前に1,976文字が消える条件だった。
+
+**対処**: S49(v3)で自由文の累積要約方式を撤廃した。
+LLMは新着segmentの分類候補だけを返し、mainが実在segment IDと同じチャンク内の完全一致quoteを検証する。
+台帳本文は確定segment原文からだけ作り、生成文を次の入力へ戻さない。
+全項目を単一の重複判定へ通し、一つの事実をLive内の複数sectionへ配置しない。
+入力はtoken上限と文字上限の両方で事前分割し、adapter自体も超過を明示失敗する。
+詳細議事録は同じLive文字列を引き伸ばさず、S49-3の別パイプラインで生成する。
+同一話者の反復segmentを前処理し、各chunkの議題・概要・詳細・決定・作業・参加者に
+対象chunk内のevidence IDを必須化する。モデルの話者名は会議入力に実在する候補だけを採用し、
+不明時は音声レーンの匿名IDへ縮退する。1chunk失敗はその範囲の原文項目へ縮退し、全ファイルを失わない。
+
+**同性質の箇所**: 会議状態、プロファイル蒸留、翻訳ダイジェストなど、モデル出力を次回入力へ使う全機構。
+表示安定化と事実正本を同じフィールドへ担わせず、原文ID、検証済み派生物、表示投影を分ける。
+provider adapterでの黙示切り詰めはconsumerを問わず禁止する。
+
+**前提**: Live用LLMの意味分類そのものに完全性は仮定しない。
+検証できない候補は確定segment原文のpointへ縮退するため、要約性より捏造と欠落の回避を優先する。
+詳細版は文脈補正と話者推定を意図して許可するため、要約文が原文と完全一致することは求めない。
+その代わり根拠ID、入力内話者候補、推定表示を保ち、生成文を次回の事実正本にはしない。
+文字起こし自体の誤認識はS1系の別境界である。
+
+**関連**: S49(v3) / S30-1 / R9(v3) / [AP-39](#ap-39) /
+[CORE-0](PRINCIPLES.md#core-0) / [CORE-0b](PRINCIPLES.md#core-0b) / [CORE-6](PRINCIPLES.md#core-6)
 
 ---
 

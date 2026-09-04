@@ -101,7 +101,7 @@ async function main(): Promise<void> {
     console.log('実録音 vs 合成別話者   :', stats(cross))
     console.log(`現行 similarThreshold=${config.diarize.similarThreshold} margin=${config.diarize.margin}`)
   } finally {
-    client.close()
+    await client.close()
   }
   process.exit(0)
 }

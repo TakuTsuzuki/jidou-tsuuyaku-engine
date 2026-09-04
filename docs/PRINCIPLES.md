@@ -32,6 +32,7 @@
 | [CORE-4](#core-4) | 音声形式とSTT要求の正規化 | システム |
 | [CORE-5](#core-5) | 特定言語ペアをハードコードしない | システム |
 | [CORE-6](#core-6) | 顧客体験と性能が最優先(お金は後からついてくる) | 価値判断 |
+| [CORE-7](#core-7) | UIは利用者の仕事と状態空間を一つの正本から投影する | UI/UX |
 
 > **接頭辞の注意**: 全体原則は `CORE-n`。コード中の `INV-1`〜`INV-4` は
 > **SimulEngine の逐語コミット不変条件**(`commitPolicy` / `guardAppend` / finalize完走)と
@@ -52,7 +53,7 @@
 
 | # | 直した対象 | 広げなかった対象 | 結果 |
 |---|---|---|---|
-| 1 | 相手chのSTT言語固定([AP-06](ANTIPATTERNS.md#ap-06)) | 自分chは `auto` のまま | 自分ch側の暴走リスクが残存 |
+| 1 | 相手chのSTT言語固定([AP-06](ANTIPATTERNS.md#ap-06)) | 自分chは `auto` のまま | 自分ch側の暴走リスクが残存したが、2026-09-02に[AP-60](ANTIPATTERNS.md#ap-60)でListenの全lifecycleへ自分選択値を適用 |
 | 2 | whisper のch別プロセス化([AP-03](ANTIPATTERNS.md#ap-03)) | Apple FM は単一プロセスのまま | [AP-01](ANTIPATTERNS.md#ap-01) 翻訳 0.6s→**19.4s** |
 | 3 | 逐次翻訳をFMから退避(S30-9) | 議事録・LiveMinutes のFM共有は残置 | 構造的保証が無いまま → S30-15 で解消 |
 | 4 | 議事録を5分に1回へ低頻度化(S30-13) | プロセス分離という構造対処はせず | 症状の緩和のみ → S30-15 で解消 |
@@ -90,9 +91,10 @@ FM を全レーンで分離)。**インスタンス修正がクラス修正へ�
 **なぜ**: 決定だけが記録され前提が失われると、**前提が消えた後も決定だけが生き残る**か、逆に
 **生きている決定が「古い残骸」に見えて壊される**。両方が実際に起きた。
 
-- 「自分chのSTTは `auto`」は記録されていたが、前提(=ユーザーは相手の言語でも直接話す /
-  whisper は判定と書き起こしを1パスで行える)が未記録だった。結果、Apple 導入後に
-  「whisper は撤廃済みの残骸」と誤読され、**動いている設計を壊す提案が出た**(2026-08-11)
+- 「自分chのSTTは `auto`」は、ユーザーが相手言語でも直接話すという前提で選ばれた。
+  しかし議事録用途ではselectorの値が後続STTの契約であり、その前提は消滅した。
+  2026-09-02以降、汎用Listenは自分選択値をexact hintとし、音声混入を判定する逐次/同時通訳の
+  source-isolation経路だけが、別の明示前提で`auto`を維持する([AP-60](ANTIPATTERNS.md#ap-60))。
 - 「whisper-server はch別プロセス」は前提(=推論が単一 mutex で直列化する)が本文に
   埋もれていたため、同じ性質を持つ Apple FM へ一般化されなかった([AP-01](ANTIPATTERNS.md#ap-01))
 
@@ -121,7 +123,7 @@ ANTIPATTERNS.md の各エントリ。**「前提」欄が空のエントリを�
 | レーン | ローカルモード | クラウドモード | 分離 |
 |---|---|---|---|
 | 聞く・相手ch | `whisper-server:8178` | Personal/BYOK=OpenAI Realtime STT(相手ch専用WS) / Commercial=relay `lane=remote` / 非活性は`whisper-server:8178`へ縮退(S32-1/S39) | ✅ 専用プロセス / cloud provider lane |
-| 聞く・自分ch | `whisper-server:8179`(auto固定。理由は [AP-06](ANTIPATTERNS.md#ap-06)) | Personal/BYOK=OpenAI Realtime STT(自分ch専用WS) / Commercial=relay `lane=my` / 非活性は同左 | ✅ 専用プロセス / cloud provider lane |
+| 聞く・自分ch | `whisper-server:8179`(保存済み`selfLanguage`をexact hint) | Personal/BYOK=OpenAI Realtime STT(自分ch専用WS、同exact hint) / Commercial=relay `lane=my` / 非活性は同左 | ✅ 専用プロセス / cloud provider lane |
 | 逐次通訳・STT | `whisper-server:8179`(**自分chと同一プロセス**) | Personal/BYOK=OpenAI Realtime STT(Speak専用WS) / Commercial=relay mode=`consecutive`, `lane=my` / 非活性はローカル欄と同じ | ⚠️ whisper経路のみ**共用**。下記の前提つき |
 | 字幕翻訳 | `translate-apple` lane=`listen` | Personal/BYOK=OpenAI LLM / Commercial=relay `translation_result`(remote/my) | ✅ S30-3 / S30-9 / S39 |
 | 逐次通訳・翻訳 | `translate-apple` lane=`speak` | Personal/BYOK=OpenAI Rewriter / Commercial=relay mode=`consecutive`, `translation_result(my)` | ✅ S30-9 / S39 |
@@ -220,6 +222,9 @@ rendererに音声資産は残っておらず、残るは段階4c(残渣掃除・
   AudioJournal(120s リング, S1-12)へ入る
 - 破棄判定は `src/shared/langs.ts` の `gateSttEvent`(純関数)に一元化。
   partial・final の**全経路**がここを通る。final 破棄時は孤児 partial を `TRANSCRIPT_REMOVE` で消す
+- 二重レーンの同一音声だけは、STT後の純関数 `src/shared/crossLaneEcho.ts` が
+  **音声タイムラインの重なり+remote原文との本文一致+in-memory PCM相関**で判定する。
+  同時刻・同文だけでは音響的同一性を証明できない。音量比でPCMをゼロ化・破棄しない
 - 送出音声を堰き止め得る部品(SilenceGate 等)は**フェイルオープン必須**
   (適応閾値+一定時間無転送で自動バイパス+警告)
 
@@ -227,7 +232,9 @@ rendererに音声資産は残っておらず、残るは段階4c(残渣掃除・
 [AP-03](ANTIPATTERNS.md#ap-03)
 
 **守っているテスト**: `tests/audioJournal.test.ts` / `tests/listenGate.test.ts` /
-`tests/langs.test.ts` / `tests/flowMonitor.test.ts`(流量の自己監視, S14)
+`tests/langs.test.ts` / `tests/crossLaneEcho.test.ts` / `tests/crossLanePcm.test.ts` /
+`tests/listenThread.test.ts` /
+`tests/flowMonitor.test.ts`(流量の自己監視, S14)
 
 **前提**: 意味層で捨てるということは、**無駄な推論コストを払う**ということ。これは意図的な
 トレードオフであり、「重いから音声層で間引く」という最適化を持ち込んではいけない。
@@ -276,6 +283,7 @@ rendererに音声資産は残っておらず、残るは段階4c(残渣掃除・
 1. 音声は **PCM16 / 16kHz / mono** に正規化してからパイプラインへ渡す
    (Realtime通訳のみ内部で24kHzへ変換)
 2. **STT への要求は `language` を必ず明示する**('auto' を含む)
+3. process tapの変換元sample rateは**tap ASBDだけ**を正とし、物理出力のnominal rateを混ぜない
 
 **なぜ**: (2) を省略すると whisper-server は **en 固定**になり、日本語音声に対して
 英語の幻覚訳が出る。無音のまま気づかないのではなく、**もっともらしい誤りが出る**ため
@@ -284,12 +292,16 @@ rendererに音声資産は残っておらず、残るは段階4c(残渣掃除・
 **適用箇所**: `src/main/pipeline/stt/whisperClient.ts`(`form.append('language', language)`)/
 `src/main/pipeline/stt/openaiSpeech.ts`(`buildTranscriptionSessionUpdate`。'auto' だけを
 フィールド省略=Realtimeの多言語自動判定へマップし、**省略を書けるのはこの関数の中だけ**)/
-`src/shared/wav.ts` / `src/main/pipeline/capture/`。E2E注入経路も同じ形式に揃える。
+`src/shared/wav.ts` / `src/main/pipeline/capture/` / `scripts/audio-tap.swift`。
+E2E注入経路も同じ形式に揃える。
 
-**破った事故**: 英語幻覚訳(S1系。language 省略時)
+**破った事故**: 英語幻覚訳(S1系。language 省略時) / Bluetooth HFPの16k物理clockを
+48k process tapへ誤適用し、remote PCMがwall時間の約3割だけ届いた(S57-1)
 
 **守っているテスト**: `tests/wav.test.ts` / `tests/streamingSession.test.ts` /
-`tests/openaiSpeech.test.ts`(S32-1: 'auto'の省略マップと具体言語の明示)
+`tests/openaiSpeech.test.ts`(S32-1: 'auto'の省略マップと具体言語の明示) /
+`tests/listenThread.test.ts`(自分選択値を初回・ライブ切替・provider切替・障害復帰の全経路で維持) /
+`tests/audioTapSource.test.ts` / `tests/systemTap.test.ts`
 
 **前提**: whisper は `language` 引数で auto を受け付け、**判定結果を応答に含めて返す**
 (`json.language`)。この1パス特性が [AP-06](ANTIPATTERNS.md#ap-06) の設計を成立させている。
@@ -322,9 +334,9 @@ RT出力言語のライブ追従を追加)/ Apple FM の `unsupportedLanguageOrL
 **守っているテスト**: `tests/langs.test.ts` / `tests/appleMt.test.ts`(zh→ja のケースを含む)/
 E2E V3(ja→en / en→ja / zh→ja)
 
-**前提**: 新profileのUI/session producerが扱う対応言語は具体的な ja / en / zh だけである。
-相手側`auto`はLanguage Settings V2 migration/history読込に限り、通訳先へ使わない。自分chのSTT内部認識方法が
-`auto`なのはUI言語値とは別の理由であり、[AP-06](ANTIPATTERNS.md#ap-06)の意味ゲートを通す。
+**前提**: UI/session producerが扱う言語はstatic catalogの具体IDである。
+相手側`auto`は`otherLanguage=null`のListen文字起こしだけに写し、通訳先へ使わない。
+汎用Listenの自分chは`selfLanguage`をexact hintにし、初回・切替・障害復帰で別のヒント状態を持たない。
 
 ---
 
@@ -363,6 +375,80 @@ R10で改訂中)。
 伴うこと。上界が書けなくなった経路には本原則の「受容」を適用しない ③CORE-1
 (レーンは互いをブロックしない)の課金版という位置づけ——課金レーンもまた
 通訳レーンをブロックしてはならない。
+
+---
+
+## CORE-7
+
+### UIは利用者の仕事と状態空間を一つの正本から投影する
+
+**規則**: コンポーネントを書く前に、利用者がその場で終えたい仕事、現在の料金と権限、
+プライバシー上の意味、起こり得る状態を確認する。
+既存仕様は入力であり、正しさの証明ではない。
+現行の商品と利用者の仕事に合わなければ、仕様と受入条件を先に直す。
+
+画面は次の一方向だけで構成する。
+
+```text
+domain owner → typed state → pure presentation selector → component
+```
+
+状態は正常時だけでなく、入場前、待機中、処理中、成功、縮退、確認不能、終了処理中、
+再試行待ちを列挙し、同時に成立しない組合せを判別共用体で表せないようにする。
+Header、設定、アカウント、料金、確認画面は同じ状態snapshotとselectorを使う。
+各画面が認証、残高、provider、処理状態を独自に再解釈してはならない。
+外部効果が完了する前に、成功、停止、ローカル復帰を表示しない。
+
+一つの画面には一つの主要な仕事と一つの主actionを置く。
+表示順は「現在どうなっているか」「次に何をすればよいか」「必要なら理由」とし、状態と次のactionを一目で把握できるようにする。
+判断に使わない説明、重複した状態、装飾、選択肢は削る。
+詳細、内部診断、法的補足は必要な時に開ける場所へ退避し、主要面へ常時並べない。
+内部command、provider名、stack traceを利用者向けエラーとして露出せず、主要面は一文と一actionで示す。
+トーンは落ち着き、率直さ、精密さを保ち、誇張した訴求や遊びの装飾で重要度を作らない。
+色とmotionは状態または操作結果を伝える場合だけ使う。
+
+情報が収まらないときは、文言と構造を減らす。
+文字を小さくする、途中で切る、低コントラストにする方法で解決しない。
+狭幅、200% zoom、長い翻訳文でも主要状態とactionが隠れず、スクロール後も現在地を失わない構造にする。
+
+controlは意味に合わせる。
+その場の実行はbutton、選択中かどうかの反転はpressed toggle、永続設定はswitch、有限の選択はselectかradioを使う。
+ログイン、購入、再確認など次の一手がある操作を行き止まりのdisabledにしない。
+反復する有界リスクの操作へ確認を置く場合は、利用者が以後の確認を省略できるようにする。
+
+課金導線は、価値が必要になった瞬間にだけ提示する。
+未ログインや残高不足でもローカル作業を失わせず、何が解禁され、何を消費し、データが端末外へ出るか、
+どの市場通貨で支払うかを同じ導線で明示する。
+
+**なぜ**: 2026-09-03から09-04のUI改訂では、旧仕様の「クラウド正式版／ローカルbeta」が
+商品実態と逆転し、Boost操作が設定や料金画面の行き止まりへ分岐していた。
+さらに、同じ処理状態を各画面が別々に解釈したため、クラウド停止後も利用枠使用中と表示する、
+終了処理前にローカル復帰を表示する、未ログイン操作が反応しないという矛盾が生じた。
+説明を足しても、状態と表示の所有者が分かれたままでは矛盾を防げない。
+
+**適用箇所**:
+
+- Header、発言ログ、字幕、議事録、設定、初回導線、アカウント、料金、確認、障害回復の全画面。
+- 処理状態の正本は[rootの処理モード状態モデル](../../docs/product/PROCESSING-MODE-STATE-MODEL.md)とし、renderer固有の状態projectionを増やさない。
+- 視覚言語と操作配置は[コクピット設計](DESIGN-UI-COCKPIT-V2.md)を具体値の正本とし、本原則へ寸法や文言を複製しない。
+- edition差は明示されたcapability、料金、権限から導き、PersonalとCommercialで共通の仕事を別componentにしない。
+- 文言変更は日本語だけで閉じず、全対応言語、長文化、右から左へ書く言語、same-language pairを同じ状態fixtureで確認する。
+
+**破った事故**: [設定と言語と発言ログの最終統合記録](runlogs/RUNLOG-SETTINGS-LANGUAGE-TRANSCRIPT-INTEGRATION-2026-09-04.md)に、
+古い商品表現、raw error、Boostと同時通訳の不整合、認証と残高の二重解釈、小さい文字と過剰説明、
+日本語だけでは発見できなかった英語表示の欠落を記録している。
+
+**守っているテスト**: `tests/processingState.test.ts`と`tests/processingStateOwner.test.ts`が状態とowner、
+`tests/headerPerformanceMode.test.tsx`と`tests/settingsCloudTransition.test.tsx`が主要操作、
+`tests/billingSurface.test.tsx`と`tests/authEntrySheet.test.tsx`が課金と認証の回復導線を検査する。
+`tests/e2e/sharedUiParity.e2e.ts`、`tests/e2e/commercialHeaderUx.e2e.ts`、
+`tests/e2e/uiLanguage.e2e.ts`、`tests/e2e/transcriptDisplay.e2e.ts`は実Electronでedition、幅、zoom、theme、
+keyboard、accessibility tree、言語、active、empty、loadingを検査する。
+安全条件とpresentation fenceは、guardまたはselectorを意図的に外した変異でテストが落ちることまで確認する。
+
+**前提**: 本原則は全画面を同じ見た目にする要求ではない。
+仕事、状態、actionの意味を共通にし、文脈に応じた情報密度と表現の差はdesign tokenとcomponent variantで持つ。
+正確な料金、法務文面、provider能力、対応言語は各正本から受け取り、UI側で推測しない。
 
 ---
 

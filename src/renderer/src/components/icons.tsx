@@ -71,6 +71,26 @@ export function EllipsisIcon(): React.JSX.Element {
   )
 }
 
+/** gearshape: 設定。Unicode絵文字ではなく他のtoolbar iconと同じ線幅で描く。 */
+export function SettingsIcon(): React.JSX.Element {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 18 18"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.35}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="9" cy="9" r="2.4" />
+      <path d="M7.2 2.1h3.6l.5 1.9c.4.2.8.4 1.1.7l1.9-.5 1.8 3.1-1.4 1.4v1.2l1.4 1.4-1.8 3.1-1.9-.5c-.3.3-.7.5-1.1.7l-.5 1.9H7.2l-.5-1.9c-.4-.2-.8-.4-1.1-.7l-1.9.5-1.8-3.1 1.4-1.4V8.7L1.9 7.3l1.8-3.1 1.9.5c.3-.3.7-.5 1.1-.7l.5-1.9z" />
+    </svg>
+  )
+}
+
 /**
  * S31-1: 通訳マイク。ただのマイク(=録音一般)ではなく「話した言葉を変換して送る」
  * ことを表すため、マイク本体に双方向の変換矢印を添える。
@@ -117,4 +137,3 @@ export function ComposeIcon(): React.JSX.Element {
     </svg>
   )
 }
-

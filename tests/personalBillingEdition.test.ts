@@ -11,7 +11,7 @@ const electronMock = vi.hoisted(() => ({
 }))
 
 vi.mock('electron', () => ({
-  app: { getPath: () => electronMock.userDataDirectory },
+  app: { getPath: () => electronMock.userDataDirectory, getLocale: () => 'ja-JP' },
   dialog: { showMessageBox: electronMock.showMessageBox },
   shell: { openPath: electronMock.openPath }
 }))

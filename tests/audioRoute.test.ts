@@ -195,7 +195,7 @@ describe('S6-8(v6): AudioRouteManager(観測ベース再同期)', () => {
     })
 
     await m.enter()
-    await m.exit()
+    await expect(m.exit()).rejects.toThrow('audio_route_restore_unconfirmed')
     expect(offCalls).toBe(1)
     expect(vmicNow).toBe(true)
 

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const minutesMock = vi.hoisted(() => ({
-  instances: [] as Array<{ llm: unknown; previous: string | null }>
+  instances: [] as Array<{ llm: unknown; previous: string | null; updates: unknown[][] }>
 }))
 
 vi.mock('../src/main/pipeline/stt', () => import('./helpers/listenSttMock'))
@@ -12,15 +12,19 @@ vi.mock('../src/main/pipeline/minutes/LiveMinutesGenerator', () => ({
   LiveMinutesGenerator: class {
     readonly llm: unknown
     previous: string | null = null
+    updates: unknown[][] = []
 
     constructor(llm: unknown) {
       this.llm = llm
       minutesMock.instances.push(this)
     }
 
-    async update(): Promise<object> {
+    async update(...args: unknown[]): Promise<object> {
+      this.updates.push(args)
       return { currentIssue: '', points: [], decisions: [], openQuestions: [] }
     }
+
+    replaceLlm(_llm: unknown): void {}
   }
 }))
 
@@ -107,5 +111,27 @@ describe('S30-13/S13-1: 議事録LLMのレーン固定とスレッド初期化',
     expect(minutesMock.instances).toHaveLength(2)
     expect(minutesMock.instances[1]).not.toBe(minutesMock.instances[0])
     expect(minutesMock.instances[1].previous).toBeNull()
+  })
+
+  it('粒度変更は即時投影だけ、同じ粒度の全体更新は根拠台帳を再構築する', async () => {
+    vi.useFakeTimers()
+    try {
+      const minutesLlm = { lane: 'live-minutes' }
+      getLlm.mockImplementation(async (lane) =>
+        lane === 'live-minutes' ? minutesLlm : { lane: 'subtitle' }
+      )
+      const pipeline = new ListenPipeline(() => null)
+      await flush()
+
+      expect(pipeline.refreshLiveMinutesNow('detailed')).toBe(true)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(minutesMock.instances[0].updates.at(-1)?.[2]).toEqual({ rebuild: false })
+
+      expect(pipeline.refreshLiveMinutesNow('detailed')).toBe(true)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(minutesMock.instances[0].updates.at(-1)?.[2]).toEqual({ rebuild: true })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

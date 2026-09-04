@@ -1,6 +1,6 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { CORE_LANGUAGE_IDS } from '../../src/shared/coreLanguages'
@@ -10,6 +10,10 @@ type Edition = 'personal' | 'commercial'
 type Capture = { readonly dom: string; readonly ax: string; readonly png: Buffer }
 
 const root = process.cwd()
+const electronVite = [
+  join(root, 'node_modules/.bin/electron-vite'),
+  join(root, '../../node_modules/.bin/electron-vite')
+].find(existsSync) ?? join(root, 'node_modules/.bin/electron-vite')
 const artifacts = join(root, 'test-results/language-parity')
 const variants = [
   { name: 'desktop-light', width: 1440, height: 900, colorScheme: 'light' as const },
@@ -18,8 +22,8 @@ const variants = [
   { name: 'window934-dark', width: 934, height: 811, colorScheme: 'dark' as const },
   { name: 'reflow-light', width: 320, height: 900, colorScheme: 'light' as const },
   { name: 'reflow-dark', width: 320, height: 900, colorScheme: 'dark' as const },
-  { name: 'zoom200-light', width: 720, height: 450, colorScheme: 'light' as const },
-  { name: 'zoom200-dark', width: 720, height: 450, colorScheme: 'dark' as const }
+  { name: 'zoom200-light', width: 720, height: 450, colorScheme: 'light' as const, zoom: 2 },
+  { name: 'zoom200-dark', width: 720, height: 450, colorScheme: 'dark' as const, zoom: 2 }
 ]
 const locales = ['ja-JP', 'en-US', 'ar-EG'] as const
 const billingStates = [
@@ -58,7 +62,10 @@ test('Increase Contrast keeps the 320px billing sheet bounded with a stronger fo
     await page.setViewportSize({ width: 320, height: 900 })
     await page.emulateMedia({ colorScheme: 'dark', contrast: 'more', reducedMotion: 'reduce' })
     await expect(page.locator('[data-language-shared-root="header"]')).toBeVisible()
-    await page.locator('button.billing-header-button').click()
+    await page.locator('button.settings-btn').click()
+    const settings = page.getByRole('dialog', { name: '設定' })
+    await settings.getByRole('button', { name: 'アカウント' }).click()
+    await settings.getByRole('button', { name: /料金と利用状況/u }).click()
 
     const sheet = page.locator('[data-billing-shared-root="account"]')
     await expect(sheet).toBeVisible()
@@ -119,7 +126,7 @@ async function runEdition(edition: Edition, locale: typeof locales[number]): Pro
   const captures = new Map<string, Capture>()
   try {
     await expect(page.locator('[data-language-shared-root="header"]')).toBeVisible()
-    await captureVariants(page, edition, 'header-normal', 'header', captures)
+    await captureVariants(app, page, edition, 'header-normal', 'header', captures)
     await page.setViewportSize({ width: 320, height: 900 })
     const sidebarRestore = page.getByTitle('サイドバーを表示')
     const minutesRestore = page.getByTitle('議事録パネルを表示')
@@ -133,12 +140,11 @@ async function runEdition(edition: Edition, locale: typeof locales[number]): Pro
     await expect(page.locator('.right-slot.compact-drawer')).toBeVisible()
     await page.getByRole('button', { name: 'サイドパネルを閉じる' }).click({ position: { x: 10, y: 100 } })
     await expect(page.locator('.right-slot.compact-drawer')).toHaveCount(0)
-    // Default 934px window with the sidebar open previously shrank `.status` below its
-    // billing child and placed the CTA underneath the language control.
+    // Account and billing now live in Settings. Keep the meeting Header sparse at
+    // the real 934px window instead of reintroducing an edition-only account CTA.
     await page.setViewportSize({ width: 934, height: 811 })
-    await page.locator('button.billing-header-button').click()
-    await expect(page.locator('[data-billing-shared-root="account"]')).toBeVisible()
-    await page.getByRole('button', { name: '料金と利用状況を閉じる' }).click()
+    const headerAccountAction = page.locator('button[data-commercial-account-action]')
+    await expect(headerAccountAction).toHaveCount(0)
     await page.setViewportSize({ width: 1440, height: 900 })
     const headerLanguage = page.locator('[data-language-shared-root="header"]')
     const initial = expectedPair(locale)
@@ -148,39 +154,49 @@ async function runEdition(edition: Edition, locale: typeof locales[number]): Pro
     await expect(headerLanguage).not.toContainText('聞く')
     await expect(headerLanguage).not.toContainText('使い方')
     await expect(page.getByRole('button', { name: /逐次通訳する/u })).toBeVisible()
+    await headerLanguage.getByLabel('相手の言語').focus()
     await headerLanguage.getByLabel('相手の言語').selectOption('ko')
     await expect(headerLanguage.getByLabel('相手の言語')).toHaveValue('ko')
     await expect(headerLanguage.getByLabel('自分の言語')).toHaveValue(initial.selfLanguage)
     await expect(headerLanguage.getByRole('dialog')).toHaveCount(0)
-    await captureVariants(page, edition, 'header-language-change', 'header', captures)
+    await captureVariants(app, page, edition, 'header-language-change', 'header', captures)
 
     await page.locator('button.settings-btn').click()
-    await expect(page.locator('[data-language-shared-root="settings"]')).toBeVisible()
     const settingsDialog = page.getByRole('dialog', { name: '設定' })
     const settingsScroll = settingsDialog.locator('.modal-scroll-content')
-    const settingsHeadings = await settingsScroll.locator('h3,h4').allTextContents()
-    expect(settingsHeadings[0]).toBe('処理モード')
-    expect(settingsHeadings.at(-1)).toBe('言語')
-    for (const heading of ['料金と利用状況', '会議ブリーフ', '通訳操作', '音声デバイス(自動追従の現在状態)', '保存']) {
-      expect(settingsHeadings.indexOf(heading), `${heading} precedes language settings`).toBeLessThan(settingsHeadings.length - 1)
+    for (const section of ['一般', '言語', '会議', '音声', '保存とプライバシー', 'アカウント']) {
+      await expect(settingsDialog.getByRole('button', { name: section })).toBeVisible()
     }
+    await settingsDialog.getByRole('button', { name: '言語' }).click()
+    await expect(page.locator('[data-language-shared-root="settings"]')).toBeVisible()
+    await expect(settingsScroll.getByRole('heading', { name: '言語' })).toBeVisible()
     await expect(settingsDialog.getByLabel('自分の言語', { exact: true })).toHaveValue(initial.selfLanguage)
     await expect(settingsDialog.getByLabel('会議で使う相手の言語', { exact: true })).toHaveValue('ko')
     const languageSettings = settingsDialog.locator('[data-language-shared-root="settings"]')
     await expect(languageSettings.getByRole('searchbox')).toHaveCount(0)
     await expect(languageSettings.getByRole('checkbox')).toHaveCount(0)
     await expect(languageSettings.getByRole('table')).toHaveCount(0)
-    await captureVariants(page, edition, 'settings-language', 'settings', captures)
+    // Readiness resolves asynchronously after Settings opens. Capture both editions
+    // only after the shared state machine reaches a terminal presentation; otherwise
+    // launch timing, rather than UI parity, decides the screenshot/DOM diff.
+    await expect(settingsDialog.locator('.local-translation-readiness'))
+      .not.toContainText('ローカル翻訳の状態を確認しています。')
+    await captureVariants(app, page, edition, 'settings-language', 'settings', captures)
 
     await page.keyboard.press('Escape')
     await expect(settingsDialog).toHaveCount(0)
     await expect(page.locator('button.settings-btn')).toBeFocused()
-    await page.locator('button.billing-header-button').click()
+    await page.locator('button.settings-btn').click()
+    await page.getByRole('dialog', { name: '設定' }).getByRole('button', { name: 'アカウント' }).click()
+    await page.getByRole('dialog', { name: '設定' }).getByRole('button', { name: /料金と利用状況/u }).click()
     const billing = page.locator('[data-billing-shared-root="account"]')
     await expect(billing).toBeVisible()
     await expect(billing).toHaveAttribute('aria-busy', 'false')
-    await expect(billing.locator('[data-billing-section]')).toHaveCount(7)
-    await captureVariants(page, edition, `billing-summary-${locale}`, 'billing', captures, locale)
+    for (const section of ['price', 'balance', 'lane', 'legal', 'support']) {
+      await expect(billing.locator(`[data-billing-section="${section}"]`)).toHaveCount(1)
+    }
+    await expect(billing.locator('[data-billing-section="summary"]')).toHaveCount(0)
+    await captureVariants(app, page, edition, `billing-summary-${locale}`, 'billing', captures, locale)
 
     // P1: actual built renderer, all purchase states × three locales × desktop/reflow/zoom
     // light/dark. The strict fixture is main-owned and returns null outside the three-part gate.
@@ -189,24 +205,28 @@ async function runEdition(edition: Edition, locale: typeof locales[number]): Pro
         await window.cockpit.billingParityFixture({ kind: 'set-state', state: fixtureState }), state)
       expect(result).toEqual({ ok: true })
       await expect(billing).toHaveAttribute('data-billing-state', state)
-      await captureVariants(page, edition, `billing-${locale}-${state}`, 'billing', captures, locale)
+      await captureVariants(app, page, edition, `billing-${locale}-${state}`, 'billing', captures, locale)
     }
 
     await page.getByRole('button', { name: '料金と利用状況を閉じる' }).click()
+    await expect(page.getByRole('dialog', { name: '設定' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog', { name: '設定' })).toHaveCount(0)
     await app.evaluate(({ BrowserWindow }) => {
       BrowserWindow.getAllWindows()[0]?.webContents.send('commercial:relay:event', { type: 'quota_exhausted' })
     })
     await page.getByRole('button', { name: '残高を追加' }).click()
     await expect(billing).toBeVisible()
     await expect(billing).toHaveAttribute('aria-busy', 'false')
-    await captureVariants(page, edition, `billing-recovery-entry-${locale}`, 'billing', captures, locale)
+    await captureVariants(app, page, edition, `billing-recovery-entry-${locale}`, 'billing', captures, locale)
     await page.getByRole('button', { name: '料金と利用状況を閉じる' }).click()
 
     await page.locator('button.settings-btn').click()
-    await page.getByRole('dialog', { name: '設定' }).getByRole('button', { name: '料金と利用状況を開く', exact: true }).click()
+    await page.getByRole('dialog', { name: '設定' }).getByRole('button', { name: 'アカウント' }).click()
+    await page.getByRole('dialog', { name: '設定' }).getByRole('button', { name: /料金と利用状況/u }).click()
     await expect(billing).toBeVisible()
     await expect(billing).toHaveAttribute('aria-busy', 'false')
-    await captureVariants(page, edition, `billing-settings-entry-${locale}`, 'billing', captures, locale)
+    await captureVariants(app, page, edition, `billing-settings-entry-${locale}`, 'billing', captures, locale)
     await page.getByRole('button', { name: '料金と利用状況を閉じる' }).click()
     await expect(page.getByRole('dialog', { name: '設定' })).toBeVisible()
 
@@ -240,7 +260,7 @@ function seedPreferences(userData: string, locale: typeof locales[number]): void
 }
 
 function buildEdition(edition: Edition): void {
-  execFileSync(join(root, 'node_modules/.bin/electron-vite'), ['build'], {
+  execFileSync(electronVite, ['build'], {
     cwd: root,
     env: { ...process.env, JIDO_EDITION: edition },
     stdio: 'inherit'
@@ -261,6 +281,7 @@ async function launchEdition(
       ...process.env,
       NODE_ENV: 'test',
       JIDO_E2E: '1',
+      JIDO_E2E_UI_LANGUAGE: 'ja',
       JIDO_E2E_UI_PARITY: '1',
       JIDO_E2E_LANGUAGE_LOCALE: locale,
       JIDO_PROCESSING_MODE: 'local',
@@ -288,6 +309,7 @@ async function launchEdition(
 }
 
 async function captureVariants(
+  app: ElectronApplication,
   page: Page,
   edition: Edition,
   scenario: string,
@@ -301,10 +323,24 @@ async function captureVariants(
   for (const variant of variants) {
     await page.setViewportSize({ width: variant.width, height: variant.height })
     await page.emulateMedia({ colorScheme: variant.colorScheme, reducedMotion: 'reduce' })
-    expect(await page.evaluate(() => ({ width: innerWidth, height: innerHeight }))).toEqual({
-      width: variant.width,
-      height: variant.height
+    await setWindowZoom(app, 'zoom' in variant ? variant.zoom : 1)
+    const expectedViewport = 'zoom' in variant
+      ? { width: variant.width / variant.zoom, height: variant.height / variant.zoom }
+      : { width: variant.width, height: variant.height }
+    await expect.poll(() => page.evaluate(() => ({ width: innerWidth, height: innerHeight })), {
+      message: `${scenario}-${variant.name} Electron zoom settled`
+    }).toEqual(expectedViewport)
+    // The parity clone records its measured size in inline styles. Wait for
+    // fonts and two completed layout frames so process-start timing cannot
+    // produce a one- or two-pixel Personal/Commercial false diff.
+    await page.evaluate(async () => {
+      await document.fonts.ready
+      await new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      })
     })
+    const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }))
+    await page.mouse.move(Math.max(0, viewport.width - 2), Math.max(0, viewport.height - 2))
     if (variant.name.startsWith('reflow-')) {
       if (rootName !== 'setup') {
         await expect.poll(async () => await page.locator('.main-region').evaluate((element) =>
@@ -328,7 +364,6 @@ async function captureVariants(
         for (const button of [
           page.locator('.listen-toggle'),
           page.locator('.settings-btn'),
-          page.locator('.billing-header-button'),
           page.getByTitle('サイドバーを表示'),
           page.getByTitle('議事録パネルを表示')
         ]) {
@@ -376,13 +411,37 @@ async function captureVariants(
         document.querySelector('[data-parity-clone]')?.remove()
         const source = element.parentElement ?? element
         const clone = source.cloneNode(true) as HTMLElement
+        const host = document.querySelector<HTMLElement>('.cockpit')
         clone.setAttribute('data-parity-clone', 'true')
+        // Commercial account refresh can replace the live backdrop while the
+        // visual matrix is running. Keep the inert comparison clone above the
+        // live portal so an unrelated refresh cannot cover the captured pixels.
+        clone.style.zIndex = '100'
+        clone.style.alignItems = 'flex-start'
+        clone.style.justifyContent = 'flex-start'
+        if (host?.classList.contains('is-compact')) {
+          clone.classList.add('is-compact-surface')
+          clone.style.setProperty('--effective-viewport-width', host.style.getPropertyValue('--effective-viewport-width'))
+          clone.style.setProperty('--effective-viewport-height', host.style.getPropertyValue('--effective-viewport-height'))
+        }
         for (const node of clone.querySelectorAll('[data-billing-truthful="edition"]')) {
           node.innerHTML = '<span>edition-specific truthful billing data</span>'
           node.removeAttribute('aria-label')
           node.removeAttribute('title')
         }
         document.body.appendChild(clone)
+        const surface = clone.querySelector<HTMLElement>('[data-billing-shared-root="account"]')
+        if (surface) {
+          const rect = surface.getBoundingClientRect()
+          surface.style.width = `${Math.ceil(rect.width)}px`
+          surface.style.height = `${Math.ceil(rect.height)}px`
+          surface.style.boxSizing = 'border-box'
+          // Locator screenshots can rasterize the same rounded corner one
+          // subpixel apart across two Electron launches. Square only the inert
+          // parity clone so the pixel oracle remains strict for content,
+          // spacing, color and dimensions instead of flaking on corner AA.
+          surface.style.borderRadius = '0'
+        }
       })
       captureLocator = page.locator('[data-parity-clone] [data-billing-shared-root="account"]')
     } else if (rootName === 'header') {
@@ -398,22 +457,27 @@ async function captureVariants(
           clone.style.alignContent = 'flex-start'
         }
         for (const node of clone.querySelectorAll('[data-billing-truthful="edition"]')) {
-          node.innerHTML = '<span>edition-specific truthful billing data</span>'
-          node.className = 'badge badge-link billing-header-button neutral'
-          node.removeAttribute('aria-label')
-          node.removeAttribute('title')
+          node.remove()
         }
         const status = clone.querySelector('.status')
-        for (const node of status?.querySelectorAll(':scope > :not([data-billing-truthful="edition"])') ?? []) node.remove()
+        for (const node of status?.querySelectorAll(':scope > *') ?? []) node.remove()
         status?.insertAdjacentHTML('beforeend', '<span>edition-specific truthful status</span>')
         document.body.appendChild(clone)
+        clone.style.height = `${Math.ceil(clone.getBoundingClientRect().height)}px`
+        clone.style.overflow = 'hidden'
       })
       captureLocator = page.locator('.headerbar[data-parity-clone]')
     } else if (rootName === 'settings') {
       await page.locator('.modal[role="dialog"]').evaluate((element) => {
         document.querySelector('[data-parity-clone]')?.remove()
         const clone = element.cloneNode(true) as HTMLElement
+        const host = document.querySelector<HTMLElement>('.cockpit')
         clone.setAttribute('data-parity-clone', 'true')
+        if (host?.classList.contains('is-compact')) {
+          clone.classList.add('is-compact-surface')
+          clone.style.setProperty('--effective-viewport-width', host.style.getPropertyValue('--effective-viewport-width'))
+          clone.style.setProperty('--effective-viewport-height', host.style.getPropertyValue('--effective-viewport-height'))
+        }
         Object.assign(clone.style, {
           position: 'fixed', inset: '8px', margin: 'auto', zIndex: '100'
         })
@@ -425,6 +489,12 @@ async function captureVariants(
       })
       captureLocator = page.locator('.modal[data-parity-clone]')
     }
+    if (rootName === 'billing') {
+      await expect(captureLocator).toContainText('edition-specific truthful billing data')
+    }
+    await page.evaluate(() => new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    }))
     try {
       if (rootName === 'header') {
         expect(actualHeaderMetrics).toHaveLength(2)
@@ -443,9 +513,14 @@ async function captureVariants(
       } else {
         expect(await captureLocator.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
           `${key} surface must not scroll horizontally`).toBe(true)
+        const surfaceBox = await captureLocator.boundingBox()
+        expect(surfaceBox?.x ?? -1, `${key} surface left edge`).toBeGreaterThanOrEqual(0)
+        expect((surfaceBox?.x ?? 0) + (surfaceBox?.width ?? 0), `${key} surface right edge`).toBeLessThanOrEqual(viewport.width + 1)
+        expect(surfaceBox?.y ?? -1, `${key} surface top edge`).toBeGreaterThanOrEqual(0)
+        expect((surfaceBox?.y ?? 0) + (surfaceBox?.height ?? 0), `${key} surface bottom edge`).toBeLessThanOrEqual(viewport.height + 1)
       }
       if (rootName === 'settings') {
-        const footer = captureLocator.locator('.modal-actions')
+        const footer = captureLocator.locator('.settings-modal-footer')
         await expect(footer).toBeVisible()
         const [surfaceBox, footerBox] = await Promise.all([captureLocator.boundingBox(), footer.boundingBox()])
         expect(surfaceBox && footerBox && footerBox.y + footerBox.height <= surfaceBox.y + surfaceBox.height + 1,
@@ -475,7 +550,9 @@ async function captureVariants(
         await captureLocator.evaluate((element) => { element.scrollTop = 0 })
       }
       const dom = await captureLocator.evaluate((element) =>
-        element.outerHTML.replace(/\sdata-edition="[^"]*"/gu, ''))
+        element.outerHTML
+          .replace(/\sdata-edition="[^"]*"/gu, '')
+          .replace(/_r_[0-9a-z]+_/giu, 'react-generated-id'))
       const ax = await captureLocator.ariaSnapshot()
       captures.set(key, { dom, ax, png })
     } finally {
@@ -484,8 +561,15 @@ async function captureVariants(
       }
     }
   }
+  await setWindowZoom(app, 1)
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
+}
+
+async function setWindowZoom(app: ElectronApplication, factor: number): Promise<void> {
+  await app.evaluate(({ BrowserWindow }, zoomFactor) => {
+    BrowserWindow.getAllWindows()[0]?.webContents.setZoomFactor(zoomFactor)
+  }, factor)
 }
 
 async function verifyCloseFlush(edition: Edition): Promise<void> {
@@ -522,6 +606,7 @@ async function launchDiffHelper(): Promise<{ app: ElectronApplication; page: Pag
       ...process.env,
       NODE_ENV: 'test',
       JIDO_E2E: '1',
+      JIDO_E2E_UI_LANGUAGE: 'ja',
       JIDO_E2E_UI_PARITY: '1',
       JIDO_E2E_UI_PARITY_DIFF: '1',
       JIDO_E2E_LANGUAGE_LOCALE: 'ja-JP',

@@ -1,4 +1,6 @@
 import { clipboard, Menu, type BrowserWindow } from 'electron'
+import type { UiLanguage } from '@shared/types'
+import { uiText } from '@shared/uiLanguage'
 
 /**
  * S26-8⑥: 全域のテキスト用コンテキストメニュー(macOS標準の定石)。
@@ -6,19 +8,23 @@ import { clipboard, Menu, type BrowserWindow } from 'electron'
  * どちらでもない場所は各オブジェクトのメニュー(履歴行・発言ログ行)が担う。
  * Electronは既定で右クリックメニューを出さないため、明示的に配線する
  */
-export function attachTextContextMenu(window: BrowserWindow): void {
+export function attachTextContextMenu(
+  window: BrowserWindow,
+  language: () => UiLanguage = () => 'ja'
+): void {
   window.webContents.on('context-menu', (_e, params) => {
+    const t = (ja: string, en: string): string => uiText(language(), ja, en)
     const items: Electron.MenuItemConstructorOptions[] = []
     if (params.isEditable) {
       items.push(
-        { label: 'カット', role: 'cut', enabled: params.editFlags.canCut },
-        { label: 'コピー', role: 'copy', enabled: params.editFlags.canCopy },
-        { label: 'ペースト', role: 'paste', enabled: params.editFlags.canPaste },
+        { label: t('カット', 'Cut'), role: 'cut', enabled: params.editFlags.canCut },
+        { label: t('コピー', 'Copy'), role: 'copy', enabled: params.editFlags.canCopy },
+        { label: t('ペースト', 'Paste'), role: 'paste', enabled: params.editFlags.canPaste },
         { type: 'separator' },
-        { label: 'すべて選択', role: 'selectAll', enabled: params.editFlags.canSelectAll }
+        { label: t('すべて選択', 'Select All'), role: 'selectAll', enabled: params.editFlags.canSelectAll }
       )
     } else if (params.selectionText.trim()) {
-      items.push({ label: 'コピー', role: 'copy' })
+      items.push({ label: t('コピー', 'Copy'), role: 'copy' })
     }
     if (items.length > 0) Menu.buildFromTemplate(items).popup({ window })
   })
@@ -44,9 +50,11 @@ export function showPaneMenu(
     hasContent: boolean
     canExport: boolean
     exporting: boolean
+    uiLanguage?: UiLanguage
   }
 ): Promise<PaneMenuResult> {
   return new Promise((resolve) => {
+    const t = (ja: string, en: string): string => uiText(p.uiLanguage ?? 'ja', ja, en)
     let resolved = false
     const done = (r: PaneMenuResult): void => {
       if (!resolved) {
@@ -60,14 +68,14 @@ export function showPaneMenu(
         const seg = p.segment
         items.push(
           {
-            label: '原文をコピー',
+            label: t('原文をコピー', 'Copy original'),
             click: () => {
               clipboard.writeText(seg.original)
               done({ action: 'none' })
             }
           },
           {
-            label: '原文+訳をコピー',
+            label: t('原文+訳をコピー', 'Copy original + translation'),
             click: () => {
               clipboard.writeText(seg.full)
               done({ action: 'none' })
@@ -77,29 +85,29 @@ export function showPaneMenu(
         )
       }
       items.push({
-        label: '発言ログをすべてコピー',
+        label: t('発言ログをすべてコピー', 'Copy entire transcript'),
         enabled: p.hasContent,
         click: () => done({ action: 'copyAll' })
       })
     } else {
       items.push({
-        label: '議事録をコピー',
+        label: t('議事録をコピー', 'Copy minutes'),
         enabled: p.hasContent,
         click: () => done({ action: 'copyMinutes' })
       })
     }
     items.push(
       {
-        label: p.exporting ? '議事録を書き出し中…' : '議事録を書き出す…',
+        label: p.exporting ? t('詳細議事録を生成中…', 'Generating detailed minutes…') : t('詳細議事録を生成…', 'Generate detailed minutes…'),
         enabled: p.canExport && !p.exporting,
         click: () => done({ action: 'export' })
       },
       { type: 'separator' },
       {
-        label: '新しい会議を開始(ログ・議事録を初期化)…',
+        label: t('新しい会議を開始(ログ・議事録を初期化)…', 'Start a new meeting (clear transcript and minutes)…'),
         click: () => done({ action: 'reset' })
       },
-      { label: '設定…', click: () => done({ action: 'settings' }) }
+      { label: t('設定…', 'Settings…'), click: () => done({ action: 'settings' }) }
     )
     Menu.buildFromTemplate(items).popup({
       window: window ?? undefined,
@@ -108,7 +116,9 @@ export function showPaneMenu(
   })
 }
 
-export type HeaderMenuResult = { action: 'none' | 'reset' | 'export' }
+export type HeaderMenuResult = {
+  action: 'none' | 'reset' | 'export' | 'toggle-recording' | 'toggle-live' | 'show-caption'
+}
 
 /**
  * S26-7: ヘッダー「…」オーバーフローメニュー(ネイティブ)。
@@ -118,9 +128,19 @@ export type HeaderMenuResult = { action: 'none' | 'reset' | 'export' }
  */
 export function showHeaderMenu(
   window: BrowserWindow | null,
-  state: { hasTranscript: boolean; exporting: boolean }
+  state: {
+    hasTranscript: boolean
+    exporting: boolean
+    listening: boolean
+    recording: boolean
+    live: boolean
+    liveAvailable: boolean
+    liveRequiresBoost: boolean
+    uiLanguage?: UiLanguage
+  }
 ): Promise<HeaderMenuResult> {
   return new Promise((resolve) => {
+    const t = (ja: string, en: string): string => uiText(state.uiLanguage ?? 'ja', ja, en)
     let resolved = false
     const done = (r: HeaderMenuResult): void => {
       if (!resolved) {
@@ -130,11 +150,38 @@ export function showHeaderMenu(
     }
     const menu = Menu.buildFromTemplate([
       {
-        label: 'スレッド更新(ログ・議事録を初期化して新しい会議へ)…',
+        label: t('字幕ウィンドウを表示', 'Show captions window'),
+        accelerator: 'Control+Alt+Space',
+        click: () => done({ action: 'show-caption' })
+      },
+      { type: 'separator' },
+      {
+        label: state.recording
+          ? t('会議音声の保存を停止', 'Stop saving meeting audio')
+          : t('会議音声を保存…', 'Save meeting audio…'),
+        type: 'checkbox',
+        checked: state.recording,
+        enabled: state.listening,
+        click: () => done({ action: 'toggle-recording' })
+      },
+      {
+        label: state.live
+          ? t('同時通訳を停止', 'Stop simultaneous interpretation')
+          : state.liveRequiresBoost
+            ? t('ブーストして同時通訳を開始…', 'Boost and start simultaneous interpretation…')
+            : t('同時通訳を開始', 'Start simultaneous interpretation'),
+        type: 'checkbox',
+        checked: state.live,
+        enabled: state.live || state.liveAvailable || state.liveRequiresBoost,
+        click: () => done({ action: 'toggle-live' })
+      },
+      { type: 'separator' },
+      {
+        label: t('スレッド更新(ログ・議事録を初期化して新しい会議へ)…', 'Start a new meeting (clear transcript and minutes)…'),
         click: () => done({ action: 'reset' })
       },
       {
-        label: state.exporting ? '議事録を書き出し中…' : '議事録を書き出す…',
+        label: state.exporting ? t('詳細議事録を生成中…', 'Generating detailed minutes…') : t('詳細議事録を生成…', 'Generate detailed minutes…'),
         enabled: state.hasTranscript && !state.exporting,
         click: () => done({ action: 'export' })
       }

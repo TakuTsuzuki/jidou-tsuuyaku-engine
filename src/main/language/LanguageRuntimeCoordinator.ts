@@ -6,6 +6,7 @@ import type {
   RunnableCapabilitySelection,
   TerminalCloudReason
 } from '@shared/languageProfile'
+import type { CoreLanguageId } from '@shared/coreLanguages'
 import {
   buildLanguagePairChangedMeta,
   type LanguagePairChangedV2
@@ -23,16 +24,25 @@ export interface PreparedLocalCapability {
   close(): Promise<void>
 }
 
+export interface SavedLanguagePair {
+  readonly myLanguage: CoreLanguageId
+  readonly meetingLanguage: CoreLanguageId | null
+}
+
 export interface LanguageRuntimeDependencies {
   select(pair: LanguagePair, mode: LanguageMode): RunnableCapabilitySelection
   prepareLocal(selection: EpochPair): Promise<PreparedLocalCapability>
   boundary: SpeakLanguageSwitchBoundary
+  /**
+   * logical current attemptは呼出しの同期prefixで公開し、返却Promiseの遅延完了が
+   * 後着attemptを変更してはならない（relay coordinatorのLWW契約）。
+   */
   setCloudAttempt(attempt: CloudAttemptEpoch | null): Promise<boolean>
   log(change: LanguagePairChangedV2): void
   publish(): void
   readonly listen?: {
     isRunning(): boolean
-    applyPair(pair: LanguagePair): Promise<void>
+    applyPair(pair: SavedLanguagePair): Promise<void>
   }
 }
 
@@ -65,16 +75,65 @@ export class LanguageRuntimeCoordinator {
     }
     // exact capability検証をside effect/新epoch予約より先に完了する。
     const selection = this.deps.select(command.pair, command.mode)
+    await this.changeSelection({
+      expectedSnapshotRevision: command.expectedSnapshotRevision,
+      selection
+    })
+  }
+
+  /**
+   * A trusted main-process policy owner may already have selected an exact
+   * path (for example an explicit Commercial Boost while the effective mode
+   * is still local). Preserve that authorized selection instead of deriving
+   * it again from the stale effective provider state.
+   */
+  async changeSelection(command: {
+    readonly expectedSnapshotRevision: number
+    readonly selection: RunnableCapabilitySelection
+  }): Promise<void> {
+    if (command.expectedSnapshotRevision !== this.controller.snapshot.snapshotRevision) {
+      throw new Error('stale_snapshot')
+    }
+    const selection = command.selection
     const previousPending = this.controller.snapshot.pending
     const from = this.controller.snapshot.committed
     const generation = this.controller.requestSelection(selection)
     await this.applyReservedTransition(generation, previousPending, from)
   }
 
-  async changeSavedPair(pair: LanguagePair, expectedPreferencesRevision: number): Promise<void> {
+  /**
+   * Explicit Local is a privacy/spend stop command. Invalidate every pending
+   * language transition and await relay/session closure before its caller can
+   * acknowledge the mode switch.
+   */
+  async deactivateCloudForLocal(stillAuthorized: () => boolean = () => true): Promise<void> {
+    if (!stillAuthorized()) return
+    this.deps.boundary.degrade('cloud_terminal')
+    this.transitions.clear()
+    this.controller.endMeeting()
+    await this.deps.setCloudAttempt(null)
+    if (!stillAuthorized()) return
+    this.deps.publish()
+  }
+
+  async changeSavedPair(pair: SavedLanguagePair, expectedPreferencesRevision: number): Promise<void> {
+    if (pair.meetingLanguage === null || pair.meetingLanguage === pair.myLanguage) {
+      const generation = this.controller.requestListenOnlyPreferencesTransition(expectedPreferencesRevision)
+      this.transitions.clear()
+      await this.deps.boundary.deactivate()
+      if (!this.controller.authorizeSelection(generation)) return
+      await this.deps.setCloudAttempt(null)
+      if (!this.controller.authorizeSelection(generation)) return
+      if (this.deps.listen?.isRunning()) await this.deps.listen.applyPair(pair)
+      this.deps.publish()
+      return
+    }
     const previousPending = this.controller.snapshot.pending
     const from = this.controller.snapshot.committed
-    const generation = this.controller.requestRuntimePairTransition(pair, expectedPreferencesRevision)
+    const generation = this.controller.requestRuntimePairTransition({
+      myLanguage: pair.myLanguage,
+      meetingLanguage: pair.meetingLanguage
+    }, expectedPreferencesRevision)
     if (generation === null) {
       // 保存済みpreferences revisionは通訳epoch未確定でも上で消費する。これが単調性の正なので、
       // 遅れて届いた旧callbackがListenのpairを巻き戻せない。通訳レーンを再構築しない

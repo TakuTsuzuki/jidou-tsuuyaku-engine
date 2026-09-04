@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { EditionHeaderStatusProps } from '../edition/types'
 import { getCommercialErrorCopy } from './errorCopy'
 import { IPC } from '@shared/ipc'
 import { LOCAL_MEETING_RETENTION_DISCLOSURE_JA } from '@shared/retention'
-import { parseMoneySnapshot } from '../billing/types'
+import { useUiLanguage } from '../language/UiLanguageProvider'
 
 interface Profile {
   accountState: string
@@ -15,18 +15,18 @@ interface AuthState {
   signedIn: boolean
   profile: Profile | null
   credentialStatus?: 'loading' | 'available' | 'missing' | 'unavailable'
+  accountLifecycle?: 'loading' | 'active' | 'revoking' | 'signed_out'
 }
 interface Quota {
   entitledNow: boolean
   blocked: boolean
   balanceJpy: number
   estimatedSecondsByMode: { listen: number; consecutive: number; simul: number }
+  warnLevelByMode: { listen: 90 | 20 | 10 | 5 | null; consecutive: 90 | 20 | 10 | 5 | null; simul: 90 | 20 | 10 | 5 | null }
   warnLevel: 90 | 20 | 10 | 5 | null
   computedAt: string
   expiryFacts: Array<{ grantId: string; expiresAt: string; noticeWindow: 'P14D' | 'P3D'; delivery: 'best-effort-in-app' }>
 }
-type HeaderQuota = Pick<Quota, 'entitledNow' | 'blocked' | 'estimatedSecondsByMode' | 'warnLevel' | 'computedAt'>
-type HeaderMoneyUpdate = Pick<HeaderQuota, 'estimatedSecondsByMode' | 'warnLevel' | 'computedAt'>
 interface Consent { kind: 'terms'; docVersion: string; docHash: string; documentUrl: string; acceptedAt: string | null }
 type Result<T> = { ok: true; value: T } | { ok: false; code: unknown }
 
@@ -35,19 +35,10 @@ const CREDENTIAL_HYDRATION_POLL_MS = 200
 
 const api = () => window.cockpit
 const asResult = <T,>(value: unknown): Result<T> => value as Result<T>
-const minutes = (seconds: number) => Math.max(0, Math.ceil(seconds / 60))
-
-function headerQuotaFromRelayEvent(payload: unknown): HeaderMoneyUpdate | null {
-  if (typeof payload !== 'object' || payload === null ||
-    (payload as { type?: unknown }).type !== 'money_snapshot') return null
-  const money = parseMoneySnapshot((payload as { money?: unknown }).money)
-  if (!money || money.kind !== 'commercial_balance' || money.freshness.kind === 'unavailable') return null
-  return {
-    estimatedSecondsByMode: money.estimatedSecondsByMode,
-    warnLevel: money.warnLevelByMode.listen,
-    computedAt: money.freshness.computedAt
-  }
-}
+// Never round a paid runway upward: 2,000 seconds is about 33 minutes, not 34.
+const runway = (seconds: number, english = false) => seconds < 60
+  ? english ? 'under 1 min' : '1分未満'
+  : english ? `about ${Math.floor(seconds / 60)} min` : `約${Math.floor(seconds / 60)}分`
 
 const commercialErrorCopy = (code: unknown) => code === 'credential_unavailable'
   ? {
@@ -57,9 +48,21 @@ const commercialErrorCopy = (code: unknown) => code === 'credential_unavailable'
     }
   : getCommercialErrorCopy(code)
 
-function ErrorNotice({ code }: { code: unknown }): React.JSX.Element {
+function ErrorNotice({ code, onRetry }: { code: unknown; onRetry?: () => void }): React.JSX.Element {
   const copy = commercialErrorCopy(code)
-  return <p className="settings-note" role="alert"><strong>{copy.title}</strong> — {copy.action}</p>
+  const uiLanguage = useUiLanguage()
+  if (uiLanguage.language === 'en') {
+    return <div className="settings-note" role="alert">
+      <strong>Could not complete this account action.</strong>
+      <p>Check your connection and try again. Contact support if it continues.</p>
+      {onRetry && <button type="button" className="link" onClick={onRetry}>Try again</button>}
+    </div>
+  }
+  return <div className="settings-note" role="alert">
+    <strong>{copy.title}</strong>
+    <p>{copy.action}</p>
+    {onRetry && <button type="button" className="link" onClick={onRetry}>再確認</button>}
+  </div>
 }
 
 async function boundedRead<T>(request: Promise<T> | undefined): Promise<T> {
@@ -80,153 +83,19 @@ async function boundedRead<T>(request: Promise<T> | undefined): Promise<T> {
   }
 }
 
-export function CommercialHeaderStatus({
-  status,
-  onOpenBilling,
-  billingButtonRef
-}: EditionHeaderStatusProps = {}): React.JSX.Element {
-  const [auth, setAuth] = useState<AuthState | null>(null)
-  const [quota, setQuota] = useState<HeaderQuota | null>(null)
-  const [readError, setReadError] = useState<unknown>(null)
-  const [loginError, setLoginError] = useState<unknown>(null)
-  const [loginWorking, setLoginWorking] = useState(false)
-
-  const refresh = useCallback(async () => {
-    try {
-      const authResult = asResult<AuthState>(await boundedRead(api()?.commercialAuth()))
-      if (!authResult?.ok) {
-        setAuth(null)
-        setReadError(authResult?.code ?? 'server_unavailable')
-        return
-      }
-      setAuth(authResult.value)
-      if (!authResult.value.signedIn) {
-        setQuota(null)
-        setReadError(authResult.value.credentialStatus === 'unavailable'
-          ? 'credential_unavailable'
-          : null)
-        return
-      }
-      setReadError(null)
-      const quotaResult = asResult<Quota>(await boundedRead(api()?.commercialQuota()))
-      if (quotaResult?.ok) {
-        setQuota(quotaResult.value)
-        setReadError(null)
-      } else {
-        setReadError(quotaResult?.code ?? 'server_unavailable')
-      }
-    } catch {
-      setReadError('server_unavailable')
-    }
-  }, [])
-
-  const login = useCallback(async () => {
-    if (loginWorking) return
-    setLoginWorking(true)
-    setLoginError(null)
-    try {
-      const result = asResult<undefined>(await boundedRead(api()?.commercialLogin()))
-      if (!result?.ok) setLoginError(result?.code ?? 'server_unavailable')
-    } catch {
-      setLoginError('server_unavailable')
-    } finally {
-      setLoginWorking(false)
-    }
-  }, [loginWorking])
-
-  useEffect(() => {
-    void refresh()
-    const timer = window.setInterval(() => void refresh(), 30_000)
-    const off = api()?.on(IPC.M2R.COMMERCIAL_RELAY_EVENT, (payload) => {
-      const next = headerQuotaFromRelayEvent(payload)
-      if (!next) return
-      setQuota((current) => current ? { ...current, ...next } : null)
-    })
-    return () => {
-      window.clearInterval(timer)
-      off?.()
-    }
-  }, [refresh])
-
-  useEffect(() => {
-    if (auth?.credentialStatus !== 'loading') return
-    const timer = window.setInterval(() => void refresh(), CREDENTIAL_HYDRATION_POLL_MS)
-    return () => window.clearInterval(timer)
-  }, [auth?.credentialStatus, refresh])
-
-  const signedIn = auth?.signedIn === true
-  const mode = status?.processingMode === 'local'
-    ? 'ローカル'
-    : status?.processingMode === 'cloud'
-      ? 'クラウド'
-      : '確認中'
-  const entitled = signedIn && quota?.entitledNow === true && quota.blocked === false &&
-    quota.estimatedSecondsByMode.listen > 0
-  const availability = !signedIn
-    ? 'login-required'
-    : readError
-      ? 'unavailable'
-      : quota
-        ? entitled ? 'available' : 'unavailable'
-        : 'checking'
-  const availabilityLabel = availability === 'available'
-    ? 'クラウド利用可'
-    : availability === 'login-required'
-      ? 'クラウド利用: ログイン後に確認'
-      : availability === 'checking'
-        ? 'クラウド利用: 確認中'
-        : readError
-          ? 'クラウド利用: 確認できません'
-          : 'クラウド利用不可'
-
-  return (
-    <>
-      {!signedIn && (
-        <button
-          className="badge badge-link"
-          disabled={loginWorking}
-          onClick={() => void login()}
-        >
-          {loginWorking ? 'ログインを開いています' : 'ログイン'}
-        </button>
-      )}
-      {!signedIn ? (
-        <span className="badge mode-note" data-billing-truthful="edition">ログイン後に利用状況</span>
-      ) : readError ? (
-        <button className="badge badge-link mode-note" onClick={() => void refresh()}>
-          利用状況を再確認
-        </button>
-      ) : quota ? (
-        <button
-          ref={billingButtonRef}
-          className={`badge badge-link ${quota.warnLevel ? 'cloud' : 'ok'}`}
-          data-billing-truthful="edition"
-          title={`最終更新: ${quota.computedAt}`}
-          onClick={onOpenBilling}
-        >
-          残り約{minutes(quota.estimatedSecondsByMode.listen)}分
-          {quota.warnLevel ? `（残り${quota.warnLevel}分警告）` : ''}
-        </button>
-      ) : (
-        <span className="badge mode-note" data-billing-truthful="edition">利用状況を確認中</span>
-      )}
-      <span className="badge mode-note" data-commercial-processing-mode={mode}>モード: {mode}</span>
-      <span
-        className={`badge ${availability === 'available' ? 'ok' : 'mode-note'}`}
-        data-commercial-cloud-availability={availability}
-      >
-        {availabilityLabel}
-      </span>
-      {(loginError || (!signedIn && readError)) && (
-        <span className="badge mode-note" role="alert">
-          {commercialErrorCopy(loginError ?? readError).title}
-        </span>
-      )}
-    </>
-  )
+export function CommercialHeaderStatus(_: EditionHeaderStatusProps = {}): null {
+  // The shared Header owns the processing sentence, Boost action, and current
+  // allowance projection. Re-reading auth or quota here would create a second
+  // truth source and can contradict an in-flight login/logout transition.
+  return null
 }
 
-export function CommercialAccountSettings(): React.JSX.Element {
+export function CommercialAccountSettings({
+  onAccountStateChanged,
+  focusConsent = false
+}: { onAccountStateChanged?: () => void; focusConsent?: boolean } = {}): React.JSX.Element {
+  const uiLanguage = useUiLanguage()
+  const t = uiLanguage.text
   const [auth, setAuth] = useState<AuthState | null>(null)
   const [quota, setQuota] = useState<Quota | null>(null)
   const [consents, setConsents] = useState<Consent[]>([])
@@ -239,6 +108,7 @@ export function CommercialAccountSettings(): React.JSX.Element {
   const [supportSeverity, setSupportSeverity] = useState<'normal' | 'critical'>('normal')
   const [supportTicket, setSupportTicket] = useState<{ ticketId: string; state: string } | null>(null)
   const [lifecycleMessage, setLifecycleMessage] = useState('')
+  const consentRef = useRef<HTMLDivElement>(null)
 
   // M-3: COMMERCIAL_ACCOUNT_REFRESH is the one call that republishes billing
   // events, so it must never run from the event listener below — that edge is
@@ -253,6 +123,12 @@ export function CommercialAccountSettings(): React.JSX.Element {
         return
       }
       setAuth(authResult.value)
+      if (authResult.value.accountLifecycle === 'revoking') {
+        setQuota(null)
+        setConsents([])
+        setError(null)
+        return
+      }
       if (!authResult.value.signedIn) {
         setQuota(null)
         setConsents([])
@@ -290,11 +166,36 @@ export function CommercialAccountSettings(): React.JSX.Element {
     return () => window.clearInterval(timer)
   }, [auth?.credentialStatus, readState])
 
+  useEffect(() => {
+    if (!focusConsent || !consentRef.current) return
+    consentRef.current.scrollIntoView?.({ block: 'center' })
+    consentRef.current.focus({ preventScroll: true })
+  }, [consents, focusConsent])
+
   const login = async () => {
     setWorking(true)
     try {
       const result = asResult<undefined>(await boundedRead(api()?.commercialLogin()))
       if (!result?.ok) setError(result?.code ?? 'server_unavailable')
+      else {
+        setError(null)
+        await load()
+      }
+    } catch {
+      setError('server_unavailable')
+    } finally {
+      setWorking(false)
+    }
+  }
+  const logout = async () => {
+    setWorking(true)
+    try {
+      const result = asResult<undefined>(await boundedRead(api()?.commercialLogout()))
+      if (!result?.ok) setError(result?.code ?? 'server_unavailable')
+      else {
+        setError(null)
+        await load()
+      }
     } catch {
       setError('server_unavailable')
     } finally {
@@ -305,7 +206,10 @@ export function CommercialAccountSettings(): React.JSX.Element {
     setWorking(true)
     const result = asResult<undefined>(await api()?.commercialAcceptConsents([consent]))
     setWorking(false)
-    if (result?.ok) void load()
+    if (result?.ok) {
+      await load()
+      onAccountStateChanged?.()
+    }
     else setError(result?.code)
   }
   const redeemAdmission = async () => {
@@ -349,18 +253,36 @@ export function CommercialAccountSettings(): React.JSX.Element {
     const result = asResult<{ state: string; inventorySha256: string }>(await api()?.commercialAccountExport())
     setWorking(false)
     if (result?.ok) {
-      setLifecycleMessage(`エクスポート要求を受け付けました（状態: ${result.value.state}）`)
+      setLifecycleMessage(t(
+        `エクスポート要求を受け付けました（状態: ${result.value.state}）`,
+        `Export request received (status: ${result.value.state}).`
+      ))
       setError(null)
     } else setError(result?.code)
   }
   const deleteAccount = async () => {
     setWorking(true)
-    const result = asResult<{ requestId: string; cancelUntil: string; purgeDueAt: string }>(
+    const result = asResult<{
+      requestId: string
+      cancelUntil: string
+      purgeDueAt: string
+      localCleanupWarning?: { code: 'local_cleanup_incomplete' }
+    }>(
       await api()?.commercialAccountDelete('delete-account')
     )
     setWorking(false)
     if (result?.ok) {
-      setLifecycleMessage(`削除要求を受け付けました。取消期限: ${new Date(result.value.cancelUntil).toLocaleString('ja-JP')}。通常データは${new Date(result.value.purgeDueAt).toLocaleDateString('ja-JP')}までに処理されます。`)
+      const acceptedMessage = t(
+        `削除要求を受け付けました。取消期限: ${new Date(result.value.cancelUntil).toLocaleString('ja-JP')}。通常データは${new Date(result.value.purgeDueAt).toLocaleDateString('ja-JP')}までに処理されます。`,
+        `Deletion request received. You can cancel until ${new Date(result.value.cancelUntil).toLocaleString('en-US')}. Standard data will be processed by ${new Date(result.value.purgeDueAt).toLocaleDateString('en-US')}.`
+      )
+      const cleanupMessage = result.value.localCleanupWarning
+        ? t(
+            'このMacの終了処理を一部完了できませんでした。アプリを再起動し、必要であればサポートへ連絡してください。削除予約と取消期限は有効です。',
+            'Some local cleanup on this Mac did not finish. Restart the app and contact support if needed. Your deletion request and cancellation deadline remain valid.'
+          )
+        : ''
+      setLifecycleMessage(cleanupMessage === '' ? acceptedMessage : `${acceptedMessage} ${cleanupMessage}`)
       setAuth({ signedIn: false, profile: null })
       setError(null)
     } else setError(result?.code)
@@ -369,26 +291,78 @@ export function CommercialAccountSettings(): React.JSX.Element {
     setWorking(true)
     const result = asResult<{ state: 'cancelled' }>(await api()?.commercialAccountDeleteCancel('recover-account'))
     setWorking(false)
-    if (result?.ok) { setLifecycleMessage('アカウント削除要求を取り消しました。会議セッションは自動復元されません。'); void load() }
+    if (result?.ok) { setLifecycleMessage(t('アカウント削除要求を取り消しました。会議セッションは自動復元されません。', 'Account deletion was cancelled. Meeting sessions are not restored automatically.')); void load() }
     else setError(result?.code)
   }
+  if (auth?.accountLifecycle === 'revoking') {
+    return (
+      <section className="commercial-account-card" data-edition-marker="jido-commercial-edition" aria-busy="true">
+        <div className="commercial-account-hero">
+          <span className="commercial-account-avatar" aria-hidden="true">{t('人', 'U')}</span>
+          <div>
+            <h4>{t('ログアウト処理中', 'Signing out')}</h4>
+            <p role="status">{t('会議とクラウド接続を安全に終了しています…', 'Safely ending the meeting and cloud connection…')}</p>
+          </div>
+        </div>
+      </section>
+    )
+  }
   if (!auth?.signedIn) {
-    return <section data-edition-marker="jido-commercial-edition"><h4>アカウント</h4><p className="settings-note">Commercialアカウントでログインしてください。</p>{lifecycleMessage && <p className="settings-note" role="status">{lifecycleMessage}</p>}<button className="link" disabled={working} onClick={() => void login()}>ブラウザでログイン</button>{error !== null && <ErrorNotice code={error} />}</section>
+    return (
+      <section className="commercial-account-card" data-edition-marker="jido-commercial-edition">
+        <div className="commercial-account-hero">
+          <span className="commercial-account-avatar" aria-hidden="true">{t('人', 'U')}</span>
+          <div>
+            <h4>{t('ログイン', 'Sign in')}</h4>
+            <p>{t('Boost、プラン、追加時間をこのMacで使えます。端末内処理はログインなしで使えます。', 'Use Boost, your plan, and top-ups on this Mac. On-device mode works without an account.')}</p>
+          </div>
+        </div>
+        {lifecycleMessage && <p className="settings-note" role="status">{lifecycleMessage}</p>}
+        <button className="primary commercial-login-action" disabled={working} onClick={() => void login()}>
+          {working ? t('ブラウザを開いています…', 'Opening browser…') : t('ブラウザでログイン', 'Sign in with browser')}
+        </button>
+        <small className="commercial-account-footnote">{t('安全なブラウザ画面を開きます。', 'Opens a secure browser sign-in.')}</small>
+        {error !== null && <ErrorNotice code={error} />}
+      </section>
+    )
   }
   const pendingConsents = consents.filter((consent) => !consent.acceptedAt)
+  const showAdmission = quota !== null && !quota.entitledNow && !quota.blocked && !admitted
+  const planLabel = auth.profile?.plan === 'Pro（UIプレビュー）' && uiLanguage.language === 'en'
+    ? 'Pro (UI preview)'
+    : auth.profile?.plan
   return (
-    <section data-edition-marker="jido-commercial-edition">
-      <h4>Commercialアカウント</h4>
-      <p className="settings-note">状態: {auth.profile?.accountState ?? '確認中'}。トークンはこの画面へ公開されません。</p>
-      <p className="settings-note">{LOCAL_MEETING_RETENTION_DISCLOSURE_JA}</p>
-      {quota && <p className="settings-note">残高 ¥{quota.balanceJpy.toLocaleString('ja-JP')} / 残り約{minutes(quota.estimatedSecondsByMode.listen)}分（最終更新: {quota.computedAt}）{quota.warnLevel ? ` / 残り${quota.warnLevel}分警告` : ''}</p>}
-      {quota?.expiryFacts.map((fact) => <p className="settings-note" key={`${fact.grantId}:${fact.noticeWindow}`}>
-        クレジットは{new Date(fact.expiresAt).toLocaleDateString('ja-JP')}に失効します（{fact.noticeWindow === 'P14D' ? '14' : '3'}日前）。アプリ起動時の最善努力通知で、到達は保証されません。
-      </p>)}
-      {!admitted ? (
-        <div className="settings-note" data-commercial-admission="campaign-token">
-          <p>有料クローズドβの共有招待トークンを入力してください。</p>
-          <label>招待トークン{' '}
+    <section className="commercial-account-card" data-edition-marker="jido-commercial-edition">
+      <div className="commercial-account-hero">
+        <span className="commercial-account-avatar" aria-hidden="true">{t('人', 'U')}</span>
+        <div>
+          <h4>{planLabel ?? t('アカウント', 'Account')}</h4>
+          <p>{t('プランとBoost利用時間', 'Plan and Boost time')}</p>
+        </div>
+        <button className="secondary commercial-logout-action" disabled={working} onClick={() => void logout()}>{t('ログアウト', 'Sign out')}</button>
+      </div>
+      {quota && (
+        <div className="commercial-usage-grid" aria-label={t('現在の利用状況', 'Current usage')}>
+          <div><span>{t('残高', 'Balance')}</span><strong>¥{quota.balanceJpy.toLocaleString('ja-JP')}</strong></div>
+          <div><span>{t('文字起こし・議事録', 'Transcription & minutes')}</span><strong>{runway(quota.estimatedSecondsByMode.listen, uiLanguage.language === 'en')}</strong></div>
+          <div><span>{t('同時通訳', 'Simultaneous')}</span><strong>{runway(quota.estimatedSecondsByMode.simul, uiLanguage.language === 'en')}</strong></div>
+        </div>
+      )}
+      <p className="commercial-pricing-notice" role="note">
+        {t('月額プラン＋必要なときだけ追加時間。現在は料金プレビューです。', 'Monthly plan plus top-ups when needed. Pricing is currently a preview.')}
+      </p>
+      <details className="commercial-account-details">
+        <summary>{t('残高の詳細', 'Balance details')}</summary>
+        <p className="commercial-account-updated">{quota ? t(`最終更新: ${quota.computedAt}${quota.warnLevel ? ` · 残り${quota.warnLevel}分警告` : ''}`, `Last updated: ${quota.computedAt}${quota.warnLevel ? ` · ${quota.warnLevel}-minute warning` : ''}`) : t('利用状況を確認しています', 'Checking usage')}</p>
+        {quota?.expiryFacts.map((fact) => <p key={`${fact.grantId}:${fact.noticeWindow}`}>
+          {t(`クレジットは${new Date(fact.expiresAt).toLocaleDateString('ja-JP')}に失効します（${fact.noticeWindow === 'P14D' ? '14' : '3'}日前）。通知は最善努力です。`, `Credit expires on ${new Date(fact.expiresAt).toLocaleDateString('en-US')} (${fact.noticeWindow === 'P14D' ? '14' : '3'} days’ notice). Notifications are best effort.`)}
+        </p>)}
+      </details>
+      {showAdmission ? (
+        <details className="commercial-account-details" data-commercial-admission="campaign-token">
+          <summary>{t('招待コードを使う', 'Use an invitation code')}</summary>
+          <p>{t('案内を受け取った方はコードを入力してください。', 'Enter the code from your invitation.')}</p>
+          <label>{t('招待トークン', 'Invitation token')}{' '}
             <input
               type="password"
               autoComplete="off"
@@ -399,43 +373,56 @@ export function CommercialAccountSettings(): React.JSX.Element {
             />
           </label>{' '}
           <button className="link" disabled={working || campaignToken.length === 0} onClick={() => void redeemAdmission()}>
-            招待を確認する
+            {t('招待を確認する', 'Verify invitation')}
           </button>
-        </div>
-      ) : <p className="settings-note" role="status">招待の確認が完了しました。</p>}
+        </details>
+      ) : admitted ? <p className="settings-note" role="status">{t('招待の確認が完了しました。', 'Invitation verified.')}</p> : null}
       {pendingConsents.length > 0 && (
-        <div className="settings-note">
-          <p>クラウド通訳の利用には通常の利用規約への同意が必要です。用途や内容を検査せず、医療・法務を一律に禁止しません。</p>
-          <p>音声と文字は外部のOpenAI APIへ送信されます。標準APIの保持条件が適用され、ZDRはこの提供条件ではありません。送信したくない機密情報を入力せず、出力は独立して確認してください。本サービスは緊急対応や専門家助言ではなく、正確性・法令適合を保証しません。</p>
+        <div ref={consentRef} id="settings-consent" className="settings-note commercial-required-action" tabIndex={-1}>
+          <strong>{t('利用前の確認', 'Required before use')}</strong>
+          <p>{t('クラウド通訳を使うには、現在の利用規約への同意が必要です。', 'Accept the current Terms before using cloud interpretation.')}</p>
           {pendingConsents.map((consent) => (
             <p key={consent.kind}>
-              利用規約（版 {consent.docVersion}）
-              {consent.documentUrl !== '' && <>{' '}<a href={consent.documentUrl} target="_blank" rel="noreferrer">文面を読む</a></>}
-              {' '}<button className="link" disabled={working || consent.documentUrl === ''} onClick={() => void accept(consent)}>利用規約に同意する</button>
+              {t('利用規約', 'Terms')} ({t('版', 'version')} {consent.docVersion})
+              {consent.documentUrl !== '' && <>{' '}<a href={consent.documentUrl} target="_blank" rel="noreferrer">{t('文面を読む', 'Read terms')}</a></>}
+              {' '}<button className="link" disabled={working || consent.documentUrl === ''} onClick={() => void accept(consent)}>{t('利用規約に同意する', 'Accept terms')}</button>
             </p>
           ))}
+          <details className="commercial-account-details">
+            <summary>{t('データ送信と注意事項', 'Data sharing and important notes')}</summary>
+            <p>{t('音声と文字はOpenAI APIへ送信され、標準APIの保持条件が適用されます。この提供条件にZDRは含まれません。', 'Audio and text are sent to the OpenAI API under its standard retention terms. Zero-data retention is not included.')}</p>
+            <p>{t('用途や内容を検査せずに処理します。共有できない機密情報は送信せず、出力は独立して確認してください。本サービスは緊急対応や専門家助言ではなく、正確性・法令適合を保証しません。', 'We process requests without screening their purpose or content. Do not send confidential information you cannot share, and independently verify outputs. This service is not emergency response or professional advice and does not guarantee accuracy or legal compliance.')}</p>
+          </details>
         </div>
       )}
-      <div className="settings-note" data-commercial-support-entry="bot-ticket">
-        <p>サポート: アプリ内から24時間受付し、botが案内またはチケット・メールを作成します。状態も同じ窓口で確認できます。</p>
-        <p>有人対応は日本の平日10:00–18:00、重大事象の初動目標は24時間以内です。botは返金・クレジット・アカウントを変更できません。</p>
-        <label>連絡先 <input value={supportContact} maxLength={320} disabled={working} onChange={(event) => setSupportContact(event.currentTarget.value)} /></label>{' '}
-        <label>重要度 <select value={supportSeverity} disabled={working} onChange={(event) => setSupportSeverity(event.currentTarget.value as 'normal' | 'critical')}><option value="normal">通常</option><option value="critical">重大</option></select></label>
-        <p><label>問い合わせ内容<br /><textarea value={supportSummary} maxLength={2000} disabled={working} onChange={(event) => setSupportSummary(event.currentTarget.value)} /></label></p>
-        <button type="button" disabled={working || supportContact.length < 3 || supportSummary.length === 0} onClick={() => void createSupportTicket()}>チケットを作成</button>
-        {supportTicket && <p role="status">チケット {supportTicket.ticketId} — {supportTicket.state}{' '}<button type="button" disabled={working} onClick={() => void refreshSupportTicket()}>状態を更新</button></p>}
-      </div>
-      <div className="settings-note" data-commercial-account-lifecycle>
-        <p>アカウントデータのエクスポートと削除を要求できます。クラウドアカウントを削除しても、このMacの会議履歴は削除されません。</p>
-        <button type="button" disabled={working} onClick={() => void exportAccount()}>アカウントデータをエクスポート</button>{' '}
-        {auth.profile?.accountState === 'closing'
-          ? <button type="button" disabled={working} onClick={() => void cancelAccountDelete()}>削除要求を取り消す</button>
-          : <button type="button" disabled={working} onClick={() => void deleteAccount()}>アカウント削除を要求</button>}
-        <p>削除要求には直近の再認証が必要です。未充足の場合は再ログインしてから実行してください。要求後は直ちにセッションと新規購入・provider effectを停止し、7日間の取消期間後に通常データを処理します。</p>
+      <details className="commercial-account-details">
+        <summary>{t('保存とプライバシー', 'Storage & privacy')}</summary>
+        <p>{uiLanguage.language === 'ja' ? LOCAL_MEETING_RETENTION_DISCLOSURE_JA : 'Meeting history is stored on this Mac. Cloud account deletion does not remove local meeting history.'}</p>
+      </details>
+      <details className="commercial-account-details" data-commercial-support-entry="bot-ticket">
+        <summary>{t('サポート', 'Support')}</summary>
+        <p>{t('アプリ内から24時間受付し、botが案内またはチケット・メールを作成します。有人対応は日本の平日10:00–18:00、重大事象の初動目標は24時間以内です。', 'In-app requests are accepted at any time. The bot provides guidance or creates a ticket and email. Human support operates 10:00–18:00 JST on Japanese business days, with a 24-hour initial-response target for critical issues.')}</p>
+        <div className="commercial-support-fields">
+          <label>{t('連絡先', 'Contact')} <input value={supportContact} maxLength={320} disabled={working} onChange={(event) => setSupportContact(event.currentTarget.value)} /></label>
+          <label>{t('重要度', 'Severity')} <select value={supportSeverity} disabled={working} onChange={(event) => setSupportSeverity(event.currentTarget.value as 'normal' | 'critical')}><option value="normal">{t('通常', 'Normal')}</option><option value="critical">{t('重大', 'Critical')}</option></select></label>
+          <label>{t('問い合わせ内容', 'Message')}<textarea value={supportSummary} maxLength={2000} disabled={working} onChange={(event) => setSupportSummary(event.currentTarget.value)} /></label>
+        </div>
+        <button type="button" disabled={working || supportContact.length < 3 || supportSummary.length === 0} onClick={() => void createSupportTicket()}>{t('チケットを作成', 'Create ticket')}</button>
+        {supportTicket && <p role="status">{t('チケット', 'Ticket')} {supportTicket.ticketId} — {supportTicket.state}{' '}<button type="button" disabled={working} onClick={() => void refreshSupportTicket()}>{t('状態を更新', 'Refresh status')}</button></p>}
+      </details>
+      <details className="commercial-account-details" data-commercial-account-lifecycle>
+        <summary>{t('データとアカウント', 'Data & account')}</summary>
+        <p>{t('アカウントデータのエクスポートと削除を要求できます。クラウドアカウントを削除しても、このMacの会議履歴は削除されません。', 'You can request an export or deletion of your account data. Deleting the cloud account does not remove meeting history stored on this Mac.')}</p>
+        <div className="commercial-account-detail-actions">
+          <button type="button" disabled={working} onClick={() => void exportAccount()}>{t('アカウントデータをエクスポート', 'Export account data')}</button>
+          {auth.profile?.accountState === 'closing'
+            ? <button type="button" disabled={working} onClick={() => void cancelAccountDelete()}>{t('削除要求を取り消す', 'Cancel deletion request')}</button>
+            : <button type="button" disabled={working} onClick={() => void deleteAccount()}>{t('アカウント削除を要求', 'Request account deletion')}</button>}
+        </div>
+        <p>{t('削除要求には直近の再認証が必要です。要求後は直ちにセッションと新規購入を停止し、7日間の取消期間後に通常データを処理します。', 'Deletion requires recent reauthentication. Sessions and new purchases stop immediately; standard data is processed after a seven-day cancellation window.')}</p>
         {lifecycleMessage && <p role="status">{lifecycleMessage}</p>}
-      </div>
-      <p><button className="link" disabled={working} onClick={() => { void api()?.commercialLogout(); void load() }}>ログアウト</button></p>
-      {error !== null && <ErrorNotice code={error} />}
+      </details>
+      {error !== null && <ErrorNotice code={error} onRetry={() => void load()} />}
     </section>
   )
 }

@@ -667,14 +667,14 @@ export type RelayAvailabilityEvent =
   | { type: 'ready' }
   | { type: 'unavailable'; reason: RelayUnavailableReason }
 
-/** S32型フェイルオープンの純状態機械。falseはクラウドだけを止める信号。 */
+/** S32型フェイルオープンの純状態機械。configuredは接続済みの証明ではない。 */
 export function reduceRelayAvailability(
   state: RelayAvailabilityState = { configured: false, available: false, reason: null },
   event: RelayAvailabilityEvent
 ): RelayAvailabilityState {
   switch (event.type) {
     case 'configured':
-      return { configured: true, available: true, reason: null }
+      return { configured: true, available: false, reason: null }
     case 'disabled':
       return { configured: false, available: false, reason: null }
     case 'ready':

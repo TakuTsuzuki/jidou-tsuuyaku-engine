@@ -10,6 +10,7 @@ import type { SpeakPlaybackPosition } from '../../src/shared/playbackPosition'
 import { fakeContextStore } from './fakeContextStore'
 import { createEpochRegistry } from '../../src/main/kernel/epoch'
 import { UtteranceScope } from '../../src/main/runtime/UtteranceScope'
+import { configureCloudSttAvailability } from '../../src/main/cloudHealth'
 
 /**
  * S33-3: デバイス操作の実行権はプロセスで同時に1系統だけ。テストファイルごとに
@@ -63,8 +64,17 @@ export function makeSpeakController(
     store?: ContextStore
     win?: boolean
     admitUtterance?: (id: string) => UtteranceScope | null
+    relay?: ConstructorParameters<typeof SpeakController>[10]
+    /** Fresh provider/admission proof supplied by the main SSoT in production. */
+    cloudSttAvailable?: boolean
   } = {}
 ): SpeakControllerHarness {
+  // Unit tests that exercise a successful direct/BYOK live session must model
+  // an affirmative provider proof. Production no longer treats an unprobed
+  // credential as available.
+  configureCloudSttAvailability(
+    () => opts.cloudSttAvailable ?? Boolean(process.env.OPENAI_API_KEY)
+  )
   const onMessage = vi.fn()
   const onSpoken = vi.fn()
   const onTranscript = vi.fn<(draft: SpeakTranscriptDraft) => void>()
@@ -132,7 +142,8 @@ export function makeSpeakController(
     undefined,
     onTranscript,
     new AudioRouteManager(deviceOps),
-    playback
+    playback,
+    opts.relay
   )
   // Production uses MeetingRuntimeCoordinator for this callback. The harness
   // supplies the same real EpochRegistry/UtteranceScope mechanism without
@@ -157,4 +168,5 @@ export function makeSpeakController(
 
 export function cleanupSpeakControllers(): void {
   for (const controller of live.splice(0)) controller.cancel()
+  configureCloudSttAvailability(null)
 }

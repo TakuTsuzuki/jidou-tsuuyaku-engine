@@ -13,6 +13,9 @@ import {
 import { HeaderLanguageControls } from '../src/renderer/src/components/language/HeaderLanguageControls'
 import { SettingsLanguageEditor } from '../src/renderer/src/components/language/SettingsLanguageEditor'
 import { LanguagePreferenceNotices } from '../src/renderer/src/components/language/LanguagePreferenceNotices'
+import { CORE_LANGUAGE_IDS, CORE_LANGUAGE_METADATA } from '../src/shared/coreLanguages'
+import { LANGUAGE_CAPABILITIES } from '../src/shared/generated/languageCapabilities'
+import { REVIEWED_CORE_LANGUAGE_PRESENTATION } from './fixtures/coreLanguagePresentation'
 
 function snapshot(
   overrides: Partial<LanguagePreferencesSnapshot> = {}
@@ -168,21 +171,21 @@ describe('Language Settings V2 Phase 5 UI', () => {
     expect(screen.queryByText(/使い方|聞く|会議開始時の機能/u)).toBeNull()
   })
 
-  it('shows selectable options plus an unavailable current value and excludes same-language other', async () => {
+  it('shows selectable options plus an unavailable current value without inventing an unavailable other option', async () => {
     installCockpit(snapshot({
       preferences: { ...snapshot().preferences, selfLanguage: 'fr', otherLanguage: 'en' }
     }))
     render(<LanguagePreferencesProvider><HeaderLanguageControls /></LanguagePreferencesProvider>)
     const self = await screen.findByLabelText('自分の言語')
     await waitFor(() => expect(self).toHaveValue('fr'))
-    expect(within(self).getByRole('option', { name: 'フランス語 / Français (現在利用できません)' })).toBeTruthy()
+    expect(within(self).getByRole('option', { name: 'フランス語 / français (現在利用できません)' })).toBeTruthy()
     expect(within(screen.getByLabelText('相手の言語')).queryByRole('option', { name: /フランス語/u })).toBeNull()
   })
 
-  it('sends one set_self_language command and lets main perform the swap', async () => {
+  it('sends one set_self_language command and leaves the other field unchanged', async () => {
     const user = userEvent.setup()
     const next = snapshot({
-      preferences: { ...snapshot().preferences, revision: 5, selfLanguage: 'en', otherLanguage: 'ja' }
+      preferences: { ...snapshot().preferences, revision: 5, selfLanguage: 'en', otherLanguage: 'en' }
     })
     const execute = vi.fn<(command: LanguagePreferencesCommand) => Promise<LanguagePreferencesCommandResult>>()
       .mockResolvedValue({ ok: true, snapshot: next })
@@ -194,7 +197,7 @@ describe('Language Settings V2 Phase 5 UI', () => {
       selfLanguage: 'en',
       expectedRevision: 4
     }))
-    expect(screen.getByLabelText('相手の言語')).toHaveValue('ja')
+    expect(screen.getByLabelText('相手の言語')).toHaveValue('en')
     expect(screen.getByLabelText('自分の言語')).toHaveValue('en')
     // S46: 相手の言語の選択肢から自分の言語を除外しない(同一言語ペア=議事録モードを許可)
     expect(within(screen.getByLabelText('相手の言語')).queryByRole('option', { name: 'English' })).not.toBeNull()
@@ -318,6 +321,40 @@ describe('Language Settings V2 Phase 5 UI', () => {
     expect(arabic).toHaveAttribute('lang', 'ar')
     expect(arabic).toHaveAttribute('dir', 'auto')
     expect(screen.getAllByRole('combobox').every((control) => control.tabIndex >= 0)).toBe(true)
+  })
+
+  it('renders every selectable speaker language with its independently reviewed native endonym', async () => {
+    installCockpit(snapshot({ selectableLanguages: CORE_LANGUAGE_IDS }))
+    render(<LanguagePreferencesProvider><SettingsLanguageEditor /></LanguagePreferencesProvider>)
+
+    const self = await screen.findByLabelText('自分の言語', { exact: true })
+    const optionLabels = within(self).getAllByRole('option').map((option) => option.textContent)
+    expect(CORE_LANGUAGE_IDS).toEqual(REVIEWED_CORE_LANGUAGE_PRESENTATION.map(({ id }) => id))
+    expect(CORE_LANGUAGE_IDS.map((id) => CORE_LANGUAGE_METADATA[id])).toEqual(
+      REVIEWED_CORE_LANGUAGE_PRESENTATION
+    )
+    expect(LANGUAGE_CAPABILITIES.languages
+      .filter(({ status }) => status === 'listed')
+      .map(({ id, label_ja: labelJa, endonym }) => ({ id, labelJa, endonym })))
+      .toEqual(REVIEWED_CORE_LANGUAGE_PRESENTATION.map(({ direction: _direction, ...language }) => language))
+    expect(optionLabels).toEqual(REVIEWED_CORE_LANGUAGE_PRESENTATION.map(({ endonym }) => endonym))
+    expect(optionLabels).toContain('English')
+    expect(optionLabels).toContain('português do Brasil')
+    expect(optionLabels).toContain('हिन्दी')
+    expect(optionLabels).toContain('العربية')
+  })
+
+  it('explains same-language meeting minutes without checking translation assets', async () => {
+    installCockpit(snapshot({
+      preferences: { ...snapshot().preferences, selfLanguage: 'en', otherLanguage: 'en' }
+    }))
+    render(<LanguagePreferencesProvider><SettingsLanguageEditor /></LanguagePreferencesProvider>)
+
+    expect(await screen.findByText(
+      '同じ言語では通訳せず、録音・文字起こし・議事録を続けます。'
+    )).toBeTruthy()
+    expect(window.cockpit!.localTranslationReadiness).not.toHaveBeenCalled()
+    expect(screen.queryByText(/Apple|言語データを準備/u)).toBeNull()
   })
 
   it('force-checks the current pair in Settings and prepares supported Apple language assets only on action', async () => {

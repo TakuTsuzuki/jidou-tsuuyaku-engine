@@ -15,8 +15,11 @@ import {
   PERSONAL_REFERENCE_NOTICE,
   PERSONAL_UNSUPPORTED_NOTICE
 } from '../personal/billing'
+import { CURRENT_COMMERCIAL_PRICING_PREVIEW } from '@shared/commercialPricingPreview'
+import { useUiLanguage } from '../language/UiLanguageProvider'
 
 export interface AccountBillingSurfaceProps {
+  pricingPresentation: 'design_preview' | 'live_catalog' | 'personal_reference' | null
   state: BillingState
   money: MoneySnapshot | null
   price: PriceSnapshot | null
@@ -24,6 +27,7 @@ export interface AccountBillingSurfaceProps {
   locale: string
   timeZone?: string
   currentLaneLabel: string
+  meetingActive?: boolean
   runway: CommercialRunwaySnapshot | null
   onPurchaseAction(): BillingEditionResult | Promise<BillingEditionResult>
   onEditionResult?(result: BillingEditionResult): void
@@ -88,20 +92,35 @@ const STATUS_COPY = {
   }
 } as const satisfies Record<string, StatusCopy>
 
-function statusCopy(state: BillingState): StatusCopy {
-  if (state.watcher === 'delayed') return STATUS_COPY.delayed
-  if (state.watcher === 'monitoring_paused') return STATUS_COPY.paused
-  if (state.watcher === 'transport_error') return STATUS_COPY.offline
-  if (state.purchaseUi.kind === 'loading_snapshot') return STATUS_COPY.loading
-  if (state.purchaseUi.kind === 'snapshot_unavailable') return STATUS_COPY.empty
-  if (state.serverPurchase === 'credited') return STATUS_COPY.credited
-  if (state.serverPurchase === 'expired') return STATUS_COPY.expired
-  if (state.serverPurchase === 'needs_review') return STATUS_COPY.review
-  if (state.serverPurchase === 'payment_processing') return STATUS_COPY.processing
+const STATUS_COPY_EN = {
+  loading: { title: 'Checking pricing', detail: 'Please wait.' },
+  empty: { title: 'Pricing is unavailable', detail: 'Your meeting can continue. Try again in a moment.' },
+  checkout: { title: 'Complete payment in Stripe', detail: 'We will confirm the balance here after payment.' },
+  processing: { title: 'Confirming your balance', detail: 'Confirmation continues if you close this window.' },
+  credited: { title: 'Balance updated', detail: 'Cloud processing will reconnect automatically. Simultaneous interpretation will not restart automatically.' },
+  expired: { title: 'Checkout expired', detail: 'Open a new checkout if you still need it.' },
+  review: { title: 'Checking payment status', detail: 'Do not purchase twice. Check again from this window.' },
+  delayed: { title: 'Balance update is taking longer than expected', detail: 'Do not purchase twice. Automatic checks will continue.' },
+  paused: { title: 'Automatic checks paused', detail: 'Select “Check again” to resume.' },
+  offline: { title: 'Could not check the status', detail: 'Check your connection and try again later.' },
+  idle: { title: 'No purchase in progress', detail: 'Review plans and usage here whenever you need them.' }
+} as const satisfies Record<string, StatusCopy>
+
+function statusCopy(state: BillingState, english = false): StatusCopy {
+  const copy = english ? STATUS_COPY_EN : STATUS_COPY
+  if (state.watcher === 'delayed') return copy.delayed
+  if (state.watcher === 'monitoring_paused') return copy.paused
+  if (state.watcher === 'transport_error') return copy.offline
+  if (state.purchaseUi.kind === 'loading_snapshot') return copy.loading
+  if (state.purchaseUi.kind === 'snapshot_unavailable') return copy.empty
+  if (state.serverPurchase === 'credited') return copy.credited
+  if (state.serverPurchase === 'expired') return copy.expired
+  if (state.serverPurchase === 'needs_review') return copy.review
+  if (state.serverPurchase === 'payment_processing') return copy.processing
   if (state.serverPurchase === 'checkout_ready' || state.purchaseUi.kind === 'checkout_open') {
-    return STATUS_COPY.checkout
+    return copy.checkout
   }
-  return STATUS_COPY.idle
+  return copy.idle
 }
 
 function directionFor(locale: string): 'ltr' | 'rtl' {
@@ -120,11 +139,16 @@ function billingStateName(state: BillingState): string {
 
 function focusableElements(container: HTMLElement): HTMLElement[] {
   return [...container.querySelectorAll<HTMLElement>(
-    'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-  )].filter((element) => element.getAttribute('aria-hidden') !== 'true')
+    'button:not([disabled]), summary, [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+  )].filter((element) => {
+    if (element.getAttribute('aria-hidden') === 'true') return false
+    const closedDisclosure = element.closest<HTMLDetailsElement>('details:not([open])')
+    return !closedDisclosure || (element.tagName === 'SUMMARY' && element.parentElement === closedDisclosure)
+  })
 }
 
 export function AccountBillingSurface({
+  pricingPresentation,
   state,
   money,
   price,
@@ -132,6 +156,7 @@ export function AccountBillingSurface({
   locale,
   timeZone,
   currentLaneLabel,
+  meetingActive = false,
   runway,
   onPurchaseAction,
   onEditionResult,
@@ -143,14 +168,22 @@ export function AccountBillingSurface({
   onClose,
   returnFocusRef
 }: AccountBillingSurfaceProps): React.JSX.Element {
+  const uiLanguage = useUiLanguage()
+  const t = uiLanguage.text
+  const english = uiLanguage.language === 'en'
   const titleId = useId()
   const dialogRef = useRef<HTMLElement>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
   const [announcement, setAnnouncement] = useState<string | null>(null)
   const [reopening, setReopening] = useState(false)
+  const [pricingInterval, setPricingInterval] = useState<'month' | 'year'>('month')
+  const [proSize, setProSize] = useState<'standard' | 'x3'>('standard')
   const reopenFlightRef = useRef(false)
   const reopenBlockedUntilRef = useRef(0)
-  const purchaseStatus = statusCopy(state)
+  const purchaseStatus = statusCopy(state, english)
+  const purchaseState = billingStateName(state)
+  const recovery = state.surface === 'open_recovery'
+  const showPurchaseStatus = recovery || purchaseState !== 'idle' || announcement !== null
   const formattedMoney = money ? formatMoneySnapshot(money, locale) : null
   const confirmedAt = money?.kind === 'commercial_balance' && money.freshness.kind !== 'unavailable'
     ? formatInstant(money.freshness.computedAt, locale, timeZone)
@@ -176,7 +209,7 @@ export function AccountBillingSurface({
     }
     const first = controls[0]
     const last = controls[controls.length - 1]
-    if (event.shiftKey && document.activeElement === first) {
+    if (event.shiftKey && (document.activeElement === first || document.activeElement === headingRef.current)) {
       event.preventDefault()
       last.focus()
     } else if (!event.shiftKey && document.activeElement === last) {
@@ -190,16 +223,16 @@ export function AccountBillingSurface({
       const result = await onPurchaseAction()
       onEditionResult?.(result)
       if (result.kind === 'unsupported_in_personal') {
-        setAnnouncement(PERSONAL_UNSUPPORTED_NOTICE)
+        setAnnouncement(english ? 'Top-ups are not sold in Personal. Your cloud provider bills you directly.' : PERSONAL_UNSUPPORTED_NOTICE)
       } else if (result.kind === 'temporarily_unavailable') {
-        setAnnouncement('現在、決済画面を開けません。少し待ってからもう一度お試しください。')
+        setAnnouncement(t('現在、決済画面を開けません。少し待ってからもう一度お試しください。', 'Checkout is unavailable right now. Try again in a moment.'))
       } else if (result.kind === 'consent_required') {
-        setAnnouncement('購入前に最新の文書への同意が必要です。')
+        setAnnouncement(t('購入前に最新の文書への同意が必要です。', 'Accept the latest terms before purchasing.'))
       } else if (result.kind === 'catalog_changed') {
-        setAnnouncement('料金情報が更新されました。内容を確認してからもう一度お試しください。')
+        setAnnouncement(t('料金情報が更新されました。内容を確認してからもう一度お試しください。', 'Pricing has changed. Review it before trying again.'))
       }
     } catch {
-      setAnnouncement('決済画面を開けませんでした。会議はそのまま続行できます。')
+      setAnnouncement(t('決済画面を開けませんでした。会議はそのまま続行できます。', 'Could not open checkout. Your meeting can continue.'))
     }
   }
 
@@ -212,10 +245,10 @@ export function AccountBillingSurface({
       const result = await onReopenCheckout()
       onEditionResult?.(result)
       if (result.kind !== 'started') {
-        setAnnouncement('決済画面を再表示できませんでした。状態を再確認してください。')
+        setAnnouncement(t('決済画面を再表示できませんでした。状態を再確認してください。', 'Could not reopen checkout. Check the status again.'))
       }
     } catch {
-      setAnnouncement('決済画面を再表示できませんでした。状態を再確認してください。')
+      setAnnouncement(t('決済画面を再表示できませんでした。状態を再確認してください。', 'Could not reopen checkout. Check the status again.'))
     } finally {
       reopenFlightRef.current = false
       setReopening(false)
@@ -224,10 +257,12 @@ export function AccountBillingSurface({
 
   async function handleLegal(kind: ConsentDocument['kind'], version: string): Promise<void> {
     const opened = await onOpenLegalDocument?.(kind, version)
-    if (opened !== true) setAnnouncement('この文書を開けませんでした。時間をおいてもう一度お試しください。')
+    if (opened !== true) setAnnouncement(t('この文書を開けませんでした。時間をおいてもう一度お試しください。', 'Could not open this document. Try again later.'))
   }
 
-  const modeEstimate = (seconds: number): string => seconds < 60 ? '1分未満' : `約${Math.floor(seconds / 60)}分`
+  const modeEstimate = (seconds: number): string => seconds < 60
+    ? t('1分未満', 'under 1 min')
+    : t(`約${Math.floor(seconds / 60)}分`, `about ${Math.floor(seconds / 60)} min`)
   const modeRows = money?.kind === 'commercial_balance'
     ? money.estimatedSecondsByMode
     : price?.estimatedSecondsByMode
@@ -236,10 +271,15 @@ export function AccountBillingSurface({
   const estimateComputedAt = price ? formatInstant(price.estimateComputedAt, locale, timeZone) : null
 
   const accessibleActionLabel = purchaseAction?.kind === 'commercial_checkout'
-    ? `${purchaseAction.accessibleAmount}をチャージ。${purchaseAction.accessibleDescription}`
+    ? t(
+        `${purchaseAction.accessibleAmount}をチャージ。${purchaseAction.accessibleDescription}`,
+        `Top up ${purchaseAction.accessibleAmount}. ${purchaseAction.accessibleDescription}`
+      )
     : purchaseAction
-      ? `${purchaseAction.visibleLabel}。${purchaseAction.accessibleDescription}`
+      ? t(`${purchaseAction.visibleLabel}。${purchaseAction.accessibleDescription}`, `${purchaseAction.visibleLabel}. ${purchaseAction.accessibleDescription}`)
       : undefined
+  const designPreview = pricingPresentation === 'design_preview'
+  const currentPricing = CURRENT_COMMERCIAL_PRICING_PREVIEW
 
   return (
     <aside
@@ -250,92 +290,87 @@ export function AccountBillingSurface({
       aria-busy={state.purchaseUi.kind === 'loading_snapshot'}
       data-billing-shared-root="account"
       data-billing-state={billingStateName(state)}
+      data-billing-presentation={recovery ? 'recovery' : 'decision'}
       dir={directionFor(locale)}
       onKeyDown={handleKeyDown}
     >
-      <h2 id={titleId} ref={headingRef} tabIndex={-1} aria-level={2}>料金と利用状況</h2>
-      <button type="button" onClick={onClose} aria-label="料金と利用状況を閉じる">閉じる</button>
+      <p className="billing-eyebrow">{recovery ? t('会議の回復', 'Meeting recovery') : t('ブースト', 'Boost')}</p>
+      <h2 id={titleId} ref={headingRef} tabIndex={-1} aria-level={2}>{t('料金と利用状況', 'Plans & usage')}</h2>
+      <button type="button" onClick={onClose} aria-label={t('料金と利用状況を閉じる', 'Close plans and usage')}><span aria-hidden="true">×</span></button>
 
-      <section data-billing-section="summary">
-        <h3 aria-level={3}>会議中のご案内</h3>
-        <p>この画面を開いている間も、文字起こしと議事録はそのまま続きます。</p>
-        <p>文字起こし: 継続 / 議事録: 継続 / 同時通訳: 自動再開しません</p>
-      </section>
-
-      <section data-billing-section="balance" data-billing-truthful="edition">
-        <h3 aria-level={3}>残高</h3>
-        {formattedMoney ? (
-          <>
-            <p aria-label={formattedMoney.accessible}>{formattedMoney.visual}</p>
-            {money?.kind === 'personal_direct_billing' && <p>{money.providerBillingLabel}</p>}
-            {confirmedAt && <p>最終確認: <time dateTime={money?.kind === 'commercial_balance' && money.freshness.kind !== 'unavailable' ? money.freshness.computedAt : undefined}>{confirmedAt.visual}</time></p>}
-          </>
-        ) : <p>現在の残高は確認できません。</p>}
-      </section>
-
-      <section data-billing-section="lane">
-        <h3 aria-level={3}>現在の利用状況</h3>
-        <p>{currentLaneLabel}</p>
-        {modeRows && <ul aria-label="モード別の推定利用時間">
-          <li>Listen {modeEstimate(modeRows.listen)}</li>
-          <li>逐次通訳 {modeEstimate(modeRows.consecutive)}</li>
-          <li>同時通訳 {modeEstimate(modeRows.simul)}</li>
-        </ul>}
-        {runway ? <p data-runway-reservation="confirmed">
-          予約枠: 入力{runway.inputWindowSeconds}秒 / {runway.refillIntervalSeconds}秒ごとに補充 / 応答枠{runway.responseHolds}件
-          （料金表 {runway.rateCardVersion}）
-        </p> : <p data-runway-reservation="unavailable">現在の会議の予約枠は未確認です。</p>}
-      </section>
+      {(recovery || meetingActive) && <section data-billing-section="summary">
+        <h3 aria-level={3}>{recovery ? t('ローカルで会議を継続中', 'Meeting continues on-device') : t('会議はそのまま続きます', 'Your meeting keeps running')}</h3>
+        <p>{recovery
+          ? t('同時通訳は停止中です。追加後も自動では再開しません。', 'Simultaneous interpretation is stopped and will not restart automatically after a top-up.')
+          : t('購入してもブーストや同時通訳は自動で開始しません。', 'Purchasing does not start Boost or simultaneous interpretation.')}</p>
+      </section>}
 
       <section data-billing-section="price" data-billing-truthful="edition">
-        <h3 aria-level={3}>料金と購入</h3>
-        {price?.kind === 'commercial_pack' && <>
-          <p>招待制の有料クローズドβ / 日本国内の個人向け / 日本円 / 1回前払い / 定期購入・自動チャージなし</p>
-          <p>無料体験やプロモーションではなく、招待された利用者本人が¥1,000のクレジットを購入する経路です。</p>
-        </>}
-        {purchaseAction?.kind === 'personal_billing_explanation' && <p>{PERSONAL_REFERENCE_NOTICE}</p>}
-        {price && <>
-          <p aria-label={`価格 ${amount!.accessible}`}>{amount!.visual}（{price.taxTreatment === 'tax_included' ? '税込' : price.taxTreatment === 'tax_exempt' ? '非課税' : '税別'}）</p>
-          <p aria-label={`クレジット ${credit!.accessible}`}>{credit!.visual}分のクレジット / チャージ日から180日で失効 / 1回購入・自動更新なし</p>
-          {estimateComputedAt && <p>見積計算: <time dateTime={price.estimateComputedAt} aria-label={estimateComputedAt.detailed}>{estimateComputedAt.visual}</time></p>}
-          <p>現在の時価での推定時間であり、保証時間ではありません。</p>
-          <p>クレジット失効の14日前と3日前に、アプリ起動時のアプリ内表示とmacOS通知を最善努力で行います。通知の到達は保証されません。</p>
-          <p>Commercial版はStripeの外部ブラウザで決済します。画面共有中は共有範囲をご確認ください。</p>
-        </>}
-        <p>購入画面を開いても会議、文字起こしと議事録、利用可能なローカル処理はこのまま続きます。</p>
-        {purchaseAction?.kind === 'personal_billing_explanation' && <p>{PERSONAL_REFERENCE_NOTICE}</p>}
-        {purchaseAction && <button type="button" aria-label={accessibleActionLabel} onClick={() => void handlePurchaseAction()}>
-          {purchaseAction.visibleLabel}
-        </button>}
-        {state.purchaseUi.kind === 'snapshot_unavailable' &&
-          <button type="button" onClick={onRetrySnapshot}>料金情報をもう一度取得</button>}
+        <h3 aria-level={3}>{designPreview ? t('料金プラン', 'Plans') : t('料金と購入', 'Pricing & purchase')}</h3>
+        <div className="billing-offer-lead">
+          {designPreview && <>
+            <p className="billing-offer-kind is-sandbox">{t('プレビュー · 購入不可', 'Preview · Checkout unavailable')}</p>
+            <div className="current-pricing-preview" data-pricing-policy={currentPricing.policyVersion}>
+              <div className="pricing-interval" role="group" aria-label={t('請求間隔', 'Billing interval')}>
+                <button type="button" aria-pressed={pricingInterval === 'month'} onClick={() => setPricingInterval('month')}>{t('月払い', 'Monthly')}</button>
+                <button type="button" aria-pressed={pricingInterval === 'year'} onClick={() => setPricingInterval('year')}>{t('年払い', 'Yearly')} <span>{t('2か月分お得', 'Save 2 months')}</span></button>
+              </div>
+              <div className="pricing-plan-grid">
+                {currentPricing.plans[pricingInterval].map((plan) => {
+                  const variants = 'variants' in plan ? plan.variants : undefined
+                  const displayed = variants?.[proSize] ?? plan
+                  const displayedPriceJpy = displayed.priceJpy ?? 0
+                  const formattedPlanPrice = formatJpy(displayedPriceJpy, locale)
+                  return <article key={plan.id} className={plan.recommended ? 'is-recommended' : undefined}>
+                  <div><strong>{displayed.name}</strong>{plan.recommended && <small>{t('おすすめ', 'Recommended')}</small>}</div>
+                  {variants && <div className="pricing-pro-size" role="group" aria-label={t('Proの利用規模', 'Pro usage size')}>
+                    <button type="button" aria-pressed={proSize === 'standard'} onClick={() => setProSize('standard')}>{t('標準', 'Standard')}</button>
+                    <button type="button" aria-pressed={proSize === 'x3'} onClick={() => setProSize('x3')}>3×</button>
+                  </div>}
+                  <p><b aria-label={displayedPriceJpy === 0 ? t('無料', 'Free') : formattedPlanPrice.accessible}>{displayedPriceJpy === 0 ? '¥0' : formattedPlanPrice.visual}</b><span>{displayedPriceJpy === 0 ? '' : pricingInterval === 'month' ? t(' / 月', ' / month') : t(' / 年', ' / year')}{t('（税込）', ' (tax included)')}</span></p>
+                  <ul>
+                    <li>{t(`端末内：${displayed.local}`, `On-device: ${displayed.local === '無制限' ? 'unlimited' : 'unlimited for 30 days, then 2 hours/month'}`)}</li>
+                    <li>{t(`ブースト：${displayed.cloud}`, `Boost: ${displayed.cloud === '必要時にプリペイド' ? 'prepaid when needed' : displayed.cloud === '毎月20分相当' ? 'about 20 minutes/month' : displayed.cloud === '毎月約4.5時間相当' ? 'about 4.5 hours/month' : 'about 15 hours/month'}`)}</li>
+                  </ul>
+                </article>})}
+              </div>
+              <div className="pricing-prepaid">
+                <div><strong>{t('必要なときだけ追加', 'Top up only when needed')}</strong><span>{t('Pro / Pro 3×は追加分 ¥1,000 / 時間', 'Pro / Pro 3× additional time: ¥1,000 / hour')}</span></div>
+                <ul aria-label={t('プリペイド価格', 'Prepaid prices')}>
+                  {currentPricing.prepaid.map((pack) => {
+                    const formattedPackPrice = formatJpy(pack.priceJpy, locale)
+                    return <li key={pack.hours}><strong>{t(`${pack.hours}時間`, `${pack.hours} ${pack.hours === 1 ? 'hour' : 'hours'}`)}</strong><span aria-label={formattedPackPrice.accessible}>{formattedPackPrice.visual}</span></li>
+                  })}
+                </ul>
+              </div>
+            </div>
+          </>}
+          {purchaseAction?.kind === 'personal_billing_explanation' && <p>{english ? 'Reference only. Personal cannot purchase this top-up.' : PERSONAL_REFERENCE_NOTICE}</p>}
+          {price && !designPreview && <>
+            <p className="billing-offer-amount" aria-label={t(`価格 ${amount!.accessible}`, `Price ${amount!.accessible}`)}><strong>{amount!.visual}</strong><span>{price.taxTreatment === 'tax_included' ? t('税込', 'tax included') : price.taxTreatment === 'tax_exempt' ? t('非課税', 'tax exempt') : t('税別', 'tax excluded')}</span></p>
+            <p aria-label={t(`クレジット ${credit!.accessible}`, `Credit ${credit!.accessible}`)}>{t(`${credit!.visual}分のクレジット · 180日有効 · 1回購入`, `${credit!.visual} credit · valid for 180 days · one-time purchase`)}</p>
+          </>}
+          {purchaseAction && !designPreview && <button className="billing-primary-action" type="button" aria-label={accessibleActionLabel} onClick={() => void handlePurchaseAction()}>
+            {purchaseAction.visibleLabel}
+          </button>}
+          {state.purchaseUi.kind === 'snapshot_unavailable' &&
+            <button className="billing-primary-action" type="button" onClick={onRetrySnapshot}>{t('料金情報をもう一度取得', 'Reload pricing')}</button>}
+        </div>
+        {(designPreview || price) && <details className="billing-offer-details">
+          <summary>{t('料金・失効条件', 'Pricing and expiry')}</summary>
+          <div>
+            {designPreview && <p>{t('プリペイドは決済確認から180日間有効です。自動購入は初期OFFです。', 'Prepaid credit is valid for 180 days after payment confirmation. Automatic purchase is off by default.')}</p>}
+            {estimateComputedAt && <p>{t('見積計算', 'Estimate calculated')}: <time dateTime={price?.estimateComputedAt} aria-label={estimateComputedAt.detailed}>{estimateComputedAt.visual}</time></p>}
+            <p>{t('現在の時価での推定時間であり、保証時間ではありません。', 'Times are estimates at current rates and are not guaranteed.')}</p>
+            {!designPreview && <p>{t('クレジット失効前にアプリ内表示とmacOS通知を最善努力で行います。通知の到達は保証されません。', 'We make a best-effort in-app and macOS notification before credit expires; delivery is not guaranteed.')}</p>}
+            <p>{designPreview ? t('このプレビューから決済は開始しません。', 'This preview cannot start a payment.') : t('Commercial版はStripeの外部ブラウザで決済します。画面共有中は共有範囲をご確認ください。', 'Commercial checkout opens Stripe in your browser. Check your sharing scope before opening it during screen sharing.')}</p>
+          </div>
+        </details>}
       </section>
 
-      <section data-billing-section="legal">
-        <h3 aria-level={3}>購入前の確認</h3>
-        <p>購入前に、表示される金額と最新の利用条件を確認してください。</p>
-        <ul>
-          {legalDocuments.map((document) => (
-            <li key={document.kind}>
-              <button
-                type="button"
-                onClick={() => void handleLegal(document.kind, document.version)}
-              >
-                {{
-                  commercial_transactions: '特定商取引法に基づく表記',
-                  terms: '利用規約',
-                  privacy: 'プライバシーポリシー',
-                  refund_policy: '返金ポリシー'
-                }[document.kind]}（{document.version}）
-              </button>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section data-billing-section="purchase-status">
-        <h3 aria-level={3}>購入状況</h3>
-        <div role="status" aria-label="購入状況" aria-live="polite" aria-atomic="true">
+      {showPurchaseStatus && <section data-billing-section="purchase-status">
+        <h3 aria-level={3}>{t('購入状況', 'Purchase status')}</h3>
+        <div role="status" aria-label={t('購入状況', 'Purchase status')} aria-live="polite" aria-atomic="true">
           {announcement ?? <><strong>{purchaseStatus.title}</strong><span> {purchaseStatus.detail}</span></>}
         </div>
         {state.serverPurchase === 'checkout_ready' && <button
@@ -345,16 +380,66 @@ export function AccountBillingSurface({
             if (event.detail > 1) return
             void handleReopen()
           }}
-        >決済画面をもう一度開く</button>}
-      </section>
+        >{t('決済画面をもう一度開く', 'Reopen checkout')}</button>}
+      </section>}
 
-      <section data-billing-section="support">
-        <h3 aria-level={3}>サポート</h3>
-        <p>反映が続けて確認できない場合は、重複購入を避けてから再確認してください。</p>
-        <p>アカウント設定のサポート欄から24時間bot受付・チケット作成・状態確認を利用できます。有人対応は日本の平日10:00–18:00、重大事象の初動目標は24時間以内です。</p>
-        <p>botは返金、クレジット、アカウントの変更を行いません。</p>
-        <button type="button" onClick={onRecheck}>もう一度確認</button>
-      </section>
+      <details className="billing-secondary-details">
+        <summary>{t('利用状況と購入条件', 'Usage and purchase details')}</summary>
+        <div className="billing-secondary-grid">
+          <section data-billing-section="balance" data-billing-truthful="edition">
+            <h3 aria-level={3}>{t('残高', 'Balance')}</h3>
+            {formattedMoney ? (
+              <>
+                <p aria-label={formattedMoney.accessible}>{formattedMoney.visual}</p>
+                {money?.kind === 'personal_direct_billing' && <p>{money.providerBillingLabel}</p>}
+                {confirmedAt && <p>{t('最終確認', 'Last confirmed')}: <time dateTime={money?.kind === 'commercial_balance' && money.freshness.kind !== 'unavailable' ? money.freshness.computedAt : undefined}>{confirmedAt.visual}</time></p>}
+              </>
+            ) : <p>{t('現在の残高は確認できません。', 'Current balance is unavailable.')}</p>}
+          </section>
+
+          <section data-billing-section="lane" data-billing-truthful="edition">
+            <h3 aria-level={3}>{t('利用できる時間の目安', 'Estimated available time')}</h3>
+            <p>{currentLaneLabel}</p>
+            {modeRows && <ul aria-label={t('モード別の推定利用時間', 'Estimated time by mode')}>
+              <li>{t('文字起こし・議事録', 'Transcription & minutes')} {modeEstimate(modeRows.listen)}</li>
+              <li>{t('逐次通訳', 'Consecutive interpretation')} {modeEstimate(modeRows.consecutive)}</li>
+              <li>{t('同時通訳', 'Simultaneous interpretation')} {modeEstimate(modeRows.simul)}</li>
+            </ul>}
+            {runway ? <details className="billing-runtime-details" data-runway-reservation="confirmed">
+              <summary>{t('この会議の処理条件', 'Processing terms for this meeting')}</summary>
+              <p>{t(`音声の予約範囲 ${runway.inputWindowSeconds}秒 / ${runway.refillIntervalSeconds}秒ごとに更新 / 同時応答 ${runway.responseHolds}件（料金表 ${runway.rateCardVersion}）`, `Audio reservation ${runway.inputWindowSeconds}s / refreshed every ${runway.refillIntervalSeconds}s / ${runway.responseHolds} concurrent responses (rate card ${runway.rateCardVersion})`)}</p>
+            </details> : <p data-runway-reservation="unavailable">{t('処理条件は会議開始時に確認します。', 'Processing terms are confirmed when the meeting starts.')}</p>}
+          </section>
+
+          <section data-billing-section="legal" data-billing-truthful="edition">
+            <h3 aria-level={3}>{t('購入前の確認', 'Before purchase')}</h3>
+            <p>{t('購入前に金額と最新の利用条件を確認してください。', 'Review the amount and latest terms before purchasing.')}</p>
+            <ul>
+              {legalDocuments.map((document) => (
+                <li key={document.kind}>
+                  <button
+                    type="button"
+                    onClick={() => void handleLegal(document.kind, document.version)}
+                  >
+                    {{
+                      commercial_transactions: t('特定商取引法に基づく表記', 'Commercial transactions disclosure'),
+                      terms: t('利用規約', 'Terms of service'),
+                      privacy: t('プライバシーポリシー', 'Privacy policy'),
+                      refund_policy: t('返金ポリシー', 'Refund policy')
+                    }[document.kind]}（{document.version}）
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          <section data-billing-section="support">
+            <h3 aria-level={3}>{t('サポート', 'Support')}</h3>
+            <p>{t('反映を確認できない場合は、重複購入せず再確認してください。', 'If an update is missing, avoid purchasing twice and check again.')}</p>
+            <button type="button" onClick={onRecheck}>{t('もう一度確認', 'Check again')}</button>
+          </section>
+        </div>
+      </details>
     </aside>
   )
 }

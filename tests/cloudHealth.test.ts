@@ -5,6 +5,12 @@ import {
   reduceCloudHealth,
   type CloudHealthTimings
 } from '../src/shared/cloudHealth'
+import {
+  boostCanEnter,
+  effectiveProcessingMode,
+  localProcessing,
+  processingPresentation
+} from '../src/shared/processingState'
 
 const timings: CloudHealthTimings = {
   okIntervalMs: 30_000,
@@ -49,18 +55,47 @@ describe('S32-2 reduceCloudHealth(クラウド活性の状態遷移純関数)', 
   })
 })
 
-describe('S32-2 isCloudActive(活性=オンライン+APIキー)', () => {
-  it('未判定(起動直後)はクラウド前提で活性扱い(ユーザー決定 2026-08-14: 起動時は常にクラウド前提)', () => {
-    expect(isCloudActive(initialCloudHealthState(), true)).toBe(true)
+describe('S61 Boost入場可否の材料としてのクラウドhealth', () => {
+  it('未判定(起動直後)はBoost入場前の確認待ちで、実効処理はlocalのまま', () => {
+    expect(isCloudActive(initialCloudHealthState(), true)).toBe(false)
+    const state = localProcessing({ kind: 'checking' })
+
+    expect(effectiveProcessingMode(state)).toBe('local')
+    expect(boostCanEnter(state)).toBe(false)
+    expect(processingPresentation(state).boostDetail).toBe('利用可否は押したときに確認します')
   })
 
-  it('オフライン判定なら非活性', () => {
+  it('オンライン判定かつAPIキーありで初めてBoost入場可能なready entryを作れる', () => {
+    const s = reduceCloudHealth(initialCloudHealthState(), 'probe-ok', timings).state
+    expect(isCloudActive(s, true)).toBe(true)
+    const state = localProcessing({
+      kind: 'ready',
+      proofRevision: 'cloud-health:1',
+      checkedAt: '2026-09-04T00:00:00.000Z'
+    })
+
+    expect(effectiveProcessingMode(state)).toBe('local')
+    expect(boostCanEnter(state)).toBe(true)
+    expect(processingPresentation(state).boostDetail).toBe('この会議だけ高性能クラウドを利用')
+  })
+
+  it('オフライン判定ならBoostは入場不可でlocal表示を保つ', () => {
     const s = reduceCloudHealth(initialCloudHealthState(), 'probe-fail', timings).state
     expect(isCloudActive(s, true)).toBe(false)
+    const state = localProcessing({ kind: 'unavailable', reason: 'service_unavailable', retry: 'bounded' })
+
+    expect(effectiveProcessingMode(state)).toBe('local')
+    expect(boostCanEnter(state)).toBe(false)
+    expect(processingPresentation(state).boostAction).toBe('retry')
   })
 
-  it('APIキーが無ければオンラインでも非活性', () => {
+  it('APIキーが無ければオンラインでもBoostはlogin/configure等のaction_requiredに留まる', () => {
     const s = reduceCloudHealth(initialCloudHealthState(), 'probe-ok', timings).state
     expect(isCloudActive(s, false)).toBe(false)
+    const state = localProcessing({ kind: 'action_required', action: 'configure_provider' })
+
+    expect(effectiveProcessingMode(state)).toBe('local')
+    expect(boostCanEnter(state)).toBe(false)
+    expect(processingPresentation(state).boostDetail).toBe('API設定が必要です')
   })
 })

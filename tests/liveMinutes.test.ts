@@ -7,7 +7,7 @@ import { normalizeLiveMinutes, toDisplayText } from '@shared/liveMinutes'
  * "Objects are not valid as a React child" で落ちて画面が真っ暗になった。
  */
 describe('S30-12: normalizeLiveMinutes(LLM出力の正規化)', () => {
-  it('実地事故の入力: actionItemsのオブジェクトを「担当: 内容(期限)」の文字列へ落とす', () => {
+  it('実地事故の入力: actionItemsのオブジェクトを話者付きの安全な項目へ落とす', () => {
     const live = normalizeLiveMinutes({
       currentIssue: '音声経路の再設計',
       actionItems: [
@@ -17,25 +17,28 @@ describe('S30-12: normalizeLiveMinutes(LLM出力の正規化)', () => {
       ]
     })
     expect(live.actionItems).toEqual([
-      '復元処理の検証を完了する(来週金曜)',
-      'OSがデフォルトのものに切り替わるための作業を完了する。',
-      '都築: エコー抑制の実機A/B(再来週)'
+      { speaker: 'S?', text: '復元処理の検証を完了する(来週金曜)' },
+      { speaker: 'S?', text: 'OSがデフォルトのものに切り替わるための作業を完了する。' },
+      { speaker: 'S?', text: '都築: エコー抑制の実機A/B(再来週)' }
     ])
-    // 文字列以外がすり抜けないこと(Reactが落ちる条件そのもの)
-    for (const item of live.actionItems) expect(typeof item).toBe('string')
+    // Reactへ任意objectを渡さず、閉じたspeaker/text形状だけにする。
+    for (const item of live.actionItems ?? []) {
+      expect(typeof item.speaker).toBe('string')
+      expect(typeof item.text).toBe('string')
+    }
   })
 
-  it('decisions/openQuestionsも文字列配列に揃える', () => {
+  it('decisions/openQuestionsも話者付き項目に揃える', () => {
     const live = normalizeLiveMinutes({
       decisions: ['同時通訳はクラウド専用', { text: 'ローカルはApple純正一本' }, null, 42],
       openQuestions: [{ question: 'AECを既定ONにするか' }]
     })
     expect(live.decisions).toEqual([
-      '同時通訳はクラウド専用',
-      'ローカルはApple純正一本',
-      '42'
+      { speaker: 'S?', text: '同時通訳はクラウド専用' },
+      { speaker: 'S?', text: 'ローカルはApple純正一本' },
+      { speaker: 'S?', text: '42' }
     ])
-    expect(live.openQuestions).toEqual(['AECを既定ONにするか'])
+    expect(live.openQuestions).toEqual([{ speaker: 'S?', text: 'AECを既定ONにするか' }])
   })
 
   it('pointsはspeakerとtextに分解し、文字列だけの要素も受け入れる', () => {
@@ -59,6 +62,7 @@ describe('S30-12: normalizeLiveMinutes(LLM出力の正規化)', () => {
       overview: ['前半は経路設計', '後半はスケジュール']
     })
     expect(live.currentIssue).toBe('音響AECの有効性')
+    expect(live.currentIssueSpeaker).toBe('S?')
     expect(live.overview).toBe('前半は経路設計 / 後半はスケジュール')
   })
 
@@ -79,5 +83,27 @@ describe('S30-12: normalizeLiveMinutes(LLM出力の正規化)', () => {
     expect(toDisplayText({ foo: 'bar', baz: 'qux' })).toBe('bar qux')
     expect(toDisplayText(null)).toBe('')
     expect(toDisplayText(undefined)).toBe('')
+  })
+
+  it('同一・表記揺れ・包含関係の反復を一覧内と一覧間で一度だけにする', () => {
+    const repeated = 'がん検体の解析を住宅サービスに活用する可能性を探る。'
+    const live = normalizeLiveMinutes({
+      points: [
+        { speaker: 'S1', text: repeated },
+        { speaker: 'S1', text: ` ${repeated.replace('。', '')} ` },
+        { speaker: 'S1', text: 'がん検体の解析を住宅サービスに活用する可能性を探る方針。' }
+      ],
+      actionItems: [repeated],
+      openQuestions: [repeated, repeated]
+    })
+
+    const all = [
+      ...live.points.map((point) => point.text),
+      ...live.decisions.map((item) => item.text),
+      ...(live.actionItems ?? []).map((item) => item.text),
+      ...live.openQuestions.map((item) => item.text)
+    ]
+    expect(all).toHaveLength(1)
+    expect(all[0]).toBe(repeated)
   })
 })

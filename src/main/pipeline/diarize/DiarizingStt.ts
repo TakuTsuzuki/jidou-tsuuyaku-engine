@@ -87,7 +87,7 @@ export class DiarizingStt implements SttProvider {
           await innerSession.close()
           await finalQueue
         } finally {
-          client.close()
+          await client.close()
           cluster = emptyClusterState()
         }
       }

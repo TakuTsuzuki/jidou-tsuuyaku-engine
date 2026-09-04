@@ -1,6 +1,7 @@
 import { DEFAULT_UI_LAYOUT, type UiLayout } from './cockpitLayout'
 import type { MinutesDetail } from './minutesDetail'
 import type { SpeechTerminalOutcome } from './speechOutcome'
+import type { MeetingProcessingState } from './processingState'
 
 /** Core 12 wire language codes. Product IDs zh-Hans/pt-BR are mapped at the boundary. */
 export type Lang = 'en' | 'ja' | 'zh' | 'ko' | 'es' | 'fr' | 'de' | 'pt' | 'hi' | 'id' | 'vi' | 'ar'
@@ -9,10 +10,13 @@ export type ListenLang = Lang | 'auto'
 
 /**
  * S20/S30: 翻訳・議事録・通訳音声の処理先。
- * local=全部Apple純正(SpeechAnalyzer/Translation/Foundation Models/AVSpeech)で
- * 追加ダウンロード不要(S30-5。旧S20-12のモデルDL機構は削除)
+ * local=音声認識は初回準備するWhisper、翻訳・議事録・読み上げはmacOS機能で端末内処理する。
  */
 export type ProcessingMode = 'cloud' | 'local'
+
+/** App chrome language is independent from the languages spoken in a meeting. */
+export type UiLanguagePreference = 'system' | 'ja' | 'en'
+export type UiLanguage = Exclude<UiLanguagePreference, 'system'>
 
 export const LANG_LABEL: Record<ListenLang, string> = {
   en: 'English',
@@ -91,8 +95,19 @@ export type MeetingFinalizationOutcome =
   | Readonly<{ kind: 'incomplete'; issues: readonly MeetingFinalizationIssue[] }>
   | Readonly<{ kind: 'failed'; issues: readonly MeetingFinalizationIssue[] }>
 
-/** 発言ログの表示モード(4ボタン切替。既定は併記=原文+訳) */
-export type TranscriptView = 'both' | 'original' | 'meeting' | 'mine'
+/** 発言ログの表示形式と発話者filterは独立した軸として保持する。 */
+export type TranscriptDisplayFormat = 'translated_with_original' | 'original'
+export type TranscriptSpeakerFilter = 'both' | 'remote' | 'me'
+
+export interface TranscriptDisplayPreferences {
+  format: TranscriptDisplayFormat
+  speakers: TranscriptSpeakerFilter
+}
+
+export const DEFAULT_TRANSCRIPT_DISPLAY: TranscriptDisplayPreferences = {
+  format: 'translated_with_original',
+  speakers: 'both'
+}
 
 /**
  * Speakバーの状態遷移。逐次通訳はPTTでidle→recording→translating/speaking→idle、
@@ -135,19 +150,28 @@ export interface UserSettings {
   minutesFolder: string
   /** R12: 会議ブリーフ(議題・参加者・用語集)。翻訳文脈・議事録タイトルに使う */
   meetingBrief: MeetingBrief
-  /** S22: 画面共有・録画にコクピットを映さない(BrowserWindow.setContentProtection) */
+  /** S22-2: OSへ画面キャプチャ抑制を要求するbest-effort設定。プライバシー境界ではない。 */
   screenShareProtection: boolean
+  /** 初回はtrue。明示的に省略した利用者だけ、次回からBoostを直接切り替える。 */
+  confirmBeforeBoost: boolean
+  /** UI copy only. It never changes STT, translation or meeting language selection. */
+  uiLanguage: UiLanguagePreference
+  /** S3: 表示形式と発話者filterの独立した表示設定。 */
+  transcriptDisplay: TranscriptDisplayPreferences
   /** S26-5: 3カラムのレイアウト状態(スプリッタ幅・折りたたみ)。再起動を跨いで復元 */
   uiLayout: UiLayout
 }
 
 export const DEFAULT_SETTINGS: UserSettings = {
   openaiApiKey: '',
-  processingMode: 'cloud',
+  processingMode: 'local',
   pttKey: 'fn',
   minutesFolder: '',
   meetingBrief: { agenda: '', participants: '', myRole: '', glossary: [] },
   screenShareProtection: true,
+  confirmBeforeBoost: true,
+  uiLanguage: 'system',
+  transcriptDisplay: DEFAULT_TRANSCRIPT_DISPLAY,
   uiLayout: DEFAULT_UI_LAYOUT
 }
 
@@ -162,29 +186,88 @@ export type SafeSettings = Omit<UserSettings, 'openaiApiKey'> & {
   hasOpenaiKey: boolean
 }
 
+/** 確定発言に結び付いた議事録項目。話者は本文から再推測しない。 */
+export interface LiveMinutesItem {
+  speaker: string
+  text: string
+}
+
 /** リアルタイム議事録(右パネルに表示、数秒ごとに更新)。S21: 構造化(§6) */
 export interface LiveMinutes {
   /** S49-2: このスナップショットを生成した記述粒度。旧データ互換のためoptional */
   detail?: MinutesDetail
   /** いま議論している論点(1行) */
   currentIssue: string
+  /** currentIssueの根拠segmentにSTT/話者分離段階で付いた話者 */
+  currentIssueSpeaker?: string
   /** 会議全体の概要(2行以内)。旧データ互換のためoptional */
   overview?: string
   /** 誰が何を言っているか(話者ごとの要点、新しい順ではなく論点順) */
-  points: Array<{ speaker: string; text: string }>
+  points: LiveMinutesItem[]
   /** 決定事項(確定したもののみ) */
-  decisions: string[]
-  /** アクションアイテム(「担当: 内容(期限)」形式)。旧データ互換のためoptional */
-  actionItems?: string[]
+  decisions: LiveMinutesItem[]
+  /** アクションアイテム。担当者の自由推測はせず、発言者と本文を保持する。 */
+  actionItems?: LiveMinutesItem[]
   /** 未解決・保留の論点 */
-  openQuestions: string[]
+  openQuestions: LiveMinutesItem[]
 }
 
 /** 自動セットアップ(S6 v3)の結果サマリ。必要な仮想デバイスはAI音声注入口の仮想マイクのみ */
 export interface SetupSummary {
   /** 仮想マイク(S30-14: NinjaMic 16ch)が存在するか */
   vmic: boolean
-  error?: string
+  issue?: AppSystemIssue
+}
+
+/**
+ * 利用者へ常時公開してよい、分類済みのsystem issue。
+ * command、absolute path、stack、provider bodyなどのraw errorはこの境界を越えない。
+ */
+export interface AppSystemIssue {
+  code: 'audio-output-setup' | 'audio-output-conflict' | 'audio-output-package-missing'
+  messageId:
+    | 'audio-output-check-failed'
+    | 'audio-output-conflict'
+    | 'audio-output-package-missing'
+    | 'audio-output-setup-pending'
+    | 'audio-output-setup-failed'
+}
+
+/**
+ * mainが分類・固定文面化した後だけrendererへ渡す運用通知。
+ * raw Error.message、provider response、path、commandはこの境界を越えない。
+ */
+export interface AppOperationalNotice {
+  code: 'meeting' | 'processing' | 'cloud' | 'audio' | 'translation' | 'system'
+  severity: 'info' | 'success' | 'warning' | 'error'
+  messageId:
+    | 'simultaneous-started'
+    | 'simultaneous-stopped'
+    | 'processing-local'
+    | 'processing-boost'
+    | 'boost-login-required'
+    | 'allowance-exhausted'
+    | 'allowance-recovered'
+    | 'cloud-stt-local-fallback'
+    | 'cloud-unavailable'
+    | 'recording-write-failed'
+    | 'meeting-log-write-failed'
+    | 'recording-off-preparing'
+    | 'meeting-audio-repairing'
+    | 'meeting-audio-missing'
+    | 'meeting-audio-recovered'
+    | 'mic-audio-recovered'
+    | 'interpretation-route-recovered'
+    | 'audio-input-issue'
+    | 'stt-retrying'
+    | 'stt-reconnecting'
+    | 'stt-preparing'
+    | 'stt-recovered'
+    | 'minutes-saved'
+    | 'meeting-updated'
+    | 'translation-checking'
+    | 'system-check-failed'
+  occurredAt: number
 }
 
 /**
@@ -209,14 +292,11 @@ export interface AppStatus {
   /** OD-4: persistent model lifecycle; renderer derives preparing/recovery UI from this field. */
   whisperModelState?: import('./whisperModelStatus').WhisperModelDownloadState
   translatorReady: boolean // LLM(OpenAI/ローカル)が利用可能か
-  /** S20-14: 現在の実効処理モード。保存値ではなくセッション境界で反映済みの値。 */
-  processingMode: ProcessingMode
   /**
-   * S32-2: クラウド活性(インターネット到達+APIキーあり)。falseの間はUIに
-   * 「クラウドなし」を表示し、STTはwhisperへ縮退・同時通訳は開始不可。
-   * undefined=未通知(起動直後。クラウド前提で扱う)
+   * S61: Local、Boost稼働中、Boost障害中の相互排他状態。
+   * Header、アカウント表示、同時通訳入場、実効providerはここから導出する。
    */
-  cloudActive?: boolean
+  processingState: MeetingProcessingState
   /**
    * 使用中LLMの技術的な表示名(例: "OpenAI" / "ローカル Qwen3-4B (llama.cpp, Metal)")。
    * S29-1: UIの主表示には使わない(診断・E2E判定専用)。ユーザー向け表示はllmLocalから
@@ -247,7 +327,12 @@ export interface AppStatus {
    * キー未設定(pttKey='none')でもfalse
    */
   pttReady?: boolean
-  message?: string // エラーやガイダンス
+  /** 詳細画面への入口を持つ分類済みissue。raw Error.messageを格納しない。 */
+  systemIssue?: AppSystemIssue
+  /** 分類済みの現在通知。systemIssueと独立に表示する。 */
+  notice?: AppOperationalNotice
+  /** @deprecated renderer入力互換用。mainの送信境界は常にundefinedにする。 */
+  message?: string
 }
 
 /** 議事録エクスポートの結果 */

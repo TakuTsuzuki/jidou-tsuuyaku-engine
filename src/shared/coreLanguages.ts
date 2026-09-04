@@ -33,13 +33,13 @@ export const CORE_LANGUAGE_METADATA = {
   ja: { id: 'ja', labelJa: '日本語', endonym: '日本語', direction: 'ltr' },
   'zh-Hans': { id: 'zh-Hans', labelJa: '中国語（簡体字）', endonym: '简体中文', direction: 'ltr' },
   ko: { id: 'ko', labelJa: '韓国語', endonym: '한국어', direction: 'ltr' },
-  es: { id: 'es', labelJa: 'スペイン語', endonym: 'Español', direction: 'ltr' },
-  fr: { id: 'fr', labelJa: 'フランス語', endonym: 'Français', direction: 'ltr' },
+  es: { id: 'es', labelJa: 'スペイン語', endonym: 'español', direction: 'ltr' },
+  fr: { id: 'fr', labelJa: 'フランス語', endonym: 'français', direction: 'ltr' },
   de: { id: 'de', labelJa: 'ドイツ語', endonym: 'Deutsch', direction: 'ltr' },
   'pt-BR': {
     id: 'pt-BR',
     labelJa: 'ポルトガル語（ブラジル）',
-    endonym: 'Português do Brasil',
+    endonym: 'português do Brasil',
     direction: 'ltr'
   },
   hi: { id: 'hi', labelJa: 'ヒンディー語', endonym: 'हिन्दी', direction: 'ltr' },

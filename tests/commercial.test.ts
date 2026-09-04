@@ -29,6 +29,10 @@ import {
   V1_COMMERCIAL_ERROR_CODES
 } from '../src/renderer/src/commercial/errorCopy'
 import {
+  boostEntryFromCommercialError,
+  boostEntryFromConsents
+} from '../src/main/commercial/boostAdmission'
+import {
   CommercialController,
   createPkceAttempt,
   validatePkceCallback,
@@ -384,7 +388,8 @@ describe('S38 / T98 Commercial UI security boundary', () => {
           installAuthBytes()
           vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
             entitled_now: true, blocked: false, balance_jpy: invalid, remaining_sen: 100,
-            estimated_seconds_by_mode: { listen: 1, consecutive: 1, simul: 1 }, warn_level: null,
+            estimated_seconds_by_mode: { listen: 1, consecutive: 1, simul: 1 },
+            warn_level_by_mode: { listen: null, consecutive: null, simul: null }, warn_level: null,
             computed_at: '2026-08-29T00:00:00Z', expiry_facts: []
           }), { status: 200, headers: { 'content-type': 'application/json' } }))
           await expect((await authenticatedController()).quota()).resolves.toEqual({ ok: false, code: 'server_unavailable' })
@@ -452,9 +457,105 @@ describe('S38 / T98 Commercial UI security boundary', () => {
         controller.sealAdmission()
         await expect(pending).resolves.toEqual({ ok: false, code: 'stale_token' })
         expect(observedSignal?.aborted).toBe(true)
+        await expect(controller.relayAccessToken()).resolves.toBeNull()
+        expect(controller.relayCleanupAccessToken()).toBe('access-fixture')
         await expect(controller.redeemAdmission('t'.repeat(43))).resolves.toEqual({ ok: false, code: 'stale_token' })
         expect(fetchSpy).toHaveBeenCalledOnce()
         controller.releaseAdmissionAfterLogout()
+      })
+
+      it('metered LLMのnested 401だけを同じtoken ownerで1回refreshして再送する', async () => {
+        installAuthBytes()
+        const fetchSpy = vi.spyOn(globalThis, 'fetch')
+          .mockResolvedValueOnce(new Response(JSON.stringify({
+            error: { code: 'invalid_api_key', type: 'invalid_api_key', message: 'expired' }
+          }), { status: 401, headers: { 'content-type': 'application/json' } }))
+          .mockResolvedValueOnce(new Response(JSON.stringify({
+            access_token: 'fresh-access', refresh_token: 'fresh-refresh'
+          }), { status: 200, headers: { 'content-type': 'application/json' } }))
+          .mockResolvedValueOnce(new Response(JSON.stringify({ available: true, model: 'demo' }), {
+            status: 200, headers: { 'content-type': 'application/json' }
+          }))
+        const controller = await authenticatedController()
+
+        const response = await controller.meteredLlmFetch(
+          'https://api.example.invalid/llm/v1/capabilities',
+          {
+            method: 'POST',
+            headers: { 'Idempotency-Key': 'jido-test-preserve-on-refresh' },
+            body: JSON.stringify({ model: 'demo' })
+          }
+        )
+
+        expect(response.status).toBe(200)
+        expect(fetchSpy).toHaveBeenCalledTimes(3)
+        expect(fetchSpy.mock.calls[0]?.[0]).toBe('https://api.example.invalid/llm/v1/capabilities')
+        expect(fetchSpy.mock.calls[1]?.[0]).toContain('/auth/v1/token?grant_type=refresh_token')
+        expect(new Headers(fetchSpy.mock.calls[2]?.[1]?.headers).get('authorization')).toBe('Bearer fresh-access')
+        expect(new Headers(fetchSpy.mock.calls[0]?.[1]?.headers).get('idempotency-key'))
+          .toBe('jido-test-preserve-on-refresh')
+        expect(new Headers(fetchSpy.mock.calls[2]?.[1]?.headers).get('idempotency-key'))
+          .toBe('jido-test-preserve-on-refresh')
+      })
+
+      it('/api/me stale tokenは同じauthority-loss ownerをawaitし、tombstone前にsigned-outを公開しない', async () => {
+        installAuthBytes()
+        vi.spyOn(globalThis, 'fetch')
+          .mockResolvedValueOnce(new Response(JSON.stringify({ code: 'stale_token' }), {
+            status: 401, headers: { 'content-type': 'application/json' }
+          }))
+          .mockResolvedValueOnce(new Response('{}', {
+            status: 401, headers: { 'content-type': 'application/json' }
+          }))
+        const controller = await authenticatedController()
+        const observed: Array<{ signedIn: boolean; lifecycle: unknown }> = []
+        const authorityLost = vi.fn(async () => {
+          observed.push({
+            signedIn: controller.authState().signedIn,
+            lifecycle: controller.authState().accountLifecycle
+          })
+          controller.sealAdmission()
+          observed.push({
+            signedIn: controller.authState().signedIn,
+            lifecycle: controller.authState().accountLifecycle
+          })
+          controller.logout()
+          controller.releaseAdmissionAfterLogout()
+        })
+        controller.setAuthorityLostHandler(authorityLost)
+
+        await expect(controller.refreshAccount()).resolves.toEqual({ ok: false, code: 'stale_token' })
+        expect(authorityLost).toHaveBeenCalledOnce()
+        expect(observed).toEqual([
+          { signedIn: true, lifecycle: 'active' },
+          { signedIn: true, lifecycle: 'revoking' }
+        ])
+        expect(controller.authState()).toMatchObject({
+          signedIn: false,
+          accountLifecycle: 'signed_out'
+        })
+      })
+
+      it('古いauth generationの遅延stale応答は新しいloginを無効化しない', async () => {
+        installAuthBytes()
+        let releaseResponse!: (response: Response) => void
+        vi.spyOn(globalThis, 'fetch').mockImplementationOnce(async () => await new Promise<Response>((resolve) => {
+          releaseResponse = resolve
+        }))
+        const controller = await authenticatedController()
+        const authorityLost = vi.fn(async () => undefined)
+        controller.setAuthorityLostHandler(authorityLost)
+        const staleRefresh = controller.refreshAccount()
+        await vi.waitFor(() => expect(releaseResponse).toBeTypeOf('function'))
+
+        await controller.beginLogin()
+        releaseResponse(new Response(JSON.stringify({ code: 'stale_token' }), {
+          status: 401, headers: { 'content-type': 'application/json' }
+        }))
+
+        await expect(staleRefresh).resolves.toEqual({ ok: false, code: 'stale_token' })
+        expect(authorityLost).not.toHaveBeenCalled()
+        expect(controller.authState().signedIn).toBe(true)
       })
 
       it('Q24: quota expiry_facts int64/RFC3339/P14D-P3D/best-effortをactual GET consumerでdecodeする', async () => {
@@ -465,6 +566,7 @@ describe('S38 / T98 Commercial UI security boundary', () => {
           balance_jpy: 1_000,
           remaining_sen: 100_000,
           estimated_seconds_by_mode: { listen: 100, consecutive: 50, simul: 25 },
+          warn_level_by_mode: { listen: null, consecutive: 20, simul: 10 },
           warn_level: null,
           computed_at: '2026-08-29T00:00:00Z',
           expiry_facts: [
@@ -494,6 +596,7 @@ describe('S38 / T98 Commercial UI security boundary', () => {
           fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({
             entitled_now: true, blocked: false, balance_jpy: 1_000, remaining_sen: 100_000,
             estimated_seconds_by_mode: { listen: 100, consecutive: 50, simul: 25 },
+            warn_level_by_mode: { listen: null, consecutive: 20, simul: 10 },
             warn_level: null, computed_at: '2026-08-29T00:00:00Z', expiry_facts
           }), { status: 200, headers: { 'content-type': 'application/json' } }))
           await expect((await authenticatedController()).quota()).resolves.toEqual({
@@ -531,5 +634,23 @@ describe('S38 / T98 Commercial UI security boundary', () => {
     expect(ERROR_COPY_MAP).not.toHaveProperty('unsettled_arrears')
     expect(getCommercialErrorCopy('server_unavailable').title).toBe('サーバに接続できません')
     expect(JSON.stringify(getCommercialErrorCopy('unexpected-provider-detail'))).not.toContain('unexpected-provider-detail')
+  })
+
+  it('Boost admission maps consent, funding, authority and unknown to distinct states', () => {
+    expect(boostEntryFromConsents([{
+      kind: 'terms', docVersion: 'v2', docHash: 'sha256:example', documentUrl: 'https://example.test/terms', acceptedAt: null
+    }])).toEqual({ kind: 'action_required', action: 'accept_consent' })
+    expect(boostEntryFromCommercialError('consent_required')).toEqual({
+      kind: 'action_required', action: 'accept_consent'
+    })
+    expect(boostEntryFromCommercialError('insufficient_balance')).toEqual({
+      kind: 'action_required', action: 'add_time', secondaryAction: 'view_plans'
+    })
+    expect(boostEntryFromCommercialError('stale_token')).toEqual({
+      kind: 'action_required', action: 'login'
+    })
+    expect(boostEntryFromCommercialError('server_unavailable')).toEqual({
+      kind: 'unavailable', reason: 'service_unavailable', retry: 'bounded'
+    })
   })
 })

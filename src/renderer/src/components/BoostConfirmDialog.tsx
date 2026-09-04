@@ -1,0 +1,77 @@
+import { useEffect, useRef, useState } from 'react'
+import { useUiLanguage } from '../language/UiLanguageProvider'
+
+export function BoostConfirmDialog({
+  intent = 'performance',
+  onConfirm,
+  onClose,
+  working = false
+}: {
+  intent?: 'performance' | 'simultaneous'
+  onConfirm: (skipFutureConfirmation: boolean) => void
+  onClose: () => void
+  working?: boolean
+}): React.JSX.Element {
+  const uiLanguage = useUiLanguage()
+  const t = uiLanguage.text
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const confirmRef = useRef<HTMLButtonElement>(null)
+  const [skipFutureConfirmation, setSkipFutureConfirmation] = useState(false)
+
+  useEffect(() => {
+    confirmRef.current?.focus({ preventScroll: true })
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape' && !working) {
+        event.preventDefault()
+        onClose()
+      }
+      if (event.key !== 'Tab' || !dialogRef.current) return
+      const controls = Array.from(dialogRef.current.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), input:not([disabled])'
+      ))
+      if (controls.length === 0) return
+      const first = controls[0]
+      const last = controls[controls.length - 1]
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onClose, working])
+
+  return (
+    <div className="boost-confirm-backdrop" onMouseDown={(event) => {
+      if (!working && event.target === event.currentTarget) onClose()
+    }}>
+      <div ref={dialogRef} className="boost-confirm" role="dialog" aria-modal="true" aria-labelledby="boost-confirm-title">
+        <span className="boost-confirm-eyebrow">{t('この会議だけ', 'This meeting only')}</span>
+        <h2 id="boost-confirm-title">{intent === 'simultaneous' ? t('同時通訳のためにブースト', 'Boost for simultaneous interpretation') : t('この会議をブースト', 'Boost this meeting')}</h2>
+        <p className="boost-confirm-lead">{intent === 'simultaneous'
+          ? t('クラウド処理へ切り替え、同時通訳を開始します。', 'Switch to cloud processing and start simultaneous interpretation.')
+          : t('この会議だけクラウド処理へ切り替えます。同時通訳も使えます。', 'Switch this meeting to cloud processing. Simultaneous interpretation becomes available.')}</p>
+        <ul>
+          <li><strong>{t('クラウド送信', 'Cloud sharing')}</strong><span>{t('音声と会議内容をクラウドへ送信します。', 'Audio and meeting content are sent to the cloud.')}</span></li>
+          <li><strong>{t('利用枠', 'Allowance')}</strong><span>{t('契約またはプリペイドのクラウド利用枠を消費します。', 'Uses included or prepaid cloud allowance.')}</span></li>
+        </ul>
+        <label className="boost-confirm-preference">
+          <input
+            type="checkbox"
+            checked={skipFutureConfirmation}
+            disabled={working}
+            onChange={(event) => setSkipFutureConfirmation(event.target.checked)}
+          />
+          <span>{t('次回からこの確認を省略', 'Skip this confirmation next time')}<small>{t('あとで「設定 → 一般」から確認を戻せます。', 'You can restore it later in Settings → General.')}</small></span>
+        </label>
+        <div className="boost-confirm-actions">
+          <button type="button" className="secondary" disabled={working} onClick={onClose}>{t('キャンセル', 'Cancel')}</button>
+          <button ref={confirmRef} type="button" className="primary" disabled={working} onClick={() => onConfirm(skipFutureConfirmation)}>{working ? t('切り替え中…', 'Switching…') : intent === 'simultaneous' ? t('ブーストして同時通訳を開始', 'Boost and start simultaneous interpretation') : t('この会議でブースト', 'Boost this meeting')}</button>
+        </div>
+      </div>
+    </div>
+  )
+}

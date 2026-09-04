@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
-import { logoutCommercialResources } from '../../src/main/commercial/edition'
+import {
+  logoutCommercialResources,
+  preserveAcceptedAccountDeletion,
+  requestCommercialAccountDeletion
+} from '../../src/main/commercial/edition'
 import { validateCommercialEnvironmentPair } from '../../src/main/commercial/config'
 import { COMMERCIAL_LAUNCH_MODES, COMMERCIAL_LAUNCH_PROFILE, hasExactCommercialLaunchModes } from '../../src/shared/commercialLaunchProfile'
 
@@ -11,25 +15,38 @@ describe('0.3 commercial client lifecycle', () => {
       disposePurchase: () => { order.push('purchase-sealed') },
       stopRelay: async () => { order.push('relay-drained') },
       commitLogout: () => { order.push('auth-tombstone'); return { ok: true, value: undefined } },
+      onAccountInvalidated: () => { order.push('account-invalidated') },
       releaseAdmission: () => { order.push('auth-released') }
     })
     expect(result).toEqual({ ok: true, value: undefined })
-    expect(order).toEqual(['auth-sealed', 'purchase-sealed', 'relay-drained', 'auth-tombstone', 'auth-released'])
+    expect(order).toEqual([
+      'auth-sealed',
+      'purchase-sealed',
+      'relay-drained',
+      'auth-tombstone',
+      'account-invalidated',
+      'auth-released'
+    ])
   })
 
-  it('relay terminal failure still commits signed-out tombstone and reports degraded result', async () => {
+  it('relay cleanup receiptを確認できない間はsigned-out tombstoneを先取りしない', async () => {
     const commit = vi.fn(() => ({ ok: true as const, value: undefined }))
+    const invalidated = vi.fn()
+    const release = vi.fn()
     await expect(logoutCommercialResources({
       sealAdmission: vi.fn(),
       disposePurchase: vi.fn(),
       stopRelay: async () => { throw new Error('relay drain failed') },
       commitLogout: commit,
-      releaseAdmission: vi.fn()
+      onAccountInvalidated: invalidated,
+      releaseAdmission: release
     })).resolves.toEqual({ ok: false, code: 'server_unavailable' })
-    expect(commit).toHaveBeenCalledOnce()
+    expect(commit).not.toHaveBeenCalled()
+    expect(invalidated).not.toHaveBeenCalled()
+    expect(release).not.toHaveBeenCalled()
   })
 
-  it('meeting/relay hang uses one total deadline then commits tombstone', async () => {
+  it('meeting/relay hangは単一deadlineで戻り、tombstoneはcleanup再試行まで保留する', async () => {
     const commit = vi.fn(() => ({ ok: true as const, value: undefined }))
     const started = Date.now()
     const result = await logoutCommercialResources({
@@ -43,7 +60,7 @@ describe('0.3 commercial client lifecycle', () => {
     })
     expect(Date.now() - started).toBeLessThan(250)
     expect(result).toEqual({ ok: false, code: 'server_unavailable' })
-    expect(commit).toHaveBeenCalledOnce()
+    expect(commit).not.toHaveBeenCalled()
   })
 
   it('stops an active meeting before relay drain and durable logout', async () => {
@@ -59,7 +76,8 @@ describe('0.3 commercial client lifecycle', () => {
     expect(order).toEqual(['auth-sealed', 'purchase-sealed', 'meeting-stopped', 'relay-drained', 'auth-tombstone', 'auth-released'])
   })
 
-  it('propagates typed incomplete meeting result through logout while still committing tombstone', async () => {
+  it('未完了meeting resultを保ってlogoutを停める', async () => {
+    const commit = vi.fn(() => ({ ok: true as const, value: undefined }))
     const outcome = {
       kind: 'incomplete' as const,
       issues: [{ stage: 'remote-flush' as const, kind: 'timeout' as const, reason: 'provider-terminal-timeout' }]
@@ -69,9 +87,71 @@ describe('0.3 commercial client lifecycle', () => {
       disposePurchase: vi.fn(),
       stopActiveMeeting: async () => outcome,
       stopRelay: async () => undefined,
-      commitLogout: () => ({ ok: true as const, value: undefined }),
+      commitLogout: commit,
       releaseAdmission: vi.fn()
     })).resolves.toEqual({ ok: false, code: 'server_unavailable', meetingOutcome: outcome })
+    expect(commit).not.toHaveBeenCalled()
+  })
+
+  it('preserves an accepted account deletion and its deadline when local cleanup degrades', async () => {
+    const accepted = {
+      ok: true as const,
+      value: {
+        requestId: '00000000-0000-4000-8000-000000000003',
+        state: 'pending' as const,
+        cancelUntil: '2026-09-05T00:00:00Z',
+        purgeDueAt: '2026-09-28T00:00:00Z',
+        externalBlocker: 'AUTH_IDENTITY_DELETE_RECEIPT_REQUIRED'
+      }
+    }
+    const meetingOutcome = {
+      kind: 'incomplete' as const,
+      issues: [{ stage: 'remote-close' as const, kind: 'timeout' as const, reason: 'provider-timeout' }]
+    }
+
+    expect(preserveAcceptedAccountDeletion(accepted, {
+      ok: false,
+      code: 'server_unavailable',
+      meetingOutcome
+    })).toEqual({
+      ok: true,
+      value: {
+        ...accepted.value,
+        localCleanupWarning: { code: 'local_cleanup_incomplete', meetingOutcome }
+      }
+    })
+  })
+
+  it('does not run local logout before the server accepts account deletion', async () => {
+    const logout = vi.fn()
+    await expect(requestCommercialAccountDeletion({
+      request: vi.fn().mockResolvedValue({ ok: false, code: 'bad_request' }),
+      logout
+    }, 'wrong-confirmation')).resolves.toEqual({ ok: false, code: 'bad_request' })
+    expect(logout).not.toHaveBeenCalled()
+  })
+
+  it('keeps the server receipt authoritative across degraded logout cleanup', async () => {
+    const accepted = {
+      ok: true as const,
+      value: {
+        requestId: '00000000-0000-4000-8000-000000000004',
+        state: 'pending' as const,
+        cancelUntil: '2026-09-06T00:00:00Z',
+        purgeDueAt: '2026-09-29T00:00:00Z',
+        externalBlocker: 'AUTH_IDENTITY_DELETE_RECEIPT_REQUIRED'
+      }
+    }
+    await expect(requestCommercialAccountDeletion({
+      request: vi.fn().mockResolvedValue(accepted),
+      logout: vi.fn().mockResolvedValue({ ok: false, code: 'server_unavailable' })
+    }, 'delete-account')).resolves.toEqual({
+      ok: true,
+      value: {
+        ...accepted.value,
+        localCleanupWarning: { code: 'local_cleanup_incomplete' }
+      }
+    })
   })
 })
 

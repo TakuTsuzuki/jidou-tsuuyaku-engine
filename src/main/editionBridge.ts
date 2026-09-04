@@ -14,6 +14,15 @@ import type {
   QuotaState,
   TranslationFeature
 } from './language/translationFeatureAvailability'
+import type { BoostEntry } from '@shared/processingState'
+import type { AllowancePresentation } from '@shared/processingState'
+import type { ManagedCloudLlmProvider } from './pipeline/llm'
+
+export interface FeatureQuotaResolution {
+  readonly state: QuotaState
+  /** Same authoritative snapshot as `state`; null when allowance is unverified. */
+  readonly allowance: AllowancePresentation | null
+}
 
 export interface CommercialRelayUiEvent {
   type: 'quota_warning' | 'purchase_prompt' | 'quota_exhausted' | 'usage_evidence' | 'translation_gap' | 'runway_snapshot' | 'runway_unavailable'
@@ -22,12 +31,19 @@ export interface CommercialRelayUiEvent {
   runway?: CommercialRunwaySnapshot
 }
 
+export interface RelayCleanupReceipt {
+  readonly kind: 'relay_cleanup_verified'
+  readonly meetingId: string | null
+  readonly endedSessionIds: readonly string[]
+}
+
 export interface CommercialRelayHooks {
   onMessage(message: string): void
   onUiEvent(event: CommercialRelayUiEvent): void
   onAvailability(state: RelayAvailabilityState): void
   onCloudLaneStopped(reason: RelayUnavailableReason): void
-  onCloudAttemptReady?(activeEpoch: number): void
+  /** Accepts a transport-ready attempt only after processing SSoT commits it. */
+  onCloudAttemptReady?(activeEpoch: number): boolean | Promise<boolean>
   onCloudAttemptFailed?(activeEpoch: number, reason: RelayUnavailableReason, retryable: boolean): void
   onLanguageSwitchCloudGap?(gap: {
     readonly type: 'language_switch_cloud_gap'
@@ -49,15 +65,19 @@ export interface CommercialRelayPort {
   startMeeting(meetingId: string, cloudAttempt: RelayCloudAttemptEpoch): Promise<boolean>
   setCloudAttempt(cloudAttempt: RelayCloudAttemptEpoch | null): Promise<boolean>
   currentCloudAttempt(): RelayCloudAttemptEpoch | null
+  /** Revoke PCM/flush authority immediately for an external bundle failure. */
+  stopForExternalFailure(reason: 'quota_exhausted' | 'forbidden'): void
   wakeQuotaRecovery(cloudAttempt: RelayCloudAttemptEpoch | null): Promise<boolean>
   setMode(mode: RelayMode): Promise<boolean>
   setLanguages(langs: ListenOptions): Promise<boolean>
-  stopMeeting(): Promise<void>
+  /** Strict DELETE/reconciliation barrier used before publishing Local. */
+  stopMeeting(): Promise<RelayCleanupReceipt>
   dispose(): void
 }
 
 export interface EditionRuntime {
   readonly relay: CommercialRelayPort | null
+  readonly managedLlm: ManagedCloudLlmProvider | null
   install(): void
   hydrateCredential(): Promise<void>
   handleDeepLink(url: string): Promise<void>
@@ -66,9 +86,14 @@ export interface EditionRuntime {
   resolveQuotaState?(feature: TranslationFeature, recovery: {
     readonly purchaseRecoveryStartedAt: number | null
     readonly now: number
-  }): Promise<QuotaState>
+  }): Promise<FeatureQuotaResolution>
+  /** S61: renderer-independent Boost admission projection. */
+  resolveBoostEntry?(): Promise<BoostEntry>
+  /** Monotonic account authority epoch used to fence cloud effects. */
+  authorityGeneration?(): number
   setBillingEventSink(sink: (event:
     | { type: 'purchase_status'; purchase: unknown }
     | { type: 'money_snapshot'; money: MoneySnapshot }
+    | { type: 'account_invalidated' }
   ) => void): void
 }

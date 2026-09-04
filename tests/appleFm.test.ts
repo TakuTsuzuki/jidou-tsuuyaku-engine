@@ -48,16 +48,15 @@ describe('S30-1 buildFmRequest(OpenAI形状→FM要求の純変換)', () => {
     expect(req.temperature).toBe(0.3)
   })
 
-  it('コンテキスト超過はprompt先頭(古い側)を切り詰めて(前略)を付ける', () => {
+  it('コンテキスト超過を黙って切り詰めず、生成前に拒否する', () => {
     const opts = { ...baseOpts, maxPromptChars: 10 }
-    const req = buildFmRequest(
+    expect(() => buildFmRequest(
       {
         model: 'apple-fm',
         messages: [{ role: 'user', content: 'aaaaabbbbbccccc' }]
       },
       opts
-    )
-    expect(req.prompt).toBe('(前略)\nbbbbbccccc')
+    )).toThrow(/prompt exceeds limit/i)
   })
 
   it('S30-10: 呼び出し側が上限を指定しなければ既定上限を必ず付ける(暴走生成の防止)', () => {

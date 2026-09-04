@@ -58,12 +58,12 @@ describe('Language Settings V2 Phase 5 production surface', () => {
     ]) expect(production).not.toContain(forbidden)
   })
 
-  it('keeps simultaneous before the existing HeaderLanguageControls in the production DOM source', () => {
+  it('keeps language controls persistent while moving simultaneous mode out of the header', () => {
     const headerBar = read('src/renderer/src/components/HeaderBar.tsx')
-    expect(headerBar.indexOf('className={`live-switch')).toBeGreaterThan(0)
-    expect(headerBar.indexOf('<HeaderLanguageControls')).toBeGreaterThan(
-      headerBar.indexOf('className={`live-switch')
-    )
+    const menuOwner = read('src/main/headerMenu.ts')
+    expect(headerBar).toContain('<HeaderLanguageControls')
+    expect(headerBar).not.toContain('className={`live-switch')
+    expect(menuOwner).toContain("click: () => done({ action: 'toggle-live' })")
   })
 
   it('removes needs_setup from close and quit gates', () => {
@@ -84,7 +84,7 @@ describe('Language Settings V2 Phase 8 renderer cleanup', () => {
       'src/shared/ipc.ts'
     ].map(read).join('\n')
     expect(runtime).not.toMatch(
-      /Language(?:SetupRoute|HydrationRoute|Provider|SetupDraftCoordinator)|SettingsLanguageSection|CapabilityMatrix|LANGUAGE_(?:SNAPSHOT|CATALOG|COMMAND|SETUP|CLOSE|QUIT)/u
+      /\bLanguage(?:SetupRoute|HydrationRoute|Provider|SetupDraftCoordinator)\b|SettingsLanguageSection|CapabilityMatrix|LANGUAGE_(?:SNAPSHOT|CATALOG|COMMAND|SETUP|CLOSE|QUIT)/u
     )
     const css = read('src/renderer/src/style.css')
     expect(css).not.toMatch(/language-(?:setup|step|progress|option|choice)|capability-matrix|data-language-shared-root='hydration'/u)

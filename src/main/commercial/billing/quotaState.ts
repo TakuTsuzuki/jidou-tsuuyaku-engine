@@ -35,10 +35,17 @@ export function resolveCommercialQuotaState(
   const quota = result.value
   const seconds = feature === 'simultaneous'
     ? quota.estimatedSecondsByMode.simul
-    : quota.estimatedSecondsByMode.consecutive
+    : feature === 'consecutive'
+      ? quota.estimatedSecondsByMode.consecutive
+      : quota.estimatedSecondsByMode.listen
+  const warning = feature === 'simultaneous'
+    ? quota.warnLevelByMode.simul
+    : feature === 'consecutive'
+      ? quota.warnLevelByMode.consecutive
+      : quota.warnLevelByMode.listen
   if (!Number.isFinite(seconds) || seconds < 0 || !Number.isFinite(Date.parse(quota.computedAt))) {
     return { kind: 'unknown' }
   }
   if (quota.blocked || !quota.entitledNow || seconds <= 0) return { kind: 'exhausted' }
-  return quota.warnLevel === null ? { kind: 'available' } : { kind: 'warning' }
+  return warning === null ? { kind: 'available' } : { kind: 'warning' }
 }

@@ -1,7 +1,6 @@
 import { ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
 
-let authorizedContents: WebContents | null = null
-let authorizedEntry: URL | null = null
+const authorizedRenderers = new Map<WebContents, URL>()
 
 function normalizedEntry(value: string): URL | null {
   try {
@@ -14,26 +13,22 @@ function normalizedEntry(value: string): URL | null {
   }
 }
 
-/** One main frame is the sole renderer authority for privileged product IPC. */
+/** Each app-owned surface is pinned to its exact top-level entry. */
 export function authorizeRendererWebContents(contents: WebContents, entryUrl: string): void {
   const entry = normalizedEntry(entryUrl)
   if (!entry || !['file:', 'http:', 'https:'].includes(entry.protocol)) {
     throw new Error('renderer-entry-invalid')
   }
-  authorizedContents = contents
-  authorizedEntry = entry
+  authorizedRenderers.set(contents, entry)
 }
 
 export function revokeRendererWebContents(contents: WebContents): void {
-  if (authorizedContents === contents) {
-    authorizedContents = null
-    authorizedEntry = null
-  }
+  authorizedRenderers.delete(contents)
 }
 
 export function isTrustedIpcInvoke(event: IpcMainInvokeEvent): boolean {
-  if (!authorizedContents || !authorizedEntry || event.sender !== authorizedContents ||
-    !event.senderFrame || event.senderFrame !== event.sender.mainFrame) return false
+  const authorizedEntry = authorizedRenderers.get(event.sender)
+  if (!authorizedEntry || !event.senderFrame || event.senderFrame !== event.sender.mainFrame) return false
   const actual = normalizedEntry(event.senderFrame.url)
   if (!actual || actual.protocol !== authorizedEntry.protocol) return false
   if (authorizedEntry.protocol === 'file:') {

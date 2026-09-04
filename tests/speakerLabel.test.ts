@@ -16,4 +16,10 @@ describe('利用者向け話者表示', () => {
   it('将来の名前付き話者は壊さない', () => {
     expect(displaySpeakerLabel('田中さん')).toBe('田中さん')
   })
+
+  it('英語UIでは匿名話者と自分を英語で表示する', () => {
+    expect(displaySpeakerLabel('S?', 'en')).toBe('Other')
+    expect(displaySpeakerLabel('S2', 'en')).toBe('Other 2')
+    expect(displaySpeakerLabel('me', 'en')).toBe('Me')
+  })
 })

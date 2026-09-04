@@ -311,7 +311,7 @@ describe('S8-10: Live interpreter recovery', () => {
     await controller.startLive()
     sessions[0].emit({ kind: 'error', message: 'retry' })
 
-    controller.stopLive()
+    await controller.stopLive()
     await vi.advanceTimersByTimeAsync(2_000)
 
     expect(controller.phaseNow()).toBe('idle')

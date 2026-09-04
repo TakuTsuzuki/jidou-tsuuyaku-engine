@@ -1,0 +1,60 @@
+name: Engine edition parity
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: engine-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  secrets:
+    name: Secret history scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out complete history
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Reject credentials and API keys
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  edition-parity:
+    name: Personal and Commercial stay in sync
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out engine
+        uses: actions/checkout@v7
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 20.19.3
+          cache: npm
+      - name: Pin repository npm version
+        run: npm install --global npm@10.7.0
+      - name: Install exact dependencies
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: npm ci
+      - name: Typecheck shared core and both adapters
+        run: npm run typecheck
+      - name: Test shared state and presentation parity
+        run: npm run test:edition-parity
+      - name: Compile and inspect Personal bundle
+        run: |
+          npm run build:compile:personal
+          npm run preflight:dist -- --edition=personal --bundle-only
+      - name: Compile and inspect Commercial bundle
+        run: |
+          npm run build:compile:commercial
+          npm run preflight:dist -- --edition=commercial --bundle-only

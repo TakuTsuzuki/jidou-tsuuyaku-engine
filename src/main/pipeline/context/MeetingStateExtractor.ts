@@ -18,6 +18,7 @@ fields:
 /** S36-2: LiveMinutesと同じ背景tickで会議状態を更新するフェイルオープン抽出器。 */
 export class MeetingStateExtractor {
   private previous: MeetingState | null
+  private excludedBeforeCloudRecovery = new Set<string>()
 
   constructor(
     private llm: Llm,
@@ -26,10 +27,26 @@ export class MeetingStateExtractor {
     this.previous = store.getMeetingState()
   }
 
+  replaceLlm(llm: Llm): void {
+    const movingFromLocalToCloud = this.llm.local && !llm.local
+    this.llm = llm
+    if (movingFromLocalToCloud) {
+      // A Boost recovery applies to new work. Do not turn the on-device state
+      // or transcript already processed before recovery into an implicit cloud
+      // backfill. Existing IDs stay excluded even if a late final mutates them.
+      this.excludedBeforeCloudRecovery = new Set(
+        this.store.finalSegments().map((segment) => segment.id)
+      )
+      this.previous = null
+    }
+  }
+
   async update(myLang: Lang): Promise<void> {
     try {
       const digest = buildContextDigest(
-        this.store.finalSegments(),
+        this.store.finalSegments().filter(
+          (segment) => !this.excludedBeforeCloudRecovery.has(segment.id)
+        ),
         config.context.extractInputMaxTokens,
         60
       )

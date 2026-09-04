@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { PttKey, SpeakState } from '@shared/types'
 import { PTT_HOLD_MS, pttBadgeLabel } from '@shared/ptt'
 import { InterpretMicIcon, StopIcon } from './icons'
+import { useUiLanguage } from '../language/UiLanguageProvider'
 
 /**
  * S31-1: 逐次通訳の主コントロール(DESIGN-UI-COCKPIT-V2 §2.5改)。
@@ -29,6 +30,7 @@ export function InterpretButton({
   /** 通訳キーの監視が生きているか(false=権限なし等。バッジは⌥Spaceへ倒す) */
   pttReady: boolean
 }): React.JSX.Element {
+  const { text: t } = useUiLanguage()
   const [elapsedSec, setElapsedSec] = useState(0)
   /** 押しっぱなし判定中/成立中のポインタ状態 */
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -83,19 +85,19 @@ export function InterpretButton({
   const liveBlocked = phase === 'live'
   const label =
     phase === 'recording'
-      ? '話し終えたら押す'
+      ? t('話し終えたら押す', 'Press when done')
       : phase === 'translating'
-        ? '翻訳中…'
+        ? t('翻訳中…', 'Translating…')
         : phase === 'speaking'
-          ? '中断'
-          : '逐次通訳する'
+          ? t('中断', 'Stop')
+          : t('逐次通訳する', 'Interpret')
   const title = liveBlocked
-    ? '同時通訳中は逐次通訳を使えません(同時通訳をOFFにしてください)'
+    ? t('同時通訳中は逐次通訳を使えません（同時通訳をOFFにしてください）', 'Consecutive interpretation is unavailable while simultaneous interpretation is on.')
     : phase === 'recording'
-      ? `もう一度押すと翻訳して相手へ送ります(通訳キー: ${badge})。押しっぱなしにした場合は離すと送出します`
+      ? t(`もう一度押すと翻訳して相手へ送ります（通訳キー: ${badge}）。押しっぱなしにした場合は離すと送出します`, `Press again to translate and send (shortcut: ${badge}). If holding, release to send.`)
       : phase === 'speaking'
-        ? `AI音声の送出を中断します(通訳キー: ${badge})`
-        : `クリックで逐次通訳を開始、もう一度で相手へ送出(通訳キー: ${badge})。押しっぱなしの間だけ話す操作もできます`
+        ? t(`AI音声の送出を中断します（通訳キー: ${badge}）`, `Stop sending AI speech (shortcut: ${badge})`)
+        : t(`クリックで逐次通訳を開始、もう一度で相手へ送出（通訳キー: ${badge}）。押しっぱなしの間だけ話す操作もできます`, `Click to start consecutive interpretation, then click again to send (shortcut: ${badge}). You can also hold while speaking.`)
 
   return (
     <button
@@ -103,7 +105,7 @@ export function InterpretButton({
       className={`interpret-btn phase-${phase}`}
       disabled={liveBlocked || phase === 'translating'}
       aria-pressed={phase === 'recording'}
-      aria-label={phase === 'idle' ? `逐次通訳する。${title}` : undefined}
+      aria-label={phase === 'idle' ? `${t('逐次通訳する', 'Interpret')}. ${title}` : undefined}
       title={title}
       onPointerDown={onPointerDown}
       onPointerUp={onPointerUp}

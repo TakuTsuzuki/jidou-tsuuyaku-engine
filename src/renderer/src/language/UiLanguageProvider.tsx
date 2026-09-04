@@ -1,0 +1,77 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import type { UiLanguage, UiLanguagePreference } from '@shared/types'
+import { IPC } from '@shared/ipc'
+import { resolveUiLanguage } from '@shared/uiLanguage'
+
+export type { UiLanguage } from '@shared/types'
+export { resolveUiLanguage } from '@shared/uiLanguage'
+
+interface UiLanguageContextValue {
+  preference: UiLanguagePreference
+  language: UiLanguage
+  locale: 'ja-JP' | 'en-US'
+  ready: boolean
+  setPreference(preference: UiLanguagePreference): void
+  text(japanese: string, english: string): string
+}
+
+const UiLanguageContext = createContext<UiLanguageContextValue>({
+  preference: 'ja',
+  language: 'ja',
+  locale: 'ja-JP',
+  ready: true,
+  setPreference: () => undefined,
+  text: (japanese) => japanese
+})
+
+export function useUiLanguage(): UiLanguageContextValue {
+  return useContext(UiLanguageContext)
+}
+
+export function UiLanguageProvider({ children }: { children: React.ReactNode }): React.JSX.Element {
+  const [preference, setPreferenceState] = useState<UiLanguagePreference>('system')
+  const [ready, setReady] = useState(false)
+  const systemLanguage = navigator.language || 'en-US'
+  const language = resolveUiLanguage(preference, systemLanguage)
+
+  useEffect(() => {
+    let current = true
+    const preference = window.cockpit
+      ? window.cockpit.getSettings().then((settings) => settings.uiLanguage)
+      : window.captionRail?.getUiLanguage()
+    void preference?.then((savedPreference) => {
+      if (!current) return
+      if (savedPreference) setPreferenceState(savedPreference)
+      setReady(true)
+    }).catch(() => setReady(true))
+    if (!preference) setReady(true)
+    const bridge = window.cockpit ?? window.captionRail
+    const off = bridge?.on?.(IPC.M2R.UI_LANGUAGE_CHANGED, (value) => {
+      if (value === 'system' || value === 'ja' || value === 'en') setPreferenceState(value)
+    })
+    return () => {
+      current = false
+      off?.()
+    }
+  }, [])
+
+  useEffect(() => {
+    document.documentElement.lang = language
+    document.documentElement.dir = 'ltr'
+  }, [language])
+
+  const setPreference = useCallback((next: UiLanguagePreference): void => {
+    setPreferenceState(next)
+  }, [])
+
+  const value = useMemo<UiLanguageContextValue>(() => ({
+    preference,
+    language,
+    locale: language === 'ja' ? 'ja-JP' : 'en-US',
+    ready,
+    setPreference,
+    text: (japanese, english) => language === 'ja' ? japanese : english
+  }), [language, preference, ready, setPreference])
+
+  return <UiLanguageContext.Provider value={value}>{children}</UiLanguageContext.Provider>
+}

@@ -11,7 +11,8 @@ import {
   type AudioStatus,
   type InterpreterState
 } from './audioPlan'
-import type { SetupSummary } from '@shared/types'
+import type { AppSystemIssue, SetupSummary, UiLanguage } from '@shared/types'
+import { uiText } from '@shared/uiLanguage'
 import { appRoot } from './paths'
 import { planNinjaMicInstall } from './ninjaMicIdentity'
 import {
@@ -101,7 +102,11 @@ export async function ninjaMicWriterDiagnostics(): Promise<NinjaMicWriterDiagnos
  * S6-1(v3): 同梱ドライバの自動インストール。必要なのは通訳AI音声の注入口
  * 仮想マイクのみ。会議音声の取得はシステム出力タップで行うため旧2chデバイスは不要
  */
-export async function ensureDrivers(parent: BrowserWindow | null): Promise<SetupSummary> {
+export async function ensureDrivers(
+  parent: BrowserWindow | null,
+  uiLanguage: UiLanguage = 'ja'
+): Promise<SetupSummary> {
+  const t = (ja: string, en: string): string => uiText(uiLanguage, ja, en)
   let st = await audioStatus()
   const selectedVirtualMic = findVirtualMic(st)
   const ninjaMicDevicePresent = st.devices.some((device) =>
@@ -119,30 +124,47 @@ export async function ensureDrivers(parent: BrowserWindow | null): Promise<Setup
     try {
       await ninjaMicWriterDiagnostics()
       return summarize(st)
-    } catch (error) {
-      return { ...summarize(st), error: `NinjaMic diagnostics ABIを確認できません: ${(error as Error).message}` }
+    } catch {
+      return {
+        ...summarize(st),
+        issue: audioOutputIssue(
+          'audio-output-setup',
+          'audio-output-check-failed'
+        )
+      }
     }
   }
   if (installAction === 'block') {
     return {
       ...summarize(st),
-      error: `NinjaMic.driverに別の製品(${installedBundleId ?? '不明'})があるため自動更新を中止しました`
+      issue: audioOutputIssue(
+        'audio-output-conflict',
+        'audio-output-conflict'
+      )
     }
   }
 
   if (!existsSync(DRIVER_PKG)) {
-    return { ...summarize(st), error: 'ドライバpkgが見つかりません(vendor/drivers)' }
+    return {
+      ...summarize(st),
+      issue: audioOutputIssue(
+        'audio-output-package-missing',
+        'audio-output-package-missing'
+      )
+    }
   }
 
   const opts = {
     type: 'info' as const,
-    title: '初回セットアップ',
+    title: t('初回セットアップ', 'Initial setup'),
     message: installAction === 'migrate'
-      ? '仮想マイクドライバを新しい正式IDへ更新します'
-      : '仮想マイクドライバをインストールします',
-    detail:
+      ? t('仮想マイクドライバを新しい正式IDへ更新します', 'Update the virtual microphone driver to its production identity')
+      : t('仮想マイクドライバをインストールします', 'Install the virtual microphone driver'),
+    detail: t(
       '通訳AI音声を会議アプリへ届けるための仮想マイクをインストールします。\nmacOSの管理者パスワードの入力を求められます。',
-    buttons: ['インストール', '後で'],
+      'This installs the virtual microphone that delivers interpreted AI speech to your meeting app.\nmacOS will ask for an administrator password.'
+    ),
+    buttons: [t('インストール', 'Install'), t('後で', 'Later')],
     defaultId: 0,
     cancelId: 1
   }
@@ -150,17 +172,29 @@ export async function ensureDrivers(parent: BrowserWindow | null): Promise<Setup
     ? await dialog.showMessageBox(parent, opts)
     : await dialog.showMessageBox(opts)
   if (response !== 0) {
-    return { ...summarize(st), error: 'インストールがスキップされました' }
+    return {
+      ...summarize(st),
+      issue: audioOutputIssue(
+        'audio-output-setup',
+        'audio-output-setup-pending'
+      )
+    }
   }
 
   const shell = `installer -pkg \\"${DRIVER_PKG}\\" -target / && (killall coreaudiod || true)`
   try {
     await run('osascript', [
       '-e',
-      `do shell script "${shell}" with administrator privileges with prompt "自動通訳くん が仮想マイクドライバをインストールします"`
+      `do shell script "${shell}" with administrator privileges with prompt "${t('自動通訳くん が仮想マイクドライバをインストールします', '自動通訳くん is installing the virtual microphone driver')}"`
     ])
-  } catch (err) {
-    return { ...summarize(st), error: `インストール失敗/キャンセル: ${(err as Error).message}` }
+  } catch {
+    return {
+      ...summarize(st),
+      issue: audioOutputIssue(
+        'audio-output-setup',
+        'audio-output-setup-failed'
+      )
+    }
   }
 
   // coreaudiod再起動後のデバイス出現を待つ(最大20秒)
@@ -266,4 +300,11 @@ function readState(): (InterpreterState & { realMicName?: string | null }) | nul
 
 function summarize(st: AudioStatus): SetupSummary {
   return { vmic: !!findVirtualMic(st) }
+}
+
+function audioOutputIssue(
+  code: AppSystemIssue['code'],
+  messageId: AppSystemIssue['messageId']
+): AppSystemIssue {
+  return { code, messageId }
 }

@@ -10,6 +10,16 @@ export const IPC = {
     /** Listenパイプライン開始/停止 */
     LISTEN_START: 'listen:start',
     LISTEN_STOP: 'listen:stop',
+    /** Current/upcoming meeting only. It never changes the saved default. */
+    MEETING_PROCESSING_MODE_SET: 'meeting:processing-mode-set',
+    /** Read-only Boost admission refresh. It may update presentation truth but starts no cloud/billing effect. */
+    BOOST_ENTRY_CHECK: 'meeting:boost-entry-check',
+    /** S60: caption rail is a view over the same process-owned meeting state. */
+    TRANSCRIPT_GET: 'listen:transcript-get',
+    CAPTION_TOGGLE: 'caption:toggle',
+    CAPTION_SHOW: 'caption:show',
+    CAPTION_CLOSE: 'caption:close',
+    CAPTION_OPEN_MAIN: 'caption:open-main',
     /** 現在の発言ログ・議事録・翻訳文脈を初期化 */
     THREAD_RESET: 'thread:reset',
     /** S47: 録音(音声の永続保存)のセッション単位オプトイン。payload: boolean */
@@ -55,6 +65,8 @@ export const IPC = {
     /** GUI設定の取得/保存 */
     SETTINGS_GET: 'settings:get',
     SETTINGS_SET: 'settings:set',
+    /** Caption surface receives only the display-language preference, not all settings. */
+    UI_LANGUAGE_GET: 'settings:ui-language-get',
     /** Language Settings V2 typed surface. */
     LANGUAGE_PREFERENCES_SNAPSHOT_GET: 'language:preferences:snapshot-get',
     LANGUAGE_PREFERENCES_COMMAND: 'language:preferences:command',
@@ -117,6 +129,8 @@ export const IPC = {
     SPEAK_STATE: 'speak:state',
     /** パイプライン状態(STTエンジン・翻訳可否など) */
     STATUS: 'app:status',
+    /** Keeps every app-owned surface in the same chrome language. */
+    UI_LANGUAGE_CHANGED: 'settings:ui-language-changed',
     LANGUAGE_PREFERENCES_SNAPSHOT: 'language:preferences:snapshot',
     /** S39: relayのquota/purchase/usage表示更新(allowlisted DTOのみ)。 */
     COMMERCIAL_RELAY_EVENT: 'commercial:relay:event',

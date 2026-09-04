@@ -30,15 +30,15 @@ function contrast(left: string, right: string): number {
 
 function themeBlocks(): Array<{ name: string; tokens: Record<string, string> }> {
   const dark = css.match(/^:root\s*\{([\s\S]*?)\n\}/u)?.[1]
-  const light = css.match(/:root\[data-theme=['"]light['"]\]\s*\{([\s\S]*?)\n\}/u)?.[1]
+  const light = css.match(/@media \(prefers-color-scheme: light\)\s*\{\s*:root\s*\{([\s\S]*?)\n  \}\n\}/u)?.[1]
   if (!dark || !light) throw new Error('light and dark theme roots are required')
   return [{ name: 'dark', tokens: variables(dark) }, { name: 'light', tokens: variables(light) }]
 }
 
 describe('semantic visual tokens', () => {
-  it('keeps the established dark cockpit unless a future explicit theme setting opts in', () => {
-    expect(css).not.toMatch(/prefers-color-scheme:\s*light/u)
-    expect(css).toMatch(/:root\[data-theme=['"]light['"]\]/u)
+  it('follows the system appearance without a duplicate in-product theme toggle', () => {
+    expect(css).toMatch(/prefers-color-scheme:\s*light/u)
+    expect(css).not.toMatch(/:root\[data-theme=['"]light['"]\]/u)
   })
 
   it('defines one complete semantic palette for light and dark', () => {
@@ -84,9 +84,9 @@ describe('billing and narrow-window visual contract', () => {
     expect(css).toMatch(/data-billing-section='legal'[\s\S]*?list-style:\s*none/u)
     expect(css).toMatch(/data-billing-section='legal'[\s\S]*?white-space:\s*normal/u)
     expect(css).toMatch(/data-billing-section='legal'[\s\S]*?overflow-wrap:\s*anywhere/u)
-    expect(css).toMatch(/data-billing-section='price'[^}]*button:hover/u)
-    expect(css).toMatch(/data-billing-section='price'[^}]*button:active/u)
-    expect(css).toMatch(/data-billing-section='price'[^}]*button:disabled/u)
+    expect(css).toMatch(/data-billing-section='price'[\s\S]*?billing-primary-action:hover/u)
+    expect(css).toMatch(/data-billing-section='price'[\s\S]*?billing-primary-action:active/u)
+    expect(css).toMatch(/data-billing-section='price'[\s\S]*?billing-primary-action:disabled/u)
   })
 
   it('prevents vertical header labels and two-axis settings overflow', () => {
@@ -95,18 +95,17 @@ describe('billing and narrow-window visual contract', () => {
     expect(css).toMatch(/language-header-field\s+select[\s\S]*?min-height:\s*(?:36px|[4-9]\dpx)/u)
     expect(css).toMatch(/\.modal\s*\{[^}]*display:\s*flex[^}]*overflow:\s*hidden/su)
     expect(css).toMatch(/\.modal-scroll-content\s*\{[^}]*min-height:\s*0[^}]*overflow-x:\s*hidden[^}]*overflow-y:\s*auto/su)
-    expect(css).toMatch(/\.modal-actions\s*\{[^}]*flex:\s*0 0 auto/su)
+    expect(css).toMatch(/\.settings-modal-footer\s*\{[^}]*flex:\s*0 0 auto/su)
   })
 
-  it('keeps the large language search after the operational settings', () => {
-    const processing = settingsModal.indexOf('<h4>処理モード</h4>')
-    const devices = settingsModal.indexOf('<h4 id="settings-devices">')
-    const storage = settingsModal.indexOf('<h4>保存</h4>')
-    const languages = settingsModal.indexOf('<SettingsLanguageEditor />')
-    expect(processing).toBeGreaterThanOrEqual(0)
-    expect(devices).toBeGreaterThan(processing)
-    expect(storage).toBeGreaterThan(devices)
-    expect(languages).toBeGreaterThan(storage)
+  it('separates stable settings categories instead of one long operational list', () => {
+    for (const section of ['general', 'language', 'meeting', 'audio', 'privacy', 'account']) {
+      expect(settingsModal).toContain(`activeSection === '${section}'`)
+      expect(settingsModal).toContain(`settings-panel-${section}`)
+    }
+    expect(settingsModal).toContain('<SettingsLanguageEditor showHeading={false} />')
+    expect(settingsModal).not.toContain('クラウド(正式版・推奨)')
+    expect(settingsModal).not.toContain('ローカル(ベータ)')
   })
 
   it('keeps visible focus and honors reduced motion for the full billing surface', () => {
@@ -116,7 +115,7 @@ describe('billing and narrow-window visual contract', () => {
 
   it('strengthens control boundaries and focus when the OS requests more contrast', () => {
     expect(css).toMatch(/@media \(prefers-contrast:\s*more\)[\s\S]*?--control-border:\s*#f8fafc/u)
-    expect(css).toMatch(/prefers-contrast:\s*more[\s\S]*?:root\[data-theme=['"]light['"]\][\s\S]*?--control-border:\s*#172033/u)
+    expect(css).toMatch(/prefers-contrast:\s*more\) and \(prefers-color-scheme:\s*light\)[\s\S]*?--control-border:\s*#202326/u)
     expect(css).toMatch(/@media \(prefers-contrast:\s*more\)[\s\S]*?:focus-visible[\s\S]*?outline-width:\s*4px/u)
     expect(css).toMatch(/@media \(prefers-contrast:\s*more\)[\s\S]*?button[\s\S]*?border-color:\s*var\(--control-border\)/u)
   })

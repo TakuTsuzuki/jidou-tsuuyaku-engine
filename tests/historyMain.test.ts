@@ -278,6 +278,17 @@ describe('S35 Phase3 main/history: 両形式の一覧と閲覧', () => {
     expect(labels).not.toContain('名前を変更')
   })
 
+  it('英語UIでは履歴のネイティブメニューも英語にする', () => {
+    const stamps = ['meeting-20260816-120000', 'meeting-20260815-120000']
+    makeV2(stamps[0]); makeV2(stamps[1])
+    void showHistoryContextMenu(null, { kind: 'sessions', stamps, uiLanguage: 'en' }, null)
+    const labels = electronMock.menuTemplates.at(-1)?.map((item) => item.label).filter(Boolean)
+    expect(labels).toEqual([
+      '2 selected', 'Move to folder', 'Delete audio only',
+      'Protect audio from automatic deletion', 'Remove audio protection', 'Move 2 meetings to Trash'
+    ])
+  })
+
   it('single context destructive actionもtyped batchを通り、active/stale targetはmenu effect 0', async () => {
     const active = 'meeting-20260816-120000'
     const stale = 'meeting-20260815-120000'

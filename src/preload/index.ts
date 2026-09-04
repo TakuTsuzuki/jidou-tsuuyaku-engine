@@ -9,7 +9,9 @@ import type {
   SafeSettings,
   SettingsPatch,
   SpeakState,
-  SetupSummary
+  SetupSummary,
+  TranscriptSegment,
+  UiLanguage
 } from '@shared/types'
 import type { MinutesDetail } from '@shared/minutesDetail'
 import type { HistoryBatchCommand, HistoryBatchResult, HistoryContextTarget, HistoryListData, HistorySessionData } from '@shared/history'
@@ -46,6 +48,15 @@ const api = {
   // main所有のネイティブ再生になり、音声PCM・再生完了・流量カウンタはIPC境界を渡らない)
   listenStart: () => ipcRenderer.invoke(IPC.R2M.LISTEN_START),
   listenStop: () => ipcRenderer.invoke(IPC.R2M.LISTEN_STOP),
+  setMeetingProcessingMode: (mode: 'local' | 'cloud'): Promise<AppStatus> =>
+    ipcRenderer.invoke(IPC.R2M.MEETING_PROCESSING_MODE_SET, mode),
+  checkBoostEntry: (): Promise<AppStatus> =>
+    ipcRenderer.invoke(IPC.R2M.BOOST_ENTRY_CHECK),
+  getTranscript: (): Promise<TranscriptSegment[]> => ipcRenderer.invoke(IPC.R2M.TRANSCRIPT_GET),
+  captionToggle: (): Promise<void> => ipcRenderer.invoke(IPC.R2M.CAPTION_TOGGLE),
+  captionShow: (): Promise<void> => ipcRenderer.invoke(IPC.R2M.CAPTION_SHOW),
+  captionClose: (): Promise<void> => ipcRenderer.invoke(IPC.R2M.CAPTION_CLOSE),
+  captionOpenMain: (): Promise<void> => ipcRenderer.invoke(IPC.R2M.CAPTION_OPEN_MAIN),
   threadReset: (): Promise<void> => ipcRenderer.invoke(IPC.R2M.THREAD_RESET),
   /** S47: 録音(音声の永続保存)のセッション単位オプトイン。既定オフ */
   setRecording: (request: { enabled: boolean; policyVersion?: 'recording-v1'; attestedAt?: string }): Promise<void> =>
@@ -70,7 +81,7 @@ const api = {
   historyRename: (kind: 'session' | 'folder', id: string, name: string): Promise<void> =>
     ipcRenderer.invoke(IPC.R2M.HISTORY_RENAME, { kind, id, name }),
   historyContextMenu: (
-    target: HistoryContextTarget
+    target: HistoryContextTarget & { uiLanguage?: UiLanguage }
   ): Promise<{ action: 'none' | 'rename' | 'changed'; batchResult?: HistoryBatchResult }> =>
     ipcRenderer.invoke(IPC.R2M.HISTORY_CONTEXT_MENU, target),
   historyBatch: (command: HistoryBatchCommand): Promise<HistoryBatchResult> =>
@@ -82,6 +93,7 @@ const api = {
     hasContent: boolean
     canExport: boolean
     exporting: boolean
+    uiLanguage?: UiLanguage
   }): Promise<{
     action: 'none' | 'copyAll' | 'copyMinutes' | 'export' | 'reset' | 'settings'
   }> => ipcRenderer.invoke(IPC.R2M.PANE_MENU, payload),
@@ -89,7 +101,13 @@ const api = {
   headerMenu: (state: {
     hasTranscript: boolean
     exporting: boolean
-  }): Promise<{ action: 'none' | 'reset' | 'export' }> =>
+    listening: boolean
+    recording: boolean
+    live: boolean
+    liveAvailable: boolean
+    liveRequiresBoost: boolean
+    uiLanguage?: UiLanguage
+  }): Promise<{ action: 'none' | 'reset' | 'export' | 'toggle-recording' | 'toggle-live' | 'show-caption' }> =>
     ipcRenderer.invoke(IPC.R2M.HEADER_MENU, state),
   /** 取得はAPIキー実値を含まないSafeSettings(不変条件: キーはmainのみ) */
   getSettings: (): Promise<SafeSettings> => ipcRenderer.invoke(IPC.R2M.SETTINGS_GET),
@@ -145,7 +163,41 @@ const api = {
   }
 }
 
-contextBridge.exposeInMainWorld('cockpit', api)
+/**
+ * S60: one self-contained sandbox preload avoids Rollup shared chunks, while
+ * the BrowserWindow-owned argument limits the caption renderer to read-only
+ * display state and surface commands.
+ */
+const captionApi = {
+  getUiLanguage: (): Promise<SafeSettings['uiLanguage']> => ipcRenderer.invoke(IPC.R2M.UI_LANGUAGE_GET),
+  getStatus: (): Promise<AppStatus> => ipcRenderer.invoke(IPC.R2M.STATUS_GET),
+  getTranscript: (): Promise<TranscriptSegment[]> => ipcRenderer.invoke(IPC.R2M.TRANSCRIPT_GET),
+  languagePreferencesSnapshot: (): Promise<LanguagePreferencesSnapshotResult> =>
+    ipcRenderer.invoke(IPC.R2M.LANGUAGE_PREFERENCES_SNAPSHOT_GET),
+  captionClose: (): Promise<void> => ipcRenderer.invoke(IPC.R2M.CAPTION_CLOSE),
+  captionOpenMain: (): Promise<void> => ipcRenderer.invoke(IPC.R2M.CAPTION_OPEN_MAIN),
+  on: (channel: string, listener: (...args: unknown[]) => void) => {
+    const captionChannels = [
+      IPC.M2R.TRANSCRIPT,
+      IPC.M2R.TRANSCRIPT_REMOVE,
+      IPC.M2R.TRANSLATION,
+      IPC.M2R.STATUS,
+      IPC.M2R.UI_LANGUAGE_CHANGED,
+      IPC.M2R.LANGUAGE_PREFERENCES_SNAPSHOT
+    ] as string[]
+    if (!captionChannels.includes(channel)) throw new Error(`unknown caption channel: ${channel}`)
+    const wrapped = (_event: Electron.IpcRendererEvent, ...args: unknown[]): void => listener(...args)
+    ipcRenderer.on(channel, wrapped)
+    return () => ipcRenderer.removeListener(channel, wrapped)
+  }
+}
+
+if (process.argv.includes('--jido-surface=caption')) {
+  contextBridge.exposeInMainWorld('captionRail', captionApi)
+} else {
+  contextBridge.exposeInMainWorld('cockpit', api)
+}
 
 /** Build-time union: Personal omits these methods at runtime; edition aliases prevent Personal callers. */
 export type CockpitApi = typeof api & CommercialPreloadApi & PersonalPreloadApi
+export type CaptionRailApi = typeof captionApi

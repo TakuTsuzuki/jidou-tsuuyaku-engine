@@ -305,7 +305,7 @@ describe('OD-4 whisper model background download', () => {
     }
 
     const started = await startRecordingCore(
-      { systemAudioPermission: 'required', sttHint: 'auto', tapReadyTimeoutMs: 10_000 },
+      { systemAudioPermission: 'required', tapReadyTimeoutMs: 10_000 },
       {
         currentStatus: () => current,
         ensurePermission: async () => { order.push('permission'); return true },

@@ -26,9 +26,6 @@ export function reframe(
   }
 }
 
-/** S6-9改2: 既定出力デバイス変更でヘルパーが自ら終了するときのexitコード(親が追従再起動する) */
-export const TAP_EXIT_DEVICE_CHANGED = 3
-
 export function startSystemTap(
   helperPath: string,
   onFrame: (pcm16: Buffer) => void,
@@ -90,13 +87,38 @@ export function startSystemTap(
     child = proc
     let carry: Buffer = Buffer.alloc(0)
     let formatReady = false
+    let frameReady = false
+    let firstFrameTimer: ReturnType<typeof setTimeout> | null = null
     let pendingStdout: Buffer[] = []
     let stderrCarry = ''
+
+    const clearFirstFrameTimer = (): void => {
+      if (firstFrameTimer) clearTimeout(firstFrameTimer)
+      firstFrameTimer = null
+    }
+
+    const requireFirstFrame = (): void => {
+      if (frameReady || firstFrameTimer || stopping) return
+      firstFrameTimer = setTimeout(() => {
+        firstFrameTimer = null
+        if (frameReady || stopping) return
+        reportError('System audio tap started but produced no PCM frame')
+        proc.kill('SIGTERM')
+      }, config.systemTap.firstFrameTimeoutMs)
+    }
 
     const ingest = (chunk: Buffer): void => {
       const result = reframe(chunk, carry)
       carry = result.carry
-      for (const frame of result.frames) onFrame(frame)
+      for (const frame of result.frames) {
+        onFrame(frame)
+        if (!frameReady) {
+          frameReady = true
+          clearFirstFrameTimer()
+          resolveReady(true)
+          beginStabilityWindow()
+        }
+      }
     }
 
     const inspectStatusLine = (line: string): void => {
@@ -135,8 +157,7 @@ export function startSystemTap(
           formatReady = true
           for (const chunk of pendingStdout) ingest(chunk)
           pendingStdout = []
-          resolveReady(true)
-          if (becameReady) beginStabilityWindow()
+          if (becameReady) requireFirstFrame()
         }
       } catch {
         reportError(`Invalid audio-tap status: ${line}`)
@@ -164,12 +185,13 @@ export function startSystemTap(
     })
 
     proc.on('close', (code, signal) => {
+      clearFirstFrameTimer()
       clearStabilityTimer()
       if (stderrCarry.length > 0) inspectStatusLine(stderrCarry)
       if (stopping) return
-      // S6-9改2/R10: ヘルパーの終了は自動再起動で自己回復する。
-      // exit 3=既定出力デバイス変更の追従(実地: Shokz再接続後に相手の書き起こしが全滅)。
-      // その他の不意の死も再起動で救う。暴走時は打ち切らず、低頻度へ移行する。
+      // S6-9改2/R10: helperの不意の終了は自動再起動で救う。
+      // tap-only aggregateは物理出力変更への追従再起動を必要としない。
+      // 暴走時は打ち切らず、低頻度へ移行する。
       const now = Date.now()
       if (!stormMode && now - restartWindowStart > config.systemTap.restartWindowMs) {
         restartCount = 0
@@ -177,10 +199,8 @@ export function startSystemTap(
       }
       if (!stormMode && restartCount < config.systemTap.maxRestartsPerWindow) {
         restartCount += 1
-        if (code !== TAP_EXIT_DEVICE_CHANGED) {
-          const reason = signal === null ? `exit code ${code ?? 'unknown'}` : `signal ${signal}`
-          console.warn(`[tap] unexpected exit (${reason}); restarting`)
-        }
+        const reason = signal === null ? `exit code ${code ?? 'unknown'}` : `signal ${signal}`
+        console.warn(`[tap] unexpected exit (${reason}); restarting`)
         scheduleLaunch(config.systemTap.restartDelayMs)
       } else {
         const reason = signal === null ? `exit code ${code ?? 'unknown'}` : `signal ${signal}`

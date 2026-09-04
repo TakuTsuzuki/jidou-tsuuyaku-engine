@@ -80,8 +80,11 @@ export class AudioRouteManager {
   }
 
   private schedule(forceOff = false): Promise<void> {
-    this.chain = this.chain.then(() => this.apply(forceOff))
-    return this.chain
+    const operation = this.chain.then(() => this.apply(forceOff))
+    // Report this operation's failure to its caller without poisoning the
+    // serial queue forever. A later explicit recovery must still be runnable.
+    this.chain = operation.catch(() => undefined)
+    return operation
   }
 
   private async apply(forceOff = false): Promise<void> {
@@ -145,7 +148,7 @@ export class AudioRouteManager {
         this.onDriftMessage?.(
           `⚠ 通訳終了後の既定入力復元に失敗しました: ${(error as Error).message}`
         )
-        return
+        throw new Error('audio_route_restore_unconfirmed')
       }
       this.current = 'real'
     }

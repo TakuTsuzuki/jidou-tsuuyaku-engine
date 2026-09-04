@@ -9,6 +9,8 @@ export const warmUp = vi.fn()
 export const openAiUnavailableReason = vi.fn(() => undefined)
 export const localLlmUnavailableReason = vi.fn(() => undefined)
 export const getProcessingMode = vi.fn(() => 'cloud')
+export const configureManagedCloudLlmProvider = vi.fn()
+export const invalidateLlmLanes = vi.fn()
 
 export function resetLlmMock(llm: unknown = null): void {
   getLlm.mockReset().mockResolvedValue(llm)

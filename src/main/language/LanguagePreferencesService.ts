@@ -3,6 +3,7 @@ import {
   changeSelfLanguage,
   migrateLanguagePreferencesV1,
   selectInitialPair,
+  type LanguagePair,
   type LanguagePreferencesCommand,
   type LanguagePreferencesCommandResult,
   type LanguagePreferencesSnapshot,
@@ -29,10 +30,7 @@ export interface LanguagePreferencesServiceOptions {
   readonly store: LanguagePreferencesRepository
   readonly preferredSystemLanguages: readonly string[]
   readonly requestRuntimePairTransition?: (
-    pair: {
-      readonly myLanguage: LanguagePreferencesV2['selfLanguage']
-      readonly meetingLanguage: NonNullable<LanguagePreferencesV2['otherLanguage']>
-    },
+    pair: LanguagePair,
     preferencesRevision: number
   ) => void
 }
@@ -176,13 +174,12 @@ export class LanguagePreferencesService {
   }
 
   private startRuntimePairTransition(preferences: LanguagePreferencesV2): void {
-    // S46: 同一言語ペアは翻訳runtimeの対象外(otherLanguage=nullと同じ扱い)。
-    // 録音・書き起こし・議事録はlisten側が保存済みペアから直接動く
-    if (preferences.otherLanguage === null) return
-    if (preferences.otherLanguage === preferences.selfLanguage) return
     try {
       this.options.requestRuntimePairTransition?.(
-        { myLanguage: preferences.selfLanguage, meetingLanguage: preferences.otherLanguage },
+        {
+          selfLanguage: preferences.selfLanguage,
+          otherLanguage: preferences.otherLanguage
+        },
         preferences.revision
       )
     } catch {

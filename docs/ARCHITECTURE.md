@@ -141,18 +141,31 @@ S4-5言語ゲート)→LLM整形→TTS→仮想マイク、のバッチ型。
 
 ```
 開始5分後、以後は最短5分間隔(直近確定から4秒のquiet後):
-  確定transcript + 前回のLive Minutes
-    → LiveMinutesGenerator(高速モデル、非同期)
-    → { 現在の論点、話者ごとの要点、決定事項、未解決論点 }
+  新着の確定segment
+    → 上限内チャンクごとの根拠候補抽出(高速モデル、非同期)
+    → segment ID + 完全一致quote検証
+    → 本文・話者を同一segmentから取る重複のない根拠付き台帳
+    → Live用の有界投影
 
-Listen停止/手動エクスポート:
-  確定transcript + 会議ブリーフ
-    → MinutesGenerator(品質重視モデル、非同期)
-    → Markdown議事録
+Listen停止:
+  全確定segment
+    → 検証済み台帳の決定的Markdownを非同期保存
+
+手動の「詳細議事録」:
+  全確定segment
+    → 同一話者の反復を除去
+    → Apple FM上限内の時系列chunkへ分割
+    → evidence ID必須の議題別長文編集と話者推定(品質重視モデル)
+    → Next Action/決定/概要/議事詳細/参加者をMarkdown統合
+    → 登録フォルダへ保存しFinderで表示
 ```
 
-- Live Minutesは表示安定性のため前回状態をプロンプトへ渡す。発話ごとのデバウンス生成は廃止し、
-  `liveMinutes={startDelayMs:5分, intervalMs:5分, quietMs:4_000}`の低頻度tickで更新する。
+- 生成済みLive Minutesを次のプロンプトへ戻さない。前回の検証済み台帳だけをmainが保持し、新着原文からの
+  候補を決定的に追加する。発話ごとのデバウンス生成は廃止し、`liveMinutes={startDelayMs:5分,
+  intervalMs:5分, quietMs:4_000}`の低頻度tickで更新する。
+- Liveは新規会議で`簡潔`投影を既定とする。長文詳細版は手動生成に分離し、狭い右ペインへ全文を押し込まない。
+- Liveでは話者を再推測せず、音声レーンの`me / S1 / S2 / S?`を全sectionへ保持する。詳細版だけが
+  参加者情報と応答文脈から話者名を推定し、入力にない氏名は後段validatorが拒否する。
 - 保存用議事録と過去会議プロファイル蒸留は共用の品質優先モデルを使う。
 - 生成失敗は文字起こし保存を妨げず、注記付きMarkdownを残す。
 
@@ -198,13 +211,12 @@ whisper-server(モデル常駐)+ large-v3-turbo での実測:
 - whisper-serverはファイル推論のみのため、`LocalWhisperStt` が擬似ストリーミングを実装(エネルギーVAD+発話バッファへの定期推論。partial ~400ms間隔、無音700msでfinal)
 - ライブ逐次処理では短窓の自動言語判定が不安定なため、新profileの相手言語を`language`へ固定する。legacy `auto`はmigration専用で新sessionに流さない
 - **落とし穴**: whisper-serverはlanguage省略時にenへ固定される。'auto'含め必ず明示送信する
-- **翻訳・議事録のLLMはクラウド優先**。GPT-5.6級の翻訳品質・文脈理解はローカルでは代替が難しい。キー未設定・無効時はApple Foundation Modelsへ縮退する(S30-2)
+- **Localでは翻訳・議事録を端末内で完結**する。Boostはcloud STT・翻訳・議事録を必須bundleとして別の会議scopeで開始し、Commercial議事録はmetered relayだけを使う。必須lane不成立時はactiveを名乗らず、議事録だけの稼働中障害はApple Foundation Modelsへ部分縮退する(S39-10)
 - 弱点と再選定: provider/model変更は実声・言語切替・長時間入力のベンチを通し、configで切り替える
 
 ### 5c. ローカル完結モード(processingMode。S30/S32: Apple処理+whisper STT)
 
-設定トグル `processingMode: 'cloud' | 'local'`(既定cloud)で、テキスト処理層とTTSだけを
-端末内へ切り替える(キャプチャ層・音声経路は不変)。2026-08-11のS30で翻訳・LLM・TTSを
+利用者向けの設定トグルは置かず、会議はLocalで開始する。HeaderのBoost入場buttonだけが現在または次の1会議へcloud bundleの明示intentを与える。旧`processingMode`は移行互換の内部projectionであり、表示やcloud effectのauthorityにしない。キャプチャ層・音声経路はmode選択と独立である。2026-08-11のS30で翻訳・LLM・TTSを
 Apple純正へ統一し、旧スタック(llama.cpp/Qwen・Kokoro/say・モデルDL機構=
 DESIGN-LOCAL-STACK.md)は全削除した。STTは2026-08-14のS32でwhisperへ再確定した。
 
@@ -212,9 +224,11 @@ DESIGN-LOCAL-STACK.md)は全削除した。STTは2026-08-14のS32でwhisperへ�
 |---|---|---|
 | STT | whisper.cpp large-v3-turbo | S32/R25。Apple SpeechAnalyzerは撤去済み |
 | 字幕翻訳 | Apple Translation.framework一本(失敗はApple再試行。source不明はNLLanguageRecognizer自動判定) | S30-3 |
-| LLM(議事録・逐次整形・simul翻訳) | **Apple Foundation Models(Apple Intelligence)** をOpenAI互換アダプタで`Llm`面へ差し込み(消費者無改修) | S30-1。コンテキスト約4Kトークン→prompt先頭切り詰め |
+| LLM(議事録・逐次整形・simul翻訳) | **Apple Foundation Models(Apple Intelligence)** をOpenAI互換アダプタで`Llm`面へ差し込み | S30-1。上限超過は明示失敗。議事録は意味単位で事前分割 |
 | TTS | Apple AVSpeech(導入済み最良声。高品質声はOS設定から手動DL) | S30-4 |
-| live通訳 | SimulEngine強制(Realtimeはcloud専用) | 翻訳レーンはFM経由 |
+| live通訳 | Localでは提供しない | Boost選択中だけCommercial relay / Personal cloud経路を使う |
+
+Commercial Boostの議事録は、serverの非課金`/llm/v1/capabilities`で承認modelをpreflightし、native account authority付きのmetered `/llm/v1/chat/completions`へnon-streaming要求を送る。completionはaccount/meeting/intent/relay epoch/lane/requestに束縛した決定論的idempotency keyを必須とし、serverのDB台帳がreserveからterminal response replayまでを所有する。preflightの結果は開始時のauthority generation・relay epoch・availability revisionが変わっていない場合だけclientへcommitする。server rate cardに承認modelがない環境はrelease gateであり、BYOKやメーター外providerへ逃がさない。
 
 - Apple翻訳・LLM・音声のモデル資産はOS管理(mobileassetd)でありアプリへ同梱しない。
   whisperモデルは別途 `setup:models` で取得する必須のlocal/縮退資産
@@ -253,7 +267,8 @@ DESIGN-LOCAL-STACK.md)は全削除した。STTは2026-08-14のS32でwhisperへ�
 - `userProfile`: スタイルプロファイル(JA→EN採用ペアの蓄積、ローカルJSONに永続化)
 - `meetingBrief`: 会議前に貼る議題・参加者・自分の立場
 
-Translator / Rewriter / LiveMinutesGenerator / MinutesGenerator はこのストアを共用する。
+Translator / Rewriter / LiveMinutesGenerator / MinutesGenerator は確定`segments[]`を共用する。
+議事録生成器は翻訳用`rollingSummary`を事実入力に使わず、S49の根拠付き台帳を別に所有する。
 
 ## 7. UI(コクピット)
 
@@ -262,9 +277,9 @@ Translator / Rewriter / LiveMinutesGenerator / MinutesGenerator はこのスト�
   発話ドックは発言ログ列下端に固定し、ヘッダーはサイドバー右側の領域のみに配置する
 - 履歴サイドバー、ライブ表示と保存済み会議の閲覧切替、カラムリサイズの詳細は
   [DESIGN-UI-COCKPIT-V2.md](DESIGN-UI-COCKPIT-V2.md) §2を正とする
-- **Live Minutes**: 開始5分後、以後は最短5分間隔+直近確定から4秒のquiet後に「今のissue(1行)・話者ごとの主張の要点・
-  決定事項・未解決論点」をLLM(翻訳と同じ高速モデル)が更新。前回状態をプロンプトに渡して
-  表示の安定性を保つ(`LiveMinutesGenerator`)
+- **Live Minutes**: 開始5分後、以後は最短5分間隔+直近確定から4秒のquiet後に、新着segmentから
+  根拠候補だけを抽出する。mainがID、完全一致quote、分類条件、重複を検査して台帳へcommitし、
+  「今の論点、話者ごとの主張、決定事項、アクション、未解決論点」を有界投影する(`LiveMinutesGenerator`)
 - partial はグレー→確定で黒、訳の差し替えはフェードで置換
 - グローバルホットキー: `⌥Space` PTT、`Enter` 送出、`Esc` 破棄(発話ドックfocus時)
 
@@ -309,7 +324,7 @@ Listen開始時に`meeting-YYYYMMDD-HHmmss`を1つ採番し、会議単位の
 旧`transcripts/*.md`は閲覧互換のため併存する。文字起こしと議事録は確定セグメントが1件以上ある場合だけ作成し、
 LLM生成は停止処理を待たせない。
 
-議事録パネルの「書き出す」、ヘッダー「…」メニュー、ペインメニューの手動エクスポートは、
+議事録パネルの「詳細議事録」、ヘッダー「…」メニュー、ペインメニューの手動エクスポートは、
 文字起こし全文+LLM議事録のMarkdownを登録フォルダへ保存する。
 
 - **既定: 登録フォルダへ保存**(`UserSettings.minutesFolder`)。未登録なら初回エクスポート時に

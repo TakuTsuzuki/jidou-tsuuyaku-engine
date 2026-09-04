@@ -7,6 +7,7 @@ import {
 import { changeSelfLanguage, type LanguagePair } from '@shared/languagePreferences'
 import { useLanguagePreferences } from '../../language/LanguagePreferencesProvider'
 import { HEADER_LANGUAGE_CHANGE_ERROR_COPY } from './copy'
+import { useUiLanguage } from '../../language/UiLanguageProvider'
 
 function choices(
   selectable: readonly CoreLanguageId[],
@@ -17,10 +18,10 @@ function choices(
     : selectable
 }
 
-function optionLabel(id: CoreLanguageId, unavailable: boolean): string {
+function optionLabel(id: CoreLanguageId, unavailable: boolean, english: boolean): string {
   const metadata = CORE_LANGUAGE_METADATA[id]
   return unavailable
-    ? `${metadata.labelJa} / ${metadata.endonym} (現在利用できません)`
+    ? `${english ? metadata.endonym : `${metadata.labelJa} / ${metadata.endonym}`} (${english ? 'currently unavailable' : '現在利用できません'})`
     : metadata.endonym
 }
 
@@ -30,6 +31,8 @@ export function HeaderLanguageControls({
   surface?: 'header' | 'settings'
 } = {}): React.JSX.Element {
   const language = useLanguagePreferences()
+  const uiLanguage = useUiLanguage()
+  const t = uiLanguage.text
   const snapshot = language.snapshot
   const current = snapshot.preferences
   const [displayed, setDisplayed] = useState<LanguagePair>({
@@ -102,9 +105,9 @@ export function HeaderLanguageControls({
   const fields = {
     self: (
       <label className="language-header-field" key="self">
-        <span>自分の言語</span>
+        <span>{t('自分の言語', 'My language')}</span>
         <select
-          aria-label="自分の言語"
+          aria-label={t('自分の言語', 'My language')}
           value={displayed.selfLanguage}
           disabled={busy}
           aria-describedby={error ? errorId : undefined}
@@ -112,7 +115,7 @@ export function HeaderLanguageControls({
         >
           {selfOptions.map((id) => (
             <option key={id} value={id}>
-              {optionLabel(id, !snapshot.selectableLanguages.includes(id))}
+              {optionLabel(id, !snapshot.selectableLanguages.includes(id), uiLanguage.language === 'en')}
             </option>
           ))}
         </select>
@@ -125,18 +128,18 @@ export function HeaderLanguageControls({
     ),
     other: (
       <label className="language-header-field" key="other">
-        <span>{surface === 'settings' ? '会議で使う相手の言語' : '相手の言語'}</span>
+        <span>{surface === 'settings' ? t('会議で使う相手の言語', 'Other participant’s language') : t('相手の言語', 'Other language')}</span>
         <select
-          aria-label={surface === 'settings' ? '会議で使う相手の言語' : '相手の言語'}
+          aria-label={surface === 'settings' ? t('会議で使う相手の言語', 'Other participant’s language') : t('相手の言語', 'Other language')}
           value={displayed.otherLanguage ?? ''}
           disabled={busy}
           aria-describedby={error ? errorId : undefined}
           onChange={(event) => void change('otherLanguage', event.target.value)}
         >
-          <option value="">選択してください</option>
+          <option value="">{t('選択してください', 'Choose a language')}</option>
           {otherOptions.map((id) => (
             <option key={id} value={id}>
-              {optionLabel(id, !snapshot.selectableLanguages.includes(id))}
+              {optionLabel(id, !snapshot.selectableLanguages.includes(id), uiLanguage.language === 'en')}
             </option>
           ))}
         </select>
@@ -156,7 +159,7 @@ export function HeaderLanguageControls({
       aria-busy={busy || undefined}
     >
       {surface === 'settings' ? [fields.self, fields.other] : [fields.other, fields.self]}
-      {error && <p id={errorId} className="language-runtime-error" role="alert">{error}</p>}
+      {error && <p id={errorId} className="language-runtime-error" role="alert">{uiLanguage.language === 'en' ? 'Could not change the meeting language. Try again.' : error}</p>}
     </div>
   )
 }

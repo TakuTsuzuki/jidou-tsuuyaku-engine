@@ -5,6 +5,14 @@ import { App } from '../src/renderer/src/App'
 import { IPC } from '../src/shared/ipc'
 import type { AppStatus, LiveMinutes, SpeakState, TranscriptSegment } from '../src/shared/types'
 import { DEFAULT_SETTINGS } from '../src/shared/types'
+import {
+  activateBoost,
+  beginBoostAdmission,
+  localProcessing,
+  meetingScope,
+  readyBoost,
+  startBoost
+} from '../src/shared/processingState'
 
 vi.mock('../src/renderer/src/language/LanguagePreferencesProvider', () => ({
   useLanguagePreferences: () => ({
@@ -26,14 +34,25 @@ vi.mock('../src/renderer/src/language/LanguagePreferencesProvider', () => ({
   })
 }))
 
+const proof = { revision: 'proof-1', checkedAt: '2026-09-04T00:00:00.000Z' }
+const boostEntry = {
+  kind: 'ready' as const,
+  proofRevision: 'entry-1',
+  checkedAt: '2026-09-04T00:00:00.000Z'
+}
+const boostActiveState = () => activateBoost(startBoost(
+  readyBoost(beginBoostAdmission(localProcessing(boostEntry), 'checking', 'intent-1'), proof),
+  proof,
+  meetingScope(1, 'meeting-1')
+))
+
 const status = (listening: boolean): AppStatus => ({
   listening,
   recordingEnabled: false,
   sttEngine: 'test-stt',
   sttReady: true,
   translatorReady: true,
-  processingMode: 'cloud',
-  cloudActive: true,
+  processingState: boostActiveState(),
   pttReady: true
 })
 
@@ -102,7 +121,7 @@ describe('T124 / S43-5 renderer state resync', () => {
     render(<App />)
 
     await waitFor(() => {
-      expect(screen.getByRole('switch', { name: /同時通訳/u })).toHaveAttribute('aria-checked', 'true')
+      expect(screen.getByRole('button', { name: /その他の操作（同時通訳中）/u })).toBeVisible()
     })
     expect(screen.getByText(/同時通訳中/u)).toBeVisible()
     expect(screen.getByText(liveMinutes.currentIssue)).toBeVisible()

@@ -15,8 +15,8 @@ function makeTempDir(): string {
   return dir
 }
 
-afterEach(() => {
-  for (const client of clients.splice(0)) client.close()
+afterEach(async () => {
+  await Promise.all(clients.splice(0).map((client) => client.close()))
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true })
   delete process.env.JIDO_DEBUG
   vi.restoreAllMocks()

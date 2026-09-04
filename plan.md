@@ -162,7 +162,7 @@ WIPは進行に伴い「レビュー済みか、削除済みか」のどちら�
 | LF-02 `canonicalizePreferredLanguage(raw)` | `shared/languagePreferences.ts` | raw macOS tag | **第1段のみ**: separator/case正規化+`Intl.getCanonicalLocales`+legacy置換(`in`→`id`)。canonical tagまたは`null` | malformedは`null`。第2段(script/region推論)を行わない | `_`、case、invalid、`in-ID` |
 | LF-03 `mapPreferredLanguage(tag, selectable)` | 同上 | canonical tag、selectable集合 | 設計§6.1**全対応表**の行のみでProduct IDまたは`null` | 表外入力は`null`（次の優先言語へ） | zh-Hans-JP/zh-CN/zh-SG受理、zh-TW/zh-HK/裸zh拒否、pt-BR受理、pt-PT/裸pt拒否、es-419受理 |
 | LF-04 `selectInitialPair(preferred, selectable)` | 同上 | 優先順raw tag列、selectable | `{selfLanguage, otherLanguage}`。**初回起動の1回だけ使用**（OD-1: 以後macOSを参照しない。再計算経路を作らない） | selectableに`en`なしは`english_unavailable` invariant error。空配列→`{en, null}` | ja、en+es、全非対応、target但しselectable外、順序保持、空配列 |
-| LF-05 `changeSelfLanguage(current, next)` | 同上 | valid current pair、selectable next | next===otherならswap。それ以外はself置換・other維持。**next===selfはtyped no-op（write 0）** | unknown/same生成要求はtyped validation error | swap、other維持、other=null、同値no-op |
+| LF-05 `changeSelfLanguage(current, next)` | 同上 | valid current pair、selectable next | selfだけをnextへ置換しotherを不変に保つ。next===otherなsame-language pairも正当。**next===selfはtyped no-op（write 0）** | unknownはtyped validation error | same-language、other維持、other=null、同値no-op |
 | LF-06 `parseLanguagePreferencesV2(raw)` | 同上 | untrusted JSON value | `{ok:true, preferences}`または`{ok:false, reason}` | `reason`: `parse_error`／`future_version`（schemaVersion>2、**上書き禁止**）／`unknown_language`／`invalid_field`。全て§11のread_error経路へ | 全field、safe integer、unknown ID、future、v1MtimeAtMigration |
 | LF-07 `migrateLanguagePreferencesV1(...)` | 同上 | `language-settings.json`値、`settings.json`のmyLang/meetingLang、OS列、selectable、V1 mtime | V2候補+review flag。優先順=**language-settings.json > settings.json pair > fresh**。primary採用時`source='user'`、再計算時`source='system'`。`v1MtimeAtMigration`を記録 | V1 rawを変更しない。読めない値は§6再計算 | core pair、旧zh alias、core外self/other、same pair、settings.json fallback、両方無し |
 | LF-08 `LanguagePreferencesStore.load()` | main store | なし | **純read**（write 0）。V2→V1 migration候補→freshの優先でsnapshot素材を返す。**永続はしない**: fresh初期pairとmigration結果の永続はLF-10（hydrate）が**LF-09 save()経由で**行う（F-07の裁定は「save()という機構経由でのみ生成」であり「ユーザー操作まで永続しない」ではない。`v1MtimeAtMigration`記録・LE2E-10/17の再起動保持はこの初回永続に依存する） | corrupt V2は上書きせず`read_error`+raw保持。I/O errorも同様 | fileなし、V2、V1(2系統)、corrupt、I/O error、loadがwriteしないこと |
@@ -170,10 +170,10 @@ WIPは進行に伴い「レビュー済みか、削除済みか」のどちら�
 | LF-10 `LanguagePreferencesService.hydrate()` | main service | store、起動時OS列 | 1回だけload→**fresh/migration結果ならLF-09 save()で初回永続**→V1 mtime比較で`v1_modified_after_rollback` issue→snapshot publish。**V2 fileが既に在る起動ではOS列を使わない**（OD-1完全sticky。再計算しない） | failure snapshotを返しthrowしない（初回永続のsave失敗はephemeral継続+`save_failed` issue） | single-flight、fresh/migrationの初回永続、既存file起動でOS列不使用、mtime notice 1回制、late result |
 | LF-11 `LanguagePreferencesService.execute(command)` | main service | validated typed command | mutex下save、成功snapshot publish。**成功したset_pair/set_self_languageはいずれも`source='user'`にする（otherのみの変更も含む）**。**handler deadline 8s**、超過でwrite abort+typed error | stale/save failure時旧snapshot維持。retryは同一revision base CAS、`stale_revision`時はreloadし値一致なら成功扱い（DEC-V2-09） | rapid 2 commands、same command、rollback、deadline、retry冪等、otherのみ変更でsource='user' |
 | LF-12 `registerLanguagePreferencesIpc(ipcMain, service)` | main IPC registry | Electron IPC owner、service | handleを各channel 1回登録。renderer側は**10s timeout**（preload/renderer実装に明記） | duplicate/invalid sender/payload拒否（typed error、throwで応答を欠かさない） | Personal/Commercial shape、unknown payload、double register、timeout時のUI復帰 |
-| LF-13 `buildRecordingStartInput(settings, prefsState)` | `src/main/audio/recordingStartInput.ts`（新規、純関数） | audio settings、任意のprefs state | `RecordingStartInput{sttHint: SelectableLanguageId\|'auto', ...}`。**永続schemaと完全分離**（DEC-V2-05）。hintはLF-17写像可能なselfのみ具体値、それ以外は明示`'auto'` | preferences errorはfailureにしない。`'auto'`をpreferences fileへ書く経路を作らない | loading/corrupt/other null/capability 0/quota 0、写像不能言語→auto |
+| LF-13 `buildRecordingStartInput(settings)` | `src/main/audio/recordingStartInput.ts`（純関数） | audio settings | audio開始条件だけを返す。言語preferencesや別`sttHint`を複製しない | preferences状態と独立。`ListenOptions.myLang/meetingLang`だけをSTT言語のSSOTにする | loading/corrupt/other null/capability 0/quota 0で同一audio input |
 | LF-14 `startRecordingCore(input)` | existing Listen/AudioRuntime | `RecordingStartInput`、meeting stamp | **現物順序を維持**: AudioJournal作成+書込probe→STT lane起動→tap capture await ready（F-11。resequencing禁止）。status publish。**冪等**: listening中の再呼出はno-opで現statusを返す。stale helperはready判定前にkill | permission拒否／tap ready timeout（10s）／journal作成・probe失敗→Start失敗、`index.ts:734-737`のstop連鎖でrollback。**STT起動失敗はStart失敗にしない**: whisper fallback→backoff 1s/2s/4s/8s/16s×最大5回→永続バナー+手動再試行（DEC-V2-04）。STT停止区間はjournal保存+議事録gap mark（追い掛け文字起こしはscope外） | order、timeout、retry有界性、Stop race、冪等、stale helper、journal probe、real smoke |
 | LF-15 `resolveTranslationFeatureAvailability(feature, pair, path, ctx)` | language runtime pure boundary | feature=`simultaneous/consecutive`、pair、path、ctx={capability(bundled static artifact)、quotaState(LF-18)、credential有無、NinjaMic status（`audioDeviceStatus`+直近self-test結果を入力に固定）} | `{available:true}`または設計§8.2 closed unionのexact reason+UI action。exhaustive check必須 | recording stateを変更しない。unknown quotaは**拒否**（`quota_unavailable`） | §8.2全reason、other null、local fallback、STT縮退時の再評価 |
-| LF-16 `requestRuntimePairTransition(pair, expectedPreferencesRevision)` | narrowed LanguageController | valid saved pair、**preferences revision（CAS）** | idle即時、activeはsafe boundaryで内部採番epochをpublish。rendererへepochを出さない（F-12） | staleはtyped error、旧pair継続 | rapid LWW、phrase boundary、old callback、save failure |
+| LF-16 `requestRuntimePairTransition(pair, expectedPreferencesRevision)` | narrowed LanguageController | valid saved pair（same/nullを含む）、**preferences revision（CAS）** | distinct activeだけsafe boundary/new epoch。same/nullはPersonal/local/relay通訳をphrase boundaryで物理停止しListenにexact pair。最後authorized mode/path basisを会議終了まで保ち、後続distinctでnew epochを再構築。全受理revisionでmonotonic generationを進め旧async作業を無効化。rendererへepochを出さない（F-12） | staleはtyped error、save failureは旧pair継続 | rapid LWW、phrase boundary、distinct→same/null→distinct再構築、old callback、save failure |
 | LF-17 wire/型層整備 | `shared/types.ts`、`shared/generated/languageCapabilities.ts`、`shared/micRouting.ts`、`listen.ts` | — | 2段で完全化: **(a) Phase 4まで**: `Lang`系にko追加、`LANG_LABEL`ko、`PRODUCT_TO_*`写像のwave-4完全化、`index.ts:542-545`等のas cast除去。**(b) Phase 7 wave B着手時**: 12言語フル拡張（旧P10-1。OD-2により本campaignのrelease gate内） | 写像にない言語はcompile errorになる構造（silent fallback禁止） | 写像全件、cast残渣0（grep）、ko表示、12言語label/hint/RTL |
 | LF-18 `resolveQuotaState()` | BillingRuntime（**Commercial専有**） | relay/session状態 | closed union `available/warning/exhausted/grace/recovery_pending/unknown`。**`grace`は型予約のみ**（OD-5: server billing v1は即時停止=`G=0`のため現行では返さない。server v2のD71/D72実装時に有効化）。recovery deadline 15s超過で`unknown`へ。Personal buildは呼ばない | network failure→`unknown`（例外を漏らさない） | 全union値（graceはunreachable assert）、deadline、Personal未結線 |
 | LF-19 実効mode表示・計上 | BillingRuntime+renderer | 設定mode、実効mode | rendererは**実効modeのみ**表示+設定との乖離badge。quota計上は実効modeにセグメント単位で追随し、切替履歴をmeeting journalへ記録 | — | 縮退表示、badge、journalセグメント、fallback時の翻訳guard再評価 |
@@ -214,7 +214,7 @@ Phase 0〜3のproduction相当E2Eはcross-function invariant 9どおりbaseline�
 | LE2E-07 | Personal、valid API key | key保存→cloud確認→Start | save ACK後cloud表示、Start可能、Realtime STT event 1件以上 |
 | LE2E-07b | Commercial、relay構成 | key/契約→**再起動**→cloud確認→Start | relayは起動時1回captureのため再起動を要する現状を証拠化（§2 edition差） |
 | LE2E-08 | Commercial、quota 0 | Start→同時toggle | capture/STT継続、cloud translationだけ停止、料金surface表示、`recovery_pending`と`quota_exhausted`の表示区別 |
-| LE2E-09 | active meeting | self/other swap | current phrase旧pair、次boundary新pair、PCM gap 0、old callback 0 |
+| LE2E-09 | active meeting | self/otherのいずれかを単独変更 | current phrase旧pair、次boundary新pair、反対field不変、PCM gap 0、old callback 0 |
 | LE2E-10 | upgrade V1 core pair | 起動 | V2移行、V1 bytes不変、pair保持、`source='user'`、再起動保持 |
 | LE2E-11 | upgrade V1 unsupported language | 起動 | OS/en fallback、`source='system'`、review notice、Start可能、旧raw不変 |
 | LE2E-12 | 両edition×320/934/desktop×200% | Header/Settings全操作 | Start/2 select/simul/逐次/設定が可視・keyboard到達、横overflow 0 |
@@ -255,7 +255,7 @@ Phase 8の受け入れに追加（DEC-V2-11）:
 - [ ] 不正tag skip、全件非対応→self=en/other=null、空配列→self=en。
 - [ ] targetだがselectable外のOS言語をskipし、次のselectable言語またはenを採用。
 - [ ] 保存済みV2はsourceに関わらずOS入力で不変（完全sticky、OD-1）。
-- [ ] selfを現在otherへ変更するとswap。selfへの同値指定はno-op。same-language pairを生成しない。
+- [ ] selfを現在otherへ変更してもotherは不変で、same-language pairを保存できる。selfへの同値指定はno-op。
 
 ### 2 GREEN
 
@@ -307,7 +307,7 @@ Electron、React、filesystemをimportしない。
 - [ ] `app.whenReady()`後に`getPreferredSystemLanguages()`を1回呼ぶ。`getLocale()`を言語初期化に使わない。
 - [ ] raw OS言語列をlog、file、renderer、serverへ渡さない。
 - [ ] Personal/Commercial preloadのsnapshot/command shapeが同じ。
-- [ ] unknown IPC payload、unknown ID、same pair、stale revisionをmainでtyped errorとして拒否（throwで応答を欠かさない）。
+- [ ] unknown IPC payload、unknown ID、stale revisionをmainでtyped errorとして拒否（throwで応答を欠かさない）。same pairは正当として受理。
 - [ ] renderer 10s timeout、main deadline 8s、timeout後のretry冪等（LF-11/12）。
 - [ ] V2 fileが既に在る起動ではOS言語列がpair決定へ一切影響しない（完全sticky、OD-1）。
 - [ ] `v1_modified_after_rollback`検出が1回だけnoticeを出す。
@@ -371,7 +371,7 @@ Start pathから削除するgate（`index.ts:679-745`）:
   | `meetingLang: 'auto'` | otherを変更しない（`set_self_language`として扱う） |
   | 旧`mode`系field | 破棄 |
 
-  変換後がsame-language等でvalidationに落ちる場合はtyped errorを返す（throwしない）。
+  変換後のsame-languageは正当な議事録pairとして受理する。未知言語だけtyped errorを返す（throwしない）。
 - **最小renderer変更（F-02）**: `LanguageProvider`のhydration gateを撤去しcockpitを常時render。
   この時点のHeader selectは旧componentのままでよい（Phase 5で置換）。
 
@@ -412,7 +412,7 @@ commit: `feat(stt): auto-download whisper model on first launch`
 - [ ] fresh other=null noticeは非modalで、Startをdisabledにしない。
 - [ ] read_error時のcockpit 1行indicator（設計§7.1）。
 - [ ] selectは「選択肢∪{現在値}」を表示し、selectable外の現在値に「(現在利用できません)」注記。
-- [ ] self変更がotherと同じなら1 commandでswap。other selectはselfと同値のoptionを出さない。
+- [ ] self/otherのどちらを変えても反対fieldは不変。両selectでsame-language optionを選べる。
 - [ ] save pendingは両select disabled。save失敗/timeoutは元値へ戻しalert 1回。
 - [ ] simultaneous toggleはHeader既存位置。bottom copy=`逐次通訳する`（現物確認済み。検証のみ）。
 - [ ] `聞く`、`使い方`、単独`通訳する`が0。
@@ -541,7 +541,7 @@ npm run build:commercial
 - [ ] `JIDO_E2E`なしのPersonalをclean userDataで起動。macOS優先言語とself初期値を照合。
 - [ ] Start→録音→文字起こしを実音声（mic+tap両方）で確認。other未選択でもStart成功。
 - [ ] API key保存→cloudへ切替→Start成功。
-- [ ] Header/Settingsでself変更、swap、再起動保持。320px/934px/通常幅で操作必須buttonが隠れない。
+- [ ] Header/Settingsでself/otherを個別変更し、same-languageと反対field不変・再起動保持を確認。320px/934px/通常幅で操作必須buttonが隠れない。
 - [ ] NinjaMic不調時もStart成功し、逐次だけerror。
 - [ ] TCC checklist、network chaos、raceテスト（§1.6のDEC-V2-11項）。
 - [ ] Personalの外部HTTPは意図したprovider呼出以外0、billing actionは0。

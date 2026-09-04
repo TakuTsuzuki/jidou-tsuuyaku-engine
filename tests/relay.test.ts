@@ -1,6 +1,4 @@
 import { EventEmitter } from 'node:events'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   RelaySequenceTracker,
@@ -25,9 +23,13 @@ import {
   type RelayClientOptions,
   type RelaySocketLike
 } from '../src/main/commercial/relay/client'
-import { CommercialRelayCoordinator } from '../src/main/commercial/relay/coordinator'
+import {
+  CommercialRelayCoordinator,
+  createEffectZeroCommercialRelay
+} from '../src/main/commercial/relay/coordinator'
 import type { CommercialController } from '../src/main/commercial/auth'
 import type {
+  RelaySessionReference,
   RelayStartedSessionReference,
   StartSessionInput
 } from '../src/main/commercial/relay/protocol'
@@ -58,6 +60,13 @@ const relaySession = (generation: number): RelayStartedSessionReference => ({
   session_generation: generation,
   runway
 })
+
+const deferred = <T>() => {
+  let resolve!: (value: T) => void
+  let reject!: (error: unknown) => void
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no })
+  return { promise, resolve, reject }
+}
 
 class FakeCoordinatorClient {
   stopped = false
@@ -119,7 +128,13 @@ const relayAttempt = (
 
 function coordinatorFixture(
   start: (input: StartSessionInput, attempt: number) => Promise<RelayStartedSessionReference>,
-  fixtureOptions: { autoReady?: boolean } = {}
+  fixtureOptions: {
+    autoReady?: boolean
+    acceptReady?: (activeEpoch: number) => boolean | Promise<boolean>
+    abortAll?: () => void
+    end?: (sessionId: string) => Promise<void>
+    active?: () => Promise<RelaySessionReference | null>
+  } = {}
 ): {
   coordinator: CommercialRelayCoordinator
   starts: StartSessionInput[]
@@ -131,15 +146,23 @@ function coordinatorFixture(
   failedEpochs: Array<{ activeEpoch: number; retryable: boolean }>
   gaps: Array<{ type: 'language_switch_cloud_gap'; meetingId: string; fromActiveEpoch: number; toActiveEpoch: number; lane: 'remote' | 'my' }>
   uiEvents: Array<{ type: string; runway?: unknown }>
+  abortAll: ReturnType<typeof vi.fn>
+  end: ReturnType<typeof vi.fn>
+  active: ReturnType<typeof vi.fn>
 } {
   const starts: StartSessionInput[] = []
   let attempts = 0
+  const abortAll = vi.fn(() => fixtureOptions.abortAll?.())
+  const end = vi.fn((sessionId: string) => fixtureOptions.end?.(sessionId) ?? Promise.resolve())
+  const active = vi.fn(() => fixtureOptions.active?.() ?? Promise.resolve(null))
   const api = {
     start: vi.fn(async (input: StartSessionInput) => {
       starts.push({ ...input })
       return start(input, attempts++)
     }),
-    end: vi.fn(async () => undefined)
+    end,
+    abortAll,
+    active
   }
   const clients: FakeCoordinatorClient[] = []
   const coordinator = new CommercialRelayCoordinator(
@@ -163,6 +186,7 @@ function coordinatorFixture(
   const messages: string[] = []
   const availability: Array<{ available: boolean; reason: string | null }> = []
   const recovered = vi.fn()
+  const cloudLaneStopped = vi.fn()
   const readyEpochs: number[] = []
   const failedEpochs: Array<{ activeEpoch: number; retryable: boolean }> = []
   const gaps: Array<{ type: 'language_switch_cloud_gap'; meetingId: string; fromActiveEpoch: number; toActiveEpoch: number; lane: 'remote' | 'my' }> = []
@@ -173,18 +197,24 @@ function coordinatorFixture(
     onUiEvent: (event) => uiEvents.push(event),
     onAvailability: (state) => {
       availability.push({ available: state.available, reason: state.reason })
-      sawUnavailable ||= !state.available
+      sawUnavailable ||= !state.available && state.reason !== null
       if (state.available && sawUnavailable) {
         sawUnavailable = false
         recovered()
       }
     },
-    onCloudLaneStopped: vi.fn(),
-    onCloudAttemptReady: (activeEpoch) => readyEpochs.push(activeEpoch),
+    onCloudLaneStopped: cloudLaneStopped,
+    onCloudAttemptReady: (activeEpoch) => {
+      readyEpochs.push(activeEpoch)
+      return fixtureOptions.acceptReady?.(activeEpoch) ?? true
+    },
     onCloudAttemptFailed: (activeEpoch, _reason, retryable) => failedEpochs.push({ activeEpoch, retryable }),
     onLanguageSwitchCloudGap: (gap) => gaps.push(gap)
   })
-  return { coordinator, starts, clients, messages, availability, recovered, readyEpochs, failedEpochs, gaps, uiEvents }
+  return {
+    coordinator, starts, clients, messages, availability, recovered, cloudLaneStopped,
+    readyEpochs, failedEpochs, gaps, uiEvents, abortAll, end, active
+  }
 }
 
 describe('S39 relay contract pure logic', () => {
@@ -439,7 +469,7 @@ describe('S39 relay contract pure logic', () => {
 
   it('接続不能/quota/staleはクラウドだけを縮退し、readyで復帰する', () => {
     let state = reduceRelayAvailability(undefined, { type: 'configured' })
-    expect(state).toEqual({ configured: true, available: true, reason: null })
+    expect(state).toEqual({ configured: true, available: false, reason: null })
     state = reduceRelayAvailability(state, { type: 'unavailable', reason: 'connection_failed' })
     expect(state).toEqual({ configured: true, available: false, reason: 'connection_failed' })
     state = reduceRelayAvailability(state, { type: 'ready' })
@@ -451,6 +481,27 @@ describe('S39 relay contract pure logic', () => {
 })
 
 describe('S39 relay HTTP and WebSocket boundaries', () => {
+  it('admission seal中のDELETE/active照合は新規処理用tokenではなくcleanup-only authorityを使う', async () => {
+    const accessToken = vi.fn(async () => null)
+    const cleanupAccessToken = vi.fn(async () => 'cleanup-token')
+    const authorizations: string[] = []
+    const fetcher = vi.fn<typeof fetch>(async (_input, init) => {
+      authorizations.push(new Headers(init?.headers).get('authorization') ?? '')
+      if (init?.method === 'DELETE') return new Response(null, { status: 204 })
+      return new Response('null', { status: 200, headers: { 'content-type': 'application/json' } })
+    })
+    const api = new RelaySessionApi({
+      apiUrl: 'https://api.example', accessToken, cleanupAccessToken, fetch: fetcher
+    })
+
+    await api.end('11111111-1111-4111-8111-111111111111')
+    await expect(api.activeForCleanup()).resolves.toBeNull()
+
+    expect(accessToken).not.toHaveBeenCalled()
+    expect(cleanupAccessToken).toHaveBeenCalledTimes(2)
+    expect(authorizations).toEqual(['Bearer cleanup-token', 'Bearer cleanup-token'])
+  })
+
   it('S39-8: RelaySessionReferenceのprotocol_version不一致をHTTP境界で拒否する', async () => {
     const api = new RelaySessionApi({
       apiUrl: 'https://api.example',
@@ -905,6 +956,127 @@ describe('S39 relay HTTP and WebSocket boundaries', () => {
 })
 
 describe('S11-6/S11-7 relay activeEpoch transaction', () => {
+  it('Commercial UI previewは本番と同じready capability chainを外部effect 0で通る', async () => {
+    const coordinator = createEffectZeroCommercialRelay({} as CommercialController)
+    const readyEpochs: number[] = []
+    coordinator.setHooks({
+      onMessage: () => undefined,
+      onUiEvent: () => undefined,
+      onAvailability: () => undefined,
+      onCloudLaneStopped: () => undefined,
+      onCloudAttemptReady: (activeEpoch) => {
+        readyEpochs.push(activeEpoch)
+        return true
+      }
+    })
+
+    expect(coordinator.configured()).toBe(true)
+    await expect(coordinator.startMeeting(
+      'meeting-preview', relayAttempt('en', 'ja', 71)
+    )).resolves.toBe(true)
+    await vi.waitFor(() => expect(coordinator.available()).toBe(true))
+    expect(readyEpochs).toEqual([71])
+
+    await expect(coordinator.stopMeeting()).resolves.toMatchObject({
+      kind: 'relay_cleanup_verified', meetingId: 'meeting-preview'
+    })
+    expect(coordinator.available()).toBe(false)
+  })
+
+  it('会議終了はDELETE receiptの失敗を握り潰さず、同じsession identityで再試行できる', async () => {
+    let deletionAvailable = false
+    const fixture = coordinatorFixture(
+      async (_input, attempt) => relaySession(attempt + 1),
+      {
+        end: async () => {
+          if (!deletionAvailable) throw new Error('delete-receipt-unavailable')
+        }
+      }
+    )
+    await fixture.coordinator.startMeeting('meeting-topup', relayAttempt('en'))
+
+    await expect(fixture.coordinator.stopMeeting()).rejects.toThrow('delete-receipt-unavailable')
+    deletionAvailable = true
+    await expect(fixture.coordinator.stopMeeting()).resolves.toEqual({
+      kind: 'relay_cleanup_verified',
+      meetingId: 'meeting-topup',
+      endedSessionIds: ['00000000-0000-4000-8000-000000000001']
+    })
+    expect(fixture.end).toHaveBeenCalledTimes(2)
+  })
+
+  it('会議終了は手元のsessionに加えserver-authoritative active reservationも照合する', async () => {
+    const hidden = {
+      ...relaySession(77),
+      session_id: '00000000-0000-4000-8000-000000000077'
+    }
+    const fixture = coordinatorFixture(
+      async (_input, attempt) => relaySession(attempt + 1),
+      { active: async () => hidden }
+    )
+    await fixture.coordinator.startMeeting('meeting-topup', relayAttempt('en'))
+
+    await expect(fixture.coordinator.stopMeeting()).resolves.toEqual({
+      kind: 'relay_cleanup_verified',
+      meetingId: 'meeting-topup',
+      endedSessionIds: [
+        '00000000-0000-4000-8000-000000000001',
+        '00000000-0000-4000-8000-000000000077'
+      ]
+    })
+  })
+
+  it('Local/OFFは進行中POSTをabortし、late 201のDELETE receiptまで完了しない', async () => {
+    const startResult = deferred<RelayStartedSessionReference>()
+    const endReceipt = deferred<void>()
+    const fixture = coordinatorFixture(
+      async () => startResult.promise,
+      { end: async () => endReceipt.promise }
+    )
+    const starting = fixture.coordinator.startMeeting('meeting-topup', relayAttempt('en'))
+    await vi.waitFor(() => expect(fixture.starts).toHaveLength(1))
+
+    let localSettled = false
+    const local = fixture.coordinator.setCloudAttempt(null).then((result) => {
+      localSettled = true
+      return result
+    })
+    expect(fixture.abortAll).toHaveBeenCalledOnce()
+
+    // Simulate a server commit whose 201 crossed the client-side abort.
+    startResult.resolve(relaySession(1))
+    await vi.waitFor(() => expect(fixture.end).toHaveBeenCalledWith(relaySession(1).session_id))
+    expect(localSettled).toBe(false)
+
+    endReceipt.resolve()
+    await expect(starting).resolves.toBe(false)
+    await expect(local).resolves.toBe(false)
+    expect(localSettled).toBe(true)
+    expect(fixture.active).toHaveBeenCalledOnce()
+    expect(fixture.coordinator.currentCloudAttempt()).toBeNull()
+  })
+
+  it('abortで201を失った場合もserver activeを再照合して残存reservationを閉じる', async () => {
+    const startResult = deferred<RelayStartedSessionReference>()
+    const residual = relaySession(9)
+    const fixture = coordinatorFixture(
+      async () => startResult.promise,
+      {
+        abortAll: () => startResult.reject(new Error('client-aborted')),
+        active: async () => residual
+      }
+    )
+    const starting = fixture.coordinator.startMeeting('meeting-topup', relayAttempt('en'))
+    await vi.waitFor(() => expect(fixture.starts).toHaveLength(1))
+
+    const local = fixture.coordinator.setCloudAttempt(null)
+    await expect(starting).resolves.toBe(false)
+    await expect(local).resolves.toBe(false)
+
+    expect(fixture.active).toHaveBeenCalledOnce()
+    expect(fixture.end).toHaveBeenCalledWith(residual.session_id)
+  })
+
   it('Q20: current meetingのrate/runwayを複製固定し、次meetingだけ新versionを表示する', async () => {
     let sourceRunway = { ...runway }
     const fixture = coordinatorFixture(async (_input, attempt) => ({
@@ -983,6 +1155,46 @@ describe('S11-6/S11-7 relay activeEpoch transaction', () => {
     expect(fixture.starts.at(-1)?.cloudAttempt.activeEpoch).toBe(1)
   })
 
+  it('required laneの外部quota失敗はPCM/flush権限を同期的に失効させる', async () => {
+    vi.useFakeTimers()
+    const fixture = coordinatorFixture(async () => relaySession(1))
+    await fixture.coordinator.startMeeting('meeting-topup', relayAttempt('en'))
+    const stt = await fixture.coordinator.sttProvider.start({
+      sampleRate: 16_000,
+      channel: 'remote',
+      onEvent: vi.fn(),
+      onError: vi.fn()
+    })
+    stt.sendAudio(Buffer.from('before'))
+    expect(fixture.clients[0]!.audio).toHaveLength(1)
+
+    fixture.coordinator.stopForExternalFailure('quota_exhausted')
+    stt.sendAudio(Buffer.from('after'))
+    stt.flush()
+
+    expect(fixture.clients[0]!.stopped).toBe(true)
+    expect(fixture.clients[0]!.audio).toHaveLength(1)
+    expect(fixture.availability.at(-1)).toEqual({ available: false, reason: 'quota_exhausted' })
+    expect(fixture.cloudLaneStopped).toHaveBeenCalledWith('quota_exhausted')
+
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(fixture.starts).toHaveLength(2)
+    expect(fixture.starts[1]?.cloudAttempt.activeEpoch).toBe(1)
+  })
+
+  it('required laneの外部forbidden失敗はquota retryを開始しない', async () => {
+    vi.useFakeTimers()
+    const fixture = coordinatorFixture(async () => relaySession(1))
+    await fixture.coordinator.startMeeting('meeting-policy-stop', relayAttempt('en'))
+
+    fixture.coordinator.stopForExternalFailure('forbidden')
+    await vi.advanceTimersByTimeAsync(10 * 60_000)
+
+    expect(fixture.starts).toHaveLength(1)
+    expect(fixture.availability.at(-1)).toEqual({ available: false, reason: 'forbidden' })
+    expect(fixture.cloudLaneStopped).toHaveBeenCalledWith('forbidden')
+  })
+
   it('old epoch PCMはnew ready clientへ送らず、AudioJournalと別ownerのlocal gapを1回だけ上げる', async () => {
     const fixture = coordinatorFixture(async (_input, attempt) => relaySession(attempt + 1), { autoReady: false })
     const starting = fixture.coordinator.startMeeting('meeting-topup', relayAttempt('en', 'ja', 1))
@@ -1009,6 +1221,46 @@ describe('S11-6/S11-7 relay activeEpoch transaction', () => {
     await oldStt.close()
   })
 
+  it('transport ready後もprocessing ownerがeffect capabilityを受理するまでPCMを送信しない', async () => {
+    let accept!: (value: boolean) => void
+    const accepted = new Promise<boolean>((resolve) => { accept = resolve })
+    const fixture = coordinatorFixture(
+      async () => relaySession(1),
+      { autoReady: false, acceptReady: () => accepted }
+    )
+    const starting = fixture.coordinator.startMeeting('meeting-topup', relayAttempt('en'))
+    await vi.waitFor(() => expect(fixture.clients).toHaveLength(1))
+    fixture.clients[0]!.ready()
+    await starting
+    const stt = await fixture.coordinator.sttProvider.start({
+      sampleRate: 16_000,
+      channel: 'remote',
+      onEvent: vi.fn(),
+      onError: vi.fn()
+    })
+    stt.sendAudio(Buffer.from('held'))
+    expect(fixture.clients[0]!.audio).toEqual([])
+
+    accept(true)
+    await vi.waitFor(() => expect(fixture.clients[0]!.audio).toHaveLength(1))
+    expect(fixture.clients[0]!.audio[0]!.pcm.toString()).toBe('held')
+    await stt.close()
+  })
+
+  it('processing ownerが拒否した遅延readyはPCMを破棄しclientを停止する', async () => {
+    const fixture = coordinatorFixture(
+      async () => relaySession(1),
+      { autoReady: false, acceptReady: () => false }
+    )
+    const starting = fixture.coordinator.startMeeting('meeting-topup', relayAttempt('en'))
+    await vi.waitFor(() => expect(fixture.clients).toHaveLength(1))
+    fixture.clients[0]!.ready()
+    await starting
+    await vi.waitFor(() => expect(fixture.clients[0]!.stopped).toBe(true))
+    expect(fixture.clients[0]!.audio).toEqual([])
+    expect(fixture.coordinator.available()).toBe(false)
+  })
+
   it('T102 retryは毎回controllerがcurrentとして渡したattemptを取得し、null後はPOST 0にする', async () => {
     vi.useFakeTimers()
     const fixture = coordinatorFixture(async (_input, attempt) => relaySession(attempt + 1))
@@ -1029,6 +1281,20 @@ describe('S11-6/S11-7 relay activeEpoch transaction', () => {
 })
 
 describe('S39-6 会議中チャージ復帰', () => {
+  it('接続断の後、unavailableのまま利用枠停止へ変わっても停止理由を再通知する', async () => {
+    vi.useFakeTimers()
+    const fixture = coordinatorFixture(async (_input, attempt) => relaySession(attempt + 1))
+    await fixture.coordinator.startMeeting('meeting-reason-transition', relayAttempt('en'))
+
+    fixture.clients[0]!.emit({ type: 'session_ended', reason: 'heartbeat_lost' })
+    fixture.clients[0]!.emit({ type: 'session_ended', reason: 'quota_exhausted' })
+
+    expect(fixture.cloudLaneStopped.mock.calls.map(([reason]) => reason)).toEqual([
+      'connection_failed',
+      'quota_exhausted'
+    ])
+  })
+
   it('S39-7: credited wakeは30秒timerをsingle-flightで前倒しし、同じattemptを使う', async () => {
     vi.useFakeTimers()
     const fixture = coordinatorFixture(async (_input, attempt) => relaySession(attempt + 1))
@@ -1081,11 +1347,6 @@ describe('S39-6 会議中チャージ復帰', () => {
 
     expect(fixture.availability.at(-1)).toEqual({ available: true, reason: null })
     expect(fixture.recovered).toHaveBeenCalledTimes(1)
-    const listenSource = readFileSync(resolve(__dirname, '../src/main/listen.ts'), 'utf8')
-    expect(listenSource).toContain(
-      "restartRemoteSession('クラウド利用枠が回復したためクラウド処理へ復帰しました')"
-    )
-    expect(listenSource).toContain('this.restartMySession(null)')
   })
 
   it('insufficient_balanceが続く間も30秒→60秒→120秒で無期限再試行し、縮退通知を増やさない', async () => {

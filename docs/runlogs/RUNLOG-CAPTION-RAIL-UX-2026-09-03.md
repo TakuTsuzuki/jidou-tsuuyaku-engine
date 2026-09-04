@@ -1,0 +1,67 @@
+---
+id: engine/runlog-caption-rail-ux-2026-09-03
+type: design
+status: active
+tags: [ui, ipc, e2e]
+updated: 2026-09-03
+---
+
+# 字幕レールとwindow surface再構成
+
+> **役割**: S60の設計前提、実装範囲、RED/GREEN、実画面証拠を1箇所へ残す。
+> **更新条件**: S60の実装・検証・残課題が変わったとき。
+> **仕様の正**: [SPECS S60](../SPECS.md#s60-session非依存surfaceと字幕レール2026-09-03ユーザー決定)。
+
+## AuditPlan
+
+- Subject: engine `ec8d13374479984eed88dcbdef00c222099c2bcc` からのS60差分
+- User loss: 会議中に大きいコクピットが画面を占有する、Zoom/資料の背後へ隠れる、相手の直前発話を
+  保持できない、window closeがsession終了と結合する、操作を足すほどheaderが壊れる
+- K0 freeze: branch `codex/caption-rail-reframe`、repo内worktree、開始時clean
+- K2 critical path: explicit launch / Dock activate / global hotkey → window manager → main or caption renderer →
+  existing status/transcript stream。音声capture・meeting coordinatorは変更対象外
+- K4 delta: main window lifecycle、closed IPC、renderer caption route、caption projection、theme token、tests/docsのみ
+- K5 oracle: unit mutation、actual Electron 2-window/focus/background E2E、dark/light/compact screenshot、full regression
+- K6: 実装完了後、固定commitの差分だけを独立再監査する
+
+## 設計判断
+
+1. 標準は「本体1枚+必要時だけ字幕レール1枚」。自分用の第2字幕windowは初版へ入れない。
+2. sessionとsurfaceを別state machineにする。window close/openは音声への副作用0。
+3. 字幕レールはtranslation-first、original-second、remote-only。高さを増やす行為を履歴量の増加にする。
+4. hotkeyは逐次通訳の`Option+Space`と分離し、衝突時は登録を奪わない。
+5. dark/lightはOS追従。質感は低彩度の面差・余白・文字階層で作り、装飾を足さない。
+
+## 実装・検証記録
+
+- 2026-09-03: 設計確定。通常本体を標準面、always-on-top字幕レールを補助面、sessionとsurfaceを
+  独立stateとして実装した。window 0枚でもmacOS app/sessionを終了しない。
+- 2026-09-03: caption専用APIを同一self-contained preloadから分離公開した。複数preload entryを使う案は
+  Rollup共有chunkがsandbox preloadで読めないactual Electron REDとなったため破棄し、surface argumentで
+  main APIとcaption APIを相互排他的に公開する構成へ収束した。
+- 2026-09-03: headerから「音声保存」「同時通訳」の常設switchを除き、実行中indicatorとnative overflowへ
+  集約した。相手/自分の言語、唯一のprimary Start、plain status、overflow、icon-only補助操作の順に固定した。
+- 2026-09-03: system dark/light、Increase Contrast、Reduce Motionをtoken化した。graphite/warm-neutralの
+  canvas/surface/raised、低彩度blue 1色、hairline、限定shadowで階層を作り、紫青gradient・glow・glass・
+  過剰pillを導入していない。
+- 2026-09-03: unit 13 files / 81 tests、TypeScript typecheck、visual token WCAG検査9/9をGREEN化。
+  actual Electronではcaption 420×520 dark/light、360×720 resize、非focus表示、常時前面、close後app生存、
+  Dock activate相当のmain復元までGREEN。Commercial main 1440/934/320、Personal main 1280もactual rendererでGREEN。
+- 2026-09-03: component参照を一時的にexact rootへ束縛したNode 20.19.3 full regressionは
+  203 files / 1825 tests PASS。root docs checker、TypeScript、diff checkもPASS。engine worktree単体のdocs checkerは
+  product rootのprovider原価証拠をworktree相対で解決できない既存4件だけREDで、同じ文書を検査するroot checkerはPASS。
+
+## 最終画面証拠
+
+- caption dark 420×520: `test-results/ui-ux/caption-rail/caption-rail-dark-420x520.png`
+  SHA-256 `f540aaabfaf0363b2518633e8ffc3f999c6a0bb9d83d53443eabc9539daed423`
+- caption light 420×520: `test-results/ui-ux/caption-rail/caption-rail-light-420x520.png`
+  SHA-256 `73029cc0519a3d2ddad7147cd5cfc8c92a166cdba7bd7840a02d2180b68a65e4`
+- caption dark 360×720: `test-results/ui-ux/caption-rail/caption-rail-dark-360x720.png`
+  SHA-256 `c8ef85301a1b26e6594bc0bbfd28cd64bc9e364d5a53ffedeb339863607f4d1a`
+- Commercial main dark 1440×900: `test-results/ui-ux/commercial-header/desktop-1440x900.png`
+  SHA-256 `b453bd710c4334d4d3e8a0bdfe8c9624b40216f7480963d6361e0beddd24f45a`
+- Commercial main light 1440×900: `test-results/ui-ux/commercial-header/desktop-light-1440x900.png`
+  SHA-256 `a32bf4366fa5e8aa9c205096b82bd646593e40533ce1802a4f56efec82dfea9b`
+- Personal main 1280×640: `test-results/ui-ux/commercial-header/personal-owner-window-1280x640.png`
+  SHA-256 `828a7758582ca7db5214395d0b369fa530beb518f776a75e40b5ac581083bbce`

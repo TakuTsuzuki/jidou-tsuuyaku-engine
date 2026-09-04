@@ -193,4 +193,23 @@ describe('S36-2 MeetingStateExtractor: 抽出とフェイルオープン', () =>
     await expect(extractor.update('ja')).resolves.toBeUndefined()
     expect(store.promptContext()).toContain('製薬の治験DX')
   })
+
+  it('端末内からcloudへ復旧しても既処理発言とprevious_stateを暗黙送信しない', async () => {
+    const local = fakeLlm(() => JSON.stringify(validState))
+    const cloud = fakeLlm(() => JSON.stringify({ ...validState, flow: '復旧後の新着だけ' }))
+    cloud.llm.local = false
+    const store = new ContextStore()
+    store.addSegment(segment('before-recovery', '復旧前の機密な発言'))
+    const extractor = new MeetingStateExtractor(local.llm as never, store)
+    await extractor.update('ja')
+
+    extractor.replaceLlm(cloud.llm as never)
+    store.addSegment(segment('after-recovery', '復旧後の新しい発言'))
+    await extractor.update('ja')
+
+    const userContent = (cloud.calls[0]?.[1] as { content?: unknown } | undefined)?.content
+    expect(userContent).toContain('復旧後の新しい発言')
+    expect(userContent).not.toContain('復旧前の機密な発言')
+    expect(userContent).not.toContain('previous_state')
+  })
 })

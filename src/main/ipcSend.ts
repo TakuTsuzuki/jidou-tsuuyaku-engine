@@ -24,6 +24,7 @@ const JOURNAL_CHANNELS: ReadonlySet<string> = new Set([
 ])
 const JOURNAL_MAX_ENTRIES = 50_000
 const journalEntries: TranscriptJournalEntry[] = []
+const broadcastWindows = new Set<BrowserWindow>()
 let journalDropped = 0
 let journalSeq = 0
 
@@ -99,22 +100,42 @@ export function withUsableWindow(
   }
 }
 
+/**
+ * S60: auxiliary renderers are views over the same process-wide state. Registering
+ * a window only mirrors existing M2R messages; it cannot start or own audio work.
+ */
+export function registerBroadcastWindow(win: BrowserWindow): () => void {
+  broadcastWindows.add(win)
+  return () => broadcastWindows.delete(win)
+}
+
 /** 破棄済みウィンドウへは送らない。送れたらtrue。 */
 export function sendToWindow(
   win: BrowserWindow | null | undefined,
   channel: string,
   payload?: unknown
 ): boolean {
-  if (!isWindowUsable(win)) return false
-  try {
-    if (payload === undefined) win.webContents.send(channel)
-    else win.webContents.send(channel, payload)
-    recordJournal(channel, payload) // S9-8: 送達成功分のみ=rendererが実際に受けた列
-    return true
-  } catch {
-    // 送信直前に破棄されたレース。落とさず握り潰す(終了処理中のため後続なし)
-    return false
+  const targets = new Set<BrowserWindow>()
+  if (win) targets.add(win)
+  for (const broadcastWindow of broadcastWindows) targets.add(broadcastWindow)
+  let delivered = false
+  for (const target of targets) {
+    if (!isWindowUsable(target)) {
+      broadcastWindows.delete(target)
+      continue
+    }
+    try {
+      if (payload === undefined) target.webContents.send(channel)
+      else target.webContents.send(channel, payload)
+      delivered = true
+    } catch {
+      // A renderer can close between the liveness check and send. Other views
+      // still receive the event and the main process remains healthy.
+      broadcastWindows.delete(target)
+    }
   }
+  if (delivered) recordJournal(channel, payload)
+  return delivered
 }
 
 type LastResortEvent = 'uncaughtException' | 'unhandledRejection'

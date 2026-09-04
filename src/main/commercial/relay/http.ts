@@ -11,6 +11,7 @@ import {
 export interface RelaySessionApiOptions {
   apiUrl: string
   accessToken(forceRefresh: boolean): Promise<string | null>
+  cleanupAccessToken?(): Promise<string | null> | string | null
   fetch?: typeof fetch
   idempotencyKey?: () => string
   allowedWsOrigins?: readonly string[]
@@ -58,8 +59,18 @@ export class RelaySessionApi {
     return value === null ? null : this.decodeSession(value)
   }
 
+  async activeForCleanup(): Promise<RelaySessionReference | null> {
+    const value = await this.request<unknown>('/api/sessions/active', {}, false, true)
+    return value === null ? null : this.decodeSession(value)
+  }
+
   async end(sessionId: string): Promise<void> {
-    await this.request<void>(`/api/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' })
+    await this.request<void>(
+      `/api/sessions/${encodeURIComponent(sessionId)}`,
+      { method: 'DELETE' },
+      false,
+      true
+    )
   }
 
   /** Stop/logout uses this before waiting for session replacement. */
@@ -95,7 +106,12 @@ export class RelaySessionApi {
     }
   }
 
-  private async request<T>(path: string, init: RequestInit = {}, refreshed = false): Promise<T> {
+  private async request<T>(
+    path: string,
+    init: RequestInit = {},
+    refreshed = false,
+    cleanup = false
+  ): Promise<T> {
     const controller = new AbortController()
     let rejectAbort: (error: Error) => void = () => undefined
     const aborted = new Promise<never>((_resolve, reject) => { rejectAbort = reject })
@@ -111,7 +127,9 @@ export class RelaySessionApi {
     let response: Response
     try {
       response = await Promise.race([(async () => {
-        const token = await this.options.accessToken(refreshed)
+        const token = cleanup && this.options.cleanupAccessToken
+          ? await this.options.cleanupAccessToken()
+          : await this.options.accessToken(refreshed)
         if (!token) throw new RelayHttpError('stale_token')
         const headers = new Headers(init.headers)
         headers.set('Authorization', `Bearer ${token}`)
@@ -132,7 +150,7 @@ export class RelaySessionApi {
     }
     const body = (await response.json().catch(() => ({}))) as { code?: unknown }
     const code = typeof body.code === 'string' ? body.code : 'server_unavailable'
-    if (response.status === 401 && code === 'stale_token' && !refreshed) {
+    if (!cleanup && response.status === 401 && code === 'stale_token' && !refreshed) {
       return this.request<T>(path, init, true)
     }
     throw new RelayHttpError(code)

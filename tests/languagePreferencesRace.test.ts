@@ -259,7 +259,7 @@ describe('Language Settings V2 Phase 3: command CAS, deadline, and retry', () =>
     })).resolves.toMatchObject({ ok: true })
     expect(transition).toHaveBeenCalledTimes(1)
     expect(transition).toHaveBeenCalledWith(
-      { myLanguage: 'ja', meetingLanguage: 'ko' },
+      { selfLanguage: 'ja', otherLanguage: 'ko' },
       2
     )
 
@@ -286,7 +286,7 @@ describe('Language Settings V2 Phase 3: command CAS, deadline, and retry', () =>
     })
   })
 
-  it('saves set_pair and set_self_language as user choices, including an other-only change', async () => {
+  it('saves each edited field independently, including a same-language self-only change', async () => {
     const store = new FakeRepository()
     const service = new LanguagePreferencesService({ store, preferredSystemLanguages: [] })
     await service.hydrate()
@@ -302,7 +302,7 @@ describe('Language Settings V2 Phase 3: command CAS, deadline, and retry', () =>
       kind: 'set_self_language', selfLanguage: 'ko', expectedRevision: 2
     })).resolves.toMatchObject({
       ok: true,
-      snapshot: { preferences: { revision: 3, selfLanguage: 'ko', otherLanguage: 'ja', selfLanguageSource: 'user' } }
+      snapshot: { preferences: { revision: 3, selfLanguage: 'ko', otherLanguage: 'ko', selfLanguageSource: 'user' } }
     })
   })
 
@@ -493,7 +493,9 @@ describe('Language Settings V2 Phase 3: typed IPC and composition', () => {
     expect(source).toContain('registerLanguagePreferencesIpc(ipcMain, languagePreferences)')
     expect(source).toContain('requestRuntimePairTransition: (pair, preferencesRevision) => {')
     expect(source).toContain('if (!listen?.getStatus().listening || !languageRuntime) return')
-    expect(source).toContain('languageRuntime.changeSavedPair(pair, preferencesRevision)')
+    expect(source).toContain('languageRuntime.changeSavedPair({')
+    expect(source).toContain('myLanguage: pair.selfLanguage')
+    expect(source).toContain('meetingLanguage: pair.otherLanguage')
     expect(source).not.toContain('await languageRuntime.change(command)')
     expect(serviceSource).not.toMatch(/console\.|getLocale\(|getPreferredSystemLanguages\(|writeFile|readFile/u)
     expect(source).not.toMatch(/new LanguagePreferencesStore\([^)]*\)[\s\S]*new LanguagePreferencesStore\(/u)
@@ -528,7 +530,10 @@ describe('Language Settings V2 Phase 3: typed IPC and composition', () => {
 })
 
 describe('S46: 同一言語ペア(議事録モード)', () => {
-  it('set_pair(ja,ja)を受理して永続化し、翻訳runtime遷移は起動しない', async () => {
+  it.each([
+    ['same-language', 'ja' as const],
+    ['missing-other', null]
+  ])('%sの保存をactive runtime反映callbackへも渡す', async (_label, otherLanguage) => {
     const transition = vi.fn()
     const store = new FakeRepository()
     const service = new LanguagePreferencesService({
@@ -539,12 +544,14 @@ describe('S46: 同一言語ペア(議事録モード)', () => {
     await service.hydrate()
 
     const result = await service.execute({
-      kind: 'set_pair', selfLanguage: 'ja', otherLanguage: 'ja', expectedRevision: 1
+      kind: 'set_pair', selfLanguage: 'ja', otherLanguage, expectedRevision: 1
     })
     expect(result.ok).toBe(true)
     expect(result.snapshot.preferences.selfLanguage).toBe('ja')
-    expect(result.snapshot.preferences.otherLanguage).toBe('ja')
-    // 翻訳方向が存在しないのでruntime pair遷移は対象外(otherLanguage=nullと同じ扱い)
-    expect(transition).not.toHaveBeenCalled()
+    expect(result.snapshot.preferences.otherLanguage).toBe(otherLanguage)
+    expect(transition).toHaveBeenCalledWith({
+      selfLanguage: 'ja',
+      otherLanguage
+    }, result.snapshot.preferences.revision)
   })
 })
