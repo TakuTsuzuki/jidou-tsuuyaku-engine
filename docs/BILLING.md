@@ -3,7 +3,7 @@ id: engine/billing-pointer
 type: index
 status: active
 tags: [billing]
-updated: 2026-08-24
+updated: 2026-09-05
 ---
 
 # 決済(課金)— engine側の責務と、設計文書の所在
@@ -31,7 +31,11 @@ server側に残る `meeting_id` やmode enumは既存API互換のbindingであ�
 [ARCHITECTURE](ARCHITECTURE.md) が所有する。serverの製品プロファイルはplatform側の
 互換性台帳であって、通訳仕様の正本ではない。
 
-## 現在地(2026-08-20)
+## 現在地(2026-09-05)
+
+- 料金はFree / Personal / Pro(root DEC-31)。活線化は`runtimeAuthority=false` / `liveSaleAllowed=false`で、engineはS38-9の非live境界に従う。
+- server契約はopenapi 0.5.0 / asyncapi 0.4.0 / openapi-llm 1.3.0(metered議事録lane=S39-10)。
+- 以下の「現在地(2026-08-20)」節の記述はv1 sandboxの履歴。
 
 - serverの版・実装可否・未解決blockerは[server課金索引](../../server/docs/billing/README.md)を唯一の正とする。
   本ポインタへ版番号や監査判定を複製しない。
@@ -90,8 +94,8 @@ serverは同意version/hash/accepted_atと開始前gateを保持するが、meet
 
 | # | 項目 | 要点 |
 |---|---|---|
-| E-a | **P0シャドーメータリング** | DEC-05は分岐Bで裁定済み。価格とhold十分性のため、**4象限(text/audio × cached/uncached)**の圧縮後実測を完了する |
-| E-b | **T-01a リレー往復遅延の実測** | harness実装済み。初回値は条件不一致で無効、同条件n≥50の再測定待ち |
+| E-a | **P0シャドーメータリング** | DEC-05は分岐Bで裁定済み。4象限(text/audio × cached/uncached)の圧縮後実測は、DEC-31(従量単価・倍率の廃止)後はloaded cost入力として再定義してから行う |
+| E-b | **T-01a リレー往復遅延の実測** | harness実装済み。初回値は条件不一致で無効、同条件n≥50の再測定待ち(QP-01) |
 | E-c | ログイン・トークン保持 | v1実装済み。ブラウザPKCE / safeStorage・**mainプロセス限定** |
 | E-d | **残量表示(v4.0で全面変更)** | 「あと約◯分」→ **「残高 ¥X(現在の**時価**で約N時間)+使用実績」**。**「時価」の語を使う**——レート改定で円残高は変わらず時間表示だけ減る現象を説明できる(景表法・特商法対策) |
 | E-e | 低残通知・購入導線 | 会議開始前90分警告・ロット失効前通知(14日/3日)・ワンタップ購入 |

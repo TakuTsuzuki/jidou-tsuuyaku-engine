@@ -124,7 +124,7 @@ ANTIPATTERNS.md の各エントリ。**「前提」欄が空のエントリを�
 |---|---|---|---|
 | 聞く・相手ch | `stt-apple` session=`remote`(導入済みexact locale) / 不成立時`whisper-server:8178` | Personal/BYOK=OpenAI Realtime STT(相手ch専用WS) / Commercial=relay `lane=remote` / 非活性は同左の端末内選択へ縮退(S32/S39/S62) | ✅ 専用helper session / cloud provider lane |
 | 聞く・自分ch | `stt-apple` session=`my`(保存済み`selfLanguage`のexact locale) / 不成立時`whisper-server:8179` | Personal/BYOK=OpenAI Realtime STT(自分ch専用WS、同exact hint) / Commercial=relay `lane=my` / 非活性は同左 | ✅ 専用helper session / cloud provider lane |
-| 逐次通訳・STT | 明示localeで`stt-apple` Speak session / 不成立時`whisper-server:8179`(**自分chと同一プロセス**) | Personal/BYOK=OpenAI Realtime STT(Speak専用WS) / Commercial=relay mode=`consecutive`, `lane=my` / 非活性はローカル欄と同じ | ⚠️ Whisper縮退時のみ**共用**。下記の前提つき |
+| 逐次通訳・STT | `whisper-server:8179`(**自分chと同一プロセス**。`speak/consecutive.ts`は`language:'auto'`で起動するためS62-1によりApple経路は使わない。exact locale化は未着手) | Personal/BYOK=OpenAI Realtime STT(Speak専用WS) / Commercial=relay mode=`consecutive`, `lane=my` / 非活性はローカル欄と同じ | ⚠️ Whisper縮退時のみ**共用**。下記の前提つき |
 | 字幕翻訳 | `translate-apple` lane=`listen` | Personal/BYOK=OpenAI LLM / Commercial=relay `translation_result`(remote/my) | ✅ S30-3 / S30-9 / S39 |
 | 逐次通訳・翻訳 | `translate-apple` lane=`speak` | Personal/BYOK=OpenAI Rewriter / Commercial=relay mode=`consecutive`, `translation_result(my)` | ✅ S30-9 / S39 |
 | 逐次通訳・音声合成 | `tts-apple`(AVSpeech) | Personal/BYOK=OpenAI TTS(キー無し→Apple) / Commercial=relay `audio_out(my)` | ✅ 別ヘルパー / relay response |
@@ -162,7 +162,7 @@ S32/S62以後この共有が残るのは**Whisper縮退経路だけ**で、
 段階3(デバイス操作=`audioSetup.ts` の管轄化、S33-3)も完了(2026-08-15)。
 段階4a(マイク取込のネイティブ化)・4b(再生とsink選択のネイティブ化=`audio-play --stream`
 session別プロセス。逐次TTSとlive音声は別セッション)も完了(2026-08-15)。
-rendererに音声資産は残っておらず、残るは段階4c(残渣掃除・CSP依存の解消判断)。
+rendererに音声資産は残っておらず、段階4c(残渣掃除・CSP `blob:`撤去)も2026-08-15に完了した(S33-4c)。
 
 外部プロセス起動の完全な棚卸し(2026-08-11 実測。「8ファイル」は**処理レーンだけの数**だった。
 現在の正は上記宣言表=機械検証つき。本表は歴史的経緯と分類の背景として残す):
@@ -372,8 +372,7 @@ E2E V3(ja→en / en→ja / zh→ja)
 音声転送に先行し、DBブリップがそのまま転送停止に転写される設計。2026-08-17指摘、
 R10で改訂中)。
 
-**守っているテスト**: まだ無い。R10改訂で T-01a / T-46 の合格基準(リアルタイム経路の
-追加レイテンシ上限・DBブリップ耐性)として数値化する予定。
+**守っているテスト**: latency SLO(+100ms p95)は[BILLING.md](BILLING.md) E-bのharnessで測る。同条件n≥50の再測定はDEC-31後の料金前提で再定義してから行う(数値化はまだ)。
 
 **前提**: ①有界の損失を値付けで回収できる粗利構造であること(P0実測=価格決定の入力)
 ②「有界」の主張には上界の数式と監視([D44様式](../../server/docs/billing/00-BASIC-DESIGN.md))が

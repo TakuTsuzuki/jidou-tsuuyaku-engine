@@ -12,9 +12,9 @@
 > §3の一括「共有セーフモード」は S22-1 として実装当日に**廃止**。
 > `setContentProtection`による映り込み抑制だけをS22-2(v2)でbest effortとして維持するが、
 > ScreenCaptureKit系での除外は保証せず、プライバシー境界にしない。
-> `COMMERCIAL-SPEC.md` は**未作成**(構想のみ。本書中の参照は保留の意)。
+> 商用UIの正本はroot [Account・料金UX詳細仕様](../../docs/product/COMMERCIAL-UX-SPEC.md)(本書中の`COMMERCIAL-SPEC.md`参照は同文書を指す。課金UIはS37-3/S38で実装済み)。
 >
-> **多言語UI改訂状態**: 2026-08-21 最終独立監査 GPT 3/3 + K3 GO（BLOCKER 0 / P1 0）・TDD着手可・実装/実音声評価未着手。
+> **多言語UI改訂状態**: 2026-08-21監査の57言語案は§13でsuperseded。現行はCore 12の2 select(R26/S11-4)として実装済み。
 
 ## 改訂の経緯
 
@@ -539,7 +539,7 @@ surface: hidden | main | caption-rail | main+caption-rail
 「グレーアウト/キュー/後追い」のいずれかへ明示的に劣化する。判定は「OpenAI 到達性」
 (S2-6 のキー検証+実呼び出し失敗)を単一の真実源とし、ヘッダーへ「オフライン」バッジを出す。
 
-| 機能 | オンライン(OpenAIキー有) | オフライン+ローカルLLM(Ollama)有 | 完全オフライン(ローカルLLM無) |
+| 機能 | Boost(クラウド) | 端末内(Apple Intelligence有。**旧Ollama列**=S30で撤廃、現行はApple FM/Translation) | 端末内(Apple Intelligence無) |
 |---|---|---|---|
 | 相手ch書き起こし(R2) | ✅ ローカルwhisper | ✅ 同左 | ✅ 同左 |
 | me書き起こし(R5) | ✅ ローカルwhisper | ✅ 同左 | ✅ 同左 |
@@ -574,7 +574,7 @@ surface: hidden | main | caption-rail | main+caption-rail
 |---|---|---|
 | **P1(初回リリースに入れる)** | ①3カラム骨格(上下貫通サイドバー+SpeakBarのログ下端ドック化+右パネル議事録+中央全縦化+リサイズスプリッタ§2.6)②履歴データ設計(jsonl+index+md逆パース)と一覧・閲覧 ③要約の構造化(StructuredMinutes+右パネル表示)④画面共有への映り込みbest-effort抑制(contentProtection+限界表示+事前プレビュー確認)⑤オフラインバッジとグレーアウト表示 ⑥設定画面の再構成(§10。Inkdown削除+デバイス状態表示)⑦stale文言修正(§9.3) | 商用の顔になる骨格+「履歴が見える」「保護の限界を理解して共有前に確認できる」は商談デモの前提条件 |
 | **P2** | ①字幕レール(S60で実装済み) ②全文検索 ③要約の後追い再生成・コピー | 字幕レールはsession非依存window基盤へ収束済み。検索は履歴データが溜まってから価値が出る |
-| **P3** | ①録音プレイヤー(波形+シーク)②R24 資料注入UI(設定の添付欄)③課金UI実装(COMMERCIAL-SPEC 確定後)④ローカルLLM明示既定の設定 | 依存先(商用仕様書・サーバ側)が未確定 |
+| **P3** | ①録音プレイヤー(波形+シーク)②R24 資料注入UI(設定の添付欄)③課金UI(S37-3/S38で実装済み)④ローカルLLM明示既定の設定(S61で端末内=標準として実装済み) | 依存先(商用仕様書・サーバ側)が未確定 |
 
 各フェーズとも完了の定義(CLAUDE.md)に従う: 純関数(subtitleLine /
 parseTranscriptMarkdown / liveKaraokeWindow 等)へテストを先に書き、音声経路非接触を

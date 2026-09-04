@@ -27,7 +27,7 @@
 | 議事録が直近の発言だけをまとめ、会議前半の主要論点が消える | [AP-39](#ap-39) |
 | 議事録で同じ主張・アクション・未解決質問が何度も反復する | [AP-64](#ap-64) |
 | 同時通訳の訳が数秒まるごと欠ける | [AP-07](#ap-07) |
-| 発話の語尾が切れる | [AP-08](#ap-08) |
+| 発話の語尾が切れる(旧whisper helper=[AP-08](#ap-08)は解消済み。S62 Apple SpeechAnalyzer経路はS62-2のfinal境界を確認) | [AP-08](#ap-08) |
 | 小さい声・小音量の相手発話が丸ごと拾われない | [AP-15](#ap-15) |
 | 会議中に画面が真っ暗になる | [AP-12](#ap-12) |
 | ⌘Q しても・窓を閉じてもプロセスが残る | [AP-09](#ap-09) |
@@ -69,6 +69,16 @@
 | renderer内の別frame/navigationから課金・account IPCを呼べる | [AP-45](#ap-45) |
 | liveが通知なしで無音化 / helperは生存したまま出力停止 / Whisperが永久待ち | [AP-46](#ap-46) |
 | 自分の言語を変えると相手の言語がflip / 会議中の切替後に日英が逆・揺れる | [AP-60](#ap-60) |
+| 相手の発話順が入れ替わる / providerの`completed`をそのまま確定にして発話が細切れ・重複する | [AP-25](#ap-25) |
+| 権限拒否が「デバイス故障」と表示され、1回通知しただけで自己修復が止まる | [AP-26](#ap-26) |
+| 字幕の時刻が音声よりずれる(文字到着時刻を発話時刻とみなす) | [AP-27](#ap-27) |
+| 画面フィクスチャは緑なのに、開始ボタンからの実音声が動かない | [AP-28](#ap-28) |
+| 壊れたmoney responseが残高0・価格0として表示される | [AP-43](#ap-43) |
+| logout中に新規HTTP/browser effectが走る | [AP-44](#ap-44) |
+| 起動直後にmainが固まる(同期prefixでKeychainを読む) | [AP-55](#ap-55) |
+| driverのin-process callback試験だけで実HAL経路を証明したことにする | [AP-56](#ap-56) |
+| process tapのreadyがstatusだけで確定し、物理出力が混ざる | [AP-61](#ap-61) |
+| Headerに技術errorと負荷の異なるモードが1行で押し込まれる | [AP-63](#ap-63) |
 | test/main終了後もspeaker-embed-helperがPPID 1・高CPUで残る | [AP-62](#ap-62) |
 
 ---
@@ -179,8 +189,9 @@ Apple FM・Apple Translation・Apple TTS・話者埋め込みすべてに当て�
 ✅ **S33-4b(2026-08-15)で main のネイティブ再生へ移行し、この経路自体が消滅した**
 ([AP-22](#ap-22))。CORE-3 の出力先制約は「仮想マイク不在時はプレイヤー不起動」の
 フェイルクローズが担保(スピーカーへ漏れる経路が構造的に無い。変異注入で確認済み)。
-CSP の `media-src blob:` はまだ残している(削る判断は T71 4c。音声の生命線ではなくなったが、
-将来 renderer でメディアを扱う変更が入ったとき、この行が無いと同型の無音事故が再発する)。
+CSP の `media-src blob:` は S33-4c(2026-08-15、`30dbfa3`)で撤去済み(`src/renderer/index.html`は`media-src 'self'`)。
+音声再生はmain所有の`audio-play`へ移ったため、rendererのCSPは音声の生命線ではない。将来 renderer でメディアを
+扱う変更が入るときは、この事故を先に読む。
 
 **関連**: [CORE-3](PRINCIPLES.md#core-3) / S30-7
 
@@ -310,11 +321,9 @@ STT セッション・Realtime WS・音声ルート。破棄の影響範囲が�
 `FIONREAD` で stdin の未読バイトを見て「空+実音声yieldが安定」を2回連続observeするまで待ち、
 `finalize(through:)` に nil ではなく供給済み総時刻を渡す。異常系は上限1秒で打ち切る。
 
-> ⚠️ **未マージ(2026-08-11 時点)**: この修正は `claude/competent-morse-04c5df` の
-> `8a0a757` にのみ存在し、**master には入っていない**。`docs/SPECS.md` の S27 章にも
-> S27-11 の行は無い(現存は S27-1〜7, S27-9)。**master では語尾切れが再現する。**
-> 同ブランチには R19-2 / S29-2(同時通訳のクラウド専用化)も乗っており、
-> master の S30-6 と趣旨が重複するため、取り込み時に整理が要る。
+> ✅ **解消(履歴)**: 当時の修正branch `claude/competent-morse-04c5df` は、対象の`stt-apple.swift`(旧helper)を
+> S32-3で撤去したため不要化し、branch自体も削除済み。S62の新helper(SpeechAnalyzer)はfd/stdin排水方式を持たず、
+> 同型の語尾切れはS62-2のfinal境界で防ぐ。以下は旧helperの記録。
 
 **同性質の箇所**: **別チャネルで制御信号を送るすべてのヘルパー**
 (`llm-apple` の cancel、`translate-apple`、`tts-apple`)。

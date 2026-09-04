@@ -3,11 +3,13 @@ id: engine/language-settings-v2-implementation-plan
 type: spec
 status: active
 tags: [stt, translate, simul, consecutive, ui, billing, e2e, release]
-updated: 2026-08-22
+updated: 2026-09-05
 ---
 
 # Language Settings V2 — 実装計画（Fableレビュー反映済み最終版）
 
+> **現在地(2026-09-05)**: Phase 1〜8は完了しmaster統合済み(2026-08-24)。残るのはPhase 9(composition root分割、未着手)と
+> Phase 10の一部(P10-4/5/7はowner裁定待ち、P10-6は部分解消、P10-8は待機)。現在地の正は[HANDOVER §1](docs/HANDOVER.md)。
 > **目的**: [言語設定V2設計](../docs/product/LANGUAGE-SETTINGS-V2.md)を、既存の録音・文字起こしを
 > 壊さず、TDDと小さなcommitで実装する。
 > **対象**: engine。root contractはallowlistと証跡台帳だけを同期する。server/driversの挙動変更は対象外。
