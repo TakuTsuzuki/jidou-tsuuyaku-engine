@@ -16,6 +16,8 @@
 
 | # | タスク | 対象仕様 | 状態 |
 |---|---|---|---|
+| T133 | **Macスピーカー回り込みの再発防止**: 主軸へ未統合だったsystem-tap参照WebRTC AEC3を現行Apple/Whisper共通のListen/me手前へ移植。raw録音維持、capture-owned timeline、200ms exact-once縮退、helper系譜/ライセンス同梱を実装。179.05秒の本人無言replayは誤me窓0、38.35秒replayは本人3窓を保持。Personal実スピーカー306.65秒は6133/6133処理・fallback/invalid 0・remote final 29・durable me 0。package/Keychain非blocking起動も確認し、実同時発話だけを継続gateにする | R17 R21 / S64 S55 | 🔶 実装・replay・package・無発話実地完了 / 同時発話実地待ち |
+| T132 | **Kanary型ローカル字幕再設計**: modern SpeechAnalyzer provider、導入済みexact localeの自動優先、Whisper縮退、volatile/final後段分離、話者embedding非待機、配布helper/TCCを実装。日英5 fixtureでfinal exact、final lag中央値960→203ms、30秒入力でframe drop 0を確認。実会議と60分×2 laneはrelease qualificationとして継続。証跡=[RUNLOG](runlogs/RUNLOG-KANARY-LIVE-STT-GAP-2026-09-04.md) | R25-5v2 / S62 | ✅ 実装・短時間A/B完了 / 長時間実会議は継続gate |
 | T21 | **話者分離の実会議チューニング**: `scripts/experiments/diarize-real-check.ts`で実録音の同一話者内類似度を実測(mean 0.469、重心比較実効≈0.68)。合成音声校正の旧閾値0.75は実データでほぼ全窓S?化していたため**0.55/margin 0.1へ再校正**。実2話者会議データでの再検証は録音が溜まり次第 | S10 | ✅ 初回校正済み(2話者実録音での検証は継続) |
 | T34 | **同時通訳の区切り待ち設定**: SilenceGate(無音スプライス)実装+⚙スライダー`liveHoldSec`(0〜5s)。translations APIはVAD設定不可(実測)のためクライアント側で翻訳単位を制御 | S8-11 | ✅ 受け入れ済み(170テスト+E2E緑) |
 | T35 | **遅れ時間×精度のベンチ**: 実会話42s+合成38sで0.5/1/2/3.5/5sを掃引(scripts/experiments/live-delay-bench.ts)。結果: adequacyはほぼ横ばい(5点、1sのみ3)、fluencyは2sが最良(8)、平均遅れは0.5→2.4sで単調増。**既定値=2.0sに設定**。既知の限界: 固有名詞の誤訳(中国市場→15市場等)はholdでは改善せず=文脈注入(S8-6)側の課題。区切り数メトリクスは未計測(0固定のバグ)。素材を増やした再計測は次サイクル | S8-11 | ✅ 実施済み(既定値反映) |

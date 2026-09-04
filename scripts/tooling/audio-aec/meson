@@ -1,0 +1,3 @@
+#!/bin/sh
+# Mesonのhost判定をRosetta側Pythonへ引きずらせない。AEC release prebuiltはarm64専用。
+exec /usr/bin/arch -arm64 /usr/bin/python3 -m mesonbuild.mesonmain "$@"

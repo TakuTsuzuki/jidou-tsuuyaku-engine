@@ -12,9 +12,13 @@ import {
   type WhisperChannel,
   type WhisperPoolConfig
 } from './pipeline/stt/serverPool'
+import { AppleSpeechStt, type AppleSpeechOptions } from './pipeline/stt/appleSpeech'
+import type { SttProvider, SttSession } from './pipeline/stt/SttProvider'
 import { startSystemTap, type SystemTapHandle } from './pipeline/capture/systemTap'
 import { VoiceAgent, type VoiceAgentOptions } from './speak/voiceAgent'
 import { MicFeed, type MicFeedOptions } from './audio/micFeed'
+import { AcousticEchoSession, type AcousticEchoOptions } from './audio/acousticEcho'
+import type { AudioFrameTiming } from './audio/frameTimeline'
 import { PcmPlayer, type PcmPlayerOptions } from './audio/pcmPlayer'
 import { EmbedClient, type EmbedClientOptions } from './pipeline/diarize/embedClient'
 import type { LlmLane } from './pipeline/llm'
@@ -94,6 +98,12 @@ export const HELPER_PROCESS_DECLARATIONS: readonly HelperProcessDeclaration[] = 
     acquisition: 'getTtsLane'
   },
   {
+    module: 'main/pipeline/stt/appleSpeech.ts',
+    helper: 'stt-apple(SpeechAnalyzerのch別ストリーミングセッション+readiness probe)',
+    ownership: 'session',
+    acquisition: 'createAppleSpeechProvider'
+  },
+  {
     module: 'main/pipeline/stt/serverPool.ts',
     helper: 'whisper-server(ch別常駐)+ lsofポート所有者検出(instance)',
     ownership: 'channel-registry',
@@ -125,6 +135,12 @@ export const HELPER_PROCESS_DECLARATIONS: readonly HelperProcessDeclaration[] = 
       'mic=Listen/Speak取込区間の48k取込 / self-test=S6-7自己診断)',
     ownership: 'session',
     acquisition: 'createMicFeed'
+  },
+  {
+    module: 'main/audio/acousticEcho.ts',
+    helper: 'audio-aec(Listen区間のsystem-audio参照WebRTC AEC3)',
+    ownership: 'session',
+    acquisition: 'createAcousticEchoSession'
   },
   {
     module: 'main/audio/pcmPlayer.ts',
@@ -172,6 +188,24 @@ export const HELPER_PROCESS_DECLARATIONS: readonly HelperProcessDeclaration[] = 
   {
     module: 'main/commercial/credentialWorker.ts',
     helper: 'lsof(exact parent executable identity probe。credential worker内の短命検査)',
+    ownership: 'instance',
+    exempt: {
+      reason: '隔離worker内の1回限りの親process検査。常駐せず、結果を使った後はworkerごと終了する'
+    }
+  },
+  {
+    module: 'main/personal/credentialReader.ts',
+    helper: '同一product executableのPersonal API key隔離worker(S55 v2。Keychain同期readをmain thread外へ隔離)',
+    ownership: 'instance',
+    exempt: {
+      reason:
+        '起動window表示後に1回だけ生成する短命process。AbortSignal+deadlineがSIGKILLを所有し、' +
+        '音声helperのlane/session登録簿とは寿命も権限も共有しない'
+    }
+  },
+  {
+    module: 'main/personal/credentialWorker.ts',
+    helper: 'lsof(exact parent executable identity probe。Personal credential worker内の短命検査)',
     ownership: 'instance',
     exempt: {
       reason: '隔離worker内の1回限りの親process検査。常駐せず、結果を使った後はworkerごと終了する'
@@ -254,6 +288,39 @@ export function ensureWhisperServer(
 const trackedSessions = new Map<string, () => void | Promise<void>>()
 
 /**
+ * SpeechAnalyzer STTはremote/myを別プロセスにし、一方の結果列がもう一方を待たせない。
+ * providerの生成は軽量で、プロセスはstart〜closeの区間だけ存在する。
+ */
+export function createAppleSpeechProvider(
+  options: AppleSpeechOptions = config.appleStt
+): SttProvider {
+  const provider = new AppleSpeechStt(options)
+  return {
+    get name() { return provider.name },
+    start: async (sessionOptions) => {
+      const inner = await provider.start(sessionOptions)
+      const key = `appleSpeech:${sessionOptions.channel ?? 'remote'}`
+      let closed = false
+      const close = async (): Promise<void> => {
+        if (closed) return
+        closed = true
+        trackedSessions.delete(key)
+        await inner.close()
+      }
+      trackedSessions.set(key, close)
+      const session: SttSession = {
+        capabilities: inner.capabilities,
+        providesTranslations: inner.providesTranslations,
+        sendAudio: (pcm16) => inner.sendAudio(pcm16),
+        flush: inner.flush ? () => inner.flush?.() : undefined,
+        close
+      }
+      return session
+    }
+  }
+}
+
+/**
  * T116: audioDeviceStatusで選択に使った同じスナップショットだけをUID解決の正にする。
  * 各クラスはstart時にこのclosureを呼ぶため、生成後に観測された最新statusにも追従する。
  */
@@ -270,7 +337,7 @@ export function trackedSessionKeys(): string[] {
 export function startSystemTapSession(
   session: 'listen',
   helperPath: string,
-  onFrame: (pcm16: Buffer) => void,
+  onFrame: (pcm16: Buffer, timing: AudioFrameTiming) => void,
   onError: (msg: string) => void
 ): SystemTapHandle {
   const inner = startSystemTap(helperPath, onFrame, onError)
@@ -302,6 +369,16 @@ export function createMicFeed(session: MicFeedSession, options: MicFeedOptions):
   const feed = new MicFeed({ deviceUidForName: cachedDeviceUidForName, ...options })
   trackedSessions.set(`micFeed:${session}`, () => feed.stop())
   return feed
+}
+
+/** S64: Listen区間のremote参照+mic captureを処理する単一AEC3 session。 */
+export function createAcousticEchoSession(
+  session: 'listen',
+  options: AcousticEchoOptions
+): AcousticEchoSession {
+  const processor = new AcousticEchoSession(options)
+  trackedSessions.set(`acousticEcho:${session}`, () => processor.stop())
+  return processor
 }
 
 /**

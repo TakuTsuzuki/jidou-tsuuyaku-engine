@@ -21,6 +21,7 @@
 | 相手に自分のAI音声が届かない / 相手が聞く音の録音が RMS=0 | [AP-13](#ap-13), [AP-19](#ap-19) |
 | AI音声が届かないのに `ttsAudioBytes` は増えている(mainは成功に見える) | [AP-19](#ap-19) |
 | 書き起こしに知らない言語・身に覚えのない語が混じる | [AP-06](#ap-06), [AP-14](#ap-14) |
+| 相手の発話が「自分」の発話として重複表示される / Macスピーカー音を実マイクが拾う | [AP-66](#ap-66) |
 | 相手chに `I, I, I, I…` の同語反復・脈絡のない英文が出る | [AP-20](#ap-20) |
 | 議事録に参加していない会議の内容が出る | [AP-14](#ap-14) |
 | 議事録が直近の発言だけをまとめ、会議前半の主要論点が消える | [AP-39](#ap-39) |
@@ -96,7 +97,7 @@
   FM だけ畳んで他2つが常駐する「片側だけ直した」状態を解消。あわせて
   `tests/appleMt.test.ts` に lane の検証を追加し、translate レーンにも機構的裏づけが入った
 - ✅ **対処済み(S33-2, 2026-08-15)**: 外部プロセス生成を単一マネージャ
-  (`src/main/helperProcesses.ts`)へ一元化(`appleSpeech`はS32-3で撤去済み)。取得APIは
+  (`src/main/helperProcesses.ts`)へ一元化。S62の`appleSpeech`もsession所有者として宣言表に登録した。取得APIは
   lane/channel/session 必須(既定値なし)で、`node:child_process` のimport元が宣言表に
   載っていることを `helperProcesses.test.ts` が機械検証する——
   **次に足される種別も宣言なしでは `npm test` が通らない**
@@ -707,7 +708,8 @@ IPC チャンネルを足したら `npm run dev` を**再起動**すること(AG
 | | 有声長ゲート | 適応VAD | 実測 |
 |---|---|---|---|
 | whisper 経路 | S1-7(`minUtteranceSec` 0.4秒未満は推論前に破棄) | S1-11(ノイズフロアEMA+ヒステリシス) | `streamingSession.ts` に rms/vad 参照 **18箇所** |
-| **Apple 経路** | **無し** | **無し** | `stt-apple.swift` / `appleSpeech.ts` とも **0箇所** |
+| **旧Apple経路(S27、撤去済み)** | **無し** | **無し** | 会議音声の有無と無関係に偽無音を生成していた |
+| **後継Apple経路(S62)** | `SpeechAnalyzer` endpoint/finalize + 共通finalゲート | analyzer所有のstreaming endpoint | 偽無音生成経路なし、不成立はWhisper縮退 |
 
 その上で `scripts/stt-apple.swift` の **S27-1 キープアライブ**が、供給が250ms途絶えると
 **100msのゼロPCMを注ぎ続ける**。タップは会議音声が無い間もデジタル無音を流すため、
@@ -717,9 +719,10 @@ VADを持たないエンジンへ無音を注げば、そこから何かを読�
 これは [CORE-0](PRINCIPLES.md#core-0) の**5件目**。S1-7 / S1-11 のゲートは whisper が
 唯一のエンジンだった時代に作られ、**S27 で Apple を足したときに広げられなかった**。
 
-**対処**: ✅ **クラスごと解消(S32-3, 2026-08-14)**。実声A/Bベンチ(213秒、日英切替込み)で
-Apple STT が4エンジン中最下位+幻覚傾向を示し、ユーザー決定で **Apple STT を実装ごと撤去**した。
-幻覚源(ゲート無しエンジン)と無音注入源(S27-1 キープアライブ)が同時に消滅。
+**対処**: ✅ **クラスごと解消(S32-3→S62)**。2026-08-14に問題のある旧実装を撤去。
+2026-09-04の後継は、wall-clockでゼロPCMを生成するコードを持たず、導入済みexact locale+
+TCC許可だけに閉じ、不成立はWhisperへフェイルオープンする別実装とした。
+旧の幻覚源(ゲート無しエンジン)と無音注入源(S27-1 keepalive)は今も復活していない。
 クラウドSTT(S32-1)へは S27-1 を**移植していない**(無音への課金と幻覚の二重防止。
 SPECS S32-1 に移植禁止を明記)。
 
@@ -1627,7 +1630,8 @@ release producerが必要な5本をクリーンworktreeで事前生成してい�
 一方の署名finalizerはstrict-invalidなCommercial現物もad-hoc再署名し、
 顧客配布に必要なDeveloper ID意味論/Teamの不一致を隠した。
 
-**対処**: S53。必要10helperを1つのbuild-time materializerとP23系譜検査へ閉じ、
+**対処**: S53/S62/S64。現行の必要11 Swift helperとWebRTC AEC3 helperを1つのbuild-time
+materializerとP23系譜検査へ閉じ、
 packaged runtimeはexact source SHAとbinary内の埋込source SHA/世代markerを読取りのみで検査し、
 missing/staleでeffect zeroとする(raw binary SHAは署名前preflightの所有)。
 Commercial finalizerはouter appのnon-ad-hoc、exact Team、Developer ID leaf OIDを含むdesignated
@@ -1706,19 +1710,24 @@ customer packaging laneを足す場合も、契約状態と実行modeを混ぜ�
 ### Promiseを返す起動処理の同期prefixでKeychainを読む
 
 **症状**: `/Applications`のCommercial appはprocessだけ存在しmain windowが0のままになった。
-実process sampleではmain threadの全1590 sampleが`SecItemCopyMatching`→
-`SecKeychainItemCopyContent`に滞留し、`createCockpit()`より前へ戻らなかった。
+2026-09-05にはad-hoc再buildしたPersonalでも同じ事故が再発し、main threadの797/797および
+765/765 sampleが`SecItemCopyMatching`→`SecKeychainItemCopyContent`→`CSSM_DecryptDataFinal`に固定した。
+どちらもwindow、debug server、AEC/STT helperより前で停止した。
 
 **根因**: `loadSettings()`がCommercialでは使用禁止のPersonal/BYOK OpenAI credentialまで
 同期`safeStorage.decryptString()`で復号し、さらに`async recoverPurchase()`も最初の`await`より前に
 Commercial tokenを同期復号していた。関数がPromiseを返すことは、その最初の同期prefixを
 main thread外へ移さない。renderer側の`Promise.race`もmain processのKeychain待ちを中断できない。
 
-**対処**: S55。Commercial設定読込はOpenAI credentialをdeferし、同じsettings snapshotでwindowを
-先に表示する。Commercial tokenだけを同一product executableの隔離workerで復号し、deadline・
-generation・worker killでlate completionを無効化する。worker guardと本体はbuild後も別chunkに保ち、
-親のexact userData pathをbounded stdin envelopeで渡す。失敗時はsigned-outを正として
-credential unavailableを表示し、loginは操作可能なままにする。
+**対処**: S55 v2。全editionの一般設定読込はcredentialをdeferし、同じsettings snapshotでwindowを
+先に表示する。Commercial tokenとPersonal API keyはedition別の同一product executable隔離workerで
+復号し、deadline・generation・worker killでlate completionを無効化する。worker guardと本体はbuild後も
+別chunkに保ち、親のexact userData pathをbounded stdin envelopeで渡す。Personalの通常設定保存は
+暗号blobへeffect 0とし、legacy移行はno-replace publish後にmainの最新JSONから旧fieldだけを除く。
+
+明示API key保存も同じ5秒期限の隔離workerへ出し、main threadのsafeStorage read/writeを0にする。
+quit開始時はactive workerを中断してqueued writeの入口も閉じる。非同期workerを含む設定patchは
+全体を直列化し、worker完了後に最新settingsへmergeして同時更新を巻き戻さない。
 
 **検証上の罠**: sourceのdynamic importだけを見ても隔離の証拠にならない。Rollupの
 `inlineDynamicImports`はworker guardと本体top-levelを同一chunkへflattenし、worker flagでも本体を先に
@@ -2067,6 +2076,39 @@ Commercialは現行の`build:commercial`自体がexact Developer ID/Teamを要�
 
 **関連**: S53-2 / S40-1 / [CORE-0](PRINCIPLES.md#core-0) /
 [CORE-0b](PRINCIPLES.md#core-0b) / [AP-26](#ap-26)
+
+---
+
+## AP-66
+
+### スピーカー回り込み対策を後段類似度だけに任せ、実装済みAECを側枝へ置き去りにする
+
+**症状**: 2026-09-05の実Personal会議で、Macスピーカーから鳴った相手発話が実マイクにも入り、
+相手chとほぼ同じ内容が「自分」chへ繰り返し確定した。直前セッションはremote 12件、me 10件で、
+時間・本文が対応する組が9件あった一方、removeは0件だった。
+
+**根因**: system tap参照WebRTC AEC3は前日に`bcd0410`+`43f1a2d`で実装・replay検証されていたが、
+`codex/release-quality-audit`だけに残り、主軸や起動artifactへ統合されていなかった。現行artifactは
+実マイクを6倍gainして直接me STTへ送り、後段S58-2だけに依存した。S58-2は室内反射後PCMにdigital同一性を
+要求するが、無発話実測の相関は最大0.336、閾値0.75で届かない。さらに長いme候補から短いremoteだけを
+見る一方向containmentのため、逆向きには一致する組も音響検査前に漏れた。
+
+**対処**: S64。system tap raw 16kをfar-end、gain前の実マイクraw 16kをnear-endとしてWebRTC AEC3へ
+50ms単位で入れ、AEC後だけをApple/Whisper共通のme STTへ渡す。録音・音響証拠はrawのまま、remoteと
+Speak/liveは変更しない。capture ownerのsample cadenceで両laneを揃え、1 mic frameにつきprocessedまたは
+200ms後raw fallbackをexact 1回返す。helper・source・lock・license・offline build receipt・配布binaryを
+単一checkerへ束縛し、「別ブランチでは直っている」を合格証拠に数えない。
+
+**同性質の箇所**: 実装済み修正を側枝・worktreeだけで検証し、主軸artifactのsource marker、配布資産、
+起動processを照合しない変更すべて。音響問題をSTT後の文字列、言語ラベル、volume比だけで直そうとする
+経路も同じである。
+
+**前提**: AECは別アプリを含むMacのsystem outputがsystem tapへ連続して届くことを前提にする。
+helper故障時は真正発話の全損を避けるためrawへ縮退するので、縮退通知と後段S58-2は補助防壁として残す。
+「あらゆる部屋・音量で数学的に誤採用ゼロ」は仮定せず、無発話スピーカー再生と同時発話を実機gateにする。
+
+**関連**: S64 / R17 / R21 / [CORE-0](PRINCIPLES.md#core-0) /
+[CORE-2](PRINCIPLES.md#core-2) / [AP-24](#ap-24) / [AP-52](#ap-52)
 
 ---
 

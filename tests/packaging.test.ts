@@ -222,6 +222,11 @@ exit 0
     expect(scripts['build:personal']).toBeTypeOf('string')
     expect(scripts['build:commercial']).toBeTypeOf('string')
     expect(scripts.build).toContain('JIDO_EDITION=personal')
+    const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
+      build?: { mac?: { extendInfo?: Record<string, unknown> } }
+    }
+    expect(pkg.build?.mac?.extendInfo?.NSSpeechRecognitionUsageDescription)
+      .toBeTypeOf('string')
   })
 
   it('S37-7: Commercialだけがgenerated runtime resourceを要求・同梱しPersonalは含めない', () => {
@@ -382,8 +387,8 @@ exit 0
     const scripts = extraResources().find((entry) => entry.from === 'scripts')
     const patterns = scripts?.filter ?? []
     // config.tsのhelperSrc・diarize.helper・PTTリスナーが参照する実体
-    // stt-apple.swift はS32-3(Apple STT撤去)で削除済み。同梱必須リストへ戻さないこと
     const required = [
+      'stt-apple.swift',
       'translate-apple.swift',
       'tts-apple.swift',
       'llm-apple.swift',
@@ -416,16 +421,33 @@ exit 0
     try {
       mkdirSync(join(disposable, 'scripts'), { recursive: true })
       mkdirSync(join(disposable, 'vendor/bin'), { recursive: true })
-      // S53-1: 検査対象はNATIVE_HELPERSテーブルの10ヘルパー+共通ビルドライブラリ
+      // S62-4/S64: Swift 11ヘルパー+WebRTC AEC3 helperを系譜ごと検査する。
       const lineageHelpers = [
         'ninjamic-diagnostics', 'audio-play', 'audio-feed', 'audio-tap', 'audio-record',
-        'fn-listener', 'audio-setup', 'llm-apple', 'translate-apple', 'tts-apple'
+        'fn-listener', 'audio-setup', 'stt-apple', 'llm-apple', 'translate-apple', 'tts-apple'
       ]
       const lineageFiles = ['scripts/build-native-lib.mjs', ...lineageHelpers.flatMap((id) => [
         `scripts/${id}.swift`, `scripts/build-native-${id}.mjs`,
         `vendor/bin/${id}`, `vendor/bin/${id}.build.json`
-      ])]
+      ]),
+      'scripts/build-native-audio-aec.mjs',
+      'scripts/rebuild-native-audio-aec.mjs',
+      'scripts/tooling/audio-aec/meson',
+      'native/audio-aec/Cargo.toml',
+      'native/audio-aec/Cargo.lock',
+      'native/audio-aec/src/main.rs',
+      'native/audio-aec/LICENSE',
+      'native/audio-aec/THIRD_PARTY_NOTICES.txt',
+      'native/audio-aec/ABSEIL_LICENSE',
+      'native/audio-aec/vendor/meson-package-cache/abseil-cpp-20240722.0.tar.gz',
+      'native/audio-aec/vendor/meson-package-cache/abseil-cpp_20240722.0-3_patch.zip',
+      'native/audio-aec/prebuilt/macos-arm64/audio-aec',
+      'native/audio-aec/prebuilt/macos-arm64/build-receipt.json',
+      'native/audio-aec/prebuilt/macos-arm64/manifest.json',
+      'vendor/bin/audio-aec',
+      'vendor/bin/audio-aec.build.json']
       for (const relative of lineageFiles) {
+        mkdirSync(join(disposable, relative, '..'), { recursive: true })
         copyFileSync(join(root, relative), join(disposable, relative))
       }
       const run = () => spawnSync(process.execPath, [checker, `--root=${disposable}`], {
@@ -464,6 +486,29 @@ exit 0
       expect(binaryMutation.status).not.toBe(0)
       expect(binaryMutation.stderr).toContain('binary SHA-256 mismatch')
       writeFileSync(binary, binaryBytes)
+      const aecBinary = join(disposable, 'vendor/bin/audio-aec')
+      const aecBytes = readFileSync(aecBinary)
+      const mutatedAec = Buffer.from(aecBytes)
+      mutatedAec[mutatedAec.length - 1] ^= 1
+      writeFileSync(aecBinary, mutatedAec)
+      const aecMutation = run()
+      expect(aecMutation.status).not.toBe(0)
+      expect(aecMutation.stderr).toContain('audio-aec.build.json')
+      writeFileSync(aecBinary, aecBytes)
+      const aecNotices = join(disposable, 'native/audio-aec/THIRD_PARTY_NOTICES.txt')
+      const aecNoticesBytes = readFileSync(aecNotices)
+      writeFileSync(aecNotices, Buffer.concat([aecNoticesBytes, Buffer.from('\nmutation\n')]))
+      const aecNoticesMutation = run()
+      expect(aecNoticesMutation.status).not.toBe(0)
+      expect(aecNoticesMutation.stderr).toContain('thirdPartyNoticesSha256 mismatch')
+      writeFileSync(aecNotices, aecNoticesBytes)
+      const aecRebuild = join(disposable, 'scripts/rebuild-native-audio-aec.mjs')
+      const aecRebuildBytes = readFileSync(aecRebuild)
+      writeFileSync(aecRebuild, Buffer.concat([aecRebuildBytes, Buffer.from('\n// mutation\n')]))
+      const aecRebuildMutation = run()
+      expect(aecRebuildMutation.status).not.toBe(0)
+      expect(aecRebuildMutation.stderr).toContain('rebuildScriptSha256 mismatch')
+      writeFileSync(aecRebuild, aecRebuildBytes)
       rmSync(join(disposable, 'vendor/bin/audio-play.build.json'))
       const missingManifest = run()
       expect(missingManifest.status).not.toBe(0)
@@ -481,7 +526,23 @@ exit 0
     expect(audioSetup).not.toContain("swiftc', ['-O', DIAGNOSTICS_HELPER_SRC")
   })
 
-  it('S53-1: edition buildとartifact factoryは同一の10本materializerをpreflight/package前に実行する', () => {
+  it('S64: AEC本体と内包DSPの通知を配布物に同梱する', () => {
+    const resources = extraResources()
+    expect(resources).toContainEqual({
+      from: 'native/audio-aec/LICENSE',
+      to: 'licenses/audio-aec-BSD-3.txt'
+    })
+    expect(resources).toContainEqual({
+      from: 'native/audio-aec/THIRD_PARTY_NOTICES.txt',
+      to: 'licenses/audio-aec-third-party-notices.txt'
+    })
+    expect(resources).toContainEqual({
+      from: 'native/audio-aec/ABSEIL_LICENSE',
+      to: 'licenses/audio-aec-Abseil-Apache-2.txt'
+    })
+  })
+
+  it('S62-4/S64: edition buildとartifact factoryは11 Swift+AEC materializerをpreflight/package前に実行する', () => {
     const editionBuild = readFileSync(join(root, 'scripts/build-edition.sh'), 'utf8')
     const factory = readFileSync(join(root, 'scripts/artifact-factory-lib.mjs'), 'utf8')
     const materializer = join(root, 'scripts/build-required-native-helpers.mjs')
@@ -581,6 +642,8 @@ describe('S40-1 マイクentitlementの宣言', () => {
   it('配布ビルドが署名の現物検査(verify-entitlements.sh)を必ず通る', () => {
     const script = readFileSync(join(root, 'scripts/build-edition.sh'), 'utf8')
     expect(script).toContain('scripts/verify-entitlements.sh')
+    const verifier = readFileSync(join(root, 'scripts/verify-entitlements.sh'), 'utf8')
+    expect(verifier).toContain('NSSpeechRecognitionUsageDescription')
     // 署名の後に検査する(順序が逆だと未署名を見て通ってしまう)
     expect(script.indexOf('electron-builder')).toBeLessThan(
       script.indexOf('scripts/verify-entitlements.sh')

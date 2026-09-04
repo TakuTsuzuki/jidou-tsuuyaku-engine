@@ -84,7 +84,14 @@ export function isCrossLaneTranscriptEcho(
   let acousticChecks = 0
   for (const reference of references) {
     if (!intervalsAlign(candidate, reference, cfg.alignmentToleranceMs)) continue
-    if (containment(candidateNgrams, textNgrams(reference.text)) < cfg.containmentThreshold) continue
+    const referenceNgrams = textNgrams(reference.text)
+    // STTは同じ音をレーンごとに異なる長さでfinalizeする。
+    // remoteが長い場合だけでなく、meが複数発話を連結した場合も候補に残す。
+    const semanticContainment = Math.max(
+      containment(candidateNgrams, referenceNgrams),
+      containment(referenceNgrams, candidateNgrams)
+    )
+    if (semanticContainment < cfg.containmentThreshold) continue
     if (acousticChecks >= (cfg.maxAcousticChecks ?? 4)) return false
     acousticChecks++
     if (hasAcousticIdentity(candidate, reference)) return true

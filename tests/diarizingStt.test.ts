@@ -50,9 +50,20 @@ class FakeInnerStt implements SttProvider {
   readonly name = 'fake-inner'
   opts!: SttSessionOptions
 
+  constructor(private readonly lowLatencyFinals = false) {}
+
   async start(opts: SttSessionOptions): Promise<SttSession> {
     this.opts = opts
     return {
+      capabilities: this.lowLatencyFinals ? {
+        supportsAutoLanguage: false,
+        ownsEndpointing: true,
+        emitsVolatile: true,
+        emitsAudioRange: true,
+        requiresInstalledAsset: true,
+        volatileTranslation: 'final-only',
+        lowLatencyFinals: true
+      } : undefined,
       sendAudio: () => {},
       close: async () => {}
     }
@@ -145,6 +156,27 @@ describe('S10-2: DiarizingStt(final順序保証とS?フォールバック)', () 
     inner.opts.onEvent({ utteranceId: 'u0', text: 'partial', isFinal: false, startMs: 0, speaker: 'S9' })
     expect(events).toHaveLength(1)
     expect(events[0].speaker).toBe('S?')
+    await session.close()
+  })
+
+  it('Apple低遅延finalは話者埋め込みを待たず即時通しする', async () => {
+    const inner = new FakeInnerStt(true)
+    const wrapper = new DiarizingStt(inner, OPTS)
+    const events: SttEvent[] = []
+    const session = await wrapper.start({
+      language: 'ja',
+      sampleRate: 16_000,
+      onEvent: (event) => events.push(event),
+      onError: () => {}
+    })
+
+    session.sendAudio(loudPcm(1_000))
+    inner.opts.onEvent(finalEvent('u0', 0, 900))
+
+    expect(events).toHaveLength(1)
+    expect(events[0].speaker).toBe('S?')
+    expect(embedMock.pending).toHaveLength(0)
+    expect(session.capabilities?.lowLatencyFinals).toBe(true)
     await session.close()
   })
 })

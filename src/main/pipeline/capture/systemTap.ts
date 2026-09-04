@@ -1,6 +1,12 @@
 import { spawn } from 'node:child_process'
 import { PCM16_16K_MONO_FORMAT, PCM_FRAME_BYTES } from '@shared/pcm'
 import { config } from '../../config'
+import { AudioFrameTimeline, type AudioFrameTiming } from '../../audio/frameTimeline'
+
+// CaptureTapLifecycle.restart() replaces the whole handle, so the generation owner
+// must outlive one startSystemTap() call. Otherwise every replacement starts at 1
+// and the AEC correctly rejects its discontinuous sequence as stale.
+let systemTapStreamGeneration = 0
 
 export interface SystemTapHandle {
   /** audio-tapのAudioUnitが起動し、フレーム取込可能になったことを示す。 */
@@ -28,7 +34,7 @@ export function reframe(
 
 export function startSystemTap(
   helperPath: string,
-  onFrame: (pcm16: Buffer) => void,
+  onFrame: (pcm16: Buffer, timing: AudioFrameTiming) => void,
   onError: (msg: string) => void
 ): SystemTapHandle {
   let child: ReturnType<typeof spawn> | null = null
@@ -91,6 +97,7 @@ export function startSystemTap(
     let firstFrameTimer: ReturnType<typeof setTimeout> | null = null
     let pendingStdout: Buffer[] = []
     let stderrCarry = ''
+    const timeline = new AudioFrameTimeline(() => ++systemTapStreamGeneration)
 
     const clearFirstFrameTimer = (): void => {
       if (firstFrameTimer) clearTimeout(firstFrameTimer)
@@ -110,8 +117,9 @@ export function startSystemTap(
     const ingest = (chunk: Buffer): void => {
       const result = reframe(chunk, carry)
       carry = result.carry
-      for (const frame of result.frames) {
-        onFrame(frame)
+      const timings = timeline.stampBurst(result.frames.length)
+      for (let index = 0; index < result.frames.length; index += 1) {
+        onFrame(result.frames[index], timings[index])
         if (!frameReady) {
           frameReady = true
           clearFirstFrameTimer()

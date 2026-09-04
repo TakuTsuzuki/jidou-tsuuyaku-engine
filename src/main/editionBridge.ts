@@ -80,6 +80,8 @@ export interface EditionRuntime {
   readonly managedLlm: ManagedCloudLlmProvider | null
   install(): void
   hydrateCredential(): Promise<void>
+  /** Personal/BYOK only. Keychain write stays outside the main process. */
+  replaceDirectProviderCredential?(apiKey: string): Promise<void>
   handleDeepLink(url: string): Promise<void>
   recoverPurchase(): Promise<void>
   /** LF-18: Commercial-only. Personal composition must not call or implement this port. */

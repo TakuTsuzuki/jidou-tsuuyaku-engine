@@ -66,9 +66,13 @@ describe('S33-4a MicFeed(audio-feed取込セッション)', () => {
     const child = fakeChild()
     spawnMock.mockReturnValue(child)
     const frames: Buffer[] = []
+    const timings: Array<{ sequence: number; audioTimeMs: number; discontinuity: boolean }> = []
     const feed = new MicFeed({
       helperPath: '/tmp/audio-feed',
-      onFrame: (f) => frames.push(Buffer.from(f))
+      onFrame: (f, timing) => {
+        frames.push(Buffer.from(f))
+        timings.push(timing)
+      }
     })
 
     feed.start('MacBook Pro Microphone')
@@ -94,6 +98,11 @@ describe('S33-4a MicFeed(audio-feed取込セッション)', () => {
     expect(frames).toHaveLength(2)
     expect(frames[0]).toEqual(source.subarray(0, FRAME_BYTES))
     expect(frames[1]).toEqual(source.subarray(FRAME_BYTES, FRAME_BYTES * 2))
+    expect(timings.map(({ sequence, discontinuity }) => ({ sequence, discontinuity }))).toEqual([
+      { sequence: 0, discontinuity: true },
+      { sequence: 1, discontinuity: false }
+    ])
+    expect(timings[1].audioTimeMs - timings[0].audioTimeMs).toBeCloseTo(50, 6)
 
     feed.stop()
     feed.stop() // 冪等
@@ -145,15 +154,50 @@ describe('S33-4a MicFeed(audio-feed取込セッション)', () => {
     feed.stop()
   })
 
-  it('ヘルパーのok:trueは取込準備完了としてonReadyへ通知する', () => {
+  it('ヘルパーのok:trueだけではreadyにせず、最初の完全PCM frameで一度だけ通知する', () => {
     const child = fakeChild()
     spawnMock.mockReturnValue(child)
     const onReady = vi.fn()
     const feed = new MicFeed({ helperPath: '/tmp/audio-feed', onFrame: () => {}, onReady })
     feed.start('Mic')
     child.stderr.write('{"ok":true,"device":"Mic","sampleRate":48000}\n')
+    expect(onReady).not.toHaveBeenCalled()
+    child.stdout.write(Buffer.alloc(FRAME_BYTES))
+    expect(onReady).toHaveBeenCalledOnce()
+    child.stdout.write(Buffer.alloc(FRAME_BYTES))
     expect(onReady).toHaveBeenCalledOnce()
     feed.stop()
+  })
+
+  it('status後も最初のPCM frameが来なければ有界時間で終了しfalse-readyにしない', async () => {
+    vi.useFakeTimers()
+    try {
+      const child = fakeChild()
+      spawnMock.mockReturnValue(child)
+      const onReady = vi.fn()
+      const onError = vi.fn()
+      const onExit = vi.fn()
+      const feed = new MicFeed({
+        helperPath: '/tmp/audio-feed',
+        onFrame: () => {},
+        onReady,
+        onError,
+        onExit,
+        firstFrameTimeoutMs: 50
+      })
+      feed.start('Mic', true)
+      child.stderr.write('{"ok":true,"device":"Mic","voiceProcessing":true}\n')
+      await vi.advanceTimersByTimeAsync(51)
+      expect(onReady).not.toHaveBeenCalled()
+      expect(onError).toHaveBeenCalledWith(
+        'audio-feedは起動しましたが音声フレームを返しませんでした'
+      )
+      expect(child.kill).toHaveBeenCalledWith('SIGTERM')
+      child.emit('close', null, 'SIGTERM')
+      expect(onExit.mock.calls[0][0].reason).toBe('first PCM frame timeout')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('start中の再start(デバイス変更)は前のプロセスを畳み、古いstdoutを無視する', () => {

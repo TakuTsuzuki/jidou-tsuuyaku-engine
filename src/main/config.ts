@@ -24,8 +24,8 @@ export function resolveSpeakerEmbedNodePath(assetRoot: string, packaged: boolean
  * モデル/プロバイダ選択・閾値の単一の集約点(不変条件「ハードコード禁止」)。
  * 根拠は docs/ARCHITECTURE.md §5(2026-08時点の選定)。
  *
- * この端末(Apple M5 Max / 128GB)ではSTTをローカルwhisper.cpp(Metal)で完結させる。
- * ネットワーク往復ゼロ・キー不要・無料で、精度はlarge-v3-turboでクラウド同等(§5a)。
+ * MacローカルSTTは、正確な言語assetが導入済みならAppleの
+ * SpeechAnalyzerストリーミングを優先する。whisper.cppは互換/自動言語の縮退先。
  */
 export const config = {
   /** P-09: electron-vite alias chooses this at compile time, never at runtime. */
@@ -48,7 +48,7 @@ export const config = {
   /**
    * S32-1: クラウドSTT=OpenAI Realtime transcription(WebSocket、partial+final)。
    * 実声A/Bベンチ(2026-08-14 ユーザー決定)でクラウドが最高品質だったため主経路にする。
-   * whisper.cppはフォールバック/ローカルモード用(Apple SpeechAnalyzerはS32-3で撤去)。
+   * 端末内はS62でApple SpeechAnalyzerを低遅延主経路、whisper.cppを常時可用な縮退経路とする。
    */
   openaiStt: {
     url: 'wss://api.openai.com/v1/realtime?intent=transcription',
@@ -66,6 +66,30 @@ export const config = {
      * (検知遅延は最大2*interval。wsHeartbeat.ts参照)
      */
     heartbeatIntervalMs: 10_000
+  },
+  /**
+   * S62: macOS 26+ SpeechAnalyzerストリーミングSTT。run中はassetを取得せず、
+   * 未導入/非対応は会議開始を止めずwhisperへ縮退する。
+   */
+  appleStt: {
+    helperSrc: join(projectRoot, 'scripts/stt-apple.swift'),
+    helperBin: join(projectRoot, 'vendor/bin/stt-apple'),
+    label: 'Apple SpeechAnalyzer (on-device)',
+    /** 製品言語→厳密なBCP-47。SpeechTranscriberに安全な自動言語モードはない。 */
+    locales: {
+      en: 'en-US', ja: 'ja-JP', zh: 'zh-CN', ko: 'ko-KR', es: 'es-ES', fr: 'fr-FR',
+      de: 'de-DE', pt: 'pt-BR', hi: 'hi-IN', id: 'id-ID', vi: 'vi-VN', ar: 'ar-SA'
+    } as const,
+    readyTimeoutMs: 8_000,
+    probeTimeoutMs: 5_000,
+    /** 明示的なセットアップのみダウンロード可。会議開始時はダウンロードしない。 */
+    assetTimeoutMs: 10 * 60_000,
+    /** 安定したvolatile結果は、偽無音を注入せずSpeechAnalyzerに確定を促す。 */
+    stability: {
+      stabilityMs: 350,
+      minimumTextLength: 4,
+      minimumRangeMs: 400
+    }
   },
   /**
    * S61: Personal Boost入場前のprovider認証probe。
@@ -260,12 +284,8 @@ export const config = {
    * S33-4a: 自分マイクのネイティブ取込セッション(audio-feed、main所有)。
    * 出力はrenderer取込時代と同じ48kHz/50msフレーム=S7-19の整数比変換と
    * S1-12の50msジャーナル前提を変えない(CORE-2: 源が変わるだけ)。
-   * 前提(CORE-0b): ECの既定は素通し(raw)。旧renderer実装の既定挙動を実装から特定した
-   * (App.tsx: `status.captureVoiceProcessing ?? false`→EC/NS/AGC全false、
-   * 製品動作でcaptureVoiceProcessingは常に未設定=S7-19 v2のraw決定)。
-   * JIDO_CAPTURE_EC=1 はVPIO(音響AEC。AGCはaudio-feed側でOFF=S28-1)へマップする。
-   * Chromium ECという選択肢は取込のネイティブ化で消えたため、以後のT80①A/Bは
-   * raw(AUHAL素通し) vs VPIO の比較になる
+   * ECの既定はraw。Listen/meの通常AECはconfig.listen.acousticEchoのsystem-audio
+   * 参照AECが所有し、JIDO_CAPTURE_EC=1は旧Apple VPIOの診断用opt-inにだけ残す。
    */
   micCapture: {
     outputRate: 48_000,
@@ -308,6 +328,19 @@ export const config = {
   },
   listen: {
     /**
+     * S64: Listen/meだけに適用するsystem-audio参照AEC。録音はrawのまま、
+     * STT投入だけを処理する。helper故障時はmaxLatencyMs後にrawへexact onceで縮退する。
+     */
+    acousticEcho: {
+      maxLatencyMs: 200,
+      maxReferenceSkewMs: 250,
+      referenceWaitMs: 25,
+      restartDelayMs: 1_000,
+      readyTimeoutMs: 1_000,
+      /** 実YouTube無発話=0、同時発話=保持のA/Bから固定したme専用下限。 */
+      meVadAbsMinRms: 500
+    },
+    /**
      * S44-1: 字幕の速報(暫定)訳。partialをデバウンス+文キャッシュで訳し、確定前に
      * 「直して直して」型の暫定訳を出す(清書=確定時の既存レーンが置換する)
      */
@@ -325,7 +358,7 @@ export const config = {
       aiOutMergeGapMs: 2_000
     },
     /**
-     * S57-2: remote/meの独立STTでfinal到着順がずれても、同じ音声区間の同文だけを
+     * S58-2: remote/meの独立STTでfinal到着順がずれても、同じ音声区間の同文だけを
      * me側speaker bleedとして後段除外する。PCMは一切変更しない(CORE-2)。
      */
     crossLaneEcho: {
@@ -347,15 +380,15 @@ export const config = {
       /** local最大発話25s+pre-rollを、final前session死で一度だけ重複再送できる上限。 */
       failureReplayMs: 26_000,
       /**
-       * S32-1: STTエンジン選択。'auto'=実効モードcloudかつクラウド活性(オンライン+APIキー)
-       * ならOpenAI Realtime、さもなくばローカルwhisperへ縮退。判定は純関数decideSttEngine。
-       * JIDO_STT_ENGINEで強制上書き可(E2EはlocalWhisper強制=実APIへ流さずオフライン緑)。
-       * (旧appleSpeechはS32-3で撤去=実声A/Bで最下位+幻覚傾向。復元はgit履歴参照)
+       * S62: cloudモードで活性ならOpenAI Realtime。localまたはcloud縮退時は
+       * 正確な言語assetが導入済みならApple SpeechAnalyzer、それ以外はwhisper。
+       * JIDO_STT_ENGINEでベンチ/回帰用に強制できる。
        */
       engine: (process.env.JIDO_STT_ENGINE === 'openai' ||
+      process.env.JIDO_STT_ENGINE === 'appleSpeech' ||
       process.env.JIDO_STT_ENGINE === 'localWhisper'
         ? process.env.JIDO_STT_ENGINE
-        : 'auto') as 'auto' | 'openai' | 'localWhisper',
+        : 'auto') as 'auto' | 'openai' | 'appleSpeech' | 'localWhisper',
       /**
        * LF-14/T131: 初回起動の高速再試行は5回まで。5回連続失敗後も、
        * 会議を止めず60秒cadenceで無期限に自己回復を試みる。

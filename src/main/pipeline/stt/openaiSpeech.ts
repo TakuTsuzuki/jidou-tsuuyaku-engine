@@ -9,7 +9,7 @@ import { attachWsHeartbeat } from '../wsHeartbeat'
 /**
  * S32-1: OpenAI Realtime transcription(WebSocket)によるクラウドSTT主経路。
  * 実声A/Bベンチ(2026-08-14 ユーザー決定)でクラウドが最高品質だったため、
- * クラウドモードのSTTはこれを正とし、whisper.cppはフォールバック/ローカル専用へ。
+ * BoostのSTTはこれを正とし、不成立時はS62の端末内選択へ縮退する。
  *
  * API契約(公式docs 2026-08-14確認: developers.openai.com/api/docs/guides/realtime-transcription):
  * - 接続: wss://api.openai.com/v1/realtime?intent=transcription(Authorization: Bearer)
@@ -40,14 +40,16 @@ export interface OpenAiSttOptions {
 
 /**
  * S32-1: エンジン選択の純関数(旧S27-3 decideSttEngineの後継)。
- * auto =「実効モードがcloudかつクラウド活性(オンライン+APIキー)ならopenai、さもなくばwhisper」。
+ * auto =「実効モードがcloudかつクラウド活性(オンライン+APIキー)ならopenai、
+ * さもなくば端末内選択へ」。戻り値`localWhisper`は旧契約互換のlocal sentinelで、
+ * 呼び出し側がS62のApple優先とWhisper縮退を決める。
  * 明示指定(JIDO_STT_ENGINE)はそのまま従う(E2EはlocalWhisper強制でオフライン緑を維持)。
  */
 export function decideSttEngine(input: {
-  engine: 'auto' | 'openai' | 'localWhisper'
+  engine: 'auto' | 'openai' | 'appleSpeech' | 'localWhisper'
   mode: 'cloud' | 'local'
   cloudActive: boolean
-}): 'openai' | 'localWhisper' {
+}): 'openai' | 'appleSpeech' | 'localWhisper' {
   if (input.engine !== 'auto') return input.engine
   return input.mode === 'cloud' && input.cloudActive ? 'openai' : 'localWhisper'
 }

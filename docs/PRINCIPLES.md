@@ -122,9 +122,9 @@ ANTIPATTERNS.md の各エントリ。**「前提」欄が空のエントリを�
 
 | レーン | ローカルモード | クラウドモード | 分離 |
 |---|---|---|---|
-| 聞く・相手ch | `whisper-server:8178` | Personal/BYOK=OpenAI Realtime STT(相手ch専用WS) / Commercial=relay `lane=remote` / 非活性は`whisper-server:8178`へ縮退(S32-1/S39) | ✅ 専用プロセス / cloud provider lane |
-| 聞く・自分ch | `whisper-server:8179`(保存済み`selfLanguage`をexact hint) | Personal/BYOK=OpenAI Realtime STT(自分ch専用WS、同exact hint) / Commercial=relay `lane=my` / 非活性は同左 | ✅ 専用プロセス / cloud provider lane |
-| 逐次通訳・STT | `whisper-server:8179`(**自分chと同一プロセス**) | Personal/BYOK=OpenAI Realtime STT(Speak専用WS) / Commercial=relay mode=`consecutive`, `lane=my` / 非活性はローカル欄と同じ | ⚠️ whisper経路のみ**共用**。下記の前提つき |
+| 聞く・相手ch | `stt-apple` session=`remote`(導入済みexact locale) / 不成立時`whisper-server:8178` | Personal/BYOK=OpenAI Realtime STT(相手ch専用WS) / Commercial=relay `lane=remote` / 非活性は同左の端末内選択へ縮退(S32/S39/S62) | ✅ 専用helper session / cloud provider lane |
+| 聞く・自分ch | `stt-apple` session=`my`(保存済み`selfLanguage`のexact locale) / 不成立時`whisper-server:8179` | Personal/BYOK=OpenAI Realtime STT(自分ch専用WS、同exact hint) / Commercial=relay `lane=my` / 非活性は同左 | ✅ 専用helper session / cloud provider lane |
+| 逐次通訳・STT | 明示localeで`stt-apple` Speak session / 不成立時`whisper-server:8179`(**自分chと同一プロセス**) | Personal/BYOK=OpenAI Realtime STT(Speak専用WS) / Commercial=relay mode=`consecutive`, `lane=my` / 非活性はローカル欄と同じ | ⚠️ Whisper縮退時のみ**共用**。下記の前提つき |
 | 字幕翻訳 | `translate-apple` lane=`listen` | Personal/BYOK=OpenAI LLM / Commercial=relay `translation_result`(remote/my) | ✅ S30-3 / S30-9 / S39 |
 | 逐次通訳・翻訳 | `translate-apple` lane=`speak` | Personal/BYOK=OpenAI Rewriter / Commercial=relay mode=`consecutive`, `translation_result(my)` | ✅ S30-9 / S39 |
 | 逐次通訳・音声合成 | `tts-apple`(AVSpeech) | Personal/BYOK=OpenAI TTS(キー無し→Apple) / Commercial=relay `audio_out(my)` | ✅ 別ヘルパー / relay response |
@@ -144,7 +144,7 @@ ANTIPATTERNS.md の各エントリ。**「前提」欄が空のエントリを�
 逐次通訳の STT は自分ch と `whisper-server:8179` を**共用**している
 (`serverPool.ts` の `WhisperChannel = 'remote' | 'my'` に Speak 用のチャンネルが無く、
 `speak/consecutive.ts` が `channel:'my'` で起動する)。
-S32-1 以後この共有が残るのは**whisper経路(ローカルモード/クラウド縮退時)だけ**で、
+S32/S62以後この共有が残るのは**Whisper縮退経路だけ**で、
 クラウド活性時は各レーンが独立したWSセッションを張るため該当しない。
 
 - **前提**: `src/shared/micRouting.ts` の純関数が **recording と idle-me を排他に振り分ける**
@@ -169,11 +169,11 @@ rendererに音声資産は残っておらず、残るは段階4c(残渣掃除・
 
 | 種別 | 箇所 |
 |---|---|
-| **長命 `spawn()`(8)** | `hotkeys.ts`(PTT監視)/ `capture/systemTap.ts`(audio-tap)/ `appleFm.ts`(llm-apple)/ `translate/appleMt.ts`(translate-apple)/ `tts/appleTts.ts`(tts-apple)/ `stt/serverPool.ts`(whisper-server)/ `diarize/embedClient.ts`(node子プロセス)/ `speak/voiceAgent.ts`(audio-feed)。※`stt/appleSpeech.ts`(stt-apple)はS32-3で撤去し9→8 |
+| **長命 `spawn()`(12)** | `hotkeys.ts`(PTT監視)/ `capture/systemTap.ts`(audio-tap)/ `audio/micFeed.ts`(通常マイク)/ `audio/acousticEcho.ts`(WebRTC AEC3)/ `audio/pcmPlayer.ts`(音声再生)/ `appleFm.ts`(llm-apple)/ `translate/appleMt.ts`(translate-apple)/ `tts/appleTts.ts`(tts-apple)/ `stt/appleSpeech.ts`(stt-apple)/ `stt/serverPool.ts`(whisper-server)/ `diarize/embedClient.ts`(node子プロセス)/ `speak/voiceAgent.ts`(live audio-feed) |
 | **`audioSetup.ts`** | `promisify(execFile)` で `run()` を7回。`set-default-input` を含む **[CORE-3](#core-3) の実行系**。`execFile(` の grep では**1件も引っかからない** |
-| 短命 `execFile`(ビルド) | swiftc 自動リビルド 4箇所(`appleFm` / `appleMt` / `appleTts` / `hotkeys`。`appleSpeech`はS32-3で撤去) |
-| 短命 `execFile`(probe) | 可用性判定 3箇所(`appleFm` / `appleMt` / `appleTts`) |
-| その他 | `serverPool.ts` の `lsof`(ポート所有者検出)/ `minutesFile.ts` の `open -R` / S55 Commercial credential隔離workerとworker内`lsof`親identity probe(短命instance) |
+| 短命 `execFile`(ビルド) | swiftc 自動リビルド 5箇所(`appleFm` / `appleMt` / `appleTts` / `appleSpeech` / `hotkeys`) |
+| 短命 `execFile`(probe) | 可用性判定 4箇所(`appleFm` / `appleMt` / `appleTts` / `appleSpeech`) |
+| その他 | `serverPool.ts` の `lsof`(ポート所有者検出)/ `minutesFile.ts` の `open -R` / S55 Commercial・Personal credential隔離workerと各worker内`lsof`親identity probe(短命instance) |
 
 > **数え方の注意**: `audioSetup.ts` は `const run = promisify(execFile)` でラップしているため、
 > **`spawn(` / `execFile(` の grep では検出できない**。「N箇所」を数えるときは
@@ -211,7 +211,8 @@ rendererに音声資産は残っておらず、残るは段階4c(残渣掃除・
 
 **規則**: キャプチャ(システム出力タップ / マイク)から STT 投入までの間に、**音声フレームを破棄
 するコードを置かない**。フェーズ・セッション状態・過負荷を理由にした破棄は全て禁止。
-「出す/出さない」の判定は**テキスト意味層の純関数だけ**で行う。
+AEC等の信号変換を置く場合も、入力1フレームにつき処理済みまたはraw縮退をexact 1回返す。
+「出す/出さない」の採否判定は**テキスト意味層の純関数だけ**で行う。
 
 **なぜ**: 「自分が話すと相手の書き起こしが落ちる」「通訳AI音声の送出中に相手の声が記録されない」
 という実地報告の根治として、Audio Engine v4(2026-08-07)で全面再設計した。音声を捨てる判断を
@@ -220,6 +221,9 @@ rendererに音声資産は残っておらず、残るは段階4c(残渣掃除・
 **適用箇所**:
 - 取込口は `src/main/audio/ingest.ts`(ChannelIngest)。タップ/マイクは無条件で
   AudioJournal(120s リング, S1-12)へ入る
+- 通常Listen/meの手前だけ、`src/main/audio/acousticEcho.ts`がsystem tapをfar-end、実マイクを
+  near-endとして処理する(S64)。200ms deadline・helper crash・不正protocolの全経路でrawをexact 1回返し、
+  capture ownerを停止しない。録音と音響証拠はAEC上流のrawを保持する
 - 破棄判定は `src/shared/langs.ts` の `gateSttEvent`(純関数)に一元化。
   partial・final の**全経路**がここを通る。final 破棄時は孤児 partial を `TRANSCRIPT_REMOVE` で消す
 - 二重レーンの同一音声だけは、STT後の純関数 `src/shared/crossLaneEcho.ts` が
@@ -231,7 +235,8 @@ rendererに音声資産は残っておらず、残るは段階4c(残渣掃除・
 **破った事故**: [AP-05](ANTIPATTERNS.md#ap-05)(SilenceGate 固定閾値で全フレーム破棄=完全無音)/
 [AP-03](ANTIPATTERNS.md#ap-03)
 
-**守っているテスト**: `tests/audioJournal.test.ts` / `tests/listenGate.test.ts` /
+**守っているテスト**: `tests/audioJournal.test.ts` / `tests/acousticEcho.test.ts` /
+`tests/frameTimeline.test.ts` / `tests/listenGate.test.ts` /
 `tests/langs.test.ts` / `tests/crossLaneEcho.test.ts` / `tests/crossLanePcm.test.ts` /
 `tests/listenThread.test.ts` /
 `tests/flowMonitor.test.ts`(流量の自己監視, S14)
@@ -307,7 +312,7 @@ E2E注入経路も同じ形式に揃える。
 (`json.language`)。この1パス特性が [AP-06](ANTIPATTERNS.md#ap-06) の設計を成立させている。
 OpenAI Realtime transcription は language **省略が多言語自動判定**(en固定ではない)だが、
 省略と'auto'の対応を1関数に閉じ込めて「うっかり省略=en固定」の類型を構造的に防ぐ。
-(Apple `SpeechTranscriber` は locale 必須で auto 不可だった=S32-3で撤去)
+(Apple `SpeechTranscriber` は locale 必須でauto不可のため、S62でexact localeの端末内sessionにだけ使う)
 
 ---
 
@@ -323,8 +328,8 @@ OpenAI Realtime transcription は language **省略が多言語自動判定**(en
 言語名を直接書いたコードは、切替時にどこが壊れるか静的に追えない。
 
 **適用箇所**: 言語表は `src/shared/langs.ts` と `config.appleMt.languages` /
-`config.appleTts.locales` に集約(旧 `config.appleStt.locales` は S32-3 で撤去。
-クラウドSTTはISO-639-1でアプリの言語コードがそのまま通るため表が不要)。
+`config.appleTts.locales` / `config.appleStt.locales` に集約する。クラウドSTTはISO-639-1、
+Apple STTはexact BCP-47を用いるため、変換はこの表以外に重複させない。
 **コード側に言語分岐を書かない**(言語を増やすときは表だけを編集して済む状態を保つ)。
 プロンプトは「自分の言語」「相手の言語」を変数で埋める。
 

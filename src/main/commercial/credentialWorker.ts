@@ -10,6 +10,8 @@ export function isCommercialCredentialWorkerInvocation(argv = process.argv): boo
   return argv.includes(COMMERCIAL_CREDENTIAL_WORKER_FLAG)
 }
 
+export const isCredentialWorkerInvocation = isCommercialCredentialWorkerInvocation
+
 export function isExactCredentialWorkerParent(parentExecutable: string, ownExecutable: string): boolean {
   if (!parentExecutable || !ownExecutable) return false
   try {

@@ -68,10 +68,10 @@
 ### S27. Apple純正ヘルパー(翻訳・TTS)+STT後段防御
 競合Kanary.appのバンドル解析で判明したOS純正(オンデバイス・費用ゼロ)構成のうち、
 **翻訳=Translation.framework / TTS=AVSpeech はローカルレーンの正として存続**する。
-**STT(SpeechAnalyzer)は S32-3 で撤去した**: 実声A/Bベンチ(2026-08-14)でクラウド最上位・
-Apple最下位+幻覚傾向(AP-20)というユーザー決定。S27-1〜S27-6 は
+旧STT実装はS32-3で撤去したが、S62は偽無音注入を廃したmodern SpeechAnalyzer経路として
+新たに実装した。旧S27-1〜S27-6の仕様は復活させず、
 [archive/SPECS-retired.md](archive/SPECS-retired.md) を参照(エンジン選択とフェイルオープンの
-問いは S32-1 が引き継いだ)。
+問いは S32-1/S62 が引き継いだ)。
 
 | ID | 仕様 | テスト |
 |---|---|---|
@@ -116,6 +116,28 @@ Apple最下位+幻覚傾向(AP-20)というユーザー決定。S27-1〜S27-6 �
 | S61-1(v2) | **fresh installとlegacy設定の既定はlocal**。API keyの登録やCommercial認証は接続準備であり、高性能処理を永続的に開始しない。旧バージョンが保存した`processingMode=cloud`は読込互換のため残すが、会議overrideなしのeffective modeはlocalとする | `settingsStore.test.ts` + `cloudCredentialTransition.test.ts` + `meetingProcessingMode.test.ts` |
 | S61-2(v8) | [処理モード状態モデル](../../docs/product/PROCESSING-MODE-STATE-MODEL.md)の`MeetingProcessingState`と単一`processingPresentation`を共有境界とする。HeaderのBoostはswitchではなく入場要求buttonであり、signed-out、needs-funding、unknownもdisabledにせず、それぞれAuthEntrySheet、追加時間/プラン面、有界再確認へ分岐する。fresh proofまで選択・実効ともLocalを保ちeffect 0とする。入場後はactive=青/cloud、degraded=橙/選択維持+実効Localとし、再押下は必ずLocalの停止barrierへ進む。表示上のselectedはeffect権限に使わず、ownerがmeeting generation・intent・relay epoch・account epochを束ねたcapabilityを発行し、各awaitの前後で再検証する。会議開始はidle proofを流用せずfresh再確認する。復旧時のBoost本体は同一generationで自動再開できるが、同時通訳は必ず明示ONを要する。logout/stale-token/refresh失敗は単一account lifecycle ownerを通り、signed-outは後始末完了後にだけ公開する | `processingState.test.ts` + `processingStateOwner.test.ts` + `commercial.test.ts` + `meetingProcessingMode.test.ts` + `headerPerformanceMode.test.tsx` + `authEntrySheet.test.tsx` + `commercialHeaderUx.e2e.ts` |
 | S61-3(v2) | Settingsは6カテゴリのmaster-detailに分離する。「一般」はmode選択を持たず、端末内が通常、cloudは会議ごとの高性能ブーストであることと、利用枠消費・外部送信を説明する。通常項目は自動保存、credentialは明示保存。保存失敗時は閉じず、初期focus/Tab trap/Escape/focus returnを備える | `settingsCloudTransition.test.tsx` + `visualTokens.test.ts` + `billingSurface.test.tsx` |
+
+### S62. macOS端末内live STTのSpeechAnalyzer化(2026-09-04、owner指示)
+
+前提(CORE-0b): Kanary型の体感差はElectronの有無より、真のstreaming ASR、volatile/finalの
+責務分離、不安定なpartialを後段処理へ増幅しないことに支配される。比較証跡は
+[RUNLOG-KANARY-LIVE-STT-GAP-2026-09-04](runlogs/RUNLOG-KANARY-LIVE-STT-GAP-2026-09-04.md)が所有する。
+
+| ID | 仕様 | 検証 |
+|---|---|---|
+| S62-1 | **閉じた端末内選択**: LocalまたはBoost縮退時、macOS 26+かつ保存言語をexact BCP-47へ解決でき、SpeechTranscriber対応・asset導入済み・音声認識許可済みの場合だけ`apple-speech`を選ぶ。`auto`、非対応、未導入、未許可、probe異常は`local-whisper`。会議Startはdownload/TCC promptを起こさず、明示的な端末内言語準備操作がApple Translationと両言語のSpeech assetを準備する。強制`JIDO_STT_ENGINE=appleSpeech|localWhisper`はベンチ用に厳密で、Apple強制は別engineへ黙って変えない | `appleSpeech.test.ts` + `sttFailOpen.test.ts` + `packagedSwiftHelpers.test.ts` |
+| S62-2 | **native streaming protocol**: `stt-apple.swift`はPCM16LE/16kHz/monoを50msごとに`AVAudioConverter`で`SpeechAnalyzer.bestAvailableAudioFormat`へ変換し、`SpeechTranscriber(.volatileResults,.fastResults)`のpartial/final/audio rangeをNDJSONで返す。wall-clock偽無音は生成しない。同一発話のpartial/finalは同一IDでupsertし、final後にだけ採番を進める。stable volatileは350ms、4文字、400ms rangeの全条件を満たす場合だけcontrol fdからfinalizeを1回要求する | `appleSpeech.test.ts` + `packaging.test.ts` |
+| S62-3 | **consumer分離**: AppleのvolatileはUIへ即時表示するが、速報翻訳へ投入しない。finalだけが翻訳・保存・ContextStore・議事録を駆動する。Appleの低遅延finalは話者embedding最大800msを待たず`S?`で表示し、STTの優位を失わせない。remote/myは別helper sessionとする | `translationStateResend.test.ts` + `diarizingStt.test.ts` + `helperProcesses.test.ts` |
+| S62-4 | **配布と実測gate**: appと`stt-apple`のInfo.plistに`NSSpeechRecognitionUsageDescription`を持たせ、helperは単一required setの11番目としてsource SHA・behavior marker・Mach-O minosを検査する。言語ごとのexact final、first partial、end-to-final、frame整合、RSSをWhisperと同一PCMで記録し、未評価localeや長時間実会議へ結果を外挿しない | `packaging.test.ts` + `packagedSwiftHelpers.test.ts` + `helperProcesses.test.ts` |
+
+### S64. スピーカー利用時のマイク音響エコー抑制(2026-09-05、実地再発)
+
+| ID | 仕様 | テスト |
+|---|---|---|
+| S64-1 | **通常Listen/meは、productのsystem tap PCMをfar-end、STT用gain前の実マイクPCMをnear-endとしてWebRTC AEC3へ渡す**。各capture ownerがpipe callback到着壁時計ではなくsample cadence由来の単調audio time・世代・連番を50ms frameごとに付け、far-endはnear-endへ1対1で一度だけ消費する。欠落は25msだけ待ってzero-fill、250ms超のPCM停止・helper再起動はdiscontinuityとしてAEC状態をresetする。STT用6倍gainはAEC出力へ一度だけ掛け、Apple Speech/Whisperの違いに依存させない。remote STT、Speak/live入力は変更せず、raw診断録音はAEC/gain上流を保存する | `frameTimeline.test.ts` + `systemTap.test.ts` + `micFeed.test.ts` + `acousticEcho.test.ts` + `listenMicSignal.test.ts` + local実音声replay |
+| S64-2 | raw mic 1 frameにつきprocessedまたはraw fallbackを必ずexact 1回返す。200ms超過・起動無応答・helper crash・不正magic/世代/連番はcaptureを止めず、該当rawを通した後にhelperだけをTERM→KILL→再起動する。回復/縮退は本文なしの状態通知にする | `acousticEcho.test.ts` |
+| S64-3 | raw録音と音響証拠はAEC/gain上流、Listen/meのVAD/Journal/STTはAEC→6倍gain下流に置く。**raw録音の同意判定はcapture callback内でAECへ渡す前に同期確定し、最大200ms遅れるprocessed/fallback callbackは録音を書かない**。同意前にcaptureしたframeを、その後の録音ONで遡及採用しない。frame cadence / audio timeline / Journal投入を削らない。AEC residual向けVAD下限はmeだけ500、remoteとSpeakは変更しない。後段cross-lane相関は補助防壁であってAECの代替にしない | `acousticEcho.test.ts` + `listenMicSignal.test.ts` + `recordingOptIn.test.ts` + local実音声replay |
+| S64-4 | helperはBSD-3の`webrtc-audio-processing=2.1.0`を固定source/lock/license/Abseil source+patch/prebuilt SHAへ束縛し、通常buildはnetwork/Mesonに依存しない。release prebuilt再生成はclean Cargo target・offline・arm64固定で行い、source SHAをMach-Oへ埋め、Meson/Ninja/Rust/Cargo/SDK/Clangと全入力・出力をbuild receiptへ固定する。署名前checkerがraw Mach-O SHA・埋込source SHA・receipt・全入力を検査し、artifact factoryが全Mach-Oを署名する | `packaging.test.ts` + `rebuild-native-audio-aec.mjs` + `check-required-native-helpers.mjs` |
 
 ### S11. 言語のライブ切替
 | ID | 仕様 | 検証 |
@@ -193,7 +215,7 @@ me発話をenへ倒す旧fallbackはLanguage Settings V2で廃止済み。
 | S4-1 | 通訳キー2回タップ(または長押し)で**通訳モード開始**、ワンタップで確定→翻訳→AI発話、翻訳中/発話中タップはbarge-in | 結合(実機) |
 | S4-2(v3) | (R21)**相手チャンネルの取込は一切停止しない**(v2の「TTS発話中のみ停止」を撤廃)。自TTS/AI訳の回り込みはS19 LogArbiterがAI送出時間窓+n-gram containmentで破棄し、表示済みpartialは`TRANSCRIPT_REMOVE`(S1-8)で消す。`remoteIngestPaused`と関連の強制復帰機構は削除済み | `logArbiter.test.ts`+`listenGate.test.ts`+V11 |
 | S4-4 | 通訳モード録音中もシステムスピーカーはミュートしない(相手の声は常に自分の耳に届く) | 実機 |
-| S4-5 | **通訳モードは自分の発話だけを拾う**。STTは言語自動判定とし、自分の言語以外と判定された区切りは破棄する(スピーカーから回り込む相手の声の混入対策)。マイクの音響エコー対策はS7-6(改)を参照(現行既定はraw+意味層防御) | `micRouting.test.ts`+実機 |
+| S4-5 | **通訳モードは自分の発話だけを拾う**。STTは言語自動判定とし、自分の言語以外と判定された区切りは破棄する。通常Listen/meの音響エコー対策はS64、旧VPIO診断はS7-6(改)を参照する | `micRouting.test.ts`+`acousticEcho.test.ts`+実機 |
 | S4-3 | PTTマイクの解決: 明示選択はそのまま。「システム既定」選択時、会議ルーティング中(既定入力=仮想マイク)は実マイク(ルーティング前の既定入力)へ解決する。見つからなければ非仮想の先頭 | `micResolve.test.ts` |
 | S4-6 | **送達確認(2026-08-16 ユーザー要求)**: 発言ログ・議事録のme行は「再生キューへ入れた全文」ではなく**実際に相手へ流れた内容**を最終記録とする。記録(ライティング)と発話(再生)は並行で同期しないため、再生の決着を待って非同期に補正する(数秒〜十数秒遅れてよい)。①発話IDはSpeak側が採番し、補正は`addSpeakTranscript`の**同一ID上書き経路**(S17-9/S19-4と同じ)で行う ②決着は3種: 排水完了=全文一致で補正なし / barge-in中断=S15-2文マーカー(`endByteOffset`≤実排水バイト)で実送出分へ切り詰め+`(送出中断)`注記(マーカーが無いローカルTTSは切り詰めを**捏造せず**全文+注記) / 停滞=1バイトも再生されていなければ`(⚠未送出)`注記(AP-19類の事故が**ログ自体に**残る) ③barge-inでfinishRealtime未到達のまま破棄される発話も、音声投入済みなら破棄前に記録する(旧実装は記録ゼロ) ④決着は発話1件につき一度だけ・再生位置は単調最大(世代交代の0リセットで後退しない)・追跡外イベントに反応しない(`DeliveryTracker`の不変条件) | `speakDelivery.test.ts`(14件。CORE-5: zh訳文の切り詰め含む)+配線はV3実機(E2Eは他セッションのサーバ占有中につき未実施→実施後にここを更新) |
 
@@ -204,11 +226,11 @@ v3: 通常時の生声は**会議アプリが実マイクを直接使う**(ア�
 | ID | 仕様 | 検証 |
 |---|---|---|
 | S7-1 | Listen中のidleでは自分の実マイクをキャプチャし、話者「me」として言語自動判定で書き起こし・翻訳・議事録に含める | `micRouting.test.ts`+結合 |
-| S7-4改4 | マイクフレームはrecording→Speak(逐次通訳)のみ、idleかつListen中→me-whisperのみ、`live`→どこへも流さない(`routeMicFrame('live')`→toSpeak=false/toMe=false)。liveは音声入力=S17のnative VoiceAgent、me書き言葉=S17-5のS-Tを唯一の情報源とし、二重書き起こしを禁止する。**改4(S33-4a)**: 取込はmain所有のネイティブセッション(`MicSessionController`)になり、区間判定は同じ純関数`myMicCaptureActive`(translating/speaking中は取込セッション自体を停止=ダッキングの意味論は不変。live中もセッションは維持するが、Listen/Speakどちらにも投入しない)。旧「rendererキャプチャ」への言及は撤去済み | `micRouting.test.ts`+`micSession.test.ts`(S7-4ダッキング)+`transcriptAgent.test.ts`+実機 |
+| S7-4改4 | マイクフレームはrecording→Speak(逐次通訳)のみ、idleかつListen中→me STTのみ、`live`→どこへも流さない(`routeMicFrame('live')`→toSpeak=false/toMe=false)。liveは音声入力=S17のnative VoiceAgent、me書き言葉=S17-5のS-Tを唯一の情報源とし、二重書き起こしを禁止する。**改4(S33-4a/S64)**: 取込はmain所有のネイティブセッション(`MicSessionController`)になり、translating/speaking中はダッキング、live中は専用VoiceAgentとの二重captureを避けて通常MicSession自体を停止する。旧「rendererキャプチャ」への言及は撤去済み | `micRouting.test.ts`+`micSession.test.ts`(S7-4ダッキング/二重capture禁止)+`transcriptAgent.test.ts`+実機 |
 | S7-5 | 通訳モードで話した内容は「me: 原文+実際に発話した訳」としてログ・議事録に記録する(S3-7) | `transcriptView.test.ts` |
-| S7-6(改) | 自分のマイクの音響エコー対策: **現行既定はraw素通し**(S7-19 v2の決定を踏襲。旧「EC有効で開く」はS7-19と矛盾しており、実装の実態=EC無しへ本行を合わせた。音響ECの是非はT80①のraw vs VPIO実測A/Bでユーザー判断待ち。`JIDO_CAPTURE_EC=1`でVPIOを試せる)。回り込みは意味層の防御=me確定へのS3-8類似度ガード+S19 LogArbiterが破棄する | 実装(config.micCapture)+実機 |
+| S7-6(改) | `JIDO_CAPTURE_EC=1`のApple VoiceProcessingIOは旧診断用opt-inに限定する。入力専用VPIOは別アプリのsystem audioをfar-end参照にできず、実地で無音初期化または回り込み残存となったため、通常Listen/meの既定対策には使わない。既定の音響抑制はS64のsystem tap参照WebRTC AEC3が所有する | `micSession.test.ts`+S64実機/replay |
 | S7-7(v4) | マイク解決は常に**具体的な実マイク名**へ固定する('default'追従禁止。通訳モード区間の既定入力切替で仮想マイクを拾わないため)。**v3(S33-4a)**: 解決はmainの純関数`resolveCaptureDeviceName`(CoreAudioデバイス一覧。優先=E2E上書き>通訳区間のrealMicLabel>既定入力>実マイク先頭)で行い、既定入力の変更・デバイス構成変化は`MicSessionController`のデバイス監視(`config.micCapture.deviceWatchMs`=2秒周期)が検知して取込を張り替える。v2のrenderer再調停(devicechange+ブートレース対策)はrenderer取込ごと撤去し、監視周期のポーリングが後継。'default'疑似IDの穴はCoreAudio一覧に疑似デバイスが無いためクラスごと消滅。**v4(T115)**: live開始(S8-10)の取込元解決と復元フォールバック(S7-14)も`resolveCaptureDeviceName`とその物理候補述語を共有し、仮想マイク・非物理入力(Teams Audio等)・deadNamesの除外規則を3経路で一致させる | `micResolve.test.ts`+`micResolveLive.test.ts`+`micSession.test.ts`(S7-7追従)+V9 |
-| S7-10(v5) | マイク取込セッションは常に1本だけ(v4「多重getUserMedia禁止」のネイティブ版=S33-4a)。mainの`micFeed:mic`が単一の取込を所有し、張り替えは必ず旧プロセスを畳んでから行う。live中は本セッションとVoiceAgent(S17)が同一実マイクを別プロセスで読むが、CoreAudioの複数クライアント読みであり送出経路は排他(routeMicFrame)。旧v3の「liveミックスとMediaStream共有」は原声ミックス撤廃(S8-7/R19v4)と3エージェント分離(S17)により廃止 | `micRouting.test.ts`+`micFeed.test.ts`(再start時の旧プロセス破棄)+実機 |
+| S7-10(v5) | 通常マイク取込セッションは常に1本だけ(v4「多重getUserMedia禁止」のネイティブ版=S33-4a)。mainの`micFeed:mic`が単一の取込を所有し、張り替えは必ず旧プロセスを畳んでから行う。live中は本セッションを停止し、VoiceAgent(S17)だけが実マイクを所有する。旧v3の「liveミックスとMediaStream共有」は原声ミックス撤廃(S8-7/R19v4)と3エージェント分離(S17)により廃止 | `micRouting.test.ts`+`micSession.test.ts`+`micFeed.test.ts`(再start時の旧プロセス破棄)+実機 |
 | S7-11(v2) | (製品機能・退行の即時可視化)Listen中、meチャンネルへ届くマイクフレームが実質無音(int16 RMS<120)のまま15秒続いたら「マイクから音声が届いていません」を通知する(マイクミュート・入力設定ミス・経路退行の検知。Listen開始でリセット)。**v2(S40-1)**: 検知は**無音窓ごとに再評価**し、音が戻ったら「✓ マイク音声が回復しました」で打ち消す。旧v1の「一度だけ発火」は、警告が実態から遅れて画面に残り続け、復帰も分からなかった | `micRouting.test.ts` |
 | S7-12 | (パッケージ版の実地: マイク取込が全無音)macOSのマイク権限(TCC)を起動時・Listen開始時・同時通訳開始時に確認する: 未決定なら`askForMediaAccess`でOSプロンプトを表示、拒否済みならシステム設定の手順を通知する。開発時はdev用Electronの既得権限で動くため欠落が露見しない。S33-4a後: 取込はネイティブヘルパー(audio-feed。親アプリのTCC権限で動く=VoiceAgentと同様)になり、旧「Chromiumが権限なしで無音フレームを返す」穴は取込からは消滅(権限確認・プロンプトは維持) | 実機(パッケージ版E2E) |
 | S6-9改2 | (S57-1で改訂)システム出力tap aggregateは物理既定出力へ固定しないため、既定出力listener/exit 3追従を持たない。helperの不意の死は親が1秒後に自動再起動する。暴走ループ(6回/分超)は**打ち切らず30秒cadenceの低頻度再起動へ移行**し、各launchの最初のPCM後60秒の安定稼働で通常cadenceへ復帰・通知は状態遷移時のみ | `systemTapResilience.test.ts`+S57-1実機 |
@@ -373,14 +395,14 @@ EpiAgent `TranslationRouter` / `StreamingResampler` の音声送信経路を忠�
 > renderer音声資産の実測(878行+App.tsxのマイク開閉制御。4a時点の史料)は
 > [HANDOVER §1.2](HANDOVER.md) を参照。
 
-#### プロセス所有権の分類(2026-08-15実測、S55更新。数え方: `node:child_process` のimport元12ファイル)
+#### プロセス所有権の分類(2026-09-05実測、S55 v2更新。数え方: `node:child_process` のimport元18ファイル)
 
 | 所有権 | 対象 | 備考 |
 |---|---|---|
 | レーン登録簿(lane別に1つ) | `appleFm`(S30-15済)/ `appleMt` / `appleTts` / `serverPool`(ch別whisper=チャンネル登録簿) | ②=S33-2で単一マネージャへ集約済み(取得は`getFmLane`/`getMtLane`/`getTtsLane`/`ensureWhisperServer`。lane/channel必須・既定値なし) |
 | セッション(区間ごと) | `systemTap`(Listen区間)/ `voiceAgent`(live区間)/ `micFeed`(S33-4a: `mic`=Listen/Speak取込区間=`myMicCaptureActive`が真の間 / `self-test`=S6-7診断)/ `pcmPlayer`(S33-4b: `speak-tts`=逐次TTS再生区間 / `speak-stream`=realtime・live音声ストリーム区間 / `self-test`=S6-7診断。**逐次TTSとliveは別プロセス=CORE-1**)/ `embedClient`(diarize) | 区間終了で必ず停止。アイドル停止は不適用(区間が寿命)。S33-2でマネージャが追跡し、will-quitの`stopTrackedSessions()`が冪等な安全網 |
 | 単一(アプリに1つ) | `hotkeys`(PTT監視) | **T71対象外**(別系統。分離に混ぜない)。宣言表には理由つきexemptで登録 |
-| インスタンス(呼び出しごと) | `minutesFile`(`open -R`)/ swiftcリビルド・可用性probe(`appleFm`/`appleMt`/`appleTts`)/ S55 Commercial credential隔離worker / worker内`lsof`親identity probe | 短命。登録簿は不要だが分類には属する(`minutesFile`とcredential 2 consumerは理由つきexempt)。credential workerはwindow表示後のdeadline+AbortSignalが寿命を所有する |
+| インスタンス(呼び出しごと) | `minutesFile`(`open -R`)/ swiftcリビルド・可用性probe(`appleFm`/`appleMt`/`appleTts`)/ S55 Commercial・Personal credential隔離worker / 各worker内`lsof`親identity probe | 短命。登録簿は不要だが分類には属する(`minutesFile`とcredential 4 consumerは理由つきexempt)。credential workerはwindow表示後のdeadline+AbortSignalが寿命を所有する |
 | **デバイス操作(第5分類)** | `audioSetup.ts`(`promisify(execFile)`×7。**CORE-3の実行系**。`spawn(`/`execFile(`のgrepに引っかからない) | ③=S33-3で同じマネージャの管轄へ移行済み(2026-08-15)。既定入力の切替は**実行権**`acquireDeviceOps('audio-route')`の単一アクセサ経由、読み取り/セットアップ/復元専用は非排他API(`audioDeviceStatus`/`virtualMicInUse`/`ensureAudioDrivers`/`removeLegacyAudioAggregate`/`restoreDefaultInput`) |
 
 共有を許す資源は `{ shared: true, reason: '...', guardedBy: '...' }` の宣言必須。
@@ -463,8 +485,9 @@ EpiAgent `TranslationRouter` / `StreamingResampler` の音声送信経路を忠�
 ## G. 処理モード・エンジン選択
 
 ### S20. ローカル完結モード
-**2026-08-14 S32-3改訂**: ローカルSTTはWhisper、翻訳・議事録・読み上げはApple純正
-(FM/Translation/AVSpeech)。初回Whisperデータ準備をUIで隠さない。
+**2026-09-04 S62改訂**: ローカルSTTは導入済みexact localeのApple SpeechAnalyzerを優先し、
+不成立はWhisper。翻訳・議事録・読み上げはApple純正(FM/Translation/AVSpeech)。
+初回Whisperデータ準備もUIで隠さず、Apple不成立時の常時縮退を保つ。
 
 | ID | 仕様 | 検証 |
 |---|---|---|
@@ -486,12 +509,12 @@ EpiAgent `TranslationRouter` / `StreamingResampler` の音声送信経路を忠�
 ローカルモードの翻訳・議事録・読み上げをmacOS内蔵AIへ一本化(2026-08-11): 旧STT=SpeechAnalyzer(S27)、
 字幕翻訳=Translation、LLM(議事録・逐次整形・simul翻訳)=**Apple Foundation Models
 (Apple Intelligence)**、TTS=AVSpeech。
-**改訂(2026-08-14 S32-3)**: STT=SpeechAnalyzerは撤去し、**ローカルSTTはwhisper.cpp一本**
-(実声A/Bベンチの品質判断。翻訳・LLM・TTSのApple一本化はそのまま)。
+**改訂(2026-09-04 S62)**: 旧SpeechAnalyzer実装の撤去判断は維持しつつ、偽無音注入を持たない
+modern streaming後継を追加。**ローカルSTTはApple優先、whisper.cpp縮退**。
 縮退レーン(Qwen/llama.cpp・Ollama・Kokoro・say)とモデルDL機構は全削除する。
-**訂正(2026-08-22 OD-4)**: 当初「追加ダウンロードゼロ」と書いたが、**STTについては成立しない**。
-自分chは`language:'auto'`固定でApple SpeechTranscriberが使えず常にwhisperを通るため、
-`ggml-large-v3-turbo.bin`(約1.5GB)は**必須資産**([AP-06](ANTIPATTERNS.md#ap-06))。
+**訂正(2026-09-04 S62)**: 追加ダウンロードゼロではない。Appleは言語別Speech asset、Whisperは
+`ggml-large-v3-turbo.bin`(約1.5GB)を要する。Whisperは`auto`・asset未導入・非対応・起動失敗を
+必ず受けるため、modelは**必須縮退資産**([AP-06](ANTIPATTERNS.md#ap-06))。
 OD-4により初回起動時にバックグラウンドで`userData/models`へ自動取得する。
 DL中も録音とAudioJournalは開始し、checksum検証後のみatomic配置してSTTが合流する。
 Windows展開を見据えた抽象は作らない(Mac一本化決定に従う。必要になった時に別途設計)。
@@ -517,10 +540,10 @@ Windows展開を見据えた抽象は作らない(Mac一本化決定に従う。
 | S30-5 | **旧汎用モデルDL機構の撤去**: `config.localAssets`・`LOCAL_MODELS_*`・旧多モデルUI・不要依存は戻さない。例外はOD-4のWhisper単一artifact取得だけで、URL/hash/配置先/retryを`WhisperModelManager`が所有する | typecheck+`whisperModelDownload.test.ts` |
 | S30-16改 | **配布検証の関心分離(AP-18)**: `packaging.test.ts` が `extraResources` の実体存在を `existsSync` で検証しており、`.gitignore`対象の `vendor/**`・`data/models` が無いworktree・クリーンクローン・CIで**必ず失敗**した(worktree並行が標準運用のため事実上いつでも赤)。**宣言の正しさ=ユニットテスト / 実体の存在=`npm run preflight:dist`** へ分離。テスト側はビルド時生成資産を「1つでも揃っていれば全部揃うことを要求」の条件付き検証にした。撤廃資産・タイポの検出力は不変(注入試験で確認) | `packaging.test.ts`(worktreeで緑)+`npm run preflight:dist` |
 
-### S32. クラウドSTT主経路(2026-08-14)
-実声A/Bベンチ(クラウド圧勝、Apple最下位で幻覚傾向=AP-20のクラス解消)を受けた方針転換
-(ユーザー決定 2026-08-14)。**クラウドモードのSTTはOpenAI Realtime transcriptionを正**とし、
-whisper.cppをフォールバック/ローカル用に、Apple SpeechAnalyzerを撤去する。
+### S32. クラウドSTT主経路(2026-08-14、端末内はS62で改訂)
+2026-08-14の実声A/Bを受け、**BoostのSTTはOpenAI Realtime transcriptionを正**とする。
+端末内とBoost縮退はS62のApple優先・Whisperフォールバックとする。旧Apple実装の撤去は
+S32-3の履歴であり、後継は偽無音注入や`auto`強制を持たない別実装である。
 サービス上の位置づけはS61で改訂し、**端末内=日常の標準、クラウド=意図的な高性能ブースト**とする。
 > 前提(CORE-0b): この章の決定はすべて「実声A/Bでクラウドの品質が明確に上」という計測に
 > 依存する。モデル改定等でこの前提が変わったら選択規則(S32-1)から再検討する。
@@ -529,7 +552,7 @@ whisper.cppをフォールバック/ローカル用に、Apple SpeechAnalyzerを
 |---|---|---|
 | S32-1 | **クラウドSTT主経路+選択純関数**: クラウドのSTTは`OpenAiRealtimeStt`(`src/main/pipeline/stt/openaiSpeech.ts`、WS `wss://api.openai.com/v1/realtime?intent=transcription`)。session.updateは`{type:'transcription', audio.input.format=audio/pcm@24k, transcription.model/language, turn_detection:server_vad}`。partial=`conversation.item.input_audio_transcription.delta`(item_id別に累積)、final=同`.completed`(**サーバのtranscriptが正**。delta累積で上書きしない)。completedの言語は旧`language`と現行`languages:[{code}]`の両形を受理する。話者推定と並べ替えの音声時刻は`input_audio_buffer.speech_started.audio_start_ms`/`speech_stopped.audio_end_ms`を正とし、これらが欠落した場合だけ送信済み音声時間へ縮退する。completedはturn間の到着順が保証されないため、S1-13/14でitem/session照合と音声時刻整列を行う。音声は16k正規形→`resample16to24`→base64 append、PTT flushは`input_audio_buffer.commit`。モデルは`config.openaiStt.models`(既定`gpt-4o-mini-transcribe`/品質`gpt-4o-transcribe`、`JIDO_STT_CLOUD_MODEL=quality`で切替)。**選択は純関数`decideSttEngine({engine, mode, cloudActive})`**。start失敗・セッション途中のWS断はフェイルオープンでwhisperへ縮退。`JIDO_STT_ENGINE`の逃がし弁は維持し、E2EはlocalWhisper強制。**CORE-4**: languageは必ず明示し、'auto'だけをフィールド省略へマップ。**CORE-1**: 相手ch・自分ch・逐次通訳(Speak)はそれぞれ別WSセッション。S27-1の無音キープアライブは移植しない | `openaiSpeech.test.ts`+`transcriptAssembler.test.ts`+`sttFailOpen.test.ts`+実機スモーク`scripts/experiments/openai-stt-smoke.ts` |
 | S32-2(v2) | **PersonalのBoost入場証明**: `@shared/cloudHealth`のunknownは利用可能にしない。`src/main/cloudHealth.ts`は保存済みAPI keyをBearerに持つauthenticated GETの2xxだけをreadyとし、401、無認証の到達、キー未設定、offline、probe前はLocalのままとする。Headerはcloud healthを直接再解釈せず、`MeetingProcessingState`からの単一presentationのみを表示する | `cloudHealth.test.ts` + `cloudCredentialTransition.test.ts` + `cloudSttS39.test.ts` |
-| S32-3 | **Apple STT撤去**: `scripts/stt-apple.swift`/`vendor/bin/stt-apple`/`appleSpeech.ts`/`config.appleStt`/`appleSpeech.test.ts`を削除(**translate-apple / tts-apple / llm-appleは残置**=ローカルレーンの正)。縮退の防御は`sttFailOpen.test.ts`がクラウド→whisperの形で継続(同じ性質の防御を残す)。実験スクリプト(apple-stt-smoke/stt-bench-apple)はretiredヘッダー明記で史料残置。全消費者の列挙はコミットe8f091aに記録。復元はgit履歴 | `packaging.test.ts`(stt-apple.swiftを同梱必須から除去+復活禁止コメント)+grep残存ゼロ確認 |
+| S32-3(v2) | **旧Apple STT撤去と後継境界**: 2026-08-14に偽無音keepalive・会議開始時asset取得・言語境界不備を持つ旧実装を撤去した判断は維持する。2026-09-04の後継はS62として新規実装し、当時のフェイルオープンと後段ゲートを維持しつつ、導入済みexact localeだけを選ぶ | `appleSpeech.test.ts` + `sttFailOpen.test.ts` + `translationStateResend.test.ts` |
 | S32-4(v10) | **単一状態union**: raw axisをcomponentごとに換算せず、mainが`local / boost_admitting / boost_ready / boost_starting / boost_active / boost_degraded / boost_leaving`を正規化する。`boost_active`は必須core laneが全てcloudのときだけ許可し、初回確立失敗はLocal、active後の障害はBoost degradedと区別する。Header主要statusはlaneを列挙せず1文+1 actionとし、lane snapshotは詳細面と機構検証に限る。同時通訳のstarting/on/stopping/off/recovery-requiredと現在featureの残量もこのunionから投影する。Relayはprocessing ownerがeffect capabilityを受理するまでPCMを保留し、Personal/BYOK直結もListen journalをtransport-ready sessionへ流さず、同じstate revision / meeting generation / intentの`boost_active`公開後だけ解除する。OFFは開始待機を含む後着effectをgenerationで無効化し、進行中の逐次・同時発話、STT/realtime/TTS、AI残音、route、cloud provider、relay client、進行中session POST、server active再照合、late / lost 201 reservation、retryの停止receiptが揃ってからLocalを公開する。cleanup失敗時は`boost_leaving(cleanup=retry_required)`で同じsession identityを保って再試行を許し、Local表示を先取りしない。authority lossは既存cleanup leaseを失効させ、cleanup-only tokenによるDELETE / active照合receiptの完了後にだけtombstone→account-invalidated→terminal Local / signed-outを公開する。Commercial UI previewはruntime secret欠落をPersonalへ誤投影せず、fake configured / in-memory readyを持つeffect-zero fixture relayで本番と同じowner capability chainを通り、main直書き迂回・network・音声転送・予約・課金を0とする | `processingState.test.ts` + `processingStateOwner.test.ts` + `meetingProcessingMode.test.ts` + `languageRuntime.test.ts` + `listenThread.test.ts` + `speakRecovery.test.ts` + `relay.test.ts` + `commercialAdmission.test.tsx` + `commercialBootstrap.test.ts` + `headerPerformanceMode.test.tsx` + `commercialHeaderUx.e2e.ts` |
 | S32-5 | **Whisper初回自動取得(OD-4)**: `app.whenReady()`後にユーザー操作なしで開始し、`userData/models/ggml-large-v3-turbo.bin`へRange resumeする。SHA-256検証後にだけfile fsync→同一dir rename→dir fsyncして公開する。DLはStartからawaitせず、録音+AudioJournalを継続し、完了時は稼働中かつSTT未readyの場合だけLF-14再試行で合流する。自動取得失敗時のみ`model_missing`+手動再取得を表示する。**モデル更新時はURL/SHA-256/期待sizeを同一engine releaseで同時更新し、checksum REDとfresh-install LE2E-19を再実行する** | `whisperModelDownload.test.ts`+`whisperModelRecovery.test.tsx`+LE2E-19 |
 
@@ -713,7 +736,7 @@ S1-12(v4)とS6-9改2の更新も本waveによる。
 | S52-7 | **commercial配布物の無構成起動は明示エラー**: `app.isPackaged`かつcommercial editionでrelay実行時構成(authority)が無い場合、起動時にエラーダイアログを表示する(無言でBYOKの顔に縮退させない。会議機能はローカルで続行) | index.ts配線(factory実走J-4/J-5で実機確認) |
 | S52-8 | **配布署名: 単体実行ヘルパーはappと同じentitlementsで署名する**: AppPackagingManifestのmach-o-leafのうちライブラリ(.dylib/.node)以外は`entitlementMode: 'exact-profile'`(audio-input含む)。Hardened Runtime+entitlements空のヘルパーはtccdがプロンプトなしでマイク拒否する(S40-1と同クラス。ローカル署名の--deepでは露見しない) | `artifactFactory.test.ts`(S52-8) |
 | S52-9 | **NinjaMic.pkgの配布ゲート**: commercial-liveのパッケージ開始時に系譜sidecarの`distributionAllowed: true`を要求し、無署名preflight pkgの同梱を公証段でなくパッケージ開始時に落とす | `artifactFactory.test.ts`(S52-9) |
-| S52-10 | **ネイティブヘルパーの系譜検査をクラス適用(F-4)**: `audio-feed`/`audio-tap`/`audio-record`もP23系譜方式(`build-native-lib.mjs`のNATIVE_HELPERSテーブル+SHA manifest)でソースから再現ビルドし、`check-required-native-helpers.mjs`が5ヘルパーのstale binaryと、**vendor/bin全Mach-Oのminos ≦ `build.mac.minimumSystemVersion`(=26.0)** を検査する(minos 26.0のヘルパーをLSMinimumSystemVersion 12.0のappが同梱していた監査所見F-1の再発防止)。旧audio-feedバイナリは`--device-uid`無視で別デバイス誤配線し得た(実害経路) | `node scripts/check-required-native-helpers.mjs`+`npm run test:tap` |
+| S52-10 | **ネイティブヘルパーの系譜検査をクラス適用(F-4)**: `audio-feed`/`audio-tap`/`audio-record`もP23系譜方式(`build-native-lib.mjs`のNATIVE_HELPERSテーブル+SHA manifest)でソースから再現ビルドし、`check-required-native-helpers.mjs`が現行11ヘルパーのstale binaryと、**vendor/bin全Mach-Oのminos ≦ `build.mac.minimumSystemVersion`(=26.0)** を検査する(minos 26.0のヘルパーをLSMinimumSystemVersion 12.0のappが同梱していた監査所見F-1の再発防止)。旧audio-feedバイナリは`--device-uid`無視で別デバイス誤配線し得た(実害経路) | `node scripts/check-required-native-helpers.mjs`+`npm run test:tap` |
 | S52-11 | **TTS失敗は無言にしない**: 逐次通訳のTTS例外は「音声合成に失敗したため、この発話は相手に再生されませんでした」を1回通知してidleへ戻す(翻訳失敗の原文フォールバック+通知と対称。リトライ・代替TTSはしない=有界損失の受容) | `speakRecovery.test.ts`(S52-11) |
 | S52-12 | **Speakバー直接発話(commitText)も録音経路と同一の仮想マイク経路に乗る**: TTS再生前にenterRoute+仮想マイク健全性チェックを踏む(踏まないとTTSは仮想マイクへ再生されるのに既定入力が実マイクのままで相手に一切届かない)。進入失敗の扱いは録音経路と同一、退出は既存のidle遷移のexitRouteに任せる | `speakRecovery.test.ts`(S52-12) |
 | S52-13 | **translate-appleのハング復旧**: リクエストタイムアウトでヘルパープロセスを破棄し、次要求の既存再spawn機構で復旧する(pendingの消去だけでは1-in-flightチェーンが会議終了まで閉塞) | `appleMt.test.ts`(S52-13) |
@@ -725,7 +748,7 @@ S1-12(v4)とS6-9改2の更新も本waveによる。
 
 | ID | 仕様 | テスト |
 |---|---|---|
-| S53-1 | **Commercial releaseが使う5本のSwift helperは署名前に必ずmaterializeする**: `fn-listener` / `audio-setup` / `llm-apple` / `translate-apple` / `tts-apple`を既存5本と同じP23系譜manifest(source/build-script/build-lib/binary SHA-256)へ加え、通常edition buildとartifact factoryの両producerが同一の10本materializerをpreflight前に実行する。**署名前preflight**はraw binary SHAもexact検証する。**署名後runtime**はDeveloper ID署名がMach-O bytesを正当に変えるためraw SHAを再要求せず、manifest owner/exact source SHA/binary内埋込source SHA/世代markerをread-only検証する。改変防止はcodesign deep/strictが所有する。missing/staleは顧客可視エラー経路へfail-closeし、packaged/test-host target asarで`swiftc`を起動しない | `swiftHelperLineage.test.ts` + `packagedSwiftHelpers.test.ts` + `packaging.test.ts` + `node scripts/check-required-native-helpers.mjs` |
+| S53-1(v2) | **Commercial releaseが使うSwift helperは署名前に全数materializeする**: `stt-apple`を加えた`NATIVE_HELPERS`正本の現行11本を、通常edition buildとartifact factoryの両producerが同一materializerでpreflight前に生成する。**署名前preflight**はraw binary SHAもexact検証する。**署名後runtime**はDeveloper ID署名がMach-O bytesを正当に変えるためraw SHAを再要求せず、manifest owner/exact source SHA/binary内埋込source SHA/世代markerをread-only検証する。改変防止はcodesign deep/strictが所有する。missing/staleは顧客可視エラー経路へfail-closeし、packaged/test-host target asarで`swiftc`を起動しない | `swiftHelperLineage.test.ts` + `packagedSwiftHelpers.test.ts` + `packaging.test.ts` + `node scripts/check-required-native-helpers.mjs` |
 | S53-2 | **日常buildとrelease署名を別のproducerにする**: 通常の`build:personal`は`CSC_IDENTITY_AUTO_DISCOVERY=false`で証明書の自動発見を止め、builderの入力が未署名・ad-hoc・Developer IDのいずれでも、finalizerがHardened Runtime付きad-hocへ正規化する。PersonalのDeveloper ID署名・公証は別入口の`artifact:personal`だけが、unsigned build→AppPackagingManifestに基づく署名→DMG署名→notarize→stapleの明示stageで所有する。Commercial finalizerは従来どおりouter appのdeep/strict検証、non-ad-hoc、exact 10文字Team ID、designated requirementのBundle ID / Apple generic anchor / Developer ID Application leaf OID / leaf OU=Team、Hardened Runtime、secure timestampを要求し、不一致を再署名せず失敗する。`codesign -dvvv`のAuthority displayは正常Developer IDでも`(unavailable)`になるため判定に使わない。nested signableごとのexact identity/entitlementはAppPackagingManifestとsign broker receiptが所有する。前提(CORE-0b): 実装未完了の日常buildに配布identityを与えるとTCC identityとrelease証跡を不必要に変更するため、配布を意図した明示pipeline以外はad-hocに閉じる | `packaging.test.ts` + `artifactFactory.test.ts` |
 | S53-3 | **`.app`のビルド出力取込とDMG組立はsymlinkのターゲット文字列をそのまま保持する**: Node `cpSync`の`verbatimSymlinks: true`を必須にし、frameworkやdylibの相対リンクを元ビルドディレクトリへの絶対リンクに変換しない。directory-tree gateはframeworkの`Binary -> Versions/Current/Binary` / `Current -> A`連鎖をrealpathでtree内の実体へ正規化し、絶対・脱出・dangling・cycleリンク拒否は維持する | `artifactFactory.test.ts`(framework symlink-chain copy oracle) |
 
@@ -736,17 +759,24 @@ S1-12(v4)とS6-9改2の更新も本waveによる。
 | S54-1 | **未認証中のloginを利用状況refreshから分離する**: Commercial header/accountはauth未確定・signed-out・quota timeout/failureのいずれでもloginを操作可能にし、login操作中だけ二重押下を抑止する。mainはPKCE開始をsingle-flight化し、1操作episodeにつきGoogle `/auth/v1/authorize`を1回だけ`openExternal`する。利用状況確認は8秒で終端化し、失敗後は再確認導線を出す。Commercialのmode名と利用可否を別表示にし、authenticated quotaの`entitledNow=true`かつ`blocked=false`が確認できるまでcloud利用可と表示しない。Commercial構成欠落時はPersonal BYOK/cloud-healthへ縮退しない | `commercialAdmission.test.tsx` + `commercial.test.ts` + `commercialBootstrap.test.ts` + `commercial-100-packaged-journey.ts` |
 | S54-2 | **顧客へ渡すCommercial appはcustomer artifact profileでなければならない**: `commercial-live-initial`はserver/driver依存物検証用であり、顧客DMGのSHIP証拠に代用しない。顧客配布は`commercial-100` profileから生成し、実`.app`のhash検証済みruntime resource、exact `jidotsuyaku` callback宣言、Finder相当envでの未認証truthful UI、login click前browser/network effect 0、1 click=1 Google PKCE URLをsign前後に検査する | `artifactFactory.test.ts` + `commercial100PackagedJourney.test.ts` + `commercial-100-packaged-journey.ts` |
 
-### S55. Commercial起動時credential hydrationの非同期隔離(2026-08-31、Finder起動S4閉塞)
+### S55. 全edition起動時credential hydrationの非同期隔離(v2、2026-09-05 Personal実機再発)
 
 前提(CORE-0b): Electron 41.7.1の`safeStorage`復号は同期APIだけであり、macOSのlegacy Keychain・
-locked Keychain・ACL確認待ちは呼出し元threadを無期限に止め得る。一方Commercial runtimeは
-Personal/BYOKのOpenAI credentialを使わないため、そのlegacy blobを起動時に復号する理由がない。
+locked Keychain・ACL確認待ちは呼出し元threadを無期限に止め得る。2026-08-31はCommercialで、
+2026-09-05はad-hoc Personal再build後のAPI key復号で同じ閉塞を実測した。資格情報の用途にかかわらず、
+main startupで同期復号してよいeditionはない。
 
 | ID | 仕様 | テスト |
 |---|---|---|
-| S55-1 | **Commercialの最初のmain windowを表示するまでKeychain/safeStorageを呼ばない**。一般設定はcredentialをdeferして読み、`createCockpit`は同じsettings snapshotを使う。Personalは従来どおり保存済みOpenAI credentialを同期復元する。画面共有保護は原因扱いせず、保存値の適用だけを維持する | `commercialCredentialStartup.test.ts` + packaged legacy-Keychain window oracle |
-| S55-2 | **Commercial token復号は同じ署名対象 executableの隔離workerで行う**。worker guardとfull mainはbuild後も別chunkに保ち、workerはexact parent executable以外を拒否する。親のexact userData pathをclosed/bounded stdin requestで渡し、worker自身のdefault profileへfallbackしない。mainはwindow表示後にだけworkerを起動する。deadline超過・worker異常・locked/ACL待ちはworkerを終了して`credentialStatus=unavailable`へ終端し、遅延完了をgenerationで捨てる。rendererへtokenを渡さず、`loading`中だけbounded pollして終端状態を速やかに反映し、未認証表示とログイン操作を維持する | `commercialCredentialStartup.test.ts` + `commercialAdmission.test.tsx` + `commercial-keychain-startup.ts` |
-| S55-3 | **credential hydrationだけではnetwork/login effectを発生させない**。成功時もin-memory tokenを確立するだけで、購入回復・account refreshはhydration完了後の既存ownerが別操作として行う。timeout/late completionはauth/profile/relay/purchaseを変更しない | `commercialCredentialStartup.test.ts` |
+| S55-1(v2) | **全editionで、最初のmain windowを表示するまでKeychain/safeStorageを呼ばない**。main thread上の一般設定readはcredential-deferredかつin-memory cacheへのeffect 0とし、`createCockpit`は同じ非secret settings snapshotを使う。Personalも保存済みOpenAI credentialを同期復元しない。画面共有保護は原因扱いせず、保存値の適用だけを維持する | `commercialCredentialStartup.test.ts` + `personalCredentialStartup.test.ts` + packaged legacy-Keychain window oracle |
+| S55-2(v2) | **Commercial tokenとPersonal API keyは、それぞれ同じ署名対象 executableのedition別隔離workerで復号する**。worker guardとfull mainはbuild後も別chunkに保ち、workerはexact parent executable以外を拒否する。親のexact userData pathをclosed/bounded stdin requestで渡し、worker自身のdefault profileへfallbackしない。mainはwindow表示後にだけworkerを起動する。deadline超過・worker異常・locked/ACL待ちはworkerを終了し、遅延完了をgenerationで捨てる。credential実値をrenderer・argv・env・logへ渡さない | `commercialCredentialStartup.test.ts` + `personalCredentialStartup.test.ts` + `commercial-keychain-startup.ts` |
+| S55-3(v2) | **credential hydrationだけではnetwork/login effectを発生させない**。成功時はin-memory credentialだけを確立し、Personal cloud health/provider refresh、Commercial購入回復/account refreshはhydration完了後の既存ownerが別操作として行う。timeout/late completionは新しい明示保存、auth/profile/relay/purchaseを変更しない | `commercialCredentialStartup.test.ts` + `personalCredentialStartup.test.ts` |
+| S55-4 | **一般設定保存とlegacy credential移行はcredentialを巻き戻さない**。API keyを明示変更したpatchだけが暗号blobを書き、言語・表示・保存先等の保存はblobへeffect 0とする。blob確立前の旧平文keyは一般設定保存でcarry forwardする。Personal workerは一般設定を書かず、暗号化tempをfsync後にhard-link no-replaceでpublishし、競合時は既存blobを正として返す。成功後はmainが最新settingsから旧fieldだけを除く。明示保存のrevisionが進んだ後着worker結果は棄却する | `settingsStore.test.ts` + `personalCredentialStartup.test.ts` |
+
+S55-2/S55-4の保存側境界も同じである。Personalの明示API key保存は5秒期限の隔離workerだけが
+暗号化し、main threadではsafeStorage read/writeを実行しない。設定patchはread→effect→persist全体を
+直列化し、worker完了後に最新settingsへmergeする。quit開始時はactive workerを中断し、queued writeの
+新規起動も拒否する（personalBillingEdition.test.ts）。
 
 ### S56. NinjaMic remote AudioServerPlugIn custom property transport(2026-09-01、実機S4閉塞)
 

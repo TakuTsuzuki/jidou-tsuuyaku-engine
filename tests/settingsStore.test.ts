@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DEFAULT_SETTINGS } from '@shared/types'
-import { getOpenAiApiKey } from '../src/main/credentials'
+import { getOpenAiApiKey, setStoredOpenAiApiKey } from '../src/main/credentials'
 
 const electronMock = vi.hoisted(() => ({
   userDataDir: '',
@@ -26,12 +26,21 @@ vi.mock('electron', () => ({
   }
 }))
 
-import { loadLegacyLanguageSettings, loadSettings, parseSettingsPatch, saveSettings } from '../src/main/settings'
+import { safeStorage } from 'electron'
+import {
+  loadLegacyLanguageSettings,
+  loadSettings,
+  parseSettingsPatch,
+  saveSettings,
+  scrubLegacyOpenAiApiKey
+} from '../src/main/settings'
+import { readOrMigratePersonalCredential } from '../src/main/personal/credentialStore'
 
 describe('S2-9: settings.jsonの永続化(loadSettings/saveSettings)', () => {
   beforeEach(() => {
     electronMock.userDataDir = mkdtempSync(join(tmpdir(), 'settings-test-'))
     electronMock.encryptionAvailable = true
+    setStoredOpenAiApiKey('')
   })
 
   afterEach(() => {
@@ -88,25 +97,66 @@ describe('S2-9: settings.jsonの永続化(loadSettings/saveSettings)', () => {
     ).toHaveLength(1)
   })
 
-  it('S42-2: saveSettingsはアトミック書込で一時ファイルを残さない', () => {
+  it('S42-2/S55: 一般設定はアトミック書込し、mainからcredential blobを作らない', () => {
     saveSettings({ ...DEFAULT_SETTINGS, openaiApiKey: 'sk-atomic-test' })
     const files = readdirSync(electronMock.userDataDir)
-    expect(files).toEqual(['openai-api-key.bin', 'settings.json'])
+    expect(files).toEqual(['settings.json'])
     expect(readFileSync(join(electronMock.userDataDir, 'settings.json'), 'utf8'))
-      .not.toContain('sk-atomic-test')
-    expect(readFileSync(join(electronMock.userDataDir, 'openai-api-key.bin'), 'utf8'))
       .not.toContain('sk-atomic-test')
     expect(loadSettings().openaiApiKey).toBe('sk-atomic-test')
   })
 
-  it('legacy plaintext API keyをsafeStorageへ一度だけ移し、settings.jsonから除く', () => {
-    writeFileSync(join(electronMock.userDataDir, 'settings.json'), JSON.stringify({
+  it('S55-4: 一般設定だけの保存はKeychain blobとhydrated keyを変更しない', () => {
+    const credentialPath = join(electronMock.userDataDir, 'openai-api-key.bin')
+    writeFileSync(credentialPath, 'opaque-worker-owned-ciphertext')
+    setStoredOpenAiApiKey('sk-preserved')
+    const before = readFileSync(credentialPath)
+
+    saveSettings(
+      { ...DEFAULT_SETTINGS, openaiApiKey: '', uiLanguage: 'en' },
+      { updateOpenAiCredentialCache: false }
+    )
+
+    expect(readFileSync(credentialPath)).toEqual(before)
+    expect(getOpenAiApiKey()).toBe('sk-preserved')
+    expect(loadSettings({ deferOpenAiCredential: true })).toMatchObject({
+      uiLanguage: 'en',
+      openaiApiKey: 'sk-preserved'
+    })
+  })
+
+  it('S55-4: worker移行前の一般設定保存は唯一のlegacy平文keyを消さない', () => {
+    const settingsPath = join(electronMock.userDataDir, 'settings.json')
+    writeFileSync(settingsPath, JSON.stringify({
+      openaiApiKey: 'sk-legacy-pending-worker',
+      processingMode: 'local',
+      uiLanguage: 'ja'
+    }))
+
+    const deferred = loadSettings({ deferOpenAiCredential: true })
+    saveSettings(
+      { ...deferred, uiLanguage: 'en' },
+      { updateOpenAiCredentialCache: false }
+    )
+
+    const persisted = JSON.parse(readFileSync(settingsPath, 'utf8')) as Record<string, unknown>
+    expect(persisted.openaiApiKey).toBe('sk-legacy-pending-worker')
+    expect(persisted.uiLanguage).toBe('en')
+  })
+
+  it('legacy plaintext API keyはworkerが暗号化後、mainが最新JSONからfieldだけ除く', () => {
+    const settingsPath = join(electronMock.userDataDir, 'settings.json')
+    writeFileSync(settingsPath, JSON.stringify({
       openaiApiKey: 'sk-legacy', processingMode: 'cloud'
     }))
 
+    expect(loadSettings().openaiApiKey).toBe('')
+    const migrated = readOrMigratePersonalCredential(electronMock.userDataDir, safeStorage)
+    expect(migrated).toBe('sk-legacy')
+    setStoredOpenAiApiKey(migrated ?? '')
+    scrubLegacyOpenAiApiKey()
     expect(loadSettings().openaiApiKey).toBe('sk-legacy')
-    expect(readFileSync(join(electronMock.userDataDir, 'settings.json'), 'utf8'))
-      .not.toContain('sk-legacy')
+    expect(readFileSync(settingsPath, 'utf8')).not.toContain('sk-legacy')
     expect(readFileSync(join(electronMock.userDataDir, 'openai-api-key.bin'), 'utf8'))
       .not.toContain('sk-legacy')
   })

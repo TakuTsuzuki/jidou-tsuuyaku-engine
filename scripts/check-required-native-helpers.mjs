@@ -10,6 +10,12 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { BUILD_LIB_RELATIVE, MANIFEST_SCHEMA_VERSION, NATIVE_HELPERS } from './build-native-lib.mjs'
+import {
+  AUDIO_AEC_BEHAVIOR_MARKERS,
+  AUDIO_AEC_MANIFEST_SCHEMA_VERSION,
+  AUDIO_AEC_PATHS,
+  AUDIO_AEC_PROTOCOL
+} from './build-native-audio-aec.mjs'
 
 const rootArg = process.argv.find((arg) => arg.startsWith('--root='))
 const root = resolve(rootArg ? rootArg.slice('--root='.length) : process.cwd())
@@ -49,6 +55,7 @@ for (const [artifactId, expected] of Object.entries(NATIVE_HELPERS)) {
       manifest.buildLibPath !== BUILD_LIB_RELATIVE ||
       manifest.binaryPath !== binaryRelative ||
       manifest.sourceShaEmbedded !== (expected.placeholder !== null) ||
+      manifest.embeddedInfoPlist !== (typeof expected.embeddedInfoPlist === 'string') ||
       JSON.stringify(manifest.behaviorMarkers) !== JSON.stringify(expected.behaviorMarkers)) {
       throw new Error('manifest shape/owner mismatch')
     }
@@ -71,6 +78,80 @@ for (const [artifactId, expected] of Object.entries(NATIVE_HELPERS)) {
   } catch (error) {
     fail(manifestRelative, error)
   }
+}
+
+// WebRTC AEC3はRust/Cargoの固定prebuiltで、Swift helperとは異なるschemaを持つ。
+// 同じ配布境界でsource/lock/license/prebuilt/実配置bytesをすべて再照合する。
+try {
+  const manifest = JSON.parse(readFileSync(resolve(root, AUDIO_AEC_PATHS.manifest), 'utf8'))
+  const prebuiltManifest = JSON.parse(
+    readFileSync(resolve(root, AUDIO_AEC_PATHS.prebuiltManifest), 'utf8')
+  )
+  if (manifest.schemaVersion !== AUDIO_AEC_MANIFEST_SCHEMA_VERSION ||
+      manifest.artifactId !== 'audio-aec' || manifest.sourceKind !== 'cargo-prebuilt' ||
+      manifest.protocol !== AUDIO_AEC_PROTOCOL ||
+      JSON.stringify(manifest.behaviorMarkers) !== JSON.stringify(AUDIO_AEC_BEHAVIOR_MARKERS)) {
+    throw new Error('manifest shape/owner mismatch')
+  }
+  for (const key of Object.keys(AUDIO_AEC_PATHS)) {
+    if (manifest[key] !== AUDIO_AEC_PATHS[key]) throw new Error(`${key} path mismatch`)
+  }
+  const hashes = {
+    cargoTomlSha256: sha256(readFileSync(resolve(root, AUDIO_AEC_PATHS.cargoToml))),
+    cargoLockSha256: sha256(readFileSync(resolve(root, AUDIO_AEC_PATHS.cargoLock))),
+    sourceSha256: sha256(readFileSync(resolve(root, AUDIO_AEC_PATHS.source))),
+    licenseSha256: sha256(readFileSync(resolve(root, AUDIO_AEC_PATHS.license))),
+    thirdPartyNoticesSha256: sha256(
+      readFileSync(resolve(root, AUDIO_AEC_PATHS.thirdPartyNotices))
+    ),
+    abseilLicenseSha256: sha256(readFileSync(resolve(root, AUDIO_AEC_PATHS.abseilLicense))),
+    rebuildScriptSha256: sha256(readFileSync(resolve(root, AUDIO_AEC_PATHS.rebuildScript))),
+    mesonLauncherSha256: sha256(readFileSync(resolve(root, AUDIO_AEC_PATHS.mesonLauncher))),
+    abseilSourceSha256: sha256(readFileSync(resolve(root, AUDIO_AEC_PATHS.abseilSource))),
+    abseilPatchSha256: sha256(readFileSync(resolve(root, AUDIO_AEC_PATHS.abseilPatch))),
+    buildReceiptSha256: sha256(readFileSync(resolve(root, AUDIO_AEC_PATHS.buildReceipt))),
+    binarySha256: sha256(readFileSync(resolve(root, AUDIO_AEC_PATHS.binary)))
+  }
+  if (prebuiltManifest.schemaVersion !== 2 || prebuiltManifest.artifactId !== 'audio-aec' ||
+      prebuiltManifest.protocol !== AUDIO_AEC_PROTOCOL) {
+    throw new Error('prebuilt manifest owner/protocol mismatch')
+  }
+  for (const [key, value] of Object.entries(hashes)) {
+    if (manifest[key] !== value || prebuiltManifest[key] !== value) {
+      throw new Error(`${key} mismatch`)
+    }
+  }
+  const binary = readFileSync(resolve(root, AUDIO_AEC_PATHS.binary))
+  if ((statSync(resolve(root, AUDIO_AEC_PATHS.binary)).mode & 0o111) === 0 || !isMachO(binary)) {
+    throw new Error('not executable Mach-O')
+  }
+  for (const marker of AUDIO_AEC_BEHAVIOR_MARKERS) {
+    if (!binary.includes(Buffer.from(marker))) throw new Error(`binary lacks behavior marker: ${marker}`)
+  }
+  if (!binary.includes(Buffer.from(hashes.sourceSha256))) {
+    throw new Error('binary lacks exact embedded source SHA-256')
+  }
+  const receipt = JSON.parse(readFileSync(resolve(root, AUDIO_AEC_PATHS.buildReceipt), 'utf8'))
+  if (receipt.schemaVersion !== 1 || receipt.artifactId !== 'audio-aec' ||
+      receipt.target !== 'aarch64-apple-darwin' || receipt.sourceShaEmbedded !== true ||
+      receipt.buildCommand !== 'cargo build --release --locked --offline --target aarch64-apple-darwin' ||
+      receipt.meson !== '1.9.0' || receipt.binaryArchitectures !== 'arm64' ||
+      receipt.minimumMacOS !== prebuiltManifest.minimumMacOS ||
+      typeof receipt.ninja !== 'string' || receipt.ninja.length === 0) {
+    throw new Error('build receipt shape/toolchain mismatch')
+  }
+  for (const key of [
+    'cargoTomlSha256', 'cargoLockSha256', 'sourceSha256', 'licenseSha256',
+    'thirdPartyNoticesSha256', 'abseilLicenseSha256', 'rebuildScriptSha256',
+    'mesonLauncherSha256', 'abseilSourceSha256', 'abseilPatchSha256', 'binarySha256'
+  ]) {
+    if (receipt[key] !== hashes[key]) throw new Error(`build receipt ${key} mismatch`)
+  }
+  process.stdout.write(
+    `OK ${AUDIO_AEC_PATHS.manifest} source=${hashes.sourceSha256} binary=${hashes.binarySha256}\n`
+  )
+} catch (error) {
+  fail(AUDIO_AEC_PATHS.manifest, error)
 }
 
 // --- 検査3: vendor/bin全Mach-Oの deployment target(minos)がappの下限OSを超えないこと ---
