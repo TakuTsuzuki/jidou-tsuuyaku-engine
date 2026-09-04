@@ -30,10 +30,12 @@ const PERSONAL_SCRIPT_EXACT = new Set([
   'scripts/build-native-audio-record.mjs',
   'scripts/build-native-audio-setup.mjs',
   'scripts/build-native-audio-tap.mjs',
+  'scripts/build-native-audio-aec.mjs',
   'scripts/build-native-fn-listener.mjs',
   'scripts/build-native-lib.mjs',
   'scripts/build-native-llm-apple.mjs',
   'scripts/build-native-ninjamic-diagnostics.mjs',
+  'scripts/build-native-stt-apple.mjs',
   'scripts/build-native-translate-apple.mjs',
   'scripts/build-native-tts-apple.mjs',
   'scripts/build-required-native-helpers.mjs',
@@ -54,6 +56,7 @@ const PERSONAL_SCRIPT_EXACT = new Set([
   'scripts/materialize-whisper-release-assets.mjs',
   'scripts/ninjamic-diagnostics.swift',
   'scripts/preflight-dist.sh',
+  'scripts/rebuild-native-audio-aec.mjs',
   'scripts/simul-replay.ts',
   'scripts/speaker-embed-helper.cjs',
   'scripts/speaker-release-assets-lib.mjs',
@@ -61,11 +64,29 @@ const PERSONAL_SCRIPT_EXACT = new Set([
   'scripts/test-local-stack.ts',
   'scripts/test-tap.ts',
   'scripts/test-translate-local.ts',
+  'scripts/stt-apple.swift',
+  'scripts/tooling/audio-aec/meson',
   'scripts/translate-apple.swift',
   'scripts/tts-apple.swift',
   'scripts/verify-entitlements.sh',
   'scripts/verify-personal-billing.mjs',
   'scripts/whisper-release-assets-lib.mjs'
+])
+
+// Keep the Personal export closed over exactly the checked-in AEC build inputs.
+// A prefix allowlist would silently publish future native payloads, including target/.
+const PERSONAL_NATIVE_EXACT = new Set([
+  'native/audio-aec/ABSEIL_LICENSE',
+  'native/audio-aec/Cargo.lock',
+  'native/audio-aec/Cargo.toml',
+  'native/audio-aec/LICENSE',
+  'native/audio-aec/THIRD_PARTY_NOTICES.txt',
+  'native/audio-aec/prebuilt/macos-arm64/audio-aec',
+  'native/audio-aec/prebuilt/macos-arm64/build-receipt.json',
+  'native/audio-aec/prebuilt/macos-arm64/manifest.json',
+  'native/audio-aec/src/main.rs',
+  'native/audio-aec/vendor/meson-package-cache/abseil-cpp-20240722.0.tar.gz',
+  'native/audio-aec/vendor/meson-package-cache/abseil-cpp_20240722.0-3_patch.zip'
 ])
 
 export const PERSONAL_TEST_FILES = Object.freeze([
@@ -144,6 +165,9 @@ export function classifyPersonalSourcePath(path) {
       ? { export: true, reason: 'personal-test' }
       : { export: false, reason: 'unselected-test' }
   }
+  if (PERSONAL_NATIVE_EXACT.has(path)) {
+    return { export: true, reason: 'personal-native-input' }
+  }
   if (SOURCE_EXACT.has(path) || SOURCE_PREFIXES.some((prefix) => path.startsWith(prefix))) {
     return { export: true, reason: 'source' }
   }
@@ -214,7 +238,7 @@ export function classifyDownstreamChange(path) {
     path === 'CONTRIBUTING.md' ||
     path.startsWith('docs/')
   ) return 'personal-only'
-  if (path.startsWith('src/') || path.startsWith('tests/') || path.startsWith('scripts/')) {
+  if (path.startsWith('src/') || path.startsWith('tests/') || path.startsWith('scripts/') || PERSONAL_NATIVE_EXACT.has(path)) {
     return 'shared-candidate'
   }
   return 'other'

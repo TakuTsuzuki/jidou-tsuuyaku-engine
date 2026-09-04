@@ -15,6 +15,30 @@ describe('Personal source export boundary', () => {
     expect(classifyPersonalSourcePath('src/renderer/src/commercial/account.tsx')).toEqual({ export: false, reason: 'commercial-exclusive' })
   })
 
+  it('exports the complete Apple STT and AEC native build closure', () => {
+    const required = [
+      'scripts/build-native-audio-aec.mjs',
+      'scripts/build-native-stt-apple.mjs',
+      'scripts/rebuild-native-audio-aec.mjs',
+      'scripts/stt-apple.swift',
+      'scripts/tooling/audio-aec/meson',
+      'native/audio-aec/ABSEIL_LICENSE',
+      'native/audio-aec/Cargo.lock',
+      'native/audio-aec/Cargo.toml',
+      'native/audio-aec/LICENSE',
+      'native/audio-aec/THIRD_PARTY_NOTICES.txt',
+      'native/audio-aec/prebuilt/macos-arm64/audio-aec',
+      'native/audio-aec/prebuilt/macos-arm64/build-receipt.json',
+      'native/audio-aec/prebuilt/macos-arm64/manifest.json',
+      'native/audio-aec/src/main.rs',
+      'native/audio-aec/vendor/meson-package-cache/abseil-cpp-20240722.0.tar.gz',
+      'native/audio-aec/vendor/meson-package-cache/abseil-cpp_20240722.0-3_patch.zip'
+    ]
+    for (const path of required) expect(classifyPersonalSourcePath(path).export, path).toBe(true)
+    expect(classifyPersonalSourcePath('native/audio-aec/target/release/audio-aec').export).toBe(false)
+    expect(classifyPersonalSourcePath('native/future-private/input.bin').export).toBe(false)
+  })
+
   it('does not export operational evidence, credentials, internal plans, or unknown top-level files', () => {
     expect(classifyPersonalSourcePath('.env.commercial.example').export).toBe(false)
     expect(classifyPersonalSourcePath('test-results/commercial-staging/result.json').export).toBe(false)

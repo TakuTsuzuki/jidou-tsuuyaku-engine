@@ -3,7 +3,7 @@ id: engine/personal-source-sync
 type: design
 status: active
 tags: [release, security]
-updated: 2026-09-04
+updated: 2026-09-05
 ---
 
 # Personalソース同期
@@ -27,6 +27,9 @@ updated: 2026-09-04
 作業ツリーの`.env`、APIキー、未追跡ファイル、ローカル証跡を読むことはありません。
 
 allowlistは、Personalと共通の`src`、ビルド素材、必要なscript、選定済みtestだけを許可します。
+ネイティブ入力はprefixで広く許可せず、Apple STTのsource/build scriptと、WebRTC AECのsource、lock、
+license、固定prebuilt、receipt、オフライン再ビルド入力をexact pathで列挙します。`target/`や将来追加された
+未知のnative payloadは自動では共有しません。
 Commercial専用entry、認証、課金、relay、運用文書、実行証跡はdeny規則でも重ねて拒否します。
 未知のトップレベルファイルは自動追加しません。
 
