@@ -34,7 +34,6 @@
 | TCC revoke/regrant、real-cloud network chaos、Kimi外部レビュー | 未取得 | owner(TCC操作)+engine |
 | Phase 9 composition root分割 | 未着手。`UiIpcRegistry`→`BillingRuntime`→`AudioRuntime`の順でmove-only、各commitでfull green | engine(自走可) |
 | P10-5 追い掛け文字起こし / P10-7 NinjaMic 3層診断 | 契約(時間幅・dedupe・順序 / state union・copy)が未裁定。裁定前に実装しない | **owner裁定** |
-| S17-1 `StreamingResampler` carry保持 | 未検証。壊れるとチャンク境界のプチプチ/ピッチずれが出るがE2Eは通る | engine(自走可) |
 | S33-4b `out=8/played=0` 1回観察 | 未切り分け。ログはgitignore配下(`data/e2e-logs/2026-08-15-v11-flake-watch/`) | engine(要再現) |
 | T58 FlowMonitor `playback-stalled` 誤発火 | 未着手。[TASKS.md](TASKS.md) が正 | engine(実地データ待ち) |
 | Boost不可理由のUI常時表示 / failed訳の可視化+再試行導線 | 未実装。S61の状態モデル(root PROCESSING-MODE-STATE-MODEL)へ再定義してから | engine |
@@ -95,6 +94,7 @@
 | 2026-09-04 | S62 Apple SpeechAnalyzer端末内STT(Whisperへfail-open)。Personal β候補・source export境界 | SPECS S62 / [PERSONAL-SOURCE-SYNC](PERSONAL-SOURCE-SYNC.md) |
 | 2026-09-05 | S64 WebRTC AEC3(system tap=far-end)。S55を全editionへ拡張 | SPECS S64 / runlogs/RUNLOG-SPEAKER-ECHO-RECOVERY |
 | 2026-09-05 | S49-4 cloud議事録モデル選定gate(`minutesQualityGate`+`eval:minutes-models`)。WIP `codex/personal-polish-integration`の残りはmaster別経路で解決済みのため不採用 | SPECS S49-4 / runlogs/RUNLOG-MINUTES-QUALITY-2026-09-03 |
+| 2026-09-06 | S17-1 `StreamingResampler` carry保持を本番クラス抽出+swiftc harnessで検証(欠陥なし。変異注入で検出力確認) | SPECS S17-1 / `tests/streamingResampler.test.ts` |
 | 2026-09-05 | S63 OWNER同意済みローカル音声回帰gate(R27/CORE-8/AP-67。公開CI=synthetic、OWNER端末=`gate:local-corpus`) | SPECS S63 / root SECURITY-PRIVACY §4.4 / root LOCAL-AUDIO-CORPUS監査 |
 
 決済トラックのengine側責務と server 契約版(openapi 0.5.0 / asyncapi 0.4.0 / openapi-llm 1.3.0)は
