@@ -33,4 +33,9 @@ describe('ブースト確認', () => {
     expect(screen.getByRole('dialog', { name: '同時通訳のためにブースト' })).toBeVisible()
     expect(screen.getByRole('button', { name: 'ブーストして同時通訳を開始' })).toBeVisible()
   })
+
+  it('OpenAI APIの学習利用を既定値として正確に表示する', () => {
+    render(<BoostConfirmDialog onConfirm={() => undefined} onClose={() => undefined} />)
+    expect(screen.getByText('OpenAI APIへ送信された会議データは、既定ではAIモデルの学習に使われません。')).toBeVisible()
+  })
 })

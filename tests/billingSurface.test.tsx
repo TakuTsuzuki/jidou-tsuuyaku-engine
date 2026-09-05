@@ -104,7 +104,7 @@ describe('T103 Phase B shared AccountBillingSurface', () => {
     expect(close).toHaveBeenCalledTimes(1)
   })
 
-  it('owner-5のsubscription＋prepaid設計と3 mode見積を表示し、旧packを販売しない', async () => {
+  it('owner-8のFIX済み赤字防止型subscription＋prepaid設計と3 mode見積を表示し、旧packを販売しない', async () => {
     const user = userEvent.setup()
     renderSurface({ runway: {
       rateCardVersion: 'rate-v1', inputWindowSeconds: 60, refillIntervalSeconds: 5,
@@ -122,20 +122,16 @@ describe('T103 Phase B shared AccountBillingSurface', () => {
     expect(screen.getByText('同時通訳 約33分')).toBeVisible()
     const priceCard = screen.getByRole('heading', { name: '料金プラン' }).closest('section')!
     expect(within(priceCard).getByText('Free')).toBeVisible()
-    expect(within(priceCard).getByText(/最初の30日は無制限・以降は毎月2時間/u)).toBeVisible()
-    expect(within(priceCard).getByText('Light')).toBeVisible()
+    expect(within(priceCard).getByText(/端末内：毎月6時間/u)).toBeVisible()
+    expect(within(priceCard).getByText('Personal')).toBeVisible()
     expect(within(priceCard).getByText('Pro')).toBeVisible()
     expect(within(priceCard).getByLabelText('3,980円')).toBeVisible()
-    await user.click(within(priceCard).getByRole('button', { name: '3×' }))
-    expect(within(priceCard).getByText('Pro 3×')).toBeVisible()
-    expect(within(priceCard).getByLabelText('12,800円')).toBeVisible()
     const prepaid = within(priceCard).getByRole('list', { name: 'プリペイド価格' })
-    for (const amount of ['2,000円', '5,600円', '8,500円', '16,000円']) {
+    for (const amount of ['3,000円', '9,000円', '15,000円', '30,000円']) {
       expect(within(prepaid).getByLabelText(amount)).toBeVisible()
     }
     expect(within(priceCard).queryByText(/分のクレジット/u)).toBeNull()
     expect(within(priceCard).queryByText(/旧検証条件/u)).toBeNull()
-    await user.click(within(priceCard).getByRole('button', { name: '標準' }))
     await user.click(within(priceCard).getByRole('button', { name: /年払い/u }))
     expect(within(priceCard).getByRole('button', { name: /年払い/u })).toHaveAttribute('aria-pressed', 'true')
     expect(within(priceCard).getByLabelText('39,800円')).toBeVisible()
@@ -152,21 +148,16 @@ describe('T103 Phase B shared AccountBillingSurface', () => {
     expect(screen.queryByText(/この画面と決済中も、会議・文字起こし・議事録/u)).toBeNull()
   })
 
-  it.each(['ja-JP', 'en-US', 'ar-EG'] as const)('%sのPriceCardはowner-5価格と見積時刻/timezoneを表示する', async (locale) => {
-    const user = userEvent.setup()
+  it.each(['ja-JP', 'en-US', 'ar-EG'] as const)('%sのPriceCardはowner-8のFIX価格と見積時刻/timezoneを表示する', (locale) => {
     renderSurface({ locale, timeZone: 'Asia/Tokyo' })
     const priceCard = screen.getByRole('heading', { name: '料金プラン' }).closest('section')!
-    for (const amountJpy of [390, 3_980, 16_000]) {
+    for (const amountJpy of [390, 3_000, 3_980, 9_000, 15_000, 30_000]) {
       const accessible = new Intl.NumberFormat(locale, {
         style: 'currency', currency: 'JPY', currencyDisplay: 'name', maximumFractionDigits: 0
       }).format(amountJpy)
       expect(within(priceCard).getByLabelText(accessible)).toBeVisible()
     }
-    await user.click(within(priceCard).getByRole('button', { name: '3×' }))
-    const x3Accessible = new Intl.NumberFormat(locale, {
-      style: 'currency', currency: 'JPY', currencyDisplay: 'name', maximumFractionDigits: 0
-    }).format(12_800)
-    expect(within(priceCard).getByLabelText(x3Accessible)).toBeVisible()
+    expect(within(priceCard).queryByRole('button', { name: '3×' })).toBeNull()
     const estimate = within(priceCard).getByText(/見積計算:/u).querySelector('time')
     expect(estimate?.textContent).toBe(new Intl.DateTimeFormat(locale, {
       dateStyle: 'medium', timeStyle: 'medium', timeZone: 'Asia/Tokyo'
@@ -241,7 +232,7 @@ describe('T103 Phase B shared AccountBillingSurface', () => {
     expect(screen.queryByRole('button', { name: '正式料金の提供前です' })).toBeNull()
     expect(screen.queryByText(/Stripeを開く/u)).toBeNull()
     expect(screen.getByText(/プレビュー · 購入不可/u)).toBeVisible()
-    expect(document.querySelector('[data-pricing-policy="pricing-2026-09-03-owner-5"]')).toBeTruthy()
+    expect(document.querySelector('[data-pricing-policy="pricing-2026-09-05-owner-8"]')).toBeTruthy()
     expect(screen.queryByText(/検証用の旧課金フロー/u)).toBeNull()
     expect(screen.queryByText(PERSONAL_REFERENCE_NOTICE)).toBeNull()
   })

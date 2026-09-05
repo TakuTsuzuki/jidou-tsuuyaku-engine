@@ -177,7 +177,6 @@ export function AccountBillingSurface({
   const [announcement, setAnnouncement] = useState<string | null>(null)
   const [reopening, setReopening] = useState(false)
   const [pricingInterval, setPricingInterval] = useState<'month' | 'year'>('month')
-  const [proSize, setProSize] = useState<'standard' | 'x3'>('standard')
   const reopenFlightRef = useRef(false)
   const reopenBlockedUntilRef = useRef(0)
   const purchaseStatus = statusCopy(state, english)
@@ -317,25 +316,19 @@ export function AccountBillingSurface({
               </div>
               <div className="pricing-plan-grid">
                 {currentPricing.plans[pricingInterval].map((plan) => {
-                  const variants = 'variants' in plan ? plan.variants : undefined
-                  const displayed = variants?.[proSize] ?? plan
-                  const displayedPriceJpy = displayed.priceJpy ?? 0
+                  const displayedPriceJpy = plan.priceJpy
                   const formattedPlanPrice = formatJpy(displayedPriceJpy, locale)
                   return <article key={plan.id} className={plan.recommended ? 'is-recommended' : undefined}>
-                  <div><strong>{displayed.name}</strong>{plan.recommended && <small>{t('おすすめ', 'Recommended')}</small>}</div>
-                  {variants && <div className="pricing-pro-size" role="group" aria-label={t('Proの利用規模', 'Pro usage size')}>
-                    <button type="button" aria-pressed={proSize === 'standard'} onClick={() => setProSize('standard')}>{t('標準', 'Standard')}</button>
-                    <button type="button" aria-pressed={proSize === 'x3'} onClick={() => setProSize('x3')}>3×</button>
-                  </div>}
+                  <div><strong>{plan.name}</strong>{plan.recommended && <small>{t('おすすめ', 'Recommended')}</small>}</div>
                   <p><b aria-label={displayedPriceJpy === 0 ? t('無料', 'Free') : formattedPlanPrice.accessible}>{displayedPriceJpy === 0 ? '¥0' : formattedPlanPrice.visual}</b><span>{displayedPriceJpy === 0 ? '' : pricingInterval === 'month' ? t(' / 月', ' / month') : t(' / 年', ' / year')}{t('（税込）', ' (tax included)')}</span></p>
                   <ul>
-                    <li>{t(`端末内：${displayed.local}`, `On-device: ${displayed.local === '無制限' ? 'unlimited' : 'unlimited for 30 days, then 2 hours/month'}`)}</li>
-                    <li>{t(`ブースト：${displayed.cloud}`, `Boost: ${displayed.cloud === '必要時にプリペイド' ? 'prepaid when needed' : displayed.cloud === '毎月20分相当' ? 'about 20 minutes/month' : displayed.cloud === '毎月約4.5時間相当' ? 'about 4.5 hours/month' : 'about 15 hours/month'}`)}</li>
+                    <li>{t(`端末内：${plan.local}`, `On-device: ${plan.local === '無制限' ? 'unlimited' : '6 hours/month'}`)}</li>
+                    <li>{t(`ブースト：${plan.cloud}`, `Boost: ${plan.cloud === '込み枠なし' ? 'not included' : '2 hours/month'}`)}</li>
                   </ul>
                 </article>})}
               </div>
               <div className="pricing-prepaid">
-                <div><strong>{t('必要なときだけ追加', 'Top up only when needed')}</strong><span>{t('Pro / Pro 3×は追加分 ¥1,000 / 時間', 'Pro / Pro 3× additional time: ¥1,000 / hour')}</span></div>
+                <div><strong>{t('必要なときだけ追加', 'Top up only when needed')}</strong><span>{t('Free / Personalは¥3,000 / 時間、Proは¥2,000 / 時間', 'Free / Personal: ¥3,000 / hour; Pro: ¥2,000 / hour')}</span></div>
                 <ul aria-label={t('プリペイド価格', 'Prepaid prices')}>
                   {currentPricing.prepaid.map((pack) => {
                     const formattedPackPrice = formatJpy(pack.priceJpy, locale)
