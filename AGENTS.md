@@ -113,12 +113,13 @@ npm run setup:models # whisperモデルの事前取得(任意。実行時はuser
 
 ```
 src/main/            Electronメイン(パイプライン・設定・ホットキー・音声ルーティング)
-  index.ts           composition root(約2,600行。Phase 9で分割予定)
+  index.ts           composition root(200行。app lifecycle+3 runtimeのboot順序のみ=S65)
+  runtime/           UiIpcRegistry(窓・hotkey・全IPC登録)/ BillingRuntime(Boost状態機械・relay・課金)/ AudioRuntime(listen/speak/tap/mic/AEC/言語runtime)/ compositionState(共有live binding)+ meeting runtime coordinator・utterance scope(S52/S61)
   listen.ts          相手ch+自分ch(me)の書き起こし→翻訳→議事録
   speak.ts           通訳状態機械(idle/recording/translating/speaking + live)
   audioPlan.ts       ルーティング計画の純関数 / audioSetup.ts が実行系
   audio/             ingest(CORE-2ロスレス取込)/ micFeed / acousticEcho(S64 AEC3)/ pcmPlayer
-  kernel/ runtime/   meeting runtime coordinator・utterance scope・processing state(S52/S61)
+  kernel/            epoch registry・outcome・residual ledger
   language/          Language Settings V2(Core 12 preferences・capability)
   pipeline/stt/      SttProvider + OpenAI Realtime + Apple SpeechAnalyzer(S62)+ ch別whisper縮退 + scheduler
   pipeline/translate/ appleMt(lane別)/ openai / realtimeSpeech

@@ -634,7 +634,7 @@ engine文書は実装上の差し込み方と縮退だけを所有し、wire sch
 | ID | 仕様 | テスト |
 |---|---|---|
 | S43-1 | セグメント結合(R17)に上限を設ける: 結合後の累積時間≤15秒・累積文字数≤300。上限超過は結合せず新セグメントとして開始する。上限のない結合はgap<2秒の連鎖(whisper強制分割直後はgap=0)で永久成長し、巨大文の一括翻訳が確定訳の到着を発話から線形に遅らせた | `segmentMerge.test.ts` |
-| S43-2 | 保留中の実効processingMode(pendingProcessingMode)は、Speak idle遷移に加えて**録音開始境界でも適用する**。設定UIの「次のセッションから反映します」と反映点を一致させる(通訳機能を使わないユーザーでも停止→開始で反映される) | 配線(index.ts LISTEN_START prepareMeeting)。判定純関数は`processingModeSave.test.ts` |
+| S43-2 | 保留中の実効processingMode(pendingProcessingMode)は、Speak idle遷移に加えて**録音開始境界でも適用する**。設定UIの「次のセッションから反映します」と反映点を一致させる(通訳機能を使わないユーザーでも停止→開始で反映される) | 配線(`AudioRuntime.startListening`のprepareMeeting。S65)。判定純関数は`processingModeSave.test.ts` |
 | S43-3 | 録音セッション境界(停止→開始)は会話状態の**単一リセット表**(`resetConversationState`)を通す: threadGeneration++・翻訳ジョブ/pending/latestFinalSegments・ContextStore・議事録生成器・結合状態。停止間際のin-flight翻訳は新セッションのUI・store・保存へ届かない | `listenSessionBoundary.test.ts`(変異注入で2件落ちを確認済み) |
 | S43-4 | meレーン(whisper)の表示時刻もremoteと同じく最初のSTTイベントで壁時計へアンカーし、S19-3/S35-3(Listen開始起点の壁時計経過)へ全レーン統一する。me STTセッション再作成時はアンカーを張り直す | `listenSessionBoundary.test.ts`(変異注入で1件落ちを確認済み) |
 | S43-5 | rendererは録音の開始遷移(listening false→true)で発言ログを空にする(新しい会議)。startMsはセッション相対のため、持ち越すとstartMsソート(S1-13)が旧セッション行を新セッション行間へ差し込む。停止中の読み返しは保持 | `listenSessionBoundary.test.ts`(純関数`transcriptAfterListeningChange`) |
@@ -716,7 +716,7 @@ S1-12(v4)とS6-9改2の更新も本waveによる。
 | S51-1 | **(W1)whisper同梱バイナリは可搬rpathで固定する**: materialize時にLC_RPATHから絶対パスを除去して`@loader_path`を付与し、ad-hoc再署名後のバイトをsha256固定する。資産検査はバイト一致に加え**LC_RPATHの絶対パス不在とwhisper-serverの実行ロードsmoke**を必須にする(バイト固定だけでは壊れたバイトを正として保存する)。既存資産が検査に落ちたらmaterializeは再ビルドへフォールバックする | `whisperReleaseAssets.test.ts`+`check-whisper-release-assets.mjs`(負のoracle=旧バイトでFAIL実証済み) |
 | S51-2 | **(J-3)speaker-embedヘルパーはNODE_PATHで解決起点を明示する**: dev=`<root>/node_modules`、packaged=`<Resources>/app.asar/node_modules`。解決失敗のエラーには探索起点を含め、JIDO_DEBUGでready/起点を観測できる | `speakerEmbedResolution.test.ts` |
 | S51-3 | **(J-9)配布版はswiftcへfallbackしない(P23のクラス適用完了)**: audio-setup / fn-listener / llm-apple / translate-apple / tts-appleの5系統は、packaged判定下でバイナリ存在+実行可否のみ検査し、欠落は各系統の既存エラー経路(例外/onStatus/デグレード)へ落とす。devのmtimeリビルドは維持 | `packagedSwiftHelpers.test.ts` |
-| S51-4 | **(J-6)mainの最終防衛線と破棄済みwindow送信の排除**: `index.ts`は`webContents.send`を直接呼ばず`sendToWindow`/`withUsableWindow`を通す(機械検査)。cockpitは'closed'でnull化。uncaughtException/unhandledRejectionはlast-resortハンドラで記録+継続し、ダイアログ全死を作らない | `mainProcessHardening.test.ts`+`ipcSend.test.ts` |
+| S51-4 | **(J-6)mainの最終防衛線と破棄済みwindow送信の排除**: composition root(`index.ts`+`runtime/{UiIpcRegistry,BillingRuntime,AudioRuntime,compositionState}.ts`)は`webContents.send`を直接呼ばず`sendToWindow`/`withUsableWindow`を通す(機械検査)。cockpitは'closed'で`setCockpit(null)`。uncaughtException/unhandledRejectionはlast-resortハンドラで記録+継続し、ダイアログ全死を作らない | `mainProcessHardening.test.ts`+`ipcSend.test.ts` |
 | S51-5 | **(J-7/CORE-5)relay `translation_result`の言語validatorは生成済みwire言語集合から導出する**: ハードコード列挙(ja/en/zh)を残さない。未知言語は拒否 | `relay.test.ts`(ko/zh通過・未知拒否) |
 | S51-6 | **lifecycle終端情報は内部観測専用**(2026-08-30ユーザー裁定): 発話ごとの`speechOutcome`/`translationOutcomes`はjournal・停止時集約(S47-4)・effect gating(P22)にのみ使い、**顧客向け表面(発言ログUI・議事録LLM入力・transcript.md書き出し)へラベルを出さない**。「日本語訳完了(OpenAI, 75 bytes)」等の内部ラベルが4面に漏れていた実地事故の再発防止。outcomeだけの確定はLiveMinutesの再カバレッジも起こさない | `transcriptPaneListening.test.tsx`+`liveMinutesCoverage.test.ts`+`transcriptMarkdown.test.ts` |
 
@@ -733,8 +733,8 @@ S1-12(v4)とS6-9改2の更新も本waveによる。
 | S52-3 | **live realtime WSの故障3クラスの可視化・有界化**: (a)沈黙WSはheartbeat(`config.speak.realtime.heartbeatIntervalMs`)で検知→terminate→既存transport終端通知→再接続機構へ合流(「同時通訳ONのまま相手に無音」の遮断) (b)再接続エピソードの初回失敗で1回だけ「再接続中(この間の発話は通訳されません)」を通知し、正常イベント復帰でエピソードを畳む(3連続失敗の停止メッセージは従来どおり) (c)WS open前の音声キューは`preOpenQueueMaxFrames`(30s)で有界、超過は古い方から破棄 | `realtimeSpeech.test.ts`+`liveReconnectNotice.test.ts` |
 | S52-4 | **retryable翻訳失敗の自動drain**: pendingTranslateへ積んだ契機で単一の有界タイマー(`config.listen.translator.pendingRetryMs`=30s)が既存drain処理(refreshProvidersと共通の`drainPendingTranslations`)を呼び、API瞬断回復後に自動で訳を確定させる。世代ガードで会議跨ぎ発火を遮断、resetで破棄 | `pendingTranslateDrain.test.ts` |
 | S52-5(v2) | **relay復帰時のlive自動再開を禁止**: relay断時は同時通訳の送出・AI残音・音声routeを閉じ、復帰時はBoost本体のcloud laneだけを再開する。相手へ音声を出す同時通訳は、停止reasonや回復までの時間を問わず、ユーザーの新しい明示ONだけで再開する | `meetingProcessingMode.test.ts` + `speakRecovery.test.ts` + `relay.test.ts` |
-| S52-6 | **スレッド初期化も録音4系統を閉じる**: THREAD_RESETはトグルOFF(RECORDING_SET)と同じくAI 2系統(逐次/live)の`disableRecordingPersistence`を必ず呼ぶ(listen側2系統はresetThread内)。閉じ漏れはlive継続中の訳音声が「録音OFF表示」のまま旧会議フォルダへ書かれ続けるS47違反(監査所見) | `recordingOptIn.test.ts`(既存)+index.ts配線 |
-| S52-7 | **commercial配布物の無構成起動は明示エラー**: `app.isPackaged`かつcommercial editionでrelay実行時構成(authority)が無い場合、起動時にエラーダイアログを表示する(無言でBYOKの顔に縮退させない。会議機能はローカルで続行) | index.ts配線(factory実走J-4/J-5で実機確認) |
+| S52-6 | **スレッド初期化も録音4系統を閉じる**: THREAD_RESETはトグルOFF(RECORDING_SET)と同じくAI 2系統(逐次/live)の`disableRecordingPersistence`を必ず呼ぶ(listen側2系統はresetThread内)。閉じ漏れはlive継続中の訳音声が「録音OFF表示」のまま旧会議フォルダへ書かれ続けるS47違反(監査所見) | `recordingOptIn.test.ts`(既存)+`AudioRuntime.resetThread`配線(S65) |
+| S52-7 | **commercial配布物の無構成起動は明示エラー**: `app.isPackaged`かつcommercial editionでrelay実行時構成(authority)が無い場合、起動時にエラーダイアログを表示する(無言でBYOKの顔に縮退させない。会議機能はローカルで続行) | `BillingRuntime.bootCommercialEdition`配線(S65。factory実走J-4/J-5で実機確認) |
 | S52-8 | **配布署名: 単体実行ヘルパーはappと同じentitlementsで署名する**: AppPackagingManifestのmach-o-leafのうちライブラリ(.dylib/.node)以外は`entitlementMode: 'exact-profile'`(audio-input含む)。Hardened Runtime+entitlements空のヘルパーはtccdがプロンプトなしでマイク拒否する(S40-1と同クラス。ローカル署名の--deepでは露見しない) | `artifactFactory.test.ts`(S52-8) |
 | S52-9 | **NinjaMic.pkgの配布ゲート**: commercial-liveのパッケージ開始時に系譜sidecarの`distributionAllowed: true`を要求し、無署名preflight pkgの同梱を公証段でなくパッケージ開始時に落とす | `artifactFactory.test.ts`(S52-9) |
 | S52-10 | **ネイティブヘルパーの系譜検査をクラス適用(F-4)**: `audio-feed`/`audio-tap`/`audio-record`もP23系譜方式(`build-native-lib.mjs`のNATIVE_HELPERSテーブル+SHA manifest)でソースから再現ビルドし、`check-required-native-helpers.mjs`が現行11ヘルパーのstale binaryと、**vendor/bin全Mach-Oのminos ≦ `build.mac.minimumSystemVersion`(=26.0)** を検査する(minos 26.0のヘルパーをLSMinimumSystemVersion 12.0のappが同梱していた監査所見F-1の再発防止)。旧audio-feedバイナリは`--device-uid`無視で別デバイス誤配線し得た(実害経路) | `node scripts/check-required-native-helpers.mjs`+`npm run test:tap` |
@@ -810,6 +810,18 @@ S55-2/S55-4の保存側境界も同じである。Personalの明示API key保存
 | S63-3 | AEC後のremote/me exact pairを同じmonotonic originからscenario指定の20ms/50ms cadenceで実時間送信する。端数frameは捨てずzero paddingもせず、再結合SHA-256で20ms/50msの両方をbyte-exact検査する。実`LocalWhisperStt`のme専用VADはmanifestの`pipeline.meVadAbsMinRms`と製品S62設定を一致させ、finalを`gateSttEvent`、`LogArbiter`、cross-lane echo、実`AppleTranslator`へ通す。本文はメモリ内でのみ使う。出力はcount、cadence/clock/drop/latency/process指標、content digest、manifest hashのみとする | `localCorpusReplay.test.ts` + `test:corpus:synthetic` + `gate:local-corpus` |
 | S63-4 | runnerはloopbackの空きportを取り、`allowPortTakeover=false`で競合時に非所有PIDをkillせず`RED`へ閉じる。回帰中に起動したWhisper/translation PIDだけを追跡し、dispose後5秒で残る場合はそのPIDだけを強制停止してprocess leakを`RED`にする。動作中アプリの既定port/PID、音声device、会議、production、paymentに作用しない | `serverPool.test.ts` + `appleMt.test.ts` + OWNER端末local gateのleak=0 |
 | S63-5 | `local-probe`は実コーパス/実AEC/STT/translation helper不在をtyped `SKIP`とするが、`owner-release`は同じ不在、一部scenario指定、digest未設定/不一致を`RED`非ゼロとする。digestは1〜4個のexact SHA-256 allowlistに限定し、非決定的な実helperの有限な既知出力以外を受理しない。公開CIはsyntheticだけを実行しrawを持たない。`build-edition.sh`とartifact factoryの全実buildは、materialize/packageより前に同じOWNER-local gateを必須化し、fixture-effect-zeroだけを除外する | `localCorpusReleaseGate.test.ts` + `.github/workflows/local-corpus.yml` |
+
+### S65. composition root分割(Phase 9、2026-09-06、move-only)
+
+前提(CORE-0b): `src/main/index.ts`は約2,600行に全配線が集中し、変更のたびに音声・課金・UIの
+関数が同じ閉包を共有していた。plan.md Phase 9の裁定どおり、**挙動・IPC channel名・閾値・
+副作用の順序を一切変えず**に物理分割した。証跡: [RUNLOG-PHASE9](runlogs/RUNLOG-PHASE9-COMPOSITION-ROOT-2026-09-06.md)。
+
+| ID | 仕様 | テスト |
+|---|---|---|
+| S65-1 | **所有分割**: `index.ts`(200行以下)はapp lifecycle(last-resort handler・single instance・lifecycle journal・startup-fatal・guarded quit・window-all-closed)と、`whenReady`内で3 runtimeのboot関数を**旧inlineブロックと同じ順序**で呼ぶsequencerだけを持つ(R10)。`runtime/UiIpcRegistry.ts`=BrowserWindow/caption rail/hotkey/quick caption/Language V2 service/**全`ipcMain.handle`登録**、`runtime/BillingRuntime.ts`=commercialEdition・relay/provider bootstrap・cloud authority hooks・Boost/processing-mode状態機械・通知・purchase recovery・deep link、`runtime/AudioRuntime.ts`=listen/speak/tap/AEC/mic/whisper model/言語runtime/`prepareFeatureStart`/`startListening`/音声IPC本体。旧module-scope変数のうち複数runtimeが読むものは`runtime/compositionState.ts`のES live binding(+setter)に置き、関数本体は移動前と同一テキスト | `uiIpcRegistry.test.ts`+`mainProcessHardening.test.ts`+`lifecycleJournal.test.ts`+`quitGuard.test.ts`(index.ts単体)+各source guard(`tests/helpers/compositionRoot.ts`経由でindex+runtimeの連結を読む) |
+| S65-2 | **IPC registry oracle**: 製品IPC(R2M 36ch+Language V2の4ch)は`UiIpcRegistry`だけが`IPC.R2M.*`定数で`trustedIpcMain`に登録し、集合は分割前の`index.ts`が登録していた集合と一致する。`index.ts`は`ipcMain`を一切持たない。edition固有の`COMMERCIAL_*`は従来どおり`commercialEdition.install()`が所有し対象外。wrapperの引数個数は旧inline handlerと同じ(`trustedIpcMain`のpayload形状ガードを変えない) | `uiIpcRegistry.test.ts` |
+| S65-3 | **依存方向**: `UiIpcRegistry`はBilling/Audioをimportせず、`index.ts`が`bindUiIpcRegistry(billing.uiRegistryDeps)`と`registerIpcHandlers({...audio.ipcPorts, ...billing.ipcPorts})`で接続する。`AudioRuntime`→`BillingRuntime`→`compositionState`は一方向で、Billing→Audioは`compositionState.prepareFeatureStart`(Audioが公開)越しのみ。runtime間の循環importを新設しない | `uiIpcRegistry.test.ts`(registryのruntime import禁止)+typecheck |
 
 ## H. 検証・E2E
 
