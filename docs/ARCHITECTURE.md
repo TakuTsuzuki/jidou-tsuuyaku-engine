@@ -61,9 +61,13 @@
   migration/history読込に限り、新会議へ渡さない。me STTは保存済み`selfLanguage`のexact hintで認識し(S1-1 v4 / AP-60)、意味ゲートを通す
 - **短窓・効果音の共通ノイズゲート**: LocalWhisperは有声0.4秒未満を推論前に破棄し、remote/meの
   finalは効果音表記とWhisper定型ノイズをUI・翻訳・議事録へ流さない
-- **発言ログは併記が既定**。確定セグメントの訳は
-  `TranscriptSegment.translations[lang]` に持つ。表示は「併記 / 原文 / 相手 / 自分」の4ボタンで切り替える
-  (`src/renderer/src/components/TranscriptPane.tsx`。`TranscriptView`は型名)
+- **発言ログは`訳＋原文`が既定**。
+  確定セグメントの訳は`TranscriptSegment.translations[lang]`に両発話lane分を保持する。
+  表示形式`訳＋原文`/`原文`と発話者`両方`/`相手のみ`/`自分のみ`は別の状態である。
+  表示filterはrendererの純粋射影に限定し、ContextStore、session log、議事録入力を変更しない。
+- **既存字幕の再翻訳は優先queueを通す**。
+  remote/meは独立laneとし、同laneでliveをbackfillより優先し、backfillをnewest-firstに取り出す。
+  各workは会議generation、言語revision、対象言語を捕捉し、旧revisionのdeltaと保存を破棄する。
 - **自分の声も常時ロギング(S7-1/S17-5)**: live外は実マイクを第2のSTTセッションで書き起こし、
   live中はS-TがS-Vのinput/output transcriptを購読する。どちらも話者`me`としてログ・議事録へ合流する。
   フレームの振り分け(recordingはSpeak/idleはme-whisper/liveはどちらにも流さない)は
