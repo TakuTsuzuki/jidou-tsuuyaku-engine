@@ -1,8 +1,8 @@
 ---
 id: engine/runlog-phase9-composition-root-2026-09-06
-type: runlog
+type: handover
 status: active
-tags: [main, ipc, billing, audio, refactor, e2e]
+tags: [audio, billing, ui, ipc, e2e]
 updated: 2026-09-06
 ---
 
