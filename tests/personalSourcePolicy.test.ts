@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import {
   classifyPersonalSourcePath,
@@ -59,6 +60,14 @@ describe('Personal source export boundary', () => {
     expect(classifyPersonalSourcePath('tests/helpers/commercialAccountMock.ts').export).toBe(false)
     expect(classifyPersonalSourcePath('confidential/new-plan.md').export).toBe(false)
     expect(classifyPersonalSourcePath('future-secret.txt').export).toBe(false)
+  })
+
+  it('grants the secret scanner read-only access to pull request commits', () => {
+    const workflow = readFileSync(
+      resolve(import.meta.dirname, '../scripts/personal-source/templates/ci.yml'),
+      'utf8'
+    )
+    expect(workflow).toContain('permissions:\n  contents: read\n  pull-requests: read')
   })
 
   it('rejects path traversal and a semantically forbidden path even when the rest of the snapshot is valid', () => {
