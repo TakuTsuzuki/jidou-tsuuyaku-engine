@@ -163,11 +163,12 @@ describe('LF-16 initial feature selection', () => {
 
   it('production handlers call the guard immediately before each feature and relay has a startMeeting owner', () => {
     const source = readCompositionRoot()
-    const start = source.slice(source.indexOf('const startListening'), source.indexOf('IPC.R2M.RECORDING_SET'))
-    const consecutive = source.slice(source.indexOf('speak.beforeConsecutiveStart'), source.indexOf('IPC.R2M.SPEAK_COMMIT'))
+    // Phase 9: bodies live in AudioRuntime; markers are the neighbouring declarations there
+    const start = source.slice(source.indexOf('const startListening'), source.indexOf('export async function setRecording'))
+    const consecutive = source.slice(source.indexOf('speak.beforeConsecutiveStart'), source.indexOf('void audioDeviceStatus().then(publishDeviceStatus)'))
     const simultaneous = source.slice(
       source.indexOf('const simultaneousIntentHandler'),
-      source.indexOf('IPC.R2M.STATUS_GET')
+      source.indexOf('export function retrySttModel')
     )
     expect(start).not.toContain('prepareTranslationFeatureStart')
     expect(start).toContain('listen.setInitialCapabilitySelection(null)')
@@ -191,7 +192,7 @@ describe('LF-16 initial feature selection', () => {
     const source = readCompositionRoot()
     const boundary = source.slice(
       source.indexOf('const switchBoundary = new SpeakLanguageSwitchBoundary'),
-      source.indexOf('languageRuntime = new LanguageRuntimeCoordinator')
+      source.indexOf('const runtimeCoordinator = new LanguageRuntimeCoordinator')
     )
     expect(boundary).not.toContain('applySelection: async () => undefined')
     expect(boundary).toContain("pending.applications.local.kind === 'required'")

@@ -387,7 +387,7 @@ describe('Start IPCは翻訳・言語・課金gateから独立する', () => {
     const source = readCompositionRoot()
     const startHandler = source.slice(
       source.indexOf('const startListening'),
-      source.indexOf('IPC.R2M.RECORDING_SET')
+      source.indexOf('export async function setRecording')
     )
     expect(startHandler).not.toContain('expectedSnapshotRevision')
     expect(startHandler).not.toContain('languageBootstrap.controller.canStart')
@@ -395,7 +395,7 @@ describe('Start IPCは翻訳・言語・課金gateから独立する', () => {
     expect(startHandler).not.toContain('authorizeCloudAttempt')
     expect(startHandler).not.toContain('recoverPurchaseSingleFlight')
     expect(startHandler).toContain('startRecordingCore(input')
-    expect(source).toContain("import { startRecordingCore } from './audio/startRecordingCore'")
+    expect(source).toContain("import { startRecordingCore } from '../audio/startRecordingCore'")
   })
 
   it('renderer/preloadのLISTEN_STARTも引数なし', () => {

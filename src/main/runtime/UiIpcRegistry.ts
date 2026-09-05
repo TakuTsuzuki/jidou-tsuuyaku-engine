@@ -18,7 +18,14 @@ import {
   shouldRefreshCloudHealthOnSave
 } from '@shared/processingModeSave'
 import { IPC } from '@shared/ipc'
-import type { AppStatus, ProcessingMode, UiLanguage, UserSettings } from '@shared/types'
+import type {
+  AppStatus,
+  LoopbackResult,
+  ProcessingMode,
+  SetupSummary,
+  UiLanguage,
+  UserSettings
+} from '@shared/types'
 import { resolveUiLanguage, uiText } from '@shared/uiLanguage'
 import type { BoostEntry } from '@shared/processingState'
 import { toWireV1 } from '@shared/generated/languageCapabilities'
@@ -114,8 +121,15 @@ export interface UiIpcRegistryDeps {
 /** Handlers owned by the other runtimes, registered here on their channel. */
 export interface UiIpcHandlerPorts {
   startListening: () => Promise<unknown>
+  setRecording: (value: unknown) => Promise<void>
+  stopListening: () => Promise<AppStatus>
   checkBoostEntry: () => Promise<AppStatus>
   setMeetingProcessingMode: (value: unknown) => Promise<AppStatus>
+  resetThread: () => Promise<void>
+  speakLive: (on: unknown) => Promise<void>
+  retrySttModel: () => void
+  runAudioSetup: () => Promise<SetupSummary>
+  runSetupDiagnostics: () => Promise<LoopbackResult>
 }
 
 let recoverPurchaseSingleFlight: UiIpcRegistryDeps['recoverPurchaseSingleFlight']
@@ -471,7 +485,18 @@ export function bootLanguageServices(): void {
 
 /** Every product IPC handler. Channel constants live only in `src/shared/ipc.ts`. */
 export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
-  const { startListening, checkBoostEntry, setMeetingProcessingMode } = handlers
+  const {
+    startListening,
+    setRecording,
+    stopListening,
+    checkBoostEntry,
+    setMeetingProcessingMode,
+    resetThread,
+    speakLive,
+    retrySttModel,
+    runAudioSetup,
+    runSetupDiagnostics
+  } = handlers
   ipcMain.handle(IPC.R2M.BILLING_PARITY_FIXTURE, (event, command: unknown) => {
     if (!languageUiParityRun) return null
     if (typeof command === 'object' && command !== null &&
@@ -505,11 +530,15 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
   })
   startListenFromUserAction = startListening
   ipcMain.handle(IPC.R2M.LISTEN_START, startListening)
+  // S47: 録音(音声の永続保存)のセッション単位オプトイン。既定オフ=文字起こし・議事録のみ
+  ipcMain.handle(IPC.R2M.RECORDING_SET, (_event, value: unknown) => setRecording(value))
+  ipcMain.handle(IPC.R2M.LISTEN_STOP, () => stopListening())
   ipcMain.handle(IPC.R2M.BOOST_ENTRY_CHECK, () => checkBoostEntry())
   ipcMain.handle(
     IPC.R2M.MEETING_PROCESSING_MODE_SET,
     (_event, value: unknown) => setMeetingProcessingMode(value)
   )
+  ipcMain.handle(IPC.R2M.THREAD_RESET, () => resetThread())
   // S31-1: 通訳ボタン(GUI)。ホットキーと同じ状態機械を叩く=経路を二重に持たない
   ipcMain.handle(IPC.R2M.SPEAK_PTT, (_e, action: unknown) => {
     if (action === 'tap') speak.onHotkeyTap()
@@ -582,6 +611,7 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
     if (typeof text !== 'string' || text.length > 20_000) throw new Error('ipc_payload_invalid')
     return speak.commitText(text)
   })
+  ipcMain.handle(IPC.R2M.SPEAK_LIVE, (_e, on: unknown) => speakLive(on))
   // 旧SPEAK_PLAYBACK_DONE(rendererの再生完了通知)はS33-4bで撤去:
   // speaking→idleはmainがネイティブ再生の排水完了を直接検知して駆動する(R10)
   // S7-15: renderer初期化時の状態pull(push購読確立前のannounce取り逃がし対策)
@@ -594,6 +624,7 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
   // T124/R19: STATUSと同じpull不変条件を、再読込で失われる表示状態全体へ適用する。
   ipcMain.handle(IPC.R2M.SPEAK_STATE_GET, () => speak.getState())
   ipcMain.handle(IPC.R2M.LIVE_MINUTES_GET, () => listen.getLiveMinutes())
+  ipcMain.handle(IPC.R2M.STT_MODEL_RETRY, () => retrySttModel())
   // 設定(GUIで完結)。GETはキー実値を含まないSafeSettings、SETは差分パッチを受ける。
   // 旧実装は全設定(APIキー平文含む)をrendererと往復させており不変条件違反だった
   ipcMain.handle(IPC.R2M.SETTINGS_GET, () => toSafeSettings(loadSettings({
@@ -690,6 +721,9 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
       'x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent'
     )
   )
+  ipcMain.handle(IPC.R2M.SETUP_RUN, runAudioSetup)
+  // S6-7(S33-4b): 自己診断はmainがネイティブ再生+ネイティブ取込のループバックで行う
+  ipcMain.handle(IPC.R2M.SETUP_DIAG, () => runSetupDiagnostics())
 }
 
 /** S55: show the first usable window, then hydrate credentials/recovery behind it. */
@@ -717,6 +751,17 @@ export function bootWindows(settings: UserSettings): void {
   }
   setupHotkeys(settings)
   restoreMainWindow()
+}
+
+/** Dock activation / window focus: restore the main window and retry purchase recovery. */
+export function bindAppActivation(): void {
+  app.on('activate', () => {
+    restoreMainWindow?.()
+    void recoverPurchaseSingleFlight()
+  })
+  app.on('browser-window-focus', () => {
+    void recoverPurchaseSingleFlight()
+  })
 }
 
 /**

@@ -1047,3 +1047,15 @@ export async function setMeetingProcessingMode(value: unknown): Promise<AppStatu
   }
   return listen.getStatus()
 }
+
+/** Collaborators UiIpcRegistry binds at module init (see index.ts). */
+export const uiRegistryDeps = {
+  recoverPurchaseSingleFlight,
+  refreshBoostEntry,
+  applyProcessingMode,
+  cloudEffectsCommitted,
+  effectiveProcessingMode
+}
+
+/** IPC bodies UiIpcRegistry registers on their channel. */
+export const ipcPorts = { checkBoostEntry, setMeetingProcessingMode }

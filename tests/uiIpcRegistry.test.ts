@@ -47,10 +47,12 @@ describe('Phase 9 UiIpcRegistry: IPC registration oracle', () => {
   const registry = read(REGISTRY)
   const index = read(INDEX)
 
-  it('the registry plus the not-yet-extracted composition root register exactly the pre-split channel set', () => {
-    const registered = [...handledChannels(registry), ...handledChannels(index)]
+  it('the registry alone registers exactly the pre-split channel set; index.ts registers nothing', () => {
+    const registered = handledChannels(registry)
     expect(new Set(registered).size, 'duplicate registrations').toBe(registered.length)
     expect([...registered].sort()).toEqual([...ORACLE_INDEX_CHANNELS].sort())
+    expect(handledChannels(index)).toEqual([])
+    expect(index).not.toContain('ipcMain')
   })
 
   it('the language V2 channels are registered only through the registry', () => {
