@@ -190,7 +190,7 @@ AVSpeechは引き続きローカル翻訳・LLM・TTSの正である。
 | EN→JA 翻訳 | **GPT-5.6 Terra** streaming(cloud)/ **Apple Translation.framework**一本(local字幕, S30-3) | 品質/速度バランス。local字幕はApple MT+再試行のみ(LLM縮退はS30で廃止) | Claude Sonnet 5、GPT-5.6 Luna(最速) |
 | JA→EN Rewriter | **GPT-5.6 Terra** + few-shotスタイル注入 | 同上 | Claude Sonnet 5 |
 | 議事録・プロファイル蒸留 | **GPT-5.6 Sol** | 非同期の品質優先処理 | Claude Opus 5 |
-| TTS | **OpenAI `gpt-4o-mini-tts`**(Boost)/ AVSpeech(端末内) | 実装既定=`config.tts.openai`。Cartesia/ElevenLabsはS16-6で撤去 | — |
+| TTS | **OpenAI `gpt-4o-mini-tts`**(Boost)/ AVSpeech(端末内) | 実装既定=`config.tts.openai`。Cartesiaは`CARTESIA_API_KEY`設定時のみsimul経路の任意選択(S16-6、未検証)。ElevenLabsは未実装 | — |
 | 統合S2S | **gpt-realtime-translate** | 音声→音声直訳専用モデル、$0.034/分 | — |
 
 すべて `src/main/pipeline/*/` のインターフェース(`SttProvider` / `Translator` / `TtsProvider` / `Llm`)越しに使い、**プロバイダはconfigで差し替え可能**にする。ベンチ結果や新モデルで入れ替えが効く構造が本体。
@@ -447,4 +447,4 @@ W1〜W4は実装完了。**詳細設計は [archive/DESIGN-AUDIO-ENGINE-V4.md](a
 2. **M1 Listen MVP** ✅: 音声キャプチャ → ローカルwhisper字幕(日英中)→ GPT-5.6訳
 3. **M2 Speak MVP** ✅: Fn/⌥Space録音 → ローカルwhisper STT → Rewriter → TTS → 仮想マイク
 4. **M3 議事録** ✅(基本): Live Minutes、議事録md+Inkdown連携、設定GUI
-5. **M4 磨き込み**: 用語集自動抽出、スタイル学習の永続化(未着手)。gpt-realtime-translateモード・会議ブリーフ入力UI(S2-9/S2-10)・ローリング要約(S36-1)は実装済み、Cartesia/ElevenLabsは撤去
+5. **M4 磨き込み**: 用語集自動抽出、スタイル学習の永続化(未着手)。gpt-realtime-translateモード・会議ブリーフ入力UI(S2-9/S2-10)・ローリング要約(S36-1)は実装済み、Cartesiaは任意経路のみ(未検証)、ElevenLabsは未実装

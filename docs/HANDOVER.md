@@ -15,7 +15,7 @@
 | 主軸ブランチ | **`master`**(2026-08-24移行)。作業はmasterから短命branchを切り、PRで戻す。root=`master`、server=`main` |
 | 直近の完了 | S61 端末内標準+会議単位Boost(09-03)/ S62 Apple SpeechAnalyzer端末内STT(09-04)/ Personal β候補と共有用source export境界(09-04)/ S64 WebRTC AEC3によるスピーカー回り込み抑止(09-05)。証跡は [runlogs/](README.md#現役の文書) の各RUNLOG |
 | テストの正 | 直近のfull greenと環境別失敗の内訳は [Personal β共有runlog](runlogs/RUNLOG-PERSONAL-BETA-SHARE-2026-09-04.md)。Phase 8 exact-20台帳は `test-results/language-v2/phase8-evidence.json`(16 PASS / 06・07b・08=`blocked_external` / 09=fail) |
-| **次の主題** | ①Personal β配布のship blocker(署名・公証・clean Mac導入。証明書はowner待ち)②S64の本人同時発話・S62の実会議corpus/60分soakの実機gate ③Phase 9 composition root分割(`src/main/index.ts`は約2,600行で、受け入れ条件「200行以下」から遠い) |
+| **次の主題** | ①Personal β配布のship blocker(署名・公証・clean Mac導入。Developer ID証明書は2026-09-05確認で取得済み、notarytool資格情報だけowner)②S64の本人同時発話・S62の実会議corpus/60分soakの実機gate ③Phase 9 composition root分割(`src/main/index.ts`は約2,600行で、受け入れ条件「200行以下」から遠い) |
 | Codex並行作業 | mainツリー(`engine/`)はCodexが編集中のことがある。`git status`で他人のdirtyを確認し、文書変更は `.worktrees/<topic>` で行う(root AGENTS.md の規則) |
 | 製品裁定の正 | 端末内=標準/Boost=会議単位(root PRODUCT-SPEC P-12)、料金=Free/Personal/Pro(root DEC-31。活線化は保留)、録音=既定OFF(S47)、言語=Core 12(DEC-20)、NinjaMic ID=`com.takutsuzuki.ninjamic`(DEC-01) |
 
@@ -23,8 +23,8 @@
 
 | gate | 現在地 | 誰が閉じるか |
 |---|---|---|
-| Personal β配布の署名・公証・staple・clean Mac導入 | Developer ID identityがこのMacに0件。詳細= [Personal β共有runlog「配布HOLD」](runlogs/RUNLOG-PERSONAL-BETA-SHARE-2026-09-04.md#配布hold) | **owner**(証明書)→engine(factory実走) |
-| NinjaMic署名済みpkg | unsigned-preflight固定。S52-9が受け入れ口 | owner(証明書)+drivers |
+| Personal β配布の署名・公証・staple・clean Mac導入 | 09-04時点はDeveloper ID identity 0件で配布HOLD([runlog](runlogs/RUNLOG-PERSONAL-BETA-SHARE-2026-09-04.md#配布hold))。09-05確認でApplication/Installer証明書はKeychainに存在。notarytool profileは未登録 | owner(notarytool資格情報)→**engine(署名・公証・stapleの実走、clean Mac導入)** |
+| NinjaMic署名済みpkg | unsigned-preflight固定。S52-9が受け入れ口。証明書は取得済み | drivers+engine(release pipeline実走) |
 | S64 実スピーカー+本人同時発話 | 無発話・replay・packageはPASS。同時発話の実地だけ⏳ = [runlog](runlogs/RUNLOG-SPEAKER-ECHO-RECOVERY-2026-09-05.md) | engine(実機) |
 | S62 実会議corpus blind比較・60分×2 lane soak・signed artifact初回TCC | 日英5 fixtureまで。未評価localeへ外挿しない = [runlog](runlogs/RUNLOG-KANARY-LIVE-STT-GAP-2026-09-04.md) | engine(実機) |
 | Phase 8 LE2E-06 | NinjaMic未導入の別物理Macが必要(現MacではNinjaMic実在のため再現不能) | 外部環境 |
@@ -41,10 +41,10 @@
 
 ## 2. ユーザー(owner)待ち — 催促しない
 
-1. Developer ID Application / Installer 証明書と notarytool 資格情報(root OWNER-TODO O-6 / B-8)
+1. notarytool 資格情報のKeychain profile登録(root OWNER-TODO O-6。証明書自体は取得済み)
 2. LE2E-07b/08 の正規 staging account 作成(上表)
 3. LE2E-09 telemetry契約、P10-5、P10-7 の裁定(上表)
-4. 対応OSを macOS 26+ に狭める宣言(S52-10 `mac.minimumSystemVersion=26.0`)の可否
+4. 対応OSの製品方針: 実装は既に`mac.minimumSystemVersion=26.0`(S52-10)でmacOS 15以前を切っている。これをLP・利用規約・配布説明で「macOS 26以上のみ」と明文化してよいか(旧OS対応を将来約束しない判断)
 5. β文面の専門家確認、招待者2〜5名の計画(root OWNER-TODO B-7 / B-9)
 
 ## 3. 分業と作法
@@ -53,7 +53,7 @@
   指示書には **対象ファイル / 仕様ID / 関連CORE / 関連AP / 受け入れ条件** を必ず書く。
 - **採番は2系統を両方確認する**: 仕様ID(S番号)は [SPECS.md](SPECS.md) と未マージbranch、
   タスクID(T番号)は `docs/briefs/` と [TASKS.md](TASKS.md) の**両方**。並行セッションで同番号が
-  別内容に付いた事故が3回ある(S33/S34、T132/T133)。採番したら早めにコミットする。
+  別内容に付いた事故が繰り返し起きている(S33/S34、T132/T133)。採番したら早めにコミットする。
 - **共有ワークツリー**: `git add -A` を使わない(他セッションの作業中ファイルを巻き込む)。
   ファイルを明示して add する。dirtyなmainツリーへ stash/reset/checkout をしない。
 - **E2Eがmainツリーで走っている間はmainツリーを編集しない**(viteのHMRが実行中のrendererを
