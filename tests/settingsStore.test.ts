@@ -40,12 +40,15 @@ describe('S2-9: settings.jsonの永続化(loadSettings/saveSettings)', () => {
 
   it('ファイルがなければ既定値を返す', () => {
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS)
+    expect(loadSettings().minutesMode).toBe('local')
     expect(loadLegacyLanguageSettings()).toEqual({})
   })
 
   it('privileged SETTINGS_SET decoder rejects unknown keys, invalid layout and oversized secrets', () => {
     expect(parseSettingsPatch({ processingMode: 'local', screenShareProtection: true }))
       .toEqual({ processingMode: 'local', screenShareProtection: true })
+    expect(parseSettingsPatch({ minutesMode: 'cloud' })).toEqual({ minutesMode: 'cloud' })
+    expect(parseSettingsPatch({ minutesMode: 'automatic' })).toBeNull()
     expect(parseSettingsPatch({ processingMode: 'local', arbitraryPath: '/tmp/escape' })).toBeNull()
     expect(parseSettingsPatch({ uiLayout: { sidebarWidth: -1, sidebarVisible: true, rightWidth: 300, rightVisible: true } }))
       .toBeNull()

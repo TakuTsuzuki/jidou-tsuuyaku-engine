@@ -36,6 +36,7 @@ import type { AiAudioTarget } from './speak/aiAudio'
 import { resolveSpeakTimes } from '@shared/speakTiming'
 import { loadSettings, saveSettings } from './settings'
 import { MinutesGenerator } from './pipeline/minutes/MinutesGenerator'
+import { minutesDocumentCacheKey } from './pipeline/minutes/minutesCacheKey'
 import { LiveMinutesGenerator } from './pipeline/minutes/LiveMinutesGenerator'
 import { generateMeetingTitle } from './pipeline/minutes/TitleGenerator'
 import { setAutoTitle } from './history'
@@ -159,8 +160,12 @@ export class ListenPipeline {
   private meetingStateExtractor: MeetingStateExtractor | null = null
   private liveTimer: ReturnType<typeof setTimeout> | null = null
   private liveBusy = false
-  /** S49-2: 生成中の全体更新/粒度変更は1件に畳み、完了直後に必ず再実行する。 */
+  /** S49-2: 生成中のUI更新は1件に畳み、完了直後に必ず再実行する。 */
+  private pendingMinutesRefresh = false
+  /** 畳み込まれた更新のいずれかが明示的な全体再構築ならtrue。 */
   private pendingFullMinutesRefresh = false
+  /** S60-5: 同一原文/モデル/schema/粒度の再exportを再課金しない。会議resetで破棄。 */
+  private readonly minutesExportCache = new Map<string, string>()
   /** S30-13: Listen開始時刻(議事録の生成猶予の起点)。未開始はnull */
   private listenStartedAtMs: number | null = null
   /** S30-13: 直近に議事録を生成した時刻(最短間隔の判定) */
@@ -684,7 +689,9 @@ export class ListenPipeline {
     if (this.liveTimer) clearTimeout(this.liveTimer)
     this.liveTimer = null
     this.liveBusy = false
+    this.pendingMinutesRefresh = false
     this.pendingFullMinutesRefresh = false
+    this.minutesExportCache.clear()
 
     for (const job of this.translationJobs.values()) job.pending = null
     this.translationJobs.clear()
@@ -2045,7 +2052,7 @@ export class ListenPipeline {
    * 開始直後は材料が乏しく幻覚も出やすいのでstartDelayMsだけ待ち、以後はintervalMsに
    * 1回だけ更新する。`force`はUIからの「今すぐ更新」・議事録書き出し前の最終更新用。
    */
-  private scheduleLiveMinutes(force = false): void {
+  private scheduleLiveMinutes(force = false, rebuild = false): void {
     if (!this.liveMinutes) return
     const cfg = config.liveMinutes
     const now = Date.now()
@@ -2068,15 +2075,19 @@ export class ListenPipeline {
         if (threadGeneration !== this.threadGeneration) return
         if (this.liveBusy) {
           // 自動更新は次周期へ任せるが、ユーザー操作は失わず1件に畳む。
-          if (force) this.pendingFullMinutesRefresh = true
+          if (force) {
+            this.pendingMinutesRefresh = true
+            this.pendingFullMinutesRefresh ||= rebuild
+          }
           return
         }
         this.liveBusy = true
         this.lastLiveMinutesAtMs = Date.now()
         try {
           const live = await generator.update(this.langs.myLang, requestedDetail, {
-            // S49-1: 定期更新は新着suffixだけ。明示更新だけ先頭から全体再構築する。
-            rebuild: force
+            // S49-1/S60: 定期更新と粒度変更は新着suffix/再投影のみ。
+            // 明示的な「全体を更新」だけraw transcriptから再構築する。
+            rebuild
           })
           if (threadGeneration !== this.threadGeneration) return
           // 生成中に粒度が変わった旧結果をpushすると、rendererの選択を巻き戻す。
@@ -2089,9 +2100,11 @@ export class ListenPipeline {
         } finally {
           if (threadGeneration === this.threadGeneration) {
             this.liveBusy = false
-            if (this.pendingFullMinutesRefresh) {
+            if (this.pendingMinutesRefresh) {
+              const queuedRebuild = this.pendingFullMinutesRefresh
+              this.pendingMinutesRefresh = false
               this.pendingFullMinutesRefresh = false
-              this.scheduleLiveMinutes(true)
+              this.scheduleLiveMinutes(true, queuedRebuild)
             }
           }
         }
@@ -2100,11 +2113,11 @@ export class ListenPipeline {
     )
   }
 
-  /** S49: UIの「全体を更新」・粒度変更時に先頭から即時再生成する。 */
-  refreshLiveMinutesNow(detail?: unknown): boolean {
+  /** S49/S60: 粒度変更は再投影のみ。rebuild指定時のみ先頭から再抽出する。 */
+  refreshLiveMinutesNow(detail?: unknown, rebuild = false): boolean {
     if (isMinutesDetail(detail)) this.minutesDetail = detail
     if (!this.liveMinutes) return false
-    this.scheduleLiveMinutes(true)
+    this.scheduleLiveMinutes(true, rebuild)
     return true
   }
 
@@ -2256,12 +2269,26 @@ export class ListenPipeline {
     const llm = await getLlm('minutes')
     if (llm) {
       try {
-        minutes = await new MinutesGenerator(llm).generate(
-          segs,
-          this.store.brief,
-          this.langs.myLang,
-          this.minutesDetail
-        )
+        const cacheKey = minutesDocumentCacheKey({
+          schema: config.minutes.schemaVersion,
+          model: llm.minutesModel ?? llm.qualityModel,
+          detail: this.minutesDetail,
+          lang: this.langs.myLang,
+          brief: this.store.brief,
+          segments: segs
+        })
+        const cachedMinutes = this.minutesExportCache.get(cacheKey)
+        if (cachedMinutes !== undefined) {
+          minutes = cachedMinutes
+        } else {
+          minutes = await new MinutesGenerator(llm).generate(
+            segs,
+            this.store.brief,
+            this.langs.myLang,
+            this.minutesDetail
+          )
+          this.minutesExportCache.set(cacheKey, minutes)
+        }
       } catch (err) {
         minutes = `> ⚠️ 議事録の自動生成に失敗: ${(err as Error).message}`
       }

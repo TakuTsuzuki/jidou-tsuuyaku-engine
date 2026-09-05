@@ -166,7 +166,11 @@ business/docs系の別owner差分、serverには`src/generated/languageCapabilit
 - Claude並行変更開始後のfull test/build/Personal起動は未実施。以前のgreenや起動状態を最新差分の
   合格証拠として流用しない。
 
-## 0.7 決済トラック: CORE-6(性能最優先)の確立とserver設計への反映(2026-08-17〜18)
+## 0.7 決済トラック: CORE-6旧裁定の経緯(2026-08-17〜18、2026-09-03改定済み)
+
+> **現行指示には使わない**: 以下はrunway導入時の履歴である。「性能最優先」「後からお金は
+> ついてくる」という無条件原則は撤回済み。現行の正は
+> [PRINCIPLES.md CORE-6](PRINCIPLES.md#core-6)の「品質ゲートに合格する構成の中で原価最小化」。
 
 **engineから見た要点**: 課金・認証の設計は server リポジトリが正本だが、**その優先順位を決める原則が
 engine の [PRINCIPLES.md CORE-6](PRINCIPLES.md#core-6) に入った**。今後リアルタイム経路へ機構を足す

@@ -1,4 +1,8 @@
 import type { LiveMinutes } from './types'
+import {
+  minutesDetailMaxItems,
+  type MinutesDetail
+} from './minutesDetail'
 
 /**
  * S30-12: LLM出力(自由形式JSON)→ LiveMinutes への正規化(純関数)。
@@ -49,39 +53,127 @@ export function toDisplayText(value: unknown): string {
   return ''
 }
 
-function toTextList(value: unknown): string[] {
-  if (!Array.isArray(value)) return []
-  return value.map(toDisplayText).filter((text) => text !== '')
+function truncateText(value: string, maxChars: number): string {
+  if (maxChars <= 0) return ''
+  const chars = [...value]
+  if (chars.length <= maxChars) return value
+  return `${chars.slice(0, Math.max(0, maxChars - 1)).join('')}…`
 }
 
-function toPoints(value: unknown): LiveMinutes['points'] {
-  if (!Array.isArray(value)) return []
+function canonicalText(value: string): string {
   return value
+    .normalize('NFKC')
+    .toLocaleLowerCase()
+    .replace(/[\p{P}\p{S}\s]+/gu, '')
+}
+
+function dedupeBy<T>(values: T[], key: (value: T) => string): T[] {
+  const seen = new Set<string>()
+  return values.filter((value) => {
+    const canonical = key(value)
+    if (canonical === '' || seen.has(canonical)) return false
+    seen.add(canonical)
+    return true
+  })
+}
+
+function toTextList(value: unknown, maxItems = Number.POSITIVE_INFINITY, maxItemChars = 360): string[] {
+  if (!Array.isArray(value)) return []
+  const texts = value
+    .map(toDisplayText)
+    .filter((text) => text !== '')
+    .map((text) => truncateText(text, maxItemChars))
+  return dedupeBy(texts, canonicalText).slice(0, maxItems)
+}
+
+function toPoints(
+  value: unknown,
+  maxItems = Number.POSITIVE_INFINITY,
+  maxItemChars = 360,
+  allowedSpeakers?: ReadonlySet<string>
+): LiveMinutes['points'] {
+  if (!Array.isArray(value)) return []
+  const points = value
     .map((entry) => {
       if (typeof entry === 'string') return { speaker: 'S?', text: entry.trim() }
       if (entry && typeof entry === 'object') {
         const record = entry as Record<string, unknown>
         const speaker = pick(record, ['speaker', 'who', 'name', '話者'])
         const text = toDisplayText({ ...record, speaker: undefined })
-        return { speaker: speaker || 'S?', text }
+        return {
+          speaker: speaker && (!allowedSpeakers || allowedSpeakers.has(speaker)) ? speaker : 'S?',
+          text: truncateText(text, maxItemChars)
+        }
       }
       return { speaker: 'S?', text: '' }
     })
     .filter((point) => point.text !== '')
+  return dedupeBy(points, (point) => `${point.speaker}\u0000${canonicalText(point.text)}`)
+    .slice(0, maxItems)
 }
 
 function toLine(value: unknown): string {
   return toDisplayText(value)
 }
 
-/** LLMの生JSONから、rendererへ渡して安全なLiveMinutesを作る。 */
-export function normalizeLiveMinutes(parsed: Record<string, unknown>): LiveMinutes {
-  return {
-    currentIssue: toLine(parsed.currentIssue),
-    overview: toLine(parsed.overview),
-    points: toPoints(parsed.points),
-    decisions: toTextList(parsed.decisions),
-    actionItems: toTextList(parsed.actionItems),
-    openQuestions: toTextList(parsed.openQuestions)
+export interface LiveMinutesNormalizationOptions {
+  detail?: MinutesDetail
+  allowedSpeakers?: readonly string[]
+  maxStateChars?: number
+}
+
+function capStateChars(live: LiveMinutes, maxStateChars: number): LiveMinutes {
+  if (!Number.isFinite(maxStateChars)) return live
+  const limit = Math.max(256, Math.floor(maxStateChars))
+  while (JSON.stringify(live).length > limit) {
+    const lists = [live.points, live.decisions, live.actionItems ?? [], live.openQuestions]
+    const longest = lists.reduce<(typeof lists)[number] | null>(
+      (selected, list) => !selected || list.length > selected.length ? list : selected,
+      null
+    )
+    if (longest && longest.length > 0) {
+      longest.pop()
+      continue
+    }
+    if ((live.overview ?? '').length > 80) {
+      live.overview = truncateText(live.overview ?? '', Math.max(80, (live.overview ?? '').length - 80))
+      continue
+    }
+    if (live.currentIssue.length > 40) {
+      live.currentIssue = truncateText(live.currentIssue, Math.max(40, live.currentIssue.length - 40))
+      continue
+    }
+    if ((live.overview ?? '').length > 0) {
+      live.overview = truncateText(live.overview ?? '', Math.max(0, (live.overview ?? '').length - 20))
+      continue
+    }
+    if (live.currentIssue.length > 0) {
+      live.currentIssue = truncateText(live.currentIssue, Math.max(0, live.currentIssue.length - 20))
+      continue
+    }
+    break
   }
+  return live
+}
+
+/** LLMの生JSONから、rendererへ渡して安全かつ有界なLiveMinutesを作る。 */
+export function normalizeLiveMinutes(
+  parsed: Record<string, unknown>,
+  options: LiveMinutesNormalizationOptions = {}
+): LiveMinutes {
+  const maxItems = options.detail
+    ? minutesDetailMaxItems(options.detail)
+    : Number.POSITIVE_INFINITY
+  const allowedSpeakers = options.allowedSpeakers
+    ? new Set(options.allowedSpeakers)
+    : undefined
+  const live: LiveMinutes = {
+    currentIssue: truncateText(toLine(parsed.currentIssue), 200),
+    overview: truncateText(toLine(parsed.overview), 1_200),
+    points: toPoints(parsed.points, maxItems, 360, allowedSpeakers),
+    decisions: toTextList(parsed.decisions, maxItems),
+    actionItems: toTextList(parsed.actionItems, maxItems),
+    openQuestions: toTextList(parsed.openQuestions, maxItems)
+  }
+  return capStateChars(live, options.maxStateChars ?? Number.POSITIVE_INFINITY)
 }

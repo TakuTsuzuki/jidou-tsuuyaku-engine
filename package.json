@@ -63,6 +63,7 @@
     "typecheck": "tsc --noEmit",
     "check:docs": "node scripts/check-docs.mjs",
     "test": "vitest run",
+    "eval:minutes-models": "tsx scripts/eval-minutes-models.ts",
     "test:e2e": "tsx scripts/e2e/run.ts",
     "test:e2e:ui-parity": "playwright test --config playwright.language.config.ts",
     "test:e2e:language-parity": "playwright test --config playwright.language.config.ts",

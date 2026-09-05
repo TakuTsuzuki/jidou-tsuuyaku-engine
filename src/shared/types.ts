@@ -129,6 +129,8 @@ export interface UserSettings {
   openaiApiKey: string
   /** S20: cloud=OpenAI優先、local=端末内のllama.cpp/sayで完結 */
   processingMode: ProcessingMode
+  /** S60-4: 通訳レーンとは独立した議事録生成先。既定local、cloudは明示opt-in。 */
+  minutesMode: ProcessingMode
   /** 録音操作の登録キー(要 入力監視権限)。⌥Spaceトグルは常に併用可 */
   pttKey: PttKey
   /** 議事録の保存先フォルダ(空なら初回エクスポート時に選択→記憶) */
@@ -144,6 +146,7 @@ export interface UserSettings {
 export const DEFAULT_SETTINGS: UserSettings = {
   openaiApiKey: '',
   processingMode: 'cloud',
+  minutesMode: 'local',
   pttKey: 'fn',
   minutesFolder: '',
   meetingBrief: { agenda: '', participants: '', myRole: '', glossary: [] },

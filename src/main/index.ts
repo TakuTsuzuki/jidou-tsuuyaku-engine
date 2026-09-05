@@ -25,6 +25,7 @@ import type {
   UserSettings
 } from '@shared/types'
 import { config } from './config'
+import { isMinutesDetail } from '@shared/minutesDetail'
 import { createCommercialEdition, EDITION } from '@edition/main'
 import { startDebugServer } from './debugServer'
 import { startPttListener } from './hotkeys'
@@ -43,7 +44,12 @@ import { appRoot } from './paths'
 import { meetingStamp } from '@shared/stamp'
 import { applyGainInt16, downsample48to16, downsample48to24, STT_LANE_GAIN, toArrayBuffer } from '@shared/pcm'
 import { ListenPipeline } from './listen'
-import { getProcessingMode, setProcessingMode } from './pipeline/llm'
+import {
+  getProcessingMode,
+  configureMeteredLlmRelay,
+  setMinutesProcessingMode,
+  setProcessingMode
+} from './pipeline/llm'
 import { configureCloudSttAvailability, getCloudHealth } from './cloudHealth'
 import { configureOpenAiCredentials, getOpenAiApiKey } from './credentials'
 import { commercialProviderBootstrap } from './editionProviderBootstrap'
@@ -513,6 +519,11 @@ app.whenReady().then(() => {
   }
 
   const settings = loadSettings({ deferOpenAiCredential: String(EDITION) === 'commercial' })
+  setMinutesProcessingMode(
+    process.env.JIDO_PROCESSING_MODE === 'local' || process.env.JIDO_PROCESSING_MODE === 'cloud'
+      ? process.env.JIDO_PROCESSING_MODE
+      : settings.minutesMode
+  )
   const languagePreferences = new LanguagePreferencesService({
     store: new LanguagePreferencesStore(app.getPath('userData')),
     preferredSystemLanguages: app.getPreferredSystemLanguages(),
@@ -569,6 +580,7 @@ app.whenReady().then(() => {
     },
     onCreditExpiryFacts: showCreditExpiryNotifications
   })
+  configureMeteredLlmRelay(commercialEdition.llmRelayClient, String(EDITION) === 'commercial')
   commercialEdition.install()
   ipcMain.handle(IPC.R2M.BILLING_PARITY_FIXTURE, (event, command: unknown) => {
     if (!languageUiParityRun) return null
@@ -1112,10 +1124,17 @@ app.whenReady().then(() => {
     else throw new Error('ipc_payload_invalid')
   })
   ipcMain.handle(IPC.R2M.MINUTES_EXPORT, () => listen.exportMinutes())
-  // S49: 議事録パネルの「全体を更新」/粒度変更。生成のみでファイルは書かない
-  ipcMain.handle(IPC.R2M.MINUTES_REFRESH, (_event, detail: unknown) =>
-    listen.refreshLiveMinutesNow(detail)
-  )
+  // S49/S60: 粒度変更とraw transcriptからの全体再構築を区別する。
+  ipcMain.handle(IPC.R2M.MINUTES_REFRESH, (_event, value: unknown) => {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      throw new Error('ipc_payload_invalid')
+    }
+    const request = value as { detail?: unknown; rebuild?: unknown }
+    if (!isMinutesDetail(request.detail) || typeof request.rebuild !== 'boolean') {
+      throw new Error('ipc_payload_invalid')
+    }
+    return listen.refreshLiveMinutesNow(request.detail, request.rebuild)
+  })
   ipcMain.handle(IPC.R2M.MINUTES_CHOOSE_FOLDER, async () => {
     if (!cockpit) return null
     const res = await dialog.showOpenDialog(cockpit, {
@@ -1299,6 +1318,11 @@ app.whenReady().then(() => {
     }
     if (patch.openaiApiKey !== undefined && !providersRefreshed) {
       await listen.refreshProviders() // LLM再検出(OpenAI/ローカル)
+    }
+    if (patch.minutesMode !== undefined && patch.minutesMode !== prev.minutesMode) {
+      setMinutesProcessingMode(next.minutesMode)
+      if (!providersRefreshed) await listen.refreshProviders()
+      providersRefreshed = true
     }
     if (patch.pttKey !== undefined && patch.pttKey !== prev.pttKey) setupHotkeys(next)
     if (patch.meetingBrief !== undefined) listen.setBrief(next.meetingBrief)

@@ -212,11 +212,12 @@ export function parseSettingsPatch(value: unknown): SettingsPatch | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value) ||
     Object.getPrototypeOf(value) !== Object.prototype) return null
   const input = value as Record<string, unknown>
-  const allowed = new Set(['openaiApiKey', 'processingMode', 'pttKey', 'minutesFolder', 'meetingBrief',
+  const allowed = new Set(['openaiApiKey', 'processingMode', 'minutesMode', 'pttKey', 'minutesFolder', 'meetingBrief',
     'screenShareProtection', 'uiLayout'])
   if (Object.keys(input).some((key) => !allowed.has(key))) return null
   if ('openaiApiKey' in input && !boundedString(input.openaiApiKey, 16_384)) return null
   if ('processingMode' in input && input.processingMode !== 'cloud' && input.processingMode !== 'local') return null
+  if ('minutesMode' in input && input.minutesMode !== 'cloud' && input.minutesMode !== 'local') return null
   if ('pttKey' in input && !['fn', 'rcmd', 'ropt', 'rctrl', 'none'].includes(String(input.pttKey))) return null
   if ('minutesFolder' in input && !boundedString(input.minutesFolder, 4_096)) return null
   if ('screenShareProtection' in input && typeof input.screenShareProtection !== 'boolean') return null

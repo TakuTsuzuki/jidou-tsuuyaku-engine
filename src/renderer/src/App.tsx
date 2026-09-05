@@ -547,7 +547,7 @@ export function App(): React.JSX.Element {
     }
   }, [])
 
-  const refreshMinutes = useCallback((detail: MinutesDetail) => {
+  const refreshMinutes = useCallback((detail: MinutesDetail, rebuild = false) => {
     setMinutesDetail(detail)
     setRefreshingMinutes(true)
     if (minutesRefreshTimeout.current) clearTimeout(minutesRefreshTimeout.current)
@@ -555,7 +555,7 @@ export function App(): React.JSX.Element {
       minutesRefreshTimeout.current = null
       setRefreshingMinutes(false)
     }, 60_000)
-    const request = window.cockpit?.refreshMinutes?.(detail)
+    const request = window.cockpit?.refreshMinutes?.(detail, rebuild)
     if (!request) {
       clearTimeout(minutesRefreshTimeout.current)
       minutesRefreshTimeout.current = null
@@ -871,8 +871,8 @@ export function App(): React.JSX.Element {
                   onExport={() => void exportMinutes()}
                   refreshing={refreshingMinutes}
                   detail={minutesDetail}
-                  onDetailChange={refreshMinutes}
-                  onRefresh={() => refreshMinutes(minutesDetail)}
+                  onDetailChange={(detail) => refreshMinutes(detail, false)}
+                  onRefresh={() => refreshMinutes(minutesDetail, true)}
                   onPaneMenu={() => openPaneMenu('minutes')}
                   onHide={() => compactViewport
                     ? setCompactPanel(null)

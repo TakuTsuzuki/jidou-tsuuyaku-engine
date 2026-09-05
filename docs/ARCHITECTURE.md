@@ -5,7 +5,8 @@
 > **更新条件**: 予算・採用モデル・トポロジを変えたとき。
 > **読み方**: 該当する節だけ読む。
 
-方針: **費用度外視、レイテンシと品質に全振り**。プラットフォーム(Zoom/Meet/Teams/…)非依存。
+方針: **品質ゲートを先に固定し、合格構成の原価を最小化する**。価格の高さを品質の代理指標にせず、
+長時間・高密度の実会議評価で必要十分性を決める。プラットフォーム(Zoom/Meet/Teams/…)非依存。
 
 ---
 
@@ -171,7 +172,8 @@ STT実装ごと撤去した。Apple Translation / Foundation Models / AVSpeech�
 | STT 発話側(日英中) | **OpenAI Realtime transcription**(cloud) → 同whisper(local/縮退) | 同上 | 同上 |
 | EN→JA 翻訳 | **GPT-5.6 Terra** streaming(cloud)/ **Apple Translation.framework**一本(local字幕, S30-3) | 品質/速度バランス。local字幕はApple MT+再試行のみ(LLM縮退はS30で廃止) | Claude Sonnet 5、GPT-5.6 Luna(最速) |
 | JA→EN Rewriter | **GPT-5.6 Terra** + few-shotスタイル注入 | 同上 | Claude Sonnet 5 |
-| 議事録・プロファイル蒸留 | **GPT-5.6 Sol** | 非同期の品質優先処理 | Claude Opus 5 |
+| 議事録 | **GPT-5.6 Terra**(暫定baseline) | 長時間議事録の必要十分候補。Luna→Terraの順に同一評価を通し、合格した最安構成を採る。Solは通常経路から外し、Terraが品質ゲートを落ちた場合に限り比較候補へ戻す | GPT-5.6 Luna / ローカルApple FM |
+| プロファイル蒸留 | **GPT-5.6 Terra** | 議事録と同じ「高価格モデル固定」を撤廃。別評価なしにSolへ固定しない | GPT-5.6 Luna |
 | TTS | **Cartesia Sonic** | TTFA ~40–90ms で最速クラス | ElevenLabs Flash v2.5(表現力)、OpenAI `gpt-4o-mini-tts` |
 | 統合S2S | **gpt-realtime-translate** | 音声→音声直訳専用モデル、$0.034/分 | — |
 
@@ -198,7 +200,10 @@ whisper-server(モデル常駐)+ large-v3-turbo での実測:
 - whisper-serverはファイル推論のみのため、`LocalWhisperStt` が擬似ストリーミングを実装(エネルギーVAD+発話バッファへの定期推論。partial ~400ms間隔、無音700msでfinal)
 - ライブ逐次処理では短窓の自動言語判定が不安定なため、新profileの相手言語を`language`へ固定する。legacy `auto`はmigration専用で新sessionに流さない
 - **落とし穴**: whisper-serverはlanguage省略時にenへ固定される。'auto'含め必ず明示送信する
-- **翻訳・議事録のLLMはクラウド優先**。GPT-5.6級の翻訳品質・文脈理解はローカルでは代替が難しい。キー未設定・無効時はApple Foundation Modelsへ縮退する(S30-2)
+- **議事録はローカル既定、クラウドは明示オプトイン**。ローカルはApple Foundation Modelsを使い
+  外部token原価を発生させない。Commercialのクラウド議事録は計量relay以外へ直結せず、実tokenを
+  rate card換算して前払い残高(画面上は概算クラウド残時間)から差し引く。Personal/BYOKは利用者自身の
+  API keyを使う。議事録以外のcloud-firstレーンとこの既定を混同しない(S60)
 - 弱点と再選定: provider/model変更は実声・言語切替・長時間入力のベンチを通し、configで切り替える
 
 ### 5c. ローカル完結モード(processingMode。S30/S32: Apple処理+whisper STT)
@@ -212,7 +217,7 @@ DESIGN-LOCAL-STACK.md)は全削除した。STTは2026-08-14のS32でwhisperへ�
 |---|---|---|
 | STT | whisper.cpp large-v3-turbo | S32/R25。Apple SpeechAnalyzerは撤去済み |
 | 字幕翻訳 | Apple Translation.framework一本(失敗はApple再試行。source不明はNLLanguageRecognizer自動判定) | S30-3 |
-| LLM(議事録・逐次整形・simul翻訳) | **Apple Foundation Models(Apple Intelligence)** をOpenAI互換アダプタで`Llm`面へ差し込み(消費者無改修) | S30-1。コンテキスト約4Kトークン→prompt先頭切り詰め |
+| LLM(議事録・逐次整形・simul翻訳) | **Apple Foundation Models(Apple Intelligence)** をOpenAI互換アダプタで`Llm`面へ差し込み | S30-1。コンテキスト約4Kトークン。一般consumerはprompt先頭切り詰め、全発言coverageが必要な議事録はS49のbounded累積state+動的分割で切り詰めを禁止 |
 | TTS | Apple AVSpeech(導入済み最良声。高品質声はOS設定から手動DL) | S30-4 |
 | live通訳 | SimulEngine強制(Realtimeはcloud専用) | 翻訳レーンはFM経由 |
 
@@ -239,9 +244,9 @@ DESIGN-LOCAL-STACK.md)は全削除した。STTは2026-08-14のS32でwhisperへ�
 |---|---|
 | STT(OpenAI Realtime transcription、cloud時) | ~$0.5–1 |
 | 翻訳LLM(GPT-5.6 Terra, 常時streaming) | ~$1–3 |
-| 議事録・プロファイル蒸留 | ~$0.1–0.5 |
+| 議事録・プロファイル蒸留 | 実token×rate card。モデル候補評価と長時間会議分布で再計測 |
 | TTS(発話 10分相当) | ~$0.5–2 |
-| **合計** | **~$2–6/h** — 費用度外視の方針どおり品質側に倒す |
+| **合計** | 通訳レーンの実測に議事録token実績を加えて算定。品質未達の原価削減も、未評価の最大モデル固定も禁止 |
 
 ## 6. コンテキスト管理
 
@@ -262,9 +267,10 @@ Translator / Rewriter / LiveMinutesGenerator / MinutesGenerator はこのスト�
   発話ドックは発言ログ列下端に固定し、ヘッダーはサイドバー右側の領域のみに配置する
 - 履歴サイドバー、ライブ表示と保存済み会議の閲覧切替、カラムリサイズの詳細は
   [DESIGN-UI-COCKPIT-V2.md](DESIGN-UI-COCKPIT-V2.md) §2を正とする
-- **Live Minutes**: 開始5分後、以後は最短5分間隔+直近確定から4秒のquiet後に「今のissue(1行)・話者ごとの主張の要点・
-  決定事項・未解決論点」をLLM(翻訳と同じ高速モデル)が更新。前回状態をプロンプトに渡して
-  表示の安定性を保つ(`LiveMinutesGenerator`)
+- **Live Minutes**: 開始5分後、以後は最短5分間隔+直近確定から4秒のquiet後に更新する。
+  原文segmentを時系列チャンクで独立抽出し、segment ID+原文引用をmain側で検証した事実台帳へ追記する。
+  右パネルだけは台帳からboundedな表示投影を作る。確定議事録は同じ検証済み台帳の全件を使い、
+  ライブ表示の件数・文字数上限や「要約の要約」を正本にしない(`LiveMinutesGenerator` / `MinutesGenerator`)
 - partial はグレー→確定で黒、訳の差し替えはフェードで置換
 - グローバルホットキー: `⌥Space` PTT、`Enter` 送出、`Esc` 破棄(発話ドックfocus時)
 

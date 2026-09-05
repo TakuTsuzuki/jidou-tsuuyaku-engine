@@ -156,7 +156,7 @@ me発話をenへ倒す旧fallbackはLanguage Settings V2で廃止済み。
 
 | ID | 仕様 | テスト |
 |---|---|---|
-| S36-1 | **リアルタイムレーンへ注入する会議文脈は推定トークン上限を持つ**。`ContextStore.promptContext(maxTokens=config.context.promptMaxTokens)`は「ブリーフ→用語集→ここまでの要約→直近の確定発言」の優先順で組み立て、全体が上限へ収まることを`estimateTokens`で保証する。`verbatimRecentSegments`(既定12)より古い確定発言は**破棄せず**`buildContextDigest`(`src/shared/contextDigest.ts`: 書記素クラスタ単位の切り詰め・文境界優先・連続重複の畳み込み・言語非依存=CORE-5)で`# ここまでの要約`へ畳む。旧実装は上限なしで直近30セグメントを生のまま積み、`rollingSummary`の生成実装が存在しなかった(`TODO(M3)`)。**CORE-2**: `segments`配列からセグメントは削除しない(`finalSegments()`は履歴・エクスポート・debugServerの正で全件返す)。圧縮は「プロンプトへ何を入れるか」だけの話。**AP-23**: 文脈組み立ての入口は`listen.ts`(字幕翻訳)・`consecutive.ts`(逐次通訳)・`LiveMinutesGenerator`(議事録)の3箇所あり、全てが上限付きAPIを通る | `contextDigest.test.ts`(純ロジック9件)+`contextStore.test.ts`(上限・単調増加しないこと・要約への畳み込み・S13-1初期化・finalSegments全件) |
+| S36-1 | **リアルタイム通訳レーンへ注入する会議文脈は推定トークン上限を持つ**。`ContextStore.promptContext(maxTokens=config.context.promptMaxTokens)`は「ブリーフ→用語集→ここまでの要約→直近の確定発言」の優先順で組み立て、全体が上限へ収まることを`estimateTokens`で保証する。`verbatimRecentSegments`(既定12)より古い確定発言は**破棄せず**`buildContextDigest`(`src/shared/contextDigest.ts`: 書記素クラスタ単位の切り詰め・文境界優先・連続重複の畳み込み・言語非依存=CORE-5)で`# ここまでの要約`へ畳む。旧実装は上限なしで直近30セグメントを生のまま積み、`rollingSummary`の生成実装が存在しなかった(`TODO(M3)`)。**CORE-2**: `segments`配列からセグメントは削除しない(`finalSegments()`は履歴・エクスポート・debugServerの正で全件返す)。圧縮は「プロンプトへ何を入れるか」だけの話。**AP-23**: この上限付き文脈を使う入口は`listen.ts`(字幕翻訳)と`consecutive.ts`(逐次通訳)だけ。議事録は目的が異なるためS49/S60の原文分割抽出を使い、ローリング文脈を流用しない | `contextDigest.test.ts`(純ロジック9件)+`contextStore.test.ts`(上限・単調増加しないこと・要約への畳み込み・S13-1初期化・finalSegments全件) |
 | S36-2 | **会議状態の構造化推定**: 文字起こしレーンが、会議の**分野・登場人物(名前/所属/役割)・重要用語・ここまでの流れ**を`MeetingState`として推定し、`ContextStore.setMeetingState`経由で`# 会議の状態`セクション(上限`config.context.stateMaxTokens`)として全レーンの文脈注入へ反映する(ユーザー決定 2026-08-18: 会議品質の担保に重要なものは構造化して持たせる)。抽出は`MeetingStateExtractor`が**LiveMinutesと同じtick・同じLLMインスタンス**(=文字起こしパートの背景レーン)で実行し、previous_state方式で更新する。**翻訳・通訳レーンは抽出を一切待たない**(CORE-1: 翻訳側は同期で現在値を読むだけ)。LLM出力はスキーマを守らない前提で`normalizeMeetingState`が正規化し(S30-12)、失敗・不正JSONは既存状態を維持するフェイルオープン。スレッド初期化(S13-1)で状態も破棄。デバッグAPI`GET /context`(S9系・JIDO_E2E限定)で注入文脈の実物とトークン数を観測できる。全体上限1200は不変(定数で後日調整) | `meetingState.test.ts`(正規化・レンダリング上限・注入・フェイルオープン)+`debugServer.test.ts` |
 
 ## C. 通訳(逐次・同時)
@@ -640,8 +640,8 @@ engine文書は実装上の差し込み方と縮退だけを所有し、wire sch
 
 | ID | 仕様 | テスト |
 |---|---|---|
-| S49-1 | **リアルタイム議事録は現在スレッドの確定発言を先頭から末尾まで一度はLLMへ渡す**。初回と既処理発言の本文変更・削除時は全件を時系列チャンクへ分け、各チャンクを「先頭から直前までの統合状態」へ順次マージする。通常更新は既処理prefixのID・本文が一致する場合だけ前回状態を正として新着suffixを統合し、入力原価の二乗化を避ける。翻訳用`promptContext`の直近優先切り詰めを議事録へ流用しない。出力は最新発言だけの要約ではなく、会議全体の主要論点・決定・アクション・未解決を維持する | `liveMinutesCoverage.test.ts` |
-| S49-2 | 議事録パネルは`簡潔` / `標準` / `詳細`の3ボタンを常設し、1タップで選択と即時再生成を同時に行う。既定は`標準`。選択粒度はmainの議事録状態へ渡し、リアルタイム表示だけでなく、その後の書き出し・停止時自動保存にも同じ出力量制約を適用する。粒度変更時は全発言を再評価し、前粒度の省略を引き継がない | `minutesDetail.test.ts` + `minutesPanel.test.tsx` |
+| S49-1(v3) | **リアルタイム議事録は現在スレッドの確定発言を先頭から末尾まで一度は抽出器へ渡す**。初回と既処理発言の本文変更・削除時は全件を時系列チャンクへ分け、通常更新は既処理prefixのID・本文が一致する場合だけ新着suffixを処理する。providerの実効入力上限内へ動的分割し、adapterの黙示切り詰めを発生させない。翻訳用の直近優先文脈や累積要約を事実の正本に流用しない | `liveMinutesCoverage.test.ts` |
+| S49-2(v3) | 議事録パネルは`簡潔` / `標準` / `詳細`の3ボタンを常設し、1タップで選択と即時再投影を同時に行う。既定は`標準`。右パネルは検証済み事実台帳から粒度別hard上限を持つ表示投影を作り、同値重複・入力にない話者ラベルを除く。表示上限は保存用確定議事録へ継承しない。粒度変更だけでは原文抽出をやり直さず、同じ台帳を再投影する | `liveMinutes.test.ts` + `liveMinutesCoverage.test.ts` + `minutesDetail.test.ts` + `minutesPanel.test.tsx` |
 
 ### S50. 音声経路の静かな死と起動失敗の有界化(2026-08-29、K6差分監査)
 
@@ -740,6 +740,20 @@ Personal/BYOKのOpenAI credentialを使わないため、そのlegacy blobを起
 | S58-1 | **process tap aggregateはtapだけを入力/clock sourceにする**。物理既定出力をmain subdevice/subdevice listへ加えない。Bluetooth HFPマイク使用時に物理出力が16kHzへ切り替わっても、tap ASBD(通常48kHz)を唯一の変換元レートとする。既定出力変更listenerは不要で、tapは全system outputを継続取得する。helperの`ok:true`だけをreadyにせず、形式検証済みの最初のPCM16/16k/mono frameをmainへ渡した時点だけreadyとする。**初回だけでなく全relaunch**が10秒以内の最初のPCMを必須とし、stability windowもPCM後にだけ開始する。実機受入はwall時間とremote WAV音声時間の比が≈1、drift part分割0、aggregate Input-only | `audioTapSource.test.ts` + `systemTap.test.ts` + `systemTapResilience.test.ts` + Personal実機(20.85s wall / 20.85s audio、単一WAV) |
 | S58-2 | **cross-lane speaker bleedはPCMを破棄せず、STT後の意味層で除外する**。remote/meの独立whisperは同じ音声でもfinal到着が数十秒ずれるため、到着壁時計と「直前me 1件」だけを根拠にしない。STTへ投入した各PCM batchの音声時計→会議時計anchorで逐次/live中のme投入停止を表現し、discontinuityを跨ぐeventはtimeline証拠なしへfail-openする。meをremoveできるのは、音声区間の重なり・remote原文との本文containment・bounded in-memory PCMのscale/±500ms lag不変な正規化相関の**3証拠すべて**が成立した場合だけ。録音/外部送信/PCM破棄はしない。履歴・PCM保持・計算量は上限付き。同時刻・同文でも音響的に独立した真正me、remote無音、離れた時刻の復唱は保持する | `crossLaneEcho.test.ts` + `crossLanePcm.test.ts` + `listenThread.test.ts`(20秒遅着、pause復帰、same-content independent、PCM byte-exact) |
 | S58-3 | **STT sessionがfinal前に死んでも、最後のfinal以降の未確定PCMだけをAudioJournalからbyte-exactに1回replayする**。track/世代ごとにproviderの`final.endMs`を投入済み音声時計を上限にackし、`sessionAudioClock-lastFinalAudioEnd`のみを最大26秒(max utterance+pre-roll)まで巻き戻す。本文が意味層gateで非表示になってもaudio ackは進める。failure handlerはrewind/closeより先に現世代を同期invalidateし、遅着旧finalをeffect 0にする。capture時刻をframeと同じbounded ringに保持し、error時刻から逆算しない。確定済み音声を再送しないため、再認識本文の一致に依存したdedupeは不要。計画的provider切替ではreplayしない | `listenGate.test.ts`(確定済み20秒+未確定5秒から後半5秒だけをbyte-exact replay、意味層dropでもack、遅着旧final無効) |
+
+### S60. 長時間・高密度会議の根拠付き議事録と必要十分モデル(2026-09-03)
+
+前提(CORE-0b): 一要求の長文要約は会議中央部の情報を落とし得る。要約を次チャンクの正本へ
+再投入すると、早い段階の省略を後段で復元できない。詳細議事録の項目数は会議密度に比例し、
+12件等の固定上限を完全性要求と両立させることはできない。
+
+| ID | 仕様 | テスト |
+|---|---|---|
+| S60-1 | **確定transcript segmentを議事録の唯一の事実正本とする**。時系列・segment境界を保ってprovider能力内へ分割し、各チャンクを独立に事実抽出する。最終議事録のcoverageを累積要約・直近window・一発長文promptへ依存させず、全segment IDがちょうど1チャンクへ入ったことを検査する。1segmentが上限を超えた場合は黙って切らず明示失敗する | `minutesGenerator.test.ts` + `liveMinutesCoverage.test.ts` |
+| S60-2 | 抽出するpoint / decision / action / open question / current issueは、実在segment IDとその本文に含まれる短い原文引用を最低1件持つ。main側がID・引用・話者を検証し、根拠不一致、一般論のaction化、回答済み/修辞疑問のopen化、架空話者を捨てる。cloudは対応modelでstrict JSON Schemaを要求し、localも同じruntime validatorを通す | `minutesFactLedger.test.ts` + `liveMinutesCoverage.test.ts` |
+| S60-3 | 検証済み事実は会議単位の台帳へ全件保持し、同じ種別・話者/担当・正規化本文が同値のときだけ決定的に重複除去して根拠を統合する。live panelは台帳のbounded projection、保存用`詳細`は全件を決定的Markdownへ写し、liveの12件/3,000文字上限を継承しない。`簡潔`/`標準`だけが重要度順の表示上限を持つ。未解決質問・action・decisionは台帳へ全件保持し、次chunkへは字面の関連度と新しさで固定budget内へ検索注入する。新しい原文根拠を持つ回答・完了・撤回・置換だけで閉じる | `minutesFactLedger.test.ts` + `minutesGenerator.test.ts` + `liveMinutesCoverage.test.ts` + `minutesDetail.test.ts` |
+| S60-4 | cloud議事録の通常候補はLuna→Terraの順に同じ長時間評価へ通し、期待集合外fact=0、詳細coverage≥95%、中央位置coverage≥95%、critical recall=100%、全factの根拠検証、話者、retraction/質問解決、p95≤120秒、model名・価格を伏せた2名以上の人手rubric（relevance / coherence / consistency / fluency各4/5以上）のgateを全て通る最安構成を採る。機械gateは`minutesQualityGate.ts`、実測artifactの選定は`npm run eval:minutes-models`。初期baselineはTerra。Solを通常経路へ固定せず、Terra不合格の比較証拠がある場合だけ昇格候補にする。localはApple FMで外部token原価0、Commercial cloudは計量relayだけを使い実tokenを前払い残高へ反映する | `minutesModelPolicy.test.ts` + `minutesQualityGate.test.ts` + server LLM relay contract/integration tests |
+| S60-5 | 長時間処理の要求回数と保持量はsegment数に対して線形とし、全履歴の再要約を各チャンクで繰り返すO(n²)を禁止する。同一transcript hash・model・prompt schema version・粒度の確定結果は再利用可能にし、失敗時も原文保存を妨げない | `minutesGenerator.test.ts` + `minutesCacheKey.test.ts` |
 
 ## H. 検証・E2E
 

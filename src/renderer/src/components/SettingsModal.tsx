@@ -113,6 +113,18 @@ export function SettingsModal({
     }
   }
 
+  const setMinutesMode = async (minutesMode: ProcessingMode): Promise<void> => {
+    const generation = ++saveGeneration.current
+    setS((prev) => (prev ? { ...prev, minutesMode } : prev))
+    setSaved(false)
+    const result = await window.cockpit?.saveSettings({ minutesMode })
+    if (result && generation === saveGeneration.current) {
+      setS(result)
+      onSaved?.(result)
+      setSaved(true)
+    }
+  }
+
   const save = async (): Promise<void> => {
     const generation = ++saveGeneration.current
     const keyPatch: SettingsPatch = {}
@@ -144,7 +156,7 @@ export function SettingsModal({
         <h4>処理モード</h4>
         <div className="settings-row">
           <span>
-            翻訳・議事録・通訳音声
+            音声認識・翻訳・通訳音声
             <small>通訳中の変更は現在のセッションを保ち、次のセッションから反映します</small>
           </span>
           <span className="mode-toggle">
@@ -182,6 +194,36 @@ export function SettingsModal({
             要件を満たさない場合はヘッダーに案内が表示されます
           </p>
         )}
+
+        <h4>議事録生成</h4>
+        <div className="settings-row">
+          <span>
+            議事録だけの処理先
+            <small>長時間会議も分割して根拠を検証します。通訳の処理モードとは独立です</small>
+          </span>
+          <span className="mode-toggle">
+            <label>
+              <input
+                type="radio"
+                name="minutes-mode"
+                checked={s.minutesMode === 'local'}
+                onChange={() => void setMinutesMode('local')}
+              />
+              AI議事録（ローカル・既定）
+              <small>macOS内蔵AIで処理し、クラウド利用枠を消費しません</small>
+            </label>
+            <label>
+              <input
+                type="radio"
+                name="minutes-mode"
+                checked={s.minutesMode === 'cloud'}
+                onChange={() => void setMinutesMode('cloud')}
+              />
+              AI議事録（クラウド・計量）
+              <small>明示選択時だけ利用。Commercial版は実tokenを前払い残高から差し引きます</small>
+            </label>
+          </span>
+        </div>
 
         <EditionCredentialSettings
           hasOpenaiKey={s.hasOpenaiKey}

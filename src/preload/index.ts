@@ -56,9 +56,9 @@ const api = {
     ipcRenderer.invoke(IPC.R2M.SPEAK_PTT, action),
   speakLive: (on: boolean): Promise<void> => ipcRenderer.invoke(IPC.R2M.SPEAK_LIVE, on),
   exportMinutes: () => ipcRenderer.invoke(IPC.R2M.MINUTES_EXPORT),
-  /** S49: 指定粒度でリアルタイム議事録を先頭から即時再生成(保存はしない) */
-  refreshMinutes: (detail: MinutesDetail): Promise<boolean> =>
-    ipcRenderer.invoke(IPC.R2M.MINUTES_REFRESH, detail),
+  /** S49/S60: 粒度変更は再投影のみ。明示的な全体更新時だけraw transcriptから再構築する。 */
+  refreshMinutes: (detail: MinutesDetail, rebuild = false): Promise<boolean> =>
+    ipcRenderer.invoke(IPC.R2M.MINUTES_REFRESH, { detail, rebuild }),
   chooseMinutesFolder: (): Promise<string | null> =>
     ipcRenderer.invoke(IPC.R2M.MINUTES_CHOOSE_FOLDER),
   /** S26: 会議履歴の一覧・閲覧・整理(フォルダ/リネーム/削除はmainのメタ+Trash経由) */

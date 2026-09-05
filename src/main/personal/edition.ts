@@ -21,6 +21,7 @@ export function createCommercialEdition(_dependencies?: {
   })
   return {
     relay: null,
+    llmRelayClient: null,
     install(): void {
       ipcMain.handle(IPC.R2M.PERSONAL_BILLING_LEGAL_OPEN, async (_event, value: unknown) => {
         if (typeof value !== 'object' || value === null || Array.isArray(value)) return false

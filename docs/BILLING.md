@@ -37,8 +37,9 @@ server側に残る `meeting_id` やmode enumは既存API互換のbindingであ�
   本ポインタへ版番号や監査判定を複製しない。
 - 事業数字は[root Business Numbers](../../docs/business/BUSINESS-NUMBERS.md)、製品固有のgrace・縮退は
   [Translation Integration Profile](../../docs/architecture/INTEGRATION-PROFILE.md)を正とする。
-- **Y0(顧客体験・性能最優先)を全要求に先行する要求として新設**し、課金の同期I/Oをホットパスから
-  全撤去(runway方式)。engine側の [CORE-6](PRINCIPLES.md#core-6) と同じ順位付けが決済側にも入った
+- **Y0を「顧客価値の品質ゲートを先に固定し、合格構成の中で原価最小化」へ改定**した。
+  課金の同期I/Oをホットパスから全撤去するrunway方式は品質ゲートを守る機構として維持する。
+  モデル価格や最大性能を品質の代理指標にはしない([CORE-6](PRINCIPLES.md#core-6))。
 
 ## 通訳製品binding（platformの抽象をどう具体化するか）
 

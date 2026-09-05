@@ -4,6 +4,7 @@ import { VIRTUAL_MIC_CANDIDATES } from '@shared/virtualMic'
 import { AUDIO_RETENTION_MAX_TOTAL_BYTES } from '@shared/retention'
 import { appRoot } from './paths'
 import { BUNDLE_MARKER, EDITION } from '@edition/main'
+import { MINUTES_CLOUD_BASELINE_MODEL } from '@shared/minutesModelPolicy'
 
 const projectRoot = appRoot
 const virtualMicOverride = process.env.JIDO_VIRTUAL_MIC?.trim()
@@ -403,13 +404,22 @@ export const config = {
     /** S49-1: 全発言を順次統合するときの1チャンク入力上限(各発言は分割しない) */
     sourceChunkMaxTokens: 2_000
   },
+  /** S60: 原文から根拠付き事実を抽出する線形map段。 */
+  minutes: {
+    cloudModel: MINUTES_CLOUD_BASELINE_MODEL,
+    sourceChunkMaxTokens: 6_000,
+    /** 各chunkへ検索注入する未決事項。固定budgetで全体計算量をO(n)に保つ。 */
+    activeRegisterMaxChars: 2_000,
+    extractionMaxCompletionTokens: 2_400,
+    schemaVersion: 'minutes-facts-v1'
+  },
   /** R13: 過去会議プロファイルの注入上限(Listen翻訳文脈・Realtime通訳文脈で共用) */
   profile: {
     promptMaxTokens: 300
   },
-  /** 議事録・過去会議プロファイル蒸留に使う品質優先モデル */
+  /** 過去会議プロファイル蒸留の暫定model。議事録はconfig.minutesが所有する。 */
   llm: {
-    qualityModel: 'gpt-5.6-sol'
+    qualityModel: MINUTES_CLOUD_BASELINE_MODEL
   },
   /** TTS(逐次通訳ローカルレーンとSpeakバー直接発話) */
   tts: {

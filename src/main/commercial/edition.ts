@@ -27,6 +27,7 @@ import type { CommercialCreditExpiryFact } from './types'
 import type { MeetingFinalizationOutcome } from '@shared/types'
 import { resolveCommercialQuotaState } from './billing/quotaState'
 import { trustedIpcMain as ipcMain } from '../ipcTrust'
+import { CommercialLlmRelayClient } from './llmRelay'
 
 export interface CommercialEditionDependencies {
   currentLanguageCloudAttempt(): RelayCloudAttemptEpoch | null
@@ -91,6 +92,7 @@ export function createCommercialEdition(dependencies: CommercialEditionDependenc
 }): EditionRuntime {
   const controller = new CommercialController()
   const relay = new CommercialRelayCoordinator(controller)
+  const llmRelayClient = new CommercialLlmRelayClient(controller)
   let billingEventPublisher: CommercialBillingEventPublisher | null = null
   const publishPurchaseStatus = (state: PurchasePublicState): void => {
     billingEventPublisher?.publish({ type: 'purchase_status', purchase: state })
@@ -152,6 +154,7 @@ export function createCommercialEdition(dependencies: CommercialEditionDependenc
   })
   return {
     relay,
+    llmRelayClient: llmRelayClient.configured() ? llmRelayClient.asOpenAi() : null,
     setBillingEventSink(sink): void {
       // A newly attached renderer has no prior delivery state, so its first snapshot must pass.
       billingEventPublisher = createCommercialBillingEventPublisher(sink)

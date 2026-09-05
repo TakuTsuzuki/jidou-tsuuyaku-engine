@@ -13,10 +13,14 @@ import { getOpenAiApiKey } from '../credentials'
 export interface Llm {
   client: OpenAI
   fastModel: string // 翻訳・LiveMinutes(速度優先)
-  qualityModel: string // 議事録・プロファイル蒸留(品質優先)
+  qualityModel: string // プロファイル蒸留等の非同期処理
+  /** S60-4: 議事録専用のqualification済みmodel。旧fixture互換でoptional。 */
+  minutesModel?: string
   label: string // UI表示名
   local: boolean // オンデバイス(Apple FM)か
-  provider?: 'openai' | 'apple'
+  /** 入力promptのhard上限。未指定=consumer側の事前分割不要。 */
+  promptMaxChars?: number
+  provider?: 'openai' | 'apple' | 'metered-relay'
 }
 
 /**
@@ -38,6 +42,10 @@ const cachedByLane = new Map<LlmLane, Llm | null>()
 let detectGeneration = 0
 let processingMode: ProcessingMode =
   process.env.JIDO_PROCESSING_MODE === 'local' ? 'local' : 'cloud'
+let minutesProcessingMode: ProcessingMode =
+  process.env.JIDO_PROCESSING_MODE === 'cloud' ? 'cloud' : 'local'
+let meteredRelayClient: OpenAI | null = null
+let meteredRelayRequiredForMinutes = false
 
 export type LlmPlan = 'openai' | 'apple-fm'
 
@@ -57,6 +65,33 @@ export function setProcessingMode(mode: ProcessingMode): void {
 
 export function getProcessingMode(): ProcessingMode {
   return processingMode
+}
+
+/** S60-4: 議事録は通訳全体と独立してlocal既定/cloud opt-inを持つ。 */
+export function setMinutesProcessingMode(mode: ProcessingMode): void {
+  if (minutesProcessingMode === mode) return
+  minutesProcessingMode = mode
+  cachedByLane.delete('live-minutes')
+  cachedByLane.delete('minutes')
+  detectGeneration += 1
+}
+
+export function getMinutesProcessingMode(): ProcessingMode {
+  return minutesProcessingMode
+}
+
+/** Commercial composition injects its JWT-authenticated relay and requires it for cloud minutes. */
+export function configureMeteredLlmRelay(client: OpenAI | null, required = false): void {
+  if (meteredRelayClient === client && meteredRelayRequiredForMinutes === required) return
+  meteredRelayClient = client
+  meteredRelayRequiredForMinutes = required
+  cachedByLane.delete('live-minutes')
+  cachedByLane.delete('minutes')
+  detectGeneration += 1
+}
+
+export function processingModeForLlmLane(lane: LlmLane): ProcessingMode {
+  return lane === 'live-minutes' || lane === 'minutes' ? minutesProcessingMode : processingMode
 }
 
 /**
@@ -114,8 +149,10 @@ async function detectAppleFm(lane: LlmLane): Promise<Llm | null> {
     client: getFmLane(lane).asOpenAi(),
     fastModel: 'apple-fm',
     qualityModel: 'apple-fm',
+    minutesModel: 'apple-fm',
     label: config.appleFm.label,
     local: true,
+    promptMaxChars: config.appleFm.maxPromptChars,
     provider: 'apple'
   }
 }
@@ -123,13 +160,33 @@ async function detectAppleFm(lane: LlmLane): Promise<Llm | null> {
 async function detect(lane: LlmLane): Promise<Llm | null> {
   openAiUnavailable = null
   localLlmUnavailable = null
+  const laneMode = processingModeForLlmLane(lane)
+  const isMinutesLane = lane === 'live-minutes' || lane === 'minutes'
+  if (laneMode === 'cloud' && isMinutesLane && meteredRelayClient) {
+    // A probe would itself consume a metered hold. The actual extraction request
+    // is the health check and retains the server's exact error envelope.
+    return {
+      client: meteredRelayClient,
+      fastModel: config.minutes.cloudModel,
+      qualityModel: config.minutes.cloudModel,
+      minutesModel: config.minutes.cloudModel,
+      label: '計量クラウド',
+      local: false,
+      provider: 'metered-relay'
+    }
+  }
+  if (laneMode === 'cloud' && isMinutesLane && meteredRelayRequiredForMinutes) {
+    openAiUnavailable = '計量クラウド議事録が未設定です'
+    return null
+  }
   const apiKey = getOpenAiApiKey()
-  const plan = selectLlmPlan(processingMode, apiKey !== null)
+  const plan = selectLlmPlan(laneMode, apiKey !== null)
   if (plan === 'openai') {
     const openai: Llm = {
       client: new OpenAI({ apiKey: apiKey ?? '' }),
       fastModel: config.listen.translator.model,
       qualityModel: config.llm.qualityModel,
+      minutesModel: config.minutes.cloudModel,
       label: 'OpenAI',
       local: false,
       provider: 'openai'

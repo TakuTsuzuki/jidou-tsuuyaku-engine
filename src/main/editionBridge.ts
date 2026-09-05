@@ -1,4 +1,5 @@
 import type { ListenOptions } from '@shared/types'
+import type OpenAI from 'openai'
 import type { RelayCloudAttemptEpoch } from '@shared/languageProfile'
 import type { CommercialRunwaySnapshot } from '@shared/commercialLaunchProfile'
 import type { MoneySnapshot } from '../renderer/src/billing/types'
@@ -58,6 +59,8 @@ export interface CommercialRelayPort {
 
 export interface EditionRuntime {
   readonly relay: CommercialRelayPort | null
+  /** Commercial: JWT-authenticated metered relay. Personal: null (BYOK stays direct). */
+  readonly llmRelayClient: OpenAI | null
   install(): void
   hydrateCredential(): Promise<void>
   handleDeepLink(url: string): Promise<void>

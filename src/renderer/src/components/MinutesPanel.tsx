@@ -1,35 +1,12 @@
 import type { LiveMinutes } from '@shared/types'
 import { displaySpeakerLabel } from '@shared/speakerLabel'
+export { minutesToMarkdown } from '@shared/minutesMarkdown'
 import { EllipsisIcon, SidebarRightIcon } from './icons'
 import {
   MINUTES_DETAIL_LABEL,
   MINUTES_DETAIL_LEVELS,
   type MinutesDetail
 } from '@shared/minutesDetail'
-
-/** S21: 右パネル用にLiveMinutesをコピー可能なMarkdownへ整形する */
-export function minutesToMarkdown(live: LiveMinutes): string {
-  const lines: string[] = []
-  if (live.currentIssue) lines.push(`## いまの論点`, live.currentIssue, '')
-  if (live.overview) lines.push('## 概要', live.overview, '')
-  if (live.points.length > 0) {
-    lines.push(
-      '## 主張',
-      ...live.points.map((p) => `- ${displaySpeakerLabel(p.speaker)}: ${p.text}`),
-      ''
-    )
-  }
-  if (live.decisions.length > 0) {
-    lines.push('## 決定事項', ...live.decisions.map((d) => `- ${d}`), '')
-  }
-  if ((live.actionItems ?? []).length > 0) {
-    lines.push('## アクションアイテム', ...(live.actionItems ?? []).map((a) => `- [ ] ${a}`), '')
-  }
-  if (live.openQuestions.length > 0) {
-    lines.push('## 未解決の問い', ...live.openQuestions.map((q) => `- ${q}`), '')
-  }
-  return lines.join('\n').trim()
-}
 
 /**
  * S21: 右パネル=リアルタイム議事録(DESIGN-UI-COCKPIT-V2 §2.1/§6)。
