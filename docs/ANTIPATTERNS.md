@@ -80,6 +80,7 @@
 | process tapのreadyがstatusだけで確定し、物理出力が混ざる | [AP-61](#ap-61) |
 | Headerに技術errorと負荷の異なるモードが1行で押し込まれる | [AP-63](#ap-63) |
 | test/main終了後もspeaker-embed-helperがPPID 1・高CPUで残る | [AP-62](#ap-62) |
+| 推測修正は通るが同じ実音声で再発する / 実回帰がないのにreleaseがgreen | [AP-67](#ap-67) |
 
 ---
 
@@ -2118,6 +2119,37 @@ helper故障時は真正発話の全損を避けるためrawへ縮退するの�
 
 **関連**: S64 / R17 / R21 / [CORE-0](PRINCIPLES.md#core-0) /
 [CORE-2](PRINCIPLES.md#core-2) / [AP-24](#ap-24) / [AP-52](#ap-52)
+
+---
+
+## AP-67
+
+### 録音を残さず推測修正し、実機の同じ音声で再発する
+
+**症状**: 音声の断片、無音、speaker bleed、発話欠落をログと推測だけで修正し、unit testは通ったのに、実機の同じ入力条件で再発する。
+
+**根因**: 明示的に録音した診断音声を一時的な調査材料として扱い、同じremote/me pair、同じ時計、実VAD/STT/lane/translationを通す永続的なoracleへ変換していなかった。
+合成fixtureやsourceの配線検査を実モデル回帰の代用とした。
+
+**対処**: R27/S63。
+OWNER同意済みの対象だけをGit追跡外の恒久ローカルコーパスへ複製し、内容を持たない追跡manifestでSHA-256、音声metadata、scenario期待、実行digestを固定する。
+公開CIのsyntheticとOWNER端末の実回帰を別終端にし、実コーパスまたはhelperが無いreleaseは`RED`で止める。
+
+**検証上の罠**: manifestのhashだけを確かめても、実STTを通しているとは言えない。
+source import、mock、合成波形のgreenは公開層の機構検査であり、OWNER-local release gateの代用にしない。
+`SKIP`と`RED`を同じexit codeまたは報告で扱わない。
+
+**同性質の箇所**:
+
+- capture変換、VAD、STT provider、lane gate、cross-lane echo、translation helperの変更は同じ回帰chainを通す。
+- 実デバイスのTCC、system tap、仮想マイクroutingは、保存済みPCM後段のこのrunnerでは証明できない。V14の開始ボタン実音声クローズドループを置き換えない。
+- 顧客と第三者の音声は同じ技術対象に見えてもauthorityが異なる。OWNERの開発コーパス例外を適用しない。
+
+**前提**: OWNERが対象ファイル、ローカル回帰利用、削除は別の明示指示まで行わないことを指定している。
+rawや本文をGit・外部へ出さずに、同一端末内で実行できる。
+
+**関連**: R27 / S63 / [CORE-8](PRINCIPLES.md#core-8) / [AP-47](#ap-47) /
+[AP-61](#ap-61)
 
 ---
 

@@ -1,0 +1,34 @@
+name: Local corpus public tier
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: local-corpus-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  synthetic:
+    name: Synthetic replay (raw corpus forbidden)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out engine
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Exercise the content-free replay mechanism
+        run: npm run test:corpus:synthetic

@@ -74,6 +74,8 @@ engine内部の事実はengineが所有し、製品横断の事実をここへ�
   なり幻覚訳が出る) → [PRINCIPLES.md#core-4](docs/PRINCIPLES.md#core-4)
 - **CORE-5 特定言語ペアをハードコードしない(R23)** — 新機能のテストは非既定ペア(zh含む)を
   最低1件 → [PRINCIPLES.md#core-5](docs/PRINCIPLES.md#core-5)
+- **CORE-8 実音声の不具合を証拠0で完了しない** — OWNER同意済みローカルコーパスを
+  実経路で回帰し、配布buildは不在や不一致で停止する → [PRINCIPLES.md#core-8](docs/PRINCIPLES.md#core-8)
 
 **コード規約**(事故にはならないが守る)
 
@@ -101,6 +103,8 @@ npm run build        # プロダクションビルド
 npm run test:e2e     # 仮想エージェントE2E(V1/V2/V5/V8/V11)。音声経路変更後は必須
 npm run test:listen  # ローカルSTT結合スモーク(Electron不要)
 npm run test:tap     # システム出力タップの実機スモーク
+npm run test:corpus:synthetic # 公開CIでraw不要のreplay機構を検証(S63)
+npm run gate:local-corpus # 必須環境変数7件を使うOWNER端末のrelease gate(S63)
 npm run setup:models # whisperモデルの事前取得(任意。実行時はuserData/modelsへ自動DL=S32-5)
 # edition別: build:personal / build:commercial / test:edition-parity / preflight:dist / export:personal-source(package.json参照)
 ```

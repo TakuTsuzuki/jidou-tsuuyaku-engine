@@ -3,7 +3,7 @@ id: engine/security-policy
 type: runbook
 status: active
 tags: [security]
-updated: 2026-08-25
+updated: 2026-09-03
 ---
 
 # セキュリティポリシー
@@ -26,5 +26,11 @@ updated: 2026-08-25
 engineはGA前の未リリース状態であり、現時点でsupport対象の公開versionはありません。
 
 個人開発のため、初回応答時間や解決時間は保証しません。
+
+## 開発用ローカル音声
+
+OWNERが対象と回帰利用を明示した音声だけは、
+[root Security & Privacy §4.4](../docs/security/SECURITY-PRIVACY.md#44-owner明示同意済みの恒久ローカル回帰コーパス)に従ってローカル回帰コーパスへ保持できます。
+この例外は顧客または第三者の音声へ拡張しません。
 
 Copyright (c) 2026 Taku Tsuzuki. All rights reserved.

@@ -17,6 +17,8 @@ export interface WhisperPoolConfig {
   ports: Record<WhisperChannel, number>
   /** 1回の/inference上限。超過は既存の再取得+1回retryへ合流する。 */
   inferenceTimeoutMs: number
+  /** 回帰runnerは動作中アプリのport/PIDに作用しないためfalseに固定する。 */
+  allowPortTakeover?: boolean
 }
 
 const servers = new Map<number, ChildProcess>()
@@ -38,7 +40,12 @@ export async function ensureServer(cfg: WhisperPoolConfig, channel: WhisperChann
     existing.kill()
     servers.delete(port)
   }
-  if (await isPortAlive(port)) await takeoverPort(port)
+  if (await isPortAlive(port)) {
+    if (cfg.allowPortTakeover === false) {
+      throw new Error(`port ${port} is already in use`)
+    }
+    await takeoverPort(port)
+  }
   const child = spawn(
     cfg.serverBin,
     [
@@ -63,6 +70,14 @@ export async function ensureServer(cfg: WhisperPoolConfig, channel: WhisperChann
 export function stopAllServers(): void {
   for (const child of servers.values()) child.kill()
   servers.clear()
+}
+
+/** OWNER端末回帰gateがPID再利用を跨がず、自分の子processだけを待つためのhandle。 */
+export function managedServerProcess(
+  cfg: WhisperPoolConfig,
+  channel: WhisperChannel
+): ChildProcess | null {
+  return servers.get(cfg.ports[channel]) ?? null
 }
 
 /** S20-11: ベンチがこのプロセス所有のserver PIDをRSS計測へ使う。外部再利用時はnull。 */
