@@ -58,7 +58,7 @@
 - **原文字幕と訳は別レーン**。原文は partial のまま即表示(耳の代わり)。訳は発話が確定した単位で文脈込みのLLM翻訳を流す(品質優先)。「原文は速く、訳は正しく」。
 - **相手STTは新profileの具体的な会議言語へ固定**する。旧方針「認識は常にauto」は、
   ライブの細切れ窓がアイスランド語等へ誤判定される実地結果を受け廃止した。相手`auto`はlegacy
-  migration/history読込に限り、新会議へ渡さない。me STT内部の認識方法だけは`auto`を維持し意味ゲートを通す
+  migration/history読込に限り、新会議へ渡さない。me STTは保存済み`selfLanguage`のexact hintで認識し(S1-1 v4 / AP-60)、意味ゲートを通す
 - **短窓・効果音の共通ノイズゲート**: LocalWhisperは有声0.4秒未満を推論前に破棄し、remote/meの
   finalは効果音表記とWhisper定型ノイズをUI・翻訳・議事録へ流さない
 - **発言ログは併記が既定**。確定セグメントの訳は
@@ -78,10 +78,10 @@
   store/IPCへ書き込む。判定はローカル純ロジックで、音声取込経路に破棄を追加しない(R21)。
 - **自分のAI発話も `me` セグメントとしてログ・議事録に記録**(source=母語原文、訳=実際に発話した文)
 - 翻訳リクエストには常に **直近のローリング文脈**(`promptMaxTokens=1200`、
-  `verbatimRecentSegments=12`、`digestMaxTokens=400`)と**用語集**(会議前に登録+会話中に自動抽出)をsystem promptで渡す。
+  `verbatimRecentSegments=12`、`digestMaxTokens=400`)と**用語集**(会議前に登録。会話中の自動抽出はM4の未実装項目)をsystem promptで渡す。
   訳語の一貫性を保つ。
 - 長い発話は句読点区切りでLLMに先行投入し、確定時に必要なら訳を差し替える(display上は diff 置換)。
-- 話者分離はSTTのdiarizationをそのまま利用し、字幕に `S1:` `S2:` を付ける。
+- 話者分離はsherpa-onnx話者埋め込み+オンラインクラスタ(S10、[DIARIZATION](DIARIZATION.md))で、字幕に `S1:` `S2:` を付ける。
 
 ### レイテンシ予算(目標)
 
@@ -101,7 +101,7 @@ v5: 普段の発言は**会議アプリが実マイクを直接使う**(生声�
 - **逐次通訳(Fnダブルタップ)**: 開始で**既定入力が仮想マイクへ一時切替**され(S6-8)、生声は相手に届かない。
   話している間は翻訳音声をmainでバッファし(S8-9)、**確定タップ後にAI音声だけをまとめて送出**する
   (R7 v2: 「話し終える→その後AI音声」。生声・訳のオーバーラップ禁止)。送出完了で実マイクへ即復元
-- **同時通訳(ヘッダー🌐トグル, Listen中のみ)**: `live`フェーズの常時セッション(S8-10)。
+- **同時通訳(Boost中だけヘッダーに現れる独立switch=R25-4)**: `live`フェーズの常時セッション(S8-10)。
   S-Vが実マイクをCoreAudioでnative取込し、Realtime/simulの翻訳AI音声だけを仮想マイクへ送出する。
   原声ミックスは行わない(R19v4)。S-Tがセッションtranscriptを購読してmeログを作り、
   live中のme-whisperは停止する。PTT操作は無効。WSエラーは自動再接続、タイムアウトなし
@@ -111,24 +111,21 @@ v5: 普段の発言は**会議アプリが実マイクを直接使う**(生声�
 S64のsystem-audio参照AEC、通訳AI訳のログ回り込みはLogArbiterのテキスト意味層で除外する(S4-2v3/S19/R21)。
 
 ```
-⌥Space 押下 ─→ 実マイク収音開始(会議アプリには流れない)
-   └→ JA Streaming STT ─ partial ─→ 発話ドックに日本語を逐次表示
-⌥Space 解放 ─→ STT final ─→ Rewriter LLM(streaming)
-   │   入力: JA発話全文 + 会議文脈 + ユーザースタイルプロファイル
-   │   出力: 会議の流れに沿った自然な英語(冗長部分は要約してよい)
-   └→ 英語ドラフト表示 ─┬→ [Enter] そのまま送出
-                        ├→ [E] インライン編集して送出
-                        └→ [Esc] 破棄
-送出 ─→ TTS streaming(first audio ~40–100ms)─→ 仮想マイク NinjaMic 16ch(=会議のマイク)
+Fnダブルタップ ─→ 既定入力を仮想マイクへ一時切替(S6-8)。実マイク収音(会議アプリには流れない)
+   └→ STT(Boost=OpenAI Realtime / 端末内=Apple SpeechAnalyzer or whisper) ─ partial ─→ 発話ドックに逐次表示
+Fnダブルタップ(確定) ─→ final ─→ 翻訳(Boost=Rewriter LLM / 端末内=Apple Translation speak lane)
+   └→ TTS(Boost=OpenAI / 端末内=AVSpeech)をmainでバッファ ─→ 確定後にAI音声だけをまとめて仮想マイクへ送出(R7 v2)
+送出完了 ─→ 既定入力を実マイクへ即復元(CORE-3)
 ```
 
 ### 設計判断
 
-- **既定は確認ステップあり**(ドラフト表示→Enter)。慣れたら「自動送出モード」(final到達後に即TTS)へ切替可能。自動時の総遅延目標: マイクオフ→発話開始 **1.5s以内**。
+- **確認ステップは持たない**(S4-1: 確定タップ=送出。旧案「ドラフト表示→Enter/E/Esc」は撤回)。総遅延目標: 確定タップ→AI音声開始 **1.5s以内**。
 - **スタイルプロファイル**: ユーザーの過去の発話(JA原文→採用されたEN)のペアを蓄積し、Rewriterのfew-shotに注入。「私ならこう言う」を学習する。編集して送出した場合は編集後の文を正解として保存(これが最良の学習データ)。
 - Rewriterは「逐語訳」ではなく**要約・整形してよい**契約。日本語の言い淀み・重複は落とし、結論から話す英語に組み替える。
 - TTSはLLMのstreaming出力を文単位でパイプし、全文完成を待たずに発話開始する。
 - 割り込み対応: 送出中に再度ホットキーを押したらTTSを即停止(barge-in)。
+- 上記のRewriter/スタイルプロファイルはBoost(cloud)経路。端末内はApple Translation(speak lane)で逐語訳し、要約・整形はしない。
 
 ### 通訳モードの2レーン(S8)
 
@@ -142,8 +139,7 @@ input/output transcriptを「me」セグメントとしてログ・議事録・�
 実装は先行MVPの実証済み構成
 (実マイク→Realtime Translation→仮想マイク、preroll付き再生)を移植したもの。
 
-**ローカルレーン(キー未設定時のフォールバック)**: ローカルwhisper STT(言語自動判定+
-S4-5言語ゲート)→LLM整形→TTS→仮想マイク、のバッチ型。
+**端末内レーン(標準モード=P-12)**: Apple SpeechAnalyzer/whisper STT(exact locale+S4-5言語ゲート)→Apple Translation(speak lane、S30-9)→AVSpeech TTS→仮想マイク、のバッチ型。同時通訳は提供しない。
 
 ## 4. 議事録パイプライン
 
@@ -194,7 +190,7 @@ AVSpeechは引き続きローカル翻訳・LLM・TTSの正である。
 | EN→JA 翻訳 | **GPT-5.6 Terra** streaming(cloud)/ **Apple Translation.framework**一本(local字幕, S30-3) | 品質/速度バランス。local字幕はApple MT+再試行のみ(LLM縮退はS30で廃止) | Claude Sonnet 5、GPT-5.6 Luna(最速) |
 | JA→EN Rewriter | **GPT-5.6 Terra** + few-shotスタイル注入 | 同上 | Claude Sonnet 5 |
 | 議事録・プロファイル蒸留 | **GPT-5.6 Sol** | 非同期の品質優先処理 | Claude Opus 5 |
-| TTS | **Cartesia Sonic** | TTFA ~40–90ms で最速クラス | ElevenLabs Flash v2.5(表現力)、OpenAI `gpt-4o-mini-tts` |
+| TTS | **OpenAI `gpt-4o-mini-tts`**(Boost)/ AVSpeech(端末内) | 実装既定=`config.tts.openai`。Cartesiaは`CARTESIA_API_KEY`設定時のみsimul経路の任意選択(S16-6、未検証)。ElevenLabsは未実装 | — |
 | 統合S2S | **gpt-realtime-translate** | 音声→音声直訳専用モデル、$0.034/分 | — |
 
 すべて `src/main/pipeline/*/` のインターフェース(`SttProvider` / `Translator` / `TtsProvider` / `Llm`)越しに使い、**プロバイダはconfigで差し替え可能**にする。ベンチ結果や新モデルで入れ替えが効く構造が本体。
@@ -241,8 +237,8 @@ Whisperフォールバックへ改訂した。
 Commercial Boostの議事録は、serverの非課金`/llm/v1/capabilities`で承認modelをpreflightし、native account authority付きのmetered `/llm/v1/chat/completions`へnon-streaming要求を送る。completionはaccount/meeting/intent/relay epoch/lane/requestに束縛した決定論的idempotency keyを必須とし、serverのDB台帳がreserveからterminal response replayまでを所有する。preflightの結果は開始時のauthority generation・relay epoch・availability revisionが変わっていない場合だけclientへcommitする。server rate cardに承認modelがない環境はrelease gateであり、BYOKやメーター外providerへ逃がさない。
 
 - Apple翻訳・LLM・音声のモデル資産はOS管理(mobileassetd)でありアプリへ同梱しない。
-  whisperモデルは別途 `setup:models` で取得する必須のlocal/縮退資産
-- 選択原理: local時はSTT=whisper、翻訳/LLM/TTS=Appleで固定する。Apple Intelligence不可なら
+  whisperモデルは初回実行時にuserData/modelsへ自動DLする(S32-5。`setup:models`は事前取得の任意手段)
+- 選択原理: 端末内STTはApple SpeechAnalyzer優先(exact locale+asset+TCC)、不成立時whisper(S62)。翻訳/LLM/TTS=Appleで固定する。Apple Intelligence不可なら
   LLM=null+理由表示(**勝手にcloudへフォールバックしない**=データ主権を壊さない)。
   字幕翻訳はLLM非依存(Translation.frameworkだけで動く)
 - 前提条件: macOS 26+/Apple Silicon/Apple Intelligence有効(議事録系)。
@@ -251,9 +247,9 @@ Commercial Boostの議事録は、serverの非課金`/llm/v1/capabilities`で承
 
 ## 5b. 多言語(日英中)
 
-- UIでprofileの使用集合から「相手の言語」「自分の言語」(ja/en/zhの具体値)を選択する。same pairと`auto`は選べない
+- UIで「相手の言語」「自分の言語」をCore 12(S11-4)から選択する。同一言語ペアは正当(=議事録モード、S46-1)、`otherLanguage=null`も正常状態(R26-5)。`auto`はlegacy互換のみ
 - Listen中も変更可能。受付/UI pendingは即時だが、音声・訳・TTSの実効値はS11-7の発話/phrase境界で切り替える
-- 字幕はSTTの原文をそのまま表示、訳は`myLang`へ(同一言語なら訳をスキップ)
+- 字幕はSTTの原文をそのまま表示、訳は`selfLanguage`へ(同一言語なら訳をスキップ。legacy `myLang/meetingLang`はT126で撤去)
 - Translatorはmode: 'subtitle'(逐語・正確)/'speak'(要約・整形可)×targetLangの汎用設計
 - 現行STTはOpenAI Realtime transcriptionをcloudの主経路とし、開始不能・継続不能時はwhisper.cppへ縮退する。
 
@@ -272,7 +268,7 @@ Commercial Boostの議事録は、serverの非課金`/llm/v1/capabilities`で承
 `ContextStore`(main プロセス、単一の真実源):
 
 - `segments[]`: 確定transcript(話者・原文・訳・タイムスタンプ)
-- `rollingSummary`: 古いsegmentをLLMで圧縮した要約(トークン上限管理)
+- `rollingSummary`: 古いsegmentの上限付きダイジェスト(S36-1。LLMを呼ばない同期純関数`buildContextDigest`)
 - `glossary`: 用語集(事前登録+会話中の固有名詞自動抽出)
 - `userProfile`: スタイルプロファイル(JA→EN採用ペアの蓄積、ローカルJSONに永続化)
 - `meetingBrief`: 会議前に貼る議題・参加者・自分の立場
@@ -282,7 +278,7 @@ Translator / Rewriter / LiveMinutesGenerator / MinutesGenerator は確定`segmen
 
 ## 7. UI(コクピット)
 
-- 常時最前面(オプション)・フレームレスの横長ウィンドウ。サブディスプレイや画面端に置く想定
+- 通常ウィンドウ(常時最前面は字幕レールS60-2だけ)。サブディスプレイや画面端に置く想定
 - 3カラム(左=履歴サイドバーが上下貫通 / 中央=発言ログ / 右=リアルタイム議事録)。
   発話ドックは発言ログ列下端に固定し、ヘッダーはサイドバー右側の領域のみに配置する
 - 履歴サイドバー、ライブ表示と保存済み会議の閲覧切替、カラムリサイズの詳細は
@@ -291,7 +287,7 @@ Translator / Rewriter / LiveMinutesGenerator / MinutesGenerator は確定`segmen
   根拠候補だけを抽出する。mainがID、完全一致quote、分類条件、重複を検査して台帳へcommitし、
   「今の論点、話者ごとの主張、決定事項、アクション、未解決論点」を有界投影する(`LiveMinutesGenerator`)
 - partial はグレー→確定で黒、訳の差し替えはフェードで置換
-- グローバルホットキー: `⌥Space` PTT、`Enter` 送出、`Esc` 破棄(発話ドックfocus時)
+- グローバルホットキー: Fnダブルタップ=逐次通訳(S4-1)。Enter/Escの確認操作は持たない
 
 ## 8. リスクと対策
 
@@ -319,8 +315,7 @@ scripts/fn-listener.swift に引数でキー名を渡し、flagsChangedのkeyCod
 ## 10. 設定のGUI化
 
 すべての設定は⚙設定モーダルで完結する。節構成の正は[コクピットUI v2設計](DESIGN-UI-COCKPIT-V2.md)。
-保存先: `userData/settings.json`(mode 600)。保存時に process.env へ反映しプロバイダを再初期化
-(`ListenPipeline.refreshProviders`)。`.env` は開発時のフォールバックで、GUI設定が優先。
+保存先: `userData/settings.json`(APIキーは含めず`safeStorage`暗号化blob=S42-2)。保存時はenvへ書き戻さず、`credentials.ts`の単一getterでプロバイダを再初期化(S39-8)。`.env` は開発時のフォールバックで、GUI設定が優先。
 
 ## 11. 会議データ保存と議事録エクスポート
 
@@ -340,7 +335,7 @@ LLM生成は停止処理を待たせない。
 - **既定: 登録フォルダへ保存**(`UserSettings.minutesFolder`)。未登録なら初回エクスポート時に
   フォルダ選択ダイアログを出し、選択を記憶する。⚙設定からも変更可。保存後はFinderで表示
 - frontmatter(`title` / `created` / `updated` / `tags: [議事録]`)はObsidian互換の汎用形式で常に付与
-- OpenAIキー未設定時は要約なしで文字起こしのみ出力(機能自体は動く)
+- 端末内モードではApple Intelligence(FM)で議事録を生成(S30-1/S12-2)。FM不可時のみ「生成失敗」注記で文字起こしを保存
 
 §11 アプリ連携(Inkdown)はS5-1(v2)で廃止。保存先は登録フォルダ一本。
 
@@ -391,8 +386,7 @@ W1〜W4は実装完了。**詳細設計は [archive/DESIGN-AUDIO-ENGINE-V4.md](a
   VADは適応閾値+ヒステリシス+400msプリロール(S1-11。固定閾値500は上限へ降格)
 - **仮想マイクルートはAudioRouteManager**(S6-8v4): desired-state直列キューでexit→enterを合流。
   既定入力の仮想マイク固着レースを構造的に排除。起動時クラッシュ復帰(S6-11)
-- **再生位置が第一級**(S15): workletがplayedSamples/activityを報告し、
-  文ハイライト(R22-3)とサイドチェーンダッキング(R22-2)を実再生ベースで駆動
+- **再生位置が第一級**(S15): `audio-play --stream`(main所有、S33-4b)がplayed/activityを報告し、文ハイライト(R22-3)を実再生ベースで駆動(ダッキングR22-2はv8で撤廃)
 - **liveエンジンは2系**(S16): gpt-realtime-translate(既定。`RealtimeTranslateSession`を
   live.tsが直接生成=rtスロット共有+24kHz直送)と自前SimulEngine(逐語コミット型:
   commitPolicy+guardAppendでINV-1/2を機械保証、用語集・文脈注入可。`LiveInterpreterSession`
@@ -453,5 +447,4 @@ W1〜W4は実装完了。**詳細設計は [archive/DESIGN-AUDIO-ENGINE-V4.md](a
 2. **M1 Listen MVP** ✅: 音声キャプチャ → ローカルwhisper字幕(日英中)→ GPT-5.6訳
 3. **M2 Speak MVP** ✅: Fn/⌥Space録音 → ローカルwhisper STT → Rewriter → TTS → 仮想マイク
 4. **M3 議事録** ✅(基本): Live Minutes、議事録md+Inkdown連携、設定GUI
-5. **M4 磨き込み**: Cartesia/ElevenLabs TTS実装、用語集自動抽出、gpt-realtime-translateモード、
-   会議ブリーフ入力UI、ローリング要約、スタイル学習の永続化
+5. **M4 磨き込み**: 用語集自動抽出、スタイル学習の永続化(未着手)。gpt-realtime-translateモード・会議ブリーフ入力UI(S2-9/S2-10)・ローリング要約(S36-1)は実装済み、Cartesiaは任意経路のみ(未検証)、ElevenLabsは未実装

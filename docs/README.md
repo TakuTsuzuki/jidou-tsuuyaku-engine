@@ -35,9 +35,9 @@
 | 文書 | 規模 | 役割 |
 |---|---|---|
 | [../AGENTS.md](../AGENTS.md) | 小 | **索引**。毎ターン自動で読まれる。規則1行+トリガー+リンクのみ |
-| [PRINCIPLES.md](PRINCIPLES.md) | 中 | 不変条件 CORE-0〜CORE-5 の完全形。モード×レーン表 |
+| [PRINCIPLES.md](PRINCIPLES.md) | 中 | 不変条件 CORE-0〜CORE-7 の完全形。モード×レーン表 |
 | [ANTIPATTERNS.md](ANTIPATTERNS.md) | 中 | 症状から引く事故ログ AP-01〜。撤廃した試行の理由 |
-| [REQUIREMENTS.md](REQUIREMENTS.md) | 中 | engine要求 R1〜R25 + 受け入れ検証 V1〜V12。engine内の**唯一の正** |
+| [REQUIREMENTS.md](REQUIREMENTS.md) | 中 | engine要求(R番号)+受け入れ検証(V番号)。範囲は本文が正。engine内の**唯一の正** |
 | [SPECS.md](SPECS.md) | 大 | 現行仕様⇔テスト対応表。仕様IDはコード・テストから参照される |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | 中 | レイテンシ予算・モデル選定・音声トポロジ |
 | [DESIGN-UI-COCKPIT-V2.md](DESIGN-UI-COCKPIT-V2.md) | 大 | コクピットUIの構成・操作アクセス経路・未実装フェーズ |
@@ -49,8 +49,8 @@
 | [HANDOVER.md](HANDOVER.md) | 中 | 引き継ぎ書。現在地・次の主題・既知問題 |
 | [BILLING.md](BILLING.md) | 小 | server決済文書への転送ポインタ+engineに残る決済責務 |
 | [PERSONAL-SOURCE-SYNC.md](PERSONAL-SOURCE-SYNC.md) | 小 | Personal共有repoの抽出境界、同期、逆輸入、秘密分離 |
-| [../plan.md](../plan.md) | 中 | 言語設定V2のTDD実装順、対象file、停止条件、rollback |
-| `briefs/` 配下 | — | 現役の実装指示書・引き継ぎ。言語設定の現役指示は[../plan.md](../plan.md)。[T104](briefs/T104-first-launch-language-profile.md)は57言語方針の撤回により履歴参照のみ。その他は[T103](briefs/T103-shared-account-billing-surface.md)・[T102](briefs/T102-mid-meeting-topup-recovery.md)・[T81](briefs/T81-meeting-state-extraction.md)・[T80](briefs/T80-context-compression.md)・[T76監査指示](briefs/T76-spec-implementation-audit.md)・[T77](briefs/T77-stt-quality-handover.md)・[T107](briefs/T107-doc-truth-sync.md)(文書と実装の乖離解消)・[T112](briefs/T112-test-column-mechanization.md)(テスト列の機械化)から辿る |
+| [../plan.md](../plan.md) | 中 | 言語設定V2の実装計画。Phase 1〜8完了、残=Phase 9(composition root分割)/10の一部。現在地は[HANDOVER §1](HANDOVER.md) |
+| `briefs/` 配下 | — | 現役の実装指示書・引き継ぎ。言語設定の現役指示は[../plan.md](../plan.md)。[T104](briefs/T104-first-launch-language-profile.md)は57言語方針の撤回により履歴参照のみ。その他は[T103](briefs/T103-shared-account-billing-surface.md)・[T102](briefs/T102-mid-meeting-topup-recovery.md)・[T81](briefs/T81-meeting-state-extraction.md)・[T80](briefs/T80-context-compression.md)・[T76監査指示](briefs/T76-spec-implementation-audit.md)・[T77](briefs/T77-stt-quality-handover.md)・[T107](briefs/T107-doc-truth-sync.md)(文書と実装の乖離解消)・[T112](briefs/T112-test-column-mechanization.md)(テスト列の機械化)から辿る。**完了済みwave(履歴参照)**: [T113 SSoT wave親](briefs/T113-ssot-refactor-wave.md)(T114〜T128: [T114](briefs/T114-audio-route-resync.md)・[T115](briefs/T115-mic-resolution-unify.md)・[T116](briefs/T116-swift-boundary-contract.md)・[T117](briefs/T117-sentence-end-ssot.md)・[T118](briefs/T118-provisional-multi-target.md)・[T119](briefs/T119-lang-set-from-catalog.md)・[T120](briefs/T120-force-resume-clock.md)・[T121](briefs/T121-credentials-ssot.md)・[T122](briefs/T122-purchase-resume-412.md)・[T123](briefs/T123-billing-reducer-rewire.md)・[T124](briefs/T124-renderer-resync.md)・[T125](briefs/T125-listen-live-lang.md)・[T126](briefs/T126-legacy-lang-fields.md)・[T127](briefs/T127-relay-wire-guard.md)・[T128](briefs/T128-minutes-lane-pin.md))、[T129 監査修正wave親](briefs/T129-audit-fix-wave.md)(T130〜T136: [T130](briefs/T130-whisper-rpath-fix.md)・[T131](briefs/T131-stt-retry-tap-resilience.md)・[T132](briefs/T132-speaker-embed-packaged-resolution.md)・[T133](briefs/T133-packaged-swiftc-closure.md)・[T134](briefs/T134-main-last-resort-hardening.md)・[T135](briefs/T135-relay-language-enum-core12.md)・[T136](briefs/T136-billing-client-audit-fixes.md))。T番号はbriefs/とTASKS.mdの両方で一意にする |
 | `runlogs/` 配下 | — | 実行・検証・監査の証跡。[Macスピーカー回り込みのAEC復旧](runlogs/RUNLOG-SPEAKER-ECHO-RECOVERY-2026-09-05.md)・[Kanary型ローカル字幕との性能差と再設計](runlogs/RUNLOG-KANARY-LIVE-STT-GAP-2026-09-04.md)・[Personal限定β共有](runlogs/RUNLOG-PERSONAL-BETA-SHARE-2026-09-04.md)・[Settings・表示言語・字幕表示の統合](runlogs/RUNLOG-SETTINGS-LANGUAGE-TRANSCRIPT-INTEGRATION-2026-09-04.md)・[字幕レールとsurface再構成](runlogs/RUNLOG-CAPTION-RAIL-UX-2026-09-03.md)・[speaker helper lifecycle](runlogs/RUNLOG-SPEAKER-EMBED-LIFECYCLE-2026-09-02.md)・[言語選択の独立性と会議中切替](runlogs/RUNLOG-LANGUAGE-INDEPENDENT-SELECTION-2026-09-02.md)・[process lifecycle / crash切分け](runlogs/RUNLOG-PROCESS-LIFECYCLE-2026-09-01.md)・[Commercial Keychain起動隔離](runlogs/RUNLOG-COMMERCIAL-KEYCHAIN-STARTUP-2026-08-31.md)・[Commercial未認証readiness監査](runlogs/RUNLOG-COMMERCIAL-UNAUTH-READINESS-2026-08-31.md)・[2026-08-30リリース監査+S52修正wave](runlogs/RUNLOG-AUDIT-2026-08-30-RELEASE.md)・[Commercial packaged config監査](runlogs/RUNLOG-COMMERCIAL-PACKAGED-CONFIG-2026-08-30.md)・[RUNLOG T99](runlogs/RUNLOG-T99.md)・[RUNLOG T98](runlogs/RUNLOG-T98.md)・[RUNLOG T97](runlogs/RUNLOG-T97.md)・[T76監査結果](runlogs/T76-audit-result.md)・[T79](runlogs/T79-test-column-audit.md)から辿る |
 | `codex/` 配下 | — | **廃止**(2026-08-24、内容ベース再編)。[対応表stub](codex/README.md)だけを残す |
 
@@ -65,7 +65,7 @@
 
 ## 仕様IDの規約
 
-- **S番号は永久に変えない。** コード・テスト 144 ファイルから 139 種類が参照している
+- **S番号は永久に変えない。** コード・テストの多数のファイルから参照される(件数は`specsTestColumn.test.ts`が機械照合する)
 - 章の並べ替えは自由。**IDと章の対応は固定しない**(ID は歴史的な採番、章はレーン別)
 - 廃止した仕様は SPECS から削除し、[archive/SPECS-retired.md](archive/SPECS-retired.md) へ
   ID と1行の理由だけ残す。全文は git 履歴にある

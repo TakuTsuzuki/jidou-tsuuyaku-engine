@@ -8,7 +8,7 @@
 
 ## 規約
 
-- **仕様IDは永久に変えない。** コード・テスト 144 ファイルから 139 種類が参照している
+- **仕様IDは永久に変えない。** コード・テストの多数のファイルから参照される(機械照合=`specsTestColumn.test.ts`)
 - 章の並びはレーン別。**IDの番号順とは一致しない**(IDは歴史的な採番)
 - 廃止した仕様は本書から削除し、[archive/SPECS-retired.md](archive/SPECS-retired.md) へ
   IDと理由だけ残す。全文は git 履歴にある
@@ -150,7 +150,7 @@
 | S11-6(v4) | **desired profileとruntime selectionを分離**: 設定は次回用profile、headerだけがruntime pair/modeのlive変更入口。mainが`desiredProfile / preferredPair / preferredMode / committed / pending / localApplied / cloudAttempt / cloudApplied / snapshotRevision / epochCounter / phase`を所有する。runtime値は`EpochPair={catalog:{catalogRevision,catalogManifestSha256},pair,mode,displayPath,applications:{local,cloud},activeEpoch}`として不可分で、application factも同じcatalog identityとdirectional capability IDsを保持する。session/T102のcatalog identityはcurrent profile/catalogから再合成せず`cloudAttempt.catalog`だけから生成する。OpenAPI v0.3ではHTTP `catalog_revision`送信0、T105-B2/OpenAPI v0.4がactive後だけattempt由来revisionを送る。profileはany practical pathで検証し、実行時だけexact capabilityを検証する。profile保存はsnapshotRevisionだけ更新し、meeting開始/Headerのpairまたはmode変更だけ未再利用epochを採番する。renderer先行確定・分割fire-and-forget・古い応答巻戻しを禁止する | `languageController.test.ts`(CAS/catalog identity/epoch tuple/application IDs/LWW/pin/save failure/cloud-only/disjoint mode)+`languageSetup.test.tsx` |
 | S11-7(v2) | **切替境界とactiveEpoch付き音声**: header command受理/UI pendingは即時だが、音声・訳・TTSのeffective targetは本行の境界でだけ変える。capture/AudioJournal/議事録/meeting IDは継続。逐次の進行中発話は旧selectionで完走、liveは確定済みphraseを旧selectionでdrainする。localRequired時はnew local ready/publish後だけnew cloudを開始し、local not_requiredのcloud-only selectionはphrase/capture境界後にcloudを開始する。required application joinでstable commitし、cloud-only停止時は録音/議事録継続・翻訳/通訳idleを真実表示する。旧activeEpoch PCMを新sessionへ送らない | `languageController.test.ts`+`relay.test.ts`(join/cloud-only/disjoint mode/rapid/PCM epoch/quota)+`speakLanguageSwitch.test.ts`+V13 |
 | S11-8(v3) | **capability選択履歴**: `meeting.json`の開始pairは旧reader互換で保持し、meeting publishと同じdurable writeへ`initialCapabilitySelectionV2={eventVersion:2,initialSelection:EpochPair(e1)}`を保存する。EpochPairはcatalog revision+manifest SHA-256もpinする。成功/初回cloud POSTより前のbarrierで、切替前crash・Settings変更後crashも初区間selectionを再構成せず復元し次epoch=2とする。baseline field欠落だけをlegacy implicit e1とする。fieldが存在する場合はversion=2・完全selection・epoch=1・同一immutable current/accepted predecessor artifactでのapplication ID整合を必須とし、partial/不整合/hash改変はraw保持+corrupt、future versionはraw保持+unsupported、unknown catalogはupdate required、current policy denyはblockedとしてsettings fallback/meeting resume/sessionを0にする。切替はappend-only `kind=meta`へv2 `language_pair_changed{eventVersion:2,activeEpoch,stage,from,to,fromSelection,toSelection,cloudPath,reason?}`を記録する。event名/from/toは旧reader互換、fold/exportの正はcatalog identity/pair/mode/displayPath/local・cloud capability IDsを含むselectionである。mode-onlyもnew epoch eventを必ず記録する。eventの`eventVersion`欠落はv1 pair-only、2はselection両field必須（欠損はcorruptとしてselection適用0）、未知versionはraw保持+unsupportedでselection適用0とする。時刻はevent本体のmeeting-relative monotonic `at`を正とし、requestedはepochCounterを予約するがapplied tupleを進めない。同一meeting再開時はbaselineと全stage最大epoch+1を次に割り当て、旧logにないmodeを捏造しない | `sessionLog.test.ts`+`historyV2.test.ts`(baseline/no-switch crash/preferred変更/next=2/baseline partial・future・wrong epoch・ID不整合/current・accepted・retired・unknown・hash改変/v2出力/mode-only/全stage/v1/partial/future/export) |
-| S11-9(v5) | **12言語のqualification gate**: 各言語は実音声corpusでSTT WER/CER、翻訳数値/否定、音声明瞭度、latency、60分安定性を合格した場合だけ次engine releaseの`SELECTABLE_LANGUAGE_IDS`へ入れる。未達言語は選択肢から外し、日常のHeader/Settingsに品質matrix・badge・公開予定を表示しない | `languageQualification.test.ts`+`test:e2e:language-quality` |
+| S11-9(v5) | **12言語のqualification gate**: 各言語は実音声corpusでSTT WER/CER、翻訳数値/否定、音声明瞭度、latency、60分安定性を合格した場合だけ次engine releaseの`SELECTABLE_LANGUAGE_IDS`へ入れる。未達言語は選択肢から外し、日常のHeader/Settingsに品質matrix・badge・公開予定を表示しない | `languageQualification.test.ts`(pairごとの実音声E2Eは未整備。root互換性表の言語capability行を参照) |
 | S11-10(v3) | **V2 preferences→runtime境界(LF-16)**: pairはLF-09のCAS保存成功後だけmain内部からruntimeへ渡す。CASはpreferences revision、epochはcontroller内部採番でrendererへ出さない。distinct pairのactive翻訳だけsafe boundaryとnew epochを使い、same-language/`other=null`はphrase boundaryでPersonal/local/relayの通訳を物理停止してListenにexact pairを適用する。この停止は最後のauthorized mode/path/application basisを会議終了までcontroller内だけに保持し、後続のdistinct pairはその根拠からnew epochを再構築する。翻訳epochを作らないrevisionも、受理時に単調generationを進めて先行中のasync cleanup/boundaryを無効化する。save failureはruntimeを変えない。catalog identityとdirectional capability IDsはauthorized static capability snapshot由来で、preferencesから合成しない | `languageRuntimePairTransition.test.ts`+`speakLanguageSwitch.test.ts`+`languagePreferencesRace.test.ts` |
 | S11-11 | **Apple local pair readiness**: main所有serviceが`installed/supported/unsupported/unknown`をpair別cacheするが、Settings表示時と逐次通訳開始直前は必ずforce probeする。probeは有限timeoutで失敗をunknownへ閉じるが、既知supportedは一時失敗で降格させない。supportedは明示的な言語データ準備操作後だけinstalledへ進む。installed以外はlocal逐次通訳だけを拒否し、Start/capture/STT/journalを変えない。localモードの製品composition rootはSpeakへguardを必ず注入し、端末状態で`SELECTABLE_LANGUAGE_IDS`を変えない | `appleMt.test.ts`+`localTranslationReadiness.test.ts`+`languageSettingsV2.test.tsx`+`speakRecovery.test.ts` |
 | S11-12 | **翻訳feature開始guard（LF-15/LF-16）**: 同時/逐次のfeature action直前に、現在のV2 pairとbundled static capabilityからselectionを作り、selectionの`displayPath`を実行pathの正としてcredential・Apple readiness/model・NinjaMic・quotaをclosed判定する。拒否は当該featureだけを止め、Start/capture/STT/AudioJournal/議事録を止めない。初回成功featureは既存`LanguageRuntimeCoordinator`からe1を認可し、relay初回は`startMeeting`、以降は`setCloudAttempt`へ渡す | `translationFeatureStartComposition.test.ts`+`translationFeatureAvailability.test.ts`+`startWithoutTranslation.test.ts` |
@@ -225,7 +225,7 @@ v3: 通常時の生声は**会議アプリが実マイクを直接使う**(ア�
 
 | ID | 仕様 | 検証 |
 |---|---|---|
-| S7-1 | Listen中のidleでは自分の実マイクをキャプチャし、話者「me」として言語自動判定で書き起こし・翻訳・議事録に含める | `micRouting.test.ts`+結合 |
+| S7-1(v2) | Listen中のidleでは自分の実マイクをキャプチャし、話者「me」として保存済み`selfLanguage`のexact hint(S1-1 v4 / AP-60。`auto`ではない)で書き起こし・翻訳・議事録に含める | `micRouting.test.ts`+結合 |
 | S7-4改4 | マイクフレームはrecording→Speak(逐次通訳)のみ、idleかつListen中→me STTのみ、`live`→どこへも流さない(`routeMicFrame('live')`→toSpeak=false/toMe=false)。liveは音声入力=S17のnative VoiceAgent、me書き言葉=S17-5のS-Tを唯一の情報源とし、二重書き起こしを禁止する。**改4(S33-4a/S64)**: 取込はmain所有のネイティブセッション(`MicSessionController`)になり、translating/speaking中はダッキング、live中は専用VoiceAgentとの二重captureを避けて通常MicSession自体を停止する。旧「rendererキャプチャ」への言及は撤去済み | `micRouting.test.ts`+`micSession.test.ts`(S7-4ダッキング/二重capture禁止)+`transcriptAgent.test.ts`+実機 |
 | S7-5 | 通訳モードで話した内容は「me: 原文+実際に発話した訳」としてログ・議事録に記録する(S3-7) | `transcriptView.test.ts` |
 | S7-6(改) | `JIDO_CAPTURE_EC=1`のApple VoiceProcessingIOは旧診断用opt-inに限定する。入力専用VPIOは別アプリのsystem audioをfar-end参照にできず、実地で無音初期化または回り込み残存となったため、通常Listen/meの既定対策には使わない。既定の音響抑制はS64のsystem tap参照WebRTC AEC3が所有する | `micSession.test.ts`+S64実機/replay |
@@ -276,7 +276,7 @@ liveの通訳エンジンは2系: **realtime**=`RealtimeTranslateSession`をspea
 (rtスロット共有+24kHz直送)/ **simul**=`LiveInterpreterSession` interface(pipeline/simul/types.ts)
 越しのSimulSession(入口=`createSimulInterpreter`。realtime側を境界へ包む旧RealtimeLaneAdapterは
 未配線のまま死蔵だったため2026-08-18撤去=[AP-24](ANTIPATTERNS.md#ap-24))。
-既定は `config.speak.liveEngine='auto'` = **OpenAIキーありならrealtime、なければsimul**
+既定は `config.speak.liveEngine='auto'`。**Boost(cloud活性)ではrealtime、端末内では同時通訳を提供しない**(S20-4/S30-6)。simulはlocalMode時の`JIDO_LIVE_ENGINE`逃がし弁として残る(履歴: 2026-08-07時点は「キー無しならsimul」)
 (ベンチ実測 2026-08-07: simul合計≈4.2s(whisper 351ms+LLM first token 1.4s+OpenAI TTS TTFA 1.9s)
 vs realtime≈2-4s。CARTESIA_API_KEY設定時はsimulのTTS段が~0.2sになり競合する)。
 
@@ -287,7 +287,7 @@ vs realtime≈2-4s。CARTESIA_API_KEY設定時はsimulのTTS段が~0.2sになり
 | S16-3(v2) | **chunkForTts**: 文末即emit/句読点はminChars以上/maxWaitMs強制emit。保存則(emit+rest連結=入力)。**v2(T117)**: 文末記号の正は`shared/sentenceEnd.ts`の単一定義(`。．.!?！？`)で、IncrementalTranslatorのdst昇格・contextDigestと共有する(旧実装はsimul系2箇所で全角！？が欠落し、全角終端の訳が次の句点まで昇格遅延) | `sentenceChunk.test.ts`+`sentenceEnd.test.ts` |
 | S16-4 | **エンジン選択と縮退**: `resolveLiveEngine`(auto=キー有無で解決)、`startLive(engineOverride?)`とデバッグAPI `POST /speak/live {on, engine?}`・`GET /state.liveEngine` でエンジン別実行可。simulのfatal(LLM/TTS/STT連続3失敗)は**片道でrealtimeへ縮退**(キー無しは通常の連続失敗→idle)。simulはSilenceGate不要(素通し。区切りはcommitPolicy+whisper VAD)、文脈updateContextは次リクエストへ実際に反映(realtimeはS8-6v2でno-op) | `debugServer.test.ts`+実装(speak/live.ts) |
 | S16-5(v3) | (INV-3)**IncrementalTranslator**: flight直列化・実行中の新コミットはdirtyで完了後1回だけ追走・finalize時は末尾まで完走・abort後の再開。**systemは固定規則のみ(完全静的=prompt caching最大化)、可変のcontextはuser側`<context>`ブロック**(v3 2026-08-11: Apple FMがinstructions内の日英混在用語集で`unsupportedLanguageOrLocale`を返しlocal liveが全滅する実測への対処。E2E offlineで決定的再現→解消を確認)。小型FMのタグ漏れ対策に出力へ`stripTagJunk`(タグ形のみ除去、不等号は保持)を通してから昇格判定する | `incrementalTranslator.test.ts` |
-| S16-6 | **StreamingTtsProvider**: 文単位continuation合成のinterface。`openaiStream`(直列キュー+WAVパース+24kHzリサンプル)と`cartesia`(Sonic WS contexts。best-effort実装、失敗はonError→上位縮退)。SDK型はファイル内に閉じる (2026-08-08改: Cartesiaキーの設定UI/保存/環境変数マッピングは削除=ユーザー判断でOpenAI一本化。simulのTTSはOpenAI gpt-4o-mini-ttsで動作。CartesiaStreamTts実装はコードとして残置し、手動env CARTESIA_API_TOKEN...ではなく再配線が必要)| `openaiStream`はベンチ実測/`cartesia`は実キーでのスモーク待ち |
+| S16-6 | **StreamingTtsProvider**: 文単位continuation合成のinterface。`openaiStream`(直列キュー+WAVパース+24kHzリサンプル)と`cartesia`(Sonic WS contexts。best-effort実装、失敗はonError→上位縮退。`CARTESIA_API_KEY`設定時だけsimul経路で選択される任意経路。UI/設定からは撤去済み、実キーでの検証は未実施)。SDK型はファイル内に閉じる (2026-08-08改: Cartesiaキーの設定UI/保存/環境変数マッピングは削除=ユーザー判断でOpenAI一本化。simulのTTSはOpenAI gpt-4o-mini-ttsで動作。CartesiaStreamTts実装はコードとして残置し、手動env CARTESIA_API_TOKEN...ではなく再配線が必要)| `openaiStream`はベンチ実測/`cartesia`は実キーでのスモーク待ち |
 | S16-7 | (実地2026-08-11で発見)**非fatalエラーでliveセッションを破棄しない**: simulレーンの単発失敗(guardAppend abort・LLM/TTS/STTの一時エラー)はSimulSession配下が自己回復する(S16-5のdirty追走・InferenceSchedulerの継続)ため、live.tsは**fatal(連続3失敗)のときだけ**破棄・縮退する。旧実装は非fatalでもセッション+VoiceAgent(=マイク供給)を破棄→2秒reconnectし、その間の発話が全損してS-Tのsourceコミットが数秒分まるごと欠落した(オフライン再現: `tsx scripts/simul-replay.ts <dbg-mic wav> [--teardown-at s --gap s]`=同一音声でテキスト層は無欠落、teardown模擬でのみ実測と同型の欠落)。あわせてfatal破棄・realtime再接続の**セッション境界では`transcriptAgent.flush()`(force)がペアリング状態(recentFinal/lastFinal)も畳む**: 残すと次セッション最初のspoken(別発話の訳)が3秒投機ペアリング(S17-5)・訳出バックログ(S17-9)経由で旧セグメントへ追記され「訳が1つずれる」誤対応になる。例外: **STT起動失敗はterminal**(セッションが二度と確立しない)としてSourceTrackerがqueueを畳み、SimulSessionが1回目から即fatalを上げる(非fatal継続だとliveが「無音の生存」で固まるため) | `liveSimulRecovery.test.ts`+`simulSessionErrors.test.ts` |
 
 ### S17. 3エージェント分離
@@ -391,7 +391,7 @@ EpiAgent `TranslationRouter` / `StreamingResampler` の音声送信経路を忠�
 > 段取りは4段階: ①本節=境界宣言(コード変更なし) ②プロセス生成の一元化(S33-2)
 > ③デバイス操作の一元化(S33-3) ④renderer音声資産の移設(S33-4。
 > **4a=マイク取込のネイティブ化は完了 2026-08-15**、**4b=再生とsink選択のネイティブ化も
-> 完了 2026-08-15**=rendererの音声資産はゼロ。残りは4c=残渣掃除・CSP依存の解消判断)。
+> 完了 2026-08-15**=rendererの音声資産はゼロ。4c=残渣掃除・CSP `blob:`撤去も同日完了=T71完了)。
 > renderer音声資産の実測(878行+App.tsxのマイク開閉制御。4a時点の史料)は
 > [HANDOVER §1.2](HANDOVER.md) を参照。
 
@@ -409,7 +409,7 @@ EpiAgent `TranslationRouter` / `StreamingResampler` の音声送信経路を忠�
 現状の該当は1件: 逐次通訳STTとwhisper:8179の共用(guardedBy: `micRouting`。
 [CORE-1](PRINCIPLES.md#core-1) の前提つき。クラウド活性時はレーン別WSのため該当しない)。
 
-#### IPC 32本の所有宣言(R2M 23 + M2R 9。宣言時38本→④a=S33-4aで2本撤去→④b=S33-4bで6本撤去+表示イベント2本追加)
+#### IPCの所有宣言(本数は`src/shared/ipc.ts`が正。以下は2026-08-15時点の32本の分類記録。履歴: 宣言時38本→④a=S33-4aで2本撤去→④b=S33-4bで6本撤去+表示イベント2本追加。その後T113〜T136で増減し、`LISTEN_SET_LANGS`はT126で撤去)
 
 | 分類 | チャンネル | 段階4後 |
 |---|---|---|
@@ -587,7 +587,7 @@ S32-3の履歴であり、後継は偽無音注入や`auto`強制を持たない
 
 ### S39. Commercial relay client (T99)
 
-契約の正はroot [AsyncAPI](../../docs/contracts/asyncapi.yaml) / [OpenAPI](../../docs/contracts/openapi.yaml)。
+契約の正はkakigori-server所有の [AsyncAPI 0.4.0](../../server/docs/contracts/asyncapi.yaml) / [OpenAPI 0.5.0](../../server/docs/contracts/openapi.yaml) / [openapi-llm 1.3.0](../../server/docs/contracts/openapi-llm.yaml)(root側は2026-08-24以降MOVEDスタブ)。
 engine文書は実装上の差し込み方と縮退だけを所有し、wire schemaを複製しない。
 
 | ID | 仕様 | テスト |
@@ -818,7 +818,7 @@ S55-2/S55-4の保存側境界も同じである。Personalの明示API key保存
 
 ## 関連文書
 
-- [PRINCIPLES.md](PRINCIPLES.md) — 不変条件 CORE-0〜INV-5(実装前に必ず)
+- [PRINCIPLES.md](PRINCIPLES.md) — 不変条件 CORE-0〜CORE-7(実装前に必ず)
 - [ANTIPATTERNS.md](ANTIPATTERNS.md) — 症状から引く事故ログ
 - [REQUIREMENTS.md](REQUIREMENTS.md) — engine要求と受け入れ検証の唯一の正
 - [archive/SPECS-retired.md](archive/SPECS-retired.md) — 廃止された仕様

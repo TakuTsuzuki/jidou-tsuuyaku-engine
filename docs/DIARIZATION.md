@@ -14,7 +14,7 @@
 本書は [REQUIREMENTS.md](./REQUIREMENTS.md) の R16 を実装可能な設計へ落とすものであり、実装仕様の正本ではない。実装時は先に `SPECS.md` へ仕様 ID とテスト対応を追加する。
 
 - 入力は Core Audio タップから得る会議出力のミックス1本で、PCM16 / 16 kHz / mono である。Zoom 等から参加者別チャンネルや参加者 ID は得られない。
-- STT の既定はローカル whisper.cpp `large-v3-turbo`。現在の擬似ストリーミングは約400 msごとに partial、約700 msの無音で final を出す。
+- STT の既定は端末内=Apple SpeechAnalyzer優先/whisper.cpp `large-v3-turbo`縮退、Boost=OpenAI Realtime(S62/S32)。以下は設計当時(whisper擬似ストリーミング)の前提。現在の擬似ストリーミングは約400 msごとに partial、約700 msの無音で final を出す。
 - 目標は本人同定ではなく、1会議内で一貫した匿名ラベル `S1`, `S2`, ... を付ける speaker diarization である。会議をまたいだ人物名との紐付けや声紋の永続化は行わない。
 - `me` は別マイク・別 STT セッション由来の予約ラベルであり、相手音声のクラスタ対象に含めない。
 - mono ミックス中で同時に話す2人を完全に分離することは、話者埋め込みだけではできない。V1 は非重畳または支配的話者がいる発話を対象とし、低信頼時は誤った確定ラベルより `S?` を選ぶ。

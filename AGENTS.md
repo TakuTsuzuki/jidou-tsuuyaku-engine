@@ -7,8 +7,9 @@
 会議音声はシステム出力タップで取得し、既定デバイスは通訳区間以外で変更しない。
 選択可能な言語はCore 12で、相手`auto`は移行互換だけに使う。
 **Fnダブルタップ=逐次通訳** / **Boost中のヘッダーswitch=同時通訳**。
-処理モードは **端末内**(whisper STT+macOS内蔵AI)/ **Boost**(API)。クラウドSTTの主経路は
-OpenAI Realtime transcription、開始不能・継続不能時はwhisperへ縮退する([R25](docs/REQUIREMENTS.md))。
+処理モードは **端末内**(標準。STT=Apple SpeechAnalyzer優先/whisper縮退+macOS内蔵AI)/ **Boost**(会議単位の明示有効化。API)。
+BoostのSTTはOpenAI Realtime transcription、開始不能・継続不能時は端末内STTへ縮退する([R25](docs/REQUIREMENTS.md)、S61/S62)。
+自分レーンのスピーカー回り込みはWebRTC AEC3で抑止する(S64)。
 
 > この文書は**索引**です。規則と「いつ効くか」だけを置き、理由と適用箇所はリンク先にあります。
 > ここを長くしないこと。詳細を足したくなったら PRINCIPLES.md か ANTIPATTERNS.md へ書く。
@@ -97,31 +98,36 @@ npm test             # vitest(純ロジック)。コミット前必須
 npm run typecheck    # tsc --noEmit。コミット前必須
 npm run check:docs   # 文書間リンクの健全性。文書を変えたら必須
 npm run build        # プロダクションビルド
-npm run test:e2e     # 仮想エージェントE2E(V1/V2/V5/V8)。音声経路変更後は必須
+npm run test:e2e     # 仮想エージェントE2E(V1/V2/V5/V8/V11)。音声経路変更後は必須
 npm run test:listen  # ローカルSTT結合スモーク(Electron不要)
 npm run test:tap     # システム出力タップの実機スモーク
-npm run setup:models # whisperモデル取得(data/models/。auto言語に必須)
+npm run setup:models # whisperモデルの事前取得(任意。実行時はuserData/modelsへ自動DL=S32-5)
+# edition別: build:personal / build:commercial / test:edition-parity / preflight:dist / export:personal-source(package.json参照)
 ```
 
 ## リポジトリ地図
 
 ```
 src/main/            Electronメイン(パイプライン・設定・ホットキー・音声ルーティング)
+  index.ts           composition root(約2,600行。Phase 9で分割予定)
   listen.ts          相手ch+自分ch(me)の書き起こし→翻訳→議事録
   speak.ts           通訳状態機械(idle/recording/translating/speaking + live)
   audioPlan.ts       ルーティング計画の純関数 / audioSetup.ts が実行系
-  audio/ingest.ts    ChannelIngest: キャプチャ→AudioJournal のロスレス取込口(CORE-2)
-  pipeline/stt/      SttProvider + OpenAI Realtime + ch別whisper縮退 + scheduler
+  audio/             ingest(CORE-2ロスレス取込)/ micFeed / acousticEcho(S64 AEC3)/ pcmPlayer
+  kernel/ runtime/   meeting runtime coordinator・utterance scope・processing state(S52/S61)
+  language/          Language Settings V2(Core 12 preferences・capability)
+  pipeline/stt/      SttProvider + OpenAI Realtime + Apple SpeechAnalyzer(S62)+ ch別whisper縮退 + scheduler
   pipeline/translate/ appleMt(lane別)/ openai / realtimeSpeech
   pipeline/simul/    liveエンジン境界 + SimulEngine(逐語コミット型)
-  pipeline/          appleFm(llm-apple)/ llm.ts / tts / minutes / profile / diarize
+  pipeline/          appleFm(llm-apple)/ llm.ts / tts / minutes / context / profile / diarize
   speak/             audioRoute(仮想マイクのトランザクション)+ consecutive / live
+  personal/ commercial/ billing/  edition別adapter(BYOK / 認証・relay・購入)。Personal buildはcommercialを含まない
 src/preload/         contextBridge(チャンネル検証付き)
-src/renderer/        コクピットUI(React)。音声capture/playbackはmain所有
-src/shared/          型・IPC定数・純ロジック(langs/micRouting等)← テストの主対象
-scripts/             Swiftヘルパー(audio-setup, audio-tap, stt-apple, llm-apple 等)とE2E
+src/renderer/        コクピットUI(React)。billing/commercial/language/personal/settingsの各surface。音声capture/playbackはmain所有
+src/shared/          型・IPC定数・純ロジック(langs/micRouting/vad等)← テストの主対象
+scripts/             Swiftヘルパー(audio-setup, audio-tap, audio-feed, stt-apple(S62), llm-apple 等)・native AEC helper・E2E・release
 tests/               vitest。describe に仕様IDを書く
-vendor/              whisper.cpp(arm64+Metal)・NinjaMic pkg(仮想マイク)・ビルド済みSwiftヘルパー
+vendor/              whisper.cpp(arm64+Metal)・NinjaMic pkg(仮想マイク)・ビルド済みSwift/native helper
 ```
 
 ## この環境の罠
