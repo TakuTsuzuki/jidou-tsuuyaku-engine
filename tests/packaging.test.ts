@@ -590,7 +590,8 @@ exit 0
         expect(preinstall).toContain('com.takutsuzuki.ninjamic')
         expect(preinstall).toContain('refusing to replace foreign')
         expect(postinstall).toContain('pkgutil --forget "$LEGACY_RECEIPT"')
-        expect(postinstall).toContain('jp.epistra.ninjamic')
+        expect(postinstall).not.toContain('jp.epistra')
+        expect(postinstall).toContain('jp.ninja.ninjamic')
       } finally {
         rmSync(dir, { recursive: true, force: true })
       }

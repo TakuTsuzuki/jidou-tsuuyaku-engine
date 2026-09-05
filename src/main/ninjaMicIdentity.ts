@@ -1,6 +1,5 @@
 export const NINJAMIC_BUNDLE_ID = 'com.takutsuzuki.ninjamic'
 export const NINJAMIC_LEGACY_BUNDLE_IDS = [
-  'jp.epistra.ninjamic',
   'jp.ninja.ninjamic'
 ] as const
 

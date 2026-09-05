@@ -31,7 +31,9 @@ function fixedRootAuthority(componentRoot: string): string {
   ], { encoding: 'utf8' })
   if (commonGitDirectory.status !== 0) throw new Error('component git common directory is unavailable')
   const canonicalComponentRoot = resolve(commonGitDirectory.stdout.trim(), '..')
-  return resolve(canonicalComponentRoot, '..', '.worktrees', 'dboot-candidate')
+  // The product root (master) is the authority since the 2026-09-05 lineage cleanup;
+  // the dboot-candidate worktree that used to hold the candidate no longer exists.
+  return resolve(canonicalComponentRoot, '..')
 }
 
 function sorted(value: unknown): unknown {

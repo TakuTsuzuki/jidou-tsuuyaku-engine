@@ -15,7 +15,6 @@ private let audioSetupBehaviorMarker = "jido.native.audio-setup.lineage.v1"
 // Cleanup aliases only. This helper no longer creates aggregate devices.
 let LEGACY_AGG_UIDS = [
     "com.takutsuzuki.jido-tsuyaku.multi-output",
-    "jp.epistra.jido-tsuyaku.multi-output",
 ]
 
 func propAddr(_ selector: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> AudioObjectPropertyAddress {

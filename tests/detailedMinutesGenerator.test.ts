@@ -4,8 +4,8 @@ import type { MeetingBrief, TranscriptSegment } from '../src/shared/types'
 
 const brief: MeetingBrief = {
   agenda: '協業計画',
-  participants: 'エピストラ: 小澤 / タカラバイオ: 楓',
-  myRole: 'エピストラ',
+  participants: '当社: 小澤 / タカラバイオ: 楓',
+  myRole: '当社',
   glossary: []
 }
 
