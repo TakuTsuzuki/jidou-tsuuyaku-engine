@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { readCompositionRoot } from './helpers/compositionRoot'
 
 const read = (path: string): string => readFileSync(resolve(path), 'utf8')
 
@@ -16,7 +17,7 @@ describe('S60 caption surface integration', () => {
   })
 
   it('always-on-top rail uses inactive show, all spaces, bounded resize and a dedicated preload', () => {
-    const main = read('src/main/index.ts')
+    const main = readCompositionRoot()
     expect(main).toContain("additionalArguments: ['--jido-surface=caption']")
     expect(main).toContain("window.setAlwaysOnTop(true, 'floating')")
     expect(main).toContain('window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })')
@@ -26,7 +27,7 @@ describe('S60 caption surface integration', () => {
   })
 
   it('quick caption checks shortcut ownership and shares the exact LISTEN_START command', () => {
-    const main = read('src/main/index.ts')
+    const main = readCompositionRoot()
     expect(main).toContain('const registered = globalShortcut.register(')
     expect(main).toContain('config.hotkeys.quickCaption')
     expect(main).toContain('startListenFromUserAction = startListening')

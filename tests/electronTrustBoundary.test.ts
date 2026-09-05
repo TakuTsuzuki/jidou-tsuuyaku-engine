@@ -15,6 +15,7 @@ import {
   revokeRendererWebContents,
   trustedIpcMain
 } from '../src/main/ipcTrust'
+import { readCompositionRoot } from './helpers/compositionRoot'
 
 function trustedEvent(contents: object, url = 'file:///Applications/Jido.app/Contents/Resources/app.asar/out/renderer/index.html') {
   const mainFrame = { url }
@@ -56,7 +57,7 @@ describe('commercial privileged Electron trust boundary', () => {
   })
 
   it('production BrowserWindow, navigation and CSP stay fail-closed', () => {
-    const main = readFileSync(resolve('src/main/index.ts'), 'utf8')
+    const main = readCompositionRoot()
     const html = readFileSync(resolve('src/renderer/index.html'), 'utf8')
     expect(main).toMatch(/sandbox:\s*true/u)
     expect(main).toMatch(/contextIsolation:\s*true/u)

@@ -8,7 +8,7 @@ updated: 2026-09-05
 
 # Language Settings V2 — 実装計画（Fableレビュー反映済み最終版）
 
-> **現在地(2026-09-05)**: Phase 1〜8は完了しmaster統合済み(2026-08-24)。残るのはPhase 9(composition root分割、未着手)と
+> **現在地(2026-09-05)**: Phase 1〜8は完了しmaster統合済み(2026-08-24)。Phase 9(composition root分割)は2026-09-06完了(SPECS S65)。残るのは
 > Phase 10の一部(P10-4/5/7はowner裁定待ち、P10-6は部分解消、P10-8は待機)。現在地の正は[HANDOVER §1](docs/HANDOVER.md)。
 > **目的**: [言語設定V2設計](../docs/product/LANGUAGE-SETTINGS-V2.md)を、既存の録音・文字起こしを
 > 壊さず、TDDと小さなcommitで実装する。
@@ -595,10 +595,10 @@ runtime同士のfield直接参照を新設しない。
 
 ### 受け入れ
 
-- [ ] 全テスト（unit/E2E/race）がPhase 8完了時と同一のpass集合。skip/削除0。
-- [ ] production相当smoke（LE2E-13/14相当）を再実行しStart→実STTを確認。
-- [ ] `index.ts`が200行以下で、audio/billing/UIロジックのgrep hit 0。
-- [ ] 各commitがmove-onlyであることのレビュー記録。
+- [x] 全テスト（unit/E2E/race）がPhase 8完了時と同一のpass集合。skip/削除0。(2026-09-06: unit 2101 pass、環境依存の既存失敗4件は分割前と同一。E2Eは下記)
+- [ ] production相当smoke（LE2E-13/14相当）を再実行しStart→実STTを確認。(2026-09-06: 8299を握るdev appのため未実走。`test:listen`/`build`はPASS。[RUNLOG](docs/runlogs/RUNLOG-PHASE9-COMPOSITION-ROOT-2026-09-06.md))
+- [x] `index.ts`が200行以下で、audio/billing/UIロジックのgrep hit 0。(200行、`ipcMain` 0件)
+- [x] 各commitがmove-onlyであることのレビュー記録。(各commit messageに非移動行の一覧。RUNLOG参照)
 
 ### commit
 

@@ -6,6 +6,7 @@ import {
   type CommercialResolvedQuotaState
 } from '../src/main/commercial/billing/quotaState'
 import type { CommercialQuota, CommercialResult } from '../src/main/commercial/types'
+import { readCompositionRoot } from './helpers/compositionRoot'
 
 const quota = (overrides: Partial<CommercialQuota> = {}): CommercialResult<CommercialQuota> => ({
   ok: true,
@@ -90,7 +91,7 @@ describe('LF-18 Commercial quota resolver', () => {
   })
 
   it('starts and clears the recovery clock in the existing production single-flight owner', () => {
-    const main = readFileSync(join(process.cwd(), 'src/main/index.ts'), 'utf8')
+    const main = readCompositionRoot()
     const singleFlight = main.slice(
       main.indexOf('function recoverPurchaseSingleFlight'),
       main.indexOf('function showBillingNotification')

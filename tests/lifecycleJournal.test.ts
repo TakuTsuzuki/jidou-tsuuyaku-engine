@@ -13,6 +13,7 @@ import {
   ProcessLifecycleJournal,
   type ProcessLifecycleBuild
 } from '../src/main/lifecycleJournal'
+import { readCompositionRoot } from './helpers/compositionRoot'
 
 const build: ProcessLifecycleBuild = Object.freeze({
   appVersion: '0.1.0-test',
@@ -38,7 +39,7 @@ function readEvents(dir: string): Array<Record<string, unknown>> {
 
 describe('S57 content-free process lifecycle journal', () => {
   it('binds every required Electron/main terminal at the composition root', () => {
-    const source = readFileSync(join(__dirname, '../src/main/index.ts'), 'utf8')
+    const source = readCompositionRoot()
     for (const required of [
       'new ProcessLifecycleJournal',
       '.recordReady()',

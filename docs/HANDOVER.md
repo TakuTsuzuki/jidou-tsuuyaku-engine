@@ -15,7 +15,7 @@
 | 主軸ブランチ | **`master`**(2026-08-24移行)。作業はmasterから短命branchを切り、PRで戻す。root=`master`、server=`main` |
 | 直近の完了 | S61 端末内標準+会議単位Boost(09-03)/ S62 Apple SpeechAnalyzer端末内STT(09-04)/ Personal β候補と共有用source export境界(09-04)/ S64 WebRTC AEC3によるスピーカー回り込み抑止(09-05)。証跡は [runlogs/](README.md#現役の文書) の各RUNLOG |
 | テストの正 | 直近のfull greenと環境別失敗の内訳は [Personal β共有runlog](runlogs/RUNLOG-PERSONAL-BETA-SHARE-2026-09-04.md)。Phase 8 exact-20台帳は `test-results/language-v2/phase8-evidence.json`(16 PASS / 06・07b・08=`blocked_external` / 09=fail) |
-| **次の主題** | ①Personal β配布のship blocker(署名・公証・clean Mac導入。Developer ID証明書は2026-09-05確認で取得済み、notarytool資格情報だけowner)②S64の本人同時発話・S62の実会議corpus/60分soakの実機gate ③Phase 9 composition root分割(`src/main/index.ts`は約2,600行で、受け入れ条件「200行以下」から遠い) |
+| **次の主題** | ①Personal β配布のship blocker(署名・公証・clean Mac導入。Developer ID証明書は2026-09-05確認で取得済み、notarytool資格情報だけowner)②S64の本人同時発話・S62の実会議corpus/60分soakの実機gate ③Phase 9受け入れの残り1件=production相当smoke(LE2E-13/14相当、`npm run test:e2e`)の実走(2026-09-06はdev appが8299を保持し未実走) |
 | Codex並行作業 | mainツリー(`engine/`)はCodexが編集中のことがある。`git status`で他人のdirtyを確認し、文書変更は `.worktrees/<topic>` で行う(root AGENTS.md の規則) |
 | 製品裁定の正 | 端末内=標準/Boost=会議単位(root PRODUCT-SPEC P-12)、料金=Free/Personal/Pro(root DEC-31。活線化は保留)、録音=既定OFF(S47)、言語=Core 12(DEC-20)、NinjaMic ID=`com.takutsuzuki.ninjamic`(DEC-01) |
 
@@ -32,9 +32,8 @@
 | Phase 8 LE2E-07b / 08 | staging側の前提は解消済み。正規Googleログインでのtest account作成とzero-balance accountの正規admin作成が人の操作 | **owner** |
 | Phase 8 LE2E-09 | phrase-boundary / PCM gap 0 / old callback 0 を一意観測するtelemetry契約が未裁定 | **owner裁定** |
 | TCC revoke/regrant、real-cloud network chaos、Kimi外部レビュー | 未取得 | owner(TCC操作)+engine |
-| Phase 9 composition root分割 | 未着手。`UiIpcRegistry`→`BillingRuntime`→`AudioRuntime`の順でmove-only、各commitでfull green | engine(自走可) |
+| Phase 9 E2E再走 | 分割自体は完了(S65、`feat/phase9-composition-root` 3 commit)。`npm run test:e2e`(V1/V2/V5/V8/V11)は8299を握るdev appがあると`debug API is already running`で起動できず未実走。`test:listen`・`npm run build`はPASS | engine(dev appを止めた端末で1回) |
 | P10-5 追い掛け文字起こし / P10-7 NinjaMic 3層診断 | 契約(時間幅・dedupe・順序 / state union・copy)が未裁定。裁定前に実装しない | **owner裁定** |
-| S17-1 `StreamingResampler` carry保持 | 未検証。壊れるとチャンク境界のプチプチ/ピッチずれが出るがE2Eは通る | engine(自走可) |
 | S33-4b `out=8/played=0` 1回観察 | 未切り分け。ログはgitignore配下(`data/e2e-logs/2026-08-15-v11-flake-watch/`) | engine(要再現) |
 | T58 FlowMonitor `playback-stalled` 誤発火 | 未着手。[TASKS.md](TASKS.md) が正 | engine(実地データ待ち) |
 | Boost不可理由のUI常時表示 / failed訳の可視化+再試行導線 | 未実装。S61の状態モデル(root PROCESSING-MODE-STATE-MODEL)へ再定義してから | engine |
@@ -95,6 +94,8 @@
 | 2026-09-04 | S62 Apple SpeechAnalyzer端末内STT(Whisperへfail-open)。Personal β候補・source export境界 | SPECS S62 / [PERSONAL-SOURCE-SYNC](PERSONAL-SOURCE-SYNC.md) |
 | 2026-09-05 | S64 WebRTC AEC3(system tap=far-end)。S55を全editionへ拡張 | SPECS S64 / runlogs/RUNLOG-SPEAKER-ECHO-RECOVERY |
 | 2026-09-05 | S49-4 cloud議事録モデル選定gate(`minutesQualityGate`+`eval:minutes-models`)。WIP `codex/personal-polish-integration`の残りはmaster別経路で解決済みのため不採用 | SPECS S49-4 / runlogs/RUNLOG-MINUTES-QUALITY-2026-09-03 |
+| 2026-09-06 | S65 Phase 9 composition root分割(index.ts 2,599→200行。UiIpcRegistry/BillingRuntime/AudioRuntime/compositionState、move-only 3 commit、IPC oracle test) | SPECS S65 / [RUNLOG-PHASE9](runlogs/RUNLOG-PHASE9-COMPOSITION-ROOT-2026-09-06.md) |
+| 2026-09-06 | S17-1 `StreamingResampler` carry保持を本番クラス抽出+swiftc harnessで検証(欠陥なし。変異注入で検出力確認) | SPECS S17-1 / `tests/streamingResampler.test.ts` |
 | 2026-09-05 | S63 OWNER同意済みローカル音声回帰gate(R27/CORE-8/AP-67。公開CI=synthetic、OWNER端末=`gate:local-corpus`) | SPECS S63 / root SECURITY-PRIVACY §4.4 / root LOCAL-AUDIO-CORPUS監査 |
 
 決済トラックのengine側責務と server 契約版(openapi 0.5.0 / asyncapi 0.4.0 / openapi-llm 1.3.0)は

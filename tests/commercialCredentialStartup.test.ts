@@ -32,6 +32,7 @@ import {
 } from '../src/main/commercial/credentialHydration'
 import { isExactCredentialWorkerParent } from '../src/main/commercial/credentialWorker'
 import { CommercialController } from '../src/main/commercial/auth'
+import { readCompositionRoot } from './helpers/compositionRoot'
 
 const tokens: CommercialStoredTokens = {
   access_token: 'access-token-fixture',
@@ -151,7 +152,7 @@ describe('S55 Commercial startup credential isolation', () => {
   })
 
   it('production wiring shows the window before hydration/recovery and keeps auth out of the Header truth', () => {
-    const main = readFileSync(resolve(__dirname, '../src/main/index.ts'), 'utf8')
+    const main = readCompositionRoot()
     const account = readFileSync(resolve(__dirname, '../src/renderer/src/commercial/account.tsx'), 'utf8')
     const config = readFileSync(resolve(__dirname, '../electron.vite.config.ts'), 'utf8')
     const bootstrap = readFileSync(resolve(__dirname, '../src/main/bootstrap.ts'), 'utf8')

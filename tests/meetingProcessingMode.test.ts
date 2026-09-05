@@ -13,6 +13,7 @@ import {
   SimultaneousIntentAuthority,
   type SimultaneousIntentDependencies
 } from '../src/main/meetingProcessingMode'
+import { readCompositionRoot } from './helpers/compositionRoot'
 
 const deferred = <T>() => {
   let resolve!: (value: T) => void
@@ -64,37 +65,35 @@ describe('会議単位の高性能モード', () => {
   })
 
   it('rendererから専用IPCを通り、停止時に端末内へ復帰する', () => {
-    const main = readFileSync(join(process.cwd(), 'src/main/index.ts'), 'utf8')
+    const main = readCompositionRoot()
     const preload = readFileSync(join(process.cwd(), 'src/preload/index.ts'), 'utf8')
-    const stopHandler = main.slice(
-      main.indexOf('IPC.R2M.LISTEN_STOP'),
-      main.indexOf('IPC.R2M.THREAD_RESET')
-    )
-
     expect(main).toContain('IPC.R2M.MEETING_PROCESSING_MODE_SET')
     expect(preload).toContain('ipcRenderer.invoke(IPC.R2M.MEETING_PROCESSING_MODE_SET, mode)')
-    expect(stopHandler).toContain('stopSpeak: () => speak.stopForLocalMode()')
-    expect(stopHandler).toContain('restoreDefaultProcessingMode()')
+    // Local選択はSpeak停止を同じcoordinatorへ渡し、LISTEN_STOPはmeeting停止直後に端末内へ復帰する
+    expect(main).toMatch(/coordinateMeetingModeSelection\('local', \{[\s\S]{0,200}stopSpeak: \(\) => speak\.stopForLocalMode\(\)/u)
+    expect(main).toMatch(/meetingRuntime\.stop\('user'\)[\s\S]{0,200}restoreDefaultProcessingMode\(\)/u)
   })
 
   it('Commercial UI previewもmode handlerの本番owner/capability経路を迂回しない', () => {
-    const main = readFileSync(join(process.cwd(), 'src/main/index.ts'), 'utf8')
-    const start = main.indexOf('IPC.R2M.MEETING_PROCESSING_MODE_SET')
-    const end = main.indexOf('IPC.R2M.THREAD_RESET', start)
-    const handler = main.slice(start, end)
+    const main = readCompositionRoot()
+    // MEETING_PROCESSING_MODE_SET body (Phase 9: BillingRuntime.setMeetingProcessingMode)
+    const start = main.indexOf('export async function setMeetingProcessingMode')
+    expect(start).toBeGreaterThan(-1)
+    const handler = main.slice(start, main.indexOf('\n}\n', start))
     expect(handler).not.toContain('if (commercialUiPreviewRun)')
     expect(handler).toContain('activateCommercialBoostForCurrentMeeting(')
     expect(handler).toContain('activateDirectBoostForCurrentMeeting(')
 
-    const liveStart = main.indexOf('IPC.R2M.SPEAK_LIVE')
-    const liveEnd = main.indexOf('// 旧SPEAK_PLAYBACK_DONE', liveStart)
-    const liveHandler = main.slice(liveStart, liveEnd)
+    // SPEAK_LIVE reaches the production simultaneous handler; the preview swaps only the audio port
+    expect(main).toMatch(/(?:IPC\.R2M\.SPEAK_LIVE|function speakLive)[\s\S]{0,160}simultaneousIntentHandler\(on\)/u)
+    const liveStart = main.indexOf('createMeetingSimultaneousHandler({')
+    const liveHandler = main.slice(liveStart, main.indexOf('\n  })', liveStart))
     expect(liveHandler).not.toContain('if (commercialUiPreviewRun)')
-    expect(liveHandler).toContain('simultaneousIntentHandler(on)')
+    expect(liveHandler).toContain('startLive: commercialUiPreviewRun')
   })
 
   it('direct cloud PCM gateはBoost active公開後にだけ解除する', () => {
-    const main = readFileSync(join(process.cwd(), 'src/main/index.ts'), 'utf8')
+    const main = readCompositionRoot()
     const start = main.indexOf('function activateDirectBoostForCurrentMeeting')
     const end = main.indexOf('function desiredProcessingMode', start)
     const transition = main.slice(start, end)
@@ -106,7 +105,7 @@ describe('会議単位の高性能モード', () => {
   })
 
   it('汎用health/settings経路はSSoT上でcommit済みのcloud lane以外をeffect対象にしない', () => {
-    const main = readFileSync(join(process.cwd(), 'src/main/index.ts'), 'utf8')
+    const main = readCompositionRoot()
     const committedStart = main.indexOf('function cloudEffectsCommitted')
     const committedEnd = main.indexOf('function boostCloudActive', committedStart)
     const committed = main.slice(committedStart, committedEnd)

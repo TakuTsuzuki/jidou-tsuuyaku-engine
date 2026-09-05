@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { readCompositionRoot } from './helpers/compositionRoot'
 
 const root = resolve(__dirname, '..')
 const read = (path: string): string => readFileSync(resolve(root, path), 'utf8')
@@ -47,11 +48,12 @@ describe('SEC-5 / T103 billing capability and DTO boundary', () => {
   })
 
   it('boot/account bindとwindow/app focusがbrowserを開かずpurchase recoveryへ接続される', () => {
-    const main = read('src/main/index.ts')
+    const main = readCompositionRoot()
     const edition = read('src/main/commercial/edition.ts')
     expect(edition).toContain('recoverPurchase')
     expect(main).toContain('recoverPurchase')
-    expect(main).toMatch(/cockpit\.on\('focus'/u)
+    const cockpitOwner = main.slice(main.indexOf('function createCockpit'), main.indexOf('function readCaptionBounds'))
+    expect(cockpitOwner).toMatch(/window\.on\('focus'[\s\S]*?recoverPurchaseSingleFlight\(\)/u)
     expect(edition.match(/openExternal/g)?.length ?? 0).toBeGreaterThan(0)
   })
 
@@ -64,7 +66,7 @@ describe('SEC-5 / T103 billing capability and DTO boundary', () => {
   it('sheet幅/backdrop/OS通知はroot UX境界を実装する', () => {
     const style = read('src/renderer/src/style.css')
     const app = read('src/renderer/src/App.tsx')
-    const main = read('src/main/index.ts')
+    const main = readCompositionRoot()
     expect(style).toContain('width: 420px')
     expect(style).toContain('max-width: min(480px, 100%)')
     expect(style).toContain('width: min(92vw, 480px)')
@@ -79,12 +81,12 @@ describe('SEC-5 / T103 billing capability and DTO boundary', () => {
 
   it('Commercialはboot/account bind/meeting startでvalidated quotaをhydrateしrendererへpushする', () => {
     const edition = read('src/main/commercial/edition.ts')
-    const main = read('src/main/index.ts')
+    const main = readCompositionRoot()
     expect(edition).toContain('refreshAndPublishQuota')
     expect(edition).toMatch(/recoverPurchase[\s\S]*refreshAndPublishQuota/u)
     expect(edition).toMatch(/COMMERCIAL_ACCOUNT_REFRESH[\s\S]*refreshAndPublishQuota/u)
-    const startHandler = main.slice(main.indexOf('IPC.R2M.LISTEN_START'), main.indexOf('IPC.R2M.LISTEN_STOP'))
+    const startHandler = main.slice(main.indexOf('const startListening'), main.indexOf('export async function setRecording'))
     expect(startHandler).not.toContain('recoverPurchaseSingleFlight')
-    expect(main).toMatch(/onListeningChange[\s\S]*recoverPurchaseSingleFlight/u)
+    expect(main).toMatch(/createListeningRecoverySubscription\(\s*recoverPurchaseSingleFlight[\s\S]*onListeningChange[\s\S]*?recoverPurchaseOnListening\(listening\)/u)
   })
 })

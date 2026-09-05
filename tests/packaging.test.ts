@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
 import { describe, expect, it } from 'vitest'
+import { readCompositionRoot } from './helpers/compositionRoot'
 
 /**
  * S30-16(AP-17): 配布設定の実在検証。
@@ -686,8 +687,8 @@ describe('S40-1 マイクentitlementの宣言', () => {
     expect(pkg.scripts['test:e2e:ui-parity']).toContain('playwright.language.config.ts')
     expect(pkg.scripts['test:e2e:language-parity']).toBe(pkg.scripts['test:e2e:ui-parity'])
     expect(existsSync(join(root, 'tests/e2e/sharedUiParity.e2e.ts'))).toBe(true)
-    const main = readFileSync(join(root, 'src/main/index.ts'), 'utf8')
-    expect(main).toMatch(/if \(process\.env\.ELECTRON_RENDERER_URL\)[\s\S]*?else \{\s+cockpit\.loadFile/u)
+    const main = readCompositionRoot()
+    expect(main).toMatch(/if \(process\.env\.ELECTRON_RENDERER_URL\)[\s\S]*?else \{\s+window\.loadFile/u)
     expect(main).toContain('providerBootstrap.usePersonalCloudMonitor && !languageUiParityRun')
     expect(main).toContain('const cloudHealth = getCloudHealth()')
     expect(main).toContain('onCloudAvailability(false)')

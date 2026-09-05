@@ -24,10 +24,6 @@
     "reason": "OpenAI/CartesiaのストリーミングTTSは外部WS、実キー、生成WAV、聴感品質と上位縮退の結合に依存する。フェイク応答ではprovider protocolと音声品質を同時に保証できないため実測を正とする。"
   },
   {
-    "id": "S17-1",
-    "reason": "audio-feedの48kHz取込、リサンプラcarry、input gate、stderr通知はSwiftバイナリとCoreAudioデバイス上の連続ストリームで成立する。TSへ鏡写しの純ロジックを作っても実helperを守らないため実バイナリの導通/時間軸スモークを正とする。"
-  },
-  {
     "id": "S35-7",
     "reason": "SQLite派生索引はFTS5検索を実装するときまで明示的に延期され、現時点に実行される製品挙動がない。実装開始時にJSONL正本との再構築・破損回復テストを同時追加する。"
   },
