@@ -18,7 +18,7 @@ import {
   shouldRefreshCloudHealthOnSave
 } from '@shared/processingModeSave'
 import { IPC } from '@shared/ipc'
-import type { ProcessingMode, UiLanguage, UserSettings } from '@shared/types'
+import type { AppStatus, ProcessingMode, UiLanguage, UserSettings } from '@shared/types'
 import { resolveUiLanguage, uiText } from '@shared/uiLanguage'
 import type { BoostEntry } from '@shared/processingState'
 import { toWireV1 } from '@shared/generated/languageCapabilities'
@@ -114,6 +114,8 @@ export interface UiIpcRegistryDeps {
 /** Handlers owned by the other runtimes, registered here on their channel. */
 export interface UiIpcHandlerPorts {
   startListening: () => Promise<unknown>
+  checkBoostEntry: () => Promise<AppStatus>
+  setMeetingProcessingMode: (value: unknown) => Promise<AppStatus>
 }
 
 let recoverPurchaseSingleFlight: UiIpcRegistryDeps['recoverPurchaseSingleFlight']
@@ -469,7 +471,7 @@ export function bootLanguageServices(): void {
 
 /** Every product IPC handler. Channel constants live only in `src/shared/ipc.ts`. */
 export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
-  const { startListening } = handlers
+  const { startListening, checkBoostEntry, setMeetingProcessingMode } = handlers
   ipcMain.handle(IPC.R2M.BILLING_PARITY_FIXTURE, (event, command: unknown) => {
     if (!languageUiParityRun) return null
     if (typeof command === 'object' && command !== null &&
@@ -503,6 +505,11 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
   })
   startListenFromUserAction = startListening
   ipcMain.handle(IPC.R2M.LISTEN_START, startListening)
+  ipcMain.handle(IPC.R2M.BOOST_ENTRY_CHECK, () => checkBoostEntry())
+  ipcMain.handle(
+    IPC.R2M.MEETING_PROCESSING_MODE_SET,
+    (_event, value: unknown) => setMeetingProcessingMode(value)
+  )
   // S31-1: 通訳ボタン(GUI)。ホットキーと同じ状態機械を叩く=経路を二重に持たない
   ipcMain.handle(IPC.R2M.SPEAK_PTT, (_e, action: unknown) => {
     if (action === 'tap') speak.onHotkeyTap()

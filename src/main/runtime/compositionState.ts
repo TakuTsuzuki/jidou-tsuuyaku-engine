@@ -1,6 +1,6 @@
 import type { BrowserWindow } from 'electron'
 import { app } from 'electron'
-import type { UiLanguage } from '@shared/types'
+import type { ProcessingMode, UiLanguage } from '@shared/types'
 import { resolveUiLanguage } from '@shared/uiLanguage'
 import { PendingMeetingModeTransition } from '../meetingProcessingMode'
 import { loadSettings } from '../settings'
@@ -12,6 +12,10 @@ import type { commercialProviderBootstrap } from '../editionProviderBootstrap'
 import type { LanguageRuntimeCoordinator } from '../language/LanguageRuntimeCoordinator'
 import type { LanguagePreferencesService } from '../language/LanguagePreferencesService'
 import type { LocalTranslationReadinessService } from '../language/LocalTranslationReadinessService'
+import type { LanguageBootstrap } from '../language/LanguageBootstrap'
+import type { TranslationFeature } from '../language/translationFeatureAvailability'
+import { createEpochRegistry } from '../kernel/epoch'
+import { MeetingRuntimeCoordinator } from './MeetingRuntimeCoordinator'
 
 /**
  * Phase 9 composition-root split (move-only).
@@ -57,6 +61,29 @@ export function setCommercialEdition(value: ReturnType<typeof createCommercialEd
 export let providerBootstrap: ReturnType<typeof commercialProviderBootstrap>
 export function setProviderBootstrap(value: ReturnType<typeof commercialProviderBootstrap>): void {
   providerBootstrap = value
+}
+
+/** ROOT: meeting epoch registry and runtime coordinator (A-12/A-16). */
+export const runtimeEpochs = createEpochRegistry()
+export const meetingRuntime = new MeetingRuntimeCoordinator(runtimeEpochs)
+
+/** AUDIO (language wiring): controller bootstrap, assigned once inside whenReady. */
+export let languageBootstrap: LanguageBootstrap
+export function setLanguageBootstrap(value: LanguageBootstrap): void {
+  languageBootstrap = value
+}
+
+/**
+ * AUDIO: feature-start gate (pair capability, local readiness, NinjaMic, quota).
+ * Billing calls it for the Listen lane when Boost is admitted (LF-18〜20).
+ */
+export let prepareFeatureStart: (
+  feature: TranslationFeature,
+  requestedProcessingMode?: ProcessingMode,
+  stillAuthorized?: () => boolean
+) => Promise<boolean>
+export function setPrepareFeatureStart(value: typeof prepareFeatureStart): void {
+  prepareFeatureStart = value
 }
 
 /** AUDIO (language wiring): runtime coordinator built over listen/speak. */
