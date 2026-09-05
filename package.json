@@ -87,6 +87,7 @@
     "test": "vitest run",
     "test:personal-source-export": "vitest run tests/personalSourcePolicy.test.ts",
     "test:edition-parity": "vitest run tests/processingState.test.ts tests/processingStateOwner.test.ts tests/meetingProcessingMode.test.ts tests/headerPerformanceMode.test.tsx tests/settingsCloudTransition.test.tsx tests/commercialAdmission.test.tsx tests/commercialBootstrap.test.ts tests/personalBillingEdition.test.ts tests/personalBillingAuthority.test.ts tests/billingSurface.test.ts tests/billingSurface.test.tsx tests/rendererResync.test.tsx tests/uiLanguage.test.tsx tests/lifecycleJournal.test.ts tests/credentialsS39.test.ts",
+    "eval:minutes-models": "tsx scripts/eval-minutes-models.ts",
     "test:e2e": "tsx scripts/e2e/run.ts",
     "test:e2e:ui-parity": "playwright test --config playwright.language.config.ts",
     "test:e2e:language-parity": "playwright test --config playwright.language.config.ts",
