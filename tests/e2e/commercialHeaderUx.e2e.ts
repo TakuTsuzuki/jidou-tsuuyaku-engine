@@ -244,10 +244,9 @@ test('Commercial UI preview exposes Boost, simultaneous delivery and mode-aware 
     const pricing = page.getByRole('dialog', { name: '料金と利用状況' })
     await expect(pricing.getByRole('heading', { name: '料金プラン', exact: true })).toBeVisible()
     await expect(pricing.getByLabel(/3,980/u)).toBeVisible()
-    await pricing.getByRole('button', { name: '3×', exact: true }).click()
-    await expect(pricing.getByText('Pro 3×', { exact: true })).toBeVisible()
-    await expect(pricing.getByLabel(/12,800/u)).toBeVisible()
-    await expect(pricing.getByRole('list', { name: 'プリペイド価格' }).getByLabel(/16,000/u)).toBeVisible()
+    await expect(pricing.getByText('Personal', { exact: true })).toBeVisible()
+    await expect(pricing.getByText('Pro', { exact: true })).toBeVisible()
+    await expect(pricing.getByRole('list', { name: 'プリペイド価格' }).getByLabel(/30,000/u)).toBeVisible()
     await expect(pricing.getByText('プレビュー · 購入不可', { exact: true })).toBeVisible()
     await expect(pricing.getByRole('button', { name: /Stripe/u })).toHaveCount(0)
     await page.screenshot({

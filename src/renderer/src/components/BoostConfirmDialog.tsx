@@ -56,6 +56,7 @@ export function BoostConfirmDialog({
           : t('この会議だけクラウド処理へ切り替えます。同時通訳も使えます。', 'Switch this meeting to cloud processing. Simultaneous interpretation becomes available.')}</p>
         <ul>
           <li><strong>{t('クラウド送信', 'Cloud sharing')}</strong><span>{t('音声と会議内容をクラウドへ送信します。', 'Audio and meeting content are sent to the cloud.')}</span></li>
+          <li><strong>{t('モデル学習', 'Model training')}</strong><span>{t('OpenAI APIへ送信された会議データは、既定ではAIモデルの学習に使われません。', 'Meeting data sent through the OpenAI API is not used to train models by default.')}</span></li>
           <li><strong>{t('利用枠', 'Allowance')}</strong><span>{t('契約またはプリペイドのクラウド利用枠を消費します。', 'Uses included or prepaid cloud allowance.')}</span></li>
         </ul>
         <label className="boost-confirm-preference">
