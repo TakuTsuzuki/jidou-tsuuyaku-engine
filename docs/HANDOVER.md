@@ -25,6 +25,7 @@
 |---|---|---|
 | Personal β配布の署名・公証・staple・clean Mac導入 | 09-04時点はDeveloper ID identity 0件で配布HOLD([runlog](runlogs/RUNLOG-PERSONAL-BETA-SHARE-2026-09-04.md#配布hold))。09-05確認でApplication/Installer証明書はKeychainに存在。notarytool profileは未登録 | owner(notarytool資格情報)→**engine(署名・公証・stapleの実走、clean Mac導入)** |
 | NinjaMic署名済みpkg | unsigned-preflight固定。S52-9が受け入れ口。証明書は取得済み | drivers+engine(release pipeline実走) |
+| S63 OWNER端末での実コーパスgate初回実走(`npm run gate:local-corpus`、必須環境変数7件+回帰digest登録) | runner・synthetic CI・release入口接続まで。実コーパスでのdigest固定は未実走 | **owner**(端末+同意済み音声) |
 | S64 実スピーカー+本人同時発話 | 無発話・replay・packageはPASS。同時発話の実地だけ⏳ = [runlog](runlogs/RUNLOG-SPEAKER-ECHO-RECOVERY-2026-09-05.md) | engine(実機) |
 | S62 実会議corpus blind比較・60分×2 lane soak・signed artifact初回TCC | 日英5 fixtureまで。未評価localeへ外挿しない = [runlog](runlogs/RUNLOG-KANARY-LIVE-STT-GAP-2026-09-04.md) | engine(実機) |
 | Phase 8 LE2E-06 | NinjaMic未導入の別物理Macが必要(現MacではNinjaMic実在のため再現不能) | 外部環境 |
@@ -93,6 +94,7 @@
 | 2026-09-03 | S61 端末内標準+会議単位Boost、caption rail、設定UX監査 | SPECS S61 / root PRODUCT-SPEC P-12 |
 | 2026-09-04 | S62 Apple SpeechAnalyzer端末内STT(Whisperへfail-open)。Personal β候補・source export境界 | SPECS S62 / [PERSONAL-SOURCE-SYNC](PERSONAL-SOURCE-SYNC.md) |
 | 2026-09-05 | S64 WebRTC AEC3(system tap=far-end)。S55を全editionへ拡張 | SPECS S64 / runlogs/RUNLOG-SPEAKER-ECHO-RECOVERY |
+| 2026-09-05 | S63 OWNER同意済みローカル音声回帰gate(R27/CORE-8/AP-67。公開CI=synthetic、OWNER端末=`gate:local-corpus`) | SPECS S63 / root SECURITY-PRIVACY §4.4 / root LOCAL-AUDIO-CORPUS監査 |
 
 決済トラックのengine側責務と server 契約版(openapi 0.5.0 / asyncapi 0.4.0 / openapi-llm 1.3.0)は
 [BILLING.md](BILLING.md) と root [互換性表](../../docs/contracts/COMPATIBILITY.md) を正とし、ここに複製しない。

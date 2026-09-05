@@ -35,7 +35,7 @@
 | 文書 | 規模 | 役割 |
 |---|---|---|
 | [../AGENTS.md](../AGENTS.md) | 小 | **索引**。毎ターン自動で読まれる。規則1行+トリガー+リンクのみ |
-| [PRINCIPLES.md](PRINCIPLES.md) | 中 | 不変条件 CORE-0〜CORE-7 の完全形。モード×レーン表 |
+| [PRINCIPLES.md](PRINCIPLES.md) | 中 | 不変条件 CORE-0〜CORE-8 の完全形。モード×レーン表 |
 | [ANTIPATTERNS.md](ANTIPATTERNS.md) | 中 | 症状から引く事故ログ AP-01〜。撤廃した試行の理由 |
 | [REQUIREMENTS.md](REQUIREMENTS.md) | 中 | engine要求(R番号)+受け入れ検証(V番号)。範囲は本文が正。engine内の**唯一の正** |
 | [SPECS.md](SPECS.md) | 大 | 現行仕様⇔テスト対応表。仕様IDはコード・テストから参照される |

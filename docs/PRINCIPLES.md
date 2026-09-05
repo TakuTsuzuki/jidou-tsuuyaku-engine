@@ -33,6 +33,7 @@
 | [CORE-5](#core-5) | 特定言語ペアをハードコードしない | システム |
 | [CORE-6](#core-6) | 顧客体験と性能が最優先(お金は後からついてくる) | 価値判断 |
 | [CORE-7](#core-7) | UIは利用者の仕事と状態空間を一つの正本から投影する | UI/UX |
+| [CORE-8](#core-8) | 実音声の不具合を証拠0で完了しない | 作業原則 |
 
 > **接頭辞の注意**: 全体原則は `CORE-n`。コード中の `INV-1`〜`INV-4` は
 > **SimulEngine の逐語コミット不変条件**(`commitPolicy` / `guardAppend` / finalize完走)と
@@ -453,6 +454,31 @@ keyboard、accessibility tree、言語、active、empty、loadingを検査する
 **前提**: 本原則は全画面を同じ見た目にする要求ではない。
 仕事、状態、actionの意味を共通にし、文脈に応じた情報密度と表現の差はdesign tokenとcomponent variantで持つ。
 正確な料金、法務文面、provider能力、対応言語は各正本から受け取り、UI側で推測しない。
+
+---
+
+## CORE-8
+
+### 実音声の不具合を証拠0で完了しない
+
+**規則**: 音声品質、欠落、STT、lane裁定、翻訳の実地不具合を修正する場合は、同じ入力音声と同じ期待結果を再実行できる回帰証拠を残す。
+OWNERが明示的に記録と回帰利用を許可したローカル音声がある場合は、R27/S63の実経路gateを通す。
+実コーパス、実AEC、実Whisper、実native translation helper、または期待digestの不在をreleaseの成功にしない。
+
+**なぜ**: 収録を使わず、ログ断片から原因を推測して修正すると、実機の同じ音声条件で再発しても検知できない。
+合成fixtureは判定機構の配線を守れるが、capture後の実波形と実モデルの挙動は証明できない。
+
+**適用箇所**: `scripts/local-corpus-replay.ts`、配布buildの入口、artifact factoryの実build経路、capture/STT/lane裁定/translationの実音声不具合修正。
+rawのauthority、保持、削除、外部送信の正は[root Security & Privacy §4.4](../../docs/security/SECURITY-PRIVACY.md#44-owner明示同意済みの恒久ローカル回帰コーパス)とする。
+
+**破った事故**: 録音を回帰証拠にせず、推測修正と実機再発を繰り返した([AP-67](ANTIPATTERNS.md#ap-67))。
+
+**守っているテスト**: `tests/localCorpusReplay.test.ts`がmanifestの閉じた形、20ms/50msのbyte-exact復元、speaker bleed除外と真正me保持、digest未設定のrelease `RED`を検査する。
+`tests/localCorpusReleaseGate.test.ts`が全実build入口への接続を検査する。
+OWNER端末の必須環境変数7件つき`npm run gate:local-corpus`が実コーパスの終端oracleである。
+
+**前提**: 実コーパスに入れられるのは、OWNERが対象と回帰利用を明示し、その利用権限を持つ音声だけである。
+顧客または第三者の音声を無断で保存する理由に本原則を使わない。
 
 ---
 

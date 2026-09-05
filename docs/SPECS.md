@@ -800,6 +800,16 @@ S55-2/S55-4の保存側境界も同じである。Personalの明示API key保存
 | S58-2 | **cross-lane speaker bleedはPCMを破棄せず、STT後の意味層で除外する**。remote/meの独立whisperは同じ音声でもfinal到着が数十秒ずれるため、到着壁時計と「直前me 1件」だけを根拠にしない。STTへ投入した各PCM batchの音声時計→会議時計anchorで逐次/live中のme投入停止を表現し、discontinuityを跨ぐeventはtimeline証拠なしへfail-openする。meをremoveできるのは、音声区間の重なり・remote原文との本文containment・bounded in-memory PCMのscale/±500ms lag不変な正規化相関の**3証拠すべて**が成立した場合だけ。録音/外部送信/PCM破棄はしない。履歴・PCM保持・計算量は上限付き。同時刻・同文でも音響的に独立した真正me、remote無音、離れた時刻の復唱は保持する | `crossLaneEcho.test.ts` + `crossLanePcm.test.ts` + `listenThread.test.ts`(20秒遅着、pause復帰、same-content independent、PCM byte-exact) |
 | S58-3 | **STT sessionがfinal前に死んでも、最後のfinal以降の未確定PCMだけをAudioJournalからbyte-exactに1回replayする**。track/世代ごとにproviderの`final.endMs`を投入済み音声時計を上限にackし、`sessionAudioClock-lastFinalAudioEnd`のみを最大26秒(max utterance+pre-roll)まで巻き戻す。本文が意味層gateで非表示になってもaudio ackは進める。failure handlerはrewind/closeより先に現世代を同期invalidateし、遅着旧finalをeffect 0にする。capture時刻をframeと同じbounded ringに保持し、error時刻から逆算しない。確定済み音声を再送しないため、再認識本文の一致に依存したdedupeは不要。計画的provider切替ではreplayしない | `listenGate.test.ts`(確定済み20秒+未確定5秒から後半5秒だけをbyte-exact replay、意味層dropでもack、遅着旧final無効) |
 
+### S63. OWNER同意済みローカル音声回帰gate
+
+| ID | 仕様 | テスト |
+|---|---|---|
+| S63-1 | `local-corpus-replay-lib.ts`は追跡manifestをexact-key allowlistで解釈し、追加field、absolute path、symlink、workspace外、Git非ignore/追跡済みraw、非`0700/0600`、SHA-256/WAV metadata/duration不一致を拒否する。rawの保持・削除・送信境界の正はroot Security & Privacy §4.4とし、この例外を一般化しない | `localCorpusReplay.test.ts` + OWNER端末local gateの権限/SHA負の制御 |
+| S63-2 | runnerはlegacy micの`post-stt-gain-v1`/6倍をmanifestから検証し、飽和の不可逆性を計数しつつ安全に1/6変換→実AEC→製品同等の6倍gainの順で処理する。新規mic収録は`pre-aec-raw16k`/gain 1だけとする。実AECの16kHz mono / 50ms pair、世代、連番、入出力数、hash、latencyを検査し、二重gainとAEC後gain省略を拒否する | `localCorpusReplay.test.ts` + OWNER端末local gate |
+| S63-3 | AEC後のremote/me exact pairを同じmonotonic originからscenario指定の20ms/50ms cadenceで実時間送信する。端数frameは捨てずzero paddingもせず、再結合SHA-256で20ms/50msの両方をbyte-exact検査する。実`LocalWhisperStt`のme専用VADはmanifestの`pipeline.meVadAbsMinRms`と製品S62設定を一致させ、finalを`gateSttEvent`、`LogArbiter`、cross-lane echo、実`AppleTranslator`へ通す。本文はメモリ内でのみ使う。出力はcount、cadence/clock/drop/latency/process指標、content digest、manifest hashのみとする | `localCorpusReplay.test.ts` + `test:corpus:synthetic` + `gate:local-corpus` |
+| S63-4 | runnerはloopbackの空きportを取り、`allowPortTakeover=false`で競合時に非所有PIDをkillせず`RED`へ閉じる。回帰中に起動したWhisper/translation PIDだけを追跡し、dispose後5秒で残る場合はそのPIDだけを強制停止してprocess leakを`RED`にする。動作中アプリの既定port/PID、音声device、会議、production、paymentに作用しない | `serverPool.test.ts` + `appleMt.test.ts` + OWNER端末local gateのleak=0 |
+| S63-5 | `local-probe`は実コーパス/実AEC/STT/translation helper不在をtyped `SKIP`とするが、`owner-release`は同じ不在、一部scenario指定、digest未設定/不一致を`RED`非ゼロとする。digestは1〜4個のexact SHA-256 allowlistに限定し、非決定的な実helperの有限な既知出力以外を受理しない。公開CIはsyntheticだけを実行しrawを持たない。`build-edition.sh`とartifact factoryの全実buildは、materialize/packageより前に同じOWNER-local gateを必須化し、fixture-effect-zeroだけを除外する | `localCorpusReleaseGate.test.ts` + `.github/workflows/local-corpus.yml` |
+
 ## H. 検証・E2E
 
 ### S9. E2Eセルフチェック境界
@@ -818,7 +828,7 @@ S55-2/S55-4の保存側境界も同じである。Personalの明示API key保存
 
 ## 関連文書
 
-- [PRINCIPLES.md](PRINCIPLES.md) — 不変条件 CORE-0〜CORE-7(実装前に必ず)
+- [PRINCIPLES.md](PRINCIPLES.md) — 不変条件 CORE-0〜CORE-8(実装前に必ず)
 - [ANTIPATTERNS.md](ANTIPATTERNS.md) — 症状から引く事故ログ
 - [REQUIREMENTS.md](REQUIREMENTS.md) — engine要求と受け入れ検証の唯一の正
 - [archive/SPECS-retired.md](archive/SPECS-retired.md) — 廃止された仕様

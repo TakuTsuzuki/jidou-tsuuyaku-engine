@@ -2,7 +2,7 @@
 
 > **役割**: 何を作るかの**唯一の正**。R番号とV番号のオーナー。
 > **更新条件**: ユーザーが要求を追加・変更したとき。実装都合では変更しない。
-> **読み方**: R1〜R26が要求、§Vが受け入れ検証。SPECS.md は本書に従属する。
+> **読み方**: R1〜R27が要求、§Vが受け入れ検証。SPECS.md は本書に従属する。
 
 > 2026-08-05 起草。**この文書が唯一の正**であり、[SPECS.md](SPECS.md)(実装仕様)は本書に従属する。
 > 受け入れ判定は §V のセルフチェックがすべて✅であること。
@@ -213,6 +213,22 @@ exact 12 / `SELECTABLE_LANGUAGE_IDS`から生成し、初回起動時だけmacOS
 | R26-12 | 同時/逐次通訳はaction直前にLF-15を実行し、現在のV2 pair、bundled static capability、認可selectionの実効pathを正として利用可能性を判定する。拒否はfeatureだけに限定し、Start/capture/STT/AudioJournal/議事録は継続する。認可された初回featureは既存runtime ownerがe1を作り、relay初回sessionに渡す |
 | R26-13 | Personal BYOKはCommercial quotaへ未結線、CommercialはLF-18でcurrent feature laneを判定する。購入復旧single-flight中は開始から15秒以内（境界を含む）を`recovery_pending`、超過を`unknown`とし、quota failure/invalidは`unknown`、blocked/unentitled/seconds<=0は`exhausted`、positive+warnは`warning`、positiveは`available`とする。billing v1の`grace`は型予約のみで返さない |
 
+## R27: OWNER同意済みローカル音声回帰コーパス
+
+実音声不具合の修正は、OWNERが対象と回帰利用を明示したローカル音声による永続的な証拠を持つ。
+保持と禁止境界の正は[root Security & Privacy §4.4](../../docs/security/SECURITY-PRIVACY.md#44-owner明示同意済みの恒久ローカル回帰コーパス)とする。
+
+| ID | 要求 |
+|---|---|
+| R27-1 | raw音声は製品workspaceのGit追跡外領域に`0700/0600`で保持し、Git、GitHub、CI artifact、ログ、chat、cloud、外部providerへ送信しない。元ファイルを上書きも削除もせず、コーパスの削除は対象を特定したOWNERの新たな明示指示がある場合に限る |
+| R27-2 | 追跡manifestはrawのSHA-256、sample rate、channel数、duration、capture stage、既適用gain、clipping不可逆性、内容非依存のscenario/期待結果/digestだけを閉じたshapeで持つ。音声本文、STT/翻訳本文、URL、元path、秘密値は0とする |
+| R27-3 | legacy micの`post-stt-gain-v1`/6倍は安全に1/6変換し、飽和したsampleは復元不能と記録する。runnerはremote参照とpre-AEC micのexact 50ms pairを実AECに通し、AEC後に製品同等の6倍gainを適用したmeだけをSTTへ送る。新規mic収録は`pre-aec-raw16k`/gain 1に限る |
+| R27-4 | AEC後のremote/me pairを単一monotonic clockから20msまたは50msの実時間cadenceで送る。20ms/50msの再frameは末尾を捨てずbyte-exactに戻り、AEC入出力数、両laneの時間差、欠落、cadence drift、STT final latency、translation latency、子process残留を数値上限で判定する |
+| R27-5 | silent-near-endはremote finalを最低1件残し、accepted me finalを0件とする。double-talkはremoteと真正meをともに最低1件残し、speaker bleedをmeに採用しない。判定は本文を出力せず、productのVAD/STT/lane arbitration/translationを通したcount、latency、content digestで行う |
+| R27-6 | 公開CIはrawを必要としないsynthetic fixtureで回帰機構を検査する。OWNER端末release gateは実コーパス、実AEC helper、実ローカルWhisper、実native translation helper、全scenarioの回帰digestを必須とし、不在と不一致を`RED`の非ゼロ終了にする。digestは本文を含まないSHA-256の有限allowlist（1〜4個）とし、ワイルドカードを禁止する。開発profileのtyped `SKIP`をrelease成功としない |
+| R27-7 | 本要求は一般的な顧客・第三者音声の恒久保存権限に拡張しない。runnerは専用loopback portと自分が起動したPIDだけを所有し、動作中のアプリ、会議、音声再生、production、paymentへ作用しない |
+| R27-8 | 本要求は一般的な顧客・第三者音声の恒久保存権限に拡張しない。runnerは専用loopback portと自分が起動したPIDだけを所有し、動作中のアプリ、会議、音声再生、production、paymentへ作用しない。rawとSTT/翻訳本文は標準出力、ログ、証跡に出さない |
+
 ## V: セルフチェック機構(受け入れテスト)
 
 「直した」と報告する前に、**仮想エージェントで R1〜R9 を自動検証**する。
@@ -234,6 +250,8 @@ exact 12 / `SELECTABLE_LANGUAGE_IDS`から生成し、初回起動時だけmacOS
 | V13(v10) | R26 | fresh/legacy/corrupt/futureでOS列1回、V2原子保存、sticky再起動、raw上書き0を検証する。Header/Settingsの2 select、Core-12全IDのself/other実操作、独立reviewed fixtureによるnative endonym/directionの反証、反対field不変、same-languageの議事録説明と翻訳asset確認0、pending二重操作0、rollback、other=nullでStart可、検索/checkbox/matrix/wizard 0、Personal/Commercial DOM/実AX/pixel一致、320/934/1440px・200%の必須操作到達性を検証する。アプリ表示言語のsystem/ja/en、meeting pair不変、Commercialの英語Account sign-in/out、発言ログの2軸・empty/loading/active・keyboard・永続化も実Electronで検証する。runtime切替はrapid/LWW/epoch、same/null↔distinct交差、AudioJournal drop=0、旧epoch PCM 0、newest-first backfillと旧language revisionの表示・保存0を別途検証する |
 | V14(v2) | R1/R10/R15 | **開始ボタンの実音声閉ループ**: freshなPersonal appでwizardを経由せずrendererの「● 開始」→「■ 停止」/録音中表示→ScreenCaptureKit system tap→local Whisper final→画面1行→停止→`remote.wav`/`segments.jsonl`→履歴1件を実操作する。UI parity fixtureをruntime証明に流用ず、再生フレーズのme/remote二重表示を0にする(`npm run test:e2e:start-real`) |
 | V15 | R10/R26 | **Language Settings V2完了gate**: plan §1.6の`LE2E-01`〜`19`（`07b`含む20行）すべてにcommitとenv dump付き証拠を要求する。実provider指定行のfixtures/mockでのpass、assertion/artifactの欠落、`blocked_external`をcompleteとする報告を機械的に拒否する。TCC拒否/再許可、実cloudのnetwork切断/復帰、preferences raceを含む | `languageV2Phase8Evidence.test.ts` + `languageV2IpcCleanup.test.ts` + `languagePreferencesRace.test.ts` + `npm run test:e2e:language-v2` |
+
+| V17 | R27 | 公開層は`npm run test:corpus:synthetic`でsilent-near-end/double-talkの判定機構と20ms/50ms完全性を検査する。OWNER端末は`npm run gate:local-corpus`で実AEC/Whisper/translation helperを通し、manifest hash、contentless metrics/digest、全scenario `PASS`、process leak 0を必須とする |
 
 - 実行形態: `npm run test:e2e`(ヘッドレス。Electron+実オーディオデバイスを使用)
 - 運用規約: **V1〜V5がすべて✅になるまで「修正完了」とユーザーに報告しない**。

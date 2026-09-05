@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   ensureServer,
   isPortAlive,
+  managedServerProcess,
   managedServerPid,
   stopAllServers,
   type WhisperPoolConfig
@@ -21,6 +22,7 @@ import {
 // 他テスト・実サービス(8178/8179)と衝突しない試験用ポート
 const PORT_TAKEOVER = 18763
 const PORT_FRESH = 18764
+const PORT_NO_TAKEOVER = 18765
 
 const SERVER_JS = `
 const http = require('node:http')
@@ -86,6 +88,8 @@ describe('S1-5改2: whisperポートの非所有サーバ乗っ取り', () => {
 
     expect(await bodyOf(PORT_TAKEOVER)).toBe('OWNED')
     expect(managedServerPid(poolCfg, 'remote')).not.toBeNull()
+    expect(managedServerProcess(poolCfg, 'remote')?.pid)
+      .toBe(managedServerPid(poolCfg, 'remote'))
     // シグナル死はexitCodeでなくsignalCodeに載る
     await waitFor(() => squatter!.exitCode !== null || squatter!.signalCode !== null, 3_000)
   }, 15_000)
@@ -105,5 +109,19 @@ describe('S1-5改2: whisperポートの非所有サーバ乗っ取り', () => {
     const poolCfg = cfg(PORT_FRESH)
     await ensureServer(poolCfg, 'my')
     expect(await bodyOf(PORT_FRESH)).toBe('OWNED')
+  }, 15_000)
+
+  it('回帰runnerは非所有portをkillせずREDへ閉じる', async () => {
+    squatter = startSquatter(PORT_NO_TAKEOVER)
+    await waitFor(() => isPortAlive(PORT_NO_TAKEOVER), 5_000)
+
+    const poolCfg = { ...cfg(PORT_NO_TAKEOVER), allowPortTakeover: false }
+    await expect(ensureServer(poolCfg, 'remote')).rejects.toThrow('already in use')
+
+    expect(await bodyOf(PORT_NO_TAKEOVER)).toBe('SQUATTER')
+    expect(managedServerPid(poolCfg, 'remote')).toBeNull()
+    expect(managedServerProcess(poolCfg, 'remote')).toBeNull()
+    expect(squatter.exitCode).toBeNull()
+    expect(squatter.signalCode).toBeNull()
   }, 15_000)
 })

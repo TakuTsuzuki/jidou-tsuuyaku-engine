@@ -13,6 +13,11 @@ fi
 
 export JIDO_EDITION="$edition"
 unset JIDO_COMMERCIAL_SANDBOX_ARTIFACT JIDO_COMMERCIAL_LIVE_ARTIFACT
+
+# S63/R27: 配布buildはOWNER端末の実コーパスと実ローカル経路が
+# 全scenarioでgreenになるまで開始しない。未設定をsynthetic/SKIPで代替しない。
+node scripts/owner-local-corpus-gate.mjs
+
 runtime_config_dir=''
 cleanup_runtime_config() {
   if [ -n "$runtime_config_dir" ]; then
