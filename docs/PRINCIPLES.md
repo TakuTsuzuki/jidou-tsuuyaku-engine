@@ -230,6 +230,9 @@ AEC等の信号変換を置く場合も、入力1フレームにつき処理済�
 - 二重レーンの同一音声だけは、STT後の純関数 `src/shared/crossLaneEcho.ts` が
   **音声タイムラインの重なり+remote原文との本文一致+in-memory PCM相関**で判定する。
   同時刻・同文だけでは音響的同一性を証明できない。音量比でPCMをゼロ化・破棄しない
+- productが取得済みのsystem audioをfar-end参照にするAECは、マイクsampleから回り込み成分だけを除く
+  **capture conditioning**として許可する。ただしraw診断録音はAECより上流に置き、frame cadence /
+  audio timeline / Journal投入量を間引かない。音声frameそのものをdropするVADやratio gateとは区別する
 - 送出音声を堰き止め得る部品(SilenceGate 等)は**フェイルオープン必須**
   (適応閾値+一定時間無転送で自動バイパス+警告)
 

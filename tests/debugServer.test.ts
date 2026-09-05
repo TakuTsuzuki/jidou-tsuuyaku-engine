@@ -139,6 +139,7 @@ describe('S9 E2Eセルフチェック境界', () => {
         remote: { ingestFrames: 100, journalDropped: 0, sttConsumed: 100, finalsEmitted: 2 },
         me: { ingestFrames: 50, journalDropped: 0, sttConsumed: 50, finalsEmitted: 1 }
       },
+      acousticEcho: null,
       flow: {
         micFramesIn: 10,
         gateFramesOut: 10,
@@ -209,6 +210,49 @@ describe('S9 E2Eセルフチェック境界', () => {
       acousticEcho: { processed: 10, rawFallback: 0, processedActive: 1 }
     })
   })
+
+  it('S57: /stateは本文なしでAECの処理・fallback件数を返す', async () => {
+    const { listen, speak } = fixtures()
+    const result = await dispatchDebugRequest(
+      'GET',
+      new URL('http://127.0.0.1/state'),
+      Buffer.alloc(0),
+      listen,
+      speak,
+      0,
+      true,
+      () => ({
+        remoteInput: 40,
+        remoteActive: 30,
+        micInput: 40,
+        rawMicActive: 20,
+        processed: 40,
+        processedActive: 2,
+        rawFallback: 0,
+        lateOrInvalid: 0,
+        remoteMeanRms: 640,
+        rawMicMeanRms: 480,
+        processedMeanRms: 50
+      })
+    )
+
+    expect(result.body).toMatchObject({
+      acousticEcho: {
+        remoteInput: 40,
+        remoteActive: 30,
+        micInput: 40,
+        rawMicActive: 20,
+        processed: 40,
+        processedActive: 2,
+        rawFallback: 0,
+        lateOrInvalid: 0,
+        remoteMeanRms: 640,
+        rawMicMeanRms: 480,
+        processedMeanRms: 50
+      }
+    })
+  })
+
 
   it('S9-5: live通訳を開始・停止し状態判定用カウンタを返す', async () => {
     const { listen, speak } = fixtures()
