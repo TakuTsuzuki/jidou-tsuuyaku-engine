@@ -8,6 +8,7 @@ import { LanguageRuntimeCoordinator } from '../src/main/language/LanguageRuntime
 import { prepareTranslationFeatureStart } from '../src/main/language/translationFeatureStart'
 import { SpeakLanguageSwitchBoundary } from '../src/main/speak/languageSwitch'
 import { catalogFixture } from './fixtures/languageCatalog'
+import { readCompositionRoot } from './helpers/compositionRoot'
 
 const preferences = (
   otherLanguage: 'en' | null = 'en',
@@ -161,7 +162,7 @@ describe('LF-16 initial feature selection', () => {
   })
 
   it('production handlers call the guard immediately before each feature and relay has a startMeeting owner', () => {
-    const source = readFileSync(join(process.cwd(), 'src/main/index.ts'), 'utf8')
+    const source = readCompositionRoot()
     const start = source.slice(source.indexOf('const startListening'), source.indexOf('IPC.R2M.RECORDING_SET'))
     const consecutive = source.slice(source.indexOf('speak.beforeConsecutiveStart'), source.indexOf('IPC.R2M.SPEAK_COMMIT'))
     const simultaneous = source.slice(
@@ -187,7 +188,7 @@ describe('LF-16 initial feature selection', () => {
   })
 
   it('publishes a cloud-only selection to the real audio runtimes at the safe boundary', () => {
-    const source = readFileSync(join(process.cwd(), 'src/main/index.ts'), 'utf8')
+    const source = readCompositionRoot()
     const boundary = source.slice(
       source.indexOf('const switchBoundary = new SpeakLanguageSwitchBoundary'),
       source.indexOf('languageRuntime = new LanguageRuntimeCoordinator')

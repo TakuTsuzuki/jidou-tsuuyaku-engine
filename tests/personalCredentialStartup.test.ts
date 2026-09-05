@@ -15,6 +15,7 @@ import {
 } from '../src/main/personal/credentialHydration'
 import { isExactCredentialWorkerParent } from '../src/main/personal/credentialWorker'
 import { readPersonalCredentialInWorker } from '../src/main/personal/credentialReader'
+import { readCompositionRoot } from './helpers/compositionRoot'
 
 vi.mock('electron', () => ({
   app: {
@@ -147,7 +148,7 @@ describe('S55 v2 Personal startup credential isolation', () => {
   })
 
   it('production wiring defers Personal Keychain work until after the first window', () => {
-    const main = readFileSync(resolve(__dirname, '../src/main/index.ts'), 'utf8')
+    const main = readCompositionRoot()
     const personal = readFileSync(resolve(__dirname, '../src/main/personal/edition.ts'), 'utf8')
     const worker = readFileSync(resolve(__dirname, '../src/main/personal/credentialWorker.ts'), 'utf8')
     const reader = readFileSync(resolve(__dirname, '../src/main/personal/credentialReader.ts'), 'utf8')

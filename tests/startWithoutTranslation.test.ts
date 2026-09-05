@@ -27,6 +27,7 @@ import {
 import { CaptureTapLifecycle } from '../src/main/runtimeAudioGate'
 import { startRecordingCore } from '../src/main/audio/startRecordingCore'
 import { resolveTranslationFeatureAvailability } from '../src/main/language/translationFeatureAvailability'
+import { readCompositionRoot } from './helpers/compositionRoot'
 
 const audioSettings: AudioSettingsForRecordingStart = {
   systemAudioPermission: 'required',
@@ -261,7 +262,7 @@ describe('LF-14 Start core: STTは録音の必須gateではない', () => {
     expect(pipeline.getStatus()).toMatchObject({ listening: true, sttReady: before.sttReady })
     expect(pipeline.listenFlow().remote.ingestFrames).toBe(1)
 
-    const source = readFileSync(join(process.cwd(), 'src/main/index.ts'), 'utf8')
+    const source = readCompositionRoot()
     const cloudStop = source.slice(
       source.indexOf('onCloudLaneStopped:'),
       source.indexOf('onCloudAttemptReady:')
@@ -383,7 +384,7 @@ describe('LF-14 capture permission/tap readiness/rollback', () => {
 
 describe('Start IPCは翻訳・言語・課金gateから独立する', () => {
   it('LISTEN_STARTは引数なしで、旧translation gatesとpurchase recovery直呼びを持たない', () => {
-    const source = readFileSync(join(process.cwd(), 'src/main/index.ts'), 'utf8')
+    const source = readCompositionRoot()
     const startHandler = source.slice(
       source.indexOf('const startListening'),
       source.indexOf('IPC.R2M.RECORDING_SET')
@@ -407,7 +408,7 @@ describe('Start IPCは翻訳・言語・課金gateから独立する', () => {
   })
 
   it('A-12/A-16: production IPCとSpeakが同じMeetingRuntimeCoordinatorへ到達する', () => {
-    const source = readFileSync(join(process.cwd(), 'src/main/index.ts'), 'utf8')
+    const source = readCompositionRoot()
     expect(source).toContain('const meetingRuntime = new MeetingRuntimeCoordinator(runtimeEpochs)')
     expect(source).toContain('meetingRuntime.start(({ activate, canCommit, stop }) => startRecordingCore')
     expect(source).toContain('speak.admitConsecutiveUtterance = (id) => {')

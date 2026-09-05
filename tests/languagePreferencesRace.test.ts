@@ -17,6 +17,7 @@ import {
   type LanguagePreferencesRepository
 } from '../src/main/language/LanguagePreferencesService'
 import { registerLanguagePreferencesIpc } from '../src/main/language/registerLanguagePreferencesIpc'
+import { compositionRootFile, readCompositionRoot } from './helpers/compositionRoot'
 
 function preferences(overrides: Partial<LanguagePreferencesV2> = {}): LanguagePreferencesV2 {
   return {
@@ -484,7 +485,7 @@ describe('Language Settings V2 Phase 3: typed IPC and composition', () => {
   })
 
   it('wires one main service/store after whenReady and never uses getLocale for V2 initialization', async () => {
-    const source = await readFile(join(process.cwd(), 'src/main/index.ts'), 'utf8')
+    const source = readCompositionRoot()
     const serviceSource = await readFile(join(process.cwd(), 'src/main/language/LanguagePreferencesService.ts'), 'utf8')
     expect(source.match(/new LanguagePreferencesService\(/gu)).toHaveLength(1)
     expect(source.match(/new LanguagePreferencesStore\(/gu)).toHaveLength(1)
@@ -511,7 +512,7 @@ describe('Language Settings V2 Phase 3: typed IPC and composition', () => {
     await visit(join(process.cwd(), 'src/main'))
     const writerSites = (await Promise.all(mainFiles.map((path) => readFile(path, 'utf8'))))
       .flatMap((content, index) => content.includes('new LanguagePreferencesStore(') ? [mainFiles[index]] : [])
-    expect(writerSites).toEqual([join(process.cwd(), 'src/main/index.ts')])
+    expect(writerSites).toEqual([compositionRootFile('src/main/runtime/UiIpcRegistry.ts')])
   })
 
   it('exposes the same typed 10 second V2 API from the shared preload and not from edition modules', async () => {

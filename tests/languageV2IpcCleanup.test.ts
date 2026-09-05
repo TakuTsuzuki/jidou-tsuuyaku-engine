@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { readCompositionRoot } from './helpers/compositionRoot'
 
 const root = resolve(import.meta.dirname, '..')
 const read = (path: string): string => readFileSync(resolve(root, path), 'utf8')
@@ -39,7 +40,7 @@ describe('Language Settings V2 Phase 8 IPC cleanup (DEC-V2-06 / LE2E-15)', () =>
 
   it('removes retired invokes and handlers while retaining the V2 and audio setup surfaces', () => {
     const preload = read('src/preload/index.ts')
-    const main = read('src/main/index.ts')
+    const main = readCompositionRoot()
     const currentRegistries = [
       main,
       read('src/main/language/registerLanguagePreferencesIpc.ts'),
@@ -72,9 +73,9 @@ describe('Language Settings V2 Phase 8 IPC cleanup (DEC-V2-06 / LE2E-15)', () =>
     expect(existsSync(resolve(root, 'src/main/language/LanguageSetupProgressStore.ts'))).toBe(false)
 
     const mainLanguageSources = [
-      'src/main/index.ts',
-      'src/main/language/LanguageBootstrap.ts'
-    ].map(read).join('\n')
+      readCompositionRoot(),
+      read('src/main/language/LanguageBootstrap.ts')
+    ].join('\n')
     expect(mainLanguageSources).not.toContain('LanguageHydrator')
     expect(mainLanguageSources).not.toContain('LanguageSetupProgressStore')
     expect(mainLanguageSources).not.toContain('startLanguageHydration')

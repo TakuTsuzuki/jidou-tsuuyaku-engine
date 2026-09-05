@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS } from '../src/shared/types'
 import { mergeSettingsPatch } from '../src/main/settings'
+import { readCompositionRoot } from './helpers/compositionRoot'
 
 const root = process.cwd()
 const read = (path: string): string => readFileSync(join(root, path), 'utf8')
@@ -67,7 +68,7 @@ describe('Language Settings V2 Phase 5 production surface', () => {
   })
 
   it('removes needs_setup from close and quit gates', () => {
-    const main = read('src/main/index.ts')
+    const main = readCompositionRoot()
     for (const block of main.match(/(?:before-quit|close)[\s\S]{0,1800}/gu) ?? []) {
       expect(block).not.toContain('needs_setup')
     }

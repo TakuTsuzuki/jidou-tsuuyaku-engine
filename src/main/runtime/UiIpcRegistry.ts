@@ -1,0 +1,727 @@
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  globalShortcut,
+  nativeImage,
+  nativeTheme,
+  screen,
+  shell
+} from 'electron'
+import { join } from 'node:path'
+import { readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
+import { tmpdir } from 'node:os'
+import { defaultTmpRoots, isEphemeralUserData } from '@shared/ephemeralProfile'
+import {
+  decideProcessingModeOnSave,
+  shouldRefreshCloudHealthOnSave
+} from '@shared/processingModeSave'
+import { IPC } from '@shared/ipc'
+import type { ProcessingMode, UiLanguage, UserSettings } from '@shared/types'
+import { resolveUiLanguage, uiText } from '@shared/uiLanguage'
+import type { BoostEntry } from '@shared/processingState'
+import { toWireV1 } from '@shared/generated/languageCapabilities'
+import {
+  clampCaptionBounds,
+  defaultCaptionBounds,
+  quickCaptionPlan,
+  type WindowBounds
+} from '@shared/windowSurface'
+import { config } from '../config'
+import { startPttListener } from '../hotkeys'
+import {
+  createFolder,
+  getHistorySession,
+  listHistory,
+  renameHistoryItem,
+  runHistoryBatch,
+  showHistoryContextMenu
+} from '../history'
+import { attachTextContextMenu, showHeaderMenu, showPaneMenu } from '../headerMenu'
+import { migrateMeetingTitles } from '../autoTitleMigration'
+import { getCloudHealth } from '../cloudHealth'
+import {
+  loadSettings,
+  mergeSettingsPatch,
+  parseSettingsPatch,
+  saveSettings,
+  toSafeSettings
+} from '../settings'
+import { LanguagePreferencesStore } from '../language/LanguagePreferencesStore'
+import { LanguagePreferencesService } from '../language/LanguagePreferencesService'
+import { registerLanguagePreferencesIpc } from '../language/registerLanguagePreferencesIpc'
+import { LocalTranslationReadinessService } from '../language/LocalTranslationReadinessService'
+import { registerLocalTranslationReadinessIpc } from '../language/registerLocalTranslationReadinessIpc'
+import {
+  prepareApplePair,
+  probeApplePairReadiness
+} from '../pipeline/translate/appleMt'
+import { prepareAppleSpeechAsset } from '../pipeline/stt/appleSpeech'
+import { getProcessingMode } from '../pipeline/llm'
+import { contentFreeRendererConsoleLine } from '../debugPrivacy'
+import {
+  allowedExternalHttpsUrl,
+  authorizeRendererWebContents,
+  externalHttpsHosts,
+  revokeRendererWebContents,
+  trustedIpcMain
+} from '../ipcTrust'
+import { registerBroadcastWindow, sendToWindow, withUsableWindow } from '../ipcSend'
+import {
+  cockpit,
+  commercialEdition,
+  currentUiLanguage,
+  languageRuntime,
+  languageUiParityRun,
+  lifecycleJournal,
+  listen,
+  meetingModeIntentGeneration,
+  pendingProcessingMode,
+  providerBootstrap,
+  setCockpit,
+  setLanguagePreferences,
+  setLocalTranslationReadiness,
+  speak
+} from './compositionState'
+
+/**
+ * Phase 9 composition-root split (move-only): UI runtime of the main process.
+ *
+ * Owns the BrowserWindow lifecycle (cockpit + caption rail), global hotkeys, quick
+ * caption, the Language Settings V2 services behind the preload contract, and every
+ * `ipcMain.handle` registration of the product. Function bodies were moved verbatim
+ * from `src/main/index.ts`.
+ *
+ * Billing/Audio collaborators are injected (`UiIpcRegistryDeps` at bind time,
+ * `UiIpcHandlerPorts` at registration time) so this module never imports the other
+ * runtimes; `index.ts` is the only place that connects them.
+ */
+
+const ipcMain = trustedIpcMain
+
+export interface UiIpcRegistryDeps {
+  recoverPurchaseSingleFlight: () => Promise<void>
+  refreshBoostEntry: () => Promise<BoostEntry>
+  applyProcessingMode: (
+    mode: ProcessingMode,
+    options?: { suppressSuccess?: boolean; deferAudioUntilProcessingCommit?: boolean }
+  ) => Promise<void>
+  cloudEffectsCommitted: () => boolean
+  effectiveProcessingMode: (saved: ProcessingMode) => ProcessingMode
+}
+
+/** Handlers owned by the other runtimes, registered here on their channel. */
+export interface UiIpcHandlerPorts {
+  startListening: () => Promise<unknown>
+}
+
+let recoverPurchaseSingleFlight: UiIpcRegistryDeps['recoverPurchaseSingleFlight']
+let refreshBoostEntry: UiIpcRegistryDeps['refreshBoostEntry']
+let applyProcessingMode: UiIpcRegistryDeps['applyProcessingMode']
+let cloudEffectsCommitted: UiIpcRegistryDeps['cloudEffectsCommitted']
+let effectiveProcessingMode: UiIpcRegistryDeps['effectiveProcessingMode']
+
+/** Connect the Billing/Audio collaborators. Must run before `bootWindows`/IPC use. */
+export function bindUiIpcRegistry(deps: UiIpcRegistryDeps): void {
+  ({
+    recoverPurchaseSingleFlight,
+    refreshBoostEntry,
+    applyProcessingMode,
+    cloudEffectsCommitted,
+    effectiveProcessingMode
+  } = deps)
+}
+
+export let restoreMainWindow: (() => void) | null = null
+/** PTT key listener disposer (read by the quit cleanup in index.ts). */
+export let stopFn: (() => void) | null = null
+let captionWindow: BrowserWindow | null = null
+let startListenFromUserAction: (() => Promise<unknown>) | null = null
+let quickCaptionStartFlight: Promise<unknown> | null = null
+let currentScreenShareProtection = true
+
+function createCockpit(screenShareProtection: boolean, onVisible?: () => void): BrowserWindow {
+  const window = new BrowserWindow({
+    width: 1280,
+    height: 640,
+    minWidth: 900,
+    minHeight: 400,
+    title: '自動通訳くん',
+    // コクピットは画面端/サブディスプレイ常駐を想定
+    alwaysOnTop: false, // 設定でトグル予定
+    show: false,
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      webSecurity: true
+    }
+  })
+  setCockpit(window)
+  const rendererEntry = process.env.ELECTRON_RENDERER_URL ??
+    pathToFileURL(join(__dirname, '../renderer/index.html')).href
+  const rendererWebContents = window.webContents
+  authorizeRendererWebContents(rendererWebContents, rendererEntry)
+  window.on('closed', () => {
+    revokeRendererWebContents(rendererWebContents)
+    if (cockpit === window) setCockpit(null)
+  })
+  // S42-4(AP-33): 使い捨てuserData(検証ハーネス起動)を正規起動と誤認しない。
+  // 2026-08-23実地: 放置された署名検証インスタンスをユーザーが本物と誤認し、
+  // 「APIキー未設定・クラウドに切り替わらない」として現れた。タイトルで恒久表示する
+  // (ページ内容には触れないのでUI parityスクリーンショットへ影響しない)
+  if (isEphemeralUserData(app.getPath('userData'), defaultTmpRoots(tmpdir()))) {
+    const marker = (): string => uiText(
+      currentUiLanguage(),
+      '自動通訳くん [検証用の一時プロファイル — 本番設定は読まれていません]',
+      '自動通訳くん [Temporary test profile — production settings are not loaded]'
+    )
+    window.setTitle(marker())
+    window.on('page-title-updated', (event) => {
+      event.preventDefault()
+      withUsableWindow(window, (usableWindow) => usableWindow.setTitle(marker()))
+    })
+  }
+  // S22: 画面共有・録画にコクピットを映さない(既定ON。設定でOFF可)。
+  // macOSではNSWindow.sharingType=.noneに相当し、Zoom/Meetの共有画面に現れない
+  window.setContentProtection(screenShareProtection)
+  window.on('focus', () => {
+    void recoverPurchaseSingleFlight()
+  })
+  // S26-8⑥: 選択テキスト・編集欄のmacOS標準コンテキストメニュー
+  attachTextContextMenu(window, currentUiLanguage)
+
+  window.webContents.on('will-navigate', (event) => event.preventDefault())
+  window.webContents.on('will-redirect', (event) => event.preventDefault())
+  const externalHosts = externalHttpsHosts(process.env.JIDO_RENDERER_EXTERNAL_HTTPS_HOSTS)
+  rendererWebContents.setWindowOpenHandler(({ url }) => {
+    const allowed = allowedExternalHttpsUrl(url, externalHosts)
+    if (allowed) void shell.openExternal(allowed)
+    return { action: 'deny' }
+  })
+  rendererWebContents.on('did-finish-load', () => {
+    listen.announce()
+  })
+  // S20-17(c): E2Eは従来の本文付き観測。配布用JIDO_DEBUGは構造情報のみ。
+  if (process.env.JIDO_E2E === '1' || process.env.JIDO_DEBUG === '1') {
+    rendererWebContents.on('console-message', (details) => {
+      const message = details.message ?? ''
+      if (process.env.JIDO_E2E !== '1') {
+        const line = contentFreeRendererConsoleLine({ level: details.level, message })
+        if (line) console.log(line)
+        return
+      }
+      // 調査に要るのは自前の[dbg]と、画面が壊れる原因になるerror/warningだけ
+      if (message.startsWith('[dbg]')) console.log(`[renderer] ${message}`)
+      else if (details.level === 'error' || details.level === 'warning') {
+        console.log(`[renderer:${details.level}] ${message}`)
+      }
+    })
+  }
+  // S30-11: 画面(renderer)の異常終了・無応答は今まで無記録だった。
+  // 「アプリが落ちた」の切り分けに要るので必ず記録し、ユーザーにも知らせる
+  rendererWebContents.on('render-process-gone', (_e, details) => {
+    lifecycleJournal?.recordRendererGone(details)
+    console.error(`[renderer] process gone: reason=${details.reason} exitCode=${details.exitCode}`)
+    listen?.announceMessage(`画面プロセスが停止しました(${details.reason})。⌘Rで再読み込みできます`)
+  })
+  rendererWebContents.on('unresponsive', () => {
+    lifecycleJournal?.recordUnresponsive()
+    console.error('[renderer] unresponsive')
+  })
+
+  if (process.env.ELECTRON_RENDERER_URL) {
+    window.loadURL(rendererEntry)
+  } else {
+    window.loadFile(join(__dirname, '../renderer/index.html'))
+  }
+  // S55: make a usable main window observable before any Commercial credential
+  // worker is admitted. The worker may wait on a locked/legacy Keychain.
+  window.show()
+  lifecycleJournal?.recordWindowShown()
+  onVisible?.()
+  return window
+}
+
+const CAPTION_BOUNDS_FILE = 'caption-window-bounds.v1.json'
+
+function readCaptionBounds(): WindowBounds {
+  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+  const fallback = defaultCaptionBounds(display.workArea)
+  try {
+    const parsed = JSON.parse(readFileSync(join(app.getPath('userData'), CAPTION_BOUNDS_FILE), 'utf8')) as Partial<WindowBounds>
+    if (typeof parsed.x !== 'number' || typeof parsed.y !== 'number' ||
+      typeof parsed.width !== 'number' || typeof parsed.height !== 'number') return fallback
+    const remembered = { x: parsed.x, y: parsed.y, width: parsed.width, height: parsed.height }
+    const rememberedDisplay = screen.getDisplayMatching(remembered)
+    return clampCaptionBounds(remembered, rememberedDisplay.workArea)
+  } catch {
+    return fallback
+  }
+}
+
+function persistCaptionBounds(window: BrowserWindow): void {
+  if (window.isDestroyed()) return
+  const destination = join(app.getPath('userData'), CAPTION_BOUNDS_FILE)
+  const temporary = `${destination}.tmp`
+  try {
+    const bounds = window.getBounds()
+    writeFileSync(temporary, `${JSON.stringify(bounds)}\n`, { encoding: 'utf8', mode: 0o600 })
+    renameSync(temporary, destination)
+  } catch (error) {
+    console.warn(`[caption] could not persist window bounds: ${(error as Error).message}`)
+  }
+}
+
+function createCaptionWindow(screenShareProtection: boolean): BrowserWindow {
+  if (captionWindow && !captionWindow.isDestroyed()) return captionWindow
+  const bounds = readCaptionBounds()
+  const window = new BrowserWindow({
+    ...bounds,
+    minWidth: 320,
+    minHeight: 180,
+    title: uiText(currentUiLanguage(), '字幕 — 自動通訳くん', 'Captions — 自動通訳くん'),
+    frame: false,
+    show: false,
+    resizable: true,
+    minimizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#151719' : '#f3f2ef',
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      additionalArguments: ['--jido-surface=caption'],
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      webSecurity: true
+    }
+  })
+  captionWindow = window
+  window.setAlwaysOnTop(true, 'floating')
+  window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+  window.setContentProtection(screenShareProtection)
+
+  const rendererEntry = process.env.ELECTRON_RENDERER_URL ??
+    pathToFileURL(join(__dirname, '../renderer/index.html')).href
+  const entry = new URL(rendererEntry)
+  entry.searchParams.set('surface', 'caption')
+  const rendererWebContents = window.webContents
+  authorizeRendererWebContents(rendererWebContents, entry.href)
+  const unregisterBroadcast = registerBroadcastWindow(window)
+  let boundsTimer: ReturnType<typeof setTimeout> | null = null
+  const scheduleBoundsSave = (): void => {
+    if (boundsTimer) clearTimeout(boundsTimer)
+    boundsTimer = setTimeout(() => persistCaptionBounds(window), 250)
+  }
+  window.on('move', scheduleBoundsSave)
+  window.on('resize', scheduleBoundsSave)
+  window.on('closed', () => {
+    if (boundsTimer) clearTimeout(boundsTimer)
+    revokeRendererWebContents(rendererWebContents)
+    unregisterBroadcast()
+    if (captionWindow === window) captionWindow = null
+  })
+  rendererWebContents.on('will-navigate', (event) => event.preventDefault())
+  rendererWebContents.on('will-redirect', (event) => event.preventDefault())
+  rendererWebContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  rendererWebContents.on('did-finish-load', () => listen.announce())
+  rendererWebContents.on('render-process-gone', (_event, details) => {
+    lifecycleJournal?.recordRendererGone(details)
+    console.error(`[caption] renderer gone: reason=${details.reason} exitCode=${details.exitCode}`)
+  })
+  rendererWebContents.on('unresponsive', () => {
+    lifecycleJournal?.recordUnresponsive()
+    console.error('[caption] renderer unresponsive')
+  })
+
+  if (process.env.ELECTRON_RENDERER_URL) void window.loadURL(entry.href)
+  else void window.loadFile(join(__dirname, '../renderer/index.html'), { query: { surface: 'caption' } })
+  window.once('ready-to-show', () => window.showInactive())
+  return window
+}
+
+function showCaptionWindow(screenShareProtection: boolean): void {
+  if (captionWindow && !captionWindow.isDestroyed()) {
+    if (!captionWindow.isVisible()) captionWindow.showInactive()
+    return
+  }
+  createCaptionWindow(screenShareProtection)
+}
+
+function hideCaptionWindow(): void {
+  withUsableWindow(captionWindow, (window) => {
+    persistCaptionBounds(window)
+    window.hide()
+  })
+}
+
+function runQuickCaption(screenShareProtection: boolean): void {
+  const visible = !!captionWindow && !captionWindow.isDestroyed() && captionWindow.isVisible()
+  const plan = quickCaptionPlan({ listening: listen.getStatus().listening, captionVisible: visible })
+  if (plan.captionAction === 'hide') hideCaptionWindow()
+  else showCaptionWindow(screenShareProtection)
+  if (!plan.startListening || quickCaptionStartFlight) return
+  quickCaptionStartFlight = (startListenFromUserAction?.() ?? Promise.resolve()).catch(() => {
+    listen.announceMessage('聞き取りを開始できませんでした。本体ウィンドウで状態をご確認ください。')
+    restoreMainWindow?.()
+  }).finally(() => {
+    quickCaptionStartFlight = null
+  })
+}
+
+function setupHotkeys(settings: UserSettings): void {
+  // ⌥Space: トグル型(録音開始→停止→barge-in)。権限不要のフォールバック
+  if (!globalShortcut.isRegistered(config.hotkeys.pushToTalk)) {
+    const registered = globalShortcut.register(config.hotkeys.pushToTalk, () => speak.onHotkeyTap())
+    if (!registered) listen.announceMessage('⌥Spaceは他のアプリが使用中です。設定から別の通訳キーを選べます。')
+  }
+  // S60: one shortcut owns only the quick-caption intent. A registration
+  // conflict stays visible; it never silently steals or replaces another app.
+  if (!globalShortcut.isRegistered(config.hotkeys.quickCaption)) {
+    const registered = globalShortcut.register(
+      config.hotkeys.quickCaption,
+      () => runQuickCaption(currentScreenShareProtection)
+    )
+    if (!registered) {
+      listen.announceMessage('クイック字幕のショートカット(⌃⌥Space)は他のアプリが使用中です。本体の「…」から字幕を開けます。')
+    }
+  }
+  // 登録キー(GUIで選択): 長押し/ダブルタップ録音(要 入力監視権限)
+  stopFn?.()
+  // S31-1: キー未設定は「監視なし」を明示する(UIのバッジが⌥Spaceへ倒れる)
+  listen.setPttReady(false)
+  stopFn =
+    settings.pttKey !== 'none'
+      ? startPttListener(
+          settings.pttKey,
+          {
+            down: () => speak.onFnDown(),
+            up: () => speak.onFnUp(),
+            hold: () => speak.onFnHold(),
+            combo: () => speak.onFnCombo()
+          },
+          (message) => listen.announceMessage(message),
+          (ready) => listen.setPttReady(ready)
+        )
+      : null
+}
+
+/** 開発起動時のDockアイコン(パッケージ版はbuild/icon.icnsがバンドルされる) */
+export function bootDockIcon(): void {
+  if (!app.isPackaged) {
+    const icon = nativeImage.createFromPath(join(__dirname, '../../build/icon.png'))
+    if (!icon.isEmpty()) app.dock?.setIcon(icon)
+  }
+}
+
+/**
+ * Language Settings V2 services (preferences + local readiness) and their IPC
+ * registration. Runs after whenReady; nothing here touches audio or billing.
+ */
+export function bootLanguageServices(): void {
+  const languagePreferences = new LanguagePreferencesService({
+    store: new LanguagePreferencesStore(app.getPath('userData')),
+    preferredSystemLanguages: app.getPreferredSystemLanguages(),
+    requestRuntimePairTransition: (pair, preferencesRevision) => {
+      // start()はpreferences snapshot読取からlistening=trueまで同期的に進む。ここで停止中なら
+      // 次回startが保存済みpairを読み、稼働中ならcoordinatorのLWW反映が最後の保存を勝たせる。
+      if (!listen?.getStatus().listening || !languageRuntime) return
+      void languageRuntime.changeSavedPair({
+        myLanguage: pair.selfLanguage,
+        meetingLanguage: pair.otherLanguage
+      }, preferencesRevision).catch(() => undefined)
+    }
+  })
+  setLanguagePreferences(languagePreferences)
+  registerLanguagePreferencesIpc(ipcMain, languagePreferences)
+  const localTranslationReadiness = new LocalTranslationReadinessService({
+    probe: (pair, options) => probeApplePairReadiness(
+      config.appleMt,
+      toWireV1(pair.source),
+      toWireV1(pair.target),
+      options
+    ),
+    prepare: async (pair) => {
+      const source = toWireV1(pair.source)
+      const target = toWireV1(pair.target)
+      const readiness = await prepareApplePair(config.appleMt, source, target)
+      if (readiness === 'installed') {
+        // The existing explicit "download local language" action authorizes the matching
+        // STT assets too. Run them serially so first-use TCC cannot race two helper
+        // processes. Failures do not block Local because whisper remains available.
+        for (const language of new Set([source, target])) {
+          await prepareAppleSpeechAsset(config.appleStt, language)
+        }
+      }
+      return readiness
+    }
+  })
+  setLocalTranslationReadiness(localTranslationReadiness)
+  registerLocalTranslationReadinessIpc(ipcMain, localTranslationReadiness)
+  languagePreferences.subscribe((next) => {
+    sendToWindow(cockpit, IPC.M2R.LANGUAGE_PREFERENCES_SNAPSHOT, next)
+  })
+  void languagePreferences.hydrate()
+}
+
+/** Every product IPC handler. Channel constants live only in `src/shared/ipc.ts`. */
+export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
+  const { startListening } = handlers
+  ipcMain.handle(IPC.R2M.BILLING_PARITY_FIXTURE, (event, command: unknown) => {
+    if (!languageUiParityRun) return null
+    if (typeof command === 'object' && command !== null &&
+      (command as { kind?: unknown }).kind === 'set-state') {
+      const state = (command as { state?: unknown }).state
+      const allowed = new Set([
+        'loading', 'empty', 'checkout_ready', 'processing', 'credited',
+        'expired', 'needs_review', 'delayed', 'paused', 'offline'
+      ])
+      if (typeof state !== 'string' || !allowed.has(state)) return null
+      event.sender.send(IPC.M2R.COMMERCIAL_RELAY_EVENT, { type: 'billing_parity_state', state })
+      return { ok: true }
+    }
+    if (typeof command === 'object' && command !== null &&
+      (command as { kind?: unknown }).kind === 'set-banner') {
+      event.sender.send(IPC.M2R.COMMERCIAL_RELAY_EVENT, { type: 'quota_exhausted' })
+      return { ok: true }
+    }
+    return {
+      amountJpy: 1000,
+      balanceJpy: 2000,
+      computedAt: '2026-08-20T12:34:56Z',
+      estimatedSecondsByMode: { listen: 6000, consecutive: 3000, simul: 2000 },
+      warnLevelByMode: { listen: 90, consecutive: 10, simul: 5 },
+      warnLevel: 20,
+      catalogSnapshotId: 'catalog_e2e_read_only',
+      legalDocuments: [
+        'commercial_transactions', 'terms', 'privacy', 'refund_policy'
+      ].map((kind) => ({ kind, version: '2026-08-20', sha256: 'a'.repeat(64) }))
+    }
+  })
+  startListenFromUserAction = startListening
+  ipcMain.handle(IPC.R2M.LISTEN_START, startListening)
+  // S31-1: 通訳ボタン(GUI)。ホットキーと同じ状態機械を叩く=経路を二重に持たない
+  ipcMain.handle(IPC.R2M.SPEAK_PTT, (_e, action: unknown) => {
+    if (action === 'tap') speak.onHotkeyTap()
+    else if (action === 'hold-start') speak.onPointerHoldStart()
+    else if (action === 'hold-end') speak.onPointerHoldEnd()
+    else throw new Error('ipc_payload_invalid')
+  })
+  ipcMain.handle(IPC.R2M.MINUTES_EXPORT, () => listen.exportMinutes())
+  // S49: 議事録パネルの「全体を更新」/粒度変更。生成のみでファイルは書かない
+  ipcMain.handle(IPC.R2M.MINUTES_REFRESH, (_event, detail: unknown) =>
+    listen.refreshLiveMinutesNow(detail)
+  )
+  ipcMain.handle(IPC.R2M.MINUTES_CHOOSE_FOLDER, async () => {
+    if (!cockpit) return null
+    const language = currentUiLanguage()
+    const res = await dialog.showOpenDialog(cockpit, {
+      title: uiText(language, '議事録の保存先フォルダを選択', 'Choose a folder for minutes'),
+      buttonLabel: uiText(language, 'このフォルダにする', 'Choose this folder'),
+      properties: ['openDirectory', 'createDirectory']
+    })
+    return res.canceled ? null : (res.filePaths[0] ?? null)
+  })
+  // S20/S26-6: 会議履歴(閲覧+フォルダ整理・リネーム・ゴミ箱移動。音声経路には触れない)
+  ipcMain.handle(IPC.R2M.HISTORY_LIST, () => listHistory(listen.currentSessionStamp()))
+  ipcMain.handle(IPC.R2M.HISTORY_GET, (_e, stamp: string) => getHistorySession(String(stamp)))
+  ipcMain.handle(IPC.R2M.HISTORY_CREATE_FOLDER, (_e, name: string) => createFolder(String(name)))
+  ipcMain.handle(
+    IPC.R2M.HISTORY_RENAME,
+    (_e, p: { kind: 'session' | 'folder'; id: string; name: string }) =>
+      renameHistoryItem(p.kind === 'folder' ? 'folder' : 'session', String(p.id), String(p.name))
+  )
+  ipcMain.handle(
+    IPC.R2M.HISTORY_CONTEXT_MENU,
+    (_e, target: import('@shared/history').HistoryContextTarget) =>
+      showHistoryContextMenu(cockpit, target, listen.currentSessionStamp())
+  )
+  ipcMain.handle(IPC.R2M.HISTORY_BATCH, (_event, command: unknown) =>
+    runHistoryBatch(command, listen.currentSessionStamp())
+  )
+  ipcMain.handle(
+    IPC.R2M.HEADER_MENU,
+    (_e, state: {
+      hasTranscript: boolean
+      exporting: boolean
+      listening: boolean
+      recording: boolean
+      live: boolean
+      liveAvailable: boolean
+      liveRequiresBoost: boolean
+      uiLanguage?: UiLanguage
+    }) => showHeaderMenu(cockpit, state)
+  )
+  ipcMain.handle(
+    IPC.R2M.PANE_MENU,
+    (
+      _e,
+      p: {
+        pane: 'transcript' | 'minutes'
+        segment?: { original: string; full: string }
+        hasContent: boolean
+        canExport: boolean
+        exporting: boolean
+        uiLanguage?: UiLanguage
+      }
+    ) => showPaneMenu(cockpit, p)
+  )
+  // 旧AUDIO_FLOW_REPORT(rendererの再生投入カウンタ報告)はS33-4bで撤去:
+  // 再生カウンタはmain内のSpeakPlayback.counters()で完結する(S14-1 v3)
+  ipcMain.handle(IPC.R2M.SPEAK_COMMIT, (_e, text: unknown) => {
+    if (typeof text !== 'string' || text.length > 20_000) throw new Error('ipc_payload_invalid')
+    return speak.commitText(text)
+  })
+  // 旧SPEAK_PLAYBACK_DONE(rendererの再生完了通知)はS33-4bで撤去:
+  // speaking→idleはmainがネイティブ再生の排水完了を直接検知して駆動する(R10)
+  // S7-15: renderer初期化時の状態pull(push購読確立前のannounce取り逃がし対策)
+  ipcMain.handle(IPC.R2M.STATUS_GET, () => listen.getStatus())
+  ipcMain.handle(IPC.R2M.TRANSCRIPT_GET, () => listen.getTranscriptSegments())
+  ipcMain.handle(IPC.R2M.CAPTION_TOGGLE, () => runQuickCaption(currentScreenShareProtection))
+  ipcMain.handle(IPC.R2M.CAPTION_SHOW, () => showCaptionWindow(currentScreenShareProtection))
+  ipcMain.handle(IPC.R2M.CAPTION_CLOSE, () => hideCaptionWindow())
+  ipcMain.handle(IPC.R2M.CAPTION_OPEN_MAIN, () => restoreMainWindow?.())
+  // T124/R19: STATUSと同じpull不変条件を、再読込で失われる表示状態全体へ適用する。
+  ipcMain.handle(IPC.R2M.SPEAK_STATE_GET, () => speak.getState())
+  ipcMain.handle(IPC.R2M.LIVE_MINUTES_GET, () => listen.getLiveMinutes())
+  // 設定(GUIで完結)。GETはキー実値を含まないSafeSettings、SETは差分パッチを受ける。
+  // 旧実装は全設定(APIキー平文含む)をrendererと往復させており不変条件違反だった
+  ipcMain.handle(IPC.R2M.SETTINGS_GET, () => toSafeSettings(loadSettings({
+    deferOpenAiCredential: true
+  })))
+  ipcMain.handle(IPC.R2M.UI_LANGUAGE_GET, () => loadSettings({
+    deferOpenAiCredential: true
+  }).uiLanguage)
+  // SETTINGS_SET effects include an asynchronous credential worker. Serialize the
+  // complete read→merge→persist transaction so a later patch cannot be overwritten
+  // by an earlier request resuming from a stale settings snapshot.
+  let settingsMutationChain: Promise<unknown> = Promise.resolve()
+  ipcMain.handle(IPC.R2M.SETTINGS_SET, async (_e, value: unknown) => {
+    const patch = parseSettingsPatch(value)
+    if (!patch) throw new Error('ipc_payload_invalid')
+    const applySettingsMutation = async () => {
+      if (patch.openaiApiKey !== undefined) {
+        const replaceCredential = commercialEdition?.replaceDirectProviderCredential
+        if (!replaceCredential) throw new Error('direct_provider_credential_unavailable')
+        await replaceCredential(patch.openaiApiKey)
+      }
+      // Read the settings snapshot only after the asynchronous worker completes.
+      // Synchronous saves from other owners (for example the minutes-folder picker)
+      // that happen while Keychain is pending therefore cannot be overwritten.
+      const prev = loadSettings({ deferOpenAiCredential: true })
+      const next = mergeSettingsPatch(prev, patch)
+      // safeStorage never runs on main. The worker above owns explicit key writes; an
+      // unrelated preference save neither changes the cache nor touches the encrypted blob.
+      saveSettings(next, { updateOpenAiCredentialCache: false })
+      // 副作用は変更キーに応じて選択する。言語変更のたびにLLM再検出やfn-listenerの
+      // kill→respawnを走らせない(レイテンシ最優先+PTT監視の瞬断防止)
+      let providersRefreshed = false
+      if (shouldRefreshCloudHealthOnSave(next.processingMode, patch.openaiApiKey !== undefined)) {
+        // S32-2/S42-3: キーの有無はクラウド活性の構成要素。cloud希望の保存は
+        // 「同じ値の保存し直し」であっても明示的な再試行要求として活性を再評価する
+        // (活性が変われば onCloudAvailability が実効モードを追従させる)
+        getCloudHealth().refresh()
+      }
+      // S32-4/S42-3: 実効モードはクラウド活性と合成し、保存のたびに必ず再評価する
+      // (旧実装のprev!==nextガードは、縮退状態からの保存し直しを黙殺した)
+      const desiredSavedMode: ProcessingMode = cloudEffectsCommitted() ? 'cloud' : 'local'
+      const previousDesiredSavedMode: ProcessingMode = desiredSavedMode
+      const effectiveDesiredMode = effectiveProcessingMode(desiredSavedMode)
+      const decision = decideProcessingModeOnSave({
+        savedMode: desiredSavedMode,
+        prevSavedMode: previousDesiredSavedMode,
+        desired: effectiveDesiredMode,
+        currentMode: getProcessingMode(),
+        speakIdle: speak.phaseNow() === 'idle',
+        envOverride: !!process.env.JIDO_PROCESSING_MODE
+      })
+      if (decision === 'apply-now') {
+        pendingProcessingMode.clear()
+        await applyProcessingMode(effectiveDesiredMode)
+        providersRefreshed = true
+      } else if (decision === 'pending') {
+        // 保存は済ませ、現在セッションのproviderは固定。idle復帰時に次セッション用へ反映する。
+        pendingProcessingMode.queue({
+          mode: effectiveDesiredMode,
+          meetingIntentGeneration: meetingModeIntentGeneration
+        })
+      }
+      if (patch.openaiApiKey !== undefined && !providersRefreshed) {
+        await listen.refreshProviders() // LLM再検出(OpenAI/ローカル)
+      }
+      if (patch.pttKey !== undefined && patch.pttKey !== prev.pttKey) setupHotkeys(next)
+      if (patch.meetingBrief !== undefined) listen.setBrief(next.meetingBrief)
+      // S22: 画面共有保護の変更は稼働中ウィンドウへ即時反映
+      if (patch.screenShareProtection !== undefined) {
+        currentScreenShareProtection = next.screenShareProtection
+        withUsableWindow(cockpit, (window) => {
+          window.setContentProtection(next.screenShareProtection)
+        })
+        withUsableWindow(captionWindow, (window) => {
+          window.setContentProtection(next.screenShareProtection)
+        })
+      }
+      if (patch.uiLanguage !== undefined) {
+        const resolvedLanguage = resolveUiLanguage(next.uiLanguage, app.getLocale())
+        sendToWindow(cockpit, IPC.M2R.UI_LANGUAGE_CHANGED, next.uiLanguage)
+        sendToWindow(captionWindow, IPC.M2R.UI_LANGUAGE_CHANGED, next.uiLanguage)
+        withUsableWindow(captionWindow, (window) => {
+          window.setTitle(uiText(resolvedLanguage, '字幕 — 自動通訳くん', 'Captions — 自動通訳くん'))
+        })
+      }
+      return toSafeSettings(next)
+    }
+    const result = settingsMutationChain.then(applySettingsMutation, applySettingsMutation)
+    settingsMutationChain = result.then(() => undefined, () => undefined)
+    return result
+  })
+  ipcMain.handle(IPC.R2M.OPEN_PRIVACY_SETTINGS, () =>
+    shell.openExternal(
+      'x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent'
+    )
+  )
+}
+
+/** S55: show the first usable window, then hydrate credentials/recovery behind it. */
+export function bootWindows(settings: UserSettings): void {
+  currentScreenShareProtection = settings.screenShareProtection
+  let initialMainWindowShown = false
+  restoreMainWindow = () => {
+    if (withUsableWindow(cockpit, (window) => {
+      if (window.isMinimized()) window.restore()
+      window.show()
+      window.focus()
+    })) return
+    createCockpit(currentScreenShareProtection, () => {
+      if (initialMainWindowShown) return
+      initialMainWindowShown = true
+      void commercialEdition?.hydrateCredential().then(async () => {
+        if (providerBootstrap.usePersonalCloudMonitor) {
+          await listen.refreshProviders()
+          getCloudHealth().refresh()
+        }
+        await refreshBoostEntry()
+        await recoverPurchaseSingleFlight()
+      })
+    })
+  }
+  setupHotkeys(settings)
+  restoreMainWindow()
+}
+
+/**
+ * S31-4: 日時タイトルのまま溜まっている過去会議へ一度きりの自動命名を走らせる。
+ * 起動直後の重い処理を避けるため少し遅らせ、E2Eでは実行しない
+ */
+export function scheduleTitleMigration(settings: UserSettings): void {
+  if (process.env.JIDO_E2E !== '1') {
+    setTimeout(() => {
+      void migrateMeetingTitles(() => cockpit, settings.meetingBrief).catch((err: unknown) => {
+        console.warn(`[history] 過去会議の自動命名に失敗: ${(err as Error).message}`)
+      })
+    }, 5_000)
+  }
+}

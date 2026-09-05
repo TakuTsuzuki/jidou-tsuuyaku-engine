@@ -5,6 +5,7 @@ import {
   contentFreeDebugErrorClass,
   contentFreeRendererConsoleLine
 } from '../src/main/debugPrivacy'
+import { readCompositionRoot } from './helpers/compositionRoot'
 
 describe('S2 initial-market debug privacy', () => {
   it('renderer console転送は本文を出さず、レベルと文字数だけを残す', () => {
@@ -20,7 +21,7 @@ describe('S2 initial-market debug privacy', () => {
   })
 
   it('JIDO_DEBUGは録音opt-inを迂回するWAV/JSONL writerを持たない', () => {
-    const source = readFileSync(join(process.cwd(), 'src/main/index.ts'), 'utf8')
+    const source = readCompositionRoot()
     expect(source).not.toContain('dbg-mic-')
     expect(source).not.toContain('dbg-speak-out-')
     expect(source).not.toContain('dbg-vmic-')
