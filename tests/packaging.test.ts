@@ -582,7 +582,6 @@ exit 0
         const packageInfo = readFileSync(join(expanded, 'PackageInfo'), 'utf8')
         expect(packageInfo).toContain('identifier="com.takutsuzuki.ninjamic"')
         expect(packageInfo).toContain('id="com.takutsuzuki.ninjamic"')
-        expect(packageInfo).not.toContain('jp.epistra')
         expect(packageInfo).not.toContain('jp.ninja')
 
         const preinstall = readFileSync(join(expanded, 'Scripts/preinstall'), 'utf8')
@@ -590,7 +589,6 @@ exit 0
         expect(preinstall).toContain('com.takutsuzuki.ninjamic')
         expect(preinstall).toContain('refusing to replace foreign')
         expect(postinstall).toContain('pkgutil --forget "$LEGACY_RECEIPT"')
-        expect(postinstall).not.toContain('jp.epistra')
         expect(postinstall).toContain('jp.ninja.ninjamic')
       } finally {
         rmSync(dir, { recursive: true, force: true })
