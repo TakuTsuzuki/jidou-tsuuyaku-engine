@@ -518,6 +518,7 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
     return {
       amountJpy: 1000,
       balanceJpy: 2000,
+      heldSen: 1250,
       computedAt: '2026-08-20T12:34:56Z',
       estimatedSecondsByMode: { listen: 6000, consecutive: 3000, simul: 2000 },
       warnLevelByMode: { listen: 90, consecutive: 10, simul: 5 },

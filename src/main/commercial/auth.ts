@@ -493,7 +493,11 @@ export class CommercialController {
       const expiryFacts = parseCreditExpiryFacts(quota.expiry_facts)
       const balanceJpy = nonnegativeSafeInteger(quota.balance_jpy)
       const remainingSen = nonnegativeSafeInteger(quota.remaining_sen)
-      if (!estimatedSecondsByMode || !warnLevelByMode || !expiryFacts || balanceJpy === null || remainingSen === null) {
+      // S38-10: additive field; an older server omits it (=0). A present but invalid value is
+      // the same money-field class as S38-7 and rejects the whole response.
+      const heldSen = quota.held_sen === undefined ? 0 : nonnegativeSafeInteger(quota.held_sen)
+      if (!estimatedSecondsByMode || !warnLevelByMode || !expiryFacts || balanceJpy === null ||
+        remainingSen === null || heldSen === null) {
         throw new CommercialApiError('server_unavailable')
       }
       return {
@@ -503,6 +507,7 @@ export class CommercialController {
           blocked: quota.blocked === true,
           balanceJpy,
           remainingSen,
+          heldSen,
           estimatedSecondsByMode,
           warnLevelByMode,
           warnLevel: warningLevel(quota.warn_level),

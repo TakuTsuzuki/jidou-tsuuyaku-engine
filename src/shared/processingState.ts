@@ -115,6 +115,10 @@ export type BoostDegradedReason =
   | 'provider_unavailable'
   | 'minutes_unavailable'
   | 'stt_forced_local'
+  /** S66-3: the platform cannot extend the forwarding reservation (cost ceiling / exposure gate). */
+  | 'cost_ceiling'
+  /** S66-3: transient reservation failure on the server; it announces recovery itself. */
+  | 'reserve_failed'
 
 export type MeetingProcessingState =
   | {
@@ -490,8 +494,14 @@ function degradedBlockedCopy(
     case 'minutes_unavailable':
       return { message: t('クラウド議事録の利用可否を再確認しています', 'Rechecking cloud minutes availability'), ...leave }
     case 'connection_failed':
-    case 'service_unavailable':
       return { message: t('接続を確認しています', 'Checking the connection'), ...(state.recovery === 'after_user_action' ? retry : leave) }
+    case 'service_unavailable':
+      // S66-1: distinct from connection_failed (a reachable relay that refused or broke the protocol).
+      return { message: t('クラウドサービスを利用できず端末内処理で続けています', 'The cloud service is unavailable; continuing on-device'), ...(state.recovery === 'after_user_action' ? retry : leave) }
+    case 'cost_ceiling':
+      return { message: t('クラウド処理が上限に達したため端末内処理で続けています', 'Cloud processing hit its capacity limit; continuing on-device'), ...leave }
+    case 'reserve_failed':
+      return { message: t('クラウド利用枠を確保できないため端末内処理で続けています', 'Cloud allowance could not be reserved; continuing on-device'), ...leave }
   }
 }
 
@@ -647,6 +657,8 @@ function recoveryForReason(
 ): Extract<MeetingProcessingState, { kind: 'boost_degraded' }>['recovery'] {
   if (reason === 'connection_failed' || reason === 'service_unavailable') return 'automatic_bounded'
   if (reason === 'minutes_unavailable') return 'automatic_bounded'
+  // S66-3: the server emits degraded(recovered) when the reservation streak closes.
+  if (reason === 'cost_ceiling' || reason === 'reserve_failed') return 'automatic_bounded'
   if (reason === 'quota_exhausted' || reason === 'consent_required') return 'after_user_action'
   if (reason === 'stt_forced_local') return 'next_meeting'
   return 'none'

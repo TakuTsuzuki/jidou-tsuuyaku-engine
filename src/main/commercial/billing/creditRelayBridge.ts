@@ -69,6 +69,7 @@ export function commercialQuotaMoneySnapshot(result: unknown): MoneySnapshot | n
   return parseMoneySnapshot({
     kind: 'commercial_balance',
     balanceJpy: quota.balanceJpy,
+    heldSen: quota.heldSen,
     estimatedSecondsByMode: quota.estimatedSecondsByMode,
     warnLevelByMode: quota.warnLevelByMode,
     freshness: { kind: 'fresh', computedAt: quota.computedAt }

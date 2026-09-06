@@ -37,6 +37,19 @@ export interface RelayClientOptions {
   onEvent(event: Record<string, unknown>): void
   onUnavailable(reason: RelayUnavailableReason): void
   onReady?(): void
+  /** S39-11: upper bound on the stop-time challenge drain (default 1.5 s). */
+  stopDrainMaxMs?: number
+  /** S39-11: the socket is closed once it has been quiet this long (default 250 ms). */
+  stopDrainSettleMs?: number
+  onStopDrained?(summary: RelayStopDrainSummary): void
+}
+
+export interface RelayStopDrainSummary {
+  /** delivery_acks sent after stop was requested (challenges that were in flight at stop). */
+  readonly acked: number
+  readonly waitedMs: number
+  /** true when the drain hit stopDrainMaxMs while the socket was still busy. */
+  readonly timedOut: boolean
 }
 
 export interface RelayAudioQueueGap {
@@ -59,6 +72,14 @@ interface QueuedMessage {
 
 /** PCM16/16kHz monoの10秒。呼び出し側はmaxQueuedAudioBytesで明示上書きできる。 */
 const DEFAULT_MAX_QUEUED_AUDIO_BYTES = 16_000 * 2 * 10
+/**
+ * S39-11 (load-audit deviation 4): the server queues a tick's delivery_challenge behind an async
+ * billing write after the final translation_result, so a stop issued right after a result closes the
+ * socket while the challenge is still in flight and the platform books it as loss. Keep the socket
+ * open for a short quiet window (bounded) so those challenges arrive and are acked before `stop`.
+ */
+const DEFAULT_STOP_DRAIN_MAX_MS = 1_500
+const DEFAULT_STOP_DRAIN_SETTLE_MS = 250
 
 const toMessage = (raw: unknown): Record<string, unknown> | null => {
   try {
@@ -91,6 +112,12 @@ export class RelayClient {
   private readonly maxQueuedAudioBytes: number
   private initialResolve: (() => void) | null = null
   private initialReject: ((error: Error) => void) | null = null
+  private drain: {
+    readonly startedAt: number
+    acked: number
+    deadline: ReturnType<typeof setTimeout>
+    settle: ReturnType<typeof setTimeout> | null
+  } | null = null
 
   constructor(private readonly options: RelayClientOptions) {
     this.socketFactory =
@@ -113,7 +140,7 @@ export class RelayClient {
   }
 
   sendAudio(lane: RelayLane, pcm16: Buffer): void {
-    if (this.stopped || pcm16.byteLength === 0 || pcm16.byteLength % 2 !== 0) return
+    if (this.stopped || this.drain || pcm16.byteLength === 0 || pcm16.byteLength % 2 !== 0) return
     const seq = this.audioSeq++
     this.sendOrQueue({
       wire: JSON.stringify(buildClientAudio(seq, lane, pcm16)),
@@ -122,12 +149,49 @@ export class RelayClient {
   }
 
   flush(lane: RelayLane): void {
-    if (!this.stopped) this.sendOrQueue({ wire: JSON.stringify({ type: 'flush', lane }) })
+    if (!this.stopped && !this.drain) this.sendOrQueue({ wire: JSON.stringify({ type: 'flush', lane }) })
   }
 
+  /**
+   * Returns synchronously; the caller's Local commit / device restoration never waits on it
+   * (CORE-1/CORE-3). On a ready socket the actual `stop` + close happen after the bounded drain.
+   */
   stop(): void {
+    if (this.stopped || this.drain) return
+    if (!this.ready || !this.isOpen()) {
+      this.finishStop(null)
+      return
+    }
+    const maxMs = this.options.stopDrainMaxMs ?? DEFAULT_STOP_DRAIN_MAX_MS
+    this.drain = {
+      startedAt: Date.now(),
+      acked: 0,
+      deadline: setTimeout(() => this.finishStop(true), maxMs),
+      settle: null
+    }
+    this.armDrainSettle()
+  }
+
+  private armDrainSettle(): void {
+    if (!this.drain) return
+    if (this.drain.settle) clearTimeout(this.drain.settle)
+    this.drain.settle = setTimeout(
+      () => this.finishStop(false),
+      this.options.stopDrainSettleMs ?? DEFAULT_STOP_DRAIN_SETTLE_MS
+    )
+  }
+
+  /** timedOut=null: no drain happened (socket was not ready). */
+  private finishStop(timedOut: boolean | null): void {
     if (this.stopped) return
-    if (this.ready) this.safeSend({ wire: JSON.stringify({ type: 'stop' }) })
+    const drain = this.drain
+    if (drain) {
+      clearTimeout(drain.deadline)
+      if (drain.settle) clearTimeout(drain.settle)
+    }
+    if (this.ready && this.isOpen()) {
+      try { this.socket?.send(JSON.stringify({ type: 'stop' })) } catch { /* closing anyway */ }
+    }
     this.stopped = true
     this.ready = false
     this.clearTimers()
@@ -140,6 +204,18 @@ export class RelayClient {
     }
     this.initialReject?.(new Error('relay client stopped before ready'))
     this.clearInitial()
+    if (drain && timedOut !== null) {
+      this.drain = null
+      try {
+        this.options.onStopDrained?.({
+          acked: drain.acked,
+          waitedMs: Date.now() - drain.startedAt,
+          timedOut
+        })
+      } catch {
+        // observation hook must not fail the stop
+      }
+    }
   }
 
   private async connect(forceRefresh: boolean): Promise<void> {
@@ -192,6 +268,7 @@ export class RelayClient {
 
   private onMessage(id: number, raw: unknown): void {
     if (id !== this.connectionId || this.stopped) return
+    if (this.drain) this.armDrainSettle()
     const parsed = toMessage(raw)
     if (!parsed) {
       this.protocolFailure()
@@ -249,6 +326,7 @@ export class RelayClient {
           seq: event.applies_to_seq,
           provided_duration_ms: event.provided_duration_ms
         }) })
+        if (this.drain) this.drain.acked += 1
       }
       this.safeSend({ wire: JSON.stringify({ type: 'ack', seq: accepted.ackSeq }) })
       return
@@ -259,7 +337,9 @@ export class RelayClient {
       this.protocolFailure()
       return
     }
-    if (event.type === 'translation_result' && event.done === true && 'seq' in event) {
+    // A final result delivered after stop was requested has no guaranteed consumer any more, so it
+    // never becomes evidence for a delivery_ack (the customer is not charged for it).
+    if (event.type === 'translation_result' && event.done === true && 'seq' in event && !this.drain) {
       this.handledFinalResultSeqs.add(event.seq as number)
       while (this.handledFinalResultSeqs.size > 256) {
         const oldest = this.handledFinalResultSeqs.values().next().value
@@ -271,6 +351,12 @@ export class RelayClient {
   }
 
   private onClose(code: number, reason: string): void {
+    if (this.drain) {
+      // The server ended the connection during the drain: nothing more can be acked or sent.
+      this.ready = false
+      this.finishStop(false)
+      return
+    }
     this.ready = false
     this.stopHeartbeat()
     const sessionEndedReason = this.sessionEndedReason

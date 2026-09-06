@@ -558,6 +558,31 @@ describe('S38 / T98 Commercial UI security boundary', () => {
         expect(controller.authState().signedIn).toBe(true)
       })
 
+      it('S38-10: held_senは保留中として別fieldで受け、旧serverの欠落は0、不正値はquota全体をfail-closedにする', async () => {
+        installAuthBytes()
+        const base = {
+          entitled_now: true, blocked: false, balance_jpy: 1_000, remaining_sen: 100_000,
+          estimated_seconds_by_mode: { listen: 100, consecutive: 50, simul: 25 },
+          warn_level_by_mode: { listen: null, consecutive: 20, simul: 10 },
+          warn_level: null, computed_at: '2026-08-29T00:00:00Z', expiry_facts: []
+        }
+        const fetchSpy = vi.spyOn(globalThis, 'fetch')
+        const respond = (body: Record<string, unknown>) => fetchSpy.mockResolvedValueOnce(
+          new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
+        )
+        respond({ ...base, held_sen: 1_250 })
+        const held = await (await authenticatedController()).quota()
+        expect(held.ok && held.value.heldSen).toBe(1_250)
+        expect(held.ok && held.value.remainingSen).toBe(100_000)
+        respond(base)
+        const legacy = await (await authenticatedController()).quota()
+        expect(legacy.ok && legacy.value.heldSen).toBe(0)
+        for (const held_sen of [-1, 1.5, '100', null, Number.MAX_SAFE_INTEGER + 1]) {
+          respond({ ...base, held_sen })
+          await expect((await authenticatedController()).quota()).resolves.toEqual({ ok: false, code: 'server_unavailable' })
+        }
+      })
+
       it('Q24: quota expiry_facts int64/RFC3339/P14D-P3D/best-effortをactual GET consumerでdecodeする', async () => {
         installAuthBytes()
         vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({

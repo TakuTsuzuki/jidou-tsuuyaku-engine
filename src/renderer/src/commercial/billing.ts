@@ -66,6 +66,7 @@ export function createCommercialEditionBillingGateway(
         const fixture = parity as {
           amountJpy: number
           balanceJpy: number
+          heldSen?: number
           computedAt: string
           estimatedSecondsByMode: Record<'listen' | 'consecutive' | 'simul', number>
           warnLevelByMode: Record<'listen' | 'consecutive' | 'simul', 90 | 20 | 10 | 5 | null>
@@ -79,6 +80,7 @@ export function createCommercialEditionBillingGateway(
           money: {
             kind: 'commercial_balance',
             balanceJpy: fixture.balanceJpy,
+            heldSen: fixture.heldSen ?? 0,
             estimatedSecondsByMode: fixture.estimatedSecondsByMode,
             warnLevelByMode: fixture.warnLevelByMode,
             freshness: { kind: 'fresh', computedAt: fixture.computedAt }
@@ -99,6 +101,7 @@ export function createCommercialEditionBillingGateway(
       ])
       const quota = result<{
         balanceJpy: number
+        heldSen: number
         estimatedSecondsByMode: Record<'listen' | 'consecutive' | 'simul', number>
         warnLevelByMode: Record<'listen' | 'consecutive' | 'simul', 90 | 20 | 10 | 5 | null>
         warnLevel: 90 | 20 | 10 | 5 | null
@@ -124,6 +127,7 @@ export function createCommercialEditionBillingGateway(
         money: {
           kind: 'commercial_balance',
           balanceJpy: quota.value.balanceJpy,
+          heldSen: quota.value.heldSen,
           estimatedSecondsByMode: quota.value.estimatedSecondsByMode,
           warnLevelByMode: quota.value.warnLevelByMode,
           freshness: { kind: 'fresh', computedAt: quota.value.computedAt }

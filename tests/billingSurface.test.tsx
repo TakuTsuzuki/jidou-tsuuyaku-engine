@@ -30,6 +30,7 @@ vi.mock('../src/renderer/src/components/language/SettingsLanguageEditor', () => 
 const commercialMoney: MoneySnapshot = {
   kind: 'commercial_balance',
   balanceJpy: 1_000,
+  heldSen: 0,
   estimatedSecondsByMode: { listen: 6_000, consecutive: 3_000, simul: 2_000 },
   warnLevelByMode: { listen: 20, consecutive: 10, simul: 5 },
   freshness: { kind: 'fresh', computedAt: '2026-08-20T12:34:56Z' }
@@ -167,6 +168,23 @@ describe('T103 Phase B shared AccountBillingSurface', () => {
         .formatToParts(new Date()).find((part) => part.type === 'timeZoneName')?.value ?? 'GMT'
     ))
     expect(priceCard).not.toHaveTextContent('2026-08-20T12:34:56Z')
+  })
+
+  it('S38-10: 保留中(held_sen)は利用できる残高と別に一文の説明付きで出し、0のときは出さない', () => {
+    const { unmount } = renderSurface({ money: { ...commercialMoney, heldSen: 1_250 } })
+    let balance = screen.getByRole('heading', { name: '残高' }).closest('section')!
+    balance.closest('details')!.setAttribute('open', '')
+    expect(within(balance).getByText('利用できる残高')).toBeVisible()
+    expect(within(balance).getByLabelText('1,000円')).toBeVisible()
+    expect(within(balance).getByText('保留中')).toBeVisible()
+    expect(within(balance).getByLabelText('保留中は最大13円')).toHaveTextContent('最大￥13')
+    expect(within(balance).getByText(/会議終了時に実際の利用分だけ確定します。実際の利用を超えて請求されることはありません。/u)).toBeVisible()
+    unmount()
+
+    renderSurface({ money: { ...commercialMoney, heldSen: 0 } })
+    balance = screen.getByRole('heading', { name: '残高' }).closest('section')!
+    expect(within(balance).queryByText('保留中')).toBeNull()
+    expect(within(balance).queryByText('利用できる残高')).toBeNull()
   })
 
   it('checkout_readyだけtyped reopen actionを表示し、結果を親へ返す', async () => {

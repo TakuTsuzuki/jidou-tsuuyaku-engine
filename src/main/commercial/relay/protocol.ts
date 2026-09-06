@@ -403,6 +403,18 @@ export function mapRelayTranslationResult(event: RelayTranslationResult): Transl
   }
 }
 
+/** AsyncAPI `DegradedPayload.reason`; `recovered` closes a failure streak. */
+export const RELAY_DEGRADED_REASONS = ['ceiling', 'exposure_gate', 'reserve_failed', 'recovered'] as const
+export type RelayDegradedReason = (typeof RELAY_DEGRADED_REASONS)[number]
+
+/** S66-3: a server-side reservation failure is an unavailable reason, not a connection loss. */
+export function relayDegradedReasonToUnavailable(
+  reason: Exclude<RelayDegradedReason, 'recovered'>
+): Extract<RelayUnavailableReason, 'cost_ceiling' | 'exposure_gate' | 'reserve_failed'> {
+  if (reason === 'ceiling') return 'cost_ceiling'
+  return reason
+}
+
 const replayEnvelope = (event: Record<string, unknown>): boolean =>
   isPositiveInteger(event.seq) && isNonNegativeInteger(event.session_generation)
 
@@ -520,6 +532,9 @@ const serverEventValidators: Record<string, (event: Record<string, unknown>) => 
     isNonNegativeInteger(event.from_ms) &&
     isNonNegativeInteger(event.to_ms) &&
     event.reason === 'watermark_recovery_unavailable',
+  degraded: (event) =>
+    replayEnvelope(event) &&
+    isOneOf(event.reason, RELAY_DEGRADED_REASONS),
   delivery_challenge: (event) =>
     replayEnvelope(event) &&
     isString(event.usage_event_id) && UUID.test(event.usage_event_id) &&
@@ -546,7 +561,8 @@ const replayableTypes = new Set([
   'purchase_prompt',
   'quota_exhausted',
   'translation_gap',
-  'delivery_challenge'
+  'delivery_challenge',
+  'degraded'
 ])
 
 const stablePayload = (value: Record<string, unknown>): string => {
