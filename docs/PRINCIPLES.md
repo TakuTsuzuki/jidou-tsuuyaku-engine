@@ -449,6 +449,8 @@ controlは意味に合わせる。
 **守っているテスト**: `tests/processingState.test.ts`と`tests/processingStateOwner.test.ts`が状態とowner、
 `tests/headerPerformanceMode.test.tsx`と`tests/settingsCloudTransition.test.tsx`が主要操作、
 `tests/billingSurface.test.tsx`と`tests/authEntrySheet.test.tsx`が課金と認証の回復導線を検査する。
+`tests/boostAvailability.test.ts`と`tests/translationRetry.test.ts`(S66)がBoost不可理由と失敗訳の閉じた理由集合を、
+全variantが一文+一actionを持つことまで検査する。
 `tests/e2e/sharedUiParity.e2e.ts`、`tests/e2e/commercialHeaderUx.e2e.ts`、
 `tests/e2e/uiLanguage.e2e.ts`、`tests/e2e/transcriptDisplay.e2e.ts`は実Electronでedition、幅、zoom、theme、
 keyboard、accessibility tree、言語、active、empty、loadingを検査する。

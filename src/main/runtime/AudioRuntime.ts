@@ -304,7 +304,8 @@ export function bootCaptureAndSpeak(settings: import('@shared/types').UserSettin
     // 自分のAI発話も発言ログ・議事録へ記録
     // S4-6: idはSpeak側が採番。送達補正(同一idの再呼び出し)が同じセグメントを上書きする
     // S35 Phase2: windowは発話の実区間(me行のstartMs/endMs実尺。補正呼び出しでは来ない)
-    (id, source, spoken, window, speechOutcome) => listen.addSpeakSegment(id, source, spoken, window, speechOutcome),
+    (id, source, spoken, window, speechOutcome, translationFailure) =>
+      listen.addSpeakSegment(id, source, spoken, window, speechOutcome, translationFailure),
     (message) => listen.announceMessage(message),
     // S6-8: 通訳モード区間の実マイク名(取込セッションの解決優先+表示用)
     (label) => {

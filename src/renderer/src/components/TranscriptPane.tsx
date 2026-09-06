@@ -3,6 +3,7 @@ import type { Lang, ListenLang, TranscriptDisplayPreferences, TranscriptSegment 
 import { LANG_LABEL } from '@shared/types'
 import { filterTranscriptSegments, isNearBottom, transcriptLines } from '@shared/transcriptView'
 import { displaySpeakerLabel } from '@shared/speakerLabel'
+import { translationFailureText } from '@shared/translationRetry'
 import { EllipsisIcon } from './icons'
 import { useUiLanguage } from '../language/UiLanguageProvider'
 
@@ -44,7 +45,18 @@ export function TranscriptPane({
   const renderLines = (segment: TranscriptSegment): React.JSX.Element => (
     <>
       {transcriptLines(segment, display.format, { meetingLang, myLang }).map((line, index) =>
-        line.text === null ? (
+        line.failure && line.lang !== 'unknown' ? (
+          // S66-2: a failed translation stays visible with its closed reason and one retry action.
+          <div key={index} className="translation-failed" role="status" aria-label={t('訳の生成に失敗', 'Translation failed')}>
+            <span>{translationFailureText(line.failure.reason, uiLanguage.language)}</span>
+            <button
+              type="button"
+              onClick={() => void window.cockpit?.retryTranslation(segment.id, line.lang as Lang)}
+            >
+              {t('再試行', 'Retry')}
+            </button>
+          </div>
+        ) : line.text === null ? (
           <div key={index} className="pending" title={t('訳を生成中…', 'Generating translation…')}>
             {t(
               `(${line.lang === 'unknown' ? '訳' : `${LANG_LABEL[line.lang]}訳`}を生成中…)`,

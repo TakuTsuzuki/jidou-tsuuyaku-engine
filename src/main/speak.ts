@@ -38,6 +38,7 @@ import { applyRouteHealth, type RouteHealthState } from '@shared/routeHealth'
 import { DeliveryTracker, type DeliveryEnd } from '@shared/speakDelivery'
 import { AiAudioRecorder, type AiAudioTarget } from './speak/aiAudio'
 import type { SpeechTerminalOutcome } from '@shared/speechOutcome'
+import type { TranslationFailure } from '@shared/translationRetry'
 import type { UtteranceScope } from './runtime/UtteranceScope'
 
 export const SPEAK_PHASE_TIMEOUT_MS = config.speak.phaseTimeoutMs
@@ -162,7 +163,8 @@ export class SpeakController {
       source: string,
       spoken: string,
       window?: { startWallMs: number; endWallMs: number },
-      speechOutcome?: SpeechTerminalOutcome
+      speechOutcome?: SpeechTerminalOutcome,
+      translationFailure?: TranslationFailure
     ) => void,
     /** ステータスメッセージ表示(エラー通知) */
     private onMessage?: (message: string) => void,
@@ -244,8 +246,9 @@ export class SpeakController {
       cancel: () => this.cancel(),
       admitUtterance: (id) => this.admitConsecutiveUtterance?.(id) ?? null,
       onMessage: (message) => this.onMessage?.(message),
-      onSpoken: (id, source, spoken) =>
-        this.onSpoken?.(id, source, spoken, this.utteranceWindow()),
+      onSpoken: (id, source, spoken, translationFailure) => translationFailure
+        ? this.onSpoken?.(id, source, spoken, this.utteranceWindow(), undefined, translationFailure)
+        : this.onSpoken?.(id, source, spoken, this.utteranceWindow()),
       beginDelivery: (id, source, spoken, markers) => {
         // S35-8: id確定=溜めた送出音声を発話1件=1ファイルとして確定する
         void this.aiAudio.commitUtterance(id)

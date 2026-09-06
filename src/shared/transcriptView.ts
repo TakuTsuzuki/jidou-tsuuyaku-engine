@@ -1,3 +1,4 @@
+import type { TranslationFailureReason } from './translationRetry'
 import {
   DEFAULT_TRANSCRIPT_DISPLAY,
   type Lang,
@@ -13,6 +14,8 @@ export interface ViewLine {
   text: string | null
   isOriginal: boolean
   provisional?: boolean
+  /** S66-2: present only when the translation job for this language ended in `failed`. */
+  failure?: { reason: TranslationFailureReason; retryable: boolean }
 }
 
 export interface ViewLangs {
@@ -48,9 +51,15 @@ const slot = (segment: TranscriptSegment, language: Lang): ViewLine | null => {
       ? { lang: language, text: translated, isOriginal: false, provisional: true }
       : { lang: language, text: translated, isOriginal: false }
   }
-  return state === 'queued' || state === 'running'
-    ? { lang: language, text: null, isOriginal: false }
-    : null
+  if (state === 'queued' || state === 'running') return { lang: language, text: null, isOriginal: false }
+  if (state === 'failed') {
+    const outcome = segment.translationOutcomes?.[language]
+    const failure = outcome?.kind === 'failed'
+      ? { reason: outcome.reason, retryable: outcome.retryable }
+      : { reason: 'adapter-failed' as const, retryable: true }
+    return { lang: language, text: null, isOriginal: false, failure }
+  }
+  return null
 }
 
 const resolveMeetingLang = (

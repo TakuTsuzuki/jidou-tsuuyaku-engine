@@ -4,6 +4,7 @@ import { editionApi } from '@edition/preload'
 import type { CommercialPreloadApi, PersonalPreloadApi } from './edition/types'
 import type {
   AppStatus,
+  Lang,
   LiveMinutes,
   LoopbackResult,
   SafeSettings,
@@ -14,6 +15,7 @@ import type {
   UiLanguage
 } from '@shared/types'
 import type { MinutesDetail } from '@shared/minutesDetail'
+import type { TranslationRetryResult } from '@shared/translationRetry'
 import type { HistoryBatchCommand, HistoryBatchResult, HistoryContextTarget, HistoryListData, HistorySessionData } from '@shared/history'
 import type {
   LanguagePreferencesCommand,
@@ -149,6 +151,9 @@ const api = {
   getLiveMinutes: (): Promise<LiveMinutes | null> =>
     ipcRenderer.invoke(IPC.R2M.LIVE_MINUTES_GET),
   retryWhisperModel: (): Promise<void> => ipcRenderer.invoke(IPC.R2M.STT_MODEL_RETRY),
+  /** S66-2: one-action retry of a failed translation; main decides failed→queued, everything else is a no-op. */
+  retryTranslation: (segmentId: string, lang: Lang): Promise<TranslationRetryResult> =>
+    ipcRenderer.invoke(IPC.R2M.TRANSLATION_RETRY, { segmentId, lang }),
   billingParityFixture: (command?: unknown): Promise<unknown> =>
     ipcRenderer.invoke(IPC.R2M.BILLING_PARITY_FIXTURE, command),
   ...editionApi,

@@ -31,7 +31,7 @@
 - **D. 議事録・スレッド** — S5 / S35 / S12 / S13 / S31-4
 - **E. 音声経路・デバイス** — S6 / S14 / S33
 - **F. UI** — S18 / S19 / S21〜S26 / S31
-- **G. 処理モード・エンジン選択** — S20 / S28 / S30 / S32
+- **G. 処理モード・エンジン選択** — S20 / S28 / S30 / S32 / S61 / S66
 - **H. 検証・E2E** — S9
 
 ---
@@ -820,8 +820,20 @@ S55-2/S55-4の保存側境界も同じである。Personalの明示API key保存
 | ID | 仕様 | テスト |
 |---|---|---|
 | S65-1 | **所有分割**: `index.ts`(200行以下)はapp lifecycle(last-resort handler・single instance・lifecycle journal・startup-fatal・guarded quit・window-all-closed)と、`whenReady`内で3 runtimeのboot関数を**旧inlineブロックと同じ順序**で呼ぶsequencerだけを持つ(R10)。`runtime/UiIpcRegistry.ts`=BrowserWindow/caption rail/hotkey/quick caption/Language V2 service/**全`ipcMain.handle`登録**、`runtime/BillingRuntime.ts`=commercialEdition・relay/provider bootstrap・cloud authority hooks・Boost/processing-mode状態機械・通知・purchase recovery・deep link、`runtime/AudioRuntime.ts`=listen/speak/tap/AEC/mic/whisper model/言語runtime/`prepareFeatureStart`/`startListening`/音声IPC本体。旧module-scope変数のうち複数runtimeが読むものは`runtime/compositionState.ts`のES live binding(+setter)に置き、関数本体は移動前と同一テキスト | `uiIpcRegistry.test.ts`+`mainProcessHardening.test.ts`+`lifecycleJournal.test.ts`+`quitGuard.test.ts`(index.ts単体)+各source guard(`tests/helpers/compositionRoot.ts`経由でindex+runtimeの連結を読む) |
-| S65-2 | **IPC registry oracle**: 製品IPC(R2M 36ch+Language V2の4ch)は`UiIpcRegistry`だけが`IPC.R2M.*`定数で`trustedIpcMain`に登録し、集合は分割前の`index.ts`が登録していた集合と一致する。`index.ts`は`ipcMain`を一切持たない。edition固有の`COMMERCIAL_*`は従来どおり`commercialEdition.install()`が所有し対象外。wrapperの引数個数は旧inline handlerと同じ(`trustedIpcMain`のpayload形状ガードを変えない) | `uiIpcRegistry.test.ts` |
+| S65-2(v2) | **IPC registry oracle**: 製品IPC(R2M 37ch=分割時の36ch+S66-2の`TRANSLATION_RETRY`、+Language V2の4ch)は`UiIpcRegistry`だけが`IPC.R2M.*`定数で`trustedIpcMain`に登録し、集合は分割前の`index.ts`が登録していた集合と一致する。`index.ts`は`ipcMain`を一切持たない。edition固有の`COMMERCIAL_*`は従来どおり`commercialEdition.install()`が所有し対象外。wrapperの引数個数は旧inline handlerと同じ(`trustedIpcMain`のpayload形状ガードを変えない) | `uiIpcRegistry.test.ts` |
 | S65-3 | **依存方向**: `UiIpcRegistry`はBilling/Audioをimportせず、`index.ts`が`bindUiIpcRegistry(billing.uiRegistryDeps)`と`registerIpcHandlers({...audio.ipcPorts, ...billing.ipcPorts})`で接続する。`AudioRuntime`→`BillingRuntime`→`compositionState`は一方向で、Billing→Audioは`compositionState.prepareFeatureStart`(Audioが公開)越しのみ。runtime間の循環importを新設しない | `uiIpcRegistry.test.ts`(registryのruntime import禁止)+typecheck |
+
+### S66. Boost不可理由の常時表示と失敗訳の一操作再試行(2026-09-06)
+
+前提(CORE-0b): S61でBoostは「押すと理由別に分岐する入場button」になったが、押す前の画面は理由を
+出さず、失敗した訳は`translationStates=failed`のまま行ごと消えていた(`slot()`がnullを返す)。
+利用者は「なぜBoostが使えないか」「どの発言が訳せなかったか」を推測するしかなかった。
+CORE-7の「現在どうなっているか→次に何をすればよいか→理由」を、状態正本からの投影として閉じる。
+
+| ID | 仕様 | テスト |
+|---|---|---|
+| S66-1 | **Boost不可理由は閉じた判別共用体`BoostBlocker`から一文+一actionへ投影する**。`boostAvailability(state, language)`(`src/shared/processingState.ts`)が唯一のselectorで、`checking`/`available`/`transitioning`/`blocked`を返す。`blocked`は`entry`(入場前: `provider_credential_missing`/`provider_credential_rejected`/`signed_out`/`consent_required`/`no_allowance`/`account_blocked`/`offline`/`provider_unreachable`/`verification_failed`)、`degraded`(入場後: `BoostDegradedReason`の8値)、`leaving`(`cleanup_unverified`)の3段で、各理由は両UI言語(ja/en)で互いに異なる一文と、Boost押下と同じ経路へ流れる単一の`action`+`actionLabel`を持つ。`processingPresentation`は`boostReason`としてこれをそのまま持ち、`boostDetail`/`boostAction`もここから導く(別の文言生成器を持たない)。Headerは`blocked`のときだけBoostの隣に`role=status`「ブーストを使えない理由」を常時表示し、compact gridでも独自行で隠れない(`.performance-toggle small`の非表示規則の影響を受けない)。Personal probe(`CloudHealthMonitor`)はfetch例外=`offline`、401/403=`configure_provider(cause: credential_rejected)`、その他非2xx=`service_unavailable`へ分類し(`CloudHealthState.failureCause`)、旧実装の「全失敗=service_unavailable」を廃止する。Commercialの分類は`boostEntryFromCommercialError`のまま(server-authoritative)。edition差は`BoostEntry`の供給元だけで、投影は共通 | `boostAvailability.test.ts`(全variant×2言語・action整合・mutation fence・probe原因)+`headerPerformanceMode.test.tsx`(S66-1)+`cloudHealth.test.ts`+`processingState.test.ts` |
+| S66-2 | **失敗した訳は発言ログで見え、一操作で同じsegment×言語だけ再試行できる**。`transcriptLines`はstate=`failed`の訳slotを`failure{reason,retryable}`付きの行として返し(旧: null=行が消える)、`TranscriptPane`は閉じた理由文(`translationFailureText`: `dependency-unavailable`/`rate-limited`/`unauthorized`/`invalid-output`/`adapter-failed`)と「再試行」buttonを表示する。再試行は`IPC.R2M.TRANSLATION_RETRY`(`listen:translation-retry`)へ`{segmentId, lang}`を送るだけで、rendererは再試行状態を持たない。mainは純関数`decideTranslationRetry`で`failed→queued`だけを遷移として認め(`done`/`queued`/`running`/未要求/非final/不明segmentはno-op、原言語への再試行もno-op)、`ListenPipeline.retryTranslation`が元segmentの話者から同じlane(`remote`/`me`)、同じ`lang`、同じ`translatorFor(track)`で`targets=[lang]`を再投入する(S52-4の自動drainからは同一keyを除き二重投入しない)。capture層に触れず(CORE-2)、他laneをblockしない(CORE-1)。逐次通訳laneの訳失敗(原文読み上げfallback)は`classifyTranslationFailure`(listenと同じ純関数)で分類し、`SpeakTranscriptDraft.translationFailure`→`addSpeakTranscript`が同じ`translationStates=failed`として記録する。その再試行はlisten `me` laneのtext翻訳で訳を埋める(既に原文で送話済みのため再送話はしない。S4-6の送達補正による同一id再emitはretry後のtranslation状態を保持する)。表示形式「原文」では失敗行を出さない。`translationOutcomes`だけでstateが無いsegmentは失敗行にしない(内部観測のみ) | `translationRetry.test.ts`(遷移・no-op・payload検証・理由文・分類・view行)+`translationRetryPipeline.test.ts`(zh→ja failed→queued→done、en→ko no-op、逐次lane me segment)+`transcriptPaneListening.test.tsx`(S66-2)+`uiIpcRegistry.test.ts` |
 
 ## H. 検証・E2E
 

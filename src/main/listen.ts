@@ -25,6 +25,13 @@ import {
   type MeetingProcessingState
 } from '@shared/processingState'
 import type { TranslationTerminalOutcome } from '@shared/types'
+import {
+  classifyTranslationFailure,
+  decideTranslationRetry,
+  parseTranslationRetryRequest,
+  type TranslationFailure,
+  type TranslationRetryResult
+} from '@shared/translationRetry'
 import { LANG_LABEL } from '@shared/types'
 import {
   EXPORTED_MINUTES_DETAIL,
@@ -2325,6 +2332,32 @@ export class ListenPipeline {
     )
   }
 
+  /**
+   * S66-2: one-action retry of a failed translation. The transition (failed→queued) is decided by
+   * the shared pure function; main only re-submits that segment×language on its original lane
+   * (`remote`/`me`, same `lang`, same translator selection). Done/in-flight/unknown are no-ops.
+   * Capture is untouched (CORE-2) and the other lane keeps running (CORE-1).
+   */
+  retryTranslation(request: unknown): TranslationRetryResult {
+    const parsed = parseTranslationRetryRequest(request)
+    if (!parsed) return { kind: 'noop', because: 'invalid_request' }
+    const decision = decideTranslationRetry(this.latestFinalSegments.get(parsed.segmentId), parsed.lang)
+    if (decision.kind === 'noop') return decision
+    // The S52-4 auto-drain must not re-submit the same segment a second time.
+    this.pendingTranslate.delete(`${decision.track}:${decision.segment.id}`)
+    this.markTranslationState(decision.segment.id, [decision.lang], 'queued')
+    this.enqueueTranslation({
+      segment: this.latestFinalSegments.get(decision.segment.id) ?? decision.segment,
+      track: decision.track,
+      origin: 'live',
+      threadGeneration: this.threadGeneration,
+      languageRevision: this.languageRevision,
+      sequence: this.translationSequence++,
+      targets: [decision.lang]
+    })
+    return { kind: 'retry', segmentId: decision.segment.id, lang: decision.lang }
+  }
+
   /** S49: UIの「全体を更新」・粒度変更時に先頭から即時再生成する。 */
   refreshLiveMinutesNow(detail?: unknown): boolean {
     const detailChanged = isMinutesDetail(detail) && detail !== this.minutesDetail
@@ -2455,7 +2488,7 @@ export class ListenPipeline {
             console.log(`[dbg] translate FAIL ${seg.id}->${target}:`, err)
           this.sendStatus({ message: `翻訳エラー(${target}): ${(err as Error).message}` })
           this.markTranslationState(seg.id, [target], 'failed')
-          const outcome = translationFailureOutcome(err)
+          const outcome = classifyTranslationFailure(err)
           this.markTranslationOutcome(seg.id, target, outcome)
           if (outcome.retryable) {
             const current = this.latestFinalSegments.get(seg.id)
@@ -2724,9 +2757,10 @@ export class ListenPipeline {
     source: string,
     spoken: string,
     window?: { startWallMs: number; endWallMs: number },
-    speechOutcome?: SpeechTerminalOutcome
+    speechOutcome?: SpeechTerminalOutcome,
+    translationFailure?: TranslationFailure
   ): void {
-    this.addSpeakTranscript({ id, source, spoken, isFinal: true, window, speechOutcome })
+    this.addSpeakTranscript({ id, source, spoken, isFinal: true, window, speechOutcome, translationFailure })
   }
 
   /** S17-5: S-Tのpartial/finalをListen transcriptと同じIPC/store経路に合流する。 */
@@ -2771,12 +2805,30 @@ export class ListenPipeline {
     this.speakSegmentStarts.set(draft.id, times.startMs)
     if (times.freezeEndMs) this.speakSegmentEnds.set(draft.id, times.endMs)
     const spokenLang = this.langs.meetingLang === 'auto' ? 'en' : this.langs.meetingLang
+    // S66-2: a re-emission of the same id (S4-6 delivery correction) must not wipe translation
+    // state that a retry produced after the utterance was spoken.
+    const previous = draft.isFinal ? this.sessionSegments.get(draft.id) : undefined
+    const spokenTranslation = spoken && spoken !== source ? { [spokenLang]: spoken } : undefined
+    const translations = previous?.translations || spokenTranslation
+      ? { ...previous?.translations, ...spokenTranslation }
+      : undefined
+    // The consecutive lane spoke the source because translation failed; keep that visible as
+    // the same failed state the listen lane uses, so one retry path serves both lanes.
+    const translationFailure = draft.isFinal && !spokenTranslation ? draft.translationFailure : undefined
+    const translationStates = translationFailure
+      ? { ...previous?.translationStates, [spokenLang]: 'failed' as const }
+      : previous?.translationStates
+    const translationOutcomes = translationFailure
+      ? { ...previous?.translationOutcomes, [spokenLang]: translationFailure }
+      : previous?.translationOutcomes
     const seg: TranscriptSegment = {
       id: draft.id,
       speaker: 'me',
       lang: this.langs.myLang,
       text: source,
-      translations: spoken && spoken !== source ? { [spokenLang]: spoken } : undefined,
+      translations,
+      ...(translationStates ? { translationStates } : {}),
+      ...(translationOutcomes ? { translationOutcomes } : {}),
       speechOutcome: draft.speechOutcome,
       isFinal: draft.isFinal,
       startMs: times.startMs,
@@ -2787,6 +2839,9 @@ export class ListenPipeline {
     if (spoken) this.arbiter.rememberSpoken(spoken, now)
     this.store.addSegment(seg)
     this.sessionSegments.set(seg.id, seg)
+    // Retry (S66-2) and translation bookkeeping look segments up here; speak segments were
+    // previously invisible to the translation lane.
+    this.latestFinalSegments.set(seg.id, seg)
     this.meetingLog?.logUpsert(seg) // S35: S4-6送達補正も同一idの追記として履歴に残る
     this.scheduleLiveMinutes()
   }
@@ -2882,18 +2937,6 @@ export class ListenPipeline {
       console.warn(`[history] 会議タイトルの自動生成に失敗: ${(err as Error).message}`)
     }
   }
-}
-
-function translationFailureOutcome(error: unknown): Extract<TranslationTerminalOutcome, { kind: 'failed' }> {
-  const record = typeof error === 'object' && error !== null ? error as Record<string, unknown> : {}
-  const status = typeof record.status === 'number' ? record.status : null
-  const code = typeof record.code === 'string' ? record.code.toLowerCase() : ''
-  const message = error instanceof Error ? error.message.toLowerCase() : ''
-  if (message.includes('translation-invalid-output')) return { kind: 'failed', retryable: true, reason: 'invalid-output' }
-  if (status === 401 || status === 403 || code.includes('auth')) return { kind: 'failed', retryable: false, reason: 'unauthorized' }
-  if (status === 429 || code.includes('rate')) return { kind: 'failed', retryable: true, reason: 'rate-limited' }
-  if (status !== null && status >= 500) return { kind: 'failed', retryable: true, reason: 'dependency-unavailable' }
-  return { kind: 'failed', retryable: true, reason: 'adapter-failed' }
 }
 
 /** 自分chの既存health retry。remote chはconfig.listen.stt.retryのtimerが所有する。 */

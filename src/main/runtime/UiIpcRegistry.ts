@@ -625,6 +625,8 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
   ipcMain.handle(IPC.R2M.SPEAK_STATE_GET, () => speak.getState())
   ipcMain.handle(IPC.R2M.LIVE_MINUTES_GET, () => listen.getLiveMinutes())
   ipcMain.handle(IPC.R2M.STT_MODEL_RETRY, () => retrySttModel())
+  // S66-2: failed→queued is decided in listen; renderer only dispatches the typed request.
+  ipcMain.handle(IPC.R2M.TRANSLATION_RETRY, (_event, request: unknown) => listen.retryTranslation(request))
   // 設定(GUIで完結)。GETはキー実値を含まないSafeSettings、SETは差分パッチを受ける。
   // 旧実装は全設定(APIキー平文含む)をrendererと往復させており不変条件違反だった
   ipcMain.handle(IPC.R2M.SETTINGS_GET, () => toSafeSettings(loadSettings({

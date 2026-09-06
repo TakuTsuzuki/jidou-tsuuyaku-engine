@@ -1,0 +1,159 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { BrowserWindow } from 'electron'
+import { IPC } from '@shared/ipc'
+import type { TranscriptSegment, TranslationUpdate } from '@shared/types'
+import { applyTranslationUpdate, upsertTranscriptSegment } from '@shared/transcriptTimeline'
+
+/**
+ * S66-2: 失敗した訳の一操作再試行。対象segment×言語だけを同じlane・同じprovider選択で
+ * 再投入し、成功済み・実行中のsegmentへの再試行はno-opになる。
+ */
+
+const electronMock = vi.hoisted(() => {
+  const { mkdtempSync } = require('node:fs') as typeof import('node:fs')
+  const { tmpdir } = require('node:os') as typeof import('node:os')
+  const { join } = require('node:path') as typeof import('node:path')
+  return { userDataDir: mkdtempSync(join(tmpdir(), 'translation-retry-test-')) }
+})
+
+vi.mock('electron', () => ({
+  app: { getPath: () => electronMock.userDataDir },
+  dialog: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }) }
+}))
+
+vi.mock('../src/main/pipeline/stt', () => import('./helpers/listenSttMock'))
+vi.mock('../src/main/pipeline/llm', () => import('./helpers/llmMock'))
+vi.mock('../src/main/settings', () => import('./helpers/settingsMock'))
+vi.mock('../src/main/pipeline/translate/openai', () => import('./helpers/translatorMock'))
+vi.mock('../src/main/pipeline/minutes/LiveMinutesGenerator', () => ({
+  LiveMinutesGenerator: class {
+    async update(): Promise<object> {
+      return { currentIssue: '', points: [], decisions: [], openQuestions: [] }
+    }
+  }
+}))
+
+import { listenSessions, resetListenSttMock } from './helpers/listenSttMock'
+import { resetLlmMock } from './helpers/llmMock'
+import { resetSettingsMock } from './helpers/settingsMock'
+import { resetTranslatorMock, setTranslatorError, translateCalls } from './helpers/translatorMock'
+import { ListenPipeline } from '../src/main/listen'
+import { config } from '../src/main/config'
+
+async function flush(): Promise<void> {
+  for (let i = 0; i < 12; i++) await Promise.resolve()
+}
+
+const savedRetryMs = config.listen.translator.pendingRetryMs
+
+beforeEach(() => {
+  resetListenSttMock()
+  resetLlmMock({ local: false, label: 'test-llm' })
+  resetSettingsMock()
+  resetTranslatorMock()
+  // Keep the S52-4 auto-drain out of the way so the explicit retry is what we observe.
+  config.listen.translator.pendingRetryMs = 60 * 60 * 1000
+})
+
+afterEach(() => {
+  config.listen.translator.pendingRetryMs = savedRetryMs
+  vi.clearAllTimers()
+  vi.useRealTimers()
+  vi.clearAllMocks()
+})
+
+function replayRenderer(send: ReturnType<typeof vi.fn>): TranscriptSegment[] {
+  let segments: TranscriptSegment[] = []
+  for (const [channel, payload] of send.mock.calls) {
+    if (channel === IPC.M2R.TRANSCRIPT) {
+      segments = upsertTranscriptSegment(segments, payload as TranscriptSegment)
+    } else if (channel === IPC.M2R.TRANSLATION) {
+      segments = applyTranslationUpdate(segments, payload as TranslationUpdate)
+    }
+  }
+  return segments
+}
+
+describe('S66-2 失敗した訳の一操作再試行(listen lane)', () => {
+  it('failedのsegment×言語だけを同じlane・同じ言語で再投入し、画面はfailed→queued→doneを辿る(zh→ja)', async () => {
+    const send = vi.fn()
+    const win = { webContents: { send } } as unknown as BrowserWindow
+    const pipeline = new ListenPipeline(() => win)
+    await flush()
+    await pipeline.start({ meetingLang: 'zh', myLang: 'ja' })
+
+    setTranslatorError(Object.assign(new Error('upstream 503'), { status: 503 }))
+    listenSessions[0].emit({
+      utteranceId: 'u1', text: '我们明天再讨论。', isFinal: true, lang: 'zh', startMs: 0, endMs: 900
+    })
+    await flush()
+    const failed = replayRenderer(send).find((s) => s.speaker !== 'me')
+    expect(failed?.translationStates?.ja).toBe('failed')
+    expect(failed?.translationOutcomes?.ja).toMatchObject({ kind: 'failed', reason: 'dependency-unavailable' })
+    const callsBeforeRetry = translateCalls.length
+
+    setTranslatorError(null)
+    const result = pipeline.retryTranslation({ segmentId: failed!.id, lang: 'ja' })
+    expect(result).toEqual({ kind: 'retry', segmentId: failed!.id, lang: 'ja' })
+    await flush()
+
+    const retried = translateCalls.slice(callsBeforeRetry)
+    expect(retried).toEqual([{ text: '我们明天再讨论。', targetLang: 'ja' }])
+    const final = replayRenderer(send).find((s) => s.id === failed!.id)
+    expect(final?.translationStates?.ja).toBe('done')
+    expect(final?.translations?.ja).toBe('ja訳:我们明天再讨论。')
+    expect(final?.translationOutcomes?.ja).toMatchObject({ kind: 'translated', provider: 'mock-translator' })
+
+    // The renderer saw the transition through queued before done.
+    const states = send.mock.calls
+      .filter(([ch, p]) => ch === IPC.M2R.TRANSLATION && (p as TranslationUpdate).segmentId === failed!.id)
+      .map(([, p]) => (p as TranslationUpdate).state)
+    const failedAt = states.indexOf('failed')
+    expect(states.slice(failedAt)).toEqual(expect.arrayContaining(['failed', 'queued', 'running', 'done']))
+    await pipeline.stop()
+  })
+
+  it('成功済み・実行中・未知のsegmentへの再試行はno-opでprovider呼び出しを増やさない', async () => {
+    const send = vi.fn()
+    const win = { webContents: { send } } as unknown as BrowserWindow
+    const pipeline = new ListenPipeline(() => win)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ko' })
+    listenSessions[0].emit({
+      utteranceId: 'u1', text: 'Ship it tomorrow.', isFinal: true, lang: 'en', startMs: 0, endMs: 900
+    })
+    await flush()
+    const done = replayRenderer(send)[0]
+    expect(done.translationStates?.ko).toBe('done')
+    const calls = translateCalls.length
+
+    expect(pipeline.retryTranslation({ segmentId: done.id, lang: 'ko' })).toEqual({ kind: 'noop', because: 'done' })
+    expect(pipeline.retryTranslation({ segmentId: 'missing', lang: 'ko' })).toEqual({ kind: 'noop', because: 'unknown_segment' })
+    expect(pipeline.retryTranslation({ segmentId: done.id, lang: 'auto' })).toEqual({ kind: 'noop', because: 'invalid_request' })
+    await flush()
+    expect(translateCalls.length).toBe(calls)
+    await pipeline.stop()
+  })
+
+  it('逐次通訳laneの訳失敗はme segmentのfailedとして可視化され、同じ再試行で訳が入る', async () => {
+    const send = vi.fn()
+    const win = { webContents: { send } } as unknown as BrowserWindow
+    const pipeline = new ListenPipeline(() => win)
+    await flush()
+    await pipeline.start({ meetingLang: 'zh', myLang: 'ja' })
+    // Consecutive lane spoke the source aloud because translation failed (spoken === source).
+    pipeline.addSpeakSegment('me-u1', '明日また相談しましょう', '明日また相談しましょう', undefined, undefined,
+      { kind: 'failed', retryable: true, reason: 'dependency-unavailable' })
+    await flush()
+    const me = replayRenderer(send).find((s) => s.id === 'me-u1')
+    expect(me?.translationStates?.zh).toBe('failed')
+    expect(me?.translationOutcomes?.zh).toMatchObject({ kind: 'failed', reason: 'dependency-unavailable' })
+
+    expect(pipeline.retryTranslation({ segmentId: 'me-u1', lang: 'zh' })).toEqual({ kind: 'retry', segmentId: 'me-u1', lang: 'zh' })
+    await flush()
+    const retried = replayRenderer(send).find((s) => s.id === 'me-u1')
+    expect(retried?.translationStates?.zh).toBe('done')
+    expect(retried?.translations?.zh).toBe('zh訳:明日また相談しましょう')
+    await pipeline.stop()
+  })
+})

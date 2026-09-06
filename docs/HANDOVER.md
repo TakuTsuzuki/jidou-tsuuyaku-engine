@@ -36,8 +36,9 @@
 | P10-5 追い掛け文字起こし / P10-7 NinjaMic 3層診断 | 契約(時間幅・dedupe・順序 / state union・copy)が未裁定。裁定前に実装しない | **owner裁定** |
 | S33-4b `out=8/played=0` 1回観察 | 未切り分け。ログはgitignore配下(`data/e2e-logs/2026-08-15-v11-flake-watch/`) | engine(要再現) |
 | T58 FlowMonitor `playback-stalled` 誤発火 | 未着手。[TASKS.md](TASKS.md) が正 | engine(実地データ待ち) |
-| Boost不可理由のUI常時表示 / failed訳の可視化+再試行導線 | 未実装。S61の状態モデル(root PROCESSING-MODE-STATE-MODEL)へ再定義してから | engine |
 | S35-7 SQLite派生索引 | FTS5検索を作るときに。真実はJSONLのまま | 着手しない |
+
+閉じたgate(2026-09-06): Boost不可理由のUI常時表示と失敗訳の可視化+再試行導線は[S66](SPECS.md)として実装済み(branch `feat/boost-reason-and-retry`)。実画面の証跡は[RUNLOG-S66](runlogs/RUNLOG-S66-BOOST-REASON-RETRY-2026-09-06.md)。
 
 ## 2. ユーザー(owner)待ち — 催促しない
 
