@@ -21,7 +21,14 @@ export interface CommercialQuota {
   entitledNow: boolean
   blocked: boolean
   balanceJpy: number
+  /** Available credit; settled charges are already deducted and open holds are excluded. */
   remainingSen: number
+  /**
+   * S38-10: sen held by open usage reservations (OpenAPI `held_sen`, additive since server 0093).
+   * Settles to actual usage at meeting end; shown as pending, never as spent. 0 when an older
+   * server omits it.
+   */
+  heldSen: number
   estimatedSecondsByMode: { listen: number; consecutive: number; simul: number }
   warnLevelByMode: {
     listen: 90 | 20 | 10 | 5 | null
@@ -35,6 +42,29 @@ export interface CommercialQuota {
 }
 
 export type CommercialCreditExpiryFact = CloudCreditExpiryFact
+
+/**
+ * OpenAPI `Quota` wire field ⇔ engine DTO mapping (S38-10 contract parity test).
+ * `ignored` lists required wire fields the engine deliberately does not consume.
+ */
+export const COMMERCIAL_QUOTA_WIRE_FIELDS = {
+  consumed: {
+    entitled_now: 'entitledNow',
+    blocked: 'blocked',
+    balance_jpy: 'balanceJpy',
+    remaining_sen: 'remainingSen',
+    held_sen: 'heldSen',
+    estimated_seconds_by_mode: 'estimatedSecondsByMode',
+    warn_level_by_mode: 'warnLevelByMode',
+    warn_level: 'warnLevel',
+    computed_at: 'computedAt',
+    expiry_facts: 'expiryFacts'
+  },
+  ignored: ['arrears_jpy', 'safe_remaining_sen_by_mode', 'rate_card_version', 'grants']
+} as const satisfies {
+  consumed: Record<string, keyof CommercialQuota>
+  ignored: readonly string[]
+}
 
 export interface CommercialCatalogProduct {
   kind: 'pack'

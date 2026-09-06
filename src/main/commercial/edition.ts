@@ -196,6 +196,7 @@ export function createCommercialEdition(dependencies: CommercialEditionDependenc
       blocked: false,
       balanceJpy: 2_000,
       remainingSen: 200_000,
+      heldSen: 1_250,
       estimatedSecondsByMode: { listen: 6_000, consecutive: 3_000, simul: 2_000 },
       warnLevelByMode: { listen: 90 as const, consecutive: 10 as const, simul: 5 as const },
       warnLevel: 20 as const,
@@ -478,6 +479,7 @@ export function createCommercialEdition(dependencies: CommercialEditionDependenc
         publishMoneySnapshot({
           kind: 'commercial_balance',
           balanceJpy: quota.balanceJpy,
+          heldSen: quota.heldSen,
           estimatedSecondsByMode: quota.estimatedSecondsByMode,
           warnLevelByMode: {
             ...quota.warnLevelByMode

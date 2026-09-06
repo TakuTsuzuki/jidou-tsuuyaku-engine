@@ -12,6 +12,7 @@ import {
   decideRelaySessionEnded,
   mapRelaySttResult,
   mapRelayTranslationResult,
+  relayDegradedReasonToUnavailable,
   reduceRelayAvailability
 } from '../src/main/commercial/relay/protocol'
 import { createApplicationSelection, type RelayCloudAttemptEpoch } from '@shared/languageProfile'
@@ -28,6 +29,7 @@ import {
   createEffectZeroCommercialRelay
 } from '../src/main/commercial/relay/coordinator'
 import type { CommercialController } from '../src/main/commercial/auth'
+import { boostDegradedReasonForRelay } from '../src/main/cloudRelayContract'
 import type {
   RelaySessionReference,
   RelayStartedSessionReference,
@@ -1411,5 +1413,233 @@ describe('S39-6 会議中チャージ復帰', () => {
       { meetingId: 'meeting-topup', cloudAttempt: relayAttempt('zh-Hans', 'en') },
       { meetingId: 'meeting-topup', cloudAttempt: relayAttempt('zh-Hans', 'en') }
     ])
+  })
+})
+
+describe('S66-3 AsyncAPI degraded: 上限/予約失敗は入場後blockerへ、recoveredで同一generationのまま再入場する', () => {
+  const degradedEvent = (reason: string, seq = 1) => ({ type: 'degraded', seq, session_generation: 1, reason })
+
+  it('degradedはreplayable契約で復号され、未知reasonはprotocol_errorになる', () => {
+    for (const reason of ['ceiling', 'exposure_gate', 'reserve_failed', 'recovered']) {
+      expect(decodeRelayServerEvent(degradedEvent(reason))).toEqual(degradedEvent(reason))
+    }
+    expect(() => decodeRelayServerEvent(degradedEvent('overload'))).toThrow('protocol_error')
+    expect(() => decodeRelayServerEvent({ type: 'degraded', session_generation: 1, reason: 'ceiling' })).toThrow('protocol_error')
+    expect(relayDegradedReasonToUnavailable('ceiling')).toBe('cost_ceiling')
+    expect(relayDegradedReasonToUnavailable('exposure_gate')).toBe('exposure_gate')
+    expect(relayDegradedReasonToUnavailable('reserve_failed')).toBe('reserve_failed')
+  })
+
+  it('relay理由→Boost縮退理由の写像は1箇所で、exposure_gateは既存のceiling理由へ畳む', () => {
+    expect(boostDegradedReasonForRelay('cost_ceiling')).toBe('cost_ceiling')
+    expect(boostDegradedReasonForRelay('exposure_gate')).toBe('cost_ceiling')
+    expect(boostDegradedReasonForRelay('reserve_failed')).toBe('reserve_failed')
+    expect(boostDegradedReasonForRelay('quota_exhausted')).toBe('quota_exhausted')
+    expect(boostDegradedReasonForRelay('forbidden')).toBe('account_blocked')
+    expect(boostDegradedReasonForRelay('connection_failed')).toBe('connection_failed')
+    expect(boostDegradedReasonForRelay('stale_token')).toBe('connection_failed')
+    expect(boostDegradedReasonForRelay('protocol_error')).toBe('service_unavailable')
+    expect(boostDegradedReasonForRelay('backpressure')).toBe('service_unavailable')
+  })
+
+  it.each([
+    ['ceiling', 'cost_ceiling'],
+    ['exposure_gate', 'exposure_gate'],
+    ['reserve_failed', 'reserve_failed']
+  ] as const)('degraded(%s)はclientを止めずlaneを端末内へ倒し、blocker理由%sを通知する(CORE-2)', async (wire, reason) => {
+    const fixture = coordinatorFixture(async () => relaySession(1))
+    await fixture.coordinator.startMeeting('meeting-degraded', relayAttempt('zh-Hans'))
+    const onError = vi.fn()
+    const stt = await fixture.coordinator.sttProvider.start({
+      sampleRate: 16_000, channel: 'remote', onEvent: vi.fn(), onError
+    })
+    stt.sendAudio(Buffer.from('before'))
+
+    fixture.clients[0]!.emit(degradedEvent(wire))
+
+    // The logical session stays alive: reserved runway keeps flowing server-side.
+    expect(fixture.clients[0]!.stopped).toBe(false)
+    expect(fixture.availability.at(-1)).toEqual({ available: false, reason })
+    expect(fixture.cloudLaneStopped).toHaveBeenCalledWith(reason)
+    expect(fixture.failedEpochs.at(-1)).toEqual({ activeEpoch: 1, retryable: true })
+    // The lane is told to fail over (S61 on-device fallback); audio after that is not sent to relay.
+    expect(onError).toHaveBeenCalledTimes(1)
+    stt.sendAudio(Buffer.from('after'))
+    expect(fixture.clients[0]!.audio).toHaveLength(1)
+    expect(fixture.messages.at(-1)).toMatch(/端末内|ローカル/u)
+    // No session recreation timer: recovery is server-announced.
+    expect(fixture.starts).toHaveLength(1)
+  })
+
+  it('recoveredは同じclient/generationで再入場を要求し、縮退していないときはno-opになる', async () => {
+    const fixture = coordinatorFixture(async () => relaySession(1))
+    await fixture.coordinator.startMeeting('meeting-recover', relayAttempt('ko'))
+    expect(fixture.readyEpochs).toEqual([1])
+    const availabilityBefore = fixture.availability.length
+
+    fixture.clients[0]!.emit(degradedEvent('recovered', 1))
+    expect(fixture.availability).toHaveLength(availabilityBefore)
+    expect(fixture.readyEpochs).toEqual([1])
+
+    fixture.clients[0]!.emit(degradedEvent('ceiling', 2))
+    expect(fixture.availability.at(-1)).toEqual({ available: false, reason: 'cost_ceiling' })
+    fixture.clients[0]!.emit(degradedEvent('recovered', 3))
+    await vi.waitFor(() => expect(fixture.readyEpochs).toEqual([1, 1]))
+    expect(fixture.availability.at(-1)).toEqual({ available: true, reason: null })
+    expect(fixture.recovered).toHaveBeenCalledTimes(1)
+    expect(fixture.clients[0]!.stopped).toBe(false)
+    expect(fixture.starts).toHaveLength(1)
+  })
+
+  it('recoveredは接続断や利用枠停止の縮退を上書きしない', async () => {
+    vi.useFakeTimers()
+    const fixture = coordinatorFixture(async () => relaySession(1))
+    await fixture.coordinator.startMeeting('meeting-recover-quota', relayAttempt('en'))
+    fixture.clients[0]!.emit({ type: 'quota_exhausted', seq: 1, session_generation: 1 })
+    expect(fixture.availability.at(-1)).toEqual({ available: false, reason: 'quota_exhausted' })
+    fixture.clients[0]!.emit(degradedEvent('recovered', 2))
+    expect(fixture.availability.at(-1)).toEqual({ available: false, reason: 'quota_exhausted' })
+    expect(fixture.readyEpochs).toEqual([1])
+  })
+})
+
+describe('S39-11 stop時のdelivery challenge drain(load-audit deviation 4)', () => {
+  class FakeSocket extends EventEmitter implements RelaySocketLike {
+    readyState = 1
+    readonly OPEN = 1
+    readonly sent: string[] = []
+    readonly closes: Array<{ code?: number; reason?: string }> = []
+    send(data: string): void { this.sent.push(data) }
+    close(code?: number, reason?: string): void { this.closes.push({ code, reason }) }
+    types(): string[] { return this.sent.map((wire) => String(JSON.parse(wire).type)) }
+  }
+  const session = {
+    session_id: '9d2ad347-f7e4-4305-a35f-e01417ad931c',
+    meeting_id: 'meeting-drain', ws_url: 'wss://relay.example/ws/relay',
+    protocol_version: 1 as const, session_generation: 3
+  }
+  const challenge = (appliesTo: number, seq: number) => ({
+    type: 'delivery_challenge', seq, session_generation: 4,
+    usage_event_id: '87e9d97b-3dd7-4d53-9a6d-d46f6a3ac432',
+    usage_generation: 4, applies_to_seq: appliesTo, provided_duration_ms: 1200
+  })
+  const finalResult = (seq: number) => ({
+    type: 'translation_result', seq, session_generation: 4,
+    segment_id: `segment-${seq}`, lane: 'remote', language: 'ja', text: '結果', done: true
+  })
+
+  async function readyClient(options: Partial<RelayClientOptions> = {}) {
+    const socket = new FakeSocket()
+    const drained: Array<{ acked: number; waitedMs: number; timedOut: boolean }> = []
+    const client = new RelayClient({
+      session: { ...session }, accessToken: vi.fn(async () => 'access-token'),
+      socketFactory: () => socket, onEvent: vi.fn(), onUnavailable: vi.fn(),
+      onStopDrained: (summary) => drained.push(summary),
+      ...options
+    })
+    const starting = client.start()
+    await vi.waitFor(() => expect(socket.listenerCount('message')).toBe(1))
+    socket.emit('open')
+    socket.emit('message', JSON.stringify({
+      type: 'session_ready', protocol_version: 1,
+      session_id: session.session_id, meeting_id: session.meeting_id,
+      session_generation: 4, last_acked_seq: 0, replay_from_seq: 1,
+      lease_ttl_seconds: 180, heartbeat_timeout_seconds: 300
+    }))
+    await starting
+    return { socket, client, drained }
+  }
+
+  afterEach(() => vi.useRealTimers())
+
+  it('処理済み結果へのchallengeが飛行中ならackしてからstopを送り、socketは静穏window後に閉じる', async () => {
+    vi.useFakeTimers()
+    const { socket, client, drained } = await readyClient()
+    socket.emit('message', JSON.stringify(finalResult(1)))
+    client.stop()
+    expect(socket.types()).not.toContain('stop')
+    expect(socket.closes).toEqual([])
+
+    socket.emit('message', JSON.stringify(challenge(1, 2)))
+    const types = socket.types()
+    expect(types).toContain('delivery_ack')
+    expect(types).not.toContain('stop')
+    await vi.advanceTimersByTimeAsync(250)
+    expect(socket.types().slice(-1)).toEqual(['stop'])
+    expect(socket.types().indexOf('delivery_ack')).toBeLessThan(socket.types().indexOf('stop'))
+    expect(socket.closes).toEqual([{ code: 1000, reason: 'normal' }])
+    expect(drained).toEqual([{ acked: 1, waitedMs: 250, timedOut: false }])
+  })
+
+  it('何も届かなければ静穏windowだけ待ってstopし、eventが続いても1.5秒で必ずstopする(有界)', async () => {
+    vi.useFakeTimers()
+    const quiet = await readyClient()
+    quiet.client.stop()
+    await vi.advanceTimersByTimeAsync(249)
+    expect(quiet.socket.types()).not.toContain('stop')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(quiet.socket.types().slice(-1)).toEqual(['stop'])
+    expect(quiet.drained).toEqual([{ acked: 0, waitedMs: 250, timedOut: false }])
+
+    const busy = await readyClient()
+    busy.client.stop()
+    for (let tick = 0; tick < 20; tick += 1) {
+      await vi.advanceTimersByTimeAsync(100)
+      busy.socket.emit('message', JSON.stringify({
+        type: 'stt_result', seq: tick + 1, session_generation: 4, utterance_id: `u${tick}`,
+        lane: 'remote', text: 'partial', is_final: false, start_ms: tick
+      }))
+    }
+    expect(busy.socket.types().filter((type) => type === 'stop')).toHaveLength(1)
+    expect(busy.drained).toEqual([{ acked: 0, waitedMs: 1_500, timedOut: true }])
+    expect(busy.socket.closes).toEqual([{ code: 1000, reason: 'normal' }])
+  })
+
+  it('drain中は音声/flushを送らず、stop要求後に届いた結果はackの根拠にしない(受領者が居ない結果を課金しない)', async () => {
+    vi.useFakeTimers()
+    const { socket, client } = await readyClient()
+    client.stop()
+    client.sendAudio('remote', Buffer.from([0, 0]))
+    client.flush('remote')
+    expect(socket.types()).not.toContain('audio')
+    expect(socket.types()).not.toContain('flush')
+
+    socket.emit('message', JSON.stringify(finalResult(1)))
+    socket.emit('message', JSON.stringify(challenge(1, 2)))
+    expect(socket.types()).toContain('ack')
+    expect(socket.types()).not.toContain('delivery_ack')
+    await vi.advanceTimersByTimeAsync(250)
+    expect(socket.types().slice(-1)).toEqual(['stop'])
+  })
+
+  it('drain中にserverが閉じたら再接続せず即終端し、stopを二重送信しない', async () => {
+    vi.useFakeTimers()
+    const { socket, client, drained } = await readyClient({ reconnectBaseMs: 10 })
+    client.stop()
+    socket.emit('close', 1006, Buffer.from('abnormal'))
+    expect(drained).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(socket.types()).not.toContain('stop')
+    expect(socket.listenerCount('message')).toBe(1)
+    client.stop()
+    expect(drained).toHaveLength(1)
+  })
+
+  it('ready前のstopは従来どおり即座に閉じる', async () => {
+    vi.useFakeTimers()
+    const socket = new FakeSocket()
+    const drained: unknown[] = []
+    const client = new RelayClient({
+      session: { ...session }, accessToken: vi.fn(async () => 'access-token'),
+      socketFactory: () => socket, onEvent: vi.fn(), onUnavailable: vi.fn(),
+      onStopDrained: (summary) => drained.push(summary)
+    })
+    const starting = client.start()
+    await vi.waitFor(() => expect(socket.listenerCount('message')).toBe(1))
+    socket.emit('open')
+    client.stop()
+    await expect(starting).rejects.toThrow('stopped')
+    expect(socket.closes).toEqual([{ code: 1000, reason: 'normal' }])
+    expect(drained).toEqual([])
   })
 })

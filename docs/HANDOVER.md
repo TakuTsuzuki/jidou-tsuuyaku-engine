@@ -40,6 +40,8 @@
 
 閉じたgate(2026-09-06): Boost不可理由のUI常時表示と失敗訳の可視化+再試行導線は[S66](SPECS.md)として実装済み(branch `feat/boost-reason-and-retry`)。実画面の証跡は[RUNLOG-S66](runlogs/RUNLOG-S66-BOOST-REASON-RETRY-2026-09-06.md)。
 
+閉じたgate(2026-09-06): server 0093追従3件=保留中`held_sen`の分離表示[S38-10](SPECS.md)/ AsyncAPI `degraded`の入場後blocker化[S66-3](SPECS.md)/ stop時のdelivery challenge drain[S39-11](SPECS.md)(branch `feat/held-sen-and-stop-flush`)。証跡と未実施の実機手順は[RUNLOG-S38-HELD-SEN](runlogs/RUNLOG-S38-HELD-SEN-2026-09-06.md)。
+
 ## 2. ユーザー(owner)待ち — 催促しない
 
 1. notarytool 資格情報のKeychain profile登録(root OWNER-TODO O-6。証明書自体は取得済み)

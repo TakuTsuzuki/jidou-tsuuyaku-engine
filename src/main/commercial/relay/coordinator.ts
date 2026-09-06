@@ -22,6 +22,8 @@ import {
   decideRelaySessionRetry,
   mapRelaySttResult,
   mapRelayTranslationResult,
+  relayDegradedReasonToUnavailable,
+  type RelayDegradedReason,
   decideRelaySessionEnded,
   relaySessionRetryDelayMs,
   RelayEpochPcmQueue,
@@ -97,6 +99,9 @@ const noopHooks: CommercialRelayHooks = {
   onAvailability: () => undefined,
   onCloudLaneStopped: () => undefined
 }
+
+/** Unavailable reasons announced by the server's `degraded` event (S66-3); only these are closed by `recovered`. */
+const SERVER_DEGRADED_REASONS: ReadonlySet<string> = new Set(['cost_ceiling', 'exposure_gate', 'reserve_failed'])
 
 function sameCloudAttempt(
   left: RelayCloudAttemptEpoch | null,
@@ -196,6 +201,8 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
   private readonly queuedAudio = new RelayEpochPcmQueue()
   private readonly queuedFlush: Array<{ lane: RelayLane; activeEpoch: number }> = []
   private clientEpoch: number | null = null
+  /** The attempt the current client was created for; recovery re-admission must use the same one. */
+  private clientAttempt: RelayCloudAttemptEpoch | null = null
   private clientReady = false
   /** Audio/spend gate. Transport readiness alone never authorizes cloud effects. */
   private cloudEffectEpoch: number | null = null
@@ -214,7 +221,12 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
   ) {
     this.runtimeConfig = dependencies.runtimeConfig ?? commercialRuntimeConfig
     this.createApi = dependencies.createApi ?? ((options) => new RelaySessionApi(options))
-    this.createClient = dependencies.createClient ?? ((options) => new RelayClient(options))
+    this.createClient = dependencies.createClient ?? ((options) => new RelayClient({
+      ...options,
+      onStopDrained: (summary) => {
+        console.info(`[commercial-relay] stop drain: acked ${summary.acked} delivery challenge(s) in ${summary.waitedMs}ms${summary.timedOut ? ' (deadline)' : ''}`)
+      }
+    }))
     const configured = this.runtimeConfig() !== null
     this.state = reduceRelayAvailability(undefined, configured ? { type: 'configured' } : { type: 'disabled' })
     this.sttProvider = {
@@ -329,6 +341,7 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
     this.api?.abortAll?.()
     this.client?.stop()
     this.client = null
+    this.clientAttempt = null
     this.currentSessionId = null
     this.hooks.onUiEvent({ type: 'runway_unavailable' })
     this.meetingId = null
@@ -368,6 +381,7 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
     api?.abortAll?.()
     this.client?.stop()
     this.client = null
+    this.clientAttempt = null
     this.clientEpoch = null
     this.clientReady = false
     this.cloudEffectEpoch = null
@@ -425,6 +439,8 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
       const previousClient = this.client
       const previousId = this.currentSessionId
       this.client = null
+      this.clientAttempt = null
+    this.clientAttempt = null
       this.clientEpoch = null
       this.clientReady = false
       this.currentSessionId = null
@@ -476,43 +492,10 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
         onUnavailable: (reason) => {
           if (this.client === client) this.degrade(reason)
         },
-        onReady: () => {
-          if (this.client !== client || !sameCloudAttempt(this.cloudAttempt, attempt)) return
-          this.clientEpoch = attempt.activeEpoch
-          this.clientReady = true
-          this.setAvailability({ type: 'ready' })
-          this.cloudEffectEpoch = null
-          void Promise.resolve(this.hooks.onCloudAttemptReady?.(attempt.activeEpoch) ?? false)
-            .then((accepted) => {
-              if (!accepted || this.client !== client ||
-                !sameCloudAttempt(this.cloudAttempt, attempt) ||
-                this.clientEpoch !== attempt.activeEpoch || !this.clientReady) {
-                if (this.client === client) {
-                  client.stop()
-                  this.degrade('connection_failed')
-                }
-                this.cloudEffectEpoch = null
-                this.queuedAudio.clear()
-                this.queuedFlush.length = 0
-                return
-              }
-              this.cloudEffectEpoch = attempt.activeEpoch
-              this.flushQueuedAudio(attempt.activeEpoch)
-              this.lastReadyEpoch = attempt.activeEpoch
-            })
-            .catch((error) => {
-              console.warn('[commercial-relay] processing owner rejected ready with an error', error)
-              if (this.client === client) {
-                client.stop()
-                this.degrade('connection_failed')
-              }
-              this.cloudEffectEpoch = null
-              this.queuedAudio.clear()
-              this.queuedFlush.length = 0
-            })
-        }
+        onReady: () => this.admitReadyClient(client, attempt)
       })
       this.client = client
+      this.clientAttempt = attempt
       this.clientEpoch = attempt.activeEpoch
       this.clientReady = false
       try {
@@ -599,6 +582,65 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
     }
   }
 
+  /**
+   * Transport-ready admission shared by the socket's session_ready and by the server's
+   * degraded(recovered) (S66-3): the processing owner re-verifies the same attempt/epoch and only
+   * then re-authorizes cloud effect. Never lends an older epoch's proof.
+   */
+  private admitReadyClient(client: RelayCoordinatorClient, attempt: RelayCloudAttemptEpoch): void {
+    if (this.client !== client || !sameCloudAttempt(this.cloudAttempt, attempt)) return
+    this.clientEpoch = attempt.activeEpoch
+    this.clientReady = true
+    this.setAvailability({ type: 'ready' })
+    this.cloudEffectEpoch = null
+    void Promise.resolve(this.hooks.onCloudAttemptReady?.(attempt.activeEpoch) ?? false)
+      .then((accepted) => {
+        if (!accepted || this.client !== client ||
+          !sameCloudAttempt(this.cloudAttempt, attempt) ||
+          this.clientEpoch !== attempt.activeEpoch || !this.clientReady) {
+          if (this.client === client) {
+            client.stop()
+            this.degrade('connection_failed')
+          }
+          this.cloudEffectEpoch = null
+          this.queuedAudio.clear()
+          this.queuedFlush.length = 0
+          return
+        }
+        this.cloudEffectEpoch = attempt.activeEpoch
+        this.flushQueuedAudio(attempt.activeEpoch)
+        this.lastReadyEpoch = attempt.activeEpoch
+      })
+      .catch((error) => {
+        console.warn('[commercial-relay] processing owner rejected ready with an error', error)
+        if (this.client === client) {
+          client.stop()
+          this.degrade('connection_failed')
+        }
+        this.cloudEffectEpoch = null
+        this.queuedAudio.clear()
+        this.queuedFlush.length = 0
+      })
+  }
+
+  /**
+   * S66-3 AsyncAPI `degraded`: the server could not extend the forwarding reservation. The logical
+   * session stays alive (already reserved runway keeps flowing), so the client is NOT stopped and no
+   * session retry timer starts; the lanes fail over to on-device (S61) and the Boost blocker shows the
+   * reason. `recovered` closes the streak and re-admits the same client/attempt.
+   */
+  private handleDegraded(reason: RelayDegradedReason): void {
+    const client = this.client
+    const attempt = this.clientAttempt
+    if (!client || !attempt) return
+    if (reason === 'recovered') {
+      if (!SERVER_DEGRADED_REASONS.has(this.state.reason ?? '')) return
+      this.admitReadyClient(client, attempt)
+      return
+    }
+    this.degrade(relayDegradedReasonToUnavailable(reason))
+  }
+
   private flush(lane: RelayLane, activeEpoch: number): void {
     if (this.client && this.state.available && this.clientEpoch === activeEpoch && this.cloudEffectEpoch === activeEpoch) {
       this.client.flush(lane)
@@ -665,6 +707,9 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
       case 'usage_evidence':
         this.hooks.onUiEvent({ type: 'usage_evidence' })
         return
+      case 'degraded':
+        this.handleDegraded(event.reason as RelayDegradedReason)
+        return
       case 'translation_gap':
         this.hooks.onUiEvent({ type: 'translation_gap' })
         this.hooks.onMessage('⚠ relay再接続中に復元できない通訳音声区間がありました')
@@ -730,7 +775,8 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
       this.hooks.onCloudAttemptFailed?.(
         activeEpoch,
         reason,
-        reason === 'connection_failed' || reason === 'stale_token' || reason === 'quota_exhausted'
+        reason === 'connection_failed' || reason === 'stale_token' || reason === 'quota_exhausted' ||
+          SERVER_DEGRADED_REASONS.has(reason)
       )
     }
     if (wasAvailable) {
@@ -744,7 +790,9 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
       const copy =
         reason === 'quota_exhausted'
           ? '⚠ クラウド利用枠を使い切ったためクラウド処理を停止し、ローカル処理で会議を継続します'
-          : '⚠ relayへ接続できないためクラウド処理を停止し、ローカル処理で会議を継続します'
+          : SERVER_DEGRADED_REASONS.has(reason)
+            ? '⚠ クラウド処理の上限に達したため端末内処理で会議を継続します。回復すると自動で戻ります'
+            : '⚠ relayへ接続できないためクラウド処理を停止し、ローカル処理で会議を継続します'
       this.hooks.onMessage(copy)
     }
     // Stop authorization follows reason transitions, not only the coarse

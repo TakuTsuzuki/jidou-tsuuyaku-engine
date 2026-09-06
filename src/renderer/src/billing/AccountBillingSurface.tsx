@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { KeyboardEvent, RefObject } from 'react'
 
-import { formatInstant, formatJpy, formatMoneySnapshot } from './format'
+import { balancePresentation, formatInstant, formatJpy } from './format'
 import type {
   BillingEditionResult,
   BillingState,
@@ -183,7 +183,8 @@ export function AccountBillingSurface({
   const purchaseState = billingStateName(state)
   const recovery = state.surface === 'open_recovery'
   const showPurchaseStatus = recovery || purchaseState !== 'idle' || announcement !== null
-  const formattedMoney = money ? formatMoneySnapshot(money, locale) : null
+  const balance = money ? balancePresentation(money, locale, uiLanguage.language) : null
+  const formattedMoney = balance?.available ?? null
   const confirmedAt = money?.kind === 'commercial_balance' && money.freshness.kind !== 'unavailable'
     ? formatInstant(money.freshness.computedAt, locale, timeZone)
     : null
@@ -381,9 +382,15 @@ export function AccountBillingSurface({
         <div className="billing-secondary-grid">
           <section data-billing-section="balance" data-billing-truthful="edition">
             <h3 aria-level={3}>{t('残高', 'Balance')}</h3>
-            {formattedMoney ? (
+            {formattedMoney && balance ? (
               <>
+                {balance.pending && <p className="billing-balance-label">{balance.availableLabel}</p>}
                 <p aria-label={formattedMoney.accessible}>{formattedMoney.visual}</p>
+                {balance.pending && <div data-billing-pending className="billing-pending">
+                  <p className="billing-balance-label">{balance.pending.label}</p>
+                  <p aria-label={balance.pending.accessible}>{balance.pending.visual}</p>
+                  <p className="billing-pending-note">{balance.pending.note}</p>
+                </div>}
                 {money?.kind === 'personal_direct_billing' && <p>{money.providerBillingLabel}</p>}
                 {confirmedAt && <p>{t('最終確認', 'Last confirmed')}: <time dateTime={money?.kind === 'commercial_balance' && money.freshness.kind !== 'unavailable' ? money.freshness.computedAt : undefined}>{confirmedAt.visual}</time></p>}
               </>

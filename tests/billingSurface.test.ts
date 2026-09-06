@@ -11,6 +11,7 @@ import {
   billingErrorCopy
 } from '../src/renderer/src/billing/copy'
 import {
+  balancePresentation,
   billingModeForSpeakPhase,
   createCommercialPurchaseAction,
   createPersonalPurchaseAction,
@@ -28,6 +29,7 @@ import {
 const commercialSnapshot: MoneySnapshot = {
   kind: 'commercial_balance',
   balanceJpy: 1_234,
+  heldSen: 0,
   estimatedSecondsByMode: { listen: 5_400, consecutive: 1_200, simul: 300 },
   warnLevelByMode: { listen: 90, consecutive: 20, simul: 5 },
   freshness: { kind: 'fresh', computedAt: '2026-08-20T12:34:56Z' }
@@ -311,5 +313,55 @@ describe('T103 PurchaseActionPresentation closed union compile fixture', () => {
     // @ts-expect-error raw provider success is deliberately not a public BillingEvent.
     const invalidEvent: BillingEvent = { type: 'PROVIDER_RAW_SUCCESS' }
     expect(invalidEvent).toBeTruthy()
+  })
+})
+
+describe('S38-10 held_sen: 使用済み(確定)と保留中(未確定)を分けて投影する', () => {
+  it('held_senが有るときだけ保留中を出し、上界(切り上げ円)と一文の説明を両言語で持つ', () => {
+    const held: MoneySnapshot = { ...commercialSnapshot, heldSen: 1_250 }
+    const ja = balancePresentation(held, 'ja-JP', 'ja')
+    expect(ja.available).toEqual({ visual: '￥1,234', accessible: '1,234円', applicable: true })
+    expect(ja.availableLabel).toBe('利用できる残高')
+    expect(ja.pending).not.toBeNull()
+    expect(ja.pending!.visual).toBe('最大￥13')
+    expect(ja.pending!.accessible).toContain('13円')
+    expect(ja.pending!.label).toBe('保留中')
+    expect(ja.pending!.note).toMatch(/会議終了時/u)
+    expect(ja.pending!.note).toMatch(/実際の利用を超えて請求されることはありません/u)
+
+    const en = balancePresentation(held, 'en-US', 'en')
+    expect(en.availableLabel).toBe('Available balance')
+    expect(en.pending!.label).toBe('Pending')
+    expect(en.pending!.visual).toBe('up to ¥13')
+    expect(en.pending!.note).toMatch(/meeting ends/u)
+    expect(en.pending!.note).toMatch(/never charged more than/u)
+    // 1銭でも切り捨てで0円にせず、上界として切り上げる(保留額を過小表示しない)
+    expect(balancePresentation({ ...commercialSnapshot, heldSen: 1 }, 'ja-JP', 'ja').pending!.visual).toBe('最大￥1')
+  })
+
+  it('held_sen=0 / 旧serverの欠落(=0) / Personalは保留中を出さない', () => {
+    expect(balancePresentation(commercialSnapshot, 'ja-JP', 'ja').pending).toBeNull()
+    const legacy = parseMoneySnapshot({
+      kind: 'commercial_balance',
+      balanceJpy: 1_234,
+      estimatedSecondsByMode: { listen: 5_400, consecutive: 1_200, simul: 300 },
+      warnLevelByMode: { listen: 90, consecutive: 20, simul: 5 },
+      freshness: { kind: 'fresh', computedAt: '2026-08-20T12:34:56Z' }
+    })
+    expect(legacy).toMatchObject({ kind: 'commercial_balance', heldSen: 0 })
+    expect(balancePresentation(legacy!, 'en-US', 'en').pending).toBeNull()
+    const personal = parseMoneySnapshot({
+      kind: 'personal_direct_billing', balance: 'not_applicable', providerBillingLabel: 'provider'
+    })!
+    const presentation = balancePresentation(personal, 'ja-JP', 'ja')
+    expect(presentation.pending).toBeNull()
+    expect(presentation.available.applicable).toBe(false)
+  })
+
+  it('不正なheldSenは0へ丸めずsnapshot全体を拒否する(S38-7と同じclass)', () => {
+    for (const heldSen of [-1, 1.5, Number.NaN, '100', null, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(parseMoneySnapshot({ ...commercialSnapshot, heldSen })).toBeNull()
+    }
+    expect(parseMoneySnapshot({ ...commercialSnapshot, heldSen: 250 })).toMatchObject({ heldSen: 250 })
   })
 })

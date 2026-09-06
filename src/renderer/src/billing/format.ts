@@ -104,6 +104,54 @@ export function formatMoneySnapshot(snapshot: MoneySnapshot, locale: string): Fo
   }
 }
 
+export interface PendingHoldPresentation {
+  label: string
+  /** Upper bound in whole yen (ceil): a hold is never shown smaller than what could settle. */
+  visual: string
+  accessible: string
+  /** One sentence: settles at meeting end, never charged above actual usage. */
+  note: string
+}
+
+export interface BalancePresentation {
+  availableLabel: string
+  /** Available credit: settled charges are already deducted, open holds excluded. */
+  available: FormattedMoney
+  /** Open holds (`held_sen`). null when there is nothing pending or the edition has no balance. */
+  pending: PendingHoldPresentation | null
+}
+
+/**
+ * S38-10: the one selector that projects a money snapshot into "available" and "pending" for the
+ * balance surface. `held_sen` is money the customer may get back; it is never shown as spent.
+ */
+export function balancePresentation(
+  snapshot: MoneySnapshot,
+  locale: string,
+  language: 'ja' | 'en'
+): BalancePresentation {
+  const t = (ja: string, en: string): string => (language === 'en' ? en : ja)
+  const available = formatMoneySnapshot(snapshot, locale)
+  const heldSen = snapshot.kind === 'commercial_balance' ? snapshot.heldSen : 0
+  if (!Number.isSafeInteger(heldSen) || heldSen <= 0) {
+    return { availableLabel: t('利用できる残高', 'Available balance'), available, pending: null }
+  }
+  const bound = formatJpy(Math.ceil(heldSen / 100), locale)
+  return {
+    availableLabel: t('利用できる残高', 'Available balance'),
+    available,
+    pending: {
+      label: t('保留中', 'Pending'),
+      visual: t(`最大${bound.visual}`, `up to ${bound.visual}`),
+      accessible: t(`保留中は最大${bound.accessible}`, `Pending, up to ${bound.accessible}`),
+      note: t(
+        '会議終了時に実際の利用分だけ確定します。実際の利用を超えて請求されることはありません。',
+        'Settles for actual usage only when the meeting ends. You are never charged more than you used.'
+      )
+    }
+  }
+}
+
 export function warningForMode(snapshot: MoneySnapshot, mode: BillingMode): WarnLevel {
   return snapshot.kind === 'commercial_balance' ? snapshot.warnLevelByMode[mode] : null
 }

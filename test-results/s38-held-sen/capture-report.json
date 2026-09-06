@@ -1,0 +1,74 @@
+[
+  {
+    "name": "ja-light",
+    "locale": "ja-JP",
+    "colorScheme": "light",
+    "width": 1280,
+    "held": 1250,
+    "pendingBlocks": 1,
+    "balanceText": "残高 | 利用できる残高 | ￥1,234 | 保留中 | 最大￥13 | 会議終了時に実際の利用分だけ確定します。実際の利用を超えて請求されることはありません。 | 最終確認: 2026/09/06 9:00:00",
+    "errors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ]
+  },
+  {
+    "name": "ja-dark",
+    "locale": "ja-JP",
+    "colorScheme": "dark",
+    "width": 1280,
+    "held": 1250,
+    "pendingBlocks": 1,
+    "balanceText": "残高 | 利用できる残高 | ￥1,234 | 保留中 | 最大￥13 | 会議終了時に実際の利用分だけ確定します。実際の利用を超えて請求されることはありません。 | 最終確認: 2026/09/06 9:00:00",
+    "errors": []
+  },
+  {
+    "name": "en-light",
+    "locale": "en-US",
+    "colorScheme": "light",
+    "width": 1280,
+    "held": 1250,
+    "pendingBlocks": 1,
+    "balanceText": "Balance | Available balance | ¥1,234 | Pending | up to ¥13 | Settles for actual usage only when the meeting ends. You are never charged more than you used. | Last confirmed: Sep 6, 2026, 9:00:00 AM",
+    "errors": []
+  },
+  {
+    "name": "en-dark",
+    "locale": "en-US",
+    "colorScheme": "dark",
+    "width": 1280,
+    "held": 1250,
+    "pendingBlocks": 1,
+    "balanceText": "Balance | Available balance | ¥1,234 | Pending | up to ¥13 | Settles for actual usage only when the meeting ends. You are never charged more than you used. | Last confirmed: Sep 6, 2026, 9:00:00 AM",
+    "errors": []
+  },
+  {
+    "name": "ja-dark-compact",
+    "locale": "ja-JP",
+    "colorScheme": "dark",
+    "width": 390,
+    "held": 1250,
+    "pendingBlocks": 1,
+    "balanceText": "残高 | 利用できる残高 | ￥1,234 | 保留中 | 最大￥13 | 会議終了時に実際の利用分だけ確定します。実際の利用を超えて請求されることはありません。 | 最終確認: 2026/09/06 9:00:00",
+    "errors": []
+  },
+  {
+    "name": "en-light-compact",
+    "locale": "en-US",
+    "colorScheme": "light",
+    "width": 390,
+    "held": 1250,
+    "pendingBlocks": 1,
+    "balanceText": "Balance | Available balance | ¥1,234 | Pending | up to ¥13 | Settles for actual usage only when the meeting ends. You are never charged more than you used. | Last confirmed: Sep 6, 2026, 9:00:00 AM",
+    "errors": []
+  },
+  {
+    "name": "ja-light-held-zero",
+    "locale": "ja-JP",
+    "colorScheme": "light",
+    "width": 1280,
+    "held": 0,
+    "pendingBlocks": 0,
+    "balanceText": "残高 | ￥1,234 | 最終確認: 2026/09/06 9:00:00",
+    "errors": []
+  }
+]

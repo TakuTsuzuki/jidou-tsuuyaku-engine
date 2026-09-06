@@ -12,7 +12,10 @@ export type Freshness =
 export type MoneySnapshot =
   | {
       kind: 'commercial_balance'
+      /** Available credit (settled charges already deducted, open holds excluded). */
       balanceJpy: number
+      /** S38-10: open reservation holds in sen; pending, never spent. 0 when the server omits it. */
+      heldSen: number
       estimatedSecondsByMode: Record<BillingMode, number>
       warnLevelByMode: Record<BillingMode, WarnLevel>
       freshness: Freshness
@@ -163,6 +166,10 @@ export function parseMoneySnapshot(value: unknown): MoneySnapshot | null {
       : null
   }
   if (value.kind !== 'commercial_balance' || !nonNegativeInteger(value.balanceJpy)) return null
+  // Older servers (and Personal/BYOK, which never sees it) omit held_sen: absent means no holds.
+  // A present but invalid value is the same money-field class as balanceJpy and rejects the snapshot.
+  if (value.heldSen !== undefined && !nonNegativeInteger(value.heldSen)) return null
+  const heldSen = value.heldSen === undefined ? 0 : value.heldSen
   const estimatedSecondsByMode = parseModeNumbers(value.estimatedSecondsByMode)
   const warnLevelByMode = parseModeWarnings(value.warnLevelByMode)
   const freshness = parseFreshness(value.freshness)
@@ -170,6 +177,7 @@ export function parseMoneySnapshot(value: unknown): MoneySnapshot | null {
   return {
     kind: 'commercial_balance',
     balanceJpy: value.balanceJpy,
+    heldSen,
     estimatedSecondsByMode,
     warnLevelByMode,
     freshness

@@ -49,7 +49,7 @@ import {
   CreditExpiryNotificationDedupeStore,
   creditExpiryNotificationPresentation
 } from '../billing/notificationStore'
-import type { CloudCreditExpiryFact } from '../cloudRelayContract'
+import { boostDegradedReasonForRelay, type CloudCreditExpiryFact } from '../cloudRelayContract'
 import { sendToWindow, withUsableWindow } from '../ipcSend'
 import { loadSettings } from '../settings'
 import {
@@ -222,12 +222,7 @@ export function effectiveProcessingMode(saved: ProcessingMode): ProcessingMode {
   return saved === 'cloud' && !getCloudHealth().isActive() ? 'local' : saved
 }
 
-function relayReasonToBoostDegraded(reason: string): BoostDegradedReason {
-  if (reason === 'quota_exhausted') return 'quota_exhausted'
-  if (reason === 'forbidden') return 'account_blocked'
-  if (reason === 'connection_failed' || reason === 'stale_token') return 'connection_failed'
-  return 'service_unavailable'
-}
+const relayReasonToBoostDegraded = boostDegradedReasonForRelay
 
 export function processingSnapshot(): MeetingProcessingState {
   return processingStateOwner?.snapshot() ?? listen?.getStatus().processingState ?? localProcessing({ kind: 'checking' })

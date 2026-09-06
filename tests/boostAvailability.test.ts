@@ -38,7 +38,8 @@ const ENTRY_BLOCKERS: ReadonlyArray<readonly [BoostEntry, string]> = [
 
 const DEGRADED_REASONS: readonly BoostDegradedReason[] = [
   'connection_failed', 'service_unavailable', 'quota_exhausted', 'consent_required',
-  'account_blocked', 'provider_unavailable', 'minutes_unavailable', 'stt_forced_local'
+  'account_blocked', 'provider_unavailable', 'minutes_unavailable', 'stt_forced_local',
+  'cost_ceiling', 'reserve_failed'
 ]
 
 describe('S66-1 Boost不可理由は閉じた判別共用体から一文+一actionへ投影する', () => {
@@ -98,6 +99,29 @@ describe('S66-1 Boost不可理由は閉じた判別共用体から一文+一acti
       }
       expect(processingPresentation(degraded).boostReason?.blocker).toEqual({ stage: 'degraded', reason })
     }
+  })
+
+  it('入場後の縮退理由は両言語で互いに異なる一文を持つ(mutation fence)', () => {
+    for (const language of ['ja', 'en'] as const) {
+      const sentences = DEGRADED_REASONS.map((reason) => {
+        const availability = boostAvailability(degradeBoost(activeState(), reason), language)
+        return availability.kind === 'blocked' ? availability.message : ''
+      })
+      expect(new Set(sentences).size, language).toBe(DEGRADED_REASONS.length)
+    }
+  })
+
+  it('S66-3: 上限/予約失敗はserver主導で自動回復する縮退であり、端末内へ戻す一actionを持つ', () => {
+    for (const reason of ['cost_ceiling', 'reserve_failed'] as const) {
+      const degraded = degradeBoost(activeState(), reason)
+      expect(degraded.kind === 'boost_degraded' && degraded.recovery).toBe('automatic_bounded')
+      for (const language of ['ja', 'en'] as const) {
+        const availability = boostAvailability(degraded, language)
+        expect(availability).toMatchObject({ kind: 'blocked', blocker: { stage: 'degraded', reason }, action: 'leave' })
+      }
+    }
+    expect(boostAvailability(degradeBoost(activeState(), 'cost_ceiling'), 'ja')).toMatchObject({ message: expect.stringMatching(/上限/u) })
+    expect(boostAvailability(degradeBoost(activeState(), 'reserve_failed'), 'en')).toMatchObject({ message: expect.stringMatching(/reserve/iu) })
   })
 
   it('停止確認失敗はleaving段のblockerとして再試行actionを持つ', () => {
