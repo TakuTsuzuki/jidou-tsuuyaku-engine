@@ -21,6 +21,7 @@ import type { SttProvider } from '../pipeline/stt/SttProvider'
 import { LlmTranslator } from '../pipeline/translate/openai'
 import { getMtLane } from '../helperProcesses'
 import type { Translator } from '../pipeline/translate/Translator'
+import { classifyTranslationFailure, type TranslationFailure } from '@shared/translationRetry'
 import { looksLikeRefusal } from '@shared/llmOutput'
 import { getLlm, getProcessingMode } from '../pipeline/llm'
 import { createTts } from '../pipeline/tts'
@@ -76,7 +77,7 @@ export interface ConsecutiveInterpreterDeps {
   admitUtterance(id: string): UtteranceScope | null
   onMessage?(message: string): void
   /** 発言ログ・議事録への記録。idはS4-6送達補正が同一セグメントを上書きするための鍵 */
-  onSpoken?(id: string, source: string, spoken: string): void
+  onSpoken?(id: string, source: string, spoken: string, translationFailure?: TranslationFailure): void
   /**
    * S4-6: 発話1件の送達追跡を開始する(再生決着時にコーディネータがログを補正する)。
    * markersはS15-2の文マーカー(ローカルTTSレーンは空=切り詰めせず注記のみ)
@@ -469,6 +470,7 @@ export class ConsecutiveInterpreter {
     // 翻訳。失敗時は原文をそのまま読み上げ対象にする(無言で落とさない)
     const target = this.deps.targetLang()
     let translated = source
+    let translationFailure: TranslationFailure | undefined
     let translator: Translator | null
     try {
       translator = await this.resolveTranslator()
@@ -508,11 +510,12 @@ export class ConsecutiveInterpreter {
         } else if (process.env.JIDO_DEBUG === '1') {
           console.log(`[dbg] seq translate FAILED class=${contentFreeDebugErrorClass(err)}`)
         }
-        // 翻訳失敗時は原文読み上げにフォールバック
+        // 翻訳失敗時は原文読み上げにフォールバック。S66-2: 失敗は発言ログの同じfailed状態として残す
+        translationFailure = classifyTranslationFailure(err)
       }
     }
     if (!this.commit(scope, 'translation', translated) || this.deps.phaseNow() === 'idle') return
-    await this.speakText(translated, source, scope)
+    await this.speakText(translated, source, scope, translationFailure)
   }
 
   /**
@@ -564,7 +567,12 @@ export class ConsecutiveInterpreter {
     await this.speakText(trimmed, '', scope)
   }
 
-  private async speakText(text: string, source: string, scope: UtteranceScope): Promise<void> {
+  private async speakText(
+    text: string,
+    source: string,
+    scope: UtteranceScope,
+    translationFailure?: TranslationFailure
+  ): Promise<void> {
     if (!this.owns(scope)) return
     if (!text) {
       this.deps.setState({ phase: 'idle' })
@@ -593,7 +601,7 @@ export class ConsecutiveInterpreter {
       if (pair) {
         const id = `me-u${++this.utterSeq}`
         if (!this.commit(scope, 'log', 'spoken')) return
-        this.deps.onSpoken?.(id, pair.source, pair.spoken || pair.source)
+        this.deps.onSpoken?.(id, pair.source, pair.spoken || pair.source, translationFailure)
         if (!this.commit(scope, 'log', 'delivery')) return
         this.deps.beginDelivery?.(id, pair.source, pair.spoken || pair.source, [])
       }

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { HeaderBar } from '../src/renderer/src/components/HeaderBar'
@@ -91,7 +91,7 @@ describe('ヘッダーの高性能モード', () => {
     />)
     const button = screen.getByRole('button', { name: 'ブーストを解除して端末内処理へ戻す' })
     expect(button).toHaveAttribute('aria-pressed', 'true')
-    expect(button).toHaveTextContent('接続を確認しています')
+    expect(screen.getByRole('status', { name: 'ブーストを使えない理由' })).toHaveTextContent('接続を確認しています')
     expect(screen.getByText('ブースト一時停止・クラウド処理停止・ローカルで継続中')).toBeVisible()
     expect(screen.getByRole('switch', { name: '同時通訳' })).toBeDisabled()
   })
@@ -151,5 +151,55 @@ describe('ヘッダーの高性能モード', () => {
     expect(issue).toHaveTextContent('問題があります')
     await user.click(issue)
     expect(onOpenIssue).toHaveBeenCalledOnce()
+  })
+})
+
+describe('S66-1 Boost不可理由はBoostの隣に常時、一文+一actionで出る', () => {
+  const blocked = (entry: Parameters<typeof localProcessing>[0]): MeetingProcessingState => localProcessing(entry)
+
+  it('APIキー未設定は理由と「設定を開く」を出し、actionはBoost押下と同じ経路へ流れる', async () => {
+    const onTogglePerformance = vi.fn()
+    const user = userEvent.setup()
+    render(<HeaderBar
+      {...props}
+      status={status(blocked({ kind: 'action_required', action: 'configure_provider' }))}
+      onTogglePerformance={onTogglePerformance}
+    />)
+    const reason = screen.getByRole('status', { name: 'ブーストを使えない理由' })
+    expect(reason).toHaveTextContent('APIキーが未設定です')
+    expect(reason).toHaveAttribute('data-boost-blocker', 'entry:provider_credential_missing')
+    await user.click(within(reason).getByRole('button', { name: '設定を開く' }))
+    expect(onTogglePerformance).toHaveBeenCalledOnce()
+  })
+
+  it('未ログイン・利用枠なし・オフラインはそれぞれ別の理由とactionになる', () => {
+    const cases: Array<[Parameters<typeof localProcessing>[0], string, string]> = [
+      [{ kind: 'action_required', action: 'login' }, 'entry:signed_out', 'ログイン'],
+      [{ kind: 'action_required', action: 'add_time', secondaryAction: 'view_plans' }, 'entry:no_allowance', '利用時間を追加'],
+      [{ kind: 'unavailable', reason: 'offline', retry: 'bounded' }, 'entry:offline', '再確認']
+    ]
+    for (const [entry, blocker, actionLabel] of cases) {
+      const { unmount } = render(<HeaderBar {...props} status={status(blocked(entry))} onTogglePerformance={vi.fn()} />)
+      const reason = screen.getByRole('status', { name: 'ブーストを使えない理由' })
+      expect(reason).toHaveAttribute('data-boost-blocker', blocker)
+      expect(within(reason).getByRole('button', { name: actionLabel })).toBeVisible()
+      unmount()
+    }
+  })
+
+  it('入場後の縮退も同じ場所へ理由を出す(STT縮退はこの会議中は再入場不可)', () => {
+    const degraded = degradeBoost(boostActiveState(), 'stt_forced_local')
+    render(<HeaderBar {...props} status={status(degraded)} onTogglePerformance={vi.fn()} />)
+    const reason = screen.getByRole('status', { name: 'ブーストを使えない理由' })
+    expect(reason).toHaveAttribute('data-boost-blocker', 'degraded:stt_forced_local')
+    expect(reason).toHaveTextContent('クラウド文字起こしをこの会議では停止しました')
+  })
+
+  it('利用可能・準備済み・稼働中では理由を出さない', () => {
+    for (const state of [localProcessing(boostEntry), boostReadyState(), boostActiveState()]) {
+      const { unmount } = render(<HeaderBar {...props} status={status(state)} onTogglePerformance={vi.fn()} />)
+      expect(screen.queryByRole('status', { name: 'ブーストを使えない理由' })).toBeNull()
+      unmount()
+    }
   })
 })

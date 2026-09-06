@@ -88,6 +88,8 @@ export const IPC = {
     LIVE_MINUTES_GET: 'listen:live-minutes-get',
     /** OD-4: retry a failed background Whisper model acquisition. */
     STT_MODEL_RETRY: 'stt:model-retry',
+    /** S66-2: re-queue one failed segment×language translation through its original lane. */
+    TRANSLATION_RETRY: 'listen:translation-retry',
     /** T103 read-only normalized fixture; main returns data only under the strict E2E parity gate. */
     BILLING_PARITY_FIXTURE: 'billing:parity-fixture',
     /** Personal: fixed offline artifact only; renderer sends kind/version, never href. */

@@ -454,6 +454,36 @@ body {
   opacity: 0.86;
 }
 .performance-toggle:disabled { cursor: wait; opacity: 0.55; }
+/* S66-1: why Boost is not available — one sentence and one action beside the control.
+   Never hidden by width; the compact header grid gives it its own row. */
+.boost-reason {
+  display: inline-flex;
+  min-width: 0;
+  min-height: 34px;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.3;
+}
+.boost-reason.is-degraded,
+.boost-reason.is-leaving { color: var(--warning); }
+.boost-reason > span { min-width: 0; overflow-wrap: anywhere; }
+.boost-reason > button {
+  flex: none;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid var(--control-border);
+  border-radius: 7px;
+  background: var(--surface-raised);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.boost-reason > button:hover { border-color: var(--accent); }
 .simultaneous-toggle {
   position: relative;
   display: inline-flex;
@@ -879,6 +909,28 @@ body {
 .seg-body .ja { color: var(--ja); line-height: 1.5; }
 .seg-body .zh { color: #d9b8f0; line-height: 1.5; }
 .seg-body .pending { color: var(--muted); line-height: 1.5; }
+/* S66-2: failed translation = visible reason + one retry, in place of the missing translated line */
+.seg-body .translation-failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  color: var(--warning);
+  line-height: 1.5;
+}
+.seg-body .translation-failed > button {
+  min-height: 28px;
+  padding: 2px 10px;
+  border: 1px solid var(--control-border);
+  border-radius: 7px;
+  background: var(--surface-raised);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.seg-body .translation-failed > button:hover { border-color: var(--accent); }
 /* S3-6: 未確定(partial)行は言語を問わずグレー表示(旧: .segment.partial .en は英語行のみだった) */
 .seg-body .partial-line { color: var(--muted); }
 /* S44-1: 速報(暫定)訳=確定前で書き換わりうる行。清書(done)で通常表示へ戻る */
@@ -1855,6 +1907,8 @@ body {
   .listen-toggle { grid-area: start; }
   .performance-toggle { grid-area: performance; }
   .simultaneous-toggle { grid-area: simultaneous; }
+  /* Auto-placed full-width row: exists only while a reason exists, so no empty gap otherwise. */
+  .boost-reason { grid-column: 1 / -1; }
   .language-header-controls {
     grid-area: language;
     width: min(100%, 360px);

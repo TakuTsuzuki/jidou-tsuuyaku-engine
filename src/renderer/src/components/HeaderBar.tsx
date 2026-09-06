@@ -94,8 +94,20 @@ export function HeaderBar({
         onClick={onTogglePerformance}
       >
         <span>{t('ブースト', 'Boost')}</span>
-        <small>{processing?.boostDetail ?? t('確認中', 'Checking')}</small>
+        {/* S66-1: when Boost is blocked the sentence lives in the reason element, not twice. */}
+        {!processing?.boostReason && <small>{processing?.boostDetail ?? t('確認中', 'Checking')}</small>}
       </button>
+      {processing?.boostReason && (
+        <span
+          className={`boost-reason is-${processing.boostReason.blocker.stage}`}
+          role="status"
+          aria-label={t('ブーストを使えない理由', 'Why Boost is unavailable')}
+          data-boost-blocker={`${processing.boostReason.blocker.stage}:${processing.boostReason.blocker.reason}`}
+        >
+          <span>{processing.boostReason.message}</span>
+          <button type="button" onClick={onTogglePerformance}>{processing.boostReason.actionLabel}</button>
+        </span>
+      )}
       {processing?.simultaneousVisible && (
         <label className={`simultaneous-toggle ${speakPhase === 'live' ? 'is-active' : ''}`}>
           <span>{t('同時通訳', 'Simultaneous')}</span>

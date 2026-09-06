@@ -24,10 +24,15 @@ export interface CloudHealthState {
   failures: number
   /** 次回プローブまでの待ち時間ms */
   nextProbeDelayMs: number
+  /** S66-1: 直近失敗の原因。online=trueでは常にnull */
+  failureCause: CloudProbeFailureCause | null
 }
 
+/** S66-1: network=到達不能(fetch例外), credential=401/403, service=その他の非2xx */
+export type CloudProbeFailureCause = 'network' | 'credential' | 'service'
+
 export function initialCloudHealthState(): CloudHealthState {
-  return { online: null, failures: 0, nextProbeDelayMs: 0 }
+  return { online: null, failures: 0, nextProbeDelayMs: 0, failureCause: null }
 }
 
 export type CloudProbeResult = 'probe-ok' | 'probe-fail'
@@ -36,18 +41,19 @@ export type CloudProbeResult = 'probe-ok' | 'probe-fail'
 export function reduceCloudHealth(
   state: CloudHealthState,
   result: CloudProbeResult,
-  timings: CloudHealthTimings
+  timings: CloudHealthTimings,
+  cause: CloudProbeFailureCause = 'service'
 ): { state: CloudHealthState; changed: boolean } {
   if (result === 'probe-ok') {
     return {
-      state: { online: true, failures: 0, nextProbeDelayMs: timings.okIntervalMs },
+      state: { online: true, failures: 0, nextProbeDelayMs: timings.okIntervalMs, failureCause: null },
       changed: state.online !== true
     }
   }
   const failures = state.failures + 1
   const delay = Math.min(timings.failBaseMs * 2 ** (failures - 1), timings.failMaxMs)
   return {
-    state: { online: false, failures, nextProbeDelayMs: delay },
+    state: { online: false, failures, nextProbeDelayMs: delay, failureCause: cause },
     changed: state.online !== false
   }
 }

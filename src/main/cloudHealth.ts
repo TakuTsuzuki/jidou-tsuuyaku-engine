@@ -3,7 +3,8 @@ import {
   isCloudActive,
   reduceCloudHealth,
   type CloudHealthState,
-  type CloudHealthTimings
+  type CloudHealthTimings,
+  type CloudProbeFailureCause
 } from '@shared/cloudHealth'
 import { config } from './config'
 import { getOpenAiApiKey } from './credentials'
@@ -40,7 +41,15 @@ export class CloudHealthMonitor {
     if (getOpenAiApiKey() === null) return { kind: 'action_required', action: 'configure_provider' }
     if (this.state.online === null) return { kind: 'checking' }
     if (!this.isActive()) {
-      return { kind: 'unavailable', reason: 'service_unavailable', retry: 'bounded' }
+      // S66-1: the closed blocker reason must tell the user which of three different things to do.
+      if (this.state.failureCause === 'credential') {
+        return { kind: 'action_required', action: 'configure_provider', cause: 'credential_rejected' }
+      }
+      return {
+        kind: 'unavailable',
+        reason: this.state.failureCause === 'network' ? 'offline' : 'service_unavailable',
+        retry: 'bounded'
+      }
     }
     const checkedAt = new Date().toISOString()
     return { kind: 'ready', proofRevision: checkedAt, checkedAt }
@@ -85,6 +94,7 @@ export class CloudHealthMonitor {
     if (this.probing) return
     this.probing = true
     let ok = false
+    let cause: CloudProbeFailureCause = 'service'
     try {
       const apiKey = getOpenAiApiKey()
       if (!apiKey) throw new Error('provider_credential_missing')
@@ -94,13 +104,16 @@ export class CloudHealthMonitor {
         signal: AbortSignal.timeout(config.cloudHealth.probeTimeoutMs)
       })
       ok = res.ok
-    } catch {
+      if (!ok && (res.status === 401 || res.status === 403)) cause = 'credential'
+    } catch (err) {
       ok = false
+      // fetch throws (no DNS / no route / timeout) = this machine cannot reach the network.
+      cause = (err as Error)?.message === 'provider_credential_missing' ? 'service' : 'network'
     } finally {
       this.probing = false
     }
     if (!this.started) return
-    const { state } = reduceCloudHealth(this.state, ok ? 'probe-ok' : 'probe-fail', this.timings)
+    const { state } = reduceCloudHealth(this.state, ok ? 'probe-ok' : 'probe-fail', this.timings, cause)
     this.state = state
     this.emitIfChanged()
     this.schedule(state.nextProbeDelayMs)
