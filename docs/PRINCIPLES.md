@@ -367,7 +367,7 @@ E2E V3(ja→en / en→ja / zh→ja)
 
 **適用箇所**: server(kakigori-server)課金設計の全域(リレー・メータリング・ゲート類。正本=
 `../../server/docs/billing/`、優先順位の設計反映=
-[R10提案](../../server/docs/billing/research/reviews/queue-perf-first-from-engine.md))/ engine側のクラウド縮退・
+R10提案=[server HISTORY](../../server/docs/HISTORY.md)(`git show 869d10a856:docs/billing/research/reviews/queue-perf-first-from-engine.md`))/ engine側のクラウド縮退・
 ゲート設計 / 今後リアルタイム経路に機構を足すすべての判断。判断手順:
 「この機構が止め得るものは何か」→ 会議品質なら非同期化・先行予約・有界受容で置換できないか
 を先に検討し、できない理由を書いてからfail-closedを選ぶ。

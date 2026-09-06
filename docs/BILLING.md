@@ -3,7 +3,7 @@ id: engine/billing-pointer
 type: index
 status: active
 tags: [billing]
-updated: 2026-09-05
+updated: 2026-09-06
 ---
 
 # 決済(課金)— engine側の責務と、設計文書の所在
@@ -18,11 +18,13 @@ updated: 2026-09-05
 ## 設計文書の所在(kakigori-server)
 
 **索引: [server/docs/README.md](../../server/docs/README.md)** — platform正本・製品プロファイル・
-運用・履歴の入口([billing索引](../../server/docs/billing/README.md)は設計書00〜04・調査・レビュー記録)。
+運用・履歴の入口([billing索引](../../server/docs/billing/README.md)は設計書00〜04と現在地)。
 個別の入口は 00([基本設計](../../server/docs/billing/00-BASIC-DESIGN.md))/
 01([詳細設計=契約の正本](../../server/docs/billing/01-DETAILED-DESIGN.md))/
-02([実装計画](../../server/docs/billing/02-IMPLEMENTATION-PLAN.md))/
 04([セキュリティ運用](../../server/docs/billing/04-SECURITY-OPS.md))。
+実装の現在地は[IMPLEMENTATION-STATE](../../server/docs/devplatform/IMPLEMENTATION-STATE.md)。
+調査・レビュー・引き継ぎ・実行記録・旧02実装計画はserver `docs/` から除去済みで、
+[server HISTORY](../../server/docs/HISTORY.md)が索引する(`git show 869d10a856:<path>`)。
 **API契約の機械可読正本**(2026-08-24にrootから移転):
 [openapi.yaml](../../server/docs/contracts/openapi.yaml) /
 [asyncapi.yaml](../../server/docs/contracts/asyncapi.yaml)。
