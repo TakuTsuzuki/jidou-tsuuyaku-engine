@@ -24,6 +24,8 @@ export interface AcousticEchoOptions {
   maxLatencyMs?: number
   maxReferenceSkewMs?: number
   referenceWaitMs?: number
+  /** Buffer render ahead of capture so room echo is causal for the native filter. */
+  referenceLeadMs?: number
   restartDelayMs?: number
   readyTimeoutMs?: number
   onFrame(processed: ArrayBuffer, raw: ArrayBuffer): void
@@ -39,6 +41,10 @@ export interface AcousticEchoCounters {
   processedActive: number
   rawFallback: number
   lateOrInvalid: number
+  referenceMatched: number
+  referenceMissing: number
+  timelineResets: number
+  helperStarts: number
   remoteMeanRms: number
   rawMicMeanRms: number
   processedMeanRms: number
@@ -53,6 +59,7 @@ export class AcousticEchoSession {
   private readonly maxLatencyMs: number
   private readonly maxReferenceSkewMs: number
   private readonly referenceWaitMs: number
+  private readonly referenceLeadMs: number
   private readonly restartDelayMs: number
   private readonly readyTimeoutMs: number
   private readonly onFrame: AcousticEchoOptions['onFrame']
@@ -84,6 +91,10 @@ export class AcousticEchoSession {
     processedActive: 0,
     rawFallback: 0,
     lateOrInvalid: 0,
+    referenceMatched: 0,
+    referenceMissing: 0,
+    timelineResets: 0,
+    helperStarts: 0,
     remoteMeanRms: 0,
     rawMicMeanRms: 0,
     processedMeanRms: 0
@@ -96,7 +107,8 @@ export class AcousticEchoSession {
     this.helperPath = options.helperPath ?? join(appRoot, 'vendor/bin/audio-aec')
     this.maxLatencyMs = options.maxLatencyMs ?? 200
     this.maxReferenceSkewMs = options.maxReferenceSkewMs ?? 250
-    this.referenceWaitMs = options.referenceWaitMs ?? 25
+    this.referenceWaitMs = options.referenceWaitMs ?? 100
+    this.referenceLeadMs = options.referenceLeadMs ?? 50
     this.restartDelayMs = options.restartDelayMs ?? 1_000
     this.readyTimeoutMs = options.readyTimeoutMs ?? 1_000
     this.onFrame = options.onFrame
@@ -187,6 +199,7 @@ export class AcousticEchoSession {
   private launch(): void {
     if (!this.active || this.child || this.restartTimer) return
     const generation = ++this.generation
+    this.counts.helperStarts += 1
     const proc = spawn(this.helperPath, [], { stdio: ['pipe', 'pipe', 'pipe'] })
     this.child = proc
     this.ready = false
@@ -277,8 +290,16 @@ export class AcousticEchoSession {
     const pending = this.pending.get(seq)
     const child = this.child
     if (!pending || pending.sent || !child || !this.ready) return
-    const remote = this.takeClosestRemote(pending.audioTimeMs)
+    const referenceTimeMs = pending.audioTimeMs + this.referenceLeadMs
+    // Consuming an older available reference immediately can make the echo lead
+    // its render signal. Wait for the bounded lookahead before choosing a frame.
+    if (this.referenceLeadMs > 0 && !allowZeroReference &&
+        Date.now() < pending.referenceDeadlineMs &&
+        (this.remoteFrames.at(-1)?.atMs ?? -Infinity) < referenceTimeMs) return
+    const remote = this.takeClosestRemote(referenceTimeMs)
     if (!remote && !allowZeroReference && Date.now() < pending.referenceDeadlineMs) return
+    if (remote) this.counts.referenceMatched += 1
+    else this.counts.referenceMissing += 1
     pending.sent = true
     clearTimeout(pending.referenceTimer)
     const header = Buffer.alloc(PACKET_HEADER_BYTES)
@@ -307,7 +328,9 @@ export class AcousticEchoSession {
       this.remoteFrames = this.remoteFrames.filter((frame) => frame.atMs >= atMs - this.maxReferenceSkewMs)
       return null
     }
-    const [closest] = this.remoteFrames.splice(closestIndex, 1)
+    const closest = this.remoteFrames[closestIndex]
+    // A render stream must not travel backwards after selecting a newer frame.
+    this.remoteFrames.splice(0, closestIndex + 1)
     this.remoteFrames = this.remoteFrames.filter((frame) => frame.atMs >= atMs - this.maxReferenceSkewMs)
     return closest.pcm
   }
@@ -349,6 +372,7 @@ export class AcousticEchoSession {
   }
 
   private resetProtocolTimeline(): void {
+    this.counts.timelineResets += 1
     this.protocolGeneration += 1
     this.remoteFrames = []
     this.fallbackAll()

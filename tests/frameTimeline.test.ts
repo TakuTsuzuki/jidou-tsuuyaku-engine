@@ -23,13 +23,33 @@ describe('S64 capture-owned audio timeline', () => {
     ])
   })
 
-  it('PCM stall後の再開は古いsample clockへ戻さず新しいdiscontinuityになる', () => {
+  it('pipeの配送停止は音声の欠落とみなさず、連続PCMの時刻を維持する', () => {
     let generation = 0
     const timeline = new AudioFrameTimeline(() => ++generation)
     expect(timeline.stampBurst(1, 1_000)[0].streamGeneration).toBe(1)
     expect(timeline.stampBurst(1, 1_050)[0].discontinuity).toBe(false)
     expect(timeline.stampBurst(1, 2_000)).toEqual([
-      { streamGeneration: 2, sequence: 0, audioTimeMs: 2_000, discontinuity: true }
+      { streamGeneration: 1, sequence: 2, audioTimeMs: 1_100, discontinuity: false }
     ])
+  })
+
+  it('30分後の1秒の配送停止とlane別のpipe分割でも時刻差を残さない', () => {
+    let remoteGeneration = 0
+    let micGeneration = 0
+    const remote = new AudioFrameTimeline(() => ++remoteGeneration)
+    const mic = new AudioFrameTimeline(() => ++micGeneration)
+    for (let index = 0; index < 36_000; index += 1) {
+      remote.stampBurst(1, 1_000 + index * 50)
+      mic.stampBurst(1, 1_000 + index * 50)
+    }
+    const resumedAt = 1_000 + 36_019 * 50
+    // 同じ1秒のPCMがremoteは一括、48k micは別々のpipe readで届く。
+    const far = remote.stampBurst(20, resumedAt)
+    const near = [...mic.stampBurst(6, resumedAt), ...mic.stampBurst(14, resumedAt)]
+    expect(near).toEqual(far)
+    for (let index = 1; index <= 1_200; index += 1) {
+      expect(mic.stampBurst(1, resumedAt + index * 50))
+        .toEqual(remote.stampBurst(1, resumedAt + index * 50))
+    }
   })
 })

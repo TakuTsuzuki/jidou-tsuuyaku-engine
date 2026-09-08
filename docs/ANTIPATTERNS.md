@@ -2110,6 +2110,8 @@ Speak/liveは変更しない。capture ownerのsample cadenceで両laneを揃え
 200ms後raw fallbackをexact 1回返す。helper・source・lock・license・offline build receipt・配布binaryを
 単一checkerへ束縛し、「別ブランチでは直っている」を合格証拠に数えない。
 
+**2026-09-08追補**: pipe配送の遅れはPCM欠落を示さない。read分割サイズから片laneのclockを再anchorすると恒久ずれになる。また、手元にある過去のfar-endを即消費すると、mic内のechoが参照より先行してAECが抑制できない。S64の先行参照待ちとsample cadence維持を共有入口で行う。
+
 **同性質の箇所**: 実装済み修正を側枝・worktreeだけで検証し、主軸artifactのsource marker、配布資産、
 起動processを照合しない変更すべて。音響問題をSTT後の文字列、言語ラベル、volume比だけで直そうとする
 経路も同じである。

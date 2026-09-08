@@ -3,7 +3,7 @@ id: engine/runlog-speaker-echo-recovery-2026-09-05
 type: review
 status: active
 tags: [audio, stt, release]
-updated: 2026-09-05
+updated: 2026-09-08
 ---
 
 # RUNLOG — Macスピーカー回り込みの再発調査とAEC復旧
@@ -144,3 +144,40 @@ AEC/STT helperを全て後段で止めるため同じreleaseで修正した。
 
 同時発話の現物を確認するまで「全環境で絶対に誤採用しない」とは表明しない。AEC故障時は真正発話を
 失わないためrawへ縮退する設計であり、その区間は通知とS58-2を補助防壁として使う。
+
+
+## 2026-09-08 長時間利用での再発
+
+稼働Personal PID 64079の内容非依存カウンターを観測した。開始側の累計processedActive=241、
+rawFallback=0、accepted me=1に対し、再発後はprocessedActive=7,703、rawFallback=23、accepted me=78。
+remote/mic累計差は約35 frameで一定。故障時刻の内部参照時刻は既存buildが記録しておらず、
+実行中の失敗がどのclock遷移で始まったかは未確定である。
+
+コード上は二つの欠陥を再現した。
+
+- 30分相当のclock経過後、1秒分の連続PCMをtap側20 frame、mic側6+14 frameに分割配送すると、
+  旧timelineはmicだけを700ms先へ再anchorする。修正はpipe到着遅延による再anchorを撤去し、
+  capture再起動だけを世代境界にする。旧コードで回帰testが失敗、修正でPASS。
+- AECは到着済みの過去の参照を即消費していた。実録音ではmicに入ったechoが同じindexのfar-endより
+  約31〜34ms早く、native filterへ非因果な組を渡していた。参照を50ms先行目標として最大100ms待ち、
+  新しい参照を選んだ後は古い参照へ逆行させない。
+
+OWNERの継続ローカル保存許可後、実スピーカーと同じ内蔵micを30秒診断captureした。
+診断は稼働中アプリと並行した別captureであり、既存プロセス内部のAEC出力を取得したものではない。
+remote 591 frame / mic 590 frame、errors=0。生micは48kを製品関数で16kへ変換、gain=1。
+remote PCM SHA-256=`c67f87ef630d90ecbfb5b6031b5e1aa079b7d4e245d37178ccf139adf2202eb4`、
+mic PCM SHA-256=`c3688d7beb57abe2ba0af3cbdfeddb3a4721b8b3c8e56f957094c593daa86d8a`。
+
+| 同一音声の条件 | 処理frame | 平均processed RMS | RMS≥80 frame | raw fallback |
+|---|---:|---:|---:|---:|
+| 旧参照タイミングによるfresh capture | 590 | 138 | 230 | 0 |
+| native batchで参照を1 frame先行 | 590 | 4.5 | 0 | 0 |
+| 修正した製品sessionへ実測到着時刻でreplay | 590 | 5 | 1 | 0 |
+
+修正sessionのreferenceMatched=589、referenceMissing=1（capture末尾）、timelineResets=0、
+helperStarts=1。PCMは590/590を返した。合成入力を使う実native回帰もPASS。
+これは当該音声の音響抑制の検証であり、今回の本人同時発話・実STT・30分の実デバイスsoakの合格を意味しない。
+参照一致/欠落、timeline reset、helper起動数を内容なしの診断counterへ追加した。
+
+関連8 file / 59 test、typecheckはPASS。稼働中アプリの置換はまだ行っていない。
+両editionのpackage更新には既存S63 OWNER-local corpus gateが残る。

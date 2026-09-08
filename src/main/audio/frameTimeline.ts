@@ -1,7 +1,6 @@
 import { performance } from 'node:perf_hooks'
 
 export const CAPTURE_FRAME_MS = 50
-export const CAPTURE_DISCONTINUITY_MS = 250
 
 export interface AudioFrameTiming {
   streamGeneration: number
@@ -16,24 +15,19 @@ export interface AudioFrameTiming {
 export class AudioFrameTimeline {
   private nextSequence = 0
   private nextAudioTimeMs: number | null = null
-  private streamGeneration: number
+  private readonly streamGeneration: number
 
-  constructor(private readonly nextStreamGeneration: () => number) {
+  constructor(nextStreamGeneration: () => number) {
     this.streamGeneration = nextStreamGeneration()
   }
 
   stampBurst(count: number, arrivedAtMs = performance.now()): AudioFrameTiming[] {
     if (!Number.isInteger(count) || count < 0) throw new Error('invalid frame burst count')
     if (count === 0) return []
-    const expectedTail = this.nextAudioTimeMs === null
-      ? null
-      : this.nextAudioTimeMs + ((count - 1) * CAPTURE_FRAME_MS)
-    if (expectedTail !== null && arrivedAtMs - expectedTail > CAPTURE_DISCONTINUITY_MS) {
-      // Helperが生きたままPCMだけ止まった場合も、古いaudio clockへ復帰させない。
-      this.streamGeneration = this.nextStreamGeneration()
-      this.nextSequence = 0
-      this.nextAudioTimeMs = null
-    }
+    // A delayed pipe read is not evidence of missing samples: the next read may
+    // contain the rest of the backlog. Reanchoring here permanently shifts just
+    // one lane when 48k mic and 16k tap bytes are split into different read sizes.
+    // Only a capture restart (a new timeline) establishes a new generation.
     if (this.nextAudioTimeMs === null) {
       // Anchor the burst tail; each earlier frame is exactly one sample-duration earlier.
       this.nextAudioTimeMs = arrivedAtMs - ((count - 1) * CAPTURE_FRAME_MS)

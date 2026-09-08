@@ -12,7 +12,7 @@ vi.mock('node:child_process', async (importOriginal) => {
 })
 
 import { AEC_FRAME_BYTES, AcousticEchoSession } from '../src/main/audio/acousticEcho'
-import type { AudioFrameTiming } from '../src/main/audio/frameTimeline'
+import { AudioFrameTimeline, type AudioFrameTiming } from '../src/main/audio/frameTimeline'
 
 interface FakeChild extends EventEmitter {
   stdin: PassThrough
@@ -47,11 +47,39 @@ function timing(sequence: number, audioTimeMs = 10_000 + sequence * 50, streamGe
 describe('S64 Listen/me system-audio reference AEC', () => {
   beforeEach(() => spawnMock.mockReset())
 
+  it('既定経路は先行するrenderを待ち、古い参照へ逆行せず本人のPCMを一度ずつ渡す', () => {
+    const child = fakeChild()
+    spawnMock.mockReturnValue(child)
+    const requests: Buffer[] = []
+    const delivered: Buffer[] = []
+    const session = new AcousticEchoSession({ onFrame: (_, raw) => delivered.push(Buffer.from(raw)) })
+    child.stdin.on('data', (request: Buffer) => {
+      requests.push(request)
+      child.stdout.write(Buffer.concat([Buffer.from('JAO1'), request.subarray(4, 16), pcm(1)]))
+    })
+    session.setActive(true)
+    ready(child)
+    session.pushRemote(pcm(100), timing(0, 1_000))
+    session.pushMic(pcm(201), timing(0, 1_042))
+    expect(requests).toHaveLength(0)
+    session.pushRemote(pcm(101), timing(1, 1_050))
+    expect(requests).toHaveLength(0)
+    session.pushRemote(pcm(102), timing(2, 1_100))
+    expect(requests[0].readInt16LE(16)).toBe(102)
+    session.pushMic(pcm(202), timing(1, 1_092))
+    expect(requests).toHaveLength(1)
+    session.pushRemote(pcm(103), timing(3, 1_150))
+    expect(requests[1].readInt16LE(16)).toBe(103)
+    expect(delivered).toEqual([pcm(201), pcm(202)])
+    expect(session.counters()).toMatchObject({ referenceMatched: 2, referenceMissing: 0, rawFallback: 0 })
+    session.stop()
+  })
+
   it('同時刻のremote+micを1回だけ処理し、分断stdoutを再結合する', () => {
     const child = fakeChild()
     spawnMock.mockReturnValue(child)
     const delivered: Array<{ processed: Buffer; raw: Buffer }> = []
-    const session = new AcousticEchoSession({
+    const session = new AcousticEchoSession({ referenceLeadMs: 0,
       helperPath: '/tmp/audio-aec',
       onFrame: (processed, raw) => delivered.push({
         processed: Buffer.from(processed), raw: Buffer.from(raw)
@@ -79,6 +107,7 @@ describe('S64 Listen/me system-audio reference AEC', () => {
       micInput: 1, rawMicActive: 1,
       processed: 1, processedActive: 1,
       rawFallback: 0, lateOrInvalid: 0,
+      referenceMatched: 1, referenceMissing: 0, timelineResets: 0, helperStarts: 1,
       remoteMeanRms: 1_000, rawMicMeanRms: 2_000, processedMeanRms: 123
     })
     session.stop()
@@ -92,7 +121,7 @@ describe('S64 Listen/me system-audio reference AEC', () => {
       const delivered: Buffer[] = []
       let request = Buffer.alloc(0)
       child.stdin.on('data', (chunk: Buffer) => { request = Buffer.concat([request, chunk]) })
-      const session = new AcousticEchoSession({
+      const session = new AcousticEchoSession({ referenceLeadMs: 0,
         helperPath: '/tmp/audio-aec', maxLatencyMs: 200,
         onFrame: (processed) => delivered.push(Buffer.from(processed))
       })
@@ -109,6 +138,7 @@ describe('S64 Listen/me system-audio reference AEC', () => {
         micInput: 1, rawMicActive: 1,
         processed: 0, processedActive: 0,
         rawFallback: 1, lateOrInvalid: 1,
+        referenceMatched: 0, referenceMissing: 1, timelineResets: 0, helperStarts: 1,
         remoteMeanRms: 0, rawMicMeanRms: 999, processedMeanRms: 0
       })
       session.stop()
@@ -124,7 +154,7 @@ describe('S64 Listen/me system-audio reference AEC', () => {
       const second = fakeChild()
       spawnMock.mockReturnValueOnce(first).mockReturnValueOnce(second)
       const delivered: Buffer[] = []
-      const session = new AcousticEchoSession({
+      const session = new AcousticEchoSession({ referenceLeadMs: 0,
         helperPath: '/tmp/audio-aec', restartDelayMs: 50,
         onFrame: (processed) => delivered.push(Buffer.from(processed))
       })
@@ -148,7 +178,7 @@ describe('S64 Listen/me system-audio reference AEC', () => {
       const first = fakeChild()
       const second = fakeChild()
       spawnMock.mockReturnValueOnce(first).mockReturnValueOnce(second)
-      const session = new AcousticEchoSession({
+      const session = new AcousticEchoSession({ referenceLeadMs: 0,
         helperPath: '/tmp/audio-aec', readyTimeoutMs: 40, restartDelayMs: 30,
         onFrame: () => {}
       })
@@ -170,7 +200,7 @@ describe('S64 Listen/me system-audio reference AEC', () => {
 
   it('非Listen中はhelperを起動せず、micをそのまま一度だけ通す', () => {
     const delivered: Buffer[] = []
-    const session = new AcousticEchoSession({
+    const session = new AcousticEchoSession({ referenceLeadMs: 0,
       helperPath: '/tmp/audio-aec',
       onFrame: (processed) => delivered.push(Buffer.from(processed))
     })
@@ -186,7 +216,7 @@ describe('S64 Listen/me system-audio reference AEC', () => {
     spawnMock.mockReturnValue(child)
     let request = Buffer.alloc(0)
     child.stdin.on('data', (chunk: Buffer) => { request = Buffer.concat([request, chunk]) })
-    const session = new AcousticEchoSession({
+    const session = new AcousticEchoSession({ referenceLeadMs: 0,
       helperPath: '/tmp/audio-aec', maxReferenceSkewMs: 20, referenceWaitMs: 0,
       onFrame: () => {}
     })
@@ -203,7 +233,7 @@ describe('S64 Listen/me system-audio reference AEC', () => {
     spawnMock.mockReturnValue(child)
     let request = Buffer.alloc(0)
     child.stdin.on('data', (chunk: Buffer) => { request = Buffer.concat([request, chunk]) })
-    const session = new AcousticEchoSession({
+    const session = new AcousticEchoSession({ referenceLeadMs: 0,
       helperPath: '/tmp/audio-aec', onFrame: () => {}
     })
     session.setActive(true)
@@ -227,7 +257,7 @@ describe('S64 Listen/me system-audio reference AEC', () => {
     spawnMock.mockReturnValue(child)
     let request = Buffer.alloc(0)
     child.stdin.on('data', (chunk: Buffer) => { request = Buffer.concat([request, chunk]) })
-    const session = new AcousticEchoSession({ helperPath: '/tmp/audio-aec', onFrame: () => {} })
+    const session = new AcousticEchoSession({ referenceLeadMs: 0, helperPath: '/tmp/audio-aec', onFrame: () => {} })
     session.setActive(true)
     ready(child)
     session.pushRemote(pcm(121), timing(5, 11_000))
@@ -243,7 +273,7 @@ describe('S64 Listen/me system-audio reference AEC', () => {
       spawnMock.mockReturnValue(child)
       let request = Buffer.alloc(0)
       child.stdin.on('data', (chunk: Buffer) => { request = Buffer.concat([request, chunk]) })
-      const session = new AcousticEchoSession({
+      const session = new AcousticEchoSession({ referenceLeadMs: 0,
         helperPath: '/tmp/audio-aec', referenceWaitMs: 25, onFrame: () => {}
       })
       session.setActive(true)
@@ -270,7 +300,7 @@ describe('S64 Listen/me system-audio reference AEC', () => {
     const delivered: Buffer[] = []
     let request = Buffer.alloc(0)
     child.stdin.on('data', (chunk: Buffer) => { request = Buffer.concat([request, chunk]) })
-    const session = new AcousticEchoSession({
+    const session = new AcousticEchoSession({ referenceLeadMs: 0,
       helperPath: '/tmp/audio-aec', referenceWaitMs: 1_000,
       onFrame: (processed) => delivered.push(Buffer.from(processed))
     })
@@ -291,7 +321,7 @@ describe('S64 Listen/me system-audio reference AEC', () => {
     spawnMock.mockReturnValue(child)
     let request = Buffer.alloc(0)
     child.stdin.on('data', (chunk: Buffer) => { request = Buffer.concat([request, chunk]) })
-    const session = new AcousticEchoSession({ helperPath: '/tmp/audio-aec', onFrame: () => {} })
+    const session = new AcousticEchoSession({ referenceLeadMs: 0, helperPath: '/tmp/audio-aec', onFrame: () => {} })
     session.setActive(true)
     ready(child)
 
@@ -320,7 +350,7 @@ describe('S64 Listen/me system-audio reference AEC', () => {
       const delivered: Buffer[] = []
       let requestBytes = 0
       first.stdin.on('data', (chunk: Buffer) => { requestBytes += chunk.byteLength })
-      const session = new AcousticEchoSession({
+      const session = new AcousticEchoSession({ referenceLeadMs: 0,
         helperPath: '/tmp/audio-aec', maxLatencyMs: 40, restartDelayMs: 20,
         onFrame: (processed) => delivered.push(Buffer.from(processed))
       })
@@ -365,7 +395,7 @@ describe('S64 Listen/me system-audio reference AEC', () => {
         const delivered: Buffer[] = []
         let request = Buffer.alloc(0)
         first.stdin.on('data', (chunk: Buffer) => { request = Buffer.concat([request, chunk]) })
-        const session = new AcousticEchoSession({
+        const session = new AcousticEchoSession({ referenceLeadMs: 0,
           helperPath: '/tmp/audio-aec', restartDelayMs: 20, referenceWaitMs: 0,
           onFrame: (processed) => delivered.push(Buffer.from(processed))
         })
@@ -403,7 +433,7 @@ describe('S64 Listen/me system-audio reference AEC', () => {
       const delivered: Buffer[] = []
       let request = Buffer.alloc(0)
       first.stdin.on('data', (chunk: Buffer) => { request = Buffer.concat([request, chunk]) })
-      const session = new AcousticEchoSession({
+      const session = new AcousticEchoSession({ referenceLeadMs: 0,
         helperPath: '/tmp/audio-aec', restartDelayMs: 20, referenceWaitMs: 0,
         onFrame: (processed) => delivered.push(Buffer.from(processed))
       })
@@ -432,6 +462,80 @@ describe('S64 Listen/me system-audio reference AEC', () => {
 })
 
 describe('S64 packaged audio-aec binary protocol', () => {
+  it('30分のclock経過後にpipe配送が止まっても、実AECへ連続した参照を送り抑制を維持する', () => {
+    let farGeneration = 0
+    let nearGeneration = 0
+    const farClock = new AudioFrameTimeline(() => ++farGeneration)
+    const nearClock = new AudioFrameTimeline(() => ++nearGeneration)
+    for (let index = 0; index < 36_000; index += 1) {
+      farClock.stampBurst(1, 1_000 + index * 50)
+      nearClock.stampBurst(1, 1_000 + index * 50)
+    }
+    const child = fakeChild()
+    spawnMock.mockReturnValue(child)
+    const requests: Buffer[] = []
+    let deliveries = 0
+    const session = new AcousticEchoSession({ referenceLeadMs: 0, referenceWaitMs: 0, onFrame: () => { deliveries++ } })
+    child.stdin.on('data', (request: Buffer) => {
+      requests.push(Buffer.from(request))
+      // Transport acknowledgement only; the actual native DSP runs below.
+      child.stdout.write(Buffer.concat([Buffer.from('JAO1'), request.subarray(4, 16), pcm(0)]))
+    })
+    let seed = 7
+    let filtered = 0
+    const far = Array.from({ length: 1_200 }, () => {
+      const frame = Buffer.alloc(AEC_FRAME_BYTES)
+      for (let offset = 0; offset < frame.length; offset += 2) {
+        seed = (Math.imul(seed, 1_664_525) + 1_013_904_223) >>> 0
+        filtered = filtered * 0.8 + (seed / 0x1_0000_0000 - 0.5) * 4_000
+        frame.writeInt16LE(Math.round(filtered), offset)
+      }
+      return frame
+    })
+    const mic = far.map((_, index) => {
+      const frame = Buffer.alloc(AEC_FRAME_BYTES)
+      // A 50ms acoustic delay; no recording or audio device is used.
+      if (index > 0) for (let offset = 0; offset < frame.length; offset += 2) {
+        frame.writeInt16LE(Math.round(far[index - 1].readInt16LE(offset) * 0.4), offset)
+      }
+      return frame
+    })
+    session.setActive(true)
+    ready(child)
+    for (let index = 0; index < far.length; index += 1) {
+      const arrivedAt = 1_801_000 + index * 50
+      if (index === 200) {
+        const resumedAt = arrivedAt + 950
+        const farTimes = farClock.stampBurst(20, resumedAt)
+        const nearTimes = [...nearClock.stampBurst(6, resumedAt), ...nearClock.stampBurst(14, resumedAt)]
+        for (let n = 0; n < 20; n++) session.pushRemote(far[index + n], farTimes[n])
+        for (let n = 0; n < 20; n++) session.pushMic(mic[index + n], nearTimes[n])
+        index += 19
+      } else {
+        session.pushRemote(far[index], farClock.stampBurst(1, arrivedAt)[0])
+        session.pushMic(mic[index], nearClock.stampBurst(1, arrivedAt)[0])
+      }
+    }
+    const counters = session.counters()
+    session.stop()
+    const run = spawnSync(join(process.cwd(), 'vendor/bin/audio-aec'), [], {
+      input: Buffer.concat(requests), maxBuffer: 8 * 1024 * 1024
+    })
+    expect(run.status).toBe(0)
+    expect(deliveries).toBe(far.length)
+    expect(run.stdout).toHaveLength(far.length * (16 + AEC_FRAME_BYTES))
+    let rawEnergy = 0
+    let processedEnergy = 0
+    for (let index = 400; index < far.length; index += 1) {
+      for (let offset = 0; offset < AEC_FRAME_BYTES; offset += 2) {
+        rawEnergy += mic[index].readInt16LE(offset) ** 2
+        processedEnergy += run.stdout.readInt16LE(index * (16 + AEC_FRAME_BYTES) + 16 + offset) ** 2
+      }
+    }
+    expect(Math.sqrt(processedEnergy / rawEnergy)).toBeLessThan(0.1)
+    expect(counters).toMatchObject({ referenceMatched: 1_200, referenceMissing: 0, timelineResets: 0, rawFallback: 0 })
+  })
+
   it('materialized helper self-testとzero pair protocolが成立する', () => {
     const helper = join(process.cwd(), 'vendor/bin/audio-aec')
     const selfTest = spawnSync(helper, ['--self-test'], { encoding: 'utf8' })

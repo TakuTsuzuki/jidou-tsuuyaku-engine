@@ -334,7 +334,7 @@ export const config = {
     acousticEcho: {
       maxLatencyMs: 200,
       maxReferenceSkewMs: 250,
-      referenceWaitMs: 25,
+      referenceWaitMs: 100,
       restartDelayMs: 1_000,
       readyTimeoutMs: 1_000,
       /** 実YouTube無発話=0、同時発話=保持のA/Bから固定したme専用下限。 */
