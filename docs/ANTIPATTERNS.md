@@ -2164,6 +2164,7 @@ rawや本文をGit・外部へ出さずに、同一端末内で実行できる�
 **同性質の箇所**: remote/meの共通イベント処理に適用。Apple/Whisperの原文に同じ修正が効く。TranscriptPaneとCaptionRailは既に原文を独立表示し、REMOVEを処理するため変更不要。cloud安定化assemblerの確定規則も変更しない。
 **検証**: `translationStateResend.test.ts`で英語remote/中国語me、翻訳完了/実行中の4条件が修正前に「暫定行がない」で失敗し、修正後に成功。途中原文の同期到達・更新、既存行の保持、final結合時の重複削除を実renderer reducerで確認する。実Apple STTの合成連続音声チェックは`JIDO_TEST_APPLE_TRANSCRIPT=1 npm test -- tests/translationStateResend.test.ts`。検証プロセスの音声認識許可が未決定のため、2026-09-08の実STTによる到達時間は未検証。
 **実行記録(2026-09-08、基点`2119431`、Node 20.19.3)**: 関連7ファイル84件PASS。`npm test`は230ファイルPASS、残る4ファイルはsandboxのsocket/Swift cache制限とtimeoutで失敗したが、通常権限での再走は4ファイル61件PASS。`npm run typecheck`と`npm run build`はPASS。`test:e2e:local`は既存アプリが8299を使用中のため開始前に停止。worktree文書checkerはserverの`lanes/v2-build.md`を合成ルートに含めないため5件失敗し、root checkerはPASS。
+**edition反映(2026-09-08)**: `d46aefb`から`build:compile:personal`と`build:compile:commercial`を実行して両方PASS。両main bundleで原文送信が結合判定より先にあることを現物確認し、`dist/caption-compile/<edition>/build-receipt.json`にSHA-256を保存した。Commercialの関連3ファイル23件もPASS(実Apple STTの1件は既定skip)。`.app`再生成は必須`gate:local-corpus`が`owner_local_corpus_environment_missing`でREDのため未実施。インストール済みappは差し替えていない。
 **実機確認手順**: 修正コードで開発アプリを再起動し、端末内・相手英語/自分日本語で複数文を連続入力する。前段落確定後も次の原文が暫定行として更新され、確定時に結合して暫定行が残らないことを確認する。上記の実STTチェックは音声認識許可済みの実行環境で再走する。
 **前提**: STT partialは後で修正可能な速報として表示する。認識器からpartialが届くまでの遅延をこの修正の効果に含めない。
 
