@@ -55,6 +55,8 @@ export interface FmChatParams {
   max_completion_tokens?: number
   response_format?: { type: 'json_object' }
   temperature?: number
+  /** Private native adapter format; never sent to a cloud provider. */
+  structuredOutput?: 'minutes-v1'
 }
 
 export interface FmRequest {
@@ -62,6 +64,7 @@ export interface FmRequest {
   prompt: string
   maxTokens?: number
   temperature: number
+  structuredOutput?: 'minutes-v1'
 }
 
 /**
@@ -71,6 +74,9 @@ export interface FmRequest {
  * 各consumerが意味単位で分割できるよう、ここでは生成前に明示失敗する。
  */
 export function buildFmRequest(params: FmChatParams, opts: AppleFmOptions): FmRequest {
+  if (params.stream && params.structuredOutput) {
+    throw new Error('structured minutes require a complete non-streaming response')
+  }
   const system = params.messages
     .filter((m) => m.role === 'system')
     .map((m) => m.content)
@@ -87,6 +93,7 @@ export function buildFmRequest(params: FmChatParams, opts: AppleFmOptions): FmRe
     system,
     prompt,
     maxTokens,
+    ...(params.structuredOutput ? { structuredOutput: params.structuredOutput } : {}),
     temperature: params.temperature ?? opts.temperature
   }
 }
@@ -301,8 +308,11 @@ export class AppleFmClient {
       timer = setTimeout(() => {
         error = new Error('llm-apple inactivity timeout')
         this.pending.delete(id)
+        this.child?.stdin.write(JSON.stringify({ id, cancel: true }) + '\n')
         notify()
-      }, this.opts.inactivityTimeoutMs)
+      // Guided generation reports complete partial fields less frequently than
+      // text deltas, especially while the on-device model is busy with other on-device work.
+      }, this.opts.inactivityTimeoutMs * (req.structuredOutput ? 3 : 1))
     }
     this.pending.set(id, {
       onDelta: (text) => {
@@ -338,7 +348,8 @@ export class AppleFmClient {
         system: req.system,
         prompt: req.prompt,
         ...(req.maxTokens !== undefined ? { maxTokens: req.maxTokens } : {}),
-        temperature: req.temperature
+        temperature: req.temperature,
+        ...(req.structuredOutput ? { structuredOutput: req.structuredOutput } : {})
       }) + '\n'
     )
     try {

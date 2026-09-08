@@ -20,11 +20,11 @@ export function isMinutesDetail(value: unknown): value is MinutesDetail {
 export function minutesDetailInstruction(detail: MinutesDetail): string {
   switch (detail) {
     case 'concise':
-      return '記述粒度は簡潔。概要は1〜2行、各リストは重要度順に最大3件、各項目は1文にする。'
+      return '記述粒度は簡潔。会話全体の各話題を保持し、各話題の要点・結論を1文にする。'
     case 'detailed':
-      return '記述粒度は詳細。概要は4〜8行、各リストは重要度順に最大12件。背景・対立点・根拠・条件・担当・期限を、発言ログに根拠がある範囲で残す。'
+      return '記述粒度は詳細。会話全体の各話題を保持する。背景・対立点・根拠・条件・担当・期限を、発言ログに根拠がある範囲で残す。'
     default:
-      return '記述粒度は標準。概要は2〜4行、各リストは重要度順に最大6件。主要な背景と結論が分かる1〜2文にする。'
+      return '記述粒度は標準。会話全体の各話題を保持する。主要な背景と結論が分かる1〜2文にする。'
   }
 }
 

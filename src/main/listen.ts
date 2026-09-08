@@ -76,7 +76,7 @@ import { mergeText, shouldMerge } from '@shared/segmentMerge'
 import { ProvisionalTranslator } from './pipeline/translate/provisional'
 import { TranscriptAssembler } from '@shared/transcriptAssembler'
 import { meetingStamp, pad2 } from '@shared/stamp'
-import { renderTranscriptMarkdown } from '@shared/transcriptMarkdown'
+import { renderTranscriptMarkdown, renderMinutesWithTranscript } from '@shared/transcriptMarkdown'
 import {
   forceResumeLimitMs,
   pauseStart,
@@ -2280,6 +2280,8 @@ export class ListenPipeline {
       cfg
     )
     if (!allowed) return
+    // Continuous speech must not postpone an already scheduled update forever.
+    if (this.liveTimer && !immediate) return
     if (this.liveTimer) clearTimeout(this.liveTimer)
     const threadGeneration = this.threadGeneration
     const generator = this.liveMinutes
@@ -2287,6 +2289,7 @@ export class ListenPipeline {
     const requestedDetail = this.minutesDetail
     this.liveTimer = setTimeout(
       async () => {
+        this.liveTimer = null
         if (threadGeneration !== this.threadGeneration) return
         if (this.providerEffectsBlockedUntilProcessingCommit) {
           if (rebuild || this.pendingLiveMinutesRefresh === 'none') {
@@ -2295,11 +2298,9 @@ export class ListenPipeline {
           return
         }
         if (this.liveBusy) {
-          // 自動更新は次周期へ任せる。即時要求はrebuild優先で1件に畳む。
-          if (immediate) {
-            if (rebuild || this.pendingLiveMinutesRefresh === 'none') {
-              this.pendingLiveMinutesRefresh = rebuild ? 'rebuild' : 'project'
-            }
+          // Keep one follow-up for source arriving while generation is running.
+          if (rebuild || this.pendingLiveMinutesRefresh === 'none') {
+            this.pendingLiveMinutesRefresh = rebuild ? 'rebuild' : 'project'
           }
           return
         }
@@ -2307,7 +2308,7 @@ export class ListenPipeline {
         this.lastLiveMinutesAtMs = Date.now()
         try {
           const live = await generator.update(this.langs.myLang, requestedDetail, {
-            // S49: 定期更新は新着suffix、全体更新だけ先頭から台帳を再構築する。
+            // S49: 定期更新は未変更chunkを再利用し、全体更新は全chunkを再生成する。
             rebuild
           })
           if (threadGeneration !== this.threadGeneration) return
@@ -2547,7 +2548,6 @@ export class ListenPipeline {
     const titleBase = `${stamp} ${this.store.brief.agenda || '会議議事録'} ${pad2(now.getHours())}${pad2(now.getMinutes())}`
 
     const durationMin = Math.max(1, Math.round((segs.at(-1)?.endMs ?? 0) / 60000))
-    const transcript = renderTranscriptMarkdown(segs)
 
     const participants = this.store.brief.participants
     const body = [
@@ -2557,11 +2557,7 @@ export class ListenPipeline {
       `- 言語: 相手=${LANG_LABEL[this.langs.meetingLang]} / 自分=${LANG_LABEL[this.langs.myLang]}`,
       ...(participants ? [`- 参加者: ${participants}`] : []),
       '',
-      minutes,
-      '',
-      '## 文字起こし全文',
-      '',
-      transcript,
+      renderMinutesWithTranscript(minutes, segs),
       ''
     ].join('\n')
 

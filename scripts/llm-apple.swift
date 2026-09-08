@@ -86,12 +86,83 @@ final class JobTable {
 }
 
 @available(macOS 26.0, *)
-func handleRequest(id: Int, system: String, prompt: String, maxTokens: Int?, temperature: Double?) async {
+@Generable
+struct MinutesEntry {
+  @Guide(description: "One concrete statement in the requested output language, without repetition")
+  var text: String
+  var speaker: String
+  @Guide(.minimumCount(1), .maximumCount(20))
+  var evidenceIds: [String]
+}
+
+@available(macOS 26.0, *)
+@Generable
+struct MinutesTopic {
+  @Guide(description: "Specific topic name in the requested output language")
+  var title: String
+  @Guide(description: "One short sentence with the main point or conclusion")
+  var synopsis: String
+  @Guide(description: "Two concise sentences explaining the actual discussion, at most 160 Japanese characters; never repeat a sentence")
+  var summary: String
+  @Guide(.minimumCount(1), .maximumCount(20))
+  var evidenceIds: [String]
+  @Guide(description: "Concrete reasons or explanations supported by the evidence")
+  @Guide(.minimumCount(1), .maximumCount(2))
+  var details: [MinutesEntry]
+}
+
+@available(macOS 26.0, *)
+@Generable
+struct MinutesAction {
+  var text: String
+  var speaker: String
+  @Guide(description: "Actual task owner from evidence, or 未定")
+  var owner: String
+  @Guide(description: "Explicit deadline from evidence, or 未定")
+  var deadline: String
+  @Guide(.minimumCount(1), .maximumCount(20))
+  var evidenceIds: [String]
+}
+
+@available(macOS 26.0, *)
+@Generable
+struct StructuredMinutes {
+  @Guide(.minimumCount(1), .maximumCount(4))
+  var sections: [MinutesTopic]
+  @Guide(description: "Only explicit agreements; empty if none")
+  @Guide(.maximumCount(3))
+  var decisions: [MinutesEntry]
+  @Guide(description: "Only actual commitments or requests; empty if none")
+  @Guide(.maximumCount(3))
+  var actions: [MinutesAction]
+  @Guide(description: "Only unresolved questions; empty if none")
+  @Guide(.maximumCount(3))
+  var questions: [MinutesEntry]
+}
+
+@available(macOS 26.0, *)
+func handleRequest(id: Int, system: String, prompt: String, maxTokens: Int?, temperature: Double?, structuredOutput: String?) async {
   do {
     let session = system.isEmpty
       ? LanguageModelSession()
       : LanguageModelSession(instructions: system)
     let options = GenerationOptions(temperature: temperature, maximumResponseTokens: maxTokens)
+    if structuredOutput == "minutes-v1" {
+      // Guided decoding and the schema together keep the result structurally complete.
+      let stream = session.streamResponse(to: prompt, generating: StructuredMinutes.self,
+        includeSchemaInPrompt: true, options: options)
+      var latest = ""
+      for try await snapshot in stream {
+        // Typed partial snapshots may revise earlier fields. Never concatenate
+        // them. Empty deltas keep the client's inactivity deadline alive.
+        latest = snapshot.rawContent.jsonString
+        emitLine(["id": id, "delta": ""])
+      }
+      let complete = try StructuredMinutes(GeneratedContent(json: latest))
+      emitLine(["id": id, "delta": complete.generatedContent.jsonString])
+      emitLine(["id": id, "done": true])
+      return
+    }
     let stream = session.streamResponse(to: prompt, options: options)
     var previous = ""
     for try await snapshot in stream {
@@ -141,7 +212,8 @@ func runServe() {
     let temperature = request["temperature"] as? Double
     let task = Task {
       await handleRequest(
-        id: id, system: system, prompt: prompt, maxTokens: maxTokens, temperature: temperature)
+        id: id, system: system, prompt: prompt, maxTokens: maxTokens, temperature: temperature,
+        structuredOutput: request["structuredOutput"] as? String)
       jobs.remove(id)
     }
     jobs.add(id, task)

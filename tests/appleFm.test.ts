@@ -28,6 +28,12 @@ const baseOpts: AppleFmOptions = {
 }
 
 describe('S30-1 buildFmRequest(OpenAI形状→FM要求の純変換)', () => {
+  it('議事録だけがnativeの型付き生成を要求する', () => {
+    expect(buildFmRequest({ model: 'apple-fm', structuredOutput: 'minutes-v1', messages: [] }, baseOpts))
+      .toHaveProperty('structuredOutput', 'minutes-v1')
+    expect(buildFmRequest({ model: 'apple-fm', messages: [] }, baseOpts))
+      .not.toHaveProperty('structuredOutput')
+  })
   it('systemを統合し、非systemメッセージを結合してpromptにする', () => {
     const req = buildFmRequest(
       {
@@ -91,10 +97,22 @@ writeFileSync(
 const readline = require('node:readline')
 const rl = readline.createInterface({ input: process.stdin })
 console.log(JSON.stringify({ type: 'ready' }))
+let blocked = null
 rl.on('line', (line) => {
   if (!line.trim()) return
   const req = JSON.parse(line)
-  if (req.cancel) return
+  if (req.cancel) { if (blocked === req.id) blocked = null; return }
+  if (req.prompt.includes('HANG')) { blocked = req.id; return }
+  if (blocked !== null) {
+    console.log(JSON.stringify({ id: req.id, error: 'orphaned generation still running' }))
+    return
+  }
+  if (req.structuredOutput === 'minutes-v1') {
+    console.log(JSON.stringify({ id: req.id, delta: '' }))
+    console.log(JSON.stringify({ id: req.id, delta: '{"sections":[]}' }))
+    console.log(JSON.stringify({ id: req.id, done: true }))
+    return
+  }
   if (req.prompt.includes('ERROR')) {
     console.log(JSON.stringify({ id: req.id, error: 'guardrail violation' }))
     return
@@ -121,6 +139,22 @@ afterAll(() => {
 })
 
 describe('S30-1 AppleFmClient(OpenAI互換アダプタ)', () => {
+  it.each([undefined, 'minutes-v1'] as const)('timeoutした生成(%s)をnativeへcancelし、次の要求を滞留させない', async (structuredOutput) => {
+    const client = new AppleFmClient({ ...clientOpts, inactivityTimeoutMs: 80 })
+    clients.push(client)
+    await expect(client.chat.completions.create({ model: 'apple-fm', structuredOutput, messages: [{ role: 'user', content: 'HANG' }] }))
+      .rejects.toThrow('inactivity timeout')
+    await expect(client.chat.completions.create({ model: 'apple-fm', messages: [{ role: 'user', content: 'greet' }] }))
+      .resolves.toMatchObject({ choices: [{ message: { content: 'Hello world' } }] })
+  })
+
+  it('型付き生成の進捗は本文にせず確定JSONを一度だけ返す', async () => {
+    const result = await makeClient().chat.completions.create({
+      model: 'apple-fm', structuredOutput: 'minutes-v1', messages: [{ role: 'user', content: 'minutes' }]
+    }) as { choices: Array<{ message: { content: string } }> }
+    expect(result.choices[0].message.content).toBe('{"sections":[]}')
+  })
+
   it('非ストリーミングはdeltaを連結してchoices[0].message.contentへ返す', async () => {
     const res = (await makeClient().chat.completions.create({
       model: 'apple-fm',

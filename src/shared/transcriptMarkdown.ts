@@ -1,5 +1,15 @@
 import { LANG_LABEL } from './types'
 import type { Lang, TranscriptSegment } from './types'
+import { compareTranscriptSegments } from './transcriptTimeline'
+
+/** Export has two explicit parts: the minutes first, then the complete transcript. */
+export function renderMinutesWithTranscript(minutes: string, segments: TranscriptSegment[]): string {
+  const source = segments.filter((segment) => segment.isFinal).sort(compareTranscriptSegments)
+  return [
+    '## 議事録', '', minutes.replace(/^(#{2,5}) /gm, '$1# '), '',
+    '## 文字起こし全文', '', renderTranscriptMarkdown(source)
+  ].join('\n')
+}
 
 /**
  * S12: 自動保存と手動議事録エクスポートで共用する文字起こしMarkdown。

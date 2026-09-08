@@ -3,7 +3,7 @@ id: engine/runlog-minutes-quality-2026-09-03
 type: review
 status: active
 tags: [minutes, billing, ui]
-updated: 2026-09-03
+updated: 2026-09-08
 ---
 
 # RUNLOG — 長時間議事録の根拠性・完全性・計量接続
@@ -96,3 +96,51 @@ root実体側のcheckerはPASSしており、この5件は本変更では編集�
 ただし起動中Personal Previewは旧bundleを読み込んだままであり、会議停止後のpackage再生成と再起動までは
 現在のprocessに反映されない。Commercial cloudのlive使用は、server migration、rate card、代表会議の
 モデル評価artifactが揃うまでfail closedとする。
+
+
+## 2026-09-08 リアルタイム全体議事録の作り直し
+
+今回の対象はPID 64079の稼働会議と、Personal/Commercial共通のLive経路。
+S49(v3)は分類後に原文へ戻し、直近3/6/12件だけを投影していたため、要約にも全体議事録にもなっていなかった。
+また、quiet timerの再予約は連続発話で自動更新を延期し続けた。
+
+修正はS49(v4)。Liveと詳細exportが原文chunkを根拠に議題別要約を生成し、全モードで全話題を残す。
+簡潔=一文要旨、標準=経緯と結論、詳細=具体的説明を追加。未変更chunkは再利用し、遅着翻訳と内部outcomeは
+原文fingerprintを変えない。本文訂正・削除は現在の原文から再構成する。
+未要約部分を黙って落とさず明示し、次の原文更新または「全体を更新」で再試行する。
+exportは「議事録」を先頭、その下に時刻・話者・原文・保存済み訳を含む「文字起こし全文」を置く。
+
+ローカルApple FMを各probe時点の会議の冒頭・中盤・末尾から12確定発言で実測した（音声混入とは分け、remoteのみ）。
+従来相当の入力・出力予算はcontext window超過。自由JSON生成はテンプレート文への退行、必須根拠IDの欠損、
+日本語反復で閉じないJSONを観測した。型付き`minutes-v1`生成は12/12根拠を8話題の日本語要約へ含めた。
+1,000文字/推定450 token、出力900 tokenで4 chunk、30.2/33.1/33.8/36.8秒。
+入力を広げた2,000文字/800 token・出力1,200 tokenはこの稼働条件でinactivity timeoutとなり採用しない。
+タイムアウト後にnative生成をcancelしない既存欠陥も修正し、次の要求へ放棄ジョブを残さない。
+通常の30秒inactivityでは型付き生成の進捗前に期限を迎える事例があり、この形式だけ猶予を3倍にする。
+この実測は形式・言語・根拠coverageの確認であり、全会議の意味的正確性やS49-4の盲検rubric合格を意味しない。
+全会議の初回再構築は区間数に応じて時間を要し、通常更新では未変更chunkの再推論を避ける。
+
+検証: 全体は230 file PASS、制約に当たった4 fileは権限付き再走で61 test PASS/1 skip。
+その後のnative型付き生成・取消・coverage・scheduler・exportの関連回帰もPASS。
+Native helperは既存build receipt方式で再ビルドした。稼働中appの差し替えは行っていない。
+両editionのpackageにはS63 OWNER-local corpus環境未設定が残る。
+
+### 最終採用構成と再検証（2026-09-08）
+
+最終構成は入力1,000文字/推定450 token、出力900 token、native schema注入あり。
+出力予算の増量、schema注入省略、文字列regex guideの試行は、当該実機でtimeout等を解消できず不採用とした。
+これらの試行だけからApple内部の原因を断定しない。
+最後の再走は保存済みの同一12発言を固定入力とし、5 chunkすべて成功。
+処理時間は6.973/8.712/5.223/16.434/8.576秒、12話題すべて日本語要約あり、根拠12/12、未要約fallback 0。
+以前の4 chunk probeとは入力snapshotが異なるため、直接の速度比較には使わない。
+実会議全量の再構築、長時間連続更新、要約の意味的正確性の盲検評価は未検証である。
+
+最終関連回帰は8 file / 61 test PASS、typecheck PASS、Personal/Commercial compile PASS。
+compile結果はengineのdist/diagnostic-fixes/{personal,commercial}に保存。
+native llm-apple source SHA256=b2800eaedb09d4b49637c51d31284b4930c5ca9b72e5d83f4adfb05b4000c686、
+binary SHA256=a0c483e53d2b8b5d5040b12fcd4a7fa121ad8d7208d90cc15ed364f7b1c7dc57。
+
+稼働appの旧llm補助PID 9980へ終了を試みた時点で、対象は既に終了しており再起動操作は実行されなかった。
+稼働app本体は差し替えていない。S63の7環境変数と実コーパスが未配置のため、配布packageの更新は未完了。
+汎用test:e2eは別app起動・仮想mic/音声出力を伴うため稼働会議に対して実行せず、
+音声変更は既存の実音声native replayと30分経過を模した同一経路回帰を証拠とする（speaker echo runlog参照）。

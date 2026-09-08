@@ -19,13 +19,13 @@ export function minutesToMarkdown(live: LiveMinutes, language: 'ja' | 'en' = 'ja
   const lines: string[] = []
   if (live.currentIssue) {
     const speaker = displaySpeakerLabel(live.currentIssueSpeaker ?? 'S?', language)
-    lines.push(`## いまの論点`, `${speaker}: ${live.currentIssue}`, '')
+    lines.push(`## いまの論点`, `${live.currentIssueSpeaker ? `${speaker}: ` : ''}${live.currentIssue}`, '')
   }
   if (live.overview) lines.push('## 概要', live.overview, '')
   if (live.points.length > 0) {
     lines.push(
-      '## 主張',
-      ...live.points.map((p) => `- ${displaySpeakerLabel(p.speaker, language)}: ${p.text}`),
+      '## 議題別の要点',
+      ...live.points.map((p) => `- ${p.speaker ? `${displaySpeakerLabel(p.speaker, language)}: ` : ''}${p.text}`),
       ''
     )
   }
@@ -152,7 +152,7 @@ export function MinutesPanel({
               className="minutes-detail-button"
               aria-pressed={detail === level}
               disabled={refreshing}
-              title={t(`${MINUTES_DETAIL_LABEL[level]}な表示件数へ切り替え`, `Show the ${MINUTES_DETAIL_LABEL_EN[level].toLowerCase()} minutes projection`)}
+              title={t(`${MINUTES_DETAIL_LABEL[level]}な説明へ切り替え（会話全体の話題を保持）`, `Show the ${MINUTES_DETAIL_LABEL_EN[level].toLowerCase()} minutes projection`)}
               onClick={() => onDetailChange(level)}
             >
               {uiLanguage.language === 'ja' ? MINUTES_DETAIL_LABEL[level] : MINUTES_DETAIL_LABEL_EN[level]}
@@ -172,7 +172,7 @@ export function MinutesPanel({
             {live.currentIssue && (
               <p className="current-issue">
                 <span className="issue-label">{t('いまの論点', 'Current topic')}</span>{' '}
-                <span className="speaker">{displaySpeakerLabel(live.currentIssueSpeaker ?? 'S?', uiLanguage.language)}</span>{' '}
+                {live.currentIssueSpeaker && <span className="speaker">{displaySpeakerLabel(live.currentIssueSpeaker, uiLanguage.language)}</span>}{' '}
                 {live.currentIssue}
               </p>
             )}
@@ -184,11 +184,11 @@ export function MinutesPanel({
             )}
             {live.points.length > 0 && (
               <section className="minutes-section">
-                <h5>{t('主張', 'Key points')}</h5>
+                <h5>{t('議題別の要点', 'Topics and key points')}</h5>
                 <ul className="points">
                   {live.points.map((p, i) => (
                     <li key={i}>
-                      <span className="speaker">{displaySpeakerLabel(p.speaker, uiLanguage.language)}</span> {p.text}
+                      {p.speaker && <span className="speaker">{displaySpeakerLabel(p.speaker, uiLanguage.language)}</span>} {p.text}
                     </li>
                   ))}
                 </ul>

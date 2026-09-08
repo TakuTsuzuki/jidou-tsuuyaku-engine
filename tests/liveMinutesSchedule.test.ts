@@ -1,4 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('electron', () => ({ app: { getPath: () => '/tmp' } }))
+vi.mock('../src/main/pipeline/llm', () => import('./helpers/llmMock'))
+vi.mock('../src/main/settings', () => import('./helpers/settingsMock'))
+import { ListenPipeline } from '../src/main/listen'
+import { IPC } from '@shared/ipc'
+
+afterEach(() => { vi.clearAllTimers(); vi.useRealTimers() })
 import { shouldGenerateLiveMinutes } from '@shared/liveMinutesSchedule'
 import { config } from '../src/main/config'
 
@@ -42,5 +50,31 @@ describe('S30-13 リアルタイム議事録の生成ペース', () => {
         config.liveMinutes
       )
     ).toBe(false)
+  })
+})
+
+
+describe('S49 automatic update liveness', () => {
+  it('確定発話が1秒ごとに来ても最初の予約から4秒で表示更新する', async () => {
+    vi.useFakeTimers()
+    const update = vi.fn().mockResolvedValue({ currentIssue: '会話全体', overview: '', points: [], decisions: [], actionItems: [], openQuestions: [] })
+    const send = vi.fn()
+    // Exercise the real scheduler without launching capture or providers.
+    const pipeline = Object.assign(Object.create(ListenPipeline.prototype), {
+      liveMinutes: { update }, listenStartedAtMs: Date.now() - config.liveMinutes.startDelayMs,
+      lastLiveMinutesAtMs: 0, threadGeneration: 1, minutesDetail: 'standard', langs: { myLang: 'ja' },
+      liveTimer: null, liveBusy: false, pendingLiveMinutesRefresh: 'none',
+      win: () => ({ isDestroyed: () => false, webContents: { send, isDestroyed: () => false } })
+    })
+    pipeline.scheduleLiveMinutes()
+    for (let i = 0; i < 3; i++) {
+      await vi.advanceTimersByTimeAsync(1_000)
+      pipeline.scheduleLiveMinutes()
+    }
+    expect(update).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(update).toHaveBeenCalledTimes(1)
+    expect(send).toHaveBeenCalledWith(IPC.M2R.LIVE_MINUTES, expect.objectContaining({ currentIssue: '会話全体' }))
+    expect(pipeline.liveTimer).toBeNull()
   })
 })

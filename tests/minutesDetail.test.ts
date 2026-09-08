@@ -12,10 +12,10 @@ describe('S49-2 議事録の出力量制約', () => {
     expect(EXPORTED_MINUTES_DETAIL).toBe('detailed')
   })
 
-  it('簡潔・標準・詳細で別の上限指示を返す', () => {
-    expect(minutesDetailInstruction('concise')).toContain('最大3件')
-    expect(minutesDetailInstruction('standard')).toContain('最大6件')
-    expect(minutesDetailInstruction('detailed')).toContain('最大12件')
+  it('全話題を維持しながら簡潔・標準・詳細の説明を変える', () => {
+    expect(minutesDetailInstruction('concise')).toContain('1文')
+    expect(minutesDetailInstruction('standard')).toContain('背景と結論')
+    expect(minutesDetailInstruction('detailed')).toContain('背景・対立点・根拠')
   })
 
   it('保存する全文議事録も粒度ごとに生成上限が変わる', () => {
