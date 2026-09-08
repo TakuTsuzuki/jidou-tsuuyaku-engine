@@ -141,7 +141,7 @@ describe('S49 whole-meeting topic minutes', () => {
     await generator.update('ja')
     await generator.update('ja', 'standard', { rebuild: true })
     await generator.update('en')
-    expect(calls).toHaveLength(3)
+    expect(calls).toHaveLength(4) // The fake still returns Japanese, so English gets one retry.
     expect(calls[2].messages[0].content).toContain('English')
   })
 
@@ -153,14 +153,15 @@ describe('S49 whole-meeting topic minutes', () => {
     expect(live.points.map(p => p.text)).toEqual(['予算: 予算が縮小したため、対象を絞る。'])
   })
 
-  it('存在しない根拠の作文は捨て、未要約の原文を明示して残す', async () => {
+  it('存在しない根拠の作文は捨て、未要約状態と根拠を残す', async () => {
     const { llm } = fakeLlm(() => ({ sections: [{ title: '架空の採用', summary: '本番採用を決定。', evidenceIds: ['E999'] }], decisions: [{ text: '架空の決定', evidenceIds: ['E999'] }] }))
     const store = new ContextStore()
     store.addSegment(segment('1', '解析条件を次回確認する。', 0))
     const live = await new LiveMinutesGenerator(llm as never, store).update('ja')
     expect(JSON.stringify(live)).not.toContain('架空')
     expect(live.decisions).toEqual([])
-    expect(live.points[0].text).toBe('未要約の発言: 解析条件を次回確認する。')
+    expect(live.points[0].text).toContain('要約できませんでした')
+    expect(live.points[0].text).not.toContain('解析条件を次回確認する。')
   })
 
   it('長い一発言を黙って切り捨てず全fragmentを上限内で入力する', async () => {
@@ -172,8 +173,9 @@ describe('S49 whole-meeting topic minutes', () => {
     expect(calls.length).toBeGreaterThan(1)
     expect(calls.every(c => c.messages.at(-1)!.content.length <= 900)).toBe(true)
     expect(calls.flatMap(evidence).map(e => e.text).join('')).toBe(text)
-    expect(live.points[0].text).toContain('先頭。')
-    expect(live.points[0].text).toContain('末尾。')
+    expect(live.points[0].text).toContain('要約できませんでした')
+    expect(live.points).toHaveLength(1)
+    expect(live.points[0].text).not.toContain('末尾。')
   })
 
   it('失敗chunkを原文で残し、新着時にそこだけを再試行する', async () => {

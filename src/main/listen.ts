@@ -1118,6 +1118,7 @@ export class ListenPipeline {
     for (const lane of Object.values(this.translationLanes)) lane.pending = []
     this.pendingTranslate.clear()
     this.backfillTranslations()
+    if (myLangChanged) this.scheduleLiveMinutes({ immediate: true })
     if (!this.status.listening) return
 
     // Last-write-wins: invalidate callbacks synchronously, then serialize the
@@ -2287,6 +2288,8 @@ export class ListenPipeline {
     const generator = this.liveMinutes
     const stateExtractor = this.meetingStateExtractor
     const requestedDetail = this.minutesDetail
+    const requestedLang = this.langs.myLang
+    const languageRevision = this.languageRevision
     this.liveTimer = setTimeout(
       async () => {
         this.liveTimer = null
@@ -2307,13 +2310,14 @@ export class ListenPipeline {
         this.liveBusy = true
         this.lastLiveMinutesAtMs = Date.now()
         try {
-          const live = await generator.update(this.langs.myLang, requestedDetail, {
+          const live = await generator.update(requestedLang, requestedDetail, {
             // S49: 定期更新は未変更chunkを再利用し、全体更新は全chunkを再生成する。
             rebuild
           })
           if (threadGeneration !== this.threadGeneration) return
           // 生成中に粒度が変わった旧結果をpushすると、rendererの選択を巻き戻す。
-          if (requestedDetail !== this.minutesDetail) return
+          if (requestedDetail !== this.minutesDetail || requestedLang !== this.langs.myLang ||
+            languageRevision !== this.languageRevision) return
           this.liveMinutesSnapshot = live
           sendToWindow(this.win(), IPC.M2R.LIVE_MINUTES, live)
           await stateExtractor?.update(this.langs.myLang)

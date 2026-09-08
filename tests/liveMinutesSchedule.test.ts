@@ -78,3 +78,28 @@ describe('S49 automatic update liveness', () => {
     expect(pipeline.liveTimer).toBeNull()
   })
 })
+
+describe('S49 output-language revision', () => {
+  it('言語変更前に開始した議事録を表示せず、新言語で追走する', async () => {
+    vi.useFakeTimers()
+    let finish!: (value: any) => void
+    const result = (text: string) => ({ currentIssue:text, overview:'', points:[], decisions:[], actionItems:[], openQuestions:[] })
+    const update = vi.fn().mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+      .mockResolvedValue(result('English result'))
+    const send = vi.fn()
+    const pipeline = Object.assign(Object.create(ListenPipeline.prototype), {
+      liveMinutes:{update}, threadGeneration:1, languageRevision:0, minutesDetail:'standard', langs:{myLang:'ja',meetingLang:'en'},
+      status:{listening:false}, translationLanes:{}, pendingTranslate:new Map(), backfillTranslations:vi.fn(),
+      liveTimer:null, liveBusy:false, pendingLiveMinutesRefresh:'none',
+      win:() => ({isDestroyed:()=>false,webContents:{send,isDestroyed:()=>false}})
+    })
+    pipeline.scheduleLiveMinutes({immediate:true})
+    await vi.advanceTimersByTimeAsync(0)
+    await pipeline.setLangsLive({myLang:'en',meetingLang:'ja'})
+    await vi.advanceTimersByTimeAsync(0)
+    finish(result('旧言語の結果'))
+    await vi.advanceTimersByTimeAsync(1)
+    expect(send).not.toHaveBeenCalledWith(IPC.M2R.LIVE_MINUTES, expect.objectContaining({currentIssue:'旧言語の結果'}))
+    expect(send).toHaveBeenCalledWith(IPC.M2R.LIVE_MINUTES, expect.objectContaining({currentIssue:'English result'}))
+  })
+})

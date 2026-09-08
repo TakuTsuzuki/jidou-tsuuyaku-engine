@@ -1,5 +1,6 @@
 import type { Lang, LiveMinutes, MeetingBrief, TranscriptSegment } from '@shared/types'
 import { LANG_LABEL } from '@shared/types'
+import { minutesProseLanguageMismatch, minutesUnavailableText } from '@shared/minutesLanguage'
 import { minutesTextsEquivalent } from '@shared/liveMinutes'
 import { minutesDocumentMaxCompletionTokens, type MinutesDetail } from '@shared/minutesDetail'
 import { estimateTokens } from '../profile/tokens'
@@ -35,6 +36,7 @@ interface DetailedAction extends DetailedEntry {
 }
 
 interface DetailedSection {
+  unavailable?: boolean
   title: string
   synopses: string[]
   summaries: string[]
@@ -321,19 +323,26 @@ function readParticipants(
   return participants
 }
 
-function fallbackDetails(evidence: DetailedEvidence[]): DetailedEntry[] {
-  return evidence.map((entry) => ({
-    text: entry.text,
-    speaker: entry.speaker,
-    speakerInferred: false,
-    evidenceIds: [entry.evidenceId]
-  }))
+function generatedLanguageMismatch(parsed: Record<string, unknown>, lang: Lang, corpus: string): boolean {
+  const prose: string[] = []
+  const collect = (value: unknown): void => {
+    if (Array.isArray(value)) { value.forEach(collect); return }
+    const record = recordOf(value)
+    if (!record) return
+    for (const [key, value] of Object.entries(record)) {
+      if (['title', 'synopsis', 'summary', 'text', 'role'].includes(key) && typeof value === 'string') prose.push(value)
+      else if (Array.isArray(value)) collect(value)
+    }
+  }
+  collect(parsed)
+  return prose.some(text => minutesProseLanguageMismatch(text, lang, corpus))
 }
 
 function readSections(
   value: unknown,
   available: Map<string, DetailedEvidence>,
-  corpus: string
+  corpus: string,
+  lang: Lang
 ): DetailedSection[] {
   const candidates = Array.isArray(value) ? value : []
   const sections: DetailedSection[] = []
@@ -358,11 +367,12 @@ function readSections(
   const uncovered = [...available.values()].filter((entry) => !claimed.has(entry.evidenceId))
   if (uncovered.length > 0) {
     sections.push({
-      title: '未要約の発言',
+      unavailable: true,
+      title: minutesUnavailableText(lang)[0],
       synopses: [],
       summaries: [],
       evidenceIds: uncovered.map((entry) => entry.evidenceId),
-      details: fallbackDetails(uncovered)
+      details: [{ text: minutesUnavailableText(lang)[1], speaker: '', speakerInferred: false, evidenceIds: uncovered.map(entry => entry.evidenceId) }]
     })
   }
   return sections
@@ -371,7 +381,7 @@ function readSections(
 function mergeSections(sections: DetailedSection[]): DetailedSection[] {
   const merged: DetailedSection[] = []
   for (const section of sections) {
-    const existing = merged.find((candidate) => minutesTextsEquivalent(candidate.title, section.title))
+    const existing = merged.find((candidate) => candidate.unavailable === section.unavailable && minutesTextsEquivalent(candidate.title, section.title))
     if (!existing) {
       merged.push({
         ...section,
@@ -391,7 +401,9 @@ function mergeSections(sections: DetailedSection[]): DetailedSection[] {
       }
     }
     existing.evidenceIds = [...new Set([...existing.evidenceIds, ...section.evidenceIds])]
-    existing.details = uniqueEntries([...existing.details, ...section.details])
+    existing.details = existing.unavailable
+      ? [{ ...existing.details[0], evidenceIds: existing.evidenceIds }]
+      : uniqueEntries([...existing.details, ...section.details])
   }
   return merged
 }
@@ -418,10 +430,13 @@ function markdownList(lines: string[]): string {
 function renderDocument(
   document: DetailedMinutesDocument,
   evidence: DetailedEvidence[],
-  brief: MeetingBrief
+  brief: MeetingBrief,
+  lang: Lang,
+  detail: MinutesDetail
 ): string {
   const all = new Map(evidence.map((entry) => [entry.evidenceId, entry]))
-  const overview = document.sections.flatMap((section) => section.summaries)
+  const summaryFor = (section: DetailedSection): string[] => detail === 'concise' && section.synopses.length ? section.synopses : section.summaries
+  const overview = document.sections.flatMap(summaryFor)
   const actions = document.actions.map((action) => {
     const owner = shownAttribution(action.owner, action.ownerInferred)
     const deadline = `${action.deadline}${action.deadlineInferred ? '（推定）' : ''}`
@@ -432,9 +447,9 @@ function renderDocument(
   )
   const sections = document.sections.flatMap((section) => [
     `### ${section.title}`,
-    ...section.summaries,
-    ...section.details.map((detail) =>
-      `- ${detail.text}（${shownAttribution(detail.speaker, detail.speakerInferred)}）${sourceComment(detail.evidenceIds, all)}`
+    ...summaryFor(section),
+    ...(detail === 'detailed' || section.unavailable ? section.details : []).map((detail) =>
+      `- ${detail.text}${detail.speaker ? `（${shownAttribution(detail.speaker, detail.speakerInferred)}）` : ''}${sourceComment(detail.evidenceIds, all)}`
     ),
     ''
   ])
@@ -458,10 +473,13 @@ function renderDocument(
     '## 📋 概要',
     overview.length > 0
       ? overview.join('\n\n')
-      : `${document.evidenceCount}件の重複を除いた確定発言から議事録を作成した。`,
+      : minutesUnavailableText(lang)[1],
     '',
     '## 💬 議事詳細',
     ...sections,
+    '## ❓ 未解決の問い',
+    markdownList(document.questions.map(question => `- ${question.text}${sourceComment(question.evidenceIds, all)}`)),
+    '',
     '## 👥 参加者',
     markdownList(participants)
   ].join('\n')
@@ -469,7 +487,7 @@ function renderDocument(
 
 /**
  * Liveとexportで共有する議題別要約。原文chunkだけを入力し、未変更chunkを再利用する。
- * モデルが応答できないチャンクは原文項目へ縮退し、会議全体の保存は継続する。
+ * モデルが応答できないチャンクは未要約状態と根拠を残し、原文を要約として表示しない。
  */
 export class DetailedMinutesGenerator {
   private cache = new Map<string, Record<string, unknown>>()
@@ -484,11 +502,12 @@ export class DetailedMinutesGenerator {
   async generate(
     segments: TranscriptSegment[],
     brief: MeetingBrief,
-    lang: Lang
+    lang: Lang,
+    detail: MinutesDetail = 'detailed'
   ): Promise<string> {
     const result = await this.generateDocument(segments, brief, lang)
     if (result.document.evidenceCount === 0) return '> 確定発言がないため、議事録を生成できません。'
-    return renderDocument(result.document, result.evidence, brief)
+    return renderDocument(result.document, result.evidence, brief, lang, detail)
   }
 
   async generateDocument(
@@ -529,21 +548,25 @@ export class DetailedMinutesGenerator {
       let parsed: Record<string, unknown> = options.rebuild ? {} : this.cache.get(key) ?? {}
       try {
         if (!this.cache.has(key) || options.rebuild) {
-          const response = await this.llm.client.chat.completions.create({
-            model: options.model ?? this.llm.qualityModel,
-            max_completion_tokens: this.llm.local ? 900 : minutesDocumentMaxCompletionTokens('detailed'),
-            ...(this.llm.local ? { structuredOutput: 'minutes-v1' as const } : { response_format: { type: 'json_object' as const } }),
-            messages: [
-              { role: 'system', content: SYSTEM_PROMPT(lang) },
-              { role: 'user', content: prompt }
-            ]
-          })
-          parsed = parseJsonLoose(response.choices[0]?.message?.content ?? '')
+          for (let attempt = 0; attempt < 2; attempt++) {
+            const response = await this.llm.client.chat.completions.create({
+              model: options.model ?? this.llm.qualityModel,
+              max_completion_tokens: this.llm.local ? 900 : minutesDocumentMaxCompletionTokens('detailed'),
+              ...(this.llm.local ? { structuredOutput: 'minutes-v1' as const } : { response_format: { type: 'json_object' as const } }),
+              messages: [
+                { role: 'system', content: SYSTEM_PROMPT(lang) + (attempt ? `\nYour previous output used another language. Rewrite all prose in ${LANG_LABEL[lang]}. Do not copy source-language sentences.` : '') },
+                { role: 'user', content: prompt }
+              ]
+            })
+            parsed = parseJsonLoose(response.choices[0]?.message?.content ?? '')
+            if (!generatedLanguageMismatch(parsed, lang, corpus)) break
+            parsed = {}
+          }
         }
       } catch {
-        // 他chunkの成果と全体ファイルを失わない。readSectionsが原文へ縮退する。
+        // 他chunkの成果を保ち、readSectionsが未要約状態を表示する。
       }
-      const chunkSections = readSections(parsed.sections, available, corpus)
+      const chunkSections = readSections(parsed.sections, available, corpus, lang)
       if (chunkSections.length > 0 && chunkSections.every((section) => section.summaries.length > 0)) {
         nextCache.set(key, parsed)
       }

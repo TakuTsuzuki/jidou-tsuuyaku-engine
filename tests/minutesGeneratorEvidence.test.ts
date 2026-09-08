@@ -50,3 +50,20 @@ describe('S49 保存用議事録の根拠境界', () => {
     expect(markdown).toContain('<!-- sources: s1 -->')
   })
 })
+
+
+describe('S49 export mode parity', () => {
+  it.each(['concise', 'standard', 'detailed'] as const)('全モードで指定言語の要約を使う: %s', async (detail) => {
+    const source = 'The project requires reviewing the budget and the delivery schedule.'
+    const create = async () => ({ choices: [{ message: { content: JSON.stringify({
+      sections: [{ title: '計画の確認', synopsis: '予算と納期を確認する。', summary: '予算と納期の見直しについて説明した。', evidenceIds: ['E1'], details: [{ text: '双方の条件を整理する必要がある。', evidenceIds: ['E1'] }] }],
+      questions: [{ text: '納期はいつまでか。', evidenceIds: ['E2'] }]
+    }) } }] })
+    const llm = { local: true, qualityModel: 'fake', client: { chat: { completions: { create } } } }
+    const result = await new MinutesGenerator(llm as never).generate([segment('s1',source,0),segment('s2','When is the deadline?',1000)], { agenda:'',participants:'',myRole:'',glossary:[] }, 'ja', detail)
+    expect(result).not.toContain(source)
+    expect(result).toContain(detail === 'concise' ? '予算と納期を確認する。' : '予算と納期の見直しについて説明した。')
+    expect(result).toContain('納期はいつまでか。')
+    expect(result.includes('双方の条件を整理する必要がある。')).toBe(detail === 'detailed')
+  })
+})

@@ -75,7 +75,7 @@ describe('S49-3 エクスポート用詳細議事録', () => {
     expect(markdown).not.toContain('実在しない人')
   })
 
-  it('不正な根拠IDとチャンク失敗は作文として採用せず、全発言を根拠付きで保存する', async () => {
+  it('不正な根拠IDとチャンク失敗を明示し、原文を議事録へ混ぜない', async () => {
     const source = [
       segment('real-1', 'S1', '実在する最初の発言。', 0),
       segment('real-2', 'S2', `長い発言の先頭。${'根拠の本文。'.repeat(800)}長い発言の末尾。`, 1_000)
@@ -108,9 +108,29 @@ describe('S49-3 エクスポート用詳細議事録', () => {
     expect(calls).toBeGreaterThan(1)
     expect(markdown).not.toContain('架空の結論')
     expect(markdown).not.toContain('架空の決定')
-    expect(markdown).toContain('実在する最初の発言。')
-    expect(markdown).toContain('長い発言の先頭。')
-    expect(markdown).toContain('長い発言の末尾。')
-    expect(markdown).toContain('<!-- sources: real-2 -->')
+    expect(markdown).not.toContain('実在する最初の発言。')
+    expect(markdown).toContain('要約できませんでした')
+    expect(markdown).not.toContain('長い発言の先頭。')
+    expect(markdown).not.toContain('長い発言の末尾。')
+    expect(markdown).toContain('<!-- sources: real-1, real-2 -->')
+  })
+})
+
+
+describe('S49 mixed-language recovery', () => {
+  it.each([false, true])('誤言語を一度再生成し、失敗を成功cacheへ入れない（再失敗=%s）', async (alwaysWrong) => {
+    let calls = 0
+    const foreign = 'The speaker explained the whole project in detail.'
+    const create = async () => ({ choices: [{ message: { content: JSON.stringify({ sections: [{
+      title: '計画の説明', summary: ++calls === 1 || alwaysWrong ? foreign : '計画全体の構成を説明した。', evidenceIds: ['E1'], details: []
+    }] }) } }] })
+    const generator = new DetailedMinutesGenerator({ local: true, qualityModel: 'fake', client: { chat: { completions: { create } } } } as never)
+    const source = [segment('source-en', 'S1', foreign, 0)]
+    const result = await generator.generate(source, brief, 'ja')
+    expect(calls).toBe(2)
+    expect(result).not.toContain(foreign)
+    expect(result).toContain(alwaysWrong ? '要約できませんでした' : '計画全体の構成を説明した。')
+    await generator.generate(source, brief, 'ja')
+    expect(calls).toBe(alwaysWrong ? 4 : 2)
   })
 })

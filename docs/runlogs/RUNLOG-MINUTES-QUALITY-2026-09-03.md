@@ -150,3 +150,27 @@ binary SHA256=a0c483e53d2b8b5d5040b12fcd4a7fa121ad8d7208d90cc15ed364f7b1c7dc57�
 診断終了時に当該runの音声・原文・モデル出力を含む20ファイルを削除し、
 rootの.local-diagnostics/aec-20260908-recurrence/deletion-receipt.jsonへ内容非依存の削除記録を保存。
 アプリ本来のsession保存には触れていない。両作業worktreeは統合先の祖先であることを確認して撤去した。
+
+## 2026-09-08 保存議事録への英語・韓国語混入
+
+09:05開始会議の停止後minutes.mdは99,257文字、議題見出し1件、原文参照785件だった。
+元の確定発言786件中、韓国語を含むme原文は4件で、議事録の韓国語4箇所と一致した。
+今回は原文への縮退が直接の混入経路であり、モデルの生成言語切替だけを原因とはしない。
+
+修正は失敗原文の議事録本文への転用禁止、出力文字体系の矛盾検出と一度の再生成、
+再失敗の指定言語通知・根拠ID保持、全保存粒度の共通生成、言語revision変更後の旧結果排除。
+保存時に欠落していた未解決の問いも全粒度へ描画する。
+検査は未知のラテン文字言語間や意味的正しさの完全保証ではない。元の文字起こしは変更しない。
+
+変更前の負例（原文が本文へ現れる、異言語を採用する、旧言語の生成が遅着して表示される、
+標準/簡潔保存が原文台帳になる、未解決の問いが保存にない）は各testで失敗を確認した。
+修正後の重点5 file / 29 testとtypecheckはPASS。
+全体は234 file PASS、packaging native検査の1 testだけ同時実行中に5秒timeout。
+単独再実行はpackaging24/24 PASS。後続のlanguage revision変更は関連4 file / 46 test PASS。
+
+製品横断のscreening結果はroot docs/audits/PRODUCT-SPEC-SCREENING-2026-09-08.mdを参照。
+出力予算・明示的再生成のserver契約不整合は実routeと模擬money/providerで再現し、
+実外部送信・実課金は0。金銭契約は今回変更しない。
+
+現在の会議786発言はMac内で216 source chunkへ分け、既存の保存ファイルを上書きせず再生成中。
+両editionのcompileはdist/minutes-language-fixへ保存し、稼働中appの置換とは区別する。
