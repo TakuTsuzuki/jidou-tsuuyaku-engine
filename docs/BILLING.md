@@ -18,11 +18,11 @@ updated: 2026-09-06
 ## 設計文書の所在(kakigori-server)
 
 **索引: [server/docs/README.md](../../server/docs/README.md)** — platform正本・製品プロファイル・
-運用・履歴の入口([billing索引](../../server/docs/billing/README.md)は設計書00〜04と現在地)。
-個別の入口は 00([基本設計](../../server/docs/billing/00-BASIC-DESIGN.md))/
-01([詳細設計=契約の正本](../../server/docs/billing/01-DETAILED-DESIGN.md))/
-04([セキュリティ運用](../../server/docs/billing/04-SECURITY-OPS.md))。
-実装の現在地は[IMPLEMENTATION-STATE](../../server/docs/devplatform/IMPLEMENTATION-STATE.md)。
+運用・履歴の入口([billing索引](../../server/docs/v1/billing/README.md)は設計書00〜04と現在地)。
+個別の入口は 00([基本設計](../../server/docs/v1/billing/00-BASIC-DESIGN.md))/
+01([詳細設計=契約の正本](../../server/docs/v1/billing/01-DETAILED-DESIGN.md))/
+04([セキュリティ運用](../../server/docs/v1/billing/04-SECURITY-OPS.md))。
+実装の現在地は[IMPLEMENTATION-STATE](../../server/docs/v1/devplatform/IMPLEMENTATION-STATE.md)。
 調査・レビュー・引き継ぎ・実行記録・旧02実装計画はserver `docs/` から除去済みで、
 [server HISTORY](../../server/docs/HISTORY.md)が索引する(`git show 869d10a856:<path>`)。
 **API契約の機械可読正本**(2026-08-24にrootから移転):
@@ -39,7 +39,7 @@ server側に残る `meeting_id` やmode enumは既存API互換のbindingであ�
 - server契約はopenapi 0.5.0 / asyncapi 0.4.0 / openapi-llm 1.3.0(metered議事録lane=S39-10)。
 - 以下の「現在地(2026-08-20)」節の記述はv1 sandboxの履歴。
 
-- serverの版・実装可否・未解決blockerは[server課金索引](../../server/docs/billing/README.md)を唯一の正とする。
+- serverの版・実装可否・未解決blockerは[server課金索引](../../server/docs/v1/billing/README.md)を唯一の正とする。
   本ポインタへ版番号や監査判定を複製しない。
 - 事業数字は[root Business Numbers](../../docs/business/BUSINESS-NUMBERS.md)、製品固有のgrace・縮退は
   [Translation Integration Profile](../../docs/architecture/INTEGRATION-PROFILE.md)を正とする。

@@ -622,7 +622,7 @@ RED→GREEN→REVIEW campaign**として実施する（Phase 9のmove-onlyルー
 | P10-8 | legacy V1 storeの最終削除 | major+2 release | `language-settings.json`読取・settings.json pair読取・45言語tombstone・LISTEN_SET_LANGS shim残骸の撤去。DEC-V2-03のrelease notes予告と整合させる |
 | P10-9 | AudioJournal disk空き警告 | Phase 8 | 空き容量の絶対閾値(500MB)を**警告**として定義(Start gateにはしない)。縮退表示のみ |
 | P10-10 | ~~whisperモデル取得UX~~ | — | **裁定済み(OD-4)・Phase 4へ移管済み**(初回自動DL) |
-| P10-11 | server billing v2 grace(D71/D72) | billing v2 campaign | server所有。grace 10分+`usage_arrears`+チャージ相殺(server `docs/billing/00-BASIC-DESIGN.md` §0のv2+範囲)。engine側はLF-18の予約済み`grace`値を有効化するだけ(OD-5) |
+| P10-11 | server billing v2 grace(D71/D72) | billing v2 campaign | server所有。grace 10分+`usage_arrears`+チャージ相殺(server `docs/v1/billing/00-BASIC-DESIGN.md` §0のv2+範囲)。engine側はLF-18の予約済み`grace`値を有効化するだけ(OD-5) |
 
 Phase 10完了の定義: 未移管の全packet(P10-4〜9。P10-11はbilling v2 campaign側の完了に従う)がgreenで、
 LE2E-07bが削除され、議事録にSTT gapが残らない。これをもって本計画の「最適状態」とする。
