@@ -172,5 +172,19 @@ rootの.local-diagnostics/aec-20260908-recurrence/deletion-receipt.jsonへ内容
 出力予算・明示的再生成のserver契約不整合は実routeと模擬money/providerで再現し、
 実外部送信・実課金は0。金銭契約は今回変更しない。
 
-現在の会議786発言はMac内で216 source chunkへ分け、既存の保存ファイルを上書きせず再生成中。
+会議全量の再生成は11:06開始、11:57頃終了（約51分、ローカルApple FMのみ）。
+786発言を216 source chunkで処理し、初回266呼び出しでは241発言が未要約。
+成功cacheを再利用した二回目まで合計393呼び出し、最終でも190発言が未要約だった。
+これは詳細議事録の完全性・実用速度の合格ではなく、全量時の品質課題を示す。
+処理開始時点の検査器は後続の短い英語節検出追加前だったため、現在のmain検査器で再検査した。
+残留英語4行を意味を保った日本語へ手動翻訳し、本文のHangul 0・明白な言語不一致0を確認。
+意味的正確性の全件評価は未実施。元文字起こしのSHA256は変更前後で一致した。
+
+11:58にsession/legacy両minutesを非上書きbackup付きで修復。アプリ本来の保存には議事録だけを置き、
+engine/dist/repaired-minutes/meeting-20260908-090556.mdには議事録→文字起こし全文を保存した。
+冒頭に未要約190/786発言と意味的正確性の未検証を明示した。
+minutes SHA256=d57899ba6b1af2c19d79d0ae0b411dc8853b5269fd2a4aaf4661577042c7edc1。
+全文付きexport SHA256=e309c7034c641094a96ad14cc557aa5ad457ab3e7996255f7b7811077f19eda3。
+診断用の生成本文は削除し、.local-diagnostics/minutes-language-20260908には内容非依存のreceiptのみ保持する。
+修復した会議成果物と復元用backupは保持する。
 両editionのcompileはdist/minutes-language-fixへ保存し、稼働中appの置換とは区別する。
