@@ -4,6 +4,16 @@ import { IPC } from '@shared/ipc'
 import type { TranscriptSegment, TranslationUpdate } from '@shared/types'
 import { upsertTranscriptSegment, applyTranslationUpdate } from '@shared/transcriptTimeline'
 
+const electronMock = vi.hoisted(() => {
+  const { mkdtempSync } = require('node:fs') as typeof import('node:fs')
+  const { tmpdir } = require('node:os') as typeof import('node:os')
+  const { join } = require('node:path') as typeof import('node:path')
+  return { userDataDir: mkdtempSync(join(tmpdir(), 'transcript-display-test-')) }
+})
+vi.mock('electron', () => ({
+  app: { getPath: () => electronMock.userDataDir }
+}))
+
 vi.mock('../src/main/pipeline/stt', () => import('./helpers/listenSttMock'))
 vi.mock('../src/main/pipeline/llm', () => import('./helpers/llmMock'))
 vi.mock('../src/main/settings', () => import('./helpers/settingsMock'))
@@ -24,7 +34,7 @@ import {
 } from './helpers/listenSttMock'
 import { resetLlmMock } from './helpers/llmMock'
 import { resetSettingsMock } from './helpers/settingsMock'
-import { resetTranslatorMock, translateCalls } from './helpers/translatorMock'
+import { resetTranslatorMock, setTranslatorStreamFactory, translateCalls } from './helpers/translatorMock'
 import { ListenPipeline } from '../src/main/listen'
 
 /**
@@ -232,3 +242,126 @@ describe('S44-1: 速報訳がpartial表示中に流れ、確定で清書に置�
     ])
   })
 })
+
+describe('S3-8: 段落確定後の原文は結合・翻訳を待たない', () => {
+  it.each([
+    ['remote', 'en', 'ja', 'First paragraph.', 'Next paragraph', false],
+    ['remote', 'en', 'ja', 'First paragraph.', 'Next paragraph', true],
+    ['me', 'zh', 'en', '请确认预算。', '我们下周讨论', false],
+    ['me', 'zh', 'en', '请确认预算。', '我们下周讨论', true]
+  ] as const)('%s %s→%s: %s / %s (translation blocked=%s)', async (track, source, target, firstText, nextText, blocked) => {
+    vi.useFakeTimers()
+    let release!: () => void
+    const translationReady = new Promise<void>((resolve) => { release = resolve })
+    setTranslatorStreamFactory(async function* () {
+      if (blocked) await translationReady
+      yield 'translated'
+    })
+    setListenSttName('apple-speech')
+    setListenSttCapabilities({
+      supportsAutoLanguage: false, ownsEndpointing: true, emitsVolatile: true,
+      emitsAudioRange: true, requiresInstalledAsset: true,
+      volatileTranslation: 'final-only', lowLatencyFinals: true
+    })
+    const send = vi.fn()
+    const pipeline = new ListenPipeline(() => ({ webContents: { send } }) as unknown as BrowserWindow)
+    await flush()
+    await pipeline.start(track === 'remote'
+      ? { meetingLang: source, myLang: target }
+      : { meetingLang: target, myLang: source })
+    try {
+      const session = listenSessions[track === 'remote' ? 0 : 1]
+      session.emit({ utteranceId: 'first', text: firstText, isFinal: true,
+        lang: source, startMs: 0, endMs: 1800 })
+      await flush()
+      const first = replayRenderer(send)[0]
+      expect(first.translationStates?.[target]).toBe(blocked ? 'running' : 'done')
+      for (const text of [nextText, nextText + (source === 'zh' ? '详细计划' : ' with more details')]) {
+        session.emit({ utteranceId: 'next', text, isFinal: false,
+          lang: source, startMs: 1800, endMs: 3500 })
+        // タイマーも翻訳promiseも進めず、IPCを実renderer reducerへ適用する。
+        const visible = replayRenderer(send)
+        expect(visible).toHaveLength(2)
+        expect(visible[0]).toEqual(first)
+        expect(visible[1]).toMatchObject({ text, isFinal: false })
+        expect(pipeline.getStore().finalSegments()).toHaveLength(1)
+      }
+      expect(translateCalls).toHaveLength(1) // Appleの速報翻訳は有効化しない
+      session.emit({ utteranceId: 'next', text: nextText, isFinal: true,
+        lang: source, startMs: 1800, endMs: 3800 })
+      const merged = replayRenderer(send)
+      expect(merged).toHaveLength(1) // 暫定行は結合時に消し、二重表示しない
+      expect(merged[0]).toMatchObject({ id: first.id, isFinal: true })
+      expect(merged[0].text).toContain(nextText)
+    } finally {
+      release()
+      await flush()
+      await pipeline.stop()
+    }
+  })
+})
+
+// 実機のみ: JIDO_TEST_APPLE_TRANSCRIPT=1 npm test -- tests/translationStateResend.test.ts
+it.skipIf(process.env.JIDO_TEST_APPLE_TRANSCRIPT !== '1')('S3-8: 合成連続音声→実Apple STT→Listen→rendererの原文到達', async () => {
+  const { AppleSpeechStt } = await import('../src/main/pipeline/stt/appleSpeech')
+  const { config } = await import('../src/main/config')
+  const { ensureFixture, readPcm16 } = await import('../scripts/lib/fixtures')
+  const { shouldMerge } = await import('../src/shared/segmentMerge')
+  const { performance } = await import('node:perf_hooks')
+  const pcm = readPcm16(ensureFixture(electronMock.userDataDir, 'continuous-en.wav', 'Samantha',
+    'The quarterly budget review is scheduled for next Friday. Please send the revised numbers before the meeting. We also need to discuss the project schedule and confirm the next steps. The engineering team will present the results and answer any questions.'))
+  setListenSttName('apple-speech')
+  const send = vi.fn()
+  const pipeline = new ListenPipeline(() => ({ webContents: { send } }) as unknown as BrowserWindow)
+  await flush()
+  let eligiblePartials = 0
+  let maxDeliveryMs = 0
+  let firstFinalAt: number | null = null
+  let firstFollowingPartialAt: number | null = null
+  let nextFinalAt: number | null = null
+  const errors: Error[] = []
+  const started = performance.now()
+  let session: Awaited<ReturnType<InstanceType<typeof AppleSpeechStt>['start']>> | null = null
+  try {
+    session = await new AppleSpeechStt({ ...config.appleStt, isPackaged: false }).start({
+      language: 'en', sampleRate: 16000, channel: 'remote',
+      onError: (error) => { errors.push(error) },
+      onEvent: (event) => {
+        const at = performance.now()
+        const before = replayRenderer(send)
+        const previous = before.filter((segment) => segment.isFinal).at(-1)
+        const mergeable = !event.isFinal && previous && shouldMerge(previous, {
+          id: event.utteranceId, speaker: event.speaker ?? 'S1', lang: event.lang ?? 'en',
+          text: event.text, startMs: event.startMs, endMs: event.endMs
+        })
+        listenSessions[0].emit(event)
+        if (event.isFinal) {
+          if (firstFinalAt === null) firstFinalAt = at - started
+          else if (nextFinalAt === null) nextFinalAt = at - started
+        }
+        if (mergeable) {
+          eligiblePartials++
+          if (firstFollowingPartialAt === null) firstFollowingPartialAt = at - started
+          expect(replayRenderer(send).some((segment) => !segment.isFinal && segment.text === event.text)).toBe(true)
+          maxDeliveryMs = Math.max(maxDeliveryMs, performance.now() - at)
+        }
+      }
+    })
+    setListenSttCapabilities(session.capabilities)
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    const all = Buffer.concat([pcm, Buffer.alloc(16000 * 2)])
+    for (let offset = 0; offset < all.length; offset += 1600) {
+      session.sendAudio(all.subarray(offset, offset + 1600))
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    await session.close()
+    session = null
+    expect(errors).toEqual([])
+    expect(eligiblePartials).toBeGreaterThan(0)
+    expect(maxDeliveryMs).toBeLessThan(100)
+    console.log(JSON.stringify({ eligiblePartials, maxDeliveryMs, firstFinalAt, firstFollowingPartialAt, nextFinalAt }))
+  } finally {
+    await session?.close()
+    await pipeline.stop()
+  }
+}, 90_000)

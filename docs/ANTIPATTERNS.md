@@ -80,6 +80,7 @@
 | process tapのreadyがstatusだけで確定し、物理出力が混ざる | [AP-61](#ap-61) |
 | Headerに技術errorと負荷の異なるモードが1行で押し込まれる | [AP-63](#ap-63) |
 | test/main終了後もspeaker-embed-helperがPPID 1・高CPUで残る | [AP-62](#ap-62) |
+| 段落確定後、認識済みの次の原文が数秒表示されない | [AP-68](#ap-68) |
 | 推測修正は通るが同じ実音声で再発する / 実回帰がないのにreleaseがgreen | [AP-67](#ap-67) |
 
 ---
@@ -2150,6 +2151,23 @@ rawや本文をGit・外部へ出さずに、同一端末内で実行できる�
 
 **関連**: R27 / S63 / [CORE-8](PRINCIPLES.md#core-8) / [AP-47](#ap-47) /
 [AP-61](#ap-61)
+
+---
+
+## AP-68
+
+### 結合予定を理由に途中原文まで非表示にする
+
+**症状**: 連続発話で段落が確定した後、次の原文表示が数秒止まる(2026-09-08 OWNER報告)。
+**原因**: `ListenPipeline.onSttEvent`が`shouldMerge(lastFinal, incoming)`のpartialをIPCへ送らず、次のfinalまで表示を保留していた。原文と翻訳の処理自体は既に独立していた。
+**修正**: 原文の送信を結合判定の前へ移した。まず別の暫定行を表示して更新し、final時に前の全文へ結合して暫定行を削除する。結合中の速報訳を抑える既存方針は維持する(下記の撤廃した試行を参照)。
+**同性質の箇所**: remote/meの共通イベント処理に適用。Apple/Whisperの原文に同じ修正が効く。TranscriptPaneとCaptionRailは既に原文を独立表示し、REMOVEを処理するため変更不要。cloud安定化assemblerの確定規則も変更しない。
+**検証**: `translationStateResend.test.ts`で英語remote/中国語me、翻訳完了/実行中の4条件が修正前に「暫定行がない」で失敗し、修正後に成功。途中原文の同期到達・更新、既存行の保持、final結合時の重複削除を実renderer reducerで確認する。実Apple STTの合成連続音声チェックは`JIDO_TEST_APPLE_TRANSCRIPT=1 npm test -- tests/translationStateResend.test.ts`。検証プロセスの音声認識許可が未決定のため、2026-09-08の実STTによる到達時間は未検証。
+**実行記録(2026-09-08、基点`2119431`、Node 20.19.3)**: 関連7ファイル84件PASS。`npm test`は230ファイルPASS、残る4ファイルはsandboxのsocket/Swift cache制限とtimeoutで失敗したが、通常権限での再走は4ファイル61件PASS。`npm run typecheck`と`npm run build`はPASS。`test:e2e:local`は既存アプリが8299を使用中のため開始前に停止。worktree文書checkerはserverの`lanes/v2-build.md`を合成ルートに含めないため5件失敗し、root checkerはPASS。
+**実機確認手順**: 修正コードで開発アプリを再起動し、端末内・相手英語/自分日本語で複数文を連続入力する。前段落確定後も次の原文が暫定行として更新され、確定時に結合して暫定行が残らないことを確認する。上記の実STTチェックは音声認識許可済みの実行環境で再走する。
+**前提**: STT partialは後で修正可能な速報として表示する。認識器からpartialが届くまでの遅延をこの修正の効果に含めない。
+
+**関連**: S3-8 / S62-3 / [CORE-0](PRINCIPLES.md#core-0) / [CORE-6](PRINCIPLES.md#core-6)
 
 ---
 

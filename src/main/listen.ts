@@ -1898,9 +1898,10 @@ export class ListenPipeline {
     const lastFinal = this.lastFinalByTrack.get(track) ?? null
 
     if (!e.isFinal) {
-      // finalで既存IDへ結合される断片は、別IDのpartialとしてUIに残さない。
+      // 原文は結合予定でも即時表示する。暫定行の削除はfinalの結合時に行う。
+      sendToWindow(this.win(), IPC.M2R.TRANSCRIPT, incoming)
+      // 結合中の速報訳は清書レーンを飽和させるため、従来どおり投入しない。
       if (!shouldMerge(lastFinal, incoming)) {
-        sendToWindow(this.win(), IPC.M2R.TRANSCRIPT, incoming)
         // S44-1: 表示中のpartialへ速報訳を流す(providerが訳を供給するレーンは除く)
         const providerTranslations =
           track === 'remote' ? this.remoteProvidesTranslations : this.myProvidesTranslations

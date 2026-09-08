@@ -189,7 +189,7 @@ me発話をenへ倒す旧fallbackはLanguage Settings V2で廃止済み。
 | S3-5(v2) | 2軸の選択は`UserSettings.transcriptDisplay`へ差分保存し、再起動後に復元する。不正な旧値は軸ごとに既定値へ戻す | `settingsStore.test.ts`+`transcriptDisplay.e2e.ts` |
 | S3-6 v2 | partial(未確定)は原文+**到着済みの暫定訳**(S44-1、暫定スタイル)だけを出す。未着スロットのプレースホルダはpartialでは出さない(雑音防止=v1の意図を維持)。確定後は通常の訳行 | `transcriptView.test.ts` |
 | S3-7 | 自分のAI発話(me)は「母語原文+実際に発話した訳」を通常セグメントと同じ規則で表示 | `transcriptView.test.ts` |
-| S3-8(v2) | 同一話者・同一言語の確定候補が2秒以内に続く場合は先行候補と結合する。クラウドremoteはS1-14の安定化窓内だけを再構成し、確定後は別provider IDで古い行を更新しない。非同期話者判定中に後続partialが先に表示され、そのfinalが先行IDへ結合された場合は後続partial IDを`TRANSCRIPT_REMOVE`で明示削除する。me確定文の相手音声混入はS19 LogArbiterが破棄する | `transcriptAssembler.test.ts`+`listenThread.test.ts`+`segmentMerge.test.ts` |
+| S3-8(v2) | 同一話者・同一言語の確定候補が2秒以内に続く場合は先行候補と結合する。クラウドremoteはS1-14の安定化窓内だけを再構成し、確定後は別provider IDで古い行を更新しない。後続partialの原文は、直前の確定行への結合予定や翻訳の完了状態に関係なく、受信時に別の暫定行として即時表示する。そのfinalが先行IDへ結合された場合は後続partial IDを`TRANSCRIPT_REMOVE`で明示削除する。me確定文の相手音声混入はS19 LogArbiterが破棄する | `transcriptAssembler.test.ts`+`listenThread.test.ts`+`translationStateResend.test.ts`+`segmentMerge.test.ts` |
 | S3-9 | 会議中の表示先言語変更は確定字幕をnewest-firstで再翻訳し、新着live発話を未処理backfillより優先する。全表示・保存effectをmeeting generationとlanguage revisionで囲い、連続変更後の旧結果を表示・永続化しない | `translationWorkQueue.test.ts`+`listenThread.test.ts` |
 
 ### S36. 文脈圧縮(コンテキストコンパクション)
