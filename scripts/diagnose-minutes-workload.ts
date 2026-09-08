@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { performance } from 'node:perf_hooks'
 import { strict as assert } from 'node:assert'
 import { parseEventLines, foldSegments } from '../src/shared/meetingLog'
-import { DetailedMinutesGenerator } from '../src/main/pipeline/minutes/DetailedMinutesGenerator'
+import { DetailedMinutesGenerator, MinutesGenerationCache } from '../src/main/pipeline/minutes/DetailedMinutesGenerator'
 import { MinutesGenerator } from '../src/main/pipeline/minutes/MinutesGenerator'
 import type { Llm } from '../src/main/pipeline/llm'
 
@@ -37,14 +37,17 @@ async function main() {
     await run()
     samples.push({ step, calls: calls - before, cpuWallMs: Math.round(performance.now() - start) })
   }
-  const live = new DetailedMinutesGenerator(mock)
+  const cache = new MinutesGenerationCache()
+  const live = new DetailedMinutesGenerator(mock, { cache })
   await measure('first-generation', () => live.generate(segments, brief, 'ja'))
   await measure('same-generator-repeat', () => live.generate(segments, brief, 'ja'))
-  const saved = new MinutesGenerator(mock)
+  const saved = new MinutesGenerator(mock, { cache })
   await measure('save-after-live', () => saved.generate(segments, brief, 'ja'))
   await measure('same-save-generator-repeat', () => saved.generate(segments, brief, 'ja'))
   assert(samples[0].calls > 0)
   assert.equal(samples[1].calls, 0, 'successful live cache must be reused')
+  assert.equal(samples[2].calls, 0, 'saving must reuse the meeting cache')
+  assert.equal(samples[3].calls, 0, 're-export must not regenerate unchanged content')
   console.log(JSON.stringify({ sourceSha256: createHash('sha256').update(source).digest('hex'),
     finalizedSegments: segments.length, sourceChars: segments.reduce((n,s) => n+s.text.length,0),
     droppedLogLines: parsed.dropped, simulatedModel: true, emptyBrief: true,

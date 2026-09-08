@@ -485,17 +485,38 @@ function renderDocument(
   ].join('\n')
 }
 
+/** Meeting-owned only; reset by replacing it at the next meeting boundary. */
+export class MinutesGenerationCache {
+  readonly completed = new Map<string, Record<string, unknown>>()
+  readonly pending = new Map<string, Promise<Record<string, unknown>>>()
+  revision = 0
+
+  rebuild(): void {
+    this.revision++
+    this.completed.clear()
+  }
+}
+
+export interface MinutesGenerationOptions {
+  sourceChunkMaxChars?: number
+  sourceChunkMaxTokens?: number
+  cache?: MinutesGenerationCache
+}
+
+export function minutesModelIdentity(llm: Llm, model: string): string {
+  return JSON.stringify([llm.local, llm.provider ?? (llm.local ? 'apple' : llm.label), model])
+}
+
 /**
  * Liveとexportで共有する議題別要約。原文chunkだけを入力し、未変更chunkを再利用する。
  * モデルが応答できないチャンクは未要約状態と根拠を残し、原文を要約として表示しない。
  */
 export class DetailedMinutesGenerator {
-  private cache = new Map<string, Record<string, unknown>>()
+  private readonly cache: MinutesGenerationCache
 
-  constructor(private llm: Llm, private readonly limits: {
-    sourceChunkMaxChars?: number
-    sourceChunkMaxTokens?: number
-  } = {}) {}
+  constructor(private llm: Llm, private readonly limits: MinutesGenerationOptions = {}) {
+    this.cache = limits.cache ?? new MinutesGenerationCache()
+  }
 
   replaceLlm(llm: Llm): void { this.llm = llm }
 
@@ -514,6 +535,13 @@ export class DetailedMinutesGenerator {
     segments: TranscriptSegment[], brief: MeetingBrief, lang: Lang,
     options: { rebuild?: boolean; model?: string } = {}
   ): Promise<{ document: DetailedMinutesDocument; evidence: DetailedEvidence[] }> {
+    // Snapshot provider and inputs before awaiting; a later meeting/provider change
+    // must not retarget requests already admitted for this document.
+    const llm = this.llm
+    const model = options.model ?? llm.qualityModel
+    brief = structuredClone(brief)
+    if (options.rebuild) this.cache.rebuild()
+    const revision = this.cache.revision
     const evidence: DetailedEvidence[] = []
     for (const segment of [...segments].filter((entry) => entry.isFinal).sort(compareTranscriptSegments)) {
       const text = segment.text.trim()
@@ -530,46 +558,58 @@ export class DetailedMinutesGenerator {
         text
       })
     }
-    const maxPromptChars = this.limits.sourceChunkMaxChars ?? (this.llm.local ? 1_000 : Math.max(1_200, config.appleFm.maxPromptChars - 1_800))
-    const chunks = chunkEvidence(evidence, brief, maxPromptChars, this.limits.sourceChunkMaxTokens ?? (this.llm.local ? 450 : config.liveMinutes.sourceChunkMaxTokens))
+    const maxPromptChars = this.limits.sourceChunkMaxChars ?? (llm.local ? 1_000 : Math.max(1_200, config.appleFm.maxPromptChars - 1_800))
+    const chunks = chunkEvidence(evidence, brief, maxPromptChars, this.limits.sourceChunkMaxTokens ?? (llm.local ? 450 : config.liveMinutes.sourceChunkMaxTokens))
     const runtimeEvidence = chunks.flat()
     const sections: DetailedSection[] = []
     const decisions: DetailedEntry[] = []
     const actions: DetailedAction[] = []
     const participants: DetailedParticipant[] = []
     const questions: DetailedEntry[] = []
-    const nextCache = new Map<string, Record<string, unknown>>()
 
     for (const chunk of chunks) {
       const available = new Map(chunk.map((entry) => [entry.evidenceId, entry]))
       const prompt = renderEvidencePrompt(chunk, brief, maxPromptChars)
-      const key = JSON.stringify([lang, prompt])
+      const key = JSON.stringify(['minutes-v1', revision, minutesModelIdentity(llm, model), lang, brief, prompt])
       const corpus = `${briefContext(brief)}\n${chunk.map((entry) => `${entry.speaker}: ${entry.text}`).join('\n')}`
-      let parsed: Record<string, unknown> = options.rebuild ? {} : this.cache.get(key) ?? {}
+      let parsed: Record<string, unknown> = this.cache.completed.get(key) ?? {}
       try {
-        if (!this.cache.has(key) || options.rebuild) {
-          for (let attempt = 0; attempt < 2; attempt++) {
-            const response = await this.llm.client.chat.completions.create({
-              model: options.model ?? this.llm.qualityModel,
-              max_completion_tokens: this.llm.local ? 900 : minutesDocumentMaxCompletionTokens('detailed'),
-              ...(this.llm.local ? { structuredOutput: 'minutes-v1' as const } : { response_format: { type: 'json_object' as const } }),
-              messages: [
-                { role: 'system', content: SYSTEM_PROMPT(lang) + (attempt ? `\nYour previous output used another language. Rewrite all prose in ${LANG_LABEL[lang]}. Do not copy source-language sentences.` : '') },
-                { role: 'user', content: prompt }
-              ]
-            })
-            parsed = parseJsonLoose(response.choices[0]?.message?.content ?? '')
-            if (!generatedLanguageMismatch(parsed, lang, corpus)) break
-            parsed = {}
+        if (!this.cache.completed.has(key)) {
+          let pending = this.cache.pending.get(key)
+          if (!pending) {
+            pending = (async () => {
+              let generated: Record<string, unknown> = {}
+              for (let attempt = 0; attempt < 2; attempt++) {
+                const response = await llm.client.chat.completions.create({
+                  model,
+                  max_completion_tokens: llm.local ? 900 : minutesDocumentMaxCompletionTokens('detailed'),
+                  ...(llm.local ? { structuredOutput: 'minutes-v1' as const } : { response_format: { type: 'json_object' as const } }),
+                  messages: [
+                    { role: 'system', content: SYSTEM_PROMPT(lang) + (attempt ? `\nYour previous output used another language. Rewrite all prose in ${LANG_LABEL[lang]}. Do not copy source-language sentences.` : '') },
+                    { role: 'user', content: prompt }
+                  ]
+                })
+                generated = parseJsonLoose(response.choices[0]?.message?.content ?? '')
+                if (!generatedLanguageMismatch(generated, lang, corpus)) break
+                generated = {}
+              }
+              const validated = readSections(generated.sections, available, corpus, lang)
+              if (revision === this.cache.revision && validated.length > 0 &&
+                validated.every(section => section.summaries.length > 0)) {
+                this.cache.completed.set(key, generated)
+              }
+              return generated
+            })()
+            this.cache.pending.set(key, pending)
+            // Both completion paths release ownership; rejected requests remain retryable.
+            void pending.then(() => this.cache.pending.delete(key), () => this.cache.pending.delete(key))
           }
+          parsed = await pending
         }
       } catch {
-        // 他chunkの成果を保ち、readSectionsが未要約状態を表示する。
+        // Keep other chunks; failures never enter the shared success cache.
       }
       const chunkSections = readSections(parsed.sections, available, corpus, lang)
-      if (chunkSections.length > 0 && chunkSections.every((section) => section.summaries.length > 0)) {
-        nextCache.set(key, parsed)
-      }
       sections.push(...chunkSections)
       decisions.push(...readEntries(parsed.decisions, available, corpus, 'decision'))
       actions.push(...readActions(parsed.actions, available, corpus))
@@ -577,7 +617,6 @@ export class DetailedMinutesGenerator {
       questions.push(...readEntries(parsed.questions, available, corpus, 'question'))
     }
 
-    this.cache = nextCache
     return { document: {
       sections: mergeSections(sections),
       decisions: uniqueEntries(decisions),

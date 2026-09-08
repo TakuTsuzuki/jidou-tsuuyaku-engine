@@ -3,7 +3,7 @@ import type { Llm } from '../llm'
 import type { ContextStore } from '../context/ContextStore'
 import type { MinutesDetail } from '@shared/minutesDetail'
 import { compareTranscriptSegments } from '@shared/transcriptTimeline'
-import { DetailedMinutesGenerator, projectMinutesDocument, type DetailedMinutesDocument } from './DetailedMinutesGenerator'
+import { DetailedMinutesGenerator, projectMinutesDocument, type DetailedMinutesDocument, type MinutesGenerationOptions, minutesModelIdentity } from './DetailedMinutesGenerator'
 
 /** Whole-meeting topic summaries, derived only from source transcript chunks. */
 export class LiveMinutesGenerator {
@@ -14,7 +14,7 @@ export class LiveMinutesGenerator {
   constructor(
     private llm: Llm,
     private readonly store: ContextStore,
-    options: { sourceChunkMaxTokens?: number; sourceChunkMaxChars?: number } = {}
+    options: MinutesGenerationOptions = {}
   ) {
     this.generator = new DetailedMinutesGenerator(llm, options)
   }
@@ -27,7 +27,7 @@ export class LiveMinutesGenerator {
   async update(lang: Lang, detail: MinutesDetail = 'standard', options: { rebuild?: boolean } = {}): Promise<LiveMinutes> {
     const finals = [...this.store.finalSegments()].sort(compareTranscriptSegments)
     // Late translations and delivery outcomes cannot invalidate original-source summaries.
-    const fingerprint = JSON.stringify([lang, this.store.brief, finals.map((segment) =>
+    const fingerprint = JSON.stringify([minutesModelIdentity(this.llm, this.llm.fastModel), lang, this.store.brief, finals.map((segment) =>
       [segment.id, segment.speaker, segment.text, segment.startMs])])
     if (!this.document || fingerprint !== this.fingerprint || options.rebuild) {
       const result = await this.generator.generateDocument(finals, this.store.brief, lang, {

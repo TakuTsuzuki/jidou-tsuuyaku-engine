@@ -60,6 +60,7 @@ import { resolveSpeakTimes } from '@shared/speakTiming'
 import { loadSettings, saveSettings } from './settings'
 import { resolveUiLanguage, uiText } from '@shared/uiLanguage'
 import { MinutesGenerator } from './pipeline/minutes/MinutesGenerator'
+import { MinutesGenerationCache } from './pipeline/minutes/DetailedMinutesGenerator'
 import { LiveMinutesGenerator } from './pipeline/minutes/LiveMinutesGenerator'
 import { generateMeetingTitle } from './pipeline/minutes/TitleGenerator'
 import { setAutoTitle } from './history'
@@ -187,8 +188,9 @@ export class ListenPipeline {
     () => config.listen.provisional
   )
   private liveMinutes: LiveMinutesGenerator | null = null
+  private minutesCache = new MinutesGenerationCache()
   /** S49-2: Live・書き出し・停止時保存で共用する記述粒度。 */
-  /** Liveは狭い右ペイン向けに簡潔を既定とし、詳細文書はエクスポート時に別生成する。 */
+  /** 表示粒度と保存は同じ会議の成功済みsource要約を再利用する。 */
   private minutesDetail: MinutesDetail = LIVE_MINUTES_DEFAULT_DETAIL
   /** T124: push済みLiveMinutesの現在値。renderer再読込時のpull同期に使う。 */
   private liveMinutesSnapshot: LiveMinutes | null = null
@@ -417,7 +419,7 @@ export class ListenPipeline {
       this.meetingStateExtractor.replaceLlm(minutesLlm)
       return
     }
-    this.liveMinutes = new LiveMinutesGenerator(minutesLlm, this.store)
+    this.liveMinutes = new LiveMinutesGenerator(minutesLlm, this.store, { cache: this.minutesCache })
     this.meetingStateExtractor = new MeetingStateExtractor(minutesLlm, this.store)
   }
 
@@ -832,9 +834,11 @@ export class ListenPipeline {
     this.store.reset()
     this.liveMinutesSnapshot = null
 
+    // Old background saves retain the old object; the next meeting gets a fresh cache.
+    this.minutesCache = new MinutesGenerationCache()
     // previousを持つ生成器を作り直し、LiveMinutesの内部状態も破棄する。
     this.liveMinutes = this.minutesLlm
-      ? new LiveMinutesGenerator(this.minutesLlm, this.store)
+      ? new LiveMinutesGenerator(this.minutesLlm, this.store, { cache: this.minutesCache })
       : null
     this.meetingStateExtractor = this.minutesLlm
       ? new MeetingStateExtractor(this.minutesLlm, this.store)
@@ -2524,20 +2528,22 @@ export class ListenPipeline {
    * 保存先は登録フォルダ(未登録なら選択ダイアログ→記憶)。S5-1 v2: Inkdown連携は廃止。
    */
   async exportMinutes(): Promise<MinutesExportResult> {
-    const segs = this.store.finalSegments()
+    const segs = structuredClone(this.store.finalSegments())
+    const brief = structuredClone(this.store.brief)
+    const langs = { ...this.langs }
+    const cache = this.minutesCache
     if (segs.length === 0) return { ok: false, error: '文字起こしがまだありません' }
 
-    // S30-13: 書き出し前に議事録パネルも最新化する(低頻度更新にしたため取りこぼしを防ぐ)
-    this.refreshLiveMinutesNow()
+    // Saving joins existing source work; do not launch a second live rebuild.
     this.sendStatus({ message: '詳細議事録を生成中…' })
     let minutes = ''
     const llm = await getLlm('minutes')
     if (llm) {
       try {
-        minutes = await new MinutesGenerator(llm).generate(
+        minutes = await new MinutesGenerator(llm, { cache }).generate(
           segs,
-          this.store.brief,
-          this.langs.myLang,
+          brief,
+          langs.myLang,
           EXPORTED_MINUTES_DETAIL
         )
       } catch (err) {
@@ -2549,16 +2555,16 @@ export class ListenPipeline {
 
     const now = new Date()
     const stamp = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`
-    const titleBase = `${stamp} ${this.store.brief.agenda || '会議議事録'} ${pad2(now.getHours())}${pad2(now.getMinutes())}`
+    const titleBase = `${stamp} ${brief.agenda || '会議議事録'} ${pad2(now.getHours())}${pad2(now.getMinutes())}`
 
     const durationMin = Math.max(1, Math.round((segs.at(-1)?.endMs ?? 0) / 60000))
 
-    const participants = this.store.brief.participants
+    const participants = brief.participants
     const body = [
       `# ${titleBase}`,
       '',
       `- 日時: ${stamp} ${pad2(now.getHours())}:${pad2(now.getMinutes())}(所要 約${durationMin}分)`,
-      `- 言語: 相手=${LANG_LABEL[this.langs.meetingLang]} / 自分=${LANG_LABEL[this.langs.myLang]}`,
+      `- 言語: 相手=${LANG_LABEL[langs.meetingLang]} / 自分=${LANG_LABEL[langs.myLang]}`,
       ...(participants ? [`- 参加者: ${participants}`] : []),
       '',
       renderMinutesWithTranscript(minutes, segs),
@@ -2585,8 +2591,8 @@ export class ListenPipeline {
             saveProfile(
               dir,
               await distillProfile(distillLlm, body, loadProfile(dir), {
-                source: this.langs.myLang,
-                target: this.langs.meetingLang === 'auto' ? 'en' : this.langs.meetingLang
+                source: langs.myLang,
+                target: langs.meetingLang === 'auto' ? 'en' : langs.meetingLang
               })
             )
           } catch {
@@ -2898,13 +2904,14 @@ export class ListenPipeline {
     sessionDir: string | null,
     finalization: MeetingFinalizationOutcome
   ): Promise<void> {
-    // S31-4: 短い命名を先に保存・通知し、長時間の全文議事録を待たせない。
-    await this.saveAutoTitle(stamp, segments, brief, myLang)
+    const cache = this.minutesCache // Capture before naming awaits or a new meeting starts.
     let minutes: string
     try {
       const llm = await getLlm('minutes')
+      // Freeze this meeting's provider before title generation yields to the next meeting.
+      await this.saveAutoTitle(stamp, segments, brief, myLang, llm)
       if (!llm) throw new Error('LLMが設定されていません')
-      minutes = await new MinutesGenerator(llm).generate(segments, brief, myLang, minutesDetail)
+      minutes = await new MinutesGenerator(llm, { cache }).generate(segments, brief, myLang, minutesDetail)
     } catch (err) {
       minutes = `> ⚠️ 生成失敗: ${(err as Error).message}`
     }
@@ -2930,10 +2937,10 @@ export class ListenPipeline {
     stamp: string,
     segments: TranscriptSegment[],
     brief: MeetingBrief,
-    myLang: Lang
+    myLang: Lang,
+    llm: Llm | null
   ): Promise<void> {
     try {
-      const llm = await getLlm('minutes')
       if (!llm) return
       const title = await generateMeetingTitle(llm, segments, brief, myLang)
       if (title && setAutoTitle(stamp, title)) {

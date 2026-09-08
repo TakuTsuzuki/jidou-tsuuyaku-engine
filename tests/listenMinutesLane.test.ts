@@ -5,14 +5,19 @@ const minutesMock = vi.hoisted(() => ({
   saveTitle: vi.fn(),
   generate: vi.fn(),
   send: vi.fn(),
-  instances: [] as Array<{ llm: unknown; previous: string | null; updates: unknown[][] }>
+  savedOptions: [] as Array<{ cache?: unknown }>,
+  instances: [] as Array<{ options?: { cache?: unknown }; llm: unknown; previous: string | null; updates: unknown[][] }>
 }))
 
+vi.mock('../src/main/minutesFile', () => ({ saveMinutesToFolder: () => '/tmp/minutes-export-test.md' }))
 vi.mock('../src/main/history', () => ({ setAutoTitle: minutesMock.saveTitle }))
 vi.mock('../src/main/ipcSend', () => ({ sendToWindow: minutesMock.send }))
 vi.mock('../src/main/pipeline/minutes/TitleGenerator', () => ({ generateMeetingTitle: minutesMock.title }))
 vi.mock('../src/main/pipeline/minutes/MinutesGenerator', () => ({
-  MinutesGenerator: class { generate = minutesMock.generate }
+  MinutesGenerator: class {
+    constructor(_llm: unknown, options: { cache?: unknown }) { minutesMock.savedOptions.push(options) }
+    generate = minutesMock.generate
+  }
 }))
 
 vi.mock('../src/main/pipeline/stt', () => import('./helpers/listenSttMock'))
@@ -25,7 +30,7 @@ vi.mock('../src/main/pipeline/minutes/LiveMinutesGenerator', () => ({
     previous: string | null = null
     updates: unknown[][] = []
 
-    constructor(llm: unknown) {
+    constructor(llm: unknown, _store: unknown, readonly options?: { cache?: unknown }) {
       this.llm = llm
       minutesMock.instances.push(this)
     }
@@ -51,6 +56,7 @@ async function flush(): Promise<void> {
 
 beforeEach(() => {
   minutesMock.instances.length = 0
+  minutesMock.savedOptions.length = 0
   resetListenSttMock()
   resetLlmMock()
   resetSettingsMock()
@@ -172,5 +178,43 @@ describe('S31-4: 会議終了後の命名を全文議事録より先に保存す
       finish('議事録')
       await save
     }
+  })
+})
+
+
+describe('S49: Listen lifecycle shares generation work', () => {
+  it('exportはLive全体更新を開始せず、同じ会議cacheで保存する', async () => {
+    getLlm.mockResolvedValue({ local: true })
+    const pipeline = new ListenPipeline(() => null)
+    await flush()
+    pipeline.getStore().addSegment({ id: '1', speaker: 'S1', lang: 'ja', text: '予算の確認。', isFinal: true, startMs: 0 })
+    minutesMock.generate.mockResolvedValue('議事録')
+    const refresh = vi.spyOn(pipeline, 'refreshLiveMinutesNow')
+    ;(pipeline as unknown as { resolveMinutesFolder: () => Promise<string> }).resolveMinutesFolder = async () => '/tmp'
+    expect((await pipeline.exportMinutes()).ok).toBe(true)
+    expect(refresh).not.toHaveBeenCalled()
+    expect(minutesMock.savedOptions[0].cache).toBe(minutesMock.instances[0].options?.cache)
+  })
+
+  it('終了保存の命名待ちに次会議が始まっても旧cacheとproviderを保持する', async () => {
+    const oldLlm = { local: true, label: 'old provider' }
+    getLlm.mockResolvedValue(oldLlm)
+    const pipeline = new ListenPipeline(() => null)
+    await flush()
+    const oldCache = minutesMock.instances[0].options?.cache
+    let finishTitle!: (value: string) => void
+    minutesMock.title.mockReturnValue(new Promise<string>(resolve => { finishTitle = resolve }))
+    minutesMock.generate.mockResolvedValue('保存済み議事録')
+    const save = (pipeline as unknown as { saveAutomaticMinutes: (...args: unknown[]) => Promise<void> }).saveAutomaticMinutes(
+      '/tmp/jido-title-order-test', 'old-meeting', [{ id: '1', text: '予算。', speaker: 'S1', lang: 'ja', isFinal: true, startMs: 0 }],
+      { agenda: '', glossary: [] }, 'ja', 'detailed', null, { kind: 'complete' })
+    await flush()
+    await pipeline.resetThread('next-meeting')
+    getLlm.mockClear().mockResolvedValue({ local: false, label: 'next provider' })
+    finishTitle('会議タイトル')
+    await save
+    expect(minutesMock.savedOptions.at(-1)?.cache).toBe(oldCache)
+    expect(minutesMock.instances.at(-1)?.options?.cache).not.toBe(oldCache)
+    expect(getLlm).not.toHaveBeenCalled()
   })
 })

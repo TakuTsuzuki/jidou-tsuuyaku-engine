@@ -268,3 +268,35 @@ MinutesGenerator.generateは毎回new DetailedMinutesGeneratorを作る。会議
 4. 進捗と未要約件数・要求時間をcontent-freeで記録し、遅い/失敗/完了を区別できるようにする。
 
 この優先順なら会議全文を短縮して速く見せる必要はない。90分全量での改善後実測は未実施。
+
+
+## 2026-09-08: 議事録の重複生成を解消 (S49 / AP-71)
+
+上記調査の主因1・2を実装で解消。ListenPipelineが会議単位のMinutesGenerationCacheを所有し、
+LiveMinutesGenerator/MinutesGeneratorの全instanceに共有する。成功結果とin-flightだけを再利用し、
+失敗分は次の要求で再試行する。出力粒度は生成結果の投影なのでAI再呼出を要求しない。
+同じローカルApple modelでは別laneのclientでも再利用でき、cloudでfast/quality modelが異なる場合は
+混用しない。keyにはlocal/provider/model・言語・brief・source prompt・schema/rebuild revisionを含める。
+
+exportはLiveの全体更新を起動せず、同じsource生成を待つ。新会議は別cacheを所有し、
+旧会議の終了保存はタイトル待ち中に会議やproviderが変わっても旧cache/providerを保持する。
+export本文・言語・briefも開始時snapshotから保存する。
+未成功・変更sourceだけが生成対象。初回生成のchunk幅・native schema・出力予算は品質を守るため変更していない。
+
+再現器`diagnose-minutes-workload.ts`を共有cache経路へ更新した。同じsource SHAで785確定発言・
+110,534文字、初回216要求、Live再表示0、保存0、再保存0。AIを模擬したデータ整理・描画は各約2秒。
+これは原文を削って得た高速化ではなく、変更前と同じ全216chunkの成功結果を再利用した結果である。
+
+実機検証は`node --import tsx scripts/verify-minutes-reuse-local.ts`で合成3発言を実Apple FMへ渡した。
+初回1要求・9,641ms、保存1ms、保存/再保存の追加要求0をassertした。生成内容の発売月も保持を確認。
+90分全量を実AIで再生成する速度試験は繰り返していない。未処理部分が多い場合の残り時間は
+その生成量に依存し、この修正を「常に1msで90分会議を要約」と解釈しない。
+証拠は`engine/dist/minutes-reuse/evidence/`に保存する。
+
+新規回帰6件は修正前FAIL。共有・in-flight・失敗再試行・入力境界・manual rebuildを修正後PASS。
+Listen呼出側の2件を追加し、Commercialの関連44件PASS。実機スモークが開発用llm-appleを自動buildしたため
+最初の全体回帰ではnative receipt不一致のpackaging2件がFAILした。正規native buildで記録を再作成し、packaging24/24 PASS、最終全体238 file / 2191 test PASS、4 skip。
+型検査・Personal/Commercial compileはPASS。
+
+ソースを両editionへ反映するが、稼働中の旧配布appは置換していない。既存S63実音声corpus gateの
+未完了は本修正で迂回しない。cacheは会議中のメモリ内だけで、次会議・アプリ再起動を跨ぐ永続cacheは追加しない。
