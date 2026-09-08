@@ -1,6 +1,7 @@
 import type { Lang, MeetingBrief, TranscriptSegment } from '@shared/types'
 import { LANG_LABEL } from '@shared/types'
 import { normalizeMeetingTitle } from '@shared/meetingTitle'
+import { config } from '../../config'
 import type { Llm } from '../llm'
 import { stripThink } from '../llm'
 
@@ -8,7 +9,7 @@ import { stripThink } from '../llm'
  * S31-4: 会議の内容から短い件名を作る。
  *
  * 日時だけのタイトル(「8/11 19:30 の会議」)は一覧で見分けがつかないのに、
- * 中身(文字起こし)は手元にある。停止時の議事録生成と同じタイミングで命名する。
+ * 中身(文字起こし)は手元にある。停止後、全文議事録の生成に先立って命名する。
  *
  * R23: 出力言語は**ユーザーの言語**(myLang)。読むのは会議の相手ではなく本人であり、
  * 会議言語に引っ張られると一覧が言語混在になる。特定言語のハードコードはしない。
@@ -27,7 +28,16 @@ const TITLE_ATTEMPTS = 3
 const HEAD_SEGMENTS = 40
 const TAIL_SEGMENTS = 10
 
-function digest(segments: TranscriptSegment[]): string {
+function digest(segments: TranscriptSegment[], local: boolean): string {
+  if (local) {
+    // 命名は要約用の抜粋で足りる。発言数だけでは長い1発言を制限できない。
+    const count = Math.min(segments.length, config.meetingTitle.localSampleSegments)
+    const perLine = Math.floor(Math.min(config.meetingTitle.localSourceMaxChars, config.appleFm.maxPromptChars) / count) - 1
+    return Array.from({ length: count }, (_, i) => {
+      const index = count === 1 ? 0 : Math.round(i * (segments.length - 1) / (count - 1))
+      return segments[index].text.slice(0, perLine)
+    }).join('\n')
+  }
   const lines = segments.map((s) => `${s.speaker}: ${s.text}`)
   if (lines.length <= HEAD_SEGMENTS + TAIL_SEGMENTS) return lines.join('\n')
   return [...lines.slice(0, HEAD_SEGMENTS), '…', ...lines.slice(-TAIL_SEGMENTS)].join('\n')
@@ -60,7 +70,7 @@ export async function generateMeetingTitle(
         max_completion_tokens: 60,
         messages: [
           { role: 'system', content: system(lang) },
-          { role: 'user', content: digest(segments) }
+          { role: 'user', content: digest(segments, llm.local) }
         ]
       })
       const title = normalizeMeetingTitle(stripThink(res.choices[0]?.message?.content ?? ''))

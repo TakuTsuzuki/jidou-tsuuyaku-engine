@@ -1,7 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const minutesMock = vi.hoisted(() => ({
+  title: vi.fn(),
+  saveTitle: vi.fn(),
+  generate: vi.fn(),
+  send: vi.fn(),
   instances: [] as Array<{ llm: unknown; previous: string | null; updates: unknown[][] }>
+}))
+
+vi.mock('../src/main/history', () => ({ setAutoTitle: minutesMock.saveTitle }))
+vi.mock('../src/main/ipcSend', () => ({ sendToWindow: minutesMock.send }))
+vi.mock('../src/main/pipeline/minutes/TitleGenerator', () => ({ generateMeetingTitle: minutesMock.title }))
+vi.mock('../src/main/pipeline/minutes/MinutesGenerator', () => ({
+  MinutesGenerator: class { generate = minutesMock.generate }
 }))
 
 vi.mock('../src/main/pipeline/stt', () => import('./helpers/listenSttMock'))
@@ -132,6 +143,34 @@ describe('S30-13/S13-1: 議事録LLMのレーン固定とスレッド初期化',
       expect(minutesMock.instances[0].updates.at(-1)?.[2]).toEqual({ rebuild: true })
     } finally {
       vi.useRealTimers()
+    }
+  })
+})
+
+
+describe('S31-4: 会議終了後の命名を全文議事録より先に保存する', () => {
+  it.each(['ja', 'zh'] as const)('議事録が未完了でも%sの件名を保存して履歴へ通知する', async (lang) => {
+    const pipeline = new ListenPipeline(() => null)
+    await flush()
+    getLlm.mockResolvedValue({ local: true })
+    minutesMock.title.mockResolvedValue('製品計画')
+    minutesMock.saveTitle.mockReturnValue(true)
+    let finish!: (value: string) => void
+    minutesMock.generate.mockReturnValue(new Promise<string>((resolve) => { finish = resolve }))
+    const save = (pipeline as unknown as {
+      saveAutomaticMinutes: (...args: unknown[]) => Promise<void>
+    }).saveAutomaticMinutes('/tmp/jido-title-order-test', 'test', [
+      { id: '1', text: 'Plan the product', speaker: 'S1', lang: 'en', isFinal: true, startMs: 0 }
+    ], { agenda: '', glossary: [] }, lang, 'detailed', null, { kind: 'complete' })
+    await flush()
+    try {
+      expect(minutesMock.generate).toHaveBeenCalled()
+      expect(minutesMock.title.mock.calls.at(-1)?.[3]).toBe(lang)
+      expect(minutesMock.saveTitle).toHaveBeenCalledWith('test', '製品計画')
+      expect(minutesMock.send).toHaveBeenCalledWith(null, 'history:changed', { stamp: 'test' })
+    } finally {
+      finish('議事録')
+      await save
     }
   })
 })

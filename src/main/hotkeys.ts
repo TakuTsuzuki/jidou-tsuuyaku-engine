@@ -1,6 +1,7 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { promisify } from 'node:util'
 import type { PttKey } from '@shared/types'
 import { PTT_KEY_LABEL } from '@shared/types'
 import { PTT_HOLD_MS } from '@shared/ptt'
@@ -25,11 +26,32 @@ export interface PttListenerOptions {
   helperSrc?: string
 }
 
+let buildFlight: Promise<string> | undefined
+export function ensurePttHelper(options: PttListenerOptions = {}): Promise<string> {
+  if (buildFlight) return buildFlight
+  const helperBin = options.helperBin ?? PTT_BIN
+  const helperSrc = options.helperSrc ?? PTT_SRC
+  buildFlight = (async () => {
+    if (swiftHelperNeedsBuild({ helperBin, helperSrc, label: 'fn-listener', isPackaged: options.isPackaged })) {
+      mkdirSync(dirname(helperBin), { recursive: true })
+      if (options.helperBin || options.helperSrc) {
+        await promisify(execFile)('swiftc', ['-O', helperSrc, '-o', helperBin])
+      } else {
+        await promisify(execFile)(process.execPath, [join(projectRoot, 'scripts/build-native-fn-listener.mjs')], {
+          cwd: projectRoot, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, timeout: 60_000
+        })
+      }
+    }
+    return helperBin
+  })().finally(() => { buildFlight = undefined })
+  return buildFlight
+}
+
 /**
  * PTTキーのグローバル監視(scripts/fn-listener.swift をspawn)。
  * 対象キーはGUI設定(UserSettings.pttKey)から渡す。
  * 開発時はバイナリが無ければswiftcでビルドする。配布版は同梱バイナリだけを使う。
- * 権限不足・同梱漏れはonStatusで通知(⌥Spaceは常に併用可)。
+ * 権限不足・同梱漏れはonStatusで通知。⌥Spaceの登録結果はUI runtimeが別に管理する。
  */
 export function startPttListener(
   key: Exclude<PttKey, 'none'>,
@@ -40,7 +62,6 @@ export function startPttListener(
   options: PttListenerOptions = {}
 ): () => void {
   const helperBin = options.helperBin ?? PTT_BIN
-  const helperSrc = options.helperSrc ?? PTT_SRC
   let proc: ChildProcess | null = null
   let holdTimer: ReturnType<typeof setTimeout> | null = null
   let disposed = false
@@ -73,7 +94,7 @@ export function startPttListener(
           case 'ERR_PERMISSION':
             onReady(false)
             onStatus(
-              `${PTT_KEY_LABEL[key]}での通訳には「入力監視」権限が必要です(⚙設定から許可ページを開けます)。⌥Spaceは権限なしで使えます`
+              `${PTT_KEY_LABEL[key]}での通訳には「入力監視」権限が必要です(⚙設定から許可ページを開けます)`
             )
             break
           case 'READY':
@@ -90,28 +111,11 @@ export function startPttListener(
     })
   }
 
-  const ensureBinaryAndRun = (): void => {
-    try {
-      if (!swiftHelperNeedsBuild({
-        helperBin,
-        helperSrc,
-        label: 'fn-listener',
-        isPackaged: options.isPackaged
-      })) return run()
-    } catch (error) {
-      onReady(false)
-      onStatus(`通訳キーのリスナーを利用できません: ${(error as Error).message}(⌥Spaceは使えます)`)
-      return
-    }
-    mkdirSync(dirname(helperBin), { recursive: true })
-    execFile('swiftc', ['-O', helperSrc, '-o', helperBin], (err) => {
-      if (err) {
-        onReady(false)
-        onStatus(`通訳キーのリスナーのビルドに失敗: ${err.message}(⌥Spaceは使えます)`)
-      } else run()
-    })
-  }
-  ensureBinaryAndRun()
+  void ensurePttHelper(options).then(run).catch(() => {
+    if (disposed) return
+    onReady(false)
+    onStatus('通訳キーのリスナーを利用できません。設定から再取得してください。')
+  })
 
   return () => {
     disposed = true

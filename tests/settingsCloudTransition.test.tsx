@@ -90,6 +90,25 @@ describe('再設計した設定画面', () => {
     expect(await screen.findByText('保存済み')).toBeVisible()
   })
 
+  it('競合アプリを自動検出し、再取得は追加確認なしで実行する', async () => {
+    const user = userEvent.setup()
+    const save = renderSettings()
+    // Inspection is asynchronous and does not save or change any setting.
+    const inspect = vi.fn().mockResolvedValue({ state: 'scanned', pendingApps: true, changed: 0, skipped: 0, planned: 1, scannedApps: 12, blocked: [], apps: [
+      { bundleId: 'org.example.launcher', name: 'Test Launcher', matches: 1, adapter: 'KeyboardShortcuts', unrecognized: 0, running: true }
+    ] })
+    Object.assign(window.cockpit!, { inspectHotkeys: inspect })
+    await user.click(await screen.findByRole('button', { name: '音声' }))
+    await waitFor(() => expect(inspect).toHaveBeenCalledOnce())
+    expect(screen.queryByText(/Test Launcher:/)).toBeNull()
+    expect(screen.queryByText('検出したアプリと対応状況')).toBeNull()
+    expect(screen.getByText('キーを準備しています…')).toBeVisible()
+    expect(save).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'キーを再設定' }))
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ pttKey: 'fn', hotkeySetup: 'accepted' }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+  })
+
   it('初期フォーカスとEscape終了を備える', async () => {
     const onClose = vi.fn()
     Object.defineProperty(window, 'cockpit', {

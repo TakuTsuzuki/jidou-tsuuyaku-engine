@@ -1518,6 +1518,8 @@ body {
 .settings-panel .settings-row { grid-template-columns: minmax(170px, 0.8fr) minmax(220px, 1.2fr); gap: 12px; margin-bottom: 12px; }
 .settings-panel .settings-row small,
 .settings-panel .settings-note { display: block; margin-top: 4px; color: var(--muted); font-size: 13px; line-height: 1.55; }
+.settings-hotkey-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 10px; }
+.settings-inline-note.settings-hotkey-result { margin-top: 0; }
 .settings-inline-note { margin: -7px 0 24px; color: var(--muted); font-size: 13px; line-height: 1.55; }
 .device-status-card { overflow: hidden; border: 1px solid var(--border-subtle); border-radius: 11px; background: var(--surface-raised); }
 .device-status-card > div { display: grid; grid-template-columns: 145px minmax(0, 1fr); gap: 3px 14px; padding: 13px 15px; }

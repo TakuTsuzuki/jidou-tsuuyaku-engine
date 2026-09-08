@@ -1240,6 +1240,7 @@ export function App(): React.JSX.Element {
               onDraftChange={setDraftEn}
               pttKey={pttKey}
               pttReady={status?.pttReady ?? false}
+              pttFallbackReady={status?.pttFallbackReady ?? false}
               routeWarning={virtualMicMissing}
               onRouteWarningClick={() => openSetupGuide(false)}
               speakMarkers={speakMarkers}

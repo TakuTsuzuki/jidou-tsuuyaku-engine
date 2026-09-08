@@ -293,7 +293,7 @@ describe('T133 packaged Swift helper closure (CORE-0/P23)', () => {
       isPackaged: true
     }, 'zh', { force: true })).resolves.toBe('unknown')
 
-    await vi.waitFor(() => expect(pttStatus).toHaveBeenCalledWith(expect.stringContaining('⌥Space')))
+    await vi.waitFor(() => expect(pttStatus).toHaveBeenCalledWith(expect.stringContaining('再取得')))
     expect(swiftcCalls()).toHaveLength(0)
     expect(harness.execFile).toHaveBeenCalledTimes(0)
     expect(harness.spawn).toHaveBeenCalledTimes(0)

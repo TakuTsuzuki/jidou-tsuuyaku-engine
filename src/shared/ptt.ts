@@ -29,7 +29,7 @@ export const PTT_KEY_BADGE: Record<PttKey, string> = {
 }
 
 /** バッジに出す実効ラベル。キー未設定・権限なしは常に⌥Spaceへ倒す */
-export function pttBadgeLabel(key: PttKey, ready: boolean): string {
-  if (key === 'none' || !ready) return PTT_KEY_BADGE.none
+export function pttBadgeLabel(key: PttKey, ready: boolean, fallbackReady = true): string {
+  if (key === 'none' || !ready) return fallbackReady ? PTT_KEY_BADGE.none : ''
   return PTT_KEY_BADGE[key]
 }

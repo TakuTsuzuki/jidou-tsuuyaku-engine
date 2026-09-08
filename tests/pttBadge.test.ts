@@ -28,3 +28,9 @@ describe('S31-1: 通訳キーのバッジ表示', () => {
     }
   })
 })
+
+// S60-5: a registered fallback is required; a collision must not advertise a dead key.
+it('does not advertise the fallback while another app owns it', () => {
+  expect(pttBadgeLabel('fn', false, false)).toBe('')
+  expect(pttBadgeLabel('fn', false, true)).toBe('⌥Space')
+})

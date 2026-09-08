@@ -23,12 +23,14 @@ import { useUiLanguage } from '../language/UiLanguageProvider'
 export function InterpretButton({
   phase,
   pttKey,
-  pttReady
+  pttReady,
+  pttFallbackReady = false
 }: {
   phase: SpeakState['phase']
   pttKey: PttKey
   /** 通訳キーの監視が生きているか(false=権限なし等。バッジは⌥Spaceへ倒す) */
   pttReady: boolean
+  pttFallbackReady?: boolean
 }): React.JSX.Element {
   const { text: t } = useUiLanguage()
   const [elapsedSec, setElapsedSec] = useState(0)
@@ -81,7 +83,7 @@ export function InterpretButton({
     send('tap')
   }
 
-  const badge = pttBadgeLabel(pttKey, pttReady)
+  const badge = pttBadgeLabel(pttKey, pttReady, pttFallbackReady) || t('クリック', 'Click')
   const liveBlocked = phase === 'live'
   const label =
     phase === 'recording'

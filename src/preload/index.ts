@@ -114,6 +114,7 @@ const api = {
   /** 取得はAPIキー実値を含まないSafeSettings(不変条件: キーはmainのみ) */
   getSettings: (): Promise<SafeSettings> => ipcRenderer.invoke(IPC.R2M.SETTINGS_GET),
   /** 差分のみ送る。APIキーは新しい値を入れた時だけpatchに含める(空文字=削除) */
+  inspectHotkeys: (): Promise<import('@shared/types').HotkeyClaimResult> => ipcRenderer.invoke(IPC.R2M.HOTKEYS_INSPECT),
   saveSettings: (patch: SettingsPatch): Promise<SafeSettings> =>
     ipcRenderer.invoke(IPC.R2M.SETTINGS_SET, patch),
   languagePreferencesSnapshot: (): Promise<LanguagePreferencesSnapshotResult> =>

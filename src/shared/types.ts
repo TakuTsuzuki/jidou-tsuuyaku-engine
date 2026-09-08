@@ -128,7 +128,7 @@ export const PTT_KEY_LABEL: Record<PttKey, string> = {
   rcmd: '右 ⌘ Command',
   ropt: '右 ⌥ Option',
   rctrl: '右 ⌃ Control',
-  none: '使わない(⌥Spaceのみ)'
+  none: '単独キーを使わない'
 }
 
 /** R12: 会議ブリーフ(議題・参加者・自分の役割・用語集)。翻訳文脈と議事録に使う */
@@ -140,11 +140,25 @@ export interface MeetingBrief {
 }
 
 /** GUI入力設定。provider keyだけはsafeStorage暗号化blob、その他はsettings.jsonに保存。 */
+export interface HotkeyClaimResult {
+  state: 'scanned' | 'applied' | 'restored' | 'failed'
+  pendingApps?: boolean
+  planned: number
+  scannedApps: number
+  apps: Array<{ bundleId: string; name: string; matches: number; adapter: 'KeyboardShortcuts' | 'AquaVoice87' | 'unsupported'; unrecognized: number; running: boolean }>
+  changed: number
+  skipped: number
+  blocked: string[]
+}
+
 export interface UserSettings {
+  /** Missing = ask once during installation's first launch; settings edits authorize directly. */
+  hotkeySetup?: 'accepted' | 'declined' | 'restored'
+
   openaiApiKey: string
   /** S20: cloud=OpenAI優先、local=端末内のllama.cpp/sayで完結 */
   processingMode: ProcessingMode
-  /** 録音操作の登録キー(要 入力監視権限)。⌥Spaceトグルは常に併用可 */
+  /** 録音操作の登録キー(要 入力監視権限)。⌥Spaceトグルは登録成功時に併用可 */
   pttKey: PttKey
   /** 議事録の保存先フォルダ(空なら初回エクスポート時に選択→記憶) */
   minutesFolder: string
@@ -183,6 +197,7 @@ export type SettingsPatch = Partial<UserSettings>
  * (不変条件「APIキーはmainプロセスのみ」)。存在有無だけをフラグで伝える
  */
 export type SafeSettings = Omit<UserSettings, 'openaiApiKey'> & {
+  hotkeyClaimResult?: HotkeyClaimResult
   hasOpenaiKey: boolean
 }
 
@@ -326,6 +341,7 @@ export interface AppStatus {
    * rendererはキーバッジを実効フォールバック(⌥Space)へ倒す。
    * キー未設定(pttKey='none')でもfalse
    */
+  pttFallbackReady?: boolean
   pttReady?: boolean
   /** 詳細画面への入口を持つ分類済みissue。raw Error.messageを格納しない。 */
   systemIssue?: AppSystemIssue

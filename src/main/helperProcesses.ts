@@ -168,6 +168,12 @@ export const HELPER_PROCESS_DECLARATIONS: readonly HelperProcessDeclaration[] = 
     }
   },
   {
+    module: 'main/hotkeyClaims.ts',
+    helper: 'fn-listener --scan/claim/restore-hotkeys + activateSettings',
+    ownership: 'instance',
+    exempt: { reason: 'Short-lived preference operations with deadlines; claims serialized by the UI runtime, separate from audio capture.' }
+  },
+  {
     module: 'main/minutesFile.ts',
     helper: 'open -R(議事録保存後のFinder表示)',
     ownership: 'instance',

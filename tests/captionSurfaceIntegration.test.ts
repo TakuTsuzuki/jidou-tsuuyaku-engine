@@ -28,7 +28,8 @@ describe('S60 caption surface integration', () => {
 
   it('quick caption checks shortcut ownership and shares the exact LISTEN_START command', () => {
     const main = readCompositionRoot()
-    expect(main).toContain('const registered = globalShortcut.register(')
+    expect(main).toContain('if (!globalShortcut.isRegistered(config.hotkeys.quickCaption))')
+    expect(main).toContain('globalShortcut.register(')
     expect(main).toContain('config.hotkeys.quickCaption')
     expect(main).toContain('startListenFromUserAction = startListening')
     expect(main).toContain('ipcMain.handle(IPC.R2M.LISTEN_START, startListening)')

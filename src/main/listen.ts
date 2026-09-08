@@ -2713,6 +2713,10 @@ export class ListenPipeline {
    * S31-1: 通訳キーのグローバル監視が生きているかを通知する。
    * falseならrendererはキーバッジを実効フォールバック(⌥Space)へ倒す
    */
+  setPttFallbackReady(pttFallbackReady: boolean): void {
+    this.sendStatus({ pttFallbackReady })
+  }
+
   setPttReady(pttReady: boolean): void {
     this.sendStatus({ pttReady })
   }
@@ -2894,6 +2898,8 @@ export class ListenPipeline {
     sessionDir: string | null,
     finalization: MeetingFinalizationOutcome
   ): Promise<void> {
+    // S31-4: 短い命名を先に保存・通知し、長時間の全文議事録を待たせない。
+    await this.saveAutoTitle(stamp, segments, brief, myLang)
     let minutes: string
     try {
       const llm = await getLlm('minutes')
@@ -2916,9 +2922,6 @@ export class ListenPipeline {
     } catch (err) {
       this.sendStatus({ message: `議事録の自動保存に失敗: ${(err as Error).message}` })
     }
-    // S31-4: 議事録が出来たこのタイミングで会議に名前を付ける。
-    // 失敗しても日時タイトルのまま残るだけなので、保存処理は止めない
-    await this.saveAutoTitle(stamp, segments, brief, myLang)
     sendToWindow(this.win(), IPC.M2R.HISTORY_CHANGED, { stamp })
   }
 
@@ -2933,7 +2936,9 @@ export class ListenPipeline {
       const llm = await getLlm('minutes')
       if (!llm) return
       const title = await generateMeetingTitle(llm, segments, brief, myLang)
-      if (title) setAutoTitle(stamp, title)
+      if (title && setAutoTitle(stamp, title)) {
+        sendToWindow(this.win(), IPC.M2R.HISTORY_CHANGED, { stamp })
+      }
     } catch (err) {
       console.warn(`[history] 会議タイトルの自動生成に失敗: ${(err as Error).message}`)
     }

@@ -166,3 +166,43 @@ for (const edition of ['personal', 'commercial'] as const) {
     }
   })
 }
+
+for (const edition of ['personal', 'commercial'] as const) {
+  test(`${edition}: hotkey setup handles conflicts without exposing diagnostics`, async () => {
+    test.setTimeout(180_000)
+    buildEdition(edition)
+    const english = edition === 'commercial'
+    const { app } = await launch(edition, english ? 'en' : 'ja')
+    try {
+      const page = await app.firstWindow()
+      await expect(page.locator('.cockpit')).toBeVisible()
+      // Renderer/IPC presentation test: external preference mutations are tested
+      // separately against isolated native fixture domains, never this Mac's apps.
+      await app.evaluate(({ ipcMain }) => {
+        const fixture = { state: 'scanned', pendingApps: true, changed: 0, skipped: 0, planned: 1, scannedApps: 17,
+          blocked: ['Alt+Space'], apps: [
+            { bundleId: 'test.launcher', name: 'Example Launcher', matches: 1, adapter: 'KeyboardShortcuts', unrecognized: 0, running: true },
+            { bundleId: 'test.unknown', name: 'Example Unknown', matches: 0, adapter: 'unsupported', unrecognized: 0, running: false }
+          ] }
+        ipcMain.removeHandler('hotkeys:inspect')
+        ipcMain.handle('hotkeys:inspect', () => fixture)
+        ipcMain.removeHandler('settings:set')
+        ipcMain.handle('settings:set', () => { throw new Error('unexpected_mutation_in_readonly_ui_test') })
+      })
+      await page.getByRole('button', { name: english ? 'Settings' : '設定', exact: true }).click()
+      const dialog = page.getByRole('dialog', { name: english ? 'Settings' : '設定' })
+      await dialog.getByRole('button', { name: english ? 'Audio' : '音声', exact: true }).click()
+      await expect(dialog.getByText(/Example Launcher|Example Unknown/)).toHaveCount(0)
+      await expect(dialog.getByText(english ? 'Preparing the key…' : 'キーを準備しています…')).toBeVisible()
+      await expect(dialog.getByRole('button', { name: english ? 'Set up this key again' : 'キーを再設定' })).toBeEnabled()
+      const output = join(root, 'test-results/ui-ux/hotkey-claim')
+      mkdirSync(output, { recursive: true })
+      await page.setViewportSize({ width: 1200, height: 900 })
+      await page.screenshot({ path: join(output, `${edition}-settings.png`), animations: 'disabled' })
+      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(2))
+      await dialog.getByRole('button', { name: english ? 'Set up this key again' : 'キーを再設定' }).scrollIntoViewIfNeeded()
+      await expect(dialog.getByRole('button', { name: english ? 'Set up this key again' : 'キーを再設定' })).toBeVisible()
+      await page.screenshot({ path: join(output, `${edition}-settings-200pct.png`), animations: 'disabled' })
+    } finally { await app.close() }
+  })
+}

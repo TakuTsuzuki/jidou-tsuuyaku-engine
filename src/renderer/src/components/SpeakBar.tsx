@@ -18,6 +18,7 @@ export function SpeakBar({
   onDraftChange,
   pttKey,
   pttReady,
+  pttFallbackReady,
   routeWarning,
   onRouteWarningClick,
   speakMarkers = [],
@@ -31,6 +32,7 @@ export function SpeakBar({
   pttKey: PttKey
   /** S31-1: 通訳キーの監視が生きているか(false=バッジを⌥Spaceへ倒す) */
   pttReady: boolean
+  pttFallbackReady?: boolean
   /** 仮想マイク未検出=AI音声が相手に届いていない */
   routeWarning?: boolean
   /** S26-8: 警告は入口(クリックでセットアップ診断へ) */
@@ -47,7 +49,7 @@ export function SpeakBar({
   const liveKaraoke = liveKaraokeWindow(speakMarkers, playedBytes)
   return (
     <div className={`speakbar speakdock phase-${phase}`}>
-      <InterpretButton phase={phase} pttKey={pttKey} pttReady={pttReady} />
+      <InterpretButton phase={phase} pttKey={pttKey} pttReady={pttReady} pttFallbackReady={pttFallbackReady} />
       {routeWarning && (
         <button
           className="route-warn"

@@ -37,6 +37,8 @@ import {
 } from '@shared/windowSurface'
 import { config } from '../config'
 import { startPttListener } from '../hotkeys'
+import { changeHotkeyPreferences } from '../hotkeyClaims'
+import type { HotkeyClaimResult } from '@shared/types'
 import {
   createFolder,
   getHistorySession,
@@ -388,23 +390,82 @@ function runQuickCaption(screenShareProtection: boolean): void {
   })
 }
 
-function setupHotkeys(settings: UserSettings): void {
+let hotkeyClaimResult: HotkeyClaimResult | undefined
+const hotkeySettingsView = (settings: UserSettings) => ({ ...toSafeSettings(settings), hotkeyClaimResult })
+
+let hotkeyRetryTimer: ReturnType<typeof setTimeout> | undefined
+let hotkeyClaimChain: Promise<void> = Promise.resolve()
+function claimHotkeys(settings: UserSettings, restore = false, retry = false): Promise<void> {
+  if (hotkeyRetryTimer) clearTimeout(hotkeyRetryTimer)
+  const task = hotkeyClaimChain.catch(() => {}).then(async () => {
+    const current = loadSettings({ deferOpenAiCredential: true })
+    if (current.pttKey !== settings.pttKey || current.hotkeySetup !== settings.hotkeySetup) return
+    hotkeyClaimResult = await changeHotkeyPreferences(settings.pttKey, restore)
+    if (restore) {
+      globalShortcut.unregister(config.hotkeys.pushToTalk)
+      globalShortcut.unregister(config.hotkeys.quickCaption)
+      stopFn?.(); stopFn = null
+      listen.setPttReady(false)
+      listen.setPttFallbackReady(false)
+      sendToWindow(cockpit, IPC.M2R.HOTKEYS_CHANGED, hotkeyClaimResult)
+      return
+    }
+    setupHotkeys(loadSettings({ deferOpenAiCredential: true }), !retry)
+    hotkeyClaimResult.blocked = [config.hotkeys.pushToTalk, config.hotkeys.quickCaption]
+      .filter(key => !globalShortcut.isRegistered(key))
+    if (hotkeyRetryTimer) clearTimeout(hotkeyRetryTimer)
+    hotkeyClaimResult.pendingApps = hotkeyClaimResult.apps.some(entry => entry.matches > 0 && entry.running && entry.adapter !== 'unsupported')
+    if (hotkeyClaimResult.pendingApps) {
+      hotkeyRetryTimer = setTimeout(() => {
+        const latest = loadSettings({ deferOpenAiCredential: true })
+        if (latest.hotkeySetup === 'accepted') void claimHotkeys(latest, false, true).catch(() => {})
+      }, 5_000)
+      hotkeyRetryTimer.unref()
+    } else if (hotkeyClaimResult.blocked.length) retryStandardHotkeys()
+    sendToWindow(cockpit, IPC.M2R.HOTKEYS_CHANGED, hotkeyClaimResult)
+  })
+  hotkeyClaimChain = task
+  return task
+}
+
+function registerStandardHotkeys(): void {
   // ⌥Space: トグル型(録音開始→停止→barge-in)。権限不要のフォールバック
   if (!globalShortcut.isRegistered(config.hotkeys.pushToTalk)) {
-    const registered = globalShortcut.register(config.hotkeys.pushToTalk, () => speak.onHotkeyTap())
-    if (!registered) listen.announceMessage('⌥Spaceは他のアプリが使用中です。設定から別の通訳キーを選べます。')
+    globalShortcut.register(config.hotkeys.pushToTalk, () => speak.onHotkeyTap())
   }
-  // S60: one shortcut owns only the quick-caption intent. A registration
-  // conflict stays visible; it never silently steals or replaces another app.
+  // S60: explicit claims release supported macOS conflicts before registration.
+  // Other applications remain detectable only as an unsuccessful registration.
   if (!globalShortcut.isRegistered(config.hotkeys.quickCaption)) {
-    const registered = globalShortcut.register(
+    globalShortcut.register(
       config.hotkeys.quickCaption,
       () => runQuickCaption(currentScreenShareProtection)
     )
-    if (!registered) {
-      listen.announceMessage('クイック字幕のショートカット(⌃⌥Space)は他のアプリが使用中です。本体の「…」から字幕を開けます。')
-    }
   }
+  listen.setPttFallbackReady(globalShortcut.isRegistered(config.hotkeys.pushToTalk))
+}
+
+function retryStandardHotkeys(): void {
+  hotkeyRetryTimer = setTimeout(() => {
+    if (loadSettings({ deferOpenAiCredential: true }).hotkeySetup === 'restored') return
+    registerStandardHotkeys()
+    const blocked = [config.hotkeys.pushToTalk, config.hotkeys.quickCaption].filter(key => !globalShortcut.isRegistered(key))
+    if (hotkeyClaimResult) {
+      hotkeyClaimResult.blocked = blocked
+      sendToWindow(cockpit, IPC.M2R.HOTKEYS_CHANGED, hotkeyClaimResult)
+    }
+    if (blocked.length) retryStandardHotkeys()
+  }, 5_000)
+  hotkeyRetryTimer.unref()
+}
+
+function setupHotkeys(settings: UserSettings, restartPtt = true): void {
+  if (settings.hotkeySetup === 'restored') return
+  registerStandardHotkeys()
+  if (!globalShortcut.isRegistered(config.hotkeys.pushToTalk) || !globalShortcut.isRegistered(config.hotkeys.quickCaption)) {
+    if (hotkeyRetryTimer) clearTimeout(hotkeyRetryTimer)
+    retryStandardHotkeys()
+  }
+  if (!restartPtt) return // Background retries must not interrupt a held PTT key.
   // 登録キー(GUIで選択): 長押し/ダブルタップ録音(要 入力監視権限)
   stopFn?.()
   // S31-1: キー未設定は「監視なし」を明示する(UIのバッジが⌥Spaceへ倒れる)
@@ -630,7 +691,14 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
   ipcMain.handle(IPC.R2M.TRANSLATION_RETRY, (_event, request: unknown) => listen.retryTranslation(request))
   // 設定(GUIで完結)。GETはキー実値を含まないSafeSettings、SETは差分パッチを受ける。
   // 旧実装は全設定(APIキー平文含む)をrendererと往復させており不変条件違反だった
-  ipcMain.handle(IPC.R2M.SETTINGS_GET, () => toSafeSettings(loadSettings({
+  ipcMain.handle(IPC.R2M.HOTKEYS_INSPECT, async () => {
+    const settings = loadSettings({ deferOpenAiCredential: true })
+    const result = await changeHotkeyPreferences(settings.pttKey, false, true)
+    result.pendingApps = hotkeyClaimResult?.pendingApps ?? false
+    result.blocked = [config.hotkeys.pushToTalk, config.hotkeys.quickCaption].filter(key => !globalShortcut.isRegistered(key))
+    return result
+  })
+  ipcMain.handle(IPC.R2M.SETTINGS_GET, () => hotkeySettingsView(loadSettings({
     deferOpenAiCredential: true
   })))
   ipcMain.handle(IPC.R2M.UI_LANGUAGE_GET, () => loadSettings({
@@ -654,6 +722,7 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
       // that happen while Keychain is pending therefore cannot be overwritten.
       const prev = loadSettings({ deferOpenAiCredential: true })
       const next = mergeSettingsPatch(prev, patch)
+      if (patch.pttKey !== undefined && patch.hotkeySetup !== 'restored') next.hotkeySetup = 'accepted'
       // safeStorage never runs on main. The worker above owns explicit key writes; an
       // unrelated preference save neither changes the cache nor touches the encrypted blob.
       saveSettings(next, { updateOpenAiCredentialCache: false })
@@ -693,7 +762,8 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
       if (patch.openaiApiKey !== undefined && !providersRefreshed) {
         await listen.refreshProviders() // LLM再検出(OpenAI/ローカル)
       }
-      if (patch.pttKey !== undefined && patch.pttKey !== prev.pttKey) setupHotkeys(next)
+      if (patch.hotkeySetup === 'restored') await claimHotkeys(next, true)
+      else if (patch.pttKey !== undefined || patch.hotkeySetup === 'accepted') await claimHotkeys(next)
       if (patch.meetingBrief !== undefined) listen.setBrief(next.meetingBrief)
       // S22: 画面共有保護の変更は稼働中ウィンドウへ即時反映
       if (patch.screenShareProtection !== undefined) {
@@ -713,7 +783,7 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
           window.setTitle(uiText(resolvedLanguage, '字幕 — 自動通訳くん', 'Captions — 自動通訳くん'))
         })
       }
-      return toSafeSettings(next)
+      return hotkeySettingsView(next)
     }
     const result = settingsMutationChain.then(applySettingsMutation, applySettingsMutation)
     settingsMutationChain = result.then(() => undefined, () => undefined)
@@ -742,6 +812,24 @@ export function bootWindows(settings: UserSettings): void {
     createCockpit(currentScreenShareProtection, () => {
       if (initialMainWindowShown) return
       initialMainWindowShown = true
+      if (!settings.hotkeySetup && process.env.JIDO_E2E !== '1') {
+        const ja = resolveUiLanguage(settings.uiLanguage, app.getLocale()) === 'ja'
+        void changeHotkeyPreferences(settings.pttKey, false, true).then(() => dialog.showMessageBox({
+          type: 'question',
+          message: ja ? '通訳・字幕のキーをこのアプリに割り当てますか？' : 'Assign interpretation and caption keys to this app?',
+          detail: ja
+            ? '選択したキーをこのアプリで使うため、既存のキー割り当てを自動で変更します。元の設定は保存し、設定画面から戻せます。今後、設定画面でキーを変更するときは追加確認なしで調整します。'
+            : 'Automatically changes existing key assignments so you can use the selected keys in this app. Original settings are saved and can be restored from Settings. Later key changes adjust assignments without another confirmation.',
+          buttons: ja ? ['割り当てる', '変更しない'] : ['Assign keys', 'Keep existing settings'],
+          defaultId: 0, cancelId: 1
+        })).then(async ({ response }) => {
+          const current = loadSettings({ deferOpenAiCredential: true })
+          if (current.hotkeySetup) return // A settings action while the dialog was open wins.
+          current.hotkeySetup = response === 0 ? 'accepted' : 'declined'
+          saveSettings(current, { updateOpenAiCredentialCache: false })
+          if (response === 0) await claimHotkeys(current)
+        }).catch(() => listen.announceMessage('キーの割り当てを完了できませんでした。設定から再取得できます。'))
+      }
       void commercialEdition?.hydrateCredential().then(async () => {
         if (providerBootstrap.usePersonalCloudMonitor) {
           await listen.refreshProviders()

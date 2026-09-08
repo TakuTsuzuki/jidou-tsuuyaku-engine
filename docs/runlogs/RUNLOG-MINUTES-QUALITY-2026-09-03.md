@@ -188,3 +188,19 @@ minutes SHA256=d57899ba6b1af2c19d79d0ae0b411dc8853b5269fd2a4aaf4661577042c7edc1�
 診断用の生成本文は削除し、.local-diagnostics/minutes-language-20260908には内容非依存のreceiptのみ保持する。
 修復した会議成果物と復元用backupは保持する。
 両editionのcompileはdist/minutes-language-fixへ保存し、稼働中appの置換とは区別する。
+
+
+## 2026-09-08: ローカル会議タイトルの復旧 (S31-4 / AP-70)
+
+全文議事録の完了後に命名する依存関係と、発言数だけで制限していたタイトル入力を修正。
+Personal/Commercial共有経路で命名を先に保存・通知する。共通TitleGeneratorのローカル入力を
+最大10発言・1,800文字に制限したため、既存移行処理の過大入力も同じ箇所で直る。
+手動命名は保存時の既存判定で保護する。全文議事録や文字起こしの保存内容は短縮しない。
+
+修正前の再現テストは3件FAIL(命名未開始2件、入力上限超過1件)、修正後は関連7件PASS。
+実Apple FMで合成100発言・675,000文字から「製品発売計画のレビュー」を1,046msで生成。
+証拠はengine/dist/hotkey-claim/evidence/title-local-real.log。これは実ローカルAIの確認であり、
+実音声での会議終了操作や配布appを更新した証拠ではない。現在の配布appは旧版のまま。
+
+最終全体回帰237 file / 2183 test PASS、4 skip。型検査、両edition compile、Commercial関連22件PASS。
+文書検査は今回の変更外のserver/lanes/v2-build.md参照切れ5件でFAIL。

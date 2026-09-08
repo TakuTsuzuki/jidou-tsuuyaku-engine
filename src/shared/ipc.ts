@@ -63,6 +63,7 @@ export const IPC = {
     /** S6-7: AI音声経路の自己診断(mainがテストトーン再生+仮想マイク入力で受信検証) */
     SETUP_DIAG: 'setup:diag',
     /** GUI設定の取得/保存 */
+    HOTKEYS_INSPECT: 'hotkeys:inspect',
     SETTINGS_GET: 'settings:get',
     SETTINGS_SET: 'settings:set',
     /** Caption surface receives only the display-language preference, not all settings. */
@@ -119,6 +120,7 @@ export const IPC = {
   },
   // main → renderer
   M2R: {
+    HOTKEYS_CHANGED: 'hotkeys:changed',
     /** TranscriptSegment(partial/final両方) */
     TRANSCRIPT: 'listen:transcript',
     /** 表示済みsegmentの削除。payload: { id: string } */

@@ -118,6 +118,8 @@ export const config = {
     /** S30-17: 無操作でレーンの常駐プロセスを畳む(FMと同じ作法。次の要求で再起動) */
     idleShutdownMs: 90_000
   },
+  /** S31-4: 命名用抜粋。ローカル4K contextに指示と出力の余裕を残す。 */
+  meetingTitle: { localSourceMaxChars: 1_800, localSampleSegments: 10 },
   /**
    * S30-1: ローカルLLM=Apple Foundation Models(Apple Intelligence, macOS 26+)。
    * 議事録・逐次整形・simul翻訳のLlm面(OpenAI互換アダプタ)。旧llama.cpp/Ollamaレーンは削除
