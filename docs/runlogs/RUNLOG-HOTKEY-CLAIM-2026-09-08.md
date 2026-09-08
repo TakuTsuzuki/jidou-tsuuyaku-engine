@@ -62,5 +62,6 @@ Commercialは初回ウィンドウが30秒以内に作られず、変更前748ba
 稼働中の配布appは置換していない。配布packageは既存のS63実音声コーパス未配置により未更新。
 
 文書チェッカーは今回のリンク追加を含めて実行したが、serverのlanes/v2-build.md参照欠落5件でFAIL。
-本変更外の参照切れを理由にserver文書を書き換えず、未解消として記録する。
+server文書は変更していない。統合後の製品ルートで再実行した検査は335 Markdown / 236 metadata ID / 2 manifestでPASS、既存の深さ警告84件。
+worktree合成ルートでのFAILと、統合後ルートのPASSを区別する。
 

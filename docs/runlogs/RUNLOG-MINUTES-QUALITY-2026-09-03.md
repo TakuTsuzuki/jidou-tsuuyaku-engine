@@ -203,4 +203,5 @@ Personal/Commercial共有経路で命名を先に保存・通知する。共通T
 実音声での会議終了操作や配布appを更新した証拠ではない。現在の配布appは旧版のまま。
 
 最終全体回帰237 file / 2183 test PASS、4 skip。型検査、両edition compile、Commercial関連22件PASS。
-文書検査は今回の変更外のserver/lanes/v2-build.md参照切れ5件でFAIL。
+worktree合成ルートの文書検査はserver/lanes/v2-build.md参照切れ5件でFAILだったが、
+統合後の製品ルートでの最終検査はPASS(335 Markdown / 236 metadata ID / 2 manifest、既存警告84件)。
