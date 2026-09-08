@@ -24,8 +24,11 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 20.19.3
           cache: npm
+
+      - name: Pin repository npm version
+        run: npm install --global npm@10.7.0
 
       - name: Install locked dependencies
         run: npm ci
