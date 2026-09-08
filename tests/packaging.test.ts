@@ -408,7 +408,8 @@ exit 0
 
   it('P23: packaged diagnostics/audio-playをsource→Mach-Oへbindし、missing/stale/mutationを拒否する', () => {
     const checker = join(root, 'scripts/check-required-native-helpers.mjs')
-    expect(spawnSync(process.execPath, [checker], { cwd: root, encoding: 'utf8' }).status).toBe(0)
+    const verified = spawnSync(process.execPath, [checker], { cwd: root, encoding: 'utf8' })
+    expect(verified.status, verified.stdout + verified.stderr).toBe(0)
     const empty = mkdtempSync(join(tmpdir(), 'missing-diagnostics-'))
     try {
       const missing = spawnSync(process.execPath, [checker, `--root=${empty}`], { cwd: root, encoding: 'utf8' })

@@ -1,20 +1,47 @@
 import type { Lang, MeetingBrief, TranscriptSegment } from '@shared/types'
+import { config } from '../../config'
 import type { Llm } from '../llm'
 import type { MinutesDetail } from '@shared/minutesDetail'
-import { DetailedMinutesGenerator, type MinutesGenerationOptions } from './DetailedMinutesGenerator'
+import { DetailedMinutesGenerator, MinutesGenerationCache, renderDocument, sourceComment, type MinutesGenerationOptions } from './DetailedMinutesGenerator'
+import { LocalMinutesFinalizer } from './LocalMinutesFinalizer'
 
-/** Live and every export mode share the same source-based summary and language checks. */
+const labels: Record<Lang, [string, string, string]> = {
+  ja: ['会議全体の整理', '最終整理は一部未完了です。議題別の詳細と文字起こしを確認してください。', '原文と照合した変更・論点'],
+  en: ['Meeting synthesis', 'Final editing is incomplete. See topic details and the transcript.', 'Source-checked changes and issues'],
+  zh: ['会议整体整理', '最终整理尚未全部完成。请查看各议题详情和文字记录。', '经原文核对的变更与议题'],
+  ko: ['회의 전체 정리', '최종 정리가 일부 미완료입니다. 주제별 상세 내용과 대화 기록을 확인하세요.', '원문으로 확인한 변경 및 쟁점'],
+  es: ['Síntesis de la reunión', 'La edición final está incompleta. Consulte los detalles y la transcripción.', 'Cambios y cuestiones contrastados'],
+  fr: ['Synthèse de la réunion', 'La révision finale est incomplète. Consultez les détails et la transcription.', 'Changements et questions vérifiés'],
+  de: ['Gesamtüberblick', 'Die abschließende Bearbeitung ist unvollständig. Siehe Details und Transkript.', 'Anhand der Quelle geprüfte Änderungen'],
+  pt: ['Síntese da reunião', 'A revisão final está incompleta. Consulte os detalhes e a transcrição.', 'Alterações e questões verificadas'],
+  hi: ['बैठक का समग्र सार', 'अंतिम संपादन अधूरा है। विषयों का विवरण और प्रतिलेख देखें।', 'मूल पाठ से सत्यापित बदलाव और मुद्दे'],
+  id: ['Rangkuman rapat', 'Penyuntingan akhir belum selesai. Lihat rincian topik dan transkrip.', 'Perubahan dan masalah yang diverifikasi'],
+  vi: ['Tổng hợp cuộc họp', 'Biên tập cuối chưa hoàn tất. Xem chi tiết chủ đề và bản chép lời.', 'Thay đổi và vấn đề đã đối chiếu'],
+  ar: ['خلاصة الاجتماع', 'التحرير النهائي غير مكتمل. راجع تفاصيل المواضيع والنص الأصلي.', 'التغييرات والقضايا التي تم التحقق منها']
+}
+
+/** Saved local minutes add final editing to the same source summaries used by Live. */
 export class MinutesGenerator {
   private readonly generator: DetailedMinutesGenerator
+  private readonly cache: MinutesGenerationCache
 
-  constructor(llm: Llm, options: MinutesGenerationOptions = {}) {
-    this.generator = new DetailedMinutesGenerator(llm, options)
+  constructor(private llm: Llm, options: MinutesGenerationOptions = {}) {
+    this.cache = options.cache ?? new MinutesGenerationCache()
+    this.generator = new DetailedMinutesGenerator(llm, { ...options, cache: this.cache })
   }
 
-  async generate(
-    segments: TranscriptSegment[], brief: MeetingBrief, lang: Lang,
-    detail: MinutesDetail = 'standard'
-  ): Promise<string> {
-    return this.generator.generate(segments, brief, lang, detail)
+  async generate(segments: TranscriptSegment[], brief: MeetingBrief, lang: Lang,
+    detail: MinutesDetail = 'standard'): Promise<string> {
+    if (!this.llm.local) return this.generator.generate(segments, brief, lang, detail)
+    const started = Date.now()
+    const snapshot = structuredClone(brief)
+    const { document, evidence } = await this.generator.generateDocument(segments, snapshot, lang, { deadlineMs: started + config.liveMinutes.finalSourceBudgetMs })
+    if (!document.evidenceCount) return this.generator.generate([], snapshot, lang, detail)
+    const edit = await new LocalMinutesFinalizer(this.llm, this.cache).edit(document, evidence, snapshot, lang, { deadlineMs: started + config.liveMinutes.finalTotalBudgetMs })
+    const [title, incomplete, checked] = labels[lang]
+    const sourceIds = new Map(evidence.map(e => [e.evidenceId, e]))
+    const editorial = [`## ${title}`, '', ...(!edit.complete ? [`> ${incomplete}`, ''] : []), edit.overview,
+      ...(edit.checks.length ? ['', `### ${checked}`, ...edit.checks.map(c => `- ${c.statement}${sourceComment(c.evidenceIds, sourceIds)}`)] : [])].join('\n')
+    return `${editorial}\n\n${renderDocument(document, evidence, snapshot, lang, detail)}`
   }
 }

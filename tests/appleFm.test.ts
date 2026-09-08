@@ -148,6 +148,16 @@ describe('S30-1 AppleFmClient(OpenAI互換アダプタ)', () => {
       .resolves.toMatchObject({ choices: [{ message: { content: 'Hello world' } }] })
   })
 
+  it('S49-5: deadline AbortSignal cancels native work and frees the next request', async () => {
+    const client = makeClient()
+    await client.chat.completions.create({ model: 'apple-fm', messages: [{ role: 'user', content: 'warm up' }] })
+    const controller = new AbortController()
+    const work = client.chat.completions.create({ model: 'apple-fm', structuredOutput: 'minutes-edit-v1', messages: [{ role: 'user', content: 'HANG' }] }, { signal: controller.signal })
+    setTimeout(() => controller.abort(), 40)
+    await expect(work).rejects.toThrow('aborted')
+    await expect(client.chat.completions.create({ model: 'apple-fm', messages: [{ role: 'user', content: 'greet' }] })).resolves.toMatchObject({ choices: [{ message: { content: 'Hello world' } }] })
+  })
+
   it('型付き生成の進捗は本文にせず確定JSONを一度だけ返す', async () => {
     const result = await makeClient().chat.completions.create({
       model: 'apple-fm', structuredOutput: 'minutes-v1', messages: [{ role: 'user', content: 'minutes' }]

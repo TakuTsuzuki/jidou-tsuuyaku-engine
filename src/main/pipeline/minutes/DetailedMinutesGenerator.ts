@@ -13,7 +13,7 @@ import {
   type MinutesFactKind
 } from './MinutesFactLedger'
 
-interface DetailedEvidence {
+export interface DetailedEvidence {
   evidenceId: string
   segmentId: string
   speaker: string
@@ -408,7 +408,7 @@ function mergeSections(sections: DetailedSection[]): DetailedSection[] {
   return merged
 }
 
-function sourceComment(evidenceIds: string[], all: Map<string, DetailedEvidence>): string {
+export function sourceComment(evidenceIds: string[], all: Map<string, DetailedEvidence>): string {
   const segmentIds = [...new Set(evidenceIds.flatMap((id) => {
     const evidence = all.get(id)
     return evidence ? [evidence.segmentId] : []
@@ -427,7 +427,7 @@ function markdownList(lines: string[]): string {
   return lines.length > 0 ? lines.join('\n') : 'なし'
 }
 
-function renderDocument(
+export function renderDocument(
   document: DetailedMinutesDocument,
   evidence: DetailedEvidence[],
   brief: MeetingBrief,
@@ -485,6 +485,16 @@ function renderDocument(
   ].join('\n')
 }
 
+/** Await shared work without cancelling another caller's request. */
+export async function withinDeadline<T>(work: Promise<T>, deadlineMs: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([work, new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Minutes deadline exceeded')), Math.max(0, deadlineMs - Date.now()))
+    })])
+  } finally { clearTimeout(timer) }
+}
+
 /** Meeting-owned only; reset by replacing it at the next meeting boundary. */
 export class MinutesGenerationCache {
   readonly completed = new Map<string, Record<string, unknown>>()
@@ -533,7 +543,7 @@ export class DetailedMinutesGenerator {
 
   async generateDocument(
     segments: TranscriptSegment[], brief: MeetingBrief, lang: Lang,
-    options: { rebuild?: boolean; model?: string } = {}
+    options: { rebuild?: boolean; model?: string; deadlineMs?: number } = {}
   ): Promise<{ document: DetailedMinutesDocument; evidence: DetailedEvidence[] }> {
     // Snapshot provider and inputs before awaiting; a later meeting/provider change
     // must not retarget requests already admitted for this document.
@@ -576,35 +586,39 @@ export class DetailedMinutesGenerator {
       try {
         if (!this.cache.completed.has(key)) {
           let pending = this.cache.pending.get(key)
-          if (!pending) {
+          if (!pending && (options.deadlineMs === undefined || Date.now() < options.deadlineMs)) {
             pending = (async () => {
               let generated: Record<string, unknown> = {}
-              for (let attempt = 0; attempt < 2; attempt++) {
-                const response = await llm.client.chat.completions.create({
-                  model,
-                  max_completion_tokens: llm.local ? 900 : minutesDocumentMaxCompletionTokens('detailed'),
-                  ...(llm.local ? { structuredOutput: 'minutes-v1' as const } : { response_format: { type: 'json_object' as const } }),
-                  messages: [
-                    { role: 'system', content: SYSTEM_PROMPT(lang) + (attempt ? `\nYour previous output used another language. Rewrite all prose in ${LANG_LABEL[lang]}. Do not copy source-language sentences.` : '') },
-                    { role: 'user', content: prompt }
-                  ]
-                })
-                generated = parseJsonLoose(response.choices[0]?.message?.content ?? '')
-                if (!generatedLanguageMismatch(generated, lang, corpus)) break
-                generated = {}
-              }
-              const validated = readSections(generated.sections, available, corpus, lang)
-              if (revision === this.cache.revision && validated.length > 0 &&
-                validated.every(section => section.summaries.length > 0)) {
-                this.cache.completed.set(key, generated)
-              }
-              return generated
+              const controller = new AbortController()
+              const timer = options.deadlineMs === undefined ? undefined : setTimeout(() => controller.abort(), Math.max(1, options.deadlineMs - Date.now()))
+              try {
+                for (let attempt = 0; attempt < 2; attempt++) {
+                  const response = await llm.client.chat.completions.create({
+                    model,
+                    max_completion_tokens: llm.local ? 900 : minutesDocumentMaxCompletionTokens('detailed'),
+                    ...(llm.local ? { structuredOutput: 'minutes-v1' as const } : { response_format: { type: 'json_object' as const } }),
+                    messages: [
+                      { role: 'system', content: SYSTEM_PROMPT(lang) + (attempt ? `\nYour previous output used another language. Rewrite all prose in ${LANG_LABEL[lang]}. Do not copy source-language sentences.` : '') },
+                      { role: 'user', content: prompt }
+                    ]
+                  }, { signal: controller.signal })
+                  generated = parseJsonLoose(response.choices[0]?.message?.content ?? '')
+                  if (!generatedLanguageMismatch(generated, lang, corpus)) break
+                  generated = {}
+                }
+                const validated = readSections(generated.sections, available, corpus, lang)
+                if (revision === this.cache.revision && validated.length > 0 &&
+                  validated.every(section => section.summaries.length > 0)) {
+                  this.cache.completed.set(key, generated)
+                }
+                return generated
+              } finally { clearTimeout(timer) }
             })()
             this.cache.pending.set(key, pending)
             // Both completion paths release ownership; rejected requests remain retryable.
             void pending.then(() => this.cache.pending.delete(key), () => this.cache.pending.delete(key))
           }
-          parsed = await pending
+          if (pending) parsed = options.deadlineMs === undefined ? await pending : await withinDeadline(pending, options.deadlineMs)
         }
       } catch {
         // Keep other chunks; failures never enter the shared success cache.

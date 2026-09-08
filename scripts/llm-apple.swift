@@ -141,6 +141,31 @@ struct StructuredMinutes {
 }
 
 @available(macOS 26.0, *)
+@Generable
+struct MinutesEditCheck {
+  @Guide(description: "Explicit retraction or changed commitment only; at most 80 characters")
+  var statement: String
+  @Guide(.maximumCount(4))
+  var sourceIds: [String]
+}
+@available(macOS 26.0, *)
+@Generable
+struct MinutesEdit {
+  @Guide(description: "A concise overview in the requested language, at most 200 characters")
+  var overview: String
+  @Guide(description: "Only explicit retractions or changed commitments; ordinary explanations are not checks. Empty is normal")
+  @Guide(.maximumCount(2))
+  var checks: [MinutesEditCheck]
+}
+@available(macOS 26.0, *)
+@Generable
+struct MinutesCheck {
+  var supported: Bool
+  @Guide(description: "Short source-grounded explanation in the requested language")
+  var explanation: String
+}
+
+@available(macOS 26.0, *)
 func handleRequest(id: Int, system: String, prompt: String, maxTokens: Int?, temperature: Double?, structuredOutput: String?) async {
   do {
     let session = system.isEmpty
@@ -159,6 +184,32 @@ func handleRequest(id: Int, system: String, prompt: String, maxTokens: Int?, tem
         emitLine(["id": id, "delta": ""])
       }
       let complete = try StructuredMinutes(GeneratedContent(json: latest))
+      emitLine(["id": id, "delta": complete.generatedContent.jsonString])
+      emitLine(["id": id, "done": true])
+      return
+    }
+    if structuredOutput == "minutes-edit-v1" {
+      let stream = session.streamResponse(to: prompt, generating: MinutesEdit.self,
+        includeSchemaInPrompt: true, options: options)
+      var latest = ""
+      for try await snapshot in stream {
+        latest = snapshot.rawContent.jsonString
+        emitLine(["id": id, "delta": ""])
+      }
+      let complete = try MinutesEdit(GeneratedContent(json: latest))
+      emitLine(["id": id, "delta": complete.generatedContent.jsonString])
+      emitLine(["id": id, "done": true])
+      return
+    }
+    if structuredOutput == "minutes-check-v1" {
+      let stream = session.streamResponse(to: prompt, generating: MinutesCheck.self,
+        includeSchemaInPrompt: true, options: options)
+      var latest = ""
+      for try await snapshot in stream {
+        latest = snapshot.rawContent.jsonString
+        emitLine(["id": id, "delta": ""])
+      }
+      let complete = try MinutesCheck(GeneratedContent(json: latest))
       emitLine(["id": id, "delta": complete.generatedContent.jsonString])
       emitLine(["id": id, "done": true])
       return

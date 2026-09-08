@@ -56,7 +56,7 @@ export interface FmChatParams {
   response_format?: { type: 'json_object' }
   temperature?: number
   /** Private native adapter format; never sent to a cloud provider. */
-  structuredOutput?: 'minutes-v1'
+  structuredOutput?: 'minutes-v1' | 'minutes-edit-v1' | 'minutes-check-v1'
 }
 
 export interface FmRequest {
@@ -64,7 +64,7 @@ export interface FmRequest {
   prompt: string
   maxTokens?: number
   temperature: number
-  structuredOutput?: 'minutes-v1'
+  structuredOutput?: 'minutes-v1' | 'minutes-edit-v1' | 'minutes-check-v1'
 }
 
 /**
@@ -183,7 +183,7 @@ export class AppleFmClient {
 
   readonly chat = {
     completions: {
-      create: (params: FmChatParams): Promise<unknown> => this.create(params)
+      create: (params: FmChatParams, options?: { signal?: AbortSignal }): Promise<unknown> => this.create(params, options?.signal)
     }
   }
 
@@ -272,16 +272,16 @@ export class AppleFmClient {
     return this.readyPromise
   }
 
-  private async create(params: FmChatParams): Promise<unknown> {
-    if (params.stream) return this.createStream(params)
+  private async create(params: FmChatParams, signal?: AbortSignal): Promise<unknown> {
+    if (params.stream) return this.createStream(params, signal)
     let content = ''
-    for await (const delta of this.request(buildFmRequest(params, this.opts))) content += delta
+    for await (const delta of this.request(buildFmRequest(params, this.opts), signal)) content += delta
     return { choices: [{ message: { content } }] }
   }
 
   /** OpenAIストリーミング互換: chunk.choices[0].delta.content を逐次yield */
-  private async createStream(params: FmChatParams): Promise<AsyncIterable<unknown>> {
-    const source = this.request(buildFmRequest(params, this.opts))
+  private async createStream(params: FmChatParams, signal?: AbortSignal): Promise<AsyncIterable<unknown>> {
+    const source = this.request(buildFmRequest(params, this.opts), signal)
     async function* chunks(): AsyncGenerator<unknown> {
       for await (const delta of source) {
         yield { choices: [{ delta: { content: delta } }] }
@@ -291,8 +291,10 @@ export class AppleFmClient {
   }
 
   /** 1要求のdeltaストリーム。イテレーション中断(barge-in等)はヘルパーへcancelを送る */
-  private async *request(req: FmRequest): AsyncGenerator<string> {
+  private async *request(req: FmRequest, signal?: AbortSignal): AsyncGenerator<string> {
+    signal?.throwIfAborted()
     await this.ensureChild()
+    signal?.throwIfAborted()
     const id = this.nextId++
     const queue: string[] = []
     let done = false
@@ -341,6 +343,13 @@ export class AppleFmClient {
         notify()
       }
     })
+    const abort = (): void => {
+      error = new Error('llm-apple aborted')
+      this.pending.delete(id)
+      this.child?.stdin.write(JSON.stringify({ id, cancel: true }) + '\n')
+      notify()
+    }
+    signal?.addEventListener('abort', abort, { once: true })
     resetTimer()
     this.child?.stdin.write(
       JSON.stringify({
@@ -362,6 +371,7 @@ export class AppleFmClient {
         })
       }
     } finally {
+      signal?.removeEventListener('abort', abort)
       if (timer) clearTimeout(timer)
       if (!done && !error) {
         // 消費者が途中でイテレーションを打ち切った(barge-in等)。生成を止める

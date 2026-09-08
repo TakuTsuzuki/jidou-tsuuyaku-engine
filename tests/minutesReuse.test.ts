@@ -6,7 +6,7 @@ import { ContextStore } from '../src/main/pipeline/context/ContextStore'
 import type { Llm } from '../src/main/pipeline/llm'
 import type { TranscriptSegment } from '../src/shared/types'
 
-type Request = { messages: Array<{ content: string }>; model: string }
+type Request = { structuredOutput?: string; messages: Array<{ content: string }>; model: string }
 const brief = { agenda: '', participants: '', myRole: '', glossary: [] }
 const segment = (id: string, text = '予算と納期を検討した。'): TranscriptSegment =>
   ({ id, text, speaker: 'S1', startMs: Number(id) * 1000, lang: 'ja', isFinal: true })
@@ -19,7 +19,9 @@ function answer(request: Request, summary = '予算と納期について協議�
 function fake() {
   const create = vi.fn(async (request: Request) => answer(request))
   const llm = { local: true, provider: 'apple', label: 'local', fastModel: 'apple-fm', qualityModel: 'apple-fm',
-    client: { chat: { completions: { create } } } } as unknown as Llm
+    client: { chat: { completions: { create: (request: Request) => request.structuredOutput === 'minutes-edit-v1'
+      ? Promise.resolve({ choices: [{ message: { content: JSON.stringify({ overview: '予算と納期を整理した。', checks: [] }) } }] })
+      : create(request) } } } } as unknown as Llm
   return { create, llm }
 }
 const tick = async () => { for (let i = 0; i < 20; i++) await Promise.resolve() }

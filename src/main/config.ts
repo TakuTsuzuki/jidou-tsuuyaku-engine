@@ -436,7 +436,11 @@ export const config = {
     /** 直近の確定からこの時間は生成を遅らせる(発話の途中で走らせない) */
     quietMs: 4_000,
     /** S49: 根拠抽出のtoken上限。文字上限も同時に満たし、長い1発言は根拠IDを保って分割する。 */
-    sourceChunkMaxTokens: 2_000
+    sourceChunkMaxTokens: 2_000,
+    /** S49-5: bounded local source backlog and final editorial pass. */
+    finalSourceBudgetMs: 60_000,
+    finalTotalBudgetMs: 300_000,
+    finalEditPromptMaxChars: 1_800
   },
   /** R13: 過去会議プロファイルの注入上限(Listen翻訳文脈・Realtime通訳文脈で共用) */
   profile: {
