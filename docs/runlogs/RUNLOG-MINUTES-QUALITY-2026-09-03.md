@@ -131,7 +131,7 @@ Native helperは既存build receipt方式で再ビルドした。稼働中appの
 出力予算の増量、schema注入省略、文字列regex guideの試行は、当該実機でtimeout等を解消できず不採用とした。
 これらの試行だけからApple内部の原因を断定しない。
 最後の再走は保存済みの同一12発言を固定入力とし、5 chunkすべて成功。
-処理時間は6.973/8.712/5.223/16.434/8.576秒、12話題すべて日本語要約あり、根拠12/12、未要約fallback 0。
+処理時間は6.973/8.712/5.223/16.434/8.576秒、12話題に要約あり、日本語出力を確認。根拠12/12、未要約fallback 0。
 以前の4 chunk probeとは入力snapshotが異なるため、直接の速度比較には使わない。
 実会議全量の再構築、長時間連続更新、要約の意味的正確性の盲検評価は未検証である。
 
@@ -144,3 +144,9 @@ binary SHA256=a0c483e53d2b8b5d5040b12fcd4a7fa121ad8d7208d90cc15ed364f7b1c7dc57�
 稼働app本体は差し替えていない。S63の7環境変数と実コーパスが未配置のため、配布packageの更新は未完了。
 汎用test:e2eは別app起動・仮想mic/音声出力を伴うため稼働会議に対して実行せず、
 音声変更は既存の実音声native replayと30分経過を模した同一経路回帰を証拠とする（speaker echo runlog参照）。
+
+統合commit: 94c817e（masterへfast-forward済み）。Commercial関連7 file / 42 testもPASS。
+統合後root docs checkerはPASS（既存reachability warning 84件）。
+診断終了時に当該runの音声・原文・モデル出力を含む20ファイルを削除し、
+rootの.local-diagnostics/aec-20260908-recurrence/deletion-receipt.jsonへ内容非依存の削除記録を保存。
+アプリ本来のsession保存には触れていない。両作業worktreeは統合先の祖先であることを確認して撤去した。
