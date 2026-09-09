@@ -120,6 +120,8 @@ export const IPC = {
   },
   // main → renderer
   M2R: {
+    /** Display-only MeetingActivity: active and normalized audio level; no PCM. */
+    MEETING_ACTIVITY: 'meeting:activity',
     HOTKEYS_CHANGED: 'hotkeys:changed',
     /** TranscriptSegment(partial/final両方) */
     TRANSCRIPT: 'listen:transcript',

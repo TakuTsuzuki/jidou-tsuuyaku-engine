@@ -65,3 +65,22 @@ updated: 2026-09-03
   SHA-256 `a32bf4366fa5e8aa9c205096b82bd646593e40533ce1802a4f56efec82dfea9b`
 - Personal main 1280×640: `test-results/ui-ux/commercial-header/personal-owner-window-1280x640.png`
   SHA-256 `828a7758582ca7db5214395d0b369fa530beb518f776a75e40b5ac581083bbce`
+
+## 2026-09-10 — S60-6 議事録活動バー
+
+ユーザーの「ウィンドウを閉じると取得中か分からず切り忘れる」という依頼に対応。
+仕様の正は[S60-6](../SPECS.md)。既存Listen状態を100ms周期で投影し、RMS計算結果だけを
+表示用meterへ渡す。キャプチャ・STT投入・録音保存の条件や音声内容は変えない。
+無音による自動終了は今回は対象外。関連CORE=1/2/7、surface lifecycleはS60-1を維持。
+
+- Node 20.19.3、macOS、engine baseline `11312db`で作業。
+- `meetingActivity.test.ts` 3件、`meetingActivityBar.test.tsx` 1件、既存window/hardening 8件PASS。
+- typecheck、Personal/Commercial compile PASS。
+- `meetingActivity.e2e.ts`をPersonal実ElectronでPASS。音声保存OFF、無音中表示、非focus、
+  always-on-top、本体close後も継続、バーから停止、Dock復帰、再開始後の停止を確認。
+  ja/en・light/dark・Reduce Motionの画像は`test-results/meeting-activity/`へ保存。
+- worktree全体テストは2196 PASS/5 FAIL/6 SKIP。音声helper・言語設定の3失敗は低並列再実行39件PASS。
+  残るpackaging 2件はworktreeの配布資産不足と同梱helper receipt不一致。通常treeで最終回帰する。
+- 実音声のSTT品質を変更する作業ではなく、今回はI/OなしUI fixtureで表示とlifecycleを検証。
+  実会議の音量反応・macOS fullscreen Space・画面共有アプリ上の表示保護は実利用確認が残る。
+  配布package・インストール済みアプリは更新していない。

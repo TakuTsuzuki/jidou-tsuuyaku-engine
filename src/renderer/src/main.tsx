@@ -1,3 +1,4 @@
+import { MeetingActivityBar } from './components/MeetingActivityBar'
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { App } from './App'
@@ -16,6 +17,8 @@ import { UiLanguageProvider, resolveUiLanguage, useUiLanguage } from './language
  * S33-4bで音声経路はmain所有になり**UIクラッシュは表示だけの問題**になったが、
  * 「壊れても見えて・再読み込みできる」ための境界は表示専用として残す。
  */
+const activitySurface = new URLSearchParams(window.location.search).get('surface') === 'activity'
+if (activitySurface) document.documentElement.classList.add('activity-surface')
 const captionSurface = new URLSearchParams(window.location.search).get('surface') === 'caption'
 const systemUiLanguage = resolveUiLanguage('system', navigator.language || 'en-US')
 
@@ -27,7 +30,7 @@ function SurfaceContent(): React.JSX.Element {
       language={uiLanguage.language}
       onRecover={() => window.location.reload()}
     >
-      {captionSurface ? (
+      {activitySurface ? <MeetingActivityBar /> : captionSurface ? (
         <CaptionRail />
       ) : (
         <LanguagePreferencesProvider>
@@ -41,7 +44,7 @@ function SurfaceContent(): React.JSX.Element {
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <ErrorBoundary
-      label={captionSurface ? (systemUiLanguage === 'ja' ? '字幕' : 'Captions') : (systemUiLanguage === 'ja' ? 'コクピット' : 'Cockpit')}
+      label={activitySurface ? (systemUiLanguage === 'ja' ? '議事録' : 'Meeting capture') : captionSurface ? (systemUiLanguage === 'ja' ? '字幕' : 'Captions') : (systemUiLanguage === 'ja' ? 'コクピット' : 'Cockpit')}
       language={systemUiLanguage}
       onRecover={() => window.location.reload()}
     >

@@ -1,0 +1,13 @@
+.activity-surface, .activity-surface body, .activity-surface #root { background: transparent !important; min-width: 0; width: 100%; height: 100%; margin: 0; overflow: hidden; }
+.meeting-activity { box-sizing: border-box; height: 46px; width: 100%; padding: 5px 9px; display: flex; align-items: center; gap: 10px; background: #17191eeF; color: #f5f6f8; border: 1px solid #ffffff30; border-radius: 23px; font: 13px system-ui; }
+.meeting-activity button { border: 0; color: inherit; background: transparent; cursor: pointer; padding: 4px; height: 32px; border-radius: 16px; }
+.meeting-activity button:focus-visible { outline: 2px solid #80baff; outline-offset: -2px; }
+.activity-open { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+.activity-dot { width: 7px; height: 7px; border-radius: 50%; background: #72b1ff; }
+.activity-wave { display: flex; align-items: center; justify-content: center; gap: 3px; flex: 1; height: 30px; }
+.activity-wave i { display: block; width: 3px; border-radius: 2px; background: #c6d4e5; transition: height 100ms ease-out; }
+.activity-stop { flex: 0 0 30px; display: grid; place-items: center; }
+.activity-stop span { width: 11px; height: 11px; background: #ff777e; border-radius: 3px; }
+.activity-stop:disabled { opacity: .5; }
+@media (prefers-reduced-motion: reduce) { .activity-wave i { transition: none; } }
+@media (prefers-contrast: more) { .meeting-activity { background: #000; border-color: #fff; } }
