@@ -123,3 +123,6 @@ worktree文書checkerのserver参照12件FAILは合成tree上の結果で、通�
 - Personal実Electron E2E PASS（8.5s）。両言語で展開/折りたたみのaccessible nameとtooltipを検証。
 - 180px native幅、ja/en/light/darkの画像を目視確認。×の左配置、リング、2本の縦線、右端停止を確認。
 - 動作はS60-6のまま。インストール済みアプリ未更新、Commercial実画面の既知制約は継続。
+
+配置更新`35c9438`統合後はPersonal build/typecheckとroot文書checker PASS。
+全体回帰2204 PASS/2 FAIL/4 SKIP（41.47s）。失敗は既存packaging P23とspeakerEmbedLifecycleで追加失敗なし。
