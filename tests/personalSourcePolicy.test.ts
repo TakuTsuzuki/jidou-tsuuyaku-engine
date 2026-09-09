@@ -57,6 +57,8 @@ describe('Personal source export boundary', () => {
     expect(classifyPersonalSourcePath('.githooks/pre-push').export).toBe(true)
     expect(classifyPersonalSourcePath('scripts/install-git-hooks.mjs').export).toBe(true)
     expect(classifyPersonalSourcePath('tests/helpers/listenSttMock.ts').export).toBe(true)
+    expect(classifyPersonalSourcePath('tests/helpers/compositionRoot.ts').export).toBe(true)
+    expect(classifyPersonalSourcePath('tests/meetingActivity.test.ts').export).toBe(true)
     expect(classifyPersonalSourcePath('tests/helpers/commercialAccountMock.ts').export).toBe(false)
     expect(classifyPersonalSourcePath('confidential/new-plan.md').export).toBe(false)
     expect(classifyPersonalSourcePath('future-secret.txt').export).toBe(false)

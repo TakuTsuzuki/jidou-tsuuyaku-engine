@@ -97,6 +97,7 @@ export const PERSONAL_TEST_FILES = Object.freeze([
   'tests/langs.test.ts',
   'tests/llmTier.test.ts',
   'tests/localTranslationReadiness.test.ts',
+  'tests/meetingActivity.test.ts',
   'tests/meetingLog.test.ts',
   'tests/meetingProcessingMode.test.ts',
   'tests/minutesDetail.test.ts',
@@ -112,6 +113,7 @@ export const PERSONAL_TEST_FILES = Object.freeze([
 ])
 
 const PERSONAL_TEST_SUPPORT_FILES = new Set([
+  'tests/helpers/compositionRoot.ts',
   'tests/helpers/listenSttMock.ts',
   'tests/helpers/llmMock.ts',
   'tests/helpers/settingsMock.ts',

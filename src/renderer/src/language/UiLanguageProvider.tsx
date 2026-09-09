@@ -38,14 +38,14 @@ export function UiLanguageProvider({ children }: { children: React.ReactNode }):
     let current = true
     const preference = window.cockpit
       ? window.cockpit.getSettings().then((settings) => settings.uiLanguage)
-      : window.captionRail?.getUiLanguage()
+      : (window.captionRail ?? window.meetingActivity)?.getUiLanguage()
     void preference?.then((savedPreference) => {
       if (!current) return
       if (savedPreference) setPreferenceState(savedPreference)
       setReady(true)
     }).catch(() => setReady(true))
     if (!preference) setReady(true)
-    const bridge = window.cockpit ?? window.captionRail
+    const bridge = window.cockpit ?? window.captionRail ?? window.meetingActivity
     const off = bridge?.on?.(IPC.M2R.UI_LANGUAGE_CHANGED, (value) => {
       if (value === 'system' || value === 'ja' || value === 'en') setPreferenceState(value)
     })

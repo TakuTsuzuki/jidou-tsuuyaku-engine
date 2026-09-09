@@ -1,3 +1,4 @@
+import { activityBounds } from '@shared/meetingActivity'
 import {
   app,
   BrowserWindow,
@@ -155,6 +156,8 @@ export let restoreMainWindow: (() => void) | null = null
 /** PTT key listener disposer (read by the quit cleanup in index.ts). */
 export let stopFn: (() => void) | null = null
 let captionWindow: BrowserWindow | null = null
+let activityWindow: BrowserWindow | null = null
+let activityCollapsed = false
 let startListenFromUserAction: (() => Promise<unknown>) | null = null
 let quickCaptionStartFlight: Promise<unknown> | null = null
 let currentScreenShareProtection = true
@@ -359,6 +362,71 @@ function createCaptionWindow(screenShareProtection: boolean): BrowserWindow {
   else void window.loadFile(join(__dirname, '../renderer/index.html'), { query: { surface: 'caption' } })
   window.once('ready-to-show', () => window.showInactive())
   return window
+}
+
+/** Activity is a view of Listen, including starts/stops initiated outside the cockpit. */
+function bootActivityWindow(): void {
+  let ready = false
+  let displayId: number | undefined
+  const tick = (): void => {
+    const active = listen.getStatus().listening
+    const remote = listen.activityMeter.snapshot(active, Date.now())
+    const mic = listen.micActivityMeter.snapshot(active, Date.now())
+    if (!active) activityCollapsed = false
+    const activity = { active, level: Math.max(remote.level, mic.level), collapsed: activityCollapsed }
+    if (!active) {
+      withUsableWindow(activityWindow, window => {
+        sendToWindow(window, IPC.M2R.MEETING_ACTIVITY, activity)
+        window.hide()
+      })
+      displayId = undefined
+      return
+    }
+    if (!activityWindow || activityWindow.isDestroyed()) {
+      ready = false
+      const window = new BrowserWindow({
+        ...activityBounds(screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea),
+        title: '自動通訳くん — Meeting activity', type: 'panel',
+        frame: false, transparent: true, hasShadow: false, show: false,
+        resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
+        skipTaskbar: true,
+        webPreferences: { preload: join(__dirname, '../preload/index.js'),
+          additionalArguments: ['--jido-surface=activity'], sandbox: true,
+          contextIsolation: true, nodeIntegration: false, webSecurity: true }
+      })
+      activityWindow = window
+      window.setAlwaysOnTop(true, 'floating')
+      window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+      window.setContentProtection(currentScreenShareProtection)
+      const entry = new URL(process.env.ELECTRON_RENDERER_URL ??
+        pathToFileURL(join(__dirname, '../renderer/index.html')).href)
+      entry.searchParams.set('surface', 'activity')
+      const contents = window.webContents
+      authorizeRendererWebContents(contents, entry.href)
+      contents.on('will-navigate', event => event.preventDefault())
+      contents.on('will-redirect', event => event.preventDefault())
+      contents.setWindowOpenHandler(() => ({ action: 'deny' }))
+      contents.on('render-process-gone', () => window.destroy())
+      window.on('closed', () => {
+        revokeRendererWebContents(contents)
+        if (activityWindow === window) { activityWindow = null; ready = false }
+      })
+      window.once('ready-to-show', () => { ready = true })
+      void window.loadURL(entry.href).catch(() => window.destroy())
+    }
+    if (!ready) return
+    const displays = screen.getAllDisplays()
+    const display = displays.find(item => item.id === displayId) ??
+      screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+    displayId = display.id
+    withUsableWindow(activityWindow, window => {
+      window.setBounds(activityBounds(display.workArea, activityCollapsed))
+      sendToWindow(window, IPC.M2R.MEETING_ACTIVITY, activity)
+      if (!window.isVisible()) window.showInactive()
+    })
+  }
+  const timer = setInterval(tick, 100)
+  app.once('before-quit', () => clearInterval(timer))
 }
 
 function showCaptionWindow(screenShareProtection: boolean): void {
@@ -591,6 +659,11 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
     }
   })
   startListenFromUserAction = startListening
+  ipcMain.handle(IPC.R2M.MEETING_ACTIVITY_COLLAPSE, (event, collapsed: unknown) => {
+    if (!activityWindow || event.sender !== activityWindow.webContents) throw new Error('activity_surface_required')
+    if (typeof collapsed !== 'boolean') throw new Error('invalid_activity_collapse')
+    activityCollapsed = listen.getStatus().listening && collapsed
+  })
   ipcMain.handle(IPC.R2M.LISTEN_START, startListening)
   // S47: 録音(音声の永続保存)のセッション単位オプトイン。既定オフ=文字起こし・議事録のみ
   ipcMain.handle(IPC.R2M.RECORDING_SET, (_event, value: unknown) => setRecording(value))
@@ -768,6 +841,7 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
       // S22: 画面共有保護の変更は稼働中ウィンドウへ即時反映
       if (patch.screenShareProtection !== undefined) {
         currentScreenShareProtection = next.screenShareProtection
+        withUsableWindow(activityWindow, window => window.setContentProtection(next.screenShareProtection))
         withUsableWindow(cockpit, (window) => {
           window.setContentProtection(next.screenShareProtection)
         })
@@ -777,6 +851,7 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
       }
       if (patch.uiLanguage !== undefined) {
         const resolvedLanguage = resolveUiLanguage(next.uiLanguage, app.getLocale())
+        withUsableWindow(activityWindow, window => sendToWindow(window, IPC.M2R.UI_LANGUAGE_CHANGED, next.uiLanguage))
         sendToWindow(cockpit, IPC.M2R.UI_LANGUAGE_CHANGED, next.uiLanguage)
         sendToWindow(captionWindow, IPC.M2R.UI_LANGUAGE_CHANGED, next.uiLanguage)
         withUsableWindow(captionWindow, (window) => {
@@ -841,6 +916,7 @@ export function bootWindows(settings: UserSettings): void {
     })
   }
   setupHotkeys(settings)
+  bootActivityWindow()
   restoreMainWindow()
 }
 

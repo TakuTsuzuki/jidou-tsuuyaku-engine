@@ -194,11 +194,29 @@ const captionApi = {
     if (!captionChannels.includes(channel)) throw new Error(`unknown caption channel: ${channel}`)
     const wrapped = (_event: Electron.IpcRendererEvent, ...args: unknown[]): void => listener(...args)
     ipcRenderer.on(channel, wrapped)
-    return () => ipcRenderer.removeListener(channel, wrapped)
+    return () => { ipcRenderer.removeListener(channel, wrapped) }
   }
 }
 
-if (process.argv.includes('--jido-surface=caption')) {
+const activityApi = {
+  setCollapsed: (collapsed: boolean): Promise<void> => ipcRenderer.invoke(IPC.R2M.MEETING_ACTIVITY_COLLAPSE, collapsed),
+  getUiLanguage: captionApi.getUiLanguage,
+  captionOpenMain: captionApi.captionOpenMain,
+  listenStop: api.listenStop,
+  on: (channel: string, listener: (...args: unknown[]) => void) => {
+    if (channel !== IPC.M2R.MEETING_ACTIVITY && channel !== IPC.M2R.UI_LANGUAGE_CHANGED) {
+      throw new Error('unknown activity channel')
+    }
+    const wrapped = (_event: Electron.IpcRendererEvent, ...args: unknown[]): void => listener(...args)
+    ipcRenderer.on(channel, wrapped)
+    return () => { ipcRenderer.removeListener(channel, wrapped) }
+  }
+}
+export type MeetingActivityApi = typeof activityApi
+
+if (process.argv.includes('--jido-surface=activity')) {
+  contextBridge.exposeInMainWorld('meetingActivity', activityApi)
+} else if (process.argv.includes('--jido-surface=caption')) {
   contextBridge.exposeInMainWorld('captionRail', captionApi)
 } else {
   contextBridge.exposeInMainWorld('cockpit', api)

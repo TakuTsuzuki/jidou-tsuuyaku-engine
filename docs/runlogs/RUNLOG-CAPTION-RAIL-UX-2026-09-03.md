@@ -3,7 +3,7 @@ id: engine/runlog-caption-rail-ux-2026-09-03
 type: design
 status: active
 tags: [ui, ipc, e2e]
-updated: 2026-09-03
+updated: 2026-09-10
 ---
 
 # 字幕レールとwindow surface再構成
@@ -65,3 +65,64 @@ updated: 2026-09-03
   SHA-256 `a32bf4366fa5e8aa9c205096b82bd646593e40533ce1802a4f56efec82dfea9b`
 - Personal main 1280×640: `test-results/ui-ux/commercial-header/personal-owner-window-1280x640.png`
   SHA-256 `828a7758582ca7db5214395d0b369fa530beb518f776a75e40b5ac581083bbce`
+
+## 2026-09-10 — S60-6 議事録活動バー
+
+ユーザーの「ウィンドウを閉じると取得中か分からず切り忘れる」という依頼に対応。
+仕様の正は[S60-6](../SPECS.md)。既存Listen状態を100ms周期で投影し、RMS計算結果だけを
+表示用meterへ渡す。キャプチャ・STT投入・録音保存の条件や音声内容は変えない。
+無音による自動終了は今回は対象外。関連CORE=1/2/7、surface lifecycleはS60-1を維持。
+
+- Node 20.19.3、macOS、engine baseline `11312db`で作業。
+- `meetingActivity.test.ts` 3件、`meetingActivityBar.test.tsx` 1件、既存window/hardening 8件PASS。
+- typecheck、Personal/Commercial compile PASS。
+- `meetingActivity.e2e.ts`をPersonal実ElectronでPASS。音声保存OFF、無音中表示、非focus、
+  always-on-top、本体close後も継続、バーから停止、Dock復帰、再開始後の停止を確認。
+  ja/en・light/dark・Reduce Motionの画像は`test-results/meeting-activity/`へ保存。
+- worktree全体テストは2196 PASS/5 FAIL/6 SKIP。音声helper・言語設定の3失敗は低並列再実行39件PASS。
+  残るpackaging 2件はworktreeの配布資産不足と同梱helper receipt不一致。通常treeでの最終結果は下記。
+- 実音声のSTT品質を変更する作業ではなく、今回はI/OなしUI fixtureで表示とlifecycleを検証。
+  実会議の音量反応・macOS fullscreen Space・画面共有アプリ上の表示保護は実利用確認が残る。
+  配布package・インストール済みアプリは更新していない。
+
+### 統合後の検証
+
+`bab27c9`をローカルmasterへ統合。通常treeのPersonal build/typecheckとroot文書チェックはPASS。
+`npm test -- --maxWorkers=4`は241 files中239 PASS、2202 tests PASS/2 FAIL/4 SKIP。
+失敗は既存packaging P23の5秒timeout、既存speakerEmbedLifecycleの子PID待ちで、変更ファイル外。
+speaker testはworktree低並列でPASSしたが、通常tree単独でも再現し、未解消として残す。
+今回追加の純ロジック・renderer計4件は統合後にもPASS。
+Commercial compileはPASS、実ElectronはfirstWindowが30秒でtimeoutし検証不能
+（既存handoverにもCommercial起動の未解消がある。今回その原因切り分けは行っていない）。
+Personal実画面の結果をCommercial実画面へ外挿しない。
+worktree文書checkerのserver参照12件FAILは合成tree上の結果で、通常root checkerはPASS。
+
+### 同日追記 — 折りたたみと回転リング
+
+ユーザーの追加依頼により、折りたたみ・横線クリックでの展開を追加し、AquaVoiceに似た水色の点を
+淡いベージュの低速回転リングへ変更した。×は終了ではなく折りたたみ、赤い四角だけが議事録終了。
+仕様の正はS60-6。mainがcollapsed状態を所有し、専用surfaceからのboolean要求だけを受け付ける。
+
+- 新規2受入テストをREDで確認後、既存を含むfocused 10 tests PASS、typecheck・Personal build PASS。
+- Personalの`meetingActivity.e2e.ts` PASS（7.6s）。native幅260→64→260、折りたたみ中listening継続、
+  折りたたんだまま本体から終了→次回展開、既存stop/restartを検証。
+- ja/en・light/dark・Reduce Motionの実画像とcollapsed画像を`test-results/meeting-activity/`へ保存して目視確認。
+- インストール済みアプリは未更新。Commercial実画面の前述の制約は継続。
+
+折りたたみ統合`1679799`の通常tree全体回帰は2204 PASS/2 FAIL/4 SKIP（47.81s）。
+失敗は前述の既存packaging P23 timeoutとspeakerEmbedLifecycle子PID待ちの2件で、追加失敗なし。
+統合後Personal build/typecheck、root文書checkerはPASS。
+
+### 同日追記 — 参考UIの操作配置と多言語
+
+ユーザーの明示指示で「×｜回転リング＋波形｜停止」の3領域へ揃え、×を左端、停止を右端に置き、
+両境界に全高の縦線を追加。常時テキストをアクセシブル名へ移し、180×38に縮小した。
+既存表示言語（ja/en）に従い、tooltip・読み上げ名・折りたたみの案内が同時に切り替わる。
+
+- focused 6 tests、typecheck、Personal build PASS。
+- Personal実Electron E2E PASS（8.5s）。両言語で展開/折りたたみのaccessible nameとtooltipを検証。
+- 180px native幅、ja/en/light/darkの画像を目視確認。×の左配置、リング、2本の縦線、右端停止を確認。
+- 動作はS60-6のまま。インストール済みアプリ未更新、Commercial実画面の既知制約は継続。
+
+配置更新`35c9438`統合後はPersonal build/typecheckとroot文書checker PASS。
+全体回帰2204 PASS/2 FAIL/4 SKIP（41.47s）。失敗は既存packaging P23とspeakerEmbedLifecycleで追加失敗なし。
