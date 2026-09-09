@@ -3,7 +3,7 @@ id: engine/runlog-caption-rail-ux-2026-09-03
 type: design
 status: active
 tags: [ui, ipc, e2e]
-updated: 2026-09-03
+updated: 2026-09-10
 ---
 
 # 字幕レールとwindow surface再構成
@@ -80,7 +80,19 @@ updated: 2026-09-03
   always-on-top、本体close後も継続、バーから停止、Dock復帰、再開始後の停止を確認。
   ja/en・light/dark・Reduce Motionの画像は`test-results/meeting-activity/`へ保存。
 - worktree全体テストは2196 PASS/5 FAIL/6 SKIP。音声helper・言語設定の3失敗は低並列再実行39件PASS。
-  残るpackaging 2件はworktreeの配布資産不足と同梱helper receipt不一致。通常treeで最終回帰する。
+  残るpackaging 2件はworktreeの配布資産不足と同梱helper receipt不一致。通常treeでの最終結果は下記。
 - 実音声のSTT品質を変更する作業ではなく、今回はI/OなしUI fixtureで表示とlifecycleを検証。
   実会議の音量反応・macOS fullscreen Space・画面共有アプリ上の表示保護は実利用確認が残る。
   配布package・インストール済みアプリは更新していない。
+
+### 統合後の検証
+
+`bab27c9`をローカルmasterへ統合。通常treeのPersonal build/typecheckとroot文書チェックはPASS。
+`npm test -- --maxWorkers=4`は241 files中239 PASS、2202 tests PASS/2 FAIL/4 SKIP。
+失敗は既存packaging P23の5秒timeout、既存speakerEmbedLifecycleの子PID待ちで、変更ファイル外。
+speaker testはworktree低並列でPASSしたが、通常tree単独でも再現し、未解消として残す。
+今回追加の純ロジック・renderer計4件は統合後にもPASS。
+Commercial compileはPASS、実ElectronはfirstWindowが30秒でtimeoutし検証不能
+（既存handoverにもCommercial起動の未解消がある。今回その原因切り分けは行っていない）。
+Personal実画面の結果をCommercial実画面へ外挿しない。
+worktree文書checkerのserver参照12件FAILは合成tree上の結果で、通常root checkerはPASS。
