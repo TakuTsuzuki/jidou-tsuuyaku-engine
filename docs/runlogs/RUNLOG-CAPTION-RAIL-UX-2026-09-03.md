@@ -108,3 +108,7 @@ worktree文書checkerのserver参照12件FAILは合成tree上の結果で、通�
   折りたたんだまま本体から終了→次回展開、既存stop/restartを検証。
 - ja/en・light/dark・Reduce Motionの実画像とcollapsed画像を`test-results/meeting-activity/`へ保存して目視確認。
 - インストール済みアプリは未更新。Commercial実画面の前述の制約は継続。
+
+折りたたみ統合`1679799`の通常tree全体回帰は2204 PASS/2 FAIL/4 SKIP（47.81s）。
+失敗は前述の既存packaging P23 timeoutとspeakerEmbedLifecycle子PID待ちの2件で、追加失敗なし。
+統合後Personal build/typecheck、root文書checkerはPASS。
