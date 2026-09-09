@@ -157,6 +157,7 @@ export let restoreMainWindow: (() => void) | null = null
 export let stopFn: (() => void) | null = null
 let captionWindow: BrowserWindow | null = null
 let activityWindow: BrowserWindow | null = null
+let activityCollapsed = false
 let startListenFromUserAction: (() => Promise<unknown>) | null = null
 let quickCaptionStartFlight: Promise<unknown> | null = null
 let currentScreenShareProtection = true
@@ -371,7 +372,8 @@ function bootActivityWindow(): void {
     const active = listen.getStatus().listening
     const remote = listen.activityMeter.snapshot(active, Date.now())
     const mic = listen.micActivityMeter.snapshot(active, Date.now())
-    const activity = { active, level: Math.max(remote.level, mic.level) }
+    if (!active) activityCollapsed = false
+    const activity = { active, level: Math.max(remote.level, mic.level), collapsed: activityCollapsed }
     if (!active) {
       withUsableWindow(activityWindow, window => {
         sendToWindow(window, IPC.M2R.MEETING_ACTIVITY, activity)
@@ -418,7 +420,7 @@ function bootActivityWindow(): void {
       screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
     displayId = display.id
     withUsableWindow(activityWindow, window => {
-      window.setBounds(activityBounds(display.workArea))
+      window.setBounds(activityBounds(display.workArea, activityCollapsed))
       sendToWindow(window, IPC.M2R.MEETING_ACTIVITY, activity)
       if (!window.isVisible()) window.showInactive()
     })
@@ -657,6 +659,11 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
     }
   })
   startListenFromUserAction = startListening
+  ipcMain.handle(IPC.R2M.MEETING_ACTIVITY_COLLAPSE, (event, collapsed: unknown) => {
+    if (!activityWindow || event.sender !== activityWindow.webContents) throw new Error('activity_surface_required')
+    if (typeof collapsed !== 'boolean') throw new Error('invalid_activity_collapse')
+    activityCollapsed = listen.getStatus().listening && collapsed
+  })
   ipcMain.handle(IPC.R2M.LISTEN_START, startListening)
   // S47: 録音(音声の永続保存)のセッション単位オプトイン。既定オフ=文字起こし・議事録のみ
   ipcMain.handle(IPC.R2M.RECORDING_SET, (_event, value: unknown) => setRecording(value))

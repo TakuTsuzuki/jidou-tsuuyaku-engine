@@ -1,5 +1,7 @@
 import type { WindowBounds } from './windowSurface'
 
+export interface ActivitySurfaceState extends MeetingActivity { collapsed: boolean }
+
 export interface MeetingActivity { active: boolean; level: number }
 
 /** Display-only envelope; retains no audio or transcript. */
@@ -17,9 +19,9 @@ export class ActivityMeter {
   }
 }
 
-export function activityBounds(area: WindowBounds): WindowBounds {
-  const width = Math.min(260, area.width)
-  const height = Math.min(46, area.height)
+export function activityBounds(area: WindowBounds, collapsed = false): WindowBounds {
+  const width = Math.min(collapsed ? 64 : 260, area.width)
+  const height = Math.min(collapsed ? 24 : 46, area.height)
   return { x: Math.round(area.x + (area.width - width) / 2),
     y: Math.max(area.y, area.y + area.height - height - 16), width, height }
 }

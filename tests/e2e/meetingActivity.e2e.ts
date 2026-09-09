@@ -34,6 +34,22 @@ test('S60-6 activity survives closing main, does not focus, and stops the sessio
         await bar.screenshot({ path: `test-results/meeting-activity/${language}-${colorScheme}.png` })
       }
     }
+    await bar.locator('.activity-collapse').click()
+    await expect(bar.locator('.activity-collapsed')).toBeVisible()
+    await expect.poll(() => native.evaluate(window => window.getBounds().width)).toBe(64)
+    expect((await main.evaluate(() => window.cockpit!.getStatus())).listening).toBe(true)
+    await bar.screenshot({ path: 'test-results/meeting-activity/collapsed.png' })
+    await bar.locator('.activity-collapsed').click()
+    await expect(bar.locator('.activity-stop')).toBeVisible()
+    await expect.poll(() => native.evaluate(window => window.getBounds().width)).toBe(260)
+    // Collapse again, then end from main: the next meeting must start expanded.
+    await bar.locator('.activity-collapse').click()
+    await expect(bar.locator('.activity-collapsed')).toBeVisible()
+    await main.evaluate(() => window.cockpit!.listenStop())
+    await expect.poll(() => native.evaluate(window => window.isVisible())).toBe(false)
+    await main.evaluate(() => window.cockpit!.listenStart())
+    await expect(bar.locator('.activity-stop')).toBeVisible()
+    await expect.poll(() => native.evaluate(window => window.getBounds().width)).toBe(260)
     await main.close()
     expect(await native.evaluate(window => window.isVisible())).toBe(true)
     await bar.locator('.activity-stop').click()

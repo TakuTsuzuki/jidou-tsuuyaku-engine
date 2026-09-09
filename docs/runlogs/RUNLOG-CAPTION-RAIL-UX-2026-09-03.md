@@ -96,3 +96,15 @@ Commercial compileはPASS、実ElectronはfirstWindowが30秒でtimeoutし検証
 （既存handoverにもCommercial起動の未解消がある。今回その原因切り分けは行っていない）。
 Personal実画面の結果をCommercial実画面へ外挿しない。
 worktree文書checkerのserver参照12件FAILは合成tree上の結果で、通常root checkerはPASS。
+
+### 同日追記 — 折りたたみと回転リング
+
+ユーザーの追加依頼により、折りたたみ・横線クリックでの展開を追加し、AquaVoiceに似た水色の点を
+淡いベージュの低速回転リングへ変更した。×は終了ではなく折りたたみ、赤い四角だけが議事録終了。
+仕様の正はS60-6。mainがcollapsed状態を所有し、専用surfaceからのboolean要求だけを受け付ける。
+
+- 新規2受入テストをREDで確認後、既存を含むfocused 10 tests PASS、typecheck・Personal build PASS。
+- Personalの`meetingActivity.e2e.ts` PASS（7.6s）。native幅260→64→260、折りたたみ中listening継続、
+  折りたたんだまま本体から終了→次回展開、既存stop/restartを検証。
+- ja/en・light/dark・Reduce Motionの実画像とcollapsed画像を`test-results/meeting-activity/`へ保存して目視確認。
+- インストール済みアプリは未更新。Commercial実画面の前述の制約は継続。

@@ -5,6 +5,7 @@
 export const IPC = {
   // renderer → main
   R2M: {
+    MEETING_ACTIVITY_COLLAPSE: 'meeting:activity-collapse',
     // AUDIO_MIC_FRAME('audio:mic-frame')はS33-4aで撤去: マイク取込はmain所有の
     // ネイティブセッション(audio/micSession.ts)になり、マイクPCMはIPC境界を渡らない
     /** Listenパイプライン開始/停止 */

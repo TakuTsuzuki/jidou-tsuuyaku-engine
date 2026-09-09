@@ -199,6 +199,7 @@ const captionApi = {
 }
 
 const activityApi = {
+  setCollapsed: (collapsed: boolean): Promise<void> => ipcRenderer.invoke(IPC.R2M.MEETING_ACTIVITY_COLLAPSE, collapsed),
   getUiLanguage: captionApi.getUiLanguage,
   captionOpenMain: captionApi.captionOpenMain,
   listenStop: api.listenStop,

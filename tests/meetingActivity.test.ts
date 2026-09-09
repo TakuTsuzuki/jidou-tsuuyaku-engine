@@ -11,6 +11,11 @@ describe('S60-6 meeting activity', () => {
     expect(meter.snapshot(false, 150)).toEqual({ active: false, level: 0 })
     expect(meter.snapshot(true, 160).level).toBe(0)
   })
+  it('shrinks the native hit area while preserving bottom-center alignment', () => {
+    expect(activityBounds({ x: -1440, y: 24, width: 1440, height: 800 }, true)).toEqual({
+      x: -752, y: 784, width: 64, height: 24
+    })
+  })
   it('rejects invalid values and clamps loud audio', () => {
     const meter = new ActivityMeter()
     meter.observe(NaN, 0)
