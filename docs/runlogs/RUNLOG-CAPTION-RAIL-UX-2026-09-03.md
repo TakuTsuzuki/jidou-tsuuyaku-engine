@@ -112,3 +112,14 @@ worktree文書checkerのserver参照12件FAILは合成tree上の結果で、通�
 折りたたみ統合`1679799`の通常tree全体回帰は2204 PASS/2 FAIL/4 SKIP（47.81s）。
 失敗は前述の既存packaging P23 timeoutとspeakerEmbedLifecycle子PID待ちの2件で、追加失敗なし。
 統合後Personal build/typecheck、root文書checkerはPASS。
+
+### 同日追記 — 参考UIの操作配置と多言語
+
+ユーザーの明示指示で「×｜回転リング＋波形｜停止」の3領域へ揃え、×を左端、停止を右端に置き、
+両境界に全高の縦線を追加。常時テキストをアクセシブル名へ移し、180×38に縮小した。
+既存表示言語（ja/en）に従い、tooltip・読み上げ名・折りたたみの案内が同時に切り替わる。
+
+- focused 6 tests、typecheck、Personal build PASS。
+- Personal実Electron E2E PASS（8.5s）。両言語で展開/折りたたみのaccessible nameとtooltipを検証。
+- 180px native幅、ja/en/light/darkの画像を目視確認。×の左配置、リング、2本の縦線、右端停止を確認。
+- 動作はS60-6のまま。インストール済みアプリ未更新、Commercial実画面の既知制約は継続。

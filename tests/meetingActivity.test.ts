@@ -25,7 +25,7 @@ describe('S60-6 meeting activity', () => {
   })
   it('centers above the Dock within negative-coordinate displays', () => {
     expect(activityBounds({ x: -1440, y: 24, width: 1440, height: 800 })).toEqual({
-      x: -850, y: 762, width: 260, height: 46
+      x: -810, y: 770, width: 180, height: 38
     })
   })
 })

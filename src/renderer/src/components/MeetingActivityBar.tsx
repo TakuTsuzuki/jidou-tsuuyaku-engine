@@ -23,17 +23,19 @@ export function MeetingActivityBar(): React.JSX.Element {
     title={surfaceFailed ? t('クリックして再試行', 'Click to retry') : t('議事録中 — バーを開く', 'Capturing — expand bar')}
     onClick={() => changeCollapsed(false)}><span /></button>
   return <div className="meeting-activity" aria-label={t('議事録の取得状態', 'Meeting capture status')}>
+    <button className="activity-collapse" disabled={stopping} aria-label={t('バーを折りたたむ', 'Collapse bar')}
+      title={surfaceFailed ? t('クリックして再試行', 'Click to retry') : t('バーを折りたたむ', 'Collapse bar')}
+      onClick={() => changeCollapsed(true)}><span aria-hidden="true">×</span></button>
+    <span className="activity-divider" aria-hidden="true" />
     <button className="activity-open" onClick={() => void window.meetingActivity?.captionOpenMain()}
-      title={t('本体を開く', 'Open main window')}>
+      title={t('議事録中 — 本体を開く', 'Capturing — open main window')}>
       <span className="activity-orbit" aria-hidden="true" />
-      <span>{failed ? t('終了を再試行', 'Retry stop') : stopping ? t('終了中', 'Stopping') : t('議事録中', 'Capturing')}</span>
+      <span className="activity-status-label">{failed ? t('終了を再試行', 'Retry stop') : stopping ? t('終了中', 'Stopping') : t('議事録中', 'Capturing')}</span>
     </button>
     <div className="activity-wave" aria-hidden="true">
       {Array.from({ length: 11 }, (_, i) => <i key={i} style={{ height: 3 + activity.level * (12 + 14 * Math.sin((i + 1) * 1.7) ** 2) }} />)}
     </div>
-    <button className="activity-collapse" disabled={stopping} aria-label={t('バーを折りたたむ', 'Collapse bar')}
-      title={surfaceFailed ? t('クリックして再試行', 'Click to retry') : t('バーを折りたたむ', 'Collapse bar')}
-      onClick={() => changeCollapsed(true)}><span aria-hidden="true">×</span></button>
+    <span className="activity-divider" aria-hidden="true" />
     <button className="activity-stop" disabled={stopping} aria-label={t('議事録を終了', 'Stop meeting capture')}
       title={t('議事録を終了', 'Stop meeting capture')} onClick={() => {
         setStopping(true); setFailed(false)

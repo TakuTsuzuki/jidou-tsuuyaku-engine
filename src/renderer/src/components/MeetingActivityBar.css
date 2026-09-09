@@ -1,19 +1,23 @@
 .activity-surface, .activity-surface body, .activity-surface #root { background: transparent !important; min-width: 0; width: 100%; height: 100%; margin: 0; overflow: hidden; }
-.meeting-activity { box-sizing: border-box; height: 46px; width: 100%; padding: 5px 9px; display: flex; align-items: center; gap: 6px; background: #17191eeF; color: #f5f6f8; border: 1px solid #ffffff30; border-radius: 23px; font: 13px system-ui; }
+.meeting-activity { box-sizing: border-box; height: 38px; width: 100%; padding: 0; display: flex; align-items: center; gap: 0; background: #101114f5; color: #f5f6f8; border: 1px solid #ffffff30; border-radius: 19px; font: 13px system-ui; }
 .meeting-activity button { border: 0; color: inherit; background: transparent; cursor: pointer; padding: 4px; height: 32px; border-radius: 16px; }
 .meeting-activity button:focus-visible { outline: 2px solid #e4d4b4; outline-offset: -2px; }
-.activity-open { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
-.activity-orbit { box-sizing: border-box; width: 16px; height: 16px; border: 2px solid #d7c9ad40; border-top-color: #e4d4b4; border-right-color: #e4d4b4; border-radius: 50%; animation: activity-orbit 2.4s linear infinite; }
+.activity-open { flex: 0 0 34px; display: grid; place-items: center; }
+.activity-divider { align-self: stretch; flex: 0 0 1px; background: #ffffff26; }
+.activity-status-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.activity-orbit { box-sizing: border-box; width: 14px; height: 14px; border: 2px solid #d7c9ad40; border-top-color: #e4d4b4; border-right-color: #e4d4b4; border-radius: 50%; animation: activity-orbit 2.4s linear infinite; }
 @keyframes activity-orbit { to { transform: rotate(360deg); } }
-.activity-collapse { flex: 0 0 24px; font-size: 18px; opacity: .75; }
+.activity-collapse { flex: 0 0 30px; display: grid; place-items: center; }
+.activity-collapse span { display: grid; place-items: center; width: 13px; height: 13px; border-radius: 50%; background: #a5a7ac; color: #222428; font: 12px/1 system-ui; }
 .activity-collapsed { box-sizing: border-box; display: grid; place-items: center; width: 64px; height: 24px; padding: 0; border: 0; background: transparent; cursor: pointer; }
 .activity-collapsed span { width: 54px; height: 8px; border-radius: 4px; background: #44423f; border: 1px solid #ffffff60; box-sizing: border-box; }
 .activity-collapsed:hover span { background: #66615a; }
 .activity-collapsed:focus-visible { outline: 2px solid #e4d4b4; outline-offset: -2px; border-radius: 8px; }
-.activity-wave { display: flex; align-items: center; justify-content: center; gap: 3px; flex: 1; height: 30px; }
+.activity-wave { display: flex; align-items: center; justify-content: center; gap: 3px; flex: 1; height: 30px; padding-right: 8px; }
 .activity-wave i { display: block; width: 3px; border-radius: 2px; background: #d2cfc8; transition: height 100ms ease-out; }
 .activity-stop { flex: 0 0 30px; display: grid; place-items: center; }
-.activity-stop span { width: 11px; height: 11px; background: #ff777e; border-radius: 3px; }
+.activity-stop span { width: 14px; height: 14px; background: #ff686f; border-radius: 50%; display: grid; place-items: center; }
+.activity-stop span::after { content: ''; width: 5px; height: 5px; border: 1px solid #351b20; border-radius: 1px; }
 .activity-stop:disabled { opacity: .5; }
 @media (prefers-reduced-motion: reduce) { .activity-wave i { transition: none; } .activity-orbit { animation: none; } }
 @media (prefers-contrast: more) { .meeting-activity { background: #000; border-color: #fff; } }

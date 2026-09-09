@@ -20,8 +20,8 @@ export class ActivityMeter {
 }
 
 export function activityBounds(area: WindowBounds, collapsed = false): WindowBounds {
-  const width = Math.min(collapsed ? 64 : 260, area.width)
-  const height = Math.min(collapsed ? 24 : 46, area.height)
+  const width = Math.min(collapsed ? 64 : 180, area.width)
+  const height = Math.min(collapsed ? 24 : 38, area.height)
   return { x: Math.round(area.x + (area.width - width) / 2),
     y: Math.max(area.y, area.y + area.height - height - 16), width, height }
 }
