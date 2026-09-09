@@ -3,7 +3,7 @@ id: engine/personal-source-sync
 type: design
 status: active
 tags: [release, security]
-updated: 2026-09-05
+updated: 2026-09-10
 ---
 
 # Personalソース同期
@@ -32,6 +32,8 @@ license、固定prebuilt、receipt、オフライン再ビルド入力をexact p
 未知のnative payloadは自動では共有しません。
 Commercial専用entry、認証、課金、relay、運用文書、実行証跡はdeny規則でも重ねて拒否します。
 未知のトップレベルファイルは自動追加しません。
+選定済みテストが読むruntime分割の補助ファイル`tests/helpers/compositionRoot.ts`と、
+議事録活動バーの純ロジックテストもexact allowlistに含めます。
 
 ## 内部engineからの同期
 
