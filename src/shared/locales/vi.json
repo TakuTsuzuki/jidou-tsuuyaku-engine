@@ -677,5 +677,16 @@
   "Some translations could not finish before the meeting ended and were saved as incomplete.": "Một số bản dịch chưa hoàn tất trước khi cuộc họp kết thúc và đã được lưu ở trạng thái chưa hoàn tất.",
   "Some meeting processing did not finish. Review what was saved in History.": "Một số bước xử lý cuộc họp chưa hoàn tất. Xem nội dung đã lưu trong Lịch sử.",
   "Meeting indicator": "Chỉ báo cuộc họp",
-  "Shown at the bottom right during meetings.": "Hiển thị ở góc dưới bên phải trong cuộc họp."
+  "Shown at the bottom right during meetings.": "Hiển thị ở góc dưới bên phải trong cuộc họp.",
+  "Could not check the status. Open the main window.": "Không thể kiểm tra trạng thái. Hãy mở cửa sổ chính.",
+  "Stop capturing audio?": "Dừng thu âm thanh?",
+  "Stopping audio capture…": "Đang dừng thu âm thanh…",
+  "Could not stop audio capture": "Không thể dừng thu âm thanh",
+  "No audio has been detected recently.": "Đã một lúc không phát hiện âm thanh.",
+  "Audio capture stops in {time}.": "Sẽ dừng thu âm thanh sau {time}.",
+  "Could not apply your choice. Please try again.": "Không thể áp dụng lựa chọn. Vui lòng thử lại.",
+  "Could not open the main window. Please try again.": "Không thể mở cửa sổ chính. Vui lòng thử lại.",
+  "Stop now": "Dừng ngay",
+  "Continue": "Tiếp tục",
+  "Audio capture ended after a period of silence.": "Đã dừng thu âm thanh sau một khoảng thời gian im lặng."
 }

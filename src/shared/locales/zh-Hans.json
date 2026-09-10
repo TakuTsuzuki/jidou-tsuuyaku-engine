@@ -677,5 +677,16 @@
   "Some translations could not finish before the meeting ended and were saved as incomplete.": "部分翻译未能在会议结束前完成，已保存为未完成状态。",
   "Some meeting processing did not finish. Review what was saved in History.": "部分会议处理未能完成。请在“历史记录”中查看已保存的内容。",
   "Meeting indicator": "会议状态指示器",
-  "Shown at the bottom right during meetings.": "会议期间显示在屏幕右下角。"
+  "Shown at the bottom right during meetings.": "会议期间显示在屏幕右下角。",
+  "Could not check the status. Open the main window.": "无法确认状态。请打开主窗口。",
+  "Stop capturing audio?": "停止采集音频？",
+  "Stopping audio capture…": "正在停止采集音频…",
+  "Could not stop audio capture": "无法停止采集音频",
+  "No audio has been detected recently.": "已有一段时间未检测到声音。",
+  "Audio capture stops in {time}.": "将在 {time} 后停止采集音频。",
+  "Could not apply your choice. Please try again.": "无法执行此操作。请重试。",
+  "Could not open the main window. Please try again.": "无法打开主窗口。请重试。",
+  "Stop now": "立即停止",
+  "Continue": "继续",
+  "Audio capture ended after a period of silence.": "由于持续无声，音频采集已结束。"
 }

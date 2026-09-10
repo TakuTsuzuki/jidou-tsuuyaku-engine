@@ -1,3 +1,4 @@
+import type { MeetingIdleState } from '@shared/meetingIdle'
 import { activityBounds } from '@shared/meetingActivity'
 import {
   app,
@@ -123,6 +124,8 @@ export interface UiIpcRegistryDeps {
 
 /** Handlers owned by the other runtimes, registered here on their channel. */
 export interface UiIpcHandlerPorts {
+  getMeetingIdleState: () => MeetingIdleState
+  respondToIdleWarning: (value: unknown) => Promise<void>
   startListening: () => Promise<unknown>
   setRecording: (value: unknown) => Promise<void>
   stopListening: () => Promise<AppStatus>
@@ -158,6 +161,7 @@ export let stopFn: (() => void) | null = null
 let captionWindow: BrowserWindow | null = null
 let activityWindow: BrowserWindow | null = null
 let currentShowMeetingIndicator = true
+let readMeetingIdleState: () => MeetingIdleState = () => null
 let startListenFromUserAction: (() => Promise<unknown>) | null = null
 let quickCaptionStartFlight: Promise<unknown> | null = null
 let currentScreenShareProtection = true
@@ -368,9 +372,11 @@ function createCaptionWindow(screenShareProtection: boolean): BrowserWindow {
 function bootActivityWindow(): void {
   let ready = false
   let displayId: number | undefined
+  let lastIdleSnapshot: string | undefined
   const tick = (): void => {
     const active = listen.getStatus().listening
-    if (!active || !currentShowMeetingIndicator) {
+    const idle = readMeetingIdleState()
+    if (!idle && (!active || !currentShowMeetingIndicator)) {
       withUsableWindow(activityWindow, window => {
         window.hide()
       })
@@ -379,8 +385,9 @@ function bootActivityWindow(): void {
     }
     if (!activityWindow || activityWindow.isDestroyed()) {
       ready = false
+      lastIdleSnapshot = undefined
       const window = new BrowserWindow({
-        ...activityBounds(screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea),
+        ...activityBounds(screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea, idle !== null),
         title: '自動通訳くん — Meeting activity', type: 'panel',
         frame: false, transparent: true, hasShadow: false, show: false,
         resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
@@ -415,7 +422,12 @@ function bootActivityWindow(): void {
       screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
     displayId = display.id
     withUsableWindow(activityWindow, window => {
-      const bounds = activityBounds(display.workArea)
+      const bounds = activityBounds(display.workArea, idle !== null)
+      const snapshot = JSON.stringify(idle)
+      if (lastIdleSnapshot !== snapshot) {
+        sendToWindow(window, IPC.M2R.MEETING_IDLE_STATE, idle)
+        lastIdleSnapshot = snapshot
+      }
       const current = window.getBounds()
       if (current.x !== bounds.x || current.y !== bounds.y ||
         current.width !== bounds.width || current.height !== bounds.height) window.setBounds(bounds)
@@ -611,6 +623,9 @@ export function bootLanguageServices(): void {
 
 /** Every product IPC handler. Channel constants live only in `src/shared/ipc.ts`. */
 export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
+  readMeetingIdleState = handlers.getMeetingIdleState
+  ipcMain.handle(IPC.R2M.MEETING_IDLE_GET, () => handlers.getMeetingIdleState())
+  ipcMain.handle(IPC.R2M.MEETING_IDLE_RESPOND, (_event, value: unknown) => handlers.respondToIdleWarning(value))
   const {
     startListening,
     setRecording,

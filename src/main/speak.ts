@@ -136,6 +136,8 @@ export class SpeakController {
   beforeConsecutiveStart: (() => Promise<boolean>) | null = null
   /** Main-owned MeetingRuntimeCoordinator admission; required by every production utterance. */
   admitConsecutiveUtterance: ((id: string) => UtteranceScope | null) | null = null
+  /** S60: live input activity for the main-owned meeting idle deadline. */
+  onInputLevel?: (rms: number) => void
 
   /** 逐次通訳レーン(録音→翻訳→発話。realtime/localの2経路) */
   private readonly consecutive: ConsecutiveInterpreter
@@ -276,6 +278,7 @@ export class SpeakController {
         this.flowMicFramesIn += 1
         this.flowGateFramesOut += 1
       },
+      onInputLevel: (rms) => this.onInputLevel?.(rms),
       sendRealtimeAudio: (buf) => this.sendRealtimeAudio(buf),
       endStreamPlayback: (abort) => this.playback.endStream(abort),
       setState: (s) => this.setState(s),

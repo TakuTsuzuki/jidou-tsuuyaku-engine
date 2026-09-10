@@ -16,6 +16,7 @@ const OPERATIONAL_NOTICE_TEXT: Record<AppOperationalNotice['messageId'], Localiz
   'meeting-storage-low': { ja: '保存先の空き容量が500MB未満です。会議は継続しています。不要な会議音声を削除してください。', en: 'Less than 500MB of storage remains. The meeting continues. Delete unneeded meeting audio.' },
   'meeting-log-create-failed': { ja: '会議ログを作成できないため、会議を開始できませんでした。空き容量と保存先の書き込み権限を確認し、もう一度お試しください。', en: 'The meeting could not start because its log could not be created. Check disk space and write permissions, then try again.' },
   'terminal-translation-incomplete': { ja: '終了時の一部翻訳を確定できず、未完了として保存しました。', en: 'Some translations could not finish before the meeting ended and were saved as incomplete.' },
+  'meeting-idle-stopped': { ja: '無音が続いたため、入力を終了しました。', en: 'Audio capture ended after a period of silence.' },
   'meeting-finalization-incomplete': { ja: '会議の終了処理に未完了があります。保存済みの範囲を履歴で確認してください。', en: 'Some meeting processing did not finish. Review what was saved in History.' },
   'recording-write-failed': { ja: '録音の書き込みに失敗したため、この会議の録音を停止しました。文字起こしは継続します。', en: 'Audio recording stopped because the file could not be written. Transcription is continuing.' },
   'meeting-log-write-failed': { ja: '会議ログの書き込みに失敗しています。ディスク容量を確認してください。', en: 'The meeting log could not be written. Check available disk space.' },

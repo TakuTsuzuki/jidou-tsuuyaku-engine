@@ -1,4 +1,5 @@
-import { expect, it, vi } from 'vitest'
+import { beforeEach, expect, it, vi } from 'vitest'
+import type { AppStatus } from '@shared/types'
 import { createEpochRegistry } from '../src/main/kernel/epoch'
 import { MeetingRuntimeCoordinator, type MeetingStartContext } from '../src/main/runtime/MeetingRuntimeCoordinator'
 
@@ -7,7 +8,9 @@ import { MeetingRuntimeCoordinator, type MeetingStartContext } from '../src/main
 const ports = vi.hoisted(() => ({
   runtime: null as MeetingRuntimeCoordinator | null,
   restore: vi.fn(),
-  status: { listening: false }
+  status: { listening: false } as AppStatus,
+  listenStop: vi.fn(),
+  relayStop: vi.fn()
 }))
 vi.mock('electron', () => ({ app: {}, shell: {}, systemPreferences: {} }))
 vi.mock('../src/main/config', () => ({ config: {} }))
@@ -21,19 +24,97 @@ vi.mock('../src/main/speak/audioRoute', () => ({}))
 vi.mock('../src/main/audio/diagnostics', () => ({}))
 vi.mock('../src/main/language/LanguageBootstrap', () => ({}))
 vi.mock('../src/main/language/translationFeatureStart', () => ({}))
+vi.mock('../src/main/audio/startRecordingCore', () => ({
+  // Exercise the production prepare/drain callbacks without device preparation.
+  startRecordingCore: async (_input: unknown, deps: { prepareMeeting(): void }) => {
+    deps.prepareMeeting()
+    return ports.status
+  }
+}))
 vi.mock('../src/main/runtime/compositionState', () => ({
   get meetingRuntime() { return ports.runtime },
-  listen: { getStatus: () => ports.status },
+  listen: {
+    getStatus: () => ports.status,
+    stop: () => ports.listenStop(),
+    setInitialCapabilitySelection: vi.fn(),
+    setSessionStamp: vi.fn()
+  },
+  speak: { stopForMeetingEnd: async () => {}, phaseNow: () => 'idle' },
+  languageRuntime: { endMeeting: vi.fn() },
   setPrepareFeatureStart: () => {},
   commercialUiPreviewRun: false
 }))
 vi.mock('../src/main/runtime/BillingRuntime', () => ({
   restoreDefaultProcessingMode: () => ports.restore(),
+  applyPendingProcessingMode: vi.fn(),
+  relay: { stopMeeting: () => ports.relayStop() },
   simultaneousIntent: {},
   boostCloudActive: () => false,
   publishSimultaneousRuntime: () => {}
 }))
-import { stopListening } from '../src/main/runtime/AudioRuntime'
+import { startListening, stopListening } from '../src/main/runtime/AudioRuntime'
+
+beforeEach(() => {
+  ports.status = { listening: false } as AppStatus
+  ports.restore.mockReset().mockResolvedValue(undefined)
+  ports.listenStop.mockReset()
+  ports.relayStop.mockReset().mockResolvedValue(undefined)
+})
+
+it.each([false, true])('S60-7 still stops relay after Listen rejects, preserving both failures (relay fails: %s)', async (relayFails) => {
+  const runtime = ports.runtime = new MeetingRuntimeCoordinator(createEpochRegistry())
+  const order: string[] = []
+  const currentIssue = { stage: 'remote-flush', kind: 'timeout', reason: 'provider-terminal-timeout' } as const
+  ports.status = { ...ports.status, lastMeetingOutcome: {
+    kind: 'failed', issues: [{ stage: 'artifact', kind: 'error', reason: 'previous-meeting-failure' }]
+  } }
+  ports.listenStop.mockImplementation(async () => {
+    order.push('listen')
+    if (relayFails) ports.status = { ...ports.status, lastMeetingOutcome: { kind: 'incomplete', issues: [currentIssue] } }
+    throw new Error('synthetic listen finalization failure')
+  })
+  ports.relayStop.mockImplementation(async () => {
+    order.push('relay')
+    if (relayFails) throw new Error('synthetic relay stop failure')
+  })
+  await startListening()
+  const status = await stopListening()
+  expect(order).toEqual(['listen', 'relay'])
+  expect(runtime.state()).toBe('Failed')
+  expect(runtime.hasPendingCleanup()).toBe(true)
+  expect(status.lastMeetingOutcome?.kind).toBe('failed')
+  expect(status.lastMeetingOutcome?.issues).toEqual(expect.arrayContaining([
+    ...(relayFails ? [currentIssue] : []),
+    { stage: 'drain', kind: 'error', reason: 'listen-stop:synthetic listen finalization failure' },
+    ...(relayFails ? [{ stage: 'release', kind: 'error', reason: 'relay-stop:synthetic relay stop failure' }] : [])
+  ]))
+})
+
+it('S60-7 relay cleanup failure preserves the incomplete Listen finalization', async () => {
+  ports.runtime = new MeetingRuntimeCoordinator(createEpochRegistry())
+  const issue = { stage: 'remote-flush', kind: 'timeout', reason: 'provider-terminal-timeout' } as const
+  ports.listenStop.mockResolvedValue({ ...ports.status, lastMeetingOutcome: { kind: 'incomplete', issues: [issue] } })
+  ports.relayStop.mockRejectedValue(new Error('synthetic relay stop failure'))
+  await startListening()
+  const status = await stopListening()
+  expect(status.lastMeetingOutcome).toMatchObject({ kind: 'failed', issues: expect.arrayContaining([
+    issue, expect.objectContaining({ kind: 'error', reason: expect.stringContaining('synthetic relay stop failure') })
+  ]) })
+  expect(ports.runtime.hasPendingCleanup()).toBe(true)
+})
+
+it('S60-7 a terminal close issue requires retry; translation-only failure does not', async () => {
+  for (const stage of ['remote-close', 'my-close', 'translation'] as const) {
+    const runtime = ports.runtime = new MeetingRuntimeCoordinator(createEpochRegistry())
+    ports.listenStop.mockResolvedValue({ ...ports.status, lastMeetingOutcome: {
+      kind: 'failed', issues: [{ stage, kind: 'error', reason: 'synthetic failure' }]
+    } })
+    await startListening()
+    const status = await stopListening()
+    expect(status.lastMeetingOutcome?.kind).toBe('failed')
+    expect(runtime.hasPendingCleanup()).toBe(stage !== 'translation')
+  }
+})
 
 it('S47/S61: the next meeting waits for the previous Stop mode cleanup', async () => {
   const runtime = ports.runtime = new MeetingRuntimeCoordinator(createEpochRegistry())

@@ -176,3 +176,52 @@ UIの実装・両版のsource同期/merge/pushは完了しているが、イン�
 
 - `/Applications/自動通訳くん.app`を同じSHAのローカルpackageへ更新。直前にGUIで会議停止中を確認し、
   旧版は`/Applications/自動通訳くん.app.before-corner-20260910`へ退避した。
+
+### 同日追記 — 無音が続いた会議の終了予告
+
+ユーザーが切り忘れによる利用枠消費を防ぐため、無音後の予告、即時終了/続行、無応答3分後の入力終了を依頼した。
+初回予告までの無音時間は暫定5分（5分/10分の任意確認を提示）。仕様の正はS60-7。
+作業ブランチは`codex/meeting-idle-stop`、基点は`70046dd`。
+
+- 既存PCMの音量だけをmainで観測し、純粋な無音期限状態と既存会議停止ownerへ接続した。
+  相手・自分・liveの入力を含み、無音フレームの継続送出を「活動」と取り違えない。
+  発話/続行/sleep復帰で猶予をリセットし、古い警告の応答・停止結果は次の会議へ反映しない。
+  音楽や一定以上の環境音が継続するケースは終了しない。会議終了を意味的に推論する機能ではない。
+- 通常の右下リングと同じnative windowを警告時だけ拡大する。通常表示OFF、本体closeでも予告を出す。
+  期限はmainで警告を発行した時点から3分であり、rendererの受領待ちでは期限を延長しない。
+  初回window loadの所要時間を差し引かない厳密な「画面に見えてから3分」の保証ではない。
+  非focus表示、残時間、停止/続行、失敗時再試行を全Core 12で提供する。
+- 初回の純粋状態7件、main制御4件、入力observer3反例、renderer6反例はRED→GREENで確認した。
+  初回全体回帰は257 files / 2317 PASS / 7 SKIP、typecheck PASS。
+  両editionの実Electron E2E（隔離profile、音声/外部I/Oなし）はPersonal 42.0秒、Commercial 39.4秒でPASS。
+  全12言語の続行、古い停止命令拒否、表示設定OFF、本体close中の自動終了を確認した。
+  12言語×警告/停止失敗×通常/200%相当viewportの48描画で操作到達を確認し、英/日/阿の実画像も目視した。
+- 独立レビューで、終了時のassembler失敗がprovider/relay停止を飛ばす点と、cleanup失敗後の再試行が
+  旧generation破棄により空振りする点を発見した。保存・翻訳の未完了は入力停止と分け、
+  終了effectの失敗を成功へ変換しないため、既存停止ownerとprovider closeの再試行を補強した。
+- 検証証跡は`test-results/meeting-idle/`へ保存する。server/driverのAPI、課金条件、音声保持条件は変えない。
+- rootの文書検査はserver `7dfdc32`の既存anchor不一致1件で停止した：
+  `server/docs/v2/BASIC-DESIGN.md`から`DETAILED-DESIGN.md#56-区間確定write_usage_facts_batchmodeclose`。
+  server作業ツリーはcleanで、今回の変更外。engine/rootの今回の追加リンクに違反は報告されていない。
+- 停止の再試行で回復するのは入力/resourceの終了だけであり、初回停止で書いた履歴・議事録の未完了記録は再生成しない。
+  provider close成功時もflush/翻訳/保存の問題は残す。metadata/log close例外もartifact issueとして保持する。
+- ユーザー確認で、独立した終了カードにアプリ名/アイコンがなく主体を識別できない欠点を指摘された。
+  デスクトップの他アプリと並んでも分かるよう、予告・終了中・失敗の全状態に既存ブランドの識別ヘッダーを付ける。
+- アラビア語でのアイコン配置についてユーザー確認があり、読書方向に従う配置変更とロゴ絵柄の鏡像反転を区別した。
+  実カードではアイコン→アプリ名を右から並べ、ロゴ画像と日本語のブランド名は反転しない。
+  通知windowの画面右下固定も維持する。一般的なRTL方針はGoogle Materialの公式Bidirectionality指針で確認した（2026-09-10）。
+- 実音声E2Eの初回はV1だけfinal不達、後続en/ja/zh・同時発話・speaking中の取得はPASSだった。
+  初回STT開始とモデルreadyの再開始が重なり、旧catchが新セッションへready=falseと再試行を公開する
+  既存競合を2つの制御された反例（remote、my言語変更）で再現し、初回成功/失敗の反映を現在のgenerationへ限定した。
+  修正後の同一ローカル実音声E2Eは全件PASS。remote 497 + me 191 = 688 frames、dropped=0、finals=6。
+  同時発話remote finalは3,011ms（既存5,000ms gate内）、表示監査の違反0。待機条件・閾値は変更していない。
+- アイコン付きの実Electron E2EはCommercial 33.6秒、Personal 42.0秒でPASS。
+  全12言語でアイコン読込、アプリ名を含むアクセシブル名、200%拡大時の操作到達を確認した。
+  日本語/英語/アラビア語を目視し、RTLでは配置のみ変わりロゴ自体が反転しないことを確認した。
+- 最終全体試験でtranslate-appleのreceipt不一致2件を検出した。実音声起動でmtime rebuildされたためであり、
+  正規builderで再生成して資産とreceiptを一致させる。その他の2,345 testsはその時点でPASS（7 SKIP）。
+
+- 最終全体回帰は258 files / 2347 PASS / 7 SKIP、typecheck PASS。両版compileと全資産preflightもPASS。
+  Personalのローカルpackageはad-hoc Hardened Runtime署名・deep strict・必須entitlementをPASS。
+  app.asar SHA-256=`2259ee9ff39c2f0b85ab3a72ebe2415f9049b1f5f7601ebc08b73ba121c0f975`。
+  配布公証・S63実コーパスのrelease gateは今回変更していない。ローカル利用用であり配布readyとは扱わない。

@@ -1,6 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { join } from 'node:path'
-import { REALTIME_CHUNK_FRAMES, REALTIME_SAMPLE_RATE } from '@shared/pcm'
+import { REALTIME_CHUNK_FRAMES, REALTIME_SAMPLE_RATE, rmsInt16 } from '@shared/pcm'
 import {
   withAudioDeviceUidArgument,
   type DeviceUidResolver
@@ -31,6 +31,8 @@ export interface VoiceAgentOptions {
   deviceUidForName?: DeviceUidResolver
   onError?(message: string): void
   onChunkSent?(): void
+  /** S60: input activity only; observer failures must never interrupt PCM delivery. */
+  onInputLevel?(rms: number): void
 }
 
 /**
@@ -48,6 +50,7 @@ export class VoiceAgent {
   private voiceProcessing: boolean
   private readonly onError?: (message: string) => void
   private readonly onChunkSent?: () => void
+  private readonly onInputLevel?: (rms: number) => void
   private readonly deviceUidForName?: DeviceUidResolver
 
   private child: ChildProcessWithoutNullStreams | null = null
@@ -67,6 +70,7 @@ export class VoiceAgent {
     this.deviceUidForName = options.deviceUidForName
     this.onError = options.onError
     this.onChunkSent = options.onChunkSent
+    this.onInputLevel = options.onInputLevel
   }
 
   start(deviceName: string, session: VoiceAgentSession): void {
@@ -145,6 +149,11 @@ export class VoiceAgent {
           frame.byteOffset,
           frame.byteOffset + frame.byteLength
         ) as ArrayBuffer
+        try {
+          this.onInputLevel?.(rmsInt16(new Int16Array(audio)))
+        } catch {
+          // Activity observation is independent of the lossless input path.
+        }
         this.session.sendAudio24(audio)
         this.onChunkSent?.()
       }

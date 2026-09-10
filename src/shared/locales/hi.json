@@ -677,5 +677,16 @@
   "Some translations could not finish before the meeting ended and were saved as incomplete.": "कुछ अनुवाद मीटिंग समाप्त होने से पहले पूरे नहीं हो सके और अधूरे के रूप में सहेजे गए।",
   "Some meeting processing did not finish. Review what was saved in History.": "मीटिंग की कुछ प्रोसेसिंग पूरी नहीं हुई। इतिहास में सहेजी गई सामग्री देखें।",
   "Meeting indicator": "मीटिंग संकेतक",
-  "Shown at the bottom right during meetings.": "मीटिंग के दौरान स्क्रीन के नीचे दाईं ओर दिखता है।"
+  "Shown at the bottom right during meetings.": "मीटिंग के दौरान स्क्रीन के नीचे दाईं ओर दिखता है।",
+  "Could not check the status. Open the main window.": "स्थिति की जाँच नहीं हो सकी। मुख्य विंडो खोलें।",
+  "Stop capturing audio?": "ऑडियो लेना बंद करें?",
+  "Stopping audio capture…": "ऑडियो लेना बंद हो रहा है…",
+  "Could not stop audio capture": "ऑडियो लेना बंद नहीं हो सका",
+  "No audio has been detected recently.": "कुछ समय से कोई आवाज़ नहीं मिली है।",
+  "Audio capture stops in {time}.": "{time} में ऑडियो लेना बंद हो जाएगा।",
+  "Could not apply your choice. Please try again.": "आपका चयन लागू नहीं हो सका। फिर से कोशिश करें।",
+  "Could not open the main window. Please try again.": "मुख्य विंडो नहीं खुल सकी। फिर से कोशिश करें।",
+  "Stop now": "अभी बंद करें",
+  "Continue": "जारी रखें",
+  "Audio capture ended after a period of silence.": "कुछ समय तक कोई आवाज़ न मिलने पर ऑडियो लेना बंद कर दिया गया।"
 }

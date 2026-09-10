@@ -677,5 +677,16 @@
   "Some translations could not finish before the meeting ended and were saved as incomplete.": "لم تكتمل بعض الترجمات قبل انتهاء الاجتماع، وحُفظت بوصفها غير مكتملة.",
   "Some meeting processing did not finish. Review what was saved in History.": "لم تكتمل بعض عمليات معالجة الاجتماع. راجع ما حُفظ في السجل.",
   "Meeting indicator": "مؤشر الاجتماع",
-  "Shown at the bottom right during meetings.": "يظهر أسفل يمين الشاشة أثناء الاجتماعات."
+  "Shown at the bottom right during meetings.": "يظهر أسفل يمين الشاشة أثناء الاجتماعات.",
+  "Could not check the status. Open the main window.": "تعذّر التحقق من الحالة. افتح النافذة الرئيسية.",
+  "Stop capturing audio?": "هل تريد إيقاف التقاط الصوت؟",
+  "Stopping audio capture…": "جارٍ إيقاف التقاط الصوت…",
+  "Could not stop audio capture": "تعذّر إيقاف التقاط الصوت",
+  "No audio has been detected recently.": "لم يُكتشف أي صوت منذ فترة.",
+  "Audio capture stops in {time}.": "سيتوقف التقاط الصوت بعد {time}.",
+  "Could not apply your choice. Please try again.": "تعذّر تطبيق اختيارك. يُرجى المحاولة مجددًا.",
+  "Could not open the main window. Please try again.": "تعذّر فتح النافذة الرئيسية. يُرجى المحاولة مجددًا.",
+  "Stop now": "إيقاف الآن",
+  "Continue": "متابعة",
+  "Audio capture ended after a period of silence.": "انتهى التقاط الصوت بعد فترة من الصمت."
 }

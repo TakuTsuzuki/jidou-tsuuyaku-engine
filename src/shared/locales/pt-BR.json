@@ -677,5 +677,16 @@
   "Some translations could not finish before the meeting ended and were saved as incomplete.": "Algumas traduções não terminaram antes do fim da reunião e foram salvas como incompletas.",
   "Some meeting processing did not finish. Review what was saved in History.": "Parte do processamento da reunião não terminou. Confira o que foi salvo no Histórico.",
   "Meeting indicator": "Indicador de reunião",
-  "Shown at the bottom right during meetings.": "Aparece no canto inferior direito durante as reuniões."
+  "Shown at the bottom right during meetings.": "Aparece no canto inferior direito durante as reuniões.",
+  "Could not check the status. Open the main window.": "Não foi possível verificar o status. Abra a janela principal.",
+  "Stop capturing audio?": "Parar a captura de áudio?",
+  "Stopping audio capture…": "Parando a captura de áudio…",
+  "Could not stop audio capture": "Não foi possível parar a captura de áudio",
+  "No audio has been detected recently.": "Nenhum áudio foi detectado recentemente.",
+  "Audio capture stops in {time}.": "A captura de áudio será encerrada em {time}.",
+  "Could not apply your choice. Please try again.": "Não foi possível aplicar sua escolha. Tente novamente.",
+  "Could not open the main window. Please try again.": "Não foi possível abrir a janela principal. Tente novamente.",
+  "Stop now": "Parar agora",
+  "Continue": "Continuar",
+  "Audio capture ended after a period of silence.": "A captura de áudio foi encerrada após um período de silêncio."
 }

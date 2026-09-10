@@ -145,6 +145,12 @@ interface TranslationLaneRuntime {
 export class ListenPipeline {
   private session: SttSession | null = null
   private mySession: SttSession | null = null // 自分の実マイク常時書き起こし(S7-1)
+  private stopPromise: Promise<AppStatus> | null = null
+  /** Detached from input, but owned until close succeeds. Timeout never starts a second close. */
+  private pendingProviderCloses = new Map<'remote-close' | 'my-close', {
+    session: SttSession
+    promise: Promise<void> | null
+  }>()
   private remoteProvidesTranslations = false
   private myProvidesTranslations = false
   /** Apple volatile text is display-only; translating every revision wastes the latency win. */
@@ -847,6 +853,7 @@ export class ListenPipeline {
   }
 
   async resetThread(stamp: string, canCommit: () => boolean = () => true): Promise<void> {
+    if (this.stopPromise || this.pendingProviderCloses.size > 0) throw new Error('meeting-cleanup-pending')
     // 新 meeting は必ず録音OFF。setRecordingEnabled(false)はawaitより前に
     // writer admissionをdetachする。会話世代も同じ同期区間で進め、旧非同期結果を封じる。
     const recordingClose = this.setRecordingEnabled(false)
@@ -897,6 +904,7 @@ export class ListenPipeline {
     opts?: ListenOptions,
     runtime?: { forceLocal?: boolean }
   ): Promise<AppStatus> {
+    if (this.stopPromise || this.pendingProviderCloses.size > 0) throw new Error('meeting-cleanup-pending')
     if (this.status.listening) return this.status
     if (opts) this.langs = opts
     // Q15: availability=true は session default ON を意味しない。
@@ -974,22 +982,38 @@ export class ListenPipeline {
   }
 
   async stop(): Promise<AppStatus> {
+    if (this.stopPromise) return this.stopPromise
+    const stopping = this.status.listening ? this.stopCurrentMeeting() : this.retryProviderCloses()
+    this.stopPromise = stopping
+    try {
+      return await stopping
+    } finally {
+      this.stopPromise = null
+    }
+  }
+
+  private async stopCurrentMeeting(): Promise<AppStatus> {
     this.stopHealthChecks()
     this.clearRemoteRetry()
-    // Flush already-stabilized provider finals before asking the provider for
-    // its terminal final. A second flush below captures close-time finals.
-    this.remoteAssembler.flush()
     // S47: 録音オプトインはセッション単位。停止で毎回オフへ戻し、次の会議へ引き継がない
     this.recordingEnabled = false
     this.sendStatus({ listening: false, recordingEnabled: false })
     const session = this.session
     const mySession = this.mySession
-    const terminalIssues = (await Promise.all([
-      this.awaitProviderTerminal('remote-flush', () => session?.flush?.(), 2_000),
-      this.awaitProviderTerminal('my-flush', () => mySession?.flush?.(), 2_000)
-    ])).filter((issue): issue is MeetingFinalizationIssue => issue !== null)
+    const terminalIssues: MeetingFinalizationIssue[] = []
+    // Input is already stopped. A failed assembler must not skip provider or log cleanup.
+    const initialFlushIssue = await this.awaitProviderTerminal(
+      'remote-flush', () => this.remoteAssembler.flush(), 2_000, terminalIssues
+    )
+    if (initialFlushIssue) terminalIssues.push(initialFlushIssue)
+    terminalIssues.push(...(await Promise.all([
+      this.awaitProviderTerminal('remote-flush', () => session?.flush?.(), 2_000, terminalIssues),
+      this.awaitProviderTerminal('my-flush', () => mySession?.flush?.(), 2_000, terminalIssues)
+    ])).filter((issue): issue is MeetingFinalizationIssue => issue !== null))
     this.session = null
     this.mySession = null
+    if (session) this.pendingProviderCloses.set('remote-close', { session, promise: null })
+    if (mySession) this.pendingProviderCloses.set('my-close', { session: mySession, promise: null })
     this.resetRemoteSessionAudioClock()
     this.resetMySessionAudioClock()
     this.remotePendingAudioStartMs = null
@@ -1002,12 +1026,12 @@ export class ListenPipeline {
     // P20/A-06: close may synchronously/asynchronously emit the terminal STT
     // final. Keep the captured generations current until both providers have
     // completed their bounded close, then flush the stabilization tail.
-    terminalIssues.push(...(await Promise.all([
-      this.awaitProviderTerminal('remote-close', () => session?.close(), 2_000),
-      this.awaitProviderTerminal('my-close', () => mySession?.close(), 2_000)
-    ])).filter((issue): issue is MeetingFinalizationIssue => issue !== null))
-    this.remoteAssembler.flush()
-    const translationTimeout = await this.drainTerminalTranslationJobs(5_000)
+    terminalIssues.push(...await this.closePendingProviders())
+    const finalFlushIssue = await this.awaitProviderTerminal(
+      'remote-flush', () => this.remoteAssembler.flush(), 2_000, terminalIssues
+    )
+    if (finalFlushIssue) terminalIssues.push(finalFlushIssue)
+    const translationTimeout = await this.drainTerminalTranslationJobs(5_000, terminalIssues)
     if (translationTimeout) terminalIssues.push(translationTimeout)
     const failedTranslations = [...this.sessionSegments.values()].flatMap((segment) =>
       Object.entries(segment.translationOutcomes ?? {})
@@ -1021,27 +1045,31 @@ export class ListenPipeline {
         reason: `terminal-translation-failed:${failedTranslations.sort().join(',')}`
       })
     }
-    const finalization: MeetingFinalizationOutcome = terminalIssues.length === 0
-      ? { kind: 'complete', issues: [] }
-      : terminalIssues.some((issue) => issue.kind === 'error')
-        ? { kind: 'failed', issues: terminalIssues }
-        : { kind: 'incomplete', issues: terminalIssues }
-    this.meetingLog?.logMeta({ meetingFinalization: finalization })
+    this.logTerminalMeta({ meetingFinalization: this.finalizationOutcome(terminalIssues) }, terminalIssues)
+    this.remoteGeneration++
+    this.myGeneration++
+    const stamp = this.sessionStamp
+    this.sessionStamp = null
+    this.initialCapabilitySelection = null
+    try {
+      this.closeSttGap('stopped')
+    } catch (error) {
+      terminalIssues.push({ stage: 'artifact', kind: 'error', reason: `meeting-log-meta:${String(error)}` })
+    }
+    const sessionDir = this.meetingDir // closeMeetingLogでnullになる前に控える(派生描画の書き先)
+    // S35: イベントログを書き切ってから停止を完了する(電源断以外で行を失わない)
+    try {
+      await this.closeMeetingLog()
+    } catch (error) {
+      terminalIssues.push({ stage: 'artifact', kind: 'error', reason: `meeting-log-close:${String(error)}` })
+    }
+    const finalization = this.finalizationOutcome(terminalIssues)
     this.sendStatus({
       lastMeetingOutcome: finalization,
       ...(finalization.kind === 'complete'
         ? {}
         : { message: '会議の終了処理に未完了があります。保存済みの範囲を履歴で確認できます。' })
     })
-    this.remoteGeneration++
-    this.myGeneration++
-    const stamp = this.sessionStamp
-    this.sessionStamp = null
-    this.initialCapabilitySelection = null
-    this.closeSttGap('stopped')
-    const sessionDir = this.meetingDir // closeMeetingLogでnullになる前に控える(派生描画の書き先)
-    // S35: イベントログを書き切ってから停止を完了する(電源断以外で行を失わない)
-    await this.closeMeetingLog()
     const segments = [...this.sessionSegments.values()]
     if (stamp && segments.length > 0) this.saveAutomaticArtifacts(stamp, segments, sessionDir, finalization)
     // S35-9③: 音声合計の上限執行(会議終了後の非同期。自動削除はunlink=ゴミ箱を黙って
@@ -1063,10 +1091,56 @@ export class ListenPipeline {
     return this.status
   }
 
+  private async closePendingProviders(): Promise<MeetingFinalizationIssue[]> {
+    const artifactIssues: MeetingFinalizationIssue[] = []
+    const issues = await Promise.all([...this.pendingProviderCloses].map(async ([stage, pending]) => {
+      if (!pending.promise) {
+        pending.promise = Promise.resolve().then(() => pending.session.close()).catch((error) => {
+          pending.promise = null // Only a settled failure may start another close attempt.
+          throw error
+        })
+      }
+      const promise = pending.promise
+      const issue = await this.awaitProviderTerminal(stage, () => promise, 2_000, artifactIssues)
+      if (!issue) this.pendingProviderCloses.delete(stage)
+      return issue
+    }))
+    return [...artifactIssues, ...issues.filter((issue): issue is MeetingFinalizationIssue => issue !== null)]
+  }
+
+  private async retryProviderCloses(): Promise<AppStatus> {
+    if (this.pendingProviderCloses.size === 0) return this.status
+    const closeIssues = await this.closePendingProviders()
+    // Earlier flush/translation/artifact failures describe preserved data; closing a
+    // provider later cannot repair them, nor should retry rerun artifact generation.
+    const issues = [
+      ...(this.status.lastMeetingOutcome?.issues ?? []).filter((issue) =>
+        issue.stage !== 'remote-close' && issue.stage !== 'my-close'),
+      ...closeIssues
+    ]
+    this.sendStatus({ lastMeetingOutcome: this.finalizationOutcome(issues) })
+    return this.status
+  }
+
+  private finalizationOutcome(issues: MeetingFinalizationIssue[]): MeetingFinalizationOutcome {
+    return issues.length === 0
+      ? { kind: 'complete', issues: [] }
+      : { kind: issues.some((issue) => issue.kind === 'error') ? 'failed' : 'incomplete', issues: [...issues] }
+  }
+
+  private logTerminalMeta(meta: Record<string, unknown>, issues: MeetingFinalizationIssue[]): void {
+    try {
+      this.meetingLog?.logMeta(meta)
+    } catch (error) {
+      issues.push({ stage: 'artifact', kind: 'error', reason: `meeting-log-meta:${String(error)}` })
+    }
+  }
+
   private async awaitProviderTerminal(
     stage: 'remote-flush' | 'my-flush' | 'remote-close' | 'my-close',
     operation: () => void | Promise<void> | undefined,
-    maximumMs: number
+    maximumMs: number,
+    artifactIssues: MeetingFinalizationIssue[] = []
   ): Promise<MeetingFinalizationIssue | null> {
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
@@ -1079,12 +1153,12 @@ export class ListenPipeline {
       return null
     } catch (error) {
       const reason = error instanceof Error ? error.message : 'provider-terminal-failed'
-      this.meetingLog?.logMeta({
+      this.logTerminalMeta({
         terminalSttAck: 'incomplete',
         stage,
         waitedMs: maximumMs,
         reason
-      })
+      }, artifactIssues)
       return {
         stage,
         kind: reason === 'provider-terminal-timeout' ? 'timeout' : 'error',
@@ -1096,7 +1170,10 @@ export class ListenPipeline {
   }
 
   /** Stop must not report success while an admitted final translation is queued. */
-  private async drainTerminalTranslationJobs(deadlineMs: number): Promise<MeetingFinalizationIssue | null> {
+  private async drainTerminalTranslationJobs(
+    deadlineMs: number,
+    artifactIssues: MeetingFinalizationIssue[]
+  ): Promise<MeetingFinalizationIssue | null> {
     const deadline = Date.now() + deadlineMs
     while (this.activeTranslationWorks().length > 0 && Date.now() < deadline) {
       await new Promise<void>((resolve) => setTimeout(resolve, 10))
@@ -1104,7 +1181,7 @@ export class ListenPipeline {
     const remaining = this.activeTranslationWorks()
     if (remaining.length > 0) {
       const pendingIds = [...new Set(remaining.map((work) => work.segment.id))].sort().join(',')
-      this.meetingLog?.logMeta({ terminalDrain: 'incomplete', pendingTranslationIds: pendingIds })
+      this.logTerminalMeta({ terminalDrain: 'incomplete', pendingTranslationIds: pendingIds }, artifactIssues)
       this.sendStatus({ message: '終了時の一部翻訳を確定できず、未完了として保存しました。' })
       return { stage: 'translation', kind: 'timeout', reason: `pending:${pendingIds}` }
     }
@@ -1352,6 +1429,7 @@ export class ListenPipeline {
     this.remoteIngest.push(pcm, Math.max(0, now - this.startedWallMs))
     const samples = new Int16Array(frame)
     const rms = rmsInt16(samples)
+    this.onInputLevel?.(rms)
     const remoteEvent = this.remoteSilent.observe(
       rms,
       (samples.length / 16000) * 1000
@@ -1689,9 +1767,11 @@ export class ListenPipeline {
   }
 
   private async startInitialRemoteSession(forceLocal = false): Promise<void> {
+    const starting = this.startRemoteSession(forceLocal)
+    const generation = this.remoteGeneration
     try {
-      const providerName = await this.startRemoteSession(forceLocal)
-      if (!this.status.listening) return
+      const providerName = await starting
+      if (!this.status.listening || generation !== this.remoteGeneration) return
       this.closeSttGap('ready')
       this.sendStatus({
         sttReady: true,
@@ -1700,7 +1780,8 @@ export class ListenPipeline {
       })
       this.drainRemote()
     } catch (err) {
-      if (!this.status.listening) return
+      // A model-ready retry may already own the channel; an old start cannot unready it.
+      if (!this.status.listening || generation !== this.remoteGeneration) return
       this.openSttGap((err as Error).message)
       this.sendStatus({
         sttReady: false,
@@ -1711,13 +1792,14 @@ export class ListenPipeline {
   }
 
   private async startInitialMySession(forceLocal = false): Promise<void> {
+    const starting = this.startMySession(forceLocal)
+    const generation = this.myGeneration
     try {
-      await this.startMySession(forceLocal)
+      await starting
     } catch (err) {
+      if (!this.status.listening || generation !== this.myGeneration) return
       this.mySession = null
-      if (this.status.listening) {
-        this.sendStatus({ message: `自分音声STTエラー: ${(err as Error).message}` })
-      }
+      this.sendStatus({ message: `自分音声STTエラー: ${(err as Error).message}` })
     }
   }
 
@@ -2685,6 +2767,8 @@ export class ListenPipeline {
    * でも必ず発火する
    */
   onListeningChange?: (listening: boolean) => void
+  /** Content-free input activity, independent of STT completion. */
+  onInputLevel?: (rms: number) => void
 
   private sendStatus(patch: Partial<AppStatus>): void {
     const wasListening = this.status.listening

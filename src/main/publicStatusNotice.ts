@@ -20,7 +20,9 @@ export function toPublicStatusNotice(
   if (!value) return undefined
 
   let mapped: NoticeWithoutTime
-  if (value.includes('空き容量が500MB未満')) {
+  if (value === '無音が続いたため、入力を終了しました。') {
+    mapped = notice('meeting', 'info', 'meeting-idle-stopped')
+  } else if (value.includes('空き容量が500MB未満')) {
     mapped = notice('meeting', 'warning', 'meeting-storage-low')
   } else if (value.includes('録音ジャーナルを作成できません')) {
     mapped = notice('meeting', 'error', 'meeting-log-create-failed')
