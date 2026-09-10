@@ -2331,3 +2331,8 @@ TTS/streamの終端診断とmicrotask、Listenの送話原文採択。未使用�
 **前提**: 取消可能な非同期処理はpublic phaseより長く生存する。プロセスをkillしても終了イベントは遅着する。
 **検証**: readiness逆順・旧STT close・旧helper exit・旧再生診断・復唱失敗を修正前RED/修正後PASSで確認。
 独立レビューの2反例も修正し再確認済み。実機の翻訳遅延と議事録の意味品質は別問題として未解消のまま記録する。
+
+
+### Boostの初期表示を重いエンジン準備に従属させる（2026-09-10）
+
+症状: 起動時に「押したときに確認」と表示され、API未設定などの既知の理由が遅れる。credential復元後の`refreshBoostEntry`が`listen.refreshProviders`を待ち、health通知もactive booleanだけで比較していた。対策: Local起動の重複provider再検出を削除し、利用可否を先に投影する。inactiveのまま変わる理由も通知し、キー変更前のprobe結果を新しいキーへ適用しない。反例は`cloudCredentialTransition.test.ts`に保存した。

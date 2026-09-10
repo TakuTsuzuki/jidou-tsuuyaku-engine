@@ -111,7 +111,7 @@ describe('Boost admission route ownership', () => {
     const user = userEvent.setup()
     renderApp()
 
-    await user.click(await screen.findByRole('button', { name: 'ブーストの利用可否を確認する' }))
+    await user.click(await screen.findByRole('button', { name: 'ブーストを使う' }))
 
     expect(await screen.findByRole('dialog', { name: 'Boostを使うためログイン' })).toBeVisible()
     expect(screen.getByRole('button', { name: 'ブラウザでログイン' })).toBeEnabled()
@@ -127,7 +127,7 @@ describe('Boost admission route ownership', () => {
     const user = userEvent.setup()
     renderApp()
 
-    await user.click(await screen.findByRole('button', { name: 'ブーストの利用可否を確認する' }))
+    await user.click(await screen.findByRole('button', { name: 'ブーストを使う' }))
 
     await waitFor(() => expect(cockpit.checkBoostEntry).toHaveBeenCalledOnce())
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -141,7 +141,7 @@ describe('Boost admission route ownership', () => {
     const user = userEvent.setup()
     renderApp()
 
-    await user.click(await screen.findByRole('button', { name: 'ブーストの利用可否を確認する' }))
+    await user.click(await screen.findByRole('button', { name: 'ブーストを使う' }))
     expect(await screen.findByRole('dialog', { name: 'この会議をブースト' })).toBeVisible()
     expect(cockpit.setMeetingProcessingMode).not.toHaveBeenCalled()
 
@@ -176,7 +176,7 @@ describe('Boost admission route ownership', () => {
     const user = userEvent.setup()
     renderApp()
 
-    await user.click(await screen.findByRole('button', { name: 'ブーストの利用可否を確認する' }))
+    await user.click(await screen.findByRole('button', { name: 'ブーストを使う' }))
     const settings = await screen.findByRole('dialog', { name: '設定' })
     expect(screen.queryByRole('dialog', { name: '料金と利用状況' })).toBeNull()
     const consent = await screen.findByText('利用前の確認')
@@ -203,7 +203,7 @@ describe('Boost admission route ownership', () => {
     const user = userEvent.setup()
     renderApp()
 
-    await user.click(await screen.findByRole('button', { name: 'ブーストの利用可否を確認する' }))
+    await user.click(await screen.findByRole('button', { name: 'ブーストを使う' }))
     const settings = await screen.findByRole('dialog', { name: '設定' })
     await user.click(await screen.findByRole('button', { name: '利用規約に同意する' }))
 

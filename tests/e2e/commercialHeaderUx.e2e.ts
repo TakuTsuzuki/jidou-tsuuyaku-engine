@@ -109,7 +109,7 @@ test('Commercial UI preview exposes Boost, simultaneous delivery and mode-aware 
 
     const simultaneous = page.getByRole('switch', { name: '同時通訳' })
     await expect(simultaneous).toHaveCount(0)
-    await page.getByRole('button', { name: 'ブーストの利用可否を確認する' }).click()
+    await page.getByRole('button', { name: 'ブーストを使う' }).click()
     const initialBoostDialog = page.getByRole('dialog', { name: 'この会議をブースト' })
     await expect(initialBoostDialog).toBeVisible()
     await initialBoostDialog.getByRole('button', { name: 'この会議でブースト' }).click()
@@ -294,7 +294,7 @@ test('Commercial UI preview exposes Boost, simultaneous delivery and mode-aware 
     const boostOff = page.getByRole('button', { name: 'ブーストを解除して端末内処理へ戻す' })
     await boostOff.click()
     await expect(page.getByRole('switch', { name: '同時通訳' })).toHaveCount(0)
-    await page.getByRole('button', { name: 'ブーストの利用可否を確認する' }).click()
+    await page.getByRole('button', { name: 'ブーストを使う' }).click()
     const boostDialog = page.getByRole('dialog', { name: 'この会議をブースト' })
     await expect(boostDialog).toBeVisible()
     const skipConfirmation = boostDialog.getByRole('checkbox', { name: /次回からこの確認を省略/u })
@@ -306,7 +306,7 @@ test('Commercial UI preview exposes Boost, simultaneous delivery and mode-aware 
     await boostDialog.getByRole('button', { name: 'この会議でブースト' }).click()
     await expect(boostDialog).toHaveCount(0)
     await page.getByRole('button', { name: 'ブーストを解除して端末内処理へ戻す' }).click()
-    await page.getByRole('button', { name: 'ブーストの利用可否を確認する' }).click()
+    await page.getByRole('button', { name: 'ブーストを使う' }).click()
     await expect(boostDialog).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'ブーストを解除して端末内処理へ戻す' })).toBeVisible()
 
@@ -344,7 +344,7 @@ test('Commercial UI preview exposes Boost, simultaneous delivery and mode-aware 
     })
 
     await englishSettings.getByRole('button', { name: 'Close settings' }).click()
-    await page.getByRole('button', { name: 'Check and enter Boost' }).click()
+    await page.getByRole('button', { name: 'Use Boost' }).click()
     const authEntry = page.getByRole('dialog', { name: 'Sign in for Boost' })
     await expect(authEntry).toContainText('On-device mode stays available without an account.')
     await page.screenshot({

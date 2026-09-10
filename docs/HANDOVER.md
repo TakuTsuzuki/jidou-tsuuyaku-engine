@@ -109,3 +109,8 @@
 ## 6. コマンド
 
 [AGENTS.md「コマンド」](../CLAUDE.md#コマンド) が正(ここに複製しない)。
+
+
+### 2026-09-10 OWNERローカル利用と統合
+
+OWNERの追加依頼により、corpus RED・議事録の既知限界を維持したまま、このMac用Personal appを生成した。配布gateは変更せず、通常のcompile→preflight→package→ad-hoc署名→entitlements検査を個別実行した。追加のBoost初期判定はS66を参照。起動時のLocal provider二重初期化を削除し、利用可否を先に表示する。全体240 files / 2,208 PASS / 4 skip、型検査、両edition compile/preflight、CommercialのHeader/入場16 testsがPASS。生成物・起動・統合・追加監査の最終状態はroot [収束診断](../../docs/audits/CONVERGENCE-DIAGNOSIS-2026-09-05.md)に記録する。

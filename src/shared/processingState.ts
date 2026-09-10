@@ -544,7 +544,7 @@ export function processingPresentation(
   const boostReason = availability.kind === 'blocked' ? availability : null
   if (state.kind === 'local') {
     return {
-      boostPressed: false, boostBusy: false, tone: 'neutral',
+      boostPressed: false, boostBusy: state.entry.kind === 'checking', tone: 'neutral',
       status: state.entry.kind === 'unavailable'
         ? state.meeting === 'active'
           ? t('ブーストの利用可否を確認できません・ローカルで継続中', 'Boost access could not be verified; continuing on-device')
@@ -555,9 +555,9 @@ export function processingPresentation(
       boostDetail: boostReason
         ? boostReason.message
         : state.entry.kind === 'checking'
-          ? t('利用可否は押したときに確認します', 'Access is checked when you press Boost')
+          ? t('利用可否を確認中', 'Checking Boost availability')
           : t('この会議だけ高性能クラウドを利用', 'Use high-performance cloud processing for this meeting'),
-      boostAction: boostReason ? boostReason.action : 'enter',
+      boostAction: boostReason ? boostReason.action : state.entry.kind === 'checking' ? 'none' : 'enter',
       boostReason,
       simultaneousVisible: false, simultaneousEnabled: false, simultaneousReason: null
     }

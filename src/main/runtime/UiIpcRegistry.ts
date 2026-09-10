@@ -907,12 +907,17 @@ export function bootWindows(settings: UserSettings): void {
       }
       void commercialEdition?.hydrateCredential().then(async () => {
         if (providerBootstrap.usePersonalCloudMonitor) {
-          await listen.refreshProviders()
           getCloudHealth().refresh()
         }
         await refreshBoostEntry()
+        // Local providers are already being initialized by ListenPipeline.
+        // A key changes Boost eligibility, not the on-device engines. Publish
+        // eligibility before any optional cloud-provider work can delay it.
+        if (providerBootstrap.usePersonalCloudMonitor && getProcessingMode() === 'cloud') {
+          await listen.refreshProviders()
+        }
         await recoverPurchaseSingleFlight()
-      })
+      }).catch(() => listen.announceMessage('ブーストの利用可否を確認できませんでした。再確認してください。'))
     })
   }
   setupHotkeys(settings)

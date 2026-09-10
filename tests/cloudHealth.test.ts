@@ -62,7 +62,7 @@ describe('S61 Boost入場可否の材料としてのクラウドhealth', () => {
 
     expect(effectiveProcessingMode(state)).toBe('local')
     expect(boostCanEnter(state)).toBe(false)
-    expect(processingPresentation(state).boostDetail).toBe('利用可否は押したときに確認します')
+    expect(processingPresentation(state).boostDetail).toBe('利用可否を確認中')
   })
 
   it('オンライン判定かつAPIキーありで初めてBoost入場可能なready entryを作れる', () => {

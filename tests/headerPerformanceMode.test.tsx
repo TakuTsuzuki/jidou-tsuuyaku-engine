@@ -61,12 +61,27 @@ const props = {
 }
 
 describe('ヘッダーの高性能モード', () => {
+  it('初回確認は自動で進み、判定後はクリック前に必要な操作を示す', () => {
+    const onTogglePerformance = vi.fn()
+    const { rerender } = render(<HeaderBar {...props}
+      status={status(localProcessing({ kind: 'checking' }))} onTogglePerformance={onTogglePerformance} />)
+    expect(screen.getByRole('button', { name: 'ブーストの利用可否を確認中' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '● 開始' })).toBeEnabled()
+    expect(screen.queryByText(/押したとき/)).toBeNull()
+    rerender(<HeaderBar {...props} status={status(localProcessing({
+      kind: 'action_required', action: 'configure_provider'
+    }))} onTogglePerformance={onTogglePerformance} />)
+    expect(screen.getByRole('status', { name: 'ブーストを使えない理由' })).toHaveTextContent('APIキーが未設定です')
+    expect(screen.getByRole('button', { name: '設定を開く' })).toBeEnabled()
+    expect(onTogglePerformance).not.toHaveBeenCalled()
+  })
+
   it('開始操作の近くから直接、会議単位で切り替えられる', async () => {
     const onTogglePerformance = vi.fn()
     const user = userEvent.setup()
     render(<HeaderBar {...props} status={status(localProcessing(boostEntry))} onTogglePerformance={onTogglePerformance} />)
 
-    const button = screen.getByRole('button', { name: 'ブーストの利用可否を確認する' })
+    const button = screen.getByRole('button', { name: 'ブーストを使う' })
     expect(button).toHaveAttribute('aria-pressed', 'false')
     expect(button).toHaveTextContent('この会議だけ高性能クラウドを利用')
     await user.click(button)

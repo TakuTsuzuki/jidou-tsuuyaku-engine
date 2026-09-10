@@ -837,6 +837,9 @@ S55-2/S55-4の保存側境界も同じである。Personalの明示API key保存
 
 ### S66. Boost不可理由の常時表示と失敗訳の一操作再試行(2026-09-06)
 
+起動時のBoost利用可否は操作前にmainで自動評価する（2026-09-10 OWNER承認）。PersonalのAPI有無・到達性、Commercialの認証・同意・利用枠を、端末内LLM再検出から独立して表示する。Local起動時にcredential復元を理由とするLLM再初期化は行わない。実際の確認中だけ短いbusy表示を出し、未確認を「押すと判定する」という恒常状態にしない。Personal healthはactive booleanだけでなく不可理由の変化も通知し、キー変更時は旧probeを取り消して新しいキーを確認する。確認のみでBoost選択や有料処理は開始しない。回帰: `cloudCredentialTransition.test.ts`、`headerPerformanceMode.test.tsx`、packaged起動確認。
+
+
 前提(CORE-0b): S61でBoostは「押すと理由別に分岐する入場button」になったが、押す前の画面は理由を
 出さず、失敗した訳は`translationStates=failed`のまま行ごと消えていた(`slot()`がnullを返す)。
 利用者は「なぜBoostが使えないか」「どの発言が訳せなかったか」を推測するしかなかった。

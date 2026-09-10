@@ -87,7 +87,9 @@ export function HeaderBar({
         aria-pressed={processing?.boostPressed ?? false}
         aria-label={processing?.boostPressed
           ? t('ブーストを解除して端末内処理へ戻す', 'Turn off Boost and return to on-device processing')
-          : t('ブーストの利用可否を確認する', 'Check and enter Boost')}
+          : processing?.boostBusy
+            ? t('ブーストの利用可否を確認中', 'Checking Boost availability')
+            : t('ブーストを使う', 'Use Boost')}
         aria-busy={processing?.boostBusy || undefined}
         title={processing?.boostDetail ?? t('処理状態を確認中', 'Checking processing status')}
         disabled={!status || processing?.boostBusy === true}
