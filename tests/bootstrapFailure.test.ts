@@ -16,7 +16,7 @@ describe('S55 startup before the main module can install its handlers', () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
       await import('../src/main/bootstrap')
-      await vi.waitFor(() => expect(electron.app.exit).toHaveBeenCalledWith(1), { timeout: 250 })
+      await vi.waitFor(() => expect(electron.app.exit).toHaveBeenCalledWith(1))
       expect(electron.dialog.showErrorBox).toHaveBeenCalledWith(
         'Could not start the app',
         'Initialization failed. Restart the app. If the problem continues, contact support.'

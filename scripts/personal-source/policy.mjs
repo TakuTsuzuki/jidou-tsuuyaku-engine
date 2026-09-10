@@ -100,6 +100,7 @@ export const PERSONAL_TEST_FILES = Object.freeze([
   'tests/coreLanguages.test.ts',
   'tests/historyArtifactOwnership.test.ts',
   'tests/langs.test.ts',
+  'tests/languageReturnOwnershipAudit.test.ts',
   'tests/llmTier.test.ts',
   'tests/localTranslationReadiness.test.ts',
   'tests/meetingActivity.test.ts',
@@ -123,6 +124,7 @@ export const PERSONAL_TEST_FILES = Object.freeze([
   'tests/sentenceEnd.test.ts',
   'tests/sessionLog.test.ts',
   'tests/settingsSaveOwnershipAudit.test.tsx',
+  'tests/settingsLanguageIndependentReview.test.tsx',
   'tests/settingsStore.test.ts',
   'tests/uiCopyCoverage.test.ts',
   'tests/uiLanguage.test.tsx'
@@ -130,6 +132,7 @@ export const PERSONAL_TEST_FILES = Object.freeze([
 
 const PERSONAL_TEST_SUPPORT_FILES = new Set([
   'tests/setup/renderer.ts',
+  'tests/fixtures/languageCatalog.ts',
   'tests/helpers/compositionRoot.ts',
   'tests/helpers/listenSttMock.ts',
   'tests/helpers/llmMock.ts',
