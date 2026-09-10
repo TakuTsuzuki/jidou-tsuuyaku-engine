@@ -675,5 +675,7 @@
   "Less than 500MB of storage remains. The meeting continues. Delete unneeded meeting audio.": "Dung lượng lưu trữ còn dưới 500MB. Cuộc họp vẫn tiếp tục. Hãy xóa âm thanh cuộc họp không cần thiết.",
   "The meeting could not start because its log could not be created. Check disk space and write permissions, then try again.": "Không thể bắt đầu cuộc họp vì không tạo được nhật ký cuộc họp. Kiểm tra dung lượng đĩa và quyền ghi, rồi thử lại.",
   "Some translations could not finish before the meeting ended and were saved as incomplete.": "Một số bản dịch chưa hoàn tất trước khi cuộc họp kết thúc và đã được lưu ở trạng thái chưa hoàn tất.",
-  "Some meeting processing did not finish. Review what was saved in History.": "Một số bước xử lý cuộc họp chưa hoàn tất. Xem nội dung đã lưu trong Lịch sử."
+  "Some meeting processing did not finish. Review what was saved in History.": "Một số bước xử lý cuộc họp chưa hoàn tất. Xem nội dung đã lưu trong Lịch sử.",
+  "Meeting indicator": "Chỉ báo cuộc họp",
+  "Shown at the bottom right during meetings.": "Hiển thị ở góc dưới bên phải trong cuộc họp."
 }

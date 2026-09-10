@@ -52,6 +52,16 @@ describe('S2-9: settings.jsonの永続化(loadSettings/saveSettings)', () => {
     expect(loadLegacyLanguageSettings()).toEqual({})
   })
 
+  it('S60-6 defaults the indicator on for existing profiles and persists an explicit opt-out', () => {
+    writeFileSync(join(electronMock.userDataDir, 'settings.json'), JSON.stringify({ uiLanguage: 'zh-Hans' }))
+    expect(loadSettings().showMeetingIndicator).toBe(true)
+    expect(parseSettingsPatch({ showMeetingIndicator: false })).toEqual({ showMeetingIndicator: false })
+    expect(parseSettingsPatch({ showMeetingIndicator: 'false' })).toBeNull()
+    saveSettings({ ...loadSettings(), showMeetingIndicator: false })
+    expect(loadSettings().showMeetingIndicator).toBe(false)
+    expect(loadSettings().uiLanguage).toBe('zh-Hans')
+  })
+
   it('privileged SETTINGS_SET decoder rejects unknown keys, invalid layout and oversized secrets', () => {
     expect(parseSettingsPatch({ processingMode: 'local', screenShareProtection: true, confirmBeforeBoost: false }))
       .toEqual({ processingMode: 'local', screenShareProtection: true, confirmBeforeBoost: false })

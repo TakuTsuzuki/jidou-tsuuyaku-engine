@@ -675,5 +675,7 @@
   "Less than 500MB of storage remains. The meeting continues. Delete unneeded meeting audio.": "Il reste moins de 500 Mo d’espace de stockage. La réunion continue. Supprimez les enregistrements audio inutiles.",
   "The meeting could not start because its log could not be created. Check disk space and write permissions, then try again.": "La réunion n’a pas pu démarrer, car son journal n’a pas pu être créé. Vérifiez l’espace disque et les autorisations d’écriture, puis réessayez.",
   "Some translations could not finish before the meeting ended and were saved as incomplete.": "Certaines traductions n’ont pas pu être terminées avant la fin de la réunion et ont été enregistrées comme incomplètes.",
-  "Some meeting processing did not finish. Review what was saved in History.": "Certains traitements de la réunion n’ont pas abouti. Consultez ce qui a été enregistré dans l’historique."
+  "Some meeting processing did not finish. Review what was saved in History.": "Certains traitements de la réunion n’ont pas abouti. Consultez ce qui a été enregistré dans l’historique.",
+  "Meeting indicator": "Indicateur de réunion",
+  "Shown at the bottom right during meetings.": "Affiché en bas à droite pendant les réunions."
 }

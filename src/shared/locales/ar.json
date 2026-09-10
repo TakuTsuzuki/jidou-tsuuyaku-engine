@@ -675,5 +675,7 @@
   "Less than 500MB of storage remains. The meeting continues. Delete unneeded meeting audio.": "تبقّى أقل من 500 ميغابايت من مساحة التخزين. يستمر الاجتماع. احذف تسجيلات صوت الاجتماعات التي لم تعد تحتاجها.",
   "The meeting could not start because its log could not be created. Check disk space and write permissions, then try again.": "تعذّر بدء الاجتماع لعدم التمكن من إنشاء سجله. تحقّق من مساحة القرص وأذونات الكتابة، ثم أعد المحاولة.",
   "Some translations could not finish before the meeting ended and were saved as incomplete.": "لم تكتمل بعض الترجمات قبل انتهاء الاجتماع، وحُفظت بوصفها غير مكتملة.",
-  "Some meeting processing did not finish. Review what was saved in History.": "لم تكتمل بعض عمليات معالجة الاجتماع. راجع ما حُفظ في السجل."
+  "Some meeting processing did not finish. Review what was saved in History.": "لم تكتمل بعض عمليات معالجة الاجتماع. راجع ما حُفظ في السجل.",
+  "Meeting indicator": "مؤشر الاجتماع",
+  "Shown at the bottom right during meetings.": "يظهر أسفل يمين الشاشة أثناء الاجتماعات."
 }

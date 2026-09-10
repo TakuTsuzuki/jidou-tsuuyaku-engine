@@ -675,5 +675,7 @@
   "Less than 500MB of storage remains. The meeting continues. Delete unneeded meeting audio.": "Weniger als 500 MB Speicher frei. Das Meeting läuft weiter. Lösche nicht mehr benötigte Meeting-Audiodateien.",
   "The meeting could not start because its log could not be created. Check disk space and write permissions, then try again.": "Das Meeting konnte nicht starten, weil sein Verlaufsprotokoll nicht erstellt werden konnte. Prüfe Speicherplatz und Schreibrechte und versuche es erneut.",
   "Some translations could not finish before the meeting ended and were saved as incomplete.": "Einige Übersetzungen wurden vor Meeting-Ende nicht fertig und als unvollständig gespeichert.",
-  "Some meeting processing did not finish. Review what was saved in History.": "Einige Meeting-Verarbeitungsschritte wurden nicht abgeschlossen. Prüfe im Verlauf, was gespeichert wurde."
+  "Some meeting processing did not finish. Review what was saved in History.": "Einige Meeting-Verarbeitungsschritte wurden nicht abgeschlossen. Prüfe im Verlauf, was gespeichert wurde.",
+  "Meeting indicator": "Besprechungsanzeige",
+  "Shown at the bottom right during meetings.": "Wird während Besprechungen unten rechts angezeigt."
 }

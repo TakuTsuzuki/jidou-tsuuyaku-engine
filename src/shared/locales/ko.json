@@ -675,5 +675,7 @@
   "Less than 500MB of storage remains. The meeting continues. Delete unneeded meeting audio.": "남은 저장 공간이 500MB 미만입니다. 회의는 계속됩니다. 불필요한 회의 오디오를 삭제하세요.",
   "The meeting could not start because its log could not be created. Check disk space and write permissions, then try again.": "회의 로그를 만들 수 없어 회의를 시작하지 못했습니다. 디스크 공간과 쓰기 권한을 확인한 뒤 다시 시도하세요.",
   "Some translations could not finish before the meeting ended and were saved as incomplete.": "일부 번역이 회의가 끝나기 전에 완료되지 않아 미완료 상태로 저장되었습니다.",
-  "Some meeting processing did not finish. Review what was saved in History.": "일부 회의 처리가 완료되지 않았습니다. 기록에서 저장된 내용을 확인하세요."
+  "Some meeting processing did not finish. Review what was saved in History.": "일부 회의 처리가 완료되지 않았습니다. 기록에서 저장된 내용을 확인하세요.",
+  "Meeting indicator": "회의 표시기",
+  "Shown at the bottom right during meetings.": "회의 중 화면 오른쪽 아래에 표시됩니다."
 }

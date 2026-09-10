@@ -675,5 +675,7 @@
   "Less than 500MB of storage remains. The meeting continues. Delete unneeded meeting audio.": "存储空间不足 500MB。会议继续进行。请删除不需要的会议音频。",
   "The meeting could not start because its log could not be created. Check disk space and write permissions, then try again.": "无法创建会议日志，因此会议未能开始。请检查磁盘空间和写入权限，然后重试。",
   "Some translations could not finish before the meeting ended and were saved as incomplete.": "部分翻译未能在会议结束前完成，已保存为未完成状态。",
-  "Some meeting processing did not finish. Review what was saved in History.": "部分会议处理未能完成。请在“历史记录”中查看已保存的内容。"
+  "Some meeting processing did not finish. Review what was saved in History.": "部分会议处理未能完成。请在“历史记录”中查看已保存的内容。",
+  "Meeting indicator": "会议状态指示器",
+  "Shown at the bottom right during meetings.": "会议期间显示在屏幕右下角。"
 }

@@ -108,6 +108,8 @@ export function loadSettings(options: LoadSettingsOptions = {}): UserSettings {
     const settings = {
       ...DEFAULT_SETTINGS,
       ...migrated,
+      showMeetingIndicator: typeof migrated.showMeetingIndicator === 'boolean'
+        ? migrated.showMeetingIndicator : DEFAULT_SETTINGS.showMeetingIndicator,
       transcriptDisplay: normalizeTranscriptDisplay(migrated.transcriptDisplay),
       openaiApiKey: openaiApiKey ?? ''
     }
@@ -209,7 +211,7 @@ export function parseSettingsPatch(value: unknown): SettingsPatch | null {
     Object.getPrototypeOf(value) !== Object.prototype) return null
   const input = value as Record<string, unknown>
   const allowed = new Set(['openaiApiKey', 'processingMode', 'pttKey', 'hotkeySetup', 'minutesFolder', 'meetingBrief',
-    'screenShareProtection', 'confirmBeforeBoost', 'uiLanguage', 'transcriptDisplay', 'uiLayout'])
+    'screenShareProtection', 'showMeetingIndicator', 'confirmBeforeBoost', 'uiLanguage', 'transcriptDisplay', 'uiLayout'])
   if (Object.keys(input).some((key) => !allowed.has(key))) return null
   if ('openaiApiKey' in input && !boundedString(input.openaiApiKey, 16_384)) return null
   if ('processingMode' in input && input.processingMode !== 'cloud' && input.processingMode !== 'local') return null
@@ -217,6 +219,7 @@ export function parseSettingsPatch(value: unknown): SettingsPatch | null {
   if ('pttKey' in input && !['fn', 'rcmd', 'ropt', 'rctrl', 'none'].includes(String(input.pttKey))) return null
   if ('minutesFolder' in input && !boundedString(input.minutesFolder, 4_096)) return null
   if ('screenShareProtection' in input && typeof input.screenShareProtection !== 'boolean') return null
+  if ('showMeetingIndicator' in input && typeof input.showMeetingIndicator !== 'boolean') return null
   if ('confirmBeforeBoost' in input && typeof input.confirmBeforeBoost !== 'boolean') return null
   if ('uiLanguage' in input && !isUiLanguagePreference(input.uiLanguage)) return null
   if ('transcriptDisplay' in input) {

@@ -675,5 +675,7 @@
   "Less than 500MB of storage remains. The meeting continues. Delete unneeded meeting audio.": "Ruang penyimpanan tersisa kurang dari 500MB. Rapat tetap berjalan. Hapus audio rapat yang tidak diperlukan.",
   "The meeting could not start because its log could not be created. Check disk space and write permissions, then try again.": "Rapat tidak dapat dimulai karena log rapat tidak dapat dibuat. Periksa ruang disk dan izin tulis, lalu coba lagi.",
   "Some translations could not finish before the meeting ended and were saved as incomplete.": "Beberapa terjemahan belum selesai saat rapat berakhir dan disimpan dengan status belum selesai.",
-  "Some meeting processing did not finish. Review what was saved in History.": "Sebagian pemrosesan rapat belum selesai. Periksa hasil yang tersimpan di Riwayat."
+  "Some meeting processing did not finish. Review what was saved in History.": "Sebagian pemrosesan rapat belum selesai. Periksa hasil yang tersimpan di Riwayat.",
+  "Meeting indicator": "Indikator rapat",
+  "Shown at the bottom right during meetings.": "Ditampilkan di kanan bawah selama rapat."
 }

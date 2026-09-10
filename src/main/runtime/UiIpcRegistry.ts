@@ -157,7 +157,7 @@ export let restoreMainWindow: (() => void) | null = null
 export let stopFn: (() => void) | null = null
 let captionWindow: BrowserWindow | null = null
 let activityWindow: BrowserWindow | null = null
-let activityCollapsed = false
+let currentShowMeetingIndicator = true
 let startListenFromUserAction: (() => Promise<unknown>) | null = null
 let quickCaptionStartFlight: Promise<unknown> | null = null
 let currentScreenShareProtection = true
@@ -370,13 +370,8 @@ function bootActivityWindow(): void {
   let displayId: number | undefined
   const tick = (): void => {
     const active = listen.getStatus().listening
-    const remote = listen.activityMeter.snapshot(active, Date.now())
-    const mic = listen.micActivityMeter.snapshot(active, Date.now())
-    if (!active) activityCollapsed = false
-    const activity = { active, level: Math.max(remote.level, mic.level), collapsed: activityCollapsed }
-    if (!active) {
+    if (!active || !currentShowMeetingIndicator) {
       withUsableWindow(activityWindow, window => {
-        sendToWindow(window, IPC.M2R.MEETING_ACTIVITY, activity)
         window.hide()
       })
       displayId = undefined
@@ -420,12 +415,14 @@ function bootActivityWindow(): void {
       screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
     displayId = display.id
     withUsableWindow(activityWindow, window => {
-      window.setBounds(activityBounds(display.workArea, activityCollapsed))
-      sendToWindow(window, IPC.M2R.MEETING_ACTIVITY, activity)
+      const bounds = activityBounds(display.workArea)
+      const current = window.getBounds()
+      if (current.x !== bounds.x || current.y !== bounds.y ||
+        current.width !== bounds.width || current.height !== bounds.height) window.setBounds(bounds)
       if (!window.isVisible()) window.showInactive()
     })
   }
-  const timer = setInterval(tick, 100)
+  const timer = setInterval(tick, 250)
   app.once('before-quit', () => clearInterval(timer))
 }
 
@@ -659,11 +656,6 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
     }
   })
   startListenFromUserAction = startListening
-  ipcMain.handle(IPC.R2M.MEETING_ACTIVITY_COLLAPSE, (event, collapsed: unknown) => {
-    if (!activityWindow || event.sender !== activityWindow.webContents) throw new Error('activity_surface_required')
-    if (typeof collapsed !== 'boolean') throw new Error('invalid_activity_collapse')
-    activityCollapsed = listen.getStatus().listening && collapsed
-  })
   ipcMain.handle(IPC.R2M.LISTEN_START, startListening)
   // S47: 録音(音声の永続保存)のセッション単位オプトイン。既定オフ=文字起こし・議事録のみ
   ipcMain.handle(IPC.R2M.RECORDING_SET, (_event, value: unknown) => setRecording(value))
@@ -799,6 +791,7 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
       // safeStorage never runs on main. The worker above owns explicit key writes; an
       // unrelated preference save neither changes the cache nor touches the encrypted blob.
       saveSettings(next, { updateOpenAiCredentialCache: false })
+      currentShowMeetingIndicator = next.showMeetingIndicator
       // 副作用は変更キーに応じて選択する。言語変更のたびにLLM再検出やfn-listenerの
       // kill→respawnを走らせない(レイテンシ最優先+PTT監視の瞬断防止)
       let providersRefreshed = false
@@ -877,6 +870,7 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
 /** S55: show the first usable window, then hydrate credentials/recovery behind it. */
 export function bootWindows(settings: UserSettings): void {
   currentScreenShareProtection = settings.screenShareProtection
+  currentShowMeetingIndicator = settings.showMeetingIndicator
   let initialMainWindowShown = false
   restoreMainWindow = () => {
     if (withUsableWindow(cockpit, (window) => {

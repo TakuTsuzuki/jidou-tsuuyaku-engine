@@ -1,4 +1,3 @@
-import { ActivityMeter } from '@shared/meetingActivity'
 import type { BrowserWindow } from 'electron'
 import { IPC } from '@shared/ipc'
 import { sendToWindow } from './ipcSend'
@@ -144,8 +143,6 @@ interface TranslationLaneRuntime {
  *                              └ Live Minutes(デバウンス)→ 議事録IPC
  */
 export class ListenPipeline {
-  readonly activityMeter = new ActivityMeter()
-  readonly micActivityMeter = new ActivityMeter()
   private session: SttSession | null = null
   private mySession: SttSession | null = null // 自分の実マイク常時書き起こし(S7-1)
   private remoteProvidesTranslations = false
@@ -1355,7 +1352,6 @@ export class ListenPipeline {
     this.remoteIngest.push(pcm, Math.max(0, now - this.startedWallMs))
     const samples = new Int16Array(frame)
     const rms = rmsInt16(samples)
-    this.activityMeter.observe(rms / 32768, now)
     const remoteEvent = this.remoteSilent.observe(
       rms,
       (samples.length / 16000) * 1000
@@ -1388,7 +1384,6 @@ export class ListenPipeline {
     }
     const pcm = new Int16Array(frame)
     const rms = rmsInt16(pcm)
-    this.micActivityMeter.observe(rms / 32768, now)
     const micEvent = this.silentInput.observe(rms, (pcm.length / 16000) * 1000)
     if (micEvent === 'silent') {
       // 窓ごとに再送されるが、表示は状態の再掲なので同じ文面で構わない(復帰時に打ち消す)
