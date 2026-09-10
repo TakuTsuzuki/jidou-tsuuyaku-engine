@@ -424,6 +424,7 @@ async function main(): Promise<void> {
   const audit = auditTranscriptJournal(journal.entries)
   const auditViolations = audit.issues.filter((issue) => issue.severity === 'violation')
   const auditReportPath = join(root, 'scripts/e2e/reports/transcript-audit.json')
+  mkdirSync(join(root, 'scripts/e2e/reports'), { recursive: true })
   writeFileSync(
     auditReportPath,
     JSON.stringify({ generatedAt: new Date().toISOString(), dropped: journal.dropped, ...audit, journal: journal.entries }, null, 2)
