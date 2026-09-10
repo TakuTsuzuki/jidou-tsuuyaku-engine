@@ -144,3 +144,35 @@ Personal source boundary、typecheck、20 files/197 tests、build、bundle-only 
 必須実音声gateは再試行でも翻訳遅延でRED（詳細はrootコーパス復旧記録）。
 候補パッケージ作成と`/Applications`への更新は未実施。既存アプリの終了/再起動も未実行。
 UIの実装・両版のsource同期/merge/pushは完了しているが、インストール完了とは扱わない。
+
+
+### 同日追記 — 右下のインジケーターと表示設定
+
+ユーザーがAquaVoiceとの重なりを避けるため、下中央のバーから右下の小さな回転表示への変更と、設定でのON/OFFを明示承認した。
+仕様の正はS60-6。既定ONで切り忘れへの気づきを残し、クリックで本体を開いて既存の停止操作へ戻れる。
+作業ブランチは`codex/meeting-corner-indicator`、基点は`8578c5d`。
+
+- 展開/折りたたみ、波形、両レーンの表示専用meter、周期的なactivity IPCを撤去した。
+  Listenの取得・STT投入・無音検知・録音条件は変更せず、表示専用observerの呼出だけを削除した。
+  一般設定とListenの稼働状態からmainがnative窓の表示を決定する。
+- Settingsの一般ペインで永続切替。Core 12のラベル/補足/アクセシブル名を確認した。
+- TDDの初回は新期待に対して5 FAIL。関連24 tests、設定関連42 tests、TypeScriptがPASS。
+  最終全体回帰は254 files / 2290 PASS / 7 SKIP（13.70秒）。
+- Personal/Commercialともcompile、全資産preflight、実Electronの同一E2EがPASS（各8.5秒）。
+  隔離されたI/Oなしfixtureで、会議中の切替でも取得継続、旧設定の既定ON、設定の再起動保持、
+  非focus表示、workArea右下36px、main close後の継続、keyboardでの本体復元、停止/再開、Reduce Motionを検証。
+  12言語×light/darkの設定画像を`test-results/meeting-corner/{personal,commercial}/`へ保存し、
+  ja/enとRTLのarを目視確認した。画面の位置は言語の書字方向にかかわらず物理的な右下。
+- 独立した差分レビューで追加所見なし。window準備中にOFF/停止してもready後に表示条件を再判定し、
+  遅着showに至らないこと、bridge撤去後の残参照がないことを確認した。
+- 初回全体試験のSwift cache/ローカルsocket拒否は通常権限で解消。
+  実Electron起動で作業用native helperのmtime rebuildが走り2つのreceiptが不一致になったため、
+  正規builderでaudio-setup/llm-appleを再生成して一致を確認してから最終試験とpackageを行った。
+  最初のentitlement検査は引数形式を誤りexit 64となったが、正規の`--edition=personal`で検査を完了した。
+- Personalローカルpackageはad-hoc署名・deep strict・必須entitlementをPASS。
+  app.asar SHA-256=`d4939c710b1101da3cab1b686909f819693046d97fa53180396430338c957feb`。
+  既存のS63実コーパス遅延gateと配布公証gateを変更しておらず、今回のlocal buildを配布readyとは扱わない。
+  実Spaces/fullscreen、ディスプレイ着脱、共有先アプリのcontent protectionは今回の実機検証範囲外。
+
+- `/Applications/自動通訳くん.app`を同じSHAのローカルpackageへ更新。直前にGUIで会議停止中を確認し、
+  旧版は`/Applications/自動通訳くん.app.before-corner-20260910`へ退避した。

@@ -199,12 +199,10 @@ const captionApi = {
 }
 
 const activityApi = {
-  setCollapsed: (collapsed: boolean): Promise<void> => ipcRenderer.invoke(IPC.R2M.MEETING_ACTIVITY_COLLAPSE, collapsed),
   getUiLanguage: captionApi.getUiLanguage,
   captionOpenMain: captionApi.captionOpenMain,
-  listenStop: api.listenStop,
   on: (channel: string, listener: (...args: unknown[]) => void) => {
-    if (channel !== IPC.M2R.MEETING_ACTIVITY && channel !== IPC.M2R.UI_LANGUAGE_CHANGED) {
+    if (channel !== IPC.M2R.UI_LANGUAGE_CHANGED) {
       throw new Error('unknown activity channel')
     }
     const wrapped = (_event: Electron.IpcRendererEvent, ...args: unknown[]): void => listener(...args)

@@ -318,6 +318,20 @@ export function SettingsModal({
                       {UI_LANGUAGES.map(language => <option key={language} value={language} lang={language} dir={language === 'ar' ? 'rtl' : 'ltr'}>{UI_LANGUAGE_NAMES[language]}</option>)}
                     </select>
                   </label>
+                  <label className="privacy-toggle">
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      aria-labelledby="settings-meeting-indicator-label"
+                      aria-describedby="settings-meeting-indicator-help"
+                      checked={s.showMeetingIndicator}
+                      onChange={(event) => scheduleSave({ showMeetingIndicator: event.target.checked })}
+                    />
+                    <span>
+                      <span id="settings-meeting-indicator-label">{t('会議中のインジケーター', 'Meeting indicator')}</span>
+                      <small id="settings-meeting-indicator-help">{t('会議中は画面右下に表示します。', 'Shown at the bottom right during meetings.')}</small>
+                    </span>
+                  </label>
                   <label className="privacy-toggle boost-confirm-setting">
                     <input
                       type="checkbox"

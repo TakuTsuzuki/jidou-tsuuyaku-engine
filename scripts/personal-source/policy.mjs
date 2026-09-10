@@ -104,6 +104,7 @@ export const PERSONAL_TEST_FILES = Object.freeze([
   'tests/llmTier.test.ts',
   'tests/localTranslationReadiness.test.ts',
   'tests/meetingActivity.test.ts',
+  'tests/meetingActivityBar.test.tsx',
   'tests/meetingLog.test.ts',
   'tests/meetingProcessingMode.test.ts',
   'tests/meetingStopBoundary.test.ts',
@@ -126,6 +127,7 @@ export const PERSONAL_TEST_FILES = Object.freeze([
   'tests/settingsSaveOwnershipAudit.test.tsx',
   'tests/settingsLanguageIndependentReview.test.tsx',
   'tests/settingsStore.test.ts',
+  'tests/settingsMeetingIndicator.test.tsx',
   'tests/uiCopyCoverage.test.ts',
   'tests/uiLanguage.test.tsx'
 ])

@@ -675,5 +675,7 @@
   "Less than 500MB of storage remains. The meeting continues. Delete unneeded meeting audio.": "500MB से कम स्टोरेज बचा है। मीटिंग जारी है। अनावश्यक मीटिंग ऑडियो हटाएँ।",
   "The meeting could not start because its log could not be created. Check disk space and write permissions, then try again.": "मीटिंग का लॉग नहीं बन पाया, इसलिए मीटिंग शुरू नहीं हो सकी। डिस्क में जगह और लिखने की अनुमति जाँचें, फिर दोबारा कोशिश करें।",
   "Some translations could not finish before the meeting ended and were saved as incomplete.": "कुछ अनुवाद मीटिंग समाप्त होने से पहले पूरे नहीं हो सके और अधूरे के रूप में सहेजे गए।",
-  "Some meeting processing did not finish. Review what was saved in History.": "मीटिंग की कुछ प्रोसेसिंग पूरी नहीं हुई। इतिहास में सहेजी गई सामग्री देखें।"
+  "Some meeting processing did not finish. Review what was saved in History.": "मीटिंग की कुछ प्रोसेसिंग पूरी नहीं हुई। इतिहास में सहेजी गई सामग्री देखें।",
+  "Meeting indicator": "मीटिंग संकेतक",
+  "Shown at the bottom right during meetings.": "मीटिंग के दौरान स्क्रीन के नीचे दाईं ओर दिखता है।"
 }

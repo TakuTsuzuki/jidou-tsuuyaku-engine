@@ -166,6 +166,8 @@ export interface UserSettings {
   meetingBrief: MeetingBrief
   /** S22-2: OSへ画面キャプチャ抑制を要求するbest-effort設定。プライバシー境界ではない。 */
   screenShareProtection: boolean
+  /** S60-6: show a reminder in the screen corner while meeting capture is active. */
+  showMeetingIndicator: boolean
   /** 初回はtrue。明示的に省略した利用者だけ、次回からBoostを直接切り替える。 */
   confirmBeforeBoost: boolean
   /** UI copy only. It never changes STT, translation or meeting language selection. */
@@ -183,6 +185,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   minutesFolder: '',
   meetingBrief: { agenda: '', participants: '', myRole: '', glossary: [] },
   screenShareProtection: true,
+  showMeetingIndicator: true,
   confirmBeforeBoost: true,
   uiLanguage: 'system',
   transcriptDisplay: DEFAULT_TRANSCRIPT_DISPLAY,
