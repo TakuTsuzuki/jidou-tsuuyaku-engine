@@ -50,6 +50,7 @@ class CartesiaTtsStream implements TtsStream {
   private queue: string[] = []
   private flushed = false
   private cancelled = false
+  private failed = false
   private doneNotified = false
   private readonly contextId = `simul-${Date.now()}-${contextSeq++}`
 
@@ -63,13 +64,14 @@ class CartesiaTtsStream implements TtsStream {
       headers: { 'X-API-Key': apiKey, 'Cartesia-Version': version }
     })
     this.ws.on('open', () => {
+      if (this.cancelled || this.failed || this.doneNotified) return
       this.open = true
       for (const text of this.queue) this.send(text, true)
       this.queue = []
       if (this.flushed) this.send('', false)
     })
     this.ws.on('message', (data) => {
-      if (this.cancelled) return
+      if (this.cancelled || this.failed || this.doneNotified) return
       let msg: CartesiaResponse
       try {
         msg = JSON.parse(String(data)) as CartesiaResponse
@@ -82,20 +84,17 @@ class CartesiaTtsStream implements TtsStream {
       } else if (msg.type === 'done' || msg.done === true) {
         this.notifyDone()
       } else if (msg.type === 'error') {
-        this.cb.onError(new Error(msg.error ?? 'cartesia error'))
+        this.fail(new Error(msg.error ?? 'cartesia error'))
       }
     })
-    this.ws.on('error', (err) => {
-      if (!this.cancelled) this.cb.onError(err)
-    })
+    this.ws.on('error', (err) => this.fail(err))
     this.ws.on('close', () => {
-      // flush済みでdoneが来ないまま切れた場合も上位を待たせない
-      if (this.flushed && !this.cancelled) this.notifyDone()
+      this.fail(new Error('cartesia websocket closed before synthesis completed'))
     })
   }
 
   append(text: string): void {
-    if (this.cancelled || this.flushed) return
+    if (this.cancelled || this.flushed || this.failed || this.doneNotified) return
     if (text.trim() === '') return
     if (this.open && this.ws.readyState === WebSocket.OPEN) this.send(text, true)
     else this.queue.push(text)
@@ -105,7 +104,9 @@ class CartesiaTtsStream implements TtsStream {
     if (this.cancelled || this.flushed) return
     this.flushed = true
     // continue=falseの空transcriptがcontextの終端(残りを合成しdoneが返る)
-    if (this.open && this.ws.readyState === WebSocket.OPEN) this.send('', false)
+    if (this.failed) this.notifyDone()
+    else if (this.open && this.ws.readyState === WebSocket.OPEN) this.send('', false)
+    else if (this.ws.readyState === WebSocket.CLOSED) this.notifyDone()
   }
 
   cancel(): void {
@@ -120,6 +121,17 @@ class CartesiaTtsStream implements TtsStream {
     } catch {
       // already closed
     }
+  }
+
+  private fail(error: Error): void {
+    if (this.cancelled || this.failed || this.doneNotified) return
+    this.failed = true
+    this.queue = []
+    this.cb.onError(error)
+    try { this.ws.close() } catch { /* already closed */ }
+    // onDone acknowledges sealed input, including a failed context. Before
+    // flush, keep the failed utterance closed to text and late audio.
+    if (this.flushed && !this.cancelled) this.notifyDone()
   }
 
   private notifyDone(): void {

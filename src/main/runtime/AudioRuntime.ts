@@ -737,8 +737,7 @@ export async function setRecording(value: unknown): Promise<void> {
 
 /** IPC LISTEN_STOP body. */
 export async function stopListening(): Promise<AppStatus> {
-  const result = await meetingRuntime.stop('user')
-  await restoreDefaultProcessingMode()
+  const result = await meetingRuntime.stop('user', restoreDefaultProcessingMode)
   return { ...listen.getStatus(), ...(result ? { lastMeetingOutcome: result.artifact } : {}) }
 }
 

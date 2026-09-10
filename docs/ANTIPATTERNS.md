@@ -2378,3 +2378,61 @@ Commercial buildは成功しても、`config → commercial/edition → managedL
 音声E2Eの隔離journalは非同期で書かれるため、debug HTTPが先にreadyになると一度だけの存在確認は誤って失敗した。実際の隔離は成立しており、保護により音声投入前に停止した。HTTPと隔離journalの両方を同じ起動期限内で待つように修正。`e2eDevApp.test.ts`は遅延書込を待つ正例と、HTTPだけreadyで隔離証拠がない場合に拒否する負例を確認する。argvでuserDataを分離する保証は維持した。
 
 別に、Swift数値ハーネスがNode spawnSyncのsocket stdinの終端待ちで9分以上停止した。親は同期process待ち、子はFoundation read待ちで変換本体へ未到達。OS/libuv内部の具体原因は未確定。試験入力を同じfloat32 bytesのregular file FDへ変え、毎回開き直してfinallyで閉じる。同期spawnにはtimeout/SIGKILLを設定した。本体resamplerと9数値比較は不変でPASS。実ハーネスへ60秒停止を注入した負例も10秒のETIMEDOUTで検出した。全体244 files/2,252 PASS/7 skip（`/tmp/meeting-final-all-tests-retry.log`）。C++の逐次framed protocolを使うAEC試験は同じFoundation終端待ちではなく、今回変更していない。
+
+
+### 古い同種要求への合流と、待機列の外に出た後始末（2026-09-10）
+
+Start/Stop/Resetを種類ごとのpromiseで共有すると、間に別操作を挟んでも古い要求へ合流する。
+Stop→Start→Stopでは最後のStopが失われ、Start→Stop→Startでは再開始が失われた。
+要求待ちと重複抑制を最後に受理した1要求へ集約し、隣接する同一要求だけを共有する。
+また実LISTEN_STOPはmeeting FIFOを抜けた後に端末内modeを復元し、次Startを追い越させていた。
+復元もStopの完了処理として同じFIFO内に置き、別の終了経路に合流しても必要な完了処理を落とさない。
+世代の同期失効、隣接重複の抑制、失敗後の後続進行は維持する。
+
+`redesign/meetingCommandOrdering.test.ts`の初期3反例と`meetingStopBoundary.test.ts`の本番IPC body反例は
+修正前RED、修正後PASS。追加の異なるStop後処理・後処理失敗からの再開始も確認。
+証跡は`/tmp/flow-command-order-red.log`、`/tmp/flow-stop-mode-red.log`、`/tmp/flow-command-final-green.log`。
+外部API、実音声、実ユーザープロファイルはこの負例試験に使用していない。
+
+
+### 完了前のstream破棄と停止前に受理した残作業（2026-09-10）
+
+TtsSchedulerはflush直後にstream参照を外し、次発話の合成を並列に開始していた。
+応答速度により発話順が逆転し、closeも旧streamの待機中API要求を止められなかった。
+flushとonDoneを区別し、合成完了まで1つのFIFOで保持する。接続断・protocol errorも
+終端へ通す。Whisperの同時probeはport単位の起動予約と子processを同じownerへ束ね、
+stopAllで起動予約を先に失効させる。MeetingRecorderも受理時だけでなく書込時にbrokenを確認し、
+失敗通知後に待機フレームがWAVを再生成する経路を閉じる。
+実providerをfake SDK/WSへ接続した反例は`providerLifetimeAudit.test.ts`と
+`cartesiaErrorOwnershipReview.test.ts`。音声出力の実送達や外部サービスの実挙動は別検証である。
+
+### 後着の失敗で最新の設定・言語選択を巻き戻す（2026-09-10）
+
+Settingsはpending patchと送信済みchainを別管理し、先行失敗をpendingへ戻すと後続編集を巻き戻した。
+未確認の最新patchと実行中1件へ集約し、成功を確認した値だけを除去する。
+LanguageControllerのsame-pair shortcutはcommittedだけを見てpendingを残し、
+元の言語へ戻しても旧言語へ切り替わった。pending中の戻しと初回準備中の変更も
+同じ最新selection経路へ通す。会議言語と表示言語、localとrelayの必要な違いは保持する。
+`settingsSaveOwnershipAudit.test.tsx`と`languageReturnOwnershipAudit.test.ts`で遅延・失敗・逆順を確認した。
+
+### 保存先の名前や削除候補を、会議の存続・削除権限と同一視する（2026-09-10）
+
+背景生成は削除後も同じstampへ議事録と自動タイトルを書き、履歴に出ない残骸を作っていた。
+原本の実体を捕捉し、保存前の同一性確認から書込までを同期区間とする。
+削除は原本から行い、各派生物を実行時に確認する。削除開始時だけの存在一覧では途中生成を取り逃す。
+秒単位stampのmkdir再使用は別meetingIdを同じJSONLへ混ぜていたため、新規保存先を排他的に確保する。
+また自動保持の候補一覧にある古い保護状態は削除権限ではない。保護書込と各WAV削除を
+会議単位の同じ順序へ置き、先行unlink未完了のまま保護成功を返さない。
+
+`historyArtifactOwnership.test.ts`・`sessionLog.test.ts`・`retention.test.ts`で旧/新形式、
+削除待ち中の生成、同じpathの置換、同一秒の2会議、削除中の保護を実fsの合成fixtureで確認した。
+旧snapshot削除と保護書込のキュー迂回へ戻す変異もREDになった。
+実ゴミ箱・GUI・ユーザーの過去会議はこの試験では使用していない。
+
+
+独立レビューで、WAVの削除だけを直列化しても、自動保持と手動削除が開始時のaudio.jsonlから
+同じseq/purgedを追記する反例を追加確認した。末尾commit直前に最新logを再読込し、
+未purgedのpathだけを最新seqから同期追記する。`retention.test.ts`の反例は修正前RED、
+修正後の関連57 tests PASS（`/tmp/flow-retention-append-{red,green}.log`）。
+またcredentialの再保存は失敗した旧キーのflushより先に最新の明示値を受理する。
+`settingsLanguageIndependentReview.test.tsx`の旧キー固有失敗→修正キーの再保存もRED→GREEN。

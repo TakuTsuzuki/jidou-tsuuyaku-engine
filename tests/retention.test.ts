@@ -175,13 +175,35 @@ describe('S35-9 main/retention: purge・保護印・上限執行(実fs)', () => 
     expect(readFileSync(join(d, 'audio.jsonl'), 'utf8')).toBe(once)
   })
 
-  it('setAudioProtected/isAudioProtected: 保護印はsegments.jsonlのmetaイベント往復', () => {
+  it('S35-2: 自動保持と手動削除が重なってもpurgedのseqとpathを重複しない', async () => {
+    const stamp = 'meeting-20260816-120000'
+    makeMeeting(stamp, [1000])
+    const d = dir(stamp)
+    let entered!: () => void
+    let resume!: () => void
+    const deleting = new Promise<void>(resolve => { entered = resolve })
+    const automatic = enforceAudioRetention(base, 0, async path => {
+      entered()
+      await new Promise<void>(resolve => { resume = resolve })
+      rmSync(path, { force: true })
+    })
+    await deleting
+    const manual = purgeMeetingAudio(d, async path => { rmSync(path, { force: true }) })
+    resume()
+    await Promise.all([automatic, manual])
+    const parsed = parseAudioEventLines(readFileSync(join(d, 'audio.jsonl'), 'utf8'))
+    expect(parsed.events.filter(event => event.kind === 'purged')).toHaveLength(1)
+    expect(parsed.events.map(event => event.seq)).toEqual([1, 2, 3])
+    expect(foldAudioChunks(parsed.events).every(chunk => chunk.purged)).toBe(true)
+  })
+
+  it('setAudioProtected/isAudioProtected: 保護印はsegments.jsonlのmetaイベント往復', async () => {
     makeMeeting('meeting-20260816-120000', [1000])
     const d = dir('meeting-20260816-120000')
     expect(isAudioProtected(d)).toBe(false)
-    setAudioProtected(d, true)
+    await setAudioProtected(d, true)
     expect(isAudioProtected(d)).toBe(true)
-    setAudioProtected(d, false)
+    await setAudioProtected(d, false)
     expect(isAudioProtected(d)).toBe(false)
     // metaイベントの追記でsegmentsが壊れていない+seq単調
     const parsed = parseEventLines(readFileSync(join(d, 'segments.jsonl'), 'utf8'))
@@ -194,7 +216,7 @@ describe('S35-9 main/retention: purge・保護印・上限執行(実fs)', () => 
     makeMeeting('meeting-20260814-100000', [600]) // 最古(保護)
     makeMeeting('meeting-20260815-100000', [600]) // 次に古い→消える
     makeMeeting('meeting-20260816-100000', [600]) // 最新→残る
-    setAudioProtected(dir('meeting-20260814-100000'), true)
+    await setAudioProtected(dir('meeting-20260814-100000'), true)
     const outcome = await enforceAudioRetention(base, 1300, async (p) => rmSync(p))
     expect(outcome).toEqual({
       purgedStamps: ['meeting-20260815-100000'],
@@ -205,6 +227,39 @@ describe('S35-9 main/retention: purge・保護印・上限執行(実fs)', () => 
     expect(existsSync(join(dir('meeting-20260816-100000'), 'audio', 'remote-0.wav'))).toBe(true)
     // 文字・議事録は永久保存
     expect(existsSync(join(dir('meeting-20260815-100000'), 'segments.jsonl'))).toBe(true)
+  })
+
+  it.each(['next-meeting', 'next-file'] as const)('S35-9: 削除待ち中の保護を%sの破壊操作より前に読み直す', async (caseName) => {
+    const firstStamp = 'meeting-20260814-100000'
+    const secondStamp = 'meeting-20260815-100000'
+    makeMeeting(firstStamp, caseName === 'next-file' ? [600, 400] : [600])
+    if (caseName === 'next-meeting') makeMeeting(secondStamp, [400])
+    let resume!: () => void
+    let entered!: () => void
+    const waiting = new Promise<void>(resolve => { entered = resolve })
+    let calls = 0
+    const pending = enforceAudioRetention(base, 0, async path => {
+      if (calls++ === 0) {
+        entered()
+        await new Promise<void>(resolve => { resume = resolve })
+      }
+      rmSync(path)
+    })
+    await waiting
+    const protectedStamp = caseName === 'next-file' ? firstStamp : secondStamp
+    let protectionCommitted = false
+    const protection = setAudioProtected(dir(protectedStamp), true).then(() => { protectionCommitted = true })
+    await new Promise<void>(resolve => setImmediate(resolve))
+    const committedBeforeUnlinkFinished = protectionCommitted
+    resume()
+    await protection
+    expect(isAudioProtected(dir(protectedStamp))).toBe(true)
+    const outcome = await pending
+    if (caseName === 'next-file') expect(committedBeforeUnlinkFinished).toBe(false)
+    const remaining = caseName === 'next-file' ? 'remote-1.wav' : 'remote-0.wav'
+    expect(existsSync(join(dir(protectedStamp), 'audio', remaining))).toBe(true)
+    expect(outcome.failedMeetings).toEqual([])
+    expect(outcome.purgedStamps).not.toContain(protectedStamp)
   })
 
   it('enforceAudioRetention: 上限内なら何もしない', async () => {

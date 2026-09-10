@@ -256,7 +256,7 @@ export class LanguageController {
   ): number | null {
     this.acceptPreferencesRevision(expectedPreferencesRevision)
     const committed = this.state.committed
-    const current = committed ?? this.suspendedRuntimeBasis
+    const current = committed ?? this.state.pending ?? this.suspendedRuntimeBasis
     if (!current) {
       // Listen-only反映にepochは作らないが、先行するnull/same pairの
       // async cleanupを必ず無効化するためgenerationは進める。
@@ -265,6 +265,7 @@ export class LanguageController {
     }
     if (
       committed &&
+      !this.state.pending &&
       committed.pair.myLanguage === pair.myLanguage &&
       committed.pair.meetingLanguage === pair.meetingLanguage
     ) {

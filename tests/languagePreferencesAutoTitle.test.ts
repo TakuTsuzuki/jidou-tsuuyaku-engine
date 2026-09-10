@@ -11,6 +11,7 @@ vi.mock('electron', () => ({
 
 vi.mock('../src/main/history', () => ({
   autoTitleMigrationDone: () => false,
+  captureHistoryArtifactOwner: () => () => true,
   markAutoTitleMigrationDone: vi.fn(),
   setAutoTitle: () => true,
   transcriptOf: () => [{

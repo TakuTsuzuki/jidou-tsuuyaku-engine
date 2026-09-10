@@ -69,9 +69,9 @@ describe('会議単位の高性能モード', () => {
     const preload = readFileSync(join(process.cwd(), 'src/preload/index.ts'), 'utf8')
     expect(main).toContain('IPC.R2M.MEETING_PROCESSING_MODE_SET')
     expect(preload).toContain('ipcRenderer.invoke(IPC.R2M.MEETING_PROCESSING_MODE_SET, mode)')
-    // Local選択はSpeak停止を同じcoordinatorへ渡し、LISTEN_STOPはmeeting停止直後に端末内へ復帰する
+    // LISTEN_STOPの端末内復帰までFIFOが所有し、次のStartが追い越さない
     expect(main).toMatch(/coordinateMeetingModeSelection\('local', \{[\s\S]{0,200}stopSpeak: \(\) => speak\.stopForLocalMode\(\)/u)
-    expect(main).toMatch(/meetingRuntime\.stop\('user'\)[\s\S]{0,200}restoreDefaultProcessingMode\(\)/u)
+    expect(main).toContain("meetingRuntime.stop('user', restoreDefaultProcessingMode)")
   })
 
   it('Commercial UI previewもmode handlerの本番owner/capability経路を迂回しない', () => {

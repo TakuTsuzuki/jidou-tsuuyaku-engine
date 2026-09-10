@@ -55,10 +55,11 @@ export interface MeetingStartContext {
 export class MeetingRuntimeCoordinator {
   private active: MeetingGeneration | null = null
   private lastLifecycle: MeetingState = 'Stopped'
-  private queueTail: Promise<void> = Promise.resolve()
-  private startPromise: Promise<unknown> | null = null
-  private stopPromise: Promise<MeetingStopResult | null> | null = null
-  private resetPromise: Promise<void> | null = null
+  private lastRequest: {
+    kind: 'start' | 'stop' | 'reset'
+    promise: Promise<unknown>
+    afterStop?: () => Promise<void>
+  } | null = null
   private requestEpoch = 0
 
   constructor(
@@ -75,9 +76,9 @@ export class MeetingRuntimeCoordinator {
   }
 
   start<T>(operation: (context: MeetingStartContext) => Promise<T>): Promise<T> {
-    if (this.startPromise) return this.startPromise as Promise<T>
+    if (this.lastRequest?.kind === 'start') return this.lastRequest.promise as Promise<T>
     const requestEpoch = this.requestEpoch
-    const started = this.enqueue(async () => operation({
+    return this.enqueue('start', async () => operation({
       activate: (deps) => {
         if (requestEpoch !== this.requestEpoch) throw new Error('meeting-start-superseded')
         return this.activate(deps).token
@@ -85,11 +86,6 @@ export class MeetingRuntimeCoordinator {
       canCommit: () => requestEpoch === this.requestEpoch,
       stop: (reason) => this.stopCurrent(reason)
     }))
-    this.startPromise = started
-    void started.finally(() => {
-      if (this.startPromise === started) this.startPromise = null
-    }).catch(() => undefined)
-    return started
   }
 
   admitUtterance(id: string) {
@@ -125,24 +121,28 @@ export class MeetingRuntimeCoordinator {
     generation.utterances.clear()
   }
 
-  stop(reason: 'user' | 'reset' | 'quit' | 'logout'): Promise<MeetingStopResult | null> {
-    if (this.stopPromise) return this.stopPromise
+  stop(
+    reason: 'user' | 'reset' | 'quit' | 'logout',
+    afterStop?: () => Promise<void>
+  ): Promise<MeetingStopResult | null> {
+    if (this.lastRequest?.kind === 'stop' && this.lastRequest.afterStop === afterStop) {
+      return this.lastRequest.promise as Promise<MeetingStopResult | null>
+    }
     this.requestEpoch += 1
     if (this.active) {
       this.active.lifecycle = 'Sealing'
       this.epochs.seal(this.active.token)
     }
     this.invalidateUtterances()
-    const stopped = this.enqueue(() => this.stopCurrent(reason))
-    this.stopPromise = stopped
-    void stopped.finally(() => {
-      if (this.stopPromise === stopped) this.stopPromise = null
-    }).catch(() => undefined)
-    return stopped
+    return this.enqueue('stop', async () => {
+      const result = await this.stopCurrent(reason)
+      await afterStop?.()
+      return result
+    }, afterStop)
   }
 
   reset(effect: (canCommit: () => boolean) => Promise<void>): Promise<void> {
-    if (this.resetPromise) return this.resetPromise
+    if (this.lastRequest?.kind === 'reset') return this.lastRequest.promise as Promise<void>
     this.requestEpoch += 1
     const requestEpoch = this.requestEpoch
     if (this.active) {
@@ -150,17 +150,23 @@ export class MeetingRuntimeCoordinator {
       this.epochs.seal(this.active.token)
     }
     this.invalidateUtterances()
-    const reset = this.enqueue(() => this.runReset(effect, requestEpoch))
-    this.resetPromise = reset
-    void reset.finally(() => {
-      if (this.resetPromise === reset) this.resetPromise = null
-    }).catch(() => undefined)
-    return reset
+    return this.enqueue('reset', () => this.runReset(effect, requestEpoch))
   }
 
-  private enqueue<T>(operation: () => Promise<T>): Promise<T> {
-    const run = this.queueTail.then(operation, operation)
-    this.queueTail = run.then(() => undefined, () => undefined)
+  private enqueue<T>(
+    kind: 'start' | 'stop' | 'reset',
+    operation: () => Promise<T>,
+    afterStop?: () => Promise<void>
+  ): Promise<T> {
+    // Only consecutive requests may share work. An intervening command gives
+    // even the same kind of request a new place in the FIFO.
+    const run = (this.lastRequest?.promise ?? Promise.resolve()).then(operation, operation)
+    const request = { kind, promise: run, afterStop }
+    this.lastRequest = request
+    const settled = () => {
+      if (this.lastRequest === request) this.lastRequest = null
+    }
+    void run.then(settled, settled)
     return run
   }
 

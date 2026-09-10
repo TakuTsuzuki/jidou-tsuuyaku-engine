@@ -18,7 +18,8 @@ export interface TtsSchedulerConfig {
 }
 
 export class TtsScheduler {
-  private stream: TtsStream | null = null
+  private stream: { handle: TtsStream; flushed: boolean } | null = null
+  private writes: Array<{ text: string; lang: Lang } | null> = []
   private pending = ''
   private pendingSinceMs: number | null = null
   private waitTimer: ReturnType<typeof setTimeout> | null = null
@@ -55,14 +56,12 @@ export class TtsScheduler {
     if (this.closed) return
     this.clearTimer()
     if (this.pending !== '') {
-      this.ensureStream().append(this.pending)
+      this.append(this.pending)
       this.pending = ''
       this.pendingSinceMs = null
     }
-    if (this.stream) {
-      this.stream.flush()
-      this.stream = null // onDone/onErrorはstreamCbが受ける。次発話は新ストリーム
-    }
+    this.writes.push(null)
+    this.drainWrites()
   }
 
   close(): void {
@@ -70,7 +69,8 @@ export class TtsScheduler {
     this.closed = true
     this.clearTimer()
     this.pending = ''
-    this.stream?.cancel()
+    this.writes = []
+    this.stream?.handle.cancel()
     this.stream = null
   }
 
@@ -83,7 +83,7 @@ export class TtsScheduler {
       maxWaitMs: this.cfg.maxChunkWaitMs
     })
     if (emit !== '') {
-      this.ensureStream().append(emit)
+      this.append(emit)
       this.pending = rest
       this.pendingSinceMs = rest === '' ? null : this.now()
     }
@@ -105,13 +105,51 @@ export class TtsScheduler {
     }
   }
 
-  private ensureStream(): TtsStream {
-    if (!this.stream) {
-      this.stream = this.provider.openStream(
-        { lang: this.lang, voice: this.voice, sampleRate: 24000 },
-        this.streamCb
-      )
+  private append(text: string): void {
+    this.writes.push({ text, lang: this.lang })
+    this.drainWrites()
+  }
+
+  /** flush seals input; only onDone releases the stream and admits the next utterance. */
+  private drainWrites(): void {
+    while (!this.closed && this.writes.length > 0) {
+      if (this.stream?.flushed) return
+      const write = this.writes.shift()!
+      if (write === null) {
+        if (this.stream) {
+          this.stream.flushed = true
+          this.stream.handle.flush()
+        }
+      } else {
+        this.ensureStream(write.lang).append(write.text)
+      }
     }
-    return this.stream
+  }
+
+  private ensureStream(lang: Lang): TtsStream {
+    if (!this.stream) {
+      const owned = {
+        flushed: false,
+        handle: this.provider.openStream(
+          { lang, voice: this.voice, sampleRate: 24000 },
+          {
+            onAudio: (pcm) => {
+              if (!this.closed && this.stream === owned) this.streamCb.onAudio(pcm)
+            },
+            onError: (error) => {
+              if (!this.closed && this.stream === owned) this.streamCb.onError(error)
+            },
+            onDone: () => {
+              if (this.closed || this.stream !== owned) return
+              this.stream = null
+              this.streamCb.onDone()
+              this.drainWrites()
+            }
+          }
+        )
+      }
+      this.stream = owned
+    }
+    return this.stream.handle
   }
 }

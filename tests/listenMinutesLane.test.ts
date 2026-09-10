@@ -10,7 +10,7 @@ const minutesMock = vi.hoisted(() => ({
 }))
 
 vi.mock('../src/main/minutesFile', () => ({ saveMinutesToFolder: () => '/tmp/minutes-export-test.md' }))
-vi.mock('../src/main/history', () => ({ setAutoTitle: minutesMock.saveTitle }))
+vi.mock('../src/main/history', () => ({ captureHistoryArtifactOwner: () => () => true, setAutoTitle: minutesMock.saveTitle }))
 vi.mock('../src/main/ipcSend', () => ({ sendToWindow: minutesMock.send }))
 vi.mock('../src/main/pipeline/minutes/TitleGenerator', () => ({ generateMeetingTitle: minutesMock.title }))
 vi.mock('../src/main/pipeline/minutes/MinutesGenerator', () => ({

@@ -117,6 +117,8 @@ export class MeetingRecorder {
   }
 
   private async write(pcm: Buffer, now: number): Promise<void> {
+    // Frames already queued when an earlier write failed must not reopen recording.
+    if (this.broken) return
     // 正方向ドリフト=壁時計経過が書き込み済み音声尺を追い越したぶん(=再生に入った無音)
     const writtenMs = (this.dataBytes / (this.opts.sampleRate * 2)) * 1000
     const driftExceeded =

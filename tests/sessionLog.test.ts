@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, existsSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -52,6 +52,33 @@ describe('S35-1 会議フォルダの初期化', () => {
       meetingLang: 'zh'
     })
     expect(folder2.meta.meetingId).not.toBe(meta.meetingId)
+  })
+
+  it('S35-1: 同一秒の会議を排他的に別folderへ確保し、旧metaとログを変えない', async () => {
+    const init = { stamp: 'meeting-20260910-120000', t0WallMs: 1000, myLang: 'ja', meetingLang: 'zh' }
+    const first = initMeetingFolder(base, init)
+    const writer = new MeetingLogWriter(first.segmentsPath, 60_000)
+    writer.logUpsert(seg('previous', '旧会議'))
+    await writer.close()
+    const oldMeta = readFileSync(join(first.dir, 'meeting.json'), 'utf8')
+    const second = initMeetingFolder(base, { ...init, t0WallMs: 1900, myLang: 'zh' })
+    expect(second.dir).not.toBe(first.dir)
+    expect(second.meta.stamp).toBe('meeting-20260910-120001')
+    expect(second.meta.t0WallMs).toBe(1900)
+    expect(readFileSync(join(first.dir, 'meeting.json'), 'utf8')).toBe(oldMeta)
+    expect(parseEventLines(readFileSync(first.segmentsPath, 'utf8')).events).toHaveLength(1)
+    expect(existsSync(second.segmentsPath)).toBe(false)
+  })
+
+  it('S35-1: legacy transcriptのstampも新規会議へ再使用しない', () => {
+    const sessions = join(base, 'sessions')
+    mkdirSync(join(base, 'transcripts'))
+    writeFileSync(join(base, 'transcripts', 'meeting-20260910-120000.md'), '旧形式')
+    const folder = initMeetingFolder(sessions, {
+      stamp: 'meeting-20260910-120000', t0WallMs: 1000, myLang: 'ja', meetingLang: 'zh'
+    })
+    expect(folder.meta.stamp).toBe('meeting-20260910-120001')
+    expect(readFileSync(join(base, 'transcripts', 'meeting-20260910-120000.md'), 'utf8')).toBe('旧形式')
   })
 
   it('meeting.jsonはtmp+renameで原子的に置く(tmpを残さない)', () => {
