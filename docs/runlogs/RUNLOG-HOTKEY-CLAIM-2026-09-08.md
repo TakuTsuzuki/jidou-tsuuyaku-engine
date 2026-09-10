@@ -330,7 +330,9 @@ double-talkはPASSだった。外部送信0、フレーム欠落0、翻訳失敗
 後段の同期処理時間を誤加算する一方、先段の処理で実際に生じた受付差を見逃していた。
 既存playPairを既存libへ移して直接試験し、実際の入口時刻へ計測を揃えた。
 合成の偽陽性/見逃し2件でRED→GREEN、関連19 testsと合成2シナリオ・型検査PASS。
-5 msの基準は維持。実ファイルの再走はまだで、15.49 msを生じたOS/GC等の原因も未確定である。
+5 msの基準は維持。同一4ファイルの再走は両シナリオPASS、clock skewは1.761125/0.400167 ms、
+フレーム欠落・process leak・本文出力・外部送信は0。元の15.49 msを生じたOS/GC等の原因は未確定である。
+実ファイル再走の証跡は`/tmp/ninjamic-owner-corpus-clock-fixed.log`。
 証跡は`/tmp/ninjamic-corpus-clock-review.md`。
 
 ### ビルドとパッケージの検証
@@ -347,3 +349,9 @@ Personal/Commercialの最新sourceコンパイルとtypecheckはPASS。
 初期snapshot未取得中の無効selectを操作するUIテストと、native fixtureの2秒起動期限だった。
 それぞれ順序制御・合成起動遅延でRED→GREENを確認し、製品の期待値を緩めず修正した。
 文書検査は既存server見出し参照切れ1件でFAIL、本変更の追加違反なし。
+
+Personal/Commercialはcompileだけでなく、最新native helper・Whisper資産・NinjaMic pkg・
+版ごとのbundle混在検査を含むpreflightもPASSした。
+証跡は`/tmp/ninjamic-personal-preflight.log`、`/tmp/ninjamic-commercial-preflight.log`。
+本体appの差し替え、単独発話実機、mergeは送話経路の解消まで保留。
+一時HAL probeのOS管理者認証待ちで、現時点の導入版/復元候補は上記e4c0737e…の通常32byte ABIである。
