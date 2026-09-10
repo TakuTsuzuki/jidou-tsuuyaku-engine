@@ -3,7 +3,8 @@ import type { EpochRegistry, EpochToken, ExternalEpochResult } from '../kernel/e
 export type UtteranceStage = 'capture' | 'stt' | 'translation' | 'tts' | 'route' | 'log'
 
 export class UtteranceScope {
-  private cancelled = false
+  private readonly cancellation = new AbortController()
+  readonly signal = this.cancellation.signal
   private readonly committed = new Map<UtteranceStage, unknown>()
 
   private constructor(
@@ -24,10 +25,10 @@ export class UtteranceScope {
     return { ok: true as const, scope: new UtteranceScope(epochs, opened.token, onCancelled) }
   }
 
-  canCommit(): boolean { return !this.cancelled && this.epochs.canCommit(this.token) }
+  canCommit(): boolean { return !this.signal.aborted && this.epochs.canCommit(this.token) }
 
   commitStage<T>(stage: UtteranceStage, value: T): ExternalEpochResult<T> {
-    if (this.cancelled || !this.epochs.canCommit(this.token)) {
+    if (!this.canCommit()) {
       return { ok: false, code: 'StaleEpoch', resource: this.token.key, expectedEpoch: this.epochs.currentEpoch(this.token.key), receivedEpoch: this.token.epoch }
     }
     this.committed.set(stage, value)
@@ -37,10 +38,10 @@ export class UtteranceScope {
   value(stage: UtteranceStage): unknown { return this.committed.get(stage) }
 
   cancel(): void {
-    if (this.cancelled) return
-    this.cancelled = true
+    if (this.signal.aborted) return
     this.epochs.seal(this.token)
     this.epochs.invalidate(this.token)
+    this.cancellation.abort()
     this.onCancelled?.()
   }
 }

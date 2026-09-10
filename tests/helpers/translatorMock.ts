@@ -5,6 +5,7 @@
 export interface TranslateCall {
   text: string
   targetLang: string
+  signal?: AbortSignal
 }
 
 export const translateCalls: TranslateCall[] = []
@@ -15,7 +16,7 @@ export class LlmTranslator {
   readonly name = 'mock-translator'
   constructor(_llm: unknown) {}
 
-  async *translateStream(req: { text: string; targetLang: string }): AsyncGenerator<string> {
+  async *translateStream(req: TranslateCall): AsyncGenerator<string> {
     translateCalls.push({ text: req.text, targetLang: req.targetLang })
     if (translateError) throw translateError
     if (translateStreamFactory) {

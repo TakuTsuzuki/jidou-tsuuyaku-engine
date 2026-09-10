@@ -2789,9 +2789,11 @@ export class ListenPipeline {
     const now = Date.now()
     // S19-4: 審査は「初回のfinal」だけ。S17-9のマージ再emit(採択済みIDのspoken追記)を
     // 再審査すると、相手がユーザーの言葉を繰り返した直後に採択済みセグメントごと
-    // 削除される(会話では頻出パターン)。一度採択したIDは以後の更新を素通しする
+    // 削除される(会話では頻出パターン)。一度採択したIDは以後の更新を素通しする。
+    // 翻訳失敗した明示送話も保持する。復唱をecho扱いで消すと再試行元を失う。
     if (
       draft.isFinal &&
+      !draft.translationFailure &&
       !this.acceptedSpeakFinalIds.has(draft.id) &&
       this.arbiter.judgeMe(source, now) !== 'accept'
     ) {
@@ -2830,8 +2832,8 @@ export class ListenPipeline {
     const translations = previous?.translations || spokenTranslation
       ? { ...previous?.translations, ...spokenTranslation }
       : undefined
-    // The consecutive lane spoke the source because translation failed; keep that visible as
-    // the same failed state the listen lane uses, so one retry path serves both lanes.
+    // Consecutive translation failures retain the source without speech, using the same
+    // failed state and retry path as Listen.
     const translationFailure = draft.isFinal && !spokenTranslation ? draft.translationFailure : undefined
     const translationStates = translationFailure
       ? { ...previous?.translationStates, [spokenLang]: 'failed' as const }

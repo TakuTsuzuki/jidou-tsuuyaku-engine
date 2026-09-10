@@ -39,6 +39,7 @@ export class LlmTranslator implements Translator {
   }
 
   async *translateStream(req: TranslateRequest): AsyncIterable<string> {
+    req.signal?.throwIfAborted()
     const system = req.mode === 'subtitle' ? subtitleSystem(req.targetLang) : speakSystem(req.targetLang)
     const examples =
       req.styleExamples
@@ -61,9 +62,10 @@ export class LlmTranslator implements Translator {
             .join('\n\n')
         }
       ]
-    })
+    }, { signal: req.signal })
 
     for await (const chunk of stream) {
+      req.signal?.throwIfAborted()
       const delta = chunk.choices[0]?.delta?.content
       if (delta) yield delta
     }

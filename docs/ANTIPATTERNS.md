@@ -13,6 +13,7 @@
 
 | 実地で見えた症状 | 見る項目 |
 |---|---|
+| 取消後に次の発話が勝手に終了する / 翻訳失敗の再試行元が消える | [AP-74](#ap-74) |
 | 翻訳が「翻訳中」のまま出てこない / 訳が異常に遅い | [AP-01](#ap-01), [AP-02](#ap-02) |
 | 会議中に端末が重くなる・ファンが回り続ける | [AP-02](#ap-02) |
 | 相手の書き起こしが数秒〜十数秒遅れる / 自分が話すと落ちる | [AP-03](#ap-03) |
@@ -1519,7 +1520,7 @@ source/spoken JSONLが`userData/debug`へ残り、`/state`とconsoleからも会
 process envだけで起動した。
 
 **対処**: 配布用`JIDO_DEBUG`はstate・count・error classのみに限る。debug専用WAV/JSONL writerと
-`debug-vmic`を廃止し、音声保存はRecordingCoordinatorの明示opt-in経路だけに戻す(S9-6/S47)。
+`debug-vmic`を廃止し、音声保存はAudioRuntime.setRecording→ListenPipeline/AiAudioRecorderの明示opt-in経路だけに戻す(S9-6/S47)。
 
 **同性質の箇所**: support bundle、crash log、telemetry、HTTP debug endpoint、helperの一時ファイル。
 
@@ -2312,3 +2313,21 @@ Personal/Commercial同梱ソース。旧台帳・未使用抽出器・旧投影�
 **検証**: `liveMinutesUsability.test.ts`の修正前3 FAIL、修正後PASS。実Apple FMの模擬会議を
 `scripts/verify-live-minutes-quality-local.ts`で生成し、人が実文を確認。実測と限界は
 [議事録品質runlog](runlogs/RUNLOG-MINUTES-QUALITY-2026-09-03.md)に記録する。
+
+
+## AP-74
+
+### 取消は準備中・旧リソースの終了・再生後の診断まで失効させる
+
+**症状**: 取消後に古い開始準備が録音を始める。古いSTTのcloseが新STTを消す。
+再生済み音声の診断が遅着し、新しい発話を完了扱いにする。相手発言の復唱が翻訳に失敗すると、再試行元まで消える。
+**根因**: public phaseがidleなら作業がないと見なし、await後に共有の現在値を更新していた。
+失敗した明示送話にも回り込み除去を適用していた。
+**対処**: 最初のawait前に開始要求を所有し、取消・watchdogでsignalと発話scopeを失効する。
+STT/helperは終了対象の個体だけを変更し、再生後診断も元の世代へ束縛する。
+承認済みR7に従い翻訳失敗ではTTSへ進めず、未送出と原文を残す。復唱の失敗も再試行元を保持する。
+**同性質の箇所**: PTT・typed・live開始とOFF、STT final待機とclose、翻訳の待機列/実行中/子process終了、
+TTS/streamの終端診断とmicrotask、Listenの送話原文採択。未使用の別coordinatorを追加せず実経路を修正した。
+**前提**: 取消可能な非同期処理はpublic phaseより長く生存する。プロセスをkillしても終了イベントは遅着する。
+**検証**: readiness逆順・旧STT close・旧helper exit・旧再生診断・復唱失敗を修正前RED/修正後PASSで確認。
+独立レビューの2反例も修正し再確認済み。実機の翻訳遅延と議事録の意味品質は別問題として未解消のまま記録する。

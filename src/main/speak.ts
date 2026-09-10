@@ -91,11 +91,8 @@ export class SpeakController {
   /** S8: Realtimeセッションは逐次レーンとliveレーンで共有の単一スロット */
   private rt: RealtimeTranslationSession | null = null
   private rtLastEventAt = 0
-  /**
-   * startRecording/startLiveのawait中にcancel・stopLive等が割り込んだかを判定する世代カウンタ。
-   * セマンティクス(どこでインクリメントするか)は speakRecovery S8-13 の前提のため変更しない。
-   */
-  private liveStartGeneration = 0
+  /** One owner for readiness, route admission and cancellation of every start. */
+  private startRequest: { controller: AbortController; preparing: boolean } | null = null
   // S14: 音声流量の自己監視(mic→gate→RT→ネイティブ再生)。再生側カウンタは
   // SpeakPlayback.counters()(受領chunksOut/排水playedFrames/underrun等)が持つ
   private flowMonitor = new FlowMonitor()
@@ -134,7 +131,6 @@ export class SpeakController {
   /** S35 Phase2: 逐次発話の実区間(壁時計)。beginRecordingで開始、確定/中断で終了 */
   private utterStartedWallMs: number | null = null
   private utterEndedWallMs: number | null = null
-  private translationStartPending = false
   private static readonly TRANSLATION_START_DEADLINE_MS = 15_000
   /** Language V2: optional main-owned readiness gate for consecutive translation only. */
   beforeConsecutiveStart: (() => Promise<boolean>) | null = null
@@ -236,9 +232,9 @@ export class SpeakController {
       realtimeFactory: this.relay?.realtimeFactory,
       cloudSttProvider: this.relay?.sttProvider,
       targetLang: () => this.targetLang(),
-      nextGeneration: () => ++this.liveStartGeneration,
-      startSuperseded: (generation) => this.recordingStartSuperseded(generation),
-      enterRoute: () => this.enterInterpreterRoute(),
+      startToken: () => this.startRequest!.controller.signal,
+      startSuperseded: (token) => !this.ownsStart(token) || this.phaseNow() !== 'idle',
+      enterRoute: () => this.enterInterpreterRoute(this.startRequest!.controller.signal),
       exitRoute: () => this.exitInterpreterRoute(),
       endStreamPlayback: (abort) => this.playback.endStream(abort),
       armVirtualMicHealthCheck: () => this.armVirtualMicHealthCheck(),
@@ -247,7 +243,10 @@ export class SpeakController {
       admitUtterance: (id) => this.admitConsecutiveUtterance?.(id) ?? null,
       onMessage: (message) => this.onMessage?.(message),
       onSpoken: (id, source, spoken, translationFailure) => translationFailure
-        ? this.onSpoken?.(id, source, spoken, this.utteranceWindow(), undefined, translationFailure)
+        ? this.onSpoken?.(id, source, spoken, this.utteranceWindow(), {
+            effectKey: id, kind: 'undelivered', lastFact: 'none',
+            reason: translationFailure.reason === 'dependency-unavailable' ? 'provider-not-ready' : 'provider-rejected'
+          }, translationFailure)
         : this.onSpoken?.(id, source, spoken, this.utteranceWindow()),
       beginDelivery: (id, source, spoken, markers) => {
         // S35-8: id確定=溜めた送出音声を発話1件=1ファイルとして確定する
@@ -312,43 +311,75 @@ export class SpeakController {
 
   /** void文脈からの録音開始。失敗をunhandledRejectionにせずユーザーへ通知する(R10) */
   private beginRecording(): void {
-    if (!this.beforeConsecutiveStart) {
-      this.startConsecutiveRecording()
-      return
-    }
-    if (this.translationStartPending) return
-    this.translationStartPending = true
-    void this.beginRecordingAfterReadiness()
+    if (this.startRequest?.preparing) return
+    const token = this.beginStartRequest()
+    void this.startConsecutiveRecording(token)
   }
 
-  private async beginRecordingAfterReadiness(): Promise<void> {
+  private beginStartRequest(): AbortSignal {
+    this.invalidateStartRequest()
+    const controller = new AbortController()
+    this.startRequest = { controller, preparing: true }
+    return controller.signal
+  }
+
+  private invalidateStartRequest(): void {
+    const request = this.startRequest
+    this.startRequest = null
+    request?.controller.abort()
+  }
+
+  private ownsStart(token: AbortSignal): boolean {
+    return this.startRequest?.controller.signal === token && !token.aborted
+  }
+
+  private finishStartPreparation(token: AbortSignal): void {
+    if (this.ownsStart(token)) this.startRequest!.preparing = false
+  }
+
+  /** Both keyboard and typed speech have the same bounded, cancellable readiness. */
+  private async prepareConsecutiveStart(token: AbortSignal): Promise<boolean> {
+    if (!this.beforeConsecutiveStart) return this.ownsStart(token)
     let timeout: ReturnType<typeof setTimeout> | null = null
+    let onAbort: (() => void) | undefined
     try {
       const ready = await Promise.race([
-        this.beforeConsecutiveStart!(),
+        this.beforeConsecutiveStart(),
+        new Promise<false>((resolve) => {
+          onAbort = () => resolve(false)
+          token.addEventListener('abort', onAbort, { once: true })
+          if (token.aborted) resolve(false)
+        }),
         new Promise<false>((resolve) => {
           timeout = setTimeout(() => {
-            this.onMessage?.('通訳の開始準備がタイムアウトしました。接続・残高・音声経路を確認して再試行してください')
+            if (this.ownsStart(token)) {
+              this.onMessage?.('通訳の開始準備がタイムアウトしました。接続・残高・音声経路を確認して再試行してください')
+            }
             resolve(false)
           }, SpeakController.TRANSLATION_START_DEADLINE_MS)
         })
       ])
-      if (!ready) return
-      if (this.state.phase !== 'idle') return
-      this.startConsecutiveRecording()
+      return ready && this.ownsStart(token)
+    } catch (error) {
+      if (this.ownsStart(token)) this.onMessage?.(`通訳の開始準備に失敗: ${(error as Error).message}`)
+      return false
     } finally {
       if (timeout) clearTimeout(timeout)
-      this.translationStartPending = false
+      if (onAbort) token.removeEventListener('abort', onAbort)
     }
   }
 
-  private startConsecutiveRecording(): void {
-    // S35 Phase2: 発話区間の起点(me行の実尺=録音チャンク参照の前提)
-    this.utterStartedWallMs = Date.now()
-    this.utterEndedWallMs = null
-    this.consecutive.startRecording().catch((err: unknown) => {
-      this.onMessage?.(`通訳モードの開始に失敗: ${(err as Error).message}`)
-    })
+  private async startConsecutiveRecording(token: AbortSignal): Promise<void> {
+    try {
+      if (!(await this.prepareConsecutiveStart(token)) || !this.ownsStart(token) || this.phaseNow() !== 'idle') return
+      this.utterStartedWallMs = Date.now()
+      this.utterEndedWallMs = null
+      await this.consecutive.startRecording()
+    } catch (error) {
+      if (this.ownsStart(token)) this.onMessage?.(`通訳モードの開始に失敗: ${(error as Error).message}`)
+    } finally {
+      this.finishStartPreparation(token)
+    }
   }
 
   /** void文脈からの確定処理。失敗時は通知して状態機械をidleへ戻す(R10) */
@@ -436,13 +467,15 @@ export class SpeakController {
   }
 
   /** S6-8: 通訳モード区間の既定入力切替(→仮想マイク)。会議アプリへは無音になり生声が漏れない */
-  private async enterInterpreterRoute(): Promise<boolean> {
+  private async enterInterpreterRoute(token: AbortSignal): Promise<boolean> {
     try {
       const r = await this.route.enter()
+      if (!this.ownsStart(token)) return false
       this.onInterpreterMic?.(r.ok ? r.realMicName : null)
       if (!r.ok && r.reason) this.onMessage?.(`通訳モード: ${r.reason}(AI音声は相手に届きません)`)
       return r.ok
     } catch (err) {
+      if (!this.ownsStart(token)) return false
       this.onMessage?.(`通訳モードの入力切替に失敗: ${(err as Error).message}`)
       return false
     }
@@ -482,17 +515,6 @@ export class SpeakController {
     }
   }
 
-  /**
-   * startRecordingのawait中にstartLive・cancel等が割り込んだかの判定。
-   * 割り込まれていた場合、liveへ遷移済みなら経路はliveが管理するため触らず、
-   * idleへ戻っていたら自分が切り替えた既定入力を復元して破棄する。
-   */
-  private recordingStartSuperseded(generation: number): boolean {
-    if (generation === this.liveStartGeneration && this.state.phase === 'idle') return false
-    if (this.state.phase === 'idle') this.exitInterpreterRoute()
-    return true
-  }
-
   // ---- マイク入力のディスパッチ ----
 
   /** S17-3/S33-4a: マイク音声(mainのネイティブ取込セッション由来)は逐次通訳のみ。
@@ -524,110 +546,107 @@ export class SpeakController {
       )
       return false
     }
-    // Reserve the generation before the first await. Relay admission may wait
-    // on network/authorization while phase is still idle; an intervening
-    // Boost OFF must invalidate that continuation rather than letting it
-    // allocate a newer generation after the revocation.
-    let generation = ++this.liveStartGeneration
-    // S32-4: クラウド非活性(オフライン/キー無し)でも開始しない(既存どおり同時通訳は
-    // クラウド専用=S30-6の判定をクラウド活性まで拡張。実効モードの反映はidle境界=S20-1
-    // なので、切替前の隙間をここで塞ぐ)。engineOverride(デバッグAPI/E2E=S16-4)は
-    // 逃がし弁として素通しする(S16-7のキー無しsimul検証等)
-    const relayReady = this.relay?.configured() ? await this.relay.setMode('simul') : false
-    if (generation !== this.liveStartGeneration || this.phaseNow() === 'live') return false
-    if (!engineOverride && !relayReady && !isCloudSttActive()) {
-      this.onMessage?.(
-        '⚠ クラウドなし(オフラインまたはAPIキー未設定)のため同時通訳を開始できません。接続とAPIキーをご確認ください'
-      )
-      return false
-    }
-    // S8-10(v3): 会話中の任意タイミングでONできる。逐次通訳の実行中は中断(barge-in)して切り替える
-    const interruptedConsecutive = this.phaseNow() !== 'idle'
-    if (interruptedConsecutive) this.cancel()
-    if (interruptedConsecutive) generation = ++this.liveStartGeneration
-    // cancelの復元はdesired-state queueで非同期。実マイク名解決の前に完了を待つ。
-    if (interruptedConsecutive) {
-      await this.route.exit()
-      if (generation !== this.liveStartGeneration || this.phaseNow() !== 'idle') return false
-    }
-    const llm = relayReady ? null : await getLlm('live')
-    if (generation !== this.liveStartGeneration || this.phaseNow() !== 'idle') return false
-    // S16: エンジン解決。realtime=検証済みOpenAIキー必須(従来仕様)/simul=LLMがあれば動く
-    const engine =
-      engineOverride ??
-      (relayReady ? 'realtime' :
-      resolveLiveEngine(config.speak.liveEngine, {
-        hasOpenAiKey: !!llm && !llm.local,
-        hasLlm: !!llm,
-        localMode: getProcessingMode() === 'local'
-      }))
-    if (engine === 'realtime' && !relayReady && (!llm || llm.local)) {
-      this.onMessage?.('同時通訳には検証済みのOpenAIキーが必要です(⚙設定)')
-      return false
-    }
-    if (engine === 'simul' && !llm) {
-      this.onMessage?.('同時通訳にはLLMが必要です(⚙でOpenAIキーを設定するかApple Intelligenceを有効化)')
-      return false
-    }
-
-    // S17-2: 仮想マイクへ既定入力を切り替える前に、直接取込する実マイク名を固定する。
-    // 既定入力が仮想マイクに残留している場合(前回セッションのクラッシュ等)は、
-    // S7-14と同じ思想で実在する実マイクへフォールバックする(固着でliveを不能にしない)
-    const e2eFeedDevice =
-      process.env.JIDO_E2E === '1' ? process.env.JIDO_E2E_FEED_DEVICE?.trim() : undefined
-    let deviceName = e2eFeedDevice ?? ''
-    if (!deviceName) {
-      try {
-        const status = await audioDeviceStatus()
-        const resolved = resolveCaptureDeviceName(
-          status.devices,
-          status.defaultInput,
-          config.virtualMic.candidates,
-          { deadNames: [] }
+    // Admit before any await so cancellation also covers preparation while still idle.
+    let token = this.beginStartRequest()
+    try {
+      // S32-4: クラウド非活性(オフライン/キー無し)でも開始しない(既存どおり同時通訳は
+      // クラウド専用=S30-6の判定をクラウド活性まで拡張。実効モードの反映はidle境界=S20-1
+      // なので、切替前の隙間をここで塞ぐ)。engineOverride(デバッグAPI/E2E=S16-4)は
+      // 逃がし弁として素通しする(S16-7のキー無しsimul検証等)
+      const relayReady = this.relay?.configured() ? await this.relay.setMode('simul') : false
+      if (!this.ownsStart(token) || this.phaseNow() === 'live') return false
+      if (!engineOverride && !relayReady && !isCloudSttActive()) {
+        this.onMessage?.(
+          '⚠ クラウドなし(オフラインまたはAPIキー未設定)のため同時通訳を開始できません。接続とAPIキーをご確認ください'
         )
-        if (!resolved) {
-          this.onMessage?.('同時通訳の実マイクを解決できません(実マイクが見つかりません)')
-          return false
-        }
-        deviceName = resolved
-      } catch (err) {
-        this.onMessage?.(`同時通訳の実マイク解決に失敗: ${(err as Error).message}`)
         return false
       }
-    }
-    if (generation !== this.liveStartGeneration || this.phaseNow() !== 'idle') return false
+      // S8-10(v3): 会話中の任意タイミングでONできる。逐次通訳の実行中は中断(barge-in)して切り替える
+      const interruptedConsecutive = this.phaseNow() !== 'idle'
+      if (interruptedConsecutive) this.cancel()
+      if (interruptedConsecutive) token = this.beginStartRequest()
+      // cancelの復元はdesired-state queueで非同期。実マイク名解決の前に完了を待つ。
+      if (interruptedConsecutive) {
+        await this.route.exit()
+        if (!this.ownsStart(token) || this.phaseNow() !== 'idle') return false
+      }
+      const llm = relayReady ? null : await getLlm('live')
+      if (!this.ownsStart(token) || this.phaseNow() !== 'idle') return false
+      // S16: エンジン解決。realtime=検証済みOpenAIキー必須(従来仕様)/simul=LLMがあれば動く
+      const engine =
+        engineOverride ??
+        (relayReady ? 'realtime' :
+        resolveLiveEngine(config.speak.liveEngine, {
+          hasOpenAiKey: !!llm && !llm.local,
+          hasLlm: !!llm,
+          localMode: getProcessingMode() === 'local'
+        }))
+      if (engine === 'realtime' && !relayReady && (!llm || llm.local)) {
+        this.onMessage?.('同時通訳には検証済みのOpenAIキーが必要です(⚙設定)')
+        return false
+      }
+      if (engine === 'simul' && !llm) {
+        this.onMessage?.('同時通訳にはLLMが必要です(⚙でOpenAIキーを設定するかApple Intelligenceを有効化)')
+        return false
+      }
 
-    const interpreterRouteReady = await this.enterInterpreterRoute()
-    if (generation !== this.liveStartGeneration || this.phaseNow() !== 'idle') {
-      // stopLiveが非同期開始待ちを取り消した場合も、既に切り替えた入力は必ず復元する。
-      if (this.phaseNow() === 'idle') await this.restoreInterpreterRoute()
-      return false
-    }
-    // 同時通訳では仮想マイクが安全境界そのもの。経路を確認できない状態で
-    // liveを公開すると、生声を相手へ漏らしながら「AI訳を送出中」と表示してしまう。
-    // relayの料金laneも安価なListenへ戻し、明示的な再試行を待つ。
-    if (!interpreterRouteReady) {
-      this.onMessage?.('同時通訳の音声出力を準備できませんでした。音声セットアップを確認してください。')
-      return false
-    }
-    this.live.prepare(deviceName, engine, llm, getProcessingMode())
-    this.consecutive.clearPending()
-    this.consecutive.resetRealtimeText()
-    try {
-      this.live.createSession()
-      this.setState({ phase: 'live', text: '' })
-      this.live.startContextRefresh()
-      // 開始が無通知だと「押しても何も起きない」ように見える(実地フィードバック)ため明示する
-      this.onMessage?.('🌐 同時通訳ON: AI訳を相手へ送出します')
-      this.armVirtualMicHealthCheck()
-      return true
-    } catch (err) {
-      this.onMessage?.(`同時通訳の開始に失敗: ${(err as Error).message}`)
-      this.rt = null
-      this.live.closeSession()
-      this.exitInterpreterRoute()
-      this.setState({ phase: 'idle' })
-      return false
+      // S17-2: 仮想マイクへ既定入力を切り替える前に、直接取込する実マイク名を固定する。
+      // 既定入力が仮想マイクに残留している場合(前回セッションのクラッシュ等)は、
+      // S7-14と同じ思想で実在する実マイクへフォールバックする(固着でliveを不能にしない)
+      const e2eFeedDevice =
+        process.env.JIDO_E2E === '1' ? process.env.JIDO_E2E_FEED_DEVICE?.trim() : undefined
+      let deviceName = e2eFeedDevice ?? ''
+      if (!deviceName) {
+        try {
+          const status = await audioDeviceStatus()
+          const resolved = resolveCaptureDeviceName(
+            status.devices,
+            status.defaultInput,
+            config.virtualMic.candidates,
+            { deadNames: [] }
+          )
+          if (!resolved) {
+            this.onMessage?.('同時通訳の実マイクを解決できません(実マイクが見つかりません)')
+            return false
+          }
+          deviceName = resolved
+        } catch (err) {
+          this.onMessage?.(`同時通訳の実マイク解決に失敗: ${(err as Error).message}`)
+          return false
+        }
+      }
+      if (!this.ownsStart(token) || this.phaseNow() !== 'idle') return false
+
+      const interpreterRouteReady = await this.enterInterpreterRoute(token)
+      if (!this.ownsStart(token) || this.phaseNow() !== 'idle') return false
+      // 同時通訳では仮想マイクが安全境界そのもの。経路を確認できない状態で
+      // liveを公開すると、生声を相手へ漏らしながら「AI訳を送出中」と表示してしまう。
+      // relayの料金laneも安価なListenへ戻し、明示的な再試行を待つ。
+      if (!interpreterRouteReady) {
+        this.onMessage?.('同時通訳の音声出力を準備できませんでした。音声セットアップを確認してください。')
+        return false
+      }
+      this.live.prepare(deviceName, engine, llm, getProcessingMode())
+      this.consecutive.clearPending()
+      this.consecutive.resetRealtimeText()
+      try {
+        this.live.createSession()
+        this.setState({ phase: 'live', text: '' })
+        this.live.startContextRefresh()
+        // 開始が無通知だと「押しても何も起きない」ように見える(実地フィードバック)ため明示する
+        this.onMessage?.('🌐 同時通訳ON: AI訳を相手へ送出します')
+        this.armVirtualMicHealthCheck()
+        return true
+      } catch (err) {
+        this.onMessage?.(`同時通訳の開始に失敗: ${(err as Error).message}`)
+        this.rt = null
+        this.live.closeSession()
+        this.exitInterpreterRoute()
+        this.setState({ phase: 'idle' })
+        return false
+      }
+    } finally {
+      this.finishStartPreparation(token)
     }
   }
 
@@ -638,31 +657,35 @@ export class SpeakController {
    * ネイティブ経路復元と録音writer closeの後だけにする。
    */
   async stopLive(): Promise<void> {
-    this.liveStartGeneration += 1
-    if (this.phaseNow() !== 'live') {
-      // public phaseがidleでも、開始処理がroute.enter待ちまで進んでいる場合がある。
-      // OFFはその遅延継続を失効させたうえで、実マイク復元も確認する。
-      if (this.phaseNow() === 'idle') await this.releaseAudioRoute()
-      return
+    const token = this.beginStartRequest()
+    try {
+      if (this.phaseNow() !== 'live') {
+        // public phaseがidleでも、開始処理がroute.enter待ちまで進んでいる場合がある。
+        // OFFはその遅延継続を失効させたうえで、実マイク復元も確認する。
+        if (this.phaseNow() === 'idle') await this.releaseAudioRoute()
+        return
+      }
+      this.live.clearReconnect()
+      this.live.resetFailures()
+      this.rt = null
+      this.live.closeSession()
+      // ユーザーのOFFは「今すぐ生声」の命令。残音をドレインすると
+      // OFF後もAI音声が相手へ送出されるため、ここは明示的にabortする。
+      this.playback.endStream(true)
+      const terminal = await Promise.allSettled([
+        this.aiAudio.closeLive(),
+        this.restoreInterpreterRoute()
+      ])
+      // live session/cloud audioはrouteの成否と独立にterminalへ進める。
+      // routeが不明でもswitchをONのまま残す方が危険なので、非liveを公開し、
+      // 「生声へ復帰」の成功文言だけを抑止して呼出し元へ部分失敗を返す。
+      if (this.ownsStart(token)) this.setState({ phase: 'idle' })
+      const failed = terminal.find((result): result is PromiseRejectedResult => result.status === 'rejected')
+      if (failed) throw failed.reason
+      if (this.ownsStart(token)) this.onMessage?.('同時通訳OFF: 生声のみに戻しました')
+    } finally {
+      this.finishStartPreparation(token)
     }
-    this.live.clearReconnect()
-    this.live.resetFailures()
-    this.rt = null
-    this.live.closeSession()
-    // ユーザーのOFFは「今すぐ生声」の命令。残音をドレインすると
-    // OFF後もAI音声が相手へ送出されるため、ここは明示的にabortする。
-    this.playback.endStream(true)
-    const terminal = await Promise.allSettled([
-      this.aiAudio.closeLive(),
-      this.restoreInterpreterRoute()
-    ])
-    // live session/cloud audioはrouteの成否と独立にterminalへ進める。
-    // routeが不明でもswitchをONのまま残す方が危険なので、非liveを公開し、
-    // 「生声へ復帰」の成功文言だけを抑止して呼出し元へ部分失敗を返す。
-    this.setState({ phase: 'idle' })
-    const failed = terminal.find((result): result is PromiseRejectedResult => result.status === 'rejected')
-    if (failed) throw failed.reason
-    this.onMessage?.('同時通訳OFF: 生声のみに戻しました')
   }
 
   /**
@@ -708,8 +731,18 @@ export class SpeakController {
 
   /** Speakバーからの直接発話 */
   async commitText(text: string): Promise<void> {
-    if (this.beforeConsecutiveStart && !(await this.beforeConsecutiveStart())) return
-    await this.consecutive.commitText(text)
+    if (this.phaseNow() === 'recording' || this.phaseNow() === 'live') return
+    let token = this.beginStartRequest()
+    try {
+      if (!(await this.prepareConsecutiveStart(token)) || !this.ownsStart(token)) return
+      // Keep current playback while readiness is checked. Admission replaces it
+      // synchronously, so a late permission can never cancel a newer utterance.
+      this.cancel()
+      token = this.beginStartRequest()
+      await this.consecutive.commitText(text)
+    } finally {
+      this.finishStartPreparation(token)
+    }
   }
 
   /**
@@ -741,8 +774,8 @@ export class SpeakController {
     }
   }
 
-  private cancelNow(closeLiveRecording = true): Promise<void> {
-    this.liveStartGeneration += 1
+  private cancelNow(closeLiveRecording = true, end: DeliveryEnd = 'aborted'): Promise<void> {
+    this.invalidateStartRequest()
     this.live.clearReconnect()
     this.consecutive.invalidateCurrentUtterance()
     // S35 Phase2: 録音中の中断は中断時刻を発話区間の終端にする(flushの記録より先に確定)
@@ -767,9 +800,11 @@ export class SpeakController {
     // barge-in: TTS・ストリームとも即時停止(旧: DONE{abort:true}+renderer stopTts)
     this.playback.abortAll()
     // S4-6: 中断として決着(abort前に観測済みの再生位置で実送出分を確定する)
-    this.settleDelivery('aborted')
+    this.settleDelivery(end)
     const sttClose = this.consecutive.closeStt()
     this.consecutive.releaseFinalWaiter()
+    // Preparation can own a pending route even before a public non-idle phase.
+    if (this.phaseNow() === 'idle') this.exitInterpreterRoute()
     this.setState({ phase: 'idle' })
     return wasLive && closeLiveRecording
       ? Promise.all([sttClose, this.aiAudio.closeLive()]).then(() => undefined)
@@ -803,7 +838,7 @@ export class SpeakController {
   /** S11-7 live swap: 旧sessionの新規入力/未送出responseだけを先に停める。 */
   stopLiveInputForLanguageSwap(): void {
     if (this.state.phase !== 'live') return
-    this.liveStartGeneration += 1
+    this.invalidateStartRequest()
     this.live.clearReconnect()
     this.live.resetFailures()
     this.rt = null
@@ -1074,20 +1109,12 @@ export class SpeakController {
   }
 
   private recoverFromTimeout(): void {
-    this.live.clearReconnect()
-    this.live.closeSession()
-    this.consecutive.cancelTts()
-    this.consecutive.clearPending()
-    const rt = this.rt
-    this.rt = null
-    rt?.close()
-    void this.consecutive.closeStt().catch(() => undefined)
-    this.consecutive.releaseFinalWaiter()
-    this.playback.abortAll()
-    // S4-6: 停滞として決着(1バイトも再生されていなければログに⚠未送出が残る=AP-19の可視化)
-    this.settleDelivery('stalled')
     const stalledPhase = this.state.phase
-    this.setState({ phase: 'idle' })
+    // The same terminal path invalidates starts and utterance scopes before
+    // any cleanup await. Recovery must not leave a second way to revive work.
+    void this.cancelNow(true, 'stalled').catch((error: unknown) => {
+      this.onMessage?.(`通訳の停止処理に失敗: ${(error as Error).message}`)
+    })
     // S31-5改(S33-4b): 旧「rendererが再生しなかった」事故クラスは再生のmain移設で消滅した。
     // 残る同型はネイティブ再生の完了未達(ヘルパーの停滞・デバイス異常)なので原因を明示する
     const playbackNeverAcked = stalledPhase === 'speaking' && this.playbackAckAt < this.ttsSentAt

@@ -38,7 +38,7 @@ interface FakePlayer {
 function makeHarness(opts: {
   devices?: Array<{ name: string; inputs: number; outputs: number }>
   retryMs?: number
-  diagnostics?: NinjaMicWriterDiagnosticsV1[]
+  diagnostics?: Array<NinjaMicWriterDiagnosticsV1 | Promise<NinjaMicWriterDiagnosticsV1>>
 } = {}): {
   playback: SpeakPlayback
   players: FakePlayer[]
@@ -449,5 +449,40 @@ describe('S33-4b shouldAcceptSpeakChunk(done直後の遅延chunk破棄。旧rend
     expect(shouldAcceptSpeakChunk(null, 1_000)).toBe(true)
     expect(shouldAcceptSpeakChunk(1_000, 1_499)).toBe(false)
     expect(shouldAcceptSpeakChunk(1_000, 1_500)).toBe(true)
+  })
+})
+
+describe('S43/S52 再生完了の診断待ちも発話の所有権に従う', () => {
+  const diag = (counter: bigint): NinjaMicWriterDiagnosticsV1 => ({
+    abiVersion: 1, byteSize: 32, phase: 'Owned', ownerClientId: 7,
+    ownerGeneration: 9, ownerProcessId: 1234, committedFrameCounter: counter
+  })
+  it.each(['tts', 'stream'] as const)('%s: 旧診断の完了は取消後の新しい再生を終了させない', async (lane) => {
+    let resolve!: (value: NinjaMicWriterDiagnosticsV1) => void
+    const old = new Promise<NinjaMicWriterDiagnosticsV1>(done => { resolve = done })
+    const h = makeHarness({ diagnostics: [diag(0n), old, diag(100n), diag(200n)] })
+    const wav = Buffer.from(pcm16ToWav(new Int16Array(160), 16_000))
+    if (lane === 'tts') await h.playback.playTts(wav)
+    else { h.playback.pushStreamChunk(chunk()); await flush(); h.playback.endStream(false) }
+    h.players[0].handlers.onDrained({ playedFrames: 160 })
+    h.playback.abortAll()
+    await h.playback.playTts(wav)
+    const before = h.terminalFacts.length
+    resolve(diag(50n))
+    await flush()
+    expect(h.terminalFacts).toHaveLength(before)
+    expect(h.onTtsDone).not.toHaveBeenCalled()
+    expect(h.onStreamDrained).not.toHaveBeenCalled()
+    h.players[1].handlers.onDrained({ playedFrames: 160 })
+    await flush()
+    expect(h.onTtsDone).toHaveBeenCalledOnce()
+    h.playback.abortAll()
+  })
+  it('プレイヤー不在時の遅延完了もcancelで失効する', async () => {
+    const h = makeHarness()
+    h.playback.endStream(false)
+    h.playback.abortAll()
+    await flush()
+    expect(h.onStreamDrained).not.toHaveBeenCalled()
   })
 })

@@ -6,6 +6,12 @@ const { openaiStart, whisperStart } = vi.hoisted(() => ({
   whisperStart: vi.fn()
 }))
 
+// Provider choice tests use controlled local readiness, never this Mac's XPC/assets.
+vi.mock('../src/main/pipeline/stt/appleSpeech', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../src/main/pipeline/stt/appleSpeech')>(),
+  probeAppleSpeechReadiness: vi.fn(async () => 'unknown')
+}))
+
 vi.mock('../src/main/pipeline/stt/openaiSpeech', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/main/pipeline/stt/openaiSpeech')>()
   return {

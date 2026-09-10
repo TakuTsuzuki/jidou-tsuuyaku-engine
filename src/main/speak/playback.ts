@@ -93,6 +93,7 @@ export interface SpeakPlaybackDeps {
 export class SpeakPlayback {
   private stream: SpeakPlayerLike | null = null
   private streamActive = false
+  private streamCompletionGeneration = 0
   private notifyOnDrained = false
   private pending: Buffer[] = []
   private pendingBytes = 0
@@ -133,6 +134,7 @@ export class SpeakPlayback {
     if (!shouldAcceptSpeakChunk(this.lastDoneAt, Date.now())) {
       return { accepted: false, routedToMeeting: false, admission: 'closed' }
     }
+    if (!this.streamActive) this.streamCompletionGeneration++
     this.streamActive = true
     for (let i = 0; i < samples.length; i++) {
       const a = Math.abs(samples[i] / 32_768)
@@ -171,6 +173,7 @@ export class SpeakPlayback {
     this.clearRetry()
     const player = this.stream
     if (abort) {
+      this.streamCompletionGeneration++
       this.notifyOnDrained = false
       this.endAfterSpawn = false
       this.pending = []
@@ -202,7 +205,10 @@ export class SpeakPlayback {
     this.pendingBytes = 0
     this.stream = null
     this.deps.onTerminalFact?.({ kind: 'undelivered', lastFact: 'none', reason: 'no-route' })
-    queueMicrotask(() => this.deps.onStreamDrained())
+    const completionGeneration = this.streamCompletionGeneration
+    queueMicrotask(() => {
+      if (completionGeneration === this.streamCompletionGeneration) this.deps.onStreamDrained()
+    })
   }
 
   /** barge-in: 両レーンを即時停止する(完了通知は出さない=呼び出し側がidleへ遷移する) */
@@ -220,9 +226,11 @@ export class SpeakPlayback {
     const parsed = parseWavPcm16(bytes)
     if (!parsed) {
       this.deps.onMessage?.('TTS音声の形式を解析できないため再生できません(相手に届きません)')
-      queueMicrotask(() => this.deps.onTerminalFact?.({
-        kind: 'undelivered', lastFact: 'none', reason: 'route-closed'
-      }))
+      queueMicrotask(() => {
+        if (generation === this.ttsGeneration) this.deps.onTerminalFact?.({
+          kind: 'undelivered', lastFact: 'none', reason: 'route-closed'
+        })
+      })
       this.completeTtsSoon(generation)
       return { routedToMeeting: false }
     }
@@ -458,7 +466,9 @@ export class SpeakPlayback {
     this.rolloverCounters()
     const notify = this.notifyOnDrained
     this.notifyOnDrained = false
-    if (notify) this.publishTerminal(this.streamWriterBaseline, generationOf(this.generation), playedFrames, ninjaMicWrite, () => this.deps.onStreamDrained())
+    const completionGeneration = this.streamCompletionGeneration
+    if (notify) this.publishTerminal(this.streamWriterBaseline, this.generation, playedFrames, ninjaMicWrite,
+      () => completionGeneration === this.streamCompletionGeneration, () => this.deps.onStreamDrained())
   }
 
   private onStreamExit(player: SpeakPlayerLike, info: { reason: string }): void {
@@ -529,7 +539,8 @@ export class SpeakPlayback {
     if (this.tts !== player || generation !== this.ttsGeneration || this.ttsCompleted) return
     this.ttsCompleted = true
     this.tts = null
-    this.publishTerminal(this.ttsWriterBaseline, generation, playedFrames, ninjaMicWrite, () => this.deps.onTtsDone())
+    this.publishTerminal(this.ttsWriterBaseline, generation, playedFrames, ninjaMicWrite,
+      () => generation === this.ttsGeneration, () => this.deps.onTtsDone())
   }
 
   private failTts(player: SpeakPlayerLike, generation: number): void {
@@ -557,6 +568,7 @@ export class SpeakPlayback {
     playbackGeneration: number,
     playedFrames: number,
     ninjaMicWrite: NinjaMicPayloadCorrelation | undefined,
+    ownsCompletion: () => boolean,
     done: () => void
   ): void {
     if (ninjaMicWrite?.kind === 'payload-committed') {
@@ -584,6 +596,7 @@ export class SpeakPlayback {
       return
     }
     void this.readWriterDiagnostics().then((after) => {
+      if (!ownsCompletion()) return
       let fact: PlaybackTerminalFact
       if (!before || !after) {
         fact = { kind: 'playback-completed', playbackGeneration, playedFrames, routeProof: 'diagnostics-unavailable' }
@@ -614,7 +627,6 @@ export class SpeakPlayback {
   }
 }
 
-const generationOf = (generation: number): number => generation
 
 /** インタリーブPCM16をモノラルへ(各フレームの全chを平均)。TTSの非モノラルWAV対策 */
 function downmixToMono(data: Buffer, channels: number): Buffer {

@@ -134,3 +134,13 @@ describe('S49 mixed-language recovery', () => {
     expect(calls).toBe(alwaysWrong ? 4 : 2)
   })
 })
+
+it('S49 再訪後に同じ決定を再採用した原発言を重複として消さない', async () => {
+  const source = [segment('first', 'S1', '十月一日に公開することで合意しました。', 0),
+    segment('withdrawal', 'S2', '十月一日公開は撤回します。', 300_000),
+    segment('reinstated', 'S1', '十月一日に公開することで合意しました。', 600_000)]
+  const create = async () => ({ choices: [{ message: { content: '{}' } }] })
+  const generator = new DetailedMinutesGenerator({ local: true, qualityModel: 'fake', client: { chat: { completions: { create } } } } as never)
+  const { evidence } = await generator.generateDocument(source, brief, 'ja')
+  expect(evidence.map(e => e.segmentId)).toEqual(['first', 'withdrawal', 'reinstated'])
+})

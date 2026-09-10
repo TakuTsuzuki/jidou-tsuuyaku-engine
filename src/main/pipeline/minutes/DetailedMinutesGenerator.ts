@@ -567,10 +567,10 @@ export class DetailedMinutesGenerator {
     for (const segment of [...segments].filter((entry) => entry.isFinal).sort(compareTranscriptSegments)) {
       const text = segment.text.trim()
       if (!text) continue
-      // 壊れたSTTが同一話者の文を繰り返しても、詳細生成の材料を汚染しない。
-      if (evidence.some((entry) =>
-        entry.speaker === segment.speaker && minutesTextsEquivalent(entry.text, text)
-      )) continue
+      // Adjacent STT echoes may collapse. A later repeated decision after other
+      // discussion is new evidence (for example, a withdrawn plan reinstated).
+      const previous = evidence.at(-1)
+      if (previous?.speaker === segment.speaker && minutesTextsEquivalent(previous.text, text)) continue
       evidence.push({
         evidenceId: `E${evidence.length + 1}`,
         segmentId: segment.id,

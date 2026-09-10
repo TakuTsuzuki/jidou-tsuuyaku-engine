@@ -461,3 +461,25 @@ Personal PR #3はmaster `26fcbda56961b36dc394e2db0d3a210d0aaa6807`へsquashマ�
 同期タグ`upstream-engine-6284ed11d154`をPersonalマージcommitへpushした。両repoの必須CIはPASS。
 Personalは23 files/222 tests、typecheck、compile、boundary、bundle-only preflight PASS。
 実機インストールは未更新。稼働中の通常終了・保存についてユーザーの回答を待ち、S63の再検証と更新を継続する。
+
+
+## 2026-09-10 — 区間をまたぐ撤回の再現と不採用の試行
+
+`codex/meeting-runtime-rebuild`で架空の8発言（論理時刻0〜35分、実35分soakではない）を3 source chunkへ分け、
+実Apple FMに渡した。冒頭の「十月一日公開・予算百万円」に対し後半で「十月一日公開を撤回・公開日未定・予算維持」と発言する。
+`scripts/verify-live-minutes-quality-local.ts --revisit`が再現入口。ユーザーの実会議本文は使っていない。
+
+基準runは109,314msで8話題を生成したが、撤回済み公開日が決定事項に残った。
+日本語summaryへの短い英文混入も観測した。単なる根拠IDの存在やtopic数の合格では、この誤りを検出できない。
+
+後続の原文と候補の原文を`minutes-check-v1`で照合する試行は165,180ms・10要求・未要約0だった。
+公開日は削除できた一方、変更のない予算を含む項目や未解決の問いも削除した。
+「公開日が消えた」だけを期待するassertionは合格してしまったが、全出力の点検で不採用にした。
+主張を日本語の単一命題にした4件の追加試行でも、予算維持と保存先未定を変更済みと誤判定した。
+原文引用・理由・状態enumを順に生成するnative schemaの追加試行も、4件すべてをsupersededとして不合格だった。
+追加照合処理とnative schemaは本番差分から撤去した。既存の保存時最終編集も意味の保証とは扱わない。
+
+今回残した修正は、短い英文混入の検出と、別発言を挟んだ同一原文の再採用を重複除去しない変更。
+変更のない予算・未決事項を保ったまま撤回を反映する機能は未解決であり、実装済みとは記載しない。
+合成出力は`/tmp/live-minutes-revisit-native.json`、追加実験は`/tmp/minutes-revision-probe.json`と
+`/tmp/minutes-revision-enum-probe.json`。前者は最後の照合試行の結果であり基準runの成功証拠ではない。

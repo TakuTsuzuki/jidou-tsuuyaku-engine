@@ -23,6 +23,9 @@ export function minutesProseLanguageMismatch(text: string, lang: Lang, source = 
   return prose.split(/[。！？.!?\n]/u).some((sentence) => {
     const words = sentence.match(/[A-Za-z]+(?:['’-][A-Za-z]+)*/gu) ?? []
     const local = allowed.reduce((count, name) => count + (sentence.match(scripts[name as keyof typeof scripts])?.length ?? 0), 0)
+    const englishSentence = /\b[a-z]+(?:['’-][a-z]+)?\s+(?:is|are|was|were|will|has|have)\s+[a-z]+\b/u.test(sentence)
+    if (englishSentence) return true
+    if (local === 0 && words.length >= 2 && words.every(word => /^[a-z]+(?:['’-][a-z]+)*$/u.test(word))) return true
     const foreignClause = words.length >= 6 || (local === 0 && (words.length >= 3 ||
       (words.length >= 2 && /\b(?:we|they|this|that|the|is|are|was|were|will|has|have)\b/iu.test(sentence))))
     return foreignClause && words.join('').length > local

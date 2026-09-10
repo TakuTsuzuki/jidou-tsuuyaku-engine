@@ -12,7 +12,7 @@ import {
   stopAllServers,
   type WhisperPoolConfig
 } from '../src/main/pipeline/stt/serverPool'
-import { AppleTranslator } from '../src/main/pipeline/translate/appleMt'
+import { AppleTranslator, type AppleMtAttemptTiming } from '../src/main/pipeline/translate/appleMt'
 import type { Lang } from '../src/shared/types'
 import type { SttSession } from '../src/main/pipeline/stt/SttProvider'
 import {
@@ -362,8 +362,10 @@ async function translateAccepted(
     } catch {
       failures++
       continue
+    } finally {
+      // Failed and retried requests also made the user wait.
+      maxLatencyMs = Math.max(maxLatencyMs, performance.now() - startedAt)
     }
-    maxLatencyMs = Math.max(maxLatencyMs, performance.now() - startedAt)
     if (translated.trim().length === 0) {
       failures++
       continue
@@ -607,6 +609,9 @@ async function runLocal(cli: Cli): Promise<ReplayReport> {
     helperSrc: resolve('scripts/translate-apple.swift'),
     helperBin: resolve(cli.translateBin!),
     lane: 'corpus-remote',
+    ...(process.env.JIDO_LOCAL_CORPUS_DIAGNOSTICS === '1' ? { onAttemptTiming: (timing: AppleMtAttemptTiming) => {
+      process.stderr.write(JSON.stringify({ kind: 'translation-attempt', lane: 'remote', ...timing }) + '\n')
+    } } : {}),
     isPackaged: true
   })
   const meTranslator = new AppleTranslator({
@@ -614,6 +619,9 @@ async function runLocal(cli: Cli): Promise<ReplayReport> {
     helperSrc: resolve('scripts/translate-apple.swift'),
     helperBin: resolve(cli.translateBin!),
     lane: 'corpus-me',
+    ...(process.env.JIDO_LOCAL_CORPUS_DIAGNOSTICS === '1' ? { onAttemptTiming: (timing: AppleMtAttemptTiming) => {
+      process.stderr.write(JSON.stringify({ kind: 'translation-attempt', lane: 'me', ...timing }) + '\n')
+    } } : {}),
     isPackaged: true
   })
   const originalFetch = globalThis.fetch

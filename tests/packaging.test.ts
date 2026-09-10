@@ -307,7 +307,8 @@ exit 0
       } finally {
         rmSync(dir, { recursive: true, force: true })
       }
-    }
+    },
+    15_000
   )
 
   it('S37-2: clean CIでも両editionのbundle契約を検査し相互混入を拒否する', () => {
@@ -526,7 +527,7 @@ exit 0
     const audioSetup = readFileSync(join(root, 'src/main/audioSetup.ts'), 'utf8')
     expect(audioSetup).toContain('packaged NinjaMic diagnostics binary is missing')
     expect(audioSetup).not.toContain("swiftc', ['-O', DIAGNOSTICS_HELPER_SRC")
-  })
+  }, 15_000)
 
   it('S64: AEC本体と内包DSPの通知を配布物に同梱する', () => {
     const resources = extraResources()

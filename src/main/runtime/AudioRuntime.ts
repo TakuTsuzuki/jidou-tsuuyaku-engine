@@ -762,7 +762,7 @@ export async function resetThread(): Promise<void> {
  */
 export function bootMicSession(): void {
   // S9-6/S47: 配布用debugは読み取り専用・内容非保持。
-  // 音声WAVはRecordingCoordinatorの会議単位opt-in経路だけが書き込む。
+  // 音声WAVはsetRecordingの会議単位opt-inを経てListenPipelineとAiAudioRecorderが書き込む。
   if (process.env.JIDO_DEBUG === '1') {
     console.log('[debug] content-free observation enabled (GET /state: state, counts, error class only)')
   }

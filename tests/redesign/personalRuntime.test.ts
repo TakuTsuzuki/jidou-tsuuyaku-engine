@@ -4,7 +4,6 @@ import {
   MeetingRuntimeCoordinator,
   type MeetingRuntimeDeps
 } from '../../src/main/runtime/MeetingRuntimeCoordinator'
-import { RecordingCoordinator, type RecordingAuthorization } from '../../src/main/runtime/RecordingCoordinator'
 import { UtteranceScope } from '../../src/main/runtime/UtteranceScope'
 import { bindSpeechTerminalOutcome } from '../../src/main/kernel/outcome'
 import { decodeNinjaMicWriterDiagnosticsV1 } from '../../src/main/audio/NinjaMicWriterDiagnostics'
@@ -223,40 +222,6 @@ describe('0.3 P22 utterance epochs and delivery semantics', () => {
     expect(bindSpeechTerminalOutcome('u1', { kind: 'future-success' } as never)).toEqual({
       effectKey: 'u1', kind: 'failed', retryable: false, reason: 'invariant-violation'
     })
-  })
-})
-
-describe('0.3 P24 recording authorization and OFF barrier', () => {
-  const auth = (meetingId = 'm'): RecordingAuthorization => ({
-    meetingId, policyVersion: 'recording-v1', locale: 'ja-JP', storageMode: 'local',
-    providerMode: 'none', attestedAt: '2026-08-28T00:00:00.000Z'
-  })
-
-  it('defaults OFF and refuses missing or mismatched authorization', async () => {
-    const coordinator = new RecordingCoordinator({ meetingId: 'm', meetingEpoch: 1, policyVersion: 'recording-v1', openWriter: vi.fn() })
-    await expect(coordinator.enable(null)).resolves.toMatchObject({ ok: false, reason: 'authorization-required' })
-    await expect(coordinator.enable(auth('other'))).resolves.toMatchObject({ ok: false, reason: 'meeting-mismatch' })
-    expect(coordinator.snapshot().state).toBe('Off')
-  })
-
-  it('atomically detaches all channels before awaiting close and re-enable uses new parts', async () => {
-    const closeGates = new Map<string, ReturnType<typeof deferred<void>>>()
-    const writes: string[] = []
-    const coordinator = new RecordingCoordinator({
-      meetingId: 'm', meetingEpoch: 1, policyVersion: 'recording-v1',
-      openWriter: async (part) => {
-        const gate = deferred<void>(); closeGates.set(`${part.recordingEpoch}:${part.channel}`, gate)
-        return { append: () => writes.push(`${part.recordingEpoch}:${part.channel}`), close: () => gate.promise }
-      }
-    })
-    await expect(coordinator.enable(auth())).resolves.toMatchObject({ ok: true, partNumber: 1 })
-    expect(coordinator.append('remote', new Uint8Array([1]))).toBe(true)
-    const stopping = coordinator.disable(false)
-    expect(coordinator.append('remote', new Uint8Array([2]))).toBe(false)
-    for (const gate of closeGates.values()) gate.resolve()
-    await expect(stopping).resolves.toMatchObject({ ok: true, state: 'Off' })
-    await expect(coordinator.enable(auth())).resolves.toMatchObject({ ok: true, partNumber: 2 })
-    expect(writes).toEqual(['1:remote'])
   })
 })
 
