@@ -2,7 +2,6 @@ export type E2eProfileKind = 'cloud' | 'local'
 
 export interface E2eProfilePlan {
   kind: E2eProfileKind
-  translationRequired: boolean
   devEnv: NodeJS.ProcessEnv
 }
 
@@ -18,7 +17,6 @@ export function resolveE2eProfile(
   if (value === 'local') {
     return {
       kind: 'local',
-      translationRequired: true,
       devEnv: {
         JIDO_PROCESSING_MODE: 'local',
         ...(offline ? { ELECTRON_DISABLE_SANDBOX: '1' } : {})
@@ -27,7 +25,7 @@ export function resolveE2eProfile(
   }
   // S30-6: cloudプロファイルもモードを明示固定する。保存設定がlocalのままだと
   // 同時通訳(V8)がS30-6のガードで拒否され、cloud経路の検証が成立しない
-  return { kind: 'cloud', translationRequired: false, devEnv: { JIDO_PROCESSING_MODE: 'cloud' } }
+  return { kind: 'cloud', devEnv: { JIDO_PROCESSING_MODE: 'cloud' } }
 }
 
 /** local結果だけをcloud結果と見分けられる名前にする。 */
