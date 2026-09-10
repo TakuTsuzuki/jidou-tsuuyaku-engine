@@ -21,8 +21,8 @@ export class CloudHealthMonitor {
   private state: CloudHealthState = initialCloudHealthState()
   private timer: NodeJS.Timeout | null = null
   private started = false
-  private probing = false
-  private lastNotified: boolean | null = null
+  private probe: AbortController | null = null
+  private lastNotified: string | null = null
   private readonly listeners: Array<(active: boolean) => void> = []
 
   constructor(private readonly timings: CloudHealthTimings = config.cloudHealth) {}
@@ -63,6 +63,8 @@ export class CloudHealthMonitor {
 
   stop(): void {
     this.started = false
+    this.probe?.abort()
+    this.probe = null
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
   }
@@ -73,6 +75,8 @@ export class CloudHealthMonitor {
    * キーが存在する場合はクラウド前提で即時通知し、続いて到達性を再probeする。
    */
   refresh(): void {
+    this.probe?.abort()
+    this.probe = null
     this.state = initialCloudHealthState()
     this.emitIfChanged()
     if (!this.started) return
@@ -91,8 +95,9 @@ export class CloudHealthMonitor {
   }
 
   private async probeNow(): Promise<void> {
-    if (this.probing) return
-    this.probing = true
+    if (this.probe) return
+    const probe = new AbortController()
+    this.probe = probe
     let ok = false
     let cause: CloudProbeFailureCause = 'service'
     try {
@@ -101,7 +106,7 @@ export class CloudHealthMonitor {
       const res = await fetch(config.cloudHealth.probeUrl, {
         method: 'GET',
         headers: { Authorization: `Bearer ${apiKey}` },
-        signal: AbortSignal.timeout(config.cloudHealth.probeTimeoutMs)
+        signal: AbortSignal.any([probe.signal, AbortSignal.timeout(config.cloudHealth.probeTimeoutMs)])
       })
       ok = res.ok
       if (!ok && (res.status === 401 || res.status === 403)) cause = 'credential'
@@ -109,9 +114,9 @@ export class CloudHealthMonitor {
       ok = false
       // fetch throws (no DNS / no route / timeout) = this machine cannot reach the network.
       cause = (err as Error)?.message === 'provider_credential_missing' ? 'service' : 'network'
-    } finally {
-      this.probing = false
     }
+    if (this.probe !== probe) return
+    this.probe = null
     if (!this.started) return
     const { state } = reduceCloudHealth(this.state, ok ? 'probe-ok' : 'probe-fail', this.timings, cause)
     this.state = state
@@ -127,8 +132,12 @@ export class CloudHealthMonitor {
 
   private emitIfChanged(): void {
     const active = this.isActive()
-    if (active === this.lastNotified) return
-    this.lastNotified = active
+    const entry = this.boostEntry()
+    // Checking, missing credentials, and network failure are all inactive but
+    // require different user actions. Do not collapse them to one boolean.
+    const key = entry.kind === 'ready' ? 'ready' : JSON.stringify(entry)
+    if (key === this.lastNotified) return
+    this.lastNotified = key
     for (const cb of this.listeners) cb(active)
   }
 }

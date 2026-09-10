@@ -1,3 +1,4 @@
+import { uiText } from '@shared/uiLanguage'
 import { LANG_LABEL, type Lang, type TranscriptSegment, type TranslationTerminalOutcome, type UiLanguage } from './types'
 
 /**
@@ -75,7 +76,7 @@ export function classifyTranslationFailure(error: unknown): TranslationFailure {
 
 /** One short user-facing sentence per closed reason; never a raw error message. */
 export function translationFailureText(reason: TranslationFailureReason, language: UiLanguage): string {
-  const t = (ja: string, en: string): string => language === 'ja' ? ja : en
+  const t = uiText.bind(null, language)
   switch (reason) {
     case 'dependency-unavailable': return t('接続できず訳せませんでした', 'Could not connect to translate')
     case 'rate-limited': return t('混雑のため訳せませんでした', 'Translation was rate-limited')

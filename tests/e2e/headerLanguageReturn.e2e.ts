@@ -236,7 +236,7 @@ async function captureEdition(edition: Edition): Promise<Map<string, Capture>> {
     await expect(settings).toBeVisible()
     await expect(settingsScroll.getByRole('heading', { name: '一般' })).toBeVisible()
     await expect(settings.getByLabel('アプリの表示言語')).toBeVisible()
-    await expect(settings.getByRole('checkbox', { name: /ブースト切替前に確認/u })).toBeChecked()
+    await expect(settings.getByRole('checkbox', { name: /クラウド利用前に確認/u })).toBeChecked()
     await expect(settings.getByRole('radio')).toHaveCount(0)
     const settingsDirectory = join(artifacts, edition)
     await page.screenshot({ path: join(settingsDirectory, 'settings-general-900x592.png') })

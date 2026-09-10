@@ -2,6 +2,8 @@ import type { Lang, TranslationUpdate } from '@shared/types'
 
 export interface TranslateRequest {
   text: string
+  /** 呼び元の発話・会議取消。待機中の要求も送信・再試行しない。 */
+  signal?: AbortSignal
   /** 翻訳先言語 */
   targetLang: Lang
   /** 原文言語(既知の場合のみ。S27-8: Apple MTルーティングに使用。LLM翻訳は無視してよい) */

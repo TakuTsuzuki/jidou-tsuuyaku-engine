@@ -15,6 +15,7 @@
 | 主軸ブランチ | **`master`**(2026-08-24移行)。作業はmasterから短命branchを切り、PRで戻す。root=`master`、server=`main` |
 | 直近の完了 | S61 端末内標準+会議単位Boost(09-03)/ S62 Apple SpeechAnalyzer端末内STT(09-04)/ Personal β候補と共有用source export境界(09-04)/ S64 WebRTC AEC3によるスピーカー回り込み抑止(09-05)。証跡は [runlogs/](README.md#現役の文書) の各RUNLOG |
 | テストの正 | 直近のfull greenと環境別失敗の内訳は [Personal β共有runlog](runlogs/RUNLOG-PERSONAL-BETA-SHARE-2026-09-04.md)。Phase 8 exact-20台帳は `test-results/language-v2/phase8-evidence.json`(16 PASS / 06・07b・08=`blocked_external` / 09=fail) |
+| 改善branch | `codex/meeting-runtime-rebuild`（root/engine）。取消と旧処理の遅着、翻訳失敗の原文自動送話停止を実装・単体検証済み。実コーパスの翻訳遅延はRED、議事録の撤回追従は実Apple FMで反例あり。[改善記録](../../docs/audits/CONVERGENCE-DIAGNOSIS-2026-09-05.md#8-2026-09-10-実装着手) |
 | **次の主題** | ①Personal β配布のship blocker(署名・公証・clean Mac導入。Developer ID証明書は2026-09-05確認で取得済み、notarytool資格情報だけowner)②S64の本人同時発話・S62の実会議corpus/60分soakの実機gate ③Phase 9受け入れの残り1件=production相当smoke(LE2E-13/14相当、`npm run test:e2e`)の実走(2026-09-06はdev appが8299を保持し未実走) |
 | Codex並行作業 | mainツリー(`engine/`)はCodexが編集中のことがある。`git status`で他人のdirtyを確認し、文書変更は `.worktrees/<topic>` で行う(root AGENTS.md の規則) |
 | 製品裁定の正 | 端末内=標準/Boost=会議単位(root PRODUCT-SPEC P-12)、料金=Free/Personal/Pro(root DEC-31。活線化は保留)、録音=既定OFF(S47)、言語=Core 12(DEC-20)、NinjaMic ID=`com.takutsuzuki.ninjamic`(DEC-01) |
@@ -108,3 +109,8 @@
 ## 6. コマンド
 
 [AGENTS.md「コマンド」](../CLAUDE.md#コマンド) が正(ここに複製しない)。
+
+
+### 2026-09-10 OWNERローカル利用と統合
+
+ローカルapp更新とPersonal/Commercial統合を進行中。取消・旧helper終了・起動・言語準備を修正し、Core 12 UIは両版の実Electronで全設定節・狭幅・RTLまで検証済み。実コーパス遅延と議事録の撤回追従は未解決。生成物・起動・統合・追加監査の現在地はroot [収束診断 §9](../../docs/audits/CONVERGENCE-DIAGNOSIS-2026-09-05.md#9-2026-09-10-ローカル利用と追加監査)を参照する。

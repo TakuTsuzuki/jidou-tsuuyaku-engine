@@ -178,7 +178,7 @@ describe('Language Settings V2 Phase 5 UI', () => {
     render(<LanguagePreferencesProvider><HeaderLanguageControls /></LanguagePreferencesProvider>)
     const self = await screen.findByLabelText('自分の言語')
     await waitFor(() => expect(self).toHaveValue('fr'))
-    expect(within(self).getByRole('option', { name: 'フランス語 / français (現在利用できません)' })).toBeTruthy()
+    expect(within(self).getByRole('option', { name: 'français (現在利用できません)' })).toBeTruthy()
     expect(within(screen.getByLabelText('相手の言語')).queryByRole('option', { name: /フランス語/u })).toBeNull()
   })
 
@@ -310,14 +310,14 @@ describe('Language Settings V2 Phase 5 UI', () => {
     expect(current.preferences).toMatchObject({ selfLanguage: 'ja', otherLanguage: 'en' })
   })
 
-  it('uses bdi lang+dir=auto for Arabic and keeps every target keyboard reachable', async () => {
+  it('uses native option lang+dir=auto for Arabic and keeps every target keyboard reachable', async () => {
     installCockpit(snapshot({
       preferences: { ...snapshot().preferences, selfLanguage: 'ar' },
       selectableLanguages: ['en', 'ja', 'ar']
     }))
     render(<LanguagePreferencesProvider><SettingsLanguageEditor /></LanguagePreferencesProvider>)
-    const arabic = await screen.findByText('العربية', { selector: 'bdi' })
-    expect(arabic.tagName).toBe('BDI')
+    const self = await screen.findByLabelText('自分の言語', { exact: true })
+    const arabic = within(self).getByRole('option', { name: 'العربية' })
     expect(arabic).toHaveAttribute('lang', 'ar')
     expect(arabic).toHaveAttribute('dir', 'auto')
     expect(screen.getAllByRole('combobox').every((control) => control.tabIndex >= 0)).toBe(true)
@@ -368,15 +368,19 @@ describe('Language Settings V2 Phase 5 UI', () => {
     vi.mocked(api.prepareLocalTranslation)
       .mockResolvedValueOnce({ ok: true, pair: { source: 'ja', target: 'en' }, readiness: 'installed' })
 
-    render(<LanguagePreferencesProvider><SettingsLanguageEditor /></LanguagePreferencesProvider>)
+    const view = render(<LanguagePreferencesProvider><SettingsLanguageEditor /></LanguagePreferencesProvider>)
     expect(await screen.findByText('ローカル翻訳の言語データを準備してください。')).toBeTruthy()
     expect(api.localTranslationReadiness).toHaveBeenCalledWith({ source: 'ja', target: 'en' })
     await user.click(screen.getByRole('button', { name: '言語データを準備' }))
     expect(await screen.findByText('ローカル翻訳を利用できます。')).toBeTruthy()
     expect(api.prepareLocalTranslation).toHaveBeenCalledWith({ source: 'ja', target: 'en' })
 
-    await user.click(screen.getByRole('button', { name: '再確認' }))
+    expect(screen.queryByRole('button', { name: '再確認' })).toBeNull()
+    view.unmount()
+    render(<LanguagePreferencesProvider><SettingsLanguageEditor /></LanguagePreferencesProvider>)
     expect(await screen.findByText('ローカル翻訳の状態を確認できません。録音と文字起こしは利用できます。')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: '再確認' }))
+    expect(api.localTranslationReadiness).toHaveBeenCalledTimes(3)
     cockpit.push(current)
   })
 

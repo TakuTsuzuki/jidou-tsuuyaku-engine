@@ -1,8 +1,9 @@
+import { uiText } from '@shared/uiLanguage'
+import type { UiLanguage } from '@shared/types'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { EditionHeaderStatusProps } from '../edition/types'
 import { getCommercialErrorCopy } from './errorCopy'
 import { IPC } from '@shared/ipc'
-import { LOCAL_MEETING_RETENTION_DISCLOSURE_JA } from '@shared/retention'
 import { useUiLanguage } from '../language/UiLanguageProvider'
 
 interface Profile {
@@ -36,32 +37,19 @@ const CREDENTIAL_HYDRATION_POLL_MS = 200
 const api = () => window.cockpit
 const asResult = <T,>(value: unknown): Result<T> => value as Result<T>
 // Never round a paid runway upward: 2,000 seconds is about 33 minutes, not 34.
-const runway = (seconds: number, english = false) => seconds < 60
-  ? english ? 'under 1 min' : '1分未満'
-  : english ? `about ${Math.floor(seconds / 60)} min` : `約${Math.floor(seconds / 60)}分`
-
-const commercialErrorCopy = (code: unknown) => code === 'credential_unavailable'
-  ? {
-      title: '保存済みのログイン情報を読み込めません',
-      action: 'ログインボタンからブラウザでログインし直す',
-      retryable: true
-    }
-  : getCommercialErrorCopy(code)
+const runway = (seconds: number, language: UiLanguage) => seconds < 60
+  ? uiText(language, '1分未満', 'under 1 min')
+  : uiText(language, '約{0}分', 'about {0} min', { 0: Math.floor(seconds / 60) })
 
 function ErrorNotice({ code, onRetry }: { code: unknown; onRetry?: () => void }): React.JSX.Element {
-  const copy = commercialErrorCopy(code)
-  const uiLanguage = useUiLanguage()
-  if (uiLanguage.language === 'en') {
-    return <div className="settings-note" role="alert">
-      <strong>Could not complete this account action.</strong>
-      <p>Check your connection and try again. Contact support if it continues.</p>
-      {onRetry && <button type="button" className="link" onClick={onRetry}>Try again</button>}
-    </div>
-  }
+  const { language, text: t } = useUiLanguage()
+  const copy = code === 'credential_unavailable'
+    ? { title: t('保存済みのログイン情報を読み込めません', 'Could not read saved sign-in details'), action: t('ログインし直してください。', 'Sign in again.') }
+    : getCommercialErrorCopy(code, language)
   return <div className="settings-note" role="alert">
     <strong>{copy.title}</strong>
     <p>{copy.action}</p>
-    {onRetry && <button type="button" className="link" onClick={onRetry}>再確認</button>}
+    {onRetry && <button type="button" className="link" onClick={onRetry}>{t('再試行', 'Try again')}</button>}
   </div>
 }
 
@@ -253,10 +241,7 @@ export function CommercialAccountSettings({
     const result = asResult<{ state: string; inventorySha256: string }>(await api()?.commercialAccountExport())
     setWorking(false)
     if (result?.ok) {
-      setLifecycleMessage(t(
-        `エクスポート要求を受け付けました（状態: ${result.value.state}）`,
-        `Export request received (status: ${result.value.state}).`
-      ))
+      setLifecycleMessage(t("エクスポート要求を受け付けました（状態: {0}）", "Export request received (status: {0}).", { 0: result.value.state }))
       setError(null)
     } else setError(result?.code)
   }
@@ -272,10 +257,7 @@ export function CommercialAccountSettings({
     )
     setWorking(false)
     if (result?.ok) {
-      const acceptedMessage = t(
-        `削除要求を受け付けました。取消期限: ${new Date(result.value.cancelUntil).toLocaleString('ja-JP')}。通常データは${new Date(result.value.purgeDueAt).toLocaleDateString('ja-JP')}までに処理されます。`,
-        `Deletion request received. You can cancel until ${new Date(result.value.cancelUntil).toLocaleString('en-US')}. Standard data will be processed by ${new Date(result.value.purgeDueAt).toLocaleDateString('en-US')}.`
-      )
+      const acceptedMessage = t("削除要求を受け付けました。取消期限: {0}。通常データは{1}までに処理されます。", "Deletion request received. You can cancel until {0}. Standard data will be processed by {1}.", { 0: new Date(result.value.cancelUntil).toLocaleString(uiLanguage.locale), 1: new Date(result.value.purgeDueAt).toLocaleDateString(uiLanguage.locale) })
       const cleanupMessage = result.value.localCleanupWarning
         ? t(
             'このMacの終了処理を一部完了できませんでした。アプリを再起動し、必要であればサポートへ連絡してください。削除予約と取消期限は有効です。',
@@ -314,7 +296,7 @@ export function CommercialAccountSettings({
           <span className="commercial-account-avatar" aria-hidden="true">{t('人', 'U')}</span>
           <div>
             <h4>{t('ログイン', 'Sign in')}</h4>
-            <p>{t('Boost、プラン、追加時間をこのMacで使えます。端末内処理はログインなしで使えます。', 'Use Boost, your plan, and top-ups on this Mac. On-device mode works without an account.')}</p>
+            <p>{t('翻訳・議事録の強化と同時通訳を利用できます。端末内の処理はログインなしで使えます。', 'Access enhanced translation, meeting notes, and simultaneous interpretation. On-device processing needs no account.')}</p>
           </div>
         </div>
         {lifecycleMessage && <p className="settings-note" role="status">{lifecycleMessage}</p>}
@@ -328,8 +310,8 @@ export function CommercialAccountSettings({
   }
   const pendingConsents = consents.filter((consent) => !consent.acceptedAt)
   const showAdmission = quota !== null && !quota.entitledNow && !quota.blocked && !admitted
-  const planLabel = auth.profile?.plan === 'Pro（UIプレビュー）' && uiLanguage.language === 'en'
-    ? 'Pro (UI preview)'
+  const planLabel = auth.profile?.plan === 'Pro（UIプレビュー）'
+    ? t('Pro（UIプレビュー）', 'Pro (UI preview)')
     : auth.profile?.plan
   return (
     <section className="commercial-account-card" data-edition-marker="jido-commercial-edition">
@@ -337,15 +319,15 @@ export function CommercialAccountSettings({
         <span className="commercial-account-avatar" aria-hidden="true">{t('人', 'U')}</span>
         <div>
           <h4>{planLabel ?? t('アカウント', 'Account')}</h4>
-          <p>{t('プランとBoost利用時間', 'Plan and Boost time')}</p>
+          <p>{t("プランとCloud利用時間", "Plan and Cloud time")}</p>
         </div>
         <button className="secondary commercial-logout-action" disabled={working} onClick={() => void logout()}>{t('ログアウト', 'Sign out')}</button>
       </div>
       {quota && (
         <div className="commercial-usage-grid" aria-label={t('現在の利用状況', 'Current usage')}>
-          <div><span>{t('残高', 'Balance')}</span><strong>¥{quota.balanceJpy.toLocaleString('ja-JP')}</strong></div>
-          <div><span>{t('文字起こし・議事録', 'Transcription & minutes')}</span><strong>{runway(quota.estimatedSecondsByMode.listen, uiLanguage.language === 'en')}</strong></div>
-          <div><span>{t('同時通訳', 'Simultaneous')}</span><strong>{runway(quota.estimatedSecondsByMode.simul, uiLanguage.language === 'en')}</strong></div>
+          <div><span>{t('残高', 'Balance')}</span><strong>¥{quota.balanceJpy.toLocaleString(uiLanguage.locale)}</strong></div>
+          <div><span>{t('文字起こし・議事録', 'Transcription & minutes')}</span><strong>{runway(quota.estimatedSecondsByMode.listen, uiLanguage.language)}</strong></div>
+          <div><span>{t('同時通訳', 'Simultaneous')}</span><strong>{runway(quota.estimatedSecondsByMode.simul, uiLanguage.language)}</strong></div>
         </div>
       )}
       <p className="commercial-pricing-notice" role="note">
@@ -353,9 +335,9 @@ export function CommercialAccountSettings({
       </p>
       <details className="commercial-account-details">
         <summary>{t('残高の詳細', 'Balance details')}</summary>
-        <p className="commercial-account-updated">{quota ? t(`最終更新: ${quota.computedAt}${quota.warnLevel ? ` · 残り${quota.warnLevel}分警告` : ''}`, `Last updated: ${quota.computedAt}${quota.warnLevel ? ` · ${quota.warnLevel}-minute warning` : ''}`) : t('利用状況を確認しています', 'Checking usage')}</p>
+        <p className="commercial-account-updated">{quota ? t('最終更新: {0}', 'Last updated: {0}', { 0: new Date(quota.computedAt).toLocaleString(uiLanguage.locale) }) : t('利用状況を確認しています', 'Checking usage')}</p>
         {quota?.expiryFacts.map((fact) => <p key={`${fact.grantId}:${fact.noticeWindow}`}>
-          {t(`クレジットは${new Date(fact.expiresAt).toLocaleDateString('ja-JP')}に失効します（${fact.noticeWindow === 'P14D' ? '14' : '3'}日前）。通知は最善努力です。`, `Credit expires on ${new Date(fact.expiresAt).toLocaleDateString('en-US')} (${fact.noticeWindow === 'P14D' ? '14' : '3'} days’ notice). Notifications are best effort.`)}
+          {t("クレジットは{0}に失効します（{1}日前）。通知は最善努力です。", "Credit expires on {0} ({1} days’ notice). Notifications are best effort.", { 0: new Date(fact.expiresAt).toLocaleDateString(uiLanguage.locale), 1: fact.noticeWindow === 'P14D' ? '14' : '3' })}
         </p>)}
       </details>
       {showAdmission ? (
@@ -395,10 +377,6 @@ export function CommercialAccountSettings({
           </details>
         </div>
       )}
-      <details className="commercial-account-details">
-        <summary>{t('保存とプライバシー', 'Storage & privacy')}</summary>
-        <p>{uiLanguage.language === 'ja' ? LOCAL_MEETING_RETENTION_DISCLOSURE_JA : 'Meeting history is stored on this Mac. Cloud account deletion does not remove local meeting history.'}</p>
-      </details>
       <details className="commercial-account-details" data-commercial-support-entry="bot-ticket">
         <summary>{t('サポート', 'Support')}</summary>
         <p>{t('アプリ内から24時間受付し、botが案内またはチケット・メールを作成します。有人対応は日本の平日10:00–18:00、重大事象の初動目標は24時間以内です。', 'In-app requests are accepted at any time. The bot provides guidance or creates a ticket and email. Human support operates 10:00–18:00 JST on Japanese business days, with a 24-hour initial-response target for critical issues.')}</p>

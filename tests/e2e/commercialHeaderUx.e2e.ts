@@ -55,7 +55,7 @@ function liveAuthorityFixture(directory: string): NodeJS.ProcessEnv {
   }
 }
 
-test('Commercial UI preview exposes Boost, simultaneous delivery and mode-aware runway without external effects', async () => {
+test("Commercial UI preview exposes Cloud, simultaneous delivery and mode-aware runway without external effects", async () => {
   test.setTimeout(120_000)
   execFileSync(electronVite, ['build'], {
     cwd: root,
@@ -109,10 +109,10 @@ test('Commercial UI preview exposes Boost, simultaneous delivery and mode-aware 
 
     const simultaneous = page.getByRole('switch', { name: '同時通訳' })
     await expect(simultaneous).toHaveCount(0)
-    await page.getByRole('button', { name: 'ブーストの利用可否を確認する' }).click()
-    const initialBoostDialog = page.getByRole('dialog', { name: 'この会議をブースト' })
+    await page.getByRole('button', { name: 'クラウド' }).click()
+    const initialBoostDialog = page.getByRole('dialog', { name: 'クラウドを使いますか？' })
     await expect(initialBoostDialog).toBeVisible()
-    await initialBoostDialog.getByRole('button', { name: 'この会議でブースト' }).click()
+    await initialBoostDialog.getByRole('button', { name: 'この会議で使う' }).click()
     await expect(initialBoostDialog).toHaveCount(0)
     await expect(simultaneous).toHaveCount(1)
     await expect(simultaneous).toBeDisabled()
@@ -125,7 +125,7 @@ test('Commercial UI preview exposes Boost, simultaneous delivery and mode-aware 
     await expect(simultaneous).toBeEnabled()
     await simultaneous.click()
     await expect(simultaneous).toBeChecked()
-    await expect(page.getByRole('button', { name: 'ブーストを解除して端末内処理へ戻す' })).toContainText('残り約33分')
+    await expect(page.getByRole('button', { name: 'クラウド' })).toContainText('残り約33分')
 
     const output = join(root, 'test-results/ui-ux/commercial-header')
     mkdirSync(output, { recursive: true })
@@ -283,7 +283,7 @@ test('Commercial UI preview exposes Boost, simultaneous delivery and mode-aware 
     await pricing.getByRole('button', { name: '料金と利用状況を閉じる' }).click()
     await expect(page.getByRole('heading', { name: 'Pro（UIプレビュー）' })).toBeVisible()
     await page.getByRole('button', { name: '一般', exact: true }).click()
-    const confirmPreference = page.getByRole('checkbox', { name: /ブースト切替前に確認/u })
+    const confirmPreference = page.getByRole('checkbox', { name: /クラウド利用前に確認/u })
     await expect(confirmPreference).toBeChecked()
     await page.screenshot({
       path: join(output, 'commercial-general-settings-1440x900.png'),
@@ -291,11 +291,11 @@ test('Commercial UI preview exposes Boost, simultaneous delivery and mode-aware 
     })
     await page.getByRole('button', { name: '設定を閉じる' }).click()
 
-    const boostOff = page.getByRole('button', { name: 'ブーストを解除して端末内処理へ戻す' })
+    const boostOff = page.getByRole('button', { name: 'クラウド' })
     await boostOff.click()
     await expect(page.getByRole('switch', { name: '同時通訳' })).toHaveCount(0)
-    await page.getByRole('button', { name: 'ブーストの利用可否を確認する' }).click()
-    const boostDialog = page.getByRole('dialog', { name: 'この会議をブースト' })
+    await page.getByRole('button', { name: 'クラウド' }).click()
+    const boostDialog = page.getByRole('dialog', { name: 'クラウドを使いますか？' })
     await expect(boostDialog).toBeVisible()
     const skipConfirmation = boostDialog.getByRole('checkbox', { name: /次回からこの確認を省略/u })
     await skipConfirmation.check()
@@ -303,12 +303,12 @@ test('Commercial UI preview exposes Boost, simultaneous delivery and mode-aware 
       path: join(output, 'commercial-boost-confirm-1440x900.png'),
       animations: 'disabled'
     })
-    await boostDialog.getByRole('button', { name: 'この会議でブースト' }).click()
+    await boostDialog.getByRole('button', { name: 'この会議で使う' }).click()
     await expect(boostDialog).toHaveCount(0)
-    await page.getByRole('button', { name: 'ブーストを解除して端末内処理へ戻す' }).click()
-    await page.getByRole('button', { name: 'ブーストの利用可否を確認する' }).click()
+    await page.getByRole('button', { name: 'クラウド' }).click()
+    await page.getByRole('button', { name: 'クラウド' }).click()
     await expect(boostDialog).toHaveCount(0)
-    await expect(page.getByRole('button', { name: 'ブーストを解除して端末内処理へ戻す' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'クラウド' })).toBeVisible()
 
     const selfLanguageBefore = await page.getByLabel('自分の言語').inputValue()
     const otherLanguageBefore = await page.getByLabel('相手の言語').inputValue()
@@ -344,8 +344,8 @@ test('Commercial UI preview exposes Boost, simultaneous delivery and mode-aware 
     })
 
     await englishSettings.getByRole('button', { name: 'Close settings' }).click()
-    await page.getByRole('button', { name: 'Check and enter Boost' }).click()
-    const authEntry = page.getByRole('dialog', { name: 'Sign in for Boost' })
+    await page.getByRole('button', { name: 'Cloud' }).click()
+    const authEntry = page.getByRole('dialog', { name: "Sign in for Cloud" })
     await expect(authEntry).toContainText('On-device mode stays available without an account.')
     await page.screenshot({
       path: join(output, 'commercial-boost-login-en-1440x900.png'),

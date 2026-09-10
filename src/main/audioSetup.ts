@@ -106,7 +106,7 @@ export async function ensureDrivers(
   parent: BrowserWindow | null,
   uiLanguage: UiLanguage = 'ja'
 ): Promise<SetupSummary> {
-  const t = (ja: string, en: string): string => uiText(uiLanguage, ja, en)
+  const t = uiText.bind(null, uiLanguage)
   let st = await audioStatus()
   const selectedVirtualMic = findVirtualMic(st)
   const ninjaMicDevicePresent = st.devices.some((device) =>

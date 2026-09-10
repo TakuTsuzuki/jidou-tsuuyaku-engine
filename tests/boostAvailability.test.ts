@@ -1,3 +1,4 @@
+import { UI_LANGUAGES } from '@shared/uiLanguage'
 import { describe, expect, it } from 'vitest'
 import {
   activateBoost,
@@ -42,11 +43,11 @@ const DEGRADED_REASONS: readonly BoostDegradedReason[] = [
   'cost_ceiling', 'reserve_failed'
 ]
 
-describe('S66-1 Boost不可理由は閉じた判別共用体から一文+一actionへ投影する', () => {
-  it('入場前の全blockerがreason・一文・action labelを両言語で持つ', () => {
+describe("S66-1 Cloud不可理由は閉じた判別共用体から一文+一actionへ投影する", () => {
+  it('入場前の全blockerがreason・一文・action labelを全表示言語で持つ', () => {
     const seen = new Set<string>()
     for (const [entry, reason] of ENTRY_BLOCKERS) {
-      for (const language of ['ja', 'en'] as const) {
+      for (const language of UI_LANGUAGES) {
         const availability = boostAvailability(localProcessing(entry), language)
         expect(availability.kind, `${reason}/${language}`).toBe('blocked')
         if (availability.kind !== 'blocked') continue
@@ -58,7 +59,7 @@ describe('S66-1 Boost不可理由は閉じた判別共用体から一文+一acti
       }
     }
     // Distinct reasons must not collapse into the same sentence (CORE-7: 理由が判断に使える).
-    expect(seen.size).toBe(ENTRY_BLOCKERS.length * 2)
+    expect(seen.size).toBe(ENTRY_BLOCKERS.length * UI_LANGUAGES.length)
   })
 
   it('入場前blockerの主actionはentryのactionと一致し、presentationも同じ理由を出す', () => {
@@ -89,7 +90,7 @@ describe('S66-1 Boost不可理由は閉じた判別共用体から一文+一acti
   it('入場後の全縮退理由もblockedとして一文+一actionを持ち、入場前の理由と混ざらない', () => {
     for (const reason of DEGRADED_REASONS) {
       const degraded = degradeBoost(activeState(), reason)
-      for (const language of ['ja', 'en'] as const) {
+      for (const language of UI_LANGUAGES) {
         const availability = boostAvailability(degraded, language)
         expect(availability.kind, reason).toBe('blocked')
         if (availability.kind !== 'blocked') continue
@@ -101,8 +102,8 @@ describe('S66-1 Boost不可理由は閉じた判別共用体から一文+一acti
     }
   })
 
-  it('入場後の縮退理由は両言語で互いに異なる一文を持つ(mutation fence)', () => {
-    for (const language of ['ja', 'en'] as const) {
+  it('入場後の縮退理由は全表示言語で互いに異なる一文を持つ(mutation fence)', () => {
+    for (const language of UI_LANGUAGES) {
       const sentences = DEGRADED_REASONS.map((reason) => {
         const availability = boostAvailability(degradeBoost(activeState(), reason), language)
         return availability.kind === 'blocked' ? availability.message : ''
@@ -115,7 +116,7 @@ describe('S66-1 Boost不可理由は閉じた判別共用体から一文+一acti
     for (const reason of ['cost_ceiling', 'reserve_failed'] as const) {
       const degraded = degradeBoost(activeState(), reason)
       expect(degraded.kind === 'boost_degraded' && degraded.recovery).toBe('automatic_bounded')
-      for (const language of ['ja', 'en'] as const) {
+      for (const language of UI_LANGUAGES) {
         const availability = boostAvailability(degraded, language)
         expect(availability).toMatchObject({ kind: 'blocked', blocker: { stage: 'degraded', reason }, action: 'leave' })
       }

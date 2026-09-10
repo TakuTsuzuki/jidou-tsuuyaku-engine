@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { pcm16ToWav } from '@shared/wav'
+import { AiAudioRecorder } from '../src/main/speak/aiAudio'
 import { config } from '../src/main/config'
+
+// Provider choice tests use controlled local readiness, never this Mac's XPC/assets.
+vi.mock('../src/main/pipeline/stt/appleSpeech', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../src/main/pipeline/stt/appleSpeech')>(),
+  probeAppleSpeechReadiness: vi.fn(async () => 'unknown')
+}))
 
 vi.mock('../src/main/audioSetup', () => import('./helpers/audioSetupMock'))
 vi.mock('../src/main/pipeline/llm', () => import('./helpers/llmMock'))
@@ -18,7 +25,7 @@ import {
   isVirtualMicInUse,
   resetAudioSetupMock
 } from './helpers/audioSetupMock'
-import { getLlm, resetLlmMock } from './helpers/llmMock'
+import { getLlm, getProcessingMode, resetLlmMock } from './helpers/llmMock'
 import { resetRealtimeMock, sessions } from './helpers/realtimeMock'
 import { resetTranslatorMock, setTranslatorStreamFactory } from './helpers/translatorMock'
 import { resetLocalWhisperMock, setSttStartError, sttSessions } from './helpers/localWhisperMock'
@@ -179,7 +186,6 @@ function makeConsecutiveHarness(overrides: Partial<ConsecutiveInterpreterDeps> =
   if (!meeting.ok) throw new Error('consecutive unit meeting admission failed')
   let expectedUtteranceEpoch: number | null = null
   let phase: ReturnType<ConsecutiveInterpreterDeps['phaseNow']> = 'idle'
-  let generation = 0
   const deps: ConsecutiveInterpreterDeps = {
     win: () => null,
     getLangs: () => ({ myLang: 'ja', meetingLang: 'en' }),
@@ -201,7 +207,7 @@ function makeConsecutiveHarness(overrides: Partial<ConsecutiveInterpreterDeps> =
     prepareMode: () => Promise.resolve(false),
     relayAvailable: () => false,
     targetLang: () => 'en',
-    nextGeneration: () => ++generation,
+    startToken: () => new AbortController().signal,
     startSuperseded: () => false,
     enterRoute: vi.fn(async () => true),
     exitRoute: vi.fn(),
@@ -312,7 +318,107 @@ describe('S52-11: TTS失敗を無言にしない', () => {
   })
 })
 
+describe('OWNER 2026-09-10: 翻訳失敗で原文を自動送話しない', () => {
+  for (const failure of ['exception', 'empty', 'refusal', 'unavailable'] as const) {
+    it(`${failure}: 原文と未送出を残し、TTSと送達追跡を開始しない`, async () => {
+      resetLlmMock(failure === 'unavailable' ? null : { local: true })
+      setTranslatorStreamFactory(() => (async function* () {
+        if (failure === 'exception') throw new Error('translate failed')
+        if (failure === 'refusal') yield "I'm sorry, but I cannot help with that request."
+      })())
+      const { controller, onSpoken, onMessage, playbackPlayers } = makeSpeakController()
+      controller.onHotkeyTap()
+      await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
+      sttSessions[0].emit({ text: 'これを勝手に送らない', lang: 'ja', isFinal: true })
+      controller.onHotkeyTap()
+      await vi.waitFor(() => expect(controller.phaseNow()).toBe('idle'))
+      expect(synthesize).not.toHaveBeenCalled()
+      expect(playbackPlayers).toHaveLength(0)
+      expect(onMessage).toHaveBeenCalledWith(expect.stringContaining('送話しませんでした'))
+      expect(onSpoken).toHaveBeenCalledWith(
+        expect.any(String), 'これを勝手に送らない', '', expect.anything(),
+        expect.objectContaining({ kind: 'undelivered', lastFact: 'none' }),
+        expect.objectContaining({ kind: 'failed' })
+      )
+    })
+  }
+})
+
+describe('S43-6: 発話取消を翻訳providerへ伝える', () => {
+  it('cancelは実行中翻訳をabortし、その遅延結果を送話しない', async () => {
+    resetLlmMock({ local: true })
+    let signal: AbortSignal | undefined
+    const result = deferred<string>()
+    setTranslatorStreamFactory(req => (async function* () {
+      signal = req.signal
+      yield await result.promise
+    })())
+    const { controller, onSpoken, playbackPlayers } = makeSpeakController()
+    controller.onHotkeyTap()
+    await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
+    sttSessions[0].emit({ text: '取り消す発話', lang: 'ja', isFinal: true })
+    controller.onHotkeyTap()
+    await vi.waitFor(() => expect(controller.phaseNow()).toBe('translating'))
+    expect(signal?.aborted).toBe(false)
+    controller.cancel()
+    expect(signal?.aborted).toBe(true)
+    result.resolve('cancelled translation')
+    await vi.waitFor(() => expect(controller.phaseNow()).toBe('idle'))
+    expect(onSpoken).not.toHaveBeenCalled()
+    expect(playbackPlayers).toHaveLength(0)
+  })
+})
+
 describe('A-16: cancelled utterance ABA', () => {
+  it('watchdog復旧も発話scopeを失効させ、遅着TTSを再生しない', async () => {
+    vi.useFakeTimers()
+    const epochs = createEpochRegistry()
+    const meeting = epochs.openExpected({ kind: 'meeting', resourceId: 'watchdog' }, null)
+    if (!meeting.ok) throw new Error('meeting admission failed')
+    let scope: UtteranceScope | null = null
+    const { controller, playbackPlayers } = makeSpeakController({
+      admitUtterance: (id) => {
+        const opened = UtteranceScope.create(epochs, meeting.token, id, null)
+        if (!opened.ok) return null
+        scope = opened.scope
+        return scope
+      }
+    })
+    const tts = deferred<Buffer>()
+    synthesize.mockReturnValueOnce(tts.promise)
+    const completion = controller.commitText('待機中の発話')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(controller.phaseNow()).toBe('speaking')
+    expect(scope!.canCommit()).toBe(true)
+    await vi.advanceTimersByTimeAsync(config.speak.phaseTimeoutMs.speaking)
+    expect(controller.phaseNow()).toBe('idle')
+    expect(scope!.canCommit()).toBe(false)
+    tts.resolve(Buffer.from(pcm16ToWav(new Int16Array(16_000), 16_000)))
+    await completion
+    expect(playbackPlayers).toHaveLength(0)
+  })
+
+  it('旧STTのcloseが遅れて完了しても次の録音の入力を切断しない', async () => {
+    const oldClose = deferred<void>()
+    const { controller } = makeSpeakController()
+    controller.onHotkeyTap()
+    await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
+    const first = sttSessions[0]
+    first.emit({ text: '前の発話', lang: 'ja', isFinal: true, startMs: 0, endMs: 100 })
+    first.close.mockReturnValue(oldClose.promise)
+    controller.onHotkeyTap()
+    await vi.waitFor(() => expect(first.close).toHaveBeenCalled())
+    controller.cancel()
+    controller.onHotkeyTap()
+    await vi.waitFor(() => expect(sttSessions).toHaveLength(2))
+    await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
+    oldClose.resolve()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    controller.pushAudio(new Int16Array(320).buffer, new Int16Array(480).buffer)
+    expect(sttSessions[1].sendAudio).toHaveBeenCalledTimes(1)
+    expect(sttSessions[1].close).not.toHaveBeenCalled()
+  })
+
   it('u1のlate MT delta/finalをu2 translating中の表示・TTSへ混入させない', async () => {
     const oldDelta = deferred<string>()
     const oldFinal = deferred<string>()
@@ -462,6 +568,79 @@ describe('R10: ローカルSTTレーンの失敗経路', () => {
 })
 
 describe('Language V2: 端末のローカル翻訳可否は逐次通訳だけをguardする', () => {
+  it('取消後に開始準備が完了しても録音と入力切替を始めない', async () => {
+    const ready = deferred<boolean>()
+    const { controller } = makeSpeakController()
+    controller.beforeConsecutiveStart = () => ready.promise
+    controller.onHotkeyTap()
+    controller.cancel()
+    ready.resolve(true)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(sttSessions).toHaveLength(0)
+    expect(interpreterOn).not.toHaveBeenCalled()
+    expect(controller.phaseNow()).toBe('idle')
+  })
+
+  it('取消直後に再開始でき、旧準備のfinallyが新準備の重複抑止を解除しない', async () => {
+    const oldReady = deferred<boolean>()
+    const newReady = deferred<boolean>()
+    const { controller } = makeSpeakController()
+    const readiness = vi.fn().mockReturnValueOnce(oldReady.promise).mockReturnValue(newReady.promise)
+    controller.beforeConsecutiveStart = readiness
+    controller.onHotkeyTap()
+    controller.cancel()
+    controller.onHotkeyTap()
+    expect(readiness).toHaveBeenCalledTimes(2)
+    oldReady.resolve(true)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    controller.onHotkeyTap()
+    expect(readiness).toHaveBeenCalledTimes(2)
+    expect(sttSessions).toHaveLength(0)
+    newReady.resolve(true)
+    await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
+    expect(sttSessions).toHaveLength(1)
+  })
+
+  it('手入力も準備中の取消で完了し、遅着した許可からTTSを開始しない', async () => {
+    const ready = deferred<boolean>()
+    const { controller } = makeSpeakController()
+    controller.beforeConsecutiveStart = () => ready.promise
+    const completion = controller.commitText('取消した発話')
+    controller.cancel()
+    ready.resolve(true)
+    await completion
+    expect(synthesize).not.toHaveBeenCalled()
+    expect(interpreterOn).not.toHaveBeenCalled()
+  })
+
+  it('手入力の準備が逆順で完了しても新しい発話だけを再生する', async () => {
+    const oldReady = deferred<boolean>()
+    const newReady = deferred<boolean>()
+    const { controller, onSpoken } = makeSpeakController()
+    resetTtsMock(Buffer.from(pcm16ToWav(new Int16Array(16_000), 16_000)))
+    controller.beforeConsecutiveStart = vi.fn()
+      .mockReturnValueOnce(oldReady.promise).mockReturnValueOnce(newReady.promise)
+    const oldCompletion = controller.commitText('古い発話')
+    const newCompletion = controller.commitText('新しい発話')
+    newReady.resolve(true)
+    await newCompletion
+    oldReady.resolve(true)
+    await oldCompletion
+    expect(synthesize).toHaveBeenCalledTimes(1)
+    expect(synthesize).toHaveBeenCalledWith('新しい発話', expect.anything())
+    expect(onSpoken).toHaveBeenCalledTimes(1)
+  })
+
+  it('開始準備の例外は通知して閉じ、次の録音を開始できる', async () => {
+    const { controller, onMessage } = makeSpeakController()
+    controller.beforeConsecutiveStart = vi.fn().mockRejectedValueOnce(new Error('readiness failed'))
+      .mockResolvedValue(true)
+    controller.onHotkeyTap()
+    await vi.waitFor(() => expect(onMessage).toHaveBeenCalledWith(expect.stringContaining('readiness failed')))
+    controller.onHotkeyTap()
+    await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
+  })
+
   it('開始準備がsettleしなくても15秒で可視失敗し、次のPTTを再試行できる', async () => {
     vi.useFakeTimers()
     const { controller, onMessage } = makeSpeakController()
@@ -762,6 +941,31 @@ describe('同時通訳OFFの音声境界', () => {
     await stopping
     expect(controller.phaseNow()).toBe('idle')
     expect(onMessage).toHaveBeenCalledWith('同時通訳OFF: 生声のみに戻しました')
+  })
+
+  it('旧live録音writerの遅延closeが次の逐次録音をidleへ戻さない', async () => {
+    process.env.OPENAI_API_KEY = 'test-key'
+    resetLlmMock({ local: false })
+    const { controller, onMessage } = makeSpeakController()
+    await controller.startLive()
+    const closed = deferred<void>()
+    const close = vi.spyOn(AiAudioRecorder.prototype, 'closeLive').mockReturnValueOnce(closed.promise)
+    try {
+      const stopping = controller.stopLive()
+      await vi.waitFor(() => expect(interpreterOff).toHaveBeenCalled())
+      controller.cancel()
+      resetLlmMock(null)
+      getProcessingMode.mockReturnValue('local')
+      controller.onHotkeyTap()
+      await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
+      closed.resolve()
+      await stopping
+      expect(controller.phaseNow()).toBe('recording')
+      expect(onMessage).not.toHaveBeenCalledWith('同時通訳OFF: 生声のみに戻しました')
+    } finally {
+      closed.resolve()
+      close.mockRestore()
+    }
   })
 
   it('実マイク復元を確認できない場合はliveを閉じるが、生声復帰の成功表示はしない', async () => {

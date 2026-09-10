@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Lang, ListenLang, TranscriptDisplayPreferences, TranscriptSegment } from '@shared/types'
-import { LANG_LABEL } from '@shared/types'
 import { filterTranscriptSegments, isNearBottom, transcriptLines } from '@shared/transcriptView'
 import { displaySpeakerLabel } from '@shared/speakerLabel'
 import { translationFailureText } from '@shared/translationRetry'
@@ -58,13 +57,10 @@ export function TranscriptPane({
           </div>
         ) : line.text === null ? (
           <div key={index} className="pending" title={t('訳を生成中…', 'Generating translation…')}>
-            {t(
-              `(${line.lang === 'unknown' ? '訳' : `${LANG_LABEL[line.lang]}訳`}を生成中…)`,
-              line.lang === 'unknown' ? '(Generating translation…)' : `(Generating translation to ${LANG_LABEL[line.lang]}…)`
-            )}
+            {t('(翻訳を生成中…)', '(Generating translation…)')}
           </div>
         ) : (
-          <div key={index} className={`${line.lang} ${segment.isFinal ? '' : 'partial-line'} ${line.provisional ? 'provisional-line' : ''}`}>
+          <div key={index} lang={line.lang === 'unknown' ? undefined : line.lang} dir="auto" className={`${line.lang} ${segment.isFinal ? '' : 'partial-line'} ${line.provisional ? 'provisional-line' : ''}`}>
             {line.text}
           </div>
         )

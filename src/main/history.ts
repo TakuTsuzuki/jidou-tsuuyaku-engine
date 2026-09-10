@@ -145,7 +145,7 @@ const list = (dir: string): string[] => {
  * S35 Phase3: 新形式(sessions/<stamp>/=segments.jsonlの存在で判定)と
  * 旧形式(transcripts/*.md=S26-3閲覧専用)の両方を走査し、同一stampは新形式が勝つ
  */
-export function listHistory(activeStamp: string | null = null): HistoryListData {
+export function listHistory(activeStamp: string | null = null, uiLanguage: UiLanguage = 'ja'): HistoryListData {
   const userData = app.getPath('userData')
   const meta = loadMeta()
   const minutesSet = new Set(list(join(userData, 'minutes')))
@@ -157,7 +157,7 @@ export function listHistory(activeStamp: string | null = null): HistoryListData 
     return [
       {
         stamp,
-        title: m?.title || historyTitle('', started),
+        title: m?.title || historyTitle('', started, uiLanguage),
         startedAtMs: started.getTime(),
         hasMinutes,
         hasRecording,
@@ -203,12 +203,12 @@ export function listHistory(activeStamp: string | null = null): HistoryListData 
  * S35 Phase3: 新形式(segments.jsonl畳み込み=言語・id・endMs保持)を優先し、
  * meeting.json破損はヘルスで報告しつつ閲覧を継続する。無ければ旧md逆パース(S26-3)
  */
-export function getHistorySession(stamp: string): HistorySessionData | null {
+export function getHistorySession(stamp: string, uiLanguage: UiLanguage = 'ja'): HistorySessionData | null {
   const started = stampToDate(stamp)
   if (!started) return null // パストラバーサル防止: stamp形式以外はファイルアクセスさせない
   const userData = app.getPath('userData')
   const m = loadMeta().sessions[stamp]
-  const title = m?.title || historyTitle('', started)
+  const title = m?.title || historyTitle('', started, uiLanguage)
   const oldMinutesPath = join(userData, 'minutes', `${stamp}.md`)
 
   const sessionDir = join(userData, 'sessions', stamp)
@@ -481,7 +481,7 @@ export function showHistoryContextMenu(
   activeStamp: string | null = null
 ): Promise<HistoryMenuResult> {
   return new Promise((resolve) => {
-    const t = (ja: string, en: string): string => uiText(target.uiLanguage ?? 'ja', ja, en)
+    const t = uiText.bind(null, target.uiLanguage ?? 'ja')
     let resolved = false
     let pending = false // 非同期アクション(ゴミ箱移動)の完了待ちを閉じコールバックに潰させない
     const done = (r: HistoryMenuResult): void => {
@@ -517,7 +517,7 @@ export function showHistoryContextMenu(
         return
       }
       const menu = Menu.buildFromTemplate([
-        { label: t(`${stamps.length}件選択`, `${stamps.length} selected`), enabled: false },
+        { label: t("{0}件選択", "{0} selected", { 0: stamps.length }), enabled: false },
         {
           label: t('フォルダへ移動', 'Move to folder'),
           submenu: [
@@ -533,7 +533,7 @@ export function showHistoryContextMenu(
         { label: t('録音を自動削除から保護', 'Protect audio from automatic deletion'), click: () => run(stamps, { kind: 'set-audio-protected', protected: true }) },
         { label: t('録音の保護を解除', 'Remove audio protection'), click: () => run(stamps, { kind: 'set-audio-protected', protected: false }) },
         { type: 'separator' },
-        { label: t(`${stamps.length}件の会議をゴミ箱に入れる`, `Move ${stamps.length} meetings to Trash`), click: () => run(stamps, { kind: 'trash-meetings' }) }
+        { label: t("{0}件の会議をゴミ箱に入れる", "Move {0} meetings to Trash", { 0: stamps.length }), click: () => run(stamps, { kind: 'trash-meetings' }) }
       ])
       menu.popup({
         window: window ?? undefined,

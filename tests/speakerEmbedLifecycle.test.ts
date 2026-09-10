@@ -95,7 +95,7 @@ setInterval(() => {}, 1000)
 `
     )
 
-    const client = new EmbedClient({ helper, modelPath: pidsPath, timeoutMs: 40 })
+    const client = new EmbedClient({ helper, modelPath: pidsPath, timeoutMs: 300 })
     await expect(client.start()).resolves.toBe(false)
     const pids = readPids(pidsPath)
     pids.forEach((pid) => fixturePids.add(pid))

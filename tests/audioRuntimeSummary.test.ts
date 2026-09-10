@@ -46,7 +46,7 @@ describe('音声セットアップのruntime表示', () => {
     expect(summary.stt.note).toContain('Whisper')
   })
 
-  it('Boost縮退中はクラウドSTT成功と誤表示せず実効localとして表示する', () => {
+  it("Cloud縮退中はクラウドSTT成功と誤表示せず実効localとして表示する", () => {
     const degraded = degradeBoost(boostActiveState(), 'stt_forced_local')
     expect(effectiveProcessingMode(degraded)).toBe('local')
     const summary = audioRuntimeSummary({
@@ -57,7 +57,7 @@ describe('音声セットアップのruntime表示', () => {
     })
     expect(summary.stt.title).toMatch(/whisper/iu)
     expect(summary.stt.state).toBe('degraded')
-    expect(summary.stt.note).toContain('ブースト')
+    expect(summary.stt.note).toContain("クラウド")
     expect(summary.stt.note).toContain('ローカルで継続中')
     expect(summary.translation.note).toContain('クラウド文字起こし')
   })
@@ -89,8 +89,8 @@ describe('音声セットアップのruntime表示', () => {
       sttEngine: 'local whisper.cpp (large-v3-turbo, Metal)'
     }, 'en')
     expect(summary.stt.title).toMatch(/whisper/iu)
-    expect(summary.stt.note).toContain('Boost paused')
-    expect(summary.translation.title).toBe('Built-in macOS AI (Boost paused)')
+    expect(summary.stt.note).toContain("Cloud paused")
+    expect(summary.translation.title).toBe("Built-in macOS AI (Cloud paused)")
     expect(summary.translation.note).toContain('Cloud transcription is disabled')
     expect(`${summary.stt.note}${summary.translation.note}`).not.toMatch(/[\u3040-\u30ff\u3400-\u9fff]/u)
   })

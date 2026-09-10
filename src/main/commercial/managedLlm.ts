@@ -15,8 +15,7 @@ const MANAGED_MINUTES_LANE_SET = new Set<LlmLane>(MANAGED_MINUTES_LANES)
 const CAPABILITY_TIMEOUT_MS = 8_000
 const COMPLETION_TIMEOUT_MS = 30_000
 
-// Resolve lazily: config and the edition bridge share a production bundle and
-// a top-level read here creates a CJS initialization cycle in actual Electron.
+// Read the current configuration when a managed request is prepared.
 // Pricing policy currently approves Terra as the single normal-path model.
 const commercialMinutesModel = (): string => config.listen.translator.model
 
@@ -202,7 +201,7 @@ export class CommercialManagedLlmProvider implements ManagedCloudLlmProvider {
       }),
       fastModel: commercialMinutesModel(),
       qualityModel: commercialMinutesModel(),
-      label: 'Boost Cloud',
+      label: "Cloud Cloud",
       local: false,
       provider: 'commercial-metered'
     }

@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { HeaderBar } from '../src/renderer/src/components/HeaderBar'
 import {
   AUDIO_RETENTION_MAX_TOTAL_BYTES,
-  LOCAL_MEETING_RETENTION_DISCLOSURE_JA,
+  localMeetingRetentionDisclosure,
   formatAudioBytes
 } from '../src/shared/retention'
 import { localProcessing } from '../src/shared/processingState'
@@ -46,7 +46,7 @@ describe('S2 local retention disclosure', () => {
   it('8GBをmachine ownerから導き、値が漂流したらREDになる', () => {
     expect(AUDIO_RETENTION_MAX_TOTAL_BYTES).toBe(8 * 1024 * 1024 * 1024)
     expect(formatAudioBytes(AUDIO_RETENTION_MAX_TOTAL_BYTES)).toBe('8GB')
-    expect(LOCAL_MEETING_RETENTION_DISCLOSURE_JA).toContain('8GB')
+    expect(localMeetingRetentionDisclosure('ja')).toContain('8GB')
   })
 
   it.each([false, true])('録音=%sでも常設switchを増やさず、overflow状態だけを正確に示す', (recordingEnabled) => {
@@ -63,7 +63,7 @@ describe('S2 local retention disclosure', () => {
     const app = readFileSync(join(__dirname, '../src/renderer/src/App.tsx'), 'utf8')
     const menu = readFileSync(join(__dirname, '../src/main/headerMenu.ts'), 'utf8')
     expect(menu).toContain("'会議音声を保存…'")
-    expect(app).toContain('相手の許可を得た会議だけ音声を保存してください。')
-    expect(app).toContain('LOCAL_MEETING_RETENTION_DISCLOSURE_JA')
+    expect(app).toContain('全参加者の同意がある会議だけ音声を保存してください。')
+    expect(app).toContain('localMeetingRetentionDisclosure(uiLanguage.language)')
   })
 })

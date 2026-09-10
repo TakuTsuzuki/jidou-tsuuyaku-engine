@@ -63,13 +63,13 @@ describe('S60 subtractive native header menu', () => {
     await expect(result).resolves.toEqual({ action: 'toggle-live' })
   })
 
-  it('端末内で会議中なら同時通訳をdisabledにせずブースト意図として返す', async () => {
+  it("端末内で会議中なら同時通訳をdisabledにせずクラウド意図として返す", async () => {
     const result = showHeaderMenu(null, {
       ...state,
       listening: true,
       liveRequiresBoost: true
     })
-    const live = electron.template.find((item) => item.label === 'ブーストして同時通訳を開始…')
+    const live = electron.template.find((item) => item.label === '同時通訳を開始…')
     expect(live?.enabled).toBe(true)
     ;(live?.click as (() => void) | undefined)?.()
     await expect(result).resolves.toEqual({ action: 'toggle-live' })

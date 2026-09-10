@@ -1,14 +1,35 @@
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, describe, expect, it } from 'vitest'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 import {
   AppleTranslator,
   prepareApplePair,
   probeApplePairReadiness,
-  type AppleMtOptions
+  type AppleMtOptions,
+  type AppleMtAttemptTiming
 } from '../src/main/pipeline/translate/appleMt'
 import { SELECTABLE_LANGUAGE_IDS } from '../src/shared/coreLanguages'
+
+// Explicit native check: no download/translation calls, only a SwiftUI-owned
+// session and installed-asset queries. Run after build-native-translate-apple.
+describe.runIf(process.env.JIDO_NATIVE_TRANSLATION_CHECK === '1')('S27-7 Apple翻訳の実準備UI', () => {
+  const invoke = async (...args: string[]) => {
+    const { stdout } = await promisify(execFile)(join(process.cwd(), 'vendor/bin/translate-apple'), args, { timeout: 15_000 })
+    return JSON.parse(stdout.trim())
+  }
+  it.each([['ja', 'en'], ['ja', 'zh-Hans'], ['en', 'hi']])('%s→%s: UI sessionだけがダウンロード権限を持ち、照会では資産状態を変えない', async (source, target) => {
+    const key = `${source}:${target}`
+    const before = await invoke('probe', key)
+    const checked = await invoke('prepare-check', source, target)
+    expect(checked.canRequestDownloads).toBe(true)
+    expect(checked.isReady).toBe(before.pairs[key] === 'installed')
+    if (checked.strategy !== undefined) expect(checked.sameStrategyAsHeadless).toBe(true)
+    expect(await invoke('probe', key)).toEqual(before)
+  }, 30_000)
+})
 
 /**
  * S30-3: localモード字幕翻訳=Apple Translation一本(LLM縮退なし)。
@@ -183,6 +204,32 @@ else process.exit(2)
     }, 'en', 'ja', { force: true })).resolves.toBe('unknown')
 
     expect(Date.now() - startedAt).toBeLessThan(2_000)
+  })
+
+  it('試行診断は待ち・起動・処理を区別し、本文や例外文を含めない', async () => {
+    const timings: AppleMtAttemptTiming[] = []
+    const translator = new AppleTranslator({ ...opts, onAttemptTiming: timing => timings.push(timing) })
+    translators.push(translator)
+    const text = 'FAIL_ONCE synthetic confidential phrase'
+    await collect(translator, { text, sourceLang: 'zh', targetLang: 'ja', mode: 'subtitle', context: '' })
+    expect(timings.map(timing => [timing.attempt, timing.outcome])).toEqual([[1, 'provider-error'], [2, 'completed']])
+    for (const timing of timings) {
+      expect(Object.keys(timing).sort()).toEqual(['attempt', 'outcome', 'processingMs', 'queueMs', 'startupMs', 'totalMs'])
+      expect(timing.queueMs).toBeGreaterThanOrEqual(0)
+      expect(timing.startupMs).toBeGreaterThanOrEqual(0)
+      expect(timing.processingMs).toBeGreaterThanOrEqual(0)
+      expect(timing.queueMs + timing.startupMs + timing.processingMs).toBeCloseTo(timing.totalMs)
+    }
+    expect(JSON.stringify(timings)).not.toContain(text)
+    expect(JSON.stringify(timings)).not.toContain('transient failure')
+  })
+
+  it('診断callbackの例外は成功した翻訳の再試行を起こさない', async () => {
+    const callback = vi.fn(() => { throw new Error('observer failed') })
+    const translator = new AppleTranslator({ ...opts, onAttemptTiming: callback })
+    translators.push(translator)
+    await expect(collect(translator, { text: 'hello', sourceLang: 'en', targetLang: 'ja', mode: 'subtitle', context: '' })).resolves.toBe('en||ja|hello')
+    expect(callback).toHaveBeenCalledOnce()
   })
 
   it('sourceLang既知は言語表で変換して1チャンクyieldする', async () => {
@@ -435,5 +482,80 @@ rl.on('line', (line) => {
       collect(translator, { text: 'c', targetLang: 'ja', sourceLang: 'en' })
     ])
     expect(results).toEqual(['slow:a', 'slow:b', 'slow:c'])
+  })
+})
+
+
+describe('S43-6/S52-13 翻訳要求とhelperの所有境界', () => {
+  function controlled(name: string) {
+    const trace = join(dir, name + '.jsonl')
+    const executable = join(dir, name)
+    writeFileSync(executable, `#!/usr/bin/env node
+const fs = require('node:fs')
+const record = (event) => fs.appendFileSync(${JSON.stringify(trace)}, JSON.stringify(event) + '\\n')
+record({ kind: 'spawn', pid: process.pid })
+process.on('SIGTERM', () => setTimeout(() => process.exit(0), 150))
+console.log(JSON.stringify({ type: 'ready' }))
+require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+  const req = JSON.parse(line)
+  record({ kind: 'request', text: req.text })
+  if (req.text === 'HANG') return
+  setTimeout(() => console.log(JSON.stringify({ id: req.id, text: 'ok:' + req.text })), 350)
+})
+`)
+    chmodSync(executable, 0o755)
+    const translator = new AppleTranslator({ ...opts, helperSrc: executable, helperBin: executable, requestTimeoutMs: 2_000 })
+    translators.push(translator)
+    const events = () => existsSync(trace) ? readFileSync(trace, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : []
+    const started = (text: string) => vi.waitFor(() => expect(events().some(event => event.text === text)).toBe(true), { timeout: 3_000 })
+    const request = (text: string, signal?: AbortSignal) => collect(translator, { text, signal, sourceLang: 'zh', targetLang: 'ja', mode: 'speak', context: '' })
+    return { translator, events, started, request }
+  }
+
+  it('開始前に中止した要求はhelperを起動しない', async () => {
+    const { request, events } = controlled('already-aborted')
+    await expect(request('never', AbortSignal.abort())).rejects.toMatchObject({ name: 'AbortError' })
+    expect(events()).toEqual([])
+  })
+
+  it('キュー内の中止は先行要求を止めず、取消要求をdispatchしない', async () => {
+    const { request, started, events } = controlled('queue-cancel')
+    const first = request('first')
+    void first.catch(() => {})
+    await started('first')
+    const controller = new AbortController()
+    const queued = request('cancelled', controller.signal)
+    const rejected = expect(queued).rejects.toMatchObject({ name: 'AbortError' })
+    controller.abort()
+    await rejected
+    await expect(first).resolves.toBe('ok:first')
+    await expect(request('last')).resolves.toBe('ok:last')
+    expect(events().filter(event => event.kind === 'request').map(event => event.text)).toEqual(['first', 'last'])
+  })
+
+  it('実行中の中止は即終了し、古いhelperの遅延exitが次の要求を壊さない', async () => {
+    const { request, started, events } = controlled('active-cancel')
+    const controller = new AbortController()
+    const active = request('HANG', controller.signal)
+    const rejection = active.catch(error => error)
+    await started('HANG')
+    controller.abort()
+    expect(await rejection).toMatchObject({ name: 'AbortError' })
+    await expect(request('next')).resolves.toBe('ok:next')
+    expect(events().filter(event => event.kind === 'request').map(event => event.text)).toEqual(['HANG', 'next'])
+  })
+
+  it('disposeは旧キューを破棄し、明示的な新要求だけが再起動できる', async () => {
+    const { translator, request, started, events } = controlled('dispose-queue')
+    const first = request('first')
+    void first.catch(() => {})
+    await started('first')
+    const queued = request('cancelled')
+    const old = Promise.allSettled([first, queued])
+    translator.dispose()
+    const next = request('next')
+    expect((await old).map(result => result.status)).toEqual(['rejected', 'rejected'])
+    await expect(next).resolves.toBe('ok:next')
+    expect(events().filter(event => event.kind === 'request').map(event => event.text)).toEqual(['first', 'next'])
   })
 })

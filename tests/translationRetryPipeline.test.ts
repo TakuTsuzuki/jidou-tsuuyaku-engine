@@ -141,19 +141,39 @@ describe('S66-2 失敗した訳の一操作再試行(listen lane)', () => {
     const pipeline = new ListenPipeline(() => win)
     await flush()
     await pipeline.start({ meetingLang: 'zh', myLang: 'ja' })
-    // Consecutive lane spoke the source aloud because translation failed (spoken === source).
-    pipeline.addSpeakSegment('me-u1', '明日また相談しましょう', '明日また相談しましょう', undefined, undefined,
+    const undelivered = { effectKey: 'me-u1', kind: 'undelivered', lastFact: 'none', reason: 'provider-not-ready' } as const
+    pipeline.addSpeakSegment('me-u1', '明日また相談しましょう', '', undefined, undelivered,
       { kind: 'failed', retryable: true, reason: 'dependency-unavailable' })
     await flush()
     const me = replayRenderer(send).find((s) => s.id === 'me-u1')
     expect(me?.translationStates?.zh).toBe('failed')
     expect(me?.translationOutcomes?.zh).toMatchObject({ kind: 'failed', reason: 'dependency-unavailable' })
+    expect(me?.speechOutcome).toEqual(undelivered)
 
     expect(pipeline.retryTranslation({ segmentId: 'me-u1', lang: 'zh' })).toEqual({ kind: 'retry', segmentId: 'me-u1', lang: 'zh' })
     await flush()
     const retried = replayRenderer(send).find((s) => s.id === 'me-u1')
     expect(retried?.translationStates?.zh).toBe('done')
     expect(retried?.translations?.zh).toBe('zh訳:明日また相談しましょう')
+    expect(retried?.speechOutcome).toEqual(undelivered)
     await pipeline.stop()
   })
+})
+
+it('S66 翻訳失敗した復唱も原文を保持し、再試行できる', async () => {
+  const send = vi.fn()
+  const win = { webContents: { send } } as unknown as BrowserWindow
+  const pipeline = new ListenPipeline(() => win)
+  await flush()
+  await pipeline.start({ meetingLang: 'zh', myLang: 'ja' })
+  const source = '明日の会議は午後三時から開始します'
+  listenSessions[0].emit({ utteranceId: 'remote1', text: source, isFinal: true, lang: 'ja', startMs: 0, endMs: 900 })
+  await flush()
+  expect(replayRenderer(send).some(segment => segment.text === source && segment.speaker !== 'me')).toBe(true)
+  const outcome = { effectKey: 'me-failed1', kind: 'undelivered', lastFact: 'none', reason: 'provider-not-ready' } as const
+  pipeline.addSpeakSegment('me-failed1', source, '', undefined, outcome, { kind: 'failed', retryable: true, reason: 'dependency-unavailable' })
+  await flush()
+  const result = pipeline.retryTranslation({ segmentId: 'me-failed1', lang: 'zh' })
+  await pipeline.stop()
+  expect(result.kind).toBe('retry')
 })

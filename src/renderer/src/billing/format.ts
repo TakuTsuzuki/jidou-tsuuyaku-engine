@@ -1,3 +1,5 @@
+import { uiText, resolveUiLanguage } from '@shared/uiLanguage'
+import type { UiLanguage } from '@shared/types'
 import type {
   BillingMode,
   MoneySnapshot,
@@ -40,36 +42,34 @@ export function quotaBadgePresentation(
   exhausted: boolean,
   locale = 'ja-JP'
 ): QuotaBadgePresentation {
-  const english = locale.toLowerCase().startsWith('en')
+  const t = uiText.bind(null, resolveUiLanguage('system', locale))
   if (edition === 'personal') return {
-    label: english ? 'Plans & usage' : '料金と利用状況',
-    accessibleName: english ? 'Plans and usage' : '料金と利用状況',
+    label: t('料金と利用状況', 'Plans & usage'),
+    accessibleName: t('料金と利用状況', 'Plans and usage'),
     tone: 'neutral'
   }
   if (exhausted) return {
-    label: english ? 'Top up' : 'チャージ',
-    accessibleName: english ? 'Allowance exhausted. Meeting continues on-device. Open plans and usage.' : '残高不足。会議はローカル処理で継続中。料金と利用状況を開く',
+    label: t('チャージ', 'Top up'),
+    accessibleName: t('残高不足。会議はローカル処理で継続中。料金と利用状況を開く', 'Allowance exhausted. Meeting continues on-device. Open plans and usage.'),
     tone: 'danger'
   }
   if (!snapshot || snapshot.kind !== 'commercial_balance') return {
-    label: english ? 'Checking usage' : '利用状況を確認中',
-    accessibleName: english ? 'Checking usage' : '利用状況を確認中',
+    label: t('利用状況を確認中', 'Checking usage'),
+    accessibleName: t('利用状況を確認中', 'Checking usage'),
     tone: 'neutral'
   }
   const seconds = snapshot.estimatedSecondsByMode[mode]
   const remaining = seconds < 60
-    ? english ? 'under 1 min' : '1分未満'
-    : english ? `about ${Math.floor(seconds / 60)} min` : `約${Math.floor(seconds / 60)}分`
+    ? t('1分未満', 'under 1 min')
+    : t("約{0}分", "about {0} min", { 0: Math.floor(seconds / 60) })
   const warning = snapshot.warnLevelByMode[mode]
   const stale = snapshot.freshness.kind !== 'fresh'
   const label = warning === 10 || warning === 5
-    ? english ? `Top up · ${remaining} left` : `チャージ 残り${remaining}`
-    : english ? `${remaining} left${stale ? ' · updating' : ''}` : `残り${remaining}${stale ? '・更新待ち' : ''}`
+    ? t("チャージ 残り{0}", "Top up · {0} left", { 0: remaining })
+    : t("残り{0}{1}", "{0} left{1}", { 0: remaining, 1: stale ? t('・更新待ち', ' · updating') : '' })
   return {
     label,
-    accessibleName: english
-      ? `Plans and usage, ${remaining} remaining at current rates${warning ? '. Allowance is running low' : ''}${stale ? '. Updating' : ''}`
-      : `料金と利用状況、現在の時価で残り${remaining}${warning ? '。残高が少なくなっています' : ''}${stale ? '。更新待ち' : ''}`,
+    accessibleName: t("料金と利用状況、現在の時価で残り{0}{1}{2}", "Plans and usage, {0} remaining at current rates{1}{2}", { 0: remaining, 1: warning ? t('。残高が少なくなっています', '. Allowance is running low') : '', 2: stale ? t('。更新待ち', '. Updating') : '' }),
     tone: warning === 10 || warning === 5 || warning === 20 ? 'warning' : 'healthy'
   }
 }
@@ -95,7 +95,7 @@ export function formatJpy(amountJpy: number, locale: string): { visual: string; 
 
 export function formatMoneySnapshot(snapshot: MoneySnapshot, locale: string): FormattedMoney {
   if (snapshot.kind === 'personal_direct_billing') {
-    return { visual: '対象外', accessible: '残高は対象外です', applicable: false }
+    return { visual: uiText(resolveUiLanguage('system', locale), '対象外', 'Not applicable'), accessible: uiText(resolveUiLanguage('system', locale), '残高は対象外です', 'Balance does not apply'), applicable: false }
   }
   return {
     visual: currency(snapshot.balanceJpy, locale, 'narrowSymbol'),
@@ -128,9 +128,9 @@ export interface BalancePresentation {
 export function balancePresentation(
   snapshot: MoneySnapshot,
   locale: string,
-  language: 'ja' | 'en'
+  language: UiLanguage
 ): BalancePresentation {
-  const t = (ja: string, en: string): string => (language === 'en' ? en : ja)
+  const t = uiText.bind(null, language)
   const available = formatMoneySnapshot(snapshot, locale)
   const heldSen = snapshot.kind === 'commercial_balance' ? snapshot.heldSen : 0
   if (!Number.isSafeInteger(heldSen) || heldSen <= 0) {
@@ -142,8 +142,8 @@ export function balancePresentation(
     available,
     pending: {
       label: t('保留中', 'Pending'),
-      visual: t(`最大${bound.visual}`, `up to ${bound.visual}`),
-      accessible: t(`保留中は最大${bound.accessible}`, `Pending, up to ${bound.accessible}`),
+      visual: t("最大{0}", "up to {0}", { 0: bound.visual }),
+      accessible: t("保留中は最大{0}", "Pending, up to {0}", { 0: bound.accessible }),
       note: t(
         '会議終了時に実際の利用分だけ確定します。実際の利用を超えて請求されることはありません。',
         'Settles for actual usage only when the meeting ends. You are never charged more than you used.'
@@ -193,15 +193,13 @@ export function createCommercialPurchaseAction(
 ): Extract<PurchaseActionPresentation, { kind: 'commercial_checkout' }> {
   if (!Number.isSafeInteger(amountJpy) || amountJpy < 0) throw new RangeError('invalid_amount')
   const { visual: visualAmount, accessible: accessibleAmount } = formatJpy(amountJpy, locale)
-  const english = locale.toLowerCase().startsWith('en')
+  const t = uiText.bind(null, resolveUiLanguage('system', locale))
   return {
     kind: 'commercial_checkout',
     visualAmount,
     accessibleAmount,
-    visibleLabel: english ? `Top up ${visualAmount} — Open Stripe` : `${visualAmount}チャージ — Stripeを開く`,
-    accessibleDescription: english
-      ? 'Opens Stripe in your browser. Your meeting continues.'
-      : 'Stripeの外部ブラウザを開きます。会議はこのまま続きます'
+    visibleLabel: t("{0}チャージ — Stripeを開く", "Top up {0} — Open Stripe", { 0: visualAmount }),
+    accessibleDescription: t('Stripeの外部ブラウザを開きます。会議はこのまま続きます', 'Opens Stripe in your browser. Your meeting continues.')
   }
 }
 
@@ -209,12 +207,10 @@ export function createPersonalPurchaseAction(locale = 'ja-JP'): Extract<
   PurchaseActionPresentation,
   { kind: 'personal_billing_explanation' }
 > {
-  const english = locale.toLowerCase().startsWith('en')
+  const t = uiText.bind(null, resolveUiLanguage('system', locale))
   return {
     kind: 'personal_billing_explanation',
-    visibleLabel: english ? 'Review Personal billing' : 'Personal版の請求方法を確認',
-    accessibleDescription: english
-      ? 'No top-up is purchased inside this app.'
-      : '自動通訳くん内のチャージは実行されません'
+    visibleLabel: t('Personal版の請求方法を確認', 'Review Personal billing'),
+    accessibleDescription: t('自動通訳くん内のチャージは実行されません', 'No top-up is purchased inside this app.')
   }
 }

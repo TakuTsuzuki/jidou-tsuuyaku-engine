@@ -43,7 +43,7 @@ describe('APIキー保存後のクラウド切替', () => {
     ).toMatchObject({ openaiApiKey: 'sk-test', processingMode: 'local' })
   })
 
-  it('直前のoffline判定をAPIキー保存後へ持ち越さず、Boost entryを再評価可能にする', async () => {
+  it("直前のoffline判定をAPIキー保存後へ持ち越さず、Cloud entryを再評価可能にする", async () => {
     const fetch = vi.fn().mockRejectedValue(new Error('offline'))
     vi.stubGlobal('fetch', fetch)
     const monitor = new CloudHealthMonitor({
@@ -90,5 +90,53 @@ describe('APIキー保存後のクラウド切替', () => {
 
     expect(selection.applications.local).toEqual({ kind: 'not_required' })
     expect(selection.applications.cloud).toMatchObject({ kind: 'required', path: 'relay' })
+  })
+
+  it('起動時とキー削除時は、クリックも通信もなしでAPI未設定を通知する', async () => {
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    const monitor = new CloudHealthMonitor()
+    const entries: string[] = []
+    monitor.onChange(() => entries.push(monitor.boostEntry().kind))
+    monitor.start()
+    expect(monitor.boostEntry()).toMatchObject({ kind: 'action_required', action: 'configure_provider' })
+    expect(entries).toEqual(['action_required'])
+    expect(fetch).not.toHaveBeenCalled()
+    monitor.stop()
+  })
+
+  it('初回probeが失敗しても確認中から理由へ自動更新する', async () => {
+    process.env.OPENAI_API_KEY = 'sk-test'
+    let finish!: (value: { ok: boolean; status: number }) => void
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(resolve => { finish = resolve })))
+    const monitor = new CloudHealthMonitor()
+    const entries: unknown[] = []
+    monitor.onChange(() => entries.push(monitor.boostEntry()))
+    monitor.start()
+    monitor.refresh()
+    finish({ ok: false, status: 401 })
+    await vi.waitFor(() => expect(entries.at(-1)).toMatchObject({
+      kind: 'action_required', cause: 'credential_rejected'
+    }))
+    monitor.stop()
+  })
+
+  it('古いキーのprobeは保存後の判定を上書きせず、新しいキーを即時確認する', async () => {
+    process.env.OPENAI_API_KEY = 'sk-old'
+    let finishOld!: (value: { ok: boolean; status: number }) => void
+    const fetch = vi.fn()
+      .mockImplementationOnce(() => new Promise(resolve => { finishOld = resolve }))
+      .mockResolvedValue({ ok: true, status: 200 })
+    vi.stubGlobal('fetch', fetch)
+    const monitor = new CloudHealthMonitor()
+    monitor.start()
+    process.env.OPENAI_API_KEY = 'sk-new'
+    monitor.refresh()
+    await vi.waitFor(() => expect(monitor.boostEntry().kind).toBe('ready'))
+    finishOld({ ok: false, status: 401 })
+    await Promise.resolve()
+    expect(monitor.boostEntry().kind).toBe('ready')
+    expect(fetch).toHaveBeenCalledTimes(2)
+    monitor.stop()
   })
 })

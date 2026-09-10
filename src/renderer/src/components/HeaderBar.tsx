@@ -5,7 +5,7 @@ import {
   SHOW_SHARED_BILLING_BADGE
 } from '@edition/renderer'
 import { HeaderLanguageControls } from './language/HeaderLanguageControls'
-import type { RefObject } from 'react'
+import { useId, type RefObject } from 'react'
 import { useUiLanguage } from '../language/UiLanguageProvider'
 import { systemIssueText } from '@shared/uiMessages'
 import { processingPresentation } from '@shared/processingState'
@@ -60,6 +60,7 @@ export function HeaderBar({
   billingButtonRef?: RefObject<HTMLButtonElement | null>
   billingBadge: { label: string; accessibleName: string; tone: 'neutral' | 'healthy' | 'warning' | 'danger' }
 }): React.JSX.Element {
+  const boostBenefitId = useId()
   const uiLanguage = useUiLanguage()
   const t = uiLanguage.text
   const listening = status?.listening ?? false
@@ -85,23 +86,23 @@ export function HeaderBar({
         type="button"
         className={`performance-toggle ${processing?.boostPressed ? 'is-active' : ''} ${processing?.tone === 'warning' ? 'is-warning' : ''}`}
         aria-pressed={processing?.boostPressed ?? false}
-        aria-label={processing?.boostPressed
-          ? t('ブーストを解除して端末内処理へ戻す', 'Turn off Boost and return to on-device processing')
-          : t('ブーストの利用可否を確認する', 'Check and enter Boost')}
+        aria-label={t('クラウド', 'Cloud')}
+        aria-describedby={!processing?.boostPressed ? boostBenefitId : undefined}
         aria-busy={processing?.boostBusy || undefined}
         title={processing?.boostDetail ?? t('処理状態を確認中', 'Checking processing status')}
         disabled={!status || processing?.boostBusy === true}
         onClick={onTogglePerformance}
       >
-        <span>{t('ブースト', 'Boost')}</span>
-        {/* S66-1: when Boost is blocked the sentence lives in the reason element, not twice. */}
-        {!processing?.boostReason && <small>{processing?.boostDetail ?? t('確認中', 'Checking')}</small>}
+        <span>{t('クラウド', 'Cloud')}</span>
+        {!processing?.boostPressed
+          ? <small id={boostBenefitId} className="boost-benefit">{t('同時通訳も', 'Live interpreting')}</small>
+          : !processing.boostReason && <small>{processing.boostDetail}</small>}
       </button>
       {processing?.boostReason && (
         <span
           className={`boost-reason is-${processing.boostReason.blocker.stage}`}
           role="status"
-          aria-label={t('ブーストを使えない理由', 'Why Boost is unavailable')}
+          aria-label={t("クラウドを使えない理由", "Why Cloud is unavailable")}
           data-boost-blocker={`${processing.boostReason.blocker.stage}:${processing.boostReason.blocker.reason}`}
         >
           <span>{processing.boostReason.message}</span>
@@ -117,7 +118,7 @@ export function HeaderBar({
             aria-label={t('同時通訳', 'Simultaneous interpretation')}
             checked={speakPhase === 'live'}
             disabled={!listening || !processing.simultaneousEnabled}
-            title={processing.simultaneousReason ?? t('AI訳音声を相手へ送ります。オフでもブーストは続きます', 'Send interpreted AI speech. Boost continues when this is off.')}
+            title={processing.simultaneousReason ?? t("AI訳音声を相手へ送ります。オフでもクラウドは続きます", "Send interpreted AI speech. Cloud continues when this is off.")}
             onChange={onToggleSimultaneous}
           />
           <span className="simultaneous-switch-track" aria-hidden="true"><span /></span>

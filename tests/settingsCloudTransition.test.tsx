@@ -50,17 +50,17 @@ describe('再設計した設定画面', () => {
     expect(screen.queryByText(/契約の込み枠またはプリペイド/u)).toBeNull()
     expect(screen.queryByText(/初回に音声認識データを自動準備/u)).toBeNull()
     expect(screen.getByRole('combobox', { name: 'アプリの表示言語' })).toBeVisible()
-    const confirmation = screen.getByRole('checkbox', { name: /ブースト切替前に確認/u })
+    const confirmation = screen.getByRole('checkbox', { name: /クラウド利用前に確認/u })
     expect(confirmation).toBeChecked()
     expect(screen.queryByText('自動保存')).toBeNull()
     expect(screen.queryByText(/正式版|ベータ|フォールバック/u)).toBeNull()
   })
 
-  it('ブースト確認を省略しても設定から戻せる', async () => {
+  it("クラウド確認を省略しても設定から戻せる", async () => {
     const user = userEvent.setup()
     const saveSettings = renderSettings()
 
-    const confirmation = await screen.findByRole('checkbox', { name: /ブースト切替前に確認/u })
+    const confirmation = await screen.findByRole('checkbox', { name: /クラウド利用前に確認/u })
     await user.click(confirmation)
     await waitFor(() => expect(saveSettings).toHaveBeenCalledWith({ confirmBeforeBoost: false }))
   })
@@ -137,7 +137,7 @@ describe('再設計した設定画面', () => {
     const heading = await screen.findByRole('heading', { name: '設定' })
     await waitFor(() => expect(heading).toHaveFocus())
     await user.tab({ shift: true })
-    expect(screen.getByRole('checkbox', { name: /ブースト切替前に確認/u })).toHaveFocus()
+    expect(screen.getByRole('checkbox', { name: /クラウド利用前に確認/u })).toHaveFocus()
 
     heading.focus()
     await user.tab()
@@ -186,7 +186,7 @@ describe('再設計した設定画面', () => {
     expect(saveSettings.mock.invocationCallOrder[0]).toBeLessThan(onOpenGuide.mock.invocationCallOrder[0])
   })
 
-  it('自動保存失敗を破棄せず、閉じる時に再試行する', async () => {
+  it('自動保存失敗をその場で再試行でき、保存後に閉じられる', async () => {
     const user = userEvent.setup()
     const onClose = vi.fn()
     const saveSettings = vi.fn()
@@ -207,6 +207,9 @@ describe('再設計した設定画面', () => {
     await user.click(await screen.findByRole('button', { name: '音声' }))
     await user.selectOptions(screen.getByRole('combobox', { name: /通訳キー/u }), 'rcmd')
     expect(await screen.findByText(/保存できませんでした/u)).toBeVisible()
+    await user.click(screen.getByRole('button', { name: '保存を再試行' }))
+    expect(await screen.findByText('保存済み')).toBeVisible()
+    expect(saveSettings.mock.calls[1][0]).toEqual({ pttKey: 'rcmd' })
     await user.click(screen.getByRole('button', { name: '設定を閉じる' }))
 
     await waitFor(() => expect(saveSettings).toHaveBeenCalledTimes(2))

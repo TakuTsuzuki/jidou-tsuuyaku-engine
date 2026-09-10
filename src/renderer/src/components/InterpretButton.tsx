@@ -96,10 +96,10 @@ export function InterpretButton({
   const title = liveBlocked
     ? t('同時通訳中は逐次通訳を使えません（同時通訳をOFFにしてください）', 'Consecutive interpretation is unavailable while simultaneous interpretation is on.')
     : phase === 'recording'
-      ? t(`もう一度押すと翻訳して相手へ送ります（通訳キー: ${badge}）。押しっぱなしにした場合は離すと送出します`, `Press again to translate and send (shortcut: ${badge}). If holding, release to send.`)
+      ? t("もう一度押すと翻訳して相手へ送ります（通訳キー: {0}）。押しっぱなしにした場合は離すと送出します", "Press again to translate and send (shortcut: {0}). If holding, release to send.", { 0: badge })
       : phase === 'speaking'
-        ? t(`AI音声の送出を中断します（通訳キー: ${badge}）`, `Stop sending AI speech (shortcut: ${badge})`)
-        : t(`クリックで逐次通訳を開始、もう一度で相手へ送出（通訳キー: ${badge}）。押しっぱなしの間だけ話す操作もできます`, `Click to start consecutive interpretation, then click again to send (shortcut: ${badge}). You can also hold while speaking.`)
+        ? t("AI音声の送出を中断します（通訳キー: {0}）", "Stop sending AI speech (shortcut: {0})", { 0: badge })
+        : t("クリックで逐次通訳を開始、もう一度で相手へ送出（通訳キー: {0}）。押しっぱなしの間だけ話す操作もできます", "Click to start consecutive interpretation, then click again to send (shortcut: {0}). You can also hold while speaking.", { 0: badge })
 
   return (
     <button

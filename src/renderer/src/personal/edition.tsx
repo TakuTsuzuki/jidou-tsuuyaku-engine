@@ -22,10 +22,10 @@ export function EditionCredentialSettings({
   return (
     <section data-edition-marker={EDITION_BUNDLE_MARKER}>
       <h4 id="settings-apiKey">{t('APIキー', 'API key')}</h4>
-      <label className="settings-row" id="settings-apiKey">
+      <label className="settings-row">
         <span>
           OpenAI
-          <small>{t('Boostと同時通訳に使います。未設定でもLocalは使えます。', 'Used for Boost and simultaneous interpretation. On-device mode works without it.')}</small>
+          <small>{t('翻訳・議事録の強化と同時通訳に使います。端末内の処理は設定なしで使えます。', 'Enables enhanced translation, meeting notes, and simultaneous interpretation. On-device processing needs no API key.')}</small>
         </span>
         <input
           type="password"
@@ -57,6 +57,10 @@ export function EditionCredentialSettings({
 /** P-09: shared HeaderBar keeps a compile-time edition boundary. */
 // Personalのprovider直課金説明はSettingsから到達できる。会議中の主ツールバーへ
 // 恒常CTAとして重複させず、セッション操作と実行状態だけを残す。
+export const EDITION_BOOST_COST_COPY = {
+  ja: '利用量に応じてOpenAIから直接請求されます。',
+  en: 'OpenAI bills you directly for usage.'
+}
 export const SHOW_SHARED_BILLING_BADGE = false
 export const SHOW_GENERIC_LLM_TIER_BADGE = true
 export const SHOW_GENERIC_CLOUD_DIAGNOSTIC_BADGE = true

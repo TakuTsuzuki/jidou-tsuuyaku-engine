@@ -1,3 +1,5 @@
+import { uiText } from '@shared/uiLanguage'
+import type { UiLanguage } from '@shared/types'
 import { useEffect, useId, useRef, useState } from 'react'
 import type { KeyboardEvent, RefObject } from 'react'
 
@@ -106,8 +108,11 @@ const STATUS_COPY_EN = {
   idle: { title: 'No purchase in progress', detail: 'Review plans and usage here whenever you need them.' }
 } as const satisfies Record<string, StatusCopy>
 
-function statusCopy(state: BillingState, english = false): StatusCopy {
-  const copy = english ? STATUS_COPY_EN : STATUS_COPY
+function statusCopy(state: BillingState, language: UiLanguage = 'ja'): StatusCopy {
+  const copy = Object.fromEntries(Object.entries(STATUS_COPY).map(([key, value]) => {
+    const en = STATUS_COPY_EN[key as keyof typeof STATUS_COPY_EN]
+    return [key, { title: uiText(language, value.title, en.title), detail: uiText(language, value.detail, en.detail) }]
+  }))
   if (state.watcher === 'delayed') return copy.delayed
   if (state.watcher === 'monitoring_paused') return copy.paused
   if (state.watcher === 'transport_error') return copy.offline
@@ -170,7 +175,6 @@ export function AccountBillingSurface({
 }: AccountBillingSurfaceProps): React.JSX.Element {
   const uiLanguage = useUiLanguage()
   const t = uiLanguage.text
-  const english = uiLanguage.language === 'en'
   const titleId = useId()
   const dialogRef = useRef<HTMLElement>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
@@ -179,7 +183,7 @@ export function AccountBillingSurface({
   const [pricingInterval, setPricingInterval] = useState<'month' | 'year'>('month')
   const reopenFlightRef = useRef(false)
   const reopenBlockedUntilRef = useRef(0)
-  const purchaseStatus = statusCopy(state, english)
+  const purchaseStatus = statusCopy(state, uiLanguage.language)
   const purchaseState = billingStateName(state)
   const recovery = state.surface === 'open_recovery'
   const showPurchaseStatus = recovery || purchaseState !== 'idle' || announcement !== null
@@ -223,7 +227,7 @@ export function AccountBillingSurface({
       const result = await onPurchaseAction()
       onEditionResult?.(result)
       if (result.kind === 'unsupported_in_personal') {
-        setAnnouncement(english ? 'Top-ups are not sold in Personal. Your cloud provider bills you directly.' : PERSONAL_UNSUPPORTED_NOTICE)
+        setAnnouncement(t(PERSONAL_UNSUPPORTED_NOTICE, 'Top-ups are not sold in Personal. Your cloud provider bills you directly.'))
       } else if (result.kind === 'temporarily_unavailable') {
         setAnnouncement(t('現在、決済画面を開けません。少し待ってからもう一度お試しください。', 'Checkout is unavailable right now. Try again in a moment.'))
       } else if (result.kind === 'consent_required') {
@@ -262,7 +266,7 @@ export function AccountBillingSurface({
 
   const modeEstimate = (seconds: number): string => seconds < 60
     ? t('1分未満', 'under 1 min')
-    : t(`約${Math.floor(seconds / 60)}分`, `about ${Math.floor(seconds / 60)} min`)
+    : t("約{0}分", "about {0} min", { 0: Math.floor(seconds / 60) })
   const modeRows = money?.kind === 'commercial_balance'
     ? money.estimatedSecondsByMode
     : price?.estimatedSecondsByMode
@@ -271,12 +275,9 @@ export function AccountBillingSurface({
   const estimateComputedAt = price ? formatInstant(price.estimateComputedAt, locale, timeZone) : null
 
   const accessibleActionLabel = purchaseAction?.kind === 'commercial_checkout'
-    ? t(
-        `${purchaseAction.accessibleAmount}をチャージ。${purchaseAction.accessibleDescription}`,
-        `Top up ${purchaseAction.accessibleAmount}. ${purchaseAction.accessibleDescription}`
-      )
+    ? t("{0}をチャージ。{1}", "Top up {0}. {1}", { 0: purchaseAction.accessibleAmount, 1: purchaseAction.accessibleDescription })
     : purchaseAction
-      ? t(`${purchaseAction.visibleLabel}。${purchaseAction.accessibleDescription}`, `${purchaseAction.visibleLabel}. ${purchaseAction.accessibleDescription}`)
+      ? t("{0}。{1}", "{0}. {1}", { 0: purchaseAction.visibleLabel, 1: purchaseAction.accessibleDescription })
       : undefined
   const designPreview = pricingPresentation === 'design_preview'
   const currentPricing = CURRENT_COMMERCIAL_PRICING_PREVIEW
@@ -294,7 +295,7 @@ export function AccountBillingSurface({
       dir={directionFor(locale)}
       onKeyDown={handleKeyDown}
     >
-      <p className="billing-eyebrow">{recovery ? t('会議の回復', 'Meeting recovery') : t('ブースト', 'Boost')}</p>
+      <p className="billing-eyebrow">{recovery ? t('会議の回復', 'Meeting recovery') : t("クラウド", "Cloud")}</p>
       <h2 id={titleId} ref={headingRef} tabIndex={-1} aria-level={2}>{t('料金と利用状況', 'Plans & usage')}</h2>
       <button type="button" onClick={onClose} aria-label={t('料金と利用状況を閉じる', 'Close plans and usage')}><span aria-hidden="true">×</span></button>
 
@@ -302,7 +303,7 @@ export function AccountBillingSurface({
         <h3 aria-level={3}>{recovery ? t('ローカルで会議を継続中', 'Meeting continues on-device') : t('会議はそのまま続きます', 'Your meeting keeps running')}</h3>
         <p>{recovery
           ? t('同時通訳は停止中です。追加後も自動では再開しません。', 'Simultaneous interpretation is stopped and will not restart automatically after a top-up.')
-          : t('購入してもブーストや同時通訳は自動で開始しません。', 'Purchasing does not start Boost or simultaneous interpretation.')}</p>
+          : t("購入してもクラウドや同時通訳は自動で開始しません。", "Purchasing does not start Cloud or simultaneous interpretation.")}</p>
       </section>}
 
       <section data-billing-section="price" data-billing-truthful="edition">
@@ -323,8 +324,8 @@ export function AccountBillingSurface({
                   <div><strong>{plan.name}</strong>{plan.recommended && <small>{t('おすすめ', 'Recommended')}</small>}</div>
                   <p><b aria-label={displayedPriceJpy === 0 ? t('無料', 'Free') : formattedPlanPrice.accessible}>{displayedPriceJpy === 0 ? '¥0' : formattedPlanPrice.visual}</b><span>{displayedPriceJpy === 0 ? '' : pricingInterval === 'month' ? t(' / 月', ' / month') : t(' / 年', ' / year')}{t('（税込）', ' (tax included)')}</span></p>
                   <ul>
-                    <li>{t(`端末内：${plan.local}`, `On-device: ${plan.local === '無制限' ? 'unlimited' : '6 hours/month'}`)}</li>
-                    <li>{t(`ブースト：${plan.cloud}`, `Boost: ${plan.cloud === '込み枠なし' ? 'not included' : '2 hours/month'}`)}</li>
+                    <li>{t('端末内：{0}', 'On-device: {0}', { 0: plan.local === '無制限' ? t('無制限', 'Unlimited') : t('月6時間', '6 hours/month') })}</li>
+                    <li>{t('クラウド：{0}', 'Cloud: {0}', { 0: plan.cloud === '込み枠なし' ? t('込み枠なし', 'Not included') : t('月2時間', '2 hours/month') })}</li>
                   </ul>
                 </article>})}
               </div>
@@ -333,16 +334,16 @@ export function AccountBillingSurface({
                 <ul aria-label={t('プリペイド価格', 'Prepaid prices')}>
                   {currentPricing.prepaid.map((pack) => {
                     const formattedPackPrice = formatJpy(pack.priceJpy, locale)
-                    return <li key={pack.hours}><strong>{t(`${pack.hours}時間`, `${pack.hours} ${pack.hours === 1 ? 'hour' : 'hours'}`)}</strong><span aria-label={formattedPackPrice.accessible}>{formattedPackPrice.visual}</span></li>
+                    return <li key={pack.hours}><strong>{t("{0}時間", "{0} h", { 0: pack.hours })}</strong><span aria-label={formattedPackPrice.accessible}>{formattedPackPrice.visual}</span></li>
                   })}
                 </ul>
               </div>
             </div>
           </>}
-          {purchaseAction?.kind === 'personal_billing_explanation' && <p>{english ? 'Reference only. Personal cannot purchase this top-up.' : PERSONAL_REFERENCE_NOTICE}</p>}
+          {purchaseAction?.kind === 'personal_billing_explanation' && <p>{t(PERSONAL_REFERENCE_NOTICE, 'Reference only. Personal cannot purchase this top-up.')}</p>}
           {price && !designPreview && <>
-            <p className="billing-offer-amount" aria-label={t(`価格 ${amount!.accessible}`, `Price ${amount!.accessible}`)}><strong>{amount!.visual}</strong><span>{price.taxTreatment === 'tax_included' ? t('税込', 'tax included') : price.taxTreatment === 'tax_exempt' ? t('非課税', 'tax exempt') : t('税別', 'tax excluded')}</span></p>
-            <p aria-label={t(`クレジット ${credit!.accessible}`, `Credit ${credit!.accessible}`)}>{t(`${credit!.visual}分のクレジット · 180日有効 · 1回購入`, `${credit!.visual} credit · valid for 180 days · one-time purchase`)}</p>
+            <p className="billing-offer-amount" aria-label={t("価格 {0}", "Price {0}", { 0: amount!.accessible })}><strong>{amount!.visual}</strong><span>{price.taxTreatment === 'tax_included' ? t('税込', 'tax included') : price.taxTreatment === 'tax_exempt' ? t('非課税', 'tax exempt') : t('税別', 'tax excluded')}</span></p>
+            <p aria-label={t("クレジット {0}", "Credit {0}", { 0: credit!.accessible })}>{t("{0}分のクレジット · 180日有効 · 1回購入", "{0} credit · valid for 180 days · one-time purchase", { 0: credit!.visual })}</p>
           </>}
           {purchaseAction && !designPreview && <button className="billing-primary-action" type="button" aria-label={accessibleActionLabel} onClick={() => void handlePurchaseAction()}>
             {purchaseAction.visibleLabel}
@@ -407,7 +408,7 @@ export function AccountBillingSurface({
             </ul>}
             {runway ? <details className="billing-runtime-details" data-runway-reservation="confirmed">
               <summary>{t('この会議の処理条件', 'Processing terms for this meeting')}</summary>
-              <p>{t(`音声の予約範囲 ${runway.inputWindowSeconds}秒 / ${runway.refillIntervalSeconds}秒ごとに更新 / 同時応答 ${runway.responseHolds}件（料金表 ${runway.rateCardVersion}）`, `Audio reservation ${runway.inputWindowSeconds}s / refreshed every ${runway.refillIntervalSeconds}s / ${runway.responseHolds} concurrent responses (rate card ${runway.rateCardVersion})`)}</p>
+              <p>{t("音声の予約範囲 {0}秒 / {1}秒ごとに更新 / 同時応答 {2}件（料金表 {3}）", "Audio reservation {0}s / refreshed every {1}s / {2} concurrent responses (rate card {3})", { 0: runway.inputWindowSeconds, 1: runway.refillIntervalSeconds, 2: runway.responseHolds, 3: runway.rateCardVersion })}</p>
             </details> : <p data-runway-reservation="unavailable">{t('処理条件は会議開始時に確認します。', 'Processing terms are confirmed when the meeting starts.')}</p>}
           </section>
 

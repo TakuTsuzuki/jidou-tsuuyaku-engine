@@ -1,4 +1,5 @@
-import type { AppStatus } from '@shared/types'
+import { uiText } from '@shared/uiLanguage'
+import type { AppStatus, UiLanguage } from '@shared/types'
 import { SttRecoveryBanner } from './SttRecoveryBanner'
 import { whisperModelPresentation } from '@shared/whisperModelStatus'
 import { useUiLanguage } from '../language/UiLanguageProvider'
@@ -8,12 +9,12 @@ const TECHNICAL_DETAIL = /(?:command\s+failed|(?:^|\s)\/(?:Users|private|Applica
 const SAFE_TECHNICAL_FALLBACK = '一部の処理を確認できませんでした。設定から状態を確認してください。'
 const SAFE_TECHNICAL_FALLBACK_EN = 'Some processing status could not be confirmed. Check the status in Settings.'
 
-export function userFacingStatusMessage(message: string | undefined, language: 'ja' | 'en' = 'ja'): string | null {
+export function userFacingStatusMessage(message: string | undefined, language: UiLanguage = 'ja'): string | null {
   const normalized = message?.trim().replace(/^[⚠✓]\s*/u, '') ?? ''
   if (!normalized) return null
   // Untyped main-process strings are legacy Japanese operational text. Do not
   // leak them into English chrome; typed notices retain the exact semantics.
-  if (language === 'en') return SAFE_TECHNICAL_FALLBACK_EN
+  if (language !== 'ja') return uiText(language, SAFE_TECHNICAL_FALLBACK, SAFE_TECHNICAL_FALLBACK_EN)
   if (normalized.length > 240 || TECHNICAL_DETAIL.test(normalized)) {
     return SAFE_TECHNICAL_FALLBACK
   }
@@ -49,7 +50,7 @@ export function OperationalStatusNotice({
   // user-safe operational updates (for example cloud recovery) must remain
   // visible instead of being hidden globally by the presence of any issue.
   if (!typedNotice && status?.systemIssue &&
-    (message === SAFE_TECHNICAL_FALLBACK || message === SAFE_TECHNICAL_FALLBACK_EN)) return null
+    (message === uiText(uiLanguage.language, SAFE_TECHNICAL_FALLBACK, SAFE_TECHNICAL_FALLBACK_EN))) return null
   return (
     <div
       className={`operational-status-notice${typedNotice ? ` is-${typedNotice.severity}` : ''}`}

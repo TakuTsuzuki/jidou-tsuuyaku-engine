@@ -123,7 +123,7 @@ describe('T103 Phase B shared AccountBillingSurface', () => {
     expect(screen.getByText('同時通訳 約33分')).toBeVisible()
     const priceCard = screen.getByRole('heading', { name: '料金プラン' }).closest('section')!
     expect(within(priceCard).getByText('Free')).toBeVisible()
-    expect(within(priceCard).getByText(/端末内：毎月6時間/u)).toBeVisible()
+    expect(within(priceCard).getByText(/端末内：月6時間/u)).toBeVisible()
     expect(within(priceCard).getByText('Personal')).toBeVisible()
     expect(within(priceCard).getByText('Pro')).toBeVisible()
     expect(within(priceCard).getByLabelText('3,980円')).toBeVisible()

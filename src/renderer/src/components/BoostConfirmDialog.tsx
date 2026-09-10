@@ -1,3 +1,4 @@
+import { EDITION_BOOST_COST_COPY } from '@edition/renderer'
 import { useEffect, useRef, useState } from 'react'
 import { useUiLanguage } from '../language/UiLanguageProvider'
 
@@ -50,14 +51,14 @@ export function BoostConfirmDialog({
     }}>
       <div ref={dialogRef} className="boost-confirm" role="dialog" aria-modal="true" aria-labelledby="boost-confirm-title">
         <span className="boost-confirm-eyebrow">{t('この会議だけ', 'This meeting only')}</span>
-        <h2 id="boost-confirm-title">{intent === 'simultaneous' ? t('同時通訳のためにブースト', 'Boost for simultaneous interpretation') : t('この会議をブースト', 'Boost this meeting')}</h2>
+        <h2 id="boost-confirm-title">{intent === 'simultaneous' ? t('同時通訳を開始', 'Start live interpreting') : t('クラウドを使いますか？', 'Use cloud AI?')}</h2>
         <p className="boost-confirm-lead">{intent === 'simultaneous'
           ? t('クラウド処理へ切り替え、同時通訳を開始します。', 'Switch to cloud processing and start simultaneous interpretation.')
-          : t('この会議だけクラウド処理へ切り替えます。同時通訳も使えます。', 'Switch this meeting to cloud processing. Simultaneous interpretation becomes available.')}</p>
+          : t('クラウドAIで翻訳と議事録を強化します。同時通訳は、切り替え後にオンにできます。', 'Use cloud AI for translation and meeting notes. You can turn on simultaneous interpretation afterward.')}</p>
         <ul>
           <li><strong>{t('クラウド送信', 'Cloud sharing')}</strong><span>{t('音声と会議内容をクラウドへ送信します。', 'Audio and meeting content are sent to the cloud.')}</span></li>
           <li><strong>{t('モデル学習', 'Model training')}</strong><span>{t('OpenAI APIへ送信された会議データは、既定ではAIモデルの学習に使われません。', 'Meeting data sent through the OpenAI API is not used to train models by default.')}</span></li>
-          <li><strong>{t('利用枠', 'Allowance')}</strong><span>{t('契約またはプリペイドのクラウド利用枠を消費します。', 'Uses included or prepaid cloud allowance.')}</span></li>
+          <li><strong>{t('利用料金', 'Cost')}</strong><span>{t(EDITION_BOOST_COST_COPY.ja, EDITION_BOOST_COST_COPY.en)}</span></li>
         </ul>
         <label className="boost-confirm-preference">
           <input
@@ -70,7 +71,7 @@ export function BoostConfirmDialog({
         </label>
         <div className="boost-confirm-actions">
           <button type="button" className="secondary" disabled={working} onClick={onClose}>{t('キャンセル', 'Cancel')}</button>
-          <button ref={confirmRef} type="button" className="primary" disabled={working} onClick={() => onConfirm(skipFutureConfirmation)}>{working ? t('切り替え中…', 'Switching…') : intent === 'simultaneous' ? t('ブーストして同時通訳を開始', 'Boost and start simultaneous interpretation') : t('この会議でブースト', 'Boost this meeting')}</button>
+          <button ref={confirmRef} type="button" className="primary" disabled={working} onClick={() => onConfirm(skipFutureConfirmation)}>{working ? t('切り替え中…', 'Switching…') : intent === 'simultaneous' ? t('同時通訳を開始', 'Start live interpreting') : t('この会議で使う', 'Use cloud')}</button>
         </div>
       </div>
     </div>

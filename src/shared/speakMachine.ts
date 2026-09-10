@@ -32,30 +32,3 @@ export function phaseTimeoutMs(
   // 旧Math.min(30s, …)は30秒超のrealtime訳を再生途中でウォッチドッグが切断していた(実地 2026-08-07)
   return Math.max(0, ttsDurationMs) + speakingGraceMs
 }
-
-/**
- * 通訳状態機械の遷移妥当性表(現実装 src/main/speak.ts から抽出した仕様のドキュメント)。
- *
- * - idle→recording(PTT開始)/translating・speaking(commitText系)/live(同時通訳ON)
- * - recording→translating(確定)/speaking(realtimeレーンの確定)/idle(cancel・無音確定)
- * - translating→speaking(訳文確定)/idle(barge-in)
- * - speaking→idle(再生完了・barge-in)
- * - live→idle(OFF・連続失敗・cancel)
- *
- * 逐次系フェーズ(recording/translating/speaking)とliveは相互に直接遷移できない
- * (必ずidleを経由する)ため、両者の同時成立は構造上ない。
- * 例外: debugForcePhase(V5検証用)は任意遷移を許す(この表の対象外)。
- * 同一フェーズへの遷移(from===to)はpartial/text更新のため常に妥当。
- */
-const VALID_TRANSITIONS: Record<SpeakPhase, readonly SpeakPhase[]> = {
-  idle: ['recording', 'translating', 'speaking', 'live'],
-  recording: ['translating', 'speaking', 'idle'],
-  translating: ['speaking', 'idle'],
-  speaking: ['idle'],
-  live: ['idle']
-}
-
-export function canTransition(from: SpeakPhase, to: SpeakPhase): boolean {
-  if (from === to) return true
-  return VALID_TRANSITIONS[from].includes(to)
-}

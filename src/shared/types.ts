@@ -15,8 +15,8 @@ export type ListenLang = Lang | 'auto'
 export type ProcessingMode = 'cloud' | 'local'
 
 /** App chrome language is independent from the languages spoken in a meeting. */
-export type UiLanguagePreference = 'system' | 'ja' | 'en'
-export type UiLanguage = Exclude<UiLanguagePreference, 'system'>
+export type UiLanguage = 'en' | 'ja' | 'zh-Hans' | 'ko' | 'es' | 'fr' | 'de' | 'pt-BR' | 'hi' | 'id' | 'vi' | 'ar'
+export type UiLanguagePreference = 'system' | UiLanguage
 
 export const LANG_LABEL: Record<ListenLang, string> = {
   en: 'English',
@@ -273,6 +273,10 @@ export interface AppOperationalNotice {
     | 'allowance-recovered'
     | 'cloud-stt-local-fallback'
     | 'cloud-unavailable'
+    | 'meeting-storage-low'
+    | 'meeting-log-create-failed'
+    | 'terminal-translation-incomplete'
+    | 'meeting-finalization-incomplete'
     | 'recording-write-failed'
     | 'meeting-log-write-failed'
     | 'recording-off-preparing'

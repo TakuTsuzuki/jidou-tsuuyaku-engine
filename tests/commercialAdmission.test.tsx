@@ -578,7 +578,7 @@ describe('S54 Commercial未認証readiness', () => {
     render(<CommercialAccountSettings />)
     const button = screen.getByRole('button', { name: 'ブラウザでログイン' })
     expect(button).toBeEnabled()
-    expect(screen.getByText(/端末内処理はログインなしで使えます/u)).toBeVisible()
+    expect(screen.getByText(/端末内の処理はログインなしで使えます/u)).toBeVisible()
 
     fireEvent.click(button)
     await waitFor(() => expect(login).toHaveBeenCalledTimes(1))
@@ -619,7 +619,7 @@ describe('S54 Commercial未認証readiness', () => {
     await act(async () => { await Promise.resolve(); await Promise.resolve() })
 
     await act(async () => { await vi.advanceTimersByTimeAsync(8_001) })
-    const retry = screen.getByRole('button', { name: '再確認' })
+    const retry = screen.getByRole('button', { name: '再試行' })
     expect(retry).toBeEnabled()
     expect(screen.getByRole('alert')).toHaveTextContent('サーバに接続できません')
 

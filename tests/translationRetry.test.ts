@@ -1,3 +1,4 @@
+import { UI_LANGUAGES } from '@shared/uiLanguage'
 import { describe, expect, it } from 'vitest'
 import type { TranscriptSegment } from '../src/shared/types'
 import {
@@ -64,17 +65,17 @@ describe('S66-2 訳失敗の再試行は既存のsegment状態機械の遷移と
     expect(parseTranslationRetryRequest(null)).toBeNull()
   })
 
-  it('全failure reasonが両言語で短い理由文を持つ', () => {
+  it('全failure reasonが全表示言語で短い理由文を持つ', () => {
     const seen = new Set<string>()
     for (const reason of TRANSLATION_FAILURE_REASONS) {
-      for (const language of ['ja', 'en'] as const) {
+      for (const language of UI_LANGUAGES) {
         const text = translationFailureText(reason, language)
         expect(text.length).toBeGreaterThan(0)
         expect(text).not.toMatch(/stack|Error:|undefined/u)
         seen.add(`${language}:${text}`)
       }
     }
-    expect(seen.size).toBe(TRANSLATION_FAILURE_REASONS.length * 2)
+    expect(seen.size).toBe(TRANSLATION_FAILURE_REASONS.length * UI_LANGUAGES.length)
   })
 
   it('失敗分類はlistenと逐次通訳の両laneで同じ純関数を使う', () => {

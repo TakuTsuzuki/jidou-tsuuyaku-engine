@@ -1,3 +1,5 @@
+import { UI_LANGUAGES, resolveUiLanguage, uiText } from '../../src/shared/uiLanguage'
+import type { UiLanguagePreference } from '../../src/shared/types'
 import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
@@ -53,7 +55,7 @@ function buildEdition(edition: Edition): void {
 
 async function launch(
   edition: Edition,
-  uiLanguage: 'system' | 'ja' | 'en' = 'system'
+  uiLanguage: UiLanguagePreference = 'system'
 ): Promise<{ app: ElectronApplication; userData: string }> {
   const userData = mkdtempSync(join(tmpdir(), `jido-ui-language-${edition}-`))
   writeFileSync(join(userData, 'language-preferences-v2.json'), `${JSON.stringify({
@@ -86,32 +88,28 @@ for (const edition of ['personal', 'commercial'] as const) {
     try {
       const page = await app.firstWindow()
       const systemLanguage = await page.evaluate(() => navigator.language)
-      const english = !systemLanguage.toLowerCase().startsWith('ja')
+      const resolved = resolveUiLanguage('system', systemLanguage)
+      const text = (ja: string, en: string) => uiText(resolved, ja, en)
       await expect(page.locator('.cockpit')).toBeVisible()
-      await expect.poll(() => page.evaluate(() => document.documentElement.lang))
-        .toBe(english ? 'en' : 'ja')
-      const settingsButton = page.getByRole('button', { name: english ? 'Settings' : '設定', exact: true })
+      await expect(page.locator('html')).toHaveAttribute('lang', resolved)
+      const settingsButton = page.getByRole('button', { name: text('設定', 'Settings'), exact: true })
       await expect(settingsButton).toBeVisible()
-      await expect(page.getByLabel(english ? 'Other language' : '相手の言語')).toHaveValue('en')
-      await expect(page.getByLabel(english ? 'My language' : '自分の言語')).toHaveValue('ja')
-
+      await expect(page.getByLabel(text('相手の言語', 'Other language'))).toHaveValue('en')
+      await expect(page.getByLabel(text('自分の言語', 'My language'))).toHaveValue('ja')
       const languageBefore = readFileSync(join(userData, 'language-preferences-v2.json'), 'utf8')
       await settingsButton.click()
-      const settings = page.getByRole('dialog', { name: english ? 'Settings' : '設定' })
-      const appLanguage = settings.getByLabel(english ? 'App language' : 'アプリの表示言語')
+      const settings = page.getByRole('dialog', { name: text('設定', 'Settings') })
+      const appLanguage = settings.getByLabel(text('アプリの表示言語', 'App language'))
       await expect(appLanguage).toHaveValue('system')
       const output = join(root, 'test-results/ui-ux/ui-language')
       mkdirSync(output, { recursive: true })
       await page.setViewportSize({ width: 1440, height: 900 })
-      await page.screenshot({
-        path: join(output, `${edition}-system-${english ? 'en' : 'ja'}-settings-1440x900.png`),
-        animations: 'disabled'
-      })
-      await appLanguage.selectOption(english ? 'ja' : 'en')
-      await expect.poll(() => readFileSync(join(userData, 'language-preferences-v2.json'), 'utf8'))
-        .toBe(languageBefore)
-      await expect(page.getByLabel(english ? '相手の言語' : 'Other language')).toHaveValue('en')
-      await expect(page.getByLabel(english ? '自分の言語' : 'My language')).toHaveValue('ja')
+      await page.screenshot({ path: join(output, `${edition}-system-${resolved}-settings-1440x900.png`), animations: 'disabled' })
+      const alternate = resolved === 'ja' ? 'en' : 'ja'
+      await appLanguage.selectOption(alternate)
+      await expect.poll(() => readFileSync(join(userData, 'language-preferences-v2.json'), 'utf8')).toBe(languageBefore)
+      await expect(page.getByLabel(uiText(alternate, '相手の言語', 'Other language'))).toHaveValue('en')
+      await expect(page.getByLabel(uiText(alternate, '自分の言語', 'My language'))).toHaveValue('ja')
     } finally {
       await app.close()
     }
@@ -204,5 +202,82 @@ for (const edition of ['personal', 'commercial'] as const) {
       await expect(dialog.getByRole('button', { name: english ? 'Set up this key again' : 'キーを再設定' })).toBeVisible()
       await page.screenshot({ path: join(output, `${edition}-settings-200pct.png`), animations: 'disabled' })
     } finally { await app.close() }
+  })
+}
+
+for (const edition of ['personal', 'commercial'] as const) {
+  test(`${edition}: all twelve display languages keep compact actions and independent meeting languages`, async () => {
+    test.setTimeout(300_000)
+    buildEdition(edition)
+    const { app, userData } = await launch(edition, 'en')
+    try {
+      const page = await app.firstWindow({ timeout: 45_000 })
+      await expect(page.locator('.cockpit')).toBeVisible()
+      const languageBefore = readFileSync(join(userData, 'language-preferences-v2.json'), 'utf8')
+      const output = join(root, 'test-results/ui-ux/ui-language')
+      mkdirSync(output, { recursive: true })
+      await page.evaluate(() => window.cockpit?.captionShow())
+      await expect.poll(() => app.windows().length).toBe(2)
+      const caption = app.windows().find(candidate => candidate !== page)!
+      const sizes: Record<string, unknown>[] = []
+      for (const language of UI_LANGUAGES) {
+        await page.locator('.settings-btn').click()
+        // A section selection belongs to the open modal; re-opening begins on General.
+        await page.locator('.app-language-setting select').selectOption(language)
+        await expect(page.locator('html')).toHaveAttribute('lang', language)
+        await expect(page.locator('html')).toHaveAttribute('dir', language === 'ar' ? 'rtl' : 'ltr')
+        await expect(page.locator('#settings-title')).toHaveText(uiText(language, '設定', 'Settings'))
+        await expect(caption.locator('html')).toHaveAttribute('lang', language)
+        await expect(caption.getByRole('button', { name: uiText(language, '字幕ウィンドウを閉じる', 'Close captions window') })).toBeVisible()
+        await page.locator('.settings-close').click()
+        const cloud = page.locator('.performance-toggle')
+        await expect(cloud.locator(':scope > span')).toHaveText(uiText(language, 'クラウド', 'Cloud'))
+        await expect(cloud).toHaveAttribute('aria-pressed', 'false')
+        await expect(cloud.locator('.boost-benefit')).toHaveText(uiText(language, '同時通訳も', 'Live interpreting'))
+        for (const width of [1280, 320]) {
+          await page.setViewportSize({ width, height: 900 })
+          await expect(cloud).toBeVisible()
+          const measure = await cloud.evaluate(element => ({
+            width: element.getBoundingClientRect().width,
+            content: element.scrollWidth, available: element.clientWidth,
+            pageWidth: document.documentElement.scrollWidth, viewport: innerWidth,
+            label: element.querySelector('span')?.textContent
+          }))
+          expect(measure.content, `${edition}/${language}/${width}: cloud label must fit`).toBeLessThanOrEqual(measure.available + 1)
+          expect(measure.pageWidth, `${edition}/${language}/${width}: page must fit`).toBeLessThanOrEqual(measure.viewport + 1)
+          sizes.push({ edition, language, width, ...measure })
+          await page.screenshot({ path: join(output, `${edition}-${language}-header-${width}.png`), animations: 'disabled' })
+        }
+        await page.setViewportSize({ width: 1280, height: 900 })
+        await page.locator('.settings-btn').click()
+        for (const section of ['general', 'language', 'meeting', 'audio', 'privacy', 'account']) {
+          const index = ['general', 'language', 'meeting', 'audio', 'privacy', 'account'].indexOf(section)
+          await page.locator('.settings-nav button').nth(index).click()
+          await expect(page.locator(`#settings-panel-${section}`)).toBeVisible()
+          const overflow = await page.locator('.settings-panel-scroll').evaluate(element => element.scrollWidth - element.clientWidth)
+          expect(overflow, `${edition}/${language}/${section}`).toBeLessThanOrEqual(1)
+          const clippedButtons = await page.locator(`#settings-panel-${section} button`).evaluateAll(buttons =>
+            buttons.filter(button => button.getBoundingClientRect().height > 0 && button.scrollWidth > button.clientWidth + 1).map(button => button.textContent))
+          expect(clippedButtons, `${edition}/${language}/${section}: action text must fit`).toEqual([])
+          await page.screenshot({ path: join(output, `${edition}-${language}-settings-${section}-1280.png`), animations: 'disabled' })
+        }
+        await page.locator('.settings-nav button').first().click()
+        await page.screenshot({ path: join(output, `${edition}-${language}-settings-1280.png`), animations: 'disabled' })
+        await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes('index.html'))?.webContents.setZoomFactor(2))
+        await expect(page.locator('.settings-close')).toBeVisible()
+        await expect(page.locator('.app-language-setting select')).toBeVisible()
+        const zoomOverflow = await page.locator('.settings-panel-scroll').evaluate(element => element.scrollWidth - element.clientWidth)
+        expect(zoomOverflow, `${edition}/${language}: 200% settings must fit`).toBeLessThanOrEqual(1)
+        await page.screenshot({ path: join(output, `${edition}-${language}-settings-200pct.png`), animations: 'disabled' })
+        await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes('index.html'))?.webContents.setZoomFactor(1))
+        await page.locator('.settings-close').click()
+        expect(readFileSync(join(userData, 'language-preferences-v2.json'), 'utf8')).toBe(languageBefore)
+      }
+      writeFileSync(join(output, `${edition}-all-locales-measurements.json`), JSON.stringify(sizes, null, 2))
+      // Unsupported display languages use English; explicit choices remain independent of the OS.
+      expect(resolveUiLanguage('system', 'ru-RU')).toBe('en')
+    } finally {
+      await app.close()
+    }
   })
 }

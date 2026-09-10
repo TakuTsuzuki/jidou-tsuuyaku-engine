@@ -5,6 +5,10 @@ import { createCommercialEditionBillingGateway } from './billing'
 
 /** P-09 marker scanned by preflight:dist for Personal commercial-code leakage. */
 export const EDITION_BUNDLE_MARKER = 'jido-commercial-edition'
+export const EDITION_BOOST_COST_COPY = {
+  ja: '契約またはプリペイドのクラウド利用枠を消費します。',
+  en: 'Uses included or prepaid cloud allowance.'
+}
 export const SHOW_SHARED_BILLING_BADGE = false
 export const SHOW_GENERIC_LLM_TIER_BADGE = false
 export const SHOW_GENERIC_CLOUD_DIAGNOSTIC_BADGE = false

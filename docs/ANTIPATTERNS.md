@@ -13,6 +13,7 @@
 
 | 実地で見えた症状 | 見る項目 |
 |---|---|
+| 取消後に次の発話が勝手に終了する / 翻訳失敗の再試行元が消える | [AP-74](#ap-74) |
 | 翻訳が「翻訳中」のまま出てこない / 訳が異常に遅い | [AP-01](#ap-01), [AP-02](#ap-02) |
 | 会議中に端末が重くなる・ファンが回り続ける | [AP-02](#ap-02) |
 | 相手の書き起こしが数秒〜十数秒遅れる / 自分が話すと落ちる | [AP-03](#ap-03) |
@@ -1142,6 +1143,20 @@ installed以外はlocal翻訳featureだけを拒否する。Startはmic permissi
 **関連**: R26-11 / S11-11 / [CORE-1](PRINCIPLES.md#core-1) /
 [CORE-2](PRINCIPLES.md#core-2)
 
+### 言語データ取得に既存資産専用のsessionを使う（2026-09-10）
+
+**症状**: Settingsから言語データを準備しても導入できない。
+**根因**: `TranslationSession(installedSource:target:)`に`prepareTranslation`を呼んでいた。
+このinitializerが作るsessionはダウンロードを要求できず、未導入の言語で失敗する。
+**対処**: 明示prepareの間だけ可視SwiftUI viewを保持し、`translationTask`が渡すsessionを使う。
+閉じる・親終了・timeoutのSIGTERMは同じ終了処理でsessionをcancelする。
+**同性質の箇所**: 通常翻訳・readiness probe・Settings準備のstrategyと資産状態を照合する。
+通常翻訳の失敗を自動ダウンロードへ置き換えない。
+**前提**: 原文なしの準備画面でもSwiftUI viewがsessionの寿命を所有する。方式の既定値はSDK版で変わり得る。
+**検証**: `JIDO_NATIVE_TRANSLATION_CHECK=1`で日英・日中・英ヒンディーの実UI sessionが
+`canRequestDownloads=true`、導入状態と`isReady`が一致、既存翻訳とstrategy一致、照会前後の資産状態不変。
+未導入資産の取得そのものはowner承認待ちであり、この検査で成功とは扱わない。
+
 ---
 
 ## AP-32
@@ -1519,7 +1534,7 @@ source/spoken JSONLが`userData/debug`へ残り、`/state`とconsoleからも会
 process envだけで起動した。
 
 **対処**: 配布用`JIDO_DEBUG`はstate・count・error classのみに限る。debug専用WAV/JSONL writerと
-`debug-vmic`を廃止し、音声保存はRecordingCoordinatorの明示opt-in経路だけに戻す(S9-6/S47)。
+`debug-vmic`を廃止し、音声保存はAudioRuntime.setRecording→ListenPipeline/AiAudioRecorderの明示opt-in経路だけに戻す(S9-6/S47)。
 
 **同性質の箇所**: support bundle、crash log、telemetry、HTTP debug endpoint、helperの一時ファイル。
 
@@ -2312,3 +2327,54 @@ Personal/Commercial同梱ソース。旧台帳・未使用抽出器・旧投影�
 **検証**: `liveMinutesUsability.test.ts`の修正前3 FAIL、修正後PASS。実Apple FMの模擬会議を
 `scripts/verify-live-minutes-quality-local.ts`で生成し、人が実文を確認。実測と限界は
 [議事録品質runlog](runlogs/RUNLOG-MINUTES-QUALITY-2026-09-03.md)に記録する。
+
+
+## AP-74
+
+### 取消は準備中・旧リソースの終了・再生後の診断まで失効させる
+
+**症状**: 取消後に古い開始準備が録音を始める。古いSTTのcloseが新STTを消す。
+再生済み音声の診断が遅着し、新しい発話を完了扱いにする。相手発言の復唱が翻訳に失敗すると、再試行元まで消える。
+**根因**: public phaseがidleなら作業がないと見なし、await後に共有の現在値を更新していた。
+失敗した明示送話にも回り込み除去を適用していた。
+**対処**: 最初のawait前に開始要求を所有し、取消・watchdogでsignalと発話scopeを失効する。
+STT/helperは終了対象の個体だけを変更し、再生後診断も元の世代へ束縛する。
+承認済みR7に従い翻訳失敗ではTTSへ進めず、未送出と原文を残す。復唱の失敗も再試行元を保持する。
+**同性質の箇所**: PTT・typed・live開始とOFF、STT final待機とclose、翻訳の待機列/実行中/子process終了、
+TTS/streamの終端診断とmicrotask、Listenの送話原文採択。未使用の別coordinatorを追加せず実経路を修正した。
+**前提**: 取消可能な非同期処理はpublic phaseより長く生存する。プロセスをkillしても終了イベントは遅着する。
+**検証**: readiness逆順・旧STT close・旧helper exit・旧再生診断・復唱失敗を修正前RED/修正後PASSで確認。
+独立レビューの2反例も修正し再確認済み。実機の翻訳遅延と議事録の意味品質は別問題として未解消のまま記録する。
+
+
+### FM/TTSも旧プロセスの終了を現在の要求へ適用していた（2026-09-10）
+
+同時の初回要求がensureHelperのawaitを別々に通り、複数helperを起動していた。dispose後の旧exitが共有pendingを全消去し、新しい要求まで失敗させる。TTSは取消後のvoice probe/ready完了からも合成を始めた。起動予約をawait前に共有し、終了時に待機要求を回収、stdout/exit/errorを元のプロセス世代へ束縛した。TTS取消はそのレーンのhelperを終了して未開始の要求も失効し、次の合成は再起動する。FMの呼出元だけのready取消は他の呼出元を巻き込まない。readiness timeoutとstdin errorも同じ終了経路へ通した。Apple MTは既存の直列dispatchとconnection.closedが対応する保証を所有する。
+
+`appleFmOwnership.test.ts`/`appleTtsOwnership.test.ts`の計12反例は修正前全RED、既存のhelper管理・プロバイダ選択を含む5 files/63 testsが修正後PASS。実nativeでも日本語合成→取消→中国語合成とFMの同時初回2応答を確認した（音声再生なし、合成文のみ）。証跡は`/tmp/apple-helper-ownership-green.log`と`/tmp/apple-helper-ownership-native.log`。この確認を実会議の意味品質や仮想マイク送達の証明へ読み替えない。
+
+
+### Boostの初期表示を重いエンジン準備に従属させる（2026-09-10）
+
+症状: 起動時に「押したときに確認」と表示され、API未設定などの既知の理由が遅れる。credential復元後の`refreshBoostEntry`が`listen.refreshProviders`を待ち、health通知もactive booleanだけで比較していた。対策: Local起動の重複provider再検出を削除し、利用可否を先に投影する。inactiveのまま変わる理由も通知し、キー変更前のprobe結果を新しいキーへ適用しない。反例は`cloudCredentialTransition.test.ts`に保存した。
+
+
+### 表示言語だけ拡張して文面の分岐を残す（2026-09-10）
+
+症状: OSがCore 12言語でも日英しか選べず、非日英の会議言語を選ぶとUIまで対応済みだと誤認する。日英booleanを使う課金・エラー・native menu・通知には、言語名を追加しても日本語が残る。動的な人数・残量を翻訳前に文字列化するとcatalogに一致しない。対策: 会議言語と表示言語を分離し、全UI文面を共通lookupへ接続する。値は翻訳後に挿入し、RTLはUIと会議本文で分離する。`uiCopyCoverage.test.ts`が実srcのbutton/状態/同意tableを読んで欠落を検出し、`uiLanguage.e2e.ts`が両版の12言語を切り替えて会議pair不変と主要操作の到達性を確認する。開発者への指示をそのまま表示していたCommercial error actionも、利用者が実行する具体的操作へ置き換えた。
+
+
+### 共通configからedition runtimeを読むとCommercialだけ起動前に循環する（2026-09-10）
+
+Commercial buildは成功しても、`config → commercial/edition → managedLlm → config`の循環で`Cannot access EDITION before initialization`となり、lifecycle journalも最初のwindowも作られなかった。共通config内の未使用edition複製とimport、main側の未使用bundle markerを削除した。edition選択は既存adapterとbuild manifestに一本化し、provider本体を設定値の取得に巻き込まない。
+
+`liveMinutesUsability/ liveMinutesCoverage.test.ts`のedition runtime禁止importは修正前2 files FAIL、修正後22 tests PASS。実Commercial fixtureでも同じ起動がapp-ready/window-shownへ進み正常終了した。全12言語の実Electron回帰で後続の操作を検査する。証跡は`/tmp/commercial-startup-diagnosis.log`、`/tmp/commercial-config-cycle-green.log`、`/tmp/commercial-startup-fixed.log`。module listとmarkerを検査する既存edition bundle gateは変更していない。
+
+
+同じ反例ではmain moduleの失敗handler自身もまだ登録されていなかった。bootstrapのmain import失敗を既存の起動失敗表示へ通し、表示不可でも終了するようにした。秘密を扱うcredential workerの起動分岐はそのまま維持する。`bootstrapFailure.test.ts`はmodule読み込み失敗を注入し、修正前は無通知/未終了と未処理rejection、修正後はOS言語の通知とexit(1)を確認した。詳細例外をUIへ複写せずログへ保持する。credential startupとmain process hardeningの既存回帰もPASS（`/tmp/bootstrap-failure-green.log`）。
+
+### 試験の起動完了と入力終端も実際の完了を確認する（2026-09-10）
+
+音声E2Eの隔離journalは非同期で書かれるため、debug HTTPが先にreadyになると一度だけの存在確認は誤って失敗した。実際の隔離は成立しており、保護により音声投入前に停止した。HTTPと隔離journalの両方を同じ起動期限内で待つように修正。`e2eDevApp.test.ts`は遅延書込を待つ正例と、HTTPだけreadyで隔離証拠がない場合に拒否する負例を確認する。argvでuserDataを分離する保証は維持した。
+
+別に、Swift数値ハーネスがNode spawnSyncのsocket stdinの終端待ちで9分以上停止した。親は同期process待ち、子はFoundation read待ちで変換本体へ未到達。OS/libuv内部の具体原因は未確定。試験入力を同じfloat32 bytesのregular file FDへ変え、毎回開き直してfinallyで閉じる。同期spawnにはtimeout/SIGKILLを設定した。本体resamplerと9数値比較は不変でPASS。実ハーネスへ60秒停止を注入した負例も10秒のETIMEDOUTで検出した。全体244 files/2,252 PASS/7 skip（`/tmp/meeting-final-all-tests-retry.log`）。C++の逐次framed protocolを使うAEC試験は同じFoundation終端待ちではなく、今回変更していない。

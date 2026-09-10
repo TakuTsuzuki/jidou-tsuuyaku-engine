@@ -14,7 +14,18 @@ import { swiftHelperNeedsBuild } from '../../swiftHelper'
  * sourceLang不明はヘルパー側のNLLanguageRecognizer(オンデバイス)で自動判定する。
  */
 
+export interface AppleMtAttemptTiming {
+  attempt: 1 | 2
+  queueMs: number
+  startupMs: number
+  processingMs: number
+  totalMs: number
+  outcome: 'completed' | 'cancelled' | 'request-timeout' | 'ready-timeout' | 'helper-exited' | 'provider-error'
+}
+
 export interface AppleMtOptions {
+  /** Optional local diagnostic. No source, translation, error message, or identifier is emitted. */
+  onAttemptTiming?(timing: AppleMtAttemptTiming): void
   helperSrc: string
   helperBin: string
   label: string
@@ -145,181 +156,220 @@ export async function probeApplePair(
 type HelperProcess = ChildProcessByStdio<Writable, Readable, Readable>
 
 interface Pending {
+  id: number
   resolve: (text: string) => void
   reject: (err: Error) => void
 }
 
+interface HelperConnection {
+  child: HelperProcess
+  ready: Promise<void>
+  finishReady: (error?: Error) => void
+  pending: Pending | null
+  rest: string
+  closed: boolean
+}
+
+/** Keep the underlying operation observed even when its caller stops waiting. */
+function untilAborted<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(signal.reason)
+    signal.addEventListener('abort', abort, { once: true })
+    if (signal.aborted) abort()
+    operation.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort))
+  })
+}
+
 export class AppleTranslator implements Translator {
   readonly name: string
-  private child: HelperProcess | null = null
-  private readyPromise: Promise<void> | null = null
+  private connection: HelperConnection | null = null
+  private lifetime = new AbortController()
   private nextId = 1
-  private readonly pending = new Map<number, Pending>()
-  private rest = ''
+  private requests = 0
   private idleTimer: ReturnType<typeof setTimeout> | null = null
+  private dispatchChain: Promise<void> = Promise.resolve()
 
-  /** テスト・診断用: レーンの常駐プロセスが生きているか */
   isRunning(): boolean {
-    return !!this.child && this.child.exitCode === null && this.child.signalCode === null
+    const child = this.connection?.child
+    return !!child && child.exitCode === null && child.signalCode === null
   }
 
-  /** OWNER端末回帰gateが、自分の起動したhelperの終了だけを照合するためのPID。 */
-  processId(): number | null {
-    return this.child?.pid ?? null
-  }
-
-  /** PID番号の再利用を跨がずに、runner所有の子processだけを待つ。 */
-  ownedProcess(): ChildProcess | null {
-    return this.child
-  }
+  /** OWNER回帰gateはPIDの再利用を跨がず、所有する子だけを監視する。 */
+  processId(): number | null { return this.connection?.child.pid ?? null }
+  ownedProcess(): ChildProcess | null { return this.connection?.child ?? null }
 
   constructor(private readonly opts: AppleMtOptions) {
     this.name = opts.lane ? `${opts.label}[${opts.lane}]` : opts.label
   }
 
-  /** S30-17: 実行中の要求が無くなったらレーンのプロセスを畳む */
   private armIdleShutdown(): void {
     if (this.idleTimer) clearTimeout(this.idleTimer)
     this.idleTimer = null
-    if (this.pending.size > 0 || !this.child) return
+    if (this.requests > 0 || !this.connection) return
     this.idleTimer = setTimeout(() => {
       this.idleTimer = null
-      if (this.pending.size === 0) this.dispose()
+      if (this.requests === 0) this.dispose()
     }, this.opts.idleShutdownMs)
     this.idleTimer.unref?.()
   }
 
-  private async ensureChild(): Promise<void> {
+  private retire(connection: HelperConnection, error: Error): void {
+    if (connection.closed) return
+    connection.closed = true
+    if (this.connection === connection) this.connection = null
+    connection.finishReady(error)
+    connection.pending?.reject(error)
+    connection.pending = null
+    const child = connection.child
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill()
+      // A child that ignores TERM must not remain alive after its owner has retired it.
+      const timer = setTimeout(() => {
+        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+      }, 1_000)
+      timer.unref?.()
+      child.once('exit', () => clearTimeout(timer))
+    }
+  }
+
+  private async ensureChild(signal: AbortSignal): Promise<HelperConnection> {
+    signal.throwIfAborted()
     if (this.idleTimer) clearTimeout(this.idleTimer)
     this.idleTimer = null
-    if (this.child && this.child.exitCode === null && this.child.signalCode === null) {
-      return this.readyPromise ?? undefined
+    if (!this.connection) {
+      await ensureHelper(this.opts)
+      signal.throwIfAborted()
+      this.connection = this.spawnHelper()
     }
-    await ensureHelper(this.opts)
-    const child = spawn(this.opts.helperBin, ['serve'], {
-      stdio: ['pipe', 'pipe', 'pipe']
-    }) as unknown as HelperProcess
-    this.child = child
-    this.rest = ''
-    this.readyPromise = new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('translate-apple ready timeout')), 30_000)
-      child.stdout.setEncoding('utf8')
-      child.stdout.on('data', (chunk: string) => {
-        this.rest += chunk
-        const lines = this.rest.split('\n')
-        this.rest = lines.pop() ?? ''
-        for (const line of lines) {
-          const trimmed = line.trim()
-          if (!trimmed) continue
-          let parsed: { type?: string; id?: number; text?: string; error?: string }
-          try {
-            parsed = JSON.parse(trimmed)
-          } catch {
-            continue
-          }
-          if (parsed.type === 'ready') {
-            clearTimeout(timer)
-            resolve()
-            continue
-          }
-          if (typeof parsed.id === 'number') {
-            const entry = this.pending.get(parsed.id)
-            if (!entry) continue
-            this.pending.delete(parsed.id)
-            if (parsed.error !== undefined) entry.reject(new Error(parsed.error))
-            else entry.resolve(parsed.text ?? '')
-          }
-        }
-      })
-      child.on('exit', () => {
-        clearTimeout(timer)
-        const err = new Error('translate-apple exited')
-        for (const entry of this.pending.values()) entry.reject(err)
-        this.pending.clear()
-        reject(err)
-      })
-      child.on('error', (err) => {
-        clearTimeout(timer)
-        reject(err)
-      })
-    })
-    return this.readyPromise
+    const connection = this.connection
+    const abort = () => this.retire(connection, new DOMException('Translation cancelled', 'AbortError'))
+    signal.addEventListener('abort', abort, { once: true })
+    try {
+      await connection.ready
+      signal.throwIfAborted()
+      return connection
+    } finally {
+      signal.removeEventListener('abort', abort)
+    }
   }
 
-  /**
-   * S43-6: ヘルパー(translate-apple serve)はstdinを1件ずつ処理する完全直列ループなので、
-   * Node側も1-in-flightで流し、requestTimeoutMsは**処理開始(dispatch)起算**で計る。
-   * 旧実装は投入時に全要求のタイマーを起動していたため、先頭の長文1件で後続の
-   * キュー待ちが全滅し、失敗時の同文再投入(translateStream)が渋滞をさらに太らせた。
-   */
-  private dispatchChain: Promise<void> = Promise.resolve()
+  private spawnHelper(): HelperConnection {
+    const child = spawn(this.opts.helperBin, ['serve'], { stdio: ['pipe', 'pipe', 'pipe'] }) as HelperProcess
+    let finishReady!: HelperConnection['finishReady']
+    const ready = new Promise<void>((resolve, reject) => {
+      finishReady = error => {
+        clearTimeout(timer)
+        if (error) reject(error)
+        else resolve()
+      }
+    })
+    const connection: HelperConnection = { child, ready, finishReady, pending: null, rest: '', closed: false }
+    const timer = setTimeout(() => this.retire(connection, new Error('translate-apple ready timeout')), 30_000)
+    child.stdout.setEncoding('utf8')
+    child.stdout.on('data', (chunk: string) => {
+      if (connection.closed) return
+      connection.rest += chunk
+      const lines = connection.rest.split('\n')
+      connection.rest = lines.pop() ?? ''
+      for (const line of lines) {
+        let parsed: { type?: string; id?: number; text?: string; error?: string }
+        try { parsed = JSON.parse(line) } catch { continue }
+        if (parsed.type === 'ready') {
+          connection.finishReady()
+        } else if (connection.pending && parsed.id === connection.pending.id) {
+          const pending = connection.pending
+          connection.pending = null
+          if (parsed.error !== undefined) pending.reject(new Error(parsed.error))
+          else pending.resolve(parsed.text ?? '')
+        }
+      }
+    })
+    // Native diagnostics must not fill the pipe and stall translation. Never log their content.
+    child.stderr.resume()
+    child.stdin.on('error', error => this.retire(connection, error))
+    child.on('error', error => this.retire(connection, error))
+    child.on('exit', () => this.retire(connection, new Error('translate-apple exited')))
+    return connection
+  }
 
-  private translateOnce(req: TranslateRequest & { sourceLang?: Lang }): Promise<string> {
-    // S30-3: source不明はヘルパー側で自動判定(candidates=サポート言語に制約)
+  /** S43-6: 1-in-flight、timeoutはdispatch起算。キュー中の取消は先行要求を止めない。 */
+  private async translateOnce(req: TranslateRequest, signal: AbortSignal, attempt: 1 | 2): Promise<string> {
     const source = req.sourceLang ? this.opts.languages[req.sourceLang] : 'auto'
     const target = this.opts.languages[req.targetLang]
-    if (!source || !target) {
-      return Promise.reject(
-        new Error(`apple-mt unsupported pair: ${req.sourceLang}->${req.targetLang}`)
-      )
+    if (!source || !target) throw new Error(`apple-mt unsupported pair: ${req.sourceLang}->${req.targetLang}`)
+    const queuedAt = performance.now()
+    let dispatchedAt: number | undefined
+    let readyAt: number | undefined
+    let outcome: AppleMtAttemptTiming['outcome'] = 'completed'
+    const run = this.dispatchChain.then(() => {
+      signal.throwIfAborted()
+      dispatchedAt = performance.now()
+      return this.dispatchRequest(source, target, req.text, signal, () => { readyAt = performance.now() })
+    })
+    this.dispatchChain = run.then(() => undefined, () => undefined)
+    try {
+      return await untilAborted(run, signal)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : ''
+      outcome = signal.aborted ? 'cancelled'
+        : message === 'apple-mt request timeout' ? 'request-timeout'
+        : message === 'translate-apple ready timeout' ? 'ready-timeout'
+        : message === 'translate-apple exited' ? 'helper-exited' : 'provider-error'
+      throw error
+    } finally {
+      const endedAt = performance.now()
+      try {
+        this.opts.onAttemptTiming?.({
+          attempt, outcome,
+          queueMs: (dispatchedAt ?? endedAt) - queuedAt,
+          startupMs: dispatchedAt === undefined ? 0 : (readyAt ?? endedAt) - dispatchedAt,
+          processingMs: readyAt === undefined ? 0 : endedAt - readyAt,
+          totalMs: endedAt - queuedAt
+        })
+      } catch { /* Diagnostics cannot change translation or recovery. */ }
     }
-    const run = this.dispatchChain.then(() => this.dispatchRequest(source, target, req.text))
-    // 個々の失敗でチェーンを止めない(次の要求は通常どおり流す)
-    this.dispatchChain = run.then(
-      () => undefined,
-      () => undefined
-    )
-    return run
   }
 
-  private async dispatchRequest(source: string, target: string, text: string): Promise<string> {
-    await this.ensureChild()
+  private async dispatchRequest(source: string, target: string, text: string, signal: AbortSignal, onReady: () => void): Promise<string> {
+    const connection = await this.ensureChild(signal)
+    signal.throwIfAborted()
+    if (connection.closed) throw new Error('translate-apple exited')
+    onReady()
     const id = this.nextId++
     return new Promise<string>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id)
-        // S52-13: pendingを消すだけではハング(応答停止したまま生存)から戻れない。
-        // 再起動契機はexitのみなので、プロセスごと破棄して既存のensureChild再spawnに
-        // 復旧を任せる(新しい復旧機構は作らない)。タイムアウトはdispatch起算(S43-6)
-        // なのでspawn→timeout→killの周期は要求周期で有界=killループにならない
-        this.dispose()
-        reject(new Error('apple-mt request timeout'))
-      }, this.opts.requestTimeoutMs)
-      this.pending.set(id, {
-        resolve: (value) => {
-          clearTimeout(timer)
-          resolve(value)
-        },
-        reject: (err) => {
-          clearTimeout(timer)
-          reject(err)
-        }
-      })
-      this.child?.stdin.write(
-        JSON.stringify({
-          id,
-          source,
-          target,
-          text,
-          ...(source === 'auto' ? { candidates: Object.values(this.opts.languages) } : {})
-        }) + '\n'
-      )
+      const abort = () => this.retire(connection, new DOMException('Translation cancelled', 'AbortError'))
+      const timer = setTimeout(() => this.retire(connection, new Error('apple-mt request timeout')), this.opts.requestTimeoutMs)
+      const cleanup = () => {
+        clearTimeout(timer)
+        signal.removeEventListener('abort', abort)
+      }
+      connection.pending = {
+        id,
+        resolve: value => { cleanup(); resolve(value) },
+        reject: error => { cleanup(); reject(error) }
+      }
+      signal.addEventListener('abort', abort, { once: true })
+      connection.child.stdin.write(JSON.stringify({
+        id, source, target, text,
+        ...(source === 'auto' ? { candidates: Object.values(this.opts.languages) } : {})
+      }) + '\n')
     })
   }
 
-  /**
-   * 1要求=1応答の非ストリーミング(Apple MTは全文返し)。Translator互換で1チャンクyield。
-   * S30-3: 失敗(ヘルパー死亡・一時エラー)は同一要求をAppleで1回だけ再試行する。
-   * 再試行前のensureChildで死んだ常駐プロセスは再起動される
-   */
+  /** 一時失敗はAppleで1回再試行する。取消・disposeされた要求は再投入しない。 */
   async *translateStream(req: TranslateRequest & { sourceLang?: Lang }): AsyncIterable<string> {
+    const signal = req.signal ? AbortSignal.any([req.signal, this.lifetime.signal]) : this.lifetime.signal
+    this.requests++
     try {
+      signal.throwIfAborted()
       try {
-        yield await this.translateOnce(req)
+        yield await this.translateOnce(req, signal, 1)
       } catch {
-        yield await this.translateOnce(req)
+        signal.throwIfAborted()
+        yield await this.translateOnce(req, signal, 2)
       }
     } finally {
+      this.requests--
       this.armIdleShutdown()
     }
   }
@@ -327,8 +377,9 @@ export class AppleTranslator implements Translator {
   dispose(): void {
     if (this.idleTimer) clearTimeout(this.idleTimer)
     this.idleTimer = null
-    this.child?.kill()
-    this.child = null
-    this.readyPromise = null
+    const lifetime = this.lifetime
+    this.lifetime = new AbortController()
+    lifetime.abort()
+    if (this.connection) this.retire(this.connection, new DOMException('Translation disposed', 'AbortError'))
   }
 }

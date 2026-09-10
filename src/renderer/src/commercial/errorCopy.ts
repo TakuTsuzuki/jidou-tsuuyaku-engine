@@ -1,3 +1,5 @@
+import type { UiLanguage } from '@shared/types'
+import { uiText } from '@shared/uiLanguage'
 /** UX-SPEC §12 v1 fixed copy. Never render server/provider/database text. */
 export interface ErrorCopyEntry {
   title: string
@@ -23,30 +25,53 @@ export const V1_COMMERCIAL_ERROR_CODES = [
 ] as const
 
 export const ERROR_COPY_MAP: Record<(typeof V1_COMMERCIAL_ERROR_CODES)[number], ErrorCopyEntry> = {
-  quota_exhausted: { title: '残高が不足しています', action: 'pack購入を確認するか、ローカル通訳に切り替える', retryable: false },
-  insufficient_balance: { title: '残高が不足しています', action: 'pack購入を確認するか、ローカル通訳に切り替える', retryable: false },
-  consent_required: { title: '同意が必要です', action: '現行の利用規約・プライバシー文面へ同意する', retryable: false },
-  not_entitled: { title: 'ご利用中のプランがありません', action: 'pack購入を行う', retryable: false },
-  frozen: { title: 'アカウントが停止されています', action: '安全な理由説明とサポート窓口の案内を表示し、自動での再試行は行わない', retryable: false },
-  stale_token: { title: '再ログインが必要です', action: '再ログインして、行おうとしていた操作へ戻る', retryable: false },
-  server_unavailable: { title: 'サーバに接続できません', action: '進行中の会議への影響有無を分けて表示し、backoffで再試行する', retryable: true },
-  bad_request: { title: 'この操作を完了できません', action: '画面を更新してから、もう一度操作する', retryable: false },
-  rate_limited: { title: 'リクエストが多すぎます', action: '少し待ってから再試行する', retryable: true },
-  not_found: { title: '対象が見つかりません', action: '対象を個別に特定させず、一覧画面へ戻る', retryable: false },
-  forbidden: { title: 'この操作は許可されていません', action: '安全な理由説明とサポート窓口の案内を表示し、自動での再試行は行わない', retryable: false },
-  admission_token_invalid: { title: '招待トークンが無効です', action: '招待元から共有されたトークンを確認する', retryable: false },
-  admission_campaign_inactive: { title: '招待トークンを利用できません', action: '期限切れ、停止または失効しているため、招待元に確認する', retryable: false },
-  admission_capacity_reached: { title: '今回の受付枠は満員です', action: '次の受付についてサポート窓口で確認する', retryable: false }
+  quota_exhausted: { title: '残高が不足しています', action: '利用時間を追加するか、端末内処理を使ってください。', retryable: false },
+  insufficient_balance: { title: '残高が不足しています', action: '利用時間を追加するか、端末内処理を使ってください。', retryable: false },
+  consent_required: { title: '同意が必要です', action: '現在の利用条件を確認し、同意してください。', retryable: false },
+  not_entitled: { title: 'ご利用中のプランがありません', action: '利用時間を追加してください。', retryable: false },
+  frozen: { title: 'アカウントが停止されています', action: 'サポートへお問い合わせください。', retryable: false },
+  stale_token: { title: '再ログインが必要です', action: 'ログインし直して、もう一度お試しください。', retryable: false },
+  server_unavailable: { title: 'サーバに接続できません', action: '接続を確認し、少し待ってから再試行してください。', retryable: true },
+  bad_request: { title: 'この操作を完了できません', action: '画面を開き直して、もう一度お試しください。', retryable: false },
+  rate_limited: { title: 'リクエストが多すぎます', action: '少し待ってから再試行してください。', retryable: true },
+  not_found: { title: '対象が見つかりません', action: '一覧を開き直して、もう一度選んでください。', retryable: false },
+  forbidden: { title: 'この操作は許可されていません', action: 'サポートへお問い合わせください。', retryable: false },
+  admission_token_invalid: { title: '招待トークンが無効です', action: '招待元から届いたトークンを確認してください。', retryable: false },
+  admission_campaign_inactive: { title: '招待トークンを利用できません', action: '新しいトークンを招待元に確認してください。', retryable: false },
+  admission_capacity_reached: { title: '今回の受付枠は満員です', action: '次の受付についてサポートへお問い合わせください。', retryable: false }
 }
 
 const fallback: ErrorCopyEntry = {
   title: '操作を完了できません',
-  action: '時間をおいてから状態を再確認する',
+  action: '少し待ってから再試行してください。',
   retryable: true
 }
 
-export function getCommercialErrorCopy(code: unknown): ErrorCopyEntry {
-  return typeof code === 'string' && code in ERROR_COPY_MAP
-    ? ERROR_COPY_MAP[code as keyof typeof ERROR_COPY_MAP]
-    : fallback
+const ERROR_COPY_EN: Record<keyof typeof ERROR_COPY_MAP, Pick<ErrorCopyEntry, 'title' | 'action'>> = {
+  quota_exhausted: { title: 'Insufficient balance', action: 'Add time or use on-device processing.' },
+  insufficient_balance: { title: 'Insufficient balance', action: 'Add time or use on-device processing.' },
+  consent_required: { title: 'Consent required', action: 'Review and accept the current terms.' },
+  not_entitled: { title: 'No active plan', action: 'Add time to continue.' },
+  frozen: { title: 'Account suspended', action: 'Contact support.' },
+  stale_token: { title: 'Sign in again', action: 'Sign in again, then retry your action.' },
+  server_unavailable: { title: 'Could not connect to the server', action: 'Check your connection and try again shortly.' },
+  bad_request: { title: 'Could not complete this action', action: 'Reopen this screen and try again.' },
+  rate_limited: { title: 'Too many requests', action: 'Wait a moment and try again.' },
+  not_found: { title: 'Item not found', action: 'Reopen the list and select the item again.' },
+  forbidden: { title: 'Action not permitted', action: 'Contact support.' },
+  admission_token_invalid: { title: 'Invalid invitation token', action: 'Check the token from your invitation.' },
+  admission_campaign_inactive: { title: 'Invitation unavailable', action: 'Ask your inviter for a new token.' },
+  admission_capacity_reached: { title: 'Invitations are full', action: 'Contact support about the next opening.' }
+}
+
+export function getCommercialErrorCopy(code: unknown, language: UiLanguage = 'ja'): ErrorCopyEntry {
+  if (typeof code !== 'string' || !Object.hasOwn(ERROR_COPY_MAP, code)) return {
+    ...fallback,
+    title: uiText(language, fallback.title, 'Could not complete this action'),
+    action: uiText(language, fallback.action, 'Wait a moment and try again.')
+  }
+  const key = code as keyof typeof ERROR_COPY_MAP
+  const ja = ERROR_COPY_MAP[key]
+  const en = ERROR_COPY_EN[key]
+  return { ...ja, title: uiText(language, ja.title, en.title), action: uiText(language, ja.action, en.action) }
 }

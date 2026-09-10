@@ -63,10 +63,9 @@ export interface ConsecutiveInterpreterDeps {
   realtimeFactory?: RealtimeTranslationFactory
   cloudSttProvider?: SttProvider
   targetLang(): Lang
-  /** liveStartGeneration(割込み判定世代。セマンティクスはコーディネータが保持) */
-  nextGeneration(): number
-  /** startRecordingのawait中にstartLive・cancel等が割り込んだかの判定(副作用込み) */
-  startSuperseded(generation: number): boolean
+  /** The controller admits the start before readiness or any provider await. */
+  startToken(): AbortSignal
+  startSuperseded(token: AbortSignal): boolean
   enterRoute(): Promise<boolean>
   exitRoute(): void
   armVirtualMicHealthCheck(): void
@@ -93,6 +92,7 @@ export interface ConsecutiveInterpreterDeps {
  */
 export class ConsecutiveInterpreter {
   private stt: SttSession | null = null
+  private sttScope: UtteranceScope | null = null
   private tts: TtsProvider | null = null
   private parts: string[] = [] // 録音中に確定したテキスト断片
   private partial = ''
@@ -160,9 +160,9 @@ export class ConsecutiveInterpreter {
     if (this.scope === scope) this.scope = null
   }
 
-  private startWasSuperseded(scope: UtteranceScope, generation: number): boolean {
+  private startWasSuperseded(scope: UtteranceScope, token: AbortSignal): boolean {
     if (!this.owns(scope)) return true
-    if (!this.deps.startSuperseded(generation)) return false
+    if (!this.deps.startSuperseded(token)) return false
     this.finish(scope)
     return true
   }
@@ -171,19 +171,19 @@ export class ConsecutiveInterpreter {
     if (this.deps.phaseNow() !== 'idle') return
     const scope = this.admit()
     if (!scope) return
-    const generation = this.deps.nextGeneration()
+    const token = this.deps.startToken()
     this.parts = []
     this.partial = ''
     try {
       await this.deps.prepareMode()
-      if (this.startWasSuperseded(scope, generation)) return
+      if (this.startWasSuperseded(scope, token)) return
       const interpreterRouteReady = await this.deps.enterRoute()
-      if (this.startWasSuperseded(scope, generation)) return
+      if (this.startWasSuperseded(scope, token)) return
       // S8-1: 検証済みOpenAI(S2-6)なら音声→音声のリアルタイム通訳、
       // それ以外(キー無し・無効・クレジット切れ)はローカル段階パイプライン
       const useRelay = this.deps.relayAvailable()
       const llm = useRelay ? null : await getLlm('speak')
-      if (this.startWasSuperseded(scope, generation)) return
+      if (this.startWasSuperseded(scope, token)) return
       if (useRelay || chooseSpeakLane(!!llm && !llm.local) === 'realtime') {
         this.startRealtimeInterpreting(useRelay, scope)
         if (interpreterRouteReady) this.deps.armVirtualMicHealthCheck()
@@ -195,6 +195,7 @@ export class ConsecutiveInterpreter {
         notify: (m) => this.deps.onMessage?.(m),
         cloudProvider: this.deps.cloudSttProvider
       })
+      this.sttScope = scope
       const stt = await provider.start({
         // S4-5: 言語は自動判定にし、自分の言語以外(=混入した相手の声)を検出言語で弾く。
         // myLangを強制すると相手の声が自言語へ幻覚変換されてゲートを通ってしまう
@@ -202,7 +203,7 @@ export class ConsecutiveInterpreter {
         sampleRate: config.listen.stt.sampleRate,
         channel: 'my', // S1-9: 相手ch専用プロセスをブロックしない
         onEvent: (e) => {
-          if (!this.commit(scope, 'stt', e.isFinal ? 'final' : 'delta')) return
+          if (this.sttScope !== scope || !this.commit(scope, 'stt', e.isFinal ? 'final' : 'delta')) return
           if (process.env.JIDO_E2E === '1') {
             if (e.isFinal)
               console.log(
@@ -223,12 +224,12 @@ export class ConsecutiveInterpreter {
         },
         onError: (err) => {
           // R10: whisper-server死亡等を握りつぶすと120秒ウォッチドッグまで無反応になる
-          if (!this.commit(scope, 'stt', 'error')) return
+          if (this.sttScope !== scope || !this.commit(scope, 'stt', 'error')) return
           this.deps.onMessage?.(`録音中のSTTエラー: ${err.message}`)
           this.deps.cancel()
         }
       })
-      if (this.startWasSuperseded(scope, generation) || !this.commit(scope, 'capture', 'ready')) {
+      if (this.startWasSuperseded(scope, token) || !this.commit(scope, 'capture', 'ready')) {
         void stt.close()
         return
       }
@@ -290,6 +291,7 @@ export class ConsecutiveInterpreter {
   async closeStt(): Promise<void> {
     const stt = this.stt
     this.stt = null
+    this.sttScope = null
     await stt?.close()
   }
 
@@ -439,20 +441,28 @@ export class ConsecutiveInterpreter {
     // 残りバッファを確定(finalイベント到達を最大2.5s待つ)
     const hadPartial = this.partial.length > 0
     if (hadPartial || this.parts.length === 0) {
-      await new Promise<void>((resolve) => {
-        this.finalWaiter = resolve
-        this.stt?.flush?.()
-        setTimeout(resolve, 2500)
-      })
-      this.finalWaiter = null
+      let timer: ReturnType<typeof setTimeout> | undefined
+      let waiter: (() => void) | undefined
+      try {
+        await new Promise<void>((resolve) => {
+          waiter = resolve
+          this.finalWaiter = resolve
+          timer = setTimeout(resolve, 2500)
+          this.stt?.flush?.()
+        })
+      } finally {
+        if (timer) clearTimeout(timer)
+        if (this.finalWaiter === waiter) this.finalWaiter = null
+      }
     }
+    if (!this.owns(scope)) return
     try {
-      await this.stt?.close()
+      // Detach before await: the old close can finish after the next admission.
+      await this.closeStt()
     } catch (error) {
       if (!this.owns(scope)) return
       throw error
     }
-    this.stt = null
     if (!this.commit(scope, 'stt', 'closed') || this.deps.phaseNow() !== 'recording') return
 
     const source = this.joinedText().trim()
@@ -467,16 +477,16 @@ export class ConsecutiveInterpreter {
       return
     }
 
-    // 翻訳。失敗時は原文をそのまま読み上げ対象にする(無言で落とさない)
+    // S30-8: 翻訳できなかった発話は送話せず、原文と失敗を再試行用に残す。
     const target = this.deps.targetLang()
-    let translated = source
+    let translated = ''
     let translationFailure: TranslationFailure | undefined
-    let translator: Translator | null
+    let translator: Translator | null = null
     try {
       translator = await this.resolveTranslator()
     } catch (error) {
       if (!this.owns(scope)) return
-      throw error
+      translationFailure = classifyTranslationFailure(error)
     }
     if (translator) {
       if (!this.commit(scope, 'translation', 'started')) return
@@ -485,6 +495,7 @@ export class ConsecutiveInterpreter {
         let acc = ''
         for await (const delta of translator.translateStream({
           text: source,
+          signal: scope.signal,
           targetLang: target,
           sourceLang: this.deps.getLangs().myLang,
           mode: 'speak',
@@ -499,10 +510,8 @@ export class ConsecutiveInterpreter {
         }
         const result = acc.trim()
         // S30-8: ガードレール誤作動の拒否文をそのまま相手へ読み上げない
-        translated = result && !looksLikeRefusal(result) ? result : source
-        if (result && looksLikeRefusal(result)) {
-          this.deps.onMessage?.('翻訳エンジンが応答を拒否したため原文を読み上げます')
-        }
+        if (!result || looksLikeRefusal(result)) throw new Error('translation-invalid-output')
+        translated = result
       } catch (err) {
         if (!this.owns(scope)) return
         if (process.env.JIDO_E2E === '1') {
@@ -510,12 +519,21 @@ export class ConsecutiveInterpreter {
         } else if (process.env.JIDO_DEBUG === '1') {
           console.log(`[dbg] seq translate FAILED class=${contentFreeDebugErrorClass(err)}`)
         }
-        // 翻訳失敗時は原文読み上げにフォールバック。S66-2: 失敗は発言ログの同じfailed状態として残す
         translationFailure = classifyTranslationFailure(err)
       }
+    } else {
+      translationFailure ??= { kind: 'failed', reason: 'dependency-unavailable', retryable: true }
+    }
+    if (translationFailure) {
+      if (!this.commit(scope, 'log', 'translation-failed')) return
+      this.deps.onSpoken?.(`me-u${++this.utterSeq}`, source, '', translationFailure)
+      this.deps.onMessage?.('翻訳に失敗したため送話しませんでした。発言ログから翻訳を再試行できます')
+      this.deps.setState({ phase: 'idle' })
+      this.finish(scope)
+      return
     }
     if (!this.commit(scope, 'translation', translated) || this.deps.phaseNow() === 'idle') return
-    await this.speakText(translated, source, scope, translationFailure)
+    await this.speakText(translated, source, scope)
   }
 
   /**
@@ -537,7 +555,6 @@ export class ConsecutiveInterpreter {
   /** Speakバーからの直接発話 */
   async commitText(text: string): Promise<void> {
     if (this.deps.phaseNow() === 'recording' || this.deps.phaseNow() === 'live') return
-    this.deps.cancel()
     const scope = this.admit()
     if (!scope) return
     const trimmed = text.trim()
@@ -550,10 +567,10 @@ export class ConsecutiveInterpreter {
     // ルート進入+仮想マイク健全性チェックを踏む(踏まないと既定入力が実マイクのままで
     // 相手に一切届かない)。二重進入はaudioRouteのdesired-state直列キューが冪等に合流し、
     // 退出は既存のidle遷移(コーディネータのsetState)に任せる=新しい退出経路を作らない
-    const generation = this.deps.nextGeneration()
+    const token = this.deps.startToken()
     try {
       const interpreterRouteReady = await this.deps.enterRoute()
-      if (this.startWasSuperseded(scope, generation)) return
+      if (this.startWasSuperseded(scope, token)) return
       if (interpreterRouteReady) this.deps.armVirtualMicHealthCheck()
     } catch (err) {
       if (!this.owns(scope)) return
@@ -570,8 +587,7 @@ export class ConsecutiveInterpreter {
   private async speakText(
     text: string,
     source: string,
-    scope: UtteranceScope,
-    translationFailure?: TranslationFailure
+    scope: UtteranceScope
   ): Promise<void> {
     if (!this.owns(scope)) return
     if (!text) {
@@ -601,7 +617,7 @@ export class ConsecutiveInterpreter {
       if (pair) {
         const id = `me-u${++this.utterSeq}`
         if (!this.commit(scope, 'log', 'spoken')) return
-        this.deps.onSpoken?.(id, pair.source, pair.spoken || pair.source, translationFailure)
+        this.deps.onSpoken?.(id, pair.source, pair.spoken || pair.source)
         if (!this.commit(scope, 'log', 'delivery')) return
         this.deps.beginDelivery?.(id, pair.source, pair.spoken || pair.source, [])
       }
@@ -612,7 +628,7 @@ export class ConsecutiveInterpreter {
       }
     } catch {
       if (!this.owns(scope)) return
-      // S52-11: TTS失敗を無言でidleへ戻さない(翻訳失敗の原文フォールバック通知と対称)。
+      // S52-11: TTS失敗を無言でidleへ戻さない。
       // リトライ・代替TTSはしない(CORE-6: 有界な損失は通知して受容する)
       this.deps.onMessage?.('音声合成に失敗したため、この発話は相手に再生されませんでした')
       this.deps.setState({ phase: 'idle' })

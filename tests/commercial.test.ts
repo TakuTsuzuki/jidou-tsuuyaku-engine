@@ -661,7 +661,7 @@ describe('S38 / T98 Commercial UI security boundary', () => {
     expect(JSON.stringify(getCommercialErrorCopy('unexpected-provider-detail'))).not.toContain('unexpected-provider-detail')
   })
 
-  it('Boost admission maps consent, funding, authority and unknown to distinct states', () => {
+  it("Cloud admission maps consent, funding, authority and unknown to distinct states", () => {
     expect(boostEntryFromConsents([{
       kind: 'terms', docVersion: 'v2', docHash: 'sha256:example', documentUrl: 'https://example.test/terms', acceptedAt: null
     }])).toEqual({ kind: 'action_required', action: 'accept_consent' })

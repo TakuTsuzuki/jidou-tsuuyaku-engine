@@ -90,6 +90,9 @@ const PERSONAL_NATIVE_EXACT = new Set([
 ])
 
 export const PERSONAL_TEST_FILES = Object.freeze([
+  'tests/appleFmOwnership.test.ts',
+  'tests/appleTtsOwnership.test.ts',
+  'tests/bootstrapFailure.test.ts',
   'tests/audioJournal.test.ts',
   'tests/captionProjection.test.ts',
   'tests/cloudHealth.test.ts',
@@ -112,10 +115,13 @@ export const PERSONAL_TEST_FILES = Object.freeze([
   'tests/responsiveLayout.test.ts',
   'tests/segmentMerge.test.ts',
   'tests/sentenceEnd.test.ts',
-  'tests/settingsStore.test.ts'
+  'tests/settingsStore.test.ts',
+  'tests/uiCopyCoverage.test.ts',
+  'tests/uiLanguage.test.tsx'
 ])
 
 const PERSONAL_TEST_SUPPORT_FILES = new Set([
+  'tests/setup/renderer.ts',
   'tests/helpers/compositionRoot.ts',
   'tests/helpers/listenSttMock.ts',
   'tests/helpers/llmMock.ts',

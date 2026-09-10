@@ -90,14 +90,14 @@ export function AuthEntrySheet({
       if (!working && event.target === event.currentTarget) onClose()
     }}>
       <div ref={dialogRef} className="boost-confirm auth-entry-sheet" role="dialog" aria-modal="true" aria-labelledby="auth-entry-title">
-        <span className="boost-confirm-eyebrow">{t('ブースト', 'Boost')}</span>
-        <h2 id="auth-entry-title">{t('Boostを使うためログイン', 'Sign in for Boost')}</h2>
+        <span className="boost-confirm-eyebrow">{t("クラウド", "Cloud")}</span>
+        <h2 id="auth-entry-title">{t("Cloudを使うためログイン", "Sign in for Cloud")}</h2>
         <p className="boost-confirm-lead">{t(
           'ブラウザでログインします。端末内処理はログインなしで使えます。',
           'Sign in in your browser. On-device mode stays available without an account.'
         )}</p>
         {phase === 'waiting' && <p className="auth-entry-status" role="status">{t('ブラウザから戻るのを待っています…', 'Waiting for you to return from the browser…')}</p>}
-        {phase === 'resuming' && <p className="auth-entry-status" role="status">{t('ログインしました。Boostを確認中です…', 'Signed in. Checking Boost…')}</p>}
+        {phase === 'resuming' && <p className="auth-entry-status" role="status">{t("ログインしました。Cloudを確認中です…", "Signed in. Checking Cloud…")}</p>}
         {phase === 'error' && <p className="auth-entry-error" role="alert">{t('ログインを開けませんでした。接続を確認してもう一度お試しください。', 'Could not open sign-in. Check your connection and try again.')}</p>}
         <div className="boost-confirm-actions">
           <button type="button" className="secondary" disabled={working} onClick={onClose}>{t('キャンセル', 'Cancel')}</button>

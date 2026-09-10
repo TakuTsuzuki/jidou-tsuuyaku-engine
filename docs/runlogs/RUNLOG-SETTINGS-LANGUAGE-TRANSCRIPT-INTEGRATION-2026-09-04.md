@@ -3,7 +3,7 @@ id: engine/runlog-settings-language-transcript-integration-2026-09-04
 type: review
 status: active
 tags: [ui, settings, translate, minutes, billing, e2e]
-updated: 2026-09-04
+updated: 2026-09-10
 ---
 
 # Settings、表示言語、字幕表示の統合
@@ -168,3 +168,96 @@ actual Electronで測定する。比較用cloneだけはOS rasterizerによる�
 実課金はUIの合格とは別でHOLDを維持する。Docker不在でDB FI 10件は未実行、live rate-card、
 staging実課金、signed hardware上の実音声・VoiceOverは未確認である。これらをUIのgreenで
 相殺しない。
+
+## Apple翻訳の言語データ準備経路（2026-09-10）
+
+Settingsの明示操作が呼ぶ`translate-apple prepare`を修正した。
+`installedSource`で直接作るsessionはダウンロードを要求できないため、可視のNSWindowに
+SwiftUI `translationTask`を配置し、OSが渡すsessionで準備する。
+通常翻訳と同じ既定strategyを使い、閉じる・親終了・SIGTERMはsessionをcancelして終了する。
+APIの根拠は[root情報源台帳のSRC-72](../../../docs/sources/SOURCE-REGISTER.md)を参照する。
+
+修正前の実helperは`prepare-check`を`unknown mode`で終了した。
+修正後は同じUI sessionを取得する非ダウンロード検査を追加した。
+macOS 26.4、Swift 6.3.3で`JIDO_NATIVE_TRANSLATION_CHECK=1`を付けて
+`tests/appleMt.test.ts`と`tests/packagedSwiftHelpers.test.ts`を実行し、26件PASS。
+
+| 実経路の照会 | 結果 |
+|---|---|
+| 日→英 / 日→簡体中 | `canRequestDownloads=true`, `isReady=true` |
+| 英→ヒンディー（この端末では未導入） | `canRequestDownloads=true`, `isReady=false` |
+| strategy | 3ペアとも`highFidelity`。既存のheadless sessionと一致 |
+| 照会前後の資産状態 | 3ペアとも不変。`prepare-check`は準備・翻訳・ダウンロードAPIを呼ばない |
+| 親終了 | 所有する子の照会中に親を終了し、子が`status=unknown`を返して終了 |
+| SIGTERM | 検証子だけへ送信し終了。今回はUI初期化前にsignalで終了しており、開いたOS許可シートの取消を証明しない |
+
+検証binaryはsource SHA-256 `c7038455189183f1a907759bbbe1dd2b31e7a16651d0ab587e3ab35c1777497b`、
+binary SHA-256 `2aa92e9a3f78919c71f47922703bc1bc64d89117cdd464ff0ba3822db53e3ee0`。
+`scripts/check-required-native-helpers.mjs`は全helperの系譜と最低OS検査をPASSした。
+個別ログは`/tmp/translate-prepare-native-tests.log`、`/tmp/translate-prepare-native-lineage.log`。
+
+遅延についても合成の3文を使い、既存モデルの準備と翻訳を分けて測った。
+明示的な準備は144〜157msだったが、準備あり・なしを各ペアで交互に4回比較すると、
+ウォーム後の総時間は英→日1333ms対1347/1363ms、日→英1473ms対1361/1368ms、
+中→日1002ms対976/985msだった。訳文は各ペアの4回で一致した。
+この規模と測定順序では、準備の削除が実地の数秒〜20秒の待ちを解消するとは言えないため、
+通常経路への性能変更は行っていない。生データは合成文のみの
+`/tmp/translate-native-preflight-comparison.jsonl`にある。
+
+未導入資産を実際に取得する操作と低遅延方式への既定値変更はowner承認待ちで、実行していない。
+この検証で確認したのはOSがダウンロード可能なsessionを渡すところまでであり、ダウンロード完了、
+署名済み配布版の初回許可画面、低遅延モデルの翻訳品質を確認済みとは扱わない。
+
+## 表示言語12言語と短いクラウド操作（2026-09-10）
+
+`codex/meeting-runtime-rebuild`で、OS言語からUIを解決する経路を12言語へ広げた。
+会議の音声言語とは独立し、非対応localeは英語へ戻す。
+既存の明示的な日本語・英語設定は保持する。
+追加10言語は各677メッセージの実訳を同梱し、英語本文のまま言語名だけを変える方式を使わない。
+数値・残量は翻訳後に挿入する。新しい翻訳frameworkや外部サービス依存は追加していない。
+
+主操作は「クラウド / Cloud」、補足は「同時通訳も / Live interpreting」とした。
+既定機能である翻訳・議事録の列挙をボタンから外し、全言語の操作・設定・理由文の表示名を揃えた。
+クラウド有効化とAI音声の同時送出は別の操作を維持する。
+確認画面の送信対象・保持・費用、Commercialの利用枠・失効・削除条件は既存の意味を保って翻訳した。
+ボタンの補足はアクセシビリティ上もdescriptionとして関連付けた。
+
+全設定、字幕、履歴グループと日時、未命名の会議、native menu、起動失敗表示、型付き通知も同じlookupを使う。
+保存済みの会議名・発言・議事録はUI言語変更で書き換えない。
+ArabicはUIをRTLにし、言語endonym・会議本文・APIキーはそれぞれの方向を保つ。
+監査で見つかった日本語直書きの履歴見出しと起動ダイアログ、Commercialの利用者向け欄に残った開発指示文も修正した。
+
+保存先500MB未満の警告は会議の継続を明記する。
+必須ログを作成できず会議を開始できない状態、終端翻訳を未完了として保存した状態、終了処理に未完了がある状態を別の型付き通知にし、全言語で理由を保持する。
+任意の技術診断payloadは引き続き固定の安全な案内へ閉じ、UIへファイルパスや生の例外を出さない。
+
+| 検証 | 結果 |
+|---|---|
+| source/corpus/placeholder、UI locale・IPC、履歴、通知、利用不可理由 | 8 files / 91 tests PASS。`/tmp/ui-final-source-green.log` |
+| TypeScript | PASS。`/tmp/ui-type-final.log` |
+| 実Electron `uiLanguage.e2e.ts` | 両版で6 tests PASS / 48.1秒。`/tmp/ui-final-all-e2e.log` |
+| 全12言語×Personal/Commercial | OS既定・明示override・字幕同期、会議言語ファイルのbyte不変を確認 |
+| 1280px / 320pxの主操作 | 48測定でCloudボタンの文字溢れ0px、ページ横溢れ0px |
+| 設定6section×12言語×2版 | 144panelで可視ボタンの文字溢れなし、panel横溢れなし |
+| 200%表示 | 全12言語・両版で閉じる操作・言語selectが到達可能、設定本文の横溢れなし |
+| docs checker | 合成製品rootでPASS。`/tmp/ui-final-docs.log` |
+
+全言語の画像と寸法JSONは`test-results/ui-ux/ui-language/`に保持した。
+代表画像は英語主画面、仏独320px、Hindi設定/Account、Arabic主画面/設定/Privacyを実際に開いて確認した。
+日付・通貨の地域順序とRTLを確かめたが、全12言語の母語話者による編集校閲やVoiceOverの読み上げ試験を実施したという意味ではない。
+会議音声の認識・翻訳品質、実課金、OSのダウンロード許可シートの操作はこのUI検証の対象外であり、各経路の検証と分ける。
+
+追加10catalogの集合SHA-256（ファイル名＋NUL＋内容＋NUL、名前順）は
+`6c21cc7e8ca5b2e5f4e5ab899ed0d847bff61ccb18b886952ea1cb58f780d79d`。
+代表証跡のSHA-256:
+
+| 画像 | SHA-256 |
+|---|---|
+| `personal-en-header-1280.png` | `974024dee9f41e20a69ac94b25783a2cf98020c6dcb4fd14ac77f74dcbceca7f` |
+| `personal-de-header-320.png` | `f21e663d0eacb7b3947808e5143abb7c806b749b02626b1b91f8a24ca60d4508` |
+| `commercial-ar-settings-privacy-1280.png` | `7054dd6a1ccc6f5771d08b232af7eba04f19facf94b7b53d1bc57fd850ce47ee` |
+| `commercial-hi-settings-account-1280.png` | `d408fb20814278a13706af502c34915d42635d70d4ad6f75456a67e074ce814f` |
+
+最初のsandbox内GUI起動はnative SIGABRTで失敗したが、隔離profileを維持したGUI実行許可環境で再検証し合格した。
+これと別にCommercialのmodule循環で起動できない欠陥も実画面検証から発見され、親作業で修正した。
+最終6件はその起動修正込みのsourceから両版をcompileして実行した。

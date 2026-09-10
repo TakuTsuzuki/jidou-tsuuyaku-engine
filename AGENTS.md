@@ -119,7 +119,7 @@ src/main/            Electronメイン(パイプライン・設定・ホット�
   speak.ts           通訳状態機械(idle/recording/translating/speaking + live)
   audioPlan.ts       ルーティング計画の純関数 / audioSetup.ts が実行系
   audio/             ingest(CORE-2ロスレス取込)/ micFeed / acousticEcho(S64 AEC3)/ pcmPlayer
-  kernel/            epoch registry・outcome・residual ledger
+  kernel/            epoch registry・outcome
   language/          Language Settings V2(Core 12 preferences・capability)
   pipeline/stt/      SttProvider + OpenAI Realtime + Apple SpeechAnalyzer(S62)+ ch別whisper縮退 + scheduler
   pipeline/translate/ appleMt(lane別)/ openai / realtimeSpeech

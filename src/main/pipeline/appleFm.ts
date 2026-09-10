@@ -165,10 +165,11 @@ interface HelperEvent {
  */
 export class AppleFmClient {
   private child: HelperProcess | null = null
-  private readyPromise: Promise<void> | null = null
+  private readyPromise: Promise<HelperProcess> | null = null
+  private finishReady: ((error?: Error) => void) | null = null
+  private generation = 0
   private nextId = 1
   private readonly pending = new Map<number, Pending>()
-  private rest = ''
   private idleTimer: ReturnType<typeof setTimeout> | null = null
 
   /** レーン名(診断・テスト用) */
@@ -211,65 +212,87 @@ export class AppleFmClient {
     this.idleTimer = null
   }
 
-  private async ensureChild(): Promise<void> {
+  private ensureChild(): Promise<HelperProcess> {
     this.cancelIdleShutdown()
-    if (this.child && this.child.exitCode === null && this.child.signalCode === null) {
-      return this.readyPromise ?? undefined
-    }
-    await ensureHelper(this.opts)
-    const child = spawn(this.opts.helperBin, ['serve'], {
-      stdio: ['pipe', 'pipe', 'pipe']
-    }) as unknown as HelperProcess
-    this.child = child
-    this.rest = ''
-    this.readyPromise = new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('llm-apple ready timeout')), 30_000)
-      child.stdout.setEncoding('utf8')
-      child.stdout.on('data', (chunk: string) => {
-        this.rest += chunk
-        const lines = this.rest.split('\n')
-        this.rest = lines.pop() ?? ''
-        for (const line of lines) {
-          const trimmed = line.trim()
-          if (!trimmed) continue
-          let parsed: HelperEvent
-          try {
-            parsed = JSON.parse(trimmed)
-          } catch {
-            continue
-          }
-          if (parsed.type === 'ready') {
-            clearTimeout(timer)
-            resolve()
-            continue
-          }
-          if (typeof parsed.id !== 'number') continue
-          const entry = this.pending.get(parsed.id)
-          if (!entry) continue
-          if (parsed.error !== undefined) {
-            this.pending.delete(parsed.id)
-            entry.onError(new Error(parsed.error))
-          } else if (parsed.done) {
-            this.pending.delete(parsed.id)
-            entry.onDone()
-          } else if (parsed.delta !== undefined) {
-            entry.onDelta(parsed.delta)
-          }
-        }
-      })
-      child.on('exit', () => {
+    if (this.readyPromise) return this.readyPromise
+    const generation = this.generation
+    // Reserve startup before the first await: concurrent callers must share it.
+    this.readyPromise = new Promise<HelperProcess>((resolve, reject) => {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      this.finishReady = error => {
         clearTimeout(timer)
-        const err = new Error('llm-apple exited')
-        for (const entry of this.pending.values()) entry.onError(err)
-        this.pending.clear()
-        reject(err)
-      })
-      child.on('error', (err) => {
-        clearTimeout(timer)
-        reject(err)
-      })
+        if (error) reject(error)
+        else resolve(this.child!)
+      }
+      const fail = (error: Error): void => {
+        if (this.generation === generation) this.retire(error)
+      }
+      void ensureHelper(this.opts).then(() => {
+        if (this.generation !== generation) return
+        const child = spawn(this.opts.helperBin, ['serve'], {
+          stdio: ['pipe', 'pipe', 'pipe']
+        }) as HelperProcess
+        this.child = child
+        let rest = ''
+        timer = setTimeout(() => fail(new Error('llm-apple ready timeout')), 30_000)
+        child.stdout.setEncoding('utf8')
+        child.stdout.on('data', (chunk: string) => {
+          if (this.child !== child) return
+          rest += chunk
+          const lines = rest.split('\n')
+          rest = lines.pop() ?? ''
+          for (const line of lines) {
+            const trimmed = line.trim()
+            if (!trimmed) continue
+            let parsed: HelperEvent
+            try {
+              parsed = JSON.parse(trimmed)
+            } catch {
+              continue
+            }
+            if (parsed.type === 'ready') {
+              this.finishReady?.()
+              this.finishReady = null
+              this.armIdleShutdown()
+              continue
+            }
+            if (typeof parsed.id !== 'number') continue
+            const entry = this.pending.get(parsed.id)
+            if (!entry) continue
+            if (parsed.error !== undefined) {
+              this.pending.delete(parsed.id)
+              entry.onError(new Error(parsed.error))
+            } else if (parsed.done) {
+              this.pending.delete(parsed.id)
+              entry.onDone()
+            } else if (parsed.delta !== undefined) {
+              entry.onDelta(parsed.delta)
+            }
+          }
+        })
+        child.stderr.resume()
+        child.stdin.on('error', fail)
+        child.on('exit', () => fail(new Error('llm-apple exited')))
+        child.on('error', fail)
+      }).catch(fail)
     })
     return this.readyPromise
+  }
+
+  /** Cancel one caller's startup wait without cancelling other callers on this lane. */
+  private async ready(signal?: AbortSignal): Promise<HelperProcess> {
+    const ready = this.ensureChild()
+    if (!signal) return ready
+    let abort!: () => void
+    try {
+      return await Promise.race([ready, new Promise<never>((_, reject) => {
+        abort = () => reject(signal.reason)
+        signal.addEventListener('abort', abort, { once: true })
+        if (signal.aborted) abort()
+      })])
+    } finally {
+      signal.removeEventListener('abort', abort)
+    }
   }
 
   private async create(params: FmChatParams, signal?: AbortSignal): Promise<unknown> {
@@ -293,8 +316,10 @@ export class AppleFmClient {
   /** 1要求のdeltaストリーム。イテレーション中断(barge-in等)はヘルパーへcancelを送る */
   private async *request(req: FmRequest, signal?: AbortSignal): AsyncGenerator<string> {
     signal?.throwIfAborted()
-    await this.ensureChild()
+    const child = await this.ready(signal)
     signal?.throwIfAborted()
+    if (this.child !== child) throw new Error('llm-apple exited')
+    this.cancelIdleShutdown()
     const id = this.nextId++
     const queue: string[] = []
     let done = false
@@ -310,7 +335,7 @@ export class AppleFmClient {
       timer = setTimeout(() => {
         error = new Error('llm-apple inactivity timeout')
         this.pending.delete(id)
-        this.child?.stdin.write(JSON.stringify({ id, cancel: true }) + '\n')
+        if (this.child === child) child.stdin.write(JSON.stringify({ id, cancel: true }) + '\n')
         notify()
       // Guided generation reports complete partial fields less frequently than
       // text deltas, especially while the on-device model is busy with other on-device work.
@@ -346,12 +371,12 @@ export class AppleFmClient {
     const abort = (): void => {
       error = new Error('llm-apple aborted')
       this.pending.delete(id)
-      this.child?.stdin.write(JSON.stringify({ id, cancel: true }) + '\n')
+      if (this.child === child) child.stdin.write(JSON.stringify({ id, cancel: true }) + '\n')
       notify()
     }
     signal?.addEventListener('abort', abort, { once: true })
     resetTimer()
-    this.child?.stdin.write(
+    child.stdin.write(
       JSON.stringify({
         id,
         system: req.system,
@@ -376,17 +401,28 @@ export class AppleFmClient {
       if (!done && !error) {
         // 消費者が途中でイテレーションを打ち切った(barge-in等)。生成を止める
         this.pending.delete(id)
-        this.child?.stdin.write(JSON.stringify({ id, cancel: true }) + '\n')
+        if (this.child === child) child.stdin.write(JSON.stringify({ id, cancel: true }) + '\n')
       }
       this.armIdleShutdown()
     }
   }
 
-  dispose(): void {
+  private retire(error: Error): void {
     this.cancelIdleShutdown()
-    this.child?.kill()
+    this.generation++
+    const child = this.child
     this.child = null
     this.readyPromise = null
+    this.finishReady?.(error)
+    this.finishReady = null
+    const pending = [...this.pending.values()]
+    this.pending.clear()
+    for (const entry of pending) entry.onError(error)
+    if (child && child.exitCode === null && child.signalCode === null) child.kill()
+  }
+
+  dispose(): void {
+    this.retire(new Error('llm-apple disposed'))
   }
 }
 

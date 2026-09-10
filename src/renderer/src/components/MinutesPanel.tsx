@@ -1,3 +1,5 @@
+import type { UiLanguage } from '@shared/types'
+import { uiText } from '@shared/uiLanguage'
 import type { LiveMinutes, LiveMinutesItem } from '@shared/types'
 import { displaySpeakerLabel } from '@shared/speakerLabel'
 import { EllipsisIcon, SidebarRightIcon } from './icons'
@@ -14,8 +16,8 @@ const MINUTES_DETAIL_LABEL_EN: Record<MinutesDetail, string> = {
   detailed: 'Detailed'
 }
 
-function actionText(item: LiveMinutesItem, language: 'ja' | 'en'): string {
-  return [item.text, item.owner ? `${language === 'ja' ? '担当' : 'Owner'}: ${displaySpeakerLabel(item.owner, language)}` : '', item.deadline ? `${language === 'ja' ? '期限' : 'Due'}: ${item.deadline}` : ''].filter(Boolean).join(' · ')
+function actionText(item: LiveMinutesItem, language: UiLanguage): string {
+  return [item.text, item.owner ? `${uiText(language, '担当', 'Owner')}: ${displaySpeakerLabel(item.owner, language)}` : '', item.deadline ? `${uiText(language, '期限', 'Due')}: ${item.deadline}` : ''].filter(Boolean).join(' · ')
 }
 
 function MinutesSources({ item }: { item: LiveMinutesItem }): React.JSX.Element | null {
@@ -31,9 +33,9 @@ function MinutesSources({ item }: { item: LiveMinutesItem }): React.JSX.Element 
 }
 
 /** S21: 右パネル用にLiveMinutesをコピー可能なMarkdownへ整形する */
-export function minutesToMarkdown(live: LiveMinutes, language: 'ja' | 'en' = 'ja'): string {
+export function minutesToMarkdown(live: LiveMinutes, language: UiLanguage = 'ja'): string {
   const lines: string[] = []
-  const t = (ja: string, en: string): string => language === 'ja' ? ja : en
+  const t = uiText.bind(null, language)
   if (live.currentIssue) {
     const speaker = displaySpeakerLabel(live.currentIssueSpeaker ?? 'S?', language)
     lines.push(`## ${t('いまの論点', 'Current topic')}`, `${live.currentIssueSpeaker ? `${speaker}: ` : ''}${live.currentIssue}`, '')
@@ -67,7 +69,7 @@ export function minutesToMarkdown(live: LiveMinutes, language: 'ja' | 'en' = 'ja
       ''
     )
   }
-  if (live.unavailableSourceCount) lines.push(t(`※ ${live.unavailableSourceCount}件の発言は未要約です。文字起こしを確認してください。`, `Note: ${live.unavailableSourceCount} statements are not summarized. See the transcript.`))
+  if (live.unavailableSourceCount) lines.push(t("※ {0}件の発言は未要約です。文字起こしを確認してください。", "Note: {0} statements are not summarized. See the transcript.", { 0: live.unavailableSourceCount ?? 0 }))
   return lines.join('\n').trim()
 }
 
@@ -170,10 +172,10 @@ export function MinutesPanel({
               className="minutes-detail-button"
               aria-pressed={detail === level}
               disabled={refreshing}
-              title={t(`${MINUTES_DETAIL_LABEL[level]}な説明へ切り替え（会話全体の話題を保持）`, `Show the ${MINUTES_DETAIL_LABEL_EN[level].toLowerCase()} minutes projection`)}
+              title={t('議事録の詳しさを変更（話題は保持）', 'Change minutes detail (all topics retained)')}
               onClick={() => onDetailChange(level)}
             >
-              {uiLanguage.language === 'ja' ? MINUTES_DETAIL_LABEL[level] : MINUTES_DETAIL_LABEL_EN[level]}
+              {t(MINUTES_DETAIL_LABEL[level], MINUTES_DETAIL_LABEL_EN[level])}
             </button>
           ))}
         </div>
@@ -188,10 +190,7 @@ export function MinutesPanel({
         ) : live ? (
           <>
             {live.generatedAt && <p className="minutes-updated">{t('最終更新', 'Last updated')} {new Intl.DateTimeFormat(uiLanguage.language, { hour: '2-digit', minute: '2-digit' }).format(live.generatedAt)}{refreshing ? t(' · 更新中…', ' · Updating…') : ''}</p>}
-            {Boolean(live.unavailableSourceCount) && <p className="minutes-status" role="status">{t(
-              `一部の発言（${live.unavailableSourceCount}件）を要約できていません。文字起こしは保持されています。「全体を更新」で再試行できます。`,
-              `Some statements (${live.unavailableSourceCount}) could not be summarized. The transcript is preserved. Use Update all to retry.`
-            )}</p>}
+            {Boolean(live.unavailableSourceCount) && <p className="minutes-status" role="status">{t("一部の発言（{0}件）を要約できていません。文字起こしは保持されています。「全体を更新」で再試行できます。", "Some statements ({0}) could not be summarized. The transcript is preserved. Use Update all to retry.", { 0: live.unavailableSourceCount ?? 0 })}</p>}
             {!live.currentIssue && live.points.length === 0 && !live.unavailableSourceCount && <p className="empty">{t('まだ要約できる議論がありません。会話が進むと議題ごとの要点が表示されます。', 'No substantive discussion to summarize yet. Topic summaries will appear as the conversation develops.')}</p>}
             {live.currentIssue && (
               <p className="current-issue">

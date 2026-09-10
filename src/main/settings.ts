@@ -1,3 +1,4 @@
+import { isUiLanguagePreference } from '@shared/uiLanguage'
 import { app } from 'electron'
 import {
   closeSync,
@@ -77,7 +78,7 @@ export function loadSettings(options: LoadSettingsOptions = {}): UserSettings {
     const openaiApiKey = getStoredOpenAiApiKey() ?? DEFAULT_SETTINGS.openaiApiKey
     const e2eUiLanguage = process.env.JIDO_E2E_UI_LANGUAGE
     const explicitE2eUiLanguage = process.env.JIDO_E2E === '1' &&
-      (e2eUiLanguage === 'system' || e2eUiLanguage === 'ja' || e2eUiLanguage === 'en')
+      isUiLanguagePreference(e2eUiLanguage)
       ? e2eUiLanguage
       : undefined
     return {
@@ -217,7 +218,7 @@ export function parseSettingsPatch(value: unknown): SettingsPatch | null {
   if ('minutesFolder' in input && !boundedString(input.minutesFolder, 4_096)) return null
   if ('screenShareProtection' in input && typeof input.screenShareProtection !== 'boolean') return null
   if ('confirmBeforeBoost' in input && typeof input.confirmBeforeBoost !== 'boolean') return null
-  if ('uiLanguage' in input && input.uiLanguage !== 'system' && input.uiLanguage !== 'ja' && input.uiLanguage !== 'en') return null
+  if ('uiLanguage' in input && !isUiLanguagePreference(input.uiLanguage)) return null
   if ('transcriptDisplay' in input) {
     const display = input.transcriptDisplay
     if (typeof display !== 'object' || display === null || Array.isArray(display)) return null

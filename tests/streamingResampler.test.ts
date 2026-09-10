@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -24,7 +24,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 const SOURCE = join(process.cwd(), 'scripts/audio-feed.swift')
 
 function swiftcPath(): string | null {
-  const probe = spawnSync('xcrun', ['-f', 'swiftc'], { encoding: 'utf8' })
+  const probe = spawnSync('xcrun', ['-f', 'swiftc'], {
+    encoding: 'utf8', timeout: 10_000, killSignal: 'SIGKILL'
+  })
   return probe.status === 0 ? probe.stdout.trim() : null
 }
 
@@ -95,20 +97,33 @@ describe.skipIf(swiftc === null)('S17-1 StreamingResampler carry across chunk bo
     expect(classSource).toContain('private var carry: [Float]')
     writeFileSync(join(dir, 'main.swift'), `import Foundation\n${classSource}\n${HARNESS_MAIN}`)
     // Through xcrun (like the product's helper rebuilds) so SDKROOT/DEVELOPER_DIR resolve.
-    const compile = spawnSync('xcrun', ['swiftc', '-O', join(dir, 'main.swift'), '-o', harness], { encoding: 'utf8' })
-    expect(compile.status, compile.stderr).toBe(0)
+    const compile = spawnSync('xcrun', ['swiftc', '-O', join(dir, 'main.swift'), '-o', harness], {
+      encoding: 'utf8', timeout: 180_000, killSignal: 'SIGKILL'
+    })
+    expect(compile.status, compile.error?.message ?? compile.stderr).toBe(0)
   }, 180_000)
 
   afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
   function run(input: Float32Array, inputRate: number, outputRate: number, plan: string): Float32Array {
-    const result = spawnSync(harness, [String(inputRate), String(outputRate), plan], {
-      input: Buffer.from(input.buffer, input.byteOffset, input.byteLength),
-      maxBuffer: 64 * 1024 * 1024
-    })
-    expect(result.status, result.stderr?.toString()).toBe(0)
-    const bytes = new Uint8Array(result.stdout)
-    return new Float32Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength))
+    // Foundation readDataToEndOfFile hung on spawnSync's socket stdin in a full run.
+    // A regular file has a fixed EOF; reopen it for every single/chunked comparison.
+    const inputPath = join(dir, 'input.f32')
+    writeFileSync(inputPath, Buffer.from(input.buffer, input.byteOffset, input.byteLength))
+    const inputFd = openSync(inputPath, 'r')
+    try {
+      const result = spawnSync(harness, [String(inputRate), String(outputRate), plan], {
+        stdio: [inputFd, 'pipe', 'pipe'],
+        maxBuffer: 64 * 1024 * 1024,
+        timeout: 10_000,
+        killSignal: 'SIGKILL'
+      })
+      expect(result.status, result.error?.message ?? result.stderr?.toString()).toBe(0)
+      const bytes = new Uint8Array(result.stdout)
+      return new Float32Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength))
+    } finally {
+      closeSync(inputFd)
+    }
   }
 
   // Device native rates audio-feed sees (S17-1) -> the 24k Realtime / 48k mic-feed outputs (S64).

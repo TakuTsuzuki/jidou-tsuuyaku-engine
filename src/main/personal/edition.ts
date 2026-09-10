@@ -1,6 +1,5 @@
 /** P-09 Personal entry: BYOK direct-provider edition. */
 export const EDITION = 'personal' as const
-export const BUNDLE_MARKER = 'jido-personal-edition'
 
 import { app, dialog, shell } from 'electron'
 import { join } from 'node:path'
@@ -9,7 +8,7 @@ import type { EditionRuntime } from '../editionBridge'
 import { PersonalBillingAuthority, type PersonalLegalKind } from './billingAuthority'
 import { trustedIpcMain as ipcMain } from '../ipcTrust'
 import { loadSettings, scrubLegacyOpenAiApiKey } from '../settings'
-import { resolveUiLanguage } from '@shared/uiLanguage'
+import { resolveUiLanguage, uiText } from '@shared/uiLanguage'
 import {
   getStoredOpenAiCredentialRevision,
   setStoredOpenAiApiKey
@@ -81,10 +80,8 @@ export function createCommercialEdition(_dependencies?: {
             )
             await dialog.showMessageBox({
               type: 'warning',
-              title: language === 'ja' ? '料金・法的文書の更新が必要です' : 'Pricing and legal information needs an update',
-              message: language === 'ja'
-                ? result.userMessage
-                : 'Update the app to review the latest pricing and legal information, then try again.',
+              title: uiText(language, '料金・法的文書の更新が必要です', 'Pricing and legal information needs an update'),
+              message: uiText(language, result.userMessage, 'Update the app to review the latest pricing and legal information, then try again.'),
               buttons: ['OK'],
               defaultId: 0
             })

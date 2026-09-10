@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import type { UiLanguage, UiLanguagePreference } from '@shared/types'
 import { IPC } from '@shared/ipc'
-import { resolveUiLanguage } from '@shared/uiLanguage'
+import { resolveUiLanguage, isUiLanguagePreference, uiText, type UiTextValues } from '@shared/uiLanguage'
 
 export type { UiLanguage } from '@shared/types'
 export { resolveUiLanguage } from '@shared/uiLanguage'
@@ -9,10 +9,10 @@ export { resolveUiLanguage } from '@shared/uiLanguage'
 interface UiLanguageContextValue {
   preference: UiLanguagePreference
   language: UiLanguage
-  locale: 'ja-JP' | 'en-US'
+  locale: string
   ready: boolean
   setPreference(preference: UiLanguagePreference): void
-  text(japanese: string, english: string): string
+  text(japanese: string, english: string, values?: UiTextValues): string
 }
 
 const UiLanguageContext = createContext<UiLanguageContextValue>({
@@ -21,7 +21,7 @@ const UiLanguageContext = createContext<UiLanguageContextValue>({
   locale: 'ja-JP',
   ready: true,
   setPreference: () => undefined,
-  text: (japanese) => japanese
+  text: (japanese, english, values) => uiText('ja', japanese, english, values)
 })
 
 export function useUiLanguage(): UiLanguageContextValue {
@@ -47,7 +47,7 @@ export function UiLanguageProvider({ children }: { children: React.ReactNode }):
     if (!preference) setReady(true)
     const bridge = window.cockpit ?? window.captionRail ?? window.meetingActivity
     const off = bridge?.on?.(IPC.M2R.UI_LANGUAGE_CHANGED, (value) => {
-      if (value === 'system' || value === 'ja' || value === 'en') setPreferenceState(value)
+      if (isUiLanguagePreference(value)) setPreferenceState(value)
     })
     return () => {
       current = false
@@ -57,7 +57,7 @@ export function UiLanguageProvider({ children }: { children: React.ReactNode }):
 
   useEffect(() => {
     document.documentElement.lang = language
-    document.documentElement.dir = 'ltr'
+    document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr'
   }, [language])
 
   const setPreference = useCallback((next: UiLanguagePreference): void => {
@@ -67,10 +67,10 @@ export function UiLanguageProvider({ children }: { children: React.ReactNode }):
   const value = useMemo<UiLanguageContextValue>(() => ({
     preference,
     language,
-    locale: language === 'ja' ? 'ja-JP' : 'en-US',
+    locale: language,
     ready,
     setPreference,
-    text: (japanese, english) => language === 'ja' ? japanese : english
+    text: (japanese, english, values) => uiText(language, japanese, english, values)
   }), [language, preference, ready, setPreference])
 
   return <UiLanguageContext.Provider value={value}>{children}</UiLanguageContext.Provider>

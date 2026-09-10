@@ -71,7 +71,7 @@ try {
   }
   for (const component of ['server', 'drivers']) {
     const paths = component === 'server'
-      ? ['AGENTS.md', 'CLAUDE.md', 'README.md', 'docs', 'examples']
+      ? ['AGENTS.md', 'CLAUDE.md', 'README.md', 'CONTRIBUTING.md', 'docs', 'examples', 'lanes', 'scripts/design-experiments']
       : ['AGENTS.md', 'CLAUDE.md', 'README.md', 'docs']
     for (const path of paths) {
       farm(join(productRoot, component, path), join(synthRoot, component, path))

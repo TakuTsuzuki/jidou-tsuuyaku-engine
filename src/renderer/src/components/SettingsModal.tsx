@@ -1,8 +1,10 @@
+import { UI_LANGUAGES, UI_LANGUAGE_NAMES, resolveUiLanguage } from '@shared/uiLanguage'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 import { IPC } from '@shared/ipc'
 import type { HotkeyClaimResult, PttKey, SafeSettings, SettingsPatch, UiLanguagePreference } from '@shared/types'
 import { PTT_KEY_LABEL } from '@shared/types'
+import { localMeetingRetentionDisclosure } from '@shared/retention'
 import { formatGlossary, parseGlossary } from '@shared/brief'
 import { EditionCredentialSettings } from '@edition/renderer'
 import { SettingsLanguageEditor } from './language/SettingsLanguageEditor'
@@ -313,9 +315,8 @@ export function SettingsModal({
                       value={s.uiLanguage}
                       onChange={(event) => scheduleSave({ uiLanguage: event.target.value as UiLanguagePreference })}
                     >
-                      <option value="system">{t('システム設定に合わせる', 'Use system setting')} ({uiLanguage.language === 'ja' ? '日本語' : 'English'})</option>
-                      <option value="ja">日本語</option>
-                      <option value="en">English</option>
+                      <option value="system">{t('システム設定に合わせる', 'Use system setting')} ({UI_LANGUAGE_NAMES[resolveUiLanguage('system', navigator.language)]})</option>
+                      {UI_LANGUAGES.map(language => <option key={language} value={language} lang={language} dir={language === 'ar' ? 'rtl' : 'ltr'}>{UI_LANGUAGE_NAMES[language]}</option>)}
                     </select>
                   </label>
                   <label className="privacy-toggle boost-confirm-setting">
@@ -324,7 +325,7 @@ export function SettingsModal({
                       checked={s.confirmBeforeBoost}
                       onChange={(event) => scheduleSave({ confirmBeforeBoost: event.target.checked })}
                     />
-                    <span>{t('ブースト切替前に確認', 'Confirm before Boost')}<small>{t('クラウド送信と利用枠を確認します', 'Review cloud sharing and allowance')}</small></span>
+                    <span>{t('クラウド利用前に確認', 'Confirm before using cloud AI')}<small>{t('送信するデータと料金を確認します', 'Review data sharing and cost')}</small></span>
                   </label>
                 </section>
               )}
@@ -366,7 +367,7 @@ export function SettingsModal({
                   <label className="settings-field settings-field-inline">
                     <span>{t('通訳キー', 'Interpret shortcut')} <small>{t('長押し、または2回タップで逐次通訳します', 'Hold or double-tap for consecutive interpretation')}</small></span>
                     <select value={s.pttKey} onChange={(event) => scheduleSave({ pttKey: event.target.value as PttKey })}>
-                      {PTT_KEYS.map((key) => <option key={key} value={key}>{uiLanguage.language === 'ja' ? PTT_KEY_LABEL[key] : PTT_KEY_LABEL_EN[key]}</option>)}
+                      {PTT_KEYS.map((key) => <option key={key} value={key}>{t(PTT_KEY_LABEL[key], PTT_KEY_LABEL_EN[key])}</option>)}
                     </select>
                   </label>
                   <p className="settings-inline-note">{t('入力監視権限が必要です。⌥Spaceは登録できた場合に利用できます。', 'Input Monitoring permission is required. ⌥Space works when registration succeeds.')} <button type="button" className="link" onClick={() => void window.cockpit?.openPrivacySettings()}>{t('権限設定を開く…', 'Open permission settings…')}</button></p>
@@ -400,6 +401,9 @@ export function SettingsModal({
               {activeSection === 'privacy' && (
                 <section id="settings-panel-privacy" className="settings-panel" tabIndex={-1} aria-labelledby="settings-privacy-heading">
                   <h2 id="settings-privacy-heading">{t('保存とプライバシー', 'Storage & privacy')}</h2>
+                  <h3>{t('このMacの会議履歴', 'Meeting history on this Mac')}</h3>
+                  <p className="settings-section-lead">{localMeetingRetentionDisclosure(uiLanguage.language)}</p>
+                  <p className="settings-inline-note">{t('音声の保護・削除や会議の削除は、履歴から行えます。', 'Use History to protect or delete audio, or delete a meeting.')}</p>
                   <div className="settings-field settings-field-inline">
                     <span>{t('議事録の保存先', 'Minutes folder')} <small>{t('未設定の場合は最初の書き出し時に選びます', 'If unset, you will choose it on the first export')}</small></span>
                     <span className="folder-picker"><code className="folder-path">{s.minutesFolder || t('未設定', 'Not set')}</code><button type="button" className="secondary" onClick={() => void window.cockpit?.chooseMinutesFolder().then((dir) => { if (dir) scheduleSave({ minutesFolder: dir }) })}>{t('選択…', 'Choose…')}</button></span>
@@ -427,7 +431,7 @@ export function SettingsModal({
                   <div className="billing-entry">
                     <div>
                       <strong>{t('料金と利用状況', 'Plans & usage')}</strong>
-                      {billingSummary && billingSummary !== '利用状況を確認中' && billingSummary !== 'Checking usage' &&
+                      {billingSummary && billingSummary !== t('料金と利用状況', 'Plans & usage') && billingSummary !== '利用状況を確認中' && billingSummary !== 'Checking usage' &&
                         <span className="billing-summary">{billingSummary}</span>}
                     </div>
                     <button ref={billingButtonRef} type="button" className="primary" onClick={() => void flushPending().then((ok) => { if (ok) onOpenBilling() })}>{t('料金と利用状況…', 'Plans & usage…')}</button>
@@ -440,8 +444,9 @@ export function SettingsModal({
 
         <footer className="settings-modal-footer" aria-live="polite">
           <span className={`settings-save-state is-${saveState}`}>
-            {saveState === 'saving' ? t('保存中…', 'Saving…') : saveState === 'saved' ? t('保存済み', 'Saved') : saveState === 'error' ? t('保存できませんでした。接続を確認して再度変更してください。', 'Could not save. Check your connection and try the change again.') : ''}
+            {saveState === 'saving' ? t('保存中…', 'Saving…') : saveState === 'saved' ? t('保存済み', 'Saved') : saveState === 'error' ? t('設定を保存できませんでした。', 'Could not save settings.') : ''}
           </span>
+          {saveState === 'error' && <button type="button" className="secondary" onClick={() => void flushPending()}>{t('保存を再試行', 'Retry save')}</button>}
         </footer>
       </div>
     </div>
