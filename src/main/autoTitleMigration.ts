@@ -5,6 +5,7 @@ import type { Lang, MeetingBrief } from '@shared/types'
 import { sendToWindow } from './ipcSend'
 import {
   autoTitleMigrationDone,
+  captureHistoryArtifactOwner,
   markAutoTitleMigrationDone,
   setAutoTitle,
   transcriptOf,
@@ -53,6 +54,8 @@ export async function migrateMeetingTitles(
   let named = 0
   for (const stamp of stamps) {
     try {
+      const canSave = captureHistoryArtifactOwner(stamp)
+      if (!canSave()) continue
       const segments = transcriptOf(stamp)
       if (!segments || segments.length === 0) continue
       // 過去会議に現在の議題を流用しない(brief.agendaはいまの会議のもの)
@@ -62,7 +65,7 @@ export async function migrateMeetingTitles(
         { ...meetingBrief, agenda: '' },
         myLang
       )
-      if (title && setAutoTitle(stamp, title)) named += 1
+      if (title && canSave() && setAutoTitle(stamp, title)) named += 1
     } catch (err) {
       console.warn(`[history] ${stamp} の自動命名に失敗: ${(err as Error).message}`)
     }

@@ -23,6 +23,19 @@ import {
 import { selectAudioPrunableMeetings, type MeetingAudioUsage } from '@shared/retention'
 import { stampToDate } from '@shared/history'
 
+// Protection and one WAV deletion share an ordering boundary. An already-issued
+// unlink finishes before protection succeeds; queued protection precedes the next WAV.
+const audioMutationTails = new Map<string, Promise<void>>()
+function mutateMeetingAudio<T>(sessionDir: string, operation: () => T | Promise<T>): Promise<T> {
+  const result = (audioMutationTails.get(sessionDir) ?? Promise.resolve()).then(operation)
+  const settled = result.then(() => undefined, () => undefined)
+  audioMutationTails.set(sessionDir, settled)
+  void settled.then(() => {
+    if (audioMutationTails.get(sessionDir) === settled) audioMutationTails.delete(sessionDir)
+  })
+  return result
+}
+
 export interface AudioRetentionFailure {
   stamp: string
   failedPaths: string[]
@@ -72,21 +85,24 @@ export function isAudioProtected(sessionDir: string): boolean {
 }
 
 /** 保護アノテーションの付け外し(会議終了後のsegments.jsonl追記) */
-export function setAudioProtected(sessionDir: string, on: boolean): void {
-  const path = join(sessionDir, 'segments.jsonl')
-  const { events } = parseEventLines(readFileSync(path, 'utf8'))
-  const nextSeq = events.reduce((max, e) => Math.max(max, e.seq), 0) + 1
-  appendFileSync(
-    path,
-    encodeEventLine({
-      v: MEETING_LOG_VERSION,
-      seq: nextSeq,
-      at: events.reduce((max, e) => Math.max(max, e.at), 0),
-      kind: 'meta',
-      meta: { audioProtected: on }
-    }),
-    'utf8'
-  )
+export function setAudioProtected(sessionDir: string, on: boolean): Promise<void> {
+  return mutateMeetingAudio(sessionDir, () => {
+    const path = join(sessionDir, 'segments.jsonl')
+    const { events } = parseEventLines(readFileSync(path, 'utf8'))
+    if ((foldSegments(events).meta.audioProtected === true) === on) return
+    const nextSeq = events.reduce((max, e) => Math.max(max, e.seq), 0) + 1
+    appendFileSync(
+      path,
+      encodeEventLine({
+        v: MEETING_LOG_VERSION,
+        seq: nextSeq,
+        at: events.reduce((max, e) => Math.max(max, e.at), 0),
+        kind: 'meta',
+        meta: { audioProtected: on }
+      }),
+      'utf8'
+    )
+  })
 }
 
 /**
@@ -95,8 +111,9 @@ export function setAudioProtected(sessionDir: string, on: boolean): void {
  */
 export async function purgeMeetingAudio(
   sessionDir: string,
-  remove: (path: string) => Promise<void>
-): Promise<{ purgedPaths: string[]; failedPaths: string[]; remainingPaths: string[] }> {
+  remove: (path: string) => Promise<void>,
+  options: { respectProtection?: boolean } = {}
+): Promise<{ purgedPaths: string[]; failedPaths: string[]; remainingPaths: string[]; protected?: true }> {
   const audioLogPath = join(sessionDir, 'audio.jsonl')
   let events: ReturnType<typeof parseAudioEventLines>['events'] = []
   try {
@@ -112,10 +129,17 @@ export async function purgeMeetingAudio(
   const wavs = existsSync(audioDir) ? readdirSync(audioDir).filter((f) => f.endsWith('.wav')) : []
   if (toPurge.length === 0 && wavs.length === 0) return { purgedPaths: [], failedPaths: [], remainingPaths: [] }
   const failedPaths: string[] = []
+  let protectedDuringPurge = false
   for (const f of wavs) {
     const relativePath = `audio/${f}`
     try {
-      await remove(join(audioDir, f))
+      await mutateMeetingAudio(sessionDir, async () => {
+        if (options.respectProtection && isAudioProtected(sessionDir)) {
+          protectedDuringPurge = true
+          return
+        }
+        await remove(join(audioDir, f))
+      })
     } catch {
       failedPaths.push(relativePath)
     }
@@ -124,8 +148,17 @@ export async function purgeMeetingAudio(
   const remainingPaths = existsSync(audioDir)
     ? readdirSync(audioDir).filter((f) => f.endsWith('.wav')).map((f) => `audio/${f}`).sort()
     : []
-  if (toPurge.length === 0) return { purgedPaths: [], failedPaths: failedPaths.sort(), remainingPaths }
-  const purged = toPurge.filter((chunk) => !remainingPaths.includes(chunk.path))
+  const protection = protectedDuringPurge ? { protected: true as const } : {}
+  if (toPurge.length === 0) return { purgedPaths: [], failedPaths: failedPaths.sort(), remainingPaths, ...protection }
+  // Another purge can finish while a WAV deletion awaits. Re-read immediately
+  // before the synchronous append so completed paths and seq are never reused.
+  try {
+    events = parseAudioEventLines(readFileSync(audioLogPath, 'utf8')).events
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    events = []
+  }
+  const purged = foldAudioChunks(events).filter((chunk) => !chunk.purged && !remainingPaths.includes(chunk.path))
   let nextSeq = events.reduce((max, e) => Math.max(max, e.seq), 0)
   const at = events.reduce((max, e) => Math.max(max, e.at), 0)
   const lines = purged
@@ -133,8 +166,8 @@ export async function purgeMeetingAudio(
       encodeEventLine({ v: MEETING_LOG_VERSION, seq: ++nextSeq, at, kind: 'purged', path: c.path })
     )
     .join('')
-  appendFileSync(audioLogPath, lines, 'utf8')
-  return { purgedPaths: purged.map((chunk) => chunk.path), failedPaths: failedPaths.sort(), remainingPaths }
+  if (lines) appendFileSync(audioLogPath, lines, 'utf8')
+  return { purgedPaths: purged.map((chunk) => chunk.path), failedPaths: failedPaths.sort(), remainingPaths, ...protection }
 }
 
 /** sessionsDir配下の会議ごとの音声使用量(自動削除の選定材料+一覧のサイズ表示) */
@@ -177,10 +210,10 @@ export async function enforceAudioRetention(
   const purgedStamps: string[] = []
   const failedMeetings: AudioRetentionFailure[] = []
   for (const stamp of targets) {
-    const result = await purgeMeetingAudio(join(sessionsDir, stamp), remove)
+    const result = await purgeMeetingAudio(join(sessionsDir, stamp), remove, { respectProtection: true })
     if (result.remainingPaths.length === 0) {
       purgedStamps.push(stamp)
-    } else {
+    } else if (!result.protected) {
       failedMeetings.push({
         stamp,
         failedPaths: result.failedPaths,

@@ -94,20 +94,14 @@ export function SettingsModal({
   const [openaiKeyDraft, setOpenaiKeyDraft] = useState('')
   const [glossaryText, setGlossaryText] = useState('')
   const [saveState, setSaveState] = useState<SaveState>('idle')
-  const saveStateRef = useRef<SaveState>('idle')
   const dialogRef = useRef<HTMLDivElement>(null)
   const navRef = useRef<HTMLElement>(null)
   const titleRef = useRef<HTMLHeadingElement>(null)
   const sRef = useRef<SafeSettings | null>(null)
-  const pendingPatchRef = useRef<SettingsPatch>({})
+  const dirtyPatchRef = useRef<SettingsPatch>({})
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const saveGenerationRef = useRef(0)
-  const saveChainRef = useRef<Promise<SafeSettings | undefined>>(Promise.resolve(undefined))
-
-  const updateSaveState = useCallback((next: SaveState): void => {
-    saveStateRef.current = next
-    setSaveState(next)
-  }, [])
+  const editRevisionRef = useRef(0)
+  const saveTaskRef = useRef<Promise<boolean> | null>(null)
 
   useEffect(() => { sRef.current = s }, [s])
   useEffect(() => window.cockpit?.on?.(IPC.M2R.HOTKEYS_CHANGED, value => {
@@ -123,7 +117,7 @@ export function SettingsModal({
       setS(loaded)
       setGlossaryText(formatGlossary(loaded.meetingBrief.glossary))
       void window.cockpit?.inspectHotkeys?.().then(result => {
-        if (!current || saveGenerationRef.current !== 0) return
+        if (!current || editRevisionRef.current !== 0) return
         setS(value => value ? { ...value, hotkeyClaimResult: result } : value)
       }).catch(() => {})
       window.setTimeout(() => {
@@ -136,45 +130,48 @@ export function SettingsModal({
     return () => { current = false }
   }, [focusSection])
 
-  const persist = useCallback(async (patch: SettingsPatch): Promise<boolean> => {
-    if (Object.keys(patch).length === 0) return true
-    const generation = ++saveGenerationRef.current
-    updateSaveState('saving')
-    const task = saveChainRef.current
-      .catch(() => undefined)
-      .then(() => window.cockpit?.saveSettings(patch))
-    saveChainRef.current = task
-    try {
-      const result = await task
-      if (!result) throw new Error('settings_unavailable')
-      if (generation === saveGenerationRef.current) {
-        const merged = mergeSafeSettings(result, pendingPatchRef.current)
-        sRef.current = merged
-        setS(merged)
-        updateSaveState(Object.keys(pendingPatchRef.current).length === 0 ? 'saved' : 'saving')
-        onSaved?.(result)
-      }
-      return true
-    } catch {
-      // A failed autosave must remain retryable. Newer local edits win if the
-      // same field changed again while this request was in flight.
-      pendingPatchRef.current = { ...patch, ...pendingPatchRef.current }
-      if (generation === saveGenerationRef.current) updateSaveState('error')
-      return false
-    }
-  }, [onSaved, updateSaveState])
-
   const flushPending = useCallback(async (): Promise<boolean> => {
     if (saveTimerRef.current) {
       clearTimeout(saveTimerRef.current)
       saveTimerRef.current = null
     }
-    const patch = pendingPatchRef.current
-    pendingPatchRef.current = {}
-    if (Object.keys(patch).length > 0) return persist(patch)
-    await saveChainRef.current.catch(() => undefined)
-    return saveStateRef.current !== 'error'
-  }, [persist])
+    if (saveTaskRef.current) return saveTaskRef.current
+    if (Object.keys(dirtyPatchRef.current).length === 0) return true
+
+    const task = (async (): Promise<boolean> => {
+      while (Object.keys(dirtyPatchRef.current).length > 0) {
+        const patch = { ...dirtyPatchRef.current }
+        const revision = editRevisionRef.current
+        setSaveState('saving')
+        let result: SafeSettings | undefined
+        try {
+          result = await window.cockpit?.saveSettings(patch)
+          if (!result) throw new Error('settings_unavailable')
+        } catch {
+          // Dirty values stay owned here until acknowledged. A failed older
+          // request cannot restore its values over newer user edits.
+          if (revision !== editRevisionRef.current) continue
+          setSaveState('error')
+          return false
+        }
+        for (const key of Object.keys(patch) as (keyof SettingsPatch)[]) {
+          if (dirtyPatchRef.current[key] === patch[key]) delete dirtyPatchRef.current[key]
+        }
+        const merged = mergeSafeSettings(result, dirtyPatchRef.current)
+        sRef.current = merged
+        setS(merged)
+        onSaved?.(result)
+      }
+      setSaveState('saved')
+      return true
+    })()
+    saveTaskRef.current = task
+    try {
+      return await task
+    } finally {
+      saveTaskRef.current = null
+    }
+  }, [onSaved])
 
   useEffect(() => () => {
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
@@ -187,8 +184,9 @@ export function SettingsModal({
       sRef.current = next
       setS(next)
     }
-    pendingPatchRef.current = { ...pendingPatchRef.current, ...patch }
-    updateSaveState('saving')
+    dirtyPatchRef.current = { ...dirtyPatchRef.current, ...patch }
+    editRevisionRef.current += 1
+    setSaveState('saving')
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
     if (delayMs === 0) {
       saveTimerRef.current = null
@@ -269,8 +267,9 @@ export function SettingsModal({
   }
 
   const saveCredential = async (value: string): Promise<void> => {
-    if (!(await flushPending())) return
-    if (await persist({ openaiApiKey: value })) setOpenaiKeyDraft('')
+    dirtyPatchRef.current = { ...dirtyPatchRef.current, openaiApiKey: value }
+    editRevisionRef.current += 1
+    if (await flushPending()) setOpenaiKeyDraft('')
   }
 
   const micFollowing = !!s && !!deviceInfo.activeMicLabel && !!deviceInfo.systemMicLabel &&

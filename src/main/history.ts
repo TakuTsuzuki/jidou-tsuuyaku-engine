@@ -11,6 +11,7 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  statSync,
   unlinkSync,
   writeFileSync
 } from 'node:fs'
@@ -49,6 +50,24 @@ import { isAudioProtected, meetingAudioBytes, purgeMeetingAudio, setAudioProtect
 
 const metaPath = (): string => join(app.getPath('userData'), 'history-meta.json')
 const batchJournalPath = (): string => join(app.getPath('userData'), 'history-batch-journal.json')
+
+/** Background derivatives belong to the source that existed before generation began. */
+export function captureHistoryArtifactOwner(stamp: string): () => boolean {
+  if (!stampToDate(stamp)) return () => false
+  const userData = app.getPath('userData')
+  const folder = join(userData, 'sessions', stamp)
+  const source = existsSync(folder) ? folder : join(userData, 'transcripts', `${stamp}.md`)
+  try {
+    const original = statSync(source)
+    return () => {
+      try {
+        const current = statSync(source)
+        return current.dev === original.dev && current.ino === original.ino &&
+          current.birthtimeMs === original.birthtimeMs
+      } catch { return false }
+    }
+  } catch { return () => false }
+}
 
 function writeJsonDurable(path: string, value: unknown): void {
   const directory = dirname(path)
@@ -329,8 +348,10 @@ async function trashSession(stamp: string): Promise<void> {
     ...list(join(userData, 'recordings'))
       .filter((r) => r.startsWith(stamp))
       .map((r) => join(userData, 'recordings', r))
-  ].filter((p) => existsSync(p))
-  for (const p of targets) await shell.trashItem(p)
+  ]
+  // Delete the source first. A derivative may finish while trashItem awaits;
+  // check each fixed destination when reached so that late file is removed too.
+  for (const p of targets) if (existsSync(p)) await shell.trashItem(p)
   saveMeta(metaRemoveSession(loadMeta(), stamp))
 }
 
@@ -439,7 +460,7 @@ async function runHistoryBatchExclusive(value: unknown, activeStamp: string | nu
             continue
           }
           if (isAudioProtected(sessionDir) !== command.action.protected) {
-            setAudioProtected(sessionDir, command.action.protected)
+            await setAudioProtected(sessionDir, command.action.protected)
           }
           break
         case 'trash-meetings':

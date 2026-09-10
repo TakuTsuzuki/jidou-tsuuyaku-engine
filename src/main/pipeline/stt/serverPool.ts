@@ -21,7 +21,12 @@ export interface WhisperPoolConfig {
   allowPortTakeover?: boolean
 }
 
-const servers = new Map<number, ChildProcess>()
+interface ServerEntry {
+  child: ChildProcess | null
+  pending: Promise<number> | null
+}
+
+const servers = new Map<number, ServerEntry>()
 
 /**
  * S1-5: プロセスが生きていてもポートが死んでいれば再起動する(外部killや異常終了への耐性)。
@@ -32,44 +37,74 @@ const servers = new Map<number, ChildProcess>()
  * 乗っ取り方式なら孤児は次回起動時に自己修復され、盲目spawnのbind失敗リーク
  * (実地で15プロセスの蓄積)も起こらない。
  */
-export async function ensureServer(cfg: WhisperPoolConfig, channel: WhisperChannel): Promise<number> {
+export function ensureServer(cfg: WhisperPoolConfig, channel: WhisperChannel): Promise<number> {
   const port = cfg.ports[channel]
-  const existing = servers.get(port)
-  if (existing && existing.exitCode === null) {
-    if (await isPortAlive(port)) return port
-    existing.kill()
-    servers.delete(port)
+  let entry = servers.get(port)
+  if (entry?.pending) return entry.pending
+  if (!entry) {
+    entry = { child: null, pending: null }
+    servers.set(port, entry)
   }
-  if (await isPortAlive(port)) {
-    if (cfg.allowPortTakeover === false) {
-      throw new Error(`port ${port} is already in use`)
+  const owned = entry
+  const checkActive = (): void => {
+    if (servers.get(port) !== owned) throw new Error('whisper-server startup cancelled')
+  }
+  // Reserve the lane before the first readiness probe, including health checks on an existing child.
+  owned.pending = (async () => {
+    const existing = owned.child
+    if (existing && existing.exitCode === null && existing.signalCode === null) {
+      const alive = await isPortAlive(port)
+      checkActive()
+      if (alive) return port
+      owned.child = null
+      existing.kill()
     }
-    await takeoverPort(port)
-  }
-  const child = spawn(
-    cfg.serverBin,
-    [
-      '-m', cfg.modelPath,
-      '--port', String(port),
-      '-t', String(cfg.threads),
-      '--no-fallback', // temperature fallback無効(レイテンシ優先)
-      '-bs', '1' // greedy(レイテンシ優先)
-    ],
-    { stdio: ['ignore', 'ignore', 'pipe'] }
-  )
-  child.stderr?.on('data', () => {})
-  child.on('exit', () => {
-    if (servers.get(port) === child) servers.delete(port)
-  })
-  servers.set(port, child)
-  await waitForPort(port, 30_000)
-  return port
+    const occupied = await isPortAlive(port)
+    checkActive()
+    if (occupied) {
+      if (cfg.allowPortTakeover === false) throw new Error(`port ${port} is already in use`)
+      await takeoverPort(port, checkActive)
+      checkActive()
+    }
+    const child = spawn(
+      cfg.serverBin,
+      [
+        '-m', cfg.modelPath,
+        '--port', String(port),
+        '-t', String(cfg.threads),
+        '--no-fallback', // temperature fallback無効(レイテンシ優先)
+        '-bs', '1' // greedy(レイテンシ優先)
+      ],
+      { stdio: ['ignore', 'ignore', 'pipe'] }
+    )
+    owned.child = child
+    let failure: Error | null = null
+    child.stderr?.on('data', () => {})
+    child.on('error', (error) => { failure = error })
+    child.on('exit', () => {
+      failure ??= new Error('whisper-server exited before becoming ready')
+      if (servers.get(port) === owned && owned.child === child) servers.delete(port)
+    })
+    await waitForPort(port, 30_000, () => {
+      checkActive()
+      if (failure) throw failure
+    })
+    return port
+  })().catch((error) => {
+    if (servers.get(port) === owned) {
+      servers.delete(port)
+      owned.child?.kill()
+    }
+    throw error
+  }).finally(() => { owned.pending = null })
+  return owned.pending
 }
 
 /** アプリ終了時に呼ぶ(main/index.tsのwill-quit) */
 export function stopAllServers(): void {
-  for (const child of servers.values()) child.kill()
+  const entries = [...servers.values()]
   servers.clear()
+  for (const entry of entries) entry.child?.kill()
 }
 
 /** OWNER端末回帰gateがPID再利用を跨がず、自分の子processだけを待つためのhandle。 */
@@ -77,7 +112,7 @@ export function managedServerProcess(
   cfg: WhisperPoolConfig,
   channel: WhisperChannel
 ): ChildProcess | null {
-  return servers.get(cfg.ports[channel]) ?? null
+  return servers.get(cfg.ports[channel])?.child ?? null
 }
 
 /** S20-11: ベンチがこのプロセス所有のserver PIDをRSS計測へ使う。外部再利用時はnull。 */
@@ -85,16 +120,18 @@ export function managedServerPid(
   cfg: WhisperPoolConfig,
   channel: WhisperChannel
 ): number | null {
-  return servers.get(cfg.ports[channel])?.pid ?? null
+  return servers.get(cfg.ports[channel])?.child?.pid ?? null
 }
 
 /**
  * S1-5改2: ポートを占拠している非所有プロセスを止めて解放を待つ。
  * SIGTERM→猶予→SIGKILLの2段階。自プロセスは対象外(誤爆防止)。
  */
-async function takeoverPort(port: number): Promise<void> {
+async function takeoverPort(port: number, checkActive: () => void): Promise<void> {
   for (const signal of ['SIGTERM', 'SIGKILL'] as const) {
-    for (const pid of await listPortOwners(port)) {
+    const owners = await listPortOwners(port)
+    checkActive()
+    for (const pid of owners) {
       if (pid === process.pid) continue
       try {
         process.kill(pid, signal)
@@ -104,7 +141,9 @@ async function takeoverPort(port: number): Promise<void> {
     }
     const deadline = Date.now() + (signal === 'SIGTERM' ? 3_000 : 2_000)
     while (Date.now() < deadline) {
-      if (!(await isPortAlive(port))) return
+      const alive = await isPortAlive(port)
+      checkActive()
+      if (!alive) return
       await new Promise((r) => setTimeout(r, 100))
     }
   }
@@ -137,10 +176,13 @@ export async function isPortAlive(port: number): Promise<boolean> {
   }
 }
 
-async function waitForPort(port: number, timeoutMs: number): Promise<void> {
+async function waitForPort(port: number, timeoutMs: number, checkActive: () => void): Promise<void> {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
-    if (await isPortAlive(port)) return
+    checkActive()
+    const alive = await isPortAlive(port)
+    checkActive()
+    if (alive) return
     await new Promise((r) => setTimeout(r, 200))
   }
   throw new Error(`whisper-server did not start on port ${port} within ${timeoutMs}ms`)

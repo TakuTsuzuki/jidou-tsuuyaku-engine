@@ -13,16 +13,18 @@
  */
 import {
   closeSync,
+  existsSync,
   fsyncSync,
   mkdirSync,
   openSync,
+  readdirSync,
   renameSync,
   unlinkSync,
   writeFileSync,
   writeSync
 } from 'node:fs'
 import { appendFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import {
   MEETING_LOG_VERSION,
@@ -35,6 +37,8 @@ import {
 import type { EpochPair } from '@shared/languageProfile'
 import type { TranscriptSegment } from '@shared/types'
 import { config } from './config'
+import { stampToDate } from '@shared/history'
+import { meetingStamp } from '@shared/stamp'
 
 export interface MeetingFolder {
   dir: string
@@ -76,12 +80,33 @@ export function initMeetingFolder(
     initialSelection?: EpochPair
   }
 ): MeetingFolder {
-  const dir = join(sessionsDir, init.stamp)
-  mkdirSync(dir, { recursive: true })
+  mkdirSync(sessionsDir, { recursive: true })
+  let stamp = init.stamp
+  let dir: string
+  const userData = dirname(sessionsDir)
+  const recordingsDir = join(userData, 'recordings')
+  const legacyRecordings = existsSync(recordingsDir) ? readdirSync(recordingsDir) : []
+  for (;;) {
+    dir = join(sessionsDir, stamp)
+    const legacyExists = ['transcripts', 'minutes'].some(name =>
+      existsSync(join(userData, name, `${stamp}.md`))) || legacyRecordings.some(name => name.startsWith(stamp))
+    if (!legacyExists) {
+      try {
+        mkdirSync(dir) // Exclusive admission: never overwrite another meeting's metadata.
+        break
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+      }
+    }
+    const previous = stampToDate(stamp)
+    if (!previous) throw new Error('meeting_stamp_collision')
+    previous.setSeconds(previous.getSeconds() + 1)
+    stamp = meetingStamp(previous)
+  }
   const meta: MeetingMeta = {
     formatVersion: 1,
     meetingId: randomUUID(),
-    stamp: init.stamp,
+    stamp,
     t0WallMs: init.t0WallMs,
     myLang: init.myLang,
     meetingLang: init.meetingLang,

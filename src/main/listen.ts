@@ -64,7 +64,7 @@ import { MinutesGenerator } from './pipeline/minutes/MinutesGenerator'
 import { MinutesGenerationCache } from './pipeline/minutes/DetailedMinutesGenerator'
 import { LiveMinutesGenerator } from './pipeline/minutes/LiveMinutesGenerator'
 import { generateMeetingTitle } from './pipeline/minutes/TitleGenerator'
-import { setAutoTitle } from './history'
+import { captureHistoryArtifactOwner, setAutoTitle } from './history'
 import { config } from './config'
 import {
   correctSttLang,
@@ -582,6 +582,7 @@ export class ListenPipeline {
           ? { initialSelection: this.initialCapabilitySelection }
           : {})
       })
+      this.sessionStamp = folder.meta.stamp
       probeAudioJournalWrite(folder.dir)
       const diskSpace = inspectAudioJournalDiskSpace(folder.dir)
       if (diskSpace.kind === 'warning') {
@@ -2914,11 +2915,15 @@ export class ListenPipeline {
     finalization: MeetingFinalizationOutcome
   ): Promise<void> {
     const cache = this.minutesCache // Capture before naming awaits or a new meeting starts.
+    const canSave = captureHistoryArtifactOwner(stamp)
+    if (!canSave()) return
     let minutes: string
     try {
       const llm = await getLlm('minutes')
       // Freeze this meeting's provider before title generation yields to the next meeting.
-      await this.saveAutoTitle(stamp, segments, brief, myLang, llm)
+      if (!canSave()) return
+      await this.saveAutoTitle(stamp, segments, brief, myLang, llm, canSave)
+      if (!canSave()) return
       if (!llm) throw new Error('LLMが設定されていません')
       minutes = await new MinutesGenerator(llm, { cache }).generate(segments, brief, myLang, minutesDetail)
     } catch (err) {
@@ -2930,6 +2935,7 @@ export class ListenPipeline {
       minutes = `> ⚠️ 会議終了処理: ${label}。一部の文字起こしまたは翻訳が確定していない可能性があります。\n\n${minutes}`
     }
 
+    if (!canSave()) return
     try {
       const minutesDir = join(userData, 'minutes')
       mkdirSync(minutesDir, { recursive: true })
@@ -2947,12 +2953,13 @@ export class ListenPipeline {
     segments: TranscriptSegment[],
     brief: MeetingBrief,
     myLang: Lang,
-    llm: Llm | null
+    llm: Llm | null,
+    canSave: () => boolean
   ): Promise<void> {
     try {
       if (!llm) return
       const title = await generateMeetingTitle(llm, segments, brief, myLang)
-      if (title && setAutoTitle(stamp, title)) {
+      if (title && canSave() && setAutoTitle(stamp, title)) {
         sendToWindow(this.win(), IPC.M2R.HISTORY_CHANGED, { stamp })
       }
     } catch (err) {
