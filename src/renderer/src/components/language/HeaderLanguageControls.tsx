@@ -18,12 +18,6 @@ function choices(
     : selectable
 }
 
-function optionLabel(id: CoreLanguageId, unavailable: boolean, english: boolean): string {
-  const metadata = CORE_LANGUAGE_METADATA[id]
-  return unavailable
-    ? `${english ? metadata.endonym : `${metadata.labelJa} / ${metadata.endonym}`} (${english ? 'currently unavailable' : '現在利用できません'})`
-    : metadata.endonym
-}
 
 export function HeaderLanguageControls({
   surface = 'header'
@@ -114,16 +108,11 @@ export function HeaderLanguageControls({
           onChange={(event) => void change('selfLanguage', event.target.value)}
         >
           {selfOptions.map((id) => (
-            <option key={id} value={id}>
-              {optionLabel(id, !snapshot.selectableLanguages.includes(id), uiLanguage.language === 'en')}
+            <option key={id} value={id} lang={id} dir="auto">
+              {CORE_LANGUAGE_METADATA[id].endonym}{!snapshot.selectableLanguages.includes(id) ? ` (${t('現在利用できません', 'currently unavailable')})` : ''}
             </option>
           ))}
         </select>
-        {surface === 'settings' && (
-          <span className="language-endonym">
-            <bdi lang={displayed.selfLanguage} dir="auto">{CORE_LANGUAGE_METADATA[displayed.selfLanguage].endonym}</bdi>
-          </span>
-        )}
       </label>
     ),
     other: (
@@ -138,16 +127,11 @@ export function HeaderLanguageControls({
         >
           <option value="">{t('選択してください', 'Choose a language')}</option>
           {otherOptions.map((id) => (
-            <option key={id} value={id}>
-              {optionLabel(id, !snapshot.selectableLanguages.includes(id), uiLanguage.language === 'en')}
+            <option key={id} value={id} lang={id} dir="auto">
+              {CORE_LANGUAGE_METADATA[id].endonym}{!snapshot.selectableLanguages.includes(id) ? ` (${t('現在利用できません', 'currently unavailable')})` : ''}
             </option>
           ))}
         </select>
-        {surface === 'settings' && displayed.otherLanguage !== null && (
-          <span className="language-endonym">
-            <bdi lang={displayed.otherLanguage} dir="auto">{CORE_LANGUAGE_METADATA[displayed.otherLanguage].endonym}</bdi>
-          </span>
-        )}
       </label>
     )
   }
@@ -159,7 +143,7 @@ export function HeaderLanguageControls({
       aria-busy={busy || undefined}
     >
       {surface === 'settings' ? [fields.self, fields.other] : [fields.other, fields.self]}
-      {error && <p id={errorId} className="language-runtime-error" role="alert">{uiLanguage.language === 'en' ? 'Could not change the meeting language. Try again.' : error}</p>}
+      {error && <p id={errorId} className="language-runtime-error" role="alert">{t(error, 'Could not change the meeting language. Try again.')}</p>}
     </div>
   )
 }

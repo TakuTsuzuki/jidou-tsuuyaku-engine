@@ -1,3 +1,5 @@
+import { uiText } from '@shared/uiLanguage'
+import type { UiLanguage } from '@shared/types'
 export interface MeetingScope {
   readonly generation: number
   readonly meetingId: string | null
@@ -424,10 +426,10 @@ export function withBoostEntry(state: MeetingProcessingState, entry: BoostEntry)
   return state.kind === 'local' ? localProcessing(entry, state.scope, state.meeting) : state
 }
 
-type Language = 'ja' | 'en'
+type Language = UiLanguage
 type BlockedAvailability = Extract<BoostAvailability, { kind: 'blocked' }>
 
-const localized = (language: Language) => (ja: string, en: string): string => language === 'ja' ? ja : en
+const localized = (language: Language) => uiText.bind(null, language)
 
 function entryBlocker(entry: BoostEntry): BoostEntryBlockedReason | null {
   if (entry.kind === 'checking' || entry.kind === 'ready') return null
@@ -461,7 +463,7 @@ function entryBlockedCopy(
     case 'consent_required':
       return { message: t('利用条件の確認が必要です', 'The current terms must be accepted'), action: 'accept_consent', actionLabel: t('条件を確認', 'Review terms') }
     case 'no_allowance':
-      return { message: t('利用時間が残っていません', 'No Boost time remains'), action: 'add_time', actionLabel: t('利用時間を追加', 'Add time') }
+      return { message: t('利用時間が残っていません', "No Cloud time remains"), action: 'add_time', actionLabel: t('利用時間を追加', 'Add time') }
     case 'account_blocked':
       return { message: t('アカウントの確認が必要です', 'Your account needs attention'), action: 'contact_support', actionLabel: t('サポートへ', 'Contact support') }
     case 'offline':
@@ -469,7 +471,7 @@ function entryBlockedCopy(
     case 'provider_unreachable':
       return { message: t('クラウドに接続できません', 'The cloud service is unreachable'), action: 'retry', actionLabel: t('再確認', 'Check again') }
     case 'verification_failed':
-      return { message: t('利用可否を確認できませんでした', 'Boost access could not be verified'), action: 'retry', actionLabel: t('再確認', 'Check again') }
+      return { message: t('利用可否を確認できませんでした', "Cloud access could not be verified"), action: 'retry', actionLabel: t('再確認', 'Check again') }
   }
 }
 
@@ -528,7 +530,7 @@ export function boostAvailability(state: MeetingProcessingState, language: Langu
     if (state.cleanup !== 'retry_required') return { kind: 'transitioning' }
     return {
       kind: 'blocked', blocker: { stage: 'leaving', reason: 'cleanup_unverified' },
-      message: t('ブーストの停止確認が完了していません', 'Boost shutdown could not be verified'),
+      message: t("クラウドの停止確認が完了していません", "Cloud shutdown could not be verified"),
       action: 'leave', actionLabel: t('停止を再試行', 'Retry shutdown')
     }
   }
@@ -547,15 +549,15 @@ export function processingPresentation(
       boostPressed: false, boostBusy: state.entry.kind === 'checking', tone: 'neutral',
       status: state.entry.kind === 'unavailable'
         ? state.meeting === 'active'
-          ? t('ブーストの利用可否を確認できません・ローカルで継続中', 'Boost access could not be verified; continuing on-device')
-          : t('ブーストは現在利用できません', 'Boost is currently unavailable')
+          ? t("クラウドの利用可否を確認できません・ローカルで継続中", "Cloud access could not be verified; continuing on-device")
+          : t("クラウドは現在利用できません", "Cloud is currently unavailable")
         : state.meeting === 'active'
           ? t('ローカル処理', 'On-device processing')
           : t('開始すると端末内で処理します', 'Starts with on-device processing'),
       boostDetail: boostReason
         ? boostReason.message
         : state.entry.kind === 'checking'
-          ? t('利用可否を確認中', 'Checking Boost availability')
+          ? t('利用可否を確認中', "Checking Cloud availability")
           : t('この会議だけ高性能クラウドを利用', 'Use high-performance cloud processing for this meeting'),
       boostAction: boostReason ? boostReason.action : state.entry.kind === 'checking' ? 'none' : 'enter',
       boostReason,
@@ -566,10 +568,10 @@ export function processingPresentation(
     return {
       boostPressed: false, boostBusy: true, tone: 'neutral',
       status: state.stage === 'awaiting_confirmation'
-        ? t('ブーストの確認待ち・ローカルのままです', 'Waiting for Boost confirmation; still on-device')
+        ? t("クラウドの確認待ち・ローカルのままです", "Waiting for Cloud confirmation; still on-device")
         : state.meeting === 'active'
-          ? t('ブーストの利用可否を確認中・ローカルで継続中', 'Checking Boost access; continuing on-device')
-          : t('ブーストの利用可否を確認しています', 'Checking Boost access'),
+          ? t("クラウドの利用可否を確認中・ローカルで継続中", "Checking Cloud access; continuing on-device")
+          : t("クラウドの利用可否を確認しています", "Checking Cloud access"),
       boostDetail: t('確認が終わるまでクラウド処理は開始しません', 'Cloud processing will not start until checks finish'),
       boostAction: 'none', boostReason: null,
       simultaneousVisible: false, simultaneousEnabled: false, simultaneousReason: null
@@ -578,7 +580,7 @@ export function processingPresentation(
   if (state.kind === 'boost_ready') {
     return {
       boostPressed: true, boostBusy: false, tone: 'active',
-      status: t('ブースト準備済み・会議開始後にクラウド処理', 'Boost ready; cloud processing starts with the meeting'),
+      status: t("クラウド準備済み・会議開始後にクラウド処理", "Cloud ready; cloud processing starts with the meeting"),
       boostDetail: t('まだ利用枠は使用していません', 'Allowance is not being used yet'),
       boostAction: 'leave', boostReason: null, simultaneousVisible: true, simultaneousEnabled: false,
       simultaneousReason: t('会議を開始すると利用できます', 'Available after the meeting starts')
@@ -587,7 +589,7 @@ export function processingPresentation(
   if (state.kind === 'boost_starting') {
     return {
       boostPressed: true, boostBusy: true, tone: 'active',
-      status: t('ブーストを開始しています・クラウド処理はまだ開始していません', 'Starting Boost; cloud processing has not started yet'),
+      status: t("クラウドを開始しています・クラウド処理はまだ開始していません", "Starting Cloud; cloud processing has not started yet"),
       boostDetail: t('接続完了までローカルで処理します', 'Processing remains on-device until connected'),
       boostAction: 'leave', boostReason: null, simultaneousVisible: true, simultaneousEnabled: false,
       simultaneousReason: t('クラウド接続の完了を待っています', 'Waiting for the cloud connection')
@@ -601,7 +603,7 @@ export function processingPresentation(
       boostPressed: true, boostBusy: false, tone: 'active', status: t('クラウド処理中', 'Cloud processing'),
       boostDetail: minutes === null
         ? t('利用枠を使用中', 'Using cloud allowance')
-        : t(`残り約${minutes}分`, `About ${minutes} min left`),
+        : t("残り約{0}分", "About {0} min left", { 0: minutes }),
       boostAction: 'leave', boostReason: null,
       simultaneousVisible: true, simultaneousEnabled: true, simultaneousReason: null
     }
@@ -616,15 +618,15 @@ export function processingPresentation(
       boostPressed: true, boostBusy: false, tone: 'warning',
       status: state.meeting === 'idle'
         ? state.recovery === 'automatic_bounded'
-          ? t('ブーストの準備をやり直しています', 'Retrying Boost preparation')
-          : t('ブーストは現在利用できません', 'Boost is currently unavailable')
+          ? t("クラウドの準備をやり直しています", "Retrying Cloud preparation")
+          : t("クラウドは現在利用できません", "Cloud is currently unavailable")
         : minutesOnDeviceFallback
-          ? t('ブーストに問題があります・議事録を端末内処理で継続中', 'Boost has an issue; minutes continue on-device')
+          ? t("クラウドに問題があります・議事録を端末内処理で継続中", "Cloud has an issue; minutes continue on-device")
           : minutesLaneOnlyDegraded
-            ? t('ブーストに問題があります・議事録を現在利用できません', 'Boost has an issue; minutes are currently unavailable')
+            ? t("クラウドに問題があります・議事録を現在利用できません", "Cloud has an issue; minutes are currently unavailable")
           : allCloudStopped
-          ? t('ブースト一時停止・クラウド処理停止・ローカルで継続中', 'Boost paused; cloud processing stopped; continuing on-device')
-          : t('ブーストに問題があります・一部を端末内処理で継続中', 'Boost has an issue; some processing continues on-device'),
+          ? t("クラウド一時停止・クラウド処理停止・ローカルで継続中", "Cloud paused; cloud processing stopped; continuing on-device")
+          : t("クラウドに問題があります・一部を端末内処理で継続中", "Cloud has an issue; some processing continues on-device"),
       boostDetail: boostReason?.message ?? '',
       boostAction: boostReason?.action ?? 'leave',
       boostReason,
@@ -638,8 +640,8 @@ export function processingPresentation(
   return {
     boostPressed: true, boostBusy: !retryRequired, tone: 'warning',
     status: retryRequired
-      ? t('ブーストの停止確認が完了していません', 'Boost shutdown could not be verified')
-      : t('ブーストを停止中・クラウド処理を終了しています', 'Stopping Boost and ending cloud processing'),
+      ? t("クラウドの停止確認が完了していません", "Cloud shutdown could not be verified")
+      : t("クラウドを停止中・クラウド処理を終了しています", "Stopping Cloud and ending cloud processing"),
     boostDetail: retryRequired
       ? t('もう一度押して停止を再試行してください', 'Press again to retry shutdown')
       : t('完了後にローカル処理へ戻ります', 'Returns to on-device processing after cleanup'),

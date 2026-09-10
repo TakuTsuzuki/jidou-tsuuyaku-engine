@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   groupHistory,
   historyTimeLabel,
+  historyGroupText,
   type HistoryBatchAction,
   type HistoryContextTarget,
   type HistoryFolder,
@@ -141,8 +142,8 @@ export function HistorySidebar({
       applySelection(next)
       setBatchMessage(
         result.kind === 'success'
-          ? t(`${result.results.length}件の操作が完了しました`, `${result.results.length} actions completed`)
-          : t(`${result.results.length - failed.size}件完了、${failed.size}件は未完了です。未完了の会議を選択したままにしました`, `${result.results.length - failed.size} completed; ${failed.size} did not. Unfinished meetings remain selected.`)
+          ? t("{0}件の操作が完了しました", "{0} actions completed", { 0: result.results.length })
+          : t("{0}件完了、{1}件は未完了です。未完了の会議を選択したままにしました", "{0} completed; {1} did not. Unfinished meetings remain selected.", { 0: result.results.length - failed.size, 1: failed.size })
       )
       onChanged()
     } finally {
@@ -198,8 +199,8 @@ export function HistorySidebar({
             rangeAnchor: visibleStamps.find((stamp) => failed.has(stamp)) ?? null
           }, visibleStamps))
           setBatchMessage(r.batchResult.kind === 'success'
-            ? t(`${r.batchResult.results.length}件の操作が完了しました`, `${r.batchResult.results.length} actions completed`)
-            : t(`${r.batchResult.results.length - failed.size}件完了、${failed.size}件は未完了です。未完了の会議を選択したままにしました`, `${r.batchResult.results.length - failed.size} completed; ${failed.size} did not. Unfinished meetings remain selected.`))
+            ? t("{0}件の操作が完了しました", "{0} actions completed", { 0: r.batchResult.results.length })
+            : t("{0}件完了、{1}件は未完了です。未完了の会議を選択したままにしました", "{0} completed; {1} did not. Unfinished meetings remain selected.", { 0: r.batchResult.results.length - failed.size, 1: failed.size }))
         } else if (r.batchResult?.kind === 'rejected') {
           setBatchMessage(t('操作できませんでした。履歴を更新して再試行してください。', 'Could not complete the action. Refresh history and try again.'))
         }
@@ -334,7 +335,7 @@ export function HistorySidebar({
         </button>
         {selection.selectedStamps.size > 0 && (
           <div className="history-batch-bar" aria-label={t('選択した会議の一括操作', 'Actions for selected meetings')}>
-            <strong>{t(`${selection.selectedStamps.size}件選択`, `${selection.selectedStamps.size} selected`)}</strong>
+            <strong>{t("{0}件選択", "{0} selected", { 0: selection.selectedStamps.size })}</strong>
             <select
               aria-label={t('移動先フォルダ', 'Destination folder')}
               value={moveFolderId}
@@ -354,14 +355,14 @@ export function HistorySidebar({
         {batchMessage && <p className="history-batch-message" role="status">{batchMessage}</p>}
         {groups.map((g) => (
           <div key={g.label} className="session-group">
-            <div className="group-label">{g.label}</div>
+            <div className="group-label">{historyGroupText(g.label, uiLanguage)}</div>
             {g.entries.map((e) => (
               <button
                 key={e.stamp}
                 role="option"
                 aria-selected={selection.selectedStamps.has(e.stamp)}
                 className={`session-row ${selectedStamp === e.stamp ? 'active' : ''} ${selection.selectedStamps.has(e.stamp) ? 'selected' : ''}`}
-                title={`${e.title}(${historyTimeLabel(e.startedAtMs)})`}
+                title={`${e.title}(${historyTimeLabel(e.startedAtMs, uiLanguage)})`}
                 onClick={(event) => applySelection(clickHistorySelection(selection, e.stamp, visibleStamps, {
                   meta: event.metaKey,
                   shift: event.shiftKey
@@ -384,7 +385,7 @@ export function HistorySidebar({
                     <span className="session-title">{e.title}</span>
                     {/* S31-4: 内容から付いたタイトルが主、日時は添える側(グレー) */}
                     <span className="session-meta">
-                      {historyTimeLabel(e.startedAtMs)}
+                      {historyTimeLabel(e.startedAtMs, uiLanguage)}
                       {/* S35-9①: 音声容量。🔒=自動削除から保護(ユーザーの明示マーク) */}
                       {e.audioBytes ? ` · ${formatAudioBytes(e.audioBytes)}` : ''}
                       {e.audioProtected ? ' 🔒' : ''}

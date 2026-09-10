@@ -75,7 +75,7 @@ import {
   isMinutesDetail,
   type MinutesDetail
 } from '@shared/minutesDetail'
-import { LOCAL_MEETING_RETENTION_DISCLOSURE_JA } from '@shared/retention'
+import { localMeetingRetentionDisclosure } from '@shared/retention'
 import { normalizeTranscriptDisplay } from '@shared/transcriptView'
 import { useUiLanguage } from './language/UiLanguageProvider'
 
@@ -472,8 +472,11 @@ export function App(): React.JSX.Element {
           })
         }
       })
+  }, [])
+
+  useEffect(() => {
     refreshHistory()
-  }, [refreshHistory])
+  }, [refreshHistory, uiLanguage.language])
 
   /** 設定の差分保存(mainがマージ)。全設定のread-modify-write往復と連打レースを避ける */
   const persistSetting = useCallback((patch: SettingsPatch) => {
@@ -717,8 +720,8 @@ export function App(): React.JSX.Element {
       setStatus((previous) => previous ? {
         ...previous,
         message: uiLanguage.text(
-          'ブーストを開始できませんでした。表示された理由を確認してください。',
-          'Could not start Boost. Check the reason shown in the status.'
+          "クラウドを開始できませんでした。表示された理由を確認してください。",
+          "Could not start Cloud. Check the reason shown in the status."
         )
       } : previous)
     }
@@ -772,8 +775,8 @@ export function App(): React.JSX.Element {
         setStatus((previous) => previous ? {
           ...previous,
           message: uiLanguage.text(
-            'ブーストの利用可否を確認できません。ローカルで継続しています。',
-            'Boost access could not be verified. Continuing on-device.'
+            "クラウドの利用可否を確認できません。ローカルで継続しています。",
+            "Cloud access could not be verified. Continuing on-device."
           )
         } : previous)
       }
@@ -870,8 +873,8 @@ export function App(): React.JSX.Element {
       setStatus((previous) => previous ? {
         ...previous,
         message: uiLanguage.text(
-          'ブーストを開始できませんでした。接続と利用状況を確認してください。',
-          'Could not start Boost. Check your connection and allowance.'
+          "クラウドを開始できませんでした。接続と利用状況を確認してください。",
+          "Could not start Cloud. Check your connection and allowance."
         )
       } : previous)
     } finally {
@@ -1041,10 +1044,7 @@ export function App(): React.JSX.Element {
       }
       if (r?.action === 'toggle-recording') {
         if (!recording && !window.confirm(
-          uiLanguage.text(
-            `相手の許可を得た会議だけ音声を保存してください。\n\n${LOCAL_MEETING_RETENTION_DISCLOSURE_JA}\n\nこの会議の音声保存を開始しますか？`,
-            'Save audio only for meetings where every participant has agreed. Audio recording is off by default and stored on this Mac only for the current meeting.\n\nStart saving audio for this meeting?'
-          )
+          [uiLanguage.text('全参加者の同意がある会議だけ音声を保存してください。', 'Save audio only with every participant’s consent.'), localMeetingRetentionDisclosure(uiLanguage.language), uiLanguage.text('この会議の音声保存を開始しますか？', 'Start saving audio for this meeting?')].join('\n\n')
         )) return
         void window.cockpit?.setRecording(recording
           ? { enabled: false }
@@ -1189,7 +1189,7 @@ export function App(): React.JSX.Element {
           <section className="center-col">
             {viewing && (
               <div className="viewing-banner">
-                <span>{uiLanguage.text(`📖 ${viewing.title} を閲覧中（読み取り専用）`, `📖 Viewing ${viewing.title} (read only)`)}</span>
+                <span>{uiLanguage.text("📖 {0} を閲覧中（読み取り専用）", "📖 Viewing {0} (read only)", { 0: viewing.title })}</span>
                 {/* S35 Phase3: 破損ヘルスを隠さない(読めた範囲で表示していることの明示) */}
                 {viewing.health &&
                   (viewing.health.dropped > 0 ||
@@ -1201,7 +1201,7 @@ export function App(): React.JSX.Element {
                     >
                       ⚠{' '}
                       {[
-                        viewing.health.dropped > 0 ? uiLanguage.text(`${viewing.health.dropped}行破損`, `${viewing.health.dropped} damaged lines`) : null,
+                        viewing.health.dropped > 0 ? uiLanguage.text("{0}行破損", "{0} damaged lines", { 0: viewing.health.dropped }) : null,
                         viewing.health.seqRegression ? uiLanguage.text('ログ順序の不整合', 'Log sequence mismatch') : null,
                         viewing.health.metaBroken ? uiLanguage.text('会議情報（meeting.json）破損', 'Meeting metadata damaged') : null
                       ]
@@ -1215,7 +1215,7 @@ export function App(): React.JSX.Element {
                     role="status"
                     title={uiLanguage.text('会議終了時に一部の処理が確定しませんでした', 'Some processing did not complete when the meeting ended')}
                   >
-                    {uiLanguage.text(`⚠ 終了処理${viewing.finalization.kind === 'failed' ? '失敗' : '未完了'}`, `⚠ Finalization ${viewing.finalization.kind === 'failed' ? 'failed' : 'incomplete'}`)}
+                    {viewing.finalization.kind === 'failed' ? uiLanguage.text('⚠ 終了処理失敗', '⚠ Finalization failed') : uiLanguage.text('⚠ 終了処理未完了', '⚠ Finalization incomplete')}
                   </span>
                 )}
                 <button className="secondary mini" onClick={() => setViewing(null)}>

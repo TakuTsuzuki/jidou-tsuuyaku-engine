@@ -33,7 +33,7 @@ license、固定prebuilt、receipt、オフライン再ビルド入力をexact p
 Commercial専用entry、認証、課金、relay、運用文書、実行証跡はdeny規則でも重ねて拒否します。
 未知のトップレベルファイルは自動追加しません。
 選定済みテストが読むruntime分割の補助ファイル`tests/helpers/compositionRoot.ts`と、
-議事録活動バーの純ロジックテストもexact allowlistに含めます。
+議事録活動バーの純ロジックテストもexact allowlistに含めます。常駐FM/TTSの寿命回帰、12言語の実コピー網羅と表示言語切替、後者に必要なrenderer test setupも明示対象です。
 
 ## 内部engineからの同期
 

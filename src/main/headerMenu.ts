@@ -13,7 +13,7 @@ export function attachTextContextMenu(
   language: () => UiLanguage = () => 'ja'
 ): void {
   window.webContents.on('context-menu', (_e, params) => {
-    const t = (ja: string, en: string): string => uiText(language(), ja, en)
+    const t = uiText.bind(null, language())
     const items: Electron.MenuItemConstructorOptions[] = []
     if (params.isEditable) {
       items.push(
@@ -54,7 +54,7 @@ export function showPaneMenu(
   }
 ): Promise<PaneMenuResult> {
   return new Promise((resolve) => {
-    const t = (ja: string, en: string): string => uiText(p.uiLanguage ?? 'ja', ja, en)
+    const t = uiText.bind(null, p.uiLanguage ?? 'ja')
     let resolved = false
     const done = (r: PaneMenuResult): void => {
       if (!resolved) {
@@ -140,7 +140,7 @@ export function showHeaderMenu(
   }
 ): Promise<HeaderMenuResult> {
   return new Promise((resolve) => {
-    const t = (ja: string, en: string): string => uiText(state.uiLanguage ?? 'ja', ja, en)
+    const t = uiText.bind(null, state.uiLanguage ?? 'ja')
     let resolved = false
     const done = (r: HeaderMenuResult): void => {
       if (!resolved) {
@@ -168,7 +168,7 @@ export function showHeaderMenu(
         label: state.live
           ? t('同時通訳を停止', 'Stop simultaneous interpretation')
           : state.liveRequiresBoost
-            ? t('ブーストして同時通訳を開始…', 'Boost and start simultaneous interpretation…')
+            ? t('同時通訳を開始…', 'Start simultaneous interpretation…')
             : t('同時通訳を開始', 'Start simultaneous interpretation'),
         type: 'checkbox',
         checked: state.live,

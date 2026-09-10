@@ -158,7 +158,7 @@ export function showBillingNotification(kind: 'warning-10' | 'exhausted'): void 
 function showCreditExpiryNotifications(facts: readonly CloudCreditExpiryFact[]): void {
   for (const fact of facts) {
     const language = currentUiLanguage()
-    const presentation = creditExpiryNotificationPresentation(fact, language === 'ja' ? 'ja-JP' : 'en-US')
+    const presentation = creditExpiryNotificationPresentation(fact, language)
     if (!presentation) continue
     if (!creditExpiryNotificationDedupe?.claim(fact)) continue
     listen?.announceMessage(presentation.message)
@@ -199,7 +199,7 @@ export async function applyProcessingMode(
           ? undefined
           : mode === 'local'
             ? '端末内処理に切り替えました'
-            : 'ブーストに切り替えました'
+            : "クラウドに切り替えました"
       })
     })
   try {
@@ -679,9 +679,8 @@ export function bootCommercialEdition(settings: UserSettings): void {
   // ローカルで続行できるためダイアログ表示のみで起動は止めない
   if (app.isPackaged && edition.relay && !relay) {
     dialog.showErrorBox(
-      '商用構成が見つかりません',
-      'この商用ビルドに実行時構成(接続情報)が同梱されていません。配布パッケージが不完全です。' +
-      'ローカル処理のみで起動します。販売元にお問い合わせください。'
+      uiText(currentUiLanguage(), 'クラウド接続の設定が見つかりません', 'Cloud connection settings are missing'),
+      uiText(currentUiLanguage(), 'この配布パッケージは不完全です。端末内処理で起動します。販売元へお問い合わせください。', 'This installation is incomplete. The app will use on-device processing. Contact your distributor.')
     )
   }
   // S39: provider keyとクラウド活性の構成差は単一境界へ配線する。relay構成では

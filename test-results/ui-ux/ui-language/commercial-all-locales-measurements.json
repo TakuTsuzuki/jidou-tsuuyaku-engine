@@ -1,0 +1,242 @@
+[
+  {
+    "edition": "commercial",
+    "language": "en",
+    "width": 154.9609375,
+    "content": 153,
+    "available": 153,
+    "pageWidth": 1280,
+    "viewport": 1280,
+    "label": "Cloud"
+  },
+  {
+    "edition": "commercial",
+    "language": "en",
+    "width": 308,
+    "content": 306,
+    "available": 306,
+    "pageWidth": 320,
+    "viewport": 320,
+    "label": "Cloud"
+  },
+  {
+    "edition": "commercial",
+    "language": "ja",
+    "width": 134,
+    "content": 132,
+    "available": 132,
+    "pageWidth": 1280,
+    "viewport": 1280,
+    "label": "クラウド"
+  },
+  {
+    "edition": "commercial",
+    "language": "ja",
+    "width": 308,
+    "content": 306,
+    "available": 306,
+    "pageWidth": 320,
+    "viewport": 320,
+    "label": "クラウド"
+  },
+  {
+    "edition": "commercial",
+    "language": "zh-Hans",
+    "width": 99,
+    "content": 97,
+    "available": 97,
+    "pageWidth": 1280,
+    "viewport": 1280,
+    "label": "云端"
+  },
+  {
+    "edition": "commercial",
+    "language": "zh-Hans",
+    "width": 308,
+    "content": 306,
+    "available": 306,
+    "pageWidth": 320,
+    "viewport": 320,
+    "label": "云端"
+  },
+  {
+    "edition": "commercial",
+    "language": "ko",
+    "width": 123.1328125,
+    "content": 121,
+    "available": 121,
+    "pageWidth": 1280,
+    "viewport": 1280,
+    "label": "클라우드"
+  },
+  {
+    "edition": "commercial",
+    "language": "ko",
+    "width": 308,
+    "content": 306,
+    "available": 306,
+    "pageWidth": 320,
+    "viewport": 320,
+    "label": "클라우드"
+  },
+  {
+    "edition": "commercial",
+    "language": "es",
+    "width": 180.6328125,
+    "content": 179,
+    "available": 179,
+    "pageWidth": 1280,
+    "viewport": 1280,
+    "label": "Nube"
+  },
+  {
+    "edition": "commercial",
+    "language": "es",
+    "width": 308,
+    "content": 306,
+    "available": 306,
+    "pageWidth": 320,
+    "viewport": 320,
+    "label": "Nube"
+  },
+  {
+    "edition": "commercial",
+    "language": "fr",
+    "width": 191.6875,
+    "content": 190,
+    "available": 190,
+    "pageWidth": 1280,
+    "viewport": 1280,
+    "label": "Cloud"
+  },
+  {
+    "edition": "commercial",
+    "language": "fr",
+    "width": 235.0390625,
+    "content": 233,
+    "available": 233,
+    "pageWidth": 320,
+    "viewport": 320,
+    "label": "Cloud"
+  },
+  {
+    "edition": "commercial",
+    "language": "de",
+    "width": 164.34375,
+    "content": 162,
+    "available": 162,
+    "pageWidth": 1280,
+    "viewport": 1280,
+    "label": "Cloud"
+  },
+  {
+    "edition": "commercial",
+    "language": "de",
+    "width": 308,
+    "content": 306,
+    "available": 306,
+    "pageWidth": 320,
+    "viewport": 320,
+    "label": "Cloud"
+  },
+  {
+    "edition": "commercial",
+    "language": "pt-BR",
+    "width": 187.0625,
+    "content": 185,
+    "available": 185,
+    "pageWidth": 1280,
+    "viewport": 1280,
+    "label": "Nuvem"
+  },
+  {
+    "edition": "commercial",
+    "language": "pt-BR",
+    "width": 308,
+    "content": 306,
+    "available": 306,
+    "pageWidth": 320,
+    "viewport": 320,
+    "label": "Nuvem"
+  },
+  {
+    "edition": "commercial",
+    "language": "hi",
+    "width": 124.375,
+    "content": 122,
+    "available": 122,
+    "pageWidth": 1280,
+    "viewport": 1280,
+    "label": "क्लाउड"
+  },
+  {
+    "edition": "commercial",
+    "language": "hi",
+    "width": 308,
+    "content": 306,
+    "available": 306,
+    "pageWidth": 320,
+    "viewport": 320,
+    "label": "क्लाउड"
+  },
+  {
+    "edition": "commercial",
+    "language": "id",
+    "width": 195.5546875,
+    "content": 194,
+    "available": 194,
+    "pageWidth": 1280,
+    "viewport": 1280,
+    "label": "Cloud"
+  },
+  {
+    "edition": "commercial",
+    "language": "id",
+    "width": 308,
+    "content": 306,
+    "available": 306,
+    "pageWidth": 320,
+    "viewport": 320,
+    "label": "Cloud"
+  },
+  {
+    "edition": "commercial",
+    "language": "vi",
+    "width": 191.7109375,
+    "content": 190,
+    "available": 190,
+    "pageWidth": 1280,
+    "viewport": 1280,
+    "label": "Đám mây"
+  },
+  {
+    "edition": "commercial",
+    "language": "vi",
+    "width": 308,
+    "content": 306,
+    "available": 306,
+    "pageWidth": 320,
+    "viewport": 320,
+    "label": "Đám mây"
+  },
+  {
+    "edition": "commercial",
+    "language": "ar",
+    "width": 126.9609375,
+    "content": 125,
+    "available": 125,
+    "pageWidth": 1280,
+    "viewport": 1280,
+    "label": "السحابة"
+  },
+  {
+    "edition": "commercial",
+    "language": "ar",
+    "width": 308,
+    "content": 306,
+    "available": 306,
+    "pageWidth": 320,
+    "viewport": 320,
+    "label": "السحابة"
+  }
+]

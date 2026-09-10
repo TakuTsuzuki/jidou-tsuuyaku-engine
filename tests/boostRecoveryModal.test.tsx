@@ -104,16 +104,16 @@ afterEach(() => {
   delete window.cockpit
 })
 
-describe('Boost admission route ownership', () => {
+describe("Cloud admission route ownership", () => {
   it('signed-outは料金画面ではなく共通AuthEntrySheetへ分岐しcloud effect 0を保つ', async () => {
     const signedOut = status({ kind: 'action_required', action: 'login' })
     const cockpit = installCockpit(signedOut)
     const user = userEvent.setup()
     renderApp()
 
-    await user.click(await screen.findByRole('button', { name: 'ブーストを使う' }))
+    await user.click(await screen.findByRole('button', { name: 'クラウド' }))
 
-    expect(await screen.findByRole('dialog', { name: 'Boostを使うためログイン' })).toBeVisible()
+    expect(await screen.findByRole('dialog', { name: "Cloudを使うためログイン" })).toBeVisible()
     expect(screen.getByRole('button', { name: 'ブラウザでログイン' })).toBeEnabled()
     expect(screen.queryByRole('dialog', { name: '料金と利用状況' })).toBeNull()
     expect(cockpit.setMeetingProcessingMode).not.toHaveBeenCalled()
@@ -127,12 +127,12 @@ describe('Boost admission route ownership', () => {
     const user = userEvent.setup()
     renderApp()
 
-    await user.click(await screen.findByRole('button', { name: 'ブーストを使う' }))
+    await user.click(await screen.findByRole('button', { name: 'クラウド' }))
 
     await waitFor(() => expect(cockpit.checkBoostEntry).toHaveBeenCalledOnce())
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(cockpit.setMeetingProcessingMode).not.toHaveBeenCalled()
-    expect(screen.getByText('ブーストの利用可否を確認できません・ローカルで継続中')).toBeVisible()
+    expect(screen.getByText("クラウドの利用可否を確認できません・ローカルで継続中")).toBeVisible()
   })
 
   it('readyだけが確認面へ進み、確定操作で初めてcloud入場を要求する', async () => {
@@ -141,15 +141,15 @@ describe('Boost admission route ownership', () => {
     const user = userEvent.setup()
     renderApp()
 
-    await user.click(await screen.findByRole('button', { name: 'ブーストを使う' }))
-    expect(await screen.findByRole('dialog', { name: 'この会議をブースト' })).toBeVisible()
+    await user.click(await screen.findByRole('button', { name: 'クラウド' }))
+    expect(await screen.findByRole('dialog', { name: 'クラウドを使いますか？' })).toBeVisible()
     expect(cockpit.setMeetingProcessingMode).not.toHaveBeenCalled()
 
-    await user.click(screen.getByRole('button', { name: 'この会議でブースト' }))
+    await user.click(screen.getByRole('button', { name: 'この会議で使う' }))
     expect(cockpit.setMeetingProcessingMode).toHaveBeenCalledWith('cloud')
   })
 
-  it('degradedのBoost再押下はLocalへ戻し、retry入場を行わない', async () => {
+  it("degradedのCloud再押下はLocalへ戻し、retry入場を行わない", async () => {
     const entry = { kind: 'ready' as const, proofRevision: proof.revision, checkedAt: proof.checkedAt }
     const activeLocal = localProcessing(entry, meetingScope(4, 'meeting-4'), 'active')
     const active = activateBoost(startBoost(beginBoostAdmission(activeLocal, 'checking', 'intent-4'), proof))
@@ -160,7 +160,7 @@ describe('Boost admission route ownership', () => {
     const user = userEvent.setup()
     renderApp()
 
-    await user.click(await screen.findByRole('button', { name: 'ブーストを解除して端末内処理へ戻す' }))
+    await user.click(await screen.findByRole('button', { name: 'クラウド' }))
 
     expect(cockpit.setMeetingProcessingMode).toHaveBeenCalledWith('local')
     expect(cockpit.checkBoostEntry).not.toHaveBeenCalled()
@@ -176,7 +176,7 @@ describe('Boost admission route ownership', () => {
     const user = userEvent.setup()
     renderApp()
 
-    await user.click(await screen.findByRole('button', { name: 'ブーストを使う' }))
+    await user.click(await screen.findByRole('button', { name: 'クラウド' }))
     const settings = await screen.findByRole('dialog', { name: '設定' })
     expect(screen.queryByRole('dialog', { name: '料金と利用状況' })).toBeNull()
     const consent = await screen.findByText('利用前の確認')
@@ -185,11 +185,11 @@ describe('Boost admission route ownership', () => {
     await user.click(screen.getByRole('button', { name: '利用規約に同意する' }))
     await waitFor(() => expect(cockpit.checkBoostEntry).toHaveBeenCalledTimes(2))
     expect(settings).not.toBeInTheDocument()
-    expect(await screen.findByRole('dialog', { name: 'この会議をブースト' })).toBeVisible()
+    expect(await screen.findByRole('dialog', { name: 'クラウドを使いますか？' })).toBeVisible()
     expect(cockpit.setMeetingProcessingMode).not.toHaveBeenCalled()
   })
 
-  commercialIt('同意中に会議generationが変わった場合は古いBoost intentを自動再開しない', async () => {
+  commercialIt("同意中に会議generationが変わった場合は古いCloud intentを自動再開しない", async () => {
     const consentRequired = status({ kind: 'action_required', action: 'accept_consent' })
     const readyEntry = { kind: 'ready' as const, proofRevision: 'proof-next', checkedAt: proof.checkedAt }
     const nextMeetingReady = {
@@ -203,13 +203,13 @@ describe('Boost admission route ownership', () => {
     const user = userEvent.setup()
     renderApp()
 
-    await user.click(await screen.findByRole('button', { name: 'ブーストを使う' }))
+    await user.click(await screen.findByRole('button', { name: 'クラウド' }))
     const settings = await screen.findByRole('dialog', { name: '設定' })
     await user.click(await screen.findByRole('button', { name: '利用規約に同意する' }))
 
     await waitFor(() => expect(cockpit.checkBoostEntry).toHaveBeenCalledTimes(2))
     expect(settings).toBeVisible()
-    expect(screen.queryByRole('dialog', { name: 'この会議をブースト' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: 'クラウドを使いますか？' })).toBeNull()
     expect(cockpit.setMeetingProcessingMode).not.toHaveBeenCalled()
   })
 })

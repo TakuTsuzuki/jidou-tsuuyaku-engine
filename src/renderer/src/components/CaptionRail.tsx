@@ -160,7 +160,7 @@ export function CaptionRail(): React.JSX.Element {
 
       {!following && unseen > 0 && (
         <button className="caption-follow-button" type="button" onClick={resumeFollowing}>
-          {t(`新しい発話 ${unseen}件 · 最新へ`, `${unseen} new ${unseen === 1 ? 'utterance' : 'utterances'} · Jump to latest`)}
+          {t("新しい発話 {0}件 · 最新へ", "{0} new · Jump to latest", { 0: unseen })}
         </button>
       )}
     </main>

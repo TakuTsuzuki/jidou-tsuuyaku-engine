@@ -1,3 +1,4 @@
+import { uiText } from '@shared/uiLanguage'
 import { MeetingActivityBar } from './components/MeetingActivityBar'
 import React from 'react'
 import ReactDOM from 'react-dom/client'
@@ -44,7 +45,7 @@ function SurfaceContent(): React.JSX.Element {
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <ErrorBoundary
-      label={activitySurface ? (systemUiLanguage === 'ja' ? '議事録' : 'Meeting capture') : captionSurface ? (systemUiLanguage === 'ja' ? '字幕' : 'Captions') : (systemUiLanguage === 'ja' ? 'コクピット' : 'Cockpit')}
+      label={activitySurface ? (uiText(systemUiLanguage, '議事録', 'Meeting capture')) : captionSurface ? (uiText(systemUiLanguage, '字幕', 'Captions')) : (uiText(systemUiLanguage, 'コクピット', 'Cockpit'))}
       language={systemUiLanguage}
       onRecover={() => window.location.reload()}
     >

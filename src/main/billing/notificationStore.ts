@@ -1,3 +1,4 @@
+import { uiText, resolveUiLanguage } from '@shared/uiLanguage'
 import { randomUUID } from 'node:crypto'
 import {
   closeSync,
@@ -110,13 +111,11 @@ export function creditExpiryNotificationPresentation(
     (identity.noticeWindow !== 'P14D' && identity.noticeWindow !== 'P3D')) return null
   const daysBefore = identity.noticeWindow === 'P14D' ? 14 : 3
   const expires = new Intl.DateTimeFormat(locale, { dateStyle: 'long' }).format(new Date(identity.expiresAt))
-  const english = !locale.toLowerCase().startsWith('ja')
+  const t = uiText.bind(null, resolveUiLanguage('system', locale))
   return {
     daysBefore,
-    title: english ? `Credit expires in ${daysBefore} days` : `クレジット失効の${daysBefore}日前です`,
-    message: english
-      ? `Credit expires in ${daysBefore} days (${expires}). This is a best-effort notification shown when the app starts; delivery is not guaranteed.`
-      : `クレジットの失効まで${daysBefore}日です（${expires}）。起動時の最善努力通知で、到達は保証されません。`
+    title: t("クレジット失効の{0}日前です", "Credit expires in {0} days", { 0: daysBefore }),
+    message: t("クレジットの失効まで{0}日です（{1}）。起動時の最善努力通知で、到達は保証されません。", "Credit expires in {0} days ({1}). This is a best-effort notification shown when the app starts; delivery is not guaranteed.", { 0: daysBefore, 1: expires })
   }
 }
 

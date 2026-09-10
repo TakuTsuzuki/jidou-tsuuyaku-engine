@@ -25,8 +25,8 @@ import {
 const proof = { revision: 'quota-r1', checkedAt: '2026-09-04T00:00:00.000Z' }
 const ready: BoostEntry = { kind: 'ready', proofRevision: proof.revision, checkedAt: proof.checkedAt }
 
-describe('S61 Local / Boost状態SSoT', () => {
-  it('未認証、利用枠不足、確認不能ではBoostへ入場できない', () => {
+describe("S61 Local / Cloud状態SSoT", () => {
+  it("未認証、利用枠不足、確認不能ではCloudへ入場できない", () => {
     for (const entry of [
       { kind: 'checking' as const },
       { kind: 'action_required' as const, action: 'login' as const },
@@ -47,11 +47,11 @@ describe('S61 Local / Boost状態SSoT', () => {
       'active'
     )
     const view = processingPresentation(state)
-    expect(view.status).toBe('ブーストの利用可否を確認できません・ローカルで継続中')
+    expect(view.status).toBe("クラウドの利用可否を確認できません・ローカルで継続中")
     expect(view.boostAction).toBe('retry')
   })
 
-  it('入場判定中はBoost未選択かつcloud effect前のLocal表示になる', () => {
+  it("入場判定中はCloud未選択かつcloud effect前のLocal表示になる", () => {
     const state = beginBoostAdmission(localProcessing(ready), 'checking', 'intent-1')
     const view = processingPresentation(state)
     expect(boostSelected(state)).toBe(false)
@@ -60,7 +60,7 @@ describe('S61 Local / Boost状態SSoT', () => {
     expect(effectiveProcessingMode(state)).toBe('local')
   })
 
-  it('会議前に成立したBoostは準備済みであり利用枠使用中とは表示しない', () => {
+  it("会議前に成立したCloudは準備済みであり利用枠使用中とは表示しない", () => {
     const state = readyBoost(beginBoostAdmission(localProcessing(ready), 'checking', 'intent-1'), proof)
     const view = processingPresentation(state)
     expect(state.kind).toBe('boost_ready')
@@ -69,7 +69,7 @@ describe('S61 Local / Boost状態SSoT', () => {
     expect(view.boostDetail).toContain('まだ利用枠は使用していません')
   })
 
-  it('session readyと全必須cloud laneが揃った場合だけBoost activeになる', () => {
+  it("session readyと全必須cloud laneが揃った場合だけCloud activeになる", () => {
     const activeLocal = localProcessing(ready, meetingScope(7, 'meeting-7'), 'active')
     const starting = startBoost(beginBoostAdmission(activeLocal, 'checking', 'intent-7'), proof)
     expect(() => activateBoost(starting, undefined, ACTIVE_LOCAL_LANES)).toThrow(
@@ -80,7 +80,7 @@ describe('S61 Local / Boost状態SSoT', () => {
     expect(processingPresentation(active).status).toBe('クラウド処理中')
   })
 
-  it('非同期開始の完了判定は自分が公開したBoost activeを失効扱いしない', () => {
+  it("非同期開始の完了判定は自分が公開したCloud activeを失効扱いしない", () => {
     const scope = meetingScope(71, 'meeting-71')
     const starting = startBoost(
       beginBoostAdmission(localProcessing(ready, scope, 'active'), 'checking', 'intent-71'),
@@ -99,7 +99,7 @@ describe('S61 Local / Boost状態SSoT', () => {
     )).toBe(false)
   })
 
-  it('利用枠表示はBoost activeだけを同じquota snapshotで更新する', () => {
+  it("利用枠表示はCloud activeだけを同じquota snapshotで更新する", () => {
     const starting = startBoost(
       beginBoostAdmission(
         localProcessing(ready, meetingScope(72, 'meeting-72'), 'active'),
@@ -142,7 +142,7 @@ describe('S61 Local / Boost状態SSoT', () => {
       recovery: 'automatic_bounded',
       simultaneous: 'off'
     })
-    expect(view.status).toBe('ブーストに問題があります・議事録を端末内処理で継続中')
+    expect(view.status).toBe("クラウドに問題があります・議事録を端末内処理で継続中")
     expect(view.simultaneousEnabled).toBe(true)
     expect(view.simultaneousReason).toBeNull()
   })
@@ -161,7 +161,7 @@ describe('S61 Local / Boost状態SSoT', () => {
     })
     const view = processingPresentation(degraded)
 
-    expect(view.status).toBe('ブーストに問題があります・議事録を現在利用できません')
+    expect(view.status).toBe("クラウドに問題があります・議事録を現在利用できません")
     expect(view.status).not.toContain('端末内処理で継続中')
     expect(view.simultaneousEnabled).toBe(true)
   })
@@ -198,7 +198,7 @@ describe('S61 Local / Boost状態SSoT', () => {
     expect(view.status).not.toContain('ローカル処理')
   })
 
-  it('Boost入場可否の更新はLocalだけに適用する', () => {
+  it("Cloud入場可否の更新はLocalだけに適用する", () => {
     const available = withBoostEntry(localProcessing({ kind: 'checking' }), ready)
     const armed = readyBoost(beginBoostAdmission(available, 'checking', 'intent-1'), proof)
     expect(withBoostEntry(armed, {

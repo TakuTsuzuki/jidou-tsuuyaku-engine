@@ -1,5 +1,6 @@
 import { LANG_LABEL } from './types'
-import type { Lang, ListenLang, MeetingFinalizationOutcome, TranscriptSegment } from './types'
+import { uiText } from './uiLanguage'
+import type { Lang, ListenLang, MeetingFinalizationOutcome, TranscriptSegment, UiLanguage } from './types'
 import type { MeetingHealth } from './meetingLog'
 
 /**
@@ -176,26 +177,30 @@ export function stampToDate(stamp: string): Date | null {
 }
 
 /** タイトルのカスケード: ブリーフ議題 > 日時表記(§4.2) */
-export function historyTitle(agenda: string, startedAt: Date): string {
+export function historyTitle(agenda: string, startedAt: Date, language: UiLanguage = 'ja'): string {
   const trimmed = agenda.trim()
   if (trimmed) return trimmed
-  const hh = String(startedAt.getHours()).padStart(2, '0')
-  const mm = String(startedAt.getMinutes()).padStart(2, '0')
-  return `${startedAt.getMonth() + 1}/${startedAt.getDate()} ${hh}:${mm} の会議`
+  return uiText(language, '{0} の会議', 'Meeting {0}', { 0: historyTimeLabel(startedAt.getTime(), language) })
 }
 
-/**
- * S31-4: 一覧の行に添える日時(タイトルの横にグレーで出す)。
- * タイトルが内容を語るようになったので、日時は本文ではなく**メタ情報**の位置づけへ下がる
- */
-export function historyTimeLabel(startedAtMs: number): string {
-  const d = new Date(startedAtMs)
-  const hh = String(d.getHours()).padStart(2, '0')
-  const mm = String(d.getMinutes()).padStart(2, '0')
-  return `${d.getMonth() + 1}/${d.getDate()} ${hh}:${mm}`
+/** The meeting timestamp is metadata, formatted in the display language. */
+export function historyTimeLabel(startedAtMs: number, language: UiLanguage = 'ja'): string {
+  return new Intl.DateTimeFormat(language, {
+    month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+  }).format(new Date(startedAtMs))
 }
 
 export type HistoryGroupLabel = '今日' | '昨日' | '過去7日' | 'それ以前'
+
+export function historyGroupText(label: HistoryGroupLabel, language: UiLanguage): string {
+  const labels = {
+    今日: uiText(language, '今日', 'Today'),
+    昨日: uiText(language, '昨日', 'Yesterday'),
+    過去7日: uiText(language, '過去7日', 'Previous 7 days'),
+    それ以前: uiText(language, 'それ以前', 'Earlier')
+  }
+  return labels[label]
+}
 
 /** サイドバーのグルーピング(Kanary準拠)。各グループ内は新しい順 */
 export function groupHistory(

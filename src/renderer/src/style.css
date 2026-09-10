@@ -100,7 +100,7 @@ body {
   flex-direction: row;
   overflow-x: auto;
   padding: 8px;
-  border-right: 0;
+  border-inline-end: 0;
   border-bottom: 1px solid var(--border-subtle);
   scrollbar-width: none;
 }
@@ -137,7 +137,7 @@ body {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  border-right: none;
+  border-inline-end: none;
   container-type: inline-size;
   container-name: center-pane;
 }
@@ -193,7 +193,7 @@ body {
   border: none;
   border-radius: 8px;
   color: var(--text);
-  text-align: left;
+  text-align: start;
   padding: 7px 10px;
   cursor: pointer;
   font-size: 13px;
@@ -243,7 +243,7 @@ body {
   border: none;
   border-radius: 8px;
   color: var(--text);
-  text-align: left;
+  text-align: start;
   padding: 8px 10px;
   cursor: pointer;
   font-size: 13px;
@@ -313,7 +313,7 @@ body {
 /* S35 Phase3: 閲覧ヘルス(破損の明示)。バナー内で目立つが叫ばない琥珀色 */
 .viewing-health {
   color: #f0b429;
-  margin-right: auto;
+  margin-inline-end: auto;
   white-space: nowrap;
 }
 .secondary.mini {
@@ -367,7 +367,7 @@ body {
 }
 .route-warn:hover { border-color: var(--warning); }
 .guide-intro { line-height: 1.6; margin-bottom: 10px; color: var(--text); font-size: 13px; }
-.guide-steps { padding-left: 20px; }
+.guide-steps { padding-inline-start: 20px; }
 .guide-steps li { margin-bottom: 12px; line-height: 1.6; font-size: 13px; }
 .guide-steps pre {
   background: var(--bg);
@@ -395,7 +395,7 @@ body {
 .active-mode-indicator {
   position: absolute;
   top: 4px;
-  right: 3px;
+  inset-inline-end: 3px;
   width: 6px;
   height: 6px;
   border-radius: 50%;
@@ -430,7 +430,8 @@ body {
   font: inherit;
   font-size: 12px;
   font-weight: 650;
-  white-space: nowrap;
+  white-space: normal;
+  flex-wrap: wrap;
   cursor: pointer;
 }
 .performance-toggle:hover:not(:disabled) {
@@ -841,15 +842,15 @@ body {
 .live-switch-knob {
   position: absolute;
   top: 2px;
-  left: 2px;
+  inset-inline-start: 2px;
   width: 12px;
   height: 12px;
   border-radius: 50%;
   background: var(--muted);
-  transition: left 0.15s ease, background 0.15s ease;
+  transition: inset-inline-start 0.15s ease, background 0.15s ease;
 }
 .live-switch.on .live-switch-track { background: var(--accent); }
-.live-switch.on .live-switch-knob { left: 16px; background: #fff; }
+.live-switch.on .live-switch-knob { inset-inline-start: 16px; background: #fff; }
 /* S47: 録音トグル。ON=録音中は赤系で常時可視化する(録りっぱなしの見落としを防ぐ) */
 .rec-switch.on .live-switch-track { background: #e5484d; }
 
@@ -938,7 +939,7 @@ body {
 .speaker.me { color: var(--success); }
 .jump-latest {
   position: absolute;
-  right: 24px;
+  inset-inline-end: 24px;
   bottom: 20px;
   width: 34px;
   height: 34px;
@@ -965,13 +966,13 @@ body {
   color: var(--accent);
   font-size: 11px;
   font-weight: 700;
-  margin-right: 6px;
+  margin-inline-end: 6px;
 }
 .points { list-style: none; margin-bottom: 8px; }
 .points li { margin-bottom: 4px; line-height: 1.5; }
 .decisions { color: var(--success); font-size: 13px; margin-bottom: 4px; line-height: 1.5; }
 .open-questions { color: var(--warning); font-size: 13px; line-height: 1.5; }
-.speaker { color: var(--accent); font-weight: 600; margin-right: 4px; }
+.speaker { color: var(--accent); font-weight: 600; margin-inline-end: 4px; }
 
 .empty { color: var(--muted); }
 
@@ -1365,7 +1366,7 @@ body {
   background: color-mix(in srgb, var(--surface) 94%, transparent);
   backdrop-filter: blur(12px);
 }
-.saved-note { color: var(--success); font-size: 12px; margin-right: auto; }
+.saved-note { color: var(--success); font-size: 12px; margin-inline-end: auto; }
 .modal-actions .primary {
   background: var(--primary);
   border: 1px solid var(--primary);
@@ -1432,7 +1433,7 @@ body {
   flex-direction: column;
   gap: 3px;
   padding: 14px 10px;
-  border-right: 1px solid var(--border-subtle);
+  border-inline-end: 1px solid var(--border-subtle);
   background: color-mix(in srgb, var(--surface-soft) 55%, var(--panel));
 }
 .settings-nav button {
@@ -1497,7 +1498,7 @@ body {
 .settings-callout { margin-top: 18px; padding: 13px 15px; border-radius: 10px; background: color-mix(in srgb, var(--info) 9%, var(--surface-soft)); color: var(--text); font-size: 13px; line-height: 1.65; }
 .settings-field { display: grid; gap: 8px; margin-bottom: 22px; font-size: 15px; }
 .settings-field > span:first-child { font-weight: 600; }
-.settings-field small { margin-left: 6px; color: var(--muted); font-size: 13px; font-weight: 400; line-height: 1.45; }
+.settings-field small { margin-inline-start: 6px; color: var(--muted); font-size: 13px; font-weight: 400; line-height: 1.45; }
 .app-language-setting small { display: block; margin: 4px 0 0; }
 .settings-field input,
 .settings-field select,
@@ -1772,11 +1773,6 @@ body {
   min-inline-size: 0;
   max-inline-size: none;
 }
-.language-endonym {
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 500;
-}
 .language-preference-notices {
   display: grid;
   gap: 6px;
@@ -1964,7 +1960,8 @@ body {
   .headerbar {
     grid-template-columns: 32px max-content max-content minmax(32px, 1fr) 32px 32px;
     grid-template-areas:
-      'leading start performance more settings trailing'
+      'leading start . more settings trailing'
+      'performance performance performance performance performance performance'
       'simultaneous simultaneous simultaneous simultaneous simultaneous simultaneous'
       'language language language language language language'
       'status status status status status status';
@@ -2018,7 +2015,8 @@ body {
   .headerbar {
     grid-template-columns: 32px max-content max-content minmax(32px, 1fr) 32px 32px;
     grid-template-areas:
-      'leading start performance more settings trailing'
+      'leading start . more settings trailing'
+      'performance performance performance performance performance performance'
       'simultaneous simultaneous simultaneous simultaneous simultaneous simultaneous'
       'language language language language language language'
       'status status status status status status';
@@ -2029,7 +2027,7 @@ body {
   }
   .headerbar > * { max-inline-size: 100%; }
   .headerbar button { min-height: 36px; }
-  .performance-toggle small { display: none; }
+  .performance-toggle small:not(.boost-benefit) { display: none; }
   .simultaneous-toggle { justify-self: start; }
   .listen-toggle,
   .performance-toggle {
@@ -2629,7 +2627,7 @@ body {
 @media (max-width: 720px) {
   .modal.settings-modal { width: calc(100vw - 16px); height: calc(100vh - 16px); }
   .settings-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  .settings-nav { flex-direction: row; overflow-x: auto; padding: 8px; border-right: 0; border-bottom: 1px solid var(--border-subtle); scrollbar-width: none; }
+  .settings-nav { flex-direction: row; overflow-x: auto; padding: 8px; border-inline-end: 0; border-bottom: 1px solid var(--border-subtle); scrollbar-width: none; }
   .settings-nav button { flex: 0 0 auto; min-height: 44px; }
   .settings-panel-scroll { padding: 24px 18px 38px; }
   .settings-field-inline,
@@ -2640,7 +2638,7 @@ body {
 }
 
 @media (max-width: 420px) {
-  .performance-toggle small { display: none; }
+  .performance-toggle small:not(.boost-benefit) { display: none; }
   .settings-modal-header { min-height: 64px; padding-inline: 15px; }
   .settings-modal-header h1 { font-size: 22px; }
   .settings-modal-header p { display: none; }
@@ -2659,7 +2657,7 @@ body {
 .minutes-status { padding: 10px; border: 1px solid var(--border); border-radius: 8px; line-height: 1.6; }
 .minutes-sources { font-size: 12px; margin-top: 6px; }
 .minutes-sources summary { cursor: pointer; opacity: .8; }
-.minutes-sources blockquote { margin: 8px 0; padding-left: 10px; border-left: 2px solid var(--border); }
+.minutes-sources blockquote { margin: 8px 0; padding-inline-start: 10px; border-inline-start: 2px solid var(--border); }
 .minutes-sources time { opacity: .7; }
 
 .minutes-updated { font-size: 12px; opacity: .7; margin: 0 0 10px; }
@@ -2667,4 +2665,9 @@ body {
 .minutes-panel .pane-head { flex-direction: column; align-items: stretch; gap: 8px; flex-shrink: 0; }
 .minutes-panel .pane-head h2 { white-space: nowrap; }
 .minutes-panel .panel-actions { flex-wrap: wrap; }
-.minutes-panel .minutes-section ul { padding-left: 0; }
+.minutes-panel .minutes-section ul { padding-inline-start: 0; }
+
+/* UI direction follows the display language; user content keeps its own direction. */
+[dir="rtl"] .simultaneous-switch-track { direction: ltr; }
+input[type="email"], input[type="url"], input[type="password"], .settings-api-key input, code { direction: ltr; unicode-bidi: isolate; }
+.session-title, .minutes-md, .minutes-sources blockquote { unicode-bidi: plaintext; }

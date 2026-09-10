@@ -1,3 +1,4 @@
+import { uiText } from './uiLanguage'
 import type { AppOperationalNotice, AppSystemIssue, UiLanguage } from './types'
 
 type LocalizedText = Readonly<{ ja: string; en: string }>
@@ -6,12 +7,16 @@ const OPERATIONAL_NOTICE_TEXT: Record<AppOperationalNotice['messageId'], Localiz
   'simultaneous-started': { ja: '同時通訳を開始しました。AI訳音声を相手へ送ります。', en: 'Simultaneous interpretation started. Interpreted AI speech is being sent to the other participant.' },
   'simultaneous-stopped': { ja: '同時通訳を終了し、生声に戻しました。', en: 'Simultaneous interpretation stopped. Your natural voice is restored.' },
   'processing-local': { ja: '端末内処理に切り替えました。', en: 'Switched to on-device processing.' },
-  'processing-boost': { ja: 'ブーストに切り替えました。', en: 'Boost is now on.' },
-  'boost-login-required': { ja: 'ブーストにはCommercialアカウントへのログインが必要です。', en: 'Sign in to your Commercial account to use Boost.' },
+  'processing-boost': { ja: "クラウドに切り替えました。", en: "Cloud is now on." },
+  'boost-login-required': { ja: "クラウドにはCommercialアカウントへのログインが必要です。", en: "Sign in to your Commercial account to use Cloud." },
   'allowance-exhausted': { ja: 'クラウド利用枠がありません。料金と利用状況を確認してください。', en: 'No cloud allowance remains. Review plans and usage.' },
   'allowance-recovered': { ja: 'クラウド利用枠が回復しました。', en: 'Cloud allowance is available again.' },
   'cloud-stt-local-fallback': { ja: 'クラウド文字起こしに連続して失敗したため、この会議はローカル文字起こしへ切り替えました。', en: 'Cloud transcription repeatedly failed, so this meeting switched to on-device transcription.' },
   'cloud-unavailable': { ja: 'クラウド処理を利用できません。会議は端末内処理で継続しています。', en: 'Cloud processing is unavailable. The meeting is continuing on-device.' },
+  'meeting-storage-low': { ja: '保存先の空き容量が500MB未満です。会議は継続しています。不要な会議音声を削除してください。', en: 'Less than 500MB of storage remains. The meeting continues. Delete unneeded meeting audio.' },
+  'meeting-log-create-failed': { ja: '会議ログを作成できないため、会議を開始できませんでした。空き容量と保存先の書き込み権限を確認し、もう一度お試しください。', en: 'The meeting could not start because its log could not be created. Check disk space and write permissions, then try again.' },
+  'terminal-translation-incomplete': { ja: '終了時の一部翻訳を確定できず、未完了として保存しました。', en: 'Some translations could not finish before the meeting ended and were saved as incomplete.' },
+  'meeting-finalization-incomplete': { ja: '会議の終了処理に未完了があります。保存済みの範囲を履歴で確認してください。', en: 'Some meeting processing did not finish. Review what was saved in History.' },
   'recording-write-failed': { ja: '録音の書き込みに失敗したため、この会議の録音を停止しました。文字起こしは継続します。', en: 'Audio recording stopped because the file could not be written. Transcription is continuing.' },
   'meeting-log-write-failed': { ja: '会議ログの書き込みに失敗しています。ディスク容量を確認してください。', en: 'The meeting log could not be written. Check available disk space.' },
   'recording-off-preparing': { ja: '音声認識の準備中です。録音はOFFです。必要な会議だけ明示的に開始してください。', en: 'Speech recognition is being prepared. Audio recording is off and starts only when you explicitly enable it.' },
@@ -58,7 +63,8 @@ export function operationalNoticeText(
   messageId: AppOperationalNotice['messageId'],
   language: UiLanguage
 ): string {
-  return OPERATIONAL_NOTICE_TEXT[messageId][language]
+  const value = OPERATIONAL_NOTICE_TEXT[messageId]
+  return uiText(language, value.ja, value.en)
 }
 
 export function systemIssueText(
@@ -66,5 +72,5 @@ export function systemIssueText(
   language: UiLanguage
 ): Readonly<{ summary: string; detail: string }> {
   const value = SYSTEM_ISSUE_TEXT[issue.messageId]
-  return { summary: value.summary[language], detail: value.detail[language] }
+  return { summary: uiText(language, value.summary.ja, value.summary.en), detail: uiText(language, value.detail.ja, value.detail.en) }
 }

@@ -8,12 +8,18 @@
 //              S30-3: source="auto" は candidates(例 ["ja","en","zh-Hans"])から
 //              NLLanguageRecognizer(オンデバイス)で原文言語を検出して翻訳する
 //     stdout : NDJSON {"id":1,"text":"..."} / {"id":1,"error":"..."}
-//     セッションは(source,target)ペアごとにキャッシュ。未導入資産はprepareTranslationで取得。
+//     セッションは(source,target)ペアごとにキャッシュ。未導入資産は自動取得しない。
+//   translate-apple prepare <source> <target>
+//     SwiftUIのsessionでOSの言語データ準備画面を表示する(利用者の明示操作専用)。
+//   translate-apple prepare-check <source> <target>
+//     同じUI経路のsession能力だけを検査する。prepareTranslation/翻訳/ダウンロードはしない。
 //
 // 言語コードはLocale.Language識別子(ja / en / zh-Hans)。マッピングはTS側config(R23)。
 
 import Foundation
 import NaturalLanguage
+import AppKit
+import SwiftUI
 #if canImport(Translation)
 import Translation
 #endif
@@ -21,6 +27,7 @@ import Translation
 // build-native-translate-apple.mjsがビルド用copyだけにexact source SHAを埋め込む。
 private let compiledTranslateAppleSourceSha256 = "__TRANSLATE_APPLE_SOURCE_SHA256__"
 private let translateAppleBehaviorMarker = "jido.native.translate-apple.lineage.v1"
+private let launchParentPid = getppid()
 
 func emitLine(_ object: [String: Any]) {
   guard let data = try? JSONSerialization.data(withJSONObject: object),
@@ -51,25 +58,105 @@ func runProbe(pairs: [String]) async {
   emitLine(["available": true, "pairs": result])
 }
 
+/// installedSource sessions cannot request downloads. A visible SwiftUI view owns
+/// the system session for the complete permission/download interaction.
 @available(macOS 26.0, *)
-func runPrepare(source: String, target: String) async {
-  do {
-    let session = TranslationSession(
-      installedSource: Locale.Language(identifier: source),
-      target: Locale.Language(identifier: target)
-    )
-    try await session.prepareTranslation()
-    let status = await LanguageAvailability().status(
-      from: Locale.Language(identifier: source),
-      to: Locale.Language(identifier: target)
-    )
-    switch status {
-    case .installed: emitLine(["status": "installed"])
-    case .supported: emitLine(["status": "supported"])
-    default: emitLine(["status": "unsupported"])
+@MainActor
+final class PreparationWindow: NSObject, NSWindowDelegate {
+  private var window: NSWindow!
+  private var session: TranslationSession?
+  private var finished = false
+  private var parentExit: DispatchSourceProcess?
+  private var termination: DispatchSourceSignal?
+  private let checkOnly: Bool
+
+  init(source: String, target: String, checkOnly: Bool) {
+    self.checkOnly = checkOnly
+    super.init()
+    let content = PreparationView(source: source, target: target, owner: self)
+    window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 150),
+      styleMask: [.titled, .closable], backing: .buffered, defer: false)
+    window.title = "自動通訳くん"
+    window.isReleasedWhenClosed = false
+    window.delegate = self
+    window.contentView = NSHostingView(rootView: content)
+    window.center()
+    window.makeKeyAndOrderFront(nil)
+    NSApp.activate(ignoringOtherApps: true)
+
+    // The host may quit or its execFile timeout may terminate this child while
+    // the system sheet is open. Neither case may leave an orphan preparation.
+    guard launchParentPid > 1, getppid() == launchParentPid else {
+      finish(["status": "unknown"])
+      return
     }
-  } catch {
-    emitLine(["status": "unknown", "error": error.localizedDescription])
+    let parent = DispatchSource.makeProcessSource(identifier: launchParentPid, eventMask: .exit, queue: .main)
+    parent.setEventHandler { [weak self] in self?.finish(["status": "unknown"]) }
+    parent.resume()
+    parentExit = parent
+    signal(SIGTERM, SIG_IGN)
+    let term = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+    term.setEventHandler { [weak self] in self?.finish(["status": "unknown"]) }
+    term.resume()
+    termination = term
+  }
+
+  func prepare(using session: TranslationSession) async {
+    guard self.session == nil, !finished else { return }
+    self.session = session
+    if checkOnly {
+      var result: [String: Any] = ["canRequestDownloads": session.canRequestDownloads,
+        "isReady": await session.isReady]
+      if #available(macOS 26.4, *) {
+        result["strategy"] = session.preferredStrategy == .highFidelity ? "highFidelity" : "lowLatency"
+        let headless = TranslationSession(installedSource: session.sourceLanguage!, target: session.targetLanguage)
+        result["sameStrategyAsHeadless"] = session.preferredStrategy == headless.preferredStrategy
+      }
+      finish(result)
+      return
+    }
+    do {
+      try await session.prepareTranslation()
+      guard !finished else { return }
+      finish(["status": await session.isReady ? "installed" : "supported"])
+    } catch {
+      finish(["status": "unknown"])
+    }
+  }
+
+  func windowShouldClose(_ sender: NSWindow) -> Bool {
+    finish(["status": "unknown"])
+    return false
+  }
+
+  private func finish(_ result: [String: Any]) {
+    guard !finished else { return }
+    finished = true
+    session?.cancel()
+    parentExit?.cancel()
+    termination?.cancel()
+    emitLine(result)
+    // Exit before the view disappears: a SwiftUI session cannot be used after
+    // its view is removed. Process exit also closes the system permission sheet.
+    exit(0)
+  }
+}
+
+@available(macOS 26.0, *)
+struct PreparationView: View {
+  let source: String
+  let target: String
+  let owner: PreparationWindow
+
+  var body: some View {
+    VStack(spacing: 20) {
+      Text("\(Locale.current.localizedString(forLanguageCode: source) ?? source) → \(Locale.current.localizedString(forLanguageCode: target) ?? target)")
+      ProgressView()
+    }
+    .frame(width: 360, height: 150)
+    .translationTask(source: Locale.Language(identifier: source), target: Locale.Language(identifier: target)) { session in
+      await owner.prepare(using: session)
+    }
   }
 }
 
@@ -84,7 +171,7 @@ actor SessionCache {
       installedSource: Locale.Language(identifier: source),
       target: Locale.Language(identifier: target)
     )
-    // 資産未導入ならここで取得される(初回のみ)
+    // installedSourceは既存資産専用。未導入時は失敗し、Settingsの明示prepareへ戻す。
     try await session.prepareTranslation()
     sessions[key] = session
     return session
@@ -148,6 +235,23 @@ guard let mode = arguments.first else {
   exit(64)
 }
 
+if mode == "prepare" || mode == "prepare-check" {
+  guard arguments.count == 3 else {
+    FileHandle.standardError.write("usage: translate-apple \(mode) <source> <target>\n".data(using: .utf8)!)
+    exit(64)
+  }
+  if #available(macOS 26.0, *) {
+    MainActor.assumeIsolated {
+      let app = NSApplication.shared
+      app.setActivationPolicy(.accessory)
+      let preparation = PreparationWindow(source: arguments[1], target: arguments[2], checkOnly: mode == "prepare-check")
+      withExtendedLifetime(preparation) { app.run() }
+    }
+  }
+  emitLine(["status": "unknown"])
+  exit(0)
+}
+
 Task {
   if #available(macOS 26.0, *) {
     switch mode {
@@ -157,12 +261,6 @@ Task {
       await runProbe(pairs: Array(arguments.dropFirst()))
     case "serve":
       await runServe()
-    case "prepare":
-      guard arguments.count == 3 else {
-        FileHandle.standardError.write("usage: translate-apple prepare <source> <target>\n".data(using: .utf8)!)
-        exit(64)
-      }
-      await runPrepare(source: arguments[1], target: arguments[2])
     default:
       FileHandle.standardError.write("unknown mode: \(mode)\n".data(using: .utf8)!)
       exit(64)

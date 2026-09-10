@@ -96,11 +96,12 @@ interface Pending {
 export class AppleTts implements TtsProvider {
   readonly name = 'apple-tts'
   private child: HelperProcess | null = null
-  private readyPromise: Promise<void> | null = null
+  private readyPromise: Promise<HelperProcess> | null = null
+  private finishReady: ((error?: Error) => void) | null = null
+  private generation = 0
   private nextId = 1
   private readonly pending = new Map<number, Pending>()
   private readonly inflight = new Set<number>()
-  private rest = ''
   private idleTimer: ReturnType<typeof setTimeout> | null = null
 
   /** テスト・診断用: 常駐プロセスが生きているか */
@@ -124,78 +125,96 @@ export class AppleTts implements TtsProvider {
 
   /** アイドル停止・アプリ終了時の後始末 */
   dispose(): void {
-    if (this.idleTimer) clearTimeout(this.idleTimer)
-    this.idleTimer = null
-    this.child?.kill()
-    this.child = null
-    this.readyPromise = null
+    this.retire(new Error('tts-apple disposed'))
   }
 
-  private async ensureChild(): Promise<void> {
+  private retire(error: Error): void {
     if (this.idleTimer) clearTimeout(this.idleTimer)
     this.idleTimer = null
-    if (this.child && this.child.exitCode === null && this.child.signalCode === null) {
-      return this.readyPromise ?? undefined
-    }
-    await ensureHelper(this.opts)
-    const child = spawn(this.opts.helperBin, ['serve'], {
-      stdio: ['pipe', 'pipe', 'pipe']
-    }) as unknown as HelperProcess
-    this.child = child
-    this.rest = ''
-    this.readyPromise = new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('tts-apple ready timeout')), 30_000)
-      child.stdout.setEncoding('utf8')
-      child.stdout.on('data', (chunk: string) => {
-        this.rest += chunk
-        const lines = this.rest.split('\n')
-        this.rest = lines.pop() ?? ''
-        for (const line of lines) {
-          const trimmed = line.trim()
-          if (!trimmed) continue
-          let parsed: { type?: string; id?: number; path?: string; error?: string }
-          try {
-            parsed = JSON.parse(trimmed)
-          } catch {
-            continue
-          }
-          if (parsed.type === 'ready') {
-            clearTimeout(timer)
-            resolve()
-            continue
-          }
-          if (typeof parsed.id === 'number') {
-            const entry = this.pending.get(parsed.id)
-            if (!entry) continue
-            this.pending.delete(parsed.id)
-            if (parsed.error !== undefined || parsed.path === undefined) {
-              entry.reject(new Error(parsed.error ?? 'tts-apple: no path'))
-            } else {
-              entry.resolve(parsed.path)
+    this.generation++
+    const child = this.child
+    this.child = null
+    this.readyPromise = null
+    this.finishReady?.(error)
+    this.finishReady = null
+    const pending = [...this.pending.values()]
+    this.pending.clear()
+    for (const entry of pending) entry.reject(error)
+    if (child && child.exitCode === null && child.signalCode === null) child.kill()
+  }
+
+  private ensureChild(): Promise<HelperProcess> {
+    if (this.idleTimer) clearTimeout(this.idleTimer)
+    this.idleTimer = null
+    if (this.readyPromise) return this.readyPromise
+    const generation = this.generation
+    this.readyPromise = new Promise<HelperProcess>((resolve, reject) => {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      this.finishReady = error => {
+        clearTimeout(timer)
+        if (error) reject(error)
+        else resolve(this.child!)
+      }
+      const fail = (error: Error): void => {
+        if (this.generation === generation) this.retire(error)
+      }
+      void ensureHelper(this.opts).then(() => {
+        if (this.generation !== generation) return
+        const child = spawn(this.opts.helperBin, ['serve'], {
+          stdio: ['pipe', 'pipe', 'pipe']
+        }) as HelperProcess
+        this.child = child
+        let rest = ''
+        timer = setTimeout(() => fail(new Error('tts-apple ready timeout')), 30_000)
+        child.stdout.setEncoding('utf8')
+        child.stdout.on('data', (chunk: string) => {
+          if (this.child !== child) return
+          rest += chunk
+          const lines = rest.split('\n')
+          rest = lines.pop() ?? ''
+          for (const line of lines) {
+            const trimmed = line.trim()
+            if (!trimmed) continue
+            let parsed: { type?: string; id?: number; path?: string; error?: string }
+            try {
+              parsed = JSON.parse(trimmed)
+            } catch {
+              continue
+            }
+            if (parsed.type === 'ready') {
+              this.finishReady?.()
+              this.finishReady = null
+              continue
+            }
+            if (typeof parsed.id === 'number') {
+              const entry = this.pending.get(parsed.id)
+              if (!entry) continue
+              this.pending.delete(parsed.id)
+              if (parsed.error !== undefined || parsed.path === undefined) {
+                entry.reject(new Error(parsed.error ?? 'tts-apple: no path'))
+              } else {
+                entry.resolve(parsed.path)
+              }
             }
           }
-        }
-      })
-      child.on('exit', () => {
-        clearTimeout(timer)
-        const err = new Error('tts-apple exited')
-        for (const entry of this.pending.values()) entry.reject(err)
-        this.pending.clear()
-        reject(err)
-      })
-      child.on('error', (err) => {
-        clearTimeout(timer)
-        reject(err)
-      })
+        })
+        child.stderr.resume()
+        child.stdin.on('error', fail)
+        child.on('exit', () => fail(new Error('tts-apple exited')))
+        child.on('error', fail)
+      }).catch(fail)
     })
     return this.readyPromise
   }
 
   async synthesize(text: string, opts?: TtsOptions): Promise<Buffer> {
+    const generation = this.generation
     const lang = opts?.lang ?? 'en'
     const voice = opts?.voiceId ?? (await probeAppleVoice(this.opts, lang))?.id
+    if (this.generation !== generation) throw new Error('tts-apple cancelled')
     if (!voice) throw new Error(`apple-tts: no voice for lang ${lang}`)
-    await this.ensureChild()
+    const child = await this.ensureChild()
+    if (this.child !== child) throw new Error('tts-apple exited')
     const id = this.nextId++
     this.inflight.add(id)
     try {
@@ -214,10 +233,11 @@ export class AppleTts implements TtsProvider {
             reject(err)
           }
         })
-        this.child?.stdin.write(JSON.stringify({ id, voice, text }) + '\n')
+        child.stdin.write(JSON.stringify({ id, voice, text }) + '\n')
       })
       const wav = await readFile(path)
       await unlink(path).catch(() => {})
+      if (this.generation !== generation) throw new Error('tts-apple cancelled')
       return wav
     } finally {
       this.inflight.delete(id)
@@ -226,8 +246,6 @@ export class AppleTts implements TtsProvider {
   }
 
   cancel(): void {
-    for (const id of this.inflight) {
-      this.child?.stdin.write(JSON.stringify({ id, cancel: true }) + '\n')
-    }
+    this.retire(new Error('tts-apple cancelled'))
   }
 }

@@ -1430,7 +1430,7 @@ describe('S66-3 AsyncAPI degraded: 上限/予約失敗は入場後blockerへ、r
     expect(relayDegradedReasonToUnavailable('reserve_failed')).toBe('reserve_failed')
   })
 
-  it('relay理由→Boost縮退理由の写像は1箇所で、exposure_gateは既存のceiling理由へ畳む', () => {
+  it("relay理由→Cloud縮退理由の写像は1箇所で、exposure_gateは既存のceiling理由へ畳む", () => {
     expect(boostDegradedReasonForRelay('cost_ceiling')).toBe('cost_ceiling')
     expect(boostDegradedReasonForRelay('exposure_gate')).toBe('cost_ceiling')
     expect(boostDegradedReasonForRelay('reserve_failed')).toBe('reserve_failed')

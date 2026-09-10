@@ -224,6 +224,7 @@ function createCockpit(screenShareProtection: boolean, onVisible?: () => void): 
   })
   rendererWebContents.on('did-finish-load', () => {
     listen.announce()
+    onVisible?.()
   })
   // S20-17(c): E2Eは従来の本文付き観測。配布用JIDO_DEBUGは構造情報のみ。
   if (process.env.JIDO_E2E === '1' || process.env.JIDO_DEBUG === '1') {
@@ -258,11 +259,10 @@ function createCockpit(screenShareProtection: boolean, onVisible?: () => void): 
   } else {
     window.loadFile(join(__dirname, '../renderer/index.html'))
   }
-  // S55: make a usable main window observable before any Commercial credential
-  // worker is admitted. The worker may wait on a locked/legacy Keychain.
+  // Show immediately, but admit startup dialogs/credential work only after
+  // the document loads. A visible empty BrowserWindow is not a usable UI.
   window.show()
   lifecycleJournal?.recordWindowShown()
-  onVisible?.()
   return window
 }
 
@@ -697,8 +697,8 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
     return res.canceled ? null : (res.filePaths[0] ?? null)
   })
   // S20/S26-6: 会議履歴(閲覧+フォルダ整理・リネーム・ゴミ箱移動。音声経路には触れない)
-  ipcMain.handle(IPC.R2M.HISTORY_LIST, () => listHistory(listen.currentSessionStamp()))
-  ipcMain.handle(IPC.R2M.HISTORY_GET, (_e, stamp: string) => getHistorySession(String(stamp)))
+  ipcMain.handle(IPC.R2M.HISTORY_LIST, () => listHistory(listen.currentSessionStamp(), currentUiLanguage()))
+  ipcMain.handle(IPC.R2M.HISTORY_GET, (_e, stamp: string) => getHistorySession(String(stamp), currentUiLanguage()))
   ipcMain.handle(IPC.R2M.HISTORY_CREATE_FOLDER, (_e, name: string) => createFolder(String(name)))
   ipcMain.handle(
     IPC.R2M.HISTORY_RENAME,
@@ -888,14 +888,12 @@ export function bootWindows(settings: UserSettings): void {
       if (initialMainWindowShown) return
       initialMainWindowShown = true
       if (!settings.hotkeySetup && process.env.JIDO_E2E !== '1') {
-        const ja = resolveUiLanguage(settings.uiLanguage, app.getLocale()) === 'ja'
+        const t = uiText.bind(null, resolveUiLanguage(settings.uiLanguage, app.getLocale()))
         void changeHotkeyPreferences(settings.pttKey, false, true).then(() => dialog.showMessageBox({
           type: 'question',
-          message: ja ? '通訳・字幕のキーをこのアプリに割り当てますか？' : 'Assign interpretation and caption keys to this app?',
-          detail: ja
-            ? '選択したキーをこのアプリで使うため、既存のキー割り当てを自動で変更します。元の設定は保存し、設定画面から戻せます。今後、設定画面でキーを変更するときは追加確認なしで調整します。'
-            : 'Automatically changes existing key assignments so you can use the selected keys in this app. Original settings are saved and can be restored from Settings. Later key changes adjust assignments without another confirmation.',
-          buttons: ja ? ['割り当てる', '変更しない'] : ['Assign keys', 'Keep existing settings'],
+          message: t('通訳・字幕のキーをこのアプリに割り当てますか？', 'Assign interpretation and caption keys to this app?'),
+          detail: t('選択したキーをこのアプリで使うため、既存のキー割り当てを自動で変更します。元の設定は保存し、設定画面から戻せます。今後、設定画面でキーを変更するときは追加確認なしで調整します。', 'Automatically changes existing key assignments so you can use the selected keys in this app. Original settings are saved and can be restored from Settings. Later key changes adjust assignments without another confirmation.'),
+          buttons: [t('割り当てる', 'Assign keys'), t('変更しない', 'Keep existing settings')],
           defaultId: 0, cancelId: 1
         })).then(async ({ response }) => {
           const current = loadSettings({ deferOpenAiCredential: true })
@@ -917,7 +915,7 @@ export function bootWindows(settings: UserSettings): void {
           await listen.refreshProviders()
         }
         await recoverPurchaseSingleFlight()
-      }).catch(() => listen.announceMessage('ブーストの利用可否を確認できませんでした。再確認してください。'))
+      }).catch(() => listen.announceMessage("クラウドの利用可否を確認できませんでした。再確認してください。"))
     })
   }
   setupHotkeys(settings)

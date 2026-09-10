@@ -91,15 +91,7 @@ export function SetupGuideModal({
         <h3 id="setup-guide-title" ref={titleRef} tabIndex={-1}>{t('音声セットアップ', 'Audio setup')}</h3>
         <div className="modal-scroll-content">
         <p className="guide-intro">
-          {uiLanguage.language === 'ja' ? <>
-            会議音声は<b>いま鳴っているシステム音声をそのまま取得</b>します(スピーカー・マイクの
-            設定や音量は一切変更しません)。初回のみ、通訳AI音声の送出口となる仮想マイクの
-            インストールが必要です(macOSの管理者パスワード1回)。
-          </> : <>
-            Meeting audio is captured from <b>the system audio currently playing</b>. The app never changes
-            speaker or microphone settings or volume. The first setup installs a virtual microphone used only
-            to send interpreted AI speech and may ask once for your macOS administrator password.
-          </>}
+          {t("会議音声をシステム出力から取得します。通訳AI音声を会議へ送るには仮想マイクが必要です。初回のインストール時にmacOSの管理者パスワードを求められることがあります。", "Meeting audio comes from system output. Sending interpreted AI speech requires a virtual microphone. The first installation may ask for your macOS administrator password.")}
         </p>
         <ul className="guide-steps">
           <li>{check(vmicOk)} {t('通訳AI音声の送出口(仮想マイク)', 'AI speech output (virtual microphone)')}</li>
@@ -115,18 +107,7 @@ export function SetupGuideModal({
         <h4>{t('ローカルモード', 'On-device mode')}</h4>
         <p className="guide-intro">
           <small>
-            {uiLanguage.language === 'ja' ? <>
-              音声認識データは初回に自動準備し、準備後は端末内で処理します。
-              翻訳・議事録・読み上げはmacOSの機能を使います。議事録には<b>Apple Intelligence</b>の有効化が必要です
-              (システム設定 → Apple IntelligenceとSiri)。読み上げの声質を上げるには
-              システム設定 → アクセシビリティ → 読み上げコンテンツ から各言語の
-              「拡張(Enhanced)/プレミアム」声を追加してください。
-            </> : <>
-              Speech-recognition data is prepared automatically on first use and then processed on this Mac.
-              Translation, minutes, and speech use macOS features. Minutes require <b>Apple Intelligence</b> in
-              System Settings → Apple Intelligence &amp; Siri. For better speech quality, add an Enhanced or Premium
-              voice for each language in System Settings → Accessibility → Spoken Content.
-            </>}
+            {t("音声認識データは初回に自動準備します。翻訳・議事録・読み上げはmacOSの機能で処理します。議事録にはシステム設定でApple Intelligenceを有効にしてください。声はアクセシビリティの読み上げ設定から追加できます。", "Speech data is prepared on first use. Translation, minutes, and speech use macOS features. Enable Apple Intelligence in System Settings for minutes. Add voices in Accessibility speech settings.")}
           </small>
         </p>
         {issue && issueCopy && (
@@ -141,31 +122,12 @@ export function SetupGuideModal({
         )}
         <p className="guide-intro">
           <small>
-            {uiLanguage.language === 'ja' ? <>
-              聞こえ方・話し方: 相手の声はいつも通り(アプリの影響なし)。自分の生声も
-              実マイクからそのまま相手に届きます。<b>通訳モード(通訳キー2回タップ)の間だけ</b>
-              マイクが仮想マイクへ切り替わり、生声の代わりに翻訳AI音声が相手に届きます。
-              ※初回の「● 開始」時にmacOSが「システムオーディオの録音」許可を求めたら許可してください。
-            </> : <>
-              Listening and speaking: the other participant sounds unchanged, and your natural voice continues
-              through the physical microphone. <b>Only while interpretation is active</b> does the app route the
-              virtual microphone so interpreted AI speech replaces your natural voice. Allow System Audio Recording
-              when macOS asks after your first “● Start”.
-            </>}
+            {t("通訳中だけ、生声の代わりにAI訳音声を仮想マイクから相手へ送ります。初回の開始時にmacOSがシステム音声の録音を求めたら許可してください。", "During interpretation, the virtual microphone sends AI speech instead of your natural voice. Allow System Audio Recording when macOS asks on first start.")}
           </small>
         </p>
         <p className="guide-intro">
           <small>
-            {uiLanguage.language === 'ja' ? <>
-              <b>会議アプリ側の推奨設定(1回だけ)</b>:
-              Zoom/Teams/Meetのマイクを「<b>システムと同一(Same as System)</b>」にしてください。
-              特定のマイクに固定されていると、通訳モードのAI音声が相手に届きません
-              (自己診断がOKなのに届かない場合はこれが原因です)。スピーカー側も「システムと同一」推奨。
-            </> : <>
-              <b>Recommended meeting-app setting (one time)</b>: set the Zoom, Teams, or Meet microphone to
-              <b> Same as System</b>. A fixed microphone can prevent interpreted AI speech from reaching the other
-              participant even when the self-test passes. Same as System is also recommended for speakers.
-            </>}
+            {t("会議アプリのマイクは「システムと同一」にしてください。特定のマイクに固定すると、通訳音声が届きません。", "Set your meeting app’s microphone to “Same as System”. A fixed microphone prevents interpreted speech from reaching the meeting.")}
           </small>
         </p>
         {diag && diag !== 'running' && (

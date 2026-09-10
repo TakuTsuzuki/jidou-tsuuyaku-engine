@@ -1,6 +1,8 @@
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import {
   AppleTranslator,
@@ -10,6 +12,24 @@ import {
   type AppleMtAttemptTiming
 } from '../src/main/pipeline/translate/appleMt'
 import { SELECTABLE_LANGUAGE_IDS } from '../src/shared/coreLanguages'
+
+// Explicit native check: no download/translation calls, only a SwiftUI-owned
+// session and installed-asset queries. Run after build-native-translate-apple.
+describe.runIf(process.env.JIDO_NATIVE_TRANSLATION_CHECK === '1')('S27-7 Apple翻訳の実準備UI', () => {
+  const invoke = async (...args: string[]) => {
+    const { stdout } = await promisify(execFile)(join(process.cwd(), 'vendor/bin/translate-apple'), args, { timeout: 15_000 })
+    return JSON.parse(stdout.trim())
+  }
+  it.each([['ja', 'en'], ['ja', 'zh-Hans'], ['en', 'hi']])('%s→%s: UI sessionだけがダウンロード権限を持ち、照会では資産状態を変えない', async (source, target) => {
+    const key = `${source}:${target}`
+    const before = await invoke('probe', key)
+    const checked = await invoke('prepare-check', source, target)
+    expect(checked.canRequestDownloads).toBe(true)
+    expect(checked.isReady).toBe(before.pairs[key] === 'installed')
+    if (checked.strategy !== undefined) expect(checked.sameStrategyAsHeadless).toBe(true)
+    expect(await invoke('probe', key)).toEqual(before)
+  }, 30_000)
+})
 
 /**
  * S30-3: localモード字幕翻訳=Apple Translation一本(LLM縮退なし)。

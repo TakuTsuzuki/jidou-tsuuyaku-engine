@@ -20,15 +20,23 @@ export function toPublicStatusNotice(
   if (!value) return undefined
 
   let mapped: NoticeWithoutTime
-  if (value.includes('同時通訳ON')) {
+  if (value.includes('空き容量が500MB未満')) {
+    mapped = notice('meeting', 'warning', 'meeting-storage-low')
+  } else if (value.includes('録音ジャーナルを作成できません')) {
+    mapped = notice('meeting', 'error', 'meeting-log-create-failed')
+  } else if (value.includes('終了時の一部翻訳を確定できず')) {
+    mapped = notice('translation', 'warning', 'terminal-translation-incomplete')
+  } else if (value.includes('会議の終了処理に未完了')) {
+    mapped = notice('meeting', 'warning', 'meeting-finalization-incomplete')
+  } else if (value.includes('同時通訳ON')) {
     mapped = notice('translation', 'success', 'simultaneous-started')
   } else if (value.includes('同時通訳OFF')) {
     mapped = notice('translation', 'info', 'simultaneous-stopped')
   } else if (value.includes('端末内処理に切り替え')) {
     mapped = notice('processing', 'success', 'processing-local')
-  } else if (value.includes('ブーストに切り替え')) {
+  } else if (value.includes("クラウドに切り替え")) {
     mapped = notice('processing', 'success', 'processing-boost')
-  } else if (value.includes('ブーストにはCommercial')) {
+  } else if (value.includes("クラウドにはCommercial")) {
     mapped = notice('cloud', 'warning', 'boost-login-required')
   } else if (value.includes('クラウド利用枠') && (value.includes('使い切') || value.includes('ありません'))) {
     mapped = notice('cloud', 'warning', 'allowance-exhausted')

@@ -55,8 +55,8 @@ describe('S32-2 reduceCloudHealth(クラウド活性の状態遷移純関数)', 
   })
 })
 
-describe('S61 Boost入場可否の材料としてのクラウドhealth', () => {
-  it('未判定(起動直後)はBoost入場前の確認待ちで、実効処理はlocalのまま', () => {
+describe("S61 Cloud入場可否の材料としてのクラウドhealth", () => {
+  it("未判定(起動直後)はCloud入場前の確認待ちで、実効処理はlocalのまま", () => {
     expect(isCloudActive(initialCloudHealthState(), true)).toBe(false)
     const state = localProcessing({ kind: 'checking' })
 
@@ -65,7 +65,7 @@ describe('S61 Boost入場可否の材料としてのクラウドhealth', () => {
     expect(processingPresentation(state).boostDetail).toBe('利用可否を確認中')
   })
 
-  it('オンライン判定かつAPIキーありで初めてBoost入場可能なready entryを作れる', () => {
+  it("オンライン判定かつAPIキーありで初めてCloud入場可能なready entryを作れる", () => {
     const s = reduceCloudHealth(initialCloudHealthState(), 'probe-ok', timings).state
     expect(isCloudActive(s, true)).toBe(true)
     const state = localProcessing({
@@ -79,7 +79,7 @@ describe('S61 Boost入場可否の材料としてのクラウドhealth', () => {
     expect(processingPresentation(state).boostDetail).toBe('この会議だけ高性能クラウドを利用')
   })
 
-  it('オフライン判定ならBoostは入場不可でlocal表示を保つ', () => {
+  it("オフライン判定ならCloudは入場不可でlocal表示を保つ", () => {
     const s = reduceCloudHealth(initialCloudHealthState(), 'probe-fail', timings).state
     expect(isCloudActive(s, true)).toBe(false)
     const state = localProcessing({ kind: 'unavailable', reason: 'service_unavailable', retry: 'bounded' })
@@ -89,7 +89,7 @@ describe('S61 Boost入場可否の材料としてのクラウドhealth', () => {
     expect(processingPresentation(state).boostAction).toBe('retry')
   })
 
-  it('APIキーが無ければオンラインでもBoostはlogin/configure等のaction_requiredに留まる', () => {
+  it("APIキーが無ければオンラインでもCloudはlogin/configure等のaction_requiredに留まる", () => {
     const s = reduceCloudHealth(initialCloudHealthState(), 'probe-ok', timings).state
     expect(isCloudActive(s, false)).toBe(false)
     const state = localProcessing({ kind: 'action_required', action: 'configure_provider' })

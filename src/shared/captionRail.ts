@@ -1,3 +1,4 @@
+import type { UiLanguage } from '@shared/types'
 import { displaySpeakerLabel } from './speakerLabel'
 import type { Lang, TranscriptSegment } from './types'
 
@@ -23,7 +24,7 @@ export interface CaptionItem {
 export function captionItems(
   segments: readonly TranscriptSegment[],
   myLanguage: Lang,
-  uiLanguage: 'ja' | 'en' = 'ja'
+  uiLanguage: UiLanguage = 'ja'
 ): CaptionItem[] {
   return segments
     .filter((segment) => segment.speaker !== 'me')

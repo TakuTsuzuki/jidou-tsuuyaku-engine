@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-vi.mock('@edition/main', () => ({ EDITION: 'personal', BUNDLE_MARKER: 'jido-personal-edition' }))
+vi.mock('@edition/main', () => { throw new Error('Shared model configuration must not import an edition runtime') })
 vi.mock('electron', () => { throw new Error('Pure minutes tests must not load Electron') })
 import { LiveMinutesGenerator } from '../src/main/pipeline/minutes/LiveMinutesGenerator'
 import { ContextStore } from '../src/main/pipeline/context/ContextStore'

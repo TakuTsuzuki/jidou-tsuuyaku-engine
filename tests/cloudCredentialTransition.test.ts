@@ -43,7 +43,7 @@ describe('APIキー保存後のクラウド切替', () => {
     ).toMatchObject({ openaiApiKey: 'sk-test', processingMode: 'local' })
   })
 
-  it('直前のoffline判定をAPIキー保存後へ持ち越さず、Boost entryを再評価可能にする', async () => {
+  it("直前のoffline判定をAPIキー保存後へ持ち越さず、Cloud entryを再評価可能にする", async () => {
     const fetch = vi.fn().mockRejectedValue(new Error('offline'))
     vi.stubGlobal('fetch', fetch)
     const monitor = new CloudHealthMonitor({

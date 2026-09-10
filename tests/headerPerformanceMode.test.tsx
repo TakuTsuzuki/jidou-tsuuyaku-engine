@@ -65,14 +65,15 @@ describe('ヘッダーの高性能モード', () => {
     const onTogglePerformance = vi.fn()
     const { rerender } = render(<HeaderBar {...props}
       status={status(localProcessing({ kind: 'checking' }))} onTogglePerformance={onTogglePerformance} />)
-    expect(screen.getByRole('button', { name: 'ブーストの利用可否を確認中' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'クラウド' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '● 開始' })).toBeEnabled()
     expect(screen.queryByText(/押したとき/)).toBeNull()
     rerender(<HeaderBar {...props} status={status(localProcessing({
       kind: 'action_required', action: 'configure_provider'
     }))} onTogglePerformance={onTogglePerformance} />)
-    expect(screen.getByRole('status', { name: 'ブーストを使えない理由' })).toHaveTextContent('APIキーが未設定です')
+    expect(screen.getByRole('status', { name: "クラウドを使えない理由" })).toHaveTextContent('APIキーが未設定です')
     expect(screen.getByRole('button', { name: '設定を開く' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'クラウド' })).toHaveTextContent('同時通訳も')
     expect(onTogglePerformance).not.toHaveBeenCalled()
   })
 
@@ -81,9 +82,9 @@ describe('ヘッダーの高性能モード', () => {
     const user = userEvent.setup()
     render(<HeaderBar {...props} status={status(localProcessing(boostEntry))} onTogglePerformance={onTogglePerformance} />)
 
-    const button = screen.getByRole('button', { name: 'ブーストを使う' })
+    const button = screen.getByRole('button', { name: 'クラウド' })
     expect(button).toHaveAttribute('aria-pressed', 'false')
-    expect(button).toHaveTextContent('この会議だけ高性能クラウドを利用')
+    expect(button).toHaveTextContent('同時通訳も')
     await user.click(button)
     expect(onTogglePerformance).toHaveBeenCalledOnce()
   })
@@ -91,27 +92,27 @@ describe('ヘッダーの高性能モード', () => {
   it('使用中は利用枠を消費している状態を明示する', () => {
     render(<HeaderBar {...props} status={status(boostActiveState())} onTogglePerformance={vi.fn()} />)
 
-    const button = screen.getByRole('button', { name: 'ブーストを解除して端末内処理へ戻す' })
+    const button = screen.getByRole('button', { name: 'クラウド' })
     expect(button).toHaveAttribute('aria-pressed', 'true')
-    expect(button).toHaveTextContent('ブースト')
+    expect(button).toHaveTextContent('クラウド')
     expect(button).toHaveTextContent('利用枠を使用中')
   })
 
-  it('回線断でも選択済みBoostをOFFに見せず解除操作を保つ', () => {
+  it("回線断でも選択済みCloudをOFFに見せず解除操作を保つ", () => {
     const degraded = degradeBoost(boostActiveState(), 'connection_failed')
     render(<HeaderBar
       {...props}
       status={status(degraded)}
       onTogglePerformance={vi.fn()}
     />)
-    const button = screen.getByRole('button', { name: 'ブーストを解除して端末内処理へ戻す' })
+    const button = screen.getByRole('button', { name: 'クラウド' })
     expect(button).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('status', { name: 'ブーストを使えない理由' })).toHaveTextContent('接続を確認しています')
-    expect(screen.getByText('ブースト一時停止・クラウド処理停止・ローカルで継続中')).toBeVisible()
+    expect(screen.getByRole('status', { name: "クラウドを使えない理由" })).toHaveTextContent('接続を確認しています')
+    expect(screen.getByText("クラウド一時停止・クラウド処理停止・ローカルで継続中")).toBeVisible()
     expect(screen.getByRole('switch', { name: '同時通訳' })).toBeDisabled()
   })
 
-  it('ブースト中だけ同時通訳を独立した送出トグルとして表示する', async () => {
+  it("クラウド中だけ同時通訳を独立した送出トグルとして表示する", async () => {
     const onToggleSimultaneous = vi.fn()
     const user = userEvent.setup()
     const { rerender } = render(
@@ -169,10 +170,10 @@ describe('ヘッダーの高性能モード', () => {
   })
 })
 
-describe('S66-1 Boost不可理由はBoostの隣に常時、一文+一actionで出る', () => {
+describe("S66-1 Cloud不可理由はCloudの隣に常時、一文+一actionで出る", () => {
   const blocked = (entry: Parameters<typeof localProcessing>[0]): MeetingProcessingState => localProcessing(entry)
 
-  it('APIキー未設定は理由と「設定を開く」を出し、actionはBoost押下と同じ経路へ流れる', async () => {
+  it("APIキー未設定は理由と「設定を開く」を出し、actionはCloud押下と同じ経路へ流れる", async () => {
     const onTogglePerformance = vi.fn()
     const user = userEvent.setup()
     render(<HeaderBar
@@ -180,7 +181,7 @@ describe('S66-1 Boost不可理由はBoostの隣に常時、一文+一actionで�
       status={status(blocked({ kind: 'action_required', action: 'configure_provider' }))}
       onTogglePerformance={onTogglePerformance}
     />)
-    const reason = screen.getByRole('status', { name: 'ブーストを使えない理由' })
+    const reason = screen.getByRole('status', { name: "クラウドを使えない理由" })
     expect(reason).toHaveTextContent('APIキーが未設定です')
     expect(reason).toHaveAttribute('data-boost-blocker', 'entry:provider_credential_missing')
     await user.click(within(reason).getByRole('button', { name: '設定を開く' }))
@@ -195,7 +196,7 @@ describe('S66-1 Boost不可理由はBoostの隣に常時、一文+一actionで�
     ]
     for (const [entry, blocker, actionLabel] of cases) {
       const { unmount } = render(<HeaderBar {...props} status={status(blocked(entry))} onTogglePerformance={vi.fn()} />)
-      const reason = screen.getByRole('status', { name: 'ブーストを使えない理由' })
+      const reason = screen.getByRole('status', { name: "クラウドを使えない理由" })
       expect(reason).toHaveAttribute('data-boost-blocker', blocker)
       expect(within(reason).getByRole('button', { name: actionLabel })).toBeVisible()
       unmount()
@@ -205,7 +206,7 @@ describe('S66-1 Boost不可理由はBoostの隣に常時、一文+一actionで�
   it('入場後の縮退も同じ場所へ理由を出す(STT縮退はこの会議中は再入場不可)', () => {
     const degraded = degradeBoost(boostActiveState(), 'stt_forced_local')
     render(<HeaderBar {...props} status={status(degraded)} onTogglePerformance={vi.fn()} />)
-    const reason = screen.getByRole('status', { name: 'ブーストを使えない理由' })
+    const reason = screen.getByRole('status', { name: "クラウドを使えない理由" })
     expect(reason).toHaveAttribute('data-boost-blocker', 'degraded:stt_forced_local')
     expect(reason).toHaveTextContent('クラウド文字起こしをこの会議では停止しました')
   })
@@ -213,7 +214,7 @@ describe('S66-1 Boost不可理由はBoostの隣に常時、一文+一actionで�
   it('利用可能・準備済み・稼働中では理由を出さない', () => {
     for (const state of [localProcessing(boostEntry), boostReadyState(), boostActiveState()]) {
       const { unmount } = render(<HeaderBar {...props} status={status(state)} onTogglePerformance={vi.fn()} />)
-      expect(screen.queryByRole('status', { name: 'ブーストを使えない理由' })).toBeNull()
+      expect(screen.queryByRole('status', { name: "クラウドを使えない理由" })).toBeNull()
       unmount()
     }
   })

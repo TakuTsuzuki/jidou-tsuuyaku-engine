@@ -1,6 +1,9 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
-import { createWriteStream, type WriteStream } from 'node:fs'
+import { createWriteStream, existsSync, mkdirSync, mkdtempSync, symlinkSync, type WriteStream } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { promisify } from 'node:util'
+import { WHISPER_MODEL_FILENAME } from '../../../src/main/pipeline/stt/WhisperModelManager'
 
 const execFileAsync = promisify(execFile)
 
@@ -26,7 +29,7 @@ export class DevApp {
     return this.log.split('\n').slice(-lines).join('\n')
   }
 
-  async waitUntilReady(timeoutMs = 60_000): Promise<void> {
+  async waitUntilReady(userData: string, timeoutMs = 60_000): Promise<void> {
     const deadline = Date.now() + timeoutMs
     let lastError = 'not ready'
     while (Date.now() < deadline) {
@@ -37,8 +40,14 @@ export class DevApp {
         const response = await fetch(`${E2E_BASE_URL}/state`, {
           signal: AbortSignal.timeout(3_000)
         })
-        if (response.ok) return
-        lastError = `GET /state returned ${response.status}`
+        if (response.ok) {
+          // The journal is asynchronous; debug HTTP can be ready before its
+          // first write. Require isolation evidence within the same deadline.
+          if (existsSync(join(userData, 'process-lifecycle.ndjson'))) return
+          lastError = 'E2E userData isolation is not confirmed; refusing audio injection'
+        } else {
+          lastError = `GET /state returned ${response.status}`
+        }
       } catch (error) {
         lastError = (error as Error).message
       }
@@ -123,14 +132,21 @@ export async function startDevApp(
   timeoutMs = 60_000
 ): Promise<DevApp> {
   await assertDebugPortFree()
-  const child = spawn('npm', ['run', 'dev'], {
+  // electron-vite replaces ELECTRON_CLI_ARGS with its own parsed CLI tail.
+  // Pass isolation through argv; an inherited env value silently used the
+  // owner's real history in an actual local run.
+  const userData = mkdtempSync(join(tmpdir(), 'jido-e2e-'))
+  mkdirSync(join(userData, 'models'))
+  symlinkSync(join(root, 'data/models', WHISPER_MODEL_FILENAME), join(userData, 'models', WHISPER_MODEL_FILENAME))
+  const child = spawn('npm', ['run', 'dev', '--', '--', `--user-data-dir=${userData}`], {
     cwd: root,
     env: { ...process.env, ...env },
     stdio: ['ignore', 'pipe', 'pipe']
   })
   const app = new DevApp(child)
   try {
-    await app.waitUntilReady(timeoutMs)
+    await app.waitUntilReady(userData, timeoutMs)
+    console.log(`[startup] isolated userData: ${userData}`)
     return app
   } catch (error) {
     await app.stop()

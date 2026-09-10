@@ -483,3 +483,8 @@ Personalは23 files/222 tests、typecheck、compile、boundary、bundle-only pre
 変更のない予算・未決事項を保ったまま撤回を反映する機能は未解決であり、実装済みとは記載しない。
 合成出力は`/tmp/live-minutes-revisit-native.json`、追加実験は`/tmp/minutes-revision-probe.json`と
 `/tmp/minutes-revision-enum-probe.json`。前者は最後の照合試行の結果であり基準runの成功証拠ではない。
+
+
+同日追加の全原文→現在状態、前状態＋差分、原子的な一事実ずつの生成も不採用。全原文の型付き生成は13,759msで撤回と予算維持を同じ決定へ混在させ、差分更新は12,305msで後続原文の段落を作業/決定へそのまま複写した。日本語の原子的生成指示も、非構造化出力は4,395msで撤回済み日付を残し出典IDを欠き、型付き出力は13,481msで公開日未定と予算維持を結合し保存先の問いを欠落させた。単一命題と後続原文だけの4照合も、公開日の正しい変更判定に加え、予算・保存先・FAQを誤って変更扱いにした。プロンプトの文体だけの試行継続は止め、これらを本番へ追加しない。
+
+合成データだけの実験入力と出力は`/tmp/minutes-current-state-probe.ts`/`.json`、`/tmp/minutes-atomic-state-probe.ts`/`.json`、`/tmp/minutes-sentence-probe.ts`/`.json`。この日本語の固定反例から全モデル・全言語の能力を一般化しない。段落内の事実を分けて変更対象を保持する表現と、その意味更新を実行できるモデル能力の両方が残る論点である。

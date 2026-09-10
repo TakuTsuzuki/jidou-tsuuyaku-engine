@@ -1,3 +1,4 @@
+import { uiText, resolveUiLanguage } from '@shared/uiLanguage'
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import type { UiLanguage } from '@shared/types'
 
@@ -38,13 +39,12 @@ export class ErrorBoundary extends Component<
   render(): ReactNode {
     const { error } = this.state
     if (!error) return this.props.children
-    const english = this.props.language === 'en' ||
-      (this.props.language === undefined && document.documentElement.lang.toLowerCase().startsWith('en'))
-    const t = (ja: string, en: string): string => english ? en : ja
+    const language = this.props.language ?? resolveUiLanguage('system', document.documentElement.lang)
+    const t = uiText.bind(null, language)
     return (
       <div className="panel-error">
         <p>
-          ⚠︎ {t(`${this.props.label}の表示でエラーが発生しました`, `${this.props.label} could not be displayed.`)}
+          ⚠︎ {t("{0}の表示でエラーが発生しました", "{0} could not be displayed.", { 0: this.props.label })}
           {this.props.onRecover ? '' : t('(通訳・字幕は動作しています)', ' (Interpretation and captions are still running.)')}
         </p>
         <p className="panel-error-detail">{t('内部詳細は診断ログに保存しました。会議内容やシステム情報はこの画面に表示しません。', 'Technical details were saved to the diagnostic log. Meeting content and system information are not shown here.')}</p>

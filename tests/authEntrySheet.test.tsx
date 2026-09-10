@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { AuthEntrySheet } from '../src/renderer/src/components/AuthEntrySheet'
 
-describe('Boost AuthEntrySheet', () => {
+describe("Cloud AuthEntrySheet", () => {
   it('ブラウザログインを1 CTAで開き、戻り後に同じintentの再判定へ進む', async () => {
     const user = userEvent.setup()
     const onOpenBrowser = vi.fn(async () => true)

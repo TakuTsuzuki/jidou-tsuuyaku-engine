@@ -92,7 +92,7 @@ describe('会議単位の高性能モード', () => {
     expect(liveHandler).toContain('startLive: commercialUiPreviewRun')
   })
 
-  it('direct cloud PCM gateはBoost active公開後にだけ解除する', () => {
+  it("direct cloud PCM gateはCloud active公開後にだけ解除する", () => {
     const main = readCompositionRoot()
     const start = main.indexOf('function activateDirectBoostForCurrentMeeting')
     const end = main.indexOf('function desiredProcessingMode', start)
@@ -123,7 +123,7 @@ describe('会議単位の高性能モード', () => {
 })
 
 describe('高性能モードの停止境界', () => {
-  it('逐次通訳中のLocal待ちは後着Boost世代に上書きされ、idleで再適用されない', () => {
+  it("逐次通訳中のLocal待ちは後着Cloud世代に上書きされ、idleで再適用されない", () => {
     const pending = new PendingMeetingModeTransition()
     pending.queue({ mode: 'local', meetingIntentGeneration: 4 })
     pending.clear()
@@ -138,7 +138,7 @@ describe('高性能モードの停止境界', () => {
     expect(pending.takeIfCurrent(5)).toBeNull()
   })
 
-  it('拒否されたBoostは受理済みのLocal待ちを消さない', async () => {
+  it("拒否されたCloudは受理済みのLocal待ちを消さない", async () => {
     const pending = new PendingMeetingModeTransition()
     let generation = 4
     pending.queue({ mode: 'local', meetingIntentGeneration: generation })
@@ -158,7 +158,7 @@ describe('高性能モードの停止境界', () => {
     })
   })
 
-  it('Boost admission待ちに後着したLocalをBoostが上書きしない', async () => {
+  it("Cloud admission待ちに後着したLocalをCloudが上書きしない", async () => {
     const pending = new PendingMeetingModeTransition()
     const preflight = deferred<boolean>()
     let generation = 4
@@ -335,7 +335,7 @@ describe('高性能モードの停止境界', () => {
     expect(dependencies.authority.currentToken()).toBeNull()
   })
 
-  it('Boost OFFで失効した遅延Listenはcloud effectへ再入場しない', async () => {
+  it("Cloud OFFで失効した遅延Listenはcloud effectへ再入場しない", async () => {
     const listenWait = deferred<void>()
     const lateListenEffect = vi.fn()
     const dependencies = simultaneousFixture({

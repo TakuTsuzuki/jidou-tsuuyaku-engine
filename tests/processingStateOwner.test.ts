@@ -46,7 +46,7 @@ describe('ProcessingStateOwner cloud effect fencing', () => {
     expect(owner.authorizesCloudEffect(token, 10)).toBe(false)
   })
 
-  it('Boost active中の明示cloud lane変更は新relay epochだけにcapabilityを発行する', () => {
+  it("Cloud active中の明示cloud lane変更は新relay epochだけにcapabilityを発行する", () => {
     const owner = new ProcessingStateOwner(activateBoost(startingState()), vi.fn(), () => 12)
     const token = owner.captureCloudEffect(41)
     expect(token).not.toBeNull()
