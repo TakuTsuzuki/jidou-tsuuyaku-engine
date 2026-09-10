@@ -160,8 +160,8 @@ describe('S49 whole-meeting topic minutes', () => {
     const live = await new LiveMinutesGenerator(llm as never, store).update('ja')
     expect(JSON.stringify(live)).not.toContain('架空')
     expect(live.decisions).toEqual([])
-    expect(live.points[0].text).toContain('要約できませんでした')
-    expect(live.points[0].text).not.toContain('解析条件を次回確認する。')
+    expect(live.points).toEqual([])
+    expect(live.unavailableSourceCount).toBe(1)
   })
 
   it('長い一発言を黙って切り捨てず全fragmentを上限内で入力する', async () => {
@@ -173,9 +173,8 @@ describe('S49 whole-meeting topic minutes', () => {
     expect(calls.length).toBeGreaterThan(1)
     expect(calls.every(c => c.messages.at(-1)!.content.length <= 900)).toBe(true)
     expect(calls.flatMap(evidence).map(e => e.text).join('')).toBe(text)
-    expect(live.points[0].text).toContain('要約できませんでした')
-    expect(live.points).toHaveLength(1)
-    expect(live.points[0].text).not.toContain('末尾。')
+    expect(live.points).toEqual([])
+    expect(live.unavailableSourceCount).toBeGreaterThan(0)
   })
 
   it('失敗chunkを原文で残し、新着時にそこだけを再試行する', async () => {
@@ -188,7 +187,7 @@ describe('S49 whole-meeting topic minutes', () => {
     for (let i = 1; i <= 3; i++) store.addSegment(segment(String(i), `議題${i}の原文。`, i * 60_000))
     const generator = new LiveMinutesGenerator(llm as never, store, limits)
     const failed = await generator.update('ja')
-    expect(failed.points.some(p => p.text.includes('未要約の発言'))).toBe(true)
+    expect(failed.unavailableSourceCount).toBe(1)
     expect(failed.points.some(p => p.text.includes('議題3:'))).toBe(true)
     fail = false
     calls.length = 0
@@ -196,6 +195,6 @@ describe('S49 whole-meeting topic minutes', () => {
     const recovered = await generator.update('ja')
     expect(calls.flatMap(evidence).map(e => e.segmentId)).toEqual(['2', '4'])
     expect(recovered.points).toHaveLength(4)
-    expect(recovered.points.some(p => p.text.includes('未要約'))).toBe(false)
+    expect(recovered.unavailableSourceCount).toBe(0)
   })
 })

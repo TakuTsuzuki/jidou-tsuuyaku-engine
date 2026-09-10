@@ -1,4 +1,4 @@
-import type { LiveMinutes } from '@shared/types'
+import type { LiveMinutes, LiveMinutesItem } from '@shared/types'
 import { displaySpeakerLabel } from '@shared/speakerLabel'
 import { EllipsisIcon, SidebarRightIcon } from './icons'
 import {
@@ -14,42 +14,60 @@ const MINUTES_DETAIL_LABEL_EN: Record<MinutesDetail, string> = {
   detailed: 'Detailed'
 }
 
+function actionText(item: LiveMinutesItem, language: 'ja' | 'en'): string {
+  return [item.text, item.owner ? `${language === 'ja' ? '担当' : 'Owner'}: ${displaySpeakerLabel(item.owner, language)}` : '', item.deadline ? `${language === 'ja' ? '期限' : 'Due'}: ${item.deadline}` : ''].filter(Boolean).join(' · ')
+}
+
+function MinutesSources({ item }: { item: LiveMinutesItem }): React.JSX.Element | null {
+  const { language, text: t } = useUiLanguage()
+  if (!item.sources?.length) return null
+  return <details className="minutes-sources"><summary>{t('元の発言を確認', 'View source statements')}</summary>
+    {item.sources.map((source, index) => <blockquote key={`${source.segmentId}-${index}`}>
+      <span className="speaker">{displaySpeakerLabel(source.speaker, language)}</span>{' '}
+      <time>{`${Math.floor(source.startMs / 60000)}:${String(Math.floor(source.startMs / 1000) % 60).padStart(2, '0')}`}</time>
+      <p>{source.text}</p>
+    </blockquote>)}
+  </details>
+}
+
 /** S21: 右パネル用にLiveMinutesをコピー可能なMarkdownへ整形する */
 export function minutesToMarkdown(live: LiveMinutes, language: 'ja' | 'en' = 'ja'): string {
   const lines: string[] = []
+  const t = (ja: string, en: string): string => language === 'ja' ? ja : en
   if (live.currentIssue) {
     const speaker = displaySpeakerLabel(live.currentIssueSpeaker ?? 'S?', language)
-    lines.push(`## いまの論点`, `${live.currentIssueSpeaker ? `${speaker}: ` : ''}${live.currentIssue}`, '')
+    lines.push(`## ${t('いまの論点', 'Current topic')}`, `${live.currentIssueSpeaker ? `${speaker}: ` : ''}${live.currentIssue}`, '')
   }
-  if (live.overview) lines.push('## 概要', live.overview, '')
+  if (live.overview) lines.push(`## ${t('概要', 'Overview')}`, live.overview, '')
   if (live.points.length > 0) {
     lines.push(
-      '## 議題別の要点',
+      `## ${t('議題別の要点', 'Topics and key points')}`,
       ...live.points.map((p) => `- ${p.speaker ? `${displaySpeakerLabel(p.speaker, language)}: ` : ''}${p.text}`),
       ''
     )
   }
   if (live.decisions.length > 0) {
     lines.push(
-      '## 決定事項',
+      `## ${t('決定事項', 'Decisions')}`,
       ...live.decisions.map((d) => `- ${displaySpeakerLabel(d.speaker, language)}: ${d.text}`),
       ''
     )
   }
   if ((live.actionItems ?? []).length > 0) {
     lines.push(
-      '## アクションアイテム',
-      ...(live.actionItems ?? []).map((a) => `- [ ] ${displaySpeakerLabel(a.speaker, language)}: ${a.text}`),
+      `## ${t('アクションアイテム', 'Action items')}`,
+      ...(live.actionItems ?? []).map((a) => `- [ ] ${displaySpeakerLabel(a.speaker, language)}: ${actionText(a, language)}`),
       ''
     )
   }
   if (live.openQuestions.length > 0) {
     lines.push(
-      '## 未解決の問い',
+      `## ${t('未解決の問い', 'Open questions')}`,
       ...live.openQuestions.map((q) => `- ${displaySpeakerLabel(q.speaker, language)}: ${q.text}`),
       ''
     )
   }
+  if (live.unavailableSourceCount) lines.push(t(`※ ${live.unavailableSourceCount}件の発言は未要約です。文字起こしを確認してください。`, `Note: ${live.unavailableSourceCount} statements are not summarized. See the transcript.`))
   return lines.join('\n').trim()
 }
 
@@ -169,6 +187,12 @@ export function MinutesPanel({
           )
         ) : live ? (
           <>
+            {live.generatedAt && <p className="minutes-updated">{t('最終更新', 'Last updated')} {new Intl.DateTimeFormat(uiLanguage.language, { hour: '2-digit', minute: '2-digit' }).format(live.generatedAt)}{refreshing ? t(' · 更新中…', ' · Updating…') : ''}</p>}
+            {Boolean(live.unavailableSourceCount) && <p className="minutes-status" role="status">{t(
+              `一部の発言（${live.unavailableSourceCount}件）を要約できていません。文字起こしは保持されています。「全体を更新」で再試行できます。`,
+              `Some statements (${live.unavailableSourceCount}) could not be summarized. The transcript is preserved. Use Update all to retry.`
+            )}</p>}
+            {!live.currentIssue && live.points.length === 0 && !live.unavailableSourceCount && <p className="empty">{t('まだ要約できる議論がありません。会話が進むと議題ごとの要点が表示されます。', 'No substantive discussion to summarize yet. Topic summaries will appear as the conversation develops.')}</p>}
             {live.currentIssue && (
               <p className="current-issue">
                 <span className="issue-label">{t('いまの論点', 'Current topic')}</span>{' '}
@@ -182,24 +206,12 @@ export function MinutesPanel({
                 <p>{live.overview}</p>
               </section>
             )}
-            {live.points.length > 0 && (
-              <section className="minutes-section">
-                <h5>{t('議題別の要点', 'Topics and key points')}</h5>
-                <ul className="points">
-                  {live.points.map((p, i) => (
-                    <li key={i}>
-                      {p.speaker && <span className="speaker">{displaySpeakerLabel(p.speaker, uiLanguage.language)}</span>} {p.text}
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )}
             {live.decisions.length > 0 && (
               <section className="minutes-section">
                 <h5>{t('決定事項', 'Decisions')}</h5>
                 <ul className="decisions-list">
                   {live.decisions.map((d, i) => (
-                    <li key={i}>✅ <span className="speaker">{displaySpeakerLabel(d.speaker, uiLanguage.language)}</span> {d.text}</li>
+                    <li key={i}>✅ <span className="speaker">{displaySpeakerLabel(d.speaker, uiLanguage.language)}</span> {d.text}<MinutesSources item={d} /></li>
                   ))}
                 </ul>
               </section>
@@ -209,7 +221,20 @@ export function MinutesPanel({
                 <h5>{t('アクションアイテム', 'Action items')}</h5>
                 <ul className="actions-list">
                   {(live.actionItems ?? []).map((a, i) => (
-                    <li key={i}>☐ <span className="speaker">{displaySpeakerLabel(a.speaker, uiLanguage.language)}</span> {a.text}</li>
+                    <li key={i}>☐ <span className="speaker">{displaySpeakerLabel(a.speaker, uiLanguage.language)}</span> {actionText(a, uiLanguage.language)}<MinutesSources item={a} /></li>
+                  ))}
+                </ul>
+              </section>
+            )}
+            {live.points.length > 0 && (
+              <section className="minutes-section">
+                <h5>{t('議題別の要点', 'Topics and key points')}</h5>
+                <ul className="points">
+                  {live.points.map((p, i) => (
+                    <li key={i}>
+                      {p.title ? <><strong className="minutes-topic-title">{p.title}</strong><p>{p.text.startsWith(`${p.title}: `) ? p.text.slice(p.title.length + 2) : p.text}</p></> : <>{p.speaker && <span className="speaker">{displaySpeakerLabel(p.speaker, uiLanguage.language)}</span>} {p.text}</>}
+                      <MinutesSources item={p} />
+                    </li>
                   ))}
                 </ul>
               </section>
@@ -219,7 +244,7 @@ export function MinutesPanel({
                 <h5>{t('未解決の問い', 'Open questions')}</h5>
                 <ul className="questions-list">
                   {live.openQuestions.map((q, i) => (
-                    <li key={i}>❓ <span className="speaker">{displaySpeakerLabel(q.speaker, uiLanguage.language)}</span> {q.text}</li>
+                    <li key={i}>❓ <span className="speaker">{displaySpeakerLabel(q.speaker, uiLanguage.language)}</span> {q.text}<MinutesSources item={q} /></li>
                   ))}
                 </ul>
               </section>

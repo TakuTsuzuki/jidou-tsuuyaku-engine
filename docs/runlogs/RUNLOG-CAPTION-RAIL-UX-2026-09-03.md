@@ -126,3 +126,21 @@ worktree文書checkerのserver参照12件FAILは合成tree上の結果で、通�
 
 配置更新`35c9438`統合後はPersonal build/typecheckとroot文書checker PASS。
 全体回帰2204 PASS/2 FAIL/4 SKIP（41.47s）。失敗は既存packaging P23とspeakerEmbedLifecycleで追加失敗なし。
+
+
+### 両版の同期とインストール準備
+
+engine PR #19は`6a3903577402528d837905eb6393c5e19170beb2`へマージ済み、Personal PR #2は
+`54848ece061be101719201613a70983fcc21da40`へsquashマージ済み。GitHub CIは両リポジトリでPASS。
+Personalの抽出元は`363084d33cdf1bdf2c711c6cee50cc3044b70aef`、同名prefixの同期タグをマージ先に固定。
+Personal source boundary、typecheck、20 files/197 tests、build、bundle-only preflightはPASS。
+
+コーパスgate設定は失われた作業用フォルダを参照していたが、同意済み原本4件は残っており、
+既存manifestの全SHA一致を確認して通常rootへ復旧した。経緯と設定手順はrootコーパス監査記録に集約。
+現在起動中のappは`engine/dist/personal/mac-arm64/`側であり、`/Applications/自動通訳くん.app`は非稼働。
+自動承認審査が会議終了の明示許可を要求したため、通常終了要求は未実行。別出力へ候補を作り、
+インストール先だけを更新する方針とする。起動中セッションの終了/再起動はユーザー許可を待つ。
+
+必須実音声gateは再試行でも翻訳遅延でRED（詳細はrootコーパス復旧記録）。
+候補パッケージ作成と`/Applications`への更新は未実施。既存アプリの終了/再起動も未実行。
+UIの実装・両版のsource同期/merge/pushは完了しているが、インストール完了とは扱わない。

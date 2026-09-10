@@ -100,14 +100,12 @@ struct MinutesEntry {
 struct MinutesTopic {
   @Guide(description: "Specific topic name in the requested output language")
   var title: String
-  @Guide(description: "One short sentence with the main point or conclusion")
-  var synopsis: String
-  @Guide(description: "Two concise sentences explaining the actual discussion, at most 160 Japanese characters; never repeat a sentence")
+  @Guide(description: "Explain the actual facts in 1-2 concise sentences: the specific proposal, reasons, outcome or uncertainty. Preserve numbers and deadlines. Do NOT say progress or details are unknown when the evidence provides them. Do NOT invent work already in progress.")
   var summary: String
   @Guide(.minimumCount(1), .maximumCount(20))
   var evidenceIds: [String]
   @Guide(description: "Concrete reasons or explanations supported by the evidence")
-  @Guide(.minimumCount(1), .maximumCount(2))
+  @Guide(.maximumCount(2))
   var details: [MinutesEntry]
 }
 
@@ -118,7 +116,7 @@ struct MinutesAction {
   var speaker: String
   @Guide(description: "Actual task owner from evidence, or 未定")
   var owner: String
-  @Guide(description: "Explicit deadline from evidence, or 未定")
+  @Guide(description: "Copy the exact deadline phrase from the evidence, e.g. 金曜日. NEVER calculate dates or invent a time. 未定 if absent.")
   var deadline: String
   @Guide(.minimumCount(1), .maximumCount(20))
   var evidenceIds: [String]
@@ -127,17 +125,18 @@ struct MinutesAction {
 @available(macOS 26.0, *)
 @Generable
 struct StructuredMinutes {
-  @Guide(.minimumCount(1), .maximumCount(4))
-  var sections: [MinutesTopic]
-  @Guide(description: "Only explicit agreements; empty if none")
-  @Guide(.maximumCount(3))
-  var decisions: [MinutesEntry]
-  @Guide(description: "Only actual commitments or requests; empty if none")
+  @Guide(description: "Concrete work someone commits to or requests, including preparation. Include who and when. An action mentioned in a topic must ALSO appear here. Empty only if nobody has work to do.")
   @Guide(.maximumCount(3))
   var actions: [MinutesAction]
-  @Guide(description: "Only unresolved questions; empty if none")
+  @Guide(description: "Explicitly agreed choices only. Not yet decided, tentative proposals, questions and acknowledgments are NEVER decisions.")
+  @Guide(.maximumCount(3))
+  var decisions: [MinutesEntry]
+  @Guide(description: "Issues still unresolved, including undecided costs or conditions stated without a question mark. Exclude questions already answered.")
   @Guide(.maximumCount(3))
   var questions: [MinutesEntry]
+  @Guide(description: "Substantive topics only. Neutral titles must not imply agreement if still undecided. Empty for acknowledgments alone.")
+  @Guide(.maximumCount(4))
+  var sections: [MinutesTopic]
 }
 
 @available(macOS 26.0, *)

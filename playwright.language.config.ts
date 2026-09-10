@@ -9,6 +9,7 @@ export default defineConfig({
     'transcriptDisplay.e2e.ts',
     'captionRail.e2e.ts',
     'meetingActivity.e2e.ts',
+    'liveMinutesUsability.e2e.ts',
     'uiLanguage.e2e.ts'
   ],
   fullyParallel: false,
