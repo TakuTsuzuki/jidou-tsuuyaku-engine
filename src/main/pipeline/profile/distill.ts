@@ -1,7 +1,7 @@
 import type { Lang } from '@shared/types'
 import { LANG_LABEL } from '@shared/types'
 import type { Llm } from '../llm'
-import { parseJsonLoose, stripThink } from '../llm'
+import { parseJsonLoose, stripThink } from '../jsonOutput'
 import { capProfile } from './tokens'
 import type { SpeakerProfile } from './types'
 

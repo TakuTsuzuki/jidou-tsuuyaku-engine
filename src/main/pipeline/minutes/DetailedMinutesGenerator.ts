@@ -6,7 +6,7 @@ import { minutesDocumentMaxCompletionTokens, type MinutesDetail } from '@shared/
 import { estimateTokens } from '../profile/tokens'
 import { config } from '../../config'
 import type { Llm } from '../llm'
-import { parseJsonLoose } from '../llm'
+import { parseJsonLoose } from '../jsonOutput'
 import { compareTranscriptSegments } from '@shared/transcriptTimeline'
 import {
   verifiedMinutesFactKind,

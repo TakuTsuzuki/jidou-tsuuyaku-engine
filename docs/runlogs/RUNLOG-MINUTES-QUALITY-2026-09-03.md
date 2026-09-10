@@ -449,3 +449,8 @@ R9/S21には旧規定が残っていた。要件をR9(v4)、表示仕様をS21(v
 タイミング検査で、当該3 filesを同時実行1にして46 tests PASS。同条件の全体は241 files/2209 tests PASS、
 既存4 SKIP（113.23秒）。補完失敗時の部分保持と中国語の追加反例は関連39 testsで確認した。
 Native helper source/receiptを再生成して一致を確認し、Personal/Commercial compileとtypecheck、root docs checker PASS。
+
+Personal CIではElectron未導入環境で新規2 test fileのimportが失敗した。JSON抽出がllm.ts経由で
+Electron runtimeを読み込む依存があったため、純粋なjsonOutputへ移し、全同種consumerを切り替えた。
+configからのedition adapter参照はテスト境界で定数だけに置き換え、Electron本体をimportしたら失敗する負の制御を追加した。
+テストをskipせず、生成処理をElectron本体なしで検証する。
