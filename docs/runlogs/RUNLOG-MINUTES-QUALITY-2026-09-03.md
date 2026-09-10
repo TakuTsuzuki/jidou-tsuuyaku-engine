@@ -3,7 +3,7 @@ id: engine/runlog-minutes-quality-2026-09-03
 type: review
 status: active
 tags: [minutes, billing, ui]
-updated: 2026-09-08
+updated: 2026-09-10
 ---
 
 # RUNLOG — 長時間議事録の根拠性・完全性・計量接続
@@ -408,3 +408,44 @@ provider失敗0、全体整理81文字と原文照合済み6項目を生成し�
 `ae73f24611e428bbe5db26f2e5bf7fd91a41cf2ed0ecaaa48ef62a7eb3f9299b`。
 worktreeの合成root文書検査は既知のserver `lanes/v2-build.md`欠落5件で失敗するため、
 統合後に実rootで検証する。server文書は変更しない。
+
+
+## 2026-09-10 — 稼働中Liveの発言羅列と品質の再点検
+
+ユーザー画像で「うんうん」が現在論点に入り、原文全行が主張一覧に出ることを確認した。
+稼働中アプリは旧台帳投影、master `6a39035`は原文chunk要約への移行後だったが、
+R9/S21には旧規定が残っていた。要件をR9(v4)、表示仕様をS21(v3)/S49-2aへ揃えた。
+現在の候補から未使用の旧台帳・抽出器・旧投影テストを削除した。
+
+### 観測・修正
+
+- sourceから全発言をpointにする旧設計を廃止。意味を持つ原文は維持し、相づちだけで独立議題を作らない。
+- A→B→Aの議題再訪と未要約通知が現在論点になる反例を修正。現在論点は有効な議題の最終原文時刻から導く。
+- 原文IDの実在は出典検証であり、意味の保証ではない。実Apple FMで未決事項の決定化、作業欠落、
+  架空の2025年日付、他の根拠話者IDへの誤帰属を観測。否定の決定候補、根拠外話者ID、原文にない期限を受理しない。
+- native schemaの重複した要旨欄を減らし、相づちだけなら議題0件を許す。具体的な作業・未決事項を優先して生成する。
+- 部分的な要約漏れは原文IDから欠落範囲だけ一度補完する。同じ全量を再送して議題を重複させない。
+  再試行しても失敗なら未要約状態を表示。未知ID混在の出典集合を拒否する。
+- 要約は見出しと本文、決定・作業は先に表示。原文の話者・時刻は展開式の参照へ移した。
+  最終更新時刻と未要約状態を表示し、コピーを含む操作見出し・担当/期限ラベルはja/enに対応。
+  狭いパネルでのタイトル折返し、過剰な字下げも実画像で確認して修正。
+
+### 検証と限界
+
+- `liveMinutesUsability`の初回は3 FAIL/2 PASS。議題再訪・未要約分離・相づちを実際に再現。
+  追加の否定決定・架空期限・混在根拠・話者誤帰属を含む関連6 files/39 tests PASS。
+- `verify-live-minutes-quality-local.ts`は架空の6発言を実Apple FMへ渡す。単なる応答モックではない。
+  途中の出力は品質未達として採らず、最終の26,319msの出力を目視確認した。
+  採用は未定、評価例の比較、金曜日までの三件準備、費用未決を保持し、相づちの議題化・架空日付なし。
+  原文や模擬応答を期待文に差し替えず、生成物はローカル`/tmp/live-minutes-quality-native.json`に保存。
+- Personal実Electron E2EはPASS（3.2秒）。実モデルの模擬出力を表示し、ja/en・light/dark・出典開閉・
+  未要約表示を確認。画面は`test-results/live-minutes/`へ保存して目視確認。
+- 両edition compile/typecheck PASS。全体回帰と失敗項目の切り分けは下記へ追記する。
+- この固定例は全会議・全言語での意味正確性を保証しない。要約は生成モデルの出力であり、
+  長い会議のchunkをまたぐ決定撤回・質問解決の統合品質は今回の実モデル試験では未確認。
+  Native品質とUI検証、インストール済みアプリ更新を同一視しない。S63の音声翻訳遅延REDは別途継続。
+
+最終回帰: 通常並列では2205 PASS/4 FAIL/4 SKIP。失敗はacousticEcho/packaging 2件/speakerEmbedLifecycleの
+タイミング検査で、当該3 filesを同時実行1にして46 tests PASS。同条件の全体は241 files/2209 tests PASS、
+既存4 SKIP（113.23秒）。補完失敗時の部分保持と中国語の追加反例は関連39 testsで確認した。
+Native helper source/receiptを再生成して一致を確認し、Personal/Commercial compileとtypecheck、root docs checker PASS。

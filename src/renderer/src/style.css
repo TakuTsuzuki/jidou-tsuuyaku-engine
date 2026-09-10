@@ -2651,3 +2651,20 @@ body {
   .commercial-account-hero > :last-child { grid-column: 1 / -1; justify-self: start; }
   .commercial-usage-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Topic summaries are prose; source statements stay behind explicit disclosure. */
+.minutes-topic-title { display: block; margin-bottom: 4px; }
+.minutes-section .points > li { margin-bottom: 16px; }
+.minutes-section .points p { margin: 0 0 6px; white-space: pre-line; }
+.minutes-status { padding: 10px; border: 1px solid var(--border); border-radius: 8px; line-height: 1.6; }
+.minutes-sources { font-size: 12px; margin-top: 6px; }
+.minutes-sources summary { cursor: pointer; opacity: .8; }
+.minutes-sources blockquote { margin: 8px 0; padding-left: 10px; border-left: 2px solid var(--border); }
+.minutes-sources time { opacity: .7; }
+
+.minutes-updated { font-size: 12px; opacity: .7; margin: 0 0 10px; }
+
+.minutes-panel .pane-head { flex-direction: column; align-items: stretch; gap: 8px; flex-shrink: 0; }
+.minutes-panel .pane-head h2 { white-space: nowrap; }
+.minutes-panel .panel-actions { flex-wrap: wrap; }
+.minutes-panel .minutes-section ul { padding-left: 0; }

@@ -205,6 +205,11 @@ export type SafeSettings = Omit<UserSettings, 'openaiApiKey'> & {
 export interface LiveMinutesItem {
   speaker: string
   text: string
+  /** Structured topic heading, optional for saved older snapshots. */
+  title?: string
+  owner?: string
+  deadline?: string
+  sources?: Array<{ segmentId: string; speaker: string; startMs: number; text: string }>
 }
 
 /** リアルタイム議事録(右パネルに表示、数秒ごとに更新)。S21: 構造化(§6) */
@@ -213,6 +218,9 @@ export interface LiveMinutes {
   detail?: MinutesDetail
   /** いま議論している論点(1行) */
   currentIssue: string
+  /** Unavailable summary coverage is status, never a discussion topic. */
+  unavailableSourceCount?: number
+  generatedAt?: number
   /** currentIssueの根拠segmentにSTT/話者分離段階で付いた話者 */
   currentIssueSpeaker?: string
   /** 会議全体の概要(2行以内)。旧データ互換のためoptional */

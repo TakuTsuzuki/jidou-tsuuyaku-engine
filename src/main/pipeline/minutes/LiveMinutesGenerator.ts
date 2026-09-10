@@ -10,6 +10,7 @@ export class LiveMinutesGenerator {
   private readonly generator: DetailedMinutesGenerator
   private fingerprint = ''
   private document: DetailedMinutesDocument | null = null
+  private generatedAt = 0
 
   constructor(
     private llm: Llm,
@@ -34,8 +35,9 @@ export class LiveMinutesGenerator {
         ...options, model: this.llm.fastModel
       })
       this.document = result.document
+      this.generatedAt = Date.now()
       this.fingerprint = fingerprint
     }
-    return projectMinutesDocument(this.document, detail)
+    return { ...projectMinutesDocument(this.document, detail), generatedAt: this.generatedAt }
   }
 }

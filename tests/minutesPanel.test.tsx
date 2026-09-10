@@ -22,6 +22,21 @@ describe('S49-2 議事録の記述粒度', () => {
     expect(markdown).not.toContain('S?')
   })
 
+  it('英語コピーは見出し・未要約状態も英語にする', () => {
+    const markdown = minutesToMarkdown({ currentIssue: 'Budget', points: [], decisions: [], openQuestions: [], unavailableSourceCount: 2 }, 'en')
+    expect(markdown).toContain('## Current topic')
+    expect(markdown).toContain('2 statements are not summarized')
+    expect(markdown).not.toContain('いまの論点')
+  })
+
+  it('要約と展開式原文、失敗の状態を区別する', () => {
+    render(<MinutesPanel live={{ currentIssue: '予算', points: [{ speaker: '', title: '予算', text: '予算: 次回に上限を相談する。', sources: [{ segmentId: 'x', speaker: 'S1', startMs: 65000, text: '予算はまだ決めていません。' }] }], decisions: [], openQuestions: [], unavailableSourceCount: 1 }} viewingMinutesMd={null} viewingTitle={null} canExport={false} exporting={false} onExport={vi.fn()} refreshing={false} detail="standard" onDetailChange={vi.fn()} onRefresh={vi.fn()} onPaneMenu={vi.fn()} onHide={vi.fn()} />)
+    expect(screen.getByRole('status')).toHaveTextContent('1件')
+    expect(screen.getByText('次回に上限を相談する。')).toBeVisible()
+    expect(screen.getByText('元の発言を確認').closest('details')).not.toHaveAttribute('open')
+    expect(screen.getByText('1:05')).toBeInTheDocument()
+  })
+
   it('簡潔・標準・詳細を1タップで選択して再生成できる', async () => {
     const onDetailChange = vi.fn()
     render(
