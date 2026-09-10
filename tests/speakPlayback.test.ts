@@ -223,6 +223,71 @@ describe('S33-4b SpeakPlayback: ストリームレーン(realtime/live)', () => 
     expect(h.onStreamDrained).toHaveBeenCalledOnce()
   })
 
+  it('graceful endは背圧で受付済みの末尾を順にflushしてからEOFにし、終了待ちの遅着を拒否する', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(10_000)
+    try {
+      const h = makeHarness()
+      h.playback.pushStreamChunk(chunk(100))
+      await flush()
+      const player = h.players[0]
+      const originalWrite = player.write.bind(player)
+      let credits = 0
+      player.write = (frame) => {
+        if (credits === 0) return { kind: 'backpressure' }
+        credits--
+        const result = originalWrite(frame)
+        return result.kind === 'admitted' ? { ...result, backpressured: credits === 0 } : result
+      }
+      const end = vi.spyOn(player, 'end')
+      expect(h.playback.pushStreamChunk(chunk(200)).accepted).toBe(true)
+      expect(h.playback.pushStreamChunk(chunk(300)).accepted).toBe(true)
+      h.playback.endStream(false)
+      expect(end).not.toHaveBeenCalled()
+      now.mockReturnValue(11_000)
+      expect(h.playback.pushStreamChunk(chunk(999)).accepted).toBe(false)
+      credits = 1
+      player.handlers.onWritable()
+      expect(end).not.toHaveBeenCalled()
+      credits = 1
+      player.handlers.onWritable()
+      expect(end).toHaveBeenCalledOnce()
+      player.handlers.onWritable()
+      expect(end).toHaveBeenCalledOnce()
+      expect(player.written.map((bytes) => bytes.readInt16LE(0))).toEqual([100, 200, 300])
+      expect(h.onStreamDrained).not.toHaveBeenCalled()
+      player.handlers.onDrained({ playedFrames: 1_440 })
+      expect(h.onStreamDrained).toHaveBeenCalledOnce()
+      expect(h.terminalFacts).toEqual([expect.objectContaining({ kind: 'playback-completed' })])
+    } finally { now.mockRestore() }
+  })
+
+  it.each(['abort', 'exit'] as const)('graceful待ち中の%sは保留音声を終端し、旧writable/drainedが次世代へ混入しない', async (terminal) => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(10_000)
+    try {
+      const h = makeHarness()
+      h.playback.pushStreamChunk(chunk(100))
+      await flush()
+      const old = h.players[0]
+      old.write = () => ({ kind: 'backpressure' })
+      expect(h.playback.pushStreamChunk(chunk(200)).accepted).toBe(true)
+      h.playback.endStream(false)
+      if (terminal === 'abort') h.playback.endStream(true)
+      else old.handlers.onExit({ reason: 'producer failed' })
+      expect(h.terminalFacts.at(-1)?.kind).toBe(terminal === 'abort' ? 'cancelled' : 'failed')
+      const doneBefore = h.onStreamDrained.mock.calls.length
+      now.mockReturnValue(10_501)
+      expect(h.playback.pushStreamChunk(chunk(300)).accepted).toBe(true)
+      await flush()
+      expect(h.players).toHaveLength(2)
+      old.handlers.onWritable()
+      old.handlers.onDrained({ playedFrames: 480 })
+      expect(h.players[1].written.map((bytes) => bytes.readInt16LE(0))).toEqual([300])
+      expect(h.players[1].ended).toBe(false)
+      expect(h.onStreamDrained).toHaveBeenCalledTimes(doneBefore)
+      h.playback.endStream(true)
+    } finally { now.mockRestore() }
+  })
+
   it('プレイヤー未起動でのendStream(false)は即時に完了扱い(音声未送出セッションのidle復帰)', async () => {
     const h = makeHarness()
     h.playback.endStream(false)

@@ -51,13 +51,14 @@ describe.skipIf(process.platform !== 'darwin')('S6-1 package, payload and engine
     expect(assertNinjaMicPackageRelease(fixture())).toEqual(release)
   })
   it.each([
-    { packageVersion: '0.1.0' }, { payloadBuild: '1' }, { payloadBuild: 2 }, { targetVersion: '0.1.0' }
+    { packageVersion: '0.1.0' }, { packageVersion: '0.1.1' },
+    { payloadBuild: '2' }, { payloadBuild: 3 }, { targetVersion: '0.1.1' }
   ])('rejects a stale or malformed package layer %#', changes => {
     expect(() => assertNinjaMicPackageRelease(fixture(changes))).toThrow(/differs from engine expectation/)
   })
 
   it('the real artifact build rejects a stale package with a valid hash before other commands', () => {
-    const expanded = fixture({ packageVersion: '0.1.0' })
+    const expanded = fixture({ packageVersion: '0.1.1' })
     const pkg = join(expanded, 'fixture.pkg')
     writeFileSync(pkg, 'synthetic package bytes')
     harness.packages.set(pkg, expanded)

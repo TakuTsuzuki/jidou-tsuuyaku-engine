@@ -37,6 +37,7 @@ export interface AudioSelfTestDeps {
   virtualMicCandidates: readonly string[]
   /** helperProcesses.createPcmPlayer('self-test', …)を注入する */
   createPlayer(handlers: {
+    onReady(): void
     onError(message: string): void
     onExit(info: { reason: string }): void
   }): SelfTestPlayerLike
@@ -51,7 +52,7 @@ export interface AudioSelfTestDeps {
   toneMs?: number
   /** 受信観測窓(既定700ms=旧rendererと同じ) */
   listenMs?: number
-  /** 受信AudioUnitの起動待ち上限。未準備のままトーンを捨てない。 */
+  /** 各送受信helperの起動待ち上限。未準備のままトーンを捨てない。 */
   readyTimeoutMs?: number
   /** 受信ピーク(int16絶対値)の合格閾値。既定655≒フルスケール2%(旧0.02と同値) */
   peakThreshold?: number
@@ -89,18 +90,22 @@ export async function runVirtualMicSelfTest(deps: AudioSelfTestDeps): Promise<Lo
   let peak = 0
   let observingTone = false
   let failed = false
-  let resolveReady!: (result: 'ready' | 'failed') => void
-  let readySettled = false
-  const ready = new Promise<'ready' | 'failed'>((resolve) => {
-    resolveReady = (result) => {
-      if (readySettled) return
-      readySettled = true
-      resolve(result)
-    }
-  })
+  let resolveFeedReady!: (ready: boolean) => void
+  let resolvePlayerReady!: (ready: boolean) => void
+  const feedReady = new Promise<boolean>((resolve) => { resolveFeedReady = resolve })
+  const playerReady = new Promise<boolean>((resolve) => { resolvePlayerReady = resolve })
   const fail = () => {
     failed = true
-    resolveReady('failed')
+    resolveFeedReady(false)
+    resolvePlayerReady(false)
+  }
+  const waitForReady = async (ready: Promise<boolean>): Promise<boolean> => {
+    const timeout = setTimeout(fail, deps.readyTimeoutMs ?? 2_000)
+    try {
+      return await ready && !failed
+    } finally {
+      clearTimeout(timeout)
+    }
   }
   const feed = deps.createFeed({
     onFrame: (frame) => {
@@ -111,19 +116,17 @@ export async function runVirtualMicSelfTest(deps: AudioSelfTestDeps): Promise<Lo
         if (a > peak) peak = a
       }
     },
-    onReady: () => resolveReady('ready'),
+    onReady: () => resolveFeedReady(true),
     onError: fail,
     onExit: fail
   })
-  const player = deps.createPlayer({ onError: fail, onExit: fail })
+  const player = deps.createPlayer({ onReady: () => resolvePlayerReady(true), onError: fail, onExit: fail })
   try {
     feed.start(name)
-    const timeout = setTimeout(() => resolveReady('failed'), deps.readyTimeoutMs ?? 2_000)
-    const readiness = await ready
-    clearTimeout(timeout)
-    if (readiness !== 'ready' || failed) return 'unavailable'
-    observingTone = true
+    if (!await waitForReady(feedReady)) return 'unavailable'
     player.start(name)
+    if (!await waitForReady(playerReady)) return 'unavailable'
+    observingTone = true
     if (player.write(selfTestTonePcm(TONE_RATE, deps.toneMs ?? 400)).kind !== 'admitted') {
       return 'unavailable'
     }

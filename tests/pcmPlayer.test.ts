@@ -47,6 +47,36 @@ describe('S33-4b PcmPlayer(audio-play --streamセッション)', () => {
     spawnMock.mockReset()
   })
 
+  it('raw再生の準備完了はspawnでなく実helperの成功通知から投影する', () => {
+    const child = fakeChild()
+    spawnMock.mockReturnValue(child)
+    const onReady = vi.fn()
+    const player = new PcmPlayer({ helperPath: '/tmp/audio-play', inputRate: 24_000, onReady })
+    player.start('NinjaMic 16ch')
+    expect(onReady).not.toHaveBeenCalled()
+    child.stderr.write('{"ok":true,"device":"NinjaMic 16ch","inputRate":24000}')
+    expect(onReady).not.toHaveBeenCalled()
+    child.stderr.write('\n')
+    expect(onReady).toHaveBeenCalledOnce()
+    player.abort()
+  })
+
+  it('abortした旧helperのcloseで遅着した準備通知を新helperへ流用しない', () => {
+    const old = fakeChild()
+    const current = fakeChild()
+    spawnMock.mockReturnValueOnce(old).mockReturnValueOnce(current)
+    const onReady = vi.fn()
+    const player = new PcmPlayer({ helperPath: '/tmp/audio-play', inputRate: 24_000, onReady })
+    player.start('NinjaMic 16ch')
+    old.stderr.write('{"ok":true,"device":"NinjaMic 16ch","inputRate":24000}')
+    player.start('NinjaMic 16ch')
+    old.emit('close', 0, null)
+    expect(onReady).not.toHaveBeenCalled()
+    current.stderr.write('{"ok":true,"device":"NinjaMic 16ch","inputRate":24000}\n')
+    expect(onReady).toHaveBeenCalledOnce()
+    player.abort()
+  })
+
   it('CORE-4 T116: 入力rateと厳密UID指定をaudio-playへ渡す', () => {
     const child = fakeChild()
     spawnMock.mockReturnValue(child)
@@ -106,11 +136,31 @@ describe('S33-4b PcmPlayer(audio-play --streamセッション)', () => {
     expect(player.isRunning()).toBe(true)
   })
 
-  it('production NinjaMic path consumes exact NMRD/NMAK bytes and never downgrades to raw PCM stdin', async () => {
+  it('通常NinjaMicはraw PCMをそのまま送信し、drainからnmwr成功を捏造しない', () => {
+    const child = fakeChild()
+    spawnMock.mockReturnValue(child)
+    const onDrained = vi.fn()
+    const player = new PcmPlayer({ helperPath: '/tmp/audio-play', inputRate: 24_000, onDrained })
+    try {
+      player.start('NinjaMic 16ch')
+      expect(spawnMock.mock.calls[0][1]).not.toContain('--descriptor-protocol-v1')
+      const pcm = Buffer.from([1, 0, 2, 0, 3, 0])
+      expect(player.write(pcm)).toEqual({ kind: 'admitted', backpressured: false })
+      expect(child.stdin.read()).toEqual(pcm)
+      player.end()
+      child.stderr.write('{"event":"drained","playedFrames":3}\n')
+      expect(onDrained).toHaveBeenCalledExactlyOnceWith({ playedFrames: 3 })
+    } finally {
+      player.abort()
+    }
+  })
+
+  it('explicit fixed NinjaMic path consumes exact NMRD/NMAK bytes and never downgrades to raw PCM stdin', async () => {
     const child = fakeChild(NINJAMIC_DESCRIPTOR_BYTES_V1 * 6)
     spawnMock.mockReturnValue(child)
     const drained = vi.fn()
-    const player = new PcmPlayer({ helperPath: '/tmp/audio-play', inputRate: 24_000, onDrained: drained })
+    const onReady = vi.fn()
+    const player = new PcmPlayer({ helperPath: '/tmp/audio-play', inputRate: 24_000, onDrained: drained, onReady, fixedDescriptorBridge: true })
     const readFrame = async (): Promise<Buffer> => {
       for (let turn = 0; turn < 30; turn++) {
         const bytes = child.stdin.read(NINJAMIC_DESCRIPTOR_BYTES_V1) as Buffer | null
@@ -147,8 +197,11 @@ describe('S33-4b PcmPlayer(audio-play --streamセッション)', () => {
     const open = await readFrame()
     expect(open.toString('ascii', 0, 4)).toBe('NMRD')
     expect(open.readUInt16LE(6)).toBe(1)
+    child.stderr.write('{"ok":true,"device":"NinjaMic 16ch","inputRate":24000}\n')
+    expect(onReady).not.toHaveBeenCalled()
     child.stdout.write(ack(open, 'route-ready', 0n))
     await new Promise<void>((resolveTurn) => setImmediate(resolveTurn))
+    expect(onReady).toHaveBeenCalledOnce()
 
     expect(player.write(Buffer.from(new Int16Array([0, 100, 200, 300]).buffer))).toMatchObject({ kind: 'admitted' })
     const data = await readFrame()
@@ -191,12 +244,12 @@ describe('S33-4b PcmPlayer(audio-play --streamセッション)', () => {
     })
   })
 
-  it('production fixed bridgeはrouted:falseのDATA counter proofをdrained成功へ代用しない', async () => {
+  it('explicit fixed bridgeはrouted:falseのDATA counter proofをdrained成功へ代用しない', async () => {
     const child = fakeChild(NINJAMIC_DESCRIPTOR_BYTES_V1 * 6)
     spawnMock.mockReturnValue(child)
     const drained = vi.fn()
     const onError = vi.fn()
-    const player = new PcmPlayer({ helperPath: '/tmp/audio-play', inputRate: 48_000, onDrained: drained, onError })
+    const player = new PcmPlayer({ helperPath: '/tmp/audio-play', inputRate: 48_000, onDrained: drained, onError, fixedDescriptorBridge: true })
     const readFrame = async (): Promise<Buffer> => {
       for (let turn = 0; turn < 30; turn++) {
         const bytes = child.stdin.read(NINJAMIC_DESCRIPTOR_BYTES_V1) as Buffer | null

@@ -2491,11 +2491,14 @@ driverは静止したRemoveの成功後にだけ枠を再利用する。再利�
 client ID 0の意味はSDKのConstants節で確認する。これはHost専用値であり、
 アプリwriterの所有証明には使わない。型がUInt32であることだけから許容範囲を推測しない。
 
-さらに実HALでは、入力専用clientにも混合後のWriteMixが届き、旧実装がそのclientを
-writerと誤認した。送信権はclientごとのMixOutputで扱い、混合後のcallbackから推定しない。
-SDK関数の直接呼出し試験だけではこの順序を再現できないため、入力readerを先に起動する
-実HAL試験を受入条件にする。16ch AVAudioFormatには明示的channel layoutが必要であり、
-形式の構築も実SDKで検証する。
+さらに実HALでは、入力専用clientにも混合後のWriteMixが届き、そのPIDをアプリの
+送信所有権と誤認していた。これをMixOutputへ変更すると実音声が通らなくなった。
+元のWriteMixへ戻すと同じ実機のPN音声が全sample一致で回復したため、WriteMixを維持し、
+full-mix contextと個別アプリの送達証明を区別する。SDK関数の直接呼出し試験だけで
+経路を置換せず、入力readerを先に起動して実音声を受信する試験を受入条件にする。
+16ch AVAudioFormatには明示的channel layoutが必要であり、形式構築も実SDKで検証する。
+通常の送話はmono PCMへ戻し、未実証のdescriptor所有権を開始条件にしない。
+リング満杯時はproducerへ背圧を返し、入力エラー・奇数byte終端・消費停止を正常drainへ変換しない。
 
 診断器にも同じ原則を適用する。設定・起動失敗で成功を報告せず、callbackなしを
 デジタル無音と区別し、診断前の音や途中失敗の前に測ったpeakを成功へ流用しない。

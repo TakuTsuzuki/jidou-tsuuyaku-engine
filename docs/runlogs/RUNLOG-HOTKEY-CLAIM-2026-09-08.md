@@ -355,3 +355,62 @@ Personal/Commercialはcompileだけでなく、最新native helper・Whisper資�
 証跡は`/tmp/ninjamic-personal-preflight.log`、`/tmp/ninjamic-commercial-preflight.log`。
 本体appの差し替え、単独発話実機、mergeは送話経路の解消まで保留。
 一時HAL probeのOS管理者認証待ちで、現時点の導入版/復元候補は上記e4c0737e…の通常32byte ABIである。
+
+
+### 元版との比較で復旧範囲を固定（2026-09-10）
+
+OWNERの指示に従い、アプリを変えずdriverだけを元の署名済み0.1.0へ戻して比較した。
+元版SHA `b0eab387a01026af9d1a5ab4dfffbf2ef3346a9693bdf8cb97adb331fe70c436`。
+UID501の実PN loopbackは94,464 matched frames / 1,511,424 samples一致、mismatch/dropout/nonfinite 0、
+latency 1,536 frames、peak 0.5でPASSした。一方、同じinstalled appの自己診断は失敗し、
+実installed helper＋fixed PcmPlayerを直接起動すると `invalid input format`→EOF→exit 1を再現した。
+したがってMixOutput変更によるdriver回帰と、アプリ側の形式・所有権bootstrapの問題を分けて修復する。
+
+一時probeのWriteMix到達564/MixOutput到達0はroot実行であり、user-modeのReadInput到達を
+証明しない。元版のuser-mode実音声と比較せず、ReadInput不良を断定してはいけない。
+旧app全体のdowngradeは採用せず、旧mono PCM経路だけを現appへ戻した。
+この経路はnmws/nmwdを開始条件にせず、local playbackを相手送達証明へ昇格しない。
+リング30秒・producer側の有界背圧・入力失敗の非0終了を維持する。
+5 RED→関連69 tests PASS。正規buildしたhelperと元driverで、reader2本＋自己診断readerを
+開いたままwriterを3回交代し、全回で実テスト音を受信した（virtualMic E2E PASS）。
+
+追加レビューで、背圧中にgraceful endすると受付済みの末尾をclearする反例を発見した。
+既存flush終端処理へまとめ、全pending→EOFの順を守る。取消は即破棄し、終了待ちの遅着と
+旧世代のwritable/drained通知を拒否する。1 RED→関連54 tests PASS。
+
+復旧候補driverは`6e40a3f`、0.1.2/build3。ReadInput/WriteMixへ戻し、client枠再利用・
+停止競合・volume変換の修正は保持した。Rust45 tests、実SDK C ABIの4,096 lifecycleと
+full-mix合成入出力PASS。アプリ所有権の保証を合成HAL contextの結果で代替しない。
+同梱pkgは別clean worktreeから生成し、SHA
+`55b57b45d7be2da3b1d076ce733c23b24a028d0bc9bfc880d7acb95cd75d839c`、
+unsigned-local / distributionAllowed=false。署名済み実機候補は
+`ec3dcb2a5dd71ec0aa73f9fc8503cc6b6e9e6b935df424e96d63933580a68ebc`。
+更新guardは既知0.1.0/build1と0.1.1/build2を受理し、未知/将来tupleを拒否する。
+
+証跡: `/tmp/ninjamic-restored-original-user-loopback.log`、
+`/tmp/ninjamic-installed-player-check.json`、`/tmp/ninjamic-original-driver-recovered-player-e2e.log`、
+`/tmp/ninjamic-raw-recovery-green.log`、`/tmp/ninjamic-raw-drain-green.log`、
+`/tmp/ninjamic-build3-sdk-green.log`。復旧版の実機と.app検証結果は以下に追記する。
+
+
+復旧版0.1.2を同Developer IDで導入し、既定入出力のUID保持とstrict署名一致を確認した。
+PN試験は92,928 frames / 1,486,848 samples一致、mismatch/dropout/nonfinite 0、peak 0.5でPASS。
+高負荷下の複数reader自己診断はno-signalだったが、全native単体試験の終了後は同一binaryで
+writer3回交代すべてPASSし、終了後nmwsもVacantだった。
+診断は再生helperの起動を待たず観測窓900msを開始していたため、遅い起動の合成反例を追加。
+実helperのraw起動成功通知（fixedではroute ACK）からonReadyを投影し、受信と再生の準備後だけ
+トーンと観測を開始する。窓や閾値は変更せず、準備timeout/途中失敗はunavailable。
+9 RED→関連35 tests・型検査PASS。実負荷下で遅れた正確な起動時刻は未測定であり、因果を断定しない。
+
+全体回帰は末尾欠落修正・更新版整合まで274 files / 2,539 tests PASS（既存7 skip）、型検査PASS。
+無制限worker時のaudioFeed fixture起動期限2秒はSIGKILLとなり、単独14件はPASS。
+期待値を変えずworker4で全体を再走して合格した。onReady追加後の関連検査は上記別記録である。
+初回.app buildのOWNER corpus gateはnative全回帰と並行してREDとなったため、
+全重い試験を止めて同じ基準で単独再走する。clock_skew 101.278msとdouble-talkの
+remote transcript/translation digest不一致を消して扱わず、初回logも保持する。
+フレーム欠落・翻訳失敗・process leak・外部送信・本文出力は0だった。
+
+証跡: `/tmp/ninjamic-build3-install.log`、`/tmp/ninjamic-build3-user-loopback.log`、
+`/tmp/ninjamic-build3-recovered-player-e2e.log`、`/tmp/ninjamic-build3-recovered-player-recheck.log`、
+`/tmp/ninjamic-selftest-player-ready-green.log`、`/tmp/ninjamic-recovery-final-tests.log`、
+`/tmp/ninjamic-recovery-personal-build.log`。

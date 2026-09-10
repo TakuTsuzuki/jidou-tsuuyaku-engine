@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const harness = vi.hoisted(() => ({
   installed: { CFBundleIdentifier: 'com.takutsuzuki.ninjamic', CFBundleVersion: '1', CFBundleShortVersionString: '0.1.0' } as Record<string, unknown> | null,
-  installedAfter: { CFBundleIdentifier: 'com.takutsuzuki.ninjamic', CFBundleVersion: '2', CFBundleShortVersionString: '0.1.1' } as Record<string, unknown> | null,
+  installedAfter: { CFBundleIdentifier: 'com.takutsuzuki.ninjamic', CFBundleVersion: '3', CFBundleShortVersionString: '0.1.2' } as Record<string, unknown> | null,
   readError: false,
   diagnosticsError: false,
   dialog: vi.fn(),
@@ -22,8 +22,9 @@ vi.mock('node:fs', async importOriginal => ({
 import { ensureDrivers } from '../src/main/audioSetup'
 
 const old = () => ({ CFBundleIdentifier: 'com.takutsuzuki.ninjamic', CFBundleVersion: '1', CFBundleShortVersionString: '0.1.0' })
-const target = () => ({ ...old(), CFBundleVersion: '2', CFBundleShortVersionString: '0.1.1' })
-const future = () => ({ ...old(), CFBundleVersion: '3', CFBundleShortVersionString: '0.1.2' })
+const previous = () => ({ ...old(), CFBundleVersion: '2', CFBundleShortVersionString: '0.1.1' })
+const target = () => ({ ...old(), CFBundleVersion: '3', CFBundleShortVersionString: '0.1.2' })
+const future = () => ({ ...old(), CFBundleVersion: '4', CFBundleShortVersionString: '0.1.3' })
 const installerCalls = () => harness.execFile.mock.calls.filter(([file]) => file === 'osascript')
 
 describe('S6-1 installed NinjaMic update ownership', () => {
@@ -66,7 +67,8 @@ describe('S6-1 installed NinjaMic update ownership', () => {
     return result
   }
 
-  it('updates the known old installed tuple only after explicit confirmation', async () => {
+  it.each([old(), previous()])('updates known installed tuple $CFBundleShortVersionString only after explicit confirmation', async installed => {
+    harness.installed = installed
     const result = await run()
     expect(harness.dialog).toHaveBeenCalledOnce()
     expect(installerCalls()).toHaveLength(1)
@@ -74,7 +76,8 @@ describe('S6-1 installed NinjaMic update ownership', () => {
     expect(harness.execFile.mock.calls.some(([file]) => file.endsWith('/ninjamic-diagnostics'))).toBe(true)
   })
 
-  it('Later keeps the pending issue and does not request administrator privileges', async () => {
+  it.each([old(), previous()])('Later keeps $CFBundleShortVersionString pending without administrator privileges', async installed => {
+    harness.installed = installed
     harness.dialog.mockResolvedValue({ response: 1 })
     const result = await run()
     expect(result.issue?.code).toBe('audio-output-setup')
@@ -113,8 +116,9 @@ describe('S6-1 installed NinjaMic update ownership', () => {
     expect(installerCalls()).toHaveLength(0)
   })
 
-  it('installer exit zero with the stale installed tuple is not setup success', async () => {
-    harness.installedAfter = old()
+  it.each([old(), previous()])('installer exit zero with stale $CFBundleShortVersionString is not setup success', async installed => {
+    harness.installed = installed
+    harness.installedAfter = installed
     const result = await run()
     expect(installerCalls()).toHaveLength(1)
     expect(result.issue?.code).toBe('audio-output-setup')

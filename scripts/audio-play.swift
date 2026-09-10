@@ -794,6 +794,54 @@ private func runFixedDescriptorIngress(
     }
 }
 
+private func receiveRawPcm(_ state: StreamPlayerState, inputFD: Int32 = STDIN_FILENO) {
+    let readChunk = 9_600 // 200ms @24k
+    var raw = Data(capacity: readChunk)
+    var carry: UInt8? = nil
+    while true {
+        var buf = [UInt8](repeating: 0, count: readChunk)
+        let n = read(inputFD, &buf, readChunk)
+        if n <= 0 {
+            if n < 0 {
+                if errno == EINTR || errno == EAGAIN { continue }
+                fail("raw PCM read failed: \(errno)")
+            }
+            if carry != nil { fail("odd PCM16 payload byte count") }
+            state.end()
+            return
+        }
+        raw.removeAll(keepingCapacity: true)
+        if let c = carry {
+            raw.append(c)
+            carry = nil
+        }
+        raw.append(contentsOf: buf[0..<n])
+        let completeBytes = raw.count - (raw.count % 2)
+        if completeBytes < raw.count { carry = raw[raw.count - 1] }
+        var samples = [Float]()
+        samples.reserveCapacity(completeBytes / 2)
+        raw.withUnsafeBytes { (ptr: UnsafeRawBufferPointer) in
+            var offset = 0
+            while offset + 1 < completeBytes {
+                let lo = UInt16(ptr[offset])
+                let hi = UInt16(ptr[offset + 1])
+                let value = Int16(bitPattern: (hi << 8) | lo)
+                samples.append(Float(value) / 32_768.0)
+                offset += 2
+            }
+        }
+        // Pause only the stdin producer. The render callback stays lock/wait-free,
+        // and the OS pipe propagates bounded backpressure to the sender.
+        let deadline = clock_gettime_nsec_np(CLOCK_MONOTONIC) + 5_000_000_000
+        while !state.push(samples) {
+            if clock_gettime_nsec_np(CLOCK_MONOTONIC) >= deadline {
+                fail("raw PCM backpressure: render did not consume the bounded ring")
+            }
+            usleep(1_000)
+        }
+    }
+}
+
 func runStreamMode(_ args: [String]) -> Never {
     // audio-play --stream <device> <inputRate> <prerollMs> <rePrerollMs> <rebufferAfterMs> <declickMs> <activityHangoverMs>
     guard args.count >= 4, let inputRate = Int(args[3]), inputRate > 0 else {
@@ -851,7 +899,7 @@ func runStreamMode(_ args: [String]) -> Never {
     let renderFrames = { (ms: Int) -> Int in max(0, ms * renderRate / 1000) }
 
     let state = StreamPlayerState(
-        capacity: 16 * 512,
+        capacity: descriptorProtocol ? 16 * 512 : renderRate * 30,
         channels: renderChannels,
         preroll: renderFrames(prerollMs),
         rePreroll: renderFrames(rePrerollMs),
@@ -898,7 +946,7 @@ func runStreamMode(_ args: [String]) -> Never {
     }
     let descriptorIdentity: NinjaMicDescriptorIdentity?
     var fixedFullToken: UInt64?
-    if device.name.lowercased().contains("ninjamic") {
+    if descriptorProtocol {
         let probeDeadline = Date().addingTimeInterval(2.0)
         while zeroProbeObserved.load() == 0, Date() < probeDeadline { usleep(1_000) }
         guard zeroProbeObserved.load() > 0 else {
@@ -962,53 +1010,11 @@ func runStreamMode(_ args: [String]) -> Never {
     }
 
     // stdin読み取り(ブロッキング)。PCM16LE mono → Float32
-    let payloadEvidence = PayloadEvidence()
     if !descriptorProtocol { DispatchQueue.global(qos: .userInteractive).async {
-        let readChunk = 9_600 // 200ms @24k
-        var raw = Data(capacity: readChunk)
-        var carry: UInt8? = nil
-        while true {
-            var buf = [UInt8](repeating: 0, count: readChunk)
-            let n = read(STDIN_FILENO, &buf, readChunk)
-            if n <= 0 {
-                if n < 0 && (errno == EINTR || errno == EAGAIN) { continue }
-                if carry != nil { fail("odd PCM16 payload byte count") }
-                payloadEvidence.finish()
-                state.end()
-                return
-            }
-            payloadEvidence.update(Data(buf[0..<n]))
-            raw.removeAll(keepingCapacity: true)
-            if let c = carry {
-                raw.append(c)
-                carry = nil
-            }
-            raw.append(contentsOf: buf[0..<n])
-            let completeBytes = raw.count - (raw.count % 2)
-            if completeBytes < raw.count { carry = raw[raw.count - 1] }
-            var samples = [Float]()
-            samples.reserveCapacity(completeBytes / 2)
-            raw.withUnsafeBytes { (ptr: UnsafeRawBufferPointer) in
-                var offset = 0
-                while offset + 1 < completeBytes {
-                    let lo = UInt16(ptr[offset])
-                    let hi = UInt16(ptr[offset + 1])
-                    let value = Int16(bitPattern: (hi << 8) | lo)
-                    samples.append(Float(value) / 32_768.0)
-                    offset += 2
-                }
-            }
-            guard state.push(samples) else {
-                emitLine(["ok": false, "error": "audio-play backpressure: fixed 16x512 ring capacity exhausted"])
-                payloadEvidence.finish()
-                state.end()
-                return
-            }
-        }
+        receiveRawPcm(state)
     } }
 
     // 250ms周期のposition報告+drained検知(mainの再生位置イベント=S15-2/S18-1の駆動源)
-    var descriptorFinalized = false
     let timer = DispatchSource.makeTimerSource(queue: .global(qos: .userInitiated))
     timer.schedule(deadline: .now() + .milliseconds(250), repeating: .milliseconds(250))
     timer.setEventHandler {
@@ -1021,30 +1027,6 @@ func runStreamMode(_ args: [String]) -> Never {
             "rebuffers": s.rebuffers,
         ])
         if s.drained && !descriptorProtocol {
-            if let identity = descriptorIdentity, !descriptorFinalized {
-                descriptorFinalized = true
-                guard let (payloadByteCount, payloadSha256) = payloadEvidence.snapshot() else {
-                    fail("payload evidence was not finalized")
-                }
-                do {
-                    let receipt = try finalizeNinjaMicDescriptor(
-                        device.id,
-                        identity: identity,
-                        payloadByteCount: payloadByteCount,
-                        payloadSha256: payloadSha256
-                    )
-                    emitLine([
-                        "event": "descriptor-begin",
-                        "ownerClientId": readLE(UInt32.self, from: receipt, at: 8),
-                        "ownerGeneration": readLE(UInt32.self, from: receipt, at: 12),
-                        "ownerProcessId": readLE(Int32.self, from: receipt, at: 16),
-                        "descriptorStartFrameCursor": String(readLE(UInt64.self, from: receipt, at: 48)),
-                    ])
-                    emitLine(["event": "write-receipt-v2", "bytesBase64": receipt.base64EncodedString()])
-                } catch {
-                    fail("NinjaMic descriptor FINALIZE failed: \(error)")
-                }
-            }
             emitLine(["event": "drained", "playedFrames": s.playedFrames])
             engine.stop()
             exit(0)
