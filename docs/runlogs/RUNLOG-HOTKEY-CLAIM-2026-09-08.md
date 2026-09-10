@@ -477,3 +477,21 @@ HALは連続区間を渡していたが、client940の15,780framesだけ受付�
 記録overflow/incompleteは0、音声helper残留0、既定入出力不変、終了後のdriver hash一致。
 証跡は`/tmp/ninjamic-mix-gap-user-decoded.json`、`/tmp/ninjamic-gap-user-tone.json`、
 `/tmp/ninjamic-gap-probe-user-run.log`。一時計測ABIは製品sourceへ入れていない。
+
+driver修復は0.1.3/build4 `eb9262f`に固定した。HAL装置全体のI/O世代と個別contextの
+資格診断を分け、正常な分割full-mixを受け付ける。PCM入力検証、mute、absolute frame tag、
+clockとrelease/acquireは維持した。境界4件のRED→GREEN、lastStop timeoutを含む50 Rust tests、
+SDK実ABI、独立レビューの証跡はdriver [VERIFICATION §14](../../../drivers/docs/VERIFICATION.md#14-2026-09-10ローカル修復の実機到達点)が所有する。
+
+engine `df734c3`の全体回帰は、通常実行権限で274 files / 2,550 tests PASS、7 skips。
+残るpackaging 2件は期待版4に対して旧素材3だったため失敗した。canonicalなdriver `eb9262f`から
+生成したpkgとlineageを反映するとpackaging全24件もPASSした。条件や期待値を緩和していない。
+最初のsandbox実行はSwift cache、Carbon、localhostアクセスの拒否で失敗しており、製品不具合の
+証拠として混同しない。ログは`/tmp/ninjamic-recovery-final-unit-unrestricted.log`と
+`/tmp/ninjamic-recovery-final-packaging.log`。
+
+今回のローカル修復appは、既存のPersonal正規exportにある`build-personal.sh`経路で生成する。
+素材・edition混入・lineage・preflight・署名検査はそのまま実行し、新たなgate skipは設けない。
+engineのOWNER corpus配布gateは前述の推論非決定性で未合格のまま残し、ローカル修復buildを
+公証済み配布や一般releaseの合格へ読み替えない。Personal exportは`df734c3`の435 managed files、
+digest `4e7d1487436e58dc4f36850c18654fb80d9788f70001fc18451c1fe32879d22e`を使用する。
