@@ -226,3 +226,124 @@ compile-only成果物は`dist/shortcuts/{personal,commercial}/out`、各ファ�
 動作本体bundleのSHA-256はPersonal `7f14fb778f5129cba33b70014655fbfb190ff17d1b15647cabce0d272f751268`、
 Commercial `f69afcd0a88fd892b7d384df74158a45b0a815dfa9b635b451809cab45d8b7f2`。
 これは署名済み配布appのhashではない。現インストール版は変更していない。
+
+
+## 2026-09-10 NinjaMicを含む起動・再接続の修復
+
+OWNERがドライバを含む製品全体の修復を依頼。17:27 JSTの実機再現では
+`audio-feed`が受信0 bytesで`AudioOutputUnitStart OSStatus 2003329396`を返し、
+coreaudiodもremote driverのStartIO失敗を記録した。入力専用AUHALでの一時probeも同じ失敗。
+当初の「NinjaMic起動エラー」はこの受信開始境界を指し、音声の完走は未確認だった。
+
+installed driver SHA `b0eab387a01026af9d1a5ab4dfffbf2ef3346a9693bdf8cb97adb331fe70c436`と
+旧開発buildを、SDKのC構造体でfactory→Initialize→Add/Start/Stop/Removeに通した。
+単発のABI試験は両方成功したが、ID 0、Remove後の同ID再登録、1,025回目の異ID登録を拒否した。
+実装上は33個目の同hash登録も拒否する。試験は隔離プロセス内で行い、物理マイクを開いていない。
+
+修復のdriver正本は`drivers`の`codex/ninjamic-lifecycle`（base `250603c`）。
+同時登録数で上限を管理し、静止したRemove後だけslotを再利用する。
+callback入口とadmission前後のgeneration照合、停止timeout完了前のStart拒否、
+旧Stopが新writerのreceiptを消さない解放順を、実経路の反例と独立レビューで確認した。
+UIDとnmws/nmwd/nmwr wire layoutは変更しない。
+
+初期調査ではclient ID 0受理を提案したが、SDK Constants節のHost専用定義を見落としていた。
+独立レビューで訂正し、engineのアプリwriterはID 0を拒否する元の境界を維持した。
+自己診断については、診断前の音・途中のfeed/player失敗・player異常終了を成功判定から除外した。
+診断メーターは全CoreAudio statusを検査し、callback未到着を実際の無音と区別する。
+既存のraw音声や会議本文を追加保存・外部送信していない。
+
+ローカル確認:
+
+- driver全41 tests、SDK同ID256回/異ID4,096回のlifecycle PASS。
+- driverの修正前反例、generation競合、停止再試行、receipt消去の反例はRED→GREEN。
+- native/TSの所有者検証と自己診断の5失敗経路をRED→GREEN。ID 0正例はSDK誤読と判明し、最終試験ではown PID/generationでも拒否する負例に訂正する。
+- monitor 29 testsと4ガード変異を確認。
+- engine全269 files / 2,471 tests PASS、既存7 skip（`/tmp/ninjamic-engine-full.log`）。
+- 追加した複数reader＋writer交代の実HAL試験は、旧installed driverで起動エラーを再現してRED。
+
+署名前の検証済みdriver binary SHAは
+`c46fd645238c87994c3ebbe693577453cd1a457319bf0ce90008edaa49c4357e`。
+OWNERは同じDeveloper IDでのローカル署名・差し替え・CoreAudio再起動を明示承認。
+旧driverは`/tmp/ninjamic-rollback.json`記載先へ保存し、元SHA一致を確認した。
+**この段階では修正版の実HAL完走をまだPASSにしていない。導入後の結果を以下へ追記する。**
+
+詳細証跡は`/tmp/ninjamic-startio-independent-review.md`、
+`/tmp/ninjamic-startio-probe-results.json`、`/tmp/ninjamic-lifecycle-sdk-green.log`、
+`/tmp/shortcut-audio-monitor-evidence.md`。恒久再実行入口はdriverの
+`mac/harness/run-client-lifecycle.sh`とengineの`tests/e2e/virtualMic.e2e.ts`、
+`tests/e2e/standaloneSpeech.e2e.ts`である。
+
+
+### 導入後の追加切り分け
+
+OWNER承認後に同Developer IDで署名し、HALへ差し替えてCoreAudioを再起動した。
+中間driverの導入hashは`a2652f9db1fd57d1c5883c9b8a0fc99cf14cbe95bcc3d8be9a32f81bc9887c38`。
+`audio-feed`の入力開始が成功し、入力専用AUHALでも2秒間に54,400 bytes受信した。
+一方、実通し試験が次に到達した再生側で16ch形式の生成失敗を検出した。
+AVAudioFormatはchannel数だけのinitializerでは2ch超を受理しないため、実SDKの反例を追加し、
+DiscreteInOrderを明示した。raw入力も不要な出力接続を外した。
+
+その後、入力専用clientだけで`nmws`がOwnedになり、同readerのPIDと増加counterを返すことを実測した。
+WriteMixをアプリwriterの起点とする前提が誤っていた。実HALの混合後callbackは
+input-only clientでも駆動される。これを直接反例化した`virtualMic.e2e.ts`は
+「readerのみならVacant」でREDとなり、clientごとのMixOutputへ修復を進めた。
+
+また、音量はscalar 0.35340774 / −41.3819046 dB、入力PNの0.5に対するpeakは
+0.004264566だった。値はgain倍と一致し、全信号が0だったという推定を訂正した。
+既存ハーネスのmatched=0はprefix未検出時の結果であり、無音の証明ではない。
+ハーネスはdirectionを明示し、peak/nonzero/nonfiniteを記録するようにした。
+NinjaMicだけを標準音量1へ修復後、2秒の16ch PNはlatency 1,536 frames、
+1,511,424 samples一致・mismatch 0・dropout 0でPASSした（現在の物理入出力設定は保持）。
+volume変換propertyが読み書きと異なる二次曲線だった不整合も確認した。
+OSがこの変換順を使って音量を低下させたという因果までは未観測である。
+
+証跡: `/tmp/ninjamic-input-only-after-install.json`、
+`/tmp/ninjamic-input-only-diagnostics.json`、`/tmp/ninjamic-reader-ownership-red.log`、
+`/tmp/ninjamic-volume-current.json`、`/tmp/ninjamic-direction-unity-loopback.log`。
+追加native/自己診断/Personal公開境界の7 files / 90 tests PASS。
+最終driverでの複数reader・送信交代・単独発話の結果は次段で記録する。
+
+
+### 0.1.1導入・更新境界と残る実音声失敗
+
+0.1.1/build2の通常版を同Developer IDで導入し、署名のstrict検証と既定入出力の保持を確認した。
+導入済みbinary SHAは`e4c0737e2ffdd6f982be8db80433a0117c97d34820ed6f12ca783121751caffd`。
+実HALでreaderのみのnmwsはVacantとなったが、続くaudio-playは
+`nmws writer is not owned`で停止した。raw IOProcの2秒試験も
+emittedFrames 96,256に対しcapturePeak 0でRED。MixOutputの到達とclaim前の拒否を
+区別するcontent-free一時probeで切り分ける。入力開始回復を送話完走と同一視しない。
+証跡は`/tmp/ninjamic-reader-ownership-final.log`、`/tmp/ninjamic-final-native-loopback.log`。
+
+更新機構はbundle IDだけを見て旧版を見逃す欠陥を修復した。driver Info.plistの版を
+engineへ投影し、確認前後・installer直前・実pkg生成と配布入口で同じtupleを照合する。
+関連engine 6 files / 65 tests、driver guard 17例、実pkg verifier 6例がPASS。
+配布fixtureも2正常経路、95負例、rollback precommit保存9例、rollback 2経路がPASSし、
+独立レビューで追加重大所見なし。これは外部署名broker、公証、実音声の合格ではない。
+証跡は`/tmp/ninjamic-update-driver-factory-green.log`。
+
+
+### コーパス試験の時刻計測
+
+既存4ファイルのOWNER承認済みローカル試験は、silent-near-endのみclock_skew 15.491166 msでRED、
+double-talkはPASSだった。外部送信0、フレーム欠落0、翻訳失敗0。
+調査すると、二つのsendAudio完了後の時刻差を入力受付差として扱っており、
+後段の同期処理時間を誤加算する一方、先段の処理で実際に生じた受付差を見逃していた。
+既存playPairを既存libへ移して直接試験し、実際の入口時刻へ計測を揃えた。
+合成の偽陽性/見逃し2件でRED→GREEN、関連19 testsと合成2シナリオ・型検査PASS。
+5 msの基準は維持。実ファイルの再走はまだで、15.49 msを生じたOS/GC等の原因も未確定である。
+証跡は`/tmp/ninjamic-corpus-clock-review.md`。
+
+### ビルドとパッケージの検証
+
+通常driverソースは`5085fc8`へcheckpointし、別worktreeから正規materializerで
+0.1.1/build2のローカルunsigned pkgを生成した。系譜・実payloadの版検査PASS。
+pkg SHAは`c208f8696b8fb877970f21dec275ee0beb50cdf36d893894fef61c34afbe6c9e`、
+`distributionAllowed=false`。署名済み導入候補には触れていない。
+Personal/Commercialの最新sourceコンパイルとtypecheckはPASS。
+配布appの更新と単独発話の実音声完走は未完であり、マージも保留する。
+
+最新pkgを同梱した全回帰は273 files / 2,522 tests PASS、既存7 skip
+（`/tmp/ninjamic-engine-final-regression.log`）。途中で見つかった2件は、
+初期snapshot未取得中の無効selectを操作するUIテストと、native fixtureの2秒起動期限だった。
+それぞれ順序制御・合成起動遅延でRED→GREENを確認し、製品の期待値を緩めず修正した。
+文書検査は既存server見出し参照切れ1件でFAIL、本変更の追加違反なし。

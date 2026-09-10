@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { assertNinjaMicPackageRelease } from './check-ninjamic-release.mjs'
 
 if (process.argv.length !== 2) throw new Error('materialize-ninjamic-pkg.mjs accepts no arguments')
 const engineRoot = resolve(import.meta.dirname, '..')
@@ -30,6 +31,7 @@ const checker = resolve(engineRoot, 'scripts/check-ninjamic-pkg-lineage.mjs')
 if (existsSync(pkgDestination) || existsSync(manifestDestination)) {
   if (!existsSync(pkgDestination) || !existsSync(manifestDestination)) throw new Error('NinjaMic package lineage is partial')
   execFileSync(process.execPath, [checker], { cwd: engineRoot, stdio: 'inherit' })
+  assertNinjaMicPackageRelease(pkgDestination)
   const existing = JSON.parse(readFileSync(manifestDestination, 'utf8'))
   if (existing.driversCommitSha !== driversCommitSha || existing.packageScriptSha256 !== packageScriptSha256) {
     throw new Error('NinjaMic package lineage is stale for the current drivers source')
@@ -45,6 +47,7 @@ if (readdirSync(destinationRoot).length !== 0) throw new Error('vendor/drivers c
 execFileSync('/bin/bash', [packageScript], { cwd: driversRoot, stdio: 'inherit', env: process.env })
 if (git(driversRoot, ['status', '--porcelain', '--untracked-files=all']) !== '') throw new Error('drivers build mutated tracked or unignored source state')
 const builtPkg = resolve(driversRoot, 'mac/build/NinjaMic.pkg')
+assertNinjaMicPackageRelease(builtPkg)
 const pkg = readFileSync(builtPkg)
 const packageSha256 = createHash('sha256').update(pkg).digest('hex')
 const signatureProbe = spawnSync('/usr/sbin/pkgutil', ['--check-signature', builtPkg], { encoding: 'utf8' })

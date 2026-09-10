@@ -390,12 +390,10 @@ describe('S33-4b PcmPlayer(audio-play --streamセッション)', () => {
     expect(helper).not.toContain('UInt32(data.count), bytes.baseAddress!')
   })
 
-  it('drivers actual first-WRITE_MIX contractへzero-only probe→nmws/PID validation→route-readyの順でbindする', () => {
+  it('native helperはzero-only probe→nmws/PID validation→route-readyの順でbindする', () => {
     const helper = readFileSync(resolve('scripts/audio-play.swift'), 'utf8')
-    const driver = readFileSync(resolve('../drivers/mac/ninjamic/src/ffi.rs'), 'utf8')
-    expect(driver).toContain('StartIO issues a slot token but never claims global ownership')
-    expect(driver).toContain('first validated IO_WRITE_MIX performs the one allowed owner CAS')
-    expect(driver).toContain('compare_exchange(NO_WRITER, guard.token')
+    // Driver ownership is verified through its SDK harness and real HAL tests.
+    // A comment in another checkout cannot establish callback semantics.
     const callbackGate = helper.indexOf('if validatedFullToken.load() == 0')
     const zeroFill = helper.indexOf('memset(data, 0', callbackGate)
     const userPull = helper.indexOf('state.pull(', callbackGate)
@@ -420,7 +418,7 @@ describe('S33-4b PcmPlayer(audio-play --streamセッション)', () => {
     expect(pidValidation).toBeLessThan(tokenPublish)
     expect(tokenPublish).toBeLessThan(routeReady)
 
-    const actualContractHolds = (helperSource: string, driverSource: string): boolean => {
+    const helperBootstrapOrderHolds = (helperSource: string): boolean => {
       const gate = helperSource.indexOf('if validatedFullToken.load() == 0')
       const zero = helperSource.indexOf('memset(data, 0', gate)
       const pull = helperSource.indexOf('state.pull(', gate)
@@ -435,15 +433,13 @@ describe('S33-4b PcmPlayer(audio-play --streamセッション)', () => {
       const fixedBlock = helperSource.slice(fixedStart, fixedEnd)
       const finalize = fixedBlock.indexOf('receipt = try finalizeNinjaMicDescriptor(')
       const receipt = fixedBlock.indexOf('"event": "write-receipt-v2"', finalize)
-      const ownerCas = driverSource.indexOf('compare_exchange(NO_WRITER, guard.token')
-      return [gate, zero, pull, start, wait, begin, validatePid, publish, ready, finalize, receipt, ownerCas]
+      return [gate, zero, pull, start, wait, begin, validatePid, publish, ready, finalize, receipt]
         .every((index) => index >= 0) && zero < pull && start < wait && wait < begin &&
         begin < validatePid && validatePid < publish && publish < ready && finalize < receipt
     }
-    expect(actualContractHolds(helper, driver)).toBe(true)
-    expect(actualContractHolds(helper.replace('memset(data, 0', 'removedZeroFill('), driver)).toBe(false)
-    expect(actualContractHolds(helper.replace('try beginNinjaMicDescriptor(', 'try removedNmwdBegin('), driver)).toBe(false)
-    expect(actualContractHolds(helper.replace('receipt = try finalizeNinjaMicDescriptor(', 'receipt = try removedNmwdFinalize('), driver)).toBe(false)
-    expect(actualContractHolds(helper, driver.replace('compare_exchange(NO_WRITER, guard.token', 'removedOwnerCas('))).toBe(false)
+    expect(helperBootstrapOrderHolds(helper)).toBe(true)
+    expect(helperBootstrapOrderHolds(helper.replace('memset(data, 0', 'removedZeroFill('))).toBe(false)
+    expect(helperBootstrapOrderHolds(helper.replace('try beginNinjaMicDescriptor(', 'try removedNmwdBegin('))).toBe(false)
+    expect(helperBootstrapOrderHolds(helper.replace('receipt = try finalizeNinjaMicDescriptor(', 'receipt = try removedNmwdFinalize('))).toBe(false)
   })
 })

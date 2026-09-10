@@ -1,6 +1,5 @@
 {
   "Initial setup": "初始设置",
-  "Update the virtual microphone driver to its production identity": "将虚拟麦克风驱动更新为正式版标识",
   "Install the virtual microphone driver": "安装虚拟麦克风驱动程序",
   "This installs the virtual microphone that delivers interpreted AI speech to your meeting app.\nmacOS will ask for an administrator password.": "安装用于向会议应用传送 AI 口译语音的虚拟麦克风。\nmacOS 将要求输入管理员密码。",
   "Install": "安装",
@@ -733,5 +732,8 @@
   "Release the keys.": "请松开按键。",
   "Restore previous key assignments": "恢复以前更改的按键分配",
   "Closes the window. Speech continues.": "仅关闭窗口，发言会继续。",
-  "Virtual microphone not found. Check audio settings in the main window.": "未找到虚拟麦克风，请在主窗口检查音频设置。"
+  "Virtual microphone not found. Check audio settings in the main window.": "未找到虚拟麦克风，请在主窗口检查音频设置。",
+  "Update the virtual microphone driver": "更新虚拟麦克风驱动程序",
+  "Update": "更新",
+  "Audio will pause briefly while the driver restarts.": "驱动程序重启期间，音频会短暂中断。"
 }

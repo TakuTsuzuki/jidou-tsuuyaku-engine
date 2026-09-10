@@ -1,6 +1,5 @@
 {
   "Initial setup": "शुरुआती सेटअप",
-  "Update the virtual microphone driver to its production identity": "वर्चुअल माइक्रोफ़ोन ड्राइवर को उसकी प्रोडक्शन पहचान पर अपडेट करें",
   "Install the virtual microphone driver": "वर्चुअल माइक्रोफ़ोन ड्राइवर इंस्टॉल करें",
   "This installs the virtual microphone that delivers interpreted AI speech to your meeting app.\nmacOS will ask for an administrator password.": "इससे वर्चुअल माइक्रोफ़ोन इंस्टॉल होगा, जो AI की अनूदित आवाज़ आपके मीटिंग ऐप तक पहुँचाता है।\nmacOS एडमिनिस्ट्रेटर का पासवर्ड माँगेगा।",
   "Install": "इंस्टॉल करें",
@@ -733,5 +732,8 @@
   "Release the keys.": "कुंजियाँ छोड़ दें।",
   "Restore previous key assignments": "पिछले कुंजी आवंटन बहाल करें",
   "Closes the window. Speech continues.": "विंडो बंद होती है। बोलना जारी रहता है।",
-  "Virtual microphone not found. Check audio settings in the main window.": "वर्चुअल माइक्रोफ़ोन नहीं मिला। मुख्य विंडो में ऑडियो सेटिंग जाँचें।"
+  "Virtual microphone not found. Check audio settings in the main window.": "वर्चुअल माइक्रोफ़ोन नहीं मिला। मुख्य विंडो में ऑडियो सेटिंग जाँचें।",
+  "Update the virtual microphone driver": "वर्चुअल माइक्रोफ़ोन ड्राइवर अपडेट करें",
+  "Update": "अपडेट करें",
+  "Audio will pause briefly while the driver restarts.": "ड्राइवर के पुनः शुरू होने के दौरान ऑडियो थोड़ी देर रुकेगा।"
 }

@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
 import { describe, expect, it } from 'vitest'
 import { readCompositionRoot } from './helpers/compositionRoot'
+import { assertNinjaMicPackageRelease } from '../scripts/check-ninjamic-release.mjs'
+import ninjaMicRelease from '../src/shared/generated/ninjaMicRelease.json'
 
 /**
  * S30-16(AP-17): 配布設定の実在検証。
@@ -577,6 +579,7 @@ exit 0
     'S6-1: 同梱NinjaMic pkgは個人ownerの永久IDで、旧IDはcleanup scriptにだけ残る',
     () => {
       const pkg = join(root, 'vendor/drivers/NinjaMic.pkg')
+      expect(assertNinjaMicPackageRelease(pkg)).toEqual(ninjaMicRelease)
       const dir = mkdtempSync(join(tmpdir(), 'ninjamic-pkg-identity-'))
       const expanded = join(dir, 'expanded')
       try {
@@ -589,8 +592,10 @@ exit 0
 
         const preinstall = readFileSync(join(expanded, 'Scripts/preinstall'), 'utf8')
         const postinstall = readFileSync(join(expanded, 'Scripts/postinstall'), 'utf8')
-        expect(preinstall).toContain('com.takutsuzuki.ninjamic')
-        expect(preinstall).toContain('refusing to replace foreign')
+        expect(preinstall).toContain('check-install-target.sh')
+        const installPolicy = readFileSync(join(expanded, 'Scripts/check-install-target.sh'), 'utf8')
+        expect(installPolicy).toContain('com.takutsuzuki.ninjamic')
+        expect(installPolicy).toContain('refusing to replace foreign')
         expect(postinstall).toContain('pkgutil --forget "$LEGACY_RECEIPT"')
         expect(postinstall).toContain('jp.ninja.ninjamic')
       } finally {

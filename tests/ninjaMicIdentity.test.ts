@@ -19,14 +19,25 @@ describe('S6-1 NinjaMic permanent identity migration', () => {
   })
 
   it.each([
-    [{ bundleId: NINJAMIC_BUNDLE_ID, ninjaMicDevicePresent: true, fallbackDevicePresent: false }, 'none'],
-    [{ bundleId: NINJAMIC_BUNDLE_ID, ninjaMicDevicePresent: false, fallbackDevicePresent: false }, 'repair'],
-    [{ bundleId: 'jp.ninja.ninjamic', ninjaMicDevicePresent: true, fallbackDevicePresent: false }, 'migrate'],
-    [{ bundleId: 'jp.ninja.ninjamic', ninjaMicDevicePresent: false, fallbackDevicePresent: false }, 'migrate'],
-    [{ bundleId: null, ninjaMicDevicePresent: false, fallbackDevicePresent: true }, 'none'],
-    [{ bundleId: null, ninjaMicDevicePresent: false, fallbackDevicePresent: false }, 'install'],
-    [{ bundleId: 'com.someone.else', ninjaMicDevicePresent: false, fallbackDevicePresent: false }, 'block']
-  ] as const)('plans every identity/device branch %#', (input, expected) => {
-    expect(planNinjaMicInstall(input)).toBe(expected)
+    [{ bundleId: NINJAMIC_BUNDLE_ID, build: '2', version: '0.1.1' }, true, 'none'],
+    [{ bundleId: NINJAMIC_BUNDLE_ID, build: '2', version: '0.1.1' }, false, 'repair'],
+    [{ bundleId: NINJAMIC_BUNDLE_ID, build: '1', version: '0.1.0' }, true, 'update'],
+    [{ bundleId: NINJAMIC_BUNDLE_ID, build: '1', version: '0.1.0' }, false, 'update'],
+    [{ bundleId: 'jp.ninja.ninjamic', build: '1', version: '0.1.0' }, true, 'migrate'],
+    [{ bundleId: 'jp.ninja.ninjamic', build: '1', version: '0.1.0' }, false, 'migrate'],
+    [{ bundleId: NINJAMIC_BUNDLE_ID, build: '3', version: '0.1.2' }, true, 'block'],
+    [{ bundleId: NINJAMIC_BUNDLE_ID, build: '3', version: '0.1.2' }, false, 'block'],
+    [{ bundleId: NINJAMIC_BUNDLE_ID, build: '2', version: '0.1.0' }, false, 'block'],
+    [{ bundleId: NINJAMIC_BUNDLE_ID, build: '', version: '0.1.1' }, false, 'block'],
+    [{ bundleId: 'jp.ninja.ninjamic', build: '3', version: '0.1.2' }, false, 'block'],
+    [{ bundleId: 'com.someone.else', build: '1', version: '0.1.0' }, false, 'block'],
+    [{ bundleId: '<unreadable>', build: '', version: '' }, false, 'block'],
+    [null, false, 'install']
+  ] as const)('plans a complete identity/version tuple without downgrading %#', (installed, present, expected) => {
+    expect(planNinjaMicInstall({ installed, ninjaMicDevicePresent: present, fallbackDevicePresent: false })).toBe(expected)
+  })
+
+  it('preserves a user-installed fallback only when NinjaMic is absent', () => {
+    expect(planNinjaMicInstall({ installed: null, ninjaMicDevicePresent: false, fallbackDevicePresent: true })).toBe('none')
   })
 })

@@ -4,6 +4,7 @@ import {
   decodeNinjaMicWriteReceiptV2,
   NINJAMIC_WRITE_RECEIPT_V2_BYTES
 } from '../../src/main/audio/NinjaMicWriteReceiptV2'
+import { decodeNinjaMicWriterDiagnosticsV1 } from '../../src/main/audio/NinjaMicWriterDiagnostics'
 
 const receiptBytes = (): Uint8Array => {
   const bytes = new Uint8Array(NINJAMIC_WRITE_RECEIPT_V2_BYTES)
@@ -25,6 +26,43 @@ const receiptBytes = (): Uint8Array => {
 }
 
 describe('P23 nmwr/v2 proposed payload receipt consumer', () => {
+  it('keeps Vacant nmws zero fields readable without treating them as a writer receipt', () => {
+    const bytes = new Uint8Array(32)
+    const view = new DataView(bytes.buffer)
+    view.setUint32(0, 1, true)
+    view.setUint32(4, 32, true)
+    expect(decodeNinjaMicWriterDiagnosticsV1(bytes)).toMatchObject({
+      phase: 'Vacant', ownerClientId: 0, ownerGeneration: 0, ownerProcessId: 0,
+      committedFrameCounter: 0n
+    })
+  })
+
+  it.each([1, 0xffff_ffff])('accepts HAL client ID %i and still binds the generation', (clientId) => {
+    const bytes = receiptBytes()
+    new DataView(bytes.buffer).setUint32(8, clientId, true)
+    const receipt = decodeNinjaMicWriteReceiptV2(bytes)
+    expect(receipt.ownerClientId).toBe(clientId)
+    expect(correlateNinjaMicPayloadV2(receipt, { kind: 'receipt-v2', receipt }).kind).toBe('payload-committed')
+    expect(correlateNinjaMicPayloadV2({ ...receipt, ownerGeneration: 10 }, { kind: 'receipt-v2', receipt }))
+      .toEqual({ kind: 'not-confirmed', reason: 'receipt-mismatch' })
+  })
+
+  it('rejects reserved HAL host ID zero even with its own PID and a nonzero generation', () => {
+    const bytes = receiptBytes()
+    const view = new DataView(bytes.buffer)
+    view.setUint32(8, 0, true)
+    view.setInt32(16, process.pid, true)
+    expect(() => decodeNinjaMicWriteReceiptV2(bytes)).toThrow('nmwr-v2-invariant')
+  })
+
+  it.each([{ offset: 12, value: 0 }, { offset: 16, value: 0 }, { offset: 16, value: -1 }])(
+    'rejects an unowned generation or invalid process: $offset/$value', ({ offset, value }) => {
+      const bytes = receiptBytes()
+      new DataView(bytes.buffer).setInt32(offset, value, true)
+      expect(() => decodeNinjaMicWriteReceiptV2(bytes)).toThrow('nmwr-v2-invariant')
+    }
+  )
+
   it('binds a full writer/helper/route/descriptor token plus payload length and SHA-256', () => {
     const receipt = decodeNinjaMicWriteReceiptV2(receiptBytes())
     expect(correlateNinjaMicPayloadV2({

@@ -1,6 +1,5 @@
 {
   "Initial setup": "Configuração inicial",
-  "Update the virtual microphone driver to its production identity": "Atualizar o driver do microfone virtual para a identidade de produção",
   "Install the virtual microphone driver": "Instalar o driver do microfone virtual",
   "This installs the virtual microphone that delivers interpreted AI speech to your meeting app.\nmacOS will ask for an administrator password.": "O microfone virtual envia a voz traduzida pela IA ao seu app de reuniões.\nO macOS pedirá uma senha de administrador para a instalação.",
   "Install": "Instalar",
@@ -733,5 +732,8 @@
   "Release the keys.": "Solte as teclas.",
   "Restore previous key assignments": "Restaurar atribuições anteriores",
   "Closes the window. Speech continues.": "Fecha a janela. A fala continua.",
-  "Virtual microphone not found. Check audio settings in the main window.": "Microfone virtual não encontrado. Verifique as configurações de áudio na janela principal."
+  "Virtual microphone not found. Check audio settings in the main window.": "Microfone virtual não encontrado. Verifique as configurações de áudio na janela principal.",
+  "Update the virtual microphone driver": "Atualizar o driver do microfone virtual",
+  "Update": "Atualizar",
+  "Audio will pause briefly while the driver restarts.": "O áudio será interrompido brevemente enquanto o driver reinicia."
 }

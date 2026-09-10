@@ -14,6 +14,9 @@ function makeDeps(devices: Array<{ name: string; inputs: number; outputs: number
   written: Buffer[]
   emitReady(): void
   emitError(message: string): void
+  emitPlayerError(message: string): void
+  emitPlayerExit(): void
+  emitExit(): void
   emitFrame(frame: ArrayBuffer): void
 } {
   const playerStarts: string[] = []
@@ -23,18 +26,27 @@ function makeDeps(devices: Array<{ name: string; inputs: number; outputs: number
     onFrame(frame: ArrayBuffer): void
     onReady?(): void
     onError(message: string): void
+    onExit(info: { reason: string; uptimeMs: number }): void
   } | null = null
+  let playerError: ((message: string) => void) | undefined
+  let playerExit: ((info: { reason: string }) => void) | undefined
   return {
     playerStarts,
     feedStarts,
     written,
     emitReady: () => feedHandlers?.onReady?.(),
     emitError: (message) => feedHandlers?.onError(message),
+    emitPlayerError: (message) => playerError?.(message),
+    emitPlayerExit: () => playerExit?.({ reason: 'SIGKILL' }),
+    emitExit: () => feedHandlers?.onExit({ reason: 'device-lost', uptimeMs: 10 }),
     emitFrame: (frame) => feedHandlers?.onFrame(frame),
     deps: {
       deviceStatus: async () => ({ devices, defaultInput: 'mic' }),
       virtualMicCandidates: ['NinjaMic 16ch', 'BlackHole 16ch'],
-      createPlayer: () => ({
+      createPlayer: (handlers) => {
+        playerError = handlers.onError
+        playerExit = handlers.onExit
+        return {
         start: (device: string) => playerStarts.push(device),
         write: (frame: ArrayBuffer | Buffer) => {
           written.push(Buffer.isBuffer(frame) ? frame : Buffer.from(frame))
@@ -43,7 +55,7 @@ function makeDeps(devices: Array<{ name: string; inputs: number; outputs: number
         end: () => {},
         abort: () => {},
         isRunning: () => true
-      }),
+      } },
       createFeed: (handlers) => {
         feedHandlers = handlers as typeof feedHandlers
         return {
@@ -63,6 +75,26 @@ const vmicDevices = [
 ]
 
 describe('S6-7 runVirtualMicSelfTest(main所有のループバック自己診断)', () => {
+  it('診断トーンを送る前に届いた音声を診断成功へ流用しない', async () => {
+    const h = makeDeps(vmicDevices)
+    const result = runVirtualMicSelfTest(h.deps)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    h.emitFrame(new Int16Array(160).fill(5_000).buffer)
+    h.emitReady()
+    await expect(result).resolves.toBe('no-signal')
+  })
+
+  it.each(['emitError', 'emitPlayerError', 'emitExit', 'emitPlayerExit'] as const)('%s: 受信後でも診断途中の失敗を成功にしない', async (failure) => {
+    const h = makeDeps(vmicDevices)
+    const result = runVirtualMicSelfTest(h.deps)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    h.emitReady()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    h.emitFrame(new Int16Array(160).fill(5_000).buffer)
+    h[failure]('audio device failed')
+    await expect(result).resolves.toBe('unavailable')
+  })
+
   it('テストトーンを仮想マイク出力へ再生し、同じ仮想マイク入力で受信できたらok', async () => {
     const h = makeDeps(vmicDevices)
     const resultPromise = runVirtualMicSelfTest(h.deps)
@@ -97,6 +129,7 @@ describe('S6-7 runVirtualMicSelfTest(main所有のループバック自己診断
     const resultPromise = runVirtualMicSelfTest(h.deps)
     await new Promise((resolve) => setTimeout(resolve, 0))
     h.emitReady()
+    await new Promise(resolve => setTimeout(resolve, 0))
     h.emitFrame(new Int16Array(160).fill(96).buffer as ArrayBuffer)
     await expect(resultPromise).resolves.toBe('ok')
   })

@@ -198,6 +198,7 @@ private func currentNinjaMicWriterDiagnostics(_ device: AudioDeviceID) throws ->
         generation: readLE(UInt32.self, from: data, at: 16),
         processId: readLE(Int32.self, from: data, at: 20)
     )
+    // Client ID zero is reserved for HAL host requests, never an app IO client.
     guard token.clientId != 0, token.generation != 0, token.processId == getpid() else {
         throw DeviceResolutionError("nmws writer token does not belong to this helper")
     }
@@ -865,10 +866,15 @@ func runStreamMode(_ args: [String]) -> Never {
           AudioUnitSetProperty(outUnit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &devId, UInt32(MemoryLayout<AudioDeviceID>.size)) == noErr
     else { fail("failed to bind output device") }
 
-    guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(renderRate),
-                                     channels: AVAudioChannelCount(renderChannels), interleaved: false) else {
-        fail("invalid input format")
+    // AVAudioFormat's channels-only initializer rejects >2 channels. The fixed
+    // bridge needs all 16 discrete channels in order, without a speaker downmix.
+    let layoutTag = renderChannels == 1 ? kAudioChannelLayoutTag_Mono
+        : kAudioChannelLayoutTag_DiscreteInOrder | AVAudioChannelCount(renderChannels)
+    guard let layout = AVAudioChannelLayout(layoutTag: layoutTag) else {
+        fail("invalid input channel layout")
     }
+    let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(renderRate),
+                               interleaved: false, channelLayout: layout)
     let validatedFullToken = AtomicInt64()
     let zeroProbeObserved = AtomicInt64()
     let source = AVAudioSourceNode(format: format) { _, _, frameCount, audioBufferList -> OSStatus in

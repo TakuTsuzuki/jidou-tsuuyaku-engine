@@ -1,6 +1,5 @@
 {
   "Initial setup": "Pengaturan awal",
-  "Update the virtual microphone driver to its production identity": "Perbarui driver mikrofon virtual ke identitas produksi",
   "Install the virtual microphone driver": "Instal driver mikrofon virtual",
   "This installs the virtual microphone that delivers interpreted AI speech to your meeting app.\nmacOS will ask for an administrator password.": "Mikrofon virtual akan diinstal untuk menyalurkan suara terjemahan AI ke aplikasi rapat.\nmacOS akan meminta kata sandi administrator.",
   "Install": "Instal",
@@ -733,5 +732,8 @@
   "Release the keys.": "Lepaskan tombol.",
   "Restore previous key assignments": "Pulihkan penetapan tombol sebelumnya",
   "Closes the window. Speech continues.": "Menutup jendela. Ucapan tetap berlanjut.",
-  "Virtual microphone not found. Check audio settings in the main window.": "Mikrofon virtual tidak ditemukan. Periksa pengaturan audio di jendela utama."
+  "Virtual microphone not found. Check audio settings in the main window.": "Mikrofon virtual tidak ditemukan. Periksa pengaturan audio di jendela utama.",
+  "Update the virtual microphone driver": "Perbarui driver mikrofon virtual",
+  "Update": "Perbarui",
+  "Audio will pause briefly while the driver restarts.": "Audio akan terhenti sebentar saat driver dimulai ulang."
 }

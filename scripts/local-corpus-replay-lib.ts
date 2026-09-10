@@ -10,6 +10,7 @@ import {
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { performance } from 'node:perf_hooks'
+import type { SttSession } from '../src/main/pipeline/stt/SttProvider'
 import { CrossLanePcmEvidence, type PcmCorrelationConfig } from '@shared/crossLanePcm'
 import {
   isCrossLaneTranscriptEcho,
@@ -819,6 +820,89 @@ export function framePcmExact(
     frames.push(pcm.subarray(offset, Math.min(offset + frameBytes, pcm.byteLength)))
   }
   return frames
+}
+
+export async function playPair(
+  scenario: CorpusScenario,
+  remoteSession: SttSession,
+  meSession: SttSession,
+  remotePcm: Buffer,
+  mePcm: Buffer
+): Promise<{
+  remoteFrames: number
+  meFrames: number
+  maxCadenceDriftMs: number
+  maxClockSkewMs: number
+  durationMs: number
+  droppedFrames: number
+}> {
+  const delay = (ms: number): Promise<void> =>
+    new Promise((resolveDelay) => setTimeout(resolveDelay, Math.max(0, ms)))
+  const remoteFrames = framePcmExact(remotePcm, 16_000, scenario.frameCadenceMs.remote)
+  const meFrames = framePcmExact(mePcm, 16_000, scenario.frameCadenceMs.me)
+  const remoteDurationMs = remotePcm.byteLength / 2 / 16_000 * 1_000
+  const meDurationMs = mePcm.byteLength / 2 / 16_000 * 1_000
+  const durationMs = Math.max(remoteDurationMs, meDurationMs)
+  let remoteIndex = 0
+  let meIndex = 0
+  let nextRemoteMs = 0
+  let nextMeMs = 0
+  let previousRemoteAt: number | null = null
+  let previousMeAt: number | null = null
+  let maxCadenceDriftMs = 0
+  let maxClockSkewMs = 0
+  const startedAt = performance.now()
+
+  while (remoteIndex < remoteFrames.length || meIndex < meFrames.length) {
+    const nextAt = Math.min(
+      remoteIndex < remoteFrames.length ? nextRemoteMs : Number.POSITIVE_INFINITY,
+      meIndex < meFrames.length ? nextMeMs : Number.POSITIVE_INFINITY
+    )
+    await delay(startedAt + nextAt - performance.now())
+    let remoteSentAt: number | null = null
+    let meSentAt: number | null = null
+    if (remoteIndex < remoteFrames.length && nextRemoteMs === nextAt) {
+      const actualAt = performance.now() - startedAt
+      if (previousRemoteAt !== null) {
+        maxCadenceDriftMs = Math.max(
+          maxCadenceDriftMs,
+          Math.abs(actualAt - previousRemoteAt - scenario.frameCadenceMs.remote)
+        )
+      }
+      remoteSession.sendAudio(remoteFrames[remoteIndex++])
+      remoteSentAt = actualAt
+      previousRemoteAt = actualAt
+      nextRemoteMs += scenario.frameCadenceMs.remote
+    }
+    if (meIndex < meFrames.length && nextMeMs === nextAt) {
+      const actualAt = performance.now() - startedAt
+      if (previousMeAt !== null) {
+        maxCadenceDriftMs = Math.max(
+          maxCadenceDriftMs,
+          Math.abs(actualAt - previousMeAt - scenario.frameCadenceMs.me)
+        )
+      }
+      meSession.sendAudio(meFrames[meIndex++])
+      meSentAt = actualAt
+      previousMeAt = actualAt
+      nextMeMs += scenario.frameCadenceMs.me
+    }
+    if (remoteSentAt !== null && meSentAt !== null) {
+      // 同じ音声offsetの受付差を測る。sendAudio内の同期処理完了時刻は使わない。
+      maxClockSkewMs = Math.max(maxClockSkewMs, Math.abs(remoteSentAt - meSentAt))
+    }
+  }
+  await delay(startedAt + durationMs - performance.now())
+  return {
+    remoteFrames: remoteFrames.length,
+    meFrames: meFrames.length,
+    maxCadenceDriftMs,
+    maxClockSkewMs,
+    durationMs,
+    droppedFrames:
+      (Buffer.concat(remoteFrames).equals(remotePcm) ? 0 : 1) +
+      (Buffer.concat(meFrames).equals(mePcm) ? 0 : 1)
+  }
 }
 
 export function framingIsExact(pcm: Buffer, sampleRate: number, cadenceMs: 20 | 50): boolean {

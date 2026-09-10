@@ -1,6 +1,5 @@
 {
   "Initial setup": "Thiết lập ban đầu",
-  "Update the virtual microphone driver to its production identity": "Cập nhật trình điều khiển micro ảo sang định danh bản phát hành chính thức",
   "Install the virtual microphone driver": "Cài đặt trình điều khiển micro ảo",
   "This installs the virtual microphone that delivers interpreted AI speech to your meeting app.\nmacOS will ask for an administrator password.": "Cài đặt micro ảo để truyền giọng nói phiên dịch của AI đến ứng dụng họp.\nmacOS sẽ yêu cầu mật khẩu quản trị viên.",
   "Install": "Cài đặt",
@@ -733,5 +732,8 @@
   "Release the keys.": "Thả các phím ra.",
   "Restore previous key assignments": "Khôi phục gán phím trước đây",
   "Closes the window. Speech continues.": "Chỉ đóng cửa sổ. Lời nói vẫn tiếp tục.",
-  "Virtual microphone not found. Check audio settings in the main window.": "Không tìm thấy micrô ảo. Hãy kiểm tra cài đặt âm thanh trong cửa sổ chính."
+  "Virtual microphone not found. Check audio settings in the main window.": "Không tìm thấy micrô ảo. Hãy kiểm tra cài đặt âm thanh trong cửa sổ chính.",
+  "Update the virtual microphone driver": "Cập nhật trình điều khiển micro ảo",
+  "Update": "Cập nhật",
+  "Audio will pause briefly while the driver restarts.": "Âm thanh sẽ tạm ngắt trong lúc trình điều khiển khởi động lại."
 }

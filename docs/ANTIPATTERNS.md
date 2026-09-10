@@ -13,6 +13,7 @@
 
 | 実地で見えた症状 | 見る項目 |
 |---|---|
+| NinjaMicが再接続できない / 診断が成功でも音声を開始できない | [AP-75](#ap-75) |
 | 取消後に次の発話が勝手に終了する / 翻訳失敗の再試行元が消える | [AP-74](#ap-74) |
 | 翻訳が「翻訳中」のまま出てこない / 訳が異常に遅い | [AP-01](#ap-01), [AP-02](#ap-02) |
 | 会議中に端末が重くなる・ファンが回り続ける | [AP-02](#ap-02) |
@@ -2474,3 +2475,30 @@ remoteとmyの初回開始で、成功だけでなくcatchも開始時のgenerat
 応答はnative/監視の世代へ束縛し、gesture resetと権限喪失・接続断を分ける。
 `shortcutIndependentReview.test.ts`が、使えないFnで旧comboを置換する負例と、
 旧キー解放で新comboまで無効になる負例を実protocol順で確認する。
+
+
+## AP-75
+
+### 終了した音声接続の履歴を永久に登録枠へ残し、再接続を拒否する
+
+2026-09-10、単独発話の実機検証でNinjaMicの入力開始が`OSStatus 2003329396`になった。
+installed binaryと開発版の両方に対するSDK ABI probeで、同一client IDの再Add拒否と、
+Add→Start→Stop→Removeを繰り返した1,025登録目の拒否を再現した。driverの限度が
+同時接続数でなくprocess寿命の履歴数に掛かり、空いた枠を返していなかった。
+
+driverは静止したRemoveの成功後にだけ枠を再利用する。再利用を入れるだけでは、
+遅れたcallbackが新しいgenerationへ入るため、admission前後でIDとgenerationを照合する。
+client ID 0の意味はSDKのConstants節で確認する。これはHost専用値であり、
+アプリwriterの所有証明には使わない。型がUInt32であることだけから許容範囲を推測しない。
+
+さらに実HALでは、入力専用clientにも混合後のWriteMixが届き、旧実装がそのclientを
+writerと誤認した。送信権はclientごとのMixOutputで扱い、混合後のcallbackから推定しない。
+SDK関数の直接呼出し試験だけではこの順序を再現できないため、入力readerを先に起動する
+実HAL試験を受入条件にする。16ch AVAudioFormatには明示的channel layoutが必要であり、
+形式の構築も実SDKで検証する。
+
+診断器にも同じ原則を適用する。設定・起動失敗で成功を報告せず、callbackなしを
+デジタル無音と区別し、診断前の音や途中失敗の前に測ったpeakを成功へ流用しない。
+
+根拠・修正版の実機状態は[通し検証記録](runlogs/RUNLOG-HOTKEY-CLAIM-2026-09-08.md)に保存する。
+driverの契約は[driver設計](../../drivers/docs/DESIGN.md)、engineの回帰はS6-7/S56-2が所有する。

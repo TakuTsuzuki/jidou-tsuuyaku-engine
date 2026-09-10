@@ -2,7 +2,8 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from '
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { describe, expect, it } from 'vitest'
+import { performance } from 'node:perf_hooks'
+import { describe, expect, it, vi } from 'vitest'
 import { config } from '../src/main/config'
 import { pcm16ToWav } from '../src/shared/wav'
 import {
@@ -13,6 +14,7 @@ import {
   framingIsExact,
   loadAndValidateCorpus,
   parseLocalCorpusManifest,
+  playPair,
   restorePreAecMic,
   runAecReplay,
   sha256,
@@ -309,5 +311,43 @@ describe('S63 local corpus contract', () => {
       'digest_unset_aecInputSha256', 'digest_unset_meSttInputSha256'
     ])
     expect(sha256('stable')).toMatch(/^[a-f0-9]{64}$/u)
+  })
+})
+
+
+describe('S63-3: replayのclock skewは同じ音声offsetの入力受付差', () => {
+  it.each([
+    { name: '両laneの受付が一致', remoteWorkMs: 0, meWorkMs: 0, expectedSkewMs: 0 },
+    { name: 'meの受付後の処理時間をskewへ混ぜない', remoteWorkMs: 0, meWorkMs: 12, expectedSkewMs: 0 },
+    { name: 'remoteの処理でmeの受付が遅れた分を見落とさない', remoteWorkMs: 12, meWorkMs: 0, expectedSkewMs: 12 }
+  ])('$name', async ({ remoteWorkMs, meWorkMs, expectedSkewMs }) => {
+    vi.useFakeTimers()
+    vi.setSystemTime(0)
+    vi.spyOn(performance, 'now').mockImplementation(() => Date.now())
+    try {
+      const admittedAt: Record<'remote' | 'me', number[]> = { remote: [], me: [] }
+      const session = (lane: 'remote' | 'me', workMs: number) => ({
+        sendAudio: () => {
+          admittedAt[lane].push(Date.now())
+          vi.setSystemTime(Date.now() + workMs)
+        },
+        close: async () => {}
+      })
+      const scenario = parseLocalCorpusManifest(manifest()).scenarios[0]
+      // OWNER silent-near-endと同じ20/50ms。最初のframeは同一offsetで受付する。
+      const playback = playPair(
+        { ...scenario, frameCadenceMs: { remote: 20, me: 50, reframeChecks: [20, 50] } },
+        session('remote', remoteWorkMs), session('me', meWorkMs),
+        Buffer.alloc(3_200), Buffer.alloc(3_200)
+      )
+      await vi.runAllTimersAsync()
+      const result = await playback
+      expect(Math.abs(admittedAt.remote[0] - admittedAt.me[0])).toBe(expectedSkewMs)
+      expect(result.maxClockSkewMs).toBe(expectedSkewMs)
+      expect(result).toMatchObject({ durationMs: 100, remoteFrames: 5, meFrames: 2, droppedFrames: 0 })
+    } finally {
+      vi.restoreAllMocks()
+      vi.useRealTimers()
+    }
   })
 })

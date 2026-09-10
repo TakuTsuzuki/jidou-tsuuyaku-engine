@@ -191,7 +191,9 @@ describe('Language Settings V2 Phase 5 UI', () => {
       .mockResolvedValue({ ok: true, snapshot: next })
     installCockpit(snapshot(), execute)
     render(<LanguagePreferencesProvider><HeaderLanguageControls /></LanguagePreferencesProvider>)
-    await user.selectOptions(await screen.findByLabelText('自分の言語'), 'en')
+    const self = screen.getByLabelText('自分の言語')
+    await waitFor(() => expect(self).not.toBeDisabled())
+    await user.selectOptions(self, 'en')
     await waitFor(() => expect(execute).toHaveBeenCalledWith({
       kind: 'set_self_language',
       selfLanguage: 'en',
@@ -208,13 +210,26 @@ describe('Language Settings V2 Phase 5 UI', () => {
     let finish: ((result: LanguagePreferencesCommandResult) => void) | null = null
     const execute = vi.fn(() => new Promise<LanguagePreferencesCommandResult>((resolve) => { finish = resolve }))
     installCockpit(snapshot(), execute)
+    let hydrate!: (result: { ok: true; snapshot: LanguagePreferencesSnapshot }) => void
+    vi.mocked(window.cockpit!.languagePreferencesSnapshot).mockImplementationOnce(() => new Promise(resolve => { hydrate = resolve }))
     render(<LanguagePreferencesProvider><HeaderLanguageControls /></LanguagePreferencesProvider>)
-    await user.selectOptions(await screen.findByLabelText('相手の言語'), 'ko')
-    expect(screen.getByLabelText('相手の言語')).toBeDisabled()
+    const other = screen.getByLabelText('相手の言語')
+    // A mounted select is still disabled before hydration; it cannot start a save.
+    expect(other).toBeDisabled()
+    await act(async () => { hydrate({ ok: true, snapshot: snapshot() }) })
+    await waitFor(() => expect(other).not.toBeDisabled())
+    await user.selectOptions(other, 'ko')
+    expect(execute).toHaveBeenCalledExactlyOnceWith({
+      kind: 'set_pair', selfLanguage: 'ja', otherLanguage: 'ko', expectedRevision: 4
+    })
+    expect(other).toHaveValue('ko')
+    expect(other).toBeDisabled()
     expect(screen.getByLabelText('自分の言語')).toBeDisabled()
-    finish?.({ ok: false, reason: 'save_failed', snapshot: snapshot() })
+    await act(async () => { finish?.({ ok: false, reason: 'save_failed', snapshot: snapshot() }) })
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('元の言語設定に戻しました'))
-    expect(screen.getByLabelText('相手の言語')).toHaveValue('en')
+    expect(other).toHaveValue('en')
+    expect(other).not.toBeDisabled()
+    expect(screen.getByLabelText('自分の言語')).not.toBeDisabled()
     expect(screen.getAllByRole('alert')).toHaveLength(1)
   })
 
@@ -224,7 +239,9 @@ describe('Language Settings V2 Phase 5 UI', () => {
       .mockResolvedValue({ ok: false, reason: 'deadline_exceeded', snapshot: snapshot() })
     installCockpit(snapshot(), execute)
     render(<LanguagePreferencesProvider><HeaderLanguageControls /></LanguagePreferencesProvider>)
-    await user.selectOptions(await screen.findByLabelText('相手の言語'), 'ko')
+    const other = screen.getByLabelText('相手の言語')
+    await waitFor(() => expect(other).not.toBeDisabled())
+    await user.selectOptions(other, 'ko')
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('元の言語設定に戻しました'))
     expect(screen.getByLabelText('相手の言語')).toHaveValue('en')
     expect(screen.getByLabelText('自分の言語')).toHaveValue('ja')

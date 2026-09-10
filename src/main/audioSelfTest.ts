@@ -36,7 +36,10 @@ export interface AudioSelfTestDeps {
   deviceStatus(): Promise<SelfTestDeviceSnapshot>
   virtualMicCandidates: readonly string[]
   /** helperProcesses.createPcmPlayer('self-test', …)を注入する */
-  createPlayer(handlers: { onError(message: string): void }): SelfTestPlayerLike
+  createPlayer(handlers: {
+    onError(message: string): void
+    onExit(info: { reason: string }): void
+  }): SelfTestPlayerLike
   /** helperProcesses.createMicFeed('self-test', …)を注入する */
   createFeed(handlers: {
     onFrame(frame: ArrayBuffer): void
@@ -84,6 +87,8 @@ export async function runVirtualMicSelfTest(deps: AudioSelfTestDeps): Promise<Lo
   if (!name) return 'no-device'
 
   let peak = 0
+  let observingTone = false
+  let failed = false
   let resolveReady!: (result: 'ready' | 'failed') => void
   let readySettled = false
   const ready = new Promise<'ready' | 'failed'>((resolve) => {
@@ -93,8 +98,13 @@ export async function runVirtualMicSelfTest(deps: AudioSelfTestDeps): Promise<Lo
       resolve(result)
     }
   })
+  const fail = () => {
+    failed = true
+    resolveReady('failed')
+  }
   const feed = deps.createFeed({
     onFrame: (frame) => {
+      if (!observingTone) return
       const pcm = new Int16Array(frame)
       for (let i = 0; i < pcm.length; i++) {
         const a = Math.abs(pcm[i])
@@ -102,16 +112,17 @@ export async function runVirtualMicSelfTest(deps: AudioSelfTestDeps): Promise<Lo
       }
     },
     onReady: () => resolveReady('ready'),
-    onError: () => resolveReady('failed'),
-    onExit: () => resolveReady('failed')
+    onError: fail,
+    onExit: fail
   })
-  const player = deps.createPlayer({ onError: () => {} })
+  const player = deps.createPlayer({ onError: fail, onExit: fail })
   try {
     feed.start(name)
     const timeout = setTimeout(() => resolveReady('failed'), deps.readyTimeoutMs ?? 2_000)
     const readiness = await ready
     clearTimeout(timeout)
-    if (readiness !== 'ready') return 'unavailable'
+    if (readiness !== 'ready' || failed) return 'unavailable'
+    observingTone = true
     player.start(name)
     if (player.write(selfTestTonePcm(TONE_RATE, deps.toneMs ?? 400)).kind !== 'admitted') {
       return 'unavailable'
@@ -122,5 +133,5 @@ export async function runVirtualMicSelfTest(deps: AudioSelfTestDeps): Promise<Lo
     player.abort()
     feed.stop()
   }
-  return peak > (deps.peakThreshold ?? 655) ? 'ok' : 'no-signal'
+  return failed ? 'unavailable' : peak > (deps.peakThreshold ?? 655) ? 'ok' : 'no-signal'
 }

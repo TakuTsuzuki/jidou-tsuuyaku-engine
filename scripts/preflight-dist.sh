@@ -38,6 +38,7 @@ if [ "$bundle_only" -eq 0 ]; then
 
   # P23: nmws/nmwr production consumer is a packaged Mach-O, never runtime-compiled source.
   node scripts/check-required-native-helpers.mjs
+  node scripts/check-ninjamic-release.mjs
 
   # The runtime directory is ignored build output, so existence alone cannot
   # distinguish a clean exact build from stale local binaries.
