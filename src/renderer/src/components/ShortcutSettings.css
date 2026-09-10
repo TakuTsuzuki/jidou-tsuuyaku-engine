@@ -1,0 +1,16 @@
+.shortcut-settings { min-width: 0; overflow-wrap: anywhere; }
+.shortcut-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.shortcut-row { display: flex; min-width: 0; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 10px 16px; padding-block: 12px; border-bottom: 1px solid var(--border-subtle); }
+.shortcut-row > div:first-child { flex: 1 1 180px; min-width: 0; }
+.shortcut-row h3 { margin: 0 0 5px; }
+.shortcut-current, .shortcut-candidate { margin: 0; overflow-wrap: anywhere; }
+.shortcut-current { color: var(--muted); }
+.shortcut-actions { display: flex; min-width: 0; flex-wrap: wrap; gap: 8px; }
+.shortcut-actions button, .shortcut-settings > button { min-width: 0; max-width: 100%; min-height: 40px; white-space: normal; overflow-wrap: anywhere; }
+.shortcut-editor { flex: 1 1 100%; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 12px; background: var(--bg); border-radius: 8px; }
+.shortcut-editor p { margin: 0; }
+.shortcut-editor label { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 12px; }
+.shortcut-editor select { min-height: 40px; max-width: 100%; }
+.shortcut-error { color: var(--danger, #c74c45); overflow-wrap: anywhere; }
+.shortcut-launch { display: flex; align-items: center; gap: 10px; margin-block: 24px 16px; }
+.shortcut-launch input { flex: none; }

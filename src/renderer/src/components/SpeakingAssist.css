@@ -1,0 +1,23 @@
+.speaking-assist-surface, .speaking-assist-surface body, .speaking-assist-surface #root { min-width: 0; width: 100%; height: 100%; margin: 0; }
+.speaking-assist { box-sizing: border-box; width: 100%; height: 100%; overflow: auto; padding: 18px; background: var(--bg); color: var(--text); overflow-wrap: anywhere; }
+.speaking-assist-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; -webkit-app-region: drag; }
+.speaking-assist-brand { display: flex; flex: 1 1 140px; min-width: 0; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+.speaking-assist-brand img { flex: none; }
+.speaking-assist-header button { flex: none; min-width: 40px; min-height: 40px; font-size: 22px; -webkit-app-region: no-drag; }
+.speaking-assist h1 { font-size: 20px; margin-block: 16px 8px; }
+.speaking-assist p { font-size: 15px; line-height: 1.5; margin-block: 10px; }
+.speaking-assist-languages { display: flex; flex-wrap: wrap; gap: 6px; }
+.speaking-assist-state { font-weight: 600; }
+.speaking-assist-text { padding: 12px; border: 1px solid var(--border-subtle); border-radius: 8px; white-space: pre-wrap; }
+.speaking-assist-error, .speaking-assist-state.is-error { color: var(--danger, #c74c45); }
+.speaking-assist-actions { display: flex; flex-wrap: wrap; align-items: stretch; gap: 10px; margin-block: 18px 12px; }
+.speaking-assist-actions > button { flex: 1 1 150px; white-space: normal; min-width: 0; min-height: 44px; }
+.speaking-assist .interpret-btn { padding: 12px; flex-wrap: wrap; justify-content: center; }
+.speaking-assist .interpret-btn-icon { flex: none; }
+.speaking-assist .interpret-btn-label { flex: 1 1 60px; min-width: 0; }
+.speaking-assist .interpret-btn-badge { max-width: 100%; }
+.speaking-assist .interpret-btn-label, .speaking-assist .interpret-btn-badge { white-space: normal; overflow-wrap: anywhere; }
+.speaking-assist .secondary { padding: 9px 14px; border: 1px solid var(--control-border); border-radius: 9px; background: var(--surface-raised); color: var(--text); font-family: inherit; cursor: pointer; }
+.speaking-assist button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.speaking-assist-main { min-height: 40px; white-space: normal; }
+@media (prefers-reduced-motion: reduce) { .speaking-assist *, .speaking-assist *::before, .speaking-assist *::after { animation: none !important; transition: none !important; } }

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { DEFAULT_SETTINGS, type SafeSettings } from '@shared/types'
@@ -70,7 +70,7 @@ describe('再設計した設定画面', () => {
     renderSettings()
 
     await screen.findByRole('heading', { name: '設定' })
-    for (const name of ['一般', '言語', '会議', '音声', '保存とプライバシー', 'アカウント']) {
+    for (const name of ['一般', '言語', '会議', 'ショートカット', '音声', '保存とプライバシー', 'アカウント']) {
       expect(screen.getByRole('button', { name })).toBeVisible()
     }
     expect(screen.queryByText('言語設定本体')).toBeNull()
@@ -83,29 +83,31 @@ describe('再設計した設定画面', () => {
     const user = userEvent.setup()
     const saveSettings = renderSettings()
 
-    await user.click(await screen.findByRole('button', { name: '音声' }))
-    await user.selectOptions(screen.getByRole('combobox', { name: /通訳キー/u }), 'rcmd')
-    await waitFor(() => expect(saveSettings).toHaveBeenCalledWith({ pttKey: 'rcmd' }))
+    await user.click(await screen.findByRole('checkbox', { name: /クラウド利用前に確認/u }))
+    await waitFor(() => expect(saveSettings).toHaveBeenCalledWith({ confirmBeforeBoost: false }))
     expect(screen.queryByRole('button', { name: '保存', exact: true })).toBeNull()
     expect(await screen.findByText('保存済み')).toBeVisible()
   })
 
-  it('競合アプリを自動検出し、再取得は追加確認なしで実行する', async () => {
+  it('ショートカットを独立して登録し、他アプリの割り当てを自動変更しない', async () => {
     const user = userEvent.setup()
     const save = renderSettings()
-    // Inspection is asynchronous and does not save or change any setting.
-    const inspect = vi.fn().mockResolvedValue({ state: 'scanned', pendingApps: true, changed: 0, skipped: 0, planned: 1, scannedApps: 12, blocked: [], apps: [
-      { bundleId: 'org.example.launcher', name: 'Test Launcher', matches: 1, adapter: 'KeyboardShortcuts', unrecognized: 0, running: true }
-    ] })
-    Object.assign(window.cockpit!, { inspectHotkeys: inspect })
+    const inspect = vi.fn()
+    const snapshot = { bindings: { meeting: null, speak: null, cancel: null, captions: null }, availability: { meeting: 'disabled', speak: 'disabled', cancel: 'disabled', captions: 'disabled' }, launchAtLogin: false }
+    const setShortcut = vi.fn().mockResolvedValue({ ok: true, snapshot })
+    Object.assign(window.cockpit!, { inspectHotkeys: inspect, getShortcuts: async () => snapshot, setShortcut,
+      beginShortcutCapture: async () => ({ token: 'settings' }), endShortcutCapture: async () => {}, on: () => () => {} })
     await user.click(await screen.findByRole('button', { name: '音声' }))
-    await waitFor(() => expect(inspect).toHaveBeenCalledOnce())
-    expect(screen.queryByText(/Test Launcher:/)).toBeNull()
-    expect(screen.queryByText('検出したアプリと対応状況')).toBeNull()
-    expect(screen.getByText('キーを準備しています…')).toBeVisible()
+    expect(screen.queryByRole('combobox', { name: /通訳キー/u })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'ショートカット' }))
+    await user.click(await screen.findByRole('button', { name: '会議の開始・停止を変更' }))
+    await screen.findByText('キーを押してください。Escで中止します。')
+    fireEvent.keyDown(window, { code: 'KeyK', key: 'k', metaKey: true })
+    fireEvent.keyUp(window, { code: 'KeyK', key: 'k' })
+    await user.click(await screen.findByRole('button', { name: '保存', exact: true }))
+    await waitFor(() => expect(setShortcut).toHaveBeenCalledWith('meeting', { kind: 'key', code: 'KeyK', modifiers: ['command'] }))
+    expect(inspect).not.toHaveBeenCalled()
     expect(save).not.toHaveBeenCalled()
-    await user.click(screen.getByRole('button', { name: 'キーを再設定' }))
-    await waitFor(() => expect(save).toHaveBeenCalledWith({ pttKey: 'fn', hotkeySetup: 'accepted' }))
     expect(screen.queryByRole('alertdialog')).toBeNull()
   })
 
@@ -204,12 +206,11 @@ describe('再設計した設定画面', () => {
       />
     )
 
-    await user.click(await screen.findByRole('button', { name: '音声' }))
-    await user.selectOptions(screen.getByRole('combobox', { name: /通訳キー/u }), 'rcmd')
+    await user.click(await screen.findByRole('checkbox', { name: /クラウド利用前に確認/u }))
     expect(await screen.findByText(/保存できませんでした/u)).toBeVisible()
     await user.click(screen.getByRole('button', { name: '保存を再試行' }))
     expect(await screen.findByText('保存済み')).toBeVisible()
-    expect(saveSettings.mock.calls[1][0]).toEqual({ pttKey: 'rcmd' })
+    expect(saveSettings.mock.calls[1][0]).toEqual({ confirmBeforeBoost: false })
     await user.click(screen.getByRole('button', { name: '設定を閉じる' }))
 
     await waitFor(() => expect(saveSettings).toHaveBeenCalledTimes(2))

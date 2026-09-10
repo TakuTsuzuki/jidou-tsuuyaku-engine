@@ -5,6 +5,14 @@
 export const IPC = {
   // renderer → main
   R2M: {
+    SHORTCUTS_GET: 'shortcuts:get',
+    SHORTCUTS_SET: 'shortcuts:set',
+    SHORTCUT_CAPTURE_BEGIN: 'shortcuts:capture-begin',
+    SHORTCUT_CAPTURE_END: 'shortcuts:capture-end',
+    SHORTCUT_LOGIN_SET: 'shortcuts:login-set',
+    SPEAK_ASSIST_SHOW: 'speak-assist:show',
+    SPEAK_ASSIST_CLOSE: 'speak-assist:close',
+    SPEAK_CANCEL: 'speak:cancel',
     MEETING_IDLE_GET: 'meeting:idle-get',
     MEETING_IDLE_RESPOND: 'meeting:idle-respond',
     // AUDIO_MIC_FRAME('audio:mic-frame')はS33-4aで撤去: マイク取込はmain所有の
@@ -122,6 +130,8 @@ export const IPC = {
   },
   // main → renderer
   M2R: {
+    SHORTCUTS_CHANGED: 'shortcuts:changed',
+    SHORTCUT_CAPTURE: 'shortcuts:capture',
     MEETING_IDLE_STATE: 'meeting:idle-state',
     HOTKEYS_CHANGED: 'hotkeys:changed',
     /** TranscriptSegment(partial/final両方) */

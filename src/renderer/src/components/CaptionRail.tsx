@@ -11,6 +11,8 @@ import {
 import { toWireV1 } from '@shared/generated/languageCapabilities'
 import { isSelectableLanguageId } from '@shared/coreLanguages'
 import { useUiLanguage } from '../language/UiLanguageProvider'
+import type { ShortcutSnapshot } from '@shared/shortcuts'
+import { localizedShortcutLabel } from '../settings/shortcutLabel'
 
 const FOLLOW_THRESHOLD_PX = 36
 
@@ -20,6 +22,7 @@ export function CaptionRail(): React.JSX.Element {
   const [segments, setSegments] = useState<TranscriptSegment[]>([])
   const [status, setStatus] = useState<AppStatus | null>(null)
   const [preferences, setPreferences] = useState<LanguagePreferencesSnapshot | null>(null)
+  const [shortcuts, setShortcuts] = useState<ShortcutSnapshot | null>(null)
   const [following, setFollowing] = useState(true)
   const [unseen, setUnseen] = useState(0)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -31,8 +34,10 @@ export function CaptionRail(): React.JSX.Element {
 
   useEffect(() => {
     let alive = true
+    let shortcutPush = false
     const bridge = window.captionRail
     const offs = [
+      bridge?.on(IPC.M2R.SHORTCUTS_CHANGED, value => { shortcutPush = true; if (alive) setShortcuts(value as ShortcutSnapshot) }),
       bridge?.on(IPC.M2R.TRANSCRIPT, (value) => {
         if (!alive) return
         const segment = value as TranscriptSegment
@@ -69,6 +74,7 @@ export function CaptionRail(): React.JSX.Element {
           : current)
       })
     ]
+    void bridge?.getShortcuts?.().then(value => { if (alive && !shortcutPush) setShortcuts(value) }).catch(() => {})
     void bridge?.getTranscript().then((value) => {
       if (!alive) return
       for (const segment of value) knownSegmentIds.current.add(segment.id)
@@ -102,6 +108,7 @@ export function CaptionRail(): React.JSX.Element {
     () => captionItems(segments, myLanguage, uiLanguage.language),
     [segments, myLanguage, uiLanguage.language]
   )
+  const meetingShortcut = shortcuts?.availability.meeting === 'ready' ? shortcuts.bindings.meeting : null
 
   useEffect(() => {
     if (!following) return
@@ -144,8 +151,8 @@ export function CaptionRail(): React.JSX.Element {
       >
         {items.length === 0 ? (
           <div className="caption-rail-empty">
-            <p>{status?.listening ? t('相手の発話を待っています', 'Waiting for the other participant to speak') : t('ショートカットで聞き取りを開始', 'Start listening with the shortcut')}</p>
-            <span>⌃⌥Space</span>
+            <p>{status?.listening ? t('相手の発話を待っています', 'Waiting for the other participant to speak') : meetingShortcut ? t('ショートカットで聞き取りを開始', 'Start listening with the shortcut') : t('本体から会議を開始してください。', 'Start a meeting in the main window.')}</p>
+            {!status?.listening && meetingShortcut && <span dir="auto">{localizedShortcutLabel(meetingShortcut, t)}</span>}
           </div>
         ) : items.map((item) => (
           <article className={`caption-turn ${item.final ? '' : 'is-partial'}`} key={item.id}>

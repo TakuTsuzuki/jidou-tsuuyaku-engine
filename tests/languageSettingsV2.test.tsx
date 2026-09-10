@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type {
@@ -254,14 +254,20 @@ describe('Language Settings V2 Phase 5 UI', () => {
       preferences: { ...snapshot().preferences, revision: 44, otherLanguage: null }
     })
     const cockpit = installCockpit(current)
+    let resolveSnapshot!: (value: { ok: true; snapshot: LanguagePreferencesSnapshot }) => void
+    vi.mocked(window.cockpit!.languagePreferencesSnapshot).mockImplementationOnce(() => new Promise(resolve => { resolveSnapshot = resolve }))
     const view = render(
       <LanguagePreferencesProvider>
         <button>● 開始</button>
         <LanguagePreferenceNotices />
       </LanguagePreferencesProvider>
     )
-    expect(await screen.findByText('相手の言語を選ぶと、翻訳と通訳を利用できます。')).toBeTruthy()
-    expect(screen.getByText('言語設定を復元できません')).toHaveAttribute(
+    // The selection hint is already present during hydration; it is not proof
+    // that the read-error snapshot has arrived.
+    expect(screen.getByText('相手の言語を選ぶと、翻訳と通訳を利用できます。')).toBeTruthy()
+    expect(screen.queryByText('言語設定を復元できません')).toBeNull()
+    await act(async () => { resolveSnapshot({ ok: true, snapshot: current }) })
+    expect(await screen.findByText('言語設定を復元できません')).toHaveAttribute(
       'data-language-preferences-indicator',
       'read-error'
     )
@@ -284,7 +290,7 @@ describe('Language Settings V2 Phase 5 UI', () => {
     installCockpit(current)
     const settings = render(<LanguagePreferencesProvider><SettingsLanguageEditor /></LanguagePreferencesProvider>)
     const section = await screen.findByRole('region', { name: '言語' })
-    const review = within(section).getByText('以前の言語設定の一部を引き継げませんでした。言語を確認してください。')
+    const review = await within(section).findByText('以前の言語設定の一部を引き継げませんでした。言語を確認してください。')
     expect(review.parentElement).toBe(section)
     expect(settings.container.querySelectorAll('.language-migration-review')).toHaveLength(1)
   })

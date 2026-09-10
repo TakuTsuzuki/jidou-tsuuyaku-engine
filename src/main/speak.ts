@@ -37,7 +37,7 @@ import { resolveCaptureDeviceName } from '@shared/micResolve'
 import { applyRouteHealth, type RouteHealthState } from '@shared/routeHealth'
 import { DeliveryTracker, type DeliveryEnd } from '@shared/speakDelivery'
 import { AiAudioRecorder, type AiAudioTarget } from './speak/aiAudio'
-import type { SpeechTerminalOutcome } from '@shared/speechOutcome'
+import type { PlaybackTerminalFact, SpeechTerminalOutcome } from '@shared/speechOutcome'
 import type { TranslationFailure } from '@shared/translationRetry'
 import type { UtteranceScope } from './runtime/UtteranceScope'
 
@@ -134,7 +134,7 @@ export class SpeakController {
   private static readonly TRANSLATION_START_DEADLINE_MS = 15_000
   /** Language V2: optional main-owned readiness gate for consecutive translation only. */
   beforeConsecutiveStart: (() => Promise<boolean>) | null = null
-  /** Main-owned MeetingRuntimeCoordinator admission; required by every production utterance. */
+  /** Main-owned admission from the active meeting or a standalone local scope. */
   admitConsecutiveUtterance: ((id: string) => UtteranceScope | null) | null = null
   /** S60: live input activity for the main-owned meeting idle deadline. */
   onInputLevel?: (rms: number) => void
@@ -205,7 +205,7 @@ export class SpeakController {
         onStreamDrained: () => this.onPlaybackDone(),
         onTtsDone: () => this.onPlaybackDone(),
         writerDiagnostics: ninjaMicWriterDiagnostics,
-        onTerminalFact: (fact) => this.deliveryTracker.noteTerminal(fact),
+        onTerminalFact: (fact) => this.onPlaybackTerminal(fact),
         onMessage: (message) => this.onMessage?.(message)
       })
     this.consecutive = new ConsecutiveInterpreter({
@@ -241,7 +241,7 @@ export class SpeakController {
       endStreamPlayback: (abort) => this.playback.endStream(abort),
       armVirtualMicHealthCheck: () => this.armVirtualMicHealthCheck(),
       armSpeakingWatchdog: (ttsDurationMs) => this.armPhaseWatchdog('speaking', ttsDurationMs),
-      cancel: () => this.cancel(),
+      cancel: (result) => this.cancel(result),
       admitUtterance: (id) => this.admitConsecutiveUtterance?.(id) ?? null,
       onMessage: (message) => this.onMessage?.(message),
       onSpoken: (id, source, spoken, translationFailure) => translationFailure
@@ -309,6 +309,10 @@ export class SpeakController {
 
   /** S31-1: GUIの押しっぱなしを離した。長押し録音中のときだけ確定送出する */
   onPointerHoldEnd(): void {
+    if (this.holdMode && this.startRequest?.preparing) {
+      this.cancel()
+      return
+    }
     if (this.state.phase === 'recording' && this.holdMode) this.commitRecording()
   }
 
@@ -362,9 +366,15 @@ export class SpeakController {
           }, SpeakController.TRANSLATION_START_DEADLINE_MS)
         })
       ])
+      if (!ready && this.ownsStart(token) && this.phaseNow() === 'idle') {
+        this.setState({ phase: 'idle', terminal: { kind: 'failed' } })
+      }
       return ready && this.ownsStart(token)
     } catch (error) {
-      if (this.ownsStart(token)) this.onMessage?.(`通訳の開始準備に失敗: ${(error as Error).message}`)
+      if (this.ownsStart(token)) {
+        this.onMessage?.(`通訳の開始準備に失敗: ${(error as Error).message}`)
+        if (this.phaseNow() === 'idle') this.setState({ phase: 'idle', terminal: { kind: 'failed' } })
+      }
       return false
     } finally {
       if (timeout) clearTimeout(timeout)
@@ -379,7 +389,10 @@ export class SpeakController {
       this.utterEndedWallMs = null
       await this.consecutive.startRecording()
     } catch (error) {
-      if (this.ownsStart(token)) this.onMessage?.(`通訳モードの開始に失敗: ${(error as Error).message}`)
+      if (this.ownsStart(token)) {
+        this.onMessage?.(`通訳モードの開始に失敗: ${(error as Error).message}`)
+        this.setState({ phase: 'idle', terminal: { kind: 'failed' } })
+      }
     } finally {
       this.finishStartPreparation(token)
     }
@@ -387,11 +400,13 @@ export class SpeakController {
 
   /** void文脈からの確定処理。失敗時は通知して状態機械をidleへ戻す(R10) */
   private commitRecording(): void {
+    const token = this.startRequest?.controller.signal
     // S35 Phase2: 発話区間の終点=確定タップ(訳出・再生の遅延をendMsへ含めない)
     if (this.utterEndedWallMs === null) this.utterEndedWallMs = Date.now()
     this.consecutive.stopAndTranslate().catch((err: unknown) => {
+      if (!token || !this.ownsStart(token)) return
       this.onMessage?.(`通訳の確定処理に失敗: ${(err as Error).message}`)
-      this.cancel()
+      this.cancel('failed')
     })
   }
 
@@ -417,6 +432,10 @@ export class SpeakController {
   onFnUp(): void {
     if (this.state.phase === 'live') return
     if (this.fnCombo) return
+    if (this.holdMode && this.startRequest?.preparing) {
+      this.cancel()
+      return
+    }
     const heldMs = Date.now() - this.fnDownAt
     const now = Date.now()
 
@@ -743,6 +762,11 @@ export class SpeakController {
       this.cancel()
       token = this.beginStartRequest()
       await this.consecutive.commitText(text)
+    } catch (error) {
+      if (this.ownsStart(token)) {
+        this.onMessage?.(`通訳モードの開始に失敗: ${(error as Error).message}`)
+        this.setState({ phase: 'idle', terminal: { kind: 'failed' } })
+      }
     } finally {
       this.finishStartPreparation(token)
     }
@@ -757,8 +781,10 @@ export class SpeakController {
     this.playbackAckAt = Date.now()
     // S4-6: 排水完了=全文送達。補正は出ない(全文一致)が、ここで追跡を解除しないと
     // 後続のcancel等が完了済み発話を「中断」として誤補正する
-    this.settleDelivery('drained')
-    if (this.state.phase === 'speaking') this.setState({ phase: 'idle' })
+    const outcome = this.settleDelivery('drained')
+    if (this.state.phase === 'speaking') this.setState({
+      phase: 'idle', ...(outcome ? { terminal: { kind: 'playback' as const, outcome } } : {})
+    })
     this.consecutive.finishPlayback()
     if (this.liveLanguageDrainResolver) {
       const resolve = this.liveLanguageDrainResolver
@@ -769,15 +795,21 @@ export class SpeakController {
   }
 
   /** S4-6: 再生決着→必要なら発言ログを実送出内容へ補正(同一IDの上書き) */
-  private settleDelivery(end: DeliveryEnd): void {
+  onPlaybackTerminal(fact: PlaybackTerminalFact): void {
+    this.deliveryTracker.noteTerminal(fact)
+  }
+
+  private settleDelivery(end: DeliveryEnd): SpeechTerminalOutcome | null {
     this.deliveryTracker.settle(end)
     const publication = this.deliveryTracker.takeTerminalPublication()
     if (publication) {
       this.onSpoken?.(publication.id, publication.source, publication.spoken, undefined, publication.outcome)
     }
+    return publication?.outcome ?? null
   }
 
-  private cancelNow(closeLiveRecording = true, end: DeliveryEnd = 'aborted'): Promise<void> {
+  private cancelNow(closeLiveRecording = true, end: DeliveryEnd = 'aborted', result: 'cancelled' | 'failed' = end === 'stalled' ? 'failed' : 'cancelled'): Promise<void> {
+    const active = this.state.phase !== 'idle' || this.startRequest?.preparing === true
     this.invalidateStartRequest()
     this.live.clearReconnect()
     this.consecutive.invalidateCurrentUtterance()
@@ -808,14 +840,14 @@ export class SpeakController {
     this.consecutive.releaseFinalWaiter()
     // Preparation can own a pending route even before a public non-idle phase.
     if (this.phaseNow() === 'idle') this.exitInterpreterRoute()
-    this.setState({ phase: 'idle' })
+    this.setState(active ? { phase: 'idle', terminal: { kind: result } } : this.state)
     return wasLive && closeLiveRecording
       ? Promise.all([sttClose, this.aiAudio.closeLive()]).then(() => undefined)
       : sttClose
   }
 
-  cancel(): void {
-    void this.cancelNow().catch((error: unknown) => {
+  cancel(result: 'cancelled' | 'failed' = 'cancelled'): void {
+    void this.cancelNow(true, 'aborted', result).catch((error: unknown) => {
       this.onMessage?.(`通訳の停止処理に失敗: ${(error as Error).message}`)
     })
   }

@@ -2452,3 +2452,25 @@ meeting/providerの参照を捨てて再Stopが空振りする経路を検出し
 古い開始のcatchがready=falseと1秒後の再試行を予約し、正常に受け付けた初回PCMの推論結果を旧世代へ追いやっていた。
 remoteとmyの初回開始で、成功だけでなくcatchも開始時のgenerationへ束縛する。
 正本はS1-12、反例は`startWithoutTranslation.test.ts`。Stop中の所有権とは別の既存開始競合だった。
+
+### 単独発話の寿命を、会議の稼働状態やjournalの有無で代用する（2026-09-10）
+
+カスタムキーから会議を開始せず発話できるようにすると、会議ownerだけのResetでは単独発話が残り、
+古い結果を新しい表示・会議へ追加できた。開始前の停止確認も、その後のマイク権限待ち中に
+新規発話を受け入れると無効になる。単独発話を明示したscopeへ所属させ、会議開始・Resetの
+切替区間は新規admissionを閉じて、Speak取消と独立journal終了を待つ。
+経路復元の失敗はjournalが閉じた後も所有し、再Stopで再試行する。
+
+同じ寿命の誤認として、長押しを離しても準備完了後に収録を始める経路と、確定後のSTT flush中に
+追加PCMを入れる経路も反例化した。修正の前提は、画面のidleと非同期作業の終了が同義ではないこと。
+独立反例は`standaloneSpeechIndependentReview.test.ts`、発話境界は`speakRecovery.test.ts`、
+通常会議への切替・履歴分離は`meetingStopBoundary.test.ts`と`translationRetryPipeline.test.ts`。
+実測範囲と変異試験は[ショートカットrunlog](runlogs/RUNLOG-HOTKEY-CLAIM-2026-09-08.md)に記録する。
+
+### nativeの成功応答の後に、先に届いた失効通知を上書きする（2026-09-10）
+
+修飾キー監視の成功応答とpermission resetが同じstdout断片に届くと、Promiseの継続が
+失効後にreadyを復活させた。一方、旧キー解放のgesture resetはOS登録の失効ではない。
+応答はnative/監視の世代へ束縛し、gesture resetと権限喪失・接続断を分ける。
+`shortcutIndependentReview.test.ts`が、使えないFnで旧comboを置換する負例と、
+旧キー解放で新comboまで無効になる負例を実protocol順で確認する。

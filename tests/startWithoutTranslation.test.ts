@@ -470,10 +470,16 @@ describe('Start IPCは翻訳・言語・課金gateから独立する', () => {
   it('A-12/A-16: production IPCとSpeakが同じMeetingRuntimeCoordinatorへ到達する', () => {
     const source = readCompositionRoot()
     expect(source).toContain('const meetingRuntime = new MeetingRuntimeCoordinator(runtimeEpochs)')
-    expect(source).toContain('meetingRuntime.start(({ activate, canCommit, stop }) => startRecordingCore')
-    expect(source).toContain('speak.admitConsecutiveUtterance = (id) => {')
-    expect(source).toContain('const admitted = meetingRuntime.admitUtterance(id)')
-    expect(source).toContain('await meetingRuntime.reset((canCommit) => listen.resetThread(stamp, canCommit))')
+    expect(source).toContain('meetingRuntime.start(async ({ activate, canCommit, stop }) => {')
+    expect(source).toContain('return await startRecordingCore(input, {')
+    expect(source).toContain('speak.admitConsecutiveUtterance = admitConsecutiveUtterance')
+    expect(source).toContain('admitSpeechUtterance(meetingRuntime, id)')
+    // Execution/Stop ownership is exercised by speakAdmission.test.ts, including
+    // the prohibition on falling back to standalone while meeting cleanup remains.
+    const admission = readFileSync(join(process.cwd(), 'src/main/speak/utteranceAdmission.ts'), 'utf8')
+    expect(admission).toContain('runtime.admitUtterance(id)')
+    expect(source).toContain('await meetingRuntime.reset(async (canCommit) => {')
+    expect(source).toContain('if (canCommit()) await listen.resetThread(stamp, canCommit)')
   })
 
 })

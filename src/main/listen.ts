@@ -146,6 +146,8 @@ export class ListenPipeline {
   private session: SttSession | null = null
   private mySession: SttSession | null = null // 自分の実マイク常時書き起こし(S7-1)
   private stopPromise: Promise<AppStatus> | null = null
+  /** The existing journal can own explicit speech without owning meeting inputs. */
+  private standaloneSpeech = false
   /** Detached from input, but owned until close succeeds. Timeout never starts a second close. */
   private pendingProviderCloses = new Map<'remote-close' | 'my-close', {
     session: SttSession
@@ -803,6 +805,7 @@ export class ListenPipeline {
    * 状態フィールドを足したら、start専用でない限り必ずこの表へ入れる(CORE-0)。
    */
   private resetConversationState(): void {
+    this.standaloneSpeech = false
     this.threadGeneration++
     this.remoteAssembler.discard()
 
@@ -872,6 +875,11 @@ export class ListenPipeline {
     // Listen開始起点で連続しており、t0WallMsも同じ起点でなければオフセット参照が壊れる
     if (this.status.listening) this.openMeetingLog(stamp)
 
+    this.publishEmptyLiveMinutes()
+    this.announceMessage('スレッドを初期化しました')
+  }
+
+  private publishEmptyLiveMinutes(): void {
     const emptyLiveMinutes: LiveMinutes = {
       detail: this.minutesDetail,
       currentIssue: '',
@@ -881,7 +889,29 @@ export class ListenPipeline {
     }
     this.liveMinutesSnapshot = emptyLiveMinutes
     sendToWindow(this.win(), IPC.M2R.LIVE_MINUTES, emptyLiveMinutes)
-    this.announceMessage('スレッドを初期化しました')
+  }
+
+  hasStandaloneSpeech(): boolean {
+    return this.standaloneSpeech && this.meetingLog !== null
+  }
+
+  /** Lazy speech-session admission: a fresh existing journal, no capture or provider start. */
+  prepareStandaloneSpeech(): void {
+    if (this.stopPromise || this.pendingProviderCloses.size > 0) throw new Error('meeting-cleanup-pending')
+    if (this.status.listening || this.hasStandaloneSpeech()) return
+    if (this.meetingLog) throw new Error('meeting-journal-still-active')
+    const previousIds = [...this.sessionSegments.keys()]
+    this.resetConversationState()
+    this.recordingEnabled = false
+    this.listenStartedAtMs = null
+    this.lastLiveMinutesAtMs = 0
+    this.startedWallMs = Date.now()
+    this.openMeetingLog(meetingStamp(new Date(this.startedWallMs)), true)
+    this.standaloneSpeech = true
+    this.logMeetingMeta({ event: 'standalone_speech_started', at: this.startedWallMs })
+    for (const id of previousIds) sendToWindow(this.win(), IPC.M2R.TRANSCRIPT_REMOVE, { id })
+    this.publishEmptyLiveMinutes()
+    this.sendStatus({ recordingEnabled: false })
   }
 
   private langs: ListenOptions = { meetingLang: 'auto', myLang: 'ja' }
@@ -906,6 +936,7 @@ export class ListenPipeline {
   ): Promise<AppStatus> {
     if (this.stopPromise || this.pendingProviderCloses.size > 0) throw new Error('meeting-cleanup-pending')
     if (this.status.listening) return this.status
+    if (this.hasStandaloneSpeech()) await this.stop()
     if (opts) this.langs = opts
     // Q15: availability=true は session default ON を意味しない。
     this.recordingEnabled = false
@@ -983,7 +1014,8 @@ export class ListenPipeline {
 
   async stop(): Promise<AppStatus> {
     if (this.stopPromise) return this.stopPromise
-    const stopping = this.status.listening ? this.stopCurrentMeeting() : this.retryProviderCloses()
+    const stopping = this.status.listening || this.hasStandaloneSpeech()
+      ? this.stopCurrentMeeting() : this.retryProviderCloses()
     this.stopPromise = stopping
     try {
       return await stopping
@@ -2356,6 +2388,7 @@ export class ListenPipeline {
    * 1回だけ更新する。`force`はUIからの「今すぐ更新」・議事録書き出し前の最終更新用。
    */
   private scheduleLiveMinutes(options: { immediate?: boolean; rebuild?: boolean } = {}): void {
+    if (this.standaloneSpeech) return
     if (!this.liveMinutes) return
     const cfg = config.liveMinutes
     const now = Date.now()
@@ -2455,6 +2488,7 @@ export class ListenPipeline {
 
   /** S49: UIの「全体を更新」・粒度変更時に先頭から即時再生成する。 */
   refreshLiveMinutesNow(detail?: unknown): boolean {
+    if (this.standaloneSpeech) return false
     const detailChanged = isMinutesDetail(detail) && detail !== this.minutesDetail
     if (isMinutesDetail(detail)) this.minutesDetail = detail
     if (!this.liveMinutes) return false
@@ -2970,6 +3004,10 @@ export class ListenPipeline {
       if (sessionDir) writeFileSync(join(sessionDir, 'transcript.md'), md, 'utf8')
     } catch (err) {
       this.sendStatus({ message: `文字起こしの自動保存に失敗: ${(err as Error).message}` })
+    }
+    if (this.standaloneSpeech) {
+      sendToWindow(this.win(), IPC.M2R.HISTORY_CHANGED, { stamp })
+      return
     }
     void this.saveAutomaticMinutes(
       userData,

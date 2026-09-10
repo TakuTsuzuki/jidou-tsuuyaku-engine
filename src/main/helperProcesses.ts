@@ -168,6 +168,12 @@ export const HELPER_PROCESS_DECLARATIONS: readonly HelperProcessDeclaration[] = 
     }
   },
   {
+    module: 'main/shortcutService.ts',
+    helper: 'fn-listener shortcut service transport (ChildProcess type only)',
+    ownership: 'single',
+    exempt: { reason: 'UiIpcRegistry owns one shortcut service and disposes it on quit; transport rejects pending replies on exit and never starts audio.' }
+  },
+  {
     module: 'main/hotkeyClaims.ts',
     helper: 'fn-listener --scan/claim/restore-hotkeys + activateSettings',
     ownership: 'instance',

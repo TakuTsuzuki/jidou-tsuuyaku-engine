@@ -2,6 +2,7 @@ import { DEFAULT_UI_LAYOUT, type UiLayout } from './cockpitLayout'
 import type { MinutesDetail } from './minutesDetail'
 import type { SpeechTerminalOutcome } from './speechOutcome'
 import type { MeetingProcessingState } from './processingState'
+import type { ShortcutBindings } from './shortcuts'
 
 /** Core 12 wire language codes. Product IDs zh-Hans/pt-BR are mapped at the boundary. */
 export type Lang = 'en' | 'ja' | 'zh' | 'ko' | 'es' | 'fr' | 'de' | 'pt' | 'hi' | 'id' | 'vi' | 'ar'
@@ -113,8 +114,13 @@ export const DEFAULT_TRANSCRIPT_DISPLAY: TranscriptDisplayPreferences = {
  * Speakバーの状態遷移。逐次通訳はPTTでidle→recording→translating/speaking→idle、
  * 同時通訳はListenと連動してidle↔live(PTTは使わない)。
  */
+export type SpeakTerminalResult =
+  | { kind: 'cancelled' }
+  | { kind: 'failed' }
+  | { kind: 'playback'; outcome: SpeechTerminalOutcome }
+
 export type SpeakState =
-  | { phase: 'idle' }
+  | { phase: 'idle'; terminal?: SpeakTerminalResult }
   | { phase: 'recording'; partial: string } // 録音中(自言語のpartial表示)
   | { phase: 'translating'; source: string; partial: string } // Rewriter生成中
   | { phase: 'speaking'; text: string } // TTS送出中
@@ -152,6 +158,8 @@ export interface HotkeyClaimResult {
 }
 
 export interface UserSettings {
+  /** S60-8: absent means migrate the legacy key once; changes use the transactional shortcut IPC. */
+  shortcuts?: ShortcutBindings
   /** Missing = ask once during installation's first launch; settings edits authorize directly. */
   hotkeySetup?: 'accepted' | 'declined' | 'restored'
 
@@ -193,7 +201,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
 }
 
 /** SETTINGS_SETへ渡す差分。含まれたキーだけ更新する(APIキーは空文字で削除) */
-export type SettingsPatch = Partial<UserSettings>
+export type SettingsPatch = Partial<Omit<UserSettings, 'shortcuts'>>
 
 /**
  * rendererへ返す設定ビュー。APIキーの実値はmainプロセスから出さない
