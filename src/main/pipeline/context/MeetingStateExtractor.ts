@@ -3,7 +3,7 @@ import { LANG_LABEL } from '@shared/types'
 import { buildContextDigest } from '@shared/contextDigest'
 import { config } from '../../config'
 import type { Llm } from '../llm'
-import { parseJsonLoose } from '../llm'
+import { parseJsonLoose } from '../jsonOutput'
 import type { ContextStore } from './ContextStore'
 import { normalizeMeetingState, type MeetingState } from './meetingState'
 

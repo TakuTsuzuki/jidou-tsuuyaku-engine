@@ -2,7 +2,8 @@ import { config } from '../../config'
 import type { Lang, MeetingBrief } from '@shared/types'
 import { LANG_LABEL } from '@shared/types'
 import { minutesProseLanguageMismatch } from '@shared/minutesLanguage'
-import { parseJsonLoose, type Llm } from '../llm'
+import type { Llm } from '../llm'
+import { parseJsonLoose } from '../jsonOutput'
 import { MinutesGenerationCache, minutesModelIdentity, withinDeadline, type DetailedEvidence, type DetailedMinutesDocument } from './DetailedMinutesGenerator'
 
 interface Note { id: string; text: string; evidenceIds: string[] }

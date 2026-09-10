@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+vi.mock('@edition/main', () => ({ EDITION: 'personal', BUNDLE_MARKER: 'jido-personal-edition' }))
+vi.mock('electron', () => { throw new Error('Pure minutes tests must not load Electron') })
 import { DetailedMinutesGenerator, projectMinutesDocument } from '../src/main/pipeline/minutes/DetailedMinutesGenerator'
 import type { Llm } from '../src/main/pipeline/llm'
 import type { TranscriptSegment } from '../src/shared/types'
