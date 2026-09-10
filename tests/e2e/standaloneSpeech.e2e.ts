@@ -21,6 +21,31 @@ interface DebugState {
   segments: TranscriptSegment[]
 }
 
+function ttsPlaybackCompleted(value: DebugState, initial: DebugState): boolean {
+  return value.speakPhase === 'idle' && value.ttsAudioBytes > initial.ttsAudioBytes &&
+    value.segments.some(segment => {
+      const outcome = segment.speechOutcome
+      return segment.speaker === 'me' && !initial.segments.some(previous => previous.id === segment.id) &&
+        outcome !== undefined && outcome.effectKey === segment.id && 'playedFrames' in outcome &&
+        Number.isFinite(outcome.playedFrames) && outcome.playedFrames > 0
+    })
+}
+
+test('S60-8 local TTS acceptance uses its terminal instead of streaming counters', () => {
+  const initial: DebugState = { status: {} as AppStatus, speakPhase: 'idle', ttsAudioBytes: 0, rtAudioBytes: 0,
+    flow: { playedFrames: 0, micFramesIn: 0, gateFramesOut: 0 }, listenFlow: { remote: { ingestFrames: 0, sttConsumed: 0 } }, segments: [] }
+  const completed: TranscriptSegment = { id: 'me-u1', speaker: 'me', lang: 'zh', text: 'synthetic', isFinal: true, startMs: 0,
+    speechOutcome: { effectKey: 'me-u1', kind: 'playback-completed', playbackGeneration: 1, playedFrames: 56_604,
+      routeProof: 'diagnostics-unavailable' } }
+  expect(ttsPlaybackCompleted({ ...initial, ttsAudioBytes: 113_252, segments: [completed] }, initial)).toBe(true)
+  expect(ttsPlaybackCompleted({ ...initial, ttsAudioBytes: 113_252 }, initial)).toBe(false)
+  expect(ttsPlaybackCompleted({ ...initial, ttsAudioBytes: 113_252, flow: { ...initial.flow, playedFrames: 56_604 } }, initial)).toBe(false)
+  expect(ttsPlaybackCompleted({ ...initial, ttsAudioBytes: 113_252, segments: [completed] }, { ...initial, segments: [completed] })).toBe(false)
+  expect(ttsPlaybackCompleted({ ...initial, ttsAudioBytes: 113_252, segments: [{ ...completed, id: 'me-u2' }] }, initial)).toBe(false)
+  expect(ttsPlaybackCompleted({ ...initial, ttsAudioBytes: 113_252, segments: [{ ...completed,
+    speechOutcome: { effectKey: 'me-u1', kind: 'failed', retryable: true, reason: 'adapter-failed' } }] }, initial)).toBe(false)
+})
+
 // Run separately after compile, with an idle installed app. Never UI_PARITY:
 // this acceptance check exercises the real local STT, translation and TTS lanes.
 test('S60-8 standalone rejects unqualified zh→ja, then zh→en emits audio and closes isolated journals', async () => {
@@ -155,7 +180,9 @@ test('S60-8 standalone rejects unqualified zh→ja, then zh→en emits audio and
     await main.evaluate(() => window.cockpit!.speakPtt('tap'))
     await expect.poll(async () => {
       const value = await state()
-      return value.speakPhase === 'idle' && value.ttsAudioBytes > initial.ttsAudioBytes && value.flow.playedFrames > 0
+      // S14 flow counters belong to live streaming. Local TTS publishes its
+      // own drained-frame terminal; actual signal still requires the meter below.
+      return ttsPlaybackCompleted(value, initial)
     }, { timeout: 90_000, intervals: [200] }).toBe(true)
     const completed = await state()
     const completedAt = Date.now()

@@ -495,3 +495,31 @@ engine `df734c3`の全体回帰は、通常実行権限で274 files / 2,550 test
 engineのOWNER corpus配布gateは前述の推論非決定性で未合格のまま残し、ローカル修復buildを
 公証済み配布や一般releaseの合格へ読み替えない。Personal exportは`df734c3`の435 managed files、
 digest `4e7d1487436e58dc4f36850c18654fb80d9788f70001fc18451c1fe32879d22e`を使用する。
+
+修復版の実HAL試験は4 PASS（43.3秒）。35秒の840,000入力framesをすべてdrainし、
+前半33.4秒の最大連続ゼロは1 sample、末尾880Hzは20連続窓、2 readerを維持した3回の
+writer交代も成功した。詳細指標はdriver VERIFICATION §14を参照する。
+
+Personal/Commercialの単独発話E2Eも合格した（27.1秒/28.9秒、各2 tests）。
+非適格zh→jaの開始拒否、zh→enの端末内STT・翻訳・TTS・独立NinjaMic meter入力、
+取消/終了後の既定入力復元、独立journalの保存を検証した。外部通信と物理マイクは無効化した。
+初回Personal試験はTTSが56,604framesを実再生したにもかかわらず、streaming専用flow counterを
+待ってタイムアウトした。判定を新しいme segmentに紐づくTTS終端へ訂正し、旧発話・失敗終端・
+TTS生成のみ・streaming counterのみでは合格しない対照を追加した。独立meterの音声受信条件は維持した。
+証跡は`/tmp/ninjamic-build4-{personal-standalone-final,commercial-standalone}.log`。
+
+2026-09-10 13:38:56 UTC、既存appを完全バックアップして`/Applications/自動通訳くん.app`へ
+ローカル修復版を導入・通常起動した。app.asar SHA-256は
+`9ac52b7d41ce73bad6f88654dafc4eefaede80660ec274d79de9560d0ce9364c`、deep strict署名検査PASS。
+元appは`/Applications/.jido-recovery-qmv1rma2/previous.app`、元driverは
+`/Library/Audio/Plug-Ins/.ninjamic-build4.gEMhSy/original.driver`に保存した。
+設定・会議履歴へスクリプトから変更を加えていない。
+
+導入直後の自己診断はmacOSのマイク許可待ちでunavailableとなった。
+13:48:08 UTCのTCCログで本人操作による当該appへのMicrophone許可を確認後、通常起動した
+appの設定→音声→自己診断で「アプリ→仮想マイクの経路は正常です」を確認した。
+OS権限のリセットや書換えは行っていない。Fnの設定は保持されたが入力監視許可が必要と表示される。
+クラウドAPIキーは未設定のため実provider同時通訳は未試験で、上記の端末内試験と混同しない。
+導入receiptは`/tmp/jido-recovery-app-install.json`、全bundle/hashのreceiptは
+`/tmp/personal-restored-df734c3-app-receipt.json`、最終デバイス状態は
+`/tmp/jido-installed-recovery-final-audio-status.json`に保存した。
