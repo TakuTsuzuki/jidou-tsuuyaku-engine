@@ -454,3 +454,10 @@ Personal CIではElectron未導入環境で新規2 test fileのimportが失敗�
 Electron runtimeを読み込む依存があったため、純粋なjsonOutputへ移し、全同種consumerを切り替えた。
 configからのedition adapter参照はテスト境界で定数だけに置き換え、Electron本体をimportしたら失敗する負の制御を追加した。
 テストをskipせず、生成処理をElectron本体なしで検証する。
+
+統合完了: engine PR #20/#21はmaster `3afc7d34b7f83d773b33d5f32fe67d55edbf842f`へ統合済み。
+Personal PR #3はmaster `26fcbda56961b36dc394e2db0d3a210d0aaa6807`へsquashマージ済み。
+同期元`6284ed11d15424892a23b602b243a75c4aaf219a`、379 managed files、
+同期タグ`upstream-engine-6284ed11d154`をPersonalマージcommitへpushした。両repoの必須CIはPASS。
+Personalは23 files/222 tests、typecheck、compile、boundary、bundle-only preflight PASS。
+実機インストールは未更新。稼働中の通常終了・保存についてユーザーの回答を待ち、S63の再検証と更新を継続する。
