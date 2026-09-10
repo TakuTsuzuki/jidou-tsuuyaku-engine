@@ -38,9 +38,10 @@ export function planNinjaMicInstall(input: {
     case 'legacy':
       return knownOld ? 'migrate' : 'block'
     case 'current':
-      if (knownOld || (input.installed?.build === '2' && input.installed.version === '0.1.1')) return 'update'
-      if (!isExpectedNinjaMicBundle(input.installed)) return 'block'
-      return input.ninjaMicDevicePresent ? 'none' : 'repair'
+      if (isExpectedNinjaMicBundle(input.installed)) return input.ninjaMicDevicePresent ? 'none' : 'repair'
+      if (knownOld || (input.installed?.build === '2' && input.installed.version === '0.1.1') ||
+          (input.installed?.build === '3' && input.installed.version === '0.1.2')) return 'update'
+      return 'block'
     case 'absent':
       return input.fallbackDevicePresent ? 'none' : 'install'
   }

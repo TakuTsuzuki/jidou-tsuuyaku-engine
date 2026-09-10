@@ -462,3 +462,18 @@ client Output/1は48k/monoで、実Render結果も512frames/1buffer/1channel/204
 正常440/880と512frame周期の48frame有音（末尾だけは正常）を16k/48kで比較し、
 後者が旧条件では通るREDから検出可能なGREENへ変更。純2 tests PASS、実35秒再走は
 ドライバー修正後に行う。`/tmp/ninjamic-prefix-continuity-{red,green}.log`に証跡を保存した。
+
+一時ドライバーでcallback時刻・受付status・read無効理由を固定容量へ計測した。
+最初の実行はcwd不一致で音声開始前に停止。次のroot→sudo -u実行はReadInput0回かつ
+全無音となったため、通常実行の欠落を説明する証拠には使わない。双方ともtrapで
+署名済み0.1.2/build3（SHA256 `ec3dcb2a5dd71ec0aa73f9fc8503cc6b6e9e6b935df424e96d63933580a68ebc`）へ復元した。
+
+管理者側は一時差し替え・最大60秒後の復元だけに限定し、音声とgetterを通常の親processから
+直接実行したところ、ReadInput661回/WriteMix661回を取得して約92%無音を再現した。
+HALは連続区間を渡していたが、client940の15,780framesだけ受付、941の146,076framesと
+952の8,128framesは`nope`で拒否。write span内の未被覆152,804framesとread tag missが
+完全一致し、受付済み区間のread成功15,712framesとも一致した。時刻shiftではなく、
+分割されたfull-mixをclient lifecycle照合で拒否する経路を次に特定する。
+記録overflow/incompleteは0、音声helper残留0、既定入出力不変、終了後のdriver hash一致。
+証跡は`/tmp/ninjamic-mix-gap-user-decoded.json`、`/tmp/ninjamic-gap-user-tone.json`、
+`/tmp/ninjamic-gap-probe-user-run.log`。一時計測ABIは製品sourceへ入れていない。
