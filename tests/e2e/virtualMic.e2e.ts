@@ -14,6 +14,62 @@ function deviceStatus(root: string) {
   }
 }
 
+function tailToneWindow(samples: Int16Array, sampleRate: number, precedingZeroRun = 0) {
+  let trailingZeroRun = precedingZeroRun, longestZeroRun = precedingZeroRun
+  for (const sample of samples) {
+    trailingZeroRun = sample === 0 ? trailingZeroRun + 1 : 0
+    longestZeroRun = Math.max(longestZeroRun, trailingZeroRun)
+  }
+  const amplitude = (frequency: number) => {
+    let sine = 0, cosine = 0
+    for (let i = 0; i < samples.length; i++) {
+      const phase = 2 * Math.PI * frequency * i / sampleRate
+      sine += samples[i] * Math.sin(phase)
+      cosine += samples[i] * Math.cos(phase)
+    }
+    return 2 * Math.hypot(sine, cosine) / samples.length
+  }
+  const prefixAmplitude = amplitude(440)
+  const tailAmplitude = amplitude(880)
+  return { prefixAmplitude, tailAmplitude, trailingZeroRun, longestZeroRun,
+    // A truncated prefix leaks into the 880 Hz bin. Require the tail to
+    // dominate the known prefix, in addition to the unchanged noise threshold.
+    isTail: tailAmplitude > config.virtualMic.selfTest.peakThreshold && tailAmplitude > 2 * prefixAmplitude }
+}
+
+test('S33-4b tail detector rejects prefix leakage and accepts the distinct tail', () => {
+  for (const { label, frequency, activeSamples, phase, expected } of [
+    { label: 'steady prefix', frequency: 440, activeSamples: 800, phase: 0, expected: false },
+    { label: 'prefix cut inside capture window', frequency: 440, activeSamples: 529, phase: 0, expected: false },
+    { label: 'tail with arbitrary capture phase', frequency: 880, activeSamples: 800, phase: 0.73, expected: true },
+    { label: 'silence', frequency: 880, activeSamples: 0, phase: 0, expected: false }
+  ]) {
+    const samples = Int16Array.from({ length: 800 }, (_, i) => i < activeSamples
+      ? Math.round(0.3 * 32_767 * Math.sin(2 * Math.PI * frequency * i / 16_000 + phase)) : 0)
+    const result = tailToneWindow(samples, 16_000)
+    expect(result.isTail, `${label}: ${JSON.stringify(result)}`).toBe(expected)
+  }
+})
+
+test('S33-4b prefix continuity rejects 512-frame gaps even when the tail is intact', () => {
+  for (const rate of [16_000, 48_000]) {
+    for (const gap of [false, true]) {
+      let carry = 0, longest = 0
+      const prefix = Int16Array.from({ length: rate }, (_, i) => gap && Math.floor(i * 48_000 / rate) % 512 >= 48
+        ? 0 : Math.round(0.3 * 32_767 * Math.sin(2 * Math.PI * 440 * i / rate)))
+      // The gap may cross a 50 ms capture boundary; don't reset it at each frame.
+      for (let offset = 0; offset < prefix.length; offset += rate / 20) {
+        const window = tailToneWindow(prefix.subarray(offset, offset + rate / 20), rate, carry)
+        carry = window.trailingZeroRun
+        longest = Math.max(longest, window.longestZeroRun)
+      }
+      const tail = Int16Array.from({ length: rate / 20 }, (_, i) => Math.round(0.3 * 32_767 * Math.sin(2 * Math.PI * 880 * i / rate)))
+      expect(tailToneWindow(tail, rate).isTail).toBe(true)
+      expect(longest <= rate * 0.005, `${rate} Hz, gap=${gap}, longest zero run=${longest}`).toBe(!gap)
+    }
+  }
+})
+
 // Opt-in real HAL test. It opens NinjaMic by fixed UID, generates a local tone,
 // and stores only counters. It never opens a physical microphone or an API.
 test('S6-7 multiple NinjaMic readers permit repeated writer handoff and receive the tone', async () => {
@@ -96,7 +152,9 @@ test('S33-4b NinjaMic raw 35-second burst drains every frame and delivers the ta
   }
   const observation = {
     inputFrames: 0, baselinePeak: 0, firstWriteInputFrame: 0,
-    firstTailInputFrame: null as number | null, tailWindows: 0, tailAmplitude: 0,
+    stablePrefixFrames: 0, longestPrefixZeroRun: 0,
+    firstTailInputFrame: null as number | null, tailWindows: 0, longestTailRun: 0, tailAmplitude: 0,
+    frequencyWindows: [] as Array<{ inputFrame: number; prefixAmplitude: number; tailAmplitude: number; isTail: boolean }>,
     acceptedFrames: 0, backpressureEvents: 0, writableEvents: 0,
     playerReady: false, eof: false, drained: null as null | { playedFrames: number; ninjaMicWrite?: unknown },
     errors: [] as string[], forcedCleanupPids: [] as number[]
@@ -105,8 +163,9 @@ test('S33-4b NinjaMic raw 35-second burst drains every frame and delivers the ta
   let rejectComplete!: (error: Error) => void
   const complete = new Promise<void>((resolve, reject) => { resolveComplete = resolve; rejectComplete = reject })
   const fail = (message: string) => { observation.errors.push(message); rejectComplete(new Error(message)) }
+  let tailRun = 0, prefixZeroRun = 0
   const finish = () => {
-    if (observation.drained && observation.tailWindows >= 10) resolveComplete()
+    if (observation.drained && observation.longestTailRun >= 10) resolveComplete()
   }
   const pump = () => {
     if (!observation.playerReady || observation.eof || observation.errors.length) return
@@ -142,21 +201,29 @@ test('S33-4b NinjaMic raw 35-second burst drains every frame and delivers the ta
     onExit: info => fail(`input exited: ${info.reason}`),
     onFrame: frame => {
       const samples = new Int16Array(frame)
-      let sine = 0, cosine = 0
       for (let i = 0; i < samples.length; i++) {
         if (!observation.playerReady) observation.baselinePeak = Math.max(observation.baselinePeak, Math.abs(samples[i]))
-        const phase = 2 * Math.PI * 880 * i / captureRate
-        sine += samples[i] * Math.sin(phase)
-        cosine += samples[i] * Math.cos(phase)
       }
-      // A 50 ms window contains whole 440/880 Hz periods. Quadrature at
-      // 880 Hz rejects the prefix and is independent of capture phase.
-      const amplitude = 2 * Math.hypot(sine, cosine) / samples.length
-      observation.tailAmplitude = Math.max(observation.tailAmplitude, amplitude)
-      if (amplitude > config.virtualMic.selfTest.peakThreshold) {
-        observation.firstTailInputFrame ??= observation.inputFrames
+      const relativeFrame = observation.inputFrames - observation.firstWriteInputFrame
+      // Ignore start priming and the final tone transition. Inside the long
+      // steady prefix, exact-zero runs need no volume-dependent threshold.
+      const stablePrefix = observation.playerReady && relativeFrame >= captureRate * 0.3 && relativeFrame < captureRate * 33.7
+      const frequency = tailToneWindow(samples, captureRate, stablePrefix ? prefixZeroRun : 0)
+      if (stablePrefix) {
+        observation.stablePrefixFrames += samples.length
+        prefixZeroRun = frequency.trailingZeroRun
+        observation.longestPrefixZeroRun = Math.max(observation.longestPrefixZeroRun, frequency.longestZeroRun)
+      } else prefixZeroRun = 0
+      observation.frequencyWindows.push({ inputFrame: observation.inputFrames, ...frequency })
+      observation.tailAmplitude = Math.max(observation.tailAmplitude, frequency.tailAmplitude)
+      if (frequency.isTail) {
         observation.tailWindows++
-      }
+        tailRun++
+        observation.longestTailRun = Math.max(observation.longestTailRun, tailRun)
+        // Commit the first tail time only after 500 ms of consecutive windows;
+        // isolated spectral leakage cannot pin the timestamp near the beginning.
+        if (tailRun === 10) observation.firstTailInputFrame ??= observation.inputFrames - 9 * samples.length
+      } else tailRun = 0
       observation.inputFrames += samples.length
       finish()
     }
@@ -187,7 +254,10 @@ test('S33-4b NinjaMic raw 35-second burst drains every frame and delivers the ta
     expect(observation.eof).toBe(true)
     expect(observation.drained?.playedFrames).toBe(totalFrames)
     expect(observation.drained?.ninjaMicWrite, 'raw drain is not an nmwr receipt').toBeUndefined()
-    expect(observation.tailWindows).toBeGreaterThanOrEqual(10)
+    expect(observation.stablePrefixFrames).toBeGreaterThanOrEqual(32 * captureRate)
+    expect(observation.longestPrefixZeroRun,
+      'the steady prefix must not contain a silent gap longer than 5 ms; isolated natural zero crossings are allowed').toBeLessThanOrEqual(captureRate * 0.005)
+    expect(observation.longestTailRun).toBeGreaterThanOrEqual(10)
     expect(observation.firstTailInputFrame! - observation.firstWriteInputFrame,
       'the final tone must follow the long prefix at the input, not replace it after overflow').toBeGreaterThanOrEqual(33 * captureRate)
   } finally {

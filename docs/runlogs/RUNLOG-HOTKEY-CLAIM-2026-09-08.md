@@ -414,3 +414,51 @@ remote transcript/translation digest不一致を消して扱わず、初回log�
 `/tmp/ninjamic-build3-recovered-player-e2e.log`、`/tmp/ninjamic-build3-recovered-player-recheck.log`、
 `/tmp/ninjamic-selftest-player-ready-green.log`、`/tmp/ninjamic-recovery-final-tests.log`、
 `/tmp/ninjamic-recovery-personal-build.log`。
+
+
+単独でのOWNER corpus再走はsilent-near-endがPASS（clock skew1.508083ms）となったが、
+double-talkはremote transcript/translationのdigest不一致で停止した。me側・PCM入力hashは一致し、
+欠落・翻訳失敗・process leakは0。今回の送話差分でreplay/STT/translate/configは変更していないため、
+同一final WAVの再推論との比較で検査の不安定さと品質退行を分ける。基準・manifestは変更しない。
+
+再生helperの準備待ち修正後、短音の複数reader/3回writer交代はPASSした。
+35秒burstは84万frameを受付・drainし、背圧87回、途中終了・helper残留・既定デバイス変更は0だった。
+ただし880Hz末尾検出が先頭440Hz区間でも成立し、末尾の時刻条件はFAILした。
+カウンターだけで全音声受信の証拠にせず、周波数・resample・検出条件を切り分ける。
+
+
+Whisper境界の追加診断では、double-talkのremote final 4区間中1区間に限り、同一WAV・
+同一form・同一serverへ3回渡してraw/normalized textが3種類になった。検出言語は同じで、
+残り3区間は同一だった。本文を外部へ出さず、ローカルの許可済み診断領域へ記録した。
+この非決定性は時刻がdigestへ混入した結果ではなく、同一推論入力から発生している。
+追加推論を直列挿入した観測runは通常runnerの期限を超えたため、gateのPASSへ代用しない。
+今回のplayback差分でSTT/translate/replay sourceを変更していないことも確認した。
+
+
+固定whisper.cppの`--no-fallback`が推論設定へ反映されないことをsourceで確認し、
+requestにtemperature_inc=0を明示する候補を保存WAVでA/Bした。
+inc0は3回同一結果になったが、従来約16語から123語へ膨張したため不採用とした。
+候補source/testsの差分を完全に戻し、golden/manifestも維持した。
+非決定性を消すことを品質改善と同一視しない。本文なし記録は
+`/tmp/whisper-temperature-rejected-findings.md`と同metadata JSONに保存した。
+
+短い音の比較では、16k/48k両方で正しい周波数を受信したが、約88%がゼロだった。
+旧known-live helper `557c6f1`だけを/tmpへcompileし、同じ0.1.2driverで比較したところ、
+旧helperも87.8%、現helperも89.0%程度のゼロ率で、双方のカウンターは全量drainだった。
+新SPSC固有と断定せず、共通するdriverと入力フォーマット/時刻境界へ切り分ける。
+旧app本体は一度も起動せず、ユーザー設定・録音設定・履歴には触れていない。
+証跡は`/tmp/ninjamic-helper-ab-summary.json`と両詳細probe JSON。
+
+入力helperを/tmp限定で計測すると、AUHAL初期化後のdevice Input/1は48k/16ch、
+client Output/1は48k/monoで、実Render結果も512frames/1buffer/1channel/2048bytesだった。
+16chをmonoとして読む取り違えは観測されず、ゼロ長は主に464+n×512 samples、
+16sample位相の非ゼロ率は均一だった。512frame周期の一部だけ届く時刻境界を追加観測する。
+証跡: `/tmp/ninjamic-feed-format-summary.json`。現状の短音・PN成功を連続音声の復旧完了と
+扱わず、root compatibility/product-releaseの状態も連続音声FAILへ訂正した。
+
+35秒E2Eの880Hz末尾判定は、途中で切れた440Hzの漏れを誤検出しないよう、
+440Hzに対する優勢と連続500msを要求する。加えて開始0.3秒〜33.7秒のprefixを32秒以上
+観測し、50ms窓を跨ぐ5ms超のexact-zero runを拒否する。振幅閾値は追加していない。
+正常440/880と512frame周期の48frame有音（末尾だけは正常）を16k/48kで比較し、
+後者が旧条件では通るREDから検出可能なGREENへ変更。純2 tests PASS、実35秒再走は
+ドライバー修正後に行う。`/tmp/ninjamic-prefix-continuity-{red,green}.log`に証跡を保存した。
