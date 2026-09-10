@@ -1,4 +1,6 @@
-import { app, shell, systemPreferences } from 'electron'
+import { app, shell, systemPreferences, powerMonitor } from 'electron'
+import { MeetingIdleController } from './MeetingIdleController'
+import type { MeetingIdleState } from '@shared/meetingIdle'
 import { join } from 'node:path'
 import type {
   ListenOptions,
@@ -12,7 +14,7 @@ import { startDebugServer } from '../debugServer'
 import { recoverAudioRouteAtStartup } from '../speak/audioRoute'
 import { appRoot } from '../paths'
 import { meetingStamp } from '@shared/stamp'
-import { toArrayBuffer } from '@shared/pcm'
+import { toArrayBuffer, rmsInt16 } from '@shared/pcm'
 import { ListenPipeline } from '../listen'
 import { getProcessingMode } from '../pipeline/llm'
 import { getOpenAiApiKey } from '../credentials'
@@ -114,6 +116,12 @@ import {
   restoreDefaultProcessingMode,
   simultaneousIntent
 } from './BillingRuntime'
+
+let meetingIdle: MeetingIdleController | null = null
+export const getMeetingIdleState = (): MeetingIdleState => meetingIdle?.snapshot() ?? null
+export const respondToIdleWarning = (value: unknown): Promise<void> =>
+  meetingIdle ? meetingIdle.respond(value) : Promise.reject(new Error('meeting-idle-not-ready'))
+const noteMeetingInputLevel = (rms: number): void => meetingIdle?.observeInputLevel(rms)
 
 /**
  * Phase 9 composition-root split (move-only): Audio runtime of the main process.
@@ -320,6 +328,8 @@ export function bootCaptureAndSpeak(settings: import('@shared/types').UserSettin
   ))
   // S35-8: aiチャンネル録音の書き込み先はListenが所有する現在の会議フォルダ
   speak.aiAudioTarget = () => listen.aiAudioTarget()
+  speak.onInputLevel = noteMeetingInputLevel
+  listen.onInputLevel = noteMeetingInputLevel
   // A-16: production Speak entrypoint obtains every consecutive utterance from
   // the active meeting epoch; phase names remain display state only.
   speak.admitConsecutiveUtterance = (id) => {
@@ -618,12 +628,41 @@ export const startListening = async (): Promise<unknown> => {
           abortNonessential: () => speak.stopForMeetingEnd(),
           quiesceSources: () => listenTapLifecycle?.stop(),
           drainData: async () => {
-            const status = await listen.stop()
-            finalization = status.lastMeetingOutcome ?? {
-              kind: 'failed',
-              issues: [{ stage: 'translation', kind: 'error', reason: 'missing-meeting-finalization' }]
+            const previousOutcome = listen.getStatus().lastMeetingOutcome
+            const cleanupErrors: unknown[] = []
+            try {
+              const status = await listen.stop()
+              finalization = status.lastMeetingOutcome ?? {
+                kind: 'failed',
+                issues: [{ stage: 'translation', kind: 'error', reason: 'missing-meeting-finalization' }]
+              }
+            } catch (error) {
+              cleanupErrors.push(error)
+              const outcome = listen.getStatus().lastMeetingOutcome
+              finalization = {
+                kind: 'failed',
+                issues: [
+                  ...(outcome !== previousOutcome ? outcome?.issues ?? [] : []),
+                  { stage: 'drain', kind: 'error', reason: `listen-stop:${error instanceof Error ? error.message : 'failed'}` }
+                ]
+              }
             }
-            await relay?.stopMeeting()
+            // Preserve terminal provider finals before revoking relay, even if Listen cleanup failed.
+            try {
+              await relay?.stopMeeting()
+            } catch (error) {
+              cleanupErrors.push(error)
+              finalization = {
+                kind: 'failed',
+                issues: [...finalization.issues, {
+                  stage: 'release', kind: 'error', reason: `relay-stop:${error instanceof Error ? error.message : 'failed'}`
+                }]
+              }
+            }
+            if (finalization.issues.some(issue => issue.stage === 'remote-close' || issue.stage === 'my-close')) {
+              cleanupErrors.push(new Error('provider-close-incomplete'))
+            }
+            if (cleanupErrors.length > 0) throw new AggregateError(cleanupErrors, 'meeting-drain-incomplete')
           },
           finalizeArtifacts: () => finalization,
           releaseResources: () => languageRuntime?.endMeeting()
@@ -737,12 +776,23 @@ export async function setRecording(value: unknown): Promise<void> {
 
 /** IPC LISTEN_STOP body. */
 export async function stopListening(): Promise<AppStatus> {
-  const result = await meetingRuntime.stop('user', restoreDefaultProcessingMode)
-  return { ...listen.getStatus(), ...(result ? { lastMeetingOutcome: result.artifact } : {}) }
+  const externalStop = meetingIdle?.beginExternalStop() ?? null
+  let stopped = false
+  try {
+    const result = await meetingRuntime.stop('user', restoreDefaultProcessingMode)
+    stopped = meetingInputStopped()
+    return { ...listen.getStatus(), ...(result ? { lastMeetingOutcome: result.artifact } : {}) }
+  } finally {
+    if (externalStop !== null) meetingIdle?.finishExternalStop(externalStop, !stopped)
+  }
 }
+
+const meetingInputStopped = (): boolean => !meetingRuntime.hasPendingCleanup() &&
+  !listen.getStatus().listening && speak.phaseNow() === 'idle' && !boostCloudActive()
 
 /** IPC THREAD_RESET body. */
 export async function resetThread(): Promise<void> {
+  meetingIdle?.resetGrace()
   const stamp = meetingStamp(new Date())
   // S52-6: リセットもトグルOFF(RECORDING_SET)と同じ4系統(remote/mic/AI逐次/AI live)を
   // 閉じる。listen側2系統はresetThread内で閉じるが、AI側を閉じないとlive継続中の
@@ -760,6 +810,36 @@ export async function resetThread(): Promise<void> {
  * the consecutive feature gate on Speak. Runs after every IPC handler is registered.
  */
 export function bootMicSession(): void {
+  const fixtureDuration = (name: string, fallback: number): number => {
+    const value = Number(process.env[name])
+    return languageUiParityRun && process.env.JIDO_E2E === '1' &&
+      Number.isFinite(value) && value >= 250 ? value : fallback
+  }
+  meetingIdle = new MeetingIdleController({
+    quietMs: fixtureDuration('JIDO_E2E_IDLE_QUIET_MS', config.meetingIdle.quietMs),
+    warningMs: fixtureDuration('JIDO_E2E_IDLE_WARNING_MS', config.meetingIdle.warningMs),
+    now: () => performance.now(),
+    listening: () => listen.getStatus().listening,
+    busy: () => ['recording', 'translating', 'speaking'].includes(speak.phaseNow()),
+    stop: async () => {
+      await stopListening()
+      if (!meetingInputStopped()) {
+        throw new Error('meeting-stop-incomplete')
+      }
+    },
+    onStopped: () => {
+      if (listen.getStatus().lastMeetingOutcome?.kind === 'complete') {
+        listen.announceMessage('無音が続いたため、入力を終了しました。')
+      }
+    }
+  })
+  const idleTimer = setInterval(() => meetingIdle?.tick(), 1_000)
+  const resetIdleGrace = (): void => meetingIdle?.resetGrace()
+  powerMonitor.on('resume', resetIdleGrace)
+  app.once('before-quit', () => {
+    clearInterval(idleTimer)
+    powerMonitor.removeListener('resume', resetIdleGrace)
+  })
   // S9-6/S47: 配布用debugは読み取り専用・内容非保持。
   // 音声WAVはsetRecordingの会議単位opt-inを経てListenPipelineとAiAudioRecorderが書き込む。
   if (process.env.JIDO_DEBUG === '1') {
@@ -800,6 +880,7 @@ export function bootMicSession(): void {
     // Listen meだけはraw 16kをAEC near-endへ入れ、結果を上のonFrameからSTTへ渡す。
     onFrame: (frame48, timing) => {
       const frames = splitListenMicFrame(frame48)
+      noteMeetingInputLevel(rmsInt16(new Int16Array(frames.aecInput16)))
       // 録音同意はAECの最大200ms待ち後ではなく、capture時点で固定する。
       listen.pushMyRawAudio(frames.aecInput16)
       speak.pushAudio(frames.speakInput16, frames.realtimeInput24)
@@ -824,6 +905,7 @@ export function bootMicSession(): void {
     recoverPurchaseSingleFlight
   )
   listen.onListeningChange = (listening) => {
+    meetingIdle?.setListening(listening)
     acousticEcho?.setActive(listening)
     mic?.setListening(listening)
     recoverPurchaseOnListening(listening)
@@ -930,6 +1012,8 @@ export function bootStartupAudioSetup(): void {
 
 /** IPC bodies UiIpcRegistry registers on their channel. */
 export const ipcPorts = {
+  getMeetingIdleState,
+  respondToIdleWarning,
   startListening,
   setRecording,
   stopListening,

@@ -2436,3 +2436,19 @@ LanguageControllerのsame-pair shortcutはcommittedだけを見てpendingを残�
 修正後の関連57 tests PASS（`/tmp/flow-retention-append-{red,green}.log`）。
 またcredentialの再保存は失敗した旧キーのflushより先に最新の明示値を受理する。
 `settingsLanguageIndependentReview.test.tsx`の旧キー固有失敗→修正キーの再保存もRED→GREEN。
+
+### 停止失敗を記録した直後に、再試行に必要な所有権を捨てる（2026-09-10）
+
+無音終了の受入で、assembler例外がprovider/relay停止を飛ばす経路と、cleanup失敗後に
+meeting/providerの参照を捨てて再Stopが空振りする経路を検出した。
+入力停止を先に公開し、保存・翻訳の未完了とresource解放の未確認を分ける。
+失敗した終了effectと進行中Promiseだけを旧会議に保持し、再試行で成功済み処理を重ねない。
+未終了cleanupがある間は新しい会議を開始せず、表示上のidleだけで終了成功を判定しない。
+正本はS47-4/S60-7、回帰は`listenThread.test.ts`と`meetingStopBoundary.test.ts`。
+
+### 初回STT開始の古い失敗が、モデルreadyによる新しい開始を取り消す（2026-09-10）
+
+ローカル実音声E2EのV1だけで初回発言が消えた。モデルreadyによる再開始が先行開始を置き換えた後、
+古い開始のcatchがready=falseと1秒後の再試行を予約し、正常に受け付けた初回PCMの推論結果を旧世代へ追いやっていた。
+remoteとmyの初回開始で、成功だけでなくcatchも開始時のgenerationへ束縛する。
+正本はS1-12、反例は`startWithoutTranslation.test.ts`。Stop中の所有権とは別の既存開始競合だった。

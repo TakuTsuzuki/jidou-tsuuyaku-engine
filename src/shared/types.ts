@@ -280,6 +280,7 @@ export interface AppOperationalNotice {
     | 'meeting-log-create-failed'
     | 'terminal-translation-incomplete'
     | 'meeting-finalization-incomplete'
+    | 'meeting-idle-stopped'
     | 'recording-write-failed'
     | 'meeting-log-write-failed'
     | 'recording-off-preparing'

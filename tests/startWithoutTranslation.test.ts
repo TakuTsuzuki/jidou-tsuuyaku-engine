@@ -19,6 +19,7 @@ import {
 } from './helpers/listenSttMock'
 import { resetLlmMock } from './helpers/llmMock'
 import { resetSettingsMock } from './helpers/settingsMock'
+import * as stt from '../src/main/pipeline/stt'
 import { ListenPipeline } from '../src/main/listen'
 import {
   buildRecordingStartInput,
@@ -227,6 +228,65 @@ describe('LF-14 Start core: STTは録音の必須gateではない', () => {
 
     expect(pipeline.getStatus().sttReady).toBe(true)
     expect(pipeline.sttGapSnapshot()).toMatchObject({ open: false })
+  })
+
+  it('S1-12 a stale initial remote start cannot unready/retry over a successful model-ready retry', async () => {
+    let releaseInitial!: () => void
+    const initial = new Promise<void>(resolve => { releaseInitial = resolve })
+    const create = stt.createListenStt
+    let remoteStarts = 0
+    vi.spyOn(stt, 'createListenStt').mockImplementation(options => {
+      const provider = create(options)
+      return { ...provider, start: async options => {
+        const first = options.channel === 'remote' && remoteStarts++ === 0
+        const session = await provider.start(options)
+        if (first) await initial
+        return session
+      } }
+    })
+    const pipeline = new ListenPipeline(() => null)
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    pipeline.pushAudio(new Int16Array(800).fill(1_000).buffer)
+    // bootWhisperModel.onReady retries while the original server startup is still pending.
+    await pipeline.retrySttManually(true)
+    const current = listenSessions.filter(session => session.opts.channel === 'remote').at(-1)!
+    expect(current.sendAudio).toHaveBeenCalledOnce()
+    releaseInitial()
+    await vi.advanceTimersByTimeAsync(0)
+    expect.soft(pipeline.getStatus().sttReady).toBe(true)
+    // The native trace returned V1 inference just after the spurious one-second retry.
+    await vi.advanceTimersByTimeAsync(1_100)
+    expect.soft(remoteListenStartAttempts).toBe(2)
+    current.emit({ utteranceId: 'first', text: 'The budget review is on Friday.', isFinal: true,
+      lang: 'en', startMs: 0, endMs: 50 })
+    expect(pipeline.getStore().finalSegments().map(segment => segment.text))
+      .toContain('The budget review is on Friday.')
+  })
+
+  it('S1-12 a stale initial my start cannot detach the replacement language session', async () => {
+    let releaseInitial!: () => void
+    const initial = new Promise<void>(resolve => { releaseInitial = resolve })
+    const create = stt.createListenStt
+    let myStarts = 0
+    vi.spyOn(stt, 'createListenStt').mockImplementation(options => {
+      const provider = create(options)
+      return { ...provider, start: async options => {
+        const first = options.channel === 'my' && myStarts++ === 0
+        const session = await provider.start(options)
+        if (first) await initial
+        return session
+      } }
+    })
+    const pipeline = new ListenPipeline(() => null)
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    await pipeline.setLangsLive({ meetingLang: 'en', myLang: 'zh' })
+    const current = listenSessions.filter(session => session.opts.channel === 'my').at(-1)!
+    expect(current.opts.language).toBe('zh')
+    releaseInitial()
+    await vi.advanceTimersByTimeAsync(0)
+    pipeline.pushMyAudio(new Int16Array(800).fill(1_000).buffer)
+    expect(current.sendAudio).toHaveBeenCalledOnce()
+    expect(current.close).not.toHaveBeenCalled()
   })
 
   it('listening中の再Startはno-opで既存status/sessionを返す', async () => {

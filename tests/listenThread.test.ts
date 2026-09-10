@@ -216,6 +216,176 @@ describe('S11-2: 言語ライブ切替時の訳バックフィル', () => {
 })
 
 describe('P20/A-06: provider terminal final composition', () => {
+  it.each(['metadata', 'diagnostic-metadata', 'close'])('S60-7 keeps %s save failure after stopping and retrying', async (failure) => {
+    const pipeline = new ListenPipeline(() => null)
+    await flush()
+    await pipeline.start({ meetingLang: 'zh', myLang: 'ja' })
+    pipeline.setSessionStamp('')
+    const internals = pipeline as unknown as {
+      meetingLog: { logMeta(value: unknown): void; close(): Promise<void> }
+      remoteGeneration: number
+      myGeneration: number
+    }
+    const generations = [internals.remoteGeneration, internals.myGeneration]
+    const log = { logMeta: vi.fn(), close: vi.fn(async () => {}) }
+    internals.meetingLog = log
+    if (failure === 'close') log.close.mockRejectedValueOnce(new Error('synthetic log close failure'))
+    else log.logMeta.mockImplementationOnce(() => { throw new Error('synthetic log metadata failure') })
+    if (failure === 'diagnostic-metadata') {
+      listenSessions[0].flush.mockRejectedValueOnce(new Error('synthetic provider flush failure'))
+    }
+
+    let thrown: unknown
+    try { await pipeline.stop() } catch (error) { thrown = error }
+    expect(listenSessions[0].close).toHaveBeenCalledOnce()
+    expect(listenSessions[1].close).toHaveBeenCalledOnce()
+    expect(log.close).toHaveBeenCalledOnce()
+    expect([internals.remoteGeneration, internals.myGeneration]).toEqual(generations.map((n) => n + 1))
+    const stopped = pipeline.getStatus()
+    expect(stopped.listening).toBe(false)
+    expect(stopped.lastMeetingOutcome).toMatchObject({
+      kind: 'failed', issues: expect.arrayContaining([expect.objectContaining({ stage: 'artifact', kind: 'error' })])
+    })
+    if (failure === 'diagnostic-metadata') {
+      expect(stopped.lastMeetingOutcome?.issues).toContainEqual(expect.objectContaining({ stage: 'remote-flush' }))
+    }
+    expect(thrown).toBeUndefined()
+    expect((await pipeline.stop()).lastMeetingOutcome).toEqual(stopped.lastMeetingOutcome)
+    expect(log.close).toHaveBeenCalledOnce()
+    expect((await pipeline.start({ meetingLang: 'en', myLang: 'zh' })).listening).toBe(true)
+  })
+
+  it.each([0, 1])('S60-7 retries failed close on lane %i without erasing earlier artifact failures', async (failedLane) => {
+    const pipeline = new ListenPipeline(() => null)
+    await flush()
+    await pipeline.start({ meetingLang: 'zh', myLang: 'ja' })
+    pipeline.setSessionStamp('')
+    setTranslatorError(new Error('terminal translation unavailable'))
+    listenSessions[0].emit({
+      utteranceId: 'terminal-error', text: '終了前の発言', isFinal: true,
+      lang: 'zh', startMs: 0, endMs: 500
+    })
+    await flush()
+    listenSessions[0].flush.mockRejectedValueOnce(new Error('terminal flush failed'))
+    listenSessions[failedLane].close.mockRejectedValueOnce(new Error('provider close failed'))
+
+    const stopped = await pipeline.stop()
+    const earlierIssues = stopped.lastMeetingOutcome!.issues.filter((issue) => !issue.stage.endsWith('-close'))
+    expect(earlierIssues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ stage: 'remote-flush', kind: 'error' }),
+      expect.objectContaining({ stage: 'translation', kind: 'error' })
+    ]))
+    expect(stopped.lastMeetingOutcome?.issues).toContainEqual(expect.objectContaining({
+      stage: failedLane === 0 ? 'remote-close' : 'my-close', kind: 'error'
+    }))
+
+    const retried = await pipeline.stop()
+    expect(listenSessions[failedLane].close).toHaveBeenCalledTimes(2)
+    expect(listenSessions[1 - failedLane].close).toHaveBeenCalledOnce()
+    expect(listenSessions[0].flush).toHaveBeenCalledOnce()
+    expect(listenSessions[1].flush).toHaveBeenCalledOnce()
+    expect(retried.listening).toBe(false)
+    expect(retried.lastMeetingOutcome).toEqual({ kind: 'failed', issues: earlierIssues })
+    expect((await pipeline.stop()).lastMeetingOutcome).toEqual(retried.lastMeetingOutcome)
+  })
+
+  it('S60-7 waits for the same timed-out close, blocking new meetings until retry confirms completion', async () => {
+    vi.useFakeTimers()
+    const pipeline = new ListenPipeline(() => null)
+    await flush()
+    await pipeline.start({ meetingLang: 'zh', myLang: 'ja' })
+    let finishClose!: () => void
+    const closeGate = new Promise<void>((resolve) => { finishClose = resolve })
+    listenSessions[0].close.mockImplementationOnce(() => closeGate)
+    listenSessions[1].close.mockImplementationOnce(() => closeGate)
+    const stopping = pipeline.stop()
+    await vi.advanceTimersByTimeAsync(2_100)
+    expect((await stopping).lastMeetingOutcome).toMatchObject({
+      kind: 'incomplete', issues: [
+        { stage: 'remote-close', kind: 'timeout' }, { stage: 'my-close', kind: 'timeout' }
+      ]
+    })
+    await expect(pipeline.start({ meetingLang: 'en', myLang: 'zh' })).rejects.toThrow('meeting-cleanup-pending')
+    await expect(pipeline.resetThread('meeting-20260910-120000')).rejects.toThrow('meeting-cleanup-pending')
+    expect(listenSessions).toHaveLength(2)
+
+    let finished = false
+    const retry = pipeline.stop().then((status) => { finished = true; return status })
+    const duplicate = pipeline.stop()
+    await vi.advanceTimersByTimeAsync(100)
+    expect(finished).toBe(false)
+    expect(listenSessions[0].close).toHaveBeenCalledOnce()
+    expect(listenSessions[1].close).toHaveBeenCalledOnce()
+    expect(pipeline.getStatus().listening).toBe(false)
+
+    finishClose()
+    const status = await retry
+    expect(await duplicate).toEqual(status)
+    expect(status.lastMeetingOutcome).toEqual({ kind: 'complete', issues: [] })
+    expect(listenSessions[0].flush).toHaveBeenCalledOnce()
+    await pipeline.start({ meetingLang: 'en', myLang: 'zh' })
+    await flush()
+    expect(listenSessions).toHaveLength(4)
+    await pipeline.stop()
+    expect(listenSessions[0].close).toHaveBeenCalledOnce()
+    expect(listenSessions[1].close).toHaveBeenCalledOnce()
+    expect(listenSessions[2].close).toHaveBeenCalledOnce()
+    expect(listenSessions[3].close).toHaveBeenCalledOnce()
+  })
+
+  it('S60-7 retries a timed-out close only after that attempt rejects', async () => {
+    vi.useFakeTimers()
+    const pipeline = new ListenPipeline(() => null)
+    await flush()
+    await pipeline.start({ meetingLang: 'zh', myLang: 'ja' })
+    let rejectClose!: (error: Error) => void
+    listenSessions[0].close.mockImplementationOnce(() => new Promise<void>((_, reject) => { rejectClose = reject }))
+    const stopping = pipeline.stop()
+    await vi.advanceTimersByTimeAsync(2_100)
+    await stopping
+    rejectClose(new Error('late close failure'))
+    await flush()
+    expect((await pipeline.stop()).lastMeetingOutcome).toEqual({ kind: 'complete', issues: [] })
+    expect(listenSessions[0].close).toHaveBeenCalledTimes(2)
+    expect(listenSessions[1].close).toHaveBeenCalledOnce()
+  })
+
+  it.each([1, 2])('S60-7 assembler flush %i failure still stops input, closes providers and finalizes the log', async (failedFlush) => {
+    const pipeline = new ListenPipeline(() => null)
+    await flush()
+    await pipeline.start({ meetingLang: 'zh', myLang: 'ja' })
+    pipeline.setSessionStamp('')
+    const internals = pipeline as unknown as {
+      remoteAssembler: { flush(): void }
+      meetingLog: { logMeta(value: unknown): void; close(): Promise<void> }
+    }
+    const log = { logMeta: vi.fn(), close: vi.fn(async () => {}) }
+    internals.meetingLog = log
+    const inputChanged = vi.fn()
+    pipeline.onListeningChange = inputChanged
+    let flushCount = 0
+    const assembler = vi.spyOn(internals.remoteAssembler, 'flush').mockImplementation(() => {
+      if (++flushCount === failedFlush) throw new Error('synthetic assembler final failure')
+    })
+    let thrown: unknown
+    try { await pipeline.stop() } catch (error) { thrown = error }
+    try {
+      expect(pipeline.getStatus().listening).toBe(false)
+      expect(inputChanged).toHaveBeenCalledExactlyOnceWith(false)
+      expect(listenSessions[0].flush).toHaveBeenCalledOnce()
+      expect(listenSessions[1].flush).toHaveBeenCalledOnce()
+      expect(listenSessions[0].close).toHaveBeenCalledOnce()
+      expect(listenSessions[1].close).toHaveBeenCalledOnce()
+      expect(log.close).toHaveBeenCalledOnce()
+      const outcome = pipeline.getStatus().lastMeetingOutcome
+      expect(outcome).toMatchObject({ kind: 'failed', issues: [
+        { stage: 'remote-flush', kind: 'error', reason: 'synthetic assembler final failure' }
+      ] })
+      expect(log.logMeta).toHaveBeenCalledWith({ meetingFinalization: outcome })
+      expect(thrown).toBeUndefined()
+    } finally { assembler.mockRestore() }
+  })
+
   it('stopはflushで遅延到着したfinalの翻訳確定を待ってから戻る', async () => {
     const pipeline = new ListenPipeline(() => null)
     await flush()

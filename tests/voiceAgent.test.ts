@@ -97,6 +97,77 @@ describe('S17-2 VoiceAgent', () => {
     expect(session.close).toHaveBeenCalledOnce()
   })
 
+  it('S60/CORE-2 reports packet RMS before sending unchanged silent and voiced PCM', () => {
+    const child = fakeChild()
+    spawnMock.mockReturnValue(child)
+    const levels: number[] = []
+    const sent: Buffer[] = []
+    const agent = new VoiceAgent({
+      helperPath: '/tmp/audio-feed',
+      onInputLevel: (rms) => levels.push(rms)
+    })
+    const source = Buffer.alloc(VOICE_AGENT_FRAME_BYTES * 2)
+    for (let offset = VOICE_AGENT_FRAME_BYTES; offset < source.length; offset += 2) {
+      source.writeInt16LE(offset % 4 === 0 ? 2400 : -2400, offset)
+    }
+    agent.start('Built-in Microphone', {
+      sendAudio24: (audio) => {
+        expect(levels).toHaveLength(sent.length + 1)
+        sent.push(Buffer.from(audio))
+      },
+      close: vi.fn()
+    })
+    try {
+      child.stdout.write(source.subarray(0, 311))
+      expect(levels).toEqual([])
+      child.stdout.write(source.subarray(311))
+      expect(levels).toEqual([0, 2400])
+      expect(Buffer.concat(sent)).toEqual(source)
+    } finally { agent.stop() }
+  })
+
+  it('S60 reports no level from a replaced child or after stop', () => {
+    const oldChild = fakeChild()
+    const currentChild = fakeChild()
+    spawnMock.mockReturnValueOnce(oldChild).mockReturnValueOnce(currentChild)
+    const onInputLevel = vi.fn()
+    const sendAudio24 = vi.fn()
+    const agent = new VoiceAgent({ helperPath: '/tmp/audio-feed', onInputLevel })
+    const frame = Buffer.alloc(VOICE_AGENT_FRAME_BYTES)
+    agent.start('Built-in Microphone', { sendAudio24, close: vi.fn() })
+    agent.start('Built-in Microphone', { sendAudio24, close: vi.fn() })
+    try {
+      oldChild.stdout.write(frame)
+      expect(onInputLevel).not.toHaveBeenCalled()
+      currentChild.stdout.write(frame)
+      expect(onInputLevel).toHaveBeenCalledExactlyOnceWith(0)
+      agent.stop()
+      oldChild.stdout.write(frame)
+      currentChild.stdout.write(frame)
+      expect(onInputLevel).toHaveBeenCalledOnce()
+      expect(sendAudio24).toHaveBeenCalledOnce()
+    } finally { agent.stop() }
+  })
+
+  it('CORE-2 a failing level observer cannot interrupt PCM delivery or chunk accounting', () => {
+    const child = fakeChild()
+    spawnMock.mockReturnValue(child)
+    const onInputLevel = vi.fn(() => { throw new Error('synthetic observer failure') })
+    const onChunkSent = vi.fn()
+    const sent: Buffer[] = []
+    const agent = new VoiceAgent({ helperPath: '/tmp/audio-feed', onInputLevel, onChunkSent })
+    const source = Buffer.alloc(VOICE_AGENT_FRAME_BYTES * 2, 17)
+    agent.start('Built-in Microphone', {
+      sendAudio24: (audio) => sent.push(Buffer.from(audio)), close: vi.fn()
+    })
+    try {
+      expect(() => child.stdout.write(source)).not.toThrow()
+      expect(onInputLevel).toHaveBeenCalledTimes(2)
+      expect(onChunkSent).toHaveBeenCalledTimes(2)
+      expect(Buffer.concat(sent)).toEqual(source)
+    } finally { agent.stop() }
+  })
+
   it('ヘルパーの異常終了を通知し1秒後に再起動する', async () => {
     vi.useFakeTimers()
     const first = fakeChild()

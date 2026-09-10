@@ -5,6 +5,8 @@
 export const IPC = {
   // renderer → main
   R2M: {
+    MEETING_IDLE_GET: 'meeting:idle-get',
+    MEETING_IDLE_RESPOND: 'meeting:idle-respond',
     // AUDIO_MIC_FRAME('audio:mic-frame')はS33-4aで撤去: マイク取込はmain所有の
     // ネイティブセッション(audio/micSession.ts)になり、マイクPCMはIPC境界を渡らない
     /** Listenパイプライン開始/停止 */
@@ -120,6 +122,7 @@ export const IPC = {
   },
   // main → renderer
   M2R: {
+    MEETING_IDLE_STATE: 'meeting:idle-state',
     HOTKEYS_CHANGED: 'hotkeys:changed',
     /** TranscriptSegment(partial/final両方) */
     TRANSCRIPT: 'listen:transcript',

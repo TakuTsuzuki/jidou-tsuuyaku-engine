@@ -38,6 +38,7 @@ export interface LiveInterpreterDeps {
   noteRtEvent(): void
   /** S17-2: audio-feedからRealtimeへ送った480サンプルチャンク数 */
   noteInputChunk(): void
+  onInputLevel?(rms: number): void
   sendRealtimeAudio(buf: ArrayBuffer): boolean
   /** S33-4b: ストリーム再生の終了(旧SPEAK_AUDIO_DONE)。連続失敗時の破棄はabort=true */
   endStreamPlayback(abort: boolean): void
@@ -84,6 +85,7 @@ export class LiveInterpreter {
       inputGate: config.speak.live.inputGate.thresholdRms / 32_768,
       voiceProcessing: config.speak.live.voiceProcessing,
       onChunkSent: () => this.deps.noteInputChunk(),
+      onInputLevel: (rms) => this.deps.onInputLevel?.(rms),
       onError: (message) => this.deps.onMessage?.(`同時通訳マイク: ${message}`)
     })
     this.transcriptAgent = new TranscriptAgent({

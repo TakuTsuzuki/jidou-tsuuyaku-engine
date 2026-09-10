@@ -27,6 +27,11 @@ export function resolveSpeakerEmbedNodePath(assetRoot: string, packaged: boolean
  * SpeechAnalyzerストリーミングを優先する。whisper.cppは互換/自動言語の縮退先。
  */
 export const config = {
+  // S60-7: shortened deadlines are accepted only by the isolated, I/O-free UI fixture.
+  meetingIdle: {
+    quietMs: 5 * 60_000,
+    warningMs: 3 * 60_000
+  },
   /** S6: 通訳AI音声注入口。JIDO_VIRTUAL_MICはE2E/実験用の最優先候補。 */
   virtualMic: {
     candidates: virtualMicOverride

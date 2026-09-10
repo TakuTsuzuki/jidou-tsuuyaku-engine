@@ -29,11 +29,20 @@ export type MeetingStopResult = Readonly<{
   artifact: FinalArtifactOutcome
 }>
 
+type StopStage = Extract<MeetingFinalizationIssue['stage'],
+  'abort' | 'quiesce' | 'drain' | 'recording' | 'artifact' | 'release'>
+const CLEANUP_STAGES: ReadonlySet<StopStage> = new Set(['abort', 'quiesce', 'drain', 'release'])
+interface StopEffect {
+  readonly promise: Promise<unknown>
+  settled: boolean
+}
+
 interface MeetingGeneration {
   readonly token: EpochToken
   readonly deps: MeetingRuntimeDeps
   lifecycle: MeetingState
   stopPromise: Promise<MeetingStopResult> | null
+  stopEffects: Map<StopStage, StopEffect> | null
   readonly nextUtteranceEpoch: Map<string, number>
   readonly utterances: Set<UtteranceScope>
 }
@@ -75,17 +84,25 @@ export class MeetingRuntimeCoordinator {
     return this.active?.token ?? null
   }
 
+  /** Input/resource cleanup still owns this generation, even after a failed Stop receipt. */
+  hasPendingCleanup(): boolean {
+    return this.active?.lifecycle === 'Sealing' || this.active?.stopEffects != null
+  }
+
   start<T>(operation: (context: MeetingStartContext) => Promise<T>): Promise<T> {
     if (this.lastRequest?.kind === 'start') return this.lastRequest.promise as Promise<T>
     const requestEpoch = this.requestEpoch
-    return this.enqueue('start', async () => operation({
-      activate: (deps) => {
-        if (requestEpoch !== this.requestEpoch) throw new Error('meeting-start-superseded')
-        return this.activate(deps).token
-      },
-      canCommit: () => requestEpoch === this.requestEpoch,
-      stop: (reason) => this.stopCurrent(reason)
-    }))
+    return this.enqueue('start', async () => {
+      if (this.hasPendingCleanup()) throw new Error('meeting-cleanup-pending')
+      return operation({
+        activate: (deps) => {
+          if (requestEpoch !== this.requestEpoch) throw new Error('meeting-start-superseded')
+          return this.activate(deps).token
+        },
+        canCommit: () => requestEpoch === this.requestEpoch,
+        stop: (reason) => this.stopCurrent(reason)
+      })
+    })
   }
 
   admitUtterance(id: string) {
@@ -145,7 +162,7 @@ export class MeetingRuntimeCoordinator {
     if (this.lastRequest?.kind === 'reset') return this.lastRequest.promise as Promise<void>
     this.requestEpoch += 1
     const requestEpoch = this.requestEpoch
-    if (this.active) {
+    if (this.active && !this.hasPendingCleanup()) {
       this.active.lifecycle = 'Invalidating'
       this.epochs.seal(this.active.token)
     }
@@ -171,6 +188,7 @@ export class MeetingRuntimeCoordinator {
   }
 
   private activate(deps: MeetingRuntimeDeps): MeetingGeneration {
+    if (this.hasPendingCleanup()) throw new Error('meeting-cleanup-pending')
     if (this.active && this.epochs.canAdmit(this.active.token)) {
       throw new Error('meeting-runtime-already-active')
     }
@@ -182,6 +200,7 @@ export class MeetingRuntimeCoordinator {
       deps,
       lifecycle: 'Active',
       stopPromise: null,
+      stopEffects: null,
       nextUtteranceEpoch: new Map(),
       utterances: new Set()
     }
@@ -196,8 +215,12 @@ export class MeetingRuntimeCoordinator {
     const generation = this.active
     if (!generation) return Promise.resolve(null)
     if (generation.stopPromise) return generation.stopPromise
-    generation.stopPromise = this.runStop(generation, reason)
-    return generation.stopPromise
+    const promise = generation.stopPromise = this.runStop(generation, reason)
+    const settled = () => {
+      if (generation.stopPromise === promise) generation.stopPromise = null
+    }
+    void promise.then(settled, settled)
+    return promise
   }
 
   private async runStop(
@@ -209,8 +232,11 @@ export class MeetingRuntimeCoordinator {
     this.epochs.seal(generation.token)
     for (const scope of [...generation.utterances]) scope.cancel()
     generation.utterances.clear()
+    const effects = generation.stopEffects ??= new Map<StopStage, StopEffect>()
+    // Re-read the owner's outcome after a retried drain; never overlap a pending finalizer.
+    if (effects.get('artifact')?.settled) effects.delete('artifact')
     const failures: MeetingFinalizationIssue[] = []
-    const attempt = this.attemptUntil(deadline, failures)
+    const attempt = this.attemptUntil(deadline, failures, effects)
     await attempt('abort', generation.deps.abortNonessential)
     await attempt('quiesce', generation.deps.quiesceSources)
     generation.lifecycle = 'Draining'
@@ -232,7 +258,9 @@ export class MeetingRuntimeCoordinator {
     const failed = artifact.kind === 'failed'
     generation.lifecycle = failed ? 'Failed' : 'Stopped'
     this.lastLifecycle = generation.lifecycle
-    if (this.active === generation) this.active = null
+    if (this.active === generation && !failures.some(issue => CLEANUP_STAGES.has(issue.stage as StopStage))) {
+      this.active = null
+    }
     return {
       state: failed ? 'Failed' : 'Stopped',
       disposition: failed ? 'failed' : 'stopped',
@@ -244,6 +272,7 @@ export class MeetingRuntimeCoordinator {
     effect: (canCommit: () => boolean) => Promise<void>,
     requestEpoch: number
   ): Promise<void> {
+    if (this.hasPendingCleanup()) throw new Error('meeting-cleanup-pending')
     const previous = this.active
     if (!previous) {
       const failures: MeetingFinalizationIssue[] = []
@@ -275,6 +304,7 @@ export class MeetingRuntimeCoordinator {
       deps: previous.deps,
       lifecycle: 'Starting',
       stopPromise: null,
+      stopEffects: null,
       nextUtteranceEpoch: new Map(),
       utterances: new Set()
     }
@@ -298,20 +328,34 @@ export class MeetingRuntimeCoordinator {
     this.lastLifecycle = 'Active'
   }
 
-  private attemptUntil(deadline: number, failures: MeetingFinalizationIssue[]) {
+  private attemptUntil(
+    deadline: number,
+    failures: MeetingFinalizationIssue[],
+    effects?: Map<StopStage, StopEffect>
+  ) {
     return async <T>(
-      name: Extract<
-        MeetingFinalizationIssue['stage'],
-        'abort' | 'quiesce' | 'drain' | 'recording' | 'artifact' | 'release'
-      >,
+      name: StopStage,
       fn: (() => T | Promise<T>) | undefined
     ): Promise<T | undefined> => {
       if (!fn) return undefined
       const remaining = Math.max(0, deadline - Date.now())
       let timer: ReturnType<typeof setTimeout> | undefined
       try {
+        let effect = effects?.get(name)
+        if (!effect) {
+          effect = { promise: Promise.resolve().then(fn), settled: false }
+          effects?.set(name, effect)
+          const owned = effect
+          void owned.promise.then(
+            () => { owned.settled = true },
+            () => {
+              owned.settled = true
+              if (CLEANUP_STAGES.has(name) && effects?.get(name) === owned) effects.delete(name)
+            }
+          )
+        }
         return await Promise.race([
-          Promise.resolve().then(fn),
+          effect.promise as Promise<T>,
           new Promise<never>((_, reject) => {
             timer = setTimeout(() => reject(new Error('total-deadline-exceeded')), remaining)
           })

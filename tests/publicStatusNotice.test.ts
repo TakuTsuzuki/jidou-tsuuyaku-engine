@@ -25,6 +25,7 @@ describe('renderer-facing operational notice boundary', () => {
     ['⚠ 保存先の空き容量が500MB未満です。会議は継続しますが、不要な会議音声を削除してください。', 'meeting-storage-low', 'warning'],
     ['録音ジャーナルを作成できません: ENOSPC /private/meeting-log', 'meeting-log-create-failed', 'error'],
     ['終了時の一部翻訳を確定できず、未完了として保存しました。', 'terminal-translation-incomplete', 'warning'],
+    ['無音が続いたため、入力を終了しました。', 'meeting-idle-stopped', 'info'],
     ['会議の終了処理に未完了があります。保存済みの範囲を履歴で確認できます。', 'meeting-finalization-incomplete', 'warning']
   ] as const)('preserves actionable storage/finalization semantics across every display language: %s', (raw, messageId, severity) => {
     const result = toPublicStatusNotice(raw, 123)!
