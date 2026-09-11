@@ -5,7 +5,7 @@ import { ensureWhisperServer } from '../../helperProcesses'
 import { StreamingWhisperSession, type StreamingSessionConfig } from './streamingSession'
 
 /** パラメータは config.localWhisper に集約(不変条件「ハードコード禁止」)。 */
-export type LocalWhisperOptions = StreamingSessionConfig
+export type LocalWhisperOptions = StreamingSessionConfig & { prepareModel?: () => boolean }
 
 /**
  * whisper.cpp(whisper-server, Metal)によるローカル完結ストリーミングSTT。
@@ -21,6 +21,9 @@ export class LocalWhisperStt implements SttProvider {
   }
 
   async start(sessionOpts: SttSessionOptions): Promise<SttSession> {
+    if (this.opts.prepareModel && !this.opts.prepareModel()) {
+      throw new Error('Whisperモデルを準備しています。準備後に認識を再開します。')
+    }
     if (!existsSync(this.opts.serverBin)) {
       throw new Error(`whisper-server not found: ${this.opts.serverBin}(README「ローカルSTT」参照)`)
     }

@@ -64,10 +64,10 @@ async function main(): Promise<void> {
     writeFileSync(join(userData, 'language-preferences-v2.json'), `${JSON.stringify({ schemaVersion: 2,
       revision: 1, selfLanguage: 'en', otherLanguage, selfLanguageSource: 'user', v1MtimeAtMigration: null })}\n`)
     report.languagePair = { self: 'en', other: otherLanguage }
-    const model = join(root, 'data/models/ggml-base.bin')
+    const model = join(root, 'data/models/ggml-large-v3-turbo.bin')
     if (existsSync(model)) {
       mkdirSync(join(userData, 'models'))
-      symlinkSync(model, join(userData, 'models/ggml-base.bin'))
+      symlinkSync(model, join(userData, 'models/ggml-large-v3-turbo.bin'))
     }
     execFileSync(join(root, 'node_modules/.bin/electron-vite'), ['build'], {
       cwd: root, env: { ...runtimeEnv, JIDO_EDITION: 'personal' }, stdio: 'inherit'

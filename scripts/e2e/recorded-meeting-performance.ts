@@ -172,14 +172,14 @@ export function assertRecordedAssets(resources: string, base: string, receipt: a
   }))
   if (nativePaths.some(path => actual[path] !== receipt.nativeHelpers[path])) throw new Error('installed-native-mismatch')
   const model = readFileSync(base), modelSha256 = hash(model)
-  if (modelSha256 !== receipt.baseModelSha256 || model.length !== receipt.baseModelBytes) throw new Error('base-model-mismatch')
-  return { nativeHelpers: actual, baseModelSha256: modelSha256, baseModelBytes: model.length }
+  if (modelSha256 !== receipt.whisperModelSha256 || model.length !== receipt.whisperModelBytes) throw new Error('whisper-model-mismatch')
+  return { nativeHelpers: actual, whisperModelSha256: modelSha256, whisperModelBytes: model.length }
 }
 
 export function recordedFailureCode(error: unknown): string {
   const allowed = ['recorded-caption-stalled', 'natural-final-stalled', 'caption-paint-stalled',
     'live-minutes-stalled', 'live-minutes-incomplete', 'resource-sampling-failed', 'installed-native-mismatch',
-    'base-model-mismatch', 'app-path-outside-ram', 'capture-state-unavailable', 'local-provider-required',
+    'whisper-model-mismatch', 'app-path-outside-ram', 'capture-state-unavailable', 'local-provider-required',
     'requested-stt-provider-unavailable', 'local-minutes-required', 'meeting-not-ready', 'meeting-stop-incomplete',
     'minutes-timeout', 'minutes-incomplete', 'caption-translation-ui-incomplete', 'capture-drain-incomplete',
     'capture-inactive-remote', 'capture-inactive-me', 'capture-loss-remote', 'capture-loss-me', 'aec-not-processing',
@@ -220,8 +220,8 @@ async function main(): Promise<void> {
   const { binary, asar, diagnosticOnly } = recordedAppArtifact(receipt)
   const expectedAsar = receipt.asarSha256
   if (receipt.edition !== 'personal' || !/^[a-f0-9]{64}$/u.test(expectedAsar) || !/^[a-f0-9]{40}$/u.test(receipt.sourceCommit) || hash(readFileSync(asar)) !== expectedAsar) throw new Error('installed-artifact-mismatch')
-  const baseModel = join(root, 'data/models/ggml-base.bin')
-  const assets = assertRecordedAssets(resolve(binary, '../../Resources'), baseModel, receipt)
+  const whisperModel = join(root, 'data/models/ggml-large-v3-turbo.bin')
+  const assets = assertRecordedAssets(resolve(binary, '../../Resources'), whisperModel, receipt)
   assertDebugPortOwner()
   const corpus = loadAndValidateCorpus(process.env.JIDO_LOCAL_CORPUS_WORKSPACE_ROOT!,
     process.env.JIDO_LOCAL_CORPUS_ROOT!, process.env.JIDO_LOCAL_CORPUS_MANIFEST!)
@@ -257,8 +257,8 @@ async function main(): Promise<void> {
     writeFileSync(join(userData, 'language-preferences-v2.json'), JSON.stringify({ schemaVersion: 2, revision: 1,
       selfLanguage: 'ja', otherLanguage: 'en', selfLanguageSource: 'user', v1MtimeAtMigration: null }))
     mkdirSync(join(userData, 'models'))
-    symlinkSync(baseModel, join(userData, 'models/ggml-base.bin'))
-    if (hash(readFileSync(join(userData, 'models/ggml-base.bin'))) !== assets.baseModelSha256) throw new Error('base-model-mismatch')
+    symlinkSync(whisperModel, join(userData, 'models/ggml-large-v3-turbo.bin'))
+    if (hash(readFileSync(join(userData, 'models/ggml-large-v3-turbo.bin'))) !== assets.whisperModelSha256) throw new Error('whisper-model-mismatch')
     observer = new RuntimePerformanceObserver(root, userData)
     report.calibration = observer.calibration
     const { _electron: electron } = await import('playwright')
@@ -374,7 +374,7 @@ async function main(): Promise<void> {
       const raw: any = await response.json()
       const status = await page.evaluate(async () => (await (window as any).cockpit.getStatus()))
       if (status.processingState?.kind !== 'local' || Object.values(status.processingState.lanes ?? {}).includes('cloud')) throw new Error('local-provider-required')
-      if (status.sttReady && !(env.JIDO_STT_ENGINE === 'appleSpeech' ? status.sttEngine.includes('Apple') : status.sttEngine.includes('base'))) throw new Error('requested-stt-provider-unavailable')
+      if (status.sttReady && !(env.JIDO_STT_ENGINE === 'appleSpeech' ? status.sttEngine.includes('Apple') : status.sttEngine.includes('large-v3-turbo'))) throw new Error('requested-stt-provider-unavailable')
       if (status.sttReady && status.llmLocal === false) throw new Error('local-minutes-required')
       return { ...contentFreeCaptureState(raw), provider: status.sttEngine }
     }
@@ -480,7 +480,7 @@ async function main(): Promise<void> {
 }
 if (process.argv[1] && resolve(process.argv[1]) === resolve(__filename)) void main().catch(error => {
   const codes = ['duration-invalid', 'unsafe-parent-environment', 'ram-volume-required', 'parent-temp-outside-ram',
-    'installed-artifact-mismatch', 'installed-native-mismatch', 'base-model-mismatch', 'local-stt-required', 'debug-port-owner-mismatch', 'diagnostic-artifact-invalid']
+    'installed-artifact-mismatch', 'installed-native-mismatch', 'whisper-model-mismatch', 'local-stt-required', 'debug-port-owner-mismatch', 'diagnostic-artifact-invalid']
   console.error(codes.includes(error?.message) ? error.message : 'recorded-performance-preflight-failed')
   process.exitCode = 1
 })

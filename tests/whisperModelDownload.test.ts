@@ -43,18 +43,30 @@ async function settle(manager: WhisperModelManager): Promise<WhisperModelDownloa
 }
 
 describe('OD-4 whisper model background download', () => {
+  it('S32-5 does no download or model verification before demand', async () => {
+    const fetcher = vi.fn(), onState = vi.fn(), onReady = vi.fn()
+    const modelPath = resolveWhisperModelPath(tempRoot())
+    const manager = new WhisperModelManager({ modelPath, fetcher, onState, onReady })
+    await manager.waitForSettled()
+    expect(manager.snapshot()).toEqual({ kind: 'idle' })
+    expect(fetcher).not.toHaveBeenCalled()
+    expect(onState).not.toHaveBeenCalled()
+    expect(onReady).not.toHaveBeenCalled()
+    expect(existsSync(modelPath)).toBe(false)
+  })
+
   it('stores the mutable model below userData rather than signed app Resources', () => {
     expect(resolveWhisperModelPath('/Users/example/Library/Application Support/App')).toBe(
-      '/Users/example/Library/Application Support/App/models/ggml-base.bin'
+      '/Users/example/Library/Application Support/App/models/ggml-large-v3-turbo.bin'
     )
   })
 
-  it('S32-5 downloads multilingual base even when a legacy large model is present', async () => {
+  it('S32-5 downloads selected large model even when a legacy base model is present', async () => {
     const root = tempRoot()
     mkdirSync(join(root, 'models'), { recursive: true })
-    const legacyPath = join(root, 'models', 'ggml-large-v3-turbo.bin')
-    writeFileSync(legacyPath, 'legacy-large-model')
-    const bytes = Buffer.from('base-model-fixture')
+    const legacyPath = join(root, 'models', 'ggml-base.bin')
+    writeFileSync(legacyPath, 'legacy-base-model')
+    const bytes = Buffer.from('large-model-fixture')
     const fetcher = vi.fn(async (_url: string, _init?: RequestInit) => response(bytes))
     const manager = new WhisperModelManager({
       modelPath: resolveWhisperModelPath(root), sha256: sha256(bytes), fetcher
@@ -62,12 +74,12 @@ describe('OD-4 whisper model background download', () => {
     manager.startInBackground()
     expect(await settle(manager)).toEqual({ kind: 'ready' })
     expect(fetcher.mock.calls[0][0]).toBe(
-      'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin'
+      'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin'
     )
-    expect(readFileSync(join(root, 'models', 'ggml-base.bin'))).toEqual(bytes)
-    expect(readFileSync(legacyPath, 'utf8')).toBe('legacy-large-model')
-    expect(WHISPER_MODEL_SHA256).toBe('60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe')
-    expect(WHISPER_MODEL_SIZE_BYTES).toBe(147_951_465)
+    expect(readFileSync(join(root, 'models', 'ggml-large-v3-turbo.bin'))).toEqual(bytes)
+    expect(readFileSync(legacyPath, 'utf8')).toBe('legacy-base-model')
+    expect(WHISPER_MODEL_SHA256).toBe('1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69')
+    expect(WHISPER_MODEL_SIZE_BYTES).toBe(1_624_555_275)
   })
 
   it('returns immediately, downloads in background, verifies checksum, and atomically publishes', async () => {

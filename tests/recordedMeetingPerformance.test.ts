@@ -220,14 +220,14 @@ describe('S62/S64 recorded installed-app qualification', () => {
     }
     const base = join(resources, 'base.bin'); writeFileSync(base, 'base')
     const receipt = { nativeHelpers: Object.fromEntries(paths.map(path => [path, sha(path)])),
-      baseModelSha256: sha('base'), baseModelBytes: 4 }
+      whisperModelSha256: sha('base'), whisperModelBytes: 4 }
     expect(() => harness.assertRecordedAssets(resources, base, receipt)).not.toThrow()
     const omitted = structuredClone(receipt); delete omitted.nativeHelpers[paths[0]]
     expect(() => harness.assertRecordedAssets(resources, base, omitted)).toThrow('installed-native-mismatch')
     writeFileSync(join(resources, paths[0]), 'changed')
     expect(() => harness.assertRecordedAssets(resources, base, receipt)).toThrow('installed-native-mismatch')
     writeFileSync(join(resources, paths[0]), paths[0]); writeFileSync(base, 'large')
-    expect(() => harness.assertRecordedAssets(resources, base, receipt)).toThrow('base-model-mismatch')
+    expect(() => harness.assertRecordedAssets(resources, base, receipt)).toThrow('whisper-model-mismatch')
   })
 
   it('only emits closed failure codes, never an arbitrary word-shaped provider message', () => {

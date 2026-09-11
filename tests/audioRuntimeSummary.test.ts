@@ -53,7 +53,7 @@ describe('音声セットアップのruntime表示', () => {
       ...base(degraded),
       listening: true,
       sttReady: true,
-      sttEngine: 'local whisper.cpp (base, Metal)'
+      sttEngine: 'local whisper.cpp (large-v3-turbo, Metal)'
     })
     expect(summary.stt.title).toMatch(/whisper/iu)
     expect(summary.stt.state).toBe('degraded')
@@ -86,7 +86,7 @@ describe('音声セットアップのruntime表示', () => {
       ...base(degraded),
       listening: true,
       sttReady: true,
-      sttEngine: 'local whisper.cpp (base, Metal)'
+      sttEngine: 'local whisper.cpp (large-v3-turbo, Metal)'
     }, 'en')
     expect(summary.stt.title).toMatch(/whisper/iu)
     expect(summary.stt.note).toContain("Cloud paused")

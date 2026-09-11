@@ -1273,8 +1273,39 @@ baseは相手55ms/自分95ms、largeは相手696ms/自分732ms。両レーンの
 各1PIDのまま再起動・再読込なし。日本語側も同時実行相手の軽量化で改善しうるので、ここから
 単独decoder固有の速度比までは主張しない。
 
-採用判断: Apple SpeechAnalyzer優先を維持し、Whisperはbase縮退を維持する。今回の日本語で
-baseが十分とする判断は撤回する。largeは改善するがAppleを上回らず、最適化後も待ち時間と
-メモリの費用があるため既定download・bundleへは戻さない。比較用large1コピーだけを保持する。
-Appleが使える場合の速報と確定はAppleに任せ、今回採用した省略は未使用計算だけである。
-実appの性能・議事録の最終確定は、別の保持録音による180秒/長時間試験で確認する。
+### 2026-09-11 試作品の区切りと最終採用判断
+
+OWNERは容量を制約とせずCPU負荷を重視し、Apple標準・large縮退を希望した。
+Apple SpeechAnalyzerを標準、Whisper large-v3-turbo（Metal、8 threads/lane、確定優先、
+温度fallback維持、未使用language probabilities計算なし）を代替として採用する。
+以前のbase縮退維持判断はこの指示で撤回する。
+起動時のモデル全体hash検証・不要downloadも除去し、Whisper需要時に既存managerを起動する。
+Apple資産が使えるListenではWhisper準備を開始条件としない。モデルの再読込は各認識要求では行わない。
+独立レビューでV2言語IDをprobeへ直渡しする問題を検出し、既存toWireV1へ統一した。
+
+[38秒実録音の比較](../../test-results/runtime-audio/recorded-base-large-exact-language-20260911.json)では、
+largeのWhisper 2 process CPU平均15.50%、1秒peak37.54%、RSS3.670GiB。
+baseは30.24%、110.61%、0.631GiB。100%=1 coreで、GPU・app全体の値ではない。
+日本語CERはbase35.78%→large15.60%。参照はOWNER指定のOpenAI API結果で、人手正解ではない。
+
+[直前のApple実app・約3分録音試験](../../test-results/runtime-audio/recorded-meeting-XQRvjb.json)
+はf4c5e6cのproduction設定診断appで実施。179.05秒の保管実音声を実system tap/physical mic/AECへ通した。
+再生区間のapp family CPU平均11.30%、最大RSS962,822,144 bytes、終了後に所有process残留0。
+字幕・翻訳は進行したが、停止後の議事録が`minutes-incomplete`となった。
+38確定segment中12への参照を確認、無効参照0、sourceUnavailable/editorialIncomplete=true。
+この試験は全体PASSではなく、最終large設定と需要時モデル準備を含む新buildの性能証明でもない。
+
+OWNERの「まず試作品を完成・起動して一旦終える」という指示により、追加比較と60分試験はここで終了する。
+今回のローカル試作品は`artifactPurpose=owner-prototype`・`releaseGate=RED`として導入し、
+既定配布buildのgateは変更しない。旧appを退避して再ビルド版へ置換し、利用者の設定・録音は保持する。
+
+[OPEN] 停止後の議事録整理が未完了になる経路。字幕表示・保存済み原文の代わりに完成議事録を保証しない。
+[OPEN] 最終build全体のlarge fallback時のCPU peak、長時間運転、通常Macでの測定。
+現在の実測機はM5 Max/18 core/128GBであり、CPU10%以内や他会議アプリへの影響ゼロは未達成・未証明。
+[OPEN] 公開配布の実コーパスgateは旧期待digestとの差などでREDのまま。今回の試作品を配布認定にしない。
+
+
+最終統合回帰: 291 files / 2,786 tests PASS、7 skip、型検査PASS。
+初回のsandbox実行はSwift module cache/ローカルsocketの権限制限で失敗し、必要なnative実行を
+許可した同じ全体suiteで上記PASSを確認した（`/tmp/prototype-final-full-tests-native.log`）。
+文書checkerは既存server anchor切れ1件のみ。独立レビューの言語ID不一致を解消済み、残るblockerなし。

@@ -18,6 +18,17 @@ const availableContext = (): TranslationFeatureContext => ({
 })
 
 describe('LF-15 resolveTranslationFeatureAvailability', () => {
+  it('S32-5 Apple対応ListenはWhisper未準備でも開始でき、逐次通訳には適用しない', () => {
+    const pair = { selfLanguage: 'ja' as const, otherLanguage: 'zh-Hans' as const }
+    const ctx = { ...availableContext(), path: 'local' as const, whisperModel: 'missing' as const }
+    expect(resolveTranslationFeatureAvailability('listen', pair, { ...ctx, appleSpeechReady: true }))
+      .toEqual({ available: true })
+    expect(resolveTranslationFeatureAvailability('listen', pair, { ...ctx, appleSpeechReady: false }))
+      .toMatchObject({ available: false, reason: 'model_missing' })
+    expect(resolveTranslationFeatureAvailability('consecutive', pair, { ...ctx, appleSpeechReady: true }))
+      .toMatchObject({ available: false, reason: 'model_missing' })
+  })
+
   it('simultaneousはother/pair/cloud credential/quotaを要求する', () => {
     expect(
       resolveTranslationFeatureAvailability('simultaneous', { selfLanguage: 'ja', otherLanguage: null }, availableContext())

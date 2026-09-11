@@ -2570,8 +2570,8 @@ SFSpeechRecognizer専用の認可を要求し、未確認ならWhisperへ迂回�
 選定条件に含めていなかった。
 
 **修正**: S62-1の選択・native probe/prepareから旧APIの認可を除く。キャプチャ側の権限は維持する。
-S32-5のWhisperは多言語baseへ揃え、古いlargeが残っていても再利用しない。
-remote/my・Boost縮退・CLI/E2Eのモデルパスも同じbaseへ更新する。
+当初はWhisperをbaseへ縮退させたが、実録音比較とOWNER裁定でlarge-v3-turboへ戻した（S32-5）。
+remote/my・Boost縮退・CLI/E2Eのモデルパスは同じ選択へ揃える。
 過去のlanguage capability証跡に含まれるimmutable model snapshotは実行時のモデル選択ではなく、
 測定したモデルの記録なので書き換えない。baseの品質測定を旧largeの証明で代用しない。
 
@@ -2624,7 +2624,7 @@ fast finalも未確定表示に留め、accurate finalだけを保存・翻訳�
 2解析器の区間分割を同一と仮定せず、確定済音声の境界とtoken時刻で速報の残りを保持する。
 終端でfastが失敗しても既に得たaccurateを失わない。具体条件は[S62](SPECS.md#s62-macos端末内live-sttのspeechanalyzer化2026-09-04owner指示)を参照。
 
-**同性質の箇所**: remote/myの共通Apple adapterに適用する。Whisper baseは選択された場合のみ動かし、
+**同性質の箇所**: remote/myの共通Apple adapterに適用する。Whisperは選択された場合のみ動かし、
 Appleと二重稼働しない。試したbaseのfinal beam 5は日本語の既知誤りを改善しなかったため撤回した。
 高速化と品質を別々に測り、provider名や台本digest一致だけを一般的な意味品質の証拠にしない。
 
@@ -2647,3 +2647,12 @@ AP-76の録音による最終成果物検証（2026-09-11）: 速報・確定・
 異言語と根拠欠落の別原因の修復を同じ一回枠で奪い合わせず、各原因一回と全体期限で上限を持つ。
 異言語判定後に同じ指示を繰り返しても修復にはならない。根拠を保持した明示修正と、
 引用検証に対応する原文を渡し、検査を緩めて不完成を合格へ変えない。
+
+
+### 使わないWhisperモデルをアプリ起動で毎回検証する（2026-09-11）
+
+**原因**: Apple経路を選ぶ前にWhisperModelManager.startInBackgroundを呼び、
+導入済みモデルでも全体SHA-256を読む。未導入なら不要な取得まで開始する。
+**修正**: managerの生成と準備を分離し、Whisper使用時だけ既存single-flightを動かす。
+Appleが使えるListenの開始判定はWhisper readyを要求しない。デコードの温度再試行は品質回復なので残す。
+**検証**: S32-5の需要前I/Oなし、準備中server起動なし、Apple対応Listenの開始許可と非対応時拒否をテストする。

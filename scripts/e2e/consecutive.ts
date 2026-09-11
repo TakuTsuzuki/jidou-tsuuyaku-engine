@@ -19,7 +19,7 @@ import { resolveScriptVirtualMic } from '../lib/virtualMic'
 
 const root = resolve(__dirname, '../..')
 const fixturesDir = join(root, 'scripts/e2e/fixtures')
-const modelPath = join(root, 'data/models/ggml-base.bin')
+const modelPath = join(root, 'data/models/ggml-large-v3-turbo.bin')
 const monitorBin = join(root, 'vendor/bin/audio-monitor')
 const baseUrl = 'http://127.0.0.1:8299'
 const virtualMic = resolveScriptVirtualMic(root)

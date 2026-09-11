@@ -56,7 +56,7 @@ if(translate) execFileSync('/usr/bin/say',['-v','Samantha','-o',enWav,'--data-fo
   'The quarterly budget review starts next Friday. Please share the agenda tomorrow.'])
 const cycles=[fixture(translate?enWav:remotePath),fixture(meWav)]
 mkdirSync(join(scratch,'models'))
-symlinkSync(join(root,'data/models/ggml-base.bin'),join(scratch,'models/ggml-base.bin'))
+symlinkSync(join(root,'data/models/ggml-large-v3-turbo.bin'),join(scratch,'models/ggml-large-v3-turbo.bin'))
 writeFileSync(join(scratch,'language-preferences-v2.json'),JSON.stringify({schemaVersion:2,revision:1,
   selfLanguage:'ja',otherLanguage:translate?'en':'ja',selfLanguageSource:'user',v1MtimeAtMigration:null}))
 const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>

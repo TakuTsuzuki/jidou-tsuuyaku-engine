@@ -16,7 +16,7 @@
 | 直近の完了 | S61 端末内標準+会議単位Boost(09-03)/ S62 Apple SpeechAnalyzer端末内STT(09-04)/ Personal β候補と共有用source export境界(09-04)/ S64 WebRTC AEC3によるスピーカー回り込み抑止(09-05)。証跡は [runlogs/](README.md#現役の文書) の各RUNLOG |
 | テストの正 | 音声・字幕・議事録最適化の直近全体回帰と実録音の結果は [S62性能改善記録](runlogs/RUNLOG-KANARY-LIVE-STT-GAP-2026-09-04.md)。他の配布gateは [Personal β共有runlog](runlogs/RUNLOG-PERSONAL-BETA-SHARE-2026-09-04.md)、Phase 8は `test-results/language-v2/phase8-evidence.json` |
 | 経路横断の改善 | 取消・旧応答・Core 12表示の改善はmasterへ統合済み。続く`codex/flow-simplification`では開始/停止・設定/言語・TTS/STT・保存/削除の重複所有を修正し、ローカル検証済み。最新build・統合・Personalの方式確認は[改善記録](../../docs/audits/CONVERGENCE-DIAGNOSIS-2026-09-05.md)を正とする。実コーパス翻訳遅延と議事録の撤回追従は未解消 |
-| **次の主題** | ①修正済みPersonal appの録音による負荷・長時間試験 ②S64の本人同時発話、S62の盲検意味品質・通常Macでの性能認定 ③Personal β配布の署名・公証・clean Mac導入。実施済みの範囲と未確認条件は各runlogを参照 |
+| **次の主題** | OWNERへApple標準・large縮退の試作品を渡して試用結果を待つ。追加比較・長時間試験はOWNER指示で区切った。議事録の停止後未完了、通常Mac/最終build全体の性能は未決。詳細はS62性能改善記録 |
 | Codex並行作業 | mainツリー(`engine/`)はCodexが編集中のことがある。`git status`で他人のdirtyを確認し、文書変更は `.worktrees/<topic>` で行う(root AGENTS.md の規則) |
 | 製品裁定の正 | 端末内=標準/Boost=会議単位(root PRODUCT-SPEC P-12)、料金=Free/Personal/Pro(root DEC-31。活線化は保留)、録音=既定OFF(S47)、言語=Core 12(DEC-20)、NinjaMic ID=`com.takutsuzuki.ninjamic`(DEC-01) |
 
@@ -26,8 +26,8 @@
 |---|---|---|
 | Personal β配布の署名・公証・staple・clean Mac導入 | 09-04時点はDeveloper ID identity 0件で配布HOLD([runlog](runlogs/RUNLOG-PERSONAL-BETA-SHARE-2026-09-04.md#配布hold))。09-05確認でApplication/Installer証明書はKeychainに存在。notarytool profileは未登録 | owner(notarytool資格情報)→**engine(署名・公証・stapleの実走、clean Mac導入)** |
 | NinjaMic署名済みpkg | unsigned-preflight固定。S52-9が受け入れ口。証明書は取得済み | drivers+engine(release pipeline実走) |
-| Live議事録の有用性 | 原文に基づくsource要約と遅れた最終整理を分離。出力言語を外した生成本文だけを専用Apple翻訳laneで修復し、原文・根拠・完成部分を保持。保存録音の製品コード診断で未要約なし・最終整理完了。実アプリ長時間更新は検証中。正本=[最新検証](runlogs/RUNLOG-KANARY-LIVE-STT-GAP-2026-09-04.md)、[既存品質記録](runlogs/RUNLOG-MINUTES-QUALITY-2026-09-03.md) | engine(実機長時間・意味品質) |
-| S63 OWNER端末での実コーパスgate | 保管音声と設定を製品rootへ復旧し、baseモデルでdigest・欠落・漏れ・遅延gateをPASS。設定は`../.local-audio-corpus/owner-release.env`。Apple既定/base代替のPersonalをローカル更新済み、追加修正packageを検証中。正本=[最新gateと導入記録](runlogs/RUNLOG-KANARY-LIVE-STT-GAP-2026-09-04.md)、[コーパス復旧](../../docs/audits/LOCAL-AUDIO-CORPUS-2026-09-03.md) | engine(新packageで再確認) |
+| Live議事録の有用性 | 原文に基づくsource要約と遅れた最終整理を分離。出力言語を外した生成本文だけを専用Apple翻訳laneで修復し、原文・根拠・完成部分を保持。保存録音の製品コード診断で未要約なし・最終整理完了。直近の実アプリ約3分録音では停止後にminutes-incompleteが再現。長時間試験は未実施。正本=[最新検証](runlogs/RUNLOG-KANARY-LIVE-STT-GAP-2026-09-04.md)、[既存品質記録](runlogs/RUNLOG-MINUTES-QUALITY-2026-09-03.md) | engine(実機長時間・意味品質) |
+| S63 OWNER端末での実コーパスgate | 保管音声と設定を製品rootへ復旧し、baseモデルでdigest・欠落・漏れ・遅延gateをPASS。設定は`../.local-audio-corpus/owner-release.env`。Apple既定/large代替へ更新するOWNER試作品。最終buildの配布gateはREDとして保持し、導入receiptは最新記録を参照。正本=[最新gateと導入記録](runlogs/RUNLOG-KANARY-LIVE-STT-GAP-2026-09-04.md)、[コーパス復旧](../../docs/audits/LOCAL-AUDIO-CORPUS-2026-09-03.md) | engine(新packageで再確認) |
 | S64 実スピーカー+本人同時発話 | 9/8再発を修正し同一音声replayで改善。更新package・長時間/同時発話は未検証 = [runlog](runlogs/RUNLOG-SPEAKER-ECHO-RECOVERY-2026-09-05.md) | engine(実機) |
 | S62 実会議corpus blind比較・60分×2 lane soak・signed artifact初回TCC | 日英5 fixtureまで。未評価localeへ外挿しない = [runlog](runlogs/RUNLOG-KANARY-LIVE-STT-GAP-2026-09-04.md) | engine(実機) |
 | Phase 8 LE2E-06 | NinjaMic未導入の別物理Macが必要(現MacではNinjaMic実在のため再現不能) | 外部環境 |

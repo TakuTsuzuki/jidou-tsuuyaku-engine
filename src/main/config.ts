@@ -156,9 +156,11 @@ export const config = {
   /** ローカルwhisper.cpp実行環境(arm64+Metalビルド。README「ローカルSTT」参照) */
   localWhisper: {
     serverBin: join(projectRoot, 'vendor/whisper.cpp/build/bin/whisper-server'),
-    modelPath: join(projectRoot, 'data/models/ggml-base.bin'),
+    modelPath: join(projectRoot, 'data/models/ggml-large-v3-turbo.bin'),
     /** UI表示用のエンジン名(modelPath変更時はここも合わせる) */
-    label: 'local whisper.cpp (base, Metal)',
+    label: 'local whisper.cpp (large-v3-turbo, Metal)',
+    /** Filled by the runtime; unused Apple sessions never prepare Whisper. */
+    prepareModel: undefined as (() => boolean) | undefined,
     threads: 8,
     /**
      * S1-9: チャンネル別whisper-serverプロセスのポート。

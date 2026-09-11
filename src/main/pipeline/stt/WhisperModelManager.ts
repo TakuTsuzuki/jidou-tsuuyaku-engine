@@ -9,12 +9,12 @@ import type {
 
 export type { WhisperModelDownloadState } from '@shared/whisperModelStatus'
 
-export const WHISPER_MODEL_FILENAME = 'ggml-base.bin'
+export const WHISPER_MODEL_FILENAME = 'ggml-large-v3-turbo.bin'
 export const WHISPER_MODEL_URL =
-  'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin'
+  'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin'
 export const WHISPER_MODEL_SHA256 =
-  '60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe'
-export const WHISPER_MODEL_SIZE_BYTES = 147_951_465
+  '1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69'
+export const WHISPER_MODEL_SIZE_BYTES = 1_624_555_275
 
 export function resolveWhisperModelPath(userData: string): string {
   return join(userData, 'models', WHISPER_MODEL_FILENAME)

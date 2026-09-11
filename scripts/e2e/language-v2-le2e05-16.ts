@@ -34,11 +34,11 @@ function cleanRuntimeEnv(): NodeJS.ProcessEnv {
 }
 
 function seedModel(userData: string): void {
-  const source = join(root, 'data/models/ggml-base.bin')
+  const source = join(root, 'data/models/ggml-large-v3-turbo.bin')
   if (!existsSync(source)) throw new Error('release local Whisper model is unavailable')
   const directory = join(userData, 'models')
   mkdirSync(directory, { recursive: true })
-  symlinkSync(source, join(directory, 'ggml-base.bin'))
+  symlinkSync(source, join(directory, 'ggml-large-v3-turbo.bin'))
 }
 
 async function launch(userData: string, id: string): Promise<{ app: ElectronApplication; page: Page; netlog: string }> {

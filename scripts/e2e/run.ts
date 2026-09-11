@@ -16,7 +16,7 @@ import { budgetReviewFixtures, matchesBudgetReviewFixture } from './translation-
 const execFileAsync = promisify(execFile)
 const root = resolve(__dirname, '../..')
 const fixturesDir = join(root, 'scripts/e2e/fixtures')
-const modelPath = join(root, 'data/models/ggml-base.bin')
+const modelPath = join(root, 'data/models/ggml-large-v3-turbo.bin')
 const audioPlayPath = join(root, 'vendor/bin/audio-play')
 const baseUrl = E2E_BASE_URL
 const virtualMic = resolveScriptVirtualMic(root)

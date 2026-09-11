@@ -10,6 +10,7 @@ import type {
   AppStatus
 } from '@shared/types'
 import { config } from '../config'
+import { probeAppleSpeechReadiness } from '../pipeline/stt/appleSpeech'
 import { startDebugServer } from '../debugServer'
 import { recoverAudioRouteAtStartup } from '../speak/audioRoute'
 import { appRoot } from '../paths'
@@ -222,7 +223,10 @@ export function bootWhisperModel(): void {
       if (status?.listening && !status.sttReady) void listen.retrySttManually(true)
     }
   })
-  whisperModelManager.startInBackground()
+  config.localWhisper.prepareModel = () => {
+    whisperModelManager.startInBackground()
+    return whisperModelManager.snapshot().kind === 'ready'
+  }
 }
 
 /** Language Settings V2 controller bootstrap over the runtime catalog. */
@@ -532,6 +536,13 @@ const prepareFeatureStart = async (
           ninjaSelfTest = 'unavailable'
         }
       }
+      const appleSpeechReady = path === 'local' && requestedFeature === 'listen' && pair !== null &&
+        config.listen.stt.engine !== 'localWhisper' &&
+        (await Promise.all([pair.myLanguage, pair.meetingLanguage].map(language =>
+          isSelectableLanguageId(language)
+            ? probeAppleSpeechReadiness(config.appleStt, toWireV1(language))
+            : 'unsupported'))).every(readiness => readiness === 'installed')
+      if (path === 'local' && !appleSpeechReady) config.localWhisper.prepareModel?.()
       const quotaResolution = relay
         ? await commercialEdition?.resolveQuotaState?.(requestedFeature, {
             purchaseRecoveryStartedAt,
@@ -548,6 +559,7 @@ const prepareFeatureStart = async (
         quotaState: quotaResolution.state,
         ninjaMic: { device: ninjaDevice, selfTest: ninjaSelfTest },
         whisperModel: whisperModelManager?.snapshot().kind === 'ready' ? 'ready' : 'missing',
+        appleSpeechReady,
         preferencesReadable: languagePreferences.snapshot.hydration === 'ready'
       }
     },
