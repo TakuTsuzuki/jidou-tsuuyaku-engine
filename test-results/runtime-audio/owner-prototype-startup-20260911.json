@@ -1,0 +1,812 @@
+{
+  "observedAt": "2026-09-11T09:50:28.621433+00:00",
+  "sourceCommit": "924bd949d99994e52435bc903061668efeea375e",
+  "appTreeSha256": "d93d6f483f429948f94cb7a71065beda5e257929d21d8c82213b02ee3e4c0531",
+  "scope": "Normal owner-profile app launch; no meeting started by agent. ps CPU snapshots only, not calibrated performance qualification.",
+  "secondsObserved": 20,
+  "whisperServerObserved": false,
+  "lastFamilyPsCpuPercent": 0.0,
+  "lastFamilyRssBytes": 537903104,
+  "samples": [
+    {
+      "secondsAfterOpen": 0,
+      "processes": [
+        {
+          "pid": 85950,
+          "parentPid": 1,
+          "psCpuPercent": 0.0,
+          "rssBytes": 32768,
+          "binary": "/Applications/自動通訳くん.app/Contents/MacOS/自動通訳くん"
+        }
+      ]
+    },
+    {
+      "secondsAfterOpen": 1,
+      "processes": [
+        {
+          "pid": 85950,
+          "parentPid": 1,
+          "psCpuPercent": 0.0,
+          "rssBytes": 32768,
+          "binary": "/Applications/自動通訳くん.app/Contents/MacOS/自動通訳くん"
+        }
+      ]
+    },
+    {
+      "secondsAfterOpen": 2,
+      "processes": [
+        {
+          "pid": 85950,
+          "parentPid": 1,
+          "psCpuPercent": 43.2,
+          "rssBytes": 104153088,
+          "binary": "/Applications/自動通訳くん.app/Contents/MacOS/自動通訳くん"
+        }
+      ]
+    },
+    {
+      "secondsAfterOpen": 3,
+      "processes": [
+        {
+          "pid": 85950,
+          "parentPid": 1,
+          "psCpuPercent": 7.9,
+          "rssBytes": 201572352,
+          "binary": "/Applications/自動通訳くん.app/Contents/MacOS/自動通訳くん"
+        },
+        {
+          "pid": 85959,
+          "parentPid": 85950,
+          "psCpuPercent": 6.2,
+          "rssBytes": 102514688,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        },
+        {
+          "pid": 85960,
+          "parentPid": 85950,
+          "psCpuPercent": 0.1,
+          "rssBytes": 49299456,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        },
+        {
+          "pid": 85970,
+          "parentPid": 85950,
+          "psCpuPercent": 6.3,
+          "rssBytes": 158449664,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper (Renderer).app/Contents/MacOS/自動通訳くん Helper (Renderer)"
+        },
+        {
+          "pid": 85974,
+          "parentPid": 85950,
+          "psCpuPercent": 0.8,
+          "rssBytes": 34914304,
+          "binary": "/Applications/自動通訳くん.app/Contents/Resources/vendor/bin/fn-listener"
+        },
+        {
+          "pid": 85975,
+          "parentPid": 85950,
+          "psCpuPercent": 10.4,
+          "rssBytes": 118177792,
+          "binary": "/Applications/自動通訳くん.app/Contents/MacOS/自動通訳くん"
+        },
+        {
+          "pid": 85978,
+          "parentPid": 85975,
+          "psCpuPercent": 9.2,
+          "rssBytes": 62963712,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        },
+        {
+          "pid": 85979,
+          "parentPid": 85975,
+          "psCpuPercent": 4.0,
+          "rssBytes": 43745280,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        }
+      ]
+    },
+    {
+      "secondsAfterOpen": 4,
+      "processes": [
+        {
+          "pid": 85950,
+          "parentPid": 1,
+          "psCpuPercent": 0.2,
+          "rssBytes": 201572352,
+          "binary": "/Applications/自動通訳くん.app/Contents/MacOS/自動通訳くん"
+        },
+        {
+          "pid": 85959,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 102481920,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        },
+        {
+          "pid": 85960,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 49299456,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        },
+        {
+          "pid": 85970,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 158547968,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper (Renderer).app/Contents/MacOS/自動通訳くん Helper (Renderer)"
+        },
+        {
+          "pid": 85974,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 34914304,
+          "binary": "/Applications/自動通訳くん.app/Contents/Resources/vendor/bin/fn-listener"
+        },
+        {
+          "pid": 85975,
+          "parentPid": 85950,
+          "psCpuPercent": 0.1,
+          "rssBytes": 118341632,
+          "binary": "/Applications/自動通訳くん.app/Contents/MacOS/自動通訳くん"
+        },
+        {
+          "pid": 85978,
+          "parentPid": 85975,
+          "psCpuPercent": 0.1,
+          "rssBytes": 62963712,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        },
+        {
+          "pid": 85979,
+          "parentPid": 85975,
+          "psCpuPercent": 0.0,
+          "rssBytes": 44040192,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        }
+      ]
+    },
+    {
+      "secondsAfterOpen": 5,
+      "processes": [
+        {
+          "pid": 85950,
+          "parentPid": 1,
+          "psCpuPercent": 0.0,
+          "rssBytes": 202850304,
+          "binary": "/Applications/自動通訳くん.app/Contents/MacOS/自動通訳くん"
+        },
+        {
+          "pid": 85959,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 102563840,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        },
+        {
+          "pid": 85960,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 49299456,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        },
+        {
+          "pid": 85970,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 162742272,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper (Renderer).app/Contents/MacOS/自動通訳くん Helper (Renderer)"
+        },
+        {
+          "pid": 85974,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 34914304,
+          "binary": "/Applications/自動通訳くん.app/Contents/Resources/vendor/bin/fn-listener"
+        },
+        {
+          "pid": 85975,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 118341632,
+          "binary": "/Applications/自動通訳くん.app/Contents/MacOS/自動通訳くん"
+        },
+        {
+          "pid": 85978,
+          "parentPid": 85975,
+          "psCpuPercent": 0.0,
+          "rssBytes": 62963712,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        },
+        {
+          "pid": 85979,
+          "parentPid": 85975,
+          "psCpuPercent": 0.0,
+          "rssBytes": 44040192,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        }
+      ]
+    },
+    {
+      "secondsAfterOpen": 6,
+      "processes": [
+        {
+          "pid": 85950,
+          "parentPid": 1,
+          "psCpuPercent": 0.6,
+          "rssBytes": 202850304,
+          "binary": "/Applications/自動通訳くん.app/Contents/MacOS/自動通訳くん"
+        },
+        {
+          "pid": 85959,
+          "parentPid": 85950,
+          "psCpuPercent": 0.4,
+          "rssBytes": 97910784,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        },
+        {
+          "pid": 85960,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 49299456,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        },
+        {
+          "pid": 85970,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 162562048,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper (Renderer).app/Contents/MacOS/自動通訳くん Helper (Renderer)"
+        },
+        {
+          "pid": 85974,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 34914304,
+          "binary": "/Applications/自動通訳くん.app/Contents/Resources/vendor/bin/fn-listener"
+        },
+        {
+          "pid": 85975,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 118341632,
+          "binary": "/Applications/自動通訳くん.app/Contents/MacOS/自動通訳くん"
+        },
+        {
+          "pid": 85978,
+          "parentPid": 85975,
+          "psCpuPercent": 0.0,
+          "rssBytes": 62963712,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        },
+        {
+          "pid": 85979,
+          "parentPid": 85975,
+          "psCpuPercent": 0.0,
+          "rssBytes": 44040192,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        }
+      ]
+    },
+    {
+      "secondsAfterOpen": 7,
+      "processes": [
+        {
+          "pid": 85950,
+          "parentPid": 1,
+          "psCpuPercent": 1.5,
+          "rssBytes": 202784768,
+          "binary": "/Applications/自動通訳くん.app/Contents/MacOS/自動通訳くん"
+        },
+        {
+          "pid": 85959,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 97845248,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        },
+        {
+          "pid": 85960,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 49299456,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        },
+        {
+          "pid": 85970,
+          "parentPid": 85950,
+          "psCpuPercent": 1.7,
+          "rssBytes": 163086336,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper (Renderer).app/Contents/MacOS/自動通訳くん Helper (Renderer)"
+        },
+        {
+          "pid": 85974,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 34750464,
+          "binary": "/Applications/自動通訳くん.app/Contents/Resources/vendor/bin/fn-listener"
+        }
+      ]
+    },
+    {
+      "secondsAfterOpen": 8,
+      "processes": [
+        {
+          "pid": 85950,
+          "parentPid": 1,
+          "psCpuPercent": 0.0,
+          "rssBytes": 202784768,
+          "binary": "/Applications/自動通訳くん.app/Contents/MacOS/自動通訳くん"
+        },
+        {
+          "pid": 85959,
+          "parentPid": 85950,
+          "psCpuPercent": 0.3,
+          "rssBytes": 97861632,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        },
+        {
+          "pid": 85960,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 49299456,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        },
+        {
+          "pid": 85970,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 163102720,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper (Renderer).app/Contents/MacOS/自動通訳くん Helper (Renderer)"
+        },
+        {
+          "pid": 85974,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 34750464,
+          "binary": "/Applications/自動通訳くん.app/Contents/Resources/vendor/bin/fn-listener"
+        }
+      ]
+    },
+    {
+      "secondsAfterOpen": 9,
+      "processes": [
+        {
+          "pid": 85950,
+          "parentPid": 1,
+          "psCpuPercent": 0.1,
+          "rssBytes": 202784768,
+          "binary": "/Applications/自動通訳くん.app/Contents/MacOS/自動通訳くん"
+        },
+        {
+          "pid": 85959,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 97861632,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        },
+        {
+          "pid": 85960,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 49299456,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        },
+        {
+          "pid": 85970,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 163102720,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper (Renderer).app/Contents/MacOS/自動通訳くん Helper (Renderer)"
+        },
+        {
+          "pid": 85974,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 34750464,
+          "binary": "/Applications/自動通訳くん.app/Contents/Resources/vendor/bin/fn-listener"
+        }
+      ]
+    },
+    {
+      "secondsAfterOpen": 10,
+      "processes": [
+        {
+          "pid": 85950,
+          "parentPid": 1,
+          "psCpuPercent": 0.0,
+          "rssBytes": 197296128,
+          "binary": "/Applications/自動通訳くん.app/Contents/MacOS/自動通訳くん"
+        },
+        {
+          "pid": 85959,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 95764480,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        },
+        {
+          "pid": 85960,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 49299456,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        },
+        {
+          "pid": 85970,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 163102720,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper (Renderer).app/Contents/MacOS/自動通訳くん Helper (Renderer)"
+        },
+        {
+          "pid": 85974,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 32407552,
+          "binary": "/Applications/自動通訳くん.app/Contents/Resources/vendor/bin/fn-listener"
+        }
+      ]
+    },
+    {
+      "secondsAfterOpen": 11,
+      "processes": [
+        {
+          "pid": 85950,
+          "parentPid": 1,
+          "psCpuPercent": 0.0,
+          "rssBytes": 197296128,
+          "binary": "/Applications/自動通訳くん.app/Contents/MacOS/自動通訳くん"
+        },
+        {
+          "pid": 85959,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 95764480,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        },
+        {
+          "pid": 85960,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 49299456,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        },
+        {
+          "pid": 85970,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 163102720,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper (Renderer).app/Contents/MacOS/自動通訳くん Helper (Renderer)"
+        },
+        {
+          "pid": 85974,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 32407552,
+          "binary": "/Applications/自動通訳くん.app/Contents/Resources/vendor/bin/fn-listener"
+        }
+      ]
+    },
+    {
+      "secondsAfterOpen": 12,
+      "processes": [
+        {
+          "pid": 85950,
+          "parentPid": 1,
+          "psCpuPercent": 0.0,
+          "rssBytes": 197296128,
+          "binary": "/Applications/自動通訳くん.app/Contents/MacOS/自動通訳くん"
+        },
+        {
+          "pid": 85959,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 95764480,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        },
+        {
+          "pid": 85960,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 49299456,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        },
+        {
+          "pid": 85970,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 163102720,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper (Renderer).app/Contents/MacOS/自動通訳くん Helper (Renderer)"
+        },
+        {
+          "pid": 85974,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 32407552,
+          "binary": "/Applications/自動通訳くん.app/Contents/Resources/vendor/bin/fn-listener"
+        }
+      ]
+    },
+    {
+      "secondsAfterOpen": 13,
+      "processes": [
+        {
+          "pid": 85950,
+          "parentPid": 1,
+          "psCpuPercent": 0.1,
+          "rssBytes": 197296128,
+          "binary": "/Applications/自動通訳くん.app/Contents/MacOS/自動通訳くん"
+        },
+        {
+          "pid": 85959,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 95764480,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        },
+        {
+          "pid": 85960,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 49299456,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        },
+        {
+          "pid": 85970,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 163102720,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper (Renderer).app/Contents/MacOS/自動通訳くん Helper (Renderer)"
+        },
+        {
+          "pid": 85974,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 32407552,
+          "binary": "/Applications/自動通訳くん.app/Contents/Resources/vendor/bin/fn-listener"
+        }
+      ]
+    },
+    {
+      "secondsAfterOpen": 14,
+      "processes": [
+        {
+          "pid": 85950,
+          "parentPid": 1,
+          "psCpuPercent": 0.0,
+          "rssBytes": 197312512,
+          "binary": "/Applications/自動通訳くん.app/Contents/MacOS/自動通訳くん"
+        },
+        {
+          "pid": 85959,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 95764480,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        },
+        {
+          "pid": 85960,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 49315840,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        },
+        {
+          "pid": 85970,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 163102720,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper (Renderer).app/Contents/MacOS/自動通訳くん Helper (Renderer)"
+        },
+        {
+          "pid": 85974,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 32407552,
+          "binary": "/Applications/自動通訳くん.app/Contents/Resources/vendor/bin/fn-listener"
+        }
+      ]
+    },
+    {
+      "secondsAfterOpen": 15,
+      "processes": [
+        {
+          "pid": 85950,
+          "parentPid": 1,
+          "psCpuPercent": 0.0,
+          "rssBytes": 197312512,
+          "binary": "/Applications/自動通訳くん.app/Contents/MacOS/自動通訳くん"
+        },
+        {
+          "pid": 85959,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 95764480,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        },
+        {
+          "pid": 85960,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 49315840,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        },
+        {
+          "pid": 85970,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 163102720,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper (Renderer).app/Contents/MacOS/自動通訳くん Helper (Renderer)"
+        },
+        {
+          "pid": 85974,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 32407552,
+          "binary": "/Applications/自動通訳くん.app/Contents/Resources/vendor/bin/fn-listener"
+        }
+      ]
+    },
+    {
+      "secondsAfterOpen": 16,
+      "processes": [
+        {
+          "pid": 85950,
+          "parentPid": 1,
+          "psCpuPercent": 0.1,
+          "rssBytes": 197328896,
+          "binary": "/Applications/自動通訳くん.app/Contents/MacOS/自動通訳くん"
+        },
+        {
+          "pid": 85959,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 95764480,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        },
+        {
+          "pid": 85960,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 49315840,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        },
+        {
+          "pid": 85970,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 163102720,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper (Renderer).app/Contents/MacOS/自動通訳くん Helper (Renderer)"
+        },
+        {
+          "pid": 85974,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 32407552,
+          "binary": "/Applications/自動通訳くん.app/Contents/Resources/vendor/bin/fn-listener"
+        }
+      ]
+    },
+    {
+      "secondsAfterOpen": 17,
+      "processes": [
+        {
+          "pid": 85950,
+          "parentPid": 1,
+          "psCpuPercent": 0.0,
+          "rssBytes": 197361664,
+          "binary": "/Applications/自動通訳くん.app/Contents/MacOS/自動通訳くん"
+        },
+        {
+          "pid": 85959,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 95764480,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        },
+        {
+          "pid": 85960,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 49315840,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        },
+        {
+          "pid": 85970,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 163102720,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper (Renderer).app/Contents/MacOS/自動通訳くん Helper (Renderer)"
+        },
+        {
+          "pid": 85974,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 32407552,
+          "binary": "/Applications/自動通訳くん.app/Contents/Resources/vendor/bin/fn-listener"
+        }
+      ]
+    },
+    {
+      "secondsAfterOpen": 18,
+      "processes": [
+        {
+          "pid": 85950,
+          "parentPid": 1,
+          "psCpuPercent": 0.0,
+          "rssBytes": 197361664,
+          "binary": "/Applications/自動通訳くん.app/Contents/MacOS/自動通訳くん"
+        },
+        {
+          "pid": 85959,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 95764480,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        },
+        {
+          "pid": 85960,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 49315840,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        },
+        {
+          "pid": 85970,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 163102720,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper (Renderer).app/Contents/MacOS/自動通訳くん Helper (Renderer)"
+        },
+        {
+          "pid": 85974,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 32358400,
+          "binary": "/Applications/自動通訳くん.app/Contents/Resources/vendor/bin/fn-listener"
+        }
+      ]
+    },
+    {
+      "secondsAfterOpen": 19,
+      "processes": [
+        {
+          "pid": 85950,
+          "parentPid": 1,
+          "psCpuPercent": 0.0,
+          "rssBytes": 197361664,
+          "binary": "/Applications/自動通訳くん.app/Contents/MacOS/自動通訳くん"
+        },
+        {
+          "pid": 85959,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 95764480,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        },
+        {
+          "pid": 85960,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 49315840,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper"
+        },
+        {
+          "pid": 85970,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 163102720,
+          "binary": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper (Renderer).app/Contents/MacOS/自動通訳くん Helper (Renderer)"
+        },
+        {
+          "pid": 85974,
+          "parentPid": 85950,
+          "psCpuPercent": 0.0,
+          "rssBytes": 32358400,
+          "binary": "/Applications/自動通訳くん.app/Contents/Resources/vendor/bin/fn-listener"
+        }
+      ]
+    }
+  ]
+}

@@ -1309,3 +1309,15 @@ OWNERの「まず試作品を完成・起動して一旦終える」という指
 初回のsandbox実行はSwift module cache/ローカルsocketの権限制限で失敗し、必要なnative実行を
 許可した同じ全体suiteで上記PASSを確認した（`/tmp/prototype-final-full-tests-native.log`）。
 文書checkerは既存server anchor切れ1件のみ。独立レビューの言語ID不一致を解消済み、残るblockerなし。
+
+
+導入完了: source `924bd949d99994e52435bc903061668efeea375e` のPersonalを
+`/Applications/自動通訳くん.app`へ置換し、通常のOWNERプロファイルで起動した。
+[導入receipt](../../test-results/runtime-audio/owner-prototype-installed-20260911.json)は
+app tree SHA-256 `d93d6f483f429948f94cb7a71065beda5e257929d21d8c82213b02ee3e4c0531`、ASAR/native45件/modelの実hash、
+ad-hoc Hardened Runtime署名のdeep/strict検証を記録する。
+復旧用旧appは`/tmp/jido-before-recorded-final-20260911.app`。既存設定と録音は変更しない。
+[起動観測](../../test-results/runtime-audio/owner-prototype-startup-20260911.json)で20秒後も稼働し、
+Whisper server起動は0件、最後のapp family ps CPU合計0.0%。
+これは通常起動の短い確認で、会議性能・初期peak・CPU10%目標の認定ではない。
+試作品の実装・再ビルド・導入・起動を完了し、以後はOWNERの試用結果を待つ。
