@@ -15,8 +15,10 @@ interface PendingCapture {
   protocolGeneration: number
   referenceDeadlineMs: number
   sent: boolean
+  rawReturned: boolean
   timer: ReturnType<typeof setTimeout>
   referenceTimer: ReturnType<typeof setTimeout>
+  responseTimer: ReturnType<typeof setTimeout> | null
 }
 
 export interface AcousticEchoOptions {
@@ -166,7 +168,7 @@ export class AcousticEchoSession {
     }
     if (!this.child) this.launch()
     const seq = this.sequence++
-    const timer = setTimeout(() => this.fallback(seq), this.maxLatencyMs)
+    const timer = setTimeout(() => this.returnRawAtDeadline(seq), this.maxLatencyMs)
     const referenceDeadlineMs = Date.now() + this.referenceWaitMs
     const referenceTimer = setTimeout(() => this.send(seq, true), this.referenceWaitMs)
     this.pending.set(seq, {
@@ -175,8 +177,10 @@ export class AcousticEchoSession {
       protocolGeneration: this.protocolGeneration,
       referenceDeadlineMs,
       sent: false,
+      rawReturned: false,
       timer,
-      referenceTimer
+      referenceTimer,
+      responseTimer: null
     })
     if (this.ready) this.send(seq, false)
   }
@@ -302,6 +306,8 @@ export class AcousticEchoSession {
     else this.counts.referenceMissing += 1
     pending.sent = true
     clearTimeout(pending.referenceTimer)
+    // Startup/reference waiting must not consume the helper's response budget.
+    pending.responseTimer = setTimeout(() => this.fallback(seq), this.maxLatencyMs)
     const header = Buffer.alloc(PACKET_HEADER_BYTES)
     INPUT_MAGIC.copy(header, 0)
     header.writeUInt32LE(pending.protocolGeneration, 4)
@@ -401,9 +407,27 @@ export class AcousticEchoSession {
     }
     clearTimeout(pending.timer)
     clearTimeout(pending.referenceTimer)
+    if (pending.responseTimer) clearTimeout(pending.responseTimer)
     this.pending.delete(seq)
+    if (pending.rawReturned) {
+      this.counts.lateOrInvalid += 1
+      return
+    }
     const processed = Buffer.from(packet.subarray(PACKET_HEADER_BYTES))
     this.deliver(processed, pending.raw, true)
+  }
+
+  private returnRawAtDeadline(seq: bigint): void {
+    const pending = this.pending.get(seq)
+    if (!pending) return
+    if (!pending.sent) {
+      this.fallback(seq, false)
+      return
+    }
+    // Meet the capture deadline while retaining the sent request until its own
+    // response deadline. A late normal response is reclaimed without redelivery.
+    pending.rawReturned = true
+    this.deliver(pending.raw, pending.raw, false)
   }
 
   private fallback(seq: bigint, restartUnresponsiveHelper = true): void {
@@ -411,10 +435,11 @@ export class AcousticEchoSession {
     if (!pending) return
     clearTimeout(pending.timer)
     clearTimeout(pending.referenceTimer)
+    if (pending.responseTimer) clearTimeout(pending.responseTimer)
     this.pending.delete(seq)
-    // ready後に応答しないhelperをraw fallbackのまま永久放置しない。
-    if (restartUnresponsiveHelper && this.active && this.child) this.terminate(this.child)
-    this.deliver(pending.raw, pending.raw, false)
+    // Only sent frames can prove an unresponsive helper. Startup has its own deadline.
+    if (restartUnresponsiveHelper && pending.sent && this.active && this.child) this.terminate(this.child)
+    if (!pending.rawReturned) this.deliver(pending.raw, pending.raw, false)
   }
 
   private fallbackAll(): void {

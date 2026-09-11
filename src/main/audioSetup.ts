@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process'
+import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
@@ -68,6 +68,119 @@ export async function audioStatus(options: AudioSetupHelperOptions = {}): Promis
   await ensureHelper(options)
   const { stdout } = await run(options.helperBin ?? HELPER, ['status'])
   return JSON.parse(stdout) as AudioStatus
+}
+
+interface StatusRequest {
+  id: string
+  resolve(status: AudioStatus): void
+  reject(error: Error): void
+  timer: ReturnType<typeof setTimeout>
+}
+
+interface StatusSession {
+  child?: ChildProcessWithoutNullStreams
+  ready?: Promise<void>
+  buffer: string
+  requests: Map<string, StatusRequest>
+}
+
+/** Mic observation only. Routing mutations and their verification keep audioStatus's one-shot read. */
+export class AudioStatusReader {
+  private session: StatusSession | null = null
+  private nextId = 0
+
+  constructor(private readonly options: AudioSetupHelperOptions & { timeoutMs?: number } = {}) {}
+
+  read(): Promise<AudioStatus> {
+    const session = this.session ??= { buffer: '', requests: new Map() }
+    let resolve!: (status: AudioStatus) => void
+    let reject!: (error: Error) => void
+    const promise = new Promise<AudioStatus>((yes, no) => { resolve = yes; reject = no })
+    const request: StatusRequest = {
+      id: String(++this.nextId), resolve, reject,
+      timer: setTimeout(() => this.fail(session, new Error('audio status timeout')), this.options.timeoutMs ?? 5_000)
+    }
+    session.requests.set(request.id, request)
+    void this.send(session, request).catch((error: unknown) => {
+      this.fail(session, error instanceof Error ? error : new Error(String(error)))
+    })
+    return promise
+  }
+
+  stop(): void {
+    if (this.session) this.fail(this.session, new Error('audio status stopped'))
+  }
+
+  private async send(session: StatusSession, request: StatusRequest): Promise<void> {
+    await (session.ready ??= this.start(session))
+    if (this.session !== session || !session.requests.has(request.id)) return
+    session.child!.stdin.write(JSON.stringify({ id: request.id }) + '\n')
+  }
+
+  private async start(session: StatusSession): Promise<void> {
+    await ensureHelper(this.options)
+    if (this.session !== session) return
+    const child = spawn(this.options.helperBin ?? HELPER, ['serve-status'], { stdio: ['pipe', 'pipe', 'pipe'] })
+    session.child = child
+    child.stdout.setEncoding('utf8')
+    child.stderr.resume()
+    child.stdout.on('data', (chunk: string) => this.receive(session, chunk))
+    child.stdout.on('end', () => this.fail(session, new Error('audio status EOF')))
+    child.stdout.on('error', (error) => this.fail(session, error))
+    child.stdin.on('error', (error) => this.fail(session, error))
+    child.on('error', (error) => this.fail(session, error))
+    child.on('exit', (code, signal) => this.fail(session, new Error(`audio status exit: ${code ?? signal}`)))
+  }
+
+  private receive(session: StatusSession, chunk: string): void {
+    if (this.session !== session) return
+    session.buffer += chunk
+    if (session.buffer.length > 65_536) {
+      this.fail(session, new Error('audio status response too large'))
+      return
+    }
+    let newline: number
+    while ((newline = session.buffer.indexOf('\n')) >= 0) {
+      const line = session.buffer.slice(0, newline)
+      session.buffer = session.buffer.slice(newline + 1)
+      try {
+        const response = JSON.parse(line)
+        const request = session.requests.get(response?.id)
+        if (!request || !isAudioStatus(response.status)) {
+          throw new Error('invalid audio status response')
+        }
+        clearTimeout(request.timer)
+        session.requests.delete(request.id)
+        request.resolve(response.status)
+      } catch {
+        this.fail(session, new Error('invalid audio status response'))
+        return
+      }
+    }
+  }
+
+  private fail(session: StatusSession, error: Error): void {
+    if (this.session !== session) return
+    this.session = null
+    for (const request of session.requests.values()) {
+      clearTimeout(request.timer)
+      request.reject(error)
+    }
+    session.requests.clear()
+    session.child?.stdin.destroy()
+    // This child only reads device metadata; there is no audio or journal to drain.
+    session.child?.kill('SIGKILL')
+  }
+}
+
+function isAudioStatus(value: unknown): value is AudioStatus {
+  if (!value || typeof value !== 'object') return false
+  const status = value as AudioStatus
+  return typeof status.defaultInput === 'string' && typeof status.defaultOutput === 'string' &&
+    Array.isArray(status.devices) && status.devices.every((device) => device &&
+      typeof device.uid === 'string' && typeof device.name === 'string' &&
+      Number.isInteger(device.inputs) && device.inputs >= 0 &&
+      Number.isInteger(device.outputs) && device.outputs >= 0)
 }
 
 /** R11-2(v3): 仮想マイクを誰かが読んでいるか(通訳モード中のみ意味を持つ) */

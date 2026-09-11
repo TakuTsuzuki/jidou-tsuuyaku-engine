@@ -23,7 +23,7 @@ import { PcmPlayer, type PcmPlayerOptions } from './audio/pcmPlayer'
 import { EmbedClient, type EmbedClientOptions } from './pipeline/diarize/embedClient'
 import type { LlmLane } from './pipeline/llm'
 import { findVirtualMic, type AudioStatus } from './audioPlan'
-import type { InterpreterOnResult } from './audioSetup'
+import { AudioStatusReader, type InterpreterOnResult } from './audioSetup'
 import type { NinjaMicWriterDiagnosticsV1 } from './audio/NinjaMicWriterDiagnostics'
 import type { SetupSummary, UiLanguage } from '@shared/types'
 import { resolveAudioDeviceUid } from '@shared/virtualMic'
@@ -220,7 +220,7 @@ export const HELPER_PROCESS_DECLARATIONS: readonly HelperProcessDeclaration[] = 
   {
     module: 'main/audioSetup.ts',
     helper:
-      'audio-setup(promisify(execFile)×7。set-default-input含むCORE-3実行系)。' +
+      'audio-setup(単発device opsとmic監視区間のread-only serve-status)。' +
       '既定入力の切替は実行権acquireDeviceOps経由のみ。読み取り/セットアップ/復元専用は' +
       '非排他API(audioDeviceStatus/virtualMicInUse/ensureAudioDrivers/' +
       'removeLegacyAudioAggregate/restoreDefaultInput)',
@@ -524,6 +524,21 @@ export function audioDeviceStatus(): Promise<AudioStatus> {
     latestAudioDevices = status.devices
     return status
   })
+}
+
+/** One observation child for the normal mic interval; routing checks keep the one-shot API above. */
+export function createAudioDeviceStatusReader(session: 'mic'): { read(): Promise<AudioStatus>; stop(): void } {
+  const reader = new AudioStatusReader()
+  const owner = {
+    read: async (): Promise<AudioStatus> => {
+      const status = await reader.read()
+      latestAudioDevices = status.devices
+      return status
+    },
+    stop: (): void => reader.stop()
+  }
+  trackedSessions.set(`audioStatus:${session}`, () => owner.stop())
+  return owner
 }
 
 /** 読み取り(非排他): 仮想マイクを誰かが読んでいるか(R11-2。通訳区間の経路ヘルス) */

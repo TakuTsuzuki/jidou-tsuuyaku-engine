@@ -50,6 +50,8 @@ export interface MicSessionControllerOptions {
   createFeed(handlers: MicFeedHandlers): MicFeedLike
   /** CoreAudioデバイス一覧(helperProcesses.audioDeviceStatus) */
   deviceStatus(): Promise<MicDeviceSnapshot>
+  /** End the read-only status helper with this capture interval. */
+  stopDeviceStatus?(): void
   virtualMicCandidates: readonly string[]
   /** 取込フレーム(48kHz PCM16 mono/50ms)。分配(16k/24k)は呼び出し元が行う */
   onFrame(frame48: ArrayBuffer, timing: AudioFrameTiming): void
@@ -94,7 +96,7 @@ export class MicSessionController {
   private noDeviceWarned = false
   private generation = 0
   private watchTimer: ReturnType<typeof setInterval> | null = null
-  private watchInFlight = false
+  private watchInFlight: number | null = null
   private restartTimer: ReturnType<typeof setTimeout> | null = null
   private restartCount = 0
   private restartWindowStart = 0
@@ -176,6 +178,7 @@ export class MicSessionController {
       }
       this.launch(name)
     } catch (err) {
+      if (generation !== this.generation || !this.desired()) return
       this.warnNoDevice(`マイクデバイスの取得に失敗: ${(err as Error).message}`)
     } finally {
       if (generation === this.generation) this.resolving = false
@@ -329,17 +332,21 @@ export class MicSessionController {
   }
 
   private stopWatch(): void {
-    if (this.watchTimer) clearInterval(this.watchTimer)
+    if (!this.watchTimer) return
+    clearInterval(this.watchTimer)
     this.watchTimer = null
+    this.watchInFlight = null
+    this.opts.stopDeviceStatus?.()
   }
 
   private async watchTick(): Promise<void> {
-    if (!this.desired() || this.resolving || this.watchInFlight) return
+    if (!this.desired() || this.resolving || this.watchInFlight !== null) return
     this.unsuspendIfWindowRolled()
-    this.watchInFlight = true
+    const generation = this.generation
+    this.watchInFlight = generation
     try {
       const snapshot = await this.opts.deviceStatus()
-      if (!this.desired() || this.resolving) return
+      if (generation !== this.generation || !this.desired() || this.resolving) return
       this.observeDevices(snapshot)
       const name = this.resolve(snapshot)
       if (!this.running) {
@@ -356,7 +363,7 @@ export class MicSessionController {
     } catch {
       // 一時的な取得失敗は次周期に任せる(取込は続いている)
     } finally {
-      this.watchInFlight = false
+      if (this.watchInFlight === generation) this.watchInFlight = null
     }
   }
 

@@ -274,6 +274,17 @@ describe('S33-2 セッション所有(区間終了=停止の追跡)', () => {
     expect(trackedSessionKeys()).not.toContain('systemTap:listen')
   })
 
+  it('tracks the observation child without changing one-shot route checks', async () => {
+    resetAudioSetupMock()
+    const reader = manager.createAudioDeviceStatusReader('mic')
+    const stop = vi.spyOn(reader, 'stop')
+    expect((await reader.read()).defaultInput).toBe('mic')
+    expect(trackedSessionKeys()).toContain('audioStatus:mic')
+    await stopTrackedSessions()
+    expect(stop).toHaveBeenCalledOnce()
+    expect((await manager.audioDeviceStatus()).defaultInput).toBe('mic')
+  })
+
   it('voiceAgent/micFeed/AEC/embedClientも追跡され、stopTrackedSessionsが全停止する(will-quit安全網)', async () => {
     createVoiceAgent('live', { helperPath: '/nonexistent/audio-feed' })
     // S33-4a: マイク取込セッション(mic)と自己診断(self-test)は別キーで追跡される

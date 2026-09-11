@@ -40,6 +40,7 @@ function makeHarness(
     voiceProcessing?: boolean
     micAuthStatus?: () => string
     onCaptureBlocked?: (info: { status: string; device: string }) => void
+    stopDeviceStatus?: () => void
   } = {},
   snapshot: MicDeviceSnapshot = DEVICES
 ): Harness {
@@ -104,6 +105,57 @@ describe('S33-4a MicSessionController(取込区間の状態機械)', () => {
     await flush()
     expect(h.feed.start).toHaveBeenCalledWith('OpenComm2 by Shokz_II', false)
     expect(h.onActiveMic).toHaveBeenCalledWith('OpenComm2 by Shokz_II')
+  })
+
+  it('stops the status observer with capture and rejects a previous interval snapshot after restart', async () => {
+    const stopDeviceStatus = vi.fn()
+    const h = makeHarness({ stopDeviceStatus })
+    h.controller.setListening(true)
+    await flush()
+    let oldSnapshot!: (value: MicDeviceSnapshot) => void
+    h.deviceStatus.mockImplementationOnce(() => new Promise<MicDeviceSnapshot>((resolve) => { oldSnapshot = resolve }))
+    await vi.advanceTimersByTimeAsync(2_000)
+    h.controller.setListening(false)
+    expect(stopDeviceStatus).toHaveBeenCalledTimes(1)
+    h.setSnapshot({ ...DEVICES, defaultInput: 'uid-mic' })
+    h.controller.setListening(true)
+    await flush()
+    expect(h.feed.start).toHaveBeenLastCalledWith('MacBook Proのマイク', false)
+    oldSnapshot(DEVICES)
+    await flush()
+    expect(h.feed.start).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(2_100)
+    expect(h.deviceStatus).toHaveBeenCalledTimes(4)
+    h.controller.dispose()
+    expect(stopDeviceStatus).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not publish a status preparation failure from a stopped interval', async () => {
+    const h = makeHarness()
+    let reject!: (error: Error) => void
+    h.deviceStatus.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail }))
+    h.controller.setListening(true)
+    h.controller.setListening(false)
+    reject(new Error('audio status stopped'))
+    await flush()
+    expect(h.onMessage).not.toHaveBeenCalled()
+  })
+
+  it('continues polling when a feed restart overtakes an old snapshot request', async () => {
+    const h = makeHarness()
+    h.controller.setListening(true)
+    await flush()
+    let oldSnapshot!: (value: MicDeviceSnapshot) => void
+    h.deviceStatus.mockImplementationOnce(() => new Promise<MicDeviceSnapshot>((resolve) => { oldSnapshot = resolve }))
+    await vi.advanceTimersByTimeAsync(2_000)
+    h.handlers().onExit({ reason: 'fixture exit', uptimeMs: 10_000 })
+    h.setSnapshot({ ...DEVICES, defaultInput: 'uid-mic' })
+    await vi.advanceTimersByTimeAsync(1_000)
+    oldSnapshot(DEVICES)
+    await flush()
+    await vi.advanceTimersByTimeAsync(2_100)
+    expect(h.feed.start).toHaveBeenLastCalledWith('MacBook Proのマイク', false)
+    expect(h.deviceStatus).toHaveBeenCalledTimes(4)
   })
 
   it('Listen停止・非録音では取込を開始しない', async () => {

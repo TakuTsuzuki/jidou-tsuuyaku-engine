@@ -10,6 +10,11 @@ export const interpreterOff = vi.fn()
 export const isVirtualMicInUse = vi.fn()
 export const audioStatus = vi.fn()
 
+export class AudioStatusReader {
+  read = audioStatus
+  stop = vi.fn()
+}
+
 let defaultInput = 'mic'
 
 /** beforeEach用: 既定の成功応答を仕込む */

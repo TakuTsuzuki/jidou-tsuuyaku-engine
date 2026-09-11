@@ -198,6 +198,216 @@ describe('S64 Listen/me system-audio reference AEC', () => {
     }
   })
 
+  it.each([199, 200, 201, 999])('readyが%dmsでもframe期限と起動期限を分離し、期限切れの音声を再送しない', async (readyAtMs) => {
+    vi.useFakeTimers()
+    try {
+      const child = fakeChild()
+      spawnMock.mockReturnValue(child)
+      const delivered: Buffer[] = []
+      const session = new AcousticEchoSession({
+        maxLatencyMs: 200, readyTimeoutMs: 1000, referenceLeadMs: 0,
+        onFrame: (processed) => delivered.push(Buffer.from(processed))
+      })
+      child.stdin.on('data', (request: Buffer) => {
+        child.stdout.write(Buffer.concat([Buffer.from('JAO1'), request.subarray(4, 16), pcm(123)]))
+      })
+      session.setActive(true)
+      session.pushMic(pcm(999), timing(0))
+      await vi.advanceTimersByTimeAsync(readyAtMs)
+      const expired = readyAtMs >= 200
+      expect(delivered).toEqual(expired ? [pcm(999)] : [])
+      expect(child.kill).not.toHaveBeenCalled()
+      ready(child)
+      session.pushRemote(pcm(1), timing(0, 10_050))
+      session.pushMic(pcm(888), timing(1))
+      expect(delivered).toEqual([pcm(expired ? 999 : 123), pcm(123)])
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(child.kill).not.toHaveBeenCalled()
+      expect(spawnMock).toHaveBeenCalledTimes(1)
+      expect(session.counters()).toMatchObject({ rawFallback: expired ? 1 : 0, processed: expired ? 1 : 2 })
+      session.stop()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('ready後も参照待ちで未送信ならrawへ戻し、正常なhelperを停止しない', async () => {
+    vi.useFakeTimers()
+    try {
+      const child = fakeChild()
+      spawnMock.mockReturnValue(child)
+      const delivered: Buffer[] = []
+      const requests: Buffer[] = []
+      const session = new AcousticEchoSession({
+        maxLatencyMs: 40, referenceWaitMs: 100, referenceLeadMs: 0,
+        onFrame: (processed) => delivered.push(Buffer.from(processed))
+      })
+      child.stdin.on('data', (request: Buffer) => {
+        requests.push(request)
+        child.stdout.write(Buffer.concat([Buffer.from('JAO1'), request.subarray(4, 16), pcm(123)]))
+      })
+      session.setActive(true)
+      ready(child)
+      session.pushMic(pcm(999), timing(0))
+      await vi.advanceTimersByTimeAsync(40)
+      expect(delivered).toEqual([pcm(999)])
+      expect(requests).toHaveLength(0)
+      expect(child.kill).not.toHaveBeenCalled()
+      session.pushRemote(pcm(1), timing(0, 10_050))
+      session.pushMic(pcm(888), timing(1))
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(delivered).toEqual([pcm(999), pcm(123)])
+      expect(requests).toHaveLength(1)
+      expect(child.kill).not.toHaveBeenCalled()
+      session.stop()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('起動途中の停止はpendingを一度だけ返し、遅いreadyや期限で再起動しない', async () => {
+    vi.useFakeTimers()
+    try {
+      const child = fakeChild()
+      spawnMock.mockReturnValue(child)
+      const delivered: Buffer[] = []
+      const session = new AcousticEchoSession({ onFrame: (processed) => delivered.push(Buffer.from(processed)) })
+      session.setActive(true)
+      session.pushMic(pcm(999), timing(0))
+      await vi.advanceTimersByTimeAsync(50)
+      session.stop()
+      expect(delivered).toEqual([pcm(999)])
+      ready(child)
+      child.emit('close', 0, null)
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(delivered).toEqual([pcm(999)])
+      expect(spawnMock).toHaveBeenCalledTimes(1)
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it.each([2, 199])('返却期限直前にreadyとなっても、送信から%dmsの正常応答でhelperを停止しない', async (responseDelayMs) => {
+    vi.useFakeTimers()
+    try {
+      const child = fakeChild()
+      spawnMock.mockReturnValue(child)
+      const delivered: Buffer[] = []
+      const session = new AcousticEchoSession({
+        maxLatencyMs: 200, readyTimeoutMs: 1000, referenceWaitMs: 0,
+        onFrame: (processed) => delivered.push(Buffer.from(processed))
+      })
+      child.stdin.on('data', (request: Buffer) => {
+        setTimeout(() => child.stdout.write(Buffer.concat([
+          Buffer.from('JAO1'), request.subarray(4, 16), pcm(123)
+        ])), responseDelayMs)
+      })
+      session.setActive(true)
+      session.pushMic(pcm(999), timing(0))
+      await vi.advanceTimersByTimeAsync(199)
+      ready(child)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(delivered).toEqual([pcm(999)])
+      expect(child.kill).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(200)
+      expect(delivered).toEqual([pcm(999)])
+      expect(child.kill).not.toHaveBeenCalled()
+      session.pushMic(pcm(888), timing(1))
+      await vi.advanceTimersByTimeAsync(responseDelayMs)
+      expect(delivered).toEqual([pcm(999), pcm(123)])
+      expect(session.counters()).toMatchObject({ rawFallback: 1, processed: 1 })
+      expect(child.kill).not.toHaveBeenCalled()
+      session.stop()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('raw返却後も応答しないhelperは送信時からの期限で停止し、rawを再配送しない', async () => {
+    vi.useFakeTimers()
+    try {
+      const child = fakeChild()
+      spawnMock.mockReturnValue(child)
+      const delivered: Buffer[] = []
+      const session = new AcousticEchoSession({
+        maxLatencyMs: 200, readyTimeoutMs: 1000, referenceWaitMs: 0,
+        onFrame: (processed) => delivered.push(Buffer.from(processed))
+      })
+      session.setActive(true)
+      session.pushMic(pcm(999), timing(0))
+      await vi.advanceTimersByTimeAsync(199)
+      ready(child)
+      await vi.advanceTimersByTimeAsync(199)
+      expect(delivered).toEqual([pcm(999)])
+      expect(child.kill).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(child.kill).toHaveBeenCalledWith('SIGTERM')
+      expect(delivered).toEqual([pcm(999)])
+      session.stop()
+      child.emit('close', 0, null)
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(delivered).toEqual([pcm(999)])
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('raw返却後の停止は応答待ちを回収し、旧応答も再配送しない', async () => {
+    vi.useFakeTimers()
+    try {
+      const child = fakeChild()
+      spawnMock.mockReturnValue(child)
+      const delivered: Buffer[] = []
+      let request = Buffer.alloc(0)
+      child.stdin.on('data', (chunk: Buffer) => { request = chunk })
+      const session = new AcousticEchoSession({
+        referenceWaitMs: 0, onFrame: (processed) => delivered.push(Buffer.from(processed))
+      })
+      session.setActive(true)
+      session.pushMic(pcm(999), timing(0))
+      await vi.advanceTimersByTimeAsync(199)
+      ready(child)
+      await vi.advanceTimersByTimeAsync(1)
+      session.stop()
+      child.stdout.write(Buffer.concat([Buffer.from('JAO1'), request.subarray(4, 16), pcm(123)]))
+      child.emit('close', 0, null)
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(delivered).toEqual([pcm(999)])
+      expect(vi.getTimerCount()).toBe(0)
+      expect(spawnMock).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('入力が続いてもreadyを返さないhelperは専用の起動期限で停止する', async () => {
+    vi.useFakeTimers()
+    try {
+      const child = fakeChild()
+      spawnMock.mockReturnValue(child)
+      const delivered: Buffer[] = []
+      const session = new AcousticEchoSession({
+        maxLatencyMs: 200, readyTimeoutMs: 1000,
+        onFrame: (processed) => delivered.push(Buffer.from(processed))
+      })
+      session.setActive(true)
+      for (let seq = 0; seq < 4; seq++) {
+        session.pushMic(pcm(100 + seq), timing(seq))
+        await vi.advanceTimersByTimeAsync(200)
+      }
+      expect(delivered).toEqual([pcm(100), pcm(101), pcm(102), pcm(103)])
+      expect(child.kill).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(200)
+      expect(child.kill).toHaveBeenCalledWith('SIGTERM')
+      expect(spawnMock).toHaveBeenCalledTimes(1)
+      session.stop()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('非Listen中はhelperを起動せず、micをそのまま一度だけ通す', () => {
     const delivered: Buffer[] = []
     const session = new AcousticEchoSession({ referenceLeadMs: 0,
@@ -351,7 +561,7 @@ describe('S64 Listen/me system-audio reference AEC', () => {
       let requestBytes = 0
       first.stdin.on('data', (chunk: Buffer) => { requestBytes += chunk.byteLength })
       const session = new AcousticEchoSession({ referenceLeadMs: 0,
-        helperPath: '/tmp/audio-aec', maxLatencyMs: 40, restartDelayMs: 20,
+        helperPath: '/tmp/audio-aec', maxLatencyMs: 40, restartDelayMs: 20, referenceWaitMs: 0,
         onFrame: (processed) => delivered.push(Buffer.from(processed))
       })
       session.setActive(true)
@@ -361,6 +571,7 @@ describe('S64 Listen/me system-audio reference AEC', () => {
       const firstRaw = pcm(501)
       const secondRaw = pcm(502)
       session.pushMic(firstRaw, timing(0))
+      expect(requestBytes).toBe(16 + AEC_FRAME_BYTES * 2)
       await vi.advanceTimersByTimeAsync(41)
       expect(delivered).toEqual([firstRaw])
       expect(first.stdin.writableEnded).toBe(true)

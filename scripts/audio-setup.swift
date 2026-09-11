@@ -1,5 +1,6 @@
 // 音声セットアップヘルパー(S6)。JSONを1行出力する。
 //   audio-setup status
+//   audio-setup serve-status  (stdin JSON {id:string}; fresh status per request)
 //   audio-setup running <uid>
 //   audio-setup set-default-output <uid>
 //   audio-setup set-default-input <uid>
@@ -104,6 +105,20 @@ func statusJSON() -> [String: Any] {
     ]
 }
 
+func serveStatus() {
+    while let line = readLine() {
+        guard let data = line.data(using: .utf8),
+              let request = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let id = request["id"] as? String, !id.isEmpty else {
+            emit(["error": "invalid status request"])
+            fflush(stdout)
+            exit(1)
+        }
+        emit(["id": id, "status": statusJSON()])
+        fflush(stdout)
+    }
+}
+
 let args = CommandLine.arguments
 let cmd = args.count > 1 ? args[1] : "status"
 
@@ -113,6 +128,15 @@ case "source-sha256":
 
 case "status":
     emit(statusJSON())
+
+case "serve-status":
+    // HAL system notifications use the main run loop; stdin must not block it.
+    RunLoop.main.add(Port(), forMode: .default)
+    DispatchQueue.global(qos: .utility).async {
+        serveStatus()
+        exit(0)
+    }
+    RunLoop.main.run()
 
 case "running":
     guard args.count > 2, let dev = deviceByUID(args[2]) else {

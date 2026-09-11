@@ -21,6 +21,7 @@ import { getOpenAiApiKey } from '../credentials'
 // S33-2/S33-3: 外部プロセスの取得・全停止とデバイス操作は単一マネージャ(helperProcesses)経由
 import {
   audioDeviceStatus,
+  createAudioDeviceStatusReader,
   createAcousticEchoSession,
   createMicFeed,
   ensureAudioDrivers,
@@ -859,6 +860,7 @@ export function bootMicSession(): void {
       )
     )
   }
+  const micDeviceStatus = createAudioDeviceStatusReader('mic')
   mic = new MicSessionController({
     createFeed: (handlers) =>
       createMicFeed('mic', {
@@ -866,7 +868,8 @@ export function bootMicSession(): void {
         chunkFrames: config.micCapture.chunkFrames,
         ...handlers
       }),
-    deviceStatus: audioDeviceStatus,
+    deviceStatus: micDeviceStatus.read,
+    stopDeviceStatus: micDeviceStatus.stop,
     virtualMicCandidates: config.virtualMic.candidates,
     voiceProcessing: config.micCapture.voiceProcessing,
     // V9: 実マイク経路のクローズドループ検証。E2E起動時のみ取込デバイスを上書き

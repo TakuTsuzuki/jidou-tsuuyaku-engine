@@ -2164,6 +2164,8 @@ Speak/liveは変更しない。capture ownerのsample cadenceで両laneを揃え
 
 **2026-09-08追補**: pipe配送の遅れはPCM欠落を示さない。read分割サイズから片laneのclockを再anchorすると恒久ずれになる。また、手元にある過去のfar-endを即消費すると、mic内のechoが参照より先行してAECが抑制できない。S64の先行参照待ちとsample cadence維持を共有入口で行う。
 
+**2026-09-11追補**: frame返却期限をhelperの故障判定にも使うと、起動猶予中の最初のmic入力でhelperを停止してしまう。未送信guardだけでも不十分で、ready=199ms・正常応答=201msなら送信済みとなり200ms時点で正常なhelperを停止する。S64-2で入力からの返却期限・起動期限・実送信からの応答期限を分離した。返却期限でrawを一度通した送信済み要求は応答期限まで保持し、正常な遅着は再配送せず回収する。同じ原因はready後の参照待ちにも当てはまる。旧timeout試験は参照待ちで未送信だったため、実送信を確認するfixtureへ修正した。ready境界、正常な遅着、不応答、連続入力でも起動期限不延長、参照待ち、停止後の回収を`acousticEcho.test.ts`で検証する。
+
 **同性質の箇所**: 実装済み修正を側枝・worktreeだけで検証し、主軸artifactのsource marker、配布資産、
 起動processを照合しない変更すべて。音響問題をSTT後の文字列、言語ラベル、volume比だけで直そうとする
 経路も同じである。
@@ -2373,6 +2375,10 @@ TTS/streamの終端診断とmicrotask、Listenの送話原文採択。未使用�
 同時の初回要求がensureHelperのawaitを別々に通り、複数helperを起動していた。dispose後の旧exitが共有pendingを全消去し、新しい要求まで失敗させる。TTSは取消後のvoice probe/ready完了からも合成を始めた。起動予約をawait前に共有し、終了時に待機要求を回収、stdout/exit/errorを元のプロセス世代へ束縛した。TTS取消はそのレーンのhelperを終了して未開始の要求も失効し、次の合成は再起動する。FMの呼出元だけのready取消は他の呼出元を巻き込まない。readiness timeoutとstdin errorも同じ終了経路へ通した。Apple MTは既存の直列dispatchとconnection.closedが対応する保証を所有する。
 
 `appleFmOwnership.test.ts`/`appleTtsOwnership.test.ts`の計12反例は修正前全RED、既存のhelper管理・プロバイダ選択を含む5 files/63 testsが修正後PASS。実nativeでも日本語合成→取消→中国語合成とFMの同時初回2応答を確認した（音声再生なし、合成文のみ）。証跡は`/tmp/apple-helper-ownership-green.log`と`/tmp/apple-helper-ownership-native.log`。この確認を実会議の意味品質や仮想マイク送達の証明へ読み替えない。
+
+### デバイス監視は起動を繰り返さず、取得要求の世代とOS通知を保つ（2026-09-11）
+
+2秒ごとの状態確認で毎回OS helperを作り直していた。S33-4dで監視区間ごとのread-only helperを再利用し、要求ごとに実状態を読む。常駐化してもmain threadをstdin待ちで塞ぐとHAL通知を処理できないため、stdinはutility thread、main run loopは維持する。停止後の応答・旧childの終了・取込再起動を追い越した要求は、元の世代だけを変更する。復元確認とdriver検査は変更後の実状態を証明する別の役割なので、snapshot cacheへ統合せずone-shotを保持した。`audioStatusReader.test.ts`/`nativeAudioSetupStatus.test.ts`/`micSession.test.ts`で境界と変異を検証。実機のデバイス変更追従とCPU改善量は統合版で確認する。
 
 
 ### Boostの初期表示を重いエンジン準備に従属させる（2026-09-10）
