@@ -263,7 +263,7 @@ VAD・ゲート・ダッキング・レート制限。固定閾値を新規に�
   (b) 2ロケール並列+選択器(プロセス2倍)
   のどちらかになる
 - したがって **whisper は「撤廃済みの縮退路」ではなく、auto 言語レーンの本体エンジン**である。
-  `data/models/ggml-large-v3-turbo.bin`(1.62GB)は必須。
+  多言語Whisperモデルは必要。2026-09-11以後はbaseを使用する(S32-5)。
   **S30 の「Apple純正一本化・追加ダウンロードゼロ」は自分chのSTTについては成立していない**
 
 > **警告**: この前提が未記録だったため、2026-08-11 に「whisper は残骸だから消せる」という
@@ -739,7 +739,8 @@ VADを持たないエンジンへ無音を注げば、そこから何かを読�
 
 **対処**: ✅ **クラスごと解消(S32-3→S62)**。2026-08-14に問題のある旧実装を撤去。
 2026-09-04の後継は、wall-clockでゼロPCMを生成するコードを持たず、導入済みexact locale+
-TCC許可だけに閉じ、不成立はWhisperへフェイルオープンする別実装とした。
+導入済みassetの判定に閉じ、不成立はWhisperへフェイルオープンする別実装とした。
+SpeechAnalyzerへSFSpeechRecognizerのTCC認可を流用していた判定は2026-09-11に撤去した。
 旧の幻覚源(ゲート無しエンジン)と無音注入源(S27-1 keepalive)は今も復活していない。
 クラウドSTT(S32-1)へは S27-1 を**移植していない**(無音への課金と幻覚の二重防止。
 SPECS S32-1 に移植禁止を明記)。
@@ -2453,3 +2454,24 @@ meeting/providerの参照を捨てて再Stopが空振りする経路を検出し
 古い開始のcatchがready=falseと1秒後の再試行を予約し、正常に受け付けた初回PCMの推論結果を旧世代へ追いやっていた。
 remoteとmyの初回開始で、成功だけでなくcatchも開始時のgenerationへ束縛する。
 正本はS1-12、反例は`startWithoutTranslation.test.ts`。Stop中の所有権とは別の既存開始競合だった。
+
+
+### SpeechAnalyzerへ旧APIの認可を要求し、大型Whisperを常用させる（2026-09-11）
+
+**症状**: 会議開始後にMac全体の操作が重い。GPU稼働率91〜98%で、2回の10秒観測では
+remote Whisperが観測したclientのGPU時間増分の約59〜61%を占めた。
+
+**根因**: SpeechAnalyzer用のassetが導入済みでも、probe consumerとprepareが
+SFSpeechRecognizer専用の認可を要求し、未確認ならWhisperへ迂回していた。
+さらに既定large-v3-turboは高性能開発機の短い単発fixture実測で選ばれ、会議との同時負荷を
+選定条件に含めていなかった。
+
+**修正**: S62-1の選択・native probe/prepareから旧APIの認可を除く。キャプチャ側の権限は維持する。
+S32-5のWhisperは多言語baseへ揃え、古いlargeが残っていても再利用しない。
+remote/my・Boost縮退・CLI/E2Eのモデルパスも同じbaseへ更新する。
+過去のlanguage capability証跡に含まれるimmutable model snapshotは実行時のモデル選択ではなく、
+測定したモデルの記録なので書き換えない。baseの品質測定を旧largeの証明で代用しない。
+
+**検証**: `appleSpeech.test.ts`の未確認/拒否/制限/未知/field省略、
+`whisperModelDownload.test.ts`の旧large残存からbase取得が修正前RED。
+実測・検証結果と残る実会議確認は[記録](runlogs/RUNLOG-KANARY-LIVE-STT-GAP-2026-09-04.md)へ保存する。

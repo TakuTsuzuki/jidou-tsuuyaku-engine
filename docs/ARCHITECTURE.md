@@ -189,7 +189,7 @@ AVSpeechは引き続きローカル翻訳・LLM・TTSの正である。
 
 | 役割 | 採用 | 根拠 | 代替 |
 |---|---|---|---|
-| STT 聞き取り(日英中) | **OpenAI Realtime transcription**(Boost) / **Apple SpeechAnalyzer**(Localの導入済みexact locale) → whisper.cpp large-v3-turbo(Metal)(端末内縮退) | S32/S62実測。cloud modelはconfigで選択 | `auto`と未qualification localeはWhisper |
+| STT 聞き取り(日英中) | **OpenAI Realtime transcription**(Boost) / **Apple SpeechAnalyzer**(Localの導入済みexact locale) → whisper.cpp base(Metal)(端末内縮退) | S32/S62実測。cloud modelはconfigで選択 | `auto`と未qualification localeはWhisper |
 | STT 発話側(日英中) | Boost=OpenAI / Local=Apple優先→Whisper | 同上。remote/myは別session | provider/model変更は同等ベンチ必須 |
 | EN→JA 翻訳 | **GPT-5.6 Terra** streaming(cloud)/ **Apple Translation.framework**一本(local字幕, S30-3) | 品質/速度バランス。local字幕はApple MT+再試行のみ(LLM縮退はS30で廃止) | Claude Sonnet 5、GPT-5.6 Luna(最速) |
 | JA→EN Rewriter | **GPT-5.6 Terra** + few-shotスタイル注入 | 同上 | Claude Sonnet 5 |
@@ -204,7 +204,11 @@ AVSpeechは引き続きローカル翻訳・LLM・TTSの正である。
 開発機: **MacBook Pro / Apple M5 Max(18コア)/ 128GB RAM**。
 whisper.cpp を arm64 + Metal でビルド(`vendor/whisper.cpp`。この端末のHomebrewはx86_64/RosettaのためMetal非対応バイナリしか入らず、ソースビルド必須)。
 
-whisper-server(モデル常駐)+ large-v3-turbo での実測:
+現在のWhisper既定は多言語base。以下は旧large-v3-turboの短い単発fixture実測で、
+会議・画面共有と併用した持続負荷の選定根拠にはしない。2026-09-11の変更・検証は
+[実会議負荷の記録](runlogs/RUNLOG-KANARY-LIVE-STT-GAP-2026-09-04.md)を参照。
+
+whisper-server(モデル常駐)+ large-v3-turbo での当時の実測:
 
 | 入力 | 推論時間 |
 |---|---|
@@ -232,7 +236,7 @@ Whisperフォールバックへ改訂した。
 
 | 役割 | local選定(S30) | 備考 |
 |---|---|---|
-| STT | Apple SpeechAnalyzer(導入済みexact locale) → whisper.cpp large-v3-turbo | S62/R25-5v2。会議Startでassetをdownloadしない |
+| STT | Apple SpeechAnalyzer(導入済みexact locale) → whisper.cpp base | S62/R25-5v2。会議Startでassetをdownloadしない |
 | 字幕翻訳 | Apple Translation.framework一本(失敗はApple再試行。source不明はNLLanguageRecognizer自動判定) | S30-3 |
 | LLM(議事録・逐次整形・simul翻訳) | **Apple Foundation Models(Apple Intelligence)** をOpenAI互換アダプタで`Llm`面へ差し込み | S30-1。上限超過は明示失敗。議事録は意味単位で事前分割 |
 | TTS | Apple AVSpeech(導入済み最良声。高品質声はOS設定から手動DL) | S30-4 |

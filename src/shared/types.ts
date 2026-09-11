@@ -318,7 +318,7 @@ export interface AppStatus {
   recordingEnabled?: boolean
   /** Most recently sealed meeting; absent while no meeting has been stopped. */
   lastMeetingOutcome?: MeetingFinalizationOutcome
-  sttEngine: string // 例: "local whisper.cpp (large-v3-turbo, Metal)"
+  sttEngine: string // 例: "local whisper.cpp (base, Metal)"
   sttReady: boolean
   /** OD-4: persistent model lifecycle; renderer derives preparing/recovery UI from this field. */
   whisperModelState?: import('./whisperModelStatus').WhisperModelDownloadState

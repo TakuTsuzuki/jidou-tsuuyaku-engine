@@ -48,7 +48,7 @@ no license identifier is asserted here:
 
 - 要確認: libonnxruntime dylibs bundled inside sherpa-onnx-darwin-arm64
 - 要確認: ERes2NetV2 speaker-embedding model bundled from data/models/speaker
-- 要確認: ggml-large-v3-turbo model downloaded by the model setup workflow
+- 要確認: ggml-base model downloaded by the model setup workflow
 
 The resolved transitive dependency set is recorded in package-lock.json. Each
 third-party component remains subject to its own license and notices.

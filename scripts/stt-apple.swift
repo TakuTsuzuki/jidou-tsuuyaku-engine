@@ -60,28 +60,11 @@ func probe(identifiers: [String]) async {
       localeMatches($0, identifier: identifier)
     }
   }
-  let authorization: String
-  switch SFSpeechRecognizer.authorizationStatus() {
-  case .authorized: authorization = "authorized"
-  case .denied: authorization = "denied"
-  case .restricted: authorization = "restricted"
-  case .notDetermined: authorization = "notDetermined"
-  @unknown default: authorization = "unknown"
-  }
   emit([
     "available": true,
-    "authorization": authorization,
     "supported": supported,
     "installed": installed
   ])
-}
-
-func requestSpeechAuthorization() async -> SFSpeechRecognizerAuthorizationStatus {
-  let current = SFSpeechRecognizer.authorizationStatus()
-  if current != .notDetermined { return current }
-  return await withCheckedContinuation { continuation in
-    SFSpeechRecognizer.requestAuthorization { status in continuation.resume(returning: status) }
-  }
 }
 
 @available(macOS 26.0, *)
@@ -96,10 +79,6 @@ func makeTranscriber(localeIdentifier: String) async -> SpeechTranscriber {
 
 @available(macOS 26.0, *)
 func prepare(localeIdentifier: String) async {
-  let authorization = await requestSpeechAuthorization()
-  guard authorization == .authorized else {
-    fail("speech recognition permission is not authorized (\(authorization.rawValue))", code: 6)
-  }
   let supported = await SpeechTranscriber.supportedLocales
   guard supported.contains(where: { localeMatches($0, identifier: localeIdentifier) }) else {
     fail("locale not supported: \(localeIdentifier)", code: 2)

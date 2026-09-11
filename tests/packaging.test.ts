@@ -602,7 +602,7 @@ exit 0
   it('OD-4: whisperモデルは初回自動DLに限定し、配布物に混入させない', () => {
     const froms = extraResources().map((entry) => entry.from)
     expect(froms).not.toContain('data/models')
-    expect(froms).not.toContain('data/models/ggml-large-v3-turbo.bin')
+    expect(froms).not.toContain('data/models/ggml-base.bin')
   })
 })
 

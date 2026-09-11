@@ -16,7 +16,7 @@ import type { AppStatus, TranscriptSegment } from '../../src/shared/types'
 import { resolveScriptVirtualMic } from '../lib/virtualMic'
 
 const root = resolve(__dirname, '../..')
-const modelPath = join(root, 'data/models/ggml-large-v3-turbo.bin')
+const modelPath = join(root, 'data/models/ggml-base.bin')
 const playBin = join(root, 'vendor/bin/audio-play')
 const recordingsDir = join(homedir(), 'Library/Application Support/自動通訳くん/recordings')
 const baseUrl = 'http://127.0.0.1:8299'
