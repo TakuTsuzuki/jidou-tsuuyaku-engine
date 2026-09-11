@@ -1,0 +1,94 @@
+{
+  "scope": "Public two-word headings through production repair and AppleTranslator. No recording.",
+  "rows": [
+    {
+      "ordinal": 0,
+      "status": "failed",
+      "sourceMissing": true,
+      "providerFailed": true,
+      "providerCausePresent": false,
+      "repairErrorTyped": true,
+      "repairCausePresent": false,
+      "signalAborted": false,
+      "attempts": [
+        {
+          "attempt": 1,
+          "outcome": "provider-error",
+          "queueMs": 0.08104099999999903,
+          "startupMs": 8.487500000000011,
+          "processingMs": 15.273334000000006,
+          "totalMs": 23.841875000000016
+        },
+        {
+          "attempt": 2,
+          "outcome": "provider-error",
+          "queueMs": 0.01979199999999537,
+          "startupMs": 0.008874999999989086,
+          "processingMs": 7.520667000000003,
+          "totalMs": 7.5493339999999876
+        }
+      ]
+    },
+    {
+      "ordinal": 0,
+      "control": "explicit-en",
+      "status": "completed",
+      "characters": 4,
+      "attempts": [
+        {
+          "attempt": 1,
+          "outcome": "completed",
+          "queueMs": 0.02612499999997908,
+          "startupMs": 0.014666000000005397,
+          "processingMs": 198.55425,
+          "totalMs": 198.59504099999998
+        }
+      ]
+    },
+    {
+      "ordinal": 1,
+      "status": "failed",
+      "sourceMissing": true,
+      "providerFailed": true,
+      "providerCausePresent": false,
+      "repairErrorTyped": true,
+      "repairCausePresent": false,
+      "signalAborted": false,
+      "attempts": [
+        {
+          "attempt": 1,
+          "outcome": "provider-error",
+          "queueMs": 0.02266700000001265,
+          "startupMs": 0.01591600000000426,
+          "processingMs": 7.957499999999982,
+          "totalMs": 7.996082999999999
+        },
+        {
+          "attempt": 2,
+          "outcome": "provider-error",
+          "queueMs": 0.020916999999997188,
+          "startupMs": 0.007541000000003351,
+          "processingMs": 7.207666999999958,
+          "totalMs": 7.236124999999959
+        }
+      ]
+    },
+    {
+      "ordinal": 1,
+      "control": "explicit-en",
+      "status": "completed",
+      "characters": 7,
+      "attempts": [
+        {
+          "attempt": 1,
+          "outcome": "completed",
+          "queueMs": 0.01850000000001728,
+          "startupMs": 0.009957999999983258,
+          "processingMs": 21.484958000000006,
+          "totalMs": 21.513416000000007
+        }
+      ]
+    }
+  ],
+  "contentFieldsEmitted": 0
+}

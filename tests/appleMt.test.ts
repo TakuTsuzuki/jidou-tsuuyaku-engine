@@ -6,6 +6,7 @@ import { promisify } from 'node:util'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import {
   AppleTranslator,
+  AppleTranslationError,
   prepareApplePair,
   probeApplePairReadiness,
   type AppleMtOptions,
@@ -127,6 +128,44 @@ afterAll(() => {
 })
 
 describe('S30-3 AppleTranslator(Apple一本+再試行)', () => {
+  it.each(['not-installed', 'unsupported-source', 'unsupported-target', 'unsupported-pair', 'unidentified-language', 'nothing-to-translate', 'cancelled'])('恒久的なnative失敗 %s は型と解決言語を保って1回で返す', async code => {
+    const bin = join(dir, 'typed-' + code)
+    writeFileSync(bin, `#!/usr/bin/env node
+console.log(JSON.stringify({type:'ready'}));
+require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
+ const r=JSON.parse(line);console.log(JSON.stringify({id:r.id,error:{code:${JSON.stringify(code)},phase:'prepare',resolvedSource:'fr',target:'ja'}}));
+});
+`)
+    chmodSync(bin, 0o755)
+    const timings: AppleMtAttemptTiming[] = []
+    const translator = new AppleTranslator({ ...opts, helperSrc: bin, helperBin: bin, languages: { ...opts.languages, fr: 'fr' }, onAttemptTiming: t => timings.push(t) })
+    translators.push(translator)
+    const error = await collect(translator, { text: 'public fixture', targetLang: 'ja', mode: 'subtitle', context: '' }).catch(error => error)
+    expect(error).toBeInstanceOf(AppleTranslationError)
+    expect(error).toMatchObject({ code, phase: 'prepare', resolvedSource: 'fr', target: 'ja' })
+    expect(timings).toHaveLength(1)
+    expect(error.message).not.toContain('public fixture')
+  })
+
+  it('生成文contextだけをauto推定へ渡し、一時native失敗は同じcontextで1回再試行する', async () => {
+    const bin = join(dir, 'context-retry')
+    writeFileSync(bin, `#!/usr/bin/env node
+let count=0;console.log(JSON.stringify({type:'ready'}));
+require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
+ const r=JSON.parse(line);if(++count===1)console.log(JSON.stringify({id:r.id,error:{code:'internal',phase:'translate',resolvedSource:'en',target:'ja'}}));
+ else console.log(JSON.stringify({id:r.id,text:JSON.stringify({source:r.source,languageContext:r.languageContext,text:r.text})}));
+});
+`)
+    chmodSync(bin, 0o755)
+    const timings: AppleMtAttemptTiming[] = []
+    const translator = new AppleTranslator({ ...opts, helperSrc: bin, helperBin: bin, onAttemptTiming: t => timings.push(t) })
+    translators.push(translator)
+    const languageContext = 'The team discussed the agenda items for the next project meeting.'
+    const result = await collect(translator, { text: 'agenda items', languageContext, targetLang: 'ja', mode: 'subtitle', context: 'must not reach native' })
+    expect(JSON.parse(result)).toEqual({ source: 'auto', languageContext, text: 'agenda items' })
+    expect(timings.map(t => t.attempt)).toEqual([1, 2])
+  })
+
   it('Apple pair readinessをinstalled/supported/unsupported/unknownのまま保持し、forceで再確認する', async () => {
     const probeHelper = join(dir, 'fake-probe-translate-apple')
     writeFileSync(

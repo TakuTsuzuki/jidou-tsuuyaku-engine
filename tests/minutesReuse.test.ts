@@ -49,7 +49,7 @@ describe('S49: meeting-scoped source reuse across live and saved minutes', () =>
     const { create, llm } = fake(), cache = new MinutesGenerationCache()
     let resolve!: () => void
     create.mockImplementationOnce(request => new Promise(done => { resolve = () => done(answer(request)) }))
-    const options = { cache, sourceChunkMaxChars: 170, sourceChunkMaxTokens: 200 }
+    const options = { cache, sourceChunkMaxChars: 120, sourceChunkMaxTokens: 200 }
     const live = new DetailedMinutesGenerator(llm, options), save = new MinutesGenerator(llm, options)
     const a = live.generate([segment('1')], brief, 'ja')
     await tick()
@@ -59,7 +59,7 @@ describe('S49: meeting-scoped source reuse across live and saved minutes', () =>
     resolve()
     await Promise.all([a,b])
     expect(create).toHaveBeenCalledTimes(2)
-    expect(JSON.parse(create.mock.calls[1][0].messages.at(-1)!.content).evidence[0].segmentId).toBe('2')
+    expect(JSON.parse(create.mock.calls[1][0].messages.at(-1)!.content).evidence[0].evidenceId).toBe('E2')
   })
 
   it('失敗要求も同時実行をまとめ、次の保存では成功するまで再試行する', async () => {

@@ -7,7 +7,7 @@
 //     stdin  : NDJSON {"id":1,"source":"ja","target":"en","text":"..."}
 //              S30-3: source="auto" は candidates(例 ["ja","en","zh-Hans"])から
 //              NLLanguageRecognizer(オンデバイス)で原文言語を検出して翻訳する
-//     stdout : NDJSON {"id":1,"text":"..."} / {"id":1,"error":"..."}
+//     stdout : NDJSON {"id":1,"text":"..."} / {"id":1,"error":{code,phase,resolvedSource,target}}
 //     セッションは(source,target)ペアごとにキャッシュ。未導入資産は自動取得しない。
 //   translate-apple prepare <source> <target>
 //     SwiftUIのsessionでOSの言語データ準備画面を表示する(利用者の明示操作専用)。
@@ -206,15 +206,53 @@ actor SessionCache {
 }
 
 /// S30-3: source="auto"用のオンデバイス言語検出。候補(サポート言語)に制約して誤検出を抑える
-func detectLanguage(text: String, candidates: [String]) -> String? {
+private func languageHypothesis(text: String, candidates: [String]) -> (language: String, probability: Double)? {
   let recognizer = NLLanguageRecognizer()
   let languages = candidates.map { NLLanguage(rawValue: $0) }
   recognizer.languageConstraints = languages
   recognizer.processString(text)
   guard let dominant = recognizer.dominantLanguage else { return nil }
   // NLLanguageのrawValueはBCP47系(ja / en / zh-Hans)でLocale.Language識別子と互換
-  return candidates.first { $0 == dominant.rawValue } ?? candidates.first {
+  guard let matched = candidates.first(where: { $0 == dominant.rawValue }) ?? candidates.first(where: {
     dominant.rawValue.hasPrefix($0) || $0.hasPrefix(dominant.rawValue)
+  }) else { return nil }
+  return (matched, recognizer.languageHypotheses(withMaximum: 1).values.first ?? 0)
+}
+
+private func proseScript(_ text: String) -> String? {
+  let scripts = ["Latin", "Han", "Hiragana", "Katakana", "Hangul", "Arabic", "Devanagari"]
+  let found = Set(scripts.filter { text.range(of: "\\p{script=\($0)}", options: .regularExpression) != nil }
+    .map { ["Han", "Hiragana", "Katakana"].contains($0) ? "CJK" : $0 })
+  return found.count == 1 ? found.first : nil
+}
+
+/// Context is generated prose from this section, never the transcript or a language guess from assets.
+func detectLanguage(text: String, candidates: [String], context: String? = nil) -> String? {
+  let field = languageHypothesis(text: text, candidates: candidates)
+  guard let context, !context.isEmpty,
+        text.unicodeScalars.filter({ CharacterSet.letters.contains($0) }).count <= 32,
+        text.split(whereSeparator: { $0.isWhitespace }).count <= 4,
+        let script = proseScript(text), proseScript(context) == script,
+        context.unicodeScalars.filter({ CharacterSet.letters.contains($0) }).count >= 32,
+        let surrounding = languageHypothesis(text: context, candidates: candidates),
+        surrounding.probability >= 0.8 else { return field?.language }
+  // Strong contrary evidence in the field wins, including genuine French in an English section.
+  if let field, field.probability >= 0.8 && field.language != surrounding.language { return field.language }
+  return surrounding.language
+}
+
+@available(macOS 26.0, *)
+func translationErrorCode(_ error: Error) -> String {
+  switch error {
+  case TranslationError.notInstalled: return "not-installed"
+  case TranslationError.unsupportedSourceLanguage: return "unsupported-source"
+  case TranslationError.unsupportedTargetLanguage: return "unsupported-target"
+  case TranslationError.unsupportedLanguagePairing: return "unsupported-pair"
+  case TranslationError.unableToIdentifyLanguage: return "unidentified-language"
+  case TranslationError.nothingToTranslate: return "nothing-to-translate"
+  case TranslationError.alreadyCancelled: return "cancelled"
+  case TranslationError.internalError: return "internal"
+  default: return "unknown"
   }
 }
 
@@ -235,8 +273,8 @@ func runServe() async {
     var resolvedSource = source
     if source == "auto" {
       let candidates = (request["candidates"] as? [String]) ?? []
-      guard let detected = detectLanguage(text: text, candidates: candidates) else {
-        emitLine(["id": id, "error": "language detection failed"])
+      guard let detected = detectLanguage(text: text, candidates: candidates, context: request["languageContext"] as? String) else {
+        emitLine(["id": id, "error": ["code": "unidentified-language", "phase": "resolve", "target": target]])
         continue
       }
       resolvedSource = detected
@@ -246,12 +284,15 @@ func runServe() async {
       emitLine(["id": id, "text": text])
       continue
     }
+    var phase = "prepare"
     do {
       let session = try await cache.session(source: resolvedSource, target: target)
+      phase = "translate"
       let response = try await session.translate(text)
       emitLine(["id": id, "text": response.targetText])
     } catch {
-      emitLine(["id": id, "error": error.localizedDescription])
+      emitLine(["id": id, "error": ["code": translationErrorCode(error), "phase": phase,
+        "resolvedSource": resolvedSource, "target": target]])
     }
   }
 }

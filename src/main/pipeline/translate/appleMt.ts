@@ -23,6 +23,30 @@ export interface AppleMtAttemptTiming {
   outcome: 'completed' | 'cancelled' | 'request-timeout' | 'ready-timeout' | 'helper-exited' | 'provider-error'
 }
 
+const nativeErrorCodes = ['not-installed', 'unsupported-source', 'unsupported-target', 'unsupported-pair',
+  'unidentified-language', 'nothing-to-translate', 'cancelled', 'internal', 'unknown'] as const
+export type AppleTranslationErrorCode = typeof nativeErrorCodes[number]
+export type AppleTranslationErrorPhase = 'resolve' | 'prepare' | 'translate'
+
+/** Closed metadata only: native localized errors can contain provider or input details. */
+export class AppleTranslationError extends Error {
+  readonly retryable: boolean
+  constructor(readonly code: AppleTranslationErrorCode, readonly phase: AppleTranslationErrorPhase,
+    readonly resolvedSource?: string, readonly target?: string) {
+    super(`Apple translation failed: ${code} (${phase})`)
+    this.name = 'AppleTranslationError'
+    this.retryable = code === 'internal' || code === 'unknown'
+  }
+}
+
+function nativeError(value: unknown, languages: Record<string, string>): AppleTranslationError {
+  const data = value && typeof value === 'object' ? value as Record<string, unknown> : {}
+  const code = nativeErrorCodes.includes(data.code as AppleTranslationErrorCode) ? data.code as AppleTranslationErrorCode : 'unknown'
+  const phase = ['resolve', 'prepare', 'translate'].includes(data.phase as string) ? data.phase as AppleTranslationErrorPhase : 'translate'
+  const language = (value: unknown) => typeof value === 'string' && Object.values(languages).includes(value) ? value : undefined
+  return new AppleTranslationError(code, phase, language(data.resolvedSource), language(data.target))
+}
+
 export interface AppleMtOptions {
   /** Optional local diagnostic. No source, translation, error message, or identifier is emitted. */
   onAttemptTiming?(timing: AppleMtAttemptTiming): void
@@ -272,14 +296,14 @@ export class AppleTranslator implements Translator {
       const lines = connection.rest.split('\n')
       connection.rest = lines.pop() ?? ''
       for (const line of lines) {
-        let parsed: { type?: string; id?: number; text?: string; error?: string }
+        let parsed: { type?: string; id?: number; text?: string; error?: unknown }
         try { parsed = JSON.parse(line) } catch { continue }
         if (parsed.type === 'ready') {
           connection.finishReady()
         } else if (connection.pending && parsed.id === connection.pending.id) {
           const pending = connection.pending
           connection.pending = null
-          if (parsed.error !== undefined) pending.reject(new Error(parsed.error))
+          if (parsed.error !== undefined) pending.reject(nativeError(parsed.error, this.opts.languages))
           else pending.resolve(parsed.text ?? '')
         }
       }
@@ -304,7 +328,7 @@ export class AppleTranslator implements Translator {
     const run = this.dispatchChain.then(() => {
       signal.throwIfAborted()
       dispatchedAt = performance.now()
-      return this.dispatchRequest(source, target, req.text, signal, () => { readyAt = performance.now() })
+      return this.dispatchRequest(source, target, req.text, signal, () => { readyAt = performance.now() }, req.languageContext)
     })
     this.dispatchChain = run.then(() => undefined, () => undefined)
     try {
@@ -330,7 +354,7 @@ export class AppleTranslator implements Translator {
     }
   }
 
-  private async dispatchRequest(source: string, target: string, text: string, signal: AbortSignal, onReady: () => void): Promise<string> {
+  private async dispatchRequest(source: string, target: string, text: string, signal: AbortSignal, onReady: () => void, languageContext?: string): Promise<string> {
     const connection = await this.ensureChild(signal)
     signal.throwIfAborted()
     if (connection.closed) throw new Error('translate-apple exited')
@@ -351,7 +375,7 @@ export class AppleTranslator implements Translator {
       signal.addEventListener('abort', abort, { once: true })
       connection.child.stdin.write(JSON.stringify({
         id, source, target, text,
-        ...(source === 'auto' ? { candidates: Object.values(this.opts.languages) } : {})
+        ...(source === 'auto' ? { candidates: Object.values(this.opts.languages), ...(languageContext ? { languageContext } : {}) } : {})
       }) + '\n')
     })
   }
@@ -364,8 +388,9 @@ export class AppleTranslator implements Translator {
       signal.throwIfAborted()
       try {
         yield await this.translateOnce(req, signal, 1)
-      } catch {
+      } catch (error) {
         signal.throwIfAborted()
+        if (error instanceof AppleTranslationError && !error.retryable) throw error
         yield await this.translateOnce(req, signal, 2)
       }
     } finally {

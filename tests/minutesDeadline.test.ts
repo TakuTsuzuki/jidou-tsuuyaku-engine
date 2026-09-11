@@ -7,7 +7,7 @@ const brief = { agenda: '', participants: '', myRole: '', glossary: [] }
 const segments = ['予算を百万円に決定しました。', '来月の発売日はまだ未定です。', '安全確認は田中さんが担当します。']
   .map((text, i) => ({ id: `s${i}`, text, speaker: 'S1', startMs: i * 1000, lang: 'ja' as const, isFinal: true }))
 // One public utterance per chunk isolates deadline ownership from chunk sizing.
-const limits = { sourceChunkMaxChars: 170, sourceChunkMaxTokens: 200 }
+const limits = { sourceChunkMaxChars: 120, sourceChunkMaxTokens: 200 }
 type Request = { structuredOutput?: string; messages: Array<{ content: string }> }
 function timedModel(sourceDelays: number[], editDelay = 2000) {
   let sourceIndex = 0

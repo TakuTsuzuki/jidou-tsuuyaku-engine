@@ -1,0 +1,118 @@
+{
+  "scope": "Public short headings only; installedSource cannot download; no meeting content",
+  "completed": true,
+  "rows": [
+    {
+      "kind": "detection",
+      "ordinal": 0,
+      "expectedLanguage": "en",
+      "detected": "en",
+      "probability": 0.6114783883094788,
+      "pairReadiness": "installed"
+    },
+    {
+      "kind": "detection",
+      "ordinal": 1,
+      "expectedLanguage": "en",
+      "detected": "en",
+      "probability": 0.5639562010765076,
+      "pairReadiness": "installed"
+    },
+    {
+      "kind": "detection",
+      "ordinal": 2,
+      "expectedLanguage": "en",
+      "detected": "en",
+      "probability": 0.8901752233505249,
+      "pairReadiness": "installed"
+    },
+    {
+      "kind": "detection",
+      "ordinal": 3,
+      "expectedLanguage": "en",
+      "detected": "en",
+      "probability": 0.8789640665054321,
+      "pairReadiness": "installed"
+    },
+    {
+      "kind": "detection",
+      "ordinal": 4,
+      "expectedLanguage": "en",
+      "detected": "en",
+      "probability": 0.9322128295898438,
+      "pairReadiness": "installed"
+    },
+    {
+      "kind": "detection",
+      "ordinal": 5,
+      "expectedLanguage": "en",
+      "detected": "en",
+      "probability": 0.9822410941123962,
+      "pairReadiness": "installed"
+    },
+    {
+      "kind": "detection",
+      "ordinal": 6,
+      "expectedLanguage": "en",
+      "detected": "en",
+      "probability": 0.8992530703544617,
+      "pairReadiness": "installed"
+    },
+    {
+      "kind": "detection",
+      "ordinal": 7,
+      "expectedLanguage": "en",
+      "detected": "id",
+      "probability": 0.3802940845489502,
+      "pairReadiness": "supported"
+    },
+    {
+      "kind": "detection",
+      "ordinal": 8,
+      "expectedLanguage": "en",
+      "detected": "en",
+      "probability": 0.9206355810165405,
+      "pairReadiness": "installed"
+    },
+    {
+      "kind": "detection",
+      "ordinal": 9,
+      "expectedLanguage": "en",
+      "detected": "en",
+      "probability": 0.4684222638607025,
+      "pairReadiness": "installed"
+    },
+    {
+      "kind": "detection",
+      "ordinal": 10,
+      "expectedLanguage": "en",
+      "detected": "fr",
+      "probability": 0.4508984386920929,
+      "pairReadiness": "supported"
+    },
+    {
+      "kind": "detection",
+      "ordinal": 11,
+      "expectedLanguage": "en",
+      "detected": "en",
+      "probability": 0.9179210662841797,
+      "pairReadiness": "installed"
+    },
+    {
+      "kind": "translation",
+      "source": "en",
+      "status": "completed",
+      "characters": 8,
+      "elapsedMs": 203.2790184020996
+    },
+    {
+      "kind": "translation",
+      "source": "fr",
+      "status": "failed",
+      "phase": "prepare",
+      "code": "not-installed",
+      "elapsedMs": 5.906939506530762
+    }
+  ],
+  "contentFieldsEmitted": 0
+}

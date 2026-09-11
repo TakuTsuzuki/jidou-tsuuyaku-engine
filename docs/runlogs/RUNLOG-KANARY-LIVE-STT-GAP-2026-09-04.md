@@ -1362,3 +1362,47 @@ source側の未要約が最終整理の未完了へ伝播する。二つの表�
 試作品のsource・設定・/Applicationsのappは変更していない。診断appの所有processは残存0、
 RAM内の会議profileはrunnerが削除済み。恒久原録音は保持。モデル本文・原文の追加保存/ログ出力は0。
 これは原因診断であり、性能合格や修正完了ではない。
+
+
+### 2026-09-11 議事録の部分失敗を隔離する設計（実装・検証中）
+
+原因は翻訳fieldの例外でdraft全体を捨てること、採用前の不正項目まで全体言語検査に含めること、未被覆を一度の補完だけで終了することにある。公開短文でもsource自動判定が未導入の言語pairを選び、同じ要求を再送した後に原因を失う経路を再現した。過去に失われたchunk12の例外種別そのものは復元できない。
+
+```mermaid
+flowchart LR
+  A[確定原文台帳] --> B[文脈を保ったchunk生成]
+  B --> C[参照と形状を検査]
+  C --> D[field単位の言語修復]
+  D --> E[採用本文と被覆台帳]
+  D --> F[失敗fieldを次要求で再試行]
+  E -->|未被覆かつ進捗あり| B
+  E --> G[全粒度の議題表示・保存]
+  E --> H[最終概要と変更照合]
+  H --> G
+```
+
+```mermaid
+sequenceDiagram
+  participant Caller as Live/終了保存
+  participant Cache as 会議cache
+  participant FM as 生成モデル
+  participant MT as 議事録翻訳
+  Caller->>Cache: 原文・設定identityで取得
+  alt draftなし
+    Cache->>FM: 文脈と不足根拠を入力
+    FM-->>Cache: 生draft保持
+  end
+  Cache->>MT: 検査済みの未翻訳fieldのみ
+  MT-->>Cache: fieldごとの成功または理由付き失敗
+  Cache-->>Caller: 正常本文＋未被覆範囲
+  Note over Cache,FM: 不足が減る時だけ追加生成。成功本文は捨てない。
+```
+
+Baconの設計レビューで、本文参照だけを被覆に数えること、detailを標準表示でも保持すること、cache identityを縮めないことを採用した。既存の生成器・会議cache・翻訳lane・期限を使い、別の永続queueは導入しない。最終編集の状態はsource未被覆と独立に判定し、正常概要をcheck失敗で消さない。
+
+
+実装・第三者レビューを完了。根拠不正の参加者/actionを修復前に除外し、進捗しない生成draftの蓄積を止めた。不足根拠は元chunkを保ったまま先頭へ配置し、配列は補完優先順・発言時系列はevidence ID順と明記する。
+
+検証: 全292 test files / 2813 PASS / 7 SKIP、型検査PASS。文書検査は既存server anchor欠損1件のみ。公開短文native 8例もPASS。
+同じ179秒実録音をAppleSTTへ入力する診断では37確定原文、要約18節、未被覆0、最終概要/原文照合完了、全体88.216秒（source84.022秒、FM source8要求）。これは加速入力の原因診断で、実時間アプリのCPU/速度の合格証拠ではない。最終版の時系列説明一文追加前の結果であり、配布相当appを続けて検証する。入力の本文・生成本文はメモリのみ、保存証拠は件数・時間・分類のみ。
+証拠: `test-results/runtime-audio/minutes-structural-20260911/`。先頭優先化前の2根拠未被覆も比較用に残した。

@@ -8,6 +8,8 @@ export interface TranslateRequest {
   targetLang: Lang
   /** 原文言語(既知の場合のみ。S27-8: Apple MTルーティングに使用。LLM翻訳は無視してよい) */
   sourceLang?: Lang
+  /** 同じ生成sectionのprose。短文の言語推定専用で、翻訳本文・原文根拠には使わない。 */
+  languageContext?: string
   /**
    * subtitle: 字幕翻訳(逐語・正確さ優先)
    * speak: 発話代行(要約・整形してよい。styleExamples適用)

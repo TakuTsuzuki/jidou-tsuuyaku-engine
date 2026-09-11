@@ -9,7 +9,7 @@ type Request = { messages: Array<{ role: string; content: string }> }
 const segment = (id: string, text: string, startMs: number): TranscriptSegment =>
   ({ id, speaker: 'S1', lang: 'ja', text, isFinal: true, startMs })
 const evidence = (request: Request): Array<{ evidenceId: string; segmentId: string; text: string }> =>
-  JSON.parse(request.messages.at(-1)!.content).evidence
+  JSON.parse(request.messages.at(-1)!.content).evidence.map((e: { evidenceId: string; text: string }) => ({ ...e, segmentId: e.text.match(/議題(\d+)/)?.[1] ?? e.evidenceId.slice(1) }))
 function answer(request: Request) {
   return { sections: evidence(request).map(e => ({
     title: `議題${e.segmentId}`, synopsis: `要旨${e.segmentId}。`, summary: `経緯と結論${e.segmentId}。`,
@@ -25,7 +25,7 @@ function fakeLlm(respond: (request: Request) => unknown = answer) {
     } } } }
   } }
 }
-const limits = { sourceChunkMaxChars: 170, sourceChunkMaxTokens: 200 }
+const limits = { sourceChunkMaxChars: 110, sourceChunkMaxTokens: 200 }
 
 describe('S49 whole-meeting topic minutes', () => {
   it('長い会議説明があっても原文の入力領域を残す', async () => {
@@ -132,7 +132,7 @@ describe('S49 whole-meeting topic minutes', () => {
     expect(calls.flatMap(evidence)[0].text).toBe('訂正後の予算。')
     store.removeSegment('1')
     const live = await generator.update('ja')
-    expect(live.points.map(p => p.text)).toEqual(['議題2: 経緯と結論2。'])
+    expect(live.points.flatMap(p => p.sources?.map(source => source.segmentId))).toEqual(['2'])
   })
 
   it('全体更新は先頭から再生成し、出力言語変更でも再生成する', async () => {

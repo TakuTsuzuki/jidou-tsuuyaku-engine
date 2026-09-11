@@ -55,6 +55,7 @@ interface DetailedParticipant {
 }
 
 export interface DetailedMinutesDocument {
+  incompleteEvidenceIds?: string[]
   sections: DetailedSection[]
   decisions: DetailedEntry[]
   actions: DetailedAction[]
@@ -91,7 +92,7 @@ function briefContext(brief: MeetingBrief): string {
 
 function renderEvidencePrompt(evidence: DetailedEvidence[], brief: MeetingBrief, maxChars: number): string {
   // Reserve most of each request for the actual transcript, even with a long brief.
-  return JSON.stringify({ brief: boundedText(briefContext(brief), Math.floor(maxChars / 4)), evidence })
+  return JSON.stringify({ brief: boundedText(briefContext(brief), Math.floor(maxChars / 4)), evidence: evidence.map(({ evidenceId, speaker, text }) => ({ evidenceId, speaker, text })) })
 }
 
 function splitEvidence(
@@ -333,19 +334,46 @@ function readParticipants(
   return participants
 }
 
-function generatedLanguageMismatch(parsed: Record<string, unknown>, lang: Lang, corpus: string): boolean {
-  const prose: string[] = []
-  const collect = (value: unknown): void => {
-    if (Array.isArray(value)) { value.forEach(collect); return }
-    const record = recordOf(value)
-    if (!record) return
-    for (const [key, value] of Object.entries(record)) {
-      if (['title', 'synopsis', 'summary', 'text', 'role'].includes(key) && typeof value === 'string') prose.push(value)
-      else if (Array.isArray(value)) collect(value)
+/** Reject untrusted references before spending work on prose. */
+function acceptedDraft(parsed: Record<string, unknown>, available: Map<string, DetailedEvidence>, corpus: string): Record<string, unknown> {
+  const valid = (value: unknown): Record<string, unknown> | null => {
+    const row = recordOf(value)
+    return row && evidenceFor(row.evidenceIds, available).length ? row : null
+  }
+  const admitted = { ...parsed, actions: readActions(parsed.actions, available, corpus), decisions: readEntries(parsed.decisions, available, corpus, 'decision'), questions: readEntries(parsed.questions, available, corpus, 'question'), participants: readParticipants(parsed.participants, available, corpus) } as Record<string, unknown>
+  const result: Record<string, unknown> = {}
+  for (const field of ['sections', 'actions', 'decisions', 'questions', 'participants']) {
+    result[field] = (Array.isArray(admitted[field]) ? admitted[field] as unknown[] : []).flatMap(value => {
+      const row = recordOf(value)
+      if (!row) return []
+      if (field !== 'sections') return valid(row) ? [structuredClone(row)] : []
+      const details = (Array.isArray(row.details) ? row.details : []).flatMap(value => valid(value) ?? [])
+      if (!valid(row) && !details.length) return []
+      return [{ ...structuredClone(row), ...(!valid(row) ? { summary: '', synopsis: '', evidenceIds: [] } : {}), details }]
+    })
+  }
+  return result
+}
+
+function removeForeignProse(parsed: Record<string, unknown>, lang: Lang, corpus: string): boolean {
+  let mismatch = false
+  const visit = (value: unknown): void => {
+    if (Array.isArray(value)) { value.forEach(visit); return }
+    const row = recordOf(value)
+    if (!row) return
+    for (const [key, value] of Object.entries(row)) {
+      if (['title', 'synopsis', 'summary', 'text', 'role'].includes(key) && typeof value === 'string' && minutesProseLanguageMismatch(value, lang, corpus)) {
+        delete row[key]; mismatch = true
+      } else if (Array.isArray(value)) visit(value)
     }
   }
-  collect(parsed)
-  return prose.some(text => minutesProseLanguageMismatch(text, lang, corpus))
+  visit(parsed)
+  return mismatch
+}
+
+function joinDrafts(drafts: Record<string, unknown>[]): Record<string, unknown> {
+  return Object.fromEntries(['sections', 'actions', 'decisions', 'questions', 'participants'].map(field =>
+    [field, drafts.flatMap(draft => Array.isArray(draft[field]) ? draft[field] as unknown[] : [])]))
 }
 
 function readSections(
@@ -360,20 +388,22 @@ function readSections(
   for (const candidate of candidates) {
     const record = recordOf(candidate)
     if (!record) continue
-    const title = boundedText(record.title, 120)
     const summary = boundedText(record.summary, 2_500)
     const sectionEvidence = evidenceFor(record.evidenceIds, available)
     const details = readEntries(record.details, available, corpus)
     const referenced = [...new Set([
-      ...sectionEvidence.map((entry) => entry.evidenceId),
+      ...(summary ? sectionEvidence.map((entry) => entry.evidenceId) : []),
       ...details.flatMap((entry) => entry.evidenceIds)
     ])]
+    const title = boundedText(record.title, 120) || boundedText(summary || details[0]?.text, 120)
     if (!title || (!summary && details.length === 0) || referenced.length === 0) continue
     if (/^(?:未定の項目[。.]?|不明[。.]?|詳細不明[。.]?|unknown[.!]?|unspecified[.!]?|no (?:details|information)(?: available| provided)?[.!]?)$/iu.test(summary)) continue
     if (referenced.every(id => backchannelOnly(available.get(id)!.text))) continue
     referenced.forEach((id) => claimed.add(id))
     const synopsis = boundedText(record.synopsis, 500)
-    sections.push({ title, lastSourceStartMs: Math.max(...referenced.map(id => available.get(id)!.startMs)), synopses: synopsis ? [synopsis] : [], summaries: summary ? [summary] : [], evidenceIds: referenced, details })
+    // A detail that is the only accepted body for a source must survive every projection.
+    const extraBodies = details.filter(detail => !summary || detail.evidenceIds.some(id => !sectionEvidence.some(entry => entry.evidenceId === id))).map(detail => detail.text)
+    sections.push({ title, lastSourceStartMs: Math.max(...referenced.map(id => available.get(id)!.startMs)), synopses: synopsis ? [synopsis, ...extraBodies] : [], summaries: summary ? [summary, ...extraBodies] : [], evidenceIds: referenced, details })
   }
 
   const uncovered = [...available.values()].filter((entry) => !claimed.has(entry.evidenceId) && !backchannelOnly(entry.text))
@@ -448,7 +478,7 @@ export function renderDocument(
   detail: MinutesDetail
 ): string {
   const all = new Map(evidence.map((entry) => [entry.evidenceId, entry]))
-  const summaryFor = (section: DetailedSection): string[] => detail === 'concise' && section.synopses.length ? section.synopses : section.summaries
+  const summaryFor = (section: DetailedSection): string[] => detail === 'concise' && section.synopses.length ? section.synopses : section.summaries.length ? section.summaries : section.details.map(entry => entry.text)
   const overview = document.sections.flatMap(summaryFor)
   const actions = document.actions.map((action) => {
     const owner = shownAttribution(action.owner, action.ownerInferred)
@@ -512,11 +542,15 @@ export async function withinDeadline<T>(work: Promise<T>, deadlineMs: number): P
 export class MinutesGenerationCache {
   readonly completed = new Map<string, Record<string, unknown>>()
   readonly pending = new Map<string, Promise<Record<string, unknown>>>()
+  readonly drafts = new Map<string, Record<string, unknown>[]>()
+  readonly translations = new Map<string, Map<string, string>>()
   revision = 0
 
   rebuild(): void {
     this.revision++
     this.completed.clear()
+    this.drafts.clear()
+    this.translations.clear()
   }
 }
 
@@ -591,11 +625,12 @@ export class DetailedMinutesGenerator {
     const actions: DetailedAction[] = []
     const participants: DetailedParticipant[] = []
     const questions: DetailedEntry[] = []
+    const incompleteEvidenceIds = new Set<string>()
 
     for (const chunk of chunks) {
       const available = new Map(chunk.map((entry) => [entry.evidenceId, entry]))
       const prompt = renderEvidencePrompt(chunk, brief, maxPromptChars)
-      const key = JSON.stringify(['minutes-v3-topics', revision, minutesModelIdentity(llm, model), !!minutesTranslator, lang, brief, prompt])
+      const key = JSON.stringify(['minutes-v4-topics', revision, minutesModelIdentity(llm, model), !!minutesTranslator, lang, brief, chunk])
       const corpus = `${briefContext(brief)}\n${chunk.map((entry) => `${entry.speaker}: ${entry.text}`).join('\n')}`
       let parsed: Record<string, unknown> = this.cache.completed.get(key) ?? {}
       let partial: Record<string, unknown> = {}
@@ -604,62 +639,70 @@ export class DetailedMinutesGenerator {
           let pending = this.cache.pending.get(key)
           if (!pending && (options.deadlineMs === undefined || Date.now() < options.deadlineMs)) {
             pending = (async () => {
-              let generated: Record<string, unknown> = {}
-              let correction = ''
-              let requestPrompt = prompt
-              let languageRetried = false
-              let coverageRetried = false
+              const drafts = minutesTranslator ? [...(this.cache.drafts.get(key) ?? [])] : []
+              const translations = this.cache.translations.get(key) ?? new Map<string, string>()
+              if (revision === this.cache.revision) this.cache.translations.set(key, translations)
               const controller = new AbortController()
               const timer = options.deadlineMs === undefined ? undefined : setTimeout(() => controller.abort(), Math.max(1, options.deadlineMs - Date.now()))
+              let languageRetried = false
+              let previousMissing = chunk.length + 1
+              let correction = ''
+              const adopted: Record<string, unknown>[] = []
+              let repairFailed = false
+              const failedBodyIds = new Set<string>()
+              const failedIds = new Set<string>()
+              const adopt = async (draft: Record<string, unknown>): Promise<void> => {
+                let value = acceptedDraft(draft, available, corpus)
+                if (minutesTranslator) {
+                  const repaired = await repairMinutesProse(value, lang, new Map(chunk.map(entry => [entry.evidenceId, entry.text])), minutesTranslator, controller.signal, { translations })
+                  value = repaired.draft
+                  repairFailed ||= repaired.failures.length > 0
+                  for (const failure of repaired.failures) {
+                    failure.evidenceIds.forEach(id => failedIds.add(id))
+                    if (/^sections\[\d+\]\.(summary|details)/.test(failure.field)) failure.evidenceIds.forEach(id => failedBodyIds.add(id))
+                  }
+                }
+                const foreign = removeForeignProse(value, lang, corpus)
+                adopted.push(value)
+                partial = { ...joinDrafts(adopted), incompleteEvidenceIds: [...failedIds] }
+                if (foreign && !minutesTranslator && !languageRetried) correction = `\nRewrite all prose in ${LANG_LABEL[lang]}. Do not copy source-language sentences.`
+              }
               try {
-                // Each distinct repair may run once; neither consumes the other's opportunity.
-                for (let attempt = 0; attempt < (minutesTranslator ? 2 : 3); attempt++) {
+                // Replay saved generation through only unfinished translation, never through FM.
+                for (const draft of drafts) await adopt(draft)
+                for (let attempt = 0; attempt <= chunk.length + 1; attempt++) {
+                  const validated = readSections(partial.sections, available, corpus, lang)
+                  const missing = validated.filter(section => section.unavailable).flatMap(section => section.evidenceIds).filter(id => !failedBodyIds.has(id))
+                  if (adopted.length && (!missing.length || controller.signal.aborted)) break
+                  const languageRepair = correction && !languageRetried
+                  if (adopted.length && missing.length >= previousMissing && !languageRepair) break
+                  if (languageRepair) languageRetried = true
+                  previousMissing = missing.length
                   const response = await llm.client.chat.completions.create({
                     model,
                     ...(llm.local ? { temperature: 0 } : {}),
                     max_completion_tokens: llm.local ? 900 : minutesDocumentMaxCompletionTokens('detailed'),
                     ...(llm.local ? { structuredOutput: 'minutes-v1' as const } : { response_format: { type: 'json_object' as const } }),
                     messages: [
-                      { role: 'system', content: SYSTEM_PROMPT(lang, llm.local) + correction },
-                      { role: 'user', content: requestPrompt }
+                      { role: 'system', content: SYSTEM_PROMPT(lang, llm.local) + correction + (adopted.length ? `\nAdd only missing substantive evidence IDs: ${missing.join(', ')}. Use the full original context below. Evidence IDs E1, E2, etc. (including numbered parts) encode original chronological order; array order only prioritizes missing items and does not change before/after. Previous draft text is not evidence.` : '') },
+                      { role: 'user', content: adopted.length ? renderEvidencePrompt([...chunk.filter(entry => missing.includes(entry.evidenceId)), ...chunk.filter(entry => !missing.includes(entry.evidenceId))], brief, maxPromptChars) : prompt }
                     ]
-                  }, { signal: controller.signal }).catch(error => {
-                    if (Array.isArray(partial.sections)) return null
-                    throw error
-                  })
-                  if (!response) { generated = {}; break }
-                  generated = parseJsonLoose(response.choices[0]?.message?.content ?? '')
-                  if (minutesTranslator) generated = await repairMinutesProse(generated, lang,
-                    new Map(chunk.map(entry => [entry.evidenceId, entry.text])), minutesTranslator, controller.signal)
-                  if (generatedLanguageMismatch(generated, lang, corpus)) {
-                    generated = {}
-                    if (minutesTranslator) break
-                    if (languageRetried) break
-                    languageRetried = true
-                    correction += `\nRewrite all prose in ${LANG_LABEL[lang]}. Do not copy source-language sentences.`
-                    continue
+                  }, { signal: controller.signal })
+                  const draft = parseJsonLoose(response.choices[0]?.message?.content ?? '')
+                  const knownIds = new Set([...readSections(partial.sections, available, corpus, lang).filter(section => !section.unavailable).flatMap(section => section.evidenceIds), ...failedIds])
+                  await adopt(draft)
+                  const suppliedIds = [...readSections(partial.sections, available, corpus, lang).filter(section => !section.unavailable).flatMap(section => section.evidenceIds), ...failedIds]
+                  // Retain only new work; repeated no-progress responses cannot grow the meeting cache.
+                  if (suppliedIds.some(id => !knownIds.has(id))) {
+                    drafts.push(draft)
+                    if (minutesTranslator && revision === this.cache.revision) this.cache.drafts.set(key, [...drafts])
                   }
-                  const sections = readSections(generated.sections, available, corpus, lang)
-                  const missing = sections.filter(section => section.unavailable).flatMap(section => section.evidenceIds)
-                  if (!coverageRetried && missing.length && sections.some(section => !section.unavailable)) {
-                    coverageRetried = true
-                    partial = generated
-                    requestPrompt = renderEvidencePrompt(chunk.filter(entry => missing.includes(entry.evidenceId)), brief, maxPromptChars)
-                    correction += `\nThe previous draft omitted substantive evidence IDs: ${missing.join(', ')}. Include their topic, actual tasks and unresolved conditions. Read the original evidence again; no draft text is evidence.`
-                    continue
-                  }
-                  break
                 }
-                // A bounded repair cannot erase useful summaries from the first attempt.
-                for (const field of ['sections', 'actions', 'decisions', 'questions', 'participants']) {
-                  if (Array.isArray(partial[field])) generated[field] = [...partial[field] as unknown[], ...(Array.isArray(generated[field]) ? generated[field] as unknown[] : [])]
-                }
-                const validated = readSections(generated.sections, available, corpus, lang)
-                if (revision === this.cache.revision && validated.length > 0 &&
-                  validated.every(section => section.summaries.length > 0)) {
-                  this.cache.completed.set(key, generated)
-                }
-                return generated
+                const validated = readSections(partial.sections, available, corpus, lang)
+                if (revision === this.cache.revision && !repairFailed && validated.length > 0 && validated.every(section => !section.unavailable)) this.cache.completed.set(key, partial)
+                return partial
+              } catch {
+                return partial
               } finally { clearTimeout(timer) }
             })()
             this.cache.pending.set(key, pending)
@@ -673,6 +716,7 @@ export class DetailedMinutesGenerator {
         // Keep that draft locally; incomplete work never enters the shared success cache.
         parsed = partial
       }
+      if (Array.isArray(parsed.incompleteEvidenceIds)) for (const id of parsed.incompleteEvidenceIds) if (typeof id === 'string' && available.has(id)) incompleteEvidenceIds.add(id)
       const chunkSections = readSections(parsed.sections, available, corpus, lang)
       sections.push(...chunkSections)
       decisions.push(...readEntries(parsed.decisions, available, corpus, 'decision'))
@@ -682,6 +726,7 @@ export class DetailedMinutesGenerator {
     }
 
     return { document: {
+      ...(incompleteEvidenceIds.size ? { incompleteEvidenceIds: [...incompleteEvidenceIds] } : {}),
       sections: mergeSections(sections),
       decisions: uniqueEntries(decisions),
       actions: uniqueEntries(actions),
@@ -716,7 +761,7 @@ export function projectMinutesDocument(document: DetailedMinutesDocument, detail
   return {
     detail,
     currentIssue: last?.title ?? '',
-    unavailableSourceCount: new Set(document.sections.filter(section => section.unavailable).flatMap(section => section.evidenceIds)).size,
+    unavailableSourceCount: new Set([...document.sections.filter(section => section.unavailable).flatMap(section => section.evidenceIds), ...(document.incompleteEvidenceIds ?? [])]).size,
     overview: '',
     points,
     decisions: document.decisions.map(({ speaker, speakerInferred, text, evidenceIds }) => ({ speaker: shownAttribution(speaker, speakerInferred), text, sources: sources(evidenceIds) })),

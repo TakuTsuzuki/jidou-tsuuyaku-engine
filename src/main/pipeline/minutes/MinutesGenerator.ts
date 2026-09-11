@@ -41,7 +41,7 @@ export class MinutesGenerator {
     const edit = await new LocalMinutesFinalizer(this.llm, this.cache, { minutesTranslator: this.options.minutesTranslator }).edit(document, evidence, snapshot, lang, { deadlineMs })
     const [title, incomplete, checked] = labels[lang]
     const sourceIds = new Map(evidence.map(e => [e.evidenceId, e]))
-    const editorial = [`## ${title}`, '', ...(!edit.complete ? [`> ${incomplete}`, ''] : []), edit.overview,
+    const editorial = [`## ${title}`, '', ...(!edit.complete || document.incompleteEvidenceIds?.length ? [`> ${incomplete}`, ''] : []), edit.overview,
       ...(edit.checks.length ? ['', `### ${checked}`, ...edit.checks.map(c => `- ${c.statement}${sourceComment(c.evidenceIds, sourceIds)}`)] : [])].join('\n')
     return `${editorial}\n\n${renderDocument(document, evidence, snapshot, lang, detail)}`
   }
