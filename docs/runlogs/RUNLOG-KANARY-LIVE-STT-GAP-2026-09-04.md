@@ -840,7 +840,54 @@ accurateのwatermarkが9120msに留まる間は、後続本文がないと証明
 
 追加4反例は無音差の即時解放、空accurate進捗、正当な次の速報保持、
 未公開の次accurateを無音と扱わないこと。修正前3FAILを確認し、修正後は関連36testsとtypecheckがPASS。
-既存のraw90秒を再生してもv4/v5とも停止前28/28final、最大保留0・追加待機0ms・draft最大91字を維持した。
+既存のraw90秒を再生してもv4/v5ともnative complete前28/28final、最大保留0・追加待機0ms・draft最大91字を維持した（EOF入力後、complete前の結果も含む）。
 証拠: `/tmp/apple-projection-padding-red.log`、`/tmp/apple-projection-padding-green.log`、
 `/tmp/apple-projection-padding-typecheck.log`、`/tmp/apple-mapper-trace-replay-v5.json`。
 本節の検証は純TS再生と回帰テストであり、v5 nativeのビルド・実機測定は主担当が別途行う。
+
+### 終了画面とbaseの再認識頻度を検証（2026-09-11）
+
+v4修正版の90秒実Electronは39原文すべて翻訳済み、会議中の自然確定は相手27/自分9、
+字幕表示欠落・frame欠落・自然確定滞留は0、Stopは3318msだった。
+本体/helper CPUは8.313%、無音0.500%、共有OSサービス観測下限8.146%（5サービス読取不可）。
+ただし画面確認でStop後の次IDに未確定の語が残ることを発見し、共通字幕送信口とStopの
+終了境界で撤回する。正確な原文へ確定していない速報だけを対象にする。
+旧計測ではUIの既定言語とdebug開始引数が逆だったため、これまでの画面判定は原文表示の証明である。
+新計測は保存言語を開始引数に揃え、各行の訳文表示と終了後のdraft残存0も確認する。
+
+Whisper baseの同じ2レーン60秒測定は18原文すべて翻訳済み、Stop1141msだが、
+本体/helper CPU22.594%、GPU端末全体中央値63%だった（`/tmp/base-performance-60s.json`）。
+Appleの通常経路と混ぜて低負荷合格にはしない。部分再認識が400msごとに同じ発話窓を処理するため、
+タイマーを廃止し、初回は既存の有声400msが揃えば直ちに、同じ発話の後続は音声時計800ms間隔で投入する。
+finalの全文・優先度・VAD、部分窓10秒、モデルとdecoder設定は維持する。
+6個の新反例と既存スケジューラ等35テストを通した。負荷と初回字幕の同条件A/Bが採否の根拠であり、
+単に設定値を変えたことを改善証拠にしない。
+
+### 2026-09-11 base partial 音声クロック比較と停止境界レビュー
+
+- `/tmp/base-performance-60s.json`: アプリfamily CPU 22.594%（100%=1core）、GPU device median 63.0%（端末全体）、初回 partial me/remote=814/832ms、18/18 final翻訳、Stop 1141ms。
+- `/tmp/base-audio-clock-performance-60s.json`: アプリfamily CPU 16.946%（100%=1core）、GPU device median 58.5%（端末全体）、初回 partial me/remote=489/444ms、18/18 final翻訳、Stop 1109ms。
+
+同一公開音声60秒・2lane・翻訳有効、M5 Max。partial 400ms timer→800ms音声クロックでfamily CPU約25%減、初回partial遅延悪化なし、自然確定件数9/7維持。新実行は翻訳DOM欠落0・停止後draft0・frame drop0も確認し採用する。capture/AECを除く短時間の比較であり一般Macや10%達成の証明ではない。
+
+Stop境界の独立レビューでは、close timeout後のlate partialとaccepted IDのlate partialがprovisional翻訳を再始動する2反例を追加した。generation失効直後のdraft撤回と共通publish受理判定で修正し、関連64 PASS・既存skip1・型PASS。`/tmp/design-correctness-review-20260911.json` に追加blockerなしの収束記録がある。
+
+### 2026-09-11 現行UIから実capture経路の確認
+
+実Start/Stopボタン→system tap+physical mic→AEC→Apple SpeechAnalyzer→表示→録音/文字起こし保存の試験がPASS。録音開始だけは現行native menuが使う通常の同意付きIPCを診断同意の下で呼び出した。PCM注入・fixtureは0。試験は公開英語を端末スピーカーへ再生し、同じ音のmic回り込みを処理する。独立した近端話者の同時発話を検証する試験ではない。
+
+音声インデックスの両lane全chunk closed・各WAV>44byte、確定原文の表示と保存、履歴を確認。会議中remote800弱/mic790弱のframesを処理しdrop0、AEC helper起動1回、終了前rawFallback0。Stopのボタン応答37msと保存完了142msを区別した。実行後の所有process残存0、診断音声/本文は削除済み。証拠 `test-results/runtime-audio/real-audio-performance-HK6I0z.json`。
+
+録音あり・翻訳不要のen/en設定で、real playback約29秒のアプリfamily CPU11.939%、共有OSサービス観測下限7.609%、family RSS peak841MB。最初の無音約9秒はfamily9.132%・OS下限5.135%で、初期処理も含む短い区間。100%=1core。captureを除いた先の測定とは足し合わせず、暫定目標（通常10%程度/無音1%）達成とはしない。
+
+最初の2試行は古い試験側UI文字列/録音basename仮定で失敗し、公開音声経路に必要な条件は弱めず現行UIとaudio.jsonl正本へ合わせた。完全スイートの旧証拠参照2件も更新し、関連37件・仕様索引・型検査がPASS。
+
+### 2026-09-11 最終v5の公開品質確認
+
+`/tmp/apple-v5-final-quality-20260911.json` は日英8台本すべてPASS、重要な否定・日付・金額・担当者を含む正規化CERは全件0。初回partialは1061–1071ms。この8台本の範囲であり一般精度の保証ではない。終端は1.5秒無音と明示flushを含むため自然確定時間とは呼ばない。baseの公開品質は既記録の6/8のまま扱い、oracleを緩めて合格へ変更しない。
+
+### 2026-09-11 統合回帰とbase基準の独立再生
+
+全体検査は287 files / 2725 PASS / 既存skip7、型検査PASS（`/tmp/performance-final-tests-green.log`、`/tmp/performance-final-types-green.log`）。
+
+baseの独立再生は6つの本文/翻訳digest全てが有限allowlistへ一致し、件数・フレーム・漏れ・翻訳失敗は全条件を満たした。一方double-talkの同期投入walltime差7.023msが既存上限5msを超えてrun全体はRED（`/tmp/base-final-independent-corpus-20260911.log`）。基準を緩めず、計測実装と再試験を確認する。入力内容の正確性をこのdigest一致だけで保証しない。

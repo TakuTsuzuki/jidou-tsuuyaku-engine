@@ -1,9 +1,5 @@
 [
   {
-    "id": "S1-3",
-    "reason": "partial/finalの周期とflush確定は実whisper-serverへのPCM投入、VAD時間、プロセス応答を通す結合契約であり、純関数化するとサーバ境界と実時間スケジューリングを検証できない。npm run test:listenを正とする。"
-  },
-  {
     "id": "S27-9",
     "reason": "voice probe、AVSpeechSynthesizerのcancel/EOF drain、24kHz WAV生成はmacOS音声サービスとSwift helperの実挙動に依存する。フェイクプロセスだけでは音声形式やドレインを保証できないため実機スモークを正とする。"
   },

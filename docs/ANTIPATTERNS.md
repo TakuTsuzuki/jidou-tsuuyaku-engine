@@ -185,7 +185,8 @@ Apple FM・Apple Translation・Apple TTS・話者埋め込みすべてに当て�
 VADのinSpeechだけを確認し、新しいPCMが届かなくても同一窓を再投入していた。
 推論待ちの最新1件への集約も、推論完了後の同一窓再実行は防がない。
 
-**対処**: S1-11は前回partial投入時の音声時刻と現在値を照合する。
+**対処**: S1-3/S1-11はpartial用タイマーを廃止し、入力フレーム到着時に音声時計を照合する。
+初回は最小有声長で即投入し、後続だけに間隔を設ける。新発話は前発話の待ち時間を引き継がない。
 remote/my/逐次通訳が使う同じStreamingWhisperSessionへ適用し、
 final・音声再開・同じ長さの次発話は抑止しない。AppleとcloudのSTTにはこの窓再送タイマーがない。
 
@@ -2577,3 +2578,10 @@ Appleと二重稼働しない。試したbaseのfinal beam 5は日本語の既�
 
 **検証**: 公開日英8台本、速報継続・次の語の保持・同文再送・末尾無音差・正常/異常終端の反例。
 実測と採用範囲は[記録](runlogs/RUNLOG-KANARY-LIVE-STT-GAP-2026-09-04.md)に残す。
+
+AP-76の終了境界追補（2026-09-11）: 正確finalの後も、速報tokenの時刻差による次IDの未確定語が
+Stop後の画面に残ることを実Electronスクリーンショットで確認した。provider内部だけでvolatileを
+捨ててもrendererの行は消えない。mainの共通字幕送信口が公開中draft IDを所有し、全providerと
+Assemblerのdrain後に残るdraftを明示撤回する。採択済みIDへの遅いpartialは送信口で拒否する。
+終了中final→古いpartial→次IDのtailという反例で、確定原文・訳が残りdraftだけ消えることを確認する。
+独立レビューではclose timeout後の翻訳待機中に届くlate partialと、final-only採択後の古いpartialが\n速報翻訳を再起動して否定を消す反例も再現した。callback世代の失効とdraft撤回をawaitのない\n同じ終端境界に寄せ、共通送信口で拒否したpartialは速報翻訳へも進ませない。

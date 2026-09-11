@@ -9,7 +9,7 @@ import type { WhisperChannel, WhisperPoolConfig } from './serverPool'
 
 /** パラメータは config.localWhisper に集約(不変条件「ハードコード禁止」)。 */
 export interface StreamingSessionConfig extends WhisperPoolConfig {
-  /** partial推論の間隔ms */
+  /** 初回partial後の再推論間隔ms(受信音声時計。初回は最小有声長へ到達したフレームで投入) */
   partialIntervalMs: number
   /** 1発話バッファの上限秒(超えたら強制final) */
   maxUtteranceSec: number
@@ -29,7 +29,7 @@ export interface StreamingSessionConfig extends WhisperPoolConfig {
  *
  * whisper-serverはファイル単位の推論しかできないため:
  * - 適応VAD(S1-11)で発話区間を検出し、開始時はプリロールを遡って含める
- * - 発話中は partialIntervalMs ごとに末尾窓のスナップショットをpartial推論
+ * - 初回は最小有声長へ到達したフレーム、後続は音声時計でpartialIntervalMsごとに末尾窓をpartial推論
  * - 発話終了時はバッファをInferenceJobへスワップして即クリアし(S1-10、連結バグ根治)、
  *   スケジューラがfinalを絶対保証で直列実行する
  */
@@ -39,12 +39,11 @@ export class StreamingWhisperSession implements SttSession {
   private utteranceVoicedSamples = 0
   private utteranceStartMs = 0
   private clockMs = 0 // 受信フレームから積算した音声時刻
-  private lastPartialClockMs = 0
+  private lastPartialClockMs: number | null = null
   private vadState: VadState
   private preRoll: Array<{ samples: Int16Array; ms: number }> = []
   private preRollMs = 0
   private scheduler: InferenceScheduler
-  private partialTimer: ReturnType<typeof setInterval>
   private segSeq = 0
   private closed = false
 
@@ -59,9 +58,6 @@ export class StreamingWhisperSession implements SttSession {
         if (!this.closed) this.session.onError(err)
       }
     )
-    this.partialTimer = setInterval(() => {
-      if (this.vadState.inSpeech) this.offerPartial()
-    }, this.cfg.partialIntervalMs)
   }
 
   sendAudio(pcm16: Buffer): void {
@@ -102,7 +98,9 @@ export class StreamingWhisperSession implements SttSession {
         this.finalizeUtterance()
         // 発話は続いている扱い: 次フレームからは新しい発話として積む
         this.utteranceStartMs = this.clockMs
+        return
       }
+      this.offerPartial()
     }
   }
 
@@ -120,7 +118,6 @@ export class StreamingWhisperSession implements SttSession {
     if (this.closed) return
     await this.flush()
     this.closed = true
-    clearInterval(this.partialTimer)
     this.scheduler.close()
   }
 
@@ -137,6 +134,7 @@ export class StreamingWhisperSession implements SttSession {
     this.utterance = []
     this.utteranceSamples = 0
     this.utteranceVoicedSamples = 0
+    this.lastPartialClockMs = null
     // S1-7: 短い効果音・衝撃音は推論せず破棄(バッファはクリア済み)
     if (job.voicedSamples < this.session.sampleRate * this.cfg.minUtteranceSec) return
     this.scheduler.submitFinal(job)
@@ -144,8 +142,9 @@ export class StreamingWhisperSession implements SttSession {
 
   private offerPartial(): void {
     if (this.utteranceVoicedSamples < this.session.sampleRate * this.cfg.minUtteranceSec) return
-    // Capture can stall while VAD still says inSpeech. A timer tick is not new audio.
-    if (this.clockMs === this.lastPartialClockMs) return
+    // Only received audio advances cadence. The first eligible frame needs no interval wait.
+    if (this.lastPartialClockMs !== null &&
+        this.clockMs - this.lastPartialClockMs < this.cfg.partialIntervalMs) return
     this.lastPartialClockMs = this.clockMs
     const windowSamples = this.session.sampleRate * this.cfg.partialWindowSec
     this.scheduler.offerPartial({

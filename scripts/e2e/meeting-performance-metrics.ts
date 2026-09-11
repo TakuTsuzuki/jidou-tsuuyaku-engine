@@ -16,9 +16,12 @@ export interface UiTiming {
 }
 
 /** Only an actually rendered successor can account for a coalesced update. */
-export function unrenderedUpdates<T extends UiTiming>(events: readonly T[]): T[] {
+export function unrenderedUpdates<T extends UiTiming>(events: readonly T[], removals: readonly {id:string;receivedAt:number}[] = []): T[] {
+  const removed=new Map<string,number[]>()
+  for(const event of removals)removed.set(event.id,[...(removed.get(event.id)??[]),event.receivedAt])
   return events.filter((event, index) => {
     if (event.paintOpportunityAt !== null) return false
+    if(removed.get(event.id)?.some(at=>at>=event.receivedAt&&at-event.receivedAt<=32))return false
     // Inspect only the next frame's burst; don't copy the remaining hour of events.
     for (let nextIndex = index + 1; nextIndex < events.length; nextIndex++) {
       const next = events[nextIndex]

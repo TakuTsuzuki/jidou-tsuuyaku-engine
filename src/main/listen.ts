@@ -276,6 +276,7 @@ export class ListenPipeline {
   }
   private translationSequence = 0
   private sessionSegments = new Map<string, TranscriptSegment>()
+  private visibleDraftIds = new Set<string>()
   private sessionStamp: string | null = null
   private initialCapabilitySelection: EpochPair | null = null
   /** S35: 会議フォルダのsegments.jsonlライター(null=永続化なしで続行) */
@@ -326,7 +327,7 @@ export class ListenPipeline {
       ...config.listen.stt.stabilization,
       onDrafts: (upserts, removeIds) => {
         for (const id of removeIds) this.removeTranscriptSegment(id)
-        for (const segment of upserts) sendToWindow(this.win(), IPC.M2R.TRANSCRIPT, segment)
+        for (const segment of upserts) this.sendTranscript(segment)
       },
       onCommit: (segments, sourceIds) => {
         const evidence = this.assemblyAudio[track]
@@ -854,6 +855,7 @@ export class ListenPipeline {
     this.cloudSttNoEventStreak = 0
     this.provisional.reset()
     this.sessionSegments.clear()
+    this.visibleDraftIds.clear()
     this.lastFinalByTrack.clear()
     this.remoteAudioFinals = []
     this.meAudioFinals = []
@@ -1100,6 +1102,10 @@ export class ListenPipeline {
     this.logTerminalMeta({ meetingFinalization: this.finalizationOutcome(terminalIssues) }, terminalIssues)
     this.remoteGeneration++
     this.myGeneration++
+    // Invalidate callbacks and withdraw drafts in one synchronous boundary: a
+    // timed-out provider can still emit while translation drain is being awaited.
+    for (const id of this.visibleDraftIds) this.removeTranscriptSegment(id)
+    this.provisional.reset()
     const stamp = this.sessionStamp
     this.sessionStamp = null
     this.initialCapabilitySelection = null
@@ -2043,7 +2049,7 @@ export class ListenPipeline {
 
     if (!e.isFinal) {
       // 原文は結合予定でも即時表示する。暫定行の削除はfinalの結合時に行う。
-      sendToWindow(this.win(), IPC.M2R.TRANSCRIPT, incoming)
+      if (!this.sendTranscript(incoming)) return
       // 結合中の速報訳は清書レーンを飽和させるため、従来どおり投入しない。
       if (!shouldMerge(lastFinal, incoming)) {
         // S44-1: 表示中のpartialへ速報訳を流す(providerが訳を供給するレーンは除く)
@@ -2126,7 +2132,7 @@ export class ListenPipeline {
     if (track === 'remote') this.remoteFinalsEmitted++
     else this.meFinalsEmitted++
     this.recordFinalSegment(seg)
-    sendToWindow(this.win(), IPC.M2R.TRANSCRIPT, seg)
+    this.sendTranscript(seg)
     const rememberedAudio = this.rememberAudioTimelineFinal(track, seg, audioTimeline)
     if (track === 'remote') {
       this.rememberRemoteSegment(seg, eventWallMs)
@@ -2325,6 +2331,8 @@ export class ListenPipeline {
   private removeAcceptedMeSegment(id: string): void { this.removeTranscriptSegment(id) }
 
   private removeTranscriptSegment(id: string): void {
+    this.visibleDraftIds.delete(id)
+    this.provisional.settle(id)
     for (const lane of Object.values(this.translationLanes)) {
       lane.pending = lane.pending.filter(work => work.segment.id !== id)
     }
@@ -2787,6 +2795,14 @@ export class ListenPipeline {
     sendToWindow(this.win(), IPC.M2R.TRANSLATION, u)
   }
 
+  private sendTranscript(segment: TranscriptSegment): boolean {
+    if (!segment.isFinal && this.sessionSegments.has(segment.id)) return false
+    if (segment.isFinal) this.visibleDraftIds.delete(segment.id)
+    else this.visibleDraftIds.add(segment.id)
+    sendToWindow(this.win(), IPC.M2R.TRANSCRIPT, segment)
+    return true
+  }
+
   private markTranslationState(
     segmentId: string,
     targets: Lang[],
@@ -2999,7 +3015,7 @@ export class ListenPipeline {
       startMs: times.startMs,
       endMs: times.endMs
     }
-    sendToWindow(this.win(), IPC.M2R.TRANSCRIPT, seg)
+    this.sendTranscript(seg)
     if (!draft.isFinal) return
     if (spoken) this.arbiter.rememberSpoken(spoken, now)
     this.recordFinalSegment(seg)

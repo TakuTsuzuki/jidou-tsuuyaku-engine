@@ -29,6 +29,13 @@ it('rejects an unrendered source when another source renders, or its successor a
   expect(unrenderedUpdates(events)).toEqual([events[0]])
 })
 
+it('allows an immediate explicit withdrawal, but not a long-stalled draft removed at Stop', () => {
+  const events=[{id:'a',receivedAt:0,paintOpportunityAt:null}]
+  expect(unrenderedUpdates(events,[{id:'a',receivedAt:20}])).toEqual([])
+  expect(unrenderedUpdates(events,[{id:'a',receivedAt:2000}])).toEqual(events)
+  expect(unrenderedUpdates(events,[{id:'b',receivedAt:20}])).toEqual(events)
+})
+
 const usage = (pid: number, born: number, ownSeconds: number, exitedChildSeconds = 0) =>
   ({pid, born, ownSeconds, exitedChildSeconds, rssBytes: 100})
 

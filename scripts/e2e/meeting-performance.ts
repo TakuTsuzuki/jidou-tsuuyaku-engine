@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto'
 import { IPC } from '../../src/shared/ipc'
 import { summarizeUsage, unfinishedTranslations, unrenderedUpdates } from './meeting-performance-metrics'
 import { parseWavPcm16 } from '../../src/shared/wav'
+import { minutesUnavailableText } from '../../src/shared/minutesLanguage'
 
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 const root = process.cwd()
@@ -56,6 +57,8 @@ if(translate) execFileSync('/usr/bin/say',['-v','Samantha','-o',enWav,'--data-fo
 const cycles=[fixture(translate?enWav:remotePath),fixture(meWav)]
 mkdirSync(join(scratch,'models'))
 symlinkSync(join(root,'data/models/ggml-base.bin'),join(scratch,'models/ggml-base.bin'))
+writeFileSync(join(scratch,'language-preferences-v2.json'),JSON.stringify({schemaVersion:2,revision:1,
+  selfLanguage:'ja',otherLanguage:translate?'en':'ja',selfLanguageSource:'user',v1MtimeAtMigration:null}))
 const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>
   !/(?:API[_-]?KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL)/iu.test(key)))
 const post=async(path:string,value?:unknown)=> {
@@ -122,8 +125,11 @@ async function main():Promise<void> {
     stage='stopped-idle';await delay(10000)
     // This observer records only synthetic IDs and lengths. rAF is a paint opportunity, not GPU presentation time.
     await page.evaluate((channels)=>{
-      const metrics={events:[] as any[],firstByLane:{} as Record<string,number>,minutes:[] as any[]}
+      const metrics={events:[] as any[],removals:[] as any[],firstByLane:{} as Record<string,number>,minutes:[] as any[]}
       ;(window as any).__meetingPerf=metrics
+      ;(window as any).cockpit.on(channels.remove,(event:any)=>{
+        metrics.removals.push({id:event.id,receivedAt:Date.now()})
+      })
       ;(window as any).cockpit.on(channels.minutes,(minutes:any)=>{
         if(!minutes.generatedAt)return
         metrics.minutes.push({receivedAt:Date.now(),generatedAt:minutes.generatedAt,
@@ -143,7 +149,7 @@ async function main():Promise<void> {
           requestAnimationFrame(()=>{entry.paintOpportunityAt=Date.now()})
         })
       })
-    },{transcript:IPC.M2R.TRANSCRIPT,minutes:IPC.M2R.LIVE_MINUTES})
+    },{transcript:IPC.M2R.TRANSCRIPT,remove:IPC.M2R.TRANSCRIPT_REMOVE,minutes:IPC.M2R.LIVE_MINUTES})
     stage='listen-start'
     await post('/listen-start',{meetingLang:translate?'en':'ja',myLang:'ja'})
     let readiness=await state()
@@ -196,28 +202,57 @@ async function main():Promise<void> {
       remote:stopped.segments.filter((s:any)=>s.isFinal&&s.speaker!=='me').length}
     if(!finalCountsByLane.me||!finalCountsByLane.remote)throw new Error('missing final lane')
     stage='after-stop';await delay(5000);snapshot()
+    let savedMinutes:null|{bytes:number;sha256:string;incomplete:boolean;waitMs:number}=null
+    if(process.env.JIDO_PERF_WAIT_MINUTES==='1') {
+      stage='final-minutes'
+      const minutesStarted=Date.now(),directory=join(scratch,'minutes')
+      const deadline=minutesStarted+330000
+      let path:string|undefined
+      while(Date.now()<deadline) {
+        const name=existsSync(directory)?readdirSync(directory).find(name=>name.endsWith('.md')):undefined
+        if(name){path=join(directory,name);break}
+        await delay(500)
+      }
+      if(path) {
+        const body=readFileSync(path,'utf8')
+        savedMinutes={bytes:Buffer.byteLength(body),sha256:createHash('sha256').update(body).digest('hex'),
+          incomplete:!body.trim()||/生成失敗|最終整理は一部未完了|会議終了処理:/u.test(body)||
+            minutesUnavailableText('ja').some(text=>body.includes(text)),waitMs:Date.now()-minutesStarted}
+        writeFileSync(output.replace(/\.json$/u,'.minutes.md'),body)
+      }
+    }
     ui=await page.evaluate(()=>(window as any).__meetingPerf)
-    const missingEvents=unrenderedUpdates(ui.events)
+    const missingEvents=unrenderedUpdates(ui.events,ui.removals)
     const missingTranslations=translate?unfinishedTranslations(stopped.segments,'ja','en'):[]
-    const missingFinals=await page.evaluate((finals:any[])=>{
+    const finalDisplay=await page.evaluate(({finals,translated}: {finals:any[],translated:boolean})=>{
       const rows=new Map(Array.from(document.querySelectorAll('.segment.final')).map(row=>
         [row.getAttribute('data-seg-id'),Array.from(row.querySelectorAll('.seg-body > div')).map(line=>line.textContent)]))
-      return finals.filter(segment=>!rows.get(segment.id)?.includes(segment.text)).map(segment=>segment.id)
-    },stopped.segments.filter((segment:any)=>segment.isFinal))
+      return {
+        missingFinals:finals.filter(segment=>!rows.get(segment.id)?.includes(segment.text)).map(segment=>segment.id),
+        missingTranslationRows:!translated?[]:finals.filter(segment=>
+          !rows.get(segment.id)?.includes(segment.translations?.[segment.speaker==='me'?'en':'ja'])).map(segment=>segment.id),
+        remainingDrafts:document.querySelectorAll('.segment.partial').length
+      }
+    },{finals:stopped.segments.filter((segment:any)=>segment.isFinal),translated:translate})
+    const {missingFinals,missingTranslationRows,remainingDrafts}=finalDisplay
     const metrics={schemaVersion:2,capturedAt:new Date().toISOString(),calibration,rootPid,visibleAfterMs,
       sourceRevision,sourceDiffSha256,compiledFiles,nativeFiles,
       scope:'Synthetic PCM injected to real Electron + two STT lanes; excludes capture/gain/AEC audio path. OS services are shared, not uniquely attributable.',
       cpuConvention:'100% is one core. proc_pid_rusage uses calibrated mach clock conversion; cumulative family CPU includes exited children.',
       provider:beforeStop.status.sttEngine,durationMs,inputStartedAt,stopMs,finalCountsByLane,
       naturalFinalsByLane,stalledFinalLanes,translate,
+      savedMinutes,
       translatedFinals:stopped.segments.filter((s:any)=>s.isFinal&&Object.keys(s.translations??{}).length>0).length,
       listenFlow:stopped.listenFlow,lastMeetingOutcome:stopped.status.lastMeetingOutcome,
-      ui,missingFinals,missingEvents,missingTranslations,pacing,samples,usageByStage:summarizeUsage(samples)}
+      ui,missingFinals,missingTranslationRows,remainingDrafts,missingEvents,missingTranslations,pacing,samples,usageByStage:summarizeUsage(samples)}
     mkdirSync(resolve(output,'..'),{recursive:true});writeFileSync(output,JSON.stringify(metrics,null,2)+'\n')
     await page.screenshot({path:output.replace(/\.json$/u,'.png')})
-    if(missingEvents.length||missingFinals.length)throw new Error(`UI missing: events=${missingEvents.length}, finals=${missingFinals.length}`)
+    if(missingEvents.length||missingFinals.length||missingTranslationRows.length||remainingDrafts)
+      throw new Error(`UI mismatch: events=${missingEvents.length}, finals=${missingFinals.length}, translations=${missingTranslationRows.length}, drafts=${remainingDrafts}`)
     if(missingTranslations.length||stalledFinalLanes.length||stopped.status.lastMeetingOutcome?.kind!=='complete')
       throw new Error(`meeting incomplete: translations=${missingTranslations.length}, stalledFinalLanes=${stalledFinalLanes.join(',')}, outcome=${stopped.status.lastMeetingOutcome?.kind}`)
+    if(process.env.JIDO_PERF_WAIT_MINUTES==='1'&&(!savedMinutes||savedMinutes.incomplete))
+      throw new Error('saved minutes did not complete')
     console.log(JSON.stringify({output,provider:metrics.provider,finalCountsByLane,stopMs}))
   } finally {
     clearInterval(sampler)

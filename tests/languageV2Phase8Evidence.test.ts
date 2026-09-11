@@ -28,17 +28,34 @@ function row(id: LanguageV2EvidenceRow['id']): LanguageV2EvidenceRow {
 }
 
 describe('Language Settings V2 Phase 8 evidence gate (LE2E-01..19)', () => {
-  it('production-like Start smoke has no fixture injection and checks real mic plus tap artifacts', () => {
+  it('production-like Start smoke checks both recorded lanes and saves content-free run evidence without fixtures', () => {
     const source = readFileSync(resolve(import.meta.dirname, '../scripts/e2e/start-button-real.ts'), 'utf8')
     expect(source).not.toContain("JIDO_E2E: '1'")
     expect(source).not.toContain('JIDO_LANGUAGE_FIXTURE:')
     expect(source).not.toContain('catalogFixture')
-    expect(source).toContain("join(sessionDir, 'audio', 'remote.wav')")
-    expect(source).toContain("join(sessionDir, 'audio', 'mic.wav')")
-    expect(source).toContain("join(artifacts, 'start-button-real-env.json')")
-    expect(source).toContain("join(artifacts, 'start-button-real-netlog.json')")
-    expect(source).toContain('--log-net-log=')
+    expect(source).toContain("throw new Error('real-audio-refuses-fixture-environment')")
+    expect(source).toMatch(/\['remote',\s*'mic'\]\.map\(lane\s*=>/u)
+    expect(source).toContain("parseAudioEventLines(readFileSync(join(sessionDir, 'audio.jsonl'), 'utf8'))")
+    expect(source).toContain("if (audioIndex.dropped) throw new Error('recorded-audio-index-invalid')")
+    expect(source).toContain('foldAudioChunks(audioIndex.events)')
+    expect(source).toContain('chunks.filter(chunk => chunk.channel === lane && !chunk.purged)')
+    expect(source).toContain('if (!recorded.length || recorded.some(chunk => !chunk.closed)) throw new Error(`recorded-audio-unclosed-${lane}`)')
+    expect(source).toContain('recorded.reduce((total, chunk) =>')
+    expect(source).toContain('resolve(sessionDir, chunk.path)')
+    expect(source).toContain('if (size <= 44) throw new Error(`recorded-audio-missing-${lane}`)')
+    expect(source).toContain('cockpit.getStatus()).lastMeetingOutcome?.kind')
+    expect(source).toContain("if (outcome !== 'complete') throw new Error('meeting-stop-incomplete')")
+    expect(source).toContain('assertCaptureFlow(beforeStop)')
+    expect(source).toContain("join(sessionDir, 'segments.jsonl')")
+    expect(source).toContain("!containsPlayedPhrase(readFileSync(segmentsPath, 'utf8'))")
+    expect(source).toContain("throw new Error('durable-phrase-missing')")
+    expect(source).toContain('join(artifacts, `${runId}.json`)')
+    expect(source).toContain('report.providerSelection = runtimeEnv.JIDO_STT_ENGINE')
+    expect(source).toContain('report.languagePair =')
+    expect(source).toContain('writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\\n`, { mode: 0o600 })')
     expect(source).toContain('fixtureEnvCount: 0')
+    // This capture/performance report does not replace Phase 8 network evidence.
+    // Keep the network evidence requirement on the acceptance validator below.
   })
 
   it('keeps the mock cloud credential regression on the V2 header and the three-part fixture gate', () => {
@@ -127,6 +144,14 @@ describe('Language Settings V2 Phase 8 evidence gate (LE2E-01..19)', () => {
     expect(errors).toContain('LE2E-01: userData is required')
     expect(errors).toContain('LE2E-01: passing row has false assertion startEnabled')
     expect(errors).toContain('LE2E-01: at least one artifact is required')
+  })
+
+  it('does not accept a capture report as Phase 8 evidence without network observations', () => {
+    const rows = LANGUAGE_V2_E2E_IDS.map(row)
+    const { networkCalls: _networkCalls, ...captureEnvironment } = rows[0].environment
+    rows[0] = { ...rows[0], environment: captureEnvironment as LanguageV2EvidenceRow['environment'] }
+    expect(validateLanguageV2Phase8Evidence({ schemaVersion: 1, rows }))
+      .toContain('LE2E-01: networkCalls must be an array')
   })
 
   it('keeps the committed ledger schema-valid, artifact-backed, and honestly incomplete', () => {

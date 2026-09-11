@@ -3,6 +3,7 @@ import { execFile, execFileSync } from 'node:child_process'
 import { promisify } from 'node:util'
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
+import { foldAudioChunks, parseAudioEventLines } from '../../src/shared/meetingLog'
 import { _electron as electron, type Page } from 'playwright'
 import { assertCaptureFlow, assertDebugPortOwner, buildIdentity, contentFreeCaptureState,
   RuntimePerformanceObserver } from './runtime-performance-observer'
@@ -98,15 +99,19 @@ async function main(): Promise<void> {
       ioPending = readState().then(() => undefined).catch(() => { debugFailures++ }).finally(() => { ioPending = null })
     }, 1000)
     observer.stage = 'start-button'
-    await page.getByRole('button', { name: '● 開始', exact: true }).click()
-    await page.getByRole('button', { name: '■ 停止', exact: true }).waitFor({ timeout: 10_000 })
+    await page.getByRole('button', { name: /^● (?:開始|Start)$/u }).click()
+    await page.getByRole('button', { name: /^■ (?:停止|Stop)$/u }).waitFor({ timeout: 10_000 })
     const readyUntil = Date.now() + 30_000
     let ready = await readState()
     while (!ready.status.sttReady && Date.now() < readyUntil) { await delay(250); ready = await readState() }
     if (!ready.status.listening || !ready.status.sttReady) throw new Error('real-stt-not-ready')
-    const recSwitch = page.getByRole('switch', { name: /録音/u })
-    await recSwitch.click()
-    if ((await recSwitch.getAttribute('aria-checked')) !== 'true') throw new Error('recording-opt-in-failed')
+    // The current recording control is a native menu. Use its normal, consent-bearing IPC
+    // for this authorized diagnostic; Start/Stop and visible captions remain real UI actions.
+    await page.evaluate(() => (window as any).cockpit.setRecording({
+      enabled: true, policyVersion: 'recording-v1', attestedAt: new Date().toISOString()
+    }))
+    if (!(await readState()).status.recordingEnabled) throw new Error('recording-opt-in-failed')
+    report.recordingOptIn = 'normal production IPC; authorized local diagnostic'
     observer.stage = 'meeting-silence'
     await delay(10_000)
     observer.stage = 'real-playback'
@@ -124,8 +129,17 @@ async function main(): Promise<void> {
     report.beforeStop = beforeStop
     observer.stage = 'stop-drain'
     const stopAt = Date.now()
-    await page.getByRole('button', { name: '■ 停止', exact: true }).click()
-    await page.getByRole('button', { name: '● 開始', exact: true }).waitFor({ timeout: 15_000 })
+    await page.getByRole('button', { name: /^■ (?:停止|Stop)$/u }).click()
+    await page.getByRole('button', { name: /^● (?:開始|Start)$/u }).waitFor({ timeout: 15_000 })
+    report.stopButtonMs = Date.now() - stopAt
+    const stoppedUntil = Date.now() + 20_000
+    let outcome: string | undefined
+    while (Date.now() < stoppedUntil) {
+      outcome = await page.evaluate(async () => (await (window as any).cockpit.getStatus()).lastMeetingOutcome?.kind)
+      if (outcome) break
+      await delay(100)
+    }
+    if (outcome !== 'complete') throw new Error('meeting-stop-incomplete')
     report.stopMs = Date.now() - stopAt
     observer.stage = 'after-stop'
     await delay(5000)
@@ -134,10 +148,19 @@ async function main(): Promise<void> {
     const latest = existsSync(sessionsRoot) ? readdirSync(sessionsRoot).filter(name => name.startsWith('meeting-')).sort().at(-1) : null
     if (!latest) throw new Error('durable-session-missing')
     const sessionDir = join(sessionsRoot, latest)
+    const audioIndex = parseAudioEventLines(readFileSync(join(sessionDir, 'audio.jsonl'), 'utf8'))
+    if (audioIndex.dropped) throw new Error('recorded-audio-index-invalid')
+    const chunks = foldAudioChunks(audioIndex.events)
     const audioBytes = Object.fromEntries(['remote', 'mic'].map(lane => {
-      const path = join(sessionDir, 'audio', `${lane}.wav`)
-      const bytes = existsSync(path) ? statSync(path).size : 0
-      if (bytes <= 44) throw new Error(`recorded-audio-missing-${lane}`)
+      const recorded = chunks.filter(chunk => chunk.channel === lane && !chunk.purged)
+      if (!recorded.length || recorded.some(chunk => !chunk.closed)) throw new Error(`recorded-audio-unclosed-${lane}`)
+      const bytes = recorded.reduce((total, chunk) => {
+        const path = resolve(sessionDir, chunk.path)
+        if (!path.startsWith(`${sessionDir}/audio/`)) throw new Error('recorded-audio-path-invalid')
+        const size = existsSync(path) ? statSync(path).size : 0
+        if (size <= 44) throw new Error(`recorded-audio-missing-${lane}`)
+        return total + size
+      }, 0)
       return [lane, bytes]
     }))
     const segmentsPath = join(sessionDir, 'segments.jsonl')

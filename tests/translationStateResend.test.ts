@@ -76,6 +76,29 @@ afterEach(() => {
 })
 
 describe('S42-1: 翻訳状態の再送が訳文を消さない(7bead0a回帰)', () => {
+  it('Stop drains final results before withdrawing leftover drafts from both lanes', async () => {
+    const send = vi.fn()
+    const pipeline = new ListenPipeline(() => ({ webContents: { send } }) as unknown as BrowserWindow)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'zh' })
+    await flush()
+    const remote=listenSessions[0], me=listenSessions[1]
+    remote.emit({utteranceId:'a',text:'The review is tomorrow.',isFinal:false,lang:'en',startMs:0,endMs:1000})
+    me.emit({utteranceId:'tail',text:'这是暂定内容',isFinal:false,lang:'zh',startMs:0,endMs:1000})
+    remote.close.mockImplementation(async () => {
+      remote.emit({utteranceId:'a',text:'The review is tomorrow.',isFinal:true,lang:'en',startMs:0,endMs:1000})
+      remote.emit({utteranceId:'a',text:'The review is',isFinal:false,lang:'en',startMs:0,endMs:900})
+      remote.emit({utteranceId:'tail',text:'tomorrow.',isFinal:false,lang:'en',startMs:900,endMs:1100})
+    })
+    expect(replayRenderer(send).filter(segment=>!segment.isFinal)).toHaveLength(2)
+    await pipeline.stop()
+    const shown=replayRenderer(send)
+    expect(shown.map(segment=>segment.text)).toEqual(['The review is tomorrow.'])
+    expect(shown[0].isFinal).toBe(true)
+    expect(shown[0].translationStates?.zh).toBe('done')
+    expect(pipeline.getStore().finalSegments().map(segment=>segment.id)).toEqual(shown.map(segment=>segment.id))
+  })
+
   it('独立した確定原文の訳が、翻訳完了後の状態更新を経ても画面に残る(en→zh)', async () => {
     const send = vi.fn()
     const win = { webContents: { send } } as unknown as BrowserWindow
@@ -382,4 +405,48 @@ it('S42-1 a source correction clears the obsolete translation even when replacem
   expect(revised.text).toBe('one hundred thousand dollars')
   expect(revised.translations?.ja).toBeUndefined()
   expect(revised.translationStates?.ja).toBe('failed')
+})
+
+it('does not retain a draft arriving after close timeout during translation drain', async () => {
+  vi.useFakeTimers()
+  const send = vi.fn()
+  const pipeline = new ListenPipeline(() => ({ webContents: { send } }) as unknown as BrowserWindow)
+  await flush()
+  await pipeline.start({ meetingLang: 'en', myLang: 'zh' })
+  await flush()
+  let releaseTranslation!: () => void
+  const translationReady = new Promise<void>(resolve => { releaseTranslation = resolve })
+  setTranslatorStreamFactory(async function* () { await translationReady; yield '审查在明天。' })
+  const remote = listenSessions[0]
+  remote.emit({utteranceId:'a',text:'The review is tomorrow.',isFinal:true,lang:'en',startMs:0,endMs:1000})
+  await flush()
+  expect(translateCalls.length).toBeGreaterThan(0)
+  remote.close.mockImplementation(() => new Promise(resolve => setTimeout(resolve, 2600)))
+  const stopping = pipeline.stop()
+  await vi.advanceTimersByTimeAsync(2100)
+  remote.emit({utteranceId:'tail',text:'tomorrow.',isFinal:false,lang:'en',startMs:900,endMs:1100})
+  releaseTranslation()
+  await vi.advanceTimersByTimeAsync(600)
+  await stopping
+  expect(replayRenderer(send).filter(segment => !segment.isFinal)).toEqual([])
+})
+
+it('does not translate a late partial for an accepted final that had no earlier provisional state', async () => {
+  const send = vi.fn()
+  const pipeline = new ListenPipeline(() => ({ webContents: { send } }) as unknown as BrowserWindow)
+  await flush()
+  await pipeline.start({ meetingLang: 'en', myLang: 'zh' })
+  await flush()
+  const remote = listenSessions[0]
+  remote.emit({utteranceId:'a',text:'Do not cancel the launch.',isFinal:true,lang:'en',speaker:'S1',startMs:0,endMs:1000})
+  await flush()
+  remote.emit({utteranceId:'b',text:'The budget is ready.',isFinal:true,lang:'en',speaker:'S2',startMs:1100,endMs:2000})
+  await flush()
+  const before = replayRenderer(send).find(segment => segment.text === 'Do not cancel the launch.')!
+  remote.emit({utteranceId:'a',text:'Cancel the launch.',isFinal:false,lang:'en',speaker:'S1',startMs:0,endMs:900})
+  await flush()
+  const after = replayRenderer(send).find(segment => segment.id === before.id)!
+  const translationsBeforeStop = { ...after.translations }
+  await pipeline.stop()
+  expect(translationsBeforeStop).toEqual(before.translations)
 })

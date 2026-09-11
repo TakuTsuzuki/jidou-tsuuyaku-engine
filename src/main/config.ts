@@ -168,8 +168,8 @@ export const config = {
     ports: { remote: 8178, my: 8179 },
     /** serverがexitせず推論だけhangする場合も字幕レーンを永久停止させない。 */
     inferenceTimeoutMs: 30_000,
-    /** partial推論の間隔ms */
-    partialIntervalMs: 400,
+    /** 初回は最小有声長で即投入し、その後は受信音声時計でこの間隔を空ける。 */
+    partialIntervalMs: 800,
     /** 1発話バッファの上限秒(超えたら強制final) */
     maxUtteranceSec: 25,
     /** S1-7: これ未満の有声長の発話窓は効果音・衝撃音として推論前に破棄する */
