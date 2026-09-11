@@ -915,3 +915,13 @@ dispatch前drain/closeを確認した。関連38テストPASS。
 製品型検査と変更テストを含めた型検査もPASS（`/tmp/whisper-dispatch-types.log`、
 `/tmp/whisper-dispatch-test-types.log`）。root文書検査は既知server anchor1件、worktree合成検査は
 同件と既存のソース参照8件で停止し、この差分での新規違反はない。製品app・音声再生は実行していない。
+
+### 2026-09-11 最終base実測・回帰・master統合
+
+`a722526` のdispatch修正後、同じ公開60秒はfirst partial remote449ms/me492ms、18/18 final翻訳、自然確定9/7、原文・訳文DOM欠落0、draft残存0、frame drop0、Stop1178ms。family CPU17.353%、端末全体GPU median53.5%（`/tmp/base-dispatch-performance-60s.json`）。400ms旧版の22.594%からCPU約23%減を維持し、OSサービスを含む総負荷10%達成とは呼ばない。
+
+OWNER gateは改訂済み有限allowlistを変えずに独立再生して全scenario PASS。double-talkの投入walltime差は0.173ms、silent-near-endは3.291msで既存5ms内、本文/翻訳digest・件数・frame/loss/leak/latency全条件を満たした。内容を含まない原結果は [回帰証拠](../../test-results/runtime-audio/base-owner-release-20260911.json)。モデル取り違えの実負例は `whisper_model_mismatch`・scenario実行0でRED（`/tmp/base-final-model-negative.log`）。
+
+既存local E2Eも日英認識/翻訳、watchdog、local live拒否、同時発話、speaking中のremote、中国語、表示監査の全項目PASS。`/tmp/performance-final-local-e2e.log`。全体回帰は最終scheduler後287files/2728 PASS+既存skip7、型PASS。
+
+元の独立model gate commitのancestryは7382139で記録し、merge前後tree一致を確認。engine masterを7382139へfast-forwardした。長時間試験と配布反映は引き続き実機結果で追補する。
