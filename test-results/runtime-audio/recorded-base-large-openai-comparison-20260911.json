@@ -1,0 +1,5104 @@
+{
+  "scope": "38.35-second retained double-talk; OpenAI machine reference",
+  "normalization": "NFKC; remove punctuation/symbols; English lower case and 0-20 number-word/digit equivalents; Japanese whitespace removed",
+  "results": [
+    {
+      "modelId": "apple",
+      "name": "Apple SpeechAnalyzer",
+      "lanes": {
+        "remote": {
+          "status": "complete",
+          "metric": "WER",
+          "referenceUnits": 69,
+          "hypothesisUnits": 68,
+          "editDistance": 1,
+          "errorRate": 0.014492753623188406,
+          "referenceTextSha256": "0d724d585f41deac54bd7ffc5ff2b0b1c9f698234787f2e940b7db706f1d268b",
+          "hypothesisTextSha256": "48ec3b8a7bc5991d6a8e0895fe8c2a5440f179b6d3331c3c3d6d3114095c7cb7"
+        },
+        "me": {
+          "status": "complete",
+          "metric": "CER",
+          "referenceUnits": 218,
+          "hypothesisUnits": 225,
+          "editDistance": 25,
+          "errorRate": 0.11467889908256881,
+          "referenceTextSha256": "9e15c4596a95856b276f3142fde47c96a6278b550441f1a7d65d344c3b3463a0",
+          "hypothesisTextSha256": "5ec9319cb988491fda34b5bea5056712c03429eed893e644722955fc76c4fd1d"
+        }
+      },
+      "metrics": null
+    },
+    {
+      "modelId": "base-old",
+      "name": "Whisper base・修正前設定",
+      "lanes": {
+        "remote": {
+          "status": "complete",
+          "metric": "WER",
+          "referenceUnits": 69,
+          "hypothesisUnits": 69,
+          "editDistance": 0,
+          "errorRate": 0,
+          "referenceTextSha256": "0d724d585f41deac54bd7ffc5ff2b0b1c9f698234787f2e940b7db706f1d268b",
+          "hypothesisTextSha256": "927d0a1143fa1bd24d54b7179341677d26f23cfbc36ec855702a9cb25b512774"
+        },
+        "me": {
+          "status": "complete",
+          "metric": "CER",
+          "referenceUnits": 218,
+          "hypothesisUnits": 194,
+          "editDistance": 78,
+          "errorRate": 0.3577981651376147,
+          "referenceTextSha256": "9e15c4596a95856b276f3142fde47c96a6278b550441f1a7d65d344c3b3463a0",
+          "hypothesisTextSha256": "3e0ceb29bcdfa6f5f5db4c10872998f48167caab7e908e19bd7771949f701dd7"
+        }
+      },
+      "metrics": null
+    },
+    {
+      "modelId": "base-new",
+      "name": "Whisper base・修正後設定",
+      "lanes": {
+        "remote": {
+          "status": "complete",
+          "metric": "WER",
+          "referenceUnits": 69,
+          "hypothesisUnits": 175,
+          "editDistance": 106,
+          "errorRate": 1.536231884057971,
+          "referenceTextSha256": "0d724d585f41deac54bd7ffc5ff2b0b1c9f698234787f2e940b7db706f1d268b",
+          "hypothesisTextSha256": "9fb353a14b6001c238ae1c183fb795b489e5bf80ff394d192c4a0e2e0ace844c"
+        },
+        "me": {
+          "status": "complete",
+          "metric": "CER",
+          "referenceUnits": 218,
+          "hypothesisUnits": 194,
+          "editDistance": 78,
+          "errorRate": 0.3577981651376147,
+          "referenceTextSha256": "9e15c4596a95856b276f3142fde47c96a6278b550441f1a7d65d344c3b3463a0",
+          "hypothesisTextSha256": "3e0ceb29bcdfa6f5f5db4c10872998f48167caab7e908e19bd7771949f701dd7"
+        }
+      },
+      "metrics": null
+    },
+    {
+      "modelId": "base-benchmark",
+      "name": "Whisper base・回復処理を復元",
+      "lanes": {
+        "remote": {
+          "status": "complete",
+          "metric": "WER",
+          "referenceUnits": 69,
+          "hypothesisUnits": 69,
+          "editDistance": 0,
+          "errorRate": 0,
+          "referenceTextSha256": "0d724d585f41deac54bd7ffc5ff2b0b1c9f698234787f2e940b7db706f1d268b",
+          "hypothesisTextSha256": "927d0a1143fa1bd24d54b7179341677d26f23cfbc36ec855702a9cb25b512774"
+        },
+        "me": {
+          "status": "complete",
+          "metric": "CER",
+          "referenceUnits": 218,
+          "hypothesisUnits": 194,
+          "editDistance": 78,
+          "errorRate": 0.3577981651376147,
+          "referenceTextSha256": "9e15c4596a95856b276f3142fde47c96a6278b550441f1a7d65d344c3b3463a0",
+          "hypothesisTextSha256": "3e0ceb29bcdfa6f5f5db4c10872998f48167caab7e908e19bd7771949f701dd7"
+        }
+      },
+      "metrics": {
+        "coldStartupBothLanesMs": 416.30349999999453,
+        "functionalCompleted": true,
+        "measurementComplete": true,
+        "modelSha256": "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe",
+        "serverSha256": "c1ed93f78bc61c9afaad5809059affb1cf15ff542521eeb07749e48c2a63d998",
+        "sourceSha256": {
+          "src/main/pipeline/stt/streamingSession.ts": "db16a3b1c82ea13d8beefe9062b2510fff9426309beab2de3d9e25fe0e713c86",
+          "src/main/pipeline/stt/scheduler.ts": "d3849f1bf74b8024d99a943ca9fb71f68b430fa231cde1dda3c9124dedb8d884",
+          "src/main/pipeline/stt/serverPool.ts": "a3d5316046832e5c459ea158a4a7009abc56a8e952bc83fdf2e666f6fe4da779",
+          "src/main/pipeline/stt/whisperClient.ts": "5ef793a6f12130be814c3114bf6e3aa2a169b86c9bb95e695efaeecddcd96cf2",
+          "scripts/local-corpus-replay-lib.ts": "51136710b76fd673cd216df7e258f4f633c68fd3aee2afb52bd9b468eeaef31b",
+          "scripts/e2e/process-usage.c": "71549162e32a6db8ce4c14d8d61f1178f4f12e85625816bb399097676bf6496a"
+        },
+        "manifestSha256": "8dacfa9007a46db182532ba459da9574da0ff4f6a8dc68931bd817beb503166b",
+        "input": {
+          "remotePcmSha256": "84df32d827d875956e63e621620793313b05e8414ad632b411efb841d0c5aa6c",
+          "aecMicPcmSha256": "c27a0851673dcad77321be7c69af42c8625057c9ec6e39ee1e90901bf25aef05",
+          "sampleRate": 16000,
+          "durationMs": 38350
+        },
+        "decoder": {
+          "temperature": 0,
+          "temperatureIncrement": 0.2,
+          "beamSize": 1,
+          "threadsPerLane": 8,
+          "inferenceTimeoutMs": 30000
+        },
+        "streaming": {
+          "partialIntervalMs": 800,
+          "partialWindowSec": 10,
+          "minUtteranceSec": 0.4,
+          "maxUtteranceSec": 25,
+          "softSplitMinSec": 12,
+          "softSplitSilenceMs": 200,
+          "vad": {
+            "preRollMs": 400,
+            "hangoverMs": 700,
+            "enterFloorRatio": 3,
+            "exitFloorRatio": 1.5,
+            "absMinRms": 250,
+            "absMaxRms": 500,
+            "noiseFloorAlpha": 0.05,
+            "floorHoldMaxMs": 8000
+          },
+          "meVadAbsMinRms": 500
+        },
+        "playback": {
+          "remoteFrames": 767,
+          "meFrames": 1918,
+          "maxCadenceDriftMs": 38.36795900001016,
+          "maxClockSkewMs": 0.2877500000031432,
+          "durationMs": 38350,
+          "droppedFrames": 0
+        },
+        "processLeaks": 0,
+        "calibration": {
+          "ownDelta": 0.002830667000000009,
+          "exitedChildDelta": 0.38817024999999994
+        },
+        "sampleFailure": false,
+        "cpuSamples": [
+          {
+            "atMs": 1.914770999996108,
+            "stage": "startup",
+            "readDurationMs": 3.2826249999998254,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 2.737566333,
+                "rssBytes": 236978176,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": null
+              }
+            ]
+          },
+          {
+            "atMs": 423.3542704999927,
+            "stage": "startup",
+            "readDurationMs": 6.85108400000172,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 2.763977167,
+                "rssBytes": 237273088,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 6.26681505443469
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 0.177766167,
+                "rssBytes": 294813696,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": null
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 0.17675825,
+                "rssBytes": 295321600,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": null
+              }
+            ]
+          },
+          {
+            "atMs": 1007.4215624999997,
+            "stage": "playback",
+            "readDurationMs": 4.492582999999286,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 2.788564792,
+                "rssBytes": 237518848,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 4.2097246904213526
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 0.198258917,
+                "rssBytes": 305889280,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 3.5086282489517937
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 0.179434792,
+                "rssBytes": 295321600,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 0.4582591829161993
+              }
+            ]
+          },
+          {
+            "atMs": 2008.3708750000005,
+            "stage": "playback",
+            "readDurationMs": 5.743790999993507,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 2.8056605,
+                "rssBytes": 237764608,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.707949422264102
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 0.222107625,
+                "rssBytes": 329957376,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 2.382608959532102
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 0.18425725,
+                "rssBytes": 295321600,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 0.4817884322189389
+              }
+            ]
+          },
+          {
+            "atMs": 3009.8041039999953,
+            "stage": "playback",
+            "readDurationMs": 5.123792000005778,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 2.822213042,
+                "rssBytes": 237912064,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.6528852369447369
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 0.270549875,
+                "rssBytes": 330186752,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 4.837292052748556
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 0.189954458,
+                "rssBytes": 295321600,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 0.5689054282419873
+              }
+            ]
+          },
+          {
+            "atMs": 4009.344458499996,
+            "stage": "playback",
+            "readDurationMs": 4.025875000006636,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 2.842591042,
+                "rssBytes": 238075904,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 2.038737096332011
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 0.319157417,
+                "rssBytes": 331448320,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 4.862989451217796
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 0.194758,
+                "rssBytes": 295321600,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 0.48057509417945066
+              }
+            ]
+          },
+          {
+            "atMs": 5009.1417500000025,
+            "stage": "playback",
+            "readDurationMs": 3.704790999996476,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 2.869200375,
+                "rssBytes": 237518848,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 2.6614728031597146
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 0.367594667,
+                "rssBytes": 331874304,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 4.844707063301708
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 0.237262042,
+                "rssBytes": 328237056,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 4.251265967747398
+              }
+            ]
+          },
+          {
+            "atMs": 6010.103895499997,
+            "stage": "playback",
+            "readDurationMs": 3.4435840000005555,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 2.89028,
+                "rssBytes": 236601344,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 2.105936282882155
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 0.39927725,
+                "rssBytes": 331907072,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 3.1652129046472686
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 0.258080792,
+                "rssBytes": 330760192,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 2.0798738587262706
+              }
+            ]
+          },
+          {
+            "atMs": 7010.794645999995,
+            "stage": "playback",
+            "readDurationMs": 4.587500000001455,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 2.908664,
+                "rssBytes": 237338624,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.8371310008425794
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 0.443005375,
+                "rssBytes": 332005376,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 4.3697940625663945
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 0.31990975,
+                "rssBytes": 330956800,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 6.178627909682084
+              }
+            ]
+          },
+          {
+            "atMs": 8011.345041499997,
+            "stage": "playback",
+            "readDurationMs": 3.9779169999965234,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 2.942966708,
+                "rssBytes": 229703680,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 3.428383832966079
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 0.514812083,
+                "rssBytes": 332316672,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 7.176720765186075
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 0.43933575,
+                "rssBytes": 331153408,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 11.93603046254553
+              }
+            ]
+          },
+          {
+            "atMs": 9011.684457999996,
+            "stage": "playback",
+            "readDurationMs": 4.743083999994269,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 2.958473333,
+                "rssBytes": 230244352,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.5501363581427976
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 0.596528583,
+                "rssBytes": 332873728,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 8.168877348241535
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 0.520670667,
+                "rssBytes": 331218944,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 8.130731995403684
+              }
+            ]
+          },
+          {
+            "atMs": 10011.074791500003,
+            "stage": "playback",
+            "readDurationMs": 3.6352499999993597,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 2.974254083,
+                "rssBytes": 229785600,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.5790376863795912
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 0.651131042,
+                "rssBytes": 332922880,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 5.4635768597815515
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 0.619631208,
+                "rssBytes": 331251712,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 9.902091073207222
+              }
+            ]
+          },
+          {
+            "atMs": 11011.760145499997,
+            "stage": "playback",
+            "readDurationMs": 5.365792000004149,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 2.991959,
+                "rssBytes": 229113856,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.7692791174797395
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 0.709131417,
+                "rssBytes": 332972032,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 5.7960651435696295
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 0.680615125,
+                "rssBytes": 331579392,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 6.094215005369242
+              }
+            ]
+          },
+          {
+            "atMs": 12010.445228999997,
+            "stage": "playback",
+            "readDurationMs": 3.22370800000499,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.024689833,
+                "rssBytes": 229441536,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 3.2773927978668964
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 0.795655125,
+                "rssBytes": 332972032,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 8.66376292482193
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 0.813751292,
+                "rssBytes": 331956224,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 13.33114604389702
+              }
+            ]
+          },
+          {
+            "atMs": 13011.385395500001,
+            "stage": "playback",
+            "readDurationMs": 4.02812499999709,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.040455458,
+                "rssBytes": 230440960,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.575081660987547
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 0.887902792,
+                "rssBytes": 333004800,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 9.216102029611138
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 0.888959208,
+                "rssBytes": 332300288,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 7.513727445165892
+              }
+            ]
+          },
+          {
+            "atMs": 14011.2693545,
+            "stage": "playback",
+            "readDurationMs": 3.9348750000062864,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.056085125,
+                "rssBytes": 231342080,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.563148089267452
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 0.9904,
+                "rssBytes": 333168640,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 10.250910325885133
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 0.984288667,
+                "rssBytes": 333479936,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 9.534052240956104
+              }
+            ]
+          },
+          {
+            "atMs": 15011.420291499999,
+            "stage": "playback",
+            "readDurationMs": 3.5554169999959413,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.0706135,
+                "rssBytes": 231587840,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.4526182461597632
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 1.016128208,
+                "rssBytes": 333955072,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 2.572432524752024
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 1.07252025,
+                "rssBytes": 333725696,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 8.82182675993435
+              }
+            ]
+          },
+          {
+            "atMs": 16011.858062499996,
+            "stage": "playback",
+            "readDurationMs": 2.8465419999993173,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.110149708,
+                "rssBytes": 232882176,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 3.9518907768227414
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 1.041705167,
+                "rssBytes": 336035840,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 2.556576704859334
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 1.227460042,
+                "rssBytes": 333758464,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 15.487199353251969
+              }
+            ]
+          },
+          {
+            "atMs": 17013.146291999998,
+            "stage": "playback",
+            "readDurationMs": 4.604915999996592,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.129733333,
+                "rssBytes": 232931328,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.955842925446081
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 1.100714583,
+                "rssBytes": 336052224,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 5.893349613174494
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 1.32017125,
+                "rssBytes": 333824000,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 9.259192834644216
+              }
+            ]
+          },
+          {
+            "atMs": 18014.413645999994,
+            "stage": "playback",
+            "readDurationMs": 5.460250000003725,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.146235375,
+                "rssBytes": 232964096,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.6481154542865488
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 1.144636042,
+                "rssBytes": 336052224,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 4.386586541999657
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 1.407202083,
+                "rssBytes": 333824000,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 8.692067373645777
+              }
+            ]
+          },
+          {
+            "atMs": 19014.960520500004,
+            "stage": "playback",
+            "readDurationMs": 4.502375000010943,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.166804875,
+                "rssBytes": 231047168,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 2.055825721336548
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 1.19009325,
+                "rssBytes": 336068608,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 4.543236219963796
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 1.608829875,
+                "rssBytes": 334249984,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 20.151758717027292
+              }
+            ]
+          },
+          {
+            "atMs": 20015.930979499994,
+            "stage": "playback",
+            "readDurationMs": 3.743000000002212,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.182314542,
+                "rssBytes": 230850560,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.549463009677098
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 1.245341833,
+                "rssBytes": 336068608,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 5.519501849754429
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 1.639204375,
+                "rssBytes": 335233024,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 3.0345051371791083
+              }
+            ]
+          },
+          {
+            "atMs": 21017.464541500005,
+            "stage": "playback",
+            "readDurationMs": 5.31408399999782,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.200349833,
+                "rssBytes": 231702528,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.8007675113737365
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 1.913748292,
+                "rssBytes": 336576512,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 66.73829858135022
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 1.677374125,
+                "rssBytes": 335249408,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 3.811130395248758
+              }
+            ]
+          },
+          {
+            "atMs": 22017.606771,
+            "stage": "playback",
+            "readDurationMs": 3.7743329999939306,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.237660333,
+                "rssBytes": 231735296,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 3.730519410089566
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 2.513490042,
+                "rssBytes": 336642048,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 59.96564611613609
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 1.799317125,
+                "rssBytes": 335953920,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 12.192565857454444
+              }
+            ]
+          },
+          {
+            "atMs": 23019.470957999998,
+            "stage": "playback",
+            "readDurationMs": 6.088083999988157,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.261232958,
+                "rssBytes": 220332032,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 2.3528762985915495
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 3.225914583,
+                "rssBytes": 337281024,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 71.10989196382967
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 1.867831958,
+                "rssBytes": 335953920,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 6.838734619825282
+              }
+            ]
+          },
+          {
+            "atMs": 24019.781521000004,
+            "stage": "playback",
+            "readDurationMs": 3.2098750000004657,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.274608583,
+                "rssBytes": 220725248,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.3371472315443327
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 3.896175458,
+                "rssBytes": 337674240,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 67.00527813980467
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 1.99618575,
+                "rssBytes": 335953920,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 12.831394243709404
+              }
+            ]
+          },
+          {
+            "atMs": 25020.039937500005,
+            "stage": "playback",
+            "readDurationMs": 2.7817080000095302,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.309727458,
+                "rssBytes": 220758016,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 3.510980204783885
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 4.538910083,
+                "rssBytes": 337723392,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 64.25685746779213
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 2.174891417,
+                "rssBytes": 335986688,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 17.865949843772185
+              }
+            ]
+          },
+          {
+            "atMs": 26021.809,
+            "stage": "playback",
+            "readDurationMs": 3.310582999998587,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.323800125,
+                "rssBytes": 220708864,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.4047815536328028
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 4.803235208,
+                "rssBytes": 337739776,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 26.385834309991093
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 2.251929542,
+                "rssBytes": 336003072,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 7.690208041336911
+              }
+            ]
+          },
+          {
+            "atMs": 27037.148479000003,
+            "stage": "playback",
+            "readDurationMs": 23.08316699998977,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.366878667,
+                "rssBytes": 220430336,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 4.242772283653107
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 5.557250583,
+                "rssBytes": 337756160,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 74.2623911110619
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 2.787528042,
+                "rssBytes": 336314368,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 52.750682020904534
+              }
+            ]
+          },
+          {
+            "atMs": 28029.806145999995,
+            "stage": "playback",
+            "readDurationMs": 5.506874999991851,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.37925075,
+                "rssBytes": 220823552,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.246359486386796
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 6.186882792,
+                "rssBytes": 337756160,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 63.42893727934148
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 2.861268417,
+                "rssBytes": 336510976,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 7.428580612574913
+              }
+            ]
+          },
+          {
+            "atMs": 29029.543500000007,
+            "stage": "playback",
+            "readDurationMs": 3.5976669999945443,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.400083458,
+                "rssBytes": 221888512,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 2.083818106490365
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 6.84073275,
+                "rssBytes": 337756160,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 65.40217341923913
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 2.973435208,
+                "rssBytes": 336510976,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 11.219625889861375
+              }
+            ]
+          },
+          {
+            "atMs": 30029.402271000006,
+            "stage": "playback",
+            "readDurationMs": 2.9597499999945285,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.420567792,
+                "rssBytes": 221298688,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 2.0487227390636993
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 6.910655583,
+                "rssBytes": 337821696,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 6.993270952663347
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 3.125928833,
+                "rssBytes": 336904192,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 15.251516456417633
+              }
+            ]
+          },
+          {
+            "atMs": 31029.159187499994,
+            "stage": "playback",
+            "readDurationMs": 3.0435830000060378,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.444935333,
+                "rssBytes": 221069312,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 2.4373465787371185
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 6.958383167,
+                "rssBytes": 337920000,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 4.7739188609055265
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 3.332834875,
+                "rssBytes": 336904192,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 20.695634967382844
+              }
+            ]
+          },
+          {
+            "atMs": 32029.569728999988,
+            "stage": "playback",
+            "readDurationMs": 2.692917000007583,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.482156,
+                "rssBytes": 221282304,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 3.7205392642296475
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 7.025877833,
+                "rssBytes": 337920000,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 6.746696800975321
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 3.5461735,
+                "rssBytes": 336969728,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 21.325107658314423
+              }
+            ]
+          },
+          {
+            "atMs": 33030.0538955,
+            "stage": "playback",
+            "readDurationMs": 4.383625000002212,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.496988042,
+                "rssBytes": 222625792,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.482486429734009
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 7.058940458,
+                "rssBytes": 337903616,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 3.3046624931270125
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 3.619823375,
+                "rssBytes": 337133568,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 7.36142334542374
+              }
+            ]
+          },
+          {
+            "atMs": 34029.22274999999,
+            "stage": "playback",
+            "readDurationMs": 2.8036250000004657,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.514810667,
+                "rssBytes": 222838784,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.7837450516728566
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 7.150328958,
+                "rssBytes": 338018304,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 9.146452032447792
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 3.647286792,
+                "rssBytes": 337362944,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 2.748626208304223
+              }
+            ]
+          },
+          {
+            "atMs": 35029.5193125,
+            "stage": "playback",
+            "readDurationMs": 3.665999999997439,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.529547167,
+                "rssBytes": 221822976,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.473213100239965
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 7.207333583,
+                "rssBytes": 338296832,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 5.698772457792883
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 3.677379458,
+                "rssBytes": 337362944,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 3.008374428958373
+              }
+            ]
+          },
+          {
+            "atMs": 36031.2002705,
+            "stage": "playback",
+            "readDurationMs": 5.289000000004307,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.548365917,
+                "rssBytes": 221528064,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.8787169557035681
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 7.65581075,
+                "rssBytes": 338378752,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 44.77245608176983
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 3.71305925,
+                "rssBytes": 337362944,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 3.561991641654065
+              }
+            ]
+          },
+          {
+            "atMs": 37031.09414549999,
+            "stage": "playback",
+            "readDurationMs": 3.879417000003741,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.566726333,
+                "rssBytes": 221396992,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.8362364705954681
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 7.68743125,
+                "rssBytes": 338395136,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 3.162385608172757
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 3.778549875,
+                "rssBytes": 337362944,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 6.5497575930245775
+              }
+            ]
+          },
+          {
+            "atMs": 38031.207646,
+            "stage": "playback",
+            "readDurationMs": 3.5965830000059213,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.582995083,
+                "rssBytes": 221282304,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.6266903698296675
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 7.78458,
+                "rssBytes": 338395136,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 9.713772481966275
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 3.823355542,
+                "rssBytes": 337362944,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 4.480058211152946
+              }
+            ]
+          },
+          {
+            "atMs": 39033.21452049999,
+            "stage": "drain",
+            "readDurationMs": 7.844167000002926,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.633123833,
+                "rssBytes": 222019584,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 5.002834938134991
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 8.448747208,
+                "rssBytes": 338395136,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 66.28369773724623
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 3.971905125,
+                "rssBytes": 337379328,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 14.825205972177399
+              }
+            ]
+          },
+          {
+            "atMs": 39214.460875,
+            "stage": "drain",
+            "readDurationMs": 3.5552500000048894,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.638556208,
+                "rssBytes": 222298112,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 2.9972326974442014
+              },
+              {
+                "pid": 60148,
+                "ownSeconds": 8.507087375,
+                "rssBytes": 338411520,
+                "born": "150296354908411",
+                "lane": "remote",
+                "cpuPercent": 32.188325751951574
+              },
+              {
+                "pid": 60149,
+                "ownSeconds": 3.972946083,
+                "rssBytes": 337379328,
+                "born": "150296354942336",
+                "lane": "me",
+                "cpuPercent": 0.5743332067955542
+              }
+            ]
+          }
+        ],
+        "classification": {
+          "rawFinalCount": 8,
+          "remoteAccepted": 4,
+          "meAccepted": 4,
+          "meEchoDropped": 0,
+          "gatedDrops": 0
+        },
+        "serverCpuByStage": {
+          "startup": {
+            "coveredMs": 0,
+            "intervalPercent": {
+              "count": 0,
+              "mean": null,
+              "p50": null,
+              "p95": null,
+              "max": null
+            },
+            "timeWeightedCpuPercent": null,
+            "residentSumBytes": {
+              "count": 0,
+              "mean": null,
+              "p50": null,
+              "p95": null,
+              "max": null
+            }
+          },
+          "playback": {
+            "coveredMs": 37023.7860835,
+            "intervalPercent": {
+              "count": 37,
+              "mean": 30.29943088303583,
+              "p50": 16.72982947477703,
+              "p95": 82.12280731156432,
+              "max": 127.01307313196644
+            },
+            "timeWeightedCpuPercent": 30.33250518375499,
+            "residentSumBytes": {
+              "count": 37,
+              "mean": 666876623.5675676,
+              "p50": 671301632,
+              "p95": 675758080,
+              "max": 675758080
+            }
+          },
+          "drain": {
+            "coveredMs": 181.24635450000642,
+            "intervalPercent": {
+              "count": 1,
+              "mean": 32.762658958747124,
+              "p50": 32.762658958747124,
+              "p95": 32.762658958747124,
+              "max": 32.762658958747124
+            },
+            "timeWeightedCpuPercent": 32.762658958747124,
+            "residentSumBytes": {
+              "count": 1,
+              "mean": 675790848,
+              "p50": 675790848,
+              "p95": 675790848,
+              "max": 675790848
+            }
+          }
+        },
+        "lanes": {
+          "remote": {
+            "startupMs": 415.9142920000013,
+            "initialPid": 60148,
+            "serverSpawnCount": 1,
+            "sessionStarts": 1,
+            "sameSessionAndPid": true,
+            "sourceFrames": 767,
+            "sourceSamples": 613600,
+            "firstProvisional": {
+              "observedAtMs": 1214.4722079999992,
+              "audioEndMs": 1200,
+              "audioEndLatencyMs": 14.476332999998704,
+              "sinceInputAcceptedMs": 64.07758299999841
+            },
+            "firstFinal": {
+              "observedAtMs": 12893.295125000004,
+              "audioEndMs": 12800,
+              "audioEndLatencyMs": 93.29537500000151,
+              "sinceInputAcceptedMs": 144.29470800000126
+            },
+            "provisionalEvents": 41,
+            "finalEventsDuringPlayback": 3,
+            "finalEventsAfterPlayback": 1,
+            "providerErrors": 0,
+            "partialRequestCount": 44,
+            "finalRequestCount": 4,
+            "requestFailures": 0,
+            "firstRequestMs": [
+              65.65191699999559
+            ],
+            "warmRequestMs": {
+              "count": 47,
+              "mean": 281.7012685744669,
+              "p50": 84.36362499999814,
+              "p95": 1467.4838330000057,
+              "max": 2410.439750000005
+            },
+            "requests": [
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 1,
+                "elapsedMs": 65.65191699999559,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 2,
+                "elapsedMs": 63.51391600000352,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 3,
+                "elapsedMs": 88.68312499999593,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 4,
+                "elapsedMs": 62.30425000000105,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 5,
+                "elapsedMs": 73.38575000000128,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 6,
+                "elapsedMs": 83.48337500000343,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 7,
+                "elapsedMs": 57.99045800000022,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 8,
+                "elapsedMs": 67.39804100000038,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 9,
+                "elapsedMs": 71.4499169999981,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 10,
+                "elapsedMs": 84.36362499999814,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 11,
+                "elapsedMs": 80.71612499999901,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 12,
+                "elapsedMs": 80.35520800000086,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 13,
+                "elapsedMs": 85.10566600000311,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 14,
+                "elapsedMs": 95.21700000000419,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 15,
+                "elapsedMs": 92.23587499999849,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 16,
+                "elapsedMs": 106.65208299999358,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": true,
+                "pid": 60148,
+                "ordinalOnPid": 17,
+                "elapsedMs": 143.86762499999895,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 18,
+                "elapsedMs": 92.42216699999699,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 19,
+                "elapsedMs": 48.794999999998254,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 20,
+                "elapsedMs": 51.76912499999162,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 21,
+                "elapsedMs": 55.58729199999652,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 22,
+                "elapsedMs": 65.44862500000454,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 23,
+                "elapsedMs": 73.80783299999894,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 24,
+                "elapsedMs": 77.16566600000078,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 25,
+                "elapsedMs": 97.50337500000023,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 26,
+                "elapsedMs": 1467.4838330000057,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 27,
+                "elapsedMs": 168.40195899999526,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 28,
+                "elapsedMs": 1298.1339589999989,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 29,
+                "elapsedMs": 1542.5397499999963,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 30,
+                "elapsedMs": 481.53874999999243,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 31,
+                "elapsedMs": 198.39650000000256,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 32,
+                "elapsedMs": 2410.439750000005,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": true,
+                "pid": 60148,
+                "ordinalOnPid": 33,
+                "elapsedMs": 877.5806250000023,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 34,
+                "elapsedMs": 66.89145799999824,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 35,
+                "elapsedMs": 90.73587499999849,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 36,
+                "elapsedMs": 70.4877919999999,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 37,
+                "elapsedMs": 72.65316699999676,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 38,
+                "elapsedMs": 130.46795800000837,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 39,
+                "elapsedMs": 60.44633299999987,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 40,
+                "elapsedMs": 82.90662500000326,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 41,
+                "elapsedMs": 88.06837499998801,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 42,
+                "elapsedMs": 96.49037499999395,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": true,
+                "pid": 60148,
+                "ordinalOnPid": 43,
+                "elapsedMs": 680.1598329999979,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 44,
+                "elapsedMs": 51.56008299998939,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 45,
+                "elapsedMs": 60.81016699998872,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 46,
+                "elapsedMs": 60.50824999999895,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60148,
+                "ordinalOnPid": 47,
+                "elapsedMs": 1189.5076249999984,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": true,
+                "pid": 60148,
+                "ordinalOnPid": 48,
+                "elapsedMs": 94.52945899999759,
+                "ok": true,
+                "complete": true
+              }
+            ],
+            "dispatches": [
+              {
+                "isFinal": false,
+                "queueMs": 0.2522079999980633,
+                "elapsedMs": 66.830667000002
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.04679200000100536,
+                "elapsedMs": 64.03624999999738
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.07308300000295276,
+                "elapsedMs": 89.15683400000125
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.0751250000030268,
+                "elapsedMs": 62.77616699999635
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.11529200000222772,
+                "elapsedMs": 74.09345799999574
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.06458299999940209,
+                "elapsedMs": 83.90429199999926
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.06470799999806331,
+                "elapsedMs": 58.360208000005514
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.07212499999877764,
+                "elapsedMs": 67.71462500000052
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.07883299999957671,
+                "elapsedMs": 72.00083399999858
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.11912499999743886,
+                "elapsedMs": 84.80187500000466
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.05741699999634875,
+                "elapsedMs": 81.0657080000019
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.052999999999883585,
+                "elapsedMs": 80.71341599999869
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.03762499999720603,
+                "elapsedMs": 85.37304199999926
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.05558399999426911,
+                "elapsedMs": 95.65887500000099
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.12616699999489356,
+                "elapsedMs": 92.79933300000266
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.04016600000613835,
+                "elapsedMs": 106.93274999999267
+              },
+              {
+                "isFinal": true,
+                "queueMs": 0.10020800000347663,
+                "elapsedMs": 144.21566699999676
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.0812080000032438,
+                "elapsedMs": 92.8344589999906
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.07508300000336021,
+                "elapsedMs": 49.08466699998826
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.04554200000711717,
+                "elapsedMs": 51.96154099999694
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.08808300000964664,
+                "elapsedMs": 55.86104199998954
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.07329200000094716,
+                "elapsedMs": 65.72312499998952
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.08162500000617001,
+                "elapsedMs": 74.16533299999719
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.09808399999747053,
+                "elapsedMs": 77.52891600001021
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.041083999996772036,
+                "elapsedMs": 97.70449999999255
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.06837500000256114,
+                "elapsedMs": 1467.7218339999963
+              },
+              {
+                "isFinal": false,
+                "queueMs": 669.2032080000063,
+                "elapsedMs": 168.68879199998628
+              },
+              {
+                "isFinal": false,
+                "queueMs": 36.24887499999022,
+                "elapsedMs": 1298.487334000005
+              },
+              {
+                "isFinal": false,
+                "queueMs": 534.8834590000042,
+                "elapsedMs": 1543.0362909999967
+              },
+              {
+                "isFinal": false,
+                "queueMs": 478.8141250000044,
+                "elapsedMs": 482.06229200000234
+              },
+              {
+                "isFinal": false,
+                "queueMs": 160.15916700000525,
+                "elapsedMs": 198.61704199999804
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.04766599999857135,
+                "elapsedMs": 2410.778959000003
+              },
+              {
+                "isFinal": true,
+                "queueMs": 1960.340333,
+                "elapsedMs": 878.0560419999965
+              },
+              {
+                "isFinal": false,
+                "queueMs": 638.526417000001,
+                "elapsedMs": 67.06424999999581
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.0595000000030268,
+                "elapsedMs": 91.09937499999069
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.06866699999955017,
+                "elapsedMs": 70.87904200000048
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.06941699999151751,
+                "elapsedMs": 73.04629199999908
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.11379200000374112,
+                "elapsedMs": 131.40166599999066
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.03949999999895226,
+                "elapsedMs": 60.68412499999977
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.057792000006884336,
+                "elapsedMs": 83.24845800000185
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.04733299999497831,
+                "elapsedMs": 88.41825000000244
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.07454100000904873,
+                "elapsedMs": 96.98070899999584
+              },
+              {
+                "isFinal": true,
+                "queueMs": 0.08612500000162981,
+                "elapsedMs": 680.646332999997
+              },
+              {
+                "isFinal": false,
+                "queueMs": 280.7851249999949,
+                "elapsedMs": 51.82133299999987
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.06837500000256114,
+                "elapsedMs": 61.18241600001056
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.13733300000603776,
+                "elapsedMs": 60.96379199999501
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.07400000000779983,
+                "elapsedMs": 1189.9749579999916
+              },
+              {
+                "isFinal": true,
+                "queueMs": 337.03416599999764,
+                "elapsedMs": 94.77941699999792
+              }
+            ]
+          },
+          "me": {
+            "startupMs": 412.8671669999967,
+            "initialPid": 60149,
+            "serverSpawnCount": 1,
+            "sessionStarts": 1,
+            "sameSessionAndPid": true,
+            "sourceFrames": 1918,
+            "sourceSamples": 613600,
+            "firstProvisional": {
+              "observedAtMs": 4328.863416,
+              "audioEndMs": 4260,
+              "audioEndLatencyMs": 68.86412500000006,
+              "sinceInputAcceptedMs": 88.4409169999999
+            },
+            "firstFinal": {
+              "observedAtMs": 18397.090333,
+              "audioEndMs": 18200,
+              "audioEndLatencyMs": 197.09054099999776,
+              "sinceInputAcceptedMs": 216.91229100000055
+            },
+            "provisionalEvents": 42,
+            "finalEventsDuringPlayback": 3,
+            "finalEventsAfterPlayback": 1,
+            "providerErrors": 0,
+            "partialRequestCount": 43,
+            "finalRequestCount": 4,
+            "requestFailures": 0,
+            "firstRequestMs": [
+              87.4757080000054
+            ],
+            "warmRequestMs": {
+              "count": 46,
+              "mean": 136.47187052173925,
+              "p50": 112.00274999999965,
+              "p95": 311.825708999997,
+              "max": 803.390916999997
+            },
+            "requests": [
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 1,
+                "elapsedMs": 87.4757080000054,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 2,
+                "elapsedMs": 45.70945799999754,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 3,
+                "elapsedMs": 86.11299999999756,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 4,
+                "elapsedMs": 77.78145799999766,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 5,
+                "elapsedMs": 106.11200000000099,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 6,
+                "elapsedMs": 112.00274999999965,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 7,
+                "elapsedMs": 136.35941699999967,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 8,
+                "elapsedMs": 93.48924999999872,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 9,
+                "elapsedMs": 126.30041699999856,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 10,
+                "elapsedMs": 101.11325000000943,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 11,
+                "elapsedMs": 129.88920799999323,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 12,
+                "elapsedMs": 222.07529100000102,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 13,
+                "elapsedMs": 131.88999999999942,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 14,
+                "elapsedMs": 129.17383300000802,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 15,
+                "elapsedMs": 126.74529199999233,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 16,
+                "elapsedMs": 143.30391699999745,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 17,
+                "elapsedMs": 138.6753330000065,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 18,
+                "elapsedMs": 147.6807919999992,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": true,
+                "pid": 60149,
+                "ordinalOnPid": 19,
+                "elapsedMs": 216.44412500000908,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 20,
+                "elapsedMs": 81.75099999998929,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 21,
+                "elapsedMs": 66.67062499999884,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 22,
+                "elapsedMs": 140.5626670000056,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 23,
+                "elapsedMs": 74.82924999999523,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 24,
+                "elapsedMs": 103.91808299999684,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 25,
+                "elapsedMs": 246.4751249999972,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 26,
+                "elapsedMs": 311.825708999997,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 27,
+                "elapsedMs": 121.2256250000064,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 28,
+                "elapsedMs": 803.390916999997,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 29,
+                "elapsedMs": 128.03191599999263,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 30,
+                "elapsedMs": 119.63387499999953,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 31,
+                "elapsedMs": 174.1362919999956,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 32,
+                "elapsedMs": 181.7211670000106,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 33,
+                "elapsedMs": 101.45491600000241,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 34,
+                "elapsedMs": 391.8092500000057,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": true,
+                "pid": 60149,
+                "ordinalOnPid": 35,
+                "elapsedMs": 116.1364590000012,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 36,
+                "elapsedMs": 93.67179199999373,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 37,
+                "elapsedMs": 54.92741699999897,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": true,
+                "pid": 60149,
+                "ordinalOnPid": 38,
+                "elapsedMs": 40.915417000011075,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 39,
+                "elapsedMs": 55.207500000004075,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 40,
+                "elapsedMs": 51.14754200000607,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 41,
+                "elapsedMs": 58.08854199999769,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 42,
+                "elapsedMs": 42.80170799999905,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 43,
+                "elapsedMs": 95.95795900000667,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 44,
+                "elapsedMs": 65.32624999999825,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 45,
+                "elapsedMs": 69.13237500000105,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60149,
+                "ordinalOnPid": 46,
+                "elapsedMs": 64.59604200000467,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": true,
+                "pid": 60149,
+                "ordinalOnPid": 47,
+                "elapsedMs": 151.50183299998753,
+                "ok": true,
+                "complete": true
+              }
+            ],
+            "dispatches": [
+              {
+                "isFinal": false,
+                "queueMs": 0.10024999999586726,
+                "elapsedMs": 88.34425000000192
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.054333000000042375,
+                "elapsedMs": 45.963958000000275
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.08712499999819556,
+                "elapsedMs": 86.515542000001
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.04820800000015879,
+                "elapsedMs": 78.04341700000077
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.08675000000221189,
+                "elapsedMs": 106.53320800000074
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.04545900000084657,
+                "elapsedMs": 112.28641599999537
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.043375000001105946,
+                "elapsedMs": 136.64045899999473
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.07050000000162981,
+                "elapsedMs": 93.88279100000364
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.09841700000106357,
+                "elapsedMs": 126.83587500000431
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.042167000006884336,
+                "elapsedMs": 101.42462499999965
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.06029100000159815,
+                "elapsedMs": 131.34929199999897
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.047749999997904524,
+                "elapsedMs": 222.37570899999992
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.06429199999547563,
+                "elapsedMs": 132.4799159999966
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.051124999998137355,
+                "elapsedMs": 129.50295900000492
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.08604199999535922,
+                "elapsedMs": 127.22333300000173
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.07674999999289867,
+                "elapsedMs": 143.7022500000021
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.06241700000828132,
+                "elapsedMs": 139.20650000000023
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.059624999994412065,
+                "elapsedMs": 148.08662499999627
+              },
+              {
+                "isFinal": true,
+                "queueMs": 0.05437500000698492,
+                "elapsedMs": 216.87075000000186
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.1290420000004815,
+                "elapsedMs": 82.1668750000099
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.048250000007101335,
+                "elapsedMs": 66.93320899999526
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.074666000000434,
+                "elapsedMs": 140.9297499999957
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.07187499999417923,
+                "elapsedMs": 75.09212499999558
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.05120800000440795,
+                "elapsedMs": 105.06429199999548
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.133125000007567,
+                "elapsedMs": 247.17724999999336
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.047957999995560385,
+                "elapsedMs": 312.1107500000071
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.02845800000068266,
+                "elapsedMs": 121.4074580000015
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.04487499999231659,
+                "elapsedMs": 803.6296250000014
+              },
+              {
+                "isFinal": false,
+                "queueMs": 3.807249999998021,
+                "elapsedMs": 128.3511659999931
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.04504199999792036,
+                "elapsedMs": 119.92450000000827
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.08233299999847077,
+                "elapsedMs": 174.67625000000407
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.7599999999947613,
+                "elapsedMs": 182.2794589999976
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.053375000003143214,
+                "elapsedMs": 101.83391699999629
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.06641700000909623,
+                "elapsedMs": 392.3169159999961
+              },
+              {
+                "isFinal": true,
+                "queueMs": 333.0573330000043,
+                "elapsedMs": 116.3640000000014
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.08508300001267344,
+                "elapsedMs": 94.104582999993
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.045792000004439615,
+                "elapsedMs": 55.13108300000022
+              },
+              {
+                "isFinal": true,
+                "queueMs": 0.0408750000060536,
+                "elapsedMs": 41.091874999998254
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.04908300000533927,
+                "elapsedMs": 55.495916999992914
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.07304199998907279,
+                "elapsedMs": 51.447375000003376
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.07220799999777228,
+                "elapsedMs": 58.487624999994296
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.04608300000836607,
+                "elapsedMs": 43.03041700000176
+              },
+              {
+                "isFinal": false,
+                "queueMs": 1.2898340000101598,
+                "elapsedMs": 96.31620799998927
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.06687499998952262,
+                "elapsedMs": 65.67391599999974
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.06083299999590963,
+                "elapsedMs": 69.45175000000745
+              },
+              {
+                "isFinal": false,
+                "queueMs": 0.05620800000906456,
+                "elapsedMs": 64.83929199998965
+              },
+              {
+                "isFinal": true,
+                "queueMs": 0.8046249999897555,
+                "elapsedMs": 152.129792000007
+              }
+            ]
+          }
+        },
+        "limitations": [
+          "Process-cold startup only; model SHA verification warms filesystem cache. Fixed base-then-large order is not a controlled thermal crossover.",
+          "Warm means subsequent HTTP requests on the same PID; HTTP duration includes response JSON, excludes WAV/FormData preparation. Dispatch duration includes that preparation.",
+          "Audio-end latency uses first delivered frame as audio-clock origin; frame delivery precedes nominal frame end by up to one cadence. sinceInputAcceptedMs is a separate observed wall interval.",
+          "CPU 100% means one core. Samples cover the two Whisper servers and diagnostic Node, not GPU, OS offload, capture/AEC, translation, minutes, or installed-app rendering.",
+          "RSS is per-process resident memory and may double-count shared pages; it is not unique physical-memory or GPU footprint.",
+          "AEC is replayed once before timing. No physical tap/mic/real-time AEC here. This is model comparison, not full-app performance acceptance.",
+          "lanes uses the same post-recognition gate/echo classification as the owner review UI; rawLanes retains unfiltered finals in memory. First-event latency is before this offline classification, not UI paint latency.",
+          "Owner quality review is not an automatic semantic reference or a digest baseline update."
+        ],
+        "performanceQualified": false,
+        "contentFieldsEmitted": 0
+      }
+    },
+    {
+      "modelId": "large-benchmark",
+      "name": "Whisper large-v3-turbo",
+      "lanes": {
+        "remote": {
+          "status": "complete",
+          "metric": "WER",
+          "referenceUnits": 69,
+          "hypothesisUnits": 74,
+          "editDistance": 5,
+          "errorRate": 0.07246376811594203,
+          "referenceTextSha256": "0d724d585f41deac54bd7ffc5ff2b0b1c9f698234787f2e940b7db706f1d268b",
+          "hypothesisTextSha256": "8deab8a0b6aed78d3eb50adc4dec3c5f2076f866339b722285ad1825373c67b4"
+        },
+        "me": {
+          "status": "complete",
+          "metric": "CER",
+          "referenceUnits": 218,
+          "hypothesisUnits": 217,
+          "editDistance": 34,
+          "errorRate": 0.1559633027522936,
+          "referenceTextSha256": "9e15c4596a95856b276f3142fde47c96a6278b550441f1a7d65d344c3b3463a0",
+          "hypothesisTextSha256": "e109f159909322227f41a2ac09ecac042198ce444081d94baed344f4ce339189"
+        }
+      },
+      "metrics": {
+        "coldStartupBothLanesMs": 1822.646332999997,
+        "functionalCompleted": true,
+        "measurementComplete": true,
+        "modelSha256": "1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69",
+        "serverSha256": "c1ed93f78bc61c9afaad5809059affb1cf15ff542521eeb07749e48c2a63d998",
+        "sourceSha256": {
+          "src/main/pipeline/stt/streamingSession.ts": "db16a3b1c82ea13d8beefe9062b2510fff9426309beab2de3d9e25fe0e713c86",
+          "src/main/pipeline/stt/scheduler.ts": "d3849f1bf74b8024d99a943ca9fb71f68b430fa231cde1dda3c9124dedb8d884",
+          "src/main/pipeline/stt/serverPool.ts": "a3d5316046832e5c459ea158a4a7009abc56a8e952bc83fdf2e666f6fe4da779",
+          "src/main/pipeline/stt/whisperClient.ts": "5ef793a6f12130be814c3114bf6e3aa2a169b86c9bb95e695efaeecddcd96cf2",
+          "scripts/local-corpus-replay-lib.ts": "51136710b76fd673cd216df7e258f4f633c68fd3aee2afb52bd9b468eeaef31b",
+          "scripts/e2e/process-usage.c": "71549162e32a6db8ce4c14d8d61f1178f4f12e85625816bb399097676bf6496a"
+        },
+        "manifestSha256": "8dacfa9007a46db182532ba459da9574da0ff4f6a8dc68931bd817beb503166b",
+        "input": {
+          "remotePcmSha256": "84df32d827d875956e63e621620793313b05e8414ad632b411efb841d0c5aa6c",
+          "aecMicPcmSha256": "c27a0851673dcad77321be7c69af42c8625057c9ec6e39ee1e90901bf25aef05",
+          "sampleRate": 16000,
+          "durationMs": 38350
+        },
+        "decoder": {
+          "temperature": 0,
+          "temperatureIncrement": 0.2,
+          "beamSize": 1,
+          "threadsPerLane": 8,
+          "inferenceTimeoutMs": 30000
+        },
+        "streaming": {
+          "partialIntervalMs": 800,
+          "partialWindowSec": 10,
+          "minUtteranceSec": 0.4,
+          "maxUtteranceSec": 25,
+          "softSplitMinSec": 12,
+          "softSplitSilenceMs": 200,
+          "vad": {
+            "preRollMs": 400,
+            "hangoverMs": 700,
+            "enterFloorRatio": 3,
+            "exitFloorRatio": 1.5,
+            "absMinRms": 250,
+            "absMaxRms": 500,
+            "noiseFloorAlpha": 0.05,
+            "floorHoldMaxMs": 8000
+          },
+          "meVadAbsMinRms": 500
+        },
+        "playback": {
+          "remoteFrames": 767,
+          "meFrames": 1918,
+          "maxCadenceDriftMs": 83.03541699999187,
+          "maxClockSkewMs": 3.355875000008382,
+          "durationMs": 38350,
+          "droppedFrames": 0
+        },
+        "processLeaks": 0,
+        "calibration": {
+          "ownDelta": 0.002830667000000009,
+          "exitedChildDelta": 0.38817024999999994
+        },
+        "sampleFailure": false,
+        "cpuSamples": [
+          {
+            "atMs": 1.6158959999884246,
+            "stage": "startup",
+            "readDurationMs": 3.1209170000074664,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.650077208,
+                "rssBytes": 223002624,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": null
+              }
+            ]
+          },
+          {
+            "atMs": 1006.2063334999984,
+            "stage": "startup",
+            "readDurationMs": 3.846917000002577,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.667297042,
+                "rssBytes": 223281152,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.7141148628542338
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 0.622969792,
+                "rssBytes": 819216384,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": null
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 0.622463625,
+                "rssBytes": 818593792,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": null
+              }
+            ]
+          },
+          {
+            "atMs": 1827.2287714999984,
+            "stage": "startup",
+            "readDurationMs": 2.655165999996825,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.677361167,
+                "rssBytes": 222281728,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.2258038920977674
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 1.179845042,
+                "rssBytes": 1886437376,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 67.8270439668544
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 1.182569375,
+                "rssBytes": 1885929472,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 68.2205167698474
+              }
+            ]
+          },
+          {
+            "atMs": 2005.9911670000001,
+            "stage": "playback",
+            "readDurationMs": 2.843583999987459,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.682285042,
+                "rssBytes": 222298112,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 2.7544243778050044
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 1.18075125,
+                "rssBytes": 1886437376,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 0.5069343568960817
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 1.183446083,
+                "rssBytes": 1885929472,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 0.49043200475574894
+              }
+            ]
+          },
+          {
+            "atMs": 3005.849709000002,
+            "stage": "playback",
+            "readDurationMs": 2.9318749999947613,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.700597208,
+                "rssBytes": 223133696,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.831475676886283
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 1.228428417,
+                "rssBytes": 1902313472,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 4.768391227086195
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 1.189223625,
+                "rssBytes": 1885929472,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 0.5778359395163224
+              }
+            ]
+          },
+          {
+            "atMs": 4006.9280629999994,
+            "stage": "playback",
+            "readDurationMs": 4.3414579999953276,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.709587708,
+                "rssBytes": 223346688,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 0.8980815501680425
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 1.237678583,
+                "rssBytes": 1902460928,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 0.924020179143759
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 1.194084833,
+                "rssBytes": 1885929472,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 0.4855971543662135
+              }
+            ]
+          },
+          {
+            "atMs": 5007.919500500007,
+            "stage": "playback",
+            "readDurationMs": 4.131207999991602,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.720984875,
+                "rssBytes": 223723520,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.138587861297271
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 1.258537458,
+                "rssBytes": 1905065984,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 2.0838215212005413
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 1.198816583,
+                "rssBytes": 1885929472,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 0.4727063412068283
+              }
+            ]
+          },
+          {
+            "atMs": 6008.571229500012,
+            "stage": "playback",
+            "readDurationMs": 3.213624999989406,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.731555375,
+                "rssBytes": 223952896,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.0563615385508407
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 1.277684042,
+                "rssBytes": 1905459200,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 1.9134113743184202
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 1.20158125,
+                "rssBytes": 1885913088,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 0.27628663598702446
+              }
+            ]
+          },
+          {
+            "atMs": 7009.974438000005,
+            "stage": "playback",
+            "readDurationMs": 4.141541999997571,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.75058275,
+                "rssBytes": 222593024,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.9000713037959063
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 1.2948435,
+                "rssBytes": 1907785728,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 1.713541344220708
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 1.219951917,
+                "rssBytes": 1898823680,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 1.8344925244964434
+              }
+            ]
+          },
+          {
+            "atMs": 8011.245229499997,
+            "stage": "playback",
+            "readDurationMs": 3.609500000005937,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.759350917,
+                "rssBytes": 222593024,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 0.8757038629744158
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 1.306211708,
+                "rssBytes": 1907949568,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 1.135377971324756
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 1.233295125,
+                "rssBytes": 1900380160,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 1.332627308543645
+              }
+            ]
+          },
+          {
+            "atMs": 9011.290916999991,
+            "stage": "playback",
+            "readDurationMs": 4.054541999998037,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.7739325,
+                "rssBytes": 222593024,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.4580916834362219
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 1.32543725,
+                "rssBytes": 1907965952,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 1.9224663673178577
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 1.27529525,
+                "rssBytes": 1903132672,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 4.199820620695431
+              }
+            ]
+          },
+          {
+            "atMs": 10011.307083499996,
+            "stage": "playback",
+            "readDurationMs": 3.1045000000012806,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.795100125,
+                "rssBytes": 223428608,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 2.1167282799122433
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 1.3459495,
+                "rssBytes": 1910390784,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 2.0511918394071076
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 1.30049825,
+                "rssBytes": 1903296512,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 2.520259256228708
+              }
+            ]
+          },
+          {
+            "atMs": 11011.3828755,
+            "stage": "playback",
+            "readDurationMs": 2.9400410000089323,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.803767542,
+                "rssBytes": 223641600,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 0.8666760128916569
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 1.359100292,
+                "rssBytes": 1910898688,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 1.3149795350710758
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 1.315276333,
+                "rssBytes": 1903296512,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 1.4776963024418348
+              }
+            ]
+          },
+          {
+            "atMs": 12011.80972949999,
+            "stage": "playback",
+            "readDurationMs": 2.948374999992666,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.813517708,
+                "rssBytes": 222937088,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 0.9746005878406767
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 1.385136625,
+                "rssBytes": 1911111680,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 2.602522402902254
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 1.356728292,
+                "rssBytes": 1903476736,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 4.143427261499758
+              }
+            ]
+          },
+          {
+            "atMs": 13013.520375500011,
+            "stage": "playback",
+            "readDurationMs": 6.2143749999959255,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.8247385,
+                "rssBytes": 222953472,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.1201629976487038
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 1.422759583,
+                "rssBytes": 1914355712,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 3.7558708345802323
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 1.394311917,
+                "rssBytes": 1903575040,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 3.751944251573754
+              }
+            ]
+          },
+          {
+            "atMs": 14013.144167000006,
+            "stage": "playback",
+            "readDurationMs": 6.6953750000102445,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.842402292,
+                "rssBytes": 222478336,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.7670439769640183
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 1.468699167,
+                "rssBytes": 1914372096,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 4.595687336639419
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 1.44920475,
+                "rssBytes": 1904705536,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 5.491349192242621
+              }
+            ]
+          },
+          {
+            "atMs": 15011.891542000012,
+            "stage": "playback",
+            "readDurationMs": 3.121916999996756,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.854972375,
+                "rssBytes": 222904320,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.2585848348287147
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 1.501685958,
+                "rssBytes": 1914372096,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 3.3028162902555507
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 1.50365575,
+                "rssBytes": 1904705536,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 5.4519292228427325
+              }
+            ]
+          },
+          {
+            "atMs": 16012.431208499998,
+            "stage": "playback",
+            "readDurationMs": 3.6138750000100117,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.890285,
+                "rssBytes": 222904320,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 3.529357823816021
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 1.518995542,
+                "rssBytes": 1914372096,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 1.730024763590959
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 1.536024708,
+                "rssBytes": 1905623040,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 3.2351498979776223
+              }
+            ]
+          },
+          {
+            "atMs": 17012.136291999996,
+            "stage": "playback",
+            "readDurationMs": 4.887415999997756,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.901060125,
+                "rssBytes": 223297536,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.0778303699602938
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 1.573028208,
+                "rssBytes": 1918058496,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 5.404860582566003
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 1.591040917,
+                "rssBytes": 1905623040,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 5.5032438974288835
+              }
+            ]
+          },
+          {
+            "atMs": 18013.195687999993,
+            "stage": "playback",
+            "readDurationMs": 4.9102920000004815,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.916673875,
+                "rssBytes": 222756864,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.5597226360782321
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 1.591297625,
+                "rssBytes": 1918058496,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 1.8250082935138856
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 1.637909125,
+                "rssBytes": 1906769920,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 4.681860855337316
+              }
+            ]
+          },
+          {
+            "atMs": 19015.7410005,
+            "stage": "playback",
+            "readDurationMs": 7.9742910000059055,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.930403917,
+                "rssBytes": 222855168,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.3695183478302966
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 1.672526458,
+                "rssBytes": 1918058496,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 8.1022605150328
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 1.714806042,
+                "rssBytes": 1906769920,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 7.670168723670489
+              }
+            ]
+          },
+          {
+            "atMs": 20015.85720849999,
+            "stage": "playback",
+            "readDurationMs": 7.199833000006038,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.947526083,
+                "rssBytes": 222543872,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.7120176498529642
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 1.697902458,
+                "rssBytes": 1918877696,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 2.5373051448437325
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 1.759628208,
+                "rssBytes": 1906786304,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 4.481695791095554
+              }
+            ]
+          },
+          {
+            "atMs": 21024.961270999993,
+            "stage": "playback",
+            "readDurationMs": 18.020959000001312,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 3.97365275,
+                "rssBytes": 222593024,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 2.5890954135366697
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 1.756499958,
+                "rssBytes": 1919598592,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 5.806883767252691
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 1.867531333,
+                "rssBytes": 1909276672,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 10.69296309566683
+              }
+            ]
+          },
+          {
+            "atMs": 22021.050104500013,
+            "stage": "playback",
+            "readDurationMs": 7.201832999999169,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 4.007679833,
+                "rssBytes": 223035392,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 3.4160691150845586
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 1.807993208,
+                "rssBytes": 1920106496,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 5.1695439471061
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 1.970959042,
+                "rssBytes": 1909276672,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 10.3833820359756
+              }
+            ]
+          },
+          {
+            "atMs": 23020.477437999987,
+            "stage": "playback",
+            "readDurationMs": 3.9668749999982538,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 4.022855542,
+                "rssBytes": 223019008,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.5184404599837367
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 1.846637375,
+                "rssBytes": 1920106496,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 3.86663099003595
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 1.997324667,
+                "rssBytes": 1909850112,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 2.6380732361669623
+              }
+            ]
+          },
+          {
+            "atMs": 24021.366813,
+            "stage": "playback",
+            "readDurationMs": 3.9554170000046724,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 4.0336935,
+                "rssBytes": 223412224,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.0828327556179336
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 1.868953542,
+                "rssBytes": 1920106496,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 2.229633719510686
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 2.021291042,
+                "rssBytes": 1909850112,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 2.3945078845501557
+              }
+            ]
+          },
+          {
+            "atMs": 25023.028854499993,
+            "stage": "playback",
+            "readDurationMs": 6.070790999991004,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 4.0512385,
+                "rssBytes": 223510528,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.7515887867455218
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 1.882362625,
+                "rssBytes": 1920106496,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 1.3386833527124418
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 2.043210375,
+                "rssBytes": 1909850112,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 2.188296260800276
+              }
+            ]
+          },
+          {
+            "atMs": 26022.746541999993,
+            "stage": "playback",
+            "readDurationMs": 2.919707999986713,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 4.093984167,
+                "rssBytes": 222871552,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 4.275773804392166
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 1.94676025,
+                "rssBytes": 1920565248,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 6.441581038847028
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 2.101892292,
+                "rssBytes": 1909866496,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 5.869848831698288
+              }
+            ]
+          },
+          {
+            "atMs": 27025.104125500002,
+            "stage": "playback",
+            "readDurationMs": 5.807874999998603,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 4.117048417,
+                "rssBytes": 223084544,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 2.3010001998952117
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 1.963653625,
+                "rssBytes": 1920794624,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 1.6853641133748
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 2.150327708,
+                "rssBytes": 1909866496,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 4.832149404294838
+              }
+            ]
+          },
+          {
+            "atMs": 28025.876833999995,
+            "stage": "playback",
+            "readDurationMs": 6.2480000000068685,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 4.131663167,
+                "rssBytes": 222986240,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.460346577786387
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 2.098718083,
+                "rssBytes": 1953824768,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 13.496017312706414
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 2.213952375,
+                "rssBytes": 1909882880,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 6.357554163858421
+              }
+            ]
+          },
+          {
+            "atMs": 29025.385521000004,
+            "stage": "playback",
+            "readDurationMs": 3.2528330000059213,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 4.157956417,
+                "rssBytes": 223739904,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 2.630617456554425
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 2.241400167,
+                "rssBytes": 1954349056,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 14.275222002147423
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 2.28421775,
+                "rssBytes": 1910063104,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 7.029991426177506
+              }
+            ]
+          },
+          {
+            "atMs": 30027.429271,
+            "stage": "playback",
+            "readDurationMs": 4.722041999993962,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 4.170668375,
+                "rssBytes": 223199232,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.2686030924298193
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 2.333814292,
+                "rssBytes": 1954365440,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 9.222563885059925
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 2.3285935,
+                "rssBytes": 1910063104,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 4.4285242036588235
+              }
+            ]
+          },
+          {
+            "atMs": 31027.626479500002,
+            "stage": "playback",
+            "readDurationMs": 2.813458000004175,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 4.18594025,
+                "rssBytes": 223068160,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.5268863850263183
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 2.465309292,
+                "rssBytes": 1954381824,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 13.146907318128147
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 2.392145583,
+                "rssBytes": 1910767616,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 6.353955246016837
+              }
+            ]
+          },
+          {
+            "atMs": 32028.249500499995,
+            "stage": "playback",
+            "readDurationMs": 2.6664999999920838,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 4.195057375,
+                "rssBytes": 223625216,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 0.9111448376321599
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 2.591813875,
+                "rssBytes": 1954365440,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 12.642581706102982
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 2.447963375,
+                "rssBytes": 1910800384,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 5.578303799588524
+              }
+            ]
+          },
+          {
+            "atMs": 33029.59864600001,
+            "stage": "playback",
+            "readDurationMs": 2.8363339999923483,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 4.2079305,
+                "rssBytes": 223313920,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.2855780681344138
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 2.622462083,
+                "rssBytes": 1954398208,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 3.060691481860271
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 2.485543375,
+                "rssBytes": 1911996416,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 3.7529367422823126
+              }
+            ]
+          },
+          {
+            "atMs": 34030.926146,
+            "stage": "playback",
+            "readDurationMs": 3.209833000000799,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 4.217236375,
+                "rssBytes": 224018432,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 0.9293537828532671
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 2.671502708,
+                "rssBytes": 1954398208,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 4.897560987788779
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 2.539747042,
+                "rssBytes": 1912209408,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 5.413180702617347
+              }
+            ]
+          },
+          {
+            "atMs": 35031.103688,
+            "stage": "playback",
+            "readDurationMs": 3.0897919999988517,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 4.228749125,
+                "rssBytes": 223870976,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.1510706366170795
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 2.7869145,
+                "rssBytes": 1954398208,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 11.539130519689236
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 2.566330292,
+                "rssBytes": 1943977984,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 2.6578531194414383
+              }
+            ]
+          },
+          {
+            "atMs": 36031.4768545,
+            "stage": "playback",
+            "readDurationMs": 4.185957999987295,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 4.240788167,
+                "rssBytes": 223870976,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.2034551108683382
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 2.823729792,
+                "rssBytes": 1954414592,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 3.680155889107429
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 2.586049042,
+                "rssBytes": 1943977984,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 1.9711394367953714
+              }
+            ]
+          },
+          {
+            "atMs": 37031.200792,
+            "stage": "playback",
+            "readDurationMs": 3.2975830000068527,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 4.255734,
+                "rssBytes": 223608832,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.494996012336698
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 2.83680075,
+                "rssBytes": 1954414592,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 1.3074567397762296
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 2.60638575,
+                "rssBytes": 1943977984,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 2.0342323752750735
+              }
+            ]
+          },
+          {
+            "atMs": 38031.017959000004,
+            "stage": "playback",
+            "readDurationMs": 4.744250000003376,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 4.273025292,
+                "rssBytes": 223444992,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.7294453996907055
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 2.869088792,
+                "rssBytes": 1954414592,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 3.2293946399101747
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 2.624196833,
+                "rssBytes": 1943977984,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 1.7814340049234432
+              }
+            ]
+          },
+          {
+            "atMs": 39031.8841255,
+            "stage": "playback",
+            "readDurationMs": 4.382207999995444,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 4.306136583,
+                "rssBytes": 223346688,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 3.308263592902669
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 2.89149325,
+                "rssBytes": 1954430976,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 2.2385068803302484
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 2.64320025,
+                "rssBytes": 1943977984,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 1.8986971121677974
+              }
+            ]
+          },
+          {
+            "atMs": 40032.52943800001,
+            "stage": "playback",
+            "readDurationMs": 4.608249999990221,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 4.317973125,
+                "rssBytes": 223117312,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 1.1828908657382067
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 2.925483292,
+                "rssBytes": 1954430976,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 3.396812194630624
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 2.681826375,
+                "rssBytes": 1943977984,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 3.8601215153345865
+              }
+            ]
+          },
+          {
+            "atMs": 41032.568813000005,
+            "stage": "drain",
+            "readDurationMs": 3.1192920000175945,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 4.323766708,
+                "rssBytes": 223543296,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 0.579335488665137
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 3.002537042,
+                "rssBytes": 1954447360,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 7.705071612805314
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 2.7107135,
+                "rssBytes": 1943977984,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 2.888598761423813
+              }
+            ]
+          },
+          {
+            "atMs": 42033.6203545,
+            "stage": "drain",
+            "readDurationMs": 2.9245839999930467,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 4.332586917,
+                "rssBytes": 223789056,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 0.8810943926807281
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 3.083441042,
+                "rssBytes": 1954447360,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 8.081901545126394
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 2.761390458,
+                "rssBytes": 1943994368,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 5.062372505222307
+              }
+            ]
+          },
+          {
+            "atMs": 43035.053146000006,
+            "stage": "drain",
+            "readDurationMs": 3.6724580000154674,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 4.337363875,
+                "rssBytes": 217759744,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 0.47701234077273297
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 3.536556,
+                "rssBytes": 1954496512,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 45.24666676046214
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 2.768788208,
+                "rssBytes": 1943994368,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 0.7387165731730443
+              }
+            ]
+          },
+          {
+            "atMs": 44036.0317295,
+            "stage": "drain",
+            "readDurationMs": 2.8669170000066515,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 4.342425417,
+                "rssBytes": 217497600,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 0.5056593700838166
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 3.871392292,
+                "rssBytes": 1954594816,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 33.450894706380325
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 2.777141125,
+                "rssBytes": 1943994368,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 0.8344750964394542
+              }
+            ]
+          },
+          {
+            "atMs": 45037.1525215,
+            "stage": "drain",
+            "readDurationMs": 3.557916000019759,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 4.344550208,
+                "rssBytes": 217563136,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 0.21224122173660298
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 3.892850208,
+                "rssBytes": 1954594816,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 2.143389306412497
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 2.782577458,
+                "rssBytes": 1943994368,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 0.5430246822802984
+              }
+            ]
+          },
+          {
+            "atMs": 45117.734833499984,
+            "stage": "drain",
+            "readDurationMs": 2.749207999993814,
+            "processes": [
+              {
+                "pid": 59371,
+                "ownSeconds": 4.347081125,
+                "rssBytes": 218005504,
+                "born": "150295064768163",
+                "lane": "harness",
+                "cpuPercent": 3.140784791580729
+              },
+              {
+                "pid": 60307,
+                "ownSeconds": 3.894152167,
+                "rssBytes": 1954594816,
+                "born": "150297296790906",
+                "lane": "remote",
+                "cpuPercent": 1.615688316314791
+              },
+              {
+                "pid": 60308,
+                "ownSeconds": 2.782878375,
+                "rssBytes": 1943994368,
+                "born": "150297296829074",
+                "lane": "me",
+                "cpuPercent": 0.3734281041727645
+              }
+            ]
+          }
+        ],
+        "classification": {
+          "rawFinalCount": 8,
+          "remoteAccepted": 4,
+          "meAccepted": 4,
+          "meEchoDropped": 0,
+          "gatedDrops": 0
+        },
+        "serverCpuByStage": {
+          "startup": {
+            "coveredMs": 821.022438,
+            "intervalPercent": {
+              "count": 1,
+              "mean": 136.04756073670183,
+              "p50": 136.04756073670183,
+              "p95": 136.04756073670183,
+              "max": 136.04756073670183
+            },
+            "timeWeightedCpuPercent": 136.04756073670183,
+            "residentSumBytes": {
+              "count": 1,
+              "mean": 3772366848,
+              "p50": 3772366848,
+              "p95": 3772366848,
+              "max": 3772366848
+            }
+          },
+          "playback": {
+            "coveredMs": 38026.53827100001,
+            "intervalPercent": {
+              "count": 38,
+              "mean": 8.527897783777222,
+              "p50": 6.517513517669638,
+              "p95": 19.853571476564834,
+              "max": 21.30521342832493
+            },
+            "timeWeightedCpuPercent": 8.528550011277988,
+            "residentSumBytes": {
+              "count": 38,
+              "mean": 3838369792,
+              "p50": 3828875264,
+              "p95": 3898408960,
+              "max": 3898408960
+            }
+          },
+          "drain": {
+            "coveredMs": 4085.166020499979,
+            "intervalPercent": {
+              "count": 5,
+              "mean": 19.618111519196805,
+              "p50": 13.144274050348702,
+              "p95": 45.985383333635184,
+              "max": 45.985383333635184
+            },
+            "timeWeightedCpuPercent": 23.592186833132523,
+            "residentSumBytes": {
+              "count": 5,
+              "mean": 3898540032,
+              "p50": 3898589184,
+              "p95": 3898589184,
+              "max": 3898589184
+            }
+          }
+        },
+        "lanes": {
+          "remote": {
+            "startupMs": 1822.4915000000037,
+            "initialPid": 60307,
+            "serverSpawnCount": 1,
+            "sessionStarts": 1,
+            "sameSessionAndPid": true,
+            "sourceFrames": 767,
+            "sourceSamples": 613600,
+            "firstProvisional": {
+              "observedAtMs": 1158.3376250000001,
+              "audioEndMs": 400,
+              "audioEndLatencyMs": 758.337875000012,
+              "sinceInputAcceptedMs": 808.6304999999993
+            },
+            "firstFinal": {
+              "observedAtMs": 17507.52820900001,
+              "audioEndMs": 12800,
+              "audioEndLatencyMs": 4707.5285,
+              "sinceInputAcceptedMs": 4758.442500000005
+            },
+            "provisionalEvents": 12,
+            "finalEventsDuringPlayback": 2,
+            "finalEventsAfterPlayback": 2,
+            "providerErrors": 0,
+            "partialRequestCount": 12,
+            "finalRequestCount": 4,
+            "requestFailures": 0,
+            "firstRequestMs": [
+              808.0165419999976
+            ],
+            "warmRequestMs": {
+              "count": 15,
+              "mean": 2808.2185387999975,
+              "p50": 2410.74570900001,
+              "p95": 6488.870874999993,
+              "max": 6488.870874999993
+            },
+            "requests": [
+              {
+                "isFinal": false,
+                "pid": 60307,
+                "ordinalOnPid": 1,
+                "elapsedMs": 808.0165419999976,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60307,
+                "ordinalOnPid": 2,
+                "elapsedMs": 1843.2190830000036,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60307,
+                "ordinalOnPid": 3,
+                "elapsedMs": 2016.4991670000018,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60307,
+                "ordinalOnPid": 4,
+                "elapsedMs": 2733.9564580000006,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60307,
+                "ordinalOnPid": 5,
+                "elapsedMs": 2874.480582999997,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60307,
+                "ordinalOnPid": 6,
+                "elapsedMs": 1965.4739169999957,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60307,
+                "ordinalOnPid": 7,
+                "elapsedMs": 2410.74570900001,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": true,
+                "pid": 60307,
+                "ordinalOnPid": 8,
+                "elapsedMs": 2502.803958000004,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60307,
+                "ordinalOnPid": 9,
+                "elapsedMs": 2106.6526250000024,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60307,
+                "ordinalOnPid": 10,
+                "elapsedMs": 2058.6001670000114,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60307,
+                "ordinalOnPid": 11,
+                "elapsedMs": 2486.028165999989,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60307,
+                "ordinalOnPid": 12,
+                "elapsedMs": 6488.870874999993,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": true,
+                "pid": 60307,
+                "ordinalOnPid": 13,
+                "elapsedMs": 3402.5718329999945,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60307,
+                "ordinalOnPid": 14,
+                "elapsedMs": 2391.240832999989,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": true,
+                "pid": 60307,
+                "ordinalOnPid": 15,
+                "elapsedMs": 5740.222832999978,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": true,
+                "pid": 60307,
+                "ordinalOnPid": 16,
+                "elapsedMs": 1101.9118749999907,
+                "ok": true,
+                "complete": true
+              }
+            ],
+            "dispatches": [
+              {
+                "isFinal": false,
+                "queueMs": 0.08629200000723358,
+                "elapsedMs": 808.5526249999966
+              },
+              {
+                "isFinal": false,
+                "queueMs": 9.125625000000582,
+                "elapsedMs": 1843.380833000003
+              },
+              {
+                "isFinal": false,
+                "queueMs": 252.91675000000396,
+                "elapsedMs": 2016.7502090000053
+              },
+              {
+                "isFinal": false,
+                "queueMs": 669.4113329999964,
+                "elapsedMs": 2734.317292000007
+              },
+              {
+                "isFinal": false,
+                "queueMs": 203.52720799999952,
+                "elapsedMs": 2874.70545899999
+              },
+              {
+                "isFinal": false,
+                "queueMs": 678.5027919999993,
+                "elapsedMs": 1965.7096670000028
+              },
+              {
+                "isFinal": false,
+                "queueMs": 244.2733329999901,
+                "elapsedMs": 2411.08670900001
+              },
+              {
+                "isFinal": true,
+                "queueMs": 2255.248667000007,
+                "elapsedMs": 2503.204083000004
+              },
+              {
+                "isFinal": false,
+                "queueMs": 308.3581669999985,
+                "elapsedMs": 2107.0298329999932
+              },
+              {
+                "isFinal": false,
+                "queueMs": 15.778999999994994,
+                "elapsedMs": 2058.9232090000005
+              },
+              {
+                "isFinal": false,
+                "queueMs": 474.2925000000105,
+                "elapsedMs": 2486.2705419999984
+              },
+              {
+                "isFinal": false,
+                "queueMs": 560.1560000000027,
+                "elapsedMs": 6489.51225
+              },
+              {
+                "isFinal": true,
+                "queueMs": 4999.518750000003,
+                "elapsedMs": 3402.821333
+              },
+              {
+                "isFinal": false,
+                "queueMs": 602.8686250000028,
+                "elapsedMs": 2391.447916999983
+              },
+              {
+                "isFinal": true,
+                "queueMs": 1743.7200830000074,
+                "elapsedMs": 5740.440666999988
+              },
+              {
+                "isFinal": true,
+                "queueMs": 3833.6438749999797,
+                "elapsedMs": 1102.0890420000069
+              }
+            ]
+          },
+          "me": {
+            "startupMs": 1821.7460830000055,
+            "initialPid": 60308,
+            "serverSpawnCount": 1,
+            "sessionStarts": 1,
+            "sameSessionAndPid": true,
+            "sourceFrames": 1918,
+            "sourceSamples": 613600,
+            "firstProvisional": {
+              "observedAtMs": 6315.113083000004,
+              "audioEndMs": 4260,
+              "audioEndLatencyMs": 2055.113790999996,
+              "sinceInputAcceptedMs": 2075.8914579999982
+            },
+            "firstFinal": {
+              "observedAtMs": 20894.006290999998,
+              "audioEndMs": 18200,
+              "audioEndLatencyMs": 2694.006540999995,
+              "sinceInputAcceptedMs": 2714.3566250000003
+            },
+            "provisionalEvents": 18,
+            "finalEventsDuringPlayback": 3,
+            "finalEventsAfterPlayback": 1,
+            "providerErrors": 0,
+            "partialRequestCount": 18,
+            "finalRequestCount": 4,
+            "requestFailures": 0,
+            "firstRequestMs": [
+              2075.587541000001
+            ],
+            "warmRequestMs": {
+              "count": 21,
+              "mean": 1622.5576924761913,
+              "p50": 1567.6090000000113,
+              "p95": 2231.9038750000036,
+              "max": 2570.368042000002
+            },
+            "requests": [
+              {
+                "isFinal": false,
+                "pid": 60308,
+                "ordinalOnPid": 1,
+                "elapsedMs": 2075.587541000001,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60308,
+                "ordinalOnPid": 2,
+                "elapsedMs": 1694.6273749999964,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60308,
+                "ordinalOnPid": 3,
+                "elapsedMs": 2104.4890000000014,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60308,
+                "ordinalOnPid": 4,
+                "elapsedMs": 1764.6820829999924,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60308,
+                "ordinalOnPid": 5,
+                "elapsedMs": 2015.7347089999967,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60308,
+                "ordinalOnPid": 6,
+                "elapsedMs": 2231.9038750000036,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60308,
+                "ordinalOnPid": 7,
+                "elapsedMs": 2192.2945000000036,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": true,
+                "pid": 60308,
+                "ordinalOnPid": 8,
+                "elapsedMs": 2570.368042000002,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60308,
+                "ordinalOnPid": 9,
+                "elapsedMs": 1488.6033749999915,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60308,
+                "ordinalOnPid": 10,
+                "elapsedMs": 1529.7677079999994,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60308,
+                "ordinalOnPid": 11,
+                "elapsedMs": 1568.3450840000005,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60308,
+                "ordinalOnPid": 12,
+                "elapsedMs": 1179.7352920000121,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60308,
+                "ordinalOnPid": 13,
+                "elapsedMs": 1210.3292079999956,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60308,
+                "ordinalOnPid": 14,
+                "elapsedMs": 1226.3974589999998,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60308,
+                "ordinalOnPid": 15,
+                "elapsedMs": 1544.0551669999986,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": true,
+                "pid": 60308,
+                "ordinalOnPid": 16,
+                "elapsedMs": 1742.866875000007,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": true,
+                "pid": 60308,
+                "ordinalOnPid": 17,
+                "elapsedMs": 1021.5918330000131,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60308,
+                "ordinalOnPid": 18,
+                "elapsedMs": 1567.6090000000113,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60308,
+                "ordinalOnPid": 19,
+                "elapsedMs": 1399.1578749999899,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60308,
+                "ordinalOnPid": 20,
+                "elapsedMs": 1689.3116659999941,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": false,
+                "pid": 60308,
+                "ordinalOnPid": 21,
+                "elapsedMs": 1200.1293750000186,
+                "ok": true,
+                "complete": true
+              },
+              {
+                "isFinal": true,
+                "pid": 60308,
+                "ordinalOnPid": 22,
+                "elapsedMs": 1131.7120409999916,
+                "ok": true,
+                "complete": true
+              }
+            ],
+            "dispatches": [
+              {
+                "isFinal": false,
+                "queueMs": 0.04124999999476131,
+                "elapsedMs": 2075.8553750000137
+              },
+              {
+                "isFinal": false,
+                "queueMs": 476.18020900001284,
+                "elapsedMs": 1695.2470829999947
+              },
+              {
+                "isFinal": false,
+                "queueMs": 572.2393329999904,
+                "elapsedMs": 2104.709208
+              },
+              {
+                "isFinal": false,
+                "queueMs": 275.8089580000087,
+                "elapsedMs": 1765.2837089999957
+              },
+              {
+                "isFinal": false,
+                "queueMs": 441.4125410000124,
+                "elapsedMs": 2016.1982499999867
+              },
+              {
+                "isFinal": false,
+                "queueMs": 57.327917000002344,
+                "elapsedMs": 2233.301707999999
+              },
+              {
+                "isFinal": false,
+                "queueMs": 690.8487090000126,
+                "elapsedMs": 2193.0809579999914
+              },
+              {
+                "isFinal": true,
+                "queueMs": 143.34333299999707,
+                "elapsedMs": 2571.0171249999985
+              },
+              {
+                "isFinal": false,
+                "queueMs": 134.3106659999903,
+                "elapsedMs": 1488.8287500000006
+              },
+              {
+                "isFinal": false,
+                "queueMs": 23.047292000002926,
+                "elapsedMs": 1529.9758750000037
+              },
+              {
+                "isFinal": false,
+                "queueMs": 753.6217499999912,
+                "elapsedMs": 1568.6141250000073
+              },
+              {
+                "isFinal": false,
+                "queueMs": 721.7662080000009,
+                "elapsedMs": 1179.9653749999998
+              },
+              {
+                "isFinal": false,
+                "queueMs": 302.6927080000023,
+                "elapsedMs": 1210.7499169999937
+              },
+              {
+                "isFinal": false,
+                "queueMs": 712.8708329999936,
+                "elapsedMs": 1226.6213750000024
+              },
+              {
+                "isFinal": false,
+                "queueMs": 340.0379159999866,
+                "elapsedMs": 1544.3502500000031
+              },
+              {
+                "isFinal": true,
+                "queueMs": 224.59395799999766,
+                "elapsedMs": 1743.291624999998
+              },
+              {
+                "isFinal": true,
+                "queueMs": 467.30187500000466,
+                "elapsedMs": 1021.7725829999981
+              },
+              {
+                "isFinal": false,
+                "queueMs": 208.9060829999944,
+                "elapsedMs": 1567.8085839999985
+              },
+              {
+                "isFinal": false,
+                "queueMs": 177.11654099999578,
+                "elapsedMs": 1399.4865420000133
+              },
+              {
+                "isFinal": false,
+                "queueMs": 775.8599159999867,
+                "elapsedMs": 1689.497583999997
+              },
+              {
+                "isFinal": false,
+                "queueMs": 66.14891600000556,
+                "elapsedMs": 1200.3686249999737
+              },
+              {
+                "isFinal": true,
+                "queueMs": 915.0388340000063,
+                "elapsedMs": 1131.961249999993
+              }
+            ]
+          }
+        },
+        "limitations": [
+          "Process-cold startup only; model SHA verification warms filesystem cache. Fixed base-then-large order is not a controlled thermal crossover.",
+          "Warm means subsequent HTTP requests on the same PID; HTTP duration includes response JSON, excludes WAV/FormData preparation. Dispatch duration includes that preparation.",
+          "Audio-end latency uses first delivered frame as audio-clock origin; frame delivery precedes nominal frame end by up to one cadence. sinceInputAcceptedMs is a separate observed wall interval.",
+          "CPU 100% means one core. Samples cover the two Whisper servers and diagnostic Node, not GPU, OS offload, capture/AEC, translation, minutes, or installed-app rendering.",
+          "RSS is per-process resident memory and may double-count shared pages; it is not unique physical-memory or GPU footprint.",
+          "AEC is replayed once before timing. No physical tap/mic/real-time AEC here. This is model comparison, not full-app performance acceptance.",
+          "lanes uses the same post-recognition gate/echo classification as the owner review UI; rawLanes retains unfiltered finals in memory. First-event latency is before this offline classification, not UI paint latency.",
+          "Owner quality review is not an automatic semantic reference or a digest baseline update."
+        ],
+        "performanceQualified": false,
+        "contentFieldsEmitted": 0
+      }
+    }
+  ],
+  "harnessSha256": "ead9452d3bfb15af4de3f47136534ec36c0bf03abe770e226c0d0898c667b6e7",
+  "apiReference": {
+    "remote": {
+      "model": "gpt-transcribe",
+      "audioSha256": "f72d101e24a5edf6cb94f9e1c70aa4a88d9aa64fe5d160f2fef08cdb46821632",
+      "textSha256": "0d724d585f41deac54bd7ffc5ff2b0b1c9f698234787f2e940b7db706f1d268b",
+      "characters": 391,
+      "requestMs": 2850.5438329999997,
+      "usage": {
+        "type": "duration",
+        "seconds": 39
+      }
+    },
+    "me": {
+      "model": "gpt-transcribe",
+      "audioSha256": "d5395aca5d38b957da9bc778d2b7f548f7a7fe7ca92f2299f4f7b2a4a840a800",
+      "textSha256": "9e15c4596a95856b276f3142fde47c96a6278b550441f1a7d65d344c3b3463a0",
+      "characters": 231,
+      "requestMs": 2351.3345420000005,
+      "usage": {
+        "type": "duration",
+        "seconds": 39
+      }
+    }
+  },
+  "measuredAt": "2026-09-11",
+  "sourceState": "bd97534 with temperature fallback restoration in working tree",
+  "host": "M5 Max / 18 cores / 128 GB; not ordinary Mac qualification"
+}

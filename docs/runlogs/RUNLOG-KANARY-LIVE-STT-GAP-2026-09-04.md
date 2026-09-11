@@ -1193,3 +1193,88 @@ OWNERはモデル名と出力を画面で比較してフィードバックする
 ファイル・ログ・外部送信には出さない。評価は出力全体のdigestに束縛する。
 base修正後の認識・訳は、直前の正規native録音診断と全4digestが一致した。
 OWNER評価が未入力の段階では意味品質の合格や期待digest更新を行わない。
+
+### 2026-09-11 OWNER比較による温度fallback無効化の撤回
+
+OWNERはローカル比較画面を確認し、base旧設定は比較的良く、修正後は明確におかしいと指摘した。
+実査で38.35秒double-talkのremote 25.7–34.75秒に数字の長い反復を確認した。
+同じ入力・同じモデル・同じstreaming処理で、比較の変更点はHTTP temperature_inc=0.2対0。
+修正後remote全体のdigestは99bb7be9f66c29c08e3ebad107c8825bd3811b6b7ea870fee466eb4a597c9436、
+修正前は1996c269723d636445a508fb6532b3e6f8c205049be57912e7ae07bfe2e63d37。
+日本語側は両設定で同じ誤認識があり、fallback復旧だけでbase品質が十分とは判定しない。
+
+vendor whisper.cpp 6872–6881/7572–7590では、最後の温度候補で失敗・低信頼判定を省略する。
+候補を1つにした変更は、失敗結果を初回から採用させた。これはモデルの再読込削減ではない。
+独立レビューも同じ因果と復旧方針を確認した。f6fd9cの一律無効化を撤回し、初回・transport
+retryとも0.2を明示する。無効な起動flagは戻さず、PCMコピー削減・不要partial抑制は維持する。
+初回比較で内容を確認せず設定一致を品質保証として扱った判断を訂正する。
+
+OWNERは今回の保持録音をOpenAI APIで認識した結果を比較基準に使うこと、large-v3-turboを
+比較して精度・速度・計算負荷次第で採用することを明示した。API送信はこの試験音声に限定し、
+キー・音声・本文はGit/診断ログへ保存しない。生成本文は限定localhost画面で確認し、モデル名・
+同一入力・処理時間・誤り指標を区別する。API基準は人手確定ではなく、OWNER指定の機械参照である。
+largeを取得して比較することと、既定・配布へ採用することは別判断とする。
+
+復元の実multipart/実モデル証跡テストは変更前4件RED、復元後13件PASS。
+localhost/子processを含む常駐・回帰関連22件もPASS（sandbox内のsocket起動不能は権限を揃えて再実行）。
+独立レビューで本体のblockerなし。比較UIは未完の測定をcomplete表示しないよう訂正した。
+
+[38秒のbase/large/OpenAI比較証跡](../../test-results/runtime-audio/recorded-base-large-openai-comparison-20260911.json)
+では、OpenAI gpt-transcribeに同じremote原PCMとAEC後me PCMを全文送信した。応答は2.851/2.351秒。
+英語はNFKC・大小文字・句読点・0〜20の数詞/数字表記を正規化した単語誤り率、日本語はNFKCと
+句読点/空白除去後の文字誤り率で比較した（前者69語、後者218文字）。人手確定・意味誤り率ではない。
+
+| 38秒double-talk | base回復あり | large-v3-turbo回復あり | Apple SpeechAnalyzer |
+|---|---:|---:|---:|
+| 英語 単語誤り率 | 0% | 7.25% | 1.45% |
+| 日本語 文字誤り率 | 35.78% | 15.60% | 11.47% |
+| 2レーン起動（process cold） | 0.416秒 | 1.823秒 | 今回速度未測定 |
+| 2サーバCPU平均（1コア=100%） | 30.33% | 8.53% | 今回速度未測定 |
+| 2サーバRSS最大 | 0.629 GiB | 3.631 GiB | 今回速度未測定 |
+| 相手の初回確定・音声末尾から | 0.093秒 | 4.708秒 | 今回速度未測定 |
+| 自分の初回確定・音声末尾から | 0.197秒 | 2.694秒 | 今回速度未測定 |
+
+再試行無効baseは英語153.62%（大量挿入）、日本語35.78%。復元後のbaseは旧設定の全体本文と
+完全一致し、反復破綻が解消した。largeは日本語を改善するが依然重要語を崩し、Appleを上回らない。
+large英語の誤りは区間末尾の余分な語と次区間の数詞の重複を含む。
+両モデルは同じ入力・VAD・partial cadenceで、各レーン1session/1PID、model reloadなし。
+相手partial要求はbase44回/large12回、自分は43回/18回で、処理時間中の古いpartialは既存schedulerが
+最新へ畳む。CPUはGPUを含まず、要求件数も違うため、largeの方が軽いと結論しない。
+この試験はremote auto、me ja。Apple比較列はremote enを指定していたため、この差も解釈に含める。
+モデル検証でOS page cacheを暖めたprocess cold測定であり、disk cold・普通のMac・アプリ全体の
+CPU10%を証明しない。GPU/キャプチャ/AEC/翻訳/UI込みの製品性能は別途実appで測る。
+
+### 2026-09-11 未使用の応答用言語確率計算を除去
+
+独立レビューが、verbose_json既定応答が認識後に全言語の確率を求めるため追加encode+
+SOT 1 token decodeを行う点を確認した。server.cpp 624–626/1067–1069、whisper.cpp 4035–4078。
+consumerは認識済みのtext/languageだけを使い、追加のdetected_language/確率は未使用。
+初回・transport retryとも`no_language_probabilities=true`を指定した。認識本体の言語検出と
+温度fallbackは保持する。独立ソースレビューでblockerなし、5件RED→37関連テストPASS、型PASS。
+
+[一因子比較証跡](../../test-results/runtime-audio/recorded-language-probabilities-off-20260911.json)
+は元のremote auto/me ja・同じPCMで確率計算だけを外した。base両レーン確定本文は完全一致。
+largeの日本語CERは15.60%のまま、英語WERは7.25%→4.35%（サンプリングと処理順の差を含むため、
+応答用確率省略による精度改善とは主張しない）。
+相手の後続HTTP認識時間中央値はbase84→66ms、large2411→1241ms。large相手の初回finalは
+音声末尾から4.708→1.914秒。large相手partial要求12→24、自分18→33に増え、CPU平均も
+8.53→12.09%となった。速く処理できて速報の更新回数が戻ったため、CPU増を退行とは扱わない。
+この追加解析を止める変更を採用する。OpenAIの参照本文は同じものをメモリ内で引き継ぎ、
+再送していない（現行API確認はroot情報源台帳SRC-75）。
+
+全体テストは290ファイルのうち289/2782テストPASS、1件だけ子shellのNode18でpackagingに
+失敗した。PATHを製品指定Node20へ揃えた当該packagingを含む37関連テストでPASSを確認した。
+文書checkerは既存serverの見出し切れ1件のみで、engineの変更に起因する新規違反なし。
+
+[製品のexact言語条件（相手en/自分ja）の追試](../../test-results/runtime-audio/recorded-base-large-exact-language-20260911.json)
+でもbase英語WER0%/日本語CER35.78%、large英語4.35%/日本語15.60%を維持した。
+large相手の後続HTTP認識中央値はautoの1241→696ms、初回finalは音声末尾から1.524秒。
+baseは相手55ms/自分95ms、largeは相手696ms/自分732ms。両レーンのfinal4本ずつを保持し、
+各1PIDのまま再起動・再読込なし。日本語側も同時実行相手の軽量化で改善しうるので、ここから
+単独decoder固有の速度比までは主張しない。
+
+採用判断: Apple SpeechAnalyzer優先を維持し、Whisperはbase縮退を維持する。今回の日本語で
+baseが十分とする判断は撤回する。largeは改善するがAppleを上回らず、最適化後も待ち時間と
+メモリの費用があるため既定download・bundleへは戻さない。比較用large1コピーだけを保持する。
+Appleが使える場合の速報と確定はAppleに任せ、今回採用した省略は未使用計算だけである。
+実appの性能・議事録の最終確定は、別の保持録音による180秒/長時間試験で確認する。

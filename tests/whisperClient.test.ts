@@ -6,7 +6,7 @@ vi.mock('../src/main/helperProcesses', () => helper)
 import { inferWav } from '../src/main/pipeline/stt/whisperClient'
 
 describe('S1-5 whisper inference deadline', () => {
-  it('初回と再試行の実送信multipartで温度fallbackを明示的に無効化する', async () => {
+  it('初回と再試行の実送信multipartで失敗デコードを回復する温度fallbackを保持する', async () => {
     const bodies: string[] = []
     const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
       const request = new Request(url, init)
@@ -23,7 +23,8 @@ describe('S1-5 whisper inference deadline', () => {
       expect(bodies).toHaveLength(2)
       for (const body of bodies) {
         expect(body).toContain('name="temperature"\r\n\r\n0\r\n')
-        expect(body).toContain('name="temperature_inc"\r\n\r\n0\r\n')
+        expect(body).toContain('name="temperature_inc"\r\n\r\n0.2\r\n')
+        expect(body).toContain('name="no_language_probabilities"\r\n\r\ntrue\r\n')
         expect(body).toContain('name="language"\r\n\r\nauto\r\n')
       }
     } finally {

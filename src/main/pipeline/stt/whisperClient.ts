@@ -33,11 +33,12 @@ export async function inferWav(
   const post = async (): Promise<Response> => {
     const form = new FormData()
     form.append('file', new Blob([wav as unknown as BlobPart], { type: 'audio/wav' }), 'audio.wav')
-    // verbose_jsonで検出言語も受け取る(実測+数ms。言語混在会議の要)
+    // Keep the recognized language, but avoid an unused second encode for response probabilities.
     form.append('response_format', 'verbose_json')
+    form.append('no_language_probabilities', 'true')
     form.append('temperature', '0')
-    // The bundled server parses --no-fallback but only temperature_inc reaches the decoder.
-    form.append('temperature_inc', '0')
+    // Preserve recovery from failed/repetitive decoding; disabling it corrupted retained audio.
+    form.append('temperature_inc', '0.2')
     form.append('language', language)
     return fetch(`http://127.0.0.1:${port}/inference`, {
       method: 'POST',

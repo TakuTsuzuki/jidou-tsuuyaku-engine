@@ -235,9 +235,17 @@ fetch開始を同期実行するため、同じbatchの他レーン受付を遅�
 未指定のHTTP `temperature_inc`は既定0.2のままdecoderへ渡る。
 低信頼時は温度を上げて再認識し、decoder 0の乱数状態が次のrequestへ持ち越される。
 no_contextが消すのはprompt履歴であり、この状態ではない。
-各postへ`temperature_inc=0`を明示し、効かない起動flagを除去する。初回とtransport再試行の
-実multipartで検証する。旧reportの`temperatureFallback:false`は起動意図だけだった。
+無効flagは除去するが、再現性・速度を理由に回復処理まで止めない。一律`temperature_inc=0`は
+OWNERの38秒録音で数字の大量反復を起こした。最後の温度候補では失敗判定を省略するため、
+候補を1件にすると最初から失敗結果を採用する。`temperature_inc=0.2`を明示して標準の探索を
+保持し、初回とtransport再試行の実multipartで検証する。旧reportの`temperatureFallback:false`は
+起動意図だけだった。設定の再現性は意味品質の代替ではない。
 応答のtemperatureも開始温度なので、再試行されなかった証明に使わない。
+
+さらに`verbose_json`は既定で応答用の言語確率を再解析し、`whisper_lang_auto_detect`内で
+encode+1 token decodeを追加実行していた。consumerが使うのは既に確定した`language`だけで、
+`detected_language`と確率分布は読んでいない。`no_language_probabilities=true`で応答用の
+未使用計算を省く。認識前のauto言語検出・失敗時fallback・確定本文の探索は保持する。
 
 ---
 

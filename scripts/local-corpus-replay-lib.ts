@@ -39,7 +39,8 @@ export interface WhisperReplayEvidence {
     readonly threads: number
     readonly beamSize: 1
     readonly temperature: 0
-    readonly temperatureFallback: false
+    readonly temperatureFallback: true
+    readonly noLanguageProbabilities: true
   }
 }
 
@@ -57,7 +58,7 @@ export async function readWhisperReplayEvidence(
   return {
     modelSha256: hash.digest('hex'),
     // serverPoolの起動引数・whisperClientのrequestと一致することを実呼出しのmockで検査する。
-    decoder: { threads: cfg.threads, beamSize: 1, temperature: 0, temperatureFallback: false }
+    decoder: { threads: cfg.threads, beamSize: 1, temperature: 0, temperatureFallback: true, noLanguageProbabilities: true }
   }
 }
 

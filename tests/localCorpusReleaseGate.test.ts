@@ -96,7 +96,7 @@ describe('S63 owner local corpus release gate', () => {
     const first = await readWhisperReplayEvidence(model, cfg)
     expect(first).toEqual({
       modelSha256: sha256('synthetic model bytes'),
-      decoder: { threads: 3, beamSize: 1, temperature: 0, temperatureFallback: false }
+      decoder: { threads: 3, beamSize: 1, temperature: 0, temperatureFallback: true, noLanguageProbabilities: true }
     })
     expect(JSON.stringify(first)).not.toContain(root)
     writeFileSync(model, 'different model bytes')
@@ -135,6 +135,7 @@ describe('S63 owner local corpus release gate', () => {
     const form = fetchMock.mock.calls[2][1].body as FormData
     expect(form.get('temperature')).toBe(String(evidence.decoder.temperature))
     expect(form.get('temperature_inc')).toBe(evidence.decoder.temperatureFallback ? '0.2' : '0')
+    expect(form.get('no_language_probabilities')).toBe(String(evidence.decoder.noLanguageProbabilities))
     expect(form.get('language')).toBe('zh')
     expect(form.get('response_format')).toBe('verbose_json')
   })
@@ -161,7 +162,7 @@ describe('S63 owner local corpus release gate', () => {
         status: 'RED', profile, manifestSha256: null, scenarios: [],
         whisper: {
           modelSha256: sha256('synthetic model bytes'),
-          decoder: { threads: config.localWhisper.threads, beamSize: 1, temperature: 0, temperatureFallback: false }
+          decoder: { threads: config.localWhisper.threads, beamSize: 1, temperature: 0, temperatureFallback: true, noLanguageProbabilities: true }
         },
         contentFieldsEmitted: 0, externalTransmissions: 0
       })
