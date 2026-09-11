@@ -25,6 +25,7 @@ export class InferenceScheduler {
   private finals: InferenceJob[] = []
   private pendingPartial: InferenceJob | null = null
   private running = false
+  private dispatch: ReturnType<typeof setImmediate> | null = null
   private closed = false
   private drainWaiters: Array<() => void> = []
 
@@ -38,14 +39,14 @@ export class InferenceScheduler {
     if (this.closed) return
     this.finals.push(job)
     this.pendingPartial = null // finalが確定した発話のpartialは意味を失う
-    void this.pump()
+    this.scheduleDispatch()
   }
 
   /** 保留partialは最新1件のみ保持する。 */
   offerPartial(job: InferenceJob): void {
     if (this.closed) return
     this.pendingPartial = job
-    void this.pump()
+    this.scheduleDispatch()
   }
 
   /**
@@ -61,6 +62,8 @@ export class InferenceScheduler {
 
   close(): void {
     this.closed = true
+    if (this.dispatch !== null) clearImmediate(this.dispatch)
+    this.dispatch = null
     this.finals = []
     this.pendingPartial = null
     this.resolveDrainWaiters()
@@ -69,6 +72,15 @@ export class InferenceScheduler {
   /** 復帰通知用: 未実行finalの数 */
   get pendingFinals(): number {
     return this.finals.length
+  }
+
+  /** 入力callbackを戻してからWAV/requestを準備し、同batchのfinalを先に選ぶ。 */
+  private scheduleDispatch(): void {
+    if (this.running || this.dispatch !== null) return
+    this.dispatch = setImmediate(() => {
+      this.dispatch = null
+      void this.pump()
+    })
   }
 
   private async pump(): Promise<void> {

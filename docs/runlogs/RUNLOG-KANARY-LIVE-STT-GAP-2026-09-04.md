@@ -891,3 +891,27 @@ Stop境界の独立レビューでは、close timeout後のlate partialとaccept
 全体検査は287 files / 2725 PASS / 既存skip7、型検査PASS（`/tmp/performance-final-tests-green.log`、`/tmp/performance-final-types-green.log`）。
 
 baseの独立再生は6つの本文/翻訳digest全てが有限allowlistへ一致し、件数・フレーム・漏れ・翻訳失敗は全条件を満たした。一方double-talkの同期投入walltime差7.023msが既存上限5msを超えてrun全体はRED（`/tmp/base-final-independent-corpus-20260911.log`）。基準を緩めず、計測実装と再試験を確認する。入力内容の正確性をこのdigest一致だけで保証しない。
+
+### 2026-09-11 Whisper推論準備を入力受付から分離
+
+独立コーパスのclock指標は、同音声offsetのremote送信直前とme送信直前のwalltime差だった。
+AECは事前一括処理でPCM長一致を確認するため、この値は物理captureのclock差ではない。
+7.023msの単発ピーク原因は未特定だが、音声時計駆動へ変えたpartialがsendAudio内で
+既存schedulerのpumpを直接起動し、WAV/Blob/FormData/fetch開始まで同期実行する経路を確認した。
+
+S1-10/AP-03に従い、既存schedulerのdispatchだけを重複しないsetImmediate予約へ移した。
+新しいキューは追加せず、同batchのfinalは最新partialより先に選び、PCM snapshotとfinal FIFOを保持する。
+drainはdispatch前の受理済みジョブも待ち、closeは未開始予約を取り消す。
+入力時計・計測器・上限5ms・モデル・decoder・partial窓/頻度は変更していない。
+
+3反例を旧コードでREDにした後、入力中WAV生成0とPCM全量保持、同batch final優先、
+dispatch前drain/closeを確認した。関連38テストPASS。
+証拠は `/tmp/whisper-dispatch-red.log`、`/tmp/whisper-dispatch-counterexamples-green.log`、
+`/tmp/whisper-dispatch-green.log`。fake timerの回帰は明示dispatchを進めてから停止完了を待つ。
+この変更単独でCPU低下やclock受入の達成は主張しない。主担当が同条件base60秒とOWNERgateを再測定する。
+
+全体回帰は287 files / 2728 PASS / 既存skip7（`/tmp/whisper-dispatch-full-tests-escalated.log`）。
+通常sandbox試行はOS登録/Swift ModuleCache権限で中断し、許可されたnative fixture権限で再実行した。
+製品型検査と変更テストを含めた型検査もPASS（`/tmp/whisper-dispatch-types.log`、
+`/tmp/whisper-dispatch-test-types.log`）。root文書検査は既知server anchor1件、worktree合成検査は
+同件と既存のソース参照8件で停止し、この差分での新規違反はない。製品app・音声再生は実行していない。

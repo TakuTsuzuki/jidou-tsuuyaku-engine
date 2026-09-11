@@ -198,6 +198,21 @@ final・音声再開・同じ長さの次発話は抑止しない。Appleとclou
 **前提**: 音声時刻はセッション内で受信PCMから単調に進む。入力を間引いたり、
 推論頻度のために確定結果を破棄したりしない。負荷に応じた頻度調整は別途実測して判断する。
 
+### 入力駆動への変更で推論準備まで同期実行する（2026-09-11）
+
+**根因**: partialの契機をタイマーから入力フレームへ移すと、schedulerの直接pumpも
+`sendAudio`の同期処理へ移る。async関数でも最初のawaitまではWAVコピー・Blob/FormData・
+fetch開始を同期実行するため、同じbatchの他レーン受付を遅らせ得る。
+
+**対処と範囲**: S1-10の共通InferenceSchedulerがdispatchを1件だけ予約し、入力callbackを
+戻してから推論準備を始める。final優先・PCM snapshot・drain/closeの保証は維持する。
+同schedulerを使うremote/my/逐次・同時通訳へ共通適用し、Apple/cloudは対象外。
+
+**証拠と限界**: 同batch final優先、dispatch前drain/close、入力中WAV生成0とPCM全量保持の
+3反例を修正前REDで確認した。独立コーパスで観測した7.023msは物理音声clock差ではなく
+同offsetのsendAudio開始時刻差であり、当該ピークの原因までは特定していない。
+性能と既存clock基準の受入は同条件の実再生で確認し、計測や閾値の変更で合格させない。
+
 ---
 
 ## AP-04

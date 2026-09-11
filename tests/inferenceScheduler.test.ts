@@ -34,9 +34,47 @@ function deferredRunner(): {
   }
 }
 
-const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
+const flush = (): Promise<void> => new Promise((r) => setImmediate(r))
 
 describe('S1-10: InferenceScheduler(final絶対保証+partial畳み込み)', () => {
+  it('入力を同期で塞がず、同batchのfinalがpartialに優先し、dispatch前のdrainも待つ', async () => {
+    const r = deferredRunner()
+    const s = new InferenceScheduler(r.run, vi.fn())
+    const complete = job('u0', true, { pcm: new Int16Array([11, 22, 33]) })
+    s.offerPartial(job('u0', false))
+    s.submitFinal(complete)
+    expect(r.started).toHaveLength(0)
+    let drained = false
+    const terminal = s.drain().then(() => { drained = true })
+    await Promise.resolve()
+    expect(drained).toBe(false)
+    await flush()
+    expect(r.started).toEqual([complete])
+    expect([...r.started[0].pcm]).toEqual([11, 22, 33])
+    expect(drained).toBe(false)
+    r.resolveNext()
+    await terminal
+    expect(drained).toBe(true)
+    s.close()
+  })
+
+  it('同batchのpartialは最新だけ実行し、closeは未開始dispatchを取り消す', async () => {
+    const r = deferredRunner()
+    const s = new InferenceScheduler(r.run, vi.fn())
+    s.offerPartial(job('u0', false, { voicedSamples: 100 }))
+    s.offerPartial(job('u0', false, { voicedSamples: 200 }))
+    await flush()
+    expect(r.started.map(j => j.voicedSamples)).toEqual([200])
+    r.resolveNext()
+    await s.drain()
+    s.submitFinal(job('u0', true))
+    const terminal = s.drain()
+    s.close()
+    await terminal
+    await flush()
+    expect(r.started).toHaveLength(1)
+  })
+
   it('推論実行中に投入されたfinalは失われず、現行完了後に実行される', async () => {
     const r = deferredRunner()
     const s = new InferenceScheduler(r.run, vi.fn())
