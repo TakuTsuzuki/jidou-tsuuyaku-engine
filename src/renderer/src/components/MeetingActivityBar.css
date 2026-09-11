@@ -2,9 +2,7 @@
 .meeting-activity { box-sizing: border-box; width: 100%; height: 100%; display: grid; place-items: center; padding: 0; background: #101114f5; border: 1px solid #ffffff50; border-radius: 50%; cursor: pointer; }
 .meeting-activity:hover { background: #292b30; border-color: #ffffff90; }
 .meeting-activity:focus-visible { outline: 2px solid #e4d4b4; outline-offset: -3px; }
-.activity-orbit { box-sizing: border-box; width: 18px; height: 18px; border: 2px solid #d7c9ad40; border-top-color: #e4d4b4; border-right-color: #e4d4b4; border-radius: 50%; animation: activity-orbit 2.4s linear infinite; }
-@keyframes activity-orbit { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .activity-orbit { animation: none; } }
+.activity-orbit { box-sizing: border-box; width: 18px; height: 18px; border: 2px solid #d7c9ad40; border-top-color: #e4d4b4; border-right-color: #e4d4b4; border-radius: 50%; }
 @media (prefers-contrast: more) { .meeting-activity { background: #000; border-color: #fff; } .activity-orbit { border-top-color: #fff; border-right-color: #fff; } }
 .activity-idle { box-sizing: border-box; width: 100%; height: 100%; overflow: auto; overscroll-behavior: contain; padding: 18px; border: 1px solid #ffffff50; border-radius: 14px; color: #f2f0ea; background: #18191dfb; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; text-align: start; line-height: 1.5; overflow-wrap: anywhere; }
 .activity-idle-brand { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 13px; font-weight: 600; }

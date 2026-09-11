@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 vi.mock('electron', () => ({ app: { getPath: () => '/tmp' } }))
 vi.mock('../src/main/pipeline/llm', () => import('./helpers/llmMock'))
 vi.mock('../src/main/settings', () => import('./helpers/settingsMock'))
+import { ContextStore } from '../src/main/pipeline/context/ContextStore'
 import { ListenPipeline } from '../src/main/listen'
 import { IPC } from '@shared/ipc'
 
@@ -61,6 +62,7 @@ describe('S49 automatic update liveness', () => {
     const send = vi.fn()
     // Exercise the real scheduler without launching capture or providers.
     const pipeline = Object.assign(Object.create(ListenPipeline.prototype), {
+      store: new ContextStore(),
       liveMinutes: { update }, listenStartedAtMs: Date.now() - config.liveMinutes.startDelayMs,
       lastLiveMinutesAtMs: 0, threadGeneration: 1, minutesDetail: 'standard', langs: { myLang: 'ja' },
       liveTimer: null, liveBusy: false, pendingLiveMinutesRefresh: 'none',
@@ -88,6 +90,7 @@ describe('S49 output-language revision', () => {
       .mockResolvedValue(result('English result'))
     const send = vi.fn()
     const pipeline = Object.assign(Object.create(ListenPipeline.prototype), {
+      store: new ContextStore(),
       liveMinutes:{update}, threadGeneration:1, languageRevision:0, minutesDetail:'standard', langs:{myLang:'ja',meetingLang:'en'},
       status:{listening:false}, translationLanes:{}, pendingTranslate:new Map(), backfillTranslations:vi.fn(),
       liveTimer:null, liveBusy:false, pendingLiveMinutesRefresh:'none',

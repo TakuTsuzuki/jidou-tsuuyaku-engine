@@ -7,6 +7,17 @@ import {
   type MeetingState
 } from './meetingState'
 
+/** Attributes that can change the meaning or evidence of an original utterance. */
+export function transcriptSourceKey(segment: TranscriptSegment): string {
+  return JSON.stringify([segment.id, segment.isFinal, segment.text, segment.speaker,
+    segment.lang, segment.startMs, segment.endMs])
+}
+
+export interface SourceSnapshot {
+  readonly generation: number
+  readonly segments: readonly TranscriptSegment[]
+}
+
 interface ContextSection {
   title: string
   lines: string[]
@@ -33,6 +44,7 @@ export interface StylePair {
  */
 export class ContextStore {
   private segments: TranscriptSegment[] = []
+  private generation = 0
   private rollingSummary = ''
   private stylePairs: StylePair[] = []
   private meetingState: MeetingState | null = null
@@ -40,18 +52,34 @@ export class ContextStore {
 
   addSegment(seg: TranscriptSegment): void {
     const i = this.segments.findIndex((s) => s.id === seg.id)
-    if (i >= 0) this.segments[i] = seg
+    if (i >= 0) {
+      if (transcriptSourceKey(this.segments[i]) !== transcriptSourceKey(seg)) this.meetingState = null
+      this.segments[i] = seg
+    }
     else this.segments.push(seg)
   }
 
   /** 後着した確定情報で重複・エコーと判明したセグメントを全生成文脈から除く。 */
   removeSegment(id: string): void {
+    if (!this.segments.some(segment => segment.id === id)) return
     this.segments = this.segments.filter((segment) => segment.id !== id)
+    this.meetingState = null
   }
 
   /** 確定済みtranscript(時系列)。議事録エクスポート等で使用 */
   finalSegments(): TranscriptSegment[] {
     return this.segments.filter((s) => s.isFinal)
+  }
+
+  sourceSnapshot(): SourceSnapshot {
+    return { generation: this.generation, segments: this.finalSegments() }
+  }
+
+  /** Appends do not obsolete valid work; corrections/removals of its evidence do. */
+  sourceIsCurrent(snapshot: SourceSnapshot): boolean {
+    if (snapshot.generation !== this.generation) return false
+    const current = new Map(this.finalSegments().map(segment => [segment.id, transcriptSourceKey(segment)]))
+    return snapshot.segments.every(segment => current.get(segment.id) === transcriptSourceKey(segment))
   }
 
   addStylePair(pair: StylePair): void {
@@ -85,6 +113,7 @@ export class ContextStore {
    * briefは会議レベルの設定(設定UIで入力・settings.jsonへ永続化)のためスレッド初期化では保持する
    */
   reset(): void {
+    this.generation += 1
     this.segments = []
     this.rollingSummary = ''
     this.stylePairs = []

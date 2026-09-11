@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { Lang, ListenLang, TranscriptDisplayPreferences, TranscriptSegment } from '@shared/types'
 import { filterTranscriptSegments, isNearBottom, transcriptLines } from '@shared/transcriptView'
 import { displaySpeakerLabel } from '@shared/speakerLabel'
 import { translationFailureText } from '@shared/translationRetry'
+import type { TranscriptState } from '../transcriptState'
 import { EllipsisIcon } from './icons'
 import { useUiLanguage } from '../language/UiLanguageProvider'
 
@@ -41,32 +42,7 @@ export function TranscriptPane({
   }
 
   const visibleSegments = filterTranscriptSegments(segments, display.speakers)
-  const renderLines = (segment: TranscriptSegment): React.JSX.Element => (
-    <>
-      {transcriptLines(segment, display.format, { meetingLang, myLang }).map((line, index) =>
-        line.failure && line.lang !== 'unknown' ? (
-          // S66-2: a failed translation stays visible with its closed reason and one retry action.
-          <div key={index} className="translation-failed" role="status" aria-label={t('訳の生成に失敗', 'Translation failed')}>
-            <span>{translationFailureText(line.failure.reason, uiLanguage.language)}</span>
-            <button
-              type="button"
-              onClick={() => void window.cockpit?.retryTranslation(segment.id, line.lang as Lang)}
-            >
-              {t('再試行', 'Retry')}
-            </button>
-          </div>
-        ) : line.text === null ? (
-          <div key={index} className="pending" title={t('訳を生成中…', 'Generating translation…')}>
-            {t('(翻訳を生成中…)', '(Generating translation…)')}
-          </div>
-        ) : (
-          <div key={index} lang={line.lang === 'unknown' ? undefined : line.lang} dir="auto" className={`${line.lang} ${segment.isFinal ? '' : 'partial-line'} ${line.provisional ? 'provisional-line' : ''}`}>
-            {line.text}
-          </div>
-        )
-      )}
-    </>
-  )
+
 
   return (
     <section className="pane listen">
@@ -130,7 +106,55 @@ export function TranscriptPane({
           </p>
         )}
         {visibleSegments.map((segment) => (
-          <div key={segment.id} className={`segment ${segment.isFinal ? 'final' : 'partial'}`}
+          <TranscriptRow key={segment.id} segment={segment} format={display.format}
+            meetingLang={meetingLang} myLang={myLang} onPaneMenu={onPaneMenu} />
+        ))}
+      </div>
+      {!followBottom && (
+        <button className="jump-latest" onClick={jumpToLatest} title={t('最新の発言へ移動', 'Jump to latest')} aria-label={t('最新の発言へ移動', 'Jump to latest')}>↓</button>
+      )}
+    </section>
+  )
+}
+
+
+const TranscriptRow = memo(function TranscriptRow({ segment, format, meetingLang, myLang, onPaneMenu }: {
+  segment: TranscriptSegment
+  format: TranscriptDisplayPreferences['format']
+  meetingLang: ListenLang
+  myLang: Lang
+  onPaneMenu: (segment?: SegmentMenuPayload) => void
+}): React.JSX.Element {
+  const uiLanguage = useUiLanguage()
+  const t = uiLanguage.text
+  const renderLines = (
+    <>
+      {transcriptLines(segment, format, { meetingLang, myLang }).map((line, index) =>
+        line.failure && line.lang !== 'unknown' ? (
+          // S66-2: a failed translation stays visible with its closed reason and one retry action.
+          <div key={index} className="translation-failed" role="status" aria-label={t('訳の生成に失敗', 'Translation failed')}>
+            <span>{translationFailureText(line.failure.reason, uiLanguage.language)}</span>
+            <button
+              type="button"
+              onClick={() => void window.cockpit?.retryTranslation(segment.id, line.lang as Lang)}
+            >
+              {t('再試行', 'Retry')}
+            </button>
+          </div>
+        ) : line.text === null ? (
+          <div key={index} className="pending" title={t('訳を生成中…', 'Generating translation…')}>
+            {t('(翻訳を生成中…)', '(Generating translation…)')}
+          </div>
+        ) : (
+          <div key={index} lang={line.lang === 'unknown' ? undefined : line.lang} dir="auto" className={`${line.lang} ${segment.isFinal ? '' : 'partial-line'} ${line.provisional ? 'provisional-line' : ''}`}>
+            {line.text}
+          </div>
+        )
+      )}
+    </>
+  )
+  return (
+          <div className={`segment ${segment.isFinal ? 'final' : 'partial'}`}
             data-seg-id={segment.id} data-speaker={segment.speaker === 'me' ? 'me' : 'remote'}
             data-final={segment.isFinal ? '1' : '0'}
             onContextMenu={(event) => {
@@ -145,13 +169,15 @@ export function TranscriptPane({
             <span className={`speaker ${segment.speaker === 'me' ? 'me' : ''}`}>
               {segment.speaker === 'me' ? t('🎙 自分', '🎙 Me') : displaySpeakerLabel(segment.speaker, uiLanguage.language)}
             </span>
-            <div className="seg-body">{renderLines(segment)}</div>
+            <div className="seg-body">{renderLines}</div>
           </div>
-        ))}
-      </div>
-      {!followBottom && (
-        <button className="jump-latest" onClick={jumpToLatest} title={t('最新の発言へ移動', 'Jump to latest')} aria-label={t('最新の発言へ移動', 'Jump to latest')}>↓</button>
-      )}
-    </section>
   )
+})
+
+export function LiveTranscriptPane({ source, history, ...props }: {
+  source: TranscriptState
+  history?: TranscriptSegment[]
+} & Omit<Parameters<typeof TranscriptPane>[0], 'segments'>): React.JSX.Element {
+  const live = useSyncExternalStore(source.subscribe, source.getSnapshot)
+  return <TranscriptPane {...props} segments={history ?? live} />
 }

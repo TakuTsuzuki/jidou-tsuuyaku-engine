@@ -73,7 +73,7 @@ import {
   normalizeLang,
   translationTargets
 } from '@shared/langs'
-import { mergeText, shouldMerge } from '@shared/segmentMerge'
+import { shouldMerge } from '@shared/segmentMerge'
 import { ProvisionalTranslator } from './pipeline/translate/provisional'
 import { TranscriptAssembler } from '@shared/transcriptAssembler'
 import { meetingStamp, pad2 } from '@shared/stamp'
@@ -109,7 +109,7 @@ import {
   openAiUnavailableReason
 } from './pipeline/llm'
 import type { Llm } from './pipeline/llm'
-import { ContextStore } from './pipeline/context/ContextStore'
+import { ContextStore, transcriptSourceKey } from './pipeline/context/ContextStore'
 import { MeetingStateExtractor } from './pipeline/context/MeetingStateExtractor'
 import { distillProfile } from './pipeline/profile/distill'
 import { profilePromptSection } from './pipeline/profile/inject'
@@ -237,7 +237,14 @@ export class ListenPipeline {
   private languageRevision = 0
   private languageTransition: Promise<void> = Promise.resolve()
   private remoteStabilizationEnabled = false
+  private myStabilizationEnabled = false
   private readonly remoteAssembler: TranscriptAssembler
+  private readonly myAssembler: TranscriptAssembler
+  /** Audio intervals belong to the bounded pre-commit window, not display clocks. */
+  private readonly assemblyAudio = {
+    remote: new Map<string, AudioTimelineTranscript>(),
+    me: new Map<string, AudioTimelineTranscript>()
+  }
   /** R17: マージ判定はトラック(remote/me)ごとに独立(相互汚染の防止) */
   private lastFinalByTrack = new Map<'remote' | 'me', TranscriptSegment>()
   /** S58-2: final到着時刻ではなく、各STT sessionへ最初のPCMを送った音声時刻で照合する。 */
@@ -261,7 +268,6 @@ export class ListenPipeline {
     minEvidenceMs: config.listen.crossLaneEcho.minCorrelationEvidenceMs,
     maxEvidenceMs: config.listen.crossLaneEcho.maxCorrelationEvidenceMs
   })
-  private latestFinalSegments = new Map<string, TranscriptSegment>()
   private translationLanes: Record<TranslationTrack, TranslationLaneRuntime> = {
     remote: { running: null, pending: [] },
     me: { running: null, pending: [] }
@@ -314,18 +320,35 @@ export class ListenPipeline {
           : join(tmpdir(), `jido-listen-tests-${process.pid}`, 'sessions'))
     this.arbiter = new LogArbiter(config.listen.logArbiter, aiOutIntervals)
     this.hasPushTranslations = pushTranslations !== undefined
-    this.remoteAssembler = new TranscriptAssembler({
+    const createAssembler = (track: 'remote' | 'me'): TranscriptAssembler => new TranscriptAssembler({
       ...config.listen.stt.stabilization,
       onDrafts: (upserts, removeIds) => {
-        for (const id of removeIds) sendToWindow(this.win(), IPC.M2R.TRANSCRIPT_REMOVE, { id })
+        for (const id of removeIds) this.removeTranscriptSegment(id)
         for (const segment of upserts) sendToWindow(this.win(), IPC.M2R.TRANSCRIPT, segment)
       },
-      onCommit: (segments) => {
-        for (const segment of segments) {
-          this.commitAcceptedFinal(segment, 'remote', this.remoteProvidesTranslations, false)
+      onCommit: (segments, sourceIds) => {
+        const evidence = this.assemblyAudio[track]
+        const intervals = sourceIds.map(ids => ids.map(id => evidence.get(id)))
+        evidence.clear()
+        for (const [index, segment] of segments.entries()) {
+          const parts = intervals[index]
+          const audio = parts.every((part): part is AudioTimelineTranscript => part !== undefined)
+            ? { id: segment.id, text: segment.text,
+                startMs: Math.min(...parts.map(part => part.startMs)),
+                endMs: Math.max(...parts.map(part => part.endMs)) }
+            : null
+          if (track === 'me' && audio && this.isAcousticEcho(audio)) {
+            this.removeTranscriptSegment(segment.id)
+            continue
+          }
+          this.commitAcceptedFinal(segment, track,
+            track === 'remote' ? this.remoteProvidesTranslations : this.myProvidesTranslations,
+            Date.now(), audio)
         }
       }
     })
+    this.remoteAssembler = createAssembler('remote')
+    this.myAssembler = createAssembler('me')
     this.status = {
       listening: false,
       recordingEnabled: false, // S47: 録音は既定オフ(明示オプトイン)
@@ -805,6 +828,9 @@ export class ListenPipeline {
   private resetConversationState(): void {
     this.threadGeneration++
     this.remoteAssembler.discard()
+    this.myAssembler.discard()
+    this.assemblyAudio.remote.clear()
+    this.assemblyAudio.me.clear()
 
     if (this.liveTimer) clearTimeout(this.liveTimer)
     this.liveTimer = null
@@ -824,7 +850,6 @@ export class ListenPipeline {
     this.cloudSttForcedLocal = false
     this.cloudSttNoEventStreak = 0
     this.provisional.reset()
-    this.latestFinalSegments.clear()
     this.sessionSegments.clear()
     this.lastFinalByTrack.clear()
     this.remoteAudioFinals = []
@@ -1002,10 +1027,7 @@ export class ListenPipeline {
     const mySession = this.mySession
     const terminalIssues: MeetingFinalizationIssue[] = []
     // Input is already stopped. A failed assembler must not skip provider or log cleanup.
-    const initialFlushIssue = await this.awaitProviderTerminal(
-      'remote-flush', () => this.remoteAssembler.flush(), 2_000, terminalIssues
-    )
-    if (initialFlushIssue) terminalIssues.push(initialFlushIssue)
+    terminalIssues.push(...await this.flushAssemblers(terminalIssues))
     terminalIssues.push(...(await Promise.all([
       this.awaitProviderTerminal('remote-flush', () => session?.flush?.(), 2_000, terminalIssues),
       this.awaitProviderTerminal('my-flush', () => mySession?.flush?.(), 2_000, terminalIssues)
@@ -1021,16 +1043,14 @@ export class ListenPipeline {
     this.remoteProvidesTranslations = false
     this.remoteAllowsProvisionalTranslation = true
     this.remoteStabilizationEnabled = false
+    this.myStabilizationEnabled = false
     this.myProvidesTranslations = false
     this.myAllowsProvisionalTranslation = true
     // P20/A-06: close may synchronously/asynchronously emit the terminal STT
     // final. Keep the captured generations current until both providers have
     // completed their bounded close, then flush the stabilization tail.
     terminalIssues.push(...await this.closePendingProviders())
-    const finalFlushIssue = await this.awaitProviderTerminal(
-      'remote-flush', () => this.remoteAssembler.flush(), 2_000, terminalIssues
-    )
-    if (finalFlushIssue) terminalIssues.push(finalFlushIssue)
+    terminalIssues.push(...await this.flushAssemblers(terminalIssues))
     const translationTimeout = await this.drainTerminalTranslationJobs(5_000, terminalIssues)
     if (translationTimeout) terminalIssues.push(translationTimeout)
     const failedTranslations = [...this.sessionSegments.values()].flatMap((segment) =>
@@ -1209,7 +1229,7 @@ export class ListenPipeline {
       this.remoteAssembler.flush()
       this.lastFinalByTrack.delete('remote')
     }
-    if (myLangChanged) this.lastFinalByTrack.delete('me')
+    if (myLangChanged) { this.myAssembler.flush(); this.lastFinalByTrack.delete('me') }
     const previousRemote = meetingLangChanged ? this.session : null
     const previousMy = myLangChanged ? this.mySession : null
     if (meetingLangChanged) {
@@ -1650,6 +1670,7 @@ export class ListenPipeline {
       throw new Error(errored ? '自分音声STTセッションが起動中に終了しました' : 'STT起動が中断されました')
     }
     this.mySession = session
+    this.myStabilizationEnabled = usesClientTranscriptStabilization(provider.name)
     this.mySessionWasCloud = !isLocalSttProviderName(provider.name)
     this.myProvidesTranslations = session.providesTranslations === true
     this.myAllowsProvisionalTranslation =
@@ -1695,6 +1716,8 @@ export class ListenPipeline {
   private onMySessionError(generation: number, err: Error): void {
     if (generation !== this.myGeneration) return
     this.myGeneration++
+    this.myAssembler.flush()
+    this.lastFinalByTrack.delete('me')
     const failed = this.mySession
     this.mySession = null
     this.replayUnacknowledgedAudio('me')
@@ -1951,8 +1974,7 @@ export class ListenPipeline {
     }
     if (gate === 'drop') {
       if (e.isFinal) {
-        sendToWindow(this.win(), IPC.M2R.TRANSCRIPT_REMOVE, { id })
-        this.meetingLog?.logRemove(id) // S35: 永続化済みidのみイベント化(内部で判定)
+        this.removeTranscriptSegment(id)
       }
       return
     }
@@ -2020,11 +2042,7 @@ export class ListenPipeline {
     const crossLaneEcho =
       track === 'me' &&
       audioTimeline !== null &&
-      isCrossLaneTranscriptEcho(audioTimeline, this.remoteAudioFinals, {
-        containmentThreshold: config.listen.logArbiter.containmentThreshold,
-        alignmentToleranceMs: config.listen.crossLaneEcho.alignmentToleranceMs,
-        maxAcousticChecks: config.listen.crossLaneEcho.maxAcousticChecks
-      }, (me, remote) => this.crossLanePcm.correlated(me, remote))
+      this.isAcousticEcho(audioTimeline)
     if (process.env.JIDO_E2E === '1') {
       console.log(`[dbg] arbiter track=${track} verdict=${verdict} id=${id}`)
     }
@@ -2033,16 +2051,17 @@ export class ListenPipeline {
         ? verdict !== 'accept'
         : verdict === 'drop-echo'
     if (dropByArbiter || crossLaneEcho) {
-      sendToWindow(this.win(), IPC.M2R.TRANSCRIPT_REMOVE, { id })
-      this.meetingLog?.logRemove(id)
+      this.removeTranscriptSegment(id)
       return
     }
 
-    if (track === 'remote' && this.remoteStabilizationEnabled) {
+    if (track === 'remote' ? this.remoteStabilizationEnabled : this.myStabilizationEnabled) {
       // completed is only a provider turn boundary. Replace its raw partial
       // with the assembler's audio-time ordered tail draft.
-      sendToWindow(this.win(), IPC.M2R.TRANSCRIPT_REMOVE, { id })
-      this.remoteAssembler.add(incoming)
+      this.removeTranscriptSegment(id)
+      if (audioTimeline) this.assemblyAudio[track].set(id, audioTimeline)
+      else this.assemblyAudio[track].delete(id)
+      ;(track === 'remote' ? this.remoteAssembler : this.myAssembler).add(incoming)
       return
     }
 
@@ -2050,7 +2069,6 @@ export class ListenPipeline {
       incoming,
       track,
       track === 'remote' ? this.remoteProvidesTranslations : this.myProvidesTranslations,
-      true,
       eventWallMs,
       audioTimeline
     )
@@ -2060,41 +2078,22 @@ export class ListenPipeline {
     incoming: TranscriptSegment,
     track: 'remote' | 'me',
     pushTranslation: boolean,
-    allowMerge: boolean,
     eventWallMs = Date.now(),
     audioTimeline: AudioTimelineTranscript | null = null
   ): void {
-    const lastFinal = this.lastFinalByTrack.get(track) ?? null
-    const merged = allowMerge && shouldMerge(lastFinal, incoming)
-
-    // S44-1: 確定=清書レーンへ引き継ぎ。速報レーンはこのidへ以後emitしない
+    const existing = this.sessionSegments.get(incoming.id)
     this.provisional.settle(incoming.id)
-
-    const seg: TranscriptSegment = merged
-      ? {
-          ...lastFinal!,
-          text: mergeText(lastFinal!.text, incoming.text, incoming.lang),
-          translations: undefined,
-          translationStates: undefined,
-          isFinal: true,
-          endMs: incoming.endMs ?? incoming.startMs
-        }
+    if (existing && transcriptSourceKey(existing) === transcriptSourceKey(incoming)) return
+    // A received final is an addressable original. Concatenation here loses the
+    // identity needed by later corrections, provider translations and removals.
+    const seg: TranscriptSegment = existing
+      ? { ...incoming, translations: undefined, translationStates: undefined, translationOutcomes: undefined }
       : incoming
-
-    // A partial for incoming.id may already be visible while diarization waits
-    // for the preceding final. Merging under the preceding id must remove it.
-    if (merged && incoming.id !== seg.id) {
-      sendToWindow(this.win(), IPC.M2R.TRANSCRIPT_REMOVE, { id: incoming.id })
-      this.meetingLog?.logRemove(incoming.id)
-    }
 
     this.lastFinalByTrack.set(track, seg)
     if (track === 'remote') this.remoteFinalsEmitted++
     else this.meFinalsEmitted++
-    this.latestFinalSegments.set(seg.id, seg)
-    this.sessionSegments.set(seg.id, seg)
-    this.store.addSegment(seg)
-    this.meetingLog?.logUpsert(seg) // S35: 確定のみ永続化(partialは表示専用)
+    this.recordFinalSegment(seg)
     sendToWindow(this.win(), IPC.M2R.TRANSCRIPT, seg)
     const rememberedAudio = this.rememberAudioTimelineFinal(track, seg, audioTimeline)
     if (track === 'remote') {
@@ -2103,6 +2102,21 @@ export class ListenPipeline {
     }
     if (!pushTranslation) this.scheduleTranslation(seg)
     this.scheduleLiveMinutes()
+  }
+
+  private async flushAssemblers(issues: MeetingFinalizationIssue[]): Promise<MeetingFinalizationIssue[]> {
+    return (await Promise.all([
+      this.awaitProviderTerminal('remote-flush', () => this.remoteAssembler.flush(), 2_000, issues),
+      this.awaitProviderTerminal('my-flush', () => this.myAssembler.flush(), 2_000, issues)
+    ])).filter((issue): issue is MeetingFinalizationIssue => issue !== null)
+  }
+
+  private isAcousticEcho(audio: AudioTimelineTranscript): boolean {
+    return isCrossLaneTranscriptEcho(audio, this.remoteAudioFinals, {
+      containmentThreshold: config.listen.logArbiter.containmentThreshold,
+      alignmentToleranceMs: config.listen.crossLaneEcho.alignmentToleranceMs,
+      maxAcousticChecks: config.listen.crossLaneEcho.maxAcousticChecks
+    }, (me, remote) => this.crossLanePcm.correlated(me, remote))
   }
 
   /** relay translation_resultを既存TranslationUpdate/ContextStoreへ写像する。 */
@@ -2116,7 +2130,7 @@ export class ListenPipeline {
       state: update.state ?? (update.done ? ('done' as const) : ('running' as const))
     }
     this.sendTranslation(mapped)
-    const segment = this.latestFinalSegments.get(segmentId)
+    const segment = this.sessionSegments.get(segmentId)
     if (!segment) return
     const translated: TranscriptSegment = {
       ...segment,
@@ -2125,11 +2139,8 @@ export class ListenPipeline {
         : segment.translations,
       translationStates: { ...segment.translationStates, [update.lang]: mapped.state }
     }
-    this.latestFinalSegments.set(segmentId, translated)
-    this.sessionSegments.set(segmentId, translated)
+    this.recordFinalSegment(translated, update.done)
     if (update.done) {
-      this.store.addSegment(translated)
-      this.meetingLog?.logUpsert(translated)
       this.markTranslationOutcome(segmentId, update.lang, update.text
         ? { kind: 'translated', provider: 'relay-session', textBytes: Buffer.byteLength(update.text, 'utf8') }
         : { kind: 'failed', retryable: true, reason: 'invalid-output' })
@@ -2149,7 +2160,9 @@ export class ListenPipeline {
     this.providerEffectsBlockedUntilProcessingCommit =
       options.deferAudioUntilProcessingCommit === true
     this.remoteAssembler.flush()
+    this.myAssembler.flush()
     this.lastFinalByTrack.delete('remote')
+    this.lastFinalByTrack.delete('me')
     const remote = this.session
     const my = this.mySession
     this.session = null
@@ -2269,24 +2282,38 @@ export class ListenPipeline {
     for (const id of removeIds) this.removeAcceptedMeSegment(id)
   }
 
-  private removeAcceptedMeSegment(id: string): void {
+  /** The single write boundary for accepted originals and their derived translation state. */
+  private recordFinalSegment(segment: TranscriptSegment, persist = true): void {
+    this.sessionSegments.set(segment.id, segment)
+    this.store.addSegment(segment)
+    if (persist) this.meetingLog?.logUpsert(segment)
+  }
+
+  private removeAcceptedMeSegment(id: string): void { this.removeTranscriptSegment(id) }
+
+  private removeTranscriptSegment(id: string): void {
     for (const lane of Object.values(this.translationLanes)) {
-      lane.pending = lane.pending.filter((work) => work.segment.id !== id)
+      lane.pending = lane.pending.filter(work => work.segment.id !== id)
     }
     this.pendingTranslate.delete(`me:${id}`)
-    this.latestFinalSegments.delete(id)
+    this.pendingTranslate.delete(`remote:${id}`)
+    const removed = this.sessionSegments.get(id)
     this.sessionSegments.delete(id)
     this.store.removeSegment(id)
     this.meetingLog?.logRemove(id)
-    this.meAudioFinals = this.meAudioFinals.filter((candidate) => candidate.id !== id)
+    this.meAudioFinals = this.meAudioFinals.filter(candidate => candidate.id !== id)
+    this.remoteAudioFinals = this.remoteAudioFinals.filter(candidate => candidate.id !== id)
     sendToWindow(this.win(), IPC.M2R.TRANSCRIPT_REMOVE, { id })
-
-    const previousMe = this.store
-      .finalSegments()
-      .filter((segment) => segment.speaker === 'me')
-      .at(-1)
-    if (previousMe) this.lastFinalByTrack.set('me', previousMe)
-    else this.lastFinalByTrack.delete('me')
+    if (removed) {
+      const track = removed.speaker === 'me' ? 'me' : 'remote'
+      if (this.lastFinalByTrack.get(track)?.id === id) {
+        const previous = this.store.finalSegments().filter(segment =>
+          (segment.speaker === 'me' ? 'me' : 'remote') === track).at(-1)
+        if (previous) this.lastFinalByTrack.set(track, previous)
+        else this.lastFinalByTrack.delete(track)
+      }
+      this.scheduleLiveMinutes()
+    }
   }
 
   /** Lanes stay serial; live wins over backfill and backfill is newest-first. */
@@ -2297,7 +2324,7 @@ export class ListenPipeline {
     const targets = missingTranslationTargets(this.translationTargetsFor(seg), seg.translations)
     if (targets.length === 0) return
     this.markTranslationState(seg.id, targets, 'queued')
-    const latest = this.latestFinalSegments.get(seg.id) ?? seg
+    const latest = this.sessionSegments.get(seg.id) ?? seg
     this.enqueueTranslation({
       segment: latest,
       track: latest.speaker === 'me' ? 'me' : 'remote',
@@ -2344,8 +2371,8 @@ export class ListenPipeline {
   private isTranslationWorkCurrent(work: TranslationWork): boolean {
     if (work.threadGeneration !== this.threadGeneration ||
       work.languageRevision !== this.languageRevision) return false
-    const latest = this.latestFinalSegments.get(work.segment.id)
-    return latest !== undefined && latest.text === work.segment.text
+    const latest = this.sessionSegments.get(work.segment.id)
+    return latest !== undefined && transcriptSourceKey(latest) === transcriptSourceKey(work.segment)
   }
 
   /** リアルタイム議事録の更新(発言確定からデバウンス。実行中はスキップし次回に回す) */
@@ -2397,13 +2424,18 @@ export class ListenPipeline {
           return
         }
         this.liveBusy = true
+        const source = this.store.sourceSnapshot()
         this.lastLiveMinutesAtMs = Date.now()
         try {
           const live = await generator.update(requestedLang, requestedDetail, {
             // S49: 定期更新は未変更chunkを再利用し、全体更新は全chunkを再生成する。
             rebuild
           })
-          if (threadGeneration !== this.threadGeneration) return
+          if (threadGeneration !== this.threadGeneration || generator !== this.liveMinutes) return
+          if (!this.store.sourceIsCurrent(source)) {
+            this.pendingLiveMinutesRefresh = 'project'
+            return
+          }
           // 生成中に粒度が変わった旧結果をpushすると、rendererの選択を巻き戻す。
           if (requestedDetail !== this.minutesDetail || requestedLang !== this.langs.myLang ||
             languageRevision !== this.languageRevision) return
@@ -2411,6 +2443,9 @@ export class ListenPipeline {
           sendToWindow(this.win(), IPC.M2R.LIVE_MINUTES, live)
           await stateExtractor?.update(this.langs.myLang)
         } catch {
+          if (threadGeneration === this.threadGeneration && !this.store.sourceIsCurrent(source)) {
+            this.pendingLiveMinutesRefresh = 'project'
+          }
           // 一時的な生成エラーは次の更新に任せる
         } finally {
           if (threadGeneration === this.threadGeneration) {
@@ -2436,13 +2471,13 @@ export class ListenPipeline {
   retryTranslation(request: unknown): TranslationRetryResult {
     const parsed = parseTranslationRetryRequest(request)
     if (!parsed) return { kind: 'noop', because: 'invalid_request' }
-    const decision = decideTranslationRetry(this.latestFinalSegments.get(parsed.segmentId), parsed.lang)
+    const decision = decideTranslationRetry(this.sessionSegments.get(parsed.segmentId), parsed.lang)
     if (decision.kind === 'noop') return decision
     // The S52-4 auto-drain must not re-submit the same segment a second time.
     this.pendingTranslate.delete(`${decision.track}:${decision.segment.id}`)
     this.markTranslationState(decision.segment.id, [decision.lang], 'queued')
     this.enqueueTranslation({
-      segment: this.latestFinalSegments.get(decision.segment.id) ?? decision.segment,
+      segment: this.sessionSegments.get(decision.segment.id) ?? decision.segment,
       track: decision.track,
       origin: 'live',
       threadGeneration: this.threadGeneration,
@@ -2475,7 +2510,7 @@ export class ListenPipeline {
     this.pendingTranslate.clear()
     for (const work of pending) {
       if (!this.isTranslationWorkCurrent(work) || !this.translatorFor(work.track)) continue
-      const latest = this.latestFinalSegments.get(work.segment.id)
+      const latest = this.sessionSegments.get(work.segment.id)
       if (!latest) continue
       const targets = missingTranslationTargets(work.targets, latest.translations)
       if (targets.length === 0) continue
@@ -2525,7 +2560,7 @@ export class ListenPipeline {
       this.pendingTranslate.set(`${work.track}:${seg.id}`, work)
       return
     }
-    const latestAtStart = this.latestFinalSegments.get(seg.id)
+    const latestAtStart = this.sessionSegments.get(seg.id)
     if (!latestAtStart) return
     const targets = missingTranslationTargets(
       work.targets,
@@ -2586,7 +2621,7 @@ export class ListenPipeline {
           const outcome = classifyTranslationFailure(err)
           this.markTranslationOutcome(seg.id, target, outcome)
           if (outcome.retryable) {
-            const current = this.latestFinalSegments.get(seg.id)
+            const current = this.sessionSegments.get(seg.id)
             if (current) this.pendingTranslate.set(`${work.track}:${seg.id}`, {
               ...work,
               segment: current
@@ -2598,13 +2633,10 @@ export class ListenPipeline {
     )
     if (!this.isTranslationWorkCurrent(work)) return
     // 実行中に原文が伸長された旧結果で、最新のContextStoreを巻き戻さない。
-    const latest = this.latestFinalSegments.get(seg.id)
+    const latest = this.sessionSegments.get(seg.id)
     if (latest && latest.text === seg.text) {
       const translated = { ...latest, translations: { ...latest.translations, ...acc } }
-      this.latestFinalSegments.set(seg.id, translated)
-      this.store.addSegment(translated)
-      this.sessionSegments.set(seg.id, translated)
-      this.meetingLog?.logUpsert(translated) // S35: 訳の到着も同一idの追記(last-wins)
+      this.recordFinalSegment(translated)
     }
   }
 
@@ -2725,13 +2757,12 @@ export class ListenPipeline {
     targets: Lang[],
     state: 'queued' | 'running' | 'done' | 'failed'
   ): void {
-    const current = this.latestFinalSegments.get(segmentId)
+    const current = this.sessionSegments.get(segmentId)
     if (!current) return
     const translationStates = { ...current.translationStates }
     for (const target of targets) translationStates[target] = state
     const updated = { ...current, translationStates }
-    this.latestFinalSegments.set(segmentId, updated)
-    this.sessionSegments.set(segmentId, updated)
+    this.recordFinalSegment(updated, false)
     // S42-1(AP-33): mainのstoreは訳文本文を持たないことがある(結合直後・全target完了前)。
     // ここでTRANSCRIPT全量を再送すると、own-propertyのtranslations:undefinedが
     // rendererのスプレッドマージで到着済みの訳文を消す。状態だけをTRANSLATIONで届ける
@@ -2741,16 +2772,13 @@ export class ListenPipeline {
   }
 
   private markTranslationOutcome(segmentId: string, target: Lang, outcome: TranslationTerminalOutcome): void {
-    const current = this.latestFinalSegments.get(segmentId)
+    const current = this.sessionSegments.get(segmentId)
     if (!current) return
     const updated: TranscriptSegment = {
       ...current,
       translationOutcomes: { ...current.translationOutcomes, [target]: outcome }
     }
-    this.latestFinalSegments.set(segmentId, updated)
-    this.sessionSegments.set(segmentId, updated)
-    this.store.addSegment(updated)
-    this.meetingLog?.logUpsert(updated)
+    this.recordFinalSegment(updated)
     this.sendTranslation({
       segmentId,
       lang: target,
@@ -2777,6 +2805,9 @@ export class ListenPipeline {
       publicPatch.notice = patch.systemIssue ? undefined : toPublicStatusNotice(patch.message)
       publicPatch.message = undefined
     }
+    if (Object.keys(publicPatch).length > 0 && Object.entries(publicPatch).every(
+      ([key, value]) => Object.is(this.status[key as keyof AppStatus], value)
+    )) return
     this.status = { ...this.status, ...publicPatch }
     if (this.status.listening !== wasListening) this.onListeningChange?.(this.status.listening)
     sendToWindow(this.win(), IPC.M2R.STATUS, this.status)
@@ -2879,8 +2910,7 @@ export class ListenPipeline {
     ) {
       this.speakSegmentStarts.delete(draft.id)
       this.speakSegmentEnds.delete(draft.id)
-      sendToWindow(this.win(), IPC.M2R.TRANSCRIPT_REMOVE, { id: draft.id })
-      this.meetingLog?.logRemove(draft.id)
+      this.removeTranscriptSegment(draft.id)
       return
     }
     if (draft.isFinal) this.acceptedSpeakFinalIds.add(draft.id)
@@ -2937,12 +2967,7 @@ export class ListenPipeline {
     sendToWindow(this.win(), IPC.M2R.TRANSCRIPT, seg)
     if (!draft.isFinal) return
     if (spoken) this.arbiter.rememberSpoken(spoken, now)
-    this.store.addSegment(seg)
-    this.sessionSegments.set(seg.id, seg)
-    // Retry (S66-2) and translation bookkeeping look segments up here; speak segments were
-    // previously invisible to the translation lane.
-    this.latestFinalSegments.set(seg.id, seg)
-    this.meetingLog?.logUpsert(seg) // S35: S4-6送達補正も同一idの追記として履歴に残る
+    this.recordFinalSegment(seg)
     this.scheduleLiveMinutes()
   }
 

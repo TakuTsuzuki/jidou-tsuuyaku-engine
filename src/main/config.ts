@@ -86,12 +86,7 @@ export const config = {
     probeTimeoutMs: 5_000,
     /** 明示的なセットアップのみダウンロード可。会議開始時はダウンロードしない。 */
     assetTimeoutMs: 10 * 60_000,
-    /** 安定したvolatile結果は、偽無音を注入せずSpeechAnalyzerに確定を促す。 */
-    stability: {
-      stabilityMs: 350,
-      minimumTextLength: 4,
-      minimumRangeMs: 400
-    }
+
   },
   /**
    * S61: Personal Boost入場前のprovider認証probe。

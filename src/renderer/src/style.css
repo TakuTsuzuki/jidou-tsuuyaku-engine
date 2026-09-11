@@ -904,7 +904,7 @@ body {
   outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
-.segment { display: flex; gap: 8px; align-items: baseline; margin-bottom: 12px; }
+.segment { content-visibility: auto; contain-intrinsic-size: auto 56px; display: flex; gap: 8px; align-items: baseline; margin-bottom: 12px; }
 .seg-body { flex: 1; min-width: 0; }
 .seg-body .en { font-size: 15px; line-height: 1.5; }
 .seg-body .ja { color: var(--ja); line-height: 1.5; }

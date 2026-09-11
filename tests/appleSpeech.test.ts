@@ -1,8 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import {
   AppleSttEventMapper,
   NdjsonBuffer,
-  VolatileFinalizeScheduler,
   decideLocalSttEngine,
   parseAppleSpeechProbe,
   resolveAppleLocale
@@ -105,62 +104,5 @@ describe('S62-2 Apple helper event mapping', () => {
       { type: 'partial', text: 'hello' },
       { type: 'ready' }
     ])
-  })
-})
-
-describe('S62-3 stable volatile finalization', () => {
-  afterEach(() => vi.useRealTimers())
-
-  it('requests finalization only after an eligible signature stays unchanged', () => {
-    vi.useFakeTimers()
-    const finalize = vi.fn()
-    const scheduler = new VolatileFinalizeScheduler({
-      stabilityMs: 300,
-      minimumTextLength: 4,
-      minimumRangeMs: 400
-    }, finalize)
-
-    scheduler.observe({ text: '来週の', startMs: 0, endMs: 500 })
-    vi.advanceTimersByTime(200)
-    scheduler.observe({ text: '来週の金曜日', startMs: 0, endMs: 1000 })
-    vi.advanceTimersByTime(299)
-    expect(finalize).not.toHaveBeenCalled()
-    vi.advanceTimersByTime(1)
-    expect(finalize).toHaveBeenCalledOnce()
-    expect(finalize).toHaveBeenCalledWith(1000)
-  })
-
-  it('identical duplicate events do not postpone the stability boundary', () => {
-    vi.useFakeTimers()
-    const finalize = vi.fn()
-    const scheduler = new VolatileFinalizeScheduler({
-      stabilityMs: 300,
-      minimumTextLength: 4,
-      minimumRangeMs: 400
-    }, finalize)
-    const event = { text: 'budget review', startMs: 0, endMs: 900 }
-
-    scheduler.observe(event)
-    vi.advanceTimersByTime(250)
-    scheduler.observe(event)
-    vi.advanceTimersByTime(50)
-    expect(finalize).toHaveBeenCalledOnce()
-  })
-
-  it('short fragments never request finalization and provider final cancels a pending request', () => {
-    vi.useFakeTimers()
-    const finalize = vi.fn()
-    const scheduler = new VolatileFinalizeScheduler({
-      stabilityMs: 300,
-      minimumTextLength: 4,
-      minimumRangeMs: 400
-    }, finalize)
-
-    scheduler.observe({ text: 'a', startMs: 0, endMs: 900 })
-    vi.advanceTimersByTime(500)
-    scheduler.observe({ text: 'long enough', startMs: 0, endMs: 900 })
-    scheduler.finalized()
-    vi.advanceTimersByTime(500)
-    expect(finalize).not.toHaveBeenCalled()
   })
 })

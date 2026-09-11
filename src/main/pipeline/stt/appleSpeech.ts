@@ -21,11 +21,7 @@ export interface AppleSpeechOptions {
   readyTimeoutMs: number
   probeTimeoutMs: number
   assetTimeoutMs: number
-  stability: {
-    stabilityMs: number
-    minimumTextLength: number
-    minimumRangeMs: number
-  }
+
   /** テスト注入用。productionはswiftHelperNeedsBuildがElectronから判定する。 */
   isPackaged?: boolean
 }
@@ -132,56 +128,6 @@ export class NdjsonBuffer {
       }
     }
     return events
-  }
-}
-
-export class VolatileFinalizeScheduler {
-  private signature: string | null = null
-  private timer: ReturnType<typeof setTimeout> | null = null
-  private fired = false
-
-  constructor(
-    private readonly config: AppleSpeechOptions['stability'],
-    private readonly requestFinalize: (throughMs: number) => void
-  ) {}
-
-  observe(event: { text: string; startMs: number; endMs?: number }): void {
-    const endMs = event.endMs ?? event.startMs
-    const eligible =
-      event.text.trim().length >= this.config.minimumTextLength &&
-      endMs - event.startMs >= this.config.minimumRangeMs
-    if (!eligible) {
-      this.cancelPending()
-      this.signature = null
-      this.fired = false
-      return
-    }
-    const next = `${event.startMs}:${endMs}:${event.text}`
-    if (next === this.signature) return
-    this.cancelPending()
-    this.signature = next
-    this.fired = false
-    this.timer = setTimeout(() => {
-      this.timer = null
-      if (this.fired || this.signature !== next) return
-      this.fired = true
-      this.requestFinalize(endMs)
-    }, this.config.stabilityMs)
-  }
-
-  finalized(): void {
-    this.cancelPending()
-    this.signature = null
-    this.fired = false
-  }
-
-  close(): void {
-    this.finalized()
-  }
-
-  private cancelPending(): void {
-    if (this.timer !== null) clearTimeout(this.timer)
-    this.timer = null
   }
 }
 
@@ -293,7 +239,6 @@ class AppleSpeechSession implements SttSession {
   readonly capabilities = APPLE_CAPABILITIES
   private readonly mapper: AppleSttEventMapper
   private readonly lines = new NdjsonBuffer()
-  private readonly stability: VolatileFinalizeScheduler
   private closed = false
   private ready = false
 
@@ -306,9 +251,6 @@ class AppleSpeechSession implements SttSession {
     onReadyError: (error: Error) => void
   ) {
     this.mapper = new AppleSttEventMapper(session.language)
-    this.stability = new VolatileFinalizeScheduler(options.stability, (throughMs) => {
-      this.writeControl({ type: 'finalize', throughMs })
-    })
     const timer = setTimeout(
       () => onReadyError(new Error('stt-apple ready timeout')),
       options.readyTimeoutMs
@@ -334,8 +276,6 @@ class AppleSpeechSession implements SttSession {
         }
         const mapped = this.mapper.map(event)
         if (!mapped) continue
-        if (mapped.isFinal) this.stability.finalized()
-        else this.stability.observe(mapped)
         this.session.onEvent(mapped)
       }
     })
@@ -366,7 +306,6 @@ class AppleSpeechSession implements SttSession {
   async close(): Promise<void> {
     if (this.closed) return
     this.closed = true
-    this.stability.close()
     try {
       this.child.stdin.end()
       this.control?.end()

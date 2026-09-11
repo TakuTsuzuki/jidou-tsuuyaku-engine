@@ -200,3 +200,20 @@ describe('S49 whole-meeting topic minutes', () => {
     expect(recovered.unavailableSourceCount).toBe(0)
   })
 })
+
+it('S49 never publishes a result whose original evidence was corrected while generating', async () => {
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const store = new ContextStore()
+  store.addSegment(segment('original', '予算は十万円です。', 0))
+  const llm = { local: true, fastModel: 'fake', qualityModel: 'fake', client: { chat: { completions: {
+    create: async (request: Request) => { await gate; return { choices: [{ message: { content: JSON.stringify(answer(request)) } }] } }
+  } } } }
+  const generator = new LiveMinutesGenerator(llm as never, store, limits)
+  const pending = generator.update('ja')
+  store.addSegment(segment('original', '予算は百万円です。', 0))
+  release()
+  await expect(pending).rejects.toThrow('source changed')
+  const latest = await generator.update('ja')
+  expect(latest.points.length).toBeGreaterThan(0)
+})

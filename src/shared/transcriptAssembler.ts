@@ -8,7 +8,7 @@ export interface TranscriptAssemblerOptions {
   setTimer?: (callback: () => void, delayMs: number) => ReturnType<typeof setTimeout>
   clearTimer?: (timer: ReturnType<typeof setTimeout>) => void
   onDrafts: (upserts: TranscriptSegment[], removeIds: string[]) => void
-  onCommit: (segments: TranscriptSegment[]) => void
+  onCommit: (segments: TranscriptSegment[], sourceIds: string[][]) => void
 }
 
 /**
@@ -43,11 +43,12 @@ export class TranscriptAssembler {
     if (this.timer) this.clearTimer(this.timer)
     this.timer = null
     if (this.atoms.size === 0) return
-    const groups = this.groups().map((segment) => ({ ...segment, isFinal: true }))
+    const groups = this.groups()
     this.atoms.clear()
     this.draftIds.clear()
     this.firstBufferedAt = 0
-    this.opts.onCommit(groups)
+    this.opts.onCommit(groups.map(({ segment }) => ({ ...segment, isFinal: true })),
+      groups.map(({ sourceIds }) => sourceIds))
   }
 
   discard(): void {
@@ -68,26 +69,28 @@ export class TranscriptAssembler {
   }
 
   private publishDrafts(): void {
-    const drafts = this.groups().map((segment) => ({ ...segment, isFinal: false }))
+    const drafts = this.groups().map(({ segment }) => ({ ...segment, isFinal: false }))
     const nextIds = new Set(drafts.map((segment) => segment.id))
     const removeIds = [...this.draftIds].filter((id) => !nextIds.has(id))
     this.draftIds = nextIds
     this.opts.onDrafts(drafts, removeIds)
   }
 
-  private groups(): TranscriptSegment[] {
+  private groups(): { segment: TranscriptSegment; sourceIds: string[] }[] {
     const ordered = [...this.atoms.values()].sort((a, b) => {
       if (a.startMs !== b.startMs) return a.startMs - b.startMs
       return a.id.localeCompare(b.id)
     })
-    const groups: TranscriptSegment[] = []
+    const groups: { segment: TranscriptSegment; sourceIds: string[] }[] = []
     for (const atom of ordered) {
-      const previous = groups.at(-1) ?? null
+      const previousGroup = groups.at(-1)
+      const previous = previousGroup?.segment ?? null
       if (!shouldMerge(previous, atom)) {
-        groups.push({ ...atom, translations: undefined, translationStates: undefined })
+        groups.push({ segment: { ...atom, translations: undefined, translationStates: undefined }, sourceIds: [atom.id] })
         continue
       }
-      groups[groups.length - 1] = {
+      previousGroup!.sourceIds.push(atom.id)
+      previousGroup!.segment = {
         ...previous!,
         text: mergeText(previous!.text, atom.text, atom.lang),
         endMs: atom.endMs ?? atom.startMs,

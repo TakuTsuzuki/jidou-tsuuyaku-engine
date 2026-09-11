@@ -608,8 +608,8 @@ describe('S11: 言語切替のセッション整合性', () => {
   })
 })
 
-describe('R17: 非同期話者判定後のpartial掃除', () => {
-  it('先行finalへ結合した別IDのpartialを明示的に削除する', async () => {
+describe('R17: 非同期話者判定後も原文identityを保持', () => {
+  it('先行finalとは別IDのpartialを同じIDのfinalへ置換する', async () => {
     const send = vi.fn()
     const win = { webContents: { send } } as unknown as BrowserWindow
     const pipeline = new ListenPipeline(() => win)
@@ -642,10 +642,11 @@ describe('R17: 非同期話者判定後のpartial掃除', () => {
       endMs: 1_400
     })
 
-    expect(send).toHaveBeenCalledWith(IPC.M2R.TRANSCRIPT_REMOVE, { id: 'remote:g1:u2' })
     expect(pipeline.getStore().finalSegments()).toEqual([
-      expect.objectContaining({ id: 'remote:g1:u1', text: '前半後半' })
+      expect.objectContaining({ id: 'remote:g1:u1', text: '前半' }),
+      expect.objectContaining({ id: 'remote:g1:u2', text: '後半' })
     ])
+    expect(sentSegments(send).at(-1)).toMatchObject({id:'remote:g1:u2',isFinal:true})
   })
 })
 
@@ -1252,4 +1253,77 @@ describe('S19-3/S19-4: LogArbiter書き込み一元化と壁時計変換', () =>
     expect(segments.map((seg) => seg.startMs)).toEqual([10_000, 11_000])
     expect(segments.map((seg) => seg.endMs)).toEqual([10_500, 11_500])
   })
+})
+
+describe('S1-13 final mutation owns all projections', () => {
+  it('a rejected replacement removes the accepted source from both transcript and context', async () => {
+    const send = vi.fn()
+    const pipeline = new ListenPipeline(() => ({ webContents: { send } }) as unknown as BrowserWindow)
+    await flush()
+    await pipeline.start({ meetingLang: 'ja', myLang: 'ja' })
+    listenSessions[0].emit({ utteranceId: 'replace', text: '次回は金曜日に確認します。', isFinal: true, lang: 'ja', startMs: 0, endMs: 900 })
+    await flush()
+    expect(pipeline.getTranscriptSegments()).toHaveLength(1)
+    listenSessions[0].emit({ utteranceId: 'replace', text: 'ご視聴ありがとうございました。', isFinal: true, lang: 'ja', startMs: 0, endMs: 900 })
+    await flush()
+    expect(pipeline.getTranscriptSegments()).toEqual([])
+    expect(pipeline.getStore().finalSegments()).toEqual([])
+  })
+})
+
+
+it('S1-13 same-ID final corrections replace, and retries do not duplicate, original evidence', async () => {
+  const pipeline = new ListenPipeline(() => null)
+  await flush()
+  await pipeline.start({ meetingLang: 'ja', myLang: 'ja' })
+  const event = { utteranceId: 'same-final', isFinal: true, lang: 'ja', startMs: 0, endMs: 900 }
+  listenSessions[0].emit({ ...event, text: '予算は十万円です。' })
+  await flush()
+  listenSessions[0].emit({ ...event, text: '予算は百万円です。' })
+  await flush()
+  listenSessions[0].emit({ ...event, text: '予算は百万円です。' })
+  await flush()
+  expect(pipeline.getStore().finalSegments().map(segment => segment.text)).toEqual(['予算は百万円です。'])
+})
+
+it('R17 cloud self-lane assembles a split negation before one final translation', async () => {
+  vi.useFakeTimers()
+  setListenSttName('openai-realtime-stt')
+  const pipeline = new ListenPipeline(() => null)
+  await flush()
+  await pipeline.start({meetingLang:'zh',myLang:'en'})
+  listenSessions[1].emit({utteranceId:'negation',text:'We cannot',isFinal:true,lang:'en',startMs:0,endMs:800})
+  await flush()
+  expect(translateCalls).toEqual([])
+  listenSessions[1].emit({utteranceId:'continuation',text:'let them have it.',isFinal:true,lang:'en',startMs:900,endMs:1800})
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(translateCalls).toEqual([{text:'We cannot let them have it.',targetLang:'zh'}])
+})
+
+it.each([true,false])('R17 buffered self-lane final rechecks acoustic echo at commit (correlated=%s)', async correlated => {
+  vi.useFakeTimers()
+  setListenSttName('openai-realtime-stt')
+  const pipeline=new ListenPipeline(()=>null)
+  await flush();await pipeline.start({meetingLang:'en',myLang:'en'})
+  for(let i=0;i<20;i++){
+    pipeline.pushAudio(acousticFrame(i))
+    pushCapturedMyAudio(pipeline,correlated?acousticFrame(i):independentAcousticFrame(i))
+    await vi.advanceTimersByTimeAsync(50)
+  }
+  listenSessions[1].emit({utteranceId:'me-a',text:'The quarterly budget',isFinal:true,lang:'en',startMs:0,endMs:450})
+  await vi.advanceTimersByTimeAsync(100)
+  listenSessions[0].emit({utteranceId:'remote',text:'The quarterly budget review starts next Friday.',isFinal:true,lang:'en',startMs:0,endMs:1000})
+  await vi.advanceTimersByTimeAsync(100)
+  listenSessions[1].emit({utteranceId:'me-b',text:'review starts next Friday.',isFinal:true,lang:'en',startMs:500,endMs:1000})
+  await vi.advanceTimersByTimeAsync(2500)
+  expect(pipeline.getStore().finalSegments().filter(s=>s.speaker==='me')).toHaveLength(correlated?0:1)
+})
+
+it('R17 Stop flushes self-lane even when remote assembly fails', async () => {
+  const pipeline=new ListenPipeline(()=>null)
+  await flush();await pipeline.start({meetingLang:'ja',myLang:'ja'})
+  vi.spyOn((pipeline as any).remoteAssembler,'flush').mockImplementation(()=>{throw new Error('remote persistence unavailable')})
+  const myFlush=vi.spyOn((pipeline as any).myAssembler,'flush')
+  await pipeline.stop()
+  expect(myFlush).toHaveBeenCalledTimes(2)
 })

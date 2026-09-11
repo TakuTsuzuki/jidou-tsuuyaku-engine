@@ -378,7 +378,7 @@ function bootActivityWindow(): void {
     const idle = readMeetingIdleState()
     if (!idle && (!active || !currentShowMeetingIndicator)) {
       withUsableWindow(activityWindow, window => {
-        window.hide()
+        if (window.isVisible()) window.hide()
       })
       displayId = undefined
       return

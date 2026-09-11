@@ -157,7 +157,6 @@ async function exerciseAllSix(isPackaged: boolean): Promise<{
     readyTimeoutMs: 3_000,
     probeTimeoutMs: 3_000,
     assetTimeoutMs: 3_000,
-    stability: { stabilityMs: 350, minimumTextLength: 4, minimumRangeMs: 400 },
     isPackaged
   }, 'zh', { force: true })
   await probeAppleFm({
@@ -289,7 +288,6 @@ describe('T133 packaged Swift helper closure (CORE-0/P23)', () => {
       readyTimeoutMs: 3_000,
       probeTimeoutMs: 3_000,
       assetTimeoutMs: 3_000,
-      stability: { stabilityMs: 350, minimumTextLength: 4, minimumRangeMs: 400 },
       isPackaged: true
     }, 'zh', { force: true })).resolves.toBe('unknown')
 

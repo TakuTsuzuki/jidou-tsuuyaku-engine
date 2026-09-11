@@ -153,6 +153,7 @@ describe('S36-2 MeetingStateExtractor: 抽出とフェイルオープン', () =>
     await extractor.update('ja')
     expect(store.promptContext()).toContain('# 会議の状態')
 
+    store.addSegment(segment('s2', '追加の確認です。'))
     await extractor.update('ja')
     const secondCall = JSON.stringify(calls[1])
     expect(secondCall).toContain('previous_state')
@@ -211,5 +212,71 @@ describe('S36-2 MeetingStateExtractor: 抽出とフェイルオープン', () =>
     expect(userContent).toContain('復旧後の新しい発言')
     expect(userContent).not.toContain('復旧前の機密な発言')
     expect(userContent).not.toContain('previous_state')
+  })
+})
+
+describe('S36-2 source and provider publication scope', () => {
+  function deferredLlm(local = true) {
+    const requests: any[] = []
+    const replies: Array<(value: any) => void> = []
+    return { requests, replies, llm: { local, fastModel: 'test', qualityModel: 'test',
+      client: { chat: { completions: { create: (request: any) => {
+        requests.push(request)
+        return new Promise(resolve => replies.push(resolve))
+      } } } } } }
+  }
+  const response = { choices: [{ message: { content: JSON.stringify(validState) } }] }
+
+  it.each(['reset', 'correct', 'remove', 'provider'] as const)('ignores an old response after %s', async change => {
+    const pending = deferredLlm()
+    const store = new ContextStore()
+    store.addSegment(segment('s1', '原文'))
+    const extractor = new MeetingStateExtractor(pending.llm as never, store)
+    const work = extractor.update('ja')
+    if (change === 'reset') store.reset()
+    if (change === 'correct') store.addSegment({ ...segment('s1', '原文'), speaker: 'me', lang: 'zh' })
+    if (change === 'remove') store.removeSegment('s1')
+    if (change === 'provider') extractor.replaceLlm(deferredLlm(false).llm as never)
+    pending.replies[0](response)
+    await work
+    expect(store.getMeetingState()).toBeNull()
+  })
+
+  it('shares unchanged input, keeps valid results during append and processes new input once', async () => {
+    const pending = deferredLlm()
+    const store = new ContextStore()
+    store.addSegment(segment('s1', '原文'))
+    const extractor = new MeetingStateExtractor(pending.llm as never, store)
+    const first = extractor.update('ja')
+    const duplicate = extractor.update('ja')
+    expect(pending.requests).toHaveLength(1)
+    store.addSegment(segment('s2', '追加'))
+    pending.replies[0](response)
+    await Promise.all([first, duplicate])
+    expect(store.getMeetingState()).not.toBeNull()
+    const next = extractor.update('ja')
+    expect(pending.requests).toHaveLength(2)
+    pending.replies[1](response)
+    await next
+    await extractor.update('ja')
+    expect(pending.requests).toHaveLength(2)
+  })
+
+  it('late local completion cannot seed the next cloud request', async () => {
+    const local = deferredLlm()
+    const cloud = deferredLlm(false)
+    const store = new ContextStore()
+    store.addSegment(segment('local-only', '端末内の原文'))
+    const extractor = new MeetingStateExtractor(local.llm as never, store)
+    const work = extractor.update('ja')
+    extractor.replaceLlm(cloud.llm as never)
+    local.replies[0](response)
+    await work
+    store.addSegment(segment('cloud', '切替後の原文'))
+    const next = extractor.update('ja')
+    expect(JSON.stringify(cloud.requests[0].messages[1])).not.toContain('previous_state')
+    expect(JSON.stringify(cloud.requests)).not.toContain('端末内の原文')
+    cloud.replies[0](response)
+    await next
   })
 })

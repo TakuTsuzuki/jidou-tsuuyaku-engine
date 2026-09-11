@@ -34,7 +34,7 @@ import {
 } from './helpers/listenSttMock'
 import { resetLlmMock } from './helpers/llmMock'
 import { resetSettingsMock } from './helpers/settingsMock'
-import { resetTranslatorMock, setTranslatorStreamFactory, translateCalls } from './helpers/translatorMock'
+import { resetTranslatorMock, setTranslatorError, setTranslatorStreamFactory, translateCalls } from './helpers/translatorMock'
 import { ListenPipeline } from '../src/main/listen'
 
 /**
@@ -76,14 +76,14 @@ afterEach(() => {
 })
 
 describe('S42-1: 翻訳状態の再送が訳文を消さない(7bead0a回帰)', () => {
-  it('結合セグメントの確定訳が、翻訳完了後の状態更新を経ても画面に残る(en→zh)', async () => {
+  it('独立した確定原文の訳が、翻訳完了後の状態更新を経ても画面に残る(en→zh)', async () => {
     const send = vi.fn()
     const win = { webContents: { send } } as unknown as BrowserWindow
     const pipeline = new ListenPipeline(() => win)
     await flush()
     await pipeline.start({ meetingLang: 'en', myLang: 'zh' })
 
-    // 2つのfinalがgap<2secで到着 → 1セグメントへ結合され、結合形の全文が再翻訳される
+    // 近接したfinalも原文IDを保持し、各原文と訳の対応を維持する。
     listenSessions[0].emit({
       utteranceId: 'u1',
       text: 'We cannot',
@@ -105,10 +105,9 @@ describe('S42-1: 翻訳状態の再送が訳文を消さない(7bead0a回帰)', 
 
     const segments = replayRenderer(send)
     const remote = segments.filter((s) => s.speaker !== 'me')
-    expect(remote).toHaveLength(1)
-    // 画面ストアの最終状態: 結合全文のzh訳が存在し、状態はdoneのまま
-    expect(remote[0].translations?.zh).toBe('zh訳:We cannot let them have it.')
-    expect(remote[0].translationStates?.zh).toBe('done')
+    expect(remote).toHaveLength(2)
+    expect(remote.map(s => s.translations?.zh)).toEqual(['zh訳:We cannot','zh訳:let them have it.'])
+    expect(remote.map(s => s.translationStates?.zh)).toEqual(['done','done'])
   })
 
   it('翻訳完了後にmainが送るのは状態のみの更新で、訳を持たない全量セグメント再送ではない', async () => {
@@ -289,10 +288,10 @@ describe('S3-8: 段落確定後の原文は結合・翻訳を待たない', () =
       expect(translateCalls).toHaveLength(1) // Appleの速報翻訳は有効化しない
       session.emit({ utteranceId: 'next', text: nextText, isFinal: true,
         lang: source, startMs: 1800, endMs: 3800 })
-      const merged = replayRenderer(send)
-      expect(merged).toHaveLength(1) // 暫定行は結合時に消し、二重表示しない
-      expect(merged[0]).toMatchObject({ id: first.id, isFinal: true })
-      expect(merged[0].text).toContain(nextText)
+      const finals = replayRenderer(send)
+      expect(finals).toHaveLength(2) // 各暫定行を同じIDのfinalへ置換する
+      expect(finals[0]).toEqual(first)
+      expect(finals[1]).toMatchObject({isFinal:true,text:nextText})
     } finally {
       release()
       await flush()
@@ -365,3 +364,22 @@ it.skipIf(process.env.JIDO_TEST_APPLE_TRANSCRIPT !== '1')('S3-8: 合成連続音
     await pipeline.stop()
   }
 }, 90_000)
+
+
+it('S42-1 a source correction clears the obsolete translation even when replacement translation fails', async () => {
+  const send = vi.fn()
+  const pipeline = new ListenPipeline(() => ({webContents:{send}}) as unknown as BrowserWindow)
+  await flush()
+  await pipeline.start({meetingLang:'en',myLang:'ja'})
+  const event={utteranceId:'amount',isFinal:true,lang:'en',startMs:0,endMs:900}
+  listenSessions[0].emit({...event,text:'ten thousand dollars'})
+  await flush()
+  expect(replayRenderer(send)[0].translations?.ja).toBe('ja訳:ten thousand dollars')
+  setTranslatorError(new Error('replacement unavailable'))
+  listenSessions[0].emit({...event,text:'one hundred thousand dollars'})
+  await flush()
+  const revised=replayRenderer(send)[0]
+  expect(revised.text).toBe('one hundred thousand dollars')
+  expect(revised.translations?.ja).toBeUndefined()
+  expect(revised.translationStates?.ja).toBe('failed')
+})

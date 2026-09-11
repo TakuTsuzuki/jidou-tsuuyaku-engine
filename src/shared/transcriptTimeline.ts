@@ -12,11 +12,20 @@ export function upsertTranscriptSegment(
   const index = segments.findIndex((segment) => segment.id === incoming.id)
   if (index >= 0 && segments[index].isFinal && !incoming.isFinal) return segments
 
+  const previous = segments[index]
+  const updated = previous ? { ...previous, ...incoming } : incoming
+  if (previous && sameTranscriptValue(previous, updated)) return segments
   const next = [...segments]
-  if (index < 0) next.push(incoming)
-  else next[index] = { ...next[index], ...incoming }
-
-  return next.sort(compareTranscriptSegments)
+  if (index < 0) {
+    // Most events append at the tail. Binary insertion also handles late finals.
+    insertTranscript(next, updated)
+  } else if (compareTranscriptSegments(previous, updated) === 0) {
+    next[index] = updated
+  } else {
+    next.splice(index, 1)
+    insertTranscript(next, updated)
+  }
+  return next
 }
 
 /**
@@ -45,21 +54,35 @@ export function applyTranslationUpdate(
   segments: TranscriptSegment[],
   update: TranslationUpdate
 ): TranscriptSegment[] {
-  return segments.map((segment) => {
-    if (segment.id !== update.segmentId) return segment
-    const translations = update.text
-      ? { ...segment.translations, [update.lang]: update.text }
-      : segment.translations
-    return {
-      ...segment,
-      translations,
-      translationStates: {
-        ...segment.translationStates,
-        [update.lang]: update.state ?? (update.done ? 'done' : 'running')
-      },
-      translationOutcomes: update.outcome
-        ? { ...segment.translationOutcomes, [update.lang]: update.outcome }
-        : segment.translationOutcomes
-    }
+  const index = segments.findIndex(segment => segment.id === update.segmentId)
+  if (index < 0) return segments
+  const segment = segments[index]
+  return upsertTranscriptSegment(segments, {
+    ...segment,
+    translations: update.text ? { ...segment.translations, [update.lang]: update.text } : segment.translations,
+    translationStates: { ...segment.translationStates, [update.lang]: update.state ?? (update.done ? 'done' : 'running') },
+    translationOutcomes: update.outcome ? { ...segment.translationOutcomes, [update.lang]: update.outcome } : segment.translationOutcomes
   })
+}
+
+// IPC serializes objects, so equal translated/outcome values need not share references.
+function sameTranscriptValue(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true
+  if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false
+  const a = left as Record<string, unknown>
+  const b = right as Record<string, unknown>
+  const keys = Object.keys(a)
+  return keys.length === Object.keys(b).length && keys.every(key =>
+    Object.prototype.hasOwnProperty.call(b, key) && sameTranscriptValue(a[key], b[key]))
+}
+
+function insertTranscript(segments: TranscriptSegment[], segment: TranscriptSegment): void {
+  let low = 0
+  let high = segments.length
+  while (low < high) {
+    const middle = (low + high) >>> 1
+    if (compareTranscriptSegments(segments[middle], segment) <= 0) low = middle + 1
+    else high = middle
+  }
+  segments.splice(low, 0, segment)
 }

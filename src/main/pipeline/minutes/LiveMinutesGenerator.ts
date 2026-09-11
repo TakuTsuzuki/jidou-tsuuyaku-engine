@@ -1,6 +1,6 @@
 import type { Lang, LiveMinutes } from '@shared/types'
 import type { Llm } from '../llm'
-import type { ContextStore } from '../context/ContextStore'
+import { transcriptSourceKey, type ContextStore } from '../context/ContextStore'
 import type { MinutesDetail } from '@shared/minutesDetail'
 import { compareTranscriptSegments } from '@shared/transcriptTimeline'
 import { DetailedMinutesGenerator, projectMinutesDocument, type DetailedMinutesDocument, type MinutesGenerationOptions, minutesModelIdentity } from './DetailedMinutesGenerator'
@@ -11,6 +11,7 @@ export class LiveMinutesGenerator {
   private fingerprint = ''
   private document: DetailedMinutesDocument | null = null
   private generatedAt = 0
+  private providerGeneration = 0
 
   constructor(
     private llm: Llm,
@@ -21,19 +22,24 @@ export class LiveMinutesGenerator {
   }
 
   replaceLlm(llm: Llm): void {
+    this.providerGeneration += 1
     this.llm = llm
     this.generator.replaceLlm(llm)
   }
 
   async update(lang: Lang, detail: MinutesDetail = 'standard', options: { rebuild?: boolean } = {}): Promise<LiveMinutes> {
-    const finals = [...this.store.finalSegments()].sort(compareTranscriptSegments)
+    const source = this.store.sourceSnapshot()
+    const providerGeneration = this.providerGeneration
+    const brief = structuredClone(this.store.brief)
+    const finals = [...source.segments].sort(compareTranscriptSegments)
     // Late translations and delivery outcomes cannot invalidate original-source summaries.
-    const fingerprint = JSON.stringify([minutesModelIdentity(this.llm, this.llm.fastModel), lang, this.store.brief, finals.map((segment) =>
-      [segment.id, segment.speaker, segment.text, segment.startMs])])
+    const fingerprint = JSON.stringify([minutesModelIdentity(this.llm, this.llm.fastModel), lang, brief, finals.map(transcriptSourceKey)])
     if (!this.document || fingerprint !== this.fingerprint || options.rebuild) {
-      const result = await this.generator.generateDocument(finals, this.store.brief, lang, {
+      const result = await this.generator.generateDocument(finals, brief, lang, {
         ...options, model: this.llm.fastModel
       })
+      if (!this.store.sourceIsCurrent(source) || providerGeneration !== this.providerGeneration ||
+        JSON.stringify(brief) !== JSON.stringify(this.store.brief)) throw new Error('minutes source changed')
       this.document = result.document
       this.generatedAt = Date.now()
       this.fingerprint = fingerprint

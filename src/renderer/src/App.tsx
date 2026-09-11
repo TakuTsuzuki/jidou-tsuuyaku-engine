@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties } from 'react'
 import type {
   AppStatus,
@@ -13,11 +13,7 @@ import type {
   TranslationUpdate
 } from '@shared/types'
 import { DEFAULT_TRANSCRIPT_DISPLAY } from '@shared/types'
-import {
-  applyTranslationUpdate,
-  transcriptAfterListeningChange,
-  upsertTranscriptSegment
-} from '@shared/transcriptTimeline'
+import { TranscriptState } from './transcriptState'
 import { IPC } from '@shared/ipc'
 import { displaySpeakerLabel } from '@shared/speakerLabel'
 import type { HistoryEntry, HistoryFolder, HistorySessionData } from '@shared/history'
@@ -27,7 +23,7 @@ import {
   resolveSidebarDrag,
   type UiLayout
 } from '@shared/cockpitLayout'
-import { TranscriptPane, type SegmentMenuPayload } from './components/TranscriptPane'
+import { LiveTranscriptPane, type SegmentMenuPayload } from './components/TranscriptPane'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { MinutesPanel, minutesToMarkdown } from './components/MinutesPanel'
 import { SpeakBar } from './components/SpeakBar'
@@ -117,7 +113,8 @@ function billingParityEvents(name: unknown): readonly BillingEvent[] | null {
 export function App(): React.JSX.Element {
   const languagePreferences = useLanguagePreferences()
   const uiLanguage = useUiLanguage()
-  const [segments, setSegments] = useState<TranscriptSegment[]>([])
+  const [transcript] = useState(() => new TranscriptState())
+  const hasTranscript = useSyncExternalStore(transcript.subscribe, transcript.hasFinal)
   const [liveMinutes, setLiveMinutes] = useState<LiveMinutes | null>(null)
   const [status, setStatus] = useState<AppStatus | null>(null)
   const [speakState, setSpeakState] = useState<SpeakState>({ phase: 'idle' })
@@ -286,9 +283,7 @@ export function App(): React.JSX.Element {
       const nextListening = !!st.listening
       // S43-5: updater実行時にはrefが次状態へ進んでいるため、遷移前値を先に固定する。
       prevListening.current = nextListening
-      setSegments((prev) =>
-        transcriptAfterListeningChange(prev, wasListening, nextListening)
-      )
+      if (!wasListening && nextListening) transcript.reset()
       setStatus(st)
     }
     const receiveSpeakState = (value: unknown): void => {
@@ -314,22 +309,18 @@ export function App(): React.JSX.Element {
     const offs = [
       window.cockpit?.on(IPC.M2R.TRANSCRIPT, (seg) => {
         const s = seg as TranscriptSegment
-        setSegments((prev) => {
-          const i = prev.findIndex((p) => p.id === s.id)
-          if (i < 0) {
-            // S26: 閲覧モード中の新着finalはサイドバーの未読バッジで知らせる(§2.3)
-            if (viewingRef.current && s.isFinal) setLiveBadge((b) => b + 1)
-          }
-          return upsertTranscriptSegment(prev, s)
-        })
+        if (viewingRef.current && s.isFinal && !transcript.getSnapshot().some(p => p.id === s.id)) {
+          setLiveBadge(b => b + 1)
+        }
+        transcript.upsert(s)
       }),
       window.cockpit?.on(IPC.M2R.TRANSCRIPT_REMOVE, (payload) => {
         const { id } = payload as { id: string }
-        setSegments((prev) => prev.filter((segment) => segment.id !== id))
+        transcript.remove(id)
       }),
       window.cockpit?.on(IPC.M2R.TRANSLATION, (u) => {
         const t = u as TranslationUpdate
-        setSegments((prev) => applyTranslationUpdate(prev, t))
+        transcript.translate(t)
       }),
       window.cockpit?.on(IPC.M2R.LIVE_MINUTES, (value) => {
         liveMinutesPushSeen = true
@@ -941,7 +932,7 @@ export function App(): React.JSX.Element {
       'Clear the current transcript, minutes, and meeting context?'
     ))) return
     await window.cockpit?.threadReset()
-    setSegments([])
+    transcript.reset()
     setLiveMinutes(null)
     setDraftEn('')
     refreshHistory()
@@ -1017,7 +1008,6 @@ export function App(): React.JSX.Element {
 
   // S26-7: 「…」オーバーフローメニュー(低頻度操作)。表示はmainのネイティブメニュー、
   // 実処理(確認ダイアログ・状態更新)はここで行う
-  const hasTranscript = segments.some((s) => s.isFinal)
   const openOverflowMenu = useCallback(() => {
     const listening = status?.listening ?? false
     const recording = status?.recordingEnabled ?? false
@@ -1056,7 +1046,7 @@ export function App(): React.JSX.Element {
   // S26-8⑧: ペインメニュー(オブジェクト→ペイン→グローバルの3層)。表示はmain、実行はここ
   const openPaneMenu = useCallback(
     (pane: 'transcript' | 'minutes', segment?: SegmentMenuPayload) => {
-      const shown = viewing ? viewing.segments : segments
+      const shown = viewing ? viewing.segments : transcript.getSnapshot()
       const hasContent =
         pane === 'transcript' ? shown.length > 0 : !!(viewing ? viewing.minutesMd : liveMinutes)
       void window.cockpit
@@ -1096,7 +1086,7 @@ export function App(): React.JSX.Element {
           }
         })
     },
-    [viewing, segments, liveMinutes, hasTranscript, exporting, exportMinutes, resetThread, openSettingsModal, uiLanguage]
+    [viewing, transcript, liveMinutes, hasTranscript, exporting, exportMinutes, resetThread, openSettingsModal, uiLanguage]
   )
 
   const responsivePanels = resolveResponsivePanels(layout, compactViewport, compactPanel)
@@ -1224,8 +1214,9 @@ export function App(): React.JSX.Element {
               </div>
             )}
             <ErrorBoundary label={uiLanguage.text('発言ログ', 'Transcript')}>
-            <TranscriptPane
-              segments={viewing ? viewing.segments : segments}
+            <LiveTranscriptPane
+              source={transcript}
+              history={viewing?.segments}
               meetingLang={meetingLang}
               myLang={myLang}
               listening={viewing ? false : (status?.listening ?? false)}
