@@ -1406,3 +1406,14 @@ Baconの設計レビューで、本文参照だけを被覆に数えること、
 検証: 全292 test files / 2813 PASS / 7 SKIP、型検査PASS。文書検査は既存server anchor欠損1件のみ。公開短文native 8例もPASS。
 同じ179秒実録音をAppleSTTへ入力する診断では37確定原文、要約18節、未被覆0、最終概要/原文照合完了、全体88.216秒（source84.022秒、FM source8要求）。これは加速入力の原因診断で、実時間アプリのCPU/速度の合格証拠ではない。最終版の時系列説明一文追加前の結果であり、配布相当appを続けて検証する。入力の本文・生成本文はメモリのみ、保存証拠は件数・時間・分類のみ。
 証拠: `test-results/runtime-audio/minutes-structural-20260911/`。先頭優先化前の2根拠未被覆も比較用に残した。
+
+
+### 2026-09-11 構造修正の試作品を実録音で確認・通常アプリへ更新
+
+source `39121a975da643452b2b2eec60f246fc3c32a1e4` の署名済みPersonal試作品を179秒実録音で実時間検証。入力は実system tap/physical mic/AECを通し、RAMの検証用profileは終了時に削除した。結果は機能PASS。停止219ms、保存待ち98177ms、議事録sourceUnavailable/editorialIncomplete/generationFailed/meetingIncompleteは全てfalse、不正参照0。最終40件（remote35、me5）の字幕・訳文の欠落0、未確定draft残り0、未表示更新0。自分側は独立話者ではなくマイクが拾う再生音を含むため、同時発話品質の合格とはしない。
+
+再生中のアプリ一式CPU平均11.60%（100%=1core）、最大RSS963919872 bytes。最終編集中CPU4.80%、停止後0.29%。CPU10%目安は未達であり性能qualificationはfalseのまま。別の既存通常アプリも音声取得中だったため、共有OSサービスのCPUを本試作品へ帰属できない。今回の内容精度は機械的参照/未完了検査であり、人手の意味品質・長時間・独立2話者・一般MacのCPU保証は未確認。
+
+`/Applications/自動通訳くん.app` をこの成果物へ更新し、通常プロファイルで起動した。app tree SHA256=`84d520f776812157b36a37d946ddc3a8468c24c4ff3731b7bebc633fb1e97e46`、45 native filesのSHAとdeep strict署名を確認。元アプリは `/tmp/jido-before-minutes-structural-20260911.app` に退避した。userDataは保持。OWNER試作品であり、公開release gateはREDを維持する。
+
+本文なしの証拠は `test-results/runtime-audio/minutes-structural-20260911/packaged-recorded-summary.json` と `installed-receipt.json`。今回の修正・実装・第三者レビュー・試作品引渡しはここで完了とし、上記未確認項目を継続作業の開始と混同しない。

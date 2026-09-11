@@ -1,0 +1,234 @@
+{
+  "runId": "recorded-meeting-wAd3PI",
+  "installedSourceRevision": "39121a975da643452b2b2eec60f246fc3c32a1e4",
+  "installedAsarSha256": "9f9a671d69fb31ac586594e0328e8836243014f3acd633819a728ecc840f84e0",
+  "corpusManifestSha256": "8dacfa9007a46db182532ba459da9574da0ff4f6a8dc68931bd817beb503166b",
+  "recording": {
+    "id": "silent-near-end.remote",
+    "sha256": "668c5877fda74983eb80ec178890b9b017b4a51ed4f1e01cb9af8215dbc18e65",
+    "uniqueDurationMs": 179050
+  },
+  "requestedDurationMs": 180000,
+  "cpuConvention": "100% is one core; calibrated app-family CPU includes exited children. Shared OS-service CPU is a readable lower bound, not app-attributed CPU.",
+  "qualification": {
+    "functionalOnly": true,
+    "cpuTargetPercent": 10,
+    "performanceQualified": false,
+    "semanticQualityQualified": false,
+    "limits": "One 179-second recording repeated. No independent near-end speech, unique 60-minute conversation, aligned speech-to-caption latency, SSD I/O, GPU/OS attribution, or semantic quality qualification. Renderer observer work is included in app CPU/RSS. Live minutes checked at renderer IPC; panel paint is not qualified."
+  },
+  "provider": "Apple SpeechAnalyzer (on-device)",
+  "stopMs": 219,
+  "minutes": {
+    "bytes": 7261,
+    "sha256": "518b71f46b67e0df9f10c9526dac59ccd0c6ac5f6f7aa4ebb7489a9eba32ccee",
+    "failureClasses": {
+      "sourceUnavailable": false,
+      "editorialIncomplete": false,
+      "generationFailed": false,
+      "meetingIncomplete": false
+    },
+    "citedFinalCount": 5,
+    "finalSegmentCount": 40,
+    "invalidReferenceCount": 0,
+    "incomplete": false,
+    "waitMs": 98177
+  },
+  "finalUi": {
+    "finalCount": 40,
+    "remoteFinalCount": 35,
+    "missingFinals": 0,
+    "missingTranslations": 0,
+    "missingTranslationRows": 0,
+    "remainingDrafts": 0,
+    "firstAt": 1789125895715,
+    "eventCount": 1144,
+    "unrenderedUpdateCount": 0,
+    "paintDelayBuckets": [
+      539,
+      69,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "maxPaintDelayMs": 26,
+    "playbackStartedAt": 1789125908420,
+    "firstRemoteCaptionAt": 1789125910127,
+    "lastRemoteFinalAt": 1789126093532,
+    "maxRemoteFinalGapMs": 15632,
+    "minutes": [],
+    "translationProgress": {
+      "trackedFinals": 40,
+      "pendingFinals": 0,
+      "firstPaintedCount": 40,
+      "finalPaintedCount": 40,
+      "maxFirstPaintAgeMs": 337,
+      "maxFinalPaintAgeMs": 346,
+      "oldestPendingAgeMs": 0
+    }
+  },
+  "beforeStop": {
+    "status": {
+      "listening": true,
+      "sttReady": true,
+      "recordingEnabled": false
+    },
+    "listenFlow": {
+      "remote": {
+        "ingestFrames": 4428,
+        "sttConsumed": 4428,
+        "journalDropped": 0,
+        "finalsEmitted": 35
+      },
+      "me": {
+        "ingestFrames": 4423,
+        "sttConsumed": 4423,
+        "journalDropped": 0,
+        "finalsEmitted": 4
+      }
+    },
+    "acousticEcho": {
+      "remoteInput": 4428,
+      "remoteActive": 3355,
+      "micInput": 4424,
+      "rawMicActive": 824,
+      "processed": 4423,
+      "processedActive": 522,
+      "rawFallback": 0,
+      "lateOrInvalid": 0,
+      "referenceMatched": 4423,
+      "referenceMissing": 0,
+      "timelineResets": 0,
+      "helperStarts": 1
+    },
+    "provider": "Apple SpeechAnalyzer (on-device)"
+  },
+  "afterStop": {
+    "status": {
+      "listening": false,
+      "sttReady": true,
+      "recordingEnabled": false
+    },
+    "listenFlow": {
+      "remote": {
+        "ingestFrames": 4429,
+        "sttConsumed": 4429,
+        "journalDropped": 0,
+        "finalsEmitted": 35
+      },
+      "me": {
+        "ingestFrames": 4424,
+        "sttConsumed": 4424,
+        "journalDropped": 0,
+        "finalsEmitted": 5
+      }
+    },
+    "acousticEcho": {
+      "remoteInput": 4429,
+      "remoteActive": 3355,
+      "micInput": 4424,
+      "rawMicActive": 824,
+      "processed": 4424,
+      "processedActive": 523,
+      "rawFallback": 0,
+      "lateOrInvalid": 0,
+      "referenceMatched": 4424,
+      "referenceMissing": 0,
+      "timelineResets": 0,
+      "helperStarts": 1
+    },
+    "provider": "Apple SpeechAnalyzer (on-device)"
+  },
+  "drain": {
+    "aecToMeetingFrameDifference": 0,
+    "scope": "AEC lifetime input/output drain and meeting-admitted ingest/STT drain are checked separately. AEC may also serve mic consumers outside meeting admission; the recorded difference is not discarded."
+  },
+  "ok": true,
+  "cleanup": {
+    "checked": true,
+    "survivingOwnedPids": []
+  },
+  "resources": {
+    "observedRecordedFamilyCpuBelowTarget": false,
+    "firstRecordedRssBytes": 796491776,
+    "lastRecordedRssBytes": 963248128,
+    "recordedRssGrowthBytes": 166756352,
+    "growthQualified": false,
+    "growthLimit": "Transcript/UI and test-observer state grow with final count; no leak bound is asserted."
+  },
+  "usageByStage": [
+    {
+      "stage": "startup",
+      "seconds": 0,
+      "familyCpuPercent": null,
+      "sharedServiceCpuPercentLowerBound": null,
+      "maxUnreadableServices": 5,
+      "peakFamilyRssBytes": 502808576
+    },
+    {
+      "stage": "stopped-idle",
+      "seconds": 8.955,
+      "familyCpuPercent": 2.4578396649916225,
+      "sharedServiceCpuPercentLowerBound": 6.0568034617532,
+      "maxUnreadableServices": 5,
+      "peakFamilyRssBytes": 567459840
+    },
+    {
+      "stage": "meeting-silence",
+      "seconds": 29.008999999999993,
+      "familyCpuPercent": 7.819273325519665,
+      "sharedServiceCpuPercentLowerBound": 11.394298607328771,
+      "maxUnreadableServices": 5,
+      "peakFamilyRssBytes": 793706496
+    },
+    {
+      "stage": "recorded-block-0",
+      "seconds": 180.12299999999993,
+      "familyCpuPercent": 11.600595149425672,
+      "sharedServiceCpuPercentLowerBound": 16.85133545355119,
+      "maxUnreadableServices": 5,
+      "peakFamilyRssBytes": 963919872
+    },
+    {
+      "stage": "speech-tail",
+      "seconds": 9,
+      "familyCpuPercent": 11.136025466666686,
+      "sharedServiceCpuPercentLowerBound": 17.968889355555444,
+      "maxUnreadableServices": 5,
+      "peakFamilyRssBytes": 968196096
+    },
+    {
+      "stage": "stop-drain",
+      "seconds": 0,
+      "familyCpuPercent": null,
+      "sharedServiceCpuPercentLowerBound": null,
+      "maxUnreadableServices": 5,
+      "peakFamilyRssBytes": 792723456
+    },
+    {
+      "stage": "final-minutes",
+      "seconds": 97.08200000000001,
+      "familyCpuPercent": 4.801701224737842,
+      "sharedServiceCpuPercentLowerBound": 7.122345928184429,
+      "maxUnreadableServices": 5,
+      "peakFamilyRssBytes": 850444288
+    },
+    {
+      "stage": "after-stop",
+      "seconds": 9.005999999999998,
+      "familyCpuPercent": 0.29257578281156393,
+      "sharedServiceCpuPercentLowerBound": 8.643198512102956,
+      "maxUnreadableServices": 5,
+      "peakFamilyRssBytes": 804880384
+    }
+  ],
+  "ramProfileDeletedAt": "2026-09-11T11:30:09.224Z",
+  "startedAt": "2026-09-11T11:24:21.750Z",
+  "finishedAt": "2026-09-11T11:30:09.230Z",
+  "privacy": "Fresh RAM userData/cwd/TMPDIR; local providers; no screenshots, traces or app-log capture.",
+  "contentFieldsEmitted": 0,
+  "fullReportSha256": "e0b72d9af6b9a0dc1b54c3dd278986f9a6cd0d33b7cde0055cb8de6e33f01701",
+  "environmentObservation": "A separate existing installed app was also capturing during the run. Its CPU is outside the measured prototype family; shared OS service CPU cannot be attributed to either app."
+}
