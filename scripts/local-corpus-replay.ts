@@ -16,6 +16,7 @@ import { AppleTranslator, type AppleMtAttemptTiming } from '../src/main/pipeline
 import type { Lang } from '../src/shared/types'
 import {
   CorpusContractError,
+  assertWhisperReplayModel,
   classifyFinals,
   evaluateScenario,
   existingRegularExecutable,
@@ -25,6 +26,7 @@ import {
   framingIsExact,
   loadAndValidateCorpus,
   playPair,
+  readWhisperReplayEvidence,
   runAecReplay,
   sha256,
   transcriptDigest,
@@ -36,7 +38,8 @@ import {
   type ReplayProfile,
   type ReplayStatus,
   type ScenarioMetrics,
-  type TranslationDigestRecord
+  type TranslationDigestRecord,
+  type WhisperReplayEvidence
 } from './local-corpus-replay-lib'
 
 interface Cli {
@@ -65,6 +68,7 @@ interface ReplayReport {
   readonly profile: ReplayProfile
   readonly reasonCode: string | null
   readonly manifestSha256: string | null
+  readonly whisper: WhisperReplayEvidence | null
   readonly scenarios: readonly ScenarioReport[]
   readonly contentFieldsEmitted: 0
   readonly externalTransmissions: 0
@@ -484,21 +488,7 @@ function missingCode(cli: Cli): string | null {
   return null
 }
 
-async function runLocal(cli: Cli): Promise<ReplayReport> {
-  const missing = missingCode(cli)
-  if (missing) {
-    return {
-      schemaVersion: 1,
-      status: cli.profile === 'local-probe' ? 'SKIP' : 'RED',
-      tier: 'owner-local',
-      profile: cli.profile,
-      reasonCode: missing,
-      manifestSha256: null,
-      scenarios: [],
-      contentFieldsEmitted: 0,
-      externalTransmissions: 0
-    }
-  }
+async function runLocal(cli: Cli, whisper: WhisperReplayEvidence): Promise<ReplayReport> {
   const loaded = loadAndValidateCorpus(
     resolve(cli.workspaceRoot!),
     resolve(cli.corpusRoot!),
@@ -613,6 +603,7 @@ async function runLocal(cli: Cli): Promise<ReplayReport> {
     profile: cli.profile,
     reasonCode: null,
     manifestSha256: loaded.manifestSha256,
+    whisper,
     scenarios: reports,
     contentFieldsEmitted: 0,
     externalTransmissions: 0
@@ -632,6 +623,7 @@ async function main(): Promise<void> {
       profile: 'owner-release',
       reasonCode,
       manifestSha256: null,
+      whisper: null,
       scenarios: [],
       contentFieldsEmitted: 0,
       externalTransmissions: 0
@@ -647,14 +639,35 @@ async function main(): Promise<void> {
       profile: cli.profile,
       reasonCode: null,
       manifestSha256: null,
+      whisper: null,
       scenarios,
       contentFieldsEmitted: 0,
       externalTransmissions: 0
     })
     return
   }
+  let whisper: WhisperReplayEvidence | null = null
   try {
-    output(await runLocal(cli))
+    const missing = missingCode(cli)
+    if (missing) {
+      output({
+        schemaVersion: 1,
+        status: cli.profile === 'local-probe' ? 'SKIP' : 'RED',
+        tier: 'owner-local',
+        profile: cli.profile,
+        reasonCode: missing,
+        manifestSha256: null,
+        whisper: null,
+        scenarios: [],
+        contentFieldsEmitted: 0,
+        externalTransmissions: 0
+      })
+      return
+    }
+    // rawコーパス読込・port確保・helper起動より先にreleaseの実モデルを照合する。
+    whisper = await readWhisperReplayEvidence(resolve(cli.whisperModel!), config.localWhisper)
+    assertWhisperReplayModel(cli.profile, whisper.modelSha256)
+    output(await runLocal(cli, whisper))
   } catch (error) {
     const reasonCode = error instanceof CorpusContractError || error instanceof ReplayRuntimeError
       ? error.code
@@ -666,6 +679,7 @@ async function main(): Promise<void> {
       profile: cli.profile,
       reasonCode,
       manifestSha256: null,
+      whisper,
       scenarios: [],
       contentFieldsEmitted: 0,
       externalTransmissions: 0
