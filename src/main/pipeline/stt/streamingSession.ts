@@ -39,6 +39,7 @@ export class StreamingWhisperSession implements SttSession {
   private utteranceVoicedSamples = 0
   private utteranceStartMs = 0
   private clockMs = 0 // 受信フレームから積算した音声時刻
+  private lastPartialClockMs = 0
   private vadState: VadState
   private preRoll: Array<{ samples: Int16Array; ms: number }> = []
   private preRollMs = 0
@@ -143,6 +144,9 @@ export class StreamingWhisperSession implements SttSession {
 
   private offerPartial(): void {
     if (this.utteranceVoicedSamples < this.session.sampleRate * this.cfg.minUtteranceSec) return
+    // Capture can stall while VAD still says inSpeech. A timer tick is not new audio.
+    if (this.clockMs === this.lastPartialClockMs) return
+    this.lastPartialClockMs = this.clockMs
     const windowSamples = this.session.sampleRate * this.cfg.partialWindowSec
     this.scheduler.offerPartial({
       utteranceId: `u${this.segSeq}`,

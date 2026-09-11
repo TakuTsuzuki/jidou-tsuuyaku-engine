@@ -454,3 +454,38 @@ Apple probe consumer/Swift probe/prepareから旧SFSpeechRecognizer認可を撤�
 へのリンク切れ1件でFAIL（初期観測時と同一、深さWARN33件）。本修正による新規違反はない。
 更新した公式情報源はroot台帳SRC-51/SRC-74。配布アプリへの反映は再実装担当へコミットと
 native/model検証証跡を引き継ぎ済みで、稼働中appは未更新。
+
+### Kanary 3.4.0 の静的解析と不要partialの修正（2026-09-11）
+
+OWNERが端末内Kanary.appの静的解析を明示依頼した。対象は
+`/Applications/Kanary.app` 3.4.0/build73、bundle ID `download.kanary`。
+実行ファイルSHA-256は `dfed290d9fc12367928e4048143876ff67feadbb2558b0ede7c6d9ebcdbfa576`。
+アプリ起動、ユーザーの設定・録音の参照、アプリ本体の外部送信は行っていない。
+
+`KanaryRecordingTranscribe.framework`のdyld importsから、SpeechTranscriberの生成/results、
+SpeechAnalyzerのstart/finalize/cancel、timeIndexedProgressiveTranscription、
+AssetInventoryによる対応言語・導入状態確認・準備を確認した。
+UI側も同frameworkのLiveCaptionEngine.runを参照する。29 Mach-Oの限定symbol/marker探索では
+Whisper/ggml/WhisperKit/DictationTranscriber/SFSpeechRecognizer参照を検出していない。
+CoreML/NeuralEngineの手掛かりは別の話者分離helperと同梱FluidAudioに集中する。
+**静的な参照は実行された経路・ANEでの実行率・負荷改善率を証明しない**。
+署名のdeep/strict検査はinvalid signatureで、配布原本との同一性も未確認。
+
+設計へ採用する点は、既存SpeechAnalyzerの言語資産確認を正しく行い、音声を逐次投入して
+速報と確定の結果を受け取ること。CoreML/ANEの文字列を根拠に別の大型モデルを追加しない。
+公開情報の正はroot情報源台帳SRC-51/SRC-52、ローカル証跡は
+`/tmp/kanary-static-inspection-20260911.json`と`/tmp/kanary-stt-import-evidence-20260911.txt`。
+
+加えてStreamingWhisperSessionのタイマーは、VADが発話中のまま入力が止まると
+同じPCMを再解析していた。500ms合成PCMを一度渡す4秒相当の試験では、修正前10回、
+新規音声時刻が進んだときだけpartialを投入する修正後1回。終了時のfinalは別途実行する。
+この条件は実会議中に起きたと断定していない。仕様はS1-11、原因と適用範囲はAP-03。
+
+- 修正前: 両レーンの入力途絶、窓上限後の再停止、推論待ち中の重複の4反例RED。
+- 修正後: streamingSession/inferenceScheduler/vadの29 tests PASS、型検査PASS、独立レビューでblockerなし。
+- 全ユニット試験も実行。初回の7ファイルは未配置native/modelまたはsandboxのsocket/Swift cache権限で失敗。
+  既存assetを参照し、同じ7ファイルを通常権限で再実行して83 PASS/1 skip。未解消のtest failureなし。
+- root文書検査は既存server `BASIC-DESIGN.md` のanchor不在1件で失敗。この変更によるリンク切れはない。
+- 証跡: `/tmp/stt-partial-work-{red,green,full,environment-recheck,types}.log`、
+  `/tmp/stt-partial-work-review.txt`、`/tmp/stt-partial-root-docs.log`。
+- 実機全体のCPU/GPU、2レーンの字幕遅延、品質と配布appへの反映は別の実機測定と統合artifactで判定する。
