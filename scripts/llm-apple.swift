@@ -100,7 +100,7 @@ struct MinutesEntry {
 struct MinutesTopic {
   @Guide(description: "Specific topic name in the requested output language")
   var title: String
-  @Guide(description: "Explain the actual facts in 1-2 concise sentences: the specific proposal, reasons, outcome or uncertainty. Preserve numbers and deadlines. Do NOT say progress or details are unknown when the evidence provides them. Do NOT invent work already in progress.")
+  @Guide(description: "Explain the actual facts in 1-2 concise sentences in the requested output language: the specific proposal, reasons, outcome or uncertainty. Preserve numbers and deadlines. Do NOT say progress or details are unknown when the evidence provides them. Do NOT invent work already in progress.")
   var summary: String
   @Guide(.minimumCount(1), .maximumCount(20))
   var evidenceIds: [String]
@@ -112,6 +112,7 @@ struct MinutesTopic {
 @available(macOS 26.0, *)
 @Generable
 struct MinutesAction {
+  @Guide(description: "Concrete work to do, written in the requested output language. Translate source-language sentences; preserve only names and quoted terms.")
   var text: String
   var speaker: String
   @Guide(description: "Actual task owner from evidence, or 未定")
@@ -142,7 +143,7 @@ struct StructuredMinutes {
 @available(macOS 26.0, *)
 @Generable
 struct MinutesEditCheck {
-  @Guide(description: "Explicit retraction or changed commitment only; at most 80 characters")
+  @Guide(description: "Explicit retraction or changed commitment only, written in the requested output language; at most 80 characters")
   var statement: String
   @Guide(.maximumCount(4))
   var sourceIds: [String]

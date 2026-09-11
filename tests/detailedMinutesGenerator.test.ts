@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DetailedMinutesGenerator } from '../src/main/pipeline/minutes/DetailedMinutesGenerator'
+import { DetailedMinutesGenerator, MinutesGenerationCache } from '../src/main/pipeline/minutes/DetailedMinutesGenerator'
 import type { MeetingBrief, TranscriptSegment } from '../src/shared/types'
 
 const brief: MeetingBrief = {
@@ -143,4 +143,94 @@ it('S49 再訪後に同じ決定を再採用した原発言を重複として消
   const generator = new DetailedMinutesGenerator({ local: true, qualityModel: 'fake', client: { chat: { completions: { create } } } } as never)
   const { evidence } = await generator.generateDocument(source, brief, 'ja')
   expect(evidence.map(e => e.segmentId)).toEqual(['first', 'withdrawal', 'reinstated'])
+})
+
+
+it.each(['language-first', 'coverage-first'])('S49 言語修正と不足根拠補完の指示を累積して一度ずつ行える（%s）', async (order) => {
+  const calls: string[] = []
+  const reply = (summary: string, ids: string[]) => ({ choices: [{ message: { content: JSON.stringify({
+    sections: [{ title: '計画', summary, evidenceIds: ids, details: [] }]
+  }) } }] })
+  const create = async (request: { messages: Array<{ content: string }> }) => {
+    const prompt = request.messages.at(-1)!.content
+    calls.push(prompt)
+    if (order === 'language-first') {
+      if (calls.length === 1) return reply('The plan is ready for review.', ['E1', 'E2'])
+      if (calls.length === 2) return reply('計画を確認した。', ['E1'])
+    } else {
+      if (calls.length === 1) return reply('計画を確認した。', ['E1'])
+      if (calls.length === 2) return reply('The budget is not approved.', ['E2'])
+    }
+    const system = request.messages[0].content
+    const original = JSON.parse(prompt).evidence as Array<{ evidenceId: string; text: string }>
+    // The fake needs both repairs to produce a complete target-language answer from the actual input.
+    if (!system.includes('Rewrite all prose in 日本語')) return reply('The budget is not approved.', original.map(entry => entry.evidenceId))
+    if (!system.includes('omitted substantive evidence IDs: E2')) return { choices: [{ message: { content: JSON.stringify({ sections: [] }) } }] }
+    return reply(original.map(entry => entry.text).join(' '), original.map(entry => entry.evidenceId))
+  }
+  const generator = new DetailedMinutesGenerator({ local: true, qualityModel: 'fake', client: { chat: { completions: { create } } } } as never)
+  const source = [segment('one', 'S1', '計画を確認してください。', 0), segment('two', 'S1', '予算の承認は未完了です。', 1000)]
+  const result = await generator.generateDocument(source, brief, 'ja')
+  expect(calls).toHaveLength(3)
+  expect(JSON.parse(calls[2]).evidence.map((entry: { evidenceId: string }) => entry.evidenceId)).toEqual(['E2'])
+  expect(result.document.sections.some(section => section.unavailable)).toBe(false)
+  expect(result.document.sections.flatMap(section => section.evidenceIds).sort()).toEqual(['E1', 'E2'])
+  expect(result.document.sections.flatMap(section => section.summaries)).toContain(source[1].text)
+  await generator.generateDocument(source, brief, 'ja')
+  expect(calls).toHaveLength(3)
+})
+
+it('S49 localは初回とcoverage補完の各draftをMTで一度修復し、言語目的のFM再要求をしない', async () => {
+  let calls = 0
+  const translated: string[] = []
+  const translations: Record<string, string> = { 'The budget is approved.': '予算は承認された。', 'The launch date is undecided.': '発売日は未定である。' }
+  const create = async (request: { messages: Array<{ content: string }> }) => {
+    calls++
+    const entry = JSON.parse(request.messages.at(-1)!.content).evidence[0]
+    return { choices: [{ message: { content: JSON.stringify({ sections: [{ title: '計画', summary: entry.text, evidenceIds: [entry.evidenceId], details: [] }] }) } }] }
+  }
+  const minutesTranslator = { name: 'minutes-fake', async *translateStream(request: { text: string; signal?: AbortSignal }) {
+    translated.push(request.text)
+    expect(request.signal).toBeDefined()
+    yield translations[request.text]
+  } }
+  const generator = new DetailedMinutesGenerator({ local: true, qualityModel: 'fake', client: { chat: { completions: { create } } } } as never,
+    { minutesTranslator } as never)
+  const source = [segment('one', 'S1', 'The budget is approved.', 0), segment('two', 'S1', 'The launch date is undecided.', 1000)]
+  const result = await generator.generateDocument(source, brief, 'ja')
+  expect(result.document.sections.some(section => section.unavailable)).toBe(false)
+  expect(result.document.sections.flatMap(section => section.summaries)).toEqual(Object.values(translations))
+  expect(result.evidence.map(entry => entry.text)).toEqual(source.map(entry => entry.text))
+  expect(calls).toBe(2)
+  expect(translated).toEqual(Object.keys(translations))
+  await generator.generateDocument(source, brief, 'ja')
+  expect(calls).toBe(2)
+  expect(translated).toHaveLength(2)
+})
+
+it('S49 cloudへのprovider変更後はlocal修復を使わず既存の言語再生成を使う', async () => {
+  let calls = 0, repairs = 0
+  const create = async () => ({ choices: [{ message: { content: JSON.stringify({ sections: [{ title: '予算',
+    summary: ++calls === 1 ? 'The budget is approved.' : '予算は承認された。', evidenceIds: ['E1'], details: [] }] }) } }] })
+  const local = { local: true, qualityModel: 'fake', client: { chat: { completions: { create } } } } as never
+  const generator = new DetailedMinutesGenerator(local, { minutesTranslator: { name: 'fake', async *translateStream() { repairs++; yield '予算は承認された。' } } } as never)
+  generator.replaceLlm({ ...(local as object), local: false } as never)
+  const result = await generator.generateDocument([segment('one', 'S1', 'The budget is approved.', 0)], brief, 'ja')
+  expect(result.document.sections.some(section => section.unavailable)).toBe(false)
+  expect(calls).toBe(2)
+  expect(repairs).toBe(0)
+})
+
+it('S49 coverage draftのMT失敗は成功済み要約を保持し、FM言語再要求や成功cacheを増やさない', async () => {
+  let calls = 0, repairs = 0
+  const cache = new MinutesGenerationCache()
+  const create = async () => ({ choices: [{ message: { content: JSON.stringify({ sections: [{ title: '予算',
+    summary: ++calls === 1 ? '予算は未承認である。' : 'The launch date is undecided.', evidenceIds: [calls === 1 ? 'E1' : 'E2'], details: [] }] }) } }] })
+  const generator = new DetailedMinutesGenerator({ local: true, qualityModel: 'fake', client: { chat: { completions: { create } } } } as never,
+    { cache, minutesTranslator: { name: 'fake', async *translateStream() { repairs++; throw new Error('public fake MT failure'); yield '' } } })
+  const result = await generator.generateDocument([segment('one', 'S1', 'The budget is not approved.', 0), segment('two', 'S1', 'The launch date is undecided.', 1000)], brief, 'ja')
+  expect(result.document.sections.filter(section => !section.unavailable).flatMap(section => section.summaries)).toEqual(['予算は未承認である。'])
+  expect(result.document.sections.filter(section => section.unavailable).flatMap(section => section.evidenceIds)).toEqual(['E2'])
+  expect({ calls, repairs }).toEqual({ calls: 2, repairs: 1 })
+  expect(cache.completed.size).toBe(0)
 })

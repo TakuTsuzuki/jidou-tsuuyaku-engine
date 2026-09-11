@@ -1,4 +1,4 @@
-# 引き継ぎ書(2026-09-10現在地)
+# 引き継ぎ書(2026-09-11現在地)
 
 前任(Claude=PM)から後任への引き継ぎ。**最初に読む1枚**。
 規則そのものは [AGENTS.md](../CLAUDE.md) → [PRINCIPLES.md](PRINCIPLES.md) にあるので、
@@ -14,9 +14,9 @@
 |---|---|
 | 主軸ブランチ | **`master`**(2026-08-24移行)。作業はmasterから短命branchを切り、PRで戻す。root=`master`、server=`main` |
 | 直近の完了 | S61 端末内標準+会議単位Boost(09-03)/ S62 Apple SpeechAnalyzer端末内STT(09-04)/ Personal β候補と共有用source export境界(09-04)/ S64 WebRTC AEC3によるスピーカー回り込み抑止(09-05)。証跡は [runlogs/](README.md#現役の文書) の各RUNLOG |
-| テストの正 | 直近のfull greenと環境別失敗の内訳は [Personal β共有runlog](runlogs/RUNLOG-PERSONAL-BETA-SHARE-2026-09-04.md)。Phase 8 exact-20台帳は `test-results/language-v2/phase8-evidence.json`(16 PASS / 06・07b・08=`blocked_external` / 09=fail) |
+| テストの正 | 音声・字幕・議事録最適化の直近全体回帰と実録音の結果は [S62性能改善記録](runlogs/RUNLOG-KANARY-LIVE-STT-GAP-2026-09-04.md)。他の配布gateは [Personal β共有runlog](runlogs/RUNLOG-PERSONAL-BETA-SHARE-2026-09-04.md)、Phase 8は `test-results/language-v2/phase8-evidence.json` |
 | 経路横断の改善 | 取消・旧応答・Core 12表示の改善はmasterへ統合済み。続く`codex/flow-simplification`では開始/停止・設定/言語・TTS/STT・保存/削除の重複所有を修正し、ローカル検証済み。最新build・統合・Personalの方式確認は[改善記録](../../docs/audits/CONVERGENCE-DIAGNOSIS-2026-09-05.md)を正とする。実コーパス翻訳遅延と議事録の撤回追従は未解消 |
-| **次の主題** | ①Personal β配布のship blocker(署名・公証・clean Mac導入。Developer ID証明書は2026-09-05確認で取得済み、notarytool資格情報だけowner)②S64の本人同時発話・S62の実会議corpus/60分soakの実機gate ③Phase 9受け入れの残り1件=production相当smoke(LE2E-13/14相当、`npm run test:e2e`)の実走(2026-09-06はdev appが8299を保持し未実走) |
+| **次の主題** | ①修正済みPersonal appの録音による負荷・長時間試験 ②S64の本人同時発話、S62の盲検意味品質・通常Macでの性能認定 ③Personal β配布の署名・公証・clean Mac導入。実施済みの範囲と未確認条件は各runlogを参照 |
 | Codex並行作業 | mainツリー(`engine/`)はCodexが編集中のことがある。`git status`で他人のdirtyを確認し、文書変更は `.worktrees/<topic>` で行う(root AGENTS.md の規則) |
 | 製品裁定の正 | 端末内=標準/Boost=会議単位(root PRODUCT-SPEC P-12)、料金=Free/Personal/Pro(root DEC-31。活線化は保留)、録音=既定OFF(S47)、言語=Core 12(DEC-20)、NinjaMic ID=`com.takutsuzuki.ninjamic`(DEC-01) |
 
@@ -26,15 +26,15 @@
 |---|---|---|
 | Personal β配布の署名・公証・staple・clean Mac導入 | 09-04時点はDeveloper ID identity 0件で配布HOLD([runlog](runlogs/RUNLOG-PERSONAL-BETA-SHARE-2026-09-04.md#配布hold))。09-05確認でApplication/Installer証明書はKeychainに存在。notarytool profileは未登録 | owner(notarytool資格情報)→**engine(署名・公証・stapleの実走、clean Mac導入)** |
 | NinjaMic署名済みpkg | unsigned-preflight固定。S52-9が受け入れ口。証明書は取得済み | drivers+engine(release pipeline実走) |
-| Live議事録の有用性 | 相づちの論点化・原文羅列を廃止する旧コード整理、議題再訪、未要約状態、出典展開、未決の決定化・架空期限等を修正。実Apple FMの模擬会議とPersonal実UI、両版compileを確認。長時間/全言語の意味品質を保証するものではない。正本=[品質記録](runlogs/RUNLOG-MINUTES-QUALITY-2026-09-03.md) | source検証済み・packageはS63待ち |
-| S63 OWNER端末での実コーパスgate | 9/3に実コーパス2 scenario PASS済み。9/10に失われたworktree参照を通常rootへ復旧。設定は`../.local-audio-corpus/owner-release.env`、`source`してgate実行。最新2回は全digest一致・欠落0、double-talkの翻訳遅延18.0/18.6秒が上限15秒を超えてRED。インストール更新は未実施。正本=[コーパス復旧記録](../../docs/audits/LOCAL-AUDIO-CORPUS-2026-09-03.md) | engine(設定復旧済み・翻訳遅延RED) |
+| Live議事録の有用性 | 原文に基づくsource要約と遅れた最終整理を分離。出力言語を外した生成本文だけを専用Apple翻訳laneで修復し、原文・根拠・完成部分を保持。保存録音の製品コード診断で未要約なし・最終整理完了。実アプリ長時間更新は検証中。正本=[最新検証](runlogs/RUNLOG-KANARY-LIVE-STT-GAP-2026-09-04.md)、[既存品質記録](runlogs/RUNLOG-MINUTES-QUALITY-2026-09-03.md) | engine(実機長時間・意味品質) |
+| S63 OWNER端末での実コーパスgate | 保管音声と設定を製品rootへ復旧し、baseモデルでdigest・欠落・漏れ・遅延gateをPASS。設定は`../.local-audio-corpus/owner-release.env`。Apple既定/base代替のPersonalをローカル更新済み、追加修正packageを検証中。正本=[最新gateと導入記録](runlogs/RUNLOG-KANARY-LIVE-STT-GAP-2026-09-04.md)、[コーパス復旧](../../docs/audits/LOCAL-AUDIO-CORPUS-2026-09-03.md) | engine(新packageで再確認) |
 | S64 実スピーカー+本人同時発話 | 9/8再発を修正し同一音声replayで改善。更新package・長時間/同時発話は未検証 = [runlog](runlogs/RUNLOG-SPEAKER-ECHO-RECOVERY-2026-09-05.md) | engine(実機) |
 | S62 実会議corpus blind比較・60分×2 lane soak・signed artifact初回TCC | 日英5 fixtureまで。未評価localeへ外挿しない = [runlog](runlogs/RUNLOG-KANARY-LIVE-STT-GAP-2026-09-04.md) | engine(実機) |
 | Phase 8 LE2E-06 | NinjaMic未導入の別物理Macが必要(現MacではNinjaMic実在のため再現不能) | 外部環境 |
 | Phase 8 LE2E-07b / 08 | staging側の前提は解消済み。正規Googleログインでのtest account作成とzero-balance accountの正規admin作成が人の操作 | **owner** |
 | Phase 8 LE2E-09 | phrase-boundary / PCM gap 0 / old callback 0 を一意観測するtelemetry契約が未裁定 | **owner裁定** |
 | TCC revoke/regrant、real-cloud network chaos、Kimi外部レビュー | 未取得 | owner(TCC操作)+engine |
-| Phase 9 E2E再走 | 分割自体は完了(S65、`feat/phase9-composition-root` 3 commit)。`npm run test:e2e`(V1/V2/V5/V8/V11)は8299を握るdev appがあると`debug API is already running`で起動できず未実走。`test:listen`・`npm run build`はPASS | engine(dev appを止めた端末で1回) |
+| Phase 9 E2E再走 | 分割はmasterへ統合済み。ローカルE2Eの会議・通訳・同時発話・表示監査を再走しPASS。配布・cloud側の未取得条件は別gateとして残す。[最新結果](runlogs/RUNLOG-KANARY-LIVE-STT-GAP-2026-09-04.md) | ローカル範囲は完了 |
 | P10-5 追い掛け文字起こし / P10-7 NinjaMic 3層診断 | 契約(時間幅・dedupe・順序 / state union・copy)が未裁定。裁定前に実装しない | **owner裁定** |
 | S33-4b `out=8/played=0` 1回観察 | 未切り分け。ログはgitignore配下(`data/e2e-logs/2026-08-15-v11-flake-watch/`) | engine(要再現) |
 | T58 FlowMonitor `playback-stalled` 誤発火 | 未着手。[TASKS.md](TASKS.md) が正 | engine(実地データ待ち) |

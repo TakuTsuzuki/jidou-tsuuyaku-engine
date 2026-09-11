@@ -1,0 +1,48 @@
+{
+  "scope": "Public authored text semantic probe; no synthetic audio/performance or OWNER content",
+  "results": [
+    {
+      "id": "negated-budget",
+      "text": "We did not approve the budget of one million yen.",
+      "translated": "私たちは100万円の予算を承認しませんでした。",
+      "languageValid": true
+    },
+    {
+      "id": "corrected-deadline",
+      "text": "The deadline is Friday, not Thursday.",
+      "translated": "締め切りは木曜日ではなく金曜日です。",
+      "languageValid": true
+    },
+    {
+      "id": "owners-and-date",
+      "text": "Mika will prepare the draft by October 15. Ken will review it.",
+      "translated": "ミカは10月15日までに草案を作成します。ケンはそれをレビューします。",
+      "languageValid": true
+    },
+    {
+      "id": "proposal-without-agreement",
+      "text": "We proposed delaying the release; we have not agreed to it.",
+      "translated": "私たちはリリースを遅らせることを提案しましたが、同意しませんでした。",
+      "languageValid": true
+    },
+    {
+      "id": "negated-cancellation",
+      "text": "The meeting was not cancelled.",
+      "translated": "会議はキャンセルされませんでした。",
+      "languageValid": true
+    },
+    {
+      "id": "distinct-amounts",
+      "text": "The estimate is ten million yen, but the approved budget is one million yen.",
+      "translated": "見積もりは1000万円ですが、承認された予算は100万円です。",
+      "languageValid": true
+    }
+  ],
+  "verification": {
+    "reviewer": "parent agent",
+    "negationAmountsWeekdayDateOwnerPreserved": true,
+    "casesReviewed": 6,
+    "generalSemanticQualityQualified": false,
+    "limitations": "Six authored examples only; not blinded review of recorded meeting summaries."
+  }
+}

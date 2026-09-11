@@ -63,3 +63,63 @@ it('samples during an asynchronous wait and detects an owned child left after th
   childAlive = false
   expect(monitor.survivors()).toEqual([])
 })
+
+function mockProcessTable() {
+  const table = { rows: [
+    { pid: 900, ppid: 1, born: 10 },
+    { pid: 901, ppid: 900, born: 11 },
+    { pid: 902, ppid: 901, born: 12 }
+  ], unreadable: new Set<number>() }
+  let calibrated = false
+  vi.mocked(execFileSync).mockImplementation(((file: string, args: string[]) => {
+    if (file === '/usr/bin/python3') { calibrated = true; return '' }
+    if (file === '/bin/ps') return table.rows.map(row => `${row.pid} ${row.ppid} /fake/process`).join('\n')
+    if (file.endsWith('/process-usage')) return args.flatMap(value => {
+      const pid = Number(value)
+      if (pid === process.pid) return [`${pid} 1 ${calibrated ? 0.38 : 0} 100 1`]
+      const row = table.rows.find(candidate => candidate.pid === pid)
+      return row && !table.unreadable.has(pid) ? [`${pid} 1 0 100 ${row.born}`] : []
+    }).join('\n')
+    if (file === '/usr/sbin/ioreg') return '"Device Utilization %"=2'
+    return ''
+  }) as typeof execFileSync)
+  return table
+}
+
+it('rejects reused root and child PIDs and their descendants while retaining real orphaned children', () => {
+  const table = mockProcessTable()
+  const monitor = new RuntimePerformanceObserver('/fake', '/scratch')
+  monitor.start(900)
+  monitor.stop()
+  expect(monitor.samples[0].processes.map(row => row.pid)).toEqual([900, 901, 902])
+  table.rows = [
+    { pid: 900, ppid: 1, born: 10 },
+    { pid: 901, ppid: 1, born: 21 }, // unrelated process reuses the old child PID
+    { pid: 902, ppid: 1, born: 12 }, // actual child outlives/reparents from its parent
+    { pid: 903, ppid: 901, born: 22 },
+    { pid: 904, ppid: 900, born: 23 } // newly created real child remains measurable
+  ]
+  monitor.sample()
+  expect(monitor.samples.at(-1)!.processes.map(row => row.pid)).toEqual([900, 902, 904])
+  table.rows = [
+    { pid: 900, ppid: 1, born: 30 }, // root PID also reused before the next sample
+    { pid: 902, ppid: 1, born: 12 },
+    { pid: 904, ppid: 900, born: 32 },
+    { pid: 905, ppid: 904, born: 33 }
+  ]
+  expect(monitor.survivors()).toEqual([902])
+  monitor.sample()
+  expect(monitor.samples.at(-1)!.processes.map(row => row.pid)).toEqual([902])
+})
+
+it('does not report successful cleanup when a still-listed owned PID has unreadable birth identity', () => {
+  const table = mockProcessTable()
+  const monitor = new RuntimePerformanceObserver('/fake', '/scratch')
+  monitor.start(900)
+  monitor.stop()
+  table.rows = [{ pid: 902, ppid: 1, born: 12 }]
+  table.unreadable.add(902)
+  expect(() => monitor.survivors()).toThrow('owned-process-identity-unreadable')
+  table.rows = []
+  expect(monitor.survivors()).toEqual([])
+})

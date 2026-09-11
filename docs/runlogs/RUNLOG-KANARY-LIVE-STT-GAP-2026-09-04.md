@@ -590,6 +590,26 @@ Liveと保存版は既存の根拠付き抽出cacheを共有する。会議文�
 会議全体を毎回最初から再要約する設計にせず、保存時も未処理/変更部分を処理して最終編集する。
 更新の粒度と背景処理の頻度は字幕遅延・CPU予算に従い、変更内容を失わず後回しにできる構造にする。
 
+2026-09-11の録音検証を踏まえ、背景の言語処理は次の責務へ分ける。
+Apple FMの生成指示やschema順だけでは英語原文から日本語要約が安定せず、同じ原文を何度も
+再要約する修復が負荷と未完成を増やした。生成済み本文の別言語だけを、既存Apple Translationの
+議事録専用laneで修復して再検査する。字幕の翻訳laneとは共有せず、速報経路に待ち合わせを加えない。
+
+```mermaid
+flowchart LR
+  E[確定原文と根拠ID] --> G[要約・最終編集]
+  G --> V[構造・根拠・本文言語の検査]
+  V -->|適合| C[成功cacheと議事録]
+  V -->|別言語の生成本文だけ| T[専用Apple翻訳]
+  T -->|各draft一度だけ再検査| V
+  V -->|修復後も不適合・期限切れ| F[成功部分を保持して未完成を明示]
+```
+
+翻訳対象は要約・見出し・本文等の既知fieldだけで、原文・根拠ID・話者・owner・期限句は変えない。
+同じ応答内の同文は一度だけ訳す。localの要約生成は初回と不足根拠の補完の最大2回とし、
+言語だけを直すためのFM再要求を置換する。300秒の終了期限、元根拠との検査、成功cacheだけを
+再利用する原則は変えない。具体的採否は下記の録音による生成・表示・負荷検証で決める。
+
 ### 目標シーケンス: 発話から訂正・保存まで
 
 ```mermaid
@@ -925,3 +945,129 @@ OWNER gateは改訂済み有限allowlistを変えずに独立再生して全scen
 既存local E2Eも日英認識/翻訳、watchdog、local live拒否、同時発話、speaking中のremote、中国語、表示監査の全項目PASS。`/tmp/performance-final-local-e2e.log`。全体回帰は最終scheduler後287files/2728 PASS+既存skip7、型PASS。
 
 元の独立model gate commitのancestryは7382139で記録し、merge前後tree一致を確認。engine masterを7382139へfast-forwardした。長時間試験と配布反映は引き続き実機結果で追補する。
+
+
+### 2026-09-11 設置版更新と録音による性能測定への切替
+
+engine master `ec2f1b4456c030191217dd3bcde95404b501cd14` からPersonalをbuildし、14:26 JSTに設置版を更新した。
+OWNER録音による必須release gate、native helper build、preflight、ad-hoc Hardened Runtime署名とentitlement検証がPASS。
+build→staging→`/Applications/自動通訳くん.app` の全tree hash一致を確認した。
+設置ASAR SHA-256は `82e3b7e41b2ed090c4d759e61bf560d4dcf76d655e80e38182542ce6a9288cf4`。
+これはOWNER端末の修正版設置であり、公証済み一般配布の完了ではない。
+
+userData/modelsとengine/data/modelsにあったlarge-v3-turboの実体2本（計3,249,110,550 bytes）を削除し、
+base（147,951,465 bytes、SHA-256 `60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe`）を設置先へ用意した。
+モデル選択・取得設定もbaseで、通常のApple経路へlargeを取得・起動する処理はない。
+恒久OWNERコーパスの4 WAVは削除していない。
+
+設置版のStart/Stop・実capture・AEC・表示/保存確認もPASS（`test-results/runtime-audio/real-audio-performance-huZmGO.json`）。
+この試験は下記OWNER追記の前に実施した公開合成音声の短いsmokeであり、録音による性能資格へ読み替えない。
+
+14:29 JSTのOWNER指示により、以後の性能・耐久測定は恒久テスト録音を使う。
+既存`meeting-performance.ts`は合成専用のまま保ち、OWNER原音をJIDO_E2E経路へ渡さない。
+`recorded-meeting-performance.ts`は設置ASARと録音SHAを固定し、通常Start/Stop、相手en/自分jaの翻訳設定、録音OFFで測定する。
+実際のtap/mic/AECを通る一方、入力は相手録音のスピーカー再生なので、近端はその音響echoであり独立話者の同時入力ではない。
+独立した2laneの入力整合・意味層・翻訳回帰は別のOWNER release gateで検査する。
+
+本文の親プロセス出力・スクリーンショット・trace・app logは0。
+親子TMPDIR、app cwd、userData/sessionData/tempは専用RAM volume内へ束縛し、通常の自動保存もメモリ内に限定する。
+終了時に所有プロセスと一時profileを破棄し、原録音は保持する。
+SSD保存負荷はこの測定の範囲外と明記する。
+検査器は内容を持つMapをメモリ内に置き、字幕表示・翻訳done/translated・最終議事録を判定し、数値・固定コード・hashだけを残す。
+確定前の字幕観測は150ms後に集計して破棄し、観測履歴の無制限蓄積を避ける。
+
+独立レビューで、非実在のstatus field、外部STT指定の残存、PID再利用による他appの誤帰属を修正した。
+RAM外のapp tempはStart前に検査で拒否され、音声を再生していない。
+ElectronのtempもRAMへ明示し、realpathで保存先を検証する。
+PID再利用と識別不能ownerの2反例はRED→関連13 tests PASS、型PASS。
+
+### 録音179秒の通し試験で議事録の未完成を検出
+
+設置版 ec2f1b4 の `test-results/runtime-audio/recorded-meeting-K0wZVY.json` は RED。
+相手録音の179.05秒を実スピーカー→tap/mic/AECへ流し、停止前の相手確定35件は全て原文・訳文DOMへ表示され、
+翻訳完了、残留draft 0、原文・訳文表示欠落0、remote/my frame drop 0だった。
+自然確定の最大間隔は15.658秒、AEC起動1回、reference欠損0、raw fallback 0。
+停止処理は完了したが、約64.3秒後に保存された議事録に未完成の通知があり、受入失敗とした。
+
+再生180.223秒のfamily CPU平均11.9079%（100%=1core）、共有OSサービス観測下限8.4268%（6サービス読取不可）、
+family RSS最大928.4MB。会議中無音29秒はfamily8.557%、停止後9秒は0.662%。
+M5 Maxの短い実測であり、通常Mac・CPU約10%/無音1%・長時間安定の達成を示さない。
+試験終了後の所有process残存0、RAM内profile削除、恒久原録音は保持した。
+
+同じ録音をApple STTへ加速入力して生成だけを切り分けた診断では、37確定発言/2,456文字を得た。
+これは速度測定ではない。旧source用60秒期限は37根拠中17件を未要約とし、残りの全体300秒予算を使えなかった。
+sourceと最終編集を同じ300秒期限へまとめた後も、初回の英語生成、引用欠落の修復要求との競合、
+英語の概要を同じ指示で再要求する問題が残った。文字種と固定field名だけを取り出した診断で、
+実際の未翻訳英文であることを確認し、言語検査の閾値は緩めていない。
+
+修正は、異言語と根拠欠落の各修復を一度ずつ（最大3要求）、最終編集の異言語時にだけ明示的な修正指示、
+元の根拠に存在する引用の検証、原文変更時の編集cache失効、native schemaの本文言語指示補完。
+source上限1,000文字/推定450token・出力900token、元根拠からの生成、未完成を隠さない表示は維持する。
+また待機中の逐次通訳・Realtime向けmic変換と、AEC結果の未使用rawコピーを除去した。
+この変更によるCPU低減は、更新版の同条件実測まで未認定とする。
+
+診断用のモデル入出力JSONをRAM上へ追加保存する試行は、メモリ内限定の契約を超えるとして自動承認レビューに拒否され、
+実行されていない。以降の診断はプロセスメモリ内で判定し、文字種・件数・時間・固定エラーコードだけを保存する。
+
+### 生成済み本文だけをApple翻訳で修復する方式の限定検証
+
+日本語system指示の追加、Apple公式のlocale句と出力言語の指定、生成順をsections先頭へ戻す比較では、
+録音の全根拠を日本語で要約できなかった。生成順による影響自体は
+[Appleの解説](https://developer.apple.com/videos/play/wwdc2025/301/)に記載があるが、今回の原因とは断定しない。
+生成順は元へ戻し、指示の増量は製品へ採用しない。
+日本語のuser指示を足す比較も未要約4件が残った。
+
+次に要約済みの異言語本文だけを、既存Apple Translationへ渡す一時wrapperを試した。
+同文は応答内で一度だけ処理し、構造・原文・根拠ID・話者・owner・期限句はそのまま返す。
+37確定発言/2,455文字に対し、source生成はFM10要求/94.003秒、未要約0、成功cache6。
+最終編集を含め102.171秒でcompleteとなった。
+生成文の翻訳は40field/同文除外後37要求、計23.839秒で、この時間は上の全体時間に含まれる。
+録音のSTT区間分割は試行間で少し変動し、複数の正当性修正も進めているため、厳密な速度A/Bとは呼ばない。
+8方式の内容非依存の比較結果は [診断記録](../../test-results/runtime-audio/recorded-minutes-diagnosis-20260911.json)。
+
+翻訳による意味変化は別に検証する。
+公開例文6件について、未承認の否定、100万円/1000万円、曜日の訂正、担当者と10月15日、
+提案と未合意、会議取消の否定をnative Apple Translationで確認し、各要素と言語検査を保持した。
+[公開例文の結果](../../test-results/runtime-audio/minutes-translation-public-critical-20260911.json)は一般的な意味品質の保証や録音議事録の盲検評価ではない。
+次は製品へ専用laneと期限付き修復を結線し、同じ録音を通常Start/Stopで通す。
+
+Stopの別の境界欠陥も公開反例で確認した。
+旧順序はlistening=falseにしてからAECの待機frameを返し、その末尾PCMを会議外として拒否していた。
+キャプチャ停止→受理済みAEC待機分の返却→会議受付閉鎖→STT終端の順へ直し、
+停止hookからの再入Stopも同じ終端を待つよう既存stopPromiseを先に所有する。
+2反例RED→関連136 PASS、型検査PASS。
+これはcapture済み末尾の保持であり、停止後の新規PCMの受付を延長しない。
+
+### 製品経路への結線と録音での再確認
+
+生成済み本文の修復を専用Apple MT laneへ結線した。既知の本文pathだけを対象にし、
+原文・根拠ID・話者・owner・期限は変更しない。同文は応答内で一度だけ翻訳し、
+初回と不足根拠の追加生成それぞれで一度だけ修復する。翻訳失敗でFMの言語再生成を重ねない。
+sourceと最終整理とMT待機は同じ300秒の期限を共有し、完成部分を保持して失敗を完成cacheへ入れない。
+公開反例を含む関連65 tests、専用laneの実運用DI 40 tests、型検査PASS。
+DIを除去すると追加回帰がREDになることも確認した。
+
+一時wrapperを外し、製品のDetailedMinutesGenerator/LocalMinutesFinalizerのoptionsへMTを渡して
+保存済み録音を再検証した。37確定発言/2,456文字、source FM10要求/101.415秒、
+18section、未要約0、成功cache6、最終編集complete、合計104.834秒。
+内容はプロセスメモリ内で判定し、件数・時間・固定分類だけを保存した。
+この入力は加速したfile診断なので実時間性能とは区別する。
+通常Start/Stopでの負荷と60分連続動作は更新packageで続けて確認する。
+
+全体回帰は290 files / 2767 PASS / 既存skip7、型検査PASS。
+最初の実行は録音診断と並行した多数workerで補助processの短い起動期限に2件失敗した。
+診断終了後、workerを4へ制限して全件を同じテスト・同じ期限・同じ合格条件で再実行しPASS。
+証跡は `/tmp/recorded-final-full-tests.log` と `/tmp/recorded-final-full-tests-isolated.log`。
+
+必須local E2Eも日英認識/翻訳、watchdog、local live拒否、同時発話、
+speaking中のremote、中国語、表示監査の全項目PASS。
+`/tmp/recorded-final-local-e2e.log`。これは公開フィクスチャの機能回帰であり性能評価には使用しない。
+第三者レビューは専用lane・期限・根拠保持・cache境界を確認して追加blockingなし。
+Liveの更新間隔と負荷はソースから認定せず、予定の録音試験で判定する。
+文書検査は既存serverのBASIC→DETAILED見出し不在1件だけを検出し、この変更では触らない。
+
+第三者レビューの追加指摘として、表示しない内部照合の英語explanationが成功cacheを妨げ、
+別区間が未完成の再出力で同じ照合を再要求する無駄を修正した。内部照合は有効なbooleanを再利用し、
+表示する概要の言語品質条件、根拠訂正時の再照合、不正shapeの非cacheは維持する。
+公開反例2件RED→GREEN、関連36 tests・型検査PASS。
+`/tmp/minutes-verdict-cache-{red,green}.log`。この限定修正後にsourceを固定してpackageを作る。

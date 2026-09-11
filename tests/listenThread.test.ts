@@ -386,6 +386,68 @@ describe('P20/A-06: provider terminal final composition', () => {
     } finally { assembler.mockRestore() }
   })
 
+  it('S64: StopはAEC待機中の末尾PCMを受理してからproviderをflushし、会議外PCMを受理しない', async () => {
+    const pipeline = new ListenPipeline(() => null)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'zh' })
+    await flush()
+    pipeline.setSessionStamp('')
+    const pending = [acousticFrame(0), acousticFrame(1)]
+    const order: string[] = []
+    pipeline.onListeningChange = (listening) => {
+      if (listening) return
+      order.push('capture-stopped')
+      // MicSession.stopFeed synchronously publishes device status, re-entering sendStatus.
+      pipeline.setActiveMic(null)
+      for (const frame of pending) pipeline.pushMyAudio(frame)
+      order.push('aec-drained')
+    }
+    listenSessions[1].flush.mockImplementationOnce(() => {
+      order.push('provider-flush')
+      listenSessions[1].emit({ utteranceId: 'stop-tail', text: '请保留停止前的音频。',
+        isFinal: true, lang: 'zh', startMs: 0, endMs: 100 })
+    })
+    const stopped = await pipeline.stop()
+    expect(listenSessions[1].sendAudio.mock.calls.map(([pcm]) => pcm)).toEqual(pending.map(frame => Buffer.from(frame)))
+    expect(order).toEqual(['capture-stopped', 'aec-drained', 'provider-flush'])
+    expect(stopped.listening).toBe(false)
+    expect(stopped.lastMeetingOutcome?.kind).toBe('complete')
+    expect(pipeline.getStore().finalSegments().some(segment => segment.text === '请保留停止前的音频。')).toBe(true)
+    pipeline.pushMyAudio(acousticFrame(2))
+    expect(listenSessions[1].sendAudio).toHaveBeenCalledTimes(2)
+    expect(pipeline.listenFlow().me).toMatchObject({ ingestFrames: 2, sttConsumed: 2, journalDropped: 0 })
+  })
+
+  it('S64: 停止hookから再入したStopも同じ終端を待ち、即時Startを拒否する', async () => {
+    const pipeline = new ListenPipeline(() => null)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'zh' })
+    await flush()
+    pipeline.setSessionStamp('')
+    let finish!: () => void
+    listenSessions[1].close.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve }))
+    let nested: Promise<unknown> | undefined, nestedFinished = false
+    const changed = vi.fn((listening: boolean) => {
+      if (listening) return
+      nested = pipeline.stop().then(() => { nestedFinished = true })
+    })
+    pipeline.onListeningChange = changed
+    const stopping = pipeline.stop()
+    await expect(pipeline.start({ meetingLang: 'en', myLang: 'zh' })).rejects.toThrow('meeting-cleanup-pending')
+    await flush()
+    const resolvedBeforeClose = nestedFinished
+    finish()
+    await stopping
+    await nested
+    expect(resolvedBeforeClose).toBe(false)
+    expect(changed).toHaveBeenCalledExactlyOnceWith(false)
+    expect(listenSessions).toHaveLength(2)
+    for (const session of listenSessions) {
+      expect(session.flush).toHaveBeenCalledOnce()
+      expect(session.close).toHaveBeenCalledOnce()
+    }
+  })
+
   it('stopはflushで遅延到着したfinalの翻訳確定を待ってから戻る', async () => {
     const pipeline = new ListenPipeline(() => null)
     await flush()

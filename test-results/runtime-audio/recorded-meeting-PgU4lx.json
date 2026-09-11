@@ -1,0 +1,158 @@
+{
+  "schemaVersion": 1,
+  "runId": "recorded-meeting-PgU4lx",
+  "startedAt": "2026-09-11T05:43:18.719Z",
+  "installedAsarSha256": "82e3b7e41b2ed090c4d759e61bf560d4dcf76d655e80e38182542ce6a9288cf4",
+  "installedSourceRevision": "ec2f1b4456c030191217dd3bcde95404b501cd14",
+  "runnerSha256": "3d82ddddba0212e7e6b50f41d4e57fc51f82701a79fa6b25a76ee7d9850d4351",
+  "corpusManifestSha256": "8dacfa9007a46db182532ba459da9574da0ff4f6a8dc68931bd817beb503166b",
+  "recording": {
+    "id": "silent-near-end.remote",
+    "sha256": "668c5877fda74983eb80ec178890b9b017b4a51ed4f1e01cb9af8215dbc18e65",
+    "uniqueDurationMs": 179050
+  },
+  "requestedDurationMs": 180000,
+  "scope": "Installed production app; recorded remote speech through real system tap, physical mic and AEC. Physical mic captures acoustic echo, not an independent recorded speaker. Playback producer is outside app CPU family. App storage is RAM-backed; SSD I/O is not qualified.",
+  "cpuConvention": "100% is one core; calibrated app-family CPU includes exited children. Shared OS-service CPU is a readable lower bound, not app-attributed CPU.",
+  "contentFieldsEmitted": 0,
+  "externalContentTransmissions": 0,
+  "privacy": "Fresh RAM userData/cwd/TMPDIR; local providers; no screenshots, traces or app-log capture.",
+  "calibration": {
+    "ownDelta": 0.0065820410000000384,
+    "exitedChildDelta": 0.37614366699999996
+  },
+  "ok": false,
+  "failure": "app-path-outside-ram",
+  "cleanup": {
+    "checked": true,
+    "survivingOwnedPids": []
+  },
+  "ramProfileDeletedAt": "2026-09-11T05:43:21.753Z",
+  "playbacks": [],
+  "snapshots": [],
+  "samples": [
+    {
+      "stage": "startup",
+      "wallMs": 1789105400657,
+      "processes": [
+        {
+          "pid": 69813,
+          "ppid": 69785,
+          "name": "/Applications/自動通訳くん.app/Contents/MacOS/自動通訳くん",
+          "ownSeconds": 0.581117875,
+          "exitedChildSeconds": 0.129266083,
+          "rssBytes": 219529216,
+          "born": 149994870678502
+        },
+        {
+          "pid": 69814,
+          "ppid": 69813,
+          "name": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper",
+          "ownSeconds": 0.117085458,
+          "exitedChildSeconds": 0,
+          "rssBytes": 70959104,
+          "born": 149994877030527
+        },
+        {
+          "pid": 69815,
+          "ppid": 69813,
+          "name": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper.app/Contents/MacOS/自動通訳くん Helper",
+          "ownSeconds": 0.058740792,
+          "exitedChildSeconds": 0,
+          "rssBytes": 49758208,
+          "born": 149994877091338
+        },
+        {
+          "pid": 69817,
+          "ppid": 69813,
+          "name": "/Applications/自動通訳くん.app/Contents/Frameworks/自動通訳くん Helper (Renderer).app/Contents/MacOS/自動通訳くん Helper (Renderer)",
+          "ownSeconds": 0.152929792,
+          "exitedChildSeconds": 0,
+          "rssBytes": 127041536,
+          "born": 149994882229942
+        },
+        {
+          "pid": 69821,
+          "ppid": 69813,
+          "name": "/Applications/自動通訳くん.app/Contents/Resources/vendor/bin/fn-listener",
+          "ownSeconds": 0.042940417,
+          "exitedChildSeconds": 0,
+          "rssBytes": 34914304,
+          "born": 149994882467759
+        },
+        {
+          "pid": 69825,
+          "ppid": 69813,
+          "name": "/Applications/自動通訳くん.app/Contents/Resources/vendor/bin/audio-setup",
+          "ownSeconds": 0.013996375,
+          "exitedChildSeconds": 0,
+          "rssBytes": 12746752,
+          "born": 149994890846608
+        }
+      ],
+      "osServices": [
+        {
+          "pid": 66981,
+          "ppid": 1,
+          "name": "/System/Library/Frameworks/Speech.framework/Versions/A/XPCServices/localspeechrecognition.xpc/Contents/MacOS/localspeechrecognition",
+          "ownSeconds": 0.044185458,
+          "exitedChildSeconds": 0,
+          "rssBytes": 7045120,
+          "born": 135503558070048
+        },
+        {
+          "pid": 69622,
+          "ppid": 1,
+          "name": "/System/Library/PrivateFrameworks/CoreSpeech.framework/corespeechd",
+          "ownSeconds": 0.212429542,
+          "exitedChildSeconds": 0,
+          "rssBytes": 29278208,
+          "born": 149994081175327
+        },
+        {
+          "pid": 69635,
+          "ppid": 1,
+          "name": "/System/Library/Frameworks/Speech.framework/Versions/A/XPCServices/localspeechrecognition.xpc/Contents/MacOS/localspeechrecognition",
+          "ownSeconds": 0.222472833,
+          "exitedChildSeconds": 0,
+          "rssBytes": 70369280,
+          "born": 149994088823534
+        },
+        {
+          "pid": 87106,
+          "ppid": 1,
+          "name": "/System/Library/PrivateFrameworks/IntelligencePlatformCore.framework/Versions/A/intelligenceplatformd",
+          "ownSeconds": 4.455906167,
+          "exitedChildSeconds": 0,
+          "rssBytes": 14090240,
+          "born": 79944066897830
+        },
+        {
+          "pid": 91132,
+          "ppid": 1,
+          "name": "/System/Library/Frameworks/Speech.framework/Versions/A/XPCServices/localspeechrecognition.xpc/Contents/MacOS/localspeechrecognition",
+          "ownSeconds": 0.089261083,
+          "exitedChildSeconds": 0,
+          "rssBytes": 7307264,
+          "born": 88218071145009
+        }
+      ],
+      "osServicesDetected": 10,
+      "osServicesUnreadable": 5,
+      "gpuDevicePercent": 20
+    }
+  ],
+  "usageByStage": [
+    {
+      "stage": "startup",
+      "seconds": 0,
+      "familyCpuPercent": null,
+      "sharedServiceCpuPercentLowerBound": null,
+      "maxUnreadableServices": 5,
+      "peakFamilyRssBytes": 514949120
+    }
+  ],
+  "stdoutBytes": 0,
+  "stderrBytes": 129,
+  "finishedAt": "2026-09-11T05:43:21.753Z"
+}

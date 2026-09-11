@@ -162,6 +162,11 @@ describe('S33-2 レーン登録簿(集約しても共用しない=CORE-1)', () =
     // S45-1: 自分ch字幕は相手chと別レーン(同時発話で先着順に直列化させない=CORE-1)
     expect(getMtLane('listen-me')).not.toBe(getMtLane('listen'))
     expect(getMtLane('listen-me')).toBe(getMtLane('listen-me'))
+    expect(getMtLane('minutes')).toBe(getMtLane('minutes'))
+    for (const lane of ['listen', 'listen-me', 'speak'] as const) {
+      expect(getMtLane('minutes')).not.toBe(getMtLane(lane))
+    }
+    expect(getMtLane('minutes').isRunning()).toBe(false)
     expect(getMtLane('listen').name).toContain('[listen]')
     // 取得時点ではプロセスを起こさない(使わないレーンは無コスト)
     expect(getMtLane('listen').isRunning()).toBe(false)

@@ -25,6 +25,7 @@ import {
   createAcousticEchoSession,
   createMicFeed,
   ensureAudioDrivers,
+  getMtLane,
   removeLegacyAudioAggregate,
   startSystemTapSession
 } from '../helperProcesses'
@@ -246,7 +247,8 @@ export function bootListenPipeline(): void {
     undefined,
     () => {
       if (speak && speak.phaseNow() !== 'idle') speak.cancel()
-    }
+    },
+    getMtLane('minutes')
   ))
 }
 
@@ -938,14 +940,14 @@ export function bootMicSession(): void {
     maxRestartsPerMinute: config.micCapture.maxRestartsPerMinute,
     // live音声はVoiceAgentが直取込し、me書き言葉はS-Tが作るため、このフレームは
     // live中どちらにも流入しない(S17-3/S17-5。振り分けはrouteMicFrame)。
-    // S64: 48k取込を一度だけ分岐する。逐次通訳は従来のgain済み16k、Realtimeはraw 24k。
+    // S64: raw16は全frame、逐次通訳のgain済み16k/Realtime raw24は消費時だけ変換する。
     // Listen meだけはraw 16kをAEC near-endへ入れ、結果を上のonFrameからSTTへ渡す。
     onFrame: (frame48, timing) => {
       const frames = splitListenMicFrame(frame48)
       noteMeetingInputLevel(rmsInt16(new Int16Array(frames.aecInput16)))
       // 録音同意はAECの最大200ms待ち後ではなく、capture時点で固定する。
       listen.pushMyRawAudio(frames.aecInput16)
-      speak.pushAudio(frames.speakInput16, frames.realtimeInput24)
+      speak.pushAudio(frames)
       if (acousticEcho) acousticEcho.pushMic(frames.aecInput16, timing)
       else listen.pushMyAudio(frames.speakInput16)
     },
@@ -968,8 +970,10 @@ export function bootMicSession(): void {
   )
   listen.onListeningChange = (listening) => {
     meetingIdle?.setListening(listening)
+    // Stop capture first; then return already captured AEC frames while Listen still admits them.
+    if (!listening) mic?.setListening(false)
     acousticEcho?.setActive(listening)
-    mic?.setListening(listening)
+    if (listening) mic?.setListening(true)
     recoverPurchaseOnListening(listening)
   }
   speak.beforeConsecutiveStart = async () => {

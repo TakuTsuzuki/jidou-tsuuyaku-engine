@@ -74,6 +74,18 @@ afterEach(() => {
 })
 
 describe('S8-5/R10: TTS結果が空でもspeakingに固着しない', () => {
+  it('S64: local逐次通訳は先頭16k frameを保持し、Realtime用24kを要求しない', async () => {
+    const { controller } = makeSpeakController({ langs: { myLang: 'zh', meetingLang: 'en' } })
+    controller.onHotkeyTap()
+    await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
+    const first = new Int16Array(800).fill(321).buffer
+    controller.pushAudio({
+      speakInput16: first,
+      get realtimeInput24(): ArrayBuffer { throw new Error('local-realtime-conversion') }
+    })
+    expect(sttSessions[0].sendAudio).toHaveBeenCalledExactlyOnceWith(Buffer.from(first))
+  })
+
   it('空WAVなら即idleへ復帰する(playback-doneが来ない経路)', async () => {
     resetTtsMock(Buffer.alloc(0))
     const { controller } = makeSpeakController()
@@ -427,7 +439,7 @@ describe('A-16: cancelled utterance ABA', () => {
     await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
     oldClose.resolve()
     await new Promise((resolve) => setTimeout(resolve, 0))
-    controller.pushAudio(new Int16Array(320).buffer, new Int16Array(480).buffer)
+    controller.pushAudio({ speakInput16: new Int16Array(320).buffer, realtimeInput24: new Int16Array(480).buffer })
     expect(sttSessions[1].sendAudio).toHaveBeenCalledTimes(1)
     expect(sttSessions[1].close).not.toHaveBeenCalled()
   })
@@ -640,7 +652,7 @@ describe('S60-8 standalone speech and terminal state', () => {
     expect(sttSessions).toHaveLength(1)
     expect(sttSessions[0].opts.channel).toBe('my')
     const pcm = new Int16Array([1, 100, -100, 0])
-    controller.pushAudio(pcm.buffer, new Int16Array(6).buffer)
+    controller.pushAudio({ speakInput16: pcm.buffer, realtimeInput24: new Int16Array(6).buffer })
     expect(sttSessions[0].sendAudio).toHaveBeenCalledWith(Buffer.from(pcm.buffer))
     sttSessions[0].emit({ text: '请确认明天的会议。', lang: 'zh', isFinal: true })
     controller.onHotkeyTap()
@@ -718,7 +730,7 @@ describe('Language V2: 端末のローカル翻訳可否は逐次通訳だけを
     const stt = sttSessions[0]
     stt.emit({ text: 'まだ確定していない', lang: 'ja', isFinal: false })
     controller.onHotkeyTap()
-    controller.pushAudio(new Int16Array(800).buffer, new Int16Array(1_200).buffer)
+    controller.pushAudio({ speakInput16: new Int16Array(800).buffer, realtimeInput24: new Int16Array(1_200).buffer })
     expect.soft(stt.sendAudio).not.toHaveBeenCalled()
     controller.onHotkeyTap()
     expect.soft(controller.phaseNow()).toBe('idle')
@@ -869,14 +881,14 @@ describe('S8-10: startRecordingとstartLiveの競合', () => {
     controller.onHotkeyTap()
     await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
     expect(sessions).toHaveLength(1)
-    controller.pushAudio(new ArrayBuffer(1_600), new ArrayBuffer(2_400))
+    controller.pushAudio({ speakInput16: new ArrayBuffer(1_600), realtimeInput24: new ArrayBuffer(2_400) })
     expect(sessions[0].sentAudio).toHaveLength(1)
 
     await controller.stopForLocalMode()
 
     expect(controller.phaseNow()).toBe('idle')
     expect(sessions[0].closed).toBe(true)
-    controller.pushAudio(new ArrayBuffer(1_600), new ArrayBuffer(2_400))
+    controller.pushAudio({ speakInput16: new ArrayBuffer(1_600), realtimeInput24: new ArrayBuffer(2_400) })
     expect(sessions[0].sentAudio).toHaveLength(1)
   })
 
@@ -1004,7 +1016,10 @@ describe('S17-2/S17-3: liveのネイティブ入力', () => {
       interpreterOn.mock.invocationCallOrder[0]
     )
 
-    controller.pushAudio(new ArrayBuffer(1_600), new ArrayBuffer(2_400))
+    controller.pushAudio({
+      get speakInput16(): ArrayBuffer { throw new Error('live-speak-conversion') },
+      get realtimeInput24(): ArrayBuffer { throw new Error('live-realtime-conversion') }
+    })
     expect(sessions[0].sentAudio).toHaveLength(0)
   })
 

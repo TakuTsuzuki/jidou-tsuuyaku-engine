@@ -313,7 +313,8 @@ export class ListenPipeline {
     private readonly cloudSttProvider?: SttProvider,
     pushTranslations?: TranslationProvider,
     sessionsDir?: () => string,
-    private readonly onForceResume?: () => void
+    private readonly onForceResume?: () => void,
+    private readonly minutesTranslator?: Translator
   ) {
     this.sessionsDir =
       sessionsDir ??
@@ -451,7 +452,7 @@ export class ListenPipeline {
       this.meetingStateExtractor.replaceLlm(minutesLlm)
       return
     }
-    this.liveMinutes = new LiveMinutesGenerator(minutesLlm, this.store, { cache: this.minutesCache })
+    this.liveMinutes = new LiveMinutesGenerator(minutesLlm, this.store, { cache: this.minutesCache, minutesTranslator: this.minutesTranslator })
     this.meetingStateExtractor = new MeetingStateExtractor(minutesLlm, this.store)
   }
 
@@ -875,7 +876,7 @@ export class ListenPipeline {
     this.minutesCache = new MinutesGenerationCache()
     // previousを持つ生成器を作り直し、LiveMinutesの内部状態も破棄する。
     this.liveMinutes = this.minutesLlm
-      ? new LiveMinutesGenerator(this.minutesLlm, this.store, { cache: this.minutesCache })
+      ? new LiveMinutesGenerator(this.minutesLlm, this.store, { cache: this.minutesCache, minutesTranslator: this.minutesTranslator })
       : null
     this.meetingStateExtractor = this.minutesLlm
       ? new MeetingStateExtractor(this.minutesLlm, this.store)
@@ -1041,8 +1042,9 @@ export class ListenPipeline {
 
   async stop(): Promise<AppStatus> {
     if (this.stopPromise) return this.stopPromise
-    const stopping = this.status.listening || this.hasStandaloneSpeech()
-      ? this.stopCurrentMeeting() : this.retryProviderCloses()
+    // Own Stop before its capture hook can re-enter Stop or try starting a new meeting.
+    const stopping = Promise.resolve().then(() => this.status.listening || this.hasStandaloneSpeech()
+      ? this.stopCurrentMeeting() : this.retryProviderCloses())
     this.stopPromise = stopping
     try {
       return await stopping
@@ -2700,7 +2702,7 @@ export class ListenPipeline {
     const llm = await getLlm('minutes')
     if (llm) {
       try {
-        minutes = await new MinutesGenerator(llm, { cache }).generate(
+        minutes = await new MinutesGenerator(llm, { cache, minutesTranslator: this.minutesTranslator }).generate(
           segs,
           brief,
           langs.myLang,
@@ -2843,7 +2845,8 @@ export class ListenPipeline {
   /**
    * S33-4a: listening遷移の購読口(mainのMicSessionControllerが取込区間の判定に使う)。
    * IPC経由のstatus購読(renderer)と違い、E2EのdebugServer(/listen-start=listen.start直呼び)
-   * でも必ず発火する
+   * でも必ず発火する。停止だけは入力受付を閉じる前に同期で呼び、capture停止と
+   * AEC pending返却を完了する。開始は受付を開いた後に呼ぶ。
    */
   onListeningChange?: (listening: boolean) => void
   /** Content-free input activity, independent of STT completion. */
@@ -2859,8 +2862,14 @@ export class ListenPipeline {
     if (Object.keys(publicPatch).length > 0 && Object.entries(publicPatch).every(
       ([key, value]) => Object.is(this.status[key as keyof AppStatus], value)
     )) return
-    this.status = { ...this.status, ...publicPatch }
-    if (this.status.listening !== wasListening) this.onListeningChange?.(this.status.listening)
+    const stopping = wasListening && publicPatch.listening === false
+    try {
+      if (stopping) this.onListeningChange?.(false)
+    } finally {
+      // The hook can publish mic/device status. Merge the latest status after that re-entry.
+      this.status = { ...this.status, ...publicPatch }
+    }
+    if (!stopping && this.status.listening !== wasListening) this.onListeningChange?.(this.status.listening)
     sendToWindow(this.win(), IPC.M2R.STATUS, this.status)
   }
 
@@ -3084,7 +3093,7 @@ export class ListenPipeline {
       await this.saveAutoTitle(stamp, segments, brief, myLang, llm, canSave)
       if (!canSave()) return
       if (!llm) throw new Error('LLMが設定されていません')
-      minutes = await new MinutesGenerator(llm, { cache }).generate(segments, brief, myLang, minutesDetail)
+      minutes = await new MinutesGenerator(llm, { cache, minutesTranslator: this.minutesTranslator }).generate(segments, brief, myLang, minutesDetail)
     } catch (err) {
       minutes = `> ⚠️ 生成失敗: ${(err as Error).message}`
     }

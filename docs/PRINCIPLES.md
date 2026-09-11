@@ -133,6 +133,7 @@ ANTIPATTERNS.md の各エントリ。**「前提」欄が空のエントリを�
 | 同時通訳 | `llm-apple` lane=`live`(※localは同時通訳を提供しない) | Personal/BYOK=`gpt-realtime-translate` / SimulEngine、Commercial=relay mode=`simul`, `audio_out(my)` | ✅ S30-15 / S39 |
 | LiveMinutes / 会議状態抽出 | `llm-apple` lane=`live-minutes`(同じ背景tick・同じLLM) | OpenAI LLM(同左) | ✅ S30-15 / S36-2 |
 | 議事録(確定) | `llm-apple` lane=`minutes` | OpenAI LLM | ✅ S30-15 |
+| 議事録の生成本文の言語修復 | `translate-apple` lane=`minutes`（必要時だけ。sourceと最終編集は共有し、字幕とは分離） | ローカル修復を使わない | ✅ S49 / 字幕・逐次通訳と別helper |
 | プロファイル蒸留 | `llm-apple` lane=`distill` | OpenAI LLM | ✅ S30-15 |
 
 **機構による強制(S30-15)**: `getLlm(lane)` は **lane が必須で既定値を持たない**

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { config } from '../src/main/config'
+import { splitListenMicFrame } from '../src/main/audio/listenMicSignal'
 
 vi.mock('../src/main/audioSetup', () => import('./helpers/audioSetupMock'))
 vi.mock('../src/main/pipeline/llm', () => import('./helpers/llmMock'))
@@ -51,6 +52,27 @@ describe('S8-4改2/S33-4b: Realtime Speak session isolation(ネイティブ再�
     sessions[0].emit({ kind: 'audio', pcm: Buffer.alloc(480) })
     await flush()
     expect(playbackPlayers).toHaveLength(0)
+  })
+
+  it('S64: recording前後は変換を要求せず、開始直後の先頭frameからRealtimeへ全て送る', async () => {
+    const { controller } = makeSpeakController({ langs: { myLang: 'zh', meetingLang: 'en' } })
+    const unused = {
+      get speakInput16(): ArrayBuffer { throw new Error('idle-speak-conversion') },
+      get realtimeInput24(): ArrayBuffer { throw new Error('idle-realtime-conversion') }
+    }
+    controller.pushAudio(unused)
+    controller.onFnHold()
+    await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
+
+    for (const sample of [101, 202, 303]) {
+      controller.pushAudio(splitListenMicFrame(new Int16Array(2_400).fill(sample).buffer))
+    }
+    expect(sessions[0].sentAudio)
+      .toEqual([101, 202, 303].map((sample) => new Int16Array(1_200).fill(sample).buffer))
+    expect(controller.flowCounters()).toMatchObject({ micFramesIn: 3, gateFramesOut: 3 })
+    controller.cancel()
+    controller.pushAudio(unused)
+    expect(sessions[0].sentAudio).toHaveLength(3)
   })
 
   it('S8-5(v2): 音声送出ありなら排水完了までspeakingを維持し、drained通知でidleへ戻す', async () => {

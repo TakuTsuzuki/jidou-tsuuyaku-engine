@@ -12,6 +12,7 @@ import { estimateTokens } from './pipeline/profile/tokens'
 import { transcriptJournalSnapshot } from './ipcSend'
 import { contentFreeDebugErrorClass } from './debugPrivacy'
 import type { AcousticEchoCounters } from './audio/acousticEcho'
+import type { ListenMicFrames } from './audio/listenMicSignal'
 
 export interface DebugListen {
   getStatus(): AppStatus
@@ -55,7 +56,7 @@ export interface DebugSpeak {
     rebuffers: number
   }
   phaseNow(): SpeakState['phase']
-  pushAudio(frame16: ArrayBuffer, frame24: ArrayBuffer): void
+  pushAudio(frames: Pick<ListenMicFrames, 'speakInput16' | 'realtimeInput24'>): void
   onHotkeyTap(): void
   startLive(engine?: 'simul' | 'realtime'): Promise<void | boolean>
   stopLive(): Promise<void>
@@ -270,8 +271,10 @@ export async function dispatchDebugRequest(
       (frame) => {
         // E2E互換: 注入資産は16k固定。realtime用24kは線形アップサンプルで合成する
         // (実マイク経路はS7-19の48k整数比変換。ここはテスト専用の互換経路)
-        const up = resample16to24(new Int16Array(frame))
-        speak.pushAudio(frame, up.buffer as ArrayBuffer)
+        speak.pushAudio({
+          speakInput16: frame,
+          get realtimeInput24() { return resample16to24(new Int16Array(frame)).buffer as ArrayBuffer }
+        })
         listen.pushMyRawAudio(frame)
         listen.pushMyAudio(frame)
       },

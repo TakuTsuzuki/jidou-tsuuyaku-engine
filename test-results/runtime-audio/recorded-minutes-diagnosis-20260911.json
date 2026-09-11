@@ -1,0 +1,264 @@
+{
+  "scope": "Recorded remote Apple STT accelerated-input diagnosis; not real-time performance or semantic quality qualification",
+  "sourceAudioManifestSha256": "8dacfa9007a46db182532ba459da9574da0ff4f6a8dc68931bd817beb503166b",
+  "contentFieldsEmitted": 0,
+  "comparability": "Same recording; recognition segmentation varies slightly. Experiments also include sequential correctness fixes. Not a controlled CPU A/B.",
+  "results": [
+    {
+      "phase": "result",
+      "manifestSha256": "8dacfa9007a46db182532ba459da9574da0ff4f6a8dc68931bd817beb503166b",
+      "scope": "Recorded remote Apple file diagnosis at accelerated input; not a performance benchmark",
+      "budgetMs": 60000,
+      "source": {
+        "elapsedMs": 60003,
+        "segments": 37,
+        "sourceChars": 2456,
+        "sections": 9,
+        "unavailableSources": 17,
+        "calls": 9,
+        "cache": 2
+      },
+      "edit": {
+        "complete": false,
+        "overviewChars": 0,
+        "checks": 0
+      },
+      "elapsedMs": 63503,
+      "contentFieldsEmitted": 0,
+      "experiment": "installed_source_60s",
+      "generatedProseTranslation": {
+        "uniqueRequests": 0,
+        "fields": 0,
+        "durationMs": 0
+      }
+    },
+    {
+      "phase": "result",
+      "manifestSha256": "8dacfa9007a46db182532ba459da9574da0ff4f6a8dc68931bd817beb503166b",
+      "scope": "Recorded remote Apple file diagnosis at accelerated input; not a performance benchmark",
+      "budgetMs": 300000,
+      "source": {
+        "elapsedMs": 125054,
+        "segments": 37,
+        "sourceChars": 2456,
+        "sections": 13,
+        "unavailableSources": 8,
+        "calls": 12,
+        "cache": 4
+      },
+      "edit": {
+        "complete": false,
+        "overviewChars": 0,
+        "checks": 0
+      },
+      "elapsedMs": 130786,
+      "contentFieldsEmitted": 0,
+      "experiment": "shared_deadline",
+      "generatedProseTranslation": {
+        "uniqueRequests": 0,
+        "fields": 0,
+        "durationMs": 0
+      }
+    },
+    {
+      "phase": "result",
+      "manifestSha256": "8dacfa9007a46db182532ba459da9574da0ff4f6a8dc68931bd817beb503166b",
+      "scope": "Recorded remote Apple file diagnosis at accelerated input; not a performance benchmark",
+      "budgetMs": 300000,
+      "source": {
+        "elapsedMs": 139381,
+        "segments": 37,
+        "sourceChars": 2456,
+        "sections": 12,
+        "unavailableSources": 13,
+        "calls": 12,
+        "cache": 4
+      },
+      "edit": {
+        "complete": false,
+        "overviewChars": 319,
+        "checks": 2
+      },
+      "elapsedMs": 152291,
+      "contentFieldsEmitted": 0,
+      "experiment": "field_language_guides",
+      "generatedProseTranslation": {
+        "uniqueRequests": 0,
+        "fields": 0,
+        "durationMs": 0
+      }
+    },
+    {
+      "phase": "result",
+      "manifestSha256": "8dacfa9007a46db182532ba459da9574da0ff4f6a8dc68931bd817beb503166b",
+      "scope": "Recorded remote Apple file diagnosis at accelerated input; not a performance benchmark",
+      "budgetMs": 300000,
+      "variant": "localized",
+      "source": {
+        "elapsedMs": 139000,
+        "segments": 38,
+        "sourceChars": 2451,
+        "sections": 14,
+        "unavailableSources": 8,
+        "calls": 15,
+        "cache": 2
+      },
+      "edit": {
+        "complete": false,
+        "overviewChars": 0,
+        "checks": 0
+      },
+      "elapsedMs": 139009,
+      "contentFieldsEmitted": 0,
+      "experiment": "japanese_system_prefix",
+      "generatedProseTranslation": {
+        "uniqueRequests": 0,
+        "fields": 0,
+        "durationMs": 0
+      }
+    },
+    {
+      "phase": "result",
+      "manifestSha256": "8dacfa9007a46db182532ba459da9574da0ff4f6a8dc68931bd817beb503166b",
+      "scope": "Recorded remote Apple file diagnosis at accelerated input; not a performance benchmark",
+      "budgetMs": 300000,
+      "variant": "locale",
+      "source": {
+        "elapsedMs": 96820,
+        "segments": 37,
+        "sourceChars": 2456,
+        "sections": 1,
+        "unavailableSources": 37,
+        "calls": 12,
+        "cache": 0
+      },
+      "edit": {
+        "complete": false,
+        "overviewChars": 0,
+        "checks": 0
+      },
+      "elapsedMs": 96821,
+      "contentFieldsEmitted": 0,
+      "experiment": "official_locale_prefix",
+      "generatedProseTranslation": {
+        "uniqueRequests": 0,
+        "fields": 0,
+        "durationMs": 0
+      }
+    },
+    {
+      "phase": "result",
+      "manifestSha256": "8dacfa9007a46db182532ba459da9574da0ff4f6a8dc68931bd817beb503166b",
+      "scope": "Recorded remote Apple file diagnosis at accelerated input; not a performance benchmark",
+      "budgetMs": 300000,
+      "variant": "original",
+      "source": {
+        "elapsedMs": 126460,
+        "segments": 37,
+        "sourceChars": 2456,
+        "sections": 12,
+        "unavailableSources": 12,
+        "calls": 15,
+        "cache": 2
+      },
+      "edit": {
+        "complete": false,
+        "overviewChars": 72,
+        "checks": 0
+      },
+      "elapsedMs": 130028,
+      "contentFieldsEmitted": 0,
+      "experiment": "sections_first",
+      "generatedProseTranslation": {
+        "uniqueRequests": 0,
+        "fields": 0,
+        "durationMs": 0
+      }
+    },
+    {
+      "phase": "result",
+      "manifestSha256": "8dacfa9007a46db182532ba459da9574da0ff4f6a8dc68931bd817beb503166b",
+      "scope": "Recorded remote Apple file diagnosis at accelerated input; not a performance benchmark",
+      "budgetMs": 300000,
+      "variant": "request-language",
+      "source": {
+        "elapsedMs": 86248,
+        "segments": 37,
+        "sourceChars": 2456,
+        "sections": 15,
+        "unavailableSources": 4,
+        "calls": 13,
+        "cache": 4
+      },
+      "edit": {
+        "complete": false,
+        "overviewChars": 118,
+        "checks": 0
+      },
+      "elapsedMs": 88378,
+      "contentFieldsEmitted": 0,
+      "experiment": "japanese_request_prefix",
+      "generatedProseTranslation": {
+        "uniqueRequests": 0,
+        "fields": 0,
+        "durationMs": 0
+      }
+    },
+    {
+      "phase": "result",
+      "manifestSha256": "8dacfa9007a46db182532ba459da9574da0ff4f6a8dc68931bd817beb503166b",
+      "scope": "Recorded remote Apple file diagnosis at accelerated input; not a performance benchmark",
+      "budgetMs": 300000,
+      "variant": "mt",
+      "source": {
+        "elapsedMs": 94003,
+        "segments": 37,
+        "sourceChars": 2455,
+        "sections": 18,
+        "unavailableSources": 0,
+        "calls": 10,
+        "cache": 6
+      },
+      "edit": {
+        "complete": true,
+        "overviewChars": 377,
+        "checks": 2
+      },
+      "elapsedMs": 102171,
+      "contentFieldsEmitted": 0,
+      "experiment": "generated_prose_translation",
+      "generatedProseTranslation": {
+        "uniqueRequests": 37,
+        "fields": 40,
+        "durationMs": 23839
+      }
+    },
+    {
+      "manifestSha256": "8dacfa9007a46db182532ba459da9574da0ff4f6a8dc68931bd817beb503166b",
+      "scope": "Recorded remote Apple file diagnosis at accelerated input; not a performance benchmark",
+      "budgetMs": 300000,
+      "variant": "production",
+      "source": {
+        "elapsedMs": 101415,
+        "segments": 37,
+        "sourceChars": 2456,
+        "sections": 18,
+        "unavailableSources": 0,
+        "calls": 10,
+        "cache": 6
+      },
+      "edit": {
+        "complete": true,
+        "overviewChars": 87,
+        "checks": 1
+      },
+      "elapsedMs": 104834,
+      "contentFieldsEmitted": 0,
+      "experiment": "production_generated_prose_repair",
+      "generatedProseTranslation": {
+        "instrumented": false,
+        "scope": "Real product constructor options; no LLM-response mutation wrapper."
+      }
+    }
+  ]
+}

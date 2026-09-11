@@ -31,6 +31,7 @@ import { FlowMonitor, type FlowIssue } from '@shared/flowMonitor'
 import { PTT_DOUBLE_TAP_MS, PTT_HOLD_MS } from '@shared/ptt'
 import { SILENT_INPUT_RMS } from '@shared/micRouting'
 import { rmsInt16 } from '@shared/pcm'
+import type { ListenMicFrames } from './audio/listenMicSignal'
 import type { SpeakTranscriptDraft } from './speak/transcriptAgent'
 import type { AiOutInterval } from '@shared/logArbiter'
 import { resolveCaptureDeviceName } from '@shared/micResolve'
@@ -540,14 +541,15 @@ export class SpeakController {
   // ---- マイク入力のディスパッチ ----
 
   /** S17-3/S33-4a: マイク音声(mainのネイティブ取込セッション由来)は逐次通訳のみ。
-   *  liveはVoiceAgentが実マイクを直接取得する。 */
-  pushAudio(frame16: ArrayBuffer, frame24: ArrayBuffer): void {
+   *  liveはVoiceAgentが実マイクを直接取得する。未使用形式はgetterを読まず変換もしない。 */
+  pushAudio(frames: Pick<ListenMicFrames, 'speakInput16' | 'realtimeInput24'>): void {
     if (this.state.phase !== 'recording') return
+    const frame16 = frames.speakInput16
     this.flowMicFramesIn += 1
     // S14-2(v2): 有声フレーム数(gate-blocked誤検知の防止。無音保留は堰き止めではない)
     if (rmsInt16(new Int16Array(frame16)) > SILENT_INPUT_RMS) this.flowVoicedFramesIn += 1
     if (this.rt) {
-      this.rt.sendAudio24(frame24)
+      this.rt.sendAudio24(frames.realtimeInput24)
       this.flowGateFramesOut += 1
     } else {
       this.consecutive.sendSttAudio(frame16)

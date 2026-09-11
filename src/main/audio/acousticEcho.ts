@@ -30,7 +30,7 @@ export interface AcousticEchoOptions {
   referenceLeadMs?: number
   restartDelayMs?: number
   readyTimeoutMs?: number
-  onFrame(processed: ArrayBuffer, raw: ArrayBuffer): void
+  onFrame(processed: ArrayBuffer): void
   onMessage?(message: string): void
 }
 
@@ -158,12 +158,12 @@ export class AcousticEchoSession {
     this.rawMicRmsSum += rms
     if (isSpeechLevel(rms)) this.counts.rawMicActive += 1
     if (!this.active) {
-      this.deliver(raw, raw, false)
+      this.deliver(raw, false)
       return
     }
     if (!this.acceptTiming('mic', timing)) {
       this.counts.lateOrInvalid += 1
-      this.deliver(raw, raw, false)
+      this.deliver(raw, false)
       return
     }
     if (!this.child) this.launch()
@@ -414,7 +414,7 @@ export class AcousticEchoSession {
       return
     }
     const processed = Buffer.from(packet.subarray(PACKET_HEADER_BYTES))
-    this.deliver(processed, pending.raw, true)
+    this.deliver(processed, true)
   }
 
   private returnRawAtDeadline(seq: bigint): void {
@@ -427,7 +427,7 @@ export class AcousticEchoSession {
     // Meet the capture deadline while retaining the sent request until its own
     // response deadline. A late normal response is reclaimed without redelivery.
     pending.rawReturned = true
-    this.deliver(pending.raw, pending.raw, false)
+    this.deliver(pending.raw, false)
   }
 
   private fallback(seq: bigint, restartUnresponsiveHelper = true): void {
@@ -439,14 +439,14 @@ export class AcousticEchoSession {
     this.pending.delete(seq)
     // Only sent frames can prove an unresponsive helper. Startup has its own deadline.
     if (restartUnresponsiveHelper && pending.sent && this.active && this.child) this.terminate(this.child)
-    if (!pending.rawReturned) this.deliver(pending.raw, pending.raw, false)
+    if (!pending.rawReturned) this.deliver(pending.raw, false)
   }
 
   private fallbackAll(): void {
     for (const seq of [...this.pending.keys()]) this.fallback(seq, false)
   }
 
-  private deliver(processed: Buffer, raw: Buffer, processedByAec: boolean): void {
+  private deliver(processed: Buffer, processedByAec: boolean): void {
     if (processedByAec) {
       this.counts.processed += 1
       const rms = pcmRms(processed)
@@ -454,7 +454,7 @@ export class AcousticEchoSession {
       if (isSpeechLevel(rms)) this.counts.processedActive += 1
     }
     else this.counts.rawFallback += 1
-    this.onFrame(toArrayBuffer(processed), toArrayBuffer(raw))
+    this.onFrame(toArrayBuffer(processed))
   }
 
   private stopChild(fallbackPending: boolean): void {

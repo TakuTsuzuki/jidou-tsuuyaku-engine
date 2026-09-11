@@ -6,6 +6,8 @@ import { minutesDocumentMaxCompletionTokens, type MinutesDetail } from '@shared/
 import { estimateTokens } from '../profile/tokens'
 import { config } from '../../config'
 import type { Llm } from '../llm'
+import type { Translator } from '../translate/Translator'
+import { repairMinutesProse } from './MinutesLanguageRepair'
 import { parseJsonLoose } from '../jsonOutput'
 import { compareTranscriptSegments } from '@shared/transcriptTimeline'
 import {
@@ -522,6 +524,7 @@ export interface MinutesGenerationOptions {
   sourceChunkMaxChars?: number
   sourceChunkMaxTokens?: number
   cache?: MinutesGenerationCache
+  minutesTranslator?: Translator
 }
 
 export function minutesModelIdentity(llm: Llm, model: string): string {
@@ -559,6 +562,7 @@ export class DetailedMinutesGenerator {
     // Snapshot provider and inputs before awaiting; a later meeting/provider change
     // must not retarget requests already admitted for this document.
     const llm = this.llm
+    const minutesTranslator = llm.local ? this.limits.minutesTranslator : undefined
     const model = options.model ?? llm.qualityModel
     brief = structuredClone(brief)
     if (options.rebuild) this.cache.rebuild()
@@ -591,22 +595,25 @@ export class DetailedMinutesGenerator {
     for (const chunk of chunks) {
       const available = new Map(chunk.map((entry) => [entry.evidenceId, entry]))
       const prompt = renderEvidencePrompt(chunk, brief, maxPromptChars)
-      const key = JSON.stringify(['minutes-v2-topics', revision, minutesModelIdentity(llm, model), lang, brief, prompt])
+      const key = JSON.stringify(['minutes-v3-topics', revision, minutesModelIdentity(llm, model), !!minutesTranslator, lang, brief, prompt])
       const corpus = `${briefContext(brief)}\n${chunk.map((entry) => `${entry.speaker}: ${entry.text}`).join('\n')}`
       let parsed: Record<string, unknown> = this.cache.completed.get(key) ?? {}
+      let partial: Record<string, unknown> = {}
       try {
         if (!this.cache.completed.has(key)) {
           let pending = this.cache.pending.get(key)
           if (!pending && (options.deadlineMs === undefined || Date.now() < options.deadlineMs)) {
             pending = (async () => {
               let generated: Record<string, unknown> = {}
-              let partial: Record<string, unknown> = {}
               let correction = ''
               let requestPrompt = prompt
+              let languageRetried = false
+              let coverageRetried = false
               const controller = new AbortController()
               const timer = options.deadlineMs === undefined ? undefined : setTimeout(() => controller.abort(), Math.max(1, options.deadlineMs - Date.now()))
               try {
-                for (let attempt = 0; attempt < 2; attempt++) {
+                // Each distinct repair may run once; neither consumes the other's opportunity.
+                for (let attempt = 0; attempt < (minutesTranslator ? 2 : 3); attempt++) {
                   const response = await llm.client.chat.completions.create({
                     model,
                     ...(llm.local ? { temperature: 0 } : {}),
@@ -622,17 +629,23 @@ export class DetailedMinutesGenerator {
                   })
                   if (!response) { generated = {}; break }
                   generated = parseJsonLoose(response.choices[0]?.message?.content ?? '')
+                  if (minutesTranslator) generated = await repairMinutesProse(generated, lang,
+                    new Map(chunk.map(entry => [entry.evidenceId, entry.text])), minutesTranslator, controller.signal)
                   if (generatedLanguageMismatch(generated, lang, corpus)) {
                     generated = {}
-                    correction = `\nRewrite all prose in ${LANG_LABEL[lang]}. Do not copy source-language sentences.`
+                    if (minutesTranslator) break
+                    if (languageRetried) break
+                    languageRetried = true
+                    correction += `\nRewrite all prose in ${LANG_LABEL[lang]}. Do not copy source-language sentences.`
                     continue
                   }
                   const sections = readSections(generated.sections, available, corpus, lang)
                   const missing = sections.filter(section => section.unavailable).flatMap(section => section.evidenceIds)
-                  if (attempt === 0 && missing.length && sections.some(section => !section.unavailable)) {
+                  if (!coverageRetried && missing.length && sections.some(section => !section.unavailable)) {
+                    coverageRetried = true
                     partial = generated
                     requestPrompt = renderEvidencePrompt(chunk.filter(entry => missing.includes(entry.evidenceId)), brief, maxPromptChars)
-                    correction = `\nThe previous draft omitted substantive evidence IDs: ${missing.join(', ')}. Include their topic, actual tasks and unresolved conditions. Read the original evidence again; no draft text is evidence.`
+                    correction += `\nThe previous draft omitted substantive evidence IDs: ${missing.join(', ')}. Include their topic, actual tasks and unresolved conditions. Read the original evidence again; no draft text is evidence.`
                     continue
                   }
                   break
@@ -656,7 +669,9 @@ export class DetailedMinutesGenerator {
           if (pending) parsed = options.deadlineMs === undefined ? await pending : await withinDeadline(pending, options.deadlineMs)
         }
       } catch {
-        // Keep other chunks; failures never enter the shared success cache.
+        // The owner may already have a useful draft when its repair settles after the deadline.
+        // Keep that draft locally; incomplete work never enters the shared success cache.
+        parsed = partial
       }
       const chunkSections = readSections(parsed.sections, available, corpus, lang)
       sections.push(...chunkSections)

@@ -2182,6 +2182,9 @@ Speak/liveは変更しない。capture ownerのsample cadenceで両laneを揃え
 
 **2026-09-08追補**: pipe配送の遅れはPCM欠落を示さない。read分割サイズから片laneのclockを再anchorすると恒久ずれになる。また、手元にある過去のfar-endを即消費すると、mic内のechoが参照より先行してAECが抑制できない。S64の先行参照待ちとsample cadence維持を共有入口で行う。
 
+**2026-09-11追補**: 停止表示を先に確定してからAEC pendingを返すと、Stop前にcaptureした末尾PCMもListenの受付拒否で失われる。capture停止→AEC返却→受付閉鎖→provider終端の順を既存境界で揃える(S64-2)。AEC lifetimeと会議ingestの差を試験側で無視して完了としない。2frame欠落と再入Stopの早期完了を`listenThread.test.ts`でRED→GREEN確認。実録音の停止境界は再測定する。
+
+
 **2026-09-11追補**: frame返却期限をhelperの故障判定にも使うと、起動猶予中の最初のmic入力でhelperを停止してしまう。未送信guardだけでも不十分で、ready=199ms・正常応答=201msなら送信済みとなり200ms時点で正常なhelperを停止する。S64-2で入力からの返却期限・起動期限・実送信からの応答期限を分離した。返却期限でrawを一度通した送信済み要求は応答期限まで保持し、正常な遅着は再配送せず回収する。同じ原因はready後の参照待ちにも当てはまる。旧timeout試験は参照待ちで未送信だったため、実送信を確認するfixtureへ修正した。ready境界、正常な遅着、不応答、連続入力でも起動期限不延長、参照待ち、停止後の回収を`acousticEcho.test.ts`で検証する。
 
 **同性質の箇所**: 実装済み修正を側枝・worktreeだけで検証し、主軸artifactのsource marker、配布資産、
@@ -2599,4 +2602,14 @@ Stop後の画面に残ることを実Electronスクリーンショットで確�
 捨ててもrendererの行は消えない。mainの共通字幕送信口が公開中draft IDを所有し、全providerと
 Assemblerのdrain後に残るdraftを明示撤回する。採択済みIDへの遅いpartialは送信口で拒否する。
 終了中final→古いpartial→次IDのtailという反例で、確定原文・訳が残りdraftだけ消えることを確認する。
-独立レビューではclose timeout後の翻訳待機中に届くlate partialと、final-only採択後の古いpartialが\n速報翻訳を再起動して否定を消す反例も再現した。callback世代の失効とdraft撤回をawaitのない\n同じ終端境界に寄せ、共通送信口で拒否したpartialは速報翻訳へも進ませない。
+独立レビューではclose timeout後の翻訳待機中に届くlate partialと、final-only採択後の古いpartialが
+速報翻訳を再起動して否定を消す反例も再現した。callback世代の失効とdraft撤回をawaitのない
+同じ終端境界に寄せ、共通送信口で拒否したpartialは速報翻訳へも進ませない。
+
+AP-76の録音による最終成果物検証（2026-09-11）: 速報・確定・翻訳が全件表示できても、
+保存議事録の完成は別に検証する。179秒の録音で、全体300秒に対して根拠要約だけ60秒で打ち切り、
+最終編集に未使用予算を残したまま未要約となる不具合を検出した。
+依存する処理は共通の期限を順に使い、成功済み根拠だけを再利用する。
+異言語と根拠欠落の別原因の修復を同じ一回枠で奪い合わせず、各原因一回と全体期限で上限を持つ。
+異言語判定後に同じ指示を繰り返しても修復にはならない。根拠を保持した明示修正と、
+引用検証に対応する原文を渡し、検査を緩めて不完成を合格へ変えない。

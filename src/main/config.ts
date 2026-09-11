@@ -434,10 +434,11 @@ export const config = {
     quietMs: 4_000,
     /** S49: 根拠抽出のtoken上限。文字上限も同時に満たし、長い1発言は根拠IDを保って分割する。 */
     sourceChunkMaxTokens: 2_000,
-    /** S49-5: bounded local source backlog and final editorial pass. */
-    finalSourceBudgetMs: 60_000,
+    /** S49-5: one deadline for local source summaries, then final editing. */
     finalTotalBudgetMs: 300_000,
-    finalEditPromptMaxChars: 1_800
+    finalEditPromptMaxChars: 1_800,
+    /** Bound per-draft translation work; never truncate a draft to fit this limit. */
+    languageRepairMaxFields: 32
   },
   /** R13: 過去会議プロファイルの注入上限(Listen翻訳文脈・Realtime通訳文脈で共用) */
   profile: {

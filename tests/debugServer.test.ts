@@ -315,7 +315,7 @@ describe('S9 E2Eセルフチェック境界', () => {
     await dispatchDebugRequest('POST', new URL('http://127.0.0.1/inject/mic'), pcm.subarray(0, 1600), listen, speak, 0)
     expect(speak.pushAudio).toHaveBeenCalledOnce()
     expect(listen.pushMyAudio).toHaveBeenCalledOnce()
-    expect(Buffer.from(speak.pushAudio.mock.calls[0][0])).toEqual(pcm.subarray(0, 1600))
+    expect(Buffer.from(speak.pushAudio.mock.calls[0][0].speakInput16)).toEqual(pcm.subarray(0, 1600))
     expect(Buffer.from(listen.pushMyAudio.mock.calls[0][0])).toEqual(pcm.subarray(0, 1600))
   })
 })

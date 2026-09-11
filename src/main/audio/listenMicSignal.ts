@@ -9,19 +9,25 @@ import {
 export interface ListenMicFrames {
   /** AEC near-end。far-endと同じ生PCM scaleを保つ。 */
   aecInput16: ArrayBuffer
-  /** 逐次通訳側は従来どおりSTT lane gain済み。 */
-  speakInput16: ArrayBuffer
-  /** Realtime送信用。gainなし。 */
-  realtimeInput24: ArrayBuffer
+  /** 消費時だけ変換する。逐次通訳側は従来どおりSTT lane gain済み。 */
+  readonly speakInput16: ArrayBuffer
+  /** Realtimeが消費するときだけ24kへ変換する。gainなし。 */
+  readonly realtimeInput24: ArrayBuffer
 }
 
 export function splitListenMicFrame(frame48: ArrayBuffer): ListenMicFrames {
   const input = new Int16Array(frame48)
   const raw16 = downsample48to16(input)
+  let speakInput16: ArrayBuffer | undefined
+  let realtimeInput24: ArrayBuffer | undefined
   return {
     aecInput16: toArrayBuffer(new Uint8Array(raw16.buffer)),
-    speakInput16: toArrayBuffer(new Uint8Array(applyGainInt16(raw16, STT_LANE_GAIN).buffer)),
-    realtimeInput24: toArrayBuffer(new Uint8Array(downsample48to24(input).buffer))
+    get speakInput16() {
+      return speakInput16 ??= toArrayBuffer(new Uint8Array(applyGainInt16(raw16, STT_LANE_GAIN).buffer))
+    },
+    get realtimeInput24() {
+      return realtimeInput24 ??= toArrayBuffer(new Uint8Array(downsample48to24(input).buffer))
+    }
   }
 }
 

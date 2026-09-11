@@ -14,6 +14,17 @@ function model() {
   return { create, llm: { local: true, provider: 'apple', qualityModel: 'apple-fm', fastModel: 'apple-fm', client: { chat: { completions: { create } } } } as unknown as Llm }
 }
 describe('S49: Apple local final edit', () => {
+  it('MT修復が失敗した概要をcacheせず、言語のためにFMを再要求しない', async () => {
+    const { llm, create } = model(), input = fixture(), cache = new MinutesGenerationCache()
+    create.mockResolvedValue({ choices: [{ message: { content: JSON.stringify({ overview: 'The plan is ready for review.', checks: [] }) } }] })
+    let repairs = 0
+    const minutesTranslator = { name: 'fake', async *translateStream() { repairs++; yield 'The plan is ready for review.' } }
+    const result = await new LocalMinutesFinalizer(llm, cache, { minutesTranslator }).edit(input.document, input.evidence, brief, 'ja')
+    expect(result).toEqual({ overview: '', checks: [], complete: false })
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(repairs).toBe(1)
+    expect(cache.completed.size).toBe(0)
+  })
   it('全体整理を追加し、根拠を原文照合して元の詳細を保持する', async () => {
     const { llm, create } = model(), input = fixture(), original = structuredClone(input)
     const finalizer = new LocalMinutesFinalizer(llm, new MinutesGenerationCache())
@@ -55,6 +66,113 @@ describe('S49: Apple local final edit', () => {
     const result=await new LocalMinutesFinalizer(llm,new MinutesGenerationCache()).edit(input.document,input.evidence,brief,'ja')
     expect(result.checks[0].statement).toBe('発売案は撤回された。')
     expect(JSON.stringify(result)).not.toContain('The source')
+  })
+  it.each([true, false])('未完成exportでも英語内部説明のboolean照合を再利用し、原文訂正で失効する（%s）', async supported => {
+    const { llm, create } = model(), input = fixture(), cache = new MinutesGenerationCache()
+    input.evidence[1].text = supported ? '発売案は撤回した。' : '発売案は維持した。'
+    const partial = { ...input.document, sections: [...input.document.sections,
+      { title: '未要約', synopses: [], summaries: [], evidenceIds: ['E2'], details: [], unavailable: true }] }
+    create.mockImplementation(async (request: any) => ({ choices: [{ message: { content: JSON.stringify(request.structuredOutput === 'minutes-check-v1'
+      ? { supported: JSON.parse(request.messages.at(-1).content).evidence.some((entry: any) => entry.text.includes('撤回')), explanation: 'The source was checked against this statement.' }
+      : { overview: '発売計画を見直した。', checks: [{ statement: '発売案は撤回された。', sourceIds: ['N1'] }] }) } }] }))
+    const finalizer = new LocalMinutesFinalizer(llm, cache)
+    const first = await finalizer.edit(partial, input.evidence, brief, 'ja')
+    expect(first.complete).toBe(false)
+    expect(first.checks).toHaveLength(supported ? 1 : 0)
+    expect(await finalizer.edit(partial, input.evidence, brief, 'ja')).toEqual(first)
+    expect(create.mock.calls.filter(([request]) => request.structuredOutput === 'minutes-check-v1')).toHaveLength(1)
+    const corrected = await finalizer.edit(partial, input.evidence.map(entry => entry.evidenceId === 'E1'
+      ? { ...entry, text: supported ? '発売案は維持した。' : '発売案は撤回した。' } : entry), brief, 'ja')
+    expect(corrected.checks).toHaveLength(supported ? 0 : 1)
+    expect(create.mock.calls.filter(([request]) => request.structuredOutput === 'minutes-check-v1')).toHaveLength(2)
+    expect(JSON.stringify(corrected)).not.toContain('The source')
+  })
+  it('内部照合の不正なsupported shapeをcacheしない', async () => {
+    const { llm, create } = model(), input = fixture(), cache = new MinutesGenerationCache()
+    create.mockImplementation(async (request: any) => ({ choices: [{ message: { content: JSON.stringify(request.structuredOutput === 'minutes-check-v1'
+      ? { supported: 'true', explanation: '原文を確認した。' }
+      : { overview: '発売計画を見直した。', checks: [{ statement: '発売案は撤回された。', sourceIds: ['N1'] }] }) } }] }))
+    const finalizer = new LocalMinutesFinalizer(llm, cache)
+    for (let i = 0; i < 2; i++) {
+      expect(await finalizer.edit(input.document, input.evidence, brief, 'ja')).toMatchObject({ complete: false, checks: [] })
+    }
+    expect(create.mock.calls.filter(([request]) => request.structuredOutput === 'minutes-check-v1')).toHaveLength(2)
+  })
+  it('根拠に実在する原語引用を整理・照合候補・中間cacheの全境界で保持する', async () => {
+    const { llm, create } = model(), input = fixture(), cache = new MinutesGenerationCache()
+    const term = 'State of the Art Speech Recognition'
+    input.evidence[0].text = `We discussed ${term}.`
+    input.evidence[1].text = `We withdrew the proposal to adopt ${term}.`
+    const overview = `「${term}」の採用案を見直した。`
+    const statement = `「${term}」の採用案は撤回された。`
+    create.mockImplementation(async (r: any) => ({ choices: [{ message: { content: JSON.stringify(r.structuredOutput === 'minutes-check-v1'
+      ? { supported: true, explanation: `「${term}」の採用案の撤回が原文にある。` }
+      : { overview, checks: [{ statement, sourceIds: ['N1'] }] }) } }] }))
+    const finalizer = new LocalMinutesFinalizer(llm, cache)
+    const result = await finalizer.edit(input.document, input.evidence, brief, 'ja')
+    expect(result).toMatchObject({ complete: true, overview, checks: [{ statement, evidenceIds: ['E1'], state: 'supported' }] })
+    expect(create).toHaveBeenCalledTimes(2)
+    // A newly unavailable topic invalidates the whole edit, while completed nodes remain reusable.
+    const expanded = { ...input.document, evidenceCount: 3, sections: [...input.document.sections,
+      { title: '未要約', synopses: [], summaries: [], evidenceIds: ['E2'], details: [], unavailable: true }] }
+    const partial = await finalizer.edit(expanded, [...input.evidence,
+      { evidenceId: 'E2', segmentId: 's2', speaker: 'S1', startMs: 2000, text: '追加の予算はまだ未定です。' }], brief, 'ja')
+    expect(partial).toMatchObject({ complete: false, overview, checks: [{ statement }] })
+    expect(create).toHaveBeenCalledTimes(2)
+    const corrected = await finalizer.edit(input.document, input.evidence.map(entry => ({ ...entry, text: '日本語の予算案だけを検討した。' })), brief, 'ja')
+    expect(corrected).toMatchObject({ complete: false, overview: '', checks: [] })
+    expect(create).toHaveBeenCalledTimes(4)
+  })
+  it('言語違反の2回目だけ明示的な修正を指示し、同じ根拠を再入力する', async () => {
+    const { llm, create } = model(), input = fixture()
+    create.mockImplementation(async (r: any) => ({ choices: [{ message: { content: JSON.stringify({
+      overview: r.messages[0].content.includes('Rewrite all prose in 日本語') ? '計画の採用案を見直した。' : 'The proposal was reviewed by the team.', checks: []
+    }) } }] }))
+    const result = await new LocalMinutesFinalizer(llm, new MinutesGenerationCache()).edit(input.document, input.evidence, brief, 'ja')
+    expect(result).toMatchObject({ complete: true, overview: '計画の採用案を見直した。' })
+    expect(create).toHaveBeenCalledTimes(2)
+    expect(create.mock.calls[0][0].messages[0].content).not.toContain('Rewrite all prose in 日本語')
+    expect(create.mock.calls[1][0].messages[0].content).toContain('Rewrite all prose in 日本語')
+    expect(create.mock.calls[1][0].messages.at(-1).content).toBe(create.mock.calls[0][0].messages.at(-1).content)
+  })
+  it.each([
+    ['原文と同じでも未翻訳の英文', 'The proposal was reviewed by the team.'],
+    ['原文にない引用', '「State of the Art Speech Recognition」を採用した。']
+  ])('%sを修復できなければ2要求で止まり、未完了とする', async (_label, overview) => {
+    const { llm, create } = model(), input = fixture()
+    input.evidence[0].text = 'The proposal was reviewed by the team.'
+    create.mockResolvedValue({ choices: [{ message: { content: JSON.stringify({ overview, checks: [] }) } }] })
+    const result = await new LocalMinutesFinalizer(llm, new MinutesGenerationCache()).edit(input.document, input.evidence, brief, 'ja')
+    expect(result).toMatchObject({ complete: false, overview: '', checks: [] })
+    expect(create).toHaveBeenCalledTimes(2)
+  })
+  it('別の議題にある引用を根拠IDが異なる照合候補へ流用しない', async () => {
+    const { llm, create } = model(), input = fixture()
+    const term = 'State of the Art Speech Recognition'
+    input.evidence[1].text = `We withdrew the proposal to adopt ${term}.`
+    create.mockResolvedValue({ choices: [{ message: { content: JSON.stringify({ overview: '採用案を見直した。',
+      checks: [{ statement: `「${term}」の採用案は撤回された。`, sourceIds: ['N0'] }] }) } }] })
+    const result = await new LocalMinutesFinalizer(llm, new MinutesGenerationCache()).edit(input.document, input.evidence, brief, 'ja')
+    expect(result.checks).toEqual([])
+    expect(create).toHaveBeenCalledTimes(1)
+  })
+  it('local最終整理は生成された概要と照合候補をMTで修復し、FMを言語目的で再要求しない', async () => {
+    const { llm, create } = model(), input = fixture()
+    const repairs: string[] = []
+    const translations: Record<string, string> = { 'The plan was reviewed.': '計画を見直した。', 'The proposal was withdrawn.': '採用案は撤回された。' }
+    create.mockImplementation(async (r: any) => ({ choices: [{ message: { content: JSON.stringify(r.structuredOutput === 'minutes-check-v1'
+      ? { supported: true, explanation: '原文が撤回を示している。' }
+      : { overview: 'The plan was reviewed.', checks: [{ statement: 'The proposal was withdrawn.', sourceIds: ['N1'] }] }) } }] }))
+    const minutesTranslator = { name: 'minutes-fake', async *translateStream(request: { text: string; signal?: AbortSignal }) {
+      repairs.push(request.text)
+      expect(request.signal).toBeDefined()
+      yield translations[request.text]
+    } }
+    const finalizer = new LocalMinutesFinalizer(llm, new MinutesGenerationCache(), { minutesTranslator } as never)
+    const result = await finalizer.edit(input.document, input.evidence, brief, 'ja')
+    expect(result).toMatchObject({ complete: true, overview: '計画を見直した。', checks: [{ statement: '採用案は撤回された。', evidenceIds: ['E1'] }] })
+    expect(create.mock.calls.filter(([request]) => request.structuredOutput === 'minutes-edit-v1')).toHaveLength(1)
+    expect(repairs).toEqual(Object.keys(translations))
   })
   it('zhの正常出力を保持し、Cloud保存には最終編集を追加しない', async () => {
     const { llm, create } = model(), input = fixture()

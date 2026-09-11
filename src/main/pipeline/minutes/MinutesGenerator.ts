@@ -25,7 +25,7 @@ export class MinutesGenerator {
   private readonly generator: DetailedMinutesGenerator
   private readonly cache: MinutesGenerationCache
 
-  constructor(private llm: Llm, options: MinutesGenerationOptions = {}) {
+  constructor(private llm: Llm, private readonly options: MinutesGenerationOptions = {}) {
     this.cache = options.cache ?? new MinutesGenerationCache()
     this.generator = new DetailedMinutesGenerator(llm, { ...options, cache: this.cache })
   }
@@ -33,11 +33,12 @@ export class MinutesGenerator {
   async generate(segments: TranscriptSegment[], brief: MeetingBrief, lang: Lang,
     detail: MinutesDetail = 'standard'): Promise<string> {
     if (!this.llm.local) return this.generator.generate(segments, brief, lang, detail)
-    const started = Date.now()
+    const deadlineMs = Date.now() + config.liveMinutes.finalTotalBudgetMs
     const snapshot = structuredClone(brief)
-    const { document, evidence } = await this.generator.generateDocument(segments, snapshot, lang, { deadlineMs: started + config.liveMinutes.finalSourceBudgetMs })
+    // Complete source summaries first; editing uses the same deadline's remaining time.
+    const { document, evidence } = await this.generator.generateDocument(segments, snapshot, lang, { deadlineMs })
     if (!document.evidenceCount) return this.generator.generate([], snapshot, lang, detail)
-    const edit = await new LocalMinutesFinalizer(this.llm, this.cache).edit(document, evidence, snapshot, lang, { deadlineMs: started + config.liveMinutes.finalTotalBudgetMs })
+    const edit = await new LocalMinutesFinalizer(this.llm, this.cache, { minutesTranslator: this.options.minutesTranslator }).edit(document, evidence, snapshot, lang, { deadlineMs })
     const [title, incomplete, checked] = labels[lang]
     const sourceIds = new Map(evidence.map(e => [e.evidenceId, e]))
     const editorial = [`## ${title}`, '', ...(!edit.complete ? [`> ${incomplete}`, ''] : []), edit.overview,

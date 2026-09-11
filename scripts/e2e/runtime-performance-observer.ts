@@ -13,7 +13,7 @@ export class RuntimePerformanceObserver {
   readonly calibration: { ownDelta: number; exitedChildDelta: number }
   stage = 'startup'
   failure: Error | null = null
-  private known = new Set<number>()
+  private known = new Map<number, number>() // pid -> birth time; PID reuse is a different owner
   private timer: ReturnType<typeof setInterval> | undefined
   private readonly usageBin: string
 
@@ -39,42 +39,77 @@ export class RuntimePerformanceObserver {
   }
 
   start(rootPid: number): void {
-    this.known.add(rootPid)
+    const root = this.readUsage([rootPid])[0]
+    if (!root || !Number.isFinite(root.born) || root.born <= 0) throw new Error('root-process-identity-unavailable')
+    this.known.set(rootPid, root.born)
     this.sample()
     this.timer = setInterval(() => {
       try { this.sample() } catch (error) { this.failure = error as Error; this.stop() }
     }, 1000)
   }
 
-  sample(): void {
+  private readProcesses() {
     const rows = processRows()
+    // PID ancestry only narrows the read set. Ownership is established below using birth identity.
+    const candidates = new Set(this.known.keys())
     let added = true
     while (added) {
       added = false
-      for (const row of rows) if (this.known.has(row.ppid) && !this.known.has(row.pid)) {
-        this.known.add(row.pid)
+      for (const row of rows) if (candidates.has(row.ppid) && !candidates.has(row.pid)) {
+        candidates.add(row.pid)
         added = true
       }
     }
-    const family = rows.filter(row => this.known.has(row.pid))
-    const services = rows.filter(row => !this.known.has(row.pid) &&
+    const serviceRows = rows.filter(row =>
       /localspeechrecognition|corespeechd|modelmanagerd|ANECompilerService|\/aned$|aneuserd|intelligenced|intelligenceplatformd/iu.test(row.name))
-    const readings = new Map(this.readUsage([...family, ...services].map(row => row.pid)).map(row => [row.pid, row]))
+    const readPids = rows.filter(row => candidates.has(row.pid)).map(row => row.pid)
+    const readings = new Map(this.readUsage([...new Set([...readPids, ...serviceRows.map(row => row.pid)])])
+      .filter(row => Number.isFinite(row.born) && row.born > 0).map(row => [row.pid, row]))
+    const owned = new Map<number, number>()
+    for (const row of rows) {
+      const born = readings.get(row.pid)?.born
+      if (born !== undefined && this.known.get(row.pid) === born) owned.set(row.pid, born)
+    }
+    added = true
+    while (added) {
+      added = false
+      for (const row of rows) {
+        const parentBorn = owned.get(row.ppid), born = readings.get(row.pid)?.born
+        if (!owned.has(row.pid) && parentBorn !== undefined && born !== undefined && born >= parentBorn) {
+          owned.set(row.pid, born)
+          added = true
+        }
+      }
+    }
+    // A process may exit between ps and rusage. A still-present unreadable owner is not a clean exit.
+    const unreadable = rows.filter(row => (this.known.has(row.pid) || owned.has(row.ppid)) && !readings.has(row.pid))
+    if (unreadable.length && processRows().some(row => unreadable.some(candidate => candidate.pid === row.pid))) {
+      throw new Error('owned-process-identity-unreadable')
+    }
+    this.known = owned
+    const family = rows.filter(row => owned.has(row.pid))
+    const services = serviceRows.filter(row => !owned.has(row.pid))
     const measured = (input: typeof rows) => input.flatMap(row => {
       const reading = readings.get(row.pid)
       return reading ? [{ ...row, ...reading }] : []
     })
+    return { family: measured(family), services: measured(services), detected: services.length,
+      unreadable: services.filter(row => !readings.has(row.pid)).length }
+  }
+
+  sample(): void {
+    const { family, services, detected, unreadable } = this.readProcesses()
     const gpu = execFileSync('/usr/sbin/ioreg', ['-r', '-c', 'IOAccelerator', '-l'], { encoding: 'utf8' })
     const utilization = gpu.match(/"Device Utilization %"=(\d+)/)?.[1]
-    this.samples.push({ stage: this.stage, wallMs: Date.now(), processes: measured(family),
-      osServices: measured(services), osServicesDetected: services.length,
-      osServicesUnreadable: services.filter(row => !readings.has(row.pid)).length,
+    this.samples.push({ stage: this.stage, wallMs: Date.now(), processes: family,
+      osServices: services, osServicesDetected: detected,
+      osServicesUnreadable: unreadable,
       gpuDevicePercent: utilization === undefined ? null : Number(utilization) })
   }
 
   stop(): void { clearInterval(this.timer) }
   summary(): ReturnType<typeof summarizeUsage> { return summarizeUsage(this.samples) }
-  survivors(): number[] { return processRows().filter(row => this.known.has(row.pid)).map(row => row.pid) }
+  survivors(): number[] { return this.readProcesses().family.map(row => row.pid) }
 }
 
 function processRows() {

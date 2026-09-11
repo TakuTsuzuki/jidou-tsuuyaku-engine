@@ -52,10 +52,10 @@ describe('S64 Listen/me system-audio reference AEC', () => {
     spawnMock.mockReturnValue(child)
     const requests: Buffer[] = []
     const delivered: Buffer[] = []
-    const session = new AcousticEchoSession({ onFrame: (_, raw) => delivered.push(Buffer.from(raw)) })
+    const session = new AcousticEchoSession({ onFrame: (processed) => delivered.push(Buffer.from(processed)) })
     child.stdin.on('data', (request: Buffer) => {
       requests.push(request)
-      child.stdout.write(Buffer.concat([Buffer.from('JAO1'), request.subarray(4, 16), pcm(1)]))
+      child.stdout.write(Buffer.concat([Buffer.from('JAO1'), request.subarray(4, 16), request.subarray(16 + AEC_FRAME_BYTES)]))
     })
     session.setActive(true)
     ready(child)
@@ -78,12 +78,10 @@ describe('S64 Listen/me system-audio reference AEC', () => {
   it('同時刻のremote+micを1回だけ処理し、分断stdoutを再結合する', () => {
     const child = fakeChild()
     spawnMock.mockReturnValue(child)
-    const delivered: Array<{ processed: Buffer; raw: Buffer }> = []
+    const onFrame = vi.fn()
     const session = new AcousticEchoSession({ referenceLeadMs: 0,
       helperPath: '/tmp/audio-aec',
-      onFrame: (processed, raw) => delivered.push({
-        processed: Buffer.from(processed), raw: Buffer.from(raw)
-      })
+      onFrame
     })
     let request = Buffer.alloc(0)
     child.stdin.on('data', (chunk: Buffer) => { request = Buffer.concat([request, chunk]) })
@@ -101,7 +99,8 @@ describe('S64 Listen/me system-audio reference AEC', () => {
     child.stdout.write(output.subarray(0, 77))
     child.stdout.write(output.subarray(77))
 
-    expect(delivered).toEqual([{ processed: pcm(123), raw: mic }])
+    // raw録音はcapture時点で別所有。AECは必要な結果だけ1回渡す。
+    expect(onFrame).toHaveBeenCalledExactlyOnceWith(Uint8Array.from(pcm(123)).buffer)
     expect(session.counters()).toEqual({
       remoteInput: 1, remoteActive: 1,
       micInput: 1, rawMicActive: 1,
