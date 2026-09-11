@@ -1071,3 +1071,28 @@ Liveの更新間隔と負荷はソースから認定せず、予定の録音試�
 表示する概要の言語品質条件、根拠訂正時の再照合、不正shapeの非cacheは維持する。
 公開反例2件RED→GREEN、関連36 tests・型検査PASS。
 `/tmp/minutes-verdict-cache-{red,green}.log`。この限定修正後にsourceを固定してpackageを作る。
+
+### 追加packageのOWNER gate失敗と入力コピーの除去
+
+bbc1709のbuild前gateは2回ともsilent-near-end PASS、double-talkの投入walltime差と
+remote STT/翻訳digestでREDになり、materialize/packageへ進んでいない。
+[初回](../../test-results/runtime-audio/recorded-build-gate-red-20260911.json)は10.832ms、
+[2回目](../../test-results/runtime-audio/recorded-build-gate-second-red-20260911.json)は5.006ms、既存上限5ms。
+間の[同時発話のみのprobe](../../test-results/runtime-audio/recorded-build-gate-double-recheck-20260911.json)は0.949msかつ既存digest一致でPASS。
+合格まで再実行する方式にはせず、失敗を保持して原因を調査する。
+前回ec2からWhisper・AEC native・replayコード差分は0、Whisper executable/dylib全件が設置済みec2とSHA一致。
+walltime差はremote.sendAudioからme.sendAudioまでの同期処理・GC・OS停止を含み、物理capture clock差ではない。
+final入力区間はPCMの音声時計で決まり、nativeはno_context=trueでrequestごとにparamsを戻す。
+本文digestは時刻を含まず正規化本文と言語の配列なので、今回は出力差の原因を追加診断する。
+
+入力callbackにはpartialの最大10秒PCM連結とfinal全量連結が残っていた。
+実行されないpartial候補もコピーされるため、既存InferenceJobの初回PCM読取まで連結を遅延する。
+frame自体は既に所有済みなので、finalは参照列を移譲、partialは列だけsliceし、既存schedulerは変えない。
+公開反例は入力中の大型set 1,914回でRED→0でGREEN。final全量、後続入力・入力Buffer再利用後の
+partial末尾10秒もbyte-exact。関連28 tests・型検査PASS。
+`/tmp/whisper-pcm-defer-{red,green}.log`。CPU/clock/digest改善はこの単体結果から認定しない。
+
+PCM連結遅延後も必須local E2Eの全項目PASS（`/tmp/whisper-pcm-defer-local-e2e.log`）。
+追加診断は各finalのPCM/WAV SHA、音声時刻、正規化本文全体/語列のSHA、文字種・数字・否定の個数だけを出す。
+短い数字列や否定語列のhashは復元可能性を考慮して出力しない。本文や実際の単語・数字はプロセスメモリから出さない。
+診断hashの追加負荷があるため、そこで得たclock/CPUをrelease性能の合格へ読み替えない。

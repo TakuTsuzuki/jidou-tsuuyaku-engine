@@ -208,6 +208,8 @@ fetch開始を同期実行するため、同じbatchの他レーン受付を遅�
 戻してから推論準備を始める。final優先・PCM snapshot・drain/closeの保証は維持する。
 同schedulerを使うremote/my/逐次・同時通訳へ共通適用し、Apple/cloudは対象外。
 
+追加確認では、WAV準備を移した後も入力中に最大10秒のpartial PCM連結が残り、破棄候補までコピーしていた。所有済みframeの参照snapshotを保持し、既存dispatchで初回読取されたjobだけ連結する。final全量とpartial末尾窓の所有を公開反例で確認し、入力中の大型コピーを0にした。
+
 **証拠と限界**: 同batch final優先、dispatch前drain/close、入力中WAV生成0とPCM全量保持の
 3反例を修正前REDで確認した。独立コーパスで観測した7.023msは物理音声clock差ではなく
 同offsetのsendAudio開始時刻差であり、当該ピークの原因までは特定していない。

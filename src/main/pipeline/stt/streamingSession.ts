@@ -123,9 +123,13 @@ export class StreamingWhisperSession implements SttSession {
 
   /** S1-10: バッファをジョブへスワップして即クリア。時刻はジョブが保持する。 */
   private finalizeUtterance(): void {
+    const chunks = this.utterance
+    const total = this.utteranceSamples
+    let pcm: Int16Array | undefined
     const job: InferenceJob = {
       utteranceId: `u${this.segSeq}`, // トレース用(emit時のIDはrunJobが採番)
-      pcm: concat(this.utterance, this.utteranceSamples),
+      // Frames are already owned. Concatenate only when dispatch actually reads this job.
+      get pcm() { return pcm ??= concat(chunks, total) },
       voicedSamples: this.utteranceVoicedSamples,
       startMs: this.utteranceStartMs,
       endMs: this.clockMs,
@@ -147,9 +151,13 @@ export class StreamingWhisperSession implements SttSession {
         this.clockMs - this.lastPartialClockMs < this.cfg.partialIntervalMs) return
     this.lastPartialClockMs = this.clockMs
     const windowSamples = this.session.sampleRate * this.cfg.partialWindowSec
+    // Freeze the frame list, not the PCM: later audio can append to the live utterance.
+    const chunks = this.utterance.slice()
+    const total = this.utteranceSamples
+    let pcm: Int16Array | undefined
     this.scheduler.offerPartial({
       utteranceId: `u${this.segSeq}`,
-      pcm: concatTail(this.utterance, this.utteranceSamples, windowSamples),
+      get pcm() { return pcm ??= concatTail(chunks, total, windowSamples) },
       voicedSamples: this.utteranceVoicedSamples,
       startMs: this.utteranceStartMs,
       isFinal: false

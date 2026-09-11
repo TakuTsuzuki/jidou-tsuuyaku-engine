@@ -85,28 +85,52 @@ beforeEach(() => {
 })
 
 describe('S1-10: inference dispatch stays outside audio ingestion', () => {
-  it('sendAudio and flush retain all frames without preparing any inference body in the caller', async () => {
+  it('capture内で大PCMを連結せず、破棄partialをコピーせず、final全量を所有して保持する', async () => {
     immediateInference = true
     const encode = vi.spyOn(wavCodec, 'pcm16ToWav')
+    const set = vi.spyOn(Int16Array.prototype, 'set')
     try {
       const { session, events } = makeSession()
       const pcm = frame(1000)
-      const expected = Buffer.concat([pcm, pcm, pcm])
-      session.sendAudio(pcm)
-      session.sendAudio(pcm) // first eligible partial
-      session.sendAudio(pcm)
+      const expected = Buffer.concat(Array.from({ length: 240 }, () => pcm))
+      for (let i = 0; i < 240; i++) session.sendAudio(pcm) // 12 sec, many superseded partials
       const draining = session.flush() // same batch final supersedes the draft
       pcm.fill(0) // caller buffer may be reused after ingestion
       expect(encode).not.toHaveBeenCalled()
       expect(inferCalls).toHaveLength(0)
+      expect(set.mock.contexts.filter(target => target.length > FRAME_SAMPLES)).toHaveLength(0)
       await draining
       expect(inferCalls).toHaveLength(1)
       expect(inferCalls[0].wav.subarray(44)).toEqual(expected)
+      expect(set.mock.contexts.filter(target => target.length > FRAME_SAMPLES)).toHaveLength(240)
       expect(events.map(event => event.isFinal)).toEqual([true])
       await session.close()
     } finally {
       encode.mockRestore()
+      set.mockRestore()
     }
+  })
+  it('遅延partialは投入時点の末尾窓だけを保持し、後続frameと入力再利用で変わらない', async () => {
+    const { session } = makeSession()
+    const inputs = Array.from({ length: 243 }, (_, i) => frame(1000 + i))
+    const full = Buffer.concat(inputs)
+    const tail = Buffer.concat(inputs.slice(42, 242)) // latest offer at 12.1 sec; 10 sec tail
+    session.sendAudio(inputs[0])
+    session.sendAudio(inputs[1])
+    await flush() // hold the first inference, so newer partials remain queued
+    expect(inferCalls).toHaveLength(1)
+    for (const input of inputs.slice(2)) session.sendAudio(input)
+    for (const input of inputs) input.fill(0)
+    inferCalls[0].resolve({ text: 'first partial' })
+    await flush()
+    expect(inferCalls).toHaveLength(2)
+    expect(inferCalls[1].wav.subarray(44)).toEqual(tail)
+    inferCalls[1].resolve({ text: 'latest partial' })
+    immediateInference = true
+    await session.flush()
+    expect(inferCalls).toHaveLength(3)
+    expect(inferCalls[2].wav.subarray(44)).toEqual(full)
+    await session.close()
   })
 })
 

@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "status": "PASS",
+  "tier": "owner-local",
+  "profile": "local-probe",
+  "reasonCode": null,
+  "manifestSha256": "8dacfa9007a46db182532ba459da9574da0ff4f6a8dc68931bd817beb503166b",
+  "whisper": {
+    "modelSha256": "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe",
+    "decoder": {
+      "threads": 8,
+      "beamSize": 1,
+      "temperature": 0,
+      "temperatureFallback": false
+    }
+  },
+  "scenarios": [
+    {
+      "scenarioId": "double-talk",
+      "status": "PASS",
+      "failures": [],
+      "metrics": {
+        "scenarioId": "double-talk",
+        "durationMs": 38350,
+        "remoteFrames": 767,
+        "meFrames": 1918,
+        "remoteAccepted": 4,
+        "meAccepted": 4,
+        "meEchoDropped": 0,
+        "remoteTranslations": 4,
+        "meTranslations": 4,
+        "maxSttFinalLatencyMs": 3608.1929580000033,
+        "maxTranslationRequestLatencyMs": 9353.325916999995,
+        "aecInputFrames": 767,
+        "aecOutputFrames": 767,
+        "aecDroppedFrames": 0,
+        "aecProcessingLatencyMs": 771.430458,
+        "legacySaturatedSamples": 55,
+        "meVadAbsMinRms": 500,
+        "maxCadenceDriftMs": 105.07308299999931,
+        "clockSkewMs": 0.9493749999965075,
+        "droppedFrames": 0,
+        "processLeaks": 0,
+        "translationFailures": 0,
+        "reframe20Exact": true,
+        "reframe50Exact": true,
+        "digests": {
+          "remoteTranscriptSha256": "1996c269723d636445a508fb6532b3e6f8c205049be57912e7ae07bfe2e63d37",
+          "meTranscriptSha256": "0cf3ddeedcd9951bb8416cf53ba5748266d69ea37722702fb67749861beadee2",
+          "remoteTranslationSha256": "a0a0e79882f538dbf021fba9821921d3c6e1f18b1800a73f1cf9fe7cdea18e9a",
+          "meTranslationSha256": "b3bf390280bbf9c08394d4757f131238f0d9ad2f3d681b88000977f7797aad5e",
+          "aecInputSha256": "44672aa8fcd3377269499746fd0d906df36bc6566b069a38bdae413a72d3f883",
+          "meSttInputSha256": "c27a0851673dcad77321be7c69af42c8625057c9ec6e39ee1e90901bf25aef05"
+        }
+      }
+    }
+  ],
+  "contentFieldsEmitted": 0,
+  "externalTransmissions": 0
+}
