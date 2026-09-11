@@ -60,3 +60,55 @@ it('consumes finalization progress even when the fast result has no text', () =>
   expect(mapper.map({type:'final',stream:'fast',text:'',startMs:1000,endMs:1000,finalizedThroughMs:1000}))
     .toEqual([expect.objectContaining({isFinal:true,text:'Correct amount.'})])
 })
+
+it('removes a coarse silence suffix only after both streams have finalized through it', () => {
+  const mapper = new AppleSttEventMapper('en')
+  mapper.map({type:'partial',stream:'fast',text:'Wrong amount.',startMs:0,endMs:9700,finalizedThroughMs:0})
+  mapper.map({type:'partial',stream:'fast',text:'',startMs:10000,endMs:11000,finalizedThroughMs:10000})
+  expect(mapper.map({type:'final',stream:'accurate',text:'Correct amount.',startMs:0,endMs:9120,
+    contentEndMs:9000,finalizedThroughMs:10000})).toEqual([
+    expect.objectContaining({utteranceId:'apple-0',text:'Correct amount.',isFinal:true,endMs:9120})
+  ])
+  expect(mapper.finish()).toEqual([])
+})
+
+it('uses an empty accurate result to release a known final without inventing transcript text', () => {
+  const mapper = new AppleSttEventMapper('en')
+  mapper.map({type:'partial',stream:'fast',text:'Wrong amount.',startMs:0,endMs:9700,finalizedThroughMs:0})
+  mapper.map({type:'partial',stream:'fast',text:'',startMs:10000,endMs:11000,finalizedThroughMs:10000})
+  expect(mapper.map({type:'final',stream:'accurate',text:'Correct amount.',startMs:0,endMs:9120,
+    contentEndMs:9000,finalizedThroughMs:9120})).toEqual([])
+  expect(mapper.map({type:'final',stream:'accurate',text:'',startMs:9700,endMs:10000,
+    finalizedThroughMs:10000})).toEqual([
+    expect.objectContaining({text:'Correct amount.',isFinal:true,endMs:9120})
+  ])
+})
+
+it('cuts only the finalized coarse padding and preserves the new volatile tail', () => {
+  const mapper = new AppleSttEventMapper('en')
+  mapper.map({type:'partial',stream:'fast',text:'Wrong amount.',startMs:0,endMs:9700,finalizedThroughMs:0})
+  mapper.map({type:'partial',stream:'fast',text:'Do not cancel',startMs:9700,endMs:12000,
+    finalizedThroughMs:10000})
+  expect(mapper.map({type:'final',stream:'accurate',text:'Correct amount.',startMs:0,endMs:9120,
+    contentEndMs:9000,finalizedThroughMs:10000})).toEqual([
+    expect.objectContaining({utteranceId:'apple-0',text:'Correct amount.',isFinal:true,endMs:9120}),
+    expect.objectContaining({utteranceId:'apple-1',text:'Do not cancel',isFinal:false,startMs:9700})
+  ])
+})
+
+it('does not treat a queued accurate utterance as an empty gap while waiting for fast coverage', () => {
+  const mapper = new AppleSttEventMapper('en')
+  mapper.map({type:'partial',stream:'fast',text:'Wrong amount. Do not',startMs:0,endMs:9700,
+    finalizedThroughMs:0})
+  mapper.map({type:'partial',stream:'fast',text:'',startMs:10000,endMs:12000,finalizedThroughMs:10000})
+  expect(mapper.map({type:'final',stream:'accurate',text:'Correct amount.',startMs:0,endMs:9120,
+    contentEndMs:9000,finalizedThroughMs:9120})).toEqual([])
+  expect(mapper.map({type:'final',stream:'accurate',text:'Do not cancel.',startMs:9120,endMs:11500,
+    contentEndMs:11000,finalizedThroughMs:11500})).toEqual([])
+  const released = mapper.map({type:'final',stream:'fast',text:'',startMs:11500,endMs:11500,
+    finalizedThroughMs:11500})
+  expect(released).toEqual([
+    expect.objectContaining({utteranceId:'apple-0',text:'Correct amount.',isFinal:true}),
+    expect.objectContaining({utteranceId:'apple-1',text:'Do not cancel.',isFinal:true})
+  ])
+})

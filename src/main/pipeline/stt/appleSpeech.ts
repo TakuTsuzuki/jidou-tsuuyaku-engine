@@ -93,6 +93,7 @@ export class AppleSttEventMapper {
   private sequence = 0
   private throughMs = 0
   private fastThroughMs = 0
+  private accurateThroughMs = 0
   private fastCutMs = 0
   private fast: AppleHelperEvent[] = []
   private pending: AppleHelperEvent[] = []
@@ -104,9 +105,12 @@ export class AppleSttEventMapper {
   map(event: AppleHelperEvent): SttEvent[] {
     if (this.finished) return []
     if (event.stream === 'accurate' && event.type === 'final') {
-      if (!event.text?.trim()) return []
-      if ((event.endMs ?? 0) <= this.throughMs) return []
-      this.pending.push(event)
+      this.accurateThroughMs = Math.max(this.accurateThroughMs,
+        event.finalizedThroughMs ?? event.endMs ?? 0)
+      // Empty results still advance authoritative coverage. They do not create
+      // utterances, and reissued finals cannot duplicate an already queued one.
+      if (event.text?.trim() && (event.endMs ?? 0) >
+          (this.pending.at(-1)?.endMs ?? this.throughMs)) this.pending.push(event)
     } else if (event.stream === 'fast' && (event.type === 'partial' || event.type === 'final')) {
       const priorThrough = this.fastThroughMs
       this.fastThroughMs = Math.max(priorThrough, event.finalizedThroughMs ??
@@ -127,18 +131,31 @@ export class AppleSttEventMapper {
 
     const emitted: SttEvent[] = []
     let readyCount = 0
+    let readyCutMs = this.fastCutMs
     for (const [index, next] of this.pending.entries()) {
       if (this.fastThroughMs < (next.contentEndMs ?? next.endMs!)) break
-      const boundary = Math.min(next.endMs!, this.fastThroughMs)
+      let boundary = Math.min(next.endMs!, this.fastThroughMs)
+      // Both modules must rule out future text before treating a coarse suffix
+      // as padding. A known next accurate utterance is never an empty gap.
+      const gapThrough = Math.min(this.fastThroughMs, this.accurateThroughMs,
+        this.pending[index + 1]?.startMs ?? Infinity)
+      let blocked = false
+      for (const part of this.fast) {
+        if ((part.startMs ?? 0) < boundary && part.endMs! > boundary && !part.tokens?.length) {
+          if (part.endMs! > gapThrough) { blocked = true; break }
+          // Cut only the covered coarse suffix, not all the way to the watermark:
+          // a new volatile result can begin inside that finalization gap.
+          boundary = part.endMs!
+        }
+      }
       // An implicitly finalized coarse phrase may never receive token ranges.
       // Look ahead to accurate results covering the whole phrase, then publish
       // the ready prefix together. A coarse head must not block later finals.
-      if (!this.fast.some(part => (part.startMs ?? 0) < boundary && part.endMs! > boundary &&
-          !part.tokens?.length)) readyCount = index + 1
+      if (!blocked) { readyCount = index + 1; readyCutMs = boundary }
     }
-    for (const next of this.pending.splice(0, readyCount)) {
+    for (const [index, next] of this.pending.splice(0, readyCount).entries()) {
       if (next.endMs! <= this.throughMs) continue
-      emitted.push(this.commit(next))
+      emitted.push(this.commit(next, index === readyCount - 1 ? readyCutMs : undefined))
     }
     const parts = this.fast.flatMap<Pick<AppleHelperEvent, 'text' | 'startMs' | 'endMs'>>(part => {
       if ((part.startMs ?? 0) >= this.fastCutMs) return [part]
@@ -166,11 +183,11 @@ export class AppleSttEventMapper {
     return emitted
   }
 
-  private commit(event: AppleHelperEvent): SttEvent {
+  private commit(event: AppleHelperEvent, cutMs?: number): SttEvent {
     const result = this.event(event, true)
     this.sequence++
     this.throughMs = event.endMs!
-    this.fastCutMs = Math.min(this.throughMs, this.fastThroughMs)
+    this.fastCutMs = Math.max(this.fastCutMs, cutMs ?? Math.min(this.throughMs, this.fastThroughMs))
     this.fast = this.fast.filter(part => part.endMs! > this.fastCutMs)
     return result
   }

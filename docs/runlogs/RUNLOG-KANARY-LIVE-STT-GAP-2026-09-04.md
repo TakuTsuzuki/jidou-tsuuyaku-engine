@@ -823,3 +823,24 @@ word時刻のない確定chunkは、それを全て覆うaccurateのprefixをま
 開始・終了rangeの変化、暗黙確定、後続accurateによる解放、空本文の確定進捗の4反例は
 REDを確認してから修正し、関連32testsとtypecheckがPASS。
 これは同じnative出力の投影比較であり、v4を配布した実アプリの負荷・翻訳完了は別途再測定する。
+
+### 無音末尾の範囲差を確定進捗で処理（2026-09-11、v5）
+
+独立レビューで、fastの粗い結果0–9700msが暗黙確定し、accurateの本文が9000ms・
+正式rangeが9120msで終わると、両者の末尾差だけで公開を待ち続ける最小反例を確認した。
+これはAppleの契約上可能な入力列による反例であり、同じ列を実機で観測したとの主張ではない。
+
+v5は両streamの結果に`resultsFinalizationTime`を添え、空accurateも本文を作らず進捗として渡す。
+両watermarkが粗い結果の末尾まで進み、既知の次accurate発話と重ならない場合に限り、
+その粗い末尾を除いて既知の確定を公開する。正式rangeは9120msのまま保つ。
+除去位置をwatermarkそのものまで広げると、9700msから始まる正当な次の速報を消すため、
+除く範囲は暗黙確定した粗い結果の末尾までに限定した。
+accurateのwatermarkが9120msに留まる間は、後続本文がないと証明できないため待機を続ける。
+追加のタイマー確定・文字照合・音声の再認識は導入していない。
+
+追加4反例は無音差の即時解放、空accurate進捗、正当な次の速報保持、
+未公開の次accurateを無音と扱わないこと。修正前3FAILを確認し、修正後は関連36testsとtypecheckがPASS。
+既存のraw90秒を再生してもv4/v5とも停止前28/28final、最大保留0・追加待機0ms・draft最大91字を維持した。
+証拠: `/tmp/apple-projection-padding-red.log`、`/tmp/apple-projection-padding-green.log`、
+`/tmp/apple-projection-padding-typecheck.log`、`/tmp/apple-mapper-trace-replay-v5.json`。
+本節の検証は純TS再生と回帰テストであり、v5 nativeのビルド・実機測定は主担当が別途行う。

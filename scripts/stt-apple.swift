@@ -18,7 +18,7 @@ import Speech
 #endif
 
 private let compiledSttAppleSourceSha256 = "__STT_APPLE_SOURCE_SHA256__"
-private let sttAppleBehaviorMarker = "jido.native.stt-apple.streaming-v4"
+private let sttAppleBehaviorMarker = "jido.native.stt-apple.streaming-v5"
 
 private let outputLock = NSLock()
 
@@ -202,7 +202,6 @@ func transcribe(
       for try await result in transcriber.results {
         if label == "accurate" && !result.isFinal { continue }
         let text = String(result.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
-        if text.isEmpty && label == "accurate" { continue }
         var event: [String: Any] = [
           "type": result.isFinal ? "final" : "partial",
           "stream": label,
@@ -213,10 +212,9 @@ func transcribe(
         ]
         // A later result can finalize unchanged volatile text without reissuing
         // it as isFinal=true. Preserve the module's authoritative progress even
-        // for an empty result, so the adapter never waits for a missing final.
-        if label == "fast" {
-          event["finalizedThroughMs"] = milliseconds(result.resultsFinalizationTime)
-        }
+        // for an empty result. Accurate progress also proves when a trailing
+        // coarse fast range contains no further canonical words.
+        event["finalizedThroughMs"] = milliseconds(result.resultsFinalizationTime)
         if result.isFinal {
           let tokens: [[String: Any]] = result.text.runs.compactMap { run in
             guard let range = run.audioTimeRange else { return nil }
