@@ -1,0 +1,66 @@
+--- out/main/index-2fexVozU.js
++++ out/main/index-2fexVozU.js
+@@ -25610,4 +25610,5 @@
+ const record = (value) => value && typeof value === "object" && !Array.isArray(value) ? value : void 0;
+ const records = (value) => Array.isArray(value) ? value.flatMap((item) => record(item) ? [record(item)] : []) : [];
++function minutesCause(event) {process.stdout.write('[MINUTES_CAUSE]'+JSON.stringify(event)+'\n');}
+ async function repairMinutesProse(draft, lang, originals, translator, signal) {
+   const output = structuredClone(draft);
+@@ -25636,10 +25637,10 @@
+   for (const check of records(output.checks)) add(check, ["statement"], originalFor(check.sourceIds));
+   try {
+-    if (fields.length > config.liveMinutes.languageRepairMaxFields) throw new MinutesLanguageRepairError();
++    minutesCause({phase:'repair-enter',fields:fields.length}); if (fields.length > config.liveMinutes.languageRepairMaxFields) {minutesCause({phase:'repair-reject',reason:'field-limit'});throw new MinutesLanguageRepairError();}
+     const translated = /* @__PURE__ */ new Map();
+     for (const field of fields) {
+       signal?.throwIfAborted();
+       const quotes = [...field.text.matchAll(/[「“"]([^」”"\n]+)[」”"]/gu)].map((match) => match[1]);
+-      if (quotes.some((quote) => !field.original.includes(quote))) throw new MinutesLanguageRepairError();
++      if (quotes.some((quote) => !field.original.includes(quote))) {minutesCause({phase:'repair-reject',reason:'quote-not-verbatim-in-source',field:field.key});throw new MinutesLanguageRepairError();}
+       let text = translated.get(field.text);
+       if (text === void 0) {
+@@ -25653,9 +25654,9 @@
+       }
+       signal?.throwIfAborted();
+-      if (!text || minutesProseLanguageMismatch(text, lang, field.original) || quotes.some((quote) => !text.includes(quote))) throw new MinutesLanguageRepairError();
++      if (!text || minutesProseLanguageMismatch(text, lang, field.original) || quotes.some((quote) => !text.includes(quote))) {minutesCause({phase:'repair-reject',reason:!text?'empty-translation':minutesProseLanguageMismatch(text,lang,field.original)?'translated-language-mismatch':'translation-changed-quote',field:field.key});throw new MinutesLanguageRepairError();}
+       field.object[field.key] = text;
+     }
+     return output;
+-  } catch {
++  } catch (error) {minutesCause({phase:'repair-exit-error',typed:error instanceof MinutesLanguageRepairError,aborted:signal?.aborted??false});
+     throw new MinutesLanguageRepairError();
+   }
+@@ -26090,5 +26091,5 @@
+     const participants = [];
+     const questions = [];
+-    for (const chunk of chunks) {
++    let diagnosticChunk=0; for (const chunk of chunks) {minutesCause({phase:'chunk-start',chunk:++diagnosticChunk,count:chunk.length});
+       const available = new Map(chunk.map((entry) => [entry.evidenceId, entry]));
+       const prompt = renderEvidencePrompt(chunk, brief, maxPromptChars);
+@@ -26137,5 +26138,5 @@
+                     controller.signal
+                   );
+-                  if (generatedLanguageMismatch(generated, lang, corpus)) {
++                  if (generatedLanguageMismatch(generated, lang, corpus)) {minutesCause({phase:'chunk-reject',reason:'post-repair-language-mismatch'});
+                     generated = {};
+                     if (minutesTranslator) break;
+@@ -26147,5 +26148,5 @@
+                   }
+                   const sections2 = readSections(generated.sections, available, corpus, lang);
+-                  const missing = sections2.filter((section) => section.unavailable).flatMap((section) => section.evidenceIds);
++                  minutesCause({phase:'chunk-validated',available:sections2.filter(s=>!s.unavailable).length,uncovered:sections2.filter(s=>s.unavailable).flatMap(s=>s.evidenceIds).length});const missing = sections2.filter((section) => section.unavailable).flatMap((section) => section.evidenceIds);
+                   if (!coverageRetried && missing.length && sections2.some((section) => !section.unavailable)) {
+                     coverageRetried = true;
+@@ -26175,9 +26176,9 @@
+           if (pending) parsed = options.deadlineMs === void 0 ? await pending : await withinDeadline(pending, options.deadlineMs);
+         }
+-      } catch {
++      } catch (error) {minutesCause({phase:'chunk-catch',repair:error instanceof MinutesLanguageRepairError,partialSections:Array.isArray(partial.sections)?partial.sections.length:0,deadlineExceeded:options.deadlineMs!==undefined&&Date.now()>=options.deadlineMs,timeout:/timeout|deadline/i.test(String(error?.message??'')),context:/context|token.*limit/i.test(String(error?.message??'')),guardrail:/guardrail|refus/i.test(String(error?.message??''))});
+         parsed = partial;
+       }
+       const chunkSections = readSections(parsed.sections, available, corpus, lang);
+-      sections.push(...chunkSections);
++      minutesCause({phase:'chunk-result',available:chunkSections.filter(s=>!s.unavailable).length,uncovered:chunkSections.filter(s=>s.unavailable).flatMap(s=>s.evidenceIds).length});sections.push(...chunkSections);
+       decisions.push(...readEntries(parsed.decisions, available, corpus, "decision"));
+       actions.push(...readActions(parsed.actions, available, corpus));

@@ -1,0 +1,6 @@
+{"id":"one-field-MT-failure","fm":1,"mt":1,"retainedSections":0,"unavailableIds":["E1","E2"]}
+{"id":"invalid-reference-unused-action","fm":1,"mt":0,"retainedSections":0,"unavailableIds":["E1","E2"]}
+{"id":"coverage-remains-after-one-repair","fm":2,"mt":0,"retainedSections":1,"unavailableIds":["E2"]}
+{"id":"valid-control","fm":1,"mt":0,"retainedSections":1,"unavailableIds":[]}
+{"id":"source-unavailable-propagates-to-editor","calls":1,"overviewPresent":true,"complete":false}
+{"id":"valid-overview-lost-on-check-repair-failure","fm":1,"mt":1,"overviewPresent":false,"complete":false,"sourceSummaryRetained":true}

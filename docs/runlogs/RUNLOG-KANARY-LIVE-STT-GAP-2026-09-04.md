@@ -1321,3 +1321,44 @@ ad-hoc Hardened Runtime署名のdeep/strict検証を記録する。
 Whisper server起動は0件、最後のapp family ps CPU合計0.0%。
 これは通常起動の短い確認で、会議性能・初期peak・CPU10%目標の認定ではない。
 試作品の実装・再ビルド・導入・起動を完了し、以後はOWNERの試用結果を待つ。
+
+
+### 2026-09-11 議事録未完了の原因診断（試作品の動作は変更しない）
+
+OWNERの原因特定依頼に対し、保管179.05秒音声を直接Apple STT→製品の議事録クラスへ渡す診断と、
+試作品の一時コピーへ観測だけを追加した通常Start/Stopの実capture診断を実施した。
+[診断結果と失敗分岐](../../test-results/runtime-audio/minutes-cause-20260911/result.json)が正本。
+一時appへの変更は[観測差分](../../test-results/runtime-audio/minutes-cause-20260911/observer.patch)だけである。
+直接入力は37確定発言・未要約0・94.492秒でcomplete。実app経路は72確定発言、
+295.364秒後にsourceUnavailable/editorialIncompleteとなった。
+STTの区切りと入力条件は以前の38件/86秒の実行と同一ではなく、生成結果の同一性は主張しない。
+
+実appで確認した未完了の直接原因は二つ。
+
+1. chunk 7は原文根拠6件のうち初回3件を要約に対応付けられず、補完1回後も1件が残った。
+   `DetailedMinutesGenerator`は補完を一度に制限し、残る根拠を`unavailable`節へ出して終了する。
+   生成の遅延・翻訳の失敗ではなく、補完後のcoverage不足による終了である。
+2. chunk 12では言語修復対象8fieldを処理中、translator由来等の非`MinutesLanguageRepairError`例外が
+   repair層に入り、一律の`MinutesLanguageRepairError`へ変換された。abort=false、全体deadline未到達。
+   初回draftはまだ`partial`へ保持されておらず、外側catchが空のpartialを採用したため、
+   同chunkの原文根拠6件全体を未要約とした。
+   **一項目の修復失敗を応答全体の破棄へ拡大することが実装上の欠陥**。
+   生成・翻訳済みの有効部分を検証して保持する境界が、coverage再要求より前にはない。
+
+`LocalMinutesFinalizer`のcomplete初期値は「unavailable節がないこと」なので、
+source側の未要約が最終整理の未完了へ伝播する。二つの表示だけで独立した編集障害とは判定しない。
+[公開短文の反例](../../test-results/runtime-audio/minutes-cause-20260911/public-counterexamples.cjs)でも、
+正常な日本語要約＋別項目のMT失敗→正常節も0、補完後の漏れ維持、source未完了の編集への伝播を確認。
+[結果](../../test-results/runtime-audio/minutes-cause-20260911/public-results.jsonl)にはcontrolを含む6件を保存した。
+不正参照の未採択項目による一括言語reject、正常overviewをcheckのMT失敗で失う別の反例もあるが、
+これら二つは今回の実録音で観測した原因とは区別する。
+
+[OPEN] 翻訳helperの内部失敗種別は未特定。repair層が元例外を捨て、今回の観測もtyped/abortまでだった。
+元の86秒の実行も、本文を保持せず失敗理由を保存していないため、どの分岐だったか遡って断定できない。
+未完了になるアプリ側の二経路は実録音で再現したが、最初の一回と同一原因だと捏造しない。
+次の修正対象は、妥当な生成部分の保持、失敗箇所だけの修復、不足根拠の検査と補完、
+元例外を本文なしの分類で保持すること。単なる全体期限・再試行回数の引き上げは採用しない。
+
+試作品のsource・設定・/Applicationsのappは変更していない。診断appの所有processは残存0、
+RAM内の会議profileはrunnerが削除済み。恒久原録音は保持。モデル本文・原文の追加保存/ログ出力は0。
+これは原因診断であり、性能合格や修正完了ではない。

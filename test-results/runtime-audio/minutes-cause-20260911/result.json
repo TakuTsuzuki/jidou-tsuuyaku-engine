@@ -1,0 +1,430 @@
+{
+  "scope": "Cause diagnosis using the retained 179.05-second real recording. No raw transcript or model prose emitted. Not a performance qualification.",
+  "sourceCommit": "924bd949d99994e52435bc903061668efeea375e",
+  "corpusManifestSha256": "8dacfa9007a46db182532ba459da9574da0ff4f6a8dc68931bd817beb503166b",
+  "directRecordedInput": {
+    "scope": "Recorded remote Apple file diagnosis at accelerated input; not a performance benchmark",
+    "source": {
+      "elapsedMs": 79828,
+      "segments": 37,
+      "sourceChars": 2455,
+      "sections": 18,
+      "unavailableSources": 0,
+      "calls": 10,
+      "cache": 6
+    },
+    "edit": {
+      "complete": true,
+      "overviewChars": 116,
+      "checks": 0
+    },
+    "elapsedMs": 94492
+  },
+  "appRecordedInput": {
+    "recording": {
+      "id": "silent-near-end.remote",
+      "sha256": "668c5877fda74983eb80ec178890b9b017b4a51ed4f1e01cb9af8215dbc18e65",
+      "uniqueDurationMs": 179050
+    },
+    "asarSha256": "c36ccff1980c0d1c4736c0fc4f546f4319defe7a880fa3c72b2c12aee2218946",
+    "minutes": {
+      "bytes": 12165,
+      "sha256": "85ad301193faa880807a01a24775bb29a290574c48581a0bbac069af4d19ab7d",
+      "failureClasses": {
+        "sourceUnavailable": true,
+        "editorialIncomplete": true,
+        "generationFailed": false,
+        "meetingIncomplete": false
+      },
+      "citedFinalCount": 20,
+      "finalSegmentCount": 72,
+      "invalidReferenceCount": 0,
+      "incomplete": true,
+      "waitMs": 295364
+    },
+    "failure": "minutes-incomplete",
+    "causeEvents": [
+      {
+        "phase": "chunk-start",
+        "chunk": 1,
+        "count": 3
+      },
+      {
+        "phase": "repair-enter",
+        "fields": 9
+      },
+      {
+        "phase": "chunk-validated",
+        "available": 3,
+        "uncovered": 0
+      },
+      {
+        "phase": "chunk-result",
+        "available": 3,
+        "uncovered": 0
+      },
+      {
+        "phase": "chunk-start",
+        "chunk": 2,
+        "count": 5
+      },
+      {
+        "phase": "repair-enter",
+        "fields": 7
+      },
+      {
+        "phase": "chunk-validated",
+        "available": 2,
+        "uncovered": 1
+      },
+      {
+        "phase": "repair-enter",
+        "fields": 0
+      },
+      {
+        "phase": "chunk-validated",
+        "available": 1,
+        "uncovered": 4
+      },
+      {
+        "phase": "chunk-result",
+        "available": 3,
+        "uncovered": 0
+      },
+      {
+        "phase": "chunk-start",
+        "chunk": 3,
+        "count": 6
+      },
+      {
+        "phase": "repair-enter",
+        "fields": 7
+      },
+      {
+        "phase": "chunk-validated",
+        "available": 3,
+        "uncovered": 1
+      },
+      {
+        "phase": "repair-enter",
+        "fields": 2
+      },
+      {
+        "phase": "chunk-validated",
+        "available": 2,
+        "uncovered": 5
+      },
+      {
+        "phase": "chunk-result",
+        "available": 5,
+        "uncovered": 0
+      },
+      {
+        "phase": "chunk-start",
+        "chunk": 4,
+        "count": 7
+      },
+      {
+        "phase": "repair-enter",
+        "fields": 9
+      },
+      {
+        "phase": "chunk-validated",
+        "available": 3,
+        "uncovered": 3
+      },
+      {
+        "phase": "repair-enter",
+        "fields": 10
+      },
+      {
+        "phase": "chunk-validated",
+        "available": 2,
+        "uncovered": 4
+      },
+      {
+        "phase": "chunk-result",
+        "available": 5,
+        "uncovered": 0
+      },
+      {
+        "phase": "chunk-start",
+        "chunk": 5,
+        "count": 5
+      },
+      {
+        "phase": "repair-enter",
+        "fields": 10
+      },
+      {
+        "phase": "chunk-validated",
+        "available": 3,
+        "uncovered": 2
+      },
+      {
+        "phase": "repair-enter",
+        "fields": 7
+      },
+      {
+        "phase": "chunk-validated",
+        "available": 2,
+        "uncovered": 3
+      },
+      {
+        "phase": "chunk-result",
+        "available": 5,
+        "uncovered": 0
+      },
+      {
+        "phase": "chunk-start",
+        "chunk": 6,
+        "count": 7
+      },
+      {
+        "phase": "repair-enter",
+        "fields": 6
+      },
+      {
+        "phase": "chunk-validated",
+        "available": 2,
+        "uncovered": 1
+      },
+      {
+        "phase": "repair-enter",
+        "fields": 6
+      },
+      {
+        "phase": "chunk-validated",
+        "available": 3,
+        "uncovered": 6
+      },
+      {
+        "phase": "chunk-result",
+        "available": 5,
+        "uncovered": 0
+      },
+      {
+        "phase": "chunk-start",
+        "chunk": 7,
+        "count": 6
+      },
+      {
+        "phase": "repair-enter",
+        "fields": 9
+      },
+      {
+        "phase": "chunk-validated",
+        "available": 3,
+        "uncovered": 3
+      },
+      {
+        "phase": "repair-enter",
+        "fields": 8
+      },
+      {
+        "phase": "chunk-validated",
+        "available": 2,
+        "uncovered": 4
+      },
+      {
+        "phase": "chunk-result",
+        "available": 5,
+        "uncovered": 1
+      },
+      {
+        "phase": "chunk-start",
+        "chunk": 8,
+        "count": 7
+      },
+      {
+        "phase": "repair-enter",
+        "fields": 8
+      },
+      {
+        "phase": "chunk-validated",
+        "available": 2,
+        "uncovered": 2
+      },
+      {
+        "phase": "repair-enter",
+        "fields": 6
+      },
+      {
+        "phase": "chunk-validated",
+        "available": 2,
+        "uncovered": 5
+      },
+      {
+        "phase": "chunk-result",
+        "available": 4,
+        "uncovered": 0
+      },
+      {
+        "phase": "chunk-start",
+        "chunk": 9,
+        "count": 5
+      },
+      {
+        "phase": "repair-enter",
+        "fields": 4
+      },
+      {
+        "phase": "chunk-validated",
+        "available": 3,
+        "uncovered": 0
+      },
+      {
+        "phase": "chunk-result",
+        "available": 3,
+        "uncovered": 0
+      },
+      {
+        "phase": "chunk-start",
+        "chunk": 10,
+        "count": 6
+      },
+      {
+        "phase": "repair-enter",
+        "fields": 11
+      },
+      {
+        "phase": "chunk-validated",
+        "available": 3,
+        "uncovered": 0
+      },
+      {
+        "phase": "chunk-result",
+        "available": 3,
+        "uncovered": 0
+      },
+      {
+        "phase": "chunk-start",
+        "chunk": 11,
+        "count": 7
+      },
+      {
+        "phase": "repair-enter",
+        "fields": 10
+      },
+      {
+        "phase": "chunk-validated",
+        "available": 3,
+        "uncovered": 2
+      },
+      {
+        "phase": "repair-enter",
+        "fields": 2
+      },
+      {
+        "phase": "chunk-validated",
+        "available": 3,
+        "uncovered": 5
+      },
+      {
+        "phase": "chunk-result",
+        "available": 6,
+        "uncovered": 0
+      },
+      {
+        "phase": "chunk-start",
+        "chunk": 12,
+        "count": 6
+      },
+      {
+        "phase": "repair-enter",
+        "fields": 8
+      },
+      {
+        "phase": "repair-exit-error",
+        "typed": false,
+        "aborted": false
+      },
+      {
+        "phase": "chunk-catch",
+        "repair": true,
+        "partialSections": 0,
+        "deadlineExceeded": false,
+        "timeout": false,
+        "context": false,
+        "guardrail": false
+      },
+      {
+        "phase": "chunk-result",
+        "available": 0,
+        "uncovered": 6
+      },
+      {
+        "phase": "chunk-start",
+        "chunk": 13,
+        "count": 2
+      },
+      {
+        "phase": "repair-enter",
+        "fields": 3
+      },
+      {
+        "phase": "chunk-validated",
+        "available": 2,
+        "uncovered": 0
+      },
+      {
+        "phase": "chunk-result",
+        "available": 2,
+        "uncovered": 0
+      },
+      {
+        "phase": "repair-enter",
+        "fields": 0
+      },
+      {
+        "phase": "repair-enter",
+        "fields": 0
+      },
+      {
+        "phase": "repair-enter",
+        "fields": 0
+      }
+    ],
+    "cleanup": {
+      "checked": true,
+      "survivingOwnedPids": []
+    },
+    "ramProfileDeletedAt": "2026-09-11T10:47:43.165Z"
+  },
+  "confirmed": [
+    {
+      "chunk": 7,
+      "sourceEvidenceCount": 6,
+      "initialUncovered": 3,
+      "finalUncovered": 1,
+      "path": "bounded coverage repair leaves one evidence item uncovered"
+    },
+    {
+      "chunk": 12,
+      "sourceEvidenceCount": 6,
+      "repairFields": 8,
+      "repairErrorTyped": false,
+      "abortSignal": false,
+      "deadlineExceeded": false,
+      "retainedPartialSections": 0,
+      "finalUncovered": 6,
+      "path": "translation repair exception discards whole initial draft"
+    },
+    {
+      "path": "LocalMinutesFinalizer initializes complete=false when any source section is unavailable"
+    }
+  ],
+  "limits": [
+    "The exact first-run cause at 86 seconds cannot be reconstructed: original model bodies were not retained and the exception cause was swallowed.",
+    "STT segmentation differs from the earlier run: 72 final segments vs 38. This run establishes concrete failure paths, not identical generated responses.",
+    "Underlying Apple translation error was wrapped without its original cause; native error subtype is not established.",
+    "Other public counterexamples are code defects, not all observed in the recording."
+  ],
+  "diagnosticScripts": {
+    "/tmp/prepare-minutes-cause-app.cjs": "3988c380b377f8e315d095bcecedf2310702f0b0b31bb8a88235d23658e88ef6",
+    "/tmp/finish-minutes-cause-app.cjs": "2e8a0f2dccccc5d032985bf8a3fa4adc7ad8aaa684d0abc372d6f9fdd33b5231",
+    "/tmp/minutes-cause-app-run.ts": "9b25fadaa9fd9282242831fba1a95af849ef761cd38186e8715d3e5f0548aa83"
+  },
+  "contentFieldsEmitted": 0,
+  "installedAppChanged": false
+}
