@@ -1,42 +1,37 @@
 /**
- * ローカルLLM(Ollama)翻訳のスモークテスト(S2-3)。実行: npx tsx scripts/test-translate-local.ts
+ * 翻訳のスモークテスト(S2-3)。実行: npm run test:translate
  */
-import { getLlm } from '../src/main/pipeline/llm'
+import assert from 'node:assert/strict'
+import { pathToFileURL } from 'node:url'
+import type { Llm } from '../src/main/pipeline/llm'
 import { LlmTranslator } from '../src/main/pipeline/translate/openai'
+import { budgetReviewFixtures, matchesBudgetReviewFixture } from './e2e/translation-fixture'
 
-async function main(): Promise<void> {
-  const llm = await getLlm()
-  if (!llm) {
-    console.log('LLM: none detected')
-    process.exit(1)
-  }
+export async function checkTranslations(llm: Llm): Promise<void> {
   console.log('LLM:', llm.label)
   const tr = new LlmTranslator(llm)
-
-  const t0 = Date.now()
-  let enJa = ''
-  for await (const d of tr.translateStream({
-    text: "Let's move on to the deployment timeline. Can your team hit the September date?",
-    targetLang: 'ja',
-    mode: 'subtitle',
-    context: ''
-  })) {
-    enJa += d
+  for (const fixture of budgetReviewFixtures) {
+    const started = Date.now()
+    let translated = ''
+    for await (const delta of tr.translateStream({ ...fixture, mode: 'subtitle', context: '' })) {
+      translated += delta
+    }
+    console.log(`→${fixture.targetLang} (${Date.now() - started}ms):`, translated.trim())
+    assert(matchesBudgetReviewFixture(translated, fixture.targetLang),
+      `${fixture.targetLang} translation fixture failed: expected budget review next Friday without negation`)
   }
-  console.log(`EN→JA (${Date.now() - t0}ms):`, enJa.trim())
-
-  const t1 = Date.now()
-  let jaEn = ''
-  for await (const d of tr.translateStream({
-    text: '来週の金曜までにデプロイを完了する予定です。',
-    targetLang: 'en',
-    mode: 'subtitle',
-    context: ''
-  })) {
-    jaEn += d
-  }
-  console.log(`JA→EN (${Date.now() - t1}ms):`, jaEn.trim())
-  process.exit(0)
 }
 
-void main()
+async function main(): Promise<void> {
+  const { getLlm } = await import('../src/main/pipeline/llm')
+  const llm = await getLlm('subtitle')
+  assert(llm, 'LLM: none detected')
+  await checkTranslations(llm)
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  void main().then(() => process.exit(0)).catch((error: unknown) => {
+    console.error(error)
+    process.exit(1)
+  })
+}

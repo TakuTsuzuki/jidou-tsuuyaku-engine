@@ -1,16 +1,19 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SttEvent } from '../src/main/pipeline/stt/SttProvider'
 
 // whisperClientをモックし、推論の解決タイミングをテストが制御する
 const inferCalls: Array<{
   wavBytes: number
+  wav: Buffer
   language: string
   resolve: (r: { text: string; lang?: string }) => void
 }> = []
+let immediateInference = false
 vi.mock('../src/main/pipeline/stt/whisperClient', () => ({
   inferWav: (_cfg: unknown, _ch: unknown, wav: Uint8Array, language: string) =>
     new Promise((resolve) => {
-      inferCalls.push({ wavBytes: wav.byteLength, language, resolve })
+      inferCalls.push({ wavBytes: wav.byteLength, wav: Buffer.from(wav), language, resolve })
+      if (immediateInference) resolve({ text: 'fixture', lang: language })
     })
 }))
 
@@ -69,6 +72,92 @@ async function speakUtterance(session: StreamingWhisperSession, voicedFrames: nu
 
 beforeEach(() => {
   inferCalls.length = 0
+  immediateInference = false
+})
+
+describe('S1-11: partial requires newly received audio', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    immediateInference = true
+  })
+  afterEach(() => vi.useRealTimers())
+
+  function timedSession(channel: 'remote' | 'my' = 'remote', overrides: Partial<StreamingSessionConfig> = {}) {
+    const events: SttEvent[] = []
+    const session = new StreamingWhisperSession({ ...cfg, partialIntervalMs: 400, ...overrides }, {
+      language: 'zh', sampleRate: SAMPLE_RATE, channel,
+      onEvent: (event) => events.push(event), onError: () => {}
+    })
+    return { session, events }
+  }
+
+  it.each(['remote', 'my'] as const)('%s does not decode unchanged input again when capture stalls', async (channel) => {
+    const { session, events } = timedSession(channel)
+    for (let i = 0; i < 10; i++) session.sendAudio(frame(1000))
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(inferCalls).toHaveLength(1)
+    expect(events.map((event) => event.isFinal)).toEqual([false])
+    // Stopping still finalizes the same audio, even when its partial was already decoded.
+    await session.close()
+    expect(inferCalls).toHaveLength(2)
+    expect(inferCalls[1].wav.equals(inferCalls[0].wav)).toBe(true)
+    expect(events.map((event) => event.isFinal)).toEqual([false, true])
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(inferCalls).toHaveLength(2)
+  })
+
+  it.each([1000, 1200])('resumes partials for new audio at amplitude %i after the rolling window fills', async (amplitude) => {
+    const { session } = timedSession('remote', { partialWindowSec: 0.2 })
+    for (let i = 0; i < 5; i++) session.sendAudio(frame(1000))
+    await vi.advanceTimersByTimeAsync(400)
+    session.sendAudio(frame(amplitude))
+    await vi.advanceTimersByTimeAsync(400)
+    expect(inferCalls).toHaveLength(2)
+    expect(inferCalls[1].wavBytes).toBe(inferCalls[0].wavBytes)
+    expect(inferCalls[1].wav.equals(inferCalls[0].wav)).toBe(amplitude === 1000)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(inferCalls).toHaveLength(2)
+    await session.close()
+  })
+
+  it('does not consume a partial opportunity before the minimum voiced length is met', async () => {
+    const { session } = timedSession()
+    session.sendAudio(frame(1000))
+    await vi.advanceTimersByTimeAsync(400)
+    expect(inferCalls).toHaveLength(0)
+    session.sendAudio(frame(1000))
+    await vi.advanceTimersByTimeAsync(400)
+    expect(inferCalls).toHaveLength(1)
+    await session.close()
+  })
+
+  it('starts a new utterance at the same size as the preceding one after a forced split', async () => {
+    const { session, events } = timedSession('remote', { maxUtteranceSec: 0.2 })
+    for (let i = 0; i < 2; i++) session.sendAudio(frame(1000))
+    await vi.advanceTimersByTimeAsync(400)
+    for (let i = 0; i < 2; i++) session.sendAudio(frame(1000))
+    await vi.advanceTimersByTimeAsync(0)
+    for (let i = 0; i < 2; i++) session.sendAudio(frame(1200))
+    await vi.advanceTimersByTimeAsync(400)
+    expect(events.map((event) => event.isFinal)).toEqual([false, true, false])
+    expect(inferCalls[2].wavBytes).toBe(inferCalls[0].wavBytes)
+    await session.close()
+    expect(events.map((event) => event.isFinal)).toEqual([false, true, false, true])
+  })
+
+  it('does not queue an identical second partial while inference is pending', async () => {
+    immediateInference = false
+    const { session } = timedSession()
+    for (let i = 0; i < 10; i++) session.sendAudio(frame(1000))
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(inferCalls).toHaveLength(1)
+    inferCalls[0].resolve({ text: 'partial' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(inferCalls).toHaveLength(1)
+    immediateInference = true
+    await session.close()
+    expect(inferCalls).toHaveLength(2)
+  })
 })
 
 describe('S1-10: StreamingWhisperSession(発話連結バグの根治)', () => {

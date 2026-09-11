@@ -21,7 +21,7 @@ const boostEntry = {
 
 const cloudStatus: AppStatus = {
   listening: false,
-  sttEngine: 'local whisper.cpp (large-v3-turbo, Metal)',
+  sttEngine: 'local whisper.cpp (base, Metal)',
   sttReady: false,
   translatorReady: true,
   processingState: activateBoost(startBoost(

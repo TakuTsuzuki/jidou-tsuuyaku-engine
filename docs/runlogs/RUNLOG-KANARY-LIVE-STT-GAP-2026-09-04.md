@@ -3,7 +3,7 @@ id: engine/runlog-kanary-live-stt-gap-2026-09-04
 type: review
 status: active
 tags: [audio, stt, translate, ui]
-updated: 2026-09-05
+updated: 2026-09-11
 ---
 
 # RUNLOG — Kanary型ローカル字幕との性能差と再設計
@@ -362,3 +362,130 @@ local既定を変えない。数値は設計目標であり、今回の3 fixture
 3. ✅ 日本語/英語assetを明示的に準備し、5 fixtureの同一PCM A/Bと30秒stream integrityを実測。
 4. ⬜ 実会議corpusのblind比較と60分×2 lane soak、signed artifact初回許可をリリース受入で実施。
 5. ⬜ 上記profileでNode PCM境界がcopy/dropの支配項と判明した場合だけPhase 2のcapture融合へ進む。
+
+## 2026-09-11 実会議中のMac全体の重さの切り分け
+
+OWNER申告は「起動後、画面操作やMac全体が重い」。10:12〜10:17 JSTに、稼働中の
+Personal appを停止せず観測した。会話本文・音声は証跡へ保存していない。
+比較したsourceはengine `0bfda60`、実行artifactは`/Applications/自動通訳くん.app`、
+`app.asar` SHA-256は`9ac52b7d41ce73bad6f88654dafc4eefaede80660ec274d79de9560d0ce9364c`。
+
+- **確認済み**: lifecycle journal上のapp起動は前日22:38:58 JST、window-shownまでは約0.48秒。
+  観測時は会議入力がactiveで、Whisper 2 processは当日10:04頃から稼働していた。
+  今回の観測をコールド起動の再現とは扱わない。
+- **確認済み**: `ps`で相手/自分の`whisper-server`各1本、`large-v3-turbo`、各8 threads、
+  RSS各約1.8GiB。Appleの`stt-apple`常駐processは存在しなかった。同梱JSにも
+  Apple readinessがinstalledのときだけ優先し、その他はWhisperへ縮退する分岐と、
+  partial間隔400ms・入力窓最大10秒の設定が存在した。
+- **確認済み**: `ioreg -r -c IOAccelerator -l`のDevice Utilizationは別時点の3観測で
+  91%、95%、98%。10:13:12の`top`区間値はWindowServer 117.4%、Teams 103.9%、
+  coreaudiod 50.9%、Mac全体のCPU idle 58.28%。processのCPU 100%は1コア相当。
+  メモリ圧迫levelは1、同じtopの3秒区間でswap増分0。使用済みswap約25GiBだけを
+  現在のメモリ不足の証拠にしない。
+- **確認済み**: 3秒の`sample`でapp mainは主にイベント待ち。自分レーンWhisperは
+  `whisper_full`→`ggml_metal_synchronize`→`MTLCommandBuffer waitUntilCompleted`を観測。
+  相手レーンは別の3秒区間では推論を捕捉しなかった。2本が常時同時にGPUを占有したとはいえない。
+  一時証跡は`/tmp/jido-sluggish-{main,gpu,whisper-remote,whisper-my}.sample.txt`。
+- **確認済み・文脈限定**: 同梱`stt-apple probe ja-JP en-US`を通常権限の診断processから実行すると
+  supported/installedは両言語true、authorizationはnotDeterminedだった。sandbox内の最初の
+  denied/unsupportedは通常権限で再現せず、製品の権限状態の証拠から除外した。
+  診断processと実appではTCCの責任主体が異なり得るため、appの許可拒否とは断定しない。
+
+**推論**: GPUの高負荷下でWhisperの再推論と会議・画面描画が競合していることが有力な候補。
+初期観測ではprocess別内訳を未取得だったが、下記のIORegistry差分でWhisperの寄与を確認した。
+会議の停止、権限変更、モデル変更、app更新は行っていない。
+**[OPEN]** 会議終了後に同じ画面・周辺app条件で入力ON/OFFのGPU差を測り、実appの子helperが
+返すApple readiness/開始失敗を確認する。この比較前にGPU負荷の全量や縮退理由を確定扱いしない。
+
+
+### 追加の確定根拠と修正（10:24〜10:43 JST）
+
+- installed artifactのsourceは `df734c3d93a40438cdeaef32177ca12ddb43e30f`。
+  再実装担当task `01a088ae-cc27-7c81-a4e5-27d530efc77b`のbuild receiptとasar hashを照合した。
+- `AGXDeviceUserClient.AppUsage.accumulatedGPUTime`をowner PID別に合計し、10秒差分を2回観測。
+  remote Whisperの割合は観測した全clientの正差分合計に対して58.73% / 61.46%。
+  GPU全容量に対する利用率ではない。WindowServerは23.02% / 21.98%、my Whisperは両区間で増分なし。
+  GPU飽和とWhisperの大きな寄与は確認済みだが、入力OFFとの比較は会議終了後に残す。
+- Apple公式の認可説明（root情報源台帳SRC-51）はSFSpeechRecognizerだけを対象とし、
+  SpeechAnalyzerには適用しない。installed helperは旧authorization=notDeterminedでも、
+  `run --locale ja-JP --input-file /dev/null`がready237ms/exit0だった。
+  これに対してJSのprobe parserがunknownを返し、正常なAppleを選択しない仕様バグを再現した。
+- large既定はgit `0c2b024`（8/6）から存在。ARCHITECTURE §5aの高性能開発機・短い単発fixtureの
+  実測は、一般の会議Macでの常時推論・画面共有との併用を支持しない。
+- 担当taskによる履歴照合: 9/4 `f6dc4d2`で既定modeがcloud→local、保存mode尊重から
+  Boostの明示稼働以外はlocalへ変わった。以前cloudだった利用者が端末内Whisperへ移る契機にはなるが、
+  当時の実mode/導入日は未確認で、今回の発生契機とは断定しない。
+  9/10 15:54バックアップと現artifactは同じWhisper設定/Apple認可gateで、Whisper server/cli・
+  ggml/whisper全dylib・audio-aecのMach-O sectionは一致。raw署名hash差を演算実装変更と誤認しない。
+
+**OWNER指示の修正**: Whisper既定を多言語baseへ変更。model managerのURL/SHA-256/期待size、
+userData/dev/CLI/E2Eのpathと表示を更新し、旧large残存時もbaseだけを取得・選択する。
+Apple probe consumer/Swift probe/prepareから旧SFSpeechRecognizer認可を撤去する。
+入力のcapture権限、asset未導入/非対応/起動不能時のWhisper縮退は継続する。
+
+**検証**:
+
+- 事前回帰: 未確認/拒否/制限/未知/認可field省略、旧large残存時のbase取得など7件RED。
+  修正後Apple/provider/model関連はPASS。型チェック・Personal compile・native source/hash検査PASS。
+- 全体 `npm test -- --maxWorkers=1`: 254 files / 2374 tests PASS、6 filesはsandboxのsocket/Swift cache
+  制限とworktreeの未配置資産により失敗。資産を揃え、失敗6 filesだけ通常権限で再実行し
+  64 PASS / 1既存skip。失敗は残っていない。全体の未実行skipは8件。
+- 製品WhisperModelManagerでbaseを公式URLから実取得し、147951465 bytesとSHA-256一致を検証。
+  情報源はroot SRC-74。旧largeモデルファイルは削除しない。
+- 修正後native `probe`: ja/en installed、zh supportedだがnot installed。
+  導入済みjaの`prepare`はTCC要求なしに成功、空入力runはready113ms/exit0。
+- 同一の既存合成JA fixture（3.509秒、56148 frames、PCM16/16kHz mono）をfileから入力。
+  Appleはready133ms、first partial163ms、final250ms、input/analyzer frames双方56148。
+  baseはCPUのみ2 threadsで総処理690.65ms。両者とも「来週の金曜日に予算のレビューを行います」を認識。
+  fileの一括入力なのでlive遅延の測定ではない。合成1文の成功を実会議の精度保証へ外挿しない。
+
+**未実施**: 稼働中appの停止・更新、実ボタンのfresh-install LE2E-19、会議I/O E2E、
+一般Mac/長時間/2 laneの改善後GPU測定。現在の会議を維持するため、実音声検証はfile入力に限定した。
+会議終了後に更新artifactを使い、ja/jaでApple helper 2本とWhisper不稼働、非対応localeでbase利用、
+画面操作中のGPU負荷低下を確認する。これを終えるまでは「Mac全体の重さが解消」とは主張しない。
+
+**追加の別修正**: 入力途絶後に同じpartial音声を400msごとに再推論する反例を担当taskが再現。
+`streamingSession.ts`と回帰テストの修正は同taskが別worktreeで担当する。本変更には混ぜない。
+
+証跡は `test-results/lightweight-local-stt-20260911/`（content-free計測と合成fixtureだけ）へ保存した。
+
+開発本線には `c4cf20f` として統合済み。root `node scripts/check-docs.mjs`は既存の
+`server/docs/v2/BASIC-DESIGN.md`から`DETAILED-DESIGN.md#56-区間確定write_usage_facts_batchmodeclose`
+へのリンク切れ1件でFAIL（初期観測時と同一、深さWARN33件）。本修正による新規違反はない。
+更新した公式情報源はroot台帳SRC-51/SRC-74。配布アプリへの反映は再実装担当へコミットと
+native/model検証証跡を引き継ぎ済みで、稼働中appは未更新。
+
+### Kanary 3.4.0 の静的解析と不要partialの修正（2026-09-11）
+
+OWNERが端末内Kanary.appの静的解析を明示依頼した。対象は
+`/Applications/Kanary.app` 3.4.0/build73、bundle ID `download.kanary`。
+実行ファイルSHA-256は `dfed290d9fc12367928e4048143876ff67feadbb2558b0ede7c6d9ebcdbfa576`。
+アプリ起動、ユーザーの設定・録音の参照、アプリ本体の外部送信は行っていない。
+
+`KanaryRecordingTranscribe.framework`のdyld importsから、SpeechTranscriberの生成/results、
+SpeechAnalyzerのstart/finalize/cancel、timeIndexedProgressiveTranscription、
+AssetInventoryによる対応言語・導入状態確認・準備を確認した。
+UI側も同frameworkのLiveCaptionEngine.runを参照する。29 Mach-Oの限定symbol/marker探索では
+Whisper/ggml/WhisperKit/DictationTranscriber/SFSpeechRecognizer参照を検出していない。
+CoreML/NeuralEngineの手掛かりは別の話者分離helperと同梱FluidAudioに集中する。
+**静的な参照は実行された経路・ANEでの実行率・負荷改善率を証明しない**。
+署名のdeep/strict検査はinvalid signatureで、配布原本との同一性も未確認。
+
+設計へ採用する点は、既存SpeechAnalyzerの言語資産確認を正しく行い、音声を逐次投入して
+速報と確定の結果を受け取ること。CoreML/ANEの文字列を根拠に別の大型モデルを追加しない。
+公開情報の正はroot情報源台帳SRC-51/SRC-52、ローカル証跡は
+`/tmp/kanary-static-inspection-20260911.json`と`/tmp/kanary-stt-import-evidence-20260911.txt`。
+
+加えてStreamingWhisperSessionのタイマーは、VADが発話中のまま入力が止まると
+同じPCMを再解析していた。500ms合成PCMを一度渡す4秒相当の試験では、修正前10回、
+新規音声時刻が進んだときだけpartialを投入する修正後1回。終了時のfinalは別途実行する。
+この条件は実会議中に起きたと断定していない。仕様はS1-11、原因と適用範囲はAP-03。
+
+- 修正前: 両レーンの入力途絶、窓上限後の再停止、推論待ち中の重複の4反例RED。
+- 修正後: streamingSession/inferenceScheduler/vadの29 tests PASS、型検査PASS、独立レビューでblockerなし。
+- 全ユニット試験も実行。初回の7ファイルは未配置native/modelまたはsandboxのsocket/Swift cache権限で失敗。
+  既存assetを参照し、同じ7ファイルを通常権限で再実行して83 PASS/1 skip。未解消のtest failureなし。
+- root文書検査は既存server `BASIC-DESIGN.md` のanchor不在1件で失敗。この変更によるリンク切れはない。
+- 証跡: `/tmp/stt-partial-work-{red,green,full,environment-recheck,types}.log`、
+  `/tmp/stt-partial-work-review.txt`、`/tmp/stt-partial-root-docs.log`。
+- 実機全体のCPU/GPU、2レーンの字幕遅延、品質と配布appへの反映は別の実機測定と統合artifactで判定する。

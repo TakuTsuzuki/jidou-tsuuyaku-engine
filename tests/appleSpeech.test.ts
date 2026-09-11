@@ -55,19 +55,23 @@ describe('S62-1 Apple SpeechAnalyzer local provider selection', () => {
     expect(parseAppleSpeechProbe(JSON.stringify({
       available: false, supported: {}, installed: {}
     }), 'ja-JP')).toBe('unsupported')
-    expect(parseAppleSpeechProbe(JSON.stringify({
-      available: true,
-      authorization: 'notDetermined',
-      supported: { 'ja-JP': true },
-      installed: { 'ja-JP': true }
-    }), 'ja-JP')).toBe('unknown')
-    expect(parseAppleSpeechProbe(JSON.stringify({
-      available: true,
-      authorization: 'denied',
-      supported: { 'ja-JP': true },
-      installed: { 'ja-JP': true }
-    }), 'ja-JP')).toBe('unsupported')
+
   })
+  it.each(['notDetermined', 'denied', 'restricted', 'unknown', undefined])(
+    'SFSpeechRecognizer authorization %s does not gate installed SpeechAnalyzer assets',
+    (authorization) => {
+      const appleReadiness = parseAppleSpeechProbe(JSON.stringify({
+        available: true,
+        authorization,
+        supported: { 'zh-CN': true },
+        installed: { 'zh-CN': true }
+      }), 'zh-CN')
+      expect(appleReadiness).toBe('installed')
+      expect(decideLocalSttEngine({ engine: 'auto', language: 'zh', appleReadiness }))
+        .toBe('appleSpeech')
+    }
+  )
+
 })
 
 describe('S62-2 Apple helper event mapping', () => {

@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  WHISPER_MODEL_SHA256,
+  WHISPER_MODEL_SIZE_BYTES,
   publishVerifiedWhisperModel,
   WhisperModelManager,
   resolveWhisperModelPath,
@@ -43,8 +45,29 @@ async function settle(manager: WhisperModelManager): Promise<WhisperModelDownloa
 describe('OD-4 whisper model background download', () => {
   it('stores the mutable model below userData rather than signed app Resources', () => {
     expect(resolveWhisperModelPath('/Users/example/Library/Application Support/App')).toBe(
-      '/Users/example/Library/Application Support/App/models/ggml-large-v3-turbo.bin'
+      '/Users/example/Library/Application Support/App/models/ggml-base.bin'
     )
+  })
+
+  it('S32-5 downloads multilingual base even when a legacy large model is present', async () => {
+    const root = tempRoot()
+    mkdirSync(join(root, 'models'), { recursive: true })
+    const legacyPath = join(root, 'models', 'ggml-large-v3-turbo.bin')
+    writeFileSync(legacyPath, 'legacy-large-model')
+    const bytes = Buffer.from('base-model-fixture')
+    const fetcher = vi.fn(async (_url: string, _init?: RequestInit) => response(bytes))
+    const manager = new WhisperModelManager({
+      modelPath: resolveWhisperModelPath(root), sha256: sha256(bytes), fetcher
+    })
+    manager.startInBackground()
+    expect(await settle(manager)).toEqual({ kind: 'ready' })
+    expect(fetcher.mock.calls[0][0]).toBe(
+      'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin'
+    )
+    expect(readFileSync(join(root, 'models', 'ggml-base.bin'))).toEqual(bytes)
+    expect(readFileSync(legacyPath, 'utf8')).toBe('legacy-large-model')
+    expect(WHISPER_MODEL_SHA256).toBe('60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe')
+    expect(WHISPER_MODEL_SIZE_BYTES).toBe(147_951_465)
   })
 
   it('returns immediately, downloads in background, verifies checksum, and atomically publishes', async () => {

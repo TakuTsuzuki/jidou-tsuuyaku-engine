@@ -11,11 +11,12 @@ import type { AppStatus, TranscriptSegment } from '../../src/shared/types'
 import { resolveScriptVirtualMic } from '../lib/virtualMic'
 import { DevApp, E2E_BASE_URL, startDevApp } from './lib/dev-app'
 import { checkName, resolveE2eProfile } from './profile'
+import { budgetReviewFixtures, matchesBudgetReviewFixture } from './translation-fixture'
 
 const execFileAsync = promisify(execFile)
 const root = resolve(__dirname, '../..')
 const fixturesDir = join(root, 'scripts/e2e/fixtures')
-const modelPath = join(root, 'data/models/ggml-large-v3-turbo.bin')
+const modelPath = join(root, 'data/models/ggml-base.bin')
 const audioPlayPath = join(root, 'vendor/bin/audio-play')
 const baseUrl = E2E_BASE_URL
 const virtualMic = resolveScriptVirtualMic(root)
@@ -98,17 +99,7 @@ async function main(): Promise<void> {
     console.log(`[local preflight] Apple FM ✅ ${config.appleFm.label}`)
   }
 
-  const fmAvailable = profile.kind === 'cloud' ? await hasAppleFm() : false
-  const translationChecksEnabled = profile.translationRequired || fmAvailable
-  if (profile.kind === 'local') {
-    console.log('[local preflight] translation checks are required (SKIP disabled)')
-  } else {
-    console.log(
-      fmAvailable
-        ? '[preflight] Apple FM ✅ translation checks enabled'
-        : '[preflight] Apple FM unavailable; translation checks will be SKIP'
-    )
-  }
+  console.log('[preflight] both translation directions are required (SKIP disabled)')
 
   const { enPcm, jaPcm, ja2Pcm, en2Pcm, en3Pcm, zhPcm, jaWav } = generateFixtures()
 
@@ -164,10 +155,11 @@ async function main(): Promise<void> {
     detail: v1Segment ? `en: ${oneLine(v1Segment.text)}` : 'matching en final segment not found'
   })
 
-  let v1Translation = !translationChecksEnabled
-  if (translationChecksEnabled && v1Segment) {
+  let v1Translation = false
+  if (v1Segment) {
     const translated = await waitForSegment(
-      (segment) => segment.id === v1Segment.id && !!segment.translations?.ja?.trim(),
+      (segment) => segment.id === v1Segment.id && segment.translationStates?.ja === 'done' &&
+        matchesBudgetReviewFixture(segment.translations?.ja, 'ja'),
       40_000
     )
     v1Translation = !!translated
@@ -182,13 +174,13 @@ async function main(): Promise<void> {
       outcome: translated ? '✅' : '❌',
       detail: translated?.translations?.ja
         ? `ja: ${oneLine(translated.translations.ja)}`
-        : 'translations.ja remained empty'
+        : 'Japanese translation did not finish with the expected budget/review/next Friday facts'
     })
   } else {
     results.push({
       check: checkName(profile, 'V1 translation'),
-      outcome: profile.translationRequired ? '❌' : 'SKIP',
-      detail: translationChecksEnabled ? 'V1 STT did not produce a target segment' : 'Apple FM unavailable'
+      outcome: '❌',
+      detail: 'V1 STT did not produce a target segment'
     })
   }
 
@@ -205,10 +197,11 @@ async function main(): Promise<void> {
     detail: v2Segment ? `me/ja: ${oneLine(v2Segment.text)}` : 'matching me final segment not found'
   })
 
-  let v2Translation = !translationChecksEnabled
-  if (translationChecksEnabled && v2Segment) {
+  let v2Translation = false
+  if (v2Segment) {
     const translated = await waitForSegment(
-      (segment) => segment.id === v2Segment.id && !!segment.translations?.en?.trim(),
+      (segment) => segment.id === v2Segment.id && segment.translationStates?.en === 'done' &&
+        matchesBudgetReviewFixture(segment.translations?.en, 'en'),
       40_000
     )
     v2Translation = !!translated
@@ -217,13 +210,13 @@ async function main(): Promise<void> {
       outcome: translated ? '✅' : '❌',
       detail: translated?.translations?.en
         ? `en: ${oneLine(translated.translations.en)}`
-        : 'translations.en remained empty'
+        : 'English translation did not finish with the expected budget/review/next Friday facts'
     })
   } else {
     results.push({
       check: checkName(profile, 'V2 translation'),
-      outcome: profile.translationRequired ? '❌' : 'SKIP',
-      detail: translationChecksEnabled ? 'V2 STT did not produce a target segment' : 'Apple FM unavailable'
+      outcome: '❌',
+      detail: 'V2 STT did not produce a target segment'
     })
   }
 
@@ -252,7 +245,7 @@ async function main(): Promise<void> {
   const existingSegmentIds = new Set(beforeV8.segments.map((segment) => segment.id))
   let v8Passed = false
   let liveStopped: DebugState | null = null
-  let localLiveEnginePassed = true
+  let liveEnginePassed = true
 
   // S30-6: ローカルモードでは同時通訳を提供しない(性能不足のためのユーザー仕様決定)。
   // localプロファイルのV8は「開始が拒否されidleに留まる」ことの検証に置き換える
@@ -275,7 +268,7 @@ async function main(): Promise<void> {
   console.log(`[V8/V12] starting live interpreter session with native virtual-mic feed (${virtualMic})`)
   await postJson('/speak/live', { on: true })
   const liveStarted = await waitForStateCondition((state) => state.speakPhase === 'live', 10_000)
-  localLiveEnginePassed = profile.kind !== 'local' || liveStarted?.liveEngine === 'simul'
+  liveEnginePassed = liveStarted?.liveEngine === 'simul'
 
   console.log(`[V8/V12] playing Japanese fixture to ${virtualMic}`)
   await execFileAsync(audioPlayPath, [virtualMic, jaWav, '1'], {
@@ -310,7 +303,7 @@ async function main(): Promise<void> {
     check: checkName(profile, 'V8'),
     outcome: v8Passed ? '✅' : '❌',
     detail: v8Passed
-      ? `live, rtAudioBytes=${audioReceived.rtAudioBytes}, flow(mic=${flow?.micFramesIn}/gate=${flow?.gateFramesOut}/out=${flow?.playerChunksOut}/played=${flow?.playedFrames}/underrun=${flow?.underruns}/rebuf=${flow?.rebuffers}), me/ja: ${oneLine(v8Segment.text)}`
+      ? `live, rtAudioBytes=${audioReceived!.rtAudioBytes}, flow(mic=${flow?.micFramesIn}/gate=${flow?.gateFramesOut}/out=${flow?.playerChunksOut}/played=${flow?.playedFrames}/underrun=${flow?.underruns}/rebuf=${flow?.rebuffers}), me/ja: ${oneLine(v8Segment!.text)}`
       : `live=${!!liveStarted}, rtAudioBytes=${audioReceived?.rtAudioBytes ?? beforeV8.rtAudioBytes}, flowOk=${flowOk}, me final=${!!v8Segment}`
   })
   results.push({
@@ -452,7 +445,7 @@ async function main(): Promise<void> {
     v11Passed &&
     auditPassed &&
     localLlmPassed &&
-    localLiveEnginePassed &&
+    liveEnginePassed &&
     offlineProofPassed
   console.log(`[exit] ${passed ? 0 : 1}`)
   process.exitCode = passed ? 0 : 1
@@ -482,8 +475,8 @@ function generateFixtures(): { enPcm: Buffer; jaPcm: Buffer; ja2Pcm: Buffer; en2
   mkdirSync(fixturesDir, { recursive: true })
   // R23: 既定ペア(en/ja)に加え非既定ペア(zh)のフィクスチャも常備する
   const combos = [
-    { lang: 'en', voice: 'Samantha', phrase: 'The quarterly budget review is scheduled for next Friday' },
-    { lang: 'ja', voice: 'Kyoko', phrase: '来週の金曜日に予算のレビューを行います' },
+    { lang: 'en', voice: 'Samantha', phrase: budgetReviewFixtures[0].text },
+    { lang: 'ja', voice: 'Kyoko', phrase: budgetReviewFixtures[1].text },
     { lang: 'ja2', voice: 'Kyoko', phrase: '明日の午前中に契約の条件を確認します' },
     { lang: 'en2', voice: 'Samantha', phrase: 'The contract terms will be confirmed tomorrow morning' },
     // en3はV11 speaking中専用: V8でAIが発話する訳文(budget/review/Friday系)と語彙を重ねない

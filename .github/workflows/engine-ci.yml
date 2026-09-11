@@ -50,6 +50,8 @@ jobs:
         run: npm run typecheck
       - name: Test shared state and presentation parity
         run: npm run test:edition-parity
+      - name: Test real translation adapter and acceptance checks
+        run: npx vitest run tests/llmTranslator.test.ts tests/translationRetryPipeline.test.ts tests/translationSmoke.test.ts tests/e2eProfile.test.ts
       - name: Test Personal source extraction boundary
         run: npm run test:personal-source-export
       - name: Compile and inspect Personal bundle

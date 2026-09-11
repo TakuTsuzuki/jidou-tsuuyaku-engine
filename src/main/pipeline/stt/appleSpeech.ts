@@ -76,12 +76,8 @@ export function parseAppleSpeechProbe(
   try {
     const parsed = JSON.parse(stdout.trim()) as Record<string, unknown>
     if (parsed.available !== true) return 'unsupported'
-    // Meeting start must neither trigger a TCC prompt nor choose a provider that
-    // cannot consume audio. Authorization is acquired only by explicit prepare.
-    if (parsed.authorization === 'denied' || parsed.authorization === 'restricted') {
-      return 'unsupported'
-    }
-    if (parsed.authorization !== 'authorized') return 'unknown'
+    // SpeechAnalyzer is on-device; SFSpeechRecognizer's server-recognition
+    // authorization does not apply. Capture permissions remain with audio input.
     const supported = parsed.supported
     const installed = parsed.installed
     if (!supported || typeof supported !== 'object' ||

@@ -62,11 +62,11 @@ async function main(): Promise<void> {
     selfLanguageSource: 'user',
     v1MtimeAtMigration: null
   })}\n`)
-  const releaseModel = join(root, 'data/models/ggml-large-v3-turbo.bin')
+  const releaseModel = join(root, 'data/models/ggml-base.bin')
   if (existsSync(releaseModel)) {
     const userModelDirectory = join(userData, 'models')
     mkdirSync(userModelDirectory, { recursive: true })
-    symlinkSync(releaseModel, join(userModelDirectory, 'ggml-large-v3-turbo.bin'))
+    symlinkSync(releaseModel, join(userModelDirectory, 'ggml-base.bin'))
   }
 
   const runtimeEnv = {
