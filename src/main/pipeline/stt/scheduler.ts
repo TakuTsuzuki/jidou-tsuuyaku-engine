@@ -13,8 +13,8 @@
  */
 export interface InferenceJob {
   utteranceId: string
-  /** 16kHz mono PCM16 のスナップショット(投入後に書き換わらない) */
-  pcm: Int16Array
+  /** 16kHz mono PCM16 の不変スナップショット。owned framesからdispatch時に遅延連結してよい。 */
+  readonly pcm: Int16Array
   voicedSamples: number
   startMs: number
   endMs?: number
