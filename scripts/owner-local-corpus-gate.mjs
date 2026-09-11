@@ -41,6 +41,7 @@ export function runOwnerCorpusGate(environment = process.env) {
       profile: 'owner-release',
       reasonCode: invocation.reasonCode,
       manifestSha256: null,
+      whisper: null,
       scenarios: [],
       contentFieldsEmitted: 0,
       externalTransmissions: 0

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import {
+  createReadStream,
   lstatSync,
   readFileSync,
   readdirSync,
@@ -11,6 +12,8 @@ import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { performance } from 'node:perf_hooks'
 import type { SttSession } from '../src/main/pipeline/stt/SttProvider'
+import type { WhisperPoolConfig } from '../src/main/pipeline/stt/serverPool'
+import { WHISPER_MODEL_SHA256 } from '../src/main/pipeline/stt/WhisperModelManager'
 import { CrossLanePcmEvidence, type PcmCorrelationConfig } from '@shared/crossLanePcm'
 import {
   isCrossLaneTranscriptEcho,
@@ -29,6 +32,41 @@ const SAFE_ID = /^[a-z0-9][a-z0-9.-]*$/u
 export type ReplayProfile = 'synthetic' | 'local-probe' | 'owner-release'
 export type ReplayStatus = 'PASS' | 'RED' | 'SKIP'
 export type ReplayTrack = 'remote' | 'me'
+
+export interface WhisperReplayEvidence {
+  readonly modelSha256: string
+  readonly decoder: {
+    readonly threads: number
+    readonly beamSize: 1
+    readonly temperature: 0
+    readonly temperatureFallback: false
+  }
+}
+
+/** 実ファイルを逐次hashする。モデル名・path・任意configを証跡へコピーしない。 */
+export async function readWhisperReplayEvidence(
+  modelPath: string,
+  cfg: Pick<WhisperPoolConfig, 'threads'>
+): Promise<WhisperReplayEvidence> {
+  const hash = createHash('sha256')
+  try {
+    for await (const bytes of createReadStream(modelPath)) hash.update(bytes)
+  } catch {
+    throw new CorpusContractError('whisper_model_unreadable')
+  }
+  return {
+    modelSha256: hash.digest('hex'),
+    // serverPoolの起動引数・whisperClientのrequestと一致することを実呼出しのmockで検査する。
+    decoder: { threads: cfg.threads, beamSize: 1, temperature: 0, temperatureFallback: false }
+  }
+}
+
+export function assertWhisperReplayModel(profile: ReplayProfile, modelSha256: string): void {
+  if (profile === 'owner-release' && modelSha256 !== WHISPER_MODEL_SHA256) {
+    throw new CorpusContractError('whisper_model_mismatch')
+  }
+}
+
 export type CaptureStage = 'system-tap-16k-v1' | 'post-stt-gain-v1' | 'pre-aec-raw16k'
 export type ClippingIrreversibility =
   | 'none-introduced-by-capture-stage'
