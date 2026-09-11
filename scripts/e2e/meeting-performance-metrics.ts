@@ -1,3 +1,14 @@
+import type { Lang, TranscriptSegment } from '../../src/shared/types'
+import { translationTargets } from '../../src/shared/langs'
+
+export function unfinishedTranslations(segments: readonly TranscriptSegment[], myLang: Lang, meetingLang: Lang): string[] {
+  return segments.filter(segment => segment.isFinal).flatMap(segment =>
+    translationTargets(segment.lang, myLang, meetingLang).filter(target =>
+      segment.translationStates?.[target] !== 'done' ||
+      segment.translationOutcomes?.[target]?.kind !== 'translated' ||
+      !segment.translations?.[target]?.trim()).map(target => `${segment.id}:${target}`))
+}
+
 export interface UiTiming {
   id: string
   receivedAt: number
@@ -6,10 +17,17 @@ export interface UiTiming {
 
 /** Only an actually rendered successor can account for a coalesced update. */
 export function unrenderedUpdates<T extends UiTiming>(events: readonly T[]): T[] {
-  return events.filter((event, index) => event.paintOpportunityAt === null &&
-    !events.slice(index + 1).some(next => next.id === event.id &&
-      next.receivedAt - event.receivedAt <= 32 && next.paintOpportunityAt !== null &&
-      next.paintOpportunityAt - event.receivedAt <= 100))
+  return events.filter((event, index) => {
+    if (event.paintOpportunityAt !== null) return false
+    // Inspect only the next frame's burst; don't copy the remaining hour of events.
+    for (let nextIndex = index + 1; nextIndex < events.length; nextIndex++) {
+      const next = events[nextIndex]
+      if (next.receivedAt - event.receivedAt > 32) break
+      if (next.id === event.id && next.paintOpportunityAt !== null &&
+          next.paintOpportunityAt - event.receivedAt <= 100) return false
+    }
+    return true
+  })
 }
 
 interface ProcessUsage {

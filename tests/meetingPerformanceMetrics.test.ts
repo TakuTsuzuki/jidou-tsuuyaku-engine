@@ -1,5 +1,14 @@
 import { expect, it } from 'vitest'
-import { observedServiceCpuDelta, summarizeUsage, unrenderedUpdates } from '../scripts/e2e/meeting-performance-metrics'
+import { observedServiceCpuDelta, summarizeUsage, unfinishedTranslations, unrenderedUpdates } from '../scripts/e2e/meeting-performance-metrics'
+import type { TranscriptSegment } from '../src/shared/types'
+
+it('rejects a silent translation backlog even when every original caption exists', () => {
+  const segment: TranscriptSegment={id:'remote-8',speaker:'S?',lang:'en',text:'Public test.',isFinal:true,startMs:0,endMs:1000}
+  expect(unfinishedTranslations([segment],'ja','en')).toEqual(['remote-8:ja'])
+  expect(unfinishedTranslations([{...segment,translations:{ja:'公開テスト。'},translationStates:{ja:'done'},
+    translationOutcomes:{ja:{kind:'translated',provider:'apple',textBytes:18}}}],'ja','en')).toEqual([])
+  expect(unfinishedTranslations([{...segment,translations:{ja:'公開テスト。'},translationStates:{ja:'running'}}],'ja','en')).toEqual(['remote-8:ja'])
+})
 
 it('accepts a coalesced partial only when its immediate successor reaches display', () => {
   const events=[{id:'a',receivedAt:0,paintOpportunityAt:null},

@@ -1,13 +1,13 @@
 /** Synthetic-only live benchmark. Never point this JIDO_E2E runner at OWNER recordings. */
 import { _electron as electron } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { createHash } from 'node:crypto'
 import { IPC } from '../../src/shared/ipc'
-import { summarizeUsage, unrenderedUpdates } from './meeting-performance-metrics'
+import { summarizeUsage, unfinishedTranslations, unrenderedUpdates } from './meeting-performance-metrics'
 import { parseWavPcm16 } from '../../src/shared/wav'
 
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
@@ -81,6 +81,11 @@ async function main():Promise<void> {
     env:{...env,JIDO_EDITION:'personal',JIDO_E2E:'1',JIDO_E2E_MIC:'off',
       JIDO_E2E_UI_LANGUAGE:'ja',JIDO_PROCESSING_MODE:'local',JIDO_STT_ENGINE:engine}})
   const rootPid=app.process().pid!
+  // Public synthetic fixtures only. Drain Electron pipes so diagnostics cannot stall the run.
+  mkdirSync(resolve(output,'..'),{recursive:true})
+  const appLog=createWriteStream(output.replace(/\.json$/u,'.app.log'))
+  app.process().stdout?.pipe(appLog,{end:false})
+  app.process().stderr?.pipe(appLog,{end:false})
   const known=new Set([rootPid])
   const samples:any[]=[]
   let stage='startup'
@@ -103,6 +108,8 @@ async function main():Promise<void> {
       samples.push({stage,wallMs:Date.now(),processes:measured(family),osServices:measured(services),
         osServicesDetected:services.length,osServicesUnreadable:services.filter(row=>!readings.has(row.pid)).length,
         gpuDevicePercent:Number(gpu.match(/"Device Utilization %"=(\d+)/)?.[1]??NaN)})
+      if(samples.length%60===0)console.log(JSON.stringify({progress:true,stage,
+        elapsedSeconds:Math.round((Date.now()-launchedAt)/1000),usage:summarizeUsage(samples.slice(-60))}))
     } finally {sampling=false}
   }
   const sampler=setInterval(snapshot,1000)
@@ -114,10 +121,15 @@ async function main():Promise<void> {
     const visibleAfterMs=Date.now()-launchedAt
     stage='stopped-idle';await delay(10000)
     // This observer records only synthetic IDs and lengths. rAF is a paint opportunity, not GPU presentation time.
-    await page.evaluate((channel)=>{
-      const metrics={events:[] as any[],firstByLane:{} as Record<string,number>}
+    await page.evaluate((channels)=>{
+      const metrics={events:[] as any[],firstByLane:{} as Record<string,number>,minutes:[] as any[]}
       ;(window as any).__meetingPerf=metrics
-      ;(window as any).cockpit.on(channel,(segment:any)=>{
+      ;(window as any).cockpit.on(channels.minutes,(minutes:any)=>{
+        if(!minutes.generatedAt)return
+        metrics.minutes.push({receivedAt:Date.now(),generatedAt:minutes.generatedAt,
+          unavailableSourceCount:minutes.unavailableSourceCount??0})
+      })
+      ;(window as any).cockpit.on(channels.transcript,(segment:any)=>{
         const receivedAt=Date.now()
         const lane=segment.speaker==='me'?'me':'remote'
         metrics.firstByLane[lane]??=receivedAt
@@ -125,13 +137,13 @@ async function main():Promise<void> {
           renderedAt:null as number|null,paintOpportunityAt:null as number|null}
         metrics.events.push(entry)
         requestAnimationFrame(()=>{
-          const row=Array.from(document.querySelectorAll('.segment')).find(row=>row.getAttribute('data-seg-id')===segment.id)
+          const row=document.querySelector(`.segment[data-seg-id="${CSS.escape(segment.id)}"]`)
           if(!Array.from(row?.querySelectorAll('.seg-body > div')??[]).some(line=>line.textContent===segment.text))return
           entry.renderedAt=Date.now()
           requestAnimationFrame(()=>{entry.paintOpportunityAt=Date.now()})
         })
       })
-    },IPC.M2R.TRANSCRIPT)
+    },{transcript:IPC.M2R.TRANSCRIPT,minutes:IPC.M2R.LIVE_MINUTES})
     stage='listen-start'
     await post('/listen-start',{meetingLang:translate?'en':'ja',myLang:'ja'})
     let readiness=await state()
@@ -160,6 +172,15 @@ async function main():Promise<void> {
     stage='speech-tail';await delay(3000)
     const beforeStop=await state()
     let ui=await page.evaluate(()=>(window as any).__meetingPerf)
+    const naturalFinalsByLane=Object.fromEntries(['remote','me'].map(lane=>
+      [lane,ui.events.filter((event:any)=>event.lane===lane&&event.final).length]))
+    // These continuously repeated public fixtures must keep committing during the meeting.
+    // An EOF burst cannot disguise a pipeline that stalled while captions stayed provisional.
+    const stalledFinalLanes=durationMs<30000?[]:['remote','me'].filter(lane=>{
+      const finals=ui.events.filter((event:any)=>event.lane===lane&&event.final)
+      const times=[inputStartedAt,...finals.map((event:any)=>event.receivedAt),Date.now()]
+      return times.some((time,index)=>index>0&&time-times[index-1]>30000)
+    })
     for(const lane of ['remote','me']) {
       if(beforeStop.listenFlow[lane].sttConsumed===0||!ui.firstByLane[lane])throw new Error(`inactive lane: ${lane}`)
     }
@@ -177,23 +198,31 @@ async function main():Promise<void> {
     stage='after-stop';await delay(5000);snapshot()
     ui=await page.evaluate(()=>(window as any).__meetingPerf)
     const missingEvents=unrenderedUpdates(ui.events)
-    const missingFinals=await page.evaluate((finals:any[])=>finals.filter(segment=>{
-      const row=Array.from(document.querySelectorAll('.segment.final')).find(row=>row.getAttribute('data-seg-id')===segment.id)
-      return !Array.from(row?.querySelectorAll('.seg-body > div')??[]).some(line=>line.textContent===segment.text)
-    }).map(segment=>segment.id),stopped.segments.filter((segment:any)=>segment.isFinal))
+    const missingTranslations=translate?unfinishedTranslations(stopped.segments,'ja','en'):[]
+    const missingFinals=await page.evaluate((finals:any[])=>{
+      const rows=new Map(Array.from(document.querySelectorAll('.segment.final')).map(row=>
+        [row.getAttribute('data-seg-id'),Array.from(row.querySelectorAll('.seg-body > div')).map(line=>line.textContent)]))
+      return finals.filter(segment=>!rows.get(segment.id)?.includes(segment.text)).map(segment=>segment.id)
+    },stopped.segments.filter((segment:any)=>segment.isFinal))
     const metrics={schemaVersion:2,capturedAt:new Date().toISOString(),calibration,rootPid,visibleAfterMs,
       sourceRevision,sourceDiffSha256,compiledFiles,nativeFiles,
       scope:'Synthetic PCM injected to real Electron + two STT lanes; excludes capture/gain/AEC audio path. OS services are shared, not uniquely attributable.',
       cpuConvention:'100% is one core. proc_pid_rusage uses calibrated mach clock conversion; cumulative family CPU includes exited children.',
-      provider:beforeStop.status.sttEngine,durationMs,inputStartedAt,stopMs,finalCountsByLane,translate,
+      provider:beforeStop.status.sttEngine,durationMs,inputStartedAt,stopMs,finalCountsByLane,
+      naturalFinalsByLane,stalledFinalLanes,translate,
       translatedFinals:stopped.segments.filter((s:any)=>s.isFinal&&Object.keys(s.translations??{}).length>0).length,
-      listenFlow:stopped.listenFlow,ui,missingFinals,missingEvents,pacing,samples,usageByStage:summarizeUsage(samples)}
+      listenFlow:stopped.listenFlow,lastMeetingOutcome:stopped.status.lastMeetingOutcome,
+      ui,missingFinals,missingEvents,missingTranslations,pacing,samples,usageByStage:summarizeUsage(samples)}
     mkdirSync(resolve(output,'..'),{recursive:true});writeFileSync(output,JSON.stringify(metrics,null,2)+'\n')
+    await page.screenshot({path:output.replace(/\.json$/u,'.png')})
     if(missingEvents.length||missingFinals.length)throw new Error(`UI missing: events=${missingEvents.length}, finals=${missingFinals.length}`)
+    if(missingTranslations.length||stalledFinalLanes.length||stopped.status.lastMeetingOutcome?.kind!=='complete')
+      throw new Error(`meeting incomplete: translations=${missingTranslations.length}, stalledFinalLanes=${stalledFinalLanes.join(',')}, outcome=${stopped.status.lastMeetingOutcome?.kind}`)
     console.log(JSON.stringify({output,provider:metrics.provider,finalCountsByLane,stopMs}))
   } finally {
     clearInterval(sampler)
     await app.close()
+    appLog.end()
     await delay(1000)
     const alive=execFileSync('/bin/ps',['-axo','pid=,ppid='],{encoding:'utf8'}).trim().split('\n').map(line=>line.trim().split(/\s+/).map(Number))
     const leaked=alive.filter(([pid])=>known.has(pid))
