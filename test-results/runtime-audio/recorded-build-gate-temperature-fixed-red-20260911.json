@@ -1,0 +1,106 @@
+{
+  "schemaVersion": 1,
+  "status": "RED",
+  "tier": "owner-local",
+  "profile": "owner-release",
+  "reasonCode": null,
+  "manifestSha256": "8dacfa9007a46db182532ba459da9574da0ff4f6a8dc68931bd817beb503166b",
+  "whisper": {
+    "modelSha256": "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe",
+    "decoder": {
+      "threads": 8,
+      "beamSize": 1,
+      "temperature": 0,
+      "temperatureFallback": false
+    }
+  },
+  "scenarios": [
+    {
+      "scenarioId": "silent-near-end",
+      "status": "PASS",
+      "failures": [],
+      "metrics": {
+        "scenarioId": "silent-near-end",
+        "durationMs": 179050,
+        "remoteFrames": 8953,
+        "meFrames": 3581,
+        "remoteAccepted": 17,
+        "meAccepted": 0,
+        "meEchoDropped": 0,
+        "remoteTranslations": 17,
+        "meTranslations": 0,
+        "maxSttFinalLatencyMs": 257.2370419999934,
+        "maxTranslationRequestLatencyMs": 5464.396208999999,
+        "aecInputFrames": 3581,
+        "aecOutputFrames": 3581,
+        "aecDroppedFrames": 0,
+        "aecProcessingLatencyMs": 3855.548334,
+        "legacySaturatedSamples": 0,
+        "meVadAbsMinRms": 500,
+        "maxCadenceDriftMs": 18.13079199999629,
+        "clockSkewMs": 0.39095800000359304,
+        "droppedFrames": 0,
+        "processLeaks": 0,
+        "translationFailures": 0,
+        "reframe20Exact": true,
+        "reframe50Exact": true,
+        "digests": {
+          "remoteTranscriptSha256": "d0a8471ac76c240bcf04d1e3f41f8037367d57c0ff8d14e2175492f28b10905a",
+          "meTranscriptSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "remoteTranslationSha256": "054cc2c3afc5a73bd737b9e02728403a8bf795b2283a90f29b022f7f38288345",
+          "meTranslationSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "aecInputSha256": "dbbbaa4b326f3f7555476efe50b0a4140121d8deaf7236672eb93b02cb079268",
+          "meSttInputSha256": "1f7eae6c823f69a00898191d34f071ba7f5dba6504c79813fcbdf1b1ead5d759"
+        }
+      }
+    },
+    {
+      "scenarioId": "double-talk",
+      "status": "RED",
+      "failures": [
+        "translation_latency",
+        "clock_skew",
+        "digest_mismatch_remoteTranscriptSha256",
+        "digest_mismatch_remoteTranslationSha256"
+      ],
+      "metrics": {
+        "scenarioId": "double-talk",
+        "durationMs": 38350,
+        "remoteFrames": 767,
+        "meFrames": 1918,
+        "remoteAccepted": 4,
+        "meAccepted": 4,
+        "meEchoDropped": 0,
+        "remoteTranslations": 4,
+        "meTranslations": 4,
+        "maxSttFinalLatencyMs": 743.3215419999906,
+        "maxTranslationRequestLatencyMs": 19387.009625000006,
+        "aecInputFrames": 767,
+        "aecOutputFrames": 767,
+        "aecDroppedFrames": 0,
+        "aecProcessingLatencyMs": 793.1036249999888,
+        "legacySaturatedSamples": 55,
+        "meVadAbsMinRms": 500,
+        "maxCadenceDriftMs": 52.3581669999985,
+        "clockSkewMs": 21.227416999987327,
+        "droppedFrames": 0,
+        "processLeaks": 0,
+        "translationFailures": 0,
+        "reframe20Exact": true,
+        "reframe50Exact": true,
+        "digests": {
+          "remoteTranscriptSha256": "99bb7be9f66c29c08e3ebad107c8825bd3811b6b7ea870fee466eb4a597c9436",
+          "meTranscriptSha256": "0cf3ddeedcd9951bb8416cf53ba5748266d69ea37722702fb67749861beadee2",
+          "remoteTranslationSha256": "3c6720ce43bb7b1c1cac99ef2a4b5fbaf4a78596c328b10f941d56a1882199cb",
+          "meTranslationSha256": "b3bf390280bbf9c08394d4757f131238f0d9ad2f3d681b88000977f7797aad5e",
+          "aecInputSha256": "44672aa8fcd3377269499746fd0d906df36bc6566b069a38bdae413a72d3f883",
+          "meSttInputSha256": "c27a0851673dcad77321be7c69af42c8625057c9ec6e39ee1e90901bf25aef05"
+        }
+      }
+    }
+  ],
+  "contentFieldsEmitted": 0,
+  "externalTransmissions": 0,
+  "sourceCommit": "f6fd9c17ab7e94c832931dfb9d8b0b8103caa37f",
+  "effectiveTemperatureIncrement": 0
+}

@@ -1127,3 +1127,69 @@ HTTP設定修正へ反証なし。冗長なbeam/best_of設定やモデル変更�
 
 温度再試行を実効で無効化した後も、必須local E2Eの全項目PASS。
 `/tmp/whisper-temperature-local-e2e.log`。このsourceを固定して全録音gateへ戻す。
+
+
+### 9/11 実効temperature修正後の録音REDと主経路測定の分離
+
+`f6fd9c17`の全録音gateはsilent-near-end PASS、double-talk RED。
+[第3回の実測](../../test-results/runtime-audio/recorded-build-gate-temperature-fixed-red-20260911.json)は
+翻訳最大19.387秒、同時offsetの投入差21.227ms、remote認識/訳の旧digest不一致を記録した。
+入力欠落・AEC欠落・process leak・最終翻訳失敗は0だが、この結果を合格とはしない。
+温度再認識ONの旧digestは既知出力との同一性であり、正答基準ではない。
+修正後の意味品質を確認せず新hashを追加することはしない。
+
+独立reviewは、Whisper縮退のREDを保ちながらApple主経路の録音負荷試験を進めると判断した。
+S63の常用・配布buildは停止を維持し、通常production設定の一時診断appだけを作成する。
+固定source/ASAR/native/modelとREDをreceiptへ記録し、常用appの置換・配布・合格receiptの発行はしない。
+実機試験は保存録音の180秒から3600秒へ進む。新しい汎用skip設定や品質閾値緩和は加えない。
+
+
+### 9/11 翻訳の実処理timeoutと低遅延方式
+
+[高品質方式の録音診断](../../test-results/runtime-audio/recorded-high-fidelity-mt-timeout-20260911.json)では、
+queue/起動は数ms、実処理が10秒timeoutとなり、remote/meとも再試行でも失敗した。
+最大要求待ちは20.015秒、翻訳失敗2件。Whisper認識のdigestは修正後の第3回と同一だった。
+Apple SDKの既定highFidelityとlowLatency資産未導入は既存SRC-72にも記録されていた。
+以前の作業が残した『方式変更とデータ取得は未承認』は、今回OWNERが明示した
+必要な最適化の全実施により待機理由としない。日本語・英語の低遅延資産はAppleの
+公式準備画面で導入済み、非既定言語の機能確認に使う簡体中国語も準備する。
+
+全入口で方式を揃える最小構成を独立reviewで確認した。probe、SwiftUI準備、
+SessionCacheとprepare-checkのheadless照会を同じpolicyにし、新たな方式切替UIや
+重いモデルへの独自fallbackは足さない。意味品質と性能は実測後に評価する。
+
+録音harnessも会議中の翻訳待ちを確認するよう更新した。final原文revisionから
+訳の初出/確定DOMまでを測り、同文再通知では時計を戻さず、訂正・撤回を追跡する。
+30秒超の古い未完了訳はplayback境界とStop前で失敗とする。これは原文の自然final間隔とは別の診断予算である。
+本文は出力しない。診断app受付と訳待ちについて13 tests、型、tsx直列化確認を実施した。
+
+
+正規native buildのsource SHAは`86c3565321a575af2fbb952214af81dcbf6574b26c0a6576369b97fbb3bc14d3`。
+[低遅延の同時発話録音](../../test-results/runtime-audio/recorded-low-latency-mt-20260911.json)は
+8件すべて成功し、最大待ち1.907秒（初回helper起動約0.70秒を含む）、準備後は0.079〜0.943秒。
+比較元は最大20.015秒・失敗2件。認識remote4/me4、投入・AEC欠落0、process leak0を維持した。
+clock skewは1.6865ms。このrunのRED理由は修正前strategy/decoderのdigestとの差3件だけで、
+旧期待値の無根拠置換は行っていない。
+
+[公開文章の意味確認](../../test-results/runtime-audio/low-latency-public-critical-20260911.json)は
+否定、期限、主体、日付、提案と未合意、異なる金額の6件を保持。これは録音の正解照合でも
+合成音声による性能試験でもない。`appleMt.test.ts`の実native3件を含む27件PASSで、
+probe/準備UI/headlessの同じlowLatencyと照会による状態不変を確認した。
+
+[音声投入とGCの診断](../../test-results/runtime-audio/recorded-admission-gc-20260911.json)は
+remote最大0.8595ms、そのうちGC重複0.8079ms、my最大1.3272ms、同offset受付差最大0.8620ms。
+以前の21ms最大値は再現していない。この診断で指定した一時MT helperはpackaged lineageがなく
+翻訳8件が入口で失敗したため、MTの1ms失敗時間を高速化の証拠には使わない。
+
+
+統合回帰は290 files / 2,782 tests PASS、7 skip（`/tmp/recorded-lowlatency-full-tests.log`）。
+続く録音observerの原文訂正で旧確定訳を新訳として数える反例をRED→修正し、
+対象14 testsと型検査PASS。全体型検査もPASS。doc checkerは既存serverのanchor切れ1件だけを報告した。
+
+OWNERはモデル名と出力を画面で比較してフィードバックすると明示した。
+約38秒の同時発話録音をApple SpeechAnalyzer / base旧temperature再認識あり / base修正後の
+3構成へ入力し、全列を同じ低遅延Apple翻訳に通すローカル比較画面を用意した。
+原録音再生とレーン別の評価入力が可能。本文・コメントはローカルprocessとbrowserのメモリ内だけで、
+ファイル・ログ・外部送信には出さない。評価は出力全体のdigestに束縛する。
+base修正後の認識・訳は、直前の正規native録音診断と全4digestが一致した。
+OWNER評価が未入力の段階では意味品質の合格や期待digest更新を行わない。

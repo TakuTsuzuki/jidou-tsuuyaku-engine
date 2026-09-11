@@ -1,16 +1,152 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import * as harness from '../scripts/e2e/recorded-meeting-performance'
 import { contentFreeCaptureState } from '../scripts/e2e/runtime-performance-observer'
 
 const scratch: string[] = []
-afterEach(() => scratch.splice(0).forEach(path => rmSync(path, { recursive: true, force: true })))
+afterEach(() => { scratch.splice(0).forEach(path => rmSync(path, { recursive: true, force: true })); vi.unstubAllGlobals(); vi.useRealTimers() })
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
 
 describe('S62/S64 recorded installed-app qualification', () => {
+  function translationObserver() {
+    vi.useFakeTimers(); vi.setSystemTime(1000)
+    const handlers = new Map<string, (event: any) => void>(), frames: FrameRequestCallback[] = []
+    const rows = new Map<string, string[]>(), state: any = { segments: new Map() }
+    vi.stubGlobal('window', { __recordedPerf: state, cockpit: { on: (name: string, handler: (event: any) => void) => handlers.set(name, handler) } })
+    vi.stubGlobal('CSS', { escape: (text: string) => text })
+    vi.stubGlobal('document', { querySelector: (selector: string) => ({ querySelectorAll: () =>
+      (rows.get(selector.match(/data-seg-id="([^"]+)"/u)![1]) ?? []).map(textContent => ({ textContent })) }) })
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { frames.push(callback); return frames.length })
+    harness.installRecordedTranslationObservation({ transcript: 'transcript', remove: 'remove', translation: 'translation' })
+    return { state, rows, frames, handlers,
+      final(id: string, text = 'public original') {
+        const segment = { id, text, speaker: 'S1', isFinal: true }
+        state.segments.set(id, segment); handlers.get('transcript')!(segment)
+      },
+      translate(id: string, done: boolean) {
+        Object.assign(state.segments.get(id), { translations: { ja: '公開された訳文' },
+          translationStates: { ja: done ? 'done' : 'running' }, translationOutcomes: { ja: { kind: 'translated' } } })
+        handlers.get('translation')!({ segmentId: id, lang: 'ja', text: '公開された訳文' })
+      },
+      paint() { const batch = frames.splice(0); batch.forEach(callback => callback(0)) }
+    }
+  }
+
+  it('Stop後に全訳が揃う場合も会議中の30秒超未完了を拒否し、二段描画後だけ年齢を記録する', () => {
+    const observation = translationObserver()
+    observation.final('public-id')
+    vi.setSystemTime(31_001)
+    expect(() => harness.assertRecordedTranslationProgress(observation.state.translationProgress())).toThrow('recorded-translation-stalled')
+    observation.rows.set('public-id', ['公開された訳文'])
+    observation.translate('public-id', true)
+    observation.paint()
+    expect(observation.state.translationProgress().pendingFinals).toBe(1)
+    observation.paint()
+    const progress = observation.state.translationProgress()
+    expect(progress).toMatchObject({ pendingFinals: 0, firstPaintedCount: 1, finalPaintedCount: 1,
+      maxFirstPaintAgeMs: 30_001, maxFinalPaintAgeMs: 30_001 })
+    expect(JSON.stringify(progress)).not.toContain('public-id')
+    expect(JSON.stringify(progress)).not.toContain('訳文')
+  })
+
+  it('一部だけ永久pendingを検出し、訳と異なる行は初出/確定描画として数えない', () => {
+    const observation = translationObserver()
+    observation.final('a'); observation.final('b')
+    observation.rows.set('a', ['別の本文'])
+    observation.translate('a', false); observation.paint(); observation.paint()
+    expect(observation.state.translationProgress().firstPaintedCount).toBe(0)
+    vi.setSystemTime(2000)
+    observation.rows.set('a', ['公開された訳文'])
+    observation.translate('a', false); observation.paint(); observation.paint()
+    vi.setSystemTime(2200)
+    observation.translate('a', true); observation.paint(); observation.paint()
+    vi.setSystemTime(31_001)
+    expect(observation.state.translationProgress()).toMatchObject({ pendingFinals: 1, maxFirstPaintAgeMs: 1000, maxFinalPaintAgeMs: 1200 })
+    expect(() => harness.assertRecordedTranslationProgress(observation.state.translationProgress())).toThrow('recorded-translation-stalled')
+  })
+
+  it('同文再通知で期限を延ばさず、訂正だけ再計測し、旧描画callbackや撤回を残さない', () => {
+    const observation = translationObserver()
+    observation.final('a')
+    vi.setSystemTime(30_000); observation.final('a')
+    vi.setSystemTime(31_001)
+    expect(() => harness.assertRecordedTranslationProgress(observation.state.translationProgress())).toThrow('recorded-translation-stalled')
+    observation.rows.set('a', ['公開された訳文'])
+    observation.translate('a', true); observation.paint() // second rAF remains from old source
+    observation.final('a', 'corrected public original'); observation.paint()
+    expect(observation.state.translationProgress()).toMatchObject({ pendingFinals: 1, oldestPendingAgeMs: 0, finalPaintedCount: 0 })
+    observation.handlers.get('remove')!({ id: 'a' })
+    expect(observation.state.translationProgress()).toMatchObject({ pendingFinals: 0, trackedFinals: 0 })
+  })
+
+  it('原文訂正に旧done訳が残っても、新しい訳本文イベントまで確定描画と数えない', () => {
+    const observation = translationObserver()
+    observation.final('a')
+    observation.rows.set('a', ['公開された訳文'])
+    observation.translate('a', true); observation.paint(); observation.paint()
+    vi.setSystemTime(2000)
+    const corrected = { ...observation.state.segments.get('a'), text: 'corrected public original' }
+    observation.state.segments.set('a', corrected)
+    observation.handlers.get('transcript')!(corrected)
+    observation.paint(); observation.paint()
+    expect(observation.state.translationProgress()).toMatchObject({ pendingFinals: 1, finalPaintedCount: 1 })
+    // A state-only event cannot prove that the old text belongs to this revision.
+    observation.handlers.get('translation')!({ segmentId: 'a', lang: 'ja', state: 'done' })
+    observation.paint(); observation.paint()
+    vi.setSystemTime(32_001)
+    expect(() => harness.assertRecordedTranslationProgress(observation.state.translationProgress())).toThrow('recorded-translation-stalled')
+    observation.translate('a', true); observation.paint(); observation.paint()
+    expect(observation.state.translationProgress()).toMatchObject({ pendingFinals: 0, finalPaintedCount: 2, maxFinalPaintAgeMs: 30_001 })
+  })
+  function diagnosticApp() {
+    const dir = mkdtempSync('/private/tmp/recorded-diagnostic-unit-'); scratch.push(dir)
+    const app = join(dir, '自動通訳くん.app')
+    const binary = join(app, 'Contents/MacOS/自動通訳くん')
+    mkdirSync(join(binary, '..'), { recursive: true })
+    writeFileSync(binary, 'public fake executable')
+    mkdirSync(join(app, 'Contents/Resources'), { recursive: true })
+    writeFileSync(join(app, 'Contents/Resources/app.asar'), 'public fake asar')
+    return { app, binary, receipt: { diagnosticAppPath: app, releaseGate: 'RED', artifactPurpose: 'diagnostic-only' } }
+  }
+
+  it('既存installed経路を維持し、明示的なRED診断receiptだけでtmp appを選ぶ', () => {
+    const normal = harness.recordedAppArtifact({ asarSha256: sha('public') })
+    expect(normal).toMatchObject({ binary: '/Applications/自動通訳くん.app/Contents/MacOS/自動通訳くん', diagnosticOnly: false })
+    const fixture = diagnosticApp()
+    expect(harness.recordedAppArtifact(fixture.receipt)).toEqual({ binary: fixture.binary,
+      asar: join(fixture.app, 'Contents/Resources/app.asar'), diagnosticOnly: true })
+  })
+
+  it('不完全な診断receipt、相対path、app以外、tmp外へのsymlinkを拒否する', () => {
+    const fixture = diagnosticApp()
+    for (const receipt of [
+      { ...fixture.receipt, releaseGate: 'PASS' }, { ...fixture.receipt, releaseGate: undefined },
+      { releaseGate: 'RED', artifactPurpose: 'diagnostic-only' },
+      { ...fixture.receipt, artifactPurpose: 'release' }, { ...fixture.receipt, diagnosticAppPath: null },
+      { ...fixture.receipt, diagnosticAppPath: 'relative.app' },
+      { ...fixture.receipt, diagnosticAppPath: fixture.app + '/Contents' }
+    ]) expect(() => harness.recordedAppArtifact(receipt)).toThrow('diagnostic-artifact-invalid')
+    const escaped = join(fixture.app, '..', 'escape.app')
+    const externalRoot = mkdtempSync(join(process.cwd(), '.recorded-diagnostic-unit-')); scratch.push(externalRoot)
+    const externalApp = join(externalRoot, 'outside.app')
+    mkdirSync(join(externalApp, 'Contents/MacOS'), { recursive: true })
+    writeFileSync(join(externalApp, 'Contents/MacOS/自動通訳くん'), 'public fake executable')
+    symlinkSync(externalApp, escaped)
+    expect(() => harness.recordedAppArtifact({ ...fixture.receipt, diagnosticAppPath: escaped })).toThrow('diagnostic-artifact-invalid')
+    expect(realpathSync(escaped)).toBe(realpathSync(externalApp))
+  })
+
+  it('診断appの固定実行ファイルがbundle外を指す場合は拒否する', () => {
+    const fixture = diagnosticApp()
+    const outside = join(fixture.app, '..', 'outside-binary')
+    writeFileSync(outside, 'public fake executable')
+    rmSync(fixture.binary)
+    symlinkSync(outside, fixture.binary)
+    expect(() => harness.recordedAppArtifact(fixture.receipt)).toThrow('diagnostic-artifact-invalid')
+  })
   it('rejects late captions and natural-final stalls, including the initial and trailing gaps', () => {
     const good = { playbackStartedAt: 100_000, firstRemoteCaptionAt: 102_000,
       lastRemoteFinalAt: 155_000, maxRemoteFinalGapMs: 25_000, maxPaintDelayMs: 32 }

@@ -1,0 +1,174 @@
+{
+  "sourceCommit": "f6fd9c17ab7e94c832931dfb9d8b0b8103caa37f",
+  "translationStrategy": "default-highFidelity",
+  "scope": "Recorded double-talk, current Whisper request with temperature_inc=0; native MT timing, not app CPU qualification",
+  "attempts": [
+    {
+      "kind": "translation-attempt",
+      "lane": "me",
+      "attempt": 1,
+      "outcome": "completed",
+      "queueMs": 1.4860830000034184,
+      "startupMs": 13.82325000000128,
+      "processingMs": 4703.003541999999,
+      "totalMs": 4718.312875000003
+    },
+    {
+      "kind": "translation-attempt",
+      "lane": "remote",
+      "attempt": 1,
+      "outcome": "completed",
+      "queueMs": 0.1610419999997248,
+      "startupMs": 15.893792000002577,
+      "processingMs": 9542.2425,
+      "totalMs": 9558.297334000003
+    },
+    {
+      "kind": "translation-attempt",
+      "lane": "me",
+      "attempt": 1,
+      "outcome": "completed",
+      "queueMs": 0.02237500000046566,
+      "startupMs": 0.06316700000024866,
+      "processingMs": 7915.194416999999,
+      "totalMs": 7915.2799589999995
+    },
+    {
+      "kind": "translation-attempt",
+      "lane": "remote",
+      "attempt": 1,
+      "outcome": "completed",
+      "queueMs": 0.032833000004757196,
+      "startupMs": 0.01508299999841256,
+      "processingMs": 5866.801417000002,
+      "totalMs": 5866.849333000006
+    },
+    {
+      "kind": "translation-attempt",
+      "lane": "me",
+      "attempt": 1,
+      "outcome": "completed",
+      "queueMs": 0.023915999998280313,
+      "startupMs": 0.011500000000523869,
+      "processingMs": 3802.618042000002,
+      "totalMs": 3802.6534580000007
+    },
+    {
+      "kind": "translation-attempt",
+      "lane": "remote",
+      "attempt": 1,
+      "outcome": "request-timeout",
+      "queueMs": 0.027457999996840954,
+      "startupMs": 0.013542000000597909,
+      "processingMs": 10001.272917000002,
+      "totalMs": 10001.313917
+    },
+    {
+      "kind": "translation-attempt",
+      "lane": "me",
+      "attempt": 1,
+      "outcome": "request-timeout",
+      "queueMs": 0.06895799999620067,
+      "startupMs": 0.03070800000568852,
+      "processingMs": 10001.493167,
+      "totalMs": 10001.592833000002
+    },
+    {
+      "kind": "translation-attempt",
+      "lane": "remote",
+      "attempt": 2,
+      "outcome": "request-timeout",
+      "queueMs": 0.019625000000814907,
+      "startupMs": 8.233915999997407,
+      "processingMs": 10000.789042000004,
+      "totalMs": 10009.042583000002
+    },
+    {
+      "kind": "translation-attempt",
+      "lane": "me",
+      "attempt": 2,
+      "outcome": "request-timeout",
+      "queueMs": 0.3250839999964228,
+      "startupMs": 11.88933299999917,
+      "processingMs": 10000.653749999998,
+      "totalMs": 10012.868166999993
+    },
+    {
+      "kind": "translation-attempt",
+      "lane": "remote",
+      "attempt": 1,
+      "outcome": "completed",
+      "queueMs": 0.032833999997819774,
+      "startupMs": 10.999165999994148,
+      "processingMs": 4159.318041999999,
+      "totalMs": 4170.350041999991
+    }
+  ],
+  "replay": {
+    "schemaVersion": 1,
+    "status": "RED",
+    "tier": "owner-local",
+    "profile": "local-probe",
+    "reasonCode": null,
+    "manifestSha256": "8dacfa9007a46db182532ba459da9574da0ff4f6a8dc68931bd817beb503166b",
+    "whisper": {
+      "modelSha256": "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe",
+      "decoder": {
+        "threads": 8,
+        "beamSize": 1,
+        "temperature": 0,
+        "temperatureFallback": false
+      }
+    },
+    "scenarios": [
+      {
+        "scenarioId": "double-talk",
+        "status": "RED",
+        "failures": [
+          "translation_latency",
+          "translation_failures",
+          "digest_mismatch_remoteTranscriptSha256",
+          "digest_mismatch_remoteTranslationSha256",
+          "digest_mismatch_meTranslationSha256"
+        ],
+        "metrics": {
+          "scenarioId": "double-talk",
+          "durationMs": 38350,
+          "remoteFrames": 767,
+          "meFrames": 1918,
+          "remoteAccepted": 4,
+          "meAccepted": 4,
+          "meEchoDropped": 0,
+          "remoteTranslations": 3,
+          "meTranslations": 3,
+          "maxSttFinalLatencyMs": 699.9958330000009,
+          "maxTranslationRequestLatencyMs": 20014.743042000002,
+          "aecInputFrames": 767,
+          "aecOutputFrames": 767,
+          "aecDroppedFrames": 0,
+          "aecProcessingLatencyMs": 834.9760000000001,
+          "legacySaturatedSamples": 55,
+          "meVadAbsMinRms": 500,
+          "maxCadenceDriftMs": 129.83937499999956,
+          "clockSkewMs": 0.9784159999981057,
+          "droppedFrames": 0,
+          "processLeaks": 0,
+          "translationFailures": 2,
+          "reframe20Exact": true,
+          "reframe50Exact": true,
+          "digests": {
+            "remoteTranscriptSha256": "99bb7be9f66c29c08e3ebad107c8825bd3811b6b7ea870fee466eb4a597c9436",
+            "meTranscriptSha256": "0cf3ddeedcd9951bb8416cf53ba5748266d69ea37722702fb67749861beadee2",
+            "remoteTranslationSha256": "b7be8061d9508531a67d3ec47dcfb13d811fb2c50431d5c3fcc4d9624559050a",
+            "meTranslationSha256": "804ae11b6c8758848d916f61f05e027393af992e79e574909f180978ae72b4fa",
+            "aecInputSha256": "44672aa8fcd3377269499746fd0d906df36bc6566b069a38bdae413a72d3f883",
+            "meSttInputSha256": "c27a0851673dcad77321be7c69af42c8625057c9ec6e39ee1e90901bf25aef05"
+          }
+        }
+      }
+    ],
+    "contentFieldsEmitted": 0,
+    "externalTransmissions": 0
+  },
+  "contentFieldsEmitted": 0
+}

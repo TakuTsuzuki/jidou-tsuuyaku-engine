@@ -13,6 +13,37 @@ import {
 } from '../src/main/pipeline/translate/appleMt'
 import { SELECTABLE_LANGUAGE_IDS } from '../src/shared/coreLanguages'
 
+describe('S27-7/S30-3 Apple翻訳の戦略境界', () => {
+  const swift = readFileSync(join(process.cwd(), 'scripts/translate-apple.swift'), 'utf8')
+
+  // Native execution is opt-in below. These guards keep all three SDK entry
+  // points explicit, including hosts too old to expose preferredStrategy.
+  it.each([
+    ['makeLanguageAvailability', 'LanguageAvailability'],
+    ['makeTranslationConfiguration', 'TranslationSession.Configuration'],
+    ['makeInstalledTranslationSession', 'TranslationSession']
+  ])('%sは26.4以降lowLatency、旧OSは従来initializerを使う', (factory, initializer) => {
+    const body = swift.match(new RegExp(`func ${factory}\\([\\s\\S]*?\\n\\}`))?.[0]
+    expect(body, factory).toBeDefined()
+    expect(body).toMatch(/if #available\(macOS 26\.4, \*\)/)
+    expect(body).toContain('preferredStrategy: .lowLatency')
+    expect(body).not.toContain('.highFidelity')
+    expect(body).toContain(`return ${initializer}(`)
+    expect(body?.match(/preferredStrategy:/g)).toHaveLength(1)
+    expect(body?.match(/return /g)).toHaveLength(2)
+  })
+
+  it('probeと準備UIを各factoryへ結び、実翻訳と準備照会は同じheadless factoryを共有する', () => {
+    expect(swift).toContain('let availability = makeLanguageAvailability()')
+    expect(swift).toContain('.translationTask(makeTranslationConfiguration(')
+    expect(swift).toMatch(/let headless = makeInstalledTranslationSession\(/)
+    expect(swift).toMatch(/let session = makeInstalledTranslationSession\(/)
+    // A supported-but-uninstalled low-latency asset must not be reported as
+    // installed merely because the high-fidelity assets are already present.
+    expect(swift).toContain('session.preferredStrategy == makeLanguageAvailability().preferredStrategy')
+  })
+})
+
 // Explicit native check: no download/translation calls, only a SwiftUI-owned
 // session and installed-asset queries. Run after build-native-translate-apple.
 describe.runIf(process.env.JIDO_NATIVE_TRANSLATION_CHECK === '1')('S27-7 Apple翻訳の実準備UI', () => {
@@ -26,7 +57,11 @@ describe.runIf(process.env.JIDO_NATIVE_TRANSLATION_CHECK === '1')('S27-7 Apple�
     const checked = await invoke('prepare-check', source, target)
     expect(checked.canRequestDownloads).toBe(true)
     expect(checked.isReady).toBe(before.pairs[key] === 'installed')
-    if (checked.strategy !== undefined) expect(checked.sameStrategyAsHeadless).toBe(true)
+    if (checked.strategy !== undefined) {
+      expect(checked.strategy).toBe('lowLatency')
+      expect(checked.sameStrategyAsHeadless).toBe(true)
+      expect(checked.sameStrategyAsAvailability).toBe(true)
+    }
     expect(await invoke('probe', key)).toEqual(before)
   }, 30_000)
 })

@@ -1,0 +1,155 @@
+{
+  "scope": "Clock diagnosis only; temporary MT helper lacked packaged lineage and all MT requests failed before native translation. Not a translation speed result. Does not explain the earlier 21ms maximum.",
+  "reports": [
+    {
+      "schemaVersion": 1,
+      "status": "RED",
+      "tier": "owner-local",
+      "profile": "local-probe",
+      "reasonCode": null,
+      "manifestSha256": "8dacfa9007a46db182532ba459da9574da0ff4f6a8dc68931bd817beb503166b",
+      "whisper": {
+        "modelSha256": "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe",
+        "decoder": {
+          "threads": 8,
+          "beamSize": 1,
+          "temperature": 0,
+          "temperatureFallback": false
+        }
+      },
+      "scenarios": [
+        {
+          "scenarioId": "double-talk",
+          "status": "RED",
+          "failures": [
+            "remote_translations",
+            "me_translations",
+            "translation_failures",
+            "digest_mismatch_remoteTranscriptSha256",
+            "digest_mismatch_remoteTranslationSha256",
+            "digest_mismatch_meTranslationSha256"
+          ],
+          "metrics": {
+            "scenarioId": "double-talk",
+            "durationMs": 38350,
+            "remoteFrames": 767,
+            "meFrames": 1918,
+            "remoteAccepted": 4,
+            "meAccepted": 4,
+            "meEchoDropped": 0,
+            "remoteTranslations": 0,
+            "meTranslations": 0,
+            "maxSttFinalLatencyMs": 658.2326670000039,
+            "maxTranslationRequestLatencyMs": 1.275999999998021,
+            "aecInputFrames": 767,
+            "aecOutputFrames": 767,
+            "aecDroppedFrames": 0,
+            "aecProcessingLatencyMs": 767.382209,
+            "legacySaturatedSamples": 55,
+            "meVadAbsMinRms": 500,
+            "maxCadenceDriftMs": 15.0782500000023,
+            "clockSkewMs": 0.8690409999981057,
+            "droppedFrames": 0,
+            "processLeaks": 0,
+            "translationFailures": 8,
+            "reframe20Exact": true,
+            "reframe50Exact": true,
+            "digests": {
+              "remoteTranscriptSha256": "99bb7be9f66c29c08e3ebad107c8825bd3811b6b7ea870fee466eb4a597c9436",
+              "meTranscriptSha256": "0cf3ddeedcd9951bb8416cf53ba5748266d69ea37722702fb67749861beadee2",
+              "remoteTranslationSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+              "meTranslationSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+              "aecInputSha256": "44672aa8fcd3377269499746fd0d906df36bc6566b069a38bdae413a72d3f883",
+              "meSttInputSha256": "c27a0851673dcad77321be7c69af42c8625057c9ec6e39ee1e90901bf25aef05"
+            }
+          }
+        }
+      ],
+      "contentFieldsEmitted": 0,
+      "externalTransmissions": 0
+    },
+    {
+      "kind": "audio-admission-diagnostic",
+      "diagnosticOnly": true,
+      "performanceQualified": false,
+      "runnerReported": true,
+      "gcEventsObserved": 48,
+      "gcEventsOmitted": 0,
+      "gcCoverageComplete": true,
+      "suppressedWrites": 0,
+      "scope": "sendAudio wall duration and same-offset callback-entry gap, not physical capture clock or CPU time. GC overlap is observed time, not exclusive causal attribution.",
+      "sessions": [
+        {
+          "sessionOrdinal": 1,
+          "channel": "remote",
+          "sourceSamples": 613600,
+          "sampleRate": 16000,
+          "callbacks": 767,
+          "meanMs": 0.05062493741855183,
+          "over1Ms": 0,
+          "over5Ms": 0,
+          "maximum": {
+            "start": 38537.148541,
+            "end": 38538.008041,
+            "audioOffsetMs": 37000,
+            "samples": 800,
+            "sessionOrdinal": 1,
+            "durationMs": 0.8594999999986612,
+            "gcOverlapMs": 0.8079156875610352
+          },
+          "spansAtLeast1Ms": [],
+          "omittedSlowSpans": 0
+        },
+        {
+          "sessionOrdinal": 2,
+          "channel": "my",
+          "sourceSamples": 613600,
+          "sampleRate": 16000,
+          "callbacks": 1918,
+          "meanMs": 0.03706806830031192,
+          "over1Ms": 1,
+          "over5Ms": 0,
+          "maximum": {
+            "start": 27578.995291,
+            "end": 27580.322458,
+            "audioOffsetMs": 26040,
+            "samples": 320,
+            "sessionOrdinal": 2,
+            "durationMs": 1.3271669999994629,
+            "gcOverlapMs": 0
+          },
+          "spansAtLeast1Ms": [
+            {
+              "start": 27578.995291,
+              "end": 27580.322458,
+              "audioOffsetMs": 26040,
+              "samples": 320,
+              "sessionOrdinal": 2,
+              "durationMs": 1.3271669999994629,
+              "gcOverlapMs": 0
+            }
+          ],
+          "omittedSlowSpans": 0
+        }
+      ],
+      "pairedCallbackEntries": {
+        "callbacks": 384,
+        "meanMs": 0.053236223958344674,
+        "over1Ms": 0,
+        "over5Ms": 0,
+        "maximum": {
+          "start": 38537.148541,
+          "end": 38538.0105,
+          "audioOffsetMs": 37000,
+          "samples": 800,
+          "sessionOrdinal": 1,
+          "durationMs": 0.8619589999943855,
+          "gcOverlapMs": 0.8079156875610352
+        },
+        "spansAtLeast1Ms": [],
+        "omittedSlowSpans": 0
+      },
+      "contentFieldsEmitted": 0
+    }
+  ]
+}

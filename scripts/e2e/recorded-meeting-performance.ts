@@ -1,11 +1,11 @@
-/** OWNER recordings -> installed real tap/mic/AEC -> captions/translation/minutes.
+/** OWNER recordings -> production-settings app, real tap/mic/AEC -> captions/translation/minutes.
  * Run with the parent process TMPDIR on a disposable RAM volume; never emit content.
  * The existing OWNER release gate separately covers exact two-lane PCM and digests.
  */
 import { execFile, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { isAbsolute, join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { promisify } from 'node:util'
 import type { ElectronApplication } from 'playwright'
@@ -18,8 +18,23 @@ const root = resolve(__dirname, '../..')
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 const run = promisify(execFile)
 const hash = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex')
-const binary = '/Applications/自動通訳くん.app/Contents/MacOS/自動通訳くん'
-const asar = resolve(binary, '../../Resources/app.asar')
+const recordedTranslationBudgetMs = 30_000
+export function recordedAppArtifact(receipt: any) {
+  let binary = '/Applications/自動通訳くん.app/Contents/MacOS/自動通訳くん'
+  const diagnosticOnly = Object.prototype.hasOwnProperty.call(receipt, 'diagnosticAppPath')
+  if (diagnosticOnly || receipt.artifactPurpose === 'diagnostic-only') {
+    try {
+      if (receipt.releaseGate !== 'RED' || receipt.artifactPurpose !== 'diagnostic-only' ||
+          typeof receipt.diagnosticAppPath !== 'string' || !isAbsolute(receipt.diagnosticAppPath) ||
+          !receipt.diagnosticAppPath.endsWith('.app')) throw new Error()
+      const app = realpathSync(receipt.diagnosticAppPath)
+      if (!app.startsWith('/private/tmp/') || !app.endsWith('.app') || !statSync(app).isDirectory()) throw new Error()
+      binary = join(app, 'Contents/MacOS/自動通訳くん')
+      if (realpathSync(binary) !== binary || !statSync(binary).isFile()) throw new Error()
+    } catch { throw new Error('diagnostic-artifact-invalid') }
+  }
+  return { binary, asar: resolve(binary, '../../Resources/app.asar'), diagnosticOnly }
+}
 
 // Watchdogs for this 179-second, mostly continuous recorded speech, not latency targets.
 export function assertRecordedProgress(ui: { playbackStartedAt: number; firstRemoteCaptionAt: number;
@@ -31,6 +46,71 @@ export function assertRecordedProgress(ui: { playbackStartedAt: number; firstRem
     throw new Error('natural-final-stalled')
   }
   if (ui.maxPaintDelayMs > 1_000) throw new Error('caption-paint-stalled')
+}
+
+/** A diagnostic translation budget, separate from the natural STT-final watchdog. */
+export function assertRecordedTranslationProgress(progress: { oldestPendingAgeMs: number }): void {
+  if (progress.oldestPendingAgeMs > recordedTranslationBudgetMs) throw new Error('recorded-translation-stalled')
+}
+
+/** Runs in the renderer. Text stays in memory; only ages/counts leave this observer. */
+export function installRecordedTranslationObservation(channels: { transcript: string; remove: string; translation: string }): void {
+  const state = (window as any).__recordedPerf
+  type Revision = { text: string; target: string; startedAt: number; firstPaintAt: number; finalPaintAt: number; freshTranslation: boolean }
+  const revisions = new Map<string, Revision>()
+  let firstPaintedCount = 0, finalPaintedCount = 0, maxFirstPaintAgeMs = 0, maxFinalPaintAgeMs = 0
+  // An object method stays self-contained when tsx serializes this function for Playwright.
+  const observation = { paint(id: string, revision: Revision): void {
+    if (revision.finalPaintAt || !revision.freshTranslation) return
+    const segment = state.segments.get(id)
+    const text = segment?.translations?.[revision.target]
+    if (typeof text !== 'string' || !text.trim()) return
+    const done = segment.translationStates?.[revision.target] === 'done' &&
+      segment.translationOutcomes?.[revision.target]?.kind === 'translated'
+    requestAnimationFrame(() => {
+      if (revisions.get(id) !== revision) return
+      const row = document.querySelector(`.segment[data-seg-id="${CSS.escape(id)}"]`)
+      if (!Array.from(row?.querySelectorAll('.seg-body > div') ?? []).some(line => line.textContent === text)) return
+      requestAnimationFrame(() => {
+        if (revisions.get(id) !== revision) return
+        const now = Date.now()
+        if (!revision.firstPaintAt) {
+          revision.firstPaintAt = now; firstPaintedCount++
+          maxFirstPaintAgeMs = Math.max(maxFirstPaintAgeMs, now - revision.startedAt)
+        }
+        if (done && !revision.finalPaintAt) {
+          revision.finalPaintAt = now; finalPaintedCount++
+          maxFinalPaintAgeMs = Math.max(maxFinalPaintAgeMs, now - revision.startedAt)
+        }
+      })
+    })
+  } }
+  ;(window as any).cockpit.on(channels.transcript, (segment: any) => {
+    if (!segment.isFinal) return
+    const target = segment.speaker === 'me' ? 'en' : 'ja'
+    let revision = revisions.get(segment.id)
+    if (!revision || revision.text !== segment.text || revision.target !== target) {
+      // A correction may inherit old done text in the merged observer state.
+      revision = { text: segment.text, target, startedAt: Date.now(), firstPaintAt: 0, finalPaintAt: 0,
+        freshTranslation: revision === undefined }
+      revisions.set(segment.id, revision)
+    }
+    observation.paint(segment.id, revision)
+  })
+  ;(window as any).cockpit.on(channels.translation, (event: any) => {
+    const revision = revisions.get(event.segmentId)
+    if (revision && revision.target === event.lang) {
+      if (typeof event.text === 'string' && event.text.trim()) revision.freshTranslation = true
+      observation.paint(event.segmentId, revision)
+    }
+  })
+  ;(window as any).cockpit.on(channels.remove, (event: any) => revisions.delete(event.id))
+  state.translationProgress = () => {
+    const pending = [...revisions.values()].filter(revision => !revision.finalPaintAt)
+    return { trackedFinals: revisions.size, pendingFinals: pending.length, firstPaintedCount, finalPaintedCount,
+      maxFirstPaintAgeMs, maxFinalPaintAgeMs,
+      oldestPendingAgeMs: pending.reduce((age, revision) => Math.max(age, Date.now() - revision.startedAt), 0) }
+  }
 }
 
 interface RecordedMinutesUpdate {
@@ -104,7 +184,7 @@ export function recordedFailureCode(error: unknown): string {
     'minutes-timeout', 'minutes-incomplete', 'caption-translation-ui-incomplete', 'capture-drain-incomplete',
     'capture-inactive-remote', 'capture-inactive-me', 'capture-loss-remote', 'capture-loss-me', 'aec-not-processing',
     'cpu-calibration-failed', 'root-process-identity-unavailable', 'owned-process-identity-unreadable',
-    'debug-port-owner-mismatch']
+    'debug-port-owner-mismatch', 'diagnostic-artifact-invalid', 'recorded-translation-stalled']
   return error instanceof Error && allowed.includes(error.message) ? error.message : 'recorded-performance-error'
 }
 
@@ -137,6 +217,7 @@ async function main(): Promise<void> {
     item['system-entities'].some((entry: any) => entry['mount-point'] === ram))) throw new Error('ram-volume-required')
   if (!realpathSync(tmpdir()).startsWith(`${ram}/`)) throw new Error('parent-temp-outside-ram')
   const receipt = JSON.parse(readFileSync(process.argv[3] ?? '/tmp/performance-installed-app-receipt.json', 'utf8'))
+  const { binary, asar, diagnosticOnly } = recordedAppArtifact(receipt)
   const expectedAsar = receipt.asarSha256
   if (receipt.edition !== 'personal' || !/^[a-f0-9]{64}$/u.test(expectedAsar) || !/^[a-f0-9]{40}$/u.test(receipt.sourceCommit) || hash(readFileSync(asar)) !== expectedAsar) throw new Error('installed-artifact-mismatch')
   const baseModel = join(root, 'data/models/ggml-base.bin')
@@ -152,11 +233,15 @@ async function main(): Promise<void> {
   mkdirSync(resolve(output, '..'), { recursive: true })
   const report: Record<string, any> = { schemaVersion: 2, runId, startedAt: new Date().toISOString(),
     installedAsarSha256: expectedAsar, installedSourceRevision: receipt.sourceCommit, assets,
+    artifact: diagnosticOnly ? { purpose: 'diagnostic-only', releaseGate: 'RED', distributionQualified: false }
+      : { purpose: 'installed-production' },
+    translationObservation: { diagnosticBudgetMs: recordedTranslationBudgetMs,
+      scope: 'Age starts at each final source revision; first/final translation requires exact row text and two animation frames. Same-source notifications do not reset age. Oldest unfinished translation is checked during playback and before Stop, separately from the STT-final watchdog.' },
     qualification: { functionalOnly: true, cpuTargetPercent: 10, performanceQualified: false, semanticQualityQualified: false,
       limits: 'One 179-second recording repeated. No independent near-end speech, unique 60-minute conversation, aligned speech-to-caption latency, SSD I/O, GPU/OS attribution, or semantic quality qualification. Renderer observer work is included in app CPU/RSS. Live minutes checked at renderer IPC; panel paint is not qualified.' },
     runnerSha256: hash(readFileSync(__filename)), corpusManifestSha256: corpus.manifestSha256,
     recording: { id: entry.id, sha256: entry.sha256, uniqueDurationMs: entry.durationMs }, requestedDurationMs: durationMs,
-    scope: 'Installed production app; recorded remote speech through real system tap, physical mic and AEC. Physical mic captures acoustic echo, not an independent recorded speaker. Playback producer is outside app CPU family. App storage is RAM-backed; SSD I/O is not qualified.',
+    scope: `${diagnosticOnly ? 'Temporary diagnostic-only app with production settings; release gate remains RED and distribution is not qualified' : 'Installed production app'}; recorded remote speech through real system tap, physical mic and AEC. Physical mic captures acoustic echo, not an independent recorded speaker. Playback producer is outside app CPU family. App storage is RAM-backed; SSD I/O is not qualified.`,
     cpuConvention: '100% is one core; calibrated app-family CPU includes exited children. Shared OS-service CPU is a readable lower bound, not app-attributed CPU.',
     contentFieldsEmitted: 0, contentNetworkPolicy: 'local providers required; actual network transmissions are not observed', privacy: 'Fresh RAM userData/cwd/TMPDIR; local providers; no screenshots, traces or app-log capture.' }
   let app: ElectronApplication | undefined
@@ -260,6 +345,8 @@ async function main(): Promise<void> {
       })
     }, { transcript: IPC.M2R.TRANSCRIPT, remove: IPC.M2R.TRANSCRIPT_REMOVE,
       translation: IPC.M2R.TRANSLATION, minutes: IPC.M2R.LIVE_MINUTES })
+    await page.evaluate(installRecordedTranslationObservation, { transcript: IPC.M2R.TRANSCRIPT,
+      remove: IPC.M2R.TRANSCRIPT_REMOVE, translation: IPC.M2R.TRANSLATION })
     const ui = () => page.evaluate(() => {
       const state = (window as any).__recordedPerf
       const finals = [...state.segments.values()].filter((segment: any) => segment.isFinal) as any[]
@@ -278,7 +365,8 @@ async function main(): Promise<void> {
         firstAt: state.firstAt, eventCount: state.events, unrenderedUpdateCount: state.unrendered,
         paintDelayBuckets: state.paintDelayBuckets, maxPaintDelayMs: state.maxPaintDelayMs,
         playbackStartedAt: state.playbackStartedAt, firstRemoteCaptionAt: state.firstRemoteCaptionAt,
-        lastRemoteFinalAt: state.lastRemoteFinalAt, maxRemoteFinalGapMs: state.maxRemoteFinalGapMs, minutes: state.minutes }
+        lastRemoteFinalAt: state.lastRemoteFinalAt, maxRemoteFinalGapMs: state.maxRemoteFinalGapMs, minutes: state.minutes,
+        translationProgress: state.translationProgress() }
     })
     const capture = async () => {
       const response = await fetch('http://127.0.0.1:8299/state', { signal: AbortSignal.timeout(2000) })
@@ -318,6 +406,7 @@ async function main(): Promise<void> {
         playedSeconds: Math.round((durationMs - remainingMs + partMs) / 1000), finals: after.finalCount,
         pendingTranslations: after.missingTranslations, usage: observer.summary().at(-1) }))
       assertRecordedProgress(after, Date.now())
+      assertRecordedTranslationProgress(after.translationProgress)
       assertRecordedLiveMinutes(after.minutes, playbackStartedAt, Date.now())
       assertRecordedSampling(observer.failure, observer.samples, Date.now())
       remainingMs -= partMs
@@ -326,6 +415,7 @@ async function main(): Promise<void> {
     observer.stage = 'speech-tail'; await pause(10_000)
     report.beforeStop = await capture()
     report.beforeStopUi = await ui()
+    assertRecordedTranslationProgress(report.beforeStopUi.translationProgress)
     assertRecordedLiveMinutes(report.beforeStopUi.minutes, playbackStartedAt, report.playbackEndedAt)
     observer.stage = 'stop-drain'; const stopAt = Date.now()
     await page.getByRole('button', { name: /^■ (?:停止|Stop)$/u }).click()
@@ -384,13 +474,13 @@ async function main(): Promise<void> {
     Object.assign(report, { playbacks, snapshots, samples: observer?.samples ?? [], usageByStage: usage,
       stdoutBytes, stderrBytes, finishedAt: new Date().toISOString() })
     writeFileSync(output, JSON.stringify(report, null, 2) + '\n')
-    console.log(JSON.stringify({ ok: report.ok, functionalOnly: true, performanceQualified: false, semanticQualityQualified: false, failure: report.failure, reportPath: output, cleanup: report.cleanup }))
+    console.log(JSON.stringify({ ok: report.ok, artifact: report.artifact, functionalOnly: true, performanceQualified: false, semanticQualityQualified: false, failure: report.failure, reportPath: output, cleanup: report.cleanup }))
   }
   if (failed) process.exitCode = 1
 }
 if (process.argv[1] && resolve(process.argv[1]) === resolve(__filename)) void main().catch(error => {
   const codes = ['duration-invalid', 'unsafe-parent-environment', 'ram-volume-required', 'parent-temp-outside-ram',
-    'installed-artifact-mismatch', 'installed-native-mismatch', 'base-model-mismatch', 'local-stt-required', 'debug-port-owner-mismatch']
+    'installed-artifact-mismatch', 'installed-native-mismatch', 'base-model-mismatch', 'local-stt-required', 'debug-port-owner-mismatch', 'diagnostic-artifact-invalid']
   console.error(codes.includes(error?.message) ? error.message : 'recorded-performance-preflight-failed')
   process.exitCode = 1
 })

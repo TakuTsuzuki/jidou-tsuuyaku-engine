@@ -1,0 +1,57 @@
+{
+  "scope": "Public authored text semantic probe; no synthetic audio/performance or OWNER content",
+  "results": [
+    {
+      "id": "negated-budget",
+      "text": "We did not approve the budget of one million yen.",
+      "translated": "私たちは100万円の予算を承認しませんでした。",
+      "languageValid": true
+    },
+    {
+      "id": "corrected-deadline",
+      "text": "The deadline is Friday, not Thursday.",
+      "translated": "締め切りは金曜日で、木曜日ではありません。",
+      "languageValid": true
+    },
+    {
+      "id": "owners-and-date",
+      "text": "Mika will prepare the draft by October 15. Ken will review it.",
+      "translated": "ミカは10月15日までに草案を作成します。 ケンはそれをレビューします。",
+      "languageValid": true
+    },
+    {
+      "id": "proposal-without-agreement",
+      "text": "We proposed delaying the release; we have not agreed to it.",
+      "translated": "リリースの遅延を提案いたしましたが、まだ同意しておりません。",
+      "languageValid": true
+    },
+    {
+      "id": "negated-cancellation",
+      "text": "The meeting was not cancelled.",
+      "translated": "会議はキャンセルされませんでした。",
+      "languageValid": true
+    },
+    {
+      "id": "distinct-amounts",
+      "text": "The estimate is ten million yen, but the approved budget is one million yen.",
+      "translated": "見積もりは千万円ですが、承認された予算は百万円です。",
+      "languageValid": true
+    }
+  ],
+  "translationStrategy": "lowLatency",
+  "translateSourceSha256": "86c3565321a575af2fbb952214af81dcbf6574b26c0a6576369b97fbb3bc14d3",
+  "semanticReview": {
+    "passedCases": 6,
+    "totalCases": 6,
+    "checked": [
+      "negation",
+      "deadline",
+      "owner",
+      "date",
+      "proposal-vs-agreement",
+      "distinct-money-amounts"
+    ],
+    "generalQualityQualified": false,
+    "scope": "Six public authored sentences only; not OWNER recording ground truth or synthetic audio performance"
+  }
+}

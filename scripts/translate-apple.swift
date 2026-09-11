@@ -35,9 +35,35 @@ func emitLine(_ object: [String: Any]) {
   FileHandle.standardOutput.write((line + "\n").data(using: .utf8)!)
 }
 
+// Probe, explicit preparation, and translation must use the same assets.
+// macOS 26.4 defaults to highFidelity; live captions require lowLatency.
+@available(macOS 26.0, *)
+func makeLanguageAvailability() -> LanguageAvailability {
+  if #available(macOS 26.4, *) {
+    return LanguageAvailability(preferredStrategy: .lowLatency)
+  }
+  return LanguageAvailability()
+}
+
+@available(macOS 26.0, *)
+func makeTranslationConfiguration(source: Locale.Language, target: Locale.Language?) -> TranslationSession.Configuration {
+  if #available(macOS 26.4, *) {
+    return TranslationSession.Configuration(source: source, target: target, preferredStrategy: .lowLatency)
+  }
+  return TranslationSession.Configuration(source: source, target: target)
+}
+
+@available(macOS 26.0, *)
+func makeInstalledTranslationSession(source: Locale.Language, target: Locale.Language?) -> TranslationSession {
+  if #available(macOS 26.4, *) {
+    return TranslationSession(installedSource: source, target: target, preferredStrategy: .lowLatency)
+  }
+  return TranslationSession(installedSource: source, target: target)
+}
+
 @available(macOS 26.0, *)
 func runProbe(pairs: [String]) async {
-  let availability = LanguageAvailability()
+  let availability = makeLanguageAvailability()
   var result: [String: String] = [:]
   for pair in pairs {
     let parts = pair.split(separator: ":", maxSplits: 1).map(String.init)
@@ -109,8 +135,9 @@ final class PreparationWindow: NSObject, NSWindowDelegate {
         "isReady": await session.isReady]
       if #available(macOS 26.4, *) {
         result["strategy"] = session.preferredStrategy == .highFidelity ? "highFidelity" : "lowLatency"
-        let headless = TranslationSession(installedSource: session.sourceLanguage!, target: session.targetLanguage)
+        let headless = makeInstalledTranslationSession(source: session.sourceLanguage!, target: session.targetLanguage)
         result["sameStrategyAsHeadless"] = session.preferredStrategy == headless.preferredStrategy
+        result["sameStrategyAsAvailability"] = session.preferredStrategy == makeLanguageAvailability().preferredStrategy
       }
       finish(result)
       return
@@ -154,7 +181,7 @@ struct PreparationView: View {
       ProgressView()
     }
     .frame(width: 360, height: 150)
-    .translationTask(source: Locale.Language(identifier: source), target: Locale.Language(identifier: target)) { session in
+    .translationTask(makeTranslationConfiguration(source: Locale.Language(identifier: source), target: Locale.Language(identifier: target))) { session in
       await owner.prepare(using: session)
     }
   }
@@ -167,8 +194,8 @@ actor SessionCache {
   func session(source: String, target: String) async throws -> TranslationSession {
     let key = "\(source):\(target)"
     if let cached = sessions[key] { return cached }
-    let session = TranslationSession(
-      installedSource: Locale.Language(identifier: source),
+    let session = makeInstalledTranslationSession(
+      source: Locale.Language(identifier: source),
       target: Locale.Language(identifier: target)
     )
     // installedSourceは既存資産専用。未導入時は失敗し、Settingsの明示prepareへ戻す。
