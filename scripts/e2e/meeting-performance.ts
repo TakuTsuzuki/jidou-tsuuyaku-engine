@@ -1,12 +1,14 @@
 /** Synthetic-only live benchmark. Never point this JIDO_E2E runner at OWNER recordings. */
 import { _electron as electron } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { createHash } from 'node:crypto'
 import { IPC } from '../../src/shared/ipc'
+import { summarizeUsage, unrenderedUpdates } from './meeting-performance-metrics'
+import { parseWavPcm16 } from '../../src/shared/wav'
 
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 const root = process.cwd()
@@ -38,10 +40,10 @@ function listenerPids(): number[] {
 }
 
 function fixture(path: string): Buffer {
-  const wav = readFileSync(path)
-  const at = wav.indexOf(Buffer.from('data'))
-  if(at<0 || wav.readUInt32LE(at+4)===0) throw new Error(`empty PCM fixture: ${path}`)
-  return Buffer.concat([wav.subarray(at+8,at+8+wav.readUInt32LE(at+4)),Buffer.alloc(64000)])
+  const wav = parseWavPcm16(readFileSync(path))
+  if(!wav || wav.sampleRate!==16000 || wav.channels!==1 || !wav.data.length)
+    throw new Error(`invalid PCM fixture: ${path}`)
+  return Buffer.concat([wav.data,Buffer.alloc(64000)])
 }
 const meWav=join(scratch,'me.wav')
 execFileSync('/usr/bin/say', ['-v','Kyoko','-o',meWav,'--data-format=LEI16@16000',
@@ -66,6 +68,11 @@ const state=async()=>fetch('http://127.0.0.1:8299/state').then(r=>r.json()) as P
 
 async function main():Promise<void> {
   if(listenerPids().length)throw new Error('another process owns the debug port')
+  const sourceRevision=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim()
+  const sourceDiffSha256=createHash('sha256').update(execFileSync('git',['diff','HEAD'])).digest('hex')
+  const compiledFiles=Object.fromEntries(readdirSync(join(root,'out'),{recursive:true,encoding:'utf8'})
+    .filter(path=>statSync(join(root,'out',path)).isFile()).sort().map(path=>[path,
+      createHash('sha256').update(readFileSync(join(root,'out',path))).digest('hex')]))
   const launchedAt=Date.now()
   const app=await electron.launch({args:[`--user-data-dir=${scratch}`,join(root,'out/main/index.js')],
     env:{...env,JIDO_EDITION:'personal',JIDO_E2E:'1',JIDO_E2E_MIC:'off',
@@ -161,23 +168,20 @@ async function main():Promise<void> {
     if(!finalCountsByLane.me||!finalCountsByLane.remote)throw new Error('missing final lane')
     stage='after-stop';await delay(5000);snapshot()
     ui=await page.evaluate(()=>(window as any).__meetingPerf)
-    const missingEvents=ui.events.filter((event:any,index:number)=>!event.paintOpportunityAt &&
-      !ui.events.slice(index+1).some((next:any)=>next.id===event.id&&next.receivedAt-event.receivedAt<=32))
+    const missingEvents=unrenderedUpdates(ui.events)
     const missingFinals=await page.evaluate((finals:any[])=>finals.filter(segment=>{
       const row=Array.from(document.querySelectorAll('.segment.final')).find(row=>row.getAttribute('data-seg-id')===segment.id)
       return !Array.from(row?.querySelectorAll('.seg-body > div')??[]).some(line=>line.textContent===segment.text)
     }).map(segment=>segment.id),stopped.segments.filter((segment:any)=>segment.isFinal))
-    if(missingEvents.length||missingFinals.length)throw new Error(`UI missing: events=${missingEvents.length}, finals=${missingFinals.length}`)
     const metrics={schemaVersion:2,capturedAt:new Date().toISOString(),calibration,rootPid,visibleAfterMs,
-      sourceRevision:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),
-      sourceDiffSha256:createHash('sha256').update(execFileSync('git',['diff','HEAD'])).digest('hex'),
-      compiledMainSha256:createHash('sha256').update(readFileSync(join(root,'out/main/index.js'))).digest('hex'),
+      sourceRevision,sourceDiffSha256,compiledFiles,
       scope:'Synthetic PCM injected to real Electron + two STT lanes; excludes capture/gain/AEC audio path. OS services are shared, not uniquely attributable.',
       cpuConvention:'100% is one core. proc_pid_rusage uses calibrated mach clock conversion; cumulative family CPU includes exited children.',
       provider:beforeStop.status.sttEngine,durationMs,inputStartedAt,stopMs,finalCountsByLane,translate,
       translatedFinals:stopped.segments.filter((s:any)=>s.isFinal&&Object.keys(s.translations??{}).length>0).length,
-      listenFlow:stopped.listenFlow,ui,missingFinals,missingEvents,pacing,samples}
+      listenFlow:stopped.listenFlow,ui,missingFinals,missingEvents,pacing,samples,usageByStage:summarizeUsage(samples)}
     mkdirSync(resolve(output,'..'),{recursive:true});writeFileSync(output,JSON.stringify(metrics,null,2)+'\n')
+    if(missingEvents.length||missingFinals.length)throw new Error(`UI missing: events=${missingEvents.length}, finals=${missingFinals.length}`)
     console.log(JSON.stringify({output,provider:metrics.provider,finalCountsByLane,stopMs}))
   } finally {
     clearInterval(sampler)

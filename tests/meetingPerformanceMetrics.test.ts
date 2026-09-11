@@ -1,0 +1,40 @@
+import { expect, it } from 'vitest'
+import { observedServiceCpuDelta, summarizeUsage, unrenderedUpdates } from '../scripts/e2e/meeting-performance-metrics'
+
+it('accepts a coalesced partial only when its immediate successor reaches display', () => {
+  const events=[{id:'a',receivedAt:0,paintOpportunityAt:null},
+    {id:'a',receivedAt:20,paintOpportunityAt:32}]
+  expect(unrenderedUpdates(events)).toEqual([])
+})
+
+it('rejects a stalled UI even if a chain of superseding partials ends in a visible final', () => {
+  const events=Array.from({length:50},(_,i)=>({id:'a',receivedAt:i*20,paintOpportunityAt:null as number|null}))
+  events.push({id:'a',receivedAt:1000,paintOpportunityAt:1016})
+  expect(unrenderedUpdates(events)).toHaveLength(49)
+})
+
+it('rejects an unrendered source when another source renders, or its successor arrives too late', () => {
+  const events=[{id:'a',receivedAt:0,paintOpportunityAt:null},
+    {id:'b',receivedAt:20,paintOpportunityAt:32},
+    {id:'a',receivedAt:30,paintOpportunityAt:150}]
+  expect(unrenderedUpdates(events)).toEqual([events[0]])
+})
+
+const usage = (pid: number, born: number, ownSeconds: number, exitedChildSeconds = 0) =>
+  ({pid, born, ownSeconds, exitedChildSeconds, rssBytes: 100})
+
+it('does not count a new or recycled OS process lifetime as work during the interval', () => {
+  expect(observedServiceCpuDelta([usage(1, 10, 100), usage(2, 20, 100)],
+    [usage(1, 10, 100.5), usage(2, 30, 400), usage(3, 40, 1000)])).toBe(0.5)
+})
+
+it('includes an exited worker exactly once and excludes intervals across phase boundaries', () => {
+  const samples = [
+    {stage:'speech',wallMs:0,processes:[usage(1,1,1),usage(2,2,2)],osServices:[],osServicesUnreadable:0},
+    {stage:'speech',wallMs:1000,processes:[usage(1,1,1.1,2.2)],osServices:[],osServicesUnreadable:1},
+    {stage:'stop',wallMs:2000,processes:[usage(1,1,8,2.2)],osServices:[],osServicesUnreadable:0}
+  ]
+  expect(summarizeUsage(samples)[0].familyCpuPercent).toBeCloseTo(30)
+  expect(summarizeUsage(samples)[0].maxUnreadableServices).toBe(1)
+  expect(summarizeUsage(samples)[1].familyCpuPercent).toBeNull()
+})

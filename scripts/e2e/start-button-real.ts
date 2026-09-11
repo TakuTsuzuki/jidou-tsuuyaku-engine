@@ -1,7 +1,7 @@
 /**
  * Button-driven real-audio smoke:
  *   renderer Start button -> main LISTEN_START -> real ScreenCaptureKit tap
- *   -> local Whisper -> renderer transcript -> Stop -> durable history/audio.
+ *   -> actual local STT -> renderer transcript -> Stop -> durable history/audio.
  *
  * This intentionally does not use JIDO_E2E_UI_PARITY. UI parity is I/O-free;
  * this test exists to prove that the same language fixture can drive the real
@@ -69,11 +69,11 @@ async function main(): Promise<void> {
     symlinkSync(releaseModel, join(userModelDirectory, 'ggml-base.bin'))
   }
 
-  const runtimeEnv = {
-    ...process.env,
+  const runtimeEnv: Record<string, string> = {
+    ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
     NODE_ENV: 'production',
     JIDO_PROCESSING_MODE: 'local',
-    JIDO_STT_ENGINE: 'localWhisper'
+    JIDO_STT_ENGINE: process.env.JIDO_STT_ENGINE ?? 'localWhisper'
   }
   const forbiddenFixtureVariables = [
     'JIDO_E2E',
@@ -91,7 +91,7 @@ async function main(): Promise<void> {
     edition: 'personal',
     packaged: false,
     userData,
-    provider: 'real-local-whisper',
+    provider: runtimeEnv.JIDO_STT_ENGINE === 'appleSpeech' ? 'real-apple-speech' : 'real-local-whisper',
     fixtureEnvCount: 0,
     fixtureVariables: residualFixtureVariables,
     processingMode: runtimeEnv.JIDO_PROCESSING_MODE,
@@ -136,10 +136,12 @@ async function main(): Promise<void> {
     transcriptFound = await waitForTranscript(page, 35_000)
   }
   if (!transcriptFound) {
-    const status = await page.evaluate(() => window.cockpit?.getStatus())
+    const status = await page.evaluate(() => (window as Window & {
+      cockpit?: { getStatus: () => Promise<unknown> }
+    }).cockpit?.getStatus())
     const visibleRows = await page.locator('.segment').allInnerTexts()
     throw new Error(
-      `real system audio did not reach the visible transcript; status=${JSON.stringify(status)} rows=${JSON.stringify(visibleRows)}`
+      `real system audio did not reach the visible transcript; status=${JSON.stringify(status)} rowCount=${visibleRows.length}`
     )
   }
   const playedPhraseRows = (await page.locator('.segment.final').allInnerTexts()).filter(
