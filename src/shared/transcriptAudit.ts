@@ -3,11 +3,11 @@
  *
  * mainがrendererへ送ったTRANSCRIPT/TRANSLATION/REMOVE/STATUSのイベントジャーナルを、
  * rendererと同一のreducer(transcriptTimeline)で再構成し、「画面の伸び縮み」が
- * 仕様内の変化(partial差し替え・速報訳の置換・R17結合の成長・S42-1の結合時クリア)か、
- * 事故(確定行の縮み・確定訳の消失=AP-33類・done→生成中への逆行)かを機械判定する。
+ * 仕様内の変化(partial差し替え・速報訳の置換・S1-13原文訂正・S42-1の訂正時クリア)か、
+ * 事故(原文不変の確定訳の消失=AP-33類・done→生成中への逆行)かを機械判定する。
  * サンプリングではなくイベント全量の再生なので、瞬間的な劣化も取り逃がさない。
  *
- * 判定の典拠: S42-1(訳文消失の禁止)/ R17(確定後は別発話IDで上書きしない・結合は成長)/
+ * 判定の典拠: S42-1(訳文消失の禁止)/ S1-13(別発話IDで上書きしない・同一IDの訂正は許す)/
  * S4-6(meレーンは送達補正で実送出内容へ書き換わりうる)/ S43-5(セッション境界のクリア)/
  * S44-1(速報訳はdoneまで可変)/ S19(エコー抑制のremove)。
  */
@@ -156,11 +156,11 @@ export function auditTranscriptJournal(entries: TranscriptJournalEntry[]): {
             })
           } else {
             issues.push({
-              severity: 'violation',
-              kind: 'final_text_regressed',
+              severity: 'notice',
+              kind: 'final_source_corrected',
               seq: entry.seq,
               segmentId: incoming.id,
-              detail: `確定行の本文が縮んだ/置き換わった: "${prevSeg.text}" → "${incoming.text}"`
+              detail: `同一IDの原文訂正(S1-13): "${prevSeg.text}" → "${incoming.text}"`
             })
           }
         } else if (!prevSeg.isFinal && !incoming.isFinal && textChanged) {

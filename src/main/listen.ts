@@ -333,7 +333,7 @@ export class ListenPipeline {
         for (const [index, segment] of segments.entries()) {
           const parts = intervals[index]
           const audio = parts.every((part): part is AudioTimelineTranscript => part !== undefined)
-            ? { id: segment.id, text: segment.text,
+            ? { id: segment.id, text: segment.text, parts,
                 startMs: Math.min(...parts.map(part => part.startMs)),
                 endMs: Math.max(...parts.map(part => part.endMs)) }
             : null
@@ -2233,6 +2233,7 @@ export class ListenPipeline {
     const remembered: AudioTimelineTranscript = {
       id: seg.id,
       text: seg.text,
+      parts: incoming.parts,
       startMs: existing ? Math.min(existing.startMs, incoming.startMs) : incoming.startMs,
       endMs: existing ? Math.max(existing.endMs, incoming.endMs) : incoming.endMs
     }

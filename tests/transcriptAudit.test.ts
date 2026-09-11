@@ -67,14 +67,15 @@ describe('S9-8: 表示タイムライン監査(仕様内の変化と事故を区
     expect(issues.some((i) => i.kind === 'translation_cleared_on_merge')).toBe(true)
   })
 
-  it('確定行の原文が縮んだら違反(相手ch)。R17結合の成長は違反ではない', () => {
+  it('同一IDの原文訂正は縮んでもnoticeとし、旧文を残さない', () => {
     const { issues, stats } = auditTranscriptJournal([
       entry(T, seg({ id: 'u1', text: 'the quarterly budget review', isFinal: true })),
-      entry(T, seg({ id: 'u1', text: 'the quarterly budget review is scheduled', isFinal: true })), // 成長=結合
-      entry(T, seg({ id: 'u1', text: 'the budget', isFinal: true })) // 縮み=事故
+      entry(T, seg({ id: 'u1', text: 'the quarterly budget review is scheduled', isFinal: true })), // 原文への追記訂正
+      entry(T, seg({ id: 'u1', text: 'the budget', isFinal: true })) // 誤認識の訂正
     ])
     expect(stats.finalGrowths).toBe(1)
-    expect(issues.some((i) => i.severity === 'violation' && i.kind === 'final_text_regressed')).toBe(true)
+    expect(issues.filter((i) => i.severity === 'violation')).toEqual([])
+    expect(issues.some((i) => i.kind === 'final_source_corrected')).toBe(true)
   })
 
   it('meレーンの確定書き換えは送達補正(S4-6)がありうるのでnotice止まり', () => {

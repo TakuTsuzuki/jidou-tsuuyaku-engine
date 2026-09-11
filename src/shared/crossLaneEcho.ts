@@ -1,10 +1,15 @@
 import { containment, textNgrams } from './logArbiter'
 
-export interface AudioTimelineTranscript {
-  id: string
+export interface AudioTimelinePart {
   text: string
   startMs: number
   endMs: number
+}
+
+export interface AudioTimelineTranscript extends AudioTimelinePart {
+  id: string
+  /** A combined draft may include genuine speech beside speaker bleed. */
+  parts?: readonly AudioTimelinePart[]
 }
 
 export interface AudioClockAnchor {
@@ -79,6 +84,11 @@ export function isCrossLaneTranscriptEcho(
     reference: AudioTimelineTranscript
   ) => boolean
 ): boolean {
+  if (candidate.parts?.length) {
+    return candidate.parts.every(part => isCrossLaneTranscriptEcho(
+      { id: candidate.id, ...part }, references, cfg, hasAcousticIdentity
+    ))
+  }
   const candidateNgrams = textNgrams(candidate.text)
   if (candidateNgrams.size === 0) return false
   let acousticChecks = 0

@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFil
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
+import { createHash } from 'node:crypto'
 import { IPC } from '../../src/shared/ipc'
 
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
@@ -12,6 +13,7 @@ const root = process.cwd()
 const output = resolve(process.argv[2] ?? 'test-results/meeting-performance.json')
 const durationMs = Number(process.env.JIDO_PERF_SECONDS ?? 60) * 1000
 const engine = process.env.JIDO_STT_ENGINE ?? 'appleSpeech'
+const translate = process.env.JIDO_PERF_TRANSLATE === '1'
 const scratch = mkdtempSync(join(tmpdir(), 'jido-performance-'))
 const usageBin = join(scratch, 'process-usage')
 execFileSync('xcrun', ['clang', '-O2', join(root, 'scripts/e2e/process-usage.c'), '-o', usageBin])
@@ -26,7 +28,14 @@ execFileSync('/usr/bin/python3', ['-c', 'import time\nstart=time.process_time()\
 const after = usage([process.pid])[0]
 const calibration = {ownDelta:after.ownSeconds-before.ownSeconds,
   exitedChildDelta:after.exitedChildSeconds-before.exitedChildSeconds}
-if(calibration.exitedChildDelta<0.30 || calibration.ownDelta>0.1) throw new Error('CPU calibration failed')
+if(calibration.exitedChildDelta<0.30 || calibration.exitedChildDelta>0.80 || calibration.ownDelta>0.1)
+  throw new Error('CPU calibration failed')
+
+function listenerPids(): number[] {
+  try { return execFileSync('/usr/sbin/lsof',['-nP','-iTCP:8299','-sTCP:LISTEN','-t'],
+    {encoding:'utf8'}).trim().split(/\s+/).map(Number) }
+  catch(error) { if((error as {status?:number}).status===1)return [];throw error }
+}
 
 function fixture(path: string): Buffer {
   const wav = readFileSync(path)
@@ -39,7 +48,10 @@ execFileSync('/usr/bin/say', ['-v','Kyoko','-o',meWav,'--data-format=LEI16@16000
   '次回の確認は月曜日です。参加者は三人で、資料を先に共有します。'])
 const remotePath=existsSync(join(root,'scripts/e2e/fixtures/ja.wav'))
   ? join(root,'scripts/e2e/fixtures/ja.wav') : join(root,'../../scripts/e2e/fixtures/ja.wav')
-const cycles=[fixture(remotePath),fixture(meWav)]
+const enWav=join(scratch,'remote-en.wav')
+if(translate) execFileSync('/usr/bin/say',['-v','Samantha','-o',enWav,'--data-format=LEI16@16000',
+  'The quarterly budget review starts next Friday. Please share the agenda tomorrow.'])
+const cycles=[fixture(translate?enWav:remotePath),fixture(meWav)]
 mkdirSync(join(scratch,'models'))
 symlinkSync(join(root,'data/models/ggml-base.bin'),join(scratch,'models/ggml-base.bin'))
 const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>
@@ -53,6 +65,7 @@ const post=async(path:string,value?:unknown)=> {
 const state=async()=>fetch('http://127.0.0.1:8299/state').then(r=>r.json()) as Promise<any>
 
 async function main():Promise<void> {
+  if(listenerPids().length)throw new Error('another process owns the debug port')
   const launchedAt=Date.now()
   const app=await electron.launch({args:[`--user-data-dir=${scratch}`,join(root,'out/main/index.js')],
     env:{...env,JIDO_EDITION:'personal',JIDO_E2E:'1',JIDO_E2E_MIC:'off',
@@ -78,6 +91,7 @@ async function main():Promise<void> {
       const measured=(rows:typeof family)=>rows.flatMap(row=>readings.has(row.pid)?[{...row,...readings.get(row.pid)!}]:[])
       const gpu=execFileSync('/usr/sbin/ioreg',['-r','-c','IOAccelerator','-l'],{encoding:'utf8'})
       samples.push({stage,wallMs:Date.now(),processes:measured(family),osServices:measured(services),
+        osServicesDetected:services.length,osServicesUnreadable:services.filter(row=>!readings.has(row.pid)).length,
         gpuDevicePercent:Number(gpu.match(/"Device Utilization %"=(\d+)/)?.[1]??NaN)})
     } finally {sampling=false}
   }
@@ -86,6 +100,7 @@ async function main():Promise<void> {
     snapshot()
     const page=await app.firstWindow()
     await page.locator('.cockpit').waitFor()
+    if(listenerPids().join(',')!==String(rootPid))throw new Error('debug port is not owned by this app')
     const visibleAfterMs=Date.now()-launchedAt
     stage='stopped-idle';await delay(10000)
     // This observer records only synthetic IDs and lengths. rAF is a paint opportunity, not GPU presentation time.
@@ -101,19 +116,21 @@ async function main():Promise<void> {
         metrics.events.push(entry)
         requestAnimationFrame(()=>{
           const row=Array.from(document.querySelectorAll('.segment')).find(row=>row.getAttribute('data-seg-id')===segment.id)
-          if(!row?.textContent?.includes(segment.text))return
+          if(!Array.from(row?.querySelectorAll('.seg-body > div')??[]).some(line=>line.textContent===segment.text))return
           entry.renderedAt=Date.now()
           requestAnimationFrame(()=>{entry.paintOpportunityAt=Date.now()})
         })
       })
     },IPC.M2R.TRANSCRIPT)
     stage='listen-start'
-    await post('/listen-start',{meetingLang:'ja',myLang:'ja'})
+    await post('/listen-start',{meetingLang:translate?'en':'ja',myLang:'ja'})
     let readiness=await state()
     const readyDeadline=Date.now()+20000
     while(!readiness.status.sttReady && Date.now()<readyDeadline){await delay(100);readiness=await state()}
     if(!readiness.status.sttReady || (engine==='appleSpeech'&&!readiness.status.sttEngine.includes('Apple')))
       throw new Error(`required provider not ready: ${JSON.stringify(readiness.status)}`)
+    // Negative control for the measurement gate, never part of the app.
+    if(process.env.JIDO_PERF_TEST_UI_STALL==='1')await page.locator('.segments').evaluate(node=>node.remove())
     stage='meeting-silence';await delay(10000)
     stage='two-lane-speech'
     const started=performance.now(),inputStartedAt=Date.now()
@@ -132,7 +149,7 @@ async function main():Promise<void> {
     }
     stage='speech-tail';await delay(3000)
     const beforeStop=await state()
-    const ui=await page.evaluate(()=>(window as any).__meetingPerf)
+    let ui=await page.evaluate(()=>(window as any).__meetingPerf)
     for(const lane of ['remote','me']) {
       if(beforeStop.listenFlow[lane].sttConsumed===0||!ui.firstByLane[lane])throw new Error(`inactive lane: ${lane}`)
     }
@@ -143,11 +160,23 @@ async function main():Promise<void> {
       remote:stopped.segments.filter((s:any)=>s.isFinal&&s.speaker!=='me').length}
     if(!finalCountsByLane.me||!finalCountsByLane.remote)throw new Error('missing final lane')
     stage='after-stop';await delay(5000);snapshot()
+    ui=await page.evaluate(()=>(window as any).__meetingPerf)
+    const missingEvents=ui.events.filter((event:any,index:number)=>!event.paintOpportunityAt &&
+      !ui.events.slice(index+1).some((next:any)=>next.id===event.id&&next.receivedAt-event.receivedAt<=32))
+    const missingFinals=await page.evaluate((finals:any[])=>finals.filter(segment=>{
+      const row=Array.from(document.querySelectorAll('.segment.final')).find(row=>row.getAttribute('data-seg-id')===segment.id)
+      return !Array.from(row?.querySelectorAll('.seg-body > div')??[]).some(line=>line.textContent===segment.text)
+    }).map(segment=>segment.id),stopped.segments.filter((segment:any)=>segment.isFinal))
+    if(missingEvents.length||missingFinals.length)throw new Error(`UI missing: events=${missingEvents.length}, finals=${missingFinals.length}`)
     const metrics={schemaVersion:2,capturedAt:new Date().toISOString(),calibration,rootPid,visibleAfterMs,
+      sourceRevision:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),
+      sourceDiffSha256:createHash('sha256').update(execFileSync('git',['diff','HEAD'])).digest('hex'),
+      compiledMainSha256:createHash('sha256').update(readFileSync(join(root,'out/main/index.js'))).digest('hex'),
       scope:'Synthetic PCM injected to real Electron + two STT lanes; excludes capture/gain/AEC audio path. OS services are shared, not uniquely attributable.',
       cpuConvention:'100% is one core. proc_pid_rusage uses calibrated mach clock conversion; cumulative family CPU includes exited children.',
-      provider:beforeStop.status.sttEngine,durationMs,inputStartedAt,stopMs,finalCountsByLane,
-      listenFlow:stopped.listenFlow,ui,pacing,samples}
+      provider:beforeStop.status.sttEngine,durationMs,inputStartedAt,stopMs,finalCountsByLane,translate,
+      translatedFinals:stopped.segments.filter((s:any)=>s.isFinal&&Object.keys(s.translations??{}).length>0).length,
+      listenFlow:stopped.listenFlow,ui,missingFinals,missingEvents,pacing,samples}
     mkdirSync(resolve(output,'..'),{recursive:true});writeFileSync(output,JSON.stringify(metrics,null,2)+'\n')
     console.log(JSON.stringify({output,provider:metrics.provider,finalCountsByLane,stopMs}))
   } finally {

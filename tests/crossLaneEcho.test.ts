@@ -4,6 +4,7 @@ import {
   mapAudioClockInterval,
   mapAudioClockMs
 } from '@shared/crossLaneEcho'
+import { CrossLanePcmEvidence } from '@shared/crossLanePcm'
 
 const cfg = { containmentThreshold: 0.55, alignmentToleranceMs: 1_500 }
 
@@ -92,5 +93,56 @@ describe('S58-2 audio-timeline cross-lane echo arbitration', () => {
       endMs: 21_000
     }
     expect(isCrossLaneTranscriptEcho(me, [remote], cfg, () => true)).toBe(true)
+  })
+})
+
+describe('R17 assembled self-lane retains genuine source parts', () => {
+  const correlation = {
+    sampleRate: 16_000,
+    threshold: 0.75,
+    maxLagMs: 500,
+    lagStepMs: 20,
+    downsampleFactor: 8,
+    minEvidenceMs: 400,
+    maxEvidenceMs: 4_000
+  }
+
+  function frame(index: number, independent: boolean): Buffer {
+    const samples = new Int16Array(800)
+    for (let i = 0; i < samples.length; i++) {
+      const at = index * samples.length + i
+      samples[i] = Math.round(independent
+        ? 6_000 * Math.sin(at * 0.043 + 1.2) + 2_500 * Math.sin(at * 0.013)
+        : 7_000 * Math.sin(at * 0.071) + 2_500 * Math.sin(at * 0.017 + 0.4))
+    }
+    return Buffer.from(samples.buffer)
+  }
+
+  it.each([true, false])('checks every source part with real PCM (genuine first part=%s)', genuineFirstPart => {
+    const pcm = new CrossLanePcmEvidence(120_000, correlation)
+    for (let index = 0; index < 30; index++) {
+      pcm.push('remote', index * 50, frame(index, false))
+      pcm.push('me', index * 50, frame(index, genuineFirstPart && index < 10))
+    }
+    const parts = [
+      { text: 'Please note the agenda.', startMs: 0, endMs: 500 },
+      { text: 'The quarterly budget review starts next Friday.', startMs: 500, endMs: 1_500 }
+    ]
+    const references = parts.map((part, index) => ({ id: `remote-${index}`, ...part }))
+    const group = {
+      id: 'me-assembled',
+      text: parts.map(part => part.text).join(' '),
+      startMs: 0,
+      endMs: 1_500,
+      parts
+    }
+
+    // Identical words alone cannot prove echo: the first voice may be independent.
+    expect(pcm.correlated(parts[0], references[0])).toBe(!genuineFirstPart)
+    expect(pcm.correlated(parts[1], references[1])).toBe(true)
+    // The trailing echo can match the whole group's lag search, even with genuine speech first.
+    expect(pcm.correlated(group, references[1])).toBe(true)
+    expect(isCrossLaneTranscriptEcho(group, references, cfg,
+      (candidate, reference) => pcm.correlated(candidate, reference))).toBe(!genuineFirstPart)
   })
 })
