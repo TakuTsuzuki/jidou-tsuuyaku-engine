@@ -448,3 +448,9 @@ Apple probe consumer/Swift probe/prepareから旧SFSpeechRecognizer認可を撤�
 `streamingSession.ts`と回帰テストの修正は同taskが別worktreeで担当する。本変更には混ぜない。
 
 証跡は `test-results/lightweight-local-stt-20260911/`（content-free計測と合成fixtureだけ）へ保存した。
+
+開発本線には `c4cf20f` として統合済み。root `node scripts/check-docs.mjs`は既存の
+`server/docs/v2/BASIC-DESIGN.md`から`DETAILED-DESIGN.md#56-区間確定write_usage_facts_batchmodeclose`
+へのリンク切れ1件でFAIL（初期観測時と同一、深さWARN33件）。本修正による新規違反はない。
+更新した公式情報源はroot台帳SRC-51/SRC-74。配布アプリへの反映は再実装担当へコミットと
+native/model検証証跡を引き継ぎ済みで、稼働中appは未更新。
