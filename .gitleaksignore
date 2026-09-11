@@ -1,0 +1,4 @@
+# Exact historical build digests, independently verified against buildIdentity().
+# These are SHA-256 values, not credentials. Do not widen to rule/path exclusions.
+6d95825b67a101527b990e7d52ef5ca0c9d1bed8:test-results/runtime-audio/real-audio-performance-HK6I0z.json:generic-api-key:24
+6d95825b67a101527b990e7d52ef5ca0c9d1bed8:test-results/runtime-audio/real-audio-performance-HK6I0z.json:generic-api-key:93
