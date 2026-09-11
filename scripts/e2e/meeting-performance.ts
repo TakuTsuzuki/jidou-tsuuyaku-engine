@@ -73,6 +73,9 @@ async function main():Promise<void> {
   const compiledFiles=Object.fromEntries(readdirSync(join(root,'out'),{recursive:true,encoding:'utf8'})
     .filter(path=>statSync(join(root,'out',path)).isFile()).sort().map(path=>[path,
       createHash('sha256').update(readFileSync(join(root,'out',path))).digest('hex')]))
+  const nativeFiles=Object.fromEntries(readdirSync(join(root,'vendor/bin')).filter(name=>
+    !name.startsWith('.') && statSync(join(root,'vendor/bin',name)).isFile()).sort().map(name=>[name,
+    createHash('sha256').update(readFileSync(join(root,'vendor/bin',name))).digest('hex')]))
   const launchedAt=Date.now()
   const app=await electron.launch({args:[`--user-data-dir=${scratch}`,join(root,'out/main/index.js')],
     env:{...env,JIDO_EDITION:'personal',JIDO_E2E:'1',JIDO_E2E_MIC:'off',
@@ -163,6 +166,11 @@ async function main():Promise<void> {
     stage='stop-drain';const stoppingAt=Date.now();await post('/listen-stop')
     const stopMs=Date.now()-stoppingAt
     const stopped=await state()
+    for(const lane of ['remote','me']) {
+      const flow=stopped.listenFlow[lane]
+      if(flow.ingestFrames!==frame || flow.sttConsumed!==frame || flow.journalDropped!==0)
+        throw new Error(`audio frame mismatch: lane=${lane}, injected=${frame}, flow=${JSON.stringify(flow)}`)
+    }
     const finalCountsByLane={me:stopped.segments.filter((s:any)=>s.isFinal&&s.speaker==='me').length,
       remote:stopped.segments.filter((s:any)=>s.isFinal&&s.speaker!=='me').length}
     if(!finalCountsByLane.me||!finalCountsByLane.remote)throw new Error('missing final lane')
@@ -174,7 +182,7 @@ async function main():Promise<void> {
       return !Array.from(row?.querySelectorAll('.seg-body > div')??[]).some(line=>line.textContent===segment.text)
     }).map(segment=>segment.id),stopped.segments.filter((segment:any)=>segment.isFinal))
     const metrics={schemaVersion:2,capturedAt:new Date().toISOString(),calibration,rootPid,visibleAfterMs,
-      sourceRevision,sourceDiffSha256,compiledFiles,
+      sourceRevision,sourceDiffSha256,compiledFiles,nativeFiles,
       scope:'Synthetic PCM injected to real Electron + two STT lanes; excludes capture/gain/AEC audio path. OS services are shared, not uniquely attributable.',
       cpuConvention:'100% is one core. proc_pid_rusage uses calibrated mach clock conversion; cumulative family CPU includes exited children.',
       provider:beforeStop.status.sttEngine,durationMs,inputStartedAt,stopMs,finalCountsByLane,translate,

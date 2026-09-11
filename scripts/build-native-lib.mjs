@@ -52,7 +52,7 @@ export const NATIVE_HELPERS = Object.freeze({
   }),
   'stt-apple': Object.freeze({
     placeholder: '__STT_APPLE_SOURCE_SHA256__',
-    behaviorMarkers: Object.freeze(['jido.native.stt-apple.streaming-v2']),
+    behaviorMarkers: Object.freeze(['jido.native.stt-apple.streaming-v3']),
     embeddedInfoPlist: `<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>com.takutsuzuki.jido-tsuyaku.stt-apple</string>

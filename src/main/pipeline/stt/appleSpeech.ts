@@ -27,12 +27,15 @@ export interface AppleSpeechOptions {
 }
 
 export interface AppleHelperEvent {
-  type: 'ready' | 'partial' | 'final' | 'error' | 'metrics'
+  type: 'ready' | 'partial' | 'final' | 'error' | 'metrics' | 'complete'
+  stream?: 'fast' | 'accurate'
   text?: string
   startMs?: number
   endMs?: number
+  contentEndMs?: number
   message?: string
   inputFrames?: number
+  tokens?: Array<{text: string; startMs: number; endMs: number}>
 }
 
 const APPLE_CAPABILITIES: Readonly<SttSessionCapabilities> = Object.freeze({
@@ -87,19 +90,84 @@ export function parseAppleSpeechProbe(
 
 export class AppleSttEventMapper {
   private sequence = 0
+  private throughMs = 0
+  private fastThroughMs = 0
+  private fastCutMs = 0
+  private fast: AppleHelperEvent[] = []
+  private pending: AppleHelperEvent[] = []
+  private lastDraft = ''
+  private finished = false
 
   constructor(private readonly language: string) {}
 
-  map(event: AppleHelperEvent): SttEvent | null {
-    if (event.type !== 'partial' && event.type !== 'final') return null
-    const text = (event.text ?? '').trim()
-    if (!text) return null
-    const utteranceId = `apple-${this.sequence}`
-    if (event.type === 'final') this.sequence++
+  map(event: AppleHelperEvent): SttEvent[] {
+    if (this.finished || !event.text?.trim()) return []
+    if (event.stream === 'accurate' && event.type === 'final') {
+      if ((event.endMs ?? 0) <= this.throughMs) return []
+      this.pending.push(event)
+    } else if (event.stream === 'fast' && (event.type === 'partial' || event.type === 'final')) {
+      if ((event.endMs ?? 0) <= this.fastCutMs) return []
+      // Late coarse text cannot safely be split at a previously committed boundary.
+      if ((event.startMs ?? 0) < this.fastCutMs && !event.tokens?.length) return []
+      if (event.type === 'final') this.fastThroughMs = Math.max(this.fastThroughMs, event.endMs ?? 0)
+      const index = this.fast.findIndex(prior => prior.startMs === event.startMs)
+      if (index < 0) this.fast.push(event)
+      else this.fast[index] = event
+    } else return []
+
+    const emitted: SttEvent[] = []
+    while (this.pending.length) {
+      const next = this.pending[0]
+      if (this.fastThroughMs < (next.contentEndMs ?? next.endMs!)) break
+      const boundary = Math.min(next.endMs!, this.fastThroughMs)
+      // Volatile audio attributes may describe the entire phrase as one run.
+      // Keep showing it until final token ranges let us preserve the future suffix.
+      if (this.fast.some(part => (part.startMs ?? 0) < boundary && part.endMs! > boundary &&
+          !part.tokens?.length)) break
+      this.pending.shift()
+      if (next.endMs! <= this.throughMs) continue
+      emitted.push(this.commit(next))
+    }
+    const parts = this.fast.flatMap<Pick<AppleHelperEvent, 'text' | 'startMs' | 'endMs'>>(part => {
+      if ((part.startMs ?? 0) >= this.fastCutMs) return [part]
+      const tokens = (part.tokens ?? []).filter(token => token.endMs > this.fastCutMs)
+      return tokens.length ? [{text:tokens.map(token => token.text).join(''),
+        startMs:tokens[0].startMs, endMs:tokens.at(-1)?.endMs}] : []
+    })
+    const text = parts.map(part => (part.text ?? '').trim()).join(' ').trim()
+    if (text && `${this.sequence}:${text}` !== this.lastDraft) {
+      this.lastDraft = `${this.sequence}:${text}`
+      emitted.push(this.event({text, startMs:parts[0].startMs, endMs:parts.at(-1)?.endMs}, false))
+    }
+    return emitted
+  }
+
+  finish(): SttEvent[] {
+    if (this.finished) return []
+    this.finished = true
+    const emitted: SttEvent[] = []
+    for (const event of this.pending) {
+      if (event.endMs! > this.throughMs) emitted.push(this.commit(event))
+    }
+    this.pending = []
+    this.fast = []
+    return emitted
+  }
+
+  private commit(event: AppleHelperEvent): SttEvent {
+    const result = this.event(event, true)
+    this.sequence++
+    this.throughMs = event.endMs!
+    this.fastCutMs = Math.min(this.throughMs, this.fastThroughMs)
+    this.fast = this.fast.filter(part => part.endMs! > this.fastCutMs)
+    return result
+  }
+
+  private event(event: Pick<AppleHelperEvent, 'text' | 'startMs' | 'endMs'>, isFinal: boolean): SttEvent {
     return {
-      utteranceId,
-      text,
-      isFinal: event.type === 'final',
+      utteranceId: `apple-${this.sequence}`,
+      text: (event.text ?? '').trim(),
+      isFinal,
       lang: this.language,
       startMs: Math.max(0, event.startMs ?? 0),
       endMs: event.endMs === undefined ? undefined : Math.max(0, event.endMs)
@@ -121,7 +189,7 @@ export class NdjsonBuffer {
       try {
         const parsed = JSON.parse(trimmed) as Record<string, unknown>
         if (typeof parsed.type !== 'string' ||
-            !['ready', 'partial', 'final', 'error', 'metrics'].includes(parsed.type)) continue
+            !['ready', 'partial', 'final', 'error', 'metrics', 'complete'].includes(parsed.type)) continue
         events.push(parsed as unknown as AppleHelperEvent)
       } catch {
         // helper再起動時の壊れた末尾行は無視し、次の正規イベントを処理する。
@@ -241,6 +309,9 @@ class AppleSpeechSession implements SttSession {
   private readonly lines = new NdjsonBuffer()
   private closed = false
   private ready = false
+  private processClosed = false
+  private closing: Promise<void> | null = null
+  private pendingError: Error | null = null
 
   constructor(
     private readonly child: HelperProcess,
@@ -267,22 +338,25 @@ class AppleSpeechSession implements SttSession {
         }
         if (event.type === 'error') {
           const error = new Error(event.message ?? 'stt-apple error')
-          if (this.ready) this.session.onError(error)
+          if (this.ready) this.drainAfterError(error)
           else {
             clearTimeout(timer)
             onReadyError(error)
           }
           continue
         }
+        if (event.type === 'complete') {
+          this.finishResults()
+          continue
+        }
         const mapped = this.mapper.map(event)
-        if (!mapped) continue
-        this.session.onEvent(mapped)
+        for (const result of mapped) this.session.onEvent(result)
       }
     })
     child.stderr.resume()
     child.on('error', (error) => {
       clearTimeout(timer)
-      if (this.ready) this.session.onError(error)
+      if (this.ready) this.drainAfterError(error)
       else onReadyError(error)
     })
     child.on('exit', (code, signal) => {
@@ -290,8 +364,14 @@ class AppleSpeechSession implements SttSession {
       if (this.closed) return
       const reason = signal ? `signal ${signal}` : `code ${code ?? 'unknown'}`
       const error = new Error(`stt-apple exited unexpectedly (${reason})`)
-      if (this.ready) this.session.onError(error)
+      // Node's exit event does not imply stdout has drained. Preserve later
+      // accurate results before notifying the owner (which invalidates this lane).
+      if (this.ready) this.drainAfterError(error)
       else onReadyError(error)
+    })
+    child.on('close', () => {
+      this.processClosed = true
+      this.finishResults()
     })
   }
 
@@ -303,8 +383,11 @@ class AppleSpeechSession implements SttSession {
     if (!this.closed) this.writeControl({ type: 'finalize' })
   }
 
-  async close(): Promise<void> {
-    if (this.closed) return
+  close(): Promise<void> {
+    return this.closing ??= this.drain()
+  }
+
+  private async drain(): Promise<void> {
     this.closed = true
     try {
       this.child.stdin.end()
@@ -313,16 +396,32 @@ class AppleSpeechSession implements SttSession {
       // 既にhelperが終了していてもcloseは冪等に完走する。
     }
     await new Promise<void>((resolve) => {
-      if (this.child.exitCode !== null || this.child.signalCode !== null) return resolve()
+      if (this.processClosed) return resolve()
       const timeout = setTimeout(() => {
+        this.pendingError ??= new Error('stt-apple drain timeout')
+        this.finishResults()
         this.child.kill('SIGKILL')
         resolve()
       }, 3_000)
-      this.child.once('exit', () => {
+      this.child.once('close', () => {
         clearTimeout(timeout)
         resolve()
       })
     })
+  }
+
+  private drainAfterError(error: Error): void {
+    this.pendingError ??= error
+    void this.close()
+  }
+
+  private finishResults(): void {
+    for (const final of this.mapper.finish()) this.session.onEvent(final)
+    if (this.pendingError) {
+      const error = this.pendingError
+      this.pendingError = null
+      this.session.onError(error)
+    }
   }
 
   private writeControl(message: Record<string, unknown>): void {

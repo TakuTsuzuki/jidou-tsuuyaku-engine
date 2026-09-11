@@ -18,7 +18,7 @@ import Speech
 #endif
 
 private let compiledSttAppleSourceSha256 = "__STT_APPLE_SOURCE_SHA256__"
-private let sttAppleBehaviorMarker = "jido.native.stt-apple.streaming-v2"
+private let sttAppleBehaviorMarker = "jido.native.stt-apple.streaming-v3"
 
 private let outputLock = NSLock()
 
@@ -68,11 +68,11 @@ func probe(identifiers: [String]) async {
 }
 
 @available(macOS 26.0, *)
-func makeTranscriber(localeIdentifier: String) async -> SpeechTranscriber {
+func makeTranscriber(localeIdentifier: String, fast: Bool = true) async -> SpeechTranscriber {
   SpeechTranscriber(
     locale: Locale(identifier: localeIdentifier),
     transcriptionOptions: [],
-    reportingOptions: [.volatileResults, .fastResults],
+    reportingOptions: fast ? [.volatileResults, .fastResults] : [],
     attributeOptions: [.audioTimeRange, .transcriptionConfidence]
   )
 }
@@ -97,11 +97,11 @@ func prepare(localeIdentifier: String) async {
 
 @available(macOS 26.0, *)
 actor FinalizationController {
-  private let analyzer: SpeechAnalyzer
+  private let analyzers: [SpeechAnalyzer]
   private var finished = false
 
-  init(analyzer: SpeechAnalyzer) {
-    self.analyzer = analyzer
+  init(analyzers: [SpeechAnalyzer]) {
+    self.analyzers = analyzers
   }
 
   func finalize(throughMilliseconds: Int?) async {
@@ -109,20 +109,22 @@ actor FinalizationController {
     let through = throughMilliseconds.map {
       CMTime(value: CMTimeValue(max(0, $0) * 16), timescale: 16_000)
     }
-    do {
-      try await analyzer.finalize(through: through)
-    } catch {
-      emit(["type": "error", "message": "finalize failed: \(error.localizedDescription)"])
+    for analyzer in analyzers {
+      do { try await analyzer.finalize(through: through) }
+      catch { emit(["type": "error", "message": "finalize failed: \(error.localizedDescription)"]) }
     }
   }
 
   func finishThroughEndOfInput() async {
     guard !finished else { return }
     finished = true
-    do {
-      try await analyzer.finalizeAndFinishThroughEndOfInput()
-    } catch {
-      emit(["type": "error", "message": "finish failed: \(error.localizedDescription)"])
+    await withTaskGroup(of: Void.self) { group in
+      for analyzer in analyzers {
+        group.addTask {
+          do { try await analyzer.finalizeAndFinishThroughEndOfInput() }
+          catch { emit(["type": "error", "message": "finish failed: \(error.localizedDescription)"]) }
+        }
+      }
     }
   }
 }
@@ -171,9 +173,11 @@ func transcribe(
     fail("asset not installed: \(localeIdentifier); run prepare before starting", code: 3)
   }
 
-  let transcriber = await makeTranscriber(localeIdentifier: localeIdentifier)
+  let fast = await makeTranscriber(localeIdentifier: localeIdentifier)
+  let accurate = await makeTranscriber(localeIdentifier: localeIdentifier, fast: false)
+  let streams = [("fast", fast), ("accurate", accurate)]
   guard let analyzerFormat = await SpeechAnalyzer.bestAvailableAudioFormat(
-    compatibleWith: [transcriber]
+    compatibleWith: [fast, accurate]
   ) else {
     fail("no compatible analyzer audio format", code: 4)
   }
@@ -186,31 +190,53 @@ func transcribe(
     fail("failed to create audio converter", code: 4)
   }
 
-  let analyzer = SpeechAnalyzer(modules: [transcriber])
-  let controller = FinalizationController(analyzer: analyzer)
-  let (inputs, inputContinuation) = AsyncStream<AnalyzerInput>.makeStream()
+  // Two independent analyzers are necessary: putting both transcribers into
+  // one analyzer makes their reporting settings interfere on macOS 26.4.
+  // Audio is converted once and shared, with no audio replay or Whisper worker.
+  let analyzers = streams.map { SpeechAnalyzer(modules: [$0.1]) }
+  let controller = FinalizationController(analyzers: analyzers)
+  let inputs = streams.map { _ in AsyncStream<AnalyzerInput>.makeStream() }
 
-  let resultsTask = Task {
+  let resultsTasks = streams.map { label, transcriber in Task {
     do {
       for try await result in transcriber.results {
+        if label == "accurate" && !result.isFinal { continue }
         let text = String(result.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
         if text.isEmpty { continue }
-        emit([
+        var event: [String: Any] = [
           "type": result.isFinal ? "final" : "partial",
+          "stream": label,
           "text": text,
           "startMs": milliseconds(result.range.start),
           "endMs": milliseconds(result.range.end),
           "elapsedMs": elapsedMs()
-        ])
+        ]
+        if result.isFinal {
+          let tokens: [[String: Any]] = result.text.runs.compactMap { run in
+            guard let range = run.audioTimeRange else { return nil }
+            return ["text": String(result.text[run.range].characters),
+              "startMs": milliseconds(range.start), "endMs": milliseconds(range.end)]
+          }
+          if label == "fast" { event["tokens"] = tokens }
+          else {
+            // Result.range includes trailing silence. Use actual speech coverage
+            // for the fast-stream barrier, while preserving range for the final.
+            event["contentEndMs"] = tokens.compactMap { $0["endMs"] as? Int }.max()
+              ?? milliseconds(result.range.end)
+          }
+        }
+        emit(event)
       }
     } catch {
-      emit(["type": "error", "message": "results failed: \(error.localizedDescription)"])
+      emit(["type": "error", "message": "\(label) results failed: \(error.localizedDescription)"])
     }
-  }
+  } }
 
   do {
-    try await analyzer.prepareToAnalyze(in: analyzerFormat)
-    try await analyzer.start(inputSequence: inputs)
+    for (index, analyzer) in analyzers.enumerated() {
+      try await analyzer.prepareToAnalyze(in: analyzerFormat)
+      try await analyzer.start(inputSequence: inputs[index].stream)
+    }
   } catch {
     fail("analyzer start failed: \(error.localizedDescription)", code: 5)
   }
@@ -255,7 +281,7 @@ func transcribe(
         }
       }
       analyzerFrames += Int(frames)
-      inputContinuation.yield(AnalyzerInput(buffer: buffer))
+      for input in inputs { input.continuation.yield(AnalyzerInput(buffer: buffer)) }
       if realtime { try? await Task.sleep(nanoseconds: 50_000_000) }
       continue
     }
@@ -293,7 +319,7 @@ func transcribe(
     }
     if outputBuffer.frameLength > 0 {
       analyzerFrames += Int(outputBuffer.frameLength)
-      inputContinuation.yield(AnalyzerInput(buffer: outputBuffer))
+      for input in inputs { input.continuation.yield(AnalyzerInput(buffer: outputBuffer)) }
     }
     if realtime { try? await Task.sleep(nanoseconds: 50_000_000) }
   }
@@ -303,15 +329,17 @@ func transcribe(
   // EOF is the only synthetic end condition. We never generate wall-clock silence:
   // a real audio tap already supplies real silence, while injected/paused streams
   // must not move the analyzer timeline behind the caller's back.
-  inputContinuation.finish()
+  for input in inputs { input.continuation.finish() }
   await controller.finishThroughEndOfInput()
-  await resultsTask.value
+  for task in resultsTasks { await task.value }
   emit([
     "type": "metrics",
     "inputFrames": inputFrames,
     "analyzerFrames": analyzerFrames,
+    "analyzerCount": analyzers.count,
     "elapsedMs": elapsedMs()
   ])
+  emit(["type": "complete"])
 }
 
 let arguments = Array(CommandLine.arguments.dropFirst())

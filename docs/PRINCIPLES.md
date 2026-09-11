@@ -123,8 +123,8 @@ ANTIPATTERNS.md の各エントリ。**「前提」欄が空のエントリを�
 
 | レーン | ローカルモード | クラウドモード | 分離 |
 |---|---|---|---|
-| 聞く・相手ch | `stt-apple` session=`remote`(導入済みexact locale) / 不成立時`whisper-server:8178` | Personal/BYOK=OpenAI Realtime STT(相手ch専用WS) / Commercial=relay `lane=remote` / 非活性は同左の端末内選択へ縮退(S32/S39/S62) | ✅ 専用helper session / cloud provider lane |
-| 聞く・自分ch | `stt-apple` session=`my`(保存済み`selfLanguage`のexact locale) / 不成立時`whisper-server:8179` | Personal/BYOK=OpenAI Realtime STT(自分ch専用WS、同exact hint) / Commercial=relay `lane=my` / 非活性は同左 | ✅ 専用helper session / cloud provider lane |
+| 聞く・相手ch | `stt-apple` session=`remote`(導入済みexact locale、内部の速報/精度優先Analyzerは独立) / 不成立時`whisper-server:8178` | Personal/BYOK=OpenAI Realtime STT(相手ch専用WS) / Commercial=relay `lane=remote` / 非活性は同左の端末内選択へ縮退(S32/S39/S62) | ✅ 専用helper session / cloud provider lane |
+| 聞く・自分ch | `stt-apple` session=`my`(保存済み`selfLanguage`のexact locale、内部構成は相手chと同じ) / 不成立時`whisper-server:8179` | Personal/BYOK=OpenAI Realtime STT(自分ch専用WS、同exact hint) / Commercial=relay `lane=my` / 非活性は同左 | ✅ 専用helper session / cloud provider lane |
 | 逐次通訳・STT | `whisper-server:8179`(**自分chと同一プロセス**。`speak/consecutive.ts`は`language:'auto'`で起動するためS62-1によりApple経路は使わない。exact locale化は未着手) | Personal/BYOK=OpenAI Realtime STT(Speak専用WS) / Commercial=relay mode=`consecutive`, `lane=my` / 非活性はローカル欄と同じ | ⚠️ Whisper縮退時のみ**共用**。下記の前提つき |
 | 字幕翻訳 | `translate-apple` lane=`listen` | Personal/BYOK=OpenAI LLM / Commercial=relay `translation_result`(remote/my) | ✅ S30-3 / S30-9 / S39 |
 | 逐次通訳・翻訳 | `translate-apple` lane=`speak` | Personal/BYOK=OpenAI Rewriter / Commercial=relay mode=`consecutive`, `translation_result(my)` | ✅ S30-9 / S39 |
