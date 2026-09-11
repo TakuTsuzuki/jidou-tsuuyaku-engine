@@ -130,11 +130,11 @@ describe('S63 owner local corpus release gate', () => {
     await inferWav(cfg, 'remote', new Uint8Array(), 'zh')
     expect(vi.mocked(spawn).mock.calls[0][1]).toEqual([
       '-m', model, '--port', String(cfg.ports.remote), '-t', String(evidence.decoder.threads),
-      ...(evidence.decoder.temperatureFallback ? [] : ['--no-fallback']),
       '-bs', String(evidence.decoder.beamSize)
     ])
     const form = fetchMock.mock.calls[2][1].body as FormData
     expect(form.get('temperature')).toBe(String(evidence.decoder.temperature))
+    expect(form.get('temperature_inc')).toBe(evidence.decoder.temperatureFallback ? '0.2' : '0')
     expect(form.get('language')).toBe('zh')
     expect(form.get('response_format')).toBe('verbose_json')
   })

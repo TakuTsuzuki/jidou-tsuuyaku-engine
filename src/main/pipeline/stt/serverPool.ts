@@ -72,7 +72,6 @@ export function ensureServer(cfg: WhisperPoolConfig, channel: WhisperChannel): P
         '-m', cfg.modelPath,
         '--port', String(port),
         '-t', String(cfg.threads),
-        '--no-fallback', // temperature fallback無効(レイテンシ優先)
         '-bs', '1' // greedy(レイテンシ優先)
       ],
       { stdio: ['ignore', 'ignore', 'pipe'] }

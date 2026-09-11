@@ -1,0 +1,488 @@
+{
+  "scope": "Recorded Whisper input diagnosis; added hashes mean clock/CPU are not performance evidence. No text, words, or actual numeric values emitted.",
+  "contentFieldsEmitted": 0,
+  "sourceRuntimeRevision": "99b5720a179944bf18593259e85c16c3ea89d443",
+  "typeOnlyFollowupRevision": "9564caad6a0db0eefee5445795fcc9d31602ec43",
+  "comparisons": [
+    {
+      "channel": "remote",
+      "finalOrdinal": 1,
+      "inputEqual": true,
+      "input": {
+        "startMs": 0,
+        "endMs": 12800,
+        "sampleRate": 16000,
+        "sampleCount": 204800,
+        "voicedSamples": 184800,
+        "pcmSha256": "7351649e3a3cfd037e20f55ea2a236af27806a16c39271635f85e717d7d0d182",
+        "wavSha256": "a2300c1e2029f81033bd0a3a001f75cf86cb7051aa762a197308377240436e6e"
+      },
+      "normalizedOutputEqual": true,
+      "wordSequenceEqual": true,
+      "characters": [
+        173,
+        173
+      ],
+      "words": [
+        31,
+        31
+      ],
+      "numberCounts": [
+        1,
+        1
+      ],
+      "negationCounts": [
+        0,
+        0
+      ]
+    },
+    {
+      "channel": "my",
+      "finalOrdinal": 1,
+      "inputEqual": true,
+      "input": {
+        "startMs": 2740,
+        "endMs": 18200,
+        "sampleRate": 16000,
+        "sampleCount": 247360,
+        "voicedSamples": 177920,
+        "pcmSha256": "db677e9fe1e2b2974fffd4bccd0f4fc3877b046990ca096079edf0ed0a6f07dd",
+        "wavSha256": "85183c340c48cea14fff276d9d3ce383e103a248de218b8ba426d4224b9524c5"
+      },
+      "normalizedOutputEqual": true,
+      "wordSequenceEqual": true,
+      "characters": [
+        95,
+        95
+      ],
+      "words": [
+        6,
+        6
+      ],
+      "numberCounts": [
+        0,
+        0
+      ],
+      "negationCounts": [
+        1,
+        1
+      ]
+    },
+    {
+      "channel": "remote",
+      "finalOrdinal": 2,
+      "inputEqual": true,
+      "input": {
+        "startMs": 12800,
+        "endMs": 25700,
+        "sampleRate": 16000,
+        "sampleCount": 206400,
+        "voicedSamples": 176800,
+        "pcmSha256": "fdbc504b418939ce24598415cd36f6588eb1e325e35029af3d72da47281fa463",
+        "wavSha256": "2692146d8fa59bc741efc41329b63fdbb81bee1c1b172044b998493ce5f8c7e9"
+      },
+      "normalizedOutputEqual": true,
+      "wordSequenceEqual": true,
+      "characters": [
+        144,
+        144
+      ],
+      "words": [
+        21,
+        21
+      ],
+      "numberCounts": [
+        0,
+        0
+      ],
+      "negationCounts": [
+        0,
+        0
+      ]
+    },
+    {
+      "channel": "my",
+      "finalOrdinal": 2,
+      "inputEqual": true,
+      "input": {
+        "startMs": 18200,
+        "endMs": 30440,
+        "sampleRate": 16000,
+        "sampleCount": 195840,
+        "voicedSamples": 121280,
+        "pcmSha256": "82a83e841b789678a37dc92e53a8664422ad38c3ac8f4510ff9459f4caff7372",
+        "wavSha256": "6c825c1891ef17195e4ac3a220fa7fd452b827420454198edd93390f161b977f"
+      },
+      "normalizedOutputEqual": true,
+      "wordSequenceEqual": true,
+      "characters": [
+        67,
+        67
+      ],
+      "words": [
+        3,
+        3
+      ],
+      "numberCounts": [
+        1,
+        1
+      ],
+      "negationCounts": [
+        0,
+        0
+      ]
+    },
+    {
+      "channel": "my",
+      "finalOrdinal": 3,
+      "inputEqual": true,
+      "input": {
+        "startMs": 30440,
+        "endMs": 31940,
+        "sampleRate": 16000,
+        "sampleCount": 24000,
+        "voicedSamples": 10560,
+        "pcmSha256": "5106172865955f9e2040a10ea12e79ca93c326987e84d031fdca7cce8f19be51",
+        "wavSha256": "2f86eebc347ed743ff8f6360a2b2f2e59cdce837fb0ce55ed8dbdd23dd075cb6"
+      },
+      "normalizedOutputEqual": true,
+      "wordSequenceEqual": true,
+      "characters": [
+        4,
+        4
+      ],
+      "words": [
+        1,
+        1
+      ],
+      "numberCounts": [
+        0,
+        0
+      ],
+      "negationCounts": [
+        0,
+        0
+      ]
+    },
+    {
+      "channel": "remote",
+      "finalOrdinal": 3,
+      "inputEqual": true,
+      "input": {
+        "startMs": 25700,
+        "endMs": 34750,
+        "sampleRate": 16000,
+        "sampleCount": 144800,
+        "voicedSamples": 113600,
+        "pcmSha256": "b9836535d11e62c9ad16df76d59ea9ab93af84ec1efe0f485c1c3d10e9091b0f",
+        "wavSha256": "6535f259da1fc43937aca92d6c9eabc0a6cb24db26e1c91b69d07c061620fa25"
+      },
+      "normalizedOutputEqual": false,
+      "wordSequenceEqual": false,
+      "characters": [
+        73,
+        66
+      ],
+      "words": [
+        15,
+        14
+      ],
+      "numberCounts": [
+        1,
+        1
+      ],
+      "negationCounts": [
+        0,
+        0
+      ]
+    },
+    {
+      "channel": "my",
+      "finalOrdinal": 4,
+      "inputEqual": true,
+      "input": {
+        "startMs": 31620,
+        "endMs": 38350,
+        "sampleRate": 16000,
+        "sampleCount": 107680,
+        "voicedSamples": 68320,
+        "pcmSha256": "a6b7a3b7da3f5e2d44ec1f184cd472420b7db534b2dfd2c84f8236eb4588a39e",
+        "wavSha256": "ff784fdc0964ca21ae0727105bd587d12103ca32af6fedd719839b013cce8726"
+      },
+      "normalizedOutputEqual": true,
+      "wordSequenceEqual": true,
+      "characters": [
+        39,
+        39
+      ],
+      "words": [
+        2,
+        2
+      ],
+      "numberCounts": [
+        0,
+        0
+      ],
+      "negationCounts": [
+        0,
+        0
+      ]
+    },
+    {
+      "channel": "remote",
+      "finalOrdinal": 4,
+      "inputEqual": true,
+      "input": {
+        "startMs": 34750,
+        "endMs": 38350,
+        "sampleRate": 16000,
+        "sampleCount": 57600,
+        "voicedSamples": 47200,
+        "pcmSha256": "7e62c6a4b1f1e3de331da9dfc70c16426ec0afff46d7cd0fd327fc42c6e4b33a",
+        "wavSha256": "5bb36bc0ea1f8c2c2d87e8035931c7abeaae615b6a55a3aeb06ea585a928dc80"
+      },
+      "normalizedOutputEqual": true,
+      "wordSequenceEqual": true,
+      "characters": [
+        18,
+        18
+      ],
+      "words": [
+        3,
+        3
+      ],
+      "numberCounts": [
+        0,
+        0
+      ],
+      "negationCounts": [
+        0,
+        0
+      ]
+    }
+  ],
+  "warmResult": {
+    "kind": "replay-result",
+    "diagnosticOnly": true,
+    "releaseQualified": false,
+    "status": "RED",
+    "manifestSha256": "8dacfa9007a46db182532ba459da9574da0ff4f6a8dc68931bd817beb503166b",
+    "scenarios": [
+      {
+        "scenario": "silent-near-end",
+        "status": "RED",
+        "metrics": {
+          "durationMs": 179050,
+          "remoteFrames": 8953,
+          "meFrames": 3581,
+          "remoteAccepted": 17,
+          "meAccepted": 0,
+          "meEchoDropped": 0,
+          "remoteTranslations": 17,
+          "meTranslations": 0,
+          "maxSttFinalLatencyMs": 258.8133339999986,
+          "maxTranslationRequestLatencyMs": 5808.6912500000035,
+          "aecInputFrames": 3581,
+          "aecOutputFrames": 3581,
+          "aecDroppedFrames": 0,
+          "aecProcessingLatencyMs": 4244.489958,
+          "maxCadenceDriftMs": 20.417749999993248,
+          "clockSkewMs": 13.185915999987628,
+          "droppedFrames": 0,
+          "processLeaks": 0,
+          "translationFailures": 0
+        },
+        "digests": {
+          "remoteTranscriptSha256": "d0a8471ac76c240bcf04d1e3f41f8037367d57c0ff8d14e2175492f28b10905a",
+          "meTranscriptSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "remoteTranslationSha256": "054cc2c3afc5a73bd737b9e02728403a8bf795b2283a90f29b022f7f38288345",
+          "meTranslationSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "aecInputSha256": "dbbbaa4b326f3f7555476efe50b0a4140121d8deaf7236672eb93b02cb079268",
+          "meSttInputSha256": "1f7eae6c823f69a00898191d34f071ba7f5dba6504c79813fcbdf1b1ead5d759"
+        }
+      },
+      {
+        "scenario": "double-talk",
+        "status": "RED",
+        "metrics": {
+          "durationMs": 38350,
+          "remoteFrames": 767,
+          "meFrames": 1918,
+          "remoteAccepted": 4,
+          "meAccepted": 4,
+          "meEchoDropped": 0,
+          "remoteTranslations": 4,
+          "meTranslations": 4,
+          "maxSttFinalLatencyMs": 3562.6048330000194,
+          "maxTranslationRequestLatencyMs": 8566.894665999978,
+          "aecInputFrames": 767,
+          "aecOutputFrames": 767,
+          "aecDroppedFrames": 0,
+          "aecProcessingLatencyMs": 769.7575829999987,
+          "maxCadenceDriftMs": 73.80537499999627,
+          "clockSkewMs": 0.5310410000092816,
+          "droppedFrames": 0,
+          "processLeaks": 0,
+          "translationFailures": 0
+        },
+        "digests": {
+          "remoteTranscriptSha256": "592049144cecf4b13bf99e05713de2669ff788b0a963e3b60311598e6f4009f1",
+          "meTranscriptSha256": "0cf3ddeedcd9951bb8416cf53ba5748266d69ea37722702fb67749861beadee2",
+          "remoteTranslationSha256": "d7549f3494884a6600dda433de24fea01b2d7db4d64ecbcee3be8c98d78d3b53",
+          "meTranslationSha256": "b3bf390280bbf9c08394d4757f131238f0d9ad2f3d681b88000977f7797aad5e",
+          "aecInputSha256": "44672aa8fcd3377269499746fd0d906df36bc6566b069a38bdae413a72d3f883",
+          "meSttInputSha256": "c27a0851673dcad77321be7c69af42c8625057c9ec6e39ee1e90901bf25aef05"
+        }
+      }
+    ]
+  },
+  "coldResult": {
+    "kind": "replay-result",
+    "diagnosticOnly": true,
+    "releaseQualified": false,
+    "status": "RED",
+    "manifestSha256": "8dacfa9007a46db182532ba459da9574da0ff4f6a8dc68931bd817beb503166b",
+    "scenarios": [
+      {
+        "scenario": "double-talk",
+        "status": "RED",
+        "metrics": {
+          "durationMs": 38350,
+          "remoteFrames": 767,
+          "meFrames": 1918,
+          "remoteAccepted": 4,
+          "meAccepted": 4,
+          "meEchoDropped": 0,
+          "remoteTranslations": 4,
+          "meTranslations": 4,
+          "maxSttFinalLatencyMs": 3775.4447500000024,
+          "maxTranslationRequestLatencyMs": 9255.687792000004,
+          "aecInputFrames": 767,
+          "aecOutputFrames": 767,
+          "aecDroppedFrames": 0,
+          "aecProcessingLatencyMs": 801.6745410000001,
+          "maxCadenceDriftMs": 127.5939170000056,
+          "clockSkewMs": 14.295208999999886,
+          "droppedFrames": 0,
+          "processLeaks": 0,
+          "translationFailures": 0
+        },
+        "digests": {
+          "remoteTranscriptSha256": "1996c269723d636445a508fb6532b3e6f8c205049be57912e7ae07bfe2e63d37",
+          "meTranscriptSha256": "0cf3ddeedcd9951bb8416cf53ba5748266d69ea37722702fb67749861beadee2",
+          "remoteTranslationSha256": "a0a0e79882f538dbf021fba9821921d3c6e1f18b1800a73f1cf9fe7cdea18e9a",
+          "meTranslationSha256": "b3bf390280bbf9c08394d4757f131238f0d9ad2f3d681b88000977f7797aad5e",
+          "aecInputSha256": "44672aa8fcd3377269499746fd0d906df36bc6566b069a38bdae413a72d3f883",
+          "meSttInputSha256": "c27a0851673dcad77321be7c69af42c8625057c9ec6e39ee1e90901bf25aef05"
+        }
+      }
+    ]
+  },
+  "whisperBinaryLineage": [
+    {
+      "path": "vendor/whisper.cpp/build/bin/libggml-metal.0.18.1.dylib",
+      "sha256": "2c919307161215e00ccb487ab370b7f1fded09aef4e5129775d3a253bef1d2c0",
+      "matchesInstalledEc2": true
+    },
+    {
+      "path": "vendor/whisper.cpp/build/bin/libggml.0.18.1.dylib",
+      "sha256": "b91b230539b56af326939074a1ea49dead5a2a98bcfd98788106ca9fd2756e9f",
+      "matchesInstalledEc2": true
+    },
+    {
+      "path": "vendor/whisper.cpp/build/bin/libggml-cpu.0.18.1.dylib",
+      "sha256": "082e4b0f973dd7eb7c32d745881984dd7f83216e757880d251f0f99a2127888b",
+      "matchesInstalledEc2": true
+    },
+    {
+      "path": "vendor/whisper.cpp/build/bin/libggml-blas.0.18.1.dylib",
+      "sha256": "f2ad0f5e487f6fe2f7131fa19c90fd903422f2288386f03b85e811bb34d1b837",
+      "matchesInstalledEc2": true
+    },
+    {
+      "path": "vendor/whisper.cpp/build/bin/libggml.dylib",
+      "sha256": "b91b230539b56af326939074a1ea49dead5a2a98bcfd98788106ca9fd2756e9f",
+      "matchesInstalledEc2": true
+    },
+    {
+      "path": "vendor/whisper.cpp/build/bin/libggml.0.dylib",
+      "sha256": "b91b230539b56af326939074a1ea49dead5a2a98bcfd98788106ca9fd2756e9f",
+      "matchesInstalledEc2": true
+    },
+    {
+      "path": "vendor/whisper.cpp/build/bin/whisper-cli",
+      "sha256": "34d676b01e0fb80b5668e1a5131165e43554a499d98b9b0f9fc5296188ff49ec",
+      "matchesInstalledEc2": true
+    },
+    {
+      "path": "vendor/whisper.cpp/build/bin/libggml-base.dylib",
+      "sha256": "4b681dd242fab58bfb95ba126950ec15d6d078033a19a8eb37a90f7b10ee75cc",
+      "matchesInstalledEc2": true
+    },
+    {
+      "path": "vendor/whisper.cpp/build/bin/libwhisper.1.9.2.dylib",
+      "sha256": "8c81f1ddcd890357603bdfde5302c4042bba0f1a395ed508455d84dd44dd26ad",
+      "matchesInstalledEc2": true
+    },
+    {
+      "path": "vendor/whisper.cpp/build/bin/libggml-blas.dylib",
+      "sha256": "f2ad0f5e487f6fe2f7131fa19c90fd903422f2288386f03b85e811bb34d1b837",
+      "matchesInstalledEc2": true
+    },
+    {
+      "path": "vendor/whisper.cpp/build/bin/libggml-metal.0.dylib",
+      "sha256": "2c919307161215e00ccb487ab370b7f1fded09aef4e5129775d3a253bef1d2c0",
+      "matchesInstalledEc2": true
+    },
+    {
+      "path": "vendor/whisper.cpp/build/bin/libggml-cpu.dylib",
+      "sha256": "082e4b0f973dd7eb7c32d745881984dd7f83216e757880d251f0f99a2127888b",
+      "matchesInstalledEc2": true
+    },
+    {
+      "path": "vendor/whisper.cpp/build/bin/whisper-server",
+      "sha256": "c1ed93f78bc61c9afaad5809059affb1cf15ff542521eeb07749e48c2a63d998",
+      "matchesInstalledEc2": true
+    },
+    {
+      "path": "vendor/whisper.cpp/build/bin/libggml-metal.dylib",
+      "sha256": "2c919307161215e00ccb487ab370b7f1fded09aef4e5129775d3a253bef1d2c0",
+      "matchesInstalledEc2": true
+    },
+    {
+      "path": "vendor/whisper.cpp/build/bin/libwhisper.dylib",
+      "sha256": "8c81f1ddcd890357603bdfde5302c4042bba0f1a395ed508455d84dd44dd26ad",
+      "matchesInstalledEc2": true
+    },
+    {
+      "path": "vendor/whisper.cpp/build/bin/libwhisper.1.dylib",
+      "sha256": "8c81f1ddcd890357603bdfde5302c4042bba0f1a395ed508455d84dd44dd26ad",
+      "matchesInstalledEc2": true
+    },
+    {
+      "path": "vendor/whisper.cpp/build/bin/libggml-base.0.18.1.dylib",
+      "sha256": "4b681dd242fab58bfb95ba126950ec15d6d078033a19a8eb37a90f7b10ee75cc",
+      "matchesInstalledEc2": true
+    },
+    {
+      "path": "vendor/whisper.cpp/build/bin/libggml-base.0.dylib",
+      "sha256": "4b681dd242fab58bfb95ba126950ec15d6d078033a19a8eb37a90f7b10ee75cc",
+      "matchesInstalledEc2": true
+    },
+    {
+      "path": "vendor/whisper.cpp/build/bin/libggml-blas.0.dylib",
+      "sha256": "f2ad0f5e487f6fe2f7131fa19c90fd903422f2288386f03b85e811bb34d1b837",
+      "matchesInstalledEc2": true
+    },
+    {
+      "path": "vendor/whisper.cpp/build/bin/jido-whisper-release-assets.json",
+      "sha256": "37b8190b66b93723940bb01e5ea123ef1bcc5aec180c383708a11df95619cf30",
+      "matchesInstalledEc2": true
+    },
+    {
+      "path": "vendor/whisper.cpp/build/bin/libggml-cpu.0.dylib",
+      "sha256": "082e4b0f973dd7eb7c32d745881984dd7f83216e757880d251f0f99a2127888b",
+      "matchesInstalledEc2": true
+    }
+  ]
+}

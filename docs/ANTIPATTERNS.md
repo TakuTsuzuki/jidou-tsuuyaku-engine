@@ -215,6 +215,16 @@ fetch開始を同期実行するため、同じbatchの他レーン受付を遅�
 同offsetのsendAudio開始時刻差であり、当該ピークの原因までは特定していない。
 性能と既存clock基準の受入は同条件の実再生で確認し、計測や閾値の変更で合格させない。
 
+### 解析されるだけの無効flagを実効設定と見なす（2026-09-11）
+
+同梱whisper-server v1.9.2の`--no-fallback`は宣言・help・parseだけで推論へ反映されず、
+未指定のHTTP `temperature_inc`は既定0.2のままdecoderへ渡る。
+低信頼時は温度を上げて再認識し、decoder 0の乱数状態が次のrequestへ持ち越される。
+no_contextが消すのはprompt履歴であり、この状態ではない。
+各postへ`temperature_inc=0`を明示し、効かない起動flagを除去する。初回とtransport再試行の
+実multipartで検証する。旧reportの`temperatureFallback:false`は起動意図だけだった。
+応答のtemperatureも開始温度なので、再試行されなかった証明に使わない。
+
 ---
 
 ## AP-04

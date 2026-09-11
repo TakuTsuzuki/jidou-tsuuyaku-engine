@@ -1096,3 +1096,34 @@ PCM連結遅延後も必須local E2Eの全項目PASS（`/tmp/whisper-pcm-defer-l
 追加診断は各finalのPCM/WAV SHA、音声時刻、正規化本文全体/語列のSHA、文字種・数字・否定の個数だけを出す。
 短い数字列や否定語列のhashは復元可能性を考慮して出力しない。本文や実際の単語・数字はプロセスメモリから出さない。
 診断hashの追加負荷があるため、そこで得たclock/CPUをrelease性能の合格へ読み替えない。
+
+### 無効なWhisper起動flagと温度再試行の実効修正
+
+追加の[入力比較](../../test-results/runtime-audio/recorded-whisper-input-comparison-20260911.json)では、
+cold doubleとsilent処理後のdoubleで8確定区間のPCM/WAV SHA・時刻・sample数が全一致した。
+remoteの3区間目だけ出力が73文字/15語対66文字/14語となり、大小文字・句読点だけの差でもなかった。
+他7区間は一致した。coldのSTT/翻訳全体digestは既存集合に一致。音声を渡す区間の破壊とは分離できた。
+
+同梱server.cppを独立に追跡すると、`no_fallback`は宣言/help/parseだけで推論に使われていなかった。
+`temperature_inc`既定0.2がwparamsへ渡り、coreは低logprob等で温度を上げて再認識する。
+decoder 0の乱数seedはstate作成時だけで、request間に持ち越される。no_contextはprompt履歴のみを消す。
+これは先行partial/finalが同一PCMの後続出力を変え得る具体的経路である。
+実測で当該区間の内部温度は未観測なので、原因の最終確認は修正後の同一録音へ残す。
+
+修正は毎回のHTTP multipartへ`temperature_inc=0`を追加し、未使用の起動flagを除去するだけ。
+既存のtemperature=0、greedy、モデル、入力、cadenceは変えない。初回とtransport retry両方の
+実送信multipartの反例RED→GREEN、関連30 tests・型検査PASS。
+`/tmp/whisper-temperature-fallback-{red,focused-green}.log`。
+過去証跡の`temperatureFallback:false`は起動意図であり、実効状態の証明ではなかったと訂正する。
+過去ファイルの値を書き換えず、この制約を伴う履歴として保持する。
+
+全体回帰は290 filesのうち289 PASS、唯一の失敗は旧gate testが無効起動flagの存在を
+実効設定の証拠として要求していたことだった。実際のHTTP temperature_incと記録decoderの
+対応へ直し、gate/Whisper client/server poolの17 testsを再実行してPASS。
+他2771 testsは全体実行でPASS、既存skip7。
+`/tmp/whisper-temperature-final-full-tests.log`、`/tmp/whisper-temperature-oracle-green.log`。
+独立レビューでもno_fallback未使用、温度列生成、温度上昇時の乱数利用・request間持越しを確認し、
+HTTP設定修正へ反証なし。冗長なbeam/best_of設定やモデル変更は加えていない。
+
+温度再試行を実効で無効化した後も、必須local E2Eの全項目PASS。
+`/tmp/whisper-temperature-local-e2e.log`。このsourceを固定して全録音gateへ戻す。

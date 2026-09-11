@@ -36,6 +36,8 @@ export async function inferWav(
     // verbose_jsonで検出言語も受け取る(実測+数ms。言語混在会議の要)
     form.append('response_format', 'verbose_json')
     form.append('temperature', '0')
+    // The bundled server parses --no-fallback but only temperature_inc reaches the decoder.
+    form.append('temperature_inc', '0')
     form.append('language', language)
     return fetch(`http://127.0.0.1:${port}/inference`, {
       method: 'POST',
