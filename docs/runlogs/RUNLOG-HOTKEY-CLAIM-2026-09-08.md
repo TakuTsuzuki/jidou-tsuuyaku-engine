@@ -481,7 +481,7 @@ HALは連続区間を渡していたが、client940の15,780framesだけ受付�
 driver修復は0.1.3/build4 `eb9262f`に固定した。HAL装置全体のI/O世代と個別contextの
 資格診断を分け、正常な分割full-mixを受け付ける。PCM入力検証、mute、absolute frame tag、
 clockとrelease/acquireは維持した。境界4件のRED→GREEN、lastStop timeoutを含む50 Rust tests、
-SDK実ABI、独立レビューの証跡はdriver [VERIFICATION §14](../../../drivers/docs/VERIFICATION.md#14-2026-09-10ローカル修復の実機到達点)が所有する。
+SDK実ABI、独立レビューの証跡はdriver [VERIFICATION §14・修復時の固定版](https://github.com/TakuTsuzuki/jidou-tsuuyaku-drivers/blob/dff6beadc736d26b181aa8f3d0404d56aa47d0cc/docs/VERIFICATION.md#14-2026-09-10ローカル修復の実機到達点)が所有する。
 
 engine `df734c3`の全体回帰は、通常実行権限で274 files / 2,550 tests PASS、7 skips。
 残るpackaging 2件は期待版4に対して旧素材3だったため失敗した。canonicalなdriver `eb9262f`から
