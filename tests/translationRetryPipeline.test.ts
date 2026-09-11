@@ -37,6 +37,9 @@ import { resetLlmMock } from './helpers/llmMock'
 import { resetSettingsMock } from './helpers/settingsMock'
 import { ListenPipeline } from '../src/main/listen'
 import { config } from '../src/main/config'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { getLlm } from './helpers/llmMock'
 
 async function flush(): Promise<void> {
   for (let i = 0; i < 12; i++) await Promise.resolve()
@@ -82,6 +85,74 @@ function replayRenderer(send: ReturnType<typeof vi.fn>): TranscriptSegment[] {
   }
   return segments
 }
+
+describe('S60-8 standalone speech records', () => {
+  it('opens a separate journal without capture, retaining failed source and its explicit retry', async () => {
+    const send = vi.fn()
+    const pipeline = new ListenPipeline(() => ({ webContents: { send } }) as unknown as BrowserWindow)
+    await flush()
+    await pipeline.start({ myLang: 'zh', meetingLang: 'en' })
+    const previousDir = pipeline.currentSessionDir()!
+    pipeline.addSpeakSegment('old-meeting-speech', '旧会議の原文', 'old meeting source')
+    await pipeline.stop()
+    const previousJournal = readFileSync(join(previousDir, 'segments.jsonl'), 'utf8')
+    const captureCount = listenSessions.length
+
+    pipeline.prepareStandaloneSpeech()
+    const speechDir = pipeline.currentSessionDir()!
+    expect(speechDir).not.toBe(previousDir)
+    expect(pipeline.getStore().finalSegments()).toEqual([])
+    expect(send).toHaveBeenCalledWith(IPC.M2R.TRANSCRIPT_REMOVE, { id: 'old-meeting-speech' })
+    expect(pipeline.getStatus().listening).toBe(false)
+    expect(pipeline.aiAudioTarget()).toBeNull()
+    pipeline.addSpeakSegment('standalone-failed', '请确认日程。', '', undefined, undefined, {
+      kind: 'failed', reason: 'dependency-unavailable', retryable: true
+    })
+    pipeline.prepareStandaloneSpeech()
+    expect(pipeline.currentSessionDir()).toBe(speechDir)
+    expect(pipeline.getStore().finalSegments()).toHaveLength(1)
+    expect(pipeline.retryTranslation({ segmentId: 'standalone-failed', lang: 'en' })).toMatchObject({ kind: 'retry' })
+    await flush()
+    expect(pipeline.getStore().finalSegments()[0].translations?.en).toBe('en訳:请确认日程。')
+    expect(listenSessions).toHaveLength(captureCount)
+    expect(pipeline.refreshLiveMinutesNow()).toBe(false)
+    getLlm.mockClear()
+    await pipeline.stop()
+    expect(getLlm).not.toHaveBeenCalled()
+    expect(pipeline.currentSessionDir()).toBeNull()
+    expect(readFileSync(join(previousDir, 'segments.jsonl'), 'utf8')).toBe(previousJournal)
+    const speechJournal = readFileSync(join(speechDir, 'segments.jsonl'), 'utf8')
+    expect(speechJournal).toContain('standalone-failed')
+    expect(speechJournal).toContain('请确认日程。')
+    expect(speechJournal).toContain('en訳:请确认日程。')
+    expect(speechJournal).not.toContain('old-meeting-speech')
+    expect(readFileSync(join(speechDir, 'transcript.md'), 'utf8')).toContain('请确认日程。')
+  })
+
+  it('direct meeting start closes the standalone journal before resetting the new meeting', async () => {
+    const pipeline = new ListenPipeline(() => null)
+    await flush()
+    pipeline.prepareStandaloneSpeech()
+    const speechDir = pipeline.currentSessionDir()!
+    pipeline.addSpeakSegment('standalone-source', '独立発話', 'standalone speech')
+    await pipeline.start({ myLang: 'ja', meetingLang: 'en' })
+    expect(pipeline.hasStandaloneSpeech()).toBe(false)
+    expect(pipeline.currentSessionDir()).not.toBe(speechDir)
+    expect(pipeline.getStore().finalSegments()).toEqual([])
+    expect(readFileSync(join(speechDir, 'segments.jsonl'), 'utf8')).toContain('standalone-source')
+    expect(readFileSync(join(speechDir, 'transcript.md'), 'utf8')).toContain('独立発話')
+    await pipeline.stop()
+  })
+
+  it('does not reopen speech admission while its previous journal is still stopping', async () => {
+    const pipeline = new ListenPipeline(() => null)
+    await flush()
+    pipeline.prepareStandaloneSpeech()
+    const stopping = pipeline.stop()
+    expect(() => pipeline.prepareStandaloneSpeech()).toThrow('meeting-cleanup-pending')
+    await stopping
+  })
+})
 
 describe('S66-2 失敗した訳の一操作再試行(listen lane)', () => {
   it('failedのsegment×言語だけを同じlane・同じ言語で再投入し、画面はfailed→queued→doneを辿る(zh→ja)', async () => {

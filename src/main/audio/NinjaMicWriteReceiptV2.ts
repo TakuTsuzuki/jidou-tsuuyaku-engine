@@ -65,8 +65,9 @@ export function decodeNinjaMicWriteReceiptV2(bytes: Uint8Array): NinjaMicWriteRe
     payloadByteCount: view.getBigUint64(72, true),
     payloadSha256: hex(bytes.subarray(80, 112))
   }
+  // Client ID zero is reserved for HAL host requests, never an app IO client.
   if (view.getUint32(20, true) !== 0 || receipt.ownerClientId === 0 || receipt.ownerGeneration === 0 ||
-    receipt.ownerProcessId === 0 || receipt.helperGeneration === 0n || receipt.routeSequence === 0n ||
+    receipt.ownerProcessId <= 0 || receipt.helperGeneration === 0n || receipt.routeSequence === 0n ||
     receipt.descriptorSequence === 0n || receipt.descriptorEndFrameCursor <= receipt.descriptorStartFrameCursor ||
     receipt.observedCommittedFrameCounter !== receipt.descriptorEndFrameCursor ||
     receipt.payloadByteCount === 0n || /^0+$/u.test(receipt.payloadSha256)) throw new Error('nmwr-v2-invariant')

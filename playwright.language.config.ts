@@ -8,6 +8,7 @@ export default defineConfig({
     'commercialHeaderUx.e2e.ts',
     'transcriptDisplay.e2e.ts',
     'captionRail.e2e.ts',
+    'shortcuts.e2e.ts',
     'meetingActivity.e2e.ts',
     'meetingIdle.e2e.ts',
     'liveMinutesUsability.e2e.ts',

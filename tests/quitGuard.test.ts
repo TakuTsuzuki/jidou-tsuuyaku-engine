@@ -76,7 +76,9 @@ describe('S30-11 終了処理の期限とexitの一意性', () => {
     const handler = source.slice(source.indexOf("app.on('before-quit'"))
     expect(handler.indexOf('if (quitExitAuthorized) return')).toBeLessThan(handler.indexOf('e.preventDefault()'))
     expect(handler.indexOf('if (quitCleanupStarted) return')).toBeLessThan(handler.indexOf('guardedQuit({'))
-    expect(handler.indexOf('guardedQuit({')).toBeLessThan(handler.indexOf('globalShortcut.unregisterAll()'))
+    // The native shortcut owner replaced Electron's globalShortcut registry.
+    // Arm the quit deadline before its disposer enters a native boundary.
+    expect(handler.indexOf('guardedQuit({')).toBeLessThan(handler.indexOf('ui.stopFn?.()'))
     expect(handler).toContain(`exit: () => {
       quitExitAuthorized = true
       // At this point cleanup has completed or the 8s deadline has fired.

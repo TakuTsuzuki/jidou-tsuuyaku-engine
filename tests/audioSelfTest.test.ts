@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runVirtualMicSelfTest, selfTestTonePcm } from '../src/main/audioSelfTest'
 
 /**
@@ -7,13 +7,17 @@ import { runVirtualMicSelfTest, selfTestTonePcm } from '../src/main/audioSelfTes
  * ネイティブ再生(audio-play)+ネイティブ取込(audio-feed)による同等検証へ置換した。
  */
 
-function makeDeps(devices: Array<{ name: string; inputs: number; outputs: number }>): {
+function makeDeps(devices: Array<{ name: string; inputs: number; outputs: number }>, playerReadyOnStart = true): {
   deps: Parameters<typeof runVirtualMicSelfTest>[0]
   playerStarts: string[]
   feedStarts: string[]
   written: Buffer[]
   emitReady(): void
+  emitPlayerReady(): void
   emitError(message: string): void
+  emitPlayerError(message: string): void
+  emitPlayerExit(): void
+  emitExit(): void
   emitFrame(frame: ArrayBuffer): void
 } {
   const playerStarts: string[] = []
@@ -23,19 +27,34 @@ function makeDeps(devices: Array<{ name: string; inputs: number; outputs: number
     onFrame(frame: ArrayBuffer): void
     onReady?(): void
     onError(message: string): void
+    onExit(info: { reason: string; uptimeMs: number }): void
   } | null = null
+  let playerError: ((message: string) => void) | undefined
+  let playerExit: ((info: { reason: string }) => void) | undefined
+  let playerReady: (() => void) | undefined
   return {
     playerStarts,
     feedStarts,
     written,
     emitReady: () => feedHandlers?.onReady?.(),
+    emitPlayerReady: () => playerReady?.(),
     emitError: (message) => feedHandlers?.onError(message),
+    emitPlayerError: (message) => playerError?.(message),
+    emitPlayerExit: () => playerExit?.({ reason: 'SIGKILL' }),
+    emitExit: () => feedHandlers?.onExit({ reason: 'device-lost', uptimeMs: 10 }),
     emitFrame: (frame) => feedHandlers?.onFrame(frame),
     deps: {
       deviceStatus: async () => ({ devices, defaultInput: 'mic' }),
       virtualMicCandidates: ['NinjaMic 16ch', 'BlackHole 16ch'],
-      createPlayer: () => ({
-        start: (device: string) => playerStarts.push(device),
+      createPlayer: (handlers) => {
+        playerError = handlers.onError
+        playerExit = handlers.onExit
+        playerReady = handlers.onReady
+        return {
+        start: (device: string) => {
+          playerStarts.push(device)
+          if (playerReadyOnStart) playerReady?.()
+        },
         write: (frame: ArrayBuffer | Buffer) => {
           written.push(Buffer.isBuffer(frame) ? frame : Buffer.from(frame))
           return { kind: 'admitted' as const, backpressured: false }
@@ -43,7 +62,7 @@ function makeDeps(devices: Array<{ name: string; inputs: number; outputs: number
         end: () => {},
         abort: () => {},
         isRunning: () => true
-      }),
+      } },
       createFeed: (handlers) => {
         feedHandlers = handlers as typeof feedHandlers
         return {
@@ -63,6 +82,76 @@ const vmicDevices = [
 ]
 
 describe('S6-7 runVirtualMicSelfTest(main所有のループバック自己診断)', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it('再生helperの起動が観測窓を超えても実ready後からトーンを観測する', async () => {
+    vi.useFakeTimers()
+    const h = makeDeps(vmicDevices, false)
+    h.deps.readyTimeoutMs = 2_000
+    h.deps.listenMs = 900
+    const settled = vi.fn()
+    const result = runVirtualMicSelfTest(h.deps).then(settled)
+    await vi.advanceTimersByTimeAsync(0)
+    h.emitReady()
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(settled).not.toHaveBeenCalled()
+    expect(h.written).toHaveLength(0)
+    h.emitPlayerReady()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.written).toHaveLength(1)
+    h.emitFrame(new Int16Array(160).fill(5_000).buffer)
+    await vi.advanceTimersByTimeAsync(900)
+    await result
+    expect(settled).toHaveBeenCalledExactlyOnceWith('ok')
+  })
+
+  it('再生helperが永続未準備なら有界にunavailableとし、遅着readyで送信しない', async () => {
+    vi.useFakeTimers()
+    const h = makeDeps(vmicDevices, false)
+    const result = runVirtualMicSelfTest(h.deps)
+    await vi.advanceTimersByTimeAsync(0)
+    h.emitReady()
+    await vi.advanceTimersByTimeAsync(20)
+    await expect(result).resolves.toBe('unavailable')
+    h.emitPlayerReady()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.written).toHaveLength(0)
+  })
+
+  it.each(['emitError', 'emitPlayerError', 'emitExit', 'emitPlayerExit'] as const)('%s: 再生準備中の失敗は遅着readyで成功に戻らない', async failure => {
+    vi.useFakeTimers()
+    const h = makeDeps(vmicDevices, false)
+    const result = runVirtualMicSelfTest(h.deps)
+    await vi.advanceTimersByTimeAsync(0)
+    h.emitReady()
+    await vi.advanceTimersByTimeAsync(0)
+    h[failure]('audio device failed')
+    h.emitPlayerReady()
+    await vi.advanceTimersByTimeAsync(20)
+    await expect(result).resolves.toBe('unavailable')
+    expect(h.written).toHaveLength(0)
+  })
+
+  it('診断トーンを送る前に届いた音声を診断成功へ流用しない', async () => {
+    const h = makeDeps(vmicDevices)
+    const result = runVirtualMicSelfTest(h.deps)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    h.emitFrame(new Int16Array(160).fill(5_000).buffer)
+    h.emitReady()
+    await expect(result).resolves.toBe('no-signal')
+  })
+
+  it.each(['emitError', 'emitPlayerError', 'emitExit', 'emitPlayerExit'] as const)('%s: 受信後でも診断途中の失敗を成功にしない', async (failure) => {
+    const h = makeDeps(vmicDevices)
+    const result = runVirtualMicSelfTest(h.deps)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    h.emitReady()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    h.emitFrame(new Int16Array(160).fill(5_000).buffer)
+    h[failure]('audio device failed')
+    await expect(result).resolves.toBe('unavailable')
+  })
+
   it('テストトーンを仮想マイク出力へ再生し、同じ仮想マイク入力で受信できたらok', async () => {
     const h = makeDeps(vmicDevices)
     const resultPromise = runVirtualMicSelfTest(h.deps)
@@ -97,6 +186,7 @@ describe('S6-7 runVirtualMicSelfTest(main所有のループバック自己診断
     const resultPromise = runVirtualMicSelfTest(h.deps)
     await new Promise((resolve) => setTimeout(resolve, 0))
     h.emitReady()
+    await new Promise(resolve => setTimeout(resolve, 0))
     h.emitFrame(new Int16Array(160).fill(96).buffer as ArrayBuffer)
     await expect(resultPromise).resolves.toBe('ok')
   })

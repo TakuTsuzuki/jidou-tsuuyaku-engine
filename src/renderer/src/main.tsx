@@ -1,5 +1,6 @@
 import { uiText } from '@shared/uiLanguage'
 import { MeetingActivityBar } from './components/MeetingActivityBar'
+import { SpeakingAssist } from './components/SpeakingAssist'
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { App } from './App'
@@ -19,6 +20,8 @@ import { UiLanguageProvider, resolveUiLanguage, useUiLanguage } from './language
  * 「壊れても見えて・再読み込みできる」ための境界は表示専用として残す。
  */
 const activitySurface = new URLSearchParams(window.location.search).get('surface') === 'activity'
+const speakingAssistSurface = new URLSearchParams(window.location.search).get('surface') === 'speak-assist'
+if (speakingAssistSurface) document.documentElement.classList.add('speaking-assist-surface')
 if (activitySurface) document.documentElement.classList.add('activity-surface')
 const captionSurface = new URLSearchParams(window.location.search).get('surface') === 'caption'
 const systemUiLanguage = resolveUiLanguage('system', navigator.language || 'en-US')
@@ -27,11 +30,11 @@ function SurfaceContent(): React.JSX.Element {
   const uiLanguage = useUiLanguage()
   return (
     <ErrorBoundary
-      label={captionSurface ? uiLanguage.text('字幕', 'Captions') : uiLanguage.text('コクピット', 'Cockpit')}
+      label={speakingAssistSurface ? uiLanguage.text('発話アシスト', 'Speaking Assist') : captionSurface ? uiLanguage.text('字幕', 'Captions') : uiLanguage.text('コクピット', 'Cockpit')}
       language={uiLanguage.language}
       onRecover={() => window.location.reload()}
     >
-      {activitySurface ? <MeetingActivityBar /> : captionSurface ? (
+      {speakingAssistSurface ? <SpeakingAssist /> : activitySurface ? <MeetingActivityBar /> : captionSurface ? (
         <CaptionRail />
       ) : (
         <LanguagePreferencesProvider>
@@ -45,7 +48,7 @@ function SurfaceContent(): React.JSX.Element {
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <ErrorBoundary
-      label={activitySurface ? (uiText(systemUiLanguage, '議事録', 'Meeting capture')) : captionSurface ? (uiText(systemUiLanguage, '字幕', 'Captions')) : (uiText(systemUiLanguage, 'コクピット', 'Cockpit'))}
+      label={speakingAssistSurface ? uiText(systemUiLanguage, '発話アシスト', 'Speaking Assist') : activitySurface ? (uiText(systemUiLanguage, '議事録', 'Meeting capture')) : captionSurface ? (uiText(systemUiLanguage, '字幕', 'Captions')) : (uiText(systemUiLanguage, 'コクピット', 'Cockpit'))}
       language={systemUiLanguage}
       onRecover={() => window.location.reload()}
     >

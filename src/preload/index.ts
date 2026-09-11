@@ -16,6 +16,7 @@ import type {
 } from '@shared/types'
 import type { MinutesDetail } from '@shared/minutesDetail'
 import type { TranslationRetryResult } from '@shared/translationRetry'
+import type { ShortcutAction, ShortcutBinding, ShortcutSnapshot, ShortcutUpdateResult } from '@shared/shortcuts'
 import type { HistoryBatchCommand, HistoryBatchResult, HistoryContextTarget, HistoryListData, HistorySessionData } from '@shared/history'
 import type {
   LanguagePreferencesCommand,
@@ -44,6 +45,13 @@ function invokeLanguagePreferencesWithTimeout<T>(
 
 /** rendererへ公開するAPI。チャンネルはIPC定数のみ許可 */
 const api = {
+  getShortcuts: (): Promise<ShortcutSnapshot> => ipcRenderer.invoke(IPC.R2M.SHORTCUTS_GET),
+  setShortcut: (action: ShortcutAction, binding: ShortcutBinding): Promise<ShortcutUpdateResult> => ipcRenderer.invoke(IPC.R2M.SHORTCUTS_SET, { action, binding }),
+  beginShortcutCapture: (): Promise<{ token: string }> => ipcRenderer.invoke(IPC.R2M.SHORTCUT_CAPTURE_BEGIN),
+  endShortcutCapture: (token: string): Promise<void> => ipcRenderer.invoke(IPC.R2M.SHORTCUT_CAPTURE_END, token),
+  setLaunchAtLogin: (enabled: boolean): Promise<ShortcutUpdateResult> => ipcRenderer.invoke(IPC.R2M.SHORTCUT_LOGIN_SET, enabled),
+  speakAssistShow: (): Promise<void> => ipcRenderer.invoke(IPC.R2M.SPEAK_ASSIST_SHOW),
+  speakCancel: (): Promise<void> => ipcRenderer.invoke(IPC.R2M.SPEAK_CANCEL),
   // S33-4a: sendMicAudio/sendDebugVmicAudioは撤去(マイク取込・仮想マイク観測録音とも
   // main所有のネイティブセッションへ移設。マイクPCMはIPC境界を渡らない)
   // S33-4b: sendDebugTxAudio/speakPlaybackDone/reportAudioFlowも撤去(再生とsink選択が
@@ -174,7 +182,27 @@ const api = {
  * the BrowserWindow-owned argument limits the caption renderer to read-only
  * display state and surface commands.
  */
+const speakingAssistApi = {
+  getUiLanguage: (): Promise<SafeSettings['uiLanguage']> => ipcRenderer.invoke(IPC.R2M.UI_LANGUAGE_GET),
+  getStatus: api.getStatus,
+  getSpeakState: api.getSpeakState,
+  getShortcuts: api.getShortcuts,
+  languagePreferencesSnapshot: api.languagePreferencesSnapshot,
+  speakPtt: api.speakPtt,
+  speakCancel: api.speakCancel,
+  openMain: api.captionOpenMain,
+  close: (): Promise<void> => ipcRenderer.invoke(IPC.R2M.SPEAK_ASSIST_CLOSE),
+  on: (channel: string, listener: (...args: unknown[]) => void) => {
+    const allowed: string[] = [IPC.M2R.STATUS, IPC.M2R.SPEAK_STATE, IPC.M2R.UI_LANGUAGE_CHANGED,
+      IPC.M2R.LANGUAGE_PREFERENCES_SNAPSHOT, IPC.M2R.SHORTCUTS_CHANGED]
+    if (!allowed.includes(channel)) throw new Error('unknown speaking-assist channel')
+    return api.on(channel, listener)
+  }
+}
+export type SpeakingAssistApi = typeof speakingAssistApi
+
 const captionApi = {
+  getShortcuts: api.getShortcuts,
   getUiLanguage: (): Promise<SafeSettings['uiLanguage']> => ipcRenderer.invoke(IPC.R2M.UI_LANGUAGE_GET),
   getStatus: (): Promise<AppStatus> => ipcRenderer.invoke(IPC.R2M.STATUS_GET),
   getTranscript: (): Promise<TranscriptSegment[]> => ipcRenderer.invoke(IPC.R2M.TRANSCRIPT_GET),
@@ -188,6 +216,7 @@ const captionApi = {
       IPC.M2R.TRANSCRIPT_REMOVE,
       IPC.M2R.TRANSLATION,
       IPC.M2R.STATUS,
+      IPC.M2R.SHORTCUTS_CHANGED,
       IPC.M2R.UI_LANGUAGE_CHANGED,
       IPC.M2R.LANGUAGE_PREFERENCES_SNAPSHOT
     ] as string[]
@@ -215,7 +244,9 @@ const activityApi = {
 }
 export type MeetingActivityApi = typeof activityApi
 
-if (process.argv.includes('--jido-surface=activity')) {
+if (process.argv.includes('--jido-surface=speak-assist')) {
+  contextBridge.exposeInMainWorld('speakingAssist', speakingAssistApi)
+} else if (process.argv.includes('--jido-surface=activity')) {
   contextBridge.exposeInMainWorld('meetingActivity', activityApi)
 } else if (process.argv.includes('--jido-surface=caption')) {
   contextBridge.exposeInMainWorld('captionRail', captionApi)

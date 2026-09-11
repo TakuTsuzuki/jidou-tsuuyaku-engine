@@ -26,13 +26,15 @@ describe('S60 caption surface integration', () => {
     expect(main).toContain('minHeight: 180')
   })
 
-  it('quick caption checks shortcut ownership and shares the exact LISTEN_START command', () => {
+  it('caption toggle cannot start capture; meeting and speech use the common shortcut owner', () => {
     const main = readCompositionRoot()
-    expect(main).toContain('if (!globalShortcut.isRegistered(config.hotkeys.quickCaption))')
-    expect(main).toContain('globalShortcut.register(')
-    expect(main).toContain('config.hotkeys.quickCaption')
-    expect(main).toContain('startListenFromUserAction = startListening')
-    expect(main).toContain('ipcMain.handle(IPC.R2M.LISTEN_START, startListening)')
-    expect(main).toContain('startListenFromUserAction?.()')
+    const captionAction = main.slice(main.indexOf('function runQuickCaption('), main.indexOf('let hotkeyClaimResult'))
+    expect(captionAction).not.toMatch(/startListen|startRecording|register/u)
+    expect(captionAction).toContain('hideCaptionWindow()')
+    expect(captionAction).toContain('showCaptionWindow(screenShareProtection)')
+    expect(main).toContain('new ShortcutController(')
+    expect(main).toContain('meetingShortcut = new MeetingShortcutToggle(')
+    expect(main).toContain('meetingRuntime.hasPendingCleanup(), startListening, stopListening')
+    expect(main).not.toContain('globalShortcut.register(')
   })
 })

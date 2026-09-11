@@ -13,6 +13,9 @@ vi.mock('../src/main/audioSetup', () => import('./helpers/audioSetupMock'))
 vi.mock('../src/main/pipeline/llm', () => import('./helpers/llmMock'))
 vi.mock('../src/main/pipeline/translate/realtimeSpeech', () => import('./helpers/realtimeMock'))
 vi.mock('../src/main/pipeline/translate/openai', () => import('./helpers/translatorMock'))
+vi.mock('../src/main/pipeline/translate/appleMt', async () => ({
+  AppleTranslator: (await import('./helpers/translatorMock')).LlmTranslator
+}))
 vi.mock('../src/main/pipeline/stt/localWhisper', () => import('./helpers/localWhisperMock'))
 vi.mock('../src/main/pipeline/tts', () => import('./helpers/ttsMock'))
 vi.mock('../src/main/settings', () => import('./helpers/settingsMock'))
@@ -37,6 +40,7 @@ import { cleanupSpeakControllers, makeSpeakController } from './helpers/speakCon
 import { createEpochRegistry } from '../src/main/kernel/epoch'
 import { MeetingRuntimeCoordinator } from '../src/main/runtime/MeetingRuntimeCoordinator'
 import { UtteranceScope } from '../src/main/runtime/UtteranceScope'
+import { admitSpeechUtterance } from '../src/main/speak/utteranceAdmission'
 import {
   ConsecutiveInterpreter,
   type ConsecutiveInterpreterDeps
@@ -78,6 +82,7 @@ describe('S8-5/R10: TTS結果が空でもspeakingに固着しない', () => {
 
     expect(synthesize).toHaveBeenCalled()
     expect(controller.phaseNow()).toBe('idle')
+    expect(controller.getState()).toEqual({ phase: 'idle', terminal: { kind: 'failed' } })
   })
 
   it('S33-4b: 通常のWAVはspeakingでネイティブ再生(speak-tts)へ送出し、排水完了でidleへ戻す', async () => {
@@ -100,6 +105,9 @@ describe('S8-5/R10: TTS結果が空でもspeakingに固着しない', () => {
     // 排水完了→idle(R10: mainがネイティブ再生の完了を直接検知して駆動する)
     tts.handlers.onDrained({ playedFrames: 16_000 })
     expect(controller.phaseNow()).toBe('idle')
+    expect(controller.getState()).toMatchObject({ phase: 'idle', terminal: {
+      kind: 'playback', outcome: { kind: 'playback-completed' }
+    } })
   })
 
   it('S33-4b barge-in: speaking中のcancelはTTSのネイティブ再生を即時停止する', async () => {
@@ -112,6 +120,7 @@ describe('S8-5/R10: TTS結果が空でもspeakingに固着しない', () => {
     controller.cancel()
     expect(playbackPlayers[0].aborted).toBe(true)
     expect(controller.phaseNow()).toBe('idle')
+    expect(controller.getState()).toEqual({ phase: 'idle', terminal: { kind: 'cancelled' } })
   })
 
   it('S33-4b フェイルクローズ: 解析不能なWAVはヘルパーへ流さず即idleへ復帰する(R10)', async () => {
@@ -123,6 +132,9 @@ describe('S8-5/R10: TTS結果が空でもspeakingに固着しない', () => {
 
     expect(playbackPlayers).toHaveLength(0)
     expect(onMessage).toHaveBeenCalledWith(expect.stringContaining('再生できません'))
+    expect(controller.getState()).toMatchObject({ phase: 'idle', terminal: {
+      kind: 'playback', outcome: { kind: 'undelivered', reason: 'route-closed' }
+    } })
   })
 
   it('S19-2: 一括WAVの送出時刻から再生尺までをAI送出区間に記録する', async () => {
@@ -252,7 +264,7 @@ describe('S52-12: Speakバー直接発話(commitText)も仮想マイク経路に
     expect(deps.sendTtsAudio).not.toHaveBeenCalled()
     expect(deps.onMessage).toHaveBeenCalledWith(expect.stringContaining('route enter failed'))
     expect(deps.exitRoute).toHaveBeenCalled()
-    expect(deps.setState).toHaveBeenCalledWith({ phase: 'idle' })
+    expect(deps.setState).toHaveBeenCalledWith({ phase: 'idle', terminal: { kind: 'failed' } })
   })
 
   it('ルート進入がok:falseでも録音経路と同じく発話は続行し、健全性チェックだけ張らない', async () => {
@@ -335,6 +347,7 @@ describe('OWNER 2026-09-10: 翻訳失敗で原文を自動送話しない', () =
       expect(synthesize).not.toHaveBeenCalled()
       expect(playbackPlayers).toHaveLength(0)
       expect(onMessage).toHaveBeenCalledWith(expect.stringContaining('送話しませんでした'))
+      expect(controller.getState()).toEqual({ phase: 'idle', terminal: { kind: 'failed' } })
       expect(onSpoken).toHaveBeenCalledWith(
         expect.any(String), 'これを勝手に送らない', '', expect.anything(),
         expect.objectContaining({ kind: 'undelivered', lastFact: 'none' }),
@@ -359,7 +372,7 @@ describe('S43-6: 発話取消を翻訳providerへ伝える', () => {
     sttSessions[0].emit({ text: '取り消す発話', lang: 'ja', isFinal: true })
     controller.onHotkeyTap()
     await vi.waitFor(() => expect(controller.phaseNow()).toBe('translating'))
-    expect(signal?.aborted).toBe(false)
+    await vi.waitFor(() => expect(signal?.aborted).toBe(false))
     controller.cancel()
     expect(signal?.aborted).toBe(true)
     result.resolve('cancelled translation')
@@ -567,7 +580,155 @@ describe('R10: ローカルSTTレーンの失敗経路', () => {
   })
 })
 
+describe('S60-8 standalone speech and terminal state', () => {
+  it.each(['recording', 'text'] as const)('journal admission failure cannot start %s or leave a successful idle result', async (entry) => {
+    const { controller } = makeSpeakController({
+      admitUtterance: () => { throw new Error('synthetic journal unavailable') }
+    })
+    if (entry === 'recording') controller.onHotkeyTap()
+    else await controller.commitText('保存できない発話')
+    await vi.waitFor(() => expect(controller.getState()).toEqual({ phase: 'idle', terminal: { kind: 'failed' } }))
+    expect(sttSessions).toHaveLength(0)
+    expect(interpreterOn).not.toHaveBeenCalled()
+    expect(synthesize).not.toHaveBeenCalled()
+  })
+
+  it.each(['throw', 'reject'] as const)('STT flush %s reports failure and restores the mic without speaking', async (failure) => {
+    const { controller, playbackPlayers } = makeSpeakController({ win: false })
+    controller.onHotkeyTap()
+    await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
+    const stt = sttSessions[0]
+    stt.emit({ text: 'まだ確定していない', lang: 'ja', isFinal: false })
+    stt.flush.mockImplementation(() => {
+      if (failure === 'throw') throw new Error('flush failed')
+      return Promise.reject(new Error('flush failed'))
+    })
+    controller.onHotkeyTap()
+    await vi.waitFor(() => expect(controller.getState()).toEqual({ phase: 'idle', terminal: { kind: 'failed' } }))
+    await vi.waitFor(() => expect(interpreterOff).toHaveBeenCalled())
+    expect(stt.close).toHaveBeenCalledOnce()
+    expect(playbackPlayers).toHaveLength(0)
+    expect(synthesize).not.toHaveBeenCalled()
+  })
+
+  it('an old synchronous flush failure cannot cancel the next preparation', async () => {
+    const { controller } = makeSpeakController({ win: false })
+    controller.onHotkeyTap()
+    await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
+    sttSessions[0].emit({ text: 'old partial', lang: 'ja', isFinal: false })
+    sttSessions[0].flush.mockImplementation(() => { throw new Error('old failure') })
+    controller.onHotkeyTap()
+    controller.cancel()
+    controller.onHotkeyTap()
+    await vi.waitFor(() => expect(sttSessions).toHaveLength(2))
+    expect(controller.phaseNow()).toBe('recording')
+    expect(sttSessions[1].close).not.toHaveBeenCalled()
+  })
+
+  it('without a window or meeting, Chinese input uses only the my lane and drains local translated speech', async () => {
+    getProcessingMode.mockReturnValue('local')
+    resetTtsMock(Buffer.from(pcm16ToWav(new Int16Array(16_000), 16_000)))
+    const runtime = new MeetingRuntimeCoordinator(createEpochRegistry())
+    const { controller, playbackPlayers, onSpoken, send } = makeSpeakController({
+      win: false,
+      langs: { myLang: 'zh', meetingLang: 'en' },
+      cloudSttAvailable: false,
+      admitUtterance: id => admitSpeechUtterance(runtime, id)
+    })
+    controller.onHotkeyTap()
+    await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
+    expect(sttSessions).toHaveLength(1)
+    expect(sttSessions[0].opts.channel).toBe('my')
+    const pcm = new Int16Array([1, 100, -100, 0])
+    controller.pushAudio(pcm.buffer, new Int16Array(6).buffer)
+    expect(sttSessions[0].sendAudio).toHaveBeenCalledWith(Buffer.from(pcm.buffer))
+    sttSessions[0].emit({ text: '请确认明天的会议。', lang: 'zh', isFinal: true })
+    controller.onHotkeyTap()
+    await vi.waitFor(() => expect(playbackPlayers).toHaveLength(1))
+    expect(synthesize).toHaveBeenCalledWith('en訳:请确认明天的会议。', { lang: 'en' })
+    expect(onSpoken).toHaveBeenCalledWith(expect.any(String), '请确认明天的会议。', 'en訳:请确认明天的会议。', expect.anything())
+    playbackPlayers[0].handlers.onDrained({ playedFrames: 16_000 })
+    expect(controller.getState()).toMatchObject({ phase: 'idle', terminal: { kind: 'playback' } })
+    await vi.waitFor(() => expect(interpreterOff).toHaveBeenCalled())
+    expect(runtime.currentToken()).toBeNull()
+    expect(runtime.state()).toBe('Stopped')
+    expect(sessions).toHaveLength(0)
+    expect(voiceAgentStarts).toHaveLength(0)
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('initial idle has no result; failed readiness and cancellation have distinct terminal results', async () => {
+    const { controller } = makeSpeakController({ win: false })
+    expect(controller.getState()).toEqual({ phase: 'idle' })
+    controller.beforeConsecutiveStart = async () => false
+    controller.onHotkeyTap()
+    await vi.waitFor(() => expect(controller.getState()).toEqual({ phase: 'idle', terminal: { kind: 'failed' } }))
+    const old = deferred<boolean>()
+    controller.beforeConsecutiveStart = () => old.promise
+    controller.onHotkeyTap()
+    controller.cancel()
+    expect(controller.getState()).toEqual({ phase: 'idle', terminal: { kind: 'cancelled' } })
+    old.reject(new Error('late readiness failure'))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(controller.getState()).toEqual({ phase: 'idle', terminal: { kind: 'cancelled' } })
+    expect(interpreterOn).not.toHaveBeenCalled()
+  })
+})
+
 describe('Language V2: 端末のローカル翻訳可否は逐次通訳だけをguardする', () => {
+  it.each(['pointer', 'fn'] as const)('S60-8 %s hold release cancels preparation before it can open the mic', async (entry) => {
+    vi.useFakeTimers()
+    const ready = deferred<boolean>()
+    const { controller } = makeSpeakController({ win: false })
+    controller.beforeConsecutiveStart = () => ready.promise
+    if (entry === 'fn') {
+      controller.onFnDown()
+      await vi.advanceTimersByTimeAsync(350)
+      controller.onFnHold()
+      controller.onFnUp()
+    } else {
+      controller.onPointerHoldStart()
+      controller.onPointerHoldEnd()
+    }
+    ready.resolve(true)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(controller.phaseNow()).toBe('idle')
+    expect(sttSessions).toHaveLength(0)
+    expect(interpreterOn).not.toHaveBeenCalled()
+  })
+
+  it('S60-8 releasing a hold during route preparation restores the mic without starting STT', async () => {
+    const routeReady = deferred<void>()
+    const enter = interpreterOn.getMockImplementation()!
+    interpreterOn.mockImplementationOnce(async () => { await routeReady.promise; return enter() })
+    const { controller } = makeSpeakController({ win: false })
+    controller.onPointerHoldStart()
+    await vi.waitFor(() => expect(interpreterOn).toHaveBeenCalledOnce())
+    controller.onPointerHoldEnd()
+    routeReady.resolve()
+    await vi.waitFor(() => expect(interpreterOff).toHaveBeenCalled())
+    expect(controller.phaseNow()).toBe('idle')
+    expect(sttSessions).toHaveLength(0)
+  })
+
+  it('S60-8 commit closes mic admission immediately; another tap cancels the pending final', async () => {
+    const { controller, playbackPlayers } = makeSpeakController({ win: false })
+    controller.onHotkeyTap()
+    await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
+    const stt = sttSessions[0]
+    stt.emit({ text: 'まだ確定していない', lang: 'ja', isFinal: false })
+    controller.onHotkeyTap()
+    controller.pushAudio(new Int16Array(800).buffer, new Int16Array(1_200).buffer)
+    expect.soft(stt.sendAudio).not.toHaveBeenCalled()
+    controller.onHotkeyTap()
+    expect.soft(controller.phaseNow()).toBe('idle')
+    expect.soft(stt.flush).toHaveBeenCalledOnce()
+    stt.emit({ text: '取り消した旧確定', lang: 'ja', isFinal: true })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(synthesize).not.toHaveBeenCalled()
+    expect(playbackPlayers).toHaveLength(0)
+  })
+
   it('取消後に開始準備が完了しても録音と入力切替を始めない', async () => {
     const ready = deferred<boolean>()
     const { controller } = makeSpeakController()

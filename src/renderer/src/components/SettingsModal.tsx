@@ -1,32 +1,24 @@
 import { UI_LANGUAGES, UI_LANGUAGE_NAMES, resolveUiLanguage } from '@shared/uiLanguage'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
-import { IPC } from '@shared/ipc'
-import type { HotkeyClaimResult, PttKey, SafeSettings, SettingsPatch, UiLanguagePreference } from '@shared/types'
-import { PTT_KEY_LABEL } from '@shared/types'
+import type { SafeSettings, SettingsPatch, UiLanguagePreference } from '@shared/types'
 import { localMeetingRetentionDisclosure } from '@shared/retention'
 import { formatGlossary, parseGlossary } from '@shared/brief'
 import { EditionCredentialSettings } from '@edition/renderer'
 import { SettingsLanguageEditor } from './language/SettingsLanguageEditor'
 import { useUiLanguage } from '../language/UiLanguageProvider'
+import { ShortcutSettings } from './ShortcutSettings'
 
-const PTT_KEYS: PttKey[] = ['fn', 'rcmd', 'ropt', 'rctrl', 'none']
-const PTT_KEY_LABEL_EN: Record<PttKey, string> = {
-  fn: 'Fn (Globe)',
-  rcmd: 'Right ⌘ Command',
-  ropt: 'Right ⌥ Option',
-  rctrl: 'Right ⌃ Control',
-  none: 'No modifier key'
-}
 const TEXT_SAVE_DELAY_MS = 450
 
-type SettingsSection = 'general' | 'language' | 'meeting' | 'audio' | 'privacy' | 'account'
+type SettingsSection = 'general' | 'language' | 'meeting' | 'shortcuts' | 'audio' | 'privacy' | 'account'
 type SaveState = 'idle' | 'saving' | 'saved' | 'error'
 
 const SECTIONS: readonly { id: SettingsSection; ja: string; en: string }[] = [
   { id: 'general', ja: '一般', en: 'General' },
   { id: 'language', ja: '言語', en: 'Languages' },
   { id: 'meeting', ja: '会議', en: 'Meeting' },
+  { id: 'shortcuts', ja: 'ショートカット', en: 'Shortcuts' },
   { id: 'audio', ja: '音声', en: 'Audio' },
   { id: 'privacy', ja: '保存とプライバシー', en: 'Storage & privacy' },
   { id: 'account', ja: 'アカウント', en: 'Account' }
@@ -104,9 +96,6 @@ export function SettingsModal({
   const saveTaskRef = useRef<Promise<boolean> | null>(null)
 
   useEffect(() => { sRef.current = s }, [s])
-  useEffect(() => window.cockpit?.on?.(IPC.M2R.HOTKEYS_CHANGED, value => {
-    setS(current => current ? { ...current, hotkeyClaimResult: value as HotkeyClaimResult } : current)
-  }), [])
 
 
   useEffect(() => {
@@ -116,10 +105,6 @@ export function SettingsModal({
       sRef.current = loaded
       setS(loaded)
       setGlossaryText(formatGlossary(loaded.meetingBrief.glossary))
-      void window.cockpit?.inspectHotkeys?.().then(result => {
-        if (!current || editRevisionRef.current !== 0) return
-        setS(value => value ? { ...value, hotkeyClaimResult: result } : value)
-      }).catch(() => {})
       window.setTimeout(() => {
         const target = focusSection ? document.getElementById(`settings-${focusSection}`) : null
         target?.scrollIntoView?.({ block: 'center' })
@@ -374,30 +359,16 @@ export function SettingsModal({
                 </section>
               )}
 
+              {activeSection === 'shortcuts' && (
+                <section id="settings-panel-shortcuts" className="settings-panel" tabIndex={-1} aria-labelledby="settings-shortcuts-heading">
+                  <h2 id="settings-shortcuts-heading">{t('ショートカット', 'Shortcuts')}</h2>
+                  <ShortcutSettings />
+                </section>
+              )}
+
               {activeSection === 'audio' && (
                 <section id="settings-panel-audio" className="settings-panel" tabIndex={-1} aria-labelledby="settings-audio-heading">
                   <h2 id="settings-audio-heading">{t('音声', 'Audio')}</h2>
-                  <label className="settings-field settings-field-inline">
-                    <span>{t('通訳キー', 'Interpret shortcut')} <small>{t('長押し、または2回タップで逐次通訳します', 'Hold or double-tap for consecutive interpretation')}</small></span>
-                    <select value={s.pttKey} onChange={(event) => scheduleSave({ pttKey: event.target.value as PttKey })}>
-                      {PTT_KEYS.map((key) => <option key={key} value={key}>{t(PTT_KEY_LABEL[key], PTT_KEY_LABEL_EN[key])}</option>)}
-                    </select>
-                  </label>
-                  <p className="settings-inline-note">{t('入力監視権限が必要です。⌥Spaceは登録できた場合に利用できます。', 'Input Monitoring permission is required. ⌥Space works when registration succeeds.')} <button type="button" className="link" onClick={() => void window.cockpit?.openPrivacySettings()}>{t('権限設定を開く…', 'Open permission settings…')}</button></p>
-                  <p className="settings-inline-note">{t('選んだキーを優先して使えるよう、割り当てを自動で調整します。', 'Key assignments are adjusted automatically to prioritize your selection.')}</p>
-                  <div className="settings-hotkey-actions">
-                    <button type="button" className="secondary" disabled={saveState === 'saving'} onClick={() => scheduleSave({ pttKey: s.pttKey, hotkeySetup: 'accepted' })}>{t('キーを再設定', 'Set up this key again')}</button>
-                    <button type="button" className="secondary" disabled={saveState === 'saving'} onClick={() => scheduleSave({ hotkeySetup: 'restored' })}>{t('変更した割り当てを戻す', 'Restore changed assignments')}</button>
-                  </div>
-                  {s.hotkeyClaimResult && (s.hotkeyClaimResult.state !== 'scanned' || s.hotkeyClaimResult.pendingApps) && <p role="status" className="settings-inline-note settings-hotkey-result">
-                    {s.hotkeyClaimResult.state === 'failed'
-                      ? t('キーの設定を完了できませんでした。再設定してください。', 'Could not finish setting up this key. Please try again.')
-                      : s.hotkeyClaimResult.state === 'restored'
-                        ? t('設定を元に戻しました。このアプリのキー操作は停止しています。', 'Settings restored. This app’s keyboard shortcuts are stopped.')
-                        : s.hotkeyClaimResult.pendingApps || s.hotkeyClaimResult.blocked.length > 0
-                          ? t('キーを準備しています…', 'Preparing the key…')
-                          : t('キーを設定しました。', 'Key set up.')}
-                  </p>}
                   <div id="settings-devices" className="device-status-card">
                     <div><span>{t('自分のマイク', 'Your microphone')}</span><code>{deviceInfo.activeMicLabel ?? t('会議開始時に自動接続', 'Connects when the meeting starts')}</code><small>{micFollowing ? t('システム既定入力に追従中', 'Following the system default input') : t('利用可能なマイクへ自動追従します', 'Automatically follows an available microphone')}</small></div>
                     <div><span>{t('通訳音声の出力', 'Interpreted audio output')}</span><code className={deviceInfo.virtualMicLabel ? '' : 'device-missing'}>{deviceInfo.virtualMicLabel ?? t('未検出', 'Not detected')}</code><small>{t('AI音声を会議アプリへ届ける仮想マイクです', 'The virtual microphone that delivers interpreted speech to the meeting app')}</small></div>

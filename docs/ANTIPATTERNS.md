@@ -13,6 +13,7 @@
 
 | 実地で見えた症状 | 見る項目 |
 |---|---|
+| NinjaMicが再接続できない / 診断が成功でも音声を開始できない | [AP-75](#ap-75) |
 | 取消後に次の発話が勝手に終了する / 翻訳失敗の再試行元が消える | [AP-74](#ap-74) |
 | 翻訳が「翻訳中」のまま出てこない / 訳が異常に遅い | [AP-01](#ap-01), [AP-02](#ap-02) |
 | 会議中に端末が重くなる・ファンが回り続ける | [AP-02](#ap-02) |
@@ -2480,6 +2481,29 @@ meeting/providerの参照を捨てて再Stopが空振りする経路を検出し
 remoteとmyの初回開始で、成功だけでなくcatchも開始時のgenerationへ束縛する。
 正本はS1-12、反例は`startWithoutTranslation.test.ts`。Stop中の所有権とは別の既存開始競合だった。
 
+### 単独発話の寿命を、会議の稼働状態やjournalの有無で代用する（2026-09-10）
+
+カスタムキーから会議を開始せず発話できるようにすると、会議ownerだけのResetでは単独発話が残り、
+古い結果を新しい表示・会議へ追加できた。開始前の停止確認も、その後のマイク権限待ち中に
+新規発話を受け入れると無効になる。単独発話を明示したscopeへ所属させ、会議開始・Resetの
+切替区間は新規admissionを閉じて、Speak取消と独立journal終了を待つ。
+経路復元の失敗はjournalが閉じた後も所有し、再Stopで再試行する。
+
+同じ寿命の誤認として、長押しを離しても準備完了後に収録を始める経路と、確定後のSTT flush中に
+追加PCMを入れる経路も反例化した。修正の前提は、画面のidleと非同期作業の終了が同義ではないこと。
+独立反例は`standaloneSpeechIndependentReview.test.ts`、発話境界は`speakRecovery.test.ts`、
+通常会議への切替・履歴分離は`meetingStopBoundary.test.ts`と`translationRetryPipeline.test.ts`。
+実測範囲と変異試験は[ショートカットrunlog](runlogs/RUNLOG-HOTKEY-CLAIM-2026-09-08.md)に記録する。
+
+### nativeの成功応答の後に、先に届いた失効通知を上書きする（2026-09-10）
+
+修飾キー監視の成功応答とpermission resetが同じstdout断片に届くと、Promiseの継続が
+失効後にreadyを復活させた。一方、旧キー解放のgesture resetはOS登録の失効ではない。
+応答はnative/監視の世代へ束縛し、gesture resetと権限喪失・接続断を分ける。
+`shortcutIndependentReview.test.ts`が、使えないFnで旧comboを置換する負例と、
+旧キー解放で新comboまで無効になる負例を実protocol順で確認する。
+
+
 
 ### SpeechAnalyzerへ旧APIの認可を要求し、大型Whisperを常用させる（2026-09-11）
 
@@ -2500,3 +2524,32 @@ remote/my・Boost縮退・CLI/E2Eのモデルパスも同じbaseへ更新する�
 **検証**: `appleSpeech.test.ts`の未確認/拒否/制限/未知/field省略、
 `whisperModelDownload.test.ts`の旧large残存からbase取得が修正前RED。
 実測・検証結果と残る実会議確認は[記録](runlogs/RUNLOG-KANARY-LIVE-STT-GAP-2026-09-04.md)へ保存する。
+
+## AP-75
+
+### 終了した音声接続の履歴を永久に登録枠へ残し、再接続を拒否する
+
+2026-09-10、単独発話の実機検証でNinjaMicの入力開始が`OSStatus 2003329396`になった。
+installed binaryと開発版の両方に対するSDK ABI probeで、同一client IDの再Add拒否と、
+Add→Start→Stop→Removeを繰り返した1,025登録目の拒否を再現した。driverの限度が
+同時接続数でなくprocess寿命の履歴数に掛かり、空いた枠を返していなかった。
+
+driverは静止したRemoveの成功後にだけ枠を再利用する。再利用を入れるだけでは、
+遅れたcallbackが新しいgenerationへ入るため、admission前後でIDとgenerationを照合する。
+client ID 0の意味はSDKのConstants節で確認する。これはHost専用値であり、
+アプリwriterの所有証明には使わない。型がUInt32であることだけから許容範囲を推測しない。
+
+さらに実HALでは、入力専用clientにも混合後のWriteMixが届き、そのPIDをアプリの
+送信所有権と誤認していた。これをMixOutputへ変更すると実音声が通らなくなった。
+元のWriteMixへ戻すと同じ実機のPN音声が全sample一致で回復したため、WriteMixを維持し、
+full-mix contextと個別アプリの送達証明を区別する。SDK関数の直接呼出し試験だけで
+経路を置換せず、入力readerを先に起動して実音声を受信する試験を受入条件にする。
+16ch AVAudioFormatには明示的channel layoutが必要であり、形式構築も実SDKで検証する。
+通常の送話はmono PCMへ戻し、未実証のdescriptor所有権を開始条件にしない。
+リング満杯時はproducerへ背圧を返し、入力エラー・奇数byte終端・消費停止を正常drainへ変換しない。
+
+診断器にも同じ原則を適用する。設定・起動失敗で成功を報告せず、callbackなしを
+デジタル無音と区別し、診断前の音や途中失敗の前に測ったpeakを成功へ流用しない。
+
+根拠・修正版の実機状態は[通し検証記録](runlogs/RUNLOG-HOTKEY-CLAIM-2026-09-08.md)に保存する。
+driverの契約は[driver設計](../../drivers/docs/DESIGN.md)、engineの回帰はS6-7/S56-2が所有する。

@@ -4,7 +4,6 @@ import {
   app,
   BrowserWindow,
   dialog,
-  globalShortcut,
   nativeImage,
   nativeTheme,
   screen,
@@ -34,11 +33,13 @@ import { toWireV1 } from '@shared/generated/languageCapabilities'
 import {
   clampCaptionBounds,
   defaultCaptionBounds,
-  quickCaptionPlan,
   type WindowBounds
 } from '@shared/windowSurface'
 import { config } from '../config'
-import { startPttListener } from '../hotkeys'
+import { startShortcutServiceProcess } from '../hotkeys'
+import { NativeShortcutService } from '../shortcutService'
+import { ShortcutController, MeetingShortcutToggle, type ShortcutExecution } from '../shortcutController'
+import { migrateShortcuts, type ShortcutAction, type ShortcutUpdateResult } from '@shared/shortcuts'
 import { changeHotkeyPreferences } from '../hotkeyClaims'
 import type { HotkeyClaimResult } from '@shared/types'
 import {
@@ -88,6 +89,7 @@ import {
   lifecycleJournal,
   listen,
   meetingModeIntentGeneration,
+  meetingRuntime,
   pendingProcessingMode,
   providerBootstrap,
   setCockpit,
@@ -159,11 +161,12 @@ export let restoreMainWindow: (() => void) | null = null
 /** PTT key listener disposer (read by the quit cleanup in index.ts). */
 export let stopFn: (() => void) | null = null
 let captionWindow: BrowserWindow | null = null
+let speakingAssistWindow: BrowserWindow | null = null
 let activityWindow: BrowserWindow | null = null
 let currentShowMeetingIndicator = true
 let readMeetingIdleState: () => MeetingIdleState = () => null
-let startListenFromUserAction: (() => Promise<unknown>) | null = null
-let quickCaptionStartFlight: Promise<unknown> | null = null
+let meetingShortcut: MeetingShortcutToggle | null = null
+let shortcuts: ShortcutController | null = null
 let currentScreenShareProtection = true
 
 function createCockpit(screenShareProtection: boolean, onVisible?: () => void): BrowserWindow {
@@ -190,9 +193,12 @@ function createCockpit(screenShareProtection: boolean, onVisible?: () => void): 
   const rendererWebContents = window.webContents
   authorizeRendererWebContents(rendererWebContents, rendererEntry)
   window.on('closed', () => {
+    shortcuts?.endCapture(rendererWebContents.id)
     revokeRendererWebContents(rendererWebContents)
     if (cockpit === window) setCockpit(null)
   })
+  rendererWebContents.on('render-process-gone', () => shortcuts?.endCapture(rendererWebContents.id))
+  window.on('blur', () => shortcuts?.endCapture(rendererWebContents.id))
   // S42-4(AP-33): 使い捨てuserData(検証ハーネス起動)を正規起動と誤認しない。
   // 2026-08-23実地: 放置された署名検証インスタンスをユーザーが本物と誤認し、
   // 「APIキー未設定・クラウドに切り替わらない」として現れた。タイトルで恒久表示する
@@ -272,11 +278,11 @@ function createCockpit(screenShareProtection: boolean, onVisible?: () => void): 
 
 const CAPTION_BOUNDS_FILE = 'caption-window-bounds.v1.json'
 
-function readCaptionBounds(): WindowBounds {
+function readCaptionBounds(file = CAPTION_BOUNDS_FILE): WindowBounds {
   const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
   const fallback = defaultCaptionBounds(display.workArea)
   try {
-    const parsed = JSON.parse(readFileSync(join(app.getPath('userData'), CAPTION_BOUNDS_FILE), 'utf8')) as Partial<WindowBounds>
+    const parsed = JSON.parse(readFileSync(join(app.getPath('userData'), file), 'utf8')) as Partial<WindowBounds>
     if (typeof parsed.x !== 'number' || typeof parsed.y !== 'number' ||
       typeof parsed.width !== 'number' || typeof parsed.height !== 'number') return fallback
     const remembered = { x: parsed.x, y: parsed.y, width: parsed.width, height: parsed.height }
@@ -287,9 +293,9 @@ function readCaptionBounds(): WindowBounds {
   }
 }
 
-function persistCaptionBounds(window: BrowserWindow): void {
+function persistCaptionBounds(window: BrowserWindow, file = CAPTION_BOUNDS_FILE): void {
   if (window.isDestroyed()) return
-  const destination = join(app.getPath('userData'), CAPTION_BOUNDS_FILE)
+  const destination = join(app.getPath('userData'), file)
   const temporary = `${destination}.tmp`
   try {
     const bounds = window.getBounds()
@@ -453,114 +459,130 @@ function hideCaptionWindow(): void {
   })
 }
 
+function showSpeakingAssist(): void {
+  if (withUsableWindow(speakingAssistWindow, window => window.showInactive())) return
+  const file = 'speaking-assist-bounds.v1.json'
+  const window = new BrowserWindow({
+    ...readCaptionBounds(file), minWidth: 320, minHeight: 240,
+    title: '自動通訳くん', frame: false, show: false, resizable: true,
+    minimizable: false, fullscreenable: false, skipTaskbar: true,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#151719' : '#f3f2ef',
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      additionalArguments: ['--jido-surface=speak-assist'],
+      sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true
+    }
+  })
+  speakingAssistWindow = window
+  window.setAlwaysOnTop(true, 'floating')
+  window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+  window.setContentProtection(currentScreenShareProtection)
+  const entry = new URL(process.env.ELECTRON_RENDERER_URL ?? pathToFileURL(join(__dirname, '../renderer/index.html')).href)
+  entry.searchParams.set('surface', 'speak-assist')
+  const contents = window.webContents
+  authorizeRendererWebContents(contents, entry.href)
+  const unregister = registerBroadcastWindow(window)
+  let boundsTimer: ReturnType<typeof setTimeout> | undefined
+  const saveBounds = (): void => {
+    if (boundsTimer) clearTimeout(boundsTimer)
+    boundsTimer = setTimeout(() => persistCaptionBounds(window, file), 250)
+  }
+  window.on('move', saveBounds)
+  window.on('resize', saveBounds)
+  window.on('close', () => persistCaptionBounds(window, file))
+  window.on('closed', () => {
+    if (boundsTimer) clearTimeout(boundsTimer)
+    unregister(); revokeRendererWebContents(contents)
+    if (speakingAssistWindow === window) speakingAssistWindow = null
+  })
+  contents.on('will-navigate', event => event.preventDefault())
+  contents.on('will-redirect', event => event.preventDefault())
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  if (process.env.ELECTRON_RENDERER_URL) void window.loadURL(entry.href)
+  else void window.loadFile(join(__dirname, '../renderer/index.html'), { query: { surface: 'speak-assist' } })
+  window.once('ready-to-show', () => window.showInactive())
+}
+
 function runQuickCaption(screenShareProtection: boolean): void {
   const visible = !!captionWindow && !captionWindow.isDestroyed() && captionWindow.isVisible()
-  const plan = quickCaptionPlan({ listening: listen.getStatus().listening, captionVisible: visible })
-  if (plan.captionAction === 'hide') hideCaptionWindow()
+  if (visible) hideCaptionWindow()
   else showCaptionWindow(screenShareProtection)
-  if (!plan.startListening || quickCaptionStartFlight) return
-  quickCaptionStartFlight = (startListenFromUserAction?.() ?? Promise.resolve()).catch(() => {
-    listen.announceMessage('聞き取りを開始できませんでした。本体ウィンドウで状態をご確認ください。')
-    restoreMainWindow?.()
-  }).finally(() => {
-    quickCaptionStartFlight = null
-  })
 }
 
 let hotkeyClaimResult: HotkeyClaimResult | undefined
 const hotkeySettingsView = (settings: UserSettings) => ({ ...toSafeSettings(settings), hotkeyClaimResult })
 
-let hotkeyRetryTimer: ReturnType<typeof setTimeout> | undefined
-let hotkeyClaimChain: Promise<void> = Promise.resolve()
-function claimHotkeys(settings: UserSettings, restore = false, retry = false): Promise<void> {
-  if (hotkeyRetryTimer) clearTimeout(hotkeyRetryTimer)
-  const task = hotkeyClaimChain.catch(() => {}).then(async () => {
-    const current = loadSettings({ deferOpenAiCredential: true })
-    if (current.pttKey !== settings.pttKey || current.hotkeySetup !== settings.hotkeySetup) return
-    hotkeyClaimResult = await changeHotkeyPreferences(settings.pttKey, restore)
-    if (restore) {
-      globalShortcut.unregister(config.hotkeys.pushToTalk)
-      globalShortcut.unregister(config.hotkeys.quickCaption)
-      stopFn?.(); stopFn = null
-      listen.setPttReady(false)
-      listen.setPttFallbackReady(false)
-      sendToWindow(cockpit, IPC.M2R.HOTKEYS_CHANGED, hotkeyClaimResult)
-      return
-    }
-    setupHotkeys(loadSettings({ deferOpenAiCredential: true }), !retry)
-    hotkeyClaimResult.blocked = [config.hotkeys.pushToTalk, config.hotkeys.quickCaption]
-      .filter(key => !globalShortcut.isRegistered(key))
-    if (hotkeyRetryTimer) clearTimeout(hotkeyRetryTimer)
-    hotkeyClaimResult.pendingApps = hotkeyClaimResult.apps.some(entry => entry.matches > 0 && entry.running && entry.adapter !== 'unsupported')
-    if (hotkeyClaimResult.pendingApps) {
-      hotkeyRetryTimer = setTimeout(() => {
-        const latest = loadSettings({ deferOpenAiCredential: true })
-        if (latest.hotkeySetup === 'accepted') void claimHotkeys(latest, false, true).catch(() => {})
-      }, 5_000)
-      hotkeyRetryTimer.unref()
-    } else if (hotkeyClaimResult.blocked.length) retryStandardHotkeys()
-    sendToWindow(cockpit, IPC.M2R.HOTKEYS_CHANGED, hotkeyClaimResult)
-  })
-  hotkeyClaimChain = task
-  return task
+function runShortcut(action: ShortcutAction, execution: ShortcutExecution): void {
+  if (action === 'captions') { runQuickCaption(currentScreenShareProtection); return }
+  if (action === 'cancel' || execution === 'cancel') {
+    if (speak.phaseNow() !== 'live') speak.cancel()
+    return
+  }
+  if (action === 'speak') {
+    if (speak.phaseNow() === 'live') return
+    showSpeakingAssist()
+    if (execution === 'hold-start') speak.onPointerHoldStart()
+    else if (execution === 'hold-end') speak.onPointerHoldEnd()
+    else speak.onHotkeyTap()
+    return
+  }
+  void meetingShortcut?.run().catch(() => { restoreMainWindow?.() })
 }
 
-function registerStandardHotkeys(): void {
-  // ⌥Space: トグル型(録音開始→停止→barge-in)。権限不要のフォールバック
-  if (!globalShortcut.isRegistered(config.hotkeys.pushToTalk)) {
-    globalShortcut.register(config.hotkeys.pushToTalk, () => speak.onHotkeyTap())
-  }
-  // S60: explicit claims release supported macOS conflicts before registration.
-  // Other applications remain detectable only as an unsuccessful registration.
-  if (!globalShortcut.isRegistered(config.hotkeys.quickCaption)) {
-    globalShortcut.register(
-      config.hotkeys.quickCaption,
-      () => runQuickCaption(currentScreenShareProtection)
-    )
-  }
-  listen.setPttFallbackReady(globalShortcut.isRegistered(config.hotkeys.pushToTalk))
-}
-
-function retryStandardHotkeys(): void {
-  hotkeyRetryTimer = setTimeout(() => {
-    if (loadSettings({ deferOpenAiCredential: true }).hotkeySetup === 'restored') return
-    registerStandardHotkeys()
-    const blocked = [config.hotkeys.pushToTalk, config.hotkeys.quickCaption].filter(key => !globalShortcut.isRegistered(key))
-    if (hotkeyClaimResult) {
-      hotkeyClaimResult.blocked = blocked
-      sendToWindow(cockpit, IPC.M2R.HOTKEYS_CHANGED, hotkeyClaimResult)
-    }
-    if (blocked.length) retryStandardHotkeys()
-  }, 5_000)
-  hotkeyRetryTimer.unref()
-}
-
-function setupHotkeys(settings: UserSettings, restartPtt = true): void {
-  if (settings.hotkeySetup === 'restored') return
-  registerStandardHotkeys()
-  if (!globalShortcut.isRegistered(config.hotkeys.pushToTalk) || !globalShortcut.isRegistered(config.hotkeys.quickCaption)) {
-    if (hotkeyRetryTimer) clearTimeout(hotkeyRetryTimer)
-    retryStandardHotkeys()
-  }
-  if (!restartPtt) return // Background retries must not interrupt a held PTT key.
-  // 登録キー(GUIで選択): 長押し/ダブルタップ録音(要 入力監視権限)
+function setupHotkeys(settings: UserSettings): void {
   stopFn?.()
-  // S31-1: キー未設定は「監視なし」を明示する(UIのバッジが⌥Spaceへ倒れる)
-  listen.setPttReady(false)
-  stopFn =
-    settings.pttKey !== 'none'
-      ? startPttListener(
-          settings.pttKey,
-          {
-            down: () => speak.onFnDown(),
-            up: () => speak.onFnUp(),
-            hold: () => speak.onFnHold(),
-            combo: () => speak.onFnCombo()
-          },
-          (message) => listen.announceMessage(message),
-          (ready) => listen.setPttReady(ready)
-        )
-      : null
+  let retryTimer: ReturnType<typeof setTimeout> | undefined
+  let stopped = false
+  const service = new NativeShortcutService(() => startShortcutServiceProcess(app.isPackaged), event => {
+    controller.handle(event)
+    if (event.event === 'reset' && event.reason === 'disconnected' && !stopped) scheduleRetry()
+  })
+  const controller = new ShortcutController({
+    service,
+    bindings: migrateShortcuts(settings),
+    save: bindings => saveSettings({ ...loadSettings({ deferOpenAiCredential: true }), shortcuts: bindings }, { updateOpenAiCredentialCache: false }),
+    run: runShortcut,
+    launchAtLogin: () => app.getLoginItemSettings().openAtLogin,
+    legacyAssignmentsChanged: () => {
+      try {
+        const journal = JSON.parse(readFileSync(join(app.getPath('userData'), 'hotkey-preferences-backup.json'), 'utf8'))
+        return Array.isArray(journal) && journal.length > 0 && loadSettings({ deferOpenAiCredential: true }).hotkeySetup !== 'restored'
+      } catch { return false }
+    },
+    changed: snapshot => {
+      listen.setPttReady(snapshot.bindings.speak?.kind === 'modifier' && snapshot.availability.speak === 'ready')
+      listen.setPttFallbackReady(snapshot.bindings.speak?.kind === 'key' && snapshot.availability.speak === 'ready')
+      sendToWindow(cockpit, IPC.M2R.SHORTCUTS_CHANGED, snapshot)
+    },
+    capture: candidate => {
+      withUsableWindow(cockpit, window => {
+        const contents = window.webContents
+        contents.send(IPC.M2R.SHORTCUT_CAPTURE, candidate)
+      })
+    }
+  })
+  shortcuts = controller
+  const scheduleRetry = (): void => {
+    if (retryTimer || stopped) return
+    retryTimer = setTimeout(() => {
+      retryTimer = undefined
+      if (stopped) return
+      void controller.start().then(() => {
+        if (Object.values(controller.snapshot().availability).includes('unavailable')) scheduleRetry()
+      })
+    }, 5_000)
+    retryTimer.unref()
+  }
+  void controller.start().then(() => {
+    if (Object.values(controller.snapshot().availability).includes('unavailable')) scheduleRetry()
+  })
+  stopFn = () => {
+    stopped = true
+    if (retryTimer) clearTimeout(retryTimer)
+    controller.dispose()
+    service.dispose()
+    if (shortcuts === controller) shortcuts = null
+  }
 }
 
 /** 開発起動時のDockアイコン(パッケージ版はbuild/icon.icnsがバンドルされる) */
@@ -670,7 +692,9 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
       ].map((kind) => ({ kind, version: '2026-08-20', sha256: 'a'.repeat(64) }))
     }
   })
-  startListenFromUserAction = startListening
+  meetingShortcut = new MeetingShortcutToggle(
+    () => listen.getStatus().listening || meetingRuntime.hasPendingCleanup(), startListening, stopListening
+  )
   ipcMain.handle(IPC.R2M.LISTEN_START, startListening)
   // S47: 録音(音声の永続保存)のセッション単位オプトイン。既定オフ=文字起こし・議事録のみ
   ipcMain.handle(IPC.R2M.RECORDING_SET, (_event, value: unknown) => setRecording(value))
@@ -769,13 +793,54 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
   ipcMain.handle(IPC.R2M.STT_MODEL_RETRY, () => retrySttModel())
   // S66-2: failed→queued is decided in listen; renderer only dispatches the typed request.
   ipcMain.handle(IPC.R2M.TRANSLATION_RETRY, (_event, request: unknown) => listen.retryTranslation(request))
+  ipcMain.handle(IPC.R2M.SPEAK_ASSIST_SHOW, () => showSpeakingAssist())
+  ipcMain.handle(IPC.R2M.SPEAK_ASSIST_CLOSE, () => withUsableWindow(speakingAssistWindow, window => window.close()))
+  ipcMain.handle(IPC.R2M.SPEAK_CANCEL, () => { if (speak.phaseNow() !== 'live') speak.cancel() })
+  ipcMain.handle(IPC.R2M.SHORTCUTS_GET, () => {
+    if (!shortcuts) throw new Error('shortcuts_unavailable')
+    return shortcuts.snapshot()
+  })
+  const shortcutEditor = (sender: Electron.WebContents): ShortcutController => {
+    let allowed = false
+    withUsableWindow(cockpit, window => { allowed = sender === window.webContents })
+    if (!shortcuts || !allowed) throw new Error('shortcut_editor_forbidden')
+    return shortcuts
+  }
+  ipcMain.handle(IPC.R2M.SHORTCUTS_SET, (event, value: unknown) => {
+    const owner = shortcutEditor(event.sender)
+    if (!value || typeof value !== 'object' || Array.isArray(value) ||
+      Object.keys(value).sort().join(',') !== 'action,binding') throw new Error('ipc_payload_invalid')
+    const command = value as { action: unknown; binding: unknown }
+    return owner.update(command.action, command.binding)
+  })
+  ipcMain.handle(IPC.R2M.SHORTCUT_CAPTURE_BEGIN, async event => {
+    const owner = shortcutEditor(event.sender)
+    const token = owner.beginCapture(event.sender.id)
+    await owner.monitorModifiers()
+    return { token }
+  })
+  ipcMain.handle(IPC.R2M.SHORTCUT_CAPTURE_END, (event, token: unknown) => {
+    if (typeof token !== 'string' || token.length > 100) throw new Error('ipc_payload_invalid')
+    shortcutEditor(event.sender).endCapture(event.sender.id, token)
+  })
+  ipcMain.handle(IPC.R2M.SHORTCUT_LOGIN_SET, (event, enabled: unknown): ShortcutUpdateResult => {
+    const owner = shortcutEditor(event.sender)
+    if (typeof enabled !== 'boolean') return { ok: false, reason: 'invalid', snapshot: owner.snapshot() }
+    if (!app.isPackaged) return { ok: false, reason: 'unavailable', snapshot: owner.snapshot() }
+    try {
+      app.setLoginItemSettings({ openAtLogin: enabled })
+      const snapshot = owner.snapshot()
+      sendToWindow(cockpit, IPC.M2R.SHORTCUTS_CHANGED, snapshot)
+      return snapshot.launchAtLogin === enabled ? { ok: true, snapshot } : { ok: false, reason: 'save-failed', snapshot }
+    } catch { return { ok: false, reason: 'save-failed', snapshot: owner.snapshot() } }
+  })
   // 設定(GUIで完結)。GETはキー実値を含まないSafeSettings、SETは差分パッチを受ける。
   // 旧実装は全設定(APIキー平文含む)をrendererと往復させており不変条件違反だった
   ipcMain.handle(IPC.R2M.HOTKEYS_INSPECT, async () => {
     const settings = loadSettings({ deferOpenAiCredential: true })
     const result = await changeHotkeyPreferences(settings.pttKey, false, true)
-    result.pendingApps = hotkeyClaimResult?.pendingApps ?? false
-    result.blocked = [config.hotkeys.pushToTalk, config.hotkeys.quickCaption].filter(key => !globalShortcut.isRegistered(key))
+    result.pendingApps = false
+    result.blocked = []
     return result
   })
   ipcMain.handle(IPC.R2M.SETTINGS_GET, () => hotkeySettingsView(loadSettings({
@@ -802,7 +867,6 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
       // that happen while Keychain is pending therefore cannot be overwritten.
       const prev = loadSettings({ deferOpenAiCredential: true })
       const next = mergeSettingsPatch(prev, patch)
-      if (patch.pttKey !== undefined && patch.hotkeySetup !== 'restored') next.hotkeySetup = 'accepted'
       // safeStorage never runs on main. The worker above owns explicit key writes; an
       // unrelated preference save neither changes the cache nor touches the encrypted blob.
       saveSettings(next, { updateOpenAiCredentialCache: false })
@@ -843,13 +907,17 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
       if (patch.openaiApiKey !== undefined && !providersRefreshed) {
         await listen.refreshProviders() // LLM再検出(OpenAI/ローカル)
       }
-      if (patch.hotkeySetup === 'restored') await claimHotkeys(next, true)
-      else if (patch.pttKey !== undefined || patch.hotkeySetup === 'accepted') await claimHotkeys(next)
+      // Legacy restore remains explicit; new bindings never claim other applications' preferences.
+      if (patch.hotkeySetup === 'restored') {
+        hotkeyClaimResult = await changeHotkeyPreferences(next.pttKey, true)
+        sendToWindow(cockpit, IPC.M2R.HOTKEYS_CHANGED, hotkeyClaimResult)
+      }
       if (patch.meetingBrief !== undefined) listen.setBrief(next.meetingBrief)
       // S22: 画面共有保護の変更は稼働中ウィンドウへ即時反映
       if (patch.screenShareProtection !== undefined) {
         currentScreenShareProtection = next.screenShareProtection
         withUsableWindow(activityWindow, window => window.setContentProtection(next.screenShareProtection))
+        withUsableWindow(speakingAssistWindow, window => window.setContentProtection(next.screenShareProtection))
         withUsableWindow(cockpit, (window) => {
           window.setContentProtection(next.screenShareProtection)
         })
@@ -896,22 +964,6 @@ export function bootWindows(settings: UserSettings): void {
     createCockpit(currentScreenShareProtection, () => {
       if (initialMainWindowShown) return
       initialMainWindowShown = true
-      if (!settings.hotkeySetup && process.env.JIDO_E2E !== '1') {
-        const t = uiText.bind(null, resolveUiLanguage(settings.uiLanguage, app.getLocale()))
-        void changeHotkeyPreferences(settings.pttKey, false, true).then(() => dialog.showMessageBox({
-          type: 'question',
-          message: t('通訳・字幕のキーをこのアプリに割り当てますか？', 'Assign interpretation and caption keys to this app?'),
-          detail: t('選択したキーをこのアプリで使うため、既存のキー割り当てを自動で変更します。元の設定は保存し、設定画面から戻せます。今後、設定画面でキーを変更するときは追加確認なしで調整します。', 'Automatically changes existing key assignments so you can use the selected keys in this app. Original settings are saved and can be restored from Settings. Later key changes adjust assignments without another confirmation.'),
-          buttons: [t('割り当てる', 'Assign keys'), t('変更しない', 'Keep existing settings')],
-          defaultId: 0, cancelId: 1
-        })).then(async ({ response }) => {
-          const current = loadSettings({ deferOpenAiCredential: true })
-          if (current.hotkeySetup) return // A settings action while the dialog was open wins.
-          current.hotkeySetup = response === 0 ? 'accepted' : 'declined'
-          saveSettings(current, { updateOpenAiCredentialCache: false })
-          if (response === 0) await claimHotkeys(current)
-        }).catch(() => listen.announceMessage('キーの割り当てを完了できませんでした。設定から再取得できます。'))
-      }
       void commercialEdition?.hydrateCredential().then(async () => {
         if (providerBootstrap.usePersonalCloudMonitor) {
           getCloudHealth().refresh()
@@ -929,8 +981,9 @@ export function bootWindows(settings: UserSettings): void {
   }
   setupHotkeys(settings)
   bootActivityWindow()
-  restoreMainWindow()
+  if (!process.argv.includes('--jido-background') && !app.getLoginItemSettings().wasOpenedAtLogin) restoreMainWindow()
 }
+
 
 /** Dock activation / window focus: restore the main window and retry purchase recovery. */
 export function bindAppActivation(): void {

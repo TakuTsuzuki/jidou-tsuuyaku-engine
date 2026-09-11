@@ -28,6 +28,7 @@ import {
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { assertNinjaMicPackageRelease } from './check-ninjamic-release.mjs'
 
 const SHA256 = /^[a-f0-9]{64}$/u
 const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/u
@@ -860,6 +861,7 @@ function buildUnsignedApp(invocation, context) {
     copyTreeNoReplace(fixtureApp, appPath)
   } else {
     if (invocation.profileKey === 'commercial-live') assertNinjaMicPkgDistributable(ninjaMicPkg.path)
+    assertNinjaMicPackageRelease(ninjaMicPkg.path)
     let environment = {
       ...process.env,
       JIDO_EDITION: invocation.profile.edition,

@@ -3,6 +3,9 @@ import type { PttKey, SpeakState } from '@shared/types'
 import { PTT_HOLD_MS, pttBadgeLabel } from '@shared/ptt'
 import { InterpretMicIcon, StopIcon } from './icons'
 import { useUiLanguage } from '../language/UiLanguageProvider'
+import { IPC } from '@shared/ipc'
+import type { ShortcutSnapshot } from '@shared/shortcuts'
+import { localizedShortcutLabel } from '../settings/shortcutLabel'
 
 /**
  * S31-1: 逐次通訳の主コントロール(DESIGN-UI-COCKPIT-V2 §2.5改)。
@@ -24,19 +27,36 @@ export function InterpretButton({
   phase,
   pttKey,
   pttReady,
-  pttFallbackReady = false
+  pttFallbackReady = false,
+  onAction,
+  onCancel,
+  disabled = false
 }: {
   phase: SpeakState['phase']
   pttKey: PttKey
   /** 通訳キーの監視が生きているか(false=権限なし等。バッジは⌥Spaceへ倒す) */
   pttReady: boolean
   pttFallbackReady?: boolean
+  onAction?: (action: 'tap' | 'hold-start' | 'hold-end') => void
+  onCancel?: () => void
+  disabled?: boolean
 }): React.JSX.Element {
   const { text: t } = useUiLanguage()
   const [elapsedSec, setElapsedSec] = useState(0)
+  const [shortcuts, setShortcuts] = useState<ShortcutSnapshot | null>(null)
   /** 押しっぱなし判定中/成立中のポインタ状態 */
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const holdActive = useRef(false)
+
+  useEffect(() => {
+    const bridge = window.cockpit
+    if (!bridge?.getShortcuts) return
+    let mounted = true
+    let pushed = false
+    const off = bridge.on(IPC.M2R.SHORTCUTS_CHANGED, value => { pushed = true; setShortcuts(value as ShortcutSnapshot) })
+    void bridge.getShortcuts().then(value => { if (mounted && !pushed) setShortcuts(value) }).catch(() => {})
+    return () => { mounted = false; off() }
+  }, [])
 
   useEffect(() => {
     if (phase !== 'recording') {
@@ -52,12 +72,18 @@ export function InterpretButton({
   useEffect(
     () => () => {
       if (holdTimer.current) clearTimeout(holdTimer.current)
+      if (holdActive.current) {
+        holdActive.current = false
+        if (onCancel) onCancel()
+        else void window.cockpit?.speakCancel()
+      }
     },
     []
   )
 
   const send = (action: 'tap' | 'hold-start' | 'hold-end'): void => {
-    void window.cockpit?.speakPtt?.(action)
+    if (onAction) onAction(action)
+    else void window.cockpit?.speakPtt?.(action)
   }
 
   const onPointerDown = (e: React.PointerEvent<HTMLButtonElement>): void => {
@@ -83,7 +109,19 @@ export function InterpretButton({
     send('tap')
   }
 
-  const badge = pttBadgeLabel(pttKey, pttReady, pttFallbackReady) || t('クリック', 'Click')
+  const cancelPointer = (): void => {
+    if (holdTimer.current) { clearTimeout(holdTimer.current); holdTimer.current = null }
+    if (holdActive.current) {
+      holdActive.current = false
+      if (onCancel) onCancel()
+      else void window.cockpit?.speakCancel()
+    }
+  }
+
+  const speakBinding = shortcuts?.availability.speak === 'ready' ? shortcuts.bindings.speak : null
+  const badge = shortcuts || window.cockpit?.getShortcuts ? speakBinding
+    ? localizedShortcutLabel(speakBinding, t)
+    : t('クリック', 'Click') : pttBadgeLabel(pttKey, pttReady, pttFallbackReady) || t('クリック', 'Click')
   const liveBlocked = phase === 'live'
   const label =
     phase === 'recording'
@@ -105,12 +143,15 @@ export function InterpretButton({
     <button
       type="button"
       className={`interpret-btn phase-${phase}`}
-      disabled={liveBlocked || phase === 'translating'}
+      disabled={disabled || liveBlocked || phase === 'translating'}
       aria-pressed={phase === 'recording'}
       aria-label={phase === 'idle' ? `${t('逐次通訳する', 'Interpret')}. ${title}` : undefined}
       title={title}
       onPointerDown={onPointerDown}
       onPointerUp={onPointerUp}
+      onPointerCancel={cancelPointer}
+      onLostPointerCapture={cancelPointer}
+      onClick={event => { if (event.detail === 0) send('tap') }}
     >
       <span className="interpret-btn-icon">
         {phase === 'recording' || phase === 'speaking' ? <StopIcon /> : <InterpretMicIcon />}
@@ -121,7 +162,7 @@ export function InterpretButton({
           {Math.floor(elapsedSec / 60)}:{String(elapsedSec % 60).padStart(2, '0')}
         </span>
       ) : (
-        !liveBlocked && phase === 'idle' && <span className="interpret-btn-badge">{badge}</span>
+        !liveBlocked && phase === 'idle' && <span className="interpret-btn-badge" dir="auto">{badge}</span>
       )}
     </button>
   )

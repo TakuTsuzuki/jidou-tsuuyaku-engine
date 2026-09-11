@@ -102,6 +102,7 @@
     "test:e2e:language-v2": "tsx scripts/e2e/language-v2-phase8.ts",
     "test:e2e:language-v2-rollback": "tsx scripts/e2e/language-v2-rollback-roundtrip.ts",
     "test:e2e:seq": "tsx scripts/e2e/consecutive.ts",
+    "test:e2e:standalone": "playwright test --config playwright.standalone.config.ts",
     "test:e2e:soak": "tsx scripts/e2e/soak.ts",
     "test:corpus:synthetic": "node --import tsx scripts/local-corpus-replay.ts --profile synthetic",
     "gate:local-corpus": "node scripts/owner-local-corpus-gate.mjs",

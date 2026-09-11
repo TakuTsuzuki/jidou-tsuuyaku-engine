@@ -27,6 +27,11 @@ export interface PttListenerOptions {
 }
 
 let buildFlight: Promise<string> | undefined
+export async function startShortcutServiceProcess(isPackaged: boolean): Promise<ChildProcess> {
+  const helper = await ensurePttHelper({ isPackaged })
+  return spawn(helper, ['--shortcut-service'], { stdio: ['pipe', 'pipe', 'ignore'] })
+}
+
 export function ensurePttHelper(options: PttListenerOptions = {}): Promise<string> {
   if (buildFlight) return buildFlight
   const helperBin = options.helperBin ?? PTT_BIN

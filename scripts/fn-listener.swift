@@ -1,9 +1,11 @@
-// PTTキーのグローバル検出ヘルパー(CGEventTap, listen-only)。
+// --shortcut-service: JSON line RPC。通常comboはCarbon排他登録、修飾キー単独だけlisten-only。
+// 以下は互換のPTTキー検出モード(CGEventTap, listen-only)。
 // 使い方: fn-listener [fn|rcmd|ropt|rctrl](省略時 fn)
 // stdout: READY / KEY_DOWN / KEY_UP / KEY_COMBO(対象キー+他キーの同時押し) / ERR_PERMISSION
 // 要権限: システム設定 > プライバシーとセキュリティ > 入力監視(またはアクセシビリティ)
 // ビルド: swiftc -O scripts/fn-listener.swift -o vendor/bin/fn-listener
 import Cocoa
+import Carbon
 
 // build-native-fn-listener.mjsがビルド用copyだけにexact source SHAを埋め込む。
 private let compiledFnListenerSourceSha256 = "__FN_LISTENER_SOURCE_SHA256__"
@@ -239,6 +241,236 @@ if ["--claim-hotkeys", "--restore-hotkeys", "--scan-hotkeys"].contains(CommandLi
         fputs("Hotkey preferences could not be updated; recovery journal retained.\n", stderr)
         exit(1)
     }
+}
+
+// SHORTCUT_SERVICE_BEGIN
+// State is driven by physical flags, never by toggling: left/right modifiers can overlap.
+struct ShortcutInputState {
+    static let modifiers: [(String, Int64, UInt64, UInt64)] = [
+        ("fn", 63, 0x800000, 0x800000), ("rcmd", 54, 0x10, 0x100000),
+        ("ropt", 61, 0x40, 0x80000), ("rctrl", 62, 0x2000, 0x40000)
+    ]
+    static let relevantFlags: UInt64 = 0x9E207F // command/shift/option/control/fn + device-side bits
+    private var heldBindings = Set<String>()
+    private var heldModifiers = Set<String>()
+    private var combinedModifiers = Set<String>()
+    private var heldKeys = Set<Int64>()
+    mutating func seedHeldKeys(_ keys: Set<Int64>) { heldKeys = keys }
+
+    mutating func hotkey(_ binding: String, down: Bool) -> [[String: Any]] {
+        let changed = down ? heldBindings.insert(binding).inserted : heldBindings.remove(binding) != nil
+        return changed ? [["event": "key", "bindingId": binding, "phase": down ? "down" : "up"]] : []
+    }
+    mutating func unregister(_ binding: String) -> [[String: Any]] {
+        return heldBindings.remove(binding) != nil ? [["event": "reset"]] : []
+    }
+    mutating func flagsChanged(code: Int64, flags: UInt64) -> [[String: Any]] {
+        var events: [[String: Any]] = []
+        for (key, keyCode, physical, _) in Self.modifiers where keyCode == code {
+            if flags & physical != 0 {
+                if heldModifiers.insert(key).inserted { events.append(["event": "modifier", "key": key, "phase": "down"]) }
+            } else if heldModifiers.remove(key) != nil {
+                combinedModifiers.remove(key)
+                events.append(["event": "modifier", "key": key, "phase": "up"])
+            }
+        }
+        for (key, _, physical, aggregate) in Self.modifiers where heldModifiers.contains(key) {
+            if !heldKeys.isEmpty || flags & Self.relevantFlags & ~(physical | aggregate) != 0 {
+                if combinedModifiers.insert(key).inserted { events.append(["event": "modifier", "key": key, "phase": "combo"]) }
+            }
+        }
+        return events
+    }
+    mutating func key(code: Int64, down: Bool) -> [[String: Any]] {
+        if !down { heldKeys.remove(code); return [] }
+        guard heldKeys.insert(code).inserted else { return [] }
+        return Self.modifiers.compactMap { key, _, _, _ in
+            guard heldModifiers.contains(key), combinedModifiers.insert(key).inserted else { return nil }
+            return ["event": "modifier", "key": key, "phase": "combo"]
+        }
+    }
+    mutating func resetModifiers() -> [[String: Any]] {
+        heldModifiers.removeAll(); combinedModifiers.removeAll(); heldKeys.removeAll()
+        // Carbon keys still held remain suppressed until key-up, even after gesture cancellation.
+        return [["event": "reset"]]
+    }
+}
+
+final class NativeShortcutService {
+    private struct Binding { let code: UInt32; let modifiers: UInt32; let number: UInt32; let ref: EventHotKeyRef }
+    private var bindings: [String: Binding] = [:]
+    private var nextNumber: UInt32 = 0
+    private var handler: EventHandlerRef?
+    private var handlerStatus: OSStatus = noErr
+    private var state = ShortcutInputState()
+    private var tap: CFMachPort?
+    private var tapSource: CFRunLoopSource?
+    private var tapHealth: Timer?
+    private var inputSource: DispatchSourceRead?
+    private var input = Data()
+    private var stopped = false
+    private let signature: OSType = 0x4A49444F
+
+    func emit(_ value: [String: Any]) {
+        guard let data = try? JSONSerialization.data(withJSONObject: value, options: .sortedKeys) else { return }
+        FileHandle.standardOutput.write(data + Data([10]))
+    }
+    private func emitAll(_ events: [[String: Any]]) { events.forEach(emit) }
+
+    func run() {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        var types = [EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)),
+                     EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased))]
+        handlerStatus = InstallEventHandler(GetApplicationEventTarget(), { _, event, context in
+            guard let event = event, let context = context else { return OSStatus(eventNotHandledErr) }
+            return Unmanaged<NativeShortcutService>.fromOpaque(context).takeUnretainedValue().hotkeyEvent(event)
+        }, types.count, &types, Unmanaged.passUnretained(self).toOpaque(), &handler)
+        let source = DispatchSource.makeReadSource(fileDescriptor: STDIN_FILENO, queue: .main)
+        source.setEventHandler { [weak self] in self?.readInput() }
+        inputSource = source
+        source.resume()
+        NSApplication.shared.run()
+    }
+
+    private func hotkeyEvent(_ event: EventRef) -> OSStatus {
+        var key = EventHotKeyID()
+        let status = GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
+                                       MemoryLayout<EventHotKeyID>.size, nil, &key)
+        guard status == noErr, key.signature == signature,
+              let binding = bindings.first(where: { $0.value.number == key.id })?.key else { return OSStatus(eventNotHandledErr) }
+        emitAll(state.hotkey(binding, down: GetEventKind(event) == UInt32(kEventHotKeyPressed)))
+        return noErr
+    }
+
+    private func readInput() {
+        var bytes = [UInt8](repeating: 0, count: 4096)
+        let count = Darwin.read(STDIN_FILENO, &bytes, bytes.count)
+        if count <= 0 {
+            if count < 0 && errno == EINTR { return }
+            shutdown(); return
+        }
+        input.append(contentsOf: bytes.prefix(count))
+        while !stopped, let newline = input.firstIndex(of: 10) {
+            let line = Data(input.prefix(upTo: newline))
+            input.removeSubrange(...newline)
+            if line.count > 16_384 { emit(["id": NSNull(), "ok": false, "reason": "invalid-request"]) }
+            else { request(line) }
+        }
+        if input.count > 16_384 { emit(["id": NSNull(), "ok": false, "reason": "invalid-request"]); shutdown() }
+    }
+
+    private func integer(_ value: Any?) -> Int? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+              number.doubleValue.isFinite, number.doubleValue.rounded() == number.doubleValue,
+              number.doubleValue >= 0, number.doubleValue <= 9_007_199_254_740_991 else { return nil }
+        return number.intValue
+    }
+    private func request(_ line: Data) {
+        guard let value = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+              let id = integer(value["id"]), let operation = value["op"] as? String else {
+            emit(["id": NSNull(), "ok": false, "reason": "invalid-request"]); return
+        }
+        func reply(_ reason: String? = nil, status: OSStatus? = nil) {
+            var response: [String: Any] = ["id": id, "ok": reason == nil]
+            if let reason = reason { response["reason"] = reason }
+            if let status = status { response["status"] = status }
+            emit(response)
+        }
+        let fields = Set(value.keys)
+        if operation == "shutdown", fields == Set(["id", "op"]) { reply(); shutdown(); return }
+        if operation == "monitor-modifiers", fields.isSubset(of: Set(["id", "op", "enabled"])) {
+            if let enabled = value["enabled"], CFGetTypeID(enabled as CFTypeRef) != CFBooleanGetTypeID() { reply("invalid-request"); return }
+            if value["enabled"] as? Bool == false { stopMonitor(); reply() }
+            else { reply(startMonitor()) }
+            return
+        }
+        guard let bindingId = value["bindingId"] as? String,
+              bindingId.range(of: #"^[a-zA-Z0-9_.:-]{1,128}$"#, options: .regularExpression) != nil else { reply("invalid-request"); return }
+        if operation == "unregister", fields == Set(["id", "op", "bindingId"]) {
+            if let previous = bindings[bindingId] {
+                let status = UnregisterEventHotKey(previous.ref)
+                guard status == noErr else { reply("registration-failed", status: status); return }
+                bindings.removeValue(forKey: bindingId)
+                emitAll(state.unregister(bindingId))
+            }
+            reply(); return
+        }
+        let functionKeys = Set([122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111, 105, 107, 113, 106, 64, 79, 80, 90])
+        guard operation == "register", fields == Set(["id", "op", "bindingId", "keyCode", "modifiers"]),
+              let code = integer(value["keyCode"]), code <= 127, !(54...63).contains(code),
+              let modifiers = integer(value["modifiers"]), modifiers & ~6912 == 0,
+              modifiers & 6400 != 0 || functionKeys.contains(code) else { reply("invalid-request"); return }
+        if let previous = bindings[bindingId] {
+            reply(previous.code == code && previous.modifiers == modifiers ? nil : "already-registered"); return
+        }
+        guard bindings.count < 64, nextNumber < UInt32.max, handlerStatus == noErr else { reply("registration-failed", status: handlerStatus == noErr ? OSStatus(paramErr) : handlerStatus); return }
+        nextNumber += 1
+        var ref: EventHotKeyRef?
+        let status = RegisterEventHotKey(UInt32(code), UInt32(modifiers), EventHotKeyID(signature: signature, id: nextNumber),
+                                         GetApplicationEventTarget(), OptionBits(kEventHotKeyExclusive), &ref)
+        guard status == noErr, let ref = ref else { reply("registration-failed", status: status); return }
+        bindings[bindingId] = Binding(code: UInt32(code), modifiers: UInt32(modifiers), number: nextNumber, ref: ref)
+        reply()
+    }
+
+    private func startMonitor() -> String? {
+        if let tap = tap, CGEvent.tapIsEnabled(tap: tap) { return nil }
+        if tap != nil { stopMonitor(reason: "monitor-disabled") }
+        guard CGPreflightListenEventAccess() else { return "permission-denied" }
+        let mask = [CGEventType.flagsChanged, .keyDown, .keyUp].reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) }
+        guard let port = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly,
+                                          eventsOfInterest: mask, callback: { _, type, event, context in
+            if let context = context { Unmanaged<NativeShortcutService>.fromOpaque(context).takeUnretainedValue().modifierEvent(type, event) }
+            return Unmanaged.passUnretained(event)
+        }, userInfo: Unmanaged.passUnretained(self).toOpaque()) else { return "monitor-unavailable" }
+        tap = port
+        tapSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0)
+        CFRunLoopAddSource(CFRunLoopGetMain(), tapSource, .commonModes)
+        // A key already held when monitoring starts must also cancel a modifier-only gesture.
+        state.seedHeldKeys(Set((0..<128).filter { !(54...63).contains($0) && CGEventSource.keyState(.combinedSessionState, key: CGKeyCode($0)) }.map(Int64.init)))
+        CGEvent.tapEnable(tap: port, enable: true)
+        tapHealth = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            guard let self = self, let tap = self.tap else { return }
+            if !CGPreflightListenEventAccess() { self.stopMonitor(reason: "permission-denied") }
+            else if !CFMachPortIsValid(tap) || !CGEvent.tapIsEnabled(tap: tap) { self.stopMonitor(reason: "monitor-disabled") }
+        }
+        return nil
+    }
+    private func modifierEvent(_ type: CGEventType, _ event: CGEvent) {
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput { stopMonitor(reason: "monitor-disabled"); return }
+        let code = event.getIntegerValueField(.keyboardEventKeycode)
+        if type == .flagsChanged { emitAll(state.flagsChanged(code: code, flags: event.flags.rawValue)) }
+        else if type == .keyDown || type == .keyUp { emitAll(state.key(code: code, down: type == .keyDown)) }
+    }
+    private func stopMonitor(reason: String? = nil) {
+        tapHealth?.invalidate(); tapHealth = nil
+        if let source = tapSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
+        tapSource = nil
+        let previous = tap; tap = nil
+        if let previous = previous { CGEvent.tapEnable(tap: previous, enable: false); CFMachPortInvalidate(previous) }
+        var event = state.resetModifiers()[0]
+        if let reason = reason { event["reason"] = reason }
+        emit(event)
+    }
+    private func shutdown() {
+        guard !stopped else { return }
+        stopped = true
+        stopMonitor()
+        for binding in bindings.values { UnregisterEventHotKey(binding.ref) }
+        bindings.removeAll()
+        if let handler = handler { RemoveEventHandler(handler) }
+        handler = nil
+        inputSource?.cancel(); inputSource = nil
+        // This dedicated helper has no remaining owners; NSApplication.stop alone
+        // may wait for another UI event even after stdin EOF.
+        exit(0)
+    }
+}
+// SHORTCUT_SERVICE_END
+
+if CommandLine.arguments.dropFirst().first == "--shortcut-service" {
+    NativeShortcutService().run()
+    exit(0)
 }
 
 // 修飾キーはflagsChangedイベントのkeyCodeで左右を判別する

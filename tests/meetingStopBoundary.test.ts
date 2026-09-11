@@ -10,7 +10,9 @@ const ports = vi.hoisted(() => ({
   restore: vi.fn(),
   status: { listening: false } as AppStatus,
   listenStop: vi.fn(),
-  relayStop: vi.fn()
+  relayStop: vi.fn(),
+  standalone: false,
+  speakStop: vi.fn()
 }))
 vi.mock('electron', () => ({ app: {}, shell: {}, systemPreferences: {} }))
 vi.mock('../src/main/config', () => ({ config: {} }))
@@ -36,10 +38,11 @@ vi.mock('../src/main/runtime/compositionState', () => ({
   listen: {
     getStatus: () => ports.status,
     stop: () => ports.listenStop(),
+    hasStandaloneSpeech: () => ports.standalone,
     setInitialCapabilitySelection: vi.fn(),
     setSessionStamp: vi.fn()
   },
-  speak: { stopForMeetingEnd: async () => {}, phaseNow: () => 'idle' },
+  speak: { stopForMeetingEnd: () => ports.speakStop(), phaseNow: () => 'idle' },
   languageRuntime: { endMeeting: vi.fn() },
   setPrepareFeatureStart: () => {},
   commercialUiPreviewRun: false
@@ -59,6 +62,44 @@ beforeEach(() => {
   ports.restore.mockReset().mockResolvedValue(undefined)
   ports.listenStop.mockReset()
   ports.relayStop.mockReset().mockResolvedValue(undefined)
+  ports.standalone = false
+  ports.speakStop.mockReset().mockResolvedValue(undefined)
+})
+
+it('S60-8 meeting start awaits old standalone speech and journal closure before activation', async () => {
+  const runtime = ports.runtime = new MeetingRuntimeCoordinator(createEpochRegistry())
+  ports.standalone = true
+  let finish!: () => void
+  const order: string[] = []
+  ports.speakStop.mockImplementation(() => {
+    order.push('cancel-speech')
+    return new Promise<void>(resolve => { finish = resolve })
+  })
+  ports.listenStop.mockImplementation(async () => {
+    order.push('close-journal')
+    ports.standalone = false
+    return ports.status
+  })
+  const starting = startListening()
+  await vi.waitFor(() => expect(ports.speakStop).toHaveBeenCalledOnce())
+  expect(runtime.currentToken()).toBeNull()
+  expect(ports.listenStop).toHaveBeenCalledOnce()
+  finish()
+  await starting
+  expect(order).toEqual(['cancel-speech', 'close-journal'])
+  expect(runtime.currentToken()).not.toBeNull()
+})
+
+it('S60-8 Stop without a meeting still closes the standalone speech record', async () => {
+  ports.runtime = new MeetingRuntimeCoordinator(createEpochRegistry())
+  ports.standalone = true
+  ports.listenStop.mockImplementation(async () => {
+    ports.standalone = false
+    return ports.status
+  })
+  await stopListening()
+  expect(ports.speakStop).toHaveBeenCalledOnce()
+  expect(ports.listenStop).toHaveBeenCalledOnce()
 })
 
 it.each([false, true])('S60-7 still stops relay after Listen rejects, preserving both failures (relay fails: %s)', async (relayFails) => {

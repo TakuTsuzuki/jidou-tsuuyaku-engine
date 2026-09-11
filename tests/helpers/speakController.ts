@@ -7,6 +7,7 @@ import { AudioRouteManager } from '../../src/main/speak/audioRoute'
 import { SpeakPlayback, type SpeakPlayerHandlers } from '../../src/main/speak/playback'
 import type { SpeakTranscriptDraft } from '../../src/main/speak/transcriptAgent'
 import type { SpeakPlaybackPosition } from '../../src/shared/playbackPosition'
+import type { ListenOptions } from '../../src/shared/types'
 import { fakeContextStore } from './fakeContextStore'
 import { createEpochRegistry } from '../../src/main/kernel/epoch'
 import { UtteranceScope } from '../../src/main/runtime/UtteranceScope'
@@ -63,6 +64,7 @@ export function makeSpeakController(
   opts: {
     store?: ContextStore
     win?: boolean
+    langs?: ListenOptions
     admitUtterance?: (id: string) => UtteranceScope | null
     relay?: ConstructorParameters<typeof SpeakController>[10]
     /** Fresh provider/admission proof supplied by the main SSoT in production. */
@@ -130,11 +132,12 @@ export function makeSpeakController(
     // 本体(speak.ts既定生成)と同じ配線: 排水完了がspeaking→idleを駆動する(R10)
     onStreamDrained: () => controller.onPlaybackDone(),
     onTtsDone: () => controller.onPlaybackDone(),
+    onTerminalFact: (fact) => controller.onPlaybackTerminal(fact),
     onMessage: (message) => onMessage(message)
   })
   controller = new SpeakController(
     () => win,
-    () => ({ myLang: 'ja', meetingLang: 'en' }),
+    () => opts.langs ?? ({ myLang: 'ja', meetingLang: 'en' }),
     opts.store ?? fakeContextStore(),
     undefined,
     onSpoken,

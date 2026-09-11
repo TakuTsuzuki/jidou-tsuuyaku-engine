@@ -65,6 +65,8 @@ export interface PcmPlayerOptions {
   rebufferAfterMs?: number
   declickMs?: number
   activityHangoverMs?: number
+  /** 実helperの起動成功(raw)、または固定descriptorのroute-ready ACK。spawnだけでは通知しない。 */
+  onReady?(): void
   /** 250ms周期の再生位置(入力レートフレーム)・アクティビティ・欠落統計 */
   onPosition?(position: PcmPlayerPosition): void
   /** graceful drain完了(stdin EOF後、リングを再生しきった) */
@@ -74,7 +76,7 @@ export interface PcmPlayerOptions {
   onExit?(info: { reason: string }): void
   /** Node pipe accepted the prior frame and is ready for another bounded admission. */
   onWritable?(): void
-  /** Explicit opt-out exists for non-production compatibility fixtures only. NinjaMic defaults to fixed NMRD/NMAK. */
+  /** Explicit qualification path. Normal playback uses mono PCM; it does not claim an nmwr receipt. */
   fixedDescriptorBridge?: boolean
 }
 
@@ -144,7 +146,7 @@ export class PcmPlayer {
     this.writeReceipt = null
     this.writeReceiptReady = new Promise<void>((resolve) => { this.resolveWriteReceipt = resolve })
     this.writeBlocked = false
-    this.fixedBridge = this.opts.fixedDescriptorBridge !== false && deviceName.toLowerCase().includes('ninjamic')
+    this.fixedBridge = this.opts.fixedDescriptorBridge === true && deviceName.toLowerCase().includes('ninjamic')
     this.routeTransport = null
     this.mixer = null
     this.mixerReady = false
@@ -202,6 +204,7 @@ export class PcmPlayer {
     })
     proc.on('error', (error) => this.notifyExit(proc, error.message))
     proc.on('close', (code, signal) => {
+      if (this.child !== proc) return
       if (stderrCarry.length > 0) this.inspectStatusLine(stderrCarry)
       stderrCarry = ''
       const reason = signal === null ? `exit code ${code ?? 'unknown'}` : `signal ${signal}`
@@ -216,6 +219,7 @@ export class PcmPlayer {
         void mixer.openRoute(this.routeSequence).then(() => {
           if (this.child !== proc || this.stopping) return
           this.mixerReady = true
+          this.opts.onReady?.()
           this.pumpFixedBridge()
           this.opts.onWritable?.()
         }).catch((error: unknown) => this.failFixedBridge(error))
@@ -285,6 +289,11 @@ export class PcmPlayer {
       if (typeof status !== 'object' || status === null) return
       if ('ok' in status && status.ok === false) {
         this.opts.onError?.('error' in status ? String(status.error) : 'audio-play failed')
+        return
+      }
+      if (!this.fixedBridge && 'ok' in status && status.ok === true &&
+          'inputRate' in status && status.inputRate === this.opts.inputRate) {
+        this.opts.onReady?.()
         return
       }
       if (!('event' in status)) return

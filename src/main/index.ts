@@ -1,4 +1,4 @@
-import { app, globalShortcut } from 'electron'
+import { app } from 'electron'
 import { reportStartupFailure } from './startupFailure'
 import 'dotenv/config'
 import { EDITION } from '@edition/main'
@@ -149,7 +149,6 @@ app.on('before-quit', (e) => {
       // Arm guardedQuit's deadline before any disposer can enter a native or
       // helper boundary. A synchronous-looking disposer outside this guard
       // previously stranded the actual packaged process indefinitely.
-      globalShortcut.unregisterAll()
       ui.stopFn?.()
       audio.listenTapLifecycle?.stop()
       getCloudHealth().stop() // S32-2: プローブタイマーを畳む
@@ -161,6 +160,7 @@ app.on('before-quit', (e) => {
       // 丸ごと消える実地リスクの防止。録音wavは連続書き込みだがmd保存はstop()のみだった)
       const stopped = await meetingRuntime.stop('quit').catch(() => null)
       if (!stopped) {
+        await speak?.stopForMeetingEnd().catch(() => {})
         await listen?.stop().catch(() => {})
         await commercialEdition?.relay?.stopMeeting().catch(() => {})
       }

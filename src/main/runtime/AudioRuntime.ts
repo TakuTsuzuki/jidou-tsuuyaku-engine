@@ -36,6 +36,7 @@ import type { AcousticEchoSession } from '../audio/acousticEcho'
 import { gainListenSttAfterAec, splitListenMicFrame } from '../audio/listenMicSignal'
 import { resolveVirtualMicName } from '@shared/virtualMic'
 import { SpeakController } from '../speak'
+import { admitSpeechUtterance } from '../speak/utteranceAdmission'
 import { createMeetingSimultaneousHandler } from '../meetingProcessingMode'
 import {
   boostIntentIsCurrent,
@@ -331,12 +332,9 @@ export function bootCaptureAndSpeak(settings: import('@shared/types').UserSettin
   speak.aiAudioTarget = () => listen.aiAudioTarget()
   speak.onInputLevel = noteMeetingInputLevel
   listen.onInputLevel = noteMeetingInputLevel
-  // A-16: production Speak entrypoint obtains every consecutive utterance from
-  // the active meeting epoch; phase names remain display state only.
-  speak.admitConsecutiveUtterance = (id) => {
-    const admitted = meetingRuntime.admitUtterance(id)
-    return admitted.ok ? admitted.scope : null
-  }
+  // Standalone speech uses a local scope; an active/stopping meeting remains
+  // the owner when present. Neither admission path starts remote audio.
+  speak.admitConsecutiveUtterance = admitConsecutiveUtterance
 }
 
 const selectRuntimeCapability = (
@@ -609,13 +607,58 @@ export function bootDiagnostics(): void {
 
 // Listen(R15 タップ方式): button and quick-caption shortcut share this one
 // command. Surface choice never creates a second audio/session owner.
+let standaloneSpeechStop: { running: Promise<void> | null } | null = null
+/** FIFO start/reset may await permission or disk I/O before a meeting owns admission. */
+let standaloneSpeechTransition = false
+
+export const admitConsecutiveUtterance = (id: string) => {
+  if (standaloneSpeechStop || standaloneSpeechTransition) return null
+  const scope = admitSpeechUtterance(meetingRuntime, id)
+  if (scope && !meetingRuntime.currentToken()) {
+    try {
+      listen.prepareStandaloneSpeech()
+    } catch (error) {
+      scope.cancel()
+      throw error
+    }
+  }
+  return scope
+}
+
+/** One barrier owns standalone speech cancellation and its existing journal close. */
+const stopStandaloneSpeech = (): Promise<void> => {
+  if (standaloneSpeechStop?.running) return standaloneSpeechStop.running
+  if (!standaloneSpeechStop && !listen.hasStandaloneSpeech()) return Promise.resolve()
+  const owner = standaloneSpeechStop ??= { running: null }
+  owner.running = Promise.allSettled([speak.stopForMeetingEnd(), listen.stop()])
+    .then(results => {
+      const errors = results.filter(result => result.status === 'rejected').map(result => result.reason)
+      if (errors.length) throw new AggregateError(errors, 'standalone-speech-stop-incomplete')
+      if (standaloneSpeechStop === owner) standaloneSpeechStop = null
+    })
+    .finally(() => { owner.running = null })
+  return owner.running
+}
+
 export const startListening = async (): Promise<unknown> => {
     const input = buildRecordingStartInput(
       { systemAudioPermission: 'required', tapReadyTimeoutMs: 10_000 }
     )
-    return meetingRuntime.start(({ activate, canCommit, stop }) => startRecordingCore(input, {
+    return meetingRuntime.start(async ({ activate, canCommit, stop }) => {
+      if (standaloneSpeechTransition) throw new Error('speech-record-transition-pending')
+      standaloneSpeechTransition = true
+      try {
+      await stopStandaloneSpeech()
+      if (!canCommit()) return listen.getStatus()
+      return await startRecordingCore(input, {
       currentStatus: () => listen.getStatus(),
-      ensurePermission: ensureMicAccess,
+      ensurePermission: async () => {
+        if (!(await ensureMicAccess()) || !canCommit()) return false
+        // A standalone operation that already entered before the permission
+        // boundary must finish before prepareMeeting can activate a new owner.
+        await stopStandaloneSpeech()
+        return canCommit()
+      },
       prepareMeeting: () => {
         // S43-2: 「次のセッションから反映」の反映点。旧実装はSpeakのidle遷移だけが
         // 反映点で、通訳(Fn/live)を使わないユーザーは録音の停止→開始でも
@@ -743,7 +786,11 @@ export const startListening = async (): Promise<unknown> => {
         return listen.getStatus()
       },
       canCommit
-    }))
+      })
+      } finally {
+        standaloneSpeechTransition = false
+      }
+    })
 }
 
 /** IPC RECORDING_SET body. S47: 録音(音声の永続保存)のセッション単位オプトイン。既定オフ=文字起こし・議事録のみ */
@@ -780,7 +827,10 @@ export async function stopListening(): Promise<AppStatus> {
   const externalStop = meetingIdle?.beginExternalStop() ?? null
   let stopped = false
   try {
-    const result = await meetingRuntime.stop('user', restoreDefaultProcessingMode)
+    const [result] = await Promise.all([
+      meetingRuntime.stop('user', restoreDefaultProcessingMode),
+      stopStandaloneSpeech()
+    ])
     stopped = meetingInputStopped()
     return { ...listen.getStatus(), ...(result ? { lastMeetingOutcome: result.artifact } : {}) }
   } finally {
@@ -788,7 +838,7 @@ export async function stopListening(): Promise<AppStatus> {
   }
 }
 
-const meetingInputStopped = (): boolean => !meetingRuntime.hasPendingCleanup() &&
+const meetingInputStopped = (): boolean => !standaloneSpeechStop && !meetingRuntime.hasPendingCleanup() &&
   !listen.getStatus().listening && speak.phaseNow() === 'idle' && !boostCloudActive()
 
 /** IPC THREAD_RESET body. */
@@ -799,7 +849,16 @@ export async function resetThread(): Promise<void> {
   // 閉じる。listen側2系統はresetThread内で閉じるが、AI側を閉じないとlive継続中の
   // 訳音声が「録音OFF表示」のまま旧会議フォルダへ書かれ続ける(リリース監査所見)
   const aiClose = speak.disableRecordingPersistence()
-  await meetingRuntime.reset((canCommit) => listen.resetThread(stamp, canCommit))
+  await meetingRuntime.reset(async (canCommit) => {
+    if (standaloneSpeechTransition) throw new Error('speech-record-transition-pending')
+    standaloneSpeechTransition = true
+    try {
+      await stopStandaloneSpeech()
+      if (canCommit()) await listen.resetThread(stamp, canCommit)
+    } finally {
+      standaloneSpeechTransition = false
+    }
+  })
   const [closed] = await Promise.allSettled([aiClose])
   if (closed.status === 'rejected') {
     listen.noteRecordingCloseIncomplete(['ai-sequential', 'ai-live'], closed.reason)

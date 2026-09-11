@@ -71,8 +71,8 @@ export interface ConsecutiveInterpreterDeps {
   armVirtualMicHealthCheck(): void
   /** speakingフェーズのウォッチドッグを既知TTS尺で張り直す(R10) */
   armSpeakingWatchdog(ttsDurationMs: number): void
-  cancel(): void
-  /** Active MeetingRuntimeCoordinatorから発話epochを取得するproduction admission。 */
+  cancel(result?: 'cancelled' | 'failed'): void
+  /** Mainから会議中または単独利用の発話scopeを取得する。 */
   admitUtterance(id: string): UtteranceScope | null
   onMessage?(message: string): void
   /** 発言ログ・議事録への記録。idはS4-6送達補正が同一セグメントを上書きするための鍵 */
@@ -140,6 +140,7 @@ export class ConsecutiveInterpreter {
     const scope = this.deps.admitUtterance('consecutive')
     if (!scope) {
       this.deps.onMessage?.('会議セッションが有効でないため通訳を開始できません')
+      this.deps.setState({ phase: 'idle', terminal: { kind: 'failed' } })
       return null
     }
     this.scope = scope
@@ -220,13 +221,16 @@ export class ConsecutiveInterpreter {
           } else {
             this.partial = accept ? e.text : ''
           }
-          this.deps.setState({ phase: 'recording', partial: this.joinedText() })
+          // Terminal STT may arrive after commit closed microphone admission.
+          if (this.deps.phaseNow() === 'recording') {
+            this.deps.setState({ phase: 'recording', partial: this.joinedText() })
+          }
         },
         onError: (err) => {
           // R10: whisper-server死亡等を握りつぶすと120秒ウォッチドッグまで無反応になる
           if (this.sttScope !== scope || !this.commit(scope, 'stt', 'error')) return
           this.deps.onMessage?.(`録音中のSTTエラー: ${err.message}`)
-          this.deps.cancel()
+          this.deps.cancel('failed')
         }
       })
       if (this.startWasSuperseded(scope, token) || !this.commit(scope, 'capture', 'ready')) {
@@ -240,7 +244,7 @@ export class ConsecutiveInterpreter {
       if (!this.owns(scope)) return
       // enterInterpreterRoute済みのため、開始失敗時も既定入力を実マイクへ必ず復元する(S6-8)
       this.deps.exitRoute()
-      this.deps.setState({ phase: 'idle' })
+      this.deps.setState({ phase: 'idle', terminal: { kind: 'failed' } })
       this.finish(scope)
       throw err
     }
@@ -353,7 +357,7 @@ export class ConsecutiveInterpreter {
             break
           case 'error':
             this.deps.onMessage?.(`リアルタイム通訳エラー: ${ev.message}`)
-            this.deps.cancel()
+            this.deps.cancel('failed')
             break
         }
       }
@@ -437,6 +441,8 @@ export class ConsecutiveInterpreter {
     const scope = this.scope
     if (!scope || !this.owns(scope)) return
     if (this.deps.getRt()) return this.finishRealtime(scope)
+    // Commit is the input boundary; flush/close may still be waiting for a final.
+    this.deps.setState({ phase: 'translating', source: this.joinedText(), partial: '' })
 
     // 残りバッファを確定(finalイベント到達を最大2.5s待つ)
     const hadPartial = this.partial.length > 0
@@ -444,11 +450,11 @@ export class ConsecutiveInterpreter {
       let timer: ReturnType<typeof setTimeout> | undefined
       let waiter: (() => void) | undefined
       try {
-        await new Promise<void>((resolve) => {
+        await new Promise<void>((resolve, reject) => {
           waiter = resolve
           this.finalWaiter = resolve
           timer = setTimeout(resolve, 2500)
-          this.stt?.flush?.()
+          void Promise.resolve(this.stt?.flush?.()).catch(reject)
         })
       } finally {
         if (timer) clearTimeout(timer)
@@ -463,7 +469,7 @@ export class ConsecutiveInterpreter {
       if (!this.owns(scope)) return
       throw error
     }
-    if (!this.commit(scope, 'stt', 'closed') || this.deps.phaseNow() !== 'recording') return
+    if (!this.commit(scope, 'stt', 'closed') || this.deps.phaseNow() !== 'translating') return
 
     const source = this.joinedText().trim()
     if (process.env.JIDO_E2E === '1') {
@@ -528,7 +534,7 @@ export class ConsecutiveInterpreter {
       if (!this.commit(scope, 'log', 'translation-failed')) return
       this.deps.onSpoken?.(`me-u${++this.utterSeq}`, source, '', translationFailure)
       this.deps.onMessage?.('翻訳に失敗したため送話しませんでした。発言ログから翻訳を再試行できます')
-      this.deps.setState({ phase: 'idle' })
+      this.deps.setState({ phase: 'idle', terminal: { kind: 'failed' } })
       this.finish(scope)
       return
     }
@@ -577,7 +583,7 @@ export class ConsecutiveInterpreter {
       // 録音経路のcatch(S6-8)と同じ後始末。呼び元(IPC invoke)へは投げ直さず通知で閉じる
       this.deps.onMessage?.(`通訳モードの入力切替に失敗: ${(err as Error).message}`)
       this.deps.exitRoute()
-      this.deps.setState({ phase: 'idle' })
+      this.deps.setState({ phase: 'idle', terminal: { kind: 'failed' } })
       this.finish(scope)
       return
     }
@@ -604,7 +610,7 @@ export class ConsecutiveInterpreter {
       if (wav.length === 0) {
         // SayTtsのcancel等は空WAVを返す。再生未投入だと完了通知(onPlaybackDone)が
         // 永遠に来ず、speaking固着→Listen相手ch停止の事故になる(R10)
-        this.deps.setState({ phase: 'idle' })
+        this.deps.setState({ phase: 'idle', terminal: { kind: 'failed' } })
         this.finish(scope)
         return
       }
@@ -631,7 +637,7 @@ export class ConsecutiveInterpreter {
       // S52-11: TTS失敗を無言でidleへ戻さない。
       // リトライ・代替TTSはしない(CORE-6: 有界な損失は通知して受容する)
       this.deps.onMessage?.('音声合成に失敗したため、この発話は相手に再生されませんでした')
-      this.deps.setState({ phase: 'idle' })
+      this.deps.setState({ phase: 'idle', terminal: { kind: 'failed' } })
       this.finish(scope)
     }
   }

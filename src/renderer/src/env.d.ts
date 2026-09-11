@@ -1,8 +1,9 @@
 /// <reference types="vite/client" />
-import type { CaptionRailApi, CockpitApi, MeetingActivityApi } from '../../preload/index'
+import type { CaptionRailApi, CockpitApi, MeetingActivityApi, SpeakingAssistApi } from '../../preload/index'
 
 declare global {
   interface Window {
+    speakingAssist?: SpeakingAssistApi
     meetingActivity?: MeetingActivityApi
     /** preloadがcontextBridgeで公開するAPI(未ロード時undefined) */
     cockpit?: CockpitApi

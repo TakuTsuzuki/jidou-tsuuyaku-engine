@@ -14,7 +14,7 @@ import {
 import type { AppSystemIssue, SetupSummary, UiLanguage } from '@shared/types'
 import { uiText } from '@shared/uiLanguage'
 import { appRoot } from './paths'
-import { planNinjaMicInstall } from './ninjaMicIdentity'
+import { isExpectedNinjaMicBundle, planNinjaMicInstall, type NinjaMicInstalledBundle } from './ninjaMicIdentity'
 import {
   decodeNinjaMicWriterDiagnosticsV1,
   type NinjaMicWriterDiagnosticsV1
@@ -226,9 +226,9 @@ export async function ensureDrivers(
     device.name.toLowerCase().includes('ninjamic 16ch')
   )
   const fallbackDevicePresent = selectedVirtualMic !== undefined && !ninjaMicDevicePresent
-  const installedBundleId = await readInstalledNinjaMicBundleId()
+  const installed = await readInstalledNinjaMicBundle()
   const installAction = planNinjaMicInstall({
-    bundleId: installedBundleId,
+    installed,
     ninjaMicDevicePresent,
     fallbackDevicePresent
   })
@@ -267,17 +267,18 @@ export async function ensureDrivers(
     }
   }
 
+  const updating = installAction === 'update' || installAction === 'migrate'
   const opts = {
     type: 'info' as const,
-    title: t('初回セットアップ', 'Initial setup'),
-    message: installAction === 'migrate'
-      ? t('仮想マイクドライバを新しい正式IDへ更新します', 'Update the virtual microphone driver to its production identity')
+    title: t('音声セットアップ', 'Audio setup'),
+    message: updating
+      ? t('仮想マイクドライバを更新します', 'Update the virtual microphone driver')
       : t('仮想マイクドライバをインストールします', 'Install the virtual microphone driver'),
     detail: t(
       '通訳AI音声を会議アプリへ届けるための仮想マイクをインストールします。\nmacOSの管理者パスワードの入力を求められます。',
       'This installs the virtual microphone that delivers interpreted AI speech to your meeting app.\nmacOS will ask for an administrator password.'
-    ),
-    buttons: [t('インストール', 'Install'), t('後で', 'Later')],
+    ) + '\n' + t('ドライバの再起動中は、音声が一時的に途切れます。', 'Audio will pause briefly while the driver restarts.'),
+    buttons: [updating ? t('更新', 'Update') : t('インストール', 'Install'), t('後で', 'Later')],
     defaultId: 0,
     cancelId: 1
   }
@@ -293,6 +294,16 @@ export async function ensureDrivers(
       )
     }
   }
+
+  // The user may have installed another version while the dialog was open.
+  // The package repeats this check immediately before replacing its destination.
+  const latestAction = planNinjaMicInstall({
+    installed: await readInstalledNinjaMicBundle(), ninjaMicDevicePresent, fallbackDevicePresent
+  })
+  if (latestAction === 'block') {
+    return { ...summarize(st), issue: audioOutputIssue('audio-output-conflict', 'audio-output-conflict') }
+  }
+  if (latestAction === 'none') return ensureDrivers(parent, uiLanguage)
 
   const shell = `installer -pkg \\"${DRIVER_PKG}\\" -target / && (killall coreaudiod || true)`
   try {
@@ -310,33 +321,38 @@ export async function ensureDrivers(
     }
   }
 
+  if (!isExpectedNinjaMicBundle(await readInstalledNinjaMicBundle())) {
+    return { ...summarize(st), issue: audioOutputIssue('audio-output-setup', 'audio-output-setup-failed') }
+  }
+
   // coreaudiod再起動後のデバイス出現を待つ(最大20秒)
   const deadline = Date.now() + 20_000
   while (Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, 1000))
     try {
       st = await audioStatus()
-      if (findVirtualMic(st)) break
+      if (findVirtualMic(st)) {
+        await ninjaMicWriterDiagnostics()
+        return summarize(st)
+      }
     } catch {
       // coreaudiod再起動中は失敗しうる
     }
   }
-  return summarize(st)
+  return { ...summarize(st), issue: audioOutputIssue('audio-output-setup', 'audio-output-check-failed') }
 }
 
-async function readInstalledNinjaMicBundleId(): Promise<string | null> {
-  if (!existsSync(DRIVER_BUNDLE_INFO)) return null
+async function readInstalledNinjaMicBundle(): Promise<NinjaMicInstalledBundle | null> {
+  if (!existsSync(dirname(dirname(DRIVER_BUNDLE_INFO)))) return null
   try {
-    const { stdout } = await run('/usr/bin/plutil', [
-      '-extract',
-      'CFBundleIdentifier',
-      'raw',
-      DRIVER_BUNDLE_INFO
-    ])
-    return stdout.trim() || null
+    const { stdout } = await run('/usr/bin/plutil', ['-convert', 'json', '-o', '-', DRIVER_BUNDLE_INFO])
+    const info = JSON.parse(stdout) as Record<string, unknown>
+    const { CFBundleIdentifier: bundleId, CFBundleVersion: build, CFBundleShortVersionString: version } = info
+    if (typeof bundleId !== 'string' || typeof build !== 'string' || typeof version !== 'string') throw new Error('invalid driver metadata')
+    return { bundleId, build, version }
   } catch {
     // An unreadable bundle at the owner-controlled path is foreign/unknown and must not be overwritten.
-    return '<unreadable>'
+    return { bundleId: '<unreadable>', build: '', version: '' }
   }
 }
 

@@ -41,6 +41,7 @@ const PERSONAL_SCRIPT_EXACT = new Set([
   'scripts/build-required-native-helpers.mjs',
   'scripts/calibrate-diarize.ts',
   'scripts/check-ninjamic-pkg-lineage.mjs',
+  'scripts/check-ninjamic-release.mjs',
   'scripts/check-required-native-helpers.mjs',
   'scripts/check-speaker-release-assets.mjs',
   'scripts/check-whisper-release-assets.mjs',
@@ -65,6 +66,7 @@ const PERSONAL_SCRIPT_EXACT = new Set([
   'scripts/test-tap.ts',
   'scripts/test-translate-local.ts',
   'scripts/stt-apple.swift',
+  'scripts/sync-ninjamic-release.mjs',
   'scripts/tooling/audio-aec/meson',
   'scripts/translate-apple.swift',
   'scripts/tts-apple.swift',
@@ -90,6 +92,15 @@ const PERSONAL_NATIVE_EXACT = new Set([
 ])
 
 export const PERSONAL_TEST_FILES = Object.freeze([
+  'tests/audioFeedNative.test.ts',
+  'tests/audioMonitor.test.ts',
+  'tests/audioSelfTest.test.ts',
+  'tests/nativeAudioPlayFormat.test.ts',
+  'tests/nativeNinjaMicToken.test.ts',
+  'tests/ninjaMicIdentity.test.ts',
+  'tests/ninjaMicUpdate.test.ts',
+  'tests/ninjaMicRelease.test.ts',
+  'tests/redesign/ninjaMicWriteReceiptV2.test.ts',
   'tests/appleFmOwnership.test.ts',
   'tests/appleTtsOwnership.test.ts',
   'tests/bootstrapFailure.test.ts',
@@ -137,6 +148,8 @@ export const PERSONAL_TEST_FILES = Object.freeze([
 ])
 
 const PERSONAL_TEST_SUPPORT_FILES = new Set([
+  'tests/fixtures/audioFeedApi.swift',
+  'tests/fixtures/audioMonitorApi.swift',
   'tests/setup/renderer.ts',
   'tests/fixtures/languageCatalog.ts',
   'tests/helpers/compositionRoot.ts',

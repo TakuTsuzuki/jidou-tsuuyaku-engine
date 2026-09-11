@@ -98,8 +98,8 @@ export class SpeakPlayback {
   private pending: Buffer[] = []
   private pendingBytes = 0
   private resolving = false
-  /** endStream(false)がsink解決中に呼ばれた: 確立後にflush→endする */
-  private endAfterSpawn = false
+  /** graceful endはsink解決/背圧の保留音声をflushしてからEOFを送る。 */
+  private endAfterFlush = false
   private retryTimer: ReturnType<typeof setTimeout> | null = null
   private lastDoneAt: number | null = null
   /** プレイヤー世代。abort/再spawnで進む(rendererはliveマーカー破棄の同期に使う=S18-1) */
@@ -131,7 +131,7 @@ export class SpeakPlayback {
   pushStreamChunk(pcm: ArrayBuffer): { accepted: boolean; routedToMeeting: boolean; admission: 'admitted' | 'backpressure' | 'closed' } {
     const samples = new Int16Array(pcm)
     if (samples.length === 0) return { accepted: false, routedToMeeting: this.routed === true, admission: 'closed' }
-    if (!shouldAcceptSpeakChunk(this.lastDoneAt, Date.now())) {
+    if (this.notifyOnDrained || !shouldAcceptSpeakChunk(this.lastDoneAt, Date.now())) {
       return { accepted: false, routedToMeeting: false, admission: 'closed' }
     }
     if (!this.streamActive) this.streamCompletionGeneration++
@@ -175,7 +175,7 @@ export class SpeakPlayback {
     if (abort) {
       this.streamCompletionGeneration++
       this.notifyOnDrained = false
-      this.endAfterSpawn = false
+      this.endAfterFlush = false
       this.pending = []
       this.pendingBytes = 0
       if (player) {
@@ -187,16 +187,15 @@ export class SpeakPlayback {
       return
     }
     if (player?.isRunning()) {
-      this.pending = []
-      this.pendingBytes = 0
       this.notifyOnDrained = true
-      player.end()
+      this.endAfterFlush = true
+      this.flushPendingToPlayer(player)
       return
     }
     if (this.resolving && this.pendingBytes > 0) {
       // 保留chunkはsink確立後に流してから終端する(旧rendererのiniting.then(finish)相当)
       this.notifyOnDrained = true
-      this.endAfterSpawn = true
+      this.endAfterFlush = true
       return
     }
     // 仮想マイク不在等で経路未確立のまま終端: chunkは送出不能だった(旧ミュートworkletと
@@ -338,14 +337,14 @@ export class SpeakPlayback {
       .deviceStatus()
       .then((snapshot) => {
         this.resolving = false
-        // endAfterSpawn=解決中にgraceful endが来た: 保留chunkの排水まで面倒を見る
-        if ((!this.streamActive && !this.endAfterSpawn) || this.stream) return
+        // endAfterFlush=解決中にgraceful endが来た: 保留chunkの排水まで面倒を見る
+        if ((!this.streamActive && !this.endAfterFlush) || this.stream) return
         const name = this.resolveSink(snapshot)
         if (!name) {
           this.routed = false
           this.warnSinkOnce()
           this.emitUnroutedPosition()
-          if (this.endAfterSpawn) {
+          if (this.endAfterFlush) {
             this.finishPendingEnd()
             return
           }
@@ -357,7 +356,7 @@ export class SpeakPlayback {
       .catch(() => {
         this.resolving = false
         this.routed = false
-        if (this.endAfterSpawn) {
+        if (this.endAfterFlush) {
           this.finishPendingEnd()
           return
         }
@@ -365,9 +364,9 @@ export class SpeakPlayback {
       })
   }
 
-  /** endAfterSpawn中にsink確立へ至れなかった: 送出不能として即時完了を届ける(R10) */
+  /** endAfterFlush中にsink確立へ至れなかった: 送出不能として即時完了を届ける(R10) */
   private finishPendingEnd(): void {
-    this.endAfterSpawn = false
+    this.endAfterFlush = false
     this.pending = []
     this.pendingBytes = 0
     this.deps.onTerminalFact?.({ kind: 'undelivered', lastFact: 'none', reason: 'no-route' })
@@ -378,7 +377,7 @@ export class SpeakPlayback {
 
   private async spawnStream(deviceName: string): Promise<void> {
     const baseline = await this.readWriterDiagnostics()
-    if ((!this.streamActive && !this.endAfterSpawn) || this.stream) return
+    if ((!this.streamActive && !this.endAfterFlush) || this.stream) return
     this.streamWriterBaseline = baseline
     this.rolloverCounters()
     this.generation += 1
@@ -399,11 +398,6 @@ export class SpeakPlayback {
     this.sinkWarned = false
     player.start(deviceName)
     this.flushPendingToPlayer(player)
-    if (this.endAfterSpawn && this.pending.length === 0) {
-      // 解決中に届いたgraceful end: flush済みの残量を再生しきって終端する
-      this.endAfterSpawn = false
-      player.end()
-    }
   }
 
   private queuePending(frame: Buffer): boolean {
@@ -423,8 +417,8 @@ export class SpeakPlayback {
       this.pendingBytes -= frame.byteLength
       if (admission.backpressured) break
     }
-    if (this.pending.length === 0 && this.endAfterSpawn) {
-      this.endAfterSpawn = false
+    if (this.pending.length === 0 && this.endAfterFlush) {
+      this.endAfterFlush = false
       player.end()
     }
   }
@@ -480,6 +474,9 @@ export class SpeakPlayback {
     // drain待ち中の死亡でもspeaking→idleの駆動を絶やさない(R10)
     if (this.notifyOnDrained) {
       this.notifyOnDrained = false
+      this.endAfterFlush = false
+      this.pending = []
+      this.pendingBytes = 0
       this.deps.onStreamDrained()
       return
     }
