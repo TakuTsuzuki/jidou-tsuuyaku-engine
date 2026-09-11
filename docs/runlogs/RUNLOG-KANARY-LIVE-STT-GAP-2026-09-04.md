@@ -802,3 +802,24 @@ Electron stdout/stderrも公開合成専用ログへ排出し、測定中のpipe
 OS値は他アプリと共有し5サービスが読取不可のため、app固有負荷や完全なCPU合計とはしない。
 既存GPU高負荷と比較する際にも、この失敗候補の値を最終達成値へ流用しない。
 EOF前の確定継続・翻訳完了を満たす修正版で再計測する。
+
+
+### 確定公開の滞留を解消（2026-09-11、6分実測からの修正）
+
+6分の公開合成ベンチでは相手111final中109件がStop時に初めて公開され、翻訳待ちが一括発生した。
+翻訳器の処理停止ではなく、Apple字幕投影で原文の公開を止めていた。
+同じ英語をnativeへ90秒入力したraw結果では、fast partialのrangeが4980–9700ms、
+対応するfinalが5580–9240msだった。開始時刻の一致でだけ置換すると旧partialが残り、
+後続accurate finalの区切り9120msを永久に横切る。
+
+S62-2/3をv4へ更新し、未確定中の結果を開始時刻IDで増殖させず最新の結果へ置換する。
+Appleの確定watermarkで過去の未確定結果が暗黙確定する場合も保持し、明示finalの再通知を待たない。
+word時刻のない確定chunkは、それを全て覆うaccurateのprefixをまとめて公開し、次の速報を保持する。
+
+同一raw90秒結果を純TS mapperへ再生した比較は、旧版がcomplete前2/28final・
+最大保留26件・追加待機最大78481ms・draft最大1699字、修正版はcomplete前28/28final・
+最大保留0件・追加待機0ms・draft最大91字だった。
+証拠は `/tmp/apple-dual-native-trace-90s.json` と `/tmp/apple-mapper-trace-replay.json`。
+開始・終了rangeの変化、暗黙確定、後続accurateによる解放、空本文の確定進捗の4反例は
+REDを確認してから修正し、関連32testsとtypecheckがPASS。
+これは同じnative出力の投影比較であり、v4を配布した実アプリの負荷・翻訳完了は別途再測定する。

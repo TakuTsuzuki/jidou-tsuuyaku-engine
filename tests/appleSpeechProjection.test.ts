@@ -1,0 +1,62 @@
+import { expect, it } from 'vitest'
+import { AppleSttEventMapper } from '../src/main/pipeline/stt/appleSpeech'
+
+it('replaces the active fast draft when its refined audio start changes', () => {
+  const mapper = new AppleSttEventMapper('en')
+  mapper.map({type:'partial',stream:'fast',text:'Old amount. Next topic.',startMs:0,endMs:2100})
+  const refined = mapper.map({type:'partial',stream:'fast',text:'Revised amount. Next topic.',startMs:120,endMs:2200})
+  expect(refined).toEqual([
+    expect.objectContaining({isFinal:false,text:'Revised amount. Next topic.'})
+  ])
+})
+
+it('publishes natural accurate finals after a fast final refines the volatile start', () => {
+  const mapper = new AppleSttEventMapper('en')
+  mapper.map({type:'partial',stream:'fast',text:'Wrong amount. Next topic.',startMs:0,endMs:2500})
+  expect(mapper.map({type:'final',stream:'accurate',text:'Correct amount.',startMs:120,endMs:1500,
+    contentEndMs:1400})).toEqual([])
+  const events = mapper.map({type:'final',stream:'fast',text:'Wrong amount. Next topic.',startMs:120,endMs:2600,
+    tokens:[{text:'Wrong amount.',startMs:120,endMs:1400},{text:' Next topic.',startMs:1600,endMs:2400}]})
+  expect(events).toEqual([
+    expect.objectContaining({utteranceId:'apple-0',isFinal:true,text:'Correct amount.'}),
+    expect.objectContaining({utteranceId:'apple-1',isFinal:false,text:'Next topic.'})
+  ])
+  const next = mapper.map({type:'final',stream:'accurate',text:'Next topic.',startMs:1500,endMs:2600,
+    contentEndMs:2400})
+  expect(next).toEqual([
+    expect.objectContaining({utteranceId:'apple-1',isFinal:true,text:'Next topic.'})
+  ])
+  expect(mapper.finish()).toEqual([])
+})
+
+it('releases implicitly finalized coarse chunks once accurate results cover them, without waiting for EOF', () => {
+  const mapper = new AppleSttEventMapper('en')
+  mapper.map({type:'partial',stream:'fast',text:'Wrong amount. Next topic.',startMs:0,endMs:2000,
+    finalizedThroughMs:0})
+  expect(mapper.map({type:'final',stream:'accurate',text:'Correct amount.',startMs:0,endMs:1000,
+    contentEndMs:900})).toEqual([])
+  const draft = mapper.map({type:'partial',stream:'fast',text:'Unfinished tail',startMs:2000,endMs:2600,
+    finalizedThroughMs:2000})
+  expect(draft).toEqual([
+    expect.objectContaining({isFinal:false,text:'Wrong amount. Next topic. Unfinished tail'})
+  ])
+  // No fast final is required by SpeechModuleResult's finalization contract.
+  // The second accurate result covers the whole coarse chunk: release both now.
+  const released = mapper.map({type:'final',stream:'accurate',text:'Next topic.',startMs:1000,endMs:2000,
+    contentEndMs:1900})
+  expect(released).toEqual([
+    expect.objectContaining({utteranceId:'apple-0',isFinal:true,text:'Correct amount.'}),
+    expect.objectContaining({utteranceId:'apple-1',isFinal:true,text:'Next topic.'}),
+    expect.objectContaining({utteranceId:'apple-2',isFinal:false,text:'Unfinished tail'})
+  ])
+  expect(mapper.finish()).toEqual([])
+})
+
+it('consumes finalization progress even when the fast result has no text', () => {
+  const mapper = new AppleSttEventMapper('en')
+  mapper.map({type:'partial',stream:'fast',text:'Wrong amount.',startMs:0,endMs:1000,finalizedThroughMs:0})
+  expect(mapper.map({type:'final',stream:'accurate',text:'Correct amount.',startMs:0,endMs:1000,
+    contentEndMs:900})).toEqual([])
+  expect(mapper.map({type:'final',stream:'fast',text:'',startMs:1000,endMs:1000,finalizedThroughMs:1000}))
+    .toEqual([expect.objectContaining({isFinal:true,text:'Correct amount.'})])
+})

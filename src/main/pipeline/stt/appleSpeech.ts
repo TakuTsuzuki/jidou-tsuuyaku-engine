@@ -33,6 +33,7 @@ export interface AppleHelperEvent {
   startMs?: number
   endMs?: number
   contentEndMs?: number
+  finalizedThroughMs?: number
   message?: string
   inputFrames?: number
   tokens?: Array<{text: string; startMs: number; endMs: number}>
@@ -101,30 +102,41 @@ export class AppleSttEventMapper {
   constructor(private readonly language: string) {}
 
   map(event: AppleHelperEvent): SttEvent[] {
-    if (this.finished || !event.text?.trim()) return []
+    if (this.finished) return []
     if (event.stream === 'accurate' && event.type === 'final') {
+      if (!event.text?.trim()) return []
       if ((event.endMs ?? 0) <= this.throughMs) return []
       this.pending.push(event)
     } else if (event.stream === 'fast' && (event.type === 'partial' || event.type === 'final')) {
-      if ((event.endMs ?? 0) <= this.fastCutMs) return []
-      // Late coarse text cannot safely be split at a previously committed boundary.
-      if ((event.startMs ?? 0) < this.fastCutMs && !event.tokens?.length) return []
-      if (event.type === 'final') this.fastThroughMs = Math.max(this.fastThroughMs, event.endMs ?? 0)
-      const index = this.fast.findIndex(prior => prior.startMs === event.startMs)
-      if (index < 0) this.fast.push(event)
-      else this.fast[index] = event
+      const priorThrough = this.fastThroughMs
+      this.fastThroughMs = Math.max(priorThrough, event.finalizedThroughMs ??
+        (event.type === 'final' ? event.endMs ?? 0 : 0))
+      if (event.text?.trim() && (event.endMs ?? 0) > this.fastCutMs &&
+          (event.startMs ?? 0) >= priorThrough) {
+        // A phrase's volatile range can shrink at either end when finalized.
+        // It is one evolving result, not a new phrase keyed by its start time.
+        // A later result may also finalize an unchanged earlier phrase without
+        // reissuing it. Preserve that disjoint phrase using Apple's watermark.
+        this.fast = this.fast.filter(part => part.type === 'final' ||
+          (part.endMs! <= (event.startMs ?? 0) && part.endMs! <= this.fastThroughMs))
+        this.fast.push(event)
+      }
+      this.fast = this.fast.map(part => part.endMs! <= this.fastThroughMs && part.type !== 'final'
+        ? { ...part, type: 'final' } : part)
     } else return []
 
     const emitted: SttEvent[] = []
-    while (this.pending.length) {
-      const next = this.pending[0]
+    let readyCount = 0
+    for (const [index, next] of this.pending.entries()) {
       if (this.fastThroughMs < (next.contentEndMs ?? next.endMs!)) break
       const boundary = Math.min(next.endMs!, this.fastThroughMs)
-      // Volatile audio attributes may describe the entire phrase as one run.
-      // Keep showing it until final token ranges let us preserve the future suffix.
-      if (this.fast.some(part => (part.startMs ?? 0) < boundary && part.endMs! > boundary &&
-          !part.tokens?.length)) break
-      this.pending.shift()
+      // An implicitly finalized coarse phrase may never receive token ranges.
+      // Look ahead to accurate results covering the whole phrase, then publish
+      // the ready prefix together. A coarse head must not block later finals.
+      if (!this.fast.some(part => (part.startMs ?? 0) < boundary && part.endMs! > boundary &&
+          !part.tokens?.length)) readyCount = index + 1
+    }
+    for (const next of this.pending.splice(0, readyCount)) {
       if (next.endMs! <= this.throughMs) continue
       emitted.push(this.commit(next))
     }
