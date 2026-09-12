@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { decideTipNudge, snoozeUntil, TIP_NUDGE_RULES, type TipNudgeFacts } from '../src/shared/tipNudge'
+import { decideTipNudge, snoozeUntil, TIP_NUDGE_RULES, tipNudgeHidden, tipNudgeOptInAvailable, type TipNudgeFacts } from '../src/shared/tipNudge'
 import { TIP_NUDGE_PATTERNS, TIP_NUDGE_PATTERNS_BY_LANGUAGE } from '../src/shared/tipNudgeCopy'
 import { UI_LANGUAGES } from '../src/shared/uiLanguage'
 import { legalCopyViolations } from '../src/shared/billing/flexiblePricing'
@@ -12,7 +12,7 @@ const base = (over: Partial<TipNudgeFacts> = {}): TipNudgeFacts => ({
   shownCount: 0, meetingActive: false, moment: 'app_opened', optIn: 'default', monthlySupportActive: false, cumulativePaidJpy: 0, completedMeetings: 3, ...over
 })
 
-describe('S70-1 おねだりは会議を邪魔せず、最初の1か月は黙り、払った人には来ない', () => {
+describe('S70-1 おねだりは会議を邪魔せず、会議2回までは出ず、払った人には週1回', () => {
   it('会議中は絶対に出ない', () => {
     expect(decideTipNudge(base({ meetingActive: true }))).toEqual({ kind: 'quiet', reason: 'meeting' })
   })
@@ -48,27 +48,31 @@ describe('S70-1 おねだりは会議を邪魔せず、最初の1か月は黙り
       expect(launch.kind === 'show' && launch.pattern.pose !== 'game' && launch.pattern.pose !== 'galge').toBe(true)
     }
   })
-  it('Boostチケットを90日以内に買った人と180日以内に何か払った人には来ない。100円で1年使った人にはまた来る', () => {
-    expect(decideTipNudge(base({ lastTicketAtMs: 90 * DAY }))).toEqual({ kind: 'quiet', reason: 'boost_user' })
-    expect(decideTipNudge(base({ lastPaidAtMs: 0 }))).toEqual({ kind: 'quiet', reason: 'recent_supporter' })
-    expect(decideTipNudge(base({ nowMs: 400 * DAY, lastPaidAtMs: 30 * DAY })).kind).toBe('show')
-  })
-  it('一度払うと半年黙り、その後また来る。毎月の支援者にはずっと来ない。払った人はオフを恒久にできる。読みたい人はオンで出る', () => {
-    expect(decideTipNudge(base({ lastPaidAtMs: 100 * DAY - 10 * DAY, cumulativePaidJpy: 300 }))).toEqual({ kind: 'quiet', reason: 'recent_supporter' })
-    expect(decideTipNudge(base({ nowMs: 400 * DAY, lastPaidAtMs: 100 * DAY, cumulativePaidJpy: 300 })).kind).toBe('show')
-    // any payment unlocks a permanent off: someone who paid to make it stop can make it stop
-    expect(decideTipNudge(base({ nowMs: 400 * DAY, lastPaidAtMs: 100 * DAY, cumulativePaidJpy: 300, optIn: 'off' }))).toEqual({ kind: 'quiet', reason: 'opted_out' })
-    // without any payment there is no off switch: 'off' is ignored
-    expect(decideTipNudge(base({ optIn: 'off' })).kind).toBe('show')
-    expect(decideTipNudge(base({ nowMs: 400 * DAY, lastPaidAtMs: 100 * DAY, monthlySupportActive: true }))).toEqual({ kind: 'quiet', reason: 'monthly_supporter' })
+  it('rev6: 払った人(投げ銭・チケット・月額)には週1回。チェックを入れると二度と出ない。月額は最初から入っているが外せる', () => {
+    // one-time payers: weekly, not daily
+    expect(decideTipNudge(base({ lastPaidAtMs: 0, lastShownAtMs: 100 * DAY - 3 * DAY, shownCount: 12 }))).toEqual({ kind: 'quiet', reason: 'too_soon' })
+    expect(decideTipNudge(base({ lastPaidAtMs: 0, lastShownAtMs: 100 * DAY - 8 * DAY, shownCount: 12 })).kind).toBe('show')
+    expect(decideTipNudge(base({ lastTicketAtMs: 99 * DAY, lastShownAtMs: 100 * DAY - 3 * DAY, shownCount: 12 }))).toEqual({ kind: 'quiet', reason: 'too_soon' })
+    expect(decideTipNudge(base({ lastPaidAtMs: 99 * DAY })).kind).toBe('show')
+    // non-payers stay daily
+    expect(decideTipNudge(base({ lastShownAtMs: 100 * DAY - 3 * DAY, shownCount: 12 })).kind).toBe('show')
+    // the tick: never again, for anyone who paid; ignored for non-payers (no switch)
     expect(decideTipNudge(base({ lastPaidAtMs: 0, optIn: 'off' }))).toEqual({ kind: 'quiet', reason: 'opted_out' })
     expect(decideTipNudge(base({ lastTicketAtMs: 0, optIn: 'off' }))).toEqual({ kind: 'quiet', reason: 'opted_out' })
-    expect(decideTipNudge(base({ lastPaidAtMs: 99 * DAY, lastTicketAtMs: 99 * DAY, optIn: 'on' })).kind).toBe('show')
+    expect(decideTipNudge(base({ monthlySupportActive: true, optIn: 'off' }))).toEqual({ kind: 'quiet', reason: 'opted_out' })
+    expect(decideTipNudge(base({ optIn: 'off' })).kind).toBe('show')
+    // monthly plan: ticked by default (quiet); untick ('on') and they come back, weekly
+    expect(decideTipNudge(base({ monthlySupportActive: true }))).toEqual({ kind: 'quiet', reason: 'monthly_supporter' })
+    expect(decideTipNudge(base({ monthlySupportActive: true, optIn: 'on', shownCount: 12 })).kind).toBe('show')
+    expect(decideTipNudge(base({ monthlySupportActive: true, optIn: 'on', shownCount: 12, lastShownAtMs: 100 * DAY - 3 * DAY }))).toEqual({ kind: 'quiet', reason: 'too_soon' })
+    expect(tipNudgeHidden('default', true)).toBe(true); expect(tipNudgeHidden('default', false)).toBe(false)
+    expect(tipNudgeHidden('on', true)).toBe(false); expect(tipNudgeHidden('off', false)).toBe(true)
+    expect(tipNudgeOptInAvailable(null, null, true)).toBe(true); expect(tipNudgeOptInAvailable(null, null)).toBe(false)
     expect(decideTipNudge(base({ meetingActive: true, optIn: 'on' }))).toEqual({ kind: 'quiet', reason: 'meeting' })
   })
   it('「また今度」は14日黙り、間隔は毎日1回', () => {
     expect(decideTipNudge(base({ snoozedUntilMs: snoozeUntil(100 * DAY - DAY) }))).toEqual({ kind: 'quiet', reason: 'snoozed' })
-    expect(TIP_NUDGE_RULES.intervalDays(0)).toBe(1); expect(TIP_NUDGE_RULES.intervalDays(12)).toBe(1)
+    expect(TIP_NUDGE_RULES.intervalDays(false)).toBe(1); expect(TIP_NUDGE_RULES.intervalDays(true)).toBe(7)
     expect(decideTipNudge(base({ lastShownAtMs: 100 * DAY - DAY / 2, shownCount: 1 }))).toEqual({ kind: 'quiet', reason: 'too_soon' })
     expect(decideTipNudge(base({ lastShownAtMs: 99 * DAY, shownCount: 12 })).kind).toBe('show')
   })

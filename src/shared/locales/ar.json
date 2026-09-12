@@ -831,5 +831,7 @@
   "Cancel the monthly plan any time; no prorated refunds. Boost tickets are valid for 180 days after payment confirmation. Tips do not add balance. Refunds cover only the unused portion; tip consideration is non-refundable once service has started. Automatic purchase is off by default.": "يمكن إلغاء الاشتراك الشهري في أي وقت؛ لا استرداد نسبي. تذاكر Boost صالحة 180 يومًا من تأكيد الدفع. الإكراميات لا تضيف رصيدًا. الاسترداد للجزء غير المستخدم فقط؛ الإكرامية غير قابلة للاسترداد بعد بدء الخدمة. الشراء التلقائي متوقف افتراضيًا.",
   "Boost (cloud processing)": "Boost (المعالجة السحابية)",
   "Valid for {0} days · same price for any quantity · same price on every plan": "صالح {0} يومًا · السعر نفسه لأي كمية · السعر نفسه في كل خطة",
-  "From ¥500, one time. Separate from plans; it does not add balance.": "من ¥500، مرة واحدة. مستقل عن الخطط؛ لا يضيف رصيدًا."
+  "From ¥500, one time. Separate from plans; it does not add balance.": "من ¥500، مرة واحدة. مستقل عن الخطط؛ لا يضيف رصيدًا.",
+  "Ticked from the start on the monthly plan. Untick it and they come back once a week.": "مُحدَّد من البداية في الاشتراك الشهري. ألغِ التحديد فتعود مرة في الأسبوع.",
+  "Thank you for your support. Once you have paid they come once a week. Tick this and they never return.": "شكرًا لدعمك. بعد الدفع تأتي مرة في الأسبوع. حدّد هذا فلا تعود أبدًا."
 }

@@ -831,5 +831,7 @@
   "Cancel the monthly plan any time; no prorated refunds. Boost tickets are valid for 180 days after payment confirmation. Tips do not add balance. Refunds cover only the unused portion; tip consideration is non-refundable once service has started. Automatic purchase is off by default.": "월정액은 언제든 해지할 수 있으며 일할 환불은 없습니다. Boost 티켓은 결제 확인 후 180일간 유효합니다. 팁은 잔액이 되지 않습니다. 환불은 미사용분만 가능하며, 서비스 시작 후 팁은 환불되지 않습니다. 자동 구매는 기본 꺼짐입니다.",
   "Boost (cloud processing)": "Boost (클라우드 처리)",
   "Valid for {0} days · same price for any quantity · same price on every plan": "{0}일 유효 · 몇 장이든 같은 가격 · 어떤 플랜에서도 같은 가격",
-  "From ¥500, one time. Separate from plans; it does not add balance.": "¥500부터, 1회. 플랜과 별개이며 잔액이 되지 않습니다."
+  "From ¥500, one time. Separate from plans; it does not add balance.": "¥500부터, 1회. 플랜과 별개이며 잔액이 되지 않습니다.",
+  "Ticked from the start on the monthly plan. Untick it and they come back once a week.": "월정액은 처음부터 체크되어 있습니다. 해제하면 주 1회 다시 옵니다.",
+  "Thank you for your support. Once you have paid they come once a week. Tick this and they never return.": "응원 감사합니다. 결제 후에는 주 1회 옵니다. 체크하면 다시는 오지 않습니다."
 }

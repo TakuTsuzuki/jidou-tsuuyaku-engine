@@ -831,5 +831,7 @@
   "Cancel the monthly plan any time; no prorated refunds. Boost tickets are valid for 180 days after payment confirmation. Tips do not add balance. Refunds cover only the unused portion; tip consideration is non-refundable once service has started. Automatic purchase is off by default.": "Gói tháng hủy được bất cứ lúc nào; không hoàn tiền theo tỷ lệ. Vé Boost có hiệu lực 180 ngày kể từ khi xác nhận thanh toán. Tiền tip không cộng vào số dư. Chỉ hoàn phần chưa dùng; tiền tip không hoàn lại sau khi dịch vụ bắt đầu. Mua tự động mặc định tắt.",
   "Boost (cloud processing)": "Boost (xử lý đám mây)",
   "Valid for {0} days · same price for any quantity · same price on every plan": "Hiệu lực {0} ngày · cùng giá với mọi số lượng · cùng giá ở mọi gói",
-  "From ¥500, one time. Separate from plans; it does not add balance.": "Từ ¥500, một lần. Tách biệt với các gói; không cộng vào số dư."
+  "From ¥500, one time. Separate from plans; it does not add balance.": "Từ ¥500, một lần. Tách biệt với các gói; không cộng vào số dư.",
+  "Ticked from the start on the monthly plan. Untick it and they come back once a week.": "Gói tháng được tích sẵn. Bỏ tích thì mỗi tuần một lần lại đến.",
+  "Thank you for your support. Once you have paid they come once a week. Tick this and they never return.": "Cảm ơn bạn đã ủng hộ. Sau khi trả tiền, mỗi tuần đến một lần. Tích vào đây thì không bao giờ đến nữa."
 }

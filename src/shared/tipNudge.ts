@@ -1,8 +1,8 @@
 /**
  * S70: the tip nudge ("おねだり"). Owner concept 2026-09-12: the app is free; people who have never
  * paid get one charming line a day, from day one, at a pause (launch / meeting end / minutes) — never
- * during a meeting, closable in one click, rotating through 100+ patterns (kuso-kora quotes, cats, a game). Boost users and
- * recent supporters are never asked. Personal and Commercial share this logic (no edition branch).
+ * during a meeting, closable in one click, rotating through 100+ patterns (kuso-kora quotes, cats, a game). Anyone who paid
+ * is asked weekly unless they switched it off; the monthly plan starts switched off. Personal and Commercial share this logic (no edition branch).
  * Pure: facts in, decision out. Persistence and moments live in the renderer.
  */
 import { TIP_NUDGE_PATTERNS, type TipNudgePattern } from './tipNudgeCopy'
@@ -35,13 +35,9 @@ export const TIP_NUDGE_RULES = {
   quietDaysAfterInstall: 0,
   /** rev4: first contact only after this many finished meetings (value received first). */
   minCompletedMeetings: 2,
-  /** A supporter is left alone for this long after paying anything ("100円で1年" gets asked again after this). */
-  gratitudeDaysAfterPayment: 180,
-  /** Ticket buyers are Boost users: leave them alone for this long after the last ticket. */
-  boostGraceDays: 90,
   snoozeDays: 14,
-  /** Once a day, every day (the variety is the point; the × is the mercy). */
-  intervalDays: (_shownCount: number): number => 1,
+  /** Owner 2026-09-12 rev6: non-payers once a day; anyone who has paid (tip, ticket, monthly) once a week — "半年黙るのは寂しい" — unless they ticked 「表示しない」. */
+  intervalDays: (hasPaid: boolean): number => (hasPaid ? 7 : 1),
   /** Owner 2026-09-12 rev5 (distance): three sincere asks, then a week of silence, then every trick. */
   sincereShows: 3,
   silenceDaysAfterSincere: 7,
@@ -52,7 +48,7 @@ export const TIP_NUDGE_RULES = {
 const DAY_MS = 86_400_000
 
 export type TipNudgeDecision =
-  | { readonly kind: 'quiet'; readonly reason: 'meeting' | 'first_month' | 'stranger' | 'opted_out' | 'monthly_supporter' | 'boost_user' | 'recent_supporter' | 'snoozed' | 'cooling' | 'too_soon' }
+  | { readonly kind: 'quiet'; readonly reason: 'meeting' | 'first_month' | 'stranger' | 'opted_out' | 'monthly_supporter' | 'snoozed' | 'cooling' | 'too_soon' }
   | { readonly kind: 'show'; readonly pattern: TipNudgePattern; readonly index: number }
 
 export function decideTipNudge(facts: TipNudgeFacts, patterns: readonly TipNudgePattern[] = TIP_NUDGE_PATTERNS): TipNudgeDecision {
@@ -60,12 +56,12 @@ export function decideTipNudge(facts: TipNudgeFacts, patterns: readonly TipNudge
   if (facts.meetingActive) return { kind: 'quiet', reason: 'meeting' }
   if (days(facts.installedAtMs) < TIP_NUDGE_RULES.quietDaysAfterInstall) return { kind: 'quiet', reason: 'first_month' }
   if (facts.completedMeetings < TIP_NUDGE_RULES.minCompletedMeetings) return { kind: 'quiet', reason: 'stranger' }
+  // rev6: the switch exists only for people who paid. Monthly plan = ticked by default (quiet) but may be unticked;
+  // one-time payers = unticked by default (weekly) and may tick it (never again).
+  const hasPaid = facts.lastPaidAtMs !== null || facts.lastTicketAtMs !== null || facts.monthlySupportActive
   if (facts.optIn !== 'on') {
+    if (hasPaid && facts.optIn === 'off') return { kind: 'quiet', reason: 'opted_out' }
     if (facts.monthlySupportActive) return { kind: 'quiet', reason: 'monthly_supporter' }
-    const hasPaid = facts.lastPaidAtMs !== null || facts.lastTicketAtMs !== null
-    if (facts.optIn === 'off' && hasPaid) return { kind: 'quiet', reason: 'opted_out' }
-    if (facts.lastPaidAtMs !== null && days(facts.lastPaidAtMs) < TIP_NUDGE_RULES.gratitudeDaysAfterPayment) return { kind: 'quiet', reason: 'recent_supporter' }
-    if (facts.lastTicketAtMs !== null && days(facts.lastTicketAtMs) < TIP_NUDGE_RULES.boostGraceDays) return { kind: 'quiet', reason: 'boost_user' }
   }
   if (facts.snoozedUntilMs !== null && facts.nowMs < facts.snoozedUntilMs) return { kind: 'quiet', reason: 'snoozed' }
   // rev5 distance: after the third sincere ask, say nothing for a week. The silence is the only foreshadowing.
@@ -73,7 +69,7 @@ export function decideTipNudge(facts: TipNudgeFacts, patterns: readonly TipNudge
   if (facts.shownCount === TIP_NUDGE_RULES.sincereShows && facts.lastShownAtMs !== null && days(facts.lastShownAtMs) < TIP_NUDGE_RULES.silenceDaysAfterSincere) {
     return { kind: 'quiet', reason: 'cooling' }
   }
-  if (facts.lastShownAtMs !== null && days(facts.lastShownAtMs) < TIP_NUDGE_RULES.intervalDays(facts.shownCount)) return { kind: 'quiet', reason: 'too_soon' }
+  if (facts.lastShownAtMs !== null && days(facts.lastShownAtMs) < TIP_NUDGE_RULES.intervalDays(hasPaid)) return { kind: 'quiet', reason: 'too_soon' }
   // Story arc: three sincere asks (stage 0), then the whole pool. The pool starts mild (quotes, cats, the odd confession);
   // games and the dating-sim join from playfulFromShow. No staged copy in between — the week of silence does that work.
   const playful = (p: TipNudgePattern): boolean => p.pose === 'game' || p.pose === 'galge'
@@ -95,8 +91,13 @@ export function snoozeUntil(nowMs: number): number {
   return nowMs + TIP_NUDGE_RULES.snoozeDays * DAY_MS
 }
 
-/** The checkbox exists only once the person has paid something. */
-export function tipNudgeOptInAvailable(lastPaidAtMs: number | null, lastTicketAtMs: number | null): boolean {
-  return lastPaidAtMs !== null || lastTicketAtMs !== null
+/** The checkbox exists only once the person has paid something (tip, ticket, or the monthly plan). */
+export function tipNudgeOptInAvailable(lastPaidAtMs: number | null, lastTicketAtMs: number | null, monthlySupportActive = false): boolean {
+  return lastPaidAtMs !== null || lastTicketAtMs !== null || monthlySupportActive
+}
+
+/** What the 「おねだりを表示しない」 box shows: monthly plan is ticked by default, one-time payers are not. */
+export function tipNudgeHidden(optIn: 'default' | 'on' | 'off', monthlySupportActive: boolean): boolean {
+  return optIn === 'off' || (optIn === 'default' && monthlySupportActive)
 }
 

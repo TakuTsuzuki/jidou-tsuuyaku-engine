@@ -831,5 +831,7 @@
   "Cancel the monthly plan any time; no prorated refunds. Boost tickets are valid for 180 days after payment confirmation. Tips do not add balance. Refunds cover only the unused portion; tip consideration is non-refundable once service has started. Automatic purchase is off by default.": "मासिक योजना कभी भी रद्द की जा सकती है; आनुपातिक रिफ़ंड नहीं। Boost टिकट भुगतान की पुष्टि से 180 दिन तक मान्य। टिप से बैलेंस नहीं बढ़ता। रिफ़ंड केवल अप्रयुक्त हिस्से का; सेवा शुरू होने के बाद टिप वापस नहीं होती। स्वचालित खरीद डिफ़ॉल्ट रूप से बंद है।",
   "Boost (cloud processing)": "Boost (क्लाउड प्रोसेसिंग)",
   "Valid for {0} days · same price for any quantity · same price on every plan": "{0} दिन मान्य · किसी भी संख्या पर एक दाम · हर योजना में एक दाम",
-  "From ¥500, one time. Separate from plans; it does not add balance.": "¥500 से, एक बार। योजनाओं से अलग; बैलेंस नहीं बढ़ाता।"
+  "From ¥500, one time. Separate from plans; it does not add balance.": "¥500 से, एक बार। योजनाओं से अलग; बैलेंस नहीं बढ़ाता।",
+  "Ticked from the start on the monthly plan. Untick it and they come back once a week.": "मासिक योजना में शुरू से चेक रहता है। हटाएँ तो हफ़्ते में एक बार फिर आते हैं।",
+  "Thank you for your support. Once you have paid they come once a week. Tick this and they never return.": "आपके सहयोग के लिए धन्यवाद। भुगतान के बाद हफ़्ते में एक बार आते हैं। इसे चेक करें तो फिर कभी नहीं आते।"
 }

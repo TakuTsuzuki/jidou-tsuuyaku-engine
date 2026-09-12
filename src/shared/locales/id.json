@@ -831,5 +831,7 @@
   "Cancel the monthly plan any time; no prorated refunds. Boost tickets are valid for 180 days after payment confirmation. Tips do not add balance. Refunds cover only the unused portion; tip consideration is non-refundable once service has started. Automatic purchase is off by default.": "Paket bulanan bisa dibatalkan kapan saja; tanpa pengembalian prorata. Tiket Boost berlaku 180 hari sejak konfirmasi pembayaran. Tip tidak menambah saldo. Pengembalian hanya untuk bagian yang belum dipakai; tip tidak dikembalikan setelah layanan dimulai. Pembelian otomatis mati secara default.",
   "Boost (cloud processing)": "Boost (pemrosesan cloud)",
   "Valid for {0} days · same price for any quantity · same price on every plan": "Berlaku {0} hari · harga sama untuk jumlah berapa pun · harga sama di semua paket",
-  "From ¥500, one time. Separate from plans; it does not add balance.": "Mulai ¥500, sekali saja. Terpisah dari paket; tidak menambah saldo."
+  "From ¥500, one time. Separate from plans; it does not add balance.": "Mulai ¥500, sekali saja. Terpisah dari paket; tidak menambah saldo.",
+  "Ticked from the start on the monthly plan. Untick it and they come back once a week.": "Sudah dicentang sejak awal pada paket bulanan. Hapus centang, dan mereka kembali seminggu sekali.",
+  "Thank you for your support. Once you have paid they come once a week. Tick this and they never return.": "Terima kasih atas dukungannya. Setelah membayar, mereka datang seminggu sekali. Centang ini dan mereka tidak akan kembali."
 }

@@ -831,5 +831,7 @@
   "Cancel the monthly plan any time; no prorated refunds. Boost tickets are valid for 180 days after payment confirmation. Tips do not add balance. Refunds cover only the unused portion; tip consideration is non-refundable once service has started. Automatic purchase is off by default.": "包月可随时取消，不按比例退款。Boost 票自付款确认起 180 天内有效。小费不计入余额。仅退还未使用部分；服务开始后小费不予退还。自动购买默认关闭。",
   "Boost (cloud processing)": "Boost（云端处理）",
   "Valid for {0} days · same price for any quantity · same price on every plan": "有效期 {0} 天 · 任意数量同价 · 任何套餐同价",
-  "From ¥500, one time. Separate from plans; it does not add balance.": "¥500 起，一次性。与套餐无关，也不计入余额。"
+  "From ¥500, one time. Separate from plans; it does not add balance.": "¥500 起，一次性。与套餐无关，也不计入余额。",
+  "Ticked from the start on the monthly plan. Untick it and they come back once a week.": "包月默认勾选。取消勾选后每周来一次。",
+  "Thank you for your support. Once you have paid they come once a week. Tick this and they never return.": "感谢支持。付费后每周来一次。勾选后就不再出现。"
 }

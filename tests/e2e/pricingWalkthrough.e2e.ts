@@ -143,6 +143,17 @@ test('owner-9 pricing walkthrough captures', async () => {
     await page.getByRole('button', { name: '設定', exact: true }).click()
     await expect(page.getByRole('dialog', { name: '設定' }).locator('.tip-nudge-setting')).toBeVisible()
     await shot(page, '14-settings-nudge-optin')
+    await page.keyboard.press('Escape')
+    // Monthly plan: the box is ticked from the start, and can be unticked
+    await page.evaluate(() => {
+      window.localStorage.setItem('jido.tipNudge.v1', JSON.stringify({ installedAtMs: Date.now() - 60 * 86_400_000, lastPaidAtMs: Date.now() - 86_400_000, lastTicketAtMs: null, lastShownAtMs: null, snoozedUntilMs: null, shownCount: 4, dismissedCount: 1, optIn: 'default', monthlySupportActive: true, cumulativePaidJpy: 500, completedMeetings: 3 }))
+    })
+    await page.reload()
+    await expect(page.locator('.headerbar')).toBeVisible()
+    await page.getByRole('button', { name: '設定', exact: true }).click()
+    const monthlyBox = page.getByRole('dialog', { name: '設定' }).locator('[data-tip-nudge-setting="monthly"] input')
+    await expect(monthlyBox).toBeChecked()
+    await shot(page, '14b-settings-nudge-monthly')
   } finally {
     await app.close()
   }

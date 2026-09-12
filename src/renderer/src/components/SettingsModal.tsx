@@ -51,7 +51,7 @@ export interface DeviceStatusInfo {
 
 /** Stable, infrequent preferences; meeting-time processing mode stays in Header. */
 import { readTipNudgeRecord, writeTipNudgeRecord } from '../tipNudgeStore'
-import { tipNudgeOptInAvailable } from '@shared/tipNudge'
+import { tipNudgeHidden, tipNudgeOptInAvailable } from '@shared/tipNudge'
 
 export function SettingsModal({
   deviceInfo,
@@ -323,7 +323,8 @@ export function SettingsModal({
                   </label>
                   {(() => {
                     const record = readTipNudgeRecord(Date.now())
-                    const unlocked = tipNudgeOptInAvailable(record.lastPaidAtMs, record.lastTicketAtMs)
+                    const unlocked = tipNudgeOptInAvailable(record.lastPaidAtMs, record.lastTicketAtMs, record.monthlySupportActive)
+                    const hidden = tipNudgeHidden(record.optIn, record.monthlySupportActive)
                     if (!unlocked) {
                       return <div className="privacy-toggle tip-nudge-setting is-locked" data-tip-nudge-setting="locked">
                         <input type="checkbox" disabled checked={false} aria-describedby="settings-tip-nudge-locked-help" aria-label={t('おねだりを表示しない', 'Hide the little requests for support')} />
@@ -334,15 +335,15 @@ export function SettingsModal({
                         </span>
                       </div>
                     }
-                    return <label className="privacy-toggle tip-nudge-setting">
+                    return <label className="privacy-toggle tip-nudge-setting" data-tip-nudge-setting={record.monthlySupportActive ? 'monthly' : 'paid'}>
                       <input
                         type="checkbox"
-                        checked={record.optIn === 'on'}
-                        onChange={(event) => { writeTipNudgeRecord({ ...record, optIn: event.target.checked ? 'on' : 'off' }); setTipNudgeOptIn(event.target.checked) }}
+                        checked={hidden}
+                        onChange={(event) => { writeTipNudgeRecord({ ...record, optIn: event.target.checked ? 'off' : 'on' }); setTipNudgeOptIn(!event.target.checked) }}
                       />
-                      <span>{t('おねだりを表示する', 'Show the little requests for support')}<small>{record.optIn === 'off'
-                        ? t('ご支援ありがとうございます。オフのままなら、もう出ません。', 'Thank you for your support. Left off, they never return.')
-                        : t('応援ありがとうございます。半年ほど静かにして、そのあと時々また来ます。読みたい方はオン、もう要らない方はオフに。', 'Thank you for your support. Quiet for about six months, then an occasional visit. On to keep reading, off to end them for good.')}</small></span>
+                      <span>{t('おねだりを表示しない', 'Hide the little requests for support')}<small>{record.monthlySupportActive
+                        ? t('月額プランなので、最初から入っています。外すと週1回、また来ます。', 'Ticked from the start on the monthly plan. Untick it and they come back once a week.')
+                        : t('応援ありがとうございます。払った方には週1回になります。チェックを入れると、もう出ません。', 'Thank you for your support. Once you have paid they come once a week. Tick this and they never return.')}</small></span>
                     </label>
                   })()}
                   <label className="privacy-toggle boost-confirm-setting">

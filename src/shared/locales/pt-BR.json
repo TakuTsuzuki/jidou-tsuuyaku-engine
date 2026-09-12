@@ -831,5 +831,7 @@
   "Cancel the monthly plan any time; no prorated refunds. Boost tickets are valid for 180 days after payment confirmation. Tips do not add balance. Refunds cover only the unused portion; tip consideration is non-refundable once service has started. Automatic purchase is off by default.": "O plano mensal pode ser cancelado a qualquer momento; sem reembolso proporcional. Tickets Boost valem 180 dias após a confirmação do pagamento. Gorjetas não adicionam saldo. Reembolso apenas da parte não usada; a gorjeta não é reembolsável após o início do serviço. A compra automática vem desligada.",
   "Boost (cloud processing)": "Boost (processamento na nuvem)",
   "Valid for {0} days · same price for any quantity · same price on every plan": "Válido por {0} dias · mesmo preço em qualquer quantidade · mesmo preço em todos os planos",
-  "From ¥500, one time. Separate from plans; it does not add balance.": "A partir de ¥500, uma vez. Separado dos planos; não adiciona saldo."
+  "From ¥500, one time. Separate from plans; it does not add balance.": "A partir de ¥500, uma vez. Separado dos planos; não adiciona saldo.",
+  "Ticked from the start on the monthly plan. Untick it and they come back once a week.": "Marcado desde o início no plano mensal. Desmarque e eles voltam uma vez por semana.",
+  "Thank you for your support. Once you have paid they come once a week. Tick this and they never return.": "Obrigado pelo apoio. Depois de pagar, eles vêm uma vez por semana. Marque isto e nunca mais voltam."
 }
