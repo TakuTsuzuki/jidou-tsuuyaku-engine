@@ -363,7 +363,7 @@ export function AccountBillingSurface({
         {(designPreview || price) && <details className="billing-offer-details">
           <summary>{t('料金・失効条件', 'Pricing and expiry')}</summary>
           <div>
-            {designPreview && <p>{t('Boostチケットは決済確認から180日間有効です。セットは割引価格です。返金は未使用分のみ。自動購入は初期OFFです。', 'Boost tickets are valid for 180 days after payment confirmation. Sets are discounted. Refunds cover only the unused portion. Automatic purchase is off by default.')}</p>}
+            {designPreview && <p>{t('Boostチケットは決済確認から180日間有効です。セットは割引価格です。返金は未使用分のみ。月額プランはいつでも解約でき、更新日まで使えます。日割りの返金はありません。自動購入は初期OFFです。', 'Boost tickets are valid for 180 days after payment confirmation. Sets are discounted. Refunds cover only the unused portion. The monthly plan can be cancelled any time and runs until the renewal date; no prorated refunds. Automatic purchase is off by default.')}</p>}
             {estimateComputedAt && <p>{t('見積計算', 'Estimate calculated')}: <time dateTime={price?.estimateComputedAt} aria-label={estimateComputedAt.detailed}>{estimateComputedAt.visual}</time></p>}
             <p>{t('現在の時価での推定時間であり、保証時間ではありません。', 'Times are estimates at current rates and are not guaranteed.')}</p>
             {!designPreview && <p>{t('クレジット失効前にアプリ内表示とmacOS通知を最善努力で行います。通知の到達は保証されません。', 'We make a best-effort in-app and macOS notification before credit expires; delivery is not guaranteed.')}</p>}

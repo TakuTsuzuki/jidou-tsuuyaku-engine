@@ -76,7 +76,7 @@ export function PowerUpSheet({ onClose, onCorporateInquiry, locale }: { onClose:
           <li>{t('追加機能（近日追加予定）が使えるようになります。', 'Extra features (coming soon) as they land.')}</li>
         </ul>
         <button className="billing-primary-action" type="button" disabled aria-disabled="true">{t('月額プランをはじめる（正式提供の開始後に）', 'Start monthly (opens at launch)')}</button>
-        <p className="small-sheet-foot">{t('いつでもやめられます。日割りの返金はありません。', 'Cancel any time. No prorated refunds.')}</p>
+        <p className="small-sheet-foot">{t('いつでもやめられます。', 'Cancel any time.')}</p>
         {onCorporateInquiry && <p className="small-sheet-foot small-sheet-row"><span>{t('法人でのご利用は', 'For organizations')}</span><button type="button" className="link" onClick={onCorporateInquiry}>{t('お問い合わせ', 'Contact us')}</button></p>}
       </aside>
     </div>
