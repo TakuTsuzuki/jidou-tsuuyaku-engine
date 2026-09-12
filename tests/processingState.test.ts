@@ -78,6 +78,12 @@ describe("S61 Local / Cloud状態SSoT", () => {
     const active = activateBoost(starting, { remainingSeconds: 3600, computedAt: proof.checkedAt })
     expect(effectiveProcessingMode(active)).toBe('cloud')
     expect(processingPresentation(active).status).toBe('クラウド処理中')
+    // S69-2 (T140): Apple-supported languages keep STT and captions on-device under Boost; the state is still
+    // boost_active as long as every audio lane runs and the minutes LLM is in the cloud (AP-79).
+    const mixed = { remoteStt: 'local', myStt: 'cloud', translation: 'local', minutes: 'cloud' } as const
+    expect(activateBoost(starting, undefined, mixed).kind).toBe('boost_active')
+    expect(() => activateBoost(starting, undefined, { ...mixed, minutes: 'local' })).toThrow('boost_active_requires_cloud_lanes')
+    expect(() => activateBoost(starting, undefined, { ...mixed, remoteStt: 'unavailable' })).toThrow('boost_active_requires_cloud_lanes')
   })
 
   it("非同期開始の完了判定は自分が公開したCloud activeを失効扱いしない", () => {

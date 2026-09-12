@@ -14,6 +14,7 @@
 | 実地で見えた症状 | 見る項目 |
 |---|---|
 | Boost中に混雑通知で接続が自ら切れる / 同意待ちで再接続を繰り返す / Commercial議事録LLMが一度もreadyにならない | [AP-78](#ap-78) |
+| Boostを入れて開始しても「同時通訳」スイッチが有効にならない(端末内STTの言語で) / Boostが黙って端末内へ戻る | [AP-79](#ap-79) |
 | 一項目の翻訳失敗で正常な議事録まで未完了になる | [AP-77](#ap-77) |
 | 速報は速いが金額が誤確定する / 精度設定を上げると字幕が数秒出ない | [AP-76](#ap-76) |
 | NinjaMicが再接続できない / 診断が成功でも音声を開始できない | [AP-75](#ap-75) |
@@ -2678,3 +2679,11 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **同性質の箇所**: `RelayCloseAction`/`session_ended.reason`/`purchase`状態などの他の手写しenumは監査で一致を確認済み(root auditの一致確認一覧)。今後enumや認証方式を写す時は先に`serverContractParity.test.ts`へ照合を足す。B-7(`allowedWsOrigins`未配線)はS67-5で署名済みauthorityの`relayOrigins`から配線した。B-5(`DELETE /api/auth/session`)はserver回答どおりV1では呼ばない・依存しない。
 **検証**: `relay.test.ts`(S67-1/2)・`commercial.test.ts`/`commercialManagedLlm.test.ts`(S67-3)・`serverContractParity.test.ts`(S67-4)。実serverでの受入は発行口のserver実装後(HANDOVER §2)。
 
+## AP-79 状態機械の「全レーンcloud」ガードが、言語別レーン(T140)の後も残っていた
+
+**前提**: S69-2(T140)でBoost中のSTT・字幕レーンはApple対応言語なら端末内で走る。Boost=「音声レーンが全部走っていて議事録LLMがcloud」に意味が変わった。
+**症状**(2026-09-13、`commercialHeaderUx.e2e`): Boostを入れて開始しても「同時通訳」スイッチが有効にならない。relayは端末内STTのみで即readyになり、`cloudReadyTransition`のレーン照合は通るのに、`activateBoost`が`boost_active_requires_cloud_lanes`を投げ、例外がhookの`.catch`で`connection_failed`縮退に化けて端末内へ戻っていた。ユニットは緑(呼び出し側の照合は直っていた)。
+**原因**: 実装者が呼び出し側の照合(`boostCoreLanesReady`/`coreAudioLanesRunning`)を直し、状態機械の**定義側**(`activateBoost`の不変条件)を同じ性質の箇所として列挙しなかった(CORE-0)。ガードの文字列が'cloud'を直書きしていた。
+**修正**: `activateBoost`の不変条件を「音声レーンが全部走っている(local|cloud)かつminutes=cloud」に変更(`processingState.ts`)。`processingState.test.ts`に混在レーンの受理と、minutes localの拒否を追加。
+**同性質の箇所**: `degradeBoost`/`recoverBoost`のレーン既定値(`ACTIVE_CLOUD_LANES`)は表示用既定で不変条件ではない。`listen.cloudCoreReady`と`BillingRuntime.relayCoreLanesReady`はT140で言語別照合へ移行済み。今後レーン値を'cloud'と直書きする判定を足すときは`boostSttPolicy`を通す。
+**検証**: `processingState.test.ts`(S69-2 混在レーン)、`commercialHeaderUx.e2e.ts`(Boost→開始→同時通訳が有効)。

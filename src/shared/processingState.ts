@@ -338,7 +338,9 @@ export function activateBoost(
   lanes: CoreLaneSnapshot = ACTIVE_CLOUD_LANES
 ): MeetingProcessingState {
   if (state.kind !== 'boost_starting') throw new Error('boost_activation_invalid_state')
-  if (Object.values(lanes).some((lane) => lane !== 'cloud')) {
+  // S69-2 (T140): STT and caption lanes may run on-device under Boost (Apple-supported languages);
+  // what makes the state "boost_active" is every audio lane running and the minutes LLM in the cloud.
+  if (!coreAudioLanesRunning(lanes) || lanes.minutes !== 'cloud') {
     throw new Error('boost_active_requires_cloud_lanes')
   }
   return {

@@ -517,7 +517,7 @@ export class ListenPipeline {
     }
   }
 
-  /** S61: active表示の最終gate。設定値でなく確立済み全必須cloud laneを確認する。 */
+  /** S61/S69-2: active表示の最終gate。設定値でなく、言語別に期待されるSTT lane(端末内/cloud)と字幕・議事録laneの確立を確認する。 */
   cloudCoreReady(): boolean {
     return this.status.listening && this.status.sttReady &&
       boostCoreLanesReady(this.processingLaneSnapshot(), {
