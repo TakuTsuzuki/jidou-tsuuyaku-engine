@@ -42,7 +42,7 @@ export function createCommercialEditionBillingGateway(
   api: () => CockpitBillingApi | undefined
 ): EditionBillingGateway {
   let catalogSnapshotId: string | null = null
-  const designPreview = !CURRENT_COMMERCIAL_PRICING_PREVIEW.liveSaleAllowed
+  const designPreview = !(CURRENT_COMMERCIAL_PRICING_PREVIEW?.liveSaleAllowed ?? false)
   return {
     kind: 'commercial',
     async loadSnapshot(locale) {

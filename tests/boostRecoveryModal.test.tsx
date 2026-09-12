@@ -58,7 +58,7 @@ function installCockpit(initial: AppStatus, checked: AppStatus = initial) {
         signedIn: true,
         accountLifecycle: 'active',
         credentialStatus: 'available',
-        profile: { accountState: 'active', plan: 'Pro', subscriptionStatus: 'active', nextBillingAt: null }
+        profile: { accountState: 'active', plan: 'Pro', subscriptionStatus: 'active', nextBillingAt: null, featureEntitlements: [] }
       }
     }),
     commercialRefreshAccount: vi.fn().mockResolvedValue({
@@ -67,7 +67,7 @@ function installCockpit(initial: AppStatus, checked: AppStatus = initial) {
         signedIn: true,
         accountLifecycle: 'active',
         credentialStatus: 'available',
-        profile: { accountState: 'active', plan: 'Pro', subscriptionStatus: 'active', nextBillingAt: null }
+        profile: { accountState: 'active', plan: 'Pro', subscriptionStatus: 'active', nextBillingAt: null, featureEntitlements: [] }
       }
     }),
     commercialQuota: vi.fn().mockResolvedValue({

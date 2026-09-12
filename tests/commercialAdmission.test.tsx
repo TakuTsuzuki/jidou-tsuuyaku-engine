@@ -52,7 +52,7 @@ vi.mock('../src/main/commercial/auth', () => ({
     authState() {
       return {
         signedIn: true,
-        profile: { accountState: 'active', plan: null, subscriptionStatus: null, nextBillingAt: null }
+        profile: { accountState: 'active', plan: null, subscriptionStatus: null, nextBillingAt: null, featureEntitlements: [] }
       }
     }
     beginLogin() { return Promise.resolve({ ok: true, value: undefined }) }
@@ -151,7 +151,7 @@ import { CommercialAccountSettings, CommercialHeaderStatus } from '../src/render
 
 const signedIn = {
   signedIn: true,
-  profile: { accountState: 'active', plan: null, subscriptionStatus: null, nextBillingAt: null }
+  profile: { accountState: 'active', plan: null, subscriptionStatus: null, nextBillingAt: null, featureEntitlements: [] }
 }
 
 function installCockpit(redeem: ReturnType<typeof vi.fn>) {

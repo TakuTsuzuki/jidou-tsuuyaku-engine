@@ -180,7 +180,6 @@ export function AccountBillingSurface({
   const headingRef = useRef<HTMLHeadingElement>(null)
   const [announcement, setAnnouncement] = useState<string | null>(null)
   const [reopening, setReopening] = useState(false)
-  const [pricingInterval, setPricingInterval] = useState<'month' | 'year'>('month')
   const reopenFlightRef = useRef(false)
   const reopenBlockedUntilRef = useRef(0)
   const purchaseStatus = statusCopy(state, uiLanguage.language)
@@ -311,34 +310,43 @@ export function AccountBillingSurface({
         <div className="billing-offer-lead">
           {designPreview && <>
             <p className="billing-offer-kind is-sandbox">{t('プレビュー · 購入不可', 'Preview · Checkout unavailable')}</p>
-            <div className="current-pricing-preview" data-pricing-policy={currentPricing.policyVersion}>
-              <div className="pricing-interval" role="group" aria-label={t('請求間隔', 'Billing interval')}>
-                <button type="button" aria-pressed={pricingInterval === 'month'} onClick={() => setPricingInterval('month')}>{t('月払い', 'Monthly')}</button>
-                <button type="button" aria-pressed={pricingInterval === 'year'} onClick={() => setPricingInterval('year')}>{t('年払い', 'Yearly')} <span>{t('2か月分お得', 'Save 2 months')}</span></button>
+            {currentPricing
+              ? <div className="current-pricing-preview" data-pricing-policy={currentPricing.policyVersion}>
+                <div className="pricing-plan-grid">
+                  <article>
+                    <div><strong>{t('端末内', 'On-device')}</strong></div>
+                    <p><b aria-label={t('無料', 'Free')}>¥0</b></p>
+                    <ul>
+                      <li>{currentPricing.local.allowance.kind === 'unlimited'
+                        ? t('文字起こし・翻訳・議事録を無制限に', 'Transcription, translation, and minutes without limits')
+                        : t('月{0}時間まで', 'Up to {0} hours per month', { 0: currentPricing.local.allowance.hours })}</li>
+                    </ul>
+                  </article>
+                  <article className="is-recommended">
+                    <div><strong>{t('Boostチケット', 'Boost ticket')}</strong><small>{t('クラウド', 'Cloud')}</small></div>
+                    <p><b aria-label={formatJpy(currentPricing.boost.ticketPriceJpy, locale).accessible}>{formatJpy(currentPricing.boost.ticketPriceJpy, locale).visual}</b><span>{t(' / 枚（税込）', ' / ticket (tax included)')}</span></p>
+                    <ul>
+                      <li>{t(currentPricing.boost.hourEstimatePhrase, 'About one hour with simultaneous interpretation on (estimate)')}</li>
+                      <li>{t('{0}日有効 · 何枚でも同じ価格', 'Valid for {0} days · same price for any quantity', { 0: currentPricing.boost.validityDays })}</li>
+                      {currentPricing.boost.topUp && <li>{t('任意の金額でチャージ：{0}〜{1}', 'Top up any amount: {0}–{1}', {
+                        0: formatJpy(currentPricing.boost.topUp.minJpy, locale).visual, 1: formatJpy(currentPricing.boost.topUp.maxJpy, locale).visual })}</li>}
+                    </ul>
+                  </article>
+                  <article>
+                    <div><strong>{t('応援', 'Support')}</strong></div>
+                    <p><b>{t('金額は自由', 'Any amount')}</b></p>
+                    <ul>
+                      {currentPricing.support.terms[0] && <li>{t('{0}〜{1}、1回または毎月', '{0}–{1}, one-time or monthly', {
+                        0: formatJpy(currentPricing.support.terms[0].minJpy, locale).visual, 1: formatJpy(currentPricing.support.terms[0].maxJpy, locale).visual })}</li>}
+                      <li>{t('残高は増えません（対価としてお受けします）', 'Does not add balance (received as consideration)')}</li>
+                      {currentPricing.support.perks.map((perk) => <li key={perk.featureCode}>{perk.featureCode === 'owner_direct_contact'
+                        ? t('累計{0}以上：開発者へ直接連絡できます', 'Cumulative {0} or more: direct line to the developer', { 0: formatJpy(perk.thresholdCumulativePaidJpy, locale).visual })
+                        : t('累計{0}以上：{1}', 'Cumulative {0} or more: {1}', { 0: formatJpy(perk.thresholdCumulativePaidJpy, locale).visual, 1: perk.featureCode })}</li>)}
+                    </ul>
+                  </article>
+                </div>
               </div>
-              <div className="pricing-plan-grid">
-                {currentPricing.plans[pricingInterval].map((plan) => {
-                  const displayedPriceJpy = plan.priceJpy
-                  const formattedPlanPrice = formatJpy(displayedPriceJpy, locale)
-                  return <article key={plan.id} className={plan.recommended ? 'is-recommended' : undefined}>
-                  <div><strong>{plan.name}</strong>{plan.recommended && <small>{t('おすすめ', 'Recommended')}</small>}</div>
-                  <p><b aria-label={displayedPriceJpy === 0 ? t('無料', 'Free') : formattedPlanPrice.accessible}>{displayedPriceJpy === 0 ? '¥0' : formattedPlanPrice.visual}</b><span>{displayedPriceJpy === 0 ? '' : pricingInterval === 'month' ? t(' / 月', ' / month') : t(' / 年', ' / year')}{t('（税込）', ' (tax included)')}</span></p>
-                  <ul>
-                    <li>{t('端末内：{0}', 'On-device: {0}', { 0: plan.local === '無制限' ? t('無制限', 'Unlimited') : t('月6時間', '6 hours/month') })}</li>
-                    <li>{t('クラウド：{0}', 'Cloud: {0}', { 0: plan.cloud === '込み枠なし' ? t('込み枠なし', 'Not included') : t('月2時間', '2 hours/month') })}</li>
-                  </ul>
-                </article>})}
-              </div>
-              <div className="pricing-prepaid">
-                <div><strong>{t('必要なときだけ追加', 'Top up only when needed')}</strong><span>{t('Free / Personalは¥3,000 / 時間、Proは¥2,000 / 時間', 'Free / Personal: ¥3,000 / hour; Pro: ¥2,000 / hour')}</span></div>
-                <ul aria-label={t('プリペイド価格', 'Prepaid prices')}>
-                  {currentPricing.prepaid.map((pack) => {
-                    const formattedPackPrice = formatJpy(pack.priceJpy, locale)
-                    return <li key={pack.hours}><strong>{t("{0}時間", "{0} h", { 0: pack.hours })}</strong><span aria-label={formattedPackPrice.accessible}>{formattedPackPrice.visual}</span></li>
-                  })}
-                </ul>
-              </div>
-            </div>
+              : <p className="current-pricing-preview" data-pricing-policy="unavailable">{t('価格表を表示できません', 'The price list is unavailable')}</p>}
           </>}
           {purchaseAction?.kind === 'personal_billing_explanation' && <p>{t(PERSONAL_REFERENCE_NOTICE, 'Reference only. Personal cannot purchase this top-up.')}</p>}
           {price && !designPreview && <>

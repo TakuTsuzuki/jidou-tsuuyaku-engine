@@ -37,6 +37,8 @@ server側に残る `meeting_id` やmode enumは既存API互換のbindingであ�
 
 - 料金はFree / Personal / Pro(root DEC-31)。活線化は`runtimeAuthority=false` / `liveSaleAllowed=false`で、engineはS38-9の非live境界に従う。
 - server契約はopenapi 0.5.0 / asyncapi 0.4.0 / openapi-llm 1.3.0(metered議事録lane=S39-10)。
+- 2026-09-12: 課金の方向転換を検討中(端末内=全員無料・Boostだけ前払いクレジット・任意額の支援・累計支払額で特典)。engineは[S68](SPECS.md)で型と純関数を先行し、画面と契約追従は root pricing-policy.json 新版(VISION §9 #14)と server契約改版の後に配線する(指示書=[T139](briefs/T139-flexible-pricing-expression.md))。
+- 2026-09-12: engine⇄server境界監査で不整合4件を修正([S67](SPECS.md))。LLM入口の認証は**platform usage token**(kakigori V2: LLM scopeはrelay sessionと別のcredential単位)で、発行口`POST /api/llm/usage-tokens`はengineの仮定=server未実装。計量の正本はserver(clientはACK=争議証拠のみ)。監査本文は[root audit](../../docs/audits/ENGINE-SERVER-BOUNDARY-AUDIT-2026-09-12.md)。
 - 以下の「現在地(2026-08-20)」節の記述はv1 sandboxの履歴。
 
 - serverの版・実装可否・未解決blockerは[server課金索引](../../server/docs/v1/billing/README.md)を唯一の正とする。
@@ -106,6 +108,8 @@ serverは同意version/hash/accepted_atと開始前gateを保持するが、meet
 | E-h | **URLのallowlist検証** | `checkout_url`/`portal_url` は **Stripe正規ドメインの厳密一致**で検証し、不一致は**開かずエラー**。RB-5①(受容が存在しない唯一の絶対要件)への迂回路を塞ぐ |
 | E-i | **vendor/ バイナリのdigest台帳** | 仮想オーディオドライバは全ユーザーMacの音声経路そのもの=**relay侵害より被害半径が大きい**。更新フィード署名鍵の独立管理・client sink canaryも同系統 |
 | E-j | 配布物のキー混入スキャン | `preflight:dist` にFI-1スキャンを追加 |
+| E-l | **柔軟な課金の表現(S68)** | 端末内は全員無料でプラン境界なし(N時間は設定可能・現状なし=DEC-37)。Boostは固定pack前払いのみ。`customer_set`の支援はserviceの対価でクレジット付与なし、0円はcheckoutへ送らない。特典は`/api/me.feature_entitlements`を読むだけ。法的文面は「対価」。価格の数値はengineに持たない |
+| E-k | **LLM usage tokenの発行口(S67-3)** | path/形状はserver側推奨案(`POST /api/llm/usage-tokens`、`LlmUsageToken` 4 field、`cut_`系、TTLは応答のexpires_at)で確定。契約改版済み(server main `7e2ebf00`: openapi.yaml `issueLlmUsageToken` v2-draft + openapi-llm.yaml `customerUsageToken`)。`serverContractParity.test.ts`は形状照合へ切り替わり通過。実装はV2 apiプロセスのみ(DEC-38)、V1は404のまま |
 
 リリース全体の段取り(法務・審査・登録・サイト)は
 [root Release Plan](../../docs/operations/RELEASE-PLAN.md)。

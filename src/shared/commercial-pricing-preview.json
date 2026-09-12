@@ -1,28 +1,50 @@
 {
-  "schemaVersion": "JidoTsuyakuPricingPresentation/v1",
-  "policyVersion": "pricing-2026-09-05-owner-8",
+  "schemaVersion": "JidoTsuyakuPricingPresentation/v2",
+  "policyVersion": "pricing-2026-09-12-owner-9",
   "liveSaleAllowed": false,
-  "plans": {
-    "month": [
-      { "id": "free", "name": "Free", "priceJpy": 0, "priceUsd": 0, "local": "毎月6時間", "cloud": "込み枠なし", "recommended": false },
-      { "id": "light_monthly", "name": "Personal", "priceJpy": 390, "priceUsd": 2, "local": "無制限", "cloud": "込み枠なし", "recommended": false },
-      { "id": "basic_monthly", "name": "Pro", "priceJpy": 3980, "priceUsd": 29, "local": "無制限", "cloud": "毎月2時間", "recommended": true }
+  "local": {
+    "allowance": {
+      "kind": "unlimited"
+    },
+    "hourCapConfigurable": true
+  },
+  "boost": {
+    "ticketPriceJpy": 1000,
+    "creditSen": 100000,
+    "validityDays": 180,
+    "hourEstimatePhrase": "同時通訳をオンにしている時間で約1時間(目安)",
+    "volumeDiscount": false,
+    "topUp": {
+      "minJpy": 100,
+      "maxJpy": 1000000,
+      "highAmountDoubleConfirmationJpy": 15000
+    }
+  },
+  "support": {
+    "kind": "customer_set",
+    "minJpy": 0,
+    "maxJpy": 1000000,
+    "highAmountDoubleConfirmationJpy": 15000,
+    "cadences": [
+      "one_time",
+      "monthly"
     ],
-    "year": [
-      { "id": "free", "name": "Free", "priceJpy": 0, "priceUsd": 0, "local": "毎月6時間", "cloud": "込み枠なし", "recommended": false },
-      { "id": "light_annual", "name": "Personal", "priceJpy": 3900, "priceUsd": 20, "local": "無制限", "cloud": "込み枠なし", "recommended": false },
-      { "id": "basic_annual", "name": "Pro", "priceJpy": 39800, "priceUsd": 290, "local": "無制限", "cloud": "毎月2時間", "recommended": true }
+    "grantsBoostBalance": false,
+    "perks": [
+      {
+        "featureCode": "owner_direct_contact",
+        "thresholdCumulativePaidJpy": 50000
+      }
     ]
   },
-  "prepaid": [
-    { "hours": 1, "priceJpy": 3000, "priceUsd": 20 },
-    { "hours": 3, "priceJpy": 9000, "priceUsd": 60 },
-    { "hours": 5, "priceJpy": 15000, "priceUsd": 100 },
-    { "hours": 10, "priceJpy": 30000, "priceUsd": 200 }
-  ],
-  "memberAdditionalJpyPerHour": 2000,
-  "memberAdditionalUsdPerHour": 13,
-  "validityDays": 180,
-  "automaticPurchase": { "defaultEnabled": false, "thresholdMinutes": 30, "purchaseHours": 3, "spendCapDecided": false },
-  "promotionalBoost": { "automaticSignupGrant": false, "delivery": "coupon_only" }
+  "automaticPurchase": {
+    "defaultEnabled": false,
+    "thresholdSen": 50000,
+    "purchaseTickets": 3,
+    "spendCapDecided": false
+  },
+  "promotionalBoost": {
+    "automaticSignupGrant": false,
+    "delivery": "coupon_only"
+  }
 }

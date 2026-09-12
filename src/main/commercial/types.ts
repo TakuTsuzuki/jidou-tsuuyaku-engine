@@ -1,5 +1,6 @@
 import type { MeetingFinalizationOutcome } from '@shared/types'
 import type { CloudCreditExpiryFact } from '../cloudRelayContract'
+import type { FeatureEntitlement } from '@shared/billing/flexiblePricing'
 
 /** Renderer-safe commercial account state. Tokens never appear in this module's public DTOs. */
 export interface CommercialProfile {
@@ -7,6 +8,8 @@ export interface CommercialProfile {
   plan: string | null
   subscriptionStatus: string | null
   nextBillingAt: string | null
+  /** S68-3: server-owned perks (e.g. source_kind=cumulative_paid). Empty until the server publishes them. */
+  featureEntitlements: readonly FeatureEntitlement[]
 }
 
 export interface CommercialAuthState {

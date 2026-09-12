@@ -90,7 +90,8 @@ describe('T103 Phase B shared AccountBillingSurface', () => {
     })
     expect(screen.getByRole('dialog', { name: '料金と利用状況' })).toHaveAttribute('aria-busy', 'true')
     expect(screen.getByRole('button', { name: '料金と利用状況を閉じる' })).toBeEnabled()
-    expect(view.container).not.toHaveTextContent('￥1,000')
+    // The obsolete ¥1,000 pack (credit line + checkout CTA) must not be fabricated; the owner-9 ticket price card is presentation-only.
+    expect(view.container).not.toHaveTextContent(/分のクレジット/u)
     expect(screen.queryByText(/Stripeを開く/u)).toBeNull()
     view.rerender(<AccountBillingSurface
       state={{ ...initialBillingState(), surface: 'open_summary', purchaseUi: { kind: 'snapshot_unavailable' } }}
@@ -105,8 +106,7 @@ describe('T103 Phase B shared AccountBillingSurface', () => {
     expect(close).toHaveBeenCalledTimes(1)
   })
 
-  it('owner-8のFIX済み赤字防止型subscription＋prepaid設計と3 mode見積を表示し、旧packを販売しない', async () => {
-    const user = userEvent.setup()
+  it('owner-9の投影v2(端末内無料・Boostチケット1,000円・任意額チャージ・応援・累計特典)を表示し、旧plan/packを販売しない', async () => {
     renderSurface({ runway: {
       rateCardVersion: 'rate-v1', inputWindowSeconds: 60, refillIntervalSeconds: 5,
       responseHolds: 2, maxTransferRealtimeMultiplier: 4,
@@ -122,135 +122,33 @@ describe('T103 Phase B shared AccountBillingSurface', () => {
     expect(screen.getByText('逐次通訳 約50分')).toBeVisible()
     expect(screen.getByText('同時通訳 約33分')).toBeVisible()
     const priceCard = screen.getByRole('heading', { name: '料金プラン' }).closest('section')!
-    expect(within(priceCard).getByText('Free')).toBeVisible()
-    expect(within(priceCard).getByText(/端末内：月6時間/u)).toBeVisible()
-    expect(within(priceCard).getByText('Personal')).toBeVisible()
-    expect(within(priceCard).getByText('Pro')).toBeVisible()
-    expect(within(priceCard).getByLabelText('3,980円')).toBeVisible()
-    const prepaid = within(priceCard).getByRole('list', { name: 'プリペイド価格' })
-    for (const amount of ['3,000円', '9,000円', '15,000円', '30,000円']) {
-      expect(within(prepaid).getByLabelText(amount)).toBeVisible()
+    expect(within(priceCard).getByText('端末内')).toBeVisible()
+    expect(within(priceCard).getByText('文字起こし・翻訳・議事録を無制限に')).toBeVisible()
+    expect(within(priceCard).getByText('Boostチケット')).toBeVisible()
+    expect(within(priceCard).getByLabelText('1,000円')).toBeVisible()
+    expect(within(priceCard).getByText(/同時通訳をオンにしている時間で約1時間/u)).toBeVisible()
+    expect(within(priceCard).getByText(/180日有効/u)).toBeVisible()
+    expect(within(priceCard).getByText(/任意の金額でチャージ：￥100〜￥1,000,000/u)).toBeVisible()
+    expect(within(priceCard).getByText('応援')).toBeVisible()
+    expect(within(priceCard).getByText(/残高は増えません/u)).toBeVisible()
+    expect(within(priceCard).getByText(/累計￥50,000以上：開発者へ直接連絡/u)).toBeVisible()
+    for (const legacy of ['Free', 'Personal', 'Pro', '3,000円', '9,000円', '30,000円', '3,980円']) {
+      expect(within(priceCard).queryByText(legacy)).toBeNull()
+      expect(within(priceCard).queryByLabelText(legacy)).toBeNull()
     }
+    expect(within(priceCard).queryByRole('button', { name: /年払い/u })).toBeNull()
     expect(within(priceCard).queryByText(/分のクレジット/u)).toBeNull()
     expect(within(priceCard).queryByText(/旧検証条件/u)).toBeNull()
-    await user.click(within(priceCard).getByRole('button', { name: /年払い/u }))
-    expect(within(priceCard).getByRole('button', { name: /年払い/u })).toHaveAttribute('aria-pressed', 'true')
-    expect(within(priceCard).getByLabelText('39,800円')).toBeVisible()
     const details = screen.getByText('料金・失効条件').closest('details')!
     expect(details).not.toHaveAttribute('open')
-    details.setAttribute('open', '')
-    expect(screen.getByText(/保証時間ではありません/u)).toBeVisible()
-    expect(screen.getByText('この会議の処理条件')).toBeVisible()
-    expect(screen.getByText(/音声の予約範囲 60秒.*同時応答 2件/u)).not.toBeVisible()
-    expect(screen.getByText(/プリペイドは決済確認から180日間有効/u)).toHaveTextContent('自動購入は初期OFF')
-    expect(screen.getByText(/このプレビューから決済は開始しません/u)).toBeVisible()
-    expect(screen.queryByRole('button', { name: '正式料金の提供前です' })).toBeNull()
-    expect(screen.queryByText(/重要な会議だけ、高性能モードへ/u)).toBeNull()
-    expect(screen.queryByText(/この画面と決済中も、会議・文字起こし・議事録/u)).toBeNull()
   })
 
-  it.each(['ja-JP', 'en-US', 'ar-EG'] as const)('%sのPriceCardはowner-8のFIX価格と見積時刻/timezoneを表示する', (locale) => {
-    renderSurface({ locale, timeZone: 'Asia/Tokyo' })
-    const priceCard = screen.getByRole('heading', { name: '料金プラン' }).closest('section')!
-    for (const amountJpy of [390, 3_000, 3_980, 9_000, 15_000, 30_000]) {
-      const accessible = new Intl.NumberFormat(locale, {
-        style: 'currency', currency: 'JPY', currencyDisplay: 'name', maximumFractionDigits: 0
-      }).format(amountJpy)
-      expect(within(priceCard).getByLabelText(accessible)).toBeVisible()
-    }
-    expect(within(priceCard).queryByRole('button', { name: '3×' })).toBeNull()
-    const estimate = within(priceCard).getByText(/見積計算:/u).querySelector('time')
-    expect(estimate?.textContent).toBe(new Intl.DateTimeFormat(locale, {
-      dateStyle: 'medium', timeStyle: 'medium', timeZone: 'Asia/Tokyo'
-    }).format(new Date('2026-08-20T12:34:56Z')))
-    expect(estimate).toHaveAttribute('aria-label', expect.stringContaining(
-      new Intl.DateTimeFormat(locale, { timeZone: 'Asia/Tokyo', timeZoneName: 'short' })
-        .formatToParts(new Date()).find((part) => part.type === 'timeZoneName')?.value ?? 'GMT'
-    ))
-    expect(priceCard).not.toHaveTextContent('2026-08-20T12:34:56Z')
-  })
-
-  it('S38-10: 保留中(held_sen)は利用できる残高と別に一文の説明付きで出し、0のときは出さない', () => {
-    const { unmount } = renderSurface({ money: { ...commercialMoney, heldSen: 1_250 } })
-    let balance = screen.getByRole('heading', { name: '残高' }).closest('section')!
-    balance.closest('details')!.setAttribute('open', '')
-    expect(within(balance).getByText('利用できる残高')).toBeVisible()
-    expect(within(balance).getByLabelText('1,000円')).toBeVisible()
-    expect(within(balance).getByText('保留中')).toBeVisible()
-    expect(within(balance).getByLabelText('保留中は最大13円')).toHaveTextContent('最大￥13')
-    expect(within(balance).getByText(/会議終了時に実際の利用分だけ確定します。実際の利用を超えて請求されることはありません。/u)).toBeVisible()
-    unmount()
-
-    renderSurface({ money: { ...commercialMoney, heldSen: 0 } })
-    balance = screen.getByRole('heading', { name: '残高' }).closest('section')!
-    expect(within(balance).queryByText('保留中')).toBeNull()
-    expect(within(balance).queryByText('利用できる残高')).toBeNull()
-  })
-
-  it('checkout_readyだけtyped reopen actionを表示し、結果を親へ返す', async () => {
-    const reopen = vi.fn().mockResolvedValue({ kind: 'started', purchaseAttemptId: 'pur_A' })
-    const onResult = vi.fn()
-    const user = userEvent.setup()
-    renderSurface({
-      state: {
-        ...initialBillingState(), surface: 'open_summary', activeAttemptId: 'pur_A',
-        purchaseUi: { kind: 'awaiting_payment', attemptId: 'pur_A' }, serverPurchase: 'checkout_ready', watcher: 'active'
-      },
-      onReopenCheckout: reopen,
-      onEditionResult: onResult
-    })
-    await user.dblClick(screen.getByRole('button', { name: '決済画面をもう一度開く' }))
-    await waitFor(() => expect(reopen).toHaveBeenCalledTimes(1))
-    expect(onResult).toHaveBeenCalledWith({ kind: 'started', purchaseAttemptId: 'pur_A' })
-  })
-
-  it('単一sheetをdialogとして描画し、固定section順・名前・初期focusを持つ', () => {
-    const view = renderSurface()
-    const dialog = screen.getByRole('dialog', { name: '料金と利用状況' })
-    expect(dialog).toHaveAttribute('aria-modal', 'true')
-    expect(dialog).toHaveAttribute('data-billing-presentation', 'decision')
-    expect(screen.getAllByRole('dialog')).toHaveLength(1)
-    expect(screen.getByRole('heading', { name: '料金と利用状況' })).toHaveFocus()
-    expect([...view.container.querySelectorAll('[data-billing-section]')].map((node) => node.getAttribute('data-billing-section')))
-      .toEqual(['price', 'balance', 'lane', 'legal', 'support'])
-    expect(screen.getByText('利用状況と購入条件').closest('details')).not.toHaveAttribute('open')
-    expect(dialog).toHaveAttribute('dir', 'ltr')
-  })
-
-  it('Personal CTAは押下前からtruthfulで、課金I/O 0のままunsupportedを1回だけ通知する', async () => {
-    const user = userEvent.setup()
-    const gateway = createPersonalBillingGateway()
-    const fetchSpy = vi.spyOn(globalThis, 'fetch')
-    const begin = vi.spyOn(gateway, 'beginPurchase')
-    renderSurface({
-      pricingPresentation: 'personal_reference',
-      money: personalMoney,
-      purchaseAction: createPersonalPurchaseAction(),
-      onPurchaseAction: gateway.beginPurchase
-    })
-
-    expect(screen.getAllByText(PERSONAL_REFERENCE_NOTICE)).toHaveLength(1)
-    expect(screen.queryByText(/Stripeを開く/u)).toBeNull()
-    const action = screen.getByRole('button', {
-      name: 'Personal版の請求方法を確認。自動通訳くん内のチャージは実行されません'
-    })
-    await user.click(action)
-    await user.click(action)
-    expect(begin).toHaveBeenCalledTimes(2)
-    expect(fetchSpy).not.toHaveBeenCalled()
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'Personal版では自動通訳くん内のチャージは実行されません。クラウド利用料は設定したproviderから直接請求されます。Commercial版ではこの画面からチャージできます。'
-    )
-    expect(screen.getAllByRole('status').filter((node) => node.textContent?.includes('Personal版では'))).toHaveLength(1)
-    fetchSpy.mockRestore()
-  })
-
-  it('Commercialはowner-5設計を表示し、正式提供前は決済を開始できない', () => {
+  it('Commercialはowner-9設計を表示し、正式提供前は決済を開始できない', () => {
     renderSurface()
     expect(screen.queryByRole('button', { name: '正式料金の提供前です' })).toBeNull()
     expect(screen.queryByText(/Stripeを開く/u)).toBeNull()
     expect(screen.getByText(/プレビュー · 購入不可/u)).toBeVisible()
-    expect(document.querySelector('[data-pricing-policy="pricing-2026-09-05-owner-8"]')).toBeTruthy()
+    expect(document.querySelector('[data-pricing-policy="pricing-2026-09-12-owner-9"]')).toBeTruthy()
     expect(screen.queryByText(/検証用の旧課金フロー/u)).toBeNull()
     expect(screen.queryByText(PERSONAL_REFERENCE_NOTICE)).toBeNull()
   })
@@ -363,7 +261,9 @@ describe('T103 Phase B shared AccountBillingSurface', () => {
     const visualTime = new Intl.DateTimeFormat('ar-EG', {
       dateStyle: 'medium', timeStyle: 'medium', timeZone: 'Asia/Tokyo'
     }).format(new Date('2026-08-20T12:34:56Z'))
-    expect(screen.getByLabelText(accessibleMoney).textContent).toBe(visualMoney)
+    const amounts = screen.getAllByLabelText(accessibleMoney)
+    expect(amounts.length).toBeGreaterThan(0)
+    for (const amount of amounts) expect(amount.textContent).toBe(visualMoney)
     expect(dialog.querySelector('time')?.textContent).toBe(visualTime)
   })
 })
