@@ -44,6 +44,8 @@
 
 閉じたgate(2026-09-06): server 0093追従3件=保留中`held_sen`の分離表示[S38-10](SPECS.md)/ AsyncAPI `degraded`の入場後blocker化[S66-3](SPECS.md)/ stop時のdelivery challenge drain[S39-11](SPECS.md)(branch `feat/held-sen-and-stop-flush`)。証跡と未実施の実機手順は[RUNLOG-S38-HELD-SEN](runlogs/RUNLOG-S38-HELD-SEN-2026-09-06.md)。
 
+閉じたgate(2026-09-12): engine⇄kakigori-server境界監査の是正4件=`degraded:backpressure`受理[S67-1](SPECS.md)/ session作成の`consent_required`・`not_entitled`を利用者操作待ちへ[S67-2](SPECS.md)/ LLM入口をusage token認可へ(capabilities probe廃止)[S67-3](SPECS.md)/ 契約yamlを直接読む照合テスト[S67-4](SPECS.md)/ relay originのallowlist化[S67-5](SPECS.md)(branch `fix/boundary-llm-seam`)。監査本文と未対応(B-5/B-7)は[root audit](../../docs/audits/ENGINE-SERVER-BOUNDARY-AUDIT-2026-09-12.md)。**server側のusage token発行口は未実装**(下記§2-6)。
+
 ## 2. ユーザー(owner)待ち — 催促しない
 
 1. notarytool 資格情報のKeychain profile登録(root OWNER-TODO O-6。証明書自体は取得済み)
@@ -51,6 +53,10 @@
 3. LE2E-09 telemetry契約、P10-5、P10-7 の裁定(上表)
 4. 対応OSの製品方針: 実装は既に`mac.minimumSystemVersion=26.0`(S52-10)でmacOS 15以前を切っている。これをLP・利用規約・配布説明で「macOS 26以上のみ」と明文化してよいか(旧OS対応を将来約束しない判断)
 5. β文面の専門家確認、招待者2〜5名の計画(root OWNER-TODO B-7 / B-9)
+6. ~~価格方針の転換裁定~~ → 2026-09-12に裁定(単位=円残高、1,000円チケット×N枚、端末内無料)。root pricing-policy.json owner-9は柔軟な課金体系スレッドが起草中。owner-9は起草完了(root未コミット)。engineはS68型+T139 Packet 0(投影v2の3カード表示)まで完了、Packet 1〜4と実画面検査が残り
+6b. **R25改訂の分岐4点**([T140 §0](briefs/T140-boost-stt-local-fixed.md)): BoostのSTTを端末内Apple固定とする裁定(2026-09-12)の実装前確認。listenモードの字幕翻訳を端末内にするか、relay契約は不変か、縮退の読み替え、Personal版へも適用か
+7. **LLM usage token発行口のV2実装**(S67-3。契約はserver main `7e2ebf00` で改版済み・engine parity通過)。実装先は**V2 apiのみ**(root DEC-38: V1例外は作らない。V1はV2完成・動作確認後に消す)。実装まではCommercial議事録LLMは「不可(local縮退)」=悪化なし
+8. ~~DEC-35の実装先~~ → V2 #16で吸収(DEC-38)。engine側の作業はない
 
 ## 3. 分業と作法
 
