@@ -107,7 +107,7 @@ describe('T103 Phase B shared AccountBillingSurface', () => {
     expect(close).toHaveBeenCalledTimes(1)
   })
 
-  it('owner-11(β): 料金シートはBoostチケットだけを売る。プラン・投げ銭は載せない', async () => {
+  it('owner-12(β): 料金シートはBoostチケット(1/3/5枚セット)だけを売る。プラン・投げ銭は載せない', async () => {
     const user = userEvent.setup()
     renderSurface({ runway: {
       rateCardVersion: 'rate-v1', inputWindowSeconds: 60, refillIntervalSeconds: 5,
@@ -124,13 +124,20 @@ describe('T103 Phase B shared AccountBillingSurface', () => {
     expect(screen.getByText('逐次通訳 約50分')).toBeVisible()
     expect(screen.getByText('同時通訳 約33分')).toBeVisible()
     const boost = screen.getByRole('heading', { name: 'Boostチケット' }).closest('section')!
+    expect(within(boost).getByText(/1枚で約1時間、180日有効/u)).toBeVisible()
+    // owner-12: ticket sets as rows — 1枚 ¥1,000 / 3枚セット ¥2,850 (5% off) / 5枚セット ¥4,500 (10% off)
+    const sets = within(boost).getAllByRole('radio')
+    expect(sets.map((el) => el.getAttribute('aria-checked'))).toEqual(['true', 'false', 'false'])
     expect(within(boost).getByLabelText('1,000円')).toBeVisible()
-    expect(within(boost).getByText(/クラウドの同時通訳と議事録。180日有効/u)).toBeVisible()
+    expect(within(boost).getByLabelText('2,850円')).toBeVisible()
+    expect(within(boost).getByLabelText('4,500円')).toBeVisible()
+    expect(within(boost).getByText('5%お得')).toBeVisible()
+    expect(within(boost).getByText('10%お得')).toBeVisible()
     expect(within(boost).getByRole('status')).toHaveTextContent('合計 ￥1,000（税込）')
-    await user.click(within(boost).getByRole('button', { name: '1枚増やす' }))
-    await user.click(within(boost).getByRole('button', { name: '1枚増やす' }))
-    expect(within(boost).getByRole('status')).toHaveTextContent('合計 ￥3,000（税込）')
-    expect(within(boost).getByRole('status')).toHaveTextContent('残高に￥3,000分')
+    await user.click(within(boost).getByRole('radio', { name: /3枚セット/u }))
+    expect(within(boost).getByRole('status')).toHaveTextContent('合計 ￥2,850（税込）')
+    expect(within(boost).getByRole('status')).toHaveTextContent('約3時間分')
+    expect(within(boost).queryByRole('button', { name: '1枚増やす' })).toBeNull()
     expect(within(boost).getByRole('button', { name: '購入は正式提供の開始後に' })).toBeDisabled()
     for (const absent of ['フリー', '月額', 'いまここ', '投げ銭', '法人でのご利用', 'チャージ', 'Free', 'Personal', 'Pro', '3,000円', '9,000円', '30,000円', '3,980円']) {
       expect(screen.queryByText(absent)).toBeNull()
@@ -162,16 +169,17 @@ describe('T103 Phase B shared AccountBillingSurface', () => {
     expect(onClose).toHaveBeenCalled()
   })
 
-  it('パワーアップシート: 近日公開の3行と月額¥100(予定)。押せるのは法人のお問い合わせだけ', async () => {
+  it('パワーアップシート: 月額¥500と3行(無制限・おねだりなし・追加機能)。購入は正式提供まで押せない。法人のお問い合わせは押せる', async () => {
     const user = userEvent.setup()
     const onClose = vi.fn(); const onCorporateInquiry = vi.fn()
-    render(<PowerUpSheet onClose={onClose} onCorporateInquiry={onCorporateInquiry} />)
+    render(<PowerUpSheet locale="ja-JP" onClose={onClose} onCorporateInquiry={onCorporateInquiry} />)
     const sheet = screen.getByRole('dialog', { name: 'パワーアップ' })
-    expect(within(sheet).getAllByText('近日公開').length).toBeGreaterThan(0)
-    expect(within(sheet).getByText('月額 ¥100')).toBeVisible()
-    expect(within(sheet).getByText(/無料は月4.5時間まで（予定）/u)).toBeVisible()
+    expect(within(sheet).getByLabelText('500円')).toBeVisible()
+    expect(within(sheet).getByText(/使用時間が無制限に/u)).toBeVisible()
     expect(within(sheet).getByText(/おねだりが出なくなります/u)).toBeVisible()
-    expect(within(sheet).getByRole('button', { name: '近日公開' })).toBeDisabled()
+    expect(within(sheet).getByText(/追加機能（近日追加予定）/u)).toBeVisible()
+    expect(within(sheet).queryByText('近日公開')).toBeNull()
+    expect(within(sheet).getByRole('button', { name: /月額プランをはじめる/u })).toBeDisabled()
     await user.click(within(sheet).getByRole('button', { name: 'お問い合わせ' }))
     expect(onCorporateInquiry).toHaveBeenCalled()
   })
@@ -181,7 +189,7 @@ describe('T103 Phase B shared AccountBillingSurface', () => {
     expect(screen.queryByRole('button', { name: '正式料金の提供前です' })).toBeNull()
     expect(screen.queryByText(/Stripeを開く/u)).toBeNull()
     expect(screen.getByText(/プレビュー · 購入不可/u)).toBeVisible()
-    expect(document.querySelector('[data-pricing-policy="pricing-2026-09-13-owner-11"]')).toBeTruthy()
+    expect(document.querySelector('[data-pricing-policy="pricing-2026-09-13-owner-12"]')).toBeTruthy()
     expect(screen.queryByText(/検証用の旧課金フロー/u)).toBeNull()
     expect(screen.queryByText(PERSONAL_REFERENCE_NOTICE)).toBeNull()
   })

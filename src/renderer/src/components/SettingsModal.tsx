@@ -446,8 +446,8 @@ export function SettingsModal({
                     focusConsent={focusSection === 'consent'}
                   />
                   {onOpenPowerUp && <div className="billing-entry" data-settings-entry="power-up">
-                    <div><strong>{t('パワーアップ', 'Power up')}</strong><span className="billing-summary">{t('近日公開', 'Coming soon')}</span></div>
-                    <button type="button" className="secondary" onClick={onOpenPowerUp}>{t('内容を見る', 'See what is coming')}</button>
+                    <div><strong>{t('パワーアップ', 'Power up')}</strong><span className="billing-summary">{t('月額500円', '¥500 / month')}</span></div>
+                    <button type="button" className="secondary" onClick={onOpenPowerUp}>{t('詳しく', 'Details')}</button>
                   </div>}
                   {onOpenTipJar && <div className="billing-entry" data-settings-entry="tip">
                     <div><strong>{t('投げ銭', 'Tip jar')}</strong><span className="billing-summary">{t('300円から', 'From ¥300')}</span></div>

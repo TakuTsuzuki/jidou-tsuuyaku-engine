@@ -59,23 +59,24 @@ export function TipJarSheet({ onClose, locale }: { onClose: () => void; locale: 
   )
 }
 
-export function PowerUpSheet({ onClose, onCorporateInquiry }: { onClose: () => void; onCorporateInquiry?: () => void }): React.JSX.Element {
+export function PowerUpSheet({ onClose, onCorporateInquiry, locale }: { onClose: () => void; onCorporateInquiry?: () => void; locale: string }): React.JSX.Element {
   const t = useUiLanguage().text
   const titleId = useId()
   const { ref, onKeyDown } = useSheetChrome(onClose)
+  const priceJpy = CURRENT_COMMERCIAL_PRICING_PREVIEW?.monthlyPlan?.priceJpy ?? null
   return (
     <div className="billing-sheet-backdrop is-decision" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
       <aside ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} className="small-sheet" data-small-sheet="power-up" onKeyDown={onKeyDown}>
         <button type="button" className="small-sheet-close" aria-label={t('閉じる', 'Close')} onClick={onClose}>×</button>
-        <span className="small-sheet-badge">{t('近日公開', 'Coming soon')}</span>
         <h2 id={titleId}>{t('パワーアップ', 'Power up')}</h2>
-        <p className="small-sheet-price"><b>{t('月額 ¥100', '¥100 / month')}</b><span>{t('（予定）', ' (planned)')}</span></p>
+        {priceJpy !== null && <p className="small-sheet-price"><b aria-label={formatJpy(priceJpy, locale).accessible}>{formatJpy(priceJpy, locale).visual}</b><span>{t(' / 月（税込）', ' / month (tax included)')}</span></p>}
         <ul className="small-sheet-lines">
-          <li>{t('無料は月4.5時間まで（予定）。パワーアップで無制限に。', 'Free covers 4.5 hours a month (planned). Power up for unlimited.')}</li>
+          <li>{t('使用時間が無制限になります。', 'Unlimited usage time.')}</li>
           <li>{t('おねだりが出なくなります。', 'The tip asks stop.')}</li>
-          <li>{t('高度な新機能が、どんどん使えるようになります。', 'New advanced features, as they land.')}</li>
+          <li>{t('追加機能（近日追加予定）が使えるようになります。', 'Extra features (coming soon) as they land.')}</li>
         </ul>
-        <button className="billing-primary-action" type="button" disabled aria-disabled="true">{t('近日公開', 'Coming soon')}</button>
+        <button className="billing-primary-action" type="button" disabled aria-disabled="true">{t('月額プランをはじめる（正式提供の開始後に）', 'Start monthly (opens at launch)')}</button>
+        <p className="small-sheet-foot">{t('いつでもやめられます。日割りの返金はありません。', 'Cancel any time. No prorated refunds.')}</p>
         {onCorporateInquiry && <p className="small-sheet-foot small-sheet-row"><span>{t('法人でのご利用は', 'For organizations')}</span><button type="button" className="link" onClick={onCorporateInquiry}>{t('お問い合わせ', 'Contact us')}</button></p>}
       </aside>
     </div>

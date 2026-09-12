@@ -16,6 +16,12 @@ describe('S68-7 購入draftは1つの判定で合計・残高・二重確認の�
     expect(clampTicketQuantity(0)).toBe(1); expect(clampTicketQuantity(99)).toBe(30); expect(clampTicketQuantity(2.4)).toBe(2)
     expect(decidePurchaseDraft({ kind: 'tickets', quantity: 3 }, context)).toEqual({ kind: 'ready', totalJpy: 3000, confirmation: { kind: 'proceed' }, creditSen: 300000 })
   })
+  it('owner-12: 枚数がセットに一致すればセット価格、それ以外は枚数×単価。残高は枚数×creditSen', () => {
+    const ctx = { ticketPriceJpy: 1000, ticketCreditSen: 100000, ticketBundles: [{ tickets: 1, priceJpy: 1000 }, { tickets: 3, priceJpy: 2850 }, { tickets: 5, priceJpy: 4500 }], topUp: null, topUpHighAmountJpy: null, support: [], supportHighAmountJpy: null }
+    expect(decidePurchaseDraft({ kind: 'tickets', quantity: 3 }, ctx)).toEqual({ kind: 'ready', totalJpy: 2850, confirmation: { kind: 'proceed' }, creditSen: 300000 })
+    expect(decidePurchaseDraft({ kind: 'tickets', quantity: 5 }, ctx)).toEqual({ kind: 'ready', totalJpy: 4500, confirmation: { kind: 'proceed' }, creditSen: 500000 })
+    expect(decidePurchaseDraft({ kind: 'tickets', quantity: 2 }, ctx)).toEqual({ kind: 'ready', totalJpy: 2000, confirmation: { kind: 'proceed' }, creditSen: 200000 })
+  })
   it('チャージは100円未満を拒み、閾値以上は額の再確認、残高は1円=100銭', () => {
     expect(decidePurchaseDraft({ kind: 'top_up', amountJpy: 50 }, context)).toEqual({ kind: 'invalid', reason: 'below_min' })
     expect(decidePurchaseDraft({ kind: 'top_up', amountJpy: 0 }, context)).toEqual({ kind: 'invalid', reason: 'below_min' })

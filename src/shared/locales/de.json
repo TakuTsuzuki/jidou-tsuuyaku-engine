@@ -857,7 +857,18 @@
   "Buy Boost tickets": "Boost-Tickets kaufen",
   "Free plan": "Kostenloser Plan",
   "See what is coming": "Was kommt",
-  "From ¥300": "Ab ¥300",
   "Boost tickets & usage": "Boost-Tickets und Nutzung",
-  "Buy tickets…": "Tickets kaufen…"
+  "Buy tickets…": "Tickets kaufen…",
+  "Cloud interpretation and minutes. About one hour per ticket, valid {0} days.": "Cloud-Dolmetschen und Protokoll. Etwa eine Stunde pro Ticket, {0} Tage gültig.",
+  "1 ticket": "1 Ticket",
+  "Set of {0}": "{0}er-Set",
+  "{0}% off": "{0} % Rabatt",
+  "About {0} hours": "Etwa {0} Stunden",
+  "Boost tickets are valid for 180 days after payment confirmation. Sets are discounted. Refunds cover only the unused portion. Automatic purchase is off by default.": "Boost-Tickets gelten 180 Tage ab Zahlungsbestätigung. Sets sind rabattiert. Erstattung nur für den ungenutzten Teil. Automatischer Kauf ist standardmäßig aus.",
+  "Unlimited usage time.": "Unbegrenzte Nutzungszeit.",
+  "Extra features (coming soon) as they land.": "Zusatzfunktionen (bald), sobald sie fertig sind.",
+  "Start monthly (opens at launch)": "Monatlich starten (ab dem Start)",
+  "Cancel any time. No prorated refunds.": "Jederzeit kündbar. Keine anteilige Erstattung.",
+  "¥500 / month": "¥500 / Monat",
+  "Details": "Details"
 }

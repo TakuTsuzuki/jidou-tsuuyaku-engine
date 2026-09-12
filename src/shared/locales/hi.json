@@ -857,7 +857,18 @@
   "Buy Boost tickets": "Boost टिकट खरीदें",
   "Free plan": "मुफ़्त योजना",
   "See what is coming": "क्या आ रहा है देखें",
-  "From ¥300": "¥300 से",
   "Boost tickets & usage": "Boost टिकट और उपयोग",
-  "Buy tickets…": "टिकट खरीदें…"
+  "Buy tickets…": "टिकट खरीदें…",
+  "Cloud interpretation and minutes. About one hour per ticket, valid {0} days.": "क्लाउड दुभाषिया और मिनट्स। प्रति टिकट लगभग एक घंटा, {0} दिन मान्य।",
+  "1 ticket": "1 टिकट",
+  "Set of {0}": "{0} का सेट",
+  "{0}% off": "{0}% छूट",
+  "About {0} hours": "लगभग {0} घंटे",
+  "Boost tickets are valid for 180 days after payment confirmation. Sets are discounted. Refunds cover only the unused portion. Automatic purchase is off by default.": "Boost टिकट भुगतान की पुष्टि से 180 दिन तक मान्य। सेट पर छूट। रिफ़ंड केवल अप्रयुक्त हिस्से का। स्वचालित खरीद डिफ़ॉल्ट रूप से बंद।",
+  "Unlimited usage time.": "असीमित उपयोग समय।",
+  "Extra features (coming soon) as they land.": "अतिरिक्त फ़ीचर (जल्द), जैसे-जैसे आते हैं।",
+  "Start monthly (opens at launch)": "मासिक शुरू करें (लॉन्च के बाद)",
+  "Cancel any time. No prorated refunds.": "कभी भी रद्द करें। आनुपातिक रिफ़ंड नहीं।",
+  "¥500 / month": "¥500 / माह",
+  "Details": "विवरण"
 }

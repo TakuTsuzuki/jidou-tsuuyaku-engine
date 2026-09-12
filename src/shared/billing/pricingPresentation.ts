@@ -29,7 +29,10 @@ export interface PricingPresentationV2 {
     readonly creditSen: number
     readonly validityDays: number
     readonly hourEstimatePhrase: string
-    readonly volumeDiscount: false
+    /** Owner 2026-09-13: ticket sets (1 / 3 / 5) with a small discount. False = one price for any quantity. */
+    readonly volumeDiscount: boolean
+    /** Ascending ticket counts; the 1-ticket entry equals ticketPriceJpy. Per-ticket price never rises with the count. */
+    readonly bundles: readonly { readonly tickets: number; readonly priceJpy: number }[]
     /** Owner 2026-09-12: customer-set top-up INTO credit (1 yen = 1 yen, 180-day lot). Null when the policy has no top-up. */
     readonly topUp: CustomerSetTerm | null
     /** Amounts at or above this require a second explicit confirmation before checkout (S68-6). Null = not published yet. */
@@ -67,7 +70,24 @@ export function parsePricingPresentationV2(value: unknown): PricingPresentationV
   }
   if (!positiveInt(boost.ticketPriceJpy) || !positiveInt(boost.creditSen) || !positiveInt(boost.validityDays)) return null
   if (typeof boost.hourEstimatePhrase !== 'string' || boost.hourEstimatePhrase.length === 0) return null
-  if (boost.volumeDiscount !== false) return null
+  if (typeof boost.volumeDiscount !== 'boolean') return null
+  const bundles: { tickets: number; priceJpy: number }[] = []
+  if (boost.bundles !== undefined) {
+    if (!Array.isArray(boost.bundles) || boost.bundles.length === 0) return null
+    for (const entry of boost.bundles) {
+      if (!record(entry) || !positiveInt(entry.tickets) || !positiveInt(entry.priceJpy)) return null
+      bundles.push({ tickets: entry.tickets, priceJpy: entry.priceJpy })
+    }
+    if (bundles[0]!.tickets !== 1 || bundles[0]!.priceJpy !== (boost.ticketPriceJpy as number)) return null
+    for (let i = 1; i < bundles.length; i++) {
+      const prev = bundles[i - 1]!, cur = bundles[i]!
+      if (cur.tickets <= prev.tickets || cur.priceJpy / cur.tickets > prev.priceJpy / prev.tickets) return null
+    }
+  } else {
+    bundles.push({ tickets: 1, priceJpy: boost.ticketPriceJpy })
+  }
+  const unitJpy = boost.ticketPriceJpy as number
+  if (boost.volumeDiscount === false && bundles.some((b) => b.priceJpy !== b.tickets * unitJpy)) return null
   let topUp: CustomerSetTerm | null = null
   let topUpThreshold: number | null = null
   if (boost.topUp !== undefined) {
@@ -104,7 +124,8 @@ export function parsePricingPresentationV2(value: unknown): PricingPresentationV
       creditSen: boost.creditSen,
       validityDays: boost.validityDays,
       hourEstimatePhrase: boost.hourEstimatePhrase,
-      volumeDiscount: false,
+      volumeDiscount: boost.volumeDiscount,
+      bundles,
       topUp,
       topUpHighAmountDoubleConfirmationJpy: topUpThreshold
     },

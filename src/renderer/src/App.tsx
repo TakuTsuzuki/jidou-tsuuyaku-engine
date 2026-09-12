@@ -1432,7 +1432,7 @@ export function App(): React.JSX.Element {
           onSupport={() => { setTipNudgeFacts(null); setTipNudgeForcedId(null); setTipJarOpen(true) }} />
       )}
       {tipJarOpen && <TipJarSheet locale={uiLanguage.locale} onClose={() => setTipJarOpen(false)} />}
-      {powerUpOpen && <PowerUpSheet onClose={() => setPowerUpOpen(false)} onCorporateInquiry={() => { setPowerUpOpen(false); openSettingsModal('consent') }} />}
+      {powerUpOpen && <PowerUpSheet locale={uiLanguage.locale} onClose={() => setPowerUpOpen(false)} onCorporateInquiry={() => { setPowerUpOpen(false); openSettingsModal('consent') }} />}
       {billingState.surface !== 'closed' && (
         <div className={`billing-sheet-backdrop ${billingState.surface === 'open_recovery' ? 'is-recovery' : 'is-decision'}`} onMouseDown={(event) => {
           if (event.target === event.currentTarget) closeBilling()

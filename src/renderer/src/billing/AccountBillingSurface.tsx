@@ -18,7 +18,7 @@ import {
   PERSONAL_UNSUPPORTED_NOTICE
 } from '../personal/billing'
 import { CURRENT_COMMERCIAL_PRICING_PREVIEW } from '@shared/commercialPricingPreview'
-import { clampTicketQuantity, decidePurchaseDraft, TICKET_QUANTITY_RANGE } from '@shared/billing/purchaseDraft'
+import { decidePurchaseDraft } from '@shared/billing/purchaseDraft'
 import { useUiLanguage } from '../language/UiLanguageProvider'
 
 export interface AccountBillingSurfaceProps {
@@ -289,7 +289,7 @@ export function AccountBillingSurface({
   // 「パワーアップ」 live in their own small sheets (SmallSheets.tsx); nothing else is offered here.
   const [ticketQuantity, setTicketQuantity] = useState(1)
   const ticketDecision = currentPricing ? decidePurchaseDraft({ kind: 'tickets', quantity: ticketQuantity }, {
-    ticketPriceJpy: currentPricing.boost.ticketPriceJpy, ticketCreditSen: currentPricing.boost.creditSen,
+    ticketPriceJpy: currentPricing.boost.ticketPriceJpy, ticketCreditSen: currentPricing.boost.creditSen, ticketBundles: currentPricing.boost.bundles,
     topUp: currentPricing.boost.topUp, topUpHighAmountJpy: currentPricing.boost.topUpHighAmountDoubleConfirmationJpy,
     support: currentPricing.support.terms, supportHighAmountJpy: currentPricing.support.highAmountDoubleConfirmationJpy
   }) : null
@@ -326,20 +326,23 @@ export function AccountBillingSurface({
             <p className="billing-offer-kind is-sandbox">{t('プレビュー · 購入不可', 'Preview · Checkout unavailable')}</p>
             {currentPricing
               ? <div className="current-pricing-preview pricing-boost" data-pricing-policy={currentPricing.policyVersion}>
-                <p className="pricing-boost-price"><b aria-label={formatJpy(currentPricing.boost.ticketPriceJpy, locale).accessible}>{formatJpy(currentPricing.boost.ticketPriceJpy, locale).visual}</b><span>{t(' / 1時間', ' / hour')}</span></p>
-                <p className="pricing-hint">{t('クラウドの同時通訳と議事録。{0}日有効。', 'Cloud interpretation and minutes. Valid for {0} days.', { 0: currentPricing.boost.validityDays })}</p>
+                <p className="pricing-hint">{t('クラウドの同時通訳と議事録。1枚で約1時間、{0}日有効。', 'Cloud interpretation and minutes. About one hour per ticket, valid {0} days.', { 0: currentPricing.boost.validityDays })}</p>
+                <div className="pricing-bundles" role="radiogroup" aria-label={t('枚数', 'Quantity')}>
+                  {currentPricing.boost.bundles.map((bundle) => {
+                    const listJpy = bundle.tickets * currentPricing.boost.ticketPriceJpy
+                    const off = listJpy > bundle.priceJpy ? Math.round((1 - bundle.priceJpy / listJpy) * 100) : 0
+                    return (
+                      <button key={bundle.tickets} type="button" role="radio" aria-checked={ticketQuantity === bundle.tickets} className="pricing-bundle" onClick={() => setTicketQuantity(bundle.tickets)}>
+                        <span className="pricing-bundle-name">{bundle.tickets === 1 ? t('1枚', '1 ticket') : t('{0}枚セット', 'Set of {0}', { 0: bundle.tickets })}</span>
+                        <span className="pricing-bundle-price"><b aria-label={formatJpy(bundle.priceJpy, locale).accessible}>{formatJpy(bundle.priceJpy, locale).visual}</b>{off > 0 && <small>{t('{0}%お得', '{0}% off', { 0: off })}</small>}</span>
+                      </button>
+                    )
+                  })}
+                </div>
                 <div className="pricing-purchase" data-billing-purchase-kind="tickets">
-                  <div className="pricing-purchase-row">
-                    <span>{t('枚数', 'Quantity')}</span>
-                    <div className="pricing-stepper">
-                      <button type="button" aria-label={t('1枚減らす', 'One fewer')} disabled={ticketQuantity <= TICKET_QUANTITY_RANGE.min} onClick={() => setTicketQuantity((q) => clampTicketQuantity(q - 1))}>−</button>
-                      <input type="number" inputMode="numeric" aria-label={t('枚数', 'Quantity')} min={TICKET_QUANTITY_RANGE.min} max={TICKET_QUANTITY_RANGE.max} value={ticketQuantity} onChange={(event) => setTicketQuantity(clampTicketQuantity(Number(event.currentTarget.value)))} />
-                      <button type="button" aria-label={t('1枚増やす', 'One more')} disabled={ticketQuantity >= TICKET_QUANTITY_RANGE.max} onClick={() => setTicketQuantity((q) => clampTicketQuantity(q + 1))}>+</button>
-                    </div>
-                  </div>
                   {ticketDecision?.kind === 'ready' && <p className="pricing-summary" role="status">
                     <strong>{t('合計 {0}（税込）', 'Total {0} (tax included)', { 0: formatJpy(ticketDecision.totalJpy, locale).visual })}</strong>
-                    {ticketDecision.creditSen !== null && <span>{t('残高に{0}分', 'Adds {0} to balance', { 0: formatJpy(ticketDecision.creditSen / 100, locale).visual })}</span>}
+                    <span>{t('約{0}時間分', 'About {0} hours', { 0: ticketQuantity })}</span>
                   </p>}
                   {launchGate}
                 </div>
@@ -360,7 +363,7 @@ export function AccountBillingSurface({
         {(designPreview || price) && <details className="billing-offer-details">
           <summary>{t('料金・失効条件', 'Pricing and expiry')}</summary>
           <div>
-            {designPreview && <p>{t('Boostチケットは決済確認から180日間有効です。何枚でも同じ価格です。返金は未使用分のみ。自動購入は初期OFFです。', 'Boost tickets are valid for 180 days after payment confirmation. Same price for any quantity. Refunds cover only the unused portion. Automatic purchase is off by default.')}</p>}
+            {designPreview && <p>{t('Boostチケットは決済確認から180日間有効です。セットは割引価格です。返金は未使用分のみ。自動購入は初期OFFです。', 'Boost tickets are valid for 180 days after payment confirmation. Sets are discounted. Refunds cover only the unused portion. Automatic purchase is off by default.')}</p>}
             {estimateComputedAt && <p>{t('見積計算', 'Estimate calculated')}: <time dateTime={price?.estimateComputedAt} aria-label={estimateComputedAt.detailed}>{estimateComputedAt.visual}</time></p>}
             <p>{t('現在の時価での推定時間であり、保証時間ではありません。', 'Times are estimates at current rates and are not guaranteed.')}</p>
             {!designPreview && <p>{t('クレジット失効前にアプリ内表示とmacOS通知を最善努力で行います。通知の到達は保証されません。', 'We make a best-effort in-app and macOS notification before credit expires; delivery is not guaranteed.')}</p>}

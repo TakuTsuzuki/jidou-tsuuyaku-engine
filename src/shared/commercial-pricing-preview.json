@@ -1,6 +1,6 @@
 {
   "schemaVersion": "JidoTsuyakuPricingPresentation/v2",
-  "policyVersion": "pricing-2026-09-13-owner-11",
+  "policyVersion": "pricing-2026-09-13-owner-12",
   "liveSaleAllowed": false,
   "local": {
     "allowance": {
@@ -13,7 +13,21 @@
     "creditSen": 100000,
     "validityDays": 180,
     "hourEstimatePhrase": "同時通訳をオンにしている時間で約1時間(目安)",
-    "volumeDiscount": false
+    "volumeDiscount": true,
+    "bundles": [
+      {
+        "tickets": 1,
+        "priceJpy": 1000
+      },
+      {
+        "tickets": 3,
+        "priceJpy": 2850
+      },
+      {
+        "tickets": 5,
+        "priceJpy": 4500
+      }
+    ]
   },
   "support": {
     "kind": "customer_set",
@@ -41,5 +55,8 @@
   "promotionalBoost": {
     "automaticSignupGrant": false,
     "delivery": "coupon_only"
+  },
+  "monthlyPlan": {
+    "priceJpy": 500
   }
 }

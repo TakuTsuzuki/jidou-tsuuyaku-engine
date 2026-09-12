@@ -25,6 +25,8 @@ export type PurchaseDraftDecision =
 export interface PurchaseDraftContext {
   readonly ticketPriceJpy: number
   readonly ticketCreditSen: number
+  /** Owner 2026-09-13: ticket sets. A quantity that matches a set is charged the set price; anything else is quantity × unit price. */
+  readonly ticketBundles?: readonly { readonly tickets: number; readonly priceJpy: number }[]
   readonly topUp: CustomerSetTerm | null
   readonly topUpHighAmountJpy: number | null
   readonly support: readonly CustomerSetTerm[]
@@ -35,7 +37,8 @@ export interface PurchaseDraftContext {
 export function decidePurchaseDraft(draft: PurchaseDraft, context: PurchaseDraftContext): PurchaseDraftDecision {
   if (draft.kind === 'tickets') {
     const quantity = clampTicketQuantity(draft.quantity)
-    return { kind: 'ready', totalJpy: quantity * context.ticketPriceJpy, confirmation: { kind: 'proceed' }, creditSen: quantity * context.ticketCreditSen }
+    const bundle = context.ticketBundles?.find((candidate) => candidate.tickets === quantity)
+    return { kind: 'ready', totalJpy: bundle ? bundle.priceJpy : quantity * context.ticketPriceJpy, confirmation: { kind: 'proceed' }, creditSen: quantity * context.ticketCreditSen }
   }
   if (draft.kind === 'top_up') {
     if (!context.topUp) return { kind: 'invalid', reason: 'invalid_term' }

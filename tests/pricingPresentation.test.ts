@@ -29,6 +29,7 @@ describe('S68-5 価格投影v2は固定keyで読み、逸脱は「価格表な�
     expect(parsed!.boost).toEqual({
       ticketPriceJpy: 1000, creditSen: 100000, validityDays: 180,
       hourEstimatePhrase: '同時通訳をオンにしている時間で約1時間(目安)', volumeDiscount: false,
+      bundles: [{ tickets: 1, priceJpy: 1000 }],
       topUp: { kind: 'customer_set', minJpy: 100, maxJpy: 1000000, cadence: 'one_time' },
       topUpHighAmountDoubleConfirmationJpy: null
     })
@@ -54,7 +55,13 @@ describe('S68-5 価格投影v2は固定keyで読み、逸脱は「価格表な�
 
   it('旧v1形・段階割引・残高付与する支援・不正な範囲はnull(価格を出さない)', () => {
     expect(parsePricingPresentationV2({ ...fixture, schemaVersion: 'JidoTsuyakuPricingPresentation/v1' })).toBeNull()
-    expect(parsePricingPresentationV2({ ...fixture, boost: { ...fixture.boost, volumeDiscount: true } })).toBeNull()
+    // owner-12: sets are allowed only when declared as bundles (ascending, per-ticket price never rising, 1-ticket = unit price)
+    expect(parsePricingPresentationV2({ ...fixture, boost: { ...fixture.boost, volumeDiscount: true } })!.boost.bundles).toEqual([{ tickets: 1, priceJpy: 1000 }])
+    const sets = [{ tickets: 1, priceJpy: 1000 }, { tickets: 3, priceJpy: 2850 }, { tickets: 5, priceJpy: 4500 }]
+    expect(parsePricingPresentationV2({ ...fixture, boost: { ...fixture.boost, volumeDiscount: true, bundles: sets } })!.boost.bundles).toEqual(sets)
+    expect(parsePricingPresentationV2({ ...fixture, boost: { ...fixture.boost, volumeDiscount: false, bundles: sets } })).toBeNull()
+    expect(parsePricingPresentationV2({ ...fixture, boost: { ...fixture.boost, volumeDiscount: true, bundles: [{ tickets: 1, priceJpy: 900 }] } })).toBeNull()
+    expect(parsePricingPresentationV2({ ...fixture, boost: { ...fixture.boost, volumeDiscount: true, bundles: [{ tickets: 1, priceJpy: 1000 }, { tickets: 3, priceJpy: 3300 }] } })).toBeNull()
     expect(parsePricingPresentationV2({ ...fixture, support: { ...fixture.support, grantsBoostBalance: true } })).toBeNull()
     expect(parsePricingPresentationV2({ ...fixture, support: { ...fixture.support, maxJpy: 1000000.5 } })).toBeNull()
     expect(parsePricingPresentationV2({ ...fixture, support: { ...fixture.support, cadences: ['yearly'] } })).toBeNull()

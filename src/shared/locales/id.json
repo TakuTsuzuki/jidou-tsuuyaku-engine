@@ -857,7 +857,18 @@
   "Buy Boost tickets": "Beli tiket Boost",
   "Free plan": "Paket gratis",
   "See what is coming": "Lihat yang akan datang",
-  "From ¥300": "Mulai ¥300",
   "Boost tickets & usage": "Tiket Boost dan penggunaan",
-  "Buy tickets…": "Beli tiket…"
+  "Buy tickets…": "Beli tiket…",
+  "Cloud interpretation and minutes. About one hour per ticket, valid {0} days.": "Interpretasi dan notulen di cloud. Sekitar satu jam per tiket, berlaku {0} hari.",
+  "1 ticket": "1 tiket",
+  "Set of {0}": "Paket {0}",
+  "{0}% off": "Hemat {0}%",
+  "About {0} hours": "Sekitar {0} jam",
+  "Boost tickets are valid for 180 days after payment confirmation. Sets are discounted. Refunds cover only the unused portion. Automatic purchase is off by default.": "Tiket Boost berlaku 180 hari sejak konfirmasi pembayaran. Paket didiskon. Pengembalian hanya untuk bagian yang belum dipakai. Pembelian otomatis mati secara default.",
+  "Unlimited usage time.": "Waktu pakai tanpa batas.",
+  "Extra features (coming soon) as they land.": "Fitur tambahan (segera), seiring dirilis.",
+  "Start monthly (opens at launch)": "Mulai bulanan (setelah peluncuran)",
+  "Cancel any time. No prorated refunds.": "Batalkan kapan saja. Tanpa pengembalian prorata.",
+  "¥500 / month": "¥500 / bulan",
+  "Details": "Detail"
 }

@@ -2768,3 +2768,12 @@ section[data-billing-section='tip']:focus { outline: none; }
 .small-sheet-foot { margin: 0; font-size: 13px; color: var(--text-muted); }
 .small-sheet-row { display: flex; justify-content: center; gap: 8px; align-items: center; }
 .pricing-boost-price { margin: 0; text-align: center; } .pricing-boost-price b { font-size: 34px; } .pricing-boost-price span { font-size: 14px; color: var(--text-muted); margin-left: 4px; }
+
+/* Owner 2026-09-13: Boost ticket sets as compact rows (no big centred number) */
+.pricing-bundles { display: grid; gap: 8px; margin: 10px 0 12px; }
+.pricing-bundle { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 8px 14px; border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--surface); color: var(--text); text-align: left; }
+.pricing-bundle[aria-checked='true'] { border-color: var(--accent, #2f6feb); box-shadow: inset 0 0 0 1px var(--accent, #2f6feb); }
+.pricing-bundle-name { font-size: 15px; font-weight: 600; }
+.pricing-bundle-price { display: inline-flex; align-items: baseline; gap: 8px; }
+.pricing-bundle-price b { font-size: 18px; }
+.pricing-bundle-price small { font-size: 13px; padding: 1px 8px; border-radius: 999px; background: var(--accent, #2f6feb); color: #fff; font-weight: 600; }
