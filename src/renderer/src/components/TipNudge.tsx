@@ -4,18 +4,19 @@ import { useUiLanguage } from '../language/UiLanguageProvider'
 import portraitManifest from '../assets/portraits/manifest.json'
 
 const portraitFiles = import.meta.glob('../assets/portraits/*.{jpg,jpeg,png}', { eager: true, import: 'default' }) as Record<string, string>
-interface PortraitMeta { file: string; source: string; license: string; eyes: [[number, number], [number, number]] }
-const PORTRAITS = (portraitManifest as { portraits: Record<string, PortraitMeta> }).portraits
+interface PortraitMeta { file: string; source: string; license: string; eyes: [[number, number], [number, number]] | null }
+const PORTRAITS = (portraitManifest as unknown as { portraits: Record<string, PortraitMeta> }).portraits
 
-function portraitUrl(key: string): { url: string; eyes: PortraitMeta['eyes'] } | null {
+function portraitUrl(key: string): { url: string; eyes: NonNullable<PortraitMeta['eyes']> } | null {
   const meta = PORTRAITS[key]
   if (!meta) return null
   const entry = Object.entries(portraitFiles).find(([path]) => path.endsWith(`/${meta.file}`))
-  return entry ? { url: entry[1], eyes: meta.eyes } : null
+  // No located eyes (paintings Vision cannot read) → no kuso-kora; the quote falls back to the silhouette cameo.
+  return entry && meta.eyes ? { url: entry[1], eyes: meta.eyes } : null
 }
 
 /** MS-Paint-grade tears and sad brows over a portrait: deliberately crude (owner: クソコラ). */
-function KusoKoraOverlay({ eyes }: { eyes: PortraitMeta['eyes'] }): React.JSX.Element {
+function KusoKoraOverlay({ eyes }: { eyes: NonNullable<PortraitMeta['eyes']> }): React.JSX.Element {
   const tear = (x: number, y: number, seed: number) => {
     const w = 3 + (seed % 3)
     const pts = [[x, y + 2], [x - w, y + 8], [x + w, y + 14], [x - w, y + 20], [x + w / 2, y + 26], [x, y + 33]]
@@ -192,10 +193,26 @@ function TinyGame({ kind, onCleared }: { kind: TipGameKind; onCleared(): void })
 }
 
 /** Pixel-art dating-sim beat: two choices. "おごる" opens the tip jar; "おごらない" gets a quiet "また今度ね" and the card leaves. */
-function PixelHeroine(): React.JSX.Element {
-  // 12x14 sprite, 1 = hair, 2 = skin, 3 = eyes, 4 = headset, 5 = shirt
-  const rows = ['000111111000', '001111111100', '011122221110', '011232232110', '411222222114', '441222222144', '001225522100', '000222222000', '000055550000', '000555555000', '005555555500', '005505505500', '000550055000', '000550055000']
-  const color: Record<string, string> = { '1': '#3b2a4a', '2': '#f2d2b6', '3': '#222', '4': '#2f6feb', '5': '#e2536f' }
+function PixelHeroine({ variant = 0 }: { variant?: number }): React.JSX.Element {
+  // 12x14 sprites: 1 = hair, 2 = skin, 3 = eyes, 4 = accent (headset/ribbon), 5 = outfit
+  const sprites = [
+    ['000111111000', '001111111100', '011122221110', '011232232110', '411222222114', '441222222144', '001225522100', '000222222000', '000055550000', '000555555000', '005555555500', '005505505500', '000550055000', '000550055000'],
+    ['000011110000', '000111111000', '001122221100', '011232232110', '011222222110', '011122221110', '001125521100', '000122221000', '000055550000', '000555555000', '005555555500', '005505505500', '000550055000', '000550055000'],
+    ['001111111100', '011111111110', '111122221111', '111232232111', '111222222111', '011222222110', '001225522100', '000222222000', '000455554000', '004555555400', '005555555500', '005505505500', '000550055000', '000550055000'],
+    ['000111111000', '001111111100', '011122221110', '011232232110', '011222222110', '011122221110', '001225522100', '000222222000', '000055550000', '000555555000', '005555555500', '005505505500', '000550055000', '000550055000'],
+  ]
+  const palettes: Record<string, string>[] = [
+    { '1': '#3b2a4a', '2': '#f2d2b6', '3': '#222', '4': '#2f6feb', '5': '#e2536f' },
+    { '1': '#c98a3a', '2': '#f6dcc3', '3': '#3b2a4a', '4': '#f2b8c6', '5': '#3d6b8f' },
+    { '1': '#1f2a44', '2': '#f2d2b6', '3': '#222', '4': '#ffd166', '5': '#2a9d8f' },
+    { '1': '#7a1f2b', '2': '#f6dcc3', '3': '#222', '4': '#8ecae6', '5': '#4a4e69' },
+    { '1': '#9b6b43', '2': '#f2d2b6', '3': '#2b2b2b', '4': '#ff8fab', '5': '#ffffff' },
+    { '1': '#2b2b2b', '2': '#e8c39e', '3': '#111', '4': '#c9f0ff', '5': '#0f4c81' },
+    { '1': '#5a3e7a', '2': '#f2d2b6', '3': '#222', '4': '#b8f2c2', '5': '#f4a261' },
+    { '1': '#d9a441', '2': '#f6dcc3', '3': '#3a3a3a', '4': '#e63946', '5': '#a8dadc' }
+  ]
+  const rows = sprites[variant % sprites.length]!
+  const color = palettes[variant % palettes.length]!
   return (
     <svg className="tip-mascot tip-pixel" viewBox="0 0 12 14" width="72" height="84" aria-hidden="true" shapeRendering="crispEdges">
       {rows.flatMap((row, y) => [...row].map((c, x) => c === '0' ? null : <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" fill={color[c]} />))}
@@ -212,7 +229,7 @@ function GalgeBeat({ line, onTreat, onDecline }: { line: string; onTreat(): void
     <div className="tip-galge">
       <p className="tip-nudge-line tip-galge-line">{declined ? t('……そっか。また今度ね。', '…Oh. Maybe next time.') : line}</p>
       {!declined && <div className="tip-galge-choices" role="group" aria-label={t('選択肢', 'Choices')}>
-        <button type="button" className="tip-nudge-support" onClick={onTreat}>▶ {t('おごる（300円）', 'Treat (¥300)')}</button>
+        <button type="button" className="tip-nudge-support" onClick={onTreat}>▶ {t('おごる（500円）', 'Treat (¥500)')}</button>
         <button type="button" className="link" onClick={() => setDeclined(true)}>▶ {t('おごらない', "Don't")}</button>
       </div>}
     </div>
@@ -232,14 +249,14 @@ export function TipNudge({ pattern, onSupport, onLater, onClose }: {
     <aside className={`tip-nudge${pattern.pose === 'game' ? ' is-game' : ''}`} role="complementary" aria-label={t('応援のおねだり', 'A little request for support')} data-tip-nudge={pattern.id} data-tip-pose={pattern.pose}>
       <button type="button" className="tip-nudge-close" aria-label={t('閉じる', 'Close')} onClick={onClose}>×</button>
       {pattern.pose !== 'game' && pattern.pose !== 'galge' && <TipMascot pose={pattern.pose} figure={pattern.figure} portrait={pattern.portrait} />}
-      {pattern.pose === 'galge' && <PixelHeroine />}
+      {pattern.pose === 'galge' && <PixelHeroine variant={pattern.heroine ?? 0} />}
       <div className="tip-nudge-body">
         {pattern.pose !== 'galge' && <p className="tip-nudge-line">{pattern.pose === 'quote' ? `“${line}”` : line}</p>}
         {pattern.pose === 'galge' && <GalgeBeat line={line} onTreat={onSupport} onDecline={onClose} />}
         {pattern.pose === 'quote' && pattern.figure && <p className="tip-nudge-figure">— {pattern.figure}{t('（投げ銭版）', ' (tip-jar edition)')}</p>}
         {pattern.pose === 'game' && <TinyGame kind={pattern.game ?? 'catch'} onCleared={onClose} />}
         {pattern.pose !== 'galge' && <div className="tip-nudge-actions">
-          <button type="button" className="tip-nudge-support" onClick={onSupport}>{t('300円から応援する', 'Support from ¥300')}</button>
+          <button type="button" className="tip-nudge-support" onClick={onSupport}>{t('500円から応援する', 'Support from ¥500')}</button>
           <button type="button" className="link" onClick={onLater}>{t('また今度', 'Maybe later')}</button>
         </div>}
       </div>

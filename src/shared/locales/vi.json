@@ -790,8 +790,6 @@
   "Boost tickets are valid for 180 days after payment confirmation. Tips do not add balance. Refunds cover only the unused portion; tip consideration is non-refundable once service has started. Automatic purchase is off by default.": "Vé Boost có hiệu lực 180 ngày sau khi xác nhận thanh toán. Tip không cộng vào số dư. Hoàn tiền chỉ áp dụng cho phần chưa dùng; khoản đối ứng tip không hoàn lại sau khi dịch vụ bắt đầu. Mua tự động mặc định tắt.",
   "A little request for support": "Một lời nhờ ủng hộ nho nhỏ",
   "Maybe later": "Để sau",
-  "Support from ¥300": "Ủng hộ từ ¥300",
-  "From ¥300": "Từ ¥300",
   "Show the little requests for support": "Hiện những lời nhờ ủng hộ nhỏ",
   "Thank you for your support. They stay off now, unless you like reading them.": "Cảm ơn bạn đã ủng hộ. Giờ chúng sẽ tắt, trừ khi bạn thích đọc.",
   "For organizations": "Dành cho tổ chức",
@@ -811,8 +809,13 @@
   "← → aim, Click/Space to whack": "← → ngắm, nhấp/phím cách để đập",
   "…Oh. Maybe next time.": "…Ừ. Để lần sau nhé.",
   "Choices": "Lựa chọn",
-  "Treat (¥300)": "Mời (¥300)",
   "Don't": "Không",
   "Thank you for your support. Quiet for about six months, then an occasional visit. On to keep reading, off to end them for good.": "Cảm ơn bạn đã ủng hộ. Im lặng khoảng sáu tháng, rồi thỉnh thoảng ghé lại. Bật để tiếp tục đọc, tắt để kết thúc hẳn.",
-  " (tip-jar edition)": " (bản tip)"
+  " (tip-jar edition)": " (bản tip)",
+  "Hide the little requests for support": "Ẩn những lời nhờ ủng hộ nhỏ",
+  "A tip unlocks this switch.": "Một khoản tip sẽ mở khóa công tắc này.",
+  "Support from ¥500": "Ủng hộ từ ¥500",
+  "From ¥500": "Từ ¥500",
+  "Treat (¥500)": "Mời (¥500)",
+  "From ¥50,000 in total, the developer gives you an hour of consultation on anything. Send what you want to discuss; we reply later. Some topics we cannot take on, and we may not reply — thank you for understanding.": "Từ ¥50.000 tích lũy, nhà phát triển dành một giờ tư vấn về bất cứ điều gì. Gửi nội dung bạn muốn trao đổi; chúng tôi liên hệ sau. Một số chủ đề không thể nhận và có thể không phản hồi — mong bạn thông cảm."
 }

@@ -790,8 +790,6 @@
   "Boost tickets are valid for 180 days after payment confirmation. Tips do not add balance. Refunds cover only the unused portion; tip consideration is non-refundable once service has started. Automatic purchase is off by default.": "Tiket Boost berlaku 180 hari setelah konfirmasi pembayaran. Tip tidak menambah saldo. Pengembalian dana hanya untuk bagian yang belum dipakai; imbalan tip tidak dapat dikembalikan setelah layanan dimulai. Pembelian otomatis mati secara bawaan.",
   "A little request for support": "Sedikit permintaan dukungan",
   "Maybe later": "Mungkin nanti",
-  "Support from ¥300": "Dukung mulai ¥300",
-  "From ¥300": "Mulai ¥300",
   "Show the little requests for support": "Tampilkan permintaan dukungan kecil",
   "Thank you for your support. They stay off now, unless you like reading them.": "Terima kasih atas dukungannya. Sekarang dimatikan, kecuali Anda suka membacanya.",
   "For organizations": "Untuk organisasi",
@@ -811,8 +809,13 @@
   "← → aim, Click/Space to whack": "← → bidik, klik/spasi untuk memukul",
   "…Oh. Maybe next time.": "…Oh. Lain kali saja ya.",
   "Choices": "Pilihan",
-  "Treat (¥300)": "Traktir (¥300)",
   "Don't": "Tidak",
   "Thank you for your support. Quiet for about six months, then an occasional visit. On to keep reading, off to end them for good.": "Terima kasih atas dukungannya. Tenang sekitar enam bulan, lalu sesekali mampir. Nyalakan untuk terus membaca, matikan untuk mengakhirinya.",
-  " (tip-jar edition)": " (edisi topi)"
+  " (tip-jar edition)": " (edisi topi)",
+  "Hide the little requests for support": "Sembunyikan permintaan dukungan kecil",
+  "A tip unlocks this switch.": "Tip membuka sakelar ini.",
+  "Support from ¥500": "Dukung mulai ¥500",
+  "From ¥500": "Mulai ¥500",
+  "Treat (¥500)": "Traktir (¥500)",
+  "From ¥50,000 in total, the developer gives you an hour of consultation on anything. Send what you want to discuss; we reply later. Some topics we cannot take on, and we may not reply — thank you for understanding.": "Mulai ¥50.000 total, pengembang memberi satu jam konsultasi tentang apa saja. Kirim topik yang ingin dibahas; kami balas nanti. Beberapa topik tidak bisa kami tangani dan mungkin tidak dibalas — terima kasih atas pengertiannya."
 }

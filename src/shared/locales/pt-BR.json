@@ -790,8 +790,6 @@
   "Boost tickets are valid for 180 days after payment confirmation. Tips do not add balance. Refunds cover only the unused portion; tip consideration is non-refundable once service has started. Automatic purchase is off by default.": "Ingressos Boost valem por 180 dias após a confirmação do pagamento. Gorjetas não adicionam saldo. Reembolsos cobrem apenas a parte não usada; a contraprestação da gorjeta não é reembolsável após o início do serviço. A compra automática vem desativada.",
   "A little request for support": "Um pedidinho de apoio",
   "Maybe later": "Talvez depois",
-  "Support from ¥300": "Apoiar a partir de ¥300",
-  "From ¥300": "A partir de ¥300",
   "Show the little requests for support": "Mostrar os pedidinhos de apoio",
   "Thank you for your support. They stay off now, unless you like reading them.": "Obrigado pelo apoio. Agora ficam desligados, a menos que você goste de ler.",
   "For organizations": "Para organizações",
@@ -811,8 +809,13 @@
   "← → aim, Click/Space to whack": "← → mirar, clique/espaço para bater",
   "…Oh. Maybe next time.": "…Ah. Fica pra próxima.",
   "Choices": "Escolhas",
-  "Treat (¥300)": "Pagar (¥300)",
   "Don't": "Não",
   "Thank you for your support. Quiet for about six months, then an occasional visit. On to keep reading, off to end them for good.": "Obrigado pelo apoio. Silêncio por uns seis meses, depois uma visita de vez em quando. Ligue para continuar, desligue para encerrar.",
-  " (tip-jar edition)": " (edição caixinha)"
+  " (tip-jar edition)": " (edição caixinha)",
+  "Hide the little requests for support": "Ocultar os pedidinhos de apoio",
+  "A tip unlocks this switch.": "Uma gorjeta libera este botão.",
+  "Support from ¥500": "Apoiar a partir de ¥500",
+  "From ¥500": "A partir de ¥500",
+  "Treat (¥500)": "Pagar (¥500)",
+  "From ¥50,000 in total, the developer gives you an hour of consultation on anything. Send what you want to discuss; we reply later. Some topics we cannot take on, and we may not reply — thank you for understanding.": "A partir de ¥50.000 acumulados, o desenvolvedor oferece uma hora de consultoria sobre qualquer assunto. Envie o que quer discutir; respondemos depois. Alguns temas não podemos atender e talvez não respondamos; obrigado pela compreensão."
 }

@@ -251,7 +251,7 @@ test("Commercial UI preview exposes Cloud, simultaneous delivery and mode-aware 
     // S68-7 purchase composer is present and launch-gated
     await expect(pricing.getByRole('group', { name: '買うもの' })).toBeVisible()
     await expect(pricing.getByRole('button', { name: '購入は正式提供の開始後に' })).toBeDisabled()
-    await expect(pricing.getByText(/累計/u)).toHaveCount(0)
+    await expect(pricing.getByText(/累計5万円以上/u)).toBeVisible()
     await expect(pricing.getByText('Pro', { exact: true })).toHaveCount(0)
     await expect(pricing.getByText('プレビュー · 購入不可', { exact: true })).toBeVisible()
     await expect(pricing.getByRole('button', { name: /Stripe/u })).toHaveCount(0)

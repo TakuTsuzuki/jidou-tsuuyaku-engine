@@ -790,8 +790,6 @@
   "Boost tickets are valid for 180 days after payment confirmation. Tips do not add balance. Refunds cover only the unused portion; tip consideration is non-refundable once service has started. Automatic purchase is off by default.": "تذاكر Boost صالحة لمدة 180 يومًا بعد تأكيد الدفع. البقشيش لا يضيف رصيدًا. يشمل الاسترداد الجزء غير المستخدم فقط؛ ومقابل البقشيش غير قابل للاسترداد بعد بدء الخدمة. الشراء التلقائي متوقف افتراضيًا.",
   "A little request for support": "طلب صغير للدعم",
   "Maybe later": "ربما لاحقًا",
-  "Support from ¥300": "ادعم من 300 ين",
-  "From ¥300": "من 300 ين",
   "Show the little requests for support": "إظهار طلبات الدعم الصغيرة",
   "Thank you for your support. They stay off now, unless you like reading them.": "شكرًا لدعمك. ستبقى متوقفة الآن، إلا إن أحببت قراءتها.",
   "For organizations": "للمؤسسات",
@@ -811,8 +809,13 @@
   "← → aim, Click/Space to whack": "← → صوّب، انقر/المسافة للضرب",
   "…Oh. Maybe next time.": "…حسنًا. ربما في المرة القادمة.",
   "Choices": "الخيارات",
-  "Treat (¥300)": "أدعوك (300 ين)",
   "Don't": "لا",
   "Thank you for your support. Quiet for about six months, then an occasional visit. On to keep reading, off to end them for good.": "شكرًا لدعمك. هدوء نحو ستة أشهر ثم زيارة عابرة. شغّله لمواصلة القراءة، أو أوقفه نهائيًا.",
-  " (tip-jar edition)": " (طبعة البقشيش)"
+  " (tip-jar edition)": " (طبعة البقشيش)",
+  "Hide the little requests for support": "إخفاء طلبات الدعم الصغيرة",
+  "A tip unlocks this switch.": "البقشيش يفتح هذا المفتاح.",
+  "Support from ¥500": "ادعم من 500 ين",
+  "From ¥500": "من 500 ين",
+  "Treat (¥500)": "أدعوك (500 ين)",
+  "From ¥50,000 in total, the developer gives you an hour of consultation on anything. Send what you want to discuss; we reply later. Some topics we cannot take on, and we may not reply — thank you for understanding.": "من إجمالي 50,000 ين، يمنحك المطوّر ساعة استشارة في أي موضوع. أرسل ما تريد مناقشته وسنرد لاحقًا. بعض المواضيع لا يمكننا قبولها وقد لا نرد — شكرًا لتفهمك."
 }

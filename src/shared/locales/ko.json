@@ -790,8 +790,6 @@
   "Boost tickets are valid for 180 days after payment confirmation. Tips do not add balance. Refunds cover only the unused portion; tip consideration is non-refundable once service has started. Automatic purchase is off by default.": "Boost 티켓은 결제 확인 후 180일간 유효합니다. 팁은 잔액이 되지 않습니다. 환불은 미사용분만 가능하며, 팁 대가는 서비스 시작 후 환불되지 않습니다. 자동 구매는 기본 OFF입니다.",
   "A little request for support": "작은 응원 요청",
   "Maybe later": "다음에",
-  "Support from ¥300": "300엔부터 응원",
-  "From ¥300": "300엔부터",
   "Show the little requests for support": "응원 요청 표시",
   "Thank you for your support. They stay off now, unless you like reading them.": "응원 감사합니다. 이제는 표시하지 않지만, 읽고 싶으시면 켜 주세요.",
   "For organizations": "법인 이용",
@@ -811,8 +809,13 @@
   "← → aim, Click/Space to whack": "← → 조준, 클릭/스페이스로 치기",
   "…Oh. Maybe next time.": "……그렇구나. 다음에 하자.",
   "Choices": "선택지",
-  "Treat (¥300)": "사줄게 (300엔)",
   "Don't": "안 사줄래",
   "Thank you for your support. Quiet for about six months, then an occasional visit. On to keep reading, off to end them for good.": "응원 감사합니다. 반년쯤 조용히 있다가 가끔 다시 옵니다. 계속 보려면 켜고, 더는 필요 없으면 끄세요.",
-  " (tip-jar edition)": "(후원판)"
+  " (tip-jar edition)": "(후원판)",
+  "Hide the little requests for support": "응원 요청 숨기기",
+  "A tip unlocks this switch.": "팁을 주면 이 스위치를 쓸 수 있습니다.",
+  "Support from ¥500": "500엔부터 응원",
+  "From ¥500": "500엔부터",
+  "Treat (¥500)": "사줄게 (500엔)",
+  "From ¥50,000 in total, the developer gives you an hour of consultation on anything. Send what you want to discuss; we reply later. Some topics we cannot take on, and we may not reply — thank you for understanding.": "누적 5만 엔 이상이면 개발자가 1시간 동안 무엇이든 상담해 드립니다. 상담 내용을 적어 보내 주세요. 나중에 연락드립니다. 내용에 따라 상담이나 연락을 드리지 못할 수 있습니다. 양해 부탁드립니다."
 }

@@ -790,8 +790,6 @@
   "Boost tickets are valid for 180 days after payment confirmation. Tips do not add balance. Refunds cover only the unused portion; tip consideration is non-refundable once service has started. Automatic purchase is off by default.": "Boost-Tickets sind 180 Tage nach Zahlungsbestätigung gültig. Trinkgeld erhöht das Guthaben nicht. Erstattet wird nur der ungenutzte Teil; die Gegenleistung für Trinkgeld ist nach Leistungsbeginn nicht erstattbar. Automatischer Kauf ist standardmäßig aus.",
   "A little request for support": "Eine kleine Bitte um Unterstützung",
   "Maybe later": "Vielleicht später",
-  "Support from ¥300": "Ab ¥300 unterstützen",
-  "From ¥300": "Ab ¥300",
   "Show the little requests for support": "Kleine Bitten um Unterstützung anzeigen",
   "Thank you for your support. They stay off now, unless you like reading them.": "Danke für Ihre Unterstützung. Sie bleiben jetzt aus, außer Sie lesen sie gern.",
   "For organizations": "Für Organisationen",
@@ -811,8 +809,13 @@
   "← → aim, Click/Space to whack": "← → zielen, Klick/Leertaste hauen",
   "…Oh. Maybe next time.": "…Ach so. Vielleicht nächstes Mal.",
   "Choices": "Auswahl",
-  "Treat (¥300)": "Einladen (¥300)",
   "Don't": "Nein",
   "Thank you for your support. Quiet for about six months, then an occasional visit. On to keep reading, off to end them for good.": "Danke für Ihre Unterstützung. Etwa sechs Monate Ruhe, danach gelegentlich. Ein zum Weiterlesen, aus für immer.",
-  " (tip-jar edition)": " (Hut-Ausgabe)"
+  " (tip-jar edition)": " (Hut-Ausgabe)",
+  "Hide the little requests for support": "Kleine Bitten um Unterstützung ausblenden",
+  "A tip unlocks this switch.": "Ein Trinkgeld schaltet diesen Schalter frei.",
+  "Support from ¥500": "Ab ¥500 unterstützen",
+  "From ¥500": "Ab ¥500",
+  "Treat (¥500)": "Einladen (¥500)",
+  "From ¥50,000 in total, the developer gives you an hour of consultation on anything. Send what you want to discuss; we reply later. Some topics we cannot take on, and we may not reply — thank you for understanding.": "Ab ¥50.000 insgesamt gibt der Entwickler eine Stunde Beratung zu jedem Thema. Schicken Sie Ihr Anliegen; wir melden uns später. Manche Themen können wir nicht übernehmen, und wir antworten möglicherweise nicht – danke für Ihr Verständnis."
 }

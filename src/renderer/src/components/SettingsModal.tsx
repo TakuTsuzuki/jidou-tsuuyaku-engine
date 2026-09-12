@@ -323,7 +323,17 @@ export function SettingsModal({
                   </label>
                   {(() => {
                     const record = readTipNudgeRecord(Date.now())
-                    if (!tipNudgeOptInAvailable(record.lastPaidAtMs, record.lastTicketAtMs)) return null
+                    const unlocked = tipNudgeOptInAvailable(record.lastPaidAtMs, record.lastTicketAtMs)
+                    if (!unlocked) {
+                      return <div className="privacy-toggle tip-nudge-setting is-locked" data-tip-nudge-setting="locked">
+                        <input type="checkbox" disabled checked={false} aria-describedby="settings-tip-nudge-locked-help" aria-label={t('おねだりを表示しない', 'Hide the little requests for support')} />
+                        <span>
+                          <span>{t('おねだりを表示しない', 'Hide the little requests for support')}</span>
+                          <small id="settings-tip-nudge-locked-help">{t('投げ銭をすると、これを消せます。', 'A tip unlocks this switch.')}{' '}
+                            <button type="button" className="link" onClick={() => onOpenBilling?.()}>{t('投げ銭はこちら', 'Tip jar')}</button></small>
+                        </span>
+                      </div>
+                    }
                     return <label className="privacy-toggle tip-nudge-setting">
                       <input
                         type="checkbox"

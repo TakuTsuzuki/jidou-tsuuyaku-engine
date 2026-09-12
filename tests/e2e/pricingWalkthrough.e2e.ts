@@ -101,25 +101,35 @@ test('owner-9 pricing walkthrough captures', async () => {
       await expect(page.locator('[data-tip-nudge]')).toBeVisible({ timeout: 15_000 })
       await shot(page, `1${[3, 6, 7, 8, 9, 100].indexOf(count)}-tip-nudge-${count + 1}`)
     }
-    for (const [i, id] of ['game-catch', 'galge-coffee'].entries()) {
+    for (const [i, id] of ['game-catch', 'galge-coffee', 'galge-rain', 'galge-senpai', 'soseki-wagahai', 'fukuzawa-susume', 'dazai-shikkaku', 'ryoma-yoake', 'napoleon-jisho', 'cat-karakara', 'cat-nyan', 'game-tennis', 'game-whack', 'galge-station', 'galge-festival'].entries()) {
       await seed(9)
       await page.evaluate((force) => window.localStorage.setItem('jido.tipNudge.force', force), id)
       await page.reload()
       await expect(page.locator(`[data-tip-nudge="${id}"]`)).toBeVisible({ timeout: 15_000 })
       if (id === 'game-catch') await page.locator('.tip-game').click({ position: { x: 120, y: 60 } })
-      await shot(page, `2${i}-tip-${id}`)
+      await shot(page, `${String(20 + i).padStart(2, '0')}-tip-${id}`)
       await page.locator('[data-tip-nudge] .tip-nudge-close').click()
     }
     await expect(page.locator('[data-tip-nudge]')).toHaveCount(0)
     await seed(1)
     await page.reload()
     await expect(page.locator('[data-tip-nudge]')).toBeVisible({ timeout: 15_000 })
-    await page.locator('[data-tip-nudge]').getByRole('button', { name: '300円から応援する' }).click()
+    await page.locator('[data-tip-nudge]').getByRole('button', { name: '500円から応援する' }).click()
     const tipSheet = page.getByRole('dialog', { name: '料金と利用状況' })
     await expect(tipSheet.getByRole('button', { name: '投げ銭' })).toHaveAttribute('aria-pressed', 'true')
     await shot(page, '13-tip-to-support')
     await tipSheet.getByRole('button', { name: '料金と利用状況を閉じる' }).click()
 
+    // Before any payment the General settings show the switch greyed out with the tip link
+    await seed(0)
+    await page.reload()
+    await expect(page.locator('.headerbar')).toBeVisible()
+    await page.locator('[data-tip-nudge] .tip-nudge-close').click()
+    await page.getByRole('button', { name: '設定', exact: true }).click()
+    await expect(page.getByRole('dialog', { name: '設定' }).locator('[data-tip-nudge-setting="locked"]')).toBeVisible()
+    await shot(page, '16-settings-nudge-locked')
+    await page.getByRole('dialog', { name: '設定' }).getByRole('button', { name: '閉じる' }).first().click().catch(() => undefined)
+    await page.keyboard.press('Escape')
     // After a payment the General settings show the opt-in checkbox (off by default)
     await page.evaluate(() => {
       window.localStorage.setItem('jido.tipNudge.v1', JSON.stringify({ installedAtMs: Date.now() - 60 * 86_400_000, lastPaidAtMs: Date.now() - 86_400_000, lastTicketAtMs: null, lastShownAtMs: null, snoozedUntilMs: null, shownCount: 4, dismissedCount: 1, optIn: 'default', completedMeetings: 3, cumulativePaidJpy: 550 }))

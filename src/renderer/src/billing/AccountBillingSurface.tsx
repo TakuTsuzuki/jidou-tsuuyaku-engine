@@ -297,7 +297,7 @@ export function AccountBillingSurface({
   const purchaseDraft: PurchaseDraft = purchaseKind === 'tickets'
     ? { kind: 'tickets', quantity: ticketQuantity }
     : { kind: 'support', amountJpy: parseAmount(supportText), cadence: supportCadence }
-  const supportTerms = (currentPricing?.support.terms ?? []).map((term) => ({ ...term, minJpy: Math.max(term.minJpy, 300) }))
+  const supportTerms = (currentPricing?.support.terms ?? []).map((term) => ({ ...term, minJpy: Math.max(term.minJpy, 500) }))
   const purchaseDecision = currentPricing ? decidePurchaseDraft(purchaseDraft, {
     ticketPriceJpy: currentPricing.boost.ticketPriceJpy, ticketCreditSen: currentPricing.boost.creditSen,
     topUp: currentPricing.boost.topUp, topUpHighAmountJpy: currentPricing.boost.topUpHighAmountDoubleConfirmationJpy,
@@ -346,10 +346,11 @@ export function AccountBillingSurface({
                   </article>
                   <article>
                     <div><strong>{t('投げ銭', 'Tip jar')}</strong></div>
-                    <p><b>{t('300円から', 'From ¥300')}</b></p>
+                    <p><b>{t('500円から', 'From ¥500')}</b></p>
                     <ul>
                       <li>{t('ご支援いただけると本当に嬉しいです。あなたの応援が励みになります。', 'Your support would mean a lot. It keeps this project going.')}</li>
                       <li>{t('1回でも、毎月でも。残高にはなりません。', 'Once or monthly. It does not add balance.')}</li>
+                      <li className="pricing-perk">{t('累計5万円以上で、開発者が1時間、何でも相談に乗ります。相談内容を書いて送ってください。後日ご連絡します。内容によっては乗れない・連絡しないこともあります。ご了承ください。', 'From ¥50,000 in total, the developer gives you an hour of consultation on anything. Send what you want to discuss; we reply later. Some topics we cannot take on, and we may not reply — thank you for understanding.')}</li>
                     </ul>
                   </article>
                   <article className="pricing-ask" data-pricing-ask="corporate">
@@ -394,7 +395,7 @@ export function AccountBillingSurface({
                   </p>}
                                     {purchaseDecision?.kind === 'invalid' && <p className="pricing-error" role="alert">
                     {purchaseDecision.reason === 'not_integer' ? t('1円単位で入力してください。', 'Enter whole yen.')
-                      : purchaseDecision.reason === 'below_min' ? t('{0}以上を入力してください。', 'Enter at least {0}.', { 0: formatJpy(supportTerms[0]?.minJpy ?? 300, locale).visual })
+                      : purchaseDecision.reason === 'below_min' ? t('{0}以上を入力してください。', 'Enter at least {0}.', { 0: formatJpy(supportTerms[0]?.minJpy ?? 500, locale).visual })
                       : purchaseDecision.reason === 'above_max' ? t('{0}以下を入力してください。', 'Enter at most {0}.', { 0: formatJpy(supportTerms[0]?.maxJpy ?? 0, locale).visual })
                       : t('この商品は現在選べません。', 'This item is not available right now.')}
                   </p>}

@@ -790,8 +790,6 @@
   "Boost tickets are valid for 180 days after payment confirmation. Tips do not add balance. Refunds cover only the unused portion; tip consideration is non-refundable once service has started. Automatic purchase is off by default.": "Les billets Boost sont valables 180 jours après confirmation du paiement. Les pourboires n'ajoutent pas de solde. Les remboursements ne couvrent que la partie non utilisée ; la contrepartie du pourboire n'est pas remboursable une fois le service commencé. L'achat automatique est désactivé par défaut.",
   "A little request for support": "Une petite demande de soutien",
   "Maybe later": "Plus tard",
-  "Support from ¥300": "Soutenir dès ¥300",
-  "From ¥300": "À partir de ¥300",
   "Show the little requests for support": "Afficher les petites demandes de soutien",
   "Thank you for your support. They stay off now, unless you like reading them.": "Merci pour votre soutien. Elles restent désactivées, sauf si vous aimez les lire.",
   "For organizations": "Pour les organisations",
@@ -811,8 +809,13 @@
   "← → aim, Click/Space to whack": "← → viser, clic/espace pour taper",
   "…Oh. Maybe next time.": "…Ah. Une autre fois, alors.",
   "Choices": "Choix",
-  "Treat (¥300)": "Offrir (¥300)",
   "Don't": "Non",
   "Thank you for your support. Quiet for about six months, then an occasional visit. On to keep reading, off to end them for good.": "Merci pour votre soutien. Silence pendant six mois, puis une visite de temps en temps. Activez pour continuer, désactivez pour y mettre fin.",
-  " (tip-jar edition)": " (édition chapeau)"
+  " (tip-jar edition)": " (édition chapeau)",
+  "Hide the little requests for support": "Masquer les petites demandes de soutien",
+  "A tip unlocks this switch.": "Un pourboire débloque cet interrupteur.",
+  "Support from ¥500": "Soutenir dès ¥500",
+  "From ¥500": "À partir de ¥500",
+  "Treat (¥500)": "Offrir (¥500)",
+  "From ¥50,000 in total, the developer gives you an hour of consultation on anything. Send what you want to discuss; we reply later. Some topics we cannot take on, and we may not reply — thank you for understanding.": "À partir de ¥50 000 cumulés, le développeur vous accorde une heure de conseil sur le sujet de votre choix. Envoyez votre sujet ; nous répondons plus tard. Certains sujets ne peuvent être traités et nous pouvons ne pas répondre ; merci de votre compréhension."
 }

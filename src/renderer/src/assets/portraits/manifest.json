@@ -1,4 +1,535 @@
 {
   "note": "key -> {file, source, license, eyes:[[x,y],[x,y]] as 0-1 fractions}. Filled when owner approves downloads.",
-  "portraits": {}
+  "portraits": {
+    "soseki": {
+      "file": "soseki.jpg",
+      "title": "File:Natsume Soseki photo.jpg",
+      "source": "https://commons.wikimedia.org/wiki/File:Natsume_Soseki_photo.jpg",
+      "license": "Public domain",
+      "artist": "<bdi><a href=\"https://en.wikipedia.org/wiki/en:Ogawa_Kazumasa\" class=\"extiw\" title=\"w:en:Ogawa Kazumasa\"><span title=\"Ja",
+      "eyes": [
+        [
+          0.3855,
+          0.4043
+        ],
+        [
+          0.5219,
+          0.321
+        ]
+      ],
+      "crop": "face-centred square via Apple Vision (scripts/portrait-eyes.swift)"
+    },
+    "fukuzawa": {
+      "file": "fukuzawa.jpg",
+      "title": "File:Fukuzawa Yukichi 1891.jpg",
+      "source": "https://commons.wikimedia.org/wiki/File:Fukuzawa_Yukichi_1891.jpg",
+      "license": "Public domain",
+      "artist": "Fukuzawa Research Center",
+      "eyes": [
+        [
+          0.4313,
+          0.3619
+        ],
+        [
+          0.5706,
+          0.3584
+        ]
+      ],
+      "crop": "face-centred square via Apple Vision (scripts/portrait-eyes.swift)"
+    },
+    "dazai": {
+      "file": "dazai.jpg",
+      "title": "File:Osamu Dazai.jpg",
+      "source": "https://commons.wikimedia.org/wiki/File:Osamu_Dazai.jpg",
+      "license": "Public domain",
+      "artist": "<bdi><a href=\"https://en.wikipedia.org/wiki/en:Shigeru_Tamura_(photographer)\" class=\"extiw\" title=\"w:en:Shigeru Tamura (",
+      "eyes": [
+        [
+          0.4977,
+          0.2693
+        ],
+        [
+          0.7237,
+          0.3479
+        ]
+      ],
+      "crop": "face-centred square via Apple Vision (scripts/portrait-eyes.swift)"
+    },
+    "akutagawa": {
+      "file": "akutagawa.jpg",
+      "title": "File:Akutagawa Ryunosuke photo.jpg",
+      "source": "https://commons.wikimedia.org/wiki/File:Akutagawa_Ryunosuke_photo.jpg",
+      "license": "Public domain",
+      "artist": "Unknown author<span style=\"display: none;\">Unknown author</span>",
+      "eyes": [
+        [
+          0.4723,
+          0.3855
+        ],
+        [
+          0.6732,
+          0.4118
+        ]
+      ],
+      "crop": "face-centred square via Apple Vision (scripts/portrait-eyes.swift)"
+    },
+    "kenji": {
+      "file": "kenji.jpg",
+      "title": "File:Miyazawa Kenji.jpg",
+      "source": "https://commons.wikimedia.org/wiki/File:Miyazawa_Kenji.jpg",
+      "license": "Public domain",
+      "artist": "Unknown author<span style=\"display: none;\">Unknown author</span>",
+      "eyes": [
+        [
+          0.4187,
+          0.3528
+        ],
+        [
+          0.5757,
+          0.3439
+        ]
+      ],
+      "crop": "face-centred square via Apple Vision (scripts/portrait-eyes.swift)"
+    },
+    "takuboku": {
+      "file": "takuboku.jpg",
+      "title": "File:Takuboku Ishikawa.jpg",
+      "source": "https://commons.wikimedia.org/wiki/File:Takuboku_Ishikawa.jpg",
+      "license": "Public domain",
+      "artist": "Unknown author<span style=\"display: none;\">Unknown author</span>",
+      "eyes": [
+        [
+          0.424,
+          0.3519
+        ],
+        [
+          0.58,
+          0.3491
+        ]
+      ],
+      "crop": "face-centred square via Apple Vision (scripts/portrait-eyes.swift)"
+    },
+    "ichiyo": {
+      "file": "ichiyo.png",
+      "title": "File:Higuchi Ichiyou.png",
+      "source": "https://commons.wikimedia.org/wiki/File:Higuchi_Ichiyou.png",
+      "license": "Public domain",
+      "artist": "Unknown author<span style=\"display: none;\">Unknown author</span>",
+      "eyes": [
+        [
+          0.4162,
+          0.3454
+        ],
+        [
+          0.5642,
+          0.3474
+        ]
+      ],
+      "crop": "face-centred square via Apple Vision (scripts/portrait-eyes.swift)"
+    },
+    "noguchi": {
+      "file": "noguchi.jpg",
+      "title": "File:Noguchi Hideyo.jpg",
+      "source": "https://commons.wikimedia.org/wiki/File:Noguchi_Hideyo.jpg",
+      "license": "Public domain",
+      "artist": "Unknown author<span style=\"display: none;\">Unknown author</span>",
+      "eyes": [
+        [
+          0.4103,
+          0.3575
+        ],
+        [
+          0.5716,
+          0.3482
+        ]
+      ],
+      "crop": "face-centred square via Apple Vision (scripts/portrait-eyes.swift)"
+    },
+    "ryoma": {
+      "file": "ryoma.jpg",
+      "title": "File:Sakamoto Ryoma.jpg",
+      "source": "https://commons.wikimedia.org/wiki/File:Sakamoto_Ryoma.jpg",
+      "license": "Public domain",
+      "artist": "Unknown author<span style=\"display: none;\">Unknown author</span>",
+      "eyes": [
+        [
+          0.4334,
+          0.3518
+        ],
+        [
+          0.5758,
+          0.3436
+        ]
+      ],
+      "crop": "face-centred square via Apple Vision (scripts/portrait-eyes.swift)"
+    },
+    "shiki": {
+      "file": "shiki.jpg",
+      "title": "File:Masaoka Shiki.jpg",
+      "source": "https://commons.wikimedia.org/wiki/File:Masaoka_Shiki.jpg",
+      "license": "Public domain",
+      "artist": "Unknown author<span style=\"display: none;\">Unknown author</span>",
+      "eyes": [
+        [
+          0.2416,
+          0.3603
+        ],
+        [
+          0.3201,
+          0.3544
+        ]
+      ],
+      "crop": "face-centred square via Apple Vision (scripts/portrait-eyes.swift)"
+    },
+    "basho": {
+      "file": "basho.jpg",
+      "title": "File:Nakamura Hochu - Portrait of Matsuo Basho - 2006.210.10a-b - Yale University Art Gallery.jpg",
+      "source": "https://commons.wikimedia.org/wiki/File:Nakamura_Hochu_-_Portrait_of_Matsuo_Basho_-_2006.210.10a-b_-_Yale_University_Art_Gallery.jpg",
+      "license": "Public domain",
+      "artist": "<bdi><a href=\"https://www.wikidata.org/wiki/Q17226060\" class=\"extiw\" title=\"d:Q17226060\"><span title=\"Japanese painter i",
+      "eyes": null
+    },
+    "issa": {
+      "file": "issa.jpg",
+      "title": "File:Issa-Oragaharu2.JPG",
+      "source": "https://commons.wikimedia.org/wiki/File:Issa-Oragaharu2.JPG",
+      "license": "Public domain",
+      "artist": "のりまき",
+      "eyes": null
+    },
+    "nobunaga": {
+      "file": "nobunaga.jpg",
+      "title": "File:Oda Nobunaga Portrait Sanpoji Temple c1582-1586.jpg",
+      "source": "https://commons.wikimedia.org/wiki/File:Oda_Nobunaga_Portrait_Sanpoji_Temple_c1582-1586.jpg",
+      "license": "Public domain",
+      "artist": "<div class=\"fn value\">\nUnknown artist<span style=\"display: none;\">Unknown artist</span></div>",
+      "eyes": [
+        [
+          0.5081,
+          0.3362
+        ],
+        [
+          0.6907,
+          0.3219
+        ]
+      ],
+      "crop": "face-centred square via Apple Vision (scripts/portrait-eyes.swift)"
+    },
+    "ieyasu": {
+      "file": "ieyasu.jpg",
+      "title": "File:Tokugawa Ieyasu2.JPG",
+      "source": "https://commons.wikimedia.org/wiki/File:Tokugawa_Ieyasu2.JPG",
+      "license": "Public domain",
+      "artist": "<bdi><a href=\"https://en.wikipedia.org/wiki/en:Kan%C5%8D_Tan%27y%C5%AB\" class=\"extiw\" title=\"w:en:Kanō Tan'yū\"><span tit",
+      "eyes": null
+    },
+    "shotoku": {
+      "file": "shotoku.jpg",
+      "title": "File:Portrait of Prince Shōtoku and Two Princes.jpg",
+      "source": "https://commons.wikimedia.org/wiki/File:Portrait_of_Prince_Sh%C5%8Dtoku_and_Two_Princes.jpg",
+      "license": "Public domain",
+      "artist": "伝・阿佐太子 (Prince Asa)",
+      "eyes": null
+    },
+    "murasaki": {
+      "file": "murasaki.jpg",
+      "title": "File:Portrait of Murasaki Shikibu 04 02.jpg",
+      "source": "https://commons.wikimedia.org/wiki/File:Portrait_of_Murasaki_Shikibu_04_02.jpg",
+      "license": "Public domain",
+      "artist": "<bdi><a href=\"https://en.wikipedia.org/wiki/en:Kan%C5%8D_Takanobu\" class=\"extiw\" title=\"w:en:Kanō Takanobu\"><span title=",
+      "eyes": null
+    },
+    "seishonagon": {
+      "file": "seishonagon.jpg",
+      "title": "File:Sei Shonagon2.jpg",
+      "source": "https://commons.wikimedia.org/wiki/File:Sei_Shonagon2.jpg",
+      "license": "Public domain",
+      "artist": "土佐光起 (Tosa Mitsuoki)",
+      "eyes": null
+    },
+    "rikyu": {
+      "file": "rikyu.jpg",
+      "title": "File:Unidentified artist - Portrait of Sen no Rikyū with his Death Poem - 2020.396.20 - Metropolitan Museum of Art.jpg",
+      "source": "https://commons.wikimedia.org/wiki/File:Unidentified_artist_-_Portrait_of_Sen_no_Riky%C5%AB_with_his_Death_Poem_-_2020.396.20_-_Metropolitan_Museum_of_Art.jpg",
+      "license": "Public domain",
+      "artist": "<div class=\"fn value\">\n<table cellpadding=\"0\" cellspacing=\"0\"><tbody><tr><td><a href=\"https://www.wikidata.org/wiki/Q423",
+      "eyes": null
+    },
+    "hokusai": {
+      "file": "hokusai.jpg",
+      "title": "File:Hokusai as an old man.jpg",
+      "source": "https://commons.wikimedia.org/wiki/File:Hokusai_as_an_old_man.jpg",
+      "license": "CC0",
+      "artist": "<bdi>missing name</bdi>",
+      "eyes": null
+    },
+    "ogai": {
+      "file": "ogai.jpg",
+      "title": "File:Mori Ogai (cropped).jpg",
+      "source": "https://commons.wikimedia.org/wiki/File:Mori_Ogai_(cropped).jpg",
+      "license": "Public domain",
+      "artist": "Ohashi Otowa (大橋乙羽, 1869 – 1901)",
+      "eyes": [
+        [
+          0.4276,
+          0.354
+        ],
+        [
+          0.5783,
+          0.3466
+        ]
+      ],
+      "crop": "face-centred square via Apple Vision (scripts/portrait-eyes.swift)"
+    },
+    "chuya": {
+      "file": "chuya.jpg",
+      "title": "File:Nakahara Chuya.jpg",
+      "source": "https://commons.wikimedia.org/wiki/File:Nakahara_Chuya.jpg",
+      "license": "Public domain",
+      "artist": "",
+      "eyes": [
+        [
+          0.4399,
+          0.3234
+        ],
+        [
+          0.6811,
+          0.3044
+        ]
+      ],
+      "crop": "face-centred square via Apple Vision (scripts/portrait-eyes.swift)"
+    },
+    "yakumo": {
+      "file": "yakumo.jpg",
+      "title": "File:Portrait of Lafcadio Hearn.jpg",
+      "source": "https://commons.wikimedia.org/wiki/File:Portrait_of_Lafcadio_Hearn.jpg",
+      "license": "Public domain",
+      "artist": "Unknown author<span style=\"display: none;\">Unknown author</span>",
+      "eyes": [
+        [
+          0.6063,
+          0.3672
+        ],
+        [
+          0.695,
+          0.3591
+        ]
+      ],
+      "crop": "face-centred square via Apple Vision (scripts/portrait-eyes.swift)"
+    },
+    "ikkyu": {
+      "file": "ikkyu.jpg",
+      "title": "File:Portrait of Ikkyū Sōjun.jpg",
+      "source": "https://commons.wikimedia.org/wiki/File:Portrait_of_Ikky%C5%AB_S%C5%8Djun.jpg",
+      "license": "Public domain",
+      "artist": "Unknown author<span style=\"display: none;\">Unknown author</span>",
+      "eyes": null
+    },
+    "hakushu": {
+      "file": "hakushu.jpg",
+      "title": "File:Kitahara Hakushu.jpg",
+      "source": "https://commons.wikimedia.org/wiki/File:Kitahara_Hakushu.jpg",
+      "license": "Public domain",
+      "artist": "",
+      "eyes": [
+        [
+          0.2722,
+          0.2843
+        ],
+        [
+          0.5656,
+          0.3018
+        ]
+      ],
+      "crop": "face-centred square via Apple Vision (scripts/portrait-eyes.swift)"
+    },
+    "sontoku": {
+      "file": "sontoku.jpg",
+      "title": "File:Ninomiya-Sontoku.jpg",
+      "source": "https://commons.wikimedia.org/wiki/File:Ninomiya-Sontoku.jpg",
+      "license": "Public domain",
+      "artist": "<a href=\"https://ja.wikipedia.org/wiki/%E5%B2%A1%E6%9C%AC%E7%A7%8B%E6%9A%89\" class=\"extiw\" title=\"ja:岡本秋暉\">岡本秋暉</a>（（180",
+      "eyes": null
+    },
+    "shakespeare": {
+      "file": "shakespeare.jpg",
+      "title": "File:Shakespeare.jpg",
+      "source": "https://commons.wikimedia.org/wiki/File:Shakespeare.jpg",
+      "license": "Public domain",
+      "artist": "<bdi>Attributed to <a href=\"https://en.wikipedia.org/wiki/en:John_Taylor_(English_publisher)\" class=\"extiw\" title=\"w:en:",
+      "eyes": [
+        [
+          0.4201,
+          0.3451
+        ],
+        [
+          0.563,
+          0.3484
+        ]
+      ],
+      "crop": "face-centred square via Apple Vision (scripts/portrait-eyes.swift)"
+    },
+    "socrates": {
+      "file": "socrates.jpg",
+      "title": "File:Socrates Louvre.jpg",
+      "source": "https://commons.wikimedia.org/wiki/File:Socrates_Louvre.jpg",
+      "license": "Public domain",
+      "artist": "<div class=\"fn value\">\nCopy of <a href=\"//commons.wikimedia.org/wiki/Lysippos\" class=\"mw-redirect\" title=\"Lysippos\">Lysi",
+      "eyes": [
+        [
+          0.2957,
+          0.3486
+        ],
+        [
+          0.4957,
+          0.3431
+        ]
+      ],
+      "crop": "face-centred square via Apple Vision (scripts/portrait-eyes.swift)"
+    },
+    "napoleon": {
+      "file": "napoleon.jpg",
+      "title": "File:Jacques-Louis David - The Emperor Napoleon in His Study at the Tuileries - Google Art Project.jpg",
+      "source": "https://commons.wikimedia.org/wiki/File:Jacques-Louis_David_-_The_Emperor_Napoleon_in_His_Study_at_the_Tuileries_-_Google_Art_Project.jpg",
+      "license": "Public domain",
+      "artist": "<bdi><a href=\"https://en.wikipedia.org/wiki/en:Jacques-Louis_David\" class=\"extiw\" title=\"w:en:Jacques-Louis David\"><span",
+      "eyes": [
+        [
+          0.426,
+          0.3593
+        ],
+        [
+          0.5734,
+          0.3465
+        ]
+      ],
+      "crop": "face-centred square via Apple Vision (scripts/portrait-eyes.swift)"
+    },
+    "lincoln": {
+      "file": "lincoln.jpg",
+      "title": "File:Abraham Lincoln head on shoulders photo portrait.jpg",
+      "source": "https://commons.wikimedia.org/wiki/File:Abraham_Lincoln_head_on_shoulders_photo_portrait.jpg",
+      "license": "Public domain",
+      "artist": "<bdi><a href=\"https://en.wikipedia.org/wiki/en:Alexander_Gardner_(photographer)\" class=\"extiw\" title=\"w:en:Alexander Gar",
+      "eyes": [
+        [
+          0.3758,
+          0.3551
+        ],
+        [
+          0.5296,
+          0.3486
+        ]
+      ],
+      "crop": "face-centred square via Apple Vision (scripts/portrait-eyes.swift)"
+    },
+    "newton": {
+      "file": "newton.jpg",
+      "title": "File:Portrait of Sir Isaac Newton, 1689.jpg",
+      "source": "https://commons.wikimedia.org/wiki/File:Portrait_of_Sir_Isaac_Newton,_1689.jpg",
+      "license": "Public domain",
+      "artist": "<bdi><a href=\"https://en.wikipedia.org/wiki/en:Godfrey_Kneller\" class=\"extiw\" title=\"w:en:Godfrey Kneller\"><span title=\"",
+      "eyes": [
+        [
+          0.4395,
+          0.3413
+        ],
+        [
+          0.5985,
+          0.3565
+        ]
+      ],
+      "crop": "face-centred square via Apple Vision (scripts/portrait-eyes.swift)"
+    },
+    "beethoven": {
+      "file": "beethoven.jpg",
+      "title": "File:Joseph Karl Stieler's Beethoven mit dem Manuskript der Missa solemnis.jpg",
+      "source": "https://commons.wikimedia.org/wiki/File:Joseph_Karl_Stieler%27s_Beethoven_mit_dem_Manuskript_der_Missa_solemnis.jpg",
+      "license": "Public domain",
+      "artist": "<bdi><a href=\"https://en.wikipedia.org/wiki/en:Joseph_Karl_Stieler\" class=\"extiw\" title=\"w:en:Joseph Karl Stieler\"><span",
+      "eyes": [
+        [
+          0.4165,
+          0.3606
+        ],
+        [
+          0.5699,
+          0.3374
+        ]
+      ],
+      "crop": "face-centred square via Apple Vision (scripts/portrait-eyes.swift)"
+    },
+    "galileo": {
+      "file": "galileo.jpg",
+      "title": "File:Justus Sustermans - Portrait of Galileo Galilei (Uffizi).jpg",
+      "source": "https://commons.wikimedia.org/wiki/File:Justus_Sustermans_-_Portrait_of_Galileo_Galilei_(Uffizi).jpg",
+      "license": "Public domain",
+      "artist": "<bdi><a href=\"https://en.wikipedia.org/wiki/en:Justus_Sustermans\" class=\"extiw\" title=\"w:en:Justus Sustermans\"><span tit",
+      "eyes": [
+        [
+          0.424,
+          0.3468
+        ],
+        [
+          0.5882,
+          0.3534
+        ]
+      ],
+      "crop": "face-centred square via Apple Vision (scripts/portrait-eyes.swift)"
+    },
+    "columbus": {
+      "file": "columbus.jpg",
+      "title": "File:Portrait of a Man, Said to be Christopher Columbus.jpg",
+      "source": "https://commons.wikimedia.org/wiki/File:Portrait_of_a_Man,_Said_to_be_Christopher_Columbus.jpg",
+      "license": "Public domain",
+      "artist": "<bdi><a href=\"https://en.wikipedia.org/wiki/en:Sebastiano_del_Piombo\" class=\"extiw\" title=\"w:en:Sebastiano del Piombo\"><",
+      "eyes": [
+        [
+          0.4128,
+          0.3531
+        ],
+        [
+          0.5726,
+          0.3514
+        ]
+      ],
+      "crop": "face-centred square via Apple Vision (scripts/portrait-eyes.swift)"
+    },
+    "edison": {
+      "file": "edison.jpg",
+      "title": "File:Edison and phonograph edit2.jpg",
+      "source": "https://commons.wikimedia.org/wiki/File:Edison_and_phonograph_edit2.jpg",
+      "license": "Public domain",
+      "artist": "Levin C. Handy (per <a rel=\"nofollow\" class=\"external free\" href=\"http://hdl.loc.gov/loc.pnp/cwpbh.04326\">http://hdl.loc",
+      "eyes": [
+        [
+          0.4321,
+          0.3479
+        ],
+        [
+          0.5724,
+          0.3361
+        ]
+      ],
+      "crop": "face-centred square via Apple Vision (scripts/portrait-eyes.swift)"
+    },
+    "wright": {
+      "file": "wright.jpg",
+      "title": "File:Wright Brothers at home, 1909.jpg",
+      "source": "https://commons.wikimedia.org/wiki/File:Wright_Brothers_at_home,_1909.jpg",
+      "license": "Public domain",
+      "artist": "unattributed",
+      "eyes": [
+        [
+          0.4443,
+          0.3379
+        ],
+        [
+          0.5719,
+          0.3487
+        ]
+      ],
+      "crop": "face-centred square via Apple Vision (scripts/portrait-eyes.swift)"
+    }
+  }
 }

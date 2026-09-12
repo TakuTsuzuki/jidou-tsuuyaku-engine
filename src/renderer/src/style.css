@@ -2730,4 +2730,6 @@ input[type="email"], input[type="url"], input[type="password"], .settings-api-ke
 .tip-galge { display: grid; gap: 10px; }
 .tip-galge-line { font-family: ui-monospace, 'Menlo', monospace; }
 .tip-galge-choices { display: grid; gap: 6px; justify-items: start; }
+.tip-nudge-setting.is-locked { opacity: 0.72; }
+.tip-nudge-setting.is-locked small .link { opacity: 1; font-weight: 600; }
 

@@ -790,8 +790,6 @@
   "Boost tickets are valid for 180 days after payment confirmation. Tips do not add balance. Refunds cover only the unused portion; tip consideration is non-refundable once service has started. Automatic purchase is off by default.": "Las entradas Boost son válidas 180 días desde la confirmación del pago. Las propinas no añaden saldo. Los reembolsos cubren solo la parte no usada; la contraprestación de la propina no es reembolsable una vez iniciado el servicio. La compra automática está desactivada por defecto.",
   "A little request for support": "Una pequeña petición de apoyo",
   "Maybe later": "Quizá luego",
-  "Support from ¥300": "Apoyar desde ¥300",
-  "From ¥300": "Desde ¥300",
   "Show the little requests for support": "Mostrar las pequeñas peticiones de apoyo",
   "Thank you for your support. They stay off now, unless you like reading them.": "Gracias por tu apoyo. Ahora quedan desactivadas, salvo que te guste leerlas.",
   "For organizations": "Para organizaciones",
@@ -811,8 +809,13 @@
   "← → aim, Click/Space to whack": "← → apunta, clic/espacio para golpear",
   "…Oh. Maybe next time.": "…Ah. Quizá la próxima.",
   "Choices": "Opciones",
-  "Treat (¥300)": "Invitar (¥300)",
   "Don't": "No",
   "Thank you for your support. Quiet for about six months, then an occasional visit. On to keep reading, off to end them for good.": "Gracias por tu apoyo. Silencio unos seis meses, luego alguna visita. Enciende para seguir leyendo, apaga para terminarlas.",
-  " (tip-jar edition)": " (edición gorra)"
+  " (tip-jar edition)": " (edición gorra)",
+  "Hide the little requests for support": "Ocultar las pequeñas peticiones de apoyo",
+  "A tip unlocks this switch.": "Una propina desbloquea este interruptor.",
+  "Support from ¥500": "Apoyar desde ¥500",
+  "From ¥500": "Desde ¥500",
+  "Treat (¥500)": "Invitar (¥500)",
+  "From ¥50,000 in total, the developer gives you an hour of consultation on anything. Send what you want to discuss; we reply later. Some topics we cannot take on, and we may not reply — thank you for understanding.": "A partir de ¥50.000 acumulados, el desarrollador te dedica una hora de consulta sobre lo que quieras. Envía el tema; respondemos más tarde. Algunos temas no podemos atenderlos y quizá no respondamos; gracias por entenderlo."
 }

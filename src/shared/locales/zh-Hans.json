@@ -790,8 +790,6 @@
   "Boost tickets are valid for 180 days after payment confirmation. Tips do not add balance. Refunds cover only the unused portion; tip consideration is non-refundable once service has started. Automatic purchase is off by default.": "Boost 票自付款确认起 180 天内有效。小费不增加余额。退款仅限未使用部分；服务开始后小费对价不可退款。自动购买默认关闭。",
   "A little request for support": "一个小小的支持请求",
   "Maybe later": "下次再说",
-  "Support from ¥300": "300 日元起支持",
-  "From ¥300": "300 日元起",
   "Show the little requests for support": "显示小小的支持请求",
   "Thank you for your support. They stay off now, unless you like reading them.": "感谢您的支持。现在默认不再显示，喜欢看的话可以打开。",
   "For organizations": "企业用户",
@@ -811,8 +809,13 @@
   "← → aim, Click/Space to whack": "← → 瞄准，点击/空格敲击",
   "…Oh. Maybe next time.": "……哦。那下次吧。",
   "Choices": "选项",
-  "Treat (¥300)": "请客（300 日元）",
   "Don't": "不请",
   "Thank you for your support. Quiet for about six months, then an occasional visit. On to keep reading, off to end them for good.": "感谢您的支持。大约安静半年，之后偶尔再来。想继续看请打开，不想再看请关闭。",
-  " (tip-jar edition)": "（打赏版）"
+  " (tip-jar edition)": "（打赏版）",
+  "Hide the little requests for support": "隐藏小小的支持请求",
+  "A tip unlocks this switch.": "打赏后即可使用此开关。",
+  "Support from ¥500": "500 日元起支持",
+  "From ¥500": "500 日元起",
+  "Treat (¥500)": "请客（500 日元）",
+  "From ¥50,000 in total, the developer gives you an hour of consultation on anything. Send what you want to discuss; we reply later. Some topics we cannot take on, and we may not reply — thank you for understanding.": "累计满 5 万日元，开发者将为您提供 1 小时任意主题的咨询。请写下想咨询的内容发送，我们稍后联系。部分内容无法受理，也可能不予回复，敬请谅解。"
 }

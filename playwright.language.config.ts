@@ -13,7 +13,8 @@ export default defineConfig({
     'meetingIdle.e2e.ts',
     'liveMinutesUsability.e2e.ts',
     'uiLanguage.e2e.ts',
-    'pricingWalkthrough.e2e.ts'
+    'pricingWalkthrough.e2e.ts',
+    'tipGameDemo.e2e.ts'
   ],
   fullyParallel: false,
   workers: 1,

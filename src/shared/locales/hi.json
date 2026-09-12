@@ -790,8 +790,6 @@
   "Boost tickets are valid for 180 days after payment confirmation. Tips do not add balance. Refunds cover only the unused portion; tip consideration is non-refundable once service has started. Automatic purchase is off by default.": "Boost टिकट भुगतान की पुष्टि के 180 दिन तक मान्य हैं। टिप से बैलेंस नहीं बढ़ता। रिफ़ंड केवल अप्रयुक्त हिस्से का होता है; सेवा शुरू होने के बाद टिप का प्रतिफल वापस नहीं होता। स्वचालित खरीद डिफ़ॉल्ट रूप से बंद है।",
   "A little request for support": "समर्थन का एक छोटा अनुरोध",
   "Maybe later": "शायद बाद में",
-  "Support from ¥300": "¥300 से समर्थन करें",
-  "From ¥300": "¥300 से",
   "Show the little requests for support": "समर्थन के छोटे अनुरोध दिखाएँ",
   "Thank you for your support. They stay off now, unless you like reading them.": "समर्थन के लिए धन्यवाद। अब ये बंद रहेंगे, जब तक आप पढ़ना न चाहें।",
   "For organizations": "संगठनों के लिए",
@@ -811,8 +809,13 @@
   "← → aim, Click/Space to whack": "← → निशाना, क्लिक/स्पेस से मारें",
   "…Oh. Maybe next time.": "…अच्छा। फिर कभी।",
   "Choices": "विकल्प",
-  "Treat (¥300)": "खिलाना (¥300)",
   "Don't": "नहीं",
   "Thank you for your support. Quiet for about six months, then an occasional visit. On to keep reading, off to end them for good.": "समर्थन के लिए धन्यवाद। लगभग छह महीने शांत, फिर कभी-कभार। पढ़ते रहने के लिए चालू, हमेशा के लिए बंद करने के लिए बंद।",
-  " (tip-jar edition)": " (टिप संस्करण)"
+  " (tip-jar edition)": " (टिप संस्करण)",
+  "Hide the little requests for support": "समर्थन के छोटे अनुरोध छिपाएँ",
+  "A tip unlocks this switch.": "एक टिप से यह स्विच खुल जाता है।",
+  "Support from ¥500": "¥500 से समर्थन करें",
+  "From ¥500": "¥500 से",
+  "Treat (¥500)": "खिलाना (¥500)",
+  "From ¥50,000 in total, the developer gives you an hour of consultation on anything. Send what you want to discuss; we reply later. Some topics we cannot take on, and we may not reply — thank you for understanding.": "कुल ¥50,000 से, डेवलपर किसी भी विषय पर एक घंटे की सलाह देता है। जो चर्चा करनी हो लिखकर भेजें; हम बाद में जवाब देंगे। कुछ विषय नहीं ले पाते और शायद जवाब न दें — समझने के लिए धन्यवाद।"
 }
