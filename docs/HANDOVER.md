@@ -53,7 +53,7 @@
 3. LE2E-09 telemetry契約、P10-5、P10-7 の裁定(上表)
 4. 対応OSの製品方針: 実装は既に`mac.minimumSystemVersion=26.0`(S52-10)でmacOS 15以前を切っている。これをLP・利用規約・配布説明で「macOS 26以上のみ」と明文化してよいか(旧OS対応を将来約束しない判断)
 5. β文面の専門家確認、招待者2〜5名の計画(root OWNER-TODO B-7 / B-9)
-6. ~~価格方針の転換裁定~~ → 2026-09-12に裁定(単位=円残高、1,000円チケット×N枚、端末内無料)。root pricing-policy.json owner-9は柔軟な課金体系スレッドが起草中。owner-9は起草完了(root未コミット)。engineはS68型+T139 Packet 0(投影v2の3カード表示)まで完了、Packet 1〜4と実画面検査が残り
+6. ~~価格方針の転換裁定~~ → 2026-09-12に裁定(単位=円残高、1,000円チケット×N枚、端末内無料)。root pricing-policy.json owner-9は柔軟な課金体系スレッドが起草中。owner-9は起草完了(root未コミット)。engineは課金画面の実装(3カード・購入composer・特典・法定文面・12言語)と言語selectのBoost明記まで完了しmasterへ統合(2026-09-12夜)。解説動画と撮影E2E(`pricingWalkthrough.e2e.ts`)あり。残り=正式提供後のcheckout配線(server契約改版待ち)、T140(BoostのSTT/翻訳規則の実装)、T141のOpenAI側ベンチ(owner実行)
 6b. **R25改訂の分岐4点**([T140 §0](briefs/T140-boost-stt-local-fixed.md)): BoostのSTTを端末内Apple固定とする裁定(2026-09-12)の実装前確認。listenモードの字幕翻訳を端末内にするか、relay契約は不変か、縮退の読み替え、Personal版へも適用か
 7. **LLM usage token発行口のV2実装**(S67-3。契約はserver main `7e2ebf00` で改版済み・engine parity通過)。実装先は**V2 apiのみ**(root DEC-38: V1例外は作らない。V1はV2完成・動作確認後に消す)。実装まではCommercial議事録LLMは「不可(local縮退)」=悪化なし
 8. ~~DEC-35の実装先~~ → V2 #16で吸収(DEC-38)。engine側の作業はない
