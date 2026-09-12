@@ -1,3 +1,4 @@
+import { boostSttLanes, usesLocalBoostStt } from '@shared/boostSttPolicy'
 import { downsample24to16 } from '@shared/pcm'
 import type { Lang, ListenOptions, TranslationUpdate } from '@shared/types'
 import type { RelayCloudAttemptEpoch } from '@shared/languageProfile'
@@ -250,7 +251,15 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
   }
 
   available(): boolean {
-    return this.state.available && this.client !== null && this.clientReady
+    return this.state.available && this.clientReady &&
+      (this.client !== null || this.localSttOnly())
+  }
+
+  /** No relay reservation is needed for listen when both STT lanes stay on-device. */
+  private localSttOnly(): boolean {
+    if (!this.cloudAttempt || this.mode !== 'listen') return false
+    const lanes = boostSttLanes(this.cloudAttempt.pair)
+    return lanes.remoteStt === 'local' && lanes.myStt === 'local'
   }
 
   setHooks(hooks: CommercialRelayHooks): void {
@@ -442,7 +451,6 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
       const previousId = this.currentSessionId
       this.client = null
       this.clientAttempt = null
-    this.clientAttempt = null
       this.clientEpoch = null
       this.clientReady = false
       this.currentSessionId = null
@@ -450,6 +458,13 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
       previousClient?.stop()
       if (previousId) await this.api.end(previousId).catch(() => undefined)
       if (this.meetingId !== meetingId || !sameCloudAttempt(this.cloudAttempt, attempt)) return false
+
+      if (this.localSttOnly()) {
+        // Retain the real processing-owner admission/epoch checks, with no HTTP reservation or WS.
+        this.clientAttempt = attempt
+        this.admitReadyClient(null, attempt)
+        return true
+      }
 
       let session: RelayStartedSessionReference
       try {
@@ -520,6 +535,7 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
   }
 
   private async startStt(opts: SttSessionOptions): Promise<SttSession> {
+    if (usesLocalBoostStt(opts.language)) throw new Error('STT language requires on-device processing')
     if (!this.available()) throw new Error('Commercial relay is unavailable')
     if (opts.sampleRate !== 16_000) throw new Error(`relay requires PCM16/16kHz mono (received ${opts.sampleRate})`)
     const registration: SttRegistration = {
@@ -590,7 +606,7 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
    * degraded(recovered) (S66-3): the processing owner re-verifies the same attempt/epoch and only
    * then re-authorizes cloud effect. Never lends an older epoch's proof.
    */
-  private admitReadyClient(client: RelayCoordinatorClient, attempt: RelayCloudAttemptEpoch): void {
+  private admitReadyClient(client: RelayCoordinatorClient | null, attempt: RelayCloudAttemptEpoch): void {
     if (this.client !== client || !sameCloudAttempt(this.cloudAttempt, attempt)) return
     this.clientEpoch = attempt.activeEpoch
     this.clientReady = true
@@ -598,13 +614,12 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
     this.cloudEffectEpoch = null
     void Promise.resolve(this.hooks.onCloudAttemptReady?.(attempt.activeEpoch) ?? false)
       .then((accepted) => {
-        if (!accepted || this.client !== client ||
-          !sameCloudAttempt(this.cloudAttempt, attempt) ||
-          this.clientEpoch !== attempt.activeEpoch || !this.clientReady) {
-          if (this.client === client) {
-            client.stop()
-            this.degrade('connection_failed')
-          }
+        // Local-only admissions have no client identity: the attempt must also still own the result.
+        if (this.client !== client || !sameCloudAttempt(this.cloudAttempt, attempt) ||
+          this.clientEpoch !== attempt.activeEpoch) return
+        if (!accepted || !this.clientReady) {
+          client?.stop()
+          this.degrade('connection_failed')
           this.cloudEffectEpoch = null
           this.queuedAudio.clear()
           this.queuedFlush.length = 0
@@ -615,11 +630,11 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
         this.lastReadyEpoch = attempt.activeEpoch
       })
       .catch((error) => {
+        if (this.client !== client || !sameCloudAttempt(this.cloudAttempt, attempt) ||
+          this.clientEpoch !== attempt.activeEpoch) return
         console.warn('[commercial-relay] processing owner rejected ready with an error', error)
-        if (this.client === client) {
-          client.stop()
-          this.degrade('connection_failed')
-        }
+        client?.stop()
+        this.degrade('connection_failed')
         this.cloudEffectEpoch = null
         this.queuedAudio.clear()
         this.queuedFlush.length = 0
@@ -681,7 +696,12 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
         if (this.realtime && wire.lane === 'my' && this.mode !== 'listen') {
           this.realtime.onStt(wire)
         } else {
-          this.activeByLane.get(wire.lane)?.opts.onEvent(mapRelaySttResult(wire))
+          const registration = this.activeByLane.get(wire.lane)
+          if (registration && !registration.closed && !registration.failed &&
+            registration.activeEpoch === this.cloudAttempt?.activeEpoch &&
+            !usesLocalBoostStt(registration.opts.language)) {
+            registration.opts.onEvent(mapRelaySttResult(wire))
+          }
         }
         return
       }
@@ -691,6 +711,9 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
         if (this.realtime && wire.lane === 'my' && this.mode !== 'listen') {
           this.realtime.onTranslation(wire)
         } else {
+          const registration = this.activeByLane.get(wire.lane)
+          if (!registration || registration.closed || registration.failed ||
+            registration.activeEpoch !== this.cloudAttempt?.activeEpoch) return
           for (const listener of this.translationListeners.get(wire.lane) ?? []) listener(update)
         }
         return

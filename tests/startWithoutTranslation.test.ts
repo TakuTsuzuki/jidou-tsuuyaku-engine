@@ -291,6 +291,7 @@ describe('LF-14 Start core: STTは録音の必須gateではない', () => {
 
   it('listening中の再Startはno-opで既存status/sessionを返す', async () => {
     const pipeline = new ListenPipeline(() => null)
+    await pipeline.refreshProviders()
     const first = await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
     const count = listenSessions.length
     const second = await pipeline.start({ meetingLang: 'ja', myLang: 'en' })

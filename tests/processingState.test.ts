@@ -124,7 +124,7 @@ describe("S61 Local / Cloud状態SSoT", () => {
     expect(view.status).toContain('ローカルで継続中')
   })
 
-  it('議事録だけの障害はcloud音声レーンを維持し、議事録のlocal継続を一意表示する', () => {
+  it.each(['local', 'cloud'] as const)('S69-2: STT=%sで議事録だけの障害は通訳を維持する', (stt) => {
     const starting = startBoost(
       beginBoostAdmission(
         localProcessing(ready, meetingScope(81, 'meeting-81'), 'active'),
@@ -134,7 +134,7 @@ describe("S61 Local / Cloud状態SSoT", () => {
       proof
     )
     const degraded = degradeBoost(starting, 'minutes_unavailable', {
-      lanes: { remoteStt: 'cloud', myStt: 'cloud', translation: 'cloud', minutes: 'local' }
+      lanes: { remoteStt: stt, myStt: stt, translation: stt, minutes: 'local' }
     })
     const view = processingPresentation(degraded)
     expect(degraded).toMatchObject({

@@ -39,7 +39,9 @@ vi.mock('../src/main/pipeline/minutes/LiveMinutesGenerator', () => ({
 vi.mock('../src/main/debugServer', () => ({}))
 vi.mock('../src/main/speak', () => ({}))
 vi.mock('../src/main/credentials', () => ({}))
-vi.mock('../src/main/helperProcesses', () => ({}))
+vi.mock('../src/main/helperProcesses', () => ({
+  getMtLane: () => ({ name: 'local-test', async *translateStream() { yield 'translated' } })
+}))
 vi.mock('../src/main/speak/audioRoute', () => ({}))
 vi.mock('../src/main/audio/diagnostics', () => ({}))
 vi.mock('../src/main/language/LanguageBootstrap', () => ({}))

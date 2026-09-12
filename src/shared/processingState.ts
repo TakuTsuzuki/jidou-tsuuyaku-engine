@@ -273,6 +273,10 @@ export function withBoostAllowance(
   return state.kind === 'boost_active' ? { ...state, allowance } : state
 }
 
+function coreAudioLanesRunning(lanes: CoreLaneSnapshot): boolean {
+  return [lanes.remoteStt, lanes.myStt, lanes.translation].every((lane) => lane === 'local' || lane === 'cloud')
+}
+
 export function withSimultaneousRuntime(
   state: MeetingProcessingState,
   simultaneous: Exclude<SimultaneousRuntime, 'hidden'>
@@ -280,8 +284,7 @@ export function withSimultaneousRuntime(
   if (state.kind === 'boost_active') return { ...state, simultaneous }
   if (state.kind === 'boost_degraded') {
     if (state.reason === 'minutes_unavailable' &&
-      state.lanes.remoteStt === 'cloud' && state.lanes.myStt === 'cloud' &&
-      state.lanes.translation === 'cloud') {
+      coreAudioLanesRunning(state.lanes)) {
       return { ...state, simultaneous }
     }
     const degradedRuntime = simultaneous === 'starting' || simultaneous === 'on'
@@ -611,8 +614,7 @@ export function processingPresentation(
   if (state.kind === 'boost_degraded') {
     const allCloudStopped = Object.values(state.lanes).every((lane) => lane !== 'cloud')
     const minutesLaneOnlyDegraded = state.reason === 'minutes_unavailable' &&
-      state.lanes.remoteStt === 'cloud' && state.lanes.myStt === 'cloud' &&
-      state.lanes.translation === 'cloud' && state.lanes.minutes !== 'cloud'
+      coreAudioLanesRunning(state.lanes) && state.lanes.minutes !== 'cloud'
     const minutesOnDeviceFallback = minutesLaneOnlyDegraded && state.lanes.minutes === 'local'
     return {
       boostPressed: true, boostBusy: false, tone: 'warning',

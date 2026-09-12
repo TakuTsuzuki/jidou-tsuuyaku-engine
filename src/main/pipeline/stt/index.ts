@@ -41,7 +41,8 @@ class AutoSelectStt implements SttProvider {
       : decideSttEngine({
           engine: config.listen.stt.engine,
           mode: getProcessingMode(),
-          cloudActive: isCloudSttActive()
+          cloudActive: isCloudSttActive(),
+          language: opts.language
         })
     if (process.env.JIDO_E2E === '1') {
       console.log(`[dbg] stt engine=${engine} lang=${opts.language} channel=${opts.channel ?? 'remote'}`)

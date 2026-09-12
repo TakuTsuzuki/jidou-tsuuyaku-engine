@@ -8,7 +8,7 @@
 選択可能な言語はCore 12で、相手`auto`は移行互換だけに使う。
 **設定した発話ショートカット=逐次通訳** / **Boost中のヘッダーswitch=同時通訳**([S60-8](docs/SPECS.md))。
 処理モードは **端末内**(標準。STT=Apple SpeechAnalyzer優先/whisper縮退+macOS内蔵AI)/ **Boost**(会議単位の明示有効化。API)。
-BoostのSTTはOpenAI Realtime transcription、開始不能・継続不能時は端末内STTへ縮退する([R25](docs/REQUIREMENTS.md)、S61/S62)。
+BoostのSTTは言語別に端末内/cloudを選択し、cloudの開始不能・継続不能時は端末内へ縮退する([R25](docs/REQUIREMENTS.md)、S61/S62)。
 自分レーンのスピーカー回り込みはWebRTC AEC3で抑止する(S64)。
 
 > この文書は**索引**です。規則と「いつ効くか」だけを置き、理由と適用箇所はリンク先にあります。

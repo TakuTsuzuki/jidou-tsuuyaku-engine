@@ -35,6 +35,7 @@ vi.mock('../src/main/pipeline/minutes/LiveMinutesGenerator', () => ({
 import { listenSessions, resetListenSttMock } from './helpers/listenSttMock'
 import { resetLlmMock } from './helpers/llmMock'
 import { resetSettingsMock } from './helpers/settingsMock'
+import { AppleTranslator } from '../src/main/pipeline/translate/appleMt'
 import { ListenPipeline } from '../src/main/listen'
 import { config } from '../src/main/config'
 import { readFileSync } from 'node:fs'
@@ -50,10 +51,11 @@ let providerText = 'translated fixture'
 let providerError: Error | null = null
 const create = vi.fn(async (_request: unknown) => {
   if (providerError) throw providerError
-  return (async function* () { yield { choices: [{ delta: { content: providerText } }] } })()
+  return providerText
 })
 
 beforeEach(() => {
+  vi.spyOn(AppleTranslator.prototype as unknown as { translateOnce: typeof create }, 'translateOnce').mockImplementation(create)
   resetListenSttMock()
   resetLlmMock({
     local: false, label: 'test-llm', fastModel: 'test-fast',
@@ -71,7 +73,7 @@ afterEach(() => {
   config.listen.translator.pendingRetryMs = savedRetryMs
   vi.clearAllTimers()
   vi.useRealTimers()
-  vi.clearAllMocks()
+  vi.restoreAllMocks()
 })
 
 function replayRenderer(send: ReturnType<typeof vi.fn>): TranscriptSegment[] {
@@ -181,16 +183,12 @@ describe('S66-2 失敗した訳の一操作再試行(listen lane)', () => {
     const retried = create.mock.calls.slice(callsBeforeRetry)
     expect(retried).toHaveLength(1)
     expect(retried[0]![0]).toMatchObject({
-      model: 'test-fast', stream: true,
-      messages: [
-        { role: 'system', content: expect.stringContaining('日本語') },
-        { role: 'user', content: expect.stringContaining('<utterance>\n我们明天再讨论。\n</utterance>') }
-      ]
+      text: '我们明天再讨论。', sourceLang: 'zh', targetLang: 'ja', mode: 'subtitle'
     })
     const final = replayRenderer(send).find((s) => s.id === failed!.id)
     expect(final?.translationStates?.ja).toBe('done')
     expect(final?.translations?.ja).toBe('明日また相談しましょう。')
-    expect(final?.translationOutcomes?.ja).toMatchObject({ kind: 'translated', provider: 'test-llm' })
+    expect(final?.translationOutcomes?.ja).toMatchObject({ kind: 'translated', provider: expect.stringContaining('Apple') })
 
     // The renderer saw the transition through queued before done.
     const states = send.mock.calls

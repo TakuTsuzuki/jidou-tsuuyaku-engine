@@ -1,3 +1,4 @@
+import { boostCoreLanesReady } from '@shared/boostSttPolicy'
 import type { BrowserWindow } from 'electron'
 import { IPC } from '@shared/ipc'
 import { sendToWindow } from './ipcSend'
@@ -99,7 +100,6 @@ import { ChannelIngest, type IngestCounters } from './audio/ingest'
 import { inspectAudioJournalDiskSpace } from './audio/audioJournalDiskSpace'
 import { createListenStt, isLocalSttProviderName } from './pipeline/stt'
 import type { SttEvent, SttProvider, SttSession } from './pipeline/stt/SttProvider'
-import { LlmTranslator } from './pipeline/translate/openai'
 import { getMtLane } from './helperProcesses'
 import type { TranslationProvider, Translator } from './pipeline/translate/Translator'
 import {
@@ -385,24 +385,10 @@ export class ListenPipeline {
     // S20-15: 再検出中を即時可視化する(旧エンジン名を出し続けると
     // 「切替が反映されない」ように見える実地フィードバック対策)
     this.sendStatus({ llmEngine: undefined, llmLocal: undefined, message: '翻訳エンジンを切替中…' })
-    // S30-15: レーンごとに別プロセス。字幕(cloud時のみLLM)と議事録は互いを待たせない
-    const llm = await getLlm('subtitle', true)
-    if (generation !== this.providerRefreshGeneration) return
-    // S30-3: localモードの字幕翻訳はApple Translation一本(再試行内蔵)。LLMに依存しない
-    // S33-2: listenレーンの取得は単一マネージャ(登録簿が使い回しを保証)
-    this.translator =
-      getProcessingMode() === 'local'
-        ? getMtLane('listen')
-        : this.hasPushTranslations
-          ? null
-        : llm
-          ? new LlmTranslator(llm)
-          : null
-    // S45-1: 自分ch字幕は別レーン。cloud(LLM API)は並行可能なので同一インスタンスでよい
-    this.translatorMe =
-      getProcessingMode() === 'local' ? getMtLane('listen-me') : this.translator
-    this.translationUsesCloud = getProcessingMode() === 'cloud' &&
-      (this.hasPushTranslations || llm?.local === false)
+    // S69-2: pull字幕は端末内。非対応言語のrelay STTは付随するpush翻訳を使う。
+    this.translator = getMtLane('listen')
+    this.translatorMe = getMtLane('listen-me')
+    this.translationUsesCloud = getProcessingMode() === 'cloud' && this.hasPushTranslations
     const minutesLlm = await getLlm('live-minutes', true)
     if (generation !== this.providerRefreshGeneration) return
     this.installMinutesLlm(minutesLlm, true)
@@ -413,11 +399,11 @@ export class ListenPipeline {
     const localIssue = localLlmUnavailableReason()
     const localMode = getProcessingMode() === 'local'
     this.sendStatus({
-      translatorReady: this.hasPushTranslations && !localMode ? true : !!llm,
-      llmEngine: minutesLlm?.label ?? llm?.label,
+      translatorReady: !!this.translator,
+      llmEngine: minutesLlm?.label,
       // S29-1: 表示は設定値でなく実プロバイダで決める(縮退時に誤った区分を出さない)
       llmLocal: minutesLlm?.local,
-      message: llm
+      message: minutesLlm
         ? openAiIssue
           ? `OpenAIが利用できないためApple Intelligenceで続行中: ${openAiIssue}`
           : undefined
@@ -534,7 +520,9 @@ export class ListenPipeline {
   /** S61: active表示の最終gate。設定値でなく確立済み全必須cloud laneを確認する。 */
   cloudCoreReady(): boolean {
     return this.status.listening && this.status.sttReady &&
-      Object.values(this.processingLaneSnapshot()).every((lane) => lane === 'cloud')
+      boostCoreLanesReady(this.processingLaneSnapshot(), {
+        meetingLanguage: this.langs.meetingLang, myLanguage: this.langs.myLang
+      }) && this.processingLaneSnapshot().minutes === 'cloud'
   }
 
   /** S60: initial projection for a newly opened caption renderer. */

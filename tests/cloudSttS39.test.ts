@@ -52,7 +52,7 @@ const session = (label: string): SttSession => ({
 })
 
 const opts: SttSessionOptions = {
-  language: 'zh',
+  language: 'hi',
   sampleRate: 16_000,
   channel: 'remote',
   onEvent: vi.fn(),
@@ -69,6 +69,17 @@ describe('S39/S32 クラウドSTT活性の構成別SSoT', () => {
     configureCloudSttAvailability(null)
     getCloudHealth().stop()
     vi.unstubAllGlobals()
+  })
+
+  it.each(['remote', 'my'] as const)('S69-2: %sのzh-Hans(内部zh)はrelayを使わない', async (channel) => {
+    configureOpenAiCredentials({ relayConfigured: true })
+    configureCloudSttAvailability(() => true)
+    const start = vi.fn()
+    const local = session('whisper')
+    whisperStart.mockResolvedValue(local)
+    expect(await createListenStt({ cloudProvider: { name: 'relay', start } }).start({ ...opts, language: 'zh', channel })).toBe(local)
+    expect(start).not.toHaveBeenCalled()
+    expect(openaiStart).not.toHaveBeenCalled()
   })
 
   it('relay活性ならprovider keyなしでも注入cloudProviderへ到達する', async () => {

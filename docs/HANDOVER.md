@@ -97,6 +97,8 @@
 
 ## 5. 履歴(1行ずつ。詳細はSPECS・runlogs・git履歴)
 
+T140: Boost STTを言語別に端末内/cloudへ切替(S62-1/S69-2/S39-10)。実音声S63 gateとstaging課金確認はPMが別途実施。
+
 | 時期 | 何が終わったか | 正本 |
 |---|---|---|
 | 2026-08-14 | S32 クラウドSTT主経路(OpenAI Realtime transcription)+whisper縮退。旧Apple STT(stt-apple)撤去 | SPECS S32 / R25 |

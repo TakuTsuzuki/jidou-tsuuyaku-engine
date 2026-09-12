@@ -8,28 +8,40 @@ import {
   parseOpenAiSttEvent
 } from '../src/main/pipeline/stt/openaiSpeech'
 
-describe('S32-1 decideSttEngine(クラウド主経路の選択純関数)', () => {
+describe('S32-1/S62-1/S69-2 decideSttEngine(クラウド主経路の選択純関数)', () => {
+  it.each(['de', 'en', 'es', 'fr', 'it', 'ja', 'ko', 'pt-BR', 'zh-Hans', 'zh', 'pt'])('Boost: %sは端末内選択', (language) => {
+    expect(decideSttEngine({ language, engine: 'auto', mode: 'cloud', cloudActive: true })).toBe('localWhisper')
+  })
+  it('S69-2: openai指定でも対応言語のBoost STTを外部送信しない', () => {
+    expect(decideSttEngine({ language: 'zh-Hans', engine: 'openai', mode: 'cloud', cloudActive: true })).toBe('localWhisper')
+  })
+
+  it.each(['hi', 'id', 'vi', 'ar', 'auto'])('Boost: %sはcloud、不能時は端末内', (language) => {
+    expect(decideSttEngine({ language, engine: 'auto', mode: 'cloud', cloudActive: true })).toBe('openai')
+    expect(decideSttEngine({ language, engine: 'auto', mode: 'cloud', cloudActive: false })).toBe('localWhisper')
+  })
+
   it('auto: クラウドモードかつクラウド活性ならopenai', () => {
-    expect(decideSttEngine({ engine: 'auto', mode: 'cloud', cloudActive: true })).toBe('openai')
+    expect(decideSttEngine({ language: 'hi', engine: 'auto', mode: 'cloud', cloudActive: true })).toBe('openai')
   })
 
   it('auto: クラウド非活性(オフライン/キー無し)ならlocalWhisperへ縮退', () => {
-    expect(decideSttEngine({ engine: 'auto', mode: 'cloud', cloudActive: false })).toBe(
+    expect(decideSttEngine({ language: 'hi', engine: 'auto', mode: 'cloud', cloudActive: false })).toBe(
       'localWhisper'
     )
   })
 
   it('auto: ローカルモードは活性でも常にlocalWhisper(ローカル=全処理オンデバイス)', () => {
-    expect(decideSttEngine({ engine: 'auto', mode: 'local', cloudActive: true })).toBe(
+    expect(decideSttEngine({ language: 'hi', engine: 'auto', mode: 'local', cloudActive: true })).toBe(
       'localWhisper'
     )
   })
 
   it('明示指定はそのまま従う(JIDO_STT_ENGINEの逃がし弁)', () => {
-    expect(decideSttEngine({ engine: 'localWhisper', mode: 'cloud', cloudActive: true })).toBe(
+    expect(decideSttEngine({ language: 'hi', engine: 'localWhisper', mode: 'cloud', cloudActive: true })).toBe(
       'localWhisper'
     )
-    expect(decideSttEngine({ engine: 'openai', mode: 'local', cloudActive: false })).toBe('openai')
+    expect(decideSttEngine({ language: 'hi', engine: 'openai', mode: 'local', cloudActive: false })).toBe('openai')
   })
 })
 

@@ -97,9 +97,9 @@ describe('会議単位の高性能モード', () => {
     const start = main.indexOf('function activateDirectBoostForCurrentMeeting')
     const end = main.indexOf('function desiredProcessingMode', start)
     const transition = main.slice(start, end)
-    expect(transition.indexOf('publishProcessingState(activateBoost(starting))')).toBeGreaterThan(-1)
+    expect(transition.indexOf('publishProcessingState(activateBoost(starting, undefined, listen.processingLaneSnapshot()))')).toBeGreaterThan(-1)
     expect(transition.indexOf('listen.releaseProviderEffectsAfterProcessingCommit()')).toBeGreaterThan(
-      transition.indexOf('publishProcessingState(activateBoost(starting))')
+      transition.indexOf('publishProcessingState(activateBoost(starting, undefined, listen.processingLaneSnapshot()))')
     )
     expect(transition).toContain('processingSnapshot() !== authority')
   })

@@ -92,12 +92,30 @@ describe('S32-1 STTのフェイルオープン(クラウド失敗→whisper縮�
     cloudActive.mockReturnValue(true)
   })
 
+  it.each(['zh', 'pt', 'ja'] as const)('S62-1/S69-2: Boostの%sはApple、失敗時WhisperでPCMを維持する', async (language) => {
+    appleProbe.mockResolvedValue('installed')
+    const apple = session('apple')
+    const whisper = session('whisper')
+    appleStart.mockResolvedValueOnce(apple).mockRejectedValueOnce(new Error('apple unavailable'))
+    whisperStart.mockResolvedValue(whisper)
+    const original = opts(language)
+    const pcm = Buffer.alloc(320, 7)
+    const first = await createListenStt().start(original)
+    first.sendAudio(pcm)
+    expect(apple.sendAudio).toHaveBeenCalledWith(pcm)
+    const fallback = await createListenStt().start(original)
+    fallback.sendAudio(pcm)
+    expect(whisper.sendAudio).toHaveBeenCalledWith(pcm)
+    expect(whisperStart).toHaveBeenCalledWith(original)
+    expect(openaiStart).not.toHaveBeenCalled()
+  })
+
   it('クラウドSTTの起動が失敗してもListenを止めず、whisperのセッションを返す+縮退を通知する', async () => {
     openaiStart.mockRejectedValue(new Error('websocket connect failed'))
     const fallback = session('whisper')
     whisperStart.mockResolvedValue(fallback)
 
-    const returned = await createListenStt({ notify }).start(opts('en'))
+    const returned = await createListenStt({ notify }).start(opts('hi'))
 
     // 例外を投げずにセッションが返ること(=Listenが継続できること)が本質
     expect(returned).toBe(fallback)
@@ -123,7 +141,7 @@ describe('S32-1 STTのフェイルオープン(クラウド失敗→whisper縮�
     const cloudSession = session('openai')
     openaiStart.mockResolvedValue(cloudSession)
 
-    const returned = await createListenStt().start(opts('ja'))
+    const returned = await createListenStt().start(opts('hi'))
 
     expect(returned).toBe(cloudSession)
     expect(whisperStart).not.toHaveBeenCalled()
@@ -133,7 +151,7 @@ describe('S32-1 STTのフェイルオープン(クラウド失敗→whisper縮�
     cloudActive.mockReturnValue(false)
     whisperStart.mockResolvedValue(session('whisper'))
 
-    await createListenStt().start(opts('en'))
+    await createListenStt().start(opts('hi'))
 
     expect(openaiStart).not.toHaveBeenCalled()
     expect(whisperStart).toHaveBeenCalledOnce()
@@ -168,7 +186,7 @@ describe('S32-1 STTのフェイルオープン(クラウド失敗→whisper縮�
   it('セッション途中のWS断(onError)も失敗シグナルとして状態機械へ届く', async () => {
     const cloudSession = session('openai')
     openaiStart.mockResolvedValue(cloudSession)
-    const original = opts('en')
+    const original = opts('hi')
 
     await createListenStt().start(original)
 
@@ -185,6 +203,6 @@ describe('S32-1 STTのフェイルオープン(クラウド失敗→whisper縮�
     openaiStart.mockRejectedValue(new Error('cloud down'))
     whisperStart.mockRejectedValue(new Error('whisper down'))
 
-    await expect(createListenStt().start(opts('en'))).rejects.toThrow(/whisper down/)
+    await expect(createListenStt().start(opts('hi'))).rejects.toThrow(/whisper down/)
   })
 })

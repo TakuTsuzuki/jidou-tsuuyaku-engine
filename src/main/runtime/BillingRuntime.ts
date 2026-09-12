@@ -1,3 +1,4 @@
+import { boostCoreLanesReady } from '@shared/boostSttPolicy'
 import { app, dialog, Notification } from 'electron'
 import { join } from 'node:path'
 import { IPC } from '@shared/ipc'
@@ -269,7 +270,8 @@ export function publishBoostDegraded(reason: BoostDegradedReason): void {
 }
 
 function relayCoreLanesReady(lanes: CoreLaneSnapshot): boolean {
-  return lanes.remoteStt === 'cloud' && lanes.myStt === 'cloud' && lanes.translation === 'cloud'
+  const pair = relay?.currentCloudAttempt()?.pair
+  return !!pair && boostCoreLanesReady(lanes, pair)
 }
 
 function allCoreLanesReady(lanes: CoreLaneSnapshot): boolean {
@@ -478,7 +480,7 @@ export function activateDirectBoostForCurrentMeeting(
         })
       : authority
     if (starting.kind !== 'boost_starting') return false
-    publishProcessingState(activateBoost(starting))
+    publishProcessingState(activateBoost(starting, undefined, listen.processingLaneSnapshot()))
     const committed = processingSnapshot()
     const accepted = committed.kind === 'boost_active' &&
       committed.scope.generation === generation && committed.intentId === intentId

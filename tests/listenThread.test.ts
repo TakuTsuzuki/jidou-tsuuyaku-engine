@@ -6,7 +6,10 @@ import type { TranscriptSegment } from '@shared/types'
 vi.mock('../src/main/pipeline/stt', () => import('./helpers/listenSttMock'))
 vi.mock('../src/main/pipeline/llm', () => import('./helpers/llmMock'))
 vi.mock('../src/main/settings', () => import('./helpers/settingsMock'))
-vi.mock('../src/main/pipeline/translate/openai', () => import('./helpers/translatorMock'))
+vi.mock('../src/main/helperProcesses', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../src/main/helperProcesses')>(),
+  getMtLane: () => new LlmTranslator(null)
+}))
 vi.mock('../src/main/pipeline/minutes/LiveMinutesGenerator', () => ({
   LiveMinutesGenerator: class {
     replaceLlm(): void {}
@@ -21,6 +24,7 @@ import { listenSessions, resetListenSttMock, setListenSttName } from './helpers/
 import { resetLlmMock } from './helpers/llmMock'
 import { resetSettingsMock } from './helpers/settingsMock'
 import {
+  LlmTranslator,
   resetTranslatorMock,
   setTranslatorError,
   setTranslatorStreamFactory,
@@ -1388,4 +1392,24 @@ it('R17 Stop flushes self-lane even when remote assembly fails', async () => {
   const myFlush=vi.spyOn((pipeline as any).myAssembler,'flush')
   await pipeline.stop()
   expect(myFlush).toHaveBeenCalledTimes(2)
+})
+
+
+describe('S39-10/S69-2 Boost端末内STTの入場と字幕', () => {
+  it('zh/jaのApple STTと端末内翻訳、cloud議事録で入場できる', async () => {
+    setListenSttName('apple-speech')
+    const pipeline = new ListenPipeline(() => null)
+    await flush()
+    await pipeline.start({ meetingLang: 'zh', myLang: 'ja' })
+    await flush()
+    expect(pipeline.processingLaneSnapshot()).toEqual({
+      remoteStt: 'local', myStt: 'local', translation: 'local', minutes: 'cloud'
+    })
+    expect(pipeline.cloudCoreReady()).toBe(true)
+    listenSessions[0].emit({ utteranceId: 'zh-local', text: '我们明天开会。', lang: 'zh', isFinal: true, startMs: 0, endMs: 1000 })
+    await flush()
+    expect(translateCalls).toContainEqual({ text: '我们明天开会。', targetLang: 'ja' })
+    pipeline.setSessionStamp('')
+    await pipeline.stop()
+  })
 })

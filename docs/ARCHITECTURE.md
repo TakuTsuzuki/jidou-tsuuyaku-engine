@@ -179,7 +179,8 @@ Listen停止:
 
 ## 5. モデル選定(2026-08時点)
 
-**2026-09-04更新(S62/R25-5v2)**: BoostのSTT主経路はOpenAI Realtime transcriptionのまま。
+**2026-09-13更新(S62/S69-2/R25-2v4)**: BoostのSTTは言語別選択とする。Apple対応言語は端末内、非対応のみOpenAI/relay。
+対応言語の字幕遅延予算はS62の端末内測定（final lag中央値203ms）を参照し、Boostでの実測はPMの実音声gateで確認する。
 端末内は、導入済みexact localeでApple SpeechAnalyzerの真のstreaming経路を優先し、
 `auto`・asset/権限不備・非対応・起動失敗時はwhisper.cppへ縮退する。旧Apple実装の
 言語切替崩れと偽無音keepaliveは復活させない。Apple Translation / Foundation Models /
@@ -189,8 +190,8 @@ AVSpeechは引き続きローカル翻訳・LLM・TTSの正である。
 
 | 役割 | 採用 | 根拠 | 代替 |
 |---|---|---|---|
-| STT 聞き取り(日英中) | **OpenAI Realtime transcription**(Boost) / **Apple SpeechAnalyzer**(Localの導入済みexact locale) → whisper.cpp large-v3-turbo(Metal)(端末内縮退) | S32/S62実測。cloud modelはconfigで選択 | `auto`と未qualification localeはWhisper |
-| STT 発話側(日英中) | Boost=OpenAI / Local=Apple優先→Whisper | 同上。remote/myは別session | provider/model変更は同等ベンチ必須 |
+| STT 聞き取り(日英中) | **Apple SpeechAnalyzer**(Boostも対応言語は端末内、導入済みexact locale) / **OpenAI Realtime transcription**(Boostの非対応言語のみ) → whisper.cpp large-v3-turbo(Metal)(端末内縮退) | S32/S62実測。cloud modelはconfigで選択 | `auto`と未qualification localeはWhisper |
+| STT 発話側(日英中) | Boostも対応言語はApple優先→Whisper、非対応のみOpenAI/relay | 同上。remote/myは別session | provider/model変更は同等ベンチ必須 |
 | EN→JA 翻訳 | **GPT-5.6 Terra** streaming(cloud)/ **Apple Translation.framework**一本(local字幕, S30-3) | 品質/速度バランス。local字幕はApple MT+再試行のみ(LLM縮退はS30で廃止) | Claude Sonnet 5、GPT-5.6 Luna(最速) |
 | JA→EN Rewriter | **GPT-5.6 Terra** + few-shotスタイル注入 | 同上 | Claude Sonnet 5 |
 | 議事録・プロファイル蒸留 | **GPT-5.6 Sol** | 非同期の品質優先処理 | Claude Opus 5 |
@@ -224,7 +225,7 @@ whisper-server(モデル常駐)+ large-v3-turbo での当時の実測:
 - whisper-serverはファイル推論のみのため、`LocalWhisperStt` が擬似ストリーミングを実装(エネルギーVAD+発話バッファへの定期推論。partial ~400ms間隔、無音700msでfinal)
 - ライブ逐次処理では短窓の自動言語判定が不安定なため、新profileの相手言語を`language`へ固定する。legacy `auto`はmigration専用で新sessionに流さない
 - **落とし穴**: whisper-serverはlanguage省略時にenへ固定される。'auto'含め必ず明示送信する
-- **Localでは翻訳・議事録を端末内で完結**する。Boostはcloud STT・翻訳・議事録を必須bundleとして別の会議scopeで開始し、Commercial議事録はmetered relayだけを使う。必須lane不成立時はactiveを名乗らず、議事録だけの稼働中障害はApple Foundation Modelsへ部分縮退する(S39-10)
+- **Localでは翻訳・議事録を端末内で完結**する。BoostはS39-10の言語別必須laneをbundleとして別の会議scopeで開始し、Commercial議事録はmetered relayだけを使う。必須lane不成立時はactiveを名乗らず、議事録だけの稼働中障害はApple Foundation Modelsへ部分縮退する(S39-10)
 - 弱点と再選定: provider/model変更は実声・言語切替・長時間入力のベンチを通し、configで切り替える
 
 ### 5c. ローカル完結モード(processingMode。S30/S62: Apple処理+Whisper縮退)

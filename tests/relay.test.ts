@@ -108,7 +108,7 @@ const relayAttempt = (
   meetingLanguage: 'en' | 'zh-Hans' | 'ko',
   myLanguage: 'ja' | 'en' = 'ja',
   activeEpoch = 1,
-  mode: 'listen' | 'consecutive' | 'simultaneous' = 'listen'
+  mode: 'listen' | 'consecutive' | 'simultaneous' = 'consecutive'
 ): RelayCloudAttemptEpoch => {
   const selection = createApplicationSelection(
     { myLanguage, meetingLanguage },
@@ -219,6 +219,96 @@ function coordinatorFixture(
     readyEpochs, failedEpochs, gaps, uiEvents, abortAll, end, active
   }
 }
+
+describe('S39-10/S69-2 言語別relay STT', () => {
+  const attemptFor = (meetingLanguage: string, myLanguage: string) => ({
+    ...relayAttempt('en', 'ja', 1, 'listen'), pair: { meetingLanguage, myLanguage }
+  } as RelayCloudAttemptEpoch)
+
+  it('zh-Hans/jaのlistenは予約もWSも作らず、ownerの入場判定を通す', async () => {
+    const fixture = coordinatorFixture(async () => relaySession(1))
+    await fixture.coordinator.startMeeting('local-stt', attemptFor('zh-Hans', 'ja'))
+    await vi.waitFor(() => expect(fixture.readyEpochs).toEqual([1]))
+    expect(fixture.starts).toEqual([])
+    expect(fixture.clients).toEqual([])
+    expect(fixture.coordinator.available()).toBe(true)
+    await fixture.coordinator.stopMeeting()
+    expect(fixture.coordinator.available()).toBe(false)
+  })
+
+  it('端末内→hi→端末内の交換でlisten予約を開閉する', async () => {
+    const fixture = coordinatorFixture(async (_input, index) => relaySession(index + 1))
+    await fixture.coordinator.startMeeting('switch-stt', attemptFor('zh-Hans', 'ja'))
+    await fixture.coordinator.setCloudAttempt({ ...attemptFor('hi', 'ja'), activeEpoch: 2 })
+    expect(fixture.starts).toHaveLength(1)
+    expect(fixture.clients).toHaveLength(1)
+    await fixture.coordinator.setCloudAttempt({ ...attemptFor('zh-Hans', 'ja'), activeEpoch: 3 })
+    expect(fixture.clients[0]!.stopped).toBe(true)
+    expect(fixture.end).toHaveBeenCalledWith(relaySession(1).session_id)
+    expect(fixture.starts).toHaveLength(1)
+    expect(fixture.readyEpochs).toEqual([1, 2, 3])
+    await fixture.coordinator.stopMeeting()
+  })
+
+  it('予約不要の旧epoch入場結果は新epochを縮退させない', async () => {
+    let rejectOld!: (accepted: boolean) => void
+    const old = new Promise<boolean>((resolve) => { rejectOld = resolve })
+    const fixture = coordinatorFixture(async () => relaySession(1), {
+      acceptReady: (epoch) => epoch === 1 ? old : true
+    })
+    await fixture.coordinator.startMeeting('local-epochs', attemptFor('zh-Hans', 'ja'))
+    await fixture.coordinator.setCloudAttempt({ ...attemptFor('zh-Hans', 'ja'), activeEpoch: 2 })
+    rejectOld(false)
+    await old
+    await Promise.resolve()
+    expect(fixture.coordinator.available()).toBe(true)
+    expect(fixture.failedEpochs).toEqual([])
+    await fixture.coordinator.stopMeeting()
+  })
+
+  it('予約不要でもownerが拒否した入場は利用可能にしない', async () => {
+    const fixture = coordinatorFixture(async () => relaySession(1), { acceptReady: () => false })
+    await fixture.coordinator.startMeeting('rejected-local-stt', attemptFor('zh-Hans', 'ja'))
+    await vi.waitFor(() => expect(fixture.coordinator.available()).toBe(false))
+    expect(fixture.starts).toEqual([])
+    await fixture.coordinator.stopMeeting()
+  })
+
+  it.each(['consecutive', 'simultaneous'] as const)('%s音声翻訳は対応言語でもrelayを開き、字幕へSTTを混入しない', async (mode) => {
+    const fixture = coordinatorFixture(async () => relaySession(1))
+    await fixture.coordinator.startMeeting('speech-translation', relayAttempt('zh-Hans', 'ja', 1, mode))
+    const onEvent = vi.fn()
+    const realtime = fixture.coordinator.realtimeFactory('zh', { onEvent })
+    realtime.sendAudio24(new Int16Array(240).buffer)
+    expect(fixture.clients[0]!.audio.map((item) => item.lane)).toEqual(['my'])
+    fixture.clients[0]!.emit({ type: 'stt_result', lane: 'my', utterance_id: 'spoken', text: '会議です', is_final: true })
+    expect(onEvent).toHaveBeenCalledWith({ kind: 'inputTranscript', delta: '会議です' })
+    realtime.close()
+    await fixture.coordinator.stopMeeting()
+  })
+
+  it.each(['remote', 'my'] as const)('%sだけhiならそのSTTだけ開き、未開設laneの結果を無視する', async (lane) => {
+    const fixture = coordinatorFixture(async () => relaySession(1))
+    await fixture.coordinator.startMeeting('mixed-stt', lane === 'remote'
+      ? attemptFor('hi', 'zh-Hans') : attemptFor('zh-Hans', 'hi'))
+    const onEvent = vi.fn()
+    const onError = vi.fn()
+    const stt = await fixture.coordinator.sttProvider.start({ language: 'hi', sampleRate: 16_000, channel: lane, onEvent, onError })
+    await expect(fixture.coordinator.sttProvider.start({ language: 'zh', sampleRate: 16_000,
+      channel: lane === 'remote' ? 'my' : 'remote', onEvent, onError })).rejects.toThrow(/on-device/)
+    stt.sendAudio(Buffer.alloc(320, 7))
+    expect(fixture.clients[0]!.audio.map((item) => item.lane)).toEqual([lane])
+    const event = { type: 'stt_result', session_generation: 1, utterance_id: 'u1', text: 'test', is_final: true, start_ms: 0, end_ms: 10 }
+    fixture.clients[0]!.emit({ ...event, lane: lane === 'remote' ? 'my' : 'remote' })
+    expect(onEvent).not.toHaveBeenCalled()
+    fixture.clients[0]!.emit({ ...event, lane })
+    expect(onEvent).toHaveBeenCalledOnce()
+    await stt.close()
+    fixture.clients[0]!.emit({ ...event, lane })
+    expect(onEvent).toHaveBeenCalledOnce()
+    await fixture.coordinator.stopMeeting()
+  })
+})
 
 describe('S39 relay contract pure logic', () => {
   it('CORE-5: zhを含む言語ペアとmodeをStartSessionRequestへ写像する', () => {
@@ -1163,6 +1253,7 @@ describe('S11-6/S11-7 relay activeEpoch transaction', () => {
     const fixture = coordinatorFixture(async () => relaySession(1))
     await fixture.coordinator.startMeeting('meeting-topup', relayAttempt('en'))
     const stt = await fixture.coordinator.sttProvider.start({
+      language: 'hi',
       sampleRate: 16_000,
       channel: 'remote',
       onEvent: vi.fn(),
@@ -1205,6 +1296,7 @@ describe('S11-6/S11-7 relay activeEpoch transaction', () => {
     fixture.clients[0]!.ready()
     await starting
     const oldStt = await fixture.coordinator.sttProvider.start({
+      language: 'hi',
       sampleRate: 16_000,
       channel: 'remote',
       onEvent: vi.fn(),
@@ -1236,6 +1328,7 @@ describe('S11-6/S11-7 relay activeEpoch transaction', () => {
     fixture.clients[0]!.ready()
     await starting
     const stt = await fixture.coordinator.sttProvider.start({
+      language: 'hi',
       sampleRate: 16_000,
       channel: 'remote',
       onEvent: vi.fn(),
@@ -1454,6 +1547,7 @@ describe('S66-3 AsyncAPI degraded: 上限/予約失敗は入場後blockerへ、r
     await fixture.coordinator.startMeeting('meeting-degraded', relayAttempt('zh-Hans'))
     const onError = vi.fn()
     const stt = await fixture.coordinator.sttProvider.start({
+      language: 'hi',
       sampleRate: 16_000, channel: 'remote', onEvent: vi.fn(), onError
     })
     stt.sendAudio(Buffer.from('before'))
