@@ -44,6 +44,8 @@ export interface AccountBillingSurfaceProps {
   returnFocusRef?: RefObject<HTMLElement | null>
   /** S70: a tip nudge opens the sheet on 応援. */
   initialPurchaseKind?: 'tickets' | 'support'
+  /** Corporate use is an inquiry (lead), not a plan. */
+  onCorporateInquiry?(): void
 }
 
 interface StatusCopy {
@@ -176,7 +178,8 @@ export function AccountBillingSurface({
   onOpenLegalDocument,
   onClose,
   returnFocusRef,
-  initialPurchaseKind = 'tickets'
+  initialPurchaseKind = 'tickets',
+  onCorporateInquiry
 }: AccountBillingSurfaceProps): React.JSX.Element {
   const uiLanguage = useUiLanguage()
   const t = uiLanguage.text
@@ -333,15 +336,6 @@ export function AccountBillingSurface({
             {currentPricing
               ? <div className="current-pricing-preview" data-pricing-policy={currentPricing.policyVersion}>
                 <div className="pricing-plan-grid">
-                  <article>
-                    <div><strong>{t('端末内', 'On-device')}</strong></div>
-                    <p><b aria-label={t('無料', 'Free')}>¥0</b></p>
-                    <ul>
-                      <li>{currentPricing.local.allowance.kind === 'unlimited'
-                        ? t('文字起こし・翻訳・議事録を無制限に', 'Transcription, translation, and minutes without limits')
-                        : t('月{0}時間まで', 'Up to {0} hours per month', { 0: currentPricing.local.allowance.hours })}</li>
-                    </ul>
-                  </article>
                   <article className="is-recommended">
                     <div><strong>{t('Boostチケット', 'Boost ticket')}</strong><small>{t('クラウド', 'Cloud')}</small></div>
                     <p><b aria-label={formatJpy(currentPricing.boost.ticketPriceJpy, locale).accessible}>{formatJpy(currentPricing.boost.ticketPriceJpy, locale).visual}</b><span>{t(' / 枚（税込）', ' / ticket (tax included)')}</span></p>
@@ -358,7 +352,17 @@ export function AccountBillingSurface({
                       <li>{t('1回でも、毎月でも。残高にはなりません。', 'Once or monthly. It does not add balance.')}</li>
                     </ul>
                   </article>
+                  <article className="pricing-ask" data-pricing-ask="corporate">
+                    <div><strong>{t('法人でのご利用', 'For organizations')}</strong></div>
+                    <p><b>{t('お問い合わせ', 'Ask us')}</b></p>
+                    <ul>
+                      <li>{t('このアプリは個人利用向けです。', 'This app is for personal use.')}</li>
+                      <li>{t('社内導入や議事録システムの構築は、ご相談ください。', 'For company rollouts or a minutes system built for you, get in touch.')}</li>
+                    </ul>
+                    {onCorporateInquiry && <button type="button" className="link pricing-ask-action" onClick={onCorporateInquiry}>{t('法人利用のお問い合わせ', 'Contact us about organizational use')}</button>}
+                  </article>
                 </div>
+                <p className="pricing-hint">{t('文字起こし・翻訳・議事録は、このMacの中で無料で使えます。', 'Transcription, translation, and minutes run free on this Mac.')}</p>
                 <div className="pricing-purchase" data-billing-purchase-kind={purchaseKind}>
                   <div className="pricing-interval pricing-purchase-kind" role="group" aria-label={t('買うもの', 'What to buy')}>
                     <button type="button" aria-pressed={purchaseKind === 'tickets'} onClick={() => setPurchaseKind('tickets')}>{t('チケット', 'Tickets')}</button>

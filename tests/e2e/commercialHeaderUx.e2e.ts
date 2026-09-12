@@ -244,7 +244,7 @@ test("Commercial UI preview exposes Cloud, simultaneous delivery and mode-aware 
     const pricing = page.getByRole('dialog', { name: '料金と利用状況' })
     await expect(pricing.getByRole('heading', { name: '料金プラン', exact: true })).toBeVisible()
     // owner-9 (S68): free on-device, 1,000 JPY Boost tickets, customer-set top-up and support, cumulative perks
-    await expect(pricing.getByText('端末内', { exact: true })).toBeVisible()
+    await expect(pricing.getByText('法人でのご利用', { exact: true })).toBeVisible()
     await expect(pricing.getByText('Boostチケット', { exact: true })).toBeVisible()
     await expect(pricing.getByLabel('1,000円', { exact: true })).toBeVisible()
     await expect(pricing.getByText('投げ銭', { exact: true }).first()).toBeVisible()

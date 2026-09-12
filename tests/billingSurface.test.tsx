@@ -123,8 +123,10 @@ describe('T103 Phase B shared AccountBillingSurface', () => {
     expect(screen.getByText('逐次通訳 約50分')).toBeVisible()
     expect(screen.getByText('同時通訳 約33分')).toBeVisible()
     const priceCard = screen.getByRole('heading', { name: '料金プラン' }).closest('section')!
-    expect(within(priceCard).getByText('端末内')).toBeVisible()
-    expect(within(priceCard).getByText('文字起こし・翻訳・議事録を無制限に')).toBeVisible()
+    expect(within(priceCard).queryByText('端末内')).toBeNull()
+    expect(within(priceCard).getByText(/このMacの中で無料で使えます/u)).toBeVisible()
+    expect(within(priceCard).getByText('法人でのご利用')).toBeVisible()
+    expect(within(priceCard).getByText(/個人利用向けです/u)).toBeVisible()
     expect(within(priceCard).getByText('Boostチケット')).toBeVisible()
     expect(within(priceCard).getByLabelText('1,000円')).toBeVisible()
     expect(within(priceCard).getByText(/同時通訳をオンにしている時間で約1時間/u)).toBeVisible()

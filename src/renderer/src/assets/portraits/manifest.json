@@ -1,0 +1,4 @@
+{
+  "note": "key -> {file, source, license, eyes:[[x,y],[x,y]] as 0-1 fractions}. Filled when owner approves downloads.",
+  "portraits": {}
+}

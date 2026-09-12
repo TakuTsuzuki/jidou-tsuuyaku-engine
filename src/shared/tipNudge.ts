@@ -1,7 +1,7 @@
 /**
- * S70: the tip nudge ("おねだり"). Owner concept 2026-09-12: the app is free; after a quiet first
- * month, people who have never paid get a charming one-liner asking for a tip — never during a
- * meeting, only at a pause, closable in one click, rotating through many patterns. Boost users and
+ * S70: the tip nudge ("おねだり"). Owner concept 2026-09-12: the app is free; people who have never
+ * paid get one charming line a day, from day one, at a pause (launch / meeting end / minutes) — never
+ * during a meeting, closable in one click, rotating through 100+ patterns (kuso-kora quotes, cats, a game). Boost users and
  * recent supporters are never asked. Personal and Commercial share this logic (no edition branch).
  * Pure: facts in, decision out. Persistence and moments live in the renderer.
  */
@@ -21,41 +21,60 @@ export interface TipNudgeFacts {
   readonly shownCount: number
   readonly meetingActive: boolean
   readonly moment: TipNudgeMoment
-  /** Owner 2026-09-12: paying reveals a checkbox; default after payment = off (gratitude window), 'on' = keep reading, 'off' = never. */
+  /** Paying reveals a checkbox. 'default' = quiet for the gratitude window, then back; 'on' = keep reading; 'off' = never again (any payment unlocks the right to switch it off for good — owner design 2026-09-12: someone who paid to make it stop must be able to). */
   readonly optIn: 'default' | 'on' | 'off'
+  /** Owner 2026-09-12 rev3: monthly supporters are never asked; ≥ ¥5,000 cumulative may switch it off for good. */
+  readonly monthlySupportActive: boolean
+  readonly cumulativePaidJpy: number
+  /** Owner 2026-09-12 rev4: not a stranger's joke — the first line waits until the person has finished a couple of meetings. */
+  readonly completedMeetings: number
 }
 
 export const TIP_NUDGE_RULES = {
-  quietDaysAfterInstall: 30,
+  /** Owner 2026-09-12 (rev 2): no quiet month — free users get one a day, at launch. */
+  quietDaysAfterInstall: 0,
+  /** rev4: first contact only after this many finished meetings (value received first). */
+  minCompletedMeetings: 2,
   /** A supporter is left alone for this long after paying anything ("100円で1年" gets asked again after this). */
   gratitudeDaysAfterPayment: 180,
   /** Ticket buyers are Boost users: leave them alone for this long after the last ticket. */
   boostGraceDays: 90,
   snoozeDays: 14,
-  /** Gentle at first, then a little more often (never more than once a day). */
-  intervalDays: (shownCount: number): number => (shownCount < 3 ? 7 : shownCount < 10 ? 3 : 1)
+  /** Once a day, every day (the variety is the point; the × is the mercy). */
+  intervalDays: (_shownCount: number): number => 1
 } as const
 
 const DAY_MS = 86_400_000
 
 export type TipNudgeDecision =
-  | { readonly kind: 'quiet'; readonly reason: 'meeting' | 'first_month' | 'opted_out' | 'boost_user' | 'recent_supporter' | 'snoozed' | 'too_soon' }
+  | { readonly kind: 'quiet'; readonly reason: 'meeting' | 'first_month' | 'stranger' | 'opted_out' | 'monthly_supporter' | 'boost_user' | 'recent_supporter' | 'snoozed' | 'too_soon' }
   | { readonly kind: 'show'; readonly pattern: TipNudgePattern; readonly index: number }
 
 export function decideTipNudge(facts: TipNudgeFacts, patterns: readonly TipNudgePattern[] = TIP_NUDGE_PATTERNS): TipNudgeDecision {
   const days = (since: number): number => (facts.nowMs - since) / DAY_MS
   if (facts.meetingActive) return { kind: 'quiet', reason: 'meeting' }
   if (days(facts.installedAtMs) < TIP_NUDGE_RULES.quietDaysAfterInstall) return { kind: 'quiet', reason: 'first_month' }
-  if (facts.optIn === 'off') return { kind: 'quiet', reason: 'opted_out' }
+  if (facts.completedMeetings < TIP_NUDGE_RULES.minCompletedMeetings) return { kind: 'quiet', reason: 'stranger' }
   if (facts.optIn !== 'on') {
-    if (facts.lastTicketAtMs !== null && days(facts.lastTicketAtMs) < TIP_NUDGE_RULES.boostGraceDays) return { kind: 'quiet', reason: 'boost_user' }
+    if (facts.monthlySupportActive) return { kind: 'quiet', reason: 'monthly_supporter' }
+    const hasPaid = facts.lastPaidAtMs !== null || facts.lastTicketAtMs !== null
+    if (facts.optIn === 'off' && hasPaid) return { kind: 'quiet', reason: 'opted_out' }
     if (facts.lastPaidAtMs !== null && days(facts.lastPaidAtMs) < TIP_NUDGE_RULES.gratitudeDaysAfterPayment) return { kind: 'quiet', reason: 'recent_supporter' }
+    if (facts.lastTicketAtMs !== null && days(facts.lastTicketAtMs) < TIP_NUDGE_RULES.boostGraceDays) return { kind: 'quiet', reason: 'boost_user' }
   }
   if (facts.snoozedUntilMs !== null && facts.nowMs < facts.snoozedUntilMs) return { kind: 'quiet', reason: 'snoozed' }
   if (facts.lastShownAtMs !== null && days(facts.lastShownAtMs) < TIP_NUDGE_RULES.intervalDays(facts.shownCount)) return { kind: 'quiet', reason: 'too_soon' }
-  const eligible = patterns.filter((p) => p.moments === undefined || p.moments.includes(facts.moment))
-  const pool = eligible.length > 0 ? eligible : patterns
-  const index = facts.shownCount % pool.length
+  // Story arc: sincere first (3 shows), then polite-but-noticed (3 shows), then every trick in the book.
+  const stage: 0 | 1 | 2 = facts.shownCount < 3 ? 0 : facts.shownCount < 6 ? 1 : 2
+  const staged = patterns.filter((p) => (p.stage ?? 2) === stage)
+  const arc = staged.length > 0 ? staged : patterns.filter((p) => (p.stage ?? 2) === 2)
+  const eligible = arc.filter((p) => p.moments === undefined || p.moments.includes(facts.moment))
+  // Right after a meeting, favour play (games, the dating-sim coffee); at launch, favour the light greeting (quotes, cats). Only once the arc reached stage 2.
+  const playful = (p: TipNudgePattern): boolean => p.pose === 'game' || p.pose === 'galge'
+  const preferred = stage < 2 ? eligible : facts.moment === 'meeting_ended' ? eligible.filter(playful) : eligible.filter((p) => !playful(p))
+  const pool = preferred.length > 0 ? preferred : eligible.length > 0 ? eligible : arc
+  const offset = stage === 0 ? facts.shownCount : stage === 1 ? facts.shownCount - 3 : facts.shownCount - 6
+  const index = offset % pool.length
   return { kind: 'show', pattern: pool[index]!, index }
 }
 
@@ -63,7 +82,8 @@ export function snoozeUntil(nowMs: number): number {
   return nowMs + TIP_NUDGE_RULES.snoozeDays * DAY_MS
 }
 
-/** The opt-in checkbox exists only once the person has paid something. */
+/** The checkbox exists only once the person has paid something. */
 export function tipNudgeOptInAvailable(lastPaidAtMs: number | null, lastTicketAtMs: number | null): boolean {
   return lastPaidAtMs !== null || lastTicketAtMs !== null
 }
+

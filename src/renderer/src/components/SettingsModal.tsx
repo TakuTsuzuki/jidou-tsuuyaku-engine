@@ -330,7 +330,9 @@ export function SettingsModal({
                         checked={record.optIn === 'on'}
                         onChange={(event) => { writeTipNudgeRecord({ ...record, optIn: event.target.checked ? 'on' : 'off' }); setTipNudgeOptIn(event.target.checked) }}
                       />
-                      <span>{t('おねだりを表示する', 'Show the little requests for support')}<small>{t('応援ありがとうございます。もう出しませんが、読みたい方はオンに。', 'Thank you for your support. They stay off now, unless you like reading them.')}</small></span>
+                      <span>{t('おねだりを表示する', 'Show the little requests for support')}<small>{record.optIn === 'off'
+                        ? t('ご支援ありがとうございます。オフのままなら、もう出ません。', 'Thank you for your support. Left off, they never return.')
+                        : t('応援ありがとうございます。半年ほど静かにして、そのあと時々また来ます。読みたい方はオン、もう要らない方はオフに。', 'Thank you for your support. Quiet for about six months, then an occasional visit. On to keep reading, off to end them for good.')}</small></span>
                     </label>
                   })()}
                   <label className="privacy-toggle boost-confirm-setting">

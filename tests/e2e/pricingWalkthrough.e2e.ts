@@ -86,7 +86,7 @@ test('owner-9 pricing walkthrough captures', async () => {
 
     // S70: the tip nudge appears at a pause once the quiet month has passed (simulated by a 60-day-old record)
     const seed = (shown: number) => page.evaluate((count) => {
-      window.localStorage.setItem('jido.tipNudge.v1', JSON.stringify({ installedAtMs: Date.now() - 60 * 86_400_000, lastPaidAtMs: null, lastTicketAtMs: null, lastShownAtMs: null, snoozedUntilMs: null, shownCount: count, dismissedCount: 0, optIn: 'default' }))
+      window.localStorage.setItem('jido.tipNudge.v1', JSON.stringify({ installedAtMs: Date.now() - 60 * 86_400_000, lastPaidAtMs: null, lastTicketAtMs: null, lastShownAtMs: null, snoozedUntilMs: null, shownCount: count, dismissedCount: 0, optIn: 'default', completedMeetings: 3 }))
     }, shown)
     await seed(0)
     await page.reload()
@@ -95,12 +95,25 @@ test('owner-9 pricing walkthrough captures', async () => {
     await shot(page, '09-tip-nudge-1')
     await page.locator('[data-tip-nudge]').getByRole('button', { name: 'また今度' }).click()
     await expect(page.locator('[data-tip-nudge]')).toHaveCount(0)
-    for (const count of [1, 2, 3]) {
+    for (const count of [3, 6, 7, 8, 100]) {
       await seed(count)
       await page.reload()
       await expect(page.locator('[data-tip-nudge]')).toBeVisible({ timeout: 15_000 })
-      await shot(page, `${9 + count}-tip-nudge-${count + 1}`)
+      await shot(page, `1${[3, 6, 7, 8, 100].indexOf(count)}-tip-nudge-${count + 1}`)
     }
+    for (const [i, id] of ['game-catch', 'galge-coffee'].entries()) {
+      await seed(9)
+      await page.evaluate((force) => window.localStorage.setItem('jido.tipNudge.force', force), id)
+      await page.reload()
+      await expect(page.locator(`[data-tip-nudge="${id}"]`)).toBeVisible({ timeout: 15_000 })
+      if (id === 'game-catch') await page.locator('.tip-game').click({ position: { x: 120, y: 60 } })
+      await shot(page, `2${i}-tip-${id}`)
+      await page.locator('[data-tip-nudge] .tip-nudge-close').click()
+    }
+    await expect(page.locator('[data-tip-nudge]')).toHaveCount(0)
+    await seed(1)
+    await page.reload()
+    await expect(page.locator('[data-tip-nudge]')).toBeVisible({ timeout: 15_000 })
     await page.locator('[data-tip-nudge]').getByRole('button', { name: '300円から応援する' }).click()
     const tipSheet = page.getByRole('dialog', { name: '料金と利用状況' })
     await expect(tipSheet.getByRole('button', { name: '投げ銭' })).toHaveAttribute('aria-pressed', 'true')
@@ -109,7 +122,7 @@ test('owner-9 pricing walkthrough captures', async () => {
 
     // After a payment the General settings show the opt-in checkbox (off by default)
     await page.evaluate(() => {
-      window.localStorage.setItem('jido.tipNudge.v1', JSON.stringify({ installedAtMs: Date.now() - 60 * 86_400_000, lastPaidAtMs: Date.now() - 86_400_000, lastTicketAtMs: null, lastShownAtMs: null, snoozedUntilMs: null, shownCount: 4, dismissedCount: 1, optIn: 'default' }))
+      window.localStorage.setItem('jido.tipNudge.v1', JSON.stringify({ installedAtMs: Date.now() - 60 * 86_400_000, lastPaidAtMs: Date.now() - 86_400_000, lastTicketAtMs: null, lastShownAtMs: null, snoozedUntilMs: null, shownCount: 4, dismissedCount: 1, optIn: 'default', completedMeetings: 3, cumulativePaidJpy: 550 }))
     })
     await page.reload()
     await expect(page.locator('.headerbar')).toBeVisible()

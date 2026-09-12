@@ -7,37 +7,63 @@ import { legalCopyViolations } from '../src/shared/billing/flexiblePricing'
 const DAY = 86_400_000
 const base = (over: Partial<TipNudgeFacts> = {}): TipNudgeFacts => ({
   nowMs: 100 * DAY, installedAtMs: 0, lastPaidAtMs: null, lastTicketAtMs: null, lastShownAtMs: null, snoozedUntilMs: null,
-  shownCount: 0, meetingActive: false, moment: 'app_opened', optIn: 'default', ...over
+  shownCount: 0, meetingActive: false, moment: 'app_opened', optIn: 'default', monthlySupportActive: false, cumulativePaidJpy: 0, completedMeetings: 3, ...over
 })
 
 describe('S70-1 おねだりは会議を邪魔せず、最初の1か月は黙り、払った人には来ない', () => {
   it('会議中は絶対に出ない', () => {
     expect(decideTipNudge(base({ meetingActive: true }))).toEqual({ kind: 'quiet', reason: 'meeting' })
   })
-  it('導入から30日は黙る', () => {
-    expect(decideTipNudge(base({ nowMs: 29 * DAY }))).toEqual({ kind: 'quiet', reason: 'first_month' })
-    expect(decideTipNudge(base({ nowMs: 30 * DAY })).kind).toBe('show')
+  it('黙る月は無いが、会議を2回終えるまでは他人扱いで出ない(価値を受け取ってから)', () => {
+    expect(decideTipNudge(base({ nowMs: 0 })).kind).toBe('show')
+    expect(TIP_NUDGE_RULES.quietDaysAfterInstall).toBe(0)
+    expect(decideTipNudge(base({ completedMeetings: 0 }))).toEqual({ kind: 'quiet', reason: 'stranger' })
+    expect(decideTipNudge(base({ completedMeetings: 1 }))).toEqual({ kind: 'quiet', reason: 'stranger' })
+    expect(decideTipNudge(base({ completedMeetings: 2 })).kind).toBe('show')
+  })
+  it('経緯が見える: 最初の3回は真面目、次の3回は丁寧に経緯をにじませ、7回目に「手を変えました」と白状してからあの手この手', () => {
+    const at = (n: number) => { const d = decideTipNudge(base({ shownCount: n })); return d.kind === 'show' ? d.pattern : null }
+    expect(at(0)!.id).toBe('sincere-coffee'); expect(at(1)!.id).toBe('sincere-free'); expect(at(2)!.id).toBe('sincere-hitori')
+    expect(at(3)!.id).toBe('polite-senjitsu'); expect(at(5)!.id).toBe('polite-kaeru')
+    expect(at(6)!.id).toBe('bridge-anote')
+    expect(at(7)!.pose).toBe('quote')
+  })
+  it('会議直後は遊び(ゲーム・ギャルゲー)、起動時は挨拶(名言・猫)を優先する(あの手この手の段階で)', () => {
+    for (let i = 6; i < 18; i++) {
+      const after = decideTipNudge(base({ shownCount: i, moment: 'meeting_ended' }))
+      expect(after.kind === 'show' && (after.pattern.pose === 'game' || after.pattern.pose === 'galge')).toBe(true)
+      const launch = decideTipNudge(base({ shownCount: i, moment: 'app_opened' }))
+      expect(launch.kind === 'show' && launch.pattern.pose !== 'game' && launch.pattern.pose !== 'galge').toBe(true)
+    }
   })
   it('Boostチケットを90日以内に買った人と180日以内に何か払った人には来ない。100円で1年使った人にはまた来る', () => {
     expect(decideTipNudge(base({ lastTicketAtMs: 90 * DAY }))).toEqual({ kind: 'quiet', reason: 'boost_user' })
     expect(decideTipNudge(base({ lastPaidAtMs: 0 }))).toEqual({ kind: 'quiet', reason: 'recent_supporter' })
     expect(decideTipNudge(base({ nowMs: 400 * DAY, lastPaidAtMs: 30 * DAY })).kind).toBe('show')
   })
-  it('払った人はチェックで止められ(off)、読みたい人はオン(on)で支払い後も出る', () => {
+  it('一度払うと半年黙り、その後また来る。毎月の支援者にはずっと来ない。払った人はオフを恒久にできる。読みたい人はオンで出る', () => {
+    expect(decideTipNudge(base({ lastPaidAtMs: 100 * DAY - 10 * DAY, cumulativePaidJpy: 300 }))).toEqual({ kind: 'quiet', reason: 'recent_supporter' })
+    expect(decideTipNudge(base({ nowMs: 400 * DAY, lastPaidAtMs: 100 * DAY, cumulativePaidJpy: 300 })).kind).toBe('show')
+    // any payment unlocks a permanent off: someone who paid to make it stop can make it stop
+    expect(decideTipNudge(base({ nowMs: 400 * DAY, lastPaidAtMs: 100 * DAY, cumulativePaidJpy: 300, optIn: 'off' }))).toEqual({ kind: 'quiet', reason: 'opted_out' })
+    // without any payment there is no off switch: 'off' is ignored
+    expect(decideTipNudge(base({ optIn: 'off' })).kind).toBe('show')
+    expect(decideTipNudge(base({ nowMs: 400 * DAY, lastPaidAtMs: 100 * DAY, monthlySupportActive: true }))).toEqual({ kind: 'quiet', reason: 'monthly_supporter' })
     expect(decideTipNudge(base({ lastPaidAtMs: 0, optIn: 'off' }))).toEqual({ kind: 'quiet', reason: 'opted_out' })
+    expect(decideTipNudge(base({ lastTicketAtMs: 0, optIn: 'off' }))).toEqual({ kind: 'quiet', reason: 'opted_out' })
     expect(decideTipNudge(base({ lastPaidAtMs: 99 * DAY, lastTicketAtMs: 99 * DAY, optIn: 'on' })).kind).toBe('show')
     expect(decideTipNudge(base({ meetingActive: true, optIn: 'on' }))).toEqual({ kind: 'quiet', reason: 'meeting' })
   })
-  it('「また今度」は14日黙り、間隔は7日→3日→1日と少しずつ詰まる', () => {
+  it('「また今度」は14日黙り、間隔は毎日1回', () => {
     expect(decideTipNudge(base({ snoozedUntilMs: snoozeUntil(100 * DAY - DAY) }))).toEqual({ kind: 'quiet', reason: 'snoozed' })
-    expect(TIP_NUDGE_RULES.intervalDays(0)).toBe(7); expect(TIP_NUDGE_RULES.intervalDays(5)).toBe(3); expect(TIP_NUDGE_RULES.intervalDays(12)).toBe(1)
-    expect(decideTipNudge(base({ lastShownAtMs: 98 * DAY, shownCount: 1 }))).toEqual({ kind: 'quiet', reason: 'too_soon' })
-    expect(decideTipNudge(base({ lastShownAtMs: 98 * DAY, shownCount: 12 })).kind).toBe('show')
+    expect(TIP_NUDGE_RULES.intervalDays(0)).toBe(1); expect(TIP_NUDGE_RULES.intervalDays(12)).toBe(1)
+    expect(decideTipNudge(base({ lastShownAtMs: 100 * DAY - DAY / 2, shownCount: 1 }))).toEqual({ kind: 'quiet', reason: 'too_soon' })
+    expect(decideTipNudge(base({ lastShownAtMs: 99 * DAY, shownCount: 12 })).kind).toBe('show')
   })
   it('文言は回り持ちで、会議直後だけの文言は起動時には出ない', () => {
     const first = decideTipNudge(base({ shownCount: 0 })); const second = decideTipNudge(base({ shownCount: 1 }))
     expect(first.kind === 'show' && second.kind === 'show' && first.pattern.id !== second.pattern.id).toBe(true)
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < 120; i++) {
       const d = decideTipNudge(base({ shownCount: i, moment: 'app_opened' }))
       expect(d.kind).toBe('show')
       if (d.kind === 'show' && d.pattern.moments) expect(d.pattern.moments).toContain('app_opened')
@@ -49,12 +75,20 @@ describe('S70-2 文言は言語ごとの書き下ろし: 各言語12本以上、
   it('12言語すべてに固有の文言集があり、id一意、1本1呼吸', () => {
     for (const language of UI_LANGUAGES) {
       const patterns = TIP_NUDGE_PATTERNS_BY_LANGUAGE[language]
-      expect(patterns.length, language).toBeGreaterThanOrEqual(14)
-      expect(patterns.filter((p) => p.pose === 'quote').length, language).toBeGreaterThanOrEqual(2)
+      expect(patterns.length, language).toBeGreaterThanOrEqual(language === 'ja' ? 100 : 14)
+      expect(patterns.filter((p) => p.pose === 'quote').length, language).toBeGreaterThanOrEqual(language === 'ja' ? 60 : 2)
+      if (language === 'ja') {
+        expect(patterns.filter((p) => p.pose === 'cat').length).toBeGreaterThanOrEqual(10)
+        expect(patterns.filter((p) => p.pose === 'game').length).toBeGreaterThanOrEqual(5)
+        expect(patterns.filter((p) => p.pose === 'galge').length).toBeGreaterThanOrEqual(3)
+        for (const p of patterns) if (p.pose === 'game') expect(p.game, p.id).toBeTruthy()
+        for (const p of patterns) expect(p.text, `${language}:${p.id}`).not.toMatch(/寄付|贈与|プレゼント|景品/u)
+        for (const p of patterns) if (p.pose === 'quote') expect(p.portrait, `${language}:${p.id}`).toBeTruthy()
+      }
       expect(new Set(patterns.map((p) => p.id)).size, language).toBe(patterns.length)
       for (const p of patterns) {
         const cjk = language === 'ja' || language === 'zh-Hans' || language === 'ko'
-        expect(p.text.length, `${language}:${p.id}`).toBeLessThanOrEqual(p.pose === 'quote' ? (cjk ? 90 : 160) : (cjk ? 60 : 130))
+        expect(p.text.length, `${language}:${p.id}`).toBeLessThanOrEqual(p.pose === 'quote' || p.pose === 'galge' ? (cjk ? 90 : 160) : (cjk ? 70 : 130))
         if (p.pose === 'quote') expect(p.figure, `${language}:${p.id}`).toBeTruthy()
         expect(p.text, `${language}:${p.id}`).not.toMatch(/Apple|Whisper|OpenAI|GPT|relay|kakigori|かき氷/iu)
         expect(legalCopyViolations(p.text), `${language}:${p.id}`).toEqual([])

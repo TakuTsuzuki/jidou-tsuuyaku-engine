@@ -48,9 +48,9 @@ import { LanguagePreferenceNotices } from './components/language/LanguagePrefere
 import { createEditionBillingGateway } from '@edition/renderer'
 import { AccountBillingSurface } from './billing/AccountBillingSurface'
 import { TipNudge } from './components/TipNudge'
-import { decideTipNudge, snoozeUntil, type TipNudgeMoment } from '@shared/tipNudge'
+import { decideTipNudge, snoozeUntil, type TipNudgeFacts, type TipNudgeMoment } from '@shared/tipNudge'
 import { tipNudgePatternsFor } from '@shared/tipNudgeCopy'
-import { readTipNudgeRecord, writeTipNudgeRecord } from './tipNudgeStore'
+import { readTipNudgeRecord, takeTipNudgeForce, writeTipNudgeRecord } from './tipNudgeStore'
 import {
   billingStateSyncEvent,
   dispatchBillingEvent,
@@ -572,26 +572,36 @@ export function App(): React.JSX.Element {
   }, [dispatchBilling, retryBillingSnapshot])
 
   // S70: the tip nudge. Evaluated only at pauses (app opened, meeting ended, minutes opened); never during a meeting.
-  const [tipNudgeIndex, setTipNudgeIndex] = useState<number | null>(null)
+  // The facts that produced the current nudge; the pattern itself is re-derived at render for the current UI language.
+  const [tipNudgeFacts, setTipNudgeFacts] = useState<TipNudgeFacts | null>(null)
+  const [tipNudgeForcedId, setTipNudgeForcedId] = useState<string | null>(null)
   const [tipSupportIntent, setTipSupportIntent] = useState(false)
   const tipListeningRef = useRef(false)
   const tipViewingRef = useRef(false)
   const evaluateTipNudge = useCallback((moment: TipNudgeMoment, meetingActive: boolean) => {
     const now = Date.now()
     const record = readTipNudgeRecord(now)
-    const decision = decideTipNudge({
+    const facts: TipNudgeFacts = {
       nowMs: now, installedAtMs: record.installedAtMs, lastPaidAtMs: record.lastPaidAtMs, lastTicketAtMs: record.lastTicketAtMs,
-      lastShownAtMs: record.lastShownAtMs, snoozedUntilMs: record.snoozedUntilMs, shownCount: record.shownCount, meetingActive, moment, optIn: record.optIn
-    }, tipNudgePatternsFor(uiLanguage.language))
-    if (decision.kind !== 'show') return
+      lastShownAtMs: record.lastShownAtMs, snoozedUntilMs: record.snoozedUntilMs, shownCount: record.shownCount, meetingActive, moment, optIn: record.optIn,
+      monthlySupportActive: record.monthlySupportActive, cumulativePaidJpy: record.cumulativePaidJpy, completedMeetings: record.completedMeetings
+    }
+    const forced = takeTipNudgeForce()
+    if (forced !== null) { setTipNudgeForcedId(forced); setTipNudgeFacts(facts); return }
+    if (decideTipNudge(facts).kind !== 'show') return
     writeTipNudgeRecord({ ...record, lastShownAtMs: now, shownCount: record.shownCount + 1 })
-    setTipNudgeIndex(decision.index)
-  }, [uiLanguage.language])
+    setTipNudgeForcedId(null)
+    setTipNudgeFacts(facts)
+  }, [])
   useEffect(() => {
     if (!status) return
     const wasListening = tipListeningRef.current
     tipListeningRef.current = listening
-    if (wasListening && !listening) evaluateTipNudge('meeting_ended', false)
+    if (wasListening && !listening) {
+      const record = readTipNudgeRecord(Date.now())
+      writeTipNudgeRecord({ ...record, completedMeetings: record.completedMeetings + 1 })
+      evaluateTipNudge('meeting_ended', false)
+    }
   }, [status, listening, evaluateTipNudge])
   useEffect(() => {
     const wasViewing = tipViewingRef.current
@@ -609,10 +619,13 @@ export function App(): React.JSX.Element {
     const now = Date.now()
     const record = readTipNudgeRecord(now)
     writeTipNudgeRecord({ ...record, dismissedCount: record.dismissedCount + 1, snoozedUntilMs: snooze ? snoozeUntil(now) : record.snoozedUntilMs })
-    setTipNudgeIndex(null)
+    setTipNudgeFacts(null)
+    setTipNudgeForcedId(null)
   }, [])
   const tipNudgePatterns = tipNudgePatternsFor(uiLanguage.language)
-  const tipNudge = tipNudgeIndex === null ? null : tipNudgePatterns[tipNudgeIndex % tipNudgePatterns.length] ?? null
+  const tipNudge = tipNudgeFacts === null ? null
+    : tipNudgeForcedId !== null ? tipNudgePatterns.find((p) => p.id === tipNudgeForcedId) ?? null
+    : (() => { const d = decideTipNudge(tipNudgeFacts, tipNudgePatterns); return d.kind === 'show' ? d.pattern : null })()
 
   const closeBilling = useCallback(() => {
     setTipSupportIntent(false)
@@ -1405,7 +1418,7 @@ export function App(): React.JSX.Element {
       )}
       {tipNudge && !listening && billingState.surface === 'closed' && !showSettings && (
         <TipNudge pattern={tipNudge} onClose={() => dismissTipNudge(false)} onLater={() => dismissTipNudge(true)}
-          onSupport={() => { setTipNudgeIndex(null); setTipSupportIntent(true); void openBilling('banner') }} />
+          onSupport={() => { setTipNudgeFacts(null); setTipNudgeForcedId(null); setTipSupportIntent(true); void openBilling('banner') }} />
       )}
       {billingState.surface !== 'closed' && (
         <div className={`billing-sheet-backdrop ${billingState.surface === 'open_recovery' ? 'is-recovery' : 'is-decision'}`} onMouseDown={(event) => {
@@ -1424,6 +1437,7 @@ export function App(): React.JSX.Element {
             meetingActive={listening}
             runway={commercialRunway}
             initialPurchaseKind={tipSupportIntent ? 'support' : 'tickets'}
+            onCorporateInquiry={() => { closeBilling(); openSettingsModal('consent') }}
             onPurchaseAction={() => {
               preparePurchase()
               return billingGatewayRef.current.beginPurchase()
