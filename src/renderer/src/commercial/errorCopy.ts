@@ -10,6 +10,7 @@ export interface ErrorCopyEntry {
 export const V1_COMMERCIAL_ERROR_CODES = [
   'quota_exhausted',
   'insufficient_balance',
+  'supplier_paused',
   'consent_required',
   'not_entitled',
   'frozen',
@@ -27,6 +28,7 @@ export const V1_COMMERCIAL_ERROR_CODES = [
 export const ERROR_COPY_MAP: Record<(typeof V1_COMMERCIAL_ERROR_CODES)[number], ErrorCopyEntry> = {
   quota_exhausted: { title: '残高が不足しています', action: '利用時間を追加するか、端末内処理を使ってください。', retryable: false },
   insufficient_balance: { title: '残高が不足しています', action: '利用時間を追加するか、端末内処理を使ってください。', retryable: false },
+  supplier_paused: { title: 'クラウド処理は提供元の都合で一時停止中です', action: '端末内処理で続けます。お支払いは不要です。しばらくして再度お試しください。', retryable: true },
   consent_required: { title: '同意が必要です', action: '現在の利用条件を確認し、同意してください。', retryable: false },
   not_entitled: { title: 'ご利用中のプランがありません', action: '利用時間を追加してください。', retryable: false },
   frozen: { title: 'アカウントが停止されています', action: 'サポートへお問い合わせください。', retryable: false },
@@ -50,6 +52,7 @@ const fallback: ErrorCopyEntry = {
 const ERROR_COPY_EN: Record<keyof typeof ERROR_COPY_MAP, Pick<ErrorCopyEntry, 'title' | 'action'>> = {
   quota_exhausted: { title: 'Insufficient balance', action: 'Add time or use on-device processing.' },
   insufficient_balance: { title: 'Insufficient balance', action: 'Add time or use on-device processing.' },
+  supplier_paused: { title: 'Cloud processing is paused by its provider', action: 'Continuing on-device. Nothing to buy; try again later.' },
   consent_required: { title: 'Consent required', action: 'Review and accept the current terms.' },
   not_entitled: { title: 'No active plan', action: 'Add time to continue.' },
   frozen: { title: 'Account suspended', action: 'Contact support.' },

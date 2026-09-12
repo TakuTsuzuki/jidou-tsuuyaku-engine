@@ -204,6 +204,7 @@ const errorCode = (value: unknown): CommercialErrorCode => {
   const known = new Set<CommercialErrorCode>([
     'quota_exhausted',
     'insufficient_balance',
+    'supplier_paused',
     'consent_required',
     'not_entitled',
     'frozen',

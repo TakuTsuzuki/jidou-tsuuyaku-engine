@@ -93,6 +93,8 @@ export interface CommercialConsentRequirement {
 export type CommercialErrorCode =
   | 'quota_exhausted'
   | 'insufficient_balance'
+  /** 402 v2-draft (server a87ffea4): the supply side (developer-funded product) is paused. Not a customer funding problem → no purchase CTA. */
+  | 'supplier_paused'
   | 'consent_required'
   | 'not_entitled'
   | 'frozen'

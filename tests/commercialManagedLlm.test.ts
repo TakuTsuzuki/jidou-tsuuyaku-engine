@@ -203,6 +203,7 @@ describe('Commercial metered minutes LLM (S39-10 / S67-3)', () => {
 
   it.each([
     [402, 'insufficient_balance', 'quota_exhausted'],
+    [402, 'supplier_paused', 'provider_unavailable'],
     [403, 'account_frozen', 'account_blocked'],
     [400, 'invalid_request_error', 'provider_unavailable'],
     [429, 'rate_limited', 'minutes_unavailable'],

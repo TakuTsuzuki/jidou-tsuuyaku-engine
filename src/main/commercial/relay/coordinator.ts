@@ -822,6 +822,8 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
     // S67-2: both wait for a user action (accept terms / buy a plan), mirroring boostEntryFromCommercialError.
     if (code === 'consent_required') return 'consent_required'
     if (code === 'quota_exhausted' || code === 'insufficient_balance' || code === 'not_entitled') return 'quota_exhausted'
+    // supplier_paused (402 v2-draft): the supply cannot be extended on the server side; same bounded automatic degrade as cost_ceiling, no purchase prompt.
+    if (code === 'supplier_paused') return 'cost_ceiling'
     return 'connection_failed'
   }
 

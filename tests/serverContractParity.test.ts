@@ -50,6 +50,18 @@ describe('S67-4 server契約 ⇔ engine検証器の機械照合', () => {
     expect(contract('openapi-llm.yaml')).toMatch(/cut_/u)
   })
 
+  it('engine が知る CommercialErrorCode は server Error.code enum の部分集合。402 は supplier_paused を含む(a87ffea4)', () => {
+    const openapi = contract('openapi.yaml')
+    const map402 = openapi.match(/'402': \[([^\]]+)\]/u)?.[1] ?? ''
+    expect(map402.split(',').map((v) => v.trim())).toContain('supplier_paused')
+    const enumBlock = openapi.match(/\n    Error:\n[\s\S]*?code:\n\s+type: string\n[\s\S]*?enum:\n((?:\s+- [a-z_]+\n)+)/u)?.[1]
+    expect(enumBlock, 'Error.code enum').toBeTruthy()
+    const serverCodes = new Set(enumBlock!.match(/- ([a-z_]+)/gu)!.map((v) => v.slice(2)))
+    for (const code of ['insufficient_balance', 'supplier_paused', 'consent_required', 'not_entitled', 'stale_token']) {
+      expect(serverCodes.has(code), code).toBe(true)
+    }
+  })
+
   it('S68: Me.feature_entitlements / customer_set が契約に現れたら engine の parser が読む形か照合する(現れるまでは仮定)', () => {
     const openapi = contract('openapi.yaml')
     if (openapi.includes('feature_entitlements')) {

@@ -218,6 +218,8 @@ async function managedFailureReason(response: Response): Promise<ManagedLlmFailu
     error?: { code?: unknown }
   } | null
   const code = body?.error?.code
+  // 402 supplier_paused (v2-draft): supply paused on the developer side. Degrade like an unavailable provider, never ask the customer to buy.
+  if (code === 'supplier_paused') return 'provider_unavailable'
   if (response.status === 402 || code === 'insufficient_balance' || code === 'quota_exhausted') {
     return 'quota_exhausted'
   }

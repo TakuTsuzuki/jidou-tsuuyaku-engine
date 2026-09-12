@@ -16,6 +16,7 @@ export function boostEntryFromCommercialError(code: CommercialErrorCode): BoostE
       return { kind: 'action_required', action: 'contact_support' }
     case 'server_unavailable':
     case 'rate_limited':
+    case 'supplier_paused':
       return { kind: 'unavailable', reason: 'service_unavailable', retry: 'bounded' }
     default:
       return { kind: 'unavailable', reason: 'verification_failed', retry: 'manual' }

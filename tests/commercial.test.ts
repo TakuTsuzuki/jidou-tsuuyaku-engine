@@ -697,6 +697,11 @@ describe('S38 / T98 Commercial UI security boundary', () => {
     expect(boostEntryFromCommercialError('stale_token')).toEqual({
       kind: 'action_required', action: 'login'
     })
+    // 402 supplier_paused (server a87ffea4, v2-draft): never a purchase action for the customer.
+    expect(boostEntryFromCommercialError('supplier_paused')).toEqual({
+      kind: 'unavailable', reason: 'service_unavailable', retry: 'bounded'
+    })
+    expect(getCommercialErrorCopy('supplier_paused').action).not.toMatch(/追加|購入|チケット/u)
     expect(boostEntryFromCommercialError('server_unavailable')).toEqual({
       kind: 'unavailable', reason: 'service_unavailable', retry: 'bounded'
     })
