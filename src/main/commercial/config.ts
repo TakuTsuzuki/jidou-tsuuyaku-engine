@@ -29,6 +29,8 @@ export interface CommercialRuntimeConfig {
   accountRef: string
   credentialMetadataSha256: string
   endpointMetadataSha256: string
+  /** S67-5: extra HTTPS origins the relay `ws_url` may point at (V2 splits api and relay-api). Empty = API origin only. */
+  relayOrigins: readonly string[]
 }
 
 export const COMMERCIAL_RELEASE_TARGET_ID = 'commercial-100' as const
@@ -83,6 +85,8 @@ interface ServerLiveAuthority {
   operatorCredentialRef: string
   stripeCredentialRef: string
   supabaseAnonKeySha256: string
+  /** S67-5: optional; every entry must be an exact HTTPS origin or the whole authority is rejected. */
+  relayOrigins?: unknown
 }
 
 type AuthorityEnv = NodeJS.ProcessEnv
@@ -174,6 +178,10 @@ export function resolveCommercialRuntimeConfig(
     server.stripeCredentialRef !== live.stripeCredentialRef ||
     typeof server.supabaseAnonKeySha256 !== 'string' || !SHA256.test(server.supabaseAnonKeySha256) ||
     digest(Buffer.from(anonKey, 'utf8')) !== server.supabaseAnonKeySha256) return null
+  const relayOrigins = server.relayOrigins === undefined
+    ? []
+    : Array.isArray(server.relayOrigins) ? server.relayOrigins.map(exactHttpsOrigin) : null
+  if (!relayOrigins || relayOrigins.some((origin) => origin === null)) return null
 
   return {
     releaseTargetId: COMMERCIAL_RELEASE_TARGET_ID,
@@ -187,7 +195,8 @@ export function resolveCommercialRuntimeConfig(
     credentialIssuerId: live.credentialIssuerId,
     accountRef: live.stripeAccountRef,
     credentialMetadataSha256: env.JIDO_COMMERCIAL_SERVER_AUTHORITY_SHA256!,
-    endpointMetadataSha256: env.JIDO_COMMERCIAL_ROOT_AUTHORITY_SHA256!
+    endpointMetadataSha256: env.JIDO_COMMERCIAL_ROOT_AUTHORITY_SHA256!,
+    relayOrigins: relayOrigins as string[]
   }
 }
 

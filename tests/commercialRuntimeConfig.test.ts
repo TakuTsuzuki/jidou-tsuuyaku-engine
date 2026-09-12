@@ -21,7 +21,7 @@ function writeJson(path: string, value: unknown): string {
 
 function authorityFixture(
   directory: string,
-  options: { status?: 'configured' | 'unconfigured'; apiOrigin?: string; key?: string } = {}
+  options: { status?: 'configured' | 'unconfigured'; apiOrigin?: string; key?: string; relayOrigins?: unknown } = {}
 ): NodeJS.ProcessEnv {
   const apiOrigin = options.apiOrigin ?? 'https://api.example.invalid'
   const key = options.key ?? publishableKey
@@ -43,7 +43,8 @@ function authorityFixture(
       }
     : { status, commercialLive: null })
   const serverSha = writeJson(serverPath, {
-    schemaVersion: '1.0.0', ...common, supabaseAnonKeySha256: sha256(key)
+    schemaVersion: '1.0.0', ...common, supabaseAnonKeySha256: sha256(key),
+    ...(options.relayOrigins === undefined ? {} : { relayOrigins: options.relayOrigins })
   })
   return {
     JIDO_COMMERCIAL_ROOT_AUTHORITY_PATH: rootPath,
@@ -141,5 +142,27 @@ describe('S37-7 packaged Commercial runtime config', () => {
     const forbiddenKey = run(serviceRole)
     expect(forbiddenKey.status).not.toBe(0)
     expect(existsSync(output)).toBe(false)
+  })
+})
+
+describe('S67-5 relay originのallowlist(V2でapiとrelay-apiが別originになる)', () => {
+  const directories: string[] = []
+  const freshDirectory = (): string => {
+    const directory = mkdtempSync(join(tmpdir(), 'jido-commercial-relay-origins-'))
+    directories.push(directory)
+    return directory
+  }
+  afterEach(() => {
+    for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true })
+  })
+  const resolveFrom = (env: NodeJS.ProcessEnv) => resolveCommercialRuntimeConfigWithPackagedFallback(env, join(freshDirectory(), 'absent.json'))
+
+  it('server authorityにrelayOriginsが無ければ空(API origin固定)、あれば正確なHTTPS originだけを通す', () => {
+    expect(resolveFrom(authorityFixture(freshDirectory()))).toMatchObject({ relayOrigins: [] })
+    expect(resolveFrom(authorityFixture(freshDirectory(), { relayOrigins: ['https://relay.example.invalid'] })))
+      .toMatchObject({ relayOrigins: ['https://relay.example.invalid'] })
+    expect(resolveFrom(authorityFixture(freshDirectory(), { relayOrigins: ['http://relay.example.invalid'] }))).toBeNull()
+    expect(resolveFrom(authorityFixture(freshDirectory(), { relayOrigins: ['https://relay.example.invalid/ws'] }))).toBeNull()
+    expect(resolveFrom(authorityFixture(freshDirectory(), { relayOrigins: 'https://relay.example.invalid' }))).toBeNull()
   })
 })

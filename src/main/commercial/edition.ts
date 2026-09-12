@@ -183,7 +183,8 @@ export function createCommercialEdition(dependencies: CommercialEditionDependenc
             accountState: 'active',
             plan: 'Pro（UIプレビュー）',
             subscriptionStatus: 'preview',
-            nextBillingAt: null
+            nextBillingAt: null,
+            featureEntitlements: []
           }
         }
       : { signedIn: false, credentialStatus: 'missing' as const, accountLifecycle: 'signed_out' as const, profile: null }

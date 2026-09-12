@@ -13,7 +13,8 @@ import {
   mapRelaySttResult,
   mapRelayTranslationResult,
   relayDegradedReasonToUnavailable,
-  reduceRelayAvailability
+  reduceRelayAvailability,
+  validateRelayWsUrl
 } from '../src/main/commercial/relay/protocol'
 import { createApplicationSelection, type RelayCloudAttemptEpoch } from '@shared/languageProfile'
 import { PRODUCT_TO_WIRE_V1 } from '@shared/generated/languageCapabilities'
@@ -1420,7 +1421,7 @@ describe('S66-3 AsyncAPI degraded: 上限/予約失敗は入場後blockerへ、r
   const degradedEvent = (reason: string, seq = 1) => ({ type: 'degraded', seq, session_generation: 1, reason })
 
   it('degradedはreplayable契約で復号され、未知reasonはprotocol_errorになる', () => {
-    for (const reason of ['ceiling', 'exposure_gate', 'reserve_failed', 'recovered']) {
+    for (const reason of ['ceiling', 'exposure_gate', 'reserve_failed', 'backpressure', 'recovered']) {
       expect(decodeRelayServerEvent(degradedEvent(reason))).toEqual(degradedEvent(reason))
     }
     expect(() => decodeRelayServerEvent(degradedEvent('overload'))).toThrow('protocol_error')
@@ -1428,6 +1429,7 @@ describe('S66-3 AsyncAPI degraded: 上限/予約失敗は入場後blockerへ、r
     expect(relayDegradedReasonToUnavailable('ceiling')).toBe('cost_ceiling')
     expect(relayDegradedReasonToUnavailable('exposure_gate')).toBe('exposure_gate')
     expect(relayDegradedReasonToUnavailable('reserve_failed')).toBe('reserve_failed')
+    expect(relayDegradedReasonToUnavailable('backpressure')).toBe('backpressure')
   })
 
   it("relay理由→Cloud縮退理由の写像は1箇所で、exposure_gateは既存のceiling理由へ畳む", () => {
@@ -1445,7 +1447,8 @@ describe('S66-3 AsyncAPI degraded: 上限/予約失敗は入場後blockerへ、r
   it.each([
     ['ceiling', 'cost_ceiling'],
     ['exposure_gate', 'exposure_gate'],
-    ['reserve_failed', 'reserve_failed']
+    ['reserve_failed', 'reserve_failed'],
+    ['backpressure', 'backpressure']
   ] as const)('degraded(%s)はclientを止めずlaneを端末内へ倒し、blocker理由%sを通知する(CORE-2)', async (wire, reason) => {
     const fixture = coordinatorFixture(async () => relaySession(1))
     await fixture.coordinator.startMeeting('meeting-degraded', relayAttempt('zh-Hans'))
@@ -1641,5 +1644,55 @@ describe('S39-11 stop時のdelivery challenge drain(load-audit deviation 4)', ()
     await expect(starting).rejects.toThrow('stopped')
     expect(socket.closes).toEqual([{ code: 1000, reason: 'normal' }])
     expect(drained).toEqual([])
+  })
+})
+
+describe('S67-1 / S67-2 境界監査2026-09-12: serverのbackpressure通知とsession作成の利用者操作待ち', () => {
+  const degradedEvent = (reason: string, seq = 1) => ({ type: 'degraded', seq, session_generation: 1, reason })
+
+  it('degraded(backpressure)は接続を自壊させず、recoveredで同一generationのまま再入場する', async () => {
+    const fixture = coordinatorFixture(async () => relaySession(1))
+    await fixture.coordinator.startMeeting('meeting-backpressure', relayAttempt('zh-Hans'))
+    expect(fixture.readyEpochs).toEqual([1])
+
+    fixture.clients[0]!.emit(degradedEvent('backpressure', 1))
+    expect(fixture.clients[0]!.stopped).toBe(false)
+    expect(fixture.availability.at(-1)).toEqual({ available: false, reason: 'backpressure' })
+    expect(fixture.starts).toHaveLength(1)
+
+    fixture.clients[0]!.emit(degradedEvent('recovered', 2))
+    await vi.waitFor(() => expect(fixture.readyEpochs).toEqual([1, 1]))
+    expect(fixture.availability.at(-1)).toEqual({ available: true, reason: null })
+    expect(fixture.starts).toHaveLength(1)
+  })
+
+  it('session作成のconsent_requiredは同意待ちとして縮退し、session再作成timerを起こさない', async () => {
+    vi.useFakeTimers()
+    const fixture = coordinatorFixture(async () => { throw new Error('consent_required') })
+    await fixture.coordinator.startMeeting('meeting-consent', relayAttempt('ko'))
+    expect(fixture.availability.at(-1)).toEqual({ available: false, reason: 'consent_required' })
+    expect(fixture.failedEpochs).toEqual([{ activeEpoch: 1, retryable: false }])
+    await vi.advanceTimersByTimeAsync(10 * 60_000)
+    expect(fixture.starts).toHaveLength(1)
+    expect(boostDegradedReasonForRelay('consent_required')).toBe('consent_required')
+    expect(decideRelaySessionRetry('consent_required')).toBe('stop')
+  })
+
+  it('session作成のnot_entitledはcontact_supportではなく購入待ち(quota cadence)へ畳む', async () => {
+    vi.useFakeTimers()
+    const fixture = coordinatorFixture(async () => { throw new Error('not_entitled') })
+    await fixture.coordinator.startMeeting('meeting-plan', relayAttempt('zh-Hans'))
+    expect(fixture.availability.at(-1)).toEqual({ available: false, reason: 'quota_exhausted' })
+    expect(boostDegradedReasonForRelay('quota_exhausted')).toBe('quota_exhausted')
+  })
+})
+
+describe('S67-5 relay ws_urlはAPI originまたは設定allowlist内のHTTPS originだけを許す', () => {
+  it('allowlistが空なら同一originのみ、allowlistに載せた別originはBearer付与を許す', () => {
+    expect(validateRelayWsUrl('wss://api.example.invalid/ws/relay', 'https://api.example.invalid')).toBe(true)
+    expect(validateRelayWsUrl('wss://relay.example.invalid/ws/relay', 'https://api.example.invalid')).toBe(false)
+    expect(validateRelayWsUrl('wss://relay.example.invalid/ws/relay', 'https://api.example.invalid', ['https://relay.example.invalid'])).toBe(true)
+    expect(validateRelayWsUrl('ws://relay.example.invalid/ws/relay', 'https://api.example.invalid', ['https://relay.example.invalid'])).toBe(false)
+    expect(validateRelayWsUrl('wss://other.example.invalid/ws/relay', 'https://api.example.invalid', ['https://relay.example.invalid'])).toBe(false)
   })
 })

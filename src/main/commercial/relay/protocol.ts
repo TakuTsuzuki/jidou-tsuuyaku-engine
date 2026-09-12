@@ -404,13 +404,16 @@ export function mapRelayTranslationResult(event: RelayTranslationResult): Transl
 }
 
 /** AsyncAPI `DegradedPayload.reason`; `recovered` closes a failure streak. */
-export const RELAY_DEGRADED_REASONS = ['ceiling', 'exposure_gate', 'reserve_failed', 'recovered'] as const
+export const RELAY_DEGRADED_REASONS = ['ceiling', 'exposure_gate', 'reserve_failed', 'backpressure', 'recovered'] as const
 export type RelayDegradedReason = (typeof RELAY_DEGRADED_REASONS)[number]
 
-/** S66-3: a server-side reservation failure is an unavailable reason, not a connection loss. */
+/**
+ * S66-3: a server-side reservation failure is an unavailable reason, not a connection loss.
+ * S67-1: `backpressure` (server queue over soft max) is the same class: transient, server announces `recovered`.
+ */
 export function relayDegradedReasonToUnavailable(
   reason: Exclude<RelayDegradedReason, 'recovered'>
-): Extract<RelayUnavailableReason, 'cost_ceiling' | 'exposure_gate' | 'reserve_failed'> {
+): Extract<RelayUnavailableReason, 'cost_ceiling' | 'exposure_gate' | 'reserve_failed' | 'backpressure'> {
   if (reason === 'ceiling') return 'cost_ceiling'
   return reason
 }

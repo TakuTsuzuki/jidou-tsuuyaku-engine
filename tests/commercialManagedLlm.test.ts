@@ -2,28 +2,21 @@ import { describe, expect, it, vi } from 'vitest'
 import { CommercialManagedLlmProvider } from '../src/main/commercial/managedLlm'
 import type { CommercialController } from '../src/main/commercial/auth'
 
-const capabilityResponse = (model: string) => new Response(JSON.stringify({
-  available: true,
-  model
-}), { status: 200, headers: { 'content-type': 'application/json' } })
-
 function fixture(options: {
   authorized?: boolean
-  capabilityOk?: boolean
+  usageTokenOk?: boolean
   completionStatus?: number
   completionCode?: string
-  capabilityGate?: Promise<void>
+  usageTokenGate?: Promise<void>
 } = {}) {
   let attemptEpoch = 9
-  const meteredLlmFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = typeof input === 'string' || input instanceof URL ? input.toString() : input.url
-    if (url.endsWith('/capabilities')) {
-      await options.capabilityGate
-      const body = JSON.parse(String(init?.body)) as { model: string }
-      return options.capabilityOk === false
-        ? new Response(JSON.stringify({ error: { code: 'invalid_request_error' } }), { status: 400 })
-        : capabilityResponse(body.model)
-    }
+  const acquireLlmUsageToken = vi.fn(async () => {
+    await options.usageTokenGate
+    return options.usageTokenOk === false
+      ? { ok: false as const, code: 'not_entitled' as const }
+      : { ok: true as const, token: 'cgt_test' }
+  })
+  const meteredLlmFetch = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => {
     const status = options.completionStatus ?? 200
     return new Response(JSON.stringify(status >= 400 ? {
       error: {
@@ -39,6 +32,7 @@ function fixture(options: {
   })
   const controller = {
     authorityGeneration: () => 4,
+    acquireLlmUsageToken,
     meteredLlmFetch
   } as unknown as CommercialController
   const unavailable = vi.fn()
@@ -63,15 +57,16 @@ function fixture(options: {
   })
   return {
     provider,
+    acquireLlmUsageToken,
     meteredLlmFetch,
     unavailable,
     setAttemptEpoch: (value: number) => { attemptEpoch = value }
   }
 }
 
-describe('Commercial metered minutes LLM', () => {
-  it('owns only non-streaming minutes lanes and preflight never calls chat completions', async () => {
-    const { provider, meteredLlmFetch } = fixture()
+describe('Commercial metered minutes LLM (S39-10 / S67-3)', () => {
+  it('owns only non-streaming minutes lanes; readiness is usage-token issuance and never touches the LLM entry', async () => {
+    const { provider, acquireLlmUsageToken, meteredLlmFetch } = fixture()
 
     expect(provider.owns('subtitle')).toBe(false)
     expect(provider.owns('speak')).toBe(false)
@@ -82,8 +77,8 @@ describe('Commercial metered minutes LLM', () => {
 
     const llm = await provider.resolve('live-minutes')
     expect(llm).toMatchObject({ local: false, provider: 'commercial-metered' })
-    expect(meteredLlmFetch).toHaveBeenCalledTimes(1)
-    expect(meteredLlmFetch.mock.calls.every(([input]) => String(input).endsWith('/capabilities'))).toBe(true)
+    expect(acquireLlmUsageToken).toHaveBeenCalledTimes(1)
+    expect(meteredLlmFetch).not.toHaveBeenCalled()
   })
 
   it('sends an authorized completion only to the non-streaming metered endpoint', async () => {
@@ -101,8 +96,8 @@ describe('Commercial metered minutes LLM', () => {
       qualityModel: 'gpt-5.6-terra',
       provider: 'commercial-metered'
     })
-    expect(meteredLlmFetch).toHaveBeenCalledTimes(2)
-    const [input, init] = meteredLlmFetch.mock.calls[1]!
+    expect(meteredLlmFetch).toHaveBeenCalledTimes(1)
+    const [input, init] = meteredLlmFetch.mock.calls[0]!
     expect(String(input)).toBe('https://api.example.invalid/llm/v1/chat/completions')
     const requestBody = JSON.parse(String(init?.body)) as Record<string, unknown>
     expect(requestBody).toMatchObject({ model: 'gpt-5.6-terra' })
@@ -126,7 +121,7 @@ describe('Commercial metered minutes LLM', () => {
     await request(minutes!, 'different body')
     await request(live!, 'same body')
 
-    const keys = meteredLlmFetch.mock.calls.slice(1).map(([, init]) =>
+    const keys = meteredLlmFetch.mock.calls.map(([, init]) =>
       new Headers(init?.headers).get('Idempotency-Key'))
     expect(keys[0]).toBe(keys[1])
     expect(keys[2]).not.toBe(keys[0])
@@ -155,20 +150,20 @@ describe('Commercial metered minutes LLM', () => {
     expect(keys[1]).not.toBe(keys[0])
   })
 
-  it('does not commit a late capability proof across a relay epoch change', async () => {
-    let releaseCapability!: () => void
-    const capabilityGate = new Promise<void>((resolve) => { releaseCapability = resolve })
-    const { provider, meteredLlmFetch, setAttemptEpoch } = fixture({ capabilityGate })
+  it('does not commit a late usage-token proof across a relay epoch change', async () => {
+    let releaseToken!: () => void
+    const usageTokenGate = new Promise<void>((resolve) => { releaseToken = resolve })
+    const { provider, acquireLlmUsageToken, setAttemptEpoch } = fixture({ usageTokenGate })
     const stale = provider.resolve('minutes')
-    await vi.waitFor(() => expect(meteredLlmFetch).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => expect(acquireLlmUsageToken).toHaveBeenCalledTimes(1))
 
     setAttemptEpoch(10)
     provider.retryAvailability()
-    releaseCapability()
+    releaseToken()
 
     await expect(stale).resolves.toBeNull()
     await expect(provider.resolve('minutes')).resolves.not.toBeNull()
-    expect(meteredLlmFetch).toHaveBeenCalledTimes(2)
+    expect(acquireLlmUsageToken).toHaveBeenCalledTimes(2)
   })
 
   it('requires a current processing/relay lease for every billable request', async () => {
@@ -180,7 +175,7 @@ describe('Commercial metered minutes LLM', () => {
       messages: [{ role: 'user', content: 'never-send' }],
       max_completion_tokens: 32
     })).rejects.toThrow('Connection error')
-    expect(meteredLlmFetch).toHaveBeenCalledTimes(1)
+    expect(meteredLlmFetch).not.toHaveBeenCalled()
   })
 
   it('suspends the current relay epoch after one failed billable request without retrying', async () => {
@@ -192,18 +187,18 @@ describe('Commercial metered minutes LLM', () => {
       max_completion_tokens: 32
     })).rejects.toThrow()
 
-    expect(meteredLlmFetch).toHaveBeenCalledTimes(2)
+    expect(meteredLlmFetch).toHaveBeenCalledTimes(1)
     expect(unavailable).toHaveBeenCalledTimes(1)
     expect(unavailable).toHaveBeenCalledWith('minutes_unavailable')
     await expect(provider.resolve('minutes')).resolves.toBeNull()
-    expect(meteredLlmFetch).toHaveBeenCalledTimes(2)
+    expect(meteredLlmFetch).toHaveBeenCalledTimes(1)
 
     await expect(llm!.client.chat.completions.create({
       model: llm!.fastModel,
       messages: [{ role: 'user', content: 'must-not-send-from-revoked-client' }],
       max_completion_tokens: 32
     })).rejects.toThrow('Connection error')
-    expect(meteredLlmFetch).toHaveBeenCalledTimes(2)
+    expect(meteredLlmFetch).toHaveBeenCalledTimes(1)
   })
 
   it.each([
@@ -225,24 +220,27 @@ describe('Commercial metered minutes LLM', () => {
     })).rejects.toThrow()
 
     expect(unavailable).toHaveBeenCalledExactlyOnceWith(reason)
-    expect(meteredLlmFetch).toHaveBeenCalledTimes(2)
+    expect(meteredLlmFetch).toHaveBeenCalledTimes(1)
   })
 
-  it('model capability failure is a local fallback gate, never a direct-provider escape', async () => {
-    const { provider, meteredLlmFetch } = fixture({ capabilityOk: false })
+  it('usage-token refusal is a local fallback gate, never a direct-provider escape (S67-3)', async () => {
+    const { provider, acquireLlmUsageToken, meteredLlmFetch } = fixture({ usageTokenOk: false })
     await expect(provider.resolve('live-minutes')).resolves.toBeNull()
-    expect(meteredLlmFetch).toHaveBeenCalledTimes(1)
-    expect(meteredLlmFetch.mock.calls[0]?.[0]).toBe('https://api.example.invalid/llm/v1/capabilities')
+    expect(acquireLlmUsageToken).toHaveBeenCalledTimes(1)
+    expect(meteredLlmFetch).not.toHaveBeenCalled()
+    // Suspended for this authority/relay generation: no second issuance attempt until retryAvailability.
+    await expect(provider.resolve('minutes')).resolves.toBeNull()
+    expect(acquireLlmUsageToken).toHaveBeenCalledTimes(1)
   })
 
   it('can force a fresh server proof for the next admission even at the same relay epoch', async () => {
-    const { provider, meteredLlmFetch } = fixture()
+    const { provider, acquireLlmUsageToken } = fixture()
     await expect(provider.resolve('minutes')).resolves.not.toBeNull()
     await expect(provider.resolve('live-minutes')).resolves.not.toBeNull()
-    expect(meteredLlmFetch).toHaveBeenCalledTimes(1)
+    expect(acquireLlmUsageToken).toHaveBeenCalledTimes(1)
 
     provider.retryAvailability()
     await expect(provider.resolve('minutes')).resolves.not.toBeNull()
-    expect(meteredLlmFetch).toHaveBeenCalledTimes(2)
+    expect(acquireLlmUsageToken).toHaveBeenCalledTimes(2)
   })
 })

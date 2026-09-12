@@ -12,7 +12,6 @@ import type { CommercialController } from './auth'
 
 const MANAGED_MINUTES_LANES = ['live-minutes', 'minutes', 'distill'] as const satisfies readonly LlmLane[]
 const MANAGED_MINUTES_LANE_SET = new Set<LlmLane>(MANAGED_MINUTES_LANES)
-const CAPABILITY_TIMEOUT_MS = 8_000
 const COMPLETION_TIMEOUT_MS = 30_000
 
 // Read the current configuration when a managed request is prepared.
@@ -43,17 +42,6 @@ export interface CommercialManagedLlmDependencies {
   captureEffect(): ManagedLlmEffectLease | null
   onUnavailable(reason: ManagedLlmFailureReason): void
   preview?: boolean
-}
-
-interface CapabilityResponse {
-  readonly available: true
-  readonly model: string
-}
-
-function validCapability(value: unknown, model: string): value is CapabilityResponse {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
-  const record = value as Record<string, unknown>
-  return record.available === true && record.model === model
 }
 
 function previewCompletion(): Response {
@@ -97,8 +85,8 @@ export class CommercialManagedLlmProvider implements ManagedCloudLlmProvider {
     const availabilityRevision = this.availabilityRevision
     if (this.suspendedKey === key) return null
     if (this.readyKey !== key) {
-      const available = await this.preflight(runtime)
-      // Capability I/O is only evidence for the exact authority/relay/retry
+      const available = await this.preflight()
+      // Token issuance I/O is only evidence for the exact authority/relay/retry
       // generation that requested it. A late proof must never mint a client
       // for a newer cloud-effect lease.
       if (!this.providerIdentityCurrent(key, availabilityRevision)) return null
@@ -117,24 +105,15 @@ export class CommercialManagedLlmProvider implements ManagedCloudLlmProvider {
     return client
   }
 
-  private async preflight(runtime: { readonly apiUrl: string }): Promise<boolean> {
+  /**
+   * S67-3: readiness = the platform issued an LLM usage token for this account. No model
+   * capability probe exists on the server; the model is pinned by `config` and the
+   * pricing policy, and a completion that the server refuses is mapped by `managedFailureReason`.
+   */
+  private async preflight(): Promise<boolean> {
     if (this.dependencies.preview) return true
     try {
-      for (const model of [commercialMinutesModel()]) {
-        const response = await this.dependencies.controller.meteredLlmFetch(
-          `${runtime.apiUrl}/llm/v1/capabilities`,
-          {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ model }),
-            signal: AbortSignal.timeout(CAPABILITY_TIMEOUT_MS)
-          }
-        )
-        if (!response.ok || !validCapability(await response.json().catch(() => null), model)) {
-          return false
-        }
-      }
-      return true
+      return (await this.dependencies.controller.acquireLlmUsageToken()).ok
     } catch {
       return false
     }

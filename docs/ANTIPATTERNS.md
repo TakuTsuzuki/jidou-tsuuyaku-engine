@@ -13,6 +13,7 @@
 
 | 実地で見えた症状 | 見る項目 |
 |---|---|
+| Boost中に混雑通知で接続が自ら切れる / 同意待ちで再接続を繰り返す / Commercial議事録LLMが一度もreadyにならない | [AP-78](#ap-78) |
 | 一項目の翻訳失敗で正常な議事録まで未完了になる | [AP-77](#ap-77) |
 | 速報は速いが金額が誤確定する / 精度設定を上げると字幕が数秒出ない | [AP-76](#ap-76) |
 | NinjaMicが再接続できない / 診断が成功でも音声を開始できない | [AP-75](#ap-75) |
@@ -2667,3 +2668,13 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **修正**: 採用候補の検査→field単位の修復→採用本文の被覆計算を分離する。正常本文・生成draft・成功翻訳を会議cacheに保持し、失敗した本文だけを再試行する。補完は元文脈を保持し、被覆が進む時だけ続ける。nativeの失敗は本文を含まないcode/phaseとして保ち、恒久失敗の同一再試行をやめる。
 **同性質の箇所**: Live/保存の共通source生成器と、最終概要/checkの両方を修正する。タイトルだけを本文被覆に数えず、正常detailを全粒度で表示する。任意項目の未処理も完了に偽装しない。
 **検証**: 失敗fieldと正常fieldの混在、無効参照、架空参加者、補完の進捗停止、cache再利用、取消、公開短文のnative言語判定を回帰テストに保持する。実録音の結果は[実測記録](runlogs/RUNLOG-KANARY-LIVE-STT-GAP-2026-09-04.md)に集約する。
+
+## AP-78 server契約を手書きで写し、写し漏れを検証器が「契約違反」として弾く
+
+**前提**: engineは`server/docs/contracts/*.yaml`(openapi / asyncapi / openapi-llm)を`relay/protocol.ts`・`managedLlm.ts`に手書きで写している。契約を読むengineテストは`openapi.yaml`のQuota/StartSessionRequestだけで、asyncapi と openapi-llm を読むものは無かった。
+**症状**(2026-09-12境界監査): serverが契約どおり`degraded:backpressure`を送るとengine検証器の許容列に無く`protocol_error`で自ら4403 closeする。`POST /api/sessions`の403 `consent_required`を`connection_failed`に畳み1s→30sの再試行ループになり同意UIへ誘導しない。LLM preflightが契約に存在しない`/llm/v1/capabilities`へ行き404で議事録LLMが一度もreadyにならず、しかもLLM入口へuser JWTを送っていた(契約は`kk_*`/`cgt_*`のみ)。どれも本番でしか見えず、テストは全て緑だった。
+**原因**: 契約の正本が別リポジトリにあり、engine側の写しを機械で照合していなかった。enum・path・認証方式の3種類の写し漏れが同じ構造から出た。
+**修正**: [S67](SPECS.md)。enum追加(S67-1)・理由写像(S67-2)・LLM認証をusage tokenへ(S67-3)。再発防止は`serverContractParity.test.ts`(S67-4)で契約yamlを直接読み、enum集合一致・path存在・発行口形状を検査する。server未実装の発行口は`llmUsageToken.ts`の1箇所に**仮定**として隔離し、契約に現れた時に同テストが形状照合へ切り替わる。
+**同性質の箇所**: `RelayCloseAction`/`session_ended.reason`/`purchase`状態などの他の手写しenumは監査で一致を確認済み(root auditの一致確認一覧)。今後enumや認証方式を写す時は先に`serverContractParity.test.ts`へ照合を足す。B-7(`allowedWsOrigins`未配線)はS67-5で署名済みauthorityの`relayOrigins`から配線した。B-5(`DELETE /api/auth/session`)はserver回答どおりV1では呼ばない・依存しない。
+**検証**: `relay.test.ts`(S67-1/2)・`commercial.test.ts`/`commercialManagedLlm.test.ts`(S67-3)・`serverContractParity.test.ts`(S67-4)。実serverでの受入は発行口のserver実装後(HANDOVER §2)。
+

@@ -58,6 +58,7 @@ const EFFECT_ZERO_PREVIEW_CONFIG: CommercialRuntimeConfig = Object.freeze({
   dependencyReleaseTargetId: 'commercial-live-initial',
   contractId: 'Commercial100',
   environmentAuthorityPointer: 'docs/planning/RELEASE-ENVIRONMENT-0.3.json#/commercial100',
+  relayOrigins: [],
   apiUrl: 'https://commercial-ui-preview.invalid',
   supabaseUrl: 'https://commercial-ui-preview.invalid',
   supabaseAnonKey: 'effect-zero-preview',
@@ -101,7 +102,7 @@ const noopHooks: CommercialRelayHooks = {
 }
 
 /** Unavailable reasons announced by the server's `degraded` event (S66-3); only these are closed by `recovered`. */
-const SERVER_DEGRADED_REASONS: ReadonlySet<string> = new Set(['cost_ceiling', 'exposure_gate', 'reserve_failed'])
+const SERVER_DEGRADED_REASONS: ReadonlySet<string> = new Set(['cost_ceiling', 'exposure_gate', 'reserve_failed', 'backpressure'])
 
 function sameCloudAttempt(
   left: RelayCloudAttemptEpoch | null,
@@ -433,6 +434,7 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
       if (!config || !meetingId || !attempt) return false
       this.api ??= this.createApi({
         apiUrl: config.apiUrl,
+        allowedWsOrigins: config.relayOrigins,
         accessToken: (refresh) => this.auth.relayAccessToken(refresh),
         cleanupAccessToken: () => this.auth.relayCleanupAccessToken()
       })
@@ -485,6 +487,7 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
       let client: RelayCoordinatorClient
       client = this.createClient({
         session,
+        allowedWsOrigins: config.relayOrigins,
         accessToken: (refresh) => this.auth.relayAccessToken(refresh),
         onEvent: (event) => {
           if (this.client === client) this.handleEvent(event)
@@ -815,8 +818,10 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
   private httpReason(error: unknown): RelayUnavailableReason {
     const code = error instanceof Error ? error.message : String(error)
     if (code === 'stale_token') return 'stale_token'
-    if (code === 'forbidden' || code === 'not_entitled' || code === 'frozen') return 'forbidden'
-    if (code === 'quota_exhausted' || code === 'insufficient_balance') return 'quota_exhausted'
+    if (code === 'forbidden' || code === 'frozen') return 'forbidden'
+    // S67-2: both wait for a user action (accept terms / buy a plan), mirroring boostEntryFromCommercialError.
+    if (code === 'consent_required') return 'consent_required'
+    if (code === 'quota_exhausted' || code === 'insufficient_balance' || code === 'not_entitled') return 'quota_exhausted'
     return 'connection_failed'
   }
 

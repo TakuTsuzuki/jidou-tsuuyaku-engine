@@ -242,7 +242,7 @@ Whisperフォールバックへ改訂した。
 | TTS | Apple AVSpeech(導入済み最良声。高品質声はOS設定から手動DL) | S30-4 |
 | live通訳 | Localでは提供しない | Boost選択中だけCommercial relay / Personal cloud経路を使う |
 
-Commercial Boostの議事録は、serverの非課金`/llm/v1/capabilities`で承認modelをpreflightし、native account authority付きのmetered `/llm/v1/chat/completions`へnon-streaming要求を送る。completionはaccount/meeting/intent/relay epoch/lane/requestに束縛した決定論的idempotency keyを必須とし、serverのDB台帳がreserveからterminal response replayまでを所有する。preflightの結果は開始時のauthority generation・relay epoch・availability revisionが変わっていない場合だけclientへcommitする。server rate cardに承認modelがない環境はrelease gateであり、BYOKやメーター外providerへ逃がさない。
+Commercial Boostの議事録は、platform usage token(S67-3。発行口は`/api/*`側、user JWTはLLM入口へ送らない)の取得をpreflightとし、そのtoken付きのmetered `/llm/v1/chat/completions`へnon-streaming要求を送る(旧`/llm/v1/capabilities` probeは契約に無く廃止)。completionはaccount/meeting/intent/relay epoch/lane/requestに束縛した決定論的idempotency keyを必須とし、serverのDB台帳がreserveからterminal response replayまでを所有する。preflightの結果は開始時のauthority generation・relay epoch・availability revisionが変わっていない場合だけclientへcommitする。承認modelはconfigとpricing policyで固定し、serverが拒む要求は`managedFailureReason`で縮退理由へ写す。BYOKやメーター外providerへ逃がさない。
 
 - Apple翻訳・LLM・音声のモデル資産はOS管理(mobileassetd)でありアプリへ同梱しない。
   whisperモデルは初回実行時にuserData/modelsへ自動DLする(S32-5。`setup:models`は事前取得の任意手段)

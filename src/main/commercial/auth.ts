@@ -36,6 +36,14 @@ import {
   type CommercialStoredTokens
 } from './credentialHydration'
 import { commercialCredentialReader } from './credentialReader'
+import { parseFeatureEntitlements } from '@shared/billing/flexiblePricing'
+import {
+  LLM_USAGE_SCOPE,
+  LLM_USAGE_TOKEN_PATH,
+  llmUsageTokenFresh,
+  parseLlmUsageToken,
+  type LlmUsageToken
+} from './llmUsageToken'
 
 export { validateCheckoutUrl } from './billing/purchaseCoordinator'
 
@@ -178,6 +186,10 @@ class TokenStore {
   }
 }
 
+export type LlmUsageAcquireResult =
+  | { readonly ok: true; readonly token: string }
+  | { readonly ok: false; readonly code: CommercialErrorCode }
+
 class CommercialApiError extends Error {
   constructor(
     readonly code: CommercialErrorCode,
@@ -223,6 +235,8 @@ export class CommercialController {
   private admissionSealed = false
   private readonly activeRequests = new Set<AbortController>()
   private profile: CommercialProfile | null = null
+  /** S67-3: platform usage token for `/llm/v1/*`, bound to the authority generation that issued it. */
+  private llmUsage: { readonly token: LlmUsageToken; readonly generation: number } | null = null
   private readonly supportStatusTokens = new Map<string, string>()
   private readonly appBootMeasurementId = randomUUID()
   private readonly appBootOccurredAt = new Date().toISOString()
@@ -333,9 +347,38 @@ export class CommercialController {
   }
 
   /**
-   * Commercial metered-LLM transport. It deliberately understands the
-   * OpenAI-compatible nested error envelope and joins the same authority-loss
-   * lifecycle as `/api/me`; tokens never leave main-process memory.
+   * S67-3: obtain the platform usage token that authorizes `/llm/v1/*`. The user JWT only
+   * authenticates the issuance call (`/api/*` surface, same authority-loss lifecycle as `/api/me`);
+   * the LLM entry itself never sees it. Cached per authority generation until shortly before expiry.
+   */
+  async acquireLlmUsageToken(force = false): Promise<LlmUsageAcquireResult> {
+    const generation = this.authGeneration
+    const cached = this.llmUsage
+    if (!force && cached && cached.generation === generation && llmUsageTokenFresh(cached.token, Date.now())) {
+      return { ok: true, token: cached.token.token }
+    }
+    this.llmUsage = null
+    try {
+      const response = await this.apiResponse(LLM_USAGE_TOKEN_PATH, {
+        method: 'POST',
+        headers: { 'Idempotency-Key': randomUUID() },
+        body: JSON.stringify({ usage_scope: LLM_USAGE_SCOPE })
+      })
+      const parsed = parseLlmUsageToken(await response.json().catch(() => null), Date.now())
+      if (!parsed) return { ok: false, code: 'server_unavailable' }
+      if (this.authGeneration !== generation) return { ok: false, code: 'stale_token' }
+      this.llmUsage = { token: parsed, generation }
+      return { ok: true, token: parsed.token }
+    } catch (error) {
+      return { ok: false, code: error instanceof CommercialApiError ? error.code : 'server_unavailable' }
+    }
+  }
+
+  /**
+   * Commercial metered-LLM transport (S67-3). Bearer = platform usage token. A 401 from the LLM
+   * entry means that token expired or was revoked: re-issue once and resend with the same
+   * Idempotency-Key. Account authority is judged by the issuance call, never by the LLM proxy,
+   * so an LLM 401 can not cascade into `api_stale_token`.
    */
   async meteredLlmFetch(
     input: RequestInfo | URL,
@@ -343,10 +386,8 @@ export class CommercialController {
     retried = false
   ): Promise<Response> {
     if (this.admissionSealed) throw new CommercialApiError('stale_token')
-    const authorityGeneration = this.authGeneration
     const runtime = commercialRuntimeConfig()
-    const tokens = this.tokens.read()
-    if (!runtime || !tokens) throw new CommercialApiError('stale_token')
+    if (!runtime || !this.tokens.read()) throw new CommercialApiError('stale_token')
     const target = new URL(
       typeof input === 'string' || input instanceof URL ? input.toString() : input.url
     )
@@ -354,18 +395,15 @@ export class CommercialController {
     if (target.origin !== api.origin || !target.pathname.startsWith('/llm/v1/')) {
       throw new CommercialApiError('bad_request', 400)
     }
+    const usage = await this.acquireLlmUsageToken(retried)
+    if (!usage.ok) throw new CommercialApiError(usage.code)
     const sourceHeaders = input instanceof Request ? input.headers : undefined
     const headers = new Headers(sourceHeaders)
     new Headers(init.headers).forEach((value, key) => headers.set(key, value))
-    headers.set('Authorization', `Bearer ${tokens.access_token}`)
+    headers.set('Authorization', `Bearer ${usage.token}`)
     const response = await this.boundFetch(target.toString(), { ...init, headers })
-    if (response.status !== 401) return response
-
-    if (!retried && await this.relayAccessToken(true)) {
-      return this.meteredLlmFetch(input, init, true)
-    }
-    await this.reportAuthorityLost('api_stale_token', authorityGeneration)
-    return response
+    if (response.status !== 401 || retried) return response
+    return this.meteredLlmFetch(input, init, true)
   }
 
   /** Account raw identifiers never leave main or enter the purchase store key. */
@@ -455,7 +493,8 @@ export class CommercialController {
         accountState: me.account_state === 'closing' || me.account_state === 'closed' ? me.account_state : 'active',
         plan: typeof me.plan === 'string' ? me.plan : null,
         subscriptionStatus: typeof me.subscription_status === 'string' ? me.subscription_status : null,
-        nextBillingAt: typeof me.next_billing_at === 'string' ? me.next_billing_at : null
+        nextBillingAt: typeof me.next_billing_at === 'string' ? me.next_billing_at : null,
+        featureEntitlements: parseFeatureEntitlements(me.feature_entitlements)
       }
       return { ok: true, value: this.authState() }
     } catch (error) {
@@ -770,6 +809,7 @@ export class CommercialController {
     const tombstoned = this.tokens.sealSignedOut()
     this.tokens.clear()
     this.profile = null
+    this.llmUsage = null
     this.supportStatusTokens.clear()
     if (ownsSeal) this.releaseAdmissionAfterLogout()
     return tombstoned ? { ok: true, value: undefined } : { ok: false, code: 'server_unavailable' }

@@ -106,7 +106,7 @@ describe('S38 / T98 Commercial UI security boundary', () => {
   it('renderer公開の認証stateにはtoken文字列を構造的に持たない', () => {
     const state: CommercialAuthState = {
       signedIn: true,
-      profile: { accountState: 'active', plan: null, subscriptionStatus: null, nextBillingAt: null }
+      profile: { accountState: 'active', plan: null, subscriptionStatus: null, nextBillingAt: null, featureEntitlements: [] }
     }
     const serialized = JSON.stringify(state)
     expect(serialized).not.toMatch(/access[_-]?token|refresh[_-]?token|secret-token/i)
@@ -464,22 +464,25 @@ describe('S38 / T98 Commercial UI security boundary', () => {
         controller.releaseAdmissionAfterLogout()
       })
 
-      it('metered LLMのnested 401だけを同じtoken ownerで1回refreshして再送する', async () => {
+      it('metered LLMはusage tokenで認可し、LLM入口の401は発行口で1回だけ再発行して再送する(S67-3)', async () => {
         installAuthBytes()
+        const usageToken = (token: string) => new Response(JSON.stringify({
+          token, token_type: 'Bearer', usage_scope: ['llm.tokens'],
+          expires_at: new Date(Date.now() + 600_000).toISOString()
+        }), { status: 200, headers: { 'content-type': 'application/json' } })
         const fetchSpy = vi.spyOn(globalThis, 'fetch')
+          .mockResolvedValueOnce(usageToken('cgt_first'))
           .mockResolvedValueOnce(new Response(JSON.stringify({
             error: { code: 'invalid_api_key', type: 'invalid_api_key', message: 'expired' }
           }), { status: 401, headers: { 'content-type': 'application/json' } }))
-          .mockResolvedValueOnce(new Response(JSON.stringify({
-            access_token: 'fresh-access', refresh_token: 'fresh-refresh'
-          }), { status: 200, headers: { 'content-type': 'application/json' } }))
-          .mockResolvedValueOnce(new Response(JSON.stringify({ available: true, model: 'demo' }), {
+          .mockResolvedValueOnce(usageToken('cgt_second'))
+          .mockResolvedValueOnce(new Response(JSON.stringify({ id: 'chatcmpl-1' }), {
             status: 200, headers: { 'content-type': 'application/json' }
           }))
         const controller = await authenticatedController()
 
         const response = await controller.meteredLlmFetch(
-          'https://api.example.invalid/llm/v1/capabilities',
+          'https://api.example.invalid/llm/v1/chat/completions',
           {
             method: 'POST',
             headers: { 'Idempotency-Key': 'jido-test-preserve-on-refresh' },
@@ -488,14 +491,34 @@ describe('S38 / T98 Commercial UI security boundary', () => {
         )
 
         expect(response.status).toBe(200)
-        expect(fetchSpy).toHaveBeenCalledTimes(3)
-        expect(fetchSpy.mock.calls[0]?.[0]).toBe('https://api.example.invalid/llm/v1/capabilities')
-        expect(fetchSpy.mock.calls[1]?.[0]).toContain('/auth/v1/token?grant_type=refresh_token')
-        expect(new Headers(fetchSpy.mock.calls[2]?.[1]?.headers).get('authorization')).toBe('Bearer fresh-access')
-        expect(new Headers(fetchSpy.mock.calls[0]?.[1]?.headers).get('idempotency-key'))
-          .toBe('jido-test-preserve-on-refresh')
-        expect(new Headers(fetchSpy.mock.calls[2]?.[1]?.headers).get('idempotency-key'))
-          .toBe('jido-test-preserve-on-refresh')
+        expect(fetchSpy).toHaveBeenCalledTimes(4)
+        const calls = fetchSpy.mock.calls
+        expect(calls[0]?.[0]).toBe('https://api.example.invalid/api/llm/usage-tokens')
+        expect(new Headers(calls[0]?.[1]?.headers).get('authorization')).toBe('Bearer access-fixture')
+        expect(JSON.parse(String(calls[0]?.[1]?.body))).toEqual({ usage_scope: ['llm.tokens'] })
+        expect(calls[1]?.[0]).toBe('https://api.example.invalid/llm/v1/chat/completions')
+        expect(new Headers(calls[1]?.[1]?.headers).get('authorization')).toBe('Bearer cgt_first')
+        expect(calls[2]?.[0]).toBe('https://api.example.invalid/api/llm/usage-tokens')
+        expect(calls[3]?.[0]).toBe('https://api.example.invalid/llm/v1/chat/completions')
+        expect(new Headers(calls[3]?.[1]?.headers).get('authorization')).toBe('Bearer cgt_second')
+        expect(new Headers(calls[3]?.[1]?.headers).get('idempotency-key')).toBe('jido-test-preserve-on-refresh')
+        // The user JWT never reaches the LLM entry and an LLM 401 never triggers a Supabase refresh.
+        expect(calls.every(([, init]) => new Headers(init?.headers).get('authorization') !== 'Bearer access-fixture' ||
+          String(calls[0]?.[0]).endsWith('/api/llm/usage-tokens'))).toBe(true)
+        expect(calls.some(([url]) => String(url).includes('/auth/v1/token'))).toBe(false)
+      })
+
+      it('usage token発行口が未提供(404)なら認可喪失にせずLLMだけ不可にする(S67-3)', async () => {
+        installAuthBytes()
+        const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(
+          JSON.stringify({ code: 'not_found' }),
+          { status: 404, headers: { 'content-type': 'application/json' } }
+        ))
+        const controller = await authenticatedController()
+
+        await expect(controller.acquireLlmUsageToken()).resolves.toEqual({ ok: false, code: 'not_found' })
+        expect(fetchSpy).toHaveBeenCalledTimes(1)
+        await expect(controller.relayAccessToken()).resolves.toBe('access-fixture')
       })
 
       it('/api/me stale tokenは同じauthority-loss ownerをawaitし、tombstone前にsigned-outを公開しない', async () => {

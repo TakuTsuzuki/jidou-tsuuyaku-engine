@@ -8,6 +8,8 @@ export type CloudRelayUnavailableReason =
   | 'stale_token'
   | 'quota_exhausted'
   | 'forbidden'
+  /** S67-2: session start refused until the user accepts the current terms (after_user_action). */
+  | 'consent_required'
   | 'protocol_error'
   | 'backpressure'
   /** S66-3 AsyncAPI `degraded`: the server cannot extend the forwarding reservation. */
@@ -24,6 +26,7 @@ export function boostDegradedReasonForRelay(reason: CloudRelayUnavailableReason 
   switch (reason) {
     case 'quota_exhausted': return 'quota_exhausted'
     case 'forbidden': return 'account_blocked'
+    case 'consent_required': return 'consent_required'
     case 'connection_failed':
     case 'stale_token': return 'connection_failed'
     case 'cost_ceiling':
