@@ -2,7 +2,7 @@
 
 > **役割**: 2026-09-12のowner裁定(柔軟な課金体系スレッドで下され、engineへ依頼)を仕様と実装へ落とす指示書。
 > **裁定の原文要旨**: Boost中のSTTはローカルApple SpeechAnalyzerに固定。Boostで外部APIを使うのは同時通訳・逐次通訳(gpt-realtime-translate)・議事録LLM(gpt-5.6-terra)の3つだけ。単位=円残高(rate card×実利用)、単価倍率×3.0、1,000円チケット×N枚。
-> **状態**: 仕様未改訂・実装未着手。**着手前にownerへ§0の確認点を提示する**(PM=Claude)。実装者=Codex CLI。
+> **状態(2026-09-13)**: owner着手指示(「プランを立てて Astra=Codex gpt-6-astra に書かせる」)。§0の分岐は解消済み: **規則=Apple SpeechAnalyzer が対応する言語(de/en/es/fr/it/ja/ko/pt-BR/zh-Hans)では Boost 中も STT を端末内に固定。対応しない言語(Core 12 の hi/id/vi/ar など)では Boost が relay の `listen` lane で cloud STT を使う**(レーン単位: 相手ch と自分ch はそれぞれの言語で判定)。relay の STT lane は撤去ではなく言語別に開閉する。価格は「いかなる組み合わせでも1,000円チケット、赤字にならない」(owner 2026-09-13)。非対応言語では listen 原価が乗り 1,000円の持ちが短くなる(policy参照シナリオで約0.7h。目安表示は別タスク)。実装者=Codex CLI(gpt-6-astra)、worktree `.worktrees/t140`、branch `codex/t140-boost-stt-per-language`。
 
 ## 0. 着手前に確認する点(仕様の分岐。ownerの一言で決まる)
 
