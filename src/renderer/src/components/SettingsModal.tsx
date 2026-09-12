@@ -60,6 +60,8 @@ export function SettingsModal({
   onSaved,
   onOpenGuide,
   onOpenBilling,
+  onOpenTipJar,
+  onOpenPowerUp,
   onAccountStateChanged,
   billingSummary,
   billingButtonRef,
@@ -73,6 +75,8 @@ export function SettingsModal({
   onSaved?: (settings: SafeSettings) => void
   onOpenGuide?: () => void
   onOpenBilling: () => void
+  onOpenTipJar?: () => void
+  onOpenPowerUp?: () => void
   onAccountStateChanged?: () => void
   billingSummary?: string
   billingButtonRef?: RefObject<HTMLButtonElement | null>
@@ -331,7 +335,7 @@ export function SettingsModal({
                         <span>
                           <span>{t('おねだりを表示しない', 'Hide the little requests for support')}</span>
                           <small id="settings-tip-nudge-locked-help">{t('投げ銭をすると、これを消せます。', 'A tip unlocks this switch.')}{' '}
-                            <button type="button" className="link" onClick={() => onOpenBilling?.()}>{t('投げ銭はこちら', 'Tip jar')}</button></small>
+                            <button type="button" className="link" onClick={() => (onOpenTipJar ?? onOpenBilling)()}>{t('投げ銭はこちら', 'Tip jar')}</button></small>
                         </span>
                       </div>
                     }
@@ -441,13 +445,21 @@ export function SettingsModal({
                     onAccountStateChanged={onAccountStateChanged}
                     focusConsent={focusSection === 'consent'}
                   />
+                  {onOpenPowerUp && <div className="billing-entry" data-settings-entry="power-up">
+                    <div><strong>{t('パワーアップ', 'Power up')}</strong><span className="billing-summary">{t('近日公開', 'Coming soon')}</span></div>
+                    <button type="button" className="secondary" onClick={onOpenPowerUp}>{t('内容を見る', 'See what is coming')}</button>
+                  </div>}
+                  {onOpenTipJar && <div className="billing-entry" data-settings-entry="tip">
+                    <div><strong>{t('投げ銭', 'Tip jar')}</strong><span className="billing-summary">{t('300円から', 'From ¥300')}</span></div>
+                    <button type="button" className="secondary" onClick={onOpenTipJar}>{t('投げ銭する', 'Tip')}</button>
+                  </div>}
                   <div className="billing-entry">
                     <div>
-                      <strong>{t('料金と利用状況', 'Plans & usage')}</strong>
+                      <strong>{t('Boostチケットと利用状況', 'Boost tickets & usage')}</strong>
                       {billingSummary && billingSummary !== t('料金と利用状況', 'Plans & usage') && billingSummary !== '利用状況を確認中' && billingSummary !== 'Checking usage' &&
                         <span className="billing-summary">{billingSummary}</span>}
                     </div>
-                    <button ref={billingButtonRef} type="button" className="primary" onClick={() => void flushPending().then((ok) => { if (ok) onOpenBilling() })}>{t('料金と利用状況…', 'Plans & usage…')}</button>
+                    <button ref={billingButtonRef} type="button" className="primary" onClick={() => void flushPending().then((ok) => { if (ok) onOpenBilling() })}>{t('チケットを買う…', 'Buy tickets…')}</button>
                   </div>
                 </section>
               )}

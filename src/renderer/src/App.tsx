@@ -45,7 +45,9 @@ import { useLanguagePreferences } from './language/LanguagePreferencesProvider'
 import { isSelectableLanguageId } from '@shared/coreLanguages'
 import { toWireV1 } from '@shared/generated/languageCapabilities'
 import { LanguagePreferenceNotices } from './components/language/LanguagePreferenceNotices'
-import { createEditionBillingGateway } from '@edition/renderer'
+import { createEditionBillingGateway, SHOW_TICKET_CHIP } from '@edition/renderer'
+import { CURRENT_COMMERCIAL_PRICING_PREVIEW } from '@shared/commercialPricingPreview'
+import { PowerUpSheet, TipJarSheet } from './billing/SmallSheets'
 import { AccountBillingSurface } from './billing/AccountBillingSurface'
 import { TipNudge } from './components/TipNudge'
 import { decideTipNudge, snoozeUntil, type TipNudgeFacts, type TipNudgeMoment } from '@shared/tipNudge'
@@ -522,6 +524,11 @@ export function App(): React.JSX.Element {
     }
   }, [dispatchBilling, uiLanguage.locale])
 
+  const ticketChipLabel: string | null = !SHOW_TICKET_CHIP ? null
+    : billingMoney?.kind === 'commercial_balance'
+      ? uiLanguage.text('チケット 残り{0}枚', 'Tickets: {0} left', { 0: Math.floor(billingMoney.balanceJpy / (CURRENT_COMMERCIAL_PRICING_PREVIEW?.boost.ticketPriceJpy ?? 1000)) })
+      : uiLanguage.text('チケット', 'Tickets')
+
   const openBilling = useCallback(async (
     origin: 'header' | 'banner' | 'settings' | 'boost',
     surface: 'open_summary' | 'open_recovery' = 'open_summary'
@@ -575,7 +582,8 @@ export function App(): React.JSX.Element {
   // The facts that produced the current nudge; the pattern itself is re-derived at render for the current UI language.
   const [tipNudgeFacts, setTipNudgeFacts] = useState<TipNudgeFacts | null>(null)
   const [tipNudgeForcedId, setTipNudgeForcedId] = useState<string | null>(null)
-  const [tipSupportIntent, setTipSupportIntent] = useState(false)
+  const [tipJarOpen, setTipJarOpen] = useState(false)
+  const [powerUpOpen, setPowerUpOpen] = useState(false)
   const tipListeningRef = useRef(false)
   const tipViewingRef = useRef(false)
   const evaluateTipNudge = useCallback((moment: TipNudgeMoment, meetingActive: boolean) => {
@@ -628,7 +636,6 @@ export function App(): React.JSX.Element {
     : (() => { const d = decideTipNudge(tipNudgeFacts, tipNudgePatterns); return d.kind === 'show' ? d.pattern : null })()
 
   const closeBilling = useCallback(() => {
-    setTipSupportIntent(false)
     const restoreSettings = settingsSuspended
     dispatchBilling({ type: 'SURFACE_CLOSED' })
     setSettingsSuspended(false)
@@ -1166,6 +1173,7 @@ export function App(): React.JSX.Element {
         <>
           <div className={`sidebar-slot ${compactViewport ? 'compact-drawer compact-drawer-start' : ''}`} inert={billingState.surface !== 'closed' || boostConfirmOpen || authEntryOpen || showSettings || showGuide} style={{ width: layout.sidebarWidth }}>
             <HistorySidebar
+              onPowerUp={() => setPowerUpOpen(true)}
               folders={historyFolders}
               entries={historyEntries}
               selectedStamp={viewing?.stamp ?? null}
@@ -1222,6 +1230,7 @@ export function App(): React.JSX.Element {
           performanceButtonRef={performanceButtonRef}
           billingButtonRef={headerBillingButtonRef}
           billingBadge={billingBadge}
+          ticketLabel={ticketChipLabel}
         />
         <OperationalStatusNotice
           status={status}
@@ -1356,6 +1365,8 @@ export function App(): React.JSX.Element {
             virtualMicLabel: status?.virtualMicLabel ?? null
           }}
           focusSection={settingsFocus}
+          onOpenTipJar={() => setTipJarOpen(true)}
+          onOpenPowerUp={() => setPowerUpOpen(true)}
           onClose={() => {
             setShowSettings(false)
             setTimeout(() => {
@@ -1418,8 +1429,10 @@ export function App(): React.JSX.Element {
       )}
       {tipNudge && !listening && billingState.surface === 'closed' && !showSettings && (
         <TipNudge pattern={tipNudge} onClose={() => dismissTipNudge(false)} onLater={() => dismissTipNudge(true)}
-          onSupport={() => { setTipNudgeFacts(null); setTipNudgeForcedId(null); setTipSupportIntent(true); void openBilling('banner') }} />
+          onSupport={() => { setTipNudgeFacts(null); setTipNudgeForcedId(null); setTipJarOpen(true) }} />
       )}
+      {tipJarOpen && <TipJarSheet locale={uiLanguage.locale} onClose={() => setTipJarOpen(false)} />}
+      {powerUpOpen && <PowerUpSheet onClose={() => setPowerUpOpen(false)} onCorporateInquiry={() => { setPowerUpOpen(false); openSettingsModal('consent') }} />}
       {billingState.surface !== 'closed' && (
         <div className={`billing-sheet-backdrop ${billingState.surface === 'open_recovery' ? 'is-recovery' : 'is-decision'}`} onMouseDown={(event) => {
           if (event.target === event.currentTarget) closeBilling()
@@ -1436,8 +1449,6 @@ export function App(): React.JSX.Element {
               : uiLanguage.text('クラウド処理', 'Cloud processing')}
             meetingActive={listening}
             runway={commercialRunway}
-            initialPurchaseKind={tipSupportIntent ? 'support' : 'tickets'}
-            currentPlan={tipNudgeFacts?.monthlySupportActive ? 'monthly' : 'free'}
             onCorporateInquiry={() => { closeBilling(); openSettingsModal('consent') }}
             onPurchaseAction={() => {
               preparePurchase()

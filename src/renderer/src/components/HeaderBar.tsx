@@ -37,7 +37,8 @@ export function HeaderBar({
   settingsButtonRef,
   performanceButtonRef,
   billingButtonRef,
-  billingBadge
+  billingBadge,
+  ticketLabel
 }: {
   status: AppStatus | null
   speakPhase: SpeakState['phase']
@@ -59,6 +60,8 @@ export function HeaderBar({
   performanceButtonRef?: RefObject<HTMLButtonElement | null>
   billingButtonRef?: RefObject<HTMLButtonElement | null>
   billingBadge: { label: string; accessibleName: string; tone: 'neutral' | 'healthy' | 'warning' | 'danger' }
+  /** Owner 2026-09-13 door A: Boost tickets are bought from the meeting screen — a chip beside the Cloud switch. Null = Personal (nothing to buy). */
+  ticketLabel: string | null
 }): React.JSX.Element {
   const boostBenefitId = useId()
   const uiLanguage = useUiLanguage()
@@ -98,6 +101,9 @@ export function HeaderBar({
           ? <small id={boostBenefitId} className="boost-benefit">{t('同時通訳も', 'Live interpreting')}</small>
           : !processing.boostReason && <small>{processing.boostDetail}</small>}
       </button>
+      {ticketLabel !== null && (
+        <button type="button" className="ticket-chip" data-ticket-chip onClick={onOpenBilling} title={t('Boostチケットを買う', 'Buy Boost tickets')}>{ticketLabel}</button>
+      )}
       {processing?.boostReason && (
         <span
           className={`boost-reason is-${processing.boostReason.blocker.stage}`}

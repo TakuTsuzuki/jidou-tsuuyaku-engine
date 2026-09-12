@@ -2740,3 +2740,31 @@ section[data-billing-section='tip']:focus { outline: none; }
 .tip-nudge-setting.is-locked { opacity: 0.72; }
 .tip-nudge-setting.is-locked small .link { opacity: 1; font-weight: 600; }
 
+
+/* Owner 2026-09-13 beta doors: A ticket chip (header), B sidebar foot, C settings entries; small sheets for tips and パワーアップ */
+.ticket-chip { min-height: 30px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--border-subtle); background: var(--surface); color: var(--text); font-size: 13px; white-space: nowrap; }
+.ticket-chip:hover { border-color: var(--accent, #2f6feb); color: var(--accent, #2f6feb); }
+.sidebar-foot { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border-subtle); }
+.sidebar-plan { font-size: 13px; color: var(--text-muted); display: inline-flex; align-items: baseline; gap: 4px; }
+.sidebar-plan small { font-size: 11px; padding: 0 5px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border-subtle); }
+.power-up { min-height: 32px; padding: 0 14px; border-radius: 999px; border: 0; background: var(--accent, #2f6feb); color: #fff; font-weight: 600; font-size: 13px; }
+.small-sheet { position: relative; width: min(420px, calc(100vw - 32px)); padding: 24px 24px 20px; border-radius: 18px; background: var(--surface-raised); color: var(--text); border: 1px solid var(--border-subtle); box-shadow: 0 16px 48px rgb(0 0 0 / 24%); display: grid; gap: 12px; text-align: center; outline: none; }
+.small-sheet h2 { margin: 0; font-size: 22px; }
+.small-sheet-close { position: absolute; top: 8px; right: 10px; border: 0; background: transparent; color: var(--text-muted); font-size: 20px; line-height: 1; min-width: 32px; min-height: 32px; border-radius: 50%; }
+.small-sheet-close:hover { background: var(--surface); color: var(--text); }
+.small-sheet-lead { margin: 0; font-size: 15px; color: var(--text-muted); }
+.small-sheet-badge { justify-self: center; font-size: 13px; padding: 2px 10px; border-radius: 999px; background: var(--accent, #2f6feb); color: #fff; font-weight: 600; }
+.small-sheet-price { margin: 0; } .small-sheet-price b { font-size: 34px; } .small-sheet-price span { font-size: 14px; color: var(--text-muted); margin-left: 4px; }
+.small-sheet-lines { margin: 0 auto; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 15px; text-align: left; }
+.small-sheet-lines li::before { content: '✦'; color: var(--accent, #2f6feb); margin-right: 8px; }
+.small-sheet-presets { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; }
+.small-sheet-presets button { min-height: 34px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--border-subtle); background: var(--surface); color: var(--text); font-size: 14px; }
+.small-sheet-presets button[aria-pressed='true'] { border-color: var(--accent, #2f6feb); color: var(--accent, #2f6feb); font-weight: 600; }
+.small-sheet-presets label { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--text-muted); }
+.small-sheet-presets input { width: 6em; min-height: 34px; padding: 0 8px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 15px; }
+.small-sheet-message { display: grid; gap: 4px; font-size: 13px; color: var(--text-muted); text-align: left; }
+.small-sheet-message textarea { resize: none; padding: 8px 10px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface); color: var(--text); font-size: 14px; font-family: inherit; }
+.small-sheet .billing-primary-action { width: 100%; }
+.small-sheet-foot { margin: 0; font-size: 13px; color: var(--text-muted); }
+.small-sheet-row { display: flex; justify-content: center; gap: 8px; align-items: center; }
+.pricing-boost-price { margin: 0; text-align: center; } .pricing-boost-price b { font-size: 34px; } .pricing-boost-price span { font-size: 14px; color: var(--text-muted); margin-left: 4px; }

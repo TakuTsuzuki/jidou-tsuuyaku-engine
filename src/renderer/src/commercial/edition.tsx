@@ -10,6 +10,8 @@ export const EDITION_BOOST_COST_COPY = {
   en: 'Uses included or prepaid cloud allowance.'
 }
 export const SHOW_SHARED_BILLING_BADGE = false
+/** Owner 2026-09-13 door A: Boost tickets are bought from the meeting screen (chip beside the Cloud switch). */
+export const SHOW_TICKET_CHIP = true
 export const SHOW_GENERIC_LLM_TIER_BADGE = false
 export const SHOW_GENERIC_CLOUD_DIAGNOSTIC_BADGE = false
 export const EDITION_CLOUD_UNAVAILABLE_TITLE =

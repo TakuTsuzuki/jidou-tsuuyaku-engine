@@ -62,6 +62,8 @@ export const EDITION_BOOST_COST_COPY = {
   en: 'OpenAI bills you directly for usage.'
 }
 export const SHOW_SHARED_BILLING_BADGE = false
+/** Personal (BYOK) has nothing to buy: no ticket chip. */
+export const SHOW_TICKET_CHIP = false
 export const SHOW_GENERIC_LLM_TIER_BADGE = true
 export const SHOW_GENERIC_CLOUD_DIAGNOSTIC_BADGE = true
 export const EDITION_CLOUD_UNAVAILABLE_TITLE =

@@ -229,7 +229,7 @@ function GalgeBeat({ line, onTreat, onDecline }: { line: string; onTreat(): void
     <div className="tip-galge">
       <p className="tip-nudge-line tip-galge-line">{declined ? t('……そっか。また今度ね。', '…Oh. Maybe next time.') : line}</p>
       {!declined && <div className="tip-galge-choices" role="group" aria-label={t('選択肢', 'Choices')}>
-        <button type="button" className="tip-nudge-support" onClick={onTreat}>▶ {t('おごる（500円）', 'Treat (¥500)')}</button>
+        <button type="button" className="tip-nudge-support" onClick={onTreat}>▶ {t('おごる（300円）', 'Treat (¥300)')}</button>
         <button type="button" className="link" onClick={() => setDeclined(true)}>▶ {t('おごらない', "Don't")}</button>
       </div>}
     </div>
@@ -256,7 +256,7 @@ export function TipNudge({ pattern, onSupport, onLater, onClose }: {
         {pattern.pose === 'quote' && pattern.figure && <p className="tip-nudge-figure">— {pattern.figure}{t('（投げ銭版）', ' (tip-jar edition)')}</p>}
         {pattern.pose === 'game' && <TinyGame kind={pattern.game ?? 'catch'} onCleared={onClose} />}
         {pattern.pose !== 'galge' && <div className="tip-nudge-actions">
-          <button type="button" className="tip-nudge-support" onClick={onSupport}>{t('500円から応援する', 'Support from ¥500')}</button>
+          <button type="button" className="tip-nudge-support" onClick={onSupport}>{t('300円から応援する', 'Support from ¥300')}</button>
           <button type="button" className="link" onClick={onLater}>{t('また今度', 'Maybe later')}</button>
         </div>}
       </div>

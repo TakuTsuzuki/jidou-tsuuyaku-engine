@@ -48,7 +48,8 @@ export function HistorySidebar({
   onSelectLive,
   onChanged,
   onNewThread,
-  onHide
+  onHide,
+  onPowerUp
 }: {
   folders: HistoryFolder[]
   entries: HistoryEntry[]
@@ -57,6 +58,8 @@ export function HistorySidebar({
   listening: boolean
   /** S47: 録音オプトイン中か(既定オフ。ラベルを「録音中/文字起こし中」で使い分ける) */
   recording: boolean
+  /** Owner 2026-09-13 door B: the sidebar foot carries the plan label and 「パワーアップ」 (coming soon). */
+  onPowerUp?: () => void
   /** 閲覧モード中に届いたライブ新着件数(0=非表示) */
   liveBadge: number
   onSelect: (stamp: string) => void
@@ -419,6 +422,12 @@ export function HistorySidebar({
           </p>
         )}
       </div>
+      {onPowerUp && (
+        <div className="sidebar-foot" data-sidebar-foot>
+          <span className="sidebar-plan">{t('無料プラン', 'Free plan')}<small>β</small></span>
+          <button type="button" className="power-up" onClick={onPowerUp}>{t('パワーアップ', 'Power up')}</button>
+        </div>
+      )}
     </aside>
   )
 }

@@ -240,21 +240,17 @@ test("Commercial UI preview exposes Cloud, simultaneous delivery and mode-aware 
       animations: 'disabled'
     })
     await page.setViewportSize({ width: 1440, height: 900 })
-    await page.getByRole('button', { name: '料金と利用状況…', exact: true }).click()
+    await page.getByRole('button', { name: 'チケットを買う…', exact: true }).click()
     const pricing = page.getByRole('dialog', { name: '料金と利用状況' })
-    await expect(pricing.getByRole('heading', { name: '料金プラン', exact: true })).toBeVisible()
-    // owner-9 (S68): free on-device, 1,000 JPY Boost tickets, customer-set top-up and support, cumulative perks
-    await expect(pricing.getByText('法人でのご利用', { exact: true })).toBeVisible()
-    await expect(pricing.getByText('Boostチケット', { exact: true })).toBeVisible()
+    await expect(pricing.getByRole('heading', { name: 'Boostチケット', exact: true })).toBeVisible()
+    // owner-11 (beta, 2026-09-13): this sheet sells Boost tickets only; tips and 「パワーアップ」 have their own small sheets
+    await expect(pricing.getByRole('heading', { name: 'Boostチケット' })).toBeVisible()
     await expect(pricing.getByLabel('1,000円', { exact: true })).toBeVisible()
-    await expect(pricing.getByRole('heading', { name: '投げ銭', exact: true })).toBeVisible()
-    await expect(pricing.getByText('フリー', { exact: true })).toBeVisible()
-    await expect(pricing.getByText('いまここ', { exact: true })).toBeVisible()
-    await expect(pricing.getByLabel('500円', { exact: true })).toBeVisible()
-    // S68-7 purchase composers are present per section and launch-gated
-    await expect(pricing.getByRole('button', { name: '購入は正式提供の開始後に' }).first()).toBeDisabled()
-    await expect(pricing.getByText(/累計5万円以上/u)).toBeVisible()
+    await expect(pricing.getByRole('button', { name: '購入は正式提供の開始後に' })).toBeDisabled()
+    await expect(pricing.getByText('投げ銭', { exact: true })).toHaveCount(0)
+    await expect(pricing.getByText('月額', { exact: true })).toHaveCount(0)
     await expect(pricing.getByText('Pro', { exact: true })).toHaveCount(0)
+    await expect(page.locator('[data-ticket-chip]')).toHaveCount(1)
     await expect(pricing.getByText('プレビュー · 購入不可', { exact: true })).toBeVisible()
     await expect(pricing.getByRole('button', { name: /Stripe/u })).toHaveCount(0)
     await page.screenshot({
@@ -314,6 +310,8 @@ test("Commercial UI preview exposes Cloud, simultaneous delivery and mode-aware 
     await boostDialog.getByRole('button', { name: 'この会議で使う' }).click()
     await expect(boostDialog).toHaveCount(0)
     await page.getByRole('button', { name: 'クラウド' }).click()
+    // The switch is aria-busy while the lane returns to local; wait for it before toggling again.
+    await expect(page.getByRole('button', { name: 'クラウド' })).toBeEnabled({ timeout: 20_000 })
     await page.getByRole('button', { name: 'クラウド' }).click()
     await expect(boostDialog).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'クラウド' })).toBeVisible()
@@ -366,10 +364,9 @@ test("Commercial UI preview exposes Cloud, simultaneous delivery and mode-aware 
     const signedInSettings = page.getByRole('dialog', { name: 'Settings' })
     await signedInSettings.getByRole('button', { name: 'Account', exact: true }).click()
     await expect(signedInSettings.getByRole('heading', { name: 'Boost (UI preview)' })).toBeVisible()
-    await signedInSettings.getByRole('button', { name: 'Plans & usage…' }).click()
+    await signedInSettings.getByRole('button', { name: 'Buy tickets…' }).click()
     const englishPricing = page.getByRole('dialog', { name: 'Plans & usage' })
-    await expect(englishPricing.getByRole('heading', { name: 'Plans', exact: true })).toBeVisible()
-    await expect(englishPricing.getByText('Boost ticket', { exact: true })).toBeVisible()
+    await expect(englishPricing.getByRole('heading', { name: 'Boost tickets', exact: true })).toBeVisible()
     await expect(englishPricing.getByText('¥1,000', { exact: true })).toBeVisible()
     await page.screenshot({
       path: join(output, 'commercial-pricing-preview-en-1440x900.png'),

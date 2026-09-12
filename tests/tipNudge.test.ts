@@ -110,7 +110,7 @@ describe('S70-2 文言は言語ごとの書き下ろし: 各言語12本以上、
         expect(legalCopyViolations(p.text), `${language}:${p.id}`).toEqual([])
         // the only money amount a line may mention is ¥100 (or ¥0 for the empty-payslip joke)
         for (const m of p.text.matchAll(/(?:[¥￥]\s?(\d[\d,]*)|(\d[\d,]*)\s?(?:円|엔|日元|ين|yen))/gu)) {
-          expect(['500', '0'], `${language}:${p.id}:${m[0]}`).toContain((m[1] ?? m[2] ?? '').replace(/,/gu, ''))
+          expect(['300', '0'], `${language}:${p.id}:${m[0]}`).toContain((m[1] ?? m[2] ?? '').replace(/,/gu, ''))
         }
       }
     }
@@ -120,7 +120,7 @@ describe('S70-2 文言は言語ごとの書き下ろし: 各言語12本以上、
 
 describe('S70-6 累計5万円の相談特典は料金画面に明記し、法的禁止語を含まない', () => {
   it('投げ銭カードの文面に特典・後日連絡・乗れない場合の断りがあり、寄付/景品の語がない', () => {
-    const source = readFileSync(resolve(__dirname, '../src/renderer/src/billing/AccountBillingSurface.tsx'), 'utf8')
+    const source = readFileSync(resolve(__dirname, '../src/renderer/src/billing/SmallSheets.tsx'), 'utf8')
     expect(source).toMatch(/累計5万円以上で、開発者が1時間、何でも相談に乗ります/u)
     expect(source).toMatch(/後日ご連絡します/u)
     expect(source).toMatch(/乗れない・連絡しないこともあります/u)

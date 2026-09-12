@@ -1,6 +1,6 @@
 {
   "schemaVersion": "JidoTsuyakuPricingPresentation/v2",
-  "policyVersion": "pricing-2026-09-12-owner-10",
+  "policyVersion": "pricing-2026-09-13-owner-11",
   "liveSaleAllowed": false,
   "local": {
     "allowance": {
@@ -17,7 +17,7 @@
   },
   "support": {
     "kind": "customer_set",
-    "minJpy": 500,
+    "minJpy": 300,
     "maxJpy": 1000000,
     "highAmountDoubleConfirmationJpy": 15000,
     "cadences": [
@@ -41,8 +41,5 @@
   "promotionalBoost": {
     "automaticSignupGrant": false,
     "delivery": "coupon_only"
-  },
-  "monthlyPlan": {
-    "priceJpy": 500
   }
 }
