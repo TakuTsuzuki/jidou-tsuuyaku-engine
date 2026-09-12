@@ -782,5 +782,16 @@
   "Perks": "المزايا",
   "Direct line to the developer": "تواصل مباشر مع المطوّر",
   "Unlocked. Support messages reach the developer directly.": "تم الفتح. تصل رسائل الدعم إلى المطوّر مباشرة.",
-  "Unlocks after {0} in cumulative payments.": "يُفتح بعد {0} من المدفوعات التراكمية."
+  "Unlocks after {0} in cumulative payments.": "يُفتح بعد {0} من المدفوعات التراكمية.",
+  "Tip jar": "صندوق البقشيش",
+  "Your support would mean a lot. It keeps this project going.": "دعمك يعني الكثير. فهو ما يُبقي هذا المشروع مستمرًا.",
+  "Once or monthly. It does not add balance.": "مرة واحدة أو شهريًا. لا يضيف رصيدًا.",
+  "Tip": "بقشيش",
+  "Boost tickets are valid for 180 days after payment confirmation. Tips do not add balance. Refunds cover only the unused portion; tip consideration is non-refundable once service has started. Automatic purchase is off by default.": "تذاكر Boost صالحة لمدة 180 يومًا بعد تأكيد الدفع. البقشيش لا يضيف رصيدًا. يشمل الاسترداد الجزء غير المستخدم فقط؛ ومقابل البقشيش غير قابل للاسترداد بعد بدء الخدمة. الشراء التلقائي متوقف افتراضيًا.",
+  "A little request for support": "طلب صغير للدعم",
+  "Maybe later": "ربما لاحقًا",
+  "Support from ¥300": "ادعم من 300 ين",
+  "From ¥300": "من 300 ين",
+  "Show the little requests for support": "إظهار طلبات الدعم الصغيرة",
+  "Thank you for your support. They stay off now, unless you like reading them.": "شكرًا لدعمك. ستبقى متوقفة الآن، إلا إن أحببت قراءتها."
 }

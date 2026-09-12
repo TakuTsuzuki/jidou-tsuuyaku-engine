@@ -2687,7 +2687,7 @@ input[type="email"], input[type="url"], input[type="password"], .settings-api-ke
 
 /* S68-7 purchase composer */
 .pricing-purchase { display: grid; gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
-.pricing-purchase-kind { grid-template-columns: 1fr 1fr 1fr; width: min(420px, 100%); }
+.pricing-purchase-kind { grid-template-columns: 1fr 1fr; width: min(300px, 100%); }
 .pricing-cadence { width: min(200px, 100%); }
 .pricing-purchase-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .pricing-purchase-row label { display: inline-flex; align-items: center; gap: 8px; }
@@ -2701,4 +2701,18 @@ input[type="email"], input[type="url"], input[type="password"], .settings-api-ke
 .commercial-perk-list { margin: 6px 0 0; padding-inline-start: 18px; display: grid; gap: 6px; }
 .commercial-perk-list li[data-perk-unlocked='true'] strong { color: var(--info); }
 .language-route-note { margin-top: 6px; }
+
+/* S70 tip nudge: a small, closable card at a pause; never modal */
+.tip-nudge { position: fixed; right: 20px; bottom: 20px; z-index: 40; display: flex; gap: 14px; align-items: center; width: min(460px, calc(100vw - 40px));
+  padding: 16px 18px 16px 14px; border: 1px solid var(--border-subtle); border-radius: 16px; background: var(--surface-raised); color: var(--text);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 22%); animation: tip-nudge-in 320ms cubic-bezier(.2,.8,.2,1); }
+@keyframes tip-nudge-in { from { transform: translateY(12px); opacity: 0; } to { transform: none; opacity: 1; } }
+.tip-nudge-close { position: absolute; top: 6px; right: 8px; border: 0; background: transparent; color: var(--text-muted); font-size: 18px; line-height: 1; min-width: 28px; min-height: 28px; border-radius: 8px; }
+.tip-nudge-close:hover { background: var(--surface); color: var(--text); }
+.tip-mascot { flex: 0 0 auto; color: var(--text); }
+.tip-nudge-body { display: grid; gap: 10px; min-width: 0; }
+.tip-nudge-line { margin: 0; font-size: 15px; line-height: 1.55; }
+.tip-nudge-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.tip-nudge-support { min-height: 36px; padding: 0 14px; border-radius: 10px; border: 0; background: var(--accent, #2f6feb); color: #fff; font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .tip-nudge { animation: none; } }
 

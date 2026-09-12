@@ -782,5 +782,16 @@
   "Perks": "लाभ",
   "Direct line to the developer": "डेवलपर से सीधा संपर्क",
   "Unlocked. Support messages reach the developer directly.": "अनलॉक हो गया। सहायता संदेश सीधे डेवलपर तक पहुँचते हैं।",
-  "Unlocks after {0} in cumulative payments.": "संचयी भुगतान {0} के बाद अनलॉक होगा।"
+  "Unlocks after {0} in cumulative payments.": "संचयी भुगतान {0} के बाद अनलॉक होगा।",
+  "Tip jar": "टिप जार",
+  "Your support would mean a lot. It keeps this project going.": "आपका समर्थन बहुत मायने रखता है। यह इस प्रोजेक्ट को चलाए रखता है।",
+  "Once or monthly. It does not add balance.": "एक बार या मासिक। बैलेंस नहीं बढ़ता।",
+  "Tip": "टिप",
+  "Boost tickets are valid for 180 days after payment confirmation. Tips do not add balance. Refunds cover only the unused portion; tip consideration is non-refundable once service has started. Automatic purchase is off by default.": "Boost टिकट भुगतान की पुष्टि के 180 दिन तक मान्य हैं। टिप से बैलेंस नहीं बढ़ता। रिफ़ंड केवल अप्रयुक्त हिस्से का होता है; सेवा शुरू होने के बाद टिप का प्रतिफल वापस नहीं होता। स्वचालित खरीद डिफ़ॉल्ट रूप से बंद है।",
+  "A little request for support": "समर्थन का एक छोटा अनुरोध",
+  "Maybe later": "शायद बाद में",
+  "Support from ¥300": "¥300 से समर्थन करें",
+  "From ¥300": "¥300 से",
+  "Show the little requests for support": "समर्थन के छोटे अनुरोध दिखाएँ",
+  "Thank you for your support. They stay off now, unless you like reading them.": "समर्थन के लिए धन्यवाद। अब ये बंद रहेंगे, जब तक आप पढ़ना न चाहें।"
 }

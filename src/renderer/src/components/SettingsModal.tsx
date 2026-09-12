@@ -50,6 +50,9 @@ export interface DeviceStatusInfo {
 }
 
 /** Stable, infrequent preferences; meeting-time processing mode stays in Header. */
+import { readTipNudgeRecord, writeTipNudgeRecord } from '../tipNudgeStore'
+import { tipNudgeOptInAvailable } from '@shared/tipNudge'
+
 export function SettingsModal({
   deviceInfo,
   focusSection,
@@ -80,6 +83,7 @@ export function SettingsModal({
   const uiLanguage = useUiLanguage()
   const t = uiLanguage.text
   const [s, setS] = useState<SafeSettings | null>(null)
+  const [, setTipNudgeOptIn] = useState(false)
   const [activeSection, setActiveSection] = useState<SettingsSection>(
     focusSection === 'apiKey' || focusSection === 'consent' ? 'account' : focusSection === 'devices' ? 'audio' : 'general'
   )
@@ -317,6 +321,18 @@ export function SettingsModal({
                       <small id="settings-meeting-indicator-help">{t('会議中は画面右下に表示します。', 'Shown at the bottom right during meetings.')}</small>
                     </span>
                   </label>
+                  {(() => {
+                    const record = readTipNudgeRecord(Date.now())
+                    if (!tipNudgeOptInAvailable(record.lastPaidAtMs, record.lastTicketAtMs)) return null
+                    return <label className="privacy-toggle tip-nudge-setting">
+                      <input
+                        type="checkbox"
+                        checked={record.optIn === 'on'}
+                        onChange={(event) => { writeTipNudgeRecord({ ...record, optIn: event.target.checked ? 'on' : 'off' }); setTipNudgeOptIn(event.target.checked) }}
+                      />
+                      <span>{t('おねだりを表示する', 'Show the little requests for support')}<small>{t('応援ありがとうございます。もう出しませんが、読みたい方はオンに。', 'Thank you for your support. They stay off now, unless you like reading them.')}</small></span>
+                    </label>
+                  })()}
                   <label className="privacy-toggle boost-confirm-setting">
                     <input
                       type="checkbox"

@@ -782,5 +782,16 @@
   "Perks": "Đặc quyền",
   "Direct line to the developer": "Liên hệ trực tiếp với nhà phát triển",
   "Unlocked. Support messages reach the developer directly.": "Đã mở khóa. Tin nhắn hỗ trợ đến thẳng nhà phát triển.",
-  "Unlocks after {0} in cumulative payments.": "Mở khóa sau khi thanh toán tích lũy {0}."
+  "Unlocks after {0} in cumulative payments.": "Mở khóa sau khi thanh toán tích lũy {0}.",
+  "Tip jar": "Hũ tip",
+  "Your support would mean a lot. It keeps this project going.": "Sự ủng hộ của bạn rất có ý nghĩa. Nó giúp dự án này tiếp tục.",
+  "Once or monthly. It does not add balance.": "Một lần hoặc hằng tháng. Không cộng vào số dư.",
+  "Tip": "Tip",
+  "Boost tickets are valid for 180 days after payment confirmation. Tips do not add balance. Refunds cover only the unused portion; tip consideration is non-refundable once service has started. Automatic purchase is off by default.": "Vé Boost có hiệu lực 180 ngày sau khi xác nhận thanh toán. Tip không cộng vào số dư. Hoàn tiền chỉ áp dụng cho phần chưa dùng; khoản đối ứng tip không hoàn lại sau khi dịch vụ bắt đầu. Mua tự động mặc định tắt.",
+  "A little request for support": "Một lời nhờ ủng hộ nho nhỏ",
+  "Maybe later": "Để sau",
+  "Support from ¥300": "Ủng hộ từ ¥300",
+  "From ¥300": "Từ ¥300",
+  "Show the little requests for support": "Hiện những lời nhờ ủng hộ nhỏ",
+  "Thank you for your support. They stay off now, unless you like reading them.": "Cảm ơn bạn đã ủng hộ. Giờ chúng sẽ tắt, trừ khi bạn thích đọc."
 }

@@ -62,11 +62,8 @@ test('owner-9 pricing walkthrough captures', async () => {
     await shot(page, '03-settings-language-ar')
     await settings.getByLabel('会議で使う相手の言語').selectOption('en')
 
-    // Settings > アカウント: perks
     await settings.getByRole('button', { name: 'アカウント', exact: true }).click()
-    await settings.locator('[data-commercial-perks]').locator('summary').click()
-    await expect(settings.locator('[data-perk-unlocked]')).toBeVisible()
-    await shot(page, '04-account-perks')
+    await shot(page, '04-account')
 
     // 料金と利用状況: composer states
     await page.getByRole('button', { name: '料金と利用状況…', exact: true }).click()
@@ -78,17 +75,47 @@ test('owner-9 pricing walkthrough captures', async () => {
     await expect(pricing.getByRole('status')).toContainText('￥3,000')
     await pricing.getByRole('group', { name: '買うもの' }).scrollIntoViewIfNeeded()
     await shot(page, '06-pricing-tickets-3')
-    await pricing.getByRole('button', { name: 'チャージ' }).click()
-    await pricing.getByLabel('金額（円）').fill('20000')
-    await expect(pricing.getByRole('note')).toContainText('￥15,000以上')
-    await shot(page, '07-pricing-topup-20000')
-    await pricing.getByRole('button', { name: '応援' }).click()
+    await pricing.getByRole('button', { name: '投げ銭' }).click()
     await pricing.getByRole('button', { name: '毎月' }).click()
-    await pricing.getByLabel('金額（円）').fill('3000')
+    await pricing.getByLabel('金額（円）').fill('500')
     await expect(pricing.getByRole('status')).toContainText('残高は増えません')
-    await shot(page, '08-pricing-support-monthly')
+    await shot(page, '07-pricing-tip-monthly')
     await pricing.getByText('料金・失効条件').click()
-    await shot(page, '09-pricing-legal')
+    await shot(page, '08-pricing-legal')
+    await pricing.getByRole('button', { name: '料金と利用状況を閉じる' }).click()
+
+    // S70: the tip nudge appears at a pause once the quiet month has passed (simulated by a 60-day-old record)
+    const seed = (shown: number) => page.evaluate((count) => {
+      window.localStorage.setItem('jido.tipNudge.v1', JSON.stringify({ installedAtMs: Date.now() - 60 * 86_400_000, lastPaidAtMs: null, lastTicketAtMs: null, lastShownAtMs: null, snoozedUntilMs: null, shownCount: count, dismissedCount: 0, optIn: 'default' }))
+    }, shown)
+    await seed(0)
+    await page.reload()
+    await expect(page.locator('.headerbar')).toBeVisible()
+    await expect(page.locator('[data-tip-nudge]')).toBeVisible({ timeout: 15_000 })
+    await shot(page, '09-tip-nudge-1')
+    await page.locator('[data-tip-nudge]').getByRole('button', { name: 'また今度' }).click()
+    await expect(page.locator('[data-tip-nudge]')).toHaveCount(0)
+    for (const count of [1, 2, 3]) {
+      await seed(count)
+      await page.reload()
+      await expect(page.locator('[data-tip-nudge]')).toBeVisible({ timeout: 15_000 })
+      await shot(page, `${9 + count}-tip-nudge-${count + 1}`)
+    }
+    await page.locator('[data-tip-nudge]').getByRole('button', { name: '300円から応援する' }).click()
+    const tipSheet = page.getByRole('dialog', { name: '料金と利用状況' })
+    await expect(tipSheet.getByRole('button', { name: '投げ銭' })).toHaveAttribute('aria-pressed', 'true')
+    await shot(page, '13-tip-to-support')
+    await tipSheet.getByRole('button', { name: '料金と利用状況を閉じる' }).click()
+
+    // After a payment the General settings show the opt-in checkbox (off by default)
+    await page.evaluate(() => {
+      window.localStorage.setItem('jido.tipNudge.v1', JSON.stringify({ installedAtMs: Date.now() - 60 * 86_400_000, lastPaidAtMs: Date.now() - 86_400_000, lastTicketAtMs: null, lastShownAtMs: null, snoozedUntilMs: null, shownCount: 4, dismissedCount: 1, optIn: 'default' }))
+    })
+    await page.reload()
+    await expect(page.locator('.headerbar')).toBeVisible()
+    await page.getByRole('button', { name: '設定', exact: true }).click()
+    await expect(page.getByRole('dialog', { name: '設定' }).locator('.tip-nudge-setting')).toBeVisible()
+    await shot(page, '14-settings-nudge-optin')
   } finally {
     await app.close()
   }

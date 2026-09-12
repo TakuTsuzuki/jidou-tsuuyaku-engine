@@ -47,6 +47,10 @@ import { toWireV1 } from '@shared/generated/languageCapabilities'
 import { LanguagePreferenceNotices } from './components/language/LanguagePreferenceNotices'
 import { createEditionBillingGateway } from '@edition/renderer'
 import { AccountBillingSurface } from './billing/AccountBillingSurface'
+import { TipNudge } from './components/TipNudge'
+import { decideTipNudge, snoozeUntil, type TipNudgeMoment } from '@shared/tipNudge'
+import { tipNudgePatternsFor } from '@shared/tipNudgeCopy'
+import { readTipNudgeRecord, writeTipNudgeRecord } from './tipNudgeStore'
 import {
   billingStateSyncEvent,
   dispatchBillingEvent,
@@ -567,7 +571,51 @@ export function App(): React.JSX.Element {
     if (result.kind === 'catalog_changed') retryBillingSnapshot()
   }, [dispatchBilling, retryBillingSnapshot])
 
+  // S70: the tip nudge. Evaluated only at pauses (app opened, meeting ended, minutes opened); never during a meeting.
+  const [tipNudgeIndex, setTipNudgeIndex] = useState<number | null>(null)
+  const [tipSupportIntent, setTipSupportIntent] = useState(false)
+  const tipListeningRef = useRef(false)
+  const tipViewingRef = useRef(false)
+  const evaluateTipNudge = useCallback((moment: TipNudgeMoment, meetingActive: boolean) => {
+    const now = Date.now()
+    const record = readTipNudgeRecord(now)
+    const decision = decideTipNudge({
+      nowMs: now, installedAtMs: record.installedAtMs, lastPaidAtMs: record.lastPaidAtMs, lastTicketAtMs: record.lastTicketAtMs,
+      lastShownAtMs: record.lastShownAtMs, snoozedUntilMs: record.snoozedUntilMs, shownCount: record.shownCount, meetingActive, moment, optIn: record.optIn
+    }, tipNudgePatternsFor(uiLanguage.language))
+    if (decision.kind !== 'show') return
+    writeTipNudgeRecord({ ...record, lastShownAtMs: now, shownCount: record.shownCount + 1 })
+    setTipNudgeIndex(decision.index)
+  }, [uiLanguage.language])
+  useEffect(() => {
+    if (!status) return
+    const wasListening = tipListeningRef.current
+    tipListeningRef.current = listening
+    if (wasListening && !listening) evaluateTipNudge('meeting_ended', false)
+  }, [status, listening, evaluateTipNudge])
+  useEffect(() => {
+    const wasViewing = tipViewingRef.current
+    tipViewingRef.current = viewing !== null
+    if (!wasViewing && viewing !== null) evaluateTipNudge('minutes_opened', listening)
+  }, [viewing, listening, evaluateTipNudge])
+  useEffect(() => {
+    if (!status) return
+    const timer = window.setTimeout(() => evaluateTipNudge('app_opened', tipListeningRef.current), 1500)
+    return () => window.clearTimeout(timer)
+    // once, after the first status arrives
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status === null])
+  const dismissTipNudge = useCallback((snooze: boolean) => {
+    const now = Date.now()
+    const record = readTipNudgeRecord(now)
+    writeTipNudgeRecord({ ...record, dismissedCount: record.dismissedCount + 1, snoozedUntilMs: snooze ? snoozeUntil(now) : record.snoozedUntilMs })
+    setTipNudgeIndex(null)
+  }, [])
+  const tipNudgePatterns = tipNudgePatternsFor(uiLanguage.language)
+  const tipNudge = tipNudgeIndex === null ? null : tipNudgePatterns[tipNudgeIndex % tipNudgePatterns.length] ?? null
+
   const closeBilling = useCallback(() => {
+    setTipSupportIntent(false)
     const restoreSettings = settingsSuspended
     dispatchBilling({ type: 'SURFACE_CLOSED' })
     setSettingsSuspended(false)
@@ -1355,6 +1403,10 @@ export function App(): React.JSX.Element {
           {billingAnnouncement.message}
         </div>
       )}
+      {tipNudge && !listening && billingState.surface === 'closed' && !showSettings && (
+        <TipNudge pattern={tipNudge} onClose={() => dismissTipNudge(false)} onLater={() => dismissTipNudge(true)}
+          onSupport={() => { setTipNudgeIndex(null); setTipSupportIntent(true); void openBilling('banner') }} />
+      )}
       {billingState.surface !== 'closed' && (
         <div className={`billing-sheet-backdrop ${billingState.surface === 'open_recovery' ? 'is-recovery' : 'is-decision'}`} onMouseDown={(event) => {
           if (event.target === event.currentTarget) closeBilling()
@@ -1371,6 +1423,7 @@ export function App(): React.JSX.Element {
               : uiLanguage.text('クラウド処理', 'Cloud processing')}
             meetingActive={listening}
             runway={commercialRunway}
+            initialPurchaseKind={tipSupportIntent ? 'support' : 'tickets'}
             onPurchaseAction={() => {
               preparePurchase()
               return billingGatewayRef.current.beginPurchase()

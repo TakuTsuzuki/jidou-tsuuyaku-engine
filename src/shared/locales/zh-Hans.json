@@ -782,5 +782,16 @@
   "Perks": "特典",
   "Direct line to the developer": "直接联系开发者",
   "Unlocked. Support messages reach the developer directly.": "已解锁。通过支持发送的消息会直接送达开发者本人。",
-  "Unlocks after {0} in cumulative payments.": "累计支付 {0} 后解锁。"
+  "Unlocks after {0} in cumulative payments.": "累计支付 {0} 后解锁。",
+  "Tip jar": "小费箱",
+  "Your support would mean a lot. It keeps this project going.": "您的支持对我意义重大。它让这个项目得以继续。",
+  "Once or monthly. It does not add balance.": "一次或每月。不会增加余额。",
+  "Tip": "小费",
+  "Boost tickets are valid for 180 days after payment confirmation. Tips do not add balance. Refunds cover only the unused portion; tip consideration is non-refundable once service has started. Automatic purchase is off by default.": "Boost 票自付款确认起 180 天内有效。小费不增加余额。退款仅限未使用部分；服务开始后小费对价不可退款。自动购买默认关闭。",
+  "A little request for support": "一个小小的支持请求",
+  "Maybe later": "下次再说",
+  "Support from ¥300": "300 日元起支持",
+  "From ¥300": "300 日元起",
+  "Show the little requests for support": "显示小小的支持请求",
+  "Thank you for your support. They stay off now, unless you like reading them.": "感谢您的支持。现在默认不再显示，喜欢看的话可以打开。"
 }

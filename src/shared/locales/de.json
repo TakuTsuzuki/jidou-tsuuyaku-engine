@@ -782,5 +782,16 @@
   "Perks": "Vorteile",
   "Direct line to the developer": "Direkter Draht zum Entwickler",
   "Unlocked. Support messages reach the developer directly.": "Freigeschaltet. Support-Nachrichten erreichen den Entwickler direkt.",
-  "Unlocks after {0} in cumulative payments.": "Wird nach {0} kumulierten Zahlungen freigeschaltet."
+  "Unlocks after {0} in cumulative payments.": "Wird nach {0} kumulierten Zahlungen freigeschaltet.",
+  "Tip jar": "Trinkgeld",
+  "Your support would mean a lot. It keeps this project going.": "Ihre Unterstützung bedeutet viel. Sie hält dieses Projekt am Leben.",
+  "Once or monthly. It does not add balance.": "Einmalig oder monatlich. Erhöht das Guthaben nicht.",
+  "Tip": "Trinkgeld",
+  "Boost tickets are valid for 180 days after payment confirmation. Tips do not add balance. Refunds cover only the unused portion; tip consideration is non-refundable once service has started. Automatic purchase is off by default.": "Boost-Tickets sind 180 Tage nach Zahlungsbestätigung gültig. Trinkgeld erhöht das Guthaben nicht. Erstattet wird nur der ungenutzte Teil; die Gegenleistung für Trinkgeld ist nach Leistungsbeginn nicht erstattbar. Automatischer Kauf ist standardmäßig aus.",
+  "A little request for support": "Eine kleine Bitte um Unterstützung",
+  "Maybe later": "Vielleicht später",
+  "Support from ¥300": "Ab ¥300 unterstützen",
+  "From ¥300": "Ab ¥300",
+  "Show the little requests for support": "Kleine Bitten um Unterstützung anzeigen",
+  "Thank you for your support. They stay off now, unless you like reading them.": "Danke für Ihre Unterstützung. Sie bleiben jetzt aus, außer Sie lesen sie gern."
 }
