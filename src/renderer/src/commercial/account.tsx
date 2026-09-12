@@ -310,8 +310,8 @@ export function CommercialAccountSettings({
   }
   const pendingConsents = consents.filter((consent) => !consent.acceptedAt)
   const showAdmission = quota !== null && !quota.entitledNow && !quota.blocked && !admitted
-  const planLabel = auth.profile?.plan === 'Pro（UIプレビュー）'
-    ? t('Pro（UIプレビュー）', 'Pro (UI preview)')
+  const planLabel = auth.profile?.plan === 'Boost（UIプレビュー）'
+    ? t('Boost（UIプレビュー）', 'Boost (UI preview)')
     : auth.profile?.plan
   return (
     <section className="commercial-account-card" data-edition-marker="jido-commercial-edition">
@@ -319,7 +319,7 @@ export function CommercialAccountSettings({
         <span className="commercial-account-avatar" aria-hidden="true">{t('人', 'U')}</span>
         <div>
           <h4>{planLabel ?? t('アカウント', 'Account')}</h4>
-          <p>{t("プランとCloud利用時間", "Plan and Cloud time")}</p>
+          <p>{t('端末内は無料 · Boostはチケット', 'On-device is free · Boost by ticket')}</p>
         </div>
         <button className="secondary commercial-logout-action" disabled={working} onClick={() => void logout()}>{t('ログアウト', 'Sign out')}</button>
       </div>
@@ -331,7 +331,7 @@ export function CommercialAccountSettings({
         </div>
       )}
       <p className="commercial-pricing-notice" role="note">
-        {t('月額プラン＋必要なときだけ追加時間。現在は料金プレビューです。', 'Monthly plan plus top-ups when needed. Pricing is currently a preview.')}
+        {t('端末内は無料です。Boost（クラウド）は1枚1,000円のチケットで使えます。現在は料金プレビューです。', 'On-device is free. Boost (cloud) uses 1,000-yen tickets. Pricing is currently a preview.')}
       </p>
       <details className="commercial-account-details">
         <summary>{t('残高の詳細', 'Balance details')}</summary>

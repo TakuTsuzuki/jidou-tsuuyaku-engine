@@ -198,8 +198,8 @@ test("Commercial UI preview exposes Cloud, simultaneous delivery and mode-aware 
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.getByRole('button', { name: '設定', exact: true }).click()
     await page.getByRole('button', { name: 'アカウント', exact: true }).click()
-    await expect(page.getByRole('heading', { name: 'Pro（UIプレビュー）' })).toBeVisible()
-    await expect(page.getByText(/月額プラン＋必要なときだけ追加時間/u)).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Boost（UIプレビュー）' })).toBeVisible()
+    await expect(page.getByText(/端末内は無料です/u)).toBeVisible()
     await page.screenshot({
       path: join(output, 'commercial-account-settings-1440x900.png'),
       animations: 'disabled'
@@ -243,10 +243,14 @@ test("Commercial UI preview exposes Cloud, simultaneous delivery and mode-aware 
     await page.getByRole('button', { name: '料金と利用状況…', exact: true }).click()
     const pricing = page.getByRole('dialog', { name: '料金と利用状況' })
     await expect(pricing.getByRole('heading', { name: '料金プラン', exact: true })).toBeVisible()
-    await expect(pricing.getByLabel(/3,980/u)).toBeVisible()
-    await expect(pricing.getByText('Personal', { exact: true })).toBeVisible()
-    await expect(pricing.getByText('Pro', { exact: true })).toBeVisible()
-    await expect(pricing.getByRole('list', { name: 'プリペイド価格' }).getByLabel(/30,000/u)).toBeVisible()
+    // owner-9 (S68): free on-device, 1,000 JPY Boost tickets, customer-set top-up and support, cumulative perks
+    await expect(pricing.getByText('端末内', { exact: true })).toBeVisible()
+    await expect(pricing.getByText('Boostチケット', { exact: true })).toBeVisible()
+    await expect(pricing.getByLabel('1,000円', { exact: true })).toBeVisible()
+    await expect(pricing.getByText(/任意の金額でチャージ/u)).toBeVisible()
+    await expect(pricing.getByText('応援', { exact: true })).toBeVisible()
+    await expect(pricing.getByText(/累計￥50,000以上/u)).toBeVisible()
+    await expect(pricing.getByText('Pro', { exact: true })).toHaveCount(0)
     await expect(pricing.getByText('プレビュー · 購入不可', { exact: true })).toBeVisible()
     await expect(pricing.getByRole('button', { name: /Stripe/u })).toHaveCount(0)
     await page.screenshot({
@@ -281,7 +285,7 @@ test("Commercial UI preview exposes Cloud, simultaneous delivery and mode-aware 
     })
     await page.setViewportSize({ width: 1440, height: 900 })
     await pricing.getByRole('button', { name: '料金と利用状況を閉じる' }).click()
-    await expect(page.getByRole('heading', { name: 'Pro（UIプレビュー）' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Boost（UIプレビュー）' })).toBeVisible()
     await page.getByRole('button', { name: '一般', exact: true }).click()
     const confirmPreference = page.getByRole('checkbox', { name: /クラウド利用前に確認/u })
     await expect(confirmPreference).toBeChecked()
@@ -319,7 +323,7 @@ test("Commercial UI preview exposes Cloud, simultaneous delivery and mode-aware 
     await expect(page.getByLabel('My language')).toHaveValue(selfLanguageBefore)
     await expect(page.getByLabel('Other language')).toHaveValue(otherLanguageBefore)
     await englishSettings.getByRole('button', { name: 'Account', exact: true }).click()
-    await expect(englishSettings.getByRole('heading', { name: 'Pro (UI preview)' })).toBeVisible()
+    await expect(englishSettings.getByRole('heading', { name: 'Boost (UI preview)' })).toBeVisible()
     await page.screenshot({
       path: join(output, 'commercial-account-signed-in-en-1440x900.png'),
       animations: 'disabled'
@@ -357,11 +361,12 @@ test("Commercial UI preview exposes Cloud, simultaneous delivery and mode-aware 
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     const signedInSettings = page.getByRole('dialog', { name: 'Settings' })
     await signedInSettings.getByRole('button', { name: 'Account', exact: true }).click()
-    await expect(signedInSettings.getByRole('heading', { name: 'Pro (UI preview)' })).toBeVisible()
+    await expect(signedInSettings.getByRole('heading', { name: 'Boost (UI preview)' })).toBeVisible()
     await signedInSettings.getByRole('button', { name: 'Plans & usage…' }).click()
     const englishPricing = page.getByRole('dialog', { name: 'Plans & usage' })
     await expect(englishPricing.getByRole('heading', { name: 'Plans', exact: true })).toBeVisible()
-    await expect(englishPricing.getByText('¥3,980', { exact: true })).toBeVisible()
+    await expect(englishPricing.getByText('Boost ticket', { exact: true })).toBeVisible()
+    await expect(englishPricing.getByText('¥1,000', { exact: true })).toBeVisible()
     await page.screenshot({
       path: join(output, 'commercial-pricing-preview-en-1440x900.png'),
       animations: 'disabled'

@@ -756,5 +756,8 @@
   " (with Boost)": " (مع Boost)",
   "This language is available with Boost. Turn it on to unlock captions, translation, and interpretation.": "هذه اللغة متاحة مع Boost. شغّله لفتح الترجمة النصية والترجمة والترجمة الفورية.",
   " (currently unavailable)": " (غير متاح حاليًا)",
-  "This pair is not offered yet.": "هذه المجموعة غير متوفرة بعد."
+  "This pair is not offered yet.": "هذه المجموعة غير متوفرة بعد.",
+  "Boost (UI preview)": "Boost (معاينة الواجهة)",
+  "On-device is free · Boost by ticket": "على الجهاز مجانًا · Boost بالتذاكر",
+  "On-device is free. Boost (cloud) uses 1,000-yen tickets. Pricing is currently a preview.": "الاستخدام على الجهاز مجاني. يعمل Boost (السحابة) بتذاكر بقيمة 1,000 ين. الأسعار حاليًا معاينة."
 }

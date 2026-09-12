@@ -756,5 +756,8 @@
   " (with Boost)": " (dùng với Boost)",
   "This language is available with Boost. Turn it on to unlock captions, translation, and interpretation.": "Ngôn ngữ này dùng được với Boost. Bật để mở phụ đề, bản dịch và phiên dịch.",
   " (currently unavailable)": " (hiện không khả dụng)",
-  "This pair is not offered yet.": "Cặp ngôn ngữ này chưa được cung cấp."
+  "This pair is not offered yet.": "Cặp ngôn ngữ này chưa được cung cấp.",
+  "Boost (UI preview)": "Boost (xem trước giao diện)",
+  "On-device is free · Boost by ticket": "Trên thiết bị miễn phí · Boost theo vé",
+  "On-device is free. Boost (cloud) uses 1,000-yen tickets. Pricing is currently a preview.": "Trên thiết bị miễn phí. Boost (đám mây) dùng vé 1.000 yên. Giá hiện là bản xem trước."
 }

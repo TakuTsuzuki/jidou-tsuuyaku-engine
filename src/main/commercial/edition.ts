@@ -181,7 +181,7 @@ export function createCommercialEdition(dependencies: CommercialEditionDependenc
           accountLifecycle: 'active' as const,
           profile: {
             accountState: 'active',
-            plan: 'Pro（UIプレビュー）',
+            plan: 'Boost（UIプレビュー）',
             subscriptionStatus: 'preview',
             nextBillingAt: null,
             featureEntitlements: []

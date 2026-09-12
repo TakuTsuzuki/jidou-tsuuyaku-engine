@@ -756,5 +756,8 @@
   " (with Boost)": " (avec Boost)",
   "This language is available with Boost. Turn it on to unlock captions, translation, and interpretation.": "Cette langue est disponible avec Boost. Activez-le pour débloquer sous-titres, traduction et interprétation.",
   " (currently unavailable)": " (indisponible pour le moment)",
-  "This pair is not offered yet.": "Cette combinaison n'est pas encore proposée."
+  "This pair is not offered yet.": "Cette combinaison n'est pas encore proposée.",
+  "Boost (UI preview)": "Boost (aperçu de l’interface)",
+  "On-device is free · Boost by ticket": "Sur l'appareil gratuit · Boost par billet",
+  "On-device is free. Boost (cloud) uses 1,000-yen tickets. Pricing is currently a preview.": "Sur l'appareil, c'est gratuit. Boost (cloud) utilise des billets de 1 000 yens. Les tarifs sont un aperçu."
 }
