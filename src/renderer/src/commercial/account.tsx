@@ -5,12 +5,16 @@ import type { EditionHeaderStatusProps } from '../edition/types'
 import { getCommercialErrorCopy } from './errorCopy'
 import { IPC } from '@shared/ipc'
 import { useUiLanguage } from '../language/UiLanguageProvider'
+import { CURRENT_COMMERCIAL_PRICING_PREVIEW } from '@shared/commercialPricingPreview'
+import { perkViews } from '../billing/perks'
 
 interface Profile {
   accountState: string
   plan: string | null
   subscriptionStatus: string | null
   nextBillingAt: string | null
+  /** S68-3: server-owned perks; absent on older servers. */
+  featureEntitlements?: readonly { featureCode: string; sourceKind: string }[]
 }
 interface AuthState {
   signedIn: boolean
@@ -340,6 +344,18 @@ export function CommercialAccountSettings({
           {t("クレジットは{0}に失効します（{1}日前）。通知は最善努力です。", "Credit expires on {0} ({1} days’ notice). Notifications are best effort.", { 0: new Date(fact.expiresAt).toLocaleDateString(uiLanguage.locale), 1: fact.noticeWindow === 'P14D' ? '14' : '3' })}
         </p>)}
       </details>
+      {CURRENT_COMMERCIAL_PRICING_PREVIEW && CURRENT_COMMERCIAL_PRICING_PREVIEW.support.perks.length > 0 && (
+        <details className="commercial-account-details" data-commercial-perks="cumulative-paid">
+          <summary>{t('特典', 'Perks')}</summary>
+          <ul className="commercial-perk-list">
+            {perkViews(CURRENT_COMMERCIAL_PRICING_PREVIEW.support.perks, auth.profile?.featureEntitlements ?? [], uiLanguage.language, uiLanguage.locale).map((perk) => (
+              <li key={perk.featureCode} data-perk-unlocked={perk.unlocked ? 'true' : 'false'}>
+                <strong>{perk.name}</strong>{' '}<span>{perk.detail}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       {showAdmission ? (
         <details className="commercial-account-details" data-commercial-admission="campaign-token">
           <summary>{t('招待コードを使う', 'Use an invitation code')}</summary>

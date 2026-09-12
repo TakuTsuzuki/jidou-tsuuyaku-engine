@@ -2684,3 +2684,21 @@ body {
 [dir="rtl"] .simultaneous-switch-track { direction: ltr; }
 input[type="email"], input[type="url"], input[type="password"], .settings-api-key input, code { direction: ltr; unicode-bidi: isolate; }
 .session-title, .minutes-md, .minutes-sources blockquote { unicode-bidi: plaintext; }
+
+/* S68-7 purchase composer */
+.pricing-purchase { display: grid; gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
+.pricing-purchase-kind { grid-template-columns: 1fr 1fr 1fr; width: min(420px, 100%); }
+.pricing-cadence { width: min(200px, 100%); }
+.pricing-purchase-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.pricing-purchase-row label { display: inline-flex; align-items: center; gap: 8px; }
+.pricing-purchase input[type='number'] { width: 9em; min-height: 36px; padding: 0 8px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--surface-raised); color: var(--text); font-size: 15px; }
+.pricing-stepper { display: inline-flex; align-items: center; gap: 6px; }
+.pricing-stepper button { min-width: 36px; min-height: 36px; border-radius: 8px; font-size: 18px; }
+.pricing-stepper input[type='number'] { width: 4.5em; text-align: center; }
+.pricing-summary { display: flex; flex-wrap: wrap; gap: 10px; align-items: baseline; margin: 0; }
+.pricing-hint { margin: 0; color: var(--text-muted); font-size: 13px; }
+.pricing-error { margin: 0; color: var(--danger, #e5484d); font-size: 13px; }
+.commercial-perk-list { margin: 6px 0 0; padding-inline-start: 18px; display: grid; gap: 6px; }
+.commercial-perk-list li[data-perk-unlocked='true'] strong { color: var(--info); }
+.language-route-note { margin-top: 6px; }
+

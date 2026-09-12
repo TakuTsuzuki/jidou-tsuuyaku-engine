@@ -248,7 +248,10 @@ test("Commercial UI preview exposes Cloud, simultaneous delivery and mode-aware 
     await expect(pricing.getByText('Boostチケット', { exact: true })).toBeVisible()
     await expect(pricing.getByLabel('1,000円', { exact: true })).toBeVisible()
     await expect(pricing.getByText(/任意の金額でチャージ/u)).toBeVisible()
-    await expect(pricing.getByText('応援', { exact: true })).toBeVisible()
+    await expect(pricing.getByText('応援', { exact: true }).first()).toBeVisible()
+    // S68-7 purchase composer is present and launch-gated
+    await expect(pricing.getByRole('group', { name: '買うもの' })).toBeVisible()
+    await expect(pricing.getByRole('button', { name: '購入は正式提供の開始後に' })).toBeDisabled()
     await expect(pricing.getByText(/累計￥50,000以上/u)).toBeVisible()
     await expect(pricing.getByText('Pro', { exact: true })).toHaveCount(0)
     await expect(pricing.getByText('プレビュー · 購入不可', { exact: true })).toBeVisible()
@@ -473,9 +476,11 @@ test('Personal header stays composed at the actual 1280x640 owner window', async
     expect(await self.locator('option').allTextContents()).toEqual(
       REVIEWED_CORE_LANGUAGE_PRESENTATION.map(({ endonym }) => endonym)
     )
+    // S69-1: the partner select says which languages Boost sharpens (Apple speech unsupported: hi/id/vi/ar)
     expect(await other.locator('option').allTextContents()).toEqual([
       '選択してください',
-      ...REVIEWED_CORE_LANGUAGE_PRESENTATION.map(({ endonym }) => endonym)
+      ...REVIEWED_CORE_LANGUAGE_PRESENTATION.map(({ endonym, id }) =>
+        ['hi', 'id', 'vi', 'ar'].includes(id) ? `${endonym}（Boostで聞き取り強化）` : endonym)
     ])
 
     for (const [index, selfLanguage] of CORE_LANGUAGE_IDS.entries()) {

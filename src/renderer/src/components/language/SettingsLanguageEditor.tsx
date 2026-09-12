@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useLanguagePreferences } from '../../language/LanguagePreferencesProvider'
 import { HeaderLanguageControls } from './HeaderLanguageControls'
 import { useUiLanguage } from '../../language/UiLanguageProvider'
+import { pairRoutePresentation, routeForPair } from '@shared/pairRoute'
 import type {
   LocalTranslationPair,
   LocalTranslationReadiness
@@ -64,6 +65,11 @@ export function SettingsLanguageEditor({ showHeading = true }: { showHeading?: b
         <p className="language-settings-error" role="alert">{t('言語設定を復元できません', 'Could not restore language settings')}</p>
       )}
       <HeaderLanguageControls surface="settings" />
+      {preferences.otherLanguage !== null && !sameLanguage && (
+        <p className="settings-note language-route-note" data-language-route={routeForPair(preferences.otherLanguage, preferences.selfLanguage).kind} aria-live="polite">
+          {pairRoutePresentation(routeForPair(preferences.otherLanguage, preferences.selfLanguage), uiLanguage.language).sentence}
+        </p>
+      )}
       {sameLanguage && (
         <p className="settings-note language-mode-note" aria-live="polite">
           {t('同じ言語では通訳せず、録音・文字起こし・議事録を続けます。', 'When both languages are the same, interpretation stays off while recording, transcription, and minutes continue.')}

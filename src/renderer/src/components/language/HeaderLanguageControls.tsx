@@ -8,6 +8,7 @@ import { changeSelfLanguage, type LanguagePair } from '@shared/languagePreferenc
 import { useLanguagePreferences } from '../../language/LanguagePreferencesProvider'
 import { HEADER_LANGUAGE_CHANGE_ERROR_COPY } from './copy'
 import { useUiLanguage } from '../../language/UiLanguageProvider'
+import { pairRoutePresentation, routeForPair } from '@shared/pairRoute'
 
 function choices(
   selectable: readonly CoreLanguageId[],
@@ -128,7 +129,9 @@ export function HeaderLanguageControls({
           <option value="">{t('選択してください', 'Choose a language')}</option>
           {otherOptions.map((id) => (
             <option key={id} value={id} lang={id} dir="auto">
-              {CORE_LANGUAGE_METADATA[id].endonym}{!snapshot.selectableLanguages.includes(id) ? ` (${t('現在利用できません', 'currently unavailable')})` : ''}
+              {CORE_LANGUAGE_METADATA[id].endonym}{!snapshot.selectableLanguages.includes(id)
+                ? ` (${t('現在利用できません', 'currently unavailable')})`
+                : pairRoutePresentation(routeForPair(id, displayed.selfLanguage), uiLanguage.language).optionSuffix}
             </option>
           ))}
         </select>

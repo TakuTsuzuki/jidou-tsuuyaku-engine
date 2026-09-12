@@ -11,6 +11,8 @@
  */
 import type { UiLanguage } from './types'
 import { uiText } from './uiLanguage'
+import { LANGUAGE_CAPABILITIES } from './generated/languageCapabilities'
+import { appleSpeechSupports, appleTranslationSupports } from './languageCoverage'
 
 export interface PairRouteFacts {
   /** Catalog: local captions (Apple MT) qualified for this pair (release_available or better). */
@@ -68,4 +70,25 @@ export function pairRoutePresentation(route: PairRoute, language: UiLanguage): P
     case 'unavailable':
       return { optionSuffix: t('（現在利用できません）', ' (currently unavailable)'), sentence: t('この組み合わせはまだ提供していません。', 'This pair is not offered yet.'), selectable: false }
   }
+}
+
+/**
+ * Facts for the pair (other participant → me, the caption direction). On-device captions need Apple
+ * translation on both sides (measured coverage); cloud needs a qualified direct or relay pair in the catalog.
+ * Same language = no translation: always on-device.
+ */
+export function pairRouteFacts(otherLanguage: string, selfLanguage: string): PairRouteFacts {
+  if (otherLanguage === selfLanguage) return { localCaptionsQualified: true, appleSpeechSupported: appleSpeechSupports(otherLanguage), cloudQualified: true }
+  const pairs = LANGUAGE_CAPABILITIES.pair_capabilities as readonly { source: string; target: string; mode: string; path: string; status: string }[]
+  const cloudQualified = pairs.some((p) => p.source === otherLanguage && p.target === selfLanguage && p.mode === 'listen' &&
+    (p.path === 'direct' || p.path === 'relay') && (p.status === 'release_available' || p.status === 'business_verified'))
+  return {
+    localCaptionsQualified: appleTranslationSupports(otherLanguage) && appleTranslationSupports(selfLanguage),
+    appleSpeechSupported: appleSpeechSupports(otherLanguage),
+    cloudQualified
+  }
+}
+
+export function routeForPair(otherLanguage: string, selfLanguage: string): PairRoute {
+  return pairRoute(pairRouteFacts(otherLanguage, selfLanguage))
 }

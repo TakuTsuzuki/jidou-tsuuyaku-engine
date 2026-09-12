@@ -18,6 +18,8 @@ import {
   PERSONAL_UNSUPPORTED_NOTICE
 } from '../personal/billing'
 import { CURRENT_COMMERCIAL_PRICING_PREVIEW } from '@shared/commercialPricingPreview'
+import { clampTicketQuantity, decidePurchaseDraft, TICKET_QUANTITY_RANGE, type PurchaseDraft } from '@shared/billing/purchaseDraft'
+import type { SupportCadence } from '@shared/billing/flexiblePricing'
 import { useUiLanguage } from '../language/UiLanguageProvider'
 
 export interface AccountBillingSurfaceProps {
@@ -280,6 +282,23 @@ export function AccountBillingSurface({
       : undefined
   const designPreview = pricingPresentation === 'design_preview'
   const currentPricing = CURRENT_COMMERCIAL_PRICING_PREVIEW
+  // S68-7 purchase draft (tickets / top-up / support). Pure decision; the hosted checkout owns the final consent (S68-6).
+  const [purchaseKind, setPurchaseKind] = useState<PurchaseDraft['kind']>('tickets')
+  const [ticketQuantity, setTicketQuantity] = useState(1)
+  const [topUpText, setTopUpText] = useState('3000')
+  const [supportText, setSupportText] = useState('1000')
+  const [supportCadence, setSupportCadence] = useState<SupportCadence>('one_time')
+  const parseAmount = (text: string): number => (text.trim() === '' ? Number.NaN : Number(text))
+  const purchaseDraft: PurchaseDraft = purchaseKind === 'tickets'
+    ? { kind: 'tickets', quantity: ticketQuantity }
+    : purchaseKind === 'top_up'
+      ? { kind: 'top_up', amountJpy: parseAmount(topUpText) }
+      : { kind: 'support', amountJpy: parseAmount(supportText), cadence: supportCadence }
+  const purchaseDecision = currentPricing ? decidePurchaseDraft(purchaseDraft, {
+    ticketPriceJpy: currentPricing.boost.ticketPriceJpy, ticketCreditSen: currentPricing.boost.creditSen,
+    topUp: currentPricing.boost.topUp, topUpHighAmountJpy: currentPricing.boost.topUpHighAmountDoubleConfirmationJpy,
+    support: currentPricing.support.terms, supportHighAmountJpy: currentPricing.support.highAmountDoubleConfirmationJpy
+  }) : null
 
   return (
     <aside
@@ -345,6 +364,49 @@ export function AccountBillingSurface({
                     </ul>
                   </article>
                 </div>
+                <div className="pricing-purchase" data-billing-purchase-kind={purchaseKind}>
+                  <div className="pricing-interval pricing-purchase-kind" role="group" aria-label={t('買うもの', 'What to buy')}>
+                    <button type="button" aria-pressed={purchaseKind === 'tickets'} onClick={() => setPurchaseKind('tickets')}>{t('チケット', 'Tickets')}</button>
+                    <button type="button" aria-pressed={purchaseKind === 'top_up'} onClick={() => setPurchaseKind('top_up')}>{t('チャージ', 'Top up')}</button>
+                    <button type="button" aria-pressed={purchaseKind === 'support'} onClick={() => setPurchaseKind('support')}>{t('応援', 'Support')}</button>
+                  </div>
+                  {purchaseKind === 'tickets' && <div className="pricing-purchase-row">
+                    <span>{t('枚数', 'Quantity')}</span>
+                    <div className="pricing-stepper">
+                      <button type="button" aria-label={t('1枚減らす', 'One fewer')} disabled={ticketQuantity <= TICKET_QUANTITY_RANGE.min} onClick={() => setTicketQuantity((q) => clampTicketQuantity(q - 1))}>−</button>
+                      <input type="number" inputMode="numeric" aria-label={t('枚数', 'Quantity')} min={TICKET_QUANTITY_RANGE.min} max={TICKET_QUANTITY_RANGE.max} value={ticketQuantity} onChange={(event) => setTicketQuantity(clampTicketQuantity(Number(event.currentTarget.value)))} />
+                      <button type="button" aria-label={t('1枚増やす', 'One more')} disabled={ticketQuantity >= TICKET_QUANTITY_RANGE.max} onClick={() => setTicketQuantity((q) => clampTicketQuantity(q + 1))}>+</button>
+                    </div>
+                  </div>}
+                  {purchaseKind === 'top_up' && currentPricing.boost.topUp && <div className="pricing-purchase-row">
+                    <label>{t('金額（円）', 'Amount (JPY)')}<input type="number" inputMode="numeric" min={currentPricing.boost.topUp.minJpy} max={currentPricing.boost.topUp.maxJpy} step={1} value={topUpText} onChange={(event) => setTopUpText(event.currentTarget.value)} /></label>
+                    <span className="pricing-hint">{t('{0}〜{1}、1円単位', '{0}–{1}, in 1-yen steps', { 0: formatJpy(currentPricing.boost.topUp.minJpy, locale).visual, 1: formatJpy(currentPricing.boost.topUp.maxJpy, locale).visual })}</span>
+                  </div>}
+                  {purchaseKind === 'support' && currentPricing.support.terms[0] && <div className="pricing-purchase-row">
+                    <label>{t('金額（円）', 'Amount (JPY)')}<input type="number" inputMode="numeric" min={currentPricing.support.terms[0].minJpy} max={currentPricing.support.terms[0].maxJpy} step={1} value={supportText} onChange={(event) => setSupportText(event.currentTarget.value)} /></label>
+                    <div className="pricing-interval pricing-cadence" role="group" aria-label={t('支払いの回数', 'How often')}>
+                      <button type="button" aria-pressed={supportCadence === 'one_time'} onClick={() => setSupportCadence('one_time')}>{t('1回', 'Once')}</button>
+                      <button type="button" aria-pressed={supportCadence === 'monthly'} onClick={() => setSupportCadence('monthly')}>{t('毎月', 'Monthly')}</button>
+                    </div>
+                  </div>}
+                  {purchaseDecision?.kind === 'ready' && <p className="pricing-summary" role="status">
+                    <strong>{t('合計 {0}（税込）', 'Total {0} (tax included)', { 0: formatJpy(purchaseDecision.totalJpy, locale).visual })}</strong>
+                    {purchaseDecision.creditSen !== null
+                      ? <span>{t('残高に{0}分', 'Adds {0} to balance', { 0: formatJpy(purchaseDecision.creditSen / 100, locale).visual })}{purchaseKind === 'support' ? '' : ''}</span>
+                      : <span>{t('残高は増えません（対価としてお受けします）', 'Does not add balance (received as consideration)')}</span>}
+                  </p>}
+                  {purchaseDecision?.kind === 'ready' && purchaseDecision.confirmation.kind === 'confirm_again' && <p className="pricing-hint" role="note">
+                    {t('{0}以上のため、お支払い画面で金額をもう一度確認します。', 'Because this is {0} or more, the payment page will ask you to confirm the amount again.', { 0: formatJpy(purchaseDecision.confirmation.thresholdJpy, locale).visual })}
+                  </p>}
+                  {purchaseDecision?.kind === 'free_continue' && <p className="pricing-hint" role="status">{t('0円のままなら、このまま無料で使い続けられます。', 'At 0 yen you simply keep using it for free.')}</p>}
+                  {purchaseDecision?.kind === 'invalid' && <p className="pricing-error" role="alert">
+                    {purchaseDecision.reason === 'not_integer' ? t('1円単位で入力してください。', 'Enter whole yen.')
+                      : purchaseDecision.reason === 'below_min' ? t('{0}以上を入力してください。', 'Enter at least {0}.', { 0: formatJpy(purchaseKind === 'top_up' ? currentPricing.boost.topUp?.minJpy ?? 0 : currentPricing.support.terms[0]?.minJpy ?? 0, locale).visual })
+                      : purchaseDecision.reason === 'above_max' ? t('{0}以下を入力してください。', 'Enter at most {0}.', { 0: formatJpy(purchaseKind === 'top_up' ? currentPricing.boost.topUp?.maxJpy ?? 0 : currentPricing.support.terms[0]?.maxJpy ?? 0, locale).visual })
+                      : t('この商品は現在選べません。', 'This item is not available right now.')}
+                  </p>}
+                  {designPreview && <button className="billing-primary-action" type="button" disabled aria-disabled="true">{t('購入は正式提供の開始後に', 'Purchasing opens at launch')}</button>}
+                </div>
               </div>
               : <p className="current-pricing-preview" data-pricing-policy="unavailable">{t('価格表を表示できません', 'The price list is unavailable')}</p>}
           </>}
@@ -362,7 +424,7 @@ export function AccountBillingSurface({
         {(designPreview || price) && <details className="billing-offer-details">
           <summary>{t('料金・失効条件', 'Pricing and expiry')}</summary>
           <div>
-            {designPreview && <p>{t('プリペイドは決済確認から180日間有効です。自動購入は初期OFFです。', 'Prepaid credit is valid for 180 days after payment confirmation. Automatic purchase is off by default.')}</p>}
+            {designPreview && <p>{t('Boostチケットとチャージ残高は決済確認から180日間有効です。応援は残高になりません。返金は未使用分のみで、応援の対価は提供開始後は返金できません。自動購入は初期OFFです。', 'Boost tickets and top-up balance are valid for 180 days after payment confirmation. Support does not add balance. Refunds cover only the unused portion; support consideration is non-refundable once service has started. Automatic purchase is off by default.')}</p>}
             {estimateComputedAt && <p>{t('見積計算', 'Estimate calculated')}: <time dateTime={price?.estimateComputedAt} aria-label={estimateComputedAt.detailed}>{estimateComputedAt.visual}</time></p>}
             <p>{t('現在の時価での推定時間であり、保証時間ではありません。', 'Times are estimates at current rates and are not guaranteed.')}</p>
             {!designPreview && <p>{t('クレジット失効前にアプリ内表示とmacOS通知を最善努力で行います。通知の到達は保証されません。', 'We make a best-effort in-app and macOS notification before credit expires; delivery is not guaranteed.')}</p>}

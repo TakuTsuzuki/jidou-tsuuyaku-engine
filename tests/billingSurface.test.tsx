@@ -107,6 +107,7 @@ describe('T103 Phase B shared AccountBillingSurface', () => {
   })
 
   it('owner-9の投影v2(端末内無料・Boostチケット1,000円・任意額チャージ・応援・累計特典)を表示し、旧plan/packを販売しない', async () => {
+    const user = userEvent.setup()
     renderSurface({ runway: {
       rateCardVersion: 'rate-v1', inputWindowSeconds: 60, refillIntervalSeconds: 5,
       responseHolds: 2, maxTransferRealtimeMultiplier: 4,
@@ -129,8 +130,31 @@ describe('T103 Phase B shared AccountBillingSurface', () => {
     expect(within(priceCard).getByText(/同時通訳をオンにしている時間で約1時間/u)).toBeVisible()
     expect(within(priceCard).getByText(/180日有効/u)).toBeVisible()
     expect(within(priceCard).getByText(/任意の金額でチャージ：￥100〜￥1,000,000/u)).toBeVisible()
-    expect(within(priceCard).getByText('応援')).toBeVisible()
-    expect(within(priceCard).getByText(/残高は増えません/u)).toBeVisible()
+    expect(within(priceCard).getByRole('heading', { name: '料金プラン' })).toBeVisible()
+    expect(within(priceCard).getAllByText('応援').length).toBeGreaterThanOrEqual(1)
+    // S68-7 purchase composer: tickets by quantity, top-up and support by customer-set amount, launch-gated button
+    const kind = within(priceCard).getByRole('group', { name: '買うもの' })
+    expect(within(kind).getByRole('button', { name: 'チケット' })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(priceCard).getByRole('status')).toHaveTextContent('合計 ￥1,000（税込）')
+    await user.click(within(priceCard).getByRole('button', { name: '1枚増やす' }))
+    await user.click(within(priceCard).getByRole('button', { name: '1枚増やす' }))
+    expect(within(priceCard).getByRole('status')).toHaveTextContent('合計 ￥3,000（税込）')
+    expect(within(priceCard).getByRole('status')).toHaveTextContent('残高に￥3,000分')
+    await user.click(within(kind).getByRole('button', { name: 'チャージ' }))
+    const topUp = within(priceCard).getByLabelText('金額（円）')
+    await user.clear(topUp); await user.type(topUp, '20000')
+    expect(within(priceCard).getByRole('status')).toHaveTextContent('合計 ￥20,000（税込）')
+    expect(within(priceCard).getByRole('note')).toHaveTextContent('￥15,000以上のため')
+    await user.clear(topUp); await user.type(topUp, '50')
+    expect(within(priceCard).getByRole('alert')).toHaveTextContent('￥100以上を入力してください')
+    await user.click(within(kind).getByRole('button', { name: '応援' }))
+    const support = within(priceCard).getByLabelText('金額（円）')
+    await user.clear(support); await user.type(support, '0')
+    expect(within(priceCard).getByRole('status')).toHaveTextContent('0円のままなら')
+    await user.clear(support); await user.type(support, '3000')
+    expect(within(priceCard).getByRole('status')).toHaveTextContent('残高は増えません')
+    expect(within(priceCard).getByRole('button', { name: '購入は正式提供の開始後に' })).toBeDisabled()
+    expect(within(priceCard).getAllByText(/残高は増えません/u)[0]).toBeVisible()
     expect(within(priceCard).getByText(/累計￥50,000以上：開発者へ直接連絡/u)).toBeVisible()
     for (const legacy of ['Free', 'Personal', 'Pro', '3,000円', '9,000円', '30,000円', '3,980円']) {
       expect(within(priceCard).queryByText(legacy)).toBeNull()
