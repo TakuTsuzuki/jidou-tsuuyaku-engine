@@ -19,7 +19,6 @@ import {
 } from '../personal/billing'
 import { CURRENT_COMMERCIAL_PRICING_PREVIEW } from '@shared/commercialPricingPreview'
 import { clampTicketQuantity, decidePurchaseDraft, TICKET_QUANTITY_RANGE, type PurchaseDraft } from '@shared/billing/purchaseDraft'
-import type { SupportCadence } from '@shared/billing/flexiblePricing'
 import { useUiLanguage } from '../language/UiLanguageProvider'
 
 export interface AccountBillingSurfaceProps {
@@ -43,7 +42,9 @@ export interface AccountBillingSurfaceProps {
   onClose(): void
   returnFocusRef?: RefObject<HTMLElement | null>
   /** S70: a tip nudge opens the sheet on 応援. */
-  initialPurchaseKind?: 'tickets' | 'support'
+  initialPurchaseKind?: 'tickets' | 'monthly' | 'support'
+  /** Owner 2026-09-12 rev5: which plan card carries the 「いまここ」 marker. Corporate is never marked. */
+  currentPlan?: 'free' | 'monthly'
   /** Corporate use is an inquiry (lead), not a plan. */
   onCorporateInquiry?(): void
 }
@@ -179,6 +180,7 @@ export function AccountBillingSurface({
   onClose,
   returnFocusRef,
   initialPurchaseKind = 'tickets',
+  currentPlan = 'free',
   onCorporateInquiry
 }: AccountBillingSurfaceProps): React.JSX.Element {
   const uiLanguage = useUiLanguage()
@@ -288,21 +290,28 @@ export function AccountBillingSurface({
       : undefined
   const designPreview = pricingPresentation === 'design_preview'
   const currentPricing = CURRENT_COMMERCIAL_PRICING_PREVIEW
-  // S68-7 purchase draft (tickets / top-up / support). Pure decision; the hosted checkout owns the final consent (S68-6).
-  const [purchaseKind, setPurchaseKind] = useState<'tickets' | 'support'>(initialPurchaseKind)
+  // S68-7 purchase drafts. Three orthogonal things to buy (owner 2026-09-12 rev5): the monthly plan, Boost tickets, a tip.
+  // Each section keeps its own composer; `purchaseKind` is only which one the hosted checkout will receive (S68-6).
+  const [purchaseKind, setPurchaseKind] = useState<'tickets' | 'monthly' | 'support'>(initialPurchaseKind)
   const [ticketQuantity, setTicketQuantity] = useState(1)
   const [supportText, setSupportText] = useState('550')
-  const [supportCadence, setSupportCadence] = useState<SupportCadence>('one_time')
   const parseAmount = (text: string): number => (text.trim() === '' ? Number.NaN : Number(text))
-  const purchaseDraft: PurchaseDraft = purchaseKind === 'tickets'
-    ? { kind: 'tickets', quantity: ticketQuantity }
-    : { kind: 'support', amountJpy: parseAmount(supportText), cadence: supportCadence }
-  const supportTerms = (currentPricing?.support.terms ?? []).map((term) => ({ ...term, minJpy: Math.max(term.minJpy, 500) }))
-  const purchaseDecision = currentPricing ? decidePurchaseDraft(purchaseDraft, {
+  const supportTerms = (currentPricing?.support.terms ?? []).filter((term) => term.cadence === 'one_time').map((term) => ({ ...term, minJpy: Math.max(term.minJpy, 500) }))
+  const monthlyTerm = (currentPricing?.support.terms ?? []).find((term) => term.cadence === 'monthly') ?? null
+  const decide = (draft: PurchaseDraft) => currentPricing ? decidePurchaseDraft(draft, {
     ticketPriceJpy: currentPricing.boost.ticketPriceJpy, ticketCreditSen: currentPricing.boost.creditSen,
     topUp: currentPricing.boost.topUp, topUpHighAmountJpy: currentPricing.boost.topUpHighAmountDoubleConfirmationJpy,
-    support: supportTerms, supportHighAmountJpy: currentPricing.support.highAmountDoubleConfirmationJpy
+    support: [...supportTerms, ...(monthlyTerm ? [monthlyTerm] : [])], supportHighAmountJpy: currentPricing.support.highAmountDoubleConfirmationJpy
   }) : null
+  const ticketDecision = decide({ kind: 'tickets', quantity: ticketQuantity })
+  const supportDecision = decide({ kind: 'support', amountJpy: parseAmount(supportText), cadence: 'one_time' })
+  const monthlyDecision = currentPricing?.monthlyPlan ? decide({ kind: 'support', amountJpy: currentPricing.monthlyPlan.priceJpy, cadence: 'monthly' }) : null
+  const tipSectionRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (initialPurchaseKind === 'support') tipSectionRef.current?.scrollIntoView({ block: 'start' })
+  }, [initialPurchaseKind])
+  const launchGate = designPreview && <button className="billing-primary-action" type="button" disabled aria-disabled="true">{t('購入は正式提供の開始後に', 'Purchasing opens at launch')}</button>
+  const here = <span className="pricing-here">{t('いまここ', 'You are here')}</span>
 
   return (
     <aside
@@ -335,25 +344,25 @@ export function AccountBillingSurface({
             <p className="billing-offer-kind is-sandbox">{t('プレビュー · 購入不可', 'Preview · Checkout unavailable')}</p>
             {currentPricing
               ? <div className="current-pricing-preview" data-pricing-policy={currentPricing.policyVersion}>
-                <div className="pricing-plan-grid">
-                  <article className="is-recommended">
-                    <div><strong>{t('Boostチケット', 'Boost ticket')}</strong><small>{t('クラウド', 'Cloud')}</small></div>
-                    <p><b aria-label={formatJpy(currentPricing.boost.ticketPriceJpy, locale).accessible}>{formatJpy(currentPricing.boost.ticketPriceJpy, locale).visual}</b><span>{t(' / 枚（税込）', ' / ticket (tax included)')}</span></p>
+                <div className="pricing-plan-grid" data-current-plan={currentPlan}>
+                  <article data-plan="free" aria-current={currentPlan === 'free' ? 'true' : undefined}>
+                    <div><strong>{t('フリー', 'Free')}</strong>{currentPlan === 'free' && here}</div>
+                    <p><b aria-label={formatJpy(0, locale).accessible}>{formatJpy(0, locale).visual}</b><span>{t(' / 月', ' / month')}</span></p>
                     <ul>
-                      <li>{t(currentPricing.boost.hourEstimatePhrase, 'About one hour with simultaneous interpretation on (estimate)')}</li>
-                      <li>{t('{0}日有効 · 何枚でも同じ価格', 'Valid for {0} days · same price for any quantity', { 0: currentPricing.boost.validityDays })}</li>
+                      <li>{t('文字起こし・翻訳・議事録・通訳を、このMacの中で。', 'Transcription, translation, minutes and interpretation, on this Mac.')}</li>
+                      <li>{t('ときどき、開発者からおねだりが届きます。', 'Now and then the developer asks for a tip.')}</li>
                     </ul>
                   </article>
-                  <article>
-                    <div><strong>{t('投げ銭', 'Tip jar')}</strong></div>
-                    <p><b>{t('500円から', 'From ¥500')}</b></p>
+                  <article className="is-recommended" data-plan="monthly" aria-current={currentPlan === 'monthly' ? 'true' : undefined}>
+                    <div><strong>{t('月額', 'Monthly')}</strong>{currentPlan === 'monthly' && here}</div>
+                    {currentPricing.monthlyPlan && <p><b aria-label={formatJpy(currentPricing.monthlyPlan.priceJpy, locale).accessible}>{formatJpy(currentPricing.monthlyPlan.priceJpy, locale).visual}</b><span>{t(' / 月（税込）', ' / month (tax included)')}</span></p>}
                     <ul>
-                      <li>{t('ご支援いただけると本当に嬉しいです。あなたの応援が励みになります。', 'Your support would mean a lot. It keeps this project going.')}</li>
-                      <li>{t('1回でも、毎月でも。残高にはなりません。', 'Once or monthly. It does not add balance.')}</li>
-                      <li className="pricing-perk">{t('累計5万円以上で、開発者が1時間、何でも相談に乗ります。相談内容を書いて送ってください。後日ご連絡します。内容によっては乗れない・連絡しないこともあります。ご了承ください。', 'From ¥50,000 in total, the developer gives you an hour of consultation on anything. Send what you want to discuss; we reply later. Some topics we cannot take on, and we may not reply — thank you for understanding.')}</li>
+                      <li>{t('おねだりが出なくなります。設定でオン・オフを選べます。', 'The tip asks stop. You can switch them on or off in Settings.')}</li>
+                      <li>{t('開発者を毎月支えます。いつでもやめられます。', 'Supports the developer monthly. Cancel any time.')}</li>
                     </ul>
+                    {currentPricing.monthlyPlan && <button type="button" className="link pricing-plan-action" aria-pressed={purchaseKind === 'monthly'} onClick={() => setPurchaseKind('monthly')}>{t('月額で始める', 'Start monthly')}</button>}
                   </article>
-                  <article className="pricing-ask" data-pricing-ask="corporate">
+                  <article className="pricing-ask" data-pricing-ask="corporate" data-plan="corporate">
                     <div><strong>{t('法人でのご利用', 'For organizations')}</strong></div>
                     <p><b>{t('お問い合わせ', 'Ask us')}</b></p>
                     <ul>
@@ -363,44 +372,13 @@ export function AccountBillingSurface({
                     {onCorporateInquiry && <button type="button" className="link pricing-ask-action" onClick={onCorporateInquiry}>{t('法人利用のお問い合わせ', 'Contact us about organizational use')}</button>}
                   </article>
                 </div>
-                <p className="pricing-hint">{t('文字起こし・翻訳・議事録は、このMacの中で無料で使えます。', 'Transcription, translation, and minutes run free on this Mac.')}</p>
-                <div className="pricing-purchase" data-billing-purchase-kind={purchaseKind}>
-                  <div className="pricing-interval pricing-purchase-kind" role="group" aria-label={t('買うもの', 'What to buy')}>
-                    <button type="button" aria-pressed={purchaseKind === 'tickets'} onClick={() => setPurchaseKind('tickets')}>{t('チケット', 'Tickets')}</button>
-                    <button type="button" aria-pressed={purchaseKind === 'support'} onClick={() => setPurchaseKind('support')}>{t('投げ銭', 'Tip')}</button>
-                  </div>
-                  {purchaseKind === 'tickets' && <div className="pricing-purchase-row">
-                    <span>{t('枚数', 'Quantity')}</span>
-                    <div className="pricing-stepper">
-                      <button type="button" aria-label={t('1枚減らす', 'One fewer')} disabled={ticketQuantity <= TICKET_QUANTITY_RANGE.min} onClick={() => setTicketQuantity((q) => clampTicketQuantity(q - 1))}>−</button>
-                      <input type="number" inputMode="numeric" aria-label={t('枚数', 'Quantity')} min={TICKET_QUANTITY_RANGE.min} max={TICKET_QUANTITY_RANGE.max} value={ticketQuantity} onChange={(event) => setTicketQuantity(clampTicketQuantity(Number(event.currentTarget.value)))} />
-                      <button type="button" aria-label={t('1枚増やす', 'One more')} disabled={ticketQuantity >= TICKET_QUANTITY_RANGE.max} onClick={() => setTicketQuantity((q) => clampTicketQuantity(q + 1))}>+</button>
-                    </div>
-                  </div>}
-                  {purchaseKind === 'support' && supportTerms[0] && <div className="pricing-purchase-row">
-                    <label>{t('金額（円）', 'Amount (JPY)')}<input type="number" inputMode="numeric" min={supportTerms[0].minJpy} max={supportTerms[0].maxJpy} step={1} value={supportText} onChange={(event) => setSupportText(event.currentTarget.value)} /></label>
-                    <div className="pricing-interval pricing-cadence" role="group" aria-label={t('支払いの回数', 'How often')}>
-                      <button type="button" aria-pressed={supportCadence === 'one_time'} onClick={() => setSupportCadence('one_time')}>{t('1回', 'Once')}</button>
-                      <button type="button" aria-pressed={supportCadence === 'monthly'} onClick={() => setSupportCadence('monthly')}>{t('毎月', 'Monthly')}</button>
-                    </div>
-                  </div>}
-                  {purchaseDecision?.kind === 'ready' && <p className="pricing-summary" role="status">
-                    <strong>{t('合計 {0}（税込）', 'Total {0} (tax included)', { 0: formatJpy(purchaseDecision.totalJpy, locale).visual })}</strong>
-                    {purchaseDecision.creditSen !== null
-                      ? <span>{t('残高に{0}分', 'Adds {0} to balance', { 0: formatJpy(purchaseDecision.creditSen / 100, locale).visual })}</span>
-                      : <span>{t('残高は増えません（対価としてお受けします）', 'Does not add balance (received as consideration)')}</span>}
-                  </p>}
-                  {purchaseDecision?.kind === 'ready' && purchaseDecision.confirmation.kind === 'confirm_again' && <p className="pricing-hint" role="note">
-                    {t('{0}以上のため、お支払い画面で金額をもう一度確認します。', 'Because this is {0} or more, the payment page will ask you to confirm the amount again.', { 0: formatJpy(purchaseDecision.confirmation.thresholdJpy, locale).visual })}
-                  </p>}
-                                    {purchaseDecision?.kind === 'invalid' && <p className="pricing-error" role="alert">
-                    {purchaseDecision.reason === 'not_integer' ? t('1円単位で入力してください。', 'Enter whole yen.')
-                      : purchaseDecision.reason === 'below_min' ? t('{0}以上を入力してください。', 'Enter at least {0}.', { 0: formatJpy(supportTerms[0]?.minJpy ?? 500, locale).visual })
-                      : purchaseDecision.reason === 'above_max' ? t('{0}以下を入力してください。', 'Enter at most {0}.', { 0: formatJpy(supportTerms[0]?.maxJpy ?? 0, locale).visual })
-                      : t('この商品は現在選べません。', 'This item is not available right now.')}
-                  </p>}
-                  {designPreview && <button className="billing-primary-action" type="button" disabled aria-disabled="true">{t('購入は正式提供の開始後に', 'Purchasing opens at launch')}</button>}
-                </div>
+                {purchaseKind === 'monthly' && monthlyDecision?.kind === 'ready' && <div className="pricing-purchase" data-billing-purchase-kind="monthly">
+                  <p className="pricing-summary" role="status">
+                    <strong>{t('月額 {0}（税込）', 'Monthly {0} (tax included)', { 0: formatJpy(monthlyDecision.totalJpy, locale).visual })}</strong>
+                    <span>{t('残高は増えません（対価としてお受けします）', 'Does not add balance (received as consideration)')}</span>
+                  </p>
+                  {launchGate}
+                </div>}
               </div>
               : <p className="current-pricing-preview" data-pricing-policy="unavailable">{t('価格表を表示できません', 'The price list is unavailable')}</p>}
           </>}
@@ -418,7 +396,7 @@ export function AccountBillingSurface({
         {(designPreview || price) && <details className="billing-offer-details">
           <summary>{t('料金・失効条件', 'Pricing and expiry')}</summary>
           <div>
-            {designPreview && <p>{t('Boostチケットは決済確認から180日間有効です。投げ銭は残高になりません。返金は未使用分のみで、投げ銭の対価は提供開始後は返金できません。自動購入は初期OFFです。', 'Boost tickets are valid for 180 days after payment confirmation. Tips do not add balance. Refunds cover only the unused portion; tip consideration is non-refundable once service has started. Automatic purchase is off by default.')}</p>}
+            {designPreview && <p>{t('月額はいつでも解約できます。日割りの返金はありません。Boostチケットは決済確認から180日間有効です。投げ銭は残高になりません。返金は未使用分のみで、投げ銭の対価は提供開始後は返金できません。自動購入は初期OFFです。', 'Cancel the monthly plan any time; no prorated refunds. Boost tickets are valid for 180 days after payment confirmation. Tips do not add balance. Refunds cover only the unused portion; tip consideration is non-refundable once service has started. Automatic purchase is off by default.')}</p>}
             {estimateComputedAt && <p>{t('見積計算', 'Estimate calculated')}: <time dateTime={price?.estimateComputedAt} aria-label={estimateComputedAt.detailed}>{estimateComputedAt.visual}</time></p>}
             <p>{t('現在の時価での推定時間であり、保証時間ではありません。', 'Times are estimates at current rates and are not guaranteed.')}</p>
             {!designPreview && <p>{t('クレジット失効前にアプリ内表示とmacOS通知を最善努力で行います。通知の到達は保証されません。', 'We make a best-effort in-app and macOS notification before credit expires; delivery is not guaranteed.')}</p>}
@@ -426,6 +404,63 @@ export function AccountBillingSurface({
           </div>
         </details>}
       </section>
+
+      {currentPricing && <section data-billing-section="boost" data-billing-truthful="edition">
+        <h3 aria-level={3}>{t('Boost（クラウド処理）', 'Boost (cloud processing)')}</h3>
+        <div className="pricing-plan-grid pricing-boost-grid">
+          <article className="is-recommended" data-boost="ticket">
+            <div><strong>{t('Boostチケット', 'Boost ticket')}</strong><small>{t('クラウド', 'Cloud')}</small></div>
+            <p><b aria-label={formatJpy(currentPricing.boost.ticketPriceJpy, locale).accessible}>{formatJpy(currentPricing.boost.ticketPriceJpy, locale).visual}</b><span>{t(' / 枚（税込）', ' / ticket (tax included)')}</span></p>
+            <ul>
+              <li>{t(currentPricing.boost.hourEstimatePhrase, 'About one hour with simultaneous interpretation on (estimate)')}</li>
+              <li>{t('{0}日有効 · 何枚でも同じ価格 · どのプランでも同じ価格', 'Valid for {0} days · same price for any quantity · same price on every plan', { 0: currentPricing.boost.validityDays })}</li>
+            </ul>
+          </article>
+        </div>
+        {designPreview && <div className="pricing-purchase" data-billing-purchase-kind="tickets" onFocusCapture={() => setPurchaseKind('tickets')}>
+          <div className="pricing-purchase-row">
+            <span>{t('枚数', 'Quantity')}</span>
+            <div className="pricing-stepper">
+              <button type="button" aria-label={t('1枚減らす', 'One fewer')} disabled={ticketQuantity <= TICKET_QUANTITY_RANGE.min} onClick={() => setTicketQuantity((q) => clampTicketQuantity(q - 1))}>−</button>
+              <input type="number" inputMode="numeric" aria-label={t('枚数', 'Quantity')} min={TICKET_QUANTITY_RANGE.min} max={TICKET_QUANTITY_RANGE.max} value={ticketQuantity} onChange={(event) => setTicketQuantity(clampTicketQuantity(Number(event.currentTarget.value)))} />
+              <button type="button" aria-label={t('1枚増やす', 'One more')} disabled={ticketQuantity >= TICKET_QUANTITY_RANGE.max} onClick={() => setTicketQuantity((q) => clampTicketQuantity(q + 1))}>+</button>
+            </div>
+          </div>
+          {ticketDecision?.kind === 'ready' && <p className="pricing-summary" role="status">
+            <strong>{t('合計 {0}（税込）', 'Total {0} (tax included)', { 0: formatJpy(ticketDecision.totalJpy, locale).visual })}</strong>
+            {ticketDecision.creditSen !== null && <span>{t('残高に{0}分', 'Adds {0} to balance', { 0: formatJpy(ticketDecision.creditSen / 100, locale).visual })}</span>}
+          </p>}
+          {launchGate}
+        </div>}
+      </section>}
+
+      {currentPricing && <section data-billing-section="tip" ref={tipSectionRef} tabIndex={-1}>
+        <h3 aria-level={3}>{t('投げ銭', 'Tip jar')}</h3>
+        <p className="pricing-tip-lead">{t('ご支援いただけると本当に嬉しいです。あなたの応援が励みになります。', 'Your support would mean a lot. It keeps this project going.')}</p>
+        <ul className="pricing-tip-terms">
+          <li>{t('500円から、1回きり。プランとは別で、残高にもなりません。', 'From ¥500, one time. Separate from plans; it does not add balance.')}</li>
+          <li className="pricing-perk">{t('累計5万円以上で、開発者が1時間、何でも相談に乗ります。相談内容を書いて送ってください。後日ご連絡します。内容によっては乗れない・連絡しないこともあります。ご了承ください。', 'From ¥50,000 in total, the developer gives you an hour of consultation on anything. Send what you want to discuss; we reply later. Some topics we cannot take on, and we may not reply — thank you for understanding.')}</li>
+        </ul>
+        {designPreview && supportTerms[0] && <div className="pricing-purchase" data-billing-purchase-kind="support" onFocusCapture={() => setPurchaseKind('support')}>
+          <div className="pricing-purchase-row">
+            <label>{t('金額（円）', 'Amount (JPY)')}<input type="number" inputMode="numeric" min={supportTerms[0].minJpy} max={supportTerms[0].maxJpy} step={1} value={supportText} onChange={(event) => setSupportText(event.currentTarget.value)} /></label>
+          </div>
+          {supportDecision?.kind === 'ready' && <p className="pricing-summary" role="status">
+            <strong>{t('合計 {0}（税込）', 'Total {0} (tax included)', { 0: formatJpy(supportDecision.totalJpy, locale).visual })}</strong>
+            <span>{t('残高は増えません（対価としてお受けします）', 'Does not add balance (received as consideration)')}</span>
+          </p>}
+          {supportDecision?.kind === 'ready' && supportDecision.confirmation.kind === 'confirm_again' && <p className="pricing-hint" role="note">
+            {t('{0}以上のため、お支払い画面で金額をもう一度確認します。', 'Because this is {0} or more, the payment page will ask you to confirm the amount again.', { 0: formatJpy(supportDecision.confirmation.thresholdJpy, locale).visual })}
+          </p>}
+          {supportDecision?.kind === 'invalid' && <p className="pricing-error" role="alert">
+            {supportDecision.reason === 'not_integer' ? t('1円単位で入力してください。', 'Enter whole yen.')
+              : supportDecision.reason === 'below_min' ? t('{0}以上を入力してください。', 'Enter at least {0}.', { 0: formatJpy(supportTerms[0]?.minJpy ?? 500, locale).visual })
+              : supportDecision.reason === 'above_max' ? t('{0}以下を入力してください。', 'Enter at most {0}.', { 0: formatJpy(supportTerms[0]?.maxJpy ?? 0, locale).visual })
+              : t('この商品は現在選べません。', 'This item is not available right now.')}
+          </p>}
+          {launchGate}
+        </div>}
+      </section>}
 
       {showPurchaseStatus && <section data-billing-section="purchase-status">
         <h3 aria-level={3}>{t('購入状況', 'Purchase status')}</h3>

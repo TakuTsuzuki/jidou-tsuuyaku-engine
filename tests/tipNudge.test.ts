@@ -23,15 +23,25 @@ describe('S70-1 おねだりは会議を邪魔せず、最初の1か月は黙り
     expect(decideTipNudge(base({ completedMeetings: 1 }))).toEqual({ kind: 'quiet', reason: 'stranger' })
     expect(decideTipNudge(base({ completedMeetings: 2 })).kind).toBe('show')
   })
-  it('経緯が見える: 最初の3回は真面目、次の3回は丁寧に経緯をにじませ、7回目に「手を変えました」と白状してからあの手この手', () => {
-    const at = (n: number) => { const d = decideTipNudge(base({ shownCount: n })); return d.kind === 'show' ? d.pattern : null }
+  it('距離感(rev5): 最初の3回は真面目、そのあと1週間黙り、戻ってきたら名言と猫。10回目からゲームとギャルゲーが混ざる', () => {
+    const at = (n: number, extra: Partial<Parameters<typeof base>[0]> = {}) => { const d = decideTipNudge(base({ shownCount: n, ...extra })); return d.kind === 'show' ? d.pattern : null }
     expect(at(0)!.id).toBe('sincere-coffee'); expect(at(1)!.id).toBe('sincere-free'); expect(at(2)!.id).toBe('sincere-hitori')
-    expect(at(3)!.id).toBe('polite-senjitsu'); expect(at(5)!.id).toBe('polite-kaeru')
-    expect(at(6)!.id).toBe('bridge-anote')
-    expect(at(7)!.pose).toBe('quote')
+    // the week of silence after the third ask (the only foreshadowing)
+    expect(decideTipNudge(base({ shownCount: 3, lastShownAtMs: 100 * DAY - 2 * DAY }))).toEqual({ kind: 'quiet', reason: 'cooling' })
+    expect(decideTipNudge(base({ shownCount: 3, lastShownAtMs: 100 * DAY - 8 * DAY })).kind).toBe('show')
+    // shows 4–9: quotes, cats, the odd polite line or confession — never a game or the dating-sim, at any moment
+    for (let i = 3; i < 10; i++) for (const moment of ['app_opened', 'meeting_ended', 'minutes_opened'] as const) {
+      const p = at(i, { moment })!
+      expect(p.stage, `${i}/${moment}`).not.toBe(0)
+      expect(['game', 'galge']).not.toContain(p.pose)
+    }
+    const seen = new Set(Array.from({ length: 140 }, (_, i) => at(3 + i)!.id))
+    expect(seen.has('bridge-anote')).toBe(true)
+    expect(seen.has('polite-senjitsu')).toBe(true)
+    expect(seen.has('sincere-coffee')).toBe(false)
   })
-  it('会議直後は遊び(ゲーム・ギャルゲー)、起動時は挨拶(名言・猫)を優先する(あの手この手の段階で)', () => {
-    for (let i = 6; i < 18; i++) {
+  it('10回目から: 会議直後は遊び(ゲーム・ギャルゲー)、起動時は挨拶(名言・猫)を優先する', () => {
+    for (let i = 10; i < 22; i++) {
       const after = decideTipNudge(base({ shownCount: i, moment: 'meeting_ended' }))
       expect(after.kind === 'show' && (after.pattern.pose === 'game' || after.pattern.pose === 'galge')).toBe(true)
       const launch = decideTipNudge(base({ shownCount: i, moment: 'app_opened' }))

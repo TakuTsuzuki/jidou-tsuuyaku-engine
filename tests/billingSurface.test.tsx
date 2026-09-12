@@ -106,7 +106,7 @@ describe('T103 Phase B shared AccountBillingSurface', () => {
     expect(close).toHaveBeenCalledTimes(1)
   })
 
-  it('owner-9の投影v2(端末内無料・Boostチケット1,000円・任意額チャージ・応援・累計特典)を表示し、旧plan/packを販売しない', async () => {
+  it('owner-10の投影v2: プラン3枚(フリー=いまここ/月額500円/法人)・Boostチケット1,000円・投げ銭は別節。旧plan/packを販売しない', async () => {
     const user = userEvent.setup()
     renderSurface({ runway: {
       rateCardVersion: 'rate-v1', inputWindowSeconds: 60, refillIntervalSeconds: 5,
@@ -122,46 +122,65 @@ describe('T103 Phase B shared AccountBillingSurface', () => {
     expect(screen.getByText('文字起こし・議事録 約100分')).toBeVisible()
     expect(screen.getByText('逐次通訳 約50分')).toBeVisible()
     expect(screen.getByText('同時通訳 約33分')).toBeVisible()
-    const priceCard = screen.getByRole('heading', { name: '料金プラン' }).closest('section')!
-    expect(within(priceCard).queryByText('端末内')).toBeNull()
-    expect(within(priceCard).getByText(/このMacの中で無料で使えます/u)).toBeVisible()
-    expect(within(priceCard).getByText('法人でのご利用')).toBeVisible()
-    expect(within(priceCard).getByText(/個人利用向けです/u)).toBeVisible()
-    expect(within(priceCard).getByText('Boostチケット')).toBeVisible()
-    expect(within(priceCard).getByLabelText('1,000円')).toBeVisible()
-    expect(within(priceCard).getByText(/同時通訳をオンにしている時間で約1時間/u)).toBeVisible()
-    expect(within(priceCard).getByText(/180日有効/u)).toBeVisible()
-    expect(within(priceCard).getByRole('heading', { name: '料金プラン' })).toBeVisible()
-    expect(within(priceCard).getByText('投げ銭', { selector: 'strong' })).toBeVisible()
-    expect(within(priceCard).getByText(/ご支援いただけると本当に嬉しいです/u)).toBeVisible()
-    expect(within(priceCard).getByText(/累計5万円以上で、開発者が1時間/u)).toBeVisible()
-    expect(within(priceCard).queryByText(/チャージ/u)).toBeNull()
-    // S68-7 purchase composer: tickets by quantity, top-up and support by customer-set amount, launch-gated button
-    const kind = within(priceCard).getByRole('group', { name: '買うもの' })
-    expect(within(kind).getByRole('button', { name: 'チケット' })).toHaveAttribute('aria-pressed', 'true')
-    expect(within(priceCard).getByRole('status')).toHaveTextContent('合計 ￥1,000（税込）')
-    await user.click(within(priceCard).getByRole('button', { name: '1枚増やす' }))
-    await user.click(within(priceCard).getByRole('button', { name: '1枚増やす' }))
-    expect(within(priceCard).getByRole('status')).toHaveTextContent('合計 ￥3,000（税込）')
-    expect(within(priceCard).getByRole('status')).toHaveTextContent('残高に￥3,000分')
-    await user.click(within(kind).getByRole('button', { name: '投げ銭' }))
-    const support = within(priceCard).getByLabelText('金額（円）')
-    expect(within(priceCard).getByRole('status')).toHaveTextContent('合計 ￥550（税込）')
+    // Three orthogonal sections: plans / Boost / tip jar (owner 2026-09-12 rev5: 直交する軸を一か所に混ぜない)
+    const plans = screen.getByRole('heading', { name: '料金プラン' }).closest('section')!
+    const boost = screen.getByRole('heading', { name: 'Boost（クラウド処理）' }).closest('section')!
+    const tip = screen.getByRole('heading', { name: '投げ銭' }).closest('section')!
+    expect(within(plans).getByText('フリー')).toBeVisible()
+    expect(within(plans).getByText('いまここ')).toBeVisible()
+    expect(within(plans).getByText('フリー').closest('article')).toHaveAttribute('aria-current', 'true')
+    expect(within(plans).getByText('月額').closest('article')).not.toHaveAttribute('aria-current')
+    expect(within(plans).getByLabelText('500円')).toBeVisible()
+    expect(within(plans).getByText(/おねだりが出なくなります/u)).toBeVisible()
+    expect(within(plans).getByText(/いつでもやめられます/u)).toBeVisible()
+    expect(within(plans).getByText('法人でのご利用')).toBeVisible()
+    expect(within(plans).getByText(/個人利用向けです/u)).toBeVisible()
+    expect(within(plans).queryByText('Boostチケット')).toBeNull()
+    expect(within(plans).queryByText(/累計5万円/u)).toBeNull()
+    await user.click(within(plans).getByRole('button', { name: '月額で始める' }))
+    expect(within(plans).getByRole('status')).toHaveTextContent('月額 ￥500（税込）')
+    expect(within(plans).getByRole('status')).toHaveTextContent('残高は増えません')
+    expect(within(plans).getByRole('button', { name: '購入は正式提供の開始後に' })).toBeDisabled()
+    // Boost: tickets by quantity, same price on every plan
+    expect(within(boost).getByText('Boostチケット')).toBeVisible()
+    expect(within(boost).getByLabelText('1,000円')).toBeVisible()
+    expect(within(boost).getByText(/同時通訳をオンにしている時間で約1時間/u)).toBeVisible()
+    expect(within(boost).getByText(/180日有効/u)).toBeVisible()
+    expect(within(boost).getByText(/どのプランでも同じ価格/u)).toBeVisible()
+    expect(within(boost).getByRole('status')).toHaveTextContent('合計 ￥1,000（税込）')
+    await user.click(within(boost).getByRole('button', { name: '1枚増やす' }))
+    await user.click(within(boost).getByRole('button', { name: '1枚増やす' }))
+    expect(within(boost).getByRole('status')).toHaveTextContent('合計 ￥3,000（税込）')
+    expect(within(boost).getByRole('status')).toHaveTextContent('残高に￥3,000分')
+    // Tip jar: its own place, one-time only, ¥500 floor, cumulative perk written plainly
+    expect(within(tip).getByText(/ご支援いただけると本当に嬉しいです/u)).toBeVisible()
+    expect(within(tip).getByText(/累計5万円以上で、開発者が1時間/u)).toBeVisible()
+    expect(within(tip).queryByRole('button', { name: '毎月' })).toBeNull()
+    const support = within(tip).getByLabelText('金額（円）')
+    expect(within(tip).getByRole('status')).toHaveTextContent('合計 ￥550（税込）')
     await user.clear(support); await user.type(support, '100')
-    expect(within(priceCard).getByRole('alert')).toHaveTextContent('￥500以上を入力してください')
+    expect(within(tip).getByRole('alert')).toHaveTextContent('￥500以上を入力してください')
     await user.clear(support); await user.type(support, '20000')
-    expect(within(priceCard).getByRole('status')).toHaveTextContent('残高は増えません')
-    expect(within(priceCard).getByRole('note')).toHaveTextContent('￥15,000以上のため')
-    expect(within(priceCard).getByRole('button', { name: '購入は正式提供の開始後に' })).toBeDisabled()
+    expect(within(tip).getByRole('status')).toHaveTextContent('残高は増えません')
+    expect(within(tip).getByRole('note')).toHaveTextContent('￥15,000以上のため')
+    for (const section of [boost, tip]) expect(within(section).getByRole('button', { name: '購入は正式提供の開始後に' })).toBeDisabled()
+    expect(screen.queryByText(/チャージ/u)).toBeNull()
     for (const legacy of ['Free', 'Personal', 'Pro', '3,000円', '9,000円', '30,000円', '3,980円']) {
-      expect(within(priceCard).queryByText(legacy)).toBeNull()
-      expect(within(priceCard).queryByLabelText(legacy)).toBeNull()
+      expect(within(plans).queryByText(legacy)).toBeNull()
+      expect(within(plans).queryByLabelText(legacy)).toBeNull()
     }
-    expect(within(priceCard).queryByRole('button', { name: /年払い/u })).toBeNull()
-    expect(within(priceCard).queryByText(/分のクレジット/u)).toBeNull()
-    expect(within(priceCard).queryByText(/旧検証条件/u)).toBeNull()
+    expect(within(plans).queryByRole('button', { name: /年払い/u })).toBeNull()
+    expect(within(plans).queryByText(/分のクレジット/u)).toBeNull()
+    expect(within(plans).queryByText(/旧検証条件/u)).toBeNull()
     const details = screen.getByText('料金・失効条件').closest('details')!
     expect(details).not.toHaveAttribute('open')
+  })
+
+  it('月額プランの利用者は月額カードに「いまここ」が付く', () => {
+    renderSurface({ currentPlan: 'monthly' })
+    const plans = screen.getByRole('heading', { name: '料金プラン' }).closest('section')!
+    expect(within(plans).getByText('月額').closest('article')).toHaveAttribute('aria-current', 'true')
+    expect(within(plans).getByText('フリー').closest('article')).not.toHaveAttribute('aria-current')
   })
 
   it('Commercialはowner-9設計を表示し、正式提供前は決済を開始できない', () => {
@@ -169,7 +188,7 @@ describe('T103 Phase B shared AccountBillingSurface', () => {
     expect(screen.queryByRole('button', { name: '正式料金の提供前です' })).toBeNull()
     expect(screen.queryByText(/Stripeを開く/u)).toBeNull()
     expect(screen.getByText(/プレビュー · 購入不可/u)).toBeVisible()
-    expect(document.querySelector('[data-pricing-policy="pricing-2026-09-12-owner-9"]')).toBeTruthy()
+    expect(document.querySelector('[data-pricing-policy="pricing-2026-09-12-owner-10"]')).toBeTruthy()
     expect(screen.queryByText(/検証用の旧課金フロー/u)).toBeNull()
     expect(screen.queryByText(PERSONAL_REFERENCE_NOTICE)).toBeNull()
   })
@@ -185,7 +204,7 @@ describe('T103 Phase B shared AccountBillingSurface', () => {
     const commercial = renderSurface()
     expect(commercial.container.querySelector('[data-billing-shared-root="account"]')).toBeTruthy()
     expect([...commercial.container.querySelectorAll('[data-billing-section]')].map((node) => node.tagName)).toEqual(personalSections)
-    expect(screen.getAllByRole('heading').map((heading) => heading.getAttribute('aria-level'))).toEqual(['2', '3', '3', '3', '3', '3'])
+    expect(screen.getAllByRole('heading').map((heading) => heading.getAttribute('aria-level'))).toEqual(['2', '3', '3', '3', '3', '3', '3', '3'])
   })
 
   it.each([
@@ -240,7 +259,7 @@ describe('T103 Phase B shared AccountBillingSurface', () => {
     expect(dialog).toHaveAttribute('dir', locale === 'ar-EG' ? 'rtl' : 'ltr')
     expect(screen.getByRole('status', { name: '購入状況' })).toHaveAttribute('aria-live', 'polite')
     expect([...view.container.querySelectorAll('[data-billing-section]')].map((node) => node.getAttribute('data-billing-section')))
-      .toEqual(['summary', 'price', 'purchase-status', 'balance', 'lane', 'legal', 'support'])
+      .toEqual(['summary', 'price', 'boost', 'tip', 'purchase-status', 'balance', 'lane', 'legal', 'support'])
   })
 
   it('Tabをsheet内へtrapし、Escapeで閉じ、unmount時に起点focusへ戻す', async () => {

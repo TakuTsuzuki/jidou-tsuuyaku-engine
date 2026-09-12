@@ -819,5 +819,17 @@
   "Treat (¥500)": "사줄게 (500엔)",
   "From ¥50,000 in total, the developer gives you an hour of consultation on anything. Send what you want to discuss; we reply later. Some topics we cannot take on, and we may not reply — thank you for understanding.": "누적 5만 엔 이상이면 개발자가 1시간 동안 무엇이든 상담해 드립니다. 상담 내용을 적어 보내 주세요. 나중에 연락드립니다. 내용에 따라 상담이나 연락을 드리지 못할 수 있습니다. 양해 부탁드립니다.",
   "Cloud processing is paused by its provider": "클라우드 처리가 제공자 사정으로 일시 중지되었습니다",
-  "Continuing on-device. Nothing to buy; try again later.": "기기 내 처리로 계속합니다. 구매할 것은 없습니다. 잠시 후 다시 시도해 주세요."
+  "Continuing on-device. Nothing to buy; try again later.": "기기 내 처리로 계속합니다. 구매할 것은 없습니다. 잠시 후 다시 시도해 주세요.",
+  "You are here": "지금 여기",
+  "Transcription, translation, minutes and interpretation, on this Mac.": "받아쓰기·번역·회의록·통역을 이 Mac 안에서.",
+  "Now and then the developer asks for a tip.": "가끔 개발자가 팁을 조릅니다.",
+  " / month (tax included)": " / 월 (세금 포함)",
+  "The tip asks stop. You can switch them on or off in Settings.": "팁 조르기가 사라집니다. 설정에서 켜고 끌 수 있습니다.",
+  "Supports the developer monthly. Cancel any time.": "매달 개발자를 응원합니다. 언제든 해지할 수 있습니다.",
+  "Start monthly": "월정액 시작",
+  "Monthly {0} (tax included)": "월정액 {0} (세금 포함)",
+  "Cancel the monthly plan any time; no prorated refunds. Boost tickets are valid for 180 days after payment confirmation. Tips do not add balance. Refunds cover only the unused portion; tip consideration is non-refundable once service has started. Automatic purchase is off by default.": "월정액은 언제든 해지할 수 있으며 일할 환불은 없습니다. Boost 티켓은 결제 확인 후 180일간 유효합니다. 팁은 잔액이 되지 않습니다. 환불은 미사용분만 가능하며, 서비스 시작 후 팁은 환불되지 않습니다. 자동 구매는 기본 꺼짐입니다.",
+  "Boost (cloud processing)": "Boost (클라우드 처리)",
+  "Valid for {0} days · same price for any quantity · same price on every plan": "{0}일 유효 · 몇 장이든 같은 가격 · 어떤 플랜에서도 같은 가격",
+  "From ¥500, one time. Separate from plans; it does not add balance.": "¥500부터, 1회. 플랜과 별개이며 잔액이 되지 않습니다."
 }

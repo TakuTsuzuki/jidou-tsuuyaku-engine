@@ -35,6 +35,8 @@ export interface PricingPresentationV2 {
     /** Amounts at or above this require a second explicit confirmation before checkout (S68-6). Null = not published yet. */
     readonly topUpHighAmountDoubleConfirmationJpy: number | null
   }
+  /** Owner 2026-09-12 rev5: the monthly plan (¥500). Quiets the nudge; cancellable any time. Null = not offered. */
+  readonly monthlyPlan: { readonly priceJpy: number } | null
   readonly support: {
     readonly terms: readonly CustomerSetTerm[]
     readonly grantsBoostBalance: false
@@ -58,6 +60,11 @@ export function parsePricingPresentationV2(value: unknown): PricingPresentationV
   const support = value.support
   if (!record(local) || !record(boost) || !record(support)) return null
   if (typeof local.hourCapConfigurable !== 'boolean') return null
+  let monthlyPlan: { priceJpy: number } | null = null
+  if (value.monthlyPlan !== undefined && value.monthlyPlan !== null) {
+    if (!record(value.monthlyPlan) || !positiveInt(value.monthlyPlan.priceJpy)) return null
+    monthlyPlan = { priceJpy: value.monthlyPlan.priceJpy }
+  }
   if (!positiveInt(boost.ticketPriceJpy) || !positiveInt(boost.creditSen) || !positiveInt(boost.validityDays)) return null
   if (typeof boost.hourEstimatePhrase !== 'string' || boost.hourEstimatePhrase.length === 0) return null
   if (boost.volumeDiscount !== false) return null
@@ -101,6 +108,7 @@ export function parsePricingPresentationV2(value: unknown): PricingPresentationV
       topUp,
       topUpHighAmountDoubleConfirmationJpy: topUpThreshold
     },
+    monthlyPlan,
     support: {
       terms: (support.cadences as SupportCadence[]).map((cadence) => ({
         kind: 'customer_set' as const, minJpy: support.minJpy as number, maxJpy: support.maxJpy as number, cadence

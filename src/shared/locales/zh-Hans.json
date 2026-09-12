@@ -819,5 +819,17 @@
   "Treat (¥500)": "请客（500 日元）",
   "From ¥50,000 in total, the developer gives you an hour of consultation on anything. Send what you want to discuss; we reply later. Some topics we cannot take on, and we may not reply — thank you for understanding.": "累计满 5 万日元，开发者将为您提供 1 小时任意主题的咨询。请写下想咨询的内容发送，我们稍后联系。部分内容无法受理，也可能不予回复，敬请谅解。",
   "Cloud processing is paused by its provider": "云端处理已被提供方暂停",
-  "Continuing on-device. Nothing to buy; try again later.": "将在本机继续处理。无需购买，请稍后再试。"
+  "Continuing on-device. Nothing to buy; try again later.": "将在本机继续处理。无需购买，请稍后再试。",
+  "You are here": "您在这里",
+  "Transcription, translation, minutes and interpretation, on this Mac.": "转写、翻译、会议记录和口译，都在这台 Mac 上。",
+  "Now and then the developer asks for a tip.": "开发者偶尔会来讨个小费。",
+  " / month (tax included)": " / 月（含税）",
+  "The tip asks stop. You can switch them on or off in Settings.": "不再讨小费。可在设置中开启或关闭。",
+  "Supports the developer monthly. Cancel any time.": "每月支持开发者。随时可取消。",
+  "Start monthly": "开始包月",
+  "Monthly {0} (tax included)": "包月 {0}（含税）",
+  "Cancel the monthly plan any time; no prorated refunds. Boost tickets are valid for 180 days after payment confirmation. Tips do not add balance. Refunds cover only the unused portion; tip consideration is non-refundable once service has started. Automatic purchase is off by default.": "包月可随时取消，不按比例退款。Boost 票自付款确认起 180 天内有效。小费不计入余额。仅退还未使用部分；服务开始后小费不予退还。自动购买默认关闭。",
+  "Boost (cloud processing)": "Boost（云端处理）",
+  "Valid for {0} days · same price for any quantity · same price on every plan": "有效期 {0} 天 · 任意数量同价 · 任何套餐同价",
+  "From ¥500, one time. Separate from plans; it does not add balance.": "¥500 起，一次性。与套餐无关，也不计入余额。"
 }

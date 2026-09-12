@@ -819,5 +819,17 @@
   "Treat (¥500)": "Pagar (¥500)",
   "From ¥50,000 in total, the developer gives you an hour of consultation on anything. Send what you want to discuss; we reply later. Some topics we cannot take on, and we may not reply — thank you for understanding.": "A partir de ¥50.000 acumulados, o desenvolvedor oferece uma hora de consultoria sobre qualquer assunto. Envie o que quer discutir; respondemos depois. Alguns temas não podemos atender e talvez não respondamos; obrigado pela compreensão.",
   "Cloud processing is paused by its provider": "O processamento na nuvem está pausado pelo provedor",
-  "Continuing on-device. Nothing to buy; try again later.": "Continuamos no dispositivo. Nada a comprar; tente novamente mais tarde."
+  "Continuing on-device. Nothing to buy; try again later.": "Continuamos no dispositivo. Nada a comprar; tente novamente mais tarde.",
+  "You are here": "Você está aqui",
+  "Transcription, translation, minutes and interpretation, on this Mac.": "Transcrição, tradução, ata e interpretação, neste Mac.",
+  "Now and then the developer asks for a tip.": "De vez em quando, o desenvolvedor pede uma gorjeta.",
+  " / month (tax included)": " / mês (impostos incluídos)",
+  "The tip asks stop. You can switch them on or off in Settings.": "Os pedidos de gorjeta param. Você liga ou desliga nos Ajustes.",
+  "Supports the developer monthly. Cancel any time.": "Apoia o desenvolvedor todo mês. Cancele quando quiser.",
+  "Start monthly": "Começar mensal",
+  "Monthly {0} (tax included)": "Mensal {0} (impostos incluídos)",
+  "Cancel the monthly plan any time; no prorated refunds. Boost tickets are valid for 180 days after payment confirmation. Tips do not add balance. Refunds cover only the unused portion; tip consideration is non-refundable once service has started. Automatic purchase is off by default.": "O plano mensal pode ser cancelado a qualquer momento; sem reembolso proporcional. Tickets Boost valem 180 dias após a confirmação do pagamento. Gorjetas não adicionam saldo. Reembolso apenas da parte não usada; a gorjeta não é reembolsável após o início do serviço. A compra automática vem desligada.",
+  "Boost (cloud processing)": "Boost (processamento na nuvem)",
+  "Valid for {0} days · same price for any quantity · same price on every plan": "Válido por {0} dias · mesmo preço em qualquer quantidade · mesmo preço em todos os planos",
+  "From ¥500, one time. Separate from plans; it does not add balance.": "A partir de ¥500, uma vez. Separado dos planos; não adiciona saldo."
 }

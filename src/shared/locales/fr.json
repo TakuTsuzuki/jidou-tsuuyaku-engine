@@ -819,5 +819,17 @@
   "Treat (¥500)": "Offrir (¥500)",
   "From ¥50,000 in total, the developer gives you an hour of consultation on anything. Send what you want to discuss; we reply later. Some topics we cannot take on, and we may not reply — thank you for understanding.": "À partir de ¥50 000 cumulés, le développeur vous accorde une heure de conseil sur le sujet de votre choix. Envoyez votre sujet ; nous répondons plus tard. Certains sujets ne peuvent être traités et nous pouvons ne pas répondre ; merci de votre compréhension.",
   "Cloud processing is paused by its provider": "Le traitement cloud est suspendu par son fournisseur",
-  "Continuing on-device. Nothing to buy; try again later.": "On continue sur l’appareil. Rien à acheter ; réessayez plus tard."
+  "Continuing on-device. Nothing to buy; try again later.": "On continue sur l’appareil. Rien à acheter ; réessayez plus tard.",
+  "You are here": "Vous êtes ici",
+  "Transcription, translation, minutes and interpretation, on this Mac.": "Transcription, traduction, compte rendu et interprétation, sur ce Mac.",
+  "Now and then the developer asks for a tip.": "De temps en temps, le développeur demande un pourboire.",
+  " / month (tax included)": " / mois (TTC)",
+  "The tip asks stop. You can switch them on or off in Settings.": "Les demandes de pourboire s’arrêtent. Activables ou non dans les Réglages.",
+  "Supports the developer monthly. Cancel any time.": "Soutient le développeur chaque mois. Résiliable à tout moment.",
+  "Start monthly": "Commencer le mensuel",
+  "Monthly {0} (tax included)": "Mensuel {0} (TTC)",
+  "Cancel the monthly plan any time; no prorated refunds. Boost tickets are valid for 180 days after payment confirmation. Tips do not add balance. Refunds cover only the unused portion; tip consideration is non-refundable once service has started. Automatic purchase is off by default.": "L’abonnement mensuel est résiliable à tout moment ; pas de remboursement au prorata. Les tickets Boost sont valables 180 jours après confirmation du paiement. Les pourboires n’ajoutent pas de solde. Remboursement de la partie non utilisée uniquement ; le pourboire n’est pas remboursable une fois le service commencé. L’achat automatique est désactivé par défaut.",
+  "Boost (cloud processing)": "Boost (traitement cloud)",
+  "Valid for {0} days · same price for any quantity · same price on every plan": "Valable {0} jours · même prix quelle que soit la quantité · même prix sur tous les forfaits",
+  "From ¥500, one time. Separate from plans; it does not add balance.": "À partir de ¥500, une fois. Indépendant des forfaits ; n’ajoute pas de solde."
 }

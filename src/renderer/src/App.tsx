@@ -1437,6 +1437,7 @@ export function App(): React.JSX.Element {
             meetingActive={listening}
             runway={commercialRunway}
             initialPurchaseKind={tipSupportIntent ? 'support' : 'tickets'}
+            currentPlan={tipNudgeFacts?.monthlySupportActive ? 'monthly' : 'free'}
             onCorporateInquiry={() => { closeBilling(); openSettingsModal('consent') }}
             onPurchaseAction={() => {
               preparePurchase()

@@ -1,6 +1,6 @@
 {
   "schemaVersion": "JidoTsuyakuPricingPresentation/v2",
-  "policyVersion": "pricing-2026-09-12-owner-9",
+  "policyVersion": "pricing-2026-09-12-owner-10",
   "liveSaleAllowed": false,
   "local": {
     "allowance": {
@@ -13,16 +13,11 @@
     "creditSen": 100000,
     "validityDays": 180,
     "hourEstimatePhrase": "同時通訳をオンにしている時間で約1時間(目安)",
-    "volumeDiscount": false,
-    "topUp": {
-      "minJpy": 100,
-      "maxJpy": 1000000,
-      "highAmountDoubleConfirmationJpy": 15000
-    }
+    "volumeDiscount": false
   },
   "support": {
     "kind": "customer_set",
-    "minJpy": 0,
+    "minJpy": 500,
     "maxJpy": 1000000,
     "highAmountDoubleConfirmationJpy": 15000,
     "cadences": [
@@ -46,5 +41,8 @@
   "promotionalBoost": {
     "automaticSignupGrant": false,
     "delivery": "coupon_only"
+  },
+  "monthlyPlan": {
+    "priceJpy": 500
   }
 }

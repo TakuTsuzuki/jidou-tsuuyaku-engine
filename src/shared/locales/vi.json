@@ -819,5 +819,17 @@
   "Treat (¥500)": "Mời (¥500)",
   "From ¥50,000 in total, the developer gives you an hour of consultation on anything. Send what you want to discuss; we reply later. Some topics we cannot take on, and we may not reply — thank you for understanding.": "Từ ¥50.000 tích lũy, nhà phát triển dành một giờ tư vấn về bất cứ điều gì. Gửi nội dung bạn muốn trao đổi; chúng tôi liên hệ sau. Một số chủ đề không thể nhận và có thể không phản hồi — mong bạn thông cảm.",
   "Cloud processing is paused by its provider": "Xử lý đám mây đang tạm dừng bởi nhà cung cấp",
-  "Continuing on-device. Nothing to buy; try again later.": "Tiếp tục trên máy. Không cần mua gì; hãy thử lại sau."
+  "Continuing on-device. Nothing to buy; try again later.": "Tiếp tục trên máy. Không cần mua gì; hãy thử lại sau.",
+  "You are here": "Bạn đang ở đây",
+  "Transcription, translation, minutes and interpretation, on this Mac.": "Gỡ băng, dịch, biên bản và phiên dịch, ngay trên máy Mac này.",
+  "Now and then the developer asks for a tip.": "Thỉnh thoảng nhà phát triển xin một chút tiền tip.",
+  " / month (tax included)": " / tháng (đã gồm thuế)",
+  "The tip asks stop. You can switch them on or off in Settings.": "Không còn lời xin tip. Bật hoặc tắt trong Cài đặt.",
+  "Supports the developer monthly. Cancel any time.": "Ủng hộ nhà phát triển hằng tháng. Hủy bất cứ lúc nào.",
+  "Start monthly": "Bắt đầu gói tháng",
+  "Monthly {0} (tax included)": "Hằng tháng {0} (đã gồm thuế)",
+  "Cancel the monthly plan any time; no prorated refunds. Boost tickets are valid for 180 days after payment confirmation. Tips do not add balance. Refunds cover only the unused portion; tip consideration is non-refundable once service has started. Automatic purchase is off by default.": "Gói tháng hủy được bất cứ lúc nào; không hoàn tiền theo tỷ lệ. Vé Boost có hiệu lực 180 ngày kể từ khi xác nhận thanh toán. Tiền tip không cộng vào số dư. Chỉ hoàn phần chưa dùng; tiền tip không hoàn lại sau khi dịch vụ bắt đầu. Mua tự động mặc định tắt.",
+  "Boost (cloud processing)": "Boost (xử lý đám mây)",
+  "Valid for {0} days · same price for any quantity · same price on every plan": "Hiệu lực {0} ngày · cùng giá với mọi số lượng · cùng giá ở mọi gói",
+  "From ¥500, one time. Separate from plans; it does not add balance.": "Từ ¥500, một lần. Tách biệt với các gói; không cộng vào số dư."
 }

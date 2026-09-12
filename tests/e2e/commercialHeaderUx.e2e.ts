@@ -247,10 +247,12 @@ test("Commercial UI preview exposes Cloud, simultaneous delivery and mode-aware 
     await expect(pricing.getByText('法人でのご利用', { exact: true })).toBeVisible()
     await expect(pricing.getByText('Boostチケット', { exact: true })).toBeVisible()
     await expect(pricing.getByLabel('1,000円', { exact: true })).toBeVisible()
-    await expect(pricing.getByText('投げ銭', { exact: true }).first()).toBeVisible()
-    // S68-7 purchase composer is present and launch-gated
-    await expect(pricing.getByRole('group', { name: '買うもの' })).toBeVisible()
-    await expect(pricing.getByRole('button', { name: '購入は正式提供の開始後に' })).toBeDisabled()
+    await expect(pricing.getByRole('heading', { name: '投げ銭', exact: true })).toBeVisible()
+    await expect(pricing.getByText('フリー', { exact: true })).toBeVisible()
+    await expect(pricing.getByText('いまここ', { exact: true })).toBeVisible()
+    await expect(pricing.getByLabel('500円', { exact: true })).toBeVisible()
+    // S68-7 purchase composers are present per section and launch-gated
+    await expect(pricing.getByRole('button', { name: '購入は正式提供の開始後に' }).first()).toBeDisabled()
     await expect(pricing.getByText(/累計5万円以上/u)).toBeVisible()
     await expect(pricing.getByText('Pro', { exact: true })).toHaveCount(0)
     await expect(pricing.getByText('プレビュー · 購入不可', { exact: true })).toBeVisible()

@@ -819,5 +819,17 @@
   "Treat (¥500)": "खिलाना (¥500)",
   "From ¥50,000 in total, the developer gives you an hour of consultation on anything. Send what you want to discuss; we reply later. Some topics we cannot take on, and we may not reply — thank you for understanding.": "कुल ¥50,000 से, डेवलपर किसी भी विषय पर एक घंटे की सलाह देता है। जो चर्चा करनी हो लिखकर भेजें; हम बाद में जवाब देंगे। कुछ विषय नहीं ले पाते और शायद जवाब न दें — समझने के लिए धन्यवाद।",
   "Cloud processing is paused by its provider": "क्लाउड प्रोसेसिंग को उसके प्रदाता ने रोक दिया है",
-  "Continuing on-device. Nothing to buy; try again later.": "डिवाइस पर जारी है। कुछ खरीदना नहीं है; बाद में फिर कोशिश करें।"
+  "Continuing on-device. Nothing to buy; try again later.": "डिवाइस पर जारी है। कुछ खरीदना नहीं है; बाद में फिर कोशिश करें।",
+  "You are here": "आप यहाँ हैं",
+  "Transcription, translation, minutes and interpretation, on this Mac.": "ट्रांसक्रिप्शन, अनुवाद, मिनट्स और दुभाषिया, इसी Mac पर।",
+  "Now and then the developer asks for a tip.": "कभी-कभी डेवलपर टिप माँगता है।",
+  " / month (tax included)": " / माह (कर सहित)",
+  "The tip asks stop. You can switch them on or off in Settings.": "टिप की माँग बंद हो जाती है। सेटिंग्स में चालू या बंद कर सकते हैं।",
+  "Supports the developer monthly. Cancel any time.": "हर महीने डेवलपर का साथ। कभी भी रद्द करें।",
+  "Start monthly": "मासिक शुरू करें",
+  "Monthly {0} (tax included)": "मासिक {0} (कर सहित)",
+  "Cancel the monthly plan any time; no prorated refunds. Boost tickets are valid for 180 days after payment confirmation. Tips do not add balance. Refunds cover only the unused portion; tip consideration is non-refundable once service has started. Automatic purchase is off by default.": "मासिक योजना कभी भी रद्द की जा सकती है; आनुपातिक रिफ़ंड नहीं। Boost टिकट भुगतान की पुष्टि से 180 दिन तक मान्य। टिप से बैलेंस नहीं बढ़ता। रिफ़ंड केवल अप्रयुक्त हिस्से का; सेवा शुरू होने के बाद टिप वापस नहीं होती। स्वचालित खरीद डिफ़ॉल्ट रूप से बंद है।",
+  "Boost (cloud processing)": "Boost (क्लाउड प्रोसेसिंग)",
+  "Valid for {0} days · same price for any quantity · same price on every plan": "{0} दिन मान्य · किसी भी संख्या पर एक दाम · हर योजना में एक दाम",
+  "From ¥500, one time. Separate from plans; it does not add balance.": "¥500 से, एक बार। योजनाओं से अलग; बैलेंस नहीं बढ़ाता।"
 }

@@ -34,14 +34,14 @@ export interface TipNudgePattern {
 export type TipGameKind = 'catch' | 'tennis' | 'jump' | 'invaders' | 'whack'
 
 const ja: readonly TipNudgePattern[] = [
-  // stage 0/1 — 真面目→丁寧(経緯がにじむ)
+  // stage 0 — 最初の3回だけ、真面目に。(rev5: そのあと1週間黙り、以降は全プール。丁寧な経緯の3本と白状の1本もプールの一員)
   { id: "sincere-coffee", pose: 'bow', stage: 0, text: "使っていただき、ありがとうございます。よいと思っていただけたら、コーヒー一杯おごるつもりで、500円から応援をお願いします。" },
   { id: "sincere-free", pose: 'wave', stage: 0, text: "無料のまま、使い続けていただいて構いません。もし気に入っていただけたら、コーヒー一杯分のご支援をいただけると嬉しいです。" },
   { id: "sincere-hitori", pose: 'bow', stage: 0, text: "このアプリは、ひとりで頑張って作りました。コーヒー一杯分の応援が、そのまま次の改善になります。" },
-  { id: "polite-senjitsu", pose: 'bow', stage: 1, text: "先日もお願いしましたが、無理はなさらず。使い続けてくださるだけで、嬉しいです。" },
-  { id: "polite-nando", pose: 'wave', stage: 1, text: "何度もすみません。しつこくしないと決めているので、今日はこれで失礼します。" },
-  { id: "polite-kaeru", pose: 'tired', stage: 1, text: "そろそろ、言い方を変えたほうがいいでしょうか。次からは、少しふざけます。" },
-  // stage 2 — 白状してから、あの手この手(名言・猫・芸を織り交ぜる。会議直後は遊び)
+  { id: "polite-senjitsu", pose: 'bow', text: "先日もお願いしましたが、無理はなさらず。使い続けてくださるだけで、嬉しいです。" },
+  { id: "polite-nando", pose: 'wave', text: "何度もすみません。しつこくしないと決めているので、今日はこれで失礼します。" },
+  { id: "polite-kaeru", pose: 'tired', text: "そろそろ、言い方を変えたほうがいいでしょうか。次からは、少しふざけます。" },
+  // pool — あの手この手(名言・猫・芸。ゲームとギャルゲーは10回目から、会議直後に)
   { id: "bridge-anote", pose: 'hat', text: "真面目に頼んでも駄目でしたので、手を変えました。あの手この手、と申します。", homage: "経緯の白状" },
   { id: "soseki-wagahai", pose: 'quote', figure: "夏目漱石", portrait: 'soseki', text: "吾輩は通訳である。名前はまだ無い。給料も、まだ無い。" },
   { id: "soseki-tsuki", pose: 'quote', figure: "夏目漱石", portrait: 'soseki', text: "月が綺麗ですね。……投げ銭も、綺麗ですね。" },
