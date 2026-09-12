@@ -2710,7 +2710,8 @@ input[type="email"], input[type="url"], input[type="password"], .settings-api-ke
 .tip-nudge-close { position: absolute; top: 6px; right: 8px; border: 0; background: transparent; color: var(--text-muted); font-size: 18px; line-height: 1; min-width: 28px; min-height: 28px; border-radius: 8px; }
 .tip-nudge-close:hover { background: var(--surface); color: var(--text); }
 .tip-mascot { flex: 0 0 auto; color: var(--text); }
-.tip-nudge-body { display: grid; gap: 10px; min-width: 0; }
+.tip-nudge-body { display: grid; gap: 10px; min-width: 0; padding-right: 22px; }
+.tip-nudge-figure { margin: -4px 0 0; color: var(--text-muted); font-size: 13px; }
 .tip-nudge-line { margin: 0; font-size: 15px; line-height: 1.55; }
 .tip-nudge-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .tip-nudge-support { min-height: 36px; padding: 0 14px; border-radius: 10px; border: 0; background: var(--accent, #2f6feb); color: #fff; font-weight: 600; }
