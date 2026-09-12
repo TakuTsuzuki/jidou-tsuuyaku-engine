@@ -95,11 +95,11 @@ test('owner-9 pricing walkthrough captures', async () => {
     await shot(page, '09-tip-nudge-1')
     await page.locator('[data-tip-nudge]').getByRole('button', { name: 'また今度' }).click()
     await expect(page.locator('[data-tip-nudge]')).toHaveCount(0)
-    for (const count of [3, 6, 7, 8, 100]) {
+    for (const count of [3, 6, 7, 8, 9, 100]) {
       await seed(count)
       await page.reload()
       await expect(page.locator('[data-tip-nudge]')).toBeVisible({ timeout: 15_000 })
-      await shot(page, `1${[3, 6, 7, 8, 100].indexOf(count)}-tip-nudge-${count + 1}`)
+      await shot(page, `1${[3, 6, 7, 8, 9, 100].indexOf(count)}-tip-nudge-${count + 1}`)
     }
     for (const [i, id] of ['game-catch', 'galge-coffee'].entries()) {
       await seed(9)

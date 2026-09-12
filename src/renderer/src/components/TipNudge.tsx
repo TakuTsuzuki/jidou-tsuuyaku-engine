@@ -236,7 +236,7 @@ export function TipNudge({ pattern, onSupport, onLater, onClose }: {
       <div className="tip-nudge-body">
         {pattern.pose !== 'galge' && <p className="tip-nudge-line">{pattern.pose === 'quote' ? `“${line}”` : line}</p>}
         {pattern.pose === 'galge' && <GalgeBeat line={line} onTreat={onSupport} onDecline={onClose} />}
-        {pattern.pose === 'quote' && pattern.figure && <p className="tip-nudge-figure">— {pattern.figure}</p>}
+        {pattern.pose === 'quote' && pattern.figure && <p className="tip-nudge-figure">— {pattern.figure}{t('（投げ銭版）', ' (tip-jar edition)')}</p>}
         {pattern.pose === 'game' && <TinyGame kind={pattern.game ?? 'catch'} onCleared={onClose} />}
         {pattern.pose !== 'galge' && <div className="tip-nudge-actions">
           <button type="button" className="tip-nudge-support" onClick={onSupport}>{t('300円から応援する', 'Support from ¥300')}</button>
