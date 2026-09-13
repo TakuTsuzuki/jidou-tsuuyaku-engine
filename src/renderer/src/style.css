@@ -2777,3 +2777,6 @@ section[data-billing-section='tip']:focus { outline: none; }
 .pricing-bundle-price { display: inline-flex; align-items: baseline; gap: 8px; }
 .pricing-bundle-price b { font-size: 18px; }
 .pricing-bundle-price small { font-size: 13px; padding: 1px 8px; border-radius: 999px; background: var(--accent, #2f6feb); color: #fff; font-weight: 600; }
+
+/* DP-4 (2026-09-13): link-style buttons inside purchase sheets and the nudge are still text people must read */
+.small-sheet .link, .tip-nudge .link { font-size: 13px; }

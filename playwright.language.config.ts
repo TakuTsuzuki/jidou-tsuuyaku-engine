@@ -14,7 +14,8 @@ export default defineConfig({
     'liveMinutesUsability.e2e.ts',
     'uiLanguage.e2e.ts',
     'pricingWalkthrough.e2e.ts',
-    'tipGameDemo.e2e.ts'
+    'tipGameDemo.e2e.ts',
+    'designLint.e2e.ts'
   ],
   fullyParallel: false,
   workers: 1,

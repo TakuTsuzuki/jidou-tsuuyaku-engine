@@ -333,7 +333,7 @@ export function CommercialAccountSettings({
         </div>
       )}
       <p className="commercial-pricing-notice" role="note">
-        {t('端末内は無料です。Boost（クラウド）は1枚1,000円のチケットで使えます。現在は料金プレビューです。', 'On-device is free. Boost (cloud) uses 1,000-yen tickets. Pricing is currently a preview.')}
+        {t('端末内は無料です。Boost（クラウド）は1枚1,000円のチケットで使えます。', 'On-device is free. Boost (cloud) uses 1,000-yen tickets.')}
       </p>
       <details className="commercial-account-details">
         <summary>{t('残高の詳細', 'Balance details')}</summary>
