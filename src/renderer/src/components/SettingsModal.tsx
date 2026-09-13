@@ -61,9 +61,7 @@ export function SettingsModal({
   onOpenGuide,
   onOpenBilling,
   onOpenTipJar,
-  onOpenPowerUp,
   onAccountStateChanged,
-  billingSummary,
   billingButtonRef,
   diagnosticButtonRef,
   modalRef,
@@ -445,19 +443,13 @@ export function SettingsModal({
                     onAccountStateChanged={onAccountStateChanged}
                     focusConsent={focusSection === 'consent'}
                   />
-                  {onOpenPowerUp && <div className="billing-entry" data-settings-entry="power-up">
-                    <div><strong>{t('パワーアップ', 'Power up')}</strong><span className="billing-summary">{t('月額500円', '¥500 / month')}</span></div>
-                    <button type="button" className="secondary" onClick={onOpenPowerUp}>{t('詳しく', 'Details')}</button>
-                  </div>}
                   {onOpenTipJar && <div className="billing-entry" data-settings-entry="tip">
                     <div><strong>{t('投げ銭', 'Tip jar')}</strong><span className="billing-summary">{t('300円から', 'From ¥300')}</span></div>
                     <button type="button" className="secondary" onClick={onOpenTipJar}>{t('投げ銭する', 'Tip')}</button>
                   </div>}
                   <div className="billing-entry">
                     <div>
-                      <strong>{t('Boostチケットと利用状況', 'Boost tickets & usage')}</strong>
-                      {billingSummary && billingSummary !== t('料金と利用状況', 'Plans & usage') && billingSummary !== '利用状況を確認中' && billingSummary !== 'Checking usage' &&
-                        <span className="billing-summary">{billingSummary}</span>}
+                      <strong>{t('Boostチケット', 'Boost tickets')}</strong>
                     </div>
                     <button ref={billingButtonRef} type="button" className="primary" onClick={() => void flushPending().then((ok) => { if (ok) onOpenBilling() })}>{t('チケットを買う…', 'Buy tickets…')}</button>
                   </div>

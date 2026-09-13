@@ -903,6 +903,11 @@ platform側は kakigori V2 R-46/R-47(`customer_set`はcreditに許さずservice�
 | S68-6 | **一定額以上の任意額(支援・チャージ)の二重確認は基盤側(kakigoriがホストするcheckout=MoR)の責務**(owner 2026-09-12訂正)。閾値はserverの商品設定が正で、投影v2の`support.highAmountDoubleConfirmationJpy` / `boost.topUp.highAmountDoubleConfirmationJpy`は**表示用**(未公開=null)。engineは`decideHighAmountConfirmation(amount, threshold)`で`confirm_again`のとき額を再表示する**任意のUX**を持てるが、最終承諾はcheckoutの1回にまとめ、engine画面の有無で基盤の保証は変わらない(engineが最終承諾を代替しない) | `flexiblePricing.test.ts`(S68-6) |
 | S68-4 | **法的文面は「対価」で書く**。UIの遊び(「応援」「お布施」)は可だが、法定表示・最終確認・領収書では対価として書き、`寄付/贈与/預ける/預かり/保証金/デポジット/プレゼント/抽選/景品`を使わない。既存の課金文面・法定fixtureを`legalCopyViolations`で回帰検査 | `flexiblePricing.test.ts` |
 
+購入・アカウントの表示(S68-7、DP-1/DP-3、CORE-7): Boost購入の主見出しは「Boostチケット」一つ。
+通常購入シートに利用状況を重複掲載しない。回復中の残高・処理条件・再確認は維持する。
+アカウントの主表示は残高と管理操作。料金説明とパワーアップ販促は置かず、契約・利用状況はアカウントから開く別表示へまとめる。
+用途別換算時間は同じ残高の「残高の詳細」に折りたたみ、独立した利用枠のカードにしない。
+
 ### S69. 言語ペアのルートとBoostの明記(2026-09-12 owner裁定)
 
 前提(CORE-0b): Boostの構成はペアごとに「早い・安い・うまい」で決め(T141ベンチ)、端末内が十分なら端末内、劣るならBoost。

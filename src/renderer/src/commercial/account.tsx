@@ -86,6 +86,7 @@ export function CommercialAccountSettings({
 }: { onAccountStateChanged?: () => void; focusConsent?: boolean } = {}): React.JSX.Element {
   const uiLanguage = useUiLanguage()
   const t = uiLanguage.text
+  const [billingOpen, setBillingOpen] = useState(false)
   const [auth, setAuth] = useState<AuthState | null>(null)
   const [quota, setQuota] = useState<Quota | null>(null)
   const [consents, setConsents] = useState<Consent[]>([])
@@ -317,31 +318,35 @@ export function CommercialAccountSettings({
     : auth.profile?.plan
   return (
     <section className="commercial-account-card" data-edition-marker="jido-commercial-edition">
-      <div className="commercial-account-hero">
-        <span className="commercial-account-avatar" aria-hidden="true">{t('人', 'U')}</span>
-        <div>
-          <h4>{planLabel ?? t('アカウント', 'Account')}</h4>
-          <p>{t('端末内は無料 · Boostはチケット', 'On-device is free · Boost by ticket')}</p>
-        </div>
-        <button className="secondary commercial-logout-action" disabled={working} onClick={() => void logout()}>{t('ログアウト', 'Sign out')}</button>
+      <div className="commercial-account-hero is-management">
+        {billingOpen && <h4>{t('料金と利用状況', 'Plans & usage')}</h4>}
+        {!billingOpen && <button className="secondary commercial-logout-action" disabled={working} onClick={() => void logout()}>{t('ログアウト', 'Sign out')}</button>}
       </div>
       {quota && (
         <div className="commercial-usage-grid" aria-label={t('現在の利用状況', 'Current usage')}>
           <div><span>{t('残高', 'Balance')}</span><strong>¥{quota.balanceJpy.toLocaleString(uiLanguage.locale)}</strong></div>
-          <div><span>{t('文字起こし・議事録', 'Transcription & minutes')}</span><strong>{runway(quota.estimatedSecondsByMode.listen, uiLanguage.language)}</strong></div>
-          <div><span>{t('同時通訳', 'Simultaneous')}</span><strong>{runway(quota.estimatedSecondsByMode.simul, uiLanguage.language)}</strong></div>
         </div>
       )}
-      <p className="commercial-pricing-notice" role="note">
-        {t('端末内は無料です。Boost（クラウド）は1枚1,000円のチケットで使えます。', 'On-device is free. Boost (cloud) uses 1,000-yen tickets.')}
-      </p>
+      <button type="button" className="link commercial-billing-navigation" aria-expanded={billingOpen} onClick={() => setBillingOpen(!billingOpen)}>
+        {billingOpen ? t('戻る', 'Back') : t('料金と利用状況', 'Plans & usage')}
+      </button>
+      {billingOpen && <>
+      {planLabel && <p>{planLabel}</p>}
       <details className="commercial-account-details">
         <summary>{t('残高の詳細', 'Balance details')}</summary>
+        {quota && <ul aria-label={t('モード別の推定利用時間', 'Estimated time by mode')}>
+          <li>{t('文字起こし・議事録', 'Transcription & minutes')} {runway(quota.estimatedSecondsByMode.listen, uiLanguage.language)}</li>
+          <li>{t('逐次通訳', 'Consecutive interpretation')} {runway(quota.estimatedSecondsByMode.consecutive, uiLanguage.language)}</li>
+          <li>{t('同時通訳', 'Simultaneous interpretation')} {runway(quota.estimatedSecondsByMode.simul, uiLanguage.language)}</li>
+        </ul>}
+        <p>{t('現在の時価での推定時間であり、保証時間ではありません。', 'Times are estimates at current rates and are not guaranteed.')}</p>
         <p className="commercial-account-updated">{quota ? t('最終更新: {0}', 'Last updated: {0}', { 0: new Date(quota.computedAt).toLocaleString(uiLanguage.locale) }) : t('利用状況を確認しています', 'Checking usage')}</p>
         {quota?.expiryFacts.map((fact) => <p key={`${fact.grantId}:${fact.noticeWindow}`}>
           {t("クレジットは{0}に失効します（{1}日前）。通知は最善努力です。", "Credit expires on {0} ({1} days’ notice). Notifications are best effort.", { 0: new Date(fact.expiresAt).toLocaleDateString(uiLanguage.locale), 1: fact.noticeWindow === 'P14D' ? '14' : '3' })}
         </p>)}
       </details>
+      </>}
+      {!billingOpen && <>
       {showAdmission ? (
         <details className="commercial-account-details" data-commercial-admission="campaign-token">
           <summary>{t('招待コードを使う', 'Use an invitation code')}</summary>
@@ -402,6 +407,7 @@ export function CommercialAccountSettings({
         <p>{t('削除要求には直近の再認証が必要です。要求後は直ちにセッションと新規購入を停止し、7日間の取消期間後に通常データを処理します。', 'Deletion requires recent reauthentication. Sessions and new purchases stop immediately; standard data is processed after a seven-day cancellation window.')}</p>
         {lifecycleMessage && <p role="status">{lifecycleMessage}</p>}
       </details>
+      </>}
       {error !== null && <ErrorNotice code={error} onRetry={() => void load()} />}
     </section>
   )

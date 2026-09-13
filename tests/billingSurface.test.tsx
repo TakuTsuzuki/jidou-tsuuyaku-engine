@@ -4,6 +4,7 @@ import { createRef } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 
 import { PowerUpSheet, TipJarSheet } from '../src/renderer/src/billing/SmallSheets'
+import { CommercialAccountSettings } from '../src/renderer/src/commercial/account'
 import { AccountBillingSurface } from '../src/renderer/src/billing/AccountBillingSurface'
 import { createCommercialPurchaseAction, createPersonalPurchaseAction } from '../src/renderer/src/billing/format'
 import { initialBillingState } from '../src/renderer/src/billing/reducer'
@@ -89,8 +90,8 @@ describe('T103 Phase B shared AccountBillingSurface', () => {
       onRetrySnapshot: retry,
       onClose: close
     })
-    expect(screen.getByRole('dialog', { name: '料金と利用状況' })).toHaveAttribute('aria-busy', 'true')
-    expect(screen.getByRole('button', { name: '料金と利用状況を閉じる' })).toBeEnabled()
+    expect(screen.getByRole('dialog', { name: 'Boostチケット' })).toHaveAttribute('aria-busy', 'true')
+    expect(screen.getByRole('button', { name: '閉じる' })).toBeEnabled()
     // The obsolete ¥1,000 pack (credit line + checkout CTA) must not be fabricated; the owner-9 ticket price card is presentation-only.
     expect(view.container).not.toHaveTextContent(/分のクレジット/u)
     expect(screen.queryByText(/Stripeを開く/u)).toBeNull()
@@ -103,7 +104,7 @@ describe('T103 Phase B shared AccountBillingSurface', () => {
     />)
     await user.click(screen.getByRole('button', { name: '料金情報をもう一度取得' }))
     expect(retry).toHaveBeenCalledTimes(1)
-    await user.click(screen.getByRole('button', { name: '料金と利用状況を閉じる' }))
+    await user.click(screen.getByRole('button', { name: '閉じる' }))
     expect(close).toHaveBeenCalledTimes(1)
   })
 
@@ -117,13 +118,10 @@ describe('T103 Phase B shared AccountBillingSurface', () => {
         purchasePrompt: { remainingMinutes: [10], onExhaustion: true }
       }
     } })
-    const secondary = screen.getByText('利用状況と購入条件').closest('details')!
-    expect(secondary).not.toHaveAttribute('open')
-    secondary.setAttribute('open', '')
-    expect(screen.getByText('文字起こし・議事録 約100分')).toBeVisible()
-    expect(screen.getByText('逐次通訳 約50分')).toBeVisible()
-    expect(screen.getByText('同時通訳 約33分')).toBeVisible()
-    const boost = screen.getByRole('heading', { name: 'Boostチケット' }).closest('section')!
+    expect(screen.getAllByRole('heading').map((node) => node.textContent)).toEqual(['Boostチケット'])
+    expect(screen.queryByText('利用状況と購入条件')).toBeNull()
+    expect(screen.queryByText('文字起こし・議事録 約100分')).toBeNull()
+    const boost = document.querySelector('[data-billing-section="price"]') as HTMLElement
     expect(within(boost).getByText(/1枚で約1時間、180日有効/u)).toBeVisible()
     // owner-12: ticket sets as rows — 1枚 ¥1,000 / 3枚セット ¥2,850 (5% off) / 5枚セット ¥4,500 (10% off)
     const sets = within(boost).getAllByRole('radio')
@@ -205,7 +203,7 @@ describe('T103 Phase B shared AccountBillingSurface', () => {
     const commercial = renderSurface()
     expect(commercial.container.querySelector('[data-billing-shared-root="account"]')).toBeTruthy()
     expect([...commercial.container.querySelectorAll('[data-billing-section]')].map((node) => node.tagName)).toEqual(personalSections)
-    expect(screen.getAllByRole('heading').map((heading) => heading.getAttribute('aria-level'))).toEqual(['2', '3', '3', '3', '3', '3'])
+    expect(screen.getAllByRole('heading').map((heading) => heading.getAttribute('aria-level'))).toEqual(['2'])
   })
 
   it.each([
@@ -275,8 +273,8 @@ describe('T103 Phase B shared AccountBillingSurface', () => {
     const view = renderSurface({ onClose: close, returnFocusRef: originRef })
     const dialog = screen.getByRole('dialog')
     const controls = within(dialog).getAllByRole('button')
-    const lastVisibleControl = screen.getByText('利用状況と購入条件')
-    screen.getByRole('heading', { name: '料金と利用状況' }).focus()
+    const lastVisibleControl = screen.getByText('料金・失効条件')
+    screen.getByRole('heading', { name: 'Boostチケット' }).focus()
     await user.keyboard('{Shift>}{Tab}{/Shift}')
     expect(lastVisibleControl).toHaveFocus()
     lastVisibleControl.focus()
@@ -290,7 +288,7 @@ describe('T103 Phase B shared AccountBillingSurface', () => {
   })
 
   it('ar-EGではRTL directionを保ち、Intl通貨・時刻を同じ順序で表示する', () => {
-    renderSurface({ locale: 'ar-EG' })
+    renderSurface({ locale: 'ar-EG', state: { ...initialBillingState(), surface: 'open_recovery' } })
     const dialog = screen.getByRole('dialog')
     expect(dialog).toHaveAttribute('dir', 'rtl')
     const visualMoney = new Intl.NumberFormat('ar-EG', {
@@ -409,7 +407,7 @@ describe('S38-3 / T103 App single-sheet integration', () => {
     await user.click(bannerEntry)
     expect(await screen.findByRole('dialog', { name: '料金と利用状況' })).toBeVisible()
     expect(view.container.querySelector('.main-region')).toHaveAttribute('inert')
-    await user.click(screen.getByRole('button', { name: '料金と利用状況を閉じる' }))
+    await user.click(screen.getByRole('button', { name: '閉じる' }))
     await waitFor(() => expect(screen.getByRole('button', { name: '残高を追加' })).toHaveFocus())
 
     await user.click(screen.getByRole('button', { name: '設定' }))
@@ -423,13 +421,50 @@ describe('S38-3 / T103 App single-sheet integration', () => {
     const settingsScroll = view.container.querySelector('.settings-panel-scroll') as HTMLElement
     settingsScroll.scrollTop = 420
     await user.click(settingsEntry)
-    expect(await screen.findByRole('dialog', { name: '料金と利用状況' })).toBeVisible()
+    expect(await screen.findByRole('dialog', { name: 'Boostチケット' })).toBeVisible()
     expect(screen.queryByRole('dialog', { name: '設定' })).toBeNull()
-    await user.click(screen.getByRole('button', { name: '料金と利用状況を閉じる' }))
+    await user.click(screen.getByRole('button', { name: '閉じる' }))
     expect(await screen.findByRole('dialog', { name: '設定' })).toBeVisible()
     expect(screen.getByRole('button', { name: 'チケットを買う…' })).toHaveFocus()
     expect((view.container.querySelector('.settings-panel-scroll') as HTMLElement).scrollTop).toBe(420)
     await user.click(screen.getByRole('button', { name: '会議' }))
     expect(screen.getByPlaceholderText('例：新製品の価格戦略レビュー')).toHaveValue('draft survives')
+  })
+})
+
+
+describe('S68-7 / CORE-7 account hierarchy', () => {
+  it('keeps one balance, separates plans and usage, and discloses conversions together', async () => {
+    const user = userEvent.setup()
+    const auth = { ok: true, value: { signedIn: true, profile: { plan: 'Boost（UIプレビュー）', accountState: 'active' } } }
+    window.cockpit = {
+      commercialAuth: vi.fn().mockResolvedValue(auth),
+      commercialRefreshAccount: vi.fn().mockResolvedValue(auth),
+      commercialQuota: vi.fn().mockResolvedValue({ ok: true, value: {
+        ...commercialMoney, entitledNow: true, blocked: false,
+        computedAt: '2026-08-20T12:34:56Z', expiryFacts: []
+      } }),
+      commercialConsents: vi.fn().mockResolvedValue({ ok: true, value: [] }),
+      on: vi.fn(() => () => {})
+    } as never
+    render(<CommercialAccountSettings />)
+    expect(await screen.findByText('¥1,000')).toBeVisible()
+    expect(screen.queryByText('Boost（UIプレビュー）')).toBeNull()
+    expect(screen.queryByText('残高の詳細')).toBeNull()
+    expect(screen.getByText('サポート')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: '料金と利用状況' }))
+    expect(screen.getByRole('heading', { name: '料金と利用状況' })).toBeVisible()
+    expect(screen.getByText('Boost（UIプレビュー）')).toBeVisible()
+    expect(screen.queryByText('サポート')).toBeNull()
+    const detail = screen.getByText('残高の詳細').closest('details')!
+    expect(detail).not.toHaveAttribute('open')
+    await user.click(screen.getByText('残高の詳細'))
+    expect(screen.getByText('文字起こし・議事録 約100分')).toBeVisible()
+    expect(screen.getByText('逐次通訳 約50分')).toBeVisible()
+    expect(screen.getByText('同時通訳 約33分')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: '戻る' }))
+    expect(screen.getByText('サポート')).toBeVisible()
+    expect(screen.queryByText('残高の詳細')).toBeNull()
+    expect(screen.getByRole('button', { name: '料金と利用状況' })).toHaveFocus()
   })
 })

@@ -295,6 +295,30 @@ export function AccountBillingSurface({
   }) : null
   const launchGate = designPreview && <button className="billing-primary-action" type="button" disabled aria-disabled="true">{t('購入は正式提供の開始後に', 'Purchasing opens at launch')}</button>
 
+  const legalSection = (
+          <section data-billing-section="legal" data-billing-truthful="edition">
+            <h3 aria-level={3}>{t('購入前の確認', 'Before purchase')}</h3>
+            <p>{t('購入前に金額と最新の利用条件を確認してください。', 'Review the amount and latest terms before purchasing.')}</p>
+            <ul>
+              {legalDocuments.map((document) => (
+                <li key={document.kind}>
+                  <button
+                    type="button"
+                    onClick={() => void handleLegal(document.kind, document.version)}
+                  >
+                    {{
+                      commercial_transactions: t('特定商取引法に基づく表記', 'Commercial transactions disclosure'),
+                      terms: t('利用規約', 'Terms of service'),
+                      privacy: t('プライバシーポリシー', 'Privacy policy'),
+                      refund_policy: t('返金ポリシー', 'Refund policy')
+                    }[document.kind]}（{document.version}）
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+  )
+
   return (
     <aside
       ref={dialogRef}
@@ -308,9 +332,9 @@ export function AccountBillingSurface({
       dir={directionFor(locale)}
       onKeyDown={handleKeyDown}
     >
-      <p className="billing-eyebrow">{recovery ? t('会議の回復', 'Meeting recovery') : t("クラウド", "Cloud")}</p>
-      <h2 id={titleId} ref={headingRef} tabIndex={-1} aria-level={2}>{t('料金と利用状況', 'Plans & usage')}</h2>
-      <button type="button" onClick={onClose} aria-label={t('料金と利用状況を閉じる', 'Close plans and usage')}><span aria-hidden="true">×</span></button>
+      {recovery && <p className="billing-eyebrow">{t('会議の回復', 'Meeting recovery')}</p>}
+      <h2 id={titleId} ref={headingRef} tabIndex={-1} aria-level={2}>{recovery ? t('料金と利用状況', 'Plans & usage') : t('Boostチケット', 'Boost tickets')}</h2>
+      <button type="button" onClick={onClose} aria-label={t('閉じる', 'Close')}><span aria-hidden="true">×</span></button>
 
       {(recovery || meetingActive) && <section data-billing-section="summary">
         <h3 aria-level={3}>{recovery ? t('ローカルで会議を継続中', 'Meeting continues on-device') : t('会議はそのまま続きます', 'Your meeting keeps running')}</h3>
@@ -320,7 +344,7 @@ export function AccountBillingSurface({
       </section>}
 
       <section data-billing-section="price" data-billing-truthful="edition">
-        <h3 aria-level={3}>{designPreview ? t('Boostチケット', 'Boost tickets') : t('料金と購入', 'Pricing & purchase')}</h3>
+        {recovery && <h3 aria-level={3}>{designPreview ? t('Boostチケット', 'Boost tickets') : t('料金と購入', 'Pricing & purchase')}</h3>}
         <div className="billing-offer-lead">
           {designPreview && <>
             <p className="billing-offer-kind is-sandbox">{t('プレビュー · 購入不可', 'Preview · Checkout unavailable')}</p>
@@ -360,10 +384,11 @@ export function AccountBillingSurface({
           {state.purchaseUi.kind === 'snapshot_unavailable' &&
             <button className="billing-primary-action" type="button" onClick={onRetrySnapshot}>{t('料金情報をもう一度取得', 'Reload pricing')}</button>}
         </div>
-        {(designPreview || price) && <details className="billing-offer-details">
+        {(designPreview || price || legalDocuments.length > 0) && <details className="billing-offer-details">
           <summary>{t('料金・失効条件', 'Pricing and expiry')}</summary>
           <div>
             {designPreview && <p>{t('Boostチケットは決済確認から180日間有効です。セットは割引価格です。返金は未使用分のみ。月額プランはいつでも解約でき、更新日まで使えます。日割りの返金はありません。自動購入は初期OFFです。', 'Boost tickets are valid for 180 days after payment confirmation. Sets are discounted. Refunds cover only the unused portion. The monthly plan can be cancelled any time and runs until the renewal date; no prorated refunds. Automatic purchase is off by default.')}</p>}
+            {!recovery && legalDocuments.length > 0 && legalSection}
             {estimateComputedAt && <p>{t('見積計算', 'Estimate calculated')}: <time dateTime={price?.estimateComputedAt} aria-label={estimateComputedAt.detailed}>{estimateComputedAt.visual}</time></p>}
             <p>{t('現在の時価での推定時間であり、保証時間ではありません。', 'Times are estimates at current rates and are not guaranteed.')}</p>
             {!designPreview && <p>{t('クレジット失効前にアプリ内表示とmacOS通知を最善努力で行います。通知の到達は保証されません。', 'We make a best-effort in-app and macOS notification before credit expires; delivery is not guaranteed.')}</p>}
@@ -377,6 +402,7 @@ export function AccountBillingSurface({
         <div role="status" aria-label={t('購入状況', 'Purchase status')} aria-live="polite" aria-atomic="true">
           {announcement ?? <><strong>{purchaseStatus.title}</strong><span> {purchaseStatus.detail}</span></>}
         </div>
+        {!recovery && <button type="button" onClick={onRecheck}>{t('もう一度確認', 'Check again')}</button>}
         {state.serverPurchase === 'checkout_ready' && <button
           type="button"
           disabled={reopening}
@@ -387,7 +413,7 @@ export function AccountBillingSurface({
         >{t('決済画面をもう一度開く', 'Reopen checkout')}</button>}
       </section>}
 
-      <details className="billing-secondary-details">
+      {recovery && <details className="billing-secondary-details">
         <summary>{t('利用状況と購入条件', 'Usage and purchase details')}</summary>
         <div className="billing-secondary-grid">
           <section data-billing-section="balance" data-billing-truthful="edition">
@@ -421,27 +447,7 @@ export function AccountBillingSurface({
             </details> : <p data-runway-reservation="unavailable">{t('処理条件は会議開始時に確認します。', 'Processing terms are confirmed when the meeting starts.')}</p>}
           </section>
 
-          <section data-billing-section="legal" data-billing-truthful="edition">
-            <h3 aria-level={3}>{t('購入前の確認', 'Before purchase')}</h3>
-            <p>{t('購入前に金額と最新の利用条件を確認してください。', 'Review the amount and latest terms before purchasing.')}</p>
-            <ul>
-              {legalDocuments.map((document) => (
-                <li key={document.kind}>
-                  <button
-                    type="button"
-                    onClick={() => void handleLegal(document.kind, document.version)}
-                  >
-                    {{
-                      commercial_transactions: t('特定商取引法に基づく表記', 'Commercial transactions disclosure'),
-                      terms: t('利用規約', 'Terms of service'),
-                      privacy: t('プライバシーポリシー', 'Privacy policy'),
-                      refund_policy: t('返金ポリシー', 'Refund policy')
-                    }[document.kind]}（{document.version}）
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
+          {legalSection}
 
           <section data-billing-section="support">
             <h3 aria-level={3}>{t('サポート', 'Support')}</h3>
@@ -449,7 +455,7 @@ export function AccountBillingSurface({
             <button type="button" onClick={onRecheck}>{t('もう一度確認', 'Check again')}</button>
           </section>
         </div>
-      </details>
+      </details>}
     </aside>
   )
 }

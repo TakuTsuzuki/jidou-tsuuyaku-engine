@@ -68,10 +68,10 @@ test('DP-1..8 hold on the purchase sheets, the nudge and Settings › Account (c
     await expect(page.locator('.headerbar')).toBeVisible()
     // boost sheet (door A)
     await page.locator('[data-ticket-chip]').click()
-    const boost = page.getByRole('dialog', { name: '料金と利用状況' })
+    const boost = page.getByRole('dialog', { name: 'Boostチケット' })
     await expect(boost.getByRole('heading', { name: 'Boostチケット' })).toBeVisible()
     await shot('boost-sheet'); all.push(...lintSurface({ surface: 'boost-sheet', nodes: await snapshot(page, '[data-billing-shared-root="account"]') }))
-    await boost.getByRole('button', { name: '料金と利用状況を閉じる' }).click()
+    await boost.getByRole('button', { name: '閉じる' }).click()
     // power-up sheet (door B)
     await page.locator('[data-sidebar-foot]').getByRole('button', { name: 'パワーアップ' }).click()
     await expect(page.getByRole('dialog', { name: 'パワーアップ' })).toBeVisible()
@@ -94,6 +94,14 @@ test('DP-1..8 hold on the purchase sheets, the nudge and Settings › Account (c
     await settings.getByRole('button', { name: 'アカウント', exact: true }).click()
     await expect(settings.getByRole('button', { name: 'チケットを買う…' })).toBeVisible()
     await shot('settings-account'); all.push(...lintSurface({ surface: 'settings-account', nodes: await snapshot(page, '.settings-panel-scroll') }))
+    await expect(settings.locator('[data-settings-entry="power-up"]')).toHaveCount(0)
+    await settings.getByRole('button', { name: '料金と利用状況', exact: true }).click()
+    await settings.getByText('残高の詳細', { exact: true }).click()
+    await expect(settings.getByRole('list', { name: 'モード別の推定利用時間' })).toBeVisible()
+    await shot('account-usage-details')
+    await settings.getByRole('button', { name: '戻る', exact: true }).click()
+    await expect(settings.getByText('サポート', { exact: true })).toBeVisible()
+
   } finally {
     await app.close()
   }
