@@ -1570,29 +1570,14 @@ body {
 }
 .commercial-login-action { min-height: 42px; justify-self: start; padding-inline: 18px; }
 .commercial-account-footnote { color: var(--muted); font-size: 13px; line-height: 1.5; }
-.commercial-logout-action { min-height: 34px; padding: 6px 10px; }
-.commercial-usage-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.commercial-usage-grid > div {
-  display: grid;
-  gap: 5px;
-  min-width: 0;
-  padding: 12px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 10px;
-  background: var(--surface-raised);
-}
+.commercial-account-hero.is-management { display: flex; justify-content: flex-end; }
+.commercial-account-hero.is-management h4 { margin-inline-end: auto; }
+.commercial-billing-navigation { justify-self: start; }
+.commercial-logout-action { margin-inline-start: auto; min-height: 34px; padding: 6px 10px; }
+.commercial-usage-grid { display: grid; gap: 8px; }
+.commercial-usage-grid > div { display: grid; gap: 5px; }
 .commercial-usage-grid span { color: var(--muted); font-size: 13px; }
-.commercial-usage-grid strong { overflow: hidden; font-size: 17px; text-overflow: ellipsis; white-space: nowrap; }
-.commercial-pricing-notice {
-  margin: 0;
-  padding: 11px 13px;
-  border: 1px solid color-mix(in srgb, var(--warning) 54%, var(--border));
-  border-radius: 9px;
-  background: color-mix(in srgb, var(--warning) 7%, var(--surface-raised));
-  color: var(--text);
-  font-size: 13px;
-  line-height: 1.6;
-}
+.commercial-usage-grid strong { font-size: 24px; overflow-wrap: anywhere; }
 .commercial-account-updated { margin: 0; color: var(--muted); font-size: 13px; }
 .commercial-required-action { padding: 12px; border: 1px solid var(--warning); border-radius: 9px; }
 .commercial-account-details { padding-block: 11px; border-top: 1px solid var(--border-subtle); color: var(--text); font-size: 14px; }
