@@ -6,6 +6,19 @@
 > 原則は1行で書き、**検査のない原則は書けない**(`designLint.test.ts` が本表の DP 番号と `src/shared/designLint.ts` の規則を突き合わせる)。
 > 機械で言い切れないもの(空間の使い方、唐突さ、統一感)は §2 の「目の検査」に回し、判断は owner が下す。
 
+## 0. 判断の原則(引き算。目の検査と実装者に同じ文を渡す)
+
+1. 引き算が先。「足りない」より「多い」を探す。取り除いても目的が損なわれないものは違和感。
+2. 一画面一目的。目的を1語で言えない画面は分ける。目的に寄与しない要素は邪魔。
+3. 主役は1つ。同格に見える物が2つあれば階層が壊れている。
+4. 言葉は1行。読ませる段落は画面の外(折りたたみ・詳細)へ。「説明しないと分からない」は設計の失敗。
+5. 明快さ・控えめさ・奥行き(Apple HIG)。枠の中の枠、札の上の札は奥行きではなく雑音。
+6. 部品は一つの言語。角丸・余白・ボタン・閉じる操作は surface をまたいで同じ。
+7. 唐突さ。前後の画面を想像し、飛躍と話題の切り替わりを探す。
+8. 参考との距離。「大きな数字1つ+短い行+ボタン1つ」の型と比べ、余計なものを言う。
+
+正本は `scripts/design-review/rubric.ja.md`(目の検査の入力)。本節はその要約で、番号は一致させる。
+
 ## 1. 原則と機械検査(`src/shared/designLint.ts`、`tests/e2e/designLint.e2e.ts`)
 
 | ID | 原則(1行) | なぜ | 検査 |
@@ -23,22 +36,18 @@
 E2E がプレビューモードで各 surface を開き、可視テキストと computed style を snapshot にして lint を通す。違反があれば落ちる。
 違反を「意図」として残すときは、本書 §3 に例外として1行書き、lint の例外表に同じ ID を足す(例外表がなければ落ちたまま)。
 
-## 2. 目の検査(Fable / Astra による違和感の言語化)
+## 2. 目の検査(複数モデルを並列に、関数として)
 
-機械が判定できない項目は、キャプチャを目のよいモデルに見せて **違和感のリスト** を返させる。手順は決定論的、判定は人。
+機械が判定できない項目は、キャプチャを目のよいモデル**複数**に見せ、違和感の一覧を返させる。入出力は関数に切ってある。
 
-- 入力: `test-results/design-lint/*.png`(E2E が同時に保存する各 surface の実画面)
-- 実行: `scripts/design-review.sh`(Codex `gpt-6-astra` に画像を添付し、下の観点で JSON の一覧を返させる)。Claude(Fable)が同じ観点で独立に見て、2本の一覧を突き合わせる
-- 出力: `test-results/design-lint/review-<日付>.md`。1行=1違和感、`surface / 観点 / 何がどう変か / 直すなら` の4列。断定しない。同じ指摘が2モデルで出たものを上に置く
-
-観点(固定):
-
-1. 空間: 余白の偏り、要素の孤立、横長・縦長の無駄、詰めすぎ
-2. 階層: 一目で主役(価格・主ボタン)が分かるか、同格の物が同格に見えるか
-3. 文字: 多すぎないか、1行で言えることを段落にしていないか、言い回しの硬さ
-4. 一貫性: 他の surface と部品(角丸・余白・ボタン)が揃っているか
-5. 唐突さ: 前の画面からの遷移に飛躍がないか(遷移列を見せる場合)
-6. 参考との距離: 参考アプリ(1画面1目的・大きな数字・1行説明)と比べて何が余計か
+- 関数: `scripts/design-review/review.mjs` `reviewCaptures({ captures, reviewers, rubric, extra })` → `{ reviews, merged }`。
+  レビュアーは登録表 `REVIEWERS`(gpt-6-astra、gpt-5.5、gpt-5.6-sol/terra/luna は CLIProxyAPI 経由、claude-fable-5-1 は `claude -p`)。並列に走り、失敗は失敗として一覧に残す。
+  `extra` で人やセッション(Fable 自身)の一覧を JSON で足せる。
+- 併合: `merge.mjs`(純関数、`designReviewMerge.test.ts`)。同じ surface の似た指摘を束ね、**一致したレビュアー数**で並べる。判断は owner。
+- CLI: `npm run review:design -- [--dir test-results/design-lint] [--reviewers a,b] [--extra fable.json] [--fix] [--minAgree 2]`。
+  出力は `review-<日付>.md/.json`。`--fix` を付けると、一致数 ≥ minAgree の行を実装者(Codex gpt-6-astra)へ指示書にして `.worktrees/design-fix` で直させる(`fix.mjs`)。
+- ループ: `npm run lint:design`(キャプチャ+機械検査)→ `review:design --fix` → 実装者の branch を PM が受け入れ → もう一度 lint と review。一致行が消えるか、owner が「残す」と言うまで回す。
+- 入力の正本は `rubric.ja.md`(§0 の原則)。原則を変えるときは rubric と §0 を同じコミットで直す。
 
 ## 3. 例外(意図して残す違反)
 
