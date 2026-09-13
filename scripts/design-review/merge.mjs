@@ -1,12 +1,13 @@
 // Pure merge of reviewer outputs (docs/DESIGN-PRINCIPLES.md §2). No I/O here so it can be unit-tested.
-const ASPECTS = { 1: '空間', 2: '階層', 3: '文字', 4: '一貫性', 5: '唐突さ', 6: '参考との距離' }
+// Numbers follow rubric.ja.md §判断の原則 (and docs/DESIGN-PRINCIPLES.md §0)
+const ASPECTS = { 1: '引き算', 2: '一画面一目的', 3: '主役は1つ', 4: '言葉は1行', 5: '明快さ・奥行き', 6: '部品の言語', 7: '唐突さ', 8: '参考との距離' }
 
 export function normalizeRows(reviewer, rows) {
   if (!Array.isArray(rows)) return []
   return rows.map((r) => ({
     reviewer,
     surface: String(r.surface ?? '').replace(/\.png$/u, '').trim(),
-    aspect: Number(r.aspect) >= 1 && Number(r.aspect) <= 6 ? Number(r.aspect) : 0,
+    aspect: Number(r.aspect) >= 1 && Number(r.aspect) <= 8 ? Number(r.aspect) : 0,
     finding: String(r.finding ?? '').trim(),
     fix: String(r.fix ?? '').trim(),
     confidence: Math.max(0, Math.min(1, Number(r.confidence ?? 0.5)))
