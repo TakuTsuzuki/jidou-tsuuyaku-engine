@@ -325,7 +325,7 @@ test("Commercial UI preview exposes Cloud, simultaneous delivery and mode-aware 
     await expect(page.getByLabel('My language')).toHaveValue(selfLanguageBefore)
     await expect(page.getByLabel('Other language')).toHaveValue(otherLanguageBefore)
     await englishSettings.getByRole('button', { name: 'Account', exact: true }).click()
-    await expect(englishSettings.getByRole('heading', { name: 'Boost (UI preview)' })).toBeVisible()
+    await expect(englishSettings.getByRole('button', { name: 'Sign out' })).toBeVisible()
     await page.screenshot({
       path: join(output, 'commercial-account-signed-in-en-1440x900.png'),
       animations: 'disabled'
@@ -363,7 +363,7 @@ test("Commercial UI preview exposes Cloud, simultaneous delivery and mode-aware 
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     const signedInSettings = page.getByRole('dialog', { name: 'Settings' })
     await signedInSettings.getByRole('button', { name: 'Account', exact: true }).click()
-    await expect(signedInSettings.getByRole('heading', { name: 'Boost (UI preview)' })).toBeVisible()
+    await expect(signedInSettings.getByRole('button', { name: 'Sign out' })).toBeVisible()
     await signedInSettings.getByRole('button', { name: 'Buy tickets…' }).click()
     const englishPricing = page.getByRole('dialog', { name: 'Boost tickets' })
     await expect(englishPricing.getByRole('heading', { name: 'Boost tickets', exact: true })).toBeVisible()
