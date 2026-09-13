@@ -8,6 +8,7 @@
 
 日付付きの完了報告はこの文書に積まない。完了したものは §4 の1行要約と `docs/runlogs/` に置く。
 
+- 2026-09-13 (5): 目の検査を関数化(scripts/design-review: CLIProxyAPI 5モデル並列+claude -p、純関数で併合、--fix で Codex へ)。1周目: 一致3以上の3件を Codex が修正(Boostシート見出し1つ、アカウントの hero/換算タイル/料金説明を引く)→ master ffe4611 に取込、PM が扉C のパワーアップ行を復元。2周目: Boost の見出し指摘は消滅、残る一致は「設定に販売行が混在」(扉C の意図=例外として記録)、Boost の枠の重なり、おねだりの位置、投げ銭の金額入力2系統。
 - 2026-09-13 (4): デザイン原則の蒸留 = docs/DESIGN-PRINCIPLES.md(DP-1..8)+ src/shared/designLint.ts + `npm run lint:design`(実画面5 surface)。目の検査は scripts/design-review.sh(Astra)+ Fable の一覧を test-results/design-lint/review-*.md に置く。
 - 2026-09-13 (3): T140(Boost STT の言語別選択)を Codex gpt-6-astra が worktree で実装、master c4026b2 に ff 取り込み。S69-2 新設、R25-2(v4)、CORE-1 表更新。Codex が報告した13ファイルのテスト失敗は worktree 環境(vendor不在)で、master では全通過。E2E: 仮想エージェントE2Eは V8 が変更前(3555b05)と同一に失敗(この環境にOpenAIキーが無く live が開始できない=環境要因)、他は緑。language-v2 は LE2E-06/07b/08 blocked_external・LE2E-09 fail(既知、owner裁定待ち)。header UX e2e は `activateBoost` のガード(AP-79)を直して緑。CORE-8 実音声gate は owner 環境で未了。
 - 2026-09-13 (2): 月額パワーアップ=¥500で普通に実装(近日公開札は撤回)。Boostは1/3/5枚セット(¥1,000/¥2,850/¥4,500)を縦の行で。preview JSON owner-12。

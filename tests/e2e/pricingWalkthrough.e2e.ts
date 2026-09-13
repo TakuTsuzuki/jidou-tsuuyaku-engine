@@ -69,7 +69,7 @@ test('owner-9 pricing walkthrough captures', async () => {
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog', { name: '設定' })).toHaveCount(0)
     await page.locator('[data-ticket-chip]').click()
-    const pricing = page.getByRole('dialog', { name: '料金と利用状況' })
+    const pricing = page.getByRole('dialog', { name: 'Boostチケット' })
     await expect(pricing.getByRole('heading', { name: 'Boostチケット' })).toBeVisible()
     await expect(pricing.getByRole('button', { name: '購入は正式提供の開始後に' })).toBeDisabled()
     await shot(page, '05-boost-sheet')
@@ -78,7 +78,7 @@ test('owner-9 pricing walkthrough captures', async () => {
     await shot(page, '06-boost-set-3')
     await pricing.getByText('料金・失効条件').click()
     await shot(page, '08-boost-legal')
-    await pricing.getByRole('button', { name: '料金と利用状況を閉じる' }).click()
+    await pricing.getByRole('button', { name: '閉じる' }).click()
     // B = sidebar foot 「パワーアップ」 → coming-soon sheet
     await page.locator('[data-sidebar-foot]').getByRole('button', { name: 'パワーアップ' }).click()
     const powerUp = page.getByRole('dialog', { name: 'パワーアップ' })

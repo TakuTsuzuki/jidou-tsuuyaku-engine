@@ -94,7 +94,7 @@ test('DP-1..8 hold on the purchase sheets, the nudge and Settings › Account (c
     await settings.getByRole('button', { name: 'アカウント', exact: true }).click()
     await expect(settings.getByRole('button', { name: 'チケットを買う…' })).toBeVisible()
     await shot('settings-account'); all.push(...lintSurface({ surface: 'settings-account', nodes: await snapshot(page, '.settings-panel-scroll') }))
-    await expect(settings.locator('[data-settings-entry="power-up"]')).toHaveCount(0)
+    await expect(settings.locator('[data-settings-entry="power-up"]')).toHaveCount(1)
     await settings.getByRole('button', { name: '料金と利用状況', exact: true }).click()
     await settings.getByText('残高の詳細', { exact: true }).click()
     await expect(settings.getByRole('list', { name: 'モード別の推定利用時間' })).toBeVisible()

@@ -198,8 +198,8 @@ test("Commercial UI preview exposes Cloud, simultaneous delivery and mode-aware 
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.getByRole('button', { name: '設定', exact: true }).click()
     await page.getByRole('button', { name: 'アカウント', exact: true }).click()
-    await expect(page.getByRole('heading', { name: 'Boost（UIプレビュー）' })).toBeVisible()
-    await expect(page.getByText(/端末内は無料です/u)).toBeVisible()
+    // eye review 2026-09-13: the account hero (plan label, pricing note) was subtracted; sign-in shows as the logout action
+    await expect(page.getByRole('button', { name: 'ログアウト' })).toBeVisible()
     await page.screenshot({
       path: join(output, 'commercial-account-settings-1440x900.png'),
       animations: 'disabled'
@@ -241,7 +241,7 @@ test("Commercial UI preview exposes Cloud, simultaneous delivery and mode-aware 
     })
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.getByRole('button', { name: 'チケットを買う…', exact: true }).click()
-    const pricing = page.getByRole('dialog', { name: '料金と利用状況' })
+    const pricing = page.getByRole('dialog', { name: 'Boostチケット' })
     await expect(pricing.getByRole('heading', { name: 'Boostチケット', exact: true })).toBeVisible()
     // owner-11 (beta, 2026-09-13): this sheet sells Boost tickets only; tips and 「パワーアップ」 have their own small sheets
     await expect(pricing.getByRole('heading', { name: 'Boostチケット' })).toBeVisible()
@@ -284,8 +284,8 @@ test("Commercial UI preview exposes Cloud, simultaneous delivery and mode-aware 
       animations: 'disabled'
     })
     await page.setViewportSize({ width: 1440, height: 900 })
-    await pricing.getByRole('button', { name: '料金と利用状況を閉じる' }).click()
-    await expect(page.getByRole('heading', { name: 'Boost（UIプレビュー）' })).toBeVisible()
+    await pricing.getByRole('button', { name: '閉じる' }).click()
+    await expect(page.getByRole('button', { name: 'ログアウト' })).toBeVisible()
     await page.getByRole('button', { name: '一般', exact: true }).click()
     const confirmPreference = page.getByRole('checkbox', { name: /クラウド利用前に確認/u })
     await expect(confirmPreference).toBeChecked()
@@ -365,7 +365,7 @@ test("Commercial UI preview exposes Cloud, simultaneous delivery and mode-aware 
     await signedInSettings.getByRole('button', { name: 'Account', exact: true }).click()
     await expect(signedInSettings.getByRole('heading', { name: 'Boost (UI preview)' })).toBeVisible()
     await signedInSettings.getByRole('button', { name: 'Buy tickets…' }).click()
-    const englishPricing = page.getByRole('dialog', { name: 'Plans & usage' })
+    const englishPricing = page.getByRole('dialog', { name: 'Boost tickets' })
     await expect(englishPricing.getByRole('heading', { name: 'Boost tickets', exact: true })).toBeVisible()
     await expect(englishPricing.getByText('¥1,000', { exact: true })).toBeVisible()
     await page.screenshot({

@@ -2765,3 +2765,6 @@ section[data-billing-section='tip']:focus { outline: none; }
 
 /* DP-4 (2026-09-13): link-style buttons inside purchase sheets and the nudge are still text people must read */
 .small-sheet .link, .tip-nudge .link { font-size: 13px; }
+
+/* Door A chip has no room at the 320px drawer width; Settings › Account stays as the second path */
+.cockpit.is-compact .ticket-chip { display: none; }
