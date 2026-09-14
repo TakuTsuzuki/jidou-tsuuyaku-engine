@@ -123,7 +123,7 @@
   },
   "dependencies": {
     "dotenv": "^17.4.2",
-    "onedari": "git+https://github.com/TakuTsuzuki/onedari.git#v0.1.0",
+    "onedari": "git+https://github.com/TakuTsuzuki/onedari.git#v0.1.1",
     "openai": "^6.49.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
