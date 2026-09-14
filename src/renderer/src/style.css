@@ -2688,20 +2688,22 @@ input[type="email"], input[type="url"], input[type="password"], .settings-api-ke
 .language-route-note { margin-top: 6px; }
 
 /* S70 tip nudge: a small, closable card at a pause; never modal */
-.tip-nudge { position: fixed; right: 20px; bottom: 20px; z-index: 40; display: flex; gap: 14px; align-items: center; width: min(460px, calc(100vw - 40px));
+.onedari-card { position: fixed; right: 20px; bottom: 20px; z-index: 40; display: flex; gap: 14px; align-items: center; width: min(460px, calc(100vw - 40px));
   padding: 16px 18px 16px 14px; border: 1px solid var(--border-subtle); border-radius: 16px; background: var(--surface-raised); color: var(--text);
-  box-shadow: 0 12px 32px rgb(0 0 0 / 22%); animation: tip-nudge-in 320ms cubic-bezier(.2,.8,.2,1); }
-@keyframes tip-nudge-in { from { transform: translateY(12px); opacity: 0; } to { transform: none; opacity: 1; } }
-.tip-nudge-close { position: absolute; top: 6px; right: 8px; border: 0; background: transparent; color: var(--text-muted); font-size: 18px; line-height: 1; min-width: 28px; min-height: 28px; border-radius: 8px; }
-.tip-nudge-close:hover { background: var(--surface); color: var(--text); }
+  box-shadow: 0 12px 32px rgb(0 0 0 / 22%); animation: onedari-in 320ms cubic-bezier(.2,.8,.2,1); }
+@keyframes onedari-in { from { transform: translateY(12px); opacity: 0; } to { transform: none; opacity: 1; } }
+.onedari-close { position: absolute; top: 6px; right: 8px; border: 0; background: transparent; color: var(--text-muted); font-size: 18px; line-height: 1; min-width: 28px; min-height: 28px; border-radius: 8px; }
+.onedari-close:hover { background: var(--surface); color: var(--text); }
 .tip-mascot { flex: 0 0 auto; color: var(--text); }
-.tip-nudge-body { display: grid; gap: 10px; min-width: 0; padding-right: 22px; }
+.onedari-body { display: grid; gap: 10px; min-width: 0; padding-right: 22px; }
 .tip-nudge-figure { margin: -4px 0 0; color: var(--text-muted); font-size: 13px; }
-.tip-nudge-line { margin: 0; font-size: 15px; line-height: 1.55; }
-.tip-nudge-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-.tip-nudge-support { min-height: 36px; padding: 0 14px; border-radius: 10px; border: 0; background: var(--accent, #2f6feb); color: #fff; font-weight: 600; }
-@media (prefers-reduced-motion: reduce) { .tip-nudge { animation: none; } }
-.tip-nudge.is-game { width: min(520px, calc(100vw - 40px)); }
+.onedari-line { margin: 0; font-size: 15px; line-height: 1.55; }
+.onedari-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.onedari-decline { background: none; border: none; color: var(--info); cursor: pointer; padding: 0; }
+.tip-ascii { margin: 0; font-family: ui-monospace, 'Menlo', monospace; font-size: 11px; line-height: 1.15; white-space: pre; color: var(--text); flex: 0 0 auto; }
+.onedari-accept { min-height: 36px; padding: 0 14px; border-radius: 10px; border: 0; background: var(--accent, #2f6feb); color: #fff; font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .onedari-card { animation: none; } }
+.onedari-card.is-game { width: min(520px, calc(100vw - 40px)); }
 .tip-portrait { position: relative; flex: 0 0 auto; width: 88px; height: 100px; overflow: hidden; border-radius: 6px; border: 2px solid var(--border-subtle); background: #ddd; }
 .tip-portrait img { width: 100%; height: 100%; object-fit: cover; filter: saturate(0.85) contrast(1.05); }
 .tip-kusokora { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -2764,7 +2766,7 @@ section[data-billing-section='tip']:focus { outline: none; }
 .pricing-bundle-price small { font-size: 13px; padding: 1px 8px; border-radius: 999px; background: var(--accent, #2f6feb); color: #fff; font-weight: 600; }
 
 /* DP-4 (2026-09-13): link-style buttons inside purchase sheets and the nudge are still text people must read */
-.small-sheet .link, .tip-nudge .link { font-size: 13px; }
+.small-sheet .link, .onedari-card .link, .onedari-decline { font-size: 13px; }
 
 /* Door A chip has no room at the 320px drawer width; Settings › Account stays as the second path */
 .cockpit.is-compact .ticket-chip { display: none; }

@@ -1,5 +1,5 @@
 import { PricingModelProvider, usePricingModel, usePricingRefresh } from './billing/PricingModelProvider'
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties } from 'react'
 import type {
   AppStatus,
@@ -50,10 +50,10 @@ import { createEditionBillingGateway, SHOW_TICKET_CHIP } from '@edition/renderer
 import { CURRENT_COMMERCIAL_PRICING_PREVIEW } from '@shared/commercialPricingPreview'
 import { PlanSheet, PowerUpSheet, TipJarSheet } from './billing/SmallSheets'
 import { AccountBillingSurface } from './billing/AccountBillingSurface'
-import { TipNudge } from './components/TipNudge'
-import { decideEligibleTipNudge, snoozeUntil, type TipNudgeFacts, type TipNudgeMoment } from '@shared/tipNudge'
-import { tipNudgePatternsFor } from '@shared/tipNudgeCopy'
-import { readTipNudgeRecord, takeTipNudgeForce, writeTipNudgeRecord } from './tipNudgeStore'
+import { OnedariCard, useOnedari } from 'onedari/react'
+import { PRODUCTS, patternsFor, type CatalogVisual } from 'onedari/catalog'
+import { OnedariVisual, onedariBody } from './onedari/Visuals'
+import { onedariStore, readPaidFacts, takeForcedPatternId } from './onedari/host'
 import {
   billingStateSyncEvent,
   dispatchBillingEvent,
@@ -590,63 +590,54 @@ function AppContent(): React.JSX.Element {
     if (result.kind === 'catalog_changed') retryBillingSnapshot()
   }, [dispatchBilling, retryBillingSnapshot])
 
-  // S70: the tip nudge. Evaluated only at pauses (app opened, meeting ended, minutes opened); never during a meeting.
-  // The facts that produced the current nudge; the pattern itself is re-derived at render for the current UI language.
-  const [tipNudgeFacts, setTipNudgeFacts] = useState<TipNudgeFacts | null>(null)
-  const [tipNudgeForcedId, setTipNudgeForcedId] = useState<string | null>(null)
+  // S70: the tip nudge, run by the onedari engine. Evaluated only at pauses (app opened, meeting ended, minutes opened);
+  // never during a meeting; not while a sheet or the settings are open (suppressed = the engine does not even evaluate).
   const [tipJarOpen, setTipJarOpen] = useState(false)
   const [powerUpOpen, setPowerUpOpen] = useState(false)
   const tipListeningRef = useRef(false)
   const tipViewingRef = useRef(false)
-  const evaluateTipNudge = useCallback((moment: TipNudgeMoment, meetingActive: boolean) => {
-    const now = Date.now()
-    const record = readTipNudgeRecord(now)
-    const facts: TipNudgeFacts = {
-      nowMs: now, installedAtMs: record.installedAtMs, lastPaidAtMs: record.lastPaidAtMs, lastTicketAtMs: record.lastTicketAtMs,
-      lastShownAtMs: record.lastShownAtMs, snoozedUntilMs: record.snoozedUntilMs, shownCount: record.shownCount, meetingActive, moment, optIn: record.optIn,
-      monthlySupportActive: record.monthlySupportActive, cumulativePaidJpy: record.cumulativePaidJpy, completedMeetings: record.completedMeetings
-    }
-    if (!pricingView.tipNudgeEligible) return
-    const forced = takeTipNudgeForce()
-    if (forced !== null) { setTipNudgeForcedId(forced); setTipNudgeFacts(facts); return }
-    if (decideEligibleTipNudge(pricingView.tipNudgeEligible, facts).kind !== 'show') return
-    writeTipNudgeRecord({ ...record, lastShownAtMs: now, shownCount: record.shownCount + 1 })
-    setTipNudgeForcedId(null)
-    setTipNudgeFacts(facts)
-  }, [pricingView.tipNudgeEligible])
+  const onedariProduct = PRODUCTS['jido-tsuyaku']
+  const onedariLedger = useMemo(() => onedariStore(), [])
+  const onedariPatterns = useMemo(() => patternsFor(onedariProduct, uiLanguage.language), [onedariProduct, uiLanguage.language])
+  // The app_opened evaluation is scheduled once, before the saved UI language has arrived: read the patterns through a ref.
+  const onedariPatternsRef = useRef(onedariPatterns)
+  onedariPatternsRef.current = onedariPatterns
+  const onedariSuppressed = listening || billingState.surface !== 'closed' || showSettings
+  const nudge = useOnedari<CatalogVisual>({
+    schedule: onedariProduct.schedule,
+    patterns: onedariPatterns,
+    store: onedariLedger,
+    facts: () => ({ busy: tipListeningRef.current, eligible: pricingView.tipNudgeEligible, paid: readPaidFacts() }),
+    suppressed: onedariSuppressed,
+    onSettled: (outcome) => { if (outcome === 'accepted') setTipJarOpen(true) }
+  })
+  const evaluateTipNudge = useCallback((moment: 'app_opened' | 'meeting_ended' | 'minutes_opened') => {
+    const forced = takeForcedPatternId()
+    const pattern = forced === null ? undefined : onedariPatternsRef.current.find((p) => p.id === forced)
+    if (pattern) { nudge.force(pattern); return }
+    nudge.evaluate(moment)
+  }, [nudge])
   useEffect(() => {
     if (!status) return
     const wasListening = tipListeningRef.current
     tipListeningRef.current = listening
     if (wasListening && !listening) {
-      const record = readTipNudgeRecord(Date.now())
-      writeTipNudgeRecord({ ...record, completedMeetings: record.completedMeetings + 1 })
-      evaluateTipNudge('meeting_ended', false)
+      nudge.recordValueEvent()
+      evaluateTipNudge('meeting_ended')
     }
-  }, [status, listening, evaluateTipNudge])
+  }, [status, listening, nudge, evaluateTipNudge])
   useEffect(() => {
     const wasViewing = tipViewingRef.current
     tipViewingRef.current = viewing !== null
-    if (!wasViewing && viewing !== null) evaluateTipNudge('minutes_opened', listening)
-  }, [viewing, listening, evaluateTipNudge])
+    if (!wasViewing && viewing !== null) evaluateTipNudge('minutes_opened')
+  }, [viewing, evaluateTipNudge])
   useEffect(() => {
     if (!status) return
-    const timer = window.setTimeout(() => evaluateTipNudge('app_opened', tipListeningRef.current), 1500)
+    const timer = window.setTimeout(() => evaluateTipNudge('app_opened'), 1500)
     return () => window.clearTimeout(timer)
     // once, after the first status arrives
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status === null, pricingView.tipNudgeEligible])
-  const dismissTipNudge = useCallback((snooze: boolean) => {
-    const now = Date.now()
-    const record = readTipNudgeRecord(now)
-    writeTipNudgeRecord({ ...record, dismissedCount: record.dismissedCount + 1, snoozedUntilMs: snooze ? snoozeUntil(now) : record.snoozedUntilMs })
-    setTipNudgeFacts(null)
-    setTipNudgeForcedId(null)
-  }, [])
-  const tipNudgePatterns = tipNudgePatternsFor(uiLanguage.language)
-  const tipNudge = tipNudgeFacts === null || !pricingView.tipNudgeEligible ? null
-    : tipNudgeForcedId !== null ? tipNudgePatterns.find((p) => p.id === tipNudgeForcedId) ?? null
-    : (() => { const d = decideEligibleTipNudge(pricingView.tipNudgeEligible, tipNudgeFacts, tipNudgePatterns); return d.kind === 'show' ? d.pattern : null })()
 
   const closeBilling = useCallback(() => {
     const restoreSettings = settingsSuspended
@@ -1441,9 +1432,11 @@ function AppContent(): React.JSX.Element {
           {billingAnnouncement.message}
         </div>
       )}
-      {tipNudge && !listening && billingState.surface === 'closed' && !showSettings && (
-        <TipNudge pattern={tipNudge} onClose={() => dismissTipNudge(false)} onLater={() => dismissTipNudge(true)}
-          onSupport={() => { setTipNudgeFacts(null); setTipNudgeForcedId(null); setTipJarOpen(true) }} />
+      {nudge.current && !onedariSuppressed && (
+        <OnedariCard current={nudge.current} actions={nudge} className={nudge.current.pattern.visual.kind === 'game' ? 'is-game' : undefined}
+          labels={{ accept: uiLanguage.text('300円から応援する', 'Support from ¥300'), decline: uiLanguage.text('また今度', 'Maybe later'), close: uiLanguage.text('閉じる', 'Close'), title: uiLanguage.text('応援のおねだり', 'A little request for support') }}
+          visual={(current) => <OnedariVisual current={current} />}
+          body={(current, actions) => onedariBody(current, actions, uiLanguage.text)} />
       )}
       {tipJarOpen && <TipJarSheet locale={uiLanguage.locale} onClose={() => setTipJarOpen(false)} />}
       {powerUpOpen && (pricingView.doorB.kind === 'plans' ? <PlanSheet plan={pricingView.doorB} locale={uiLanguage.locale} onClose={() => setPowerUpOpen(false)} /> : <PowerUpSheet locale={uiLanguage.locale} onClose={() => setPowerUpOpen(false)} onCorporateInquiry={() => { setPowerUpOpen(false); openSettingsModal('consent') }} />)}

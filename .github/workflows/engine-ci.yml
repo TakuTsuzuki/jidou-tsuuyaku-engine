@@ -41,6 +41,10 @@ jobs:
           cache: npm
       - name: Pin repository npm version
         run: npm install --global npm@10.7.0
+      - name: Allow npm to fetch the private onedari dependency (S70; owner task O-39 provides ONEDARI_READ_TOKEN)
+        run: git config --global url."https://x-access-token:${ONEDARI_READ_TOKEN}@github.com/".insteadOf "ssh://git@github.com/"
+        env:
+          ONEDARI_READ_TOKEN: ${{ secrets.ONEDARI_READ_TOKEN }}
       - name: Install exact dependencies
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'

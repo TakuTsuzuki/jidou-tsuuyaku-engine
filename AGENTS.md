@@ -129,6 +129,7 @@ src/main/            Electronメイン(パイプライン・設定・ホット�
   personal/ commercial/ billing/  edition別adapter(BYOK / 認証・relay・購入)。Personal buildはcommercialを含まない
 src/preload/         contextBridge(チャンネル検証付き)
 src/renderer/        コクピットUI(React)。billing/commercial/language/personal/settingsの各surface。音声capture/playbackはmain所有
+  onedari/           おねだり(S70)の製品側: 演出 Visuals.tsx と台帳の置き場・支払い事実・移行 host.ts。判定・文言・図鑑は独立ライブラリ onedari(/Users/taku/onedari、npm依存)
 src/shared/          型・IPC定数・純ロジック(langs/micRouting/vad等)← テストの主対象
 scripts/             Swiftヘルパー(audio-setup, audio-tap, audio-feed, stt-apple(S62), llm-apple 等)・native AEC helper・E2E・release
 tests/               vitest。describe に仕様IDを書く

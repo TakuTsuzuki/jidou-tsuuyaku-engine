@@ -2714,3 +2714,12 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **修正**: 起動時と保存言語変更時に選択ペアのOS inventoryを確認し、対応・未導入だけ直列に準備する。失敗と非対応を導入済み扱いにせず、次回起動で再確認する。
 **同性質の箇所**: Personal/Commercial共通のbootLanguageServicesで接続する。既存の明示ペア準備は維持し、会議Startでdownloadを始めない。Apple非対応のvi/id/hi/arはこの変更で対応可能にはならない。
 **検証**: prepareSpeechLanguages.test.tsで導入済み・非対応・不明の省略、直列実行、失敗後の他言語継続、次回再開を確認する。CPU98%の原因確定とは別の修正である。
+
+## AP-83 「一度だけ」のeffectが初回renderのクロージャで言語確定前の文言集を掴む
+
+**前提**: UI言語は保存値が非同期に届き、初回renderは`navigator.language`(E2Eではen)で始まる。おねだりの`app_opened`評価は最初のstatus到着後に一度だけ予約する。
+**症状**: onedari移植後のE2Eで、強制表示id(`jido.onedari.force`)が見つからず別の文言が出た。通常の評価はhook内部が最新の文言集をrefで参照するため正しく、強制表示だけ壊れた。
+**原因**: `useEffect`の依存を「一度だけ」にしたことで、`evaluateTipNudge`が初回renderの`onedariPatterns`(en・17本)を閉じ込めていた。
+**修正**: 文言集を`onedariPatternsRef`で毎render更新し、評価関数はrefから読む。
+**同性質の箇所**: onedari hookの`latest`ref(patterns/facts/suppressed/onSettled)が同じ理由で存在する。engine側で「一度だけ」のeffectから最新値を読む箇所はrefを通す。
+**検証**: `pricingWalkthrough.e2e.ts`の強制表示15本(game/galge/quote/cat)が実機で出る。

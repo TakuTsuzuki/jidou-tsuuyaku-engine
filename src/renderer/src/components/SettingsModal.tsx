@@ -51,8 +51,8 @@ export interface DeviceStatusInfo {
 }
 
 /** Stable, infrequent preferences; meeting-time processing mode stays in Header. */
-import { readTipNudgeRecord, writeTipNudgeRecord } from '../tipNudgeStore'
-import { tipNudgeHidden, tipNudgeOptInAvailable } from '@shared/tipNudge'
+import { freshLedger, preferenceAvailable, preferenceHidden } from 'onedari'
+import { onedariStore, readPaidFacts } from '../onedari/host'
 
 export function SettingsModal({
   deviceInfo,
@@ -327,9 +327,13 @@ export function SettingsModal({
                     </span>
                   </label>
                   {(() => {
-                    const record = readTipNudgeRecord(Date.now())
-                    const unlocked = tipNudgeOptInAvailable(record.lastPaidAtMs, record.lastTicketAtMs, record.monthlySupportActive)
-                    const hidden = tipNudgeHidden(record.optIn, record.monthlySupportActive)
+                    // S70-1: the switch exists only for people who paid. The engine reads the preference at its next evaluation (onedari O3-7).
+                    const paid = readPaidFacts()
+                    const store = onedariStore()
+                    const ledger = store.read()
+                    const unlocked = preferenceAvailable(paid)
+                    const hidden = preferenceHidden(ledger?.preference ?? 'default', paid)
+                    const record = { monthlySupportActive: paid.monthlyActive }
                     if (!unlocked) {
                       return <div className="privacy-toggle tip-nudge-setting is-locked" data-tip-nudge-setting="locked">
                         <input type="checkbox" disabled checked={false} aria-describedby="settings-tip-nudge-locked-help" aria-label={t('おねだりを表示しない', 'Hide the little requests for support')} />
@@ -344,7 +348,7 @@ export function SettingsModal({
                       <input
                         type="checkbox"
                         checked={hidden}
-                        onChange={(event) => { writeTipNudgeRecord({ ...record, optIn: event.target.checked ? 'off' : 'on' }); setTipNudgeOptIn(!event.target.checked) }}
+                        onChange={(event) => { store.write({ ...(ledger ?? freshLedger(Date.now())), preference: event.target.checked ? 'off' : 'on' }); setTipNudgeOptIn(!event.target.checked) }}
                       />
                       <span>{t('おねだりを表示しない', 'Hide the little requests for support')}<small>{record.monthlySupportActive
                         ? t('月額プランなので、最初から入っています。外すと週1回、また来ます。', 'Ticked from the start on the monthly plan. Untick it and they come back once a week.')

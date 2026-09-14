@@ -42,9 +42,9 @@ async function snapshot(page: Page, selector: string): Promise<LintNode[]> {
       const button = el.closest('button')
       const cls = button?.className ?? ''
       const buttonKind = !button ? null
-        : /billing-primary-action|tip-nudge-support|\bcta\b|\bprimary\b|power-up/u.test(cls) ? 'primary'
+        : /billing-primary-action|onedari-accept|\bcta\b|\bprimary\b|power-up/u.test(cls) ? 'primary'
         : /\blink\b/u.test(cls) ? 'link'
-        : /close|tip-nudge-close|small-sheet-close/u.test(cls) || button.getAttribute('aria-label') === '閉じる' ? 'close'
+        : /close|onedari-close|small-sheet-close/u.test(cls) || button.getAttribute('aria-label') === '閉じる' ? 'close'
         : 'secondary'
       const details = el.closest('details')
       const inDetails = !!details && !details.open && !el.closest('summary')
@@ -80,12 +80,12 @@ test('DP-1..8 hold on the purchase sheets, the nudge and Settings › Account (c
     await page.keyboard.press('Escape')
     // nudge (door E) → tip sheet
     await page.evaluate(() => {
-      window.localStorage.setItem('jido.tipNudge.v1', JSON.stringify({ installedAtMs: Date.now() - 60 * 86_400_000, lastPaidAtMs: null, lastTicketAtMs: null, lastShownAtMs: null, snoozedUntilMs: null, shownCount: 0, dismissedCount: 0, optIn: 'default', completedMeetings: 3 }))
+      window.localStorage.setItem('jido.onedari.v1', JSON.stringify({ v: 1, installedAt: Date.now() - 60 * 86_400_000, valueEvents: 3, preference: 'default', shownCount: 0, lastShownAt: null, nextAskAt: null, snoozedUntil: null, pendingAcceptId: null, collected: {}, history: [] }))
     })
     await page.reload(); await expect(page.locator('.headerbar')).toBeVisible()
-    await expect(page.locator('[data-tip-nudge]')).toBeVisible({ timeout: 15_000 })
-    await shot('tip-nudge'); all.push(...lintSurface({ surface: 'tip-nudge', nodes: await snapshot(page, '[data-tip-nudge]') }))
-    await page.locator('[data-tip-nudge]').getByRole('button', { name: '300円から応援する' }).click()
+    await expect(page.locator('[data-onedari]')).toBeVisible({ timeout: 15_000 })
+    await shot('tip-nudge'); all.push(...lintSurface({ surface: 'tip-nudge', nodes: await snapshot(page, '[data-onedari]') }))
+    await page.locator('[data-onedari]').getByRole('button', { name: '300円から応援する' }).click()
     await expect(page.getByRole('dialog', { name: '投げ銭' })).toBeVisible()
     await shot('tip-sheet'); all.push(...lintSurface({ surface: 'tip-sheet', nodes: await snapshot(page, '[data-small-sheet="tip"]') }))
     await page.keyboard.press('Escape')
@@ -186,7 +186,7 @@ for (const edition of ['commercial', 'personal'] as const) {
         await page.setViewportSize({ width: 320, height: 900 })
         await page.locator('[data-profile-meters]').screenshot({ path: join(output, `${edition}-meters-${language}-320.png`) })
         await page.keyboard.press('Escape')
-        if (tier !== 'free') await expect(page.locator('[data-tip-nudge]')).toHaveCount(0)
+        if (tier !== 'free') await expect(page.locator('[data-onedari]')).toHaveCount(0)
       }
     } finally { await app.close() }
     writeFileSync(join(output, `${edition}-matrix-violations.json`), `${JSON.stringify(all, null, 2)}\n`)

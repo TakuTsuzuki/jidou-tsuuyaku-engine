@@ -15,7 +15,7 @@ ${list || '(なし)'}
 ## 守ること
 - ${principlesPath} §1 の DP-1..8 と §3 の例外表を先に読む。§3 にある owner 文言(投げ銭の5万円特典の全文、パワーアップの「近日追加予定」)は変えない。文言を変えたいときは提案として最終メッセージに書く。
 - 引き算で直す。要素・枠・見出し・文を減らす方向を優先し、足すのは最後の手段。
-- 対象は renderer の該当 surface(src/renderer/src/billing/SmallSheets.tsx、AccountBillingSurface.tsx、components/TipNudge.tsx、commercial/account.tsx、style.css)。main プロセスと契約には触れない。
+- 対象は renderer の該当 surface(src/renderer/src/billing/SmallSheets.tsx、AccountBillingSurface.tsx、onedari/Visuals.tsx、commercial/account.tsx、style.css)。main プロセスと契約には触れない。
 - 変更後: npm run typecheck / npx vitest run tests/billingSurface.test.tsx tests/designLint.test.ts tests/uiCopyCoverage.test.ts / npm run lint:design を通す。新しい t() 文言は10言語カタログ(src/shared/locales/*.json)へ。
 - git add は自分の変更ファイルだけ(git add -A 禁止)。commit する。push しない。
 - 最終メッセージ: 直した項目番号ごとに「何を引いたか」、直さなかった項目とその理由、テスト結果、を30行以内。`

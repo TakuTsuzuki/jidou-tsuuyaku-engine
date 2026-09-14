@@ -1,5 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
-import type { TipGameKind, TipMascotPose, TipNudgePattern } from '@shared/tipNudgeCopy'
+/**
+ * S70-5: how 自動通訳くん draws an onedari pattern — the mascot つうやくくん (6 poses), public-domain portraits with the
+ * kuso-kora overlay, the developer's cat, five crude retro mini games and the pixel dating-sim beat. The engine
+ * (onedari/react) decides the phase and owns the buttons; this file only renders `pattern.visual` and the bodies
+ * that carry their own controls (game, galge). Product-specific by design (AGENTS.md CORE-7: one presentation per state).
+ */
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import type { CardActions, Current } from 'onedari/react'
+import type { CatalogVisual, GameKind, MascotPose } from 'onedari/catalog'
 import { useUiLanguage } from '../language/UiLanguageProvider'
 import portraitManifest from '../assets/portraits/manifest.json'
 
@@ -77,18 +84,14 @@ function CatBowl(): React.JSX.Element {
   )
 }
 
-function TipMascot({ pose, figure, portrait }: { pose: TipMascotPose; figure?: string; portrait?: string }): React.JSX.Element {
-  if (pose === 'quote') return <QuoteCameo figure={figure ?? ''} portrait={portrait} />
-  if (pose === 'cat') return <CatBowl />
+function TipMascot({ pose }: { pose: MascotPose }): React.JSX.Element {
   const arms = {
     bow: <path d="M26 66 L18 78 M70 66 L78 78" />,
     hat: <><path d="M26 64 L10 60 M70 66 L84 70" /><path d="M2 54 h18 a2 2 0 0 1 0 4 h-18 z" fill="currentColor" opacity="0.9" /><path d="M6 48 h10 v6 h-10 z" fill="currentColor" opacity="0.9" /></>,
     juggle: <><path d="M26 64 L16 52 M70 64 L80 52" /><circle cx="14" cy="42" r="4" fill="currentColor" /><circle cx="48" cy="22" r="4" fill="currentColor" opacity="0.7" /><circle cx="82" cy="42" r="4" fill="currentColor" /></>,
     tired: <><path d="M26 66 L20 80 M70 66 L76 80" /><path d="M74 28 q3 4 0 8 q-3 -4 0 -8" fill="currentColor" opacity="0.6" /></>,
     jump: <><path d="M26 62 L14 46 M70 62 L82 46" /><path d="M22 90 l-4 6 M74 90 l4 6 M48 92 v6" opacity="0.6" /></>,
-    wave: <><path d="M26 66 L18 78 M70 62 L82 48" /><path d="M84 40 q4 -3 4 2 M84 46 q4 -3 4 2" opacity="0.6" /></>,
-    game: <path d="M26 66 L18 78 M70 66 L78 78" />,
-    galge: <path d="M26 66 L18 78 M70 66 L78 78" />
+    wave: <><path d="M26 66 L18 78 M70 62 L82 48" /><path d="M84 40 q4 -3 4 2 M84 46 q4 -3 4 2" opacity="0.6" /></>
   }[pose]
   const mouth = pose === 'tired' ? 'M40 58 q8 -4 16 0' : pose === 'jump' || pose === 'wave' ? 'M38 56 q10 10 20 0' : 'M40 57 q8 6 16 0'
   const headY = pose === 'bow' ? 6 : 0
@@ -114,7 +117,7 @@ function TipMascot({ pose, figure, portrait }: { pose: TipMascotPose; figure?: s
  * Five deliberately crude retro mini games (owner: 往年のファミコン風、雑に). Themed on the tip jar only —
  * no people are targets. Win → the card bows out for today. There is no losing; only winning or ×.
  */
-function TinyGame({ kind, onCleared }: { kind: TipGameKind; onCleared(): void }): React.JSX.Element {
+function TinyGame({ kind, onCleared }: { kind: GameKind; onCleared(): void }): React.JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const st = useRef({ x: 120, fire: false, jump: false, done: false, score: 0, t: 0 })
   const [hud, setHud] = useState<{ text: string; done: boolean }>({ text: '', done: false })
@@ -220,46 +223,55 @@ function PixelHeroine({ variant = 0 }: { variant?: number }): React.JSX.Element 
   )
 }
 
-function GalgeBeat({ line, onTreat, onDecline }: { line: string; onTreat(): void; onDecline(): void }): React.JSX.Element {
-  const uiLanguage = useUiLanguage()
-  const t = uiLanguage.text
-  const [declined, setDeclined] = useState(false)
-  useEffect(() => { if (!declined) return; const timer = window.setTimeout(onDecline, 1600); return () => window.clearTimeout(timer) }, [declined, onDecline])
-  return (
-    <div className="tip-galge">
-      <p className="tip-nudge-line tip-galge-line">{declined ? t('……そっか。また今度ね。', '…Oh. Maybe next time.') : line}</p>
-      {!declined && <div className="tip-galge-choices" role="group" aria-label={t('選択肢', 'Choices')}>
-        <button type="button" className="tip-nudge-support" onClick={onTreat}>▶ {t('おごる（300円）', 'Treat (¥300)')}</button>
-        <button type="button" className="link" onClick={() => setDeclined(true)}>▶ {t('おごらない', "Don't")}</button>
-      </div>}
-    </div>
-  )
+
+/** The picture on the left of the card, for the pattern's visual (or the branch's, while a branch plays). */
+export function OnedariVisual({ current }: { current: Current<CatalogVisual> }): ReactNode {
+  const { pattern, phase } = current
+  const visual = (phase === 'declining' ? pattern.decline?.visual : phase === 'rewarding' ? pattern.accept?.visual : undefined) ?? pattern.visual
+  switch (visual.kind) {
+    case 'mascot': return <TipMascot pose={visual.pose} />
+    case 'quote': return <QuoteCameo figure={visual.figure} portrait={visual.portrait} />
+    case 'cat': return <CatBowl />
+    case 'galge': return <PixelHeroine variant={visual.heroine} />
+    case 'ascii': return <pre className="tip-ascii" aria-hidden="true">{visual.frames[0]}</pre>
+    case 'game': return null
+  }
 }
 
-export function TipNudge({ pattern, onSupport, onLater, onClose }: {
-  pattern: TipNudgePattern
-  onSupport(): void
-  onLater(): void
-  onClose(): void
-}): React.JSX.Element {
-  const uiLanguage = useUiLanguage()
-  const t = uiLanguage.text
-  const line = pattern.text
-  return (
-    <aside className={`tip-nudge${pattern.pose === 'game' ? ' is-game' : ''}`} role="complementary" aria-label={t('応援のおねだり', 'A little request for support')} data-tip-nudge={pattern.id} data-tip-pose={pattern.pose}>
-      <button type="button" className="tip-nudge-close" aria-label={t('閉じる', 'Close')} onClick={onClose}>×</button>
-      {pattern.pose !== 'game' && pattern.pose !== 'galge' && <TipMascot pose={pattern.pose} figure={pattern.figure} portrait={pattern.portrait} />}
-      {pattern.pose === 'galge' && <PixelHeroine variant={pattern.heroine ?? 0} />}
-      <div className="tip-nudge-body">
-        {pattern.pose !== 'galge' && <p className="tip-nudge-line">{pattern.pose === 'quote' ? `“${line}”` : line}</p>}
-        {pattern.pose === 'galge' && <GalgeBeat line={line} onTreat={onSupport} onDecline={onClose} />}
-        {pattern.pose === 'quote' && pattern.figure && <p className="tip-nudge-figure">— {pattern.figure}{t('（投げ銭版）', ' (tip-jar edition)')}</p>}
-        {pattern.pose === 'game' && <TinyGame kind={pattern.game ?? 'catch'} onCleared={onClose} />}
-        {pattern.pose !== 'galge' && <div className="tip-nudge-actions">
-          <button type="button" className="tip-nudge-support" onClick={onSupport}>{t('300円から応援する', 'Support from ¥300')}</button>
-          <button type="button" className="link" onClick={onLater}>{t('また今度', 'Maybe later')}</button>
-        </div>}
-      </div>
-    </aside>
+type UiText = (japanese: string, english: string) => string
+
+/** Bodies that replace the default line + buttons: a quote carries its attribution, a game its canvas, a dating-sim beat its two choices. Undefined = the engine's default body. */
+export function onedariBody(current: Current<CatalogVisual>, actions: CardActions, t: UiText): ReactNode | undefined {
+  const { pattern } = current
+  const buttons = (
+    <div className="onedari-actions">
+      <button type="button" className="onedari-accept" onClick={actions.accept}>{t('300円から応援する', 'Support from ¥300')}</button>
+      <button type="button" className="onedari-decline" onClick={actions.decline}>{t('また今度', 'Maybe later')}</button>
+    </div>
   )
+  switch (pattern.visual.kind) {
+    case 'quote':
+      return <>
+        <p className="onedari-line">{`“${pattern.text}”`}</p>
+        <p className="tip-nudge-figure">— {pattern.visual.figure}{t('（投げ銭版）', ' (tip-jar edition)')}</p>
+        {buttons}
+      </>
+    case 'game':
+      return <>
+        <p className="onedari-line">{pattern.text}</p>
+        <TinyGame kind={pattern.visual.game} onCleared={actions.cleared} />
+      </>
+    case 'galge':
+      return (
+        <div className="tip-galge">
+          <p className="onedari-line tip-galge-line">{pattern.text}</p>
+          <div className="tip-galge-choices" role="group" aria-label={t('選択肢', 'Choices')}>
+            <button type="button" className="onedari-accept" onClick={actions.accept}>▶ {t('おごる（300円）', 'Treat (¥300)')}</button>
+            <button type="button" className="onedari-decline" onClick={actions.decline}>▶ {t('おごらない', "Don't")}</button>
+          </div>
+        </div>
+      )
+    default:
+      return undefined
+  }
 }
