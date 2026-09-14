@@ -25,10 +25,10 @@ export interface PricingModelView {
   readonly model: PricingModel
   readonly sidebarFoot: { readonly label: PricingLabel; readonly action: PricingLabel; readonly beta: boolean }
   readonly doorB: { readonly kind: 'power_up' } | { readonly kind: 'plans'; readonly selected: Tier; readonly rows: readonly PlanRow[] }
+  readonly showBalanceBlock: boolean
   readonly profileMeters: {
-    readonly local: { readonly usedHours: number | null; readonly limitHours: number | null }
+    readonly local: { readonly usedHours: number | null; readonly limitHours: number | null; readonly resetDay: number | null }
     readonly cloud: { readonly balanceJpy: number; readonly hours: number } | null
-    readonly resetDay: number
   } | null
   readonly tipNudgeEligible: boolean
   readonly localAllowance: LocalAllowance
@@ -41,7 +41,7 @@ export function pricingModelView(preview: PricingPresentationV2 | null, facts: P
   const tiers = preview?.tiers
   if (preview?.pricingModel.active !== 'tiers' || !tiers) return {
     model: 'doors', sidebarFoot: { label: ['無料プラン', 'Free plan'], action: ['パワーアップ', 'Power up'], beta: true },
-    doorB: { kind: 'power_up' }, profileMeters: null, tipNudgeEligible: true, localAllowance: { kind: 'unlimited' }
+    doorB: { kind: 'power_up' }, profileMeters: null, showBalanceBlock: true, tipNudgeEligible: true, localAllowance: { kind: 'unlimited' }
   }
   const hours = (sen: number): number => sen / 100000 * tiers.typicalHoursPer1000Jpy
   const limitHours = facts.tier === 'free' ? tiers.free.localMonthlyHours : null
@@ -52,11 +52,11 @@ export function pricingModelView(preview: PricingPresentationV2 | null, facts: P
       tier, name: TIER_NAMES[tier], priceJpy: tiers[tier].priceJpy, localHours: tiers[tier].localMonthlyHours,
       boostHours: hours(tiers[tier].includedBoostSenPerMonth)
     })) },
+    showBalanceBlock: false,
     profileMeters: {
-      local: { usedHours: used !== null && Number.isFinite(used) && used >= 0 ? used / 3600 : null, limitHours },
+      local: { usedHours: used !== null && Number.isFinite(used) && used >= 0 ? used / 3600 : null, limitHours, resetDay: limitHours === null ? null : tiers.resetDayOfMonth },
       cloud: facts.balanceJpy !== null && Number.isFinite(facts.balanceJpy) && facts.balanceJpy >= 0
-        ? { balanceJpy: facts.balanceJpy, hours: hours(facts.balanceJpy * 100) } : null,
-      resetDay: tiers.resetDayOfMonth
+        ? { balanceJpy: facts.balanceJpy, hours: hours(facts.balanceJpy * 100) } : null
     },
     tipNudgeEligible: facts.tier === 'free',
     localAllowance: limitHours === null ? { kind: 'unlimited' } : { kind: 'monthly_hours', hours: limitHours }

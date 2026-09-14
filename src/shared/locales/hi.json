@@ -882,7 +882,7 @@
   "On-device this month {0} / {1} h": "डिवाइस पर इस महीने {0} / {1} घंटे",
   "Cloud balance {0} (about {1} h)": "क्लाउड शेष {0} (लगभग {1} घंटे)",
   "Checking cloud balance": "क्लाउड शेष की जाँच हो रही है",
-  "Updates on day {0} each month": "हर महीने {0} तारीख को अपडेट",
+  " (Resets on day {0} each month)": " (हर महीने की {0} तारीख को रीसेट होता है)",
   "{0}/month": "{0}/माह",
   "On-device unlimited · Interpretation ~{0} min/month": "डिवाइस पर असीमित · दुभाषिया लगभग {0} मिनट/माह",
   "On-device unlimited · Interpretation ~{0} h/month": "डिवाइस पर असीमित · दुभाषिया लगभग {0} घंटे/माह",

@@ -882,7 +882,7 @@
   "On-device this month {0} / {1} h": "本机本月 {0} / {1} 小时",
   "Cloud balance {0} (about {1} h)": "云端余额 {0}（约{1}小时）",
   "Checking cloud balance": "正在查询云端余额",
-  "Updates on day {0} each month": "每月{0}日更新",
+  " (Resets on day {0} each month)": "（每月{0}日重置）",
   "{0}/month": "{0}/月",
   "On-device unlimited · Interpretation ~{0} min/month": "本机不限时 · 同声传译约{0}分钟/月",
   "On-device unlimited · Interpretation ~{0} h/month": "本机不限时 · 同声传译约{0}小时/月",

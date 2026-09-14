@@ -882,7 +882,7 @@
   "On-device this month {0} / {1} h": "No dispositivo neste mês {0} / {1} h",
   "Cloud balance {0} (about {1} h)": "Saldo na nuvem {0} (cerca de {1} h)",
   "Checking cloud balance": "Consultando saldo na nuvem",
-  "Updates on day {0} each month": "Atualiza no dia {0} de cada mês",
+  " (Resets on day {0} each month)": " (Redefinido no dia {0} de cada mês)",
   "{0}/month": "{0}/mês",
   "On-device unlimited · Interpretation ~{0} min/month": "No dispositivo sem limite · Interpretação ~{0} min/mês",
   "On-device unlimited · Interpretation ~{0} h/month": "No dispositivo sem limite · Interpretação ~{0} h/mês",

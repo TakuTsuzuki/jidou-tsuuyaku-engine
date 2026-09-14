@@ -882,7 +882,7 @@
   "On-device this month {0} / {1} h": "기기 내 이번 달 {0} / {1}시간",
   "Cloud balance {0} (about {1} h)": "클라우드 잔액 {0}(약 {1}시간)",
   "Checking cloud balance": "클라우드 잔액 확인 중",
-  "Updates on day {0} each month": "매월 {0}일 갱신",
+  " (Resets on day {0} each month)": " (매월 {0}일 초기화)",
   "{0}/month": "월 {0}",
   "On-device unlimited · Interpretation ~{0} min/month": "기기 내 무제한 · 동시통역 월 약 {0}분",
   "On-device unlimited · Interpretation ~{0} h/month": "기기 내 무제한 · 동시통역 월 약 {0}시간",

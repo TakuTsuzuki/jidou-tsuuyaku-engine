@@ -882,7 +882,7 @@
   "On-device this month {0} / {1} h": "Di perangkat bulan ini {0} / {1} jam",
   "Cloud balance {0} (about {1} h)": "Saldo cloud {0} (sekitar {1} jam)",
   "Checking cloud balance": "Memeriksa saldo cloud",
-  "Updates on day {0} each month": "Diperbarui setiap tanggal {0}",
+  " (Resets on day {0} each month)": " (Direset setiap tanggal {0})",
   "{0}/month": "{0}/bulan",
   "On-device unlimited · Interpretation ~{0} min/month": "Di perangkat tanpa batas · Interpretasi ~{0} mnt/bulan",
   "On-device unlimited · Interpretation ~{0} h/month": "Di perangkat tanpa batas · Interpretasi ~{0} jam/bulan",

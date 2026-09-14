@@ -882,7 +882,7 @@
   "On-device this month {0} / {1} h": "Trên thiết bị tháng này {0} / {1} giờ",
   "Cloud balance {0} (about {1} h)": "Số dư đám mây {0} (khoảng {1} giờ)",
   "Checking cloud balance": "Đang kiểm tra số dư đám mây",
-  "Updates on day {0} each month": "Cập nhật ngày {0} hằng tháng",
+  " (Resets on day {0} each month)": " (Đặt lại vào ngày {0} hằng tháng)",
   "{0}/month": "{0}/tháng",
   "On-device unlimited · Interpretation ~{0} min/month": "Trên thiết bị không giới hạn · Phiên dịch ~{0} phút/tháng",
   "On-device unlimited · Interpretation ~{0} h/month": "Trên thiết bị không giới hạn · Phiên dịch ~{0} giờ/tháng",

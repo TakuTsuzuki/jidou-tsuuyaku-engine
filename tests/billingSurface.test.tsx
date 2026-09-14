@@ -494,13 +494,16 @@ describe('S71-3 プランシート / S71-4 プロフィールメーター', () =
   })
   it('未計測は上限のみ、計測済みは2.1/4.5、doorsにはメーターを出さない', () => {
     const view = render(<ProfileMeters meters={tierView(null).profileMeters} />)
-    expect(screen.getByText('端末内 月4.5時間まで')).toBeTruthy()
+    expect(screen.getByText('端末内 月4.5時間まで（毎月1日に戻ります）')).toBeTruthy()
     expect(screen.queryByRole('progressbar')).toBeNull()
     expect(screen.getByText('クラウド 残高 ￥2,000（約2.2時間）')).toBeTruthy()
-    expect(screen.getByText('毎月1日に更新')).toBeTruthy()
+    expect(screen.queryByText('毎月1日に更新')).toBeNull()
     view.rerender(<ProfileMeters meters={tierView(7560).profileMeters} />)
-    expect(screen.getByText('端末内 今月 2.1 / 4.5 時間')).toBeTruthy()
+    expect(screen.getByText('端末内 今月 2.1 / 4.5 時間（毎月1日に戻ります）')).toBeTruthy()
     expect(screen.getByRole('progressbar')).toHaveAttribute('value', '2.1')
+    view.rerender(<ProfileMeters meters={pricingModelView(tierPreview, { tier: 'basic', localUsedSecondsThisMonth: null, balanceJpy: 2000 }).profileMeters} />)
+    expect(screen.getByText('端末内 無制限')).toBeTruthy()
+    expect(screen.queryByText(/毎月/)).toBeNull()
     view.rerender(<ProfileMeters meters={null} />)
     expect(document.querySelector('[data-profile-meters]')).toBeNull()
   })
@@ -525,4 +528,24 @@ it('S71-2 shared snapshot refresh reuses published balance and updates tier/nudg
   await waitFor(() => expect(screen.getByTestId('nudge-eligible')).toHaveTextContent('true'))
   expect(screen.getByText('クラウド 残高 ￥1,000（約1.1時間）')).toBeTruthy()
   expect(quota).toHaveBeenCalledTimes(1)
+})
+
+it.each(['tiers', 'doors'] as const)('S71-4 %s: account balance appears once, with the selected presentation', async (model) => {
+  const auth = { ok: true, value: { signedIn: true, profile: { plan: 'free', accountState: 'active' } } }
+  window.cockpit = {
+    commercialAuth: vi.fn().mockResolvedValue(auth),
+    commercialRefreshAccount: vi.fn().mockResolvedValue(auth),
+    commercialQuota: vi.fn().mockResolvedValue({ ok: true, value: {
+      ...commercialMoney, balanceJpy: 2000, entitledNow: true, blocked: false,
+      computedAt: '2026-08-20T12:34:56Z', expiryFacts: []
+    } }),
+    commercialConsents: vi.fn().mockResolvedValue({ ok: true, value: [] }),
+    pricingModelPreview: vi.fn().mockResolvedValue({ model }),
+    on: vi.fn(() => () => {})
+  } as never
+  const { container } = render(<PricingModelProvider><CommercialAccountSettings /></PricingModelProvider>)
+  await screen.findByText(model === 'tiers' ? 'クラウド 残高 ￥2,000（約2.2時間）' : '¥2,000')
+  expect(container.textContent?.match(/2,000/g)).toHaveLength(1)
+  expect(container.querySelectorAll('.commercial-usage-grid')).toHaveLength(model === 'doors' ? 1 : 0)
+  expect(container.querySelectorAll('[data-profile-meters]')).toHaveLength(model === 'tiers' ? 1 : 0)
 })

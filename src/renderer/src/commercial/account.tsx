@@ -1,4 +1,4 @@
-import { ProfileMeters } from '../billing/PricingModelProvider'
+import { ProfileMeters, usePricingModel } from '../billing/PricingModelProvider'
 import { uiText } from '@shared/uiLanguage'
 import type { UiLanguage } from '@shared/types'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -86,6 +86,7 @@ export function CommercialAccountSettings({
   focusConsent = false
 }: { onAccountStateChanged?: () => void; focusConsent?: boolean } = {}): React.JSX.Element {
   const uiLanguage = useUiLanguage()
+  const { showBalanceBlock } = usePricingModel()
   const t = uiLanguage.text
   const [billingOpen, setBillingOpen] = useState(false)
   const [auth, setAuth] = useState<AuthState | null>(null)
@@ -324,7 +325,7 @@ export function CommercialAccountSettings({
         {!billingOpen && <button className="secondary commercial-logout-action" disabled={working} onClick={() => void logout()}>{t('ログアウト', 'Sign out')}</button>}
       </div>
       <ProfileMeters />
-      {quota && (
+      {quota && showBalanceBlock && (
         <div className="commercial-usage-grid" aria-label={t('現在の利用状況', 'Current usage')}>
           <div><span>{t('残高', 'Balance')}</span><strong>¥{quota.balanceJpy.toLocaleString(uiLanguage.locale)}</strong></div>
         </div>

@@ -958,9 +958,9 @@ edition差は無い(PRINCIPLES CORE-1)。UI配線は[T142](briefs/T142-pair-rout
 | ID | 原則(1行) | テスト |
 |---|---|---|
 | S71-1 | **モデルは正本のデータ**。`pricingModel.active ∈ {'doors','tiers'}` を `parsePricingPresentationV2` が読む。欠落=`'doors'`(現行維持。表示事実で fail-closed にしない=CORE-6)。不正値=`null`(価格表なし) | `pricingPresentation.test.ts` |
-| S71-2 | **分岐は単一 selector** `pricingModelView(preview, facts)`(`src/shared/billing/pricingModel.ts`、純関数)。出力=`{ model, sidebarFoot, doorB, profileMeters, tipNudgeEligible, localAllowance }`。renderer はこれを投影するだけ。`doors` の出力は現行画面と**同一**(回帰ゼロ) | `pricingModel.test.ts` |
+| S71-2 | **分岐は単一 selector** `pricingModelView(preview, facts)`(`src/shared/billing/pricingModel.ts`、純関数)。出力=`{ model, sidebarFoot, doorB, profileMeters, showBalanceBlock, tipNudgeEligible, localAllowance }`。renderer はこれを投影するだけ。`doors` の出力は現行画面と**同一**(回帰ゼロ) | `pricingModel.test.ts` |
 | S71-3 | **扉B(`tiers`)=プランシート**。見出し1つ「プラン」、縦の行(radio)でフリー/ベーシック/プロ、各行=名前+価格+1行(フリー「端末内 月4.5時間まで」/ ベーシック「端末内 無制限・同時通訳 約N分/月」/ プロ「端末内 無制限・同時通訳 約N時間/月」。N は `includedBoostSenPerMonth / 100000 × tiers.typicalHoursPer1000Jpy`(投影JSONのsen→1,000円換算) から算出、手打ちしない)。主ボタン1つ(launch-gated)。DP-1..8 を満たす。法定文面はカードに書かない。`doors` のときは現行 `PowerUpSheet` | `billingSurface.test.tsx` + `designLint.e2e.ts`(surface `plan-sheet`) |
-| S71-4 | **プロフィールカードのメーター2本(`tiers` のみ)**。設定→アカウントの残高の上に「端末内 今月 X / 4.5 時間」(フリー。`localUsedSecondsThisMonth=null` なら「端末内 月4.5時間まで」だけ)/ 「クラウド 残高 ¥X(約N時間)」+「毎月1日に更新」の1行。文字13px以上、数字は大きくしない(DP-3 はシートの規則だがカードでも巨大数字は置かない)。`doors` は現行のまま | `billingSurface.test.tsx` + `designLint.e2e.ts`(surface `profile-meters`) |
+| S71-4 | **プロフィールカードのメーター2本(`tiers` のみ)**。設定→アカウントに「端末内 今月 X / 4.5 時間」(フリー。`localUsedSecondsThisMonth=null` なら「端末内 月4.5時間まで」だけ)/ 「クラウド 残高 ¥X(約N時間)」。残高はメーター行に集約し、既存の残高ブロックはselectorの出力で非表示にする。端末内の上限がある行だけ末尾に「（毎月1日に戻ります）」を付け、独立した更新行は置かない(前払い残高は月次リセットの対象ではない)。文字13px以上、数字は大きくしない(DP-3 はシートの規則だがカードでも巨大数字は置かない)。`doors` は現行のまま | `billingSurface.test.tsx` + `designLint.e2e.ts`(surface `profile-meters`) |
 | S71-5 | **おねだりの資格**。`tiers` では `facts.tier==='free'` のときだけ `decideTipNudge` を呼ぶ(ベーシック/プロは `quiet`、理由 `paid_tier`)。`doors` は S70-1 のまま。「表示しない」箱の規則は不変 | `tipNudge.test.ts` |
 | S71-6 | **フリーの端末内上限(`tiers`)**。`localAllowance` は `tiers` かつ `free` のとき `{kind:'monthly_hours', hours:4.5}`、それ以外は `unlimited`。`parseLocalAllowance` は正の有限小数を許す(4.5)。停止導線は T144 | `flexiblePricing.test.ts` |
 

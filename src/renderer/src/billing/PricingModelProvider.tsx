@@ -50,11 +50,10 @@ export function ProfileMeters({ meters }: { meters?: PricingModelView['profileMe
     <div>
       <p>{local.limitHours === null ? t('端末内 無制限', 'On-device unlimited')
         : local.usedHours === null ? t('端末内 月{0}時間まで', 'On-device up to {0} h/month', { 0: number(local.limitHours) })
-        : t('端末内 今月 {0} / {1} 時間', 'On-device this month {0} / {1} h', { 0: number(local.usedHours), 1: number(local.limitHours) })}</p>
+        : t('端末内 今月 {0} / {1} 時間', 'On-device this month {0} / {1} h', { 0: number(local.usedHours), 1: number(local.limitHours) })}{local.resetDay !== null && t('（毎月{0}日に戻ります）', ' (Resets on day {0} each month)', { 0: local.resetDay })}</p>
       {local.usedHours !== null && local.limitHours !== null && <progress aria-label={t('端末内', 'On-device')} value={local.usedHours} max={local.limitHours} />}
     </div>
     <p>{cloud ? t('クラウド 残高 {0}（約{1}時間）', 'Cloud balance {0} (about {1} h)', { 0: formatJpy(cloud.balanceJpy, locale).visual, 1: number(cloud.hours) })
       : t('クラウド 残高を確認しています', 'Checking cloud balance')}</p>
-    <p>{t('毎月{0}日に更新', 'Updates on day {0} each month', { 0: value.resetDay })}</p>
   </div>
 }

@@ -882,7 +882,7 @@
   "On-device this month {0} / {1} h": "Lokal diesen Monat {0} / {1} Std.",
   "Cloud balance {0} (about {1} h)": "Cloud-Guthaben {0} (ca. {1} Std.)",
   "Checking cloud balance": "Cloud-Guthaben wird geprüft",
-  "Updates on day {0} each month": "Aktualisierung am {0}. jeden Monats",
+  " (Resets on day {0} each month)": " (Wird am {0}. jedes Monats zurückgesetzt)",
   "{0}/month": "{0}/Monat",
   "On-device unlimited · Interpretation ~{0} min/month": "Lokal unbegrenzt · Dolmetschen ca. {0} Min./Monat",
   "On-device unlimited · Interpretation ~{0} h/month": "Lokal unbegrenzt · Dolmetschen ca. {0} Std./Monat",

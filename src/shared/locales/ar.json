@@ -882,7 +882,7 @@
   "On-device this month {0} / {1} h": "على الجهاز هذا الشهر {0} / {1} ساعة",
   "Cloud balance {0} (about {1} h)": "رصيد السحابة {0} (حوالي {1} ساعة)",
   "Checking cloud balance": "جارٍ التحقق من رصيد السحابة",
-  "Updates on day {0} each month": "يتجدد في اليوم {0} من كل شهر",
+  " (Resets on day {0} each month)": " (يُعاد ضبطه في اليوم {0} من كل شهر)",
   "{0}/month": "{0}/شهر",
   "On-device unlimited · Interpretation ~{0} min/month": "على الجهاز بلا حدود · ترجمة فورية ~{0} دقيقة/شهر",
   "On-device unlimited · Interpretation ~{0} h/month": "على الجهاز بلا حدود · ترجمة فورية ~{0} ساعة/شهر",

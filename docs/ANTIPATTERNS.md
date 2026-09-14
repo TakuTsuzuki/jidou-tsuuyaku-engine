@@ -2697,3 +2697,12 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **修正**: root policy を owner-13 へ改版して吸収(root e0bbf66)。engine `npm run check:docs` が root の `check-pricing-policy.mjs --scope=full` も走らせる(`check:pricing`)。preview の `pricingModel.active` は policy と一致しなければ落ちる。
 **同性質の箇所**: `docs/SPECS.md` S68-5 の key 一覧(文書側の投影)は同じコミットで直す規律。server の rate card 版(`server_rate_card_version_from_multiplier`)も policy version へ束縛される設計だが未実装(stillGated)。
 **検証**: root `tests/contracts/pricing-policy.test.mjs`(preview 投影の deep-compare+負例)、engine `npm run check:docs`。
+
+## AP-81 プロフィールの新メーターと既存残高が同じ金額を二重表示する
+
+**前提**: S71-4のtiersは端末内利用とクラウド残高をメーターで示し、doorsは既存の残高表示を使う。月次更新は端末内の上限だけに属する。
+**症状**: T143の目の検査で、メーター直下の巨大な同額残高と、対象不明の「毎月1日に更新」が指摘された。
+**原因**: 新メーターの追加時に既存残高の表示判断がselectorに含まれず、更新日もクラウドと共通の独立行だった。
+**修正**: selectorのshowBalanceBlockで表示先を決め、resetDayは上限付きlocalだけに持たせて行末に投影する。
+**同性質の箇所**: Commercialアカウントの既存残高をtiersだけ抑止。Personalも共有ProfileMetersで更新文言を修正。doorsの残高と無制限行は従来どおりで、月次注記を足さない。
+**検証**: pricingModel.test.tsとbillingSurface.test.tsxでtiersの金額1箇所、doorsの既存表示、無制限の月次注記なしを確認。
