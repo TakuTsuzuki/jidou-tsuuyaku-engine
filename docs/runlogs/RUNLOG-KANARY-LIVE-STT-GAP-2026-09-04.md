@@ -1492,3 +1492,5 @@ Listen両レーン・逐次の端末内STT・同時SourceTrackerは共通Apple f
 
 
 **統合後の最終確認**: 主ブランチで全306 files / 2974 tests PASS、7 skip（maxWorkers=4）、型検査PASS。正規native helperを主ブランチから再生成し、最終ASAR `7f1b00910b2d4e19f4e79c14bdb36ae51e4aae4f44b0b68a60365c69529272d3` で同じpackaged E2Eを再実行してPASS。最終記録は上記JSON/PNGへ更新した。remote final4・translation done12、Apple子2/Whisper0、約20秒再生のapp family平均CPU14.60%、OS共有service下限6.49%。この数値は単一プロセスCPU98%の全条件解消を意味しない。今回の実装worktreeは統合・証跡移管後に削除した。
+
+**通常起動版への反映**: `/Applications/自動通訳くん.app`を最終ASARへ入替、deep strict署名を再確認し通常起動した（PID49649、起動後単点CPU0.0%、Whisper serverなし）。旧版は`/var/folders/8l/31f8kc397n56z4g0sjl9y9k40000gn/T/jido-before-apple-eight-w61uukpk/自動通訳くん.app`へ退避。利用者のuserData・過去会議は削除していない。通常起動では録音や会議を開始していない。公開配布認定の変更ではない。
