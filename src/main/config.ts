@@ -380,16 +380,8 @@ export const config = {
       sampleRate: PCM_SAMPLE_RATE,
       /** local最大発話25s+pre-rollを、final前session死で一度だけ重複再送できる上限。 */
       failureReplayMs: 26_000,
-      /**
-       * S62: cloudモードで活性ならOpenAI Realtime。localまたはcloud縮退時は
-       * 正確な言語assetが導入済みならApple SpeechAnalyzer、それ以外はwhisper。
-       * JIDO_STT_ENGINEでベンチ/回帰用に強制できる。
-       */
-      engine: (process.env.JIDO_STT_ENGINE === 'openai' ||
-      process.env.JIDO_STT_ENGINE === 'appleSpeech' ||
-      process.env.JIDO_STT_ENGINE === 'localWhisper'
-        ? process.env.JIDO_STT_ENGINE
-        : 'auto') as 'auto' | 'openai' | 'appleSpeech' | 'localWhisper',
+      /** Current release recognizes speech exclusively with Apple SpeechAnalyzer. */
+      engine: 'appleSpeech' as const,
       /**
        * LF-14/T131: 初回起動の高速再試行は5回まで。5回連続失敗後も、
        * 会議を止めず60秒cadenceで無期限に自己回復を試みる。

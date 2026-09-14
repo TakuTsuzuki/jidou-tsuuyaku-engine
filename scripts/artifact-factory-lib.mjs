@@ -907,7 +907,6 @@ function buildUnsignedApp(invocation, context) {
         ], { env: environment, cwd: resolve('.') })
       }
       materializeNinjaMicPackage(ninjaMicPkg.path, ninjaMicPkg.sha256)
-      run(process.execPath, [resolve('scripts/materialize-whisper-release-assets.mjs')], { cwd: resolve('.') })
       run(process.execPath, [resolve('scripts/materialize-speaker-release-assets.mjs')], { cwd: resolve('.') })
       // S53-1/S62-4: 全11helperを単一required setから署名前にmaterializeする。
       run(process.execPath, [resolve('scripts/build-required-native-helpers.mjs')], { cwd: resolve('.') })

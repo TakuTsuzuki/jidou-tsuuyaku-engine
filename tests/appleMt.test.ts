@@ -194,7 +194,7 @@ if (args[0] === 'probe') {
     await expect(probeApplePairReadiness(probeOpts, 'xx', 'ja')).resolves.toBe('unknown')
     await expect(probeApplePairReadiness(probeOpts, 'en', 'hi', { force: true })).resolves.toBe('supported')
     expect(SELECTABLE_LANGUAGE_IDS).toEqual([
-      'en', 'ja', 'zh-Hans', 'ko', 'es', 'fr', 'de', 'pt-BR', 'hi', 'id', 'vi', 'ar'
+      'en', 'ja', 'zh-Hans', 'ko', 'es', 'fr', 'de', 'pt-BR'
     ])
     const coreSource = readFileSync(join(process.cwd(), 'src/shared/coreLanguages.ts'), 'utf8')
     const preferencesSource = readFileSync(

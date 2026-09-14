@@ -1,3 +1,4 @@
+import { isSelectableLanguageId } from '@shared/coreLanguages'
 import { productionLanguageCatalog } from '../../shared/languageCatalog'
 import {
   createApplicationSelection,
@@ -83,6 +84,9 @@ export function selectApplicationForProcessingMode(
   cloudPath: false | 'direct' | 'relay',
   catalog: LanguageCatalog
 ): RunnableCapabilitySelection {
+  if (!isSelectableLanguageId(pair.myLanguage) || !isSelectableLanguageId(pair.meetingLanguage)) {
+    throw new Error('language_not_supported_in_current_release')
+  }
   if (processingMode === 'local' || !cloudPath) {
     return createApplicationSelection(pair, mode, 'local', { local: true, cloud: false }, catalog)
   }

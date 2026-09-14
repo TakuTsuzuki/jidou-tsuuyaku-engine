@@ -1,7 +1,7 @@
 import type { Llm } from '../llm'
 import type { ProcessingMode } from '@shared/types'
 import { config } from '../../config'
-import { LocalWhisperStt } from '../stt/localWhisper'
+import { createListenStt } from '../stt'
 import type { SttProvider } from '../stt/SttProvider'
 import type { StreamingTtsProvider } from '../tts/StreamingTtsProvider'
 import { CartesiaStreamTts } from '../tts/cartesia'
@@ -77,7 +77,7 @@ export function llmTranslateFn(llm: Llm): TranslateFn {
 export interface SimulInterpreterDeps {
   /** simulレーンの翻訳LLM(必須) */
   llm?: Llm | null
-  /** テスト差替用。省略時はLocalWhisperStt(config.localWhisper+config.speak.simul.stt) */
+  /** テスト差替用。省略時は共通Apple SpeechAnalyzer */
   stt?: SttProvider
   /** テスト差替用。省略時はconfig.speak.simul.tts.providerで解決 */
   tts?: StreamingTtsProvider
@@ -103,7 +103,7 @@ export function createSimulInterpreter(
     {
       stt:
         deps.stt ??
-        new LocalWhisperStt({ ...config.localWhisper, ...simul.stt }),
+        createListenStt(),
       translate: llmTranslateFn(deps.llm),
       tts,
       // configのvoiceはOpenAI用。Cartesia/sayは各実装の言語別voiceを使う。

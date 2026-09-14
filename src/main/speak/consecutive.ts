@@ -86,7 +86,7 @@ export interface ConsecutiveInterpreterDeps {
 
 /**
  * 逐次通訳レーン(idle→recording→translating/speaking→idle)。
- * realtimeレーン(S8: 音声→音声)とローカル段階パイプライン(whisper→LLM→TTS)の両方を持つ。
+ * realtimeレーン(S8: 音声→音声)とローカル段階パイプライン(Apple SpeechAnalyzer→LLM→TTS)の両方を持つ。
  * フェーズ状態機械・仮想マイク経路・ウォッチドッグ・流量監視はコーディネータの横断関心事で、
  * deps経由で触る(S8-9のholdRealtimeAudio分岐やドレインループの順序は旧実装と同一)。
  */
@@ -191,16 +191,15 @@ export class ConsecutiveInterpreter {
         return
       }
       // S32-1/CORE-1: 逐次通訳のSTTもエンジン自動選択を通す(クラウド活性ならSpeak専用WS、
-      // さもなくばwhisper 8179共用=従来どおり)。縮退通知はSpeakBarのメッセージ経路へ
+      // 段階pipelineは保存自分言語のApple)。縮退通知はSpeakBarのメッセージ経路へ
       const provider = createListenStt({
         notify: (m) => this.deps.onMessage?.(m),
         cloudProvider: this.deps.cloudSttProvider
       })
       this.sttScope = scope
       const stt = await provider.start({
-        // S4-5: 言語は自動判定にし、自分の言語以外(=混入した相手の声)を検出言語で弾く。
-        // myLangを強制すると相手の声が自言語へ幻覚変換されてゲートを通ってしまう
-        language: 'auto',
+        // Apple SpeechAnalyzerは保存された自分の言語で起動する。音声の回り込みはAEC/音声ルーティングで抑える。
+        language: this.deps.getLangs().myLang,
         sampleRate: config.listen.stt.sampleRate,
         channel: 'my', // S1-9: 相手ch専用プロセスをブロックしない
         onEvent: (e) => {
@@ -227,7 +226,7 @@ export class ConsecutiveInterpreter {
           }
         },
         onError: (err) => {
-          // R10: whisper-server死亡等を握りつぶすと120秒ウォッチドッグまで無反応になる
+          // R10: 認識helperの異常終了等を握りつぶすと120秒ウォッチドッグまで無反応になる
           if (this.sttScope !== scope || !this.commit(scope, 'stt', 'error')) return
           this.deps.onMessage?.(`録音中のSTTエラー: ${err.message}`)
           this.deps.cancel('failed')

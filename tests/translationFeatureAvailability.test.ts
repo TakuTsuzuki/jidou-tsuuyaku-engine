@@ -14,6 +14,7 @@ const availableContext = (): TranslationFeatureContext => ({
   quotaState: { kind: 'available' },
   ninjaMic: { device: 'ready', selfTest: 'ok' },
   whisperModel: 'ready',
+  appleSpeechReady: true,
   preferencesReadable: true
 })
 
@@ -24,9 +25,9 @@ describe('LF-15 resolveTranslationFeatureAvailability', () => {
     expect(resolveTranslationFeatureAvailability('listen', pair, { ...ctx, appleSpeechReady: true }))
       .toEqual({ available: true })
     expect(resolveTranslationFeatureAvailability('listen', pair, { ...ctx, appleSpeechReady: false }))
-      .toMatchObject({ available: false, reason: 'model_missing' })
+      .toMatchObject({ available: false, reason: 'local_language_download_required' })
     expect(resolveTranslationFeatureAvailability('consecutive', pair, { ...ctx, appleSpeechReady: true }))
-      .toMatchObject({ available: false, reason: 'model_missing' })
+      .toMatchObject({ available: true })
   })
 
   it('simultaneousはother/pair/cloud credential/quotaを要求する', () => {
@@ -172,9 +173,9 @@ describe('LF-15 resolveTranslationFeatureAvailability', () => {
       resolveTranslationFeatureAvailability(
         'consecutive',
         { selfLanguage: 'ja', otherLanguage: 'en' },
-        { ...availableContext(), path: 'local', whisperModel: 'missing' }
+        { ...availableContext(), path: 'local', whisperModel: 'missing', appleSpeechReady: false }
       )
-    ).toMatchObject({ available: false, reason: 'model_missing' })
+    ).toMatchObject({ available: false, reason: 'local_language_download_required' })
     expect(
       resolveTranslationFeatureAvailability(
         'simultaneous',
@@ -207,10 +208,11 @@ describe('LF-15 resolveTranslationFeatureAvailability', () => {
         ...availableContext(),
         path: 'local',
         whisperModel: 'missing',
+        appleSpeechReady: false,
         hasCredential: false,
         quotaState: { kind: 'unknown' }
       })
-    ).toMatchObject({ available: false, reason: 'model_missing' })
+    ).toMatchObject({ available: false, reason: 'local_language_download_required' })
   })
 
   it('unknown featureはfail-closeし、audio side effect APIを持たない', () => {
@@ -267,6 +269,7 @@ describe('S46: 同一言語ペアの通訳ガード', () => {
         path: 'local',
         localPairReadiness: 'unknown',
         whisperModel: 'ready',
+  appleSpeechReady: true,
         hasCredential: false,
         quotaState: { kind: 'unknown' },
         ninjamicDiagnosis: 'ok'

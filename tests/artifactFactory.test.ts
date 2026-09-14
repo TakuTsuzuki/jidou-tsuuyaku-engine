@@ -621,7 +621,7 @@ describe('P37/P42 E artifact factory', () => {
     expect(scripts['artifact:commercial-100']).toBe('node scripts/artifact-factory.mjs --factory-profile commercial-100')
     expect(scripts['test:artifact-factory']).toBe('node scripts/run-artifact-factory-fixtures.mjs')
     const factory = readFileSync(join(root, 'scripts/artifact-factory-lib.mjs'), 'utf8')
-    expect(factory).toContain("resolve('scripts/materialize-whisper-release-assets.mjs')")
+    expect(factory).not.toContain("resolve('scripts/materialize-whisper-release-assets.mjs')")
     expect(factory).toContain("resolve('scripts/materialize-speaker-release-assets.mjs')")
     expect(factory).toContain("resolve('scripts/build-required-native-helpers.mjs')")
   })

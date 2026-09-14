@@ -1,3 +1,5 @@
+import { SELECTABLE_LANGUAGE_IDS } from '@shared/coreLanguages'
+import { toWireV1 } from '@shared/generated/languageCapabilities'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { PCM_FRAME_BYTES, PCM_SAMPLE_RATE, resample16to24, toArrayBuffer } from '@shared/pcm'
 import type {
@@ -242,8 +244,8 @@ export async function dispatchDebugRequest(
   if (method === 'POST' && url.pathname === '/listen-start') {
     const parsed = readJson(body)
     const current = listen.getLangs()
-    const meetingLang = optionalLang(parsed.meetingLang, ['auto', 'ja', 'en', 'zh', 'ko'])
-    const myLang = optionalLang(parsed.myLang, ['ja', 'en', 'zh', 'ko'])
+    const meetingLang = optionalLang(parsed.meetingLang, SELECTABLE_LANGUAGE_IDS.map(toWireV1))
+    const myLang = optionalLang(parsed.myLang, SELECTABLE_LANGUAGE_IDS.map(toWireV1))
     const opts =
       meetingLang || myLang
         ? { meetingLang: meetingLang ?? current.meetingLang, myLang: myLang ?? current.myLang }

@@ -83,7 +83,7 @@ describe('S63 owner local corpus release gate', () => {
     const edition = readFileSync(resolve('scripts/build-edition.sh'), 'utf8')
     const factory = readFileSync(resolve('scripts/artifact-factory-lib.mjs'), 'utf8')
     expect(edition.indexOf('owner-local-corpus-gate.mjs'))
-      .toBeLessThan(edition.indexOf('materialize-whisper-release-assets.mjs'))
+      .toBeLessThan(edition.indexOf('build-required-native-helpers.mjs'))
     expect(factory).toContain("if (invocation.fixtureMode)")
     expect(factory).toContain("run(process.execPath, [resolve('scripts/owner-local-corpus-gate.mjs')]")
   })

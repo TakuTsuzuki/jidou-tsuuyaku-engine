@@ -268,6 +268,7 @@ export class SpeakController {
       },
       buildContext: () => this.buildInterpreterContext(),
       realtimeFactory: this.relay?.realtimeFactory,
+      sourceLang: () => this.getLangs().myLang,
       targetLang: () => this.targetLang(),
       addRtAudioBytes: (byteLength) => {
         this.rtAudioBytes += byteLength

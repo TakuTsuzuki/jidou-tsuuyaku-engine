@@ -1238,7 +1238,6 @@ function AppContent(): React.JSX.Element {
         />
         <OperationalStatusNotice
           status={status}
-          onRetryWhisperModel={() => void window.cockpit?.retryWhisperModel()}
         />
         <LanguagePreferenceNotices />
         {billingBanner && billingState.surface === 'closed' && (

@@ -15,7 +15,8 @@ export const CORE_LANGUAGE_IDS = [
 
 export type CoreLanguageId = (typeof CORE_LANGUAGE_IDS)[number]
 
-export const SELECTABLE_LANGUAGE_IDS = CORE_LANGUAGE_IDS
+// Current product support. CORE_LANGUAGE_IDS remains the history/wire compatibility vocabulary.
+export const SELECTABLE_LANGUAGE_IDS = ['en', 'ja', 'zh-Hans', 'ko', 'es', 'fr', 'de', 'pt-BR'] as const
 
 export type SelectableLanguageId = (typeof SELECTABLE_LANGUAGE_IDS)[number]
 

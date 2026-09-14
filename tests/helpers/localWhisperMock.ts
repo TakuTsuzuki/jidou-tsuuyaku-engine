@@ -47,3 +47,6 @@ export function resetLocalWhisperMock(): void {
   sttSessions.length = 0
   startError = null
 }
+
+/** Shared session fixture for the current Apple-only recognizer tests. */
+export class AppleSpeechStt extends LocalWhisperStt { readonly name = 'apple-speech' }

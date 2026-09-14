@@ -28,12 +28,12 @@ describe('app display language', () => {
   it('uses the OS language only for the system preference and otherwise respects the explicit choice', () => {
     expect(resolveUiLanguage('system', 'ja-JP')).toBe('ja')
     expect(resolveUiLanguage('system', 'en-US')).toBe('en')
-    expect(resolveUiLanguage('system', 'ar-SA')).toBe('ar')
+    expect(resolveUiLanguage('system', 'ar-SA')).toBe('en')
     expect(resolveUiLanguage('ja', 'en-US')).toBe('ja')
     expect(resolveUiLanguage('en', 'ja-JP')).toBe('en')
   })
 
-  it.each([['zh-CN', 'zh-Hans'], ['ko-KR', 'ko'], ['es-MX', 'es'], ['fr-CA', 'fr'], ['de-AT', 'de'], ['pt-PT', 'pt-BR'], ['hi-IN', 'hi'], ['id-ID', 'id'], ['vi-VN', 'vi'], ['ru-RU', 'en'], ['zh-TW', 'en'], ['', 'en']])('resolves the supported UI locale %s without changing speech languages', (system, expected) => {
+  it.each([['zh-CN', 'zh-Hans'], ['ko-KR', 'ko'], ['es-MX', 'es'], ['fr-CA', 'fr'], ['de-AT', 'de'], ['pt-PT', 'pt-BR'], ['hi-IN', 'en'], ['id-ID', 'en'], ['vi-VN', 'en'], ['ru-RU', 'en'], ['zh-TW', 'en'], ['', 'en']])('resolves the supported UI locale %s without changing speech languages', (system, expected) => {
     expect(resolveUiLanguage('system', system)).toBe(expected)
   })
 
@@ -90,7 +90,7 @@ describe('R26: twelve complete UI catalogs', () => {
     }
   })
 
-  it('updates Arabic direction through the preference IPC without changing meeting settings', async () => {
+  it('rejects deferred UI languages through preference IPC without changing meeting settings', async () => {
     let listener: ((value: unknown) => void) | undefined
     const getSettings = vi.fn().mockResolvedValue({ ...DEFAULT_SETTINGS, uiLanguage: 'en', hasOpenaiKey: false })
     window.cockpit = { getSettings, on: vi.fn((channel, callback) => {
@@ -100,10 +100,10 @@ describe('R26: twelve complete UI catalogs', () => {
     render(<UiLanguageProvider><Probe /></UiLanguageProvider>)
     await waitFor(() => expect(document.documentElement.lang).toBe('en'))
     act(() => listener?.('ar'))
-    await waitFor(() => expect(document.documentElement.dir).toBe('rtl'))
-    expect(document.documentElement.lang).toBe('ar')
+    await waitFor(() => expect(document.documentElement.dir).toBe('ltr'))
+    expect(document.documentElement.lang).toBe('en')
     act(() => listener?.('invalid-locale'))
-    expect(document.documentElement.lang).toBe('ar')
+    expect(document.documentElement.lang).toBe('en')
     expect(window.cockpit).not.toHaveProperty('setLanguagePreferences')
   })
 })

@@ -69,7 +69,7 @@ import {
   prepareApplePair,
   probeApplePairReadiness
 } from '../pipeline/translate/appleMt'
-import { prepareAppleSpeechAsset } from '../pipeline/stt/appleSpeech'
+import { prepareAppleSpeechAsset, probeAppleSpeechReadiness } from '../pipeline/stt/appleSpeech'
 import { prepareSpeechLanguages } from '../pipeline/stt/prepareSpeechLanguages'
 import { getProcessingMode } from '../pipeline/llm'
 import { contentFreeRendererConsoleLine } from '../debugPrivacy'
@@ -616,12 +616,16 @@ export function bootLanguageServices(): void {
   setLanguagePreferences(languagePreferences)
   registerLanguagePreferencesIpc(ipcMain, languagePreferences)
   const localTranslationReadiness = new LocalTranslationReadinessService({
-    probe: (pair, options) => probeApplePairReadiness(
-      config.appleMt,
-      toWireV1(pair.source),
-      toWireV1(pair.target),
-      options
-    ),
+    probe: async (pair, options) => {
+      const source = toWireV1(pair.source), target = toWireV1(pair.target)
+      const mt = await probeApplePairReadiness(config.appleMt, source, target, options)
+      if (mt !== 'installed') return mt
+      for (const language of new Set([source, target])) {
+        const speech = await probeAppleSpeechReadiness(config.appleStt, language, options)
+        if (speech !== 'installed') return speech
+      }
+      return 'installed'
+    },
     prepare: async (pair) => {
       const source = toWireV1(pair.source)
       const target = toWireV1(pair.target)
@@ -629,9 +633,10 @@ export function bootLanguageServices(): void {
       if (readiness === 'installed') {
         // The existing explicit "download local language" action authorizes the matching
         // STT assets too. Run them serially so first-use TCC cannot race two helper
-        // processes. Failures do not block Local because whisper remains available.
+        // processes. Apple assets are required; failures remain visible through readiness.
         for (const language of new Set([source, target])) {
-          await prepareAppleSpeechAsset(config.appleStt, language)
+          const speech = await prepareAppleSpeechAsset(config.appleStt, language, [source, target, ...(listen?.getStatus().listening ? Object.values(listen.getLangs()) : [])])
+          if (speech !== 'installed') return speech
         }
       }
       return readiness
@@ -651,7 +656,11 @@ export function bootLanguageServices(): void {
         speechPairKey = key
         // Serialize setup, skip superseded selections, and never wait in startup/Start.
         speechPreparation = speechPreparation.then(async () => {
-          if (key === speechPairKey) await prepareSpeechLanguages(config.appleStt, languages)
+          if (key === speechPairKey) {
+            const activeLanguages = listen?.getStatus().listening ? Object.values(listen.getLangs()) : []
+            await prepareSpeechLanguages(config.appleStt, languages, activeLanguages)
+            if (listen?.getStatus().listening && !listen.getStatus().sttReady) void listen.retrySttManually(true)
+          }
         })
       }
     }

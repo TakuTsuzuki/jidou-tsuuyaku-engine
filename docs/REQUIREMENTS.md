@@ -181,10 +181,10 @@ Zoom実地テスト(2026-08-06)の知見: 既定出力を仮想デバイスへ�
 | ID | 要求 |
 |---|---|
 | R25-1(v2) | **端末内モードをfresh installと日常会議の標準**とし、文字起こし・対応pairの逐次翻訳・議事録をクラウド利用枠なしで提供する。ローカルをベータ、劣化版、単なるフォールバックとして表示しない |
-| R25-2(v4) | BoostのSTTは相手言語・selfLanguageをレーン単位で判定し、APPLE_SPEECH_LANGUAGES対応言語は端末内Apple優先・Whisper縮退、非対応/autoのみcloud（Personal=OpenAI Realtime transcription、Commercial=relay listen）とする。外部APIは通訳2方式の音声翻訳・議事録LLM・非対応言語のSTTに限定する。Boostの入場は、Personal版では認証付きAPI probeの2xx、Commercial版ではserver-authoritativeな認証・利用可否・残量のfresh proofで判定する。未確認、無認証の到達、期限切れproof、relay構成済みは「利用可能」の証明にしない |
-| R25-3(v2) | クラウドSTTが開始できない、または継続不能になった場合は **端末内STTへ縮退**し、文字起こし・会議参加を継続する。端末内はR25-5のApple優先とWhisperフォールバックを同じ選択規則で使う。縮退で同時通訳等が利用不能になる場合は明示する |
+| R25-2(v5) | 現行8言語の文字起こしはLocal/BoostともApple SpeechAnalyzerだけを使用する。Whisperと追加4言語は将来対応。Boostの音声通訳・翻訳・議事録、認証・残量・課金条件は維持する |
+| R25-3(v3) | Apple認識が準備できない場合は準備/再試行を案内し、Whisperやcloud STTへ自動切替しない。録音・会議終了の操作を妨げず、認識未readyを明示する |
 | R25-4(v9) | 起動時にBoost利用可否を自動確認し、操作前に結果と必要な操作を表示する。確認は端末内エンジン準備を待たず、Boostの選択・課金とは分離する（2026-09-10 OWNER承認）。Headerの「ブースト」はswitchではなく、**現在または次に開始する1会議だけ**への入場を要求する`aria-pressed`付きtoggle buttonとする。signed-outは共通ログイン面、Free/利用枠不足は「Boost時間を追加」を主CTA、「プランを見る」を副CTAとする面、利用可否不明は有界再確認へ分岐し、業務状態をdisabledでdead endにしない。認証・残量・API・meeting generationのfresh proofが揃うまでBoost選択・cloud送信・予約・課金effectをcommitしない。入場後の表示はLocal、Boost active、Boost degradedの三態とし、degradedは橙色でBoost選択を保ちつつ実効laneのLocal縮退を単一文で示す。Boost再押下は開始中・degradedを含め、現在の逐次・同時発話、provider、音声route、relay reservationを停止確認してからLocalへ戻す。停止確認に失敗した場合はLocalを偽装せず、再試行可能な`boost-leaving`を表示する。同時通訳はBoost選択中だけ表示し、一時障害後も自動再開せず明示ONを要する。確認面・OFFの停止barrier・購入成功後の同一intent継続は、[処理モード状態モデル](../../docs/product/PROCESSING-MODE-STATE-MODEL.md)を正本とする |
-| R25-5(v2) | **macOS 26+の端末内live STTは、明示localeのSpeechAnalyzer assetと音声認識権限が導入済みならApple SpeechAnalyzerを優先**する。`auto`、未導入、非対応、権限不備、起動失敗はwhisper.cppへフェイルオープンする。会議Startはasset download/TCC promptを行わず、明示的な端末内言語準備だけがこれを行う。Appleのvolatileは表示だけに使い、翻訳・話者分離・永続化・議事録はfinalだけで駆動する。偽無音keepaliveは禁止する |
+| R25-5(v3) | macOS 26+のApple SpeechAnalyzerを使用する。選択言語の音声資産は初回・変更時に準備し、予約上限には使用中/選択中localeの保護と不要予約の解放で対応する。Appleのvolatileは表示用、native finalのみ翻訳・永続化・議事録へ渡す |
 | R25-6(v2) | Settingsは「一般 / 言語 / 会議 / 音声 / 保存とプライバシー / アカウント」の安定カテゴリへ分離する。processing modeは選択項目にせず、端末内を通常経路、ブーストを会議ごとの操作として説明する。通常項目は自動保存へ統一し、API key等のcredentialだけ明示保存する。modalは初期focus、Tab循環、Escape、入口へのfocus復帰を満たす |
 | R25-7 | Boostは通訳lane・議事録LLM（非対応言語のレーンのみcloud STTも必須）とし、任意の同時通訳を加えた高性能bundleである。Commercialはserver-authoritativeな必須cloud laneのfresh availabilityが揃った場合だけ`boost-active`へcommitする。議事録だけの稼働中障害は`boost-degraded`として議事録を端末内処理へ縮退し、安全なSTT・翻訳・同時通訳は継続できる。復旧はgeneration / intent / account / relay epochを再検証し、過去発言をクラウドへ暗黙再送しない。Commercialの議事録はmetered relay以外へ直結しない |
 
@@ -199,7 +199,7 @@ exact 12 / `SELECTABLE_LANGUAGE_IDS`から生成し、初回起動時だけmacOS
 
 | ID | 要求 |
 |---|---|
-| R26-1(v2) | fresh installは`app.getPreferredSystemLanguages()`をmainで1回だけ読み、決定したpairをV2 fileへ原子保存して直接cockpitを開く。初回wizard・完了操作・Start gateは設けない |
+| R26-1(v2) | 現行の会議言語・UI選択は en/ja/zh-Hans/ko/es/fr/de/pt-BR の8言語に限定する。Core 12の識別子は旧履歴とwire互換用に保持する。旧vi/id/hi/ar設定は会議pairを未選択へ移行し、確認を案内する。保存済みの発言・翻訳・録音を削除しない |
 | R26-2(v5) | `LanguagePreferencesV2={schemaVersion:2,revision,selfLanguage,otherLanguage,selfLanguageSource,v1MtimeAtMigration}`をmainの専用store/serviceだけが保存する。rendererからはtyped snapshot/command IPCだけを使い、legacy `settings.json`の`myLang/meetingLang`書込と`LISTEN_SET_LANGS`を正本にしない |
 | R26-3(v9) | Headerは`相手の言語`→`自分の言語`、Settingsの言語節は同じ2 selectだけとする。結合button、`聞く`、`使い方`、popover、検索、checkbox、地域filter、capability matrixは置かない。各selectは編集対象のfieldだけを更新し、反対fieldをswap/flipしない。same-language pairも正当である。pending中は両selectをdisable、失敗/timeoutは元値へrollbackする。アプリ表示言語はmacOS設定に追従し、対応する12言語以外は英語へfallbackする。Generalからの明示選択と既存のsystem/ja/en設定は互換保存し、変更してもmeeting pair・runtime・翻訳対象を変えない。対応集合・locale解決・RTLはS26-9に従う。fresh installはOS表示言語でchromeを直ちに描画し、選択wizardでStartを止めない |
 | R26-4 | 会議中にruntime言語をprofileから外してもpairは黙って変えない。desired外でもcommitted/pending/local/cloudのいずれかが参照中なら「この会議で使用中」として残し、別pairがstableになれば解除、変更しなければ終了時にdesiredへ収束する。基本言語変更も会議中は次回から適用する。過去segment/翻訳/議事録を削除・再解釈しない |
@@ -208,10 +208,10 @@ exact 12 / `SELECTABLE_LANGUAGE_IDS`から生成し、初回起動時だけmacOS
 | R26-7(v3) | V2がない既存installはV1 profileを優先し、次にlegacy settings、最後にmacOS初期値の順で1回だけmigrationする。旧`auto`は`otherLanguage=null`、core外はOS列から安全再計算+`migration_review_required`とする。malformed/future V2 rawは上書きずread_errorとし、Startは止めない |
 | R26-8(v4) | 言語UIはPersonal/Commercial共通component/copy/stateを使い、keyboard、Full Keyboard Access、Escape/focus return、320/934/1440px、200% zoom、light/dark/Increase Contrastを満たす。Core-12の順序、日本語名、native endonym、directionは実装から独立したhuman-reviewed fixtureと生成catalogの両方に一致させる。native selectの各optionは`lang`と`dir=auto`でendonymを示し、select外のArabic endonymは`bdi[lang=ar][dir=auto]`で隔離し、国旗・色・言語コードだけで表さない |
 | R26-9(v5) | 製品選択肢はexact 12のstatic release定数とし、各言語のqualificationがgreenになったreleaseだけでSELECTABLEへ含める。言語追加はengine releaseで行い、動的catalog更新・57言語metadata UI・日常のsurfaceの品質matrix/badgeは作らない |
-| R26-10(v3) | V2 pairの保存成功後だけLF-16をmain内部起動する。save failureはruntimeを変えない。distinct pairのactive翻訳はpreferences revisionをCASにしてsafe boundary後に新epochへ切り替え、same-language/`other=null`はPersonal/local/relayの通訳runtimeをphrase boundaryで物理停止してListenにexact pairを反映する。後続のdistinct pairは会議終了まで保持した最後のauthorized mode/pathからnew epochを再構築する。どの受理revisionも古いasync作業を無効化し、epochはrendererに公開せず旧callbackを無視する。local会議の課金通知dedupeはcloud epoch非依存のmeetingId fallbackを使う |
-| R26-11 | Apple local翻訳はpairごとに`installed/supported/unsupported/unknown`をmainが保持する。Settings表示時と逐次通訳開始直前はcacheでなく強制probeし、有限timeout/失敗は事前状態がない場合unknown。既知supportedは一時失敗で降格せず、ユーザーの明示prepare成功後だけinstalledになる。installed以外はlocal翻訳featureだけを止め、録音/STT/AudioJournal/議事録は止めない |
-| R26-12 | 同時/逐次通訳はaction直前にLF-15を実行し、現在のV2 pair、bundled static capability、認可selectionの実効pathを正として利用可能性を判定する。拒否はfeatureだけに限定し、Start/capture/STT/AudioJournal/議事録は継続する。認可された初回featureは既存runtime ownerがe1を作り、relay初回sessionに渡す |
-| R26-13 | Personal BYOKはCommercial quotaへ未結線、CommercialはLF-18でcurrent feature laneを判定する。購入復旧single-flight中は開始から15秒以内（境界を含む）を`recovery_pending`、超過を`unknown`とし、quota failure/invalidは`unknown`、blocked/unentitled/seconds<=0は`exhausted`、positive+warnは`warning`、positiveは`available`とする。billing v1の`grace`は型予約のみで返さない |
+| R26-1(v2) | 現行の会議言語・UI選択は en/ja/zh-Hans/ko/es/fr/de/pt-BR の8言語に限定する。Core 12の識別子は旧履歴とwire互換用に保持する。旧vi/id/hi/ar設定は会議pairを未選択へ移行し、確認を案内する。保存済みの発言・翻訳・録音を削除しない |
+| R26-1(v2) | 現行の会議言語・UI選択は en/ja/zh-Hans/ko/es/fr/de/pt-BR の8言語に限定する。Core 12の識別子は旧履歴とwire互換用に保持する。旧vi/id/hi/ar設定は会議pairを未選択へ移行し、確認を案内する。保存済みの発言・翻訳・録音を削除しない |
+| R26-1(v2) | 現行の会議言語・UI選択は en/ja/zh-Hans/ko/es/fr/de/pt-BR の8言語に限定する。Core 12の識別子は旧履歴とwire互換用に保持する。旧vi/id/hi/ar設定は会議pairを未選択へ移行し、確認を案内する。保存済みの発言・翻訳・録音を削除しない |
+| R26-1(v2) | 現行の会議言語・UI選択は en/ja/zh-Hans/ko/es/fr/de/pt-BR の8言語に限定する。Core 12の識別子は旧履歴とwire互換用に保持する。旧vi/id/hi/ar設定は会議pairを未選択へ移行し、確認を案内する。保存済みの発言・翻訳・録音を削除しない |
 
 ## R27: OWNER同意済みローカル音声回帰コーパス
 

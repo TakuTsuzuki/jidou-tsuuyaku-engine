@@ -37,7 +37,7 @@ export interface TranslationFeatureContext {
     readonly device: 'ready' | 'missing' | 'unavailable'
     readonly selfTest: 'ok' | 'no-signal' | 'no-device' | 'unavailable'
   }
-  readonly whisperModel: 'ready' | 'missing'
+  readonly whisperModel?: 'ready' | 'missing'
   readonly appleSpeechReady?: boolean
   readonly preferencesReadable: boolean
 }
@@ -90,6 +90,7 @@ export function resolveTranslationFeatureAvailability(
     return unavailable('same_language_pair', 'select_other_language')
   }
   if (!ctx.hasPairCapability) return unavailable('pair_unavailable', 'switch_path_or_language')
+  if (!ctx.appleSpeechReady) return unavailable('local_language_download_required', 'download_local_language')
   if (ctx.path === 'local') {
     switch (ctx.localPairReadiness) {
       case 'installed':
@@ -103,9 +104,7 @@ export function resolveTranslationFeatureAvailability(
       default:
         return assertNeverTranslationGuardReason(ctx.localPairReadiness)
     }
-    if (ctx.whisperModel === 'missing' && !(feature === 'listen' && ctx.appleSpeechReady)) {
-      return unavailable('model_missing', 'download_model')
-    }
+
   } else {
     if (!ctx.hasCredential) return unavailable('credential_missing', 'configure_api_key')
     switch (ctx.quotaState.kind) {

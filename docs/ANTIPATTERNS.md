@@ -2723,3 +2723,11 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **修正**: 文言集を`onedariPatternsRef`で毎render更新し、評価関数はrefから読む。
 **同性質の箇所**: onedari hookの`latest`ref(patterns/facts/suppressed/onSettled)が同じ理由で存在する。engine側で「一度だけ」のeffectから最新値を読む箇所はrefを通す。
 **検証**: `pricingWalkthrough.e2e.ts`の強制表示15本(game/galge/quote/cat)が実機で出る。
+
+## AP-84 Apple優先をApple限定と取り違え、縮退先のモデルを起動時に準備する
+
+**症状**: 日英のApple経路を改善しても、Apple非対応言語ではWhisper経路が残り、起動時には未使用のWhisperモデル全体の検証も走っていた。
+**判断**: 2026-09-14 OWNER指示で現行対応をAppleの8言語に限定し、Whisperは将来対応とする。CPU98%の全原因を解消したとの意味ではない。
+**修正**: 言語選択、保存設定の移行、実行factory、機能開始判定、初回資産準備、モデルUI、配布resourceを一緒に変更する。全STT入口で同じApple providerに明示言語を渡し、失敗してもWhisperへ切り替えない。Core 12 IDは過去履歴の互換性に残す。
+**同性質の箇所**: Listen両レーン、逐次通訳の端末内文字起こし、同時通訳のSourceTracker、Local/Boost共通の8言語制約。Apple資産予約は使用中・新選択の言語を残し、不要な自アプリ予約を解放する。
+**検証**: appleOnlyPolicy/sttFailOpen/cloudSttS39は旧環境変数・Apple失敗でもWhisper非起動を検証。apple-stt-smokeは8言語の実機accurate final、apple-eight-packagedは旧vi設定の移行・UI8選択肢・両側Apple・実音声字幕翻訳を検証する。長時間の品質認定は別である。

@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SttProvider, SttSession, SttSessionOptions } from '../src/main/pipeline/stt/SttProvider'
 
-const { openaiStart, whisperStart } = vi.hoisted(() => ({
+const { openaiStart, whisperStart, appleStart } = vi.hoisted(() => ({
+  appleStart: vi.fn(),
   openaiStart: vi.fn(),
   whisperStart: vi.fn()
 }))
@@ -9,7 +10,8 @@ const { openaiStart, whisperStart } = vi.hoisted(() => ({
 // Provider choice tests use controlled local readiness, never this Mac's XPC/assets.
 vi.mock('../src/main/pipeline/stt/appleSpeech', async (importOriginal) => ({
   ...await importOriginal<typeof import('../src/main/pipeline/stt/appleSpeech')>(),
-  probeAppleSpeechReadiness: vi.fn(async () => 'unknown')
+  probeAppleSpeechReadiness: vi.fn(async () => 'installed'),
+  AppleSpeechStt: class { readonly name = 'apple-speech'; start = appleStart }
 }))
 
 vi.mock('../src/main/pipeline/stt/openaiSpeech', async (importOriginal) => {
@@ -59,80 +61,18 @@ const opts: SttSessionOptions = {
   onError: vi.fn()
 }
 
-describe('S39/S32 クラウドSTT活性の構成別SSoT', () => {
-  beforeEach(() => {
-    openaiStart.mockReset()
-    whisperStart.mockReset()
-    delete process.env.OPENAI_API_KEY
-    setStoredOpenAiApiKey('')
-    configureOpenAiCredentials({ relayConfigured: false })
-    configureCloudSttAvailability(null)
-    getCloudHealth().stop()
-    vi.unstubAllGlobals()
+describe('Apple-only STT is independent of cloud transport', () => {
+  beforeEach(() => { appleStart.mockReset(); openaiStart.mockReset(); whisperStart.mockReset() })
+  it.each([true,false])('relay availability %s cannot select another recognizer', async active => {
+    configureCloudSttAvailability(() => active)
+    const start=vi.fn(), expected=session('apple');appleStart.mockResolvedValue(expected)
+    const actual=await createListenStt({cloudProvider:{name:'relay',start}}).start({...opts,language:'zh'})
+    actual.sendAudio(Buffer.alloc(2));expect(expected.sendAudio).toHaveBeenCalled()
+    expect(start).not.toHaveBeenCalled();expect(openaiStart).not.toHaveBeenCalled();expect(whisperStart).not.toHaveBeenCalled()
   })
-
-  it.each(['remote', 'my'] as const)('S69-2: %sのzh-Hans(内部zh)はrelayを使わない', async (channel) => {
-    configureOpenAiCredentials({ relayConfigured: true })
-    configureCloudSttAvailability(() => true)
-    const start = vi.fn()
-    const local = session('whisper')
-    whisperStart.mockResolvedValue(local)
-    expect(await createListenStt({ cloudProvider: { name: 'relay', start } }).start({ ...opts, language: 'zh', channel })).toBe(local)
-    expect(start).not.toHaveBeenCalled()
-    expect(openaiStart).not.toHaveBeenCalled()
-  })
-
-  it('relay活性ならprovider keyなしでも注入cloudProviderへ到達する', async () => {
-    configureOpenAiCredentials({ relayConfigured: true })
-    configureCloudSttAvailability(() => true)
-    const relaySession = session('relay')
-    const relayStart = vi.fn().mockResolvedValue(relaySession)
-    const relayProvider: SttProvider = { name: 'commercial-relay-stt', start: relayStart }
-
-    const returned = await createListenStt({ cloudProvider: relayProvider }).start(opts)
-
-    expect(returned).toBe(relaySession)
-    expect(relayStart).toHaveBeenCalledOnce()
-    expect(openaiStart).not.toHaveBeenCalled()
-    expect(whisperStart).not.toHaveBeenCalled()
-  })
-
-  it('relay非活性(WS断)ならcloudProviderへ当てずwhisperへ縮退する', async () => {
-    configureOpenAiCredentials({ relayConfigured: true })
-    configureCloudSttAvailability(() => false)
-    const relayStart = vi.fn()
-    const relayProvider: SttProvider = { name: 'commercial-relay-stt', start: relayStart }
-    const localSession = session('whisper')
-    whisperStart.mockResolvedValue(localSession)
-
-    const returned = await createListenStt({ cloudProvider: relayProvider }).start(opts)
-
-    expect(returned).toBe(localSession)
-    expect(relayStart).not.toHaveBeenCalled()
-    expect(whisperStart).toHaveBeenCalledOnce()
-  })
-
-  it('Personal構成はキーあり+オンラインならOpenAI、キーなしならlocal', async () => {
-    const cloudSession = session('openai')
-    const localSession = session('whisper')
-    openaiStart.mockResolvedValue(cloudSession)
-    whisperStart.mockResolvedValue(localSession)
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 200 })))
-    const observed: boolean[] = []
-    const monitor = getCloudHealth()
-    monitor.onChange((active) => observed.push(active))
-
-    setStoredOpenAiApiKey('personal-key')
-    monitor.refresh()
-    monitor.start()
-    await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce())
-    expect(observed.at(-1)).toBe(true)
-    expect(await createListenStt().start(opts)).toBe(cloudSession)
-
-    setStoredOpenAiApiKey('')
-    expect(await createListenStt().start(opts)).toBe(localSession)
-    expect(openaiStart).toHaveBeenCalledOnce()
-    expect(whisperStart).toHaveBeenCalledOnce()
-    monitor.stop()
+  it.each(['vi','hi','id','ar'] as const)('cloud cannot unlock deferred language %s', async language => {
+    const start=vi.fn()
+    await expect(createListenStt({cloudProvider:{name:'relay',start}}).start({...opts,language})).rejects.toThrow()
+    expect(start).not.toHaveBeenCalled();expect(appleStart).not.toHaveBeenCalled()
   })
 })

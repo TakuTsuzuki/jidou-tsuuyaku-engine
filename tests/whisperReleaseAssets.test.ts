@@ -109,8 +109,8 @@ describe('clean release whisper.cpp asset materialization', () => {
   it('build/preflightがpinned local source materializerとlineage checkerを必ず通す', () => {
     const build = readFileSync(join(root, 'scripts/build-edition.sh'), 'utf8')
     const preflight = readFileSync(join(root, 'scripts/preflight-dist.sh'), 'utf8')
-    expect(build).toContain('materialize-whisper-release-assets.mjs')
-    expect(preflight).toContain('check-whisper-release-assets.mjs')
+    expect(build).not.toContain('materialize-whisper-release-assets.mjs')
+    expect(preflight).not.toContain('check-whisper-release-assets.mjs')
   })
 
   it('exact source authority・runtime setのpositiveを通し、missing/stale/extraを拒否する', async () => {

@@ -6,7 +6,8 @@ import { config } from '../src/main/config'
 // Provider choice tests use controlled local readiness, never this Mac's XPC/assets.
 vi.mock('../src/main/pipeline/stt/appleSpeech', async (importOriginal) => ({
   ...await importOriginal<typeof import('../src/main/pipeline/stt/appleSpeech')>(),
-  probeAppleSpeechReadiness: vi.fn(async () => 'unknown')
+  probeAppleSpeechReadiness: vi.fn(async () => 'installed'),
+  AppleSpeechStt: (await import('./helpers/localWhisperMock')).AppleSpeechStt
 }))
 
 vi.mock('../src/main/audioSetup', () => import('./helpers/audioSetupMock'))

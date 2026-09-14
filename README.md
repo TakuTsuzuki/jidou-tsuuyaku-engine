@@ -26,7 +26,7 @@ Boostは、高性能なクラウド処理や同時通訳が必要な会議で、
 | | 端末内モード | Boost |
 |---|---|---|
 | 処理場所 | Macの端末内 | クラウド |
-| 文字起こし | whisper.cpp | クラウド音声認識 |
+| 文字起こし | Apple SpeechAnalyzer（8言語） | 同じApple SpeechAnalyzer |
 | 翻訳と議事録 | Macが対応するApple機能 | クラウドLLM |
 | 通訳 | 逐次通訳 | 逐次通訳、同時通訳 |
 | クラウド送信 | しない | 確認後に音声と会議内容を送信 |
@@ -93,7 +93,6 @@ npm run build:compile:commercial
 
 完全なPersonal `.app`のbuildには、Gitに含めていない正本入力が必要です。
 
-- `vendor/whisper.cpp`：`v1.9.2`の固定commit `306c88f4d1286aec1bf96e544632897886af5501`
 - `data/models/speaker/eres2netv2_zh.onnx`：所有者が管理するhash固定モデル
 - `drivers`：engineと同じ親directoryに置いたcleanな`jidou-tsuuyaku-drivers`、または`JIDO_DRIVERS_SOURCE_ROOT`で明示したリポジトリ
 
@@ -127,3 +126,5 @@ Personal版は所有者Macでの日常利用とprivate source betaを対象に�
 
 ライセンスはProprietaryです。
 [LICENSE](LICENSE)を参照してください。
+
+現行の会議・表示言語は英語、日本語、中国語（簡体字）、韓国語、スペイン語、フランス語、ドイツ語、ポルトガル語（ブラジル）の8言語です。Whisperと追加言語は将来対応で、現在のappでは起動・ダウンロードしません。

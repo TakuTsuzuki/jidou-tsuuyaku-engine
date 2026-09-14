@@ -39,10 +39,10 @@ describe('S69-1 実測被覆から引くペアの事実(Core 12、自分=ja)', (
   it('zh-Hansは端末内完結、arは聞き取り強化、同一言語は端末内、cloudはcatalogのdirect pairから', () => {
     // catalog直接pairはen-hubのみqualified(T105): zh-Hans→jaはcloud未qualifiedでも端末内で足りるので local
     expect(pairRouteFacts('zh-Hans', 'ja')).toEqual({ localCaptionsQualified: true, appleSpeechSupported: true, cloudQualified: false })
-    expect(pairRouteFacts('ar', 'en')).toEqual({ localCaptionsQualified: true, appleSpeechSupported: false, cloudQualified: true })
+    expect(pairRouteFacts('ar', 'en')).toEqual({ localCaptionsQualified: false, appleSpeechSupported: false, cloudQualified: false })
     expect(routeForPair('zh-Hans', 'ja')).toEqual({ kind: 'local' })
-    expect(routeForPair('ar', 'ja')).toEqual({ kind: 'boost_enhances_speech' })
-    expect(routeForPair('vi', 'ja')).toEqual({ kind: 'boost_enhances_speech' })
+    expect(routeForPair('ar', 'ja')).toEqual({ kind: 'unavailable' })
+    expect(routeForPair('vi', 'ja')).toEqual({ kind: 'unavailable' })
     expect(routeForPair('ja', 'ja')).toEqual({ kind: 'local' })
     expect(routeForPair('sv', 'ja')).toEqual({ kind: 'unavailable' })
   })

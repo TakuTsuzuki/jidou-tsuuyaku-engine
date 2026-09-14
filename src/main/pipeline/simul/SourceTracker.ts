@@ -1,10 +1,11 @@
+import type { Lang } from '@shared/types'
 import { PCM_SAMPLE_RATE } from '@shared/pcm'
 import type { CommitPolicyConfig, CommitState } from '@shared/simul/commitPolicy'
 import { advanceCommit, initialCommitState } from '@shared/simul/commitPolicy'
 import type { SttProvider, SttSession } from '../stt/SttProvider'
 
 /**
- * S16-1配線: STTセッション(LocalWhisperStt channel:'my' language:'auto')を保有し、
+ * S16-1配線: STTセッション(Apple SpeechAnalyzer channel:'my' language=保存済み自分言語)を保有し、
  * partial/finalへadvanceCommitを適用してコミット済みソースの増分だけを上げる。
  * 発話(utterance)単位でCommitStateをリセットし、final時にonUtteranceFinalを発火する。
  */
@@ -34,6 +35,7 @@ export class SourceTracker {
     private stt: SttProvider,
     private cfg: CommitPolicyConfig,
     private cb: SourceTrackerCallbacks,
+    private language: Lang,
     private now: () => number = () => Date.now()
   ) {
     this.startedAt = this.now()
@@ -43,7 +45,7 @@ export class SourceTracker {
   private async start(): Promise<void> {
     try {
       const session = await this.stt.start({
-        language: 'auto',
+        language: this.language,
         sampleRate: PCM_SAMPLE_RATE,
         channel: 'my',
         onEvent: (e) => this.onSttEvent(e.utteranceId, e.text, e.isFinal),

@@ -299,7 +299,8 @@ export async function probeAppleSpeechReadiness(
 
 export async function prepareAppleSpeechAsset(
   options: AppleSpeechOptions,
-  language: string
+  language: string,
+  keepLanguages?: readonly string[]
 ): Promise<AppleSpeechReadiness> {
   const locale = resolveAppleLocale(language, options.locales)
   if (!locale) return 'unsupported'
@@ -307,7 +308,8 @@ export async function prepareAppleSpeechAsset(
     await ensureHelper(options)
     const stdout = await execHelper(
       options.helperBin,
-      ['prepare', '--locale', locale],
+      ['prepare', '--locale', locale, ...(keepLanguages ? ['--keep-locales',
+        [...new Set([locale, ...keepLanguages.map(language => resolveAppleLocale(language, options.locales)).filter(Boolean)])].join(',')] : [])],
       options.assetTimeoutMs
     )
     const readiness = parseAppleSpeechProbe(stdout, locale)

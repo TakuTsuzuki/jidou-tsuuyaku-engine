@@ -75,10 +75,7 @@ import { toWireV1 } from '@shared/generated/languageCapabilities'
 import { isSelectableLanguageId } from '@shared/coreLanguages'
 import { CaptureTapLifecycle, shouldStartSystemAudioTap } from '../runtimeAudioGate'
 import { createListeningRecoverySubscription } from '../billing/listeningRecovery'
-import {
-  resolveWhisperModelPath,
-  WhisperModelManager
-} from '../pipeline/stt/WhisperModelManager'
+
 import {
   bumpMeetingModeIntentGeneration,
   cockpit,
@@ -150,8 +147,6 @@ const noteMeetingInputLevel = (rms: number): void => meetingIdle?.observeInputLe
 export let mic: MicSessionController | null = null
 let acousticEcho: AcousticEchoSession | null = null
 export let listenTapLifecycle: CaptureTapLifecycle | null = null
-/** Assigned once in bootWhisperModel (declared definitely-assigned like listen/speak). */
-let whisperModelManager: WhisperModelManager
 let latestNinjaMicSelfTest: LoopbackResult = 'unavailable'
 
 /**
@@ -211,24 +206,6 @@ function openMicPrivacySettings(): void {
     .catch(() => {})
 }
 
-/** S32-5: whisper model manager (auto-download into userData/models). */
-export function bootWhisperModel(): void {
-  const whisperModelPath = resolveWhisperModelPath(app.getPath('userData'))
-  config.localWhisper.modelPath = whisperModelPath
-  whisperModelManager = new WhisperModelManager({
-    modelPath: whisperModelPath,
-    onState: (state) => listen?.setWhisperModelState(state),
-    onReady: () => {
-      const status = listen?.getStatus()
-      if (status?.listening && !status.sttReady) void listen.retrySttManually(true)
-    }
-  })
-  config.localWhisper.prepareModel = () => {
-    whisperModelManager.startInBackground()
-    return whisperModelManager.snapshot().kind === 'ready'
-  }
-}
-
 /** Language Settings V2 controller bootstrap over the runtime catalog. */
 export function bootLanguageBootstrap(): void {
   const languageCatalog = resolveLanguageCatalogForRuntime(process.env, app.isPackaged)
@@ -262,7 +239,6 @@ export function bootListenPipeline(): void {
  */
 export function bootCaptureAndSpeak(settings: import('@shared/types').UserSettings): void {
   listen.setProcessingDegradedSink((reason) => publishBoostDegraded(reason))
-  listen.setWhisperModelState(whisperModelManager.snapshot())
   // S64: system tapをfar-end、実マイクをnear-endとしてWebRTC AEC3へ投入する。
   // STT lane gainはAEC後だけに掛け、録音・相関証拠はraw micを保持する。
   acousticEcho = createAcousticEchoSession('listen', {
@@ -376,13 +352,13 @@ const toListenOptions = (selection: {
 
 const preferencesToListenOptions = (): ListenOptions => {
   const snapshot = languagePreferences.snapshot
-  if (snapshot.hydration !== 'ready') return { myLang: 'en', meetingLang: 'auto' }
+  if (snapshot.hydration !== 'ready') return { myLang: 'en', meetingLang: 'en' }
   const self = snapshot.preferences.selfLanguage
   const other = snapshot.preferences.otherLanguage
-  if (!isSelectableLanguageId(self)) return { myLang: 'en', meetingLang: 'auto' }
+  if (!isSelectableLanguageId(self)) return { myLang: 'en', meetingLang: 'en' }
   return {
     myLang: toWireV1(self),
-    meetingLang: isSelectableLanguageId(other) ? toWireV1(other) : 'auto'
+    meetingLang: isSelectableLanguageId(other) ? toWireV1(other) : toWireV1(self)
   }
 }
 
@@ -453,7 +429,7 @@ export function bootLanguageRuntime(): void {
         ) return
         await listen.setLangsLive({
           myLang: toWireV1(pair.myLanguage),
-          meetingLang: pair.meetingLanguage === null ? 'auto' : toWireV1(pair.meetingLanguage)
+          meetingLang: pair.meetingLanguage === null ? toWireV1(pair.myLanguage) : toWireV1(pair.meetingLanguage)
         })
       }
     }
@@ -536,13 +512,11 @@ const prepareFeatureStart = async (
           ninjaSelfTest = 'unavailable'
         }
       }
-      const appleSpeechReady = path === 'local' && requestedFeature === 'listen' && pair !== null &&
-        config.listen.stt.engine !== 'localWhisper' &&
+      const appleSpeechReady = pair !== null &&
         (await Promise.all([pair.myLanguage, pair.meetingLanguage].map(language =>
           isSelectableLanguageId(language)
             ? probeAppleSpeechReadiness(config.appleStt, toWireV1(language))
             : 'unsupported'))).every(readiness => readiness === 'installed')
-      if (path === 'local' && !appleSpeechReady) config.localWhisper.prepareModel?.()
       const quotaResolution = relay
         ? await commercialEdition?.resolveQuotaState?.(requestedFeature, {
             purchaseRecoveryStartedAt,
@@ -558,7 +532,6 @@ const prepareFeatureStart = async (
         // Personal BYOK has no server quota lane and never calls LF-18.
         quotaState: quotaResolution.state,
         ninjaMic: { device: ninjaDevice, selfTest: ninjaSelfTest },
-        whisperModel: whisperModelManager?.snapshot().kind === 'ready' ? 'ready' : 'missing',
         appleSpeechReady,
         preferencesReadable: languagePreferences.snapshot.hydration === 'ready'
       }
@@ -1044,7 +1017,7 @@ export async function speakLive(on: unknown): Promise<void> {
 
 /** IPC STT_MODEL_RETRY body. */
 export function retrySttModel(): void {
-  whisperModelManager?.retryInBackground()
+  // Legacy IPC is intentionally inert: Whisper is not part of this release.
 }
 
 export const runAudioSetup = async (): Promise<SetupSummary> => {

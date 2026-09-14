@@ -36,6 +36,7 @@ const availableContext = () => ({
   quotaState: { kind: 'available' as const },
   ninjaMic: { device: 'ready' as const, selfTest: 'ok' as const },
   whisperModel: 'ready' as const,
+  appleSpeechReady: true,
   preferencesReadable: true
 })
 

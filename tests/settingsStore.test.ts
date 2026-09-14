@@ -67,10 +67,10 @@ describe('S2-9: settings.jsonの永続化(loadSettings/saveSettings)', () => {
       .toEqual({ processingMode: 'local', screenShareProtection: true, confirmBeforeBoost: false })
     expect(parseSettingsPatch({ confirmBeforeBoost: 'false' })).toBeNull()
     expect(parseSettingsPatch({ uiLanguage: 'en' })).toEqual({ uiLanguage: 'en' })
-    for (const uiLanguage of ['system', 'en', 'ja', 'zh-Hans', 'ko', 'es', 'fr', 'de', 'pt-BR', 'hi', 'id', 'vi', 'ar']) {
+    for (const uiLanguage of ['system', 'en', 'ja', 'zh-Hans', 'ko', 'es', 'fr', 'de', 'pt-BR']) {
       expect(parseSettingsPatch({ uiLanguage })).toEqual({ uiLanguage })
     }
-    expect(parseSettingsPatch({ uiLanguage: 'ru' })).toBeNull()
+    for (const uiLanguage of ['hi','id','vi','ar','ru']) expect(parseSettingsPatch({ uiLanguage })).toBeNull()
     expect(parseSettingsPatch({ uiLanguage: 'zh-Hant' })).toBeNull()
     expect(parseSettingsPatch({ processingMode: 'local', arbitraryPath: '/tmp/escape' })).toBeNull()
     expect(parseSettingsPatch({ uiLayout: { sidebarWidth: -1, sidebarVisible: true, rightWidth: 300, rightVisible: true } }))

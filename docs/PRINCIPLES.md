@@ -130,9 +130,9 @@ code・文書・UIはそれを投影する。edition別の分岐を表やコー�
 
 | レーン | ローカルモード | クラウドモード | 分離 |
 |---|---|---|---|
-| 聞く・相手ch | `stt-apple` session=`remote`(導入済みexact locale、内部の速報/精度優先Analyzerは独立) / 不成立時`whisper-server:8178` | 相手言語がApple対応なら同左の端末内選択。非対応/autoのみPersonal/BYOK=OpenAI Realtime STT(専用WS)、Commercial=relay `lane=remote`。不能時は端末内(S62/S69-2) | ✅ 専用helper session / cloud provider lane |
-| 聞く・自分ch | `stt-apple` session=`my`(保存済み`selfLanguage`のexact locale、内部構成は相手chと同じ) / 不成立時`whisper-server:8179` | selfLanguageがApple対応なら同左の端末内選択。非対応のみPersonal/BYOK=OpenAI Realtime STT(専用WS)、Commercial=relay `lane=my`。不能時は端末内(S62/S69-2) | ✅ 専用helper session / cloud provider lane |
-| 逐次通訳・STT | `whisper-server:8179`(**自分chと同一プロセス**。`speak/consecutive.ts`は`language:'auto'`で起動するためS62-1によりApple経路は使わない。exact locale化は未着手) | Personal/BYOK=OpenAI Realtime STT(Speak専用WS) / Commercial=relay mode=`consecutive`, `lane=my` / 非活性はローカル欄と同じ | ⚠️ Whisper縮退時のみ**共用**。下記の前提つき |
+| 聞く・相手ch | `stt-apple` session=`remote`、保存相手言語（未選択は自分言語） | 同じApple認識。Whisper/cloud STTへの切替なし | ✅ 専用session |
+| 聞く・自分ch | `stt-apple` session=`my`、保存自分言語 | 同じApple認識 | ✅ 専用session |
+| 逐次通訳・STT | 共通factoryのApple、保存自分言語。auto/Whisper共用を撤去 | 音声→音声通訳の既存Boost輸送は維持。段階pipelineのSTTはApple | ✅ Apple session。録音とidle-meは排他 |
 | 字幕翻訳 | `translate-apple` lane=`listen` | 端末内Apple MT(相手/自分別lane)。非対応言語のCommercial relay STTは付随`translation_result`を使う(S69-2) | ✅ S30-3 / S30-9 / S39 |
 | 逐次通訳・翻訳 | `translate-apple` lane=`speak` | Personal/BYOK=OpenAI Rewriter / Commercial=relay mode=`consecutive`, `translation_result(my)` | ✅ S30-9 / S39 |
 | 逐次通訳・音声合成 | `tts-apple`(AVSpeech) | Personal/BYOK=OpenAI TTS(キー無し→Apple) / Commercial=relay `audio_out(my)` | ✅ 別ヘルパー / relay response |
@@ -149,18 +149,7 @@ code・文書・UIはそれを投影する。edition別の分岐を表やコー�
 生成は遅延なので使わないレーンは無コスト。無操作 `config.appleFm.idleShutdownMs`(既定90秒)で
 畳み、`will-quit` で全レーンを停止する。
 
-**許容している共有と、その前提(T76監査で表の欠落として指摘され追記)**:
-逐次通訳の STT は自分ch と `whisper-server:8179` を**共用**している
-(`serverPool.ts` の `WhisperChannel = 'remote' | 'my'` に Speak 用のチャンネルが無く、
-`speak/consecutive.ts` が `channel:'my'` で起動する)。
-S32/S62以後この共有が残るのは**Whisper縮退経路だけ**で、
-クラウド活性時は各レーンが独立したWSセッションを張るため該当しない。
-
-- **前提**: `src/shared/micRouting.ts` の純関数が **recording と idle-me を排他に振り分ける**
-  ため、両者が同時に推論することが現状は無い。だから共用でも直列化事故が起きない
-- **この前提が消えたら分離が必要**。たとえば「逐次通訳中も自分chの常時ログを続ける」よう
-  仕様を変えたら、その瞬間に [AP-03](ANTIPATTERNS.md#ap-03) と同じ事故が起きる。
-  相手ch(8178)は無関係なので影響は自分側に閉じる
+**2026-09-14 OWNER裁定**: Whisperは将来対応。以前の逐次/my Whisper共有は現行の実行経路から撤去した。8言語共通factoryがAppleだけを生成する。保存済みCore 12 catalogは履歴互換のため保持し、新しい実行には現行8言語の制約を追加する。
 
 **残っている構造リスク(T71)**: 外部プロセスの起動が散在している——は**段階2(S33-2)で解消済み**
 (2026-08-15)。取得は `src/main/helperProcesses.ts` の単一マネージャに一元化し、宣言表

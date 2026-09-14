@@ -113,7 +113,7 @@ describe('OD-4 whisper model recovery presentation', () => {
         />
       </LanguagePreferencesProvider>
     )
-    expect(screen.getByText('音声認識モデルを準備中').closest('[role="status"]')).toBeVisible()
-    expect(screen.queryByText('翻訳エンジンを切替中…')).toBeNull()
+    expect(screen.queryByText('音声認識モデルを準備中')).toBeNull()
+    expect(screen.getByText('翻訳エンジンを切替中…')).toBeVisible()
   })
 })

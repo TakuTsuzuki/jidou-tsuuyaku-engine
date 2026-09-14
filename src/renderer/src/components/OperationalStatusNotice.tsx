@@ -1,7 +1,5 @@
 import { uiText } from '@shared/uiLanguage'
 import type { AppStatus, UiLanguage } from '@shared/types'
-import { SttRecoveryBanner } from './SttRecoveryBanner'
-import { whisperModelPresentation } from '@shared/whisperModelStatus'
 import { useUiLanguage } from '../language/UiLanguageProvider'
 import { operationalNoticeText } from '@shared/uiMessages'
 
@@ -22,25 +20,12 @@ export function userFacingStatusMessage(message: string | undefined, language: U
 }
 
 export function OperationalStatusNotice({
-  status,
-  onRetryWhisperModel
+  status
 }: {
   status: AppStatus | null
-  onRetryWhisperModel: () => void
+  onRetryWhisperModel?: () => void
 }): React.JSX.Element | null {
   const uiLanguage = useUiLanguage()
-  const whisper = whisperModelPresentation(
-    status?.whisperModelState ?? { kind: 'idle' },
-    { meetingActive: status?.listening === true, language: uiLanguage.language }
-  )
-  if (whisper.message) {
-    return (
-      <div className="operational-status-notice is-actionable">
-        <SttRecoveryBanner presentation={whisper} onRetry={onRetryWhisperModel} />
-      </div>
-    )
-  }
-
   const typedNotice = status?.notice
   const message = typedNotice
     ? operationalNoticeText(typedNotice.messageId, uiLanguage.language)

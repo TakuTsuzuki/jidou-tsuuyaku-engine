@@ -29,6 +29,7 @@ export interface LiveInterpreterCallbacks {
 }
 
 export interface LiveInterpreterOptions {
+  sourceLang: Lang
   targetLang: Lang
   context: string
   /** S8-15: 出力音声の話者(openai-stream TTSのvoice。未指定=config既定) */

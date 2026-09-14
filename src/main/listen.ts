@@ -930,7 +930,7 @@ export class ListenPipeline {
     this.sendStatus({ recordingEnabled: false })
   }
 
-  private langs: ListenOptions = { meetingLang: 'auto', myLang: 'ja' }
+  private langs: ListenOptions = { meetingLang: 'ja', myLang: 'ja' }
 
   /** R13: 過去会議から蒸留したプロファイル(Listen開始時にロード)。S2-11でターゲット別に注入 */
   private loadedProfile: ReturnType<typeof loadProfile> | null = null
@@ -1607,12 +1607,12 @@ export class ListenPipeline {
   }
 
   private async startRemoteSession(forceLocal = false): Promise<string> {
-    // S32-1: クラウドSTT失敗時のwhisper縮退はユーザーへ通知する(黙って品質が変わらない)
+    // S32-1: 認識は全モード共通のApple SpeechAnalyzer。失敗時も別エンジンへ切り替えない
     const provider = createListenStt({
       diarize: true,
       notify: (m) => this.announceMessage(m),
       cloudProvider: this.cloudSttProvider,
-      // S52-2: クラウド強制縮退中は起動経路を問わずwhisperを選ぶ(既存のforceLocal継ぎ目へ合流)
+      // S52-2: クラウド強制縮退中もApple認識を維持する(既存のforceLocal継ぎ目へ合流)
       forceLocal: forceLocal || this.cloudSttForcedLocal
     })
     const generation = ++this.remoteGeneration
@@ -1665,15 +1665,6 @@ export class ListenPipeline {
     const provider = createListenStt({
       notify: (m) => this.announceMessage(m),
       cloudProvider: this.cloudSttProvider,
-      // S64: AEC residualはrawマイクより小さい。自分レーンのWhisper縮退だけ
-      // 実音声A/Bで固定したVAD下限を使い、remote・Apple Speech・Speakは変えない。
-      localWhisper: {
-        ...config.localWhisper,
-        vad: {
-          ...config.localWhisper.vad,
-          absMinRms: config.listen.acousticEcho.meVadAbsMinRms
-        }
-      },
       // S52-2: 会議単位のクラウド強制縮退はmeレーンにも同様に効く
       forceLocal: forceLocal || this.cloudSttForcedLocal
     })

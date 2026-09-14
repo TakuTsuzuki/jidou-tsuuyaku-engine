@@ -811,10 +811,11 @@ describe('S13-1/R20: スレッド初期化', () => {
 })
 
 describe('S17-5: S-T segmentのListen/ContextStore合流', () => {
-  it('同一IDのpartialを即時IPC配信し、finalだけを議事録文脈に記録する', () => {
+  it('同一IDのpartialを即時IPC配信し、finalだけを議事録文脈に記録する', async () => {
     const send = vi.fn()
     const win = { webContents: { send } } as unknown as BrowserWindow
     const pipeline = new ListenPipeline(() => win)
+    await pipeline.setLangsLive({myLang:'ja',meetingLang:'en'})
 
     pipeline.addSpeakTranscript({
       id: 'st-me-test-0',

@@ -78,12 +78,20 @@ func makeTranscriber(localeIdentifier: String, fast: Bool = true) async -> Speec
 }
 
 @available(macOS 26.0, *)
-func prepare(localeIdentifier: String) async {
+func prepare(localeIdentifier: String, keepLocales: [String]?) async {
   let supported = await SpeechTranscriber.supportedLocales
   guard supported.contains(where: { localeMatches($0, identifier: localeIdentifier) }) else {
     fail("locale not supported: \(localeIdentifier)", code: 2)
   }
 
+  // Only this app's reservations are released; active and newly selected locales stay reserved.
+  if let keepLocales {
+    for locale in await AssetInventory.reservedLocales {
+      if !keepLocales.contains(where: { localeMatches(locale, identifier: $0) }) {
+        await AssetInventory.release(reservedLocale: locale)
+      }
+    }
+  }
   let transcriber = await makeTranscriber(localeIdentifier: localeIdentifier)
   do {
     if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
@@ -362,6 +370,7 @@ _ = sttAppleBehaviorMarker
 let semaphore = DispatchSemaphore(value: 0)
 Task {
   if #available(macOS 26.0, *) {
+    var keepLocales: [String]?
     var localeIdentifier: String?
     var controlFd: Int32?
     var inputFile: String?
@@ -373,6 +382,9 @@ Task {
       case "--locale":
         index += 1
         if index < arguments.count { localeIdentifier = arguments[index] }
+      case "--keep-locales":
+        index += 1
+        if index < arguments.count { keepLocales = arguments[index].split(separator: ",").map(String.init) }
       case "--control-fd":
         index += 1
         if index < arguments.count { controlFd = Int32(arguments[index]) }
@@ -395,7 +407,7 @@ Task {
       await probe(identifiers: Array(arguments.dropFirst()))
     case "prepare":
       guard let localeIdentifier else { fail("missing --locale", code: 64) }
-      await prepare(localeIdentifier: localeIdentifier)
+      await prepare(localeIdentifier: localeIdentifier, keepLocales: keepLocales)
     case "run":
       guard let localeIdentifier else { fail("missing --locale", code: 64) }
       await transcribe(

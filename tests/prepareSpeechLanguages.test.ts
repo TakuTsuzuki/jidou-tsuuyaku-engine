@@ -27,6 +27,7 @@ describe('S62-1 startup speech asset preparation', () => {
     const options = { locales: Object.fromEntries(Object.keys(states).map(l => [l, l])) } as AppleSpeechOptions
     await prepareSpeechLanguages(options, ['ja', 'vi', 'zh', 'ko', 'ko', 'de'])
     expect(calls).toEqual(['zh', 'ko'])
+    expect(speech.prepareAppleSpeechAsset).toHaveBeenCalledWith(options, 'zh', expect.arrayContaining(['ja', 'zh', 'ko']))
     await prepareSpeechLanguages(options, ['ja', 'vi', 'zh', 'ko', 'ko', 'de'])
     expect(calls).toEqual(['zh', 'ko', 'zh'])
   })

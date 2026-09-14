@@ -205,6 +205,17 @@ export class LanguagePreferencesService {
     try {
       const loaded = await this.options.store.load()
       if (loaded.kind === 'ready') {
+        if (!SELECTABLE_LANGUAGE_IDS.includes(loaded.preferences.selfLanguage as never) ||
+            (loaded.preferences.otherLanguage !== null && !SELECTABLE_LANGUAGE_IDS.includes(loaded.preferences.otherLanguage as never))) {
+          const next = { ...loaded.preferences,
+            selfLanguage: SELECTABLE_LANGUAGE_IDS.includes(loaded.preferences.selfLanguage as never)
+              ? loaded.preferences.selfLanguage : selectInitialPair(preferred, SELECTABLE_LANGUAGE_IDS).selfLanguage,
+            otherLanguage: null }
+          const saved = await this.safeSave(next, loaded.preferences.revision)
+          return this.publish(snapshot(saved.ok ? 'ready' : 'read_error', saved.ok ? saved.preferences : next,
+            saved.ok ? 'migration_review_required' : 'save_failed'))
+        }
+
         const currentV1Mtime = await this.options.store.latestV1Mtime()
         const fingerprint = loaded.preferences.v1MtimeAtMigration
         if (currentV1Mtime !== null && (fingerprint === null || currentV1Mtime > fingerprint)) {

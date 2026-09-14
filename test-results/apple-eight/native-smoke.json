@@ -1,0 +1,103 @@
+{
+  "scope": "public synthetic Apple recognition; not a semantic quality qualification",
+  "helper": "/Users/taku/自動通訳くん/engine/.worktrees/apple-eight-only/vendor/bin/stt-apple",
+  "results": [
+    {
+      "language": "ja",
+      "locale": "ja-JP",
+      "elapsedMs": 6015,
+      "eventCount": 31,
+      "finalCount": 1,
+      "complete": true,
+      "keys": [
+        "type",
+        "elapsedMs"
+      ]
+    },
+    {
+      "language": "en",
+      "locale": "en-US",
+      "elapsedMs": 4830,
+      "eventCount": 24,
+      "finalCount": 2,
+      "complete": true,
+      "keys": [
+        "elapsedMs",
+        "type"
+      ]
+    },
+    {
+      "language": "zh",
+      "locale": "zh-CN",
+      "elapsedMs": 5475,
+      "eventCount": 25,
+      "finalCount": 1,
+      "complete": true,
+      "keys": [
+        "elapsedMs",
+        "type"
+      ]
+    },
+    {
+      "language": "ko",
+      "locale": "ko-KR",
+      "elapsedMs": 4289,
+      "eventCount": 33,
+      "finalCount": 1,
+      "complete": true,
+      "keys": [
+        "type",
+        "elapsedMs"
+      ]
+    },
+    {
+      "language": "es",
+      "locale": "es-ES",
+      "elapsedMs": 5336,
+      "eventCount": 25,
+      "finalCount": 1,
+      "complete": true,
+      "keys": [
+        "type",
+        "elapsedMs"
+      ]
+    },
+    {
+      "language": "fr",
+      "locale": "fr-FR",
+      "elapsedMs": 5460,
+      "eventCount": 23,
+      "finalCount": 1,
+      "complete": true,
+      "keys": [
+        "elapsedMs",
+        "type"
+      ]
+    },
+    {
+      "language": "de",
+      "locale": "de-DE",
+      "elapsedMs": 6049,
+      "eventCount": 23,
+      "finalCount": 1,
+      "complete": true,
+      "keys": [
+        "type",
+        "elapsedMs"
+      ]
+    },
+    {
+      "language": "pt",
+      "locale": "pt-BR",
+      "elapsedMs": 7008,
+      "eventCount": 23,
+      "finalCount": 1,
+      "complete": true,
+      "keys": [
+        "type",
+        "elapsedMs"
+      ]
+    }
+  ],
+  "contentFieldsEmitted": 0
+}

@@ -1,3 +1,4 @@
+import { isSelectableLanguageId } from './coreLanguages'
 /**
  * S69-1: which processing route a language pair takes, and the one sentence the UI says about it.
  * Owner rulings 2026-09-12: per pair, pick the rational route by the benchmark (fast / cheap / good);
@@ -78,6 +79,9 @@ export function pairRoutePresentation(route: PairRoute, language: UiLanguage): P
  * Same language = no translation: always on-device.
  */
 export function pairRouteFacts(otherLanguage: string, selfLanguage: string): PairRouteFacts {
+  if (!isSelectableLanguageId(otherLanguage) || !isSelectableLanguageId(selfLanguage)) {
+    return { localCaptionsQualified: false, appleSpeechSupported: false, cloudQualified: false }
+  }
   if (otherLanguage === selfLanguage) return { localCaptionsQualified: true, appleSpeechSupported: appleSpeechSupports(otherLanguage), cloudQualified: true }
   const pairs = LANGUAGE_CAPABILITIES.pair_capabilities as readonly { source: string; target: string; mode: string; path: string; status: string }[]
   const cloudQualified = pairs.some((p) => p.source === otherLanguage && p.target === selfLanguage && p.mode === 'listen' &&

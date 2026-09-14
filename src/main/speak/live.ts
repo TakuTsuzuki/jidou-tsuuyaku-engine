@@ -31,6 +31,7 @@ export interface LiveInterpreterDeps {
   /** R12/R13: プロファイル+当会議ローリング文脈(コーディネータで合成) */
   buildContext(): string
   realtimeFactory?: RealtimeTranslationFactory
+  sourceLang(): Lang
   targetLang(): Lang
   /** S9-5: 受信翻訳音声の累計バイト数(コーディネータの公開カウンタ)へ加算 */
   addRtAudioBytes(byteLength: number): void
@@ -157,14 +158,14 @@ export class LiveInterpreter {
     this.createRealtimeSession()
   }
 
-  /** S16: 自前SimulEngine(whisper→逐語コミットLLM→ストリーミングTTS)のセッション。 */
+  /** S16: 自前SimulEngine(Apple SpeechAnalyzer→逐語コミットLLM→ストリーミングTTS)のセッション。 */
   private createSimulSession(): void {
     this.lastContext = this.deps.buildContext()
     let session: LiveInterpreterSession
     session = createSimulInterpreter(
       { llm: this.llm, processingMode: this.processingMode },
       // S8-15改: 声の設定項目は廃止(realtimeはAPI制約で声固定不可、simulはconfig既定voice)
-      { targetLang: this.deps.targetLang(), context: this.lastContext },
+      { sourceLang: this.deps.sourceLang(), targetLang: this.deps.targetLang(), context: this.lastContext },
       {
         onEvent: (ev) => {
           // S20-17(c): E2E失敗調査用(simulの無音はここでしか観測できない)

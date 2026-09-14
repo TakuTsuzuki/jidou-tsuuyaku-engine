@@ -75,6 +75,16 @@ class FakeRepository implements LanguagePreferencesRepository {
 }
 
 describe('Language Settings V2 Phase 3: hydrate and sticky initialization', () => {
+  it.each(['vi','id','hi','ar'] as const)('migrates deferred %s without silently starting a different pair', async language => {
+    const store = new FakeRepository()
+    store.loadResult = {kind:'ready',preferences:preferences({otherLanguage:language})}
+    const service = new LanguagePreferencesService({store,preferredSystemLanguages:['ja-JP']})
+    const result = await service.hydrate()
+    expect(result.preferences).toMatchObject({selfLanguage:'ja',otherLanguage:null,revision:2})
+    expect(result.issue).toBe('migration_review_required')
+    expect(result.selectableLanguages).not.toContain(language)
+  })
+
   it('hydrates once, persists a fresh OS-derived pair through save, and never exposes raw OS tags', async () => {
     const store = new FakeRepository()
     store.loadResult = { kind: 'fresh_candidate' }

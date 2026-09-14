@@ -1,3 +1,4 @@
+import { SELECTABLE_LANGUAGE_IDS } from './coreLanguages'
 import type { UiLanguage, UiLanguagePreference } from './types'
 import zh from './locales/zh-Hans.json'
 import ko from './locales/ko.json'
@@ -10,7 +11,7 @@ import id from './locales/id.json'
 import vi from './locales/vi.json'
 import ar from './locales/ar.json'
 
-export const UI_LANGUAGES = ['en', 'ja', 'zh-Hans', 'ko', 'es', 'fr', 'de', 'pt-BR', 'hi', 'id', 'vi', 'ar'] as const satisfies readonly UiLanguage[]
+export const UI_LANGUAGES: readonly UiLanguage[] = SELECTABLE_LANGUAGE_IDS
 export const UI_LANGUAGE_NAMES: Readonly<Record<UiLanguage, string>> = {
   en: 'English', ja: '日本語', 'zh-Hans': '简体中文', ko: '한국어', es: 'Español', fr: 'Français',
   de: 'Deutsch', 'pt-BR': 'Português (Brasil)', hi: 'हिन्दी', id: 'Bahasa Indonesia', vi: 'Tiếng Việt', ar: 'العربية'

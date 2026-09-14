@@ -81,7 +81,6 @@ billing.registerCommercialDeepLinks()
 
 app.whenReady().then(() => {
   lifecycleJournal?.recordReady()
-  audio.bootWhisperModel()
   billing.bootNotificationDedupe()
   ui.bootDockIcon()
   // S55 v2: safeStorage may wait indefinitely on a locked/stale Keychain ACL. Every edition

@@ -33,10 +33,6 @@
         "to": "vendor/drivers"
       },
       {
-        "from": "vendor/whisper.cpp/build/bin",
-        "to": "vendor/whisper.cpp/build/bin"
-      },
-      {
         "from": "data/models/speaker",
         "to": "data/models/speaker"
       },

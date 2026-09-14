@@ -26,7 +26,7 @@ describe('Language Settings V2 Phase 1: exact language boundary', () => {
   it('defines exact unique Core-12 as the qualified release-selectable set', () => {
     expect(CORE_LANGUAGE_IDS).toEqual(EXPECTED_CORE)
     expect(new Set(CORE_LANGUAGE_IDS).size).toBe(12)
-    expect(SELECTABLE_LANGUAGE_IDS).toEqual(EXPECTED_CORE)
+    expect(SELECTABLE_LANGUAGE_IDS).toEqual(EXPECTED_CORE.slice(0, 8))
     expect(SELECTABLE_LANGUAGE_IDS.every((id) => CORE_LANGUAGE_IDS.includes(id))).toBe(true)
     expect(SELECTABLE_LANGUAGE_IDS).toContain('en')
   })

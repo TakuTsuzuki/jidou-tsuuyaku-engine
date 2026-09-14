@@ -5,7 +5,6 @@ cd "$(dirname "$0")/.."
 export JIDO_EDITION=personal
 export CSC_IDENTITY_AUTO_DISCOVERY=false
 
-node scripts/materialize-whisper-release-assets.mjs
 node scripts/materialize-speaker-release-assets.mjs
 node scripts/materialize-ninjamic-pkg.mjs
 node scripts/build-required-native-helpers.mjs
