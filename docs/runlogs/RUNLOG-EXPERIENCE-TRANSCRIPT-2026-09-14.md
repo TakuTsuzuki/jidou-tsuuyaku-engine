@@ -140,3 +140,6 @@ Personal/Commercialのcompile buildは両方成功した。UI外観変更・音�
 `build-personal-final.log`、`build-commercial-final.log`（前述ローカルログディレクトリ）。
 worktreeでの`npm run check:docs`は合成ルートの参照漏れと既存server違反、pricing checkerの親パス解決で失敗した。
 そのため統合後の実ルートでも正本checkerを実行する。これらを本変更のテスト成功に読み替えない。
+
+実装commit `b38b26e` をmain作業ツリーのmasterへfast-forward統合した。
+統合後も固定4テストのSHA一致を確認した。正本の文書checkerは既存server側6件のみで失敗し、追加違反はなかった。
