@@ -129,7 +129,7 @@ const noteMeetingInputLevel = (rms: number): void => meetingIdle?.observeInputLe
  *
  * Owns the ListenPipeline / SpeakController construction and their cross wiring,
  * the system-audio tap lifecycle (S40-1), the WebRTC AEC session (S64), the
- * MicSessionController (S33-4a), the whisper model manager (S32-5), NinjaMic
+ * MicSessionController (S33-4a), Apple speech asset readiness (S62), NinjaMic
  * self-test state, the Language Settings V2 runtime wiring (LanguageRuntime
  * Coordinator + safe switch boundary), the feature-start gate
  * (`prepareFeatureStart`, published to compositionState for Billing's Listen lane),

@@ -1,0 +1,86 @@
+{
+  "scope": "public synthetic remote audio through real capture/AEC; not long-meeting or semantic qualification",
+  "releaseGate": "RED",
+  "contentFieldsEmitted": 0,
+  "asarSha256": "7f1b00910b2d4e19f4e79c14bdb36ae51e4aae4f44b0b68a60365c69529272d3",
+  "visibleLanguages": [
+    "en",
+    "ja",
+    "zh-Hans",
+    "ko",
+    "es",
+    "fr",
+    "de",
+    "pt-BR"
+  ],
+  "migratedPreferences": {
+    "otherLanguage": null,
+    "revision": 2,
+    "schemaVersion": 2,
+    "selfLanguage": "ja",
+    "selfLanguageSource": "user",
+    "v1MtimeAtMigration": null
+  },
+  "appleChildren": 2,
+  "whisperChildren": 0,
+  "capture": {
+    "status": {
+      "listening": true,
+      "sttReady": true,
+      "recordingEnabled": false
+    },
+    "listenFlow": {
+      "remote": {
+        "ingestFrames": 353,
+        "sttConsumed": 353,
+        "journalDropped": 0,
+        "finalsEmitted": 4
+      },
+      "me": {
+        "ingestFrames": 334,
+        "sttConsumed": 334,
+        "journalDropped": 0,
+        "finalsEmitted": 0
+      }
+    },
+    "acousticEcho": {
+      "remoteInput": 353,
+      "remoteActive": 163,
+      "micInput": 335,
+      "rawMicActive": 206,
+      "processed": 334,
+      "processedActive": 156,
+      "rawFallback": 0,
+      "lateOrInvalid": 0,
+      "referenceMatched": 334,
+      "referenceMissing": 0,
+      "timelineResets": 0,
+      "helperStarts": 1
+    }
+  },
+  "events": {
+    "remoteFinal": 4,
+    "translationDone": 12
+  },
+  "modelDirectoryCreated": false,
+  "outcome": "passed",
+  "usageByStage": [
+    {
+      "stage": "startup",
+      "seconds": 4.137,
+      "familyCpuPercent": 33.285843195552346,
+      "sharedServiceCpuPercentLowerBound": 0.07601822576748228,
+      "maxUnreadableServices": 5,
+      "peakFamilyRssBytes": 800178176
+    },
+    {
+      "stage": "playback",
+      "seconds": 19.950999999999997,
+      "familyCpuPercent": 14.59780211016992,
+      "sharedServiceCpuPercentLowerBound": 6.488316585634803,
+      "maxUnreadableServices": 5,
+      "peakFamilyRssBytes": 868057088
+    }
+  ],
+  "observerError": null
+}

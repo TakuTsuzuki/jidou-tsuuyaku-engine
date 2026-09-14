@@ -3,7 +3,7 @@ id: engine/runlog-kanary-live-stt-gap-2026-09-04
 type: review
 status: active
 tags: [audio, stt, translate, ui]
-updated: 2026-09-11
+updated: 2026-09-14
 ---
 
 # RUNLOG — Kanary型ローカル字幕との性能差と再設計
@@ -1436,3 +1436,59 @@ source `39121a975da643452b2b2eec60f246fc3c32a1e4` の署名済みPersonal試作�
 
 
 検証: 追加・関連82テストと型検査PASS。全体はsandbox外で304 files中302 PASS、2965 tests PASS/7 skip/2 timeout。timeoutのlistenSessionBoundary・recordingOptInを今回の3ファイルとmaxWorkers=2で再実行し5 files/89 tests PASS。準備対象条件を故意に変更する変異でテストFAILを確認し復元。root文書checkerは変更前からserver所有の4件(type report 2件、BUILD-PLAN anchor 2件)でFAIL。worktree checkerのlink farm/pricing相対path起因の追加エラーはroot実行で切り分けた。アプリの再配布・再起動とCPU98%の再現/解消認定はこの確認範囲に含めない。
+
+
+### 2026-09-14 CPU98%報告の実機切り分け（対処実装とは分離）
+
+OWNER指示により、今回の到達点は原因特定と必要な比較実験。通常アプリへのCPU修正・入替は実施しない。着手しかけたモデル読込バッファ再利用案は作業treeから取り下げ、未適用patchへ退避した。診断用worktreeは`codex/cpu-language-bench`。通常appのASAR SHAは引き続き`9f9a671d69fb31ac586594e0328e8836243014f3acd633819a728ecc840f84e0`（source39121a9）である。
+
+**確認した原因・経緯**
+
+1. 日英改善の主要因はc4cf20fのApple SpeechAnalyzer選択修正、924bd94のApple優先とWhisper準備の需要時実行。後者はWhisperの1.6GBモデル全体検証を廃止したのではなく、起動時から初回Whisper要求時へ移した。ベトナム語は当該端末のApple SpeechAnalyzer非対応なので共通Whisper経路に入り、全体検証と大モデル推論が実際に発生する。前回の共通推論最適化がviだけ欠落した証拠はなく、旧ビルドへの逆戻りでもない。
+2. **開始時の本体CPUスパイク**を旧版・検証用再ビルドの双方で再現した。旧版main PID69018は開始区間平均104.12%・約1秒間隔の最大133.32%、再ビルドmain PID73362も最大116.06%。100%=1core。V8 CPU profileで`WhisperModelManager.sha256File → Hash.update`約904ms、`ReadStream._read → allocUnsafeSlow → createUnsafeArrayBuffer`約1413msを採取した。現行mainでcreateReadStreamを使うのはモデル全体検証だけ。profileは計測負荷を加えるため、その所要時間を非計測runと直接比較しない。これは開始時負荷の確認であり、通訳中ずっとCPU98%という現象は今回の短時間テストでは再現していない。
+3. **通訳中の負荷差**はWhisper実行の有無と関連する。再ビルド同一appで日越60秒はapp一式CPU平均21.13%・GPUサンプル中央値88%、日英60秒はCPU13.39%・GPU中央値37%。日越main自身は平均4.27%（最大8.84%）、whisper-serverは平均7.24%（最大20.78%）。GPU値はMac全体の瞬間サンプルで、app専用使用率や時間積分ではない。
+4. **翻訳エラーは別件**。最初の比較用buildに開発用swiftcで生成したtranslate-appleが混入し、埋込source SHAを欠いてpackaged lineage検査が拒否した。これは調査側のbuild作成ミス。実際の検査関数に旧版・不整合版・正規helper再生成版を与え、順に許可・`binary lacks embedded source SHA-256`拒否・許可を確認した。例外は`classifyTranslationFailure`のadapter-failedへ入り、UIで「The translation engine did not respond」となる。不整合版はtranslationDone=0のため性能比較から除外。正規再生成版の日越は翻訳完了30件、日英63件。元の通常appにはこのhelper不整合はない。
+
+**原因を確認するための単独実験**
+
+モデル検証は製品を変更せず、同じ実モデルに対して現行stream方式と1MB再利用buffer方式をNode20で交互順に各3回実行。全6回とも既定SHAと一致。CPU時間中央値は1171.535ms→896.343ms（23.5%減）、経過時間中央値938.547ms→903.678ms。この実験はバッファ確保の余分なCPU消費を確認するもので、Electron実機全体の改善率ではない。全体hashのCPU計算約0.9秒は残るため、これだけでCPU98%の根治と判定しない。
+
+さらに通常appを停止したまま、同じWhisper native binary・large-v3-turbo・8 threads/lane・追加言語確率解析なし・温度fallbackありで、公開合成vi/id音声の推論あり/なしを交互に実行した。専用port18178/18179、他processのportを奪わず、自分のserverだけ終了した。
+
+| 区間 | GPU中央値（Mac全体） | ベトナム語推論時間中央値 | 完了件数 vi/id |
+|---|---:|---:|---:|
+| 停止1 | 35.5% | — | 0/0 |
+| 片側1 | 67.0% | 633ms | 22/0 |
+| 停止2 | 35.0% | — | 0/0 |
+| 両側 | 39.0% | 1378.5ms | 14/14 |
+| 停止3 | 33.5% | — | 0/0 |
+| 片側2 | 63.5% | 593ms | 22/0 |
+| 停止4 | 32.5% | — | 0/0 |
+
+推論on/offでGPU負荷が上下し、同じvi音声が両側実行中だけ約2倍遅くなり、片側へ戻すと回復する。論理的に独立したprocess/queueでも端末資源を共有するため、独立レーンという構造だけで速度が保たれるとは言えない。両側区間のGPU中央値は低いため、二倍化の直接原因をGPU計算飽和だけと断定しない。GPU/memory帯域/driver schedulingのどれが支配的かは未分離。単体server CPUは片側平均9.2〜9.5%、両側各7.0〜7.1%、idle各約0.4%。こちらでもwhisper-server CPU98%は再現しなかった。これは推論単体の比較で、アプリの独立2話者同時通訳・翻訳品質の合格証拠ではない。
+
+**未確定・除外・対処の扱い**
+
+- OWNERの最初の98%がどのprocess名・どの時点だったかは未照合（確認質問済み）。今回再現したapp本体の開始時スパイクと同一事象だったとはまだ断定しない。
+- 両側WhisperのアプリPCM注入試験は20秒以内にsttReadyとならず失敗。正常動作の性能結果として採用しない。その後の単独native実験では両serverが準備完了し、両言語とも推論完了した。
+- 旧版ASARを展開した試行はhelper source配置不足、viを拒否する旧診断HTTP一覧、引数省略による違う言語/providerという測定不備があり除外。診断HTTPのCore 12対応は隔離tree内だけの計測準備で、通常appへ適用しない。
+- 最初の比較用helper不整合を正規build手順で解消したことと、元のCPU問題を解決したことを混同しない。再ビルドでCPUスパイクもWhisper負荷も残った。
+- 次の対処判断は別工程。候補は検証の読込割当削減/実行場所・再検証条件の検討と、Whisperの資源予算・推論頻度・モデル選定。モデル小型化・頻度低下は精度/遅延との交換条件があるため、この診断では採用も既定値変更もしない。
+
+本文・音声を含まない実測JSON、CPU profile、検査結果、独立hash比較scriptは`test-results/runtime-audio/cpu-language-20260914/`へ保存。実アプリ試験は公開合成音声のsystem tap/physical mic/AECを通し、独立した近端話者・Boost音声出力を含まない。実機profileは終了時削除し、通常userData・通常appは保持。CPU修正実装および性能qualificationは未実施。
+
+記録後のroot文書検査はserver所有文書のtype/status/anchor不備6件でFAIL（本追記を指す違反0）。専用Whisperポート18178/18179は終了後listenerなしを確認。
+
+
+### 2026-09-14 OWNER決定: Apple 8言語限定へ実装を統一
+
+OWNERがWhisperを将来対応へ戻すと決定したため、現行の選択言語をen/ja/zh-Hans/ko/es/fr/de/pt-BRへ限定。実装commitはca7a92d（先行onedari変更を保持して主ブランチへ統合）。Core 12 IDは履歴・既存wire互換に残す。vi/id/hi/arを含む保存ペアは対応する自言語を保ち相手未選択へ移行し、選び直しを表示する。
+
+Listen両レーン・逐次の端末内STT・同時SourceTrackerは共通Apple factoryへ明示languageを渡す。Local/Boost共通で8言語を検査し、旧JIDO_STT_ENGINE=localWhisperでもWhisperへ変更しない。Apple失敗時も別エンジンへ縮退しない。モデル起動準備、全量hash/download、モデル再試行UI、配布Whisper binaryを外した。将来用Whisper実装・診断コードは残す。初回と選択変更時はApple音声資産を準備し、自アプリの不要なlocale予約を解放する（使用中と新選択は保持）。
+
+**実測**: `scripts/experiments/apple-stt-smoke.ts`で8言語すべての実機accurate finalとcompleteを確認。音声は公開の合成文を使用し、一時WAV/PCMは削除。`test-results/apple-eight/native-smoke.json`は本文を含まない。`scripts/e2e/apple-eight-packaged.ts`は旧vi設定→相手未選択、UI8選択肢、ja/enで実capture/AEC、Apple子プロセス2・Whisper0、remote final4・翻訳done15、モデルdirectory未生成を確認した（`test-results/apple-eight/packaged.json`/PNG）。約20秒playback区間のapp family平均CPU16.01%、OS共有serviceは別集計で下限6.77%。全言語品質・長時間安定性やCPU98%全原因の解消認定ではない。近端独立話者がないため自声認識の品質証明にも使わない。画面に音声入力警告が残ったが、両レーン投入・AEC処理・字幕翻訳は実際に進行した。
+
+**検査**: 作業tree全体305 filesで303 PASS、2971 tests PASS/7 skip/2 timeout。タイムアウト2ファイルは無負荷で27 tests PASS。型検査・canonical native helper lineage・ad-hoc deep strict署名PASS。旧所有者コーパスgateはWhisper前提なのでApple版の品質証拠として流用せず、公開release gateはREDのまま。root文書checkerはserver所有の既存6違反でFAIL（report語彙4、BUILD-PLAN anchor2）。
+
+
+**統合後の最終確認**: 主ブランチで全306 files / 2974 tests PASS、7 skip（maxWorkers=4）、型検査PASS。正規native helperを主ブランチから再生成し、最終ASAR `7f1b00910b2d4e19f4e79c14bdb36ae51e4aae4f44b0b68a60365c69529272d3` で同じpackaged E2Eを再実行してPASS。最終記録は上記JSON/PNGへ更新した。remote final4・translation done12、Apple子2/Whisper0、約20秒再生のapp family平均CPU14.60%、OS共有service下限6.49%。この数値は単一プロセスCPU98%の全条件解消を意味しない。今回の実装worktreeは統合・証跡移管後に削除した。
