@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { InferenceScheduler, type InferenceJob } from '../src/main/pipeline/stt/scheduler'
+import { InferenceScheduler, type InferenceJob } from '../experimental/whisper/scheduler'
 
 function job(id: string, isFinal: boolean, extra?: Partial<InferenceJob>): InferenceJob {
   return {

@@ -6,12 +6,6 @@ import {
 } from './pipeline/appleFm'
 import { AppleTranslator } from './pipeline/translate/appleMt'
 import { AppleTts } from './pipeline/tts/appleTts'
-import {
-  ensureServer,
-  stopAllServers,
-  type WhisperChannel,
-  type WhisperPoolConfig
-} from './pipeline/stt/serverPool'
 import { AppleSpeechStt, type AppleSpeechOptions } from './pipeline/stt/appleSpeech'
 import type { SttProvider, SttSession } from './pipeline/stt/SttProvider'
 import { startSystemTap, type SystemTapHandle } from './pipeline/capture/systemTap'
@@ -102,19 +96,6 @@ export const HELPER_PROCESS_DECLARATIONS: readonly HelperProcessDeclaration[] = 
     helper: 'stt-apple(SpeechAnalyzerのch別ストリーミングセッション+readiness probe)',
     ownership: 'session',
     acquisition: 'createAppleSpeechProvider'
-  },
-  {
-    module: 'main/pipeline/stt/serverPool.ts',
-    helper: 'whisper-server(ch別常駐)+ lsofポート所有者検出(instance)',
-    ownership: 'channel-registry',
-    acquisition: 'ensureWhisperServer',
-    shared: {
-      shared: true,
-      reason:
-        '逐次通訳STTは自分chのwhisper:8179を共用する(speak/consecutive.tsがchannel:my)。' +
-        'recordingとidle-meが同時に推論しないため直列化事故にならない',
-      guardedBy: 'micRouting(recordingとidle-meを排他に振り分ける純関数。PRINCIPLES CORE-1)'
-    }
   },
   {
     module: 'main/pipeline/capture/systemTap.ts',
@@ -279,18 +260,6 @@ export function getTtsLane(lane: AppleTtsLane): AppleTts {
   const tts = new AppleTts(config.appleTts)
   ttsLanes.set(lane, tts)
   return tts
-}
-
-// ---------------------------------------------------------------------------
-// チャンネル登録簿(whisper-server。実体の登録簿はserverPool.tsのポート別Map)
-// ---------------------------------------------------------------------------
-
-/** whisperサーバの取得。channel必須・既定値なし(S1-9のch別プロセスを型で強制) */
-export function ensureWhisperServer(
-  cfg: WhisperPoolConfig,
-  channel: WhisperChannel
-): Promise<number> {
-  return ensureServer(cfg, channel)
 }
 
 // ---------------------------------------------------------------------------
@@ -576,7 +545,7 @@ export function removeLegacyAudioAggregate(): Promise<void> {
 // ---------------------------------------------------------------------------
 
 /**
- * 登録簿系(FMレーン・翻訳レーン・TTSレーン・whisperサーバ)の全プロセスを畳む。
+ * 登録簿系(FMレーン・翻訳レーン・TTSレーン)の全プロセスを畳む。
  * 旧: index.tsが disposeAppleFmClients() と stopWhisperServer() を個別に呼んでいた。
  * セッション系はstopTrackedSessions()が別途担う(呼び出し位置が異なるため分ける:
  * 登録簿系はwill-quit冒頭、セッション系はguardedQuitのcleanup末尾の安全網)。
@@ -589,5 +558,4 @@ export function disposeAllHelperProcesses(): void {
   mtLanes.clear()
   for (const tts of ttsLanes.values()) tts.dispose()
   ttsLanes.clear()
-  stopAllServers()
 }

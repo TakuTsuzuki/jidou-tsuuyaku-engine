@@ -1,3 +1,4 @@
+import { whisperConfig } from '../../experimental/whisper/config'
 /** Known public speech, live-paced through the actual production STT adapters. */
 import { execFileSync } from 'node:child_process'
 import { createServer } from 'node:net'
@@ -9,8 +10,8 @@ import { createHash } from 'node:crypto'
 import { parseWavPcm16 } from '../../src/shared/wav'
 import { config } from '../../src/main/config'
 import { AppleSpeechStt } from '../../src/main/pipeline/stt/appleSpeech'
-import { LocalWhisperStt } from '../../src/main/pipeline/stt/localWhisper'
-import { stopAllServers } from '../../src/main/pipeline/stt/serverPool'
+import { LocalWhisperStt } from '../../experimental/whisper/localWhisper'
+import { stopAllServers } from '../../experimental/whisper/serverPool'
 import type { SttProvider } from '../../src/main/pipeline/stt/SttProvider'
 
 import { cases, gradeSpeech } from './local-speech-quality-cases'
@@ -27,13 +28,13 @@ async function main():Promise<void> {
   const scratch=mkdtempSync(join(tmpdir(),'jido-speech-quality-'))
   const ports={remote:await freePort(),my:await freePort()}
   const providers:SttProvider[]=[new AppleSpeechStt({...config.appleStt,isPackaged:true}),
-    new LocalWhisperStt({...config.localWhisper,ports,allowPortTakeover:false})]
+    new LocalWhisperStt({...whisperConfig,ports,allowPortTakeover:false})]
     .filter(provider=>!process.env.JIDO_QUALITY_PROVIDER||provider.name===process.env.JIDO_QUALITY_PROVIDER)
   if(!providers.length)throw new Error('unknown qualification provider')
   const sha=(bytes:Buffer)=>createHash('sha256').update(bytes).digest('hex')
   const artifacts={appleHelperSha256:sha(readFileSync(config.appleStt.helperBin)),
-    whisperModelSha256:sha(readFileSync(config.localWhisper.modelPath)),
-    whisperBinarySha256:sha(readFileSync(config.localWhisper.serverBin)),threads:config.localWhisper.threads}
+    whisperModelSha256:sha(readFileSync(whisperConfig.modelPath)),
+    whisperBinarySha256:sha(readFileSync(whisperConfig.serverBin)),threads:whisperConfig.threads}
   const results:unknown[]=[]
   let failed=false
   try {

@@ -1,4 +1,5 @@
 #!/usr/bin/env npx tsx
+import { whisperConfig } from '../../experimental/whisper/config'
 // OWNER同意済みローカル診断WAVを、内容を出力せずAEC+製品VADへ再生する。
 // raw/processed音声はメモリ内だけ。標準出力はhash・frame数・発話窓数に限定する。
 import { createHash } from 'node:crypto'
@@ -69,13 +70,13 @@ function sha(bytes: Buffer): string {
 }
 
 function countAcceptedWindows(frames: Buffer[]): number {
-  const vad = { ...config.localWhisper.vad, absMinRms: config.listen.acousticEcho.meVadAbsMinRms }
+  const vad = { ...whisperConfig.vad, absMinRms: config.listen.acousticEcho.meVadAbsMinRms }
   let state = initialVadState(vad)
   let utteranceSamples = 0
   let voicedSamples = 0
   let accepted = 0
   const finish = (): void => {
-    if (voicedSamples >= 16_000 * config.localWhisper.minUtteranceSec) accepted += 1
+    if (voicedSamples >= 16_000 * whisperConfig.minUtteranceSec) accepted += 1
     utteranceSamples = 0
     voicedSamples = 0
   }
@@ -90,7 +91,7 @@ function countAcceptedWindows(frames: Buffer[]): number {
       if (result.voiced) voicedSamples += samples.length
     }
     if (result.edge === 'end') finish()
-    else if (state.inSpeech && utteranceSamples / 16_000 >= config.localWhisper.maxUtteranceSec) {
+    else if (state.inSpeech && utteranceSamples / 16_000 >= whisperConfig.maxUtteranceSec) {
       finish()
     }
   }

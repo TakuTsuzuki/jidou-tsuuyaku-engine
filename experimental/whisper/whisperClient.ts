@@ -1,6 +1,6 @@
 import { normalizeLang } from '@shared/langs'
 import type { WhisperChannel, WhisperPoolConfig } from './serverPool'
-import { ensureWhisperServer } from '../../helperProcesses'
+import { ensureServer as ensureWhisperServer } from './serverPool'
 
 export interface WhisperInferResult {
   text: string

@@ -1,3 +1,4 @@
+import { whisperConfig } from '../experimental/whisper/config'
 /**
  * LocalWhisperStt の結合テスト(Electron不要)。S1-3/S1-5 の検証手段(docs/SPECS.md)。
  * テスト音声を自動合成し、50msフレームで疑似リアルタイム投入して partial/final を表示する。
@@ -5,7 +6,7 @@
  */
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { LocalWhisperStt, stopWhisperServer } from '../src/main/pipeline/stt/localWhisper'
+import { LocalWhisperStt, stopWhisperServer } from '../experimental/whisper/localWhisper'
 import { config } from '../src/main/config'
 import { PCM_FRAME_BYTES, PCM_SAMPLE_RATE } from '../src/shared/pcm'
 import { ensureFixture, readPcm16 } from './lib/fixtures'
@@ -20,7 +21,7 @@ async function main(): Promise<void> {
   )
   const pcm = readPcm16(wavPath)
 
-  const provider = new LocalWhisperStt(config.localWhisper)
+  const provider = new LocalWhisperStt(whisperConfig)
 
   console.log('starting whisper-server...')
   const t0 = Date.now()

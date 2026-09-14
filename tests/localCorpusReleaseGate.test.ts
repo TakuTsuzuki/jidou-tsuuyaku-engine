@@ -1,3 +1,4 @@
+import { whisperConfig } from '../experimental/whisper/config'
 import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { spawn, spawnSync } from 'node:child_process'
 import { EventEmitter } from 'node:events'
@@ -5,18 +6,14 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  OWNER_CORPUS_ENV_KEYS,
-  ownerCorpusArguments
-} from '../scripts/owner-local-corpus-gate.mjs'
-import {
   assertWhisperReplayModel,
   readWhisperReplayEvidence,
   sha256
 } from '../scripts/local-corpus-replay-lib'
 import { config } from '../src/main/config'
-import { WHISPER_MODEL_SHA256 } from '../src/main/pipeline/stt/WhisperModelManager'
-import { ensureServer, stopAllServers } from '../src/main/pipeline/stt/serverPool'
-import { inferWav } from '../src/main/pipeline/stt/whisperClient'
+import { WHISPER_MODEL_SHA256 } from '../experimental/whisper/WhisperModelManager'
+import { ensureServer, stopAllServers } from '../experimental/whisper/serverPool'
+import { inferWav } from '../experimental/whisper/whisperClient'
 
 vi.mock('node:child_process', async (importOriginal) => ({
   ...await importOriginal<typeof import('node:child_process')>(),
@@ -40,43 +37,15 @@ afterEach(() => {
 })
 
 describe('S63 owner local corpus release gate', () => {
-  it('全入力が揃わないrelease実行をREDにする', () => {
-    expect(ownerCorpusArguments({})).toEqual({
-      ok: false,
-      reasonCode: 'owner_local_corpus_environment_missing'
-    })
-    expect(OWNER_CORPUS_ENV_KEYS).toHaveLength(7)
-
+  it('旧Whisper環境を渡しても現行Appleの品質保証に流用せず、起動前にREDにする', () => {
     const completed = spawnSync(process.execPath, ['scripts/owner-local-corpus-gate.mjs'], {
-      cwd: resolve('.'),
-      env: { PATH: process.env.PATH ?? '' },
-      encoding: 'utf8'
+      cwd: resolve('.'), env: { PATH: process.env.PATH ?? '', JIDO_LOCAL_WHISPER_BIN: process.execPath,
+        JIDO_LOCAL_WHISPER_MODEL: '/should-not-be-read' }, encoding: 'utf8'
     })
     expect(completed.status).toBe(1)
-    expect(JSON.parse(completed.stdout)).toMatchObject({
-      status: 'RED', reasonCode: 'owner_local_corpus_environment_missing',
-      whisper: null,
-      contentFieldsEmitted: 0, externalTransmissions: 0
-    })
-  })
-
-  it('実音声・実Whisper・実translation helperをowner-release引数へ閉じる', () => {
-    const environment = Object.fromEntries(
-      OWNER_CORPUS_ENV_KEYS.map((key, index) => [key, `/private/local/${index}`])
-    )
-    expect(ownerCorpusArguments(environment)).toEqual({
-      ok: true,
-      args: [
-        '--profile', 'owner-release',
-        '--workspace-root', '/private/local/0',
-        '--corpus-root', '/private/local/1',
-        '--manifest', '/private/local/2',
-        '--aec-bin', '/private/local/3',
-        '--whisper-bin', '/private/local/4',
-        '--whisper-model', '/private/local/5',
-        '--translate-bin', '/private/local/6'
-      ]
-    })
+    expect(JSON.parse(completed.stdout)).toMatchObject({ status: 'RED',
+      reasonCode: 'apple_owner_corpus_qualification_pending', whisper: null,
+      contentFieldsEmitted: 0, externalTransmissions: 0 })
   })
 
   it('配布buildとartifact factoryの実経路だけが同じgateを通る', () => {
@@ -91,7 +60,7 @@ describe('S63 owner local corpus release gate', () => {
   it('モデル名ではなく実bytesをhashし、path・label・任意fieldを出力しない', async () => {
     const { root, model } = modelFixture()
     const cfg = {
-      ...config.localWhisper, threads: 3, label: 'private label', prompt: 'private text'
+      ...whisperConfig, threads: 3, label: 'private label', prompt: 'private text'
     }
     const first = await readWhisperReplayEvidence(model, cfg)
     expect(first).toEqual({
@@ -100,9 +69,9 @@ describe('S63 owner local corpus release gate', () => {
     })
     expect(JSON.stringify(first)).not.toContain(root)
     writeFileSync(model, 'different model bytes')
-    expect((await readWhisperReplayEvidence(model, config.localWhisper)).modelSha256)
+    expect((await readWhisperReplayEvidence(model, whisperConfig)).modelSha256)
       .toBe(sha256('different model bytes'))
-    await expect(readWhisperReplayEvidence(join(root, 'absent'), config.localWhisper))
+    await expect(readWhisperReplayEvidence(join(root, 'absent'), whisperConfig))
       .rejects.toMatchObject({ code: 'whisper_model_unreadable' })
   })
 
@@ -115,7 +84,7 @@ describe('S63 owner local corpus release gate', () => {
 
   it('記録するdecoder設定は実server引数と推論requestに一致する', async () => {
     const { model } = modelFixture()
-    const cfg = { ...config.localWhisper, modelPath: model, threads: 3, allowPortTakeover: false }
+    const cfg = { ...whisperConfig, modelPath: model, threads: 3, allowPortTakeover: false }
     const evidence = await readWhisperReplayEvidence(model, cfg)
     const child = Object.assign(new EventEmitter(), {
       stderr: new EventEmitter(), kill: vi.fn(), exitCode: null, signalCode: null
@@ -162,7 +131,7 @@ describe('S63 owner local corpus release gate', () => {
         status: 'RED', profile, manifestSha256: null, scenarios: [],
         whisper: {
           modelSha256: sha256('synthetic model bytes'),
-          decoder: { threads: config.localWhisper.threads, beamSize: 1, temperature: 0, temperatureFallback: true, noLanguageProbabilities: true }
+          decoder: { threads: whisperConfig.threads, beamSize: 1, temperature: 0, temperatureFallback: true, noLanguageProbabilities: true }
         },
         contentFieldsEmitted: 0, externalTransmissions: 0
       })

@@ -10,7 +10,7 @@ import {
   WhisperModelManager,
   resolveWhisperModelPath,
   type WhisperModelDownloadState
-} from '../src/main/pipeline/stt/WhisperModelManager'
+} from '../experimental/whisper/WhisperModelManager'
 import { startRecordingCore } from '../src/main/audio/startRecordingCore'
 import type { AppStatus } from '../src/shared/types'
 

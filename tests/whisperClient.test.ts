@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 
-const helper = vi.hoisted(() => ({ ensureWhisperServer: vi.fn(async () => 8178) }))
-vi.mock('../src/main/helperProcesses', () => helper)
+const helper = vi.hoisted(() => ({ ensureServer: vi.fn(async () => 8178) }))
+vi.mock('../experimental/whisper/serverPool', () => helper)
 
-import { inferWav } from '../src/main/pipeline/stt/whisperClient'
+import { inferWav } from '../experimental/whisper/whisperClient'
 
 describe('S1-5 whisper inference deadline', () => {
   it.each(['ja', 'en', 'zh', 'ko', 'es', 'fr', 'de', 'pt', 'hi', 'id', 'vi', 'ar', 'auto'].flatMap(language =>
@@ -31,7 +31,7 @@ describe('S1-5 whisper inference deadline', () => {
       }
     } finally {
       vi.unstubAllGlobals()
-      helper.ensureWhisperServer.mockClear()
+      helper.ensureServer.mockClear()
     }
   })
   it('hung fetchをabortし、既存の1回再起動/retry経路で復旧する', async () => {
@@ -51,7 +51,7 @@ describe('S1-5 whisper inference deadline', () => {
     }, 'remote', new Uint8Array([1, 2]), 'auto')).resolves.toEqual({
       text: ' recovered ', lang: 'en'
     })
-    expect(helper.ensureWhisperServer).toHaveBeenCalledOnce()
+    expect(helper.ensureServer).toHaveBeenCalledOnce()
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(fetchMock.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal)
     vi.unstubAllGlobals()

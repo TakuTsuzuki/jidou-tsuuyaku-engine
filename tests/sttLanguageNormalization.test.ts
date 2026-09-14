@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { OpenAiSttEventMapper } from '../src/main/pipeline/stt/openaiSpeech'
-import { mapWhisperResponse } from '../src/main/pipeline/stt/whisperClient'
+import { mapWhisperResponse } from '../experimental/whisper/whisperClient'
 import { gateSttEvent } from '@shared/langs'
 
 describe('S1-4/S1-6/S1-8 STT provider境界の言語正規化', () => {

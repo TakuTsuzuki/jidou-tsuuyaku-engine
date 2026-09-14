@@ -1,3 +1,4 @@
+import { whisperConfig } from '../experimental/whisper/config'
 /**
  * S16系の実地デバッグ用: 録音済みマイクWAV(16k mono PCM16)を同時通訳S-Tレーン相当の
  * テキスト経路(StreamingWhisperSession→SourceTracker)へオフライン再生する再現ハーネス。
@@ -17,8 +18,8 @@
  * 注意: devアプリ稼働中でも安全なよう、whisper-serverは別ポート(18178/18179)で起動する。
  */
 import { readFileSync } from 'node:fs'
-import { LocalWhisperStt } from '../src/main/pipeline/stt/localWhisper'
-import { stopAllServers } from '../src/main/pipeline/stt/serverPool'
+import { LocalWhisperStt } from '../experimental/whisper/localWhisper'
+import { stopAllServers } from '../experimental/whisper/serverPool'
 import { SourceTracker } from '../src/main/pipeline/simul/SourceTracker'
 import { config } from '../src/main/config'
 
@@ -75,8 +76,8 @@ async function main(): Promise<void> {
     (teardownAtSec !== null ? ` teardown@${teardownAtSec}s gap=${gapSec}s` : ''))
 
   const stt = new LocalWhisperStt({
-    ...config.localWhisper,
-    ...config.speak.simul.stt,
+    ...whisperConfig,
+    partialIntervalMs: 300,
     // devアプリ(8178/8179)と衝突しない専用ポート
     ports: { remote: 18_178, my: 18_179 }
   })

@@ -1,3 +1,5 @@
+// @ts-ignore JavaScript build policy is shared with the Personal export.
+import { currentSpeechBoundary } from './scripts/current-speech-boundary.mjs'
 import { relative, resolve } from 'node:path'
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 import react from '@vitejs/plugin-react'
@@ -34,7 +36,7 @@ function personalBundleGuard(role: 'main' | 'preload' | 'renderer'): Plugin {
 
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin(), personalBundleGuard('main')],
+    plugins: [currentSpeechBoundary(), externalizeDepsPlugin(), personalBundleGuard('main')],
     resolve: { alias: aliases },
     build: {
       rollupOptions: {
@@ -44,11 +46,11 @@ export default defineConfig({
     }
   },
   preload: {
-    plugins: [externalizeDepsPlugin(), personalBundleGuard('preload')],
+    plugins: [currentSpeechBoundary(), externalizeDepsPlugin(), personalBundleGuard('preload')],
     resolve: { alias: aliases }
   },
   renderer: {
-    plugins: [react(), personalBundleGuard('renderer')],
+    plugins: [currentSpeechBoundary(), react(), personalBundleGuard('renderer')],
     resolve: { alias: aliases }
   }
 })

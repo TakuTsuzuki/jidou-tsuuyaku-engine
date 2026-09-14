@@ -1,3 +1,4 @@
+import { whisperConfig } from '../../experimental/whisper/config'
 // STTエンジン品質比較ベンチ — ローカル(whisper.cpp / Apple SpeechAnalyzer)vs クラウド(OpenAI)
 // クラウドSTTを品質最優先の主経路にし失敗時ローカル縮退する構成の判断材料として、
 // CER・初回partial ms・final到達msを実測する(雛形: stt-bench-apple.ts / S27-6)。
@@ -18,9 +19,9 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { homedir } from 'node:os'
 import { config as loadDotenv } from 'dotenv'
-import { LocalWhisperStt } from '../../src/main/pipeline/stt/localWhisper'
+import { LocalWhisperStt } from '../../experimental/whisper/localWhisper'
 import type { SttProvider } from '../../src/main/pipeline/stt/SttProvider'
-import { stopAllServers } from '../../src/main/pipeline/stt/serverPool'
+import { stopAllServers } from '../../experimental/whisper/serverPool'
 import { config } from '../../src/main/config'
 import { cer } from '../../src/shared/textMetrics'
 
@@ -186,7 +187,7 @@ async function main(): Promise<void> {
 
   // 1. ローカル whisper.cpp(ベンチ専用ポート)
   const whisper = new LocalWhisperStt({
-    ...config.localWhisper,
+    ...whisperConfig,
     ports: { remote: 18178, my: 18179 }
   })
   engines.push({

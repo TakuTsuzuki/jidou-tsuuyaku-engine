@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
-import type { SttProvider, SttSession, SttSessionOptions } from './SttProvider'
+import type { SttProvider, SttSession, SttSessionOptions } from '../../src/main/pipeline/stt/SttProvider'
 import { stopAllServers } from './serverPool'
-import { ensureWhisperServer } from '../../helperProcesses'
+import { ensureServer as ensureWhisperServer } from './serverPool'
 import { StreamingWhisperSession, type StreamingSessionConfig } from './streamingSession'
 
 /** パラメータは config.localWhisper に集約(不変条件「ハードコード禁止」)。 */

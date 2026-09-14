@@ -44,7 +44,7 @@ const PERSONAL_SCRIPT_EXACT = new Set([
   'scripts/check-ninjamic-release.mjs',
   'scripts/check-required-native-helpers.mjs',
   'scripts/check-speaker-release-assets.mjs',
-  'scripts/check-whisper-release-assets.mjs',
+  'scripts/current-speech-boundary.mjs',
   'scripts/debug-companion.ts',
   'scripts/dev-clean.sh',
   'scripts/download-models.sh',
@@ -54,15 +54,11 @@ const PERSONAL_SCRIPT_EXACT = new Set([
   'scripts/install-git-hooks.mjs',
   'scripts/materialize-ninjamic-pkg.mjs',
   'scripts/materialize-speaker-release-assets.mjs',
-  'scripts/materialize-whisper-release-assets.mjs',
   'scripts/ninjamic-diagnostics.swift',
   'scripts/preflight-dist.sh',
   'scripts/rebuild-native-audio-aec.mjs',
-  'scripts/simul-replay.ts',
   'scripts/speaker-embed-helper.cjs',
   'scripts/speaker-release-assets-lib.mjs',
-  'scripts/test-listen-local.ts',
-  'scripts/test-local-stack.ts',
   'scripts/test-tap.ts',
   'scripts/test-translate-local.ts',
   'scripts/stt-apple.swift',
@@ -72,7 +68,6 @@ const PERSONAL_SCRIPT_EXACT = new Set([
   'scripts/tts-apple.swift',
   'scripts/verify-entitlements.sh',
   'scripts/verify-personal-billing.mjs',
-  'scripts/whisper-release-assets-lib.mjs'
 ])
 
 // Keep the Personal export closed over exactly the checked-in AEC build inputs.
@@ -243,8 +238,6 @@ export function createPersonalPackage(source) {
     'hooks:install': 'node scripts/install-git-hooks.mjs',
     'setup:models': source.scripts?.['setup:models'],
     'preflight:dist': source.scripts?.['preflight:dist'],
-    'test:listen': source.scripts?.['test:listen'],
-    'test:listen:local': source.scripts?.['test:listen:local'],
     'test:tap': source.scripts?.['test:tap'],
     'test:translate': source.scripts?.['test:translate']
   }

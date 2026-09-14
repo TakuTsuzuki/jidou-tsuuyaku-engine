@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
-# ローカルSTT・話者分離モデルの取得。
-# 保存先の単一ソースは src/main/config.ts(localWhisper.modelPath / diarize.modelPath)。
-# シェル単体で実行できるようURLは重複しているため、変更時はconfig.tsと同時に更新する。
-#
-# OD-4: Whisperは製品初回起動でuserDataへ自動取得し、.appには同梱しない。
-# このscriptのWhisper取得はCLI/E2E/ベンチ用。話者モデルだけがextraResources対象。
+# 現行製品の話者分離モデルのみ取得。Apple認識資産はアプリがOSへ準備を依頼する。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p data/models data/models/speaker
@@ -19,10 +14,6 @@ fetch() {
   mv "$dest.part" "$dest"
   echo "done: $dest"
 }
-
-# whisper large-v3-turbo(STT)
-fetch data/models/ggml-large-v3-turbo.bin \
-  "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin"
 
 # 3D-Speaker ERes2NetV2(話者埋め込み, R16/S10)。無いと話者分離が常にS?へ自己デグレードする
 fetch data/models/speaker/eres2netv2_zh.onnx \

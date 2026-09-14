@@ -1774,7 +1774,7 @@ export class ListenPipeline {
     if (b.failures >= 4 && !this.retryStrugglingNotified) {
       this.retryStrugglingNotified = true
       this.announceMessage(
-        '⚠ STTの自動復帰に連続して失敗しています(再試行を継続中)。回復しない場合はwhisperモデルとサーバーの状態をご確認ください'
+        '⚠ STTの自動復帰に連続して失敗しています(再試行を継続中)。回復しない場合は設定からApple音声認識の言語データとマイク権限をご確認ください'
       )
     }
   }
@@ -3132,7 +3132,6 @@ function newBackoff(): RestartBackoff {
 
 /** UI表示用のSTTエンジン名(モデル名・ラベルは config に集約) */
 function sttEngineLabel(providerName: string): string {
-  if (providerName === 'local-whisper') return config.localWhisper.label
   if (providerName === 'apple-speech') return config.appleStt.label
   if (providerName === 'openai-realtime-stt') return config.openaiStt.label
   return providerName

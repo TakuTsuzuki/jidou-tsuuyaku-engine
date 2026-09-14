@@ -38,7 +38,6 @@ vi.mock('../src/main/config', () => ({
 import { OpenAiStreamTts } from '../src/main/pipeline/tts/openaiStream'
 import { CartesiaStreamTts } from '../src/main/pipeline/tts/cartesia'
 import { TtsScheduler } from '../src/main/pipeline/simul/TtsScheduler'
-import { ensureServer, stopAllServers, type WhisperPoolConfig } from '../src/main/pipeline/stt/serverPool'
 import { MeetingRecorder } from '../src/main/pipeline/capture/recorder'
 
 function deferred<T>() {
@@ -58,7 +57,7 @@ function speechResponse(sample: number) {
 }
 
 beforeEach(() => { vi.clearAllMocks(); fakes.sockets.length = 0 })
-afterEach(() => { stopAllServers(); vi.unstubAllGlobals() })
+afterEach(() => { vi.unstubAllGlobals() })
 
 describe('S16 / CORE-1: a flushed TTS stream still owns unfinished work', () => {
   it('keeps utterance audio in source order when the second synthesis is faster', async () => {
@@ -118,44 +117,6 @@ describe('S16 / CORE-1: a flushed TTS stream still owns unfinished work', () => 
       expect(fakes.sockets).toHaveLength(2)
       expect(onError).toHaveBeenCalledTimes(1)
     } finally { scheduler.close() }
-  })
-})
-
-describe('S1-9 / CORE-1: Whisper startup remains owned until ready or cancelled', () => {
-  const cfg: WhisperPoolConfig = {
-    serverBin: '/synthetic/whisper-server', modelPath: '/synthetic/model', threads: 1,
-    ports: { remote: 18798, my: 18799 }, inferenceTimeoutMs: 100, allowPortTakeover: false
-  }
-  function child() {
-    return Object.assign(new EventEmitter(), {
-      stderr: new EventEmitter(), exitCode: null, signalCode: null, kill: vi.fn(() => true)
-    })
-  }
-
-  it('shares one startup for simultaneous requests on the same lane', async () => {
-    const a = deferred<Response>()
-    const b = deferred<Response>()
-    vi.stubGlobal('fetch', vi.fn().mockReturnValueOnce(a.promise).mockReturnValueOnce(b.promise)
-      .mockResolvedValue(new Response('ready')))
-    fakes.spawn.mockImplementation(child)
-    const first = ensureServer(cfg, 'my')
-    const second = ensureServer(cfg, 'my')
-    a.reject(new Error('not listening'))
-    b.reject(new Error('not listening'))
-    await Promise.all([first, second])
-    expect(fakes.spawn).toHaveBeenCalledTimes(1)
-  })
-
-  it('does not spawn from an old readiness probe after shutdown', async () => {
-    const probe = deferred<Response>()
-    vi.stubGlobal('fetch', vi.fn().mockReturnValueOnce(probe.promise)
-      .mockResolvedValue(new Response('ready')))
-    fakes.spawn.mockImplementation(child)
-    const starting = ensureServer(cfg, 'remote')
-    stopAllServers()
-    probe.reject(new Error('not listening'))
-    await Promise.allSettled([starting])
-    expect(fakes.spawn).not.toHaveBeenCalled()
   })
 })
 

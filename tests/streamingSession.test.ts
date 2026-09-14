@@ -10,7 +10,7 @@ const inferCalls: Array<{
   resolve: (r: { text: string; lang?: string }) => void
 }> = []
 let immediateInference = false
-vi.mock('../src/main/pipeline/stt/whisperClient', () => ({
+vi.mock('../experimental/whisper/whisperClient', () => ({
   inferWav: (_cfg: unknown, channel: unknown, wav: Uint8Array, language: string) =>
     new Promise((resolve) => {
       inferCalls.push({ wavBytes: wav.byteLength, wav: Buffer.from(wav), language, channel, resolve })
@@ -18,8 +18,8 @@ vi.mock('../src/main/pipeline/stt/whisperClient', () => ({
     })
 }))
 
-import { StreamingWhisperSession, type StreamingSessionConfig } from '../src/main/pipeline/stt/streamingSession'
-import { InferenceScheduler } from '../src/main/pipeline/stt/scheduler'
+import { StreamingWhisperSession, type StreamingSessionConfig } from '../experimental/whisper/streamingSession'
+import { InferenceScheduler } from '../experimental/whisper/scheduler'
 import * as wavCodec from '../src/shared/wav'
 
 const SAMPLE_RATE = 16_000

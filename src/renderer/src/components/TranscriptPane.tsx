@@ -102,7 +102,7 @@ export function TranscriptPane({
               ? t('選択した発話者の発言はまだありません。', 'There is no speech from the selected participant yet.')
               : listening
                 ? t('聞き取り中です。音声を検出すると文字起こしがここに表示されます。最初の認識には数秒かかることがあります。', 'Listening. Speech will appear here after it is detected; the first result may take a few seconds.')
-                : t('「● 開始」で聞き取りを始めます。相手の発話は自動で言語判定され、訳＋原文で流れます。', 'Press “● Start” to begin. Speech appears as translation + original by default.')}
+                : t('「● 開始」で聞き取りを始めます。選択した言語で認識し、訳＋原文で表示します。', 'Press “● Start” to begin. Speech appears as translation + original by default.')}
           </p>
         )}
         {visibleSegments.map((segment) => (

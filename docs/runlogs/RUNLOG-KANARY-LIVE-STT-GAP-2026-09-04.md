@@ -1494,3 +1494,36 @@ Listen両レーン・逐次の端末内STT・同時SourceTrackerは共通Apple f
 **統合後の最終確認**: 主ブランチで全306 files / 2974 tests PASS、7 skip（maxWorkers=4）、型検査PASS。正規native helperを主ブランチから再生成し、最終ASAR `7f1b00910b2d4e19f4e79c14bdb36ae51e4aae4f44b0b68a60365c69529272d3` で同じpackaged E2Eを再実行してPASS。最終記録は上記JSON/PNGへ更新した。remote final4・translation done12、Apple子2/Whisper0、約20秒再生のapp family平均CPU14.60%、OS共有service下限6.49%。この数値は単一プロセスCPU98%の全条件解消を意味しない。今回の実装worktreeは統合・証跡移管後に削除した。
 
 **通常起動版への反映**: `/Applications/自動通訳くん.app`を最終ASARへ入替、deep strict署名を再確認し通常起動した（PID49649、起動後単点CPU0.0%、Whisper serverなし）。旧版は`/var/folders/8l/31f8kc397n56z4g0sjl9y9k40000gn/T/jido-before-apple-eight-w61uukpk/自動通訳くん.app`へ退避。利用者のuserData・過去会議は削除していない。通常起動では録音や会議を開始していない。公開配布認定の変更ではない。
+
+### 2026-09-14 独立監査: Whisper残存の除去と配布境界
+
+OWNER依頼で、実装を担当していない別エージェント`independent_whisper_audit`へ独立監査を依頼した。対象は現行文字起こしへのWhisper実行、失敗時縮退、retry、環境変数、モデル取得、UI、通常build、Personal source kit、導入artifact。外部の人間や監査法人による認定ではない。
+
+初回所見: 通常STTからWhisperを起動する経路は確認されなかったが、SetupGuideのruntime summaryはApple稼働でもWhisper、Boost時はOpenAI→Whisper縮退と表示し、Listen再試行4回失敗時の案内もWhisperを指した（P2）。親調査ではdefault `setup:models`が1.6GBモデルを取得し、Personal source kitがWhisperスクリプトを輸出、main helperの終了処理にserverPool依存が残ることを確認した。これらを残したままUI/実装全体の完了とは判定しない。
+
+修正: 推論・server pool・scheduler・モデル取得・設定を`experimental/whisper/`へ移動し、main helperの取得/終了依存を削除。defaultモデル取得は話者埋め込みのみ、default `test:listen`はApple8実機smoke、旧実験コマンドは`future:whisper:*`に分離した。Personal source kitは将来用実装・取得スクリプトを含めない。再監査で輸出対象のproviderLifetimeテストだけがexperimentalに依存すると指摘され、Whisper部分をfuture専用テストへ切り出して閉包を修復した。旧Whisperモデル・履歴は削除していない。
+
+現行経路と構造解析:
+
+```text
+会議/逐次local/Simul文字起こし → 共通factory → language引数検査 → Apple
+                                          ↑                         │
+                                          └──── retry ───────────────┘
+旧model-retry IPC → no-op
+開発setup:models → 話者モデルのみ
+将来用コマンド → experimental/whisper → Whisper（製品へimport不可）
+```
+
+再試行の閉路はAppleへ戻るだけで、Whisperへ切り替わる辺はない。モデルの既存ファイルを持っていてもmainに取得・推論writerは存在しない。Boostの従来Realtime音声→音声通訳は別機能であり、Whisper fallbackではない。
+
+```text
+Personal/Commercial/source-kit compile → moduleParsed境界 → experimental依存なら失敗
+通常packaging → assembled Resources検査 → Whisper/ggml資産なら失敗
+監査済みapp.asar + Resources → deep strict署名検査 → Applicationsへ同一SHA配置
+```
+
+currentSpeechBoundaryは単なる文字列検索テストではなく実rollupで正常entryと推移的experimental importの負例を実行。資産検査はApple/話者ファイルを通し、Whisper binaryとggml modelを拒否する。Personal kitは独立監査が実際のexport対象465ファイルの依存を調べた。旧Whisperコーパスの合格は現行Apple品質を証明しないため、通常owner release gateはWhisperを起動せず`apple_owner_corpus_qualification_pending`でREDを返す。品質閾値を下げたり公開配布をGREENにしていない。
+
+最終検証: 全308 files、2975 tests PASS、7 skip、typecheck PASS。独立監査は関連テスト、build/resourceの正負例、export閉包、owner gate非起動を再確認しsourceを受入。さらに`/tmp/jido-apple-audited/mac-arm64/自動通訳くん.app`の実体を独立確認し、Apple専用factory/8言語制限あり、旧model retry空、Whisper推論・取得・server起動/終了・旧overrideなし、誤Whisper案内なし、ResourcesのWhisper/ggmlなし、deep strict署名PASSと報告した。今回の混入防止は完了判定。最終ASAR SHA256は`17f7c51ea7e875d3f885877c8baf5bd2f99e3a80cb34b35dc7e193d4f82ac842`。Appleの長時間・全言語品質の公開認定は別途REDのまま。
+
+通常アプリはCUAで会議停止中を確認して終了し、上記監査済みSHAへ入替、配置後deep strict署名とSHA一致を検査。旧版退避先は`/var/folders/8l/31f8kc397n56z4g0sjl9y9k40000gn/T/jido-before-whisper-audit-0g25m84h/自動通訳くん.app`。root文書検査は既存server所有6違反のためFAIL（今回変更外）。

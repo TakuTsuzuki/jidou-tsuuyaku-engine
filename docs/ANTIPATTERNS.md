@@ -2731,3 +2731,11 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **修正**: 言語選択、保存設定の移行、実行factory、機能開始判定、初回資産準備、モデルUI、配布resourceを一緒に変更する。全STT入口で同じApple providerに明示言語を渡し、失敗してもWhisperへ切り替えない。Core 12 IDは過去履歴の互換性に残す。
 **同性質の箇所**: Listen両レーン、逐次通訳の端末内文字起こし、同時通訳のSourceTracker、Local/Boost共通の8言語制約。Apple資産予約は使用中・新選択の言語を残し、不要な自アプリ予約を解放する。
 **検証**: appleOnlyPolicy/sttFailOpen/cloudSttS39は旧環境変数・Apple失敗でもWhisper非起動を検証。apple-stt-smokeは8言語の実機accurate final、apple-eight-packagedは旧vi設定の移行・UI8選択肢・両側Apple・実音声字幕翻訳を検証する。長時間の品質認定は別である。
+
+
+## AP-85 STT実行だけを止めても診断UI・開発取得・ソース配布が旧エンジンを参照する
+
+**症状**: Apple限定化後もセットアップ画面と再試行失敗案内がWhisperを指し、`setup:models`は1.6GBモデルを取得した。Personal sourceの全src許可とhelper終了処理にも旧依存が残った。独立監査で検出。
+**修正**: 将来用推論・取得・設定を`experimental/whisper/`へ分離し、mainからの依存を除去。currentSpeechBoundaryが実バンドルの推移的experimental importを拒否し、afterPackが組立資産を検査する。既定モデル取得は話者モデルだけ。UIは処理モードによらずApple認識を案内。
+**同性質の箇所**: Personal/CommercialとPersonal source kitのbuild・resources境界を共有。source kitに残すテストも将来用importを除き、旧WhisperコーパスPASSは現行認定へ流用しない。既存ユーザーのモデルファイルは削除しない。
+**検証**: currentSpeechBoundaryは実rollupのApple正例・推移的experimental負例と、ResourcesのApple/話者資産正例・Whisper/ggml負例を実行。独立監査が通常runtime、修正版source exportの依存閉包、配布artifactを再確認する。

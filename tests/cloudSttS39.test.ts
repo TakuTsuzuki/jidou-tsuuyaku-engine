@@ -25,7 +25,7 @@ vi.mock('../src/main/pipeline/stt/openaiSpeech', async (importOriginal) => {
   }
 })
 
-vi.mock('../src/main/pipeline/stt/localWhisper', () => ({
+vi.mock('../experimental/whisper/localWhisper', () => ({
   LocalWhisperStt: class {
     readonly name = 'local-whisper'
     start = whisperStart

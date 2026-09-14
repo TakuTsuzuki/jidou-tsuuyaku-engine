@@ -1,3 +1,4 @@
+import { whisperConfig } from '../../experimental/whisper/config'
 // retired: Apple STT撤去(2026-08-14 S32-3)。実声A/Bベンチでクラウド>whisper>Apple
 // (Appleは最下位+幻覚傾向)というユーザー決定により、appleSpeech.ts/stt-apple.swiftは
 // 撤去済み。このスクリプトは import 先が消えているため実行できない(ベンチ手法と
@@ -10,9 +11,9 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { AppleSpeechStt } from '../../src/main/pipeline/stt/appleSpeech'
-import { LocalWhisperStt } from '../../src/main/pipeline/stt/localWhisper'
+import { LocalWhisperStt } from '../../experimental/whisper/localWhisper'
 import type { SttProvider } from '../../src/main/pipeline/stt/SttProvider'
-import { stopAllServers } from '../../src/main/pipeline/stt/serverPool'
+import { stopAllServers } from '../../experimental/whisper/serverPool'
 import { config } from '../../src/main/config'
 import { cer } from '../../src/shared/textMetrics'
 
@@ -78,7 +79,7 @@ async function runOnce(provider: SttProvider, fixture: Fixture): Promise<RunResu
 async function main(): Promise<void> {
   const apple = new AppleSpeechStt(config.appleStt)
   const whisper = new LocalWhisperStt({
-    ...config.localWhisper,
+    ...whisperConfig,
     ports: { remote: 18178, my: 18179 }
   })
 

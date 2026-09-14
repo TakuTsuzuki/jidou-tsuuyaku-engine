@@ -1,3 +1,4 @@
+import { whisperConfig } from '../../experimental/whisper/config'
 import { execFile } from 'node:child_process'
 import { access, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
@@ -76,8 +77,8 @@ async function main(): Promise<void> {
 
   await Promise.all([
     access(wavPath),
-    access(config.localWhisper.serverBin.replace(/whisper-server$/, 'whisper-cli')),
-    access(config.localWhisper.modelPath)
+    access(whisperConfig.serverBin.replace(/whisper-server$/, 'whisper-cli')),
+    access(whisperConfig.modelPath)
   ])
 
   const sourcePcm = readPcm16Wav(await readFile(wavPath))
@@ -257,18 +258,18 @@ function pcm16ToWav(pcm: Buffer): Buffer {
 }
 
 async function transcribeJapanese(wavPath: string): Promise<string> {
-  const whisperCli = config.localWhisper.serverBin.replace(/whisper-server$/, 'whisper-cli')
+  const whisperCli = whisperConfig.serverBin.replace(/whisper-server$/, 'whisper-cli')
   const { stdout } = await execFileAsync(
     whisperCli,
     [
       '-m',
-      config.localWhisper.modelPath,
+      whisperConfig.modelPath,
       '-f',
       wavPath,
       '-l',
       'ja',
       '-t',
-      String(config.localWhisper.threads),
+      String(whisperConfig.threads),
       '--no-fallback',
       '--no-timestamps',
       '--no-prints'

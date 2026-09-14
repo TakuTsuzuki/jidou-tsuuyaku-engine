@@ -1,9 +1,8 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
-import { createWriteStream, existsSync, mkdirSync, mkdtempSync, symlinkSync, type WriteStream } from 'node:fs'
+import { createWriteStream, existsSync, mkdtempSync, type WriteStream } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { WHISPER_MODEL_FILENAME } from '../../../src/main/pipeline/stt/WhisperModelManager'
 
 const execFileAsync = promisify(execFile)
 
@@ -136,8 +135,6 @@ export async function startDevApp(
   // Pass isolation through argv; an inherited env value silently used the
   // owner's real history in an actual local run.
   const userData = mkdtempSync(join(tmpdir(), 'jido-e2e-'))
-  mkdirSync(join(userData, 'models'))
-  symlinkSync(join(root, 'data/models', WHISPER_MODEL_FILENAME), join(userData, 'models', WHISPER_MODEL_FILENAME))
   const child = spawn('npm', ['run', 'dev', '--', '--', `--user-data-dir=${userData}`], {
     cwd: root,
     env: { ...process.env, ...env },

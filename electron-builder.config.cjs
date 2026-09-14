@@ -35,6 +35,10 @@ if (customerCommercialArtifact) {
  * distributable an isolated output directory and unambiguous artifact name.
  */
 module.exports = {
+  afterPack: async context => {
+    const { assertCurrentSpeechResources } = await import('./scripts/current-speech-boundary.mjs')
+    await assertCurrentSpeechResources(context.appOutDir + '/自動通訳くん.app/Contents/Resources')
+  },
   ...baseBuild,
   // The Electron runtime is already installed by npm. Referencing it directly
   // keeps a local Personal build reproducible even when the builder download

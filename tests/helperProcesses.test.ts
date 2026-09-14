@@ -84,8 +84,8 @@ describe('S33-2 宣言表の完全性(child_process import元の機械検証)', 
 
   it('共有宣言(S33-1)はreasonとguardedByを必ず持つ', () => {
     const shared = HELPER_PROCESS_DECLARATIONS.filter((d) => d.shared)
-    // 現状の共有は1件だけ: 逐次通訳STTとwhisper:8179(serverPool)
-    expect(shared.map((d) => d.module)).toEqual(['main/pipeline/stt/serverPool.ts'])
+    // 現行Apple STTはレーンごとに独立したセッション。
+    expect(shared).toEqual([])
     for (const decl of shared) {
       expect(decl.shared?.shared).toBe(true)
       expect(decl.shared?.reason.length).toBeGreaterThan(0)

@@ -1,6 +1,6 @@
 import { uiText } from '@shared/uiLanguage'
 import type { AppStatus, UiLanguage } from './types'
-import { boostSelected, effectiveProcessingMode, processingPresentation } from './processingState'
+import { effectiveProcessingMode, processingPresentation } from './processingState'
 
 export type RuntimeSummaryState = 'ready' | 'standby' | 'degraded' | 'unavailable'
 
@@ -15,9 +15,6 @@ export interface AudioRuntimeSummary {
   translation: RuntimeSummaryItem
 }
 
-const isLocalWhisper = (engine: string): boolean => /whisper/iu.test(engine)
-const isOpenAiRealtime = (engine: string): boolean => /openai.*realtime|realtime.*transcription/iu.test(engine)
-
 /**
  * 設定値や導入済みassetではなく、選択中の処理モードと実provider状態から診断表示を作る。
  * cloudとlocalの説明をUI側で個別に組み立てないための単一境界。
@@ -26,17 +23,17 @@ export function audioRuntimeSummary(status: AppStatus | null, language: UiLangua
   const t = uiText.bind(null, language)
   const mode = status ? effectiveProcessingMode(status.processingState) : 'local'
   const listening = status?.listening === true
-  const engine = status?.sttEngine ?? '-'
+  const stt: RuntimeSummaryItem = {
+    state: listening ? (status?.sttReady ? 'ready' : 'unavailable') : 'standby',
+    title: 'Apple SpeechAnalyzer',
+    note: t('端末内で音声認識します。', 'Speech recognition runs on this Mac.')
+  }
 
   if (status?.processingState.kind === 'boost_degraded') {
     const processing = processingPresentation(status.processingState, language)
     const note = `${processing.status}。${processing.boostDetail}`
     return {
-      stt: {
-        state: 'degraded',
-        title: isLocalWhisper(engine) ? engine : t('ローカルWhisper', 'On-device Whisper'),
-        note
-      },
+      stt,
       translation: {
         state: 'degraded',
         title: t("macOS内蔵AI（Cloud縮退中）", "Built-in macOS AI (Cloud paused)"),
@@ -46,30 +43,6 @@ export function audioRuntimeSummary(status: AppStatus | null, language: UiLangua
   }
 
   if (mode === 'cloud') {
-    const cloudAvailable = status ? boostSelected(status.processingState) : false
-    const stt = listening && isLocalWhisper(engine)
-      ? {
-          state: 'degraded' as const,
-          title: t("ローカルWhisper（{0}）", "On-device Whisper ({0})", { 0: engine }),
-          note: t('クラウド音声認識へ接続できなかったため、ローカルWhisperへ縮退中です。', 'Cloud speech recognition is unavailable, so the app is using on-device Whisper.')
-        }
-      : listening && status?.sttReady && isOpenAiRealtime(engine)
-        ? {
-            state: 'ready' as const,
-            title: engine,
-            note: t('現在使用中のクラウド音声認識です。', 'Cloud speech recognition is currently active.')
-          }
-        : cloudAvailable
-          ? {
-              state: 'standby' as const,
-              title: 'OpenAI Realtime transcription',
-              note: t('会議開始時に接続します。接続できない場合のみローカルWhisperで継続します。', 'Connects when the meeting starts. If it cannot connect, the meeting continues with on-device Whisper.')
-            }
-          : {
-              state: 'degraded' as const,
-              title: t('ローカルWhisper', 'On-device Whisper'),
-              note: t('クラウド接続が利用できないため、ローカル音声認識で継続します。', 'Cloud access is unavailable, so speech recognition continues on-device.')
-            }
     return {
       stt,
       translation: {
@@ -83,11 +56,7 @@ export function audioRuntimeSummary(status: AppStatus | null, language: UiLangua
   }
 
   return {
-    stt: {
-      state: status?.listening && status.sttReady ? 'ready' : 'standby',
-      title: isLocalWhisper(engine) ? engine : t('ローカルWhisper', 'On-device Whisper'),
-      note: t('端末内で音声認識します。', 'Speech recognition runs on this Mac.')
-    },
+    stt,
     translation: {
       state: status?.translatorReady ? 'ready' : 'unavailable',
       title: t('macOS内蔵AI', 'Built-in macOS AI'),

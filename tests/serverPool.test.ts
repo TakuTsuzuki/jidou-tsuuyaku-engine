@@ -10,7 +10,7 @@ import {
   managedServerPid,
   stopAllServers,
   type WhisperPoolConfig
-} from '../src/main/pipeline/stt/serverPool'
+} from '../experimental/whisper/serverPool'
 
 /**
  * S1-5改2: 非所有whisper-serverの乗っ取り。

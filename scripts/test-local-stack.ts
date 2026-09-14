@@ -1,3 +1,4 @@
+import { whisperConfig } from '../experimental/whisper/config'
 /**
  * S30 local完結パイプラインの結合スモーク(Electron不要)。
  * Apple純正スタック(whisper STT+Apple Translation+Apple FM+Apple TTS)を実際に叩くため、
@@ -16,7 +17,7 @@ async function main(): Promise<void> {
   const { config } = await import('../src/main/config')
   const { getLlm } = await import('../src/main/pipeline/llm')
   const { LocalWhisperStt, stopWhisperServer } = await import(
-    '../src/main/pipeline/stt/localWhisper'
+    '../experimental/whisper/localWhisper'
   )
   const { AppleTranslator } = await import('../src/main/pipeline/translate/appleMt')
   const { AppleTts } = await import('../src/main/pipeline/tts/appleTts')
@@ -26,8 +27,8 @@ async function main(): Promise<void> {
   const appleTts = new AppleTts(config.appleTts)
   try {
     for (const [label, path] of [
-      ['whisper-server', config.localWhisper.serverBin],
-      ['whisper model', config.localWhisper.modelPath]
+      ['whisper-server', whisperConfig.serverBin],
+      ['whisper model', whisperConfig.modelPath]
     ] as const) {
       if (!existsSync(path)) throw new Error(`${label}がありません: ${path}\n先に npm run setup:models を実行してください`)
     }
@@ -66,7 +67,7 @@ async function main(): Promise<void> {
     )
     const pcm = readPcm16(wavPath)
     let finalText = ''
-    whisperSession = await new LocalWhisperStt(config.localWhisper).start({
+    whisperSession = await new LocalWhisperStt(whisperConfig).start({
       language: 'en',
       sampleRate: PCM_SAMPLE_RATE,
       channel: 'remote',

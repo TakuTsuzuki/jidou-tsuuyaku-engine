@@ -1,17 +1,19 @@
 #!/usr/bin/env tsx
+// Future Whisper research only. Its PASS does not qualify the current Apple release.
+import { whisperConfig } from '../experimental/whisper/config'
 import { createServer } from 'node:net'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import type { ChildProcess } from 'node:child_process'
 import { config } from '../src/main/config'
-import { LocalWhisperStt } from '../src/main/pipeline/stt/localWhisper'
+import { LocalWhisperStt } from '../experimental/whisper/localWhisper'
 import {
   managedServerProcess,
   managedServerPid,
   stopAllServers,
   type WhisperPoolConfig
-} from '../src/main/pipeline/stt/serverPool'
+} from '../experimental/whisper/serverPool'
 import { AppleTranslator, type AppleMtAttemptTiming } from '../src/main/pipeline/translate/appleMt'
 import type { Lang } from '../src/shared/types'
 import {
@@ -228,7 +230,7 @@ function syntheticMetrics(): readonly ScenarioReport[] {
       aecDroppedFrames: 0,
       aecProcessingLatencyMs: 0,
       legacySaturatedSamples: 0,
-      meVadAbsMinRms: config.localWhisper.vad.absMinRms,
+      meVadAbsMinRms: whisperConfig.vad.absMinRms,
       maxCadenceDriftMs: 0,
       clockSkewMs: 0,
       droppedFrames: 0,
@@ -307,7 +309,7 @@ async function runActualScenario(input: {
   micEntry: CorpusFileEntry
   aecBin: string
   meVadAbsMinRms: number
-  sttConfig: WhisperPoolConfig & typeof config.localWhisper
+  sttConfig: WhisperPoolConfig & typeof whisperConfig
   remoteTranslator: AppleTranslator
   meTranslator: AppleTranslator
   ownedProcesses: Set<ChildProcess>
@@ -509,7 +511,7 @@ async function runLocal(cli: Cli, whisper: WhisperReplayEvidence): Promise<Repla
   const [remotePort, myPort] = await Promise.all([freeLoopbackPort(), freeLoopbackPort()])
   if (remotePort === myPort) throw new ReplayRuntimeError('private_port_collision')
   const sttConfig = {
-    ...config.localWhisper,
+    ...whisperConfig,
     serverBin: resolve(cli.whisperBin!),
     modelPath: resolve(cli.whisperModel!),
     ports: { remote: remotePort, my: myPort },
@@ -665,7 +667,7 @@ async function main(): Promise<void> {
       return
     }
     // rawコーパス読込・port確保・helper起動より先にreleaseの実モデルを照合する。
-    whisper = await readWhisperReplayEvidence(resolve(cli.whisperModel!), config.localWhisper)
+    whisper = await readWhisperReplayEvidence(resolve(cli.whisperModel!), whisperConfig)
     assertWhisperReplayModel(cli.profile, whisper.modelSha256)
     output(await runLocal(cli, whisper))
   } catch (error) {

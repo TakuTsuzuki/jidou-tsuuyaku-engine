@@ -36,8 +36,8 @@ describe('S6-7 / S32 音声セットアップ表示', () => {
   it('クラウド待機中はOpenAI Realtimeを主経路と表示し、Whisperをフォールバックと説明する', () => {
     render(<SetupGuideModal status={cloudStatus} onClose={vi.fn()} />)
 
-    expect(screen.getByText(/OpenAI Realtime transcription/)).toBeVisible()
-    expect(screen.getByText(/接続できない場合のみローカルWhisper/)).toBeVisible()
+    expect(screen.getByText(/Apple SpeechAnalyzer/)).toBeVisible()
+    expect(screen.queryByText(/Whisper/)).toBeNull()
     expect(screen.queryByText(/Whisper\(音声認識\)/)).toBeNull()
   })
 

@@ -41,7 +41,7 @@ npm run build
 npm run preflight:dist -- --edition=personal --bundle-only
 ```
 
-完全な`.app`の生成には、Gitに含めていないwhisper.cpp、話者埋め込みモデル、NinjaMicの正規入力が必要です。
+完全な`.app`の生成には、Gitに含めていない話者埋め込みモデル、NinjaMicの正規入力が必要です。
 利用用アプリは管理者から別途受け取り、ソース変更は上記のコンパイルとテストで確認してください。
 
 ## 変更の返却

@@ -12,8 +12,8 @@ import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { performance } from 'node:perf_hooks'
 import type { SttSession } from '../src/main/pipeline/stt/SttProvider'
-import type { WhisperPoolConfig } from '../src/main/pipeline/stt/serverPool'
-import { WHISPER_MODEL_SHA256 } from '../src/main/pipeline/stt/WhisperModelManager'
+import type { WhisperPoolConfig } from '../experimental/whisper/serverPool'
+import { WHISPER_MODEL_SHA256 } from '../experimental/whisper/WhisperModelManager'
 import { CrossLanePcmEvidence, type PcmCorrelationConfig } from '@shared/crossLanePcm'
 import {
   isCrossLaneTranscriptEcho,

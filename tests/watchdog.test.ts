@@ -7,7 +7,7 @@ vi.mock('../src/main/pipeline/stt/appleSpeech', async (original) => ({
   ...await original<typeof import('../src/main/pipeline/stt/appleSpeech')>(),
   AppleSpeechStt: (await import('./helpers/localWhisperMock')).AppleSpeechStt
 }))
-vi.mock('../src/main/pipeline/stt/localWhisper', () => import('./helpers/localWhisperMock'))
+vi.mock('../experimental/whisper/localWhisper', () => import('./helpers/localWhisperMock'))
 vi.mock('../src/main/settings', () => import('./helpers/settingsMock'))
 vi.mock('../src/main/speak/voiceAgent', () => import('./helpers/voiceAgentMock'))
 
