@@ -1527,3 +1527,5 @@ currentSpeechBoundaryは単なる文字列検索テストではなく実rollup�
 最終検証: 全308 files、2975 tests PASS、7 skip、typecheck PASS。独立監査は関連テスト、build/resourceの正負例、export閉包、owner gate非起動を再確認しsourceを受入。さらに`/tmp/jido-apple-audited/mac-arm64/自動通訳くん.app`の実体を独立確認し、Apple専用factory/8言語制限あり、旧model retry空、Whisper推論・取得・server起動/終了・旧overrideなし、誤Whisper案内なし、ResourcesのWhisper/ggmlなし、deep strict署名PASSと報告した。今回の混入防止は完了判定。最終ASAR SHA256は`17f7c51ea7e875d3f885877c8baf5bd2f99e3a80cb34b35dc7e193d4f82ac842`。Appleの長時間・全言語品質の公開認定は別途REDのまま。
 
 通常アプリはCUAで会議停止中を確認して終了し、上記監査済みSHAへ入替、配置後deep strict署名とSHA一致を検査。旧版退避先は`/var/folders/8l/31f8kc397n56z4g0sjl9y9k40000gn/T/jido-before-whisper-audit-0g25m84h/自動通訳くん.app`。root文書検査は既存server所有6違反のためFAIL（今回変更外）。
+
+導入後のCUA画面確認も完了。通常起動→設定→音声→「音声セットアップを診断…」で「音声認識 : Apple SpeechAnalyzer 端末内で音声認識します。」を確認し、旧Whisper表示なし。会議を開始せず設定を閉じて通常画面へ戻した。
