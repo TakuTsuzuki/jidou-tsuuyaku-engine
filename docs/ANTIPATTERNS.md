@@ -13,6 +13,7 @@
 
 | 実地で見えた症状 | 見る項目 |
 |---|---|
+| 再表示時に字幕が欠ける / 遅い初期読込で訂正が戻る・削除行が復活する | [AP-86](#ap-86) |
 | Boost中に混雑通知で接続が自ら切れる / 同意待ちで再接続を繰り返す / Commercial議事録LLMが一度もreadyにならない | [AP-78](#ap-78) |
 | Boostを入れて開始しても「同時通訳」スイッチが有効にならない(端末内STTの言語で) / Boostが黙って端末内へ戻る | [AP-79](#ap-79) |
 | 価格の画面と root の料金policyで数字が食い違う / `check:pricing-policy:full` が preview 不一致で落ちる / 原価・貢献率の説明が3回続けて誤る | [AP-80](#ap-80) |
@@ -2739,3 +2740,13 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **修正**: 将来用推論・取得・設定を`experimental/whisper/`へ分離し、mainからの依存を除去。currentSpeechBoundaryが実バンドルの推移的experimental importを拒否し、afterPackが組立資産を検査する。既定モデル取得は話者モデルだけ。UIは処理モードによらずApple認識を案内。
 **同性質の箇所**: Personal/CommercialとPersonal source kitのbuild・resources境界を共有。source kitに残すテストも将来用importを除き、旧WhisperコーパスPASSは現行認定へ流用しない。既存ユーザーのモデルファイルは削除しない。
 **検証**: currentSpeechBoundaryは実rollupのApple正例・推移的experimental負例と、ResourcesのApple/話者資産正例・Whisper/ggml負例を実行。独立監査が通常runtime、修正版source exportの依存閉包、配布artifactを再確認する。
+
+<a id="ap-86"></a>
+
+## AP-86 発言の初期読込とライブ更新を別々に合成する
+
+**症状**: rendererテストで、本体は既存発言を復元せず、字幕レールは遅いsnapshotで訂正済み原文を巻き戻し、削除行を復活させた。
+**前提**: mainが発言を所有し、購読とsnapshot応答の間にも更新が届く。
+**修正**: 両surfaceを共通接続へ移し、読込中の変更をsnapshotへ再適用する。停止・再開と窓破棄で古い読込を無効化する。
+**同性質の箇所**: AppとCaptionRailの発言経路を同時に置換。SpeakState/LiveMinutesは独立した単一値同期のため本変更には含めない。
+**検証**: `experienceHydration`・`experienceConnection`・`experienceApp`・`experienceCaption`の固定テストと既存全体テスト。詳細は[実装記録](runlogs/RUNLOG-EXPERIENCE-TRANSCRIPT-2026-09-14.md)。

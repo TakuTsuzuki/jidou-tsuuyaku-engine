@@ -9,12 +9,11 @@ import type {
   SafeSettings,
   SettingsPatch,
   SpeakState,
-  TranscriptDisplayPreferences,
-  TranscriptSegment,
-  TranslationUpdate
+  TranscriptDisplayPreferences
 } from '@shared/types'
 import { DEFAULT_TRANSCRIPT_DISPLAY } from '@shared/types'
 import { TranscriptState } from './transcriptState'
+import { connectTranscript } from './transcriptConnection'
 import { IPC } from '@shared/ipc'
 import { displaySpeakerLabel } from '@shared/speakerLabel'
 import type { HistoryEntry, HistoryFolder, HistorySessionData } from '@shared/history'
@@ -179,7 +178,6 @@ function AppContent(): React.JSX.Element {
   const [viewportExtent, setViewportExtent] = useState({ width: 420, height: 640 })
   const [compactPanel, setCompactPanel] = useState<CompactPanel>(null)
   const prevSpeakPhase = useRef<SpeakState['phase']>('idle')
-  const prevListening = useRef(false)
   // S18-1: ネイティブ再生のプレイヤー世代(playback-stalled自動復旧で進む)。
   // 世代が変わったら再生位置0リセットなので、live中は旧基準のマーカーを破棄する
   const playbackGeneration = useRef(-1)
@@ -290,15 +288,6 @@ function AppContent(): React.JSX.Element {
       minutesRefreshTimeout.current = null
       setRefreshingMinutes(false)
     }
-    const receiveStatus = (value: unknown): void => {
-      const st = value as AppStatus
-      const wasListening = prevListening.current
-      const nextListening = !!st.listening
-      // S43-5: updater実行時にはrefが次状態へ進んでいるため、遷移前値を先に固定する。
-      prevListening.current = nextListening
-      if (!wasListening && nextListening) transcript.reset()
-      setStatus(st)
-    }
     const receiveSpeakState = (value: unknown): void => {
       const st = value as SpeakState
       setSpeakState(st)
@@ -316,32 +305,19 @@ function AppContent(): React.JSX.Element {
       }
       prevSpeakPhase.current = st.phase
     }
-    let statusPushSeen = false
     let speakStatePushSeen = false
     let liveMinutesPushSeen = false
     const offs = [
-      window.cockpit?.on(IPC.M2R.TRANSCRIPT, (seg) => {
-        const s = seg as TranscriptSegment
-        if (viewingRef.current && s.isFinal && !transcript.getSnapshot().some(p => p.id === s.id)) {
-          setLiveBadge(b => b + 1)
-        }
-        transcript.upsert(s)
-      }),
-      window.cockpit?.on(IPC.M2R.TRANSCRIPT_REMOVE, (payload) => {
-        const { id } = payload as { id: string }
-        transcript.remove(id)
-      }),
-      window.cockpit?.on(IPC.M2R.TRANSLATION, (u) => {
-        const t = u as TranslationUpdate
-        transcript.translate(t)
-      }),
+      window.cockpit ? connectTranscript(transcript, window.cockpit, {
+        onStatus: setStatus,
+        onSegment: (segment, isNew) => {
+          if (viewingRef.current && segment.isFinal && isNew) setLiveBadge(b => b + 1)
+        },
+        onReset: () => setLiveBadge(0)
+      }) : undefined,
       window.cockpit?.on(IPC.M2R.LIVE_MINUTES, (value) => {
         liveMinutesPushSeen = true
         receiveLiveMinutes(value)
-      }),
-      window.cockpit?.on(IPC.M2R.STATUS, (s) => {
-        statusPushSeen = true
-        receiveStatus(s)
       }),
       window.cockpit?.on(IPC.M2R.SPEAK_STATE, (s) => {
         speakStatePushSeen = true
@@ -410,9 +386,6 @@ function AppContent(): React.JSX.Element {
     ]
     // S7-15: 購読確立「後」に現在状態をpullで同期する。pushだけだと、購読前に
     // mainがannounceした状態(例: E2Eの先行listen-start)を永久に取り逃がす
-    void window.cockpit?.getStatus?.().then((s) => {
-      if (!statusPushSeen) receiveStatus(s)
-    })
     void window.cockpit?.getSpeakState?.().then((s) => {
       if (!speakStatePushSeen) receiveSpeakState(s)
     })
