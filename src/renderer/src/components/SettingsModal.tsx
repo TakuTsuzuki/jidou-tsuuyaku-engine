@@ -1,3 +1,4 @@
+import { usePricingModel } from '../billing/PricingModelProvider'
 import { UI_LANGUAGES, UI_LANGUAGE_NAMES, resolveUiLanguage } from '@shared/uiLanguage'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
@@ -83,6 +84,7 @@ export function SettingsModal({
   modalRef?: RefObject<HTMLDivElement | null>
   suspended?: boolean
 }): React.JSX.Element | null {
+  const pricingView = usePricingModel()
   const uiLanguage = useUiLanguage()
   const t = uiLanguage.text
   const [s, setS] = useState<SafeSettings | null>(null)
@@ -445,7 +447,7 @@ export function SettingsModal({
                     focusConsent={focusSection === 'consent'}
                   />
                   {onOpenPowerUp && <div className="billing-entry" data-settings-entry="power-up">
-                    <div><strong>{t('パワーアップ', 'Power up')}</strong><span className="billing-summary">{t('月額500円', '¥500 / month')}</span></div>
+                    <div><strong>{t(...pricingView.sidebarFoot.action)}</strong>{pricingView.doorB.kind === 'power_up' && <span className="billing-summary">{t('月額500円', '¥500 / month')}</span>}</div>
                     <button type="button" className="secondary" onClick={onOpenPowerUp}>{t('詳しく', 'Details')}</button>
                   </div>}
                   {onOpenTipJar && <div className="billing-entry" data-settings-entry="tip">

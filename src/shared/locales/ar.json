@@ -874,5 +874,17 @@
   "Cancel any time.": "ألغِ في أي وقت.",
   "Boost tickets are valid for 180 days after payment confirmation. Sets are discounted. Refunds cover only the unused portion. The monthly plan can be cancelled any time and runs until the renewal date; no prorated refunds. Automatic purchase is off by default.": "تذاكر Boost صالحة 180 يومًا من تأكيد الدفع. المجموعات مخفّضة. الاسترداد للجزء غير المستخدم فقط. يمكن إلغاء الاشتراك الشهري في أي وقت ويستمر حتى تاريخ التجديد؛ لا استرداد نسبي. الشراء التلقائي متوقف افتراضيًا.",
   "On-device is free. Boost (cloud) uses 1,000-yen tickets.": "على الجهاز مجانًا. يعمل Boost (السحابة) بتذاكر 1,000 ين.",
-  "Back": "رجوع"
+  "Back": "رجوع",
+  "Basic": "أساسي",
+  "Pro": "برو",
+  "On-device unlimited": "على الجهاز بلا حدود",
+  "On-device up to {0} h/month": "على الجهاز حتى {0} ساعة شهريًا",
+  "On-device this month {0} / {1} h": "على الجهاز هذا الشهر {0} / {1} ساعة",
+  "Cloud balance {0} (about {1} h)": "رصيد السحابة {0} (حوالي {1} ساعة)",
+  "Checking cloud balance": "جارٍ التحقق من رصيد السحابة",
+  "Updates on day {0} each month": "يتجدد في اليوم {0} من كل شهر",
+  "{0}/month": "{0}/شهر",
+  "On-device unlimited · Interpretation ~{0} min/month": "على الجهاز بلا حدود · ترجمة فورية ~{0} دقيقة/شهر",
+  "On-device unlimited · Interpretation ~{0} h/month": "على الجهاز بلا حدود · ترجمة فورية ~{0} ساعة/شهر",
+  "Select plan": "اختيار الخطة"
 }

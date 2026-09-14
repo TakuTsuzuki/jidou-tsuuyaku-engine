@@ -127,3 +127,13 @@ describe('S70-6 累計5万円の相談特典は料金画面に明記し、法的
     expect(legalCopyViolations(source.match(/累計5万円以上[^']*/u)?.[0] ?? '')).toEqual([])
   })
 })
+
+
+import { decideEligibleTipNudge } from '../src/shared/tipNudge'
+describe('S71-5 おねだり資格の入口', () => {
+  it('paid_tierはoptIn=onでもquiet、対象者の既存判定は不変', () => {
+    expect(decideEligibleTipNudge(false, base({ optIn: 'on' }))).toEqual({ kind: 'quiet', reason: 'paid_tier' })
+    expect(decideEligibleTipNudge(true, base())).toEqual(decideTipNudge(base()))
+    expect(decideEligibleTipNudge(true, base({ meetingActive: true }))).toEqual({ kind: 'quiet', reason: 'meeting' })
+  })
+})

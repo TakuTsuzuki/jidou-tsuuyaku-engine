@@ -20,7 +20,7 @@ describe('S68-1 端末内の利用枠は設定可能で、現状は無制限(DEC
     expect(DEFAULT_LOCAL_ALLOWANCE).toEqual({ kind: 'unlimited' })
     expect(parseLocalAllowance(undefined)).toEqual({ kind: 'unlimited' })
     expect(parseLocalAllowance({ kind: 'monthly_hours', hours: 0 })).toEqual({ kind: 'unlimited' })
-    expect(parseLocalAllowance({ kind: 'monthly_hours', hours: 6.5 })).toEqual({ kind: 'unlimited' })
+    expect(parseLocalAllowance({ kind: 'monthly_hours', hours: 6.5 })).toEqual({ kind: 'monthly_hours', hours: 6.5 })
     expect(parseLocalAllowance({ kind: 'monthly_hours', hours: 6 })).toEqual({ kind: 'monthly_hours', hours: 6 })
     expect(localAllowanceState({ kind: 'unlimited' }, 10 ** 9)).toEqual({ kind: 'unlimited' })
   })
@@ -105,5 +105,15 @@ describe('S68-6 一定額以上の任意額は二重確認画面を出す(閾値
     expect(decideHighAmountConfirmation(9_999, 10_000)).toEqual({ kind: 'proceed' })
     expect(decideHighAmountConfirmation(10_000, 10_000)).toEqual({ kind: 'confirm_again', amountJpy: 10_000, thresholdJpy: 10_000 })
     expect(decideHighAmountConfirmation(1_000_000, null)).toEqual({ kind: 'proceed' })
+  })
+})
+
+
+describe('S71-6 小数の端末内月次上限', () => {
+  it('4.5時間を保持し境界16200秒で枯渇する', () => {
+    const allowance = parseLocalAllowance({ kind: 'monthly_hours', hours: 4.5 })
+    expect(allowance).toEqual({ kind: 'monthly_hours', hours: 4.5 })
+    expect(localAllowanceState(allowance, 16200)).toEqual({ kind: 'exhausted', hours: 4.5 })
+    for (const hours of [Infinity, NaN, 0, -1, '4.5']) expect(parseLocalAllowance({ kind: 'monthly_hours', hours })).toEqual({ kind: 'unlimited' })
   })
 })

@@ -874,5 +874,17 @@
   "Cancel any time.": "Jederzeit kündbar.",
   "Boost tickets are valid for 180 days after payment confirmation. Sets are discounted. Refunds cover only the unused portion. The monthly plan can be cancelled any time and runs until the renewal date; no prorated refunds. Automatic purchase is off by default.": "Boost-Tickets gelten 180 Tage ab Zahlungsbestätigung. Sets sind rabattiert. Erstattung nur für den ungenutzten Teil. Das Monatsabo ist jederzeit kündbar und läuft bis zum Verlängerungsdatum; keine anteilige Erstattung. Automatischer Kauf ist standardmäßig aus.",
   "On-device is free. Boost (cloud) uses 1,000-yen tickets.": "Auf dem Gerät kostenlos. Boost (Cloud) läuft über 1.000-Yen-Tickets.",
-  "Back": "Zurück"
+  "Back": "Zurück",
+  "Basic": "Basis",
+  "Pro": "Pro",
+  "On-device unlimited": "Lokal unbegrenzt",
+  "On-device up to {0} h/month": "Lokal bis {0} Std./Monat",
+  "On-device this month {0} / {1} h": "Lokal diesen Monat {0} / {1} Std.",
+  "Cloud balance {0} (about {1} h)": "Cloud-Guthaben {0} (ca. {1} Std.)",
+  "Checking cloud balance": "Cloud-Guthaben wird geprüft",
+  "Updates on day {0} each month": "Aktualisierung am {0}. jeden Monats",
+  "{0}/month": "{0}/Monat",
+  "On-device unlimited · Interpretation ~{0} min/month": "Lokal unbegrenzt · Dolmetschen ca. {0} Min./Monat",
+  "On-device unlimited · Interpretation ~{0} h/month": "Lokal unbegrenzt · Dolmetschen ca. {0} Std./Monat",
+  "Select plan": "Tarif wählen"
 }

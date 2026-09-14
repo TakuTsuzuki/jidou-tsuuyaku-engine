@@ -1,3 +1,4 @@
+import { usePricingModel } from '../billing/PricingModelProvider'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   groupHistory,
@@ -75,6 +76,7 @@ export function HistorySidebar({
   onHide: () => void
 }): React.JSX.Element {
   const { text: t, language: uiLanguage } = useUiLanguage()
+  const { sidebarFoot } = usePricingModel()
   const [query, setQuery] = useState('')
   /** null=すべての会議 */
   const [folderId, setFolderId] = useState<string | null>(null)
@@ -424,8 +426,8 @@ export function HistorySidebar({
       </div>
       {onPowerUp && (
         <div className="sidebar-foot" data-sidebar-foot>
-          <span className="sidebar-plan">{t('無料プラン', 'Free plan')}<small>β</small></span>
-          <button type="button" className="power-up" onClick={onPowerUp}>{t('パワーアップ', 'Power up')}</button>
+          <span className="sidebar-plan">{t(...sidebarFoot.label)}{sidebarFoot.beta && <small>β</small>}</span>
+          <button type="button" className="power-up" onClick={onPowerUp}>{t(...sidebarFoot.action)}</button>
         </div>
       )}
     </aside>

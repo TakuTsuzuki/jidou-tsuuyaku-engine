@@ -874,5 +874,17 @@
   "Cancel any time.": "Batalkan kapan saja.",
   "Boost tickets are valid for 180 days after payment confirmation. Sets are discounted. Refunds cover only the unused portion. The monthly plan can be cancelled any time and runs until the renewal date; no prorated refunds. Automatic purchase is off by default.": "Tiket Boost berlaku 180 hari sejak konfirmasi pembayaran. Paket didiskon. Pengembalian hanya untuk bagian yang belum dipakai. Paket bulanan bisa dibatalkan kapan saja dan berlaku sampai tanggal perpanjangan; tanpa pengembalian prorata. Pembelian otomatis mati secara default.",
   "On-device is free. Boost (cloud) uses 1,000-yen tickets.": "Di perangkat gratis. Boost (cloud) memakai tiket 1.000 yen.",
-  "Back": "Kembali"
+  "Back": "Kembali",
+  "Basic": "Dasar",
+  "Pro": "Pro",
+  "On-device unlimited": "Di perangkat tanpa batas",
+  "On-device up to {0} h/month": "Di perangkat hingga {0} jam/bulan",
+  "On-device this month {0} / {1} h": "Di perangkat bulan ini {0} / {1} jam",
+  "Cloud balance {0} (about {1} h)": "Saldo cloud {0} (sekitar {1} jam)",
+  "Checking cloud balance": "Memeriksa saldo cloud",
+  "Updates on day {0} each month": "Diperbarui setiap tanggal {0}",
+  "{0}/month": "{0}/bulan",
+  "On-device unlimited · Interpretation ~{0} min/month": "Di perangkat tanpa batas · Interpretasi ~{0} mnt/bulan",
+  "On-device unlimited · Interpretation ~{0} h/month": "Di perangkat tanpa batas · Interpretasi ~{0} jam/bulan",
+  "Select plan": "Pilih paket"
 }

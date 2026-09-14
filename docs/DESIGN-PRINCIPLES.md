@@ -32,7 +32,7 @@
 | DP-7 | provider 名(OpenAI/Apple/Stripe/Whisper/GPT)を利用者向け文言に出さない | 仕組みではなく体験を語る | 可視テキストの provider 名 |
 | DP-8 | 禁止語: 寄付・景品・プレゼント・贈与 | 対価性を崩さない(法務) | 可視テキストの禁止語 |
 
-対象 surface: `boost-sheet` / `tip-sheet` / `power-up-sheet`(購入シート。DP-1/DP-3 はここだけ)、`tip-nudge`、`settings-account`。
+対象 surface: `boost-sheet` / `tip-sheet` / `power-up-sheet` / `plan-sheet`(購入シート。DP-1/DP-3 はここだけ)、`tip-nudge`、`settings-account`、`profile-meters`。
 E2E がプレビューモードで各 surface を開き、可視テキストと computed style を snapshot にして lint を通す。違反があれば落ちる。
 違反を「意図」として残すときは、本書 §3 に例外として1行書き、lint の例外表に同じ ID を足す(例外表がなければ落ちたまま)。
 

@@ -1,3 +1,4 @@
+import { PricingModelProvider, usePricingModel, usePricingRefresh } from './billing/PricingModelProvider'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties } from 'react'
 import type {
@@ -47,10 +48,10 @@ import { toWireV1 } from '@shared/generated/languageCapabilities'
 import { LanguagePreferenceNotices } from './components/language/LanguagePreferenceNotices'
 import { createEditionBillingGateway, SHOW_TICKET_CHIP } from '@edition/renderer'
 import { CURRENT_COMMERCIAL_PRICING_PREVIEW } from '@shared/commercialPricingPreview'
-import { PowerUpSheet, TipJarSheet } from './billing/SmallSheets'
+import { PlanSheet, PowerUpSheet, TipJarSheet } from './billing/SmallSheets'
 import { AccountBillingSurface } from './billing/AccountBillingSurface'
 import { TipNudge } from './components/TipNudge'
-import { decideTipNudge, snoozeUntil, type TipNudgeFacts, type TipNudgeMoment } from '@shared/tipNudge'
+import { decideEligibleTipNudge, snoozeUntil, type TipNudgeFacts, type TipNudgeMoment } from '@shared/tipNudge'
 import { tipNudgePatternsFor } from '@shared/tipNudgeCopy'
 import { readTipNudgeRecord, takeTipNudgeForce, writeTipNudgeRecord } from './tipNudgeStore'
 import {
@@ -117,6 +118,12 @@ function billingParityEvents(name: unknown): readonly BillingEvent[] | null {
  * 境界はドラッグでリサイズ(S26-5)。共有セーフモード(S22)でサイドバー等を隠す。
  */
 export function App(): React.JSX.Element {
+  return <PricingModelProvider><AppContent /></PricingModelProvider>
+}
+
+function AppContent(): React.JSX.Element {
+  const pricingView = usePricingModel()
+  const refreshPricing = usePricingRefresh()
   const languagePreferences = useLanguagePreferences()
   const uiLanguage = useUiLanguage()
   const [transcript] = useState(() => new TranscriptState())
@@ -364,6 +371,7 @@ export function App(): React.JSX.Element {
         if (typeof payload !== 'object' || payload === null) return
         const event = payload as { type?: unknown; purchase?: unknown; money?: unknown; level?: unknown }
         if (event.type === 'account_invalidated') {
+          refreshPricing(null)
           billingLoadGenerationRef.current += 1
           setBillingMoney(null)
           setCommercialRunway(null)
@@ -379,7 +387,10 @@ export function App(): React.JSX.Element {
         }
         if (event.type === 'money_snapshot') {
           const nextMoney = parseMoneySnapshot(event.money)
-          if (nextMoney) setBillingMoney(nextMoney)
+          if (nextMoney) {
+            setBillingMoney(nextMoney)
+            refreshPricing(nextMoney.kind === 'commercial_balance' ? nextMoney.balanceJpy : null)
+          }
         }
         if (event.type === 'runway_snapshot' && typeof (event as { runway?: unknown }).runway === 'object') {
           setCommercialRunway((event as { runway: import('./billing/types').CommercialRunwaySnapshot }).runway)
@@ -391,6 +402,7 @@ export function App(): React.JSX.Element {
           setBillingBanner('warning')
         }
         if (event.type === 'purchase_status' && typeof event.purchase === 'object' && event.purchase !== null) {
+          refreshPricing()
           const billingEvent = purchaseStatusEventFromWire(event.purchase)
           if (billingEvent) dispatchBilling(billingEvent)
         }
@@ -411,7 +423,7 @@ export function App(): React.JSX.Element {
       offs.forEach((off) => off?.())
       if (minutesRefreshTimeout.current) clearTimeout(minutesRefreshTimeout.current)
     }
-  }, [dispatchBilling])
+  }, [dispatchBilling, refreshPricing])
 
   // S15-1/S18-1(S33-4b): 再生位置はmainのネイティブ再生が押してくる(SPEAK_PLAYBACK_POSITION)。
   // ここでは位置とマーカーから「いま再生中の文」を導出するだけ(旧workletポーリングは撤去)
@@ -594,13 +606,14 @@ export function App(): React.JSX.Element {
       lastShownAtMs: record.lastShownAtMs, snoozedUntilMs: record.snoozedUntilMs, shownCount: record.shownCount, meetingActive, moment, optIn: record.optIn,
       monthlySupportActive: record.monthlySupportActive, cumulativePaidJpy: record.cumulativePaidJpy, completedMeetings: record.completedMeetings
     }
+    if (!pricingView.tipNudgeEligible) return
     const forced = takeTipNudgeForce()
     if (forced !== null) { setTipNudgeForcedId(forced); setTipNudgeFacts(facts); return }
-    if (decideTipNudge(facts).kind !== 'show') return
+    if (decideEligibleTipNudge(pricingView.tipNudgeEligible, facts).kind !== 'show') return
     writeTipNudgeRecord({ ...record, lastShownAtMs: now, shownCount: record.shownCount + 1 })
     setTipNudgeForcedId(null)
     setTipNudgeFacts(facts)
-  }, [])
+  }, [pricingView.tipNudgeEligible])
   useEffect(() => {
     if (!status) return
     const wasListening = tipListeningRef.current
@@ -622,7 +635,7 @@ export function App(): React.JSX.Element {
     return () => window.clearTimeout(timer)
     // once, after the first status arrives
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status === null])
+  }, [status === null, pricingView.tipNudgeEligible])
   const dismissTipNudge = useCallback((snooze: boolean) => {
     const now = Date.now()
     const record = readTipNudgeRecord(now)
@@ -631,9 +644,9 @@ export function App(): React.JSX.Element {
     setTipNudgeForcedId(null)
   }, [])
   const tipNudgePatterns = tipNudgePatternsFor(uiLanguage.language)
-  const tipNudge = tipNudgeFacts === null ? null
+  const tipNudge = tipNudgeFacts === null || !pricingView.tipNudgeEligible ? null
     : tipNudgeForcedId !== null ? tipNudgePatterns.find((p) => p.id === tipNudgeForcedId) ?? null
-    : (() => { const d = decideTipNudge(tipNudgeFacts, tipNudgePatterns); return d.kind === 'show' ? d.pattern : null })()
+    : (() => { const d = decideEligibleTipNudge(pricingView.tipNudgeEligible, tipNudgeFacts, tipNudgePatterns); return d.kind === 'show' ? d.pattern : null })()
 
   const closeBilling = useCallback(() => {
     const restoreSettings = settingsSuspended
@@ -1388,6 +1401,7 @@ export function App(): React.JSX.Element {
           }}
           onOpenBilling={() => void openBilling('settings')}
           onAccountStateChanged={() => {
+            refreshPricing()
             if (boostResumeIntentRef.current) setBoostResumeSignal((value) => value + 1)
           }}
           billingSummary={billingBadge.label}
@@ -1432,7 +1446,7 @@ export function App(): React.JSX.Element {
           onSupport={() => { setTipNudgeFacts(null); setTipNudgeForcedId(null); setTipJarOpen(true) }} />
       )}
       {tipJarOpen && <TipJarSheet locale={uiLanguage.locale} onClose={() => setTipJarOpen(false)} />}
-      {powerUpOpen && <PowerUpSheet locale={uiLanguage.locale} onClose={() => setPowerUpOpen(false)} onCorporateInquiry={() => { setPowerUpOpen(false); openSettingsModal('consent') }} />}
+      {powerUpOpen && (pricingView.doorB.kind === 'plans' ? <PlanSheet plan={pricingView.doorB} locale={uiLanguage.locale} onClose={() => setPowerUpOpen(false)} /> : <PowerUpSheet locale={uiLanguage.locale} onClose={() => setPowerUpOpen(false)} onCorporateInquiry={() => { setPowerUpOpen(false); openSettingsModal('consent') }} />)}
       {billingState.surface !== 'closed' && (
         <div className={`billing-sheet-backdrop ${billingState.surface === 'open_recovery' ? 'is-recovery' : 'is-decision'}`} onMouseDown={(event) => {
           if (event.target === event.currentTarget) closeBilling()

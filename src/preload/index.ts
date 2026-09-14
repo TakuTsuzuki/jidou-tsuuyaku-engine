@@ -45,6 +45,7 @@ function invokeLanguagePreferencesWithTimeout<T>(
 
 /** rendererへ公開するAPI。チャンネルはIPC定数のみ許可 */
 const api = {
+  pricingModelPreview: (): Promise<import('@shared/billing/pricingModel').PricingModelOverride | null> => ipcRenderer.invoke(IPC.R2M.PRICING_MODEL_PREVIEW),
   getShortcuts: (): Promise<ShortcutSnapshot> => ipcRenderer.invoke(IPC.R2M.SHORTCUTS_GET),
   setShortcut: (action: ShortcutAction, binding: ShortcutBinding): Promise<ShortcutUpdateResult> => ipcRenderer.invoke(IPC.R2M.SHORTCUTS_SET, { action, binding }),
   beginShortcutCapture: (): Promise<{ token: string }> => ipcRenderer.invoke(IPC.R2M.SHORTCUT_CAPTURE_BEGIN),

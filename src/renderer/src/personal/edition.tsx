@@ -1,3 +1,4 @@
+import { ProfileMeters } from '../billing/PricingModelProvider'
 import type { EditionCredentialSettingsProps } from '../edition/types'
 import type { EditionHeaderStatusProps } from '../edition/types'
 import type { EditionBillingGateway } from '../edition/types'
@@ -21,6 +22,7 @@ export function EditionCredentialSettings({
   const { text: t } = useUiLanguage()
   return (
     <section data-edition-marker={EDITION_BUNDLE_MARKER}>
+      <ProfileMeters />
       <h4 id="settings-apiKey">{t('APIキー', 'API key')}</h4>
       <label className="settings-row">
         <span>

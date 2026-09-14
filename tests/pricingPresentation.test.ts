@@ -76,3 +76,24 @@ describe('S68-5 価格投影v2は固定keyで読み、逸脱は「価格表な�
     expect(broken!.local.allowance).toEqual({ kind: 'unlimited' })
   })
 })
+
+
+import owner13 from './fixtures/pricingModel.json'
+describe('S71-1 モデルは正本のデータ', () => {
+  it('欠落はdoors、旧monthlyPlanは読まずdoors.monthlyPlanを読む', () => {
+    expect(parsePricingPresentationV2(fixture)!.pricingModel).toEqual({ active: 'doors', options: ['doors'] })
+    expect(parsePricingPresentationV2({ ...fixture, monthlyPlan: { priceJpy: 999 } })!.monthlyPlan).toBeNull()
+    expect(parsePricingPresentationV2(owner13)!.monthlyPlan).toEqual({ priceJpy: 500 })
+    expect(parsePricingPresentationV2({ ...owner13, pricingModel: { active: 'tiers', options: ['doors', 'tiers'] } })!.tiers).toEqual(owner13.tiers)
+  })
+  it.each([null, {}, { active: 'invalid', options: ['doors'] }, { active: 'tiers', options: ['doors'] }, { active: 'doors', options: ['invalid'] }])('不正モデル%jは価格表なし', (pricingModel) => {
+    expect(parsePricingPresentationV2({ ...owner13, pricingModel })).toBeNull()
+  })
+  it.each(['free', 'basic', 'pro'] as const)('各tier %sの価格・上限・込み残高を検査する', (tier) => {
+    for (const [key, values] of Object.entries({ priceJpy: [-1, 0.5, NaN], localMonthlyHours: [0, -1, Infinity, '4.5'], includedBoostSenPerMonth: [-1, 0.5, Infinity] })) {
+      for (const value of values) expect(parsePricingPresentationV2({ ...owner13, tiers: { ...owner13.tiers, [tier]: { ...owner13.tiers[tier], [key]: value } } })).toBeNull()
+    }
+    for (const value of [0, -1, Infinity, '1.1']) expect(parsePricingPresentationV2({ ...owner13, tiers: { ...owner13.tiers, typicalHoursPer1000Jpy: value } })).toBeNull()
+    expect(parsePricingPresentationV2({ ...owner13, pricingModel: { active: 'tiers', options: ['tiers'] }, tiers: undefined })).toBeNull()
+  })
+})

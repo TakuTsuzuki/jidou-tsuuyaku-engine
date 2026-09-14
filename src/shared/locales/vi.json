@@ -874,5 +874,17 @@
   "Cancel any time.": "Hủy bất cứ lúc nào.",
   "Boost tickets are valid for 180 days after payment confirmation. Sets are discounted. Refunds cover only the unused portion. The monthly plan can be cancelled any time and runs until the renewal date; no prorated refunds. Automatic purchase is off by default.": "Vé Boost có hiệu lực 180 ngày kể từ khi xác nhận thanh toán. Bộ vé được giảm giá. Chỉ hoàn phần chưa dùng. Gói tháng hủy được bất cứ lúc nào và dùng đến ngày gia hạn; không hoàn tiền theo tỷ lệ. Mua tự động mặc định tắt.",
   "On-device is free. Boost (cloud) uses 1,000-yen tickets.": "Trên máy miễn phí. Boost (đám mây) dùng vé 1.000 yên.",
-  "Back": "Quay lại"
+  "Back": "Quay lại",
+  "Basic": "Cơ bản",
+  "Pro": "Pro",
+  "On-device unlimited": "Trên thiết bị không giới hạn",
+  "On-device up to {0} h/month": "Trên thiết bị tối đa {0} giờ/tháng",
+  "On-device this month {0} / {1} h": "Trên thiết bị tháng này {0} / {1} giờ",
+  "Cloud balance {0} (about {1} h)": "Số dư đám mây {0} (khoảng {1} giờ)",
+  "Checking cloud balance": "Đang kiểm tra số dư đám mây",
+  "Updates on day {0} each month": "Cập nhật ngày {0} hằng tháng",
+  "{0}/month": "{0}/tháng",
+  "On-device unlimited · Interpretation ~{0} min/month": "Trên thiết bị không giới hạn · Phiên dịch ~{0} phút/tháng",
+  "On-device unlimited · Interpretation ~{0} h/month": "Trên thiết bị không giới hạn · Phiên dịch ~{0} giờ/tháng",
+  "Select plan": "Chọn gói"
 }

@@ -187,7 +187,7 @@ describe('T103 Phase B shared AccountBillingSurface', () => {
     expect(screen.queryByRole('button', { name: '正式料金の提供前です' })).toBeNull()
     expect(screen.queryByText(/Stripeを開く/u)).toBeNull()
     expect(screen.getByText(/プレビュー · 購入不可/u)).toBeVisible()
-    expect(document.querySelector('[data-pricing-policy="pricing-2026-09-13-owner-12"]')).toBeTruthy()
+    expect(document.querySelector('[data-pricing-policy="pricing-2026-09-14-owner-13"]')).toBeTruthy()
     expect(screen.queryByText(/検証用の旧課金フロー/u)).toBeNull()
     expect(screen.queryByText(PERSONAL_REFERENCE_NOTICE)).toBeNull()
   })
@@ -467,4 +467,62 @@ describe('S68-7 / CORE-7 account hierarchy', () => {
     expect(screen.queryByText('残高の詳細')).toBeNull()
     expect(screen.getByRole('button', { name: '料金と利用状況' })).toHaveFocus()
   })
+})
+
+
+import { PlanSheet } from '../src/renderer/src/billing/SmallSheets'
+import { ProfileMeters, PricingModelProvider, usePricingModel, usePricingRefresh } from '../src/renderer/src/billing/PricingModelProvider'
+import { pricingModelView } from '../src/shared/billing/pricingModel'
+import { parsePricingPresentationV2 } from '../src/shared/billing/pricingPresentation'
+import tierFixture from './fixtures/pricingModel.json'
+const tierPreview = parsePricingPresentationV2({ ...tierFixture, pricingModel: { active: 'tiers', options: ['tiers'] } })!
+const tierView = (used: number | null) => pricingModelView(tierPreview, { tier: 'free', localUsedSecondsThisMonth: used, balanceJpy: 2000 })
+describe('S71-3 プランシート / S71-4 プロフィールメーター', () => {
+  it('プランは縦radio3行、推定時間はデータ由来、主ボタン1つでlaunch gated', async () => {
+    const close = vi.fn(); const view = tierView(null)
+    if (view.doorB.kind !== 'plans') throw Error('plans')
+    render(<PlanSheet plan={view.doorB} locale="ja-JP" onClose={close} />)
+    expect(screen.getAllByRole('heading')).toHaveLength(1)
+    expect(screen.getAllByRole('radio')).toHaveLength(3)
+    expect(screen.getByText('端末内 無制限・同時通訳 約20分/月')).toBeTruthy()
+    expect(screen.getByText('端末内 無制限・同時通訳 約4.4時間/月')).toBeTruthy()
+    await userEvent.click(screen.getByRole('radio', { name: /ベーシック/ }))
+    expect(screen.getByRole('radio', { name: /ベーシック/ })).toBeChecked()
+    expect(document.querySelectorAll('.billing-primary-action')).toHaveLength(1)
+    expect(document.querySelector('.billing-primary-action')).toBeDisabled()
+    await userEvent.keyboard('{Escape}'); expect(close).toHaveBeenCalled()
+  })
+  it('未計測は上限のみ、計測済みは2.1/4.5、doorsにはメーターを出さない', () => {
+    const view = render(<ProfileMeters meters={tierView(null).profileMeters} />)
+    expect(screen.getByText('端末内 月4.5時間まで')).toBeTruthy()
+    expect(screen.queryByRole('progressbar')).toBeNull()
+    expect(screen.getByText('クラウド 残高 ￥2,000（約2.2時間）')).toBeTruthy()
+    expect(screen.getByText('毎月1日に更新')).toBeTruthy()
+    view.rerender(<ProfileMeters meters={tierView(7560).profileMeters} />)
+    expect(screen.getByText('端末内 今月 2.1 / 4.5 時間')).toBeTruthy()
+    expect(screen.getByRole('progressbar')).toHaveAttribute('value', '2.1')
+    view.rerender(<ProfileMeters meters={null} />)
+    expect(document.querySelector('[data-profile-meters]')).toBeNull()
+  })
+})
+
+
+it('S71-2 shared snapshot refresh reuses published balance and updates tier/nudge together', async () => {
+  const quota = vi.fn().mockResolvedValue({ ok: true, value: { balanceJpy: 2000 } })
+  const auth = vi.fn().mockResolvedValue({ ok: true, value: { signedIn: true, profile: { plan: 'basic' } } })
+  window.cockpit = { commercialAuth: auth, commercialQuota: quota,
+    pricingModelPreview: vi.fn().mockResolvedValue({ model: 'tiers' }) } as never
+  function Probe() {
+    const view = usePricingModel(); const refresh = usePricingRefresh()
+    return <><span data-testid="nudge-eligible">{String(view.tipNudgeEligible)}</span><ProfileMeters /><button onClick={() => refresh(1000)}>Refresh balance</button></>
+  }
+  render(<PricingModelProvider><Probe /></PricingModelProvider>)
+  await waitFor(() => expect(screen.getByTestId('nudge-eligible')).toHaveTextContent('false'))
+  expect(screen.getByText('端末内 無制限')).toBeTruthy()
+  expect(quota).toHaveBeenCalledTimes(1)
+  auth.mockResolvedValue({ ok: true, value: { signedIn: true, profile: { plan: 'free' } } })
+  await userEvent.click(screen.getByRole('button', { name: 'Refresh balance' }))
+  await waitFor(() => expect(screen.getByTestId('nudge-eligible')).toHaveTextContent('true'))
+  expect(screen.getByText('クラウド 残高 ￥1,000（約1.1時間）')).toBeTruthy()
+  expect(quota).toHaveBeenCalledTimes(1)
 })

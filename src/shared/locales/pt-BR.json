@@ -874,5 +874,17 @@
   "Cancel any time.": "Cancele quando quiser.",
   "Boost tickets are valid for 180 days after payment confirmation. Sets are discounted. Refunds cover only the unused portion. The monthly plan can be cancelled any time and runs until the renewal date; no prorated refunds. Automatic purchase is off by default.": "Tickets Boost valem 180 dias após a confirmação do pagamento. Pacotes têm desconto. Reembolso apenas da parte não usada. O plano mensal pode ser cancelado a qualquer momento e vale até a data de renovação; sem reembolso proporcional. A compra automática vem desligada.",
   "On-device is free. Boost (cloud) uses 1,000-yen tickets.": "No dispositivo é grátis. O Boost (nuvem) usa tickets de 1.000 ienes.",
-  "Back": "Voltar"
+  "Back": "Voltar",
+  "Basic": "Básico",
+  "Pro": "Pro",
+  "On-device unlimited": "No dispositivo sem limite",
+  "On-device up to {0} h/month": "No dispositivo até {0} h/mês",
+  "On-device this month {0} / {1} h": "No dispositivo neste mês {0} / {1} h",
+  "Cloud balance {0} (about {1} h)": "Saldo na nuvem {0} (cerca de {1} h)",
+  "Checking cloud balance": "Consultando saldo na nuvem",
+  "Updates on day {0} each month": "Atualiza no dia {0} de cada mês",
+  "{0}/month": "{0}/mês",
+  "On-device unlimited · Interpretation ~{0} min/month": "No dispositivo sem limite · Interpretação ~{0} min/mês",
+  "On-device unlimited · Interpretation ~{0} h/month": "No dispositivo sem limite · Interpretação ~{0} h/mês",
+  "Select plan": "Escolher plano"
 }

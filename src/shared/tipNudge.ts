@@ -48,7 +48,7 @@ export const TIP_NUDGE_RULES = {
 const DAY_MS = 86_400_000
 
 export type TipNudgeDecision =
-  | { readonly kind: 'quiet'; readonly reason: 'meeting' | 'first_month' | 'stranger' | 'opted_out' | 'monthly_supporter' | 'snoozed' | 'cooling' | 'too_soon' }
+  | { readonly kind: 'quiet'; readonly reason: 'paid_tier' | 'meeting' | 'first_month' | 'stranger' | 'opted_out' | 'monthly_supporter' | 'snoozed' | 'cooling' | 'too_soon' }
   | { readonly kind: 'show'; readonly pattern: TipNudgePattern; readonly index: number }
 
 export function decideTipNudge(facts: TipNudgeFacts, patterns: readonly TipNudgePattern[] = TIP_NUDGE_PATTERNS): TipNudgeDecision {
@@ -101,3 +101,8 @@ export function tipNudgeHidden(optIn: 'default' | 'on' | 'off', monthlySupportAc
   return optIn === 'off' || (optIn === 'default' && monthlySupportActive)
 }
 
+
+/** S71-5: qualify before evaluating the unchanged S70 cadence. */
+export function decideEligibleTipNudge(eligible: boolean, facts: TipNudgeFacts, patterns: readonly TipNudgePattern[] = TIP_NUDGE_PATTERNS): TipNudgeDecision {
+  return eligible ? decideTipNudge(facts, patterns) : { kind: 'quiet', reason: 'paid_tier' }
+}

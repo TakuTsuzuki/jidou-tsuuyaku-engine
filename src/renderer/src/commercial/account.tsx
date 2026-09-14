@@ -1,3 +1,4 @@
+import { ProfileMeters } from '../billing/PricingModelProvider'
 import { uiText } from '@shared/uiLanguage'
 import type { UiLanguage } from '@shared/types'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -322,6 +323,7 @@ export function CommercialAccountSettings({
         {billingOpen && <h4>{t('料金と利用状況', 'Plans & usage')}</h4>}
         {!billingOpen && <button className="secondary commercial-logout-action" disabled={working} onClick={() => void logout()}>{t('ログアウト', 'Sign out')}</button>}
       </div>
+      <ProfileMeters />
       {quota && (
         <div className="commercial-usage-grid" aria-label={t('現在の利用状況', 'Current usage')}>
           <div><span>{t('残高', 'Balance')}</span><strong>¥{quota.balanceJpy.toLocaleString(uiLanguage.locale)}</strong></div>

@@ -39,7 +39,7 @@ export interface LintViolation {
 export const DESIGN_PRINCIPLE_IDS = ['DP-1', 'DP-2', 'DP-3', 'DP-4', 'DP-5', 'DP-6', 'DP-7', 'DP-8'] as const
 
 /** Sheets are the purchase moment; settings and the nudge get the copy rules but not the one-button rule. */
-export const PURCHASE_SHEETS = new Set(['boost-sheet', 'tip-sheet', 'power-up-sheet'])
+export const PURCHASE_SHEETS = new Set(['boost-sheet', 'tip-sheet', 'power-up-sheet', 'plan-sheet'])
 
 const YEN = /[¥￥]\s?\d[\d,]*|\d[\d,]*円/u
 const SENTENCE_END = /[。！？!?]/gu

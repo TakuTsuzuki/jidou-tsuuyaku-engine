@@ -1,0 +1,28 @@
+{
+  "schemaVersion": "JidoTsuyakuPricingPresentation/v2",
+  "policyVersion": "pricing-2026-09-14-owner-13",
+  "liveSaleAllowed": false,
+  "local": { "allowance": { "kind": "unlimited" }, "hourCapConfigurable": true },
+  "boost": {
+    "ticketPriceJpy": 1000, "creditSen": 100000, "validityDays": 180,
+    "hourEstimatePhrase": "同時通訳をオンにしている時間で約1時間(目安)",
+    "volumeDiscount": true,
+    "bundles": [ { "tickets": 1, "priceJpy": 1000 }, { "tickets": 3, "priceJpy": 2850 }, { "tickets": 5, "priceJpy": 4500 } ]
+  },
+  "support": {
+    "kind": "customer_set", "minJpy": 300, "maxJpy": 1000000, "highAmountDoubleConfirmationJpy": 15000,
+    "cadences": [ "one_time", "monthly" ], "grantsBoostBalance": false,
+    "perks": [ { "featureCode": "owner_direct_contact", "thresholdCumulativePaidJpy": 50000 } ]
+  },
+  "automaticPurchase": { "defaultEnabled": false, "thresholdSen": 50000, "purchaseTickets": 3, "spendCapDecided": false },
+  "promotionalBoost": { "automaticSignupGrant": false, "delivery": "coupon_only" },
+  "pricingModel": { "active": "doors", "options": [ "doors", "tiers" ] },
+  "doors": { "monthlyPlan": { "priceJpy": 500 } },
+  "tiers": {
+    "resetDayOfMonth": 1,
+    "typicalHoursPer1000Jpy": 1.1,
+    "free":  { "priceJpy": 0,    "localMonthlyHours": 4.5,  "includedBoostSenPerMonth": 0 },
+    "basic": { "priceJpy": 500,  "localMonthlyHours": null, "includedBoostSenPerMonth": 30000 },
+    "pro":   { "priceJpy": 3980, "localMonthlyHours": null, "includedBoostSenPerMonth": 400000, "pricePlaceholder": true }
+  }
+}

@@ -25,7 +25,7 @@ export function parseLocalAllowance(value: unknown): LocalAllowance {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return DEFAULT_LOCAL_ALLOWANCE
   const record = value as Record<string, unknown>
   if (record.kind === 'unlimited') return { kind: 'unlimited' }
-  if (record.kind === 'monthly_hours' && Number.isInteger(record.hours) && (record.hours as number) > 0) {
+  if (record.kind === 'monthly_hours' && typeof record.hours === 'number' && Number.isFinite(record.hours) && (record.hours as number) > 0) {
     return { kind: 'monthly_hours', hours: record.hours as number }
   }
   return DEFAULT_LOCAL_ALLOWANCE

@@ -84,6 +84,7 @@ import {
   cockpit,
   commercialEdition,
   currentUiLanguage,
+  pricingModelPreview,
   languageRuntime,
   languageUiParityRun,
   lifecycleJournal,
@@ -781,6 +782,7 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
   // 旧SPEAK_PLAYBACK_DONE(rendererの再生完了通知)はS33-4bで撤去:
   // speaking→idleはmainがネイティブ再生の排水完了を直接検知して駆動する(R10)
   // S7-15: renderer初期化時の状態pull(push購読確立前のannounce取り逃がし対策)
+  ipcMain.handle(IPC.R2M.PRICING_MODEL_PREVIEW, () => pricingModelPreview())
   ipcMain.handle(IPC.R2M.STATUS_GET, () => listen.getStatus())
   ipcMain.handle(IPC.R2M.TRANSCRIPT_GET, () => listen.getTranscriptSegments())
   ipcMain.handle(IPC.R2M.CAPTION_TOGGLE, () => runQuickCaption(currentScreenShareProtection))

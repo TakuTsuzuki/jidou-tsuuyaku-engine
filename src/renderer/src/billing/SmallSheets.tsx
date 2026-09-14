@@ -1,3 +1,4 @@
+import type { PricingModelView } from '@shared/billing/pricingModel'
 /**
  * Owner 2026-09-13 (beta simplification): three doors, three sheets. The Boost sheet is AccountBillingSurface;
  * these two are the small ones — the tip jar (from the nudge and Settings) and the "パワーアップ" coming-soon card
@@ -81,4 +82,42 @@ export function PowerUpSheet({ onClose, onCorporateInquiry, locale }: { onClose:
       </aside>
     </div>
   )
+}
+
+export function PlanSheet({ plan, locale, onClose }: {
+  plan: Extract<PricingModelView['doorB'], { kind: 'plans' }>; locale: string; onClose: () => void
+}): React.JSX.Element {
+  const t = useUiLanguage().text
+  const titleId = useId()
+  const { ref, onKeyDown } = useSheetChrome(onClose)
+  const [selected, setSelected] = useState(plan.selected)
+  const number = (n: number) => n.toLocaleString(locale, { maximumFractionDigits: 1 })
+  return <div className="billing-sheet-backdrop is-decision" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
+    <aside ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} className="small-sheet" data-small-sheet="plan" dir={locale.startsWith('ar') ? 'rtl' : 'ltr'} onKeyDown={(event) => {
+        onKeyDown(event)
+        if (event.key !== 'Tab') return
+        const controls = Array.from(ref.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:checked') ?? [])
+        const first = controls[0], last = controls.at(-1)
+        if (event.shiftKey && (document.activeElement === first || document.activeElement === ref.current)) { event.preventDefault(); last?.focus() }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
+      }}>
+      <button type="button" className="small-sheet-close" aria-label={t('閉じる', 'Close')} onClick={onClose}>×</button>
+      <h2 id={titleId}>{t('プラン', 'Plans')}</h2>
+      <div className="pricing-bundles" role="radiogroup" aria-labelledby={titleId}>
+        {plan.rows.map(row => <label className="pricing-bundle small-sheet-plan" key={row.tier}>
+          <input type="radio" name={titleId} value={row.tier} checked={selected === row.tier} onChange={() => setSelected(row.tier)} />
+          <span className="small-sheet-plan-content">
+            <span className="small-sheet-row"><span className="pricing-bundle-name">{t(...row.name)}</span><span>{t('{0}/月', '{0}/month', { 0: formatJpy(row.priceJpy, locale).visual })}</span></span>
+            <span className="small-sheet-foot">{row.localHours !== null
+              ? t('端末内 月{0}時間まで', 'On-device up to {0} h/month', { 0: number(row.localHours) })
+              : row.boostHours < 1
+                ? t('端末内 無制限・同時通訳 約{0}分/月', 'On-device unlimited · Interpretation ~{0} min/month', { 0: Math.round(row.boostHours * 60) })
+                : t('端末内 無制限・同時通訳 約{0}時間/月', 'On-device unlimited · Interpretation ~{0} h/month', { 0: number(row.boostHours) })}</span>
+          </span>
+        </label>)}
+      </div>
+      {/* Server plan products are undefined (T143); never send this display selection to checkout. */}
+      <button type="button" className="billing-primary-action" disabled aria-disabled="true">{t('プランを選択', 'Select plan')}</button>
+    </aside>
+  </div>
 }

@@ -1,3 +1,4 @@
+import { readPricingModelPreview } from './pricingModelPreview'
 import type { BrowserWindow } from 'electron'
 import { app } from 'electron'
 import type { ProcessingMode, UiLanguage } from '@shared/types'
@@ -133,4 +134,8 @@ export function currentUiLanguage(): UiLanguage {
     deferOpenAiCredential: true
   }).uiLanguage
   return resolveUiLanguage(preference, app.getLocale())
+}
+
+export function pricingModelPreview(): import('@shared/billing/pricingModel').PricingModelOverride | null {
+  return readPricingModelPreview(commercialUiPreviewRun, process.env)
 }

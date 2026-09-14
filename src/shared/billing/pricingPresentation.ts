@@ -20,7 +20,22 @@ export interface PricingPerkPresentation {
   readonly thresholdCumulativePaidJpy: number
 }
 
+export type Tier = 'free' | 'basic' | 'pro'
+export type PricingModel = 'doors' | 'tiers'
+export interface TierPresentation {
+  readonly priceJpy: number
+  readonly localMonthlyHours: number | null
+  readonly includedBoostSenPerMonth: number
+  readonly pricePlaceholder?: boolean
+}
+export type TiersPresentation = Readonly<Record<Tier, TierPresentation>> & {
+  readonly resetDayOfMonth: number
+  readonly typicalHoursPer1000Jpy: number
+}
+
 export interface PricingPresentationV2 {
+  readonly pricingModel: { readonly active: PricingModel; readonly options: readonly PricingModel[] }
+  readonly tiers: TiersPresentation | null
   readonly policyVersion: string
   readonly liveSaleAllowed: boolean
   readonly local: { readonly allowance: LocalAllowance; readonly hourCapConfigurable: boolean }
@@ -63,11 +78,38 @@ export function parsePricingPresentationV2(value: unknown): PricingPresentationV
   const support = value.support
   if (!record(local) || !record(boost) || !record(support)) return null
   if (typeof local.hourCapConfigurable !== 'boolean') return null
+  const model = value.pricingModel === undefined ? { active: 'doors', options: ['doors'] } : value.pricingModel
+  const isModel = (v: unknown): v is PricingModel => v === 'doors' || v === 'tiers'
+  if (!record(model) || !isModel(model.active) || !Array.isArray(model.options) ||
+      !model.options.every(isModel) || !model.options.includes(model.active) || new Set(model.options).size !== model.options.length) return null
+  const pricingModel = { active: model.active, options: model.options as PricingModel[] }
   let monthlyPlan: { priceJpy: number } | null = null
-  if (value.monthlyPlan !== undefined && value.monthlyPlan !== null) {
-    if (!record(value.monthlyPlan) || !positiveInt(value.monthlyPlan.priceJpy)) return null
-    monthlyPlan = { priceJpy: value.monthlyPlan.priceJpy }
+  if (value.doors !== undefined) {
+    if (!record(value.doors)) return null
+    const plan = value.doors.monthlyPlan
+    if (plan !== undefined && plan !== null) {
+      if (!record(plan) || !positiveInt(plan.priceJpy)) return null
+      monthlyPlan = { priceJpy: plan.priceJpy }
+    }
   }
+  let tiers: TiersPresentation | null = null
+  if (value.tiers !== undefined) {
+    const data = value.tiers
+    const positive = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0
+    if (!record(data) || data.resetDayOfMonth !== 1 || !positive(data.typicalHoursPer1000Jpy)) return null
+    const rows = {} as Record<Tier, TierPresentation>
+    for (const tier of ['free', 'basic', 'pro'] as const) {
+      const row = data[tier]
+      if (!record(row) || !nonNegativeInt(row.priceJpy) || !nonNegativeInt(row.includedBoostSenPerMonth) ||
+          !(row.localMonthlyHours === null || positive(row.localMonthlyHours)) ||
+          (row.pricePlaceholder !== undefined && typeof row.pricePlaceholder !== 'boolean')) return null
+      rows[tier] = { priceJpy: row.priceJpy, localMonthlyHours: row.localMonthlyHours,
+        includedBoostSenPerMonth: row.includedBoostSenPerMonth,
+        ...(row.pricePlaceholder === undefined ? {} : { pricePlaceholder: row.pricePlaceholder as boolean }) }
+    }
+    tiers = { resetDayOfMonth: data.resetDayOfMonth, typicalHoursPer1000Jpy: data.typicalHoursPer1000Jpy, ...rows }
+  }
+  if (pricingModel.active === 'tiers' && tiers === null) return null
   if (!positiveInt(boost.ticketPriceJpy) || !positiveInt(boost.creditSen) || !positiveInt(boost.validityDays)) return null
   if (typeof boost.hourEstimatePhrase !== 'string' || boost.hourEstimatePhrase.length === 0) return null
   if (typeof boost.volumeDiscount !== 'boolean') return null
@@ -116,6 +158,8 @@ export function parsePricingPresentationV2(value: unknown): PricingPresentationV
     perks.push({ featureCode: perk.featureCode, thresholdCumulativePaidJpy: perk.thresholdCumulativePaidJpy })
   }
   return {
+    pricingModel,
+    tiers,
     policyVersion: value.policyVersion,
     liveSaleAllowed: value.liveSaleAllowed,
     local: { allowance: parseLocalAllowance(local.allowance), hourCapConfigurable: local.hourCapConfigurable },

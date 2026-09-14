@@ -1,3 +1,4 @@
+import { uiText } from '../../src/shared/uiLanguage'
 /** DP design lint over the real Commercial preview surfaces (docs/DESIGN-PRINCIPLES.md §1) + captures for the eye review (§2). */
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
 import { createHash } from 'node:crypto'
@@ -105,6 +106,90 @@ test('DP-1..8 hold on the purchase sheets, the nudge and Settings › Account (c
   } finally {
     await app.close()
   }
+
+  // S71-3/4: a second process exercises the guarded tiers preview, including unknown usage.
+  const tiersApp = await electron.launch({ args: [`--user-data-dir=${userData}`, join(root, 'out/main/index.js')], env: { ...process.env, ...liveAuthorityFixture(userData), PATH: `${node20Bin}:${process.env.PATH ?? ''}`, NODE_ENV: 'test', JIDO_EDITION: 'commercial', JIDO_E2E: '1', JIDO_E2E_UI_LANGUAGE: 'ja', JIDO_E2E_UI_PARITY: '1', JIDO_E2E_COMMERCIAL_UI_PREVIEW: '1', JIDO_E2E_PRICING_MODEL: 'tiers', JIDO_E2E_PRICING_TIER: 'free', JIDO_LANGUAGE_FIXTURE: JSON.stringify(catalogFixture) } })
+  try {
+    const page = await tiersApp.firstWindow()
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await expect(page.locator('[data-sidebar-foot]').getByRole('button', { name: 'プラン', exact: true })).toBeVisible()
+    await page.locator('[data-sidebar-foot]').getByRole('button', { name: 'プラン', exact: true }).click()
+    await expect(page.locator('[data-small-sheet="plan"]')).toBeVisible()
+    await expect(page.getByRole('radio')).toHaveCount(3)
+    await page.screenshot({ path: join(output, 'plan-sheet.png') })
+    all.push(...lintSurface({ surface: 'plan-sheet', nodes: await snapshot(page, '[data-small-sheet="plan"]') }))
+    await page.keyboard.press('Tab'); await page.keyboard.press('Tab'); await page.keyboard.press('ArrowDown')
+    await expect(page.getByRole('radio', { name: /ベーシック/ })).toBeChecked()
+    await page.keyboard.press('Escape')
+    for (const used of [null, 7560]) {
+      if (used !== null) {
+        await tiersApp.evaluate(() => { process.env.JIDO_E2E_LOCAL_USED_SECONDS = '7560' })
+        await page.reload()
+      }
+      await page.getByRole('button', { name: '設定', exact: true }).click()
+      const settings = page.getByRole('dialog', { name: '設定' })
+      await settings.getByRole('button', { name: 'アカウント', exact: true }).click()
+      const meters = page.locator('[data-profile-meters]')
+      await expect(meters).toContainText(used === null ? '端末内 月4.5時間まで' : '端末内 今月 2.1 / 4.5 時間')
+      await expect(meters.locator('progress')).toHaveCount(used === null ? 0 : 1)
+      await page.screenshot({ path: join(output, `profile-meters-${used === null ? 'unknown' : 'used'}.png`) })
+      all.push(...lintSurface({ surface: 'profile-meters', nodes: await snapshot(page, '[data-profile-meters]') }))
+      await page.keyboard.press('Escape')
+    }
+  } finally { await tiersApp.close() }
   writeFileSync(join(output, 'violations.json'), `${JSON.stringify(all, null, 2)}\n`)
   expect(all, `\n${formatViolations(all)}\n`).toEqual([])
 })
+
+for (const edition of ['commercial', 'personal'] as const) {
+  test(`S71 CORE-7 ${edition}: tiers across 12 languages, widths, zoom, themes and keyboard`, async () => {
+    test.setTimeout(360_000)
+    execFileSync(electronVite, ['build'], { cwd: root, env: { ...process.env, PATH: `${node20Bin}:${process.env.PATH ?? ''}`, JIDO_EDITION: edition }, stdio: 'inherit' })
+    const userData = mkdtempSync(join(tmpdir(), 'jido-tiers-matrix-'))
+    const output = join(root, 'test-results/design-lint'); mkdirSync(output, { recursive: true })
+    const app = await electron.launch({ args: [`--user-data-dir=${userData}`, join(root, 'out/main/index.js')], env: { ...process.env, ...liveAuthorityFixture(userData), PATH: `${node20Bin}:${process.env.PATH ?? ''}`, NODE_ENV: 'test', JIDO_EDITION: edition, JIDO_E2E: '1', JIDO_E2E_UI_LANGUAGE: 'ja', JIDO_E2E_UI_PARITY: '1', JIDO_E2E_COMMERCIAL_UI_PREVIEW: '1', JIDO_E2E_PRICING_MODEL: 'tiers', JIDO_E2E_PRICING_TIER: 'free', JIDO_LANGUAGE_FIXTURE: JSON.stringify(catalogFixture) } })
+    const all: LintViolation[] = []
+    try {
+      const page = await app.firstWindow()
+      await expect(page.locator('.headerbar')).toBeVisible()
+      const languages = ['en', 'ja', 'zh-Hans', 'ko', 'es', 'fr', 'de', 'pt-BR', 'hi', 'id', 'vi', 'ar'] as const
+      for (const [index, language] of languages.entries()) {
+        const tier = (['free', 'basic', 'pro'] as const)[index % 3]!
+        await app.evaluate((_, value) => { process.env.JIDO_E2E_PRICING_TIER = value }, tier)
+        await page.evaluate(async (uiLanguage) => { await window.cockpit.saveSettings({ uiLanguage }) }, language)
+        await page.reload()
+        await page.setViewportSize({ width: 1280, height: 900 })
+        await expect(page.locator('[data-sidebar-foot] button')).toHaveText(uiText(language, 'プラン', 'Plans'))
+        await page.locator('[data-sidebar-foot] button').click()
+        const plan = page.locator('[data-small-sheet="plan"]')
+        await expect(plan).toBeVisible()
+        await expect(plan.locator(`input[value="${tier}"]`)).toBeChecked()
+        for (const width of [1280, 320]) {
+          await page.setViewportSize({ width, height: 900 })
+          await page.emulateMedia({ colorScheme: width === 1280 ? 'light' : 'dark' })
+          await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(width === 320)
+          await page.screenshot({ path: join(output, `${edition}-plan-${language}-${width}.png`) })
+          all.push(...lintSurface({ surface: 'plan-sheet', nodes: await snapshot(page, '[data-small-sheet="plan"]') }))
+          expect(await plan.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+        }
+        await page.setViewportSize({ width: 1280, height: 900 })
+        await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.setZoomFactor(2))
+        await page.screenshot({ path: join(output, `${edition}-plan-${language}-zoom200.png`) })
+        expect(await plan.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+        await page.keyboard.press('Escape')
+        await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.setZoomFactor(1))
+        await page.getByRole('button', { name: uiText(language, '設定', 'Settings'), exact: true }).click()
+        const settings = page.getByRole('dialog', { name: uiText(language, '設定', 'Settings'), exact: true })
+        await settings.getByRole('button', { name: uiText(language, 'アカウント', 'Account'), exact: true }).click()
+        await expect(page.locator('[data-profile-meters]')).toBeVisible()
+        all.push(...lintSurface({ surface: 'profile-meters', nodes: await snapshot(page, '[data-profile-meters]') }))
+        await page.setViewportSize({ width: 320, height: 900 })
+        await page.locator('[data-profile-meters]').screenshot({ path: join(output, `${edition}-meters-${language}-320.png`) })
+        await page.keyboard.press('Escape')
+        if (tier !== 'free') await expect(page.locator('[data-tip-nudge]')).toHaveCount(0)
+      }
+    } finally { await app.close() }
+    writeFileSync(join(output, `${edition}-matrix-violations.json`), `${JSON.stringify(all, null, 2)}\n`)
+    expect(all, formatViolations(all)).toEqual([])
+  })
+}

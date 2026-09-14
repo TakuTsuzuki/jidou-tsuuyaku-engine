@@ -92,6 +92,7 @@ export const IPC = {
      * S7-15: 現在状態のpull取得。push(M2R.STATUS)は購読確立前のannounceを取り逃がす
      * レースがあるため、renderer初期化時に必ずpullで同期する
      */
+    PRICING_MODEL_PREVIEW: 'app:pricing-model-preview',
     STATUS_GET: 'app:status-get',
     /** T124/R19: 現在のSpeakStateをpullし、再読込後も送出状態を復元する */
     SPEAK_STATE_GET: 'speak:state-get',
