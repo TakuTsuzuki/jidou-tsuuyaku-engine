@@ -15,6 +15,7 @@
 |---|---|
 | Boost中に混雑通知で接続が自ら切れる / 同意待ちで再接続を繰り返す / Commercial議事録LLMが一度もreadyにならない | [AP-78](#ap-78) |
 | Boostを入れて開始しても「同時通訳」スイッチが有効にならない(端末内STTの言語で) / Boostが黙って端末内へ戻る | [AP-79](#ap-79) |
+| 価格の画面と root の料金policyで数字が食い違う / `check:pricing-policy:full` が preview 不一致で落ちる / 原価・貢献率の説明が3回続けて誤る | [AP-80](#ap-80) |
 | 一項目の翻訳失敗で正常な議事録まで未完了になる | [AP-77](#ap-77) |
 | 速報は速いが金額が誤確定する / 精度設定を上げると字幕が数秒出ない | [AP-76](#ap-76) |
 | NinjaMicが再接続できない / 診断が成功でも音声を開始できない | [AP-75](#ap-75) |
@@ -2687,3 +2688,12 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **修正**: `activateBoost`の不変条件を「音声レーンが全部走っている(local|cloud)かつminutes=cloud」に変更(`processingState.ts`)。`processingState.test.ts`に混在レーンの受理と、minutes localの拒否を追加。
 **同性質の箇所**: `degradeBoost`/`recoverBoost`のレーン既定値(`ACTIVE_CLOUD_LANES`)は表示用既定で不変条件ではない。`listen.cloudCoreReady`と`BillingRuntime.relayCoreLanesReady`はT140で言語別照合へ移行済み。今後レーン値を'cloud'と直書きする判定を足すときは`boostSttPolicy`を通す。
 **検証**: `processingState.test.ts`(S69-2 混在レーン)、`commercialHeaderUx.e2e.ts`(Boost→開始→同時通訳が有効)。
+
+## AP-80 価格の投影(engine preview JSON)が正本(root pricing-policy.json)より先に進み、二重正本になっていた
+
+**前提**: `src/shared/commercial-pricing-preview.json` は root `docs/business/pricing-policy.json` の**投影**で、root `scripts/pricing-display-contract.mjs` が deep-compare する(S68-5)。
+**症状**(2026-09-14 発見): owner の裁定(セット割引・月額¥500・投げ銭300円・任意額チャージ撤回)を engine 側が preview JSON owner-10〜12 として3日間積み上げ、root policy は owner-9 のまま。root `npm run check:pricing-policy:full` は FAIL 4件(policyVersion/boost/support 不一致、`monthlyPlan` 未知キー)だったが、engine の完了の定義(`npm test`/`typecheck`/`check:docs`)に含まれず誰も走らせていなかった。同じ期間に PM が Boost 原価の説明を3回続けて誤った(決定を実装事実として語った反省。PMメモリ decision-vs-implementation-and-generated-numbers)。
+**原因**: 「価格の正本は root policy」という規則はあったが、**engine 側の変更で機械的に強制される検査が無かった**。owner との対話速度に合わせて engine の JSON を直接編集するのが最短で、root の改版は「別スレッドが起草中」のまま置かれた。
+**修正**: root policy を owner-13 へ改版して吸収(root e0bbf66)。engine `npm run check:docs` が root の `check-pricing-policy.mjs --scope=full` も走らせる(`check:pricing`)。preview の `pricingModel.active` は policy と一致しなければ落ちる。
+**同性質の箇所**: `docs/SPECS.md` S68-5 の key 一覧(文書側の投影)は同じコミットで直す規律。server の rate card 版(`server_rate_card_version_from_multiplier`)も policy version へ束縛される設計だが未実装(stillGated)。
+**検証**: root `tests/contracts/pricing-policy.test.mjs`(preview 投影の deep-compare+負例)、engine `npm run check:docs`。
