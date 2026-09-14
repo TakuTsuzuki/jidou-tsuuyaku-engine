@@ -70,6 +70,7 @@ import {
   probeApplePairReadiness
 } from '../pipeline/translate/appleMt'
 import { prepareAppleSpeechAsset } from '../pipeline/stt/appleSpeech'
+import { prepareSpeechLanguages } from '../pipeline/stt/prepareSpeechLanguages'
 import { getProcessingMode } from '../pipeline/llm'
 import { contentFreeRendererConsoleLine } from '../debugPrivacy'
 import {
@@ -638,7 +639,22 @@ export function bootLanguageServices(): void {
   })
   setLocalTranslationReadiness(localTranslationReadiness)
   registerLocalTranslationReadinessIpc(ipcMain, localTranslationReadiness)
+  let speechPreparation = Promise.resolve()
+  let speechPairKey = ''
   languagePreferences.subscribe((next) => {
+    if (process.env.JIDO_E2E !== '1' && next.hydration === 'ready' && !next.pending) {
+      const languages = [next.preferences.selfLanguage, next.preferences.otherLanguage]
+        .filter((language): language is NonNullable<typeof language> => language !== null)
+        .map(toWireV1)
+      const key = languages.join(':')
+      if (key !== speechPairKey) {
+        speechPairKey = key
+        // Serialize setup, skip superseded selections, and never wait in startup/Start.
+        speechPreparation = speechPreparation.then(async () => {
+          if (key === speechPairKey) await prepareSpeechLanguages(config.appleStt, languages)
+        })
+      }
+    }
     sendToWindow(cockpit, IPC.M2R.LANGUAGE_PREFERENCES_SNAPSHOT, next)
   })
   void languagePreferences.hydrate()

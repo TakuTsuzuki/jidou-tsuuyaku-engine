@@ -2706,3 +2706,11 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **修正**: selectorのshowBalanceBlockで表示先を決め、resetDayは上限付きlocalだけに持たせて行末に投影する。
 **同性質の箇所**: Commercialアカウントの既存残高をtiersだけ抑止。Personalも共有ProfileMetersで更新文言を修正。doorsの残高と無制限行は従来どおりで、月次注記を足さない。
 **検証**: pricingModel.test.tsとbillingSurface.test.tsxでtiersの金額1箇所、doorsの既存表示、無制限の月次注記なしを確認。
+
+## AP-82 Apple音声認識の初回準備が翻訳言語の手動準備にしか接続されていない
+
+**前提**: Apple対応言語でも資産未導入ならWhisperへ縮退する。翻訳と音声認識の資産は別である。
+**症状**: 2026-09-14実測でCore 12中Apple対応8言語のうち導入済みは日英中だけ。音声セットアップは初回自動準備と説明するが、Speech資産の準備は翻訳ペアの明示download成功時にだけ動いていた。
+**修正**: 起動時と保存言語変更時に選択ペアのOS inventoryを確認し、対応・未導入だけ直列に準備する。失敗と非対応を導入済み扱いにせず、次回起動で再確認する。
+**同性質の箇所**: Personal/Commercial共通のbootLanguageServicesで接続する。既存の明示ペア準備は維持し、会議Startでdownloadを始めない。Apple非対応のvi/id/hi/arはこの変更で対応可能にはならない。
+**検証**: prepareSpeechLanguages.test.tsで導入済み・非対応・不明の省略、直列実行、失敗後の他言語継続、次回再開を確認する。CPU98%の原因確定とは別の修正である。

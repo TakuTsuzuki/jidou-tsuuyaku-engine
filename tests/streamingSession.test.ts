@@ -1,18 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { SttEvent } from '../src/main/pipeline/stt/SttProvider'
+import type { SttEvent, SttSessionOptions } from '../src/main/pipeline/stt/SttProvider'
 
 // whisperClientをモックし、推論の解決タイミングをテストが制御する
 const inferCalls: Array<{
   wavBytes: number
   wav: Buffer
   language: string
+  channel: unknown
   resolve: (r: { text: string; lang?: string }) => void
 }> = []
 let immediateInference = false
 vi.mock('../src/main/pipeline/stt/whisperClient', () => ({
-  inferWav: (_cfg: unknown, _ch: unknown, wav: Uint8Array, language: string) =>
+  inferWav: (_cfg: unknown, channel: unknown, wav: Uint8Array, language: string) =>
     new Promise((resolve) => {
-      inferCalls.push({ wavBytes: wav.byteLength, wav: Buffer.from(wav), language, resolve })
+      inferCalls.push({ wavBytes: wav.byteLength, wav: Buffer.from(wav), language, channel, resolve })
       if (immediateInference) resolve({ text: 'fixture', lang: language })
     })
 }))
@@ -84,6 +85,36 @@ beforeEach(() => {
   immediateInference = false
 })
 
+it('両側Whisperでも片側の推論待ちが他方を止めず、両側とも保留速報を確定へ畳む', async () => {
+  const sessions = (['remote', 'my'] as const).map((channel, index) =>
+    new StreamingWhisperSession(cfg, {
+      language: index === 0 ? 'vi' : 'id', channel, sampleRate: SAMPLE_RATE,
+      onEvent: () => {}, onError: error => { throw error }
+    }))
+  for (const session of sessions) {
+    for (let i = 0; i < 8; i++) session.sendAudio(frame(1000))
+    await flush()
+  }
+  expect(inferCalls.map(call => [call.channel, call.language])).toEqual([
+    ['remote', 'vi'], ['my', 'id']
+  ])
+  for (const session of sessions) {
+    for (let i = 0; i < 40; i++) session.sendAudio(frame(1000))
+  }
+  const closing = sessions.map(session => session.close())
+  immediateInference = true
+  inferCalls[1].resolve({ text: 'my partial' })
+  await flush()
+  await closing[1]
+  expect(inferCalls).toHaveLength(3)
+  expect(inferCalls[2].channel).toBe('my')
+  inferCalls[0].resolve({ text: 'remote partial' })
+  await closing[0]
+  expect(inferCalls).toHaveLength(4)
+  expect(inferCalls[3].channel).toBe('remote')
+  for (const call of inferCalls.slice(2)) expect(call.wavBytes).toBe(44 + 48 * FRAME_SAMPLES * 2)
+})
+
 describe('S1-10: inference dispatch stays outside audio ingestion', () => {
   it('capture内で大PCMを連結せず、破棄partialをコピーせず、final全量を所有して保持する', async () => {
     immediateInference = true
@@ -138,10 +169,10 @@ describe('S1-3/11: audio-clock partial cadence with final priority', () => {
   beforeEach(() => { vi.useFakeTimers(); immediateInference = true })
   afterEach(() => vi.useRealTimers())
 
-  function audioSession(overrides: Partial<StreamingSessionConfig> = {}) {
+  function audioSession(overrides: Partial<StreamingSessionConfig> = {}, language: SttSessionOptions['language'] = 'zh', channel: 'remote' | 'my' = 'remote') {
     const events: SttEvent[] = []
     const session = new StreamingWhisperSession({ ...cfg, minUtteranceSec: 0.4, partialIntervalMs: 800, ...overrides }, {
-      language: 'zh', sampleRate: SAMPLE_RATE, channel: 'remote',
+      language, sampleRate: SAMPLE_RATE, channel,
       onEvent: event => events.push(event), onError: () => {}
     })
     return { session, events }
@@ -150,8 +181,10 @@ describe('S1-3/11: audio-clock partial cadence with final priority', () => {
     for (let index = 0; index < count; index++) session.sendAudio(frame(amplitude))
   }
 
-  it('queues the first partial at 400ms voiced audio and dispatches without a periodic timer wait', async () => {
-    const { session } = audioSession()
+  it.each((['ja', 'en', 'zh', 'ko', 'es', 'fr', 'de', 'pt', 'hi', 'id', 'vi', 'ar'] as const).flatMap(language =>
+    (['remote', 'my'] as const).map(channel => ({ language, channel }))))(
+    '$language/$channel: queues once at 400ms and never repeats without new audio', async ({ language, channel }) => {
+    const { session } = audioSession({}, language, channel)
     frames(session, 7)
     await vi.advanceTimersByTimeAsync(4000)
     expect(inferCalls).toHaveLength(0)
@@ -160,6 +193,7 @@ describe('S1-3/11: audio-clock partial cadence with final priority', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(inferCalls).toHaveLength(1)
     expect(inferCalls[0].wavBytes).toBe(44 + SAMPLE_RATE * 2 * 0.4)
+    expect(inferCalls[0].language).toBe(language)
     await vi.advanceTimersByTimeAsync(4000)
     expect(inferCalls).toHaveLength(1)
     await closeWithDispatch(session)

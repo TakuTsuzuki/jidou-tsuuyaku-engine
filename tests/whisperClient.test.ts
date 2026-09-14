@@ -6,7 +6,9 @@ vi.mock('../src/main/helperProcesses', () => helper)
 import { inferWav } from '../src/main/pipeline/stt/whisperClient'
 
 describe('S1-5 whisper inference deadline', () => {
-  it('初回と再試行の実送信multipartで失敗デコードを回復する温度fallbackを保持する', async () => {
+  it.each(['ja', 'en', 'zh', 'ko', 'es', 'fr', 'de', 'pt', 'hi', 'id', 'vi', 'ar', 'auto'].flatMap(language =>
+    (['remote', 'my'] as const).map(channel => ({ language, channel }))))(
+    '$language/$channel: 初回・再試行とも追加言語解析を省略し回復を保持する', async ({ language, channel }) => {
     const bodies: string[] = []
     const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
       const request = new Request(url, init)
@@ -18,14 +20,14 @@ describe('S1-5 whisper inference deadline', () => {
     vi.stubGlobal('fetch', fetchMock)
     try {
       await expect(inferWav({ serverBin: '/tmp/whisper-server', modelPath: '/tmp/model', threads: 1,
-        ports: { remote: 8178, my: 8179 }, inferenceTimeoutMs: 1000 }, 'my', new Uint8Array([1, 2]), 'auto'))
+        ports: { remote: 8178, my: 8179 }, inferenceTimeoutMs: 1000 }, channel, new Uint8Array([1, 2]), language))
         .resolves.toEqual({ text: 'public result', lang: 'en' })
       expect(bodies).toHaveLength(2)
       for (const body of bodies) {
         expect(body).toContain('name="temperature"\r\n\r\n0\r\n')
         expect(body).toContain('name="temperature_inc"\r\n\r\n0.2\r\n')
         expect(body).toContain('name="no_language_probabilities"\r\n\r\ntrue\r\n')
-        expect(body).toContain('name="language"\r\n\r\nauto\r\n')
+        expect(body).toContain(`name="language"\r\n\r\n${language}\r\n`)
       }
     } finally {
       vi.unstubAllGlobals()

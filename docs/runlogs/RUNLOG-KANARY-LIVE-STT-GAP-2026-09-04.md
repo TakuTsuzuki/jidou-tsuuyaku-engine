@@ -1417,3 +1417,22 @@ source `39121a975da643452b2b2eec60f246fc3c32a1e4` の署名済みPersonal試作�
 `/Applications/自動通訳くん.app` をこの成果物へ更新し、通常プロファイルで起動した。app tree SHA256=`84d520f776812157b36a37d946ddc3a8468c24c4ff3731b7bebc633fb1e97e46`、45 native filesのSHAとdeep strict署名を確認。元アプリは `/tmp/jido-before-minutes-structural-20260911.app` に退避した。userDataは保持。OWNER試作品であり、公開release gateはREDを維持する。
 
 本文なしの証拠は `test-results/runtime-audio/minutes-structural-20260911/packaged-recorded-summary.json` と `installed-receipt.json`。今回の修正・実装・第三者レビュー・試作品引渡しはここで完了とし、上記未確認項目を継続作業の開始と混同しない。
+
+
+### 2026-09-14 Whisper片側・両側の構造再確認
+
+対象: OWNERのベトナム語/日本語試用時の特定process CPU98%報告。今回の範囲は初回Speech資産準備と前回改善の適用確認。高負荷の直接原因・性能改善の実測認定は未了。
+
+- 導入ASARのout/main/index-BdWlJuN1.jsにno_language_probabilities=true、temperature_inc=0.2、lastPartialClockMsを確認。旧版への逆戻りではない。
+- Listenのremote/myはいずれもcreateListenStt→LocalWhisperStt→StreamingWhisperSession→InferenceScheduler→inferWav。言語は各laneの保存選択値を渡す。片側のみWhisperでも両側Whisperでも同じ実装で、後者は独立session/scheduler/portを2つ使用する。
+- 前回改善: 0044ae2の音声なし再推論抑止、6d95825の800ms音声clock/確定優先、a722526・99b5720のdispatchまでPCM/WAV準備を遅らせる処理、f4c5e6cの応答用追加言語解析省略は共通クラスに残存する。温度fallbackは精度回復のため意図的に保持されている。
+- remote/myの差はchannelと自分AEC残差向けVAD下限。言語別の速度対策分岐はない。Speakのauto指定も同じWhisper処理へ入り、liveには用途別の速報設定がある。初回モデル準備の遅延化(924bd94)も共通LocalWhisperStt.startにある。
+- 前の回答の「全処理構造は同一ではない」はApple対Whisperの違いについてであり、Whisper内で日英とviの改善適用が違うという意味ではない。Appleの低負荷測定をWhisperの性能保証へ外挿しない。
+- stt-apple probeをOSアクセス可能な条件でCore 12に実行: supported=en/ja/zh/ko/es/fr/de/pt、installed=en/ja/zh、unsupported=hi/id/vi/ar。sandbox内の全falseは実機結果として不採用。
+- Speech資産準備の起動時接続を追加(S62-1/AP-82)。Whisperの推論実装は変更せず、全12言語×両channelで入力が止まった時の再推論抑止、HTTP初回/retryの追加解析省略を回帰化。両側Whisperで一方の推論を保留しても他方が確定まで進み、保留partialを両方ともfinalへ畳む回帰を追加。
+
+
+実機セットアップ追試: ko/es/frは導入成功、de/ptはOSの「Too many allocated locales, 5 maximum」で失敗。全8言語の自動導入案は採用せず、起動時と保存選択変更時に選択ペアだけを直列準備する実装へ変更した。予約上限は端末依存であり5をコード定数にしない。既存予約の解放と上限到達時の自動入替は未実装で、準備失敗時はWhisper縮退を維持する。参照: Apple AssetInventory.maximumReservedLocales / assetInstallationRequest(supporting:)公式API文書(2026-09-14確認)。実機の追加導入は音声/本文の外部送信を伴わない。
+
+
+検証: 追加・関連82テストと型検査PASS。全体はsandbox外で304 files中302 PASS、2965 tests PASS/7 skip/2 timeout。timeoutのlistenSessionBoundary・recordingOptInを今回の3ファイルとmaxWorkers=2で再実行し5 files/89 tests PASS。準備対象条件を故意に変更する変異でテストFAILを確認し復元。root文書checkerは変更前からserver所有の4件(type report 2件、BUILD-PLAN anchor 2件)でFAIL。worktree checkerのlink farm/pricing相対path起因の追加エラーはroot実行で切り分けた。アプリの再配布・再起動とCPU98%の再現/解消認定はこの確認範囲に含めない。
