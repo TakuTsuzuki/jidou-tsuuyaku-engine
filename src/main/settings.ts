@@ -226,9 +226,10 @@ export function parseSettingsPatch(value: unknown): SettingsPatch | null {
     const display = input.transcriptDisplay
     if (typeof display !== 'object' || display === null || Array.isArray(display)) return null
     const record = display as Record<string, unknown>
-    if (Object.keys(record).sort().join(',') !== 'format,speakers' ||
+    if (Object.keys(record).sort().join(',') !== 'format,grouping,speakers' ||
       (record.format !== 'translated_with_original' && record.format !== 'original') ||
-      (record.speakers !== 'both' && record.speakers !== 'remote' && record.speakers !== 'me')) return null
+      (record.speakers !== 'both' && record.speakers !== 'remote' && record.speakers !== 'me') ||
+      (record.grouping !== 'utterance' && record.grouping !== 'turn')) return null
   }
   if ('meetingBrief' in input) {
     const brief = input.meetingBrief

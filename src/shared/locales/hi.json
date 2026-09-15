@@ -677,6 +677,8 @@
   "Some meeting processing did not finish. Review what was saved in History.": "मीटिंग की कुछ प्रोसेसिंग पूरी नहीं हुई। इतिहास में सहेजी गई सामग्री देखें।",
   "Meeting indicator": "मीटिंग संकेतक",
   "Shown at the bottom right during meetings.": "मीटिंग के दौरान स्क्रीन के नीचे दाईं ओर दिखता है।",
+  "Group speech into paragraphs": "बातचीत को अनुच्छेदों में समूहित करें",
+  "Consecutive speech from the same person is shown as one paragraph. When off, each utterance gets its own line.": "एक ही व्यक्ति की लगातार बात एक अनुच्छेद के रूप में दिखाई जाती है। बंद होने पर हर वाक्य अलग पंक्ति में आता है।",
   "Could not check the status. Open the main window.": "स्थिति की जाँच नहीं हो सकी। मुख्य विंडो खोलें।",
   "Stop capturing audio?": "ऑडियो लेना बंद करें?",
   "Stopping audio capture…": "ऑडियो लेना बंद हो रहा है…",

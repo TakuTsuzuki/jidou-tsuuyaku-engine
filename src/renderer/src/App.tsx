@@ -1358,6 +1358,7 @@ function AppContent(): React.JSX.Element {
             settingsRef.current = next
             setPttKey(next.pttKey)
             uiLanguage.setPreference(next.uiLanguage)
+            setTranscriptDisplay(normalizeTranscriptDisplay(next.transcriptDisplay))
           }}
           onOpenGuide={() => {
             openSetupGuide(true)

@@ -936,6 +936,13 @@ body {
 .seg-body .partial-line { color: var(--muted); }
 /* S44-1: 速報(暫定)訳=確定前で書き換わりうる行。清書(done)で通常表示へ戻る */
 .seg-body .provisional-line { opacity: 0.72; }
+/* S73-1: turn = 同じ話者の続けての発話を1段落に。各発話はspanのまま(状態色・右クリック・再試行は行モードと同じ) */
+.segment.turn { contain-intrinsic-size: auto 80px; }
+.seg-body .turn-line { line-height: 1.6; overflow-wrap: anywhere; }
+.seg-body .turn-line + .turn-line { margin-top: 4px; }
+.seg-body .turn-line .en { font-size: 15px; }
+.seg-body .turn-line .translation-failed { display: inline-flex; }
+.seg-body .turn-line .translation-failed > button { min-height: 22px; padding: 0 8px; }
 .speaker.me { color: var(--success); }
 .jump-latest {
   position: absolute;

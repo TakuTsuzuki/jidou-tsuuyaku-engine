@@ -94,11 +94,16 @@ export function shouldMerge(
   return true
 }
 
+/** 同一言語の文を続けて置くときの区切り(日中は無空白、それ以外はスペース)。表示の段落連結(S73-1)と共有 */
+export function textJoiner(lang: string): '' | ' ' {
+  return lang === 'ja' || lang === 'zh' ? '' : ' '
+}
+
 /** 結合後のテキスト(日中は無空白連結、それ以外はスペース連結) */
 export function mergeText(prevText: string, nextText: string, lang: string): string {
   const prev = prevText.trim()
   const next = nextText.trim()
   if (!prev) return next
   if (!next) return prev
-  return lang === 'ja' || lang === 'zh' ? `${prev}${next}` : `${prev} ${next}`
+  return `${prev}${textJoiner(lang)}${next}`
 }
