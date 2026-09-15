@@ -149,11 +149,11 @@ export interface TurnBreakRules {
  * 既定は「なるべくまとめる」側に置き、試用で不満が出た方向へ動かす:
  * - 段落が細切れ → gapMs を上げる / softMax を上げる
  * - 段落が壁になる → softMax を下げる(hardMax は soft の2倍を保つ)
- * - 沈黙 8s: 考えながらの3〜4秒の間は同じ話に含め、「待っている」長さだけを段落境界にする
+ * - 沈黙 5s(owner裁定 2026-09-15): 考えながらの2〜3秒の間は同じ話に含め、一呼吸置いた長さを段落境界にする
  * - 400字: 訳+原文でおよそ12行=発言ログ1画面に収まる塊。60sはその日本語話速相当
  */
 export const TURN_BREAK_RULES: TurnBreakRules = {
-  gapMs: 8_000,
+  gapMs: 5_000,
   softMaxDurationMs: 60_000,
   softMaxChars: 400,
   hardMaxDurationMs: 120_000,
