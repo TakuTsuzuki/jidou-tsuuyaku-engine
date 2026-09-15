@@ -56,11 +56,12 @@ describe('R13/R14 capProfile', () => {
     ])
   })
 
-  it('古いtopics、古いstylePairs、glossary末尾の順に削る', () => {
+  it('古いtopics、古いstylePairs、古いglossary(先頭)の順に削る', () => {
     const original = profile({
+      // distill.tsのマージ順: glossaryは末尾が最新、stylePairs/topicsは先頭が最新
       glossary: [
-        { term: 'keep', translation: '保持' },
-        { term: 'drop-last', translation: '末尾' }
+        { term: 'drop-oldest', translation: '先頭' },
+        { term: 'keep', translation: '保持' }
       ],
       stylePairs: [
         { source: '新しい言い方', target: 'new style' },
@@ -81,16 +82,39 @@ describe('R13/R14 capProfile', () => {
     const styleBudget = estimateTokens(profilePromptSection(withoutTopicsAndOldStyle, 10_000))
     expect(capProfile(original, styleBudget)).toEqual(withoutTopicsAndOldStyle)
 
-    const withoutTopicsStylesAndLastGlossary = profile({
+    const withoutTopicsStylesAndOldestGlossary = profile({
       ...original,
       glossary: [{ term: 'keep', translation: '保持' }],
       stylePairs: [],
       topics: []
     })
     const glossaryBudget = estimateTokens(
-      profilePromptSection(withoutTopicsStylesAndLastGlossary, 10_000)
+      profilePromptSection(withoutTopicsStylesAndOldestGlossary, 10_000)
     )
-    expect(capProfile(original, glossaryBudget)).toEqual(withoutTopicsStylesAndLastGlossary)
+    expect(capProfile(original, glossaryBudget)).toEqual(withoutTopicsStylesAndOldestGlossary)
+  })
+
+  it('上限超過時も今回蒸留で追加した用語(末尾)は生き残り、後勝ち重複除去は保たれる', () => {
+    // distill.tsと同じマージ順(prev.glossary → distilled.glossary)を再現する
+    const prevGlossary = Array.from({ length: 20 }, (_, i) => ({
+      term: `旧用語-${i}`,
+      translation: `old-term-${i}`
+    }))
+    const distilled = [
+      { term: '旧用語-3', translation: 'renamed-3' },
+      { term: '新用語', translation: 'new-term' }
+    ]
+    const original = profile({ glossary: [...prevGlossary, ...distilled], stylePairs: [], topics: [] })
+    const budget = estimateTokens(profilePromptSection(original, 10_000)) - 1
+
+    const capped = capProfile(original, budget)
+    expect(capped.glossary.length).toBeLessThan(original.glossary.length)
+    expect(capped.glossary.at(-1)).toEqual({ term: '新用語', translation: 'new-term' })
+    expect(capped.glossary.find((entry) => entry.term === '旧用語-3')).toEqual({
+      term: '旧用語-3',
+      translation: 'renamed-3'
+    })
+    expect(capped.glossary.some((entry) => entry.term === '旧用語-0')).toBe(false)
   })
 
   it('返却プロファイルの推定トークン数を必ず上限内にする', () => {

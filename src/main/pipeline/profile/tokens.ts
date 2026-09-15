@@ -35,8 +35,13 @@ export function formatProfilePrompt(p: SpeakerProfile): string {
   return sections.join(' / ')
 }
 
-/** R14: 古い文脈から順に捨て、注入表現が固定上限へ収まるようにする。 */
+/**
+ * R14: 古い文脈から順に捨て、注入表現が固定上限へ収まるようにする。
+ * 並び順はdistill.tsのマージ順に従う: glossaryは末尾が最新(prev→今回の順で追記)、
+ * stylePairs/topicsは先頭が最新(今回→prevの順で前置)。したがって削る側はglossaryだけ先頭。
+ */
 export function capProfile(p: SpeakerProfile, maxTokens: number): SpeakerProfile {
+  // term重複は後勝ち(最新の訳語を残す)。言語ペア別のキーは持たない(S2-11が注入時に文字体系で絞る)
   const seenTerms = new Set<string>()
   const glossary = [...p.glossary]
     .reverse()
@@ -66,7 +71,7 @@ export function capProfile(p: SpeakerProfile, maxTokens: number): SpeakerProfile
     } else if (capped.stylePairs.length > 0) {
       capped.stylePairs.pop()
     } else if (capped.glossary.length > 0) {
-      capped.glossary.pop()
+      capped.glossary.shift()
     } else {
       break
     }
