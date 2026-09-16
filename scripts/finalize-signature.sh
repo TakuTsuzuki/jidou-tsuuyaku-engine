@@ -60,7 +60,32 @@ if [ "$edition" = 'commercial' ]; then
   exit 0
 fi
 
-echo "  INFO Personal local現物をad-hoc Hardened Runtimeで正規化: $app"
+# Personal local (AP-92): sign with a STABLE identity whenever the owner's
+# "Developer ID Application" certificate is in the keychain, and fall back to
+# ad-hoc only when it is absent.  An ad-hoc signature changes its cdhash on every
+# build, so macOS treats each rebuilt .app as a different program: the Keychain
+# ACL of "自動通訳くん Safe Storage" (Electron safeStorage) stops matching, and
+# SecurityAgent asks for the login password on every process that touches the
+# Keychain (main process cookies, credential worker read, credential worker
+# write) after every install.  A Developer ID signature has a designated
+# requirement that is identical across builds, so one "常に許可" is enough.
+# This is NOT a release: notarization/stapling stay with the artifact factory.
+# Override: JIDO_PERSONAL_CODESIGN_IDENTITY=<identity name|adhoc>.
+identity="${JIDO_PERSONAL_CODESIGN_IDENTITY:-auto}"
+if [ "$identity" = 'auto' ]; then
+  identity=$(security find-identity -v -p codesigning 2>/dev/null \
+    | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -n 1 || true)
+fi
+if [ -n "$identity" ] && [ "$identity" != 'adhoc' ]; then
+  echo "  INFO Personal local現物を安定identityのHardened Runtimeで署名: $identity"
+  codesign --force --deep --sign "$identity" --options runtime --timestamp=none \
+    --entitlements "$entitlements" "$app"
+  codesign --verify --deep --strict "$app"
+  echo "  OK   Personal local Developer ID署名後のdeep strict検証: $app"
+  exit 0
+fi
+
+echo "  INFO Developer ID Application identityが無いためPersonal local現物をad-hoc Hardened Runtimeで正規化: $app"
 codesign --force --deep --sign - --options runtime \
   --entitlements "$entitlements" "$app"
 codesign --verify --deep --strict "$app"

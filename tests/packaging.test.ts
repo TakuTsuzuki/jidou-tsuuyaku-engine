@@ -73,7 +73,7 @@ function runEditionPreflight(dir: string, edition: 'personal' | 'commercial', bu
 }
 
 describe('S30-16 配布設定(extraResources)', () => {
-  it('Personal localは元の署名状態に関係なくad-hocへ正規化し、Commercialはexact Developer ID/Team以外を拒否する', () => {
+  it('Personal localは元の署名状態に関係なく安定identity(無ければad-hoc)へ再署名し、Commercialはexact Developer ID/Team以外を拒否する', () => {
     const finalizer = join(root, 'scripts/finalize-signature.sh')
     expect(existsSync(finalizer)).toBe(true)
     const build = readFileSync(join(root, 'scripts/build-edition.sh'), 'utf8')
@@ -139,7 +139,10 @@ exit 0
             'and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ ' +
             'and certificate leaf[subject.OU] = "FIXTURE123"'
           ),
-          JIDO_EXPECTED_TEAM_ID: 'FIXTURE123'
+          JIDO_EXPECTED_TEAM_ID: 'FIXTURE123',
+          // AP-92: the finalizer probes the real keychain for a Developer ID identity;
+          // pin it so the contract below does not depend on the test host's certificates.
+          JIDO_PERSONAL_CODESIGN_IDENTITY: 'Developer ID Application: Fixture (FIXTURE123)'
         }
       })
 
@@ -156,6 +159,29 @@ exit 0
       calls = readFileSync(log, 'utf8').trim().split('\n')
       expect(calls.filter((call) => call.includes('--verify'))).toHaveLength(1)
       expect(calls.filter((call) => call.includes('--force'))).toHaveLength(1)
+      // AP-92: a stable identity is used when present (Keychain ACL survives rebuilds) ...
+      expect(calls.some((call) => call.includes('--sign Developer ID Application: Fixture (FIXTURE123) --options runtime'))).toBe(true)
+      expect(calls.some((call) => call.includes('--sign - '))).toBe(false)
+
+      rmSync(log)
+      rmSync(marker)
+      const adhoc = spawnSync('bash', [finalizer, app, 'build/entitlements.mac.plist', 'personal'], {
+        cwd: root,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          PATH: `${fakeBin}:${process.env.PATH ?? ''}`,
+          CODESIGN_CASE: 'valid',
+          CODESIGN_LOG: log,
+          CODESIGN_MARKER: marker,
+          JIDO_PERSONAL_CODESIGN_IDENTITY: 'adhoc'
+        }
+      })
+      // ... and ad-hoc remains the explicit fallback.
+      expect(adhoc.status, adhoc.stderr).toBe(0)
+      calls = readFileSync(log, 'utf8').trim().split('\n')
+      expect(calls.filter((call) => call.includes('--force'))).toHaveLength(1)
+      expect(calls.some((call) => call.includes('--sign - --options runtime'))).toBe(true)
 
       rmSync(log)
       const commercialValid = run('commercial', 'valid')
@@ -657,7 +683,7 @@ describe('S40-1 マイクentitlementの宣言', () => {
     )
   })
 
-  it('builder後のCommercialは予期Developer ID/Teamのみ、Personal localは常にad-hocで正規化する', () => {
+  it('builder後のCommercialは予期Developer ID/Teamのみ、Personal localは安定identity優先(ad-hocは不在時のfallback)で再署名する', () => {
     const build = readFileSync(join(root, 'scripts/build-edition.sh'), 'utf8')
     const finalizer = readFileSync(join(root, 'scripts/finalize-signature.sh'), 'utf8')
     expect(build).not.toContain('find-identity')
@@ -678,6 +704,11 @@ describe('S40-1 マイクentitlementの宣言', () => {
     expect(finalizer).toContain('certificate leaf[subject.OU]')
     expect(finalizer).toContain('(runtime)')
     expect(finalizer).toContain('Timestamp=')
+    // AP-92: Personal local prefers the owner's stable Developer ID identity so the
+    // Keychain ACL for safeStorage survives rebuilds; ad-hoc is only the fallback.
+    expect(finalizer).toContain('JIDO_PERSONAL_CODESIGN_IDENTITY')
+    expect(finalizer).toContain('Developer ID Application: ')
+    expect(finalizer).toContain('codesign --force --deep --sign "$identity" --options runtime')
     expect(finalizer).toContain('codesign --force --deep --sign - --options runtime')
     expect(finalizer.indexOf('codesign --force --deep --sign - --options runtime')).toBeLessThan(
       finalizer.lastIndexOf('codesign --verify --deep --strict')

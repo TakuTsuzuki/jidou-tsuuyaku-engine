@@ -17,9 +17,15 @@ import {
 import { PersonalCredentialHydrator } from './credentialHydration'
 import { personalCredentialReader, writePersonalCredentialInWorker } from './credentialReader'
 
-const PERSONAL_CREDENTIAL_TIMEOUT_MS = 5_000
-/** S66-5: 利用者が明示的に再試行したときだけ、キーチェーン許可ダイアログへ答える時間を見込む。 */
-const PERSONAL_CREDENTIAL_RETRY_TIMEOUT_MS = 60_000
+/**
+ * AP-92: Keychain ACLの許可ダイアログ(SecurityAgent)が出ている間にworkerを殺さない。
+ * 旧値5秒では人が答える前にSIGKILLされ、保存は必ず「設定を保存できませんでした」、
+ * 起動読み出しは必ず`unavailable`になり、再試行のたびにダイアログだけが繰り返された。
+ * 許可済みなら1〜2秒で返るので、長い期限は正常経路のコストにならない。
+ */
+const PERSONAL_CREDENTIAL_TIMEOUT_MS = 120_000
+/** S66-5: 利用者の明示再試行。起動時と同じく、許可ダイアログに答える時間を見込む。 */
+const PERSONAL_CREDENTIAL_RETRY_TIMEOUT_MS = 120_000
 
 /** P-09: preserves the shared bootstrap shape without importing Commercial code. */
 export function createCommercialEdition(_dependencies?: {
@@ -98,9 +104,9 @@ export function createCommercialEdition(_dependencies?: {
     setBillingEventSink(): void {},
     hydrateCredential(options: { retry?: boolean } = {}): Promise<void> {
       if (credentialClosed) return Promise.resolve()
-      // S66-5(AP-91): 起動直後の自動読み出しは短い期限のまま(起動を人の操作に縛らない)。
-      // 利用者が「もう一度読み出す」を押した再試行だけは、OSの許可ダイアログに答える
-      // 時間を見込んだ期限で引き直す。memo化した失敗結果を再利用しない。
+      // S66-5(AP-92): 起動直後の読み出しは非同期(起動を人の操作に縛らない)だが、許可
+      // ダイアログが出ていれば答える時間を待つ。利用者が「もう一度読み出す」を押した
+      // 再試行だけはmemo化した失敗結果を捨てて引き直す(自動経路は連打しない)。
       if (!options.retry && credentialHydration) return credentialHydration
       const credentialRevision = getStoredOpenAiCredentialRevision()
       credentialHydration = credentialHydrator.hydrate(

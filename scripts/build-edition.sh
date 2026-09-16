@@ -54,7 +54,8 @@ npx electron-vite build
 npm run preflight:dist -- --edition="$edition"
 npx electron-builder --config electron-builder.config.cjs --publish never
 # The generated bundle, not nominal identity presence, is authoritative.
-# Personal local is normalized to ad-hoc; Commercial keeps its exact release gate.
+# Personal local is re-signed by the finalizer with the owner's stable Developer ID
+# identity when present (ad-hoc otherwise; AP-92); Commercial keeps its exact release gate.
 app=$(find "dist/$edition" -maxdepth 2 -name '*.app' -print -quit 2>/dev/null || true)
 if [ -z "$app" ]; then
   echo "NG: dist/$edition に署名検証対象の.appがありません" >&2

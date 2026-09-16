@@ -15,6 +15,7 @@
 |---|---|
 | 再表示時に字幕が欠ける / 遅い初期読込で訂正が戻る・削除行が復活する | [AP-86](#ap-86) |
 | 撤去したはずのprovider APIキーが `userData/settings.json` に平文で残り続ける / 設定画面から入力できない項目が消えない | [AP-91](#ap-91) |
+| 配布buildを入れ替えるたびにmacOSのパスワード要求が何度も出て、APIキーの保存が「設定を保存できませんでした」になる / 起動後にキーが「未設定」扱い | [AP-92](#ap-92) |
 | Finder起動の配布appだけ「APIキーを保存」が「設定を保存できませんでした」になる / dev・terminal起動では通る | [AP-87](#ap-87) |
 | 会議を開始した瞬間に本体windowが消え、DockとCmd+Tabからもアプリが消える(processは生きている) | [AP-88](#ap-88) |
 | 会議を重ねても用語集に新しい用語が増えない / 最新会議の固有名詞だけ訳に反映されない | [AP-89](#ap-89) |
@@ -2795,10 +2796,11 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **同性質の箇所**: 「この名前を落とす」と書いた境界は全部同じ性質を持つ。今回は`saveSettings`・`toSafeSettings`・`loadSettings`の3か所が同じdenylistを共有していたため、1か所の見落としではなく設計の欠落だった。`parseSettingsPatch`だけは最初からallowlist(未知キーでnull)であり、**書き込み側の入口は守られていたのに、読み出し側の出口が守られていなかった**。機能を撤去するとき([AP-17](#ap-17))は、コードの削除と同時に「既に永続化された値をどうするか」を決める。
 **検証**: `settingsView.test.ts`「UserSettingsに無いprovider credentialはrendererへ渡さない」+「provider credential形のUserSettings fieldはopenaiApiKeyだけ」(CORE-0のクラスガード。新しいprovider keyをUserSettingsへ足すと落ちる)、`settingsStore.test.ts`「旧buildのprovider平文キーは読込時にsettings.jsonから除去し、メモリにも載せない」(冪等性と退避ファイル非増加を含む)+「UserSettingsに無いキーはsaveSettingsで書き戻さない」。いずれもRED→GREEN。実機は次回起動後に`settings.json`から該当fieldが消えること。**残っていた値自体は発行元で失効(rotate)する**(平文で保管されていた期間の証拠は無いため)。
 
-## AP-91 「Keychainから読めなかった」を「APIキー未設定」として表示し、直らない操作へ誘導していた
+## AP-92 ad-hoc署名の配布buildが入れ替えのたびにKeychain許可を失い、5秒期限がその許可ダイアログごとworkerを殺していた
 
-**症状**: 配布buildを入れ替えた直後から、保存済みのAPIキーが「未設定」になる。入れ直しても次回起動でまた「未設定」。Boostは`configure_provider`で止まり、同時通訳も出ない。
+**症状**: 配布buildを入れ替えた直後から、保存済みのAPIキーが「未設定」になる。入れ直すと「設定を保存できませんでした」、その間ずっとmacOSのパスワード要求(SecurityAgent)が何度も出る。再試行のたびにまたパスワード要求。Boostは`configure_provider`で止まり、同時通訳も出ない。
 **前提**: Personalのキーは`safeStorage`で暗号化し、復号はworker processが行う(S55-2)。macOSのKeychain項目「自動通訳くん Safe Storage」のACLはアプリのcode identityに紐づく。ローカルbuildはad-hoc署名で毎回cdhashが変わるため、入れ替えた新しいbinaryは別アプリとして許可ダイアログ(SecurityAgent)を出す。`PERSONAL_CREDENTIAL_TIMEOUT_MS`は5秒で、人は答えられない。`PersonalCredentialHydrator`は期限切れ・worker失敗を`credentialStatus='unavailable'`として正しく区別していたが、`hydrateCredential()`が`'available'`以外を捨てていたため、`getOpenAiApiKey()`はnullのままとなり、`CloudHealthMonitor.boostEntry()`が「キーが無い」=`action_required(configure_provider)`を返していた。実機で再現: 起動直後にSecurityAgentが約18秒出続け、消えた後のentryは`configure_provider`。
-**修正**: 「読めなかった」を独立した事実として運ぶ。`credentials.ts`に`setOpenAiCredentialAccessBlocked`/`isOpenAiCredentialAccessBlocked`を置き、hydrationの`unavailable`で立て、読み出し成功・保存・削除で必ず解除する。`BoostEntry`に`unavailable(reason: 'credential_locked')`、`BoostEntryBlockedReason`に`provider_credential_locked`を追加し、S66-1の投影で「APIキーをキーチェーンから読み出せません(アクセス許可が必要です)」+action=`retry`(もう一度読み出す)を出す。再試行だけは`PERSONAL_CREDENTIAL_RETRY_TIMEOUT_MS`(60秒)でmemoを捨てて引き直し、自動経路(`refreshBoostEntry`)では引き直さない(許可ダイアログの連打を避ける)。
-**同性質の箇所**: 「取得できなかった」を「存在しない」と投影する経路は全て同じ事故になる。Commercial側の`credentialStatus`も同じunionを持つ。ad-hoc署名のままローカル配布物を入れ替える運用では、Keychain許可は入れ替えのたびに必要になる(安定した署名IDで署名すれば起きない)。
+**修正(根治・2026-09-16)**: 事故は2段で、どちらも直す。(1) **署名の安定化**: `scripts/finalize-signature.sh`のPersonal localは、keychainに"Developer ID Application"のidentityがあればそれで`--options runtime`署名し(`JIDO_PERSONAL_CODESIGN_IDENTITY`で上書き可、無ければad-hoc fallback)。designated requirementがbuild間で同一になるため、Keychain項目「自動通訳くん Safe Storage」への「常に許可」は1回で恒久化する。公証・stapleはartifact factoryの責務のままで、これはreleaseではない。(2) **期限の是正**: `PERSONAL_CREDENTIAL_TIMEOUT_MS`を5秒→120秒(再試行も同じ)。ダイアログが出ている間にSIGKILLすると、保存は必ず失敗し、ダイアログだけが孤児として残り、次の操作でまた出る。許可済みなら1〜2秒で返るので長い期限は正常経路のコストにならない。
+**修正(表示・2026-09-15)**: 「読めなかった」を独立した事実として運ぶ。`credentials.ts`に`setOpenAiCredentialAccessBlocked`/`isOpenAiCredentialAccessBlocked`を置き、hydrationの`unavailable`で立て、読み出し成功・保存・削除で必ず解除する。`BoostEntry`に`unavailable(reason: 'credential_locked')`、`BoostEntryBlockedReason`に`provider_credential_locked`を追加し、S66-1の投影で「APIキーをキーチェーンから読み出せません(アクセス許可が必要です)」+action=`retry`(もう一度読み出す)を出す。再試行だけは`PERSONAL_CREDENTIAL_RETRY_TIMEOUT_MS`(60秒)でmemoを捨てて引き直し、自動経路(`refreshBoostEntry`)では引き直さない(許可ダイアログの連打を避ける)。
+**同性質の箇所**: 「取得できなかった」を「存在しない」と投影する経路は全て同じ事故になる。Commercial側の`credentialStatus`も同じunionを持つ。「人の応答を待つOSダイアログ」を跨ぐ処理に秒単位の期限を置くと、期限が事故の本体になる(S55-2のdeadlineは「Keychainが固まった」ケースの保険であり、人の操作時間より短くしてはいけない)。Chromium本体のCookie暗号化も同じKeychain項目を使うため、main processも同じダイアログを出す=「何回も」の正体はprocess数。
 **検証**: `personalCredentialStartup.test.ts`(blocked→`credential_locked`投影・解除条件・再試行経路の配線)。実機は配布buildを入れ替えた直後の起動で、表示が「未設定」でなく「読み出せません+もう一度読み出す」になり、許可後に`ready`へ回復すること。
