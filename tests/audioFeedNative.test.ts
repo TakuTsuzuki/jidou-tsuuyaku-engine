@@ -2,7 +2,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 // S33-4a / CORE-2,3,8: run the whole production helper with all CoreAudio calls
 // replaced. A future unhandled API fails this check before compilation/execution.
@@ -17,6 +17,8 @@ const valueTypes = [
   'AudioStreamBasicDescription', 'AudioBufferList', 'AudioBuffer'
 ]
 const swift = spawnSync('xcrun', ['-f', 'swiftc'], { encoding: 'utf8', timeout: 10_000, killSignal: 'SIGKILL' })
+
+vi.setConfig({ testTimeout: 20_000 })
 
 describe.skipIf(swift.status !== 0)('S33-4a audio-feed owns raw input without becoming a writer', () => {
   let directory: string
@@ -49,7 +51,9 @@ describe.skipIf(swift.status !== 0)('S33-4a audio-feed owns raw input without be
       })
       const stdout: Buffer[] = []
       let stderr = ''
-      const timeout = setTimeout(() => child.kill('SIGKILL'), 2_000)
+      // AP-94 T1: 2 秒の強制終了は「fixture が自己終了しない」ときの安全網であり、正常経路の期限ではない。
+      // 全体実行の負荷下では AUHAL 開始+取込が 2 秒を超えて誤失敗した(2026-09-16 に 3 回観測)。
+      const timeout = setTimeout(() => child.kill('SIGKILL'), 10_000)
       child.stdout.on('data', (chunk: Buffer) => stdout.push(chunk))
       child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk })
       child.once('error', error => { clearTimeout(timeout); reject(error) })
