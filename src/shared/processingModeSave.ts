@@ -31,8 +31,11 @@ export function decideProcessingModeOnSave(opts: {
  * 活性が反転すれば onCloudAvailability が実効モードを追従させる。
  */
 export function shouldRefreshCloudHealthOnSave(
-  savedMode: ProcessingMode,
+  _savedMode: ProcessingMode,
   keyPatched: boolean
 ): boolean {
-  return keyPatched || savedMode === 'cloud'
+  // AP-94: S61以降、保存値のprocessingModeは実効モードと無関係(Boostは会議単位)。旧buildが
+  // 残した `processingMode:'cloud'` を持つ利用者では、任意の設定保存(表示切替等)のたびに
+  // refresh()が走り、進行中のBoost会議が縮退→再起動を繰り返した。再probeはキー変更だけ。
+  return keyPatched
 }

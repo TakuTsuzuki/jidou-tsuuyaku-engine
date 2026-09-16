@@ -891,5 +891,6 @@
   "Open a new note? The current note is kept in History; the transcript, minutes, and context start empty.": "Abrir uma nova nota? A nota atual fica no Histórico; a transcrição, a ata e o contexto começam vazios.",
   "New note (close the current note; the next start records into a new note)": "Nova nota (fecha a nota atual; o próximo início grava em uma nova nota)",
   "New note (close the current note)…": "Nova nota (fechar a nota atual)…",
-  "The API key cannot be read from the keychain (access must be allowed)": "Não é possível ler a chave de API nas Chaves (o acesso precisa ser permitido)"
+  "The API key cannot be read from the keychain (access must be allowed)": "Não é possível ler a chave de API nas Chaves (o acesso precisa ser permitido)",
+  "Could not open a new note. The previous meeting has not finished stopping. Retry Stop, then try again.": "Não foi possível abrir uma nova nota. A reunião anterior ainda não terminou de parar. Tente Parar novamente e depois tente de novo."
 }

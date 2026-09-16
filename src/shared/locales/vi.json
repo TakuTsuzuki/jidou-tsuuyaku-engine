@@ -891,5 +891,6 @@
   "Open a new note? The current note is kept in History; the transcript, minutes, and context start empty.": "Mở ghi chú mới? Ghi chú hiện tại được giữ trong Lịch sử; bản ghi, biên bản và ngữ cảnh sẽ bắt đầu trống.",
   "New note (close the current note; the next start records into a new note)": "Ghi chú mới (đóng ghi chú hiện tại; lần bắt đầu tiếp theo sẽ ghi vào ghi chú mới)",
   "New note (close the current note)…": "Ghi chú mới (đóng ghi chú hiện tại)…",
-  "The API key cannot be read from the keychain (access must be allowed)": "Không thể đọc khóa API từ Keychain (cần cho phép truy cập)"
+  "The API key cannot be read from the keychain (access must be allowed)": "Không thể đọc khóa API từ Keychain (cần cho phép truy cập)",
+  "Could not open a new note. The previous meeting has not finished stopping. Retry Stop, then try again.": "Không thể mở ghi chú mới. Cuộc họp trước chưa dừng xong. Hãy thử Dừng lại lần nữa, rồi thử lại."
 }

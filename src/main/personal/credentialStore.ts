@@ -88,6 +88,17 @@ export function replacePersonalCredential(
   if (apiKey.length > 16_384 || apiKey.includes('\0')) {
     throw new Error('personal_credential_invalid')
   }
+  const credential = join(userDataPath, 'openai-api-key.bin')
+  if (apiKey.trim() === '') {
+    // AP-94: 削除を「空文字の暗号blob」として残すと、次回起動の「未設定」判定にKeychain復号
+    // (=許可ダイアログ)が必要になり、拒否すると「読み出せません」と誤表示する。blobを消す。
+    try {
+      unlinkSync(credential)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    }
+    return
+  }
   if (!storage.isEncryptionAvailable()) throw new Error('safe_storage_unavailable')
-  replaceAtomic(join(userDataPath, 'openai-api-key.bin'), storage.encryptString(apiKey.trim()))
+  replaceAtomic(credential, storage.encryptString(apiKey.trim()))
 }

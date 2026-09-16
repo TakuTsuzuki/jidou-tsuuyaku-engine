@@ -154,7 +154,9 @@ app.on('before-quit', (e) => {
       // S33-2: 登録簿系(FM/翻訳/TTSレーン・whisperサーバ)を単一マネージャで畳む
       // (旧: stopWhisperServer() と disposeAppleFmClients() の個別呼び出し)
       disposeAllHelperProcesses()
-      await speak?.stopLive()
+      // AP-94: route復元失敗(audio_route_restore_unconfirmed)で会議記録の保存・ジャーナル
+      // closeまで丸ごと飛ばさない。復元自体はreleaseAudioRouteが後段で再試行する。
+      await speak?.stopLive().catch(() => {})
       // S12-4: Listen中の終了でも発言ログ・議事録を保存する(停止忘れ→⌘Qで会議記録が
       // 丸ごと消える実地リスクの防止。録音wavは連続書き込みだがmd保存はstop()のみだった)
       const stopped = await meetingRuntime.stop('quit').catch(() => null)

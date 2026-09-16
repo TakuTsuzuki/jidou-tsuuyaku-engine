@@ -723,7 +723,10 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
   meetingShortcut = new MeetingShortcutToggle(
     () => listen.getStatus().listening || meetingRuntime.hasPendingCleanup(), startListening, stopListening
   )
-  ipcMain.handle(IPC.R2M.LISTEN_START, startListening)
+  // AP-94: 停止のcleanupが保留中(hasPendingCleanup)の「再開/開始」は meeting-cleanup-pending で
+  // 拒否されるだけだった。ショートカット(MeetingShortcutToggle)と同じく停止の再試行へ振る。
+  ipcMain.handle(IPC.R2M.LISTEN_START, () =>
+    meetingRuntime.hasPendingCleanup() ? stopListening() : startListening())
   // S47: 録音(音声の永続保存)のセッション単位オプトイン。既定オフ=文字起こし・議事録のみ
   ipcMain.handle(IPC.R2M.RECORDING_SET, (_event, value: unknown) => setRecording(value))
   ipcMain.handle(IPC.R2M.LISTEN_STOP, () => stopListening())

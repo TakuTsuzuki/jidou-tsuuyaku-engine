@@ -59,7 +59,8 @@ describe('S42-3: 設定保存時の実効モード再評価(同値保存=再試�
   })
 
   it('cloud希望の保存(同値含む)とキー変更はクラウド活性を再probeする', () => {
-    expect(shouldRefreshCloudHealthOnSave('cloud', false)).toBe(true)
+    // AP-94: 旧buildの保存値 'cloud' は再probeの理由にならない(Boostは会議単位=S61)
+    expect(shouldRefreshCloudHealthOnSave('cloud', false)).toBe(false)
     expect(shouldRefreshCloudHealthOnSave('local', true)).toBe(true)
     expect(shouldRefreshCloudHealthOnSave('local', false)).toBe(false)
   })

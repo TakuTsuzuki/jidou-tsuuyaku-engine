@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DEFAULT_SETTINGS } from '@shared/types'
@@ -34,7 +34,7 @@ import {
   saveSettings,
   scrubLegacyOpenAiApiKey
 } from '../src/main/settings'
-import { readOrMigratePersonalCredential } from '../src/main/personal/credentialStore'
+import { readOrMigratePersonalCredential, replacePersonalCredential } from '../src/main/personal/credentialStore'
 
 describe('S2-9: settings.jsonの永続化(loadSettings/saveSettings)', () => {
   beforeEach(() => {
@@ -173,6 +173,19 @@ describe('S2-9: settings.jsonの永続化(loadSettings/saveSettings)', () => {
     expect(readFileSync(settingsPath, 'utf8')).not.toContain('sk-legacy')
     expect(readFileSync(join(electronMock.userDataDir, 'openai-api-key.bin'), 'utf8'))
       .not.toContain('sk-legacy')
+  })
+
+  it('AP-94: キー削除は空blobを暗号化して残さず、次回起動の未設定判定にKeychainを要求しない', () => {
+    const blob = join(electronMock.userDataDir, 'openai-api-key.bin')
+    replacePersonalCredential(electronMock.userDataDir, 'sk-live', safeStorage)
+    expect(existsSync(blob)).toBe(true)
+    replacePersonalCredential(electronMock.userDataDir, '   ', safeStorage)
+    expect(existsSync(blob)).toBe(false)
+    // 復号(=Keychain)なしで「未設定」に到達する
+    electronMock.encryptionAvailable = false
+    expect(readOrMigratePersonalCredential(electronMock.userDataDir, safeStorage)).toBeNull()
+    // 冪等: 無いものを消しても例外にしない
+    expect(() => replacePersonalCredential(electronMock.userDataDir, '', safeStorage)).not.toThrow()
   })
 
   it('S2-9/S55-5: 旧buildのprovider平文キーは読込時にsettings.jsonから除去し、メモリにも載せない', () => {

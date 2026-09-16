@@ -1078,6 +1078,15 @@ export class SpeakController {
       clearTimeout(this.virtualMicHealthCheck)
       this.virtualMicHealthCheck = null
     }
+    // AP-94: 言語切替のdrain待ち(drainCommittedLiveForLanguageSwap)は、排水完了以外の
+    // idle遷移(明示OFF・会議停止・Local化・relay lane停止・quit・stalled復旧)でも必ず解く。
+    // 解かないとSpeakLanguageSwitchBoundaryが永久pendingになり、以後の言語変更と
+    // 同時通訳ONが無応答になる(再起動まで回復不能)。
+    if (s.phase === 'idle' && this.liveLanguageDrainResolver) {
+      const resolve = this.liveLanguageDrainResolver
+      this.liveLanguageDrainResolver = null
+      resolve()
+    }
     // S6-8: idle復帰で必ず既定入力を実マイクへ戻す(barge-in・ウォッチドッグ経由でも漏れない)
     if (s.phase === 'idle' && previousPhase !== 'idle') this.exitInterpreterRoute()
     sendToWindow(this.win(), IPC.M2R.SPEAK_STATE, s)

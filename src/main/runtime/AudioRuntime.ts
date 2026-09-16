@@ -702,8 +702,12 @@ export const startListening = async (): Promise<unknown> => {
       startListen: async () => {
         const beforeStart = processingSnapshot()
         const status = await listen.start(preferencesToListenOptions())
-        if (!status.listening) await stop('user')
-        if (!status.listening) return listen.getStatus()
+        if (!status.listening) {
+          // AP-94: stopListening と同じ afterStop を通し、boost_ready/boost_starting を残さない
+          await stop('user')
+          await restoreDefaultProcessingMode().catch(() => undefined)
+          return listen.getStatus()
+        }
         const scope = meetingScopeNow(beforeStart.scope.generation)
         if (beforeStart.kind === 'local') {
           publishProcessingState(localProcessing(beforeStart.entry, scope, 'active'))
@@ -770,6 +774,8 @@ export const startListening = async (): Promise<unknown> => {
       ),
       rollback: async () => {
         await stop('user')
+        // AP-94: tap開始失敗のrollbackは stopListening を通らない。処理状態の復帰も同じ形で行う
+        await restoreDefaultProcessingMode().catch(() => undefined)
         return listen.getStatus()
       },
       canCommit
@@ -836,17 +842,22 @@ export async function resetThread(): Promise<void> {
   // 閉じる。listen側2系統はresetThread内で閉じるが、AI側を閉じないとlive継続中の
   // 訳音声が「録音OFF表示」のまま旧会議フォルダへ書かれ続ける(リリース監査所見)
   const aiClose = speak.disableRecordingPersistence()
-  await meetingRuntime.reset(async (canCommit) => {
-    if (standaloneSpeechTransition) throw new Error('speech-record-transition-pending')
-    standaloneSpeechTransition = true
-    try {
-      await stopStandaloneSpeech()
-      if (canCommit()) await listen.resetThread(stamp, canCommit)
-    } finally {
-      standaloneSpeechTransition = false
-    }
-  })
-  const [closed] = await Promise.allSettled([aiClose])
+  let closed: PromiseSettledResult<void> = { status: 'fulfilled', value: undefined }
+  try {
+    await meetingRuntime.reset(async (canCommit) => {
+      if (standaloneSpeechTransition) throw new Error('speech-record-transition-pending')
+      standaloneSpeechTransition = true
+      try {
+        await stopStandaloneSpeech()
+        if (canCommit()) await listen.resetThread(stamp, canCommit)
+      } finally {
+        standaloneSpeechTransition = false
+      }
+    })
+  } finally {
+    // AP-94: reset が拒否されても AI 録音 close の結果を必ず回収する(未処理 rejection にしない)
+    ;[closed] = await Promise.allSettled([aiClose])
+  }
   if (closed.status === 'rejected') {
     listen.noteRecordingCloseIncomplete(['ai-sequential', 'ai-live'], closed.reason)
   }
@@ -1006,7 +1017,17 @@ const simultaneousIntentHandler = createMeetingSimultaneousHandler({
   ),
   deactivateCloudForLocal: (stillAuthorized) =>
     languageRuntime?.deactivateCloudForLocal(stillAuthorized) ?? Promise.resolve(),
-  applyEffectiveLocal: () => applyProcessingMode('local', { suppressSuccess: true }),
+  applyEffectiveLocal: async () => {
+    await applyProcessingMode('local', { suppressSuccess: true })
+    // AP-94: providerだけLocalへ倒して処理状態をboost_activeのまま残さない(表示cloud・実態local)。
+    // 兄弟経路(stopCommercialCloudBundle / releaseAbandonedBoostTransaction)と同じく終端を公開する。
+    const current = processingSnapshot()
+    if (current.kind === 'boost_active' || current.kind === 'boost_starting' || current.kind === 'boost_degraded') {
+      publishProcessingState(degradeBoost(current, 'provider_unavailable', {
+        lanes: listen.processingLaneSnapshot(), recovery: 'none'
+      }))
+    }
+  },
   publishState: publishSimultaneousRuntime
 })
 

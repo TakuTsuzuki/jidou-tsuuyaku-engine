@@ -882,6 +882,9 @@ export class ListenPipeline {
    */
   private resetRunState(): void {
     this.standaloneSpeech = false
+    // AP-94: Boost投入中(hold中)に停止した会議の保留を次のrunへ持ち越さない。持ち越すと
+    // 次の端末内会議で翻訳・議事録・drainが全て保留されたまま無音になる
+    this.providerEffectsBlockedUntilProcessingCommit = false
     this.remoteAssembler.discard()
     this.myAssembler.discard()
     this.assemblyAudio.remote.clear()
@@ -1168,6 +1171,9 @@ export class ListenPipeline {
   private async stopCurrentMeeting(): Promise<AppStatus> {
     this.stopHealthChecks()
     this.clearRemoteRetry()
+    // AP-94: 停止で hold は意味を失う(restartSttForProviderChange は非listeningで early return するため
+    // ここで下ろさないと残る)
+    this.providerEffectsBlockedUntilProcessingCommit = false
     // S47: 録音オプトインはセッション単位。停止で毎回オフへ戻し、次の会議へ引き継がない
     this.recordingEnabled = false
     this.sendStatus({ listening: false, recordingEnabled: false })
@@ -2309,9 +2315,11 @@ export class ListenPipeline {
     readonly forceLocal?: boolean
     readonly deferAudioUntilProcessingCommit?: boolean
   } = {}): Promise<void> {
+    const defer = options.deferAudioUntilProcessingCommit === true
+    // AP-94: 非deferの再起動(Local復帰)は listening に関係なく hold を下ろす
+    if (!defer) this.providerEffectsBlockedUntilProcessingCommit = false
     if (!this.status.listening) return
-    this.providerEffectsBlockedUntilProcessingCommit =
-      options.deferAudioUntilProcessingCommit === true
+    this.providerEffectsBlockedUntilProcessingCommit = defer
     this.remoteAssembler.flush()
     this.myAssembler.flush()
     this.lastFinalByTrack.delete('remote')

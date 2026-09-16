@@ -12,7 +12,7 @@ import {
 } from '../pipeline/llm'
 import { configureCloudSttAvailability, getCloudHealth } from '../cloudHealth'
 import { config } from '../config'
-import { configureOpenAiCredentials, isOpenAiCredentialAccessBlocked } from '../credentials'
+import { configureOpenAiCredentials, getOpenAiApiKey, isOpenAiCredentialAccessBlocked } from '../credentials'
 import {
   commercialProviderBootstrap,
   shouldAttachCommercialRelay
@@ -29,6 +29,7 @@ import {
   boostIntentIsCurrent,
   boostSelected,
   degradeBoost,
+  leaveBoost,
   localProcessing,
   meetingScope,
   readyBoost,
@@ -555,10 +556,13 @@ export async function restoreDefaultProcessingMode(
   cancelCommercialMinutesRecovery()
   const previous = processingSnapshot()
   let leaveToken: LeaveCleanupToken | null = null
-  if (boostSelected(previous) && previous.kind !== 'boost_leaving') {
-    const leaving = beginLeavingBoost(previous, cause, [
+  // AP-94: 前回停止のcleanup失敗(retry_required)が残っていれば、同じcauseで再試行のleavingを作る
+  const retryingLeave = previous.kind === 'boost_leaving' && previous.cleanup === 'retry_required'
+  if (boostSelected(previous) && (previous.kind !== 'boost_leaving' || retryingLeave)) {
+    const leaveCause = previous.kind === 'boost_leaving' ? previous.cause : cause
+    const leaving = beginLeavingBoost(previous, leaveCause, [
       'audio_route', 'simultaneous', 'cloud_session', 'retry',
-      ...(cause === 'authority_lost' ? ['account' as const] : [])
+      ...(leaveCause === 'authority_lost' ? ['account' as const] : [])
     ])
     publishProcessingState(leaving)
     if (processingSnapshot() === leaving) {
@@ -649,6 +653,12 @@ export function bootCommercialEdition(settings: UserSettings): void {
       const result = await meetingRuntime.stop('logout')
       if (result) {
         return result.artifact
+      } else if (!listen?.getStatus().listening && !meetingRuntime.hasPendingCleanup()) {
+        // AP-94: 会議が無いlogoutは「止めるものが無い=完了」。旧実装は古いlastMeetingOutcomeや
+        // missing-meeting-finalizationを返し、会議を一度も完了していないprocessのlogout・
+        // authority lossが必ず失敗してadmission sealed(revoking)が恒久化した。
+        await speak?.stopForMeetingEnd().catch(() => undefined)
+        return { kind: 'complete' as const, issues: [] }
       } else {
         const [, status] = await Promise.all([speak?.stopForMeetingEnd(), listen?.stop()])
         return status?.lastMeetingOutcome ?? {
@@ -746,6 +756,10 @@ export const resolveBoostEntry = async (
   // キーチェーンを引き直す(自動経路で許可ダイアログを繰り返し出さない)。
   if (options.retryCredential && isOpenAiCredentialAccessBlocked()) {
     await commercialEdition?.hydrateCredential({ retry: true }).catch(() => undefined)
+    // AP-94: 起動時probeはキー不在で `service` 失敗(online=false)として残っている。ここで
+    // 未判定へ戻さないと、読めた直後の resolveEntry は再probeせず service_unavailable を返す
+    // (起動hydration成功後の bootWindows と同じ形)。
+    if (getOpenAiApiKey() !== null) getCloudHealth().refresh()
   }
   // S66-4: 未判定のままcheckingを返さない。返すとUIはbusy(操作不能)で止まる。
   return getCloudHealth().resolveEntry()
@@ -767,7 +781,14 @@ export const activateCommercialBoostForCurrentMeeting = async (
 // S32-2: クラウド活性(オンライン+APIキー)の監視。起動時は常にクラウド前提で、
 // 最初のプローブ失敗から「クラウドなし」表示+whisper縮退+実効local化(idle境界)へ倒す
 const onCloudAvailability = (active: boolean): void => {
-  if (!relay) publishBoostEntry(getCloudHealth().boostEntry())
+  if (!relay) {
+    const entry = getCloudHealth().boostEntry()
+    publishBoostEntry(entry)
+    // AP-94: refresh() 直後の `checking` は「再評価の開始」であり障害事実ではない。これを
+    // connection_failed 縮退や実効Local化の入力にすると、設定保存のたびに進行中のBoost会議が
+    // 縮退→Local STT再起動→数秒後にcloud再起動を繰り返す。判定はprobe完了の通知で行う。
+    if (!active && entry.kind === 'checking') return
+  }
   if (!active) publishBoostDegraded('connection_failed')
   // S20-1: 実効モードの反映はSpeak idle境界のみ。JIDO_PROCESSING_MODE(検証用の
   // 逃がし弁)使用時はクラウド活性でモードを動かさない(E2Eの決定性を守る)
@@ -780,6 +801,17 @@ const onCloudAvailability = (active: boolean): void => {
   if (relay && active) return
   if (!relay && active) {
     const current = processingSnapshot()
+    // AP-94: 待機中(idle)に縮退した boost_ready は、活性回復でも会議開始でも再入場しなかった。
+    // fresh entry で boost_ready へ戻す(非readyなら理由付きLocalへ)。
+    if (current.kind === 'boost_degraded' && current.meeting === 'idle' && current.recovery !== 'none') {
+      void resolveBoostEntry().then((entry) => {
+        if (processingSnapshot() !== current) return
+        publishProcessingState(entry.kind === 'ready'
+          ? recoverBoost(current, { revision: entry.proofRevision, checkedAt: entry.checkedAt })
+          : leaveBoost(current, entry))
+      }).catch(() => undefined)
+      return
+    }
     if ((current.kind === 'boost_starting' ||
       (current.kind === 'boost_degraded' && current.recovery !== 'none')) &&
       current.scope.meetingId !== null) {
@@ -1011,8 +1043,13 @@ export async function setMeetingProcessingMode(value: unknown): Promise<AppStatu
     simultaneousIntent.requestOff()
     pendingProcessingMode.clear()
     if (boostSelected(previous)) {
-      const leaving = beginLeavingBoost(previous, 'user', [
-        'audio_route', 'simultaneous', 'cloud_session', 'retry'
+      // AP-94: cleanup失敗後(boost_leaving{retry_required})の再押下は「停止を再試行」。ownerは
+      // 同一causeのleavingだけを再試行として受理するため、causeを引き継ぐ(userで上書きすると
+      // 黙って捨てられ、UIから二度と抜けられない)。
+      const leaveCause = previous.kind === 'boost_leaving' ? previous.cause : 'user'
+      const leaving = beginLeavingBoost(previous, leaveCause, [
+        'audio_route', 'simultaneous', 'cloud_session', 'retry',
+        ...(leaveCause === 'authority_lost' ? ['account' as const] : [])
       ])
       publishProcessingState(leaving)
       if (processingSnapshot() === leaving) {

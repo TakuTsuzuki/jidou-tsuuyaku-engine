@@ -976,7 +976,19 @@ function AppContent(): React.JSX.Element {
       '新しいノートを開きますか？現在のノートは履歴に保存され、発言ログ・議事録・文脈は空になります。',
       'Open a new note? The current note is kept in History; the transcript, minutes, and context start empty.'
     ))) return
-    await window.cockpit?.threadReset()
+    try {
+      await window.cockpit?.threadReset()
+    } catch {
+      // AP-94: 停止のcleanup保留(meeting-cleanup-pending)等で拒否されたときに無言で終わらない
+      setStatus((previous) => previous ? {
+        ...previous,
+        message: uiLanguage.text(
+          '新しいノートを開けませんでした。前の会議の停止が完了していません。停止をやり直してからもう一度お試しください。',
+          'Could not open a new note. The previous meeting has not finished stopping. Retry Stop, then try again.'
+        )
+      } : previous)
+      return
+    }
     transcript.reset()
     setLiveMinutes(null)
     setDraftEn('')

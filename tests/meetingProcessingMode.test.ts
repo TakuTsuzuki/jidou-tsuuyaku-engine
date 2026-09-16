@@ -601,3 +601,79 @@ describe('高性能モードの停止境界', () => {
     expect(dependencies.clearResumeAuthorization).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('AP-94 状態機械の配線監査(2026-09-16): busy/保留状態は全経路で終端する', () => {
+  const read = (relative: string) => readFileSync(join(process.cwd(), relative), 'utf8')
+
+  it('quit の stopLive 失敗は会議記録の保存・ジャーナル close を飛ばさない', () => {
+    expect(read('src/main/index.ts')).toContain('await speak?.stopLive().catch(() => {})')
+  })
+
+  it('ヘッダーの開始/再開は停止cleanup保留中なら停止の再試行へ振る(ショートカットと同型)', () => {
+    const ui = read('src/main/runtime/UiIpcRegistry.ts')
+    expect(ui).toMatch(/ipcMain\.handle\(IPC\.R2M\.LISTEN_START, \(\) =>\s*meetingRuntime\.hasPendingCleanup\(\) \? stopListening\(\) : startListening\(\)\)/u)
+  })
+
+  it('cloud healthの再評価開始(checking)を接続失敗として縮退させない', () => {
+    const billing = read('src/main/runtime/BillingRuntime.ts')
+    expect(billing).toMatch(/const entry = getCloudHealth\(\)\.boostEntry\(\)\s+publishBoostEntry\(entry\)[\s\S]{0,400}if \(!active && entry\.kind === 'checking'\) return/u)
+    expect(billing.indexOf("if (!active && entry.kind === 'checking') return"))
+      .toBeLessThan(billing.indexOf("if (!active) publishBoostDegraded('connection_failed')"))
+  })
+
+  it('保存時のcloud health再probeはキー変更だけ(旧buildのprocessingMode=cloudは理由にならない)', () => {
+    const save = read('src/shared/processingModeSave.ts')
+    expect(save).toMatch(/return keyPatched\s*\n\}/u)
+    expect(save).not.toContain("savedMode === 'cloud'")
+  })
+
+  it('Keychain再試行の成功はcloud healthを新キーで引き直す', () => {
+    const billing = read('src/main/runtime/BillingRuntime.ts')
+    expect(billing).toMatch(/hydrateCredential\(\{ retry: true \}\)[\s\S]{0,400}if \(getOpenAiApiKey\(\) !== null\) getCloudHealth\(\)\.refresh\(\)/u)
+  })
+
+  it('待機中に縮退した boost_ready は活性回復で fresh entry から復帰する', () => {
+    const billing = read('src/main/runtime/BillingRuntime.ts')
+    expect(billing).toMatch(/current\.kind === 'boost_degraded' && current\.meeting === 'idle' && current\.recovery !== 'none'[\s\S]{0,400}recoverBoost\(current, \{ revision: entry\.proofRevision, checkedAt: entry\.checkedAt \}\)[\s\S]{0,80}leaveBoost\(current, entry\)/u)
+  })
+
+  it('cleanup失敗後(retry_required)の再押下・次の停止は前回と同じcauseでleavingを作り、ownerに捨てられない', () => {
+    const billing = read('src/main/runtime/BillingRuntime.ts')
+    expect(billing).toContain("const leaveCause = previous.kind === 'boost_leaving' ? previous.cause : 'user'")
+    expect(billing).toContain("const retryingLeave = previous.kind === 'boost_leaving' && previous.cleanup === 'retry_required'")
+    expect(billing).toContain("const leaveCause = previous.kind === 'boost_leaving' ? previous.cause : cause")
+  })
+
+  it('同時通訳準備失敗のLocal化は処理状態も縮退として公開する(表示cloud・実態localを残さない)', () => {
+    const audio = read('src/main/runtime/AudioRuntime.ts')
+    expect(audio).toMatch(/applyEffectiveLocal: async \(\) => \{[\s\S]{0,600}degradeBoost\(current, 'provider_unavailable', \{[\s\S]{0,120}recovery: 'none'/u)
+  })
+
+  it('開始失敗・rollbackも停止と同じ処理状態復帰(restoreDefaultProcessingMode)を通す', () => {
+    const audio = read('src/main/runtime/AudioRuntime.ts')
+    const rollback = audio.indexOf('rollback: async () => {')
+    expect(rollback).toBeGreaterThan(-1)
+    expect(audio.slice(rollback, rollback + 400)).toContain('await restoreDefaultProcessingMode().catch(() => undefined)')
+    expect(audio).toMatch(/if \(!status\.listening\) \{\s+\/\/[^\n]*\n\s+await stop\('user'\)\s+await restoreDefaultProcessingMode\(\)\.catch\(\(\) => undefined\)/u)
+  })
+
+  it('provider-effects の hold は run 境界(start/stop/非defer再起動)で必ず下りる', () => {
+    const listen = read('src/main/listen.ts')
+    const resetRun = listen.indexOf('private resetRunState(): void {')
+    expect(listen.slice(resetRun, resetRun + 500)).toContain('this.providerEffectsBlockedUntilProcessingCommit = false')
+    const stopMeeting = listen.indexOf('private async stopCurrentMeeting(): Promise<AppStatus> {')
+    expect(listen.slice(stopMeeting, stopMeeting + 600)).toContain('this.providerEffectsBlockedUntilProcessingCommit = false')
+    expect(listen).toMatch(/const defer = options\.deferAudioUntilProcessingCommit === true\s+\/\/[^\n]*\n\s+if \(!defer\) this\.providerEffectsBlockedUntilProcessingCommit = false\s+if \(!this\.status\.listening\) return/u)
+  })
+
+  it('live の言語切替 drain 待ちは idle へ落ちる全経路で解かれる', () => {
+    const speak = read('src/main/speak.ts')
+    const setState = speak.indexOf('private setState(s: SpeakState): void {')
+    expect(speak.slice(setState, setState + 2500)).toMatch(/if \(s\.phase === 'idle' && this\.liveLanguageDrainResolver\) \{\s+const resolve = this\.liveLanguageDrainResolver\s+this\.liveLanguageDrainResolver = null\s+resolve\(\)/u)
+  })
+
+  it('renderer の「新しいノート」は拒否を無言にしない', () => {
+    const app = read('src/renderer/src/App.tsx')
+    expect(app).toMatch(/try \{\s+await window\.cockpit\?\.threadReset\(\)\s+\} catch \{/u)
+  })
+})

@@ -17,6 +17,7 @@
 | 撤去したはずのprovider APIキーが `userData/settings.json` に平文で残り続ける / 設定画面から入力できない項目が消えない | [AP-91](#ap-91) |
 | 配布buildを入れ替えるたびにmacOSのパスワード要求が何度も出て、APIキーの保存が「設定を保存できませんでした」になる / 起動後にキーが「未設定」扱い | [AP-92](#ap-92) |
 | クラウド(Boost)を一度使って解除し、会議を停止すると、次にクラウドボタンが灰色(無効)のまま押せない | [AP-93](#ap-93) |
+| 設定を保存するたびにBoost会議が数秒縮退する / Keychain再試行直後に「クラウド利用不可」/ 同時通訳中の言語変更後にON・言語変更が無応答 / 停止cleanup失敗後の「停止を再試行」が効かない / Boost中断後の次の会議が無音 | [AP-94](#ap-94) |
 | Finder起動の配布appだけ「APIキーを保存」が「設定を保存できませんでした」になる / dev・terminal起動では通る | [AP-87](#ap-87) |
 | 会議を開始した瞬間に本体windowが消え、DockとCmd+Tabからもアプリが消える(processは生きている) | [AP-88](#ap-88) |
 | 会議を重ねても用語集に新しい用語が増えない / 最新会議の固有名詞だけ訳に反映されない | [AP-89](#ap-89) |
@@ -2813,3 +2814,11 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **修正**: 停止経路も明示Localと同じ形にする。`publishLeaveCleanupCompleted(..., localProcessing(entry, ...))`の直後に、`entry.kind === 'checking'`なら`void refreshBoostEntry()`で非同期に再判定する(停止の完了は待たせない。遅延到着は`ProcessingStateOwner.entry_resolved`が`local`以外では捨てる)。
 **同性質の箇所**: 「busyへ投影される状態を公開して、その終端を別の経路に任せている」全箇所(AP-90と同型)。`publishProcessingState(localProcessing({ kind: 'checking' }, ...))`を書く側が終端まで所有する。今回の監査で、`checking`を公開する経路は起動時初期状態(`listen.ts`)・明示Local・停止復帰・`CloudHealthMonitor.refresh()`の4つで、前3つは`refreshBoostEntry`、最後はprobe完了の`emitIfChanged`が終端を持つことを確認した。
 **検証**: `meetingProcessingMode.test.ts`「停止時の端末内復帰は入場判定checkingを公開したまま終わらない」(RED→GREEN)。実機はBoost使用→解除→停止の直後にクラウドボタンが押せること。
+
+## AP-94 操作不能に投影される状態の終端を「別の経路」に任せ、その経路が無い分岐が12箇所あった(状態機械の配線監査)
+
+**症状**: AP-93 と同型の事故がクラウド/Boost 以外にも潜んでいないかを owner 指示で全状態機械について読み取り監査した(記録=[root STATE-MACHINE-AUDIT-2026-09-16](../../docs/audits/STATE-MACHINE-AUDIT-2026-09-16.md))。利用者から見える形の代表: (1) 設定を何か保存するたびに進行中の Boost 会議が数秒縮退→端末内STT再起動→cloud再起動、(2) Keychain 許可待ちから「もう一度読み出す」で読めた直後に Boost が「クラウドサービスを利用できません」、(3) 同時通訳中に言語を変えて排水前に OFF/停止すると以後の言語変更と同時通訳 ON が全て無応答(再起動まで)、(4) 停止 cleanup 失敗後の「停止を再試行」が何もしない、(5) Boost 投入中に停止した次の端末内会議で翻訳・議事録が無音、(6) Boost 会議中の同時通訳 ON 失敗で表示は「クラウド処理中」なのに実態は端末内。
+**前提**: いずれも「busy/保留として投影される状態を公開する側」と「それを終端させる側」が別の関数・別の経路に分かれ、兄弟経路には終端があるのにこの分岐には無かった。個別の根因と箇所は root 監査文書の表にある。共通するのは、`checking`・`boost_starting`・`boost_leaving{retry_required}`・`providerEffectsBlockedUntilProcessingCommit`・`liveLanguageDrainResolver` のような「一時状態」を公開/設定する関数が、その状態の寿命(誰がいつ終わらせるか)を所有していないこと。
+**修正**: 公開側が終端まで所有する形へ揃える。`onCloudAvailability` は `refresh()` 直後の `checking` を障害にしない(判定は probe 完了で行う)、保存時の再 probe はキー変更だけ、Keychain 再試行成功後は `refresh()`、idle の `boost_degraded` は活性回復で fresh entry から `boost_ready` へ、`retry_required` の再試行は前回 cause を引き継ぐ、`applyEffectiveLocal` は処理状態も縮退を公開、`setState(idle)` は drain 待ちを解く、hold は run 境界で必ず下ろす、LISTEN_START は cleanup 保留中なら停止の再試行、rollback は `restoreDefaultProcessingMode` を通す、quit の `stopLive` は catch、キー削除は blob を消す、会議なし logout は `complete`。
+**同性質の箇所**: Commercial(relay/auth)に閉じる 9 件は未修正で root 監査文書に提案付きで残した(commit 済 epoch の再入場拒否、`automatic_bounded` を名乗る timer なし縮退、consent 受理後の再入場なし、resume intent の残置 等)。新しく一時状態を足すときは、**公開する関数の中に終端(成功・失敗・超過・世代交代・停止・quit)を書く**か、既存の単一終端点(`setState(idle)`, `restoreDefaultProcessingMode`, `releaseAbandonedBoostTransaction`)へ必ず通す。
+**検証**: `meetingProcessingMode.test.ts`「AP-94」describe(12 件の配線契約)、`settingsStore.test.ts`「AP-94: キー削除」、`processingModeSave.test.ts`(保存時 refresh はキー変更のみ)。実機は root 監査文書「検証状況」の 4 手順。
