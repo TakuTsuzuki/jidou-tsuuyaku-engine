@@ -45,6 +45,8 @@ export const IPC = {
     SPEAK_LIVE: 'speak:live',
     /** 文字起こし全文+議事録mdを生成し登録フォルダへ保存 */
     MINUTES_EXPORT: 'minutes:export',
+    /** S5-2: 発言ログだけをMarkdownで登録フォルダへ保存(LLM生成なし・即時) */
+    TRANSCRIPT_EXPORT: 'transcript:export',
     /** S49: payloadの記述粒度で全リアルタイム議事録を即時再生成(ファイルは書かない) */
     MINUTES_REFRESH: 'minutes:refresh',
     /** 議事録保存先フォルダの選択ダイアログ */

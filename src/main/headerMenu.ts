@@ -31,7 +31,7 @@ export function attachTextContextMenu(
 }
 
 export type PaneMenuResult = {
-  action: 'none' | 'copyAll' | 'copyMinutes' | 'export' | 'reset' | 'settings'
+  action: 'none' | 'copyAll' | 'copyMinutes' | 'export' | 'exportTranscript' | 'reset' | 'settings'
 }
 
 /**
@@ -84,11 +84,19 @@ export function showPaneMenu(
           { type: 'separator' }
         )
       }
-      items.push({
-        label: t('発言ログをすべてコピー', 'Copy entire transcript'),
-        enabled: p.hasContent,
-        click: () => done({ action: 'copyAll' })
-      })
+      items.push(
+        {
+          label: t('発言ログをすべてコピー', 'Copy entire transcript'),
+          enabled: p.hasContent,
+          click: () => done({ action: 'copyAll' })
+        },
+        {
+          // S5-2: 議事録生成(LLM)を経ない、発言ログだけの即時書き出し
+          label: t('発言ログを書き出す(Markdown)…', 'Export transcript (Markdown)…'),
+          enabled: p.canExport && !p.exporting,
+          click: () => done({ action: 'exportTranscript' })
+        }
+      )
     } else {
       items.push({
         label: t('議事録をコピー', 'Copy minutes'),

@@ -8,6 +8,7 @@
 
 日付付きの完了報告はこの文書に積まない。完了したものは §4 の1行要約と `docs/runlogs/` に置く。
 
+- 2026-09-17 (2): **発言ログ単独の書き出し(S5-2)** を発言ログペイン「…」に追加。**Commercial staging は構造的に実行不能**と判明(Commercial クライアントは本番 authority にしか束縛できない。AP-96)。smoke は本番 authority を拒否するよう変更し、sandbox pair の設計を [COMMERCIAL-SANDBOX-BINDING](design/COMMERCIAL-SANDBOX-BINDING-2026-09-17.md) として owner 裁定へ。Personal 配布 build は Developer ID 署名で `/Applications` へ導入済み(公証は O-6 待ち)。
 - 2026-09-17: **Boost/クラウド軸を調停型状態機械へ置き換え**(設計=[BOOST-RECONCILER](design/BOOST-RECONCILER-2026-09-17.md)、root 状態モデル §10 の実装形態)。`src/main/boost/`(型・導出・調停)+ `runtime/BoostRuntime.ts`(port 接続)。BillingRuntime 1,200→355 行。要件 R1〜R15 に検査 ID、`tests/boost/`(表駆動・property 乱数 500 列・fence)、`tests/scenario/`(B3〜B8、旧実装との差分検査 60 列)、`scripts/test-mutation-triage.mjs`(変異選別)、`scripts/design-check.mjs`(図の到達性・実体・要件↔検査)。**残**: Commercial は fake port の property のみ(staging 実測待ち)、議事録だけの縮退の有界回数超過(recovery after_user_action)は未表現 [OPEN]。
 - 2026-09-16 (5): **Commercial 8 件を是正**(C-1 relay 再入場、C-2/C-3 縮退の終端と再試行方針、C-4 理由写像、C-6 recovery_pending、C-7 有界 fetch、C-8 再開意図、C-9 logout 再試行)+ owner の recovery 不変条件。**残**: C-5(root 監査文書 open)、owner 実機の M 項目(B5/B9/S5/S7)、staging での Commercial 実測。
 - 2026-09-16 (4): **S6-14 経路ヘルスの盲点を修正=AP-95**(`audio-setup input-readers`、入力側の読み手だけを数える。実機 3 状況で確定)。scenario テスト土台 `tests/scenario/`(組み上げ状態機械+fake port、6 変異で RED 確認)。
@@ -43,6 +44,7 @@
 | gate | 現在地 | 誰が閉じるか |
 |---|---|---|
 | Personal β配布の署名・公証・staple・clean Mac導入 | 09-04時点はDeveloper ID identity 0件で配布HOLD([runlog](runlogs/RUNLOG-PERSONAL-BETA-SHARE-2026-09-04.md#配布hold))。09-05確認でApplication/Installer証明書はKeychainに存在。notarytool profileは未登録 | owner(notarytool資格情報)→**engine(署名・公証・stapleの実走、clean Mac導入)** |
+| Commercial staging 検証(B2 の C1〜C9 実測、LE2E-07b/08) | **構造的に実行不能**: byte-fixed authority pair が live(本番)1 組しか無く、sandbox class は検証器が null に閉じる。smoke は本番 authority を拒否する(AP-96)。設計提案=[COMMERCIAL-SANDBOX-BINDING](design/COMMERCIAL-SANDBOX-BINDING-2026-09-17.md) | **owner 裁定+公開値 3 点**(staging Supabase origin/publishable key、issuer ref)→ engine/server/root |
 | NinjaMic署名済みpkg | unsigned-preflight固定。S52-9が受け入れ口。証明書は取得済み | drivers+engine(release pipeline実走) |
 | Live議事録の有用性 | 原文に基づくsource要約と遅れた最終整理を分離。出力言語を外した生成本文だけを専用Apple翻訳laneで修復し、原文・根拠・完成部分を保持。保存録音の製品コード診断で未要約なし・最終整理完了。直近の実アプリ約3分録音では停止後にminutes-incompleteが再現。長時間試験は未実施。正本=[最新検証](runlogs/RUNLOG-KANARY-LIVE-STT-GAP-2026-09-04.md)、[既存品質記録](runlogs/RUNLOG-MINUTES-QUALITY-2026-09-03.md) | engine(実機長時間・意味品質) |
 | S63 OWNER端末での実コーパスgate | 保管音声と設定を製品rootへ復旧し、baseモデルでdigest・欠落・漏れ・遅延gateをPASS。設定は`../.local-audio-corpus/owner-release.env`。Apple既定/large代替のOWNER試作品をmaster 924bd94から再ビルドし、/Applicationsへ導入・通常起動済み。最終buildの配布gateはREDとして保持し、導入receiptは最新記録を参照。正本=[最新gateと導入記録](runlogs/RUNLOG-KANARY-LIVE-STT-GAP-2026-09-04.md)、[コーパス復旧](../../docs/audits/LOCAL-AUDIO-CORPUS-2026-09-03.md) | engine(新packageで再確認) |
@@ -66,7 +68,8 @@
 
 ## 2. ユーザー(owner)待ち — 催促しない
 
-1. notarytool 資格情報のKeychain profile登録(root OWNER-TODO O-6。証明書自体は取得済み)
+1. notarytool 資格情報のKeychain profile登録(root OWNER-TODO O-6。証明書自体は取得済み)。profile 名は root `RELEASE-ENVIRONMENT-0.3.json#/apple/notaryKeychainProfileRef`=`jidotsuyaku-commercial-notary`。登録後は `xcrun notarytool submit <zip> --keychain-profile jidotsuyaku-commercial-notary --wait` → `xcrun stapler staple` → `spctl -a -vv` を engine が実走する
+1b. Commercial sandbox(staging)束縛の裁定と公開値 3 点(上表。[提案書](design/COMMERCIAL-SANDBOX-BINDING-2026-09-17.md) §3)
 2. LE2E-07b/08 の正規 staging account 作成(上表)
 3. LE2E-09 telemetry契約、P10-5、P10-7 の裁定(上表)
 4. 対応OSの製品方針: 実装は既に`mac.minimumSystemVersion=26.0`(S52-10)でmacOS 15以前を切っている。これをLP・利用規約・配布説明で「macOS 26以上のみ」と明文化してよいか(旧OS対応を将来約束しない判断)

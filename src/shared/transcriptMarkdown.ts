@@ -11,6 +11,28 @@ export function renderMinutesWithTranscript(minutes: string, segments: Transcrip
   ].join('\n')
 }
 
+export interface TranscriptDocumentHeader {
+  title: string
+  /** 「- 日時: …」等の見出し直下メタ行(呼び出し側が言語に合わせて組む) */
+  metaLines: string[]
+}
+
+/**
+ * S5-2: 発言ログ単独の書き出し文書。議事録(LLM生成)を含まず、確定セグメントだけを
+ * 時系列で並べる。本文の描画は自動保存と同じ renderTranscriptMarkdown を共用する。
+ */
+export function renderTranscriptDocument(header: TranscriptDocumentHeader, segments: TranscriptSegment[]): string {
+  const source = segments.filter((segment) => segment.isFinal).sort(compareTranscriptSegments)
+  return [
+    `# ${header.title}`,
+    '',
+    ...header.metaLines.map((line) => `- ${line}`),
+    ...(header.metaLines.length > 0 ? [''] : []),
+    renderTranscriptMarkdown(source),
+    ''
+  ].join('\n')
+}
+
 /**
  * S12: 自動保存と手動議事録エクスポートで共用する文字起こしMarkdown。
  * lifecycle終端情報(delivery等)は内部観測専用で、顧客向け書き出しへ混入させない(2026-08-30裁定)

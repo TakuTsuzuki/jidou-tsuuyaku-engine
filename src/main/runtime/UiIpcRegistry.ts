@@ -721,6 +721,7 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
     else throw new Error('ipc_payload_invalid')
   })
   ipcMain.handle(IPC.R2M.MINUTES_EXPORT, () => listen.exportMinutes())
+  ipcMain.handle(IPC.R2M.TRANSCRIPT_EXPORT, () => listen.exportTranscript())
   // S49: 議事録パネルの「全体を更新」/粒度変更。生成のみでファイルは書かない
   ipcMain.handle(IPC.R2M.MINUTES_REFRESH, (_event, detail: unknown) =>
     listen.refreshLiveMinutesNow(detail)

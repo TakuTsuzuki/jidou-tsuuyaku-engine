@@ -948,6 +948,16 @@ function AppContent(): React.JSX.Element {
     }
   }, [])
 
+  // S5-2: 発言ログだけの書き出し(LLM生成なし)。exporting表示は議事録と共有する
+  const exportTranscript = useCallback(async () => {
+    setExporting(true)
+    try {
+      ;(await window.cockpit?.exportTranscript?.()) as MinutesExportResult | undefined
+    } finally {
+      setExporting(false)
+    }
+  }, [])
+
   const refreshMinutes = useCallback((detail: MinutesDetail) => {
     setMinutesDetail(detail)
     setRefreshingMinutes(true)
@@ -1140,6 +1150,9 @@ function AppContent(): React.JSX.Element {
             case 'export':
               void exportMinutes()
               break
+            case 'exportTranscript':
+              void exportTranscript()
+              break
             case 'reset':
               void resetThread()
               break
@@ -1149,7 +1162,7 @@ function AppContent(): React.JSX.Element {
           }
         })
     },
-    [viewing, transcript, liveMinutes, hasTranscript, exporting, exportMinutes, resetThread, openSettingsModal, uiLanguage]
+    [viewing, transcript, liveMinutes, hasTranscript, exporting, exportMinutes, exportTranscript, resetThread, openSettingsModal, uiLanguage]
   )
 
   const responsivePanels = resolveResponsivePanels(layout, compactViewport, compactPanel)

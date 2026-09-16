@@ -78,6 +78,8 @@ const api = {
     ipcRenderer.invoke(IPC.R2M.SPEAK_PTT, action),
   speakLive: (on: boolean): Promise<void> => ipcRenderer.invoke(IPC.R2M.SPEAK_LIVE, on),
   exportMinutes: () => ipcRenderer.invoke(IPC.R2M.MINUTES_EXPORT),
+  /** S5-2: 発言ログだけを書き出す(LLM生成なし) */
+  exportTranscript: () => ipcRenderer.invoke(IPC.R2M.TRANSCRIPT_EXPORT),
   /** S49: 指定粒度でリアルタイム議事録を先頭から即時再生成(保存はしない) */
   refreshMinutes: (detail: MinutesDetail): Promise<boolean> =>
     ipcRenderer.invoke(IPC.R2M.MINUTES_REFRESH, detail),
@@ -106,7 +108,7 @@ const api = {
     exporting: boolean
     uiLanguage?: UiLanguage
   }): Promise<{
-    action: 'none' | 'copyAll' | 'copyMinutes' | 'export' | 'reset' | 'settings'
+    action: 'none' | 'copyAll' | 'copyMinutes' | 'export' | 'exportTranscript' | 'reset' | 'settings'
   }> => ipcRenderer.invoke(IPC.R2M.PANE_MENU, payload),
   /** S26-7: ヘッダーのオーバーフローメニュー(低頻度操作の収納先) */
   headerMenu: (state: {

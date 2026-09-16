@@ -27,6 +27,14 @@ async function main(): Promise<void> {
   if (!runtime) {
     throw new Error('byte-fixed commercial root/server authority is required')
   }
+  // AP-96: the only byte-fixed authority today is the live pair (prod relay). A staging smoke
+  // must never be satisfied by it, or "staging verified" would silently mean "hit production".
+  if ((runtime.environment as string) !== 'sandbox') {
+    throw new Error(
+      `staging smoke refuses the '${runtime.environment}' authority (${runtime.apiUrl}). ` +
+      'It needs a byte-fixed sandbox root/server pair (engine docs/design/COMMERCIAL-SANDBOX-BINDING-2026-09-17.md).'
+    )
+  }
   const apiUrl = runtime.apiUrl
 
   const health = await fetch(`${apiUrl}/healthz`, { signal: AbortSignal.timeout(8_000) })

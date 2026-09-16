@@ -97,6 +97,7 @@ describe('S60 subtractive native header menu', () => {
       'Copy original',
       'Copy original + translation',
       'Copy entire transcript',
+      'Export transcript (Markdown)…',
       'Generate detailed minutes…',
       'New note (close the current note)…',
       'Settings…'

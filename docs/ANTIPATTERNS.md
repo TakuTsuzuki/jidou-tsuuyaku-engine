@@ -2832,3 +2832,12 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **修正**: 判定を「その仮想マイクを**入力として** IO 中の他プロセス数」へ変える(`audio-setup input-readers`、macOS 14+ の AudioProcess object: `kAudioHardwarePropertyProcessObjectList` → `kAudioProcessPropertyIsRunningInput` と `kAudioProcessPropertyDevices`(**入力スコープ**。global は空で返る)。自分の PID は除外。判定不能(旧 binary / API 不可)のときだけ旧判定へ落ちる。実測(2026-09-16): 読み手のみ→1、書き手のみ→0(旧判定 true)、両方→1。
 **同性質の箇所**: 「集合の存在」を「デバイス全体のフラグ」で代用している判定は、自分自身が集合に入る瞬間に盲目になる。`isRunningSomewhere` を使う他の箇所は無い(grep)。同じ理由で「自分が送っている間の相手の受信確認」は、送信側の状態から導けない。
 **検証**: `virtualMicReaders.test.ts`(書き手で running=true でも読み手 0 なら偽・読み手 1 で真・旧 binary は旧判定)。実機は上記 3 状況。ドライバ更新は不要(engine ヘルパーのみ)。
+
+## AP-96 検証スクリプトの前提が設計変更で消え、成立させると本番を叩く「死んだ staging smoke」になっていた
+
+**症状**: `scripts/e2e/commercial-staging-smoke.ts` は 2026-08-24 に staging(`jidotsuyaku-relay-staging`)で緑になった証跡を持つが、2026-09-17 時点で実行すると `commercialRuntimeConfig()` が null で止まる。前提を満たして通すには唯一存在する byte-fixed pair=**本番** authority を渡すしかなく、その場合 smoke は本番 relay の healthz/readyz を叩いて「staging OK」と記録する。
+**前提**: `679bf7e`(S37-7)で Commercial の相手先を URL env から byte-fixed root/server authority pair へ変え、`commercial100PackagedJourney.test.ts` は smoke が `commercialRuntimeConfig()` を使うことだけを縫い止めた。pair は live 1 組しか追跡されず、root `#/commercialSandbox` は null のまま。DEC-29「Commercial は sandbox まで」に対応する **sandbox の束縛経路が engine に存在しない**ことを誰も検査していなかった。RELEASE-PLAN B2 の「[x] Commercial 実起動スモーク(2026-08-24)」は旧経路の証跡で、現行 code では再現不能(doc-truth-sync lane-H でも Major 指摘済み)。
+**修正**: smoke は `environment !== 'sandbox'` の authority を**拒否**する(本番を staging と誤記する経路を塞ぐ)。staging へ向く経路は [COMMERCIAL-SANDBOX-BINDING](design/COMMERCIAL-SANDBOX-BINDING-2026-09-17.md) の提案として owner 裁定へ出した(信頼境界の拡張なので engine 単独で決めない)。
+**同性質の箇所**: 「検証スクリプトが存在する」ことと「その前提が現行 code で満たせる」ことは別。前提が env/構成に依存する verification は、前提の**構築可能性**を静的テストで縫い止める(smoke が要求する authority class が repo 内に実在するか、など)。同じ理由で RELEASE-PLAN の `[x]` は固定版・成果物 hash 付きの証跡だけを指す(DOC-STANDARDS §6)。
+**検証**: `commercial100PackagedJourney.test.ts`(smoke が live authority を拒否する文言を含む)。sandbox pair 実装後に smoke 本体を再走する。
+

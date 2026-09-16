@@ -76,7 +76,7 @@ import { shouldMerge } from '@shared/segmentMerge'
 import { ProvisionalTranslator } from './pipeline/translate/provisional'
 import { TranscriptAssembler } from '@shared/transcriptAssembler'
 import { meetingStamp, pad2 } from '@shared/stamp'
-import { renderTranscriptMarkdown, renderMinutesWithTranscript } from '@shared/transcriptMarkdown'
+import { renderTranscriptDocument, renderTranscriptMarkdown, renderMinutesWithTranscript } from '@shared/transcriptMarkdown'
 import {
   forceResumeLimitMs,
   pauseStart,
@@ -2877,6 +2877,50 @@ export class ListenPipeline {
       return { ok: true, path }
     } catch (err) {
       const error = `議事録の保存に失敗: ${(err as Error).message}`
+      this.sendStatus({ message: error })
+      return { ok: false, error }
+    }
+  }
+
+  /**
+   * S5-2: 発言ログだけを書き出す。議事録生成(LLM・数十秒)を経ず、確定セグメントを
+   * 時系列Markdownで登録フォルダへ即時保存する。保存先の解決は詳細議事録と同じ。
+   */
+  async exportTranscript(): Promise<MinutesExportResult> {
+    const segs = structuredClone(this.store.finalSegments())
+    const brief = structuredClone(this.store.brief)
+    const langs = { ...this.langs }
+    const language = resolveUiLanguage(loadSettings({ deferOpenAiCredential: true }).uiLanguage, app.getLocale())
+    const t = uiText.bind(null, language)
+    if (segs.length === 0) return { ok: false, error: t('文字起こしがまだありません', 'There is no transcript yet') }
+
+    const now = new Date()
+    const stamp = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`
+    const clock = `${pad2(now.getHours())}${pad2(now.getMinutes())}`
+    const titleBase = `${stamp} ${brief.agenda || t('発言ログ', 'Transcript')} ${clock}`
+    const durationMin = Math.max(1, Math.round((segs.at(-1)?.endMs ?? 0) / 60000))
+    const body = renderTranscriptDocument({
+      title: titleBase,
+      metaLines: [
+        t(`日時: ${stamp} ${pad2(now.getHours())}:${pad2(now.getMinutes())}(所要 約${durationMin}分)`,
+          `Date: ${stamp} ${pad2(now.getHours())}:${pad2(now.getMinutes())} (about ${durationMin} min)`),
+        t(`言語: 相手=${LANG_LABEL[langs.meetingLang]} / 自分=${LANG_LABEL[langs.myLang]}`,
+          `Languages: them=${LANG_LABEL[langs.meetingLang]} / me=${LANG_LABEL[langs.myLang]}`),
+        ...(brief.participants ? [t(`参加者: ${brief.participants}`, `Participants: ${brief.participants}`)] : [])
+      ]
+    }, segs)
+
+    try {
+      const dir = await this.resolveMinutesFolder()
+      if (!dir) {
+        this.sendStatus({ message: t('発言ログの保存をキャンセルしました', 'Transcript export cancelled') })
+        return { ok: false, error: t('保存先フォルダが選択されませんでした', 'No destination folder was chosen') }
+      }
+      const path = saveMinutesToFolder(dir, `${titleBase} ${t('発言ログ', 'transcript')}`, body)
+      this.sendStatus({ message: t(`発言ログを保存しました → ${path}`, `Transcript saved → ${path}`) })
+      return { ok: true, path }
+    } catch (err) {
+      const error = t(`発言ログの保存に失敗: ${(err as Error).message}`, `Transcript export failed: ${(err as Error).message}`)
       this.sendStatus({ message: error })
       return { ok: false, error }
     }

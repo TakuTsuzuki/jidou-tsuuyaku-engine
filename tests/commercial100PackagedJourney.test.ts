@@ -141,5 +141,8 @@ describe('commercial-100 packaged customer journey oracle', () => {
     ), 'utf8')
     expect(source).toContain('commercialRuntimeConfig()')
     expect(source).not.toContain('JIDO_COMMERCIAL_API_URL')
+    // AP-96: the live pair (prod relay) must never satisfy a *staging* smoke.
+    expect(source).toContain("(runtime.environment as string) !== 'sandbox'")
+    expect(source).toContain('staging smoke refuses')
   })
 })

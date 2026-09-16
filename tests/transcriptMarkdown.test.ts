@@ -1,6 +1,6 @@
 // S12: 自動保存と手動エクスポートで共用する文字起こしMarkdown
 import { describe, expect, it } from 'vitest'
-import { renderTranscriptMarkdown, renderMinutesWithTranscript } from '@shared/transcriptMarkdown'
+import { renderTranscriptDocument, renderTranscriptMarkdown, renderMinutesWithTranscript } from '@shared/transcriptMarkdown'
 import type { TranscriptSegment } from '@shared/types'
 
 describe('S12 renderTranscriptMarkdown', () => {
@@ -67,5 +67,30 @@ describe('S12 renderTranscriptMarkdown', () => {
     expect(rendered).toContain('確認します。')
     expect(rendered).not.toContain('delivery')
     expect(rendered).not.toContain('driver進行')
+  })
+})
+
+describe('S5-2 renderTranscriptDocument(発言ログ単独の書き出し)', () => {
+  const segments: TranscriptSegment[] = [
+    { id: 'late', speaker: 'me', lang: 'ja', text: '最後の発言。', isFinal: true, startMs: 120_000 },
+    { id: 'first', speaker: 'S1', lang: 'en', text: 'First statement.', translations: { ja: '最初の発言。' }, isFinal: true, startMs: 0 },
+    { id: 'partial', speaker: 'S1', lang: 'en', text: 'Unfinished', isFinal: false, startMs: 130_000 }
+  ]
+
+  it('見出し+メタ行の下に確定セグメントだけを時系列で置き、議事録節を含まない', () => {
+    const md = renderTranscriptDocument({ title: '2026-09-17 定例 1030', metaLines: ['日時: 2026-09-17 10:30', '参加者: A, B'] }, segments)
+    expect(md.startsWith('# 2026-09-17 定例 1030\n\n- 日時: 2026-09-17 10:30\n- 参加者: A, B\n\n')).toBe(true)
+    expect(md).not.toContain('## 議事録')
+    expect(md).not.toContain('## 文字起こし全文')
+    expect(md.indexOf('First statement.')).toBeLessThan(md.indexOf('最後の発言。'))
+    expect(md).toContain('日本語: 最初の発言。')
+    expect(md).not.toContain('Unfinished')
+    expect(md.endsWith('\n')).toBe(true)
+  })
+
+  it('本文は自動保存(renderTranscriptMarkdown)と同一の描画を共用する', () => {
+    const md = renderTranscriptDocument({ title: 't', metaLines: [] }, segments)
+    const finals = segments.filter((s) => s.isFinal).sort((a, b) => a.startMs - b.startMs)
+    expect(md).toBe(`# t\n\n${renderTranscriptMarkdown(finals)}\n`)
   })
 })
