@@ -2,6 +2,7 @@
 //   audio-setup status
 //   audio-setup serve-status  (stdin JSON {id:string}; fresh status per request)
 //   audio-setup running <uid>
+//   audio-setup input-readers <uid> [excludePid...]   (S6-14 v2: 入力側でIO中のプロセス)
 //   audio-setup set-default-output <uid>
 //   audio-setup set-default-input <uid>
 //   audio-setup destroy-aggregate   (旧方式「自動通訳くん Output」の掃除)
@@ -65,6 +66,48 @@ func setDefault(_ selector: AudioObjectPropertySelector, _ dev: AudioDeviceID) -
     var d = dev
     var addr = propAddr(selector)
     return AudioObjectSetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, UInt32(MemoryLayout<AudioDeviceID>.size), &d)
+}
+
+func uint32Prop(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector) -> UInt32? {
+    var value: UInt32 = 0
+    var addr = propAddr(selector)
+    var size = UInt32(MemoryLayout<UInt32>.size)
+    guard AudioObjectGetPropertyData(id, &addr, 0, nil, &size, &value) == noErr else { return nil }
+    return value
+}
+
+func int32Prop(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector) -> Int32? {
+    var value: Int32 = 0
+    var addr = propAddr(selector)
+    var size = UInt32(MemoryLayout<Int32>.size)
+    guard AudioObjectGetPropertyData(id, &addr, 0, nil, &size, &value) == noErr else { return nil }
+    return value
+}
+
+func objectListProp(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> [AudioObjectID] {
+    var addr = propAddr(selector, scope)
+    var size: UInt32 = 0
+    guard AudioObjectGetPropertyDataSize(id, &addr, 0, nil, &size) == noErr, size > 0 else { return [] }
+    var ids = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+    guard AudioObjectGetPropertyData(id, &addr, 0, nil, &size, &ids) == noErr else { return [] }
+    return ids
+}
+
+/// S6-14 v2: 指定デバイスを**入力**としてIO中のプロセスのPID一覧(macOS 14+ の AudioProcess object)。
+/// device-wide の IsRunningSomewhere は自分の書き込み(出力側IO)でも真になるため、
+/// 「会議アプリが仮想マイクを読んでいるか」の判定には使えない。
+func inputReaders(of device: AudioDeviceID, excluding excluded: Set<Int32>) -> [Int32]? {
+    guard #available(macOS 14.0, *) else { return nil }
+    var readers: [Int32] = []
+    for proc in objectListProp(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyProcessObjectList) {
+        guard let pid = int32Prop(proc, kAudioProcessPropertyPID) else { continue }
+        guard (uint32Prop(proc, kAudioProcessPropertyIsRunningInput) ?? 0) != 0 else { continue }
+        // kAudioProcessPropertyDevices はスコープ付き(global は空)。入力として使っているデバイスだけを見る
+        guard objectListProp(proc, kAudioProcessPropertyDevices, kAudioObjectPropertyScopeInput).contains(device) else { continue }
+        if excluded.contains(pid) { continue }
+        readers.append(pid)
+    }
+    return readers
 }
 
 func isRunningSomewhere(_ id: AudioDeviceID) -> (OSStatus, Bool) {
@@ -147,6 +190,18 @@ case "running":
         emit(["ok": true, "running": running])
     } else {
         emit(["ok": false, "error": "OSStatus \(status)"])
+        exit(1)
+    }
+
+case "input-readers":
+    guard args.count > 2, let dev = deviceByUID(args[2]) else {
+        emit(["ok": false, "error": "device not found"]); exit(1)
+    }
+    let excluded = Set(args.dropFirst(3).compactMap { Int32($0) })
+    if let readers = inputReaders(of: dev, excluding: excluded) {
+        emit(["ok": true, "readers": readers.count, "pids": readers])
+    } else {
+        emit(["ok": false, "error": "process objects unavailable"])
         exit(1)
     }
 

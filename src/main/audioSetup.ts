@@ -184,12 +184,40 @@ function isAudioStatus(value: unknown): value is AudioStatus {
 }
 
 /** R11-2(v3): 仮想マイクを誰かが読んでいるか(通訳モード中のみ意味を持つ) */
-export async function isVirtualMicInUse(): Promise<boolean> {
+/**
+ * S6-14 v2(AP-95): 仮想マイクを**入力として**IO中の他プロセス数。自分(main)は除く。
+ * `null` = ヘルパーが判定できない(旧binary / API不可)。その場合だけ旧判定へ落ちる。
+ */
+export async function virtualMicInputReaders(
+  options: AudioSetupHelperOptions & { excludePids?: readonly number[] } = {}
+): Promise<number | null> {
   try {
-    const st = await audioStatus()
+    const st = await audioStatus(options)
+    const vmic = findVirtualMic(st)
+    if (!vmic) return null
+    const exclude = options.excludePids ?? [process.pid]
+    const { stdout } = await run(options.helperBin ?? HELPER, ['input-readers', vmic.uid, ...exclude.map(String)])
+    const result = JSON.parse(stdout) as { ok?: unknown; readers?: unknown }
+    return result.ok === true && typeof result.readers === 'number' ? result.readers : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * R11-2 / S6-14 v2: 会議アプリが仮想マイクを読んでいるか。
+ * v2 は入力側の読み手だけを数える(AP-95: live中は自分の audio-play の出力IOで
+ * device-wide の IsRunningSomewhere が常に真になり、「読まれていない」を検知できなかった)。
+ * 読み手判定が使えない環境だけ旧判定(IsRunningSomewhere)で継続する。
+ */
+export async function isVirtualMicInUse(options: AudioSetupHelperOptions = {}): Promise<boolean> {
+  const readers = await virtualMicInputReaders(options)
+  if (readers !== null) return readers > 0
+  try {
+    const st = await audioStatus(options)
     const vmic = findVirtualMic(st)
     if (!vmic) return false
-    const { stdout } = await run(HELPER, ['running', vmic.uid])
+    const { stdout } = await run(options.helperBin ?? HELPER, ['running', vmic.uid])
     const result = JSON.parse(stdout) as { running?: unknown }
     return result.running === true
   } catch {

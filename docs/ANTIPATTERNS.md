@@ -18,6 +18,7 @@
 | 配布buildを入れ替えるたびにmacOSのパスワード要求が何度も出て、APIキーの保存が「設定を保存できませんでした」になる / 起動後にキーが「未設定」扱い | [AP-92](#ap-92) |
 | クラウド(Boost)を一度使って解除し、会議を停止すると、次にクラウドボタンが灰色(無効)のまま押せない | [AP-93](#ap-93) |
 | 設定を保存するたびにBoost会議が数秒縮退する / Keychain再試行直後に「クラウド利用不可」/ 同時通訳中の言語変更後にON・言語変更が無応答 / 停止cleanup失敗後の「停止を再試行」が効かない / Boost中断後の次の会議が無音 | [AP-94](#ap-94) |
+| 同時通訳中、会議アプリのマイクが仮想マイクでないのに「会議アプリが仮想マイクを読んでいません」が出ない(相手に AI 音声が届かないまま気づけない) | [AP-95](#ap-95) |
 | Finder起動の配布appだけ「APIキーを保存」が「設定を保存できませんでした」になる / dev・terminal起動では通る | [AP-87](#ap-87) |
 | 会議を開始した瞬間に本体windowが消え、DockとCmd+Tabからもアプリが消える(processは生きている) | [AP-88](#ap-88) |
 | 会議を重ねても用語集に新しい用語が増えない / 最新会議の固有名詞だけ訳に反映されない | [AP-89](#ap-89) |
@@ -2822,3 +2823,11 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **修正**: 公開側が終端まで所有する形へ揃える。`onCloudAvailability` は `refresh()` 直後の `checking` を障害にしない(判定は probe 完了で行う)、保存時の再 probe はキー変更だけ、Keychain 再試行成功後は `refresh()`、idle の `boost_degraded` は活性回復で fresh entry から `boost_ready` へ、`retry_required` の再試行は前回 cause を引き継ぐ、`applyEffectiveLocal` は処理状態も縮退を公開、`setState(idle)` は drain 待ちを解く、hold は run 境界で必ず下ろす、LISTEN_START は cleanup 保留中なら停止の再試行、rollback は `restoreDefaultProcessingMode` を通す、quit の `stopLive` は catch、キー削除は blob を消す、会議なし logout は `complete`。
 **同性質の箇所**: Commercial(relay/auth)に閉じる 9 件は未修正で root 監査文書に提案付きで残した(commit 済 epoch の再入場拒否、`automatic_bounded` を名乗る timer なし縮退、consent 受理後の再入場なし、resume intent の残置 等)。新しく一時状態を足すときは、**公開する関数の中に終端(成功・失敗・超過・世代交代・停止・quit)を書く**か、既存の単一終端点(`setState(idle)`, `restoreDefaultProcessingMode`, `releaseAbandonedBoostTransaction`)へ必ず通す。
 **検証**: `meetingProcessingMode.test.ts`「AP-94」describe(12 件の配線契約)、`settingsStore.test.ts`「AP-94: キー削除」、`processingModeSave.test.ts`(保存時 refresh はキー変更のみ)。実機は root 監査文書「検証状況」の 4 手順。
+
+## AP-95 「誰かが読んでいるか」をデバイス全体の IO 有無で判定したため、自分の書き込みで常に「読まれている」になった
+
+**症状**: 同時通訳(live)中、会議アプリのマイクが「システムと同一」でなく別デバイスに固定されていても、S6-14 の警告「会議アプリが仮想マイクを読んでいません」が出ない。相手には AI 音声が届かないまま、本人は気づけない(OWNER 2026-09-16「同時通訳の音が相手に届いていない」の説明候補として監査で発見、実機で確定)。
+**前提**: `isVirtualMicInUse()` は `kAudioDevicePropertyDeviceIsRunningSomewhere` を見ていた。NinjaMic ドライバはこの判定を実装せず、coreaudiod が**入出力を区別せず**全クライアントの StartIO から計算する。live 中は自分の audio-play が AVAudioEngine で NinjaMic の出力側 IO を回し続けるため、読み手が居なくても常に真。逐次通訳では再生前に検査するので影響しなかった。開始 1.5 秒後の初回検査は書き手が未起動なら正しく、以後 30 秒ごとの再検査で「OK」へ遷移して二度と警告しない。
+**修正**: 判定を「その仮想マイクを**入力として** IO 中の他プロセス数」へ変える(`audio-setup input-readers`、macOS 14+ の AudioProcess object: `kAudioHardwarePropertyProcessObjectList` → `kAudioProcessPropertyIsRunningInput` と `kAudioProcessPropertyDevices`(**入力スコープ**。global は空で返る)。自分の PID は除外。判定不能(旧 binary / API 不可)のときだけ旧判定へ落ちる。実測(2026-09-16): 読み手のみ→1、書き手のみ→0(旧判定 true)、両方→1。
+**同性質の箇所**: 「集合の存在」を「デバイス全体のフラグ」で代用している判定は、自分自身が集合に入る瞬間に盲目になる。`isRunningSomewhere` を使う他の箇所は無い(grep)。同じ理由で「自分が送っている間の相手の受信確認」は、送信側の状態から導けない。
+**検証**: `virtualMicReaders.test.ts`(書き手で running=true でも読み手 0 なら偽・読み手 1 で真・旧 binary は旧判定)。実機は上記 3 状況。ドライバ更新は不要(engine ヘルパーのみ)。

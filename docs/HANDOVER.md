@@ -8,6 +8,7 @@
 
 日付付きの完了報告はこの文書に積まない。完了したものは §4 の1行要約と `docs/runlogs/` に置く。
 
+- 2026-09-16 (4): **S6-14 経路ヘルスの盲点を修正=AP-95**(`audio-setup input-readers`、入力側の読み手だけを数える。実機 3 状況で確定)。scenario テスト土台 `tests/scenario/`(組み上げ状態機械+fake port、6 変異で RED 確認)。
 - 2026-09-16 (3): **全状態機械の配線監査=AP-94**(記録=[root STATE-MACHINE-AUDIT](../../docs/audits/STATE-MACHINE-AUDIT-2026-09-16.md))。6領域30件、Personal に効く13件を是正(設定保存で Boost 会議が縮退、Keychain 再試行後の誤判定、live 言語切替 drain の永久待ち、hold の持ち越し、retry_required の脱出不能 等)。**残**: Commercial 9件(root 監査文書の提案付き)、S6-14 経路ヘルスが live 中に自分の書き込みで常に OK になる件(owner の「同時通訳の音が届かない」の説明候補、実測待ち)。**検証は typecheck のみ**: `npm test`・配布 build・導入は owner の合図待ち。
 - 2026-09-16 (2): **Boost解除→停止後にクラウドボタンが押せない=AP-93**。停止復帰が`checking`を公開したまま再判定していなかった。`restoreDefaultProcessingMode`末尾で`refreshBoostEntry()`。OWNER指示: この後、クラウド/Boost・会議・通訳・言語・資格情報の**全状態機械を網羅的に精査**する(繋がるべき経路の欠落・終端しないbusy)。
 - 2026-09-16: **APIキー保存失敗+パスワード要求連発を根治=AP-92**。Personal localの署名をad-hocから安定Developer ID(keychainにあれば自動、`JIDO_PERSONAL_CODESIGN_IDENTITY`で上書き)へ。Keychain ACLの「常に許可」がbuild間で生きる。credential workerの期限5秒→120秒(許可ダイアログ中に殺さない)。2026-09-15の「残」1件目はこれで閉じた。初回起動のダイアログは**「常に許可」**を選ぶこと(「許可」だと次のprocessでまた出る)。
