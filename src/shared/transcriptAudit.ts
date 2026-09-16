@@ -14,7 +14,7 @@
 import { IPC } from './ipc'
 import {
   applyTranslationUpdate,
-  transcriptAfterListeningChange,
+  transcriptAfterNoteChange,
   upsertTranscriptSegment
 } from './transcriptTimeline'
 import type { AppStatus, Lang, TranscriptSegment, TranslationUpdate } from './types'
@@ -84,6 +84,7 @@ export function auditTranscriptJournal(entries: TranscriptJournalEntry[]): {
   let segments: TranscriptSegment[] = []
   const seenIds = new Set<string>()
   const committed = new Map<string, Map<Lang, CommittedTranslation>>()
+  let prevNoteStamp: string | null = null
   let prevListening = false
 
   const find = (id: string): TranscriptSegment | undefined =>
@@ -95,12 +96,17 @@ export function auditTranscriptJournal(entries: TranscriptJournalEntry[]): {
     if (entry.channel === IPC.M2R.STATUS) {
       const status = entry.payload as Partial<AppStatus>
       if (typeof status?.listening !== 'boolean') continue
-      const next = transcriptAfterListeningChange(segments, prevListening, status.listening)
+      // S72-5: ノート境界はnote.stampの変化。noteを持たない旧journalだけ旧規則(false→true)で読む
+      const nextNoteStamp: string | null = Object.hasOwn(status, 'note')
+        ? status.note?.stamp ?? null
+        : !prevListening && status.listening ? `listening-edge-${stats.events}` : prevNoteStamp
+      const next = transcriptAfterNoteChange(segments, prevNoteStamp, nextNoteStamp)
       if (next !== segments && next.length === 0 && segments.length > 0) {
         stats.sessionResets += 1
         committed.clear()
       }
       segments = next
+      prevNoteStamp = nextNoteStamp
       prevListening = status.listening
       continue
     }

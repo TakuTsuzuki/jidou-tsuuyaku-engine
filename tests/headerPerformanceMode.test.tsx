@@ -53,6 +53,7 @@ const props = {
   onToggleRight: vi.fn(),
   onOpenMenu: vi.fn(),
   onToggleListen: vi.fn(),
+  onNewNote: vi.fn(),
   onToggleSimultaneous: vi.fn(),
   onOpenIssue: vi.fn(),
   onOpenSettings: vi.fn(),
@@ -217,5 +218,25 @@ describe("S66-1 Cloud不可理由はCloudの隣に常時、一文+一actionで�
       expect(screen.queryByRole('status', { name: "クラウドを使えない理由" })).toBeNull()
       unmount()
     }
+  })
+})
+
+describe('S72-6: ノートの再開と「新しいノート」', () => {
+  const note = { stamp: 'meeting-20260915-130613', meetingId: 'note-1', startedAtMs: 0, runs: 1 }
+  it('停止中に開いているノートがあれば「再開」と「新しいノート」を出し、ノートが無ければ「開始」だけを出す', async () => {
+    const onNewNote = vi.fn()
+    const { rerender } = render(<HeaderBar {...props} status={{ ...status(localProcessing(boostEntry)), note: null }} onNewNote={onNewNote} onTogglePerformance={vi.fn()} />)
+    expect(screen.getByRole('button', { name: '● 開始' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '新しいノート' })).toBeNull()
+
+    rerender(<HeaderBar {...props} status={{ ...status(localProcessing(boostEntry)), note }} onNewNote={onNewNote} onTogglePerformance={vi.fn()} />)
+    expect(screen.getByRole('button', { name: '● 再開' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '新しいノート' }))
+    expect(onNewNote).toHaveBeenCalledOnce()
+
+    // Listen中は「停止」だけ(新しいノートは…メニューとサイドバー)
+    rerender(<HeaderBar {...props} status={{ ...status(localProcessing(boostEntry)), listening: true, note }} onNewNote={onNewNote} onTogglePerformance={vi.fn()} />)
+    expect(screen.getByRole('button', { name: '■ 停止' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '新しいノート' })).toBeNull()
   })
 })

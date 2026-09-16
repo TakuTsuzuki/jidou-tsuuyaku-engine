@@ -39,6 +39,7 @@ vi.mock('../src/main/runtime/compositionState', () => ({
     getStatus: () => ports.status,
     stop: () => ports.listenStop(),
     hasStandaloneSpeech: () => ports.standalone,
+    hasOpenNote: () => false,
     setInitialCapabilitySelection: vi.fn(),
     setSessionStamp: vi.fn()
   },

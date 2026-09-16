@@ -12,6 +12,7 @@ import {
 import { join } from 'node:path'
 import {
   DEFAULT_SETTINGS,
+  USER_SETTINGS_KEYS,
   type SafeSettings,
   type SettingsPatch,
   type UserSettings
@@ -66,6 +67,55 @@ function withoutOpenAiApiKey<T extends object>(value: T): Omit<T, 'openaiApiKey'
   return current as Omit<T, 'openaiApiKey'>
 }
 
+const KNOWN_SETTINGS_KEYS: ReadonlySet<string> = new Set<string>(USER_SETTINGS_KEYS)
+
+/**
+ * provider credentialの形をしたキー名。UserSettingsの外側でこれに当たるfieldは、
+ * 現行コードに読み手が無くても平文のまま持ち回らない(S55-5)。
+ */
+const CREDENTIAL_SHAPED_KEY = /(api[-_]?key|access[-_]?token|token|secret|credential|password)/i
+
+export function isCredentialShapedSettingsKey(key: string): boolean {
+  return CREDENTIAL_SHAPED_KEY.test(key)
+}
+
+/**
+ * S55-5: 永続化とrendererビューの唯一の射影。UserSettingsに無いキーはここで落ちる。
+ * 旧buildのprovider平文キー(cartesiaApiKey等)や旧言語fieldはこの境界を越えない。
+ */
+function pickKnownSettings<T extends object>(value: T): Partial<UserSettings> {
+  const picked: Record<string, unknown> = {}
+  for (const [key, entry] of Object.entries(value)) {
+    if (KNOWN_SETTINGS_KEYS.has(key)) picked[key] = entry
+  }
+  return picked as Partial<UserSettings>
+}
+
+/**
+ * S55-5: UserSettingsに存在しないcredential形のfieldを、読み込み時にsettings.jsonから外す。
+ * 現行コードはこれらを一切読まない(CartesiaはS16-6でenv専用へ戻した)ため移行先は無く、
+ * 残しても「rendererへ漏れる経路」と「平文のままの保管」だけが増える。
+ * openaiApiKeyは既知キーなので対象外で、移行後の除去はscrubLegacyOpenAiApiKeyが所有する。
+ */
+function scrubUnknownCredentialFields(path: string, raw: Record<string, unknown>): void {
+  const dead = Object.keys(raw).filter(
+    (key) => !KNOWN_SETTINGS_KEYS.has(key) && isCredentialShapedSettingsKey(key)
+  )
+  if (dead.length === 0) return
+  const scrubbed = { ...raw }
+  for (const key of dead) delete scrubbed[key]
+  try {
+    writeAtomic(path, JSON.stringify(scrubbed, null, 2))
+  } catch {
+    // 読み取り専用FS等では除去できない。値はどのみちメモリへ載せない
+    return
+  }
+  console.warn(
+    `[settings] 現行コードが読まない旧provider credentialをsettings.jsonから削除しました: ${dead.join(', ')}。` +
+      '値が生きている場合は発行元で失効(rotate)してください'
+  )
+}
+
 export interface LoadSettingsOptions {
   /** Compatibility marker. S55 v2では全readが常にcredential-deferred。 */
   deferOpenAiCredential?: boolean
@@ -100,7 +150,8 @@ export function loadSettings(options: LoadSettingsOptions = {}): UserSettings {
     const raw = JSON.parse(text) as Partial<UserSettings> & LegacyLanguageFields & {
       fnHotkey?: boolean // 旧形式(booleanのFnトグル)からの移行
     }
-    const migrated: Partial<UserSettings> = withoutOpenAiApiKey(withoutLegacyLanguageFields(raw))
+    scrubUnknownCredentialFields(path, raw as Record<string, unknown>)
+    const migrated: Partial<UserSettings> = withoutOpenAiApiKey(pickKnownSettings(raw))
     if (raw.pttKey === undefined && raw.fnHotkey !== undefined) {
       migrated.pttKey = raw.fnHotkey ? 'fn' : 'none'
     }
@@ -185,7 +236,7 @@ export function saveSettings(s: UserSettings, options: SaveSettingsOptions = {})
   // S42-2/S55: provider keyは隔離workerの暗号化blob、一般設定はmainのJSONが所有する。
   const path = settingsPath()
   const updateCredentialCache = options.updateOpenAiCredentialCache !== false
-  const nonSecretSettings = withoutOpenAiApiKey(withoutLegacyLanguageFields(s))
+  const nonSecretSettings = withoutOpenAiApiKey(pickKnownSettings(s))
   // Until the worker durably publishes the encrypted blob, a legacy plaintext field
   // may still be the sole credential copy. An unrelated autosave must carry it forward.
   const legacyOpenAiApiKey = updateCredentialCache ? null : currentLegacyOpenAiApiKey(path)
@@ -261,9 +312,9 @@ export function parseSettingsPatch(value: unknown): SettingsPatch | null {
  * キーの実値は落とし、設定済みかどうかのフラグだけを渡す
  */
 export function toSafeSettings(s: UserSettings): SafeSettings {
-  const { openaiApiKey, ...rest } = withoutLegacyLanguageFields(s)
+  const { openaiApiKey, ...rest } = pickKnownSettings(s) as UserSettings
   return {
     ...rest,
-    hasOpenaiKey: openaiApiKey.trim().length > 0
+    hasOpenaiKey: typeof openaiApiKey === 'string' && openaiApiKey.trim().length > 0
   }
 }

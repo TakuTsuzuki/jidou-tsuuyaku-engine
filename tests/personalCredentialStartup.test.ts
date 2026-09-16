@@ -15,6 +15,17 @@ import {
 } from '../src/main/personal/credentialHydration'
 import { isExactCredentialWorkerParent } from '../src/main/personal/credentialWorker'
 import { readPersonalCredentialInWorker } from '../src/main/personal/credentialReader'
+import { CloudHealthMonitor } from '../src/main/cloudHealth'
+import {
+  isOpenAiCredentialAccessBlocked,
+  setOpenAiCredentialAccessBlocked,
+  setStoredOpenAiApiKey
+} from '../src/main/credentials'
+import {
+  boostAvailability,
+  localProcessing,
+  processingPresentation
+} from '../src/shared/processingState'
 import { readCompositionRoot } from './helpers/compositionRoot'
 
 vi.mock('electron', () => ({
@@ -176,5 +187,51 @@ describe('S55 v2 Personal startup credential isolation', () => {
     expect(reader).toContain('delete environment.OPENAI_API_KEY')
     expect(settings).not.toContain('safeStorage')
     expect(main).not.toMatch(/loadSettings\(\s*\)/)
+  })
+  // AP-91: 再署名した配布物を入れ替えるとKeychain ACLが一致せず、OSは許可ダイアログを出す。
+  // 5秒の期限では人は答えられず、読み出しは 'unavailable' で終わる。これを「未設定」として
+  // 表示すると、利用者は直らない操作(キーの入れ直し)へ誘導される。
+  it("Keychain読み出し失敗は「未設定」ではなく、許可が要る事実として投影する", async () => {
+    setOpenAiCredentialAccessBlocked(true)
+    try {
+      const monitor = new CloudHealthMonitor()
+      const entry = monitor.boostEntry()
+      expect(entry).toEqual({ kind: 'unavailable', reason: 'credential_locked', retry: 'manual' })
+
+      const blocked = boostAvailability(localProcessing(entry), 'ja')
+      expect(blocked).toMatchObject({
+        kind: 'blocked',
+        blocker: { stage: 'entry', reason: 'provider_credential_locked' },
+        message: 'APIキーをキーチェーンから読み出せません(アクセス許可が必要です)',
+        action: 'retry'
+      })
+      // 押せないbusyにしない: 理由と再試行が画面に残る
+      const presentation = processingPresentation(localProcessing(entry), 'ja')
+      expect(presentation.boostBusy).toBe(false)
+      expect(presentation.boostAction).toBe('retry')
+    } finally {
+      setOpenAiCredentialAccessBlocked(false)
+    }
+  })
+
+  it('キーの保存・読み出し成功はblocked事実を必ず解除する', () => {
+    setOpenAiCredentialAccessBlocked(true)
+    expect(isOpenAiCredentialAccessBlocked()).toBe(true)
+    setStoredOpenAiApiKey('sk-stored')
+    expect(isOpenAiCredentialAccessBlocked()).toBe(false)
+    setStoredOpenAiApiKey('')
+    expect(isOpenAiCredentialAccessBlocked()).toBe(false)
+  })
+
+  it('明示再試行だけがKeychainを引き直し、自動経路は許可ダイアログを繰り返さない', () => {
+    const personal = readFileSync(resolve(process.cwd(), 'src/main/personal/edition.ts'), 'utf8')
+    const billing = readFileSync(resolve(process.cwd(), 'src/main/runtime/BillingRuntime.ts'), 'utf8')
+    expect(personal).toContain('if (!options.retry && credentialHydration) return credentialHydration')
+    expect(personal).toContain('PERSONAL_CREDENTIAL_RETRY_TIMEOUT_MS')
+    expect(personal).toContain("setOpenAiCredentialAccessBlocked(snapshot.credentialStatus === 'unavailable')")
+    expect(billing).toContain('options.retryCredential && isOpenAiCredentialAccessBlocked()')
+    expect(billing).toContain('hydrateCredential({ retry: true })')
+    // 自動更新(refreshBoostEntry)は再読み出しを要求しない
+    expect(billing).toMatch(/export const refreshBoostEntry[\s\S]{0,200}resolveBoostEntry\(\)/)
   })
 })

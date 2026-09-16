@@ -235,16 +235,21 @@ class JsonlAppendQueue {
     }
   }
 
-  /** 残りを書き切ってから解決する(終了シーケンスから待てる) */
-  async close(): Promise<void> {
-    this.closed = true
+  /** S72-2: run停止時。残りを書き切るが、ノートは開いたまま次のrunの追記を受け付ける */
+  async flushAll(): Promise<void> {
     this.flush()
     await this.chain
     if (this.buf.length > 0) {
-      // 失敗で書き戻された分を最後にもう1回だけ試す(駄目なら諦める=会議を止めない)
+      // 失敗で書き戻された分をもう1回だけ試す(駄目でも次flush周期の再試行に残す)
       this.chain = this.chain.then(() => this.writeBuffered())
       await this.chain
     }
+  }
+
+  /** 残りを書き切ってから解決する(終了シーケンスから待てる) */
+  async close(): Promise<void> {
+    this.closed = true
+    await this.flushAll()
   }
 }
 
@@ -294,6 +299,11 @@ export class MeetingLogWriter {
 
   private push(ev: SegmentEvent): void {
     this.queue.push(encodeEventLine(ev))
+  }
+
+  /** S72-2: run停止時に書き切る(ノートは閉じない) */
+  flush(): Promise<void> {
+    return this.queue.flushAll()
   }
 
   /** 停止時: 残りを書き切ってから解決する(S12-4の終了シーケンスから待てる) */
@@ -361,6 +371,11 @@ export class AudioLogWriter {
 
   private push(ev: AudioEvent): void {
     this.queue.push(encodeEventLine(ev))
+  }
+
+  /** S72-2: run停止時に書き切る(ノートは閉じない) */
+  flush(): Promise<void> {
+    return this.queue.flushAll()
   }
 
   close(): Promise<void> {

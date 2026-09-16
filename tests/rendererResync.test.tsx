@@ -127,16 +127,22 @@ describe('T124 / S43-5 renderer state resync', () => {
     expect(screen.getByText(liveMinutes.currentIssue)).toBeVisible()
   })
 
-  it('通常の録音開始遷移false→trueでは従来どおり字幕をリセットする', async () => {
-    const listeners = installCockpit({ ...status(false), message: 'idle pull complete' })
+  it('S72-5: 同じノートの再開では字幕を保ち、別ノートへの遷移でリセットする', async () => {
+    const note = { stamp: 'meeting-1', meetingId: 'meeting-1-id', startedAtMs: 0, runs: 1 }
+    const listeners = installCockpit({ ...status(false), note, message: 'idle pull complete' })
     render(<App />)
     await screen.findByText('idle pull complete')
 
     await push(listeners, IPC.M2R.TRANSCRIPT, segment)
     expect(screen.getByText(segment.text)).toBeVisible()
 
-    await push(listeners, IPC.M2R.STATUS, status(true))
+    // 再開(同じstamp、runsだけ進む)= 保持
+    await push(listeners, IPC.M2R.STATUS, { ...status(true), note: { ...note, runs: 2 } })
     await screen.findByRole('button', { name: '■ 停止' })
+    expect(screen.getByText(segment.text)).toBeVisible()
+
+    // 新しいノート(別stamp)= リセット
+    await push(listeners, IPC.M2R.STATUS, { ...status(true), note: { ...note, stamp: 'meeting-2', meetingId: 'meeting-2-id' } })
     await waitFor(() => expect(screen.queryByText(segment.text)).toBeNull())
   })
 })

@@ -67,7 +67,7 @@ export function HistorySidebar({
   onSelectLive: () => void
   /** フォルダ作成・リネーム・移動・削除の後の再読込 */
   onChanged: () => void
-  /** S26-8: 新しい会議(スレッド更新)の直接操作。メモ.appの新規ノートと同位置 */
+  /** S26-8/S72-6: 新しいノートの直接操作。メモ.appの新規ノートと同位置 */
   onNewThread: () => void
   /**
    * サイドバーを閉じる(macOS原則: 閉じるトグルは折りたたみ対象自身のツールバー内。
@@ -250,7 +250,7 @@ export function HistorySidebar({
       <div className="sidebar-head">
         <button
           className="icon-btn"
-          title={t('新しい会議を開始（現在のログ・議事録・文脈を初期化）', 'Start a new meeting (clear the current transcript, minutes, and context)')}
+          title={t('新しいノート（現在のノートを閉じて、次の開始から新しいノートに記録）', 'New note (close the current note; the next start records into a new note)')}
           onClick={onNewThread}
         >
           <ComposeIcon />
@@ -334,7 +334,7 @@ export function HistorySidebar({
               ? recording
                 ? t('● 現在の会議（録音中）', '● Current meeting (recording)')
                 : t('● 現在の会議（文字起こし中）', '● Current meeting (transcribing)')
-              : t('現在のセッション', 'Current session')}
+              : t('現在のノート', 'Current note')}
           </span>
           {liveBadge > 0 && <span className="live-badge">{liveBadge}</span>}
         </button>

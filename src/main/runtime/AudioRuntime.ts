@@ -652,8 +652,8 @@ export const startListening = async (): Promise<unknown> => {
         // pendingが永久滞留した(設定文言と実装の不一致)
         applyPendingProcessingMode()
         listen.setInitialCapabilitySelection(null)
-        const stamp = meetingStamp(new Date())
-        listen.setSessionStamp(stamp)
+        // S72-1: 開いているノートがあれば再開(stampはそのまま)。無ければ開始時刻で採番する
+        if (!listen.hasOpenNote()) listen.setSessionStamp(meetingStamp(new Date()))
         let finalization: import('@shared/types').MeetingFinalizationOutcome = { kind: 'complete', issues: [] }
         activate({
           abortNonessential: () => speak.stopForMeetingEnd(),

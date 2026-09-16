@@ -11,12 +11,15 @@ import { loadSettings, scrubLegacyOpenAiApiKey } from '../settings'
 import { resolveUiLanguage, uiText } from '@shared/uiLanguage'
 import {
   getStoredOpenAiCredentialRevision,
+  setOpenAiCredentialAccessBlocked,
   setStoredOpenAiApiKey
 } from '../credentials'
 import { PersonalCredentialHydrator } from './credentialHydration'
 import { personalCredentialReader, writePersonalCredentialInWorker } from './credentialReader'
 
 const PERSONAL_CREDENTIAL_TIMEOUT_MS = 5_000
+/** S66-5: 利用者が明示的に再試行したときだけ、キーチェーン許可ダイアログへ答える時間を見込む。 */
+const PERSONAL_CREDENTIAL_RETRY_TIMEOUT_MS = 60_000
 
 /** P-09: preserves the shared bootstrap shape without importing Commercial code. */
 export function createCommercialEdition(_dependencies?: {
@@ -93,18 +96,28 @@ export function createCommercialEdition(_dependencies?: {
       })
     },
     setBillingEventSink(): void {},
-    hydrateCredential(): Promise<void> {
+    hydrateCredential(options: { retry?: boolean } = {}): Promise<void> {
       if (credentialClosed) return Promise.resolve()
-      if (credentialHydration) return credentialHydration
+      // S66-5(AP-91): 起動直後の自動読み出しは短い期限のまま(起動を人の操作に縛らない)。
+      // 利用者が「もう一度読み出す」を押した再試行だけは、OSの許可ダイアログに答える
+      // 時間を見込んだ期限で引き直す。memo化した失敗結果を再利用しない。
+      if (!options.retry && credentialHydration) return credentialHydration
       const credentialRevision = getStoredOpenAiCredentialRevision()
-      credentialHydration = credentialHydrator.hydrate(PERSONAL_CREDENTIAL_TIMEOUT_MS)
+      credentialHydration = credentialHydrator.hydrate(
+        options.retry ? PERSONAL_CREDENTIAL_RETRY_TIMEOUT_MS : PERSONAL_CREDENTIAL_TIMEOUT_MS
+      )
         .then((snapshot) => {
           // A user-entered replacement wins over an older Keychain result that arrived late.
           if (snapshot.credentialStatus === 'available' && snapshot.apiKey &&
             getStoredOpenAiCredentialRevision() === credentialRevision) {
             setStoredOpenAiApiKey(snapshot.apiKey)
             scrubLegacyOpenAiApiKey()
+            setOpenAiCredentialAccessBlocked(false)
+            return
           }
+          // `unavailable`(worker失敗・期限切れ=キーチェーン許可待ち)は「未設定」ではない。
+          // 取り違えるとUIが「APIキーを入れてください」と、直らない操作を指示する。
+          setOpenAiCredentialAccessBlocked(snapshot.credentialStatus === 'unavailable')
         })
       return credentialHydration
     },
@@ -121,6 +134,7 @@ export function createCommercialEdition(_dependencies?: {
         try {
           await writePersonalCredentialInWorker(apiKey, abort.signal)
           setStoredOpenAiApiKey(apiKey)
+          setOpenAiCredentialAccessBlocked(false)
           scrubLegacyOpenAiApiKey()
         } finally {
           clearTimeout(timer)

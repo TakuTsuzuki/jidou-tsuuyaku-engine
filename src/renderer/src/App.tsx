@@ -973,8 +973,8 @@ function AppContent(): React.JSX.Element {
 
   const resetThread = useCallback(async () => {
     if (!window.confirm(uiLanguage.text(
-      '現在の発言ログ・議事録・文脈を初期化しますか？',
-      'Clear the current transcript, minutes, and meeting context?'
+      '新しいノートを開きますか？現在のノートは履歴に保存され、発言ログ・議事録・文脈は空になります。',
+      'Open a new note? The current note is kept in History; the transcript, minutes, and context start empty.'
     ))) return
     await window.cockpit?.threadReset()
     transcript.reset()
@@ -1196,6 +1196,7 @@ function AppContent(): React.JSX.Element {
             : applyLayout({ ...layout, rightVisible: !layout.rightVisible }, true)}
           onOpenMenu={openOverflowMenu}
           onToggleListen={() => void toggleListen()}
+          onNewNote={() => void resetThread()}
           onTogglePerformance={() => void togglePerformance()}
           onToggleSimultaneous={() => void toggleSimultaneous()}
           onOpenIssue={() => openSetupGuide(false)}

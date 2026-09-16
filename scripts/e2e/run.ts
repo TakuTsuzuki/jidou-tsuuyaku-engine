@@ -5,6 +5,7 @@ import {
   auditTranscriptJournal,
   type TranscriptJournalEntry
 } from '../../src/shared/transcriptAudit'
+import { parse as parseEnvFile } from 'dotenv'
 import { promisify } from 'node:util'
 import { config } from '../../src/main/config'
 import type { AppStatus, TranscriptSegment } from '../../src/shared/types'
@@ -77,6 +78,25 @@ interface CheckResult {
   detail: string
 }
 
+/**
+ * S66-4/AP-90: アプリ(main)が実際に見るのと同じ供給元だけを資格情報として数える。
+ * mainは`dotenv/config`で.envを読み、既存の環境変数を上書きしない。
+ */
+function providerCredentialSource(): 'env' | '.env' | null {
+  if ((process.env.OPENAI_API_KEY ?? '').trim().length > 0) return 'env'
+  const envFile = join(root, '.env')
+  if (!existsSync(envFile)) return null
+  const parsed = parseEnvFile(readFileSync(envFile))
+  return (parsed.OPENAI_API_KEY ?? '').trim().length > 0 ? '.env' : null
+}
+
+/** 失敗理由を「liveに入れなかった」で止めず、状態正本の入場理由まで出す。 */
+function describeProcessing(status: AppStatus): string {
+  const state = status.processingState
+  const entry = state.kind === 'local' ? `/${state.entry.kind}${'action' in state.entry ? `:${state.entry.action}` : ''}` : ''
+  return `${state.kind}${entry}`
+}
+
 let dev: DevApp | null = null
 const results: CheckResult[] = []
 
@@ -97,6 +117,22 @@ async function main(): Promise<void> {
       throw new Error('[local preflight] Apple Intelligence(Foundation Models)が利用できません')
     }
     console.log(`[local preflight] Apple FM ✅ ${config.appleFm.label}`)
+  }
+
+  // S66-4/AP-90: cloudプロファイルのV8(同時通訳)はprovider credentialが要る。
+  // 無いまま走らせると3分待ってから「liveに入れない」だけの❌になり、原因(キー未設定)が
+  // 結果に出ないまま「cloudを検証した」と読めてしまう。cloudを名乗る前に確かめる。
+  if (profile.kind === 'cloud') {
+    const source = providerCredentialSource()
+    if (!source) {
+      throw new Error([
+        '[preflight] cloudプロファイルにprovider credentialがありません(同時通訳=V8を検証できません)。',
+        `OPENAI_API_KEY を環境変数か ${join(root, '.env')} に設定してください`,
+        '(.envで値が # でコメントアウトされていると空として読まれます)。',
+        'クラウドを使わない検証は JIDO_E2E_PROFILE=local で実行してください。'
+      ].join('\n'))
+    }
+    console.log(`[preflight] provider credential ✅ (${source})`)
   }
 
   console.log('[preflight] both translation directions are required (SKIP disabled)')
@@ -304,7 +340,7 @@ async function main(): Promise<void> {
     outcome: v8Passed ? '✅' : '❌',
     detail: v8Passed
       ? `live, rtAudioBytes=${audioReceived!.rtAudioBytes}, flow(mic=${flow?.micFramesIn}/gate=${flow?.gateFramesOut}/out=${flow?.playerChunksOut}/played=${flow?.playedFrames}/underrun=${flow?.underruns}/rebuf=${flow?.rebuffers}), me/ja: ${oneLine(v8Segment!.text)}`
-      : `live=${!!liveStarted}, rtAudioBytes=${audioReceived?.rtAudioBytes ?? beforeV8.rtAudioBytes}, flowOk=${flowOk}, me final=${!!v8Segment}`
+      : `live=${!!liveStarted}, rtAudioBytes=${audioReceived?.rtAudioBytes ?? beforeV8.rtAudioBytes}, flowOk=${flowOk}, me final=${!!v8Segment}, processing=${describeProcessing((await getState()).status)}`
   })
   results.push({
     check: checkName(profile, 'V8 idle復帰'),

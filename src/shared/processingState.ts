@@ -29,8 +29,12 @@ export type BoostEntry =
     }
   | {
       readonly kind: 'unavailable'
-      /** S66-1: `offline` = this machine has no network; `service_unavailable` = provider/relay unreachable. */
-      readonly reason: 'offline' | 'service_unavailable' | 'verification_failed'
+      /**
+       * S66-1: `offline` = this machine has no network; `service_unavailable` = provider/relay unreachable.
+       * S66-5(AP-91): `credential_locked` = 保存済みキーは在るがOSのキーチェーンから読み出せない
+       * (許可ダイアログ未応答・ACL不一致)。「未設定」と混ぜると利用者が入れ直す無駄足になる。
+       */
+      readonly reason: 'offline' | 'service_unavailable' | 'verification_failed' | 'credential_locked'
       readonly retry: 'bounded' | 'manual'
     }
 
@@ -43,6 +47,8 @@ export type BoostEntry =
 export type BoostEntryBlockedReason =
   | 'provider_credential_missing'
   | 'provider_credential_rejected'
+  /** S66-5: キーは保存済みだがキーチェーンから読み出せない(許可待ち/拒否)。 */
+  | 'provider_credential_locked'
   | 'signed_out'
   | 'consent_required'
   | 'no_allowance'
@@ -441,6 +447,7 @@ function entryBlocker(entry: BoostEntry): BoostEntryBlockedReason | null {
   if (entry.kind === 'unavailable') {
     if (entry.reason === 'offline') return 'offline'
     if (entry.reason === 'service_unavailable') return 'provider_unreachable'
+    if (entry.reason === 'credential_locked') return 'provider_credential_locked'
     return 'verification_failed'
   }
   switch (entry.action) {
@@ -463,6 +470,13 @@ function entryBlockedCopy(
       return { message: t('APIキーが未設定です', 'No API key is set'), action: 'configure_provider', actionLabel: t('設定を開く', 'Open settings') }
     case 'provider_credential_rejected':
       return { message: t('APIキーが受け付けられません', 'The API key was rejected'), action: 'configure_provider', actionLabel: t('設定を開く', 'Open settings') }
+    case 'provider_credential_locked':
+      // 入れ直しても直らない。必要なのはキーチェーンの許可(「常に許可」)だけ。
+      return {
+        message: t('APIキーをキーチェーンから読み出せません(アクセス許可が必要です)', 'The API key cannot be read from the keychain (access must be allowed)'),
+        action: 'retry',
+        actionLabel: t('もう一度読み出す', 'Try again')
+      }
     case 'signed_out':
       return { message: t('ログインしていません', 'You are signed out'), action: 'login', actionLabel: t('ログイン', 'Sign in') }
     case 'consent_required':

@@ -104,6 +104,57 @@ describe('会議単位の高性能モード', () => {
     expect(transition).toContain('processingSnapshot() !== authority')
   })
 
+  // AP-90: boost_admitting/boost_startingはUI上busy(クラウドボタン無効+待機カーソル)。
+  // 中断・例外・世代交代でこの状態を残すと、利用者に復帰操作が一つも残らない。
+  it('Boost投入は中断・例外・世代交代でもbusy状態を残さず終端する', () => {
+    const main = readCompositionRoot()
+
+    const releaseStart = main.indexOf('async function releaseAbandonedBoostTransaction')
+    const release = main.slice(releaseStart, main.indexOf('\n}', releaseStart))
+    expect(releaseStart).toBeGreaterThan(-1)
+    expect(release).toContain('ownsBoostTransaction(intentId)')
+    // 表示だけLocalへ戻してproviderをcloudのまま残さない
+    expect(release).toContain("applyProcessingMode('local'")
+    expect(release).toContain("reason: 'verification_failed'")
+
+    const ownsStart = main.indexOf('function ownsBoostTransaction')
+    const owns = main.slice(ownsStart, main.indexOf('\n}', ownsStart))
+    expect(owns).toContain("state.kind === 'boost_admitting'")
+    expect(owns).toContain("state.kind === 'boost_starting'")
+    expect(owns).toContain('state.intentId === intentId')
+
+    // 入場確認: 世代が進んでも自分のadmittingを必ず終端させてから返す
+    const checkStart = main.indexOf('export async function checkBoostEntry')
+    const check = main.slice(checkStart, main.indexOf('\n}', checkStart))
+    expect(check).toContain('if (!ownsBoostTransaction(intentId)) return listen.getStatus()')
+    expect(check).toContain('publishProcessingState(localProcessing(entry, current.scope, current.meeting))')
+    expect(check).not.toContain('requestGeneration !== meetingModeIntentGeneration')
+
+    // クラウド投入: admitting公開後の全経路がreleaseを通る
+    const setStart = main.indexOf('export async function setMeetingProcessingMode')
+    const setBody = main.slice(setStart, main.indexOf('\n/** Collaborators UiIpcRegistry binds', setStart))
+    const admission = setBody.slice(setBody.indexOf("publishProcessingState(beginBoostAdmission(base, 'checking', intentId))"))
+    expect(admission).toContain('} catch (error) {\n    await releaseAbandonedBoostTransaction(intentId, meeting)\n    throw error')
+  })
+
+  it('クラウド起動の待機は有界で、失敗は例外でなく判定として返す', () => {
+    const main = readCompositionRoot()
+    const start = main.indexOf('function activateDirectBoostForCurrentMeeting')
+    const end = main.indexOf('function desiredProcessingMode', start)
+    const transition = main.slice(start, end)
+
+    // 逐次通訳の完了待ちが無期限だと boost_starting が終端しない
+    expect(transition).toContain('waitForSpeakIdle(config.boost.speakIdleWaitMs)')
+    expect(transition).not.toContain('await speak.waitUntilIdle()')
+    // rejectして呼び出し側のterminal復帰を飛ばさない
+    expect(transition).toContain('.catch(() => false)')
+
+    const waitStart = main.indexOf('async function waitForSpeakIdle')
+    const wait = main.slice(waitStart, main.indexOf('\n}', waitStart))
+    expect(wait).toContain('setTimeout')
+    expect(wait).toContain('Promise.race')
+  })
+
   it('汎用health/settings経路はSSoT上でcommit済みのcloud lane以外をeffect対象にしない', () => {
     const main = readCompositionRoot()
     const committedStart = main.indexOf('function cloudEffectsCommitted')

@@ -179,8 +179,8 @@ export const HELPER_PROCESS_DECLARATIONS: readonly HelperProcessDeclaration[] = 
     }
   },
   {
-    module: 'main/commercial/credentialWorker.ts',
-    helper: 'lsof(exact parent executable identity probe。credential worker内の短命検査)',
+    module: 'main/credentialWorkerParent.ts',
+    helper: 'lsof(exact parent executable identity probe。Commercial/Personal両credential worker共通の短命検査。AP-87: LC_ALL=C固定+\\xNN復号)',
     ownership: 'instance',
     exempt: {
       reason: '隔離worker内の1回限りの親process検査。常駐せず、結果を使った後はworkerごと終了する'
@@ -194,14 +194,6 @@ export const HELPER_PROCESS_DECLARATIONS: readonly HelperProcessDeclaration[] = 
       reason:
         '起動window表示後に1回だけ生成する短命process。AbortSignal+deadlineがSIGKILLを所有し、' +
         '音声helperのlane/session登録簿とは寿命も権限も共有しない'
-    }
-  },
-  {
-    module: 'main/personal/credentialWorker.ts',
-    helper: 'lsof(exact parent executable identity probe。Personal credential worker内の短命検査)',
-    ownership: 'instance',
-    exempt: {
-      reason: '隔離worker内の1回限りの親process検査。常駐せず、結果を使った後はworkerごと終了する'
     }
   },
   {

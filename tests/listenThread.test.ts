@@ -226,14 +226,15 @@ describe('P20/A-06: provider terminal final composition', () => {
     await pipeline.start({ meetingLang: 'zh', myLang: 'ja' })
     pipeline.setSessionStamp('')
     const internals = pipeline as unknown as {
-      meetingLog: { logMeta(value: unknown): void; close(): Promise<void> }
+      meetingLog: { logMeta(value: unknown): void; flush(): Promise<void>; close(): Promise<void> }
       remoteGeneration: number
       myGeneration: number
     }
     const generations = [internals.remoteGeneration, internals.myGeneration]
-    const log = { logMeta: vi.fn(), close: vi.fn(async () => {}) }
+    // S72-2: 停止はジャーナルをflushするだけ(closeは新しいノート/終了)
+    const log = { logMeta: vi.fn(), flush: vi.fn(async () => {}), close: vi.fn(async () => {}) }
     internals.meetingLog = log
-    if (failure === 'close') log.close.mockRejectedValueOnce(new Error('synthetic log close failure'))
+    if (failure === 'close') log.flush.mockRejectedValueOnce(new Error('synthetic log close failure'))
     else log.logMeta.mockImplementationOnce(() => { throw new Error('synthetic log metadata failure') })
     if (failure === 'diagnostic-metadata') {
       listenSessions[0].flush.mockRejectedValueOnce(new Error('synthetic provider flush failure'))
@@ -243,7 +244,8 @@ describe('P20/A-06: provider terminal final composition', () => {
     try { await pipeline.stop() } catch (error) { thrown = error }
     expect(listenSessions[0].close).toHaveBeenCalledOnce()
     expect(listenSessions[1].close).toHaveBeenCalledOnce()
-    expect(log.close).toHaveBeenCalledOnce()
+    expect(log.flush).toHaveBeenCalledOnce()
+    expect(log.close).not.toHaveBeenCalled()
     expect([internals.remoteGeneration, internals.myGeneration]).toEqual(generations.map((n) => n + 1))
     const stopped = pipeline.getStatus()
     expect(stopped.listening).toBe(false)
@@ -255,7 +257,7 @@ describe('P20/A-06: provider terminal final composition', () => {
     }
     expect(thrown).toBeUndefined()
     expect((await pipeline.stop()).lastMeetingOutcome).toEqual(stopped.lastMeetingOutcome)
-    expect(log.close).toHaveBeenCalledOnce()
+    expect(log.flush).toHaveBeenCalledOnce()
     expect((await pipeline.start({ meetingLang: 'en', myLang: 'zh' })).listening).toBe(true)
   })
 
@@ -361,9 +363,9 @@ describe('P20/A-06: provider terminal final composition', () => {
     pipeline.setSessionStamp('')
     const internals = pipeline as unknown as {
       remoteAssembler: { flush(): void }
-      meetingLog: { logMeta(value: unknown): void; close(): Promise<void> }
+      meetingLog: { logMeta(value: unknown): void; flush(): Promise<void>; close(): Promise<void> }
     }
-    const log = { logMeta: vi.fn(), close: vi.fn(async () => {}) }
+    const log = { logMeta: vi.fn(), flush: vi.fn(async () => {}), close: vi.fn(async () => {}) }
     internals.meetingLog = log
     const inputChanged = vi.fn()
     pipeline.onListeningChange = inputChanged
@@ -380,7 +382,7 @@ describe('P20/A-06: provider terminal final composition', () => {
       expect(listenSessions[1].flush).toHaveBeenCalledOnce()
       expect(listenSessions[0].close).toHaveBeenCalledOnce()
       expect(listenSessions[1].close).toHaveBeenCalledOnce()
-      expect(log.close).toHaveBeenCalledOnce()
+      expect(log.flush).toHaveBeenCalledOnce() // S72-2: 停止はflush、closeは新しいノート/終了
       const outcome = pipeline.getStatus().lastMeetingOutcome
       expect(outcome).toMatchObject({ kind: 'failed', issues: [
         { stage: 'remote-flush', kind: 'error', reason: 'synthetic assembler final failure' }

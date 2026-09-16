@@ -334,7 +334,9 @@ function createCaptionWindow(screenShareProtection: boolean): BrowserWindow {
   })
   captionWindow = window
   window.setAlwaysOnTop(true, 'floating')
-  window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+  // AP-88: without skipTransformProcessType Electron transforms the whole process into a
+  // UIElement app (no Dock icon, no Cmd+Tab, main window hidden) and never transforms back.
+  window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
   window.setContentProtection(screenShareProtection)
 
   const rendererEntry = process.env.ELECTRON_RENDERER_URL ??
@@ -406,7 +408,7 @@ function bootActivityWindow(): void {
       })
       activityWindow = window
       window.setAlwaysOnTop(true, 'floating')
-      window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+      window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
       window.setContentProtection(currentScreenShareProtection)
       const entry = new URL(process.env.ELECTRON_RENDERER_URL ??
         pathToFileURL(join(__dirname, '../renderer/index.html')).href)
@@ -477,7 +479,7 @@ function showSpeakingAssist(): void {
   })
   speakingAssistWindow = window
   window.setAlwaysOnTop(true, 'floating')
-  window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+  window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
   window.setContentProtection(currentScreenShareProtection)
   const entry = new URL(process.env.ELECTRON_RENDERER_URL ?? pathToFileURL(join(__dirname, '../renderer/index.html')).href)
   entry.searchParams.set('surface', 'speak-assist')

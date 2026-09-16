@@ -104,7 +104,7 @@ export function showPaneMenu(
       },
       { type: 'separator' },
       {
-        label: t('新しい会議を開始(ログ・議事録を初期化)…', 'Start a new meeting (clear transcript and minutes)…'),
+        label: t('新しいノート(現在のノートを閉じる)…', 'New note (close the current note)…'),
         click: () => done({ action: 'reset' })
       },
       { label: t('設定…', 'Settings…'), click: () => done({ action: 'settings' }) }
@@ -177,7 +177,7 @@ export function showHeaderMenu(
       },
       { type: 'separator' },
       {
-        label: t('スレッド更新(ログ・議事録を初期化して新しい会議へ)…', 'Start a new meeting (clear transcript and minutes)…'),
+        label: t('新しいノート(現在のノートを閉じる)…', 'New note (close the current note)…'),
         click: () => done({ action: 'reset' })
       },
       {

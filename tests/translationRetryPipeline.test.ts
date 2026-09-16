@@ -89,7 +89,7 @@ function replayRenderer(send: ReturnType<typeof vi.fn>): TranscriptSegment[] {
 }
 
 describe('S60-8 standalone speech records', () => {
-  it('opens a separate journal without capture, retaining failed source and its explicit retry', async () => {
+  it('S72-7: appends to the open note without capture, retaining failed source and its explicit retry', async () => {
     const send = vi.fn()
     const pipeline = new ListenPipeline(() => ({ webContents: { send } }) as unknown as BrowserWindow)
     await flush()
@@ -97,14 +97,14 @@ describe('S60-8 standalone speech records', () => {
     const previousDir = pipeline.currentSessionDir()!
     pipeline.addSpeakSegment('old-meeting-speech', '旧会議の原文', 'old meeting source')
     await pipeline.stop()
-    const previousJournal = readFileSync(join(previousDir, 'segments.jsonl'), 'utf8')
     const captureCount = listenSessions.length
 
+    // 停止した会議のノートは開いたまま。単独発話はそこへ追記し、発言ログを消さない
     pipeline.prepareStandaloneSpeech()
     const speechDir = pipeline.currentSessionDir()!
-    expect(speechDir).not.toBe(previousDir)
-    expect(pipeline.getStore().finalSegments()).toEqual([])
-    expect(send).toHaveBeenCalledWith(IPC.M2R.TRANSCRIPT_REMOVE, { id: 'old-meeting-speech' })
+    expect(speechDir).toBe(previousDir)
+    expect(pipeline.getStore().finalSegments()).toHaveLength(1)
+    expect(send).not.toHaveBeenCalledWith(IPC.M2R.TRANSCRIPT_REMOVE, { id: 'old-meeting-speech' })
     expect(pipeline.getStatus().listening).toBe(false)
     expect(pipeline.aiAudioTarget()).toBeNull()
     pipeline.addSpeakSegment('standalone-failed', '请确认日程。', '', undefined, undefined, {
@@ -112,23 +112,26 @@ describe('S60-8 standalone speech records', () => {
     })
     pipeline.prepareStandaloneSpeech()
     expect(pipeline.currentSessionDir()).toBe(speechDir)
-    expect(pipeline.getStore().finalSegments()).toHaveLength(1)
+    expect(pipeline.getStore().finalSegments()).toHaveLength(2)
     expect(pipeline.retryTranslation({ segmentId: 'standalone-failed', lang: 'en' })).toMatchObject({ kind: 'retry' })
     await flush()
-    expect(pipeline.getStore().finalSegments()[0].translations?.en).toBe(providerText)
+    expect(pipeline.getStore().finalSegments()[1].translations?.en).toBe(providerText)
     expect(listenSessions).toHaveLength(captureCount)
     expect(pipeline.refreshLiveMinutesNow()).toBe(false)
     getLlm.mockClear()
     await pipeline.stop()
+    // 単独発話の停止は議事録を作らず(S60-9)、ノートは開いたまま(次の開始で再開)
     expect(getLlm).not.toHaveBeenCalled()
-    expect(pipeline.currentSessionDir()).toBeNull()
-    expect(readFileSync(join(previousDir, 'segments.jsonl'), 'utf8')).toBe(previousJournal)
-    const speechJournal = readFileSync(join(speechDir, 'segments.jsonl'), 'utf8')
-    expect(speechJournal).toContain('standalone-failed')
-    expect(speechJournal).toContain('请确认日程。')
-    expect(speechJournal).toContain(providerText)
-    expect(speechJournal).not.toContain('old-meeting-speech')
-    expect(readFileSync(join(speechDir, 'transcript.md'), 'utf8')).toContain('请确认日程。')
+    expect(pipeline.currentSessionDir()).toBe(speechDir)
+    expect(pipeline.hasOpenNote()).toBe(true)
+    const journal = readFileSync(join(speechDir, 'segments.jsonl'), 'utf8')
+    expect(journal).toContain('old-meeting-speech')
+    expect(journal).toContain('standalone-failed')
+    expect(journal).toContain('请确认日程。')
+    expect(journal).toContain(providerText)
+    const transcript = readFileSync(join(speechDir, 'transcript.md'), 'utf8')
+    expect(transcript).toContain('旧会議の原文')
+    expect(transcript).toContain('请确认日程。')
   })
 
   it('direct meeting start closes the standalone journal before resetting the new meeting', async () => {

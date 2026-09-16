@@ -29,17 +29,17 @@ export function upsertTranscriptSegment(
 }
 
 /**
- * S43-5: 録音の開始遷移(listening false→true)=新しい会議。前セッションの発言ログを
- * 持ち越さない。startMsはセッション相対(S19-3)なので、持ち越すとstartMsソート(S1-13)が
- * 旧セッションの行を新セッションの行間へ差し込む(実地: セッション跨ぎ割り込み表示)。
- * 停止中はログを保持する(停止後の読み返しは既存UX)。
+ * S43-5(v2)/S72-5: ノート境界=`AppStatus.note.stamp`の変化。同じノートの再開(停止→開始)は
+ * 発言ログを保ち、新しいノート(別stampまたはnull)で空にする。startMsはノート相対(S19-3)
+ * なので、別ノートの行を持ち越すとstartMsソート(S1-13)が旧行を新行の間へ差し込む。
+ * 旧v1は録音の開始遷移(listening false→true)を境界にしていた。
  */
-export function transcriptAfterListeningChange(
+export function transcriptAfterNoteChange(
   segments: TranscriptSegment[],
-  prevListening: boolean,
-  nextListening: boolean
+  prevNoteStamp: string | null | undefined,
+  nextNoteStamp: string | null | undefined
 ): TranscriptSegment[] {
-  return !prevListening && nextListening ? [] : segments
+  return (prevNoteStamp ?? null) !== (nextNoteStamp ?? null) ? [] : segments
 }
 
 export function compareTranscriptSegments(a: TranscriptSegment, b: TranscriptSegment): number {

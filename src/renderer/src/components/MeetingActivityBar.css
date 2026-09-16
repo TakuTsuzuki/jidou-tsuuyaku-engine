@@ -17,5 +17,6 @@
 .activity-idle-actions button.activity-idle-primary { color: #201e19; background: #e4d4b4; border-color: #e4d4b4; }
 .activity-idle-actions button.activity-idle-primary:hover { background: #f1e3c8; }
 .activity-idle-actions button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-.activity-idle-actions button:disabled { opacity: .55; cursor: wait; }
+/* AP-90: 回転カーソル(=フリーズに見える)を準備中の無効化に使わない */
+.activity-idle-actions button:disabled { opacity: .55; cursor: default; }
 @media (prefers-contrast: more) { .activity-idle { background: #000; border-color: #fff; } .activity-idle-actions button { border-color: #fff; } }

@@ -143,3 +143,14 @@ worktreeでの`npm run check:docs`は合成ルートの参照漏れと既存serv
 
 実装commit `b38b26e` をmain作業ツリーのmasterへfast-forward統合した。
 統合後も固定4テストのSHA一致を確認した。正本の文書checkerは既存server側6件のみで失敗し、追加違反はなかった。
+
+## UI比較デモ（2026-09-14）
+
+[修正前後の比較動画](../../test-results/ui-ux/experience-demo/jido-ui-before-after.mp4)を作成した（48.52秒、1440×900、H.264、字幕付き・音声なし）。
+実際のApp/CaptionRailをブラウザで描画し、比較対象3モジュールは修正前commit `51bdb7e` のソースを読み込む。修正後は統合済みソース（変更commit `b38b26e`）、それ以外の依存は共通。
+本体の再表示時の復元、古いsnapshotによる訂正巻戻り、削除復活・先着翻訳欠落を左右比較した。
+IPCと発言は合成データで到着順を制御し、DOMの正例・負例とページ例外0件を確認した。実音声認識、main IPC輸送や翻訳速度の実演ではない。
+本体の履歴・議事録パネルは保存設定で畳み、アプリ本体のDOMは書き換えていない。製品ソース・固定テスト・既存テストに変更なし。
+再現スクリプトは `test-results/ui-ux/experience-demo/capture.mjs`、表示fixtureは同ディレクトリの `site/`、描画検証記録は `capture-evidence.json`。
+
+併せてサーバー側から文書6エラーの修正連絡を受け、製品rootの正本checkerを再実行した。exit 0（483 Markdown、224 metadata ID、2 manifest）。既存の到達性警告198件は残る。

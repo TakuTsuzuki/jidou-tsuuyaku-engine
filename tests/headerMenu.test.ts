@@ -81,7 +81,7 @@ describe('S60 subtractive native header menu', () => {
       'Show captions window',
       'Save meeting audio…',
       'Start simultaneous interpretation',
-      'Start a new meeting (clear transcript and minutes)…',
+      'New note (close the current note)…',
       'Generate detailed minutes…'
     ])
 
@@ -98,7 +98,7 @@ describe('S60 subtractive native header menu', () => {
       'Copy original + translation',
       'Copy entire transcript',
       'Generate detailed minutes…',
-      'Start a new meeting (clear transcript and minutes)…',
+      'New note (close the current note)…',
       'Settings…'
     ])
 

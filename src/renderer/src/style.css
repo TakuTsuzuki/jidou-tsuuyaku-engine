@@ -417,6 +417,24 @@ body {
 .listen-toggle:hover { background: var(--primary-hover); }
 .listen-toggle:active { background: var(--primary-active); }
 .listen-toggle.on { background: var(--danger); color: var(--canvas); }
+/* S72-6: 停止中に開いているノートがあるときだけ、開始(再開)の隣に出る */
+.new-note-button {
+  min-height: 34px;
+  padding: 5px 11px;
+  border: 1px solid var(--control-border);
+  border-radius: 7px;
+  background: var(--surface-raised);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.new-note-button:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface-raised));
+}
 .performance-toggle {
   display: inline-flex;
   min-height: 34px;
@@ -454,7 +472,10 @@ body {
   font-weight: 550;
   opacity: 0.86;
 }
-.performance-toggle:disabled { cursor: wait; opacity: 0.55; }
+/* AP-90: macOSは cursor:wait も progress も「アプリが固まった」回転カーソルで描く。
+   準備中の無効化に使うと、ポインタを乗せただけでフリーズしたように見える。
+   状態は本文・tooltip・aria-busyが説明するので、カーソルは通常の矢印のままにする。 */
+.performance-toggle:disabled { cursor: default; opacity: 0.55; }
 /* S66-1: why Boost is not available — one sentence and one action beside the control.
    Never hidden by width; the compact header grid gives it its own row. */
 .boost-reason {
@@ -620,7 +641,7 @@ body {
   background: color-mix(in srgb, var(--accent) 18%, transparent);
 }
 .commercial-account-action.is-warning { color: var(--warning); }
-.commercial-account-action:disabled { opacity: 0.6; cursor: wait; }
+.commercial-account-action:disabled { opacity: 0.6; cursor: default; }
 .header-issue-button {
   display: inline-flex;
   min-height: 32px;
@@ -1751,7 +1772,7 @@ body {
   font-size: 13px;
 }
 .language-header-field select:disabled {
-  cursor: wait;
+  cursor: default;
   opacity: 0.72;
 }
 .language-pair-settings {
@@ -1882,14 +1903,15 @@ body {
 @container main-region (max-width: 1120px) {
   .headerbar {
     display: grid;
-    grid-template-columns: max-content max-content max-content max-content minmax(0, 1fr) max-content max-content max-content;
+    grid-template-columns: max-content max-content max-content max-content max-content minmax(0, 1fr) max-content max-content max-content;
     grid-template-areas:
-      'leading start performance simultaneous status more settings trailing'
-      'language language language language language language language language';
+      'leading start newnote performance simultaneous status more settings trailing'
+      'language language language language language language language language language';
     gap: 8px;
   }
   .panel-toggle-leading { grid-area: leading; }
   .listen-toggle { grid-area: start; }
+  .new-note-button { grid-area: newnote; }
   .performance-toggle { grid-area: performance; }
   .simultaneous-toggle { grid-area: simultaneous; }
   /* Auto-placed full-width row: exists only while a reason exists, so no empty gap otherwise. */
@@ -2604,7 +2626,7 @@ body {
 .boost-confirm-actions .secondary { background: var(--surface-raised); color: var(--text); }
 .boost-confirm-actions .primary { border-color: var(--primary); background: var(--primary); color: white; font-weight: 650; }
 .boost-confirm-actions .primary:hover:not(:disabled) { background: var(--primary-hover); }
-.boost-confirm-actions button:disabled { cursor: wait; opacity: 0.6; }
+.boost-confirm-actions button:disabled { cursor: default; opacity: 0.6; }
 .auth-entry-status,
 .auth-entry-error { margin-top: 18px; padding: 12px 14px; border-radius: 9px; font-size: 14px; line-height: 1.55; }
 .auth-entry-status { background: color-mix(in srgb, var(--info) 10%, var(--surface-raised)); color: var(--text); }

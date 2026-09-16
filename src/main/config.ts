@@ -89,6 +89,14 @@ export const config = {
 
   },
   /**
+   * S66-4: Boost(クラウド)投入の有界化。busy状態(boost_admitting/boost_starting)は
+   * UI上「クラウドボタン無効+待機カーソル」であり、無期限に待つと復帰操作が消える。
+   */
+  boost: {
+    /** 逐次通訳の完了待ちの上限。超過は起動失敗として扱い、理由と再試行を提示する。 */
+    speakIdleWaitMs: 15_000
+  },
+  /**
    * S61: Personal Boost入場前のprovider認証probe。
    * 2xxだけを利用可能とし、未判定や401をcloud activeにしない。
    */

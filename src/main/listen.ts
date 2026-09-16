@@ -12,6 +12,7 @@ import type {
   MinutesExportResult,
   MeetingFinalizationIssue,
   MeetingFinalizationOutcome,
+  OpenNote,
   TranscriptSegment,
   TranslationUpdate
 } from '@shared/types'
@@ -286,6 +287,11 @@ export class ListenPipeline {
   /** S35: 現在の会議フォルダ(履歴・ai録音のtargetが参照) */
   private meetingDir: string | null = null
   private meetingId: string | null = null
+  /** S72-1: 開いているノートの識別。停止中も保持し、`meetingId`(稼働runの印)とは別に持つ */
+  private noteMeetingId: string | null = null
+  private noteRuns = 0
+  /** S72-7/S60-9: 単独発話だけが開いたノートは、その発話の停止で閉じる(独立記録のまま。会議には持ち越さない) */
+  private noteOpenedBySpeech = false
   /** S35-8: remote(タップ)/mic(自分の生声)の会議フォルダ録音。会議フォルダと同寿命 */
   private remoteRec: MeetingRecorder | null = null
   private micRec: MeetingRecorder | null = null
@@ -359,7 +365,8 @@ export class ListenPipeline {
       sttEngine: '-',
       sttReady: false,
       translatorReady: false,
-      processingState: localProcessing({ kind: 'checking' })
+      processingState: localProcessing({ kind: 'checking' }),
+      note: null // S72: 起動直後はノート無し
       // 旧captureVoiceProcessing(T80-①のrenderer EC上書き)はS33-4aで撤去:
       // JIDO_CAPTURE_ECはmainの取込セッション(config.micCapture.voiceProcessing)が直接読む
       // 旧virtualMicCandidates(rendererのsink解決用候補伝搬)はS33-4bで撤去:
@@ -618,6 +625,10 @@ export class ListenPipeline {
       })
       this.meetingDir = folder.dir
       this.meetingId = folder.meta.meetingId
+      this.noteMeetingId = folder.meta.meetingId
+      this.noteRuns = 1
+      this.noteOpenedBySpeech = false
+      this.publishNote()
       this.recordingConsentEpoch = 0
       this.recordingBrokenNotified = false
       this.sessionLogWriteErrorNotified = false
@@ -634,6 +645,8 @@ export class ListenPipeline {
       this.audioLog = null
       this.meetingDir = null
       this.meetingId = null
+      this.noteMeetingId = null
+      this.publishNote()
       if (critical) throw err
       this.sendStatus({ message: `会議フォルダの作成に失敗: ${(err as Error).message}` })
     }
@@ -707,14 +720,59 @@ export class ListenPipeline {
     this.audioLog = null
     this.meetingDir = null
     this.meetingId = null
+    this.noteMeetingId = null
+    this.noteRuns = 0
     this.remoteRec = null
     this.micRec = null
+    this.publishNote()
     return (async () => {
       // 録音器→audio.jsonlの順に確定する(close行がライターclose前に積まれる)
       await Promise.all(recorders.map((r) => r.stop()))
       await audioLog?.close()
       await log?.close()
     })()
+  }
+
+  /**
+   * S72-2: run停止。録音器を閉じ、ジャーナルを書き切るが、ノート(フォルダ・writer・
+   * 時刻系)は開いたままにする。`meetingId`(稼働runの印)だけを下ろす
+   */
+  private suspendMeetingLog(): Promise<void> {
+    const recorders = [this.remoteRec, this.micRec].filter(
+      (r): r is MeetingRecorder => r !== null
+    )
+    this.remoteRec = null
+    this.micRec = null
+    this.meetingId = null
+    const log = this.meetingLog
+    const audioLog = this.audioLog
+    return (async () => {
+      await Promise.all(recorders.map((r) => r.stop()))
+      await audioLog?.flush()
+      await log?.flush()
+    })()
+  }
+
+  /** S72-1: 開いているノートがあるか(停止中でも真。新しいノート/終了で偽) */
+  hasOpenNote(): boolean {
+    return this.meetingLog !== null && this.noteMeetingId !== null
+  }
+
+  /** S72-1/S72-8: 終了時にノートを閉じる(メモリは保持しない前提。will-quit専用) */
+  closeNote(): Promise<void> {
+    this.sessionStamp = null
+    return this.closeMeetingLog()
+  }
+
+  private publishNote(): void {
+    const stamp = this.sessionStamp
+    const note: OpenNote | null = stamp && this.noteMeetingId && this.meetingLog
+      ? { stamp, meetingId: this.noteMeetingId, startedAtMs: this.startedWallMs, runs: this.noteRuns }
+      : null
+    const current = this.status.note ?? null
+    if (current === note || (current && note && current.stamp === note.stamp &&
+      current.meetingId === note.meetingId && current.runs === note.runs)) return
+    this.sendStatus({ note })
   }
 
   /** S35: 現在の会議フォルダ(null=未開設)。履歴UI・デバッグが参照する */
@@ -817,9 +875,13 @@ export class ListenPipeline {
    * ContextStore・議事録の内部状態も前の会議から漏れていた(AP-33/割り込みの一因)。
    * 状態フィールドを足したら、start専用でない限り必ずこの表へ入れる(CORE-0)。
    */
-  private resetConversationState(): void {
+  /**
+   * S72-4: run(開始→停止の1区間)ごとに戻す状態。再開でも新しいノートでも通す。
+   * ノートに属するもの(確定セグメント・ContextStore・LiveMinutes・議事録cache・
+   * threadGeneration)はここでは触らない
+   */
+  private resetRunState(): void {
     this.standaloneSpeech = false
-    this.threadGeneration++
     this.remoteAssembler.discard()
     this.myAssembler.discard()
     this.assemblyAudio.remote.clear()
@@ -834,16 +896,14 @@ export class ListenPipeline {
       lane.running = null
       lane.pending = []
     }
-    this.translationSequence = 0
     this.pendingTranslate.clear()
     // S52-4: pendingを捨てたらdrainタイマーも畳む(世代ガードに加えた即時停止)
     if (this.pendingTranslateRetryTimer) clearTimeout(this.pendingTranslateRetryTimer)
     this.pendingTranslateRetryTimer = null
-    // S52-2: クラウド強制縮退は会議(スレッド)単位。次の会議はまたクラウドから試す
+    // S52-2: クラウド強制縮退は会議(run)単位。次のrunはまたクラウドから試す
     this.cloudSttForcedLocal = false
     this.cloudSttNoEventStreak = 0
     this.provisional.reset()
-    this.sessionSegments.clear()
     this.visibleDraftIds.clear()
     this.lastFinalByTrack.clear()
     this.remoteAudioFinals = []
@@ -857,6 +917,17 @@ export class ListenPipeline {
     this.speakSegmentStarts.clear()
     this.speakSegmentEnds.clear()
     this.acceptedSpeakFinalIds.clear()
+  }
+
+  /**
+   * S43-3(v2)/S72-4: ノート境界(新しいノート)の単一リセット表。run状態に加えて
+   * ノートに属する会話状態を破棄する。旧v1は停止→開始でもここを通していた
+   */
+  private resetConversationState(): void {
+    this.resetRunState()
+    this.threadGeneration++
+    this.translationSequence = 0
+    this.sessionSegments.clear()
     this.store.reset()
     this.liveMinutesSnapshot = null
 
@@ -871,8 +942,22 @@ export class ListenPipeline {
       : null
   }
 
+  /** S13-1/S72: 「新しいノート」。開いているノートを派生物込みで閉じ、Listen中なら新ノートを開く */
   async resetThread(stamp: string, canCommit: () => boolean = () => true): Promise<void> {
     if (this.stopPromise || this.pendingProviderCloses.size > 0) throw new Error('meeting-cleanup-pending')
+    // S72-3: Listen中に押されたときも、旧ノートの派生物(transcript/minutes)を停止時と同じ経路で残す。
+    // 停止中は直前の停止で保存済み(セグメント集合は変わっていない)なので再生成しない
+    const previousStamp = this.sessionStamp
+    const previousSegments = [...this.sessionSegments.values()]
+    const previousDir = this.meetingDir
+    if (this.status.listening && previousStamp && previousSegments.length > 0) {
+      try {
+        this.saveAutomaticArtifacts(previousStamp, previousSegments, previousDir, { kind: 'complete', issues: [] })
+      } catch (err) {
+        // 永続化は補助機能(S35)。旧ノートの派生物が作れなくても新しいノートは開く
+        this.sendStatus({ message: `文字起こしの自動保存に失敗: ${(err as Error).message}` })
+      }
+    }
     // 新 meeting は必ず録音OFF。setRecordingEnabled(false)はawaitより前に
     // writer admissionをdetachする。会話世代も同じ同期区間で進め、旧非同期結果を封じる。
     const recordingClose = this.setRecordingEnabled(false)
@@ -885,14 +970,21 @@ export class ListenPipeline {
     this.listenStartedAtMs = this.status.listening ? Date.now() : null
     this.lastLiveMinutesAtMs = 0
     if (!canCommit()) return
-    this.setSessionStamp(stamp)
-    // S35: スレッド初期化=新しい会議。前の会議のログを閉じ、新フォルダを開く。
-    // startedWallMs(表示時刻の起点=S19-3)は触らない: セグメントのstartMsは
-    // Listen開始起点で連続しており、t0WallMsも同じ起点でなければオフセット参照が壊れる
-    if (this.status.listening) this.openMeetingLog(stamp)
+    if (this.status.listening) {
+      // S35: スレッド初期化=新しい会議。前の会議のログを閉じ、新フォルダを開く。
+      // startedWallMs(表示時刻の起点=S19-3)は触らない: セグメントのstartMsは
+      // Listen開始起点で連続しており、t0WallMsも同じ起点でなければオフセット参照が壊れる
+      this.setSessionStamp(stamp)
+      this.openMeetingLog(stamp)
+    } else {
+      // S72-1: 停止中はノート無しへ戻す。stampは次の開始時に採番する(フォルダ名=開始時刻)
+      this.sessionStamp = null
+      this.startedWallMs = 0
+      this.publishNote()
+    }
 
     this.publishEmptyLiveMinutes()
-    this.announceMessage('スレッドを初期化しました')
+    this.announceMessage('新しいノートを開きました')
   }
 
   private publishEmptyLiveMinutes(): void {
@@ -915,6 +1007,18 @@ export class ListenPipeline {
   prepareStandaloneSpeech(): void {
     if (this.stopPromise || this.pendingProviderCloses.size > 0) throw new Error('meeting-cleanup-pending')
     if (this.status.listening || this.hasStandaloneSpeech()) return
+    if (this.hasOpenNote()) {
+      // S72-7: 開いているノートへ追記する(run状態だけ戻し、発言ログ・議事録は保つ)
+      this.resetRunState()
+      this.recordingEnabled = false
+      this.listenStartedAtMs = null
+      this.lastLiveMinutesAtMs = 0
+      this.meetingId = this.noteMeetingId
+      this.standaloneSpeech = true
+      this.logMeetingMeta({ event: 'standalone_speech_started', at: Date.now() })
+      this.sendStatus({ recordingEnabled: false })
+      return
+    }
     if (this.meetingLog) throw new Error('meeting-journal-still-active')
     const previousIds = [...this.sessionSegments.keys()]
     this.resetConversationState()
@@ -922,7 +1026,9 @@ export class ListenPipeline {
     this.listenStartedAtMs = null
     this.lastLiveMinutesAtMs = 0
     this.startedWallMs = Date.now()
-    this.openMeetingLog(meetingStamp(new Date(this.startedWallMs)), true)
+    this.sessionStamp = meetingStamp(new Date(this.startedWallMs))
+    this.openMeetingLog(this.sessionStamp, true)
+    this.noteOpenedBySpeech = true
     this.standaloneSpeech = true
     this.logMeetingMeta({ event: 'standalone_speech_started', at: this.startedWallMs })
     for (const id of previousIds) sendToWindow(this.win(), IPC.M2R.TRANSCRIPT_REMOVE, { id })
@@ -957,9 +1063,10 @@ export class ListenPipeline {
     // Q15: availability=true は session default ON を意味しない。
     this.recordingEnabled = false
     this.sendStatus({ recordingEnabled: false })
-    // S43-3: 新しい録音セッション=新しい会話。リセット表(resetConversationState)を通し、
-    // 旧セッションのin-flight翻訳・文脈・議事録状態を持ち込まない
-    this.resetConversationState()
+    // S72-1: 開いているノートがあれば再開(発言ログ・文脈・議事録を保つ)。無ければ新しいノート。
+    const resuming = this.hasOpenNote()
+    if (resuming) this.resetRunState()
+    else this.resetConversationState()
     // S30-13: 議事録の生成猶予(startDelayMs)の起点
     this.listenStartedAtMs = Date.now()
     this.lastLiveMinutesAtMs = 0
@@ -995,21 +1102,38 @@ export class ListenPipeline {
       this.speakPhase,
       Date.now()
     )
-    // S19-3: 表示時刻はListen開始からの壁時計経過へ統一。
-    // remote音声クロックは最初のSTTイベントで壁時計へアンカーする。
-    this.startedWallMs = Date.now()
-    // S35: stampが未設定の入口(デバッグAPI等)でも会議フォルダが漏れないよう、
-    // 既定生成はListen自身が持つ(呼び出し側の義務にすると入口ごとに漏れる)
-    if (!this.sessionStamp) this.sessionStamp = meetingStamp(new Date())
-    try {
-      this.openMeetingLog(this.sessionStamp, true)
-    } catch (err) {
-      this.sendStatus({
-        listening: false,
-        sttReady: false,
-        message: `録音ジャーナルを作成できません: ${(err as Error).message}`
+    if (resuming) {
+      // S72-2: 時刻系(startedWallMs=t0WallMs)とジャーナルはそのまま。境界だけを残す
+      this.meetingId = this.noteMeetingId
+      this.noteRuns += 1
+      this.logMeetingMeta({
+        event: 'run_resumed',
+        at: Date.now(),
+        runIndex: this.noteRuns,
+        myLang: this.langs.myLang,
+        meetingLang: this.langs.meetingLang,
+        ...(this.initialCapabilitySelection ? { initialSelection: this.initialCapabilitySelection } : {})
       })
-      return this.status
+      // recordingConsentEpochは触らない: 再ONでノート内の単調増加を続ける(S35-8b)
+      this.recordingBrokenNotified = false
+      this.publishNote()
+    } else {
+      // S19-3: 表示時刻はListen開始からの壁時計経過へ統一。
+      // remote音声クロックは最初のSTTイベントで壁時計へアンカーする。
+      this.startedWallMs = Date.now()
+      // S35: stampが未設定の入口(デバッグAPI等)でも会議フォルダが漏れないよう、
+      // 既定生成はListen自身が持つ(呼び出し側の義務にすると入口ごとに漏れる)
+      if (!this.sessionStamp) this.sessionStamp = meetingStamp(new Date())
+      try {
+        this.openMeetingLog(this.sessionStamp, true)
+      } catch (err) {
+        this.sendStatus({
+          listening: false,
+          sttReady: false,
+          message: `録音ジャーナルを作成できません: ${(err as Error).message}`
+        })
+        return this.status
+      }
     }
     try {
       this.loadedProfile = loadProfile(app.getPath('userData'))
@@ -1096,18 +1220,26 @@ export class ListenPipeline {
     // timed-out provider can still emit while translation drain is being awaited.
     for (const id of this.visibleDraftIds) this.removeTranscriptSegment(id)
     this.provisional.reset()
+    // S72-1: 会議の停止はノートを閉じない。stamp・フォルダ・writerは次の再開または「新しいノート」まで保つ。
+    // S72-7/S60-9: 単独発話だけが開いた独立記録は、その発話の停止で従来どおり閉じる
     const stamp = this.sessionStamp
-    this.sessionStamp = null
+    const closeNoteAfterRun = this.standaloneSpeech && this.noteOpenedBySpeech
     this.initialCapabilitySelection = null
     try {
       this.closeSttGap('stopped')
+      this.logMeetingMeta({ event: 'run_stopped', at: Date.now(), runIndex: this.noteRuns })
     } catch (error) {
       terminalIssues.push({ stage: 'artifact', kind: 'error', reason: `meeting-log-meta:${String(error)}` })
     }
     const sessionDir = this.meetingDir // closeMeetingLogでnullになる前に控える(派生描画の書き先)
-    // S35: イベントログを書き切ってから停止を完了する(電源断以外で行を失わない)
+    // S35/S72-2: イベントログを書き切ってから停止を完了する(電源断以外で行を失わない)
     try {
-      await this.closeMeetingLog()
+      if (closeNoteAfterRun) {
+        this.sessionStamp = null
+        await this.closeMeetingLog()
+      } else {
+        await this.suspendMeetingLog()
+      }
     } catch (error) {
       terminalIssues.push({ stage: 'artifact', kind: 'error', reason: `meeting-log-close:${String(error)}` })
     }
@@ -1120,6 +1252,8 @@ export class ListenPipeline {
     })
     const segments = [...this.sessionSegments.values()]
     if (stamp && segments.length > 0) this.saveAutomaticArtifacts(stamp, segments, sessionDir, finalization)
+    // 単独発話runの停止は文字起こしだけを残す(議事録なし=S60-9)。フラグは派生物の判定後に下ろす
+    this.standaloneSpeech = false
     // S35-9③: 音声合計の上限執行(会議終了後の非同期。自動削除はunlink=ゴミ箱を黙って
     // 膨らませない。保護付き会議は選定側で除外される)。失敗しても停止は完了させる
     try {

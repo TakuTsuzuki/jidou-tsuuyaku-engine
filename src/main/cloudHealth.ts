@@ -7,7 +7,7 @@ import {
   type CloudProbeFailureCause
 } from '@shared/cloudHealth'
 import { config } from './config'
-import { getOpenAiApiKey } from './credentials'
+import { getOpenAiApiKey, isOpenAiCredentialAccessBlocked } from './credentials'
 import type { BoostEntry } from '@shared/processingState'
 
 /**
@@ -22,6 +22,8 @@ export class CloudHealthMonitor {
   private timer: NodeJS.Timeout | null = null
   private started = false
   private probe: AbortController | null = null
+  /** 実行中probeの完走promise。resolveEntry()が同じprobeへ相乗りするための待ち合わせ口。 */
+  private inFlight: Promise<void> | null = null
   private lastNotified: string | null = null
   private readonly listeners: Array<(active: boolean) => void> = []
 
@@ -38,7 +40,14 @@ export class CloudHealthMonitor {
 
   /** Personal/BYOKのrenderer-independent Boost admission projection。 */
   boostEntry(): BoostEntry {
-    if (getOpenAiApiKey() === null) return { kind: 'action_required', action: 'configure_provider' }
+    if (getOpenAiApiKey() === null) {
+      // S66-5(AP-91): 保存済みキーをOSから読み出せていない間は「未設定」と言わない。
+      // 入れ直しでは直らず、必要なのはキーチェーンの許可だけ。
+      if (isOpenAiCredentialAccessBlocked()) {
+        return { kind: 'unavailable', reason: 'credential_locked', retry: 'manual' }
+      }
+      return { kind: 'action_required', action: 'configure_provider' }
+    }
     if (this.state.online === null) return { kind: 'checking' }
     if (!this.isActive()) {
       // S66-1: the closed blocker reason must tell the user which of three different things to do.
@@ -55,6 +64,16 @@ export class CloudHealthMonitor {
     return { kind: 'ready', proofRevision: checkedAt, checkedAt }
   }
 
+  /**
+   * S66-4: 入場判定を必ず終端させる。未判定(online=null)ならfreshなprobeの完了を待ってから
+   * 返すので、呼び出し側へ`checking`(=UI上は操作不能のbusy)を返したまま放置しない。
+   */
+  async resolveEntry(): Promise<BoostEntry> {
+    if (getOpenAiApiKey() === null) return this.boostEntry()
+    if (this.state.online === null) await this.probeNow()
+    return this.boostEntry()
+  }
+
   start(): void {
     if (this.started) return
     this.started = true
@@ -65,6 +84,7 @@ export class CloudHealthMonitor {
     this.started = false
     this.probe?.abort()
     this.probe = null
+    this.inFlight = null
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
   }
@@ -77,6 +97,8 @@ export class CloudHealthMonitor {
   refresh(): void {
     this.probe?.abort()
     this.probe = null
+    // 中断したprobeのpromiseへ後続の待ち合わせを相乗りさせない(新しいキーで必ず引き直す)
+    this.inFlight = null
     this.state = initialCloudHealthState()
     this.emitIfChanged()
     if (!this.started) return
@@ -94,8 +116,17 @@ export class CloudHealthMonitor {
     void this.probeNow()
   }
 
-  private async probeNow(): Promise<void> {
-    if (this.probe) return
+  private probeNow(): Promise<void> {
+    if (this.inFlight) return this.inFlight
+    const run = this.runProbe()
+    this.inFlight = run
+    void run.finally(() => {
+      if (this.inFlight === run) this.inFlight = null
+    })
+    return run
+  }
+
+  private async runProbe(): Promise<void> {
     const probe = new AbortController()
     this.probe = probe
     let ok = false
@@ -117,11 +148,12 @@ export class CloudHealthMonitor {
     }
     if (this.probe !== probe) return
     this.probe = null
-    if (!this.started) return
+    // 判定結果は常に反映する。`started`が制御するのは定期再検査の予約だけで、
+    // 反映まで止めると「未判定のまま二度と終わらないchecking」が残る(AP-90)。
     const { state } = reduceCloudHealth(this.state, ok ? 'probe-ok' : 'probe-fail', this.timings, cause)
     this.state = state
     this.emitIfChanged()
-    this.schedule(state.nextProbeDelayMs)
+    if (this.started) this.schedule(state.nextProbeDelayMs)
   }
 
   private schedule(ms: number): void {

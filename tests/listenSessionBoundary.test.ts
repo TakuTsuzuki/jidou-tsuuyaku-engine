@@ -1,8 +1,10 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { BrowserWindow } from 'electron'
 import { IPC } from '@shared/ipc'
 import type { TranscriptSegment, TranslationUpdate } from '@shared/types'
-import { transcriptAfterListeningChange } from '@shared/transcriptTimeline'
+import { transcriptAfterNoteChange } from '@shared/transcriptTimeline'
 
 const electronMock = vi.hoisted(() => {
   const { mkdtempSync } = require('node:fs') as typeof import('node:fs')
@@ -51,66 +53,163 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-describe('S43-3: 録音セッション境界の完全リセット(停止→開始)', () => {
-  it('前セッションの確定セグメントと文脈は、新セッションのstoreへ持ち越されない', async () => {
+describe('S72: ノート=停止→再開を跨ぐ会議の単位', () => {
+  const emitFinal = (session: { emit: (e: object) => void }, id: string, text: string, startMs: number): void =>
+    session.emit({ utteranceId: id, text, isFinal: true, lang: 'en', startMs, endMs: startMs + 900 })
+  const journalOf = (stamp: string): { seq: number; kind: string; meta?: { event?: string } }[] =>
+    readFileSync(join(electronMock.userDataDir, 'sessions', stamp, 'segments.jsonl'), 'utf8')
+      .trim().split('\n').map((line) => JSON.parse(line))
+
+  it('S72-1/S72-2: 停止→開始は同じノートを再開し、発言ログ・文脈・ジャーナルを引き継ぐ', async () => {
     const send = vi.fn()
     const win = { webContents: { send } } as unknown as BrowserWindow
     const pipeline = new ListenPipeline(() => win)
     await flush()
+    expect(pipeline.getStatus().note).toBeNull()
+    expect(pipeline.hasOpenNote()).toBe(false)
+
     await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
-    listenSessions[0].emit({
-      utteranceId: 'u1',
-      text: 'previous meeting',
-      isFinal: true,
-      lang: 'en',
-      startMs: 0,
-      endMs: 900
-    })
+    const first = pipeline.getStatus().note
+    expect(first).toMatchObject({ runs: 1 })
+    emitFinal(listenSessions[0], 'u1', 'first run', 0)
     await flush()
     expect(pipeline.getStore().finalSegments()).toHaveLength(1)
     await pipeline.stop()
 
+    // 停止中: ノートは開いたまま(履歴除外・再開の対象)、稼働runの印(meetingId)だけ下りる
+    expect(pipeline.hasOpenNote()).toBe(true)
+    expect(pipeline.currentSessionStamp()).toBe(first!.stamp)
+    expect(pipeline.currentMeetingId()).toBeNull()
+    expect(pipeline.getStatus().note).toMatchObject({ stamp: first!.stamp, meetingId: first!.meetingId, runs: 1 })
+    expect(pipeline.getStore().finalSegments()).toHaveLength(1)
+
     await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
     await flush()
-    // ContextStore・latestFinalSegmentsが空=前会議の文脈が翻訳プロンプトへ漏れない
-    expect(pipeline.getStore().finalSegments()).toHaveLength(0)
+    const second = pipeline.getStatus().note
+    expect(second).toMatchObject({ stamp: first!.stamp, meetingId: first!.meetingId, runs: 2 })
+    expect(pipeline.currentMeetingId()).toBe(first!.meetingId)
+    expect(pipeline.getStore().finalSegments()).toHaveLength(1)
+    emitFinal(listenSessions[2], 'u2', 'second run', 60_000) // run2のremote session(0=run1 remote, 1=run1 me)
+    await flush()
+    expect(pipeline.getStore().finalSegments().map((s) => s.text)).toEqual(['first run', 'second run'])
     await pipeline.stop()
+
+    // 同じフォルダに追記され、seqは連続、run境界のmetaが残る
+    const journal = journalOf(first!.stamp)
+    expect(journal.map((e) => e.seq)).toEqual(journal.map((_, i) => i + 1))
+    const events = journal.filter((e) => e.kind === 'meta').map((e) => e.meta?.event)
+    expect(events.filter((e) => e === 'run_stopped')).toHaveLength(2)
+    expect(events.filter((e) => e === 'run_resumed')).toHaveLength(1)
+    expect(journal.filter((e) => e.kind === 'upsert')).not.toHaveLength(0)
+    // S72-3: 派生物は累積セグメントで上書きされる
+    const md = readFileSync(join(electronMock.userDataDir, 'transcripts', `${first!.stamp}.md`), 'utf8')
+    expect(md).toContain('first run')
+    expect(md).toContain('second run')
   })
 
-  it('停止間際のin-flight翻訳は、新セッションのUI・storeへ届かない(世代ガード)', async () => {
+  it('S72-1: 「新しいノート」(停止中)でノートを閉じ、次の開始は別stampで空から始まる', async () => {
     const send = vi.fn()
     const win = { webContents: { send } } as unknown as BrowserWindow
     const pipeline = new ListenPipeline(() => win)
     await flush()
     await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
-    // emit直後にflushせず停止→再開始: 翻訳ジョブはin-flightのまま世代を跨ぐ
-    listenSessions[0].emit({
-      utteranceId: 'u1',
-      text: 'stale translation',
-      isFinal: true,
-      lang: 'en',
-      startMs: 0,
-      endMs: 900
-    })
-    const stalePromise = pipeline.stop()
-    await stalePromise
+    const first = pipeline.getStatus().note!
+    emitFinal(listenSessions[0], 'u1', 'previous note', 0)
+    await flush()
+    await pipeline.stop()
+
+    await pipeline.resetThread('meeting-20990101-000000')
+    expect(pipeline.hasOpenNote()).toBe(false)
+    expect(pipeline.getStatus().note).toBeNull()
+    expect(pipeline.currentSessionStamp()).toBeNull()
+    expect(pipeline.getStore().finalSegments()).toHaveLength(0)
+
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    await flush()
+    const next = pipeline.getStatus().note!
+    expect(next.stamp).not.toBe(first.stamp)
+    expect(next.meetingId).not.toBe(first.meetingId)
+    expect(next.runs).toBe(1)
+    expect(pipeline.getStore().finalSegments()).toHaveLength(0)
+    await pipeline.stop()
+  })
+
+  it('S72-3: Listen中の「新しいノート」は旧ノートの派生物を残してから新ノートを開く', async () => {
+    const send = vi.fn()
+    const win = { webContents: { send } } as unknown as BrowserWindow
+    const pipeline = new ListenPipeline(() => win)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    const first = pipeline.getStatus().note!
+    emitFinal(listenSessions[0], 'u1', 'closed while listening', 0)
+    await flush()
+    await pipeline.resetThread('meeting-20990101-000001')
+    const next = pipeline.getStatus().note!
+    expect(next.stamp).toBe('meeting-20990101-000001')
+    expect(next.stamp).not.toBe(first.stamp)
+    expect(pipeline.getStore().finalSegments()).toHaveLength(0)
+    expect(readFileSync(join(electronMock.userDataDir, 'transcripts', `${first.stamp}.md`), 'utf8'))
+      .toContain('closed while listening')
+    await pipeline.stop()
+  })
+
+  it('S43-3(v2): 停止間際のin-flight翻訳は再開した同じノートには届き、新しいノートには届かない', async () => {
+    const send = vi.fn()
+    const win = { webContents: { send } } as unknown as BrowserWindow
+    const pipeline = new ListenPipeline(() => win)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    emitFinal(listenSessions[0], 'u1', 'stale translation', 0)
+    await pipeline.stop()
+    await pipeline.resetThread('meeting-20990101-000002')
     await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
     const markerCallCount = send.mock.calls.length
     await flush()
-
-    // 新セッション開始後に、旧セッションのセグメントIDへのメッセージが届いてはならない
+    // 新しいノート開始後に、旧ノートのセグメントIDへのメッセージが届いてはならない
     const leaked = send.mock.calls.slice(markerCallCount).filter(([channel, payload]) => {
-      if (channel === IPC.M2R.TRANSLATION) {
-        return (payload as TranslationUpdate).segmentId.includes('u1')
-      }
-      if (channel === IPC.M2R.TRANSCRIPT) {
-        return (payload as TranscriptSegment).id.includes('u1')
-      }
+      if (channel === IPC.M2R.TRANSLATION) return (payload as TranslationUpdate).segmentId.includes('u1')
+      if (channel === IPC.M2R.TRANSCRIPT) return (payload as TranscriptSegment).id.includes('u1')
       return false
     })
     expect(leaked).toEqual([])
-    // storeへの再挿入もない
     expect(pipeline.getStore().finalSegments()).toHaveLength(0)
+    await pipeline.stop()
+  })
+
+  it('S72-7: 逐次通訳(standalone speech)は開いているノートへ追記し、発言ログを消さない', async () => {
+    const send = vi.fn()
+    const win = { webContents: { send } } as unknown as BrowserWindow
+    const pipeline = new ListenPipeline(() => win)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    const note = pipeline.getStatus().note!
+    emitFinal(listenSessions[0], 'u1', 'meeting run', 0)
+    await flush()
+    await pipeline.stop()
+    const removesBefore = send.mock.calls.filter(([channel]) => channel === IPC.M2R.TRANSCRIPT_REMOVE).length
+
+    pipeline.prepareStandaloneSpeech()
+    expect(pipeline.hasStandaloneSpeech()).toBe(true)
+    expect(pipeline.currentSessionStamp()).toBe(note.stamp)
+    expect(pipeline.currentMeetingId()).toBe(note.meetingId)
+    expect(pipeline.getStore().finalSegments()).toHaveLength(1)
+    expect(send.mock.calls.filter(([channel]) => channel === IPC.M2R.TRANSCRIPT_REMOVE)).toHaveLength(removesBefore)
+    await pipeline.stop()
+    expect(pipeline.hasOpenNote()).toBe(true)
+    expect(pipeline.getStatus().note).toMatchObject({ stamp: note.stamp })
+  })
+
+  it('S72-1: closeNote(終了)はノートを閉じ、再起動相当の次の開始は新規になる', async () => {
+    const pipeline = new ListenPipeline(() => null)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    const first = pipeline.getStatus().note!
+    await pipeline.stop()
+    await pipeline.closeNote()
+    expect(pipeline.hasOpenNote()).toBe(false)
+    expect(pipeline.getStatus().note).toBeNull()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    expect(pipeline.getStatus().note!.stamp).not.toBe(first.stamp)
     await pipeline.stop()
   })
 })
@@ -151,14 +250,14 @@ describe('S43-4: meレーンの表示時刻はListen開始起点の壁時計へ�
   })
 })
 
-describe('S43-5: 録音開始遷移で発言ログを持ち越さない(renderer規則)', () => {
-  const seg = { id: 'a', speaker: 'S1', lang: 'en', text: 'x', isFinal: true, startMs: 0 }
-  it('false→trueで空にし、それ以外は保持する', () => {
-    const segs = [seg as TranscriptSegment]
-    expect(transcriptAfterListeningChange(segs, false, true)).toEqual([])
-    expect(transcriptAfterListeningChange(segs, true, true)).toBe(segs)
-    expect(transcriptAfterListeningChange(segs, true, false)).toBe(segs)
-    expect(transcriptAfterListeningChange(segs, false, false)).toBe(segs)
+describe('S43-5(v2)/S72-5: ノート境界で発言ログを持ち越さない(renderer規則)', () => {
+  const segs = [{ id: 'a', text: 'x', speaker: 'S1', lang: 'ja', startMs: 0, isFinal: true }] as TranscriptSegment[]
+  it('stampの変化(別ノート・null)で空にし、同じノートの再開では保持する', () => {
+    expect(transcriptAfterNoteChange(segs, null, 'meeting-1')).toEqual([])
+    expect(transcriptAfterNoteChange(segs, 'meeting-1', 'meeting-2')).toEqual([])
+    expect(transcriptAfterNoteChange(segs, 'meeting-1', null)).toEqual([])
+    expect(transcriptAfterNoteChange(segs, 'meeting-1', 'meeting-1')).toBe(segs)
+    expect(transcriptAfterNoteChange(segs, undefined, null)).toBe(segs)
   })
 })
 

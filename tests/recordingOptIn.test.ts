@@ -297,13 +297,15 @@ describe('S47-3: 録音トグルはセッション単位(停止で毎回オフ�
     await pipeline.stop()
     expect(pipeline.getStatus().recordingEnabled).toBe(false)
 
-    pipeline.setSessionStamp(`${Date.now()}-second`)
+    // S72: 停止→開始は同じノートの再開。前runのWAV(consent01)は残るが、再opt-inまで新しいWAVは作らない
+    const firstRunWavs = wavFiles(pipeline.currentSessionDir()!)
+    expect(firstRunWavs).toEqual(['remote-consent01.wav'])
     await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
     expect(pipeline.getStatus().recordingEnabled).toBe(false)
     pipeline.pushAudio(silentFrame())
     const dir = pipeline.currentSessionDir()
     await pipeline.stop()
-    expect(wavFiles(dir!)).toEqual([])
+    expect(wavFiles(dir!)).toEqual(firstRunWavs)
   })
 
   it('thread resetは新meetingの録音を必ずOFFへ戻し、再opt-inまでWAVを作らない', async () => {

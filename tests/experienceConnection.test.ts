@@ -11,7 +11,10 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 const row = (text = 'old'): TranscriptSegment => ({ id: 'a', text, speaker: 'S1', lang: 'en', startMs: 0, isFinal: true })
-const status = (listening: boolean): AppStatus => ({ listening, recordingEnabled: false, sttEngine: 'test', sttReady: true, translatorReady: true } as AppStatus)
+const status = (listening: boolean, noteStamp: string | null = listening ? 'note-1' : null): AppStatus => ({
+  listening, recordingEnabled: false, sttEngine: 'test', sttReady: true, translatorReady: true,
+  note: noteStamp ? { stamp: noteStamp, meetingId: `${noteStamp}-id`, startedAtMs: 0, runs: 1 } : null
+} as AppStatus)
 function bridge() {
   const listeners = new Map<string, (...args: unknown[]) => void>()
   return {
@@ -67,18 +70,35 @@ describe('frozen round 2: shared transcript connection', () => {
     await new Promise(resolve => setTimeout(resolve, 0))
     expect(state.getSnapshot()).toEqual([])
   })
-  it('discards old meeting hydration after stop/start and obtains the new meeting', async () => {
+  it('S72-5: discards old note hydration after a new note and obtains the new note', async () => {
     const api = bridge()
     const read = deferred<TranscriptSegment[]>()
     api.getTranscript.mockReturnValueOnce(read.promise).mockResolvedValue([{ ...row('new meeting'), id: 'new' }])
     const state = new TranscriptState()
     const close = connectTranscript(state, api)
     await vi.waitFor(() => expect(api.getTranscript).toHaveBeenCalledOnce())
-    api.listeners.get(IPC.M2R.STATUS)?.(status(false))
-    api.listeners.get(IPC.M2R.STATUS)?.(status(true))
+    api.listeners.get(IPC.M2R.STATUS)?.(status(false, 'note-1'))
+    api.listeners.get(IPC.M2R.STATUS)?.(status(true, 'note-2'))
     read.resolve([row()])
     await vi.waitFor(() => expect(state.getSnapshot().map(s => s.text)).toEqual(['new meeting']))
     expect(api.getTranscript).toHaveBeenCalledTimes(2)
+    close()
+  })
+  it('S72-5: keeps the transcript across stop/resume of the same note and across Boost scope changes', async () => {
+    const api = bridge()
+    const state = new TranscriptState()
+    const onReset = vi.fn()
+    const close = connectTranscript(state, api, { onReset })
+    await vi.waitFor(() => expect(state.getSnapshot()).toEqual([row()]))
+    api.listeners.get(IPC.M2R.STATUS)?.(status(false, 'note-1'))
+    api.listeners.get(IPC.M2R.STATUS)?.({ ...status(true, 'note-1'), processingState: { scope: { generation: 7, meetingId: 'note-1-id' } } } as unknown as AppStatus)
+    api.listeners.get(IPC.M2R.STATUS)?.({ ...status(true, 'note-1'), note: { stamp: 'note-1', meetingId: 'note-1-id', startedAtMs: 0, runs: 2 } })
+    expect(onReset).not.toHaveBeenCalled()
+    expect(state.getSnapshot()).toEqual([row()])
+    // 新しいノート(停止中)= note が null になる → 空にする
+    api.listeners.get(IPC.M2R.STATUS)?.(status(false, null))
+    expect(onReset).toHaveBeenCalledOnce()
+    expect(state.getSnapshot()).toEqual([])
     close()
   })
   it('does not roll pushed status back with a late initial pull', async () => {

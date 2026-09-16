@@ -27,10 +27,11 @@ export function connectTranscript(
     else console.warn('Transcript restoration unavailable; live subscription remains active.')
   }
   const receiveStatus = (status: AppStatus): void => {
-    const before = previous?.processingState?.scope
-    const after = status.processingState?.scope
-    if (previous && status.listening && (!previous.listening ||
-      (before && after && (before.generation !== after.generation || before.meetingId !== after.meetingId)))) {
+    // S72-5: ノート境界だけが発言ログを空にする。同じノートの再開(停止→開始)や
+    // run単位のBoost scope交代では保つ。初回受信は境界とみなさず復元に任せる
+    const before = previous?.note?.stamp ?? null
+    const after = status.note?.stamp ?? null
+    if (previous && before !== after) {
       state.reset()
       callbacks.onReset?.()
     }

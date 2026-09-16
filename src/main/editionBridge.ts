@@ -79,7 +79,7 @@ export interface EditionRuntime {
   readonly relay: CommercialRelayPort | null
   readonly managedLlm: ManagedCloudLlmProvider | null
   install(): void
-  hydrateCredential(): Promise<void>
+  hydrateCredential(options?: { retry?: boolean }): Promise<void>
   /** Personal/BYOK only. Keychain write stays outside the main process. */
   replaceDirectProviderCredential?(apiKey: string): Promise<void>
   handleDeepLink(url: string): Promise<void>

@@ -20,7 +20,10 @@ describe('S60 caption surface integration', () => {
     const main = readCompositionRoot()
     expect(main).toContain("additionalArguments: ['--jido-surface=caption']")
     expect(main).toContain("window.setAlwaysOnTop(true, 'floating')")
-    expect(main).toContain('window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })')
+    expect(main).toContain('window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })')
+    // AP-88: every overlay must skip the process-type transform, or the app leaves the Dock/Cmd+Tab.
+    expect(main.match(/setVisibleOnAllWorkspaces\(true, \{ visibleOnFullScreen: true, skipTransformProcessType: true \}\)/g)).toHaveLength(3)
+    expect(main).not.toMatch(/setVisibleOnAllWorkspaces\(true, \{ visibleOnFullScreen: true \}\)/)
     expect(main).toContain('window.showInactive()')
     expect(main).toContain('minWidth: 320')
     expect(main).toContain('minHeight: 180')

@@ -14,6 +14,10 @@
 | 実地で見えた症状 | 見る項目 |
 |---|---|
 | 再表示時に字幕が欠ける / 遅い初期読込で訂正が戻る・削除行が復活する | [AP-86](#ap-86) |
+| 撤去したはずのprovider APIキーが `userData/settings.json` に平文で残り続ける / 設定画面から入力できない項目が消えない | [AP-91](#ap-91) |
+| Finder起動の配布appだけ「APIキーを保存」が「設定を保存できませんでした」になる / dev・terminal起動では通る | [AP-87](#ap-87) |
+| 会議を開始した瞬間に本体windowが消え、DockとCmd+Tabからもアプリが消える(processは生きている) | [AP-88](#ap-88) |
+| 会議を重ねても用語集に新しい用語が増えない / 最新会議の固有名詞だけ訳に反映されない | [AP-89](#ap-89) |
 | Boost中に混雑通知で接続が自ら切れる / 同意待ちで再接続を繰り返す / Commercial議事録LLMが一度もreadyにならない | [AP-78](#ap-78) |
 | Boostを入れて開始しても「同時通訳」スイッチが有効にならない(端末内STTの言語で) / Boostが黙って端末内へ戻る | [AP-79](#ap-79) |
 | 価格の画面と root の料金policyで数字が食い違う / `check:pricing-policy:full` が preview 不一致で落ちる / 原価・貢献率の説明が3回続けて誤る | [AP-80](#ap-80) |
@@ -2750,3 +2754,51 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **修正**: 両surfaceを共通接続へ移し、読込中の変更をsnapshotへ再適用する。停止・再開と窓破棄で古い読込を無効化する。
 **同性質の箇所**: AppとCaptionRailの発言経路を同時に置換。SpeakState/LiveMinutesは独立した単一値同期のため本変更には含めない。
 **検証**: `experienceHydration`・`experienceConnection`・`experienceApp`・`experienceCaption`の固定テストと既存全体テスト。詳細は[実装記録](runlogs/RUNLOG-EXPERIENCE-TRANSCRIPT-2026-09-14.md)。
+
+## AP-87 親executableの同一性検査が、起動元のlocaleで文字化けした経路名を比較していた
+
+**症状**: Finder/Dockから起動した配布appで「APIキーを保存」が必ず「設定を保存できませんでした」になる。`npm run dev`やterminalからの`open`では再現しない。
+**前提**: credential worker(S55-2)は`lsof -a -p <ppid> -d txt -Fn`で親executableを取り、自分の`process.execPath`と一致しなければexit 65で拒否する。`lsof`はlocaleで非表示扱いのbyteを`\xNN`へ逃がす。LaunchServices起動のappにはLANGが無く(C locale)、`/Applications/自動通訳くん.app/...`のUTF-8 byteが全て逃がされ、realpath不能→文字列比較→不一致となり、write/readとも`personal_credential_worker_failed`で失敗していた。terminal起動はUTF-8 localeを継承するため通っていた=「開発機で通る・利用者で落ちる」型。
+**修正**: probeの環境を`LC_ALL=C`/`LANG=C`へ固定して逃がし方を決定的にし、`\xNN`・`\\`・制御文字escapeをbyteへ復号してから比較する(`src/main/credentialWorkerParent.ts`)。
+**同性質の箇所**: Personal/Commercialの両credential workerが同じ関数を複製していたので共通moduleへ寄せた。`helperProcesses.ts`の他のhelper(swift/native)はargvで経路を受け取るためlsof出力を比較しない。`ps -o comm=`も同様にC localeで`M-x`形式へ逃がすため代替にしない。
+**検証**: `credentialWorkerParent.test.ts`(実lsof出力fixtureの復号、backslash/制御文字、LANG無し子processからの実probe)。実機は配布buildをFinder相当(LANG無し)で起動しAPIキー保存が`保存済み`になること。
+
+## AP-88 overlay windowの「全Spaces表示」が、アプリ全体をUIElement(Dock無し)へ変換していた
+
+**症状**: 開始を押した瞬間に本体windowが消え、DockとCmd+Tabからもアプリが消える。processは生きて会議も進む(`lsappinfo`で`type="UIElement"`)。停止しても戻らない。
+**前提**: 会議開始で生成するインジケーター(S60-6)、字幕レール(S60-2)、発話補助は`setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })`を呼ぶ。Electronはこの呼び出しで既定ではprocess typeをUIElementApplicationへ`TransformProcessType`する(公式docの`skipTransformProcessType`の説明)。`false`で呼ぶまで戻らないが、本製品はoverlayを`hide()`するだけで`false`を呼ばない。
+**修正**: 3箇所すべてを`{ visibleOnFullScreen: true, skipTransformProcessType: true }`にする。Electron 41.7.1の単体probeでDock表示維持・`isVisibleOnAllWorkspaces()=true`を確認。
+**同性質の箇所**: `setVisibleOnAllWorkspaces`の呼び出し元3件を全て変更。`captionSurfaceIntegration.test.ts`が「3件すべてskip付き・skip無しゼロ」を固定する。
+**検証**: 単体probe(before: dock消失 / after: 維持)+配布buildで会議開始→Dock・Cmd+Tab・本体windowが残ること。
+
+## AP-89 蒸留プロファイルの用語集を「古い順に捨てる」つもりで、配列末尾=最新から捨てていた
+
+**症状**: 会議を重ねても用語集(R13)が育たない。上限(R14: `MAX_PROFILE_TOKENS=2000`)に達した後は、今回の会議で抽出した固有名詞が次回の通訳に一度も反映されず、初期の古い用語だけが残り続ける。
+**前提**: `distill.ts`のマージ順は非対称で、`glossary`は`[...prev, ...distilled]`(末尾が最新)、`stylePairs`/`topics`は`[...distilled, ...prev]`(先頭が最新)。`capProfile`(`profile/tokens.ts`)は3配列とも`pop()`で削っていたため、stylePairs/topicsは意図どおり最古を捨て、glossaryだけ最新を捨てていた。term重複の後勝ち除去(reverse→filter→reverse)は正しく最新を残すため、「後勝ち」の単体テストは通り続け、削る方向の誤りは既存テストが`drop-last`として固定していた。
+**修正**: glossaryだけ`shift()`(先頭=最古から捨てる)。stylePairs/topicsの`pop()`は変えない。schemaは変えず、言語ペア別キーも足さない(注入時の言語絞りはS2-11のまま。ペア別設計は[BOOST-CONTEXT-INJECTION-2026-09-15 §4](../../docs/research/BOOST-CONTEXT-INJECTION-2026-09-15.md))。
+**同性質の箇所**: 「古い順に捨てる」と書いた削減ロジックは、配列の**どちらが新しいかをマージ側の順序で確認**してから方向を決める。同じ配列に対して「追記」と「前置」が混在する設計は、削る側に暗黙の前提を持ち込む。
+**検証**: `profile.test.ts`「古いtopics、古いstylePairs、古いglossary(先頭)の順に削る」+「上限超過時も今回蒸留で追加した用語(末尾)は生き残り、後勝ち重複除去は保たれる」(RED→GREEN)。
+
+## AP-90 「確認中」で止まったBoostが、押せないボタンと回転カーソルだけを残していた
+
+**症状**: Personal版でヘッダーの「クラウド」にポインタを乗せると回転カーソル(macOSの虹色=アプリが固まった表示)になり、押せない。APIキーを保存しても復帰せず、隣の同時通訳switchも無効のまま。復帰操作が画面上に一つも無く、アプリ再起動しか手が無い。
+**前提**: `boost_admitting`/`boost_starting`と入場判定`checking`は`processingPresentation`で`boostBusy=true`(=`<button disabled>`)へ投影され、`.performance-toggle:disabled`は`cursor: wait`だった。busy中は`boostReason`がnullなので「理由+再試行」も出ない。ところがこのbusyを終端させない経路が複数あった: (1) `CloudHealthMonitor`は未判定(online=null)のまま`checking`を返し、probe結果は`started`が偽だと破棄していた(refresh()は未起動なら再probeもしない)、(2) `checkBoostEntry`は世代交代時に`boost_admitting`を公開したまま黙って返り、`setMeetingProcessingMode('cloud')`も`boost_superseded`やcleanup例外で`boost_starting`を残して抜けた、(3) `activateDirectBoostForCurrentMeeting`は`speak.waitUntilIdle()`を無期限に待ち、不変条件違反ではrejectして呼び出し側のterminal復帰を飛ばしていた。
+**修正**: busy状態の終端を一箇所へ集約する。`resolveEntry()`がfresh probeの完了を待って必ずready/理由付きで返し、probe結果は`started`に関係なく反映する(`started`は再検査予約だけを決める)。`ownsBoostTransaction(intentId)`+`releaseAbandonedBoostTransaction()`で、自分が公開したbusyが残る全経路をLocal+`unavailable(verification_failed, retry: manual)`へ終端させる(`boost_starting`はproviderをLocalへ戻してから公開)。逐次通訳の完了待ちは`config.boost.speakIdleWaitMs`で有界化し、activationはrejectせずfalseを返す。
+**同性質の箇所**: 「操作不能な表示状態をawaitの前に公開する」全経路が同じ性質を持つ。`AudioRuntime.startListen`の`boost_ready→boost_starting`も同じ形だが、activationがrejectしなくなったことで`!ready`のdegrade経路に必ず入る。回転カーソル(`cursor: wait`)は準備中の無効化に使っていた4箇所(クラウド、アカウント操作、言語select、Boost確認ダイアログ、会議バー)から全廃した。macOSは`wait`も`progress`も同じ「固まった」カーソルで描くため、`progress`への置換は代替にならない。
+**検証**: `cloudCredentialTransition.test.ts`(probe完了まで待つ・監視停止中でも終端・キー未設定は通信0)+`meetingProcessingMode.test.ts`(release経路とrelease関数の中身・有界待機・非reject)。実機はPersonal配布buildで、会議中にクラウドを押して失敗させたあと、理由と「再確認」が出てボタンが再び押せること。
+
+## AP-91 「保存しないキー」を名前で1つずつ除いていたため、撤去済みproviderの平文キーが残り続けた
+
+**症状**: OpenAIキーは隔離store(`userData/openai-api-key.bin`)へ移行済みなのに、実機の`userData/settings.json`には`cartesiaApiKey`が平文で残っていた(`deepgramApiKey`/`anthropicApiKey`/`elevenlabsApiKey`も空文字で残存)。設定画面にこれらの入力欄は無く、消す操作が製品内に一つも無い。
+**前提**: `loadSettings`は`{ ...DEFAULT_SETTINGS, ...migrated }`の`migrated`にJSONのrawをそのまま渡し、`saveSettings`/`toSafeSettings`は`withoutOpenAiApiKey`+`withoutLegacyLanguageFields`で**既知の名前だけを削る**denylistだった。UserSettingsに無いキーは誰も削らないので、load→saveのラウンドトリップで恒久的に生き残る。S16-6(2026-08-08)でCartesiaの設定UI・保存・環境変数マッピングを撤去したとき、**既に書かれた値の始末**が設計から抜けていた。さらに`toSafeSettings`は`openaiApiKey`という名前しか落とさないため、この平文キーは`SETTINGS_GET`のSafeSettingsに載って**rendererまで渡っていた**(不変条件「APIキーはmainプロセスのみ」違反。`settingsView.test.ts`のRED実測で確認)。
+**修正**: denylistをallowlistへ反転する。`USER_SETTINGS_KEYS`(`Record<keyof UserSettings, true>`から生成=フィールド追加時に型検査が落ちる)を正本にし、`pickKnownSettings`への射影を**永続化とrendererビューの唯一の経路**にした。加えて、UserSettingsに無いcredential形field(`/api[-_]?key|token|secret|credential|password/i`)は読込時にsettings.jsonから除去する。現行コードに読み手が無く移行先が存在しないため暗号blobへは移さず、削除したfield名だけを警告ログへ出す(値は出さない)。
+**同性質の箇所**: 「この名前を落とす」と書いた境界は全部同じ性質を持つ。今回は`saveSettings`・`toSafeSettings`・`loadSettings`の3か所が同じdenylistを共有していたため、1か所の見落としではなく設計の欠落だった。`parseSettingsPatch`だけは最初からallowlist(未知キーでnull)であり、**書き込み側の入口は守られていたのに、読み出し側の出口が守られていなかった**。機能を撤去するとき([AP-17](#ap-17))は、コードの削除と同時に「既に永続化された値をどうするか」を決める。
+**検証**: `settingsView.test.ts`「UserSettingsに無いprovider credentialはrendererへ渡さない」+「provider credential形のUserSettings fieldはopenaiApiKeyだけ」(CORE-0のクラスガード。新しいprovider keyをUserSettingsへ足すと落ちる)、`settingsStore.test.ts`「旧buildのprovider平文キーは読込時にsettings.jsonから除去し、メモリにも載せない」(冪等性と退避ファイル非増加を含む)+「UserSettingsに無いキーはsaveSettingsで書き戻さない」。いずれもRED→GREEN。実機は次回起動後に`settings.json`から該当fieldが消えること。**残っていた値自体は発行元で失効(rotate)する**(平文で保管されていた期間の証拠は無いため)。
+
+## AP-91 「Keychainから読めなかった」を「APIキー未設定」として表示し、直らない操作へ誘導していた
+
+**症状**: 配布buildを入れ替えた直後から、保存済みのAPIキーが「未設定」になる。入れ直しても次回起動でまた「未設定」。Boostは`configure_provider`で止まり、同時通訳も出ない。
+**前提**: Personalのキーは`safeStorage`で暗号化し、復号はworker processが行う(S55-2)。macOSのKeychain項目「自動通訳くん Safe Storage」のACLはアプリのcode identityに紐づく。ローカルbuildはad-hoc署名で毎回cdhashが変わるため、入れ替えた新しいbinaryは別アプリとして許可ダイアログ(SecurityAgent)を出す。`PERSONAL_CREDENTIAL_TIMEOUT_MS`は5秒で、人は答えられない。`PersonalCredentialHydrator`は期限切れ・worker失敗を`credentialStatus='unavailable'`として正しく区別していたが、`hydrateCredential()`が`'available'`以外を捨てていたため、`getOpenAiApiKey()`はnullのままとなり、`CloudHealthMonitor.boostEntry()`が「キーが無い」=`action_required(configure_provider)`を返していた。実機で再現: 起動直後にSecurityAgentが約18秒出続け、消えた後のentryは`configure_provider`。
+**修正**: 「読めなかった」を独立した事実として運ぶ。`credentials.ts`に`setOpenAiCredentialAccessBlocked`/`isOpenAiCredentialAccessBlocked`を置き、hydrationの`unavailable`で立て、読み出し成功・保存・削除で必ず解除する。`BoostEntry`に`unavailable(reason: 'credential_locked')`、`BoostEntryBlockedReason`に`provider_credential_locked`を追加し、S66-1の投影で「APIキーをキーチェーンから読み出せません(アクセス許可が必要です)」+action=`retry`(もう一度読み出す)を出す。再試行だけは`PERSONAL_CREDENTIAL_RETRY_TIMEOUT_MS`(60秒)でmemoを捨てて引き直し、自動経路(`refreshBoostEntry`)では引き直さない(許可ダイアログの連打を避ける)。
+**同性質の箇所**: 「取得できなかった」を「存在しない」と投影する経路は全て同じ事故になる。Commercial側の`credentialStatus`も同じunionを持つ。ad-hoc署名のままローカル配布物を入れ替える運用では、Keychain許可は入れ替えのたびに必要になる(安定した署名IDで署名すれば起きない)。
+**検証**: `personalCredentialStartup.test.ts`(blocked→`credential_locked`投影・解除条件・再試行経路の配線)。実機は配布buildを入れ替えた直後の起動で、表示が「未設定」でなく「読み出せません+もう一度読み出す」になり、許可後に`ready`へ回復すること。

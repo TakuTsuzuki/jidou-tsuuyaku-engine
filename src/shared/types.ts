@@ -200,6 +200,30 @@ export const DEFAULT_SETTINGS: UserSettings = {
   uiLayout: DEFAULT_UI_LAYOUT
 }
 
+/**
+ * 永続化するUserSettingsキーの正本。Recordなのでフィールドを足して書き忘れると型検査で落ちる。
+ * settings.jsonの読み書きとrendererビューはこの集合へ射影し、旧buildが書いた未知キー
+ * (provider平文キーを含む)を持ち回さない。
+ */
+const USER_SETTINGS_KEY_PRESENCE: Record<keyof UserSettings, true> = {
+  shortcuts: true,
+  hotkeySetup: true,
+  openaiApiKey: true,
+  processingMode: true,
+  pttKey: true,
+  minutesFolder: true,
+  meetingBrief: true,
+  screenShareProtection: true,
+  showMeetingIndicator: true,
+  confirmBeforeBoost: true,
+  uiLanguage: true,
+  transcriptDisplay: true,
+  uiLayout: true
+}
+
+export const USER_SETTINGS_KEYS: ReadonlyArray<keyof UserSettings> =
+  Object.keys(USER_SETTINGS_KEY_PRESENCE) as Array<keyof UserSettings>
+
 /** SETTINGS_SETへ渡す差分。含まれたキーだけ更新する(APIキーは空文字で削除) */
 export type SettingsPatch = Partial<Omit<UserSettings, 'shortcuts'>>
 
@@ -317,6 +341,14 @@ export interface AppOperationalNotice {
 export type LoopbackResult = 'ok' | 'no-signal' | 'no-device' | 'unavailable'
 
 /** main→renderer のパイプライン状態通知 */
+/** S72-1: ノート=sessions/<stamp>/。runs=開始→停止の区間数(再開のたびに+1) */
+export interface OpenNote {
+  stamp: string
+  meetingId: string
+  startedAtMs: number
+  runs: number
+}
+
 export interface AppStatus {
   listening: boolean
   /**
@@ -326,6 +358,11 @@ export interface AppStatus {
   recordingEnabled?: boolean
   /** Most recently sealed meeting; absent while no meeting has been stopped. */
   lastMeetingOutcome?: MeetingFinalizationOutcome
+  /**
+   * S72: 開いているノート(停止→再開を跨ぐ会議の単位)。null/absent=次の開始で新規採番。
+   * rendererはstampの変化だけをノート境界(発言ログの空化)とみなす(S72-5)
+   */
+  note?: OpenNote | null
   sttEngine: string // 例: "local whisper.cpp (large-v3-turbo, Metal)"
   sttReady: boolean
   /** OD-4: persistent model lifecycle; renderer derives preparing/recovery UI from this field. */

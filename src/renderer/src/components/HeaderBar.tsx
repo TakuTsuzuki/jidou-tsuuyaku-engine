@@ -29,6 +29,7 @@ export function HeaderBar({
   onToggleRight,
   onOpenMenu,
   onToggleListen,
+  onNewNote,
   onTogglePerformance,
   onToggleSimultaneous,
   onOpenIssue,
@@ -49,6 +50,8 @@ export function HeaderBar({
   /** S26-7: 「…」オーバーフローメニューを開く(ネイティブ) */
   onOpenMenu: () => void
   onToggleListen: () => void
+  /** S72-6: 開いているノートがあり停止中のときだけ表示する「新しいノート」 */
+  onNewNote: () => void
   /** This meeting only; the saved default remains unchanged. */
   onTogglePerformance: () => void
   /** Boost stays active; this changes only AI translated-audio delivery. */
@@ -67,6 +70,8 @@ export function HeaderBar({
   const uiLanguage = useUiLanguage()
   const t = uiLanguage.text
   const listening = status?.listening ?? false
+  // S72-6: 停止中に開いているノートがあれば、開始は「再開」になり「新しいノート」を隣に出す
+  const resumable = !listening && !!status?.note
   const processing = status
     ? processingPresentation(status.processingState, uiLanguage.language)
     : null
@@ -81,9 +86,23 @@ export function HeaderBar({
       )}
 
       {/* Start and meeting-scoped Boost are the two persistent session actions. */}
-      <button className={`listen-toggle ${listening ? 'on' : ''}`} onClick={onToggleListen}>
-        {listening ? t('■ 停止', '■ Stop') : t('● 開始', '● Start')}
+      <button
+        className={`listen-toggle ${listening ? 'on' : ''}`}
+        title={resumable ? t('このノートに続けて記録します', 'Continue recording into this note') : undefined}
+        onClick={onToggleListen}
+      >
+        {listening ? t('■ 停止', '■ Stop') : resumable ? t('● 再開', '● Resume') : t('● 開始', '● Start')}
       </button>
+      {resumable && (
+        <button
+          type="button"
+          className="new-note-button"
+          title={t('現在のノートを閉じて、次の開始から新しいノートに記録します', 'Close this note; the next start records into a new note')}
+          onClick={onNewNote}
+        >
+          {t('新しいノート', 'New note')}
+        </button>
+      )}
       <button
         ref={performanceButtonRef}
         type="button"

@@ -175,6 +175,47 @@ describe('S2-9: settings.jsonの永続化(loadSettings/saveSettings)', () => {
       .not.toContain('sk-legacy')
   })
 
+  it('S2-9/S55-5: 旧buildのprovider平文キーは読込時にsettings.jsonから除去し、メモリにも載せない', () => {
+    const settingsPath = join(electronMock.userDataDir, 'settings.json')
+    writeFileSync(settingsPath, JSON.stringify({
+      processingMode: 'local',
+      uiLanguage: 'ja',
+      cartesiaApiKey: 'sk_car_legacy_value',
+      deepgramApiKey: '',
+      anthropicApiKey: '',
+      elevenlabsApiKey: ''
+    }))
+
+    const loaded = loadSettings({ deferOpenAiCredential: true })
+    expect(loaded).not.toHaveProperty('cartesiaApiKey')
+    expect(loaded.uiLanguage).toBe('ja')
+
+    const text = readFileSync(settingsPath, 'utf8')
+    const persisted = JSON.parse(text) as Record<string, unknown>
+    for (const dead of ['cartesiaApiKey', 'deepgramApiKey', 'anthropicApiKey', 'elevenlabsApiKey']) {
+      expect(persisted).not.toHaveProperty(dead)
+    }
+    expect(text).not.toContain('sk_car_legacy_value')
+    expect(persisted.uiLanguage).toBe('ja')
+    // 除去は冪等。退避コピーもtempも残さない
+    loadSettings({ deferOpenAiCredential: true })
+    expect(readdirSync(electronMock.userDataDir)).toEqual(['settings.json'])
+  })
+
+  it('S2-9: UserSettingsに無いキーはsaveSettingsで書き戻さない', () => {
+    const settingsPath = join(electronMock.userDataDir, 'settings.json')
+    writeFileSync(settingsPath, JSON.stringify({
+      uiLanguage: 'en', ttsProvider: 'cartesia', interpreterVoice: 'sonic'
+    }))
+
+    saveSettings(loadSettings({ deferOpenAiCredential: true }), { updateOpenAiCredentialCache: false })
+
+    const persisted = JSON.parse(readFileSync(settingsPath, 'utf8')) as Record<string, unknown>
+    expect(persisted).not.toHaveProperty('ttsProvider')
+    expect(persisted).not.toHaveProperty('interpreterVoice')
+    expect(persisted.uiLanguage).toBe('en')
+  })
+
   it('言語設定V2: saveSettings後のsettings.jsonにlegacy言語フィールドを含めない', () => {
     saveSettings({
       ...DEFAULT_SETTINGS,

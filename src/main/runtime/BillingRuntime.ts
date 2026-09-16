@@ -11,7 +11,8 @@ import {
   setProcessingMode
 } from '../pipeline/llm'
 import { configureCloudSttAvailability, getCloudHealth } from '../cloudHealth'
-import { configureOpenAiCredentials } from '../credentials'
+import { config } from '../config'
+import { configureOpenAiCredentials, isOpenAiCredentialAccessBlocked } from '../credentials'
 import {
   commercialProviderBootstrap,
   shouldAttachCommercialRelay
@@ -447,6 +448,20 @@ export function boostIntentStillOwnsResult(generation: number, intentId: string)
   return boostIntentIsCurrent(processingSnapshot(), generation, intentId)
 }
 
+/** 逐次通訳がidleへ戻るのを有界で待つ。期限切れはfalse(=クラウド開始失敗)。 */
+async function waitForSpeakIdle(timeoutMs: number): Promise<boolean> {
+  let timer: NodeJS.Timeout | undefined
+  const expired = new Promise<false>((resolve) => {
+    timer = setTimeout(() => resolve(false), timeoutMs)
+    timer.unref?.()
+  })
+  try {
+    return await Promise.race([speak.waitUntilIdle().then(() => true), expired])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
 /**
  * Personal/BYOK transport readiness is not cloud-effect authority. Hold both
  * STT journals until the exact processing revision is committed as active,
@@ -461,8 +476,13 @@ export function activateDirectBoostForCurrentMeeting(
   if (directBoostReadyTransition?.authority === authority) {
     return directBoostReadyTransition.promise
   }
+  // S66-4: この関数はrejectしない。呼び出し側はboost_startingを公開済みで、
+  // 例外を投げ返すと「起動中のまま操作不能」で残る(AP-90)。失敗はfalseで返し、
+  // 呼び出し側のterminal復帰経路に必ず通す。
   const promise = (async (): Promise<boolean> => {
-    if (speak.phaseNow() !== 'idle') await speak.waitUntilIdle()
+    // 逐次通訳の完了待ちは有界。待ち続けるとboost_startingが終端しない。
+    if (speak.phaseNow() !== 'idle' &&
+      !await waitForSpeakIdle(config.boost.speakIdleWaitMs)) return false
     if (processingSnapshot() !== authority || !boostIntentCanStart(generation, intentId)) return false
     try {
       await applyProcessingMode('cloud', {
@@ -486,7 +506,7 @@ export function activateDirectBoostForCurrentMeeting(
       committed.scope.generation === generation && committed.intentId === intentId
     if (accepted) listen.releaseProviderEffectsAfterProcessingCommit()
     return accepted
-  })()
+  })().catch(() => false)
   directBoostReadyTransition = { authority, promise }
   void promise.finally(() => {
     if (directBoostReadyTransition?.promise === promise) directBoostReadyTransition = null
@@ -710,13 +730,21 @@ export function bootProcessingStateOwner(): void {
 
 export let cloudReadyTransition: Promise<boolean> = Promise.resolve(false)
 
-export const resolveBoostEntry = async (): Promise<BoostEntry> => {
+export const resolveBoostEntry = async (
+  options: { retryCredential?: boolean } = {}
+): Promise<BoostEntry> => {
   if (relay) {
     return commercialEdition?.resolveBoostEntry?.() ?? {
       kind: 'unavailable', reason: 'verification_failed', retry: 'manual'
     }
   }
-  return getCloudHealth().boostEntry()
+  // S66-5(AP-91): 保存済みキーを読み出せずに止まっている時、利用者の明示操作でだけ
+  // キーチェーンを引き直す(自動経路で許可ダイアログを繰り返し出さない)。
+  if (options.retryCredential && isOpenAiCredentialAccessBlocked()) {
+    await commercialEdition?.hydrateCredential({ retry: true }).catch(() => undefined)
+  }
+  // S66-4: 未判定のままcheckingを返さない。返すとUIはbusy(操作不能)で止まる。
+  return getCloudHealth().resolveEntry()
 }
 
 export const refreshBoostEntry = async (): Promise<BoostEntry> => {
@@ -920,15 +948,49 @@ export function bootCloudAuthority(): void {
   }
 }
 
+/**
+ * S66-4: 自分が公開したbusy状態(boost_admitting/boost_starting)がまだ残っているか。
+ * 残っているのに誰も終端させないと、クラウドボタンは無効(待機カーソル)のままになり、
+ * 利用者に復帰操作が一つも残らない(AP-90)。
+ */
+function ownsBoostTransaction(intentId: string): boolean {
+  const state = processingSnapshot()
+  return (state.kind === 'boost_admitting' || state.kind === 'boost_starting') &&
+    state.intentId === intentId
+}
+
+/**
+ * S66-4: 中断・例外・世代交代でBoost投入を諦めるときの唯一の出口。
+ * 自分のbusy状態が残っている場合だけ、理由と再試行を持つterminalなLocalを公開する。
+ */
+async function releaseAbandonedBoostTransaction(
+  intentId: string,
+  meeting: 'idle' | 'active'
+): Promise<void> {
+  const state = processingSnapshot()
+  if (!ownsBoostTransaction(intentId)) return
+  if (state.kind === 'boost_starting') {
+    // 起動途中のproviderをcloudのまま残さない(表示だけLocalに戻さない)
+    bumpMeetingModeIntentGeneration()
+    await applyProcessingMode('local', { suppressSuccess: true }).catch(() => undefined)
+  }
+  publishProcessingState(localProcessing(
+    { kind: 'unavailable', reason: 'verification_failed', retry: 'manual' },
+    meetingScopeNow(), meeting
+  ))
+}
+
 /** IPC BOOST_ENTRY_CHECK body. */
 export async function checkBoostEntry(): Promise<AppStatus> {
   const current = processingSnapshot()
   if (current.kind !== 'local') return listen.getStatus()
-  const requestGeneration = meetingModeIntentGeneration
-  const intentId = `boost-check-${requestGeneration}-${Date.now()}`
+  const intentId = `boost-check-${meetingModeIntentGeneration}-${Date.now()}`
   publishProcessingState(beginBoostAdmission(current, 'checking', intentId))
-  const entry = await resolveBoostEntry()
-  if (requestGeneration !== meetingModeIntentGeneration) return listen.getStatus()
+  const entry = await resolveBoostEntry({ retryCredential: true }).catch((): BoostEntry => ({
+    kind: 'unavailable', reason: 'verification_failed', retry: 'manual'
+  }))
+  // 世代が進んでいても、自分のadmittingが残っているなら必ず終端させてから返す。
+  if (!ownsBoostTransaction(intentId)) return listen.getStatus()
   publishProcessingState(localProcessing(entry, current.scope, current.meeting))
   return listen.getStatus()
 }
@@ -995,53 +1057,55 @@ export async function setMeetingProcessingMode(value: unknown): Promise<AppStatu
     ? current
     : localProcessing({ kind: 'checking' }, meetingScopeNow(requestGeneration), meeting)
   publishProcessingState(beginBoostAdmission(base, 'checking', intentId))
-  const entry = await resolveBoostEntry()
-  if (requestGeneration !== meetingModeIntentGeneration) throw new Error('boost_superseded')
-  if (entry.kind !== 'ready') {
-    publishProcessingState(localProcessing(entry, meetingScopeNow(requestGeneration), meeting))
-    throw new Error(entry.kind === 'action_required' ? `boost_${entry.action}_required` : 'boost_unavailable')
-  }
-  pendingProcessingMode.clear()
-  const intentGeneration = bumpMeetingModeIntentGeneration()
-  const admittedBase = localProcessing(entry, meetingScopeNow(intentGeneration), meeting)
-  const admitted = beginBoostAdmission(admittedBase, 'checking', intentId)
-  const proof: AdmissionProof = { revision: entry.proofRevision, checkedAt: entry.checkedAt }
-  if (!listen.getStatus().listening) {
-    publishProcessingState(readyBoost(admitted, proof))
-    return listen.getStatus()
-  }
-  publishProcessingState(startBoost(admitted, proof))
-  if (relay) {
-    const ready = await activateCommercialBoostForCurrentMeeting(
-      () => boostIntentStillOwnsResult(intentGeneration, intentId)
-    )
+  // S66-4: ここから先で中断・例外・世代交代が起きても、自分のbusy状態を残したまま
+  // 抜けない。残すとクラウドボタンは無効(待機カーソル)のままで復帰操作が消える(AP-90)。
+  try {
+    const entry = await resolveBoostEntry({ retryCredential: true })
+    if (requestGeneration !== meetingModeIntentGeneration) throw new Error('boost_superseded')
+    if (entry.kind !== 'ready') {
+      publishProcessingState(localProcessing(entry, meetingScopeNow(requestGeneration), meeting))
+      throw new Error(entry.kind === 'action_required' ? `boost_${entry.action}_required` : 'boost_unavailable')
+    }
+    pendingProcessingMode.clear()
+    const intentGeneration = bumpMeetingModeIntentGeneration()
+    const admittedBase = localProcessing(entry, meetingScopeNow(intentGeneration), meeting)
+    const admitted = beginBoostAdmission(admittedBase, 'checking', intentId)
+    const proof: AdmissionProof = { revision: entry.proofRevision, checkedAt: entry.checkedAt }
+    if (!listen.getStatus().listening) {
+      publishProcessingState(readyBoost(admitted, proof))
+      return listen.getStatus()
+    }
+    publishProcessingState(startBoost(admitted, proof))
+    if (relay) {
+      const ready = await activateCommercialBoostForCurrentMeeting(
+        () => boostIntentStillOwnsResult(intentGeneration, intentId)
+      )
+      if (intentGeneration !== meetingModeIntentGeneration) throw new Error('boost_superseded')
+      if (!ready) {
+        bumpMeetingModeIntentGeneration()
+        await languageRuntime?.deactivateCloudForLocal()
+        await relay.setCloudAttempt(null)
+        await applyProcessingMode('local')
+        publishProcessingState(localProcessing(
+          { kind: 'unavailable', reason: 'service_unavailable', retry: 'manual' },
+          meetingScopeNow(), 'active'
+        ))
+        throw new Error('boost_unavailable')
+      }
+      return listen.getStatus()
+    }
+
+    const ready = await activateDirectBoostForCurrentMeeting(intentGeneration, intentId)
     if (intentGeneration !== meetingModeIntentGeneration) throw new Error('boost_superseded')
     if (!ready) {
-      bumpMeetingModeIntentGeneration()
-      await languageRuntime?.deactivateCloudForLocal()
-      await relay.setCloudAttempt(null)
-      await applyProcessingMode('local')
-      publishProcessingState(localProcessing(
-        { kind: 'unavailable', reason: 'service_unavailable', retry: 'manual' },
-        meetingScopeNow(), 'active'
-      ))
+      await releaseAbandonedBoostTransaction(intentId, meeting)
       throw new Error('boost_unavailable')
     }
     return listen.getStatus()
+  } catch (error) {
+    await releaseAbandonedBoostTransaction(intentId, meeting)
+    throw error
   }
-
-  const ready = await activateDirectBoostForCurrentMeeting(intentGeneration, intentId)
-  if (intentGeneration !== meetingModeIntentGeneration) throw new Error('boost_superseded')
-  if (!ready) {
-    bumpMeetingModeIntentGeneration()
-    await applyProcessingMode('local')
-    publishProcessingState(localProcessing(
-      { kind: 'unavailable', reason: 'verification_failed', retry: 'manual' },
-      meetingScopeNow(), 'active'
-    ))
-    throw new Error('boost_unavailable')
-  }
-  return listen.getStatus()
 }
 
 /** Collaborators UiIpcRegistry binds at module init (see index.ts). */

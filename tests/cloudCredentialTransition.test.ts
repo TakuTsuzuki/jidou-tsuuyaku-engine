@@ -139,4 +139,48 @@ describe('APIキー保存後のクラウド切替', () => {
     expect(fetch).toHaveBeenCalledTimes(2)
     monitor.stop()
   })
+  // AP-90: `checking` は presentation 上 boostBusy=true(クラウドボタン無効+待機カーソル)。
+  // 入場判定がここで止まると、利用者には復帰操作が一つも残らない。
+  it('未判定のcheckingはUI上busy(操作不能)であることを前提に、入場判定は必ず終端する', async () => {
+    expect(processingPresentation(localProcessing({ kind: 'checking' })).boostBusy).toBe(true)
+
+    process.env.OPENAI_API_KEY = 'sk-test'
+    let finish!: (value: { ok: boolean; status: number }) => void
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(resolve => { finish = resolve })))
+    const monitor = new CloudHealthMonitor()
+    monitor.start()
+
+    const resolved = monitor.resolveEntry()
+    expect(monitor.boostEntry().kind).toBe('checking')
+    finish({ ok: true, status: 200 })
+
+    await expect(resolved).resolves.toMatchObject({ kind: 'ready' })
+    monitor.stop()
+  })
+
+  it('監視ループが動いていなくても、入場判定はprobe結果まで到達する', async () => {
+    process.env.OPENAI_API_KEY = 'sk-test'
+    const fetch = vi.fn().mockResolvedValue({ ok: false, status: 401 })
+    vi.stubGlobal('fetch', fetch)
+    // start()前・stop()後(boot順序や終了直前)でも未判定のまま返さない
+    const monitor = new CloudHealthMonitor()
+
+    await expect(monitor.resolveEntry()).resolves.toMatchObject({
+      kind: 'action_required', action: 'configure_provider', cause: 'credential_rejected'
+    })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    monitor.stop()
+  })
+
+  it('キー未設定の入場判定は通信せずAPIキー設定を求める', async () => {
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    const monitor = new CloudHealthMonitor()
+
+    await expect(monitor.resolveEntry()).resolves.toMatchObject({
+      kind: 'action_required', action: 'configure_provider'
+    })
+    expect(fetch).not.toHaveBeenCalled()
+    monitor.stop()
+  })
 })

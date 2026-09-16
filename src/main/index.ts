@@ -163,6 +163,8 @@ app.on('before-quit', (e) => {
         await listen?.stop().catch(() => {})
         await commercialEdition?.relay?.stopMeeting().catch(() => {})
       }
+      // S72-1: 停止はノートを閉じないので、終了時にジャーナルを閉じる(再起動後は新規ノート)
+      await listen?.closeNote().catch(() => {})
       commercialEdition?.relay?.dispose()
       // S33-4a: マイク取込セッションの区間制御を畳む(feed本体はstopTrackedSessionsが安全網)
       audio.mic?.dispose()

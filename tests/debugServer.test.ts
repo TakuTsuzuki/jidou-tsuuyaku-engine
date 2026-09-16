@@ -300,7 +300,9 @@ describe('S9 E2Eセルフチェック境界', () => {
     })
   })
 
-  it('S9-3: PCMを1600バイトずつ注入しfinalize時は1秒の無音を追加する', async () => {
+  // AP-91: 無音の長さはApple SpeechAnalyzerの終端判定に足りる必要がある(実測: 1〜5秒では
+  // 確定せず、10秒で確定)。1秒へ戻すとV2/V5/V11が再び「確定が出ない」で赤になる。
+  it('S9-3: PCMを1600バイトずつ注入しfinalize時は10秒の無音を追加する', async () => {
     const { listen, speak } = fixtures()
     const pcm = Buffer.alloc(3201, 7)
 
@@ -309,7 +311,7 @@ describe('S9 E2Eセルフチェック境界', () => {
       1600,
       1600,
       1,
-      ...Array(20).fill(1600)
+      ...Array(200).fill(1600)
     ])
 
     await dispatchDebugRequest('POST', new URL('http://127.0.0.1/inject/mic'), pcm.subarray(0, 1600), listen, speak, 0)

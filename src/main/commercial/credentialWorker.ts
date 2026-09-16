@@ -1,8 +1,10 @@
-import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, safeStorage } from 'electron'
+import { isExactCredentialWorkerParent, parentExecutablePath } from '../credentialWorkerParent'
 import { parseCredentialWorkerRequest, validCommercialStoredTokens } from './credentialHydration'
+
+export { isExactCredentialWorkerParent } from '../credentialWorkerParent'
 
 export const COMMERCIAL_CREDENTIAL_WORKER_FLAG = '--jido-commercial-credential-worker'
 
@@ -11,23 +13,6 @@ export function isCommercialCredentialWorkerInvocation(argv = process.argv): boo
 }
 
 export const isCredentialWorkerInvocation = isCommercialCredentialWorkerInvocation
-
-export function isExactCredentialWorkerParent(parentExecutable: string, ownExecutable: string): boolean {
-  if (!parentExecutable || !ownExecutable) return false
-  try {
-    return realpathSync(parentExecutable) === realpathSync(ownExecutable)
-  } catch {
-    return parentExecutable === ownExecutable
-  }
-}
-
-function parentExecutablePath(parentPid = process.ppid): string {
-  const output = execFileSync('/usr/sbin/lsof', [
-    '-a', '-p', String(parentPid), '-d', 'txt', '-Fn'
-  ], { encoding: 'utf8', maxBuffer: 32_768 })
-  const paths = output.split('\n').filter((line) => line.startsWith('n')).map((line) => line.slice(1))
-  return paths[0] ?? ''
-}
 
 function response(tokens: unknown): string {
   return JSON.stringify({ ok: true, tokens: validCommercialStoredTokens(tokens) ? tokens : null })

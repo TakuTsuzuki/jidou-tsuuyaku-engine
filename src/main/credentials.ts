@@ -9,6 +9,7 @@
 let storedOpenAiApiKey: string | null = null
 let relayConfigured = false
 let storedCredentialRevision = 0
+let credentialAccessBlocked = false
 
 function normalized(value: string | undefined | null): string | null {
   const trimmed = value?.trim()
@@ -19,6 +20,7 @@ function normalized(value: string | undefined | null): string | null {
 export function setStoredOpenAiApiKey(value: string): void {
   storedOpenAiApiKey = normalized(value)
   storedCredentialRevision++
+  credentialAccessBlocked = false
 }
 
 /**
@@ -32,6 +34,19 @@ export function getStoredOpenAiApiKey(): string | null {
 /** Personal credential workerの後着結果を、明示保存より古い世代として棄却する。 */
 export function getStoredOpenAiCredentialRevision(): number {
   return storedCredentialRevision
+}
+
+/**
+ * S66-5(AP-91): 「保存済みキーをOSから読み出せなかった」事実。未設定(missing)と混ぜない。
+ * 読み出し成功・キー保存・キー削除で必ず解除する。
+ */
+export function setOpenAiCredentialAccessBlocked(blocked: boolean): void {
+  credentialAccessBlocked = blocked
+}
+
+/** 保存済みキーが在るのに読めていない間だけ true。 */
+export function isOpenAiCredentialAccessBlocked(): boolean {
+  return !relayConfigured && credentialAccessBlocked && storedOpenAiApiKey === null
 }
 
 /** edition bootstrapがrelay構成の有無を一度だけ配線する。 */

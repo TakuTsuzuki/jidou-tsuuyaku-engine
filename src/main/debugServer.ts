@@ -86,8 +86,17 @@ interface DebugServerOptions {
 
 export const DEBUG_SERVER_HOST = '127.0.0.1'
 export const DEBUG_SERVER_PORT = 8299
-/** finalize時に付ける1秒の無音(発話終端をSTTに確定させる) */
-const FINALIZE_SILENCE_BYTES = PCM_SAMPLE_RATE * 2
+/**
+ * finalize時に付ける無音(発話終端をSTTに確定させる)。
+ *
+ * S62/AP-91: Apple SpeechAnalyzerの終端判定は「解析器へ届く音声クロック」で進む。
+ * 注入E2Eは実タップと違いバースト供給後に給餌が止まるため、旧値(1秒)では発話が
+ * 開いたままになり、次の注入かsession停止まで確定が出なかった(実測: 3秒・5秒でも
+ * 確定せず、10秒で約5秒後に確定)。Whisper時代はこの1秒で確定していたためAppleへの
+ * 移行後にV2/V5/V11が赤のまま放置されていた。
+ */
+const FINALIZE_SILENCE_SECONDS = 10
+const FINALIZE_SILENCE_BYTES = PCM_SAMPLE_RATE * 2 * FINALIZE_SILENCE_SECONDS
 const MAX_BODY_BYTES = 64 * 1024 * 1024
 
 /**
