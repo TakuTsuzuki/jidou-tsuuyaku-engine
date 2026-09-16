@@ -44,6 +44,7 @@ import {
 } from '@shared/processingState'
 import {
   ProcessingStateOwner,
+  type CloudEffectToken,
   type LeaveCleanupToken
 } from '../processingStateOwner'
 import type { RelayCloudAttemptEpoch } from '@shared/languageProfile'
@@ -118,7 +119,9 @@ let creditExpiryNotificationDedupe: CreditExpiryNotificationDedupeStore | null =
 export function recoverPurchaseSingleFlight(): Promise<void> {
   if (!commercialEdition) return Promise.resolve()
   if (purchaseRecoveryFlight) return purchaseRecoveryFlight
-  purchaseRecoveryStartedAt = Date.now()
+  // AP-94 (C-6): `recovery_pending`(=Boost 活性化を 15 秒拒む)は購入試行の復旧にだけ紐づける。
+  // 汎用のアカウント再取得(window focus / 会議開始)まで含めると、飛行と重なった活性化が偽失敗する。
+  purchaseRecoveryStartedAt = commercialEdition.hasPendingPurchase?.() === true ? Date.now() : null
   purchaseRecoveryFlight = commercialEdition.recoverPurchase().finally(() => {
     purchaseRecoveryFlight = null
     purchaseRecoveryStartedAt = null
@@ -880,9 +883,20 @@ export function bootCloudAuthority(): void {
         onCloudAvailability(state.available)
         if (state.available && relayWasUnavailable) relayWasUnavailable = false
       },
-      onCloudLaneStopped: (reason) => {
+      onCloudLaneStopped: (reason, retry = 'none') => {
         cancelCommercialMinutesRecovery()
-        publishBoostDegraded(relayReasonToBoostDegraded(reason))
+        const degradedReason = relayReasonToBoostDegraded(reason)
+        const current = processingSnapshot()
+        if (retry === 'none' && boostSelected(current) &&
+          current.kind !== 'boost_leaving' && current.kind !== 'boost_admitting') {
+          // AP-94 (C-3): relay 側に再試行 timer が無い停止(session_ended:stop / owner 拒否 / protocol_error /
+          // local backpressure)を「自動回復中」と投影しない。利用者操作(再接続)で再入場する縮退として公開する。
+          publishProcessingState(degradeBoost(current, degradedReason, {
+            lanes: listen.processingLaneSnapshot(), recovery: 'after_user_action'
+          }))
+        } else {
+          publishBoostDegraded(degradedReason)
+        }
         if (speak.phaseNow() === 'live') {
           // S52-5(v2): Boost本体の復帰と、相手への音声送出再開は分ける。
           // reasonにかかわらず同時通訳は明示ONまで停止を保つ。
@@ -913,7 +927,7 @@ export function bootCloudAuthority(): void {
             token,
             relay.currentCloudAttempt()?.activeEpoch ?? null
           )) {
-            await applyProcessingModeAtBoundary('local', { suppressSuccess: true })
+            await abandonRelayReadyTransition(token)
             return false
           }
           const current = processingSnapshot()
@@ -925,7 +939,7 @@ export function bootCloudAuthority(): void {
             : current
           const lanes = listen.processingLaneSnapshot()
           if (!relayCoreLanesReady(lanes)) {
-            await applyProcessingModeAtBoundary('local', { suppressSuccess: true })
+            await abandonRelayReadyTransition(token)
             return false
           }
           if (starting.kind === 'boost_starting') {
@@ -951,7 +965,7 @@ export function bootCloudAuthority(): void {
             accepted.scope.meetingId === token.meetingId &&
             accepted.intentId === token.intentId
           if (!committed) {
-            await applyProcessingModeAtBoundary('local', { suppressSuccess: true })
+            await abandonRelayReadyTransition(token)
           }
           return committed
         })()
@@ -982,6 +996,21 @@ export function bootCloudAuthority(): void {
     // BYOK/cloud-health state. Keep every cloud lane visibly and operationally off.
     onCloudAvailability(false)
   }
+}
+
+/**
+ * AP-94 (C-2): relay ready を受理できなかったときの終端。旧実装の `applyProcessingModeAtBoundary('local')`
+ * は attempt を strict revoke し、recovery 経路(利用枠回復・再接続)では誰も終端状態を公開しなかった。
+ * attempt は残して relay 側の再試行/再入場に任せ、provider は Local へ、処理状態は理由+「再接続」で公開する。
+ */
+async function abandonRelayReadyTransition(token: CloudEffectToken): Promise<void> {
+  await applyProcessingMode('local', { suppressSuccess: true }).catch(() => undefined)
+  if (!boostIntentStillOwnsResult(token.meetingGeneration, token.intentId)) return
+  const current = processingSnapshot()
+  if (current.kind !== 'boost_starting' && current.kind !== 'boost_active' && current.kind !== 'boost_degraded') return
+  publishProcessingState(degradeBoost(current, 'connection_failed', {
+    lanes: listen.processingLaneSnapshot(), recovery: 'after_user_action'
+  }))
 }
 
 /**
@@ -1038,6 +1067,13 @@ export async function setMeetingProcessingMode(value: unknown): Promise<AppStatu
     cancelCommercialMinutesRecovery()
     const previous = processingSnapshot()
     if (previous.kind === 'local') return listen.getStatus()
+    if (previous.kind === 'boost_leaving' && previous.cause === 'authority_lost' &&
+      previous.cleanup === 'retry_required' && commercialEdition?.retryAccountCleanup) {
+      // AP-94 (C-9): 認可失効の後始末失敗は account 側の logout を再実行する。
+      // 完了は account_invalidated event が leave_cleanup_completed として公開する(owner の takeover 規則)。
+      await commercialEdition.retryAccountCleanup()
+      return listen.getStatus()
+    }
     const intentGeneration = bumpMeetingModeIntentGeneration()
     let leaveToken: LeaveCleanupToken | null = null
     simultaneousIntent.requestOff()

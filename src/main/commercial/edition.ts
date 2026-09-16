@@ -153,6 +153,8 @@ export async function requestCommercialAccountDeletion(
 }
 
 /** T98: the only edition-neutral bootstrap bridge into Commercial main code. */
+const BOOST_ENTRY_DEADLINE_MS = 10_000
+
 export function createCommercialEdition(dependencies: CommercialEditionDependencies = {
   currentLanguageCloudAttempt: () => null
 }): EditionRuntime {
@@ -294,10 +296,27 @@ export function createCommercialEdition(dependencies: CommercialEditionDependenc
   controller.setAuthorityLostHandler(async (_reason, generation) => {
     await logoutResources(generation)
   })
+  // AP-94 (C-7): 入場判定の fetch は無期限にしない(undici 既定 ~300s の間 boost_admitting=busy が残る)。
+  const boundedEntryCall = async <T>(operation: Promise<T>): Promise<T> => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      return await Promise.race([
+        operation,
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(() => reject(new Error('boost_entry_deadline_exceeded')), BOOST_ENTRY_DEADLINE_MS)
+          timer.unref?.()
+        })
+      ])
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
+  }
   return {
     relay,
     managedLlm,
     authorityGeneration: () => controller.authorityGeneration(),
+    retryAccountCleanup: () => logoutResources().then(() => undefined),
+    hasPendingPurchase: () => purchase.hasPendingAttempt(),
     async resolveBoostEntry(): Promise<BoostEntry> {
       // Preview is an effect-zero, internally coherent Commercial fixture.
       // Reading the uninstalled production controller here leaves auth in
@@ -308,13 +327,23 @@ export function createCommercialEdition(dependencies: CommercialEditionDependenc
         return { kind: 'checking' }
       }
       if (!auth.signedIn) return { kind: 'action_required', action: 'login' }
-      const consents = uiPreviewFixture
-        ? { ok: true as const, value: [] }
-        : await controller.consents()
+      let consents: Awaited<ReturnType<typeof controller.consents>>
+      try {
+        consents = uiPreviewFixture
+          ? { ok: true as const, value: [] }
+          : await boundedEntryCall(controller.consents())
+      } catch {
+        return { kind: 'unavailable', reason: 'verification_failed', retry: 'manual' }
+      }
       if (!consents.ok) return boostEntryFromCommercialError(consents.code)
       const consentEntry = boostEntryFromConsents(consents.value)
       if (consentEntry) return consentEntry
-      const result = uiPreviewFixture ? previewQuota() : await controller.quota()
+      let result: Awaited<ReturnType<typeof controller.quota>>
+      try {
+        result = uiPreviewFixture ? previewQuota() : await boundedEntryCall(controller.quota())
+      } catch {
+        return { kind: 'unavailable', reason: 'verification_failed', retry: 'manual' }
+      }
       if (!result.ok) return boostEntryFromCommercialError(result.code)
       const quota = result.value
       const seconds = quota.estimatedSecondsByMode.listen

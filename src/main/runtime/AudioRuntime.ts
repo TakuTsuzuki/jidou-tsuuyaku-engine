@@ -43,6 +43,7 @@ import { createMeetingSimultaneousHandler } from '../meetingProcessingMode'
 import {
   boostIntentIsCurrent,
   degradeBoost,
+  type BoostDegradedReason,
   localProcessing,
   startBoost,
   withBoostAllowance,
@@ -723,13 +724,19 @@ export const startListening = async (): Promise<unknown> => {
             bumpMeetingModeIntentGeneration()
             publishProcessingState(localProcessing(entry, meetingScopeNow(), 'active'))
           } else {
-            publishProcessingState(degradeBoost(
-              beforeStart,
-              entry.kind === 'action_required' && entry.action === 'add_time'
-                ? 'quota_exhausted'
-                : 'service_unavailable',
-              { scope, meeting: 'active' }
-            ))
+            // AP-94 (C-4): 理由を落とさず写像する。consent/support は利用者操作でしか解けない。
+            // relay 構成で attempt が一度も作られない縮退は自動回復が無いので「再接続」で再入場させる。
+            const reason: BoostDegradedReason = entry.kind === 'action_required' && entry.action === 'add_time'
+              ? 'quota_exhausted'
+              : entry.kind === 'action_required' && entry.action === 'accept_consent'
+                ? 'consent_required'
+                : entry.kind === 'action_required' && entry.action === 'contact_support'
+                  ? 'account_blocked'
+                  : 'service_unavailable'
+            publishProcessingState(degradeBoost(beforeStart, reason, {
+              scope, meeting: 'active',
+              ...(relay && reason === 'service_unavailable' ? { recovery: 'after_user_action' as const } : {})
+            }))
           }
           return listen.getStatus()
         }

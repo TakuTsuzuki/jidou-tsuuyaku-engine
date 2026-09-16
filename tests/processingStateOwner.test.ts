@@ -68,6 +68,18 @@ describe('ProcessingStateOwner cloud effect fencing', () => {
     expect(blockedOwner.captureCloudEffect(5)).toBeNull()
   })
 
+  it('AP-94 (F10): 縮退中の recovery は後続の cloud_degraded で緩めない', () => {
+    const owner = new ProcessingStateOwner(activateBoost(startingState()), vi.fn())
+    owner.dispatch({ type: 'cloud_degraded', reason: 'quota_exhausted' })
+    expect(owner.snapshot()).toMatchObject({ kind: 'boost_degraded', reason: 'quota_exhausted', recovery: 'after_user_action' })
+    // relay 断の connection_failed(既定 automatic_bounded)が来ても「利用者操作が必要」を維持する
+    owner.dispatch({ type: 'cloud_degraded', reason: 'connection_failed' })
+    expect(owner.snapshot()).toMatchObject({ kind: 'boost_degraded', reason: 'connection_failed', recovery: 'after_user_action' })
+    // 逆向き(厳しくなる)は通す
+    owner.dispatch({ type: 'cloud_degraded', reason: 'account_blocked' })
+    expect(owner.snapshot()).toMatchObject({ kind: 'boost_degraded', reason: 'account_blocked', recovery: 'none' })
+  })
+
   it('Local cleanup失敗だけはleaving内の再試行状態へ進め、cloud復活は拒否し続ける', () => {
     const owner = new ProcessingStateOwner(startingState(), vi.fn())
     owner.dispatch({

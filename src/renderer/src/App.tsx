@@ -614,6 +614,9 @@ function AppContent(): React.JSX.Element {
 
   const closeBilling = useCallback(() => {
     const restoreSettings = settingsSuspended
+    // AP-94 (C-8): Boost 起点の課金 sheet を操作なしで閉じたら、再開意図も捨てる(後日の入金・同意で
+    // 利用者の押下なしに Boost が始まる経路を残さない)。resume effect 内の close は intent を先に読んでいる。
+    if (billingOriginRef.current === 'boost') boostResumeIntentRef.current = null
     dispatchBilling({ type: 'SURFACE_CLOSED' })
     setSettingsSuspended(false)
     if (restoreSettings) {
@@ -874,7 +877,10 @@ function AppContent(): React.JSX.Element {
         boostResumeIntentRef.current = null
         return
       }
-      if (checked.processingState.entry.kind !== 'ready') return
+      if (checked.processingState.entry.kind !== 'ready') {
+        boostResumeIntentRef.current = null // AP-94 (C-8): 解けなかった意図は残さない
+        return
+      }
       if (billingStateRef.current.surface !== 'closed') closeBilling()
       if (showSettings) setShowSettings(false)
       await routeBoostEntry(checked, pending.intent)
@@ -1357,6 +1363,7 @@ function AppContent(): React.JSX.Element {
           onOpenTipJar={() => setTipJarOpen(true)}
           onOpenPowerUp={() => setPowerUpOpen(true)}
           onClose={() => {
+            boostResumeIntentRef.current = null // AP-94 (C-8): 同意/ログインせずに閉じたら再開意図も捨てる
             setShowSettings(false)
             setTimeout(() => {
               const origin = settingsReturnFocusRef.current

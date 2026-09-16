@@ -381,7 +381,22 @@ export class LanguageController {
   markCloudReady(activeEpoch: number): boolean {
     const pending = this.state.pending
     const attempt = this.state.cloudAttempt
-    if (!pending || !attempt || attempt.activeEpoch !== activeEpoch || pending.activeEpoch !== activeEpoch) return false
+    if (!attempt || attempt.activeEpoch !== activeEpoch) return false
+    if (!pending) {
+      // AP-94 (C-1): commit 済 epoch への relay 再入場(利用枠回復・degraded(recovered)・接続再試行)。
+      // pending は commit で消えているので、committed と attempt の epoch 一致で受理する。
+      // 拒否し続けると relay は client.stop()+degrade を繰り返し、同一 generation の Boost 復帰(S61-2)が成立しない。
+      if (this.state.committed?.activeEpoch !== activeEpoch) return false
+      this.state = {
+        ...this.state,
+        cloudApplied: attempt,
+        cloudApplication: { kind: 'applied' },
+        phase: 'stable',
+        pendingMessage: null
+      }
+      return true
+    }
+    if (pending.activeEpoch !== activeEpoch) return false
     if (pending.applications.local.kind === 'required' && this.state.localApplied?.activeEpoch !== activeEpoch) return false
     this.state = { ...this.state, cloudApplied: attempt, cloudApplication: { kind: 'applied' } }
     this.commitPending(pending)

@@ -21,6 +21,13 @@ export type ProcessingStateEvent =
       readonly state: Extract<MeetingProcessingState, { kind: 'local' }>
     }
 
+const RECOVERY_RANK = { automatic_bounded: 0, next_meeting: 1, after_user_action: 2, none: 3 } as const
+function recoveryRank(
+  recovery: Extract<MeetingProcessingState, { kind: 'boost_degraded' }>['recovery']
+): number {
+  return RECOVERY_RANK[recovery]
+}
+
 export interface LeaveCleanupToken {
   readonly stateRevision: number
   readonly meetingGeneration: number
@@ -67,9 +74,16 @@ export class ProcessingStateOwner {
       case 'entry_resolved':
         next = withBoostEntry(this.current, event.entry)
         break
-      case 'cloud_degraded':
-        next = degradeBoost(this.current, event.reason)
+      case 'cloud_degraded': {
+        const degraded = degradeBoost(this.current, event.reason)
+        // AP-94 (F10): 既に縮退中なら recovery を後続理由で緩めない(none > after_user_action > next_meeting > automatic_bounded)。
+        // 緩めると「利用者操作が必要」な縮退が relay 断の connection_failed で「自動回復中」に化ける。
+        next = degraded.kind === 'boost_degraded' && this.current.kind === 'boost_degraded' &&
+          recoveryRank(this.current.recovery) > recoveryRank(degraded.recovery)
+          ? { ...degraded, recovery: this.current.recovery }
+          : degraded
         break
+      }
       case 'leave_cleanup_failed':
         next = this.authorizesLeaveCleanup(event.token)
           ? markLeavingBoostRetryRequired(this.current)

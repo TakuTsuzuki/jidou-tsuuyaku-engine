@@ -41,7 +41,8 @@ export interface CommercialRelayHooks {
   onMessage(message: string): void
   onUiEvent(event: CommercialRelayUiEvent): void
   onAvailability(state: CloudRelayAvailabilityState): void
-  onCloudLaneStopped(reason: CloudRelayUnavailableReason): void
+  /** `retry`: relay 側に自動再試行(timer/再接続/server recovered)が有るか。無ければ利用者操作で再入場する(AP-94 C-3)。 */
+  onCloudLaneStopped(reason: CloudRelayUnavailableReason, retry?: 'automatic' | 'none'): void
   /** Accepts a transport-ready attempt only after processing SSoT commits it. */
   onCloudAttemptReady?(activeEpoch: number): boolean | Promise<boolean>
   onCloudAttemptFailed?(activeEpoch: number, reason: CloudRelayUnavailableReason, retryable: boolean): void
@@ -93,6 +94,10 @@ export interface EditionRuntime {
   resolveBoostEntry?(): Promise<BoostEntry>
   /** Monotonic account authority epoch used to fence cloud effects. */
   authorityGeneration?(): number
+  /** AP-94 (C-9): 認可失効の後始末(logout)を利用者操作で再実行する。Commercial のみ。 */
+  retryAccountCleanup?(): Promise<void>
+  /** AP-94 (C-6): 復旧待ちの購入試行が存在するか。Commercial のみ。 */
+  hasPendingPurchase?(): boolean
   setBillingEventSink(sink: (event:
     | { type: 'purchase_status'; purchase: unknown }
     | { type: 'money_snapshot'; money: MoneySnapshot }

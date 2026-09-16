@@ -685,6 +685,11 @@ export class CommercialPurchaseCoordinator {
     return this.dependencies.saleAllowed()
   }
 
+  /** AP-94 (C-6): 復旧待ちの購入試行が存在するか(recovery_pending の根拠)。 */
+  hasPendingAttempt(): boolean {
+    return this.currentAttempt() !== null
+  }
+
   private currentAttempt(): PersistedPurchaseAttempt | null {
     const accountBinding = this.dependencies.accountBinding()
     return accountBinding ? this.dependencies.store.read(accountBinding) : null

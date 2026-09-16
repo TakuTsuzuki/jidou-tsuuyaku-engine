@@ -672,6 +672,54 @@ describe('AP-94 状態機械の配線監査(2026-09-16): busy/保留状態は全
     expect(speak.slice(setState, setState + 2500)).toMatch(/if \(s\.phase === 'idle' && this\.liveLanguageDrainResolver\) \{\s+const resolve = this\.liveLanguageDrainResolver\s+this\.liveLanguageDrainResolver = null\s+resolve\(\)/u)
   })
 
+  it('Commercial C-2: relay ready を受理できない枝は attempt を残し、理由+再接続の縮退を公開する', () => {
+    const billing = read('src/main/runtime/BillingRuntime.ts')
+    const start = billing.indexOf('onCloudAttemptReady: (activeEpoch) => {')
+    const end = billing.indexOf('return cloudReadyTransition', start)
+    const block = billing.slice(start, end)
+    expect(block).not.toContain("applyProcessingModeAtBoundary('local'")
+    expect((block.match(/await abandonRelayReadyTransition\(token\)/g) ?? []).length).toBe(3)
+    expect(billing).toMatch(/async function abandonRelayReadyTransition\(token: CloudEffectToken\)[\s\S]{0,600}recovery: 'after_user_action'/u)
+  })
+
+  it('Commercial C-3: relay 側に再試行が無い lane 停止は「自動回復中」と投影しない', () => {
+    const billing = read('src/main/runtime/BillingRuntime.ts')
+    expect(billing).toContain("onCloudLaneStopped: (reason, retry = 'none') => {")
+    expect(billing).toMatch(/if \(retry === 'none' && boostSelected\(current\)[\s\S]{0,400}recovery: 'after_user_action'/u)
+    const coordinator = read('src/main/commercial/relay/coordinator.ts')
+    expect(coordinator).toContain("private degrade(reason: RelayUnavailableReason, retry: 'automatic' | 'none' = 'none')")
+    expect(coordinator).toContain("this.hooks.onCloudLaneStopped(reason, retryPolicy)")
+  })
+
+  it('Commercial C-4: 会議開始時の入場理由を落とさない(consent/support/relay の service_unavailable)', () => {
+    const audio = read('src/main/runtime/AudioRuntime.ts')
+    expect(audio).toMatch(/entry\.action === 'accept_consent'\s*\?\s*'consent_required'/u)
+    expect(audio).toMatch(/entry\.action === 'contact_support'\s*\?\s*'account_blocked'/u)
+    expect(audio).toContain("relay && reason === 'service_unavailable' ? { recovery: 'after_user_action' as const } : {}")
+  })
+
+  it('Commercial C-6/C-9: recovery_pending は購入試行がある時だけ、authority_lost の再試行は logout を再実行', () => {
+    const billing = read('src/main/runtime/BillingRuntime.ts')
+    expect(billing).toContain("purchaseRecoveryStartedAt = commercialEdition.hasPendingPurchase?.() === true ? Date.now() : null")
+    expect(billing).toMatch(/previous\.cause === 'authority_lost' &&\s+previous\.cleanup === 'retry_required' && commercialEdition\?\.retryAccountCleanup\)[\s\S]{0,300}await commercialEdition\.retryAccountCleanup\(\)/u)
+    const edition = read('src/main/commercial/edition.ts')
+    expect(edition).toContain('retryAccountCleanup: () => logoutResources().then(() => undefined)')
+    expect(edition).toContain('hasPendingPurchase: () => purchase.hasPendingAttempt()')
+  })
+
+  it('Commercial C-7: 入場判定の consents/quota fetch は有界', () => {
+    const edition = read('src/main/commercial/edition.ts')
+    expect(edition).toContain('const BOOST_ENTRY_DEADLINE_MS = 10_000')
+    expect((edition.match(/await boundedEntryCall\(controller\.(consents|quota)\(\)\)/g) ?? []).length).toBe(2)
+  })
+
+  it('Commercial C-8: Boost 起点の再開意図は sheet/設定を閉じたら捨てる', () => {
+    const app = read('src/renderer/src/App.tsx')
+    expect(app).toMatch(/const closeBilling = useCallback\(\(\) => \{[\s\S]{0,400}if \(billingOriginRef\.current === 'boost'\) boostResumeIntentRef\.current = null/u)
+    expect(app).toMatch(/onClose=\{\(\) => \{\s+boostResumeIntentRef\.current = null/u)
+    expect(app).toMatch(/if \(checked\.processingState\.entry\.kind !== 'ready'\) \{\s+boostResumeIntentRef\.current = null/u)
+  })
+
   it('renderer の「新しいノート」は拒否を無言にしない', () => {
     const app = read('src/renderer/src/App.tsx')
     expect(app).toMatch(/try \{\s+await window\.cockpit\?\.threadReset\(\)\s+\} catch \{/u)

@@ -115,6 +115,32 @@ describe('T104 Phase B: LanguageController', () => {
     expect(await readFile(join(dir, 'language-settings.json'), 'utf8')).toContain('keep-me')
   })
 
+  it('AP-94 (C-1): commit 済 epoch へ relay が再入場したら受理する(retryable 縮退からの回復)', () => {
+    const controller = new LanguageController(repository(), catalogFixture)
+    controller.finishHydration({ kind: 'ready', profile: readyProfile() })
+    const selection = createApplicationSelection(
+      { myLanguage: 'ja', meetingLanguage: 'en' },
+      'listen',
+      'relay',
+      { local: true, cloud: 'relay' },
+      catalogFixture
+    )
+    const generation = controller.requestSelection(selection)
+    expect(controller.markLocalApplied(generation)).toBe(true)
+    const attempt = controller.authorizeCloudAttempt(generation)!
+    expect(controller.markCloudReady(attempt.activeEpoch)).toBe(true)
+    expect(controller.snapshot.pending).toBeNull()
+    // relay 断(retryable): attempt は保持、pending は commit 済で無い
+    expect(controller.markCloudFailure(attempt.activeEpoch, 'connection_failed', true)).toBe(true)
+    expect(controller.snapshot).toMatchObject({ phase: 'degraded', cloudApplication: { kind: 'degraded', retryable: true } })
+    // 再接続 ready。旧実装は pending 必須で常に false → relay が client.stop()+degrade を繰り返し、
+    // 同一 generation の Boost 復帰(S61-2)が成立しなかった
+    expect(controller.markCloudReady(attempt.activeEpoch)).toBe(true)
+    expect(controller.snapshot).toMatchObject({ phase: 'stable', cloudApplication: { kind: 'applied' }, pendingMessage: null })
+    // 別 epoch の ready は受理しない
+    expect(controller.markCloudReady(attempt.activeEpoch + 1)).toBe(false)
+  })
+
   it('S11-6/S11-7 joins local and cloud facts only when the complete EpochPair is current', () => {
     const controller = new LanguageController(repository(), catalogFixture)
     controller.finishHydration({ kind: 'ready', profile: readyProfile() })

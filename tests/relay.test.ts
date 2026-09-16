@@ -1269,7 +1269,7 @@ describe('S11-6/S11-7 relay activeEpoch transaction', () => {
     expect(fixture.clients[0]!.stopped).toBe(true)
     expect(fixture.clients[0]!.audio).toHaveLength(1)
     expect(fixture.availability.at(-1)).toEqual({ available: false, reason: 'quota_exhausted' })
-    expect(fixture.cloudLaneStopped).toHaveBeenCalledWith('quota_exhausted')
+    expect(fixture.cloudLaneStopped).toHaveBeenCalledWith('quota_exhausted', 'automatic')
 
     await vi.advanceTimersByTimeAsync(30_000)
     expect(fixture.starts).toHaveLength(2)
@@ -1286,7 +1286,8 @@ describe('S11-6/S11-7 relay activeEpoch transaction', () => {
 
     expect(fixture.starts).toHaveLength(1)
     expect(fixture.availability.at(-1)).toEqual({ available: false, reason: 'forbidden' })
-    expect(fixture.cloudLaneStopped).toHaveBeenCalledWith('forbidden')
+    // AP-94 (C-3): forbidden は再試行 timer が無い=利用者操作で再入場
+    expect(fixture.cloudLaneStopped).toHaveBeenCalledWith('forbidden', 'none')
   })
 
   it('old epoch PCMはnew ready clientへ送らず、AudioJournalと別ownerのlocal gapを1回だけ上げる', async () => {
@@ -1557,7 +1558,8 @@ describe('S66-3 AsyncAPI degraded: 上限/予約失敗は入場後blockerへ、r
     // The logical session stays alive: reserved runway keeps flowing server-side.
     expect(fixture.clients[0]!.stopped).toBe(false)
     expect(fixture.availability.at(-1)).toEqual({ available: false, reason })
-    expect(fixture.cloudLaneStopped).toHaveBeenCalledWith(reason)
+    // AP-94 (C-3): server degraded は recovered を server が出す=automatic
+    expect(fixture.cloudLaneStopped).toHaveBeenCalledWith(reason, 'automatic')
     expect(fixture.failedEpochs.at(-1)).toEqual({ activeEpoch: 1, retryable: true })
     // The lane is told to fail over (S61 on-device fallback); audio after that is not sent to relay.
     expect(onError).toHaveBeenCalledTimes(1)

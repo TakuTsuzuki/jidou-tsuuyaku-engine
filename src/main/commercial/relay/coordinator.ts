@@ -302,7 +302,7 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
     this.client?.stop()
     this.queuedAudio.clear()
     this.queuedFlush.length = 0
-    this.degrade(reason)
+    this.degrade(reason, reason === 'quota_exhausted' ? 'automatic' : 'none')
     // A quota fact retains the selected attempt and uses the same bounded
     // cadence/credited wake as relay-originated exhaustion. Forbidden is a
     // terminal account-policy fact; its caller performs strict cleanup.
@@ -478,8 +478,8 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
         if (this.meetingId !== meetingId || !sameCloudAttempt(this.cloudAttempt, attempt)) return false
         const reason = this.httpReason(error)
         const recoveringQuota = this.state.reason === 'quota_exhausted'
-        this.degrade(reason)
         const retry = decideRelaySessionRetry(reason)
+        this.degrade(reason, retry === 'connection' || retry === 'quota' ? 'automatic' : 'none')
         if (retry === 'connection' && recoveringQuota) this.scheduleQuotaRetry()
         else if (retry === 'connection') this.scheduleSessionRetry()
         else if (retry === 'quota') this.scheduleQuotaRetry()
@@ -743,7 +743,7 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
       case 'quota_exhausted':
         this.hooks.onUiEvent({ type: 'quota_exhausted' })
         this.client?.stop()
-        this.degrade('quota_exhausted')
+        this.degrade('quota_exhausted', 'automatic')
         this.scheduleQuotaRetry()
         return
       case 'session_ended':
@@ -754,12 +754,12 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
             return
           case 'quota_exhausted':
             this.client?.stop()
-            this.degrade('quota_exhausted')
+            this.degrade('quota_exhausted', 'automatic')
             this.scheduleQuotaRetry()
             return
           case 'retry_session':
             this.client?.stop()
-            this.degrade('connection_failed')
+            this.degrade('connection_failed', 'automatic')
             this.scheduleSessionRetry()
             return
           case 'stop':
@@ -783,7 +783,7 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
     this.hooks.onMessage(message)
   }
 
-  private degrade(reason: RelayUnavailableReason): void {
+  private degrade(reason: RelayUnavailableReason, retry: 'automatic' | 'none' = 'none'): void {
     // quota回復試行中の一時的な接続失敗は縮退理由を上書きしない。readyだけが回復させる。
     if (
       this.state.reason === 'quota_exhausted' &&
@@ -824,7 +824,9 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
     // Stop authorization follows reason transitions, not only the coarse
     // available→unavailable edge. A quota/policy stop that arrives during an
     // outage must still revoke an older connection auto-resume token.
-    if (wasAvailable || previousReason !== reason) this.hooks.onCloudLaneStopped(reason)
+    // AP-94 (C-3): 再試行の有無を hook へ渡す。SERVER_DEGRADED は server が recovered を出すので automatic。
+    const retryPolicy = SERVER_DEGRADED_REASONS.has(reason) ? 'automatic' : retry
+    if (wasAvailable || previousReason !== reason) this.hooks.onCloudLaneStopped(reason, retryPolicy)
   }
 
   private setAvailability(event: Parameters<typeof reduceRelayAvailability>[1]): void {
