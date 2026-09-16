@@ -2353,6 +2353,11 @@ export class ListenPipeline {
     ])
   }
 
+  /** 観測用(AP-94 scenario test): hold が run 境界を越えて残っていないか。 */
+  providerEffectsHeld(): boolean {
+    return this.providerEffectsBlockedUntilProcessingCommit
+  }
+
   /** Arm before provider refresh so translation/minutes cannot race STT setup. */
   holdProviderEffectsUntilProcessingCommit(): void {
     this.providerEffectsBlockedUntilProcessingCommit = true
