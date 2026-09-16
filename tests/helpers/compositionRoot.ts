@@ -11,6 +11,7 @@ export const COMPOSITION_ROOT_FILES = [
   'src/main/runtime/compositionState.ts',
   'src/main/runtime/UiIpcRegistry.ts',
   'src/main/runtime/BillingRuntime.ts',
+  'src/main/runtime/BoostRuntime.ts',
   'src/main/runtime/AudioRuntime.ts'
 ] as const
 

@@ -6,14 +6,16 @@ import { App } from '../src/renderer/src/App'
 import { LanguagePreferencesProvider } from '../src/renderer/src/language/LanguagePreferencesProvider'
 import { DEFAULT_SETTINGS, type AppStatus } from '../src/shared/types'
 import {
+  localProcessing,
+  meetingScope,
+  type BoostEntry
+} from '../src/shared/processingState'
+import {
   activateBoost,
   beginBoostAdmission,
   degradeBoost,
-  localProcessing,
-  meetingScope,
-  startBoost,
-  type BoostEntry
-} from '../src/shared/processingState'
+  startBoost
+} from './helpers/legacyProcessingTransitions'
 
 vi.mock('../src/renderer/src/components/language/SettingsLanguageEditor', () => ({
   SettingsLanguageEditor: () => <section data-language-shared-root="settings" />

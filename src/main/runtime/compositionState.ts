@@ -3,7 +3,6 @@ import type { BrowserWindow } from 'electron'
 import { app } from 'electron'
 import type { ProcessingMode, UiLanguage } from '@shared/types'
 import { resolveUiLanguage } from '@shared/uiLanguage'
-import { PendingMeetingModeTransition } from '../meetingProcessingMode'
 import { loadSettings } from '../settings'
 import type { ListenPipeline } from '../listen'
 import type { SpeakController } from '../speak'
@@ -102,20 +101,6 @@ export let localTranslationReadiness: LocalTranslationReadinessService
 export function setLocalTranslationReadiness(value: LocalTranslationReadinessService): void {
   localTranslationReadiness = value
 }
-
-/**
- * BILLING: meeting-mode intent generation. Every `++`/`+= 1` of the former
- * module variable goes through `bumpMeetingModeIntentGeneration()` (returns the
- * new value, exactly like the prefix increment it replaces).
- */
-export let meetingModeIntentGeneration = 0
-export function bumpMeetingModeIntentGeneration(): number {
-  meetingModeIntentGeneration += 1
-  return meetingModeIntentGeneration
-}
-
-/** BILLING: pending effective processing mode (S43-2). */
-export const pendingProcessingMode = new PendingMeetingModeTransition()
 
 export const languageUiParityRun =
   process.env.JIDO_E2E_UI_PARITY === '1' &&

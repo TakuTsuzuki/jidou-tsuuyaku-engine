@@ -6,11 +6,13 @@ import {
   type CloudHealthTimings
 } from '../src/shared/cloudHealth'
 import {
-  boostCanEnter,
   effectiveProcessingMode,
   localProcessing,
   processingPresentation
 } from '../src/shared/processingState'
+import {
+  boostCanEnter
+} from './helpers/legacyProcessingTransitions'
 
 const timings: CloudHealthTimings = {
   okIntervalMs: 30_000,

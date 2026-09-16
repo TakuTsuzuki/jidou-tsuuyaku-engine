@@ -67,8 +67,9 @@ import {
   bootCloudAuthority,
   bootCommercialEdition,
   bootProcessingStateOwner,
+  checkBoostEntry,
+  meetingStartedForBoost,
   processingSnapshot,
-  resolveBoostEntry,
   restoreDefaultProcessingMode,
   setMeetingProcessingMode
 } from '../../src/main/runtime/BillingRuntime'
@@ -81,9 +82,12 @@ const IDLE: CoreLaneSnapshot = { remoteStt: 'unavailable', myStt: 'unavailable',
 class FakeListen {
   status: AppStatus = { listening: false, processingState: localProcessing({ kind: 'checking' }) } as AppStatus
   restartFailures = 0
+  sttReady = true
   restartCalls: Array<{ forceLocal?: boolean; defer?: boolean }> = []
   messages: string[] = []
   getStatus(): AppStatus { return { ...this.status } }
+  getLangs(): { meetingLang: string; myLang: string } { return { meetingLang: 'en', myLang: 'ja' } }
+  setProcessingDegradedSink(): void { /* 事実の sink は runtime が登録する */ }
   setProcessingState(state: MeetingProcessingState): void { this.status = { ...this.status, processingState: state } }
   setBoostEntry(): void { /* owner 経由でのみ更新する(production と同じ) */ }
   setBoostDegraded(): void { /* 同上 */ }
@@ -96,17 +100,19 @@ class FakeListen {
     this.restartCalls.push({ forceLocal: options.forceLocal, defer: options.deferAudioUntilProcessingCommit })
     if (this.restartFailures > 0) {
       this.restartFailures -= 1
+      this.sttReady = false
       throw new Error('synthetic stt restart failure')
     }
+    this.sttReady = true
   }
   holdProviderEffectsUntilProcessingCommit(): void { /* noop */ }
   releaseProviderEffectsAfterProcessingCommit(): void { /* noop */ }
   processingLaneSnapshot(): CoreLaneSnapshot {
     if (!this.status.listening) return IDLE
-    const lane = harness.mode === 'cloud' ? 'cloud' : 'local'
-    return { remoteStt: lane, myStt: lane, translation: 'local', minutes: lane }
+    // S69-2: en/ja は Apple STT(端末内)。Boost で cloud になる必須 lane は議事録
+    return { remoteStt: 'local', myStt: 'local', translation: 'local', minutes: harness.mode === 'cloud' ? 'cloud' : 'local' }
   }
-  cloudCoreReady(): boolean { return this.status.listening && harness.mode === 'cloud' }
+  cloudCoreReady(): boolean { return this.status.listening && this.sttReady && harness.mode === 'cloud' }
 }
 
 const speak = {
@@ -138,8 +144,8 @@ beforeAll(() => {
   setLanguageRuntime(null)
   setPrepareFeatureStart(async () => true)
   setStoredOpenAiApiKey('sk-scenario')
-  bootProcessingStateOwner()
   bootCommercialEdition({ processingMode: 'local' } as never)
+  bootProcessingStateOwner()
   bootCloudAuthority()
 })
 
@@ -154,8 +160,10 @@ beforeEach(async () => {
   setStoredOpenAiApiKey('sk-scenario')
   setOpenAiCredentialAccessBlocked(false)
   bootProcessingStateOwner()
+  bootCloudAuthority() // hook は reconciler を作り直すたびに繋ぎ直す(cloudHealth.onChange は追記)
   getCloudHealth().refresh()
   await vi.waitFor(() => expect(getCloudHealth().isActive()).toBe(true))
+  await vi.waitFor(() => expect(snapshot().kind).toBe('local'))
 })
 
 afterEach(() => {
@@ -163,10 +171,9 @@ afterEach(() => {
 })
 
 /** 会議開始(startListen の boost_ready→startBoost 経路は AudioRuntime 側なので、ここでは local 会議として開始) */
-function startMeetingLocal(): void {
+async function startMeetingLocal(): Promise<void> {
   listen.status = { ...listen.status, listening: true }
-  const current = snapshot()
-  if (current.kind === 'local') listen.setProcessingState(localProcessing(current.entry, current.scope, 'active'))
+  await meetingStartedForBoost()
 }
 
 async function stopMeeting(): Promise<void> {
@@ -174,9 +181,9 @@ async function stopMeeting(): Promise<void> {
   await restoreDefaultProcessingMode()
 }
 
-describe('B3: Boost ON → OFF → 停止 → 再開 → Boost ON(AP-93)', () => {
+describe('R5/B3: Boost ON → OFF → 停止 → 再開 → Boost ON(AP-93)', () => {
   it('停止後の入場判定が終端し、クラウドボタンは押せる状態に戻り、再有効化できる', async () => {
-    startMeetingLocal()
+    await startMeetingLocal()
     await setMeetingProcessingMode('cloud')
     expect(kind()).toBe('boost_active')
     expect(harness.mode).toBe('cloud')
@@ -191,16 +198,16 @@ describe('B3: Boost ON → OFF → 停止 → 再開 → Boost ON(AP-93)', () =>
     await vi.waitFor(() => expect(busy()).toBe(false))
     expect((snapshot() as Extract<MeetingProcessingState, { kind: 'local' }>).entry.kind).toBe('ready')
 
-    startMeetingLocal()
+    await startMeetingLocal()
     await setMeetingProcessingMode('cloud')
     expect(kind()).toBe('boost_active')
     expect(harness.mode).toBe('cloud')
   })
 })
 
-describe('B4: Boost 会議中の cloud health 再評価(設定保存)で縮退しない(AP-94 #1)', () => {
+describe('R6/B4: Boost 会議中の cloud health 再評価(設定保存)で縮退しない(AP-94 #1)', () => {
   it('refresh() の checking 通知は障害ではない: boost_active と実効 cloud を維持する', async () => {
-    startMeetingLocal()
+    await startMeetingLocal()
     await setMeetingProcessingMode('cloud')
     expect(kind()).toBe('boost_active')
     const restartsBefore = listen.restartCalls.length
@@ -217,7 +224,7 @@ describe('B4: Boost 会議中の cloud health 再評価(設定保存)で縮退�
   })
 })
 
-describe('B6: 待機中 Boost ready → 到達性失敗 → 回復(AP-94 #3)', () => {
+describe('R7/B6: 待機中 Boost ready → 到達性失敗 → 回復(AP-94 #3)', () => {
   it('idle の boost_degraded は活性回復で boost_ready へ戻る', async () => {
     await setMeetingProcessingMode('cloud')
     expect(kind()).toBe('boost_ready')
@@ -233,9 +240,9 @@ describe('B6: 待機中 Boost ready → 到達性失敗 → 回復(AP-94 #3)', (
   })
 })
 
-describe('B7: 停止 cleanup 失敗 → 「停止を再試行」で端末内へ戻る(AP-94 #4)', () => {
+describe('R8/B7: 停止 cleanup 失敗 → 「停止を再試行」で端末内へ戻る(AP-94 #4)', () => {
   it('retry_required は前回の cause で再試行され、owner に捨てられない', async () => {
-    startMeetingLocal()
+    await startMeetingLocal()
     await setMeetingProcessingMode('cloud')
     expect(kind()).toBe('boost_active')
 
@@ -251,7 +258,7 @@ describe('B7: 停止 cleanup 失敗 → 「停止を再試行」で端末内へ�
   })
 })
 
-describe('B5(core): Keychain 再試行の成功は cloud health を新キーで引き直す(AP-94 #2)', () => {
+describe('R10/B5: Keychain 再試行の成功は cloud health を新キーで引き直す(AP-94 #2)', () => {
   it('起動時のキー不在 probe 失敗を持ち越さず、再試行直後の入場判定が ready になる', async () => {
     setStoredOpenAiApiKey('')
     getCloudHealth().refresh() // キー無しで probe → service 失敗
@@ -261,7 +268,9 @@ describe('B5(core): Keychain 再試行の成功は cloud health を新キーで�
       expect(options?.retry).toBe(true)
       setStoredOpenAiApiKey('sk-after-retry')
     }
-    const entry = await resolveBoostEntry({ retryCredential: true })
-    expect(entry.kind).toBe('ready')
+    await checkBoostEntry()
+    const state = snapshot()
+    expect(state.kind).toBe('local')
+    expect((state as Extract<MeetingProcessingState, { kind: 'local' }>).entry.kind).toBe('ready')
   })
 })

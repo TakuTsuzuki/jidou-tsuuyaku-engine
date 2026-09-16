@@ -8,6 +8,7 @@
 
 日付付きの完了報告はこの文書に積まない。完了したものは §4 の1行要約と `docs/runlogs/` に置く。
 
+- 2026-09-17: **Boost/クラウド軸を調停型状態機械へ置き換え**(設計=[BOOST-RECONCILER](design/BOOST-RECONCILER-2026-09-17.md)、root 状態モデル §10 の実装形態)。`src/main/boost/`(型・導出・調停)+ `runtime/BoostRuntime.ts`(port 接続)。BillingRuntime 1,200→355 行。要件 R1〜R15 に検査 ID、`tests/boost/`(表駆動・property 乱数 500 列・fence)、`tests/scenario/`(B3〜B8、旧実装との差分検査 60 列)、`scripts/test-mutation-triage.mjs`(変異選別)、`scripts/design-check.mjs`(図の到達性・実体・要件↔検査)。**残**: Commercial は fake port の property のみ(staging 実測待ち)、議事録だけの縮退の有界回数超過(recovery after_user_action)は未表現 [OPEN]。
 - 2026-09-16 (5): **Commercial 8 件を是正**(C-1 relay 再入場、C-2/C-3 縮退の終端と再試行方針、C-4 理由写像、C-6 recovery_pending、C-7 有界 fetch、C-8 再開意図、C-9 logout 再試行)+ owner の recovery 不変条件。**残**: C-5(root 監査文書 open)、owner 実機の M 項目(B5/B9/S5/S7)、staging での Commercial 実測。
 - 2026-09-16 (4): **S6-14 経路ヘルスの盲点を修正=AP-95**(`audio-setup input-readers`、入力側の読み手だけを数える。実機 3 状況で確定)。scenario テスト土台 `tests/scenario/`(組み上げ状態機械+fake port、6 変異で RED 確認)。
 - 2026-09-16 (3): **全状態機械の配線監査=AP-94**(記録=[root STATE-MACHINE-AUDIT](../../docs/audits/STATE-MACHINE-AUDIT-2026-09-16.md))。6領域30件、Personal に効く13件を是正(設定保存で Boost 会議が縮退、Keychain 再試行後の誤判定、live 言語切替 drain の永久待ち、hold の持ち越し、retry_required の脱出不能 等)。**残**: Commercial 9件(root 監査文書の提案付き)、S6-14 経路ヘルスが live 中に自分の書き込みで常に OK になる件(owner の「同時通訳の音が届かない」の説明候補、実測待ち)。**検証は typecheck のみ**: `npm test`・配布 build・導入は owner の合図待ち。

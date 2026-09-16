@@ -14,15 +14,10 @@ import { readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { tmpdir } from 'node:os'
 import { defaultTmpRoots, isEphemeralUserData } from '@shared/ephemeralProfile'
-import {
-  decideProcessingModeOnSave,
-  shouldRefreshCloudHealthOnSave
-} from '@shared/processingModeSave'
 import { IPC } from '@shared/ipc'
 import type {
   AppStatus,
   LoopbackResult,
-  ProcessingMode,
   SetupSummary,
   UiLanguage,
   UserSettings
@@ -71,7 +66,6 @@ import {
 } from '../pipeline/translate/appleMt'
 import { prepareAppleSpeechAsset, probeAppleSpeechReadiness } from '../pipeline/stt/appleSpeech'
 import { prepareSpeechLanguages } from '../pipeline/stt/prepareSpeechLanguages'
-import { getProcessingMode } from '../pipeline/llm'
 import { contentFreeRendererConsoleLine } from '../debugPrivacy'
 import {
   allowedExternalHttpsUrl,
@@ -90,9 +84,7 @@ import {
   languageUiParityRun,
   lifecycleJournal,
   listen,
-  meetingModeIntentGeneration,
   meetingRuntime,
-  pendingProcessingMode,
   providerBootstrap,
   setCockpit,
   setLanguagePreferences,
@@ -118,12 +110,6 @@ const ipcMain = trustedIpcMain
 export interface UiIpcRegistryDeps {
   recoverPurchaseSingleFlight: () => Promise<void>
   refreshBoostEntry: () => Promise<BoostEntry>
-  applyProcessingMode: (
-    mode: ProcessingMode,
-    options?: { suppressSuccess?: boolean; deferAudioUntilProcessingCommit?: boolean }
-  ) => Promise<void>
-  cloudEffectsCommitted: () => boolean
-  effectiveProcessingMode: (saved: ProcessingMode) => ProcessingMode
 }
 
 /** Handlers owned by the other runtimes, registered here on their channel. */
@@ -144,19 +130,10 @@ export interface UiIpcHandlerPorts {
 
 let recoverPurchaseSingleFlight: UiIpcRegistryDeps['recoverPurchaseSingleFlight']
 let refreshBoostEntry: UiIpcRegistryDeps['refreshBoostEntry']
-let applyProcessingMode: UiIpcRegistryDeps['applyProcessingMode']
-let cloudEffectsCommitted: UiIpcRegistryDeps['cloudEffectsCommitted']
-let effectiveProcessingMode: UiIpcRegistryDeps['effectiveProcessingMode']
 
 /** Connect the Billing/Audio collaborators. Must run before `bootWindows`/IPC use. */
 export function bindUiIpcRegistry(deps: UiIpcRegistryDeps): void {
-  ({
-    recoverPurchaseSingleFlight,
-    refreshBoostEntry,
-    applyProcessingMode,
-    cloudEffectsCommitted,
-    effectiveProcessingMode
-  } = deps)
+  ({ recoverPurchaseSingleFlight, refreshBoostEntry } = deps)
 }
 
 export let restoreMainWindow: (() => void) | null = null
@@ -905,38 +882,10 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
       currentShowMeetingIndicator = next.showMeetingIndicator
       // 副作用は変更キーに応じて選択する。言語変更のたびにLLM再検出やfn-listenerの
       // kill→respawnを走らせない(レイテンシ最優先+PTT監視の瞬断防止)
-      let providersRefreshed = false
-      if (shouldRefreshCloudHealthOnSave(next.processingMode, patch.openaiApiKey !== undefined)) {
-        // S32-2/S42-3: キーの有無はクラウド活性の構成要素。cloud希望の保存は
-        // 「同じ値の保存し直し」であっても明示的な再試行要求として活性を再評価する
-        // (活性が変われば onCloudAvailability が実効モードを追従させる)
+      if (patch.openaiApiKey !== undefined) {
+        // S32-2: キーの有無はクラウド活性の構成要素。再probeの結果は入場証拠の事実として
+        // Boost 調停へ届き、provider の切替は調停が導く(設定保存は provider を直接動かさない=S61)
         getCloudHealth().refresh()
-      }
-      // S32-4/S42-3: 実効モードはクラウド活性と合成し、保存のたびに必ず再評価する
-      // (旧実装のprev!==nextガードは、縮退状態からの保存し直しを黙殺した)
-      const desiredSavedMode: ProcessingMode = cloudEffectsCommitted() ? 'cloud' : 'local'
-      const previousDesiredSavedMode: ProcessingMode = desiredSavedMode
-      const effectiveDesiredMode = effectiveProcessingMode(desiredSavedMode)
-      const decision = decideProcessingModeOnSave({
-        savedMode: desiredSavedMode,
-        prevSavedMode: previousDesiredSavedMode,
-        desired: effectiveDesiredMode,
-        currentMode: getProcessingMode(),
-        speakIdle: speak.phaseNow() === 'idle',
-        envOverride: !!process.env.JIDO_PROCESSING_MODE
-      })
-      if (decision === 'apply-now') {
-        pendingProcessingMode.clear()
-        await applyProcessingMode(effectiveDesiredMode)
-        providersRefreshed = true
-      } else if (decision === 'pending') {
-        // 保存は済ませ、現在セッションのproviderは固定。idle復帰時に次セッション用へ反映する。
-        pendingProcessingMode.queue({
-          mode: effectiveDesiredMode,
-          meetingIntentGeneration: meetingModeIntentGeneration
-        })
-      }
-      if (patch.openaiApiKey !== undefined && !providersRefreshed) {
         await listen.refreshProviders() // LLM再検出(OpenAI/ローカル)
       }
       // Legacy restore remains explicit; new bindings never claim other applications' preferences.
@@ -1000,13 +949,8 @@ export function bootWindows(settings: UserSettings): void {
         if (providerBootstrap.usePersonalCloudMonitor) {
           getCloudHealth().refresh()
         }
+        // 起動時の実効モードは常に端末内(S61)。キーの有無は入場証拠として調停へ届く。
         await refreshBoostEntry()
-        // Local providers are already being initialized by ListenPipeline.
-        // A key changes Boost eligibility, not the on-device engines. Publish
-        // eligibility before any optional cloud-provider work can delay it.
-        if (providerBootstrap.usePersonalCloudMonitor && getProcessingMode() === 'cloud') {
-          await listen.refreshProviders()
-        }
         await recoverPurchaseSingleFlight()
       }).catch(() => listen.announceMessage("クラウドの利用可否を確認できませんでした。再確認してください。"))
     })

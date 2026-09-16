@@ -18,11 +18,8 @@ import type {
 } from '@shared/types'
 import {
   IDLE_LOCAL_LANES,
-  degradeBoost,
   localProcessing,
-  withBoostEntry,
   type BoostDegradedReason,
-  type BoostEntry,
   type CoreLaneSnapshot,
   type MeetingProcessingState
 } from '@shared/processingState'
@@ -453,20 +450,9 @@ export class ListenPipeline {
     return this.store
   }
 
-  /** S61: Local時のBoost入場可否。選択済みBoostの実行状態は書き換えない。 */
-  setBoostEntry(entry: BoostEntry): void {
-    const next = withBoostEntry(this.status.processingState, entry)
-    if (next !== this.status.processingState) this.sendStatus({ processingState: next })
-  }
-
-  /** S61: 入場後のcloud/lane障害をdurableなBoost degradedとして公開する。 */
+  /** S61: 入場後の lane 障害は事実として Boost 調停(sink)へ渡す。listen は処理状態を導出しない。 */
   setBoostDegraded(reason: BoostDegradedReason): void {
-    if (this.processingDegradedSink) {
-      this.processingDegradedSink(reason)
-      return
-    }
-    const next = degradeBoost(this.status.processingState, reason)
-    if (next !== this.status.processingState) this.sendStatus({ processingState: next })
+    this.processingDegradedSink?.(reason)
   }
 
   /** Production composition routes lane facts to the main processing-state owner. */

@@ -2,16 +2,18 @@ import { describe, expect, it } from 'vitest'
 import { audioRuntimeSummary } from '../src/shared/audioRuntimeSummary'
 import type { AppStatus } from '../src/shared/types'
 import {
-  activateBoost,
-  beginBoostAdmission,
-  degradeBoost,
   effectiveProcessingMode,
   localProcessing,
   meetingScope,
-  readyBoost,
-  startBoost,
   type MeetingProcessingState
 } from '../src/shared/processingState'
+import {
+  activateBoost,
+  beginBoostAdmission,
+  degradeBoost,
+  readyBoost,
+  startBoost
+} from './helpers/legacyProcessingTransitions'
 
 const proof = { revision: 'proof-1', checkedAt: '2026-09-04T00:00:00.000Z' }
 const boostEntry = {

@@ -1,20 +1,22 @@
 import { UI_LANGUAGES } from '@shared/uiLanguage'
 import { describe, expect, it } from 'vitest'
 import {
-  activateBoost,
-  beginBoostAdmission,
-  beginLeavingBoost,
   boostAvailability,
-  degradeBoost,
   localProcessing,
-  markLeavingBoostRetryRequired,
   meetingScope,
   processingPresentation,
-  readyBoost,
-  startBoost,
   type BoostDegradedReason,
   type BoostEntry
 } from '../src/shared/processingState'
+import {
+  activateBoost,
+  beginBoostAdmission,
+  beginLeavingBoost,
+  degradeBoost,
+  markLeavingBoostRetryRequired,
+  readyBoost,
+  startBoost
+} from './helpers/legacyProcessingTransitions'
 import { initialCloudHealthState, reduceCloudHealth, type CloudHealthTimings } from '../src/shared/cloudHealth'
 
 const proof = { revision: 'proof-1', checkedAt: '2026-09-06T00:00:00.000Z' }

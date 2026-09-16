@@ -359,49 +359,4 @@ export class MeetingProcessingMode {
   }
 }
 
-export interface PendingMeetingModeTransitionValue {
-  mode: ProcessingMode
-  meetingIntentGeneration: number
-  suppressSuccess?: boolean
-}
-
 /** Last-write-wins queue used while a consecutive utterance owns its provider. */
-export class PendingMeetingModeTransition {
-  private value: PendingMeetingModeTransitionValue | null = null
-
-  queue(value: PendingMeetingModeTransitionValue): void {
-    this.value = value
-  }
-
-  clear(): void {
-    this.value = null
-  }
-
-  takeIfCurrent(meetingIntentGeneration: number): PendingMeetingModeTransitionValue | null {
-    const pending = this.value
-    this.value = null
-    return pending?.meetingIntentGeneration === meetingIntentGeneration ? pending : null
-  }
-}
-
-export interface BoostAdmissionDependencies {
-  currentGeneration(): number
-  preflight(): Promise<boolean>
-  commit(): number
-}
-
-/**
- * A Boost request is not a committed replacement until account/quota
- * admission succeeds. This preserves an accepted Local stop while the newer
- * request is merely waiting or ultimately rejected.
- */
-export async function admitBoostIntent(
-  dependencies: BoostAdmissionDependencies
-): Promise<number> {
-  const observedGeneration = dependencies.currentGeneration()
-  if (!(await dependencies.preflight())) throw new Error('boost_unavailable')
-  if (observedGeneration !== dependencies.currentGeneration()) {
-    throw new Error('boost_superseded')
-  }
-  return dependencies.commit()
-}

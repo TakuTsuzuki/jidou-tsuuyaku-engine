@@ -4,13 +4,15 @@ import { describe, expect, it, vi } from 'vitest'
 import { SetupGuideModal } from '../src/renderer/src/components/SetupGuideModal'
 import type { AppStatus } from '../src/shared/types'
 import {
+  localProcessing,
+  meetingScope
+} from '../src/shared/processingState'
+import {
   activateBoost,
   beginBoostAdmission,
-  localProcessing,
-  meetingScope,
   readyBoost,
   startBoost
-} from '../src/shared/processingState'
+} from './helpers/legacyProcessingTransitions'
 
 const proof = { revision: 'proof-1', checkedAt: '2026-09-04T00:00:00.000Z' }
 const boostEntry = {

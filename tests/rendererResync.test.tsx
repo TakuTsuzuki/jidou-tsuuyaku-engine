@@ -6,13 +6,15 @@ import { IPC } from '../src/shared/ipc'
 import type { AppStatus, LiveMinutes, SpeakState, TranscriptSegment } from '../src/shared/types'
 import { DEFAULT_SETTINGS } from '../src/shared/types'
 import {
+  localProcessing,
+  meetingScope
+} from '../src/shared/processingState'
+import {
   activateBoost,
   beginBoostAdmission,
-  localProcessing,
-  meetingScope,
   readyBoost,
   startBoost
-} from '../src/shared/processingState'
+} from './helpers/legacyProcessingTransitions'
 
 vi.mock('../src/renderer/src/language/LanguagePreferencesProvider', () => ({
   useLanguagePreferences: () => ({

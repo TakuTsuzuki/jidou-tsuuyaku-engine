@@ -4,15 +4,17 @@ import { describe, expect, it, vi } from 'vitest'
 import { HeaderBar } from '../src/renderer/src/components/HeaderBar'
 import type { AppStatus } from '@shared/types'
 import {
+  localProcessing,
+  meetingScope,
+  type MeetingProcessingState
+} from '@shared/processingState'
+import {
   activateBoost,
   beginBoostAdmission,
   degradeBoost,
-  localProcessing,
-  meetingScope,
   readyBoost,
-  startBoost,
-  type MeetingProcessingState
-} from '@shared/processingState'
+  startBoost
+} from './helpers/legacyProcessingTransitions'
 
 vi.mock('../src/renderer/src/components/language/HeaderLanguageControls', () => ({
   HeaderLanguageControls: () => <div>languages</div>

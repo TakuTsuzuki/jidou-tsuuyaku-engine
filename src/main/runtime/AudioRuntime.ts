@@ -40,15 +40,6 @@ import { resolveVirtualMicName } from '@shared/virtualMic'
 import { SpeakController } from '../speak'
 import { admitSpeechUtterance } from '../speak/utteranceAdmission'
 import { createMeetingSimultaneousHandler } from '../meetingProcessingMode'
-import {
-  boostIntentIsCurrent,
-  degradeBoost,
-  type BoostDegradedReason,
-  localProcessing,
-  startBoost,
-  withBoostAllowance,
-  type AdmissionProof
-} from '@shared/processingState'
 import { LanguageBootstrap } from '../language/LanguageBootstrap'
 import { LanguageRuntimeCoordinator } from '../language/LanguageRuntimeCoordinator'
 import { SpeakLanguageSwitchBoundary } from '../speak/languageSwitch'
@@ -78,7 +69,6 @@ import { CaptureTapLifecycle, shouldStartSystemAudioTap } from '../runtimeAudioG
 import { createListeningRecoverySubscription } from '../billing/listeningRecovery'
 
 import {
-  bumpMeetingModeIntentGeneration,
   cockpit,
   commercialEdition,
   commercialUiPreviewRun,
@@ -89,7 +79,6 @@ import {
   languageUiParityRun,
   listen,
   localTranslationReadiness,
-  meetingModeIntentGeneration,
   meetingRuntime,
   setLanguageBootstrap,
   setLanguageRuntime,
@@ -99,23 +88,20 @@ import {
   speak
 } from './compositionState'
 import {
-  activateCommercialBoostForCurrentMeeting,
-  activateDirectBoostForCurrentMeeting,
   applyPendingProcessingMode,
   applyProcessingMode,
   boostCloudActive,
-  boostIntentStillOwnsResult,
   cloudReadyTransition,
-  meetingScopeNow,
+  currentGeneration,
+  meetingStartedForBoost,
   processingSnapshot,
-  publishBoostDegraded,
-  publishProcessingState,
   publishSimultaneousRuntime,
   purchaseRecoveryStartedAt,
   recoverPurchaseSingleFlight,
   relay,
-  resolveBoostEntry,
+  reportSessionFailure,
   restoreDefaultProcessingMode,
+  setBoostAllowance,
   simultaneousIntent
 } from './BillingRuntime'
 
@@ -239,7 +225,7 @@ export function bootListenPipeline(): void {
  * SpeakController with its Listen cross wiring. Runs after bootProcessingStateOwner.
  */
 export function bootCaptureAndSpeak(settings: import('@shared/types').UserSettings): void {
-  listen.setProcessingDegradedSink((reason) => publishBoostDegraded(reason))
+  // 縮退の事実(stt_forced_local 等)は Boost runtime が session 事実として受け取る(BoostRuntime.bootBoostRuntime)
   // S64: system tapをfar-end、実マイクをnear-endとしてWebRTC AEC3へ投入する。
   // STT lane gainはAEC後だけに掛け、録音・相関証拠はraw micを保持する。
   acousticEcho = createAcousticEchoSession('listen', {
@@ -567,10 +553,7 @@ const prepareFeatureStart = async (
       listen.announceMessage('クラウドに接続できませんでした。会議は端末内処理で継続しています。')
       return false
     }
-    if (quotaAllowance && stillAuthorized()) {
-      const processing = processingSnapshot()
-      publishProcessingState(withBoostAllowance(processing, quotaAllowance))
-    }
+    if (quotaAllowance && stillAuthorized()) setBoostAllowance(quotaAllowance)
   }
   return true
 }
@@ -701,7 +684,6 @@ export const startListening = async (): Promise<unknown> => {
         })
       },
       startListen: async () => {
-        const beforeStart = processingSnapshot()
         const status = await listen.start(preferencesToListenOptions())
         if (!status.listening) {
           // AP-94: stopListening と同じ afterStop を通し、boost_ready/boost_starting を残さない
@@ -709,67 +691,9 @@ export const startListening = async (): Promise<unknown> => {
           await restoreDefaultProcessingMode().catch(() => undefined)
           return listen.getStatus()
         }
-        const scope = meetingScopeNow(beforeStart.scope.generation)
-        if (beforeStart.kind === 'local') {
-          publishProcessingState(localProcessing(beforeStart.entry, scope, 'active'))
-          return listen.getStatus()
-        }
-        if (beforeStart.kind !== 'boost_ready') return listen.getStatus()
-
-        // idle proof is presentation-only. Meeting start always obtains fresh
-        // account/quota/provider evidence before a session or spend effect.
-        const entry = await resolveBoostEntry()
-        if (entry.kind !== 'ready') {
-          if (entry.kind === 'action_required' && entry.action === 'login') {
-            bumpMeetingModeIntentGeneration()
-            publishProcessingState(localProcessing(entry, meetingScopeNow(), 'active'))
-          } else {
-            // AP-94 (C-4): 理由を落とさず写像する。consent/support は利用者操作でしか解けない。
-            // relay 構成で attempt が一度も作られない縮退は自動回復が無いので「再接続」で再入場させる。
-            const reason: BoostDegradedReason = entry.kind === 'action_required' && entry.action === 'add_time'
-              ? 'quota_exhausted'
-              : entry.kind === 'action_required' && entry.action === 'accept_consent'
-                ? 'consent_required'
-                : entry.kind === 'action_required' && entry.action === 'contact_support'
-                  ? 'account_blocked'
-                  : 'service_unavailable'
-            publishProcessingState(degradeBoost(beforeStart, reason, {
-              scope, meeting: 'active',
-              ...(relay && reason === 'service_unavailable' ? { recovery: 'after_user_action' as const } : {})
-            }))
-          }
-          return listen.getStatus()
-        }
-        const proof: AdmissionProof = { revision: entry.proofRevision, checkedAt: entry.checkedAt }
-        publishProcessingState(startBoost(beforeStart, proof, scope))
-        if (relay) {
-          const ready = await activateCommercialBoostForCurrentMeeting(
-            () => boostIntentStillOwnsResult(scope.generation, beforeStart.intentId)
-          )
-          if (!ready) {
-            const current = processingSnapshot()
-            if (boostIntentIsCurrent(current, scope.generation, beforeStart.intentId)) {
-              publishProcessingState(degradeBoost(current, 'connection_failed', {
-                scope, meeting: 'active'
-              }))
-              await languageRuntime?.deactivateCloudForLocal()
-              await applyProcessingMode('local')
-            }
-          }
-        } else {
-          const ready = await activateDirectBoostForCurrentMeeting(
-            scope.generation,
-            beforeStart.intentId
-          )
-          const current = processingSnapshot()
-          if (!ready && current.kind !== 'local' && current.kind !== 'boost_leaving' &&
-            current.scope.generation === scope.generation) {
-            await applyProcessingMode('local')
-            publishProcessingState(degradeBoost(current, 'provider_unavailable', {
-              scope, meeting: 'active', recovery: 'none'
-            }))
-          }
-        }
+        // 会議開始の事実。Boost 選択済みなら調停が fresh な入場確認→provider 切替→session 確立→boost_active を導く
+        // (root 状態モデル §8 MEETING_STARTED / ENTRY_RECHECK_READY / SESSION_READY)。
+        await meetingStartedForBoost()
         return listen.getStatus()
       },
       startTap: async () => {
@@ -999,7 +923,7 @@ const simultaneousIntentHandler = createMeetingSimultaneousHandler({
   authority: simultaneousIntent,
   clearResumeAuthorization: () => undefined,
   ensureMicAccess,
-  currentMeetingGeneration: () => meetingModeIntentGeneration,
+  currentMeetingGeneration: () => currentGeneration(),
   boostSelected: boostCloudActive,
   prepareFeature: (feature, processingMode, stillAuthorized) =>
     prepareFeatureStart(feature, processingMode, stillAuthorized),
@@ -1025,15 +949,10 @@ const simultaneousIntentHandler = createMeetingSimultaneousHandler({
   deactivateCloudForLocal: (stillAuthorized) =>
     languageRuntime?.deactivateCloudForLocal(stillAuthorized) ?? Promise.resolve(),
   applyEffectiveLocal: async () => {
+    // 同時通訳の準備失敗: provider だけ Local にせず、session 失敗の事実として報告する。
+    // 調停が boost_degraded(provider_unavailable, recovery none) を導き provider を Local へ戻す(表示と実態を揃える)
+    reportSessionFailure('provider_unavailable', 'none')
     await applyProcessingMode('local', { suppressSuccess: true })
-    // AP-94: providerだけLocalへ倒して処理状態をboost_activeのまま残さない(表示cloud・実態local)。
-    // 兄弟経路(stopCommercialCloudBundle / releaseAbandonedBoostTransaction)と同じく終端を公開する。
-    const current = processingSnapshot()
-    if (current.kind === 'boost_active' || current.kind === 'boost_starting' || current.kind === 'boost_degraded') {
-      publishProcessingState(degradeBoost(current, 'provider_unavailable', {
-        lanes: listen.processingLaneSnapshot(), recovery: 'none'
-      }))
-    }
   },
   publishState: publishSimultaneousRuntime
 })

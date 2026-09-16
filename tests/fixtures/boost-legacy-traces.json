@@ -1,0 +1,4622 @@
+[
+ {
+  "seed": 1,
+  "steps": [
+   "local",
+   "start",
+   "stop",
+   "probeOk",
+   "cloud",
+   "start",
+   "probeOk",
+   "probeFail",
+   "cloud",
+   "probeFail"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_degraded",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": "boost_unavailable"
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 2,
+  "steps": [
+   "local",
+   "stop",
+   "cloud",
+   "probeOk",
+   "probeOk",
+   "cloud",
+   "cloud",
+   "stop",
+   "stop",
+   "probeOk"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 3,
+  "steps": [
+   "local",
+   "stop",
+   "refresh",
+   "refresh",
+   "start",
+   "refresh",
+   "probeFail",
+   "start",
+   "cloud",
+   "probeOk"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": "boost_unavailable"
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 4,
+  "steps": [
+   "local",
+   "probeFail",
+   "probeFail",
+   "refresh",
+   "cloud",
+   "probeFail",
+   "cloud",
+   "local",
+   "stop",
+   "refresh"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": "boost_unavailable"
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": "boost_unavailable"
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 5,
+  "steps": [
+   "local",
+   "probeOk",
+   "local",
+   "refresh",
+   "probeOk",
+   "start",
+   "stop",
+   "cloud",
+   "cloud",
+   "refresh"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 6,
+  "steps": [
+   "local",
+   "refresh",
+   "restartFailNext",
+   "restartFailNext",
+   "start",
+   "cloud",
+   "restartFailNext",
+   "cloud",
+   "probeFail",
+   "restartFailNext"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": "boost_unavailable"
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": "boost_unavailable"
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 7,
+  "steps": [
+   "local",
+   "restartFailNext",
+   "probeFail",
+   "restartFailNext",
+   "cloud",
+   "refresh",
+   "start",
+   "cloud",
+   "cloud",
+   "restartFailNext"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": "boost_unavailable"
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": "boost_unavailable"
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": "boost_unavailable"
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 8,
+  "steps": [
+   "local",
+   "cloud",
+   "local",
+   "restartFailNext",
+   "probeOk",
+   "probeFail",
+   "refresh",
+   "restartFailNext",
+   "probeFail",
+   "cloud"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": "boost_unavailable"
+   }
+  ]
+ },
+ {
+  "seed": 9,
+  "steps": [
+   "local",
+   "cloud",
+   "restartFailNext",
+   "cloud",
+   "start",
+   "start",
+   "local",
+   "refresh",
+   "cloud",
+   "cloud"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": "boost_unavailable"
+   },
+   {
+    "kind": "boost_active",
+    "busy": false,
+    "mode": "cloud",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 10,
+  "steps": [
+   "local",
+   "cloud",
+   "probeFail",
+   "cloud",
+   "cloud",
+   "cloud",
+   "probeFail",
+   "refresh",
+   "probeFail",
+   "cloud"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_degraded",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": "boost_unavailable"
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": "boost_unavailable"
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": "boost_unavailable"
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": "boost_unavailable"
+   }
+  ]
+ },
+ {
+  "seed": 11,
+  "steps": [
+   "local",
+   "local",
+   "start",
+   "cloud",
+   "probeOk",
+   "refresh",
+   "cloud",
+   "probeOk",
+   "cloud",
+   "cloud"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_active",
+    "busy": false,
+    "mode": "cloud",
+    "error": null
+   },
+   {
+    "kind": "boost_active",
+    "busy": false,
+    "mode": "cloud",
+    "error": null
+   },
+   {
+    "kind": "boost_active",
+    "busy": false,
+    "mode": "cloud",
+    "error": null
+   },
+   {
+    "kind": "boost_active",
+    "busy": false,
+    "mode": "cloud",
+    "error": null
+   },
+   {
+    "kind": "boost_active",
+    "busy": false,
+    "mode": "cloud",
+    "error": null
+   },
+   {
+    "kind": "boost_active",
+    "busy": false,
+    "mode": "cloud",
+    "error": null
+   },
+   {
+    "kind": "boost_active",
+    "busy": false,
+    "mode": "cloud",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 12,
+  "steps": [
+   "local",
+   "start",
+   "cloud",
+   "cloud",
+   "start",
+   "probeFail",
+   "stop",
+   "probeFail",
+   "probeFail",
+   "local"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_active",
+    "busy": false,
+    "mode": "cloud",
+    "error": null
+   },
+   {
+    "kind": "boost_active",
+    "busy": false,
+    "mode": "cloud",
+    "error": null
+   },
+   {
+    "kind": "boost_active",
+    "busy": false,
+    "mode": "cloud",
+    "error": null
+   },
+   {
+    "kind": "boost_degraded",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 13,
+  "steps": [
+   "local",
+   "stop",
+   "probeOk",
+   "cloud",
+   "cloud",
+   "start",
+   "restartFailNext",
+   "stop",
+   "cloud",
+   "local"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 14,
+  "steps": [
+   "local",
+   "stop",
+   "start",
+   "cloud",
+   "probeOk",
+   "cloud",
+   "start",
+   "stop",
+   "probeFail",
+   "start"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_active",
+    "busy": false,
+    "mode": "cloud",
+    "error": null
+   },
+   {
+    "kind": "boost_active",
+    "busy": false,
+    "mode": "cloud",
+    "error": null
+   },
+   {
+    "kind": "boost_active",
+    "busy": false,
+    "mode": "cloud",
+    "error": null
+   },
+   {
+    "kind": "boost_active",
+    "busy": false,
+    "mode": "cloud",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 15,
+  "steps": [
+   "local",
+   "probeFail",
+   "cloud",
+   "local",
+   "start",
+   "refresh",
+   "refresh",
+   "start",
+   "cloud",
+   "start"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": "boost_unavailable"
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": "boost_unavailable"
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 16,
+  "steps": [
+   "local",
+   "probeOk",
+   "probeOk",
+   "local",
+   "cloud",
+   "probeFail",
+   "local",
+   "local",
+   "probeFail",
+   "stop"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_degraded",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 17,
+  "steps": [
+   "local",
+   "refresh",
+   "stop",
+   "local",
+   "probeOk",
+   "local",
+   "probeOk",
+   "cloud",
+   "cloud",
+   "probeFail"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_degraded",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 18,
+  "steps": [
+   "local",
+   "restartFailNext",
+   "cloud",
+   "start",
+   "start",
+   "cloud",
+   "cloud",
+   "cloud",
+   "probeFail",
+   "probeFail"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_degraded",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_degraded",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 19,
+  "steps": [
+   "local",
+   "cloud",
+   "refresh",
+   "start",
+   "cloud",
+   "refresh",
+   "stop",
+   "cloud",
+   "cloud",
+   "probeOk"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 20,
+  "steps": [
+   "local",
+   "cloud",
+   "stop",
+   "start",
+   "probeOk",
+   "probeFail",
+   "restartFailNext",
+   "restartFailNext",
+   "probeOk",
+   "probeOk"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_degraded",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_degraded",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_degraded",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 21,
+  "steps": [
+   "local",
+   "cloud",
+   "cloud",
+   "stop",
+   "start",
+   "local",
+   "start",
+   "refresh",
+   "cloud",
+   "refresh"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_active",
+    "busy": false,
+    "mode": "cloud",
+    "error": null
+   },
+   {
+    "kind": "boost_active",
+    "busy": false,
+    "mode": "cloud",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 22,
+  "steps": [
+   "local",
+   "local",
+   "refresh",
+   "stop",
+   "cloud",
+   "cloud",
+   "refresh",
+   "refresh",
+   "probeOk",
+   "refresh"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 23,
+  "steps": [
+   "local",
+   "start",
+   "probeFail",
+   "stop",
+   "probeOk",
+   "refresh",
+   "local",
+   "probeOk",
+   "cloud",
+   "restartFailNext"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 24,
+  "steps": [
+   "local",
+   "stop",
+   "local",
+   "probeFail",
+   "start",
+   "probeFail",
+   "probeOk",
+   "probeFail",
+   "probeOk",
+   "restartFailNext"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 25,
+  "steps": [
+   "local",
+   "stop",
+   "restartFailNext",
+   "probeFail",
+   "cloud",
+   "local",
+   "cloud",
+   "stop",
+   "local",
+   "cloud"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": "boost_unavailable"
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": "boost_unavailable"
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": "boost_unavailable"
+   }
+  ]
+ },
+ {
+  "seed": 26,
+  "steps": [
+   "local",
+   "probeFail",
+   "probeFail",
+   "probeFail",
+   "probeOk",
+   "cloud",
+   "stop",
+   "stop",
+   "probeOk",
+   "cloud"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 27,
+  "steps": [
+   "local",
+   "probeOk",
+   "local",
+   "probeOk",
+   "start",
+   "refresh",
+   "restartFailNext",
+   "start",
+   "local",
+   "cloud"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": "boost_unavailable"
+   }
+  ]
+ },
+ {
+  "seed": 28,
+  "steps": [
+   "local",
+   "refresh",
+   "restartFailNext",
+   "probeOk",
+   "cloud",
+   "probeFail",
+   "start",
+   "local",
+   "probeOk",
+   "cloud"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_degraded",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_degraded",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": "boost_unavailable"
+   }
+  ]
+ },
+ {
+  "seed": 29,
+  "steps": [
+   "local",
+   "restartFailNext",
+   "probeOk",
+   "probeOk",
+   "probeOk",
+   "local",
+   "refresh",
+   "cloud",
+   "local",
+   "local"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 30,
+  "steps": [
+   "local",
+   "restartFailNext",
+   "start",
+   "refresh",
+   "start",
+   "cloud",
+   "local",
+   "cloud",
+   "probeOk",
+   "local"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": "boost_unavailable"
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_active",
+    "busy": false,
+    "mode": "cloud",
+    "error": null
+   },
+   {
+    "kind": "boost_active",
+    "busy": false,
+    "mode": "cloud",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 31,
+  "steps": [
+   "local",
+   "cloud",
+   "cloud",
+   "refresh",
+   "cloud",
+   "refresh",
+   "probeOk",
+   "cloud",
+   "local",
+   "start"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 32,
+  "steps": [
+   "local",
+   "cloud",
+   "probeOk",
+   "refresh",
+   "probeOk",
+   "stop",
+   "cloud",
+   "restartFailNext",
+   "refresh",
+   "start"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 33,
+  "steps": [
+   "local",
+   "local",
+   "start",
+   "restartFailNext",
+   "start",
+   "local",
+   "probeFail",
+   "refresh",
+   "local",
+   "stop"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 34,
+  "steps": [
+   "local",
+   "start",
+   "cloud",
+   "restartFailNext",
+   "cloud",
+   "cloud",
+   "restartFailNext",
+   "refresh",
+   "refresh",
+   "stop"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_active",
+    "busy": false,
+    "mode": "cloud",
+    "error": null
+   },
+   {
+    "kind": "boost_active",
+    "busy": false,
+    "mode": "cloud",
+    "error": null
+   },
+   {
+    "kind": "boost_active",
+    "busy": false,
+    "mode": "cloud",
+    "error": null
+   },
+   {
+    "kind": "boost_active",
+    "busy": false,
+    "mode": "cloud",
+    "error": null
+   },
+   {
+    "kind": "boost_active",
+    "busy": false,
+    "mode": "cloud",
+    "error": null
+   },
+   {
+    "kind": "boost_active",
+    "busy": false,
+    "mode": "cloud",
+    "error": null
+   },
+   {
+    "kind": "boost_active",
+    "busy": false,
+    "mode": "cloud",
+    "error": null
+   },
+   {
+    "kind": "boost_leaving",
+    "busy": false,
+    "mode": "local",
+    "error": "processing_mode_transition_failed"
+   }
+  ]
+ },
+ {
+  "seed": 35,
+  "steps": [
+   "local",
+   "stop",
+   "refresh",
+   "restartFailNext",
+   "probeOk",
+   "refresh",
+   "start",
+   "probeOk",
+   "local",
+   "probeFail"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 36,
+  "steps": [
+   "local",
+   "stop",
+   "stop",
+   "cloud",
+   "start",
+   "stop",
+   "refresh",
+   "probeFail",
+   "refresh",
+   "probeFail"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 37,
+  "steps": [
+   "local",
+   "probeFail",
+   "cloud",
+   "cloud",
+   "cloud",
+   "local",
+   "local",
+   "stop",
+   "local",
+   "probeOk"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": "boost_unavailable"
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": "boost_unavailable"
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": "boost_unavailable"
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 38,
+  "steps": [
+   "local",
+   "probeOk",
+   "refresh",
+   "cloud",
+   "probeOk",
+   "cloud",
+   "probeOk",
+   "stop",
+   "refresh",
+   "probeOk"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 39,
+  "steps": [
+   "local",
+   "refresh",
+   "stop",
+   "cloud",
+   "start",
+   "refresh",
+   "cloud",
+   "start",
+   "start",
+   "refresh"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 40,
+  "steps": [
+   "local",
+   "restartFailNext",
+   "cloud",
+   "cloud",
+   "cloud",
+   "stop",
+   "probeFail",
+   "local",
+   "refresh",
+   "refresh"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_degraded",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 41,
+  "steps": [
+   "local",
+   "restartFailNext",
+   "restartFailNext",
+   "cloud",
+   "probeOk",
+   "local",
+   "cloud",
+   "cloud",
+   "start",
+   "restartFailNext"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 42,
+  "steps": [
+   "local",
+   "cloud",
+   "probeFail",
+   "local",
+   "start",
+   "cloud",
+   "stop",
+   "cloud",
+   "refresh",
+   "restartFailNext"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_degraded",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": "boost_unavailable"
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": "boost_unavailable"
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 43,
+  "steps": [
+   "local",
+   "cloud",
+   "local",
+   "local",
+   "cloud",
+   "probeOk",
+   "refresh",
+   "cloud",
+   "start",
+   "cloud"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 44,
+  "steps": [
+   "local",
+   "local",
+   "restartFailNext",
+   "local",
+   "probeOk",
+   "stop",
+   "local",
+   "restartFailNext",
+   "restartFailNext",
+   "cloud"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 45,
+  "steps": [
+   "local",
+   "start",
+   "probeFail",
+   "start",
+   "start",
+   "local",
+   "probeOk",
+   "refresh",
+   "start",
+   "cloud"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_active",
+    "busy": false,
+    "mode": "cloud",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 46,
+  "steps": [
+   "local",
+   "stop",
+   "local",
+   "start",
+   "cloud",
+   "cloud",
+   "cloud",
+   "refresh",
+   "restartFailNext",
+   "local"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_active",
+    "busy": false,
+    "mode": "cloud",
+    "error": null
+   },
+   {
+    "kind": "boost_active",
+    "busy": false,
+    "mode": "cloud",
+    "error": null
+   },
+   {
+    "kind": "boost_active",
+    "busy": false,
+    "mode": "cloud",
+    "error": null
+   },
+   {
+    "kind": "boost_active",
+    "busy": false,
+    "mode": "cloud",
+    "error": null
+   },
+   {
+    "kind": "boost_active",
+    "busy": false,
+    "mode": "cloud",
+    "error": null
+   },
+   {
+    "kind": "boost_leaving",
+    "busy": false,
+    "mode": "local",
+    "error": "processing_mode_transition_failed"
+   }
+  ]
+ },
+ {
+  "seed": 47,
+  "steps": [
+   "local",
+   "stop",
+   "cloud",
+   "start",
+   "probeOk",
+   "probeOk",
+   "probeFail",
+   "probeOk",
+   "start",
+   "local"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_degraded",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 48,
+  "steps": [
+   "local",
+   "probeFail",
+   "probeOk",
+   "stop",
+   "start",
+   "stop",
+   "cloud",
+   "probeFail",
+   "restartFailNext",
+   "start"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_degraded",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_degraded",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_degraded",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 49,
+  "steps": [
+   "local",
+   "probeOk",
+   "start",
+   "stop",
+   "cloud",
+   "local",
+   "stop",
+   "stop",
+   "start",
+   "start"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 50,
+  "steps": [
+   "local",
+   "refresh",
+   "cloud",
+   "stop",
+   "probeOk",
+   "cloud",
+   "restartFailNext",
+   "stop",
+   "restartFailNext",
+   "stop"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 51,
+  "steps": [
+   "local",
+   "restartFailNext",
+   "probeOk",
+   "probeFail",
+   "start",
+   "probeOk",
+   "local",
+   "start",
+   "stop",
+   "stop"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 52,
+  "steps": [
+   "local",
+   "restartFailNext",
+   "start",
+   "probeFail",
+   "cloud",
+   "stop",
+   "probeOk",
+   "local",
+   "restartFailNext",
+   "probeFail"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": "boost_unavailable"
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 53,
+  "steps": [
+   "local",
+   "cloud",
+   "cloud",
+   "probeFail",
+   "probeOk",
+   "local",
+   "cloud",
+   "cloud",
+   "stop",
+   "probeFail"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_degraded",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_degraded",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 54,
+  "steps": [
+   "local",
+   "cloud",
+   "refresh",
+   "probeOk",
+   "start",
+   "restartFailNext",
+   "probeFail",
+   "cloud",
+   "restartFailNext",
+   "probeOk"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_degraded",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": "boost_unavailable"
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 55,
+  "steps": [
+   "local",
+   "local",
+   "stop",
+   "probeOk",
+   "cloud",
+   "probeOk",
+   "cloud",
+   "cloud",
+   "stop",
+   "probeOk"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 56,
+  "steps": [
+   "local",
+   "start",
+   "cloud",
+   "probeOk",
+   "probeOk",
+   "stop",
+   "stop",
+   "restartFailNext",
+   "restartFailNext",
+   "refresh"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_active",
+    "busy": false,
+    "mode": "cloud",
+    "error": null
+   },
+   {
+    "kind": "boost_active",
+    "busy": false,
+    "mode": "cloud",
+    "error": null
+   },
+   {
+    "kind": "boost_active",
+    "busy": false,
+    "mode": "cloud",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 57,
+  "steps": [
+   "local",
+   "stop",
+   "refresh",
+   "refresh",
+   "start",
+   "local",
+   "restartFailNext",
+   "refresh",
+   "stop",
+   "refresh"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 58,
+  "steps": [
+   "local",
+   "stop",
+   "stop",
+   "refresh",
+   "cloud",
+   "restartFailNext",
+   "start",
+   "probeOk",
+   "cloud",
+   "restartFailNext"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 59,
+  "steps": [
+   "local",
+   "probeFail",
+   "cloud",
+   "refresh",
+   "probeOk",
+   "probeOk",
+   "probeOk",
+   "probeOk",
+   "stop",
+   "restartFailNext"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": "boost_unavailable"
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   }
+  ]
+ },
+ {
+  "seed": 60,
+  "steps": [
+   "local",
+   "probeOk",
+   "restartFailNext",
+   "refresh",
+   "start",
+   "stop",
+   "cloud",
+   "probeFail",
+   "cloud",
+   "cloud"
+  ],
+  "observations": [
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_ready",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "boost_degraded",
+    "busy": false,
+    "mode": "local",
+    "error": null
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": "boost_unavailable"
+   },
+   {
+    "kind": "local",
+    "busy": false,
+    "mode": "local",
+    "error": "boost_unavailable"
+   }
+  ]
+ }
+]

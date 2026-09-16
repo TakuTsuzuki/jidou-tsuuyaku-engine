@@ -22,6 +22,7 @@
 | レイテンシ予算・モデル選定 | [ARCHITECTURE.md](ARCHITECTURE.md) | — |
 | UIの構成と操作設計 | [DESIGN-UI-COCKPIT-V2.md](DESIGN-UI-COCKPIT-V2.md) | 実装済み分は SPECS が正 |
 | UIとmainをまたぐ体験の目標構造 | [DESIGN-EXPERIENCE-ARCHITECTURE.md](DESIGN-EXPERIENCE-ARCHITECTURE.md) | draft。状態の所有・寿命・配信・回復の設計。現行仕様ではない |
+| Boost/クラウド処理の調停型状態機械 | [design/BOOST-RECONCILER-2026-09-17.md](design/BOOST-RECONCILER-2026-09-17.md) | root 状態モデル §10 の実装形態(事実→導出→調停)。要件 R1〜R15・図・検査計画。`scripts/design-check.mjs` で機械検査 |
 | 体験再設計の移行と完成判定 | [EXPERIENCE-REBUILD-PLAN.md](EXPERIENCE-REBUILD-PLAN.md) | draft。依存順、削除対象、検証、rollback |
 | 話者分離の設計 | [DIARIZATION.md](DIARIZATION.md) | 実装済み分は SPECS S10 が正 |
 | 製品横断の商用化方針 | [root Commercial Brief](../../docs/business/COMMERCIAL-BRIEF.md) | engine内の旧パスは転送のみ |

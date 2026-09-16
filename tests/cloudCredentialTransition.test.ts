@@ -5,12 +5,14 @@ import { mergeSettingsPatch } from '../src/main/settings'
 import { selectApplicationForProcessingMode } from '../src/main/language/runtimeCatalog'
 import { catalogFixture } from './fixtures/languageCatalog'
 import {
-  boostCanEnter,
   effectiveProcessingMode,
   localProcessing,
-  processingPresentation,
-  withBoostEntry
+  processingPresentation
 } from '../src/shared/processingState'
+import {
+  boostCanEnter,
+  withBoostEntry
+} from './helpers/legacyProcessingTransitions'
 
 describe('APIキー保存後のクラウド切替', () => {
   afterEach(() => {

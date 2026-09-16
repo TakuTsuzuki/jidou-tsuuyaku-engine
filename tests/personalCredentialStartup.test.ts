@@ -225,13 +225,14 @@ describe('S55 v2 Personal startup credential isolation', () => {
 
   it('明示再試行だけがKeychainを引き直し、自動経路は許可ダイアログを繰り返さない', () => {
     const personal = readFileSync(resolve(process.cwd(), 'src/main/personal/edition.ts'), 'utf8')
-    const billing = readFileSync(resolve(process.cwd(), 'src/main/runtime/BillingRuntime.ts'), 'utf8')
+    const billing = readFileSync(resolve(process.cwd(), 'src/main/runtime/BoostRuntime.ts'), 'utf8')
     expect(personal).toContain('if (!options.retry && credentialHydration) return credentialHydration')
     expect(personal).toContain('PERSONAL_CREDENTIAL_RETRY_TIMEOUT_MS')
     expect(personal).toContain("setOpenAiCredentialAccessBlocked(snapshot.credentialStatus === 'unavailable')")
-    expect(billing).toContain('options.retryCredential && isOpenAiCredentialAccessBlocked()')
+    // 調停型(BoostRuntime): 利用者操作(trigger=user)の再解決だけが Keychain を引き直し、自動経路は引き直さない
+    expect(billing).toContain("trigger === 'user' && isOpenAiCredentialAccessBlocked()")
     expect(billing).toContain('hydrateCredential({ retry: true })')
-    // 自動更新(refreshBoostEntry)は再読み出しを要求しない
-    expect(billing).toMatch(/export const refreshBoostEntry[\s\S]{0,200}resolveBoostEntry\(\)/)
+    expect(billing).toMatch(/export async function refreshBoostEntry\(\)[\s\S]{0,120}refreshEntry\('automatic'\)/)
+    expect(billing).toMatch(/export async function checkBoostEntry\(\)[\s\S]{0,120}refreshEntry\('user'\)/)
   })
 })

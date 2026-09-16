@@ -56,7 +56,7 @@ function pipeline(): ListenPipeline {
   return new ListenPipeline(() => win)
 }
 
-describe('AP-94 #7: provider-effects hold は run を跨がない', () => {
+describe('R9/B8 (AP-94 #7): provider-effects hold は run を跨がない', () => {
   it('hold 中に停止→次の開始で hold は下りている', async () => {
     const listen = pipeline()
     await flush()

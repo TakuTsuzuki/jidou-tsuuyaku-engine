@@ -443,7 +443,7 @@ controlは意味に合わせる。
 古い商品表現、raw error、Boostと同時通訳の不整合、認証と残高の二重解釈、小さい文字と過剰説明、
 日本語だけでは発見できなかった英語表示の欠落を記録している。
 
-**守っているテスト**: `tests/processingState.test.ts`と`tests/processingStateOwner.test.ts`が状態とowner、
+**守っているテスト**: `tests/boost/derive.test.ts`(root §6 の表と §9 の禁止組合せ)と`tests/boost/property.test.ts`(任意の操作列で busy の終端・表示と実 provider の一致・意図なしの cloud 効果ゼロ)が状態の導出と調停を、`tests/processingState.test.ts`が投影を、
 `tests/headerPerformanceMode.test.tsx`と`tests/settingsCloudTransition.test.tsx`が主要操作、
 `tests/billingSurface.test.tsx`と`tests/authEntrySheet.test.tsx`が課金と認証の回復導線を検査する。
 `tests/boostAvailability.test.ts`と`tests/translationRetry.test.ts`(S66)がBoost不可理由と失敗訳の閉じた理由集合を、

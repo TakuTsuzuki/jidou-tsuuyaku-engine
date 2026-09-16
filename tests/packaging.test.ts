@@ -729,7 +729,7 @@ describe('S40-1 マイクentitlementの宣言', () => {
     expect(main).toMatch(/if \(process\.env\.ELECTRON_RENDERER_URL\)[\s\S]*?else \{\s+window\.loadFile/u)
     expect(main).toContain('providerBootstrap.usePersonalCloudMonitor && !languageUiParityRun')
     expect(main).toContain('const cloudHealth = getCloudHealth()')
-    expect(main).toContain('onCloudAvailability(false)')
+    expect(main).toContain("reportEntryFact({ kind: 'unavailable', reason: 'service_unavailable', retry: 'manual' })")
     expect(main).toContain('preferredSystemLanguages: app.getPreferredSystemLanguages()')
     const runner = readFileSync(join(root, 'tests/e2e/sharedUiParity.e2e.ts'), 'utf8')
     expect(runner).toContain('`--lang=${locale}`')

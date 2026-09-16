@@ -2,14 +2,12 @@ import { describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  admitBoostIntent,
   coordinateMeetingModeSelection,
   coordinateSimultaneousIntent,
   createMeetingSimultaneousHandler,
   createSimultaneousIntentHandler,
   mayAutoResumeSimultaneous,
   MeetingProcessingMode,
-  PendingMeetingModeTransition,
   SimultaneousIntentAuthority,
   type SimultaneousIntentDependencies
 } from '../src/main/meetingProcessingMode'
@@ -74,208 +72,9 @@ describe('会議単位の高性能モード', () => {
     expect(main).toContain("meetingRuntime.stop('user', restoreDefaultProcessingMode)")
   })
 
-  it('停止時の端末内復帰は入場判定checkingを公開したまま終わらない(AP-93: 停止後にBoostを選び直せる)', () => {
-    const main = readCompositionRoot()
-    const start = main.indexOf('export async function restoreDefaultProcessingMode')
-    const end = main.indexOf('export function applyPendingProcessingMode')
-    expect(start).toBeGreaterThan(-1)
-    expect(end).toBeGreaterThan(start)
-    const body = main.slice(start, end)
-    // `checking`はpresentationでboostBusy(=ボタンdisabled)。停止経路は明示Localと同じく再判定で終端する。
-    expect(body).toContain("entry: BoostEntry = { kind: 'checking' }")
-    expect(body).toMatch(/publishLeaveCleanupCompleted\(leaveToken, localProcessing\([\s\S]{0,120}\)\)\s*[\s\S]{0,400}if \(entry\.kind === 'checking'\) void refreshBoostEntry\(\)/u)
-    // 明示Local側の既存契約(比較対象)
-    const local = main.indexOf('export async function setMeetingProcessingMode')
-    expect(main.slice(local).indexOf('void refreshBoostEntry()')).toBeGreaterThan(-1)
-  })
-
-  it('Commercial UI previewもmode handlerの本番owner/capability経路を迂回しない', () => {
-    const main = readCompositionRoot()
-    // MEETING_PROCESSING_MODE_SET body (Phase 9: BillingRuntime.setMeetingProcessingMode)
-    const start = main.indexOf('export async function setMeetingProcessingMode')
-    expect(start).toBeGreaterThan(-1)
-    const handler = main.slice(start, main.indexOf('\n}\n', start))
-    expect(handler).not.toContain('if (commercialUiPreviewRun)')
-    expect(handler).toContain('activateCommercialBoostForCurrentMeeting(')
-    expect(handler).toContain('activateDirectBoostForCurrentMeeting(')
-
-    // SPEAK_LIVE reaches the production simultaneous handler; the preview swaps only the audio port
-    expect(main).toMatch(/(?:IPC\.R2M\.SPEAK_LIVE|function speakLive)[\s\S]{0,160}simultaneousIntentHandler\(on\)/u)
-    const liveStart = main.indexOf('createMeetingSimultaneousHandler({')
-    const liveHandler = main.slice(liveStart, main.indexOf('\n  })', liveStart))
-    expect(liveHandler).not.toContain('if (commercialUiPreviewRun)')
-    expect(liveHandler).toContain('startLive: commercialUiPreviewRun')
-  })
-
-  it("direct cloud PCM gateはCloud active公開後にだけ解除する", () => {
-    const main = readCompositionRoot()
-    const start = main.indexOf('function activateDirectBoostForCurrentMeeting')
-    const end = main.indexOf('function desiredProcessingMode', start)
-    const transition = main.slice(start, end)
-    expect(transition.indexOf('publishProcessingState(activateBoost(starting, undefined, listen.processingLaneSnapshot()))')).toBeGreaterThan(-1)
-    expect(transition.indexOf('listen.releaseProviderEffectsAfterProcessingCommit()')).toBeGreaterThan(
-      transition.indexOf('publishProcessingState(activateBoost(starting, undefined, listen.processingLaneSnapshot()))')
-    )
-    expect(transition).toContain('processingSnapshot() !== authority')
-  })
-
-  // AP-90: boost_admitting/boost_startingはUI上busy(クラウドボタン無効+待機カーソル)。
-  // 中断・例外・世代交代でこの状態を残すと、利用者に復帰操作が一つも残らない。
-  it('Boost投入は中断・例外・世代交代でもbusy状態を残さず終端する', () => {
-    const main = readCompositionRoot()
-
-    const releaseStart = main.indexOf('async function releaseAbandonedBoostTransaction')
-    const release = main.slice(releaseStart, main.indexOf('\n}', releaseStart))
-    expect(releaseStart).toBeGreaterThan(-1)
-    expect(release).toContain('ownsBoostTransaction(intentId)')
-    // 表示だけLocalへ戻してproviderをcloudのまま残さない
-    expect(release).toContain("applyProcessingMode('local'")
-    expect(release).toContain("reason: 'verification_failed'")
-
-    const ownsStart = main.indexOf('function ownsBoostTransaction')
-    const owns = main.slice(ownsStart, main.indexOf('\n}', ownsStart))
-    expect(owns).toContain("state.kind === 'boost_admitting'")
-    expect(owns).toContain("state.kind === 'boost_starting'")
-    expect(owns).toContain('state.intentId === intentId')
-
-    // 入場確認: 世代が進んでも自分のadmittingを必ず終端させてから返す
-    const checkStart = main.indexOf('export async function checkBoostEntry')
-    const check = main.slice(checkStart, main.indexOf('\n}', checkStart))
-    expect(check).toContain('if (!ownsBoostTransaction(intentId)) return listen.getStatus()')
-    expect(check).toContain('publishProcessingState(localProcessing(entry, current.scope, current.meeting))')
-    expect(check).not.toContain('requestGeneration !== meetingModeIntentGeneration')
-
-    // クラウド投入: admitting公開後の全経路がreleaseを通る
-    const setStart = main.indexOf('export async function setMeetingProcessingMode')
-    const setBody = main.slice(setStart, main.indexOf('\n/** Collaborators UiIpcRegistry binds', setStart))
-    const admission = setBody.slice(setBody.indexOf("publishProcessingState(beginBoostAdmission(base, 'checking', intentId))"))
-    expect(admission).toContain('} catch (error) {\n    await releaseAbandonedBoostTransaction(intentId, meeting)\n    throw error')
-  })
-
-  it('クラウド起動の待機は有界で、失敗は例外でなく判定として返す', () => {
-    const main = readCompositionRoot()
-    const start = main.indexOf('function activateDirectBoostForCurrentMeeting')
-    const end = main.indexOf('function desiredProcessingMode', start)
-    const transition = main.slice(start, end)
-
-    // 逐次通訳の完了待ちが無期限だと boost_starting が終端しない
-    expect(transition).toContain('waitForSpeakIdle(config.boost.speakIdleWaitMs)')
-    expect(transition).not.toContain('await speak.waitUntilIdle()')
-    // rejectして呼び出し側のterminal復帰を飛ばさない
-    expect(transition).toContain('.catch(() => false)')
-
-    const waitStart = main.indexOf('async function waitForSpeakIdle')
-    const wait = main.slice(waitStart, main.indexOf('\n}', waitStart))
-    expect(wait).toContain('setTimeout')
-    expect(wait).toContain('Promise.race')
-  })
-
-  it('汎用health/settings経路はSSoT上でcommit済みのcloud lane以外をeffect対象にしない', () => {
-    const main = readCompositionRoot()
-    const committedStart = main.indexOf('function cloudEffectsCommitted')
-    const committedEnd = main.indexOf('function boostCloudActive', committedStart)
-    const committed = main.slice(committedStart, committedEnd)
-    const availabilityStart = main.indexOf('const onCloudAvailability')
-    const availabilityEnd = main.indexOf('commercialEdition?.setBillingEventSink', availabilityStart)
-    const availability = main.slice(availabilityStart, availabilityEnd)
-
-    expect(committed).toContain("state.kind === 'boost_active'")
-    expect(committed).toContain("state.kind === 'boost_degraded'")
-    expect(committed).toContain("lane === 'cloud'")
-    expect(committed).not.toContain('boostSelected(')
-    expect(availability).toContain('activateDirectBoostForCurrentMeeting(')
-    expect(availability).toContain('Provider readiness is a fact, never cloud-effect authority')
-  })
 })
 
 describe('高性能モードの停止境界', () => {
-  it("逐次通訳中のLocal待ちは後着Cloud世代に上書きされ、idleで再適用されない", () => {
-    const pending = new PendingMeetingModeTransition()
-    pending.queue({ mode: 'local', meetingIntentGeneration: 4 })
-    pending.clear()
-    pending.queue({ mode: 'cloud', meetingIntentGeneration: 5 })
-    expect(pending.takeIfCurrent(5)).toEqual({ mode: 'cloud', meetingIntentGeneration: 5 })
-    expect(pending.takeIfCurrent(5)).toBeNull()
-  })
-
-  it('旧世代のLocal待ちはidle到達時に破棄する', () => {
-    const pending = new PendingMeetingModeTransition()
-    pending.queue({ mode: 'local', meetingIntentGeneration: 4 })
-    expect(pending.takeIfCurrent(5)).toBeNull()
-  })
-
-  it("拒否されたCloudは受理済みのLocal待ちを消さない", async () => {
-    const pending = new PendingMeetingModeTransition()
-    let generation = 4
-    pending.queue({ mode: 'local', meetingIntentGeneration: generation })
-
-    await expect(admitBoostIntent({
-      currentGeneration: () => generation,
-      preflight: async () => false,
-      commit: () => {
-        pending.clear()
-        return ++generation
-      }
-    })).rejects.toThrow('boost_unavailable')
-
-    expect(pending.takeIfCurrent(generation)).toEqual({
-      mode: 'local',
-      meetingIntentGeneration: 4
-    })
-  })
-
-  it("Cloud admission待ちに後着したLocalをCloudが上書きしない", async () => {
-    const pending = new PendingMeetingModeTransition()
-    const preflight = deferred<boolean>()
-    let generation = 4
-    const boosting = admitBoostIntent({
-      currentGeneration: () => generation,
-      preflight: () => preflight.promise,
-      commit: () => {
-        pending.clear()
-        return ++generation
-      }
-    })
-
-    generation += 1
-    pending.queue({ mode: 'local', meetingIntentGeneration: generation })
-    preflight.resolve(true)
-
-    await expect(boosting).rejects.toThrow('boost_superseded')
-    expect(pending.takeIfCurrent(generation)).toEqual({
-      mode: 'local',
-      meetingIntentGeneration: 5
-    })
-  })
-
-  it.each([
-    ['connection_failed', false],
-    ['stale_token', false],
-    ['quota_exhausted', false],
-    ['forbidden', false],
-    ['protocol_error', false],
-    ['backpressure', false]
-  ] as const)('%s後の同時通訳自動再開=%s', (reason, expected) => {
-    expect(mayAutoResumeSimultaneous(reason)).toBe(expected)
-  })
-
-  it.each(['idle', 'recording', 'translating', 'speaking', 'live'] as const)(
-    '端末内への切替は%s（起動待ちを含む）を取り消してからproviderへ適用する',
-    async (phase) => {
-      const order: string[] = []
-      let currentPhase: 'idle' | typeof phase = phase
-      await coordinateMeetingModeSelection('local', {
-        phaseNow: () => currentPhase,
-        stopSpeak: async () => {
-          order.push('cancel')
-          currentPhase = 'idle'
-        },
-        applyOrQueue: async (mode) => { order.push(`apply:${mode}:${currentPhase}`) }
-      })
-      expect(order).toEqual(['cancel', 'apply:local:idle'])
-    }
-  )
-
   it('クラウド選択は進行中の逐次通訳を勝手に中断しない', async () => {
     const order: string[] = []
     await coordinateMeetingModeSelection('cloud', {
@@ -602,7 +401,9 @@ describe('高性能モードの停止境界', () => {
   })
 })
 
-describe('AP-94 状態機械の配線監査(2026-09-16): busy/保留状態は全経路で終端する', () => {
+// Boost 状態機械そのものの契約(checking の終端・retry の cause・relay ready の拒否枝 等)は、調停型への
+// 置き換えで「経路ごとの終端」自体が無くなったため削除した。要件は tests/boost/*(R1〜R15)と tests/scenario/* が持つ。
+describe('AP-94 状態機械の配線監査(2026-09-16): Boost 軸以外の busy/保留状態は全経路で終端する', () => {
   const read = (relative: string) => readFileSync(join(process.cwd(), relative), 'utf8')
 
   it('quit の stopLive 失敗は会議記録の保存・ジャーナル close を飛ばさない', () => {
@@ -614,41 +415,15 @@ describe('AP-94 状態機械の配線監査(2026-09-16): busy/保留状態は全
     expect(ui).toMatch(/ipcMain\.handle\(IPC\.R2M\.LISTEN_START, \(\) =>\s*meetingRuntime\.hasPendingCleanup\(\) \? stopListening\(\) : startListening\(\)\)/u)
   })
 
-  it('cloud healthの再評価開始(checking)を接続失敗として縮退させない', () => {
-    const billing = read('src/main/runtime/BillingRuntime.ts')
-    expect(billing).toMatch(/const entry = getCloudHealth\(\)\.boostEntry\(\)\s+publishBoostEntry\(entry\)[\s\S]{0,400}if \(!active && entry\.kind === 'checking'\) return/u)
-    expect(billing.indexOf("if (!active && entry.kind === 'checking') return"))
-      .toBeLessThan(billing.indexOf("if (!active) publishBoostDegraded('connection_failed')"))
+  it('設定保存は provider を直接動かさず、API キー変更だけがクラウド活性を再probeする(S42-3 v2)', () => {
+    const ui = read('src/main/runtime/UiIpcRegistry.ts')
+    const start = ui.indexOf('ipcMain.handle(IPC.R2M.SETTINGS_SET')
+    const end = ui.indexOf('ipcMain.handle(IPC.R2M.OPEN_PRIVACY_SETTINGS', start)
+    const handler = ui.slice(start, end)
+    expect(handler).toMatch(/if \(patch\.openaiApiKey !== undefined\) \{\s*(\/\/[^\n]*\n\s*)*getCloudHealth\(\)\.refresh\(\)/u)
+    expect(handler).not.toContain('applyProcessingMode(')
+    expect(handler).not.toContain('pendingProcessingMode')
   })
-
-  it('保存時のcloud health再probeはキー変更だけ(旧buildのprocessingMode=cloudは理由にならない)', () => {
-    const save = read('src/shared/processingModeSave.ts')
-    expect(save).toMatch(/return keyPatched\s*\n\}/u)
-    expect(save).not.toContain("savedMode === 'cloud'")
-  })
-
-  it('Keychain再試行の成功はcloud healthを新キーで引き直す', () => {
-    const billing = read('src/main/runtime/BillingRuntime.ts')
-    expect(billing).toMatch(/hydrateCredential\(\{ retry: true \}\)[\s\S]{0,400}if \(getOpenAiApiKey\(\) !== null\) getCloudHealth\(\)\.refresh\(\)/u)
-  })
-
-  it('待機中に縮退した boost_ready は活性回復で fresh entry から復帰する', () => {
-    const billing = read('src/main/runtime/BillingRuntime.ts')
-    expect(billing).toMatch(/current\.kind === 'boost_degraded' && current\.meeting === 'idle' && current\.recovery !== 'none'[\s\S]{0,400}recoverBoost\(current, \{ revision: entry\.proofRevision, checkedAt: entry\.checkedAt \}\)[\s\S]{0,80}leaveBoost\(current, entry\)/u)
-  })
-
-  it('cleanup失敗後(retry_required)の再押下・次の停止は前回と同じcauseでleavingを作り、ownerに捨てられない', () => {
-    const billing = read('src/main/runtime/BillingRuntime.ts')
-    expect(billing).toContain("const leaveCause = previous.kind === 'boost_leaving' ? previous.cause : 'user'")
-    expect(billing).toContain("const retryingLeave = previous.kind === 'boost_leaving' && previous.cleanup === 'retry_required'")
-    expect(billing).toContain("const leaveCause = previous.kind === 'boost_leaving' ? previous.cause : cause")
-  })
-
-  it('同時通訳準備失敗のLocal化は処理状態も縮退として公開する(表示cloud・実態localを残さない)', () => {
-    const audio = read('src/main/runtime/AudioRuntime.ts')
-    expect(audio).toMatch(/applyEffectiveLocal: async \(\) => \{[\s\S]{0,600}degradeBoost\(current, 'provider_unavailable', \{[\s\S]{0,120}recovery: 'none'/u)
-  })
-
   it('開始失敗・rollbackも停止と同じ処理状態復帰(restoreDefaultProcessingMode)を通す', () => {
     const audio = read('src/main/runtime/AudioRuntime.ts')
     const rollback = audio.indexOf('rollback: async () => {')
@@ -670,41 +445,6 @@ describe('AP-94 状態機械の配線監査(2026-09-16): busy/保留状態は全
     const speak = read('src/main/speak.ts')
     const setState = speak.indexOf('private setState(s: SpeakState): void {')
     expect(speak.slice(setState, setState + 2500)).toMatch(/if \(s\.phase === 'idle' && this\.liveLanguageDrainResolver\) \{\s+const resolve = this\.liveLanguageDrainResolver\s+this\.liveLanguageDrainResolver = null\s+resolve\(\)/u)
-  })
-
-  it('Commercial C-2: relay ready を受理できない枝は attempt を残し、理由+再接続の縮退を公開する', () => {
-    const billing = read('src/main/runtime/BillingRuntime.ts')
-    const start = billing.indexOf('onCloudAttemptReady: (activeEpoch) => {')
-    const end = billing.indexOf('return cloudReadyTransition', start)
-    const block = billing.slice(start, end)
-    expect(block).not.toContain("applyProcessingModeAtBoundary('local'")
-    expect((block.match(/await abandonRelayReadyTransition\(token\)/g) ?? []).length).toBe(3)
-    expect(billing).toMatch(/async function abandonRelayReadyTransition\(token: CloudEffectToken\)[\s\S]{0,600}recovery: 'after_user_action'/u)
-  })
-
-  it('Commercial C-3: relay 側に再試行が無い lane 停止は「自動回復中」と投影しない', () => {
-    const billing = read('src/main/runtime/BillingRuntime.ts')
-    expect(billing).toContain("onCloudLaneStopped: (reason, retry = 'none') => {")
-    expect(billing).toMatch(/if \(retry === 'none' && boostSelected\(current\)[\s\S]{0,400}recovery: 'after_user_action'/u)
-    const coordinator = read('src/main/commercial/relay/coordinator.ts')
-    expect(coordinator).toContain("private degrade(reason: RelayUnavailableReason, retry: 'automatic' | 'none' = 'none')")
-    expect(coordinator).toContain("this.hooks.onCloudLaneStopped(reason, retryPolicy)")
-  })
-
-  it('Commercial C-4: 会議開始時の入場理由を落とさない(consent/support/relay の service_unavailable)', () => {
-    const audio = read('src/main/runtime/AudioRuntime.ts')
-    expect(audio).toMatch(/entry\.action === 'accept_consent'\s*\?\s*'consent_required'/u)
-    expect(audio).toMatch(/entry\.action === 'contact_support'\s*\?\s*'account_blocked'/u)
-    expect(audio).toContain("relay && reason === 'service_unavailable' ? { recovery: 'after_user_action' as const } : {}")
-  })
-
-  it('Commercial C-6/C-9: recovery_pending は購入試行がある時だけ、authority_lost の再試行は logout を再実行', () => {
-    const billing = read('src/main/runtime/BillingRuntime.ts')
-    expect(billing).toContain("purchaseRecoveryStartedAt = commercialEdition.hasPendingPurchase?.() === true ? Date.now() : null")
-    expect(billing).toMatch(/previous\.cause === 'authority_lost' &&\s+previous\.cleanup === 'retry_required' && commercialEdition\?\.retryAccountCleanup\)[\s\S]{0,300}await commercialEdition\.retryAccountCleanup\(\)/u)
-    const edition = read('src/main/commercial/edition.ts')
-    expect(edition).toContain('retryAccountCleanup: () => logoutResources().then(() => undefined)')
-    expect(edition).toContain('hasPendingPurchase: () => purchase.hasPendingAttempt()')
   })
 
   it('Commercial C-7: 入場判定の consents/quota fetch は有界', () => {
