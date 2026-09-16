@@ -578,6 +578,10 @@ export async function restoreDefaultProcessingMode(
   publishLeaveCleanupCompleted(leaveToken, localProcessing(
     entry, meetingScopeNow(), 'idle'
   ))
+  // S66-4(AP-93): `checking`は必ず終端させる。停止後の入場判定を誰も引き直さないと、
+  // 待機画面のクラウドボタンはbusy(disabled)のまま残り、次の会議でBoostを選べない。
+  // 明示Local(setMeetingProcessingMode('local'))と同じく、公開直後に非同期で再判定する。
+  if (entry.kind === 'checking') void refreshBoostEntry()
 }
 
 export function applyPendingProcessingMode(): void {

@@ -16,6 +16,7 @@
 | 再表示時に字幕が欠ける / 遅い初期読込で訂正が戻る・削除行が復活する | [AP-86](#ap-86) |
 | 撤去したはずのprovider APIキーが `userData/settings.json` に平文で残り続ける / 設定画面から入力できない項目が消えない | [AP-91](#ap-91) |
 | 配布buildを入れ替えるたびにmacOSのパスワード要求が何度も出て、APIキーの保存が「設定を保存できませんでした」になる / 起動後にキーが「未設定」扱い | [AP-92](#ap-92) |
+| クラウド(Boost)を一度使って解除し、会議を停止すると、次にクラウドボタンが灰色(無効)のまま押せない | [AP-93](#ap-93) |
 | Finder起動の配布appだけ「APIキーを保存」が「設定を保存できませんでした」になる / dev・terminal起動では通る | [AP-87](#ap-87) |
 | 会議を開始した瞬間に本体windowが消え、DockとCmd+Tabからもアプリが消える(processは生きている) | [AP-88](#ap-88) |
 | 会議を重ねても用語集に新しい用語が増えない / 最新会議の固有名詞だけ訳に反映されない | [AP-89](#ap-89) |
@@ -2804,3 +2805,11 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **修正(表示・2026-09-15)**: 「読めなかった」を独立した事実として運ぶ。`credentials.ts`に`setOpenAiCredentialAccessBlocked`/`isOpenAiCredentialAccessBlocked`を置き、hydrationの`unavailable`で立て、読み出し成功・保存・削除で必ず解除する。`BoostEntry`に`unavailable(reason: 'credential_locked')`、`BoostEntryBlockedReason`に`provider_credential_locked`を追加し、S66-1の投影で「APIキーをキーチェーンから読み出せません(アクセス許可が必要です)」+action=`retry`(もう一度読み出す)を出す。再試行だけは`PERSONAL_CREDENTIAL_RETRY_TIMEOUT_MS`(60秒)でmemoを捨てて引き直し、自動経路(`refreshBoostEntry`)では引き直さない(許可ダイアログの連打を避ける)。
 **同性質の箇所**: 「取得できなかった」を「存在しない」と投影する経路は全て同じ事故になる。Commercial側の`credentialStatus`も同じunionを持つ。「人の応答を待つOSダイアログ」を跨ぐ処理に秒単位の期限を置くと、期限が事故の本体になる(S55-2のdeadlineは「Keychainが固まった」ケースの保険であり、人の操作時間より短くしてはいけない)。Chromium本体のCookie暗号化も同じKeychain項目を使うため、main processも同じダイアログを出す=「何回も」の正体はprocess数。
 **検証**: `personalCredentialStartup.test.ts`(blocked→`credential_locked`投影・解除条件・再試行経路の配線)。実機は配布buildを入れ替えた直後の起動で、表示が「未設定」でなく「読み出せません+もう一度読み出す」になり、許可後に`ready`へ回復すること。
+
+## AP-93 会議停止の端末内復帰が入場判定を「確認中」へ戻したまま、誰も再判定しなかった
+
+**症状**: Personal版でBoost(クラウド)を一度使い、解除して会議を停止すると、待機画面のヘッダーの「クラウド」ボタンが灰色(無効)のまま押せない。状態文は「開始すると端末内で処理します」で、一見正常。アプリを再起動すると直る(OWNER実機 2026-09-16)。
+**前提**: `restoreDefaultProcessingMode(cause, entry = { kind: 'checking' })`は停止FIFOの`afterStop`として毎回走り、`localProcessing(checking)`を公開して終わる。`processingPresentation`は`local`の`entry.kind === 'checking'`を`boostBusy=true`(=`<button disabled>`)へ投影する(S66-4の設計どおり)。ところが`checking`を終端させる`refreshBoostEntry()`は、起動時(`bootWindows`)・明示Local(`setMeetingProcessingMode('local')`の末尾)・`CloudHealthMonitor`の**変化時**通知だけにあり、停止経路には無かった。cloud healthは停止前後で変化しないので通知も来ない。rendererの再判定(`checkBoostEntry`)はクラウドボタンの押下から始まるが、そのボタン自身がdisabledなので到達不能。
+**修正**: 停止経路も明示Localと同じ形にする。`publishLeaveCleanupCompleted(..., localProcessing(entry, ...))`の直後に、`entry.kind === 'checking'`なら`void refreshBoostEntry()`で非同期に再判定する(停止の完了は待たせない。遅延到着は`ProcessingStateOwner.entry_resolved`が`local`以外では捨てる)。
+**同性質の箇所**: 「busyへ投影される状態を公開して、その終端を別の経路に任せている」全箇所(AP-90と同型)。`publishProcessingState(localProcessing({ kind: 'checking' }, ...))`を書く側が終端まで所有する。今回の監査で、`checking`を公開する経路は起動時初期状態(`listen.ts`)・明示Local・停止復帰・`CloudHealthMonitor.refresh()`の4つで、前3つは`refreshBoostEntry`、最後はprobe完了の`emitIfChanged`が終端を持つことを確認した。
+**検証**: `meetingProcessingMode.test.ts`「停止時の端末内復帰は入場判定checkingを公開したまま終わらない」(RED→GREEN)。実機はBoost使用→解除→停止の直後にクラウドボタンが押せること。

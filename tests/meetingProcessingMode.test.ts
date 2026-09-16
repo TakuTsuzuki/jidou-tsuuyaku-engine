@@ -74,6 +74,21 @@ describe('会議単位の高性能モード', () => {
     expect(main).toContain("meetingRuntime.stop('user', restoreDefaultProcessingMode)")
   })
 
+  it('停止時の端末内復帰は入場判定checkingを公開したまま終わらない(AP-93: 停止後にBoostを選び直せる)', () => {
+    const main = readCompositionRoot()
+    const start = main.indexOf('export async function restoreDefaultProcessingMode')
+    const end = main.indexOf('export function applyPendingProcessingMode')
+    expect(start).toBeGreaterThan(-1)
+    expect(end).toBeGreaterThan(start)
+    const body = main.slice(start, end)
+    // `checking`はpresentationでboostBusy(=ボタンdisabled)。停止経路は明示Localと同じく再判定で終端する。
+    expect(body).toContain("entry: BoostEntry = { kind: 'checking' }")
+    expect(body).toMatch(/publishLeaveCleanupCompleted\(leaveToken, localProcessing\([\s\S]{0,120}\)\)\s*[\s\S]{0,400}if \(entry\.kind === 'checking'\) void refreshBoostEntry\(\)/u)
+    // 明示Local側の既存契約(比較対象)
+    const local = main.indexOf('export async function setMeetingProcessingMode')
+    expect(main.slice(local).indexOf('void refreshBoostEntry()')).toBeGreaterThan(-1)
+  })
+
   it('Commercial UI previewもmode handlerの本番owner/capability経路を迂回しない', () => {
     const main = readCompositionRoot()
     // MEETING_PROCESSING_MODE_SET body (Phase 9: BillingRuntime.setMeetingProcessingMode)
