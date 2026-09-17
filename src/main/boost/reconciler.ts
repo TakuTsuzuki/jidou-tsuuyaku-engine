@@ -35,6 +35,7 @@ const IDLE_FACTS_DEFAULTS = {
   session: { kind: 'absent' } as CloudSessionFact,
   cleanup: 'not_started' as const,
   simultaneous: 'off' as const,
+  minutesRetry: 'automatic' as const,
   accountEpoch: 0,
   allowance: { remainingSeconds: null, computedAt: null }
 }
@@ -95,6 +96,8 @@ export class BoostReconciler {
     // 明示要求は入場証拠を fresh に引き直す(利用者操作なので Keychain 再試行などを許す)
     this.entryTrigger = 'user'
     this.facts = { ...this.facts, entry: { kind: 'checking' } }
+    // 利用者の再要求は議事録 lane の再試行予算も戻す(次の会議・次の試行を automatic から始める)
+    this.facts = { ...this.facts, minutesRetry: 'automatic' }
     // AP-97: 縮退(session failed)からの再要求は利用者の回復操作。古い attempt は epoch で捨て、session を引き直す
     if (this.facts.session.kind === 'failed') {
       this.sessionEpoch += 1

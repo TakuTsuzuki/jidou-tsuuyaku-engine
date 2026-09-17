@@ -331,7 +331,10 @@ function degradedBlockedCopy(
       // AP-97: BYOK/relay の provider 失敗は利用者が「再接続」で引き直せる。サポート導線は account_blocked 専用
       return { message: t('クラウド処理を利用できません', 'The cloud provider is unavailable'), ...(state.recovery === 'after_user_action' ? retry : leave) }
     case 'minutes_unavailable':
-      return { message: t('クラウド議事録の利用可否を再確認しています', 'Rechecking cloud minutes availability'), ...leave }
+      // 自動再試行が尽きたら「再確認しています」と言い続けない(AP-94 follow-up)
+      return state.recovery === 'after_user_action'
+        ? { message: t('クラウド議事録を利用できません', 'Cloud minutes are unavailable'), ...retry }
+        : { message: t('クラウド議事録の利用可否を再確認しています', 'Rechecking cloud minutes availability'), ...leave }
     case 'connection_failed':
       return { message: t('接続を確認しています', 'Checking the connection'), ...(state.recovery === 'after_user_action' ? retry : leave) }
     case 'service_unavailable':

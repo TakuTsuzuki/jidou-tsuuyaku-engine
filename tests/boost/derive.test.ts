@@ -117,3 +117,18 @@ describe('理由と recovery の写像(R12/R13)', () => {
     expect(recoveryFor('stt_forced_local', 'none')).toBe('next_meeting')
   })
 })
+
+describe('D7b: 議事録 lane だけの縮退は、自動再試行が尽きたら利用者の操作待ちへ落ちる(AP-94 follow-up)', () => {
+  const base = {
+    meeting: 'active' as const, providerMode: 'cloud' as const,
+    session: { kind: 'ready' as const, epoch: 1 },
+    lanes: { remoteStt: 'cloud', myStt: 'cloud', translation: 'local', minutes: 'local' } as const
+  }
+  it('再試行中は automatic_bounded、尽きたら after_user_action', () => {
+    const automatic = derive(admitted, facts({ ...base, minutesRetry: 'automatic' }))
+    expect(automatic).toMatchObject({ kind: 'boost_degraded', reason: 'minutes_unavailable', recovery: 'automatic_bounded' })
+    const exhausted = derive(admitted, facts({ ...base, minutesRetry: 'exhausted' }))
+    expect(exhausted).toMatchObject({ kind: 'boost_degraded', reason: 'minutes_unavailable', recovery: 'after_user_action' })
+  })
+})
+

@@ -445,19 +445,25 @@ export function handleManagedLlmFailure(
     return
   }
   // 議事録 lane だけ: lane snapshot(minutes≠cloud)が D7b で部分縮退へ導く。有界に provider を引き直す
+  reconciler?.applyFact({ minutesRetry: 'automatic' }, 'minutes-retry-armed')
   void listen.refreshMinutesProvider().catch(() => false).then(() => machine().kick('minutes'))
   scheduleMinutesRetry(0)
 }
 const MINUTES_RETRY_DELAYS = [2_000, 5_000, 15_000] as const
 function scheduleMinutesRetry(attempt: number): void {
   cancelMinutesRetry()
-  if (attempt >= MINUTES_RETRY_DELAYS.length) return
+  if (attempt >= MINUTES_RETRY_DELAYS.length) {
+    // 予算を使い切った。自動回復中の見せ方(「再確認しています」)を続けず、利用者の操作待ちへ落とす
+    reconciler?.applyFact({ minutesRetry: 'exhausted' }, 'minutes-retry-exhausted')
+    return
+  }
   minutesRetryTimer = setTimeout(() => {
     minutesRetryTimer = null
     void (async () => {
       if (processingSnapshot().kind !== 'boost_degraded') return
       commercialEdition?.managedLlm?.retryAvailability()
       const cloud = await listen.refreshMinutesProvider().catch(() => false)
+      if (cloud) reconciler?.applyFact({ minutesRetry: 'automatic' }, 'minutes-recovered')
       machine().kick('minutes-retry')
       if (!cloud) scheduleMinutesRetry(attempt + 1)
     })()

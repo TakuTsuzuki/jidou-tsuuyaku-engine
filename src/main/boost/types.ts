@@ -54,6 +54,11 @@ export interface BoostFacts {
   readonly speakIdle: boolean
   readonly simultaneous: Exclude<SimultaneousRuntime, 'hidden'>
   readonly cleanup: CleanupFact
+  /**
+   * 議事録 lane の自動再試行が尽きたか(AP-94 follow-up)。`automatic` の間は「再確認しています」、
+   * `exhausted` なら利用者の操作待ちへ落とす。port(BoostRuntime)が retry の実行者なので port が持つ
+   */
+  readonly minutesRetry: 'automatic' | 'exhausted'
   /** Commercial の account authority epoch。変化は authority_lost として意図を失効させる */
   readonly accountEpoch: number
   /** boost_active の残量表示(Commercial の quota snapshot)。無ければ null */

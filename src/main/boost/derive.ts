@@ -141,7 +141,10 @@ export function deriveProcessingState(
     if (readiness.stt && !readiness.minutes && facts.lanes.minutes !== 'stopping') {
       return {
         kind: 'boost_degraded', scope: facts.scope, meeting: 'active', reason: 'minutes_unavailable',
-        lanes: facts.lanes, simultaneous: facts.simultaneous, recovery: 'automatic_bounded', intentId: intent.intentId
+        lanes: facts.lanes, simultaneous: facts.simultaneous,
+        // 自動再試行が尽きたら「再確認しています」を出し続けない(利用者の操作で引き直す)
+        recovery: facts.minutesRetry === 'exhausted' ? 'after_user_action' : 'automatic_bounded',
+        intentId: intent.intentId
       }
     }
   }
