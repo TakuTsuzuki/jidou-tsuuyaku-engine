@@ -76,6 +76,7 @@
     "test:artifact-factory": "node scripts/run-artifact-factory-fixtures.mjs",
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit",
+    "explore:boost": "tsx scripts/boost-explore.ts --depth=6 --max-states=40000 && tsx scripts/boost-port-catalog.ts",
     "hooks:install": "node scripts/install-git-hooks.mjs",
     "export:personal-source": "node scripts/export-personal-source.mjs",
     "review:personal-source": "node scripts/review-personal-source.mjs",

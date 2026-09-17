@@ -114,4 +114,5 @@
 - 既存文書のオーナー範囲がどれにも当てはまらない新しい情報種別
 
 - [字幕復元の4回実装記録](runlogs/RUNLOG-EXPERIENCE-TRANSCRIPT-2026-09-14.md): 本体・字幕の復元共通化、固定テストと全体検証の結果。
+- [Boost 状態機械の網羅探索(ハイブリッド検出器)](runlogs/RUNLOG-BOOST-EXPLORER-2026-09-17.md): AP-97 を機械で残さないための明示状態モデル検査+書き手カタログ+AI 読解。初回の結果と所見。
 - [2026-09-15 実機3件の修正記録](runlogs/RUNLOG-NOTE-LIFECYCLE-2026-09-15.md): APIキー保存(AP-87)・Dock消失(AP-88)・ノート再開(S72)の原因・修正・配布build検証、NinjaMic multi-reader所見。

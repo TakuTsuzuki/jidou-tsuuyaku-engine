@@ -156,6 +156,8 @@ const ports: BoostPorts = {
     }
     if (!listen.currentMeetingId()) return { kind: 'failed', epoch, reason: 'connection_failed', retry: 'none' }
     armCloudReadyTransition()
+    // 安全網: relay hook が ready/failed を届けない経路(WS の無応答等)でも starting(busy)を無期限に残さない
+    armSessionDeadline(epoch, config.boost.sessionStartDeadlineMs, 'connection_failed')
     // relay attempt の開始。ready/failed は relay hook が事実として報告する
     void prepareFeatureStart('listen', 'cloud', () => reconciler?.currentIntent().kind === 'admitted')
       .then((ok) => { if (!ok) reconciler?.reportSession({ kind: 'failed', epoch, reason: 'connection_failed', retry: 'none' }) })
@@ -215,12 +217,24 @@ function machine(): BoostReconciler {
   return reconciler
 }
 
-// ---- Personal: session 確立の settle 監視(AP-97) ------------------------------------
+// ---- session 確立の期限と settle 監視(AP-97) --------------------------------------------
 let personalWatch: { epoch: number; dispose: () => void } | null = null
+let sessionDeadline: { epoch: number; timer: ReturnType<typeof setTimeout> } | null = null
 
 function personalSessionStarting(epoch: number): boolean {
   const session = reconciler?.currentFacts().session
   return session?.kind === 'starting' && session.epoch === epoch
+}
+
+/** session=starting が期限まで終端しなければ failed{reason, retry:none}(利用者の再接続で引き直す)。古い epoch は無視 */
+function armSessionDeadline(epoch: number, ms: number, reason: BoostDegradedReason): void {
+  if (sessionDeadline) clearTimeout(sessionDeadline.timer)
+  const timer = setTimeout(() => {
+    if (sessionDeadline?.epoch === epoch) sessionDeadline = null
+    if (personalSessionStarting(epoch)) reconciler?.reportSession({ kind: 'failed', epoch, reason, retry: 'none' })
+  }, ms)
+  timer.unref?.()
+  sessionDeadline = { epoch, timer }
 }
 
 /**

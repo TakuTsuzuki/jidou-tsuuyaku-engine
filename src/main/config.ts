@@ -99,7 +99,12 @@ export const config = {
      * AP-97: Personal の cloud session 確立は provider 適用直後の一回きりの判定ではなく、
      * lane(STT ready・議事録 LLM)の事実が落ち着くまで待つ。超過は provider_unavailable(利用者操作で再接続)。
      */
-    personalSessionSettleMs: 20_000
+    personalSessionSettleMs: 20_000,
+    /**
+     * 探索器(scripts/boost-explore.ts)の指摘: Commercial の session=starting は relay hook(ready/failed)だけが
+     * 終端させ、調停器側に期限が無かった。relay 内部の operation deadline の外側に置く安全網。
+     */
+    sessionStartDeadlineMs: 60_000
   },
   /**
    * S61: Personal Boost入場前のprovider認証probe。

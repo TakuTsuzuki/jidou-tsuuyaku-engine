@@ -276,6 +276,8 @@ sequenceDiagram
 | 表駆動 | root §6 の全行 + §9 の禁止組合せが derive で出ない | `tests/boost/derive.test.ts` |
 | property | 任意の command・事実列(乱数 2,000 本以上)で R1〜R4・R11・R12 が成立。fake port は Personal / Commercial の 2 種 | `tests/boost/property.test.ts` |
 | scenario | B3/B4/B5/B6/B7/B8 を新機械で(既存 `tests/scenario/*` を新実装へ向ける) | `tests/scenario/*` |
+| 網羅探索(明示状態モデル検査) | 各状態から command 全種・外部の事実 全種・飛行中効果の全 outcome を**全部**枝分かれさせ(乱数でなく列挙)、O1 busy 終端・O2 表示=provider・O3 admission なしの cloud 効果・O4 recovery none の限定・O5 command+効果完了だけで local へ戻れる・O6 意図対応を全状態で検査。depth 4 は回帰(`tests/boost/explore.test.ts`)、depth 6 は CLI(`npm run explore:boost`)。機械で答えられない「誰がこの事実を届けるか」は `questions.md` として AI 読解へ渡す(ハイブリッド。owner 2026-09-17) | `scripts/lib/boostExplorer.ts`、`scripts/boost-explore.ts` |
+| 書き手カタログ(静的) | src/main の事実・command の呼び出し全部(file:line・リテラル・非同期文脈)を列挙し、探索 catalog が実装の結果集合を覆っているかを照合(AP-97 の型=fake が実 port を覆わない、を機械で塞ぐ) | `scripts/boost-port-catalog.ts` |
 | 差分 | 同じ操作列を旧 BillingRuntime と新 reconciler に流し、状態列の差を分類。許容差 = AP-93/94 で記録した 6 条件 | `tests/boost/differential.test.ts` |
 | 変異 | 導出規則・調停規則を 1 つずつ壊し、上記のどれかが落ちる。落ちない変異は規則が不要か検査が無意味 | `scripts/test-mutation-triage.mjs` |
 | 設計図 | 状態図の到達性/出口、ER の実体名、要件↔検査 ID | `scripts/design-check.mjs` |

@@ -1,0 +1,72 @@
+---
+id: engine/runlog-boost-explorer-2026-09-17
+type: review
+status: active
+tags: [billing, ipc]
+updated: 2026-09-17
+---
+
+# Boost 状態機械の網羅探索(ハイブリッド検出器)— 初回運用記録
+
+> **前提(owner 2026-09-17)**: AP-97(会議中の Boost ON が「利用できません・サポートへ」に固定)は AP-94 の網羅監査の
+> 直後に残っていた。理由は、監査が **調停器の遷移**を fake port で覆っただけで、**実 port の非同期な結果集合**を
+> モデルに含めなかったこと。owner の指示は「全ての判断機会・アクションに対して起こりうる分岐を全部機械的に追い、
+> 機械で判定できない分岐は AI が読む」装置を作ること。
+
+## 1. 装置(3 層)
+
+| 層 | 何をするか | 実体 |
+|---|---|---|
+| A 網羅探索(機械) | 実物の `BoostReconciler` を**効果の完了を保留できる port**で駆動し、各状態から ①command 全種 ②外部の事実 全種(入場証拠 13・session ready/absent/failed 10 理由×2 再試行・同時通訳・lane 4 形・speak 境界・provider のずれ)③飛行中効果の全 outcome(+例外)を**全部**枝分かれさせる。状態は意図+事実+飛行中集合+port 実態で重複除去し BFS。各状態で O1〜O6 を検査し、経路つきで違反を出す | `scripts/lib/boostExplorer.ts`、CLI `scripts/boost-explore.ts`、回帰 `tests/boost/explore.test.ts`(depth 4、違反 0 を固定) |
+| B 書き手カタログ(機械) | `src/main` を走査し、調停器へ事実・command を届ける呼び出し全部を file:line・リテラル・非同期文脈(timer/then/catch/購読/callback)で列挙。探索 catalog が実装の結果集合を覆っているかを照合(穴があれば exit 1)。終端(retry none)を報告する書き手を「snapshot で終端を決めていないか」の読解対象として抽出 | `scripts/boost-port-catalog.ts` → `test-results/boost-explorer/catalog.md` |
+| C AI 読解(人+AI) | 機械で答えられない問い(誰がこの事実を届けるか・UI のボタンが本当にその command を呼ぶか・上限があるか)を `questions.md` として受け取り、実装を読んで答える。答えは本記録 §3 | 本記録 |
+
+不変条件(機械): O1 busy なのに飛行中効果が無い(正当化=利用者確認待ち・speak 境界待ち・port 所有の非同期 session 待ち、以外は違反)/ O2 表示=実 provider(S20-1 の speak 境界は除外)/ O3 cloud 効果は intent=admitted だけ / O4 recovery=none は account_blocked だけ / O5 command+効果完了だけで local(飛行中なし)へ戻れる(探索の縁は楽観)/ O6 意図と状態の対応。
+
+実行: `npm run explore:boost`(depth 6、上限 40,000 状態、約 4 分)。回帰は `npm test` に含まれる(depth 4、約 9 秒)。
+
+## 2. 初回の結果(2026-09-17)
+
+| 走行 | 状態 | 遷移 | 違反 | 備考 |
+|---|---|---|---|---|
+| depth 3(試走) | 1,046 | 9,206 | 1 → 0 | O5 の 1 件は深さ打ち切りの誤認。探索の縁を楽観化して解消 |
+| depth 4(回帰テスト) | ≈ 5,000 | — | 1 → 0 | O2 `boost_ready` で provider=cloud: speak busy 中は切替不可(S20-1)なので正当。oracle を修正 |
+| depth 6(CLI、初回。縁の楽観化前) | 40,024(上限到達) | 459,025 | 225 → 1 | O5 224 件は全部が深さ打ち切りの縁(`inflight` を持つ状態の後続が未展開)による誤認。残る 1 件は上記 O2 と同じ speak 境界 |
+| depth 6(CLI、再実行。同時通訳を等価クラス 3 に圧縮) | 30,835(全展開 9,025) | 342,447 | **0** | 163 s。`boost_active` は 24 形、`boost_degraded` 3,658 形、`boost_leaving` 14,104 形 |
+
+### 2.1 depth 6 の違反と処置
+
+再実行で違反 0。初回の O5 224 件は探索器側の誤認(縁の扱い)で、調停器の欠陥ではない。
+探索器が機械で見つけた実装の問題は無く、実装の問題は §3 の AI 読解(C 層)で 2 件見つかった。
+
+### 2.2 書き手カタログ
+
+- 走査 55 呼び出し(調停器本体を除く)。実装が作る session 失敗理由 = `connection_failed / provider_unavailable / quota_exhausted / stt_forced_local`。
+  探索の穴 = **なし**。過大近似 = `service_unavailable / consent_required / account_blocked / minutes_unavailable / cost_ceiling / reserve_failed`
+  (engine に直接の書き手は無く、relay 契約 `boostDegradedReasonForRelay` 経由で来る。探索は全 10 理由を列挙しているので安全側)。
+- 終端(retry none)を報告する書き手 8 件(Commercial の期限追加後。追加分は `armSessionDeadline` 自身)→ §3 で読解。
+
+## 3. AI 読解の答え(questions.md 28 件 + 終端書き手 7 件)
+
+| 問い | 答え(実装を読んだ結果) | 判定 |
+|---|---|---|
+| busy:boost_starting / session=starting | **Personal**: `watchPersonalSession` が `onCoreLanesChanged` を購読し、settle 20 s で必ず `ready` か `failed` を報告する(AP-97 修正)。**Commercial**: ready/failed は relay hook(`onRelayAttemptReady/Failed`)と `prepareFeatureStart` の結果だけが終端させ、relay 内部の operation deadline に依存していた。**調停器側の期限が無い** → `config.boost.sessionStartDeadlineMs`(60 s)の安全網を追加(`armSessionDeadline`) | **検出→修正** |
+| busy:boost_starting / speakIdle=false | speak の phase 遷移フック(`AudioRuntime` の `setSpeakPhase` 連動)が idle で `applyPendingProcessingMode()`=`kick('idle-boundary')` を呼ぶ。`prepareMeeting` でも呼ぶ(S43-2)。上限は speak 側 `config.boost.speakIdleWaitMs` | OK |
+| busy:boost_admitting / awaiting_confirmation | 本番の IPC は `boostPressed({confirmed:true})` しか呼ばない(確認ダイアログは renderer が先に出す)。`confirmed:false` は探索の過大近似で、UI に見えない待ちは生じない | OK(過大近似) |
+| degraded:*:after_user_action(9 件) | ヘッダーの理由ボタンは `onBoostReasonAction(action)` で振り分け: `retry`→`enableBoost`(=`setMeetingProcessingMode('cloud')`→`boostPressed` が failed session を捨てて引き直す)、`add_time/contact_support`→課金面、それ以外→端末内へ。**修正前は全部 `onTogglePerformance` に直結し、押すと Boost OFF になっていた**(AP-97 ④) | **検出→修正** |
+| degraded:consent_required:after_user_action | `retry` → 再要求 → entry が `accept_consent` → 入場拒否で `local`(blocked 表示)→ その「条件を確認」で同意面へ。2 クリックだが収束する | OK(改善余地) |
+| degraded:*:automatic_bounded(7 件) | `connection_failed`: Personal は `reportPersonalCloudHealth` が回復で `session=absent` を報告し `boost_starting` へ戻す。Commercial は relay の `sessionRetryTimer/quotaRetryTimer`。`minutes_unavailable`: `scheduleMinutesRetry`(2/5/15 s)の **3 回で打ち切った後も recovery が `automatic_bounded` のまま**(表示「再確認しています」が続く)。監査の OPEN 項目と同じ | **未解決(follow-up)**: 打ち切り後は `after_user_action` へ落とす事実が必要 |
+| degraded:account_blocked:none | `handleManagedLlmFailure('account_blocked')` / entry `contact_support`・`login` から。サポート導線で正しい | OK |
+| degraded:stt_forced_local:next_meeting | `listen.setBoostDegraded('stt_forced_local')`(S52-2)。会議単位の縮退で正しい | OK |
+| 終端書き手 `AudioRuntime:954`(同時通訳の準備失敗) | 明示失敗(例外経路)。after_user_action=再接続で引き直せる | OK |
+| 終端書き手 `BoostRuntime` applyProvider catch | `applyProcessingMode` の例外(STT 再起動不能)。明示失敗 | OK |
+| 終端書き手 `BoostRuntime` startSession(Commercial) `.then(!ok)` / `.catch` | `prepareFeatureStart` が false(言語能力なし・quota・relay 不可)。明示失敗。ただし ready を待つ `cloudReadyTransition` には期限が無かった → 上記の安全網で閉じる | **検出→修正** |
+| 終端書き手 degraded sink(`stt_forced_local`) | retry none だが recovery は `next_meeting`(理由で決まる) | OK |
+| 終端書き手 Personal settle 超過 | 20 s の settle の後。snapshot ではなく事実の流れを待った結果 | OK |
+| 終端書き手 `handleManagedLlmFailure` | quota は automatic、account_blocked は none。理由どおり | OK |
+
+## 4. 所見(この装置で何が見え、何が見えないか)
+
+- **見えた**: 調停器の状態空間そのもの(depth 6 で 30,835 状態・34 万遷移)は、乱数歩行(property 6,000 手)より桁違いに広く辿れ、O1〜O6 は全状態で成立した。**縮退・busy の全形**が questions.md に列挙されるので、読解の対象を「思い出す」必要がなくなる。読解で Commercial starting の期限欠落と、理由ボタンの直結(AP-97 ④)が確認できた。
+- **見えない(限界)**: port の**内側**(listen の `cloudCoreReady()` が非同期に真になる、relay の deadline の有無)は探索器のモデル外。ここは B の書き手カタログで「終端を決める書き手」を絞り、C の読解で埋める。AP-97 そのものは、修正前のコードに対して B が `startSession` を「sync で retry none を返す書き手」として挙げ、C の問い「snapshot で終端を決めていないか」で拾える設計にした(事後の再現)。
+- **次**: ① `minutes_unavailable` の打ち切り後を `after_user_action` に落とす事実(follow-up)。② 探索器の port モデルに listen の lane 遷移(sttReady の自動復帰・minutesLlm の遅延確立)を**時間つき**で入れ、settle 監視を機械で検査する。③ 同じ器を audio route(speak/live)と meeting lifecycle の状態機械へ移植する(reconciler 形にはなっていないので、まず command/fact/effect の境界を切る)。
