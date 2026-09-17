@@ -70,7 +70,14 @@ async function startBoostStub(): Promise<void> {
 }
 function stopBoostStub(): void { boostStub?.server.close(); boostStub = null }
 const OUT_DIR = resolve(root, String(args.get('out') ?? 'test-results/ui-explorer'))
-const BUSY_LIMIT_MS = 15_000
+/**
+ * busy(クラウドボタン無効)の上限。**製品が宣言している上限**より大きく取る:
+ * Personal の lane settle は `config.boost.personalSessionSettleMs` = 20 秒(S66-6)、
+ * Commercial の session 期限は 60 秒(`sessionStartDeadlineMs`)。ここを製品の上限より短くすると、
+ * 設計どおりの待ちを「違反」と誤報する(2026-09-17 に 15 秒で 3 件の誤報を出した)。
+ * Commercial を探索するときは 70 秒以上へ上げる。
+ */
+const BUSY_LIMIT_MS = Number(args.get('busy-limit') ?? 25) * 1000
 const ACTION_TIMEOUT_MS = 5_000
 
 // ---- 対象外(理由つき。report に転記) ------------------------------------------------------
@@ -545,20 +552,24 @@ class Explorer {
         else await page.keyboard.press('Escape')
         await page.waitForTimeout(200)
       }
-      await page.evaluate(async ({ settings, language }) => {
+      const patched = await page.evaluate(async ({ settings, language }) => {
         const cockpit = (window as unknown as { cockpit: Record<string, (...a: unknown[]) => Promise<unknown>> }).cockpit
         const status = await cockpit.getStatus() as { listening: boolean; note?: unknown; processingState: { kind: string } }
         if (status.listening) await cockpit.listenStop().catch(() => undefined)
         if (status.processingState.kind !== 'local') await cockpit.setMeetingProcessingMode('local').catch(() => undefined)
         const after = await cockpit.getStatus() as { note?: unknown }
         if (after.note) await cockpit.threadReset().catch(() => undefined)
+        let patchedAny = false
         if (settings) {
           const now = await cockpit.getSettings() as Record<string, unknown>
           const patch: Record<string, unknown> = {}
           for (const k of ['uiLanguage', 'showMeetingIndicator', 'screenShareProtection', 'confirmBeforeBoost', 'meetingBrief', 'minutesDetail', 'minutesFolder', 'hideTipNudges']) {
             if (k in settings && JSON.stringify(now[k]) !== JSON.stringify(settings[k])) patch[k] = settings[k]
           }
-          if (Object.keys(patch).length) await cockpit.saveSettings(patch).catch(() => undefined)
+          if (Object.keys(patch).length) {
+            patchedAny = true
+            await cockpit.saveSettings(patch).catch(() => undefined)
+          }
         }
         if (language) {
           const snap = await cockpit.languagePreferencesSnapshot() as { ok: boolean; snapshot?: { selfLanguage: string; otherLanguage: string | null; revision: number } }
@@ -566,11 +577,18 @@ class Explorer {
             await cockpit.languagePreferencesCommand({ kind: 'set_pair', selfLanguage: language.selfLanguage, otherLanguage: language.otherLanguage, expectedRevision: snap.snapshot.revision }).catch(() => undefined)
           }
         }
+        return patchedAny
       }, { settings: this.rootSettings, language: this.rootLanguage })
       // 隠したパネルの再表示トグルが root に無ければ押す(パネルを閉じる操作はヘッダーから到達しないが念のため)
       const obs = await settle(this.session)
       this.current = obs
       this.currentPath = []
+      // 設定を書き戻した場合、renderer 側の cache は古いままのことがある(確認ダイアログの有無など、
+      // 状態キーに出ない差)。キーが一致していても reload/再起動へ escalate する
+      if (patched) {
+        this.softResetMisses.set('settings-restored', (this.softResetMisses.get('settings-restored') ?? 0) + 1)
+        return false
+      }
       // window.confirm が残っていれば閉じられている(dialog handler が accept 済み)
       if (obs.key === this.rootKey) return true
       const cause = keyDiff(this.rootKey, obs.key)
