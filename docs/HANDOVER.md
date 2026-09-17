@@ -8,7 +8,7 @@
 
 日付付きの完了報告はこの文書に積まない。完了したものは §4 の1行要約と `docs/runlogs/` に置く。
 
-- 2026-09-17 (6): **検出器をコア機能(背骨)へ**: 文字が出るか(`exploreRuntime`)と音が出るか(`exploreSpeakCore`)を直接検査し、実装を読んだ枝刈り(P1〜P5)で 6 構成 170 状態・違反 0。変異(hold 解除を潰す)で背骨が落ちることも確認。**未決**: barge-in 直後 1 発話の音声(実機で判定)/ 端末内 lane の音声検証。[runlog §6](runlogs/RUNLOG-BOOST-EXPLORER-2026-09-17.md)
+- 2026-09-17 (6): **検出器をコア機能(背骨)へ**: 文字が出るか(`exploreRuntime`)と音が出るか(`exploreSpeakCore`)を直接検査し、実装を読んだ枝刈り(P1〜P5)で 6 構成 170 状態・違反 0。変異(hold 解除を潰す)で背骨が落ちることも確認。音声側は端末内/クラウド双方で逐次通訳の音が仮想マイクへ出ること、5 往復の移行、barge-in 直後の発話まで緑(未決 3 件は全て試験台側の前提違いだった。runlog §6.4)。[runlog §6](runlogs/RUNLOG-BOOST-EXPLORER-2026-09-17.md)
 - 2026-09-17 (5): **検出器を port の内側へ**: 本物の listen を使う実行時網羅探索 `tests/boost/exploreRuntime.test.ts`(command×環境×時間の全分岐)で **AP-98**(lane の変化が調停へ届かず表示が腐る)を検出・修正。`design-check` に表示 action↔renderer command の配線規則を追加。`npm run check:state-machines` と保存済み workflow `state-machine-check` に登録。
 - 2026-09-17 (4): **ハイブリッド検出器**(owner 指示): 実 reconciler を保留 port で駆動し全分岐を列挙する探索器 `scripts/boost-explore.ts`(depth 4 回帰 `tests/boost/explore.test.ts`)+ 書き手カタログ `scripts/boost-port-catalog.ts` + AI 読解([runlog](runlogs/RUNLOG-BOOST-EXPLORER-2026-09-17.md))。初回で Commercial starting の期限欠落を検出・修正。
 - 2026-09-17 (3): **AP-97 実地不具合**(会議中の Boost ON が「利用できません・サポートへ」に固定)。Personal の session 確立を lane 事実の settle 待ちへ、recovery/表示/理由ボタン/再要求/調停器の in-flight 記録順を是正([S66-6](SPECS.md))。**監査で残った理由**: fake port が実 port の非同期な結果集合を覆っていなかった → owner 指示の「分岐列挙×AI 読解」検出器へ。
