@@ -1,7 +1,8 @@
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
+import { openExternalUrl } from '../externalOpen'
 import { closeSync, fsyncSync, mkdirSync, openSync, renameSync, unlinkSync, writeFileSync, writeSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { app, safeStorage, shell } from 'electron'
+import { app, safeStorage } from 'electron'
 import {
   COMMERCIAL_AUTH_PROVIDER,
   COMMERCIAL_AUTH_SCHEME,
@@ -449,7 +450,7 @@ export class CommercialController {
     url.searchParams.set('code_challenge_method', 'S256')
     url.searchParams.set('state', attempt.state)
     try {
-      await shell.openExternal(url.toString())
+      await openExternalUrl(url.toString())
       return { ok: true, value: undefined }
     } catch {
       if (this.attempt === attempt) this.attempt = null

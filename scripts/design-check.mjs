@@ -10,6 +10,7 @@
 //   er        erDiagram: 実体名が src/ の `export (type|interface|class) <Name>` として実在する(「新」印で免除)
 //   reqs      §要件表の各行の「検査」列に書かれたテストファイル名が tests/ に実在し、その中に R-ID が書かれている(draft では warn)
 //   forbid    `reconciler` 実装ファイルが `relay` / `commercialEdition` を直接参照しない(R14: edition 差は port だけ)
+//   external  アプリの外を開く操作は src/main/externalOpen.ts だけが実行する(E2E で副作用を出さない)
 //   wiring    表示が出す BoostAction の全値を renderer(App.tsx)が command へ写し、HeaderBar が action を渡している(AP-97 ④)
 // 人が判断するもの: 所有域、同 tx で確定する集合、保存則、期限、文言。
 import { readFileSync, existsSync, readdirSync, statSync } from 'node:fs'
@@ -124,6 +125,18 @@ for (const p of srcFiles.filter((f) => /src\/main\/boost\//.test(f))) {
     err('wiring: HeaderBar の理由ボタンが boostReason.action を onBoostReasonAction へ渡していない(AP-97 ④)')
   }
   if (!/onBoostReasonAction=\{/.test(app)) err('wiring: App.tsx が HeaderBar に onBoostReasonAction を渡していない')
+}
+
+// ---- external opens must go through the single guarded executor (E2E で利用者の環境を触らない)
+{
+  const offenders = srcFiles
+    .filter((f) => !/src\/main\/externalOpen\.ts$/.test(f))
+    .filter((f) => {
+      const code = readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
+      return /\bshell\.(openExternal|openPath)\s*\(/.test(code)
+    })
+    .map((f) => f.replace(root + '/', ''))
+  for (const file of offenders) err(`external-open: ${file} が shell.openExternal/openPath を直接呼んでいる(src/main/externalOpen.ts を通す)`)
 }
 
 for (const w of warns) console.log('WARN ', w)

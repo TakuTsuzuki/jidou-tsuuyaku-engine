@@ -1,14 +1,7 @@
 import type { MeetingIdleState } from '@shared/meetingIdle'
+import { openExternalUrl } from '../externalOpen'
 import { activityBounds } from '@shared/meetingActivity'
-import {
-  app,
-  BrowserWindow,
-  dialog,
-  nativeImage,
-  nativeTheme,
-  screen,
-  shell
-} from 'electron'
+import { app, BrowserWindow, dialog, nativeImage, nativeTheme, screen } from 'electron'
 import { join } from 'node:path'
 import { readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
@@ -208,7 +201,7 @@ function createCockpit(screenShareProtection: boolean, onVisible?: () => void): 
   const externalHosts = externalHttpsHosts(process.env.JIDO_RENDERER_EXTERNAL_HTTPS_HOSTS)
   rendererWebContents.setWindowOpenHandler(({ url }) => {
     const allowed = allowedExternalHttpsUrl(url, externalHosts)
-    if (allowed) void shell.openExternal(allowed)
+    if (allowed) void openExternalUrl(allowed)
     return { action: 'deny' }
   })
   rendererWebContents.on('did-finish-load', () => {
@@ -923,9 +916,7 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
     return result
   })
   ipcMain.handle(IPC.R2M.OPEN_PRIVACY_SETTINGS, () =>
-    shell.openExternal(
-      'x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent'
-    )
+    openExternalUrl('x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent')
   )
   ipcMain.handle(IPC.R2M.SETUP_RUN, runAudioSetup)
   // S6-7(S33-4b): 自己診断はmainがネイティブ再生+ネイティブ取込のループバックで行う

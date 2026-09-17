@@ -1,7 +1,8 @@
 /** P-09 Commercial entry. T98/T99 code must remain under src/main/commercial/. */
 export const EDITION = 'commercial' as const
 
-import { app, safeStorage, shell } from 'electron'
+import { app, safeStorage } from 'electron'
+import { openExternalUrl } from '../externalOpen'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { IPC } from '@shared/ipc'
@@ -227,7 +228,7 @@ export function createCommercialEdition(dependencies: CommercialEditionDependenc
     apiOrigin: commercialRuntimeConfig()?.apiUrl ?? 'https://unconfigured.invalid',
     checkoutHosts: COMMERCIAL_CHECKOUT_ALLOWED_HOSTS,
     openExternal: (url) => COMMERCIAL_LIVE_SALE_ALLOWED
-      ? shell.openExternal(url)
+      ? openExternalUrl(url)
       : Promise.reject(new Error('commercial_live_sale_disabled')),
     now: () => Date.now(),
     random: () => Math.random(),

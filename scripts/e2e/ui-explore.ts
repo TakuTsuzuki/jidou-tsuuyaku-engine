@@ -24,7 +24,8 @@
  *   (g) 同じ経路を再生しても同じ状態に着く(replay の決定性)
  *   (h) 探索中に Electron が予期せず終了しない(起きたら1件残して再起動し、探索は続ける)
  *
- * 使い方: npx tsx scripts/e2e/ui-explore.ts [--depth=4] [--max-states=300] [--time-limit=600] [--skip-build]
+ * 使い方: npx tsx scripts/e2e/ui-explore.ts [--depth=4] [--max-states=300] [--time-limit=600] [--skip-build] [--boost]
+ *   --boost: 到達性 probe をローカル stub にして BYOK key を渡し、クラウド経路(入場→稼働→縮退)を踏めるようにする
  *        [--out=test-results/ui-explorer]
  * exit 1 = 違反あり。exit 2 = 探索器自体の失敗。
  *
@@ -37,6 +38,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { createServer, type Server } from 'node:http'
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
 import { usesLocalBoostStt } from '../../src/shared/boostSttPolicy'
 
@@ -48,6 +50,25 @@ const MAX_DEPTH = Number(args.get('depth') ?? 4)
 const MAX_STATES = Number(args.get('max-states') ?? 300)
 const TIME_LIMIT_MS = Number(args.get('time-limit') ?? 600) * 1000
 const SKIP_BUILD = args.get('skip-build') === 'true'
+const BOOST = args.get('boost') === 'true'
+
+/**
+ * Boost(クラウド)経路を UI から踏むための最小 stub。到達性 probe(S61)をローカルで 200 にし、
+ * BYOK key を env で渡す。実際のクラウドへは一切出ない(probe 先が localhost、STT/翻訳は会議を
+ * 始めない限り動かない)。これが無いと入場判定が `configure_provider` で止まり、
+ * `boost_admitting` / `boost_starting` / `boost_active` に一度も入らない。
+ */
+let boostStub: { url: string; server: Server } | null = null
+async function startBoostStub(): Promise<void> {
+  if (!BOOST) return
+  const server = createServer((_request, response) => { response.writeHead(200, { 'content-type': 'application/json' }); response.end('{"data":[]}') })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const address = server.address()
+  const port = typeof address === 'object' && address ? address.port : 0
+  boostStub = { url: `http://127.0.0.1:${port}/v1/models`, server }
+  console.log(`[ui-explore] Boost stub: ${boostStub.url}`)
+}
+function stopBoostStub(): void { boostStub?.server.close(); boostStub = null }
 const OUT_DIR = resolve(root, String(args.get('out') ?? 'test-results/ui-explorer'))
 const BUSY_LIMIT_MS = 15_000
 const ACTION_TIMEOUT_MS = 5_000
@@ -97,6 +118,8 @@ interface Control {
   checked: boolean | null
   /** aria-current / aria-selected(設定ナビの選択中タブなど。押しても何も起きないのが正常な項目) */
   current: boolean | null
+  /** 最も近い [data-billing-section] の値。法務文書リンクを言語に依らず特定するために使う */
+  billingSection: string | null
   value: string | null
   options: string[] | null
   className: string
@@ -206,6 +229,7 @@ function domSnapshotInPage(): DomSnapshot {
       const input = el as HTMLInputElement
       const select = el as HTMLSelectElement
       const disabled = (el as HTMLButtonElement).disabled === true || el.getAttribute('aria-disabled') === 'true'
+      const billingSection = el.closest('[data-billing-section]')?.getAttribute('data-billing-section') ?? null
       const summaryOpen = el.tagName.toLowerCase() === 'summary' ? (el.closest('details')?.open ?? null) : null
       const pressedAttr = el.getAttribute('aria-pressed')
       const checkedAttr = el.getAttribute('aria-checked')
@@ -217,6 +241,7 @@ function domSnapshotInPage(): DomSnapshot {
           ? (el.tagName.toLowerCase() === 'input' ? input.checked : checkedAttr === 'true')
           : null,
         current: currentAttr === null ? null : currentAttr !== 'false',
+        billingSection,
         value: kind === 'select' ? select.value : null,
         options: kind === 'select' ? [...select.options].filter((o) => !o.disabled).map((o) => o.value) : null,
         className: el.className,
@@ -283,6 +308,9 @@ function actionsFor(obs: Observation): { actions: Action[]; excluded: Array<{ co
     if (c.kind === 'text') { excluded.push({ control: c, reason: '自由入力(列挙不能。秘密入力を避ける)' }); continue }
     if (c.kind === 'other') continue
     if (/billing-primary-action/u.test(c.className)) { excluded.push({ control: c, reason: '購入・決済導線' }); continue }
+    // 利用規約・プライバシーポリシー等: main が HTML を書き出して shell.openPath する = 既定ブラウザが開く。
+    // 言語で名前が変わるのでラベルではなく [data-billing-section="legal"] で判定する。
+    if (c.billingSection === 'legal') { excluded.push({ control: c, reason: '既定ブラウザで法務文書を開く(端末への副作用)' }); continue }
     if (c.kind === 'select') {
       const candidates = (c.options ?? []).filter((v) => v !== c.value)
       const representative = SELECT_REPRESENTATIVES.find((r) => r.pattern.test(c.name))
@@ -325,7 +353,11 @@ class AppSession {
         JIDO_E2E_MIC: 'off',
         JIDO_E2E_UI_PARITY: '1',
         JIDO_E2E_UI_LANGUAGE: 'ja',
-        JIDO_PROCESSING_MODE: 'local'
+        JIDO_PROCESSING_MODE: 'local',
+        // --boost: Boost(クラウド)経路を踏むための最小 stub。到達性 probe をローカルで 200 にし、
+        // BYOK key を env で渡す(保存はしない)。これが無いと entry=configure_provider で
+        // 弾かれ続け、boost_admitting/boost_starting に一度も入らない(= busy の oracle が発火しない)
+        ...(boostStub ? { OPENAI_API_KEY: 'sk-ui-explore', JIDO_E2E_CLOUD_HEALTH_URL: boostStub.url } : {})
       } as Record<string, string>
     })
     const proc = this.app.process()
@@ -740,9 +772,10 @@ class Explorer {
         state.transitions[action.id] = { to: childRec.n, label: action.label, confirms: result.confirms, ms: result.ms }
         if (result.busyMs > BUSY_LIMIT_MS) this.finding('(a) busy 超過', childRec.n, `「${action.label}」の後、busy 表示が ${(result.busyMs / 1000).toFixed(1)} 秒続いた`, path)
         if (action.kind === 'click' && child.fingerprint === beforeFp && result.confirms.length === 0) {
-          // 「いま選択中の項目(aria-current / aria-selected)をもう一度押す」は無反応で正しいので除く
+          // 「いま選択中の項目をもう一度押す」は無反応で正しいので除く。
+          // 選択中の表し方は2通りある: 設定ナビは aria-current、投げ銭の金額プリセットは aria-pressed。
           const before = this.states.get(state.key)?.controls.find((c) => `${c.scope}|${c.kind}|${c.name}` === action.controlId.split('|').slice(0, 3).join('|'))
-          if (before?.current === true) this.noOpByDesign.add(`${before.scope}|${before.name}`)
+          if (before?.current === true || before?.pressed === true) this.noOpByDesign.add(`${before.scope}|${before.name}`)
           else this.finding('(d) 無反応ボタン', state.n, `「${action.label}」(${action.controlId.split('|')[0]})を押しても状態キー・画面テキスト・ウィンドウ数の何も変わらない`, path)
         }
         this.drainLogs(childRec.n, path, action.label)
@@ -827,7 +860,7 @@ class Explorer {
       `- soft reset で戻しきれなかった残留の内訳(= 再読込・再起動に落ちた理由): ${[...this.softResetMisses.entries()].sort((x, y) => y[1] - x[1]).slice(0, 8).map(([k, n]) => `${k} ×${n}`).join(' / ') || 'なし'}`,
       '- 取り出し順: 深さ優先の BFS。同じ深さの中では未展開の画面クラスを先に展開する(上限で打ち切られたとき、同型の状態だけで予算を使い切らないため。上限に当たらなければ結果は同じ)',
       `- 状態の内訳(processingState.kind + listening + 開いているモーダル): ${[...kinds.entries()].map(([k, n]) => `${k}=${n}`).join(', ')}`,
-      `- oracle (d) の正常な無反応(選択中の項目を再度押した): ${[...this.noOpByDesign].map((k) => `${k.split('|')[1]}(${k.split('|')[0]})`).join(', ') || 'なし'}`,
+      `- oracle (d) の正常な無反応(選択中の項目=aria-current/aria-pressed を再度押した): ${[...this.noOpByDesign].map((k) => `${k.split('|')[1]}(${k.split('|')[0]})`).join(', ') || 'なし'}`,
       `- 違反: **${this.findings.length}**(${[...byOracle.entries()].map(([k, v]) => `${k} ${v.length}`).join(', ') || 'なし'})`, '',
       '## 違反(oracle ごと、再現経路つき)', ''
     ]
@@ -915,6 +948,7 @@ async function main(): Promise<void> {
     execFileSync(join(root, 'node_modules/.bin/electron-vite'), ['build'], { cwd: root, env: { ...process.env, JIDO_EDITION: 'personal' }, stdio: 'inherit' })
   }
   mkdirSync(OUT_DIR, { recursive: true })
+  await startBoostStub()
   const explorer = new Explorer()
   try {
     await explorer.run()
@@ -931,6 +965,7 @@ async function main(): Promise<void> {
     generatedAt: new Date().toISOString(), maxDepth: MAX_DEPTH, maxStates: MAX_STATES, timeLimitMs: TIME_LIMIT_MS,
     stoppedBy: explorer.stoppedBy, findings: explorer.findings, states: explorer.byN
   }, null, 1))
+  stopBoostStub()
   explorer.drainLogs(-1, explorer.currentPath, 'shutdown')
   writeFileSync(join(OUT_DIR, 'logs.json'), JSON.stringify(explorer.allLogs, null, 1))
   console.log(report)

@@ -1,7 +1,8 @@
 /** P-09 Personal entry: BYOK direct-provider edition. */
 export const EDITION = 'personal' as const
 
-import { app, dialog, shell } from 'electron'
+import { app, dialog } from 'electron'
+import { openLocalPath } from '../externalOpen'
 import { join } from 'node:path'
 import { IPC } from '@shared/ipc'
 import type { EditionRuntime } from '../editionBridge'
@@ -53,7 +54,7 @@ export function createCommercialEdition(_dependencies?: {
 }): EditionRuntime {
   const authority = new PersonalBillingAuthority({
     artifactDirectory: join(app.getPath('userData'), 'personal-legal'),
-    openPath: (path) => shell.openPath(path)
+    openPath: (path) => openLocalPath(path)
   })
   const credentialHydrator = new PersonalCredentialHydrator(personalCredentialReader)
   let credentialHydration: Promise<void> | null = null
