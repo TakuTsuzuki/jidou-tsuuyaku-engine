@@ -70,3 +70,20 @@ updated: 2026-09-17
 - **見えた**: 調停器の状態空間そのもの(depth 6 で 30,835 状態・34 万遷移)は、乱数歩行(property 6,000 手)より桁違いに広く辿れ、O1〜O6 は全状態で成立した。**縮退・busy の全形**が questions.md に列挙されるので、読解の対象を「思い出す」必要がなくなる。読解で Commercial starting の期限欠落と、理由ボタンの直結(AP-97 ④)が確認できた。
 - **見えない(限界)**: port の**内側**(listen の `cloudCoreReady()` が非同期に真になる、relay の deadline の有無)は探索器のモデル外。ここは B の書き手カタログで「終端を決める書き手」を絞り、C の読解で埋める。AP-97 そのものは、修正前のコードに対して B が `startSession` を「sync で retry none を返す書き手」として挙げ、C の問い「snapshot で終端を決めていないか」で拾える設計にした(事後の再現)。
 - **次**: ① `minutes_unavailable` の打ち切り後を `after_user_action` に落とす事実(follow-up)。② 探索器の port モデルに listen の lane 遷移(sttReady の自動復帰・minutesLlm の遅延確立)を**時間つき**で入れ、settle 監視を機械で検査する。③ 同じ器を audio route(speak/live)と meeting lifecycle の状態機械へ移植する(reconciler 形にはなっていないので、まず command/fact/effect の境界を切る)。
+
+## 5. 第 2 弾(同日): port の内側を機械の対象に入れる
+
+owner の「一番効果が大きいものを全部」に対し、§4 の「次」①②を実施した。
+
+| 追加 | 実体 | 結果 |
+|---|---|---|
+| 実行時の網羅探索 | `tests/boost/exploreRuntime.test.ts`。**本物の ListenPipeline + BoostRuntime + 調停器**、STT/LLM/翻訳だけ fake、仮想時計。command × 環境 × 時間の全分岐を BFS 列挙 | depth 4 で 169 状態・1,284 展開・11 s。**T3 違反を 1 件検出**(下記)→ 修正後は違反 0 |
+| 表示 action ↔ renderer command の配線検査 | `scripts/design-check.mjs` の `wiring` 規則。`BoostAction` union の全値を App.tsx の case が扱い、HeaderBar が action を渡しているか | AP-97 ④ の再発を機械で塞ぐ。変異(case を 1 つ潰す)で ERROR になることを確認 |
+| 検査の登録 | `npm run check:state-machines`(探索 depth 6 + design-check + 探索回帰 2 本)と、保存済み workflow `state-machine-check`(機械 → 分岐の AI 読解 → 反証 → 所見) | 状態機械に触れたら毎回これを呼ぶ |
+
+**検出した不具合(AP-98)**: 経路 `会議開始 → クラウド → 稼働中の STT session 失敗` で `boost_active` のまま `cloudCoreReady()=false`。
+原因は pull の事実(lane)の**変化を誰も通知していなかった**こと。調停は command・事実の更新・効果の完了でしか走らないので、lane だけが変わる事象では一度も走らない。
+修正は ① lane snapshot の実変化でだけ `onCoreLanesChanged` を発火 ② boot がそれを `kick('lanes')` へ繋ぐ ③ `session=ready` のまま lane が戻らない `boost_starting` に 20 秒の終端(`armLaneCommitDeadline`)。
+
+**この層の限界(引き続き)**: fake にしているのは STT/LLM/翻訳の 3 つ。audio-tap / audio-feed / audio-play / 仮想マイク / AEC と、relay の実挙動はまだモデル外。UI 自動操作の探索(`explore:ui`)と、音声経路・会議ライフサイクルを調停器形へ切る作業は別途進行中。
+

@@ -8,6 +8,7 @@
 
 日付付きの完了報告はこの文書に積まない。完了したものは §4 の1行要約と `docs/runlogs/` に置く。
 
+- 2026-09-17 (5): **検出器を port の内側へ**: 本物の listen を使う実行時網羅探索 `tests/boost/exploreRuntime.test.ts`(command×環境×時間の全分岐)で **AP-98**(lane の変化が調停へ届かず表示が腐る)を検出・修正。`design-check` に表示 action↔renderer command の配線規則を追加。`npm run check:state-machines` と保存済み workflow `state-machine-check` に登録。
 - 2026-09-17 (4): **ハイブリッド検出器**(owner 指示): 実 reconciler を保留 port で駆動し全分岐を列挙する探索器 `scripts/boost-explore.ts`(depth 4 回帰 `tests/boost/explore.test.ts`)+ 書き手カタログ `scripts/boost-port-catalog.ts` + AI 読解([runlog](runlogs/RUNLOG-BOOST-EXPLORER-2026-09-17.md))。初回で Commercial starting の期限欠落を検出・修正。
 - 2026-09-17 (3): **AP-97 実地不具合**(会議中の Boost ON が「利用できません・サポートへ」に固定)。Personal の session 確立を lane 事実の settle 待ちへ、recovery/表示/理由ボタン/再要求/調停器の in-flight 記録順を是正([S66-6](SPECS.md))。**監査で残った理由**: fake port が実 port の非同期な結果集合を覆っていなかった → owner 指示の「分岐列挙×AI 読解」検出器へ。
 - 2026-09-17 (2): **発言ログ単独の書き出し(S5-2)** を発言ログペイン「…」に追加。**Commercial staging は構造的に実行不能**と判明(Commercial クライアントは本番 authority にしか束縛できない。AP-96)。smoke は本番 authority を拒否するよう変更し、sandbox pair の設計を [COMMERCIAL-SANDBOX-BINDING](design/COMMERCIAL-SANDBOX-BINDING-2026-09-17.md) として owner 裁定へ。Personal 配布 build は Developer ID 署名で `/Applications` へ導入済み(公証は O-6 待ち)。

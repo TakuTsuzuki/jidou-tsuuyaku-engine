@@ -307,6 +307,8 @@ export class ListenPipeline {
   private processingDegradedSink: ((reason: BoostDegradedReason) => void) | null = null
   /** Direct-cloud sessions may be transport-ready before Boost is committed. */
   private providerEffectsBlockedUntilProcessingCommit = false
+  /** 直近に通知した core lane snapshot(変化検出用) */
+  private lastCoreLanesSnapshot = ''
 
   private readonly arbiter: LogArbiter
 
@@ -447,7 +449,7 @@ export class ListenPipeline {
       this.meetingStateExtractor = new MeetingStateExtractor(minutesLlm, this.store)
     } finally {
       // 議事録 lane の事実(local/cloud/unavailable)が変わった
-      this.onCoreLanesChanged?.()
+      this.notifyCoreLanesIfChanged()
     }
   }
 
@@ -1820,6 +1822,7 @@ export class ListenPipeline {
       throw new Error(errored ? '自分音声STTセッションが起動中に終了しました' : 'STT起動が中断されました')
     }
     this.mySession = session
+    this.notifyCoreLanesIfChanged()
     this.myStabilizationEnabled = usesClientTranscriptStabilization(provider.name)
     this.mySessionWasCloud = !isLocalSttProviderName(provider.name)
     this.myProvidesTranslations = session.providesTranslations === true
@@ -3037,7 +3040,20 @@ export class ListenPipeline {
     }
     if (!stopping && this.status.listening !== wasListening) this.onListeningChange?.(this.status.listening)
     sendToWindow(this.win(), IPC.M2R.STATUS, this.status)
-    if ('sttReady' in publicPatch || 'listening' in publicPatch) this.onCoreLanesChanged?.()
+    this.notifyCoreLanesIfChanged()
+  }
+
+  /**
+   * AP-97 / 実行時探索器 T3: lane(相手/自分 STT・翻訳・議事録)は pull の事実なので、変わったことを
+   * 誰も言わないと Boost 側の公開状態が古いまま残る(例: 稼働中に自分音声 STT が落ちても boost_active のまま)。
+   * 実際の snapshot を比較して、変化したときだけ通知する。
+   */
+  private notifyCoreLanesIfChanged(): void {
+    if (!this.onCoreLanesChanged) return
+    const snapshot = JSON.stringify(this.processingLaneSnapshot())
+    if (snapshot === this.lastCoreLanesSnapshot) return
+    this.lastCoreLanesSnapshot = snapshot
+    this.onCoreLanesChanged()
   }
 
   /** renderer初期化時に現在状態を送る */

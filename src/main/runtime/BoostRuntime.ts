@@ -187,6 +187,7 @@ const ports: BoostPorts = {
   speakIdle: () => !speak || speak.phaseNow() === 'idle',
   publish(state) {
     listen.setProcessingState(state)
+    armLaneCommitDeadline(state)
     if (state.kind === 'boost_active') {
       // Direct/BYOK: transport-ready の PCM は boost_active の公開後にだけ流す(root §10)
       listen.releaseProviderEffectsAfterProcessingCommit()
@@ -210,6 +211,10 @@ export function bootBoostRuntime(dependencies: BoostRuntimeInit): void {
   reconciler = new BoostReconciler(ports, { laneReadiness, settleTimeoutMs: 30_000 })
   // listen 内部の縮退事実(stt_forced_local 等)は session 事実として報告する
   listen.setProcessingDegradedSink((reason) => reportSessionFailure(reason, 'none'))
+  // lane(sttReady / 議事録 LLM)は pull の事実。変わった側が kick しないと、稼働中に STT session が落ちても
+  // 公開状態が古いまま残る(実行時探索器 T3 で検出)。Personal の settle 監視はこの hook に相乗りする
+  const owner = reconciler
+  listen.onCoreLanesChanged = () => owner.kick('lanes')
 }
 
 function machine(): BoostReconciler {
@@ -220,10 +225,37 @@ function machine(): BoostReconciler {
 // ---- session 確立の期限と settle 監視(AP-97) --------------------------------------------
 let personalWatch: { epoch: number; dispose: () => void } | null = null
 let sessionDeadline: { epoch: number; timer: ReturnType<typeof setTimeout> } | null = null
+let laneCommitDeadline: { epoch: number; timer: ReturnType<typeof setTimeout> } | null = null
 
 function personalSessionStarting(epoch: number): boolean {
   const session = reconciler?.currentFacts().session
   return session?.kind === 'starting' && session.epoch === epoch
+}
+
+/**
+ * 実行時探索器 T3: session=ready なのに必須 lane が落ちている間は D9 で `boost_starting`(busy)になる。
+ * lane を戻すのは listen の自動再試行だけなので、戻らなければ busy が残る(AP-93 の型)。
+ * 期限内に lane が戻らなければ session を引き直させ(absent)、start_session 側の settle/期限へ渡す。
+ */
+function armLaneCommitDeadline(state: MeetingProcessingState): void {
+  const facts = reconciler?.currentFacts()
+  const starting = state.kind === 'boost_starting' && facts?.session.kind === 'ready'
+  if (!starting) {
+    if (laneCommitDeadline) { clearTimeout(laneCommitDeadline.timer); laneCommitDeadline = null }
+    return
+  }
+  const epoch = facts.session.kind === 'ready' ? facts.session.epoch : 0
+  if (laneCommitDeadline?.epoch === epoch) return
+  if (laneCommitDeadline) clearTimeout(laneCommitDeadline.timer)
+  const timer = setTimeout(() => {
+    laneCommitDeadline = null
+    const now = reconciler?.currentFacts()
+    if (now?.session.kind === 'ready' && now.session.epoch === epoch && reconciler?.snapshot().kind === 'boost_starting') {
+      reconciler.reportSession({ kind: 'absent' })
+    }
+  }, config.boost.personalSessionSettleMs)
+  timer.unref?.()
+  laneCommitDeadline = { epoch, timer }
 }
 
 /** session=starting が期限まで終端しなければ failed{reason, retry:none}(利用者の再接続で引き直す)。古い epoch は無視 */

@@ -2850,3 +2850,11 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **同性質の箇所**: 「非同期に自己回復する値を、ある時点の snapshot として終端判定に使う」型。`applyProvider` の catch → `provider_unavailable/none` は例外経路(明示失敗)なので対象外。Commercial の `startSession` は元から relay hook の事実待ち(`starting`)で、この型ではない。fake port が実 port の**取りうる結果集合**を網羅しているかを機械で照合する装置が無いことが根本(→ 2026-09-17 owner 指示で作った: `scripts/boost-explore.ts`(全分岐の列挙)+ `scripts/boost-port-catalog.ts`(実装の書き手カタログ)+ AI 読解。記録=[RUNLOG-BOOST-EXPLORER](runlogs/RUNLOG-BOOST-EXPLORER-2026-09-17.md))。
 **検証**: `scenario/boostLifecycle.test.ts` AP-97 ×2(遅延 sttReady → active / minutes 未確立 → degraded(再接続)→ 再要求で active)、`boost/derive.test.ts`、`processingState.test.ts`、`headerPerformanceMode.test.tsx`。
 
+## AP-98 pull の事実(lane)が変わったことを誰も言わないので、稼働中に片方の STT が落ちても表示は「クラウド稼働中」のまま残った
+
+**症状**: Boost 稼働中に自分音声 STT のセッションが切れる(WS 断・helper 終了)と、自分の発話の文字起こしだけが止まる。ヘッダーは `boost_active`(クラウド稼働中)のままで、利用者からは「なぜか自分の声だけ拾われない」状態が無言で続く。**実行時の網羅探索(`tests/boost/exploreRuntime.test.ts` T3)が経路 `会議開始 → クラウド → 稼働中の STT session 失敗` で機械的に検出**した(実地報告ではない)。
+**前提**: 調停器の事実には push(`reportEntry` / `reportSession`)と pull(`lanes()` / `providerMode()` / `speakIdle()`)がある。pull は**調停が走るたびに読み直す**ので正しく見えるが、調停は「command・事実の更新・効果の完了」でしか起きない。lane だけが変わる事象(片チャンネルの session 断とその自動復帰、議事録 LLM の差し替え)は、どれでもないので**調停が一度も走らない**。結果、公開済みの状態が古いまま残る。`onCoreLanesChanged` は AP-97 の settle 監視のために足したが、`sttReady`/`listening` が変わったときしか発火せず、自分チャンネルの失敗経路(`onMySessionError`)は `message` だけを送るため素通りだった。
+**修正**: ① `listen` は lane snapshot を文字列比較し、**実際に変わったときだけ** `onCoreLanesChanged` を発火する(session 代入・破棄・議事録 LLM 差し替えを含む全経路が通る `sendStatus` と、status を動かさない session 確立点の両方から呼ぶ)。② `bootBoostRuntime` がその hook を既定で `kick('lanes')` に繋ぐ(AP-97 の settle 監視はこの hook に相乗りする)。③ lane が落ちて `boost_starting`(busy)へ戻った状態に終端を与える: `session=ready` のまま必須 lane が戻らなければ 20 秒で session を引き直し、start_session 側の settle と期限に渡す(`armLaneCommitDeadline`)。
+**同性質の箇所**: 「読めば正しい値」を pull で持つとき、**読む契機**が事実の変化と結び付いていなければ状態は腐る。push/pull を混ぜる設計では、pull 側の全項目に「変化を知らせる誰か」が要る。`speakIdle` は phase 遷移フックが `applyPendingProcessingMode()`(=kick)を呼ぶので担保済み、`providerMode` は書き手が調停器自身(効果の完了)なので担保済み。残るのは lane だけだった。
+**検証**: `tests/boost/exploreRuntime.test.ts`(本物の ListenPipeline + 本物の BoostRuntime + 仮想時計で、command・環境・時間の全分岐を列挙する網羅探索。T3 = `boost_active` ⇒ 実効 cloud ∧ `cloudCoreReady()`)。この探索器自体が AP-97 の再発防止装置でもある。
+

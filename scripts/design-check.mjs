@@ -10,6 +10,7 @@
 //   er        erDiagram: 実体名が src/ の `export (type|interface|class) <Name>` として実在する(「新」印で免除)
 //   reqs      §要件表の各行の「検査」列に書かれたテストファイル名が tests/ に実在し、その中に R-ID が書かれている(draft では warn)
 //   forbid    `reconciler` 実装ファイルが `relay` / `commercialEdition` を直接参照しない(R14: edition 差は port だけ)
+//   wiring    表示が出す BoostAction の全値を renderer(App.tsx)が command へ写し、HeaderBar が action を渡している(AP-97 ④)
 // 人が判断するもの: 所有域、同 tx で確定する集合、保存則、期限、文言。
 import { readFileSync, existsSync, readdirSync, statSync } from 'node:fs'
 import { join, dirname, resolve } from 'node:path'
@@ -91,6 +92,38 @@ for (const p of srcFiles.filter((f) => /src\/main\/boost\//.test(f))) {
   // コメント中の語ではなく、import と識別子の使用だけを見る
   const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
   if (/from ['"][^'"]*(commercial|@edition\/main)|\bcommercialEdition\b|\brelay\s*[.?(]/.test(code)) err(`forbid: ${p.replace(root + '/', '')} が edition 固有の参照を持つ(R14)`)
+}
+
+// ---- renderer action wiring (AP-97 ④): 表示が出す BoostAction の全値を renderer が command へ写している
+{
+  const shared = readFileSync(join(root, 'src/shared/processingState.ts'), 'utf8')
+  const union = /export type BoostAction =([\s\S]*?)\n\n/.exec(shared)
+  const actions = union ? [...union[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]) : []
+  if (actions.length === 0) err('wiring: src/shared/processingState.ts に BoostAction union が見つからない')
+  const app = readFileSync(join(root, 'src/renderer/src/App.tsx'), 'utf8')
+  const bodyOf = (name) => {
+    const start = app.indexOf(`const ${name} = useCallback(`)
+    if (start < 0) return null
+    const end = app.indexOf('\n  }, [', start)
+    return end < 0 ? null : app.slice(start, end)
+  }
+  const handlers = ['presentBlockedBoostEntry', 'handleBoostReasonAction']
+  const handled = new Set()
+  for (const name of handlers) {
+    const body = bodyOf(name)
+    if (!body) { err(`wiring: App.tsx に ${name} が無い(BoostAction の振り分け先)`); continue }
+    for (const m of body.matchAll(/case '([a-z_]+)'/g)) handled.add(m[1])
+  }
+  // default で togglePerformance(選択中=端末内へ / 未選択=入場再確認)に落ちてよい値
+  const byDefault = new Set(['enter', 'none', 'leave'])
+  for (const action of actions) {
+    if (!handled.has(action) && !byDefault.has(action)) err(`wiring: BoostAction '${action}' を renderer のどの case も扱っていない(AP-97 ④: ボタンが別の意味の操作へ落ちる)`)
+  }
+  const header = readFileSync(join(root, 'src/renderer/src/components/HeaderBar.tsx'), 'utf8')
+  if (!/onBoostReasonAction\s*\?\s*onBoostReasonAction\(processing\.boostReason!?\.action\)/.test(header)) {
+    err('wiring: HeaderBar の理由ボタンが boostReason.action を onBoostReasonAction へ渡していない(AP-97 ④)')
+  }
+  if (!/onBoostReasonAction=\{/.test(app)) err('wiring: App.tsx が HeaderBar に onBoostReasonAction を渡していない')
 }
 
 for (const w of warns) console.log('WARN ', w)

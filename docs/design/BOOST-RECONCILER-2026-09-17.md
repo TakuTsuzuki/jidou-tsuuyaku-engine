@@ -265,6 +265,7 @@ sequenceDiagram
 | session 確立の遅れ(Personal: STT 自動復帰中・OpenAI probe の一時失敗) | `session=starting` のまま lane 事実を待つ(settle 20s、議事録 lane は 1 回引き直す) | `boost_starting`(busy) | lane が揃えば `ready`。超過は `failed{provider_unavailable, retry:none}` → 利用者の「再接続」(`boostPressed`)が failed session を捨てて引き直す(AP-97) |
 | cleanup 失敗 | `cleanup=retry_required` | `boost_leaving(retry_required)` | `localPressed` が `run_cleanup` を再発行 |
 | 認可失効(Commercial) | `accountEpoch` 変化 → intent=revoked{authority_lost} | `boost_leaving` | account cleanup 完了の事実で `local` |
+| 稼働中の lane 喪失(片チャンネル STT 断・議事録 LLM の差し替え) | pull の事実 `lanes` が変わる。`onCoreLanesChanged` → `kick('lanes')` で必ず調停が走る(AP-98) | `boost_starting`(必須 lane 未確立) | listen の自動再試行で lane が戻れば `boost_active`。戻らなければ `armLaneCommitDeadline` が session を引き直し、settle/期限へ渡す |
 
 - **観測**: reconciler は `{command|fact, before, after, effects}` を 1 行ずつジャーナルへ出す(既存 `lifecycleJournal` の kind を 1 つ追加)。状態の履歴が常に読める。
 - **安全(CORE-6 / root §7 許可 effect)**: cloud 音声・課金・予約は `boost_active`(または cloud lane を持つ `boost_degraded`)で、対象 lane が cloud のときだけ。reconciler は `apply_provider{cloud}` を intent=admitted 以外で発行しない(R3)。金銭の保存則は server 側(予約・ACK)がそのまま持つ。
@@ -277,6 +278,7 @@ sequenceDiagram
 | property | 任意の command・事実列(乱数 2,000 本以上)で R1〜R4・R11・R12 が成立。fake port は Personal / Commercial の 2 種 | `tests/boost/property.test.ts` |
 | scenario | B3/B4/B5/B6/B7/B8 を新機械で(既存 `tests/scenario/*` を新実装へ向ける) | `tests/scenario/*` |
 | 網羅探索(明示状態モデル検査) | 各状態から command 全種・外部の事実 全種・飛行中効果の全 outcome を**全部**枝分かれさせ(乱数でなく列挙)、O1 busy 終端・O2 表示=provider・O3 admission なしの cloud 効果・O4 recovery none の限定・O5 command+効果完了だけで local へ戻れる・O6 意図対応を全状態で検査。depth 4 は回帰(`tests/boost/explore.test.ts`)、depth 6 は CLI(`npm run explore:boost`)。機械で答えられない「誰がこの事実を届けるか」は `questions.md` として AI 読解へ渡す(ハイブリッド。owner 2026-09-17) | `scripts/lib/boostExplorer.ts`、`scripts/boost-explore.ts` |
+| 実行時の網羅探索 | **本物の ListenPipeline + 本物の BoostRuntime/調停器**を STT/LLM/翻訳だけ fake にして仮想時計で回し、command(会議開始/停止・クラウド ON/OFF・入場再確認)× 環境(STT 開始失敗/復帰・稼働中 session 断・LLM cloud/local/遅延/無し・到達性)× 時間(+1/5/25/70s)の全分岐を列挙する。port の**内側**(非同期な lane 確立・自動復帰・settle)を機械の対象に入れるための層。T1/T2 busy が settle を越えない・T3 active⇒cloud core・T4 会議フラグ一致・T5 hold は starting の外に残らない・T6 出口・T7 recovery・T8 停止中 local | `tests/boost/exploreRuntime.test.ts`(depth 3 を回帰。`JIDO_EXPLORE_RUNTIME_DEPTH` で深く) |
 | 書き手カタログ(静的) | src/main の事実・command の呼び出し全部(file:line・リテラル・非同期文脈)を列挙し、探索 catalog が実装の結果集合を覆っているかを照合(AP-97 の型=fake が実 port を覆わない、を機械で塞ぐ) | `scripts/boost-port-catalog.ts` |
 | 差分 | 同じ操作列を旧 BillingRuntime と新 reconciler に流し、状態列の差を分類。許容差 = AP-93/94 で記録した 6 条件 | `tests/boost/differential.test.ts` |
 | 変異 | 導出規則・調停規則を 1 つずつ壊し、上記のどれかが落ちる。落ちない変異は規則が不要か検査が無意味 | `scripts/test-mutation-triage.mjs` |

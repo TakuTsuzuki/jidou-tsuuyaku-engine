@@ -77,6 +77,8 @@
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit",
     "explore:boost": "tsx scripts/boost-explore.ts --depth=6 --max-states=40000 && tsx scripts/boost-port-catalog.ts",
+    "explore:ui": "tsx scripts/e2e/ui-explore.ts",
+    "check:state-machines": "npm run -s explore:boost && node scripts/design-check.mjs docs/design/BOOST-RECONCILER-2026-09-17.md && vitest run tests/boost/explore.test.ts tests/boost/exploreRuntime.test.ts",
     "hooks:install": "node scripts/install-git-hooks.mjs",
     "export:personal-source": "node scripts/export-personal-source.mjs",
     "review:personal-source": "node scripts/review-personal-source.mjs",

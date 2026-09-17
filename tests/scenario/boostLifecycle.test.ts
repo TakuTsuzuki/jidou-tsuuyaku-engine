@@ -298,8 +298,8 @@ describe('AP-97: Personal の session 確立は一回きりの判定でなく la
     expect(kind()).toBe('boost_starting')
     await vi.waitFor(() => expect(kind()).toBe('boost_active'))
     expect(harness.mode).toBe('cloud')
-    // 監視は片付いている(次の会議に古い hook を残さない)
-    expect(listen.onCoreLanesChanged).toBeUndefined()
+    // 監視は片付き、hook は boot が張った既定(lane 変化 → kick)へ戻っている
+    expect(typeof listen.onCoreLanesChanged).toBe('function')
   })
 
   it('議事録 lane が settle 期限まで cloud にならなければ provider_unavailable(再接続で引き直せる)へ縮退し、再要求で回復する', async () => {
