@@ -20,7 +20,9 @@
  *      加えて settle(20s)と deadline(60s)を跨ぐ長い刻みだけを別枝として残す。
  *   P3 `env:*SttDrop` は listening かつ session が実在するときだけ(それ以外は no-op)。
  *   P4 `cmd:checkEntry` は `boost_active` では entry=checking が active を変えない(derive D7)ので落とす。
- *   P5 会議開始の言語 pair は構成で固定する(S69-2: Apple 対応 pair は STT lane 期待が同じ)。
+ *   P5 会議開始の言語 pair は構成で固定する。S69-2 により**選択可能な 8 言語はすべて Apple 対応**で、
+ *      どのペアでも STT lane の期待は同一(端末内固定)。等価クラスが 1 つなので pair を枝にしても
+ *      状態は増えない(不変条件は tests/appleOnlyPolicy.test.ts が守る)。
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { BrowserWindow } from 'electron'

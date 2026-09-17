@@ -61,6 +61,10 @@ const CLOUD: CoreLaneSnapshot = { remoteStt: 'cloud', myStt: 'cloud', translatio
 const LOCAL_ACTIVE: CoreLaneSnapshot = { remoteStt: 'local', myStt: 'local', translation: 'local', minutes: 'local' }
 const MINUTES_ONLY_LOCAL: CoreLaneSnapshot = { remoteStt: 'cloud', myStt: 'cloud', translation: 'local', minutes: 'local' }
 const STT_LOCAL_MINUTES_CLOUD: CoreLaneSnapshot = { remoteStt: 'local', myStt: 'local', translation: 'local', minutes: 'cloud' }
+/**
+ * lane の形。`remoteStt/myStt = 'cloud'` は**現行の製品経路では起きない**(S69-2: 選択可能 8 言語は
+ * すべて Apple 対応で端末内固定)。歴史的 ID・将来の解禁に備えた安全側の過大近似として残す。
+ */
 const LANES: Record<string, CoreLaneSnapshot> = {
   cloud: CLOUD, local: LOCAL_ACTIVE, minutesLocal: MINUTES_ONLY_LOCAL, sttLocalMinutesCloud: STT_LOCAL_MINUTES_CLOUD
 }
