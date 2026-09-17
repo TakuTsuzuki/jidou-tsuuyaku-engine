@@ -38,6 +38,53 @@ function simultaneousFixture(
   }
 }
 
+describe('AP-99: 同時通訳の起動失敗で Boost を落とさない', () => {
+  it('Personal(relay 無し)で準備に失敗しても、端末内へ落とさず同時通訳だけ off へ戻す', async () => {
+    const degradeToLocal = vi.fn().mockResolvedValue(undefined)
+    const publishState = vi.fn()
+    const deps = simultaneousFixture({
+      // relay を持たない Personal。Listen lane は元から走っており「張り直す対象が無い」
+      shouldDowngradeToListen: () => false,
+      prepareSimultaneous: vi.fn().mockResolvedValue(false),
+      degradeToLocal,
+      publishState
+    })
+    await coordinateSimultaneousIntent(true, deps)
+    expect(degradeToLocal, 'Boost 全体が縮退した').not.toHaveBeenCalled()
+    expect(publishState).toHaveBeenLastCalledWith('off')
+    expect(publishState).not.toHaveBeenCalledWith('recovery_required')
+  })
+
+  it('startLive が投げても同じ(同時通訳だけ off、Boost は維持)', async () => {
+    const degradeToLocal = vi.fn().mockResolvedValue(undefined)
+    const publishState = vi.fn()
+    const deps = simultaneousFixture({
+      shouldDowngradeToListen: () => false,
+      startLive: vi.fn().mockRejectedValue(new Error('live start failed')),
+      degradeToLocal,
+      publishState
+    })
+    await coordinateSimultaneousIntent(true, deps)
+    expect(degradeToLocal).not.toHaveBeenCalled()
+    expect(publishState).toHaveBeenLastCalledWith('off')
+  })
+
+  it('Commercial(relay あり)で Listen lane を張り直せなければ、従来どおり端末内へ落とす', async () => {
+    const degradeToLocal = vi.fn().mockResolvedValue(undefined)
+    const publishState = vi.fn()
+    const deps = simultaneousFixture({
+      shouldDowngradeToListen: () => true,
+      prepareSimultaneous: vi.fn().mockResolvedValue(false),
+      prepareListen: vi.fn().mockResolvedValue(false),
+      degradeToLocal,
+      publishState
+    })
+    await expect(coordinateSimultaneousIntent(true, deps)).rejects.toThrow()
+    expect(degradeToLocal, 'Listen lane を張り直せないのに Boost が残った').toHaveBeenCalled()
+    expect(publishState).toHaveBeenLastCalledWith('recovery_required')
+  })
+})
+
 describe('会議単位の高性能モード', () => {
   it('通常はlegacy保存値に関係なく端末内で始める', () => {
     const mode = new MeetingProcessingMode()

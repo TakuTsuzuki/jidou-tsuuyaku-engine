@@ -91,6 +91,6 @@ describe('S5-2 renderTranscriptDocument(発言ログ単独の書き出し)', () 
   it('本文は自動保存(renderTranscriptMarkdown)と同一の描画を共用する', () => {
     const md = renderTranscriptDocument({ title: 't', metaLines: [] }, segments)
     const finals = segments.filter((s) => s.isFinal).sort((a, b) => a.startMs - b.startMs)
-    expect(md).toBe(`# t\n\n${renderTranscriptMarkdown(finals)}\n`)
+    expect(md).toBe(`# t\n\n${renderTranscriptMarkdown(finals, 'display')}\n`)
   })
 })

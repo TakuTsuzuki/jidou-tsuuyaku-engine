@@ -1,4 +1,5 @@
 import { boostCoreLanesReady } from '@shared/boostSttPolicy'
+import { nextClockAnchorMs } from '@shared/transcriptClock'
 import type { BrowserWindow } from 'electron'
 import { IPC } from '@shared/ipc'
 import { sendToWindow } from './ipcSend'
@@ -1480,7 +1481,7 @@ export class ListenPipeline {
   private remoteFinalsEmitted = 0
   private meFinalsEmitted = 0
   private journalDropNotified = false
-  /** S19-3: remote STTの音声クロックに加算する壁時計アンカー。 */
+  /** S19-3: remote STTの音声クロックに加算する壁時計アンカー。維持は nextClockAnchorMs。 */
   private remoteClockAnchorMs: number | null = null
   /**
    * S43-4: meレーン(whisper)のSTT音声クロック→壁時計アンカー。
@@ -2104,12 +2105,8 @@ export class ListenPipeline {
         this.myLastFinalAudioEndMs = Math.max(this.myLastFinalAudioEndMs, acknowledgedEndMs)
       }
     }
-    if (speaker !== 'me' && this.remoteClockAnchorMs === null) {
-      this.remoteClockAnchorMs = eventWallMs - e.startMs
-    }
-    if (speaker === 'me' && this.myClockAnchorMs === null) {
-      this.myClockAnchorMs = eventWallMs - e.startMs
-    }
+    if (speaker === 'me') this.myClockAnchorMs = nextClockAnchorMs(this.myClockAnchorMs, eventWallMs, e.startMs)
+    else this.remoteClockAnchorMs = nextClockAnchorMs(this.remoteClockAnchorMs, eventWallMs, e.startMs)
     const gate = gateSttEvent(
       {
         speaker: speaker === 'me' ? 'me' : 'remote',
@@ -2134,12 +2131,12 @@ export class ListenPipeline {
     // S45-2: 表示言語・翻訳ターゲットもゲートと同じラベル補正を通す
     // (ko誤ラベルのままだと原文言語表示と翻訳方向が狂う)
     const detectedLang = correctSttLang(normalizeLang(e.lang), e.text) ?? inferSupportedLang(e.text)
-    // S19-3/S43-4: 表示時刻はListen開始起点の壁時計経過へ全レーン統一(me含む)
-    const clockAnchorMs =
-      (speaker === 'me' ? this.myClockAnchorMs : this.remoteClockAnchorMs) ?? 0
-    const displayStartMs = e.startMs + clockAnchorMs - this.startedWallMs
+    // S1-13(v2)/S19-3/S43-4: 表示時刻は Listen 開始起点の壁時計経過。provider の音声クロックが
+    // 発話の前後関係を持つので、それを壁時計へ写すアンカーを使う(下の updateClockAnchor が維持)。
+    const clockAnchorMs = speaker === 'me' ? this.myClockAnchorMs : this.remoteClockAnchorMs
+    const displayStartMs = e.startMs + (clockAnchorMs ?? 0) - this.startedWallMs
     const displayEndMs =
-      e.endMs === undefined ? undefined : e.endMs + clockAnchorMs - this.startedWallMs
+      e.endMs === undefined ? undefined : e.endMs + (clockAnchorMs ?? 0) - this.startedWallMs
     const incoming: TranscriptSegment = {
       id,
       speaker: speaker ?? e.speaker ?? 'S1',

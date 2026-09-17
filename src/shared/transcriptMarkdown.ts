@@ -1,4 +1,5 @@
 import { LANG_LABEL } from './types'
+import { displaySpeakerLabel } from './speakerLabel'
 import type { Lang, TranscriptSegment } from './types'
 import { compareTranscriptSegments } from './transcriptTimeline'
 
@@ -7,7 +8,7 @@ export function renderMinutesWithTranscript(minutes: string, segments: Transcrip
   const source = segments.filter((segment) => segment.isFinal).sort(compareTranscriptSegments)
   return [
     '## 議事録', '', minutes.replace(/^(#{2,5}) /gm, '$1# '), '',
-    '## 文字起こし全文', '', renderTranscriptMarkdown(source)
+    '## 文字起こし全文', '', renderTranscriptMarkdown(source, 'display')
   ].join('\n')
 }
 
@@ -28,7 +29,7 @@ export function renderTranscriptDocument(header: TranscriptDocumentHeader, segme
     '',
     ...header.metaLines.map((line) => `- ${line}`),
     ...(header.metaLines.length > 0 ? [''] : []),
-    renderTranscriptMarkdown(source),
+    renderTranscriptMarkdown(source, 'display'),
     ''
   ].join('\n')
 }
@@ -37,10 +38,21 @@ export function renderTranscriptDocument(header: TranscriptDocumentHeader, segme
  * S12: 自動保存と手動議事録エクスポートで共用する文字起こしMarkdown。
  * lifecycle終端情報(delivery等)は内部観測専用で、顧客向け書き出しへ混入させない(2026-08-30裁定)
  */
-export function renderTranscriptMarkdown(segments: TranscriptSegment[]): string {
+/**
+ * 話者名の出し方。`internal` = 内部 ID(`me`/`S1`/`S?`)。自動保存の `transcript.md` は
+ * S26-3 の逆パース対象(機械が読み戻す資産)なので内部 ID のまま書く。
+ * `display` = 顧客向けの表示名(自分 / 相手 1)。**人が読む書き出し**はこちら(owner 2026-09-17)。
+ */
+export type SpeakerNaming = 'internal' | 'display'
+
+export function renderTranscriptMarkdown(
+  segments: TranscriptSegment[],
+  naming: SpeakerNaming = 'internal'
+): string {
   return segments
     .map((segment) => {
-      const head = `- **[${msToClock(segment.startMs)}] ${segment.speaker}**: ${singleLine(segment.text)}`
+      const shown = naming === 'display' ? displaySpeakerLabel(segment.speaker) : segment.speaker
+      const head = `- **[${msToClock(segment.startMs)}] ${shown}**: ${singleLine(segment.text)}`
       const translations = Object.entries(segment.translations ?? {}).map(
         ([lang, text]) => `  - ${LANG_LABEL[lang as Lang]}: ${singleLine(String(text))}`
       )

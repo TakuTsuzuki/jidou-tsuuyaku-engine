@@ -91,9 +91,17 @@ async function normalizeFailedSimultaneousAttempt(
   stillAuthorized: () => boolean,
   failure: unknown
 ): Promise<void> {
-  let prepared = false
+  /**
+   * AP-99: 同時通訳の起動に失敗しても、**Boost(クラウドの文字起こし・翻訳・議事録)は落とさない**。
+   * 落とすのは「Listen lane を張り直せなかった」ときだけ。`shouldDowngradeToListen()` が偽なのは
+   * ① relay を持たない Personal/BYOK(Listen lane は元から走っており張り直す対象が無い)
+   * ② 会議中でない ③ Boost が有効でない、のいずれかで、どれも「戻す対象が無い=失敗していない」。
+   * 旧実装はこれを `prepared = false`(= 降格に失敗した)と読み、Personal では同時通訳を押すたびに
+   * `provider_unavailable` で Boost 全体が縮退していた(owner 2026-09-17 の実地報告)。
+   */
+  let prepared = !dependencies.shouldDowngradeToListen()
   let terminalFailure = failure
-  if (dependencies.shouldDowngradeToListen()) {
+  if (!prepared) {
     try {
       prepared = await dependencies.prepareListen(stillAuthorized)
     } catch (error) {

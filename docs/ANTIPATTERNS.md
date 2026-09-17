@@ -2858,3 +2858,11 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **同性質の箇所**: 「読めば正しい値」を pull で持つとき、**読む契機**が事実の変化と結び付いていなければ状態は腐る。push/pull を混ぜる設計では、pull 側の全項目に「変化を知らせる誰か」が要る。`speakIdle` は phase 遷移フックが `applyPendingProcessingMode()`(=kick)を呼ぶので担保済み、`providerMode` は書き手が調停器自身(効果の完了)なので担保済み。残るのは lane だけだった。
 **検証**: `tests/boost/exploreRuntime.test.ts`(本物の ListenPipeline + 本物の BoostRuntime + 仮想時計で、command・環境・時間の全分岐を列挙する網羅探索。T3 = `boost_active` ⇒ 実効 cloud ∧ `cloudCoreReady()`)。この探索器自体が AP-97 の再発防止装置でもある。
 
+## AP-99 同時通訳の起動に失敗しただけで、Boost(クラウド処理)全体が落ちた
+
+**症状**: 会議中(ja→ja で開始 → 相手の言語を en へ変更 → クラウド ON)で同時通訳のスイッチを入れると、オレンジの「クラウド処理を利用できません」が出た。クラウドを OFF→ON すると直る(OWNER 2026-09-17 の実地報告)。
+**前提**: 同時通訳の起動に失敗したときの後始末 `normalizeFailedSimultaneousAttempt` は、`prepared = false` から始めて `shouldDowngradeToListen()` が真のときだけ Listen lane を張り直し、`prepared` が偽のままなら「降格に失敗した」として `degradeToLocal()` → `applyEffectiveLocal()` → `reportSessionFailure('provider_unavailable','none')` で **Boost 全体を縮退**させていた。`shouldDowngradeToListen()` は `relay && listening && boostCloudActive()` なので、**relay を持たない Personal/BYOK では常に偽**。つまり Personal では「張り直す対象が無い」= 何も失敗していないのに、必ず Boost が落ちていた。引き金は言語変更直後で Apple 音声認識の資産が未準備だったこと(`prepareFeatureStart` が availability=false を返す)だが、それは**同時通訳が始められない**だけの事実で、動いている文字起こし・翻訳・議事録を止める理由ではない。
+**修正**: `prepared` の初期値を `!shouldDowngradeToListen()` にする。偽になる 3 条件(relay 無し / 会議中でない / Boost 無効)はどれも「戻す対象が無い=失敗していない」。Boost を落とすのは **Listen lane を張り直せなかったときだけ**(Commercial の relay 経路)。利用者には `prepareFeatureStart` の announce が理由を出し、スイッチは off へ戻る。
+**同性質の箇所**: 「下位機能の起動失敗」を「上位セッションの障害」として報告する形。`applyEffectiveLocal` は同時通訳からの唯一の呼び出し元で、他に session 全体を落とす下位機能は無い(grep)。lane 単位の失敗は lane の事実として報告し、session の事実にしない(S66-8 の議事録 lane と同じ原則)。
+**検証**: `meetingProcessingMode.test.ts`(AP-99 の 3 ケース: Personal の準備失敗 / Personal の startLive 例外 / Commercial の Listen 張り直し失敗)。
+

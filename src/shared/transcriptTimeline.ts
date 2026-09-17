@@ -42,11 +42,25 @@ export function transcriptAfterNoteChange(
   return (prevNoteStamp ?? null) !== (nextNoteStamp ?? null) ? [] : segments
 }
 
+/**
+ * S1-13(v2) 発言ログの前後関係(owner 2026-09-17 の裁定):
+ *  1. **確定した発話は確定した順(完了時刻順)に並ぶ**。確定済みの行の上に、後から別の行が割り込まない。
+ *  2. **未確定の発話は常に末尾**。確定した瞬間に確定列の末尾へ移る。
+ *     「確定した文の前で未確定の文がうねうね書き換わる」状態を作らない。
+ *  3. 表示時刻は「その発話を最初に観測した壁時計」(ノート開始起点)。provider の音声クロックは
+ *     セッション再作成で 0 へ戻り、フレーム抑止(S7-4)で壁時計から遅れるので、整列に使わない。
+ *
+ * 旧 v1 は開始時刻順だったため、長い相手発話の途中に自分の短い発話が割り込み、
+ * さらに音声クロックの遅れで**自分と相手が前後逆に見える**ことがあった。
+ */
 export function compareTranscriptSegments(a: TranscriptSegment, b: TranscriptSegment): number {
+  if (a.isFinal !== b.isFinal) return a.isFinal ? -1 : 1
+  const key = (segment: TranscriptSegment): number =>
+    segment.isFinal ? segment.endMs ?? segment.startMs : segment.startMs
+  const aKey = key(a)
+  const bKey = key(b)
+  if (aKey !== bKey) return aKey - bKey
   if (a.startMs !== b.startMs) return a.startMs - b.startMs
-  const aEnd = a.endMs ?? a.startMs
-  const bEnd = b.endMs ?? b.startMs
-  if (aEnd !== bEnd) return aEnd - bEnd
   return a.id.localeCompare(b.id)
 }
 

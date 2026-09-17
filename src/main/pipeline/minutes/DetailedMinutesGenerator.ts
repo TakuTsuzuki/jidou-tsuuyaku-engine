@@ -1,4 +1,5 @@
 import type { Lang, LiveMinutes, MeetingBrief, TranscriptSegment } from '@shared/types'
+import { displaySpeakerLabel, isUnknownSpeaker } from '@shared/speakerLabel'
 import { LANG_LABEL } from '@shared/types'
 import { minutesProseLanguageMismatch, minutesUnavailableText } from '@shared/minutesLanguage'
 import { minutesTextsEquivalent } from '@shared/liveMinutes'
@@ -462,8 +463,19 @@ export function sourceComment(evidenceIds: string[], all: Map<string, DetailedEv
   return safeIds.length > 0 ? ` <!-- sources: ${safeIds.join(', ')} -->` : ''
 }
 
-function shownAttribution(value: string, inferred: boolean): string {
-  return `${value}${inferred ? '（推定）' : ''}`
+/**
+ * 顧客向けの帰属表記。内部 ID(`me` / `S1` / `S?`)をそのまま出さない。
+ * 特定できない話者は**帰属ごと省く**(意味の無い記号を置くと「壊れている」と読まれる)。
+ */
+function shownAttribution(value: string, inferred: boolean): string | null {
+  if (isUnknownSpeaker(value)) return null
+  return `${displaySpeakerLabel(value, 'ja')}${inferred ? '（推定）' : ''}`
+}
+
+/** 帰属が無いときは括弧ごと出さない */
+function attributionSuffix(value: string, inferred: boolean): string {
+  const shown = shownAttribution(value, inferred)
+  return shown ? `（${shown}）` : ''
 }
 
 function markdownList(lines: string[]): string {
@@ -486,13 +498,13 @@ export function renderDocument(
     return `- [ ] **${action.text}（担当: ${owner} / 期限: ${deadline}）**${sourceComment(action.evidenceIds, all)}`
   })
   const decisions = document.decisions.map((decision) =>
-    `- ${decision.text}（${shownAttribution(decision.speaker, decision.speakerInferred)}）${sourceComment(decision.evidenceIds, all)}`
+    `- ${decision.text}${attributionSuffix(decision.speaker, decision.speakerInferred)}${sourceComment(decision.evidenceIds, all)}`
   )
   const sections = document.sections.flatMap((section) => [
     `### ${section.title}`,
     ...summaryFor(section),
     ...(detail === 'detailed' || section.unavailable ? section.details : []).map((detail) =>
-      `- ${detail.text}${detail.speaker ? `（${shownAttribution(detail.speaker, detail.speakerInferred)}）` : ''}${sourceComment(detail.evidenceIds, all)}`
+      `- ${detail.text}${attributionSuffix(detail.speaker, detail.speakerInferred)}${sourceComment(detail.evidenceIds, all)}`
     ),
     ''
   ])
@@ -754,7 +766,11 @@ export function projectMinutesDocument(document: DetailedMinutesDocument, detail
     const text = detail === 'concise' ? synopsis || details
       : detail === 'standard' ? summaries || details
         : [summaries, details].filter(Boolean).join('\n')
-    const speakers = [...new Set(section.details.map((entry) => shownAttribution(entry.speaker, entry.speakerInferred)))]
+    // 投影は内部 ID のまま持ち、顧客向けの表示名は描画側(displaySpeakerLabel)が決める。
+    // 特定できない話者(S?)は帰属を空にして、記号を UI へ渡さない
+    const speakers = [...new Set(section.details
+      .map((entry) => entry.speaker)
+      .filter((speaker) => !isUnknownSpeaker(speaker)))]
     return { speaker: speakers.length === 1 ? speakers[0] : '', title: section.title, text: `${section.title}: ${text}`, sources: sources(section.evidenceIds) }
   })
   const last = [...substantive].sort((a, b) => (a.lastSourceStartMs ?? 0) - (b.lastSourceStartMs ?? 0)).at(-1)
@@ -764,10 +780,10 @@ export function projectMinutesDocument(document: DetailedMinutesDocument, detail
     unavailableSourceCount: new Set([...document.sections.filter(section => section.unavailable).flatMap(section => section.evidenceIds), ...(document.incompleteEvidenceIds ?? [])]).size,
     overview: '',
     points,
-    decisions: document.decisions.map(({ speaker, speakerInferred, text, evidenceIds }) => ({ speaker: shownAttribution(speaker, speakerInferred), text, sources: sources(evidenceIds) })),
+    decisions: document.decisions.map(({ speaker, text, evidenceIds }) => ({ speaker, text, sources: sources(evidenceIds) })),
     actionItems: document.actions.map(({ speaker, speakerInferred, text, owner, ownerInferred, deadline, evidenceIds }) => ({
-      speaker: shownAttribution(speaker, speakerInferred), text,
-      ...(owner !== '未定' ? { owner: shownAttribution(owner, ownerInferred) } : {}),
+      speaker, text,
+      ...(owner !== '未定' ? { owner } : {}),
       ...(deadline !== '未定' ? { deadline } : {}),
       sources: sources(evidenceIds)
     })),

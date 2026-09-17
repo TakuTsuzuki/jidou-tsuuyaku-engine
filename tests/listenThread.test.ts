@@ -1282,7 +1282,12 @@ describe('S19-3/S19-4: LogArbiter書き込み一元化と壁時計変換', () =>
     ])
   })
 
-  it('remote音声クロックを最初のイベントで壁時計へアンカーする', async () => {
+  /**
+   * S1-13(v2): 音声クロックは発話の前後関係を持つので基本はそのまま使うが、壁時計から
+   * 大きく遅れた(= フレーム抑止などでクロックが進まなかった)ときはアンカーを取り直す。
+   * 取り直さないと、遅れが会議中に蓄積して自分の行が過去の相手の行より上に出る。
+   */
+  it('音声クロックが壁時計から大きく遅れたらアンカーを取り直す', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(300_000)
     const send = vi.fn()
@@ -1319,8 +1324,10 @@ describe('S19-3/S19-4: LogArbiter書き込み一元化と壁時計変換', () =>
           .map((seg) => [seg.id, seg])
       ).values()
     ]
-    expect(segments.map((seg) => seg.startMs)).toEqual([10_000, 11_000])
-    expect(segments.map((seg) => seg.endMs)).toEqual([10_500, 11_500])
+    // 1 件目: 壁時計 +10s でアンカー。2 件目: 音声クロックは +1s しか進んでいないのに壁時計は
+    // +20s 進んだ(= 19s の遅れ)ので取り直し、表示は壁時計どおり +30s になる
+    expect(segments.map((seg) => seg.startMs)).toEqual([10_000, 30_000])
+    expect(segments.map((seg) => seg.endMs)).toEqual([10_500, 30_500])
   })
 })
 

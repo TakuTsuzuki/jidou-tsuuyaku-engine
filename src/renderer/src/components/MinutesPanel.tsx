@@ -1,7 +1,7 @@
 import type { UiLanguage } from '@shared/types'
 import { uiText } from '@shared/uiLanguage'
 import type { LiveMinutes, LiveMinutesItem } from '@shared/types'
-import { displaySpeakerLabel } from '@shared/speakerLabel'
+import { displaySpeakerLabel, isUnknownSpeaker } from '@shared/speakerLabel'
 import { EllipsisIcon, SidebarRightIcon } from './icons'
 import {
   MINUTES_DETAIL_LABEL,
@@ -37,8 +37,11 @@ export function minutesToMarkdown(live: LiveMinutes, language: UiLanguage = 'ja'
   const lines: string[] = []
   const t = uiText.bind(null, language)
   if (live.currentIssue) {
-    const speaker = displaySpeakerLabel(live.currentIssueSpeaker ?? 'S?', language)
-    lines.push(`## ${t('いまの論点', 'Current topic')}`, `${live.currentIssueSpeaker ? `${speaker}: ` : ''}${live.currentIssue}`, '')
+    // 話者を特定できないときは帰属ごと省く(記号を置かない。owner 2026-09-17)
+    const speaker = live.currentIssueSpeaker && !isUnknownSpeaker(live.currentIssueSpeaker)
+      ? displaySpeakerLabel(live.currentIssueSpeaker, language)
+      : ''
+    lines.push(`## ${t('いまの論点', 'Current topic')}`, `${speaker ? `${speaker}: ` : ''}${live.currentIssue}`, '')
   }
   if (live.overview) lines.push(`## ${t('概要', 'Overview')}`, live.overview, '')
   if (live.points.length > 0) {
