@@ -45,7 +45,9 @@ export function degradedReasonFromEntry(entry: BoostEntry): BoostDegradedReason 
 /** recovery は理由と port の再試行方針から毎回同じに決まる(R12)。別経路が緩めることは構造上ない */
 export function recoveryFor(reason: BoostDegradedReason, retry: 'automatic' | 'none'): Recovery {
   if (reason === 'quota_exhausted' || reason === 'consent_required') return 'after_user_action'
-  if (reason === 'account_blocked' || reason === 'provider_unavailable') return 'none'
+  // AP-97: provider_unavailable は Personal では OpenAI probe の一時失敗や STT 再起動中にも出る。
+  // 「復旧なし(サポートへ)」は account_blocked だけ。それ以外は port の再試行方針に従う
+  if (reason === 'account_blocked') return 'none'
   if (reason === 'stt_forced_local') return 'next_meeting'
   return retry === 'automatic' ? 'automatic_bounded' : 'after_user_action'
 }

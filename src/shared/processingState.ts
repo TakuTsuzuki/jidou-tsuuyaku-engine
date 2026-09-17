@@ -328,7 +328,8 @@ function degradedBlockedCopy(
     case 'stt_forced_local':
       return { message: t('クラウド文字起こしをこの会議では停止しました', 'Cloud transcription is disabled for this meeting'), ...leave }
     case 'provider_unavailable':
-      return { message: t('クラウド処理を利用できません', 'The cloud provider is unavailable'), ...(state.recovery === 'none' ? { action: 'contact_support', actionLabel: t('サポートへ', 'Contact support') } : leave) }
+      // AP-97: BYOK/relay の provider 失敗は利用者が「再接続」で引き直せる。サポート導線は account_blocked 専用
+      return { message: t('クラウド処理を利用できません', 'The cloud provider is unavailable'), ...(state.recovery === 'after_user_action' ? retry : leave) }
     case 'minutes_unavailable':
       return { message: t('クラウド議事録の利用可否を再確認しています', 'Rechecking cloud minutes availability'), ...leave }
     case 'connection_failed':

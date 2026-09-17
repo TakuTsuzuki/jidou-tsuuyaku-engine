@@ -49,6 +49,18 @@ describe('S61 処理状態の投影(root §7)', () => {
     expect(view.simultaneousEnabled).toBe(true)
   })
 
+  it('AP-97: provider 失敗の縮退は「再接続」を提示し、サポート導線は account_blocked だけ', () => {
+    const base = {
+      kind: 'boost_degraded' as const, scope: { generation: 1, meetingId: 'm' }, meeting: 'active' as const,
+      lanes: { remoteStt: 'local', myStt: 'local', translation: 'local', minutes: 'local' } as const,
+      simultaneous: 'off' as const, intentId: 'i'
+    }
+    const provider = processingPresentation({ ...base, reason: 'provider_unavailable', recovery: 'after_user_action' } as MeetingProcessingState)
+    expect(provider.boostReason).toMatchObject({ action: 'retry', actionLabel: '再接続', blocker: { stage: 'degraded', reason: 'provider_unavailable' } })
+    const account = processingPresentation({ ...base, reason: 'account_blocked', recovery: 'none' } as MeetingProcessingState)
+    expect(account.boostReason).toMatchObject({ action: 'contact_support' })
+  })
+
   it('idle の boost_degraded は処理が無いので「継続中」と言わない', () => {
     const state: MeetingProcessingState = {
       kind: 'boost_degraded', scope: meetingScope(7, null), meeting: 'idle', reason: 'connection_failed',

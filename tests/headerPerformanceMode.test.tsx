@@ -92,6 +92,22 @@ describe('ヘッダーの高性能モード', () => {
     expect(onTogglePerformance).toHaveBeenCalledOnce()
   })
 
+  it('AP-97: 縮退中の理由ボタンはラベルの action(再接続)を渡し、Boost OFF の分岐へ落ちない', async () => {
+    const onTogglePerformance = vi.fn()
+    const onBoostReasonAction = vi.fn()
+    const user = userEvent.setup()
+    const degraded = {
+      kind: 'boost_degraded', scope: { generation: 1, meetingId: 'm' }, meeting: 'active',
+      reason: 'provider_unavailable', recovery: 'after_user_action', intentId: 'i', simultaneous: 'off',
+      lanes: { remoteStt: 'local', myStt: 'local', translation: 'local', minutes: 'local' }
+    } as unknown as ReturnType<typeof localProcessing>
+    render(<HeaderBar {...props} status={status(degraded)} onTogglePerformance={onTogglePerformance} onBoostReasonAction={onBoostReasonAction} />)
+    expect(screen.getByRole('status', { name: 'クラウドを使えない理由' })).toHaveTextContent('クラウド処理を利用できません')
+    await user.click(screen.getByRole('button', { name: '再接続' }))
+    expect(onBoostReasonAction).toHaveBeenCalledWith('retry')
+    expect(onTogglePerformance).not.toHaveBeenCalled()
+  })
+
   it('使用中は利用枠を消費している状態を明示する', () => {
     render(<HeaderBar {...props} status={status(boostActiveState())} onTogglePerformance={vi.fn()} />)
 

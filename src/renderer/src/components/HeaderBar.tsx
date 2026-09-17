@@ -8,7 +8,7 @@ import { HeaderLanguageControls } from './language/HeaderLanguageControls'
 import { useId, type RefObject } from 'react'
 import { useUiLanguage } from '../language/UiLanguageProvider'
 import { systemIssueText } from '@shared/uiMessages'
-import { processingPresentation } from '@shared/processingState'
+import { processingPresentation, type BoostAction } from '@shared/processingState'
 
 /**
  * 上部ツールバー(S26-7 / DESIGN-UI-COCKPIT-V2 v1.6)。情報設計の思想:
@@ -31,6 +31,7 @@ export function HeaderBar({
   onToggleListen,
   onNewNote,
   onTogglePerformance,
+  onBoostReasonAction,
   onToggleSimultaneous,
   onOpenIssue,
   onOpenSettings,
@@ -54,6 +55,11 @@ export function HeaderBar({
   onNewNote: () => void
   /** This meeting only; the saved default remains unchanged. */
   onTogglePerformance: () => void
+  /**
+   * AP-97: Boost 不可理由の横のボタン。ラベル(再接続/端末内処理へ戻す/利用時間を追加…)と同じ action を渡す。
+   * 未指定なら従来どおり onTogglePerformance(入場前の導線は togglePerformance が entry から振り分ける)
+   */
+  onBoostReasonAction?: (action: BoostAction) => void
   /** Boost stays active; this changes only AI translated-audio delivery. */
   onToggleSimultaneous: () => void
   onOpenIssue: () => void
@@ -131,7 +137,10 @@ export function HeaderBar({
           data-boost-blocker={`${processing.boostReason.blocker.stage}:${processing.boostReason.blocker.reason}`}
         >
           <span>{processing.boostReason.message}</span>
-          <button type="button" onClick={onTogglePerformance}>{processing.boostReason.actionLabel}</button>
+          <button
+            type="button"
+            onClick={() => (onBoostReasonAction ? onBoostReasonAction(processing.boostReason!.action) : onTogglePerformance())}
+          >{processing.boostReason.actionLabel}</button>
         </span>
       )}
       {processing?.simultaneousVisible && (

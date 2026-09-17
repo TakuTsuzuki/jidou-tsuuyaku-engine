@@ -8,6 +8,7 @@
 
 日付付きの完了報告はこの文書に積まない。完了したものは §4 の1行要約と `docs/runlogs/` に置く。
 
+- 2026-09-17 (3): **AP-97 実地不具合**(会議中の Boost ON が「利用できません・サポートへ」に固定)。Personal の session 確立を lane 事実の settle 待ちへ、recovery/表示/理由ボタン/再要求/調停器の in-flight 記録順を是正([S66-6](SPECS.md))。**監査で残った理由**: fake port が実 port の非同期な結果集合を覆っていなかった → owner 指示の「分岐列挙×AI 読解」検出器へ。
 - 2026-09-17 (2): **発言ログ単独の書き出し(S5-2)** を発言ログペイン「…」に追加。**Commercial staging は構造的に実行不能**と判明(Commercial クライアントは本番 authority にしか束縛できない。AP-96)。smoke は本番 authority を拒否するよう変更し、sandbox pair の設計を [COMMERCIAL-SANDBOX-BINDING](design/COMMERCIAL-SANDBOX-BINDING-2026-09-17.md) として owner 裁定へ。Personal 配布 build は Developer ID 署名で `/Applications` へ導入済み(公証は O-6 待ち)。
 - 2026-09-17: **Boost/クラウド軸を調停型状態機械へ置き換え**(設計=[BOOST-RECONCILER](design/BOOST-RECONCILER-2026-09-17.md)、root 状態モデル §10 の実装形態)。`src/main/boost/`(型・導出・調停)+ `runtime/BoostRuntime.ts`(port 接続)。BillingRuntime 1,200→355 行。要件 R1〜R15 に検査 ID、`tests/boost/`(表駆動・property 乱数 500 列・fence)、`tests/scenario/`(B3〜B8、旧実装との差分検査 60 列)、`scripts/test-mutation-triage.mjs`(変異選別)、`scripts/design-check.mjs`(図の到達性・実体・要件↔検査)。**残**: Commercial は fake port の property のみ(staging 実測待ち)、議事録だけの縮退の有界回数超過(recovery after_user_action)は未表現 [OPEN]。
 - 2026-09-16 (5): **Commercial 8 件を是正**(C-1 relay 再入場、C-2/C-3 縮退の終端と再試行方針、C-4 理由写像、C-6 recovery_pending、C-7 有界 fetch、C-8 再開意図、C-9 logout 再試行)+ owner の recovery 不変条件。**残**: C-5(root 監査文書 open)、owner 実機の M 項目(B5/B9/S5/S7)、staging での Commercial 実測。

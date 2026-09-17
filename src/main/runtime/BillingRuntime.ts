@@ -270,8 +270,8 @@ export function bootCommercialEdition(settings: UserSettings): void {
 }
 
 /** Boost 調停 runtime(旧 ProcessingStateOwner の位置)。ListenPipeline 生成後、speak 生成前に呼ぶ。 */
-export function bootProcessingStateOwner(): void {
-  bootBoostRuntime({ relay: relayNow, simultaneousIntent })
+export function bootProcessingStateOwner(options: { personalSessionSettleMs?: number } = {}): void {
+  bootBoostRuntime({ relay: relayNow, simultaneousIntent, ...options })
 }
 
 /**

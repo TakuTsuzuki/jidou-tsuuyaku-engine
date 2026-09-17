@@ -17,6 +17,7 @@ import {
   type MeetingScope,
   type SimultaneousRuntime
 } from '@shared/processingState'
+import { config } from '../config'
 import { getProcessingMode, setProcessingMode } from '../pipeline/llm'
 import { getCloudHealth } from '../cloudHealth'
 import { getOpenAiApiKey, isOpenAiCredentialAccessBlocked } from '../credentials'
@@ -31,6 +32,8 @@ import { commercialEdition, languageRuntime, listen, prepareFeatureStart, speak 
 export interface BoostRuntimeInit {
   readonly relay: () => CommercialRelayPort | null
   readonly simultaneousIntent: SimultaneousIntentAuthority
+  /** AP-97: Personal の session 確立を待つ上限(既定 config.boost.personalSessionSettleMs。テストの注入口) */
+  readonly personalSessionSettleMs?: number
 }
 
 let reconciler: BoostReconciler | null = null
@@ -144,10 +147,12 @@ const ports: BoostPorts = {
   async startSession(epoch): Promise<CloudSessionFact> {
     const relay = relayNow()
     if (!relay) {
-      // Personal/BYOK: provider の cloud core が確立していれば session は「ある」
-      return listen.cloudCoreReady()
-        ? { kind: 'ready', epoch }
-        : { kind: 'failed', epoch, reason: 'provider_unavailable', retry: 'none' }
+      // Personal/BYOK: provider の cloud core(言語別 STT lane + 議事録 LLM)が確立していれば session は「ある」。
+      // AP-97: 確立は provider 適用直後の一回きりの判定にしない。STT 再起動の自動復帰や OpenAI probe の
+      // 引き直しは数秒遅れて事実になるので、lane の変化を購読して settle を待つ(超過は provider_unavailable)
+      if (listen.cloudCoreReady()) return { kind: 'ready', epoch }
+      watchPersonalSession(epoch)
+      return { kind: 'starting', epoch }
     }
     if (!listen.currentMeetingId()) return { kind: 'failed', epoch, reason: 'connection_failed', retry: 'none' }
     armCloudReadyTransition()
@@ -208,6 +213,57 @@ export function bootBoostRuntime(dependencies: BoostRuntimeInit): void {
 function machine(): BoostReconciler {
   if (!reconciler) throw new Error('boost_runtime_not_booted')
   return reconciler
+}
+
+// ---- Personal: session 確立の settle 監視(AP-97) ------------------------------------
+let personalWatch: { epoch: number; dispose: () => void } | null = null
+
+function personalSessionStarting(epoch: number): boolean {
+  const session = reconciler?.currentFacts().session
+  return session?.kind === 'starting' && session.epoch === epoch
+}
+
+/**
+ * start_session(Personal)が `starting` を返した後、listen の lane 事実が cloud core を満たした時点で
+ * `ready` を報告する。議事録 lane だけが未確立(OpenAI probe の一時失敗)なら 1 回だけ provider を引き直す。
+ * 上限超過は `provider_unavailable`(retry none → 利用者の「再接続」で引き直す)。古い epoch は捨てる。
+ */
+function watchPersonalSession(epoch: number): void {
+  personalWatch?.dispose()
+  const settleMs = init?.personalSessionSettleMs ?? config.boost.personalSessionSettleMs
+  let minutesRetried = false
+  let disposed = false
+  const previousHook = listen.onCoreLanesChanged
+  const dispose = (): void => {
+    if (disposed) return
+    disposed = true
+    clearTimeout(deadline)
+    if (listen.onCoreLanesChanged === hook) listen.onCoreLanesChanged = previousHook
+    if (personalWatch?.epoch === epoch) personalWatch = null
+  }
+  const evaluate = (): void => {
+    if (disposed) return
+    if (!personalSessionStarting(epoch)) { dispose(); return }
+    if (listen.cloudCoreReady()) {
+      dispose()
+      reconciler?.reportSession({ kind: 'ready', epoch })
+      return
+    }
+    if (!minutesRetried && getProcessingMode() === 'cloud' && listen.processingLaneSnapshot().minutes !== 'cloud') {
+      minutesRetried = true
+      void listen.refreshMinutesProvider().catch(() => false).then(() => evaluate())
+    }
+  }
+  const hook = (): void => { previousHook?.(); evaluate() }
+  const deadline = setTimeout(() => {
+    const stillStarting = personalSessionStarting(epoch)
+    dispose()
+    if (stillStarting) reconciler?.reportSession({ kind: 'failed', epoch, reason: 'provider_unavailable', retry: 'none' })
+  }, settleMs)
+  deadline.unref?.()
+  listen.onCoreLanesChanged = hook
+  personalWatch = { epoch, dispose }
+  evaluate()
 }
 
 // ---- 観測(他 runtime が読む) -----------------------------------------------

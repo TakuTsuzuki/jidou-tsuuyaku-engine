@@ -95,6 +95,11 @@ export class BoostReconciler {
     // 明示要求は入場証拠を fresh に引き直す(利用者操作なので Keychain 再試行などを許す)
     this.entryTrigger = 'user'
     this.facts = { ...this.facts, entry: { kind: 'checking' } }
+    // AP-97: 縮退(session failed)からの再要求は利用者の回復操作。古い attempt は epoch で捨て、session を引き直す
+    if (this.facts.session.kind === 'failed') {
+      this.sessionEpoch += 1
+      this.facts = { ...this.facts, session: { kind: 'absent' } }
+    }
     this.reconcile('boostPressed')
     return intentId
   }
@@ -300,6 +305,11 @@ export class BoostReconciler {
   }
 
   private launch(effect: BoostEffect): void {
+    // in-flight の事実は port を呼ぶ**前**に記録する。port は同期的に(await 前に)事実を読み返してよい
+    // (AP-97: Personal の session 監視は start_session の直後に `session=starting` を前提に評価する)
+    if (effect.kind === 'resolve_entry') this.facts = { ...this.facts, entryResolving: true }
+    if (effect.kind === 'run_cleanup') this.facts = { ...this.facts, cleanup: 'running' }
+    if (effect.kind === 'start_session') this.facts = { ...this.facts, session: { kind: 'starting', epoch: effect.epoch } }
     const run = this.execute(effect)
       .catch(() => undefined)
       .finally(() => {
@@ -307,9 +317,6 @@ export class BoostReconciler {
         this.reconcile(`${effect.kind}:done`)
       })
     this.inflight.set(effect.kind, run)
-    if (effect.kind === 'resolve_entry') this.facts = { ...this.facts, entryResolving: true }
-    if (effect.kind === 'run_cleanup') this.facts = { ...this.facts, cleanup: 'running' }
-    if (effect.kind === 'start_session') this.facts = { ...this.facts, session: { kind: 'starting', epoch: effect.epoch } }
   }
 
   private async execute(effect: BoostEffect): Promise<void> {

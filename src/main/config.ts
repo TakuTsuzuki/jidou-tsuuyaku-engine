@@ -94,7 +94,12 @@ export const config = {
    */
   boost: {
     /** 逐次通訳の完了待ちの上限。超過は起動失敗として扱い、理由と再試行を提示する。 */
-    speakIdleWaitMs: 15_000
+    speakIdleWaitMs: 15_000,
+    /**
+     * AP-97: Personal の cloud session 確立は provider 適用直後の一回きりの判定ではなく、
+     * lane(STT ready・議事録 LLM)の事実が落ち着くまで待つ。超過は provider_unavailable(利用者操作で再接続)。
+     */
+    personalSessionSettleMs: 20_000
   },
   /**
    * S61: Personal Boost入場前のprovider認証probe。

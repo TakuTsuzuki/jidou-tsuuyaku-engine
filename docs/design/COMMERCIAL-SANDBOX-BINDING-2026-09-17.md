@@ -1,7 +1,7 @@
 ---
 id: engine/commercial-sandbox-binding
 type: design
-status: proposal
+status: draft
 tags: [billing, ipc]
 updated: 2026-09-17
 ---

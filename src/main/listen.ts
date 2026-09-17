@@ -432,18 +432,23 @@ export class ListenPipeline {
 
   private installMinutesLlm(minutesLlm: Llm | null, preserveMeetingLedger: boolean): void {
     this.minutesLlm = minutesLlm
-    if (!minutesLlm) {
-      this.liveMinutes = null
-      this.meetingStateExtractor = null
-      return
+    try {
+      if (!minutesLlm) {
+        this.liveMinutes = null
+        this.meetingStateExtractor = null
+        return
+      }
+      if (preserveMeetingLedger && this.liveMinutes && this.meetingStateExtractor) {
+        this.liveMinutes.replaceLlm(minutesLlm)
+        this.meetingStateExtractor.replaceLlm(minutesLlm)
+        return
+      }
+      this.liveMinutes = new LiveMinutesGenerator(minutesLlm, this.store, { cache: this.minutesCache, minutesTranslator: this.minutesTranslator })
+      this.meetingStateExtractor = new MeetingStateExtractor(minutesLlm, this.store)
+    } finally {
+      // 議事録 lane の事実(local/cloud/unavailable)が変わった
+      this.onCoreLanesChanged?.()
     }
-    if (preserveMeetingLedger && this.liveMinutes && this.meetingStateExtractor) {
-      this.liveMinutes.replaceLlm(minutesLlm)
-      this.meetingStateExtractor.replaceLlm(minutesLlm)
-      return
-    }
-    this.liveMinutes = new LiveMinutesGenerator(minutesLlm, this.store, { cache: this.minutesCache, minutesTranslator: this.minutesTranslator })
-    this.meetingStateExtractor = new MeetingStateExtractor(minutesLlm, this.store)
   }
 
   getStore(): ContextStore {
@@ -3007,6 +3012,11 @@ export class ListenPipeline {
   onListeningChange?: (listening: boolean) => void
   /** Content-free input activity, independent of STT completion. */
   onInputLevel?: (rms: number) => void
+  /**
+   * AP-97: core lane(STT ready / 議事録 LLM)の事実が変わったときの購読口。BoostRuntime が Personal の
+   * cloud session 確立を「一回きりの判定」でなく事実の流れとして待つために使う。内容は渡さない(pull で読む)
+   */
+  onCoreLanesChanged?: () => void
 
   private sendStatus(patch: Partial<AppStatus>): void {
     const wasListening = this.status.listening
@@ -3027,6 +3037,7 @@ export class ListenPipeline {
     }
     if (!stopping && this.status.listening !== wasListening) this.onListeningChange?.(this.status.listening)
     sendToWindow(this.win(), IPC.M2R.STATUS, this.status)
+    if ('sttReady' in publicPatch || 'listening' in publicPatch) this.onCoreLanesChanged?.()
   }
 
   /** renderer初期化時に現在状態を送る */

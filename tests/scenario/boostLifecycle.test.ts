@@ -83,6 +83,11 @@ class FakeListen {
   status: AppStatus = { listening: false, processingState: localProcessing({ kind: 'checking' }) } as AppStatus
   restartFailures = 0
   sttReady = true
+  /** AP-97: cloud への再起動後、STT ready が遅れて立つまでの時間(0=即時) */
+  sttReadyDelayMs = 0
+  /** AP-97: 議事録 lane が cloud になるか(OpenAI probe 失敗の模擬) */
+  minutesCloud = true
+  onCoreLanesChanged?: () => void
   restartCalls: Array<{ forceLocal?: boolean; defer?: boolean }> = []
   messages: string[] = []
   getStatus(): AppStatus { return { ...this.status } }
@@ -95,13 +100,19 @@ class FakeListen {
   announceMessage(message: string): void { this.messages.push(message) }
   logMeetingMeta(): void { /* noop */ }
   async refreshProviders(): Promise<void> { /* noop */ }
-  async refreshMinutesProvider(): Promise<boolean> { return harness.mode === 'cloud' }
+  async refreshMinutesProvider(): Promise<boolean> { return harness.mode === 'cloud' && this.minutesCloud }
   async restartSttForProviderChange(options: { forceLocal?: boolean; deferAudioUntilProcessingCommit?: boolean } = {}): Promise<void> {
     this.restartCalls.push({ forceLocal: options.forceLocal, defer: options.deferAudioUntilProcessingCommit })
     if (this.restartFailures > 0) {
       this.restartFailures -= 1
       this.sttReady = false
       throw new Error('synthetic stt restart failure')
+    }
+    if (this.sttReadyDelayMs > 0 && !options.forceLocal) {
+      // 本物の listen と同じ: 再起動失敗は throw せず sttReady=false のまま自動復帰し、復帰時に lane 事実が変わる
+      this.sttReady = false
+      setTimeout(() => { this.sttReady = true; this.onCoreLanesChanged?.() }, this.sttReadyDelayMs)
+      return
     }
     this.sttReady = true
   }
@@ -110,9 +121,9 @@ class FakeListen {
   processingLaneSnapshot(): CoreLaneSnapshot {
     if (!this.status.listening) return IDLE
     // S69-2: en/ja は Apple STT(端末内)。Boost で cloud になる必須 lane は議事録
-    return { remoteStt: 'local', myStt: 'local', translation: 'local', minutes: harness.mode === 'cloud' ? 'cloud' : 'local' }
+    return { remoteStt: 'local', myStt: 'local', translation: 'local', minutes: harness.mode === 'cloud' && this.minutesCloud ? 'cloud' : 'local' }
   }
-  cloudCoreReady(): boolean { return this.status.listening && this.sttReady && harness.mode === 'cloud' }
+  cloudCoreReady(): boolean { return this.status.listening && this.sttReady && harness.mode === 'cloud' && this.minutesCloud }
 }
 
 const speak = {
@@ -145,7 +156,7 @@ beforeAll(() => {
   setPrepareFeatureStart(async () => true)
   setStoredOpenAiApiKey('sk-scenario')
   bootCommercialEdition({ processingMode: 'local' } as never)
-  bootProcessingStateOwner()
+  bootProcessingStateOwner({ personalSessionSettleMs: 300 })
   bootCloudAuthority()
 })
 
@@ -155,11 +166,14 @@ beforeEach(async () => {
   harness.hydrate = null
   listen.status = { listening: false, processingState: localProcessing({ kind: 'checking' }) } as AppStatus
   listen.restartFailures = 0
+  listen.sttReadyDelayMs = 0
+  listen.minutesCloud = true
+  listen.onCoreLanesChanged = undefined
   listen.restartCalls = []
   listen.messages = []
   setStoredOpenAiApiKey('sk-scenario')
   setOpenAiCredentialAccessBlocked(false)
-  bootProcessingStateOwner()
+  bootProcessingStateOwner({ personalSessionSettleMs: 300 })
   bootCloudAuthority() // hook は reconciler を作り直すたびに繋ぎ直す(cloudHealth.onChange は追記)
   getCloudHealth().refresh()
   await vi.waitFor(() => expect(getCloudHealth().isActive()).toBe(true))
@@ -274,3 +288,37 @@ describe('R10/B5: Keychain 再試行の成功は cloud health を新キーで引
     expect((state as Extract<MeetingProcessingState, { kind: 'local' }>).entry.kind).toBe('ready')
   })
 })
+
+describe('AP-97: Personal の session 確立は一回きりの判定でなく lane 事実の settle を待つ', () => {
+  it('cloud 切替直後に STT ready が立っていなくても、自動復帰が届けば boost_active になる', async () => {
+    await startMeetingLocal()
+    listen.sttReadyDelayMs = 80
+    await setMeetingProcessingMode('cloud')
+    // 判定の瞬間は未確立=starting(busy)。degraded/サポートへ に固定されない
+    expect(kind()).toBe('boost_starting')
+    await vi.waitFor(() => expect(kind()).toBe('boost_active'))
+    expect(harness.mode).toBe('cloud')
+    // 監視は片付いている(次の会議に古い hook を残さない)
+    expect(listen.onCoreLanesChanged).toBeUndefined()
+  })
+
+  it('議事録 lane が settle 期限まで cloud にならなければ provider_unavailable(再接続で引き直せる)へ縮退し、再要求で回復する', async () => {
+    await startMeetingLocal()
+    listen.minutesCloud = false
+    await setMeetingProcessingMode('cloud')
+    await vi.waitFor(() => expect(kind()).toBe('boost_degraded'))
+    const degraded = snapshot() as Extract<MeetingProcessingState, { kind: 'boost_degraded' }>
+    expect(degraded.reason).toBe('provider_unavailable')
+    expect(degraded.recovery).toBe('after_user_action')
+    expect(processingPresentation(degraded).boostReason).toMatchObject({ action: 'retry' })
+    // 縮退後は provider を端末内へ戻している(表示と実態の一致)
+    await vi.waitFor(() => expect(harness.mode).toBe('local'))
+
+    // 利用者の「再接続」= cloud の再要求。古い attempt は捨てられ、新しい session が確立する
+    listen.minutesCloud = true
+    await setMeetingProcessingMode('cloud')
+    await vi.waitFor(() => expect(kind()).toBe('boost_active'))
+    expect(harness.mode).toBe('cloud')
+  })
+})
+

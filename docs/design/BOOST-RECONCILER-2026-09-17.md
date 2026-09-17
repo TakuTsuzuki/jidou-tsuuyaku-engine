@@ -153,6 +153,10 @@ sequenceDiagram
   O->>O: intent=admitted → derive=boost_starting → publish
   O->>P: apply_provider{cloud}(speakIdle)
   P-->>O: fact providerMode=cloud
+  O->>P: start_session(epoch e)
+  P-->>O: fact session=starting(cloudCoreReady が偽なら。AP-97: 一回きりの判定にしない)
+  L-->>P: onCoreLanesChanged(sttReady / 議事録 LLM が変わるたび)
+  P-->>O: fact session=ready(cloudCoreReady が真)/ settle 超過で failed{provider_unavailable}
   L-->>O: fact lanes=cloud
   O->>O: derive=boost_active → publish(release held effects)
   U->>O: localPressed()
@@ -258,6 +262,7 @@ sequenceDiagram
 | entry 解決の失敗(probe/HTTP) | `entry=unavailable{reason, retry}` | `local` または idle `boost_degraded` | port の再解決(bounded)。利用者の再押下は `resolve_entry` を再発行 |
 | provider 切替の失敗 | `providerMode` が変わらず、効果失敗の事実 | 差分が残る → 次の契機で再発行(回数上限は port) | `boost_starting` は session=failed{retry:none} を port が返せば `boost_degraded(after_user_action)` |
 | session 断(relay) | `session=failed{retry}` | `boost_degraded` | relay の timer / recovered → `session=ready` → `boost_starting` → `boost_active` |
+| session 確立の遅れ(Personal: STT 自動復帰中・OpenAI probe の一時失敗) | `session=starting` のまま lane 事実を待つ(settle 20s、議事録 lane は 1 回引き直す) | `boost_starting`(busy) | lane が揃えば `ready`。超過は `failed{provider_unavailable, retry:none}` → 利用者の「再接続」(`boostPressed`)が failed session を捨てて引き直す(AP-97) |
 | cleanup 失敗 | `cleanup=retry_required` | `boost_leaving(retry_required)` | `localPressed` が `run_cleanup` を再発行 |
 | 認可失効(Commercial) | `accountEpoch` 変化 → intent=revoked{authority_lost} | `boost_leaving` | account cleanup 完了の事実で `local` |
 

@@ -71,7 +71,7 @@ import type {
 import { parseMoneySnapshot } from './billing/types'
 import { billingModeForSpeakPhase, quotaBadgePresentation } from './billing/format'
 import { resolveResponsivePanels, type CompactPanel } from './responsiveLayout'
-import { boostSelected, effectiveProcessingMode } from '@shared/processingState'
+import { boostSelected, effectiveProcessingMode, type BoostAction } from '@shared/processingState'
 import {
   LIVE_MINUTES_DEFAULT_DETAIL,
   isMinutesDetail,
@@ -835,6 +835,31 @@ function AppContent(): React.JSX.Element {
     }
   }, [enableBoost, refreshBoostEntry, routeBoostEntry, status, uiLanguage])
 
+  /**
+   * AP-97: Boost 不可理由のボタン。入場前(local)は togglePerformance が entry から導線を選ぶ。
+   * 入場後(縮退・停止中)はラベルどおりに動かす: 再接続=cloud を引き直す / 戻す=端末内へ / 利用時間・サポート=課金面
+   */
+  const handleBoostReasonAction = useCallback(async (action: BoostAction) => {
+    const selected = status ? boostSelected(status.processingState) : false
+    if (!selected) { await togglePerformance(); return }
+    switch (action) {
+      case 'retry':
+        try {
+          await enableBoost('performance')
+        } catch {
+          const latest = await window.cockpit?.getStatus().catch(() => null)
+          if (latest) setStatus(latest)
+        }
+        return
+      case 'add_time':
+      case 'contact_support':
+        await openBilling('boost', 'open_recovery')
+        return
+      default:
+        await togglePerformance()
+    }
+  }, [enableBoost, openBilling, status, togglePerformance])
+
   const openBoostAuthBrowser = useCallback(async (): Promise<boolean> => {
     const result = await window.cockpit?.commercialLogin?.() as { ok?: unknown } | undefined
     return result?.ok === true
@@ -1229,6 +1254,7 @@ function AppContent(): React.JSX.Element {
           onToggleListen={() => void toggleListen()}
           onNewNote={() => void resetThread()}
           onTogglePerformance={() => void togglePerformance()}
+          onBoostReasonAction={(action) => void handleBoostReasonAction(action)}
           onToggleSimultaneous={() => void toggleSimultaneous()}
           onOpenIssue={() => openSetupGuide(false)}
           onOpenSettings={() => {
