@@ -892,5 +892,10 @@
   "New note (close the current note; the next start records into a new note)": "ملاحظة جديدة (إغلاق الملاحظة الحالية؛ البدء التالي يسجّل في ملاحظة جديدة)",
   "New note (close the current note)…": "ملاحظة جديدة (إغلاق الملاحظة الحالية)…",
   "The API key cannot be read from the keychain (access must be allowed)": "تعذّر قراءة مفتاح API من سلسلة المفاتيح (يجب السماح بالوصول)",
-  "Could not open a new note. The previous meeting has not finished stopping. Retry Stop, then try again.": "تعذّر فتح ملاحظة جديدة. لم ينتهِ إيقاف الاجتماع السابق بعد. أعد محاولة الإيقاف، ثم حاول مرة أخرى."
+  "Could not open a new note. The previous meeting has not finished stopping. Retry Stop, then try again.": "تعذّر فتح ملاحظة جديدة. لم ينتهِ إيقاف الاجتماع السابق بعد. أعد محاولة الإيقاف، ثم حاول مرة أخرى.",
+  "Export transcript (Markdown)…": "تصدير سجل الكلام (Markdown)…",
+  "There is no transcript yet": "لا يوجد نص مكتوب بعد",
+  "Transcript export cancelled": "تم إلغاء تصدير سجل الكلام",
+  "No destination folder was chosen": "لم يتم اختيار مجلد الوجهة",
+  "transcript": "سجل الكلام"
 }

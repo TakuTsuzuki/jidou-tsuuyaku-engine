@@ -892,5 +892,10 @@
   "New note (close the current note; the next start records into a new note)": "नया नोट (वर्तमान नोट बंद करें; अगली शुरुआत नए नोट में रिकॉर्ड होगी)",
   "New note (close the current note)…": "नया नोट (वर्तमान नोट बंद करें)…",
   "The API key cannot be read from the keychain (access must be allowed)": "API कुंजी कीचेन से नहीं पढ़ी जा सकी (एक्सेस की अनुमति देनी होगी)",
-  "Could not open a new note. The previous meeting has not finished stopping. Retry Stop, then try again.": "नया नोट नहीं खोला जा सका। पिछली मीटिंग का रुकना अभी पूरा नहीं हुआ है। रोकें को फिर से आज़माएँ, फिर दोबारा कोशिश करें।"
+  "Could not open a new note. The previous meeting has not finished stopping. Retry Stop, then try again.": "नया नोट नहीं खोला जा सका। पिछली मीटिंग का रुकना अभी पूरा नहीं हुआ है। रोकें को फिर से आज़माएँ, फिर दोबारा कोशिश करें।",
+  "Export transcript (Markdown)…": "ट्रांसक्रिप्ट निर्यात करें (Markdown)…",
+  "There is no transcript yet": "अभी तक कोई ट्रांसक्रिप्ट नहीं है",
+  "Transcript export cancelled": "ट्रांसक्रिप्ट निर्यात रद्द किया गया",
+  "No destination folder was chosen": "कोई गंतव्य फ़ोल्डर नहीं चुना गया",
+  "transcript": "ट्रांसक्रिप्ट"
 }

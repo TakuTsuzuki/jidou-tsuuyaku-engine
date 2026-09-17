@@ -892,5 +892,10 @@
   "New note (close the current note; the next start records into a new note)": "Neue Notiz (aktuelle Notiz schließen; der nächste Start zeichnet in eine neue Notiz auf)",
   "New note (close the current note)…": "Neue Notiz (aktuelle Notiz schließen)…",
   "The API key cannot be read from the keychain (access must be allowed)": "Der API-Schlüssel kann nicht aus dem Schlüsselbund gelesen werden (Zugriff muss erlaubt werden)",
-  "Could not open a new note. The previous meeting has not finished stopping. Retry Stop, then try again.": "Neue Notiz konnte nicht geöffnet werden. Das vorherige Meeting wurde noch nicht vollständig beendet. Beende es erneut und versuche es dann noch einmal."
+  "Could not open a new note. The previous meeting has not finished stopping. Retry Stop, then try again.": "Neue Notiz konnte nicht geöffnet werden. Das vorherige Meeting wurde noch nicht vollständig beendet. Beende es erneut und versuche es dann noch einmal.",
+  "Export transcript (Markdown)…": "Transkript exportieren (Markdown)…",
+  "There is no transcript yet": "Es gibt noch kein Transkript",
+  "Transcript export cancelled": "Transkript-Export abgebrochen",
+  "No destination folder was chosen": "Es wurde kein Zielordner ausgewählt",
+  "transcript": "Transkript"
 }

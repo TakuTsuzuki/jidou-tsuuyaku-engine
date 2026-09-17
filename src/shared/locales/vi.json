@@ -892,5 +892,10 @@
   "New note (close the current note; the next start records into a new note)": "Ghi chú mới (đóng ghi chú hiện tại; lần bắt đầu tiếp theo sẽ ghi vào ghi chú mới)",
   "New note (close the current note)…": "Ghi chú mới (đóng ghi chú hiện tại)…",
   "The API key cannot be read from the keychain (access must be allowed)": "Không thể đọc khóa API từ Keychain (cần cho phép truy cập)",
-  "Could not open a new note. The previous meeting has not finished stopping. Retry Stop, then try again.": "Không thể mở ghi chú mới. Cuộc họp trước chưa dừng xong. Hãy thử Dừng lại lần nữa, rồi thử lại."
+  "Could not open a new note. The previous meeting has not finished stopping. Retry Stop, then try again.": "Không thể mở ghi chú mới. Cuộc họp trước chưa dừng xong. Hãy thử Dừng lại lần nữa, rồi thử lại.",
+  "Export transcript (Markdown)…": "Xuất bản ghi lời nói (Markdown)…",
+  "There is no transcript yet": "Chưa có bản ghi nào",
+  "Transcript export cancelled": "Đã hủy xuất bản ghi lời nói",
+  "No destination folder was chosen": "Chưa chọn thư mục lưu",
+  "transcript": "bản ghi lời nói"
 }

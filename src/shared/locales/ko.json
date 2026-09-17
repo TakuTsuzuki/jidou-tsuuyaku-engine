@@ -892,5 +892,10 @@
   "New note (close the current note; the next start records into a new note)": "새 노트(현재 노트를 닫고, 다음 시작부터 새 노트에 기록)",
   "New note (close the current note)…": "새 노트(현재 노트 닫기)…",
   "The API key cannot be read from the keychain (access must be allowed)": "API 키를 키체인에서 읽을 수 없습니다(접근을 허용해야 합니다)",
-  "Could not open a new note. The previous meeting has not finished stopping. Retry Stop, then try again.": "새 노트를 열 수 없습니다. 이전 회의의 중지가 완료되지 않았습니다. 중지를 다시 시도한 후 다시 시도하십시오."
+  "Could not open a new note. The previous meeting has not finished stopping. Retry Stop, then try again.": "새 노트를 열 수 없습니다. 이전 회의의 중지가 완료되지 않았습니다. 중지를 다시 시도한 후 다시 시도하십시오.",
+  "Export transcript (Markdown)…": "발화 기록 내보내기(Markdown)…",
+  "There is no transcript yet": "아직 전사 내용이 없습니다",
+  "Transcript export cancelled": "발화 기록 내보내기를 취소했습니다",
+  "No destination folder was chosen": "저장할 폴더를 선택하지 않았습니다",
+  "transcript": "발화기록"
 }

@@ -318,13 +318,11 @@ EpiAgent `TranslationRouter` / `StreamingResampler` の音声送信経路を忠�
 ## D. 議事録・スレッド
 
 ### S5. 議事録
-- S5-1(v2) 登録フォルダへ保存(初回選択→記憶)のみ。Inkdown連携は商用UI刷新(2026-08-10)で
-  廃止(DESIGN-UI-COCKPIT-V2 §9.4)。ノート書き出しは`src/main/minutesFile.ts`(`minutesFile.test.ts`)
-- S5-2 **発言ログ単独の書き出し**(owner 2026-09-17「発言ログをエクスポートする機能はあるか」)。詳細議事録エクスポート
-  (S5-1。LLM生成+「## 文字起こし全文」を同梱)とは別に、発言ログペインの「…」メニュー「発言ログを書き出す(Markdown)…」で
-  確定セグメントだけを即時に登録フォルダへ保存する(`transcript:export`、`listen.exportTranscript()`、本文は自動保存と同じ
-  `renderTranscriptMarkdown`を`renderTranscriptDocument`で包む)。LLM未設定・生成失敗の影響を受けない。
-  検証: `transcriptMarkdown.test.ts`(S5-2)、`headerMenu.test.ts`
+
+| ID | 仕様 | 検証 |
+|---|---|---|
+| S5-1(v2) | **議事録は登録フォルダへ保存**(初回に選択→記憶)のみ。Inkdown連携は商用UI刷新(2026-08-10)で廃止(DESIGN-UI-COCKPIT-V2 §9.4)。ノート書き出しは`src/main/minutesFile.ts` | `minutesFile.test.ts` |
+| S5-2 | **発言ログ単独の書き出し**(owner 2026-09-17)。詳細議事録エクスポート(S5-1。LLM生成+「## 文字起こし全文」を同梱)とは別に、発言ログペインの「…」メニュー「発言ログを書き出す(Markdown)…」で確定セグメントだけを即時に登録フォルダへ保存する(`transcript:export`、`listen.exportTranscript()`、本文は自動保存と同じ`renderTranscriptMarkdown`を`renderTranscriptDocument`で包む)。LLM未設定・生成失敗の影響を受けない | `transcriptMarkdown.test.ts`、`headerMenu.test.ts` |
 
 ### S35. 会議データ永続化 v2(会議フォルダ+追記専用イベントログ)
 

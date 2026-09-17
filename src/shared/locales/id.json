@@ -892,5 +892,10 @@
   "New note (close the current note; the next start records into a new note)": "Catatan baru (tutup catatan saat ini; mulai berikutnya merekam ke catatan baru)",
   "New note (close the current note)…": "Catatan baru (tutup catatan saat ini)…",
   "The API key cannot be read from the keychain (access must be allowed)": "Kunci API tidak dapat dibaca dari Keychain (akses harus diizinkan)",
-  "Could not open a new note. The previous meeting has not finished stopping. Retry Stop, then try again.": "Tidak dapat membuka catatan baru. Rapat sebelumnya belum selesai dihentikan. Coba Hentikan lagi, lalu coba kembali."
+  "Could not open a new note. The previous meeting has not finished stopping. Retry Stop, then try again.": "Tidak dapat membuka catatan baru. Rapat sebelumnya belum selesai dihentikan. Coba Hentikan lagi, lalu coba kembali.",
+  "Export transcript (Markdown)…": "Ekspor transkrip (Markdown)…",
+  "There is no transcript yet": "Belum ada transkrip",
+  "Transcript export cancelled": "Ekspor transkrip dibatalkan",
+  "No destination folder was chosen": "Tidak ada folder tujuan yang dipilih",
+  "transcript": "transkrip"
 }

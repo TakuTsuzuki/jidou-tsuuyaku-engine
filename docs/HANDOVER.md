@@ -8,6 +8,7 @@
 
 日付付きの完了報告はこの文書に積まない。完了したものは §4 の1行要約と `docs/runlogs/` に置く。
 
+- 2026-09-17 (7): **音声経路の棚卸し**: speak/live と会議ライフサイクルの状態・事実・効果を file:line で洗い出し、「終端を誰も持たない箱」8 クラスを特定([境界分析](design/AUDIO-MEETING-RECONCILER-BOUNDARY-2026-09-17.md))。`npm run explore:audio` + `tests/audioEffectCatalog.test.ts` で継ぎ目の件数を固定(X1=34+6、X2=14、X3=3/通知なし 0、X6=7)。調停器形への移行は 5 段・約 10〜12.5 人日の見積り。
 - 2026-09-17 (6): **検出器をコア機能(背骨)へ**: 文字が出るか(`exploreRuntime`)と音が出るか(`exploreSpeakCore`)を直接検査し、実装を読んだ枝刈り(P1〜P5)で 6 構成 170 状態・違反 0。変異(hold 解除を潰す)で背骨が落ちることも確認。音声側は端末内/クラウド双方で逐次通訳の音が仮想マイクへ出ること、5 往復の移行、barge-in 直後の発話まで緑(未決 3 件は全て試験台側の前提違いだった。runlog §6.4)。[runlog §6](runlogs/RUNLOG-BOOST-EXPLORER-2026-09-17.md)
 - 2026-09-17 (5): **検出器を port の内側へ**: 本物の listen を使う実行時網羅探索 `tests/boost/exploreRuntime.test.ts`(command×環境×時間の全分岐)で **AP-98**(lane の変化が調停へ届かず表示が腐る)を検出・修正。`design-check` に表示 action↔renderer command の配線規則を追加。`npm run check:state-machines` と保存済み workflow `state-machine-check` に登録。
 - 2026-09-17 (4): **ハイブリッド検出器**(owner 指示): 実 reconciler を保留 port で駆動し全分岐を列挙する探索器 `scripts/boost-explore.ts`(depth 4 回帰 `tests/boost/explore.test.ts`)+ 書き手カタログ `scripts/boost-port-catalog.ts` + AI 読解([runlog](runlogs/RUNLOG-BOOST-EXPLORER-2026-09-17.md))。初回で Commercial starting の期限欠落を検出・修正。
