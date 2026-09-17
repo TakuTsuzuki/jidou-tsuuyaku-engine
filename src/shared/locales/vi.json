@@ -897,5 +897,6 @@
   "There is no transcript yet": "Chưa có bản ghi nào",
   "Transcript export cancelled": "Đã hủy xuất bản ghi lời nói",
   "No destination folder was chosen": "Chưa chọn thư mục lưu",
-  "transcript": "bản ghi lời nói"
+  "transcript": "bản ghi lời nói",
+  "Cloud minutes are unavailable": "Không dùng được biên bản trên đám mây"
 }

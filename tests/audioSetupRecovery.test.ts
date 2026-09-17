@@ -45,7 +45,9 @@ describe('S6-11 audio route startup recovery (CORE-3)', () => {
     harness.failureMode = 'throw-first'
     harness.observedDefaultInput = 'NinjaMic16ch_UID'
     harness.execFile.mockReset().mockImplementation(
-      (_file: string, args: readonly string[], callback: (error: Error | null, result?: unknown) => void) => {
+      // S6-15: 実装は全 helper 実行へ options(期限)を渡すので、callback は第 4 引数で届く
+      (_file: string, args: readonly string[], ...rest: unknown[]) => {
+        const callback = rest.at(-1) as (error: Error | null, result?: unknown) => void
         if (args[0] === 'status') {
           callback(null, {
             stdout: JSON.stringify({ ...STATUS, defaultInput: harness.observedDefaultInput }),

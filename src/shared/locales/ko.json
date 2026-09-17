@@ -897,5 +897,6 @@
   "There is no transcript yet": "아직 전사 내용이 없습니다",
   "Transcript export cancelled": "발화 기록 내보내기를 취소했습니다",
   "No destination folder was chosen": "저장할 폴더를 선택하지 않았습니다",
-  "transcript": "발화기록"
+  "transcript": "발화기록",
+  "Cloud minutes are unavailable": "클라우드 회의록을 사용할 수 없습니다"
 }

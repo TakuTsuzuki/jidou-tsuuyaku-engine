@@ -21,7 +21,24 @@ import {
 } from './audio/NinjaMicWriterDiagnostics'
 import { swiftHelperNeedsBuild } from './swiftHelper'
 
-const run = promisify(execFile)
+const execFileAsync = promisify(execFile)
+/**
+ * CORE-3 / AP-98 の型: CoreAudio ヘルパーの待ちに期限が無いと、coreaudiod が固まったときに
+ * 「既定入力の切替」や「経路の照会」が**永遠に返らず**、通訳区間の開始・終了ごと止まる
+ * (呼び出し側は失敗なら扱えるが、返らない相手は扱えない)。既定の期限を全呼び出しへ与え、
+ * 固まりを**失敗という事実**へ変換する。長い処理(swiftc compile)は呼び出し側が明示的に延ばす。
+ */
+const HELPER_TIMEOUT_MS = 10_000
+const run = (
+  file: string,
+  args: readonly string[],
+  options: { timeout?: number; maxBuffer?: number } = {}
+): Promise<{ stdout: string; stderr: string }> => execFileAsync(file, [...args], {
+  encoding: 'utf8',
+  timeout: HELPER_TIMEOUT_MS,
+  killSignal: 'SIGKILL',
+  ...options
+})
 const projectRoot = appRoot
 const HELPER = join(projectRoot, 'vendor/bin/audio-setup')
 const HELPER_SRC = join(projectRoot, 'scripts/audio-setup.swift')
@@ -53,7 +70,8 @@ async function ensureHelper(options: AudioSetupHelperOptions = {}): Promise<void
     isPackaged: options.isPackaged
   })) return
   mkdirSync(dirname(helperBin), { recursive: true })
-  await run('swiftc', ['-O', helperSrc, '-o', helperBin])
+  // compile は秒単位で揺れるので既定の期限より長く取る(固まり検知は残す)
+  await run('swiftc', ['-O', helperSrc, '-o', helperBin], { timeout: 180_000 })
 }
 
 async function ensureDiagnosticsHelper(): Promise<void> {

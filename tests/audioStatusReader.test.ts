@@ -124,7 +124,8 @@ describe('S7-7 / S33-4a reusable fresh audio status reader', () => {
   it('stop before asynchronous preparation finishes prevents a late spawn', async () => {
     let finish!: () => void
     mocks.needsBuild.mockReturnValue(true)
-    mocks.execFile.mockImplementation((_file, _args, callback) => {
+    mocks.execFile.mockImplementation((_file, _args, ...rest: unknown[]) => {
+      const callback = rest.at(-1) as (error: Error | null, result?: unknown) => void
       finish = () => callback(null, { stdout: '', stderr: '' })
     })
     const pending = reader.read().catch((e: Error) => e.message)

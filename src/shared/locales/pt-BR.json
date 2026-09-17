@@ -897,5 +897,6 @@
   "There is no transcript yet": "Ainda não há transcrição",
   "Transcript export cancelled": "Exportação da transcrição cancelada",
   "No destination folder was chosen": "Nenhuma pasta de destino foi escolhida",
-  "transcript": "transcrição"
+  "transcript": "transcrição",
+  "Cloud minutes are unavailable": "As atas na nuvem estão indisponíveis"
 }

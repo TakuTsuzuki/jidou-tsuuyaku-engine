@@ -37,8 +37,9 @@ describe('音声経路の継ぎ目カタログ(増やさない)', () => {
     expect(current.counts['X1-catch'], '結果を握り潰す catch が増えた').toBeLessThanOrEqual(6)
   })
 
-  it('X2: 期限の無い helper 待ちが増えていない(CoreAudio が固まると会議ごと止まる型)', () => {
-    expect(current.counts['X2-unbounded'], '期限の無い helper 待ちが増えた').toBeLessThanOrEqual(14)
+  it('X2: 期限の無い helper 待ちが 0(CoreAudio が固まっても会議ごと止まらない)', () => {
+    // audioSetup の全ヘルパー実行は既定 10 秒で SIGKILL する(S6-15)。この既定を外すと 14 件へ戻り落ちる
+    expect(current.counts['X2-unbounded'], 'CoreAudio ヘルパーの待ちに期限が無い(固まると通訳が止まる)').toBe(0)
   })
 
   it('X3: 再試行の枯渇は必ず利用者へ届く(無言の打ち切りを作らない)', () => {

@@ -25,7 +25,15 @@ const TARGET_FILES = [
   'src/main/runtime/AudioRuntime.ts', 'src/main/runtime/MeetingRuntimeCoordinator.ts', 'src/main/systemTap.ts'
 ]
 /** 期限が要る helper(外部プロセス・CoreAudio を叩く) */
-const UNBOUNDED_WAITS = ['audioDeviceStatus', 'audioStatus', 'virtualMicInUse', 'ninjaMicWriterDiagnostics', 'probeAppleSpeechReadiness']
+const HELPER_WAITS = ['audioDeviceStatus', 'audioStatus', 'virtualMicInUse', 'ninjaMicWriterDiagnostics', 'probeAppleSpeechReadiness']
+/** audioSetup 実装の helper 群。呼び出し側に期限が無くても、実装側の既定期限で必ず終わる */
+const BOUNDED_BY_IMPLEMENTATION = ['audioDeviceStatus', 'audioStatus', 'virtualMicInUse', 'ninjaMicWriterDiagnostics']
+
+/** 実装側(audioSetup.ts)が全ヘルパー実行へ既定の期限を与えているか */
+function helperRunIsBounded(): boolean {
+  const source = readFileSync(join(ROOT, 'src/main/audioSetup.ts'), 'utf8')
+  return /const run = \([\s\S]{0,400}?timeout: HELPER_TIMEOUT_MS/u.test(source) && /killSignal: 'SIGKILL'/u.test(source)
+}
 /** 枯渇(再試行の打ち切り)を表す分岐の目印 */
 const EXHAUSTION = /(restartCount|reapplies|repairCount|attempts|failures|retries)\s*(>=|>|<)/u
 
@@ -62,6 +70,8 @@ function enclosing(lines: string[], index: number): string {
 
 function collect(): Site[] {
   const sites: Site[] = []
+  // 実装側に既定期限があるなら、その helper の呼び出しは「固まらない」ので数えない(残るのは真に無境界なもの)
+  const helpers = helperRunIsBounded() ? HELPER_WAITS.filter((h) => !BOUNDED_BY_IMPLEMENTATION.includes(h)) : HELPER_WAITS
   for (const file of targets()) {
     const text = readFileSync(file, 'utf8')
     const lines = text.split('\n')
@@ -78,7 +88,7 @@ function collect(): Site[] {
         sites.push({ file: rel, line: index + 1, kind: 'X1-catch', code: trimmed.slice(0, 160), note: where })
       }
       // X2: 期限の無い helper 待ち(同じ文が withTimeout/race に包まれていない)
-      for (const helper of UNBOUNDED_WAITS) {
+      for (const helper of helpers) {
         if (new RegExp(`await\\s+[\\w.]*${helper}\\s*\\(`, 'u').test(line) && !/withTimeout|Promise\.race|AbortSignal\.timeout/u.test(line)) {
           sites.push({ file: rel, line: index + 1, kind: 'X2-unbounded', code: trimmed.slice(0, 160), note: `${where} / ${helper}` })
         }
@@ -134,7 +144,7 @@ function main(): void {
     '設計: [AUDIO-MEETING-RECONCILER-BOUNDARY](../../docs/design/AUDIO-MEETING-RECONCILER-BOUNDARY-2026-09-17.md) §3/§6。',
     '**継ぎ目を数え、増えたら落とす**ための表。減らすのは移行(同 §5 段 1)の仕事。', '',
     `- X1 撃ちっぱなしの効果: void ${counts['X1-void']} / 握り潰す catch ${counts['X1-catch']}`,
-    `- X2 期限の無い helper 待ち: ${counts['X2-unbounded']}`,
+    `- X2 期限の無い helper 待ち: ${counts['X2-unbounded']}(audioSetup の helper 実行は実装側で ${helperRunIsBounded() ? '有界' : '**無境界**'})`,
     `- X3 枯渇の分岐: ${counts['X3-exhaustion-total']}(うち利用者通知なし **${counts['X3-exhaustion-unannounced']}**)`,
     `- X6 戻り方が二通りの port: ${dual.length}(${dual.map((d) => d.name).join(', ') || 'なし'})`, '',
     '## X1 撃ちっぱなしの効果(void)', '', '| 場所 | 関数 | 呼び出し |', '|---|---|---|', ...rows('X1-void'),

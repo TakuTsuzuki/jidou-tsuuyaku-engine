@@ -308,7 +308,7 @@ X1〜X3・X6 は 1 スクリプト(`scripts/audio-effect-catalog.ts`、出力 `t
 |---|---|
 | X1 撃ちっぱなしの効果(`void`) | 34 |
 | X1 握り潰す `catch` | 6 |
-| X2 期限の無い helper 待ち | 14 |
+| X2 期限の無い helper 待ち | 14 → **0**(2026-09-17 に `audioSetup.run()` へ既定 10 秒の期限。S6-15) |
 | X3 枯渇の分岐 | 3(うち利用者通知なし **0**) |
 | X6 戻り方が二通りの port | 7(`audioDeviceStatus` / `close` / `closeLive` / `ensureMicAccess` / `readWriterDiagnostics` / `schedule` / `setMode`) |
 

@@ -897,5 +897,6 @@
   "There is no transcript yet": "لا يوجد نص مكتوب بعد",
   "Transcript export cancelled": "تم إلغاء تصدير سجل الكلام",
   "No destination folder was chosen": "لم يتم اختيار مجلد الوجهة",
-  "transcript": "سجل الكلام"
+  "transcript": "سجل الكلام",
+  "Cloud minutes are unavailable": "محضر الاجتماع السحابي غير متاح"
 }

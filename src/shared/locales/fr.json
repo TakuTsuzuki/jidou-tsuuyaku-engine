@@ -897,5 +897,6 @@
   "There is no transcript yet": "Il n’y a pas encore de transcription",
   "Transcript export cancelled": "Exportation de la transcription annulée",
   "No destination folder was chosen": "Aucun dossier de destination n’a été choisi",
-  "transcript": "transcription"
+  "transcript": "transcription",
+  "Cloud minutes are unavailable": "Le compte rendu cloud est indisponible"
 }

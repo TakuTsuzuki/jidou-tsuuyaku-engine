@@ -897,5 +897,6 @@
   "There is no transcript yet": "अभी तक कोई ट्रांसक्रिप्ट नहीं है",
   "Transcript export cancelled": "ट्रांसक्रिप्ट निर्यात रद्द किया गया",
   "No destination folder was chosen": "कोई गंतव्य फ़ोल्डर नहीं चुना गया",
-  "transcript": "ट्रांसक्रिप्ट"
+  "transcript": "ट्रांसक्रिप्ट",
+  "Cloud minutes are unavailable": "क्लाउड कार्यवृत्त उपलब्ध नहीं है"
 }
