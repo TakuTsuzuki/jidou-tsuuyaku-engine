@@ -39,8 +39,21 @@ export function planNinjaMicInstall(input: {
       return knownOld ? 'migrate' : 'block'
     case 'current':
       if (isExpectedNinjaMicBundle(input.installed)) return input.ninjaMicDevicePresent ? 'none' : 'repair'
+      // Each entry is a build this release is allowed to replace, and stays in
+      // step with the driver's own `check-install-target.sh`. 4/0.1.3 published
+      // the HAL full mix by overwriting, so a meeting app that only reads the
+      // virtual mic erased the interpreted speech (2026-09-18 field failure).
+      // 6/0.1.5 declared NinjaMic eligible as default output and lost the
+      // interpreted speech to a full-duplex reader context (2026-09-19 field
+      // failure); it also predates the input-eligibility lease (`nmil`).
       if (knownOld || (input.installed?.build === '2' && input.installed.version === '0.1.1') ||
-          (input.installed?.build === '3' && input.installed.version === '0.1.2')) return 'update'
+          (input.installed?.build === '3' && input.installed.version === '0.1.2') ||
+          (input.installed?.build === '4' && input.installed.version === '0.1.3') ||
+          (input.installed?.build === '5' && input.installed.version === '0.1.4') ||
+          (input.installed?.build === '6' && input.installed.version === '0.1.5') ||
+          // 7/0.1.6 could leave a late-joining reader silent (2026-09-19) and lacks the
+          // diagnostics that 0.1.7 adds to prove it.
+          (input.installed?.build === '7' && input.installed.version === '0.1.6')) return 'update'
       return 'block'
     case 'absent':
       return input.fallbackDevicePresent ? 'none' : 'install'

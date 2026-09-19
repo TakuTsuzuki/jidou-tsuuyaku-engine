@@ -8,7 +8,8 @@ vi.mock('../src/main/pipeline/translate/realtimeSpeech', () => import('./helpers
 vi.mock('../src/main/settings', () => import('./helpers/settingsMock'))
 vi.mock('../src/main/speak/voiceAgent', () => import('./helpers/voiceAgentMock'))
 
-import { interpreterOff, resetAudioSetupMock } from './helpers/audioSetupMock'
+import { resetAudioSetupMock } from './helpers/audioSetupMock'
+import { routeOff, resetRouteMock } from './helpers/routeMock'
 import { resetLlmMock } from './helpers/llmMock'
 import { closeSpy, resetRealtimeMock, sessions } from './helpers/realtimeMock'
 import { resetSettingsMock } from './helpers/settingsMock'
@@ -25,6 +26,7 @@ describe('S8-4改2/S33-4b: Realtime Speak session isolation(ネイティブ再�
   beforeEach(() => {
     process.env.OPENAI_API_KEY = 'test-key'
     resetAudioSetupMock()
+    resetRouteMock()
     resetLlmMock({ local: false })
     resetRealtimeMock()
     resetSettingsMock()
@@ -95,13 +97,13 @@ describe('S8-4改2/S33-4b: Realtime Speak session isolation(ネイティブ再�
     expect(playbackPlayers[0].written.length).toBeGreaterThan(0)
 
     expect(controller.phaseNow()).toBe('speaking')
-    expect(interpreterOff).not.toHaveBeenCalled()
+    expect(routeOff).not.toHaveBeenCalled()
 
     // 排水完了→idle(mainがネイティブ再生のdrainedを直接検知して駆動する=R10)
     playbackPlayers[0].handlers.onDrained({ playedFrames: 480 })
     expect(controller.phaseNow()).toBe('idle')
     // S6-8(v4): 復元はルートマネージャの直列キュー経由(非同期)
-    await vi.waitFor(() => expect(interpreterOff).toHaveBeenCalledOnce())
+    await vi.waitFor(() => expect(routeOff).toHaveBeenCalledOnce())
   })
 
   it('S8-5(v2): 音声を送っていないセッションは終了後すぐidleへ戻す', async () => {
@@ -114,7 +116,7 @@ describe('S8-4改2/S33-4b: Realtime Speak session isolation(ネイティブ再�
     await vi.waitFor(() => expect(controller.phaseNow()).toBe('idle'))
 
     expect(playbackPlayers).toHaveLength(0)
-    await vi.waitFor(() => expect(interpreterOff).toHaveBeenCalledOnce())
+    await vi.waitFor(() => expect(routeOff).toHaveBeenCalledOnce())
   })
 
   it('barge-in(speaking中のcancel)はネイティブ再生を即時停止してidleへ戻す', async () => {

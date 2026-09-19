@@ -1,0 +1,333 @@
+/**
+ * 既定入力経路の純関数モデル(設計 [docs/design/AUDIO-ROUTE-RECONCILER-2026-09-18.md] §C)。
+ *
+ * 守る一行:
+ *   通訳していないときは実マイクが相手に届き、通訳しているときは AI 音声だけが相手に届く。
+ *   どちらでもない状態になったら、利用者にそう見える。
+ *
+ * 状態は 5 項目だけ。表示(`View`)は**すべて導出**で、別の可変状態として持たない。
+ * `derive` は時計を読まず `budget.now` を使う。副作用は 1 度に 1 つだけ返す。
+ */
+import type { AudioDeviceInfo, AudioStatus } from '../audioPlan'
+
+export type UID = string
+export type RequestId = string
+export type OperationId = string
+
+export interface Intent {
+  id: RequestId
+  mode: 'on' | 'off'
+  sessionId: string | null
+}
+
+/** 未解消の復元責務。仮想マイクへ変える**前**に永続化する(write-ahead) */
+export interface JournalRecord {
+  version: 1
+  id: string
+  restoreUID: UID
+  restoreName: string
+}
+
+export type Journal =
+  | { kind: 'unloaded' }
+  | { kind: 'absent' }
+  | { kind: 'open'; record: JournalRecord }
+  | { kind: 'corrupt'; reason: string }
+
+/** 観測。`revision` は「この観測より後に状態が変わったか」の判定に使う */
+export interface Observation {
+  revision: number
+  value: AudioStatus | null
+}
+
+export type Failure =
+  | { kind: 'enter'; reason: string }
+  /** 自動継続では解決できない。明示再試行まで止める */
+  | { kind: 'blocked'; reason: string }
+
+export type Effect =
+  | { kind: 'recover' }
+  | { kind: 'observe' }
+  | { kind: 'save-journal'; record: JournalRecord }
+  | { kind: 'set-input'; target: UID; purpose: 'enter'; restoreUID: UID }
+  | { kind: 'set-input'; target: UID; purpose: 'restore' }
+  | { kind: 'clear-journal'; journalId: string }
+
+export interface Pending {
+  id: OperationId
+  requestId: RequestId
+  revision: number
+  deadline: number
+  /** 期限に達した。**終端ではない**ので pending からは外さない */
+  overdue: boolean
+  effect: Effect
+}
+
+/** 時刻・期限・開始区間の試行回数・失敗の事実。`failure` は表示の第二正本にしない */
+export interface Budget {
+  now: number
+  deadline: number
+  attempts: number
+  failure: Failure | null
+}
+
+export interface RouteState {
+  intent: Intent
+  observed: Observation
+  journal: Journal
+  pending: Pending | null
+  budget: Budget
+}
+
+export type Outcome =
+  | { kind: 'recovered'; journal: Exclude<Journal, { kind: 'unloaded' }> }
+  | { kind: 'observed'; status: AudioStatus }
+  | { kind: 'saved' }
+  | { kind: 'set-terminal' }
+  | { kind: 'cleared' }
+  | { kind: 'failed-terminal'; reason: string }
+
+export type Event =
+  | { kind: 'request'; intent: Intent; now: number; deadline: number }
+  | { kind: 'invalidate' }
+  | { kind: 'tick'; now: number }
+  | { kind: 'issued'; pending: Pending }
+  | { kind: 'terminal'; operationId: OperationId; outcome: Outcome }
+
+export type View =
+  | { kind: 'recovering' }
+  | { kind: 'preparing' }
+  | { kind: 'restoring'; failure: string | null }
+  | { kind: 'uncertain'; operationId: OperationId }
+  | { kind: 'active'; requestId: RequestId; sessionId: string; captureUID: UID; captureName: string }
+  | { kind: 'idle'; inputUID: UID }
+  | { kind: 'fault'; reason: string }
+
+export interface Decision {
+  view: View
+  effect: Effect | null
+}
+
+export interface Policy {
+  /** 開始区間で許す set-default-input の回数。奪い返しへの有限な再適用 */
+  maxEnterSets: number
+  /** 製品設定の優先実マイク(あれば復元先の第 2 候補) */
+  preferredPhysicalUID: UID | null
+  findNinja(status: AudioStatus): AudioDeviceInfo | undefined
+  isPhysical(device: AudioDeviceInfo): boolean
+}
+
+/**
+ * 起動直後の状態。intent は OFF、journal は未読。
+ * `bootWindowMs` は起動回復に許す時間。0 にすると回復が始まる前に期限切れになる。
+ */
+export const initialRouteState = (now: number, bootWindowMs = 10_000): RouteState => ({
+  intent: { id: 'boot', mode: 'off', sessionId: null },
+  observed: { revision: 0, value: null },
+  journal: { kind: 'unloaded' },
+  pending: null,
+  budget: { now, deadline: now + bootWindowMs, attempts: 0, failure: null }
+})
+
+const invalidate = (s: RouteState): RouteState => ({
+  ...s,
+  observed: { revision: s.observed.revision + 1, value: null }
+})
+
+const fail = (s: RouteState, failure: Failure): RouteState => ({
+  ...s,
+  budget: { ...s.budget, failure }
+})
+
+export function reduce(s: RouteState, e: Event): RouteState {
+  switch (e.kind) {
+    case 'request': {
+      if (e.intent.id === s.intent.id) return s
+      // 同じ live 区間内の ON 再要求で予算を作り直さない(奪い合いの無限戦争を防ぐ)
+      const sameOnInterval =
+        e.intent.mode === 'on' && s.intent.mode === 'on' && e.intent.sessionId === s.intent.sessionId
+      return invalidate({
+        ...s,
+        intent: e.intent,
+        budget: sameOnInterval
+          ? { ...s.budget, now: e.now }
+          : { now: e.now, deadline: e.deadline, attempts: 0, failure: null }
+      })
+    }
+
+    case 'invalidate':
+      return invalidate(s)
+
+    case 'tick': {
+      const withNow: RouteState = { ...s, budget: { ...s.budget, now: e.now } }
+      const pending = withNow.pending
+      if (!pending || pending.overdue || e.now < pending.deadline) return withNow
+      const overdue: RouteState = { ...withNow, pending: { ...pending, overdue: true } }
+      // 旧要求の期限超過で、新しい要求を失敗へ書き換えない
+      return pending.requestId === overdue.intent.id && overdue.intent.mode === 'on'
+        ? fail(overdue, { kind: 'enter', reason: 'audio_route_operation_timeout' })
+        : overdue
+    }
+
+    case 'issued': {
+      if (s.pending) throw new Error('audio_route_effect_overlap')
+      const isEnterSet = e.pending.effect.kind === 'set-input' && e.pending.effect.purpose === 'enter'
+      return {
+        ...s,
+        pending: e.pending,
+        budget: { ...s.budget, attempts: isEnterSet ? s.budget.attempts + 1 : s.budget.attempts }
+      }
+    }
+
+    case 'terminal': {
+      const p = s.pending
+      if (!p || p.id !== e.operationId) return s // stale。現在状態へ適用しない
+      const next: RouteState = { ...s, pending: null }
+      const o = e.outcome
+
+      if (o.kind === 'failed-terminal') {
+        const invalidated = invalidate(next)
+        // 永続化・観測・復元・回復の失敗は要求世代に関係なく重大
+        const blocks =
+          p.effect.kind !== 'set-input' || p.effect.purpose === 'restore'
+        if (blocks) return fail(invalidated, { kind: 'blocked', reason: o.reason })
+        // 旧 ON の失敗は、新しい ON/OFF を失敗へ書き換えない
+        if (p.requestId !== invalidated.intent.id) return invalidated
+        return fail(invalidated, { kind: 'enter', reason: o.reason })
+      }
+
+      switch (o.kind) {
+        case 'recovered':
+          return { ...invalidate(next), journal: o.journal }
+        case 'observed':
+          // 観測中に要求変更・外部通知があれば古い観測を捨てる
+          if (p.revision !== next.observed.revision) return next
+          return { ...next, observed: { ...next.observed, value: o.status } }
+        case 'saved':
+          if (p.effect.kind !== 'save-journal') throw new Error('audio_route_outcome_mismatch')
+          return { ...next, journal: { kind: 'open', record: p.effect.record } }
+        case 'set-terminal':
+          // 設定の成功応答は観測ではない(C5/D5)
+          return invalidate(next)
+        case 'cleared': {
+          if (p.effect.kind !== 'clear-journal') throw new Error('audio_route_outcome_mismatch')
+          const open = next.journal.kind === 'open' && next.journal.record.id === p.effect.journalId
+          return open ? { ...next, journal: { kind: 'absent' } } : next
+        }
+      }
+    }
+  }
+}
+
+/**
+ * 復元先の選択(C3)。**候補を返すことと、その場で変更してよいことは別**。
+ * 現在入力が他の仮想入力・不明のときは `derive` が変更を止める。
+ */
+export function selectPhysical(
+  status: AudioStatus,
+  journal: Journal,
+  policy: Policy
+): AudioDeviceInfo | undefined {
+  const physical = status.devices.filter((d) => policy.isPhysical(d))
+  const current = physical.find((d) => d.uid === status.defaultInput)
+  if (current) return current // 利用者が選び直した先を尊重する
+  const saved = journal.kind === 'open'
+    ? physical.find((d) => d.uid === journal.record.restoreUID)
+    : undefined
+  if (saved) return saved
+  const preferred = physical.find((d) => d.uid === policy.preferredPhysicalUID)
+  if (preferred) return preferred
+  // 一覧順が変わるたびに fallback 先が動かないよう UID で固定する
+  return [...physical].sort((a, b) => (a.uid < b.uid ? -1 : a.uid > b.uid ? 1 : 0))[0]
+}
+
+export function derive(s: RouteState, p: Policy): Decision {
+  const result = (view: View, effect: Effect | null = null): Decision => ({ view, effect })
+  const fault = (reason: string): Decision => result({ kind: 'fault', reason })
+
+  const failure = s.budget.failure
+  const wantsOn = s.intent.mode === 'on' && failure === null
+  const moving: View = wantsOn
+    ? { kind: 'preparing' }
+    : { kind: 'restoring', failure: failure?.reason ?? null }
+
+  // 1. 未終端効果が最優先。新しい効果は絶対に出さない(D3)
+  if (s.pending) {
+    if (s.pending.overdue) return result({ kind: 'uncertain', operationId: s.pending.id })
+    return result(s.pending.effect.kind === 'recover' ? { kind: 'recovering' } : moving)
+  }
+
+  // 2. 自動継続では解決しない
+  if (failure?.kind === 'blocked') return fault(failure.reason)
+
+  // 3. 起動回復(journal 読み + 旧 helper の終端確認)
+  if (s.journal.kind === 'unloaded') return result({ kind: 'recovering' }, { kind: 'recover' })
+
+  // 4. 実観測。キャッシュの仮初期値で合流しない(C1)
+  const status = s.observed.value
+  if (!status) return result(moving, { kind: 'observe' })
+
+  const current = status.devices.find((d) => d.uid === status.defaultInput)
+  const ninja = p.findNinja(status)
+  const onPhysical = !!current && p.isPhysical(current)
+  const onNinja = !!ninja && status.defaultInput === ninja.uid
+  const target = selectPhysical(status, s.journal, p)
+
+  // 5. 不明入力・他の仮想入力を「実マイクへ戻った」に丸めない(C3)
+  if (!onPhysical && !onNinja) return fault('audio_route_current_input_unsupported')
+
+  // 6. 壊れた journal を「保存なし」と同じに扱わない(C2)
+  if (s.journal.kind === 'corrupt') return fault('audio_route_journal_corrupt')
+
+  // 7. 非通訳経路。既に物理入力ならその選択を尊重する
+  if (!wantsOn && onPhysical) {
+    if (s.journal.kind === 'open') {
+      return result(moving, { kind: 'clear-journal', journalId: s.journal.record.id })
+    }
+    return failure ? fault(failure.reason) : result({ kind: 'idle', inputUID: current!.uid })
+  }
+
+  // 8. ここから先は開始、または仮想マイクからの復元。物理候補が要る
+  if (!target) return fault('audio_route_no_physical_input')
+  if (wantsOn && !ninja) return fault('audio_route_no_ninja_input')
+
+  // 9. 成立済み ON。active 中に開始期限は適用しない
+  if (wantsOn && onNinja && s.journal.kind === 'open') {
+    return result({
+      kind: 'active',
+      requestId: s.intent.id,
+      sessionId: s.intent.sessionId ?? s.intent.id,
+      captureUID: target.uid,
+      captureName: target.name
+    })
+  }
+
+  // 10. 収束していない操作に期限を適用する。
+  //     成立後に奪われた場合は自動で戦い続けず、未成立として公開する(C6)
+  if (s.budget.now >= s.budget.deadline) {
+    return fault(
+      wantsOn && s.journal.kind === 'open' && !onNinja
+        ? 'audio_route_external_drift'
+        : 'audio_route_deadline_exceeded'
+    )
+  }
+
+  // 11. 変更の前に責務を永続化する。既に仮想マイクでも欠損を補う(C2/D2)
+  if (s.journal.kind === 'absent') {
+    return result(moving, {
+      kind: 'save-journal',
+      record: { version: 1, id: s.intent.id, restoreUID: target.uid, restoreName: target.name }
+    })
+  }
+
+  // 12. OFF、または失敗した ON の後始末
+  if (!wantsOn) {
+    return result(moving, { kind: 'set-input', target: target.uid, purpose: 'restore' })
+  }
+
+  // 13. ON。予算は区間内で共有する
+  if (s.budget.attempts >= p.maxEnterSets) return fault('audio_route_enter_exhausted')
+  return result(moving, {
+    kind: 'set-input', target: ninja!.uid, purpose: 'enter', restoreUID: s.journal.record.restoreUID
+  })
+}

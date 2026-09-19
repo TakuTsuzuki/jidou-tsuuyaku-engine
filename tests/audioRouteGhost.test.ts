@@ -1,0 +1,528 @@
+/**
+ * 既定入力経路の事故シナリオ(設計 [docs/design/AUDIO-ROUTE-RECONCILER-2026-09-18.md] §3)。
+ *
+ * 1 テスト = 1 つの利用者から見える事故。検査するのは **ghost OS の状態履歴**と
+ * **呼出し側が実際に受け取った結果**だけで、helper の呼び出し回数・内部カウンタは見ない。
+ * fake の境界は execFile / ファイル / 時計なので、`interpreterOn/Off` と `planInterpreter*` は
+ * 本物が動く(RouteOps を差し替えると早期 return と journal 欠陥を試験台が隠してしまう)。
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  Ghost, NINJA, OTHER_PHYSICAL, OTHER_VIRTUAL, PHYSICAL, SPEAKER, ghostExecFile, ghostFs
+} from './helpers/ghostAudioOs'
+
+const h = vi.hoisted(() => ({ ghost: null as unknown as InstanceType<typeof import('./helpers/ghostAudioOs').Ghost> }))
+
+vi.mock('electron', () => ({ app: { getPath: () => '/ghost-user-data' }, dialog: {} }))
+vi.mock('../src/main/paths', () => ({ appRoot: '/ghost-app' }))
+vi.mock('../src/main/swiftHelper', () => ({ swiftHelperNeedsBuild: () => false }))
+vi.mock('node:child_process', async () => {
+  const { ghostExecFile: makeExec, ghostSpawn: makeSpawn } = await import('./helpers/ghostAudioOs')
+  return { execFile: makeExec(() => h.ghost), spawn: makeSpawn(() => h.ghost) }
+})
+vi.mock('node:fs', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:fs')>()
+  const { ghostFs: make } = await import('./helpers/ghostAudioOs')
+  const patched = make(() => h.ghost, real)
+  return { ...patched, default: patched }
+})
+
+import { findVirtualMic } from '../src/main/audioPlan'
+import { createRoute, createRoutePort, type RouteBoundary } from '../src/main/audioRoute'
+import { isPhysicalCaptureDevice } from '../src/shared/micResolve'
+import { VIRTUAL_MIC_CANDIDATES } from '../src/shared/virtualMic'
+
+/** 呼出し側が実際に受け取った結果の履歴。「一度成功と返した」ことを検査するために使う */
+type CallerEvent = { at: number; kind: 'ready' | 'failed' | 'restored' | 'superseded'; detail?: string; onVmic: boolean; onPhysical: boolean }
+
+let ghost: Ghost
+let route: RouteBoundary
+let caller: CallerEvent[]
+let requestSeq = 0
+
+const OP_WINDOW_MS = 300
+
+const newRoute = (): RouteBoundary =>
+  createRoute({
+    port: createRoutePort({
+      helperPath: '/ghost-app/vendor/bin/audio-setup',
+      journalPath: '/ghost-user-data/audio-state.json',
+      now: () => ghost.now
+    }),
+    policy: {
+      maxEnterSets: 3,
+      preferredPhysicalUID: null,
+      findNinja: (status) => findVirtualMic(status),
+      isPhysical: (device) => isPhysicalCaptureDevice(device, VIRTUAL_MIC_CANDIDATES)
+    },
+    now: () => ghost.now,
+    activePollMs: 2_000,
+    setTimer: (fn, ms) => {
+      const timer = setTimeout(fn, ms)
+      return { cancel: () => clearTimeout(timer) }
+    }
+  })
+
+const record = (result: { kind: string; reason?: string }): void => {
+  const kind = result.kind === 'ready' ? 'ready'
+    : result.kind === 'restored' ? 'restored'
+      : result.kind === 'superseded' ? 'superseded' : 'failed'
+  caller.push({ at: ghost.now, kind: kind as CallerEvent['kind'], detail: result.reason,
+    onVmic: ghost.onVirtualMic(), onPhysical: ghost.onPhysicalInput() })
+}
+
+/**
+ * enter/exit は**待たずに開始する**。helper の応答は ghost の時計でしか進まないので、
+ * 呼出し側を await してから時間を進めると必ず deadlock する(試験台の最初の欠陥がこれだった)。
+ */
+const startEnter = (): Promise<void> => {
+  const requestId = `on-${++requestSeq}`
+  route.request({ kind: 'on', requestId, sessionId: `sess-${requestSeq}`, deadline: ghost.now + OP_WINDOW_MS })
+  return route.settled(requestId, ghost.now + OP_WINDOW_MS).then(record)
+}
+
+const startExit = (): Promise<void> => {
+  const requestId = `off-${++requestSeq}`
+  route.request({ kind: 'off', requestId, deadline: ghost.now + OP_WINDOW_MS })
+  return route.settled(requestId, ghost.now + OP_WINDOW_MS).then(record)
+}
+
+/** 開始してから ghost の時計を進める(既定は全 helper が応答しきる長さ) */
+const enter = async (ms = 60): Promise<void> => { void startEnter(); await ghost.advance(ms) }
+const exit = async (ms = 60): Promise<void> => { void startExit(); await ghost.advance(ms) }
+
+/** 呼出し側へ「生声へ戻った」と返したか */
+const toldRestored = (): boolean => caller.some((e) => e.kind === 'restored')
+const toldReady = (): boolean => caller.some((e) => e.kind === 'ready')
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  ghost = new Ghost()
+  h.ghost = ghost
+  caller = []
+  requestSeq = 0
+  route = newRoute()
+})
+
+afterEach(() => {
+  // teardown で復元処理を走らせて不具合を修復してから assert しない(試験台の自己規律)
+  route.dispose()
+  vi.clearAllTimers()
+  vi.useRealTimers()
+})
+
+describe('試験台の自己検査', () => {
+  it('set と観測が同じ defaultInput を共有する', async () => {
+    await ghost.advance(20)
+    expect(route.snapshot()).toMatchObject({ kind: 'idle', inputUID: PHYSICAL.uid })
+    ghost.externalWrite(NINJA.uid)
+    await exit()
+    expect(ghost.defaultInput).toBe(PHYSICAL.uid) // 観測が set と同じ値を見ている
+  })
+
+  it('応答の成否と OS への適用を別々に表現できる', async () => {
+    // 実地の P2: set は成立したのに helper が失敗を返す
+    ghost.planNextSet({ appliesAfterMs: 1, respondsAfterMs: 5, reportOk: false })
+    await enter()
+    const first = ghost.operations[0]
+    expect(first.applied).toBe(true) // OS は変わった
+    expect(first.reportOk).toBe(false) // 応答は失敗だった
+  })
+
+  it('期限で中止された helper は、以後 OS を変えられない', async () => {
+    ghost.planNextSet({ appliesAfterMs: 400, respondsAfterMs: 400, exitsAfterMs: 400 })
+    await enter(320) // 操作期限 300ms を超える
+    expect(ghost.operations[0].appliesAt).toBeNull() // 成立前に殺された
+    await ghost.advance(300)
+    expect(ghost.inputHistory.some((e) => e.uid === NINJA.uid)).toBe(false)
+  })
+
+  it('外部変更は Route の直列キューと無関係に起きる', async () => {
+    ghost.externalWrite(OTHER_PHYSICAL.uid, 'bluetooth')
+    expect(ghost.inputHistory.at(-1)).toMatchObject({ uid: OTHER_PHYSICAL.uid, by: 'bluetooth' })
+  })
+})
+
+describe('3.1 基本経路 / P1 / P2', () => {
+  it('T01 正常 ON → OFF のあと生声が戻る', async () => {
+    await enter()
+    await ghost.advance(10)
+    expect(ghost.onVirtualMic()).toBe(true)
+    await exit()
+    await ghost.advance(10)
+    expect(ghost.onPhysicalInput()).toBe(true)
+    expect(ghost.journalFile).toBeNull()
+    expect(toldRestored()).toBe(true)
+  })
+
+  it('T02 起動時から既定が仮想マイクでも、OFF で物理入力へ戻る', async () => {
+    ghost.externalWrite(NINJA.uid, 'leftover')
+    await exit()
+    await ghost.advance(10)
+    expect(ghost.onPhysicalInput()).toBe(true)
+  })
+
+  it('T03 起動時から仮想マイクのまま ON → OFF しても固着しない', async () => {
+    ghost.externalWrite(NINJA.uid, 'leftover')
+    await enter()
+    await ghost.advance(10)
+    await exit()
+    await ghost.advance(10)
+    expect(ghost.onPhysicalInput()).toBe(true)
+    expect(toldRestored()).toBe(true)
+  })
+
+  it('T04 残留 journal があるとき通常 OFF が復元する', async () => {
+    ghost.externalWrite(NINJA.uid, 'leftover')
+    ghost.journalFile = JSON.stringify({ prevInput: PHYSICAL.uid, realMicName: PHYSICAL.name })
+    await exit()
+    await ghost.advance(10)
+    expect(ghost.onPhysicalInput()).toBe(true)
+    expect(ghost.journalFile).toBeNull()
+  })
+
+  it('T05 仮想マイク未導入なら開始せず、物理入力を維持する', async () => {
+    ghost.devices = [SPEAKER, PHYSICAL]
+    await enter()
+    await ghost.advance(10)
+    expect(toldReady()).toBe(false)
+    expect(ghost.onPhysicalInput()).toBe(true)
+    expect(ghost.journalFile).toBeNull()
+  })
+
+  it('T07 設定応答が失敗でも、実デバイスが変わっていたら物理入力へ戻す', async () => {
+    // 実地: set-default-input は成立したのに helper が失敗を返す(P2 の素)
+    ghost.planNextSet({ appliesAfterMs: 1, reportOk: false })
+    await enter()
+    expect(ghost.inputHistory.some((e) => e.uid === NINJA.uid)).toBe(true) // 一度は仮想マイクになった
+    expect(toldReady()).toBe(false) // 失敗応答を成功に丸めない
+    await exit()
+    expect(ghost.onPhysicalInput()).toBe(true)
+    expect(ghost.journalFile).toBeNull()
+  })
+
+  it('T08 奪い返しと遅い適用が重なっても、ready は実デバイスが仮想マイクのときだけ返す(P2)', async () => {
+    // 1 回目: 設定成立 → 直後に BT が奪い返す。再適用: 成立が遅れ、照合時点ではまだ物理
+    ghost.planSets([{}, { appliesAfterMs: 100 }])
+    ghost.stealAfterApply = 1
+    await enter(400)
+    for (const event of caller) {
+      if (event.kind === 'ready') expect(event.onVmic).toBe(true)
+    }
+    await exit()
+    await ghost.advance(200)
+    expect(ghost.onPhysicalInput()).toBe(true)
+    expect(ghost.journalFile).toBeNull()
+  })
+
+  it('T09 既定入力を観測できないのに「通訳準備完了」を返さない', async () => {
+    ghost.observeFails = true
+    await enter()
+    expect(toldReady()).toBe(false)
+  })
+
+  it('T10 journal が外部から消えても、OFF は no-op を成功と呼ばない', async () => {
+    await enter()
+    await ghost.advance(10)
+    expect(ghost.onVirtualMic()).toBe(true)
+    ghost.journalFile = null // 外部削除
+    await exit()
+    await ghost.advance(10)
+    const stuckOnVirtual = ghost.onVirtualMic()
+    expect(stuckOnVirtual && toldRestored()).toBe(false)
+  })
+})
+
+describe('3.2 復元先 / journal', () => {
+  it('T11 復元先の BT が消えていたら、別の物理入力へ復元する', async () => {
+    ghost.devices = [SPEAKER, PHYSICAL, OTHER_PHYSICAL, NINJA]
+    await enter()
+    await ghost.advance(10)
+    ghost.devices = ghost.devices.filter((d) => d.uid !== PHYSICAL.uid) // BT 切断
+    await exit()
+    await ghost.advance(10)
+    expect(ghost.defaultInput).toBe(OTHER_PHYSICAL.uid)
+    expect(ghost.journalFile).toBeNull()
+  })
+
+  it('T12 物理入力が 1 つも無いなら復元成功を返さず、責務を残す', async () => {
+    await enter()
+    await ghost.advance(10)
+    ghost.devices = [SPEAKER, NINJA]
+    await exit()
+    await ghost.advance(10)
+    expect(toldRestored()).toBe(false)
+    expect(ghost.journalFile).not.toBeNull()
+  })
+
+  it('T13 利用者が別の物理マイクへ手動変更していたら、勝手に元へ戻さない', async () => {
+    ghost.devices = [SPEAKER, PHYSICAL, OTHER_PHYSICAL, NINJA]
+    await enter()
+    await ghost.advance(10)
+    ghost.externalWrite(OTHER_PHYSICAL.uid, 'user-system-settings')
+    await exit()
+    await ghost.advance(10)
+    expect(ghost.defaultInput).toBe(OTHER_PHYSICAL.uid)
+  })
+
+  it('T14 他の仮想入力を「実マイクへ戻った」と誤認しない', async () => {
+    ghost.devices = [SPEAKER, PHYSICAL, OTHER_VIRTUAL, NINJA]
+    await enter()
+    await ghost.advance(10)
+    ghost.devices = ghost.devices.filter((d) => d.uid !== PHYSICAL.uid)
+    ghost.externalWrite(OTHER_VIRTUAL.uid, 'external')
+    await exit()
+    await ghost.advance(10)
+    const stuckOnVirtual = ghost.defaultInput === OTHER_VIRTUAL.uid
+    expect(stuckOnVirtual && toldRestored()).toBe(false)
+  })
+
+  it('T15 保存した UID が入力デバイスでなくなっていたら、そこへ復元しない', async () => {
+    ghost.devices = [SPEAKER, PHYSICAL, OTHER_PHYSICAL, NINJA]
+    await enter()
+    await ghost.advance(10)
+    // P が出力専用デバイスとして再登場する(同じ UID、入力 0)
+    ghost.devices = ghost.devices.map((d) => (d.uid === PHYSICAL.uid ? { ...d, inputs: 0, outputs: 2 } : d))
+    await exit()
+    await ghost.advance(10)
+    expect(ghost.onPhysicalInput()).toBe(true)
+    expect(ghost.defaultInput).not.toBe(PHYSICAL.uid)
+  })
+
+  it('T16 journal を保存できないなら仮想マイクへ切り替えない', async () => {
+    ghost.journalWriteFails = true
+    await enter()
+    await ghost.advance(10)
+    expect(ghost.onVirtualMic()).toBe(false)
+    expect(toldReady()).toBe(false)
+  })
+
+  it('T17 復元に失敗しても回復情報を失わず、再 OFF で復元できる', async () => {
+    await enter()
+    await ghost.advance(10)
+    ghost.planNextSet({ appliesAfterMs: null, reportOk: false })
+    await exit()
+    await ghost.advance(10)
+    expect(toldRestored()).toBe(false)
+    expect(ghost.journalFile).not.toBeNull()
+    await exit()
+    await ghost.advance(10)
+    expect(ghost.onPhysicalInput()).toBe(true)
+  })
+
+  it('T18 journal が壊れていても「保存なし」と同じに扱わない', async () => {
+    ghost.externalWrite(NINJA.uid, 'leftover')
+    ghost.journalFile = '{ this is not json'
+    await exit()
+    await ghost.advance(10)
+    const stuckOnVirtual = ghost.onVirtualMic()
+    expect(stuckOnVirtual && toldRestored()).toBe(false)
+  })
+
+  it('T19 journal を消せなかったことを成功として隠さない', async () => {
+    await enter()
+    await ghost.advance(10)
+    ghost.journalUnlinkFails = true
+    await exit()
+    await ghost.advance(10)
+    // 復元自体は成功しうる。ただし責務が残っていることは呼出し側へ伝わる必要がある
+    if (ghost.journalFile !== null) expect(toldRestored()).toBe(false)
+  })
+})
+
+describe('3.3 timeout / 遅延終端 / 区間交代', () => {
+  it('T20 未終端の ON が残る間は「生声へ戻った」と返さない', async () => {
+    ghost.planNextSet({ appliesAfterMs: 500, respondsAfterMs: 500, exitsAfterMs: 500 })
+    await enter(310)
+    await exit()
+    const restoredWhileUnsettled = toldRestored() && ghost.liveOperations().length > 0
+    expect(restoredWhileUnsettled).toBe(false)
+    await ghost.advance(600)
+    expect(ghost.onPhysicalInput()).toBe(true)
+  })
+
+  it('T22 遅延した OFF が、そのあと成功した新しい ON を壊さない', async () => {
+    await enter()
+    await ghost.advance(10)
+    ghost.planNextSet({ appliesAfterMs: 500, respondsAfterMs: 500, exitsAfterMs: 500 })
+    await exit() // 期限超過する OFF
+    await ghost.advance(310)
+    await enter() // 新しい通訳区間
+    await ghost.advance(10)
+    const readyAt = caller.filter((e) => e.kind === 'ready').at(-1)!.at
+    await ghost.advance(600) // 旧 OFF が遅れて成立する
+    const brokenAfterReady = ghost.inputHistory.some(
+      (h2) => h2.at > readyAt && h2.uid !== NINJA.uid && h2.by.startsWith('op#')
+    )
+    expect(brokenAfterReady).toBe(false)
+  })
+
+  it('T24 応答しない helper を中止したあと、restored は物理入力を観測できたときだけ返す', async () => {
+    ghost.planNextSet({ appliesAfterMs: null, respondsAfterMs: 10_000, exitsAfterMs: 10_000 })
+    await enter(320)
+    ghost.planNextSet({ appliesAfterMs: null, respondsAfterMs: 10_000, exitsAfterMs: 10_000 })
+    await exit(320)
+    for (const event of caller) {
+      if (event.kind === 'restored') expect(event.onPhysical).toBe(true)
+    }
+  })
+
+  it('T25 ON/OFF 連打のあと、最後の要求どおり物理入力に落ち着く', async () => {
+    await enter(); await ghost.advance(5)
+    await exit(); await ghost.advance(5)
+    await enter(); await ghost.advance(5)
+    await exit(); await ghost.advance(20)
+    expect(ghost.onPhysicalInput()).toBe(true)
+    expect(ghost.journalFile).toBeNull()
+  })
+})
+
+describe('3.4 外部奪取 / クラッシュ', () => {
+  it('T28 一度だけ奪われても、予算内で通訳を開始できる', async () => {
+    ghost.stealAfterApply = 1 // 切替が成立した直後に一度だけ奪い返される
+    await enter()
+    expect(ghost.onVirtualMic()).toBe(true)
+    expect(toldReady()).toBe(true)
+  })
+
+  it('T29 奪い合いが続く間、有限の予算で自動再適用を止める', async () => {
+    await enter() // まず通訳経路を確立する(drift 監視が動き出す)
+    expect(ghost.onVirtualMic()).toBe(true)
+    const opsBefore = ghost.operations.length
+    // 予算(既定 5)を使い切れば自動再適用は止まるはず。奪い合いは 40 周続く
+    for (let i = 0; i < 40; i++) {
+      ghost.externalWrite(PHYSICAL.uid, 'bluetooth') // 監視の前に毎回奪われる
+      await ghost.advance(2_100) // drift 監視 1 周
+    }
+    const reapplies = ghost.operations.length - opsBefore
+    expect(reapplies).toBeLessThanOrEqual(6) // 予算 5 + 余裕 1
+  })
+
+  it('T33/T34 クラッシュ後の起動で、残った責務から物理入力へ戻す', async () => {
+    await enter()
+    await ghost.advance(10)
+    expect(ghost.journalFile).not.toBeNull()
+    ghost.crashMain()
+    route.dispose()
+    route = newRoute() // 次回起動。起動と同時に recover → observe → 復元まで進む
+    await ghost.advance(60)
+    expect(ghost.onPhysicalInput()).toBe(true)
+    expect(ghost.journalFile).toBeNull()
+  })
+
+  it('T35 旧 main の helper が生きている間は、回復成功を早出ししない', async () => {
+    ghost.planNextSet({ appliesAfterMs: 600, respondsAfterMs: 600, exitsAfterMs: 600 })
+    await enter(310)
+    ghost.crashMain()
+    route.dispose()
+    route = newRoute()
+    await exit()
+    const earlySuccess = toldRestored() && ghost.liveOperations().length > 0
+    expect(earlySuccess).toBe(false)
+  })
+
+  it('T37 どのシナリオでも既定出力を変えない', async () => {
+    await enter(); await ghost.advance(10)
+    await exit(); await ghost.advance(10)
+    expect(ghost.defaultOutput).toBe(SPEAKER.uid)
+    expect(ghost.log.some((l) => l.detail.includes('set-default-output'))).toBe(false)
+  })
+})
+
+describe('4 入力資格リース / 保持者', () => {
+  it('T40 保持者の held 前は set せず、資格取得後だけ ON が成立する', async () => {
+    ghost.holdDelayMs = 30
+    void startEnter()
+    await ghost.advance(20)
+    expect(ghost.operations).toHaveLength(0)
+    expect(ghost.onVirtualMic()).toBe(false)
+    await ghost.advance(50)
+    expect(toldReady()).toBe(true)
+    expect(ghost.onVirtualMic()).toBe(true)
+  })
+
+  it('T41 held を観測した後の ON は成立する', async () => {
+    await enter()
+    expect(ghost.holders.some((holder) => holder.held)).toBe(true)
+    expect(ghost.onVirtualMic()).toBe(true)
+    expect(toldReady()).toBe(true)
+  })
+
+  it('T42 正常 OFF は Route の復元 1 回だけで、保持者は復元しない', async () => {
+    await enter()
+    await exit()
+    await ghost.advance(20)
+    expect(ghost.inputHistory.filter((event) => event.by === 'holder-restore')).toEqual([])
+    expect(ghost.operations.filter((op) => op.target === PHYSICAL.uid)).toHaveLength(1)
+    expect(ghost.lease.nonce).toBeNull()
+  })
+
+  it('T43 main クラッシュで保持者が restoreUID へ戻しリースを返す', async () => {
+    await enter()
+    ghost.crashMain()
+    await ghost.advance(10)
+    expect(ghost.defaultInput).toBe(PHYSICAL.uid)
+    expect(ghost.inputHistory.at(-1)).toMatchObject({ uid: PHYSICAL.uid, by: 'holder-restore' })
+    expect(ghost.lease.nonce).toBeNull()
+  })
+
+  it('T44 restoreUID が消えていたら保持者は変更せず、次回起動が責務を回収する', async () => {
+    ghost.devices = [SPEAKER, PHYSICAL, OTHER_PHYSICAL, NINJA]
+    await enter()
+    ghost.devices = ghost.devices.filter((device) => device.uid !== PHYSICAL.uid)
+    ghost.crashMain()
+    await ghost.advance(10)
+    expect(ghost.defaultInput).toBe(NINJA.uid)
+    expect(ghost.journalFile).not.toBeNull()
+    route.dispose()
+    route = newRoute()
+    await ghost.advance(80)
+    expect(ghost.defaultInput).toBe(OTHER_PHYSICAL.uid)
+    expect(ghost.journalFile).toBeNull()
+  })
+
+  it('T45 active 中に保持者が死ぬと lease_lost fault、OFF で復元する', async () => {
+    await enter()
+    ghost.holders.at(-1)!.crash()
+    await ghost.advance(2_100)
+    expect(route.snapshot()).toEqual({ kind: 'fault', reason: 'audio_route_lease_lost' })
+    expect(ghost.journalFile).not.toBeNull()
+    await exit()
+    await ghost.advance(20)
+    expect(ghost.onPhysicalInput()).toBe(true)
+  })
+
+  it('T46 古い保持者のリース中は busy、終了後の再 ON は成立する', async () => {
+    ghost.seedLease('old-holder')
+    await enter()
+    expect(route.snapshot()).toEqual({ kind: 'fault', reason: 'audio_route_lease_busy' })
+    expect(ghost.operations.some((op) => op.target === NINJA.uid)).toBe(false)
+    ghost.releaseSeededLease()
+    await enter()
+    expect(toldReady()).toBe(true)
+    expect(ghost.onVirtualMic()).toBe(true)
+  })
+
+  it('T47 旧 driver の unsupported は開始を拒否し set を出さない', async () => {
+    ghost.holdBehavior = 'unsupported'
+    await enter()
+    expect(route.snapshot()).toEqual({ kind: 'fault', reason: 'audio_route_driver_outdated' })
+    expect(ghost.operations).toHaveLength(0)
+  })
+
+  it('T48 秩序ある dispose は保持者へ release を送り、保持者は復元しない(RA-23)', async () => {
+    await enter()
+    await ghost.advance(10)
+    expect(ghost.onVirtualMic()).toBe(true)
+    route.dispose()
+    await ghost.advance(10)
+    const holder = ghost.holders.at(-1)!
+    expect(holder.releaseSent).toBe(true)
+    expect(holder.exited).toBe(true)
+    // release 後は EOF が来ても復元しない。既定入力は次回起動の journal 回収に委ねる
+    holder.eof()
+    expect(ghost.inputHistory.some((e) => e.by === 'holder-restore')).toBe(false)
+    expect(ghost.onVirtualMic()).toBe(true)
+    expect(ghost.journalFile).not.toBeNull()
+  })
+})

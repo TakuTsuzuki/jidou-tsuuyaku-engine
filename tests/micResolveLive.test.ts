@@ -7,7 +7,9 @@ vi.mock('../src/main/settings', () => import('./helpers/settingsMock'))
 vi.mock('../src/main/speak/voiceAgent', () => import('./helpers/voiceAgentMock'))
 
 import { config } from '../src/main/config'
-import { planInterpreterOff, type AudioStatus } from '../src/main/audioPlan'
+import { type AudioStatus } from '../src/main/audioPlan'
+import { selectPhysical } from '../src/main/audioRoute'
+import { isPhysicalCaptureDevice } from '../src/shared/micResolve'
 import { audioStatus, resetAudioSetupMock } from './helpers/audioSetupMock'
 import { resetLlmMock } from './helpers/llmMock'
 import { resetRealtimeMock, sessions } from './helpers/realtimeMock'
@@ -66,12 +68,19 @@ describe('S7-18/S8-10: live実マイク解決', () => {
 
     await controller.startLive()
     const live = voiceAgentStarts.mock.calls[0]?.[0]
-    const restore = planInterpreterOff(
-      { prevInput: 'gone' },
-      { defaultInput: 'vmic', defaultOutput: 'speaker', devices }
+    // 復元先の選択も同じ非物理除外を通る(保存 UID が消えている場合の fallback)
+    const restore = selectPhysical(
+      { defaultInput: 'vmic', defaultOutput: 'speaker', devices },
+      { kind: 'open', record: { version: 1, id: 'r', restoreUID: 'gone', restoreName: 'gone' } },
+      {
+        maxEnterSets: 3,
+        preferredPhysicalUID: null,
+        findNinja: () => undefined,
+        isPhysical: (device) => isPhysicalCaptureDevice(device, config.virtualMic.candidates)
+      }
     )
 
-    expect({ sequential, live, restore: restore.setInput }).toEqual({
+    expect({ sequential, live, restore: restore?.uid }).toEqual({
       sequential: 'MacBook Pro Microphone',
       live: 'MacBook Pro Microphone',
       restore: 'mic'

@@ -12,7 +12,7 @@ import type {
 import { config } from '../config'
 import { probeAppleSpeechReadiness } from '../pipeline/stt/appleSpeech'
 import { startDebugServer } from '../debugServer'
-import { recoverAudioRouteAtStartup } from '../speak/audioRoute'
+import { audioRoute } from '../audioRoute/runtime'
 import { appRoot } from '../paths'
 import { meetingStamp } from '@shared/stamp'
 import { toArrayBuffer, rmsInt16 } from '@shared/pcm'
@@ -204,8 +204,8 @@ export function bootLanguageBootstrap(): void {
 
 /** S6-11 route recovery, then the ListenPipeline (relay providers when admitted). */
 export function bootListenPipeline(): void {
-  // S6-11: 前回クラッシュでaudio-state.jsonが残っていたら既定入力を実マイクへ復元
-  void recoverAudioRouteAtStartup()
+  // S6-11: 経路の調停器を起こす。生成と同時に journal を読み、前回の復元責務を回収する
+  audioRoute()
 
   setListen(new ListenPipeline(
     () => cockpit,

@@ -6,9 +6,9 @@ import { guardedQuit } from '@shared/quitGuard'
 import { loadSettings } from './settings'
 import { getCloudHealth } from './cloudHealth'
 // S33-2/S33-3: 外部プロセスの取得・全停止とデバイス操作は単一マネージャ(helperProcesses)経由
+import { audioRoute, disposeAudioRoute } from './audioRoute/runtime'
 import {
   disposeAllHelperProcesses,
-  restoreDefaultInput,
   stopTrackedSessions
 } from './helperProcesses'
 import { registerLastResortProcessHandlers } from './ipcSend'
@@ -155,7 +155,7 @@ app.on('before-quit', (e) => {
       // (旧: stopWhisperServer() と disposeAppleFmClients() の個別呼び出し)
       disposeAllHelperProcesses()
       // AP-94: route復元失敗(audio_route_restore_unconfirmed)で会議記録の保存・ジャーナル
-      // closeまで丸ごと飛ばさない。復元自体はreleaseAudioRouteが後段で再試行する。
+      // closeまで丸ごと飛ばさない。復元自体は同じ調停器が後段で再試行する。
       await speak?.stopLive().catch(() => {})
       // S12-4: Listen中の終了でも発言ログ・議事録を保存する(停止忘れ→⌘Qで会議記録が
       // 丸ごと消える実地リスクの防止。録音wavは連続書き込みだがmd保存はstop()のみだった)
@@ -173,11 +173,9 @@ app.on('before-quit', (e) => {
       // S33-2: セッション系ヘルパー(tap/voiceAgent/micFeed/embedClient)の安全網。
       // 各所有者(上のtap?.stop / speak.stopLive / listen.stop)が先に停止済みでも冪等
       await stopTrackedSessions()
-      // S33-3: 既定入力の復元はdisposeAllHelperProcesses(will-quit冒頭)と独立に必ず走る。
-      // speak未生成の異常系は復元専用の安全網(実行権と独立、offのみ)で復元する
-      await (speak ? speak.releaseAudioRoute() : restoreDefaultInput('will-quit-fallback')).catch(
-        () => {}
-      )
+      // CORE-3: 既定入力の復元は disposeAllHelperProcesses(will-quit 冒頭)と独立に必ず走る。
+      // speak 未生成でも同じ調停器が存在するので、復元の入口は 1 本のまま
+      await quitRestoreDefaultInput().catch(() => {})
       // Normal cleanup is the only path allowed to remove the active marker.
       // If the deadline wins, SIGKILL occurs first and the next start correctly
       // records the unfinished run instead of manufacturing a clean terminal.
@@ -191,3 +189,15 @@ app.on('window-all-closed', () => {
   // windows. Dock activation restores the main window; Command-Q still quits.
   if (process.platform !== 'darwin') app.quit()
 })
+
+/**
+ * quit 時の既定入力復元。SpeakController の有無にかかわらず、同じ調停器の OFF 要求 1 本。
+ */
+async function quitRestoreDefaultInput(): Promise<void> {
+  const route = audioRoute()
+  const requestId = `quit-${Date.now()}`
+  const deadline = Date.now() + 5_000
+  route.request({ kind: 'off', requestId, deadline })
+  await route.settled(requestId, deadline)
+  disposeAudioRoute()
+}

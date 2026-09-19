@@ -22,13 +22,8 @@ vi.mock('../src/main/pipeline/tts', () => import('./helpers/ttsMock'))
 vi.mock('../src/main/settings', () => import('./helpers/settingsMock'))
 vi.mock('../src/main/speak/voiceAgent', () => import('./helpers/voiceAgentMock'))
 
-import {
-  audioStatus,
-  interpreterOff,
-  interpreterOn,
-  isVirtualMicInUse,
-  resetAudioSetupMock
-} from './helpers/audioSetupMock'
+import { audioStatus, isVirtualMicInUse, resetAudioSetupMock } from './helpers/audioSetupMock'
+import { routeOff, routeOn, resetRouteMock } from './helpers/routeMock'
 import { getLlm, getProcessingMode, resetLlmMock } from './helpers/llmMock'
 import { resetRealtimeMock, sessions } from './helpers/realtimeMock'
 import { resetTranslatorMock, setTranslatorStreamFactory } from './helpers/translatorMock'
@@ -56,6 +51,7 @@ const deferred = <T>() => {
 
 beforeEach(() => {
   resetAudioSetupMock()
+    resetRouteMock()
   resetLlmMock(null)
   resetRealtimeMock()
   resetTranslatorMock()
@@ -297,13 +293,13 @@ describe('S52-12: Speakバー直接発話(commitText)も仮想マイク経路に
 
     await controller.commitText('こんにちは')
 
-    expect(interpreterOn).toHaveBeenCalledTimes(1)
+    expect(routeOn).toHaveBeenCalledTimes(1)
     expect(controller.phaseNow()).toBe('speaking')
     await vi.waitFor(() => expect(playbackPlayers).toHaveLength(1))
     playbackPlayers[0].handlers.onDrained({ playedFrames: 16_000 })
     expect(controller.phaseNow()).toBe('idle')
     // 退出は既存のidle遷移(setStateのexitRoute)が行う=新しい退出経路を作らない
-    await vi.waitFor(() => expect(interpreterOff).toHaveBeenCalled())
+    await vi.waitFor(() => expect(routeOff).toHaveBeenCalled())
   })
 
   it('統合: 空文字の直接発話はルートへ入らずidleのまま', async () => {
@@ -311,7 +307,7 @@ describe('S52-12: Speakバー直接発話(commitText)も仮想マイク経路に
 
     await controller.commitText('   ')
 
-    expect(interpreterOn).not.toHaveBeenCalled()
+    expect(routeOn).not.toHaveBeenCalled()
     expect(controller.phaseNow()).toBe('idle')
   })
 
@@ -339,7 +335,7 @@ describe('S52-11: TTS失敗を無言にしない', () => {
     expect(onMessage).toHaveBeenCalledWith(expect.stringContaining('音声合成に失敗'))
     expect(controller.phaseNow()).toBe('idle')
     expect(playbackPlayers).toHaveLength(0)
-    await vi.waitFor(() => expect(interpreterOff).toHaveBeenCalled())
+    await vi.waitFor(() => expect(routeOff).toHaveBeenCalled())
   })
 })
 
@@ -562,7 +558,7 @@ describe('R10: ローカルSTTレーンの失敗経路', () => {
     )
     expect(controller.phaseNow()).toBe('idle')
     // enterInterpreterRoute済みなので、失敗時も既定入力を仮想マイクから実マイクへ戻す
-    expect(interpreterOff).toHaveBeenCalled()
+    expect(routeOff).toHaveBeenCalled()
   })
 
   it('ルート切替後のLLM準備例外でも既定入力を復元し、次のPTTを妨げない', async () => {
@@ -574,7 +570,7 @@ describe('R10: ローカルSTTレーンの失敗経路', () => {
     await vi.waitFor(() => expect(onMessage).toHaveBeenCalledWith(
       expect.stringContaining('llm prepare failed')
     ))
-    await vi.waitFor(() => expect(interpreterOff).toHaveBeenCalled())
+    await vi.waitFor(() => expect(routeOff).toHaveBeenCalled())
     expect(controller.phaseNow()).toBe('idle')
   })
 
@@ -582,7 +578,7 @@ describe('R10: ローカルSTTレーンの失敗経路', () => {
     const { controller, onMessage } = makeSpeakController()
     controller.onFnHold()
     await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
-    interpreterOff.mockRejectedValue(new Error('restore failed'))
+    routeOff.mockRejectedValue(new Error('restore failed'))
 
     controller.cancel()
 
@@ -602,7 +598,7 @@ describe('S60-8 standalone speech and terminal state', () => {
     else await controller.commitText('保存できない発話')
     await vi.waitFor(() => expect(controller.getState()).toEqual({ phase: 'idle', terminal: { kind: 'failed' } }))
     expect(sttSessions).toHaveLength(0)
-    expect(interpreterOn).not.toHaveBeenCalled()
+    expect(routeOn).not.toHaveBeenCalled()
     expect(synthesize).not.toHaveBeenCalled()
   })
 
@@ -618,7 +614,7 @@ describe('S60-8 standalone speech and terminal state', () => {
     })
     controller.onHotkeyTap()
     await vi.waitFor(() => expect(controller.getState()).toEqual({ phase: 'idle', terminal: { kind: 'failed' } }))
-    await vi.waitFor(() => expect(interpreterOff).toHaveBeenCalled())
+    await vi.waitFor(() => expect(routeOff).toHaveBeenCalled())
     expect(stt.close).toHaveBeenCalledOnce()
     expect(playbackPlayers).toHaveLength(0)
     expect(synthesize).not.toHaveBeenCalled()
@@ -662,7 +658,7 @@ describe('S60-8 standalone speech and terminal state', () => {
     expect(onSpoken).toHaveBeenCalledWith(expect.any(String), '请确认明天的会议。', 'en訳:请确认明天的会议。', expect.anything())
     playbackPlayers[0].handlers.onDrained({ playedFrames: 16_000 })
     expect(controller.getState()).toMatchObject({ phase: 'idle', terminal: { kind: 'playback' } })
-    await vi.waitFor(() => expect(interpreterOff).toHaveBeenCalled())
+    await vi.waitFor(() => expect(routeOff).toHaveBeenCalled())
     expect(runtime.currentToken()).toBeNull()
     expect(runtime.state()).toBe('Stopped')
     expect(sessions).toHaveLength(0)
@@ -684,7 +680,7 @@ describe('S60-8 standalone speech and terminal state', () => {
     old.reject(new Error('late readiness failure'))
     await new Promise(resolve => setTimeout(resolve, 0))
     expect(controller.getState()).toEqual({ phase: 'idle', terminal: { kind: 'cancelled' } })
-    expect(interpreterOn).not.toHaveBeenCalled()
+    expect(routeOn).not.toHaveBeenCalled()
   })
 })
 
@@ -707,19 +703,19 @@ describe('Language V2: 端末のローカル翻訳可否は逐次通訳だけを
     await vi.advanceTimersByTimeAsync(0)
     expect(controller.phaseNow()).toBe('idle')
     expect(sttSessions).toHaveLength(0)
-    expect(interpreterOn).not.toHaveBeenCalled()
+    expect(routeOn).not.toHaveBeenCalled()
   })
 
   it('S60-8 releasing a hold during route preparation restores the mic without starting STT', async () => {
     const routeReady = deferred<void>()
-    const enter = interpreterOn.getMockImplementation()!
-    interpreterOn.mockImplementationOnce(async () => { await routeReady.promise; return enter() })
+    const enter = routeOn.getMockImplementation()!
+    routeOn.mockImplementationOnce(async () => { await routeReady.promise; return enter() })
     const { controller } = makeSpeakController({ win: false })
     controller.onPointerHoldStart()
-    await vi.waitFor(() => expect(interpreterOn).toHaveBeenCalledOnce())
+    await vi.waitFor(() => expect(routeOn).toHaveBeenCalledOnce())
     controller.onPointerHoldEnd()
     routeReady.resolve()
-    await vi.waitFor(() => expect(interpreterOff).toHaveBeenCalled())
+    await vi.waitFor(() => expect(routeOff).toHaveBeenCalled())
     expect(controller.phaseNow()).toBe('idle')
     expect(sttSessions).toHaveLength(0)
   })
@@ -751,7 +747,7 @@ describe('Language V2: 端末のローカル翻訳可否は逐次通訳だけを
     ready.resolve(true)
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(sttSessions).toHaveLength(0)
-    expect(interpreterOn).not.toHaveBeenCalled()
+    expect(routeOn).not.toHaveBeenCalled()
     expect(controller.phaseNow()).toBe('idle')
   })
 
@@ -784,7 +780,7 @@ describe('Language V2: 端末のローカル翻訳可否は逐次通訳だけを
     ready.resolve(true)
     await completion
     expect(synthesize).not.toHaveBeenCalled()
-    expect(interpreterOn).not.toHaveBeenCalled()
+    expect(routeOn).not.toHaveBeenCalled()
   })
 
   it('手入力の準備が逆順で完了しても新しい発話だけを再生する', async () => {
@@ -913,7 +909,7 @@ describe('S8-10: startRecordingとstartLiveの競合', () => {
 
     expect(controller.phaseNow()).toBe('idle')
     expect(sessions).toHaveLength(0)
-    expect(interpreterOn).not.toHaveBeenCalled()
+    expect(routeOn).not.toHaveBeenCalled()
   })
 
   it('同時通訳の起動待ち中でLocalを選ぶと、後着のliveと仮想マイクを確立しない', async () => {
@@ -937,13 +933,13 @@ describe('S8-10: startRecordingとstartLiveの競合', () => {
 
     expect(controller.phaseNow()).toBe('idle')
     expect(sessions).toHaveLength(0)
-    expect(interpreterOn).not.toHaveBeenCalled()
+    expect(routeOn).not.toHaveBeenCalled()
   })
 
   it('仮想マイクへ切り替えられない時はliveを公開せずrelayをListenへ戻す', async () => {
     process.env.OPENAI_API_KEY = 'test-key'
     resetLlmMock({ local: false })
-    interpreterOn.mockResolvedValueOnce({ ok: false, reason: 'route unavailable' })
+    routeOn.mockResolvedValueOnce({ ok: false, reason: 'route unavailable' })
     const relay = {
       configured: () => true,
       available: () => true,
@@ -967,7 +963,7 @@ describe('S8-10: startRecordingとstartLiveの競合', () => {
     process.env.OPENAI_API_KEY = 'test-key'
     resetLlmMock({ local: false })
     let releaseRecordingRoute!: (v: { ok: boolean; realMicName: string }) => void
-    interpreterOn.mockImplementationOnce(
+    routeOn.mockImplementationOnce(
       () => new Promise((resolve) => (releaseRecordingRoute = resolve))
     )
 
@@ -1014,7 +1010,7 @@ describe('S17-2/S17-3: liveのネイティブ入力', () => {
     await controller.startLive()
     expect(voiceAgentStarts).toHaveBeenCalledWith('Built-in Mic', sessions[0])
     expect(audioStatus.mock.invocationCallOrder[0]).toBeLessThan(
-      interpreterOn.mock.invocationCallOrder[0]
+      routeOn.mock.invocationCallOrder[0]
     )
 
     controller.pushAudio({
@@ -1102,7 +1098,7 @@ describe('同時通訳OFFの音声境界', () => {
     process.env.OPENAI_API_KEY = 'test-key'
     resetLlmMock({ local: false })
     const routeRestored = deferred<void>()
-    interpreterOff.mockImplementationOnce(() => routeRestored.promise)
+    routeOff.mockImplementationOnce(() => routeRestored.promise)
     const { controller, playbackPlayers, onMessage } = makeSpeakController()
     await controller.startLive()
     sessions[0].emit({ kind: 'audio', pcm: Buffer.alloc(480) })
@@ -1129,7 +1125,7 @@ describe('同時通訳OFFの音声境界', () => {
     const close = vi.spyOn(AiAudioRecorder.prototype, 'closeLive').mockReturnValueOnce(closed.promise)
     try {
       const stopping = controller.stopLive()
-      await vi.waitFor(() => expect(interpreterOff).toHaveBeenCalled())
+      await vi.waitFor(() => expect(routeOff).toHaveBeenCalled())
       controller.cancel()
       resetLlmMock(null)
       getProcessingMode.mockReturnValue('local')
@@ -1150,9 +1146,10 @@ describe('同時通訳OFFの音声境界', () => {
     resetLlmMock({ local: false })
     const { controller, onMessage } = makeSpeakController()
     await controller.startLive()
-    interpreterOff.mockRejectedValueOnce(new Error('restore failed'))
+    routeOff.mockRejectedValueOnce(new Error('restore failed'))
 
-    await expect(controller.stopLive()).rejects.toThrow('audio_route_restore_unconfirmed')
+    // 復元が確認できないので stopLive は失敗として返る(生声復帰を成功と言わない)
+    await expect(controller.stopLive()).rejects.toThrow('restore failed')
 
     expect(controller.phaseNow()).toBe('idle')
     expect(sessions[0].closed).toBe(true)

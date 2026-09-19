@@ -24,6 +24,11 @@
 | UIとmainをまたぐ体験の目標構造 | [DESIGN-EXPERIENCE-ARCHITECTURE.md](DESIGN-EXPERIENCE-ARCHITECTURE.md) | draft。状態の所有・寿命・配信・回復の設計。現行仕様ではない |
 | Boost/クラウド処理の調停型状態機械 | [design/BOOST-RECONCILER-2026-09-17.md](design/BOOST-RECONCILER-2026-09-17.md) | root 状態モデル §10 の実装形態(事実→導出→調停)。要件 R1〜R15・図・検査計画。`scripts/design-check.mjs` で機械検査 |
 | 音声経路・会議ライフサイクルを調停器形へ切る境界分析 | [design/AUDIO-MEETING-RECONCILER-BOUNDARY-2026-09-17.md](design/AUDIO-MEETING-RECONCILER-BOUNDARY-2026-09-17.md) | **下書き**。speak/live と会議ライフサイクルの状態・事実・効果の棚卸し(file:line 根拠)。「終端を誰も持たない箱」8 クラス、不変条件候補、5 段の移行案、今日足せる静的検査 X1〜X6 |
+| 既定入力経路の調停器と仮想マイクの有界ミキサ | [design/AUDIO-ROUTE-RECONCILER-2026-09-18.md](design/AUDIO-ROUTE-RECONCILER-2026-09-18.md) | **下書き**。実地報告②の設計。権限 DFD・ER・状態・シーケンス 6 本・期限・lock 順・配備・リング保存則の 8 図。状態 5 項目と不変条件 RA-10〜16、driver 所有権機構の撤去、段取り |
+| 既定入力経路の事故シナリオ実測(実装前) | [runlogs/RUNLOG-AUDIO-ROUTE-GHOST-2026-09-18.md](runlogs/RUNLOG-AUDIO-ROUTE-GHOST-2026-09-18.md) | ghost OS 試験台で現行実装を計測。17 RED / 13 GREEN を **7 つの原因クラス C1〜C7** へ畳んだ表 |
+| 仮想マイクの OS 既定資格をリース化する設計 | [design/AUDIO-DEFAULT-ELIGIBILITY-LEASE-2026-09-19.md](design/AUDIO-DEFAULT-ELIGIBILITY-LEASE-2026-09-19.md) | **下書き**。実地報告③の恒久対策。driver が出力・system 出力の既定資格を辞退し、入力資格は通訳区間だけのリース(`nmil`)+ 長寿命保持者(親の死で復元)。決定 D10〜D16、図 7 枚、RA-20〜29、沈黙 HAL-1〜3 |
+| 仮想マイク是正の作業書(driver 0.1.6 を 1 回で導入) | [design/WORKPLAN-VMIC-2026-09-19.md](design/WORKPLAN-VMIC-2026-09-19.md) | **下書き**。B(driver)/ C(engine fake)/ D(導入 1 回)/ E(契約)の各コミットと RED→GREEN テスト、導入直後 1 分の確定手順 |
+| 仮想マイク到達の再測(引き継ぎ検証) | [runlogs/RUNLOG-VMIC-DELIVERY-2026-09-19.md](runlogs/RUNLOG-VMIC-DELIVERY-2026-09-19.md) | 引き継ぎの「①完了」を覆した実測: 音量 -37.8 dB の罠(数値一致)、全二重読み手への到達 0%、入力専用読み手 ~90%、in-process 並行で `nmby` 拒否 |
 | Commercial の sandbox(staging)束縛 | [design/COMMERCIAL-SANDBOX-BINDING-2026-09-17.md](design/COMMERCIAL-SANDBOX-BINDING-2026-09-17.md) | **提案(owner 裁定待ち)**。Commercial クライアントが本番 authority にしか束縛できず staging 検証が構造的に不能である事実と、byte-fixed sandbox pair で埋める案。AP-96 |
 | 体験再設計の移行と完成判定 | [EXPERIENCE-REBUILD-PLAN.md](EXPERIENCE-REBUILD-PLAN.md) | draft。依存順、削除対象、検証、rollback |
 | 話者分離の設計 | [DIARIZATION.md](DIARIZATION.md) | 実装済み分は SPECS S10 が正 |

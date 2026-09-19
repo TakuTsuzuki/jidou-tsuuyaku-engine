@@ -19,7 +19,7 @@ import {
   stopTrackedSessions,
   trackedSessionKeys
 } from '../src/main/helperProcesses'
-import { interpreterOff, interpreterOn, resetAudioSetupMock } from './helpers/audioSetupMock'
+import { resetAudioSetupMock } from './helpers/audioSetupMock'
 
 // S33-3: デバイス操作(CORE-3実行系)はCoreAudioを触るため、テストではモックへ差し替える
 vi.mock('../src/main/audioSetup', () => import('./helpers/audioSetupMock'))
@@ -76,8 +76,13 @@ describe('S33-2 宣言表の完全性(child_process import元の機械検証)', 
         expect(decl.acquisition, `${decl.module} はexemptなのに取得APIを宣言している`).toBeUndefined()
       } else {
         expect(decl.acquisition, `${decl.module} はmanagedなのに取得APIが未宣言`).toBeDefined()
-        const api = (manager as Record<string, unknown>)[decl.acquisition as string]
-        expect(typeof api, `${decl.module} の取得API ${decl.acquisition} がexportされていない`).toBe('function')
+        // 取得 API は helperProcesses の export か、src/main のどこかの export 関数であること。
+        // 経路の調停器(audioRoute)は electron 依存なのでここで import せず、名前の実在だけ見る。
+        const name = decl.acquisition as string
+        const exported = typeof (manager as Record<string, unknown>)[name] === 'function' ||
+          listSourceFiles().some((file) =>
+            new RegExp(`export\\s+(?:async\\s+)?function\\s+${name}\\b`).test(readFileSync(join(SRC_ROOT, file), 'utf8')))
+        expect(exported, `${decl.module} の取得API ${name} がexportされていない`).toBe(true)
       }
     }
   })
@@ -101,11 +106,19 @@ describe('S33-2 宣言表の完全性(child_process import元の機械検証)', 
     expect(byModule.get('main/minutesFile.ts')?.exempt).toBeDefined()
   })
 
-  it('S33-3: audioSetup(デバイス操作)はmanaged宣言=取得APIあり(段階2のexemptから昇格)', () => {
+  it('CORE-3: 既定入力に触る module は managed 宣言=取得APIあり', () => {
     const byModule = new Map(HELPER_PROCESS_DECLARATIONS.map((d) => [d.module, d]))
     expect(byModule.get('main/audioSetup.ts')?.ownership).toBe('device-ops')
     expect(byModule.get('main/audioSetup.ts')?.exempt).toBeUndefined()
-    expect(byModule.get('main/audioSetup.ts')?.acquisition).toBe('acquireDeviceOps')
+    expect(byModule.get('main/audioSetup.ts')?.acquisition).toBe('audioDeviceStatus')
+    expect(byModule.get('main/audioRoute/port.ts')?.acquisition).toBe('audioRoute')
+  })
+
+  it('DEPLOY-2: Route 保持者の stdin 書込み端は main だけが持つ', () => {
+    const port = readFileSync(join(SRC_ROOT, 'main/audioRoute/port.ts'), 'utf8')
+    expect(port).toContain("spawn(deps.helperPath, ['hold', restoreUID], { stdio: ['pipe', 'pipe', 'pipe'] })")
+    expect(port).not.toMatch(/detached\s*:/)
+    expect(port).not.toMatch(/['"]inherit['"]/)
   })
 })
 
@@ -126,17 +139,16 @@ describe('S33-2 取得APIの迂回禁止(直接生成の機械検出)', () => {
     { pattern: /\bnew MicFeed\(/, allowedIn: ['main/helperProcesses.ts', 'main/audio/micFeed.ts'] },
     { pattern: /\bnew AcousticEchoSession\(/, allowedIn: ['main/helperProcesses.ts', 'main/audio/acousticEcho.ts'] },
     { pattern: /\bnew EmbedClient\(/, allowedIn: ['main/helperProcesses.ts', 'main/pipeline/diarize/embedClient.ts'] },
-    // --- S33-3: デバイス操作(CORE-3実行系)の迂回禁止 ---
-    // audioSetupのimport(値・型・動的いずれも)はマネージャだけに許す。
-    // AudioRouteManager(audioRoute.ts)もopsを実行権(acquireDeviceOps)経由で受け取る
+    // --- CORE-3: 既定入力を変えられる経路の迂回禁止 ---
+    // audioSetupのimport(値・型・動的いずれも)はマネージャだけに許す
     {
       pattern: /from\s+['"][^'"]*audioSetup['"]|import\(\s*['"][^'"]*audioSetup['"]\s*\)|require\(\s*['"][^'"]*audioSetup['"]\s*\)/,
       allowedIn: ['main/helperProcesses.ts']
     },
-    // 既定入力の切替関数はマネージャと定義モジュール以外から呼べない
-    { pattern: /\binterpreterOn\(|\binterpreterOff\(/, allowedIn: ['main/helperProcesses.ts', 'main/audioSetup.ts'] },
-    // CoreAudioヘルパーの切替コマンド文字列は実行系にのみ存在する
-    { pattern: /['"]set-default-input['"]/, allowedIn: ['main/audioSetup.ts'] }
+    // CoreAudioヘルパーの切替コマンド文字列は調停器の port にだけ存在する
+    { pattern: /['"]set-default-input['"]/, allowedIn: ['main/audioRoute/port.ts'] },
+    // 調停器の生成はプロダクションで 1 箇所だけ(main に 1 インスタンス)
+    { pattern: /\bcreateRoute\(/, allowedIn: ['main/audioRoute/runtime.ts', 'main/audioRoute/index.ts'] }
   ]
 
   it.each(bypassRules)('$pattern はマネージャと定義モジュール以外に現れない', ({ pattern, allowedIn }) => {
@@ -193,72 +205,6 @@ describe('S33-2 レーン登録簿(集約しても共用しない=CORE-1)', () =
  * - AudioRouteManager(S6-8 v4/v5)の意味論は変えない: 実行権=「所有」、直列キュー=「使い方」
  * - will-quitの復元(off)はdisposeAllHelperProcessesと独立に必ず走る(CORE-3「idleで必ず復元」)
  */
-describe('S33-3 デバイス操作の実行権(単一取得+will-quit独立)', () => {
-  beforeEach(() => resetAudioSetupMock())
-
-  it('実行権は同時に1系統だけ: 保持中の二重取得は実行時に拒否される', () => {
-    const ops = acquireDeviceOps('audio-route')
-    try {
-      expect(() => acquireDeviceOps('audio-route')).toThrow(/取得済み/)
-    } finally {
-      ops.release()
-    }
-    // 返上後は再取得できる(実行権の移譲。プロダクションでは返上しない=アプリと同寿命)
-    const again = acquireDeviceOps('audio-route')
-    again.release()
-  })
-
-  it('実行権のon/off/isVmicNowはaudioSetup(CORE-3実行系)へ委譲される', async () => {
-    const ops = acquireDeviceOps('audio-route')
-    try {
-      const r = await ops.on()
-      expect(r.ok).toBe(true)
-      expect(interpreterOn).toHaveBeenCalledTimes(1)
-      expect(await ops.isVmicNow()).toBe(true) // 切替後: 既定入力=仮想マイク
-      await ops.off()
-      expect(interpreterOff).toHaveBeenCalledTimes(1)
-      expect(await ops.isVmicNow()).toBe(false) // 復元後: 既定入力=実マイク
-    } finally {
-      ops.release()
-    }
-  })
-
-  it('返上済みハンドルはデバイス操作できない(実行権の失効)', async () => {
-    const ops = acquireDeviceOps('audio-route')
-    ops.release()
-    await expect(ops.off()).rejects.toThrow(/返上/)
-    expect(interpreterOff).not.toHaveBeenCalled()
-  })
-
-  it('will-quit独立性: disposeAllHelperProcesses/stopTrackedSessionsの後も復元(off)は実行できる', async () => {
-    const ops = acquireDeviceOps('audio-route')
-    try {
-      // will-quit冒頭の全停止(登録簿系+セッション系)が実行権を巻き込んではならない。
-      // 巻き込むと「通訳モード中に⌘Q→既定入力が仮想マイクに固着」(AP-13の再来)になる
-      disposeAllHelperProcesses()
-      await stopTrackedSessions()
-      await ops.off()
-      expect(interpreterOff).toHaveBeenCalledTimes(1)
-    } finally {
-      ops.release()
-    }
-  })
-
-  it('復元専用の安全網(restoreDefaultInput)は実行権と独立にoffだけを実行する', async () => {
-    // 保持者がいない状態でも復元できる(起動時S6-11 / will-quitでspeak未生成の異常系)
-    await restoreDefaultInput('startup-recovery')
-    expect(interpreterOff).toHaveBeenCalledTimes(1)
-    expect(interpreterOn).not.toHaveBeenCalled()
-    // 保持者がいても復元は妨げられない(復元最優先=CORE-3)
-    const ops = acquireDeviceOps('audio-route')
-    try {
-      await restoreDefaultInput('will-quit-fallback')
-      expect(interpreterOff).toHaveBeenCalledTimes(2)
-    } finally {
-      ops.release()
-    }
-  })
-})
 
 describe('S33-2 セッション所有(区間終了=停止の追跡)', () => {
   const dir = mkdtempSync(join(tmpdir(), 'helper-manager-'))
