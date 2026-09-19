@@ -114,3 +114,9 @@ cycle 100 で読み手 context B が参加し無音 WriteMix + ReadInput を出�
 **未解明のまま残る 1 件(E2E ハーネス実行中のみ)**: E2E 開始 40 秒後に起動した `audio-record` の `AudioDeviceStart` が **約 40 秒ブロック**し、E2E のモニタ(AUHAL 入力専用、最初の client)とアプリの書き手が止まった時点で IO が始まった(その後 180 秒の録音は E2E 終了後なので当然無音)。driver 側の計数は拒否 0・`retireTimeouts` 0・`startIoErr` 0 で、driver は何も拒否していない。helper だけ、製品の dev アプリだけ、既定入力切替込み、rate 変更込み、のどれでも再現しない。**E2E ハーネス固有の条件(E2E 側モニタ + 8299 デバッグ経路 + …)と考えられるが未確定。** 再発時は `probes-20260919/nmdc` を 1 秒ごとに読みつつ `audio-record` を起動して `AudioDeviceStart` の戻り時刻と `startIoOk`/`procs` を突き合わせる。
 
 判断: 0.1.6 で見えた「後参加の読み手が無音」は、0.1.7 では helper・製品経路のどちらでも再現せず、拒否カウンタも 0。原因の特定には至っていないため「閉じた」とは言わず、計数を残して監視可能にした状態で引き渡す。
+
+## 8. 配布物(同日 16:10)
+
+- drivers `c126233`(0.1.7 / build 8)、engine `8ee4e1d`、root `81a469b` をコミット。同梱 `vendor/drivers/NinjaMic.pkg` を drivers `c126233` から再生成し、`packaging.test.ts` 24/24 緑(engine 全体の RED 0)。
+- Personal 配布 build を `scripts/build-edition.sh` と同じ手順(実コーパス gate は設計上 RED の owner-prototype 扱いで省略)で作成し、Developer ID 署名(未公証)。旧 app は `/Applications/自動通訳くん.app.before-vmic-20260919` へ退避、新 app を `/Applications` へ導入。
+- packaged app に対する逐次 E2E は debug API が packaged では起動しないため実行不能(dev build での 3/3 ✅ が同一コードの根拠)。packaged app の通常起動・driver 現行判定(installer prompt 無し)・同梱 `hold` の動作は下記で確認。

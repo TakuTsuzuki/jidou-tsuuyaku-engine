@@ -94,6 +94,6 @@ D3 ⑥は macOS の挙動の有限回観測で、将来の OS 版の保証では
 | A(実測・設計・作業書) | 済(2026-09-19)。design-check 0 errors / 13 warnings(draft の期待どおり) |
 | B1〜B5 | 済(Codex gpt-5.6-sol、2026-09-19)。cargo 52/52、harness 8 mode、install policy 緑。`mac/build` sha `0fa2cf91…` |
 | C1〜C7 | C1〜C6 済(C1〜C4 Codex、C5〜C6 PM)。C7(e2e 拡張)は未着手。追加: 保持者を main の寿命から外し(`unref`)、`dispose` で release(T48) |
-| D1〜D3 | D2 済(`install.sh`、7/0.1.6 → 同日 8/0.1.7 を再導入)。D3 ①②③④⑤⑦ 済。**⑥(BT 切断)未実施**。D1(drivers コミット → pkg 再生成 → packaging test)は**コミット待ち** |
+| D1〜D3 | D2 済(`install.sh`、7/0.1.6 → 同日 8/0.1.7 を再導入)。D3 ①②③④⑤⑦ 済。**⑥(BT 切断)未実施**。D1 済(drivers `c126233` → pkg 再生成 → packaging 24/24)。配布 build 作成・`/Applications` 導入済(16:10) |
 | E1〜E3 | E1 は COMPATIBILITY.md の 4 行のみ(compatibility.json / product-release.json の契約登録は未)。E2/E3 未着手 |
 | **後参加の読み手** | 0.1.7(計数 v2 + floor + frame 8,192)導入後は helper・製品経路とも再現せず(runlog §7)。E2E ハーネス中の `AudioDeviceStart` 40 秒ブロックだけ未解明。計数で監視可能にして引き渡し |
