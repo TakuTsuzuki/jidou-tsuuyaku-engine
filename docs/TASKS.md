@@ -16,6 +16,7 @@
 
 | # | タスク | 対象仕様 | 状態 |
 |---|---|---|---|
+| T144 | **会議の切り忘れを構造で防ぐ**: A 無音判定を RMS≥120 から確定発話ベースへ(S60-7 v2)+予告/続行/停止のジャーナル記録、B 相手沈黙 10 分×自分側発話ありで「切り忘れていませんか」を出し「相手の最後の発言以降の自分の発言を削除して終了」を提供(S73-1。自動停止しない)、C 36px リングを撤去し字幕レールに折りたたみ(ピル)状態+ヘッダー(ロゴ/経過/波形/停止)+背面時の自動表示を統合(S73-2/S73-3)。根拠=9/18 run で相手沈黙 116 分・自分側の私的会話 57 件を記録した実測。指示書=[T144](briefs/T144-meeting-switch-off.md) | S60-7v2 S73-1〜3 | ⬜ 指示書済み(2026-09-19)。Codex 未着手 |
 | T143 | **投げ銭とおねだり(S70)**: 料金は端末内無料/Boostチケット/投げ銭(300円から・既定550円)の3枚に簡素化。1か月後・会議外・一段落の瞬間だけ、12言語それぞれ書き下ろし(文化圏の物語・道化・ミーム、偉人名言の投げ銭版)の一言+マスコットでおねだり。×/また今度/300円から応援。払った人には設定にオンオフ。プロトタイプ(記録はlocalStorage、支払い実績はserver未接続)。指示書=[TIP-NUDGE.md](TIP-NUDGE.md) | S70 / CORE-7 | 🔶 プロトタイプ実装・撮影済み / server接続とmain移設が残り | |
 | T142 | **どのペアがBoostかを一目で分かるUIで明記**: S69-1(typed route+単一selector)着地、相手言語selectの接尾辞と設定>言語の一文を配線し実画面で確認(Packet 2の主要部)。残り=T141判定のcatalog流し込み(Packet 1)とBoost入場文への一文追加。指示書=[briefs/T142](briefs/T142-pair-route-ui.md) | S69 / CORE-7 CORE-1 | 🔶 型・selector完了 / 配線はT141結果待ち | |
 | T141 | **字幕翻訳ベンチ Apple MT vs OpenAI**: `npm run bench:translate`(harness実装済み)。22方向の遅延+blind pairwise判定。Apple側の実測は済(first delta p50 42〜51ms、[RUNLOG](runlogs/RUNLOG-TRANSLATE-BENCH-2026-09-12.md))。品質判定の実行はowner(OPENAI_API_KEY)。判定規則は[briefs/T141](briefs/T141-translate-quality-benchmark.md) | S68 S69 / CORE-5 CORE-8 | ⏸ owner実行待ち | |
