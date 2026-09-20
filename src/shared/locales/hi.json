@@ -916,5 +916,8 @@
   "Another interpreter process is using the virtual microphone, so simultaneous interpretation could not start. Try again.": "एक अन्य व्याख्या प्रक्रिया वर्चुअल माइक्रोफ़ोन का उपयोग कर रही है, इसलिए समकालिक व्याख्या शुरू नहीं हो सकी। फिर से प्रयास करें।",
   "The virtual microphone driver is outdated, so simultaneous interpretation could not start. Update the driver.": "वर्चुअल माइक्रोफ़ोन ड्राइवर पुराना है, इसलिए समकालिक व्याख्या शुरू नहीं हो सकी। ड्राइवर अपडेट करें।",
   "Could not switch to the virtual microphone, so simultaneous interpretation could not start. Try again.": "वर्चुअल माइक्रोफ़ोन पर स्विच नहीं हो सका, इसलिए समकालिक व्याख्या शुरू नहीं हो सकी। फिर से प्रयास करें।",
-  "Simultaneous interpretation could not start. Try again.": "समकालिक व्याख्या शुरू नहीं हो सकी। फिर से प्रयास करें।"
+  "Simultaneous interpretation could not start. Try again.": "समकालिक व्याख्या शुरू नहीं हो सकी। फिर से प्रयास करें।",
+  "The interpretation audio route could not be prepared, so interpreted speech is not reaching the other party. Check the microphone settings and the virtual microphone.": "व्याख्या के ऑडियो पथ को तैयार नहीं किया जा सका, इसलिए व्याख्या की आवाज़ सामने वाले तक नहीं पहुँच रही है। माइक्रोफ़ोन सेटिंग्स और वर्चुअल माइक्रोफ़ोन जाँचें।",
+  "Another interpreter process is using the virtual microphone, so interpretation cannot start. Quit the other interpreter app.": "एक अन्य व्याख्या प्रक्रिया वर्चुअल माइक्रोफ़ोन का उपयोग कर रही है, इसलिए व्याख्या शुरू नहीं हो सकती। दूसरे व्याख्या ऐप को बंद करें।",
+  "The virtual microphone driver is outdated, so interpretation cannot start. Update it from Audio Setup.": "वर्चुअल माइक्रोफ़ोन ड्राइवर पुराना है, इसलिए व्याख्या शुरू नहीं हो सकती। ऑडियो सेटअप से इसे अपडेट करें।"
 }

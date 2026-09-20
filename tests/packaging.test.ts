@@ -735,3 +735,50 @@ describe('S40-1 マイクentitlementの宣言', () => {
     expect(runner).toContain('`--lang=${locale}`')
   })
 })
+
+describe('S52-9(v2): NinjaMic.pkg の系譜 sidecar は無署名 preflight(v1)と署名・公証済み配布(v2)を区別する', () => {
+  const checker = join(root, 'scripts/check-ninjamic-pkg-lineage.mjs')
+  const withRoot = (manifest: Record<string, unknown>, pkgSource = join(root, 'vendor/drivers/NinjaMic.pkg')) => {
+    const dir = mkdtempSync(join(tmpdir(), 'ninjamic-lineage-'))
+    mkdirSync(join(dir, 'vendor/drivers'), { recursive: true })
+    copyFileSync(pkgSource, join(dir, 'vendor/drivers/NinjaMic.pkg'))
+    writeFileSync(join(dir, 'vendor/drivers/NinjaMic.pkg.build.json'), JSON.stringify(manifest))
+    const result = spawnSync(process.execPath, [checker, `--root=${dir}`], { encoding: 'utf8' })
+    rmSync(dir, { recursive: true, force: true })
+    return result
+  }
+  const pkgExists = existsSync(join(root, 'vendor/drivers/NinjaMic.pkg'))
+  it.skipIf(!pkgExists)('v2 の形をした sidecar でも、pkg に Developer ID Installer 署名が無ければ拒否する', () => {
+    const current = JSON.parse(readFileSync(join(root, 'vendor/drivers/NinjaMic.pkg.build.json'), 'utf8'))
+    const forged = {
+      schemaVersion: 2, artifactId: 'NinjaMic.pkg', sourceRepository: 'jidou-tsuuyaku-drivers',
+      driversCommitSha: current.driversCommitSha, packageScriptPath: 'mac/scripts/release/sign-notarize-local.sh',
+      packageScriptSha256: 'a'.repeat(64), packageSha256: current.packageSha256,
+      packageSignatureStatus: 'developer-id-notarized-stapled', distributionAllowed: true,
+      release: { bundleId: 'com.takutsuzuki.ninjamic', version: current.release?.version ?? '0.0.0', build: '0' },
+      notarization: { submissionId: 'forged', uploadDate: null }, evidenceSha256: 'b'.repeat(64)
+    }
+    const result = withRoot(forged)
+    if (current.schemaVersion === 2) {
+      // 実物が署名済みなら、forged sidecar は sha 一致でも署名状態は本物なので通る。schema 混同だけを検査する
+      expect(result.status).toBe(0)
+    } else {
+      expect(result.status).toBe(1)
+      expect(result.stderr).toMatch(/not Developer ID Installer signed/)
+    }
+  })
+  it.skipIf(!pkgExists)('distributionAllowed と署名状態の組合せが矛盾する sidecar は拒否する', () => {
+    const current = JSON.parse(readFileSync(join(root, 'vendor/drivers/NinjaMic.pkg.build.json'), 'utf8'))
+    const contradictory = { ...current, distributionAllowed: current.schemaVersion === 2 ? false : true }
+    const result = withRoot(contradictory)
+    expect(result.status).toBe(1)
+    expect(result.stderr).toMatch(/mismatch/)
+  })
+  it('未知の schemaVersion は拒否する', () => {
+    if (!pkgExists) return
+    const current = JSON.parse(readFileSync(join(root, 'vendor/drivers/NinjaMic.pkg.build.json'), 'utf8'))
+    const result = withRoot({ schemaVersion: 3, artifactId: 'NinjaMic.pkg', packageSha256: current.packageSha256 })
+    expect(result.status).toBe(1)
+    expect(result.stderr).toMatch(/unknown manifest schemaVersion/)
+  })
+})

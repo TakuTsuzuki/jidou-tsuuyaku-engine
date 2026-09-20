@@ -33,7 +33,11 @@ if (existsSync(pkgDestination) || existsSync(manifestDestination)) {
   execFileSync(process.execPath, [checker], { cwd: engineRoot, stdio: 'inherit' })
   assertNinjaMicPackageRelease(pkgDestination)
   const existing = JSON.parse(readFileSync(manifestDestination, 'utf8'))
-  if (existing.driversCommitSha !== driversCommitSha || existing.packageScriptSha256 !== packageScriptSha256) {
+  if (existing.driversCommitSha !== driversCommitSha) {
+    throw new Error('NinjaMic package lineage is stale for the current drivers source')
+  }
+  // schemaVersion 2 = 署名・公証済み(materialize-ninjamic-signed-pkg.mjs)。同じ drivers commit なら同梱を維持する
+  if (existing.schemaVersion !== 2 && existing.packageScriptSha256 !== packageScriptSha256) {
     throw new Error('NinjaMic package lineage is stale for the current drivers source')
   }
   process.exit(0)

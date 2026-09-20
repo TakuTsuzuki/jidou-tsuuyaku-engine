@@ -916,5 +916,8 @@
   "Another interpreter process is using the virtual microphone, so simultaneous interpretation could not start. Try again.": "عملية ترجمة فورية أخرى تستخدم الميكروفون الافتراضي، لذا تعذر بدء الترجمة الفورية المتزامنة. حاول مرة أخرى.",
   "The virtual microphone driver is outdated, so simultaneous interpretation could not start. Update the driver.": "برنامج تشغيل الميكروفون الافتراضي قديم، لذا تعذر بدء الترجمة الفورية المتزامنة. حدّث برنامج التشغيل.",
   "Could not switch to the virtual microphone, so simultaneous interpretation could not start. Try again.": "تعذر التبديل إلى الميكروفون الافتراضي، لذا تعذر بدء الترجمة الفورية المتزامنة. حاول مرة أخرى.",
-  "Simultaneous interpretation could not start. Try again.": "تعذر بدء الترجمة الفورية المتزامنة. حاول مرة أخرى."
+  "Simultaneous interpretation could not start. Try again.": "تعذر بدء الترجمة الفورية المتزامنة. حاول مرة أخرى.",
+  "The interpretation audio route could not be prepared, so interpreted speech is not reaching the other party. Check the microphone settings and the virtual microphone.": "تعذر تجهيز مسار صوت الترجمة الفورية، لذا لا يصل الصوت المترجم إلى الطرف الآخر. تحقق من إعدادات الميكروفون والميكروفون الافتراضي.",
+  "Another interpreter process is using the virtual microphone, so interpretation cannot start. Quit the other interpreter app.": "عملية ترجمة فورية أخرى تستخدم الميكروفون الافتراضي، لذا تعذر بدء الترجمة الفورية. أغلق تطبيق الترجمة الآخر.",
+  "The virtual microphone driver is outdated, so interpretation cannot start. Update it from Audio Setup.": "برنامج تشغيل الميكروفون الافتراضي قديم، لذا تعذر بدء الترجمة الفورية. حدّثه من إعداد الصوت."
 }

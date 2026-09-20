@@ -256,28 +256,36 @@ func holdLease(restoreUID: String) -> Never {
             finishHold(event: "released", code: 0, device: ninja, nonce: nonce, releaseLease: true)
         }
 
-        let deadline = Date().addingTimeInterval(5)
-        let current = getDefault(kAudioHardwarePropertyDefaultInputDevice)
-        if stringProp(current, kAudioDevicePropertyDeviceUID) != ninjaMicUID {
-            finishHold(event: "restore-skipped", fields: ["reason": "not-ninja"], code: 0,
-                       device: ninja, nonce: nonce, releaseLease: true)
+        // EOF 復元。CoreAudio の同期呼び出しは中断できないので、別スレッドで実行し 5 s で見切る
+        // (Astra P2-9: 「5 s 上限」は前後で時計を見るだけでは保証にならない)。見切った場合も
+        // リースは返して終わる(資格 0 → 次回起動の journal 回収へ委ねる)。
+        let outcome = DispatchSemaphore(value: 0)
+        var restoreEvent: (event: String, fields: [String: Any]) = ("restore-skipped", ["reason": "restore-timeout"])
+        let restoreLock = NSLock()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result: (String, [String: Any])
+            let current = getDefault(kAudioHardwarePropertyDefaultInputDevice)
+            if stringProp(current, kAudioDevicePropertyDeviceUID) != ninjaMicUID {
+                result = ("restore-skipped", ["reason": "not-ninja"])
+            } else if let restore = deviceByUID(restoreUID) {
+                if streamCount(restore, kAudioObjectPropertyScopeInput) <= 0 {
+                    result = ("restore-skipped", ["reason": "restore-not-input"])
+                } else if setDefault(kAudioHardwarePropertyDefaultInputDevice, restore) == noErr,
+                          stringProp(getDefault(kAudioHardwarePropertyDefaultInputDevice),
+                                     kAudioDevicePropertyDeviceUID) == restoreUID {
+                    result = ("restored", ["input": restoreUID])
+                } else {
+                    result = ("restore-skipped", ["reason": "restore-failed"])
+                }
+            } else {
+                result = ("restore-skipped", ["reason": "restore-missing"])
+            }
+            restoreLock.lock(); restoreEvent = result; restoreLock.unlock()
+            outcome.signal()
         }
-        guard Date() < deadline, let restore = deviceByUID(restoreUID) else {
-            finishHold(event: "restore-skipped", fields: ["reason": "restore-missing"], code: 0,
-                       device: ninja, nonce: nonce, releaseLease: true)
-        }
-        guard streamCount(restore, kAudioObjectPropertyScopeInput) > 0 else {
-            finishHold(event: "restore-skipped", fields: ["reason": "restore-not-input"], code: 0,
-                       device: ninja, nonce: nonce, releaseLease: true)
-        }
-        guard setDefault(kAudioHardwarePropertyDefaultInputDevice, restore) == noErr,
-              Date() < deadline,
-              stringProp(getDefault(kAudioHardwarePropertyDefaultInputDevice),
-                         kAudioDevicePropertyDeviceUID) == restoreUID else {
-            finishHold(event: "restore-skipped", fields: ["reason": "restore-failed"], code: 0,
-                       device: ninja, nonce: nonce, releaseLease: true)
-        }
-        finishHold(event: "restored", fields: ["input": restoreUID], code: 0,
+        _ = outcome.wait(timeout: .now() + 5)
+        restoreLock.lock(); let final = restoreEvent; restoreLock.unlock()
+        finishHold(event: final.event, fields: final.fields, code: 0,
                    device: ninja, nonce: nonce, releaseLease: true)
     }
 }

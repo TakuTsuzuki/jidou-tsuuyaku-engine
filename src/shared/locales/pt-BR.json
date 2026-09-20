@@ -916,5 +916,8 @@
   "Another interpreter process is using the virtual microphone, so simultaneous interpretation could not start. Try again.": "Outro processo de interpretação está usando o microfone virtual, então a interpretação simultânea não pôde começar. Tente novamente.",
   "The virtual microphone driver is outdated, so simultaneous interpretation could not start. Update the driver.": "O driver do microfone virtual está desatualizado, então a interpretação simultânea não pôde começar. Atualize o driver.",
   "Could not switch to the virtual microphone, so simultaneous interpretation could not start. Try again.": "Não foi possível mudar para o microfone virtual, então a interpretação simultânea não pôde começar. Tente novamente.",
-  "Simultaneous interpretation could not start. Try again.": "A interpretação simultânea não pôde começar. Tente novamente."
+  "Simultaneous interpretation could not start. Try again.": "A interpretação simultânea não pôde começar. Tente novamente.",
+  "The interpretation audio route could not be prepared, so interpreted speech is not reaching the other party. Check the microphone settings and the virtual microphone.": "Não foi possível preparar o caminho de áudio da interpretação, então a voz interpretada não está chegando ao interlocutor. Verifique as configurações do microfone e o microfone virtual.",
+  "Another interpreter process is using the virtual microphone, so interpretation cannot start. Quit the other interpreter app.": "Outro processo de interpretação está usando o microfone virtual, então a interpretação não pode começar. Feche o outro app de interpretação.",
+  "The virtual microphone driver is outdated, so interpretation cannot start. Update it from Audio Setup.": "O driver do microfone virtual está desatualizado, então a interpretação não pode começar. Atualize-o na configuração de áudio."
 }

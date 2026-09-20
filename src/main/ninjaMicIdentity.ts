@@ -56,7 +56,10 @@ export function planNinjaMicInstall(input: {
           (input.installed?.build === '7' && input.installed.version === '0.1.6') ||
           // 8/0.1.7 reports a 5th writer context as success while dropping its audio, and
           // can hand a region over under a live write (audit 2026-09-20; 0.1.8 fixes both).
-          (input.installed?.build === '8' && input.installed.version === '0.1.7')) return 'update'
+          (input.installed?.build === '8' && input.installed.version === '0.1.7') ||
+          // 9/0.1.8 closes device I/O when the interpreter process exits while a recorder
+          // keeps reading (real-HAL soak 2026-09-20); 0.1.9 keeps the device open.
+          (input.installed?.build === '9' && input.installed.version === '0.1.8')) return 'update'
       return 'block'
     case 'absent':
       return input.fallbackDevicePresent ? 'none' : 'install'

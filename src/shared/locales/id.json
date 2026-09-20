@@ -916,5 +916,8 @@
   "Another interpreter process is using the virtual microphone, so simultaneous interpretation could not start. Try again.": "Proses interpretasi lain sedang menggunakan mikrofon virtual, sehingga interpretasi simultan tidak dapat dimulai. Coba lagi.",
   "The virtual microphone driver is outdated, so simultaneous interpretation could not start. Update the driver.": "Driver mikrofon virtual sudah usang, sehingga interpretasi simultan tidak dapat dimulai. Perbarui driver.",
   "Could not switch to the virtual microphone, so simultaneous interpretation could not start. Try again.": "Tidak dapat beralih ke mikrofon virtual, sehingga interpretasi simultan tidak dapat dimulai. Coba lagi.",
-  "Simultaneous interpretation could not start. Try again.": "Interpretasi simultan tidak dapat dimulai. Coba lagi."
+  "Simultaneous interpretation could not start. Try again.": "Interpretasi simultan tidak dapat dimulai. Coba lagi.",
+  "The interpretation audio route could not be prepared, so interpreted speech is not reaching the other party. Check the microphone settings and the virtual microphone.": "Jalur audio interpretasi tidak dapat disiapkan, sehingga suara interpretasi tidak sampai ke lawan bicara. Periksa pengaturan mikrofon dan mikrofon virtual.",
+  "Another interpreter process is using the virtual microphone, so interpretation cannot start. Quit the other interpreter app.": "Proses interpretasi lain sedang menggunakan mikrofon virtual, sehingga interpretasi tidak dapat dimulai. Tutup aplikasi interpretasi lainnya.",
+  "The virtual microphone driver is outdated, so interpretation cannot start. Update it from Audio Setup.": "Driver mikrofon virtual sudah usang, sehingga interpretasi tidak dapat dimulai. Perbarui dari Pengaturan Audio."
 }
