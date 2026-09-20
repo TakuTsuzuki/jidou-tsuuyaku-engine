@@ -1,4 +1,4 @@
-import type { Lang, TranslationUpdate } from '@shared/types'
+import type { Lang, ListenLang, TranslationUpdate } from '@shared/types'
 
 export interface TranslateRequest {
   text: string
@@ -8,6 +8,12 @@ export interface TranslateRequest {
   targetLang: Lang
   /** 原文言語(既知の場合のみ。S27-8: Apple MTルーティングに使用。LLM翻訳は無視してよい) */
   sourceLang?: Lang
+  /**
+   * S49-6: 原文言語を断定できないが**取りうる言語が有界**なときの候補集合
+   * (会議の実績言語など)。端末内の言語判定をこの集合へ限定して誤判定と
+   * 未導入ペアの`not-installed`を防ぐ。`sourceLang`があるときは無視される。
+   */
+  sourceCandidates?: readonly ListenLang[]
   /** 同じ生成sectionのprose。短文の言語推定専用で、翻訳本文・原文根拠には使わない。 */
   languageContext?: string
   /**

@@ -2,7 +2,7 @@ import type { Lang, LiveMinutes, MeetingBrief, TranscriptSegment } from '@shared
 import { displaySpeakerLabel, isUnknownSpeaker } from '@shared/speakerLabel'
 import { LANG_LABEL } from '@shared/types'
 import { minutesProseLanguageMismatch, minutesUnavailableText } from '@shared/minutesLanguage'
-import { minutesTextsEquivalent } from '@shared/liveMinutes'
+import { minutesTextRestates, minutesTextsEquivalent } from '@shared/liveMinutes'
 import { minutesDocumentMaxCompletionTokens, type MinutesDetail } from '@shared/minutesDetail'
 import { estimateTokens } from '../profile/tokens'
 import { config } from '../../config'
@@ -22,6 +22,15 @@ export interface DetailedEvidence {
   speaker: string
   startMs: number
   text: string
+  /** S49-6: STTが確定した原文言語。`auto`・未判定は持たない(言語判定の候補限定に使う) */
+  lang?: Lang
+}
+
+/** S49-6: この文書の原文が取りうる言語。生成proseの言語修復で端末内判定を限定する(AP-105)。 */
+export function evidenceSourceCandidates(evidence: readonly DetailedEvidence[]): Lang[] {
+  const langs: Lang[] = []
+  for (const entry of evidence) if (entry.lang && !langs.includes(entry.lang)) langs.push(entry.lang)
+  return langs
 }
 
 interface DetailedEntry {
@@ -407,6 +416,19 @@ function readSections(
     sections.push({ title, lastSourceStartMs: Math.max(...referenced.map(id => available.get(id)!.startMs)), synopses: synopsis ? [synopsis, ...extraBodies] : [], summaries: summary ? [summary, ...extraBodies] : [], evidenceIds: referenced, details })
   }
 
+  // S49-7: 要約済み発言の言い直しは欠落ではない。元の議題の根拠へ戻し、未要約にしない。
+  for (const entry of available.values()) {
+    if (claimed.has(entry.evidenceId) || backchannelOnly(entry.text)) continue
+    const host = sections.find((section) => section.evidenceIds.some((id) => {
+      const covered = available.get(id)
+      return !!covered && covered.speaker === entry.speaker && minutesTextRestates(entry.text, covered.text)
+    }))
+    if (!host) continue
+    host.evidenceIds = [...new Set([...host.evidenceIds, entry.evidenceId])]
+    host.lastSourceStartMs = Math.max(host.lastSourceStartMs ?? 0, entry.startMs)
+    claimed.add(entry.evidenceId)
+  }
+
   const uncovered = [...available.values()].filter((entry) => !claimed.has(entry.evidenceId) && !backchannelOnly(entry.text))
   if (uncovered.length > 0) {
     sections.push({
@@ -626,7 +648,8 @@ export class DetailedMinutesGenerator {
         segmentId: segment.id,
         speaker: segment.speaker,
         startMs: segment.startMs,
-        text
+        text,
+        ...(segment.lang && segment.lang !== 'auto' ? { lang: segment.lang } : {})
       })
     }
     const maxPromptChars = this.limits.sourceChunkMaxChars ?? (llm.local ? 1_000 : Math.max(1_200, config.appleFm.maxPromptChars - 1_800))
@@ -644,6 +667,7 @@ export class DetailedMinutesGenerator {
       const prompt = renderEvidencePrompt(chunk, brief, maxPromptChars)
       const key = JSON.stringify(['minutes-v4-topics', revision, minutesModelIdentity(llm, model), !!minutesTranslator, lang, brief, chunk])
       const corpus = `${briefContext(brief)}\n${chunk.map((entry) => `${entry.speaker}: ${entry.text}`).join('\n')}`
+      const sourceCandidates = evidenceSourceCandidates(chunk)
       let parsed: Record<string, unknown> = this.cache.completed.get(key) ?? {}
       let partial: Record<string, unknown> = {}
       try {
@@ -666,7 +690,7 @@ export class DetailedMinutesGenerator {
               const adopt = async (draft: Record<string, unknown>): Promise<void> => {
                 let value = acceptedDraft(draft, available, corpus)
                 if (minutesTranslator) {
-                  const repaired = await repairMinutesProse(value, lang, new Map(chunk.map(entry => [entry.evidenceId, entry.text])), minutesTranslator, controller.signal, { translations })
+                  const repaired = await repairMinutesProse(value, lang, new Map(chunk.map(entry => [entry.evidenceId, entry.text])), minutesTranslator, controller.signal, { translations, sourceCandidates })
                   value = repaired.draft
                   repairFailed ||= repaired.failures.length > 0
                   for (const failure of repaired.failures) {

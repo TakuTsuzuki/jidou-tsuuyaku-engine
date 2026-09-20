@@ -2745,6 +2745,9 @@ export class ListenPipeline {
             text: seg.text,
             targetLang: target,
             sourceLang: seg.lang === 'auto' ? undefined : seg.lang,
+            // S49-6: 相手`auto`(移行互換)でも原文は会議の言語ペアに限られる。全対応言語での
+            // 端末内判定は短文を別言語へ誤判定し、未導入ペアで落ちる(AP-105)。
+            ...(seg.lang === 'auto' ? { sourceCandidates: [this.langs.meetingLang, this.langs.myLang] } : {}),
             mode: 'subtitle',
             context
           })) {

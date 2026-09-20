@@ -88,6 +88,23 @@ export function minutesTextsEquivalent(left: string, right: string): boolean {
   return (2 * intersection) / (gramsA.size + gramsB.size) >= 0.96
 }
 
+/**
+ * S49-7: `candidate`が`covered`の言い直し(語句がそのまま含まれ、新しい内容を足さない)か。
+ *
+ * 前提(CORE-0b): 「未要約の発言」通知の目的は**要約に載っていない内容が原文にある**と
+ * 伝えること。同じ話者の要約済み発言へ語句ごと含まれる短い言い直しには、伝えるべき欠落が
+ * 無い。実測(silent-near-end corpus): 主題を3語で繰り返した1発言が引用されないだけで、
+ * 36/37発言を要約した議事録全体が「未完了」として扱われていた。
+ * 語句の包含だけを見る機械的な判定で、意味の同一性や要約内容の正しさは主張しない。
+ */
+export function minutesTextRestates(candidate: string, covered: string): boolean {
+  const inner = canonicalMinutesText(candidate)
+  const outer = canonicalMinutesText(covered)
+  // 極端に短い断片は偶然一致しうるので言い直しとみなさない(相づちは別途除外済み)。
+  if (inner.length < 4 || inner.length >= outer.length) return false
+  return outer.includes(inner)
+}
+
 function uniqueItems(values: LiveMinutesItem[], claimed: string[]): LiveMinutesItem[] {
   const unique: LiveMinutesItem[] = []
   for (const value of values) {

@@ -1,4 +1,4 @@
-import type { Lang } from '@shared/types'
+import type { Lang, ListenLang } from '@shared/types'
 import { minutesProseLanguageMismatch } from '@shared/minutesLanguage'
 import type { Translator } from '../translate/Translator'
 import { config } from '../../config'
@@ -12,6 +12,11 @@ export interface MinutesProseFailure {
 export interface MinutesProseRepairOptions {
   /** Success-only cache owned by the meeting/provider; untranslated drafts stay with the caller. */
   translations?: Map<string, string>
+  /**
+   * S49-6: この会議の原文が取りうる言語。生成proseの原文言語は断定できないが、FMの入力は
+   * この集合の言語だけなので、端末内の言語判定をここへ限定する(AP-105)。
+   */
+  sourceCandidates?: readonly ListenLang[]
   /** Internal diagnostics only. The returned failure never contains provider text. */
   onFailure?: (failure: MinutesProseFailure, cause?: Error) => void
 }
@@ -99,6 +104,7 @@ export async function repairMinutesProse(
         requests++
         text = ''
         for await (const chunk of translator.translateStream({ text: field.text, targetLang: lang, mode: 'subtitle', context: '', signal,
+          ...(options.sourceCandidates?.length ? { sourceCandidates: options.sourceCandidates } : {}),
           ...(field.languageContext ? { languageContext: field.languageContext } : {}) })) {
           signal?.throwIfAborted()
           text += chunk

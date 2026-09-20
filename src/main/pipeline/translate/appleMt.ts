@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import type { Lang } from '@shared/types'
+import { boundedSourceCandidates } from '@shared/translationSourceCandidates'
 import type { TranslateRequest, Translator } from './Translator'
 import { swiftHelperNeedsBuild } from '../../swiftHelper'
 
@@ -325,10 +326,17 @@ export class AppleTranslator implements Translator {
     let dispatchedAt: number | undefined
     let readyAt: number | undefined
     let outcome: AppleMtAttemptTiming['outcome'] = 'completed'
+    // S49-6: auto判定は「この文が取りうる言語」へ限定する。限定できないときだけ全対応言語。
+    const bounded = req.sourceLang
+      ? null
+      : boundedSourceCandidates(req.targetLang, req.sourceCandidates ?? [], Object.keys(this.opts.languages) as Lang[])
+    const candidates = bounded
+      ? bounded.map((lang) => this.opts.languages[lang])
+      : Object.values(this.opts.languages)
     const run = this.dispatchChain.then(() => {
       signal.throwIfAborted()
       dispatchedAt = performance.now()
-      return this.dispatchRequest(source, target, req.text, signal, () => { readyAt = performance.now() }, req.languageContext)
+      return this.dispatchRequest(source, target, req.text, signal, () => { readyAt = performance.now() }, req.languageContext, candidates)
     })
     this.dispatchChain = run.then(() => undefined, () => undefined)
     try {
@@ -354,7 +362,7 @@ export class AppleTranslator implements Translator {
     }
   }
 
-  private async dispatchRequest(source: string, target: string, text: string, signal: AbortSignal, onReady: () => void, languageContext?: string): Promise<string> {
+  private async dispatchRequest(source: string, target: string, text: string, signal: AbortSignal, onReady: () => void, languageContext?: string, candidates: string[] = Object.values(this.opts.languages)): Promise<string> {
     const connection = await this.ensureChild(signal)
     signal.throwIfAborted()
     if (connection.closed) throw new Error('translate-apple exited')
@@ -375,7 +383,7 @@ export class AppleTranslator implements Translator {
       signal.addEventListener('abort', abort, { once: true })
       connection.child.stdin.write(JSON.stringify({
         id, source, target, text,
-        ...(source === 'auto' ? { candidates: Object.values(this.opts.languages), ...(languageContext ? { languageContext } : {}) } : {})
+        ...(source === 'auto' ? { candidates, ...(languageContext ? { languageContext } : {}) } : {})
       }) + '\n')
     })
   }
