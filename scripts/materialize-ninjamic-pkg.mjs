@@ -33,11 +33,17 @@ if (existsSync(pkgDestination) || existsSync(manifestDestination)) {
   execFileSync(process.execPath, [checker], { cwd: engineRoot, stdio: 'inherit' })
   assertNinjaMicPackageRelease(pkgDestination)
   const existing = JSON.parse(readFileSync(manifestDestination, 'utf8'))
-  if (existing.driversCommitSha !== driversCommitSha) {
-    throw new Error('NinjaMic package lineage is stale for the current drivers source')
+  if (existing.schemaVersion === 2) {
+    // 署名・公証済み(materialize-ninjamic-signed-pkg.mjs)。pkg を作った drivers commit が HEAD の祖先で、
+    // その後の差分が docs/(証跡の記録)だけなら同梱を維持する。ソースが変われば作り直す
+    const ancestor = spawnSync('/usr/bin/git', ['-C', driversRoot, 'merge-base', '--is-ancestor', existing.driversCommitSha, 'HEAD'])
+    if (ancestor.status !== 0) throw new Error('NinjaMic signed package lineage commit is not an ancestor of the drivers HEAD')
+    const changed = git(driversRoot, ['diff', '--name-only', `${existing.driversCommitSha}..HEAD`]).split('\n').filter(Boolean)
+    const nonDocs = changed.filter((path) => !path.startsWith('docs/'))
+    if (nonDocs.length > 0) throw new Error(`NinjaMic signed package lineage is stale: drivers source changed since ${existing.driversCommitSha.slice(0, 7)} (${nonDocs.join(', ')})`)
+    process.exit(0)
   }
-  // schemaVersion 2 = 署名・公証済み(materialize-ninjamic-signed-pkg.mjs)。同じ drivers commit なら同梱を維持する
-  if (existing.schemaVersion !== 2 && existing.packageScriptSha256 !== packageScriptSha256) {
+  if (existing.driversCommitSha !== driversCommitSha || existing.packageScriptSha256 !== packageScriptSha256) {
     throw new Error('NinjaMic package lineage is stale for the current drivers source')
   }
   process.exit(0)
