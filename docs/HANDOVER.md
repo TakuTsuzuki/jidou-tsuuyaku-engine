@@ -8,7 +8,7 @@
 
 日付付きの完了報告はこの文書に積まない。完了したものは §4 の1行要約と `docs/runlogs/` に置く。
 
-- 2026-09-20 (10): **同時通訳スイッチ「押せるのに切り替わらない」= [AP-103](ANTIPATTERNS.md) / [S66-10](SPECS.md)**(ゲート結果を常時公開しスイッチ無効化+理由文+「相手の言語を選ぶ」)。**Astra 実装レビューの Route P1 4 件 = [AP-104](ANTIPATTERNS.md) / S6-8(v9)**(成立後の観測期限・保持者の残留・release 済み再利用・復元失敗後の dispose)。監査 3 件の要点と未解消一覧は [runlog §9](runlogs/RUNLOG-VMIC-DELIVERY-2026-09-19.md)。**残**: Swift `hold` 実行テスト、driver 側指摘(4 領域超過・CAS 上限・Remove 排水)、SIGKILL 後 set の直列化、押下後の動的失敗の表示。
+- 2026-09-20 (10): **同時通訳スイッチ「押せるのに切り替わらない」= [AP-103](ANTIPATTERNS.md) / [S66-10](SPECS.md)**(ゲート結果を常時公開しスイッチ無効化+理由文+「相手の言語を選ぶ」)。**Astra 実装レビューの Route P1 4 件 = [AP-104](ANTIPATTERNS.md) / S6-8(v9)**(成立後の観測期限・保持者の残留・release 済み再利用・復元失敗後の dispose)。監査 3 件の要点と未解消一覧は [runlog §9](runlogs/RUNLOG-VMIC-DELIVERY-2026-09-19.md)。同日夕: Swift `hold` 実物テスト(`audioSetupHold.test.ts`)、SIGKILL 後 set の猶予(T54)、押下後失敗の注釈(retryable)、実画面 E2E `test:e2e:simul-guard`、drivers 0.1.8/build 9(runlog §10–§11)まで完了。**残**: 0.1.8 の実機導入と導入後の実機確認、Astra P2-9/P2-10、`toPublicStatusNotice` の意味喪失。
 - 2026-09-17 (9): **実地報告 3 件を是正**。① 同時通訳の起動失敗が Boost 全体を落としていた(Personal は relay が無いので必ず落ちる。[AP-99](ANTIPATTERNS.md) / [S66-9](SPECS.md))② 発言ログの前後関係を確定順・未確定末尾へ、音声クロックの遅れを有界に補正([S1-13(v2)](SPECS.md))③ 顧客向けの文から内部話者 ID(`S?` 等)を排除([S5-3](SPECS.md))。
 - 2026-09-17 (8): **議事録 lane の再試行枯渇を終端**([S66-8](SPECS.md))。2/5/15 秒の再試行を使い切っても「再確認しています」のままだった(AP-94 の follow-up として OPEN だった項目)。枯渇を事実にし、表示と回復操作を「再接続」へ落とす。
 - 2026-09-17 (7): **音声経路の棚卸し**: speak/live と会議ライフサイクルの状態・事実・効果を file:line で洗い出し、「終端を誰も持たない箱」8 クラスを特定([境界分析](design/AUDIO-MEETING-RECONCILER-BOUNDARY-2026-09-17.md))。`npm run explore:audio` + `tests/audioEffectCatalog.test.ts` で継ぎ目の件数を固定(X1=34+6、X2=14、X3=3/通知なし 0、X6=7)。調停器形への移行は 5 段・約 10〜12.5 人日の見積り。

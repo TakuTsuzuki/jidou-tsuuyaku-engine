@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const harness = vi.hoisted(() => ({
   installed: { CFBundleIdentifier: 'com.takutsuzuki.ninjamic', CFBundleVersion: '1', CFBundleShortVersionString: '0.1.0' } as Record<string, unknown> | null,
-  installedAfter: { CFBundleIdentifier: 'com.takutsuzuki.ninjamic', CFBundleVersion: '8', CFBundleShortVersionString: '0.1.7' } as Record<string, unknown> | null,
+  installedAfter: { CFBundleIdentifier: 'com.takutsuzuki.ninjamic', CFBundleVersion: '9', CFBundleShortVersionString: '0.1.8' } as Record<string, unknown> | null,
   readError: false,
   diagnosticsError: false,
   dialog: vi.fn(),
@@ -28,8 +28,9 @@ const previousFullMixOverwrite = () => ({ ...old(), CFBundleVersion: '4', CFBund
 const previousLastContributorOnly = () => ({ ...old(), CFBundleVersion: '5', CFBundleShortVersionString: '0.1.4' })
 const previousDefaultOutputEligible = () => ({ ...old(), CFBundleVersion: '6', CFBundleShortVersionString: '0.1.5' })
 const previousLateReaderSilent = () => ({ ...old(), CFBundleVersion: '7', CFBundleShortVersionString: '0.1.6' })
-const target = () => ({ ...old(), CFBundleVersion: '8', CFBundleShortVersionString: '0.1.7' })
-const future = () => ({ ...old(), CFBundleVersion: '9', CFBundleShortVersionString: '0.1.8' })
+const previousSilentOverflow = () => ({ ...old(), CFBundleVersion: '8', CFBundleShortVersionString: '0.1.7' })
+const target = () => ({ ...old(), CFBundleVersion: '9', CFBundleShortVersionString: '0.1.8' })
+const future = () => ({ ...old(), CFBundleVersion: '10', CFBundleShortVersionString: '0.1.9' })
 const installerCalls = () => harness.execFile.mock.calls.filter(([file]) => file === 'osascript')
 
 describe('S6-1 installed NinjaMic update ownership', () => {
@@ -72,7 +73,7 @@ describe('S6-1 installed NinjaMic update ownership', () => {
     return result
   }
 
-  it.each([old(), previous(), previousRecovery(), previousFullMixOverwrite(), previousLastContributorOnly(), previousDefaultOutputEligible(), previousLateReaderSilent()])('updates known installed tuple $CFBundleShortVersionString only after explicit confirmation', async installed => {
+  it.each([old(), previous(), previousRecovery(), previousFullMixOverwrite(), previousLastContributorOnly(), previousDefaultOutputEligible(), previousLateReaderSilent(), previousSilentOverflow()])('updates known installed tuple $CFBundleShortVersionString only after explicit confirmation', async installed => {
     harness.installed = installed
     const result = await run()
     expect(harness.dialog).toHaveBeenCalledOnce()
@@ -81,7 +82,7 @@ describe('S6-1 installed NinjaMic update ownership', () => {
     expect(harness.execFile.mock.calls.some(([file]) => file.endsWith('/ninjamic-diagnostics'))).toBe(true)
   })
 
-  it.each([old(), previous(), previousRecovery(), previousFullMixOverwrite(), previousLastContributorOnly(), previousDefaultOutputEligible(), previousLateReaderSilent()])('Later keeps $CFBundleShortVersionString pending without administrator privileges', async installed => {
+  it.each([old(), previous(), previousRecovery(), previousFullMixOverwrite(), previousLastContributorOnly(), previousDefaultOutputEligible(), previousLateReaderSilent(), previousSilentOverflow()])('Later keeps $CFBundleShortVersionString pending without administrator privileges', async installed => {
     harness.installed = installed
     harness.dialog.mockResolvedValue({ response: 1 })
     const result = await run()
@@ -121,7 +122,7 @@ describe('S6-1 installed NinjaMic update ownership', () => {
     expect(installerCalls()).toHaveLength(0)
   })
 
-  it.each([old(), previous(), previousRecovery(), previousFullMixOverwrite(), previousLastContributorOnly(), previousDefaultOutputEligible(), previousLateReaderSilent()])('installer exit zero with stale $CFBundleShortVersionString is not setup success', async installed => {
+  it.each([old(), previous(), previousRecovery(), previousFullMixOverwrite(), previousLastContributorOnly(), previousDefaultOutputEligible(), previousLateReaderSilent(), previousSilentOverflow()])('installer exit zero with stale $CFBundleShortVersionString is not setup success', async installed => {
     harness.installed = installed
     harness.installedAfter = installed
     const result = await run()

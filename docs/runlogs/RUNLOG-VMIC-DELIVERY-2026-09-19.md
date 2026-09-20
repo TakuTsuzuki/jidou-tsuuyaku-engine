@@ -144,3 +144,12 @@ engine: 全 vitest / typecheck 緑(§10)。
 | SIGKILL 後の set 後着 | port: close 後 1.5 s の猶予(`uncertain`)、model: `killed_unsettled` は観測し直し、runtime: `pgrep` で旧 set helper を確認。ghost `killedSetsMayLand` + T54(猶予 0 で RED) |
 | driver 側 | drivers 0.1.8 / build 9(§11) |
 
+## 11. drivers 0.1.8 / build 9(2026-09-20 夕)
+
+監査指摘の driver 側を是正(drivers `b3c8c3f`): 5 本目の書き手は `nmro` で拒否(黙って捨てない)/ `admit_mix`・`update_max` の CAS を 64 回で打ち切り(`admitCasExhausted`)/ `write_in_flight` で Remove が ring.write の完了を待ってから領域を返す(50 ms、超過は `writeInFlightTimeouts` と `nmto`)/ `nmdc` v3(376 B)を名前表で固定し harness と共有 / harness `lease` は output・system scope と別 nonce の busy を検査し、`run-client-lifecycle.sh` は現行ソースをビルドして叩く / `DRIVER_TEST_LOCK` の poison 連鎖を撤去。cargo 57/57、harness 全モード ok、install-policy 4/4。各欠陥は対応テストの 1 行変異で RED(サブエージェント記録)。
+
+engine: 対象を 9/0.1.8 へ(8/0.1.7 は `update`)、`vendor/drivers/NinjaMic.pkg` を drivers `b3c8c3f` から再生成、packaging/identity/update 緑。root COMPATIBILITY を更新。
+
+**導入**: 自動導入(`sudo`)はこのセッションの権限で拒否されたため、配布 app の起動時プロンプト(単一の管理者導入)か、手動
+`sudo bash /Users/taku/自動通訳くん/drivers/mac/scripts/install.sh` で入れる。導入後の実機確認(資格 0/1、`audioSetupHold.test.ts`、逐次 E2E)は導入後に行う。
+

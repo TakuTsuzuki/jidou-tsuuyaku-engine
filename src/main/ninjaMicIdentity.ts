@@ -53,7 +53,10 @@ export function planNinjaMicInstall(input: {
           (input.installed?.build === '6' && input.installed.version === '0.1.5') ||
           // 7/0.1.6 could leave a late-joining reader silent (2026-09-19) and lacks the
           // diagnostics that 0.1.7 adds to prove it.
-          (input.installed?.build === '7' && input.installed.version === '0.1.6')) return 'update'
+          (input.installed?.build === '7' && input.installed.version === '0.1.6') ||
+          // 8/0.1.7 reports a 5th writer context as success while dropping its audio, and
+          // can hand a region over under a live write (audit 2026-09-20; 0.1.8 fixes both).
+          (input.installed?.build === '8' && input.installed.version === '0.1.7')) return 'update'
       return 'block'
     case 'absent':
       return input.fallbackDevicePresent ? 'none' : 'install'
