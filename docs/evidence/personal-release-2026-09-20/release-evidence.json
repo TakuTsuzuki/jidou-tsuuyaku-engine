@@ -1,0 +1,63 @@
+{
+  "artifactType": "PersonalReleaseEvidence",
+  "schemaVersion": 1,
+  "edition": "personal",
+  "version": "0.1.0",
+  "engineCommitSha": "208ad86a6b86445f5478f268a12c821df75f8ada",
+  "engineDirtyTrackedFiles": 3,
+  "app": {
+    "mainExecutableSha256": "6699a791d540c9b0a2e4cc0b7c5fd2315012bc789a675e538cc0304c37a3d6a3",
+    "entitlements": "build/entitlements.mac.plist",
+    "identity": "Developer ID Application: Taku Tsuzuki (VBN3263YRU)",
+    "teamId": "VBN3263YRU",
+    "hardenedRuntime": true,
+    "secureTimestamp": true
+  },
+  "dmg": {
+    "path": "dist/personal/release/jido-tsuyaku-kun-personal-0.1.0-arm64.dmg",
+    "preStapleSha256": "84f190136bdd5dc40c347d6301f204dfe2cd04871c0a01c6b29cacd7008e53b3",
+    "stapledSha256": "3ab79a6f3e93625a43b32bb3e52d3ad2c5fd245fb8b06f95ad0e2dcc1434d3af"
+  },
+  "ninjaMicPkg": {
+    "sha256": "225b215ae6fcb401007315908f7cc790c00936eb9403bedf47cb39d2c667ef4d",
+    "lineage": {
+      "schemaVersion": 2,
+      "artifactId": "NinjaMic.pkg",
+      "sourceRepository": "jidou-tsuuyaku-drivers",
+      "driversCommitSha": "0dae7c2a5154ff9252aa36df05ce5fd3c7c6a4dc",
+      "packageScriptPath": "mac/scripts/release/sign-notarize-local.sh",
+      "packageScriptSha256": "cfad10650a1843cfd427017b1000b09d80d3b75f8b01a8f3d31563c89563fa8e",
+      "packageSha256": "225b215ae6fcb401007315908f7cc790c00936eb9403bedf47cb39d2c667ef4d",
+      "packageSignatureStatus": "developer-id-notarized-stapled",
+      "distributionAllowed": true,
+      "release": {
+        "bundleId": "com.takutsuzuki.ninjamic",
+        "version": "0.1.9",
+        "build": "10"
+      },
+      "notarization": {
+        "submissionId": "71457959-496c-4536-bcd3-9be3ed04925c",
+        "uploadDate": "2026-09-20T08:23:05.670Z"
+      },
+      "evidenceSha256": "771095d344d4e6f911b8ef6b73e863b00bd3964a912a437afc0ef646ace1b664"
+    }
+  },
+  "notarization": {
+    "keychainProfile": "jidotsuyaku-commercial-notary",
+    "dmgSubmissionId": "0f97b80d-ec28-403a-959c-38cab7d230c1",
+    "appSubmissionId": "59432aa3-ad8a-4a0f-a5be-be401dcddbf9",
+    "status": "Accepted",
+    "uploadDate": "2026-09-20T08:52:45.365Z",
+    "issues": null
+  },
+  "gatekeeper": {
+    "dmg": "dist/personal/release/jido-tsuyaku-kun-personal-0.1.0-arm64.dmg: rejected\nsource=Insufficient Context",
+    "app": "/var/folders/8l/31f8kc397n56z4g0sjl9y9k40000gn/T//jido-dmg.40KTAf/自動通訳くん.app: accepted\nsource=Notarized Developer ID\norigin=Developer ID Application: Taku Tsuzuki (VBN3263YRU)"
+  },
+  "host": {
+    "macOS": "26.4",
+    "xcode": "Xcode 26.6 Build version 17F113",
+    "node": "v20.19.3"
+  },
+  "createdAt": "2026-09-20T08:53:56.403477Z"
+}
