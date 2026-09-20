@@ -22,6 +22,8 @@
 | 同時通訳を OFF にしても普通のマイクに戻らず相手に声が届かない / 開始に失敗したのにマイクが仮想マイクのまま / 利用者が選び直したマイクを勝手に戻される | [AP-100](#ap-100) |
 | アプリを使っていないのに既定出力・警告音が NinjaMic になり再生音が消える / 通訳音声が -38 dB で「ほぼ聞こえない」/ Zoom のマイク音量自動調整の後に通訳音声が小さい | [AP-101](#ap-101) |
 | 録音アプリや全二重の会議アプリが仮想マイクを開いた瞬間から通訳音声が 100% 届かなくなる(自己診断と同一プロセスの閉ループは緑) | [AP-102](#ap-102) |
+| Boost 中の同時通訳スイッチが押せる表示なのに、押しても切り替わらない(エラー表示も出ない) | [AP-103](#ap-103) |
+| 通訳を ON にして数分後、観測の期限切れで送出が落ちる / 外部切替後や開始失敗後に NinjaMic の資格(保持者)が残る / quit で戻せなかったマイクが次回起動まで仮想マイクのまま | [AP-104](#ap-104) |
 | Finder起動の配布appだけ「APIキーを保存」が「設定を保存できませんでした」になる / dev・terminal起動では通る | [AP-87](#ap-87) |
 | 会議を開始した瞬間に本体windowが消え、DockとCmd+Tabからもアプリが消える(processは生きている) | [AP-88](#ap-88) |
 | 会議を重ねても用語集に新しい用語が増えない / 最新会議の固有名詞だけ訳に反映されない | [AP-89](#ap-89) |
@@ -2968,4 +2970,70 @@ driver 側に 1 件も無かった。**誰も所有者のいない OS 共有状�
 
 **関連**: S6-8(v8) / [CORE-8](PRINCIPLES.md#core-8) / AP-67(推測修正と実機再発)/ AP-100 / 前設計
 [AUDIO-ROUTE-RECONCILER](design/AUDIO-ROUTE-RECONCILER-2026-09-18.md) 図6・図8(「context 別領域へ移行後は削除」)
+
+## AP-103
+
+### 「押せる」表示と開始ゲートの正本が別で、拒否が一過性 toast に溶けた(押しても切り替わらない同時通訳スイッチ)
+
+**症状**: Boost(クラウド)を ON にして会議を開始し、ヘッダーの同時通訳スイッチを押しても ON にならない。
+スイッチは有効(押せる)表示のままで、エラー表示も残らない(実地 2026-09-20、owner 端末。相手の言語=自分の言語=ja)。
+
+**根因**: `boost_active` の presentation は `simultaneousEnabled: true` を無条件で返し(Boost 稼働の投影)、
+実際の開始可否は main 側の `resolveTranslationFeatureAvailability` が別に判定していた(`same_language_pair` /
+`other_language_missing` / 資格 / quota / NinjaMic 診断の 13 理由)。拒否時は `announceMessage` の一文が
+`toPublicStatusNotice` で汎用 notice(「翻訳・通訳の状態を確認しています」)へ分類され直し、
+`normalizeFailedSimultaneousAttempt` が Boost を維持して `off` を公開するだけなので、利用者には「押したのに何も起きない」
+に見えた。**表示の正本(processingState)とゲートの正本(translationFeatureAvailability)が別で、文言も別表だった。**
+
+**監査で見落とした理由**: (1) ghost / speakSession / Boost 探索はいずれも「route か Speak の結果」までを検査し、
+画面のスイッチ状態まで繋いでいない。(2) 逐次 E2E が `same_language_pair` で止まったとき、実装者(Claude)は
+「harness の設定不足」と判断して相手言語を en に変えて通し、**利用者と同じ設定(ja/ja)で起きる事故そのもの**を
+テスト環境の都合として片付けた。(3) Astra の独立調査も「どのゲートが止めたか」は証拠から確定できず、
+構造(可否表示と実行判定の不一致・失敗の正常 OFF 吸収・通知の意味喪失)だけを確定した。
+
+**対処**(owner 承認の案 A): 開始ゲートの結果 `TranslationFeatureAvailability` を `AppStatus.simultaneousGuard` として
+main が常時公開し(`simultaneousGuardPreview` = 開始時と同じ判定関数)、`processingPresentation(state, language, guard)`
+がスイッチを **無効化して理由文を常時表示**する。理由文は `src/shared/translationGuard.ts` の 1 表から main の announce と
+renderer の注釈が同じ文を引く(`uiText` で全 UI 言語)。`same_language_pair` / `other_language_missing` には
+「相手の言語を選ぶ」button を添え、ヘッダーの相手言語 select へ focus する。処理状態の公開(`BoostRuntime.publish`)と
+言語設定の変更の両方でゲートを再公開する。配線は `simultaneousGuardWiring.test.ts` が静的に固定し、
+`processingState.test.ts` が 13 理由 × ja/en の投影を検査する。
+
+**同性質の箇所**(CORE-0): 逐次通訳(発話ショートカット)は同じゲートを通るが、押下時の announce のみ(表示側の常時注釈は
+無い。ショートカットは画面要素を持たない)。Boost の入場不可理由(S66-1)は既に同じ様式(閉じた判別共用体 → 一文 + action)。
+文字列を作ってから `toPublicStatusNotice` で分類し直す経路は残っており、他の失敗通知でも意味が落ちる可能性がある(未対処、Astra 提案 3)。
+
+**前提**(CORE-0b): 「押せる」は「開始ゲートが通る」の投影でなければならない。動的に決まる失敗(リース取得・helper)は
+事前表示できないので、押下後の失敗は別途 `recovery_required` 等で残す必要がある(未対処、Astra 提案 2)。
+
+**関連**: [S66-10](SPECS.md) / S46-1 / S66-9(AP-99) / [CORE-7](PRINCIPLES.md#core-7) /
+Astra 調査記録 `.local-diagnostics/vmic-20260918/review/astra-incident.log`
+
+## AP-104
+
+### 独立レビュー(Astra)で確認した Route の未回収経路 4 件(成立後の観測期限・保持者の残留・release 済み保持者の再利用・復元失敗後の dispose)
+
+**症状(コード上で再現、実地未発生)**: (1) ON 成立後の 2 秒周期観測が **開始予算の期限(過去)** で発行され、
+helper が `cancel` → `audio_route_helper_killed_unsettled` → fault。長い会議ほど確実に起きる構造だった
+(ghost は status が microtask で即応答するため検出できなかった)。(2) 外部切替のあとの OFF は `clear-journal` だけで終わり、
+保持者に release が送られず資格 1 が残る。`held` が期限に遅れた保持者も `holder=null` で捨てられ、残留したまま次回 ON を
+busy にする。(3) OFF の release 直後の再 ON が `held && !exited` の保持者を再利用し、終了中のリースで set していた。
+(4) quit の OFF が失敗しても `dispose` が release を送るため、保持者の EOF 復元まで失われ、次回起動まで NinjaMic のままになる。
+加えて、周期観測の `invalidate` が時計を進めないため、成立後に奪われても予算判定が働かず、上限 3 回まで自動で奪い返していた
+(S6-8 e「成立後は戦わない」の違反)。
+
+**対処**: 効果ごとの実行期限 `operationWindowMs`(5 s)を予算と分離 / 保持者の release は **観測で物理入力を確認した後の
+`clear-journal`** に一本化(set の応答成功では送らない)/ held を確認できず諦める保持者には必ず release を送る /
+`releaseSent` の保持者は再利用しない / `dispose` は release 無しの stdin close(OFF 済みなら `not-ninja` で終わり、未復元なら
+EOF 復元が働く=main 死亡と同じ経路)/ 周期観測は `invalidate{now}` で時計を進める / 観測に `leaseHeld` を添え、自分のリース無しで
+`active` を名乗らない。ghost 試験台は実装と同じく stdin EOF 検知・2 s renew・`lost`/`restored`/`restore-skipped` を持ち、
+観測遅延 `statusDelayMs` を作れる(T48/T48b/T49/T49b/T50〜T53、各 1 行の変異で RED を確認)。
+
+**残(未対処、Astra P1-5〜P2)**: SIGKILL された set の後着に対する直列化(`oldHelpersSettled` 未供給)/ driver の 4 領域超過
+(`RegionOverflow` が noErr)/ Remove の排水と ring.write の重なり / RT 経路の無上限 CAS retry / 保持者の EOF 後 5 s が
+同期呼び出しを中断しない / `nmdc` の計数が関数復帰後 / Swift `hold` 自体を実行するテストが無い(RA-23/24 は ghost 再実装で
+検査している)。詳細は runlog §9。
+
+**関連**: S6-8(v9) / S6-15(v4) / S6-16 / AP-100 / AP-101 / AP-102 /
+Astra レビュー記録 `.local-diagnostics/vmic-20260918/review/astra-review.log`
 

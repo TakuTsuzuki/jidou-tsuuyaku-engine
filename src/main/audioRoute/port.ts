@@ -24,7 +24,11 @@ export interface RunningEffect {
 
 export interface RoutePort {
   start(effect: Effect, context: { operationId: OperationId; deadline: number }): RunningEffect
-  /** 秩序ある終了(quit / テスト)。保持者に release を送る。復元は行わない(OFF が先に通っている前提) */
+  /**
+   * 秩序ある終了(quit / テスト)。保持者の stdin を **release 無しで閉じる**。
+   * OFF が先に通っていれば保持者は `restore-skipped(not-ninja)` で終わり、
+   * OFF が通らずに終了した場合だけ保持者が EOF 復元を行う(main 死亡と同じ経路。二通り作らない)
+   */
   dispose?(): void
 }
 
@@ -205,7 +209,8 @@ export function createRoutePort(deps: RoutePortDeps): RoutePort {
         return { kind: 'failed-terminal', reason: `audio_route_helper_prepare:${(error as Error).message}` }
       }
       if (cancelled) return { kind: 'failed-terminal', reason: 'audio_route_helper_cancelled_before_spawn' }
-      if (!holder || holder.exited) holder = spawnHolder(effect.restoreUID)
+      // release 済み(終了中)の保持者は再利用しない。新しい有効リースを取ってから set する
+      if (!holder || holder.exited || holder.releaseSent) holder = spawnHolder(effect.restoreUID)
       const active = holder
       let event: HolderEvent
       if (active.held && !active.exited) {
@@ -222,19 +227,17 @@ export function createRoutePort(deps: RoutePortDeps): RoutePort {
         ])
       }
       cancelWait = null
-      if (cancelled) return { kind: 'failed-terminal', reason: 'audio_route_helper_cancelled_before_lease' }
-      if (event === 'busy') {
+      // held を確認できずに開始を諦めるときは、その保持者を必ず回収する。
+      // 期限後に held が届いても、release を受けた保持者はリースを返して終わる(残留しない)
+      const giveUp = (reason: string): Outcome => {
+        abandonHolder(active)
         if (holder === active) holder = null
-        return { kind: 'failed-terminal', reason: 'audio_route_lease_busy' }
+        return { kind: 'failed-terminal', reason }
       }
-      if (event === 'unsupported') {
-        if (holder === active) holder = null
-        return { kind: 'failed-terminal', reason: 'audio_route_driver_outdated' }
-      }
-      if (event !== 'held') {
-        if (holder === active) holder = null
-        return { kind: 'failed-terminal', reason: 'audio_route_lease_unavailable' }
-      }
+      if (cancelled) return giveUp('audio_route_helper_cancelled_before_lease')
+      if (event === 'busy') return giveUp('audio_route_lease_busy')
+      if (event === 'unsupported') return giveUp('audio_route_driver_outdated')
+      if (event !== 'held') return giveUp('audio_route_lease_unavailable')
       setRun = runHelper(['set-default-input', effect.target], deadline, (stdout) => {
         const parsed = JSON.parse(stdout) as { ok?: unknown }
         if (parsed.ok !== true) throw new Error('audio_route_set_rejected')
@@ -252,16 +255,24 @@ export function createRoutePort(deps: RoutePortDeps): RoutePort {
     }
   }
 
-  const releaseHolder = (): void => {
-    if (!holder || holder.exited || holder.releaseSent) return
-    holder.releaseSent = true
-    holder.child.stdin.write('release\n')
-    holder.child.stdin.end()
+  /** 保持者へ release を送り stdin を閉じる。保持者は EOF 復元を行わず、リースを返して終わる */
+  const abandonHolder = (handle: HolderHandle | null): void => {
+    if (!handle || handle.exited || handle.releaseSent) return
+    handle.releaseSent = true
+    handle.child.stdin.write('release\n')
+    handle.child.stdin.end()
   }
+  const releaseHolder = (): void => abandonHolder(holder)
+
+  /** 観測に添える「自分のリースを持っているか」。model はこれが false なら active を名乗らない */
+  const leaseHeld = (): boolean => !!holder && holder.held && !holder.exited && !holder.releaseSent
 
   return {
     dispose() {
-      releaseHolder()
+      // release を送らない。OFF 済みなら保持者は not-ninja で終わり、未復元なら EOF 復元が働く
+      if (!holder || holder.exited || holder.releaseSent) return
+      holder.releaseSent = true
+      holder.child.stdin.end()
     },
     start(effect, context) {
       switch (effect.kind) {
@@ -288,7 +299,7 @@ export function createRoutePort(deps: RoutePortDeps): RoutePort {
           return runHelper(['status'], context.deadline, (stdout) => {
             const parsed: unknown = JSON.parse(stdout)
             if (!isAudioStatus(parsed)) throw new Error('audio_route_status_shape')
-            return { kind: 'observed', status: parsed }
+            return { kind: 'observed', status: parsed, leaseHeld: leaseHeld() }
           })
 
         case 'save-journal':
@@ -307,13 +318,15 @@ export function createRoutePort(deps: RoutePortDeps): RoutePort {
             if (parsed.ok !== true) throw new Error('audio_route_set_rejected')
             return { kind: 'set-terminal' }
           })
-          return {
-            terminal: run.terminal.then((outcome) => { releaseHolder(); return outcome }),
-            cancel: run.cancel
-          }
+          // ここでは release を送らない。復元は**観測で確認してから**(clear-journal で)リースを返す。
+          // set の応答成功は観測ではなく、失敗時に release すると保持者の EOF 復元まで失う(Astra P1-4)
+          return run
         }
 
         case 'clear-journal': {
+          // 区間の終わり。既定入力が既に物理(外部切替後の OFF 等)で restore set が出ない経路でも、
+          // 保持者はここで必ず回収する(release 無しに残ると資格 1 が TTL 更新で残り続ける)
+          releaseHolder()
           // ID が違うなら他区間の責務。消さない
           try {
             const current = parseJournal(readFileSync(deps.journalPath, 'utf8'))

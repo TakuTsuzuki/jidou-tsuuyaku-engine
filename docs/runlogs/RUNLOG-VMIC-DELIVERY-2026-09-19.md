@@ -120,3 +120,17 @@ cycle 100 で読み手 context B が参加し無音 WriteMix + ReadInput を出�
 - drivers `c126233`(0.1.7 / build 8)、engine `8ee4e1d`、root `81a469b` をコミット。同梱 `vendor/drivers/NinjaMic.pkg` を drivers `c126233` から再生成し、`packaging.test.ts` 24/24 緑(engine 全体の RED 0)。
 - Personal 配布 build を `scripts/build-edition.sh` と同じ手順(実コーパス gate は設計上 RED の owner-prototype 扱いで省略)で作成し、Developer ID 署名(未公証)。旧 app は `/Applications/自動通訳くん.app.before-vmic-20260919` へ退避、新 app を `/Applications` へ導入。
 - packaged app に対する逐次 E2E は debug API が packaged では起動しないため実行不能(dev build での 3/3 ✅ が同一コードの根拠)。packaged app の通常起動・driver 現行判定(installer prompt 無し)・同梱 `hold` の動作は下記で確認。
+
+## 9. 独立監査 3 件と是正(2026-09-20)
+
+監査の全文は本文に貼らず、記録の所在だけを置く: テスト監査(Claude subagent)= 会話記録 2026-09-19 18:51、
+Astra 事故調査 = `.local-diagnostics/vmic-20260918/review/astra-incident.log`、Astra 実装レビュー = 同 `astra-review.log`。
+
+| 監査 | 結論(逐語の要点) | 是正 |
+|---|---|---|
+| テスト監査 | RA-23/RA-24 は未強制(`audioSetupHold.test.ts` は存在しない。T43/T44/T48 は ghost 自身の再実装を検査)。保持者の renew 無検査。harness `lease` は output/system を読まない。harness はビルドせず旧成果物を叩く。FFI が `RegionOverflow` を noErr で握り潰す。`nmdc` 内容未検証。ghost と Swift の乖離 11 点 | ghost 保持者に stdin EOF 検知・2 s renew(`renewBroken` で壊せる)・`lost`/`restored`/`restore-skipped` を実装し、`crashMain` は `stdin.end()` を通す(T49b)。設計 §9 の RA-23/24 の根拠を訂正。**未解消**: Swift `hold` 実行テスト、harness `lease` の scope、harness のビルド、`RegionOverflow`、`nmdc` レイアウト、`DRIVER_TEST_LOCK` poison |
+| Astra 事故調査(AP-103) | 原因は「開始失敗で OFF に戻る一方、押せる表示は変わらず、失敗理由も汎用通知に置き換わる」構造。どのゲートが止めたかは証拠から確定不能(owner 設定は ja/ja=`same_language_pair` が最有力) | S66-10(案 A): ゲート結果の常時公開・スイッチ無効化+理由文+「相手の言語を選ぶ」。**未解消**: 押下後の動的失敗を `recovery_required` 等で残す(提案 2)、文字列分類 `toPublicStatusNotice` の意味喪失(提案 3)、UI→IPC→preflight→Speak→表示を通す反例(提案 4) |
+| Astra 実装レビュー(AP-104) | 「現状のまま一般配布する判断には反対」。P0 無し。P1: (1) 成立後の観測が期限切れ予算で発行され fault【再現】(2) OFF/取得失敗で保持者が残る【再現】(3) release 済み保持者の再利用【再現】(4) 復元失敗でも dispose が release【コード確認】(5) SIGKILL 後の set 後着の非直列化 (6) 4 領域超過で音声を黙って捨てる (7) Remove 排水と ring.write の重なり (8) 無上限 CAS。P2: (9) EOF 後 5 s が同期呼び出しを止めない (10)「拒否 0 なら driver 外」は不成立 (11) fake が失敗条件を消す | (1)〜(4)+周期観測の時計+`leaseHeld` を是正(S6-8 v9、T48/T48b/T49〜T53、各変異で RED 確認)。(5)〜(11) は**未解消**(driver 側は再導入を伴うため owner 合図待ち) |
+
+engine: 全 vitest / typecheck 緑(下記 §10 に結果)。
+

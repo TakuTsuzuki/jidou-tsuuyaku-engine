@@ -38,6 +38,12 @@ export type Journal =
 export interface Observation {
   revision: number
   value: AudioStatus | null
+  /**
+   * 観測時点で **自分の保持者が入力リースを持っていたか**。port が観測と同時に報告する。
+   * `false` のときは既定入力が NinjaMic でも成立済みと見なさない(資格は TTL で消え、
+   * 自分のリース無しに `active` を名乗る経路を作らない)。旧 port / 純粋モデル試験では `undefined`。
+   */
+  leaseHeld?: boolean
 }
 
 export type Failure =
@@ -81,7 +87,7 @@ export interface RouteState {
 
 export type Outcome =
   | { kind: 'recovered'; journal: Exclude<Journal, { kind: 'unloaded' }> }
-  | { kind: 'observed'; status: AudioStatus }
+  | { kind: 'observed'; status: AudioStatus; leaseHeld?: boolean }
   | { kind: 'saved' }
   | { kind: 'set-terminal' }
   | { kind: 'cleared' }
@@ -89,7 +95,8 @@ export type Outcome =
 
 export type Event =
   | { kind: 'request'; intent: Intent; now: number; deadline: number }
-  | { kind: 'invalidate' }
+  /** 観測を捨てる。`now` を伴う場合は時計も進める(周期観測で予算の経過を見失わないため) */
+  | { kind: 'invalidate'; now?: number }
   | { kind: 'tick'; now: number }
   | { kind: 'issued'; pending: Pending }
   | { kind: 'terminal'; operationId: OperationId; outcome: Outcome }
@@ -156,7 +163,7 @@ export function reduce(s: RouteState, e: Event): RouteState {
     }
 
     case 'invalidate':
-      return invalidate(s)
+      return invalidate(e.now === undefined ? s : { ...s, budget: { ...s.budget, now: e.now } })
 
     case 'tick': {
       const withNow: RouteState = { ...s, budget: { ...s.budget, now: e.now } }
@@ -202,7 +209,7 @@ export function reduce(s: RouteState, e: Event): RouteState {
         case 'observed':
           // 観測中に要求変更・外部通知があれば古い観測を捨てる
           if (p.revision !== next.observed.revision) return next
-          return { ...next, observed: { ...next.observed, value: o.status } }
+          return { ...next, observed: { ...next.observed, value: o.status, leaseHeld: o.leaseHeld } }
         case 'saved':
           if (p.effect.kind !== 'save-journal') throw new Error('audio_route_outcome_mismatch')
           return { ...next, journal: { kind: 'open', record: p.effect.record } }
@@ -291,8 +298,9 @@ export function derive(s: RouteState, p: Policy): Decision {
   if (!target) return fault('audio_route_no_physical_input')
   if (wantsOn && !ninja) return fault('audio_route_no_ninja_input')
 
-  // 9. 成立済み ON。active 中に開始期限は適用しない
-  if (wantsOn && onNinja && s.journal.kind === 'open') {
+  // 9. 成立済み ON。active 中に開始期限は適用しない。
+  //    ただし自分のリース無し(leaseHeld=false)で NinjaMic が既定でも成立とは呼ばない(資格は消える)
+  if (wantsOn && onNinja && s.journal.kind === 'open' && s.observed.leaseHeld !== false) {
     return result({
       kind: 'active',
       requestId: s.intent.id,

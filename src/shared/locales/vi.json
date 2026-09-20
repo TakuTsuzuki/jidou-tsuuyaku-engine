@@ -898,5 +898,19 @@
   "Transcript export cancelled": "Đã hủy xuất bản ghi lời nói",
   "No destination folder was chosen": "Chưa chọn thư mục lưu",
   "transcript": "bản ghi lời nói",
-  "Cloud minutes are unavailable": "Không dùng được biên bản trên đám mây"
+  "Cloud minutes are unavailable": "Không dùng được biên bản trên đám mây",
+  "Choose the other party's language to use interpretation. Recording and transcription continue.": "Chọn ngôn ngữ của đối phương để dùng phiên dịch. Ghi âm và phiên âm vẫn tiếp tục.",
+  "The two languages are the same, so interpretation is not needed (minutes mode). Recording and transcription continue.": "Hai ngôn ngữ giống nhau nên không cần phiên dịch (chế độ biên bản). Ghi âm và phiên âm vẫn tiếp tục.",
+  "Interpretation for this language pair is not available on the current processing path.": "Phiên dịch cho cặp ngôn ngữ này không khả dụng trên đường xử lý hiện tại.",
+  "Cloud interpretation needs an API key or sign-in. Check Settings.": "Phiên dịch đám mây cần khóa API hoặc đăng nhập. Hãy kiểm tra Cài đặt.",
+  "The cloud allowance is used up. Recording and transcription continue.": "Hạn mức đám mây đã dùng hết. Ghi âm và phiên âm vẫn tiếp tục.",
+  "Check the grace status of the cloud allowance. Recording and transcription continue.": "Hãy kiểm tra trạng thái gia hạn của hạn mức đám mây. Ghi âm và phiên âm vẫn tiếp tục.",
+  "Refreshing the cloud allowance. Recording and transcription continue.": "Đang làm mới hạn mức đám mây. Ghi âm và phiên âm vẫn tiếp tục.",
+  "Interpretation cannot start because the cloud allowance could not be verified. Recording and transcription continue.": "Không thể bắt đầu phiên dịch vì không xác minh được hạn mức đám mây. Ghi âm và phiên âm vẫn tiếp tục.",
+  "Consecutive interpretation cannot start because the NinjaMic output check failed. Recording and transcription continue.": "Không thể bắt đầu phiên dịch nối tiếp vì kiểm tra đầu ra NinjaMic thất bại. Ghi âm và phiên âm vẫn tiếp tục.",
+  "Retry interpretation after the speech model is ready. Recording continues.": "Hãy thử phiên dịch lại sau khi mô hình giọng nói sẵn sàng. Ghi âm vẫn tiếp tục.",
+  "Interpretation cannot start because the language settings could not be read. Recording and transcription continue.": "Không thể bắt đầu phiên dịch vì không đọc được cài đặt ngôn ngữ. Ghi âm và phiên âm vẫn tiếp tục.",
+  "Prepare the on-device translation language data.": "Hãy chuẩn bị dữ liệu ngôn ngữ cho bản dịch trên thiết bị.",
+  "The on-device translation status could not be verified. Check again from Settings.": "Không xác minh được trạng thái bản dịch trên thiết bị. Hãy kiểm tra lại từ Cài đặt.",
+  "Choose the other language": "Chọn ngôn ngữ đối phương"
 }

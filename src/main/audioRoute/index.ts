@@ -42,6 +42,12 @@ export interface RouteDeps {
   activePollMs?: number
   /** 起動回復に許す時間 */
   bootWindowMs?: number
+  /**
+   * 効果 1 つに許す実行時間。開始区間の予算(`budget.deadline`)とは別で、
+   * 成立後の周期観測にも毎回この時間を与える(予算が尽きた後の観測を期限切れで殺さない)。
+   * 省略時は旧挙動(予算の期限をそのまま使う)
+   */
+  operationWindowMs?: number
   setTimer(fn: () => void, ms: number): { cancel(): void }
 }
 
@@ -110,7 +116,8 @@ export function createRoute(deps: RouteDeps): RouteBoundary {
     }
     if (!pending && state.budget.failure === null && state.intent.mode === 'on' &&
       decision.view.kind === 'active' && (deps.activePollMs ?? 0) > 0) {
-      pollTimer = deps.setTimer(() => apply({ kind: 'invalidate' }), deps.activePollMs!)
+      // 周期観測は時計も進める。成立後に奪われたら予算内でも戦わず external_drift を公開する(S6-8 e)
+      pollTimer = deps.setTimer(() => apply({ kind: 'invalidate', now: deps.now() }), deps.activePollMs!)
     }
   }
 
@@ -118,7 +125,10 @@ export function createRoute(deps: RouteDeps): RouteBoundary {
     const effect: Effect | null = decision.effect
     if (!effect || state.pending || disposed) return
     const id = `op-${++sequence}`
-    const deadline = state.budget.deadline
+    // 開始区間の収束は derive が予算で判定する。効果の実行期限は効果ごとに与える
+    const deadline = deps.operationWindowMs === undefined
+      ? state.budget.deadline
+      : deps.now() + deps.operationWindowMs
     const pending = { id, requestId: state.intent.id, revision: state.observed.revision, deadline, overdue: false, effect }
     apply({ kind: 'issued', pending })
     const run = deps.port.start(effect, { operationId: id, deadline })

@@ -198,6 +198,11 @@ async function quitRestoreDefaultInput(): Promise<void> {
   const requestId = `quit-${Date.now()}`
   const deadline = Date.now() + 5_000
   route.request({ kind: 'off', requestId, deadline })
-  await route.settled(requestId, deadline)
+  const result = await route.settled(requestId, deadline)
+  if (result.kind !== 'restored') {
+    // 復元が確認できないまま終了する。dispose は release を送らないので、
+    // 既定入力が NinjaMic のままなら保持者が stdin EOF で restoreUID へ戻す(main 死亡と同じ経路)
+    console.warn(`[audio-route] quit without confirmed restore: ${result.kind}${'reason' in result ? ` ${result.reason}` : ''}`)
+  }
   disposeAudioRoute()
 }

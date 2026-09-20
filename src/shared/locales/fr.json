@@ -898,5 +898,19 @@
   "Transcript export cancelled": "Exportation de la transcription annulée",
   "No destination folder was chosen": "Aucun dossier de destination n’a été choisi",
   "transcript": "transcription",
-  "Cloud minutes are unavailable": "Le compte rendu cloud est indisponible"
+  "Cloud minutes are unavailable": "Le compte rendu cloud est indisponible",
+  "Choose the other party's language to use interpretation. Recording and transcription continue.": "Choisissez la langue de votre interlocuteur pour utiliser l’interprétation. L’enregistrement et la transcription continuent.",
+  "The two languages are the same, so interpretation is not needed (minutes mode). Recording and transcription continue.": "Les deux langues sont identiques : l’interprétation n’est pas nécessaire (mode compte rendu). L’enregistrement et la transcription continuent.",
+  "Interpretation for this language pair is not available on the current processing path.": "L’interprétation pour cette paire de langues n’est pas disponible sur le chemin de traitement actuel.",
+  "Cloud interpretation needs an API key or sign-in. Check Settings.": "L’interprétation cloud nécessite une clé API ou une connexion. Vérifiez les réglages.",
+  "The cloud allowance is used up. Recording and transcription continue.": "Le crédit cloud est épuisé. L’enregistrement et la transcription continuent.",
+  "Check the grace status of the cloud allowance. Recording and transcription continue.": "Vérifiez l’état de grâce du crédit cloud. L’enregistrement et la transcription continuent.",
+  "Refreshing the cloud allowance. Recording and transcription continue.": "Actualisation du crédit cloud. L’enregistrement et la transcription continuent.",
+  "Interpretation cannot start because the cloud allowance could not be verified. Recording and transcription continue.": "L’interprétation ne peut pas démarrer car le crédit cloud n’a pas pu être vérifié. L’enregistrement et la transcription continuent.",
+  "Consecutive interpretation cannot start because the NinjaMic output check failed. Recording and transcription continue.": "L’interprétation consécutive ne peut pas démarrer car la vérification de sortie NinjaMic a échoué. L’enregistrement et la transcription continuent.",
+  "Retry interpretation after the speech model is ready. Recording continues.": "Réessayez l’interprétation une fois le modèle vocal prêt. L’enregistrement continue.",
+  "Interpretation cannot start because the language settings could not be read. Recording and transcription continue.": "L’interprétation ne peut pas démarrer car les réglages de langue n’ont pas pu être lus. L’enregistrement et la transcription continuent.",
+  "Prepare the on-device translation language data.": "Préparez les données linguistiques de la traduction sur l’appareil.",
+  "The on-device translation status could not be verified. Check again from Settings.": "L’état de la traduction sur l’appareil n’a pas pu être vérifié. Revérifiez depuis les réglages.",
+  "Choose the other language": "Choisir l’autre langue"
 }

@@ -52,6 +52,7 @@ export function audioRoute(): RouteBoundary {
     now: () => Date.now(),
     activePollMs: ACTIVE_POLL_MS,
     bootWindowMs: BOOT_WINDOW_MS,
+    operationWindowMs: OPERATION_WINDOW_MS,
     setTimer: (fn, ms) => {
       const timer = setTimeout(fn, ms)
       timer.unref?.()

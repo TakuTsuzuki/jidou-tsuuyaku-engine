@@ -464,8 +464,8 @@ Set 24 B: `u32 version=1 | u32 command(1 acquire / 2 renew / 3 release) | u8[16]
 | RA-20 | アプリ不在時に NinjaMic が既定出力・警告音・既定入力に選ばれない | driver: リース無しで `canBeDefault(input)=0`、output=0、system=0。scope 無視の変異で RED | driver property test(cargo)+ ABI harness(`lease` mode)+ 実機 BT 切断 |
 | RA-21 | 通訳中は既定入力に切り替えられる | driver: acquire 後だけ input=1。app: `set-input(enter)` の前に `held` を観測 | driver property test + `audioRouteGhost.test.ts` |
 | RA-22 | 誰も奪えない・誰でも取れない | driver: active 中の別 nonce acquire は busy、失効後の renew は復活しない、同 nonce は冪等 | driver property test |
-| RA-23 | main が生きている間に保持者は既定入力を変えない | 保持者は EOF からしか `restoring` へ入らない。`release` 後の EOF では変えない | `audioRouteGhost.test.ts` / `audioSetupHold.test.ts` |
-| RA-24 | main が死んだら数秒で生声に戻る | EOF → NinjaMic なら restoreUID へ set → 観測 → release。復元先は restoreUID だけ | `audioRouteGhost.test.ts` / 実機 SIGKILL |
+| RA-23 | main が生きている間に保持者は既定入力を変えない | 保持者は EOF からしか `restoring` へ入らない。`release` 後の EOF では変えない | `audioRouteGhost.test.ts`(T42/T48。ghost の保持者は実装と同じ stdin 契約を持つが、**Swift `hold` 自体は実行していない**=監査 2026-09-20 指摘、未解消)|
+| RA-24 | main が死んだら数秒で生声に戻る | EOF → NinjaMic なら restoreUID へ set → 観測 → release。復元先は restoreUID だけ | `audioRouteGhost.test.ts`(T43/T44/T48b。同上、ghost 再実装に対する検査)/ 実機 SIGKILL(runlog §6) |
 | RA-25 | 保持者が死んだら「送出中」を維持しない | active 中の `observe` が `lease_lost` を返し `fault`。journal は保持 | `audioRouteGhost.test.ts` |
 | RA-26 | 旧 driver では開始しない | `nmil` 不在 → enter 失敗 `audio_route_driver_outdated`。`planNinjaMicInstall(build 6)` は `update` | `audioRouteGhost.test.ts` / `ninjaMicIdentity.test.ts` |
 | RA-27 | 音量・ミュートで通訳音声が消えない | driver: volume/mute control が object model に無い。Read Input に gain を掛けない | driver property test + 実機 `VolumeScalar` 読み |

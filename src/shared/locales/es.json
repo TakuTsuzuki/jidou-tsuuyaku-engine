@@ -898,5 +898,19 @@
   "Transcript export cancelled": "Exportación de la transcripción cancelada",
   "No destination folder was chosen": "No se eligió ninguna carpeta de destino",
   "transcript": "transcripción",
-  "Cloud minutes are unavailable": "Las actas en la nube no están disponibles"
+  "Cloud minutes are unavailable": "Las actas en la nube no están disponibles",
+  "Choose the other party's language to use interpretation. Recording and transcription continue.": "Elige el idioma de la otra persona para usar la interpretación. La grabación y la transcripción continúan.",
+  "The two languages are the same, so interpretation is not needed (minutes mode). Recording and transcription continue.": "Los dos idiomas son iguales, así que no hace falta interpretación (modo de actas). La grabación y la transcripción continúan.",
+  "Interpretation for this language pair is not available on the current processing path.": "La interpretación para esta combinación de idiomas no está disponible en la ruta de procesamiento actual.",
+  "Cloud interpretation needs an API key or sign-in. Check Settings.": "La interpretación en la nube requiere una clave de API o iniciar sesión. Revisa la configuración.",
+  "The cloud allowance is used up. Recording and transcription continue.": "Se ha agotado el saldo de nube. La grabación y la transcripción continúan.",
+  "Check the grace status of the cloud allowance. Recording and transcription continue.": "Comprueba el estado de gracia del saldo de nube. La grabación y la transcripción continúan.",
+  "Refreshing the cloud allowance. Recording and transcription continue.": "Actualizando el saldo de nube. La grabación y la transcripción continúan.",
+  "Interpretation cannot start because the cloud allowance could not be verified. Recording and transcription continue.": "La interpretación no puede iniciarse porque no se pudo verificar el saldo de nube. La grabación y la transcripción continúan.",
+  "Consecutive interpretation cannot start because the NinjaMic output check failed. Recording and transcription continue.": "La interpretación consecutiva no puede iniciarse porque falló la comprobación de salida de NinjaMic. La grabación y la transcripción continúan.",
+  "Retry interpretation after the speech model is ready. Recording continues.": "Reintenta la interpretación cuando el modelo de voz esté listo. La grabación continúa.",
+  "Interpretation cannot start because the language settings could not be read. Recording and transcription continue.": "La interpretación no puede iniciarse porque no se pudo leer la configuración de idioma. La grabación y la transcripción continúan.",
+  "Prepare the on-device translation language data.": "Prepara los datos de idioma de la traducción en el dispositivo.",
+  "The on-device translation status could not be verified. Check again from Settings.": "No se pudo verificar el estado de la traducción en el dispositivo. Vuelve a comprobarlo desde la configuración.",
+  "Choose the other language": "Elegir el otro idioma"
 }

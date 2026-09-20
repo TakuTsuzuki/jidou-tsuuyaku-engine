@@ -2,22 +2,20 @@ import type { LanguagePair } from '@shared/languagePreferences'
 import type { ApplePairReadiness } from '../pipeline/translate/appleMt'
 
 /** Cloud usage lanes. `listen` is Boost without AI voice delivery. */
-export type TranslationFeature = 'listen' | 'simultaneous' | 'consecutive'
-export type TranslationPath = 'local' | 'cloud'
-export type TranslationGuardReason =
-  | 'other_language_missing'
-  | 'same_language_pair'
-  | 'pair_unavailable'
-  | 'credential_missing'
-  | 'quota_exhausted'
-  | 'grace'
-  | 'recovery_pending'
-  | 'quota_unavailable'
-  | 'ninjamic_unavailable'
-  | 'model_missing'
-  | 'preferences_unreadable'
-  | 'local_language_download_required'
-  | 'local_language_status_unknown'
+export type {
+  TranslationFeature,
+  TranslationPath,
+  TranslationGuardReason,
+  TranslationGuardAction,
+  TranslationFeatureAvailability
+} from '@shared/translationGuard'
+import type {
+  TranslationFeature,
+  TranslationPath,
+  TranslationGuardReason,
+  TranslationGuardAction,
+  TranslationFeatureAvailability
+} from '@shared/translationGuard'
 
 export type QuotaState =
   | { readonly kind: 'available' }
@@ -41,28 +39,6 @@ export interface TranslationFeatureContext {
   readonly appleSpeechReady?: boolean
   readonly preferencesReadable: boolean
 }
-
-type TranslationGuardAction =
-  | 'select_other_language'
-  | 'switch_path_or_language'
-  | 'configure_api_key'
-  | 'open_billing'
-  | 'show_grace'
-  | 'show_recovery_spinner'
-  | 'suggest_local_fallback'
-  | 'rerun_ninjamic_diagnostics'
-  | 'download_model'
-  | 'repair_preferences'
-  | 'download_local_language'
-  | 'retry_local_language_check'
-
-export type TranslationFeatureAvailability =
-  | { readonly available: true }
-  | {
-      readonly available: false
-      readonly reason: TranslationGuardReason
-      readonly action: TranslationGuardAction
-    }
 
 const unavailable = (
   reason: TranslationGuardReason,

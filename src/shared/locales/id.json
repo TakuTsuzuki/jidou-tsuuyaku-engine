@@ -898,5 +898,19 @@
   "Transcript export cancelled": "Ekspor transkrip dibatalkan",
   "No destination folder was chosen": "Tidak ada folder tujuan yang dipilih",
   "transcript": "transkrip",
-  "Cloud minutes are unavailable": "Notulen cloud tidak tersedia"
+  "Cloud minutes are unavailable": "Notulen cloud tidak tersedia",
+  "Choose the other party's language to use interpretation. Recording and transcription continue.": "Pilih bahasa lawan bicara untuk menggunakan interpretasi. Perekaman dan transkripsi tetap berjalan.",
+  "The two languages are the same, so interpretation is not needed (minutes mode). Recording and transcription continue.": "Kedua bahasa sama, jadi interpretasi tidak diperlukan (mode notulen). Perekaman dan transkripsi tetap berjalan.",
+  "Interpretation for this language pair is not available on the current processing path.": "Interpretasi untuk pasangan bahasa ini tidak tersedia pada jalur pemrosesan saat ini.",
+  "Cloud interpretation needs an API key or sign-in. Check Settings.": "Interpretasi cloud memerlukan kunci API atau login. Periksa Pengaturan.",
+  "The cloud allowance is used up. Recording and transcription continue.": "Kuota cloud telah habis. Perekaman dan transkripsi tetap berjalan.",
+  "Check the grace status of the cloud allowance. Recording and transcription continue.": "Periksa status tenggang kuota cloud. Perekaman dan transkripsi tetap berjalan.",
+  "Refreshing the cloud allowance. Recording and transcription continue.": "Memperbarui kuota cloud. Perekaman dan transkripsi tetap berjalan.",
+  "Interpretation cannot start because the cloud allowance could not be verified. Recording and transcription continue.": "Interpretasi tidak dapat dimulai karena kuota cloud tidak dapat diverifikasi. Perekaman dan transkripsi tetap berjalan.",
+  "Consecutive interpretation cannot start because the NinjaMic output check failed. Recording and transcription continue.": "Interpretasi konsekutif tidak dapat dimulai karena pemeriksaan keluaran NinjaMic gagal. Perekaman dan transkripsi tetap berjalan.",
+  "Retry interpretation after the speech model is ready. Recording continues.": "Coba interpretasi lagi setelah model suara siap. Perekaman tetap berjalan.",
+  "Interpretation cannot start because the language settings could not be read. Recording and transcription continue.": "Interpretasi tidak dapat dimulai karena pengaturan bahasa tidak dapat dibaca. Perekaman dan transkripsi tetap berjalan.",
+  "Prepare the on-device translation language data.": "Siapkan data bahasa untuk terjemahan di perangkat.",
+  "The on-device translation status could not be verified. Check again from Settings.": "Status terjemahan di perangkat tidak dapat diverifikasi. Periksa lagi dari Pengaturan.",
+  "Choose the other language": "Pilih bahasa lawan bicara"
 }

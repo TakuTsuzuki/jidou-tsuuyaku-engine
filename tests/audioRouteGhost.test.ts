@@ -57,6 +57,7 @@ const newRoute = (): RouteBoundary =>
     },
     now: () => ghost.now,
     activePollMs: 2_000,
+    operationWindowMs: OP_WINDOW_MS,
     setTimer: (fn, ms) => {
       const timer = setTimeout(fn, ms)
       return { cancel: () => clearTimeout(timer) }
@@ -510,19 +511,111 @@ describe('4 入力資格リース / 保持者', () => {
     expect(ghost.operations).toHaveLength(0)
   })
 
-  it('T48 秩序ある dispose は保持者へ release を送り、保持者は復元しない(RA-23)', async () => {
+  it('T48 OFF 済みの dispose は保持者を release 無しで閉じ、保持者は not-ninja で復元せず終わる(RA-23)', async () => {
     await enter()
+    await exit()
     await ghost.advance(10)
-    expect(ghost.onVirtualMic()).toBe(true)
+    const before = ghost.inputHistory.length
     route.dispose()
     await ghost.advance(10)
     const holder = ghost.holders.at(-1)!
-    expect(holder.releaseSent).toBe(true)
     expect(holder.exited).toBe(true)
-    // release 後は EOF が来ても復元しない。既定入力は次回起動の journal 回収に委ねる
-    holder.eof()
-    expect(ghost.inputHistory.some((e) => e.by === 'holder-restore')).toBe(false)
+    expect(ghost.lease.nonce).toBeNull()
+    expect(ghost.inputHistory).toHaveLength(before) // 既定入力に触っていない
+    expect(ghost.onPhysicalInput()).toBe(true)
+  })
+
+  it('T48b 復元未確認のまま dispose(quit の OFF 失敗)したら、保持者の EOF 復元が生声を戻す(Astra P1-4)', async () => {
+    await enter()
+    await ghost.advance(10)
     expect(ghost.onVirtualMic()).toBe(true)
-    expect(ghost.journalFile).not.toBeNull()
+    ghost.planNextSet({ appliesAfterMs: null, reportOk: false }) // quit の restore set が成立せず失敗する
+    void startExit()
+    await ghost.advance(60)
+    expect(ghost.onVirtualMic()).toBe(true) // Route は戻せなかった
+    route.dispose() // release を送らない。OFF が通っていないので EOF 復元に委ねる
+    await ghost.advance(10)
+    expect(ghost.inputHistory.at(-1)).toMatchObject({ uid: PHYSICAL.uid, by: 'holder-restore' })
+    expect(ghost.onPhysicalInput()).toBe(true)
+    expect(ghost.lease.nonce).toBeNull()
+  })
+
+  it('T49 成立後の周期観測は開始予算の期限で殺されない(Astra P1-1)', async () => {
+    ghost.statusDelayMs = 20 // 観測は即答しない(実 helper と同じく時間がかかる)
+    const views: string[] = []
+    route.subscribe((view) => views.push(view.kind))
+    await enter()
+    expect(toldReady()).toBe(true)
+    // ON の予算(OP_WINDOW_MS=300)を大きく超えて使い続ける。2 s 周期の観測が何度も走る。
+    // 試験台の時計は「進める前に now を目標へ置く」ので、timer 発火中の遅延応答は
+    // 目標時刻基準になる。観測遅延と同じ刻みで進めて、helper の応答を timer と同じ時間軸に置く
+    for (let i = 0; i < 600; i++) await ghost.advance(20)
+    expect(ghost.log.filter((l) => l.kind === 'observe').length).toBeGreaterThanOrEqual(6)
+    expect(ghost.log.some((l) => l.detail === 'status killed')).toBe(false)
+    expect(views.filter((kind) => kind === 'fault' || kind === 'uncertain')).toEqual([])
+    expect(views.at(-1)).toBe('active')
+    expect(ghost.onVirtualMic()).toBe(true)
+  })
+
+  it('T49b 保持者は renew し続けるので、長時間の ON でも資格が失効しない', async () => {
+    await enter()
+    await ghost.advance(30_000) // TTL 10 s の 3 倍
+    expect(ghost.eligibilityInput()).toBe(true)
+    expect(route.snapshot()).toMatchObject({ kind: 'active' })
+  })
+
+  it('T50 外部切替のあとの OFF(clear-journal だけの経路)でも保持者を回収する(Astra P1-2①)', async () => {
+    await enter()
+    ghost.externalWrite(PHYSICAL.uid, 'user-system-settings')
+    await ghost.advance(2_100) // 周期観測が奪取に気づく。成立後は戦わない(S6-8 e)
+    expect(route.snapshot()).toEqual({ kind: 'fault', reason: 'audio_route_external_drift' })
+    expect(ghost.operations.filter((op) => op.target === NINJA.uid)).toHaveLength(1)
+    await exit()
+    await ghost.advance(20)
+    expect(toldRestored()).toBe(true)
+    expect(ghost.operations.filter((op) => op.target === PHYSICAL.uid)).toHaveLength(0) // 復元 set は出ない
+    expect(ghost.lease.nonce).toBeNull() // それでもリースは返っている
+    expect(ghost.holders.every((holder) => holder.exited)).toBe(true)
+  })
+
+  it('T51 held が期限に間に合わなかった保持者は残留せず、次の ON は busy にならない(Astra P1-2②)', async () => {
+    ghost.holdDelayMs = 400 // 予算 300 ms より遅く held が来る
+    await enter(350)
+    expect(toldReady()).toBe(false)
+    await ghost.advance(100) // 遅れて held が届く
+    await exit()
+    await ghost.advance(20)
+    expect(ghost.holders[0]!.exited).toBe(true)
+    expect(ghost.lease.nonce).toBeNull()
+    ghost.holdDelayMs = 1
+    await enter()
+    expect(toldReady()).toBe(true)
+    expect(ghost.onVirtualMic()).toBe(true)
+  })
+
+  it('T52 OFF の release 直後の再 ON は、終了中の保持者を再利用せず新しいリースで成立する(Astra P1-3)', async () => {
+    await enter()
+    void startExit()
+    await ghost.advance(5) // restore set が終わり release を送った直後(保持者の close 前)
+    void startEnter()
+    await ghost.advance(60)
+    expect(ghost.holders).toHaveLength(2)
+    expect(toldReady()).toBe(true)
+    expect(ghost.onVirtualMic()).toBe(true)
+    expect(ghost.eligibilityInput()).toBe(true)
+    expect(ghost.lease.nonce).toBe('holder-2')
+  })
+
+  it('T53 自分のリース無しに NinjaMic が既定でも active を名乗らず、リースを取ってから成立する', async () => {
+    // 前回 main が journal を残して死に、保持者も復元できなかった(既定入力は NinjaMic のまま)
+    ghost.journalFile = JSON.stringify({ version: 1, id: 'old', restoreUID: PHYSICAL.uid, restoreName: PHYSICAL.name })
+    ghost.externalWrite(NINJA.uid, 'leftover')
+    route.dispose()
+    route = newRoute()
+    void startEnter() // 起動回復が終わる前に ON 要求
+    await ghost.advance(60)
+    expect(toldReady()).toBe(true)
+    expect(ghost.holders.some((holder) => holder.held)).toBe(true)
+    expect(ghost.eligibilityInput()).toBe(true)
   })
 })

@@ -4,6 +4,8 @@
  * ここでは合法状態を literal に与えて、表示が root 状態モデル §7 の表どおりかだけを見る。
  */
 import { describe, expect, it } from 'vitest'
+import { TRANSLATION_GUARD_REASONS, translationGuardText } from '../src/shared/translationGuard'
+import { resolveTranslationFeatureAvailability } from '../src/main/language/translationFeatureAvailability'
 import {
   IDLE_LOCAL_LANES,
   localProcessing,
@@ -80,5 +82,47 @@ describe('S61 処理状態の投影(root §7)', () => {
     expect(view.boostPressed).toBe(true)
     expect(view.boostBusy).toBe(false)
     expect(view.boostAction).toBe('leave')
+  })
+})
+
+describe('AP-103: 同時通訳スイッチの有効表示は開始ゲートと同じ正本から導く', () => {
+  const active: MeetingProcessingState = {
+    kind: 'boost_active', scope: { generation: 3, meetingId: 'm' }, meeting: 'active',
+    lanes: { remoteStt: 'cloud', myStt: 'cloud', translation: 'cloud', minutes: 'cloud' },
+    simultaneous: 'off', intentId: 'i', allowance: { remainingSeconds: null }
+  } as MeetingProcessingState
+
+  it('ゲートが未計算なら Boost 状態だけで決まる(起動直後の一瞬)', () => {
+    expect(processingPresentation(active).simultaneousEnabled).toBe(true)
+  })
+
+  it('ゲートが available なら押せる', () => {
+    const view = processingPresentation(active, 'ja', { available: true })
+    expect(view.simultaneousEnabled).toBe(true)
+    expect(view.simultaneousReason).toBeNull()
+  })
+
+  it.each(TRANSLATION_GUARD_REASONS)('ゲートが %s で拒否する間はスイッチを無効にし、注釈に同じ文言を出す', (reason) => {
+    const guard = { available: false as const, reason, action: 'select_other_language' as const }
+    for (const language of ['ja', 'en'] as const) {
+      const view = processingPresentation(active, language, guard)
+      expect(view.simultaneousVisible).toBe(true)
+      expect(view.simultaneousEnabled).toBe(false)
+      expect(view.simultaneousReason).toBe(translationGuardText(reason, language))
+      expect(view.simultaneousReason).not.toBe('')
+    }
+  })
+
+  it('実地 2026-09-20: 自分=ja/相手=ja のとき同時通訳は「押せない + 相手の言語を選ぶ」と分かる', () => {
+    const guard = resolveTranslationFeatureAvailability('simultaneous', { selfLanguage: 'ja', otherLanguage: 'ja' }, {
+      hasPairCapability: true, path: 'cloud', localPairReadiness: 'installed', hasCredential: true,
+      quotaState: { kind: 'available' }, ninjaMic: { device: 'ready', selfTest: 'ok' }, appleSpeechReady: true,
+      preferencesReadable: true
+    })
+    expect(guard).toEqual({ available: false, reason: 'same_language_pair', action: 'select_other_language' })
+    const view = processingPresentation(active, 'ja', guard)
+    expect(view.simultaneousEnabled).toBe(false)
+    expect(view.simultaneousGuardAction).toBe('select_other_language')
+    expect(view.simultaneousReason).toContain('相手の言語と自分の言語が同じ')
   })
 })

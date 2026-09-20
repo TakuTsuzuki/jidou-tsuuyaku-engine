@@ -95,6 +95,12 @@ export class Ghost {
   holders: GhostHolder[] = []
   holdBehavior: 'held' | 'busy' | 'unsupported' | 'failed' = 'held'
   holdDelayMs = 1
+  /** 観測(status)helper の応答遅延。0 なら microtask で即応答(旧挙動) */
+  statusDelayMs = 0
+  /** 実装と同じ: 保持者は 2 s ごとに renew し、TTL は 10 s */
+  readonly leaseTtlMs = 10_000
+  readonly leaseRenewMs = 2_000
+  pendingStatus: Array<{ at: number; fire: () => void }> = []
   private setQueue: NextSetBehavior[] = []
   private nextId = 1
 
@@ -160,12 +166,18 @@ export class Ghost {
     }
     for (const holder of this.holders) {
       if (!holder.acquired && !holder.exited && (next === null || holder.acquireAt < next)) next = holder.acquireAt
+      const renew = holder.nextRenewAt()
+      if (renew !== null && (next === null || renew < next)) next = renew
     }
+    for (const status of this.pendingStatus) if (next === null || status.at < next) next = status.at
     return next
   }
 
   private fireDue(): void {
     for (const holder of this.holders) holder.fireDue()
+    const due = this.pendingStatus.filter((status) => status.at <= this.now)
+    this.pendingStatus = this.pendingStatus.filter((status) => status.at > this.now)
+    for (const status of due) status.fire()
     for (const op of this.operations) {
       if (!op.applied && op.appliesAt !== null && op.appliesAt <= this.now) {
         op.applied = true
@@ -229,7 +241,8 @@ export class Ghost {
   /** main プロセスの異常終了。journal と生存 helper は残り、timer は消える */
   crashMain(): void {
     this.log.push({ at: this.now, kind: 'external-write', detail: 'main crashed' })
-    for (const holder of this.holders) holder.eof()
+    // main が死ぬと保持者の stdin の書込み端が閉じる(eof() を直接呼ばない。実装の EOF 検知を通す)
+    for (const holder of this.holders) if (!holder.exited) holder.stdin.end()
     vi.clearAllTimers()
   }
 
@@ -275,6 +288,11 @@ export class GhostHolder extends EventEmitter {
   private readonly nonce: string
   readonly acquireAt: number
   acquired = false
+  /** 実装と同じく stdin は 1 行だけ読む。release 以外(EOF 含む)は EOF 扱い */
+  private stdinDecided = false
+  private lastRenewAt: number | null = null
+  /** renew を止める(実装の renew ループが壊れた状態を作る) */
+  renewBroken = false
 
   constructor(readonly ghost: Ghost, readonly restoreUID: UID) {
     super()
@@ -287,8 +305,17 @@ export class GhostHolder extends EventEmitter {
         const at = this.input.indexOf('\n')
         const line = this.input.slice(0, at)
         this.input = this.input.slice(at + 1)
+        if (this.stdinDecided) continue
+        this.stdinDecided = true
         if (line === 'release') this.release()
+        else this.eof()
       }
+    })
+    // 書込み端が閉じた = 実装の readLine() が nil を返す = EOF 復元経路
+    this.stdin.on('end', () => {
+      if (this.stdinDecided) return
+      this.stdinDecided = true
+      this.eof()
     })
   }
 
@@ -297,6 +324,25 @@ export class GhostHolder extends EventEmitter {
       this.acquired = true
       this.acquire()
     }
+    const renew = this.nextRenewAt()
+    if (renew !== null && renew <= this.ghost.now) this.renew()
+  }
+
+  /** 次に renew する時刻。held 中だけ */
+  nextRenewAt(): number | null {
+    if (!this.held || this.exited || this.releaseSent || this.renewBroken || this.lastRenewAt === null) return null
+    return this.lastRenewAt + this.ghost.leaseRenewMs
+  }
+
+  private renew(): void {
+    this.lastRenewAt = this.ghost.now
+    if (this.ghost.lease.nonce !== this.nonce || (this.ghost.lease.expiresAt ?? 0) <= this.ghost.now) {
+      // 実装: renew 失敗 → lost(リースは返さない)、exit 3
+      this.event('lost')
+      this.close(3)
+      return
+    }
+    this.ghost.lease = { nonce: this.nonce, expiresAt: this.ghost.now + this.ghost.leaseTtlMs }
   }
 
   private event(event: string, extra: Record<string, unknown> = {}): void {
@@ -311,7 +357,8 @@ export class GhostHolder extends EventEmitter {
     if (behavior === 'failed') { this.event('failed', { reason: 'synthetic' }); this.close(2); return }
     if (behavior === 'busy' || this.ghost.eligibilityInput()) { this.event('busy'); this.close(2); return }
     this.held = true
-    this.ghost.lease = { nonce: this.nonce, expiresAt: this.ghost.now + 10_000 }
+    this.ghost.lease = { nonce: this.nonce, expiresAt: this.ghost.now + this.ghost.leaseTtlMs }
+    this.lastRenewAt = this.ghost.now
     this.event('held')
   }
 
@@ -323,14 +370,22 @@ export class GhostHolder extends EventEmitter {
     this.close(0)
   }
 
+  /** 実装の EOF 経路: 既定入力が NinjaMic のときだけ restoreUID へ戻し、必ずリースを返す */
   eof(): void {
     if (this.exited || this.releaseSent) return
-    if (this.ghost.defaultInput === NINJA.uid) {
-      const restore = this.ghost.devices.find((device) => device.uid === this.restoreUID && device.inputs > 0)
-      if (restore) this.ghost.externalWrite(restore.uid, 'holder-restore')
+    this.releaseSent = true // 以後の release 行は無視(実装は 1 行しか読まない)
+    const done = (event: string, extra: Record<string, unknown> = {}): void => {
+      if (this.ghost.lease.nonce === this.nonce) this.ghost.lease = { nonce: null, expiresAt: null }
+      this.event(event, extra)
+      this.close(0)
     }
-    if (this.ghost.lease.nonce === this.nonce) this.ghost.lease = { nonce: null, expiresAt: null }
-    this.close(0)
+    if (this.ghost.defaultInput !== NINJA.uid) return done('restore-skipped', { reason: 'not-ninja' })
+    const restore = this.ghost.devices.find((device) => device.uid === this.restoreUID)
+    if (!restore) return done('restore-skipped', { reason: 'restore-missing' })
+    if (restore.inputs <= 0) return done('restore-skipped', { reason: 'restore-not-input' })
+    this.ghost.externalWrite(restore.uid, 'holder-restore')
+    if (this.ghost.defaultInput !== restore.uid) return done('restore-skipped', { reason: 'restore-failed' })
+    done('restored', { input: restore.uid })
   }
 
   crash(): void {
@@ -396,11 +451,30 @@ export function ghostExecFile(get: () => Ghost) {
     }
     const [command] = args
     if (command === 'status') {
-      return readOnly(() => {
+      const respond = (): void => {
+        if (child.killed) return
         ghost.log.push({ at: ghost.now, kind: 'observe', detail: `defaultInput=${ghost.defaultInput}` })
-        if (ghost.observeFails) return callback(new Error('ghost: observation failed'))
-        done(ghost.statusJson())
-      })
+        if (ghost.observeFails) callback(new Error('ghost: observation failed'))
+        else done(ghost.statusJson())
+        child.emit('close', 0)
+      }
+      if (ghost.statusDelayMs <= 0) return readOnly(respond)
+      // 遅延応答。SIGKILL されたら応答せずプロセスだけ終わる(実装は killed_unsettled を返す)
+      const originalKill = child.kill.bind(child)
+      child.kill = (): boolean => {
+        const first = !child.killed
+        originalKill()
+        if (first) {
+          ghost.log.push({ at: ghost.now, kind: 'observe', detail: 'status killed' })
+          queueMicrotask(() => {
+            callback(Object.assign(new Error('ghost: killed'), { killed: true, signal: 'SIGKILL' }))
+            child.emit('close', null, 'SIGKILL')
+          })
+        }
+        return true
+      }
+      ghost.pendingStatus.push({ at: ghost.now + ghost.statusDelayMs, fire: () => respond() })
+      return child
     }
     if (command === 'running') return readOnly(() => done(JSON.stringify({ ok: true, running: ghost.onVirtualMic() })))
     if (command === 'input-readers') return readOnly(() => done(JSON.stringify({ ok: true, readers: 0, pids: [] })))

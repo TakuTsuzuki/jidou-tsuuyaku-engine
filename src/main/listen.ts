@@ -3073,6 +3073,13 @@ export class ListenPipeline {
     this.sendStatus({ processingState })
   }
 
+  /** AP-103: 同時通訳の開始ゲートの現在値。スイッチの有効表示はこれと processingState の両方から導く */
+  setSimultaneousGuard(simultaneousGuard: import('@shared/translationGuard').TranslationFeatureAvailability): void {
+    const current = this.status.simultaneousGuard
+    if (current && JSON.stringify(current) === JSON.stringify(simultaneousGuard)) return
+    this.sendStatus({ simultaneousGuard })
+  }
+
   /**
    * S31-1: 通訳キーのグローバル監視が生きているかを通知する。
    * falseならrendererはキーバッジを実効フォールバック(⌥Space)へ倒す

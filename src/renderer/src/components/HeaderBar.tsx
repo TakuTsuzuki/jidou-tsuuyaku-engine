@@ -20,6 +20,13 @@ import { processingPresentation, type BoostAction } from '@shared/processingStat
  *   アプリ名はOSタイトルバーが表示するためツールバーには置かない
  * - パネルトグルは非表示中のみここに出る(表示中は各パネル自身の中=S26-5v3)
  */
+/** AP-103: 相手言語の select は HeaderLanguageControls が id を付けて公開する */
+export const OTHER_LANGUAGE_SELECT_ID = 'header-other-language'
+const focusOtherLanguageSelect = (): void => {
+  const select = document.getElementById(OTHER_LANGUAGE_SELECT_ID)
+  if (select instanceof HTMLSelectElement) { select.focus(); select.showPicker?.() }
+}
+
 export function HeaderBar({
   status,
   speakPhase,
@@ -79,7 +86,7 @@ export function HeaderBar({
   // S72-6: 停止中に開いているノートがあれば、開始は「再開」になり「新しいノート」を隣に出す
   const resumable = !listening && !!status?.note
   const processing = status
-    ? processingPresentation(status.processingState, uiLanguage.language)
+    ? processingPresentation(status.processingState, uiLanguage.language, status.simultaneousGuard)
     : null
 
   return (
@@ -157,6 +164,15 @@ export function HeaderBar({
           />
           <span className="simultaneous-switch-track" aria-hidden="true"><span /></span>
         </label>
+      )}
+      {/* AP-103: 押せない理由は hover ではなく常時見せる。言語ペア由来なら相手言語の選択へ 1 クリックで飛ぶ */}
+      {processing?.simultaneousVisible && !processing.simultaneousEnabled && processing.simultaneousReason && listening && (
+        <span className="simultaneous-guard" role="note">
+          <span>{processing.simultaneousReason}</span>
+          {processing.simultaneousGuardAction === 'select_other_language' && (
+            <button type="button" onClick={focusOtherLanguageSelect}>{t('相手の言語を選ぶ', 'Choose the other language')}</button>
+          )}
+        </span>
       )}
       <HeaderLanguageControls />
 

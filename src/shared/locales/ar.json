@@ -898,5 +898,19 @@
   "Transcript export cancelled": "تم إلغاء تصدير سجل الكلام",
   "No destination folder was chosen": "لم يتم اختيار مجلد الوجهة",
   "transcript": "سجل الكلام",
-  "Cloud minutes are unavailable": "محضر الاجتماع السحابي غير متاح"
+  "Cloud minutes are unavailable": "محضر الاجتماع السحابي غير متاح",
+  "Choose the other party's language to use interpretation. Recording and transcription continue.": "اختر لغة الطرف الآخر لاستخدام الترجمة الفورية. يستمر التسجيل والتفريغ النصي.",
+  "The two languages are the same, so interpretation is not needed (minutes mode). Recording and transcription continue.": "اللغتان متطابقتان، لذا لا حاجة إلى الترجمة الفورية (وضع المحضر). يستمر التسجيل والتفريغ النصي.",
+  "Interpretation for this language pair is not available on the current processing path.": "الترجمة الفورية لهذا الزوج من اللغات غير متاحة في مسار المعالجة الحالي.",
+  "Cloud interpretation needs an API key or sign-in. Check Settings.": "تتطلب الترجمة الفورية السحابية مفتاح API أو تسجيل الدخول. تحقق من الإعدادات.",
+  "The cloud allowance is used up. Recording and transcription continue.": "نفد رصيد السحابة. يستمر التسجيل والتفريغ النصي.",
+  "Check the grace status of the cloud allowance. Recording and transcription continue.": "تحقق من حالة فترة السماح لرصيد السحابة. يستمر التسجيل والتفريغ النصي.",
+  "Refreshing the cloud allowance. Recording and transcription continue.": "جارٍ تحديث رصيد السحابة. يستمر التسجيل والتفريغ النصي.",
+  "Interpretation cannot start because the cloud allowance could not be verified. Recording and transcription continue.": "تعذر بدء الترجمة الفورية لأنه لم يتم التحقق من رصيد السحابة. يستمر التسجيل والتفريغ النصي.",
+  "Consecutive interpretation cannot start because the NinjaMic output check failed. Recording and transcription continue.": "تعذر بدء الترجمة التتابعية لأن فحص إخراج NinjaMic فشل. يستمر التسجيل والتفريغ النصي.",
+  "Retry interpretation after the speech model is ready. Recording continues.": "أعد محاولة الترجمة الفورية بعد جاهزية نموذج الصوت. يستمر التسجيل.",
+  "Interpretation cannot start because the language settings could not be read. Recording and transcription continue.": "تعذر بدء الترجمة الفورية لأنه لم يمكن قراءة إعدادات اللغة. يستمر التسجيل والتفريغ النصي.",
+  "Prepare the on-device translation language data.": "جهّز بيانات لغة الترجمة على الجهاز.",
+  "The on-device translation status could not be verified. Check again from Settings.": "تعذر التحقق من حالة الترجمة على الجهاز. تحقق مجددًا من الإعدادات.",
+  "Choose the other language": "اختيار اللغة الأخرى"
 }

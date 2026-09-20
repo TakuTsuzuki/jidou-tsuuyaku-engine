@@ -898,5 +898,19 @@
   "Transcript export cancelled": "발화 기록 내보내기를 취소했습니다",
   "No destination folder was chosen": "저장할 폴더를 선택하지 않았습니다",
   "transcript": "발화기록",
-  "Cloud minutes are unavailable": "클라우드 회의록을 사용할 수 없습니다"
+  "Cloud minutes are unavailable": "클라우드 회의록을 사용할 수 없습니다",
+  "Choose the other party's language to use interpretation. Recording and transcription continue.": "상대방의 언어를 선택하면 통역을 사용할 수 있습니다. 녹음과 받아쓰기는 계속됩니다.",
+  "The two languages are the same, so interpretation is not needed (minutes mode). Recording and transcription continue.": "두 언어가 같아 통역이 필요하지 않습니다(회의록 모드). 녹음과 받아쓰기는 계속됩니다.",
+  "Interpretation for this language pair is not available on the current processing path.": "이 언어 조합의 통역은 현재 처리 경로에서 사용할 수 없습니다.",
+  "Cloud interpretation needs an API key or sign-in. Check Settings.": "클라우드 통역에는 API 키 또는 로그인이 필요합니다. 설정을 확인하세요.",
+  "The cloud allowance is used up. Recording and transcription continue.": "클라우드 이용 한도를 모두 사용했습니다. 녹음과 받아쓰기는 계속됩니다.",
+  "Check the grace status of the cloud allowance. Recording and transcription continue.": "클라우드 이용 한도의 유예 상태를 확인하세요. 녹음과 받아쓰기는 계속됩니다.",
+  "Refreshing the cloud allowance. Recording and transcription continue.": "클라우드 이용 한도를 갱신하고 있습니다. 녹음과 받아쓰기는 계속됩니다.",
+  "Interpretation cannot start because the cloud allowance could not be verified. Recording and transcription continue.": "클라우드 이용 한도를 확인할 수 없어 통역을 시작할 수 없습니다. 녹음과 받아쓰기는 계속됩니다.",
+  "Consecutive interpretation cannot start because the NinjaMic output check failed. Recording and transcription continue.": "NinjaMic 출력 점검에 실패해 순차 통역을 시작할 수 없습니다. 녹음과 받아쓰기는 계속됩니다.",
+  "Retry interpretation after the speech model is ready. Recording continues.": "음성 모델 준비가 끝난 뒤 통역을 다시 시도하세요. 녹음은 계속됩니다.",
+  "Interpretation cannot start because the language settings could not be read. Recording and transcription continue.": "언어 설정을 읽을 수 없어 통역을 시작할 수 없습니다. 녹음과 받아쓰기는 계속됩니다.",
+  "Prepare the on-device translation language data.": "기기 내 번역의 언어 데이터를 준비하세요.",
+  "The on-device translation status could not be verified. Check again from Settings.": "기기 내 번역 상태를 확인할 수 없습니다. 설정에서 다시 확인하세요.",
+  "Choose the other language": "상대방 언어 선택"
 }

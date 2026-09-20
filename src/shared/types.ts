@@ -374,6 +374,13 @@ export interface AppStatus {
    */
   processingState: MeetingProcessingState
   /**
+   * AP-103: 同時通訳の開始ゲート(言語ペア・資格情報・利用枠)の**現在の**判定。
+   * スイッチの有効表示は processingState と**この値の両方**から導出する。
+   * 開始時の判定と同じ関数(resolveTranslationFeatureAvailability)で main が計算し、
+   * 言語設定・処理状態・資格情報が変わるたびに公開する。absent = 未計算(有効扱いにしない)
+   */
+  simultaneousGuard?: import('./translationGuard').TranslationFeatureAvailability
+  /**
    * 使用中LLMの技術的な表示名(例: "OpenAI" / "ローカル Qwen3-4B (llama.cpp, Metal)")。
    * S29-1: UIの主表示には使わない(診断・E2E判定専用)。ユーザー向け表示はllmLocalから
    * `llmTier()`で導く

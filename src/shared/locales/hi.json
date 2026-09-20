@@ -898,5 +898,19 @@
   "Transcript export cancelled": "ट्रांसक्रिप्ट निर्यात रद्द किया गया",
   "No destination folder was chosen": "कोई गंतव्य फ़ोल्डर नहीं चुना गया",
   "transcript": "ट्रांसक्रिप्ट",
-  "Cloud minutes are unavailable": "क्लाउड कार्यवृत्त उपलब्ध नहीं है"
+  "Cloud minutes are unavailable": "क्लाउड कार्यवृत्त उपलब्ध नहीं है",
+  "Choose the other party's language to use interpretation. Recording and transcription continue.": "व्याख्या (इंटरप्रिटेशन) का उपयोग करने के लिए सामने वाले की भाषा चुनें। रिकॉर्डिंग और ट्रांसक्रिप्शन जारी रहेंगे।",
+  "The two languages are the same, so interpretation is not needed (minutes mode). Recording and transcription continue.": "दोनों भाषाएँ समान हैं, इसलिए व्याख्या की आवश्यकता नहीं है (कार्यवृत्त मोड)। रिकॉर्डिंग और ट्रांसक्रिप्शन जारी रहेंगे।",
+  "Interpretation for this language pair is not available on the current processing path.": "इस भाषा-युग्म की व्याख्या वर्तमान प्रोसेसिंग पथ पर उपलब्ध नहीं है।",
+  "Cloud interpretation needs an API key or sign-in. Check Settings.": "क्लाउड व्याख्या के लिए API कुंजी या साइन-इन आवश्यक है। सेटिंग्स जाँचें।",
+  "The cloud allowance is used up. Recording and transcription continue.": "क्लाउड कोटा समाप्त हो गया है। रिकॉर्डिंग और ट्रांसक्रिप्शन जारी रहेंगे।",
+  "Check the grace status of the cloud allowance. Recording and transcription continue.": "क्लाउड कोटे की रियायत (ग्रेस) स्थिति जाँचें। रिकॉर्डिंग और ट्रांसक्रिप्शन जारी रहेंगे।",
+  "Refreshing the cloud allowance. Recording and transcription continue.": "क्लाउड कोटा अपडेट हो रहा है। रिकॉर्डिंग और ट्रांसक्रिप्शन जारी रहेंगे।",
+  "Interpretation cannot start because the cloud allowance could not be verified. Recording and transcription continue.": "क्लाउड कोटे की पुष्टि नहीं हो सकी, इसलिए व्याख्या शुरू नहीं हो सकती। रिकॉर्डिंग और ट्रांसक्रिप्शन जारी रहेंगे।",
+  "Consecutive interpretation cannot start because the NinjaMic output check failed. Recording and transcription continue.": "NinjaMic आउटपुट जाँच विफल रही, इसलिए क्रमिक व्याख्या शुरू नहीं हो सकती। रिकॉर्डिंग और ट्रांसक्रिप्शन जारी रहेंगे।",
+  "Retry interpretation after the speech model is ready. Recording continues.": "स्पीच मॉडल तैयार होने के बाद व्याख्या फिर से आज़माएँ। रिकॉर्डिंग जारी रहेगी।",
+  "Interpretation cannot start because the language settings could not be read. Recording and transcription continue.": "भाषा सेटिंग्स पढ़ी नहीं जा सकीं, इसलिए व्याख्या शुरू नहीं हो सकती। रिकॉर्डिंग और ट्रांसक्रिप्शन जारी रहेंगे।",
+  "Prepare the on-device translation language data.": "डिवाइस पर अनुवाद के भाषा डेटा को तैयार करें।",
+  "The on-device translation status could not be verified. Check again from Settings.": "डिवाइस पर अनुवाद की स्थिति की पुष्टि नहीं हो सकी। सेटिंग्स से फिर से जाँचें।",
+  "Choose the other language": "दूसरी भाषा चुनें"
 }
