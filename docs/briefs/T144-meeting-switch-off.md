@@ -9,7 +9,7 @@ updated: 2026-09-19
 # T144 — 会議の切り忘れを構造で防ぐ(検出器の是正・切り忘れの問いかけ・起動中ピルの字幕レール統合)
 
 > **役割**: 2026-09-19 の owner 相談(音声メモ→設計議論)を仕様と実装へ落とす指示書。実装者=Codex CLI。
-> worktree `.worktrees/t144`、branch `codex/t144-meeting-switch-off`。3 packet は **A→B→C の順に独立して完成**させる(A だけでも出荷価値がある)。
+> worktree `.worktrees/t144`、branch `codex/t144-meeting-switch-off`。3 packet は **A→C→B の順に独立して完成**させる(A だけでも出荷価値がある。C を B より先に置くのは owner の主訴が「背面で気づかない」だから。B の私的会話は A で損失が有界になる)。
 > **owner 裁定(2026-09-19)**: 困りごとは利用枠ではなく**会議後の私的会話が記録に残ること**。一人で話し続ける会議はある(相手沈黙を自動停止の条件にしない)。
 > 起動中表示は Aqua Voice 型のピル。ピルと発言ログの小窓は**字幕レール一つに統合**し、背面時の初期状態は**畳んだピル**。
 > 証拠の正本は本書 §1(実測は owner 端末の `sessions/` ジャーナルから 2026-09-19 に集計)。
@@ -98,11 +98,12 @@ stateDiagram-v2
 
 **直感**: 128 分間出ていた 36px リングは効かなかった(F4)。目に入る場所に、経過時間・拾っている音・停止ボタンを一つの窓で出す。窓を増やさず、既存の字幕レールに畳む/広げるを足す。
 
-**S73-2 レールの状態**: `expanded`(今の発言ログ)/ `collapsed`(ヘッダーだけ=ピル)。ヘッダーは左から **アプリのロゴ**、「議事録 進行中 47:12」(現在 run の経過。main が `AppStatus.runStartedAtMs` を足す)、**拾っている音声の波形**(main→レール `MEETING_LEVEL` 10 Hz `{remote, me}` の RMS。Reduce Motion では静止バー)、**赤い停止ボタン**(既存 `LISTEN_STOP` を coordinator 経由で呼ぶ。S60-6 の「停止は本体で」を撤回)。畳む/広げるボタン。A/B の問いかけは **このヘッダーが展開して出す**(問いかけ中はレールを必ず表示=S73-3 の focus 条件より優先)。
+**S73-2 レールの状態**: `expanded`(今の発言ログ)/ `collapsed`(ヘッダーだけ=ピル)。ヘッダーは左から **アプリのロゴ**、「議事録 進行中 47:12」(現在 run の経過。main が `AppStatus.runStartedAtMs` を足す)、**拾っている音声の波形**(main→レール `MEETING_LEVEL` 10 Hz `{remote, me}` の RMS。Reduce Motion では静止バー)、**赤い停止ボタン**(既存 `LISTEN_STOP` を coordinator 経由で呼ぶ。S60-6 の「停止は本体で」を撤回)。畳む/広げるボタン。
+**視認性の要件(owner 2026-09-20)**: 「リングは気づかない。彩度と動きが無いと分からない」。collapsed は **彩度のある accent 色の面**(S60-5 の単一 blue accent を面で使う。graphite の地に溶かさない)に、**常時動く波形**(音が無くても低振幅で呼吸するアニメーション。Reduce Motion のみ静止)と **赤の録音ドット**を置く。灰色・輪郭線だけ・静止の 3 つは禁止。大きさの目安は高さ 44〜56 px、幅 320 px 前後(Aqua Voice のピルと同程度)。A/B の問いかけは **このヘッダーが展開して出す**(問いかけ中はレールを必ず表示=S73-3 の focus 条件より優先)。
 状態と bounds は `expanded`/`collapsed` 別に保存(`caption-window-bounds.v1.json` を v2 へ。旧 v1 は expanded の bounds として読む)。
 
 **S73-3 自動表示**: `listening ∧ 本アプリのどの window にも focus が無い`(`app.on('browser-window-blur')` + 300 ms debounce で自窓間の切替を無視)なら、レールを **collapsed** で `showInactive`。本体が focus を取り戻したら、**自動で出した場合だけ**隠す(ショートカットで手動表示したレールは今どおり残す)。停止で隠す。設定 `showMeetingIndicator`(既定 ON)が OFF なら自動表示しない(問いかけは OFF でも出す=S60-7 と同じ)。
-collapsed の既定位置: 画面下中央のやや右(`x = workArea.x + workArea.width/2 + 120`、`y = 下端 - 16 - height`。Aqua Voice のピルの右隣を想定。**[OPEN] 実機で owner と位置を合わせる**)。work area 内に clamp、全 Space・fullscreen 可視、`skipTransformProcessType: true`(AP-88)、content protection は本体と同じ。
+collapsed の既定位置: 画面下中央の**左**(`x = workArea.x + workArea.width/2 - width - 120`、`y = 下端 - 16 - height`。Aqua Voice のピルが下中央に出るので、その**左隣**に置く=owner 2026-09-20 の指示。**[OPEN] 実機で owner と位置を合わせる**。利用者がドラッグした位置は保存する)。work area 内に clamp、全 Space・fullscreen 可視、`skipTransformProcessType: true`(AP-88)、content protection は本体と同じ。
 
 **撤去**: `bootActivityWindow` と `MeetingActivityBar.*`、`activityBounds`、IPC `MEETING_IDLE_STATE` の宛先を activity window→レールへ。E2E `meetingActivity.e2e.ts` はレールの collapsed に置換。
 
