@@ -65,10 +65,29 @@ before 4/4 incomplete → after 4/4 complete。記録 = [RUNLOG-MINUTES-FINALIZA
 導入: DMG から `/Applications` へ(旧 app は `自動通訳くん.app.before-release-20260920`)。`tccutil reset Microphone` で初回権限導線を再現。
 起動時に driver 0.1.8 → 0.1.9 の更新確認が出る(単一の管理者導入)。
 
-## 6. 未完(この記録の時点)
+## 6. 導入後の実機確認(owner が app の起動時プロンプトで 0.1.9 を導入、17:21)
 
-- 署名済み 0.1.9 の導入(app の起動時プロンプト。管理者パスワードは owner)と、導入後の実 HAL soak(COMPAT-DVR-003/004 の合格判定)、
-  実 hold テスト、逐次 E2E。
-- 初回マイク許可(TCC reset 済み。許可は owner の操作)。
-- 会議アプリ 2 種での入力・出力・停止・再開(Zoom / Teams / Discord が導入済み)。
-- 別の clean Mac での導入(外部環境)。
+| 項目 | 結果 | 証跡 |
+|---|---|---|
+| 導入版 | NinjaMic 0.1.9 / build 10(Developer ID + Hardened Runtime、公証済み) | `plutil` / soak JSON の `driver.signed` |
+| 実 HAL soak 600 s(COMPAT-DVR-003/004) | **合格**: 拒否 0、全 40 窓に信号、滞留 0、WriteMix 最大 92.5 µs / ReadInput 152 µs、既定入出力不変。無音は writer 再起動と client 参加・退場時の 1 buffer(10.7 ms)のみ | drivers `docs/evidence/real-hal-soak-0.1.9-build10.json` |
+| 実 helper `hold`(RA-23/24) | 4/4 | `tests/audioSetupHold.test.ts` |
+| ABI harness(導入バイナリ) | 7/7 ok | — |
+| 逐次 E2E(実音声、dev build) | ja→en / en→ja / zh→ja 3/3 ✅(VMIC peak 0.234 / 0.068 / 0.066) | scratch log |
+| 初回マイク許可(TCC reset → 署名済み app) | owner が許可(プロンプト経由) | — |
+| 会議アプリ 2 種 | **未**(GUI 操作の権限がこのセッションに無い。手順は §7) | — |
+| 別 clean Mac | **未**(外部環境) | — |
+
+## 7. owner 手順: 会議アプリでの確認(各 1 分)
+
+前提: 自動通訳くん を起動、設定 → 言語で相手=English / 自分=日本語、会議を「● 開始」し「クラウド」を ON。
+
+1. **Zoom**: zoom.us → 設定 → オーディオ → マイク「NinjaMic 16ch」を選び「マイクのテスト」。自動通訳くんで Fn 2 回押し(逐次通訳)→ 日本語で一文話す → Zoom の入力レベルが英語音声で振れ、再生で英語が聞こえる。停止(■)→ 再開(●)→ もう一度同じ操作で再び聞こえる。
+2. **Teams**: Microsoft Teams → 設定 → デバイス → マイク「NinjaMic 16ch」→「テスト通話」。同じ手順で英語が返る。
+3. **Discord**: 設定 → 音声・ビデオ → 入力デバイス「NinjaMic 16ch」→「マイクテスト」。同じ手順。
+4. 各アプリで、通訳していない間はマイク入力レベルが生声(またはシステム既定)で振れ、通訳 OFF 後に既定入力が実マイクへ戻っている(システム設定 → サウンド → 入力)。
+
+## 8. 未完(この記録の時点)
+
+- 会議アプリ 2 種(§7、owner)。別 clean Mac での導入(外部環境)。
+- 長時間(60 分)の実 app 試験と S64 本人同時発話の実地。
