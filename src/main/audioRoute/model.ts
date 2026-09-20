@@ -194,6 +194,13 @@ export function reduce(s: RouteState, e: Event): RouteState {
 
       if (o.kind === 'failed-terminal') {
         const invalidated = invalidate(next)
+        // SIGKILL で中断した set は「失敗」ではなく「終端不明」。port が猶予をおいて返すので、
+        // ここでは観測をやり直すだけにする(同じ ON 要求の enter だけは開始失敗として数える)
+        if (o.reason === 'audio_route_helper_killed_unsettled') {
+          const ownEnter = p.requestId === invalidated.intent.id &&
+            p.effect.kind === 'set-input' && p.effect.purpose === 'enter'
+          return ownEnter ? fail(invalidated, { kind: 'enter', reason: o.reason }) : invalidated
+        }
         // 永続化・観測・復元・回復の失敗は要求世代に関係なく重大
         const blocks =
           p.effect.kind !== 'set-input' || p.effect.purpose === 'restore'

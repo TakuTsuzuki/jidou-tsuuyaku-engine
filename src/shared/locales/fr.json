@@ -912,5 +912,9 @@
   "Interpretation cannot start because the language settings could not be read. Recording and transcription continue.": "L’interprétation ne peut pas démarrer car les réglages de langue n’ont pas pu être lus. L’enregistrement et la transcription continuent.",
   "Prepare the on-device translation language data.": "Préparez les données linguistiques de la traduction sur l’appareil.",
   "The on-device translation status could not be verified. Check again from Settings.": "L’état de la traduction sur l’appareil n’a pas pu être vérifié. Revérifiez depuis les réglages.",
-  "Choose the other language": "Choisir l’autre langue"
+  "Choose the other language": "Choisir l’autre langue",
+  "Another interpreter process is using the virtual microphone, so simultaneous interpretation could not start. Try again.": "Un autre processus d’interprétation utilise le microphone virtuel : l’interprétation simultanée n’a pas pu démarrer. Réessayez.",
+  "The virtual microphone driver is outdated, so simultaneous interpretation could not start. Update the driver.": "Le pilote du microphone virtuel est obsolète : l’interprétation simultanée n’a pas pu démarrer. Mettez le pilote à jour.",
+  "Could not switch to the virtual microphone, so simultaneous interpretation could not start. Try again.": "Impossible de basculer sur le microphone virtuel : l’interprétation simultanée n’a pas pu démarrer. Réessayez.",
+  "Simultaneous interpretation could not start. Try again.": "L’interprétation simultanée n’a pas pu démarrer. Réessayez."
 }

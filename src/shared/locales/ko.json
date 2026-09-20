@@ -912,5 +912,9 @@
   "Interpretation cannot start because the language settings could not be read. Recording and transcription continue.": "언어 설정을 읽을 수 없어 통역을 시작할 수 없습니다. 녹음과 받아쓰기는 계속됩니다.",
   "Prepare the on-device translation language data.": "기기 내 번역의 언어 데이터를 준비하세요.",
   "The on-device translation status could not be verified. Check again from Settings.": "기기 내 번역 상태를 확인할 수 없습니다. 설정에서 다시 확인하세요.",
-  "Choose the other language": "상대방 언어 선택"
+  "Choose the other language": "상대방 언어 선택",
+  "Another interpreter process is using the virtual microphone, so simultaneous interpretation could not start. Try again.": "다른 통역 프로세스가 가상 마이크를 사용 중이어서 동시통역을 시작하지 못했습니다. 다시 시도하세요.",
+  "The virtual microphone driver is outdated, so simultaneous interpretation could not start. Update the driver.": "가상 마이크 드라이버가 오래되어 동시통역을 시작하지 못했습니다. 드라이버를 업데이트하세요.",
+  "Could not switch to the virtual microphone, so simultaneous interpretation could not start. Try again.": "가상 마이크로 전환하지 못해 동시통역을 시작하지 못했습니다. 다시 시도하세요.",
+  "Simultaneous interpretation could not start. Try again.": "동시통역을 시작하지 못했습니다. 다시 시도하세요."
 }

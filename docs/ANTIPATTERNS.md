@@ -3003,8 +3003,11 @@ renderer の注釈が同じ文を引く(`uiText` で全 UI 言語)。`same_langu
 無い。ショートカットは画面要素を持たない)。Boost の入場不可理由(S66-1)は既に同じ様式(閉じた判別共用体 → 一文 + action)。
 文字列を作ってから `toPublicStatusNotice` で分類し直す経路は残っており、他の失敗通知でも意味が落ちる可能性がある(未対処、Astra 提案 3)。
 
-**前提**(CORE-0b): 「押せる」は「開始ゲートが通る」の投影でなければならない。動的に決まる失敗(リース取得・helper)は
-事前表示できないので、押下後の失敗は別途 `recovery_required` 等で残す必要がある(未対処、Astra 提案 2)。
+**前提**(CORE-0b): 「押せる」は「開始ゲートが通る」の投影でなければならない。動的に決まる失敗(リース取得・helper・session)は
+事前表示できないので、押下後の失敗は **次の押下まで理由を残す**(同日 follow-up): Speak の経路失敗理由 → `setRouteFailureListener`、
+coordinator の `reportStartFailure` → `startFailureGuard()`(`route_lease_busy` / `route_driver_outdated` / `route_unavailable` / `start_failed`、
+`retryable: true`)。retryable はスイッチを押せるままにして理由だけ注釈に出す。押し直し・言語変更で消える。実画面は
+`scripts/e2e/simultaneous-guard.ts`(ja/ja → 無効+注釈 → 「相手の言語を選ぶ」→ en → 押せる)で確認。
 
 **関連**: [S66-10](SPECS.md) / S46-1 / S66-9(AP-99) / [CORE-7](PRINCIPLES.md#core-7) /
 Astra 調査記録 `.local-diagnostics/vmic-20260918/review/astra-incident.log`
@@ -3021,18 +3024,22 @@ busy にする。(3) OFF の release 直後の再 ON が `held && !exited` の�
 (4) quit の OFF が失敗しても `dispose` が release を送るため、保持者の EOF 復元まで失われ、次回起動まで NinjaMic のままになる。
 加えて、周期観測の `invalidate` が時計を進めないため、成立後に奪われても予算判定が働かず、上限 3 回まで自動で奪い返していた
 (S6-8 e「成立後は戦わない」の違反)。
+(5) SIGKILL で中断した set の後着(Astra P1-5): 殺した直後に観測して「戻った/成立した」と言い、その後に旧 set が効いて
+生声が漏れる・成立が壊れる経路があった(ghost は「殺したら成立しない」と仮定していた)。
 
 **対処**: 効果ごとの実行期限 `operationWindowMs`(5 s)を予算と分離 / 保持者の release は **観測で物理入力を確認した後の
 `clear-journal`** に一本化(set の応答成功では送らない)/ held を確認できず諦める保持者には必ず release を送る /
 `releaseSent` の保持者は再利用しない / `dispose` は release 無しの stdin close(OFF 済みなら `not-ninja` で終わり、未復元なら
 EOF 復元が働く=main 死亡と同じ経路)/ 周期観測は `invalidate{now}` で時計を進める / 観測に `leaseHeld` を添え、自分のリース無しで
-`active` を名乗らない。ghost 試験台は実装と同じく stdin EOF 検知・2 s renew・`lost`/`restored`/`restore-skipped` を持ち、
+`active` を名乗らない。 殺した set の終端は close 後さらに 1.5 s 待ってから返し(その間 `uncertain`)、
+`killed_unsettled` は「失敗」でなく「観測し直し」として扱う(同じ ON の enter だけ開始失敗に数える)。起動時は `pgrep` で旧 main の
+set helper の残存を確認してから回復する(`oldHelpersSettled`)。ghost 試験台は実装と同じく stdin EOF 検知・2 s renew・`lost`/`restored`/`restore-skipped` を持ち、
 観測遅延 `statusDelayMs` を作れる(T48/T48b/T49/T49b/T50〜T53、各 1 行の変異で RED を確認)。
 
-**残(未対処、Astra P1-5〜P2)**: SIGKILL された set の後着に対する直列化(`oldHelpersSettled` 未供給)/ driver の 4 領域超過
-(`RegionOverflow` が noErr)/ Remove の排水と ring.write の重なり / RT 経路の無上限 CAS retry / 保持者の EOF 後 5 s が
-同期呼び出しを中断しない / `nmdc` の計数が関数復帰後 / Swift `hold` 自体を実行するテストが無い(RA-23/24 は ghost 再実装で
-検査している)。詳細は runlog §9。
+**同日 follow-up**: Swift `hold` の実物は `tests/audioSetupHold.test.ts`(導入済み driver に対して held/renew 12.5 s/EOF not-ninja/busy。
+driver 不在なら skip)で検査する。driver 側(4 領域超過・CAS 上限・Remove 排水・harness の scope とビルド・`nmdc` layout)は
+drivers 0.1.8 / build 9 で是正(runlog §10)。**残**: 保持者の EOF 後 5 s が同期 CoreAudio 呼び出しを中断しない(Astra P2-9)、
+`nmdc` の lifecycle 計数が関数復帰後(P2-10)、文字列分類 `toPublicStatusNotice` の意味喪失(Astra 事故調査 提案 3)。
 
 **関連**: S6-8(v9) / S6-15(v4) / S6-16 / AP-100 / AP-101 / AP-102 /
 Astra レビュー記録 `.local-diagnostics/vmic-20260918/review/astra-review.log`

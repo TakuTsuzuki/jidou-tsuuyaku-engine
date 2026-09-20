@@ -100,6 +100,11 @@ export function createRoutePort(deps: RoutePortDeps): RoutePort {
     firstEvent: Promise<HolderEvent>
   }
   let holder: HolderHandle | null = null
+  /**
+   * SIGKILL で中断した set の副作用は終端不明(Astra P1-5)。プロセスの close 後さらにこの猶予を
+   * おいてから終端を返す(その間 Route は `uncertain` を公開し、次の観測は後着した書込みを拾う)
+   */
+  const KILLED_SETTLE_MS = 1_500
 
   const spawnHolder = (restoreUID: string): HolderHandle => {
     const child = spawn(deps.helperPath, ['hold', restoreUID], { stdio: ['pipe', 'pipe', 'pipe'] })
@@ -155,8 +160,13 @@ export function createRoutePort(deps: RoutePortDeps): RoutePort {
       const finish = (): void => {
         if (!response) return resolve({ kind: 'failed-terminal', reason: 'audio_route_helper_no_response' })
         if (killed) {
-          // 同期呼び出しの途中で殺した可能性がある。終端を宣言しない
-          return resolve({ kind: 'failed-terminal', reason: 'audio_route_helper_killed_unsettled' })
+          // 同期呼び出しの途中で殺した可能性がある。終端を宣言せず、coreaudiod 側の完了を待ってから返す
+          const timer = setTimeout(
+            () => resolve({ kind: 'failed-terminal', reason: 'audio_route_helper_killed_unsettled' }),
+            KILLED_SETTLE_MS
+          )
+          ;(timer as { unref?: () => void }).unref?.()
+          return
         }
         if (response.error) {
           return resolve({ kind: 'failed-terminal', reason: response.error.message })

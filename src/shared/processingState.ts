@@ -394,7 +394,8 @@ export function processingPresentation(
   if (!guard || guard.available || !view.simultaneousVisible || !view.simultaneousEnabled) return view
   return {
     ...view,
-    simultaneousEnabled: false,
+    // 押下後の失敗(retryable)は押し直しが対処なので、スイッチは有効のまま理由だけ残す
+    simultaneousEnabled: guard.retryable === true,
     simultaneousReason: translationGuardText(guard.reason, language),
     simultaneousGuardAction: guard.action
   }

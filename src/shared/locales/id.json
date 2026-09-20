@@ -912,5 +912,9 @@
   "Interpretation cannot start because the language settings could not be read. Recording and transcription continue.": "Interpretasi tidak dapat dimulai karena pengaturan bahasa tidak dapat dibaca. Perekaman dan transkripsi tetap berjalan.",
   "Prepare the on-device translation language data.": "Siapkan data bahasa untuk terjemahan di perangkat.",
   "The on-device translation status could not be verified. Check again from Settings.": "Status terjemahan di perangkat tidak dapat diverifikasi. Periksa lagi dari Pengaturan.",
-  "Choose the other language": "Pilih bahasa lawan bicara"
+  "Choose the other language": "Pilih bahasa lawan bicara",
+  "Another interpreter process is using the virtual microphone, so simultaneous interpretation could not start. Try again.": "Proses interpretasi lain sedang menggunakan mikrofon virtual, sehingga interpretasi simultan tidak dapat dimulai. Coba lagi.",
+  "The virtual microphone driver is outdated, so simultaneous interpretation could not start. Update the driver.": "Driver mikrofon virtual sudah usang, sehingga interpretasi simultan tidak dapat dimulai. Perbarui driver.",
+  "Could not switch to the virtual microphone, so simultaneous interpretation could not start. Try again.": "Tidak dapat beralih ke mikrofon virtual, sehingga interpretasi simultan tidak dapat dimulai. Coba lagi.",
+  "Simultaneous interpretation could not start. Try again.": "Interpretasi simultan tidak dapat dimulai. Coba lagi."
 }

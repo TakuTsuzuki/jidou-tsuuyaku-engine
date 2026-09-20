@@ -23,7 +23,7 @@ describe('AP-103 同時通訳スイッチの有効表示と開始ゲートの配
 
   it('言語設定の変更でも開始ゲートを再公開する(AudioRuntime)', () => {
     const audio = code(src('main/runtime/AudioRuntime.ts'))
-    expect(audio).toMatch(/languagePreferences\.subscribe\(\(\) => publishSimultaneousGuard\(\)\)/)
+    expect(audio).toMatch(/languagePreferences\.subscribe\(\(\) => \{ forgetSimultaneousStartFailure\(\); publishSimultaneousGuard\(\) \}\)/)
     expect(audio).toMatch(/setRefreshSimultaneousGuard\(publishSimultaneousGuard\)/)
   })
 
@@ -38,7 +38,7 @@ describe('AP-103 同時通訳スイッチの有効表示と開始ゲートの配
   it('開始ゲートの判定関数は開始時と表示側で同じもの(resolveTranslationFeatureAvailability)', () => {
     const audio = code(src('main/runtime/AudioRuntime.ts'))
     expect(audio).toMatch(/export function simultaneousGuardPreview\(\)/)
-    expect(audio).toMatch(/return resolveTranslationFeatureAvailability\('simultaneous'/)
+    expect(audio).toMatch(/const gate = resolveTranslationFeatureAvailability\('simultaneous'/)
     expect(code(src('main/language/translationFeatureStart.ts'))).toMatch(/resolveTranslationFeatureAvailability\(/)
   })
 })
@@ -55,5 +55,14 @@ describe('AP-103 押せない理由は常時表示し、言語ペア由来なら
     const controls = code(src('renderer/src/components/language/HeaderLanguageControls.tsx'))
     expect(controls).toMatch(/id=\{surface === 'settings' \? undefined : 'header-other-language'\}/)
     expect(code(src('renderer/src/components/HeaderBar.tsx'))).toMatch(/OTHER_LANGUAGE_SELECT_ID = 'header-other-language'/)
+  })
+
+  it('押下後の失敗は Speak(経路理由)と coordinator(reportStartFailure)から注釈へ届き、押し直しで消える', () => {
+    const audio = code(src('main/runtime/AudioRuntime.ts'))
+    expect(audio).toMatch(/speak\.setRouteFailureListener\(\(reason\) => \{ lastRouteFailureReason = reason \}\)/)
+    expect(audio).toMatch(/reportStartFailure: rememberSimultaneousStartFailure/)
+    expect(audio).toMatch(/if \(feature === 'simultaneous'\) forgetSimultaneousStartFailure\(\)/)
+    expect(code(src('main/speak.ts'))).toMatch(/this\.onRouteFailure\?\.\(result\.reason\)/)
+    expect(code(src('main/meetingProcessingMode.ts'))).toMatch(/dependencies\.reportStartFailure\?\.\(terminalFailure\)\s*\n\s*dependencies\.publishState\('off'\)/)
   })
 })

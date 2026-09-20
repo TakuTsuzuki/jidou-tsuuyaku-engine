@@ -166,7 +166,7 @@ export function HeaderBar({
         </label>
       )}
       {/* AP-103: 押せない理由は hover ではなく常時見せる。言語ペア由来なら相手言語の選択へ 1 クリックで飛ぶ */}
-      {processing?.simultaneousVisible && !processing.simultaneousEnabled && processing.simultaneousReason && listening && (
+      {processing?.simultaneousVisible && processing.simultaneousGuardAction && processing.simultaneousReason && listening && (
         <span className="simultaneous-guard" role="note">
           <span>{processing.simultaneousReason}</span>
           {processing.simultaneousGuardAction === 'select_other_language' && (

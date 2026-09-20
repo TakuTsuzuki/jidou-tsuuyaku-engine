@@ -912,5 +912,9 @@
   "Interpretation cannot start because the language settings could not be read. Recording and transcription continue.": "无法读取语言设置，口译无法开始。录音与转写将继续。",
   "Prepare the on-device translation language data.": "请准备设备端翻译的语言数据。",
   "The on-device translation status could not be verified. Check again from Settings.": "无法确认设备端翻译的状态。请从设置中重新检查。",
-  "Choose the other language": "选择对方语言"
+  "Choose the other language": "选择对方语言",
+  "Another interpreter process is using the virtual microphone, so simultaneous interpretation could not start. Try again.": "另一个口译进程正在使用虚拟麦克风，同声传译无法开始。请重试。",
+  "The virtual microphone driver is outdated, so simultaneous interpretation could not start. Update the driver.": "虚拟麦克风驱动程序已过时，同声传译无法开始。请更新驱动程序。",
+  "Could not switch to the virtual microphone, so simultaneous interpretation could not start. Try again.": "无法切换到虚拟麦克风，同声传译无法开始。请重试。",
+  "Simultaneous interpretation could not start. Try again.": "同声传译无法开始。请重试。"
 }

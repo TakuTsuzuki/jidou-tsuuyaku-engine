@@ -132,5 +132,15 @@ Astra 事故調査 = `.local-diagnostics/vmic-20260918/review/astra-incident.log
 | Astra 事故調査(AP-103) | 原因は「開始失敗で OFF に戻る一方、押せる表示は変わらず、失敗理由も汎用通知に置き換わる」構造。どのゲートが止めたかは証拠から確定不能(owner 設定は ja/ja=`same_language_pair` が最有力) | S66-10(案 A): ゲート結果の常時公開・スイッチ無効化+理由文+「相手の言語を選ぶ」。**未解消**: 押下後の動的失敗を `recovery_required` 等で残す(提案 2)、文字列分類 `toPublicStatusNotice` の意味喪失(提案 3)、UI→IPC→preflight→Speak→表示を通す反例(提案 4) |
 | Astra 実装レビュー(AP-104) | 「現状のまま一般配布する判断には反対」。P0 無し。P1: (1) 成立後の観測が期限切れ予算で発行され fault【再現】(2) OFF/取得失敗で保持者が残る【再現】(3) release 済み保持者の再利用【再現】(4) 復元失敗でも dispose が release【コード確認】(5) SIGKILL 後の set 後着の非直列化 (6) 4 領域超過で音声を黙って捨てる (7) Remove 排水と ring.write の重なり (8) 無上限 CAS。P2: (9) EOF 後 5 s が同期呼び出しを止めない (10)「拒否 0 なら driver 外」は不成立 (11) fake が失敗条件を消す | (1)〜(4)+周期観測の時計+`leaseHeld` を是正(S6-8 v9、T48/T48b/T49〜T53、各変異で RED 確認)。(5)〜(11) は**未解消**(driver 側は再導入を伴うため owner 合図待ち) |
 
-engine: 全 vitest / typecheck 緑(下記 §10 に結果)。
+engine: 全 vitest / typecheck 緑(§10)。
+
+## 10. 未解消の解消(2026-09-20 午後)
+
+| 項目 | 結果 |
+|---|---|
+| 実画面確認 | `scripts/e2e/simultaneous-guard.ts`(Electron 実物、Personal、ja/ja): 会議開始 → Boost → スイッチ無効+注釈+「相手の言語を選ぶ」→ フォーカス移動 → en で押せる。screenshots `test-results/simultaneous-guard/` |
+| 押下後の失敗表示 | `startFailureGuard()`(retryable)を Speak 経路理由と coordinator `reportStartFailure` から公開。単体+配線テスト。模擬 provider では cloud session 自体が確立しないため実画面は情報のみ |
+| Swift `hold` 実物テスト | `tests/audioSetupHold.test.ts` 4/4(導入済み 0.1.7: held/資格 1、renew 12.5 s、EOF not-ninja、busy) |
+| SIGKILL 後の set 後着 | port: close 後 1.5 s の猶予(`uncertain`)、model: `killed_unsettled` は観測し直し、runtime: `pgrep` で旧 set helper を確認。ghost `killedSetsMayLand` + T54(猶予 0 で RED) |
+| driver 側 | drivers 0.1.8 / build 9(§11) |
 

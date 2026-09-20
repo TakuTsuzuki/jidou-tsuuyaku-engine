@@ -55,6 +55,18 @@ describe('AP-99: 同時通訳の起動失敗で Boost を落とさない', () =>
     expect(publishState).not.toHaveBeenCalledWith('recovery_required')
   })
 
+  it('AP-103 follow-up: Personal の開始失敗は off の前に reportStartFailure へ渡る(理由なしの正常 OFF にしない)', async () => {
+    const order: string[] = []
+    const deps = simultaneousFixture({
+      shouldDowngradeToListen: () => false,
+      startLive: vi.fn().mockResolvedValue(false),
+      publishState: vi.fn((state) => { order.push(`publish:${state}`) }),
+      reportStartFailure: vi.fn((failure) => { order.push(`report:${(failure as Error).message}`) })
+    })
+    await coordinateSimultaneousIntent(true, deps)
+    expect(order).toEqual(['publish:starting', 'report:simultaneous_start_failed', 'publish:off'])
+  })
+
   it('startLive が投げても同じ(同時通訳だけ off、Boost は維持)', async () => {
     const degradeToLocal = vi.fn().mockResolvedValue(undefined)
     const publishState = vi.fn()

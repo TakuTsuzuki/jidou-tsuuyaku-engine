@@ -5,6 +5,7 @@
  * 生成した時点で `recover`(journal 読み)が走り、残っていた復元責務を回収する。
  */
 import { app } from 'electron'
+import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { findVirtualMic } from '../audioPlan'
 import { config } from '../config'
@@ -23,6 +24,16 @@ const ACTIVE_POLL_MS = 2_000
 
 let instance: RouteBoundary | null = null
 
+/** `audio-setup set-default-input` を実行中のプロセスがあるか。確認できないときは「無い」とする */
+function setHelperRunning(helperPath: string): boolean {
+  try {
+    const out = execFileSync('/usr/bin/pgrep', ['-f', `${helperPath} set-default-input`], { encoding: 'utf8', timeout: 2_000 })
+    return out.trim().length > 0
+  } catch {
+    return false // pgrep は該当なしで exit 1
+  }
+}
+
 export const audioRouteOperationWindowMs = OPERATION_WINDOW_MS
 
 export function audioRoute(): RouteBoundary {
@@ -33,6 +44,8 @@ export function audioRoute(): RouteBoundary {
       helperPath,
       journalPath: defaultJournalPath(app.getPath('userData')),
       now: () => Date.now(),
+      // 旧 main が起動した短命 set helper が残っていれば、起動回復を先に進めない(Astra P1-5)
+      oldHelpersSettled: () => !setHelperRunning(helperPath),
       prepare: async () => {
         // dev では mtime で自動リビルドする。配布 build では実行時 compile を封鎖済み
         if (!swiftHelperNeedsBuild({ helperBin: helperPath, helperSrc: join(appRoot, 'scripts/audio-setup.swift'), label: 'audio-setup' })) return

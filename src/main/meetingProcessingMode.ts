@@ -84,6 +84,8 @@ export interface SimultaneousIntentDependencies {
   prepareListen(stillAuthorized: () => boolean): Promise<boolean>
   degradeToLocal(stillAuthorized: () => boolean): Promise<void>
   publishState(state: 'starting' | 'on' | 'stopping' | 'off' | 'recovery_required'): void
+  /** 開始失敗を「理由なしの正常 OFF」にしない(AP-103 follow-up)。off を公開する前に呼ぶ */
+  reportStartFailure?(failure: unknown): void
 }
 
 async function normalizeFailedSimultaneousAttempt(
@@ -113,6 +115,7 @@ async function normalizeFailedSimultaneousAttempt(
   const offToken = dependencies.authority.requestOff()
   dependencies.clearResumeAuthorization()
   if (prepared) {
+    dependencies.reportStartFailure?.(terminalFailure)
     dependencies.publishState('off')
     return
   }
@@ -295,6 +298,7 @@ export interface MeetingSimultaneousHandlerDependencies {
   deactivateCloudForLocal(stillAuthorized: () => boolean): Promise<void>
   applyEffectiveLocal(): Promise<void>
   publishState(state: 'starting' | 'on' | 'stopping' | 'off' | 'recovery_required'): void
+  reportStartFailure?(failure: unknown): void
 }
 
 /**
@@ -329,7 +333,8 @@ export function createMeetingSimultaneousHandler(
         if (!stillAuthorized()) return
         await dependencies.applyEffectiveLocal()
       },
-      publishState: dependencies.publishState
+      publishState: dependencies.publishState,
+      reportStartFailure: dependencies.reportStartFailure
     })
     await scopedHandler(value)
   }

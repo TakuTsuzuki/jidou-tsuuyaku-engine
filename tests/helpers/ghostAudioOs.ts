@@ -95,6 +95,11 @@ export class Ghost {
   holders: GhostHolder[] = []
   holdBehavior: 'held' | 'busy' | 'unsupported' | 'failed' = 'held'
   holdDelayMs = 1
+  /**
+   * SIGKILL された set が、その後 CoreAudio 内で成立しうる(同期呼び出しの途中で殺した場合。Astra P1-5)。
+   * 既定 false は「殺したら成立しない」という旧試験台の仮定
+   */
+  killedSetsMayLand = false
   /** 観測(status)helper の応答遅延。0 なら microtask で即応答(旧挙動) */
   statusDelayMs = 0
   /** 実装と同じ: 保持者は 2 s ごとに renew し、TTL は 10 s */
@@ -494,10 +499,13 @@ export function ghostExecFile(get: () => Ghost) {
         if (first) {
           // SIGKILL は同期呼び出しの前後どちらでも起きうる。まだ成立していなければ
           // この操作はもう OS を変えられない(プロセスが消えるため)。
-          if (!op.applied) {
+          if (!op.applied && !ghost.killedSetsMayLand) {
             op.appliesAt = null
             op.exited = true
             ghost.log.push({ at: ghost.now, kind: 'set-exited', detail: `op#${op.id} killed before apply` })
+          } else if (!op.applied) {
+            op.exited = true // プロセスは消えるが、副作用は appliesAt に後着する
+            ghost.log.push({ at: ghost.now, kind: 'set-exited', detail: `op#${op.id} killed, may still land` })
           }
           queueMicrotask(() => {
             callback(Object.assign(new Error('ghost: killed'), { killed: true, signal: 'SIGKILL' }))

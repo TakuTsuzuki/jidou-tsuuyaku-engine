@@ -45,7 +45,7 @@ import { LanguageRuntimeCoordinator } from '../language/LanguageRuntimeCoordinat
 import { SpeakLanguageSwitchBoundary } from '../speak/languageSwitch'
 import { prepareTranslationFeatureStart } from '../language/translationFeatureStart'
 import { resolveTranslationFeatureAvailability, type QuotaState } from '../language/translationFeatureAvailability'
-import { translationGuardText } from '@shared/translationGuard'
+import { translationGuardText, startFailureGuard } from '@shared/translationGuard'
 import type {
   TranslationFeature,
   TranslationFeatureAvailability
@@ -300,6 +300,8 @@ export function bootCaptureAndSpeak(settings: import('@shared/types').UserSettin
     undefined,
     relay ?? undefined
   ))
+  // AP-103 follow-up: 経路の開始失敗理由をスイッチの注釈へ(coordinator の reportStartFailure と対で使う)
+  speak.setRouteFailureListener((reason) => { lastRouteFailureReason = reason })
   // S35-8: aiチャンネル録音の書き込み先はListenが所有する現在の会議フォルダ
   speak.aiAudioTarget = () => listen.aiAudioTarget()
   speak.onInputLevel = noteMeetingInputLevel
@@ -359,7 +361,7 @@ let featureLanguageRuntime: LanguageRuntimeCoordinator
 export function bootLanguageRuntime(): void {
   const runtimeLanguageBootstrap = languageBootstrap
   // AP-103: 言語設定が変わるたびに同時通訳の開始ゲートを再公開する(開始時に初めて拒否しない)
-  languagePreferences.subscribe(() => publishSimultaneousGuard())
+  languagePreferences.subscribe(() => { forgetSimultaneousStartFailure(); publishSimultaneousGuard() })
   const switchBoundary = new SpeakLanguageSwitchBoundary({
     phaseNow: () => speak.phaseNow(),
     waitUntilIdle: () => speak.waitUntilIdle(),
@@ -455,6 +457,7 @@ const prepareFeatureStart = async (
   requestedProcessingMode: ProcessingMode = getProcessingMode(),
   stillAuthorized: () => boolean = () => true
 ): Promise<boolean> => {
+  if (feature === 'simultaneous') forgetSimultaneousStartFailure() // 押し直しで前回の失敗理由は消える
   let quotaAllowance: import('@shared/processingState').AllowancePresentation | null = null
   const availability = await prepareTranslationFeatureStart(feature, {
     preferences: () => languagePreferences.snapshot,
@@ -561,6 +564,23 @@ let lastAppleSpeechReady = true
  * いま手元にある事実(言語設定・capability・資格情報・直近の利用枠と音声認識準備)で評価する。
  * 非同期の再確認(利用枠・Apple 音声)は開始時にも行うので、ここは直近値で足りる。
  */
+/**
+ * 直近の押下で失敗した理由(AP-103 follow-up)。事前判定が available でも、押した後にしか分からない
+ * 失敗(リース取得・helper・session)を「理由なしの OFF」にせず、次の押下までスイッチの注釈に残す。
+ */
+let lastSimultaneousStartFailure: ReturnType<typeof startFailureGuard> | null = null
+let lastRouteFailureReason: string | null = null
+export function rememberSimultaneousStartFailure(failure: unknown): void {
+  lastSimultaneousStartFailure = startFailureGuard(lastRouteFailureReason)
+  lastRouteFailureReason = null
+  void failure
+  publishSimultaneousGuard()
+}
+export function forgetSimultaneousStartFailure(): void {
+  lastSimultaneousStartFailure = null
+  lastRouteFailureReason = null
+}
+
 export function simultaneousGuardPreview(): TranslationFeatureAvailability {
   const snapshot = languagePreferences.snapshot
   const stored = snapshot.preferences
@@ -575,7 +595,7 @@ export function simultaneousGuardPreview(): TranslationFeatureAvailability {
       hasPairCapability = false
     }
   }
-  return resolveTranslationFeatureAvailability('simultaneous', pair, {
+  const gate = resolveTranslationFeatureAvailability('simultaneous', pair, {
     hasPairCapability,
     path: 'cloud',
     localPairReadiness: 'installed',
@@ -585,6 +605,8 @@ export function simultaneousGuardPreview(): TranslationFeatureAvailability {
     appleSpeechReady: lastAppleSpeechReady,
     preferencesReadable: snapshot.hydration === 'ready'
   })
+  // 事前判定が通るのに前回の押下が失敗した: その理由を残す(事前判定が拒否ならそちらが優先)
+  return gate.available && lastSimultaneousStartFailure ? lastSimultaneousStartFailure : gate
 }
 
 export function publishSimultaneousGuard(): void {
@@ -992,7 +1014,8 @@ const simultaneousIntentHandler = createMeetingSimultaneousHandler({
     reportSessionFailure('provider_unavailable', 'none')
     await applyProcessingMode('local', { suppressSuccess: true })
   },
-  publishState: publishSimultaneousRuntime
+  publishState: publishSimultaneousRuntime,
+  reportStartFailure: rememberSimultaneousStartFailure
 })
 
 /** IPC SPEAK_LIVE body. */

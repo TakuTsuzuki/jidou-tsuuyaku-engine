@@ -26,6 +26,11 @@ export type TranslationGuardReason =
   | 'preferences_unreadable'
   | 'local_language_download_required'
   | 'local_language_status_unknown'
+  /** 押下後にしか分からない失敗(AP-103 follow-up)。スイッチは押せるまま、理由を残す */
+  | 'route_lease_busy'
+  | 'route_driver_outdated'
+  | 'route_unavailable'
+  | 'start_failed'
 
 export type TranslationGuardAction =
   | 'select_other_language'
@@ -40,6 +45,7 @@ export type TranslationGuardAction =
   | 'repair_preferences'
   | 'download_local_language'
   | 'retry_local_language_check'
+  | 'retry'
 
 export type TranslationFeatureAvailability =
   | { readonly available: true }
@@ -47,6 +53,8 @@ export type TranslationFeatureAvailability =
       readonly available: false
       readonly reason: TranslationGuardReason
       readonly action: TranslationGuardAction
+      /** true = 押し直せば解決しうる(前回の押下の失敗)。スイッチは有効のまま理由だけ出す */
+      readonly retryable?: boolean
     }
 
 const TEXT = {
@@ -101,6 +109,22 @@ const TEXT = {
   local_language_status_unknown: {
     ja: 'ローカル翻訳の状態を確認できません。設定から再確認してください。',
     en: 'The on-device translation status could not be verified. Check again from Settings.'
+  },
+  route_lease_busy: {
+    ja: '別の通訳プロセスが仮想マイクを使用中のため、同時通訳を開始できませんでした。もう一度お試しください。',
+    en: 'Another interpreter process is using the virtual microphone, so simultaneous interpretation could not start. Try again.'
+  },
+  route_driver_outdated: {
+    ja: '仮想マイクのドライバが古いため、同時通訳を開始できませんでした。ドライバを更新してください。',
+    en: 'The virtual microphone driver is outdated, so simultaneous interpretation could not start. Update the driver.'
+  },
+  route_unavailable: {
+    ja: '仮想マイクへ切り替えられなかったため、同時通訳を開始できませんでした。もう一度お試しください。',
+    en: 'Could not switch to the virtual microphone, so simultaneous interpretation could not start. Try again.'
+  },
+  start_failed: {
+    ja: '同時通訳を開始できませんでした。もう一度お試しください。',
+    en: 'Simultaneous interpretation could not start. Try again.'
   }
 } as const satisfies Record<TranslationGuardReason, { ja: string; en: string }>
 
@@ -109,4 +133,13 @@ export const TRANSLATION_GUARD_REASONS = Object.keys(TEXT) as readonly Translati
 export function translationGuardText(reason: TranslationGuardReason, language: UiLanguage = 'ja'): string {
   const value = TEXT[reason]
   return uiText(language, value.ja, value.en)
+}
+
+/** 押下後の失敗を、スイッチに残す理由へ写す(Route の理由 → 閉じた理由。それ以外は start_failed) */
+export function startFailureGuard(routeReason: string | null): Extract<TranslationFeatureAvailability, { available: false }> {
+  const reason: TranslationGuardReason =
+    routeReason === 'audio_route_lease_busy' ? 'route_lease_busy'
+      : routeReason === 'audio_route_driver_outdated' ? 'route_driver_outdated'
+        : routeReason ? 'route_unavailable' : 'start_failed'
+  return { available: false, reason, action: 'retry', retryable: true }
 }

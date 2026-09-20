@@ -537,8 +537,15 @@ export class SpeakController {
     this.onInterpreterMic?.(null)
     if (result.kind === 'failed') {
       this.onMessage?.(`通訳モード: ${routeFaultMessage(result.reason)}(AI音声は相手に届きません)`)
+      this.onRouteFailure?.(result.reason)
     }
     return false
+  }
+
+  private onRouteFailure: ((reason: string) => void) | null = null
+  /** AP-103 follow-up: 経路の開始失敗を、同時通訳スイッチの注釈に残すための購読口 */
+  setRouteFailureListener(listener: ((reason: string) => void) | null): void {
+    this.onRouteFailure = listener
   }
 
   /**

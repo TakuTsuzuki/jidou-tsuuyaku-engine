@@ -606,6 +606,32 @@ describe('4 入力資格リース / 保持者', () => {
     expect(ghost.lease.nonce).toBe('holder-2')
   })
 
+  it('T54 SIGKILL した復元 set が後から成立しても、直後の再 ON を壊さない(Astra P1-5)', async () => {
+    ghost.killedSetsMayLand = true
+    await enter()
+    expect(ghost.onVirtualMic()).toBe(true)
+    // OFF の復元 set が期限(300 ms)内に応答せず殺されるが、副作用は 350 ms 後に成立する
+    ghost.planNextSet({ appliesAfterMs: 350, respondsAfterMs: 2_000, exitsAfterMs: 2_000 })
+    void startExit()
+    await ghost.advance(320) // 殺された直後(復元はまだ成立していない)
+    // 利用者がすぐ ON し直す(製品の予算 5 s に相当する余裕を与える)
+    const requestId = `on-${++requestSeq}`
+    route.request({ kind: 'on', requestId, sessionId: `sess-${requestSeq}`, deadline: ghost.now + 3_000 })
+    void route.settled(requestId, ghost.now + 3_000).then(record)
+    const views: string[] = []
+    route.subscribe((view) => views.push(view.kind === 'fault' ? `fault:${view.reason}` : view.kind))
+    for (let i = 0; i < 200; i++) await ghost.advance(20) // 猶予 1.5 s + 再 ON + 周期観測 1 周
+    // 旧挙動: 殺した直後に NinjaMic を観測して active と言い、後着した復元が生声へ戻して external_drift になる
+    expect(views).not.toContain('fault:audio_route_external_drift')
+    expect(route.snapshot()).toMatchObject({ kind: 'active' })
+    expect(ghost.onVirtualMic()).toBe(true)
+    // 「成立」と言った後に、後着した復元で一瞬でも生声へ戻っていない(相手に生声が漏れない)
+    const readyAgainAt = caller.filter((e) => e.kind === 'ready')[1]?.at
+    expect(readyAgainAt).toBeDefined()
+    expect(ghost.inputHistory.filter((e) => e.at >= readyAgainAt! && e.uid !== NINJA.uid)).toEqual([])
+    expect(ghost.operations.filter((op) => op.target === NINJA.uid)).toHaveLength(2) // 初回 + 再 ON の 1 回だけ
+  })
+
   it('T53 自分のリース無しに NinjaMic が既定でも active を名乗らず、リースを取ってから成立する', async () => {
     // 前回 main が journal を残して死に、保持者も復元できなかった(既定入力は NinjaMic のまま)
     ghost.journalFile = JSON.stringify({ version: 1, id: 'old', restoreUID: PHYSICAL.uid, restoreName: PHYSICAL.name })

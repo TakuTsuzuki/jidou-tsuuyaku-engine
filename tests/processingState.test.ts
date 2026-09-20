@@ -4,7 +4,7 @@
  * ここでは合法状態を literal に与えて、表示が root 状態モデル §7 の表どおりかだけを見る。
  */
 import { describe, expect, it } from 'vitest'
-import { TRANSLATION_GUARD_REASONS, translationGuardText } from '../src/shared/translationGuard'
+import { TRANSLATION_GUARD_REASONS, startFailureGuard, translationGuardText } from '../src/shared/translationGuard'
 import { resolveTranslationFeatureAvailability } from '../src/main/language/translationFeatureAvailability'
 import {
   IDLE_LOCAL_LANES,
@@ -110,6 +110,25 @@ describe('AP-103: 同時通訳スイッチの有効表示は開始ゲートと�
       expect(view.simultaneousEnabled).toBe(false)
       expect(view.simultaneousReason).toBe(translationGuardText(reason, language))
       expect(view.simultaneousReason).not.toBe('')
+    }
+  })
+
+  it('押下後の失敗(retryable)はスイッチを押せるまま理由だけ残す(リース busy / driver 古い / 経路 / その他)', () => {
+    const cases = [
+      ['audio_route_lease_busy', 'route_lease_busy'],
+      ['audio_route_driver_outdated', 'route_driver_outdated'],
+      ['audio_route_deadline_exceeded', 'route_unavailable'],
+      [null, 'start_failed']
+    ] as const
+    for (const [routeReason, expected] of cases) {
+      const guard = startFailureGuard(routeReason)
+      expect(guard).toEqual({ available: false, reason: expected, action: 'retry', retryable: true })
+      for (const language of ['ja', 'en'] as const) {
+        const view = processingPresentation(active, language, guard)
+        expect(view.simultaneousEnabled).toBe(true) // 押し直しが対処
+        expect(view.simultaneousGuardAction).toBe('retry')
+        expect(view.simultaneousReason).toBe(translationGuardText(expected, language))
+      }
     }
   })
 

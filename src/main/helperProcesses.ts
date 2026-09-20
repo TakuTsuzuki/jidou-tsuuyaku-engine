@@ -139,6 +139,16 @@ export const HELPER_PROCESS_DECLARATIONS: readonly HelperProcessDeclaration[] = 
     acquisition: 'createEmbedClient'
   },
   {
+    module: 'main/audioRoute/runtime.ts',
+    helper: 'pgrep(起動回復の前に、旧 main の audio-setup set-default-input が残っていないかを 1 回だけ読む)',
+    ownership: 'single',
+    exempt: {
+      reason:
+        'helper を起動しない読み取り専用の同期呼び出し(AP-104 / Astra P1-5)。' +
+        '既定入力を変える helper は port.ts の調停器だけが発行する'
+    }
+  },
+  {
     module: 'main/hotkeys.ts',
     helper: 'fn-listener(PTTキー監視)+ swiftcリビルド',
     ownership: 'single',
