@@ -44,3 +44,4 @@ test-results/header-language-return/
 test-results/gui/
 test-results/visual-contrast/
 test-results/.last-run.json
+test-results/local-corpus/

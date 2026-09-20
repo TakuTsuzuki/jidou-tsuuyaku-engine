@@ -225,7 +225,7 @@ exact 12 / `SELECTABLE_LANGUAGE_IDS`から生成し、初回起動時だけmacOS
 | R27-3 | legacy micの`post-stt-gain-v1`/6倍は安全に1/6変換し、飽和したsampleは復元不能と記録する。runnerはremote参照とpre-AEC micのexact 50ms pairを実AECに通し、AEC後に製品同等の6倍gainを適用したmeだけをSTTへ送る。新規mic収録は`pre-aec-raw16k`/gain 1に限る |
 | R27-4 | AEC後のremote/me pairを単一monotonic clockから20msまたは50msの実時間cadenceで送る。20ms/50msの再frameは末尾を捨てずbyte-exactに戻り、AEC入出力数、両laneの時間差、欠落、cadence drift、STT final latency、translation latency、子process残留を数値上限で判定する |
 | R27-5 | silent-near-endはremote finalを最低1件残し、accepted me finalを0件とする。double-talkはremoteと真正meをともに最低1件残し、speaker bleedをmeに採用しない。判定は本文を出力せず、productのVAD/STT/lane arbitration/translationを通したcount、latency、content digestで行う |
-| R27-6 | 公開CIはrawを必要としないsynthetic fixtureで回帰機構を検査する。OWNER端末release gateは実コーパス、実AEC helper、実ローカルWhisper、実native translation helper、全scenarioの回帰digestを必須とし、不在と不一致を`RED`の非ゼロ終了にする。digestは本文を含まないSHA-256の有限allowlist（1〜4個）とし、ワイルドカードを禁止する。開発profileのtyped `SKIP`をrelease成功としない |
+| R27-6 | 公開CIはrawを必要としないsynthetic fixtureで回帰機構を検査する。OWNER端末release gateは実コーパス、実AEC helper、**現行製品のSTTである実Apple SpeechAnalyzer(実locale asset導入済み)**、実native translation helper、全scenarioの回帰digestを必須とし、不在と不一致を`RED`の非ゼロ終了にする。digestは本文を含まないSHA-256の有限allowlist（1〜4個）とし、ワイルドカードを禁止する。開発profileのtyped `SKIP`をrelease成功としない。Apple経路の具体言語・受理条件・digestはmanifestの`appleBaseline`が正本で、未記録はRED。ただしApple SpeechAnalyzerは同一入力でも出力がrunごとに揺れるため、認識器由来のdigestは`recognizerDigestPolicy=record-only`(証跡のみ)を宣言でき、その場合の回帰判定は件数帯・音声経路digest(AEC入力/me STT入力のexact一致)・自分レーン漏れ0・欠落・遅延で行う。意味品質はOWNERの目視確認を正本とし、digest一致や件数一致を正答の証明にしない。旧Whisper runnerのPASSはrelease証跡にしない |
 | R27-7 | 本要求は一般的な顧客・第三者音声の恒久保存権限に拡張しない。runnerは専用loopback portと自分が起動したPIDだけを所有し、動作中のアプリ、会議、音声再生、production、paymentへ作用しない |
 | R27-8 | 本要求は一般的な顧客・第三者音声の恒久保存権限に拡張しない。runnerは専用loopback portと自分が起動したPIDだけを所有し、動作中のアプリ、会議、音声再生、production、paymentへ作用しない。rawとSTT/翻訳本文は標準出力、ログ、証跡に出さない |
 
@@ -251,7 +251,7 @@ exact 12 / `SELECTABLE_LANGUAGE_IDS`から生成し、初回起動時だけmacOS
 | V14(v2) | R1/R10/R15 | **開始ボタンの実音声閉ループ**: freshなPersonal appでwizardを経由せずrendererの「● 開始」→「■ 停止」/録音中表示→ScreenCaptureKit system tap→local Whisper final→画面1行→停止→`remote.wav`/`segments.jsonl`→履歴1件を実操作する。UI parity fixtureをruntime証明に流用ず、再生フレーズのme/remote二重表示を0にする(`npm run test:e2e:start-real`) |
 | V15 | R10/R26 | **Language Settings V2完了gate**: plan §1.6の`LE2E-01`〜`19`（`07b`含む20行）すべてにcommitとenv dump付き証拠を要求する。実provider指定行のfixtures/mockでのpass、assertion/artifactの欠落、`blocked_external`をcompleteとする報告を機械的に拒否する。TCC拒否/再許可、実cloudのnetwork切断/復帰、preferences raceを含む | `languageV2Phase8Evidence.test.ts` + `languageV2IpcCleanup.test.ts` + `languagePreferencesRace.test.ts` + `npm run test:e2e:language-v2` |
 
-| V17 | R27 | 公開層は`npm run test:corpus:synthetic`でsilent-near-end/double-talkの判定機構と20ms/50ms完全性を検査する。OWNER端末は`npm run gate:local-corpus`で実AEC/Whisper/translation helperを通し、manifest hash、contentless metrics/digest、全scenario `PASS`、process leak 0を必須とする |
+| V17 | R27 | 公開層は`npm run test:corpus:synthetic`でsilent-near-end/double-talkの判定機構と20ms/50ms完全性を検査する。OWNER端末は`npm run gate:local-corpus`で実AEC/実Apple SpeechAnalyzer/実translation helperを通し、manifest hash、contentless metrics/digest、finalization lag、自分レーン漏れ0、全scenario `PASS`、process leak 0を必須とする(証跡=`test-results/local-corpus/`) |
 
 - 実行形態: `npm run test:e2e`(ヘッドレス。Electron+実オーディオデバイスを使用)
 - 運用規約: **V1〜V5がすべて✅になるまで「修正完了」とユーザーに報告しない**。
