@@ -152,4 +152,8 @@ engine: 対象を 9/0.1.8 へ(8/0.1.7 は `update`)、`vendor/drivers/NinjaMic.p
 
 **導入**: 自動導入(`sudo`)はこのセッションの権限で拒否されたため、配布 app の起動時プロンプト(単一の管理者導入)か、手動
 `sudo bash /Users/taku/自動通訳くん/drivers/mac/scripts/install.sh` で入れる。導入後の実機確認(資格 0/1、`audioSetupHold.test.ts`、逐次 E2E)は導入後に行う。
+**導入後(同日 17:xx、owner が `sudo install.sh` 実行)**: 導入版 0.1.8/build 9。資格 in/out/system = 0/0/0(リース無し)。
+`audioSetupHold.test.ts` 4/4(held→資格 1、renew 12.5 s、EOF not-ninja、busy)。harness を導入バイナリに対して全モード ok。
+逐次 E2E(dev build、実音声): ja→en / en→ja / zh→ja 3/3 ✅(VMIC peak 0.222 / 0.068 / 0.036、idle 復帰)。
+配布 app(pkg 0.1.8 同梱)は `/Applications` へ導入済み、起動時の更新プロンプト無し(導入済みが現行のため)。
 
