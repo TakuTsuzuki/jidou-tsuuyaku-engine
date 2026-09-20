@@ -51,11 +51,11 @@
 
 | gate | 現在地 | 誰が閉じるか |
 |---|---|---|
-| Personal β配布の署名・公証・staple・clean Mac導入 | 09-04時点はDeveloper ID identity 0件で配布HOLD([runlog](runlogs/RUNLOG-PERSONAL-BETA-SHARE-2026-09-04.md#配布hold))。09-05確認でApplication/Installer証明書はKeychainに存在。notarytool profileは未登録 | owner(notarytool資格情報)→**engine(署名・公証・stapleの実走、clean Mac導入)** |
+| Personal β配布の署名・公証・staple・clean Mac導入 | **2026-09-20 署名・公証・staple 実走済み**(app+DMG とも Accepted、mount した app は Notarized Developer ID で accepted。同梱 NinjaMic 0.1.9 pkg も署名・公証済み。実コーパス gate GREEN の正規手順で build)。証跡=[RUNLOG-RELEASE-PERSONAL](runlogs/RUNLOG-RELEASE-PERSONAL-2026-09-20.md)。残=別 clean Mac での導入 | engine 完了 / clean Mac は外部環境 |
 | Commercial staging 検証(B2 の C1〜C9 実測、LE2E-07b/08) | **構造的に実行不能**: byte-fixed authority pair が live(本番)1 組しか無く、sandbox class は検証器が null に閉じる。smoke は本番 authority を拒否する(AP-96)。設計提案=[COMMERCIAL-SANDBOX-BINDING](design/COMMERCIAL-SANDBOX-BINDING-2026-09-17.md) | **owner 裁定+公開値 3 点**(staging Supabase origin/publishable key、issuer ref)→ engine/server/root |
-| NinjaMic署名済みpkg | unsigned-preflight固定。S52-9が受け入れ口。証明書は取得済み | drivers+engine(release pipeline実走) |
-| Live議事録の有用性 | 原文に基づくsource要約と遅れた最終整理を分離。出力言語を外した生成本文だけを専用Apple翻訳laneで修復し、原文・根拠・完成部分を保持。保存録音の製品コード診断で未要約なし・最終整理完了。直近の実アプリ約3分録音では停止後にminutes-incompleteが再現。長時間試験は未実施。正本=[最新検証](runlogs/RUNLOG-KANARY-LIVE-STT-GAP-2026-09-04.md)、[既存品質記録](runlogs/RUNLOG-MINUTES-QUALITY-2026-09-03.md) | engine(実機長時間・意味品質) |
-| S63 OWNER端末での実コーパスgate | 2026-09-20にApple経路(実AEC→実SpeechAnalyzer→実Apple翻訳)の資格判定を実装し、`gate:local-corpus`はApple runnerだけを起動する。期待値はmanifestの`appleBaseline`。正本=[Apple corpus runlog](runlogs/RUNLOG-LOCAL-CORPUS-APPLE-2026-09-20.md)。以下は旧Whisper経路の記録: 保管音声と設定を製品rootへ復旧し、baseモデルでdigest・欠落・漏れ・遅延gateをPASS。設定は`../.local-audio-corpus/owner-release.env`。Apple既定/large代替のOWNER試作品をmaster 924bd94から再ビルドし、/Applicationsへ導入・通常起動済み。最終buildの配布gateはREDとして保持し、導入receiptは最新記録を参照。正本=[最新gateと導入記録](runlogs/RUNLOG-KANARY-LIVE-STT-GAP-2026-09-04.md)、[コーパス復旧](../../docs/audits/LOCAL-AUDIO-CORPUS-2026-09-03.md) | engine(新packageで再確認) |
+| NinjaMic署名済みpkg | **2026-09-20 完了**: `sign-notarize-local.sh` で 0.1.9/build 10 を Developer ID 署名・公証・staple、engine は系譜 v2(`distributionAllowed: true`)で同梱。実機 upgrade(0.1.8→0.1.9)は app の起動時プロンプトで導入し、導入後 soak で合格判定 | 導入後 soak 待ち |
+| Live議事録の有用性 | **2026-09-20 minutes-incomplete を根治**(AP-105: 端末内 MT の言語誤判定と言い直し。replay before 4/4 incomplete → after 4/4 complete、[runlog](runlogs/RUNLOG-MINUTES-FINALIZATION-2026-09-20.md))。残=実 app での長時間試験 | engine(長時間) |
+| S63 OWNER端末での実コーパスgate | **2026-09-20 Apple 経路で GREEN**(`apple-corpus-replay.ts`。認識器の非決定性により transcript digest は record-only、入力 SHA・件数帯・leak・drops・latency を gating。[runlog](runlogs/RUNLOG-LOCAL-CORPUS-APPLE-2026-09-20.md)。配布 build は gate 込みの正規手順で作成) | 完了(owner の目視確認事項は runlog §3) |
 | S64 実スピーカー+本人同時発話 | 9/8再発を修正し同一音声replayで改善。更新package・長時間/同時発話は未検証 = [runlog](runlogs/RUNLOG-SPEAKER-ECHO-RECOVERY-2026-09-05.md) | engine(実機) |
 | S62 実会議corpus blind比較・60分×2 lane soak・signed artifact初回TCC | 日英5 fixtureまで。未評価localeへ外挿しない = [runlog](runlogs/RUNLOG-KANARY-LIVE-STT-GAP-2026-09-04.md) | engine(実機) |
 | Phase 8 LE2E-06 | NinjaMic未導入の別物理Macが必要(現MacではNinjaMic実在のため再現不能) | 外部環境 |

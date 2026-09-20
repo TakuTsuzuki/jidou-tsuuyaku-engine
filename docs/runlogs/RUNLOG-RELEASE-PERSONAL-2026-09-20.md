@@ -43,8 +43,32 @@ double-talk: remote 6/6、me 3/3、leak 0)、AEC 1:1、drops 0、contentFields 0
 (5 run で 37/38、digest 3 種)なので transcript digest は record-only、入力 SHA・件数帯・leak・drops・latency・cadence を gating とする
 (PM 判断。owner 確認事項は [RUNLOG-LOCAL-CORPUS-APPLE](RUNLOG-LOCAL-CORPUS-APPLE-2026-09-20.md) §3)。
 
-## 4. 未完(この記録の時点)
+## 4. 議事録未完了(minutes-incomplete)の根治
 
-- 議事録未完了(minutes-incomplete)の根治 → 別セッション記録(後述で更新)。
-- 署名済み 0.1.9 の導入と導入後 soak(COMPAT-DVR-003/004 の合格判定)。
-- 署名済み app の DMG 公証・staple・導入・TCC 再付与・会議アプリ 2 種。
+AP-105 / S49-5(v2)・S49-6・S49-7。原因は時間切れではなく、(A) 端末内 MT lane への `source=auto` が 12 言語候補で誤判定し
+未導入ペアで失敗 → 要約済み根拠が「未要約」へ化ける、(B) 言い直し 1 件を未要約と数える、の 2 つ。実会議録音の replay で
+before 4/4 incomplete → after 4/4 complete。記録 = [RUNLOG-MINUTES-FINALIZATION](RUNLOG-MINUTES-FINALIZATION-2026-09-20.md)。
+
+## 5. Personal 配布物(署名・公証・staple 済み)
+
+| 成果物 | 値 |
+|---|---|
+| DMG | `dist/personal/release/jido-tsuyaku-kun-personal-0.1.0-arm64.dmg` sha256 `3ab79a6f3e93625a43b32bb3e52d3ad2c5fd245fb8b06f95ad0e2dcc1434d3af` |
+| 公証 | app `59432aa3-ad8a-4a0f-a5be-be401dcddbf9` Accepted、DMG `0f97b80d-ec28-403a-959c-38cab7d230c1` Accepted、issues なし |
+| Gatekeeper | mount した app: `accepted source=Notarized Developer ID`(DMG 自体の `spctl -t open` は macOS 26 で "Insufficient Context" を返すため情報のみ) |
+| 同梱 driver | NinjaMic 0.1.9 / build 10 署名済み pkg(sha `225b215a…`) |
+| 実コーパス gate | GREEN(build 手順の中で実走) |
+| engine | commit `494a00f`(証跡 `docs/evidence/personal-release-2026-09-20/`) |
+
+配布 build 手順: `source ../.local-audio-corpus/owner-release.env` → `scripts/build-edition.sh personal` と同じ手順(gate → materialize → build → preflight → electron-builder → finalize → entitlements)→ `bash scripts/release-sign-personal.sh`。
+
+導入: DMG から `/Applications` へ(旧 app は `自動通訳くん.app.before-release-20260920`)。`tccutil reset Microphone` で初回権限導線を再現。
+起動時に driver 0.1.8 → 0.1.9 の更新確認が出る(単一の管理者導入)。
+
+## 6. 未完(この記録の時点)
+
+- 署名済み 0.1.9 の導入(app の起動時プロンプト。管理者パスワードは owner)と、導入後の実 HAL soak(COMPAT-DVR-003/004 の合格判定)、
+  実 hold テスト、逐次 E2E。
+- 初回マイク許可(TCC reset 済み。許可は owner の操作)。
+- 会議アプリ 2 種での入力・出力・停止・再開(Zoom / Teams / Discord が導入済み)。
+- 別の clean Mac での導入(外部環境)。
