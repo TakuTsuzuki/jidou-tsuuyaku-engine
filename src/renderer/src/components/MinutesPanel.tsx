@@ -298,6 +298,7 @@ export function MinutesPanel({
       {confirmOpen && viewingStamp && viewingTitle && <ConfirmSheet
         stamp={viewingStamp}
         defaultTitle={viewingTitle}
+        entitled={minutesStudioEnabled}
         onOpenCalendarSettings={onOpenCalendarSettings}
         onClose={() => setConfirmOpen(false)}
         onConfirmed={() => { setConfirmOpen(false); refreshRecord() }}

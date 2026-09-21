@@ -6,12 +6,15 @@ import { useUiLanguage } from '../language/UiLanguageProvider'
 export function ConfirmSheet({
   stamp,
   defaultTitle,
+  entitled,
   onClose,
   onConfirmed,
   onOpenCalendarSettings
 }: {
   stamp: string
   defaultTitle: string
+  /** S74-5: renderer が持つ有料の事実。main はこれを信頼する(端末内機能で損失は有界) */
+  entitled: boolean
   onClose: () => void
   onConfirmed: () => void
   onOpenCalendarSettings?: () => void
@@ -68,7 +71,7 @@ export function ConfirmSheet({
     setWorking(true)
     setError('')
     try {
-      const result = await window.cockpit?.minutesConfirm({ stamp, entitled: true, title, choice, calendarId })
+      const result = await window.cockpit?.minutesConfirm({ stamp, entitled, title, choice, calendarId })
       if (result?.ok) { onConfirmed(); return }
       setError(result?.reason === 'calendar_failed'
         ? t('カレンダーへの書き込みに失敗しました', 'Could not write to the calendar.')
