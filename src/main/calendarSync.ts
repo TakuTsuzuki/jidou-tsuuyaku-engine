@@ -126,6 +126,8 @@ const CALENDAR_SOURCE_TYPES = new Set<CalendarSourceType>([
   'local', 'calDAV', 'exchange', 'mobileMe', 'subscribed', 'birthdays', 'other'
 ])
 
+export const APP_CALENDAR_COLOR_HEX = '#2AA7A0'
+
 /** S74-2: EventKit が書き込み可能と判定したカレンダーだけを返す。 */
 export async function listCalendars(run: CalendarHelperRunner): Promise<WritableCalendar[]> {
   const result = await run('calendars')
@@ -149,11 +151,15 @@ export async function listCalendars(run: CalendarHelperRunner): Promise<Writable
 
 export async function ensureAppCalendar(run: CalendarHelperRunner, settings: UserSettings): Promise<string> {
   if (settings.calendarTargetId) return settings.calendarTargetId
-  const result = await run('create-calendar', { title: CALENDAR_TITLE })
+  if (settings.appCalendarId) {
+    const calendars = await listCalendars(run)
+    if (calendars.some((calendar) => calendar.id === settings.appCalendarId)) return settings.appCalendarId
+  }
+  const result = await run('create-calendar', { title: CALENDAR_TITLE, colorHex: APP_CALENDAR_COLOR_HEX })
   if (typeof result.calendarId !== 'string' || !result.calendarId) {
     throw new CalendarHelperError('protocol', 'calendar-apple returned no calendarId')
   }
-  saveSettings({ ...settings, calendarTargetId: result.calendarId }, { updateOpenAiCredentialCache: false })
+  saveSettings({ ...settings, appCalendarId: result.calendarId }, { updateOpenAiCredentialCache: false })
   return result.calendarId
 }
 

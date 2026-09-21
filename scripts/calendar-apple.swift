@@ -15,7 +15,7 @@
 //   calendar-apple calendars
 //     → {"calendars":[{"id":"..","title":"..","source":"..","sourceType":"calDAV",
 //                           "allowsContentModifications":true}]}
-//   calendar-apple create-calendar stdin {"title":"自動通訳くん"} → {"calendarId":".."}
+//   calendar-apple create-calendar stdin {"title":"自動通訳くん","colorHex":"#2AA7A0"} → {"calendarId":".."}
 //   calendar-apple overlapping   stdin {"startMs":..,"endMs":..,"excludeEventIds":[".."]}
 //     → {"events":[{"eventId":"..","title":"..","startMs":..,"endMs":..,"calendar":"..","allDay":false,
 //                    "attendees":[{"name":"..","email":"..","isCurrentUser":false}]}]}
@@ -29,6 +29,7 @@
 
 import EventKit
 import Foundation
+import CoreGraphics
 
 // build-native-calendar-apple.mjs がビルド用 copy だけに exact source SHA を埋め込む。
 private let compiledCalendarAppleSourceSha256 = "__CALENDAR_APPLE_SOURCE_SHA256__"
@@ -128,7 +129,18 @@ func writableCalendar(id: String) -> EKCalendar {
 
 /// アプリ所有カレンダー。無ければ既定 source → iCloud → ローカルの順で作る
 /// (Google の CalDAV は新規カレンダー作成を拒むため順に試す)。
-func createCalendar(title: String) -> EKCalendar {
+func color(hex: String) -> CGColor? {
+  let value = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
+  guard value.count == 6, let rgb = UInt32(value, radix: 16) else { return nil }
+  return CGColor(
+    red: CGFloat((rgb >> 16) & 0xff) / 255,
+    green: CGFloat((rgb >> 8) & 0xff) / 255,
+    blue: CGFloat(rgb & 0xff) / 255,
+    alpha: 1
+  )
+}
+
+func createCalendar(title: String, colorHex: String?) -> EKCalendar {
   var candidates: [EKSource] = []
   if let source = store.defaultCalendarForNewEvents?.source { candidates.append(source) }
   candidates.append(contentsOf: store.sources.filter {
@@ -141,6 +153,12 @@ func createCalendar(title: String) -> EKCalendar {
     let calendar = EKCalendar(for: .event, eventStore: store)
     calendar.title = title
     calendar.source = source
+    if let colorHex {
+      guard let calendarColor = color(hex: colorHex) else {
+        fail("invalid_input", "colorHex must be #RRGGBB")
+      }
+      calendar.cgColor = calendarColor
+    }
     do {
       try store.saveCalendar(calendar, commit: true)
       return calendar
@@ -156,8 +174,15 @@ func runCreateCalendar() {
   guard let title = input["title"] as? String, !title.isEmpty else {
     fail("invalid_input", "title required")
   }
+  var colorHex: String?
+  if input["colorHex"] != nil {
+    guard let value = input["colorHex"] as? String else {
+      fail("invalid_input", "colorHex must be #RRGGBB")
+    }
+    colorHex = value
+  }
   ensureFullAccess()
-  let calendar = createCalendar(title: title)
+  let calendar = createCalendar(title: title, colorHex: colorHex)
   emitLine(["calendarId": calendar.calendarIdentifier])
 }
 
