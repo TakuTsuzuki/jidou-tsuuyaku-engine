@@ -76,12 +76,22 @@ describe('S2-9: settings.jsonの永続化(loadSettings/saveSettings)', () => {
     expect(parseSettingsPatch({ uiLayout: { sidebarWidth: -1, sidebarVisible: true, rightWidth: 300, rightVisible: true } }))
       .toBeNull()
     expect(parseSettingsPatch({ openaiApiKey: 'x'.repeat(16_385) })).toBeNull()
+    expect(parseSettingsPatch({ calendarTargetId: 'cal-work' })).toEqual({ calendarTargetId: 'cal-work' })
+    expect(parseSettingsPatch({ calendarTargetId: null })).toEqual({ calendarTargetId: null })
+    expect(parseSettingsPatch({ calendarTargetId: 3 })).toBeNull()
+    expect(parseSettingsPatch({ calendarTargetId: 'x'.repeat(4_097) })).toBeNull()
     expect(parseSettingsPatch({ transcriptDisplay: { format: 'original', speakers: 'me' } }))
       .toEqual({ transcriptDisplay: { format: 'original', speakers: 'me' } })
     expect(parseSettingsPatch({ transcriptDisplay: { format: 'legacy', speakers: 'both' } })).toBeNull()
     expect(parseSettingsPatch({
       transcriptDisplay: { format: 'original', speakers: 'both', hidden: true }
     })).toBeNull()
+  })
+
+  it('S74-2 calendarTargetId は既定 null で永続化する', () => {
+    expect(DEFAULT_SETTINGS.calendarTargetId).toBeNull()
+    saveSettings({ ...DEFAULT_SETTINGS, calendarTargetId: 'cal-work' })
+    expect(loadSettings().calendarTargetId).toBe('cal-work')
   })
 
   it('旧言語migrationは実ファイルの明示キーだけを読み、既定値をlegacyと誤認しない', () => {

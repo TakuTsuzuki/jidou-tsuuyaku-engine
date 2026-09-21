@@ -930,5 +930,8 @@
   "(draft)": "(임시)",
   "Confirm": "확정",
   "Available with Power up": "파워업에서 사용 가능",
-  "Gets better with every meeting: Use relationship glossaries, finish minutes, and connect them to your calendar.": "만날수록 더 좋아집니다. 관계처 용어집, 회의록 마무리, 캘린더 연동을 사용하세요."
+  "Gets better with every meeting: Use relationship glossaries, finish minutes, and connect them to your calendar.": "만날수록 더 좋아집니다. 관계처 용어집, 회의록 마무리, 캘린더 연동을 사용하세요.",
+  "Calendar to write to": "작성할 캘린더",
+  "自動通訳くん (created automatically)": "自動通訳くん(자동 생성)",
+  "Selected calendar (currently unavailable)": "선택한 캘린더(현재 사용할 수 없음)"
 }

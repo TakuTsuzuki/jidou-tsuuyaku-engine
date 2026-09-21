@@ -40,7 +40,7 @@ import {
 } from '../history'
 import { attachTextContextMenu, showHeaderMenu, showPaneMenu } from '../headerMenu'
 import { migrateMeetingTitles } from '../autoTitleMigration'
-import { createCalendarHelperRunner, requestCalendarAccess } from '../calendarSync'
+import { createCalendarHelperRunner, listCalendars, requestCalendarAccess } from '../calendarSync'
 import { getCloudHealth } from '../cloudHealth'
 import {
   loadSettings,
@@ -928,6 +928,13 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
     } catch (error) {
       console.warn(`[calendar] access request failed: ${(error as Error).message}`)
       return { granted: false, authorization: 'unknown' }
+    }
+  })
+  ipcMain.handle(IPC.R2M.CALENDAR_LIST, async () => {
+    try {
+      return await listCalendars(createCalendarHelperRunner())
+    } catch {
+      return []
     }
   })
   ipcMain.handle(IPC.R2M.SETUP_RUN, runAudioSetup)

@@ -3357,7 +3357,8 @@ export class ListenPipeline {
           endMs: noteWindow.endWallMs,
           minutes,
           minutesPath: sessionDir ? join(sessionDir, 'minutes.md') : null,
-          language
+          language,
+          calendarId: settings.calendarTargetId
         },
         { run: createCalendarHelperRunner(), eventIdOf: calendarEventOf, setEventId: setCalendarEvent }
       )

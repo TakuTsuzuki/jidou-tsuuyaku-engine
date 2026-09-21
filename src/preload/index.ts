@@ -12,7 +12,8 @@ import type {
   SpeakState,
   SetupSummary,
   TranscriptSegment,
-  UiLanguage
+  UiLanguage,
+  WritableCalendar
 } from '@shared/types'
 import type { MinutesDetail } from '@shared/minutesDetail'
 import type { TranslationRetryResult } from '@shared/translationRetry'
@@ -88,6 +89,7 @@ const api = {
   /** S73: カレンダー連携 ON の操作に紐づけて OS の許可を求める */
   requestCalendarAccess: (): Promise<{ granted: boolean; authorization: string }> =>
     ipcRenderer.invoke(IPC.R2M.CALENDAR_REQUEST_ACCESS),
+  listCalendars: (): Promise<WritableCalendar[]> => ipcRenderer.invoke(IPC.R2M.CALENDAR_LIST),
   /** S26: 会議履歴の一覧・閲覧・整理(フォルダ/リネーム/削除はmainのメタ+Trash経由) */
   historyList: (): Promise<HistoryListData> => ipcRenderer.invoke(IPC.R2M.HISTORY_LIST),
   historyGet: (stamp: string): Promise<HistorySessionData | null> =>

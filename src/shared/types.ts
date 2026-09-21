@@ -176,6 +176,8 @@ export interface UserSettings {
   screenShareProtection: boolean
   /** S73: 停止のたびに会議の時間帯と議事録を macOS カレンダーの「自動通訳くん」カレンダーへ残す。既定OFF(端末外へ同期し得る) */
   calendarSync: boolean
+  /** S74-2: null=アプリ所有カレンダー。値があれば EventKit calendarIdentifier。 */
+  calendarTargetId: string | null
   /** S60-6: show a reminder in the screen corner while meeting capture is active. */
   showMeetingIndicator: boolean
   /** 初回はtrue。明示的に省略した利用者だけ、次回からBoostを直接切り替える。 */
@@ -196,6 +198,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   meetingBrief: { agenda: '', participants: '', myRole: '', glossary: [] },
   screenShareProtection: true,
   calendarSync: false,
+  calendarTargetId: null,
   showMeetingIndicator: true,
   confirmBeforeBoost: true,
   uiLanguage: 'system',
@@ -218,6 +221,7 @@ const USER_SETTINGS_KEY_PRESENCE: Record<keyof UserSettings, true> = {
   meetingBrief: true,
   screenShareProtection: true,
   calendarSync: true,
+  calendarTargetId: true,
   showMeetingIndicator: true,
   confirmBeforeBoost: true,
   uiLanguage: true,
@@ -230,6 +234,16 @@ export const USER_SETTINGS_KEYS: ReadonlyArray<keyof UserSettings> =
 
 /** SETTINGS_SETへ渡す差分。含まれたキーだけ更新する(APIキーは空文字で削除) */
 export type SettingsPatch = Partial<Omit<UserSettings, 'shortcuts'>>
+
+export type CalendarSourceType = 'local' | 'calDAV' | 'exchange' | 'mobileMe' | 'subscribed' | 'birthdays' | 'other'
+
+export interface WritableCalendar {
+  id: string
+  title: string
+  source: string
+  sourceType: CalendarSourceType
+  allowsContentModifications: true
+}
 
 /**
  * rendererへ返す設定ビュー。APIキーの実値はmainプロセスから出さない

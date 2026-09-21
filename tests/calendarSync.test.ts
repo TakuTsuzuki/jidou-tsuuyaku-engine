@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   CalendarHelperError,
   deleteMeetingCalendarEvent,
+  listCalendars,
   listOverlappingEvents,
   requestCalendarAccess,
   syncMeetingNoteToCalendar,
@@ -128,5 +129,37 @@ describe('S73-6 設定 calendarSync', () => {
     expect(DEFAULT_SETTINGS.calendarSync).toBe(false)
     expect(parseSettingsPatch({ calendarSync: true })).toEqual({ calendarSync: true })
     expect(parseSettingsPatch({ calendarSync: 'on' })).toBeNull()
+  })
+})
+
+describe('S74-2 書き込み先カレンダー', () => {
+  it('calendars の書き込み可能な完全レコードだけを返す(CORE-5: zh-Hans の題名)', async () => {
+    const { run, calls } = fakeRunner({
+      calendars: { calendars: [
+        { id: 'cal-zh', title: '中国区会议', source: 'Google', sourceType: 'calDAV', allowsContentModifications: true },
+        { id: 'readonly', title: 'Birthdays', source: 'Other', sourceType: 'birthdays', allowsContentModifications: false },
+        { id: 3, title: 'broken', source: 'Other', sourceType: 'other', allowsContentModifications: true }
+      ] }
+    })
+    await expect(listCalendars(run)).resolves.toEqual([
+      { id: 'cal-zh', title: '中国区会议', source: 'Google', sourceType: 'calDAV', allowsContentModifications: true }
+    ])
+    expect(calls).toEqual([['calendars', undefined]])
+  })
+
+  it('upsert/delete に明示 calendarId を渡し、null は従来契約を保つ', async () => {
+    const upsert = fakeRunner({ upsert: { eventId: 'ev-work', created: true } })
+    await syncMeetingNoteToCalendar({ ...input, calendarId: 'cal-work' }, deps(upsert.run))
+    expect(upsert.calls[0][1]).toMatchObject({ calendarId: 'cal-work', calendarTitle: CALENDAR_TITLE })
+
+    const fallback = fakeRunner({ upsert: { eventId: 'ev-owned', created: true } })
+    await syncMeetingNoteToCalendar({ ...input, calendarId: null }, deps(fallback.run))
+    expect(fallback.calls[0][1]).toMatchObject({ calendarId: null, calendarTitle: CALENDAR_TITLE })
+
+    const removing = fakeRunner({ delete: { deleted: true } })
+    await deleteMeetingCalendarEvent(removing.run, 'ev-work', 'cal-work')
+    expect(removing.calls[0]).toEqual(['delete', {
+      eventId: 'ev-work', calendarId: 'cal-work', calendarTitle: CALENDAR_TITLE
+    }])
   })
 })
