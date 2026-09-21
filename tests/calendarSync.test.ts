@@ -1,7 +1,18 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { mkdtempSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+const electronMock = vi.hoisted(() => ({ userDataDir: '' }))
+vi.mock('electron', () => ({
+  app: { getPath: () => electronMock.userDataDir },
+  safeStorage: { isEncryptionAvailable: () => false }
+}))
+
 import {
   CalendarHelperError,
   deleteMeetingCalendarEvent,
+  ensureAppCalendar,
   listCalendars,
   listOverlappingEvents,
   pickStartingEvent,
@@ -15,6 +26,10 @@ import { DEFAULT_SETTINGS } from '../src/shared/types'
 
 const T0 = Date.UTC(2026, 8, 21, 1, 0, 0)
 const MIN = 60_000
+
+beforeEach(() => {
+  electronMock.userDataDir = mkdtempSync(join(tmpdir(), 'calendar-sync-test-'))
+})
 
 function fakeRunner(responses: Record<string, Record<string, unknown> | Error>): { run: CalendarHelperRunner; calls: Array<[string, unknown]> } {
   const calls: Array<[string, unknown]> = []
@@ -162,7 +177,7 @@ describe('S73-6 設定 calendarSync', () => {
   })
 })
 
-describe('S74-2 書き込み先カレンダー', () => {
+describe('S74-2(v3) 書き込み先カレンダー', () => {
   it('calendars の書き込み可能な完全レコードだけを返す(CORE-5: zh-Hans の題名)', async () => {
     const { run, calls } = fakeRunner({
       calendars: { calendars: [
@@ -187,5 +202,46 @@ describe('S74-2 書き込み先カレンダー', () => {
     expect(removing.calls[0]).toEqual(['delete', {
       eventId: 'ev-work', calendarId: 'cal-work'
     }])
+  })
+
+  it.each([
+    {
+      name: '利用者選択を最優先する',
+      settings: { ...DEFAULT_SETTINGS, calendarTargetId: 'cal-user', appCalendarId: 'cal-app' },
+      responses: {},
+      expected: 'cal-user',
+      expectedCommands: []
+    },
+    {
+      name: '専用 ID が実在すれば再利用する(CORE-5: zh-Hans 名カレンダーも同じ)',
+      settings: { ...DEFAULT_SETTINGS, appCalendarId: 'cal-zh' },
+      responses: { calendars: { calendars: [{ id: 'cal-zh', title: '中国区会议', source: 'iCloud', sourceType: 'calDAV', allowsContentModifications: true }] } },
+      expected: 'cal-zh',
+      expectedCommands: ['calendars']
+    },
+    {
+      name: '専用 ID が消失していれば作り直す',
+      settings: { ...DEFAULT_SETTINGS, appCalendarId: 'cal-gone' },
+      responses: { calendars: { calendars: [] }, 'create-calendar': { calendarId: 'cal-new' } },
+      expected: 'cal-new',
+      expectedCommands: ['calendars', 'create-calendar']
+    },
+    {
+      name: '専用 ID が未保存なら作成する',
+      settings: { ...DEFAULT_SETTINGS },
+      responses: { 'create-calendar': { calendarId: 'cal-first' } },
+      expected: 'cal-first',
+      expectedCommands: ['create-calendar']
+    }
+  ])('$name', async ({ settings, responses, expected, expectedCommands }) => {
+    const { run, calls } = fakeRunner(responses)
+    await expect(ensureAppCalendar(run, settings)).resolves.toBe(expected)
+    expect(calls.map(([command]) => command)).toEqual(expectedCommands)
+    const create = calls.find(([command]) => command === 'create-calendar')
+    if (create) {
+      expect(create[1]).toEqual({ title: CALENDAR_TITLE, colorHex: '#2AA7A0' })
+      const saved = JSON.parse(readFileSync(join(electronMock.userDataDir, 'settings.json'), 'utf8'))
+      expect(saved).toMatchObject({ calendarTargetId: null, appCalendarId: expected })
+    }
   })
 })

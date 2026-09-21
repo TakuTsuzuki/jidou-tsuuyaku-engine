@@ -178,6 +178,8 @@ export interface UserSettings {
   calendarSync: boolean
   /** S74-2: null=アプリ所有カレンダー。値があれば EventKit calendarIdentifier。 */
   calendarTargetId: string | null
+  /** S74-2(v3): アプリが作った専用カレンダーの EventKit calendarIdentifier。 */
+  appCalendarId: string | null
   /** S60-6: show a reminder in the screen corner while meeting capture is active. */
   showMeetingIndicator: boolean
   /** 初回はtrue。明示的に省略した利用者だけ、次回からBoostを直接切り替える。 */
@@ -199,6 +201,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   screenShareProtection: true,
   calendarSync: false,
   calendarTargetId: null,
+  appCalendarId: null,
   showMeetingIndicator: true,
   confirmBeforeBoost: true,
   uiLanguage: 'system',
@@ -222,6 +225,7 @@ const USER_SETTINGS_KEY_PRESENCE: Record<keyof UserSettings, true> = {
   screenShareProtection: true,
   calendarSync: true,
   calendarTargetId: true,
+  appCalendarId: true,
   showMeetingIndicator: true,
   confirmBeforeBoost: true,
   uiLanguage: true,

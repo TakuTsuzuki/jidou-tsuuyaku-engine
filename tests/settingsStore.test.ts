@@ -80,6 +80,10 @@ describe('S2-9: settings.jsonの永続化(loadSettings/saveSettings)', () => {
     expect(parseSettingsPatch({ calendarTargetId: null })).toEqual({ calendarTargetId: null })
     expect(parseSettingsPatch({ calendarTargetId: 3 })).toBeNull()
     expect(parseSettingsPatch({ calendarTargetId: 'x'.repeat(4_097) })).toBeNull()
+    expect(parseSettingsPatch({ appCalendarId: 'cal-app' })).toEqual({ appCalendarId: 'cal-app' })
+    expect(parseSettingsPatch({ appCalendarId: null })).toEqual({ appCalendarId: null })
+    expect(parseSettingsPatch({ appCalendarId: 3 })).toBeNull()
+    expect(parseSettingsPatch({ appCalendarId: 'x'.repeat(4_097) })).toBeNull()
     expect(parseSettingsPatch({ transcriptDisplay: { format: 'original', speakers: 'me' } }))
       .toEqual({ transcriptDisplay: { format: 'original', speakers: 'me' } })
     expect(parseSettingsPatch({ transcriptDisplay: { format: 'legacy', speakers: 'both' } })).toBeNull()
@@ -88,10 +92,12 @@ describe('S2-9: settings.jsonの永続化(loadSettings/saveSettings)', () => {
     })).toBeNull()
   })
 
-  it('S74-2 calendarTargetId は既定 null で永続化する', () => {
+  it('S74-2(v3) calendarTargetId と appCalendarId を別の事実として永続化する', () => {
     expect(DEFAULT_SETTINGS.calendarTargetId).toBeNull()
-    saveSettings({ ...DEFAULT_SETTINGS, calendarTargetId: 'cal-work' })
+    expect(DEFAULT_SETTINGS.appCalendarId).toBeNull()
+    saveSettings({ ...DEFAULT_SETTINGS, calendarTargetId: 'cal-work', appCalendarId: 'cal-app' })
     expect(loadSettings().calendarTargetId).toBe('cal-work')
+    expect(loadSettings().appCalendarId).toBe('cal-app')
   })
 
   it('旧言語migrationは実ファイルの明示キーだけを読み、既定値をlegacyと誤認しない', () => {
