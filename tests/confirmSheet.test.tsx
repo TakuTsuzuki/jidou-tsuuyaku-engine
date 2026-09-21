@@ -11,10 +11,12 @@ const candidate = {
 function cockpit({
   candidates = Promise.resolve([candidate]),
   calendarSync = true,
+  calendarTargetId = 'cal-1',
   result = { ok: true, confirmedAt: '2026-09-21T00:00:00Z', linkedEvent: null }
 }: {
   candidates?: Promise<typeof candidate[]>
   calendarSync?: boolean
+  calendarTargetId?: string | null
   result?: unknown
 } = {}) {
   const minutesConfirm = vi.fn().mockResolvedValue(result)
@@ -24,7 +26,7 @@ function cockpit({
   Object.defineProperty(window, 'cockpit', { configurable: true, value: {
     calendarCandidates,
     minutesConfirm,
-    getSettings: vi.fn().mockResolvedValue({ calendarSync, calendarTargetId: 'cal-1' }),
+    getSettings: vi.fn().mockResolvedValue({ calendarSync, calendarTargetId }),
     listCalendars: vi.fn().mockResolvedValue([{ id: 'cal-1', title: '仕事', source: 'Google', sourceType: 'calDAV', allowsContentModifications: true }])
   } })
   return { minutesConfirm, calendarCandidates }
@@ -83,6 +85,13 @@ describe('S74-3 ConfirmSheet v2', () => {
     render(<ConfirmSheet stamp="meeting-20260921-100000" defaultTitle="議事録" onClose={() => undefined} onConfirmed={() => undefined} />)
     expect(await screen.findByText('カレンダーには書き込みません（設定で ON にすると予定に残ります）')).toBeInTheDocument()
     expect(calendarCandidates).not.toHaveBeenCalled()
+  })
+
+  it('候補読取の失敗は送信先表示を巻き込まず、null は自動作成と表示する', async () => {
+    cockpit({ candidates: Promise.reject(new Error('candidate unavailable')), calendarTargetId: null })
+    render(<ConfirmSheet stamp="meeting-20260921-100000" defaultTitle="議事録" onClose={() => undefined} onConfirmed={() => undefined} />)
+    expect(await screen.findByText('自動通訳くん(自動作成)')).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: '新しい予定を作成' })).toBeChecked()
   })
 
   it('失敗を1行で表示して再操作できる', async () => {
