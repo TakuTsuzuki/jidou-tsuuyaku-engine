@@ -174,6 +174,12 @@ export interface UserSettings {
   meetingBrief: MeetingBrief
   /** S22-2: OSへ画面キャプチャ抑制を要求するbest-effort設定。プライバシー境界ではない。 */
   screenShareProtection: boolean
+  /** S73: 停止のたびに会議の時間帯と議事録を macOS カレンダーの「自動通訳くん」カレンダーへ残す。既定OFF(端末外へ同期し得る) */
+  calendarSync: boolean
+  /** S74-2: null=アプリ所有カレンダー。値があれば EventKit calendarIdentifier。 */
+  calendarTargetId: string | null
+  /** S74-2(v3): アプリが作った専用カレンダーの EventKit calendarIdentifier。 */
+  appCalendarId: string | null
   /** S60-6: show a reminder in the screen corner while meeting capture is active. */
   showMeetingIndicator: boolean
   /** 初回はtrue。明示的に省略した利用者だけ、次回からBoostを直接切り替える。 */
@@ -193,6 +199,9 @@ export const DEFAULT_SETTINGS: UserSettings = {
   minutesFolder: '',
   meetingBrief: { agenda: '', participants: '', myRole: '', glossary: [] },
   screenShareProtection: true,
+  calendarSync: false,
+  calendarTargetId: null,
+  appCalendarId: null,
   showMeetingIndicator: true,
   confirmBeforeBoost: true,
   uiLanguage: 'system',
@@ -214,6 +223,9 @@ const USER_SETTINGS_KEY_PRESENCE: Record<keyof UserSettings, true> = {
   minutesFolder: true,
   meetingBrief: true,
   screenShareProtection: true,
+  calendarSync: true,
+  calendarTargetId: true,
+  appCalendarId: true,
   showMeetingIndicator: true,
   confirmBeforeBoost: true,
   uiLanguage: true,
@@ -226,6 +238,16 @@ export const USER_SETTINGS_KEYS: ReadonlyArray<keyof UserSettings> =
 
 /** SETTINGS_SETへ渡す差分。含まれたキーだけ更新する(APIキーは空文字で削除) */
 export type SettingsPatch = Partial<Omit<UserSettings, 'shortcuts'>>
+
+export type CalendarSourceType = 'local' | 'calDAV' | 'exchange' | 'mobileMe' | 'subscribed' | 'birthdays' | 'other'
+
+export interface WritableCalendar {
+  id: string
+  title: string
+  source: string
+  sourceType: CalendarSourceType
+  allowsContentModifications: true
+}
 
 /**
  * rendererへ返す設定ビュー。APIキーの実値はmainプロセスから出さない
@@ -321,6 +343,9 @@ export interface AppOperationalNotice {
     | 'meeting-audio-recovered'
     | 'mic-audio-recovered'
     | 'interpretation-route-recovered'
+    | 'interpretation-route-failed'
+    | 'vmic-lease-busy'
+    | 'vmic-driver-outdated'
     | 'audio-input-issue'
     | 'stt-retrying'
     | 'stt-reconnecting'
@@ -373,6 +398,13 @@ export interface AppStatus {
    * Header、アカウント表示、同時通訳入場、実効providerはここから導出する。
    */
   processingState: MeetingProcessingState
+  /**
+   * AP-103: 同時通訳の開始ゲート(言語ペア・資格情報・利用枠)の**現在の**判定。
+   * スイッチの有効表示は processingState と**この値の両方**から導出する。
+   * 開始時の判定と同じ関数(resolveTranslationFeatureAvailability)で main が計算し、
+   * 言語設定・処理状態・資格情報が変わるたびに公開する。absent = 未計算(有効扱いにしない)
+   */
+  simultaneousGuard?: import('./translationGuard').TranslationFeatureAvailability
   /**
    * 使用中LLMの技術的な表示名(例: "OpenAI" / "ローカル Qwen3-4B (llama.cpp, Metal)")。
    * S29-1: UIの主表示には使わない(診断・E2E判定専用)。ユーザー向け表示はllmLocalから

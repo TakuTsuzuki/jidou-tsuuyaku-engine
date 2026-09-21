@@ -51,6 +51,16 @@ export const IPC = {
     MINUTES_REFRESH: 'minutes:refresh',
     /** 議事録保存先フォルダの選択ダイアログ */
     MINUTES_CHOOSE_FOLDER: 'minutes:choose-folder',
+    /** S74-3: 保存済み議事録の確定状態と紐付け候補。 */
+    MINUTES_RECORD_GET: 'minutes:record-get',
+    /** S74-3: 会議時間と重なる予定候補。 */
+    CALENDAR_CANDIDATES: 'calendar:candidates',
+    /** S74-3: 既存予定への紐付け / 新規 / 紐付けなしの確定。 */
+    MINUTES_CONFIRM: 'minutes:confirm',
+    /** S73: カレンダー連携の ON に紐づけて OS のカレンダー許可を求める。戻り: CalendarAccessResult */
+    CALENDAR_REQUEST_ACCESS: 'calendar:request-access',
+    /** S74-2: 書き込み可能な EventKit カレンダー一覧。 */
+    CALENDAR_LIST: 'calendar:list',
     /** S26: 会議履歴の一覧(userData走査+フォルダ)。戻り: HistoryListData */
     HISTORY_LIST: 'history:list',
     /** S26: 1セッションの閲覧データ取得。payload: stamp、戻り: HistorySessionData | null */
@@ -156,6 +166,8 @@ export const IPC = {
     COMMERCIAL_RELAY_EVENT: 'commercial:relay:event',
     /** S31-4: 履歴の内容が変わった(自動命名・議事録の遅延保存)。rendererは一覧を再取得する */
     HISTORY_CHANGED: 'history:changed',
+    /** S74-4: custom protocol / loopback が解決した履歴 stamp を開く */
+    NOTE_OPEN: 'note:open',
     // TTS_AUDIO('speak:tts-audio')/SPEAK_AUDIO_CHUNK('speak:audio-chunk')/
     // SPEAK_AUDIO_DONE('speak:audio-done')はS33-4bで撤去: 再生はmain所有の
     // ネイティブヘルパー(audio-play --stream)になり、音声PCMはIPC境界を渡らない(S33-1)

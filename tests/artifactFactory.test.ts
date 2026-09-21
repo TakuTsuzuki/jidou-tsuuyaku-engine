@@ -402,7 +402,7 @@ async function exerciseSevenStages(profile: Profile): Promise<any> {
           outputArtifactSha256: signedApp.sha256, identityClass: 'Developer ID Application',
           teamId: 'FIXTURETEAM', bundleId: 'com.takutsuzuki.jido-tsuyaku-kun',
           designatedRequirementSha256: 'd'.repeat(64), signableSetSha256: packagingValue.signableSetSha256,
-          hardenedRuntime: true, secureTimestamp: true, entitlementsPolicy: 'electron-exact-four',
+          hardenedRuntime: true, secureTimestamp: true, entitlementsPolicy: 'electron-exact-five',
           entitlementsSha256: entitlements.sha256, decodedEntitlementsSetSha256: decodedSetHash,
           microphoneUsageDescriptionSha256: sha256('通訳のためにマイクを使用します。'), deepStrictVerified: true
         }, { name: profile.signedAppName, ...signedApp }, appReceipt)
@@ -791,7 +791,8 @@ describe('P37/P42 E artifact factory', () => {
         'com.apple.security.cs.allow-jit': true,
         'com.apple.security.cs.allow-unsigned-executable-memory': true,
         'com.apple.security.cs.disable-library-validation': true,
-        'com.apple.security.device.audio-input': true
+        'com.apple.security.device.audio-input': true,
+        'com.apple.security.personal-information.calendars': true
       }
       const originalPath = join(fixture.dir, 'entitlements.json')
       writeCanonical(originalPath, exact)
@@ -808,7 +809,7 @@ describe('P37/P42 E artifact factory', () => {
       ].entries()) {
         const path = join(fixture.dir, `entitlements-mutated-${index}.json`)
         writeCanonical(path, mutated)
-        expect(() => library.validateEntitlements(path)).toThrow('app entitlement exact-four policy rejected')
+        expect(() => library.validateEntitlements(path)).toThrow('app entitlement exact-five policy rejected')
       }
     } finally {
       rmSync(fixture.dir, { recursive: true, force: true })

@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { BrowserWindow } from 'electron'
 import { IPC } from '@shared/ipc'
@@ -12,6 +12,11 @@ const electronMock = vi.hoisted(() => {
   const { join } = require('node:path') as typeof import('node:path')
   return { userDataDir: mkdtempSync(join(tmpdir(), 'listen-boundary-test-')) }
 })
+
+const calendarMock = vi.hoisted(() => ({
+  run: vi.fn(async () => ({ authorization: 'fullAccess' })),
+  listOverlappingEvents: vi.fn(async () => [] as Array<Record<string, unknown>>)
+}))
 
 vi.mock('electron', () => ({
   app: { getPath: () => electronMock.userDataDir },
@@ -29,6 +34,14 @@ vi.mock('../src/main/pipeline/minutes/LiveMinutesGenerator', () => ({
     }
   }
 }))
+vi.mock('../src/main/calendarSync', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/main/calendarSync')>()
+  return {
+    ...actual,
+    createCalendarHelperRunner: () => calendarMock.run,
+    listOverlappingEvents: calendarMock.listOverlappingEvents
+  }
+})
 
 import { listenSessions, resetListenSttMock } from './helpers/listenSttMock'
 import { resetLlmMock } from './helpers/llmMock'
@@ -45,6 +58,8 @@ beforeEach(() => {
   resetLlmMock({ local: false, label: 'test-llm' })
   resetSettingsMock()
   resetTranslatorMock()
+  calendarMock.run.mockReset().mockResolvedValue({ authorization: 'fullAccess' })
+  calendarMock.listOverlappingEvents.mockReset().mockResolvedValue([])
 })
 
 afterEach(() => {
@@ -214,6 +229,69 @@ describe('S72: ノート=停止→再開を跨ぐ会議の単位', () => {
   })
 })
 
+describe('S74-0: 開始時のカレンダー候補を会議文脈に重ねる', () => {
+  it('開始時刻を含む候補の出席者を brief に追記し、history-meta に候補として保存する', async () => {
+    const now = Date.UTC(2026, 8, 21, 10, 0, 0)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(now)
+    resetSettingsMock({
+      calendarSync: true,
+      meetingBrief: { agenda: '', participants: '田中', myRole: '', glossary: [] }
+    })
+    calendarMock.listOverlappingEvents.mockResolvedValue([{
+      eventId: 'source-event', title: '週次同期', calendar: 'Work', allDay: false,
+      startMs: now - 5 * 60_000, endMs: now + 30 * 60_000,
+      attendees: [{ name: 'Alice', email: 'alice@acme.example', isCurrentUser: false }]
+    }])
+    const pipeline = new ListenPipeline(() => null)
+    pipeline.setBrief({ agenda: '', participants: '田中', myRole: '', glossary: [] })
+
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    await flush() // S74-0: 読み取りは開始を待たせない(非同期に届く)
+
+    expect(pipeline.getStore().brief).toMatchObject({ agenda: '週次同期', participants: '田中, Alice' })
+    const stamp = pipeline.currentSessionStamp()!
+    const meta = JSON.parse(readFileSync(join(electronMock.userDataDir, 'history-meta.json'), 'utf8'))
+    expect(meta.sessions[stamp].candidateEventId).toBe('source-event')
+    await pipeline.stop()
+    expect(pipeline.getStore().brief).toMatchObject({ agenda: '週次同期', participants: '田中, Alice' })
+  })
+
+  it('S74-0(v3): 再開時は自分が公開した予定 ID を除外して候補を読む(自分の暫定予定を議題にしない)', async () => {
+    resetSettingsMock({ calendarSync: true })
+    calendarMock.listOverlappingEvents.mockResolvedValue([])
+    const pipeline = new ListenPipeline(() => null)
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    await flush()
+    const stamp = pipeline.currentSessionStamp()!
+    const metaPath = join(electronMock.userDataDir, 'history-meta.json')
+    const meta = JSON.parse(readFileSync(metaPath, 'utf8'))
+    meta.sessions[stamp] = { ...(meta.sessions[stamp] ?? {}), calendarEvent: { eventId: 'own-event', calendarId: 'cal-1' } }
+    writeFileSync(metaPath, JSON.stringify(meta))
+    await pipeline.stop()
+    calendarMock.listOverlappingEvents.mockClear()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' }) // 再開
+    await flush()
+    const excluded = calendarMock.listOverlappingEvents.mock.calls.at(-1)?.[2]
+    expect(excluded).toEqual(['own-event'])
+    await pipeline.stop()
+  })
+
+  it('access_denied でも開始は止まらず、利用者 brief を維持する', async () => {
+    resetSettingsMock({ calendarSync: true })
+    calendarMock.listOverlappingEvents.mockRejectedValue(Object.assign(new Error('denied'), { code: 'access_denied' }))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const pipeline = new ListenPipeline(() => null)
+    const original = { agenda: '秘密会議', participants: '', myRole: '', glossary: [] }
+    pipeline.setBrief(original)
+
+    await expect(pipeline.start({ meetingLang: 'en', myLang: 'ja' })).resolves.toMatchObject({ listening: true })
+    expect(pipeline.getStore().brief).toEqual(original)
+    expect(warn).toHaveBeenCalledTimes(1)
+    await pipeline.stop()
+  })
+})
+
 describe('S43-4: meレーンの表示時刻はListen開始起点の壁時計へアンカーされる', () => {
   it('me finalのstartMsが音声クロック生値でなく壁時計相対になる', async () => {
     // Dateだけをfakeし、開始→発話の間に壁時計を10秒進める。
@@ -297,5 +375,39 @@ describe('S46: 同一言語ペア=議事録モード(翻訳なしで両chを書�
     expect(translateCalls).toEqual([])
     const translations = send.mock.calls.filter(([ch]) => ch === IPC.M2R.TRANSLATION)
     expect(translations).toEqual([])
+  })
+})
+
+describe('S74-0(v3) T146 audit: calendar context lifetime guards', () => {
+  it('a previous run callback cannot overwrite the resumed run on the same note', async () => {
+    resetSettingsMock({ calendarSync: true })
+    const pipeline = new ListenPipeline(() => null)
+    let oldResolve!: (events: Array<Record<string, unknown>>) => void
+    calendarMock.listOverlappingEvents.mockImplementationOnce(() => new Promise(resolve => { oldResolve = resolve }))
+    await pipeline.start({ meetingLang: 'zh-Hans', myLang: 'ja' }); await flush()
+    const startMs = Date.now() - 60_000, endMs = Date.now() + 60_000
+    await pipeline.stop()
+    calendarMock.listOverlappingEvents.mockResolvedValue([{ title: '新候補', calendar: 'Work', startMs, endMs }])
+    await pipeline.start(); await flush()
+    expect(pipeline.getStore().brief.agenda).toBe('新候補')
+    oldResolve([{ title: '旧候補', calendar: 'Work', startMs, endMs }]); await flush()
+    expect(pipeline.getStore().brief.agenda).toBe('新候補')
+    await pipeline.stop()
+  })
+
+  it('saving the unchanged user brief during a run preserves candidate attendees', async () => {
+    resetSettingsMock({ calendarSync: true })
+    const pipeline = new ListenPipeline(() => null)
+    const brief = { agenda: '', participants: '', myRole: '', glossary: [] }
+    pipeline.setBrief(brief)
+    calendarMock.listOverlappingEvents.mockResolvedValue([{
+      title: '顧客会議', calendar: 'Work', startMs: Date.now() - 60_000, endMs: Date.now() + 60_000,
+      attendees: [{ name: 'Alice' }]
+    }])
+    await pipeline.start({ meetingLang: 'zh-Hans', myLang: 'ja' }); await flush()
+    expect(pipeline.getStore().brief.participants).toBe('Alice')
+    pipeline.setBrief(brief)
+    expect(pipeline.getStore().brief.participants).toBe('Alice')
+    await pipeline.stop()
   })
 })

@@ -348,6 +348,11 @@ LLM生成は停止処理を待たせない。
 
 §11 アプリ連携(Inkdown)はS5-1(v2)で廃止。保存先は登録フォルダ一本。
 
+**カレンダー連携(S73、2026-09-21)**: 設定でONにした場合だけ、停止のたびに確定した議事録を macOS カレンダー(EventKit)の
+アプリ所有「自動通訳くん」カレンダーへ予定1件として upsert する(時間帯=ノートの実区間、題名=同じ時間帯の既存予定から借用 or 履歴の表示名、
+メモ=議事録本文、URL=`minutes.md`)。既存の予定は変更しない。実体は短命 helper `scripts/calendar-apple.swift`、方針は `src/shared/calendarEntry.ts`、
+設計は [design/CALENDAR-SYNC-2026-09-21.md](design/CALENDAR-SYNC-2026-09-21.md)。
+
 ## 12. 音声セットアップの全自動化(S6 v3)
 
 商用要件「ダウンロード→起動→パスワード1回→使える」を満たす構成:

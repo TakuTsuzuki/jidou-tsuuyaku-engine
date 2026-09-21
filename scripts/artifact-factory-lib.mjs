@@ -40,7 +40,8 @@ const EXACT_ENTITLEMENTS = [
   'com.apple.security.cs.allow-jit',
   'com.apple.security.cs.allow-unsigned-executable-memory',
   'com.apple.security.cs.disable-library-validation',
-  'com.apple.security.device.audio-input'
+  'com.apple.security.device.audio-input',
+  'com.apple.security.personal-information.calendars'
 ]
 const PUBLIC_RESULT_FIELDS = Object.freeze({
   app: ['action', 'resultStatus', 'signingProfileId', 'inputArtifactSha256', 'outputArtifactSha256', 'identityClass', 'teamId', 'bundleId', 'designatedRequirementSha256', 'signableSetSha256', 'hardenedRuntime', 'secureTimestamp', 'entitlementsPolicy', 'entitlementsSha256', 'decodedEntitlementsSetSha256', 'microphoneUsageDescriptionSha256', 'deepStrictVerified'],
@@ -956,7 +957,7 @@ export function validateEntitlements(path) {
   const parsed = parsePlist(path)
   const keys = Object.keys(parsed).sort()
   if (canonicalString(keys) !== canonicalString(EXACT_ENTITLEMENTS) || keys.some((key) => parsed[key] !== true)) {
-    throw new ArtifactFactoryError('app entitlement exact-four policy rejected')
+    throw new ArtifactFactoryError('app entitlement exact-five policy rejected')
   }
   return parsed
 }
@@ -1083,7 +1084,7 @@ function signApp(invocation, context) {
         publicResult.outputArtifactSha256 !== outputs[0].sha256 || publicResult.identityClass !== 'Developer ID Application' ||
         publicResult.teamId !== expectedTeam || publicResult.bundleId !== 'com.takutsuzuki.jido-tsuyaku-kun' ||
         publicResult.hardenedRuntime !== true || publicResult.secureTimestamp !== true ||
-        publicResult.entitlementsPolicy !== 'electron-exact-four' || publicResult.entitlementsSha256 !== entitlements.sha256 ||
+        publicResult.entitlementsPolicy !== 'electron-exact-five' || publicResult.entitlementsSha256 !== entitlements.sha256 ||
         publicResult.signableSetSha256 !== manifest.signableSetSha256 || publicResult.deepStrictVerified !== true ||
         !SHA256.test(publicResult.designatedRequirementSha256 ?? '') ||
         publicResult.decodedEntitlementsSetSha256 !== expectedDecodedEntitlementsSetSha256 ||

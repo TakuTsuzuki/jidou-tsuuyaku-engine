@@ -1,0 +1,342 @@
+// S73: macOS カレンダー(EventKit)ヘルパー。会議ノートを「自動通訳くん」カレンダーの予定として残す。
+//
+// 方針(docs/design/CALENDAR-SYNC-2026-09-21.md):
+//   - 予定は選択した書き込み可能カレンダー内だけを更新・削除する。
+//     calendarId 未指定は互換のアプリ所有カレンダー(title 固定)。
+//   - Google / iCloud / Exchange は macOS にアカウント登録済みなら EventKit 越しに同じに見える。
+//     直結 API は持たない。
+//   - 方針(題名の借用・本文の切り詰め)は TS 側の純関数が持ち、ここは事実の読み書きだけ。
+//
+// プロトコル(1 コマンド = 1 プロセス。JSON は stdin 1 本、stdout 1 行):
+//   calendar-apple status
+//     → {"authorization":"fullAccess"|"writeOnly"|"denied"|"restricted"|"notDetermined"}
+//   calendar-apple request-access
+//     → {"granted":true,"authorization":"fullAccess"}  (notDetermined なら OS の許可ダイアログを出す)
+//   calendar-apple calendars
+//     → {"calendars":[{"id":"..","title":"..","source":"..","sourceType":"calDAV",
+//                           "allowsContentModifications":true}]}
+//   calendar-apple create-calendar stdin {"title":"自動通訳くん","colorHex":"#2AA7A0"} → {"calendarId":".."}
+//   calendar-apple overlapping   stdin {"startMs":..,"endMs":..,"excludeEventIds":[".."]}
+//     → {"events":[{"eventId":"..","title":"..","startMs":..,"endMs":..,"calendar":"..","allDay":false,
+//                    "attendees":[{"name":"..","email":"..","isCurrentUser":false}]}]}
+//   calendar-apple upsert        stdin {"eventId":".."|null,"calendarId":"..","title":"..","startMs":..,
+//                                       "endMs":..,"notes":"..","url":".."|null}
+//     → {"eventId":"..","calendar":"..","created":true}
+//   calendar-apple delete        stdin {"eventId":".."}
+//     → {"deleted":true}
+//   失敗: stdout {"error":"<code>","message":".."} + exit 1。code は
+//     access_denied / invalid_input / calendar_unavailable / save_failed / not_found
+
+import EventKit
+import Foundation
+import CoreGraphics
+
+// build-native-calendar-apple.mjs がビルド用 copy だけに exact source SHA を埋め込む。
+private let compiledCalendarAppleSourceSha256 = "__CALENDAR_APPLE_SOURCE_SHA256__"
+private let calendarAppleBehaviorMarker = "jido.native.calendar-apple.lineage.v1"
+
+func emitLine(_ object: [String: Any]) {
+  guard let data = try? JSONSerialization.data(withJSONObject: object),
+        let line = String(data: data, encoding: .utf8) else { return }
+  FileHandle.standardOutput.write((line + "\n").data(using: .utf8)!)
+}
+
+func fail(_ code: String, _ message: String) -> Never {
+  emitLine(["error": code, "message": message])
+  exit(1)
+}
+
+func readInput() -> [String: Any] {
+  let data = FileHandle.standardInput.readDataToEndOfFile()
+  guard !data.isEmpty,
+        let object = try? JSONSerialization.jsonObject(with: data),
+        let dict = object as? [String: Any] else {
+    fail("invalid_input", "stdin must be one JSON object")
+  }
+  return dict
+}
+
+func millis(_ value: Any?) -> Double? {
+  if let number = value as? NSNumber { return number.doubleValue }
+  return nil
+}
+
+func date(fromMs value: Any?) -> Date? {
+  guard let ms = millis(value), ms.isFinite else { return nil }
+  return Date(timeIntervalSince1970: ms / 1000)
+}
+
+func ms(_ date: Date) -> Double {
+  (date.timeIntervalSince1970 * 1000).rounded()
+}
+
+func authorizationLabel(_ status: EKAuthorizationStatus) -> String {
+  switch status {
+  case .fullAccess: return "fullAccess"
+  case .writeOnly: return "writeOnly"
+  case .denied: return "denied"
+  case .restricted: return "restricted"
+  case .notDetermined: return "notDetermined"
+  @unknown default: return "unknown"
+  }
+}
+
+let store = EKEventStore()
+
+/// 許可ダイアログはプロセス外(tccd)が出す。callback は任意 queue なので main run loop を回して待つ。
+func requestFullAccess() -> (granted: Bool, status: EKAuthorizationStatus) {
+  var done = false
+  var granted = false
+  store.requestFullAccessToEvents { ok, _ in
+    granted = ok
+    done = true
+  }
+  while !done {
+    RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.1))
+  }
+  return (granted, EKEventStore.authorizationStatus(for: .event))
+}
+
+/// 読み書きに fullAccess が要る。許可 prompt は request-access だけが所有する。
+func ensureFullAccess() {
+  let status = EKEventStore.authorizationStatus(for: .event)
+  if status != .fullAccess {
+    fail("access_denied", "calendar access is \(authorizationLabel(status))")
+  }
+}
+
+func sourceTypeLabel(_ sourceType: EKSourceType) -> String {
+  switch sourceType {
+  case .local: return "local"
+  case .calDAV: return "calDAV"
+  case .exchange: return "exchange"
+  case .mobileMe: return "mobileMe"
+  case .subscribed: return "subscribed"
+  case .birthdays: return "birthdays"
+  @unknown default: return "other"
+  }
+}
+
+/// calendarId は EventKit の一意 ID。明示された場合は title へ縮退しない。
+func writableCalendar(id: String) -> EKCalendar {
+  guard let calendar = store.calendars(for: .event).first(where: {
+    $0.calendarIdentifier == id && $0.allowsContentModifications
+  }) else {
+    fail("calendar_unavailable", "calendar is missing or read-only")
+  }
+  return calendar
+}
+
+/// アプリ所有カレンダー。無ければ既定 source → iCloud → ローカルの順で作る
+/// (Google の CalDAV は新規カレンダー作成を拒むため順に試す)。
+func color(hex: String) -> CGColor? {
+  let value = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
+  guard value.count == 6, let rgb = UInt32(value, radix: 16) else { return nil }
+  return CGColor(
+    red: CGFloat((rgb >> 16) & 0xff) / 255,
+    green: CGFloat((rgb >> 8) & 0xff) / 255,
+    blue: CGFloat(rgb & 0xff) / 255,
+    alpha: 1
+  )
+}
+
+func createCalendar(title: String, colorHex: String?) -> EKCalendar {
+  var candidates: [EKSource] = []
+  if let source = store.defaultCalendarForNewEvents?.source { candidates.append(source) }
+  candidates.append(contentsOf: store.sources.filter {
+    $0.sourceType == .calDAV && $0.title.localizedCaseInsensitiveContains("icloud")
+  })
+  candidates.append(contentsOf: store.sources.filter { $0.sourceType == .local })
+  var seen = Set<String>()
+  for source in candidates where !seen.contains(source.sourceIdentifier) {
+    seen.insert(source.sourceIdentifier)
+    let calendar = EKCalendar(for: .event, eventStore: store)
+    calendar.title = title
+    calendar.source = source
+    if let colorHex {
+      guard let calendarColor = color(hex: colorHex) else {
+        fail("invalid_input", "colorHex must be #RRGGBB")
+      }
+      calendar.cgColor = calendarColor
+    }
+    do {
+      try store.saveCalendar(calendar, commit: true)
+      return calendar
+    } catch {
+      continue
+    }
+  }
+  fail("calendar_unavailable", "could not create calendar \"\(title)\" in any source")
+}
+
+func runCreateCalendar() {
+  let input = readInput()
+  guard let title = input["title"] as? String, !title.isEmpty else {
+    fail("invalid_input", "title required")
+  }
+  var colorHex: String?
+  if input["colorHex"] != nil {
+    guard let value = input["colorHex"] as? String else {
+      fail("invalid_input", "colorHex must be #RRGGBB")
+    }
+    colorHex = value
+  }
+  ensureFullAccess()
+  let calendar = createCalendar(title: title, colorHex: colorHex)
+  emitLine(["calendarId": calendar.calendarIdentifier])
+}
+
+func runStatus() {
+  emitLine(["authorization": authorizationLabel(EKEventStore.authorizationStatus(for: .event))])
+}
+
+func runRequestAccess() {
+  let status = EKEventStore.authorizationStatus(for: .event)
+  if status == .notDetermined {
+    let result = requestFullAccess()
+    emitLine(["granted": result.granted && result.status == .fullAccess,
+              "authorization": authorizationLabel(result.status)])
+  } else {
+    emitLine(["granted": status == .fullAccess, "authorization": authorizationLabel(status)])
+  }
+}
+
+func runCalendars() {
+  guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else {
+    fail("access_denied", "calendar access is not granted")
+  }
+  let calendars = store.calendars(for: .event)
+    .filter(\.allowsContentModifications)
+    .map { calendar -> [String: Any] in
+      [
+        "id": calendar.calendarIdentifier,
+        "title": calendar.title,
+        "source": calendar.source.title,
+        "sourceType": sourceTypeLabel(calendar.source.sourceType),
+        "allowsContentModifications": calendar.allowsContentModifications
+      ]
+    }
+  emitLine(["calendars": calendars])
+}
+
+func runOverlapping() {
+  let input = readInput()
+  guard let start = date(fromMs: input["startMs"]), let end = date(fromMs: input["endMs"]), end > start else {
+    fail("invalid_input", "startMs/endMs required and endMs > startMs")
+  }
+  let excludeIds = Set(input["excludeEventIds"] as? [String] ?? [])
+  ensureFullAccess()
+  let predicate = store.predicateForEvents(withStart: start, end: end, calendars: nil)
+  let events = store.events(matching: predicate)
+    .filter { event in
+      guard let id = event.eventIdentifier else { return true }
+      return !excludeIds.contains(id)
+    }
+    .map { event -> [String: Any] in
+      let attendees = (event.attendees ?? []).map { participant -> [String: Any] in
+        let absolute = participant.url.absoluteString
+        let email = absolute.lowercased().hasPrefix("mailto:")
+          ? String(absolute.dropFirst(7)).removingPercentEncoding ?? String(absolute.dropFirst(7))
+          : ""
+        return [
+          "name": participant.name ?? "",
+          "email": email,
+          "isCurrentUser": participant.isCurrentUser
+        ]
+      }
+      return [
+        "eventId": event.eventIdentifier ?? "",
+        "title": event.title ?? "",
+        "startMs": ms(event.startDate),
+        "endMs": ms(event.endDate),
+        "calendar": event.calendar.title,
+        "allDay": event.isAllDay,
+        "attendees": attendees
+      ]
+    }
+  emitLine(["events": events])
+}
+
+func runUpsert() {
+  let input = readInput()
+  guard let title = input["title"] as? String,
+        let start = date(fromMs: input["startMs"]), let end = date(fromMs: input["endMs"]), end > start else {
+    fail("invalid_input", "title/startMs/endMs required and endMs > startMs")
+  }
+  ensureFullAccess()
+  guard let calendarId = input["calendarId"] as? String, !calendarId.isEmpty else {
+    fail("invalid_input", "calendarId required")
+  }
+  let calendar = writableCalendar(id: calendarId)
+  var event: EKEvent
+  var created = false
+  // 既存 ID が選択カレンダーの予定を指すときだけ更新する。
+  if let id = input["eventId"] as? String, !id.isEmpty,
+     let existing = store.event(withIdentifier: id),
+     existing.calendar.calendarIdentifier == calendar.calendarIdentifier {
+    event = existing
+  } else {
+    event = EKEvent(eventStore: store)
+    event.calendar = calendar
+    created = true
+  }
+  event.title = title
+  event.startDate = start
+  event.endDate = end
+  event.isAllDay = false
+  event.notes = input["notes"] as? String
+  if let url = input["url"] as? String, let parsed = URL(string: url) {
+    event.url = parsed
+  } else {
+    event.url = nil
+  }
+  do {
+    try store.save(event, span: .thisEvent, commit: true)
+  } catch {
+    fail("save_failed", error.localizedDescription)
+  }
+  emitLine(["eventId": event.eventIdentifier ?? "", "calendar": calendar.title, "created": created])
+}
+
+func runDelete() {
+  let input = readInput()
+  guard let id = input["eventId"] as? String, !id.isEmpty else {
+    fail("invalid_input", "eventId required")
+  }
+  ensureFullAccess()
+  guard let calendarId = input["calendarId"] as? String, !calendarId.isEmpty else {
+    fail("invalid_input", "calendarId required")
+  }
+  let selectedCalendarId = writableCalendar(id: calendarId).calendarIdentifier
+  guard let event = store.event(withIdentifier: id) else {
+    emitLine(["deleted": false, "reason": "not_found"])
+    return
+  }
+  // 削除も選択カレンダーの予定に限る。
+  guard event.calendar.calendarIdentifier == selectedCalendarId else {
+    fail("not_found", "event is not in the selected calendar")
+  }
+  do {
+    try store.remove(event, span: .thisEvent, commit: true)
+  } catch {
+    fail("save_failed", error.localizedDescription)
+  }
+  emitLine(["deleted": true])
+}
+
+let arguments = CommandLine.arguments.dropFirst()
+guard let command = arguments.first else {
+  fail("invalid_input", "usage: calendar-apple status|request-access|calendars|create-calendar|overlapping|upsert|delete")
+}
+_ = compiledCalendarAppleSourceSha256
+_ = calendarAppleBehaviorMarker
+switch command {
+case "status": runStatus()
+case "request-access": runRequestAccess()
+case "calendars": runCalendars()
+case "create-calendar": runCreateCalendar()
+case "overlapping": runOverlapping()
+case "upsert": runUpsert()
+case "delete": runDelete()
+default: fail("invalid_input", "unknown command \(command)")
+}

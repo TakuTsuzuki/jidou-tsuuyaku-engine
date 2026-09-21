@@ -19,5 +19,13 @@
     -->
     <key>com.apple.security.device.audio-input</key>
     <true/>
+    <!--
+      S74-2(AP-106): Hardened Runtime でカレンダー(EventKit)を使うには必須。
+      無いと tccd は「requires entitlement com.apple.security.personal-information.calendars
+      but it is missing」でプロンプトも出さずに拒否し、helper は notDetermined のまま granted=false を返す。
+      開発起動(ad-hoc・非 hardened の helper)では出ないので、配布 build で初めて発現する(2026-09-21 実地)。
+    -->
+    <key>com.apple.security.personal-information.calendars</key>
+    <true/>
   </dict>
 </plist>

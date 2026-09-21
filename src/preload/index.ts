@@ -12,12 +12,15 @@ import type {
   SpeakState,
   SetupSummary,
   TranscriptSegment,
-  UiLanguage
+  UiLanguage,
+  WritableCalendar
 } from '@shared/types'
 import type { MinutesDetail } from '@shared/minutesDetail'
 import type { TranslationRetryResult } from '@shared/translationRetry'
 import type { ShortcutAction, ShortcutBinding, ShortcutSnapshot, ShortcutUpdateResult } from '@shared/shortcuts'
 import type { HistoryBatchCommand, HistoryBatchResult, HistoryContextTarget, HistoryListData, HistorySessionData } from '@shared/history'
+import type { CalendarCandidateEvent } from '@shared/history'
+import type { LinkedEvent, MinutesConfirmRequest, MinutesConfirmResult } from '@shared/minutesRecord'
 import type {
   LanguagePreferencesCommand,
   LanguagePreferencesCommandResult,
@@ -29,6 +32,15 @@ import type {
 } from '@shared/localTranslationReadiness'
 
 export const LANGUAGE_PREFERENCES_IPC_TIMEOUT_MS = 10_000
+
+// S74-4: 起動引数の deep link は React の effect 購読より先に届き得る。
+// preload で受けて、renderer が購読した時に1度だけ渡す。
+const pendingNoteOpen: unknown[][] = []
+const noteOpenListeners = new Set<(...args: unknown[]) => void>()
+ipcRenderer.on(IPC.M2R.NOTE_OPEN, (_event, ...args: unknown[]) => {
+  if (noteOpenListeners.size === 0) pendingNoteOpen.push(args)
+  else noteOpenListeners.forEach(listener => listener(...args))
+})
 
 function invokeLanguagePreferencesWithTimeout<T>(
   promise: Promise<T>,
@@ -85,6 +97,21 @@ const api = {
     ipcRenderer.invoke(IPC.R2M.MINUTES_REFRESH, detail),
   chooseMinutesFolder: (): Promise<string | null> =>
     ipcRenderer.invoke(IPC.R2M.MINUTES_CHOOSE_FOLDER),
+  minutesRecordGet: (stamp: string): Promise<{
+    confirmedAt: string | null
+    linkedEvent: LinkedEvent | null
+    calendarEvent: { eventId: string; calendarId: string | null } | null
+  }> => ipcRenderer.invoke(IPC.R2M.MINUTES_RECORD_GET, stamp),
+  calendarCandidates: (stamp: string): Promise<{
+    window: { startMs: number; endMs: number }
+    candidates: CalendarCandidateEvent[]
+  }> => ipcRenderer.invoke(IPC.R2M.CALENDAR_CANDIDATES, stamp),
+  minutesConfirm: (request: MinutesConfirmRequest): Promise<MinutesConfirmResult> =>
+    ipcRenderer.invoke(IPC.R2M.MINUTES_CONFIRM, request),
+  /** S73: カレンダー連携 ON の操作に紐づけて OS の許可を求める */
+  requestCalendarAccess: (): Promise<{ granted: boolean; authorization: string }> =>
+    ipcRenderer.invoke(IPC.R2M.CALENDAR_REQUEST_ACCESS),
+  listCalendars: (): Promise<WritableCalendar[]> => ipcRenderer.invoke(IPC.R2M.CALENDAR_LIST),
   /** S26: 会議履歴の一覧・閲覧・整理(フォルダ/リネーム/削除はmainのメタ+Trash経由) */
   historyList: (): Promise<HistoryListData> => ipcRenderer.invoke(IPC.R2M.HISTORY_LIST),
   historyGet: (stamp: string): Promise<HistorySessionData | null> =>
@@ -151,7 +178,8 @@ const api = {
     pair: LocalTranslationPair
   ): Promise<LocalTranslationReadinessResult> =>
     ipcRenderer.invoke(IPC.R2M.LANGUAGE_LOCAL_PREPARE, pair),
-  openPrivacySettings: () => ipcRenderer.invoke(IPC.R2M.OPEN_PRIVACY_SETTINGS),
+  openPrivacySettings: (pane: 'input-monitoring' | 'calendars' = 'input-monitoring') =>
+    ipcRenderer.invoke(IPC.R2M.OPEN_PRIVACY_SETTINGS, pane),
   runSetup: (): Promise<SetupSummary> => ipcRenderer.invoke(IPC.R2M.SETUP_RUN),
   /** S6-7(S33-4b): AI音声経路の自己診断(mainのネイティブループバック検証) */
   runAudioSelfTest: (): Promise<LoopbackResult> => ipcRenderer.invoke(IPC.R2M.SETUP_DIAG),
@@ -172,6 +200,11 @@ const api = {
   on: (channel: string, listener: (...args: unknown[]) => void) => {
     const valid = Object.values(IPC.M2R) as string[]
     if (!valid.includes(channel)) throw new Error(`unknown channel: ${channel}`)
+    if (channel === IPC.M2R.NOTE_OPEN) {
+      noteOpenListeners.add(listener)
+      pendingNoteOpen.splice(0).forEach(args => listener(...args))
+      return () => { noteOpenListeners.delete(listener) }
+    }
     const wrapped = (_e: Electron.IpcRendererEvent, ...args: unknown[]): void => listener(...args)
     ipcRenderer.on(channel, wrapped)
     return () => {

@@ -72,6 +72,19 @@ export const NATIVE_HELPERS = Object.freeze({
   'tts-apple': Object.freeze({
     placeholder: '__TTS_APPLE_SOURCE_SHA256__',
     behaviorMarkers: Object.freeze(['jido.native.tts-apple.lineage.v1'])
+  }),
+  'calendar-apple': Object.freeze({
+    placeholder: '__CALENDAR_APPLE_SOURCE_SHA256__',
+    behaviorMarkers: Object.freeze(['jido.native.calendar-apple.lineage.v1']),
+    // S73: EventKit の許可ダイアログは responsible process の usage description を要求する。
+    // 開発起動(Electron dev)でも helper 自身が持てるよう stt-apple と同じく __info_plist を埋め込む。
+    embeddedInfoPlist: `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>com.takutsuzuki.jido-tsuyaku.calendar-apple</string>
+<key>CFBundleName</key><string>JidoCalendar</string>
+<key>NSCalendarsFullAccessUsageDescription</key>
+<string>会議の時間帯と議事録を「自動通訳くん」カレンダーの予定として残すため、カレンダーへのアクセスを使用します。既存の予定は変更しません。</string>
+</dict></plist>`
   })
 })
 

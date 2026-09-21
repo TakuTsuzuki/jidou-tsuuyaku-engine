@@ -2,7 +2,7 @@ import { usePricingModel } from '../billing/PricingModelProvider'
 import { UI_LANGUAGES, UI_LANGUAGE_NAMES, resolveUiLanguage } from '@shared/uiLanguage'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
-import type { SafeSettings, SettingsPatch, UiLanguagePreference } from '@shared/types'
+import type { SafeSettings, SettingsPatch, UiLanguagePreference, WritableCalendar } from '@shared/types'
 import { localMeetingRetentionDisclosure } from '@shared/retention'
 import { formatGlossary, parseGlossary } from '@shared/brief'
 import { EditionCredentialSettings } from '@edition/renderer'
@@ -95,6 +95,9 @@ export function SettingsModal({
   const [openaiKeyDraft, setOpenaiKeyDraft] = useState('')
   const [glossaryText, setGlossaryText] = useState('')
   const [saveState, setSaveState] = useState<SaveState>('idle')
+  /** S73: 直近の許可要求が拒否されたときだけ案内を出す(OS 設定を開く導線) */
+  const [calendarAccessDenied, setCalendarAccessDenied] = useState(false)
+  const [writableCalendars, setWritableCalendars] = useState<WritableCalendar[]>([])
   const dialogRef = useRef<HTMLDivElement>(null)
   const navRef = useRef<HTMLElement>(null)
   const titleRef = useRef<HTMLHeadingElement>(null)
@@ -109,6 +112,9 @@ export function SettingsModal({
 
   useEffect(() => {
     let current = true
+    void window.cockpit?.listCalendars?.().then((calendars) => {
+      if (current) setWritableCalendars(calendars)
+    }).catch(() => { if (current) setWritableCalendars([]) })
     void window.cockpit?.getSettings().then((loaded) => {
       if (!current || !loaded) return
       sRef.current = loaded
@@ -434,6 +440,37 @@ export function SettingsModal({
                     <input type="checkbox" checked={s.screenShareProtection} onChange={(event) => scheduleSave({ screenShareProtection: event.target.checked })} />
                     <span>{t('画面共有への映り込みを抑える', 'Reduce accidental screen sharing')} <small>{t('macOSへキャプチャ除外を要求しますが、共有方法やアプリによっては映る場合があります。共有開始前にプレビューで確認してください。', 'The app asks macOS to exclude this window, but some sharing methods may still capture it. Check the preview before sharing.')}</small></span>
                   </label>
+                  <label className="privacy-toggle calendar-sync-setting">
+                    <input type="checkbox" checked={s.calendarSync} onChange={(event) => {
+                      // S73: ON は OS の許可に紐づける。拒否されたら設定は OFF のまま案内だけ出す
+                      if (!event.target.checked) { setCalendarAccessDenied(false); scheduleSave({ calendarSync: false }); return }
+                      void window.cockpit?.requestCalendarAccess().then((result) => {
+                        setCalendarAccessDenied(!result.granted)
+                        if (result.granted) {
+                          scheduleSave({ calendarSync: true })
+                          void window.cockpit?.listCalendars?.().then(setWritableCalendars).catch(() => setWritableCalendars([]))
+                        }
+                      })
+                    }} />
+                    <span>{t('会議をカレンダーに残す', 'Keep meetings in Calendar')} <small>{t('停止のたびに、macOSカレンダーの「自動通訳くん」カレンダーへ会議の時間帯と議事録を書き込みます。既存の予定は変更しません。カレンダーが同期するアカウント(iCloud/Google など)へも届きます。', 'Each time you stop, the meeting time and minutes are written to the "自動通訳くん" calendar in macOS Calendar. Existing events are never changed. The entry also reaches accounts your calendar syncs with (iCloud, Google, etc.).')}</small></span>
+                  </label>
+                  <label className="settings-field calendar-target-setting">
+                    <span>{t('書き込み先カレンダー', 'Calendar to write to')}</span>
+                    <select
+                      value={s.calendarTargetId ?? ''}
+                      disabled={!s.calendarSync}
+                      onChange={(event) => scheduleSave({ calendarTargetId: event.target.value || null })}
+                    >
+                      <option value="">{t('自動通訳くん(自動作成)', '自動通訳くん (created automatically)')}</option>
+                      {s.calendarTargetId && !writableCalendars.some((calendar) => calendar.id === s.calendarTargetId) && (
+                        <option value={s.calendarTargetId} disabled>{t('選択中のカレンダー(現在利用できません)', 'Selected calendar (currently unavailable)')}</option>
+                      )}
+                      {writableCalendars.map((calendar) => (
+                        <option key={calendar.id} value={calendar.id}>{calendar.title} — {calendar.source}</option>
+                      ))}
+                    </select>
+                  </label>
+                  {calendarAccessDenied && <p className="settings-inline-note" data-calendar-access="denied">{t('カレンダーへのアクセスが許可されていません。システム設定 > プライバシーとセキュリティ > カレンダー で許可してください。', 'Calendar access is not allowed. Allow it in System Settings > Privacy & Security > Calendars.')} <button type="button" className="link" onClick={() => void window.cockpit?.openPrivacySettings('calendars')}>{t('権限設定を開く…', 'Open permission settings…')}</button></p>}
                 </section>
               )}
 
@@ -451,7 +488,7 @@ export function SettingsModal({
                     focusConsent={focusSection === 'consent'}
                   />
                   {onOpenPowerUp && <div className="billing-entry" data-settings-entry="power-up">
-                    <div><strong>{t(...pricingView.sidebarFoot.action)}</strong>{pricingView.doorB.kind === 'power_up' && <span className="billing-summary">{t('月額500円', '¥500 / month')}</span>}</div>
+                    <div><strong>{t(...pricingView.sidebarFoot.action)}</strong>{pricingView.doorB.kind === 'power_up' && <span className="billing-summary">{t('月額500円', '¥500 / month')}</span>}<small>{t('会うほど良くなる: 関係先の用語集と議事録の仕上げ・カレンダー連携が使えます', 'Gets better with every meeting: Use relationship glossaries, finish minutes, and connect them to your calendar.')}</small></div>
                     <button type="button" className="secondary" onClick={onOpenPowerUp}>{t('詳しく', 'Details')}</button>
                   </div>}
                   {onOpenTipJar && <div className="billing-entry" data-settings-entry="tip">

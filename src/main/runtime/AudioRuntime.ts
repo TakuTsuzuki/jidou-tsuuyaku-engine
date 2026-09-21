@@ -12,7 +12,7 @@ import type {
 import { config } from '../config'
 import { probeAppleSpeechReadiness } from '../pipeline/stt/appleSpeech'
 import { startDebugServer } from '../debugServer'
-import { recoverAudioRouteAtStartup } from '../speak/audioRoute'
+import { audioRoute } from '../audioRoute/runtime'
 import { appRoot } from '../paths'
 import { meetingStamp } from '@shared/stamp'
 import { toArrayBuffer, rmsInt16 } from '@shared/pcm'
@@ -44,6 +44,8 @@ import { LanguageBootstrap } from '../language/LanguageBootstrap'
 import { LanguageRuntimeCoordinator } from '../language/LanguageRuntimeCoordinator'
 import { SpeakLanguageSwitchBoundary } from '../speak/languageSwitch'
 import { prepareTranslationFeatureStart } from '../language/translationFeatureStart'
+import { resolveTranslationFeatureAvailability, type QuotaState } from '../language/translationFeatureAvailability'
+import { translationGuardText, startFailureGuard } from '@shared/translationGuard'
 import type {
   TranslationFeature,
   TranslationFeatureAvailability
@@ -84,6 +86,7 @@ import {
   setLanguageRuntime,
   setListen,
   setPrepareFeatureStart,
+  setRefreshSimultaneousGuard,
   setSpeak,
   speak
 } from './compositionState'
@@ -204,8 +207,8 @@ export function bootLanguageBootstrap(): void {
 
 /** S6-11 route recovery, then the ListenPipeline (relay providers when admitted). */
 export function bootListenPipeline(): void {
-  // S6-11: 前回クラッシュでaudio-state.jsonが残っていたら既定入力を実マイクへ復元
-  void recoverAudioRouteAtStartup()
+  // S6-11: 経路の調停器を起こす。生成と同時に journal を読み、前回の復元責務を回収する
+  audioRoute()
 
   setListen(new ListenPipeline(
     () => cockpit,
@@ -297,6 +300,8 @@ export function bootCaptureAndSpeak(settings: import('@shared/types').UserSettin
     undefined,
     relay ?? undefined
   ))
+  // AP-103 follow-up: 経路の開始失敗理由をスイッチの注釈へ(coordinator の reportStartFailure と対で使う)
+  speak.setRouteFailureListener((reason) => { lastRouteFailureReason = reason })
   // S35-8: aiチャンネル録音の書き込み先はListenが所有する現在の会議フォルダ
   speak.aiAudioTarget = () => listen.aiAudioTarget()
   speak.onInputLevel = noteMeetingInputLevel
@@ -355,6 +360,8 @@ let featureLanguageRuntime: LanguageRuntimeCoordinator
 /** LanguageRuntimeCoordinator over listen/speak with the safe switch boundary. */
 export function bootLanguageRuntime(): void {
   const runtimeLanguageBootstrap = languageBootstrap
+  // AP-103: 言語設定が変わるたびに同時通訳の開始ゲートを再公開する(開始時に初めて拒否しない)
+  languagePreferences.subscribe(() => { forgetSimultaneousStartFailure(); publishSimultaneousGuard() })
   const switchBoundary = new SpeakLanguageSwitchBoundary({
     phaseNow: () => speak.phaseNow(),
     waitUntilIdle: () => speak.waitUntilIdle(),
@@ -429,23 +436,9 @@ export function bootLanguageRuntime(): void {
 const announceTranslationGuard = (
   result: Exclude<TranslationFeatureAvailability, { available: true }>
 ): void => {
-  const messages: Record<typeof result.reason, string> = {
-    other_language_missing: '相手の言語を選ぶと通訳を利用できます。録音と文字起こしは継続します。',
-    same_language_pair:
-      '相手の言語と自分の言語が同じため通訳は不要です(議事録モード)。録音と文字起こしは継続します。',
-    pair_unavailable: 'この言語ペアの通訳は現在の処理経路では利用できません。',
-    credential_missing: 'クラウド通訳にはAPIキーまたはログインが必要です。設定を確認してください。',
-    quota_exhausted: 'クラウド利用枠を使い切りました。録音と文字起こしは継続します。',
-    grace: 'クラウド利用枠の猶予状態を確認してください。録音と文字起こしは継続します。',
-    recovery_pending: 'クラウド利用枠を更新しています。録音と文字起こしは継続します。',
-    quota_unavailable: 'クラウド利用枠を確認できないため通訳を開始できません。録音と文字起こしは継続します。',
-    ninjamic_unavailable: 'NinjaMicの送出診断を確認できないため逐次通訳を開始できません。録音と文字起こしは継続します。',
-    model_missing: '音声認識モデルの準備完了後に通訳を再試行してください。録音は継続します。',
-    preferences_unreadable: '言語設定を読み取れないため通訳を開始できません。録音と文字起こしは継続します。',
-    local_language_download_required: 'ローカル翻訳の言語データを準備してください。',
-    local_language_status_unknown: 'ローカル翻訳の状態を確認できません。設定から再確認してください。'
-  }
-  listen.announceMessage(messages[result.reason])
+  // AP-103: 文言の正本は shared/translationGuard。スイッチの無効理由と同じ文になる
+  listen.announceMessage(translationGuardText(result.reason))
+  publishSimultaneousGuard()
 }
 
 const sameRuntimeSelection = (
@@ -464,6 +457,7 @@ const prepareFeatureStart = async (
   requestedProcessingMode: ProcessingMode = getProcessingMode(),
   stillAuthorized: () => boolean = () => true
 ): Promise<boolean> => {
+  if (feature === 'simultaneous') forgetSimultaneousStartFailure() // 押し直しで前回の失敗理由は消える
   let quotaAllowance: import('@shared/processingState').AllowancePresentation | null = null
   const availability = await prepareTranslationFeatureStart(feature, {
     preferences: () => languagePreferences.snapshot,
@@ -511,6 +505,8 @@ const prepareFeatureStart = async (
           }) ?? { state: { kind: 'unknown' as const }, allowance: null }
         : { state: { kind: 'available' as const }, allowance: null }
       quotaAllowance = quotaResolution.allowance
+      lastQuotaState = quotaResolution.state
+      lastAppleSpeechReady = appleSpeechReady
       return {
         hasPairCapability,
         path,
@@ -558,6 +554,70 @@ const prepareFeatureStart = async (
   return true
 }
 setPrepareFeatureStart(prepareFeatureStart)
+
+// ---- AP-103: 同時通訳の開始ゲートの現在値を、開始時と同じ判定関数で先に公開する ----------
+let lastQuotaState: QuotaState = { kind: 'available' }
+let lastAppleSpeechReady = true
+
+/**
+ * 開始時の `prepareFeatureStart('simultaneous','cloud')` と同じ `resolveTranslationFeatureAvailability` を、
+ * いま手元にある事実(言語設定・capability・資格情報・直近の利用枠と音声認識準備)で評価する。
+ * 非同期の再確認(利用枠・Apple 音声)は開始時にも行うので、ここは直近値で足りる。
+ */
+/**
+ * 直近の押下で失敗した理由(AP-103 follow-up)。事前判定が available でも、押した後にしか分からない
+ * 失敗(リース取得・helper・session)を「理由なしの OFF」にせず、次の押下までスイッチの注釈に残す。
+ */
+let lastSimultaneousStartFailure: ReturnType<typeof startFailureGuard> | null = null
+let lastRouteFailureReason: string | null = null
+export function rememberSimultaneousStartFailure(failure: unknown): void {
+  lastSimultaneousStartFailure = startFailureGuard(lastRouteFailureReason)
+  lastRouteFailureReason = null
+  void failure
+  publishSimultaneousGuard()
+}
+export function forgetSimultaneousStartFailure(): void {
+  lastSimultaneousStartFailure = null
+  lastRouteFailureReason = null
+}
+
+export function simultaneousGuardPreview(): TranslationFeatureAvailability {
+  const snapshot = languagePreferences.snapshot
+  const stored = snapshot.preferences
+  const pair = { selfLanguage: stored.selfLanguage, otherLanguage: stored.otherLanguage }
+  let hasPairCapability = false
+  if (snapshot.hydration === 'ready' && stored.otherLanguage !== null && stored.otherLanguage !== stored.selfLanguage) {
+    try {
+      hasPairCapability = selectRuntimeCapability(
+        { myLanguage: stored.selfLanguage, meetingLanguage: stored.otherLanguage }, 'simultaneous', 'cloud'
+      ) !== null
+    } catch {
+      hasPairCapability = false
+    }
+  }
+  const gate = resolveTranslationFeatureAvailability('simultaneous', pair, {
+    hasPairCapability,
+    path: 'cloud',
+    localPairReadiness: 'installed',
+    hasCredential: relay ? relay.configured() : getOpenAiApiKey() !== null,
+    quotaState: relay ? lastQuotaState : { kind: 'available' },
+    ninjaMic: { device: 'unavailable', selfTest: latestNinjaMicSelfTest },
+    appleSpeechReady: lastAppleSpeechReady,
+    preferencesReadable: snapshot.hydration === 'ready'
+  })
+  // 事前判定が通るのに前回の押下が失敗した: その理由を残す(事前判定が拒否ならそちらが優先)
+  return gate.available && lastSimultaneousStartFailure ? lastSimultaneousStartFailure : gate
+}
+
+export function publishSimultaneousGuard(): void {
+  if (!listen) return
+  try {
+    listen.setSimultaneousGuard(simultaneousGuardPreview())
+  } catch {
+    // 判定自体の失敗は「有効」に倒さない(未計算のまま=スイッチは Boost 状態だけで決まる)
+  }
+}
+setRefreshSimultaneousGuard(publishSimultaneousGuard)
 
 /** E2E debug server (JIDO_E2E only) and the first-run mic permission prompt (S7-12). */
 export function bootDiagnostics(): void {
@@ -954,7 +1014,8 @@ const simultaneousIntentHandler = createMeetingSimultaneousHandler({
     reportSessionFailure('provider_unavailable', 'none')
     await applyProcessingMode('local', { suppressSuccess: true })
   },
-  publishState: publishSimultaneousRuntime
+  publishState: publishSimultaneousRuntime,
+  reportStartFailure: rememberSimultaneousStartFailure
 })
 
 /** IPC SPEAK_LIVE body. */

@@ -1,16 +1,9 @@
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
-import { app, dialog, type BrowserWindow } from 'electron'
-import {
-  LEGACY_AGG_UIDS,
-  findVirtualMic,
-  planInterpreterOff,
-  planInterpreterOn,
-  type AudioStatus,
-  type InterpreterState
-} from './audioPlan'
+import { dialog, type BrowserWindow } from 'electron'
+import { LEGACY_AGG_UIDS, findVirtualMic, type AudioStatus } from './audioPlan'
 import type { AppSystemIssue, SetupSummary, UiLanguage } from '@shared/types'
 import { uiText } from '@shared/uiLanguage'
 import { appRoot } from './paths'
@@ -47,11 +40,10 @@ const DIAGNOSTICS_HELPER = join(projectRoot, 'vendor/bin/ninjamic-diagnostics')
 // BlackHoleは候補・同梱ともに廃止済み(shared/virtualMic.ts のVIRTUAL_MIC_CANDIDATESが単一ソース)
 const DRIVER_PKG = join(projectRoot, 'vendor/drivers/NinjaMic.pkg')
 const DRIVER_BUNDLE_INFO = '/Library/Audio/Plug-Ins/HAL/NinjaMic.driver/Contents/Info.plist'
-const stateFile = (): string => join(app.getPath('userData'), 'audio-state.json')
 
 /**
- * S6の実行部(v3 タップ方式)。既定デバイスの変更は通訳モード区間の既定入力のみ。
- * 計画(audioPlan.ts, テスト済み)をCoreAudioヘルパーで実行する
+ * S6の実行部(v3 タップ方式)の**読み取りとセットアップだけ**。
+ * 既定入力の変更は `src/main/audioRoute/` の調停器が唯一の経路(CORE-3/D1)。
  */
 
 export interface AudioSetupHelperOptions {
@@ -402,57 +394,6 @@ async function readInstalledNinjaMicBundle(): Promise<NinjaMicInstalledBundle | 
   }
 }
 
-export interface InterpreterOnResult {
-  ok: boolean
-  reason?: string
-  realMicName: string | null
-}
-
-/**
- * S6-8: 通訳モード開始。既定入力→仮想マイク(会議アプリへは無音になり、AI音声だけが届く)。
- * 既定出力・音量には一切触れない(R15)。復元情報はクラッシュ対策でファイルにも保存
- */
-export async function interpreterOn(): Promise<InterpreterOnResult> {
-  const st = await audioStatus()
-  const plan = planInterpreterOn(st)
-  if (!plan.ok) return { ok: false, reason: plan.reason, realMicName: null }
-
-  if (plan.prevInput !== null) {
-    writeFileSync(
-      stateFile(),
-      JSON.stringify({ prevInput: plan.prevInput, realMicName: plan.realMicName })
-    )
-  }
-  await run(HELPER, ['set-default-input', plan.setInput])
-  const saved = readState()
-  return { ok: true, realMicName: plan.realMicName ?? saved?.realMicName ?? null }
-}
-
-/** S6-8: 通訳モード終了。既定入力を実マイクへ復元(存在しなければスキップ, S6-5) */
-export async function interpreterOff(): Promise<void> {
-  const state = readState()
-  if (!state) return
-  const st = await audioStatus()
-  const plan = planInterpreterOff(state, st)
-  if (plan.setInput) {
-    await run(HELPER, ['set-default-input', plan.setInput])
-    const verified = await audioStatus()
-    if (verified.defaultInput !== plan.setInput) {
-      throw new Error('既定入力の実マイクへの復元を確認できません')
-    }
-  } else {
-    const vmic = findVirtualMic(st)
-    if (vmic?.uid === st.defaultInput) {
-      throw new Error('復元可能な実マイクが見つかりません')
-    }
-  }
-  try {
-    unlinkSync(stateFile())
-  } catch {
-    // なければ何もしない
-  }
-}
-
 /** 旧方式(複数出力装置)の残骸をユーザーのMacから掃除する(存在すれば削除) */
 export async function removeLegacyAggregate(): Promise<void> {
   try {
@@ -462,14 +403,6 @@ export async function removeLegacyAggregate(): Promise<void> {
     }
   } catch {
     // 掃除は失敗しても起動を妨げない
-  }
-}
-
-function readState(): (InterpreterState & { realMicName?: string | null }) | null {
-  try {
-    return JSON.parse(readFileSync(stateFile(), 'utf8'))
-  } catch {
-    return null
   }
 }
 

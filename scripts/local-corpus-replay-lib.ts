@@ -157,6 +157,8 @@ export interface LocalCorpusManifest {
   }
   readonly files: readonly CorpusFileEntry[]
   readonly scenarios: readonly CorpusScenario[]
+  /** Apple経路の期待値(S63-6)。未解釈のまま渡し、Apple runnerのparserが閉shapeで読む。 */
+  readonly appleBaseline?: unknown
 }
 
 export interface ReplayFinal {
@@ -405,20 +407,6 @@ function parseScenario(value: unknown): CorpusScenario {
     throw new CorpusContractError('manifest_scenario_reframe_checks')
   }
 
-  const expected = record(source.expected, 'manifest_scenario_expected')
-  exactKeys(expected, [
-    'remoteAccepted', 'meAccepted', 'meEchoDropped', 'remoteTranslations',
-    'meTranslations', 'maxSttFinalLatencyMs', 'maxTranslationRequestLatencyMs',
-    'maxAecProcessingLatencyMs', 'maxCadenceDriftMs', 'maxClockSkewMs',
-    'maxDroppedFrames', 'maxProcessLeaks', 'maxTranslationFailures',
-    'maxAecDroppedFrames', 'legacySaturatedSamples', 'digests'
-  ], 'manifest_scenario_expected_fields')
-  const digests = record(expected.digests, 'manifest_scenario_digests')
-  exactKeys(digests, [
-    'remoteTranscriptSha256', 'meTranscriptSha256', 'remoteTranslationSha256',
-    'meTranslationSha256', 'aecInputSha256', 'meSttInputSha256'
-  ], 'manifest_scenario_digest_fields')
-
   return {
     id,
     remoteFileId: text(source.remoteFileId, 'manifest_scenario_remote_file'),
@@ -434,83 +422,105 @@ function parseScenario(value: unknown): CorpusScenario {
       me: cadence.me,
       reframeChecks: [20, 50]
     },
-    expected: {
-      remoteAccepted: parseCount(expected.remoteAccepted, 'manifest_expected_remote_accepted'),
-      meAccepted: parseCount(expected.meAccepted, 'manifest_expected_me_accepted'),
-      meEchoDropped: parseCount(expected.meEchoDropped, 'manifest_expected_me_echo_dropped'),
-      remoteTranslations: parseCount(
-        expected.remoteTranslations,
-        'manifest_expected_remote_translations'
+    expected: parseScenarioExpectation(source.expected)
+  }
+}
+
+/** engine別runnerが同じ受理条件を共有するための単独parser(Apple baselineも使う)。 */
+export function parseScenarioExpectation(value: unknown): CorpusScenarioExpectation {
+  const expected = record(value, 'manifest_scenario_expected')
+  exactKeys(expected, [
+    'remoteAccepted', 'meAccepted', 'meEchoDropped', 'remoteTranslations',
+    'meTranslations', 'maxSttFinalLatencyMs', 'maxTranslationRequestLatencyMs',
+    'maxAecProcessingLatencyMs', 'maxCadenceDriftMs', 'maxClockSkewMs',
+    'maxDroppedFrames', 'maxProcessLeaks', 'maxTranslationFailures',
+    'maxAecDroppedFrames', 'legacySaturatedSamples', 'digests'
+  ], 'manifest_scenario_expected_fields')
+  const digests = record(expected.digests, 'manifest_scenario_digests')
+  exactKeys(digests, [
+    'remoteTranscriptSha256', 'meTranscriptSha256', 'remoteTranslationSha256',
+    'meTranslationSha256', 'aecInputSha256', 'meSttInputSha256'
+  ], 'manifest_scenario_digest_fields')
+
+  return {
+    remoteAccepted: parseCount(expected.remoteAccepted, 'manifest_expected_remote_accepted'),
+    meAccepted: parseCount(expected.meAccepted, 'manifest_expected_me_accepted'),
+    meEchoDropped: parseCount(expected.meEchoDropped, 'manifest_expected_me_echo_dropped'),
+    remoteTranslations: parseCount(
+      expected.remoteTranslations,
+      'manifest_expected_remote_translations'
+    ),
+    meTranslations: parseCount(expected.meTranslations, 'manifest_expected_me_translations'),
+    maxSttFinalLatencyMs: finite(
+      expected.maxSttFinalLatencyMs,
+      'manifest_expected_stt_latency',
+      1
+    ),
+    maxTranslationRequestLatencyMs: finite(
+      expected.maxTranslationRequestLatencyMs,
+      'manifest_expected_translation_latency',
+      1
+    ),
+    maxAecProcessingLatencyMs: finite(
+      expected.maxAecProcessingLatencyMs,
+      'manifest_expected_aec_latency',
+      1
+    ),
+    maxCadenceDriftMs: finite(
+      expected.maxCadenceDriftMs,
+      'manifest_expected_cadence_drift'
+    ),
+    maxClockSkewMs: finite(expected.maxClockSkewMs, 'manifest_expected_clock_skew'),
+    maxDroppedFrames: integer(expected.maxDroppedFrames, 'manifest_expected_dropped_frames'),
+    maxProcessLeaks: integer(expected.maxProcessLeaks, 'manifest_expected_process_leaks'),
+    maxTranslationFailures: integer(
+      expected.maxTranslationFailures,
+      'manifest_expected_translation_failures'
+    ),
+    maxAecDroppedFrames: integer(
+      expected.maxAecDroppedFrames,
+      'manifest_expected_aec_dropped_frames'
+    ),
+    legacySaturatedSamples: integer(
+      expected.legacySaturatedSamples,
+      'manifest_expected_legacy_saturated_samples'
+    ),
+    digests: {
+      remoteTranscriptSha256: parseDigest(
+        digests.remoteTranscriptSha256,
+        'manifest_expected_remote_transcript_digest'
       ),
-      meTranslations: parseCount(expected.meTranslations, 'manifest_expected_me_translations'),
-      maxSttFinalLatencyMs: finite(
-        expected.maxSttFinalLatencyMs,
-        'manifest_expected_stt_latency',
-        1
+      meTranscriptSha256: parseDigest(
+        digests.meTranscriptSha256,
+        'manifest_expected_me_transcript_digest'
       ),
-      maxTranslationRequestLatencyMs: finite(
-        expected.maxTranslationRequestLatencyMs,
-        'manifest_expected_translation_latency',
-        1
+      remoteTranslationSha256: parseDigest(
+        digests.remoteTranslationSha256,
+        'manifest_expected_remote_translation_digest'
       ),
-      maxAecProcessingLatencyMs: finite(
-        expected.maxAecProcessingLatencyMs,
-        'manifest_expected_aec_latency',
-        1
+      meTranslationSha256: parseDigest(
+        digests.meTranslationSha256,
+        'manifest_expected_me_translation_digest'
       ),
-      maxCadenceDriftMs: finite(
-        expected.maxCadenceDriftMs,
-        'manifest_expected_cadence_drift'
+      aecInputSha256: parseDigest(
+        digests.aecInputSha256,
+        'manifest_expected_aec_input_digest'
       ),
-      maxClockSkewMs: finite(expected.maxClockSkewMs, 'manifest_expected_clock_skew'),
-      maxDroppedFrames: integer(expected.maxDroppedFrames, 'manifest_expected_dropped_frames'),
-      maxProcessLeaks: integer(expected.maxProcessLeaks, 'manifest_expected_process_leaks'),
-      maxTranslationFailures: integer(
-        expected.maxTranslationFailures,
-        'manifest_expected_translation_failures'
-      ),
-      maxAecDroppedFrames: integer(
-        expected.maxAecDroppedFrames,
-        'manifest_expected_aec_dropped_frames'
-      ),
-      legacySaturatedSamples: integer(
-        expected.legacySaturatedSamples,
-        'manifest_expected_legacy_saturated_samples'
-      ),
-      digests: {
-        remoteTranscriptSha256: parseDigest(
-          digests.remoteTranscriptSha256,
-          'manifest_expected_remote_transcript_digest'
-        ),
-        meTranscriptSha256: parseDigest(
-          digests.meTranscriptSha256,
-          'manifest_expected_me_transcript_digest'
-        ),
-        remoteTranslationSha256: parseDigest(
-          digests.remoteTranslationSha256,
-          'manifest_expected_remote_translation_digest'
-        ),
-        meTranslationSha256: parseDigest(
-          digests.meTranslationSha256,
-          'manifest_expected_me_translation_digest'
-        ),
-        aecInputSha256: parseDigest(
-          digests.aecInputSha256,
-          'manifest_expected_aec_input_digest'
-        ),
-        meSttInputSha256: parseDigest(
-          digests.meSttInputSha256,
-          'manifest_expected_me_stt_input_digest'
-        )
-      }
+      meSttInputSha256: parseDigest(
+        digests.meSttInputSha256,
+        'manifest_expected_me_stt_input_digest'
+      )
     }
   }
 }
 
 export function parseLocalCorpusManifest(value: unknown): LocalCorpusManifest {
   const source = record(value, 'manifest_not_object')
+  // `appleBaseline`だけは任意。中身の閉shape検査はApple runner側のparserが行う
+  // (whisper runnerはこのsectionを読まず、他の追加fieldは従来どおり拒否する)。
   exactKeys(source, [
-    'schemaVersion', 'corpusId', 'authority', 'format', 'pipeline', 'files', 'scenarios'
+    'schemaVersion', 'corpusId', 'authority', 'format', 'pipeline', 'files', 'scenarios',
+    ...('appleBaseline' in source ? ['appleBaseline'] : [])
   ], 'manifest_fields')
   if (source.schemaVersion !== 1) throw new CorpusContractError('manifest_schema_version')
   const corpusId = text(source.corpusId, 'manifest_corpus_id')
@@ -588,7 +598,8 @@ export function parseLocalCorpusManifest(value: unknown): LocalCorpusManifest {
       meVadAbsMinRms
     },
     files,
-    scenarios
+    scenarios,
+    ...('appleBaseline' in source ? { appleBaseline: source.appleBaseline } : {})
   }
 }
 

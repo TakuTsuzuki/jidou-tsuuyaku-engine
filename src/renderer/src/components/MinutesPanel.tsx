@@ -9,6 +9,9 @@ import {
   type MinutesDetail
 } from '@shared/minutesDetail'
 import { useUiLanguage } from '../language/UiLanguageProvider'
+import { useEffect, useState } from 'react'
+import { ConfirmSheet } from './ConfirmSheet'
+import { minutesLinkage, type MinutesLinkage } from './minutesLinkage'
 
 const MINUTES_DETAIL_LABEL_EN: Record<MinutesDetail, string> = {
   concise: 'Concise',
@@ -86,6 +89,7 @@ export function MinutesPanel({
   live,
   viewingMinutesMd,
   viewingTitle,
+  viewingStamp,
   canExport,
   exporting,
   onExport,
@@ -94,12 +98,16 @@ export function MinutesPanel({
   onDetailChange,
   onRefresh,
   onPaneMenu,
-  onHide
+  onHide,
+  minutesStudioEnabled = false,
+  onOpenPowerUp,
+  onOpenCalendarSettings
 }: {
   live: LiveMinutes | null
   /** 閲覧モード中の保存済み議事録md(null=ライブ表示) */
   viewingMinutesMd: string | null
   viewingTitle: string | null
+  viewingStamp?: string | null
   /** S26-8: 書き出しの直接操作(対象=議事録の上に置く。…メニューと冗長経路) */
   canExport: boolean
   exporting: boolean
@@ -114,10 +122,29 @@ export function MinutesPanel({
   onPaneMenu: () => void
   /** パネルを閉じる(macOS原則: トグルは折りたたみ対象自身のツールバー内に置く) */
   onHide: () => void
+  minutesStudioEnabled?: boolean
+  onOpenPowerUp?: () => void
+  onOpenCalendarSettings?: () => void
 }): React.JSX.Element {
   const uiLanguage = useUiLanguage()
   const t = uiLanguage.text
   const viewing = viewingTitle !== null
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [linkage, setLinkage] = useState<MinutesLinkage>({ kind: 'unconfirmed' })
+
+  const refreshRecord = (): void => {
+    if (!viewingStamp) { setLinkage({ kind: 'unconfirmed' }); return }
+    void window.cockpit?.minutesRecordGet?.(viewingStamp).then(snapshot => {
+      setLinkage(minutesLinkage(snapshot))
+    }).catch(() => setLinkage({ kind: 'unconfirmed' }))
+  }
+  useEffect(refreshRecord, [viewingStamp])
+
+  const linkageText = linkage.kind === 'linked'
+    ? t('『{0}』に紐付け済み', 'Linked to “{0}”', { 0: linkage.title })
+    : linkage.kind === 'confirmed'
+      ? t('確定済み', 'Confirmed')
+      : t('未確定', 'Not confirmed')
 
   return (
     <aside
@@ -131,6 +158,15 @@ export function MinutesPanel({
       <div className="pane-head">
         <h2>{viewing ? t('保存済み議事録', 'Saved minutes') : t('リアルタイム議事録', 'Live minutes')}</h2>
         <div className="panel-actions">
+          {viewing && (
+            <button
+              type="button"
+              className="secondary mini"
+              onClick={minutesStudioEnabled ? () => setConfirmOpen(true) : onOpenPowerUp}
+            >
+              {minutesStudioEnabled ? t('確定', 'Confirm') : t('パワーアップで使えます', 'Available with Power up')}
+            </button>
+          )}
           {/* S49: 会議中に全体議事録を作り直す直接動線。生成のみでファイルは書かない。
               常設ボタンを増やさないため、低頻度の「コピー」は…メニューへ寄せた(S26-7の原則) */}
           {!viewing && (
@@ -166,6 +202,7 @@ export function MinutesPanel({
           </button>
         </div>
       </div>
+      {viewing && minutesStudioEnabled && <p className="minutes-linkage-status">{linkageText}</p>}
       {!viewing && (
         <div className="minutes-detail-control" role="group" aria-label={t('議事録の記述粒度', 'Minutes detail level')}>
           {MINUTES_DETAIL_LEVELS.map((level) => (
@@ -256,6 +293,13 @@ export function MinutesPanel({
           <p className="empty">{t('会話が進むと「いまの論点」と要約がここに出ます', 'The current topic and summary appear here as the conversation develops')}</p>
         )}
       </div>
+      {confirmOpen && viewingStamp && viewingTitle && <ConfirmSheet
+        stamp={viewingStamp}
+        defaultTitle={viewingTitle}
+        onOpenCalendarSettings={onOpenCalendarSettings}
+        onClose={() => setConfirmOpen(false)}
+        onConfirmed={() => { setConfirmOpen(false); refreshRecord() }}
+      />}
     </aside>
   )
 }

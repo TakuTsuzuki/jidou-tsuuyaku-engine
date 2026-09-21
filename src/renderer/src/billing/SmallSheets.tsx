@@ -74,6 +74,7 @@ export function PowerUpSheet({ onClose, onCorporateInquiry, locale }: { onClose:
         <ul className="small-sheet-lines">
           <li>{t('使用時間が無制限になります。', 'Unlimited usage time.')}</li>
           <li>{t('おねだりが出なくなります。', 'The tip asks stop.')}</li>
+          <li>{t('議事録スタジオが使えます: 議事録の確定とカレンダー連携、関係先の用語集。会うほど良くなります。', 'Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.')}</li>
           <li>{t('追加機能（近日追加予定）が使えるようになります。', 'Extra features (coming soon) as they land.')}</li>
         </ul>
         <button className="billing-primary-action" type="button" disabled aria-disabled="true">{t('月額プランをはじめる（正式提供の開始後に）', 'Start monthly (opens at launch)')}</button>

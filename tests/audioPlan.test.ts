@@ -1,6 +1,9 @@
-// S6(v3): 通訳モード区間のみの既定入力切替の計画(docs/SPECS.md)
+// S6(v3): 音声デバイス selector と、既定入力の復元先選択(調停器の純関数)
 import { describe, expect, it } from 'vitest'
-import { planInterpreterOff, planInterpreterOn, type AudioStatus } from '../src/main/audioPlan'
+import { findVirtualMic, type AudioStatus } from '../src/main/audioPlan'
+import { selectPhysical, type Journal, type Policy } from '../src/main/audioRoute'
+import { config } from '../src/main/config'
+import { isPhysicalCaptureDevice } from '../src/shared/micResolve'
 
 const st = (over: Partial<AudioStatus>): AudioStatus => ({
   devices: [
@@ -13,84 +16,73 @@ const st = (over: Partial<AudioStatus>): AudioStatus => ({
   ...over
 })
 
-describe('S6-8 planInterpreterOn: 通訳モード開始(既定入力→仮想マイクのみ。出力は触らない)', () => {
-  it('NinjaMic 16chのみ存在するとNinjaMicへ切り替える', () => {
-    expect(planInterpreterOn(st({}))).toEqual({
-      ok: true,
-      setInput: 'ninjamic',
-      prevInput: 'mic',
-      realMicName: 'MacBook Pro Microphone'
-    })
+const policy: Policy = {
+  maxEnterSets: 3,
+  preferredPhysicalUID: null,
+  findNinja: (status) => findVirtualMic(status),
+  isPhysical: (device) => isPhysicalCaptureDevice(device, config.virtualMic.candidates)
+}
+
+const open = (restoreUID: string): Journal =>
+  ({ kind: 'open', record: { version: 1, id: 'r', restoreUID, restoreName: restoreUID } })
+
+describe('S6-8 findVirtualMic: AI 音声の注入口の選択', () => {
+  it('NinjaMic 16ch を選ぶ', () => {
+    expect(findVirtualMic(st({}))?.uid).toBe('ninjamic')
   })
 
-  it('S30-14: 候補外の仮想デバイスしか無い端末では切り替えない(候補から除外済み)', () => {
+  it('S30-14: 候補外の仮想デバイスしか無い端末では「未検出」にする(勝手に別デバイスへ流さない)', () => {
     const status = st({})
     status.devices = status.devices.map((device) =>
       device.uid === 'ninjamic'
         ? { uid: 'vmic', name: 'Loopback Audio 16ch', inputs: 16, outputs: 16 }
         : device
     )
-    // 仮想マイク未検出として扱う。曖昧な相手へ勝手に流すより「未検出」を出す方が安全
-    expect(planInterpreterOn(status).ok).toBe(false)
+    expect(findVirtualMic(status)).toBeUndefined()
   })
 
-  it('候補外の仮想デバイスが同居していてもNinjaMic 16chを選ぶ', () => {
+  it('候補外の仮想デバイスが同居していても NinjaMic 16ch を選ぶ', () => {
     const status = st({})
     status.devices.push({ uid: 'vmic', name: 'Loopback Audio 16ch', inputs: 16, outputs: 16 })
-    expect(planInterpreterOn(status)).toEqual({
-      ok: true,
-      setInput: 'ninjamic',
-      prevInput: 'mic',
-      realMicName: 'MacBook Pro Microphone'
-    })
-  })
-
-  it('既に切替済みなら prevInput は null(上書きしない)', () => {
-    const plan = planInterpreterOn(st({ defaultInput: 'ninjamic' }))
-    expect(plan.ok).toBe(true)
-    if (plan.ok) expect(plan.prevInput).toBeNull()
-  })
-
-  it('仮想マイク不在は一般化したエラーで失敗する', () => {
-    const s = st({})
-    s.devices = s.devices.filter((d) => d.uid !== 'ninjamic')
-    expect(planInterpreterOn(s)).toEqual({
-      ok: false,
-      reason: '仮想マイクがありません(ドライバ未導入)'
-    })
+    expect(findVirtualMic(status)?.uid).toBe('ninjamic')
   })
 })
 
-describe('S6-8/S7-14 planInterpreterOff: 復元(消えた復元先は実マイクへフォールバック)', () => {
-  it('保存済みマイクが存在すれば復元', () => {
-    expect(planInterpreterOff({ prevInput: 'mic' }, st({}))).toEqual({ setInput: 'mic' })
+describe('S6-8/S7-14 selectPhysical: 既定入力の復元先(消えた復元先は実マイクへ)', () => {
+  it('いま既に物理入力なら、利用者のその選択を尊重する', () => {
+    expect(selectPhysical(st({}), open('gone'), policy)?.uid).toBe('mic')
   })
-  it('復元先が抜かれていて既定入力が仮想マイクのままなら、実在する実マイクへフォールバック(BT切断の実地)', () => {
-    expect(planInterpreterOff({ prevInput: 'gone' }, st({ defaultInput: 'ninjamic' }))).toEqual({
-      setInput: 'mic'
-    })
+
+  it('仮想マイクからの復元では、保存した UID が実在すればそこへ戻す', () => {
+    const status = st({ defaultInput: 'ninjamic' })
+    status.devices.push({ uid: 'usb', name: 'Shure MV7', inputs: 1, outputs: 0 })
+    expect(selectPhysical(status, open('usb'), policy)?.uid).toBe('usb')
   })
-  it('S7-18: 復元フォールバックはTeams Audioを飛ばして物理マイクを選ぶ', () => {
-    expect(
-      planInterpreterOff(
-        { prevInput: 'gone' },
-        st({
-          defaultInput: 'ninjamic',
-          devices: [
-            { uid: 'ninjamic', name: 'NinjaMic 16ch', inputs: 16, outputs: 16 },
-            { uid: 'teams', name: 'Microsoft Teams Audio', inputs: 1, outputs: 0 },
-            { uid: 'mic', name: 'MacBook Pro Microphone', inputs: 1, outputs: 0 }
-          ]
-        })
-      )
-    ).toEqual({ setInput: 'mic' })
+
+  it('復元先が抜かれていたら実在する実マイクへフォールバックする(BT 切断の実地)', () => {
+    expect(selectPhysical(st({ defaultInput: 'ninjamic' }), open('gone'), policy)?.uid).toBe('mic')
   })
-  it('復元先が抜かれていても既定入力が仮想マイク以外(ユーザーが手動変更済み)なら触らない', () => {
-    expect(planInterpreterOff({ prevInput: 'gone' }, st({ defaultInput: 'mic' }))).toEqual({
-      setInput: null
-    })
+
+  it('S7-18: フォールバックは Teams Audio のような非物理入力を飛ばす', () => {
+    const status: AudioStatus = {
+      defaultInput: 'ninjamic',
+      defaultOutput: 'spk',
+      devices: [
+        { uid: 'ninjamic', name: 'NinjaMic 16ch', inputs: 16, outputs: 16 },
+        { uid: 'teams', name: 'Microsoft Teams Audio', inputs: 1, outputs: 0 },
+        { uid: 'mic', name: 'MacBook Pro Microphone', inputs: 1, outputs: 0 }
+      ]
+    }
+    expect(selectPhysical(status, open('gone'), policy)?.uid).toBe('mic')
   })
-  it('保存なしは何もしない', () => {
-    expect(planInterpreterOff({ prevInput: null }, st({}))).toEqual({ setInput: null })
+
+  it('保存が無くても、仮想マイクからは実在する実マイクを候補に出す(P1: 何もしないにしない)', () => {
+    expect(selectPhysical(st({ defaultInput: 'ninjamic' }), { kind: 'absent' }, policy)?.uid).toBe('mic')
+  })
+
+  it('物理入力が 1 つも無ければ候補を返さない', () => {
+    const status = st({ defaultInput: 'ninjamic' })
+    status.devices = status.devices.filter((d) => d.uid !== 'mic')
+    expect(selectPhysical(status, open('gone'), policy)).toBeUndefined()
   })
 })

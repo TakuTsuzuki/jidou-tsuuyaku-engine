@@ -120,6 +120,7 @@ export function HeaderLanguageControls({
       <label className="language-header-field" key="other">
         <span>{surface === 'settings' ? t('会議で使う相手の言語', 'Other participant’s language') : t('相手の言語', 'Other language')}</span>
         <select
+          id={surface === 'settings' ? undefined : 'header-other-language'}
           aria-label={surface === 'settings' ? t('会議で使う相手の言語', 'Other participant’s language') : t('相手の言語', 'Other language')}
           value={displayed.otherLanguage ?? ''}
           disabled={busy}

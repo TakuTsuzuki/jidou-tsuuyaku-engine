@@ -1,0 +1,33 @@
+{
+  "artifactType": "NinjaMicSignedPackageEvidence",
+  "schemaVersion": 1,
+  "bundleId": "com.takutsuzuki.ninjamic",
+  "version": "0.1.9",
+  "build": "10",
+  "driversCommitSha": "0dae7c2a5154ff9252aa36df05ce5fd3c7c6a4dc",
+  "driversDirtyTrackedFiles": 0,
+  "unsignedBinarySha256": "9271ee003ed4318b256bfd2ac3fa539780d61582edfdcea2b8cf2a446462f7a8",
+  "signedPreStaplePkgSha256": "74bfe50679b19cf336b64ef381bc4f59ab24860b113664cd1621e6d567a7e05e",
+  "stapledPkgSha256": "225b215ae6fcb401007315908f7cc790c00936eb9403bedf47cb39d2c667ef4d",
+  "signing": {
+    "applicationIdentity": "Developer ID Application: Taku Tsuzuki (VBN3263YRU)",
+    "installerIdentity": "Developer ID Installer: Taku Tsuzuki (VBN3263YRU)",
+    "teamId": "VBN3263YRU",
+    "hardenedRuntime": true,
+    "secureTimestamp": true
+  },
+  "notarization": {
+    "keychainProfile": "jidotsuyaku-commercial-notary",
+    "submissionId": "71457959-496c-4536-bcd3-9be3ed04925c",
+    "status": "Accepted",
+    "uploadDate": "2026-09-20T08:23:05.670Z",
+    "archiveSha256": "74bfe50679b19cf336b64ef381bc4f59ab24860b113664cd1621e6d567a7e05e",
+    "issues": null
+  },
+  "gatekeeper": "/Users/taku/自動通訳くん/drivers/mac/build/release/NinjaMic-signed.pkg: accepted\nsource=Notarized Developer ID\norigin=Developer ID Installer: Taku Tsuzuki (VBN3263YRU)",
+  "host": {
+    "macOS": "26.4",
+    "xcode": "Xcode 26.6 Build version 17F113"
+  },
+  "createdAt": "2026-09-20T08:23:26.323326Z"
+}

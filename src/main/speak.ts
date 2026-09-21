@@ -1,14 +1,14 @@
 import { app, type BrowserWindow } from 'electron'
-// S33-3: デバイス操作はhelperProcessesの管轄(切替=実行権acquireDeviceOps / 読み取り=非排他API)
+// CORE-3: 既定入力を変えられるのは audioRoute の調停器 1 本だけ(読み取りは非排他 API)
 // S33-4b: 再生ヘルパー(audio-play)の取得も同マネージャ(createPcmPlayer)
 import {
-  acquireDeviceOps,
   audioDeviceStatus,
   createPcmPlayer,
   ninjaMicWriterDiagnostics,
   virtualMicInUse
 } from './helperProcesses'
-import { AudioRouteManager } from './speak/audioRoute'
+import { audioRoute, audioRouteOperationWindowMs } from './audioRoute/runtime'
+import type { RouteBoundary, RouteResult } from './audioRoute'
 import { ConsecutiveInterpreter } from './speak/consecutive'
 import { LiveInterpreter } from './speak/live'
 import { SpeakPlayback } from './speak/playback'
@@ -43,6 +43,25 @@ import type { TranslationFailure } from '@shared/translationRetry'
 import type { UtteranceScope } from './runtime/UtteranceScope'
 
 export const SPEAK_PHASE_TIMEOUT_MS = config.speak.phaseTimeoutMs
+
+/** 経路の失敗理由を利用者の言葉へ。文言の正本はここ 1 箇所 */
+export function routeFaultMessage(reason: string): string {
+  switch (reason) {
+    case 'audio_route_no_ninja_input': return '仮想マイクがありません(ドライバ未導入)'
+    case 'audio_route_no_physical_input': return '戻せる実マイクが見つかりません'
+    case 'audio_route_external_drift': return '既定入力が他のアプリ(Bluetooth通話・マイクテスト等)に奪われました'
+    case 'audio_route_enter_exhausted': return '既定入力の切替が外部に取り消され続けています'
+    case 'audio_route_journal_corrupt': return '復元情報が壊れています。手動で入力デバイスを確認してください'
+    case 'audio_route_current_input_unsupported': return '現在の入力デバイスを判別できません'
+    case 'audio_route_deadline_exceeded': return '既定入力の切替が時間内に確認できませんでした'
+    case 'audio_route_wait_timeout': return '既定入力の切替を待てませんでした(処理は継続中)'
+    case 'audio_route_lease_busy': return '別の通訳プロセスが仮想マイクを使用中のため、通訳を開始できません。'
+    case 'audio_route_lease_lost': return '仮想マイクの保持が途切れたため、通訳を停止しました。'
+    case 'audio_route_lease_unavailable': return '仮想マイクを使用できないため、通訳を開始できません。'
+    case 'audio_route_driver_outdated': return '仮想マイクのドライバが古いため通訳を開始できません。更新してください。'
+    default: return reason
+  }
+}
 
 /**
  * R10: フェーズごとの最大滞留時間。本体は純ロジック層(@shared/speakMachine)にあり、
@@ -172,11 +191,10 @@ export class SpeakController {
     /** S17-5: live S-Tが生成する投機partial/final segment。 */
     private onTranscript?: (draft: SpeakTranscriptDraft) => void,
     /**
-     * S33-3: 仮想マイクルートの注入口(テスト用)。省略時=アプリ本体はデバイス操作の
-     * 実行権(アプリ内で同時に1系統だけ)を取得して生成するため、2つ目の
-     * SpeakControllerを実行権つきで作ろうとすると実行時に落ちる(意図どおり)
+     * 既定入力経路の調停器(注入口。省略時は main の唯一のインスタンス)。
+     * 起動回復・quit も同じインスタンスを通る
      */
-    route?: AudioRouteManager,
+    route?: RouteBoundary,
     /** S33-4b: ネイティブ再生の注入口(テスト用)。省略時=audio-playヘルパーで生成 */
     playback?: SpeakPlayback,
     /** Commercial relay時だけ注入。Personal/BYOKはundefinedで既存直結を維持する。 */
@@ -188,7 +206,7 @@ export class SpeakController {
       sttProvider: import('./pipeline/stt/SttProvider').SttProvider
     }
   ) {
-    this.route = route ?? new AudioRouteManager(acquireDeviceOps('audio-route'))
+    this.route = route ?? audioRoute()
     this.playback =
       playback ??
       new SpeakPlayback({
@@ -238,7 +256,7 @@ export class SpeakController {
       startToken: () => this.startRequest!.controller.signal,
       startSuperseded: (token) => !this.ownsStart(token) || this.phaseNow() !== 'idle',
       enterRoute: () => this.enterInterpreterRoute(this.startRequest!.controller.signal),
-      exitRoute: () => this.exitInterpreterRoute(),
+      exitRoute: () => { void this.requestRouteOff() },
       endStreamPlayback: (abort) => this.playback.endStream(abort),
       armVirtualMicHealthCheck: () => this.armVirtualMicHealthCheck(),
       armSpeakingWatchdog: (ttsDurationMs) => this.armPhaseWatchdog('speaking', ttsDurationMs),
@@ -257,8 +275,12 @@ export class SpeakController {
         this.deliveryTracker.begin({ id, source, spoken, markers })
       }
     })
-    // S6-8(v5): 既定入力の奪い返し(BT/他アプリ)をユーザーへ可視化する
-    this.route.onDriftMessage = (message) => this.onMessage?.(message)
+    // 経路の異常は購読 1 箇所で可視化する(通知を呼び出し箇所ごとに増やさない)
+    this.unsubscribeRoute = this.route.subscribe((view) => {
+      if (view.kind !== 'fault' || view.reason === this.lastRouteFault) return
+      this.lastRouteFault = view.reason
+      this.onMessage?.(`⚠ 通訳の音声経路: ${routeFaultMessage(view.reason)}`)
+    })
     this.live = new LiveInterpreter({
       win: () => this.win(),
       phaseNow: () => this.phaseNow(),
@@ -480,41 +502,62 @@ export class SpeakController {
   // ---- 仮想マイク経路(S6-8) ----
 
   /** S6-8(v4): 仮想マイクルートはトランザクションマネージャ経由(exit→enterは合流、レース根治) */
-  private readonly route: AudioRouteManager
+  private readonly route: RouteBoundary
+  /** 経路購読の解除。quit 時に main が呼ぶ */
+  readonly unsubscribeRoute: () => void
+  private lastRouteFault: string | null = null
+  private routeSequence = 0
 
   /** S33-4b: AI音声のネイティブ再生とsink解決の所有者(音声PCMはIPC境界を渡らない) */
   private readonly playback: SpeakPlayback
 
   /** アプリ終了時: 保持中でも必ず既定入力を復元する(index.tsのwill-quitから) */
   releaseAudioRoute(): Promise<void> {
-    return this.route.releaseAll()
+    return this.requestRouteOff().then(() => undefined)
   }
 
-  /** S6-8: 通訳モード区間の既定入力切替(→仮想マイク)。会議アプリへは無音になり生声が漏れない */
+  /**
+   * S6-8: 通訳モード区間の既定入力切替(→仮想マイク)。会議アプリへは無音になり生声が漏れない。
+   * `ready` は「最新観測にもとづいて開始を許可した」であって、相手の受信保証ではない。
+   */
   private async enterInterpreterRoute(token: AbortSignal): Promise<boolean> {
-    try {
-      const r = await this.route.enter()
-      if (!this.ownsStart(token)) return false
-      this.onInterpreterMic?.(r.ok ? r.realMicName : null)
-      if (!r.ok && r.reason) this.onMessage?.(`通訳モード: ${r.reason}(AI音声は相手に届きません)`)
-      return r.ok
-    } catch (err) {
-      if (!this.ownsStart(token)) return false
-      this.onMessage?.(`通訳モードの入力切替に失敗: ${(err as Error).message}`)
+    const requestId = `speak-on-${++this.routeSequence}`
+    const deadline = Date.now() + audioRouteOperationWindowMs
+    this.route.request({ kind: 'on', requestId, sessionId: requestId, deadline })
+    const result = await this.route.settled(requestId, deadline)
+    if (!this.ownsStart(token)) {
+      // 取消しは送出許可の失効。復元は同じ 1 本の OFF 経路へ渡す
+      void this.requestRouteOff()
       return false
     }
-  }
-
-  /** 通訳モード終了時の復元(冪等。E2E注入時はデバイス未変更なので何も起きない) */
-  private async restoreInterpreterRoute(): Promise<void> {
+    if (result.kind === 'ready') {
+      this.onInterpreterMic?.(result.captureName)
+      return true
+    }
     this.onInterpreterMic?.(null)
-    await this.route.exit()
+    if (result.kind === 'failed') {
+      this.onMessage?.(`通訳モード: ${routeFaultMessage(result.reason)}(AI音声は相手に届きません)`)
+      this.onRouteFailure?.(result.reason)
+    }
+    return false
   }
 
-  private exitInterpreterRoute(): void {
-    void this.restoreInterpreterRoute().catch((err: unknown) => {
-      this.onMessage?.(`通訳終了後の既定入力復元に失敗: ${(err as Error).message}`)
-    })
+  private onRouteFailure: ((reason: string) => void) | null = null
+  /** AP-103 follow-up: 経路の開始失敗を、同時通訳スイッチの注釈に残すための購読口 */
+  setRouteFailureListener(listener: ((reason: string) => void) | null): void {
+    this.onRouteFailure = listener
+  }
+
+  /**
+   * 復元の入口は**これ 1 本だけ**。cancel・watchdog・barge-in・明示 OFF・会議終了・quit が
+   * 同じ要求を出し、同じ結果型を受け取る(await するかどうかで実装を分けない)。
+   */
+  private requestRouteOff(): Promise<RouteResult> {
+    this.onInterpreterMic?.(null)
+    const requestId = `speak-off-${++this.routeSequence}`
+    const deadline = Date.now() + audioRouteOperationWindowMs
+    this.route.request({ kind: 'off', requestId, deadline })
+    return this.route.settled(requestId, deadline)
   }
 
   /** Recording OFF barrier for both AI sequential and AI live channels. */
@@ -529,7 +572,7 @@ export class SpeakController {
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
       await Promise.race([
-        Promise.all([this.disableRecordingPersistence(), this.route.exit()]).then(() => undefined),
+        Promise.all([this.disableRecordingPersistence(), this.requestRouteOff()]).then(() => undefined),
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => reject(new Error('speak-stop-timeout')), maximumMs)
         })
@@ -592,7 +635,7 @@ export class SpeakController {
       if (interruptedConsecutive) token = this.beginStartRequest()
       // cancelの復元はdesired-state queueで非同期。実マイク名解決の前に完了を待つ。
       if (interruptedConsecutive) {
-        await this.route.exit()
+        await this.requestRouteOff()
         if (!this.ownsStart(token) || this.phaseNow() !== 'idle') return false
       }
       const llm = relayReady ? null : await getLlm('live')
@@ -666,7 +709,7 @@ export class SpeakController {
         this.onMessage?.(`同時通訳の開始に失敗: ${(err as Error).message}`)
         this.rt = null
         this.live.closeSession()
-        this.exitInterpreterRoute()
+        void this.requestRouteOff()
         this.setState({ phase: 'idle' })
         return false
       }
@@ -685,7 +728,7 @@ export class SpeakController {
     const token = this.beginStartRequest()
     try {
       if (this.phaseNow() !== 'live') {
-        // public phaseがidleでも、開始処理がroute.enter待ちまで進んでいる場合がある。
+        // public phaseがidleでも、開始処理が経路確立待ちまで進んでいる場合がある。
         // OFFはその遅延継続を失効させたうえで、実マイク復元も確認する。
         if (this.phaseNow() === 'idle') await this.releaseAudioRoute()
         return
@@ -699,7 +742,9 @@ export class SpeakController {
       this.playback.endStream(true)
       const terminal = await Promise.allSettled([
         this.aiAudio.closeLive(),
-        this.restoreInterpreterRoute()
+        this.requestRouteOff().then((result) => {
+          if (result.kind !== 'restored') throw new Error(routeFaultMessage(result.kind === 'failed' ? result.reason : result.kind))
+        })
       ])
       // live session/cloud audioはrouteの成否と独立にterminalへ進める。
       // routeが不明でもswitchをONのまま残す方が危険なので、非liveを公開し、
@@ -717,7 +762,7 @@ export class SpeakController {
    * Local is a synchronous privacy/spend revocation boundary. This method is
    * deliberately unconditional: `phase === idle` can still mean startLive is
    * awaiting relay/device setup. `cancel` invalidates that continuation and
-   * releaseAll proves the real-input route before Local may be acknowledged.
+   * requestRouteOff proves the real-input route before Local may be acknowledged.
    */
   async stopForLocalMode(): Promise<void> {
     // Local/OFF is not a preference for the next utterance. It revokes the
@@ -842,7 +887,7 @@ export class SpeakController {
     const sttClose = this.consecutive.closeStt()
     this.consecutive.releaseFinalWaiter()
     // Preparation can own a pending route even before a public non-idle phase.
-    if (this.phaseNow() === 'idle') this.exitInterpreterRoute()
+    if (this.phaseNow() === 'idle') void this.requestRouteOff()
     this.setState(active ? { phase: 'idle', terminal: { kind: result } } : this.state)
     return wasLive && closeLiveRecording
       ? Promise.all([sttClose, this.aiAudio.closeLive()]).then(() => undefined)
@@ -1088,7 +1133,7 @@ export class SpeakController {
       resolve()
     }
     // S6-8: idle復帰で必ず既定入力を実マイクへ戻す(barge-in・ウォッチドッグ経由でも漏れない)
-    if (s.phase === 'idle' && previousPhase !== 'idle') this.exitInterpreterRoute()
+    if (s.phase === 'idle' && previousPhase !== 'idle') void this.requestRouteOff()
     sendToWindow(this.win(), IPC.M2R.SPEAK_STATE, s)
     this.onPhase?.(s.phase)
     if (s.phase === 'idle' && this.idleWaiters.size > 0) {

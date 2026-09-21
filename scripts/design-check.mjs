@@ -75,7 +75,8 @@ for (const block of draft.matchAll(/```mermaid\n\s*erDiagram([\s\S]*?)```/g)) {
 }
 
 // ---- requirements table: each R-row's 検査 column names a test file that mentions the ID
-const reqRows = [...draft.matchAll(/^\|\s*(R\d+)\s*\|[^|]*\|[^|]*\|\s*([^|]+)\|\s*$/gm)]
+// 要件 ID は Boost 軸の R<n> と、音声経路/会議軸の RA-<n> / RM-<n>(番号衝突を避けるため別系統)。
+const reqRows = [...draft.matchAll(/^\|\s*(R[AM]?-?\d+)\s*\|[^|]*\|[^|]*\|\s*([^|]+)\|\s*$/gm)]
 const testFiles = existsSync(join(root, 'tests')) ? walk(join(root, 'tests')) : []
 const testText = new Map(testFiles.map((p) => [p, readFileSync(p, 'utf8')]))
 for (const [, id, checkCol] of reqRows) {

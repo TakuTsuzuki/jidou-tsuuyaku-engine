@@ -5,10 +5,13 @@
 //   audio-setup input-readers <uid> [excludePid...]   (S6-14 v2: 入力側でIO中のプロセス)
 //   audio-setup set-default-output <uid>
 //   audio-setup set-default-input <uid>
+//   audio-setup hold <restoreUID>  (NinjaMic 入力資格リースの保持)
 //   audio-setup destroy-aggregate   (旧方式「自動通訳くん Output」の掃除)
 // ビルド: swiftc -O scripts/audio-setup.swift -o vendor/bin/audio-setup
 import CoreAudio
+import Darwin
 import Foundation
+import Security
 
 // build-native-audio-setup.mjsがビルド用copyだけにexact source SHAを埋め込む。
 private let compiledAudioSetupSourceSha256 = "__AUDIO_SETUP_SOURCE_SHA256__"
@@ -18,6 +21,10 @@ private let audioSetupBehaviorMarker = "jido.native.audio-setup.lineage.v1"
 let LEGACY_AGG_UIDS = [
     "com.takutsuzuki.jido-tsuyaku.multi-output",
 ]
+
+private let ninjaMicUID = "NinjaMic16ch_UID"
+private let leaseSelector = AudioObjectPropertySelector(0x6e6d696c) // nmil
+private let leaseBusy = OSStatus(bitPattern: 0x6e6d6c62) // nmlb
 
 func propAddr(_ selector: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> AudioObjectPropertyAddress {
     AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
@@ -74,6 +81,32 @@ func uint32Prop(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector) ->
     var size = UInt32(MemoryLayout<UInt32>.size)
     guard AudioObjectGetPropertyData(id, &addr, 0, nil, &size, &value) == noErr else { return nil }
     return value
+}
+
+func uint32Prop(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope) -> UInt32? {
+    var value: UInt32 = 0
+    var addr = propAddr(selector, scope)
+    var size = UInt32(MemoryLayout<UInt32>.size)
+    guard AudioObjectGetPropertyData(id, &addr, 0, nil, &size, &value) == noErr else { return nil }
+    return value
+}
+
+func appendLE<T: FixedWidthInteger>(_ value: T, to data: inout Data) {
+    var little = value.littleEndian
+    withUnsafeBytes(of: &little) { data.append(contentsOf: $0) }
+}
+
+func leaseCommand(_ device: AudioDeviceID, command: UInt32, nonce: Data) -> OSStatus {
+    var bytes = Data()
+    appendLE(UInt32(1), to: &bytes)
+    appendLE(command, to: &bytes)
+    bytes.append(nonce)
+    var addr = propAddr(leaseSelector)
+    var value: CFPropertyList? = bytes as CFData
+    return withUnsafePointer(to: &value) {
+        AudioObjectSetPropertyData(device, &addr, 0, nil,
+                                   UInt32(MemoryLayout<CFPropertyList?>.size), $0)
+    }
 }
 
 func int32Prop(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector) -> Int32? {
@@ -141,11 +174,120 @@ func statusJSON() -> [String: Any] {
     }
     let defOut = stringProp(getDefault(kAudioHardwarePropertyDefaultOutputDevice), kAudioDevicePropertyDeviceUID) ?? ""
     let defIn = stringProp(getDefault(kAudioHardwarePropertyDefaultInputDevice), kAudioDevicePropertyDeviceUID) ?? ""
+    let ninja = deviceByUID(ninjaMicUID)
+    let eligibility = ninja.flatMap {
+        uint32Prop($0, kAudioDevicePropertyDeviceCanBeDefaultDevice, kAudioObjectPropertyScopeInput)
+    }
     return [
         "devices": devices,
         "defaultOutput": defOut,
-        "defaultInput": defIn
+        "defaultInput": defIn,
+        "canBeDefaultInput": eligibility.map { $0 != 0 } ?? NSNull()
     ]
+}
+
+private enum HoldInput {
+    case waiting
+    case release
+    case eof
+}
+
+/// 保持者の終端を 1 箇所に集約する。release の後は EOF 復元を行わない。
+func finishHold(event: String, fields: [String: Any] = [:], code: Int32, device: AudioDeviceID,
+                nonce: Data, releaseLease: Bool) -> Never {
+    if releaseLease { _ = leaseCommand(device, command: 3, nonce: nonce) }
+    var payload = fields
+    payload["event"] = event
+    emit(payload)
+    fflush(stdout)
+    exit(code)
+}
+
+func holdLease(restoreUID: String) -> Never {
+    // stdout の読み手が消えても stdin EOF の cleanup を完遂する。
+    signal(SIGPIPE, SIG_IGN)
+    guard let ninja = deviceByUID(ninjaMicUID) else {
+        emit(["event": "failed", "reason": "device-not-found"]); exit(2)
+    }
+    var leaseAddr = propAddr(leaseSelector)
+    guard AudioObjectHasProperty(ninja, &leaseAddr) else {
+        emit(["event": "unsupported"]); exit(2)
+    }
+    var nonce = Data(count: 16)
+    let randomStatus = nonce.withUnsafeMutableBytes {
+        SecRandomCopyBytes(kSecRandomDefault, 16, $0.baseAddress!)
+    }
+    guard randomStatus == errSecSuccess else {
+        emit(["event": "failed", "reason": "nonce"]); exit(2)
+    }
+    let acquired = leaseCommand(ninja, command: 1, nonce: nonce)
+    if acquired == leaseBusy { emit(["event": "busy"]); exit(2) }
+    guard acquired == noErr else {
+        emit(["event": "failed", "reason": "lease-acquire"]); exit(2)
+    }
+    guard uint32Prop(ninja, kAudioDevicePropertyDeviceCanBeDefaultDevice,
+                     kAudioObjectPropertyScopeInput) == 1 else {
+        finishHold(event: "failed", fields: ["reason": "eligibility-readback"], code: 2,
+                   device: ninja, nonce: nonce, releaseLease: true)
+    }
+    emit(["event": "held"])
+    fflush(stdout)
+
+    let lock = NSLock()
+    let wake = DispatchSemaphore(value: 0)
+    var input = HoldInput.waiting
+    DispatchQueue.global(qos: .utility).async {
+        let line = readLine()
+        lock.lock()
+        input = line == "release" ? .release : .eof
+        lock.unlock()
+        wake.signal()
+    }
+
+    while true {
+        if wake.wait(timeout: .now() + 2) == .timedOut {
+            guard leaseCommand(ninja, command: 2, nonce: nonce) == noErr else {
+                finishHold(event: "lost", code: 3, device: ninja, nonce: nonce, releaseLease: false)
+            }
+            continue
+        }
+        lock.lock(); let action = input; lock.unlock()
+        if case .release = action {
+            finishHold(event: "released", code: 0, device: ninja, nonce: nonce, releaseLease: true)
+        }
+
+        // EOF 復元。CoreAudio の同期呼び出しは中断できないので、別スレッドで実行し 5 s で見切る
+        // (Astra P2-9: 「5 s 上限」は前後で時計を見るだけでは保証にならない)。見切った場合も
+        // リースは返して終わる(資格 0 → 次回起動の journal 回収へ委ねる)。
+        let outcome = DispatchSemaphore(value: 0)
+        var restoreEvent: (event: String, fields: [String: Any]) = ("restore-skipped", ["reason": "restore-timeout"])
+        let restoreLock = NSLock()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result: (String, [String: Any])
+            let current = getDefault(kAudioHardwarePropertyDefaultInputDevice)
+            if stringProp(current, kAudioDevicePropertyDeviceUID) != ninjaMicUID {
+                result = ("restore-skipped", ["reason": "not-ninja"])
+            } else if let restore = deviceByUID(restoreUID) {
+                if streamCount(restore, kAudioObjectPropertyScopeInput) <= 0 {
+                    result = ("restore-skipped", ["reason": "restore-not-input"])
+                } else if setDefault(kAudioHardwarePropertyDefaultInputDevice, restore) == noErr,
+                          stringProp(getDefault(kAudioHardwarePropertyDefaultInputDevice),
+                                     kAudioDevicePropertyDeviceUID) == restoreUID {
+                    result = ("restored", ["input": restoreUID])
+                } else {
+                    result = ("restore-skipped", ["reason": "restore-failed"])
+                }
+            } else {
+                result = ("restore-skipped", ["reason": "restore-missing"])
+            }
+            restoreLock.lock(); restoreEvent = result; restoreLock.unlock()
+            outcome.signal()
+        }
+        _ = outcome.wait(timeout: .now() + 5)
+        restoreLock.lock(); let final = restoreEvent; restoreLock.unlock()
+        finishHold(event: final.event, fields: final.fields, code: 0,
+                   device: ninja, nonce: nonce, releaseLease: true)
+    }
 }
 
 func serveStatus() {
@@ -204,6 +346,10 @@ case "input-readers":
         emit(["ok": false, "error": "process objects unavailable"])
         exit(1)
     }
+
+case "hold":
+    guard args.count > 2 else { emit(["event": "failed", "reason": "restore-uid-required"]); exit(2) }
+    holdLease(restoreUID: args[2])
 
 case "destroy-aggregate":
     var destroyed = false

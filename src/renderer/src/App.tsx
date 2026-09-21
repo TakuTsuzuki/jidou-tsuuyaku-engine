@@ -80,6 +80,7 @@ import {
 import { localMeetingRetentionDisclosure } from '@shared/retention'
 import { normalizeTranscriptDisplay } from '@shared/transcriptView'
 import { useUiLanguage } from './language/UiLanguageProvider'
+import { useMinutesStudioEntitlement } from './billing/useMinutesStudioEntitlement'
 
 function billingParityEvents(name: unknown): readonly BillingEvent[] | null {
   const purchase = (
@@ -121,6 +122,7 @@ export function App(): React.JSX.Element {
 }
 
 function AppContent(): React.JSX.Element {
+  const { enabled: minutesStudioEnabled, refresh: refreshMinutesStudioEntitlement } = useMinutesStudioEntitlement()
   const pricingView = usePricingModel()
   const refreshPricing = usePricingRefresh()
   const languagePreferences = useLanguagePreferences()
@@ -1104,6 +1106,13 @@ function AppContent(): React.JSX.Element {
     })
   }, [])
 
+  useEffect(() => {
+    const off = window.cockpit?.on(IPC.M2R.NOTE_OPEN, (stamp) => {
+      if (typeof stamp === 'string') openHistory(stamp)
+    })
+    return () => { off?.() }
+  }, [openHistory])
+
   // S26-7: 「…」オーバーフローメニュー(低頻度操作)。表示はmainのネイティブメニュー、
   // 実処理(確認ダイアログ・状態更新)はここで行う
   const openOverflowMenu = useCallback(() => {
@@ -1364,6 +1373,7 @@ function AppContent(): React.JSX.Element {
                   live={liveMinutes}
                   viewingMinutesMd={viewing ? viewing.minutesMd : null}
                   viewingTitle={viewing ? viewing.title : null}
+                  viewingStamp={viewing?.stamp ?? null}
                   canExport={hasTranscript}
                   exporting={exporting}
                   onExport={() => void exportMinutes()}
@@ -1372,6 +1382,9 @@ function AppContent(): React.JSX.Element {
                   onDetailChange={refreshMinutes}
                   onRefresh={() => refreshMinutes(minutesDetail)}
                   onPaneMenu={() => openPaneMenu('minutes')}
+                  minutesStudioEnabled={minutesStudioEnabled}
+                  onOpenPowerUp={() => setPowerUpOpen(true)}
+                  onOpenCalendarSettings={() => openSettingsModal()}
                   onHide={() => compactViewport
                     ? setCompactPanel(null)
                     : applyLayout({ ...layout, rightVisible: false }, true)}
@@ -1424,6 +1437,7 @@ function AppContent(): React.JSX.Element {
           onOpenBilling={() => void openBilling('settings')}
           onAccountStateChanged={() => {
             refreshPricing()
+            void refreshMinutesStudioEntitlement()
             if (boostResumeIntentRef.current) setBoostResumeSignal((value) => value + 1)
           }}
           billingSummary={billingBadge.label}

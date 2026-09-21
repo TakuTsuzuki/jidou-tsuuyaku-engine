@@ -16,8 +16,8 @@ import type { AudioFrameTiming } from './audio/frameTimeline'
 import { PcmPlayer, type PcmPlayerOptions } from './audio/pcmPlayer'
 import { EmbedClient, type EmbedClientOptions } from './pipeline/diarize/embedClient'
 import type { LlmLane } from './pipeline/llm'
-import { findVirtualMic, type AudioStatus } from './audioPlan'
-import { AudioStatusReader, type InterpreterOnResult } from './audioSetup'
+import { type AudioStatus } from './audioPlan'
+import { AudioStatusReader } from './audioSetup'
 import type { NinjaMicWriterDiagnosticsV1 } from './audio/NinjaMicWriterDiagnostics'
 import type { SetupSummary, UiLanguage } from '@shared/types'
 import { resolveAudioDeviceUid } from '@shared/virtualMic'
@@ -51,7 +51,7 @@ export type ProcessOwnership =
   | 'session' // 区間ごとに起動し、区間終了で必ず停止
   | 'single' // アプリに1つ(T71対象外の別系統)
   | 'instance' // 呼び出しごとの短命プロセス(登録簿不要)
-  | 'device-ops' // デバイス操作(CORE-3実行系。S33-3で管轄化済み: 切替は実行権acquireDeviceOps経由)
+  | 'device-ops' // デバイス操作(CORE-3実行系)。切替は audioRoute の調停器だけが出す
 
 export interface HelperProcessDeclaration {
   /** src/ からの相対パス。完全性テストがchild_process import元とこのキーで突合する */
@@ -139,6 +139,16 @@ export const HELPER_PROCESS_DECLARATIONS: readonly HelperProcessDeclaration[] = 
     acquisition: 'createEmbedClient'
   },
   {
+    module: 'main/audioRoute/runtime.ts',
+    helper: 'pgrep(起動回復の前に、旧 main の audio-setup set-default-input が残っていないかを 1 回だけ読む)',
+    ownership: 'single',
+    exempt: {
+      reason:
+        'helper を起動しない読み取り専用の同期呼び出し(AP-104 / Astra P1-5)。' +
+        '既定入力を変える helper は port.ts の調停器だけが発行する'
+    }
+  },
+  {
     module: 'main/hotkeys.ts',
     helper: 'fn-listener(PTTキー監視)+ swiftcリビルド',
     ownership: 'single',
@@ -166,6 +176,14 @@ export const HELPER_PROCESS_DECLARATIONS: readonly HelperProcessDeclaration[] = 
     ownership: 'instance',
     exempt: {
       reason: '呼び出しごとの短命プロセス。常駐しないため登録簿・停止追跡が不要'
+    }
+  },
+  {
+    module: 'main/calendarSync.ts',
+    helper: 'calendar-apple(S73。停止後の議事録をカレンダー予定へ upsert / 履歴削除時の予定削除)+ swiftcリビルド',
+    ownership: 'instance',
+    exempt: {
+      reason: '1 コマンド = 1 短命プロセス。停止処理を待たせず、常駐しないため登録簿・停止追跡が不要'
     }
   },
   {
@@ -199,12 +217,19 @@ export const HELPER_PROCESS_DECLARATIONS: readonly HelperProcessDeclaration[] = 
   {
     module: 'main/audioSetup.ts',
     helper:
-      'audio-setup(単発device opsとmic監視区間のread-only serve-status)。' +
-      '既定入力の切替は実行権acquireDeviceOps経由のみ。読み取り/セットアップ/復元専用は' +
-      '非排他API(audioDeviceStatus/virtualMicInUse/ensureAudioDrivers/' +
-      'removeLegacyAudioAggregate/restoreDefaultInput)',
+      'audio-setup(read-only の status / serve-status と、ドライバ導入時の installer)。' +
+      '既定入力は**変更しない**。非排他API(audioDeviceStatus/virtualMicInUse/' +
+      'ensureAudioDrivers/removeLegacyAudioAggregate)',
     ownership: 'device-ops',
-    acquisition: 'acquireDeviceOps'
+    acquisition: 'audioDeviceStatus'
+  },
+  {
+    module: 'main/audioRoute/port.ts',
+    helper:
+      'audio-setup(短命 set/status + 通訳区間の長寿命 hold)。CORE-3 の実行系はここだけで、' +
+      '発行できるのは main に 1 個だけの調停器(audioRoute())である',
+    ownership: 'device-ops',
+    acquisition: 'audioRoute'
   }
 ]
 
@@ -406,84 +431,6 @@ type AudioSetupModule = typeof import('./audioSetup')
 let audioSetupLoader: Promise<AudioSetupModule> | null = null
 const loadAudioSetup = (): Promise<AudioSetupModule> => (audioSetupLoader ??= import('./audioSetup'))
 
-export type { InterpreterOnResult } from './audioSetup'
-
-/**
- * デバイス操作の実行権の保持者。unionの要素は常に「実行権を持ちうる系統」の全列挙で、
- * 現在は仮想マイクルート(AudioRouteManager)の1系統だけ。
- * 2系統目を足すときは、既定入力の奪い合い(ドリフト応酬→AudioUnitRender -10863で
- * マイク無音。index.tsの二重起動防止と同じ実地事故)にならない設計根拠を書くこと。
- */
-export type DeviceOpsOwner = 'audio-route'
-
-/** デバイス操作の実行権(S33-3)。既定入力を切り替えられるのはこのハンドルだけ */
-export interface DeviceOps {
-  /** S6-8: 既定入力→仮想マイク(通訳モード区間の開始) */
-  on(): Promise<InterpreterOnResult>
-  /** S6-8: 既定入力を実マイクへ復元(通訳モード区間の終了) */
-  off(): Promise<void>
-  /** S6-8(v5): 既定入力がいま仮想マイクか(キャッシュではなく実デバイスの観測) */
-  isVmicNow(): Promise<boolean>
-  /** 実行権の返上(以後このハンドルは失効)。プロダクションでは呼ばない(実行権はアプリと同寿命) */
-  release(): void
-}
-
-let deviceOpsHolder: DeviceOpsOwner | null = null
-let deviceOpsGeneration = 0
-
-/**
- * デバイス操作の実行権を取得する。**アプリ内で同時に1系統だけ**(CORE-3/S33-3):
- * 型はDeviceOpsOwner(唯一の要素)が、実行時は保持中の二重取得throwが強制する。
- * AudioRouteManagerのdesired-state直列キュー(S6-8 v4)はこの単一実行権の「使い方」であり、
- * キューの直列性は「切替がこの1系統からしか発行されない」ことに裏づけられる。
- */
-export function acquireDeviceOps(owner: DeviceOpsOwner): DeviceOps {
-  if (deviceOpsHolder !== null) {
-    throw new Error(
-      `デバイス操作の実行権は取得済みです(保持者: ${deviceOpsHolder})。` +
-        '既定入力を操作できるのはアプリ内で同時に1系統だけ(CORE-3/S33-3)'
-    )
-  }
-  deviceOpsHolder = owner
-  const generation = ++deviceOpsGeneration
-  const guard = (): void => {
-    if (deviceOpsHolder !== owner || generation !== deviceOpsGeneration) {
-      throw new Error('返上済みのデバイス操作ハンドルです(S33-3)')
-    }
-  }
-  return {
-    on: async () => {
-      guard()
-      return (await loadAudioSetup()).interpreterOn()
-    },
-    off: async () => {
-      guard()
-      return (await loadAudioSetup()).interpreterOff()
-    },
-    isVmicNow: async () => {
-      guard()
-      const st = await (await loadAudioSetup()).audioStatus()
-      const vmic = findVirtualMic(st)
-      return !!vmic && st.defaultInput === vmic.uid
-    },
-    release: () => {
-      if (deviceOpsHolder === owner && generation === deviceOpsGeneration) deviceOpsHolder = null
-    }
-  }
-}
-
-/**
- * 復元専用の非排他安全網。実行権と独立に「既定入力→実マイクの復元(off)」だけを許す。
- * 前提(CORE-0b): 復元は冪等で、仮想マイクへ切り替える能力を含まないため奪い合いにならない。
- * CORE-3の最優先事項は「idleで必ず復元」なので、実行権保持者の生死に依存させない
- * (起動時S6-11=保持者誕生前 / will-quitでspeak未生成の異常系)。
- */
-export function restoreDefaultInput(
-  context: 'startup-recovery' | 'will-quit-fallback'
-): Promise<void> {
-  void context // 呼び出し元の自己申告(将来のログ・診断用)。復元の挙動は変えない
-  return loadAudioSetup().then((mod) => mod.interpreterOff())
-}
 
 /** 読み取り(非排他): デバイス一覧と既定入出力。CoreAudioの状態を変更しない */
 export function audioDeviceStatus(): Promise<AudioStatus> {

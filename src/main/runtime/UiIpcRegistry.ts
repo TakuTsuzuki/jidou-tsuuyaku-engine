@@ -32,14 +32,31 @@ import { changeHotkeyPreferences } from '../hotkeyClaims'
 import type { HotkeyClaimResult } from '@shared/types'
 import {
   createFolder,
+  calendarEventOf,
+  candidateEventIdOf,
+  linkedEventOf,
+  confirmedAtOf,
   getHistorySession,
+  historyDisplayTitle,
   listHistory,
+  setCalendarEvent,
+  setLinkedEvent,
+  setConfirmedAt,
   renameHistoryItem,
   runHistoryBatch,
   showHistoryContextMenu
 } from '../history'
 import { attachTextContextMenu, showHeaderMenu, showPaneMenu } from '../headerMenu'
 import { migrateMeetingTitles } from '../autoTitleMigration'
+import { createCalendarHelperRunner, listCalendars, requestCalendarAccess } from '../calendarSync'
+import {
+  confirmMinutes,
+  defaultMinutesSync,
+  getMinutesRecord,
+  listMinutesCalendarCandidates,
+  readMinutesSession,
+  type MinutesConfirmDeps
+} from '../minutesConfirm'
 import { getCloudHealth } from '../cloudHealth'
 import {
   loadSettings,
@@ -658,6 +675,27 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
     runAudioSetup,
     runSetupDiagnostics
   } = handlers
+  const minutesConfirmDeps = (): MinutesConfirmDeps => {
+    const settings = loadSettings({ deferOpenAiCredential: true })
+    const sessionDir = (stamp: string): string => join(app.getPath('userData'), 'sessions', stamp)
+    return {
+      sessionDir,
+      readSession: stamp => readMinutesSession(sessionDir(stamp)),
+      run: createCalendarHelperRunner(),
+      sync: defaultMinutesSync,
+      settings: { ...settings, uiLanguage: currentUiLanguage() },
+      calendarEventOf,
+      setCalendarEvent,
+      candidateEventIdOf,
+      linkedEventOf,
+      confirmedAtOf,
+      setLinkedEvent,
+      setConfirmedAt,
+      rename: (stamp, title) => renameHistoryItem('session', stamp, title),
+      historyDisplayTitle,
+      openerPort: config.noteOpener.port
+    }
+  }
   ipcMain.handle(IPC.R2M.BILLING_PARITY_FIXTURE, (event, command: unknown) => {
     if (!languageUiParityRun) return null
     if (typeof command === 'object' && command !== null &&
@@ -729,6 +767,12 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
     })
     return res.canceled ? null : (res.filePaths[0] ?? null)
   })
+  ipcMain.handle(IPC.R2M.MINUTES_RECORD_GET, (_event, stamp: unknown) =>
+    getMinutesRecord(String(stamp), minutesConfirmDeps()))
+  ipcMain.handle(IPC.R2M.CALENDAR_CANDIDATES, (_event, stamp: unknown) =>
+    listMinutesCalendarCandidates(String(stamp), minutesConfirmDeps()))
+  ipcMain.handle(IPC.R2M.MINUTES_CONFIRM, (_event, request: import('@shared/minutesRecord').MinutesConfirmRequest) =>
+    confirmMinutes(request, minutesConfirmDeps()))
   // S20/S26-6: 会議履歴(閲覧+フォルダ整理・リネーム・ゴミ箱移動。音声経路には触れない)
   ipcMain.handle(IPC.R2M.HISTORY_LIST, () => listHistory(listen.currentSessionStamp(), currentUiLanguage()))
   ipcMain.handle(IPC.R2M.HISTORY_GET, (_e, stamp: string) => getHistorySession(String(stamp), currentUiLanguage()))
@@ -915,9 +959,27 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
     settingsMutationChain = result.then(() => undefined, () => undefined)
     return result
   })
-  ipcMain.handle(IPC.R2M.OPEN_PRIVACY_SETTINGS, () =>
-    openExternalUrl('x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent')
+  ipcMain.handle(IPC.R2M.OPEN_PRIVACY_SETTINGS, (_e, pane?: unknown) =>
+    openExternalUrl(pane === 'calendars'
+      ? 'x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars'
+      : 'x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent')
   )
+  // S73: 許可要求は設定 ON の操作に紐づく(停止時に初めてダイアログを出さない)
+  ipcMain.handle(IPC.R2M.CALENDAR_REQUEST_ACCESS, async () => {
+    try {
+      return await requestCalendarAccess(createCalendarHelperRunner())
+    } catch (error) {
+      console.warn(`[calendar] access request failed: ${(error as Error).message}`)
+      return { granted: false, authorization: 'unknown' }
+    }
+  })
+  ipcMain.handle(IPC.R2M.CALENDAR_LIST, async () => {
+    try {
+      return await listCalendars(createCalendarHelperRunner())
+    } catch {
+      return []
+    }
+  })
   ipcMain.handle(IPC.R2M.SETUP_RUN, runAudioSetup)
   // S6-7(S33-4b): 自己診断はmainがネイティブ再生+ネイティブ取込のループバックで行う
   ipcMain.handle(IPC.R2M.SETUP_DIAG, () => runSetupDiagnostics())

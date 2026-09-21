@@ -61,10 +61,32 @@ import { loadSettings, saveSettings } from './settings'
 import { resolveUiLanguage, uiText } from '@shared/uiLanguage'
 import { MinutesGenerator } from './pipeline/minutes/MinutesGenerator'
 import { MinutesGenerationCache } from './pipeline/minutes/DetailedMinutesGenerator'
+import { writeMinutes } from './minutesStore'
+import type { StructuredMinutes } from '@shared/minutesStructured'
 import { LiveMinutesGenerator } from './pipeline/minutes/LiveMinutesGenerator'
 import { generateMeetingTitle } from './pipeline/minutes/TitleGenerator'
-import { captureHistoryArtifactOwner, setAutoTitle } from './history'
+import {
+  calendarEventOf,
+  captureHistoryArtifactOwner,
+  historyDisplayTitle,
+  setAutoTitle,
+  setCalendarEvent,
+  setCandidateEventId,
+  clearConfirmedAt,
+  confirmedAtOf
+} from './history'
+import {
+  createCalendarHelperRunner,
+  ensureAppCalendar,
+  listOverlappingEvents,
+  pickStartingEvent,
+  syncMeetingNoteToCalendar,
+} from './calendarSync'
+import { loadCounterpartLedger } from './counterpartStore'
+import { resolveCounterpart, type Counterpart } from '@shared/counterparts'
+import { composeMeetingContext, type MeetingContextCandidate } from '@shared/meetingContext'
 import { config } from './config'
+import { noteIsDeleted, runForNote } from './noteQueue'
 import {
   correctSttLang,
   gateSttEvent,
@@ -158,6 +180,8 @@ export class ListenPipeline {
   private remoteAllowsProvisionalTranslation = true
   private myAllowsProvisionalTranslation = true
   private store = new ContextStore()
+  /** 永続設定の正。store.brief には会議中だけ S74-0 の候補文脈を重ねる。 */
+  private userBrief: MeetingBrief = { agenda: '', participants: '', myRole: '', glossary: [] }
   /** S30-13/S13-1: reset後も世代ガード済みの議事録専用レーンを使う。 */
   private minutesLlm: Llm | null = null
   private providerRefreshGeneration = 0
@@ -288,6 +312,8 @@ export class ListenPipeline {
   /** S72-1: 開いているノートの識別。停止中も保持し、`meetingId`(稼働runの印)とは別に持つ */
   private noteMeetingId: string | null = null
   private noteRuns = 0
+  private currentCalendarCandidate: (MeetingContextCandidate & { eventId?: string }) | null = null
+  private currentCounterpart: Counterpart | null = null
   /** S72-7/S60-9: 単独発話だけが開いたノートは、その発話の停止で閉じる(独立記録のまま。会議には持ち越さない) */
   private noteOpenedBySpeech = false
   /** S35-8: remote(タップ)/mic(自分の生声)の会議フォルダ録音。会議フォルダと同寿命 */
@@ -490,7 +516,51 @@ export class ListenPipeline {
    * 用語集は翻訳プロンプト(S2)とRealtime文脈(S8-6)、議題は議事録タイトルに使われる
    */
   setBrief(brief: MeetingBrief): void {
-    this.store.brief = { ...brief, glossary: brief.glossary.map((entry) => ({ ...entry })) }
+    this.userBrief = { ...brief, glossary: brief.glossary.map((entry) => ({ ...entry })) }
+    this.restoreUserBrief()
+  }
+
+  private restoreUserBrief(): void {
+    this.store.brief = composeMeetingContext(this.userBrief, this.currentCalendarCandidate, this.currentCounterpart)
+  }
+
+  /** S74-0: 許可ダイアログを出さず、読取済み候補だけを現在 run の文脈へ重ねる。 */
+  private async applyCalendarMeetingContext(stampAtStart: string | null): Promise<void> {
+    this.restoreUserBrief()
+    const runAtStart = this.noteRuns
+    const startedWallMs = this.startedWallMs
+    const settings = loadSettings({ deferOpenAiCredential: true })
+    if (!settings.calendarSync) return
+    // 読み取りは非同期。届いたときに同じノートが開いていなければ何もしない
+    const stillSameNote = (): boolean => this.sessionStamp === stampAtStart && this.noteRuns === runAtStart && this.status.listening
+    try {
+      const run = createCalendarHelperRunner()
+      const status = await run('status')
+      if (status.authorization !== 'fullAccess') {
+        console.warn(`[calendar] 開始時の会議文脈読取を省略: ${String(status.authorization ?? 'unknown')}`)
+        return
+      }
+      // S74-0(v3): 再開時は自分が公開した暫定予定が開始時刻に重なる。自分の予定を候補にしない
+      const ownEventId = stampAtStart ? calendarEventOf(stampAtStart)?.eventId : undefined
+      const events = await listOverlappingEvents(run, {
+        startMs: startedWallMs,
+        endMs: startedWallMs + 1
+      }, ownEventId ? [ownEventId] : [])
+      const candidate = pickStartingEvent(events, startedWallMs)
+      if (!candidate || !stillSameNote()) return
+      const resolution = resolveCounterpart(
+        candidate.attendees ?? [],
+        loadCounterpartLedger(app.getPath('userData'))
+      )
+      this.currentCalendarCandidate = { title: candidate.title, attendees: candidate.attendees ?? [], ...(candidate.eventId ? { eventId: candidate.eventId } : {}) }
+      this.currentCounterpart = resolution.counterpart
+      this.restoreUserBrief()
+      if (this.sessionStamp && stillSameNote()) {
+        if (candidate.eventId) setCandidateEventId(this.sessionStamp, candidate.eventId)
+      }
+    } catch (error) {
+      console.warn(`[calendar] 開始時の会議文脈読取に失敗: ${(error as Error).message}`)
+    }
   }
 
   /** E2EデバッグAPIなどmainプロセス内から現在状態を参照する */
@@ -926,6 +996,9 @@ export class ListenPipeline {
     this.translationSequence = 0
     this.sessionSegments.clear()
     this.store.reset()
+    this.currentCalendarCandidate = null
+    this.currentCounterpart = null
+    this.restoreUserBrief()
     this.liveMinutesSnapshot = null
 
     // Old background saves retain the old object; the next meeting gets a fresh cache.
@@ -1138,6 +1211,9 @@ export class ListenPipeline {
       this.loadedProfile = null
     }
     this.profileSectionByLang.clear()
+    // S74-0: helper の応答を待たずに開始する(CORE-1: 派生物の読み取りが会議開始を止めない)。
+    // 応答が届いたときに別の会議へ移っていれば捨てる
+    void this.applyCalendarMeetingContext(this.sessionStamp)
     this.sendStatus({
       listening: true,
       sttReady: false,
@@ -1252,6 +1328,7 @@ export class ListenPipeline {
     })
     const segments = [...this.sessionSegments.values()]
     if (stamp && segments.length > 0) this.saveAutomaticArtifacts(stamp, segments, sessionDir, finalization)
+    this.restoreUserBrief()
     // 単独発話runの停止は文字起こしだけを残す(議事録なし=S60-9)。フラグは派生物の判定後に下ろす
     this.standaloneSpeech = false
     // S35-9③: 音声合計の上限執行(会議終了後の非同期。自動削除はunlink=ゴミ箱を黙って
@@ -2745,6 +2822,9 @@ export class ListenPipeline {
             text: seg.text,
             targetLang: target,
             sourceLang: seg.lang === 'auto' ? undefined : seg.lang,
+            // S49-6: 相手`auto`(移行互換)でも原文は会議の言語ペアに限られる。全対応言語での
+            // 端末内判定は短文を別言語へ誤判定し、未導入ペアで落ちる(AP-105)。
+            ...(seg.lang === 'auto' ? { sourceCandidates: [this.langs.meetingLang, this.langs.myLang] } : {}),
             mode: 'subtitle',
             context
           })) {
@@ -3073,6 +3153,13 @@ export class ListenPipeline {
     this.sendStatus({ processingState })
   }
 
+  /** AP-103: 同時通訳の開始ゲートの現在値。スイッチの有効表示はこれと processingState の両方から導く */
+  setSimultaneousGuard(simultaneousGuard: import('@shared/translationGuard').TranslationFeatureAvailability): void {
+    const current = this.status.simultaneousGuard
+    if (current && JSON.stringify(current) === JSON.stringify(simultaneousGuard)) return
+    this.sendStatus({ simultaneousGuard })
+  }
+
   /**
    * S31-1: 通訳キーのグローバル監視が生きているかを通知する。
    * falseならrendererはキーバッジを実効フォールバック(⌥Space)へ倒す
@@ -3240,6 +3327,12 @@ export class ListenPipeline {
       sendToWindow(this.win(), IPC.M2R.HISTORY_CHANGED, { stamp })
       return
     }
+    // S73: 予定の時間帯はノートの開始(t0WallMs=S72-2 で再開を跨いで不変)〜この停止。非同期の生成中に
+    // 次の会議が始まっても値が動かないよう、ここで固定する
+    const noteWindow = {
+      startWallMs: this.startedWallMs > 0 ? this.startedWallMs : Date.now(),
+      endWallMs: Date.now()
+    }
     void this.saveAutomaticMinutes(
       userData,
       stamp,
@@ -3248,7 +3341,9 @@ export class ListenPipeline {
       myLang,
       minutesDetail,
       sessionDir,
-      finalization
+      finalization,
+      noteWindow,
+      this.noteMeetingId
     )
   }
 
@@ -3260,12 +3355,15 @@ export class ListenPipeline {
     myLang: Lang,
     minutesDetail: MinutesDetail,
     sessionDir: string | null,
-    finalization: MeetingFinalizationOutcome
+    finalization: MeetingFinalizationOutcome,
+    noteWindow: { startWallMs: number; endWallMs: number },
+    noteMeetingId: string | null
   ): Promise<void> {
     const cache = this.minutesCache // Capture before naming awaits or a new meeting starts.
     const canSave = captureHistoryArtifactOwner(stamp)
     if (!canSave()) return
     let minutes: string
+    let structured: StructuredMinutes | null = null
     try {
       const llm = await getLlm('minutes')
       // Freeze this meeting's provider before title generation yields to the next meeting.
@@ -3273,7 +3371,11 @@ export class ListenPipeline {
       await this.saveAutoTitle(stamp, segments, brief, myLang, llm, canSave)
       if (!canSave()) return
       if (!llm) throw new Error('LLMが設定されていません')
-      minutes = await new MinutesGenerator(llm, { cache, minutesTranslator: this.minutesTranslator }).generate(segments, brief, myLang, minutesDetail)
+      // S74-1: Markdown と構造化議事録は同じ 1 回の生成から取る(二度生成しない)
+      const generated = await new MinutesGenerator(llm, { cache, minutesTranslator: this.minutesTranslator })
+        .generateWithStructure(segments, brief, myLang, minutesDetail)
+      minutes = generated.markdown
+      structured = generated.structured
     } catch (err) {
       minutes = `> ⚠️ 生成失敗: ${(err as Error).message}`
     }
@@ -3289,10 +3391,63 @@ export class ListenPipeline {
       mkdirSync(minutesDir, { recursive: true })
       writeFileSync(join(minutesDir, `${stamp}.md`), `${minutes}\n`, 'utf8')
       if (sessionDir) writeFileSync(join(sessionDir, 'minutes.md'), `${minutes}\n`, 'utf8') // S35-1
+      if (sessionDir) {
+        await writeMinutes(sessionDir, {
+          formatVersion: 2,
+          structured,
+          generatedAt: new Date().toISOString()
+        })
+        clearConfirmedAt(stamp)
+      }
     } catch (err) {
       this.sendStatus({ message: `議事録の自動保存に失敗: ${(err as Error).message}` })
     }
     sendToWindow(this.win(), IPC.M2R.HISTORY_CHANGED, { stamp })
+    void this.syncNoteToCalendar(stamp, minutes, sessionDir, noteWindow, noteMeetingId)
+  }
+
+  /**
+   * S73: 停止のたびに確定した議事録を macOS カレンダーの「自動通訳くん」カレンダーへ予定として残す。
+   * 設定 OFF(既定)なら何もしない。停止処理を待たせず、失敗は 1 行の通知に有界化する。
+   */
+  private async syncNoteToCalendar(
+    stamp: string,
+    minutes: string,
+    sessionDir: string | null,
+    noteWindow: { startWallMs: number; endWallMs: number },
+    noteMeetingId: string | null
+  ): Promise<void> {
+    if (!noteMeetingId) return
+    const settings = loadSettings({ deferOpenAiCredential: true })
+    if (!settings.calendarSync) return
+    const language = resolveUiLanguage(settings.uiLanguage, app.getLocale())
+    try {
+      await runForNote(stamp, async () => {
+        if (noteIsDeleted(stamp)) return
+        // The association (linkedEvent) survives regeneration; only confirmedAt is cleared.
+        const targetCalendarId = await ensureAppCalendar(createCalendarHelperRunner(), settings)
+        await syncMeetingNoteToCalendar(
+        {
+          stamp,
+          meetingId: noteMeetingId,
+          openerPort: config.noteOpener.port,
+          historyTitle: historyDisplayTitle(stamp, language),
+          confirmed: confirmedAtOf(stamp) !== null,
+          startMs: noteWindow.startWallMs,
+          endMs: noteWindow.endWallMs,
+          minutes,
+          minutesPath: sessionDir ? join(sessionDir, 'minutes.md') : null,
+          language
+        },
+        { run: createCalendarHelperRunner(), calendarEventOf, setCalendarEvent, targetCalendarId }
+        )
+      })
+    } catch (err) {
+      this.sendStatus({
+        message: uiText(language, 'カレンダーへの書き込みに失敗: {reason}', 'Could not write to Calendar: {reason}',
+          { reason: (err as Error).message })
+      })
+    }
   }
 
   /** S31-4: 会議の内容から短い件名を作ってhistory-metaへ保存する(手動リネーム済みは触らない) */

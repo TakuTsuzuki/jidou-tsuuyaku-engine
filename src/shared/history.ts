@@ -2,6 +2,9 @@ import { LANG_LABEL } from './types'
 import { uiText } from './uiLanguage'
 import type { Lang, ListenLang, MeetingFinalizationOutcome, TranscriptSegment, UiLanguage } from './types'
 import type { MeetingHealth } from './meetingLog'
+import type { CalendarAttendee } from './counterparts'
+import type { OverlappingCalendarEvent } from './calendarEntry'
+import type { LinkedEvent } from './minutesRecord'
 
 /**
  * S26: 会議履歴の純ロジック(DESIGN-UI-COCKPIT-V2 §4)。
@@ -73,12 +76,33 @@ export interface HistoryMeta {
    * S31-4: `autoTitle`=この表示名は自動命名で付けたもの。手動リネームと区別できないと、
    * 命名ロジックを直しても「ユーザーが付けた名前かもしれない」ため作り直せない
    */
-  sessions: Record<string, { title?: string; folderId?: string; autoTitle?: boolean }>
+  sessions: Record<string, {
+    title?: string
+    folderId?: string
+    autoTitle?: boolean
+    calendarEvent?: { eventId: string; calendarId: string | null }
+    candidateEventId?: string
+    /** S74-3: 利用者が確定シートで選んだ既存予定。 */
+    linkedEvent?: LinkedEvent
+    confirmedAt?: string
+  }>
   /**
    * S31-4: 既存会議への自動命名を一括実行した時刻(ISO)。**一度きりの移行処理**の
    * 完了印で、以後の会議は生成のたびに命名されるためこの一括処理は走らせない
    */
   autoTitledAt?: string
+}
+
+export interface HistoryCandidateEvent {
+  eventId?: string
+  title: string
+  calendar: string
+  attendees: CalendarAttendee[]
+}
+
+export interface CalendarCandidateEvent extends OverlappingCalendarEvent {
+  eventId?: string
+  attendees?: CalendarAttendee[]
 }
 
 export const EMPTY_HISTORY_META: HistoryMeta = { folders: [], sessions: {} }
@@ -127,6 +151,45 @@ export function metaRenameSession(meta: HistoryMeta, stamp: string, title: strin
     ...meta,
     sessions: { ...meta.sessions, [stamp]: { ...prev, title: title.trim() || undefined } }
   }
+}
+
+/** S73: カレンダー予定 ID の保存(表示名・フォルダは触らない) */
+export function metaSetCalendarEvent(meta: HistoryMeta, stamp: string, calendarEvent: { eventId: string; calendarId: string | null }): HistoryMeta {
+  const prev = meta.sessions[stamp] ?? {}
+  return { ...meta, sessions: { ...meta.sessions, [stamp]: { ...prev, calendarEvent } } }
+}
+
+/** S74-0: 候補だけを保存し、表示名・フォルダ・書込み先予定は触らない。 */
+export function metaSetCandidateEventId(
+  meta: HistoryMeta,
+  stamp: string,
+  candidateEventId: string
+): HistoryMeta {
+  const prev = meta.sessions[stamp] ?? {}
+  return { ...meta, sessions: { ...meta.sessions, [stamp]: { ...prev, candidateEventId } } }
+}
+
+/** S74-3: 表示名・フォルダ・カレンダー予定 ID を触らず紐付け先だけを保存する。 */
+export function metaSetLinkedEvent(meta: HistoryMeta, stamp: string, linkedEvent: LinkedEvent | null): HistoryMeta {
+  const prev = meta.sessions[stamp] ?? {}
+  return {
+    ...meta,
+    sessions: {
+      ...meta.sessions,
+      [stamp]: { ...prev, linkedEvent: linkedEvent ?? undefined }
+    }
+  }
+}
+
+export function metaSetConfirmedAt(meta: HistoryMeta, stamp: string, confirmedAt: string): HistoryMeta {
+  const prev = meta.sessions[stamp] ?? {}
+  return { ...meta, sessions: { ...meta.sessions, [stamp]: { ...prev, confirmedAt } } }
+}
+
+export function metaClearConfirmedAt(meta: HistoryMeta, stamp: string): HistoryMeta {
+  const prev = meta.sessions[stamp] ?? {}
+  const { confirmedAt: _confirmedAt, ...next } = prev
+  return { ...meta, sessions: { ...meta.sessions, [stamp]: next } }
 }
 
 /** 会議削除時のメタ掃除 */

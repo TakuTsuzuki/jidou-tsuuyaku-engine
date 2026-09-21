@@ -19,6 +19,13 @@
 | クラウド(Boost)を一度使って解除し、会議を停止すると、次にクラウドボタンが灰色(無効)のまま押せない | [AP-93](#ap-93) |
 | 設定を保存するたびにBoost会議が数秒縮退する / Keychain再試行直後に「クラウド利用不可」/ 同時通訳中の言語変更後にON・言語変更が無応答 / 停止cleanup失敗後の「停止を再試行」が効かない / Boost中断後の次の会議が無音 | [AP-94](#ap-94) |
 | 同時通訳中、会議アプリのマイクが仮想マイクでないのに「会議アプリが仮想マイクを読んでいません」が出ない(相手に AI 音声が届かないまま気づけない) | [AP-95](#ap-95) |
+| 同時通訳を OFF にしても普通のマイクに戻らず相手に声が届かない / 開始に失敗したのにマイクが仮想マイクのまま / 利用者が選び直したマイクを勝手に戻される | [AP-100](#ap-100) |
+| アプリを使っていないのに既定出力・警告音が NinjaMic になり再生音が消える / 通訳音声が -38 dB で「ほぼ聞こえない」/ Zoom のマイク音量自動調整の後に通訳音声が小さい | [AP-101](#ap-101) |
+| 録音アプリや全二重の会議アプリが仮想マイクを開いた瞬間から通訳音声が 100% 届かなくなる(自己診断と同一プロセスの閉ループは緑) | [AP-102](#ap-102) |
+| Boost 中の同時通訳スイッチが押せる表示なのに、押しても切り替わらない(エラー表示も出ない) | [AP-103](#ap-103) |
+| 通訳を ON にして数分後、観測の期限切れで送出が落ちる / 外部切替後や開始失敗後に NinjaMic の資格(保持者)が残る / quit で戻せなかったマイクが次回起動まで仮想マイクのまま | [AP-104](#ap-104) |
+| 会議を停止したあとの議事録に「未要約の発言」と「最終整理は一部未完了です」が出る(字幕・文字起こしは正常、38確定中12しか参照されない) | [AP-105](#ap-105) |
+| 配布 build でカレンダー連携を ON にしても許可ダイアログが出ず「許可されていません」になる(開発起動では出る。helper は notDetermined のまま granted=false) | [AP-106](#ap-106) |
 | Finder起動の配布appだけ「APIキーを保存」が「設定を保存できませんでした」になる / dev・terminal起動では通る | [AP-87](#ap-87) |
 | 会議を開始した瞬間に本体windowが消え、DockとCmd+Tabからもアプリが消える(processは生きている) | [AP-88](#ap-88) |
 | 会議を重ねても用語集に新しい用語が増えない / 最新会議の固有名詞だけ訳に反映されない | [AP-89](#ap-89) |
@@ -2865,4 +2872,223 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **修正**: `prepared` の初期値を `!shouldDowngradeToListen()` にする。偽になる 3 条件(relay 無し / 会議中でない / Boost 無効)はどれも「戻す対象が無い=失敗していない」。Boost を落とすのは **Listen lane を張り直せなかったときだけ**(Commercial の relay 経路)。利用者には `prepareFeatureStart` の announce が理由を出し、スイッチは off へ戻る。
 **同性質の箇所**: 「下位機能の起動失敗」を「上位セッションの障害」として報告する形。`applyEffectiveLocal` は同時通訳からの唯一の呼び出し元で、他に session 全体を落とす下位機能は無い(grep)。lane 単位の失敗は lane の事実として報告し、session の事実にしない(S66-8 の議事録 lane と同じ原則)。
 **検証**: `meetingProcessingMode.test.ts`(AP-99 の 3 ケース: Personal の準備失敗 / Personal の startLive 例外 / Commercial の Listen 張り直し失敗)。
+
+---
+
+## AP-100
+
+### 実デバイスを観測せず、キャッシュ・応答・ファイルの有無から状態を決めつける
+
+**症状**: 同時通訳を OFF にしても既定入力が仮想マイクのままで、相手に声が届かない。
+開始に失敗した表示なのにマイクだけ仮想マイクに残る。利用者が選び直したマイクを勝手に元へ戻される。
+「生声に戻しました」と出たのに実際は戻っていない(実地 2026-09-18)。
+
+**根因**(ghost OS 試験台での実測 17 RED を 7 クラスへ畳んだもの。
+[実測記録](runlogs/RUNLOG-AUDIO-ROUTE-GHOST-2026-09-18.md)):
+
+1. **観測せずキャッシュで合流**した。`AudioRouteManager.current` の初期値が `'real'` 固定で、
+   `target === current` なら操作 0 回。起動直後・クラッシュ復帰・照合失敗後に実デバイスと乖離する。
+2. **journal 欠損を「復元責務なし」と決めつけた**。既定入力が既に仮想マイクだと復元情報を書かず、
+   OFF は `if (!state) return` で何もしなかった。
+3. **復元先の妥当性を見ていない**。保存 UID の存在だけを見て、入力デバイスか・物理かを見なかった。
+4. **timeout を終端と決めつけた**。`Promise.race` は下層 helper を止めない。
+5. **照合失敗をフェイルオープン**にした(`verified()` の catch が `true`)。
+6. **枯渇予算を再初期化**した(監視を張り直すたびに再試行回数が 0 へ戻る)。
+7. **回復失敗を握り潰した**(journal 削除の空 catch、起動時復元の `.catch(() => {})`)。
+
+**対処**: 既定入力を変えられる経路を調停器 1 本(`src/main/audioRoute/`)へ置き換えた
+([設計](design/AUDIO-ROUTE-RECONCILER-2026-09-18.md)、S6-8 v7 / S6-11 v3 / S33-3 v2)。
+状態は 5 項目で表示は全部導出、journal は write-ahead の**未解消の復元責務**、
+未終端効果は同時に最大 1 個、設定の成功応答を観測の代わりにしない。
+
+**同性質の箇所**: 「外の世界の状態」をアプリ内の変数で代表しているところ全部。
+`set したから今はこうなっているはず` と書いたら、**次に読むときに観測し直す**か、
+観測できないことを事実として公開する。`catch` で既定値へ倒す前に、
+その既定値が「成功」と同じ意味にならないか確認する。
+
+**前提**(CORE-0b): fake の境界を `RouteOps` より上に置くと、下層の早期 return と
+ファイル欠陥を試験台が肩代わりして直してしまう。この事故は 16 件の緑をすり抜けた。
+経路の試験は **execFile / ファイル / 時計**を fake にする。
+
+**関連**: S6-8(v7) / S6-11(v3) / S33-3(v2) / [CORE-3](PRINCIPLES.md#core-3) /
+AP-36(キャッシュを実観測より優先する)/ AP-93・AP-94(終端の所有)
+
+---
+
+## AP-101
+
+### OS 共有状態(既定デバイスの資格・音量)を無条件に宣言し、アプリ不在時の罠を作った
+
+**症状**: アプリを起動していないのに既定出力と警告音の行き先が NinjaMic になり、利用者の再生音が消える
+(実地 2026-09-18 朝、Bluetooth 切断の直後)。その間に音量キーで NinjaMic の音量が -37.8 dB へ下げられ、
+driver がその値を**入力側(会議アプリが受け取る側)にも掛ける**ため、通訳音声が実質無音になった(実地 2026-09-19、
+同一プロセス閉ループの peak 0.0064 = 0.5×10^(-37.8/20) と数値一致)。
+
+**根因**: driver が `CanBeDefaultDevice` / `CanBeDefaultSystemDevice` に scope を見ず無条件 1 を返し、
+volume/mute control を入出力に公開して 1 値で共有していた。「資格」と「現在の選択」を分けて検査するテストが
+driver 側に 1 件も無かった。**誰も所有者のいない OS 共有状態に、製品に理由の無い手を挙げていた。**
+
+**対処**: driver 0.1.6 で出力・system 出力の資格を常に 0、入力の資格を通訳区間だけのリース(`nmil`、TTL 10 s、
+長寿命 helper が更新し親の死で復元)に変え、volume/mute control を撤去した
+([設計](design/AUDIO-DEFAULT-ELIGIBILITY-LEASE-2026-09-19.md) D10〜D14、S6-16)。
+
+**同性質の箇所**: 「OS 全体で共有される状態」に製品のデバイス・プロセスが**常時**現れる宣言すべて。
+`IsHidden`、transport type、device UID、`kAudioDevicePropertyDeviceCanBeDefault*` は selector×scope の表で正本化し、
+実機で読んだ値と契約を突き合わせる(作業書 D3 ①⑦)。アプリ側で「資格」を監視して戻す機構は**足さない**(CORE-3)。
+
+**前提**(CORE-0b): AI 音声の再生は UID 指定で NinjaMic の出力 stream を直接開くので、既定出力である必要は無い。
+自分の声は物理マイクを UID 指定で読み、相手の声はプロセスタップで取るので、NinjaMic はスピーキング経路にしか関与しない。
+
+**関連**: S6-8(v8) / S6-16 / [CORE-3](PRINCIPLES.md#core-3) / AP-10(リレー方式で既定出力を触った事故)/ AP-100
+
+---
+
+## AP-102
+
+### device 全体の排他 admission が実 HAL の並行 WriteMix で書き手を捨てた(逐次の in-process テストは緑だった)
+
+**症状**: 全二重で仮想マイクを開く読み手(録音アプリ、`audio-record`、一部の会議アプリ)が IO を始めた瞬間から、
+通訳音声が 100% 届かない。同一プロセスの閉ループ、入力専用で開く読み手(Chromium/Meet 型)、製品の自己診断 S6-7
+(受信 = 入力専用の `audio-feed`)は緑のまま(実地 2026-09-19、
+[runlog](runlogs/RUNLOG-VMIC-DELIVERY-2026-09-19.md) §2〜§3)。
+
+**根因**: 0.1.5 は 1 slot に context 別の寄与枠 4 つを置き、その read-modify-write を device 全体の
+`admit_mix`(CAS `OPEN→OPEN+1`、同時 1 callback)で排他した。macOS は WriteMix を context ごとの I/O スレッドから
+配るので、読み手 context の無音 WriteMix と書き手の WriteMix が並行し、負けた側の PCM が丸ごと捨てられた
+(in-process の並行再生で `nmby` 拒否を確認。実 HAL が「参加直後から永続的に」負けさせる interleaving は未特定)。
+**逐次に呼ぶ単体テストと harness では検出できない構造だった。** 前日の「30 回欠落 0」は coreaudiod 再起動前の
+条件で測った値で、翌朝は 15/15 無音だった。
+
+**対処**: 書き手ごとに専用領域(context 別領域、1 領域 1 writer)へ戻し、device admission を排他から計数へ。
+拒否・非公開の理由別カウンタ `nmdc` を driver に置き、次に無音が出たら推測でなく数字で言う
+(設計 D15、作業書 B3/B4、harness `concurrent` mode)。
+
+**同性質の箇所**: RT callback を「1 本のスレッドから逐次に来る」と仮定している箇所すべて。
+`ZeroTimeStampClock::timestamp` のコメント(「通常の単一 I/O スレッド契約」)、`finish_retire` の排水待ち。
+全二重読み手の到達は `scripts/e2e/audio-route-real.ts`(受信 = `audio-record`)が検査し、S6-7 の自己診断は代わりにならない。
+
+**前提**(CORE-0b): 実 HAL の並行性は SDK ヘッダに明文が無い。**並行でも逐次でも正しい構造**(書き手同士が
+メモリを共有しない)にして、仮定を置かない。カウンタが全 0 で無音なら driver 外を疑う。
+
+**関連**: S6-8(v8) / [CORE-8](PRINCIPLES.md#core-8) / AP-67(推測修正と実機再発)/ AP-100 / 前設計
+[AUDIO-ROUTE-RECONCILER](design/AUDIO-ROUTE-RECONCILER-2026-09-18.md) 図6・図8(「context 別領域へ移行後は削除」)
+
+## AP-103
+
+### 「押せる」表示と開始ゲートの正本が別で、拒否が一過性 toast に溶けた(押しても切り替わらない同時通訳スイッチ)
+
+**症状**: Boost(クラウド)を ON にして会議を開始し、ヘッダーの同時通訳スイッチを押しても ON にならない。
+スイッチは有効(押せる)表示のままで、エラー表示も残らない(実地 2026-09-20、owner 端末。相手の言語=自分の言語=ja)。
+
+**根因**: `boost_active` の presentation は `simultaneousEnabled: true` を無条件で返し(Boost 稼働の投影)、
+実際の開始可否は main 側の `resolveTranslationFeatureAvailability` が別に判定していた(`same_language_pair` /
+`other_language_missing` / 資格 / quota / NinjaMic 診断の 13 理由)。拒否時は `announceMessage` の一文が
+`toPublicStatusNotice` で汎用 notice(「翻訳・通訳の状態を確認しています」)へ分類され直し、
+`normalizeFailedSimultaneousAttempt` が Boost を維持して `off` を公開するだけなので、利用者には「押したのに何も起きない」
+に見えた。**表示の正本(processingState)とゲートの正本(translationFeatureAvailability)が別で、文言も別表だった。**
+
+**監査で見落とした理由**: (1) ghost / speakSession / Boost 探索はいずれも「route か Speak の結果」までを検査し、
+画面のスイッチ状態まで繋いでいない。(2) 逐次 E2E が `same_language_pair` で止まったとき、実装者(Claude)は
+「harness の設定不足」と判断して相手言語を en に変えて通し、**利用者と同じ設定(ja/ja)で起きる事故そのもの**を
+テスト環境の都合として片付けた。(3) Astra の独立調査も「どのゲートが止めたか」は証拠から確定できず、
+構造(可否表示と実行判定の不一致・失敗の正常 OFF 吸収・通知の意味喪失)だけを確定した。
+
+**対処**(owner 承認の案 A): 開始ゲートの結果 `TranslationFeatureAvailability` を `AppStatus.simultaneousGuard` として
+main が常時公開し(`simultaneousGuardPreview` = 開始時と同じ判定関数)、`processingPresentation(state, language, guard)`
+がスイッチを **無効化して理由文を常時表示**する。理由文は `src/shared/translationGuard.ts` の 1 表から main の announce と
+renderer の注釈が同じ文を引く(`uiText` で全 UI 言語)。`same_language_pair` / `other_language_missing` には
+「相手の言語を選ぶ」button を添え、ヘッダーの相手言語 select へ focus する。処理状態の公開(`BoostRuntime.publish`)と
+言語設定の変更の両方でゲートを再公開する。配線は `simultaneousGuardWiring.test.ts` が静的に固定し、
+`processingState.test.ts` が 13 理由 × ja/en の投影を検査する。
+
+**同性質の箇所**(CORE-0): 逐次通訳(発話ショートカット)は同じゲートを通るが、押下時の announce のみ(表示側の常時注釈は
+無い。ショートカットは画面要素を持たない)。Boost の入場不可理由(S66-1)は既に同じ様式(閉じた判別共用体 → 一文 + action)。
+文字列を作ってから `toPublicStatusNotice` で分類し直す経路は残っており、他の失敗通知でも意味が落ちる可能性がある(未対処、Astra 提案 3)。
+
+**前提**(CORE-0b): 「押せる」は「開始ゲートが通る」の投影でなければならない。動的に決まる失敗(リース取得・helper・session)は
+事前表示できないので、押下後の失敗は **次の押下まで理由を残す**(同日 follow-up): Speak の経路失敗理由 → `setRouteFailureListener`、
+coordinator の `reportStartFailure` → `startFailureGuard()`(`route_lease_busy` / `route_driver_outdated` / `route_unavailable` / `start_failed`、
+`retryable: true`)。retryable はスイッチを押せるままにして理由だけ注釈に出す。押し直し・言語変更で消える。実画面は
+`scripts/e2e/simultaneous-guard.ts`(ja/ja → 無効+注釈 → 「相手の言語を選ぶ」→ en → 押せる)で確認。
+
+**関連**: [S66-10](SPECS.md) / S46-1 / S66-9(AP-99) / [CORE-7](PRINCIPLES.md#core-7) /
+Astra 調査記録 `.local-diagnostics/vmic-20260918/review/astra-incident.log`
+
+## AP-104
+
+### 独立レビュー(Astra)で確認した Route の未回収経路 4 件(成立後の観測期限・保持者の残留・release 済み保持者の再利用・復元失敗後の dispose)
+
+**症状(コード上で再現、実地未発生)**: (1) ON 成立後の 2 秒周期観測が **開始予算の期限(過去)** で発行され、
+helper が `cancel` → `audio_route_helper_killed_unsettled` → fault。長い会議ほど確実に起きる構造だった
+(ghost は status が microtask で即応答するため検出できなかった)。(2) 外部切替のあとの OFF は `clear-journal` だけで終わり、
+保持者に release が送られず資格 1 が残る。`held` が期限に遅れた保持者も `holder=null` で捨てられ、残留したまま次回 ON を
+busy にする。(3) OFF の release 直後の再 ON が `held && !exited` の保持者を再利用し、終了中のリースで set していた。
+(4) quit の OFF が失敗しても `dispose` が release を送るため、保持者の EOF 復元まで失われ、次回起動まで NinjaMic のままになる。
+加えて、周期観測の `invalidate` が時計を進めないため、成立後に奪われても予算判定が働かず、上限 3 回まで自動で奪い返していた
+(S6-8 e「成立後は戦わない」の違反)。
+(5) SIGKILL で中断した set の後着(Astra P1-5): 殺した直後に観測して「戻った/成立した」と言い、その後に旧 set が効いて
+生声が漏れる・成立が壊れる経路があった(ghost は「殺したら成立しない」と仮定していた)。
+
+**対処**: 効果ごとの実行期限 `operationWindowMs`(5 s)を予算と分離 / 保持者の release は **観測で物理入力を確認した後の
+`clear-journal`** に一本化(set の応答成功では送らない)/ held を確認できず諦める保持者には必ず release を送る /
+`releaseSent` の保持者は再利用しない / `dispose` は release 無しの stdin close(OFF 済みなら `not-ninja` で終わり、未復元なら
+EOF 復元が働く=main 死亡と同じ経路)/ 周期観測は `invalidate{now}` で時計を進める / 観測に `leaseHeld` を添え、自分のリース無しで
+`active` を名乗らない。 殺した set の終端は close 後さらに 1.5 s 待ってから返し(その間 `uncertain`)、
+`killed_unsettled` は「失敗」でなく「観測し直し」として扱う(同じ ON の enter だけ開始失敗に数える)。起動時は `pgrep` で旧 main の
+set helper の残存を確認してから回復する(`oldHelpersSettled`)。ghost 試験台は実装と同じく stdin EOF 検知・2 s renew・`lost`/`restored`/`restore-skipped` を持ち、
+観測遅延 `statusDelayMs` を作れる(T48/T48b/T49/T49b/T50〜T53、各 1 行の変異で RED を確認)。
+
+**同日 follow-up**: Swift `hold` の実物は `tests/audioSetupHold.test.ts`(導入済み driver に対して held/renew 12.5 s/EOF not-ninja/busy。
+driver 不在なら skip)で検査する。driver 側(4 領域超過・CAS 上限・Remove 排水・harness の scope とビルド・`nmdc` layout)は
+drivers 0.1.8 / build 9 で是正(runlog §10)。**残**: 保持者の EOF 後 5 s が同期 CoreAudio 呼び出しを中断しない(Astra P2-9)、
+`nmdc` の lifecycle 計数が関数復帰後(P2-10)、文字列分類 `toPublicStatusNotice` の意味喪失(Astra 事故調査 提案 3)。
+
+**関連**: S6-8(v9) / S6-15(v4) / S6-16 / AP-100 / AP-101 / AP-102 /
+Astra レビュー記録 `.local-diagnostics/vmic-20260918/review/astra-review.log`
+
+---
+
+## AP-105
+
+### 端末内の言語判定を全対応言語で行い、要約済みの発言が「未要約」へ化けた(停止後の議事録が毎回未完了)
+
+**症状(実地)**: 約3分の実会議replayで、字幕・翻訳・文字起こしは最後まで正常なのに、停止後に保存された議事録が
+`minutes-incomplete` になった(38確定segment中12への参照、無効参照0、`sourceUnavailable`/`editorialIncomplete`=true。
+[記録](runlogs/RUNLOG-KANARY-LIVE-STT-GAP-2026-09-04.md))。生成予算300秒は使い切っておらず(86秒で収束)、
+予算を伸ばしても直らない。
+
+**前提が崩れた場所(CORE-0b)**: 端末内の議事録は、指定言語以外で書かれた生成proseだけをApple翻訳laneで修復する(S49)。
+この要求は**原文言語を断定できない**ので`source=auto`で出し、helper(NLLanguageRecognizer)へ**全対応言語12件**を候補として
+渡していた。「候補に制約すれば誤検出を抑えられる」という前提は、**長い文**には成り立つが**短い見出し**には成り立たない。
+実測(2026-09-20、macOS 26.4): `"Test corpus"`は`fr`と判定され、この端末で`fr:ja`は`supported`(未導入)なので
+`not-installed`が返る。`not-installed`は再試行不可なので、修復は失敗し**そのfieldを削除**する。
+titleとsummaryが消えたsectionは採用条件を満たさず捨てられ、**要約済みだった根拠がそのまま「未要約の発言」へ移る**。
+同時に失敗は`incompleteEvidenceIds`となり「最終整理は一部未完了です」が出る。**1つの原因が2つの失敗classとして見える**。
+
+**同性質の箇所(CORE-0)**: `translateStream`の呼び出しを全部数えた。字幕(確定・速報)と逐次通訳は`sourceLang`を渡していて
+この経路に入らない。入るのは(1)議事録の言語修復、(2)移行互換の相手`auto`の字幕翻訳、の2つだけで、**両方直した**。
+
+**対処**: `TranslateRequest.sourceCandidates`を追加し、「その文が取りうる言語」だけをhelperの判定候補にする
+(`boundedSourceCandidates`。議事録は根拠segmentのSTT確定言語、字幕は会議の言語ペア)。targetは候補に残し、
+絞れないときだけ従来の全対応言語へ戻す。**1言語へ決め打ちはしない**(R23/CORE-5)。= [S49-6](SPECS.md)
+
+**同じ症状のもう一つの原因**: 主題を3語で言い直しただけの1発言(`"Life is tough."`)が引用されないだけで、
+36/37発言を要約した議事録全体が「未完了」になっていた。未要約通知の目的は「要約に載っていない内容が原文にある」と
+伝えることなので、同じ話者の採用済み根拠へ語句ごと含まれる短い言い直しは、その議題の根拠へ戻す = [S49-7](SPECS.md)。
+**生成予算の延長では直らない**(実測: 停止から議事録完成まで62〜82秒、予算300秒)。
+
+**検査**: `minutesRepairSourceLanguage.test.ts`(純関数・appleMt要求・修復配線・実NLLanguageRecognizer)/
+`minutesCoverageRestatement.test.ts` / 実コーパスreplay `scripts/e2e/minutes-finalization-replay.ts`
+(前4/4未完了 → 後4/4完了。[runlog](runlogs/RUNLOG-MINUTES-FINALIZATION-2026-09-20.md))
+
+**関連**: S49-5(v2) / S49-6 / S49-7 / AP-77(一項目の翻訳失敗で正常な議事録まで未完了になる) / CORE-5 / CORE-8
+
+## AP-106
+
+### Hardened Runtime の helper に calendars entitlement が無く、TCC がダイアログなしで拒否した(配布 build だけで発現)
+
+- **症状**(2026-09-21 実地、Personal 配布 build): 設定「会議をカレンダーに残す」を ON → `calendar-apple request-access` が即座に `{"granted":false,"authorization":"notDetermined"}`。ダイアログは出ない。開発起動(`npm run dev` / `open Electron.app`)では正常に出る。
+- **原因**: electron-builder が Resources 内の helper を `--options runtime`(Hardened Runtime)で再署名する。Hardened Runtime のプロセスが EventKit にアクセスするには `com.apple.security.personal-information.calendars` が要り、無いと tccd は prompting policy でプロンプトを出さずに拒否する。AP-26(`audio-input`)と同じ機構で、資源が違うだけ。開発の helper は `codesign --sign -`(非 hardened)なので潜伏する。
+- **対処**: `build/entitlements.mac.plist` に `com.apple.security.personal-information.calendars` を追加し、`scripts/verify-entitlements.sh` の必須 entitlement 一覧にも足す(S40-1 の検査で現物を見る)。
+- **クラス(CORE-0)**: 「TCC で守られる資源を Hardened Runtime から使う」箇所すべて。現在は audio-input(AP-26)と calendars(本項)。将来 contacts/reminders/photos を触るなら同じ entitlement が要る。開発起動で通っても配布 build の S4(Finder 起動)で必ず再確認する。
 

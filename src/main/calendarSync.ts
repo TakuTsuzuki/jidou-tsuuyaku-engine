@@ -1,0 +1,300 @@
+import { execFile } from 'node:child_process'
+import { mkdirSync } from 'node:fs'
+import { dirname } from 'node:path'
+import type { CalendarSourceType, UiLanguage, UserSettings, WritableCalendar } from '@shared/types'
+import {
+  CALENDAR_TITLE,
+  buildCalendarEntry
+} from '@shared/calendarEntry'
+import type { CalendarAttendee } from '@shared/counterparts'
+import type { CalendarCandidateEvent } from '@shared/history'
+import { config } from './config'
+import { swiftHelperNeedsBuild } from './swiftHelper'
+import { saveSettings } from './settings'
+
+/**
+ * S73/S74-2: 会議ノートを macOS カレンダー(EventKit)の選択先へ予定として残す。
+ *
+ * 実体は scripts/calendar-apple.swift(→vendor/bin/calendar-apple)の短命プロセス
+ * (1 コマンド = 1 プロセス。常駐しない=S33-2 の instance)。
+ * 方針(題名・本文)は @shared/calendarEntry の純関数が持ち、ここは helper の呼び出しと
+ * 予定 ID の永続化だけを担う。停止処理を待たせず、失敗は 1 行の通知に有界化する(呼び出し側)。
+ */
+
+export type CalendarAuthorization = 'fullAccess' | 'writeOnly' | 'denied' | 'restricted' | 'notDetermined' | 'unknown'
+
+export interface CalendarAccessResult {
+  granted: boolean
+  authorization: CalendarAuthorization
+}
+
+export class CalendarHelperError extends Error {
+  constructor(readonly code: string, message: string) {
+    super(message)
+    this.name = 'CalendarHelperError'
+  }
+}
+
+/** helper の 1 コマンド呼び出し(テストから差し替える) */
+export type CalendarHelperRunner = (command: string, input?: unknown) => Promise<Record<string, unknown>>
+
+export interface CalendarHelperOptions {
+  helperSrc: string
+  helperBin: string
+  timeoutMs: number
+  isPackaged?: boolean
+}
+
+let buildPromise: Promise<void> | null = null
+
+async function ensureHelper(opts: CalendarHelperOptions): Promise<void> {
+  if (!swiftHelperNeedsBuild({
+    helperBin: opts.helperBin,
+    helperSrc: opts.helperSrc,
+    label: 'calendar-apple',
+    isPackaged: opts.isPackaged
+  })) return
+  buildPromise ??= new Promise<void>((resolve, reject) => {
+    mkdirSync(dirname(opts.helperBin), { recursive: true })
+    execFile('swiftc', ['-O', opts.helperSrc, '-o', opts.helperBin], (err) =>
+      err ? reject(err) : resolve()
+    )
+  }).finally(() => {
+    buildPromise = null
+  })
+  return buildPromise
+}
+
+function parseHelperOutput(stdout: string): Record<string, unknown> {
+  const line = stdout.trim().split('\n').filter(Boolean).at(-1) ?? ''
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(line)
+  } catch {
+    throw new CalendarHelperError('protocol', `calendar-apple returned no JSON: ${line.slice(0, 200)}`)
+  }
+  if (typeof parsed !== 'object' || parsed === null) {
+    throw new CalendarHelperError('protocol', 'calendar-apple returned a non-object')
+  }
+  const record = parsed as Record<string, unknown>
+  if (typeof record.error === 'string') {
+    throw new CalendarHelperError(record.error, String(record.message ?? record.error))
+  }
+  return record
+}
+
+export function createCalendarHelperRunner(opts: CalendarHelperOptions = config.appleCalendar): CalendarHelperRunner {
+  return async (command, input) => {
+    await ensureHelper(opts)
+    return new Promise((resolve, reject) => {
+      const child = execFile(
+        opts.helperBin,
+        [command],
+        { timeout: opts.timeoutMs, maxBuffer: 4 * 1024 * 1024 },
+        (err, stdout) => {
+          // helper は失敗時も stdout へ {"error":..} を出して exit 1 する。JSON があればそれを優先する
+          try {
+            resolve(parseHelperOutput(String(stdout ?? '')))
+          } catch (parseError) {
+            if (parseError instanceof CalendarHelperError && parseError.code !== 'protocol') reject(parseError)
+            else if (err) reject(new CalendarHelperError('spawn', err.message))
+            else reject(parseError)
+          }
+        }
+      )
+      if (input !== undefined) {
+        child.stdin?.end(JSON.stringify(input))
+      } else {
+        child.stdin?.end()
+      }
+    })
+  }
+}
+
+function asAuthorization(value: unknown): CalendarAuthorization {
+  return value === 'fullAccess' || value === 'writeOnly' || value === 'denied' ||
+    value === 'restricted' || value === 'notDetermined' ? value : 'unknown'
+}
+
+/** 設定 ON の操作に紐づけて OS の許可を求める(notDetermined のときだけダイアログが出る) */
+export async function requestCalendarAccess(run: CalendarHelperRunner): Promise<CalendarAccessResult> {
+  const result = await run('request-access')
+  return { granted: result.granted === true, authorization: asAuthorization(result.authorization) }
+}
+
+const CALENDAR_SOURCE_TYPES = new Set<CalendarSourceType>([
+  'local', 'calDAV', 'exchange', 'mobileMe', 'subscribed', 'birthdays', 'other'
+])
+
+export const APP_CALENDAR_COLOR_HEX = '#2AA7A0'
+
+/** S74-2: EventKit が書き込み可能と判定したカレンダーだけを返す。 */
+export async function listCalendars(run: CalendarHelperRunner): Promise<WritableCalendar[]> {
+  const result = await run('calendars')
+  if (!Array.isArray(result.calendars)) return []
+  return result.calendars.flatMap((item): WritableCalendar[] => {
+    if (typeof item !== 'object' || item === null) return []
+    const calendar = item as Record<string, unknown>
+    if (typeof calendar.id !== 'string' || typeof calendar.title !== 'string' ||
+      typeof calendar.source !== 'string' || typeof calendar.sourceType !== 'string' ||
+      !CALENDAR_SOURCE_TYPES.has(calendar.sourceType as CalendarSourceType) ||
+      calendar.allowsContentModifications !== true) return []
+    return [{
+      id: calendar.id,
+      title: calendar.title,
+      source: calendar.source,
+      sourceType: calendar.sourceType as CalendarSourceType,
+      allowsContentModifications: true
+    }]
+  })
+}
+
+export async function ensureAppCalendar(run: CalendarHelperRunner, settings: UserSettings): Promise<string> {
+  if (settings.calendarTargetId) return settings.calendarTargetId
+  if (settings.appCalendarId) {
+    const calendars = await listCalendars(run)
+    if (calendars.some((calendar) => calendar.id === settings.appCalendarId)) return settings.appCalendarId
+  }
+  const result = await run('create-calendar', { title: CALENDAR_TITLE, colorHex: APP_CALENDAR_COLOR_HEX })
+  if (typeof result.calendarId !== 'string' || !result.calendarId) {
+    throw new CalendarHelperError('protocol', 'calendar-apple returned no calendarId')
+  }
+  saveSettings({ ...settings, appCalendarId: result.calendarId }, { updateOpenAiCredentialCache: false })
+  return result.calendarId
+}
+
+export interface MeetingCalendarSyncInput {
+  stamp: string
+  meetingId: string
+  openerPort: number
+  historyTitle: string
+  confirmed: boolean
+  startMs: number
+  endMs: number
+  minutes: string
+  minutesPath: string | null
+  language: UiLanguage
+}
+
+export interface SavedCalendarEvent { eventId: string; calendarId: string | null }
+
+export interface MeetingCalendarSyncDeps {
+  run: CalendarHelperRunner
+  /** history-meta に保存済みの予定 ID(無ければ null) */
+  calendarEventOf(stamp: string): SavedCalendarEvent | null
+  setCalendarEvent(stamp: string, event: SavedCalendarEvent): void
+  targetCalendarId: string
+}
+
+export interface MeetingCalendarSyncResult {
+  eventId: string
+  created: boolean
+  title: string
+}
+
+export type OverlappingCalendarEvent = CalendarCandidateEvent
+
+/** S74-0: 開始時刻を含む非終日予定のうち、開始後窓との重なりが最大の候補。 */
+export function pickStartingEvent(
+  events: readonly OverlappingCalendarEvent[],
+  startedWallMs: number,
+  contextWindowMs = config.appleCalendar.contextWindowMs
+): OverlappingCalendarEvent | null {
+  const windowEnd = startedWallMs + contextWindowMs
+  let best: { event: OverlappingCalendarEvent; overlap: number } | null = null
+  for (const event of events) {
+    if (event.allDay || event.startMs > startedWallMs || event.endMs <= startedWallMs) continue
+    const overlap = Math.min(event.endMs, windowEnd) - startedWallMs
+    if (!best || overlap > best.overlap) best = { event, overlap }
+  }
+  return best?.event ?? null
+}
+
+function parseAttendees(value: unknown): CalendarAttendee[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((item) => {
+    if (typeof item !== 'object' || item === null) return []
+    const record = item as Record<string, unknown>
+    if (typeof record.name !== 'string' && typeof record.email !== 'string') return []
+    return [{
+      ...(typeof record.name === 'string' ? { name: record.name } : {}),
+      ...(typeof record.email === 'string' ? { email: record.email } : {}),
+      isCurrentUser: record.isCurrentUser === true
+    }]
+  })
+}
+
+function parseOverlapping(value: unknown): OverlappingCalendarEvent[] {
+  if (!Array.isArray(value)) return []
+  const events: OverlappingCalendarEvent[] = []
+  for (const item of value) {
+    if (typeof item !== 'object' || item === null) continue
+    const record = item as Record<string, unknown>
+    if (typeof record.title !== 'string' || typeof record.startMs !== 'number' || typeof record.endMs !== 'number') continue
+    events.push({
+      ...(typeof record.eventId === 'string' ? { eventId: record.eventId } : {}),
+      title: record.title,
+      startMs: record.startMs,
+      endMs: record.endMs,
+      calendar: typeof record.calendar === 'string' ? record.calendar : '',
+      allDay: record.allDay === true,
+      attendees: parseAttendees(record.attendees)
+    })
+  }
+  return events
+}
+
+/** 確定シート(MINUTES-STUDIO §2.3)の候補: 会議の時間帯に重なる他カレンダーの予定。停止時の自動書き込みでは呼ばない */
+export async function listOverlappingEvents(
+  run: CalendarHelperRunner,
+  window: { startMs: number; endMs: number },
+  excludeEventIds: string[] = []
+): Promise<OverlappingCalendarEvent[]> {
+  const found = await run('overlapping', {
+    startMs: window.startMs,
+    endMs: Math.max(window.endMs, window.startMs + 1),
+    excludeEventIds
+  })
+  return parseOverlapping(found.events)
+}
+
+/**
+ * ノート 1 件を選択カレンダーの予定 1 件へ upsert する。
+ * 停止時は暫定版(題名に暫定の印)、確定シートを経ると同じ予定を確定版で更新する(owner 2026-09-21)。
+ * 同じ stamp の再停止(S72-3)は保存済み ID で同じ予定を更新し、予定が消されていれば作り直す。
+ * 既存予定の題名は利用者が紐付けたときだけ使い、自動では借りない。
+ */
+export async function syncMeetingNoteToCalendar(
+  input: MeetingCalendarSyncInput,
+  deps: MeetingCalendarSyncDeps
+): Promise<MeetingCalendarSyncResult> {
+  const entry = buildCalendarEntry(input)
+  const existing = deps.calendarEventOf(input.stamp)
+  let calendarId = existing?.calendarId ?? deps.targetCalendarId
+  let saved: Record<string, unknown>
+  try {
+    saved = await deps.run('upsert', { eventId: existing?.eventId ?? null, calendarId, ...entry })
+  } catch (error) {
+    // S74-2(v3): 保存済みのカレンダーが利用者に消されていたら、予定もそこで消えている。
+    // 現在の書き込み先へ作り直す(利用者が消した事実はそのまま。孤児は作らない)
+    const savedCalendarGone = error instanceof CalendarHelperError && error.code === 'calendar_unavailable' &&
+      existing?.calendarId !== undefined && existing.calendarId !== null && existing.calendarId !== deps.targetCalendarId
+    if (!savedCalendarGone) throw error
+    calendarId = deps.targetCalendarId
+    saved = await deps.run('upsert', { eventId: null, calendarId, ...entry })
+  }
+  const eventId = typeof saved.eventId === 'string' ? saved.eventId : ''
+  if (!eventId) throw new CalendarHelperError('protocol', 'calendar-apple returned no eventId')
+  deps.setCalendarEvent(input.stamp, { eventId, calendarId })
+  return { eventId, created: saved.created === true, title: entry.title }
+}
+
+/** 会議の削除(S35-1)に合わせて選択カレンダーの予定も片付ける。無ければ false */
+export async function deleteMeetingCalendarEvent(
+  run: CalendarHelperRunner,
+  eventId: string,
+  calendarId: string
+): Promise<boolean> {
+  const result = await run('delete', { eventId, calendarId })
+  return result.deleted === true
+}

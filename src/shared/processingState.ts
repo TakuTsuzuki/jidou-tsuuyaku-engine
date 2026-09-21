@@ -1,4 +1,5 @@
 import { uiText } from '@shared/uiLanguage'
+import { translationGuardText, type TranslationFeatureAvailability, type TranslationGuardAction } from '@shared/translationGuard'
 import type { UiLanguage } from '@shared/types'
 export interface MeetingScope {
   readonly generation: number
@@ -206,6 +207,8 @@ export interface ProcessingPresentation {
   readonly simultaneousVisible: boolean
   readonly simultaneousEnabled: boolean
   readonly simultaneousReason: string | null
+  /** AP-103: 開始ゲートが拒否しているときの 1 クリック導線(言語ペア由来なら相手言語の選択へ) */
+  readonly simultaneousGuardAction: TranslationGuardAction | null
 }
 
 export const IDLE_LOCAL_LANES: CoreLaneSnapshot = Object.freeze({
@@ -377,10 +380,31 @@ export function boostAvailability(state: MeetingProcessingState, language: Langu
   return { kind: 'available' }
 }
 
+/**
+ * AP-103: 「押せる」表示と開始ゲートの正本を 1 つにする。Boost 状態が同時通訳を許しても、
+ * 開始ゲート(`simultaneousGuard`)が拒否する間はスイッチを無効にし、その理由を出す。
+ * `guard` が未計算(undefined)のときは Boost 状態だけで決める(起動直後の一瞬だけ)。
+ */
 export function processingPresentation(
   state: MeetingProcessingState,
-  language: Language = 'ja'
+  language: Language = 'ja',
+  guard?: TranslationFeatureAvailability
 ): ProcessingPresentation {
+  const view = { ...processingPresentationWithoutGuard(state, language), simultaneousGuardAction: null }
+  if (!guard || guard.available || !view.simultaneousVisible || !view.simultaneousEnabled) return view
+  return {
+    ...view,
+    // 押下後の失敗(retryable)は押し直しが対処なので、スイッチは有効のまま理由だけ残す
+    simultaneousEnabled: guard.retryable === true,
+    simultaneousReason: translationGuardText(guard.reason, language),
+    simultaneousGuardAction: guard.action
+  }
+}
+
+function processingPresentationWithoutGuard(
+  state: MeetingProcessingState,
+  language: Language = 'ja'
+): Omit<ProcessingPresentation, 'simultaneousGuardAction'> {
   const t = localized(language)
   const availability = boostAvailability(state, language)
   const boostReason = availability.kind === 'blocked' ? availability : null

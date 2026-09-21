@@ -69,6 +69,8 @@ vi.mock('../src/main/runtime/compositionState', () => ({
   },
   languageRuntime: { endMeeting: vi.fn() },
   setPrepareFeatureStart: () => {},
+  setRefreshSimultaneousGuard: () => {},
+  refreshSimultaneousGuard: () => {},
   commercialUiPreviewRun: false,
   languageUiParityRun: false
 }))

@@ -1,0 +1,68 @@
+/**
+ * AP-103: 「押せる表示」と「開始ゲート」の正本が再び分かれないことを、配線で固定する。
+ * 意味: どれか 1 本でも外れると、スイッチは押せる見た目のまま押しても切り替わらない事故に戻る。
+ */
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+
+const src = (relative: string): string => readFileSync(join(__dirname, '..', 'src', relative), 'utf8')
+const code = (text: string): string => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
+
+describe('AP-103 同時通訳スイッチの有効表示と開始ゲートの配線', () => {
+  it('HeaderBar はスイッチの表示を status.simultaneousGuard 込みで導出する', () => {
+    expect(code(src('renderer/src/components/HeaderBar.tsx'))).toMatch(
+      /processingPresentation\(status\.processingState,\s*uiLanguage\.language,\s*status\.simultaneousGuard\)/
+    )
+  })
+
+  it('処理状態を公開するたびに開始ゲートも再公開する(BoostRuntime.publish)', () => {
+    const boost = code(src('main/runtime/BoostRuntime.ts'))
+    expect(boost).toMatch(/listen\.setProcessingState\(state\)\s*\n\s*refreshSimultaneousGuard\(\)/)
+  })
+
+  it('言語設定の変更でも開始ゲートを再公開する(AudioRuntime)', () => {
+    const audio = code(src('main/runtime/AudioRuntime.ts'))
+    expect(audio).toMatch(/languagePreferences\.subscribe\(\(\) => \{ forgetSimultaneousStartFailure\(\); publishSimultaneousGuard\(\) \}\)/)
+    expect(audio).toMatch(/setRefreshSimultaneousGuard\(publishSimultaneousGuard\)/)
+  })
+
+  it('開始時の案内文とスイッチの注釈は同じ表(shared/translationGuard)から引く', () => {
+    const audio = code(src('main/runtime/AudioRuntime.ts'))
+    expect(audio).toMatch(/listen\.announceMessage\(translationGuardText\(result\.reason\)\)/)
+    // main 側に文言の複製表を残さない(二重正本の再発防止)
+    expect(audio).not.toMatch(/const messages: Record<typeof result\.reason, string>/)
+    expect(code(src('shared/processingState.ts'))).toMatch(/translationGuardText\(guard\.reason, language\)/)
+  })
+
+  it('開始ゲートの判定関数は開始時と表示側で同じもの(resolveTranslationFeatureAvailability)', () => {
+    const audio = code(src('main/runtime/AudioRuntime.ts'))
+    expect(audio).toMatch(/export function simultaneousGuardPreview\(\)/)
+    expect(audio).toMatch(/const gate = resolveTranslationFeatureAvailability\('simultaneous'/)
+    expect(code(src('main/language/translationFeatureStart.ts'))).toMatch(/resolveTranslationFeatureAvailability\(/)
+  })
+})
+
+describe('AP-103 押せない理由は常時表示し、言語ペア由来なら相手言語の選択へ導く', () => {
+  it('HeaderBar は理由をスイッチの隣に描画し、select_other_language のときだけ導線ボタンを出す', () => {
+    const header = code(src('renderer/src/components/HeaderBar.tsx'))
+    expect(header).toMatch(/className="simultaneous-guard"/)
+    expect(header).toMatch(/processing\.simultaneousReason/)
+    expect(header).toMatch(/simultaneousGuardAction === 'select_other_language'/)
+    expect(header).toMatch(/focusOtherLanguageSelect/)
+  })
+  it('相手言語の select はヘッダー面で固定 id を持つ(導線の飛び先)', () => {
+    const controls = code(src('renderer/src/components/language/HeaderLanguageControls.tsx'))
+    expect(controls).toMatch(/id=\{surface === 'settings' \? undefined : 'header-other-language'\}/)
+    expect(code(src('renderer/src/components/HeaderBar.tsx'))).toMatch(/OTHER_LANGUAGE_SELECT_ID = 'header-other-language'/)
+  })
+
+  it('押下後の失敗は Speak(経路理由)と coordinator(reportStartFailure)から注釈へ届き、押し直しで消える', () => {
+    const audio = code(src('main/runtime/AudioRuntime.ts'))
+    expect(audio).toMatch(/speak\.setRouteFailureListener\(\(reason\) => \{ lastRouteFailureReason = reason \}\)/)
+    expect(audio).toMatch(/reportStartFailure: rememberSimultaneousStartFailure/)
+    expect(audio).toMatch(/if \(feature === 'simultaneous'\) forgetSimultaneousStartFailure\(\)/)
+    expect(code(src('main/speak.ts'))).toMatch(/this\.onRouteFailure\?\.\(result\.reason\)/)
+    expect(code(src('main/meetingProcessingMode.ts'))).toMatch(/dependencies\.reportStartFailure\?\.\(terminalFailure\)\s*\n\s*dependencies\.publishState\('off'\)/)
+  })
+})

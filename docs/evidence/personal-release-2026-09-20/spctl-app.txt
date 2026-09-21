@@ -1,0 +1,3 @@
+/var/folders/8l/31f8kc397n56z4g0sjl9y9k40000gn/T//jido-dmg.40KTAf/自動通訳くん.app: accepted
+source=Notarized Developer ID
+origin=Developer ID Application: Taku Tsuzuki (VBN3263YRU)

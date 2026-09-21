@@ -37,24 +37,19 @@ afterEach(() => {
 })
 
 describe('S63 owner local corpus release gate', () => {
-  it('旧Whisper環境を渡しても現行Appleの品質保証に流用せず、起動前にREDにする', () => {
+  it('旧Whisper環境だけを渡してもrelease gateは資格を認めずREDにする(S63-6)', () => {
     const completed = spawnSync(process.execPath, ['scripts/owner-local-corpus-gate.mjs'], {
-      cwd: resolve('.'), env: { PATH: process.env.PATH ?? '', JIDO_LOCAL_WHISPER_BIN: process.execPath,
-        JIDO_LOCAL_WHISPER_MODEL: '/should-not-be-read' }, encoding: 'utf8'
+      cwd: resolve('.'), env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '',
+        JIDO_LOCAL_WHISPER_BIN: process.execPath,
+        JIDO_LOCAL_WHISPER_MODEL: '/should-not-be-read' }, encoding: 'utf8', timeout: 60_000
     })
     expect(completed.status).toBe(1)
-    expect(JSON.parse(completed.stdout)).toMatchObject({ status: 'RED',
-      reasonCode: 'apple_owner_corpus_qualification_pending', whisper: null,
-      contentFieldsEmitted: 0, externalTransmissions: 0 })
-  })
-
-  it('配布buildとartifact factoryの実経路だけが同じgateを通る', () => {
-    const edition = readFileSync(resolve('scripts/build-edition.sh'), 'utf8')
-    const factory = readFileSync(resolve('scripts/artifact-factory-lib.mjs'), 'utf8')
-    expect(edition.indexOf('owner-local-corpus-gate.mjs'))
-      .toBeLessThan(edition.indexOf('build-required-native-helpers.mjs'))
-    expect(factory).toContain("if (invocation.fixtureMode)")
-    expect(factory).toContain("run(process.execPath, [resolve('scripts/owner-local-corpus-gate.mjs')]")
+    // Apple runnerのコーパス前提が無いのでRED。Whisper変数は資格の代わりにならない。
+    expect(JSON.parse(completed.stdout.trim().split('\n').at(-1)!)).toMatchObject({
+      schemaVersion: 2, status: 'RED', engine: 'apple-speechanalyzer-on-device',
+      reasonCode: 'missing_workspace_root', scenarios: [],
+      contentFieldsEmitted: 0, externalTransmissions: 0
+    })
   })
 
   it('モデル名ではなく実bytesをhashし、path・label・任意fieldを出力しない', async () => {

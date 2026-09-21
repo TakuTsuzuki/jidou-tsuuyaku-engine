@@ -6,7 +6,7 @@ import type { Llm } from '../llm'
 import type { Translator } from '../translate/Translator'
 import { repairMinutesProse } from './MinutesLanguageRepair'
 import { parseJsonLoose } from '../jsonOutput'
-import { MinutesGenerationCache, minutesModelIdentity, withinDeadline, type DetailedEvidence, type DetailedMinutesDocument } from './DetailedMinutesGenerator'
+import { MinutesGenerationCache, evidenceSourceCandidates, minutesModelIdentity, withinDeadline, type DetailedEvidence, type DetailedMinutesDocument } from './DetailedMinutesGenerator'
 
 interface Note { id: string; text: string; evidenceIds: string[] }
 interface Check { statement: string; evidenceIds: string[]; state: 'supported' }
@@ -47,6 +47,8 @@ export class LocalMinutesFinalizer {
     const source = new Map(evidence.map(e => [e.evidenceId, e]))
     const sourceText = (ids: string[]): string => ids.map(id => source.get(id)?.text ?? '').join('\n')
     const minutesTranslator = this.llm.local ? this.limits.minutesTranslator : undefined
+    // S49-6: 最終編集のproseも同じ会議の原文言語だけを候補に修復する(AP-105)。
+    const sourceCandidates = evidenceSourceCandidates(evidence)
     const candidates: Omit<Check, 'state'>[] = []
     const prompt = (group: Note[]): string => JSON.stringify({ notes: group.map(({ id, text }) => ({ id, text })) })
     let repairFailed = false
@@ -78,7 +80,7 @@ export class LocalMinutesFinalizer {
           if (revision === this.cache.revision && typeof parsed.overview === 'string' && parsed.overview.trim() && parsed.overview.length <= 600) this.cache.drafts.set(key, [parsed])
           const translations = this.cache.translations.get(key) ?? new Map<string, string>()
           if (revision === this.cache.revision) this.cache.translations.set(key, translations)
-          const repaired = await repairMinutesProse(parsed, lang, originals, minutesTranslator, controller.signal, { translations })
+          const repaired = await repairMinutesProse(parsed, lang, originals, minutesTranslator, controller.signal, { translations, sourceCandidates })
           parsed = repaired.draft
           repairFailed = repaired.failures.length > 0
           if (repairFailed) result.complete = false

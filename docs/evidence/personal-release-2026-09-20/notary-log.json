@@ -1,0 +1,317 @@
+{
+  "logFormatVersion": 1,
+  "jobId": "0f97b80d-ec28-403a-959c-38cab7d230c1",
+  "status": "Accepted",
+  "statusSummary": "Ready for distribution",
+  "statusCode": 0,
+  "archiveFilename": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg",
+  "uploadDate": "2026-09-20T08:52:45.365Z",
+  "sha256": "84f190136bdd5dc40c347d6301f204dfe2cd04871c0a01c6b29cacd7008e53b3",
+  "ticketContents": [
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Resources/vendor/drivers/NinjaMic.pkg/NinjaMic.pkg Contents/Payload/Library/Audio/Plug-Ins/HAL/NinjaMic.driver",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "edec5bc3ce06048e77f96dcbc7d2c12cc7106be2",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Resources/vendor/drivers/NinjaMic.pkg/NinjaMic.pkg Contents/Payload/Library/Audio/Plug-Ins/HAL/NinjaMic.driver/Contents/MacOS/NinjaMic",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "edec5bc3ce06048e77f96dcbc7d2c12cc7106be2",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Resources/vendor/drivers/NinjaMic.pkg",
+      "digestAlgorithm": "SHA-1",
+      "cdhash": "b2ddd87e7ed04aed92683274e02dcff858b8c891"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Frameworks/\u81ea\u52d5\u901a\u8a33\u304f\u3093 Helper (GPU).app",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "e2da7ac2fd3e90d8adf47aed60f97d41e5896f8a",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Frameworks/\u81ea\u52d5\u901a\u8a33\u304f\u3093 Helper (GPU).app/Contents/MacOS/\u81ea\u52d5\u901a\u8a33\u304f\u3093 Helper (GPU)",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "e2da7ac2fd3e90d8adf47aed60f97d41e5896f8a",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Frameworks/\u81ea\u52d5\u901a\u8a33\u304f\u3093 Helper.app",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "d4b33c35ed9a4aa944ae59665dd1b34f34459487",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Frameworks/\u81ea\u52d5\u901a\u8a33\u304f\u3093 Helper.app/Contents/MacOS/\u81ea\u52d5\u901a\u8a33\u304f\u3093 Helper",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "d4b33c35ed9a4aa944ae59665dd1b34f34459487",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Frameworks/\u81ea\u52d5\u901a\u8a33\u304f\u3093 Helper (Plugin).app",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "0d8d77ad5fcfe8e12c50bc397f84acd88af37589",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Frameworks/\u81ea\u52d5\u901a\u8a33\u304f\u3093 Helper (Plugin).app/Contents/MacOS/\u81ea\u52d5\u901a\u8a33\u304f\u3093 Helper (Plugin)",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "0d8d77ad5fcfe8e12c50bc397f84acd88af37589",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Frameworks/\u81ea\u52d5\u901a\u8a33\u304f\u3093 Helper (Renderer).app",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "b9bbdb19aaaf6cf299ee7d993600d8f7e4a13881",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Frameworks/\u81ea\u52d5\u901a\u8a33\u304f\u3093 Helper (Renderer).app/Contents/MacOS/\u81ea\u52d5\u901a\u8a33\u304f\u3093 Helper (Renderer)",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "b9bbdb19aaaf6cf299ee7d993600d8f7e4a13881",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Frameworks/Electron Framework.framework/Versions/Current/Helpers/chrome_crashpad_handler",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "cf59cbd5db87265e411983aa74b11b5c48e8db20",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Frameworks/ReactiveObjC.framework/Versions/Current",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "660b65f909e361903767407da436bd31e08bfb35",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Frameworks/Electron Framework.framework/Versions/Current",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "ad4c726bfe30e3d944c870bfe53f85fe5321acf0",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "1373586b70903e1c2bdc64444b233cb39a6e4d21",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Frameworks/Squirrel.framework/Versions/Current",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "7a2c1ab5c8dc740531f8696eca410478c3afe608",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Frameworks/\u81ea\u52d5\u901a\u8a33\u304f\u3093 Helper.app",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "d4b33c35ed9a4aa944ae59665dd1b34f34459487",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Frameworks/\u81ea\u52d5\u901a\u8a33\u304f\u3093 Helper (Plugin).app",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "0d8d77ad5fcfe8e12c50bc397f84acd88af37589",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Frameworks/\u81ea\u52d5\u901a\u8a33\u304f\u3093 Helper (GPU).app",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "e2da7ac2fd3e90d8adf47aed60f97d41e5896f8a",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Frameworks/\u81ea\u52d5\u901a\u8a33\u304f\u3093 Helper (Renderer).app",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "b9bbdb19aaaf6cf299ee7d993600d8f7e4a13881",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Frameworks/Mantle.framework/Versions/Current",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "83be7ed2790e8867d90bac82165a2e0cff8b93b4",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/MacOS/\u81ea\u52d5\u901a\u8a33\u304f\u3093",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "1373586b70903e1c2bdc64444b233cb39a6e4d21",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Resources/app.asar.unpacked/node_modules/sherpa-onnx-darwin-arm64/libsherpa-onnx-c-api.dylib",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "6b6e7776e9107ff1bd12f6c0201023afe26e11fe",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Resources/app.asar.unpacked/node_modules/sherpa-onnx-darwin-arm64/libsherpa-onnx-cxx-api.dylib",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "1484eec16420488315874046ae27d5a8370cae69",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Resources/app.asar.unpacked/node_modules/sherpa-onnx-darwin-arm64/sherpa-onnx.node",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "d560fbfd8b126d014b4fdb9cafc1c7f539509779",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Resources/app.asar.unpacked/node_modules/sherpa-onnx-darwin-arm64/libonnxruntime.1.27.0.dylib",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "33ee5fe2f2a9b58ea862415fafae1d6a32f15c7d",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Resources/app.asar.unpacked/node_modules/sherpa-onnx-darwin-arm64/libonnxruntime.dylib",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "91643c303f7f532be121b244fabd7f0498c758c6",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Resources/vendor/bin/fn-listener",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "580803d5408bb72c3254d3959f79fb174943d4f6",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Resources/vendor/bin/llm-apple",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "9c4e5a2ae7070cbe4bae94a6af30e01b27620f29",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Resources/vendor/bin/stt-apple",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "871290d1708c7431eee98907ce922fafdf39ee20",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Resources/vendor/bin/audio-aec",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "7cbc4f66fdc5d226ea8c7506e3364820240c47a4",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Resources/vendor/bin/audio-tap",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "eca09838a8f96ba22a64946904d642edd388a022",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Resources/vendor/bin/audio-play",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "5acff466ec8689734688f399d16104c77cf9e4b5",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Resources/vendor/bin/tts-apple",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "d0a44b2c1af37032e1ae6002b903ae26732e4497",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Resources/vendor/bin/audio-monitor",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "dc25fe41f0f223593aacb30916d668a3d10d5b84",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Resources/vendor/bin/ninjamic-diagnostics",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "9502939c516761317304cd44bbd4e2c3184ade62",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Resources/vendor/bin/translate-apple",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "dda56352d5fd81efcbaade4e3e9c3dd3a2c3faf0",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Resources/vendor/bin/audio-setup",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "d68a1d0da82e153bf8c43110187557e203597829",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Resources/vendor/bin/audio-feed",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "d2405924e8e3082da70a03fc2ea129947f226858",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Resources/vendor/bin/audio-record",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "bd846e7779c68a322ea8601df1dc1bb650fbbe37",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Frameworks/Electron Framework.framework/Versions/A/Electron Framework",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "ad4c726bfe30e3d944c870bfe53f85fe5321acf0",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Frameworks/Electron Framework.framework/Versions/A/Libraries/libEGL.dylib",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "d87921085f6c2e49120ced154f35d9406d4131f7",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Frameworks/Electron Framework.framework/Versions/A/Libraries/libvk_swiftshader.dylib",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "848fbc439f97c66fab0c42fdadce55d3fc19592d",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Frameworks/Electron Framework.framework/Versions/A/Libraries/libGLESv2.dylib",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "e593be456f9a9d608e68dad58cf9404f7268948d",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Frameworks/Electron Framework.framework/Versions/A/Libraries/libffmpeg.dylib",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "2eb40b13b4f7e4ff8aa690bfb8cb3e64b9940cb6",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Frameworks/Electron Framework.framework/Versions/A/Helpers/chrome_crashpad_handler",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "cf59cbd5db87265e411983aa74b11b5c48e8db20",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Frameworks/ReactiveObjC.framework/Versions/A/ReactiveObjC",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "660b65f909e361903767407da436bd31e08bfb35",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Frameworks/Squirrel.framework/Versions/A/Squirrel",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "7a2c1ab5c8dc740531f8696eca410478c3afe608",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Frameworks/Squirrel.framework/Versions/A/Resources/ShipIt",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "4e474102b5dec2804f75b420a9ae6d44652296f6",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg/\u81ea\u52d5\u901a\u8a33\u304f\u3093.app/Contents/Frameworks/Mantle.framework/Versions/A/Mantle",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "83be7ed2790e8867d90bac82165a2e0cff8b93b4",
+      "arch": "arm64"
+    },
+    {
+      "path": "jido-tsuyaku-kun-personal-0.1.0-arm64.dmg",
+      "digestAlgorithm": "SHA-256",
+      "cdhash": "581e825c78a7360e56ad8d48b370871148d772a0"
+    }
+  ],
+  "issues": null
+}

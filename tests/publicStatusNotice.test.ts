@@ -26,7 +26,12 @@ describe('renderer-facing operational notice boundary', () => {
     ['録音ジャーナルを作成できません: ENOSPC /private/meeting-log', 'meeting-log-create-failed', 'error'],
     ['終了時の一部翻訳を確定できず、未完了として保存しました。', 'terminal-translation-incomplete', 'warning'],
     ['無音が続いたため、入力を終了しました。', 'meeting-idle-stopped', 'info'],
-    ['会議の終了処理に未完了があります。保存済みの範囲を履歴で確認できます。', 'meeting-finalization-incomplete', 'warning']
+    ['会議の終了処理に未完了があります。保存済みの範囲を履歴で確認できます。', 'meeting-finalization-incomplete', 'warning'],
+    // AP-103 follow-up(Astra 提案 3): Route の失敗理由を汎用「確認しています」に溶かさない
+    ['通訳モード: 別の通訳プロセスが仮想マイクを使用中のため、通訳を開始できません。(AI音声は相手に届きません)', 'vmic-lease-busy', 'warning'],
+    ['通訳モード: 仮想マイクのドライバが古いため通訳を開始できません。更新してください。(AI音声は相手に届きません)', 'vmic-driver-outdated', 'warning'],
+    ['通訳モード: 既定入力の切替が時間内に確認できませんでした(AI音声は相手に届きません)', 'interpretation-route-failed', 'warning'],
+    ['⚠ 通訳の音声経路: 既定入力が他のアプリ(Bluetooth通話・マイクテスト等)に奪われました', 'interpretation-route-failed', 'warning']
   ] as const)('preserves actionable storage/finalization semantics across every display language: %s', (raw, messageId, severity) => {
     const result = toPublicStatusNotice(raw, 123)!
     expect(result).toMatchObject({ messageId, severity })
