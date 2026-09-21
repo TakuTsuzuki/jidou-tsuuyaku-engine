@@ -177,6 +177,8 @@ export const config = {
     helperBin: join(projectRoot, 'vendor/bin/calendar-apple'),
     timeoutMs: 120_000
   },
+  /** S74-4: Google Calendar 等の web リンクから custom protocol を開く loopback 口。 */
+  noteOpener: { port: 47_831 },
   diarize: {
     enabled: true,
     modelPath: join(projectRoot, 'data/models/speaker/eres2netv2_zh.onnx'),
