@@ -3423,8 +3423,7 @@ export class ListenPipeline {
     try {
       await runForNote(stamp, async () => {
         if (noteIsDeleted(stamp)) return
-        // The association survives regeneration; only confirmedAt is cleared.
-        void linkedEventOf(stamp)
+        // The association (linkedEvent) survives regeneration; only confirmedAt is cleared.
         const targetCalendarId = await ensureAppCalendar(createCalendarHelperRunner(), settings)
         await syncMeetingNoteToCalendar(
         {
