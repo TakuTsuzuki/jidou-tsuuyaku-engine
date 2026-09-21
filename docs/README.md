@@ -22,6 +22,7 @@
 | レイテンシ予算・モデル選定 | [ARCHITECTURE.md](ARCHITECTURE.md) | — |
 | UIの構成と操作設計 | [DESIGN-UI-COCKPIT-V2.md](DESIGN-UI-COCKPIT-V2.md) | 実装済み分は SPECS が正 |
 | UIとmainをまたぐ体験の目標構造 | [DESIGN-EXPERIENCE-ARCHITECTURE.md](DESIGN-EXPERIENCE-ARCHITECTURE.md) | draft。状態の所有・寿命・配信・回復の設計。現行仕様ではない |
+| 会議記録をカレンダーで辿るジャーニー(J-11 案) | [design/CALENDAR-JOURNEY-2026-09-21.md](design/CALENDAR-JOURNEY-2026-09-21.md) | **下書き(owner 裁定待ち)**。開始時の一回確認→ブリーフ自動入力→話者名割当→カウンターパート台帳→タグ・全文検索・エージェント検索。EventKit の制約(添付不可・自分だけ見える添付は無い)と段階 P0〜P3、裁定 Q1〜Q7 |
 | 会議ノートを macOS カレンダーへ残す(S73) | [design/CALENDAR-SYNC-2026-09-21.md](design/CALENDAR-SYNC-2026-09-21.md) | **実装済み(owner 実機受け入れ待ち)**。EventKit helper、アプリ所有カレンダーへの併記(既存予定は題名借用のみ)、決定 D1〜D8、helper 契約、受け入れ手順 |
 | Boost/クラウド処理の調停型状態機械 | [design/BOOST-RECONCILER-2026-09-17.md](design/BOOST-RECONCILER-2026-09-17.md) | root 状態モデル §10 の実装形態(事実→導出→調停)。要件 R1〜R15・図・検査計画。`scripts/design-check.mjs` で機械検査 |
 | 音声経路・会議ライフサイクルを調停器形へ切る境界分析 | [design/AUDIO-MEETING-RECONCILER-BOUNDARY-2026-09-17.md](design/AUDIO-MEETING-RECONCILER-BOUNDARY-2026-09-17.md) | **下書き**。speak/live と会議ライフサイクルの状態・事実・効果の棚卸し(file:line 根拠)。「終端を誰も持たない箱」8 クラス、不変条件候補、5 段の移行案、今日足せる静的検査 X1〜X6 |
