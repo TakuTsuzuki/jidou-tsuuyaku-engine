@@ -7,7 +7,9 @@ import { uiText } from './uiLanguage'
  * 前提(CORE-0b):
  * - 書き込み先はアプリ所有カレンダー(CALENDAR_TITLE)だけ。既存の予定は変更しない
  *   (招待された予定の変更は主催者・他参加者へ同期し得る=秘密漏洩の上限が書けない)。
- *   一致した既存予定からは**題名だけ**借りる。誤一致の損失は題名の取り違えに有界。
+ *   既存予定の題名は利用者が確定シートで紐付けたときだけ使う(自動では借りない。owner 2026-09-21)。
+ * - 停止時の自動書き込みは**暫定版**(題名に暫定の印)。owner はノートを消してしまうことがあるので、
+ *   確定を待たずに放り込んでおく価値がある。確定で同じ予定を確定版に更新する。
  * - Calendar.app の検索は予定の題名・メモ本文に一致する。議事録本文をメモへ入れるのは
  *   「あの会話はいつだったか」を検索で当てるため。上限は同期先(iCloud/Google)への
  *   負荷と表示の都合で有界にする。
@@ -46,14 +48,16 @@ export interface CalendarEntry {
 export interface CalendarEntryInput {
   /** 履歴の表示名(手動リネーム or 自動命名 or 日時タイトル) */
   historyTitle: string
+  /** 確定シートで利用者が紐付けた既存予定の題名(S73-3 v2: 自動では借りない)。null なら historyTitle */
+  linkedTitle: string | null
+  /** provisional = 停止時の自動書き込み(暫定の印を付ける) / confirmed = 確定シートを経た版 */
+  state: 'provisional' | 'confirmed'
   startMs: number
   endMs: number
   /** 保存済み議事録 Markdown(自動保存と同じ本文) */
   minutes: string
   /** `sessions/<stamp>/minutes.md` の絶対パス(null なら URL なし) */
   minutesPath: string | null
-  /** 会議の時間帯に重なる他カレンダーの予定 */
-  overlapping: readonly OverlappingCalendarEvent[]
   language: UiLanguage
 }
 
@@ -86,10 +90,19 @@ export function pickMatchingEvent(
   return best?.event ?? null
 }
 
-/** 予定の題名。一致した予定があればその題名を借りる(検索で元の予定と並ぶ)。先頭の印で自分の予定と分かる */
-export function companionTitle(historyTitle: string, matched: OverlappingCalendarEvent | null): string {
-  const base = (matched?.title ?? historyTitle).trim() || historyTitle.trim()
-  return `📝 ${base}`
+/**
+ * 予定の題名。先頭の印で自分の予定と分かる。既存予定の題名は**利用者が確定シートで紐付けたときだけ**借りる
+ * (owner 2026-09-21「勝手に紐付けない」)。停止時の暫定版は末尾に暫定の印を付け、確定で同じ予定の題名から消える
+ */
+export function companionTitle(
+  historyTitle: string,
+  linkedTitle: string | null,
+  state: 'provisional' | 'confirmed',
+  language: UiLanguage
+): string {
+  const base = (linkedTitle ?? '').trim() || historyTitle.trim()
+  const mark = state === 'provisional' ? ` ${uiText(language, '(未確定)', '(draft)')}` : ''
+  return `📝 ${base}${mark}`
 }
 
 /** 本文の切り詰め(UTF-16 サロゲートを割らない) */
@@ -126,9 +139,8 @@ export function fileUrl(path: string | null): string | null {
 /** ノート 1 件 → 予定 1 件。helper へ渡す形へ畳む */
 export function buildCalendarEntry(input: CalendarEntryInput): CalendarEntry {
   const window = calendarWindow(input.startMs, input.endMs)
-  const matched = pickMatchingEvent(window, input.overlapping)
   return {
-    title: companionTitle(input.historyTitle, matched),
+    title: companionTitle(input.historyTitle, input.linkedTitle, input.state, input.language),
     startMs: window.startMs,
     endMs: window.endMs,
     notes: composeCalendarNotes(input.minutes, input.minutesPath, input.language),

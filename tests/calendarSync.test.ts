@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   CalendarHelperError,
   deleteMeetingCalendarEvent,
+  listOverlappingEvents,
   requestCalendarAccess,
   syncMeetingNoteToCalendar,
   type CalendarHelperRunner
@@ -40,22 +41,22 @@ const input = {
   language: 'ja' as const
 }
 
-describe('S73-1 予定の upsert(syncMeetingNoteToCalendar)', () => {
-  it('初回は overlapping → upsert の順に呼び、返った予定 ID を保存する', async () => {
+describe('S73-1(v2) 予定の upsert(syncMeetingNoteToCalendar)', () => {
+  it('停止時は overlapping を呼ばず暫定版を upsert し、返った予定 ID を保存する(既存予定の題名を勝手に借りない)', async () => {
     const { run, calls } = fakeRunner({
       overlapping: { events: [{ title: '週次同期', startMs: T0, endMs: T0 + 60 * MIN, calendar: 'Work', allDay: false }] },
       upsert: { eventId: 'ev-1', calendar: CALENDAR_TITLE, created: true }
     })
     const d = deps(run)
     const result = await syncMeetingNoteToCalendar(input, d)
-    expect(result).toEqual({ eventId: 'ev-1', created: true, title: '📝 週次同期' })
-    expect(calls[0]).toEqual(['overlapping', { startMs: T0, endMs: T0 + 50 * MIN, excludeCalendarTitle: CALENDAR_TITLE }])
-    const [command, payload] = calls[1] as [string, Record<string, unknown>]
+    expect(result).toEqual({ eventId: 'ev-1', created: true, title: '📝 2026-09-21 10:00 の会議 (未確定)' })
+    expect(calls).toHaveLength(1)
+    const [command, payload] = calls[0] as [string, Record<string, unknown>]
     expect(command).toBe('upsert')
     expect(payload).toMatchObject({
       eventId: null,
       calendarTitle: CALENDAR_TITLE,
-      title: '📝 週次同期',
+      title: '📝 2026-09-21 10:00 の会議 (未確定)',
       startMs: T0,
       endMs: T0 + 50 * MIN,
       url: 'file:///p/sessions/meeting-20260921-100000/minutes.md'
@@ -65,37 +66,43 @@ describe('S73-1 予定の upsert(syncMeetingNoteToCalendar)', () => {
   })
 
   it('S72-3 再停止: 保存済み ID で同じ予定を更新する', async () => {
-    const { run, calls } = fakeRunner({ overlapping: { events: [] }, upsert: { eventId: 'ev-1', created: false } })
+    const { run, calls } = fakeRunner({ upsert: { eventId: 'ev-1', created: false } })
     const d = deps(run, 'ev-1')
     await syncMeetingNoteToCalendar({ ...input, endMs: T0 + 90 * MIN }, d)
-    expect((calls[1][1] as Record<string, unknown>).eventId).toBe('ev-1')
-    expect((calls[1][1] as Record<string, unknown>).endMs).toBe(T0 + 90 * MIN)
-    expect((calls[1][1] as Record<string, unknown>).title).toBe('📝 2026-09-21 10:00 の会議')
+    expect((calls[0][1] as Record<string, unknown>).eventId).toBe('ev-1')
+    expect((calls[0][1] as Record<string, unknown>).endMs).toBe(T0 + 90 * MIN)
+    expect((calls[0][1] as Record<string, unknown>).title).toBe('📝 2026-09-21 10:00 の会議 (未確定)')
   })
 
-  it('題名借用の読み取り失敗は書き込みを止めない(access_denied だけは伝える)', async () => {
-    const soft = fakeRunner({ overlapping: new CalendarHelperError('protocol', 'broken'), upsert: { eventId: 'ev-2', created: true } })
-    await expect(syncMeetingNoteToCalendar(input, deps(soft.run))).resolves.toMatchObject({ eventId: 'ev-2' })
-    const denied = fakeRunner({ overlapping: new CalendarHelperError('access_denied', 'calendar access is denied') })
-    await expect(syncMeetingNoteToCalendar(input, deps(denied.run))).rejects.toMatchObject({ code: 'access_denied' })
-    expect(denied.calls).toHaveLength(1) // upsert まで進まない
+  it('確定シートを経た upsert は同じ予定を紐付けた題名の確定版へ更新する', async () => {
+    const { run, calls } = fakeRunner({ upsert: { eventId: 'ev-1', created: false } })
+    const d = deps(run, 'ev-1')
+    const result = await syncMeetingNoteToCalendar({ ...input, linkedTitle: '週次同期', state: 'confirmed' }, d)
+    expect(result.title).toBe('📝 週次同期')
+    expect((calls[0][1] as Record<string, unknown>).eventId).toBe('ev-1')
+  })
+
+  it('確定シートの候補(listOverlappingEvents)は他カレンダーの予定を返し、壊れた要素は捨てる', async () => {
+    const { run, calls } = fakeRunner({
+      overlapping: { events: [{ title: '週次同期', startMs: T0, endMs: T0 + 60 * MIN, calendar: 'Work' }, { title: 3 }] }
+    })
+    const events = await listOverlappingEvents(run, { startMs: T0, endMs: T0 + 50 * MIN })
+    expect(events).toEqual([{ title: '週次同期', startMs: T0, endMs: T0 + 60 * MIN, calendar: 'Work', allDay: false }])
+    expect(calls[0]).toEqual(['overlapping', { startMs: T0, endMs: T0 + 50 * MIN, excludeCalendarTitle: CALENDAR_TITLE }])
   })
 
   it('helper が予定 ID を返さなければ保存せず失敗にする', async () => {
-    const { run } = fakeRunner({ overlapping: { events: [] }, upsert: { created: true } })
+    const { run } = fakeRunner({ upsert: { created: true } })
     const d = deps(run)
     await expect(syncMeetingNoteToCalendar(input, d)).rejects.toBeInstanceOf(CalendarHelperError)
     expect(d.setEventId).not.toHaveBeenCalled()
   })
 
   it('CORE-5: 中国語の会議も同じ経路(題名・本文をそのまま渡す)', async () => {
-    const { run, calls } = fakeRunner({
-      overlapping: { events: [{ title: '周会', startMs: T0, endMs: T0 + 30 * MIN, calendar: 'Work' }] },
-      upsert: { eventId: 'ev-zh', created: true }
-    })
-    await syncMeetingNoteToCalendar({ ...input, minutes: '## 决定\n- 下周发布', language: 'zh-Hans' }, deps(run))
-    const payload = calls[1][1] as Record<string, unknown>
-    expect(payload.title).toBe('📝 周会')
+    const { run, calls } = fakeRunner({ upsert: { eventId: 'ev-zh', created: true } })
+    await syncMeetingNoteToCalendar({ ...input, historyTitle: '周会', minutes: '## 决定\n- 下周发布', language: 'zh-Hans' }, deps(run))
+    const payload = calls[0][1] as Record<string, unknown>
+    expect(payload.title).toBe('📝 周会 (草稿)')
     expect(String(payload.notes)).toContain('自動通訳くん 会议纪要')
     expect(String(payload.notes)).toContain('下周发布')
   })

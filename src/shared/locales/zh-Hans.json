@@ -926,5 +926,6 @@
   "Minutes by 自動通訳くん": "自動通訳くん 会议纪要",
   "File": "文件",
   "Truncated. See the file for the full text": "已截断。全文请查看文件",
-  "Could not write to Calendar: {reason}": "无法写入日历：{reason}"
+  "Could not write to Calendar: {reason}": "无法写入日历：{reason}",
+  "(draft)": "(草稿)"
 }

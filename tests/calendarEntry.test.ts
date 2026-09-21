@@ -49,11 +49,12 @@ describe('S73-3 既存予定との一致(pickMatchingEvent)', () => {
   })
 })
 
-describe('S73-3 題名の借用(companionTitle)', () => {
-  it('一致した予定の題名を借り、無ければ履歴の表示名。先頭の印で自分の予定と分かる', () => {
-    expect(companionTitle('2026-09-21 10:00 の会議', event('週次同期', 0, 60))).toBe('📝 週次同期')
-    expect(companionTitle('2026-09-21 10:00 の会議', null)).toBe('📝 2026-09-21 10:00 の会議')
-    expect(companionTitle('fallback', event('   ', 0, 60))).toBe('📝 fallback')
+describe('S73-3(v2) 題名(companionTitle)', () => {
+  it('停止時の暫定版は履歴の表示名+暫定の印。既存予定の題名は紐付けたときだけ使い、確定で印が消える', () => {
+    expect(companionTitle('2026-09-21 10:00 の会議', null, 'provisional', 'ja')).toBe('📝 2026-09-21 10:00 の会議 (未確定)')
+    expect(companionTitle('2026-09-21 10:00 の会議', null, 'provisional', 'en')).toBe('📝 2026-09-21 10:00 の会議 (draft)')
+    expect(companionTitle('2026-09-21 10:00 の会議', '週次同期', 'confirmed', 'ja')).toBe('📝 週次同期')
+    expect(companionTitle('fallback', '   ', 'confirmed', 'ja')).toBe('📝 fallback')
   })
 })
 
@@ -99,11 +100,12 @@ describe('S73 ノート → 予定(buildCalendarEntry)', () => {
   it('一致予定の題名・整えた時間帯・メモ・URL をひとつに畳む', () => {
     const entry = buildCalendarEntry({
       historyTitle: '2026-09-21 10:00 の会議',
+      linkedTitle: '週次同期',
+      state: 'confirmed',
       startMs: T0,
       endMs: T0 + 50 * MIN,
       minutes: '## 決定\n- A',
       minutesPath: '/p/minutes.md',
-      overlapping: [event('週次同期', 0, 60)],
       language: 'en'
     })
     expect(entry).toEqual({

@@ -1014,9 +1014,9 @@ edition差は無い(PRINCIPLES CORE-1)。UI配線は[T142](briefs/T142-pair-rout
 
 | ID | 仕様 | テスト |
 |---|---|---|
-| S73-1 | **停止のたびに予定 1 件へ upsert**。`saveAutomaticMinutes` が `minutes.md` を書いた後、設定 `calendarSync=ON` のときだけ `calendar-apple`(短命 helper。`overlapping`→`upsert`)を呼ぶ。停止処理を待たせず、失敗は「カレンダーへの書き込みに失敗: {reason}」の 1 行通知に有界化し、保存・履歴・次の会議へ影響しない。予定 ID は `history-meta.json` の `sessions[stamp].calendarEventId` に保存し、再停止(S72-3)は同じ予定を更新、予定が消されていれば作り直す。履歴からの削除(S35-1)は保存済み ID の予定も best-effort で片付ける | `calendarSync.test.ts` + `helperProcesses.test.ts` |
+| S73-1(v2) | **停止のたびに暫定の予定 1 件へ upsert し、確定で同じ予定を更新する**(owner 2026-09-21: 「消してしまうことがあるので暫定でも放り込んでおく」)。`saveAutomaticMinutes` が `minutes.md` を書いた後、設定 `calendarSync=ON` のときだけ `calendar-apple`(短命 helper。`upsert` のみ。`overlapping` は確定シート専用)を呼ぶ。停止処理を待たせず、失敗は「カレンダーへの書き込みに失敗: {reason}」の 1 行通知に有界化し、保存・履歴・次の会議へ影響しない。予定 ID は `history-meta.json` の `sessions[stamp].calendarEventId` に保存し、再停止(S72-3)は同じ予定を更新、予定が消されていれば作り直す。履歴からの削除(S35-1)は保存済み ID の予定も best-effort で片付ける | `calendarSync.test.ts` + `helperProcesses.test.ts` |
 | S73-2 | **時間帯はノートの実区間**: 開始 `t0WallMs`(S72-2 で再開を跨いで不変)〜この停止。停止時点で固定し、生成中に次の会議が始まっても動かない。1 分未満は 1 分へ伸ばす。既存予定の時刻へは寄せない | `calendarEntry.test.ts` |
-| S73-3 | **題名は「📝 」+ 一致した既存予定の題名、無ければ履歴の表示名**(手動/自動タイトル → 日時タイトル)。一致 = 会議の時間帯と重なる他カレンダーの予定のうち、重なりが短い方の 1/2 以上で最大のもの。終日予定・空題名は候補にしない。借りるのは題名だけで、既存予定は変更しない | `calendarEntry.test.ts` |
+| S73-3(v2) | **題名は「📝 」+ 履歴の表示名**(手動/自動タイトル → 日時タイトル)。停止時の暫定版は末尾に「(未確定)」(UI 言語)を付け、確定シート(MINUTES-STUDIO §2.3)を経た版で消える。**既存予定の題名は利用者が確定シートで紐付けたときだけ使い、自動では借りない**(owner「勝手に紐付けない」)。候補の一致規則(重なりが短い方の 1/2 以上で最大、終日・空題名は除外)は確定シートの並び順に使う。既存予定は変更しない | `calendarEntry.test.ts` + `calendarSync.test.ts` |
 | S73-4 | **メモ = 見出し + 議事録本文 + ファイルのパス**、URL = `file://…/sessions/<stamp>/minutes.md`。本文は 8,000 文字で切り詰め(サロゲートを割らない)、省略した事実とファイル参照を書く。見出し・注記は UI 言語(R23: 言語をハードコードしない) | `calendarEntry.test.ts`(zh-Hans 含む) |
 | S73-5 | **helper が触る予定はアプリ所有カレンダーのものだけ**。他カレンダーの予定 ID を渡されても更新・削除しない。カレンダーが無ければ既定 source → iCloud → ローカルの順で作る。契約は design §3 | 実機(design §7)+ `calendarSync.test.ts`(delete の引数) |
 | S73-6 | **設定は既定 OFF**。設定 > 保存とプライバシー「会議をカレンダーに残す」を ON にする操作に OS の許可要求(`calendar:request-access`)を紐づけ、拒否なら OFF のまま案内と「権限設定を開く…」(Privacy_Calendars)を出す。停止時に初めて許可ダイアログを出さない。書き込み先カレンダーの選択・過去会議の一括同期は置かない | `calendarSync.test.ts`(patch)+ `uiCopyCoverage.test.ts` + 実機 |

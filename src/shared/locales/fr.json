@@ -926,5 +926,6 @@
   "Minutes by 自動通訳くん": "Compte rendu par 自動通訳くん",
   "File": "Fichier",
   "Truncated. See the file for the full text": "Tronqué. Voir le fichier pour le texte intégral",
-  "Could not write to Calendar: {reason}": "Impossible d’écrire dans Calendrier : {reason}"
+  "Could not write to Calendar: {reason}": "Impossible d’écrire dans Calendrier : {reason}",
+  "(draft)": "(brouillon)"
 }

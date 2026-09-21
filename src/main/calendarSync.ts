@@ -122,6 +122,10 @@ export async function requestCalendarAccess(run: CalendarHelperRunner): Promise<
 export interface MeetingCalendarSyncInput {
   stamp: string
   historyTitle: string
+  /** 確定シートで紐付けた既存予定の題名。停止時の暫定書き込みは null */
+  linkedTitle?: string | null
+  /** 既定 provisional(停止時)。確定シートを経た upsert は confirmed */
+  state?: 'provisional' | 'confirmed'
   startMs: number
   endMs: number
   minutes: string
@@ -161,24 +165,34 @@ function parseOverlapping(value: unknown): OverlappingCalendarEvent[] {
   return events
 }
 
+/** 確定シート(MINUTES-STUDIO §2.3)の候補: 会議の時間帯に重なる他カレンダーの予定。停止時の自動書き込みでは呼ばない */
+export async function listOverlappingEvents(
+  run: CalendarHelperRunner,
+  window: { startMs: number; endMs: number }
+): Promise<OverlappingCalendarEvent[]> {
+  const found = await run('overlapping', {
+    startMs: window.startMs,
+    endMs: Math.max(window.endMs, window.startMs + 1),
+    excludeCalendarTitle: CALENDAR_TITLE
+  })
+  return parseOverlapping(found.events)
+}
+
 /**
  * ノート 1 件をアプリ所有カレンダーの予定 1 件へ upsert する。
+ * 停止時は暫定版(題名に暫定の印)、確定シートを経ると同じ予定を確定版で更新する(owner 2026-09-21)。
  * 同じ stamp の再停止(S72-3)は保存済み ID で同じ予定を更新し、予定が消されていれば作り直す。
+ * 既存予定の題名は利用者が紐付けたときだけ使い、自動では借りない。
  */
 export async function syncMeetingNoteToCalendar(
   input: MeetingCalendarSyncInput,
   deps: MeetingCalendarSyncDeps
 ): Promise<MeetingCalendarSyncResult> {
-  const window = { startMs: input.startMs, endMs: Math.max(input.endMs, input.startMs + 1) }
-  let overlapping: OverlappingCalendarEvent[] = []
-  try {
-    const found = await deps.run('overlapping', { ...window, excludeCalendarTitle: CALENDAR_TITLE })
-    overlapping = parseOverlapping(found.events)
-  } catch (error) {
-    // 題名の借用は任意。読み取りだけの失敗で書き込みを諦めない(access_denied は upsert 側で再び出る)
-    if (error instanceof CalendarHelperError && error.code === 'access_denied') throw error
-  }
-  const entry = buildCalendarEntry({ ...input, overlapping })
+  const entry = buildCalendarEntry({
+    ...input,
+    linkedTitle: input.linkedTitle ?? null,
+    state: input.state ?? 'provisional'
+  })
   const saved = await deps.run('upsert', {
     eventId: deps.eventIdOf(input.stamp),
     calendarTitle: CALENDAR_TITLE,

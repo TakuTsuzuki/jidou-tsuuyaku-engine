@@ -926,5 +926,6 @@
   "Minutes by 自動通訳くん": "Ata por 自動通訳くん",
   "File": "Arquivo",
   "Truncated. See the file for the full text": "Truncado. Veja o arquivo para o texto completo",
-  "Could not write to Calendar: {reason}": "Não foi possível gravar no Calendário: {reason}"
+  "Could not write to Calendar: {reason}": "Não foi possível gravar no Calendário: {reason}",
+  "(draft)": "(rascunho)"
 }

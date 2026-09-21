@@ -926,5 +926,6 @@
   "Minutes by 自動通訳くん": "Protokoll von 自動通訳くん",
   "File": "Datei",
   "Truncated. See the file for the full text": "Gekürzt. Vollständiger Text in der Datei",
-  "Could not write to Calendar: {reason}": "Kalender konnte nicht beschrieben werden: {reason}"
+  "Could not write to Calendar: {reason}": "Kalender konnte nicht beschrieben werden: {reason}",
+  "(draft)": "(Entwurf)"
 }

@@ -926,5 +926,6 @@
   "Minutes by 自動通訳くん": "Biên bản bởi 自動通訳くん",
   "File": "Tệp",
   "Truncated. See the file for the full text": "Đã rút gọn. Xem tệp để đọc toàn văn",
-  "Could not write to Calendar: {reason}": "Không thể ghi vào Lịch: {reason}"
+  "Could not write to Calendar: {reason}": "Không thể ghi vào Lịch: {reason}",
+  "(draft)": "(nháp)"
 }
