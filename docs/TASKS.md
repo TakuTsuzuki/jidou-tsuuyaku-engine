@@ -16,7 +16,7 @@
 
 | # | タスク | 対象仕様 | 状態 |
 |---|---|---|---|
-| T146 | **議事録スタジオ P1**(確定シート→暫定予定を確定版へ更新、書き込み先カレンダー選択、`jido://`+loopback deep link、有料境界)。設計=[design/MINUTES-STUDIO](design/MINUTES-STUDIO-2026-09-21.md)、指示書=[briefs/T146](briefs/T146-minutes-studio-p1.md) | S74(新設予定)/ S73 v2 / R28 | ⏳ 着手可(owner 裁定 2026-09-21 済み) |
+| T146 | **議事録スタジオ P1**(確定シート→暫定予定を確定版へ更新、書き込み先カレンダー選択、`jido://`+loopback deep link、有料境界)。設計=[design/MINUTES-STUDIO](design/MINUTES-STUDIO-2026-09-21.md)、指示書=[briefs/T146](briefs/T146-minutes-studio-p1.md) | S74-0〜5 / S73 v2 / R28 | 🔶 Packet 0/1/2/4/5 統合済み(Codex gpt-5.6-sol 並列→PM 統合、unit 緑・build 緑)。Packet 3(確定シート)実装中。**残 = owner 実機受け入れ**(許可ダイアログ、Google 既存カレンダーへの書き込み、出席者の実データ、Calendar.app / Google Calendar からの deep link) |
 | T145 | **会議ノートをカレンダーへ残す(S73/R28)**: EventKit helper `calendar-apple`+アプリ所有「自動通訳くん」カレンダーへの冪等 upsert、既存予定は題名借用のみ、設定既定OFF+許可要求。設計=[design/CALENDAR-SYNC](design/CALENDAR-SYNC-2026-09-21.md) | S73 / R28 | 🔶 実装済み(unit 緑+typecheck。**owner 実機受け入れ待ち**=design §7: 許可ダイアログ・Calendar.app の検索一致・再開更新・削除連動) |
 | T143 | **投げ銭とおねだり(S70)**: 料金は端末内無料/Boostチケット/投げ銭(300円から・既定550円)の3枚に簡素化。1か月後・会議外・一段落の瞬間だけ、12言語それぞれ書き下ろし(文化圏の物語・道化・ミーム、偉人名言の投げ銭版)の一言+マスコットでおねだり。×/また今度/300円から応援。払った人には設定にオンオフ。プロトタイプ(記録はlocalStorage、支払い実績はserver未接続)。指示書=[TIP-NUDGE.md](TIP-NUDGE.md) | S70 / CORE-7 | 🔶 プロトタイプ実装・撮影済み / server接続とmain移設が残り | |
 | T142 | **どのペアがBoostかを一目で分かるUIで明記**: S69-1(typed route+単一selector)着地、相手言語selectの接尾辞と設定>言語の一文を配線し実画面で確認(Packet 2の主要部)。残り=T141判定のcatalog流し込み(Packet 1)とBoost入場文への一文追加。指示書=[briefs/T142](briefs/T142-pair-route-ui.md) | S69 / CORE-7 CORE-1 | 🔶 型・selector完了 / 配線はT141結果待ち | |
