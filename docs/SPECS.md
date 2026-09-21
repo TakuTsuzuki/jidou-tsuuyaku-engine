@@ -1023,6 +1023,16 @@ edition差は無い(PRINCIPLES CORE-1)。UI配線は[T142](briefs/T142-pair-rout
 
 ---
 
+## S74. 議事録スタジオ(2026-09-21 owner 裁定)
+
+前提(CORE-0b): EventKit が書き込み可能として公開する既存カレンダーだけを選択肢とし、未選択なら S73 のアプリ所有カレンダーを維持する。
+
+| ID | 仕様 | テスト |
+|---|---|---|
+| S74-2 | **書き込み先カレンダーを選べる**。helper `calendars` は書き込み可能な一覧(`id/title/source/sourceType/allowsContentModifications`)を返す。設定 `calendarTargetId=null` は従来どおりアプリ所有カレンダーを自動作成し、明示 ID は upsert/delete の対象カレンダーと安全弁の両方に使う。無効・書き込み不可 ID は `calendar_unavailable`。UI は「会議をカレンダーに残す」の直下に native select を置き、OFF 中は無効化する | `calendarSync.test.ts` + `settingsStore.test.ts` + `settingsCalendarTarget.test.tsx` + `uiIpcRegistry.test.ts` + `uiCopyCoverage.test.ts` |
+
+---
+
 ## 関連文書
 
 - [PRINCIPLES.md](PRINCIPLES.md) — 不変条件 CORE-0〜CORE-8(実装前に必ず)
