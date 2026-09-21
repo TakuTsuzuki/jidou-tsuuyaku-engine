@@ -42,7 +42,7 @@ vi.mock('electron', () => ({
   }
 }))
 
-import { getHistorySession, listHistory, runHistoryBatch, showHistoryContextMenu } from '../src/main/history'
+import { getHistorySession, listHistory, runHistoryBatch, showHistoryContextMenu, stampOfMeetingId } from '../src/main/history'
 
 let operationSequence = 0
 const operationId = (): string =>
@@ -133,6 +133,12 @@ describe('S35 Phase3 main/history: 両形式の一覧と閲覧', () => {
     expect(data?.segments[0].lang).toBe('zh')
     expect(data?.minutesMd).toContain('フォルダ側議事録')
     expect(data?.health).toEqual({ dropped: 0, seqRegression: false, metaBroken: false, finalization: null })
+  })
+
+  it('S74-4: meetingId から対応する stamp を逆引きし、未知 ID は無視する', () => {
+    makeV2('meeting-20260816-120000')
+    expect(stampOfMeetingId('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee')).toBe('meeting-20260816-120000')
+    expect(stampOfMeetingId('ffffffff-ffff-ffff-ffff-ffffffffffff')).toBeNull()
   })
 
   it('meeting.json破損でもsegments.jsonlから閲覧でき、healthで破損を報告する', () => {

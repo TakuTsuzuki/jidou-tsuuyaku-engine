@@ -30,6 +30,15 @@ import type {
 
 export const LANGUAGE_PREFERENCES_IPC_TIMEOUT_MS = 10_000
 
+// S74-4: 起動引数の deep link は React の effect 購読より先に届き得る。
+// preload で受けて、renderer が購読した時に1度だけ渡す。
+const pendingNoteOpen: unknown[][] = []
+const noteOpenListeners = new Set<(...args: unknown[]) => void>()
+ipcRenderer.on(IPC.M2R.NOTE_OPEN, (_event, ...args: unknown[]) => {
+  if (noteOpenListeners.size === 0) pendingNoteOpen.push(args)
+  else noteOpenListeners.forEach(listener => listener(...args))
+})
+
 function invokeLanguagePreferencesWithTimeout<T>(
   promise: Promise<T>,
   timeoutResult: T
@@ -176,6 +185,11 @@ const api = {
   on: (channel: string, listener: (...args: unknown[]) => void) => {
     const valid = Object.values(IPC.M2R) as string[]
     if (!valid.includes(channel)) throw new Error(`unknown channel: ${channel}`)
+    if (channel === IPC.M2R.NOTE_OPEN) {
+      noteOpenListeners.add(listener)
+      pendingNoteOpen.splice(0).forEach(args => listener(...args))
+      return () => { noteOpenListeners.delete(listener) }
+    }
     const wrapped = (_e: Electron.IpcRendererEvent, ...args: unknown[]): void => listener(...args)
     ipcRenderer.on(channel, wrapped)
     return () => {

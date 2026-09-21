@@ -161,6 +161,20 @@ const list = (dir: string): string[] => {
   }
 }
 
+/** S74-4: deep link の UUID を、実在する meeting.json の stamp にだけ解決する。 */
+export function stampOfMeetingId(meetingId: string): string | null {
+  const sessions = join(app.getPath('userData'), 'sessions')
+  for (const stamp of list(sessions)) {
+    try {
+      const parsed = JSON.parse(readFileSync(join(sessions, stamp, 'meeting.json'), 'utf8')) as { meetingId?: unknown }
+      if (parsed.meetingId === meetingId) return stamp
+    } catch {
+      // 壊れた会議は他の履歴の deep link 解決を止めない。
+    }
+  }
+  return null
+}
+
 /**
  * 履歴一覧+フォルダを返す(新しい順)。壊れたファイル名はスキップ。
  * S35 Phase3: 新形式(sessions/<stamp>/=segments.jsonlの存在で判定)と
