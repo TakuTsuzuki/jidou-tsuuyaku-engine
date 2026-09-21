@@ -951,5 +951,6 @@
   "Linked to “{0}”": "“{0}” से लिंक है",
   "Confirmed": "पुष्ट",
   "Not confirmed": "अपुष्ट",
-  "Calendar writing is off. Turn it on in Settings to keep an event.": "कैलेंडर में लिखना बंद है। किसी ईवेंट को रखने के लिए इसे सेटिंग में चालू करें।"
+  "Calendar writing is off. Turn it on in Settings to keep an event.": "कैलेंडर में लिखना बंद है। किसी ईवेंट को रखने के लिए इसे सेटिंग में चालू करें।",
+  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "मिनट्स स्टूडियो: कार्यवृत्त को कैलेंडर में पुष्ट करें और प्रति संबंधी शब्दावली रखें। हर बैठक के साथ बेहतर होता है।"
 }

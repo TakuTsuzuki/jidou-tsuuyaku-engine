@@ -951,5 +951,6 @@
   "Linked to “{0}”": "Mit „{0}“ verknüpft",
   "Confirmed": "Bestätigt",
   "Not confirmed": "Nicht bestätigt",
-  "Calendar writing is off. Turn it on in Settings to keep an event.": "Das Schreiben in den Kalender ist deaktiviert. Aktivieren Sie es in den Einstellungen, um einen Termin zu behalten."
+  "Calendar writing is off. Turn it on in Settings to keep an event.": "Das Schreiben in den Kalender ist deaktiviert. Aktivieren Sie es in den Einstellungen, um einen Termin zu behalten.",
+  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Protokoll-Studio: Protokolle im Kalender bestätigen und Glossare je Geschäftspartner pflegen. Wird mit jeder Besprechung besser."
 }

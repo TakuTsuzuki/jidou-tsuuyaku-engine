@@ -1,6 +1,6 @@
 {
   "schemaVersion": "JidoTsuyakuPricingPresentation/v2",
-  "policyVersion": "pricing-2026-09-14-owner-13",
+  "policyVersion": "pricing-2026-09-21-owner-14",
   "liveSaleAllowed": false,
   "local": { "allowance": { "kind": "unlimited" }, "hourCapConfigurable": true },
   "boost": {

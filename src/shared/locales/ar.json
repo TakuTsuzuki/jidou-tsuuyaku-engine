@@ -951,5 +951,6 @@
   "Linked to “{0}”": "مرتبط بـ «{0}»",
   "Confirmed": "مؤكد",
   "Not confirmed": "غير مؤكد",
-  "Calendar writing is off. Turn it on in Settings to keep an event.": "الكتابة إلى التقويم متوقفة. فعّلها في الإعدادات للاحتفاظ بحدث."
+  "Calendar writing is off. Turn it on in Settings to keep an event.": "الكتابة إلى التقويم متوقفة. فعّلها في الإعدادات للاحتفاظ بحدث.",
+  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "استوديو المحاضر: ثبّت المحاضر في تقويمك واحتفظ بمسارد لكل جهة. يتحسن مع كل اجتماع."
 }
