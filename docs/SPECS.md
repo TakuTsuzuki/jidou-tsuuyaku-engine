@@ -1023,6 +1023,14 @@ edition差は無い(PRINCIPLES CORE-1)。UI配線は[T142](briefs/T142-pair-rout
 
 ---
 
+## S74. 議事録スタジオ(2026-09-21 owner 裁定)
+
+| ID | 仕様 | テスト |
+|---|---|---|
+| S74-1 | **構造化議事録と確定状態の正本**。停止時は根拠 ID 付きの構造化結果と `NoteRecord` を `sessions/<stamp>/minutes.json` へ tmp+rename で保存し、Markdown は同じ構造の派生描画とする。状態は `generated / editing / confirming / confirmed / linked` の閉じた遷移だけを許し、不正遷移は no-op。累積確定 segment ID・出力言語・粒度・brief が同じ再停止は同一 `inputHash` となり revision を進めない。前提(CORE-0b): `segments.jsonl` が会話の事実の正本なので、`minutes.json` は破損時に警告し null へ縮退できる派生物とする | `minutesRecord.test.ts` + `minutesStore.test.ts` + `detailedMinutesGenerator.test.ts` |
+
+---
+
 ## 関連文書
 
 - [PRINCIPLES.md](PRINCIPLES.md) — 不変条件 CORE-0〜CORE-8(実装前に必ず)
