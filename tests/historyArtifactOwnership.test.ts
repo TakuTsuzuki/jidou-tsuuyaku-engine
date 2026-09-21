@@ -17,6 +17,9 @@ vi.mock('../src/main/pipeline/minutes/MinutesGenerator', () => ({
   MinutesGenerator: class {
     constructor(_llm: unknown, options: { cache?: unknown }) { minutesMock.savedOptions.push(options) }
     generate = minutesMock.generate
+    // S74-1: listen は Markdown と構造化を 1 回で取る。既存の generate モックをそのまま使う
+    generateWithStructure = async (...args: unknown[]) =>
+      ({ markdown: await (minutesMock.generate as (...a: unknown[]) => Promise<string>)(...args), structured: null })
   }
 }))
 
