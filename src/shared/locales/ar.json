@@ -919,5 +919,12 @@
   "Simultaneous interpretation could not start. Try again.": "تعذر بدء الترجمة الفورية المتزامنة. حاول مرة أخرى.",
   "The interpretation audio route could not be prepared, so interpreted speech is not reaching the other party. Check the microphone settings and the virtual microphone.": "تعذر تجهيز مسار صوت الترجمة الفورية، لذا لا يصل الصوت المترجم إلى الطرف الآخر. تحقق من إعدادات الميكروفون والميكروفون الافتراضي.",
   "Another interpreter process is using the virtual microphone, so interpretation cannot start. Quit the other interpreter app.": "عملية ترجمة فورية أخرى تستخدم الميكروفون الافتراضي، لذا تعذر بدء الترجمة الفورية. أغلق تطبيق الترجمة الآخر.",
-  "The virtual microphone driver is outdated, so interpretation cannot start. Update it from Audio Setup.": "برنامج تشغيل الميكروفون الافتراضي قديم، لذا تعذر بدء الترجمة الفورية. حدّثه من إعداد الصوت."
+  "The virtual microphone driver is outdated, so interpretation cannot start. Update it from Audio Setup.": "برنامج تشغيل الميكروفون الافتراضي قديم، لذا تعذر بدء الترجمة الفورية. حدّثه من إعداد الصوت.",
+  "Keep meetings in Calendar": "الاحتفاظ بالاجتماعات في التقويم",
+  "Each time you stop, the meeting time and minutes are written to the \"自動通訳くん\" calendar in macOS Calendar. Existing events are never changed. The entry also reaches accounts your calendar syncs with (iCloud, Google, etc.).": "في كل مرة توقف فيها، تُكتب فترة الاجتماع ومحضره في تقويم «自動通訳くん» داخل تقويم macOS. لا تُغيَّر الأحداث الموجودة أبدًا. يصل الإدخال أيضًا إلى الحسابات التي يتزامن معها تقويمك (iCloud وGoogle وغيرها).",
+  "Calendar access is not allowed. Allow it in System Settings > Privacy & Security > Calendars.": "الوصول إلى التقويم غير مسموح. اسمح به من إعدادات النظام > الخصوصية والأمان > التقويمات.",
+  "Minutes by 自動通訳くん": "محضر من 自動通訳くん",
+  "File": "الملف",
+  "Truncated. See the file for the full text": "مُختصر. راجع الملف للنص الكامل",
+  "Could not write to Calendar: {reason}": "تعذّرت الكتابة في التقويم: {reason}"
 }

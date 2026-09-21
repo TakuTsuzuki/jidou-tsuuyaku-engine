@@ -95,6 +95,8 @@ export function SettingsModal({
   const [openaiKeyDraft, setOpenaiKeyDraft] = useState('')
   const [glossaryText, setGlossaryText] = useState('')
   const [saveState, setSaveState] = useState<SaveState>('idle')
+  /** S73: 直近の許可要求が拒否されたときだけ案内を出す(OS 設定を開く導線) */
+  const [calendarAccessDenied, setCalendarAccessDenied] = useState(false)
   const dialogRef = useRef<HTMLDivElement>(null)
   const navRef = useRef<HTMLElement>(null)
   const titleRef = useRef<HTMLHeadingElement>(null)
@@ -434,6 +436,18 @@ export function SettingsModal({
                     <input type="checkbox" checked={s.screenShareProtection} onChange={(event) => scheduleSave({ screenShareProtection: event.target.checked })} />
                     <span>{t('画面共有への映り込みを抑える', 'Reduce accidental screen sharing')} <small>{t('macOSへキャプチャ除外を要求しますが、共有方法やアプリによっては映る場合があります。共有開始前にプレビューで確認してください。', 'The app asks macOS to exclude this window, but some sharing methods may still capture it. Check the preview before sharing.')}</small></span>
                   </label>
+                  <label className="privacy-toggle calendar-sync-setting">
+                    <input type="checkbox" checked={s.calendarSync} onChange={(event) => {
+                      // S73: ON は OS の許可に紐づける。拒否されたら設定は OFF のまま案内だけ出す
+                      if (!event.target.checked) { setCalendarAccessDenied(false); scheduleSave({ calendarSync: false }); return }
+                      void window.cockpit?.requestCalendarAccess().then((result) => {
+                        setCalendarAccessDenied(!result.granted)
+                        if (result.granted) scheduleSave({ calendarSync: true })
+                      })
+                    }} />
+                    <span>{t('会議をカレンダーに残す', 'Keep meetings in Calendar')} <small>{t('停止のたびに、macOSカレンダーの「自動通訳くん」カレンダーへ会議の時間帯と議事録を書き込みます。既存の予定は変更しません。カレンダーが同期するアカウント(iCloud/Google など)へも届きます。', 'Each time you stop, the meeting time and minutes are written to the "自動通訳くん" calendar in macOS Calendar. Existing events are never changed. The entry also reaches accounts your calendar syncs with (iCloud, Google, etc.).')}</small></span>
+                  </label>
+                  {calendarAccessDenied && <p className="settings-inline-note" data-calendar-access="denied">{t('カレンダーへのアクセスが許可されていません。システム設定 > プライバシーとセキュリティ > カレンダー で許可してください。', 'Calendar access is not allowed. Allow it in System Settings > Privacy & Security > Calendars.')} <button type="button" className="link" onClick={() => void window.cockpit?.openPrivacySettings('calendars')}>{t('権限設定を開く…', 'Open permission settings…')}</button></p>}
                 </section>
               )}
 

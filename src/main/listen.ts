@@ -63,7 +63,8 @@ import { MinutesGenerator } from './pipeline/minutes/MinutesGenerator'
 import { MinutesGenerationCache } from './pipeline/minutes/DetailedMinutesGenerator'
 import { LiveMinutesGenerator } from './pipeline/minutes/LiveMinutesGenerator'
 import { generateMeetingTitle } from './pipeline/minutes/TitleGenerator'
-import { captureHistoryArtifactOwner, setAutoTitle } from './history'
+import { calendarEventOf, captureHistoryArtifactOwner, historyDisplayTitle, setAutoTitle, setCalendarEvent } from './history'
+import { createCalendarHelperRunner, syncMeetingNoteToCalendar } from './calendarSync'
 import { config } from './config'
 import {
   correctSttLang,
@@ -3250,6 +3251,12 @@ export class ListenPipeline {
       sendToWindow(this.win(), IPC.M2R.HISTORY_CHANGED, { stamp })
       return
     }
+    // S73: 予定の時間帯はノートの開始(t0WallMs=S72-2 で再開を跨いで不変)〜この停止。非同期の生成中に
+    // 次の会議が始まっても値が動かないよう、ここで固定する
+    const noteWindow = {
+      startWallMs: this.startedWallMs > 0 ? this.startedWallMs : Date.now(),
+      endWallMs: Date.now()
+    }
     void this.saveAutomaticMinutes(
       userData,
       stamp,
@@ -3258,7 +3265,8 @@ export class ListenPipeline {
       myLang,
       minutesDetail,
       sessionDir,
-      finalization
+      finalization,
+      noteWindow
     )
   }
 
@@ -3270,7 +3278,8 @@ export class ListenPipeline {
     myLang: Lang,
     minutesDetail: MinutesDetail,
     sessionDir: string | null,
-    finalization: MeetingFinalizationOutcome
+    finalization: MeetingFinalizationOutcome,
+    noteWindow: { startWallMs: number; endWallMs: number }
   ): Promise<void> {
     const cache = this.minutesCache // Capture before naming awaits or a new meeting starts.
     const canSave = captureHistoryArtifactOwner(stamp)
@@ -3303,6 +3312,41 @@ export class ListenPipeline {
       this.sendStatus({ message: `議事録の自動保存に失敗: ${(err as Error).message}` })
     }
     sendToWindow(this.win(), IPC.M2R.HISTORY_CHANGED, { stamp })
+    void this.syncNoteToCalendar(stamp, minutes, sessionDir, noteWindow)
+  }
+
+  /**
+   * S73: 停止のたびに確定した議事録を macOS カレンダーの「自動通訳くん」カレンダーへ予定として残す。
+   * 設定 OFF(既定)なら何もしない。停止処理を待たせず、失敗は 1 行の通知に有界化する。
+   */
+  private async syncNoteToCalendar(
+    stamp: string,
+    minutes: string,
+    sessionDir: string | null,
+    noteWindow: { startWallMs: number; endWallMs: number }
+  ): Promise<void> {
+    const settings = loadSettings({ deferOpenAiCredential: true })
+    if (!settings.calendarSync) return
+    const language = resolveUiLanguage(settings.uiLanguage, app.getLocale())
+    try {
+      await syncMeetingNoteToCalendar(
+        {
+          stamp,
+          historyTitle: historyDisplayTitle(stamp, language),
+          startMs: noteWindow.startWallMs,
+          endMs: noteWindow.endWallMs,
+          minutes,
+          minutesPath: sessionDir ? join(sessionDir, 'minutes.md') : null,
+          language
+        },
+        { run: createCalendarHelperRunner(), eventIdOf: calendarEventOf, setEventId: setCalendarEvent }
+      )
+    } catch (err) {
+      this.sendStatus({
+        message: uiText(language, 'カレンダーへの書き込みに失敗: {reason}', 'Could not write to Calendar: {reason}',
+          { reason: (err as Error).message })
+      })
+    }
   }
 
   /** S31-4: 会議の内容から短い件名を作ってhistory-metaへ保存する(手動リネーム済みは触らない) */

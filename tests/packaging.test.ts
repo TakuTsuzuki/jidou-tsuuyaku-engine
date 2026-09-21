@@ -452,10 +452,11 @@ exit 0
     try {
       mkdirSync(join(disposable, 'scripts'), { recursive: true })
       mkdirSync(join(disposable, 'vendor/bin'), { recursive: true })
-      // S62-4/S64: Swift 11ヘルパー+WebRTC AEC3 helperを系譜ごと検査する。
+      // S62-4/S64/S73: Swift 12ヘルパー+WebRTC AEC3 helperを系譜ごと検査する。
       const lineageHelpers = [
         'ninjamic-diagnostics', 'audio-play', 'audio-feed', 'audio-tap', 'audio-record',
-        'fn-listener', 'audio-setup', 'stt-apple', 'llm-apple', 'translate-apple', 'tts-apple'
+        'fn-listener', 'audio-setup', 'stt-apple', 'llm-apple', 'translate-apple', 'tts-apple',
+        'calendar-apple'
       ]
       const lineageFiles = ['scripts/build-native-lib.mjs', ...lineageHelpers.flatMap((id) => [
         `scripts/${id}.swift`, `scripts/build-native-${id}.mjs`,

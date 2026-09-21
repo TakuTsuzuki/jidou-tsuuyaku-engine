@@ -919,5 +919,12 @@
   "Simultaneous interpretation could not start. Try again.": "समकालिक व्याख्या शुरू नहीं हो सकी। फिर से प्रयास करें।",
   "The interpretation audio route could not be prepared, so interpreted speech is not reaching the other party. Check the microphone settings and the virtual microphone.": "व्याख्या के ऑडियो पथ को तैयार नहीं किया जा सका, इसलिए व्याख्या की आवाज़ सामने वाले तक नहीं पहुँच रही है। माइक्रोफ़ोन सेटिंग्स और वर्चुअल माइक्रोफ़ोन जाँचें।",
   "Another interpreter process is using the virtual microphone, so interpretation cannot start. Quit the other interpreter app.": "एक अन्य व्याख्या प्रक्रिया वर्चुअल माइक्रोफ़ोन का उपयोग कर रही है, इसलिए व्याख्या शुरू नहीं हो सकती। दूसरे व्याख्या ऐप को बंद करें।",
-  "The virtual microphone driver is outdated, so interpretation cannot start. Update it from Audio Setup.": "वर्चुअल माइक्रोफ़ोन ड्राइवर पुराना है, इसलिए व्याख्या शुरू नहीं हो सकती। ऑडियो सेटअप से इसे अपडेट करें।"
+  "The virtual microphone driver is outdated, so interpretation cannot start. Update it from Audio Setup.": "वर्चुअल माइक्रोफ़ोन ड्राइवर पुराना है, इसलिए व्याख्या शुरू नहीं हो सकती। ऑडियो सेटअप से इसे अपडेट करें।",
+  "Keep meetings in Calendar": "बैठकों को कैलेंडर में रखें",
+  "Each time you stop, the meeting time and minutes are written to the \"自動通訳くん\" calendar in macOS Calendar. Existing events are never changed. The entry also reaches accounts your calendar syncs with (iCloud, Google, etc.).": "हर बार रोकने पर बैठक का समय और कार्यवृत्त macOS कैलेंडर के “自動通訳くん” कैलेंडर में लिखे जाते हैं। मौजूदा इवेंट कभी नहीं बदले जाते। यह प्रविष्टि उन खातों तक भी पहुँचती है जिनसे आपका कैलेंडर सिंक होता है (iCloud, Google आदि)।",
+  "Calendar access is not allowed. Allow it in System Settings > Privacy & Security > Calendars.": "कैलेंडर एक्सेस की अनुमति नहीं है। सिस्टम सेटिंग्स > गोपनीयता और सुरक्षा > कैलेंडर में अनुमति दें।",
+  "Minutes by 自動通訳くん": "自動通訳くん द्वारा कार्यवृत्त",
+  "File": "फ़ाइल",
+  "Truncated. See the file for the full text": "छोटा किया गया। पूरा पाठ फ़ाइल में देखें",
+  "Could not write to Calendar: {reason}": "कैलेंडर में नहीं लिखा जा सका: {reason}"
 }

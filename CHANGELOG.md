@@ -20,4 +20,8 @@ updated: 2026-08-25
 
 今後のreleaseは、検証済みのrelease evidenceとともにこのsectionから記録します。
 
+### Added
+- 会議ノートを macOS カレンダーの「自動通訳くん」カレンダーへ予定として残す(S73 / R28。設定で有効化、既定OFF)。
+  既存の予定は変更せず、同じ時間帯の予定からは題名だけを借りる。
+
 Copyright (c) 2026 Taku Tsuzuki. All rights reserved.

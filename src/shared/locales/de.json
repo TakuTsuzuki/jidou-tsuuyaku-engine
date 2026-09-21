@@ -919,5 +919,12 @@
   "Simultaneous interpretation could not start. Try again.": "Die Simultanverdolmetschung konnte nicht starten. Versuchen Sie es erneut.",
   "The interpretation audio route could not be prepared, so interpreted speech is not reaching the other party. Check the microphone settings and the virtual microphone.": "Der Audiopfad für die Verdolmetschung konnte nicht vorbereitet werden, daher erreicht die gedolmetschte Stimme das Gegenüber nicht. Prüfen Sie die Mikrofoneinstellungen und das virtuelle Mikrofon.",
   "Another interpreter process is using the virtual microphone, so interpretation cannot start. Quit the other interpreter app.": "Ein anderer Dolmetschprozess nutzt das virtuelle Mikrofon, daher kann die Verdolmetschung nicht starten. Beenden Sie die andere Dolmetsch-App.",
-  "The virtual microphone driver is outdated, so interpretation cannot start. Update it from Audio Setup.": "Der Treiber des virtuellen Mikrofons ist veraltet, daher kann die Verdolmetschung nicht starten. Aktualisieren Sie ihn über die Audio-Einrichtung."
+  "The virtual microphone driver is outdated, so interpretation cannot start. Update it from Audio Setup.": "Der Treiber des virtuellen Mikrofons ist veraltet, daher kann die Verdolmetschung nicht starten. Aktualisieren Sie ihn über die Audio-Einrichtung.",
+  "Keep meetings in Calendar": "Besprechungen im Kalender behalten",
+  "Each time you stop, the meeting time and minutes are written to the \"自動通訳くん\" calendar in macOS Calendar. Existing events are never changed. The entry also reaches accounts your calendar syncs with (iCloud, Google, etc.).": "Bei jedem Stopp werden Zeitraum und Protokoll der Besprechung in den Kalender „自動通訳くん“ des macOS-Kalenders geschrieben. Bestehende Termine werden nie verändert. Der Eintrag gelangt auch in Konten, mit denen Ihr Kalender synchronisiert (iCloud, Google usw.).",
+  "Calendar access is not allowed. Allow it in System Settings > Privacy & Security > Calendars.": "Kalenderzugriff ist nicht erlaubt. Erlauben Sie ihn unter Systemeinstellungen > Datenschutz & Sicherheit > Kalender.",
+  "Minutes by 自動通訳くん": "Protokoll von 自動通訳くん",
+  "File": "Datei",
+  "Truncated. See the file for the full text": "Gekürzt. Vollständiger Text in der Datei",
+  "Could not write to Calendar: {reason}": "Kalender konnte nicht beschrieben werden: {reason}"
 }

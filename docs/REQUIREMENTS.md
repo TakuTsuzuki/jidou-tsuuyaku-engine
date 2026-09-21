@@ -229,6 +229,18 @@ exact 12 / `SELECTABLE_LANGUAGE_IDS`から生成し、初回起動時だけmacOS
 | R27-7 | 本要求は一般的な顧客・第三者音声の恒久保存権限に拡張しない。runnerは専用loopback portと自分が起動したPIDだけを所有し、動作中のアプリ、会議、音声再生、production、paymentへ作用しない |
 | R27-8 | 本要求は一般的な顧客・第三者音声の恒久保存権限に拡張しない。runnerは専用loopback portと自分が起動したPIDだけを所有し、動作中のアプリ、会議、音声再生、production、paymentへ作用しない。rawとSTT/翻訳本文は標準出力、ログ、証跡に出さない |
 
+## R28: 会議ノートをカレンダーから辿れる(2026-09-21 owner企画)
+
+議事録は保存されるだけでは探せない。「あの会話はいつ・どこでやったか」はカレンダーの時間軸と予定名で辿るのが自然なので、
+会議ノートをカレンダーの予定として残す。設計と決定の前提は[design/CALENDAR-SYNC-2026-09-21.md](design/CALENDAR-SYNC-2026-09-21.md)、挙動は[SPECS S73](SPECS.md)。
+
+| ID | 要求 |
+|---|---|
+| R28-1 | 停止のたびに、会議の時間帯・題名・議事録本文・議事録ファイルへのリンクを macOS カレンダーの予定として残す。macOS にアカウント登録済みのカレンダー(iCloud/Google/Exchange)へはそのカレンダーの同期に乗る。同じノートの再停止は同じ予定を更新し、予定を増やさない |
+| R28-2 | 書き込み先はアプリ所有のカレンダーに限り、利用者や他者の既存予定を変更しない。同じ時間帯の既存予定からは題名だけを借り、検索で並ぶようにする |
+| R28-3 | 既定は無効。有効化は利用者の操作で行い、その操作に OS の許可要求を紐づける。許可がない・書き込みに失敗しても、会議・保存・履歴は影響を受けず、通知 1 行に留める |
+| R28-4 | 履歴から会議を削除したら、その会議の予定も片付ける |
+
 ## V: セルフチェック機構(受け入れテスト)
 
 「直した」と報告する前に、**仮想エージェントで R1〜R9 を自動検証**する。
@@ -252,6 +264,8 @@ exact 12 / `SELECTABLE_LANGUAGE_IDS`から生成し、初回起動時だけmacOS
 | V15 | R10/R26 | **Language Settings V2完了gate**: plan §1.6の`LE2E-01`〜`19`（`07b`含む20行）すべてにcommitとenv dump付き証拠を要求する。実provider指定行のfixtures/mockでのpass、assertion/artifactの欠落、`blocked_external`をcompleteとする報告を機械的に拒否する。TCC拒否/再許可、実cloudのnetwork切断/復帰、preferences raceを含む | `languageV2Phase8Evidence.test.ts` + `languageV2IpcCleanup.test.ts` + `languagePreferencesRace.test.ts` + `npm run test:e2e:language-v2` |
 
 | V17 | R27 | 公開層は`npm run test:corpus:synthetic`でsilent-near-end/double-talkの判定機構と20ms/50ms完全性を検査する。OWNER端末は`npm run gate:local-corpus`で実AEC/実Apple SpeechAnalyzer/実translation helperを通し、manifest hash、contentless metrics/digest、finalization lag、自分レーン漏れ0、全scenario `PASS`、process leak 0を必須とする(証跡=`test-results/local-corpus/`) |
+
+| V18 | R28 | `tests/calendarEntry.test.ts`+`tests/calendarSync.test.ts`で時間帯・一致・題名・本文・冪等 upsert・失敗の有界化・設定既定を検査する。実カレンダーへの書き込み・検索一致・再開更新・削除連動は owner 実機で[design §7](design/CALENDAR-SYNC-2026-09-21.md)の手順を通す |
 
 - 実行形態: `npm run test:e2e`(ヘッドレス。Electron+実オーディオデバイスを使用)
 - 運用規約: **V1〜V5がすべて✅になるまで「修正完了」とユーザーに報告しない**。

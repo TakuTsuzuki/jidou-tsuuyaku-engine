@@ -1,0 +1,137 @@
+import type { UiLanguage } from './types'
+import { uiText } from './uiLanguage'
+
+/**
+ * S73: 会議ノート → カレンダー予定の**方針**(純関数)。
+ *
+ * 前提(CORE-0b):
+ * - 書き込み先はアプリ所有カレンダー(CALENDAR_TITLE)だけ。既存の予定は変更しない
+ *   (招待された予定の変更は主催者・他参加者へ同期し得る=秘密漏洩の上限が書けない)。
+ *   一致した既存予定からは**題名だけ**借りる。誤一致の損失は題名の取り違えに有界。
+ * - Calendar.app の検索は予定の題名・メモ本文に一致する。議事録本文をメモへ入れるのは
+ *   「あの会話はいつだったか」を検索で当てるため。上限は同期先(iCloud/Google)への
+ *   負荷と表示の都合で有界にする。
+ * - helper(calendar-apple)は事実の読み書きだけを持ち、題名・本文の決め方はここに閉じる。
+ */
+
+/** アプリ所有カレンダーの題名。利用者の他カレンダーと衝突しない固有名 */
+export const CALENDAR_TITLE = '自動通訳くん'
+
+/** メモ本文の上限(書記素単位ではなく UTF-16 長。同期先の制限より十分小さい) */
+export const CALENDAR_NOTES_MAX_CHARS = 8_000
+
+/** 会議が短くても予定として見える最小の長さ */
+export const CALENDAR_MIN_DURATION_MS = 60_000
+
+/** 既存予定を「同じ会議」とみなす重なり(短い方の長さに対する比) */
+export const CALENDAR_MATCH_MIN_OVERLAP = 0.5
+
+export interface OverlappingCalendarEvent {
+  title: string
+  startMs: number
+  endMs: number
+  calendar: string
+  allDay?: boolean
+}
+
+export interface CalendarEntry {
+  title: string
+  startMs: number
+  endMs: number
+  notes: string
+  /** 会議フォルダの議事録ファイル。Calendar.app から直接開ける */
+  url: string | null
+}
+
+export interface CalendarEntryInput {
+  /** 履歴の表示名(手動リネーム or 自動命名 or 日時タイトル) */
+  historyTitle: string
+  startMs: number
+  endMs: number
+  /** 保存済み議事録 Markdown(自動保存と同じ本文) */
+  minutes: string
+  /** `sessions/<stamp>/minutes.md` の絶対パス(null なら URL なし) */
+  minutesPath: string | null
+  /** 会議の時間帯に重なる他カレンダーの予定 */
+  overlapping: readonly OverlappingCalendarEvent[]
+  language: UiLanguage
+}
+
+/** 終了が開始以前・極端に短い会議でも予定として成立する時間帯へ整える */
+export function calendarWindow(startMs: number, endMs: number): { startMs: number; endMs: number } {
+  const start = Math.round(startMs)
+  const end = Math.max(Math.round(endMs), start + CALENDAR_MIN_DURATION_MS)
+  return { startMs: start, endMs: end }
+}
+
+/**
+ * 会議の時間帯と最も重なる既存予定。終日予定は「その日の枠」であって会議ではないので除外する。
+ * 重なりが短い方の長さの半分に満たないものは同じ会議とみなさない。
+ */
+export function pickMatchingEvent(
+  meeting: { startMs: number; endMs: number },
+  events: readonly OverlappingCalendarEvent[],
+  minOverlap = CALENDAR_MATCH_MIN_OVERLAP
+): OverlappingCalendarEvent | null {
+  let best: { event: OverlappingCalendarEvent; overlap: number } | null = null
+  for (const event of events) {
+    if (event.allDay) continue
+    if (!event.title.trim()) continue
+    const overlap = Math.min(meeting.endMs, event.endMs) - Math.max(meeting.startMs, event.startMs)
+    if (overlap <= 0) continue
+    const shorter = Math.min(meeting.endMs - meeting.startMs, event.endMs - event.startMs)
+    if (shorter <= 0 || overlap / shorter < minOverlap) continue
+    if (!best || overlap > best.overlap) best = { event, overlap }
+  }
+  return best?.event ?? null
+}
+
+/** 予定の題名。一致した予定があればその題名を借りる(検索で元の予定と並ぶ)。先頭の印で自分の予定と分かる */
+export function companionTitle(historyTitle: string, matched: OverlappingCalendarEvent | null): string {
+  const base = (matched?.title ?? historyTitle).trim() || historyTitle.trim()
+  return `📝 ${base}`
+}
+
+/** 本文の切り詰め(UTF-16 サロゲートを割らない) */
+export function truncateNotes(text: string, maxChars = CALENDAR_NOTES_MAX_CHARS): { text: string; truncated: boolean } {
+  if (text.length <= maxChars) return { text, truncated: false }
+  let cut = maxChars
+  const code = text.charCodeAt(cut - 1)
+  if (code >= 0xd800 && code <= 0xdbff) cut -= 1
+  return { text: text.slice(0, cut).trimEnd(), truncated: true }
+}
+
+export function composeCalendarNotes(
+  minutes: string,
+  minutesPath: string | null,
+  language: UiLanguage,
+  maxChars = CALENDAR_NOTES_MAX_CHARS
+): string {
+  const header = uiText(language, '自動通訳くんの議事録', 'Minutes by 自動通訳くん')
+  const footerLines: string[] = []
+  if (minutesPath) footerLines.push(`${uiText(language, 'ファイル', 'File')}: ${minutesPath}`)
+  const footer = footerLines.length > 0 ? `\n\n---\n${footerLines.join('\n')}` : ''
+  const budget = Math.max(0, maxChars - header.length - footer.length - 8)
+  const body = truncateNotes(minutes.trim(), budget)
+  const omitted = body.truncated ? `\n…\n(${uiText(language, '以降は省略。全文はファイルを参照', 'Truncated. See the file for the full text')})` : ''
+  return `${header}\n\n${body.text}${omitted}${footer}`
+}
+
+export function fileUrl(path: string | null): string | null {
+  if (!path) return null
+  if (!path.startsWith('/')) return null
+  return `file://${encodeURI(path)}`
+}
+
+/** ノート 1 件 → 予定 1 件。helper へ渡す形へ畳む */
+export function buildCalendarEntry(input: CalendarEntryInput): CalendarEntry {
+  const window = calendarWindow(input.startMs, input.endMs)
+  const matched = pickMatchingEvent(window, input.overlapping)
+  return {
+    title: companionTitle(input.historyTitle, matched),
+    startMs: window.startMs,
+    endMs: window.endMs,
+    notes: composeCalendarNotes(input.minutes, input.minutesPath, input.language),
+    url: fileUrl(input.minutesPath)
+  }
+}

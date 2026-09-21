@@ -40,6 +40,7 @@ import {
 } from '../history'
 import { attachTextContextMenu, showHeaderMenu, showPaneMenu } from '../headerMenu'
 import { migrateMeetingTitles } from '../autoTitleMigration'
+import { createCalendarHelperRunner, requestCalendarAccess } from '../calendarSync'
 import { getCloudHealth } from '../cloudHealth'
 import {
   loadSettings,
@@ -915,9 +916,20 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
     settingsMutationChain = result.then(() => undefined, () => undefined)
     return result
   })
-  ipcMain.handle(IPC.R2M.OPEN_PRIVACY_SETTINGS, () =>
-    openExternalUrl('x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent')
+  ipcMain.handle(IPC.R2M.OPEN_PRIVACY_SETTINGS, (_e, pane?: unknown) =>
+    openExternalUrl(pane === 'calendars'
+      ? 'x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars'
+      : 'x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent')
   )
+  // S73: 許可要求は設定 ON の操作に紐づく(停止時に初めてダイアログを出さない)
+  ipcMain.handle(IPC.R2M.CALENDAR_REQUEST_ACCESS, async () => {
+    try {
+      return await requestCalendarAccess(createCalendarHelperRunner())
+    } catch (error) {
+      console.warn(`[calendar] access request failed: ${(error as Error).message}`)
+      return { granted: false, authorization: 'unknown' }
+    }
+  })
   ipcMain.handle(IPC.R2M.SETUP_RUN, runAudioSetup)
   // S6-7(S33-4b): 自己診断はmainがネイティブ再生+ネイティブ取込のループバックで行う
   ipcMain.handle(IPC.R2M.SETUP_DIAG, () => runSetupDiagnostics())

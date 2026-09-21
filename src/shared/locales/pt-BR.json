@@ -919,5 +919,12 @@
   "Simultaneous interpretation could not start. Try again.": "A interpretação simultânea não pôde começar. Tente novamente.",
   "The interpretation audio route could not be prepared, so interpreted speech is not reaching the other party. Check the microphone settings and the virtual microphone.": "Não foi possível preparar o caminho de áudio da interpretação, então a voz interpretada não está chegando ao interlocutor. Verifique as configurações do microfone e o microfone virtual.",
   "Another interpreter process is using the virtual microphone, so interpretation cannot start. Quit the other interpreter app.": "Outro processo de interpretação está usando o microfone virtual, então a interpretação não pode começar. Feche o outro app de interpretação.",
-  "The virtual microphone driver is outdated, so interpretation cannot start. Update it from Audio Setup.": "O driver do microfone virtual está desatualizado, então a interpretação não pode começar. Atualize-o na configuração de áudio."
+  "The virtual microphone driver is outdated, so interpretation cannot start. Update it from Audio Setup.": "O driver do microfone virtual está desatualizado, então a interpretação não pode começar. Atualize-o na configuração de áudio.",
+  "Keep meetings in Calendar": "Manter reuniões no Calendário",
+  "Each time you stop, the meeting time and minutes are written to the \"自動通訳くん\" calendar in macOS Calendar. Existing events are never changed. The entry also reaches accounts your calendar syncs with (iCloud, Google, etc.).": "Cada vez que você para, o horário da reunião e a ata são gravados no calendário “自動通訳くん” do Calendário do macOS. Eventos existentes nunca são alterados. A entrada também chega às contas com que seu calendário sincroniza (iCloud, Google etc.).",
+  "Calendar access is not allowed. Allow it in System Settings > Privacy & Security > Calendars.": "O acesso ao calendário não está permitido. Permita em Ajustes do Sistema > Privacidade e Segurança > Calendários.",
+  "Minutes by 自動通訳くん": "Ata por 自動通訳くん",
+  "File": "Arquivo",
+  "Truncated. See the file for the full text": "Truncado. Veja o arquivo para o texto completo",
+  "Could not write to Calendar: {reason}": "Não foi possível gravar no Calendário: {reason}"
 }

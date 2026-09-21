@@ -51,6 +51,8 @@ export const IPC = {
     MINUTES_REFRESH: 'minutes:refresh',
     /** 議事録保存先フォルダの選択ダイアログ */
     MINUTES_CHOOSE_FOLDER: 'minutes:choose-folder',
+    /** S73: カレンダー連携の ON に紐づけて OS のカレンダー許可を求める。戻り: CalendarAccessResult */
+    CALENDAR_REQUEST_ACCESS: 'calendar:request-access',
     /** S26: 会議履歴の一覧(userData走査+フォルダ)。戻り: HistoryListData */
     HISTORY_LIST: 'history:list',
     /** S26: 1セッションの閲覧データ取得。payload: stamp、戻り: HistorySessionData | null */

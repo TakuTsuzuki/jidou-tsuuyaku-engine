@@ -919,5 +919,12 @@
   "Simultaneous interpretation could not start. Try again.": "동시통역을 시작하지 못했습니다. 다시 시도하세요.",
   "The interpretation audio route could not be prepared, so interpreted speech is not reaching the other party. Check the microphone settings and the virtual microphone.": "통역용 오디오 경로를 준비하지 못해 통역 음성이 상대방에게 전달되지 않습니다. 마이크 설정과 가상 마이크를 확인하세요.",
   "Another interpreter process is using the virtual microphone, so interpretation cannot start. Quit the other interpreter app.": "다른 통역 프로세스가 가상 마이크를 사용 중이어서 통역을 시작할 수 없습니다. 다른 통역 앱을 종료하세요.",
-  "The virtual microphone driver is outdated, so interpretation cannot start. Update it from Audio Setup.": "가상 마이크 드라이버가 오래되어 통역을 시작할 수 없습니다. 오디오 설정에서 업데이트하세요."
+  "The virtual microphone driver is outdated, so interpretation cannot start. Update it from Audio Setup.": "가상 마이크 드라이버가 오래되어 통역을 시작할 수 없습니다. 오디오 설정에서 업데이트하세요.",
+  "Keep meetings in Calendar": "회의를 캘린더에 남기기",
+  "Each time you stop, the meeting time and minutes are written to the \"自動通訳くん\" calendar in macOS Calendar. Existing events are never changed. The entry also reaches accounts your calendar syncs with (iCloud, Google, etc.).": "정지할 때마다 회의 시간대와 회의록을 macOS 캘린더의 “自動通訳くん” 캘린더에 기록합니다. 기존 일정은 변경하지 않습니다. 캘린더가 동기화하는 계정(iCloud, Google 등)에도 전달됩니다.",
+  "Calendar access is not allowed. Allow it in System Settings > Privacy & Security > Calendars.": "캘린더 접근이 허용되지 않았습니다. 시스템 설정 > 개인정보 보호 및 보안 > 캘린더에서 허용하세요.",
+  "Minutes by 自動通訳くん": "自動通訳くん 회의록",
+  "File": "파일",
+  "Truncated. See the file for the full text": "이하 생략. 전문은 파일을 참조하세요",
+  "Could not write to Calendar: {reason}": "캘린더에 쓰지 못했습니다: {reason}"
 }

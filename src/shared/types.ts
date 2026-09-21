@@ -174,6 +174,8 @@ export interface UserSettings {
   meetingBrief: MeetingBrief
   /** S22-2: OSへ画面キャプチャ抑制を要求するbest-effort設定。プライバシー境界ではない。 */
   screenShareProtection: boolean
+  /** S73: 停止のたびに会議の時間帯と議事録を macOS カレンダーの「自動通訳くん」カレンダーへ残す。既定OFF(端末外へ同期し得る) */
+  calendarSync: boolean
   /** S60-6: show a reminder in the screen corner while meeting capture is active. */
   showMeetingIndicator: boolean
   /** 初回はtrue。明示的に省略した利用者だけ、次回からBoostを直接切り替える。 */
@@ -193,6 +195,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   minutesFolder: '',
   meetingBrief: { agenda: '', participants: '', myRole: '', glossary: [] },
   screenShareProtection: true,
+  calendarSync: false,
   showMeetingIndicator: true,
   confirmBeforeBoost: true,
   uiLanguage: 'system',
@@ -214,6 +217,7 @@ const USER_SETTINGS_KEY_PRESENCE: Record<keyof UserSettings, true> = {
   minutesFolder: true,
   meetingBrief: true,
   screenShareProtection: true,
+  calendarSync: true,
   showMeetingIndicator: true,
   confirmBeforeBoost: true,
   uiLanguage: true,

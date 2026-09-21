@@ -20,7 +20,8 @@
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist",
       "extendInfo": {
-        "NSSpeechRecognitionUsageDescription": "会議音声を端末上でリアルタイム文字起こしするため、音声認識を使用します。"
+        "NSSpeechRecognitionUsageDescription": "会議音声を端末上でリアルタイム文字起こしするため、音声認識を使用します。",
+        "NSCalendarsFullAccessUsageDescription": "会議の時間帯と議事録を「自動通訳くん」カレンダーの予定として残すため、カレンダーへのアクセスを使用します。既存の予定は変更しません。"
       }
     },
     "extraResources": [

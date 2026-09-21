@@ -919,5 +919,12 @@
   "Simultaneous interpretation could not start. Try again.": "Không thể bắt đầu phiên dịch đồng thời. Hãy thử lại.",
   "The interpretation audio route could not be prepared, so interpreted speech is not reaching the other party. Check the microphone settings and the virtual microphone.": "Không chuẩn bị được đường âm thanh phiên dịch nên giọng phiên dịch không đến được đối phương. Hãy kiểm tra cài đặt micrô và micrô ảo.",
   "Another interpreter process is using the virtual microphone, so interpretation cannot start. Quit the other interpreter app.": "Một tiến trình phiên dịch khác đang dùng micrô ảo nên không thể bắt đầu phiên dịch. Hãy thoát ứng dụng phiên dịch kia.",
-  "The virtual microphone driver is outdated, so interpretation cannot start. Update it from Audio Setup.": "Trình điều khiển micrô ảo đã cũ nên không thể bắt đầu phiên dịch. Hãy cập nhật từ Thiết lập âm thanh."
+  "The virtual microphone driver is outdated, so interpretation cannot start. Update it from Audio Setup.": "Trình điều khiển micrô ảo đã cũ nên không thể bắt đầu phiên dịch. Hãy cập nhật từ Thiết lập âm thanh.",
+  "Keep meetings in Calendar": "Lưu cuộc họp vào Lịch",
+  "Each time you stop, the meeting time and minutes are written to the \"自動通訳くん\" calendar in macOS Calendar. Existing events are never changed. The entry also reaches accounts your calendar syncs with (iCloud, Google, etc.).": "Mỗi lần dừng, khung giờ cuộc họp và biên bản được ghi vào lịch “自動通訳くん” trong Lịch macOS. Các sự kiện hiện có không bao giờ bị thay đổi. Mục này cũng được đồng bộ tới các tài khoản mà lịch của bạn kết nối (iCloud, Google, v.v.).",
+  "Calendar access is not allowed. Allow it in System Settings > Privacy & Security > Calendars.": "Chưa cho phép truy cập Lịch. Hãy cho phép trong Cài đặt Hệ thống > Quyền riêng tư & Bảo mật > Lịch.",
+  "Minutes by 自動通訳くん": "Biên bản bởi 自動通訳くん",
+  "File": "Tệp",
+  "Truncated. See the file for the full text": "Đã rút gọn. Xem tệp để đọc toàn văn",
+  "Could not write to Calendar: {reason}": "Không thể ghi vào Lịch: {reason}"
 }

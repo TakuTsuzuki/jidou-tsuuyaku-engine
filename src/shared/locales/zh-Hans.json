@@ -919,5 +919,12 @@
   "Simultaneous interpretation could not start. Try again.": "同声传译无法开始。请重试。",
   "The interpretation audio route could not be prepared, so interpreted speech is not reaching the other party. Check the microphone settings and the virtual microphone.": "无法准备口译音频路径，口译语音未送达对方。请检查麦克风设置和虚拟麦克风。",
   "Another interpreter process is using the virtual microphone, so interpretation cannot start. Quit the other interpreter app.": "另一个口译进程正在使用虚拟麦克风，无法开始口译。请退出其他口译应用。",
-  "The virtual microphone driver is outdated, so interpretation cannot start. Update it from Audio Setup.": "虚拟麦克风驱动程序已过时，无法开始口译。请在音频设置中更新。"
+  "The virtual microphone driver is outdated, so interpretation cannot start. Update it from Audio Setup.": "虚拟麦克风驱动程序已过时，无法开始口译。请在音频设置中更新。",
+  "Keep meetings in Calendar": "将会议保留到日历",
+  "Each time you stop, the meeting time and minutes are written to the \"自動通訳くん\" calendar in macOS Calendar. Existing events are never changed. The entry also reaches accounts your calendar syncs with (iCloud, Google, etc.).": "每次停止时，会议时段和会议纪要会写入 macOS 日历中的“自動通訳くん”日历。现有日程不会被更改。该条目也会同步到日历关联的账户（iCloud、Google 等）。",
+  "Calendar access is not allowed. Allow it in System Settings > Privacy & Security > Calendars.": "未允许访问日历。请在“系统设置 > 隐私与安全性 > 日历”中允许。",
+  "Minutes by 自動通訳くん": "自動通訳くん 会议纪要",
+  "File": "文件",
+  "Truncated. See the file for the full text": "已截断。全文请查看文件",
+  "Could not write to Calendar: {reason}": "无法写入日历：{reason}"
 }

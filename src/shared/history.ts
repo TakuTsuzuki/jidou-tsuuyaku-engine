@@ -73,7 +73,13 @@ export interface HistoryMeta {
    * S31-4: `autoTitle`=この表示名は自動命名で付けたもの。手動リネームと区別できないと、
    * 命名ロジックを直しても「ユーザーが付けた名前かもしれない」ため作り直せない
    */
-  sessions: Record<string, { title?: string; folderId?: string; autoTitle?: boolean }>
+  sessions: Record<string, {
+    title?: string
+    folderId?: string
+    autoTitle?: boolean
+    /** S73: アプリ所有カレンダーに作った予定の ID。再停止で同じ予定を更新し、削除で片付ける */
+    calendarEventId?: string
+  }>
   /**
    * S31-4: 既存会議への自動命名を一括実行した時刻(ISO)。**一度きりの移行処理**の
    * 完了印で、以後の会議は生成のたびに命名されるためこの一括処理は走らせない
@@ -127,6 +133,12 @@ export function metaRenameSession(meta: HistoryMeta, stamp: string, title: strin
     ...meta,
     sessions: { ...meta.sessions, [stamp]: { ...prev, title: title.trim() || undefined } }
   }
+}
+
+/** S73: カレンダー予定 ID の保存(表示名・フォルダは触らない) */
+export function metaSetCalendarEvent(meta: HistoryMeta, stamp: string, eventId: string): HistoryMeta {
+  const prev = meta.sessions[stamp] ?? {}
+  return { ...meta, sessions: { ...meta.sessions, [stamp]: { ...prev, calendarEventId: eventId } } }
 }
 
 /** 会議削除時のメタ掃除 */

@@ -171,6 +171,12 @@ export const config = {
     /** S30-17: 無操作で常駐プロセスを畳む(FM・翻訳と同じ作法) */
     idleShutdownMs: 90_000
   },
+  /** S73: macOS カレンダー(EventKit)。1 コマンド = 1 短命プロセス。許可ダイアログ待ちを含むので長め */
+  appleCalendar: {
+    helperSrc: join(projectRoot, 'scripts/calendar-apple.swift'),
+    helperBin: join(projectRoot, 'vendor/bin/calendar-apple'),
+    timeoutMs: 120_000
+  },
   diarize: {
     enabled: true,
     modelPath: join(projectRoot, 'data/models/speaker/eres2netv2_zh.onnx'),

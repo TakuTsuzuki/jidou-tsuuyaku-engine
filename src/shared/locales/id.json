@@ -919,5 +919,12 @@
   "Simultaneous interpretation could not start. Try again.": "Interpretasi simultan tidak dapat dimulai. Coba lagi.",
   "The interpretation audio route could not be prepared, so interpreted speech is not reaching the other party. Check the microphone settings and the virtual microphone.": "Jalur audio interpretasi tidak dapat disiapkan, sehingga suara interpretasi tidak sampai ke lawan bicara. Periksa pengaturan mikrofon dan mikrofon virtual.",
   "Another interpreter process is using the virtual microphone, so interpretation cannot start. Quit the other interpreter app.": "Proses interpretasi lain sedang menggunakan mikrofon virtual, sehingga interpretasi tidak dapat dimulai. Tutup aplikasi interpretasi lainnya.",
-  "The virtual microphone driver is outdated, so interpretation cannot start. Update it from Audio Setup.": "Driver mikrofon virtual sudah usang, sehingga interpretasi tidak dapat dimulai. Perbarui dari Pengaturan Audio."
+  "The virtual microphone driver is outdated, so interpretation cannot start. Update it from Audio Setup.": "Driver mikrofon virtual sudah usang, sehingga interpretasi tidak dapat dimulai. Perbarui dari Pengaturan Audio.",
+  "Keep meetings in Calendar": "Simpan rapat di Kalender",
+  "Each time you stop, the meeting time and minutes are written to the \"自動通訳くん\" calendar in macOS Calendar. Existing events are never changed. The entry also reaches accounts your calendar syncs with (iCloud, Google, etc.).": "Setiap kali Anda berhenti, waktu rapat dan notulen ditulis ke kalender “自動通訳くん” di Kalender macOS. Acara yang sudah ada tidak pernah diubah. Entri ini juga sampai ke akun yang disinkronkan kalender Anda (iCloud, Google, dll.).",
+  "Calendar access is not allowed. Allow it in System Settings > Privacy & Security > Calendars.": "Akses kalender tidak diizinkan. Izinkan di Pengaturan Sistem > Privasi & Keamanan > Kalender.",
+  "Minutes by 自動通訳くん": "Notulen oleh 自動通訳くん",
+  "File": "Berkas",
+  "Truncated. See the file for the full text": "Dipotong. Lihat berkas untuk teks lengkap",
+  "Could not write to Calendar: {reason}": "Tidak dapat menulis ke Kalender: {reason}"
 }

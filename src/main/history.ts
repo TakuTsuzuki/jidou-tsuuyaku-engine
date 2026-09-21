@@ -26,6 +26,7 @@ import {
   metaRemoveSession,
   metaRenameFolder,
   metaRenameSession,
+  metaSetCalendarEvent,
   parseTranscriptMarkdown,
   stampToDate,
   type HistoryEntry,
@@ -38,6 +39,7 @@ import {
   type HistorySessionData
 } from '@shared/history'
 import { foldMeetingSession } from '@shared/meetingLog'
+import { createCalendarHelperRunner, deleteMeetingCalendarEvent } from './calendarSync'
 import { pendingAutoTitleStamps } from '@shared/meetingTitle'
 import { isAudioProtected, meetingAudioBytes, purgeMeetingAudio, setAudioProtected } from './retention'
 
@@ -280,6 +282,23 @@ export function setAutoTitle(stamp: string, title: string): boolean {
   return true
 }
 
+/** S73: カレンダー予定 ID(無ければ null) */
+export function calendarEventOf(stamp: string): string | null {
+  return loadMeta().sessions[stamp]?.calendarEventId ?? null
+}
+
+/** S73: カレンダー予定 ID を保存する */
+export function setCalendarEvent(stamp: string, eventId: string): void {
+  saveMeta(metaSetCalendarEvent(loadMeta(), stamp, eventId))
+}
+
+/** 履歴一覧・閲覧と同じ表示名(手動/自動タイトル → 日時タイトル) */
+export function historyDisplayTitle(stamp: string, uiLanguage: UiLanguage): string {
+  const title = loadMeta().sessions[stamp]?.title
+  if (title?.trim()) return title
+  return historyTitle('', stampToDate(stamp) ?? new Date(), uiLanguage)
+}
+
 /**
  * S31-4: 自動命名で付けた表示名だけを消し、一括移行をやり直せる状態へ戻す。
  * 手動でリネームした会議(autoTitleフラグなし)には触れない
@@ -352,7 +371,15 @@ async function trashSession(stamp: string): Promise<void> {
   // Delete the source first. A derivative may finish while trashItem awaits;
   // check each fixed destination when reached so that late file is removed too.
   for (const p of targets) if (existsSync(p)) await shell.trashItem(p)
-  saveMeta(metaRemoveSession(loadMeta(), stamp))
+  const meta = loadMeta()
+  const calendarEventId = meta.sessions[stamp]?.calendarEventId
+  saveMeta(metaRemoveSession(meta, stamp))
+  // S73: アプリ所有カレンダーの予定も片付ける。失敗しても削除自体は成立している(best-effort)
+  if (calendarEventId) {
+    void deleteMeetingCalendarEvent(createCalendarHelperRunner(), calendarEventId).catch((error: unknown) => {
+      console.warn(`[calendar] event cleanup failed: ${(error as Error).message}`)
+    })
+  }
 }
 
 function parseBatchCommand(value: unknown): HistoryBatchCommand | null {

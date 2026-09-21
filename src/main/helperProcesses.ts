@@ -179,6 +179,14 @@ export const HELPER_PROCESS_DECLARATIONS: readonly HelperProcessDeclaration[] = 
     }
   },
   {
+    module: 'main/calendarSync.ts',
+    helper: 'calendar-apple(S73。停止後の議事録をカレンダー予定へ upsert / 履歴削除時の予定削除)+ swiftcリビルド',
+    ownership: 'instance',
+    exempt: {
+      reason: '1 コマンド = 1 短命プロセス。停止処理を待たせず、常駐しないため登録簿・停止追跡が不要'
+    }
+  },
+  {
     module: 'main/commercial/credentialReader.ts',
     helper: '同一product executableのcredential隔離worker(S55。Keychain同期readをmain thread外へ隔離)',
     ownership: 'instance',

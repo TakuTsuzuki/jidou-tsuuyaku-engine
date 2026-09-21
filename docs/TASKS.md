@@ -16,6 +16,7 @@
 
 | # | タスク | 対象仕様 | 状態 |
 |---|---|---|---|
+| T145 | **会議ノートをカレンダーへ残す(S73/R28)**: EventKit helper `calendar-apple`+アプリ所有「自動通訳くん」カレンダーへの冪等 upsert、既存予定は題名借用のみ、設定既定OFF+許可要求。設計=[design/CALENDAR-SYNC](design/CALENDAR-SYNC-2026-09-21.md) | S73 / R28 | 🔶 実装済み(unit 緑+typecheck。**owner 実機受け入れ待ち**=design §7: 許可ダイアログ・Calendar.app の検索一致・再開更新・削除連動) |
 | T143 | **投げ銭とおねだり(S70)**: 料金は端末内無料/Boostチケット/投げ銭(300円から・既定550円)の3枚に簡素化。1か月後・会議外・一段落の瞬間だけ、12言語それぞれ書き下ろし(文化圏の物語・道化・ミーム、偉人名言の投げ銭版)の一言+マスコットでおねだり。×/また今度/300円から応援。払った人には設定にオンオフ。プロトタイプ(記録はlocalStorage、支払い実績はserver未接続)。指示書=[TIP-NUDGE.md](TIP-NUDGE.md) | S70 / CORE-7 | 🔶 プロトタイプ実装・撮影済み / server接続とmain移設が残り | |
 | T142 | **どのペアがBoostかを一目で分かるUIで明記**: S69-1(typed route+単一selector)着地、相手言語selectの接尾辞と設定>言語の一文を配線し実画面で確認(Packet 2の主要部)。残り=T141判定のcatalog流し込み(Packet 1)とBoost入場文への一文追加。指示書=[briefs/T142](briefs/T142-pair-route-ui.md) | S69 / CORE-7 CORE-1 | 🔶 型・selector完了 / 配線はT141結果待ち | |
 | T141 | **字幕翻訳ベンチ Apple MT vs OpenAI**: `npm run bench:translate`(harness実装済み)。22方向の遅延+blind pairwise判定。Apple側の実測は済(first delta p50 42〜51ms、[RUNLOG](runlogs/RUNLOG-TRANSLATE-BENCH-2026-09-12.md))。品質判定の実行はowner(OPENAI_API_KEY)。判定規則は[briefs/T141](briefs/T141-translate-quality-benchmark.md) | S68 S69 / CORE-5 CORE-8 | ⏸ owner実行待ち | |

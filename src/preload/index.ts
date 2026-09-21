@@ -85,6 +85,9 @@ const api = {
     ipcRenderer.invoke(IPC.R2M.MINUTES_REFRESH, detail),
   chooseMinutesFolder: (): Promise<string | null> =>
     ipcRenderer.invoke(IPC.R2M.MINUTES_CHOOSE_FOLDER),
+  /** S73: カレンダー連携 ON の操作に紐づけて OS の許可を求める */
+  requestCalendarAccess: (): Promise<{ granted: boolean; authorization: string }> =>
+    ipcRenderer.invoke(IPC.R2M.CALENDAR_REQUEST_ACCESS),
   /** S26: 会議履歴の一覧・閲覧・整理(フォルダ/リネーム/削除はmainのメタ+Trash経由) */
   historyList: (): Promise<HistoryListData> => ipcRenderer.invoke(IPC.R2M.HISTORY_LIST),
   historyGet: (stamp: string): Promise<HistorySessionData | null> =>
@@ -151,7 +154,8 @@ const api = {
     pair: LocalTranslationPair
   ): Promise<LocalTranslationReadinessResult> =>
     ipcRenderer.invoke(IPC.R2M.LANGUAGE_LOCAL_PREPARE, pair),
-  openPrivacySettings: () => ipcRenderer.invoke(IPC.R2M.OPEN_PRIVACY_SETTINGS),
+  openPrivacySettings: (pane: 'input-monitoring' | 'calendars' = 'input-monitoring') =>
+    ipcRenderer.invoke(IPC.R2M.OPEN_PRIVACY_SETTINGS, pane),
   runSetup: (): Promise<SetupSummary> => ipcRenderer.invoke(IPC.R2M.SETUP_RUN),
   /** S6-7(S33-4b): AI音声経路の自己診断(mainのネイティブループバック検証) */
   runAudioSelfTest: (): Promise<LoopbackResult> => ipcRenderer.invoke(IPC.R2M.SETUP_DIAG),
