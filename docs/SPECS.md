@@ -1027,6 +1027,7 @@ edition差は無い(PRINCIPLES CORE-1)。UI配線は[T142](briefs/T142-pair-rout
 
 | ID | 仕様 | テスト |
 |---|---|---|
+| S74-1 | **構造化議事録と確定状態の正本**。停止時は根拠 ID 付きの構造化結果と `NoteRecord` を `sessions/<stamp>/minutes.json` へ tmp+rename で保存し、Markdown は同じ構造の派生描画とする。状態は `generated / editing / confirming / confirmed / linked` の閉じた遷移だけを許し、不正遷移は no-op。累積確定 segment ID・出力言語・粒度・brief が同じ再停止は同一 `inputHash` となり revision を進めない。前提(CORE-0b): `segments.jsonl` が会話の事実の正本なので、`minutes.json` は破損時に警告し null へ縮退できる派生物とする | `minutesRecord.test.ts` + `minutesStore.test.ts` + `detailedMinutesGenerator.test.ts` |
 | S74-5 | **owner 2026-09-21 の暫定で、議事録スタジオは月額パワーアップに含める**。Personal は `monthlyActive`、Commercial は有料 plan から単一の entitlement を導く。無料でも停止時の自動保存・暫定予定・現行の履歴閲覧・書き出しは残し、閲覧モードの「確定」だけを未課金時はパワーアップ導線にする | `entitlements.test.ts` + `minutesStudioEntitlement.test.tsx` |
 
 ---

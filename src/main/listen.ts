@@ -60,7 +60,10 @@ import { resolveSpeakTimes } from '@shared/speakTiming'
 import { loadSettings, saveSettings } from './settings'
 import { resolveUiLanguage, uiText } from '@shared/uiLanguage'
 import { MinutesGenerator } from './pipeline/minutes/MinutesGenerator'
-import { MinutesGenerationCache } from './pipeline/minutes/DetailedMinutesGenerator'
+import { DetailedMinutesGenerator, MinutesGenerationCache } from './pipeline/minutes/DetailedMinutesGenerator'
+import { readMinutes, writeMinutes, minutesInputHash } from './minutesStore'
+import { transition, type NoteRecord } from '@shared/minutesRecord'
+import type { StructuredMinutes } from '@shared/minutesStructured'
 import { LiveMinutesGenerator } from './pipeline/minutes/LiveMinutesGenerator'
 import { generateMeetingTitle } from './pipeline/minutes/TitleGenerator'
 import { calendarEventOf, captureHistoryArtifactOwner, historyDisplayTitle, setAutoTitle, setCalendarEvent } from './history'
@@ -3285,6 +3288,7 @@ export class ListenPipeline {
     const canSave = captureHistoryArtifactOwner(stamp)
     if (!canSave()) return
     let minutes: string
+    let structured: StructuredMinutes | null = null
     try {
       const llm = await getLlm('minutes')
       // Freeze this meeting's provider before title generation yields to the next meeting.
@@ -3292,7 +3296,12 @@ export class ListenPipeline {
       await this.saveAutoTitle(stamp, segments, brief, myLang, llm, canSave)
       if (!canSave()) return
       if (!llm) throw new Error('LLMが設定されていません')
-      minutes = await new MinutesGenerator(llm, { cache, minutesTranslator: this.minutesTranslator }).generate(segments, brief, myLang, minutesDetail)
+      const generationOptions = { cache, minutesTranslator: this.minutesTranslator }
+      minutes = await new MinutesGenerator(llm, generationOptions).generate(segments, brief, myLang, minutesDetail)
+      if (sessionDir) {
+        structured = (await new DetailedMinutesGenerator(llm, generationOptions)
+          .generateStructured(segments, brief, myLang, minutesDetail)).structured
+      }
     } catch (err) {
       minutes = `> ⚠️ 生成失敗: ${(err as Error).message}`
     }
@@ -3308,6 +3317,17 @@ export class ListenPipeline {
       mkdirSync(minutesDir, { recursive: true })
       writeFileSync(join(minutesDir, `${stamp}.md`), `${minutes}\n`, 'utf8')
       if (sessionDir) writeFileSync(join(sessionDir, 'minutes.md'), `${minutes}\n`, 'utf8') // S35-1
+      if (sessionDir) {
+        const inputHash = minutesInputHash(segments, myLang, minutesDetail, brief)
+        const previous = await readMinutes(sessionDir)
+        const initial: NoteRecord = { state: 'generated', revision: 1, inputHash }
+        await writeMinutes(sessionDir, {
+          formatVersion: 1,
+          record: previous ? transition(previous.record, { type: 'generated', inputHash }) : initial,
+          structured,
+          generatedAt: new Date().toISOString()
+        })
+      }
     } catch (err) {
       this.sendStatus({ message: `議事録の自動保存に失敗: ${(err as Error).message}` })
     }

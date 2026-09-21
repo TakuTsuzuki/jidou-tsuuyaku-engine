@@ -116,6 +116,31 @@ describe('S49-3 エクスポート用詳細議事録', () => {
   })
 })
 
+describe('S74-1 構造化議事録', () => {
+  it('CORE-5: zh の根拠 ID 付き構造と Markdown を同時に返す', async () => {
+    const create = async () => ({ choices: [{ message: { content: JSON.stringify({
+      sections: [{ title: '交付方案', summary: '团队确认周五交付。', evidenceIds: ['E1'], details: [] }],
+      actions: [],
+      decisions: [{ text: '周五交付。', speaker: 'S1', evidenceIds: ['E1'] }],
+      questions: [],
+      participants: [{ name: '王小明', organization: '合作方', role: '负责人', evidenceIds: ['E1'] }]
+    }) } }] })
+    const generator = new DetailedMinutesGenerator({
+      local: true, qualityModel: 'fake', client: { chat: { completions: { create } } }
+    } as never)
+    const source: TranscriptSegment[] = [{
+      id: 'zh-1', speaker: 'S1', lang: 'zh', text: '我们周五交付，王小明负责确认交付内容。', isFinal: true, startMs: 0
+    }]
+
+    const result = await generator.generateStructured(source, { ...brief, agenda: '交付方案' }, 'zh')
+
+    expect(result.markdown).toContain('团队确认周五交付。')
+    expect(result.structured.sections[0]).toMatchObject({ title: '交付方案', evidenceIds: ['E1'] })
+    expect(result.structured.participants[0]).toMatchObject({ name: '王小明', evidenceIds: ['E1'] })
+    expect(result.structured.evidenceIds).toEqual(['E1'])
+  })
+})
+
 
 describe('S49 mixed-language recovery', () => {
   it.each([false, true])('誤言語を一度再生成し、失敗を成功cacheへ入れない（再失敗=%s）', async (alwaysWrong) => {
