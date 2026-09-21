@@ -1106,6 +1106,13 @@ function AppContent(): React.JSX.Element {
     })
   }, [])
 
+  useEffect(() => {
+    const off = window.cockpit?.on(IPC.M2R.NOTE_OPEN, (stamp) => {
+      if (typeof stamp === 'string') openHistory(stamp)
+    })
+    return () => { off?.() }
+  }, [openHistory])
+
   // S26-7: 「…」オーバーフローメニュー(低頻度操作)。表示はmainのネイティブメニュー、
   // 実処理(確認ダイアログ・状態更新)はここで行う
   const openOverflowMenu = useCallback(() => {

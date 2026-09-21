@@ -97,8 +97,10 @@ describe('S73-4 ファイル URL(fileUrl)', () => {
 })
 
 describe('S73 ノート → 予定(buildCalendarEntry)', () => {
-  it('一致予定の題名・整えた時間帯・メモ・URL をひとつに畳む', () => {
+  it('S74-4: メモ先頭に3本のリンクを置き、URL 欄は jido:// にする', () => {
     const entry = buildCalendarEntry({
+      meetingId: '123e4567-e89b-12d3-a456-426614174000',
+      openerPort: 47831,
       historyTitle: '2026-09-21 10:00 の会議',
       linkedTitle: '週次同期',
       state: 'confirmed',
@@ -112,9 +114,22 @@ describe('S73 ノート → 予定(buildCalendarEntry)', () => {
       title: '📝 週次同期',
       startMs: T0,
       endMs: T0 + 50 * MIN,
-      notes: 'Minutes by 自動通訳くん\n\n## 決定\n- A\n\n---\nFile: /p/minutes.md',
-      url: 'file:///p/minutes.md'
+      notes: 'Open in 自動通訳くん: jido://note/123e4567-e89b-12d3-a456-426614174000\nOpen in browser: http://127.0.0.1:47831/note/123e4567-e89b-12d3-a456-426614174000\nFile: file:///p/minutes.md\n\nMinutes by 自動通訳くん\n\n## 決定\n- A',
+      url: 'jido://note/123e4567-e89b-12d3-a456-426614174000'
     })
+  })
+
+  it('S74-4/CORE-5: zh-Hans でも同じ3本をメモ先頭に作る', () => {
+    const entry = buildCalendarEntry({
+      meetingId: '123e4567-e89b-12d3-a456-426614174000', openerPort: 47831,
+      historyTitle: '周会', linkedTitle: null, state: 'confirmed', startMs: T0, endMs: T0 + MIN,
+      minutes: '## 决定', minutesPath: '/p/minutes.md', language: 'zh-Hans'
+    })
+    expect(entry.notes.split('\n').slice(0, 3)).toEqual([
+      '在自動通訳くん中打开: jido://note/123e4567-e89b-12d3-a456-426614174000',
+      '在浏览器中打开: http://127.0.0.1:47831/note/123e4567-e89b-12d3-a456-426614174000',
+      '文件: file:///p/minutes.md'
+    ])
   })
 })
 

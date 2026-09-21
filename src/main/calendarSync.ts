@@ -146,6 +146,8 @@ export async function listCalendars(run: CalendarHelperRunner): Promise<Writable
 
 export interface MeetingCalendarSyncInput {
   stamp: string
+  meetingId: string
+  openerPort: number
   historyTitle: string
   /** 確定シートで紐付けた既存予定の題名。停止時の暫定書き込みは null */
   linkedTitle?: string | null

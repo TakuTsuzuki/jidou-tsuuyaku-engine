@@ -160,6 +160,8 @@ export const IPC = {
     COMMERCIAL_RELAY_EVENT: 'commercial:relay:event',
     /** S31-4: 履歴の内容が変わった(自動命名・議事録の遅延保存)。rendererは一覧を再取得する */
     HISTORY_CHANGED: 'history:changed',
+    /** S74-4: custom protocol / loopback が解決した履歴 stamp を開く */
+    NOTE_OPEN: 'note:open',
     // TTS_AUDIO('speak:tts-audio')/SPEAK_AUDIO_CHUNK('speak:audio-chunk')/
     // SPEAK_AUDIO_DONE('speak:audio-done')はS33-4bで撤去: 再生はmain所有の
     // ネイティブヘルパー(audio-play --stream)になり、音声PCMはIPC境界を渡らない(S33-1)

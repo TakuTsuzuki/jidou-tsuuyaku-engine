@@ -3269,7 +3269,8 @@ export class ListenPipeline {
       minutesDetail,
       sessionDir,
       finalization,
-      noteWindow
+      noteWindow,
+      this.noteMeetingId
     )
   }
 
@@ -3282,7 +3283,8 @@ export class ListenPipeline {
     minutesDetail: MinutesDetail,
     sessionDir: string | null,
     finalization: MeetingFinalizationOutcome,
-    noteWindow: { startWallMs: number; endWallMs: number }
+    noteWindow: { startWallMs: number; endWallMs: number },
+    noteMeetingId: string | null
   ): Promise<void> {
     const cache = this.minutesCache // Capture before naming awaits or a new meeting starts.
     const canSave = captureHistoryArtifactOwner(stamp)
@@ -3332,7 +3334,7 @@ export class ListenPipeline {
       this.sendStatus({ message: `議事録の自動保存に失敗: ${(err as Error).message}` })
     }
     sendToWindow(this.win(), IPC.M2R.HISTORY_CHANGED, { stamp })
-    void this.syncNoteToCalendar(stamp, minutes, sessionDir, noteWindow)
+    void this.syncNoteToCalendar(stamp, minutes, sessionDir, noteWindow, noteMeetingId)
   }
 
   /**
@@ -3343,8 +3345,10 @@ export class ListenPipeline {
     stamp: string,
     minutes: string,
     sessionDir: string | null,
-    noteWindow: { startWallMs: number; endWallMs: number }
+    noteWindow: { startWallMs: number; endWallMs: number },
+    noteMeetingId: string | null
   ): Promise<void> {
+    if (!noteMeetingId) return
     const settings = loadSettings({ deferOpenAiCredential: true })
     if (!settings.calendarSync) return
     const language = resolveUiLanguage(settings.uiLanguage, app.getLocale())
@@ -3352,6 +3356,8 @@ export class ListenPipeline {
       await syncMeetingNoteToCalendar(
         {
           stamp,
+          meetingId: noteMeetingId,
+          openerPort: config.noteOpener.port,
           historyTitle: historyDisplayTitle(stamp, language),
           startMs: noteWindow.startWallMs,
           endMs: noteWindow.endWallMs,

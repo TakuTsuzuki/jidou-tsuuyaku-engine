@@ -3,6 +3,7 @@ import { reportStartupFailure } from './startupFailure'
 import 'dotenv/config'
 import { EDITION } from '@edition/main'
 import { guardedQuit } from '@shared/quitGuard'
+import { IPC } from '@shared/ipc'
 import { loadSettings } from './settings'
 import { getCloudHealth } from './cloudHealth'
 // S33-2/S33-3: 外部プロセスの取得・全停止とデバイス操作は単一マネージャ(helperProcesses)経由
@@ -11,10 +12,13 @@ import {
   disposeAllHelperProcesses,
   stopTrackedSessions
 } from './helperProcesses'
-import { registerLastResortProcessHandlers } from './ipcSend'
+import { registerLastResortProcessHandlers, sendToWindow, withUsableWindow } from './ipcSend'
+import { stampOfMeetingId } from './history'
+import { startNoteOpener } from './noteOpener'
 import { ProcessLifecycleJournal } from './lifecycleJournal'
 import {
   commercialEdition,
+  cockpit,
   languageUiParityRun,
   lifecycleJournal,
   listen,
@@ -30,6 +34,17 @@ import * as audio from './runtime/AudioRuntime'
 // Phase 9 composition root: app lifecycle + the wiring of the three runtimes only.
 // Boot order inside whenReady is the order the former inline blocks ran (R10).
 ui.bindUiIpcRegistry(billing.uiRegistryDeps)
+
+function openNote(meetingId: string): void {
+  const stamp = stampOfMeetingId(meetingId)
+  if (!stamp) return
+  ui.restoreMainWindow?.()
+  withUsableWindow(cockpit, (window) => {
+    const send = (): void => { sendToWindow(window, IPC.M2R.NOTE_OPEN, stamp) }
+    if (window.webContents.isLoading()) window.webContents.once('did-finish-load', send)
+    else send()
+  })
+}
 
 registerLastResortProcessHandlers(undefined, (message, reason) => {
   console.error(message, reason)
@@ -55,6 +70,7 @@ if (parityFixtureRequested && app.isPackaged) {
 if (!languageUiParityRun && !app.requestSingleInstanceLock()) {
   app.quit()
 } else {
+  startNoteOpener(openNote)
   // S57: start is intentionally fire-and-forget. The asynchronous writer has
   // no credential, network, audio, or renderer dependency and therefore cannot
   // extend the critical path to the first visible window.
