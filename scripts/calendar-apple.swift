@@ -16,7 +16,8 @@
 //     → {"calendars":[{"id":"..","title":"..","source":"..","sourceType":"calDAV",
 //                           "allowsContentModifications":true}]}
 //   calendar-apple overlapping   stdin {"startMs":..,"endMs":..,"excludeCalendarTitle":"自動通訳くん"}
-//     → {"events":[{"title":"..","startMs":..,"endMs":..,"calendar":"..","allDay":false}]}
+//     → {"events":[{"eventId":"..","title":"..","startMs":..,"endMs":..,"calendar":"..","allDay":false,
+//                    "attendees":[{"name":"..","email":"..","isCurrentUser":false}]}]}
 //   calendar-apple upsert        stdin {"eventId":".."|null,"calendarTitle":"..","title":"..","startMs":..,
 //                                       "endMs":..,"notes":"..","url":".."|null}
 //     → {"eventId":"..","calendar":"..","created":true}
@@ -200,12 +201,25 @@ func runOverlapping() {
   let events = store.events(matching: predicate)
     .filter { exclude == nil || $0.calendar.title != exclude }
     .map { event -> [String: Any] in
-      [
+      let attendees = (event.attendees ?? []).map { participant -> [String: Any] in
+        let absolute = participant.url.absoluteString
+        let email = absolute.lowercased().hasPrefix("mailto:")
+          ? String(absolute.dropFirst(7)).removingPercentEncoding ?? String(absolute.dropFirst(7))
+          : ""
+        return [
+          "name": participant.name ?? "",
+          "email": email,
+          "isCurrentUser": participant.isCurrentUser
+        ]
+      }
+      return [
+        "eventId": event.eventIdentifier ?? "",
         "title": event.title ?? "",
         "startMs": ms(event.startDate),
         "endMs": ms(event.endDate),
         "calendar": event.calendar.title,
-        "allDay": event.isAllDay
+        "allDay": event.isAllDay,
+        "attendees": attendees
       ]
     }
   emitLine(["events": events])

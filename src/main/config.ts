@@ -175,7 +175,9 @@ export const config = {
   appleCalendar: {
     helperSrc: join(projectRoot, 'scripts/calendar-apple.swift'),
     helperBin: join(projectRoot, 'vendor/bin/calendar-apple'),
-    timeoutMs: 120_000
+    timeoutMs: 120_000,
+    /** S74-0: 同じ開始時刻を含む複数予定の重なり比較窓。 */
+    contextWindowMs: 60 * 60_000
   },
   /** S74-4: Google Calendar 等の web リンクから custom protocol を開く loopback 口。 */
   noteOpener: { port: 47_831 },

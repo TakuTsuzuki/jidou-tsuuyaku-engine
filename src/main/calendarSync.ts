@@ -5,8 +5,9 @@ import type { CalendarSourceType, UiLanguage, WritableCalendar } from '@shared/t
 import {
   CALENDAR_TITLE,
   buildCalendarEntry,
-  type OverlappingCalendarEvent
+  type OverlappingCalendarEvent as CalendarEntryEvent
 } from '@shared/calendarEntry'
+import type { CalendarAttendee } from '@shared/counterparts'
 import { config } from './config'
 import { swiftHelperNeedsBuild } from './swiftHelper'
 
@@ -176,6 +177,41 @@ export interface MeetingCalendarSyncResult {
   title: string
 }
 
+export interface OverlappingCalendarEvent extends CalendarEntryEvent {
+  eventId?: string
+  attendees?: CalendarAttendee[]
+}
+
+/** S74-0: 開始時刻を含む非終日予定のうち、開始後窓との重なりが最大の候補。 */
+export function pickStartingEvent(
+  events: readonly OverlappingCalendarEvent[],
+  startedWallMs: number,
+  contextWindowMs = config.appleCalendar.contextWindowMs
+): OverlappingCalendarEvent | null {
+  const windowEnd = startedWallMs + contextWindowMs
+  let best: { event: OverlappingCalendarEvent; overlap: number } | null = null
+  for (const event of events) {
+    if (event.allDay || event.startMs > startedWallMs || event.endMs <= startedWallMs) continue
+    const overlap = Math.min(event.endMs, windowEnd) - startedWallMs
+    if (!best || overlap > best.overlap) best = { event, overlap }
+  }
+  return best?.event ?? null
+}
+
+function parseAttendees(value: unknown): CalendarAttendee[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((item) => {
+    if (typeof item !== 'object' || item === null) return []
+    const record = item as Record<string, unknown>
+    if (typeof record.name !== 'string' && typeof record.email !== 'string') return []
+    return [{
+      ...(typeof record.name === 'string' ? { name: record.name } : {}),
+      ...(typeof record.email === 'string' ? { email: record.email } : {}),
+      isCurrentUser: record.isCurrentUser === true
+    }]
+  })
+}
+
 function parseOverlapping(value: unknown): OverlappingCalendarEvent[] {
   if (!Array.isArray(value)) return []
   const events: OverlappingCalendarEvent[] = []
@@ -184,11 +220,13 @@ function parseOverlapping(value: unknown): OverlappingCalendarEvent[] {
     const record = item as Record<string, unknown>
     if (typeof record.title !== 'string' || typeof record.startMs !== 'number' || typeof record.endMs !== 'number') continue
     events.push({
+      ...(typeof record.eventId === 'string' ? { eventId: record.eventId } : {}),
       title: record.title,
       startMs: record.startMs,
       endMs: record.endMs,
       calendar: typeof record.calendar === 'string' ? record.calendar : '',
-      allDay: record.allDay === true
+      allDay: record.allDay === true,
+      attendees: parseAttendees(record.attendees)
     })
   }
   return events
