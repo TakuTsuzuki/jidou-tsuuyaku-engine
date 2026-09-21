@@ -16,6 +16,7 @@
 
 | # | タスク | 対象仕様 | 状態 |
 |---|---|---|---|
+| T148 | **専用カレンダーの作り直しと専用色**(`appCalendarId` の 3 段規則、保存先消失時は現在の書き込み先へ作り直し、`#2AA7A0`)。指示書=[briefs/T148](briefs/T148-app-calendar-recovery-and-color.md) | S74-2 v3 | ✅ 統合済み・配布ビルド実機 B11 OK。パワーアップの内容(議事録スタジオ)を root pricing owner-14(暫定)とシート文言で整合 |
 | T147 | **議事録スタジオ P1b: 引き算と是正**(2 系統監査の統合。保存する事実を confirmedAt/linkedEvent の 2 つに、予定は `{eventId,calendarId}` で所有、ノート単位の直列キュー、許可ダイアログは request-access のみ、AP-106 entitlement)。指示書=[briefs/T147](briefs/T147-minutes-studio-p1b-subtraction.md) | S73 v3 / S74 v2-v3 | ✅ 統合済み・配布ビルド(Personal)実機 B1〜B6 OK・Commercial 起動 B7 OK([runlog §3b](runlogs/RUNLOG-MINUTES-STUDIO-P1-2026-09-21.md))。残 = Commercial 配布パッケージ(owner の authority 入力)、専用色、削除された専用カレンダーの再作成 |
 | T146 | **議事録スタジオ P1**(確定シート→暫定予定を確定版へ更新、書き込み先カレンダー選択、`jido://`+loopback deep link、有料境界)。設計=[design/MINUTES-STUDIO](design/MINUTES-STUDIO-2026-09-21.md)、指示書=[briefs/T146](briefs/T146-minutes-studio-p1.md) | S74-0〜5 / S73 v2 / R28 | 🔶 **P1 全 packet 統合済み**(Codex gpt-5.6-sol 並列→PM 統合。unit 緑・build 緑)。**残 = owner 実機受け入れ** A1〜A9 = [runlog](runlogs/RUNLOG-MINUTES-STUDIO-P1-2026-09-21.md) §3 |
 | T145 | **会議ノートをカレンダーへ残す(S73/R28)**: EventKit helper `calendar-apple`+アプリ所有「自動通訳くん」カレンダーへの冪等 upsert、既存予定は題名借用のみ、設定既定OFF+許可要求。設計=[design/CALENDAR-SYNC](design/CALENDAR-SYNC-2026-09-21.md) | S73 / R28 | 🔶 実装済み(unit 緑+typecheck。**owner 実機受け入れ待ち**=design §7: 許可ダイアログ・Calendar.app の検索一致・再開更新・削除連動) |
