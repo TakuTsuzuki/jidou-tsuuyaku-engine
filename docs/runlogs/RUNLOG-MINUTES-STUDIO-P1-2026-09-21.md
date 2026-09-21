@@ -36,7 +36,7 @@ updated: 2026-09-21
 | # | 手順 | 期待 | 根拠 |
 |---|---|---|---|
 | A1 | 設定 > 保存とプライバシー > 「会議をカレンダーに残す」ON → macOS ダイアログで **フルアクセスを許可** | トグルが ON のまま、直下の「書き込み先カレンダー」に Google/iCloud の既存カレンダーが列挙される | S73-6 / S74-2 |
-| A2 | 書き込み先に **Google の既存カレンダー**を選び、会議を 1 分以上 Listen → 停止 | Google Calendar(web)にも「📝 <題名> (未確定)」が出る。出なければ通知 1 行と、既定(自動通訳くんカレンダー)へ落ちる | S74-2(**Google source への書き込み可否は未確認**。結果を本節に追記) |
+| A2 | 書き込み先に **Google の既存カレンダー**を選び、会議を 1 分以上 Listen → 停止 | Google Calendar(web)にも「📝 <題名> (未確定)」が出る。書き込み不可なら `calendar_unavailable` の通知 1 行(既定へは落ちない=実装どおり。監査 2026-09-21 で訂正) | S74-2 |
 | A3 | カレンダーに出席者付きの予定がある時間帯で開始 | 設定の brief を変えずに、その会議の議事録の参加者欄に出席者名が入る。`history-meta.json` の該当 stamp に `candidateEvent`(eventId・attendees の name/email/isCurrentUser)が入る | S74-0(attendees の実データ形は未確認) |
 | A4 | 履歴でそのノートを開き「確定」→ 確定シート | 先頭に開始時の候補予定、次に重なり順、「新しい予定を作成」「紐付けない」。「確定して終了」で同じ予定の題名から「(未確定)」が消え、紐付けなら題名が予定名に変わる。予定は増えない | S74-3 / S73-3 v2 |
 | A5 | Calendar.app の予定の URL(`jido://note/<id>`)を押す | アプリが前面に来て履歴の該当ノートが開く(未起動なら起動して開く) | S74-4 |
@@ -52,7 +52,7 @@ updated: 2026-09-21
 | A1 | **OK** | 設定 ON → macOS のフルアクセス許可 → 書き込み先に Google(2 アカウント)・iCloud の既存カレンダー 34 件が列挙された |
 | A4(新規予定) | **OK** | 合成ノートを `minutes:confirm`(新しい予定)で確定 → iCloud に「自動通訳くん」カレンダーが自動作成され、予定「📝 カレンダー連携テスト(削除予定)」が 9/21 18:30 に入った(Calendar.app で目視) |
 | A8 | **OK** | 履歴から合成ノートを削除 → 予定も消えた(Calendar.app で目視) |
-| A2(Google) | **OK** | 書き込み先を Google 個人アカウントの「雑務」に変更して確定 → EventKit の読み戻し(`calendar:candidates`)で `calendar: 雑務` の予定が返った。削除も連動。Google web 側への同期は CalDAV の同期待ちで未確認 |
+| A2(Google) | **OK(書き込み)/ 監査で欠陥検出** | 書き込み先を Google 個人アカウントの「雑務」に変更して確定 → EventKit の読み戻しで `calendar: 雑務` の予定が返った。削除も連動。**ただし返った予定は自分の暫定予定そのもの**(候補から自分の予定を除外していなかった = 監査所見 B)。T147 で是正。Google web 側への同期は CalDAV の同期待ちで未確認 |
 | A3 / A5 / A6 / A7 / A9 | 未 | 音声経路(下記)と deep link、未課金導線、検索一致は次回 |
 
 **開発環境の罠(runlog 限り)**: `npm run dev` の Electron は (1) `node_modules/electron/dist/Electron.app` の Info.plist に `NSCalendarsFullAccessUsageDescription` が無く、(2) シェル(=Claude/Terminal)から spawn されると TCC の responsible process が親アプリになるため、許可ダイアログが出ずに拒否される。

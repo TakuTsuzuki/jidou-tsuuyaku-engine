@@ -111,34 +111,42 @@ sequenceDiagram
 - Calendar.app: 予定の URL(`jido://note/<meetingId>`)を押す → アプリが前面に来てビューアーがそのノートを開く。
 - Google Calendar(web/iPhone): 説明欄の `http://127.0.0.1:<port>/note/<meetingId>` を押す → 起動中のアプリが応答し、ビューアーを開く。未起動なら「自動通訳くんを起動してください」の 1 ページ(§6)。
 
-## 3. 状態機械(ノート単位)
+## 3. ノートの状態(v2、2026-09-21 監査後の縮約)
+
+> v1 は generated / editing / confirming / confirmed / linked の 5 状態と revision / inputHash / confirmedRevision を持っていたが、
+> 2 系統の独立監査([Astra](../audits/T146-ASTRA-AUDIT-2026-09-21.md)、Claude 系)で「利用者の結果と回復に効くのは 2 事実だけで、状態が 3 箇所に散って再停止で食い違う」と一致した。
+> owner 方針「同じことを 2 つの状態で定義しない」に従い、**保存する事実を 2 つ、残りは派生**にする。
+
+保存する事実(history-meta の `sessions[stamp]`):
+- `confirmedAt?` — 現在の版を確定した時刻。停止で議事録を作り直したら消える(新しい版)。
+- `linkedEvent?` — 利用者が確定シートで選んだ既存予定 `{eventId, title, calendar}`。参照であり、消えない。
+
+派生(保存しない):
+- 未確定 = `!confirmedAt`、確定済み = `!!confirmedAt`、紐付け済み = `!!linkedEvent`。
+- 予定の題名 = `📝 <履歴の表示名>` + (未確定なら ` (未確定)`)。**既存予定の題名は借りない**(題名の正は履歴の表示名。確定シートで編集した題名は履歴の表示名へ保存する)。
 
 ```
-              停止(S72-3)                エディタ「確定」            upsert 成功
- recording ─────────────▶ generated ──▶ editing ──────────▶ confirming ──────────▶ linked
-                            ▲             ▲  │ 注釈・再生成             │ 失敗: editing へ戻し 1 行通知
-                            │             │  ▼                          │ 「紐付けない」: confirmed(予定なし)
-                            └── 再開(S72) ┘ (linked から「編集」で editing へ。再確定は同じ予定を更新)
+ 停止(S72-3) ──▶ 未確定 ──確定(link|new|none)──▶ 確定済み ──再停止(版が変わる)──▶ 未確定
+                  linkedEvent は「紐付ける」で付き、以後の版でも残る(参照)
 ```
 
-- **generated**: 停止で自動生成された版(今の minutes.md)。無料でもここまで。
-- **editing**: 注釈が 1 件でも付いた、または編集を開いた状態。
-- **confirmed / linked**: 「確定」した版番号(`revision`)と、結んだ予定(`linkedEvent`)。再編集→再確定で `revision` が進み、同じ予定を更新する(S73-1 の冪等 upsert を流用)。
-- 不変条件: 確定は凍結ではない。**外へ出した版**を印し、予定のメモには常に最新の確定版だけがある。
+「確定中」は永続状態ではなく、ノート単位の直列キュー(§4)の中の進行中処理。失敗は何も変えず理由を返す(AP-94: 公開した側が終端を持つ)。
 
-## 4. データ(正本を増やさない)
+## 4. データ(正本を増やさない。v2)
 
 | ファイル | 役割 | 書き方 |
 |---|---|---|
 | `sessions/<stamp>/segments.jsonl` | 会話の事実(既存) | 追記専用(S35-2) |
-| `sessions/<stamp>/annotations.jsonl` | **注釈ログ(新設)**: `speaker_named{label→name}` / `segment_speaker{segmentId→name, by:'user'|'ai', confidence}` / `participant_set` / `counterpart_set` / `tag_set` / `note_added` / `confirmed{revision}` / `linked{eventId,calendarId,sourceEventId?}` | 追記専用。読み込みは「後勝ち」。取り消しは打ち消し行 |
-| `sessions/<stamp>/minutes.json` | **構造化議事録(新設)**: S49 の出力(sections/actions/decisions/questions/participants + evidenceIds)+ `revision` + 生成入力のハッシュ | 生成のたび全書き換え(tmp+rename) |
-| `sessions/<stamp>/minutes.md` | 派生描画(既存)。確定版を描画したもの | 全書き換え |
-| `userData/counterparts.json` | 関係先台帳: `{id, name, domains[], people[{name,email}], glossary[], briefDefaults}` | 全書き換え(tmp+rename)。ローカルのみ |
-| `history-meta.json` | 表示名・フォルダ(既存)+ `calendarEventId`(S73) | 既存 |
+| `sessions/<stamp>/minutes.json` | **議事録の内容**: `{formatVersion:2, structured, generatedAt}`(S49 の構造化出力。状態は持たない) | 生成のたび全書き換え(tmp+rename) |
+| `sessions/<stamp>/minutes.md` | 派生描画(既存) | 全書き換え |
+| `history-meta.json` `sessions[stamp]` | **ノートと外の世界の結び目**: `title`/`folderId`(既存)+ `calendarEvent {eventId, calendarId}`(自分が公開した予定と**どのカレンダーに書いたか**)+ `candidateEventId`(開始時の候補)+ `linkedEvent` + `confirmedAt` | 既存の meta 書き込み |
+| `settings.json` | `calendarSync`(既定 OFF)、`calendarTargetId`(**新規ノートの既定の書き込み先**。null なら初回にアプリ専用カレンダーを作成して ID を保存。同名の既存カレンダーは採用しない) | 既存 |
+| `userData/counterparts.json` | 関係先台帳(P2 で育つ) | 全書き換え |
 
-- 出席者・関係先・タグは注釈ログが正で、`minutes.json` の `participants` は生成結果(候補)に過ぎない。
-- 削除=フォルダ削除(S35-1)で注釈も消える。台帳は残る(関係先は会議をまたぐ)。
+- 既存の予定の更新・削除は保存済み `{eventId, calendarId}` だけを使う。設定の変更で既存予定を動かさない(孤児にしない)。
+- 停止時 upsert・確定・削除は **ノート単位の直列キュー**(`src/main/noteQueue.ts`)を通す。削除は意図を先に記録し、進行中の upsert 完了後に消す。
+- 許可ダイアログを出すのは helper `request-access`(設定 ON の操作)だけ。読み書きの各コマンドは fullAccess でなければ `access_denied` を返し、prompt しない。
+- 注釈(P2)は `sessions/<stamp>/annotations.jsonl`(追記専用)。P1 では作らない。
 
 ## 5. 話者アノテーションの伝播(決定的規則 → AI 提案 → 人の確定)
 
@@ -154,8 +162,8 @@ sequenceDiagram
 | 項目 | S73(実装済み) | 本設計 |
 |---|---|---|
 | いつ書くか | 停止時に自動 | 停止時に**暫定版**を自動(題名に「(未確定)」)、**確定時**に同じ予定を確定版へ更新 |
-| 既存予定との関係 | 題名を自動借用 | 確定シートで**選んだときだけ**題名・出席者を取り込む。既存予定は変更しない(F2)。主催者本人+opt-in で元予定の URL 追加は拡張枠のまま |
-| 書き込み先 | アプリ所有「自動通訳くん」カレンダー固定 | **設定で選べる**(書き込み可能な既存カレンダー一覧。Google の既存カレンダーを選べば Google Calendar からも見える)。既定は従来どおりアプリ所有カレンダーを作る |
+| 既存予定との関係 | 題名を自動借用 | **題名は借りない**。紐付けは `linkedEvent` の参照として保存し、確定シートは選んだ予定の題名を入力欄に提案するだけ(利用者が編集し、履歴の表示名へ保存)。既存予定は変更しない(F2) |
+| 書き込み先 | アプリ所有「自動通訳くん」カレンダー固定(題名一致) | **設定で選べる**(書き込み可能な既存カレンダー一覧。Google の既存カレンダーを選べば Google Calendar からも見える)。既定はアプリ専用カレンダーを**作成して ID を保存**(同名の既存を採用しない=共有カレンダーへ誤送信しない)。設定は新規ノートにだけ効く |
 | リンク | `file://…/minutes.md` | `jido://note/<meetingId>`(Calendar.app)+ `http://127.0.0.1:<port>/note/<meetingId>`(Google/web)+ `file://`(最後の保険)。メモ本文の先頭に 3 本 |
 | 設定「会議をカレンダーに残す」 | 停止時自動の ON/OFF | 残す(暫定版の自動書き込みの ON/OFF)。加えて「書き込み先カレンダー」 |
 
@@ -167,7 +175,7 @@ sequenceDiagram
 
 - **entitlement `minutes_studio`**(名前は仮): ビューアー(関係先階層・検索)・エディタ・確定・カレンダー書き込み・deep link の受け口を囲う。
 - **無料に残す**: 停止時の自動保存(transcript.md / minutes.md / 簡易議事録パネル)、現行の履歴サイドバーと閲覧モード、登録フォルダへの書き出し(S5-1/S5-2)。利用者のデータは常に持ち出せる(P-05)。
-- **強制の置き場**: renderer の入口(ビューアー/エディタの表示)+ main の IPC(確定・カレンダー・注釈書き込み)。端末内機能なので server は計量しない。改造クライアントによる無償利用は有界(TAMPERED-CLIENT 監査の結論と同じ扱い)。
+- **強制の置き場**: renderer の入口(確定ボタン・エディタ・ビューアーの表示)だけ。main は renderer が渡す真偽値を検査できない(事実が renderer 側にしか無い)ので、形だけの検査は置かない(監査 2026-09-21)。端末内機能なので server は計量しない。改造クライアントによる無償利用は有界(TAMPERED-CLIENT 監査の結論と同じ扱い)。deep link の受け口は無料の履歴閲覧を開くだけなので囲わない。
 - **価格への束縛**: **暫定で月額パワーアップ(¥500)に含める**(owner 2026-09-21)。root の pricing-policy を先に改版し、engine は追従する(二重正本にしない)。改版時に再確認(Q8)。
 
 ## 8. 変更箇所(engine)
