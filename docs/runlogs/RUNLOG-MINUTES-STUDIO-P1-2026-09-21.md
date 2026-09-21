@@ -60,11 +60,32 @@ updated: 2026-09-21
 同じ理由で **システム音声録音の許可も開発識別子には無く、Listen が「音声入力に問題があります」で止まる**(配布 build では既存の許可が効く)。P1 の音声経路 A3 は配布 build か、許可を付けた開発識別子で行う。
 IPC の直接呼び出しは DevTools protocol(`scratchpad/cdp-eval.cjs`)で行った。合成ノートは `sessions/meeting-20260921-183000`(削除済み)。設定は `calendarSync=false / calendarTargetId=null` に戻した。
 
+## 3b. T147(引き算と是正)後の配布ビルド実機(2026-09-21 深夜、owner 同席)
+
+体制: 2 系統の独立監査([Astra](../audits/T146-ASTRA-AUDIT-2026-09-21.md)、Claude 系別エージェント)→ PM 統合([T147](../briefs/T147-minutes-studio-p1b-subtraction.md))→ Codex 2 packet 並列 → PM 統合 → 配布ビルド。
+統合後の unit: 342 files / 3294 tests PASS、typecheck PASS。
+
+| # | 経路 | 結果 | 事実 |
+|---|---|---|---|
+| B0 | 配布ビルドでカレンダー許可 | **AP-106 を検出→修正** | Hardened Runtime の helper に `personal-information.calendars` entitlement が無く、ダイアログなしで拒否。entitlement 追加後 `request-access` → fullAccess |
+| B1 | Personal 配布ビルド: 実音声で Listen → 停止 | **OK** | Apple 端末内で議事録生成・自動命名 → 専用カレンダーを**作成して ID を settings に保存** → 暫定予定 `{eventId, calendarId}` を履歴メタに保存 |
+| B2 | 確定(新しい予定) | **OK** | `confirmedAt` 保存、題名は履歴の表示名へ保存(rename 経路)、同じ予定を更新 |
+| B3 | 候補から自分の予定を除外 | **OK** | `calendar:candidates` に自分の暫定予定が出ない |
+| B4 | 再開 → 再停止 | **OK / 1 件検出→修正** | `confirmedAt` が消え、予定 ID は不変(複製なし)。ただし**開始時の候補読み取りが自分の暫定予定を候補にしていた**(candidateEventId = 自分の eventId)→ S74-0(v3) 自分の eventId を除外(d52e355) |
+| B5 | 書き込み先を Google「雑務」へ変更 → 再停止 | **OK** | 予定は元のカレンダーに留まり ID 不変(孤児なし) |
+| B6 | 履歴から削除 | **OK** | 開いているノートは `active-meeting` で拒否(S26 の既存規則)→「新しいノート」後に削除 → 予定も消えた(同じ窓の候補読み取りで残存なし) |
+| B7 | Commercial edition(compile 済み out/ を dev Electron で起動) | **OK** | 権限取得 → 合成ノートを確定(紐付けない)→ 専用カレンダー作成・予定作成 → 削除で消えた。Commercial module 18 本を含む bundle で共通経路が動く |
+| B8 | Commercial 配布パッケージ | **未** | `JIDO_COMMERCIAL_{ROOT,SERVER}_AUTHORITY_{PATH,SHA}` と `JIDO_COMMERCIAL_SUPABASE_ANON_KEY` は owner 保持のリリース入力で手元に無い |
+
+配布ビルドの注意: worktree の `node_modules`/`vendor/drivers`/`data` が symlink だと electron-builder の asar 整合性検査で落ちる(実体コピーで通した)。drivers 側の未コミット変更があると NinjaMic 系譜検査で止まるので、パッケージを作った commit(0dae7c2)のクリーン worktree を `JIDO_DRIVERS_SOURCE_ROOT` に指定した。
+テスト中に作った予定・ノートはすべて削除済み。設定は `calendarSync=false / calendarTargetId=null` に戻した。**iCloud に空の「自動通訳くん」カレンダーが 3 つ残っている**(テストのたびに ID を null へ戻したため新規作成された。Calendar.app のサイドバーから削除してよい。通常運用では 1 つだけ作られ ID が保存される)。
+
 ## 4. Codex 報告に残った要確認・後続
 
 - STT への語彙ヒント: `stt-apple.swift` に SpeechAnalyzer の contextualStrings を渡す口が無い(P2 以降の候補。関係先の用語集を固有名の認識に効かせる経路)。
 - `MinutesFactKinds.ts` の action/decision 判定は日英語彙中心で zh の action を落とし得る(packet 1 報告。別 packet 候補)。
 - loopback 固定ポート 47831 が使用中のときの実機挙動(warn のみで継続)は未確認。
+- 専用カレンダーが利用者に削除された場合(`calendar_unavailable`)は作り直して ID を保存する(今は通知 1 行で止まる)。
 - 「自動通訳くん」カレンダー作成時に専用色を付ける(owner 2026-09-21: 自分の予定と混ざって見えないように)。EventKit の `EKCalendar.cgColor` で 1 行。
 - 開発 Electron に calendar / system-audio の usage description を配る手順(postinstall か `scripts/dev-electron-plist.mjs`)。
 - 実画面検査(320〜1280px・200%・dark/light・keyboard・RTL・両 edition)は確定シートについて未実施(design-lint 対象へ追加する)。
