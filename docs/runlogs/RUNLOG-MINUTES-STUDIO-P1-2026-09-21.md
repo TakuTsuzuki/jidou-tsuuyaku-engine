@@ -45,9 +45,26 @@ updated: 2026-09-21
 | A8 | 履歴から会議を削除 | 選んだカレンダーの予定も消える | S73-1 v2 / S74-2 |
 | A9 | Calendar.app の検索欄に議事録内の語 | 予定が当たる(当たらなければ D4 を「要約+リンク」に縮める) | CALENDAR-SYNC D4 |
 
+## 3a. 実機で通したもの(2026-09-21 夜、owner 同席・PM が操作)
+
+| # | 結果 | 事実 |
+|---|---|---|
+| A1 | **OK** | 設定 ON → macOS のフルアクセス許可 → 書き込み先に Google(2 アカウント)・iCloud の既存カレンダー 34 件が列挙された |
+| A4(新規予定) | **OK** | 合成ノートを `minutes:confirm`(新しい予定)で確定 → iCloud に「自動通訳くん」カレンダーが自動作成され、予定「📝 カレンダー連携テスト(削除予定)」が 9/21 18:30 に入った(Calendar.app で目視) |
+| A8 | **OK** | 履歴から合成ノートを削除 → 予定も消えた(Calendar.app で目視) |
+| A2(Google) | **OK** | 書き込み先を Google 個人アカウントの「雑務」に変更して確定 → EventKit の読み戻し(`calendar:candidates`)で `calendar: 雑務` の予定が返った。削除も連動。Google web 側への同期は CalDAV の同期待ちで未確認 |
+| A3 / A5 / A6 / A7 / A9 | 未 | 音声経路(下記)と deep link、未課金導線、検索一致は次回 |
+
+**開発環境の罠(runlog 限り)**: `npm run dev` の Electron は (1) `node_modules/electron/dist/Electron.app` の Info.plist に `NSCalendarsFullAccessUsageDescription` が無く、(2) シェル(=Claude/Terminal)から spawn されると TCC の responsible process が親アプリになるため、許可ダイアログが出ずに拒否される。
+今回は Info.plist に key を足し(`Info.plist.bak-before-calendar` を残置)、`open -n -a Electron.app --args <engine> --remote-debugging-port=9222` で LaunchServices 起動し、`tccutil reset Calendar com.github.Electron` で未決定に戻してから通した。
+同じ理由で **システム音声録音の許可も開発識別子には無く、Listen が「音声入力に問題があります」で止まる**(配布 build では既存の許可が効く)。P1 の音声経路 A3 は配布 build か、許可を付けた開発識別子で行う。
+IPC の直接呼び出しは DevTools protocol(`scratchpad/cdp-eval.cjs`)で行った。合成ノートは `sessions/meeting-20260921-183000`(削除済み)。設定は `calendarSync=false / calendarTargetId=null` に戻した。
+
 ## 4. Codex 報告に残った要確認・後続
 
 - STT への語彙ヒント: `stt-apple.swift` に SpeechAnalyzer の contextualStrings を渡す口が無い(P2 以降の候補。関係先の用語集を固有名の認識に効かせる経路)。
 - `MinutesFactKinds.ts` の action/decision 判定は日英語彙中心で zh の action を落とし得る(packet 1 報告。別 packet 候補)。
 - loopback 固定ポート 47831 が使用中のときの実機挙動(warn のみで継続)は未確認。
+- 「自動通訳くん」カレンダー作成時に専用色を付ける(owner 2026-09-21: 自分の予定と混ざって見えないように)。EventKit の `EKCalendar.cgColor` で 1 行。
+- 開発 Electron に calendar / system-audio の usage description を配る手順(postinstall か `scripts/dev-electron-plist.mjs`)。
 - 実画面検査(320〜1280px・200%・dark/light・keyboard・RTL・両 edition)は確定シートについて未実施(design-lint 対象へ追加する)。
