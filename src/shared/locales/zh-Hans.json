@@ -935,5 +935,20 @@
   "自動通訳くん (created automatically)": "自動通訳くん(自动创建)",
   "Selected calendar (currently unavailable)": "所选日历(当前不可用)",
   "Open in 自動通訳くん": "在自動通訳くん中打开",
-  "Open in browser": "在浏览器中打开"
+  "Open in browser": "在浏览器中打开",
+  "自動通訳くん calendar": "自動通訳くん 日历",
+  "Could not write to the calendar.": "无法写入日历。",
+  "Could not confirm the minutes.": "无法确定会议纪要。",
+  "Confirm minutes": "确定会议纪要",
+  "Title": "标题",
+  "Calendar link": "关联日历事件",
+  "Create a new event": "创建新事件",
+  "Do not link": "不关联",
+  "Destination calendar": "写入日历",
+  "Change in Settings": "在设置中更改",
+  "Confirming…": "正在确定…",
+  "Confirm and finish": "确定并完成",
+  "Linked to “{0}”": "已关联到“{0}”",
+  "Confirmed": "已确定",
+  "Not confirmed": "未确定"
 }

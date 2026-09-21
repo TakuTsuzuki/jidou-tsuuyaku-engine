@@ -935,5 +935,20 @@
   "自動通訳くん (created automatically)": "自動通訳くん (dibuat otomatis)",
   "Selected calendar (currently unavailable)": "Kalender yang dipilih (saat ini tidak tersedia)",
   "Open in 自動通訳くん": "Buka di 自動通訳くん",
-  "Open in browser": "Buka di browser"
+  "Open in browser": "Buka di browser",
+  "自動通訳くん calendar": "Kalender 自動通訳くん",
+  "Could not write to the calendar.": "Tidak dapat menulis ke kalender.",
+  "Could not confirm the minutes.": "Tidak dapat mengonfirmasi notulen.",
+  "Confirm minutes": "Konfirmasi notulen",
+  "Title": "Judul",
+  "Calendar link": "Tautan kalender",
+  "Create a new event": "Buat acara baru",
+  "Do not link": "Jangan tautkan",
+  "Destination calendar": "Kalender tujuan",
+  "Change in Settings": "Ubah di Pengaturan",
+  "Confirming…": "Mengonfirmasi…",
+  "Confirm and finish": "Konfirmasi dan selesai",
+  "Linked to “{0}”": "Ditautkan ke “{0}”",
+  "Confirmed": "Dikonfirmasi",
+  "Not confirmed": "Belum dikonfirmasi"
 }

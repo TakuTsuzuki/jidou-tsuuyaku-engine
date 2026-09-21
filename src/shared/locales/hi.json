@@ -935,5 +935,20 @@
   "自動通訳くん (created automatically)": "自動通訳くん (अपने आप बनाया गया)",
   "Selected calendar (currently unavailable)": "चुना हुआ कैलेंडर (अभी उपलब्ध नहीं)",
   "Open in 自動通訳くん": "自動通訳くん में खोलें",
-  "Open in browser": "ब्राउज़र में खोलें"
+  "Open in browser": "ब्राउज़र में खोलें",
+  "自動通訳くん calendar": "自動通訳くん कैलेंडर",
+  "Could not write to the calendar.": "कैलेंडर में लिखा नहीं जा सका।",
+  "Could not confirm the minutes.": "बैठक विवरण की पुष्टि नहीं हो सकी।",
+  "Confirm minutes": "बैठक विवरण की पुष्टि करें",
+  "Title": "शीर्षक",
+  "Calendar link": "कैलेंडर लिंक",
+  "Create a new event": "नया ईवेंट बनाएँ",
+  "Do not link": "लिंक न करें",
+  "Destination calendar": "गंतव्य कैलेंडर",
+  "Change in Settings": "सेटिंग्स में बदलें",
+  "Confirming…": "पुष्टि हो रही है…",
+  "Confirm and finish": "पुष्टि करके समाप्त करें",
+  "Linked to “{0}”": "“{0}” से लिंक है",
+  "Confirmed": "पुष्ट",
+  "Not confirmed": "अपुष्ट"
 }

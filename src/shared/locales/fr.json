@@ -935,5 +935,20 @@
   "自動通訳くん (created automatically)": "自動通訳くん (créé automatiquement)",
   "Selected calendar (currently unavailable)": "Calendrier sélectionné (actuellement indisponible)",
   "Open in 自動通訳くん": "Ouvrir dans 自動通訳くん",
-  "Open in browser": "Ouvrir dans le navigateur"
+  "Open in browser": "Ouvrir dans le navigateur",
+  "自動通訳くん calendar": "Calendrier 自動通訳くん",
+  "Could not write to the calendar.": "Impossible d’écrire dans le calendrier.",
+  "Could not confirm the minutes.": "Impossible de confirmer le compte rendu.",
+  "Confirm minutes": "Confirmer le compte rendu",
+  "Title": "Titre",
+  "Calendar link": "Lien avec le calendrier",
+  "Create a new event": "Créer un nouvel événement",
+  "Do not link": "Ne pas lier",
+  "Destination calendar": "Calendrier de destination",
+  "Change in Settings": "Modifier dans Réglages",
+  "Confirming…": "Confirmation…",
+  "Confirm and finish": "Confirmer et terminer",
+  "Linked to “{0}”": "Lié à « {0} »",
+  "Confirmed": "Confirmé",
+  "Not confirmed": "Non confirmé"
 }

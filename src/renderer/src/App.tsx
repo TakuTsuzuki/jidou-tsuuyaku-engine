@@ -1373,6 +1373,7 @@ function AppContent(): React.JSX.Element {
                   live={liveMinutes}
                   viewingMinutesMd={viewing ? viewing.minutesMd : null}
                   viewingTitle={viewing ? viewing.title : null}
+                  viewingStamp={viewing?.stamp ?? null}
                   canExport={hasTranscript}
                   exporting={exporting}
                   onExport={() => void exportMinutes()}
@@ -1383,6 +1384,7 @@ function AppContent(): React.JSX.Element {
                   onPaneMenu={() => openPaneMenu('minutes')}
                   minutesStudioEnabled={minutesStudioEnabled}
                   onOpenPowerUp={() => setPowerUpOpen(true)}
+                  onOpenCalendarSettings={() => openSettingsModal()}
                   onHide={() => compactViewport
                     ? setCompactPanel(null)
                     : applyLayout({ ...layout, rightVisible: false }, true)}
