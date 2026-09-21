@@ -270,12 +270,19 @@ export async function syncMeetingNoteToCalendar(
 ): Promise<MeetingCalendarSyncResult> {
   const entry = buildCalendarEntry(input)
   const existing = deps.calendarEventOf(input.stamp)
-  const calendarId = existing?.calendarId ?? deps.targetCalendarId
-  const saved = await deps.run('upsert', {
-    eventId: existing?.eventId ?? null,
-    calendarId,
-    ...entry
-  })
+  let calendarId = existing?.calendarId ?? deps.targetCalendarId
+  let saved: Record<string, unknown>
+  try {
+    saved = await deps.run('upsert', { eventId: existing?.eventId ?? null, calendarId, ...entry })
+  } catch (error) {
+    // S74-2(v3): 保存済みのカレンダーが利用者に消されていたら、予定もそこで消えている。
+    // 現在の書き込み先へ作り直す(利用者が消した事実はそのまま。孤児は作らない)
+    const savedCalendarGone = error instanceof CalendarHelperError && error.code === 'calendar_unavailable' &&
+      existing?.calendarId !== undefined && existing.calendarId !== null && existing.calendarId !== deps.targetCalendarId
+    if (!savedCalendarGone) throw error
+    calendarId = deps.targetCalendarId
+    saved = await deps.run('upsert', { eventId: null, calendarId, ...entry })
+  }
   const eventId = typeof saved.eventId === 'string' ? saved.eventId : ''
   if (!eventId) throw new CalendarHelperError('protocol', 'calendar-apple returned no eventId')
   deps.setCalendarEvent(input.stamp, { eventId, calendarId })

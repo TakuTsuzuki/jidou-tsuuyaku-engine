@@ -154,6 +154,33 @@ describe('S73-1(v3) 予定の upsert(syncMeetingNoteToCalendar)', () => {
   })
 })
 
+describe('S74-2(v3) 保存済みカレンダーが消えたとき', () => {
+  it('upsert が calendar_unavailable なら現在の書き込み先へ作り直し、新しい組を保存する', async () => {
+    const calls: Array<[string, unknown]> = []
+    const run: CalendarHelperRunner = async (command, input) => {
+      calls.push([command, input])
+      const payload = input as { calendarId?: string }
+      if (command === 'upsert' && payload.calendarId === 'gone') throw new CalendarHelperError('calendar_unavailable', 'calendar is missing or read-only')
+      return { eventId: 'ev-new', created: true }
+    }
+    const setCalendarEvent = vi.fn()
+    const result = await syncMeetingNoteToCalendar(input, {
+      run, calendarEventOf: () => ({ eventId: 'ev-old', calendarId: 'gone' }), setCalendarEvent, targetCalendarId: 'target'
+    })
+    expect(result.eventId).toBe('ev-new')
+    expect(calls.map(([c, i]) => [c, (i as { calendarId?: string; eventId?: string | null }).calendarId, (i as { eventId?: string | null }).eventId]))
+      .toEqual([['upsert', 'gone', 'ev-old'], ['upsert', 'target', null]])
+    expect(setCalendarEvent).toHaveBeenCalledWith(input.stamp, { eventId: 'ev-new', calendarId: 'target' })
+  })
+
+  it('書き込み先そのものが無効なときは作り直さず失敗を伝える', async () => {
+    const run: CalendarHelperRunner = async () => { throw new CalendarHelperError('calendar_unavailable', 'missing') }
+    await expect(syncMeetingNoteToCalendar(input, {
+      run, calendarEventOf: () => null, setCalendarEvent: vi.fn(), targetCalendarId: 'target'
+    })).rejects.toMatchObject({ code: 'calendar_unavailable' })
+  })
+})
+
 describe('S73-1 許可と削除', () => {
   it('request-access の結果を型に畳み、未知の値は unknown にする', async () => {
     const granted = fakeRunner({ 'request-access': { granted: true, authorization: 'fullAccess' } })
