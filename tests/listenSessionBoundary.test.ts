@@ -247,6 +247,7 @@ describe('S74-0: 開始時のカレンダー候補を会議文脈に重ねる', 
     pipeline.setBrief({ agenda: '', participants: '田中', myRole: '', glossary: [] })
 
     await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    await flush() // S74-0: 読み取りは開始を待たせない(非同期に届く)
 
     expect(pipeline.getStore().brief).toMatchObject({ agenda: '週次同期', participants: '田中, Alice' })
     const stamp = pipeline.currentSessionStamp()!

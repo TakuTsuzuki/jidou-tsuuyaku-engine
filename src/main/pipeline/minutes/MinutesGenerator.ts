@@ -2,7 +2,8 @@ import type { Lang, MeetingBrief, TranscriptSegment } from '@shared/types'
 import { config } from '../../config'
 import type { Llm } from '../llm'
 import type { MinutesDetail } from '@shared/minutesDetail'
-import { DetailedMinutesGenerator, MinutesGenerationCache, renderDocument, sourceComment, type MinutesGenerationOptions } from './DetailedMinutesGenerator'
+import { DetailedMinutesGenerator, MinutesGenerationCache, renderDocument, sourceComment, toStructuredMinutes, type MinutesGenerationOptions } from './DetailedMinutesGenerator'
+import type { StructuredMinutes } from '@shared/minutesStructured'
 import { LocalMinutesFinalizer } from './LocalMinutesFinalizer'
 
 const labels: Record<Lang, [string, string, string]> = {
@@ -32,17 +33,24 @@ export class MinutesGenerator {
 
   async generate(segments: TranscriptSegment[], brief: MeetingBrief, lang: Lang,
     detail: MinutesDetail = 'standard'): Promise<string> {
-    if (!this.llm.local) return this.generator.generate(segments, brief, lang, detail)
+    return (await this.generateWithStructure(segments, brief, lang, detail)).markdown
+  }
+
+  /** S74-1: Markdown と構造化議事録を同じ 1 回の生成から返す(停止時に二度生成しない) */
+  async generateWithStructure(segments: TranscriptSegment[], brief: MeetingBrief, lang: Lang,
+    detail: MinutesDetail = 'standard'): Promise<{ markdown: string; structured: StructuredMinutes }> {
+    if (!this.llm.local) return this.generator.generateStructured(segments, brief, lang, detail)
     const deadlineMs = Date.now() + config.liveMinutes.finalTotalBudgetMs
     const snapshot = structuredClone(brief)
     // Complete source summaries first; editing uses the same deadline's remaining time.
     const { document, evidence } = await this.generator.generateDocument(segments, snapshot, lang, { deadlineMs })
-    if (!document.evidenceCount) return this.generator.generate([], snapshot, lang, detail)
+    const structured = toStructuredMinutes(document, evidence)
+    if (!document.evidenceCount) return { markdown: await this.generator.generate([], snapshot, lang, detail), structured }
     const edit = await new LocalMinutesFinalizer(this.llm, this.cache, { minutesTranslator: this.options.minutesTranslator }).edit(document, evidence, snapshot, lang, { deadlineMs })
     const [title, incomplete, checked] = labels[lang]
     const sourceIds = new Map(evidence.map(e => [e.evidenceId, e]))
     const editorial = [`## ${title}`, '', ...(!edit.complete || document.incompleteEvidenceIds?.length ? [`> ${incomplete}`, ''] : []), edit.overview,
       ...(edit.checks.length ? ['', `### ${checked}`, ...edit.checks.map(c => `- ${c.statement}${sourceComment(c.evidenceIds, sourceIds)}`)] : [])].join('\n')
-    return `${editorial}\n\n${renderDocument(document, evidence, snapshot, lang, detail)}`
+    return { markdown: `${editorial}\n\n${renderDocument(document, evidence, snapshot, lang, detail)}`, structured }
   }
 }

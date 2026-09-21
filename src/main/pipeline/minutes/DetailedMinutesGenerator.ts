@@ -48,6 +48,19 @@ type DetailedSection = StructuredMinutesSection
 
 type DetailedParticipant = StructuredMinutesParticipant
 
+/** S74-1: 生成済み document から構造化議事録を 1 回で取り出す(Markdown 描画と同じ入力。二度生成しない) */
+export function toStructuredMinutes(document: DetailedMinutesDocument, evidence: readonly DetailedEvidence[]): StructuredMinutes {
+  return {
+    sections: structuredClone(document.sections),
+    actions: structuredClone(document.actions),
+    decisions: structuredClone(document.decisions),
+    questions: structuredClone(document.questions),
+    participants: structuredClone(document.participants),
+    evidenceIds: evidence.map((entry) => entry.evidenceId),
+    ...(document.incompleteEvidenceIds ? { incompleteEvidenceIds: [...document.incompleteEvidenceIds] } : {})
+  }
+}
+
 export interface DetailedMinutesDocument {
   incompleteEvidenceIds?: string[]
   sections: DetailedSection[]
@@ -612,17 +625,7 @@ export class DetailedMinutesGenerator {
     detail: MinutesDetail = 'detailed'
   ): Promise<{ markdown: string; structured: StructuredMinutes }> {
     const result = await this.generateDocument(segments, brief, lang)
-    const structured: StructuredMinutes = {
-      sections: structuredClone(result.document.sections),
-      actions: structuredClone(result.document.actions),
-      decisions: structuredClone(result.document.decisions),
-      questions: structuredClone(result.document.questions),
-      participants: structuredClone(result.document.participants),
-      evidenceIds: result.evidence.map((entry) => entry.evidenceId),
-      ...(result.document.incompleteEvidenceIds
-        ? { incompleteEvidenceIds: [...result.document.incompleteEvidenceIds] }
-        : {})
-    }
+    const structured = toStructuredMinutes(result.document, result.evidence)
     const markdown = result.document.evidenceCount === 0
       ? '> 確定発言がないため、議事録を生成できません。'
       : renderDocument(result.document, result.evidence, brief, lang, detail)

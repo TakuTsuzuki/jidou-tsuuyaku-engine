@@ -60,7 +60,7 @@ import { resolveSpeakTimes } from '@shared/speakTiming'
 import { loadSettings, saveSettings } from './settings'
 import { resolveUiLanguage, uiText } from '@shared/uiLanguage'
 import { MinutesGenerator } from './pipeline/minutes/MinutesGenerator'
-import { DetailedMinutesGenerator, MinutesGenerationCache } from './pipeline/minutes/DetailedMinutesGenerator'
+import { MinutesGenerationCache } from './pipeline/minutes/DetailedMinutesGenerator'
 import { readMinutes, writeMinutes, minutesInputHash } from './minutesStore'
 import { transition, type NoteRecord } from '@shared/minutesRecord'
 import type { StructuredMinutes } from '@shared/minutesStructured'
@@ -523,13 +523,12 @@ export class ListenPipeline {
   }
 
   /** S74-0: 許可ダイアログを出さず、読取済み候補だけを現在 run の文脈へ重ねる。 */
-  private async applyCalendarMeetingContext(): Promise<void> {
+  private async applyCalendarMeetingContext(stampAtStart: string | null): Promise<void> {
     this.restoreUserBrief()
     const settings = loadSettings({ deferOpenAiCredential: true })
-    if (!settings.calendarSync) {
-      console.warn('[calendar] 開始時の会議文脈読取を省略: calendarSync=OFF')
-      return
-    }
+    if (!settings.calendarSync) return
+    // 読み取りは非同期。届いたときに同じノートが開いていなければ何もしない
+    const stillSameNote = (): boolean => this.sessionStamp === stampAtStart && this.status.listening
     try {
       const run = createCalendarHelperRunner()
       const status = await run('status')
@@ -542,7 +541,7 @@ export class ListenPipeline {
         endMs: this.startedWallMs + 1
       })
       const candidate = pickStartingEvent(events, this.startedWallMs)
-      if (!candidate) return
+      if (!candidate || !stillSameNote()) return
       const resolution = resolveCounterpart(
         candidate.attendees ?? [],
         loadCounterpartLedger(app.getPath('userData'))
@@ -551,7 +550,7 @@ export class ListenPipeline {
         title: candidate.title,
         attendees: candidate.attendees ?? []
       }, resolution.counterpart)
-      if (this.sessionStamp) {
+      if (this.sessionStamp && stillSameNote()) {
         setCandidateEvent(this.sessionStamp, {
           ...(candidate.eventId ? { eventId: candidate.eventId } : {}),
           title: candidate.title,
@@ -1210,7 +1209,9 @@ export class ListenPipeline {
       this.loadedProfile = null
     }
     this.profileSectionByLang.clear()
-    await this.applyCalendarMeetingContext()
+    // S74-0: helper の応答を待たずに開始する(CORE-1: 派生物の読み取りが会議開始を止めない)。
+    // 応答が届いたときに別の会議へ移っていれば捨てる
+    void this.applyCalendarMeetingContext(this.sessionStamp)
     this.sendStatus({
       listening: true,
       sttReady: false,
@@ -3368,12 +3369,11 @@ export class ListenPipeline {
       await this.saveAutoTitle(stamp, segments, brief, myLang, llm, canSave)
       if (!canSave()) return
       if (!llm) throw new Error('LLMが設定されていません')
-      const generationOptions = { cache, minutesTranslator: this.minutesTranslator }
-      minutes = await new MinutesGenerator(llm, generationOptions).generate(segments, brief, myLang, minutesDetail)
-      if (sessionDir) {
-        structured = (await new DetailedMinutesGenerator(llm, generationOptions)
-          .generateStructured(segments, brief, myLang, minutesDetail)).structured
-      }
+      // S74-1: Markdown と構造化議事録は同じ 1 回の生成から取る(二度生成しない)
+      const generated = await new MinutesGenerator(llm, { cache, minutesTranslator: this.minutesTranslator })
+        .generateWithStructure(segments, brief, myLang, minutesDetail)
+      minutes = generated.markdown
+      structured = generated.structured
     } catch (err) {
       minutes = `> ⚠️ 生成失敗: ${(err as Error).message}`
     }
