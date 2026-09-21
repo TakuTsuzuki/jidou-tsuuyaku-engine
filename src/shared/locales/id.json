@@ -927,5 +927,8 @@
   "File": "Berkas",
   "Truncated. See the file for the full text": "Dipotong. Lihat berkas untuk teks lengkap",
   "Could not write to Calendar: {reason}": "Tidak dapat menulis ke Kalender: {reason}",
-  "(draft)": "(draf)"
+  "(draft)": "(draf)",
+  "Calendar to write to": "Kalender tujuan",
+  "自動通訳くん (created automatically)": "自動通訳くん (dibuat otomatis)",
+  "Selected calendar (currently unavailable)": "Kalender yang dipilih (saat ini tidak tersedia)"
 }

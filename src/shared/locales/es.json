@@ -927,5 +927,8 @@
   "File": "Archivo",
   "Truncated. See the file for the full text": "Truncado. Consulta el archivo para el texto completo",
   "Could not write to Calendar: {reason}": "No se pudo escribir en Calendario: {reason}",
-  "(draft)": "(borrador)"
+  "(draft)": "(borrador)",
+  "Calendar to write to": "Calendario de destino",
+  "自動通訳くん (created automatically)": "自動通訳くん (creado automáticamente)",
+  "Selected calendar (currently unavailable)": "Calendario seleccionado (no disponible actualmente)"
 }
