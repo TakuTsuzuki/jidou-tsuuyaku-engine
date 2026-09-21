@@ -15,6 +15,13 @@ import {
   verifiedMinutesFactKind,
   type MinutesFactKind
 } from './MinutesFactKinds'
+import type {
+  StructuredMinutes,
+  StructuredMinutesAction,
+  StructuredMinutesEntry,
+  StructuredMinutesParticipant,
+  StructuredMinutesSection
+} from '@shared/minutesStructured'
 
 export interface DetailedEvidence {
   evidenceId: string
@@ -33,36 +40,13 @@ export function evidenceSourceCandidates(evidence: readonly DetailedEvidence[]):
   return langs
 }
 
-interface DetailedEntry {
-  text: string
-  speaker: string
-  speakerInferred: boolean
-  evidenceIds: string[]
-}
+type DetailedEntry = StructuredMinutesEntry
 
-interface DetailedAction extends DetailedEntry {
-  owner: string
-  ownerInferred: boolean
-  deadline: string
-  deadlineInferred: boolean
-}
+type DetailedAction = StructuredMinutesAction
 
-interface DetailedSection {
-  unavailable?: boolean
-  lastSourceStartMs?: number
-  title: string
-  synopses: string[]
-  summaries: string[]
-  evidenceIds: string[]
-  details: DetailedEntry[]
-}
+type DetailedSection = StructuredMinutesSection
 
-interface DetailedParticipant {
-  name: string
-  organization: string
-  role: string
-  evidenceIds: string[]
-}
+type DetailedParticipant = StructuredMinutesParticipant
 
 export interface DetailedMinutesDocument {
   incompleteEvidenceIds?: string[]
@@ -618,9 +602,31 @@ export class DetailedMinutesGenerator {
     lang: Lang,
     detail: MinutesDetail = 'detailed'
   ): Promise<string> {
+    return (await this.generateStructured(segments, brief, lang, detail)).markdown
+  }
+
+  async generateStructured(
+    segments: TranscriptSegment[],
+    brief: MeetingBrief,
+    lang: Lang,
+    detail: MinutesDetail = 'detailed'
+  ): Promise<{ markdown: string; structured: StructuredMinutes }> {
     const result = await this.generateDocument(segments, brief, lang)
-    if (result.document.evidenceCount === 0) return '> 確定発言がないため、議事録を生成できません。'
-    return renderDocument(result.document, result.evidence, brief, lang, detail)
+    const structured: StructuredMinutes = {
+      sections: structuredClone(result.document.sections),
+      actions: structuredClone(result.document.actions),
+      decisions: structuredClone(result.document.decisions),
+      questions: structuredClone(result.document.questions),
+      participants: structuredClone(result.document.participants),
+      evidenceIds: result.evidence.map((entry) => entry.evidenceId),
+      ...(result.document.incompleteEvidenceIds
+        ? { incompleteEvidenceIds: [...result.document.incompleteEvidenceIds] }
+        : {})
+    }
+    const markdown = result.document.evidenceCount === 0
+      ? '> 確定発言がないため、議事録を生成できません。'
+      : renderDocument(result.document, result.evidence, brief, lang, detail)
+    return { markdown, structured }
   }
 
   async generateDocument(

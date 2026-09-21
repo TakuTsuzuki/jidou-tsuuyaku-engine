@@ -2,7 +2,8 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { readMinutes, writeMinutes, type MinutesFile } from '../src/main/minutesStore'
+import { minutesInputHash, readMinutes, writeMinutes, type MinutesFile } from '../src/main/minutesStore'
+import { transition, type NoteRecord } from '../src/shared/minutesRecord'
 
 const directories: string[] = []
 
@@ -40,5 +41,23 @@ describe('S74-1 minutes.json store', () => {
     expect(await readMinutes(sessionDir)).toBeNull()
     expect(warn).toHaveBeenCalledOnce()
     warn.mockRestore()
+  })
+
+  it('確定 segment ID 列・言語・粒度・brief から安定した inputHash を作る', () => {
+    const segments = [
+      { id: 'later', speaker: 'S1', lang: 'zh' as const, text: '二', isFinal: true, startMs: 2 },
+      { id: 'draft', speaker: 'S1', lang: 'zh' as const, text: '未確定', isFinal: false, startMs: 1 },
+      { id: 'first', speaker: 'S1', lang: 'zh' as const, text: '一', isFinal: true, startMs: 0 }
+    ]
+    const brief = { agenda: '计划', participants: '', myRole: '', glossary: [] }
+    const hash = minutesInputHash(segments, 'zh', 'detailed', brief)
+    const record: NoteRecord = { state: 'generated', revision: 3, inputHash: hash }
+
+    const repeatedHash = minutesInputHash([...segments].reverse(), 'zh', 'detailed', brief)
+    expect(repeatedHash).toBe(hash)
+    expect(transition(record, { type: 'generated', inputHash: repeatedHash })).toBe(record)
+    expect(minutesInputHash(segments, 'ja', 'detailed', brief)).not.toBe(hash)
+    expect(minutesInputHash(segments, 'zh', 'concise', brief)).not.toBe(hash)
+    expect(minutesInputHash(segments, 'zh', 'detailed', { ...brief, agenda: '新计划' })).not.toBe(hash)
   })
 })

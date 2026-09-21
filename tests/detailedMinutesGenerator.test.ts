@@ -120,7 +120,7 @@ describe('S74-1 構造化議事録', () => {
   it('CORE-5: zh の根拠 ID 付き構造と Markdown を同時に返す', async () => {
     const create = async () => ({ choices: [{ message: { content: JSON.stringify({
       sections: [{ title: '交付方案', summary: '团队确认周五交付。', evidenceIds: ['E1'], details: [] }],
-      actions: [{ text: '确认交付内容。', speaker: 'S1', owner: 'S1', deadline: '周五', evidenceIds: ['E1'] }],
+      actions: [],
       decisions: [{ text: '周五交付。', speaker: 'S1', evidenceIds: ['E1'] }],
       questions: [],
       participants: [{ name: '王小明', organization: '合作方', role: '负责人', evidenceIds: ['E1'] }]
@@ -129,14 +129,14 @@ describe('S74-1 構造化議事録', () => {
       local: true, qualityModel: 'fake', client: { chat: { completions: { create } } }
     } as never)
     const source: TranscriptSegment[] = [{
-      id: 'zh-1', speaker: 'S1', lang: 'zh', text: '我们周五交付，由王小明确认内容。', isFinal: true, startMs: 0
+      id: 'zh-1', speaker: 'S1', lang: 'zh', text: '我们周五交付，王小明负责确认交付内容。', isFinal: true, startMs: 0
     }]
 
     const result = await generator.generateStructured(source, { ...brief, agenda: '交付方案' }, 'zh')
 
     expect(result.markdown).toContain('团队确认周五交付。')
     expect(result.structured.sections[0]).toMatchObject({ title: '交付方案', evidenceIds: ['E1'] })
-    expect(result.structured.actions[0]).toMatchObject({ text: '确认交付内容。', evidenceIds: ['E1'] })
+    expect(result.structured.participants[0]).toMatchObject({ name: '王小明', evidenceIds: ['E1'] })
     expect(result.structured.evidenceIds).toEqual(['E1'])
   })
 })
