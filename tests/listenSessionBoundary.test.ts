@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { BrowserWindow } from 'electron'
 import { IPC } from '@shared/ipc'
@@ -255,6 +255,26 @@ describe('S74-0: 開始時のカレンダー候補を会議文脈に重ねる', 
     expect(meta.sessions[stamp].candidateEventId).toBe('source-event')
     await pipeline.stop()
     expect(pipeline.getStore().brief).toMatchObject({ agenda: '週次同期', participants: '田中, Alice' })
+  })
+
+  it('S74-0(v3): 再開時は自分が公開した予定 ID を除外して候補を読む(自分の暫定予定を議題にしない)', async () => {
+    resetSettingsMock({ calendarSync: true })
+    calendarMock.listOverlappingEvents.mockResolvedValue([])
+    const pipeline = new ListenPipeline(() => null)
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    await flush()
+    const stamp = pipeline.currentSessionStamp()!
+    const metaPath = join(electronMock.userDataDir, 'history-meta.json')
+    const meta = JSON.parse(readFileSync(metaPath, 'utf8'))
+    meta.sessions[stamp] = { ...(meta.sessions[stamp] ?? {}), calendarEvent: { eventId: 'own-event', calendarId: 'cal-1' } }
+    writeFileSync(metaPath, JSON.stringify(meta))
+    await pipeline.stop()
+    calendarMock.listOverlappingEvents.mockClear()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' }) // 再開
+    await flush()
+    const excluded = calendarMock.listOverlappingEvents.mock.calls.at(-1)?.[2]
+    expect(excluded).toEqual(['own-event'])
+    await pipeline.stop()
   })
 
   it('access_denied でも開始は止まらず、利用者 brief を維持する', async () => {

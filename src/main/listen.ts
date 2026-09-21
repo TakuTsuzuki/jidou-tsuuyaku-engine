@@ -541,10 +541,12 @@ export class ListenPipeline {
         console.warn(`[calendar] 開始時の会議文脈読取を省略: ${String(status.authorization ?? 'unknown')}`)
         return
       }
+      // S74-0(v3): 再開時は自分が公開した暫定予定が開始時刻に重なる。自分の予定を候補にしない
+      const ownEventId = stampAtStart ? calendarEventOf(stampAtStart)?.eventId : undefined
       const events = await listOverlappingEvents(run, {
         startMs: startedWallMs,
         endMs: startedWallMs + 1
-      })
+      }, ownEventId ? [ownEventId] : [])
       const candidate = pickStartingEvent(events, startedWallMs)
       if (!candidate || !stillSameNote()) return
       const resolution = resolveCounterpart(
