@@ -89,6 +89,7 @@ composition rootだけがownerを組み合わせる。runtime間の可変global�
 | 会議開始・停止、処理モード、発話・再生 | 既存main runtime | プロセスと会議epoch | 読取と明示commandのみ |
 | 発言・訳・訂正・撤回 | mainの会議記録 | 会議メモリ＋既存log | revision付きの派生キャッシュ |
 | 議事録生成と最終成果物 | mainの生成owner | 会議・要求。成果物は既存保存 | 旧成果物と処理状態を併せて表示 |
+| カレンダーの予定と確定(S73/S74) | mainのノート単位キュー(`noteQueue`)。事実は history-meta の 4 項目 | 停止(暫定予定)・確定(link/new/none)・削除。既存予定は読むだけ | 未確定/確定済み/紐付け済みを 1 selector で導出して表示 |
 | 履歴の名前・所属・削除 | mainの履歴owner | 既存history metaと会議ファイル | 対象単位の未確定表示 |
 | 設定の受理済み変更と確定値 | mainの設定owner | pendingはプロセスメモリ、確定値は既存保存 | 未受理入力だけ手元に保持 |
 | 購入試行・認証・利用状況 | 既存edition adapter。金額の正はserver | 現行の購入回復・資格情報契約 | ローカル成功を捏造しない |

@@ -10,6 +10,9 @@
 処理モードは **端末内**(標準。STT=Apple SpeechAnalyzer限定。Whisperは将来対応+macOS内蔵AI)/ **Boost**(会議単位の明示有効化。API)。
 Boostでも文字起こしは同じApple SpeechAnalyzerを使い、言語は引数で指定する。別エンジンへの縮退は行わない([R25](docs/REQUIREMENTS.md)、S61/S62)。
 自分レーンのスピーカー回り込みはWebRTC AEC3で抑止する(S64)。
+**会議の記録は macOS カレンダーの予定として残す**(停止のたびに暫定予定、履歴の「確定」で既存予定への紐付け or 新規予定。S73/S74)。
+既存の予定は読むだけで書かない。カレンダー同期は派生物レーンで、会議・保存・履歴を止めない。有料境界=議事録スタジオ(S74-5、月額パワーアップ暫定)。
+設計の正は [docs/design/MINUTES-STUDIO-2026-09-21.md](docs/design/MINUTES-STUDIO-2026-09-21.md)。
 
 > この文書は**索引**です。規則と「いつ効くか」だけを置き、理由と適用箇所はリンク先にあります。
 > ここを長くしないこと。詳細を足したくなったら PRINCIPLES.md か ANTIPATTERNS.md へ書く。
