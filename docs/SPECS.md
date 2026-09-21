@@ -1021,6 +1021,12 @@ edition差は無い(PRINCIPLES CORE-1)。UI配線は[T142](briefs/T142-pair-rout
 | S73-5 | **helper が触る予定はアプリ所有カレンダーのものだけ**。他カレンダーの予定 ID を渡されても更新・削除しない。カレンダーが無ければ既定 source → iCloud → ローカルの順で作る。契約は design §3 | 実機(design §7)+ `calendarSync.test.ts`(delete の引数) |
 | S73-6 | **設定は既定 OFF**。設定 > 保存とプライバシー「会議をカレンダーに残す」を ON にする操作に OS の許可要求(`calendar:request-access`)を紐づけ、拒否なら OFF のまま案内と「権限設定を開く…」(Privacy_Calendars)を出す。停止時に初めて許可ダイアログを出さない。書き込み先カレンダーの選択・過去会議の一括同期は置かない | `calendarSync.test.ts`(patch)+ `uiCopyCoverage.test.ts` + 実機 |
 
+## S74. 議事録スタジオ(2026-09-21 owner 裁定)
+
+| ID | 仕様 | テスト |
+|---|---|---|
+| S74-0 | **開始時は、設定 `calendarSync=ON` かつ EventKit 読取許可済みのときだけ、開始時刻を含む非終日予定を候補として読む**。複数候補は開始後 60 分窓との重なりが最大のものを選ぶ。自分と自分のドメインを除いた出席者のドメイン完全一致を人名/メール一致より優先し、最多票の関係先を解決する。候補題名・出席者・関係先既定値・用語集は、利用者 brief を上書きせず会議 1 回分だけ `ContextStore.brief` へ重ね、停止/新しいノートで元に戻す。候補は `history-meta.json` の `candidateEvent` に保存するが紐付けはしない。読取失敗・許可なし・設定 OFF は 1 行の警告に有界化し、会議開始を止めない。前提(CORE-0b): 紐付けの確定は生成後に人が行うため、開始時の読取結果は文脈候補としてのみ扱う | `meetingContext.test.ts` + `counterparts.test.ts` + `calendarSync.test.ts` + `listenSessionBoundary.test.ts` |
+
 ---
 
 ## 関連文書

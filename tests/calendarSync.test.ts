@@ -3,6 +3,7 @@ import {
   CalendarHelperError,
   deleteMeetingCalendarEvent,
   listOverlappingEvents,
+  pickStartingEvent,
   requestCalendarAccess,
   syncMeetingNoteToCalendar,
   type CalendarHelperRunner
@@ -84,10 +85,24 @@ describe('S73-1(v2) 予定の upsert(syncMeetingNoteToCalendar)', () => {
 
   it('確定シートの候補(listOverlappingEvents)は他カレンダーの予定を返し、壊れた要素は捨てる', async () => {
     const { run, calls } = fakeRunner({
-      overlapping: { events: [{ title: '週次同期', startMs: T0, endMs: T0 + 60 * MIN, calendar: 'Work' }, { title: 3 }] }
+      overlapping: { events: [{
+        eventId: 'source-1', title: '週次同期', startMs: T0, endMs: T0 + 60 * MIN, calendar: 'Work',
+        attendees: [
+          { name: 'Alice', email: 'alice@example.com', isCurrentUser: false },
+          { name: 'Me', email: 'me@example.net', isCurrentUser: true },
+          { name: 3 }
+        ]
+      }, { title: 3 }] }
     })
     const events = await listOverlappingEvents(run, { startMs: T0, endMs: T0 + 50 * MIN })
-    expect(events).toEqual([{ title: '週次同期', startMs: T0, endMs: T0 + 60 * MIN, calendar: 'Work', allDay: false }])
+    expect(events).toEqual([{
+      eventId: 'source-1', title: '週次同期', startMs: T0, endMs: T0 + 60 * MIN,
+      calendar: 'Work', allDay: false,
+      attendees: [
+        { name: 'Alice', email: 'alice@example.com', isCurrentUser: false },
+        { name: 'Me', email: 'me@example.net', isCurrentUser: true }
+      ]
+    }])
     expect(calls[0]).toEqual(['overlapping', { startMs: T0, endMs: T0 + 50 * MIN, excludeCalendarTitle: CALENDAR_TITLE }])
   })
 
@@ -96,6 +111,16 @@ describe('S73-1(v2) 予定の upsert(syncMeetingNoteToCalendar)', () => {
     const d = deps(run)
     await expect(syncMeetingNoteToCalendar(input, d)).rejects.toBeInstanceOf(CalendarHelperError)
     expect(d.setEventId).not.toHaveBeenCalled()
+  })
+
+  it('S74-0: 開始時刻を含む非終日予定のうち 60 分窓との重なりが最大のものを選ぶ', () => {
+    const events = [
+      { title: '終日', startMs: T0 - MIN, endMs: T0 + 120 * MIN, calendar: 'Work', allDay: true },
+      { title: '早く終わる', startMs: T0 - 10 * MIN, endMs: T0 + 10 * MIN, calendar: 'Work' },
+      { title: '本会議', startMs: T0 - 5 * MIN, endMs: T0 + 90 * MIN, calendar: 'Work' },
+      { title: '開始後', startMs: T0 + MIN, endMs: T0 + 60 * MIN, calendar: 'Work' }
+    ]
+    expect(pickStartingEvent(events, T0)?.title).toBe('本会議')
   })
 
   it('CORE-5: 中国語の会議も同じ経路(題名・本文をそのまま渡す)', async () => {
