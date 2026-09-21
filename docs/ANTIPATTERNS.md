@@ -25,6 +25,7 @@
 | Boost 中の同時通訳スイッチが押せる表示なのに、押しても切り替わらない(エラー表示も出ない) | [AP-103](#ap-103) |
 | 通訳を ON にして数分後、観測の期限切れで送出が落ちる / 外部切替後や開始失敗後に NinjaMic の資格(保持者)が残る / quit で戻せなかったマイクが次回起動まで仮想マイクのまま | [AP-104](#ap-104) |
 | 会議を停止したあとの議事録に「未要約の発言」と「最終整理は一部未完了です」が出る(字幕・文字起こしは正常、38確定中12しか参照されない) | [AP-105](#ap-105) |
+| 配布 build でカレンダー連携を ON にしても許可ダイアログが出ず「許可されていません」になる(開発起動では出る。helper は notDetermined のまま granted=false) | [AP-106](#ap-106) |
 | Finder起動の配布appだけ「APIキーを保存」が「設定を保存できませんでした」になる / dev・terminal起動では通る | [AP-87](#ap-87) |
 | 会議を開始した瞬間に本体windowが消え、DockとCmd+Tabからもアプリが消える(processは生きている) | [AP-88](#ap-88) |
 | 会議を重ねても用語集に新しい用語が増えない / 最新会議の固有名詞だけ訳に反映されない | [AP-89](#ap-89) |
@@ -3081,3 +3082,13 @@ titleとsummaryが消えたsectionは採用条件を満たさず捨てられ、*
 (前4/4未完了 → 後4/4完了。[runlog](runlogs/RUNLOG-MINUTES-FINALIZATION-2026-09-20.md))
 
 **関連**: S49-5(v2) / S49-6 / S49-7 / AP-77(一項目の翻訳失敗で正常な議事録まで未完了になる) / CORE-5 / CORE-8
+
+## AP-106
+
+### Hardened Runtime の helper に calendars entitlement が無く、TCC がダイアログなしで拒否した(配布 build だけで発現)
+
+- **症状**(2026-09-21 実地、Personal 配布 build): 設定「会議をカレンダーに残す」を ON → `calendar-apple request-access` が即座に `{"granted":false,"authorization":"notDetermined"}`。ダイアログは出ない。開発起動(`npm run dev` / `open Electron.app`)では正常に出る。
+- **原因**: electron-builder が Resources 内の helper を `--options runtime`(Hardened Runtime)で再署名する。Hardened Runtime のプロセスが EventKit にアクセスするには `com.apple.security.personal-information.calendars` が要り、無いと tccd は prompting policy でプロンプトを出さずに拒否する。AP-26(`audio-input`)と同じ機構で、資源が違うだけ。開発の helper は `codesign --sign -`(非 hardened)なので潜伏する。
+- **対処**: `build/entitlements.mac.plist` に `com.apple.security.personal-information.calendars` を追加し、`scripts/verify-entitlements.sh` の必須 entitlement 一覧にも足す(S40-1 の検査で現物を見る)。
+- **クラス(CORE-0)**: 「TCC で守られる資源を Hardened Runtime から使う」箇所すべて。現在は audio-input(AP-26)と calendars(本項)。将来 contacts/reminders/photos を触るなら同じ entitlement が要る。開発起動で通っても配布 build の S4(Finder 起動)で必ず再確認する。
+
