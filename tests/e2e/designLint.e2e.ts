@@ -1,4 +1,4 @@
-import { uiText } from '../../src/shared/uiLanguage'
+import { UI_LANGUAGES, uiText } from '../../src/shared/uiLanguage'
 /** DP design lint over the real Commercial preview surfaces (docs/DESIGN-PRINCIPLES.md §1) + captures for the eye review (§2). */
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
 import { createHash } from 'node:crypto'
@@ -142,7 +142,7 @@ test('DP-1..8 hold on the purchase sheets, the nudge and Settings › Account (c
 })
 
 for (const edition of ['commercial', 'personal'] as const) {
-  test(`S71 CORE-7 ${edition}: tiers across 12 languages, widths, zoom, themes and keyboard`, async () => {
+  test(`S71 CORE-7 ${edition}: tiers across the selectable UI languages, widths, zoom, themes and keyboard`, async () => {
     test.setTimeout(360_000)
     execFileSync(electronVite, ['build'], { cwd: root, env: { ...process.env, PATH: `${node20Bin}:${process.env.PATH ?? ''}`, JIDO_EDITION: edition }, stdio: 'inherit' })
     const userData = mkdtempSync(join(tmpdir(), 'jido-tiers-matrix-'))
@@ -152,8 +152,8 @@ for (const edition of ['commercial', 'personal'] as const) {
     try {
       const page = await app.firstWindow()
       await expect(page.locator('.headerbar')).toBeVisible()
-      const languages = ['en', 'ja', 'zh-Hans', 'ko', 'es', 'fr', 'de', 'pt-BR', 'hi', 'id', 'vi', 'ar'] as const
-      for (const [index, language] of languages.entries()) {
+      // S26-9: the UI language set is the selectable eight (settings IPC rejects the four deferred catalogs), so iterate the shared constant.
+      for (const [index, language] of UI_LANGUAGES.entries()) {
         const tier = (['free', 'basic', 'pro'] as const)[index % 3]!
         await app.evaluate((_, value) => { process.env.JIDO_E2E_PRICING_TIER = value }, tier)
         await page.evaluate(async (uiLanguage) => { await window.cockpit.saveSettings({ uiLanguage }) }, language)

@@ -1,18 +1,53 @@
+---
+id: engine/tasks
+type: handover
+status: active
+updated: 2026-09-21
+---
+
 # タスクボード
 
-> **役割**: いま開いているタスクだけを載せる。完了サイクルは要約1行(詳細は git 履歴)。
-> **更新条件**: タスクの開始・完了時。T番号は`docs/briefs/`と本表の両方で一意にする(T132/T133の衝突で改番した実績あり)。
+> **役割**: engineの着手候補と未完事項。仕様はSPECS、検証gateはHANDOVERが所有する。
+> **更新条件**: タスクの開始・完了時。T番号はbriefsと本書の双方で一意にする。
 
-完了サイクルの詳細は git 履歴を参照(このボードは常に「今」だけを載せる)。
+## オープン
 
-## 完了サイクルの要約
+以下は残件への入口。旧指示書の仕様値・工程を現在の要件として使わない。
+
+| # | 再開点 | 状態・正本 |
+|---|---|---|
+| T143 | おねだりの支払い接続・図鑑・言語文言 | [OPEN] 独立onedari移行後の残件。S70と[TIP-NUDGE](TIP-NUDGE.md)、[HANDOVERの9/14履歴](HANDOVER.md)を確認する |
+| T144 | 月次利用計測と上限到達の導線 | [OPEN] 9/14引き継ぎに記載。現行料金正本との照合後に着手。S71 |
+| T142 | 翻訳経路のUI残件 | [OPEN] [旧brief](briefs/T142-pair-route-ui.md)の未完範囲をS69と照合する。旧STT経路は再導入しない |
+| T141 | 字幕翻訳の品質比較 | [OPEN] [ベンチrunlog](runlogs/RUNLOG-TRANSLATE-BENCH-2026-09-12.md)の未取得条件 |
+| T139 | 購入画面の正式checkout配線 | [OPEN] S68と現行server契約で確認する。旧価格・旧catalogを仕様根拠にしない |
+| T138 / T137 | 実スピーカー同時発話・長時間実会議 | [HANDOVER gate](HANDOVER.md)から再開。旧Whisper縮退は現行指示ではない |
+| T21 | 話者分離の実会議評価 | [OPEN] S10に対する複数話者の確認 |
+| T58 | FlowMonitorの誤発火 | [OPEN] 実地データで現行S14-2との関係を確認する |
+
+## 過去記録に残る未完事項
+
+T41/T42/T43/T54/T55/T57/T59/T60/T71/T78/T80/T81/T102/T103/T113は、
+過去記録に試験待ち・未着手・部分完了が残る。今回の文書整理では実装を再監査していないため、
+完了とも現在の着手対象とも断定しない。再開時に現行SPECSと証拠で残件を確定し、上の表へ移す。
+T140の旧owner確認待ちは実装後の状態ではない。現在の文字起こし方針はS69-2/R25-2とCORE-1、
+未取得の実機・staging条件はHANDOVERを正とする。
+T104〜T106の57言語着手計画は撤回済み。履歴の監査GOを現行の実装許可に使わない。
+
+## 履歴
+
+以下は日付当時の記録。旧「オープン」「未着手」「PM待ち」は再開命令ではない。
+完了サイクル・判断経緯を保存するために残しており、仕様・料金・検証の正本を上書きしない。
+新たな完了詳細はrunlogへ書く。
+
+### 当時の記録: 完了サイクルの要約
 
 - **v1〜v3(T1〜T16)**: 基盤構築→タップ方式への転換(R15)・話者分離V1(R16)・発話集約(R17)。全件完了
 - **v4(T17〜T24)**: 言語制約・ライブ言語切替・3階層保存・録音耐クラッシュ・AI音声途切れ対策(マイク停止+Worklet連続再生)・R19ミックス+スライダー。T21以外完了
 - **v5(T25〜T33)**: 通訳2方式の作り直し(R7v2 逐次=タップ後送出バッファ/R19v3 同時=liveセッション+トグルスイッチ)・E2E V8・スレッド初期化(R20)・訳バックフィル(S11-2)・音声経路3欠陥修正(尻切れ/スピーカー漏れ/AEC自己相殺)・me言語ゲート(S1-8)・RT出力言語のライブ追従(S11-3)・ヘッダーUI整理。全件受け入れ済み(E2E V1/V2/V5/V8緑+仮想マイク実測)
 - **v6(T34〜T40)**: 信頼性4原則(ゲート一元化/フェイルオープン/流量自己監視/使用時参照)・区切り待ち設定+精度ベンチ(既定2.0s)・信頼性ギャップ4件(S8-12/S8-13/S8-6v2/S7-8)・話者分離の実測再校正(閾値0.75→0.55)・SafeSettings化(APIキーをrendererへ出さない)+会議ブリーフUI(S2-9/S2-10)。全件受け入れ済み
 
-## オープン
+### 当時の記録: オープン
 
 | # | タスク | 対象仕様 | 状態 |
 |---|---|---|---|
@@ -49,7 +84,7 @@
 
 | T47 | **逐次通訳の無音を根本修正(ユーザー最優先指示)+V3自動検証の新設**: V3(逐次E2E: tap→注入→確定→**仮想マイク実信号RMS**→idle復帰、ja→en/en→ja/zh→ja)を初実装しパッケージ版で再現→原因連鎖を特定: ①instructions付きsession.updateがunknown_parameterで**全体拒否**(言語設定も無効化) ②エラー後の再送更新がin-flight応答を汚し**サーバが合成無音(ゼロPCM)を返す**。S8-6v2: translationsへのinstructions送信を全廃(文脈注入はテキストレーンのみ)。あわせてS7-15(状態push+初期pull)・S7-16(デバイス解決の全再試行: 列挙/キャプチャ/仮想マイクシンク)で「起動→即開始」の無音固着も解消。パッケージ版受け入れ: V3三言語+V9全緑 | S8-6v2 S7-15 S7-16 V3 | ✅ 実装済み |
 
-## v7: Audio Engine v4
+### 当時の記録: v7: Audio Engine v4
 
 設計の経緯は[archive/DESIGN-AUDIO-ENGINE-V4.md](archive/DESIGN-AUDIO-ENGINE-V4.md)(役割終了)。現行の正は[SPECS.md](SPECS.md)。指示書は`docs/archive/briefs/`。
 
@@ -78,12 +113,12 @@ PM(Claude)が指示書と受け入れテストを発行し、Codexが実装、PM
 
 | T102 | **会議中チャージによるクラウド復帰**(ユーザー決定 2026-08-20): `quota_exhausted`縮退後もlogical session再作成を遅いバックオフ(30s→120s上限・無期限)で試行し続け、pack購入で残高が復活したら既存のready→復帰経路(S39-4)で**同じ会議内で**クラウドへ戻す。同時通訳は自動再開しない(idle維持)。engine機構は実装済み。契約監査で未購入/全lot失効がserver v0.2では403 terminalになる齟齬を確認したため、root OpenAPI v0.3/server T-68の402統一とT103のready barrierを製品受入gateとする。指示書=[briefs/T102-mid-meeting-topup-recovery.md](briefs/T102-mid-meeting-topup-recovery.md) | S39-6 S39-7 | ⚠️ engine実装済み / 製品受入blocked(T-68 consumer contract + T103 + WS断/402注入E2E + staging実測) |
 | T103 | **Personal/Commercial共通の会議中チャージUIと購入attempt回収**: 会議を置換しない右sheet、3導線、共通presentation/純粋reducer、Personalの説明付きunsupported結果、CommercialのETag/If-Match・owned purchase status・再起動回収・credited→single-flight wake・WS ready barrierを実装する。実装指示書=[briefs/T103-shared-account-billing-surface.md](briefs/T103-shared-account-billing-surface.md) | S37-3 S38-3 S38-4 S39-7 | ✅ 実装済み(PM受入待ち: Stripe sandbox cancel/遅延webhook/402注入→WS ready E2E + staging実測 + macOS VoiceOver実機) |
-| T104 | **初回起動の言語profile・使用言語候補・安全な会議中切替**: 3 step wizard、自分の基本言語/57言語検索・地域filter/具体的な相手言語、pair graphによるHeader候補、mode/path/status、設定の言語節、migration、hydrate gate、snapshotRevision/activeEpochをPersonal/Commercial共通で実装する。実装指示書=[briefs/T104-first-launch-language-profile.md](briefs/T104-first-launch-language-profile.md) | R26 V13 S1-1 S2-1 S11-4〜S11-9 | ✅ specified・独立仕様監査3/3 GO・実装未着手 |
-| T105 | **57言語catalog基盤・品質harness・韓国語追加**: 57 target metadata、BCP 47 catalog、pair/mode/path証跡、`release_available/business_verified`二段階を機械化する。現行ja/en/zh-Hansを再評価し、contract-firstでkoを全laneへ追加する。root指示書=[T105](../../docs/briefs/T105-verified-multilingual-catalog-and-korean.md) | R23(v4) R26-9(v4) V13(v5) S11-9(v4) | ✅ specified・独立仕様監査3/3 GO・実装未着手 |
-| T106 | **57言語rollout・重点市場品質評価・品質badge**: 全57をSettings検索へ載せ、hubとの基本提供gate合格pairだけcheck可能にする。Wave 0=日英中韓、Wave 1=西仏越尼印、Wave 2=泰馬比葡伯・アラビア・スワヒリ・独を厳格評価し、pair/mode/path単位の`✓ ビジネス品質確認済み`を表示する。Nigeriaはen-NG accent評価、ha/yo/ig/pcmは57外research。root指示書=[T106](../../docs/briefs/T106-57-language-rollout-and-quality-badges.md) | R23(v4) R26-9(v4) V13(v5) S11-9(v4) | ✅ specified・独立仕様監査3/3 GO・実装/実音声評価未着手 |
+| T104（撤回済み） | **初回起動の言語profile・使用言語候補・安全な会議中切替**: 3 step wizard、自分の基本言語/57言語検索・地域filter/具体的な相手言語、pair graphによるHeader候補、mode/path/status、設定の言語節、migration、hydrate gate、snapshotRevision/activeEpochをPersonal/Commercial共通で実装する。実装指示書=[briefs/T104-first-launch-language-profile.md](briefs/T104-first-launch-language-profile.md) | R26 V13 S1-1 S2-1 S11-4〜S11-9 | ✅ specified・独立仕様監査3/3 GO・実装未着手 |
+| T105（撤回済み） | **57言語catalog基盤・品質harness・韓国語追加**: 57 target metadata、BCP 47 catalog、pair/mode/path証跡、`release_available/business_verified`二段階を機械化する。現行ja/en/zh-Hansを再評価し、contract-firstでkoを全laneへ追加する。root指示書=[T105](../../docs/briefs/T105-verified-multilingual-catalog-and-korean.md) | R23(v4) R26-9(v4) V13(v5) S11-9(v4) | ✅ specified・独立仕様監査3/3 GO・実装未着手 |
+| T106（撤回済み） | **57言語rollout・重点市場品質評価・品質badge**: 全57をSettings検索へ載せ、hubとの基本提供gate合格pairだけcheck可能にする。Wave 0=日英中韓、Wave 1=西仏越尼印、Wave 2=泰馬比葡伯・アラビア・スワヒリ・独を厳格評価し、pair/mode/path単位の`✓ ビジネス品質確認済み`を表示する。Nigeriaはen-NG accent評価、ha/yo/ig/pcmは57外research。root指示書=[T106](../../docs/briefs/T106-57-language-rollout-and-quality-badges.md) | R23(v4) R26-9(v4) V13(v5) S11-9(v4) | ✅ specified・独立仕様監査3/3 GO・実装/実音声評価未着手 |
 | T113 | **SSoT監査wave(2026-08-26全コード監査の高14件+relay境界防御)**: 相互独立な15タスク(T114〜T128)へ分解しCodex CLI並列実装。計画・並列性・受け入れ試験行列・界面原則(決済=kakigori中立語彙/wire→製品変換は単一adapter)=[briefs/T113-ssot-refactor-wave.md](briefs/T113-ssot-refactor-wave.md)。個別指示書はwave文書の表からリンク。**受け入れ実績(2026-08-26)**: 15/15実装(Codex gpt-5.6-sol並列・worktree)→PM統合(競合1件=settings.ts解決)→typecheck緑+vitest新規fail 0+E2E V1/V2/V5/V8/V11(zh含む)全緑+`test:listen`/`test:tap`実機緑。SPECS 12行改訂+S11-14/S39-8/S39-9/S48-1追加、AP-36〜38追加。**PM残作業**: relay/billingのstaging実測、⌘R実UI確認、Phase 2 backlog(wave文書§5) | CORE-0 CORE-3 CORE-5 S6-8(v6) S7-8(v4) S38-4(v2) S39-8 S48-1 ほか | ✅ 統合済み(staging実測とPhase 2は別途) |
 
-## オープン(ドキュメント再設計 2026-08-11 の残件)
+### 当時の記録: オープン(ドキュメント再設計 2026-08-11 の残件)
 
 | # | タスク | 対象 | 状態 |
 |---|---|---|---|
@@ -97,7 +132,7 @@ PM(Claude)が指示書と受け入れテストを発行し、Codexが実装、PM
 | T74 | **whisperモデル同梱の旧決定(2026-08-11)**: 後発のowner裁定[OD-4](../../docs/product/LANGUAGE-SETTINGS-V2.md)で上書き済み。現行の正はowner文書を参照し、本行を実装根拠にしない | [AP-06](ANTIPATTERNS.md#ap-06) | ↩️ OD-4で上書き |
 | T75 | **配布物の棚卸し(S30撤廃の適用漏れ)**: [AP-17](ANTIPATTERNS.md#ap-17) で検出した3件。①`extraResources`の`vendor/llama.cpp/build/bin`は**実体が無く**ビルドを壊しうる→削除 ②`scripts/download-models.sh`のKokoro取得5行と、存在しない`config.localAssets`を参照する冒頭コメント→削除 ③`extraResources`が`scripts`を丸ごと同梱しており`scripts/e2e`の**343MB**が配布物に入る→実行時に要るのは`scripts/*.swift`だけなので絞る。**T74の同梱作業より先に実施する** | [CORE-0](PRINCIPLES.md#core-0) [AP-17](ANTIPATTERNS.md#ap-17) | ✅ S30-16で完了+S30-16改でAP-18を修正 |
 
-## 次サイクル候補
+### 当時の記録: 次サイクル候補
 
 - me書き起こしの確定レイテンシ改善(whisper縮退時に限る。Apple経路はfinal lag中央値203ms=S62): 単発注入でfinalまで約15秒(コールドmy-ch whisperの初回推論+ウォームアップ)。listen開始時のダミー推論ウォームアップ等を検討
 
@@ -105,6 +140,6 @@ PM(Claude)が指示書と受け入れテストを発行し、Codexが実装、PM
 - 同時通訳ベンチの再計測: 実会議素材が溜まったら区切り待ち既定値(2.0s)を見直し(T35続き)
 - 用語集の効果検証: ブリーフ用語集がRealtime文脈で固有名詞誤訳(中国市場→15市場)を直すか実測
 
-## 実地検証待ち
+### 当時の記録: 実地検証待ち
 
 - 2026-08-07時点の項目(ダッキング等)は撤廃・解消済みのため削除した。現役の実機gateは[HANDOVER §1](HANDOVER.md)が正(S64同時発話、S62実会議corpus/60分soak、Track Aの会議アプリ2種)。

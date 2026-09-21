@@ -206,7 +206,7 @@ for (const edition of ['personal', 'commercial'] as const) {
 }
 
 for (const edition of ['personal', 'commercial'] as const) {
-  test(`${edition}: all twelve display languages keep compact actions and independent meeting languages`, async () => {
+  test(`${edition}: all selectable display languages keep compact actions and independent meeting languages`, async () => {
     test.setTimeout(300_000)
     buildEdition(edition)
     const { app, userData } = await launch(edition, 'en')

@@ -1,12 +1,19 @@
 ---
 id: engine/language-settings-v2-implementation-plan
-type: spec
-status: active
+type: handover
+status: deprecated
 tags: [stt, translate, simul, consecutive, ui, billing, e2e, release]
-updated: 2026-09-05
+updated: 2026-09-21
 ---
 
 # Language Settings V2 — 実装計画（Fableレビュー反映済み最終版）
+
+> **役割**: 言語設定V2の実装履歴と旧工程の保存。現行の実装指示ではない。
+> **更新条件**: 過去計画の訂正が必要なとき。現在地は [HANDOVER](docs/HANDOVER.md)、未完タスクは [TASKS](docs/TASKS.md)。
+> Phase 1〜9の旧手順を再実行しない。Phase 10の残件も現行 [SPECS](docs/SPECS.md) と [CORE-1](docs/PRINCIPLES.md#core-1) で再評価してから着手する。
+> 以下のCore 12/Whisper・指定レビュアーへの停止・固定工程は当時の前提であり、現行規則を上書きしない。
+
+## 保存された実装計画
 
 > **現在地(2026-09-05)**: Phase 1〜8は完了しmaster統合済み(2026-08-24)。Phase 9(composition root分割)は2026-09-06完了(SPECS S65)。残るのは
 > Phase 10の一部(P10-4/5/7はowner裁定待ち、P10-6は部分解消、P10-8は待機)。現在地の正は[HANDOVER §1](docs/HANDOVER.md)。

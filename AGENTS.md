@@ -3,19 +3,10 @@
 `DOC_GOVERNANCE_VERSION: 2`
 
 会議アプリに依存しないmacOS向け多言語会議アプリ(Electron)。
-文字起こしと議事録を基本に、翻訳、逐次通訳、同時通訳を提供する。
-会議音声はシステム出力タップで取得し、既定デバイスは通訳区間以外で変更しない。
-現行で選択可能な言語はApple対応8言語（Core 12は履歴互換用）で、相手`auto`は移行互換だけに使う。
-**設定した発話ショートカット=逐次通訳** / **Boost中のヘッダーswitch=同時通訳**([S60-8](docs/SPECS.md))。
-処理モードは **端末内**(標準。STT=Apple SpeechAnalyzer限定。Whisperは将来対応+macOS内蔵AI)/ **Boost**(会議単位の明示有効化。API)。
-Boostでも文字起こしは同じApple SpeechAnalyzerを使い、言語は引数で指定する。別エンジンへの縮退は行わない([R25](docs/REQUIREMENTS.md)、S61/S62)。
-自分レーンのスピーカー回り込みはWebRTC AEC3で抑止する(S64)。
-**会議の記録は macOS カレンダーの予定として残す**(停止のたびに暫定予定、履歴の「確定」で既存予定への紐付け or 新規予定。S73/S74)。
-既存の予定は読むだけで書かない。カレンダー同期は派生物レーンで、会議・保存・履歴を止めない。有料境界=議事録スタジオ(S74-5、月額パワーアップ暫定)。
-設計の正は [docs/design/MINUTES-STUDIO-2026-09-21.md](docs/design/MINUTES-STUDIO-2026-09-21.md)。
-
-> この文書は**索引**です。規則と「いつ効くか」だけを置き、理由と適用箇所はリンク先にあります。
-> ここを長くしないこと。詳細を足したくなったら PRINCIPLES.md か ANTIPATTERNS.md へ書く。
+この文書は作業規則と参照先の入口。挙動は [SPECS.md](docs/SPECS.md)、
+言語・処理経路は [PRINCIPLES CORE-1](docs/PRINCIPLES.md#core-1) を正とする。
+仕様値や現在地をここへ複製しない。
+会議記録のカレンダー連携と議事録スタジオ(S73/S74)の正は [design/MINUTES-STUDIO](docs/design/MINUTES-STUDIO-2026-09-21.md)。
 
 ## 製品横断の文書規律
 
@@ -29,7 +20,7 @@ engine内部の事実はengineが所有し、製品横断の事実をここへ�
 
 | # | 文書 | いつ読むか |
 |---|---|---|
-| 0 | [docs/HANDOVER.md](docs/HANDOVER.md) | **セッションを引き継いだら最初に**。現在地・次の主題・未解決の既知問題 |
+| 0 | [docs/HANDOVER.md](docs/HANDOVER.md) | **セッション引き継ぎ時**。先頭の現在地・未取得gateを読む。後半の履歴は必要時のみ |
 | 1 | [docs/PRINCIPLES.md](docs/PRINCIPLES.md) | **実装前に必ず**。不変条件の完全形とモード×レーン表 |
 | 2 | [docs/ANTIPATTERNS.md](docs/ANTIPATTERNS.md) | **詰まったら最初に**。症状インデックスから引く |
 | 3 | [docs/SPECS.md](docs/SPECS.md) | 挙動を変えるとき。現行仕様⇔テスト対応表(先にここを更新) |
@@ -42,49 +33,11 @@ engine内部の事実はengineが所有し、製品横断の事実をここへ�
 秘匿・外部相談・参考画像は [root安全索引](../confidential/README.md)だけを通常参照する。
 ユーザーの対象限定承認なしにroot `confidential/`のpayloadを読込・要約・Git追加せず、engineへ実体を戻さない。
 
-## 不変条件(違反すると実地事故になる)
+## 不変条件とコード規約
 
-**価値判断**(すべての設計判断に先行する)
-
-- **CORE-6 顧客体験と性能が最優先(お金は後からついてくる)** — 性能と金銭損失回避が
-  衝突したら性能に倒す。損失は有界なら受容し値付けで回収。fail-closedにしてよいのは
-  上界の書けない流出だけ → [PRINCIPLES.md#core-6](docs/PRINCIPLES.md#core-6)
-
-**UI/UX**
-
-- **CORE-7 UIは利用者の仕事と状態空間を一つの正本から投影する**: 仕様を仮説として確認し、
-  typed stateと単一presentation selectorを先に作る。文字を小さくして情報を詰めず、一画面一目的、
-  一文一action、詳細は段階開示。全edition、幅、zoom、theme、keyboard、言語を実画面で検査する
-  → [PRINCIPLES.md#core-7](docs/PRINCIPLES.md#core-7)
-
-**作業原則**
-
-- **CORE-0 修正はインスタンスでなくクラスに適用する** — 直したら「同じ性質を持つ他の箇所」を
-  列挙し、全部直すか直さない理由を書く。実地事故5件すべてがこの様式
-  → [PRINCIPLES.md#core-0](docs/PRINCIPLES.md#core-0)
-- **CORE-0b 決定には前提を書く** — 「Yだから、Xにする」。Yが消えたらXを再検討する
-  → [PRINCIPLES.md#core-0b](docs/PRINCIPLES.md#core-0b)
-
-**システム**
-
-- **CORE-1 レーンは互いをブロックしない** — 処理系を足す・エンジンを乗り換えるときは
-  **必ず [PRINCIPLES.md#core-1](docs/PRINCIPLES.md#core-1) のモード×レーン表を更新する**
-- **CORE-2 キャプチャ層は神聖** — キャプチャ〜STT投入で音声を破棄しない。破棄判定は意味層の
-  純関数(`gateSttEvent`)だけ → [PRINCIPLES.md#core-2](docs/PRINCIPLES.md#core-2)
-- **CORE-3 既定デバイスを変更しない** — タップ方式。通訳区間のみ既定入力→仮想マイク16ch、
-  idleで必ず復元 → [PRINCIPLES.md#core-3](docs/PRINCIPLES.md#core-3)
-- **CORE-4 音声はPCM16/16kHz mono。STT要求は `language` 必須**('auto'含む。省略するとen固定に
-  なり幻覚訳が出る) → [PRINCIPLES.md#core-4](docs/PRINCIPLES.md#core-4)
-- **CORE-5 特定言語ペアをハードコードしない(R23)** — 新機能のテストは非既定ペア(zh含む)を
-  最低1件 → [PRINCIPLES.md#core-5](docs/PRINCIPLES.md#core-5)
-- **CORE-8 実音声の不具合を証拠0で完了しない** — OWNER同意済みローカルコーパスを
-  実経路で回帰し、配布buildは不在や不一致で停止する → [PRINCIPLES.md#core-8](docs/PRINCIPLES.md#core-8)
-
-**コード規約**(事故にはならないが守る)
-
-IPCチャンネルは `src/shared/ipc.ts` の定数のみ / APIキーは main プロセスのみ /
-プロバイダは interface 越し / モデルID・閾値は `src/main/config.ts` に集約
-→ [PRINCIPLES.md#コード規約](docs/PRINCIPLES.md#コード規約)
+設計・実装前に [PRINCIPLES.md](docs/PRINCIPLES.md) の該当COREとコード規約を読む。
+音声経路はCORE-1〜5/8、UIはCORE-7、性能と損失の判断はCORE-6が入口。
+事故調査は [ANTIPATTERNS.md](docs/ANTIPATTERNS.md) の症状索引から辿る。
 
 ## 完了の定義
 
@@ -116,15 +69,15 @@ npm run setup:models # whisperモデルの事前取得(任意。実行時はuser
 
 ```
 src/main/            Electronメイン(パイプライン・設定・ホットキー・音声ルーティング)
-  index.ts           composition root(200行。app lifecycle+3 runtimeのboot順序のみ=S65)
+  index.ts           composition root(app lifecycleとruntimeのboot順序=S65)
   runtime/           UiIpcRegistry(窓・hotkey・全IPC登録)/ BillingRuntime(Boost状態機械・relay・課金)/ AudioRuntime(listen/speak/tap/mic/AEC/言語runtime)/ compositionState(共有live binding)+ meeting runtime coordinator・utterance scope(S52/S61)
   listen.ts          相手ch+自分ch(me)の書き起こし→翻訳→議事録
   speak.ts           通訳状態機械(idle/recording/translating/speaking + live)
   audioPlan.ts       ルーティング計画の純関数 / audioSetup.ts が実行系
   audio/             ingest(CORE-2ロスレス取込)/ micFeed / acousticEcho(S64 AEC3)/ pcmPlayer
   kernel/            epoch registry・outcome
-  language/          Language Settings V2(Core 12 preferences・capability)
-  pipeline/stt/      SttProvider + OpenAI Realtime + Apple SpeechAnalyzer(S62)+ ch別whisper縮退 + scheduler
+  language/          言語preferences・capability(現行選択制約はCORE-1)
+  pipeline/stt/      STT providerとscheduler(現行経路はCORE-1/S62/S69-2)
   pipeline/translate/ appleMt(lane別)/ openai / realtimeSpeech
   pipeline/simul/    liveエンジン境界 + SimulEngine(逐語コミット型)
   pipeline/          appleFm(llm-apple)/ llm.ts / tts / minutes / context / profile / diarize
@@ -146,7 +99,11 @@ vendor/              whisper.cpp(arm64+Metal)・NinjaMic pkg(仮想マイク)・
 - mainプロセスのフェーズ詰まりは全機能を巻き込む。遷移を足したら「戻れない経路」を必ず確認(R10)
 - その他は [ANTIPATTERNS.md](docs/ANTIPATTERNS.md) の症状インデックスから引く
 
-## 分業体制
+## 共同作業
 
-Claude=PM(仕様・タスク分解・レビュー・E2E受け入れ・統合)/ Codex CLI=実装者。
-**指示書には必ず含める**: 対象ファイル / 仕様ID / **関連CORE** / **関連AP** / 受け入れ条件。
+担当者が調査・実装・確認・統合まで責任を持ち、モデル名で役割を固定しない。
+委譲時は対象ファイル・仕様ID・関連CORE/AP・受入条件を共有する。
+並行作業のworktreeは当該repo内 `.worktrees/<topic>` に作る。`../` は使わない。
+既存dirtyを確認し、他人の差分へstash/reset/checkoutをしない。addはファイルを明示する。
+E2E実行中の同じツリーを編集しない。必要ならworktreeへ隔離する。
+仕様IDはSPECSと未統合branch、タスクIDはbriefsとTASKSの両方で衝突を確認する。
