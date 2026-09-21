@@ -262,7 +262,7 @@ export function parseSettingsPatch(value: unknown): SettingsPatch | null {
     Object.getPrototypeOf(value) !== Object.prototype) return null
   const input = value as Record<string, unknown>
   const allowed = new Set(['openaiApiKey', 'processingMode', 'pttKey', 'hotkeySetup', 'minutesFolder', 'meetingBrief',
-    'screenShareProtection', 'calendarSync', 'showMeetingIndicator', 'confirmBeforeBoost', 'uiLanguage', 'transcriptDisplay',
+    'screenShareProtection', 'calendarSync', 'calendarTargetId', 'showMeetingIndicator', 'confirmBeforeBoost', 'uiLanguage', 'transcriptDisplay',
     'uiLayout'])
   if (Object.keys(input).some((key) => !allowed.has(key))) return null
   if ('openaiApiKey' in input && !boundedString(input.openaiApiKey, 16_384)) return null
@@ -272,6 +272,7 @@ export function parseSettingsPatch(value: unknown): SettingsPatch | null {
   if ('minutesFolder' in input && !boundedString(input.minutesFolder, 4_096)) return null
   if ('screenShareProtection' in input && typeof input.screenShareProtection !== 'boolean') return null
   if ('calendarSync' in input && typeof input.calendarSync !== 'boolean') return null
+  if ('calendarTargetId' in input && input.calendarTargetId !== null && !boundedString(input.calendarTargetId, 4_096)) return null
   if ('showMeetingIndicator' in input && typeof input.showMeetingIndicator !== 'boolean') return null
   if ('confirmBeforeBoost' in input && typeof input.confirmBeforeBoost !== 'boolean') return null
   if ('uiLanguage' in input && !isUiLanguagePreference(input.uiLanguage)) return null

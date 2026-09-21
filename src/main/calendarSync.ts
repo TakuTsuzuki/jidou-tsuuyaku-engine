@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
-import type { UiLanguage } from '@shared/types'
+import type { CalendarSourceType, UiLanguage, WritableCalendar } from '@shared/types'
 import {
   CALENDAR_TITLE,
   buildCalendarEntry,
@@ -11,7 +11,7 @@ import { config } from './config'
 import { swiftHelperNeedsBuild } from './swiftHelper'
 
 /**
- * S73: 会議ノートを macOS カレンダー(EventKit)の「自動通訳くん」カレンダーへ予定として残す。
+ * S73/S74-2: 会議ノートを macOS カレンダー(EventKit)の選択先へ予定として残す。
  *
  * 実体は scripts/calendar-apple.swift(→vendor/bin/calendar-apple)の短命プロセス
  * (1 コマンド = 1 プロセス。常駐しない=S33-2 の instance)。
@@ -119,6 +119,31 @@ export async function requestCalendarAccess(run: CalendarHelperRunner): Promise<
   return { granted: result.granted === true, authorization: asAuthorization(result.authorization) }
 }
 
+const CALENDAR_SOURCE_TYPES = new Set<CalendarSourceType>([
+  'local', 'calDAV', 'exchange', 'mobileMe', 'subscribed', 'birthdays', 'other'
+])
+
+/** S74-2: EventKit が書き込み可能と判定したカレンダーだけを返す。 */
+export async function listCalendars(run: CalendarHelperRunner): Promise<WritableCalendar[]> {
+  const result = await run('calendars')
+  if (!Array.isArray(result.calendars)) return []
+  return result.calendars.flatMap((item): WritableCalendar[] => {
+    if (typeof item !== 'object' || item === null) return []
+    const calendar = item as Record<string, unknown>
+    if (typeof calendar.id !== 'string' || typeof calendar.title !== 'string' ||
+      typeof calendar.source !== 'string' || typeof calendar.sourceType !== 'string' ||
+      !CALENDAR_SOURCE_TYPES.has(calendar.sourceType as CalendarSourceType) ||
+      calendar.allowsContentModifications !== true) return []
+    return [{
+      id: calendar.id,
+      title: calendar.title,
+      source: calendar.source,
+      sourceType: calendar.sourceType as CalendarSourceType,
+      allowsContentModifications: true
+    }]
+  })
+}
+
 export interface MeetingCalendarSyncInput {
   stamp: string
   historyTitle: string
@@ -131,6 +156,8 @@ export interface MeetingCalendarSyncInput {
   minutes: string
   minutesPath: string | null
   language: UiLanguage
+  /** null/undefined は従来のアプリ所有カレンダー。 */
+  calendarId?: string | null
 }
 
 export interface MeetingCalendarSyncDeps {
@@ -179,7 +206,7 @@ export async function listOverlappingEvents(
 }
 
 /**
- * ノート 1 件をアプリ所有カレンダーの予定 1 件へ upsert する。
+ * ノート 1 件を選択カレンダーの予定 1 件へ upsert する。
  * 停止時は暫定版(題名に暫定の印)、確定シートを経ると同じ予定を確定版で更新する(owner 2026-09-21)。
  * 同じ stamp の再停止(S72-3)は保存済み ID で同じ予定を更新し、予定が消されていれば作り直す。
  * 既存予定の題名は利用者が紐付けたときだけ使い、自動では借りない。
@@ -195,6 +222,7 @@ export async function syncMeetingNoteToCalendar(
   })
   const saved = await deps.run('upsert', {
     eventId: deps.eventIdOf(input.stamp),
+    ...(input.calendarId === undefined ? {} : { calendarId: input.calendarId }),
     calendarTitle: CALENDAR_TITLE,
     ...entry
   })
@@ -204,8 +232,16 @@ export async function syncMeetingNoteToCalendar(
   return { eventId, created: saved.created === true, title: entry.title }
 }
 
-/** 会議の削除(S35-1 フォルダ削除)に合わせてアプリ所有カレンダーの予定も片付ける。無ければ false */
-export async function deleteMeetingCalendarEvent(run: CalendarHelperRunner, eventId: string): Promise<boolean> {
-  const result = await run('delete', { eventId, calendarTitle: CALENDAR_TITLE })
+/** 会議の削除(S35-1)に合わせて選択カレンダーの予定も片付ける。無ければ false */
+export async function deleteMeetingCalendarEvent(
+  run: CalendarHelperRunner,
+  eventId: string,
+  calendarId?: string | null
+): Promise<boolean> {
+  const result = await run('delete', {
+    eventId,
+    ...(calendarId === undefined ? {} : { calendarId }),
+    calendarTitle: CALENDAR_TITLE
+  })
   return result.deleted === true
 }

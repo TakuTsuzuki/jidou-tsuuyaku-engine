@@ -40,6 +40,7 @@ import {
 } from '@shared/history'
 import { foldMeetingSession } from '@shared/meetingLog'
 import { createCalendarHelperRunner, deleteMeetingCalendarEvent } from './calendarSync'
+import { loadSettings } from './settings'
 import { pendingAutoTitleStamps } from '@shared/meetingTitle'
 import { isAudioProtected, meetingAudioBytes, purgeMeetingAudio, setAudioProtected } from './retention'
 
@@ -376,7 +377,7 @@ async function trashSession(stamp: string): Promise<void> {
   saveMeta(metaRemoveSession(meta, stamp))
   // S73: アプリ所有カレンダーの予定も片付ける。失敗しても削除自体は成立している(best-effort)
   if (calendarEventId) {
-    void deleteMeetingCalendarEvent(createCalendarHelperRunner(), calendarEventId).catch((error: unknown) => {
+    void deleteMeetingCalendarEvent(createCalendarHelperRunner(), calendarEventId, loadSettings({ deferOpenAiCredential: true }).calendarTargetId).catch((error: unknown) => {
       console.warn(`[calendar] event cleanup failed: ${(error as Error).message}`)
     })
   }

@@ -1,8 +1,8 @@
 // S73: macOS カレンダー(EventKit)ヘルパー。会議ノートを「自動通訳くん」カレンダーの予定として残す。
 //
 // 方針(docs/design/CALENDAR-SYNC-2026-09-21.md):
-//   - 既存の予定は一切変更しない(招待された予定の変更は主催者・他参加者へ同期し得る)。
-//     書き込み先はアプリ所有カレンダー(title 固定)だけ。
+//   - 予定は選択した書き込み可能カレンダー内だけを更新・削除する。
+//     calendarId 未指定は互換のアプリ所有カレンダー(title 固定)。
 //   - Google / iCloud / Exchange は macOS にアカウント登録済みなら EventKit 越しに同じに見える。
 //     直結 API は持たない。
 //   - 方針(題名の借用・本文の切り詰め)は TS 側の純関数が持ち、ここは事実の読み書きだけ。
@@ -12,6 +12,9 @@
 //     → {"authorization":"fullAccess"|"writeOnly"|"denied"|"restricted"|"notDetermined"}
 //   calendar-apple request-access
 //     → {"granted":true,"authorization":"fullAccess"}  (notDetermined なら OS の許可ダイアログを出す)
+//   calendar-apple calendars
+//     → {"calendars":[{"id":"..","title":"..","source":"..","sourceType":"calDAV",
+//                           "allowsContentModifications":true}]}
 //   calendar-apple overlapping   stdin {"startMs":..,"endMs":..,"excludeCalendarTitle":"自動通訳くん"}
 //     → {"events":[{"title":"..","startMs":..,"endMs":..,"calendar":"..","allDay":false}]}
 //   calendar-apple upsert        stdin {"eventId":".."|null,"calendarTitle":"..","title":"..","startMs":..,
@@ -102,6 +105,28 @@ func ensureFullAccess() {
   }
 }
 
+func sourceTypeLabel(_ sourceType: EKSourceType) -> String {
+  switch sourceType {
+  case .local: return "local"
+  case .calDAV: return "calDAV"
+  case .exchange: return "exchange"
+  case .mobileMe: return "mobileMe"
+  case .subscribed: return "subscribed"
+  case .birthdays: return "birthdays"
+  @unknown default: return "other"
+  }
+}
+
+/// calendarId は EventKit の一意 ID。明示された場合は title へ縮退しない。
+func writableCalendar(id: String) -> EKCalendar {
+  guard let calendar = store.calendars(for: .event).first(where: {
+    $0.calendarIdentifier == id && $0.allowsContentModifications
+  }) else {
+    fail("calendar_unavailable", "calendar is missing or read-only")
+  }
+  return calendar
+}
+
 /// アプリ所有カレンダー。無ければ既定 source → iCloud → ローカルの順で作る
 /// (Google の CalDAV は新規カレンダー作成を拒むため順に試す)。
 func ensureCalendar(title: String) -> EKCalendar {
@@ -146,6 +171,24 @@ func runRequestAccess() {
   }
 }
 
+func runCalendars() {
+  guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else {
+    fail("access_denied", "calendar access is not granted")
+  }
+  let calendars = store.calendars(for: .event)
+    .filter(\.allowsContentModifications)
+    .map { calendar -> [String: Any] in
+      [
+        "id": calendar.calendarIdentifier,
+        "title": calendar.title,
+        "source": calendar.source.title,
+        "sourceType": sourceTypeLabel(calendar.source.sourceType),
+        "allowsContentModifications": calendar.allowsContentModifications
+      ]
+    }
+  emitLine(["calendars": calendars])
+}
+
 func runOverlapping() {
   let input = readInput()
   guard let start = date(fromMs: input["startMs"]), let end = date(fromMs: input["endMs"]), end > start else {
@@ -170,16 +213,23 @@ func runOverlapping() {
 
 func runUpsert() {
   let input = readInput()
-  guard let calendarTitle = input["calendarTitle"] as? String, !calendarTitle.isEmpty,
-        let title = input["title"] as? String,
+  guard let title = input["title"] as? String,
         let start = date(fromMs: input["startMs"]), let end = date(fromMs: input["endMs"]), end > start else {
-    fail("invalid_input", "calendarTitle/title/startMs/endMs required and endMs > startMs")
+    fail("invalid_input", "title/startMs/endMs required and endMs > startMs")
   }
   ensureFullAccess()
-  let calendar = ensureCalendar(title: calendarTitle)
+  let calendar: EKCalendar
+  if let calendarId = input["calendarId"] as? String, !calendarId.isEmpty {
+    calendar = writableCalendar(id: calendarId)
+  } else {
+    guard let calendarTitle = input["calendarTitle"] as? String, !calendarTitle.isEmpty else {
+      fail("invalid_input", "calendarTitle required when calendarId is absent")
+    }
+    calendar = ensureCalendar(title: calendarTitle)
+  }
   var event: EKEvent
   var created = false
-  // 既存 ID がアプリ所有カレンダーの予定を指すときだけ更新する(他カレンダーの予定は決して触らない)。
+  // 既存 ID が選択カレンダーの予定を指すときだけ更新する。
   if let id = input["eventId"] as? String, !id.isEmpty,
      let existing = store.event(withIdentifier: id),
      existing.calendar.calendarIdentifier == calendar.calendarIdentifier {
@@ -212,17 +262,28 @@ func runDelete() {
   guard let id = input["eventId"] as? String, !id.isEmpty else {
     fail("invalid_input", "eventId required")
   }
-  guard let calendarTitle = input["calendarTitle"] as? String, !calendarTitle.isEmpty else {
-    fail("invalid_input", "calendarTitle required")
-  }
   ensureFullAccess()
+  let selectedCalendarId: String?
+  if let calendarId = input["calendarId"] as? String, !calendarId.isEmpty {
+    selectedCalendarId = writableCalendar(id: calendarId).calendarIdentifier
+  } else {
+    guard let calendarTitle = input["calendarTitle"] as? String, !calendarTitle.isEmpty else {
+      fail("invalid_input", "calendarTitle required when calendarId is absent")
+    }
+    selectedCalendarId = store.calendars(for: .event).first(where: {
+      $0.title == calendarTitle && $0.allowsContentModifications
+    })?.calendarIdentifier
+  }
+  guard let selectedCalendarId else {
+    fail("calendar_unavailable", "calendar is missing or read-only")
+  }
   guard let event = store.event(withIdentifier: id) else {
     emitLine(["deleted": false, "reason": "not_found"])
     return
   }
-  // 削除もアプリ所有カレンダーの予定に限る。
-  guard event.calendar.title == calendarTitle else {
-    fail("not_found", "event is not in calendar \"\(calendarTitle)\"")
+  // 削除も選択カレンダーの予定に限る。
+  guard event.calendar.calendarIdentifier == selectedCalendarId else {
+    fail("not_found", "event is not in the selected calendar")
   }
   do {
     try store.remove(event, span: .thisEvent, commit: true)
@@ -234,13 +295,14 @@ func runDelete() {
 
 let arguments = CommandLine.arguments.dropFirst()
 guard let command = arguments.first else {
-  fail("invalid_input", "usage: calendar-apple status|request-access|overlapping|upsert|delete")
+  fail("invalid_input", "usage: calendar-apple status|request-access|calendars|overlapping|upsert|delete")
 }
 _ = compiledCalendarAppleSourceSha256
 _ = calendarAppleBehaviorMarker
 switch command {
 case "status": runStatus()
 case "request-access": runRequestAccess()
+case "calendars": runCalendars()
 case "overlapping": runOverlapping()
 case "upsert": runUpsert()
 case "delete": runDelete()
