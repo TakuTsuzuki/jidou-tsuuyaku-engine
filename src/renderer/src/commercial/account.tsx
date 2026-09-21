@@ -173,6 +173,7 @@ export function CommercialAccountSettings({
       else {
         setError(null)
         await load()
+        onAccountStateChanged?.()
       }
     } catch {
       setError('server_unavailable')
@@ -188,6 +189,7 @@ export function CommercialAccountSettings({
       else {
         setError(null)
         await load()
+        onAccountStateChanged?.()
       }
     } catch {
       setError('server_unavailable')

@@ -6,15 +6,12 @@ import { useUiLanguage } from '../language/UiLanguageProvider'
 export function ConfirmSheet({
   stamp,
   defaultTitle,
-  entitled,
   onClose,
   onConfirmed,
   onOpenCalendarSettings
 }: {
   stamp: string
   defaultTitle: string
-  /** S74-5: renderer が持つ有料の事実。main はこれを信頼する(端末内機能で損失は有界) */
-  entitled: boolean
   onClose: () => void
   onConfirmed: () => void
   onOpenCalendarSettings?: () => void
@@ -25,30 +22,30 @@ export function ConfirmSheet({
   const [title, setTitle] = useState(defaultTitle)
   const [candidates, setCandidates] = useState<CalendarCandidateEvent[]>([])
   const [choice, setChoice] = useState<MinutesConfirmChoice>({ kind: 'new' })
-  const [calendarId, setCalendarId] = useState<string | null>(null)
-  const [calendarName, setCalendarName] = useState(t('自動通訳くんカレンダー', '自動通訳くん calendar'))
+  const [calendarSettings, setCalendarSettings] = useState<{ calendarSync: boolean | null; calendarTargetId: string | null }>({
+    calendarSync: null,
+    calendarTargetId: null
+  })
+  const [calendars, setCalendars] = useState<Array<{ id: string; title: string }>>([])
   const [working, setWorking] = useState(false)
   const [error, setError] = useState('')
 
   useEffect(() => {
     let active = true
-    void Promise.all([
-      window.cockpit?.calendarCandidates(stamp),
-      window.cockpit?.getSettings(),
-      window.cockpit?.listCalendars()
-    ]).then(([candidateResult, settings, calendars]) => {
+    void window.cockpit?.listCalendars().then(value => {
+      if (active) setCalendars(value ?? [])
+    }).catch(() => { if (active) setCalendars([]) })
+    void window.cockpit?.getSettings().then(settings => {
       if (!active) return
-      const next = candidateResult?.candidates ?? []
-      setCandidates(next)
-      const first = next.find(candidate => candidate.eventId)
-      setChoice(first?.eventId
-        ? { kind: 'link', eventId: first.eventId, title: first.title, calendar: first.calendar }
-        : { kind: 'new' })
-      const targetId = settings?.calendarTargetId ?? null
-      setCalendarId(targetId)
-      const selected = calendars?.find(calendar => calendar.id === targetId)
-      if (selected) setCalendarName(selected.title)
-    }).catch(() => { /* 候補読取失敗でも新規/紐付けなしは選べる */ })
+      const next = { calendarSync: settings?.calendarSync === true, calendarTargetId: settings?.calendarTargetId ?? null }
+      setCalendarSettings(next)
+      if (!next.calendarSync) return
+      void window.cockpit?.calendarCandidates(stamp).then(result => {
+        if (active) setCandidates(result?.candidates ?? [])
+      }).catch(() => { if (active) setCandidates([]) })
+    }).catch(() => {
+      if (active) setCalendarSettings({ calendarSync: false, calendarTargetId: null })
+    })
     return () => { active = false }
   }, [stamp])
 
@@ -71,7 +68,7 @@ export function ConfirmSheet({
     setWorking(true)
     setError('')
     try {
-      const result = await window.cockpit?.minutesConfirm({ stamp, entitled, title, choice, calendarId })
+      const result = await window.cockpit?.minutesConfirm({ stamp, title, choice })
       if (result?.ok) { onConfirmed(); return }
       setError(result?.reason === 'calendar_failed'
         ? t('カレンダーへの書き込みに失敗しました', 'Could not write to the calendar.')
@@ -100,7 +97,10 @@ export function ConfirmSheet({
             .map(attendee => attendee.name || attendee.email).filter(Boolean).join('、')
           return <label className="confirm-sheet-choice" key={candidate.eventId}>
             <input type="radio" name="calendar-choice" checked={choice.kind === 'link' && choice.eventId === candidate.eventId}
-              onChange={() => setChoice({ kind: 'link', eventId: candidate.eventId!, title: candidate.title, calendar: candidate.calendar })} />
+              onChange={() => {
+                setChoice({ kind: 'link', eventId: candidate.eventId!, title: candidate.title, calendar: candidate.calendar })
+                setTitle(candidate.title)
+              }} />
             <span><strong>{candidate.title}</strong><small>{candidate.calendar}{attendeeNames ? ` · ${attendeeNames}` : ''}</small></span>
           </label>
         })}
@@ -114,9 +114,16 @@ export function ConfirmSheet({
         </label>
       </fieldset>
 
+      {calendarSettings.calendarSync === false && <p>{t(
+        'カレンダーには書き込みません（設定で ON にすると予定に残ります）',
+        'Calendar writing is off. Turn it on in Settings to keep an event.'
+      )}</p>}
       <div className="confirm-sheet-calendar">
         <span>{t('書き込み先カレンダー', 'Destination calendar')}</span>
-        <strong>{calendarName}</strong>
+        <strong>{calendarSettings.calendarTargetId === null
+          ? t('自動通訳くん(自動作成)', '自動通訳くん (created automatically)')
+          : calendars.find(calendar => calendar.id === calendarSettings.calendarTargetId)?.title
+            ?? t('選択したカレンダー（現在利用不可）', 'Selected calendar (currently unavailable)')}</strong>
         {onOpenCalendarSettings && <button type="button" className="link" disabled={working} onClick={() => {
           onClose()
           onOpenCalendarSettings()

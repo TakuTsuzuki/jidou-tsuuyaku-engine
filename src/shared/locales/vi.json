@@ -950,5 +950,6 @@
   "Confirm and finish": "Xác nhận và hoàn tất",
   "Linked to “{0}”": "Đã liên kết với “{0}”",
   "Confirmed": "Đã xác nhận",
-  "Not confirmed": "Chưa xác nhận"
+  "Not confirmed": "Chưa xác nhận",
+  "Calendar writing is off. Turn it on in Settings to keep an event.": "Tính năng ghi vào lịch đang tắt. Hãy bật trong Cài đặt để lưu sự kiện."
 }

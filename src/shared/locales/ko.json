@@ -950,5 +950,6 @@
   "Confirm and finish": "확정하고 종료",
   "Linked to “{0}”": "“{0}”에 연결됨",
   "Confirmed": "확정됨",
-  "Not confirmed": "미확정"
+  "Not confirmed": "미확정",
+  "Calendar writing is off. Turn it on in Settings to keep an event.": "캘린더 쓰기가 꺼져 있습니다. 일정을 남기려면 설정에서 켜세요."
 }

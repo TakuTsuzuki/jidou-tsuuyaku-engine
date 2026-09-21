@@ -950,5 +950,6 @@
   "Confirm and finish": "确定并完成",
   "Linked to “{0}”": "已关联到“{0}”",
   "Confirmed": "已确定",
-  "Not confirmed": "未确定"
+  "Not confirmed": "未确定",
+  "Calendar writing is off. Turn it on in Settings to keep an event.": "日历写入已关闭。在设置中开启后可保留日程。"
 }

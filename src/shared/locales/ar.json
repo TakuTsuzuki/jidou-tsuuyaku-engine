@@ -950,5 +950,6 @@
   "Confirm and finish": "تأكيد وإنهاء",
   "Linked to “{0}”": "مرتبط بـ «{0}»",
   "Confirmed": "مؤكد",
-  "Not confirmed": "غير مؤكد"
+  "Not confirmed": "غير مؤكد",
+  "Calendar writing is off. Turn it on in Settings to keep an event.": "الكتابة إلى التقويم متوقفة. فعّلها في الإعدادات للاحتفاظ بحدث."
 }

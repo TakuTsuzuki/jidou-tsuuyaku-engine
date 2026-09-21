@@ -122,7 +122,7 @@ export function App(): React.JSX.Element {
 }
 
 function AppContent(): React.JSX.Element {
-  const minutesStudioEnabled = useMinutesStudioEntitlement()
+  const { enabled: minutesStudioEnabled, refresh: refreshMinutesStudioEntitlement } = useMinutesStudioEntitlement()
   const pricingView = usePricingModel()
   const refreshPricing = usePricingRefresh()
   const languagePreferences = useLanguagePreferences()
@@ -1437,6 +1437,7 @@ function AppContent(): React.JSX.Element {
           onOpenBilling={() => void openBilling('settings')}
           onAccountStateChanged={() => {
             refreshPricing()
+            void refreshMinutesStudioEntitlement()
             if (boostResumeIntentRef.current) setBoostResumeSignal((value) => value + 1)
           }}
           billingSummary={billingBadge.label}
