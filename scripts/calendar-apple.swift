@@ -15,10 +15,11 @@
 //   calendar-apple calendars
 //     → {"calendars":[{"id":"..","title":"..","source":"..","sourceType":"calDAV",
 //                           "allowsContentModifications":true}]}
-//   calendar-apple overlapping   stdin {"startMs":..,"endMs":..,"excludeCalendarTitle":"自動通訳くん"}
+//   calendar-apple create-calendar stdin {"title":"自動通訳くん"} → {"calendarId":".."}
+//   calendar-apple overlapping   stdin {"startMs":..,"endMs":..,"excludeEventIds":[".."]}
 //     → {"events":[{"eventId":"..","title":"..","startMs":..,"endMs":..,"calendar":"..","allDay":false,
 //                    "attendees":[{"name":"..","email":"..","isCurrentUser":false}]}]}
-//   calendar-apple upsert        stdin {"eventId":".."|null,"calendarTitle":"..","title":"..","startMs":..,
+//   calendar-apple upsert        stdin {"eventId":".."|null,"calendarId":"..","title":"..","startMs":..,
 //                                       "endMs":..,"notes":"..","url":".."|null}
 //     → {"eventId":"..","calendar":"..","created":true}
 //   calendar-apple delete        stdin {"eventId":".."}
@@ -95,12 +96,9 @@ func requestFullAccess() -> (granted: Bool, status: EKAuthorizationStatus) {
   return (granted, EKEventStore.authorizationStatus(for: .event))
 }
 
-/// 読み書きに fullAccess が要る。notDetermined なら今ここで尋ねる(呼び出し側の操作に紐づく)。
+/// 読み書きに fullAccess が要る。許可 prompt は request-access だけが所有する。
 func ensureFullAccess() {
-  var status = EKEventStore.authorizationStatus(for: .event)
-  if status == .notDetermined {
-    status = requestFullAccess().status
-  }
+  let status = EKEventStore.authorizationStatus(for: .event)
   if status != .fullAccess {
     fail("access_denied", "calendar access is \(authorizationLabel(status))")
   }
@@ -130,11 +128,7 @@ func writableCalendar(id: String) -> EKCalendar {
 
 /// アプリ所有カレンダー。無ければ既定 source → iCloud → ローカルの順で作る
 /// (Google の CalDAV は新規カレンダー作成を拒むため順に試す)。
-func ensureCalendar(title: String) -> EKCalendar {
-  if let existing = store.calendars(for: .event)
-    .first(where: { $0.title == title && $0.allowsContentModifications }) {
-    return existing
-  }
+func createCalendar(title: String) -> EKCalendar {
   var candidates: [EKSource] = []
   if let source = store.defaultCalendarForNewEvents?.source { candidates.append(source) }
   candidates.append(contentsOf: store.sources.filter {
@@ -155,6 +149,16 @@ func ensureCalendar(title: String) -> EKCalendar {
     }
   }
   fail("calendar_unavailable", "could not create calendar \"\(title)\" in any source")
+}
+
+func runCreateCalendar() {
+  let input = readInput()
+  guard let title = input["title"] as? String, !title.isEmpty else {
+    fail("invalid_input", "title required")
+  }
+  ensureFullAccess()
+  let calendar = createCalendar(title: title)
+  emitLine(["calendarId": calendar.calendarIdentifier])
 }
 
 func runStatus() {
@@ -195,11 +199,14 @@ func runOverlapping() {
   guard let start = date(fromMs: input["startMs"]), let end = date(fromMs: input["endMs"]), end > start else {
     fail("invalid_input", "startMs/endMs required and endMs > startMs")
   }
-  let exclude = input["excludeCalendarTitle"] as? String
+  let excludeIds = Set(input["excludeEventIds"] as? [String] ?? [])
   ensureFullAccess()
   let predicate = store.predicateForEvents(withStart: start, end: end, calendars: nil)
   let events = store.events(matching: predicate)
-    .filter { exclude == nil || $0.calendar.title != exclude }
+    .filter { event in
+      guard let id = event.eventIdentifier else { return true }
+      return !excludeIds.contains(id)
+    }
     .map { event -> [String: Any] in
       let attendees = (event.attendees ?? []).map { participant -> [String: Any] in
         let absolute = participant.url.absoluteString
@@ -232,15 +239,10 @@ func runUpsert() {
     fail("invalid_input", "title/startMs/endMs required and endMs > startMs")
   }
   ensureFullAccess()
-  let calendar: EKCalendar
-  if let calendarId = input["calendarId"] as? String, !calendarId.isEmpty {
-    calendar = writableCalendar(id: calendarId)
-  } else {
-    guard let calendarTitle = input["calendarTitle"] as? String, !calendarTitle.isEmpty else {
-      fail("invalid_input", "calendarTitle required when calendarId is absent")
-    }
-    calendar = ensureCalendar(title: calendarTitle)
+  guard let calendarId = input["calendarId"] as? String, !calendarId.isEmpty else {
+    fail("invalid_input", "calendarId required")
   }
+  let calendar = writableCalendar(id: calendarId)
   var event: EKEvent
   var created = false
   // 既存 ID が選択カレンダーの予定を指すときだけ更新する。
@@ -277,20 +279,10 @@ func runDelete() {
     fail("invalid_input", "eventId required")
   }
   ensureFullAccess()
-  let selectedCalendarId: String?
-  if let calendarId = input["calendarId"] as? String, !calendarId.isEmpty {
-    selectedCalendarId = writableCalendar(id: calendarId).calendarIdentifier
-  } else {
-    guard let calendarTitle = input["calendarTitle"] as? String, !calendarTitle.isEmpty else {
-      fail("invalid_input", "calendarTitle required when calendarId is absent")
-    }
-    selectedCalendarId = store.calendars(for: .event).first(where: {
-      $0.title == calendarTitle && $0.allowsContentModifications
-    })?.calendarIdentifier
+  guard let calendarId = input["calendarId"] as? String, !calendarId.isEmpty else {
+    fail("invalid_input", "calendarId required")
   }
-  guard let selectedCalendarId else {
-    fail("calendar_unavailable", "calendar is missing or read-only")
-  }
+  let selectedCalendarId = writableCalendar(id: calendarId).calendarIdentifier
   guard let event = store.event(withIdentifier: id) else {
     emitLine(["deleted": false, "reason": "not_found"])
     return
@@ -309,7 +301,7 @@ func runDelete() {
 
 let arguments = CommandLine.arguments.dropFirst()
 guard let command = arguments.first else {
-  fail("invalid_input", "usage: calendar-apple status|request-access|calendars|overlapping|upsert|delete")
+  fail("invalid_input", "usage: calendar-apple status|request-access|calendars|create-calendar|overlapping|upsert|delete")
 }
 _ = compiledCalendarAppleSourceSha256
 _ = calendarAppleBehaviorMarker
@@ -317,6 +309,7 @@ switch command {
 case "status": runStatus()
 case "request-access": runRequestAccess()
 case "calendars": runCalendars()
+case "create-calendar": runCreateCalendar()
 case "overlapping": runOverlapping()
 case "upsert": runUpsert()
 case "delete": runDelete()

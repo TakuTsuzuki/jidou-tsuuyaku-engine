@@ -1,25 +1,20 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pickMatchingEvent } from '@shared/calendarEntry'
-import type { HistoryCandidateEvent } from '@shared/history'
 import { foldMeetingSession } from '@shared/meetingLog'
+import type { LinkedEvent, MinutesConfirmRequest, MinutesConfirmResult } from '@shared/minutesRecord'
+import type { UiLanguage, UserSettings } from '@shared/types'
 import {
-  transition,
-  type LinkedEvent,
-  type MinutesConfirmRequest,
-  type MinutesConfirmResult,
-  type NoteRecord
-} from '@shared/minutesRecord'
-import type { UiLanguage } from '@shared/types'
-import {
+  ensureAppCalendar,
   listOverlappingEvents,
   syncMeetingNoteToCalendar,
   type CalendarHelperRunner,
   type MeetingCalendarSyncInput,
   type MeetingCalendarSyncResult,
-  type OverlappingCalendarEvent
+  type OverlappingCalendarEvent,
+  type SavedCalendarEvent
 } from './calendarSync'
-import type { MinutesFile } from './minutesStore'
+import { runForNote } from './noteQueue'
 
 export interface MinutesSessionFiles {
   meetingJson: string | null
@@ -28,21 +23,24 @@ export interface MinutesSessionFiles {
 }
 
 export interface MinutesConfirmDeps {
-  readMinutes(sessionDir: string): Promise<MinutesFile | null>
-  writeMinutes(sessionDir: string, value: MinutesFile): Promise<void>
   sessionDir(stamp: string): string
   readSession(stamp: string): Promise<MinutesSessionFiles>
   run: CalendarHelperRunner
   sync(input: MeetingCalendarSyncInput, deps: {
     run: CalendarHelperRunner
-    eventIdOf(stamp: string): string | null
-    setEventId(stamp: string, eventId: string): void
+    calendarEventOf(stamp: string): SavedCalendarEvent | null
+    setCalendarEvent(stamp: string, event: SavedCalendarEvent): void
+    targetCalendarId: string
   }): Promise<MeetingCalendarSyncResult>
-  settings: { calendarSync: boolean; calendarTargetId: string | null; uiLanguage: UiLanguage }
-  calendarEventOf(stamp: string): string | null
-  setCalendarEvent(stamp: string, eventId: string): void
-  candidateEventOf(stamp: string): HistoryCandidateEvent | null
+  settings: UserSettings & { uiLanguage: UiLanguage }
+  calendarEventOf(stamp: string): SavedCalendarEvent | null
+  setCalendarEvent(stamp: string, event: SavedCalendarEvent): void
+  candidateEventIdOf(stamp: string): string | null
+  linkedEventOf(stamp: string): LinkedEvent | null
+  confirmedAtOf(stamp: string): string | null
   setLinkedEvent(stamp: string, linkedEvent: LinkedEvent | null): void
+  setConfirmedAt(stamp: string, confirmedAt: string): void
+  rename(stamp: string, title: string): void
   historyDisplayTitle(stamp: string, language: UiLanguage): string
   openerPort: number
 }
@@ -58,27 +56,16 @@ export async function readMinutesSession(sessionDir: string): Promise<MinutesSes
   }
 }
 
-function meetingWindow(files: MinutesSessionFiles): {
-  meetingId: string
-  window: { startMs: number; endMs: number }
-} | null {
+function meetingWindow(files: MinutesSessionFiles): { meetingId: string; window: { startMs: number; endMs: number } } | null {
   const folded = foldMeetingSession(files.segmentsJsonl, files.meetingJson)
   const meta = folded.meetingMeta
-  if (!meta || !meta.meetingId || !Number.isFinite(meta.t0WallMs)) return null
-  const maxEndMs = folded.segments.reduce((max, segment) => {
-    const endMs = segment.endMs
-    return typeof endMs === 'number' && Number.isFinite(endMs) ? Math.max(max, endMs) : max
-  }, 0)
-  return {
-    meetingId: meta.meetingId,
-    window: { startMs: meta.t0WallMs, endMs: meta.t0WallMs + (maxEndMs > 0 ? maxEndMs : 60 * 60_000) }
-  }
+  if (!meta?.meetingId || !Number.isFinite(meta.t0WallMs)) return null
+  const maxEndMs = folded.segments.reduce((max, segment) =>
+    typeof segment.endMs === 'number' && Number.isFinite(segment.endMs) ? Math.max(max, segment.endMs) : max, 0)
+  return { meetingId: meta.meetingId, window: { startMs: meta.t0WallMs, endMs: meta.t0WallMs + (maxEndMs || 60 * 60_000) } }
 }
 
-function matchingOrder(
-  window: { startMs: number; endMs: number },
-  events: OverlappingCalendarEvent[]
-): OverlappingCalendarEvent[] {
+function matchingOrder(window: { startMs: number; endMs: number }, events: OverlappingCalendarEvent[]): OverlappingCalendarEvent[] {
   const remaining = [...events]
   const ordered: OverlappingCalendarEvent[] = []
   while (remaining.length > 0) {
@@ -91,14 +78,17 @@ function matchingOrder(
 }
 
 export async function listMinutesCalendarCandidates(stamp: string, deps: MinutesConfirmDeps): Promise<{
-  window: { startMs: number; endMs: number }
-  candidates: OverlappingCalendarEvent[]
+  window: { startMs: number; endMs: number }; candidates: OverlappingCalendarEvent[]
 }> {
   if (!validStamp(stamp)) return { window: { startMs: 0, endMs: 0 }, candidates: [] }
   const session = meetingWindow(await deps.readSession(stamp))
   if (!session) return { window: { startMs: 0, endMs: 0 }, candidates: [] }
-  const found = await listOverlappingEvents(deps.run, session.window)
-  const preferredId = deps.candidateEventOf(stamp)?.eventId
+  if (!deps.settings.calendarSync) return { window: session.window, candidates: [] }
+  const status = await deps.run('status')
+  if (status.authorization !== 'fullAccess') return { window: session.window, candidates: [] }
+  const ownId = deps.calendarEventOf(stamp)?.eventId
+  const found = await listOverlappingEvents(deps.run, session.window, ownId ? [ownId] : [])
+  const preferredId = deps.candidateEventIdOf(stamp)
   const preferred = preferredId ? found.find(event => event.eventId === preferredId) : undefined
   const events = matchingOrder(session.window, preferred ? found.filter(event => event !== preferred) : found)
   if (preferred) events.unshift(preferred)
@@ -106,18 +96,13 @@ export async function listMinutesCalendarCandidates(stamp: string, deps: Minutes
 }
 
 export async function getMinutesRecord(stamp: string, deps: MinutesConfirmDeps): Promise<{
-  record: NoteRecord | null
-  candidateEvent: HistoryCandidateEvent | null
-  linkedEvent: LinkedEvent | null
-  calendarEventId: string | null
+  confirmedAt: string | null; linkedEvent: LinkedEvent | null; calendarEvent: SavedCalendarEvent | null
 }> {
-  if (!validStamp(stamp)) return { record: null, candidateEvent: null, linkedEvent: null, calendarEventId: null }
-  const file = await deps.readMinutes(deps.sessionDir(stamp))
+  if (!validStamp(stamp)) return { confirmedAt: null, linkedEvent: null, calendarEvent: null }
   return {
-    record: file?.record ?? null,
-    candidateEvent: deps.candidateEventOf(stamp),
-    linkedEvent: file?.record.linkedEvent ?? null,
-    calendarEventId: deps.calendarEventOf(stamp)
+    confirmedAt: deps.confirmedAtOf(stamp),
+    linkedEvent: deps.linkedEventOf(stamp),
+    calendarEvent: deps.calendarEventOf(stamp)
   }
 }
 
@@ -126,73 +111,54 @@ const validStamp = (stamp: unknown): stamp is string =>
 
 function validRequest(request: MinutesConfirmRequest): boolean {
   if (!request || typeof request !== 'object' || !validStamp(request.stamp) || typeof request.title !== 'string' || request.title.length > 500) return false
-  if (request.calendarId !== null && (typeof request.calendarId !== 'string' || request.calendarId.length > 4_096)) return false
   const choice = request.choice
   if (!choice || (choice.kind !== 'link' && choice.kind !== 'new' && choice.kind !== 'none')) return false
   return choice.kind !== 'link' || (
-    choice.eventId.trim().length > 0 && choice.eventId.length <= 4_096 &&
-    choice.title.trim().length > 0 && choice.title.length <= 500 &&
-    choice.calendar.length <= 500
-  )
+    typeof choice.eventId === 'string' && choice.eventId.trim().length > 0 && choice.eventId.length <= 4_096 &&
+    typeof choice.title === 'string' && choice.title.trim().length > 0 && choice.title.length <= 500 &&
+    typeof choice.calendar === 'string' && choice.calendar.length <= 500)
 }
 
-function startConfirmation(record: NoteRecord): NoteRecord | null {
-  let next = record
-  if (next.state === 'generated') next = transition(next, { type: 'edit' })
-  if (next.state === 'confirmed' || next.state === 'linked') next = transition(next, { type: 'reopen' })
-  if (next.state !== 'editing') return null
-  return transition(next, { type: 'confirm_start' })
-}
-
-export async function confirmMinutes(
-  request: MinutesConfirmRequest,
-  deps: MinutesConfirmDeps
-): Promise<MinutesConfirmResult> {
-  if (!request || typeof request !== 'object') return { ok: false, reason: 'invalid' }
-  if (!request.entitled) return { ok: false, reason: 'not_entitled' }
+export async function confirmMinutes(request: MinutesConfirmRequest, deps: MinutesConfirmDeps): Promise<MinutesConfirmResult> {
   if (!validRequest(request)) return { ok: false, reason: 'invalid' }
-  const sessionDir = deps.sessionDir(request.stamp)
-  const file = await deps.readMinutes(sessionDir)
-  if (!file) return { ok: false, reason: 'no_minutes' }
-  const confirming = startConfirmation(file.record)
-  if (!confirming) return { ok: false, reason: 'invalid' }
-  const files = await deps.readSession(request.stamp)
-  const session = meetingWindow(files)
-  if (!session) return { ok: false, reason: 'invalid' }
-  const linkedEvent: LinkedEvent | null = request.choice.kind === 'link'
-    ? { eventId: request.choice.eventId, title: request.choice.title, calendar: request.choice.calendar }
-    : null
-
-  try {
-    if (deps.settings.calendarSync) {
-      await deps.sync({
-        stamp: request.stamp,
-        meetingId: session.meetingId,
-        openerPort: deps.openerPort,
-        historyTitle: request.title.trim() || deps.historyDisplayTitle(request.stamp, deps.settings.uiLanguage),
-        linkedTitle: request.choice.kind === 'link' ? request.choice.title : null,
-        state: 'confirmed',
-        ...session.window,
-        minutes: files.minutesMd,
-        minutesPath: join(sessionDir, 'minutes.md'),
-        language: deps.settings.uiLanguage,
-        calendarId: deps.settings.calendarTargetId
-      }, {
-        run: deps.run,
-        eventIdOf: deps.calendarEventOf,
-        setEventId: deps.setCalendarEvent
-      })
+  return runForNote(request.stamp, async () => {
+    const sessionDir = deps.sessionDir(request.stamp)
+    const files = await deps.readSession(request.stamp)
+    const session = meetingWindow(files)
+    if (!session) return { ok: false, reason: 'invalid' }
+    const title = request.title.trim() || deps.historyDisplayTitle(request.stamp, deps.settings.uiLanguage)
+    const linkedEvent: LinkedEvent | null = request.choice.kind === 'link'
+      ? { eventId: request.choice.eventId, title: request.choice.title, calendar: request.choice.calendar }
+      : null
+    try {
+      if (deps.settings.calendarSync) {
+        const targetCalendarId = await ensureAppCalendar(deps.run, deps.settings)
+        await deps.sync({
+          stamp: request.stamp,
+          meetingId: session.meetingId,
+          openerPort: deps.openerPort,
+          historyTitle: title,
+          confirmed: true,
+          ...session.window,
+          minutes: files.minutesMd,
+          minutesPath: join(sessionDir, 'minutes.md'),
+          language: deps.settings.uiLanguage
+        }, {
+          run: deps.run,
+          calendarEventOf: deps.calendarEventOf,
+          setCalendarEvent: deps.setCalendarEvent,
+          targetCalendarId
+        })
+      }
+    } catch (error) {
+      return { ok: false, reason: 'calendar_failed', message: (error as Error).message }
     }
-  } catch {
-    const failed = transition(confirming, { type: 'confirm_failed' })
-    await deps.writeMinutes(sessionDir, { ...file, record: failed })
-    return { ok: false, reason: 'calendar_failed' }
-  }
-
-  const record = transition(confirming, { type: 'confirm_done', linkedEvent })
-  await deps.writeMinutes(sessionDir, { ...file, record })
-  deps.setLinkedEvent(request.stamp, linkedEvent)
-  return { ok: true, record }
+    const confirmedAt = new Date().toISOString()
+    deps.rename(request.stamp, title)
+    deps.setLinkedEvent(request.stamp, linkedEvent)
+    deps.setConfirmedAt(request.stamp, confirmedAt)
+    return { ok: true, confirmedAt, linkedEvent }
+  })
 }
 
 export const defaultMinutesSync = syncMeetingNoteToCalendar

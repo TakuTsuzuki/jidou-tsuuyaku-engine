@@ -15,10 +15,19 @@ const isLoopbackHost = (host: string | undefined): boolean => {
   return name === '127.0.0.1' || name === 'localhost'
 }
 
+const isLoopbackOrigin = (origin: string | undefined): boolean => {
+  if (!origin) return true
+  try {
+    const hostname = new URL(origin).hostname.toLowerCase()
+    return hostname === '127.0.0.1' || hostname === 'localhost'
+  } catch { return false }
+}
+
 /** S74-4: 内容は渡さず、アプリを開く HTML だけを loopback で返す。 */
 export function startNoteOpenerServer(options: NoteOpenerServerOptions): Promise<NoteOpenerServer> {
   const server = createServer((request, response) => {
-    const parsed = request.method === 'GET' && isLoopbackHost(request.headers.host)
+    const parsed = request.method === 'GET' && isLoopbackHost(request.headers.host) &&
+      isLoopbackOrigin(request.headers.origin)
       ? parseNoteOpenRequest(request.url ?? '')
       : null
     if (!parsed) {

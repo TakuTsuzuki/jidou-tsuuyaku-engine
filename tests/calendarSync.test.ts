@@ -28,9 +28,9 @@ function fakeRunner(responses: Record<string, Record<string, unknown> | Error>):
   return { run, calls }
 }
 
-function deps(run: CalendarHelperRunner, existingEventId: string | null = null) {
-  const setEventId = vi.fn()
-  return { run, eventIdOf: () => existingEventId, setEventId }
+function deps(run: CalendarHelperRunner, existing: { eventId: string; calendarId: string | null } | null = null) {
+  const setCalendarEvent = vi.fn()
+  return { run, calendarEventOf: () => existing, setCalendarEvent, targetCalendarId: 'cal-owned' }
 }
 
 const input = {
@@ -38,6 +38,7 @@ const input = {
   meetingId: '123e4567-e89b-12d3-a456-426614174000',
   openerPort: 47831,
   historyTitle: '2026-09-21 10:00 の会議',
+  confirmed: false,
   startMs: T0,
   endMs: T0 + 50 * MIN,
   minutes: '## 決定\n- A',
@@ -45,7 +46,7 @@ const input = {
   language: 'ja' as const
 }
 
-describe('S73-1(v2) 予定の upsert(syncMeetingNoteToCalendar)', () => {
+describe('S73-1(v3) 予定の upsert(syncMeetingNoteToCalendar)', () => {
   it('停止時は overlapping を呼ばず暫定版を upsert し、返った予定 ID を保存する(既存予定の題名を勝手に借りない)', async () => {
     const { run, calls } = fakeRunner({
       overlapping: { events: [{ title: '週次同期', startMs: T0, endMs: T0 + 60 * MIN, calendar: 'Work', allDay: false }] },
@@ -59,7 +60,7 @@ describe('S73-1(v2) 予定の upsert(syncMeetingNoteToCalendar)', () => {
     expect(command).toBe('upsert')
     expect(payload).toMatchObject({
       eventId: null,
-      calendarTitle: CALENDAR_TITLE,
+      calendarId: 'cal-owned',
       title: '📝 2026-09-21 10:00 の会議 (未確定)',
       startMs: T0,
       endMs: T0 + 50 * MIN,
@@ -67,23 +68,24 @@ describe('S73-1(v2) 予定の upsert(syncMeetingNoteToCalendar)', () => {
     })
     expect(String(payload.notes)).toContain('http://127.0.0.1:47831/note/123e4567-e89b-12d3-a456-426614174000')
     expect(String(payload.notes)).toContain('## 決定')
-    expect(d.setEventId).toHaveBeenCalledWith(input.stamp, 'ev-1')
+    expect(d.setCalendarEvent).toHaveBeenCalledWith(input.stamp, { eventId: 'ev-1', calendarId: 'cal-owned' })
   })
 
   it('S72-3 再停止: 保存済み ID で同じ予定を更新する', async () => {
     const { run, calls } = fakeRunner({ upsert: { eventId: 'ev-1', created: false } })
-    const d = deps(run, 'ev-1')
+    const d = deps(run, { eventId: 'ev-1', calendarId: 'cal-original' })
     await syncMeetingNoteToCalendar({ ...input, endMs: T0 + 90 * MIN }, d)
     expect((calls[0][1] as Record<string, unknown>).eventId).toBe('ev-1')
+    expect((calls[0][1] as Record<string, unknown>).calendarId).toBe('cal-original')
     expect((calls[0][1] as Record<string, unknown>).endMs).toBe(T0 + 90 * MIN)
     expect((calls[0][1] as Record<string, unknown>).title).toBe('📝 2026-09-21 10:00 の会議 (未確定)')
   })
 
-  it('確定シートを経た upsert は同じ予定を紐付けた題名の確定版へ更新する', async () => {
+  it('確定版も既存予定の題名を借らず履歴題名を使う', async () => {
     const { run, calls } = fakeRunner({ upsert: { eventId: 'ev-1', created: false } })
-    const d = deps(run, 'ev-1')
-    const result = await syncMeetingNoteToCalendar({ ...input, linkedTitle: '週次同期', state: 'confirmed' }, d)
-    expect(result.title).toBe('📝 週次同期')
+    const d = deps(run, { eventId: 'ev-1', calendarId: 'cal-owned' })
+    const result = await syncMeetingNoteToCalendar({ ...input, confirmed: true }, d)
+    expect(result.title).toBe('📝 2026-09-21 10:00 の会議')
     expect((calls[0][1] as Record<string, unknown>).eventId).toBe('ev-1')
   })
 
@@ -107,14 +109,14 @@ describe('S73-1(v2) 予定の upsert(syncMeetingNoteToCalendar)', () => {
         { name: 'Me', email: 'me@example.net', isCurrentUser: true }
       ]
     }])
-    expect(calls[0]).toEqual(['overlapping', { startMs: T0, endMs: T0 + 50 * MIN, excludeCalendarTitle: CALENDAR_TITLE }])
+    expect(calls[0]).toEqual(['overlapping', { startMs: T0, endMs: T0 + 50 * MIN, excludeEventIds: [] }])
   })
 
   it('helper が予定 ID を返さなければ保存せず失敗にする', async () => {
     const { run } = fakeRunner({ upsert: { created: true } })
     const d = deps(run)
     await expect(syncMeetingNoteToCalendar(input, d)).rejects.toBeInstanceOf(CalendarHelperError)
-    expect(d.setEventId).not.toHaveBeenCalled()
+    expect(d.setCalendarEvent).not.toHaveBeenCalled()
   })
 
   it('S74-0: 開始時刻を含む非終日予定のうち 60 分窓との重なりが最大のものを選ぶ', () => {
@@ -147,8 +149,8 @@ describe('S73-1 許可と削除', () => {
 
   it('削除はアプリ所有カレンダーを指定して呼ぶ', async () => {
     const { run, calls } = fakeRunner({ delete: { deleted: true } })
-    await expect(deleteMeetingCalendarEvent(run, 'ev-1')).resolves.toBe(true)
-    expect(calls[0]).toEqual(['delete', { eventId: 'ev-1', calendarTitle: CALENDAR_TITLE }])
+    await expect(deleteMeetingCalendarEvent(run, 'ev-1', 'cal-owned')).resolves.toBe(true)
+    expect(calls[0]).toEqual(['delete', { eventId: 'ev-1', calendarId: 'cal-owned' }])
   })
 })
 
@@ -177,17 +179,13 @@ describe('S74-2 書き込み先カレンダー', () => {
 
   it('upsert/delete に明示 calendarId を渡し、null は従来契約を保つ', async () => {
     const upsert = fakeRunner({ upsert: { eventId: 'ev-work', created: true } })
-    await syncMeetingNoteToCalendar({ ...input, calendarId: 'cal-work' }, deps(upsert.run))
-    expect(upsert.calls[0][1]).toMatchObject({ calendarId: 'cal-work', calendarTitle: CALENDAR_TITLE })
-
-    const fallback = fakeRunner({ upsert: { eventId: 'ev-owned', created: true } })
-    await syncMeetingNoteToCalendar({ ...input, calendarId: null }, deps(fallback.run))
-    expect(fallback.calls[0][1]).toMatchObject({ calendarId: null, calendarTitle: CALENDAR_TITLE })
+    await syncMeetingNoteToCalendar(input, { ...deps(upsert.run), targetCalendarId: 'cal-work' })
+    expect(upsert.calls[0][1]).toMatchObject({ calendarId: 'cal-work' })
 
     const removing = fakeRunner({ delete: { deleted: true } })
     await deleteMeetingCalendarEvent(removing.run, 'ev-work', 'cal-work')
     expect(removing.calls[0]).toEqual(['delete', {
-      eventId: 'ev-work', calendarId: 'cal-work', calendarTitle: CALENDAR_TITLE
+      eventId: 'ev-work', calendarId: 'cal-work'
     }])
   })
 })

@@ -252,12 +252,9 @@ describe('S74-0: 開始時のカレンダー候補を会議文脈に重ねる', 
     expect(pipeline.getStore().brief).toMatchObject({ agenda: '週次同期', participants: '田中, Alice' })
     const stamp = pipeline.currentSessionStamp()!
     const meta = JSON.parse(readFileSync(join(electronMock.userDataDir, 'history-meta.json'), 'utf8'))
-    expect(meta.sessions[stamp].candidateEvent).toEqual({
-      eventId: 'source-event', title: '週次同期', calendar: 'Work',
-      attendees: [{ name: 'Alice', email: 'alice@acme.example', isCurrentUser: false }]
-    })
+    expect(meta.sessions[stamp].candidateEventId).toBe('source-event')
     await pipeline.stop()
-    expect(pipeline.getStore().brief).toEqual({ agenda: '', participants: '田中', myRole: '', glossary: [] })
+    expect(pipeline.getStore().brief).toMatchObject({ agenda: '週次同期', participants: '田中, Alice' })
   })
 
   it('access_denied でも開始は止まらず、利用者 brief を維持する', async () => {
@@ -361,8 +358,8 @@ describe('S46: 同一言語ペア=議事録モード(翻訳なしで両chを書�
   })
 })
 
-describe('T146 audit: calendar context lifetime counterexamples', () => {
-  it('a previous run callback overwrites the resumed run on the same note', async () => {
+describe('S74-0(v3) T146 audit: calendar context lifetime guards', () => {
+  it('a previous run callback cannot overwrite the resumed run on the same note', async () => {
     resetSettingsMock({ calendarSync: true })
     const pipeline = new ListenPipeline(() => null)
     let oldResolve!: (events: Array<Record<string, unknown>>) => void
@@ -374,11 +371,11 @@ describe('T146 audit: calendar context lifetime counterexamples', () => {
     await pipeline.start(); await flush()
     expect(pipeline.getStore().brief.agenda).toBe('新候補')
     oldResolve([{ title: '旧候補', calendar: 'Work', startMs, endMs }]); await flush()
-    expect(pipeline.getStore().brief.agenda).toBe('旧候補')
+    expect(pipeline.getStore().brief.agenda).toBe('新候補')
     await pipeline.stop()
   })
 
-  it('saving the unchanged user brief during a run removes candidate attendees', async () => {
+  it('saving the unchanged user brief during a run preserves candidate attendees', async () => {
     resetSettingsMock({ calendarSync: true })
     const pipeline = new ListenPipeline(() => null)
     const brief = { agenda: '', participants: '', myRole: '', glossary: [] }
@@ -390,7 +387,7 @@ describe('T146 audit: calendar context lifetime counterexamples', () => {
     await pipeline.start({ meetingLang: 'zh-Hans', myLang: 'ja' }); await flush()
     expect(pipeline.getStore().brief.participants).toBe('Alice')
     pipeline.setBrief(brief)
-    expect(pipeline.getStore().brief.participants).toBe('')
+    expect(pipeline.getStore().brief.participants).toBe('Alice')
     await pipeline.stop()
   })
 })

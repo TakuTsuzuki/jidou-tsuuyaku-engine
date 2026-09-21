@@ -61,8 +61,7 @@ import { loadSettings, saveSettings } from './settings'
 import { resolveUiLanguage, uiText } from '@shared/uiLanguage'
 import { MinutesGenerator } from './pipeline/minutes/MinutesGenerator'
 import { MinutesGenerationCache } from './pipeline/minutes/DetailedMinutesGenerator'
-import { readMinutes, writeMinutes, minutesInputHash } from './minutesStore'
-import { transition, type NoteRecord } from '@shared/minutesRecord'
+import { writeMinutes } from './minutesStore'
 import type { StructuredMinutes } from '@shared/minutesStructured'
 import { LiveMinutesGenerator } from './pipeline/minutes/LiveMinutesGenerator'
 import { generateMeetingTitle } from './pipeline/minutes/TitleGenerator'
@@ -72,18 +71,23 @@ import {
   historyDisplayTitle,
   setAutoTitle,
   setCalendarEvent,
-  setCandidateEvent
+  setCandidateEventId,
+  clearConfirmedAt,
+  confirmedAtOf,
+  linkedEventOf
 } from './history'
 import {
   createCalendarHelperRunner,
+  ensureAppCalendar,
   listOverlappingEvents,
   pickStartingEvent,
   syncMeetingNoteToCalendar,
 } from './calendarSync'
 import { loadCounterpartLedger } from './counterpartStore'
-import { resolveCounterpart } from '@shared/counterparts'
-import { composeMeetingContext } from '@shared/meetingContext'
+import { resolveCounterpart, type Counterpart } from '@shared/counterparts'
+import { composeMeetingContext, type MeetingContextCandidate } from '@shared/meetingContext'
 import { config } from './config'
+import { noteIsDeleted, runForNote } from './noteQueue'
 import {
   correctSttLang,
   gateSttEvent,
@@ -309,6 +313,8 @@ export class ListenPipeline {
   /** S72-1: 開いているノートの識別。停止中も保持し、`meetingId`(稼働runの印)とは別に持つ */
   private noteMeetingId: string | null = null
   private noteRuns = 0
+  private currentCalendarCandidate: (MeetingContextCandidate & { eventId?: string }) | null = null
+  private currentCounterpart: Counterpart | null = null
   /** S72-7/S60-9: 単独発話だけが開いたノートは、その発話の停止で閉じる(独立記録のまま。会議には持ち越さない) */
   private noteOpenedBySpeech = false
   /** S35-8: remote(タップ)/mic(自分の生声)の会議フォルダ録音。会議フォルダと同寿命 */
@@ -516,19 +522,18 @@ export class ListenPipeline {
   }
 
   private restoreUserBrief(): void {
-    this.store.brief = {
-      ...this.userBrief,
-      glossary: this.userBrief.glossary.map((entry) => ({ ...entry }))
-    }
+    this.store.brief = composeMeetingContext(this.userBrief, this.currentCalendarCandidate, this.currentCounterpart)
   }
 
   /** S74-0: 許可ダイアログを出さず、読取済み候補だけを現在 run の文脈へ重ねる。 */
   private async applyCalendarMeetingContext(stampAtStart: string | null): Promise<void> {
     this.restoreUserBrief()
+    const runAtStart = this.noteRuns
+    const startedWallMs = this.startedWallMs
     const settings = loadSettings({ deferOpenAiCredential: true })
     if (!settings.calendarSync) return
     // 読み取りは非同期。届いたときに同じノートが開いていなければ何もしない
-    const stillSameNote = (): boolean => this.sessionStamp === stampAtStart && this.status.listening
+    const stillSameNote = (): boolean => this.sessionStamp === stampAtStart && this.noteRuns === runAtStart && this.status.listening
     try {
       const run = createCalendarHelperRunner()
       const status = await run('status')
@@ -537,26 +542,20 @@ export class ListenPipeline {
         return
       }
       const events = await listOverlappingEvents(run, {
-        startMs: this.startedWallMs,
-        endMs: this.startedWallMs + 1
+        startMs: startedWallMs,
+        endMs: startedWallMs + 1
       })
-      const candidate = pickStartingEvent(events, this.startedWallMs)
+      const candidate = pickStartingEvent(events, startedWallMs)
       if (!candidate || !stillSameNote()) return
       const resolution = resolveCounterpart(
         candidate.attendees ?? [],
         loadCounterpartLedger(app.getPath('userData'))
       )
-      this.store.brief = composeMeetingContext(this.userBrief, {
-        title: candidate.title,
-        attendees: candidate.attendees ?? []
-      }, resolution.counterpart)
+      this.currentCalendarCandidate = { title: candidate.title, attendees: candidate.attendees ?? [], ...(candidate.eventId ? { eventId: candidate.eventId } : {}) }
+      this.currentCounterpart = resolution.counterpart
+      this.restoreUserBrief()
       if (this.sessionStamp && stillSameNote()) {
-        setCandidateEvent(this.sessionStamp, {
-          ...(candidate.eventId ? { eventId: candidate.eventId } : {}),
-          title: candidate.title,
-          calendar: candidate.calendar,
-          attendees: candidate.attendees ?? []
-        })
+        if (candidate.eventId) setCandidateEventId(this.sessionStamp, candidate.eventId)
       }
     } catch (error) {
       console.warn(`[calendar] 開始時の会議文脈読取に失敗: ${(error as Error).message}`)
@@ -996,6 +995,8 @@ export class ListenPipeline {
     this.translationSequence = 0
     this.sessionSegments.clear()
     this.store.reset()
+    this.currentCalendarCandidate = null
+    this.currentCounterpart = null
     this.restoreUserBrief()
     this.liveMinutesSnapshot = null
 
@@ -3390,15 +3391,12 @@ export class ListenPipeline {
       writeFileSync(join(minutesDir, `${stamp}.md`), `${minutes}\n`, 'utf8')
       if (sessionDir) writeFileSync(join(sessionDir, 'minutes.md'), `${minutes}\n`, 'utf8') // S35-1
       if (sessionDir) {
-        const inputHash = minutesInputHash(segments, myLang, minutesDetail, brief)
-        const previous = await readMinutes(sessionDir)
-        const initial: NoteRecord = { state: 'generated', revision: 1, inputHash }
         await writeMinutes(sessionDir, {
-          formatVersion: 1,
-          record: previous ? transition(previous.record, { type: 'generated', inputHash }) : initial,
+          formatVersion: 2,
           structured,
           generatedAt: new Date().toISOString()
         })
+        clearConfirmedAt(stamp)
       }
     } catch (err) {
       this.sendStatus({ message: `議事録の自動保存に失敗: ${(err as Error).message}` })
@@ -3423,21 +3421,27 @@ export class ListenPipeline {
     if (!settings.calendarSync) return
     const language = resolveUiLanguage(settings.uiLanguage, app.getLocale())
     try {
-      await syncMeetingNoteToCalendar(
+      await runForNote(stamp, async () => {
+        if (noteIsDeleted(stamp)) return
+        // The association survives regeneration; only confirmedAt is cleared.
+        void linkedEventOf(stamp)
+        const targetCalendarId = await ensureAppCalendar(createCalendarHelperRunner(), settings)
+        await syncMeetingNoteToCalendar(
         {
           stamp,
           meetingId: noteMeetingId,
           openerPort: config.noteOpener.port,
           historyTitle: historyDisplayTitle(stamp, language),
+          confirmed: confirmedAtOf(stamp) !== null,
           startMs: noteWindow.startWallMs,
           endMs: noteWindow.endWallMs,
           minutes,
           minutesPath: sessionDir ? join(sessionDir, 'minutes.md') : null,
-          language,
-          calendarId: settings.calendarTargetId
+          language
         },
-        { run: createCalendarHelperRunner(), eventIdOf: calendarEventOf, setEventId: setCalendarEvent }
-      )
+        { run: createCalendarHelperRunner(), calendarEventOf, setCalendarEvent, targetCalendarId }
+        )
+      })
     } catch (err) {
       this.sendStatus({
         message: uiText(language, 'カレンダーへの書き込みに失敗: {reason}', 'Could not write to Calendar: {reason}',

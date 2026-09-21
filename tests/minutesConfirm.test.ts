@@ -1,125 +1,107 @@
 import { describe, expect, it, vi } from 'vitest'
-import { confirmMinutes, listMinutesCalendarCandidates, type MinutesConfirmDeps } from '../src/main/minutesConfirm'
-import type { MinutesFile } from '../src/main/minutesStore'
-import { EMPTY_HISTORY_META, metaSetLinkedEvent } from '../src/shared/history'
+import { confirmMinutes, getMinutesRecord, listMinutesCalendarCandidates, type MinutesConfirmDeps } from '../src/main/minutesConfirm'
+import { DEFAULT_SETTINGS } from '../src/shared/types'
 
 const STAMP = 'meeting-20260921-100000'
 const T0 = Date.UTC(2026, 8, 21, 1)
-const file = (state: MinutesFile['record']['state'] = 'generated'): MinutesFile => ({
-  formatVersion: 1,
-  record: { state, revision: 1, inputHash: 'hash' },
-  structured: null,
-  generatedAt: '2026-09-21T01:30:00.000Z'
-})
 
-function deps(overrides: Partial<MinutesConfirmDeps> = {}): MinutesConfirmDeps & {
-  writes: MinutesFile[]
-  synced: Array<Record<string, unknown>>
-} {
-  const writes: MinutesFile[] = []
+function deps(overrides: Partial<MinutesConfirmDeps> = {}): MinutesConfirmDeps & { synced: Array<Record<string, unknown>> } {
   const synced: Array<Record<string, unknown>> = []
   return {
-    readMinutes: async () => file(),
-    writeMinutes: async (_dir, value) => { writes.push(value) },
     sessionDir: () => '/sessions/' + STAMP,
     readSession: async () => ({
       meetingJson: JSON.stringify({ formatVersion: 1, meetingId: '123e4567-e89b-12d3-a456-426614174000', stamp: STAMP, t0WallMs: T0 }),
-      segmentsJsonl: [
-        JSON.stringify({ v: 1, seq: 1, at: 0, kind: 'upsert', segment: { id: 'zh-1', speaker: 'S1', text: '下周发布', startMs: 0, endMs: 25 * 60_000, isFinal: true, language: 'zh-Hans', translations: {} } })
-      ].join('\n'),
+      segmentsJsonl: JSON.stringify({ v: 1, seq: 1, at: 0, kind: 'upsert', segment: { id: 'zh-1', speaker: 'S1', text: '下周发布', startMs: 0, endMs: 25 * 60_000, isFinal: true, language: 'zh-Hans', translations: {} } }),
       minutesMd: '## 决定\n- 下周发布'
     }),
-    run: async () => ({ events: [] }),
+    run: async (command) => command === 'status' ? { authorization: 'fullAccess' } : { events: [] },
     sync: async (input) => { synced.push(input as unknown as Record<string, unknown>); return { eventId: 'owned-1', created: false, title: '📝 周会' } },
-    settings: { calendarSync: true, calendarTargetId: 'cal-work', uiLanguage: 'zh-Hans' },
-    calendarEventOf: () => 'owned-1',
+    settings: { ...DEFAULT_SETTINGS, calendarSync: true, calendarTargetId: 'cal-work', uiLanguage: 'zh-Hans' },
+    calendarEventOf: () => ({ eventId: 'owned-1', calendarId: 'cal-work' }),
     setCalendarEvent: vi.fn(),
-    candidateEventOf: () => null,
+    candidateEventIdOf: () => null,
+    linkedEventOf: () => null,
+    confirmedAtOf: () => null,
     setLinkedEvent: vi.fn(),
-    historyDisplayTitle: () => '履歴题名',
+    setConfirmedAt: vi.fn(),
+    rename: vi.fn(),
+    historyDisplayTitle: () => '履历题名',
     openerPort: 47_831,
-    writes,
     synced,
     ...overrides
   }
 }
 
-describe('S74-3 議事録の確定', () => {
+describe('S74-3(v2) 議事録の確定', () => {
   it.each([
-    ['link', 'generated', { kind: 'link', eventId: 'source-1', title: '周会', calendar: '工作' } as const, 'linked'],
-    ['new', 'editing', { kind: 'new' } as const, 'confirmed'],
-    ['none', 'linked', { kind: 'none' } as const, 'confirmed']
-  ] as const)('%s 経路を確定して暂定予定を更新する', async (_name, initialState, choice, state) => {
-    const d = deps({ readMinutes: async () => file(initialState) })
-    const result = await confirmMinutes({ stamp: STAMP, entitled: true, title: '', choice, calendarId: 'cal-work' }, d)
-    expect(result.ok && result.record.state).toBe(state)
+    ['link', { kind: 'link', eventId: 'source-1', title: '周会', calendar: '工作' } as const],
+    ['new', { kind: 'new' } as const],
+    ['none', { kind: 'none' } as const]
+  ])('%s 経路は同じ confirmed upsert を使う', async (_name, choice) => {
+    const d = deps()
+    const result = await confirmMinutes({ stamp: STAMP, title: '利用者题名', choice }, d)
+    expect(result.ok).toBe(true)
     expect(d.synced).toHaveLength(1)
-    expect(d.synced[0]).toMatchObject({
-      state: 'confirmed', historyTitle: '履歴题名', linkedTitle: choice.kind === 'link' ? '周会' : null,
-      startMs: T0, endMs: T0 + 25 * 60_000, calendarId: 'cal-work', language: 'zh-Hans'
-    })
-    expect(d.writes.at(-1)?.record.state).toBe(state)
+    expect(d.synced[0]).toMatchObject({ confirmed: true, historyTitle: '利用者题名', language: 'zh-Hans' })
+    expect(d.rename).toHaveBeenCalledWith(STAMP, '利用者题名')
     expect(d.setLinkedEvent).toHaveBeenCalledWith(STAMP, choice.kind === 'link'
       ? { eventId: 'source-1', title: '周会', calendar: '工作' }
       : null)
+    expect(d.setConfirmedAt).toHaveBeenCalledOnce()
   })
 
-  it('not_entitled と no_minutes は外部効果なしで拒否する', async () => {
-    const unpaid = deps()
-    await expect(confirmMinutes({ stamp: STAMP, entitled: false, title: '', choice: { kind: 'new' }, calendarId: null }, unpaid))
-      .resolves.toEqual({ ok: false, reason: 'not_entitled' })
-    expect(unpaid.synced).toHaveLength(0)
-
-    const missing = deps({ readMinutes: async () => null })
-    await expect(confirmMinutes({ stamp: STAMP, entitled: true, title: '', choice: { kind: 'new' }, calendarId: null }, missing))
-      .resolves.toEqual({ ok: false, reason: 'no_minutes' })
+  it('minutes.json が無くても minutes.md で確定できる', async () => {
+    await expect(confirmMinutes({ stamp: STAMP, title: '', choice: { kind: 'new' } }, deps()))
+      .resolves.toMatchObject({ ok: true })
   })
 
-  it('calendar_failed は confirming を残さず editing を保存する', async () => {
-    const d = deps({ sync: async () => { throw new Error('private helper detail') } })
-    await expect(confirmMinutes({ stamp: STAMP, entitled: true, title: '顧客会議', choice: { kind: 'new' }, calendarId: 'cal-work' }, d))
-      .resolves.toEqual({ ok: false, reason: 'calendar_failed' })
-    expect(d.writes.at(-1)?.record.state).toBe('editing')
+  it('calendar_failed は題名・紐付け・確定時刻を変更しない', async () => {
+    const d = deps({ sync: async () => { throw new Error('denied') } })
+    await expect(confirmMinutes({ stamp: STAMP, title: '顧客会議', choice: { kind: 'new' } }, d))
+      .resolves.toMatchObject({ ok: false, reason: 'calendar_failed' })
+    expect(d.rename).not.toHaveBeenCalled()
+    expect(d.setLinkedEvent).not.toHaveBeenCalled()
+    expect(d.setConfirmedAt).not.toHaveBeenCalled()
   })
 
-  it('calendarSync OFF は helper を呼ばず確定状態だけ保存する', async () => {
-    const d = deps({ settings: { calendarSync: false, calendarTargetId: null, uiLanguage: 'ja' } })
-    const result = await confirmMinutes({ stamp: STAMP, entitled: true, title: '', choice: { kind: 'none' }, calendarId: null }, d)
-    expect(result.ok && result.record.state).toBe('confirmed')
-    expect(d.synced).toHaveLength(0)
+  it('calendarSync OFF は helper を呼ばず確定事実だけ保存する', async () => {
+    const run = vi.fn()
+    const d = deps({ settings: { ...DEFAULT_SETTINGS, calendarSync: false, uiLanguage: 'ja' }, run })
+    await expect(confirmMinutes({ stamp: STAMP, title: '', choice: { kind: 'none' } }, d)).resolves.toMatchObject({ ok: true })
+    expect(run).not.toHaveBeenCalled()
+    expect(d.setConfirmedAt).toHaveBeenCalledOnce()
   })
 
-  it('最終 segment が無ければ開始から60分を候補窓にする', async () => {
+  it('OFF と未許可は候補を読まない', async () => {
+    const offRun = vi.fn()
+    await expect(listMinutesCalendarCandidates(STAMP, deps({ settings: { ...DEFAULT_SETTINGS, calendarSync: false, uiLanguage: 'ja' }, run: offRun })))
+      .resolves.toMatchObject({ candidates: [] })
+    expect(offRun).not.toHaveBeenCalled()
+    const deniedRun = vi.fn(async () => ({ authorization: 'notDetermined' }))
+    await expect(listMinutesCalendarCandidates(STAMP, deps({ run: deniedRun }))).resolves.toMatchObject({ candidates: [] })
+    expect(deniedRun).toHaveBeenCalledTimes(1)
+  })
+
+  it('自分の公開予定を候補から除外し、開始候補を先頭にする', async () => {
+    const calls: unknown[] = []
     const d = deps({
-      readSession: async () => ({
-        meetingJson: JSON.stringify({ formatVersion: 1, meetingId: '123e4567-e89b-12d3-a456-426614174000', stamp: STAMP, t0WallMs: T0 }),
-        segmentsJsonl: '', minutesMd: ''
-      }),
-      run: async () => ({ events: [] })
-    })
-    await expect(listMinutesCalendarCandidates(STAMP, d)).resolves.toMatchObject({
-      window: { startMs: T0, endMs: T0 + 60 * 60_000 }
-    })
-  })
-
-  it('開始時の候補を先頭にし、残りを重なり順にする', async () => {
-    const d = deps({
-      candidateEventOf: () => ({ eventId: 'start', title: '開始候補', calendar: 'Work', attendees: [] }),
-      run: async () => ({ events: [
-        { eventId: 'best', title: '重なり大', calendar: 'Work', startMs: T0, endMs: T0 + 25 * 60_000 },
-        { eventId: 'start', title: '開始候補', calendar: 'Work', startMs: T0 + 24 * 60_000, endMs: T0 + 26 * 60_000 }
-      ] })
+      candidateEventIdOf: () => 'start',
+      run: async (command, input) => {
+        calls.push([command, input])
+        return command === 'status' ? { authorization: 'fullAccess' } : { events: [
+          { eventId: 'start', title: '开始候选', calendar: 'Work', startMs: T0, endMs: T0 + 30 * 60_000 },
+          { eventId: 'best', title: '大会', calendar: 'Work', startMs: T0, endMs: T0 + 25 * 60_000 }
+        ] }
+      }
     })
     const result = await listMinutesCalendarCandidates(STAMP, d)
-    expect(result.candidates.map(candidate => candidate.eventId)).toEqual(['start', 'best'])
+    expect(result.candidates.map(event => event.eventId)).toEqual(['start', 'best'])
+    expect(calls[1]).toEqual(['overlapping', expect.objectContaining({ excludeEventIds: ['owned-1'] })])
   })
 
-  it('history-meta の他フィールドを保って linkedEvent だけ更新する', () => {
-    const meta = { ...EMPTY_HISTORY_META, sessions: { [STAMP]: { title: '手動名', calendarEventId: 'owned-1' } } }
-    const next = metaSetLinkedEvent(meta, STAMP, { eventId: 'source-1', title: '周会', calendar: 'Work' })
-    expect(next.sessions[STAMP]).toEqual({
-      title: '手動名', calendarEventId: 'owned-1',
-      linkedEvent: { eventId: 'source-1', title: '周会', calendar: 'Work' }
-    })
+  it('record-get は history-meta の3事実だけを返す', async () => {
+    const linkedEvent = { eventId: 'source', title: '周会', calendar: 'Work' }
+    await expect(getMinutesRecord(STAMP, deps({ linkedEventOf: () => linkedEvent, confirmedAtOf: () => 'now' })))
+      .resolves.toEqual({ confirmedAt: 'now', linkedEvent, calendarEvent: { eventId: 'owned-1', calendarId: 'cal-work' } })
   })
 })

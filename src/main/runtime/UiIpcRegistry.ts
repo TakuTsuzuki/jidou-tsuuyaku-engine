@@ -33,12 +33,15 @@ import type { HotkeyClaimResult } from '@shared/types'
 import {
   createFolder,
   calendarEventOf,
-  candidateEventOf,
+  candidateEventIdOf,
+  linkedEventOf,
+  confirmedAtOf,
   getHistorySession,
   historyDisplayTitle,
   listHistory,
   setCalendarEvent,
   setLinkedEvent,
+  setConfirmedAt,
   renameHistoryItem,
   runHistoryBatch,
   showHistoryContextMenu
@@ -46,7 +49,6 @@ import {
 import { attachTextContextMenu, showHeaderMenu, showPaneMenu } from '../headerMenu'
 import { migrateMeetingTitles } from '../autoTitleMigration'
 import { createCalendarHelperRunner, listCalendars, requestCalendarAccess } from '../calendarSync'
-import { readMinutes, writeMinutes } from '../minutesStore'
 import {
   confirmMinutes,
   defaultMinutesSync,
@@ -677,21 +679,19 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
     const settings = loadSettings({ deferOpenAiCredential: true })
     const sessionDir = (stamp: string): string => join(app.getPath('userData'), 'sessions', stamp)
     return {
-      readMinutes,
-      writeMinutes,
       sessionDir,
       readSession: stamp => readMinutesSession(sessionDir(stamp)),
       run: createCalendarHelperRunner(),
       sync: defaultMinutesSync,
-      settings: {
-        calendarSync: settings.calendarSync,
-        calendarTargetId: settings.calendarTargetId,
-        uiLanguage: currentUiLanguage()
-      },
+      settings: { ...settings, uiLanguage: currentUiLanguage() },
       calendarEventOf,
       setCalendarEvent,
-      candidateEventOf,
+      candidateEventIdOf,
+      linkedEventOf,
+      confirmedAtOf,
       setLinkedEvent,
+      setConfirmedAt,
+      rename: (stamp, title) => renameHistoryItem('session', stamp, title),
       historyDisplayTitle,
       openerPort: config.noteOpener.port
     }

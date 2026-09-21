@@ -26,13 +26,12 @@ afterEach(async () => {
 })
 
 describe('S74-4 loopback note opener の受理境界', () => {
-  it('T146 audit: external Origin GET opens a known UUID but returns no note content', async () => {
+  it('T146 audit: external Origin GET is rejected without opening a note', async () => {
     const onOpenNote = vi.fn()
     server = await startNoteOpenerServer({ port: 0, onOpenNote })
     const result = await call('GET', `/note/${ID}`, undefined, 'https://other.example')
-    expect(result.status).toBe(200)
-    expect(onOpenNote).toHaveBeenCalledWith(ID)
-    expect(result.body).toBe(`<!doctype html><meta http-equiv="refresh" content="0;url=jido://note/${ID}">`)
+    expect(result).toEqual({ status: 404, body: '' })
+    expect(onOpenNote).not.toHaveBeenCalled()
   })
 
   it('T146 audit: occupied port rejects with EADDRINUSE', async () => {

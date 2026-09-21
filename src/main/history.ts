@@ -27,7 +27,9 @@ import {
   metaRenameFolder,
   metaRenameSession,
   metaSetCalendarEvent,
-  metaSetCandidateEvent,
+  metaSetCandidateEventId,
+  metaSetConfirmedAt,
+  metaClearConfirmedAt,
   metaSetLinkedEvent,
   parseTranscriptMarkdown,
   stampToDate,
@@ -37,16 +39,16 @@ import {
   type HistoryBatchItemResult,
   type HistoryBatchResult,
   type HistoryContextTarget,
-  type HistoryCandidateEvent,
   type HistoryMeta,
   type HistorySessionData
 } from '@shared/history'
 import type { LinkedEvent } from '@shared/minutesRecord'
 import { foldMeetingSession } from '@shared/meetingLog'
-import { createCalendarHelperRunner, deleteMeetingCalendarEvent } from './calendarSync'
+import { createCalendarHelperRunner, deleteMeetingCalendarEvent, ensureAppCalendar } from './calendarSync'
 import { loadSettings } from './settings'
 import { pendingAutoTitleStamps } from '@shared/meetingTitle'
 import { isAudioProtected, meetingAudioBytes, purgeMeetingAudio, setAudioProtected } from './retention'
+import { markNoteDeleted, runForNote } from './noteQueue'
 
 /**
  * S26/S26-6: 会議履歴のアプリ内閲覧と整理(DESIGN-UI-COCKPIT-V2 §4)。
@@ -104,9 +106,24 @@ function loadMeta(): HistoryMeta {
   try {
     if (existsSync(metaPath())) {
       const raw = JSON.parse(readFileSync(metaPath(), 'utf8')) as Partial<HistoryMeta>
+      const sessions = Object.fromEntries(Object.entries(raw.sessions && typeof raw.sessions === 'object' ? raw.sessions : {}).map(([stamp, value]) => {
+        const legacy = value as Record<string, unknown>
+        const calendarEvent = legacy.calendarEvent && typeof legacy.calendarEvent === 'object'
+          ? legacy.calendarEvent
+          : typeof legacy.calendarEventId === 'string'
+            ? { eventId: legacy.calendarEventId, calendarId: null }
+            : undefined
+        const candidateEventId = typeof legacy.candidateEventId === 'string'
+          ? legacy.candidateEventId
+          : typeof (legacy.candidateEvent as { eventId?: unknown } | undefined)?.eventId === 'string'
+            ? (legacy.candidateEvent as { eventId: string }).eventId
+            : undefined
+        const { calendarEventId: _calendarEventId, candidateEvent: _candidateEvent, ...current } = legacy
+        return [stamp, { ...current, calendarEvent, candidateEventId }]
+      })) as HistoryMeta['sessions']
       return {
         folders: Array.isArray(raw.folders) ? raw.folders : [],
-        sessions: raw.sessions && typeof raw.sessions === 'object' ? raw.sessions : {},
+        sessions,
         autoTitledAt: typeof raw.autoTitledAt === 'string' ? raw.autoTitledAt : undefined
       }
     }
@@ -302,18 +319,18 @@ export function setAutoTitle(stamp: string, title: string): boolean {
 }
 
 /** S73: カレンダー予定 ID(無ければ null) */
-export function calendarEventOf(stamp: string): string | null {
-  return loadMeta().sessions[stamp]?.calendarEventId ?? null
+export function calendarEventOf(stamp: string): { eventId: string; calendarId: string | null } | null {
+  return loadMeta().sessions[stamp]?.calendarEvent ?? null
 }
 
 /** S73: カレンダー予定 ID を保存する */
-export function setCalendarEvent(stamp: string, eventId: string): void {
-  saveMeta(metaSetCalendarEvent(loadMeta(), stamp, eventId))
+export function setCalendarEvent(stamp: string, event: { eventId: string; calendarId: string | null }): void {
+  saveMeta(metaSetCalendarEvent(loadMeta(), stamp, event))
 }
 
 /** S74-0: 開始時の予定候補を history-meta へ保存する。 */
-export function setCandidateEvent(stamp: string, candidateEvent: HistoryCandidateEvent): void {
-  saveMeta(metaSetCandidateEvent(loadMeta(), stamp, candidateEvent))
+export function setCandidateEventId(stamp: string, candidateEventId: string): void {
+  saveMeta(metaSetCandidateEventId(loadMeta(), stamp, candidateEventId))
 }
 
 /** S74-3: 確定シートで選んだ紐付け先(無しなら null)。 */
@@ -321,8 +338,24 @@ export function setLinkedEvent(stamp: string, linkedEvent: LinkedEvent | null): 
   saveMeta(metaSetLinkedEvent(loadMeta(), stamp, linkedEvent))
 }
 
-export function candidateEventOf(stamp: string): HistoryCandidateEvent | null {
-  return loadMeta().sessions[stamp]?.candidateEvent ?? null
+export function candidateEventIdOf(stamp: string): string | null {
+  return loadMeta().sessions[stamp]?.candidateEventId ?? null
+}
+
+export function linkedEventOf(stamp: string): LinkedEvent | null {
+  return loadMeta().sessions[stamp]?.linkedEvent ?? null
+}
+
+export function confirmedAtOf(stamp: string): string | null {
+  return loadMeta().sessions[stamp]?.confirmedAt ?? null
+}
+
+export function setConfirmedAt(stamp: string, confirmedAt: string): void {
+  saveMeta(metaSetConfirmedAt(loadMeta(), stamp, confirmedAt))
+}
+
+export function clearConfirmedAt(stamp: string): void {
+  saveMeta(metaClearConfirmedAt(loadMeta(), stamp))
 }
 
 /** 履歴一覧・閲覧と同じ表示名(手動/自動タイトル → 日時タイトル) */
@@ -392,6 +425,7 @@ export function renameHistoryItem(kind: 'session' | 'folder', id: string, name: 
  */
 async function trashSession(stamp: string): Promise<void> {
   if (!stampToDate(stamp)) return
+  markNoteDeleted(stamp)
   const userData = app.getPath('userData')
   const targets = [
     join(userData, 'sessions', stamp),
@@ -405,14 +439,20 @@ async function trashSession(stamp: string): Promise<void> {
   // check each fixed destination when reached so that late file is removed too.
   for (const p of targets) if (existsSync(p)) await shell.trashItem(p)
   const meta = loadMeta()
-  const calendarEventId = meta.sessions[stamp]?.calendarEventId
-  saveMeta(metaRemoveSession(meta, stamp))
-  // S73: アプリ所有カレンダーの予定も片付ける。失敗しても削除自体は成立している(best-effort)
-  if (calendarEventId) {
-    void deleteMeetingCalendarEvent(createCalendarHelperRunner(), calendarEventId, loadSettings({ deferOpenAiCredential: true }).calendarTargetId).catch((error: unknown) => {
-      console.warn(`[calendar] event cleanup failed: ${(error as Error).message}`)
-    })
-  }
+  const calendarEvent = meta.sessions[stamp]?.calendarEvent
+  await runForNote(stamp, async () => {
+    const latest = calendarEventOf(stamp) ?? calendarEvent
+    if (latest) {
+      try {
+        const run = createCalendarHelperRunner()
+        const settings = loadSettings({ deferOpenAiCredential: true })
+        const calendarId = latest.calendarId ?? await ensureAppCalendar(run, settings)
+        await deleteMeetingCalendarEvent(run, latest.eventId, calendarId)
+      }
+      catch (error) { console.warn(`[calendar] event cleanup failed: ${(error as Error).message}`) }
+    }
+    saveMeta(metaRemoveSession(loadMeta(), stamp))
+  })
 }
 
 function parseBatchCommand(value: unknown): HistoryBatchCommand | null {
