@@ -11,6 +11,16 @@
 同じ予定が確定版(題名・出席者)へ更新され、以後 Calendar.app と Google Calendar のどちらからも一押しでこのアプリのそのノートが開く。
 エディタの注釈(話者・タグ)は P2。P1 の「エディタ」は閲覧モード(S26-4)に確定ボタンと右レール(出席者・紐付け状態)を足した最小形。
 
+## Packet 0 — 開始時の読み込みと会議コンテキストの合成(owner 指摘 2026-09-21。設計 §1a)
+
+- 対象: `src/main/calendarSync.ts`(`listOverlappingEvents` を開始時に使う。許可が無ければ黙って空)、`scripts/calendar-apple.swift`(`overlapping` の各予定に `attendees[{name,email,isCurrentUser}]` と `eventId` を足す)、
+  `src/shared/counterparts.ts`(新設: 台帳の型 `{id,name,domains[],people[{name,email}],glossary[],briefDefaults}` と照合純関数 `resolveCounterpart(attendees, ledger)`)、`src/main/counterpartStore.ts`(新設: `userData/counterparts.json` 読み書き。tmp+rename)、
+  `src/shared/meetingContext.ts`(新設: 純関数 `composeMeetingContext(userBrief, candidateEvent, counterpart)` → 会議 1 回分の brief。利用者の設定 brief は上書きしない: 議題は空のときだけ題名候補、参加者は出席者名を追記、用語集は全体+関係先の和)、
+  `src/main/listen.ts` `start()`(既存の `loadProfile` と同じ場所で候補予定→台帳→合成→`ContextStore.brief` へ会議 1 回分として適用。候補 `{eventId,title,attendees,calendar}` はノートメタ `candidateEvent` として `history-meta` に保存)。
+- 効く先(既存経路をそのまま使う): `ContextStore.promptContext`(LLM 字幕翻訳・逐次通訳)、Realtime の文脈(S8-6)、Live/詳細議事録の `briefContext`。**Apple MT には入らない**(API 無し)。STT の語彙ヒントは本 packet の範囲外(要確認事項として報告)。
+- 規則: 紐付けはしない(候補として保存するだけ)。読み取り失敗・許可なしは開始を止めず、ログ 1 行。台帳が無ければ「未知」で用語集は全体のみ。
+- 受け入れ: `composeMeetingContext` の表駆動テスト(brief 上書きなし・用語集の和・zh の用語集=CORE-5)/ `resolveCounterpart`(ドメイン一致・人名一致・未知)/ start() の結合テスト(既存 `listenSessionBoundary` 系の作法。fake runner で候補あり/なし/access_denied)/ helper の `attendees` を実機で 1 回確認。
+
 ## Packet 1 — 状態機械と構造化議事録の永続化
 
 - 対象: `src/shared/minutesRecord.ts`(新設: `NoteRecordState = generated|editing|confirming|confirmed|linked`、遷移純関数、`revision`)、
@@ -50,7 +60,19 @@
 
 ## 仕様行(実装開始時に SPECS へ S74 として追加する。テスト列は実在ファイルを指す)
 
-- S74-1 状態機械と revision(Packet 1)/ S74-2 書き込み先カレンダー(Packet 2)/ S74-3 確定シートの 3 経路と失敗の終端(Packet 3)/ S74-4 deep link の受理境界(Packet 4)/ S74-5 有料境界(Packet 5)。
+- S74-0 開始時の読み込みと会議コンテキスト(Packet 0)/ S74-1 状態機械と revision(Packet 1)/ S74-2 書き込み先カレンダー(Packet 2)/ S74-3 確定シートの 3 経路と失敗の終端(Packet 3)/ S74-4 deep link の受理境界(Packet 4)/ S74-5 有料境界(Packet 5)。
+- SPECS には `## S74. 議事録スタジオ(2026-09-21 owner 裁定)` の節を **Packet 0 の担当が最初に作り**、他 packet は自分の行だけを足す(節の見出しが無ければ自分で作ってよい。重複は PM が統合時に畳む)。
+
+## 並列の境界(同時に走る packet が触ってよいファイル)
+
+| Packet | 触ってよい | 触らない |
+|---|---|---|
+| 0 | calendar-apple.swift の `overlapping` 出力、calendarSync.ts の `listOverlappingEvents`/型、counterparts.ts、counterpartStore.ts、meetingContext.ts、listen.ts の `start()` 近傍、history-meta の `candidateEvent` | upsert/delete の契約、settings、renderer |
+| 1 | minutesRecord.ts、minutesStore.ts、DetailedMinutesGenerator.ts の返り値、listen.ts の `saveAutomaticMinutes` 近傍 | calendar 系、renderer |
+| 2 | calendar-apple.swift の `calendars` と `upsert/delete` の `calendarId`、calendarSync.ts の `listCalendars`/`calendarId`、settings(`calendarTargetId`)、SettingsModal の保存とプライバシー節 | listen.ts、overlapping の出力 |
+| 4 | noteOpener.ts、calendarEntry.ts のリンク 3 本、helperProcesses.ts の宣言、package.json `protocols`、index.ts の boot 1 行 | calendarSync.ts、settings |
+| 5 | entitlements.ts、renderer の入口ガード(閲覧モードの「確定」ボタン相当は placeholder でよい)、文言 catalog | main の IPC 登録(P3 で PM が繋ぐ) |
+| 3 | 上記が統合された後に PM が起票 | — |
 
 ## 完了条件
 
