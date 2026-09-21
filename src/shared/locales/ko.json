@@ -927,5 +927,8 @@
   "File": "파일",
   "Truncated. See the file for the full text": "이하 생략. 전문은 파일을 참조하세요",
   "Could not write to Calendar: {reason}": "캘린더에 쓰지 못했습니다: {reason}",
-  "(draft)": "(임시)"
+  "(draft)": "(임시)",
+  "Confirm": "확정",
+  "Available with Power up": "파워업에서 사용 가능",
+  "Gets better with every meeting: Use relationship glossaries, finish minutes, and connect them to your calendar.": "만날수록 더 좋아집니다. 관계처 용어집, 회의록 마무리, 캘린더 연동을 사용하세요."
 }

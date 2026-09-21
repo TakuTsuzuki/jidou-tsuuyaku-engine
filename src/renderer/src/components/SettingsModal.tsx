@@ -465,7 +465,7 @@ export function SettingsModal({
                     focusConsent={focusSection === 'consent'}
                   />
                   {onOpenPowerUp && <div className="billing-entry" data-settings-entry="power-up">
-                    <div><strong>{t(...pricingView.sidebarFoot.action)}</strong>{pricingView.doorB.kind === 'power_up' && <span className="billing-summary">{t('月額500円', '¥500 / month')}</span>}</div>
+                    <div><strong>{t(...pricingView.sidebarFoot.action)}</strong>{pricingView.doorB.kind === 'power_up' && <span className="billing-summary">{t('月額500円', '¥500 / month')}</span>}<small>{t('会うほど良くなる: 関係先の用語集と議事録の仕上げ・カレンダー連携が使えます', 'Gets better with every meeting: Use relationship glossaries, finish minutes, and connect them to your calendar.')}</small></div>
                     <button type="button" className="secondary" onClick={onOpenPowerUp}>{t('詳しく', 'Details')}</button>
                   </div>}
                   {onOpenTipJar && <div className="billing-entry" data-settings-entry="tip">

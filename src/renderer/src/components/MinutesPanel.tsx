@@ -94,7 +94,9 @@ export function MinutesPanel({
   onDetailChange,
   onRefresh,
   onPaneMenu,
-  onHide
+  onHide,
+  minutesStudioEnabled = false,
+  onOpenPowerUp
 }: {
   live: LiveMinutes | null
   /** 閲覧モード中の保存済み議事録md(null=ライブ表示) */
@@ -114,6 +116,8 @@ export function MinutesPanel({
   onPaneMenu: () => void
   /** パネルを閉じる(macOS原則: トグルは折りたたみ対象自身のツールバー内に置く) */
   onHide: () => void
+  minutesStudioEnabled?: boolean
+  onOpenPowerUp?: () => void
 }): React.JSX.Element {
   const uiLanguage = useUiLanguage()
   const t = uiLanguage.text
@@ -131,6 +135,15 @@ export function MinutesPanel({
       <div className="pane-head">
         <h2>{viewing ? t('保存済み議事録', 'Saved minutes') : t('リアルタイム議事録', 'Live minutes')}</h2>
         <div className="panel-actions">
+          {viewing && (
+            <button
+              type="button"
+              className="secondary mini"
+              onClick={minutesStudioEnabled ? undefined : onOpenPowerUp}
+            >
+              {minutesStudioEnabled ? t('確定', 'Confirm') : t('パワーアップで使えます', 'Available with Power up')}
+            </button>
+          )}
           {/* S49: 会議中に全体議事録を作り直す直接動線。生成のみでファイルは書かない。
               常設ボタンを増やさないため、低頻度の「コピー」は…メニューへ寄せた(S26-7の原則) */}
           {!viewing && (

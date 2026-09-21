@@ -1023,6 +1023,14 @@ edition差は無い(PRINCIPLES CORE-1)。UI配線は[T142](briefs/T142-pair-rout
 
 ---
 
+## S74. 議事録スタジオ(2026-09-21 owner 裁定)
+
+| ID | 仕様 | テスト |
+|---|---|---|
+| S74-5 | **owner 2026-09-21 の暫定で、議事録スタジオは月額パワーアップに含める**。Personal は `monthlyActive`、Commercial は有料 plan から単一の entitlement を導く。無料でも停止時の自動保存・暫定予定・現行の履歴閲覧・書き出しは残し、閲覧モードの「確定」だけを未課金時はパワーアップ導線にする | `entitlements.test.ts` + `minutesStudioEntitlement.test.tsx` |
+
+---
+
 ## 関連文書
 
 - [PRINCIPLES.md](PRINCIPLES.md) — 不変条件 CORE-0〜CORE-8(実装前に必ず)
