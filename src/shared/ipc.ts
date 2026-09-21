@@ -51,6 +51,12 @@ export const IPC = {
     MINUTES_REFRESH: 'minutes:refresh',
     /** 議事録保存先フォルダの選択ダイアログ */
     MINUTES_CHOOSE_FOLDER: 'minutes:choose-folder',
+    /** S74-3: 保存済み議事録の確定状態と紐付け候補。 */
+    MINUTES_RECORD_GET: 'minutes:record-get',
+    /** S74-3: 会議時間と重なる予定候補。 */
+    CALENDAR_CANDIDATES: 'calendar:candidates',
+    /** S74-3: 既存予定への紐付け / 新規 / 紐付けなしの確定。 */
+    MINUTES_CONFIRM: 'minutes:confirm',
     /** S73: カレンダー連携の ON に紐づけて OS のカレンダー許可を求める。戻り: CalendarAccessResult */
     CALENDAR_REQUEST_ACCESS: 'calendar:request-access',
     /** S74-2: 書き込み可能な EventKit カレンダー一覧。 */

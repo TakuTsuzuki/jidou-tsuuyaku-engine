@@ -19,6 +19,8 @@ import type { MinutesDetail } from '@shared/minutesDetail'
 import type { TranslationRetryResult } from '@shared/translationRetry'
 import type { ShortcutAction, ShortcutBinding, ShortcutSnapshot, ShortcutUpdateResult } from '@shared/shortcuts'
 import type { HistoryBatchCommand, HistoryBatchResult, HistoryContextTarget, HistoryListData, HistorySessionData } from '@shared/history'
+import type { CalendarCandidateEvent, HistoryCandidateEvent } from '@shared/history'
+import type { LinkedEvent, MinutesConfirmRequest, MinutesConfirmResult, NoteRecord } from '@shared/minutesRecord'
 import type {
   LanguagePreferencesCommand,
   LanguagePreferencesCommandResult,
@@ -95,6 +97,18 @@ const api = {
     ipcRenderer.invoke(IPC.R2M.MINUTES_REFRESH, detail),
   chooseMinutesFolder: (): Promise<string | null> =>
     ipcRenderer.invoke(IPC.R2M.MINUTES_CHOOSE_FOLDER),
+  minutesRecordGet: (stamp: string): Promise<{
+    record: NoteRecord | null
+    candidateEvent: HistoryCandidateEvent | null
+    linkedEvent: LinkedEvent | null
+    calendarEventId: string | null
+  }> => ipcRenderer.invoke(IPC.R2M.MINUTES_RECORD_GET, stamp),
+  calendarCandidates: (stamp: string): Promise<{
+    window: { startMs: number; endMs: number }
+    candidates: CalendarCandidateEvent[]
+  }> => ipcRenderer.invoke(IPC.R2M.CALENDAR_CANDIDATES, stamp),
+  minutesConfirm: (request: MinutesConfirmRequest): Promise<MinutesConfirmResult> =>
+    ipcRenderer.invoke(IPC.R2M.MINUTES_CONFIRM, request),
   /** S73: カレンダー連携 ON の操作に紐づけて OS の許可を求める */
   requestCalendarAccess: (): Promise<{ granted: boolean; authorization: string }> =>
     ipcRenderer.invoke(IPC.R2M.CALENDAR_REQUEST_ACCESS),

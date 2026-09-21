@@ -28,6 +28,7 @@ import {
   metaRenameSession,
   metaSetCalendarEvent,
   metaSetCandidateEvent,
+  metaSetLinkedEvent,
   parseTranscriptMarkdown,
   stampToDate,
   type HistoryEntry,
@@ -40,6 +41,7 @@ import {
   type HistoryMeta,
   type HistorySessionData
 } from '@shared/history'
+import type { LinkedEvent } from '@shared/minutesRecord'
 import { foldMeetingSession } from '@shared/meetingLog'
 import { createCalendarHelperRunner, deleteMeetingCalendarEvent } from './calendarSync'
 import { loadSettings } from './settings'
@@ -312,6 +314,15 @@ export function setCalendarEvent(stamp: string, eventId: string): void {
 /** S74-0: 開始時の予定候補を history-meta へ保存する。 */
 export function setCandidateEvent(stamp: string, candidateEvent: HistoryCandidateEvent): void {
   saveMeta(metaSetCandidateEvent(loadMeta(), stamp, candidateEvent))
+}
+
+/** S74-3: 確定シートで選んだ紐付け先(無しなら null)。 */
+export function setLinkedEvent(stamp: string, linkedEvent: LinkedEvent | null): void {
+  saveMeta(metaSetLinkedEvent(loadMeta(), stamp, linkedEvent))
+}
+
+export function candidateEventOf(stamp: string): HistoryCandidateEvent | null {
+  return loadMeta().sessions[stamp]?.candidateEvent ?? null
 }
 
 /** 履歴一覧・閲覧と同じ表示名(手動/自動タイトル → 日時タイトル) */
