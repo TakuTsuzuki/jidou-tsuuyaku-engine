@@ -360,3 +360,37 @@ describe('S46: 同一言語ペア=議事録モード(翻訳なしで両chを書�
     expect(translations).toEqual([])
   })
 })
+
+describe('T146 audit: calendar context lifetime counterexamples', () => {
+  it('a previous run callback overwrites the resumed run on the same note', async () => {
+    resetSettingsMock({ calendarSync: true })
+    const pipeline = new ListenPipeline(() => null)
+    let oldResolve!: (events: Array<Record<string, unknown>>) => void
+    calendarMock.listOverlappingEvents.mockImplementationOnce(() => new Promise(resolve => { oldResolve = resolve }))
+    await pipeline.start({ meetingLang: 'zh-Hans', myLang: 'ja' }); await flush()
+    const startMs = Date.now() - 60_000, endMs = Date.now() + 60_000
+    await pipeline.stop()
+    calendarMock.listOverlappingEvents.mockResolvedValue([{ title: '新候補', calendar: 'Work', startMs, endMs }])
+    await pipeline.start(); await flush()
+    expect(pipeline.getStore().brief.agenda).toBe('新候補')
+    oldResolve([{ title: '旧候補', calendar: 'Work', startMs, endMs }]); await flush()
+    expect(pipeline.getStore().brief.agenda).toBe('旧候補')
+    await pipeline.stop()
+  })
+
+  it('saving the unchanged user brief during a run removes candidate attendees', async () => {
+    resetSettingsMock({ calendarSync: true })
+    const pipeline = new ListenPipeline(() => null)
+    const brief = { agenda: '', participants: '', myRole: '', glossary: [] }
+    pipeline.setBrief(brief)
+    calendarMock.listOverlappingEvents.mockResolvedValue([{
+      title: '顧客会議', calendar: 'Work', startMs: Date.now() - 60_000, endMs: Date.now() + 60_000,
+      attendees: [{ name: 'Alice' }]
+    }])
+    await pipeline.start({ meetingLang: 'zh-Hans', myLang: 'ja' }); await flush()
+    expect(pipeline.getStore().brief.participants).toBe('Alice')
+    pipeline.setBrief(brief)
+    expect(pipeline.getStore().brief.participants).toBe('')
+    await pipeline.stop()
+  })
+})
