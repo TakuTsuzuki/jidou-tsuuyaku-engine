@@ -12,7 +12,7 @@ import {
   disposeAllHelperProcesses,
   stopTrackedSessions
 } from './helperProcesses'
-import { registerLastResortProcessHandlers, sendToWindow } from './ipcSend'
+import { registerLastResortProcessHandlers, sendToWindow, withUsableWindow } from './ipcSend'
 import { stampOfMeetingId } from './history'
 import { startNoteOpener } from './noteOpener'
 import { ProcessLifecycleJournal } from './lifecycleJournal'
@@ -39,9 +39,11 @@ function openNote(meetingId: string): void {
   const stamp = stampOfMeetingId(meetingId)
   if (!stamp) return
   ui.restoreMainWindow?.()
-  const send = (): void => { sendToWindow(cockpit, IPC.M2R.NOTE_OPEN, stamp) }
-  if (cockpit?.webContents.isLoading()) cockpit.webContents.once('did-finish-load', send)
-  else send()
+  withUsableWindow(cockpit, (window) => {
+    const send = (): void => { sendToWindow(window, IPC.M2R.NOTE_OPEN, stamp) }
+    if (window.webContents.isLoading()) window.webContents.once('did-finish-load', send)
+    else send()
+  })
 }
 
 registerLastResortProcessHandlers(undefined, (message, reason) => {
