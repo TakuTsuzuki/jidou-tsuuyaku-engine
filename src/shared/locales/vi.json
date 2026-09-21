@@ -927,5 +927,8 @@
   "File": "Tệp",
   "Truncated. See the file for the full text": "Đã rút gọn. Xem tệp để đọc toàn văn",
   "Could not write to Calendar: {reason}": "Không thể ghi vào Lịch: {reason}",
-  "(draft)": "(nháp)"
+  "(draft)": "(nháp)",
+  "Confirm": "Xác nhận",
+  "Available with Power up": "Dùng được với Power up",
+  "Gets better with every meeting: Use relationship glossaries, finish minutes, and connect them to your calendar.": "Tốt hơn sau mỗi cuộc họp: dùng bảng thuật ngữ đối tác, hoàn thiện biên bản và kết nối với lịch."
 }

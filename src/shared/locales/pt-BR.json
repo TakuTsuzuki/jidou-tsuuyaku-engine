@@ -927,5 +927,8 @@
   "File": "Arquivo",
   "Truncated. See the file for the full text": "Truncado. Veja o arquivo para o texto completo",
   "Could not write to Calendar: {reason}": "Não foi possível gravar no Calendário: {reason}",
-  "(draft)": "(rascunho)"
+  "(draft)": "(rascunho)",
+  "Confirm": "Confirmar",
+  "Available with Power up": "Disponível com o Power up",
+  "Gets better with every meeting: Use relationship glossaries, finish minutes, and connect them to your calendar.": "Melhora a cada reunião: use glossários de contatos, finalize as atas e conecte-as ao seu calendário."
 }

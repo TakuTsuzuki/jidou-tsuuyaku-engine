@@ -80,6 +80,7 @@ import {
 import { localMeetingRetentionDisclosure } from '@shared/retention'
 import { normalizeTranscriptDisplay } from '@shared/transcriptView'
 import { useUiLanguage } from './language/UiLanguageProvider'
+import { useMinutesStudioEntitlement } from './billing/useMinutesStudioEntitlement'
 
 function billingParityEvents(name: unknown): readonly BillingEvent[] | null {
   const purchase = (
@@ -121,6 +122,7 @@ export function App(): React.JSX.Element {
 }
 
 function AppContent(): React.JSX.Element {
+  const minutesStudioEnabled = useMinutesStudioEntitlement()
   const pricingView = usePricingModel()
   const refreshPricing = usePricingRefresh()
   const languagePreferences = useLanguagePreferences()
@@ -1372,6 +1374,8 @@ function AppContent(): React.JSX.Element {
                   onDetailChange={refreshMinutes}
                   onRefresh={() => refreshMinutes(minutesDetail)}
                   onPaneMenu={() => openPaneMenu('minutes')}
+                  minutesStudioEnabled={minutesStudioEnabled}
+                  onOpenPowerUp={() => setPowerUpOpen(true)}
                   onHide={() => compactViewport
                     ? setCompactPanel(null)
                     : applyLayout({ ...layout, rightVisible: false }, true)}

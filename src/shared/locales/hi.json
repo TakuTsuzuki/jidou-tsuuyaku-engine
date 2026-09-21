@@ -927,5 +927,8 @@
   "File": "फ़ाइल",
   "Truncated. See the file for the full text": "छोटा किया गया। पूरा पाठ फ़ाइल में देखें",
   "Could not write to Calendar: {reason}": "कैलेंडर में नहीं लिखा जा सका: {reason}",
-  "(draft)": "(प्रारूप)"
+  "(draft)": "(प्रारूप)",
+  "Confirm": "पुष्टि करें",
+  "Available with Power up": "Power up के साथ उपलब्ध",
+  "Gets better with every meeting: Use relationship glossaries, finish minutes, and connect them to your calendar.": "हर मीटिंग के साथ बेहतर: संपर्क शब्दावली, मिनट्स को अंतिम रूप देना और कैलेंडर से जोड़ना इस्तेमाल करें।"
 }

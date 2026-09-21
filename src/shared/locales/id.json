@@ -927,5 +927,8 @@
   "File": "Berkas",
   "Truncated. See the file for the full text": "Dipotong. Lihat berkas untuk teks lengkap",
   "Could not write to Calendar: {reason}": "Tidak dapat menulis ke Kalender: {reason}",
-  "(draft)": "(draf)"
+  "(draft)": "(draf)",
+  "Confirm": "Konfirmasi",
+  "Available with Power up": "Tersedia dengan Power up",
+  "Gets better with every meeting: Use relationship glossaries, finish minutes, and connect them to your calendar.": "Semakin baik di setiap rapat: gunakan glosarium relasi, selesaikan notulen, dan hubungkan ke kalender Anda."
 }
