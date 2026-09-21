@@ -201,6 +201,13 @@ rendererに音声資産は残っておらず、段階4c(残渣掃除・CSP `blob
   正規化し、engine側が共有queueで推論を直列化しないこと。mode/language変更では同じmeeting_idの
   新sessionへ交換し、relay断は全cloud laneをローカルへフェイルオープンして会議を止めない。
 
+**派生物レーン(カレンダー同期、2026-09-21)**: 会議の記録をカレンダーへ書く処理は音声レーンではないが、同じ原則が効く。
+開始時の予定読み取りは helper の応答を待たず非同期に適用し(届いたときに別のノートなら捨てる)、停止時の予定書き込み・確定・削除は
+ノート単位の直列キューで順に走り、失敗は 1 行の通知に有界化して会議・保存・履歴を巻き込まない。
+許可ダイアログを出すのは設定 ON の操作(helper `request-access`)だけで、読み書きの各コマンドは許可が無ければ黙って拒否を返す。
+正は [SPECS S73/S74](SPECS.md) と [design/MINUTES-STUDIO](design/MINUTES-STUDIO-2026-09-21.md) §1a/§4。配布 build では Hardened Runtime の
+helper に `personal-information.calendars` entitlement が要る([AP-106](ANTIPATTERNS.md#ap-106))。
+
 ---
 
 ## CORE-2

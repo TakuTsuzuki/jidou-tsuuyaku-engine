@@ -348,10 +348,13 @@ LLM生成は停止処理を待たせない。
 
 §11 アプリ連携(Inkdown)はS5-1(v2)で廃止。保存先は登録フォルダ一本。
 
-**カレンダー連携(S73、2026-09-21)**: 設定でONにした場合だけ、停止のたびに確定した議事録を macOS カレンダー(EventKit)の
-アプリ所有「自動通訳くん」カレンダーへ予定1件として upsert する(時間帯=ノートの実区間、題名=同じ時間帯の既存予定から借用 or 履歴の表示名、
-メモ=議事録本文、URL=`minutes.md`)。既存の予定は変更しない。実体は短命 helper `scripts/calendar-apple.swift`、方針は `src/shared/calendarEntry.ts`、
-設計は [design/CALENDAR-SYNC-2026-09-21.md](design/CALENDAR-SYNC-2026-09-21.md)。
+**カレンダー連携と議事録スタジオ(S73 v3 / S74、2026-09-21)**: 設定でONにした場合だけ、停止のたびに議事録を確定し、
+macOS カレンダー(EventKit)の書き込み先へ「📝 <履歴の表示名> (未確定)」の予定 1 件を upsert する(時間帯=ノートの実区間、メモ=議事録本文、
+URL=`jido://note/<meetingId>`。メモ先頭に loopback と file のリンク)。履歴の「確定」で同じ予定を確定版へ更新し、既存予定への紐付けは参照として保存する。
+既存の予定は読むだけで書かない。書き込み先は設定で選び、既定はアプリ専用カレンダーを作成して ID を保存する(題名一致で既存を採用しない)。
+保存する事実は `history-meta.json` の `calendarEvent {eventId, calendarId}` / `candidateEventId` / `linkedEvent` / `confirmedAt` の 4 つで、状態は導出する。
+実体は短命 helper `scripts/calendar-apple.swift`(prompt は `request-access` のみ)、方針は `src/shared/calendarEntry.ts`、直列化は `src/main/noteQueue.ts`、
+設計は [design/MINUTES-STUDIO-2026-09-21.md](design/MINUTES-STUDIO-2026-09-21.md)(最小形の記録は [design/CALENDAR-SYNC-2026-09-21.md](design/CALENDAR-SYNC-2026-09-21.md))。
 
 ## 12. 音声セットアップの全自動化(S6 v3)
 
