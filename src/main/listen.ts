@@ -73,8 +73,7 @@ import {
   setCalendarEvent,
   setCandidateEventId,
   clearConfirmedAt,
-  confirmedAtOf,
-  linkedEventOf
+  confirmedAtOf
 } from './history'
 import {
   createCalendarHelperRunner,
