@@ -24,7 +24,7 @@ updated: 2026-09-21
 ## 2. 検査(統合 branch)
 
 - `npm run typecheck`: PASS
-- `npm test`: 338 files / 3267 tests PASS(packet 3 統合後の再走は本 runlog 更新時に追記)
+- `npm test`: packet 3 統合後 **340 files / 3279 tests PASS**(7 skipped)
 - `npm run build`: PASS
 - helper: `scripts/build-native-calendar-apple.mjs` 再ビルド、`check-required-native-helpers` 39 OK
 - `check-docs`: 追加リンクの警告 0(worktree 由来の既知 23 件と `check:pricing` の相対パス不在は既存)
