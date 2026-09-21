@@ -27,6 +27,7 @@ import {
   metaRenameFolder,
   metaRenameSession,
   metaSetCalendarEvent,
+  metaSetCandidateEvent,
   parseTranscriptMarkdown,
   stampToDate,
   type HistoryEntry,
@@ -35,6 +36,7 @@ import {
   type HistoryBatchItemResult,
   type HistoryBatchResult,
   type HistoryContextTarget,
+  type HistoryCandidateEvent,
   type HistoryMeta,
   type HistorySessionData
 } from '@shared/history'
@@ -290,6 +292,11 @@ export function calendarEventOf(stamp: string): string | null {
 /** S73: カレンダー予定 ID を保存する */
 export function setCalendarEvent(stamp: string, eventId: string): void {
   saveMeta(metaSetCalendarEvent(loadMeta(), stamp, eventId))
+}
+
+/** S74-0: 開始時の予定候補を history-meta へ保存する。 */
+export function setCandidateEvent(stamp: string, candidateEvent: HistoryCandidateEvent): void {
+  saveMeta(metaSetCandidateEvent(loadMeta(), stamp, candidateEvent))
 }
 
 /** 履歴一覧・閲覧と同じ表示名(手動/自動タイトル → 日時タイトル) */

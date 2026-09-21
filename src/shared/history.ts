@@ -2,6 +2,7 @@ import { LANG_LABEL } from './types'
 import { uiText } from './uiLanguage'
 import type { Lang, ListenLang, MeetingFinalizationOutcome, TranscriptSegment, UiLanguage } from './types'
 import type { MeetingHealth } from './meetingLog'
+import type { CalendarAttendee } from './counterparts'
 
 /**
  * S26: 会議履歴の純ロジック(DESIGN-UI-COCKPIT-V2 §4)。
@@ -79,12 +80,21 @@ export interface HistoryMeta {
     autoTitle?: boolean
     /** S73: アプリ所有カレンダーに作った予定の ID。再停止で同じ予定を更新し、削除で片付ける */
     calendarEventId?: string
+    /** S74-0: 開始時に読んだ文脈候補。紐付けの確定ではない */
+    candidateEvent?: HistoryCandidateEvent
   }>
   /**
    * S31-4: 既存会議への自動命名を一括実行した時刻(ISO)。**一度きりの移行処理**の
    * 完了印で、以後の会議は生成のたびに命名されるためこの一括処理は走らせない
    */
   autoTitledAt?: string
+}
+
+export interface HistoryCandidateEvent {
+  eventId?: string
+  title: string
+  calendar: string
+  attendees: CalendarAttendee[]
 }
 
 export const EMPTY_HISTORY_META: HistoryMeta = { folders: [], sessions: {} }
@@ -139,6 +149,16 @@ export function metaRenameSession(meta: HistoryMeta, stamp: string, title: strin
 export function metaSetCalendarEvent(meta: HistoryMeta, stamp: string, eventId: string): HistoryMeta {
   const prev = meta.sessions[stamp] ?? {}
   return { ...meta, sessions: { ...meta.sessions, [stamp]: { ...prev, calendarEventId: eventId } } }
+}
+
+/** S74-0: 候補だけを保存し、表示名・フォルダ・書込み先予定は触らない。 */
+export function metaSetCandidateEvent(
+  meta: HistoryMeta,
+  stamp: string,
+  candidateEvent: HistoryCandidateEvent
+): HistoryMeta {
+  const prev = meta.sessions[stamp] ?? {}
+  return { ...meta, sessions: { ...meta.sessions, [stamp]: { ...prev, candidateEvent } } }
 }
 
 /** 会議削除時のメタ掃除 */

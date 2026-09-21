@@ -63,8 +63,23 @@ import { MinutesGenerator } from './pipeline/minutes/MinutesGenerator'
 import { MinutesGenerationCache } from './pipeline/minutes/DetailedMinutesGenerator'
 import { LiveMinutesGenerator } from './pipeline/minutes/LiveMinutesGenerator'
 import { generateMeetingTitle } from './pipeline/minutes/TitleGenerator'
-import { calendarEventOf, captureHistoryArtifactOwner, historyDisplayTitle, setAutoTitle, setCalendarEvent } from './history'
-import { createCalendarHelperRunner, syncMeetingNoteToCalendar } from './calendarSync'
+import {
+  calendarEventOf,
+  captureHistoryArtifactOwner,
+  historyDisplayTitle,
+  setAutoTitle,
+  setCalendarEvent,
+  setCandidateEvent
+} from './history'
+import {
+  createCalendarHelperRunner,
+  listOverlappingEvents,
+  pickStartingEvent,
+  syncMeetingNoteToCalendar,
+} from './calendarSync'
+import { loadCounterpartLedger } from './counterpartStore'
+import { resolveCounterpart } from '@shared/counterparts'
+import { composeMeetingContext } from '@shared/meetingContext'
 import { config } from './config'
 import {
   correctSttLang,
@@ -159,6 +174,8 @@ export class ListenPipeline {
   private remoteAllowsProvisionalTranslation = true
   private myAllowsProvisionalTranslation = true
   private store = new ContextStore()
+  /** 永続設定の正。store.brief には会議中だけ S74-0 の候補文脈を重ねる。 */
+  private userBrief: MeetingBrief = { agenda: '', participants: '', myRole: '', glossary: [] }
   /** S30-13/S13-1: reset後も世代ガード済みの議事録専用レーンを使う。 */
   private minutesLlm: Llm | null = null
   private providerRefreshGeneration = 0
@@ -491,7 +508,57 @@ export class ListenPipeline {
    * 用語集は翻訳プロンプト(S2)とRealtime文脈(S8-6)、議題は議事録タイトルに使われる
    */
   setBrief(brief: MeetingBrief): void {
-    this.store.brief = { ...brief, glossary: brief.glossary.map((entry) => ({ ...entry })) }
+    this.userBrief = { ...brief, glossary: brief.glossary.map((entry) => ({ ...entry })) }
+    this.restoreUserBrief()
+  }
+
+  private restoreUserBrief(): void {
+    this.store.brief = {
+      ...this.userBrief,
+      glossary: this.userBrief.glossary.map((entry) => ({ ...entry }))
+    }
+  }
+
+  /** S74-0: 許可ダイアログを出さず、読取済み候補だけを現在 run の文脈へ重ねる。 */
+  private async applyCalendarMeetingContext(): Promise<void> {
+    this.restoreUserBrief()
+    const settings = loadSettings({ deferOpenAiCredential: true })
+    if (!settings.calendarSync) {
+      console.warn('[calendar] 開始時の会議文脈読取を省略: calendarSync=OFF')
+      return
+    }
+    try {
+      const run = createCalendarHelperRunner()
+      const status = await run('status')
+      if (status.authorization !== 'fullAccess') {
+        console.warn(`[calendar] 開始時の会議文脈読取を省略: ${String(status.authorization ?? 'unknown')}`)
+        return
+      }
+      const events = await listOverlappingEvents(run, {
+        startMs: this.startedWallMs,
+        endMs: this.startedWallMs + 1
+      })
+      const candidate = pickStartingEvent(events, this.startedWallMs)
+      if (!candidate) return
+      const resolution = resolveCounterpart(
+        candidate.attendees ?? [],
+        loadCounterpartLedger(app.getPath('userData'))
+      )
+      this.store.brief = composeMeetingContext(this.userBrief, {
+        title: candidate.title,
+        attendees: candidate.attendees ?? []
+      }, resolution.counterpart)
+      if (this.sessionStamp) {
+        setCandidateEvent(this.sessionStamp, {
+          ...(candidate.eventId ? { eventId: candidate.eventId } : {}),
+          title: candidate.title,
+          calendar: candidate.calendar,
+          attendees: candidate.attendees ?? []
+        })
+      }
+    } catch (error) {
+      console.warn(`[calendar] 開始時の会議文脈読取に失敗: ${(error as Error).message}`)
+    }
   }
 
   /** E2EデバッグAPIなどmainプロセス内から現在状態を参照する */
@@ -927,6 +994,7 @@ export class ListenPipeline {
     this.translationSequence = 0
     this.sessionSegments.clear()
     this.store.reset()
+    this.restoreUserBrief()
     this.liveMinutesSnapshot = null
 
     // Old background saves retain the old object; the next meeting gets a fresh cache.
@@ -1139,6 +1207,7 @@ export class ListenPipeline {
       this.loadedProfile = null
     }
     this.profileSectionByLang.clear()
+    await this.applyCalendarMeetingContext()
     this.sendStatus({
       listening: true,
       sttReady: false,
@@ -1253,6 +1322,7 @@ export class ListenPipeline {
     })
     const segments = [...this.sessionSegments.values()]
     if (stamp && segments.length > 0) this.saveAutomaticArtifacts(stamp, segments, sessionDir, finalization)
+    this.restoreUserBrief()
     // 単独発話runの停止は文字起こしだけを残す(議事録なし=S60-9)。フラグは派生物の判定後に下ろす
     this.standaloneSpeech = false
     // S35-9③: 音声合計の上限執行(会議終了後の非同期。自動削除はunlink=ゴミ箱を黙って
