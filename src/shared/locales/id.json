@@ -927,5 +927,7 @@
   "File": "Berkas",
   "Truncated. See the file for the full text": "Dipotong. Lihat berkas untuk teks lengkap",
   "Could not write to Calendar: {reason}": "Tidak dapat menulis ke Kalender: {reason}",
-  "(draft)": "(draf)"
+  "(draft)": "(draf)",
+  "Open in 自動通訳くん": "Buka di 自動通訳くん",
+  "Open in browser": "Buka di browser"
 }

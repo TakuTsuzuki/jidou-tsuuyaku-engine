@@ -927,5 +927,7 @@
   "File": "Tệp",
   "Truncated. See the file for the full text": "Đã rút gọn. Xem tệp để đọc toàn văn",
   "Could not write to Calendar: {reason}": "Không thể ghi vào Lịch: {reason}",
-  "(draft)": "(nháp)"
+  "(draft)": "(nháp)",
+  "Open in 自動通訳くん": "Mở trong 自動通訳くん",
+  "Open in browser": "Mở trong trình duyệt"
 }

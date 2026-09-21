@@ -33,6 +33,8 @@ function deps(run: CalendarHelperRunner, existingEventId: string | null = null) 
 
 const input = {
   stamp: 'meeting-20260921-100000',
+  meetingId: '123e4567-e89b-12d3-a456-426614174000',
+  openerPort: 47831,
   historyTitle: '2026-09-21 10:00 の会議',
   startMs: T0,
   endMs: T0 + 50 * MIN,
@@ -59,8 +61,9 @@ describe('S73-1(v2) 予定の upsert(syncMeetingNoteToCalendar)', () => {
       title: '📝 2026-09-21 10:00 の会議 (未確定)',
       startMs: T0,
       endMs: T0 + 50 * MIN,
-      url: 'file:///p/sessions/meeting-20260921-100000/minutes.md'
+      url: 'jido://note/123e4567-e89b-12d3-a456-426614174000'
     })
+    expect(String(payload.notes)).toContain('http://127.0.0.1:47831/note/123e4567-e89b-12d3-a456-426614174000')
     expect(String(payload.notes)).toContain('## 決定')
     expect(d.setEventId).toHaveBeenCalledWith(input.stamp, 'ev-1')
   })

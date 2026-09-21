@@ -41,11 +41,13 @@ export interface CalendarEntry {
   startMs: number
   endMs: number
   notes: string
-  /** 会議フォルダの議事録ファイル。Calendar.app から直接開ける */
+  /** 該当ノートをアプリで開く custom protocol URL */
   url: string | null
 }
 
 export interface CalendarEntryInput {
+  meetingId: string
+  openerPort: number
   /** 履歴の表示名(手動リネーム or 自動命名 or 日時タイトル) */
   historyTitle: string
   /** 確定シートで利用者が紐付けた既存予定の題名(S73-3 v2: 自動では借りない)。null なら historyTitle */
@@ -56,7 +58,7 @@ export interface CalendarEntryInput {
   endMs: number
   /** 保存済み議事録 Markdown(自動保存と同じ本文) */
   minutes: string
-  /** `sessions/<stamp>/minutes.md` の絶対パス(null なら URL なし) */
+  /** `sessions/<stamp>/minutes.md` の絶対パス(null ならファイルリンクなし) */
   minutesPath: string | null
   language: UiLanguage
 }
@@ -118,16 +120,26 @@ export function composeCalendarNotes(
   minutes: string,
   minutesPath: string | null,
   language: UiLanguage,
-  maxChars = CALENDAR_NOTES_MAX_CHARS
+  maxChars = CALENDAR_NOTES_MAX_CHARS,
+  opener?: { meetingId: string; port: number }
 ): string {
   const header = uiText(language, '自動通訳くんの議事録', 'Minutes by 自動通訳くん')
+  const file = fileUrl(minutesPath)
+  const links = opener
+    ? [
+        `${uiText(language, '自動通訳くんで開く', 'Open in 自動通訳くん')}: jido://note/${opener.meetingId}`,
+        `${uiText(language, 'ブラウザーで開く', 'Open in browser')}: http://127.0.0.1:${opener.port}/note/${opener.meetingId}`,
+        ...(file ? [`${uiText(language, 'ファイル', 'File')}: ${file}`] : [])
+      ].join('\n')
+    : ''
   const footerLines: string[] = []
-  if (minutesPath) footerLines.push(`${uiText(language, 'ファイル', 'File')}: ${minutesPath}`)
+  if (!opener && minutesPath) footerLines.push(`${uiText(language, 'ファイル', 'File')}: ${minutesPath}`)
   const footer = footerLines.length > 0 ? `\n\n---\n${footerLines.join('\n')}` : ''
-  const budget = Math.max(0, maxChars - header.length - footer.length - 8)
+  const prefix = links ? `${links}\n\n` : ''
+  const budget = Math.max(0, maxChars - prefix.length - header.length - footer.length - 8)
   const body = truncateNotes(minutes.trim(), budget)
   const omitted = body.truncated ? `\n…\n(${uiText(language, '以降は省略。全文はファイルを参照', 'Truncated. See the file for the full text')})` : ''
-  return `${header}\n\n${body.text}${omitted}${footer}`
+  return `${prefix}${header}\n\n${body.text}${omitted}${footer}`
 }
 
 export function fileUrl(path: string | null): string | null {
@@ -143,7 +155,10 @@ export function buildCalendarEntry(input: CalendarEntryInput): CalendarEntry {
     title: companionTitle(input.historyTitle, input.linkedTitle, input.state, input.language),
     startMs: window.startMs,
     endMs: window.endMs,
-    notes: composeCalendarNotes(input.minutes, input.minutesPath, input.language),
-    url: fileUrl(input.minutesPath)
+    notes: composeCalendarNotes(input.minutes, input.minutesPath, input.language, CALENDAR_NOTES_MAX_CHARS, {
+      meetingId: input.meetingId,
+      port: input.openerPort
+    }),
+    url: `jido://note/${input.meetingId}`
   }
 }

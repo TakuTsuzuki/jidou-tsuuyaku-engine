@@ -927,5 +927,7 @@
   "File": "फ़ाइल",
   "Truncated. See the file for the full text": "छोटा किया गया। पूरा पाठ फ़ाइल में देखें",
   "Could not write to Calendar: {reason}": "कैलेंडर में नहीं लिखा जा सका: {reason}",
-  "(draft)": "(प्रारूप)"
+  "(draft)": "(प्रारूप)",
+  "Open in 自動通訳くん": "自動通訳くん में खोलें",
+  "Open in browser": "ब्राउज़र में खोलें"
 }

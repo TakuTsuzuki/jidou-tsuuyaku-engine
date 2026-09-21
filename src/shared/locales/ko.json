@@ -927,5 +927,7 @@
   "File": "파일",
   "Truncated. See the file for the full text": "이하 생략. 전문은 파일을 참조하세요",
   "Could not write to Calendar: {reason}": "캘린더에 쓰지 못했습니다: {reason}",
-  "(draft)": "(임시)"
+  "(draft)": "(임시)",
+  "Open in 自動通訳くん": "自動通訳くん에서 열기",
+  "Open in browser": "브라우저에서 열기"
 }

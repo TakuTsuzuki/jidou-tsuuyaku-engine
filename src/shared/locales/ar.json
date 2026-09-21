@@ -927,5 +927,7 @@
   "File": "الملف",
   "Truncated. See the file for the full text": "مُختصر. راجع الملف للنص الكامل",
   "Could not write to Calendar: {reason}": "تعذّرت الكتابة في التقويم: {reason}",
-  "(draft)": "(مسودة)"
+  "(draft)": "(مسودة)",
+  "Open in 自動通訳くん": "فتح في 自動通訳くん",
+  "Open in browser": "فتح في المتصفح"
 }

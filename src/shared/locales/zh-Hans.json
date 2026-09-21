@@ -927,5 +927,7 @@
   "File": "文件",
   "Truncated. See the file for the full text": "已截断。全文请查看文件",
   "Could not write to Calendar: {reason}": "无法写入日历：{reason}",
-  "(draft)": "(草稿)"
+  "(draft)": "(草稿)",
+  "Open in 自動通訳くん": "在自動通訳くん中打开",
+  "Open in browser": "在浏览器中打开"
 }

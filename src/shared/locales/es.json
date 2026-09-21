@@ -927,5 +927,7 @@
   "File": "Archivo",
   "Truncated. See the file for the full text": "Truncado. Consulta el archivo para el texto completo",
   "Could not write to Calendar: {reason}": "No se pudo escribir en Calendario: {reason}",
-  "(draft)": "(borrador)"
+  "(draft)": "(borrador)",
+  "Open in 自動通訳くん": "Abrir en 自動通訳くん",
+  "Open in browser": "Abrir en el navegador"
 }
