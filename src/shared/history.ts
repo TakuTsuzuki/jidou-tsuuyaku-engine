@@ -80,12 +80,11 @@ export interface HistoryMeta {
     title?: string
     folderId?: string
     autoTitle?: boolean
-    /** S73: アプリ所有カレンダーに作った予定の ID。再停止で同じ予定を更新し、削除で片付ける */
-    calendarEventId?: string
-    /** S74-0: 開始時に読んだ文脈候補。紐付けの確定ではない */
-    candidateEvent?: HistoryCandidateEvent
+    calendarEvent?: { eventId: string; calendarId: string | null }
+    candidateEventId?: string
     /** S74-3: 利用者が確定シートで選んだ既存予定。 */
     linkedEvent?: LinkedEvent
+    confirmedAt?: string
   }>
   /**
    * S31-4: 既存会議への自動命名を一括実行した時刻(ISO)。**一度きりの移行処理**の
@@ -155,19 +154,19 @@ export function metaRenameSession(meta: HistoryMeta, stamp: string, title: strin
 }
 
 /** S73: カレンダー予定 ID の保存(表示名・フォルダは触らない) */
-export function metaSetCalendarEvent(meta: HistoryMeta, stamp: string, eventId: string): HistoryMeta {
+export function metaSetCalendarEvent(meta: HistoryMeta, stamp: string, calendarEvent: { eventId: string; calendarId: string | null }): HistoryMeta {
   const prev = meta.sessions[stamp] ?? {}
-  return { ...meta, sessions: { ...meta.sessions, [stamp]: { ...prev, calendarEventId: eventId } } }
+  return { ...meta, sessions: { ...meta.sessions, [stamp]: { ...prev, calendarEvent } } }
 }
 
 /** S74-0: 候補だけを保存し、表示名・フォルダ・書込み先予定は触らない。 */
-export function metaSetCandidateEvent(
+export function metaSetCandidateEventId(
   meta: HistoryMeta,
   stamp: string,
-  candidateEvent: HistoryCandidateEvent
+  candidateEventId: string
 ): HistoryMeta {
   const prev = meta.sessions[stamp] ?? {}
-  return { ...meta, sessions: { ...meta.sessions, [stamp]: { ...prev, candidateEvent } } }
+  return { ...meta, sessions: { ...meta.sessions, [stamp]: { ...prev, candidateEventId } } }
 }
 
 /** S74-3: 表示名・フォルダ・カレンダー予定 ID を触らず紐付け先だけを保存する。 */
@@ -180,6 +179,17 @@ export function metaSetLinkedEvent(meta: HistoryMeta, stamp: string, linkedEvent
       [stamp]: { ...prev, linkedEvent: linkedEvent ?? undefined }
     }
   }
+}
+
+export function metaSetConfirmedAt(meta: HistoryMeta, stamp: string, confirmedAt: string): HistoryMeta {
+  const prev = meta.sessions[stamp] ?? {}
+  return { ...meta, sessions: { ...meta.sessions, [stamp]: { ...prev, confirmedAt } } }
+}
+
+export function metaClearConfirmedAt(meta: HistoryMeta, stamp: string): HistoryMeta {
+  const prev = meta.sessions[stamp] ?? {}
+  const { confirmedAt: _confirmedAt, ...next } = prev
+  return { ...meta, sessions: { ...meta.sessions, [stamp]: next } }
 }
 
 /** 会議削除時のメタ掃除 */

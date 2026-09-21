@@ -49,12 +49,11 @@ describe('S73-3 既存予定との一致(pickMatchingEvent)', () => {
   })
 })
 
-describe('S73-3(v2) 題名(companionTitle)', () => {
-  it('停止時の暫定版は履歴の表示名+暫定の印。既存予定の題名は紐付けたときだけ使い、確定で印が消える', () => {
-    expect(companionTitle('2026-09-21 10:00 の会議', null, 'provisional', 'ja')).toBe('📝 2026-09-21 10:00 の会議 (未確定)')
-    expect(companionTitle('2026-09-21 10:00 の会議', null, 'provisional', 'en')).toBe('📝 2026-09-21 10:00 の会議 (draft)')
-    expect(companionTitle('2026-09-21 10:00 の会議', '週次同期', 'confirmed', 'ja')).toBe('📝 週次同期')
-    expect(companionTitle('fallback', '   ', 'confirmed', 'ja')).toBe('📝 fallback')
+describe('S73-3(v3) 題名(companionTitle)', () => {
+  it('履歴の表示名だけを使い、未確定のときだけ印を付ける', () => {
+    expect(companionTitle('2026-09-21 10:00 の会議', false, 'ja')).toBe('📝 2026-09-21 10:00 の会議 (未確定)')
+    expect(companionTitle('2026-09-21 10:00 の会議', false, 'en')).toBe('📝 2026-09-21 10:00 の会議 (draft)')
+    expect(companionTitle('2026-09-21 10:00 の会議', true, 'ja')).toBe('📝 2026-09-21 10:00 の会議')
   })
 })
 
@@ -102,8 +101,7 @@ describe('S73 ノート → 予定(buildCalendarEntry)', () => {
       meetingId: '123e4567-e89b-12d3-a456-426614174000',
       openerPort: 47831,
       historyTitle: '2026-09-21 10:00 の会議',
-      linkedTitle: '週次同期',
-      state: 'confirmed',
+      confirmed: true,
       startMs: T0,
       endMs: T0 + 50 * MIN,
       minutes: '## 決定\n- A',
@@ -111,7 +109,7 @@ describe('S73 ノート → 予定(buildCalendarEntry)', () => {
       language: 'en'
     })
     expect(entry).toEqual({
-      title: '📝 週次同期',
+      title: '📝 2026-09-21 10:00 の会議',
       startMs: T0,
       endMs: T0 + 50 * MIN,
       notes: 'Open in 自動通訳くん: jido://note/123e4567-e89b-12d3-a456-426614174000\nOpen in browser: http://127.0.0.1:47831/note/123e4567-e89b-12d3-a456-426614174000\nFile: file:///p/minutes.md\n\nMinutes by 自動通訳くん\n\n## 決定\n- A',
@@ -122,7 +120,7 @@ describe('S73 ノート → 予定(buildCalendarEntry)', () => {
   it('S74-4/CORE-5: zh-Hans でも同じ3本をメモ先頭に作る', () => {
     const entry = buildCalendarEntry({
       meetingId: '123e4567-e89b-12d3-a456-426614174000', openerPort: 47831,
-      historyTitle: '周会', linkedTitle: null, state: 'confirmed', startMs: T0, endMs: T0 + MIN,
+      historyTitle: '周会', confirmed: true, startMs: T0, endMs: T0 + MIN,
       minutes: '## 决定', minutesPath: '/p/minutes.md', language: 'zh-Hans'
     })
     expect(entry.notes.split('\n').slice(0, 3)).toEqual([
@@ -136,9 +134,9 @@ describe('S73 ノート → 予定(buildCalendarEntry)', () => {
 describe('S73-5 history-meta の予定 ID(metaSetCalendarEvent)', () => {
   it('表示名・フォルダを保ったまま予定 ID だけを持つ', () => {
     const meta = { ...EMPTY_HISTORY_META, sessions: { 'meeting-1': { title: '手動名', folderId: 'f1' } } }
-    const next = metaSetCalendarEvent(meta, 'meeting-1', 'ev-1')
-    expect(next.sessions['meeting-1']).toEqual({ title: '手動名', folderId: 'f1', calendarEventId: 'ev-1' })
-    expect(metaSetCalendarEvent(next, 'meeting-2', 'ev-2').sessions['meeting-2']).toEqual({ calendarEventId: 'ev-2' })
-    expect(meta.sessions['meeting-1']).not.toHaveProperty('calendarEventId') // 入力は不変
+    const next = metaSetCalendarEvent(meta, 'meeting-1', { eventId: 'ev-1', calendarId: 'cal-1' })
+    expect(next.sessions['meeting-1']).toEqual({ title: '手動名', folderId: 'f1', calendarEvent: { eventId: 'ev-1', calendarId: 'cal-1' } })
+    expect(metaSetCalendarEvent(next, 'meeting-2', { eventId: 'ev-2', calendarId: null }).sessions['meeting-2']).toEqual({ calendarEvent: { eventId: 'ev-2', calendarId: null } })
+    expect(meta.sessions['meeting-1']).not.toHaveProperty('calendarEvent') // 入力は不変
   })
 })

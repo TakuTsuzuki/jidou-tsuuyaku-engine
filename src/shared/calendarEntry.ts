@@ -7,7 +7,7 @@ import { uiText } from './uiLanguage'
  * 前提(CORE-0b):
  * - 書き込み先はアプリ所有カレンダー(CALENDAR_TITLE)だけ。既存の予定は変更しない
  *   (招待された予定の変更は主催者・他参加者へ同期し得る=秘密漏洩の上限が書けない)。
- *   既存予定の題名は利用者が確定シートで紐付けたときだけ使う(自動では借りない。owner 2026-09-21)。
+ *   既存予定の題名は借らず、履歴の表示名だけを使う。
  * - 停止時の自動書き込みは**暫定版**(題名に暫定の印)。owner はノートを消してしまうことがあるので、
  *   確定を待たずに放り込んでおく価値がある。確定で同じ予定を確定版に更新する。
  * - Calendar.app の検索は予定の題名・メモ本文に一致する。議事録本文をメモへ入れるのは
@@ -50,10 +50,7 @@ export interface CalendarEntryInput {
   openerPort: number
   /** 履歴の表示名(手動リネーム or 自動命名 or 日時タイトル) */
   historyTitle: string
-  /** 確定シートで利用者が紐付けた既存予定の題名(S73-3 v2: 自動では借りない)。null なら historyTitle */
-  linkedTitle: string | null
-  /** provisional = 停止時の自動書き込み(暫定の印を付ける) / confirmed = 確定シートを経た版 */
-  state: 'provisional' | 'confirmed'
+  confirmed: boolean
   startMs: number
   endMs: number
   /** 保存済み議事録 Markdown(自動保存と同じ本文) */
@@ -93,18 +90,16 @@ export function pickMatchingEvent(
 }
 
 /**
- * 予定の題名。先頭の印で自分の予定と分かる。既存予定の題名は**利用者が確定シートで紐付けたときだけ**借りる
- * (owner 2026-09-21「勝手に紐付けない」)。停止時の暫定版は末尾に暫定の印を付け、確定で同じ予定の題名から消える
+ * 予定の題名。先頭の印で自分の予定と分かる。
+ * 停止時の暫定版は末尾に暫定の印を付け、確定で同じ予定の題名から消える。
  */
 export function companionTitle(
   historyTitle: string,
-  linkedTitle: string | null,
-  state: 'provisional' | 'confirmed',
+  confirmed: boolean,
   language: UiLanguage
 ): string {
-  const base = (linkedTitle ?? '').trim() || historyTitle.trim()
-  const mark = state === 'provisional' ? ` ${uiText(language, '(未確定)', '(draft)')}` : ''
-  return `📝 ${base}${mark}`
+  const mark = confirmed ? '' : ` ${uiText(language, '(未確定)', '(draft)')}`
+  return `📝 ${historyTitle.trim()}${mark}`
 }
 
 /** 本文の切り詰め(UTF-16 サロゲートを割らない) */
@@ -152,7 +147,7 @@ export function fileUrl(path: string | null): string | null {
 export function buildCalendarEntry(input: CalendarEntryInput): CalendarEntry {
   const window = calendarWindow(input.startMs, input.endMs)
   return {
-    title: companionTitle(input.historyTitle, input.linkedTitle, input.state, input.language),
+    title: companionTitle(input.historyTitle, input.confirmed, input.language),
     startMs: window.startMs,
     endMs: window.endMs,
     notes: composeCalendarNotes(input.minutes, input.minutesPath, input.language, CALENDAR_NOTES_MAX_CHARS, {
