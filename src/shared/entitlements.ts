@@ -4,7 +4,7 @@ export interface MinutesStudioFacts {
   readonly commercialPlan?: string | null
 }
 
-/** CORE-0b: owner 2026-09-21 暂定: 月額パワーアップに含める。 */
+/** CORE-0b: owner 2026-09-21 暫定: 月額パワーアップに含める。 */
 export function minutesStudioEnabled(facts: MinutesStudioFacts): boolean {
   if (facts.edition === 'personal') return facts.monthlyActive
   const plan = facts.commercialPlan?.trim().toLowerCase()
