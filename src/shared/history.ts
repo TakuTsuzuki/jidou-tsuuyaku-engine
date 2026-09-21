@@ -3,6 +3,8 @@ import { uiText } from './uiLanguage'
 import type { Lang, ListenLang, MeetingFinalizationOutcome, TranscriptSegment, UiLanguage } from './types'
 import type { MeetingHealth } from './meetingLog'
 import type { CalendarAttendee } from './counterparts'
+import type { OverlappingCalendarEvent } from './calendarEntry'
+import type { LinkedEvent } from './minutesRecord'
 
 /**
  * S26: 会議履歴の純ロジック(DESIGN-UI-COCKPIT-V2 §4)。
@@ -82,6 +84,8 @@ export interface HistoryMeta {
     calendarEventId?: string
     /** S74-0: 開始時に読んだ文脈候補。紐付けの確定ではない */
     candidateEvent?: HistoryCandidateEvent
+    /** S74-3: 利用者が確定シートで選んだ既存予定。 */
+    linkedEvent?: LinkedEvent
   }>
   /**
    * S31-4: 既存会議への自動命名を一括実行した時刻(ISO)。**一度きりの移行処理**の
@@ -95,6 +99,11 @@ export interface HistoryCandidateEvent {
   title: string
   calendar: string
   attendees: CalendarAttendee[]
+}
+
+export interface CalendarCandidateEvent extends OverlappingCalendarEvent {
+  eventId?: string
+  attendees?: CalendarAttendee[]
 }
 
 export const EMPTY_HISTORY_META: HistoryMeta = { folders: [], sessions: {} }
@@ -159,6 +168,18 @@ export function metaSetCandidateEvent(
 ): HistoryMeta {
   const prev = meta.sessions[stamp] ?? {}
   return { ...meta, sessions: { ...meta.sessions, [stamp]: { ...prev, candidateEvent } } }
+}
+
+/** S74-3: 表示名・フォルダ・カレンダー予定 ID を触らず紐付け先だけを保存する。 */
+export function metaSetLinkedEvent(meta: HistoryMeta, stamp: string, linkedEvent: LinkedEvent | null): HistoryMeta {
+  const prev = meta.sessions[stamp] ?? {}
+  return {
+    ...meta,
+    sessions: {
+      ...meta.sessions,
+      [stamp]: { ...prev, linkedEvent: linkedEvent ?? undefined }
+    }
+  }
 }
 
 /** 会議削除時のメタ掃除 */

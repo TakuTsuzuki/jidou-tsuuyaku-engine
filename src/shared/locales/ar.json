@@ -935,5 +935,20 @@
   "自動通訳くん (created automatically)": "自動通訳くん (يُنشأ تلقائيًا)",
   "Selected calendar (currently unavailable)": "التقويم المحدد (غير متاح حاليًا)",
   "Open in 自動通訳くん": "فتح في 自動通訳くん",
-  "Open in browser": "فتح في المتصفح"
+  "Open in browser": "فتح في المتصفح",
+  "自動通訳くん calendar": "تقويم 自動通訳くん",
+  "Could not write to the calendar.": "تعذرت الكتابة إلى التقويم.",
+  "Could not confirm the minutes.": "تعذر تأكيد محضر الاجتماع.",
+  "Confirm minutes": "تأكيد محضر الاجتماع",
+  "Title": "العنوان",
+  "Calendar link": "ربط التقويم",
+  "Create a new event": "إنشاء حدث جديد",
+  "Do not link": "عدم الربط",
+  "Destination calendar": "التقويم الوجهة",
+  "Change in Settings": "التغيير من الإعدادات",
+  "Confirming…": "جارٍ التأكيد…",
+  "Confirm and finish": "تأكيد وإنهاء",
+  "Linked to “{0}”": "مرتبط بـ «{0}»",
+  "Confirmed": "مؤكد",
+  "Not confirmed": "غير مؤكد"
 }

@@ -4,10 +4,10 @@ import { dirname } from 'node:path'
 import type { CalendarSourceType, UiLanguage, WritableCalendar } from '@shared/types'
 import {
   CALENDAR_TITLE,
-  buildCalendarEntry,
-  type OverlappingCalendarEvent as CalendarEntryEvent
+  buildCalendarEntry
 } from '@shared/calendarEntry'
 import type { CalendarAttendee } from '@shared/counterparts'
+import type { CalendarCandidateEvent } from '@shared/history'
 import { config } from './config'
 import { swiftHelperNeedsBuild } from './swiftHelper'
 
@@ -177,10 +177,7 @@ export interface MeetingCalendarSyncResult {
   title: string
 }
 
-export interface OverlappingCalendarEvent extends CalendarEntryEvent {
-  eventId?: string
-  attendees?: CalendarAttendee[]
-}
+export type OverlappingCalendarEvent = CalendarCandidateEvent
 
 /** S74-0: 開始時刻を含む非終日予定のうち、開始後窓との重なりが最大の候補。 */
 export function pickStartingEvent(

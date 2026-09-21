@@ -32,8 +32,13 @@ import { changeHotkeyPreferences } from '../hotkeyClaims'
 import type { HotkeyClaimResult } from '@shared/types'
 import {
   createFolder,
+  calendarEventOf,
+  candidateEventOf,
   getHistorySession,
+  historyDisplayTitle,
   listHistory,
+  setCalendarEvent,
+  setLinkedEvent,
   renameHistoryItem,
   runHistoryBatch,
   showHistoryContextMenu
@@ -41,6 +46,15 @@ import {
 import { attachTextContextMenu, showHeaderMenu, showPaneMenu } from '../headerMenu'
 import { migrateMeetingTitles } from '../autoTitleMigration'
 import { createCalendarHelperRunner, listCalendars, requestCalendarAccess } from '../calendarSync'
+import { readMinutes, writeMinutes } from '../minutesStore'
+import {
+  confirmMinutes,
+  defaultMinutesSync,
+  getMinutesRecord,
+  listMinutesCalendarCandidates,
+  readMinutesSession,
+  type MinutesConfirmDeps
+} from '../minutesConfirm'
 import { getCloudHealth } from '../cloudHealth'
 import {
   loadSettings,
@@ -659,6 +673,29 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
     runAudioSetup,
     runSetupDiagnostics
   } = handlers
+  const minutesConfirmDeps = (): MinutesConfirmDeps => {
+    const settings = loadSettings({ deferOpenAiCredential: true })
+    const sessionDir = (stamp: string): string => join(app.getPath('userData'), 'sessions', stamp)
+    return {
+      readMinutes,
+      writeMinutes,
+      sessionDir,
+      readSession: stamp => readMinutesSession(sessionDir(stamp)),
+      run: createCalendarHelperRunner(),
+      sync: defaultMinutesSync,
+      settings: {
+        calendarSync: settings.calendarSync,
+        calendarTargetId: settings.calendarTargetId,
+        uiLanguage: currentUiLanguage()
+      },
+      calendarEventOf,
+      setCalendarEvent,
+      candidateEventOf,
+      setLinkedEvent,
+      historyDisplayTitle,
+      openerPort: config.noteOpener.port
+    }
+  }
   ipcMain.handle(IPC.R2M.BILLING_PARITY_FIXTURE, (event, command: unknown) => {
     if (!languageUiParityRun) return null
     if (typeof command === 'object' && command !== null &&
@@ -730,6 +767,12 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
     })
     return res.canceled ? null : (res.filePaths[0] ?? null)
   })
+  ipcMain.handle(IPC.R2M.MINUTES_RECORD_GET, (_event, stamp: unknown) =>
+    getMinutesRecord(String(stamp), minutesConfirmDeps()))
+  ipcMain.handle(IPC.R2M.CALENDAR_CANDIDATES, (_event, stamp: unknown) =>
+    listMinutesCalendarCandidates(String(stamp), minutesConfirmDeps()))
+  ipcMain.handle(IPC.R2M.MINUTES_CONFIRM, (_event, request: import('@shared/minutesRecord').MinutesConfirmRequest) =>
+    confirmMinutes(request, minutesConfirmDeps()))
   // S20/S26-6: 会議履歴(閲覧+フォルダ整理・リネーム・ゴミ箱移動。音声経路には触れない)
   ipcMain.handle(IPC.R2M.HISTORY_LIST, () => listHistory(listen.currentSessionStamp(), currentUiLanguage()))
   ipcMain.handle(IPC.R2M.HISTORY_GET, (_e, stamp: string) => getHistorySession(String(stamp), currentUiLanguage()))

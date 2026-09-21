@@ -935,5 +935,20 @@
   "自動通訳くん (created automatically)": "自動通訳くん (tự động tạo)",
   "Selected calendar (currently unavailable)": "Lịch đã chọn (hiện không khả dụng)",
   "Open in 自動通訳くん": "Mở trong 自動通訳くん",
-  "Open in browser": "Mở trong trình duyệt"
+  "Open in browser": "Mở trong trình duyệt",
+  "自動通訳くん calendar": "Lịch 自動通訳くん",
+  "Could not write to the calendar.": "Không thể ghi vào lịch.",
+  "Could not confirm the minutes.": "Không thể xác nhận biên bản.",
+  "Confirm minutes": "Xác nhận biên bản",
+  "Title": "Tiêu đề",
+  "Calendar link": "Liên kết lịch",
+  "Create a new event": "Tạo sự kiện mới",
+  "Do not link": "Không liên kết",
+  "Destination calendar": "Lịch đích",
+  "Change in Settings": "Thay đổi trong Cài đặt",
+  "Confirming…": "Đang xác nhận…",
+  "Confirm and finish": "Xác nhận và hoàn tất",
+  "Linked to “{0}”": "Đã liên kết với “{0}”",
+  "Confirmed": "Đã xác nhận",
+  "Not confirmed": "Chưa xác nhận"
 }

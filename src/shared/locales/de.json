@@ -935,5 +935,20 @@
   "自動通訳くん (created automatically)": "自動通訳くん (automatisch erstellt)",
   "Selected calendar (currently unavailable)": "Ausgewählter Kalender (derzeit nicht verfügbar)",
   "Open in 自動通訳くん": "In 自動通訳くん öffnen",
-  "Open in browser": "Im Browser öffnen"
+  "Open in browser": "Im Browser öffnen",
+  "自動通訳くん calendar": "自動通訳くん-Kalender",
+  "Could not write to the calendar.": "Der Kalender konnte nicht aktualisiert werden.",
+  "Could not confirm the minutes.": "Das Protokoll konnte nicht bestätigt werden.",
+  "Confirm minutes": "Protokoll bestätigen",
+  "Title": "Titel",
+  "Calendar link": "Kalenderverknüpfung",
+  "Create a new event": "Neuen Termin erstellen",
+  "Do not link": "Nicht verknüpfen",
+  "Destination calendar": "Zielkalender",
+  "Change in Settings": "In Einstellungen ändern",
+  "Confirming…": "Wird bestätigt…",
+  "Confirm and finish": "Bestätigen und abschließen",
+  "Linked to “{0}”": "Mit „{0}“ verknüpft",
+  "Confirmed": "Bestätigt",
+  "Not confirmed": "Nicht bestätigt"
 }
