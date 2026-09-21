@@ -31,6 +31,57 @@ updated: 2026-09-21
 | Apple / Google どちらのカレンダーからも議事録を開け、押すとビューアーで見える | 併記予定を**利用者が選んだカレンダー**(Google の既存カレンダーを含む)へ書き、リンクは `jido://` と loopback `http://127.0.0.1` の二本立て(§6) |
 | 完全有料機能。有料の目玉 | ビューアー・エディタ・確定・カレンダーを**一つの entitlement**で囲う。無料は現行の自動保存・簡易閲覧のまま(§7) |
 
+## 1a. 時系列: いつ何を読み、何に使い、終了時に何をするか(owner 指摘 2026-09-21)
+
+「確認は生成時」は**紐付けの確定**の話であり、**読み込みは開始時**に黙って行う。読み込んだ文脈は会議中の翻訳・通訳・議事録に効き、
+生成時には話者の提案と関係先の文脈に効き、確定で結び目になる。
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as 利用者
+    participant App as engine(main)
+    participant Cal as calendar-apple(EventKit)
+    participant Ledger as 関係先台帳(ローカル)
+    participant Ctx as 会議コンテキスト(brief+用語集)
+    participant STT as STT(Apple SpeechAnalyzer)
+    participant MT as 翻訳/通訳(Apple MT | LLM | Realtime)
+    participant Min as 議事録生成(LLM)
+    U->>App: ● 開始
+    App->>Cal: overlapping(開始時刻を含む予定。許可済みのときだけ)
+    Cal-->>App: 候補予定 {題名, 出席者(mailto), カレンダー}
+    App->>Ledger: 出席者のドメイン・名前で照合
+    Ledger-->>App: 関係先 {名前, 用語集, 既定の議題/役割} または「未知」
+    App->>Ctx: 合成(利用者の brief を上書きせず、会議 1 回分として重ねる)
+    Note over App,Ctx: 候補はメタに「候補」として保存。紐付けはまだしない
+    App->>STT: contextualStrings(用語集・固有名) [要確認: stt-apple 未配線]
+    App->>MT: promptContext(brief+用語集+要約) — LLM 翻訳・逐次・Realtime にだけ効く。Apple MT には入らない
+    loop 会議中
+        STT-->>App: 確定発話(話者 S1/S2 匿名)
+        App->>MT: 訳(文脈付き or Apple MT)
+        App->>Min: Live 議事録(brief 付き)
+    end
+    U->>App: ■ 停止
+    App->>Min: 詳細議事録(brief+用語集+出席者候補)
+    Min-->>App: 構造化議事録 + 参加者 + 話者→出席者の提案(推定)
+    App->>App: minutes.md / minutes.json / 注釈ログ(提案は by:ai)
+    App->>Cal: upsert 暫定版「📝 題名 (未確定)」+ 議事録本文 + リンク
+    Note over U,Cal: ここまで無操作。消しても暫定の予定は残る
+    U->>App: (あとで)エディタで注釈 → 確定
+    App->>Cal: overlapping(確定シートの候補。開始時の候補を先頭に)
+    U->>App: 紐付ける / 新しい予定 / 紐付けない
+    App->>Cal: upsert 確定版(紐付けた題名・出席者。同じ予定 ID)
+    App->>Ledger: 出席者・関係先・用語集の追記(学習)
+    Note over Ledger: 次回の開始時に効く
+```
+
+| 時点 | 読む | 使う | できないこと(理由) |
+|---|---|---|---|
+| 開始 | 開始時刻を含む予定(題名・出席者)、台帳(関係先・用語集) | brief の合成(議題=題名候補、参加者=出席者、用語集=全体+関係先)。LLM 翻訳・逐次通訳・Realtime の文脈、Live 議事録 | Apple 端末内翻訳に文脈は入らない(Translation.framework に API が無い)。STT への語彙ヒントは **stt-apple に未配線**(SpeechAnalyzer 側の contextualStrings 対応を実機で確認 [OPEN]) |
+| 会議中 | — | 上記の文脈で訳と Live 議事録 | 話者は匿名ラベルのまま(声で人物同定しない) |
+| 停止 | 開始時の候補・出席者 | 詳細議事録の参加者・帰属、話者→出席者の提案(推定印)、題名候補、暫定予定の書き込み | 紐付けの確定(利用者の選択が要る) |
+| 確定 | 候補予定(再読)、台帳 | 予定の確定版更新、台帳の学習(次回に効く) | 既存予定への書き込み(F2) |
+
 ## 2. 体験(画面は 3 つ + 開き口 1 つ)
 
 ### 2.1 ビューアー(Apple Notes 型 3 カラム)
