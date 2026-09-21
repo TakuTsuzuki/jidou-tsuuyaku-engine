@@ -75,6 +75,8 @@ IPC の直接呼び出しは DevTools protocol(`scratchpad/cdp-eval.cjs`)で行�
 | B5 | 書き込み先を Google「雑務」へ変更 → 再停止 | **OK** | 予定は元のカレンダーに留まり ID 不変(孤児なし) |
 | B6 | 履歴から削除 | **OK** | 開いているノートは `active-meeting` で拒否(S26 の既存規則)→「新しいノート」後に削除 → 予定も消えた(同じ窓の候補読み取りで残存なし) |
 | B7 | Commercial edition(compile 済み out/ を dev Electron で起動) | **OK** | 権限取得 → 合成ノートを確定(紐付けない)→ 専用カレンダー作成・予定作成 → 削除で消えた。Commercial module 18 本を含む bundle で共通経路が動く |
+| B9(A3) | 出席者付き予定(Google「雑務」に Alice/Bob を招待)がある時間帯に Personal 配布ビルドで Listen → 停止 | **OK / Minor 1 件** | 開始時にその予定が候補になり(`candidateEventId`)、議事録の「参加者」に Bob Acme・Alice Acme が入り、担当者推定にも効いた。確定シートの候補にも出席者付きで出る。**Minor**: 主催者(Google 側で名前が「雑務」=カレンダー名、`isCurrentUser` が立たない)が参加者として混入 → 後続で「主催者/自分アカウント」を除外する規則を足す |
+| B10 | 空の専用カレンダー 3 件の削除 | 完了 | Calendar.app の AppleScript は iCloud カレンダーの削除を拒む(-10000)。EventKit の一時ツールを許可済み識別子で走らせて削除(removed=3) |
 | B8 | Commercial 配布パッケージ | **未** | `JIDO_COMMERCIAL_{ROOT,SERVER}_AUTHORITY_{PATH,SHA}` と `JIDO_COMMERCIAL_SUPABASE_ANON_KEY` は owner 保持のリリース入力で手元に無い |
 
 配布ビルドの注意: worktree の `node_modules`/`vendor/drivers`/`data` が symlink だと electron-builder の asar 整合性検査で落ちる(実体コピーで通した)。drivers 側の未コミット変更があると NinjaMic 系譜検査で止まるので、パッケージを作った commit(0dae7c2)のクリーン worktree を `JIDO_DRIVERS_SOURCE_ROOT` に指定した。
@@ -85,6 +87,7 @@ IPC の直接呼び出しは DevTools protocol(`scratchpad/cdp-eval.cjs`)で行�
 - STT への語彙ヒント: `stt-apple.swift` に SpeechAnalyzer の contextualStrings を渡す口が無い(P2 以降の候補。関係先の用語集を固有名の認識に効かせる経路)。
 - `MinutesFactKinds.ts` の action/decision 判定は日英語彙中心で zh の action を落とし得る(packet 1 報告。別 packet 候補)。
 - loopback 固定ポート 47831 が使用中のときの実機挙動(warn のみで継続)は未確認。
+- 開始時の出席者取り込みで主催者(自分のアカウント。Google では名前がカレンダー名になり `isCurrentUser` が立たない)を参加者から除外する規則(B9 の Minor)。
 - 専用カレンダーが利用者に削除された場合(`calendar_unavailable`)は作り直して ID を保存する(今は通知 1 行で止まる)。
 - 「自動通訳くん」カレンダー作成時に専用色を付ける(owner 2026-09-21: 自分の予定と混ざって見えないように)。EventKit の `EKCalendar.cgColor` で 1 行。
 - 開発 Electron に calendar / system-audio の usage description を配る手順(postinstall か `scripts/dev-electron-plist.mjs`)。
