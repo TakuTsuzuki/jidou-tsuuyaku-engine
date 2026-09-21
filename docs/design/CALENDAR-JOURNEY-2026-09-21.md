@@ -12,7 +12,8 @@ updated: 2026-09-21
 > 出席者からカウンターパート台帳・用語集・話者割当へ広げ、タグと全文検索とエージェント検索で見返せるようにする」を、
 > 実装に入る前に**ジャーニー全体**として定める。実装済みの最小形(S73)は [CALENDAR-SYNC](CALENDAR-SYNC-2026-09-21.md)。
 > **更新条件**: 段階の切り方、確認の置き場所、台帳の形、検索の入口を変えるとき。
-> **状態**: draft(owner 裁定待ち = §5)。採択後に root [USER-JOURNEYS](../../../docs/product/USER-JOURNEYS.md) へ J-11 として載せ、engine 要求(R28 拡張)へ落とす。
+> **状態**: draft。**2026-09-21 owner 裁定**: 確認は議事録生成時(Q1 = 停止時に変更)、専用エディタで注釈、確定→紐付け or 新規予定、Notes 型ビューアー、両カレンダーからの deep link、完全有料。
+> 実装設計は [MINUTES-STUDIO](MINUTES-STUDIO-2026-09-21.md) が正で、本書の J-11a(開始時確認)は廃案。採択後に root [USER-JOURNEYS](../../../docs/product/USER-JOURNEYS.md) へ J-11 として載せ、engine 要求(R28 拡張)へ落とす。
 
 ## 0. 一文で
 
