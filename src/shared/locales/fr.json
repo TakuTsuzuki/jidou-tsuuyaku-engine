@@ -950,5 +950,6 @@
   "Confirm and finish": "Confirmer et terminer",
   "Linked to “{0}”": "Lié à « {0} »",
   "Confirmed": "Confirmé",
-  "Not confirmed": "Non confirmé"
+  "Not confirmed": "Non confirmé",
+  "Calendar writing is off. Turn it on in Settings to keep an event.": "L’écriture dans le calendrier est désactivée. Activez-la dans Réglages pour conserver un événement."
 }

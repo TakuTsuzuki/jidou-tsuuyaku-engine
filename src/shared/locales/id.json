@@ -950,5 +950,6 @@
   "Confirm and finish": "Konfirmasi dan selesai",
   "Linked to “{0}”": "Ditautkan ke “{0}”",
   "Confirmed": "Dikonfirmasi",
-  "Not confirmed": "Belum dikonfirmasi"
+  "Not confirmed": "Belum dikonfirmasi",
+  "Calendar writing is off. Turn it on in Settings to keep an event.": "Penulisan kalender dinonaktifkan. Aktifkan di Pengaturan untuk menyimpan acara."
 }

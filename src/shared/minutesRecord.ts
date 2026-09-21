@@ -21,15 +21,13 @@ export type MinutesConfirmChoice =
 
 export interface MinutesConfirmRequest {
   stamp: string
-  entitled: boolean
   title: string
   choice: MinutesConfirmChoice
-  calendarId: string | null
 }
 
 export type MinutesConfirmResult =
-  | { ok: true; record: NoteRecord }
-  | { ok: false; reason: 'not_entitled' | 'invalid' | 'no_minutes' | 'calendar_failed'; message?: string }
+  | { ok: true; confirmedAt: string; linkedEvent: LinkedEvent | null }
+  | { ok: false; reason: 'invalid' | 'calendar_failed'; message?: string }
 
 export type NoteRecordEvent =
   | { type: 'generated'; inputHash: string }

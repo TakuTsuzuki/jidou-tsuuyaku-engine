@@ -19,8 +19,8 @@ import type { MinutesDetail } from '@shared/minutesDetail'
 import type { TranslationRetryResult } from '@shared/translationRetry'
 import type { ShortcutAction, ShortcutBinding, ShortcutSnapshot, ShortcutUpdateResult } from '@shared/shortcuts'
 import type { HistoryBatchCommand, HistoryBatchResult, HistoryContextTarget, HistoryListData, HistorySessionData } from '@shared/history'
-import type { CalendarCandidateEvent, HistoryCandidateEvent } from '@shared/history'
-import type { LinkedEvent, MinutesConfirmRequest, MinutesConfirmResult, NoteRecord } from '@shared/minutesRecord'
+import type { CalendarCandidateEvent } from '@shared/history'
+import type { LinkedEvent, MinutesConfirmRequest, MinutesConfirmResult } from '@shared/minutesRecord'
 import type {
   LanguagePreferencesCommand,
   LanguagePreferencesCommandResult,
@@ -98,10 +98,9 @@ const api = {
   chooseMinutesFolder: (): Promise<string | null> =>
     ipcRenderer.invoke(IPC.R2M.MINUTES_CHOOSE_FOLDER),
   minutesRecordGet: (stamp: string): Promise<{
-    record: NoteRecord | null
-    candidateEvent: HistoryCandidateEvent | null
+    confirmedAt: string | null
     linkedEvent: LinkedEvent | null
-    calendarEventId: string | null
+    calendarEvent: { eventId: string; calendarId: string | null } | null
   }> => ipcRenderer.invoke(IPC.R2M.MINUTES_RECORD_GET, stamp),
   calendarCandidates: (stamp: string): Promise<{
     window: { startMs: number; endMs: number }

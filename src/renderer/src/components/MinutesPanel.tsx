@@ -10,8 +10,8 @@ import {
 } from '@shared/minutesDetail'
 import { useUiLanguage } from '../language/UiLanguageProvider'
 import { useEffect, useState } from 'react'
-import type { LinkedEvent, NoteRecord } from '@shared/minutesRecord'
 import { ConfirmSheet } from './ConfirmSheet'
+import { minutesLinkage, type MinutesLinkage } from './minutesLinkage'
 
 const MINUTES_DETAIL_LABEL_EN: Record<MinutesDetail, string> = {
   concise: 'Concise',
@@ -130,21 +130,19 @@ export function MinutesPanel({
   const t = uiLanguage.text
   const viewing = viewingTitle !== null
   const [confirmOpen, setConfirmOpen] = useState(false)
-  const [record, setRecord] = useState<NoteRecord | null>(null)
-  const [linkedEvent, setLinkedEvent] = useState<LinkedEvent | null>(null)
+  const [linkage, setLinkage] = useState<MinutesLinkage>({ kind: 'unconfirmed' })
 
   const refreshRecord = (): void => {
-    if (!viewingStamp) { setRecord(null); setLinkedEvent(null); return }
+    if (!viewingStamp) { setLinkage({ kind: 'unconfirmed' }); return }
     void window.cockpit?.minutesRecordGet?.(viewingStamp).then(snapshot => {
-      setRecord(snapshot.record)
-      setLinkedEvent(snapshot.linkedEvent)
-    })
+      setLinkage(minutesLinkage(snapshot))
+    }).catch(() => setLinkage({ kind: 'unconfirmed' }))
   }
   useEffect(refreshRecord, [viewingStamp])
 
-  const linkageText = linkedEvent
-    ? t('『{0}』に紐付け済み', 'Linked to “{0}”', { 0: linkedEvent.title })
-    : record?.state === 'confirmed'
+  const linkageText = linkage.kind === 'linked'
+    ? t('『{0}』に紐付け済み', 'Linked to “{0}”', { 0: linkage.title })
+    : linkage.kind === 'confirmed'
       ? t('確定済み', 'Confirmed')
       : t('未確定', 'Not confirmed')
 
@@ -298,7 +296,6 @@ export function MinutesPanel({
       {confirmOpen && viewingStamp && viewingTitle && <ConfirmSheet
         stamp={viewingStamp}
         defaultTitle={viewingTitle}
-        entitled={minutesStudioEnabled}
         onOpenCalendarSettings={onOpenCalendarSettings}
         onClose={() => setConfirmOpen(false)}
         onConfirmed={() => { setConfirmOpen(false); refreshRecord() }}
