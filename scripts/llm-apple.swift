@@ -163,10 +163,10 @@ struct MinutesEdit {
 struct MinutesWindowV2 {
   @Guide(description: "Topic of this part as a noun phrase of at most 20 characters in the requested language")
   var title: String
-  @Guide(description: "2-3 sentences in the requested language: who explained or proposed what, why, with numbers and the outcome. Use participant names")
+  @Guide(description: "3-4 sentences in the requested language: who explained or proposed what, why, with numbers, conditions and the outcome. Use participant names")
   var summary: String
-  @Guide(description: "Concrete facts from this part (names, numbers, conditions) not already in the summary")
-  @Guide(.maximumCount(4))
+  @Guide(description: "Concrete facts from this part (names, numbers, methods, conditions, reasons) not already in the summary, one short sentence each")
+  @Guide(.maximumCount(6))
   var facts: [String]
   @Guide(description: "True only if this whole part is private small talk such as family, health or greetings")
   var offTopic: Bool

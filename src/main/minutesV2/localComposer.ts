@@ -186,7 +186,7 @@ Participant names for owners: ${names}.`
 
   const summarizeWindow = async (window: MinutesTurn[], previousTitle: string): Promise<WindowResult | null> => {
     const user = `${previousTitle ? `Previous part: ${previousTitle}\n\n` : ''}${renderTranscriptForPrompt(window, input.roster)}`
-    const result = readWindow(await ask('window', 'minutes-window-v2', windowSystem, user, 700))
+    const result = readWindow(await ask('window-b', 'minutes-window-v2', windowSystem, user, 700))
     if (result || window.length < 2) return result
     // 失敗した窓は半分に割って両方を足し合わせる
     const middle = Math.ceil(window.length / 2)
@@ -249,10 +249,11 @@ Participant names for owners: ${names}.`
     const merged = await ask('topic', 'minutes-topic-v2',
       `Merge consecutive notes about one meeting topic into a single topic in ${lang}. Keep names, numbers and outcomes. Do not repeat sentences.\n${people}`,
       source, 600) as { title?: unknown; summary?: unknown } | null
+    // 結合した議題でも、窓ごとの要約は議論の中身として詳細に残す(要約で論点を落とさない。MINUTES-REBUILD §7)
     topics.push({
       title: text(merged?.title) || parts[0].title,
       summary: text(merged?.summary) || parts.map((part) => part.summary).join(''),
-      points: facts,
+      points: [...parts.map((part) => part.summary), ...facts],
       turnIds
     })
     step()

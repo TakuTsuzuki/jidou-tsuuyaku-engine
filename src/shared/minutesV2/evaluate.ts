@@ -9,7 +9,9 @@ import { markdownViolations } from './invariants'
 
 export interface GoldItem { id: string; evidenceSec: number[] }
 export interface GoldAction extends GoldItem { owner: 'me' | 'remote'; task: string }
-export interface GoldTopic { id: string; fromSec: number; toSec: number; title: string; keyTerms: string[]; offTopic?: boolean }
+/** 議論の論点。all の各群のどれか1語が本文に出れば群を満たし、全群を満たせば「書けている」 */
+export interface GoldFact { id: string; text: string; all: string[][] }
+export interface GoldTopic { id: string; fromSec: number; toSec: number; title: string; keyTerms: string[]; offTopic?: boolean; facts?: GoldFact[] }
 export interface GoldMinutes {
   formatVersion: 1
   stamp: string
@@ -33,16 +35,18 @@ export interface MinutesScore {
   /** Q6 */ timeCoverage: number
   /** Q7 */ glossaryErrors: number
   /** Q8 */ longHeadings: number
+  /** Q9 議論の論点が書けている割合(正解議事録 v1 の facts) */ factRecall: number
   /** 参考 */ decisionRecall: number
   /** 参考 */ questionRecall: number
   counts: { actions: number; topics: number; decisions: number; questions: number }
   missedTopics: string[]
   missedActions: string[]
+  missedFacts: string[]
 }
 
 export const PASS_LINES = {
-  cloud: { topicCoverage: 0.9, actionRecall: 0.8, actionPrecision: 0.7, timeCoverage: 0.98 },
-  local: { topicCoverage: 0.75, actionRecall: 0.5, actionPrecision: 0.7, timeCoverage: 0.98 }
+  cloud: { topicCoverage: 0.9, actionRecall: 0.8, actionPrecision: 0.7, timeCoverage: 0.98, factRecall: 0.8 },
+  local: { topicCoverage: 0.75, actionRecall: 0.5, actionPrecision: 0.7, timeCoverage: 0.98, factRecall: 0.5 }
 } as const
 
 interface Block { heading: string; text: string; sourceIds: string[] }
@@ -139,6 +143,9 @@ export function scoreMinutes(markdown: string, segments: readonly EvalSegment[],
   const glossaryErrors = gold.glossary.reduce((sum, entry) =>
     sum + entry.wrong.reduce((count, wrong) => count + body.split(wrong).length - 1, 0), 0)
   const violations = markdownViolations(markdown)
+  const lowered = body.toLocaleLowerCase()
+  const facts = gold.topics.filter((topic) => !topic.offTopic).flatMap((topic) => topic.facts ?? [])
+  const missedFacts = facts.filter((fact) => !fact.all.every((group) => group.some((term) => lowered.includes(term.toLocaleLowerCase())))).map((fact) => fact.id)
 
   return {
     internalSpeakerIds: violations.internalSpeakerIds,
@@ -150,11 +157,13 @@ export function scoreMinutes(markdown: string, segments: readonly EvalSegment[],
     timeCoverage,
     glossaryErrors,
     longHeadings: violations.longHeadings,
+    factRecall: facts.length ? (facts.length - missedFacts.length) / facts.length : 1,
     decisionRecall: recall(gold.decisions, 'decisions'),
     questionRecall: recall(gold.questions, 'questions'),
     counts: { actions: actions.length, topics: topics.length, decisions: bullets(parts.get('decisions') ?? '').length, questions: bullets(parts.get('questions') ?? '').length },
     missedTopics: substantiveGold.filter((g) => !coveredTopics.includes(g)).map((g) => g.id),
-    missedActions: gold.actions.filter((g) => !matchedGold.has(g.id)).map((g) => g.id)
+    missedActions: gold.actions.filter((g) => !matchedGold.has(g.id)).map((g) => g.id),
+    missedFacts
   }
 }
 
@@ -169,7 +178,8 @@ export function passes(score: MinutesScore, backend: keyof typeof PASS_LINES): {
     score.duplicateSentences > 0 && 'Q5 duplicateSentences',
     score.timeCoverage < line.timeCoverage && 'Q6 timeCoverage',
     score.glossaryErrors > 0 && 'Q7 glossaryErrors',
-    score.longHeadings > 0 && 'Q8 longHeadings'
+    score.longHeadings > 0 && 'Q8 longHeadings',
+    score.factRecall < line.factRecall && 'Q9 factRecall'
   ].filter((value): value is string => Boolean(value))
   return { pass: failed.length === 0, failed }
 }
