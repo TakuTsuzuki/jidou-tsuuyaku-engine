@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import { swiftHelperNeedsBuild } from '../../swiftHelper'
+import { DualLocaleLane } from './dualLocale'
 import type {
   SttEvent,
   SttProvider,
@@ -26,9 +27,18 @@ export interface AppleSpeechOptions {
   isPackaged?: boolean
 }
 
+export interface AppleHelperToken {
+  text: string
+  startMs: number
+  endMs: number
+  /** S62-5: Apple transcriptionConfidence(0..1)。accurate/secondary finalだけが持つ。 */
+  confidence?: number
+}
+
 export interface AppleHelperEvent {
-  type: 'ready' | 'partial' | 'final' | 'error' | 'metrics' | 'complete'
-  stream?: 'fast' | 'accurate'
+  type: 'ready' | 'partial' | 'final' | 'progress' | 'error' | 'metrics' | 'complete'
+  /** S62-5: `secondary`=同じ音声を相手側の言語で認識したaccurate結果、`secondary-fast`=その速報 */
+  stream?: 'fast' | 'accurate' | 'secondary' | 'secondary-fast'
   text?: string
   startMs?: number
   endMs?: number
@@ -36,7 +46,9 @@ export interface AppleHelperEvent {
   finalizedThroughMs?: number
   message?: string
   inputFrames?: number
-  tokens?: Array<{text: string; startMs: number; endMs: number}>
+  /** S62-5: `ready`で、secondary localeのanalyzerが起動したか。 */
+  secondary?: boolean
+  tokens?: AppleHelperToken[]
 }
 
 const APPLE_CAPABILITIES: Readonly<SttSessionCapabilities> = Object.freeze({
@@ -159,7 +171,10 @@ export class AppleSttEventMapper {
     }
     const parts = this.fast.flatMap<Pick<AppleHelperEvent, 'text' | 'startMs' | 'endMs'>>(part => {
       if ((part.startMs ?? 0) >= this.fastCutMs) return [part]
-      const tokens = (part.tokens ?? []).filter(token => token.endMs > this.fastCutMs)
+      // 単語rangeは前の無音を抱える。発声(終端から最大400ms)が切れ目より前の単語は、
+      // 確定済みの発話の尻尾(実測: "Okay, thank you." の後に "you." だけの行が残った)。
+      const tokens = (part.tokens ?? []).filter(token =>
+        token.endMs - Math.min(token.endMs - token.startMs, 400) >= this.fastCutMs)
       return tokens.length ? [{text:tokens.map(token => token.text).join(''),
         startMs:tokens[0].startMs, endMs:tokens.at(-1)?.endMs}] : []
     })
@@ -218,7 +233,7 @@ export class NdjsonBuffer {
       try {
         const parsed = JSON.parse(trimmed) as Record<string, unknown>
         if (typeof parsed.type !== 'string' ||
-            !['ready', 'partial', 'final', 'error', 'metrics', 'complete'].includes(parsed.type)) continue
+            !['ready', 'partial', 'final', 'progress', 'error', 'metrics', 'complete'].includes(parsed.type)) continue
         events.push(parsed as unknown as AppleHelperEvent)
       } catch {
         // helper再起動時の壊れた末尾行は無視し、次の正規イベントを処理する。
@@ -338,6 +353,10 @@ class AppleSpeechSession implements SttSession {
   readonly capabilities = APPLE_CAPABILITIES
   private readonly mapper: AppleSttEventMapper
   private readonly lines = new NdjsonBuffer()
+  /** S62-5: helperが並走言語のanalyzerを起動したときだけ、mapperの代わりに使う。 */
+  private dual: DualLocaleLane | null = null
+  private dualTimer: ReturnType<typeof setTimeout> | null = null
+  private secondaryRequestedMs = -1
   private closed = false
   private ready = false
   private processClosed = false
@@ -362,6 +381,9 @@ class AppleSpeechSession implements SttSession {
       for (const event of this.lines.push(chunk)) {
         if (event.type === 'ready') {
           if (this.ready) continue
+          if (event.secondary === true && session.secondaryLanguage) {
+            this.dual = new DualLocaleLane(session.language, session.secondaryLanguage, session.showSecondaryDrafts === true)
+          }
           this.ready = true
           clearTimeout(timer)
           onReady()
@@ -380,8 +402,11 @@ class AppleSpeechSession implements SttSession {
           this.finishResults()
           continue
         }
-        const mapped = this.mapper.map(event)
-        for (const result of mapped) this.session.onEvent(result)
+        if (!this.dual) {
+          for (const result of this.mapper.map(event)) this.session.onEvent(result)
+          continue
+        }
+        this.emitDual(this.dual.push(event, Date.now()))
       }
     })
     child.stderr.resume()
@@ -418,8 +443,30 @@ class AppleSpeechSession implements SttSession {
     return this.closing ??= this.drain()
   }
 
+  /** S62-5: 並走レーンの出力を渡し、待たせている確定の期限とBの確定要求を整える。 */
+  private emitDual(events: SttEvent[]): void {
+    for (const event of events) this.session.onEvent(event)
+    if (this.dualTimer) clearTimeout(this.dualTimer)
+    this.dualTimer = null
+    if (!this.dual || this.closed) return
+    const deadline = this.dual.nextDeadline()
+    if (deadline !== null) {
+      this.dualTimer = setTimeout(() => {
+        this.dualTimer = null
+        if (this.dual && !this.closed) this.emitDual(this.dual.tick(Date.now()))
+      }, Math.max(0, deadline - Date.now()))
+    }
+    const throughMs = this.dual.wants()
+    if (throughMs !== null && throughMs > this.secondaryRequestedMs) {
+      this.secondaryRequestedMs = throughMs
+      this.writeControl({ type: 'finalize-secondary', throughMs })
+    }
+  }
+
   private async drain(): Promise<void> {
     this.closed = true
+    if (this.dualTimer) clearTimeout(this.dualTimer)
+    this.dualTimer = null
     try {
       this.child.stdin.end()
       this.control?.end()
@@ -447,7 +494,8 @@ class AppleSpeechSession implements SttSession {
   }
 
   private finishResults(): void {
-    for (const final of this.mapper.finish()) this.session.onEvent(final)
+    if (this.dual) for (const event of this.dual.finish(Date.now())) this.session.onEvent(event)
+    else for (const final of this.mapper.finish()) this.session.onEvent(final)
     if (this.pendingError) {
       const error = this.pendingError
       this.pendingError = null
@@ -473,10 +521,13 @@ export class AppleSpeechStt implements SttProvider {
     if (readiness !== 'installed') {
       throw new Error(`apple-speech asset is not installed: ${locale} (${readiness})`)
     }
+    const secondary = await this.resolveSecondaryLocale(sessionOptions, locale)
     await ensureHelper(this.options)
     const child = spawn(
       this.options.helperBin,
-      ['run', '--locale', locale, '--control-fd', '3'],
+      ['run', '--locale', locale,
+        ...(secondary ? ['--secondary-locale', secondary] : []),
+        '--control-fd', '3'],
       { stdio: ['pipe', 'pipe', 'pipe', 'pipe'] }
     ) as unknown as HelperProcess
     const control = (child.stdio as unknown as Array<Writable | null>)[3] ?? null
@@ -497,10 +548,22 @@ export class AppleSpeechStt implements SttProvider {
         child,
         control,
         this.options,
-        sessionOptions,
+        secondary ? sessionOptions : { ...sessionOptions, secondaryLanguage: undefined },
         finishReady,
         failReady
       )
     })
+  }
+
+  /**
+   * S62-5: 相手側の言語を同じレーンで並走させるlocale。未導入・非対応・同一localeは
+   * 単一言語へ戻す(レーンを失敗させない)。
+   */
+  private async resolveSecondaryLocale(options: SttSessionOptions, primary: string): Promise<string | null> {
+    const language = options.secondaryLanguage
+    if (!language || language === 'auto' || language === options.language) return null
+    const locale = resolveAppleLocale(language, this.options.locales)
+    if (!locale || locale === primary) return null
+    return await probeAppleSpeechReadiness(this.options, language) === 'installed' ? locale : null
   }
 }

@@ -32,6 +32,16 @@ export interface SttSessionCapabilities {
 
 export interface SttSessionOptions {
   language: ListenLang
+  /**
+   * S62-5: 同じ音声を並走認識する相手側の言語。providerが扱えないときは無視してよい。
+   * Appleは設定言語を優先し、聞き取れない区間だけこの言語の結果へ置き換える。
+   */
+  secondaryLanguage?: ListenLang
+  /**
+   * S62-5: 並走言語の速報をすぐ表示するか。相手レーンだけが使う(自分レーンは音響エコーの
+   * 判定が確定文にしか効かないため、相手の声の回り込みを自分の速報として出さない)。
+   */
+  showSecondaryDrafts?: boolean
   sampleRate: number // PCM16 mono
   /**
    * S1-9: 推論を実行するwhisper-serverプロセスの選択。
