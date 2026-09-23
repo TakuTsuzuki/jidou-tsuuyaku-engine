@@ -112,6 +112,11 @@ const api = {
   requestCalendarAccess: (): Promise<{ granted: boolean; authorization: string }> =>
     ipcRenderer.invoke(IPC.R2M.CALENDAR_REQUEST_ACCESS),
   listCalendars: (): Promise<WritableCalendar[]> => ipcRenderer.invoke(IPC.R2M.CALENDAR_LIST),
+  /** S73-7: 連携前の会議を遡ってカレンダーへ残す */
+  calendarBackfillCandidates: (): Promise<Array<{ stamp: string; title: string; startMs: number }>> =>
+    ipcRenderer.invoke(IPC.R2M.CALENDAR_BACKFILL_CANDIDATES),
+  calendarBackfill: (stamps: string[]): Promise<{ written: number; failed: number; message?: string }> =>
+    ipcRenderer.invoke(IPC.R2M.CALENDAR_BACKFILL, stamps),
   /** S26: 会議履歴の一覧・閲覧・整理(フォルダ/リネーム/削除はmainのメタ+Trash経由) */
   historyList: (): Promise<HistoryListData> => ipcRenderer.invoke(IPC.R2M.HISTORY_LIST),
   historyGet: (stamp: string): Promise<HistorySessionData | null> =>

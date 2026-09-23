@@ -952,5 +952,11 @@
   "Confirmed": "Đã xác nhận",
   "Not confirmed": "Chưa xác nhận",
   "Calendar writing is off. Turn it on in Settings to keep an event.": "Tính năng ghi vào lịch đang tắt. Hãy bật trong Cài đặt để lưu sự kiện.",
-  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Xưởng biên bản: xác nhận biên bản vào lịch và lưu bảng thuật ngữ theo đối tác. Càng họp càng tốt hơn."
+  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Xưởng biên bản: xác nhận biên bản vào lịch và lưu bảng thuật ngữ theo đối tác. Càng họp càng tốt hơn.",
+  "{count} meetings from the last 30 days are not in your calendar yet. Keep them as provisional events?": "Có {count} cuộc họp trong 30 ngày qua chưa có trong lịch của bạn. Lưu chúng thành sự kiện tạm thời?",
+  "Keep them": "Lưu",
+  "Not now": "Để sau",
+  "Writing past meetings to Calendar…": "Đang ghi các cuộc họp trước vào Lịch…",
+  "Kept {written} meetings in Calendar.": "Đã lưu {written} cuộc họp vào Lịch.",
+  "{failed} could not be written: {reason}": "Không thể ghi {failed}: {reason}"
 }

@@ -952,5 +952,11 @@
   "Confirmed": "Confirmado",
   "Not confirmed": "Sin confirmar",
   "Calendar writing is off. Turn it on in Settings to keep an event.": "La escritura en el calendario está desactivada. Actívela en Ajustes para conservar un evento.",
-  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Estudio de actas: confirma las actas en tu calendario y mantén glosarios por contraparte. Mejora con cada reunión."
+  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Estudio de actas: confirma las actas en tu calendario y mantén glosarios por contraparte. Mejora con cada reunión.",
+  "{count} meetings from the last 30 days are not in your calendar yet. Keep them as provisional events?": "{count} reuniones de los últimos 30 días aún no están en tu calendario. ¿Guardarlas como eventos provisionales?",
+  "Keep them": "Guardarlas",
+  "Not now": "Ahora no",
+  "Writing past meetings to Calendar…": "Escribiendo reuniones anteriores en Calendario…",
+  "Kept {written} meetings in Calendar.": "Se guardaron {written} reuniones en Calendario.",
+  "{failed} could not be written: {reason}": "No se pudieron escribir {failed}: {reason}"
 }

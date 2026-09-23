@@ -41,11 +41,10 @@ describe('S74-5 閲覧モードの確定導線', () => {
     expect(paidOpenPowerUp).not.toHaveBeenCalled()
   })
 
-  it('Personal は storage 変更で paid facts を再読する', async () => {
+  it('S74-5 v3: Personal edition は支払い事実に依存せず使える', async () => {
     paidFacts.monthlyActive = false
     const { result } = renderHook(useMinutesStudioEntitlement)
-    expect(result.current.enabled).toBe(false)
-    paidFacts.monthlyActive = true
+    expect(result.current.enabled).toBe(true)
     act(() => window.dispatchEvent(new StorageEvent('storage', { key: 'jido.onedari.paidFacts' })))
     await waitFor(() => expect(result.current.enabled).toBe(true))
   })

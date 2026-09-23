@@ -952,5 +952,11 @@
   "Confirmed": "Bestätigt",
   "Not confirmed": "Nicht bestätigt",
   "Calendar writing is off. Turn it on in Settings to keep an event.": "Das Schreiben in den Kalender ist deaktiviert. Aktivieren Sie es in den Einstellungen, um einen Termin zu behalten.",
-  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Protokoll-Studio: Protokolle im Kalender bestätigen und Glossare je Geschäftspartner pflegen. Wird mit jeder Besprechung besser."
+  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Protokoll-Studio: Protokolle im Kalender bestätigen und Glossare je Geschäftspartner pflegen. Wird mit jeder Besprechung besser.",
+  "{count} meetings from the last 30 days are not in your calendar yet. Keep them as provisional events?": "{count} Besprechungen der letzten 30 Tage sind noch nicht in Ihrem Kalender. Als vorläufige Termine behalten?",
+  "Keep them": "Behalten",
+  "Not now": "Nicht jetzt",
+  "Writing past meetings to Calendar…": "Frühere Besprechungen werden in den Kalender geschrieben…",
+  "Kept {written} meetings in Calendar.": "{written} Besprechungen im Kalender behalten.",
+  "{failed} could not be written: {reason}": "{failed} konnten nicht geschrieben werden: {reason}"
 }

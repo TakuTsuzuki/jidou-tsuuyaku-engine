@@ -44,8 +44,10 @@ import {
   setConfirmedAt,
   renameHistoryItem,
   runHistoryBatch,
+  sessionStamps,
   showHistoryContextMenu
 } from '../history'
+import { noteIsDeleted } from '../noteQueue'
 import { attachTextContextMenu, showHeaderMenu, showPaneMenu } from '../headerMenu'
 import { migrateMeetingTitles } from '../autoTitleMigration'
 import { createCalendarHelperRunner, listCalendars, requestCalendarAccess } from '../calendarSync'
@@ -53,8 +55,11 @@ import {
   confirmMinutes,
   defaultMinutesSync,
   getMinutesRecord,
+  listCalendarBackfill,
   listMinutesCalendarCandidates,
   readMinutesSession,
+  runCalendarBackfill,
+  type CalendarBackfillDeps,
   type MinutesConfirmDeps
 } from '../minutesConfirm'
 import { getCloudHealth } from '../cloudHealth'
@@ -771,6 +776,23 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
     getMinutesRecord(String(stamp), minutesConfirmDeps()))
   ipcMain.handle(IPC.R2M.CALENDAR_CANDIDATES, (_event, stamp: unknown) =>
     listMinutesCalendarCandidates(String(stamp), minutesConfirmDeps()))
+  const calendarBackfillDeps = (): CalendarBackfillDeps => ({
+    ...minutesConfirmDeps(),
+    listStamps: sessionStamps,
+    isDeleted: noteIsDeleted,
+    activeStamp: () => listen.currentSessionStamp(),
+    nowMs: () => Date.now()
+  })
+  ipcMain.handle(IPC.R2M.CALENDAR_BACKFILL_CANDIDATES, async () => {
+    try {
+      return await listCalendarBackfill(calendarBackfillDeps())
+    } catch (error) {
+      console.warn(`[calendar] backfill candidates failed: ${(error as Error).message}`)
+      return []
+    }
+  })
+  ipcMain.handle(IPC.R2M.CALENDAR_BACKFILL, (_event, stamps: unknown) =>
+    runCalendarBackfill(stamps, calendarBackfillDeps()))
   ipcMain.handle(IPC.R2M.MINUTES_CONFIRM, (_event, request: import('@shared/minutesRecord').MinutesConfirmRequest) =>
     confirmMinutes(request, minutesConfirmDeps()))
   // S20/S26-6: 会議履歴(閲覧+フォルダ整理・リネーム・ゴミ箱移動。音声経路には触れない)

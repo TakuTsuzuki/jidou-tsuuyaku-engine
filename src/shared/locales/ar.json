@@ -952,5 +952,11 @@
   "Confirmed": "مؤكد",
   "Not confirmed": "غير مؤكد",
   "Calendar writing is off. Turn it on in Settings to keep an event.": "الكتابة إلى التقويم متوقفة. فعّلها في الإعدادات للاحتفاظ بحدث.",
-  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "استوديو المحاضر: ثبّت المحاضر في تقويمك واحتفظ بمسارد لكل جهة. يتحسن مع كل اجتماع."
+  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "استوديو المحاضر: ثبّت المحاضر في تقويمك واحتفظ بمسارد لكل جهة. يتحسن مع كل اجتماع.",
+  "{count} meetings from the last 30 days are not in your calendar yet. Keep them as provisional events?": "هناك {count} اجتماعات من آخر 30 يومًا ليست في التقويم بعد. هل تريد الاحتفاظ بها كأحداث مؤقتة؟",
+  "Keep them": "احتفظ بها",
+  "Not now": "ليس الآن",
+  "Writing past meetings to Calendar…": "جارٍ كتابة الاجتماعات السابقة في التقويم…",
+  "Kept {written} meetings in Calendar.": "تم الاحتفاظ بـ {written} اجتماعات في التقويم.",
+  "{failed} could not be written: {reason}": "تعذّرت كتابة {failed}: {reason}"
 }

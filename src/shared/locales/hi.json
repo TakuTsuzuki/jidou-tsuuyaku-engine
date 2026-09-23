@@ -952,5 +952,11 @@
   "Confirmed": "पुष्ट",
   "Not confirmed": "अपुष्ट",
   "Calendar writing is off. Turn it on in Settings to keep an event.": "कैलेंडर में लिखना बंद है। किसी ईवेंट को रखने के लिए इसे सेटिंग में चालू करें।",
-  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "मिनट्स स्टूडियो: कार्यवृत्त को कैलेंडर में पुष्ट करें और प्रति संबंधी शब्दावली रखें। हर बैठक के साथ बेहतर होता है।"
+  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "मिनट्स स्टूडियो: कार्यवृत्त को कैलेंडर में पुष्ट करें और प्रति संबंधी शब्दावली रखें। हर बैठक के साथ बेहतर होता है।",
+  "{count} meetings from the last 30 days are not in your calendar yet. Keep them as provisional events?": "पिछले 30 दिनों की {count} बैठकें अभी आपके कैलेंडर में नहीं हैं। क्या उन्हें अस्थायी इवेंट के रूप में रखें?",
+  "Keep them": "रखें",
+  "Not now": "अभी नहीं",
+  "Writing past meetings to Calendar…": "पिछली बैठकें कैलेंडर में लिखी जा रही हैं…",
+  "Kept {written} meetings in Calendar.": "{written} बैठकें कैलेंडर में रखी गईं।",
+  "{failed} could not be written: {reason}": "{failed} नहीं लिखी जा सकीं: {reason}"
 }

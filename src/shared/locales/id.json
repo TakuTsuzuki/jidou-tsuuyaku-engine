@@ -952,5 +952,11 @@
   "Confirmed": "Dikonfirmasi",
   "Not confirmed": "Belum dikonfirmasi",
   "Calendar writing is off. Turn it on in Settings to keep an event.": "Penulisan kalender dinonaktifkan. Aktifkan di Pengaturan untuk menyimpan acara.",
-  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Studio notulen: konfirmasi notulen ke kalender Anda dan simpan glosarium per mitra. Makin sering rapat, makin baik."
+  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Studio notulen: konfirmasi notulen ke kalender Anda dan simpan glosarium per mitra. Makin sering rapat, makin baik.",
+  "{count} meetings from the last 30 days are not in your calendar yet. Keep them as provisional events?": "{count} rapat dari 30 hari terakhir belum ada di kalender Anda. Simpan sebagai acara sementara?",
+  "Keep them": "Simpan",
+  "Not now": "Nanti saja",
+  "Writing past meetings to Calendar…": "Menulis rapat sebelumnya ke Kalender…",
+  "Kept {written} meetings in Calendar.": "{written} rapat disimpan di Kalender.",
+  "{failed} could not be written: {reason}": "{failed} tidak dapat ditulis: {reason}"
 }
