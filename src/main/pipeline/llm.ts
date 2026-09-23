@@ -194,3 +194,32 @@ async function detect(lane: LlmLane): Promise<Llm | null> {
 
 // Compatibility export; pure consumers import jsonOutput without loading the app runtime.
 export { stripThink, parseJsonLoose } from './jsonOutput'
+
+/**
+ * S76: 詳細議事録 v2 は利用者が生成先を明示的に選ぶ(MINUTES-REBUILD §2)。
+ * 会議中の処理モード(Boost)とは独立に解決する。local = Apple FM、cloud = Commercial の計量 relay、
+ * 無ければ Personal の OpenAI キー。キーの実効性はここでは試さず、生成時の失敗として返す。
+ */
+export async function resolveExplicitLlm(backend: 'cloud' | 'local', lane: LlmLane): Promise<Llm | null> {
+  if (backend === 'local') return detectAppleFm(lane)
+  if (managedCloudLlmProvider?.owns(lane)) return managedCloudLlmProvider.resolve(lane)
+  const apiKey = getOpenAiApiKey()
+  if (!apiKey) return null
+  return {
+    client: new OpenAI({ apiKey }),
+    fastModel: config.listen.translator.model,
+    qualityModel: config.llm.qualityModel,
+    label: 'OpenAI',
+    local: false,
+    provider: 'openai'
+  }
+}
+
+/** S76-1: クラウド生成を選択肢に出せるか。Personal はキーの有無、Commercial は計量 relay の解決可否 */
+export async function cloudMinutesAvailability(): Promise<{ available: boolean; reason?: string }> {
+  if (managedCloudLlmProvider?.owns('minutes')) {
+    const llm = await managedCloudLlmProvider.resolve('minutes').catch(() => null)
+    return llm ? { available: true } : { available: false, reason: 'クラウドの議事録生成は、残高とログインを確認してから使えます' }
+  }
+  return getOpenAiApiKey() ? { available: true } : { available: false, reason: 'OpenAI の API キーが未設定です' }
+}

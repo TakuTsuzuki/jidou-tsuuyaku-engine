@@ -48,6 +48,10 @@ import {
   showHistoryContextMenu
 } from '../history'
 import { noteIsDeleted } from '../noteQueue'
+import { MinutesDraftService } from '../minutesV2/draftService'
+import { cloudMinutesAvailability, resolveExplicitLlm } from '../pipeline/llm'
+import { loadProfile } from '../pipeline/profile/store'
+import { saveMinutesToFolder } from '../minutesFile'
 import { attachTextContextMenu, showHeaderMenu, showPaneMenu } from '../headerMenu'
 import { migrateMeetingTitles } from '../autoTitleMigration'
 import { createCalendarHelperRunner, listCalendars, listOverlappingEvents, requestCalendarAccess, requestContactsAccess } from '../calendarSync'
@@ -62,6 +66,7 @@ import {
   readMinutesSession,
   runCalendarBackfill,
   syncNoteToCalendarNow,
+  readNoteCalendarContext,
   type CalendarBackfillDeps,
   type MinutesConfirmDeps
 } from '../minutesConfirm'
@@ -789,7 +794,7 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
     else if (action === 'hold-end') speak.onPointerHoldEnd()
     else throw new Error('ipc_payload_invalid')
   })
-  // S73-8: 詳細議事録は開いているノートの予定にも書く。本文は直近の書き出しを 1 件だけ覚える(連携 ON 直後の再書き込み用)
+  // S73-8 / S76-3: 保存した詳細議事録をノートの予定にも書く。本文は直近の保存を 1 件だけ覚える(連携 ON 直後の再書き込み用)
   let exportedMinutes: { stamp: string; minutes: string } | null = null
   /** S73-8: 詳細議事録(校正後の保存版を含む)をこのノートの予定へ書く。minutes を渡すと連携 ON 直後の再書き込み用に覚える */
   const syncOpenNote = async (stamp: string, minutesToKeep?: string): Promise<Pick<MinutesExportResult, 'calendar' | 'calendarError'>> => {
@@ -804,15 +809,43 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
       return { calendar: 'failed', calendarError: (error as Error).message }
     }
   }
-  ipcMain.handle(IPC.R2M.MINUTES_EXPORT, async (): Promise<MinutesExportResult> => {
-    const { minutes, ...result } = await listen.exportMinutes()
-    const stamp = listen.currentSessionStamp()
-    if (!result.ok || !stamp) return result
-    return { ...result, ...(await syncOpenNote(stamp, minutes)) }
-  })
-  ipcMain.handle(IPC.R2M.CALENDAR_SYNC_NOTE, async () => {
-    const stamp = listen.currentSessionStamp()
+  // S73-8 / S76-3: payload の stamp(履歴の会議から保存したとき)を優先し、無ければ開いている会議
+  ipcMain.handle(IPC.R2M.CALENDAR_SYNC_NOTE, async (_event, requested: unknown) => {
+    const stamp = typeof requested === 'string' && /^meeting-\d{8}-\d{6}$/u.test(requested) ? requested : listen.currentSessionStamp()
     return stamp ? syncOpenNote(stamp) : { calendar: 'no_note' }
+  })
+  // S76: 詳細議事録 v2(生成先の選択 → 生成 → 校正ポップアップ → 保存)。MINUTES-REBUILD §2
+  const minutesDrafts = new MinutesDraftService({
+    userDataDir: app.getPath('userData'),
+    currentStamp: () => listen.currentSessionStamp(),
+    liveSegments: (stamp) => listen.finalSegmentsFor(stamp),
+    readCalendar: (stamp) => readNoteCalendarContext(stamp, minutesConfirmDeps()),
+    resolveLlm: (backend) => resolveExplicitLlm(backend, 'minutes'),
+    cloudAvailability: () => cloudMinutesAvailability(),
+    historyTitle: (stamp) => historyDisplayTitle(stamp, currentUiLanguage()),
+    glossary: () => {
+      try { return loadProfile(app.getPath('userData')).glossary.map((entry) => entry.term) } catch { return [] }
+    },
+    resolveFolder: () => listen.minutesFolder(),
+    saveToFolder: (dir, titleBase, body) => saveMinutesToFolder(dir, titleBase, body),
+    syncCalendar: (stamp, minutes) => syncOpenNote(stamp, minutes),
+    learnFromMinutes: (body, langs) => listen.learnFromMinutes(body, langs),
+    notifyHistoryChanged: (stamp) => sendToWindow(cockpit, IPC.M2R.HISTORY_CHANGED, { stamp }),
+    progress: (progress) => sendToWindow(cockpit, IPC.M2R.MINUTES_DRAFT_PROGRESS, progress)
+  })
+  ipcMain.handle(IPC.R2M.MINUTES_DRAFT_OPTIONS, (_event, stamp: unknown) => minutesDrafts.options(stamp))
+  ipcMain.handle(IPC.R2M.MINUTES_DRAFT_START, (_event, request: unknown) => {
+    const row = (request && typeof request === 'object' ? request : {}) as { stamp?: unknown; backend?: unknown }
+    return minutesDrafts.start(row)
+  })
+  ipcMain.handle(IPC.R2M.MINUTES_DRAFT_CANCEL, () => minutesDrafts.cancel())
+  ipcMain.handle(IPC.R2M.MINUTES_DRAFT_SAVE, (_event, request: unknown) => {
+    const row = (request && typeof request === 'object' ? request : {}) as Record<string, unknown>
+    const names = row.names && typeof row.names === 'object'
+      ? Object.fromEntries(Object.entries(row.names as Record<string, unknown>).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
+      : undefined
+    if (typeof row.stamp !== 'string' || typeof row.markdown !== 'string') return { ok: false, error: 'ipc_payload_invalid' }
+    return minutesDrafts.save({ stamp: row.stamp, markdown: row.markdown, ...(names ? { names } : {}) })
   })
   ipcMain.handle(IPC.R2M.TRANSCRIPT_EXPORT, () => listen.exportTranscript())
   // S49: 議事録パネルの「全体を更新」/粒度変更。生成のみでファイルは書かない

@@ -34,7 +34,6 @@ import {
 } from '@shared/translationRetry'
 import { LANG_LABEL } from '@shared/types'
 import {
-  EXPORTED_MINUTES_DETAIL,
   LIVE_MINUTES_DEFAULT_DETAIL,
   isMinutesDetail,
   type MinutesDetail
@@ -99,7 +98,7 @@ import { shouldMerge } from '@shared/segmentMerge'
 import { ProvisionalTranslator } from './pipeline/translate/provisional'
 import { TranscriptAssembler } from '@shared/transcriptAssembler'
 import { meetingStamp, pad2 } from '@shared/stamp'
-import { renderTranscriptDocument, renderTranscriptMarkdown, renderMinutesWithTranscript } from '@shared/transcriptMarkdown'
+import { renderTranscriptDocument, renderTranscriptMarkdown } from '@shared/transcriptMarkdown'
 import {
   forceResumeLimitMs,
   pauseStart,
@@ -653,6 +652,16 @@ export class ListenPipeline {
 
   currentSessionStamp(): string | null {
     return this.sessionStamp
+  }
+
+  /** S76: 詳細議事録 v2 の入力。開いている会議ならメモリ上の確定 segment(永続化前の末尾を含む)、それ以外は null */
+  finalSegmentsFor(stamp: string): TranscriptSegment[] | null {
+    return stamp === this.sessionStamp ? structuredClone(this.store.finalSegments()) : null
+  }
+
+  /** S76-3: 詳細議事録 v2 の保存先(登録フォルダ。未登録なら選択ダイアログ→記憶)。S12-3 と同じ解決 */
+  minutesFolder(): Promise<string | null> {
+    return this.resolveMinutesFolder()
   }
 
   /**
@@ -2883,88 +2892,23 @@ export class ListenPipeline {
   }
 
   /**
-   * 文字起こし全文+議事録のMarkdownを生成して保存する(docs/ARCHITECTURE.md §11)。
-   * 保存先は登録フォルダ(未登録なら選択ダイアログ→記憶)。S5-1 v2: Inkdown連携は廃止。
+   * R13: 保存した議事録からプロファイルを蒸留する(非同期・失敗は無害)。S76-3 の保存から呼ぶ。
+   * S30-15: 蒸留は専用レーン(議事録生成と同じプロセスで直列化させない)。R23/CORE-5: 実際の言語ペアを渡す
    */
-  async exportMinutes(): Promise<MinutesExportResult & { minutes?: string }> {
-    const segs = structuredClone(this.store.finalSegments())
-    const brief = structuredClone(this.store.brief)
-    const langs = { ...this.langs }
-    const cache = this.minutesCache
-    if (segs.length === 0) return { ok: false, error: '文字起こしがまだありません' }
-
-    // Saving joins existing source work; do not launch a second live rebuild.
-    this.sendStatus({ message: '詳細議事録を生成中…' })
-    let minutes = ''
-    const llm = await getLlm('minutes')
-    if (llm) {
+  learnFromMinutes(body: string, langs: { myLang: Lang; meetingLang: Lang | 'auto' }): void {
+    void (async () => {
       try {
-        minutes = await new MinutesGenerator(llm, { cache, minutesTranslator: this.minutesTranslator }).generate(
-          segs,
-          brief,
-          langs.myLang,
-          EXPORTED_MINUTES_DETAIL
-        )
-      } catch (err) {
-        minutes = `> ⚠️ 議事録の自動生成に失敗: ${(err as Error).message}`
+        const distillLlm = await getLlm('distill')
+        if (!distillLlm) return
+        const dir = app.getPath('userData')
+        saveProfile(dir, await distillProfile(distillLlm, body, loadProfile(dir), {
+          source: langs.myLang,
+          target: langs.meetingLang === 'auto' ? 'en' : langs.meetingLang
+        }))
+      } catch {
+        // 蒸留失敗は次回の会議に持ち越すだけ
       }
-    } else {
-      minutes = '> ⚠️ LLM未設定のため要約は生成されていません(文字起こしのみ)'
-    }
-
-    const now = new Date()
-    const stamp = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`
-    const titleBase = `${stamp} ${brief.agenda || '会議議事録'} ${pad2(now.getHours())}${pad2(now.getMinutes())}`
-
-    const durationMin = Math.max(1, Math.round((segs.at(-1)?.endMs ?? 0) / 60000))
-
-    const participants = brief.participants
-    const body = [
-      `# ${titleBase}`,
-      '',
-      `- 日時: ${stamp} ${pad2(now.getHours())}:${pad2(now.getMinutes())}(所要 約${durationMin}分)`,
-      `- 言語: 相手=${LANG_LABEL[langs.meetingLang]} / 自分=${LANG_LABEL[langs.myLang]}`,
-      ...(participants ? [`- 参加者: ${participants}`] : []),
-      '',
-      renderMinutesWithTranscript(minutes, segs),
-      ''
-    ].join('\n')
-
-    try {
-      const dir = await this.resolveMinutesFolder()
-      if (!dir) {
-        this.sendStatus({ message: '議事録の保存をキャンセルしました' })
-        return { ok: false, error: '保存先フォルダが選択されませんでした' }
-      }
-      const path = saveMinutesToFolder(dir, titleBase, body)
-      this.sendStatus({ message: `詳細議事録を保存しました → ${path}` })
-      // R13: 会議終了ごとに議事録からプロファイルを蒸留(非同期・失敗は無害)。
-      // S30-15: 蒸留は専用レーン(議事録生成と同じプロセスで直列化させない)
-      if (llm) {
-        void (async () => {
-          try {
-            const distillLlm = await getLlm('distill')
-            if (!distillLlm) return
-            const dir = app.getPath('userData')
-            // R23/CORE-5: 実際の言語ペアを渡す(既定ja→enを埋め込まない)
-            saveProfile(
-              dir,
-              await distillProfile(distillLlm, body, loadProfile(dir), {
-                source: langs.myLang,
-                target: langs.meetingLang === 'auto' ? 'en' : langs.meetingLang
-              })
-            )
-          } catch {
-            // 蒸留失敗は次回の会議に持ち越すだけ
-          }
-        })()
-      }
-      return { ok: true, path, minutes }
-    } catch (err) {
-      const error = `議事録の保存に失敗: ${(err as Error).message}`
-      this.sendStatus({ message: error })
-      return { ok: false, error }
-    }
+    })()
   }
 
   /**

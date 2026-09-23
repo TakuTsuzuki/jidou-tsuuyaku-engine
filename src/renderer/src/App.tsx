@@ -26,6 +26,8 @@ import {
 import { LiveTranscriptPane, type SegmentMenuPayload } from './components/TranscriptPane'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { MinutesPanel, minutesToMarkdown } from './components/MinutesPanel'
+import { MinutesDraftDialog } from './components/MinutesDraftDialog'
+import type { MinutesDraftSaveResult } from '@shared/minutesV2/types'
 import { SpeakBar } from './components/SpeakBar'
 import { HeaderBar } from './components/HeaderBar'
 import { HistorySidebar } from './components/HistorySidebar'
@@ -970,16 +972,18 @@ function AppContent(): React.JSX.Element {
   const [exportCalendar, setExportCalendar] = useState<
     null | { kind: 'ask' } | { kind: 'running' } | { kind: 'done'; result: Pick<MinutesExportResult, 'calendar' | 'calendarError'> }
   >(null)
-  const exportMinutes = useCallback(async () => {
-    setExporting(true)
+  // S76: 詳細議事録 v2 はポップアップで生成先を選び、校正してから保存する(MINUTES-REBUILD §2)
+  const [draftDialog, setDraftDialog] = useState<null | { stamp?: string }>(null)
+  // 保存した会議(省略 = 開いている会議)。「カレンダーにも残す」をその会議の表示にだけ出し、その会議へ書く
+  const [exportCalendarStamp, setExportCalendarStamp] = useState<string | undefined>(undefined)
+  const exportMinutes = useCallback((stamp?: string) => {
     setExportCalendar(null)
-    try {
-      const result = (await window.cockpit?.exportMinutes()) as MinutesExportResult | undefined
-      if (result?.ok && result.calendar) setExportCalendar(result.calendar === 'off' ? { kind: 'ask' } : { kind: 'done', result })
-    } finally {
-      setExporting(false)
-    }
+    setDraftDialog(stamp ? { stamp } : {})
   }, [])
+  const onDraftSaved = useCallback((result: MinutesDraftSaveResult) => {
+    setExportCalendarStamp(draftDialog?.stamp)
+    if (result.ok && result.calendar) setExportCalendar(result.calendar === 'off' ? { kind: 'ask' } : { kind: 'done', result })
+  }, [draftDialog])
   const keepExportInCalendar = useCallback(async () => {
     setExportCalendar({ kind: 'running' })
     try {
@@ -989,12 +993,12 @@ function AppContent(): React.JSX.Element {
         return
       }
       await window.cockpit?.saveSettings({ calendarSync: true })
-      const result = await window.cockpit?.calendarSyncNote?.()
+      const result = await window.cockpit?.calendarSyncNote?.(exportCalendarStamp)
       setExportCalendar({ kind: 'done', result: result ?? { calendar: 'failed' } })
     } catch (error) {
       setExportCalendar({ kind: 'done', result: { calendar: 'failed', calendarError: (error as Error).message } })
     }
-  }, [])
+  }, [exportCalendarStamp])
 
   // S5-2: 発言ログだけの書き出し(LLM生成なし)。exporting表示は議事録と共有する
   const exportTranscript = useCallback(async () => {
@@ -1153,7 +1157,7 @@ function AppContent(): React.JSX.Element {
       uiLanguage: uiLanguage.language
     }).then((r) => {
       if (r?.action === 'reset') void resetThread()
-      if (r?.action === 'export') void exportMinutes()
+      if (r?.action === 'export') exportMinutes()
       if (r?.action === 'show-caption') void window.cockpit?.captionShow()
       if (r?.action === 'toggle-live') {
         if (live) void window.cockpit?.speakLive(false)
@@ -1203,7 +1207,7 @@ function AppContent(): React.JSX.Element {
               break
             }
             case 'export':
-              void exportMinutes()
+              exportMinutes(viewing?.stamp)
               break
             case 'exportTranscript':
               void exportTranscript()
@@ -1395,9 +1399,9 @@ function AppContent(): React.JSX.Element {
                   viewingMinutesMd={viewing ? viewing.minutesMd : null}
                   viewingTitle={viewing ? viewing.title : null}
                   viewingStamp={viewing?.stamp ?? null}
-                  canExport={hasTranscript}
-                  exporting={exporting}
-                  onExport={() => void exportMinutes()}
+                  canExport={viewing ? true : hasTranscript}
+                  exporting={exporting || draftDialog !== null}
+                  onExport={() => exportMinutes(viewing?.stamp)}
                   refreshing={refreshingMinutes}
                   detail={minutesDetail}
                   onDetailChange={refreshMinutes}
@@ -1406,7 +1410,7 @@ function AppContent(): React.JSX.Element {
                   minutesStudioEnabled={minutesStudioEnabled}
                   onOpenPowerUp={() => setPowerUpOpen(true)}
                   onOpenCalendarSettings={() => openSettingsModal()}
-                  exportCalendarNotice={exportCalendar && (
+                  exportCalendarNotice={exportCalendar && (viewing ? exportCalendarStamp === viewing.stamp : !exportCalendarStamp) && (
                     <p className="minutes-linkage-status" data-export-calendar={exportCalendar.kind === 'done' ? exportCalendar.result.calendar : exportCalendar.kind}>
                       {exportCalendar.kind === 'ask' && <>
                         {uiLanguage.text('カレンダー連携がオフのため、予定には残っていません。', 'Calendar writing is off, so no event was kept.')}{' '}
@@ -1521,6 +1525,7 @@ function AppContent(): React.JSX.Element {
           body={(current, actions) => onedariBody(current, actions, uiLanguage.text)} />
       )}
       {tipJarOpen && <TipJarSheet locale={uiLanguage.locale} onClose={() => setTipJarOpen(false)} />}
+      {draftDialog && <MinutesDraftDialog stamp={draftDialog.stamp} onClose={() => setDraftDialog(null)} onSaved={onDraftSaved} />}
       {powerUpOpen && (pricingView.doorB.kind === 'plans' ? <PlanSheet plan={pricingView.doorB} locale={uiLanguage.locale} onClose={() => setPowerUpOpen(false)} /> : <PowerUpSheet locale={uiLanguage.locale} onClose={() => setPowerUpOpen(false)} onCorporateInquiry={() => { setPowerUpOpen(false); openSettingsModal('consent') }} />)}
       {billingState.surface !== 'closed' && (
         <div className={`billing-sheet-backdrop ${billingState.surface === 'open_recovery' ? 'is-recovery' : 'is-decision'}`} onMouseDown={(event) => {

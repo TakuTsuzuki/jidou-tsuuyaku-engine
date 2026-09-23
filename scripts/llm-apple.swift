@@ -157,12 +157,88 @@ struct MinutesEdit {
   @Guide(.maximumCount(2))
   var checks: [MinutesEditCheck]
 }
+// MINUTES-REBUILD §3.3: 端末内の詳細議事録 v2。小さなモデルへ小さな仕事だけを渡す。
+@available(macOS 26.0, *)
+@Generable
+struct MinutesWindowV2 {
+  @Guide(description: "Topic of this part as a noun phrase of at most 20 characters in the requested language")
+  var title: String
+  @Guide(description: "2-3 sentences in the requested language: who explained or proposed what, why, with numbers and the outcome. Use participant names")
+  var summary: String
+  @Guide(description: "Concrete facts from this part (names, numbers, conditions) not already in the summary")
+  @Guide(.maximumCount(4))
+  var facts: [String]
+  @Guide(description: "True only if this whole part is private small talk such as family, health or greetings")
+  var offTopic: Bool
+  @Guide(description: "Things the participants explicitly agreed. Proposals are NOT agreements. Empty is normal")
+  @Guide(.maximumCount(2))
+  var agreed: [String]
+  @Guide(description: "Issues explicitly left undecided. Empty is normal")
+  @Guide(.maximumCount(2))
+  var open: [String]
+}
+
+@available(macOS 26.0, *)
+@Generable
+struct SameTopicV2 {
+  @Guide(description: "True if part B continues the same topic as part A")
+  var same: Bool
+}
+
+@available(macOS 26.0, *)
+@Generable
+struct MinutesTopicV2 {
+  @Guide(description: "Topic title as a neutral noun phrase of at most 25 characters in the requested language")
+  var title: String
+  @Guide(description: "3-5 sentences in the requested language covering who proposed or explained what, reasons, numbers and the outcome. No repetition")
+  var summary: String
+}
+
+@available(macOS 26.0, *)
+@Generable
+struct ActionCheckV2 {
+  @Guide(description: "True only if the target turn promises work to do after the meeting, or asks the other person to do work after the meeting")
+  var isCommitment: Bool
+  @Guide(description: "speaker if the speaker of the target turn will do the work; other if the speaker asks the other person to do it", .anyOf(["speaker", "other"]))
+  var doer: String
+  @Guide(description: "The work as a short verb phrase of at most 30 characters in the requested language, without fillers")
+  var task: String
+  @Guide(description: "Copy the deadline phrase from the transcript, or 未定")
+  var deadline: String
+}
+
 @available(macOS 26.0, *)
 @Generable
 struct MinutesCheck {
   var supported: Bool
   @Guide(description: "Short source-grounded explanation in the requested language")
   var explanation: String
+}
+
+@available(macOS 26.0, *)
+func emitStructured<T: Generable>(_ type: T.Type, id: Int, session: LanguageModelSession, prompt: String, options: GenerationOptions) async throws {
+  let stream = session.streamResponse(to: prompt, generating: type, includeSchemaInPrompt: true, options: options)
+  var latest = ""
+  for try await snapshot in stream {
+    latest = snapshot.rawContent.jsonString
+    emitLine(["id": id, "delta": ""])
+  }
+  let complete = try T(GeneratedContent(json: latest))
+  emitLine(["id": id, "delta": complete.generatedContent.jsonString])
+  emitLine(["id": id, "done": true])
+}
+
+/// MINUTES-REBUILD §3.3 の schema。対象外の名前なら false(従来の分岐へ)
+@available(macOS 26.0, *)
+func respondStructuredV2(_ name: String, id: Int, session: LanguageModelSession, prompt: String, options: GenerationOptions) async throws -> Bool {
+  switch name {
+  case "minutes-window-v2": try await emitStructured(MinutesWindowV2.self, id: id, session: session, prompt: prompt, options: options)
+  case "minutes-same-topic-v2": try await emitStructured(SameTopicV2.self, id: id, session: session, prompt: prompt, options: options)
+  case "minutes-topic-v2": try await emitStructured(MinutesTopicV2.self, id: id, session: session, prompt: prompt, options: options)
+  case "minutes-action-check-v2": try await emitStructured(ActionCheckV2.self, id: id, session: session, prompt: prompt, options: options)
+  default: return false
+  }
+  return true
 }
 
 @available(macOS 26.0, *)
@@ -212,6 +288,9 @@ func handleRequest(id: Int, system: String, prompt: String, maxTokens: Int?, tem
       let complete = try MinutesCheck(GeneratedContent(json: latest))
       emitLine(["id": id, "delta": complete.generatedContent.jsonString])
       emitLine(["id": id, "done": true])
+      return
+    }
+    if let v2 = structuredOutput, try await respondStructuredV2(v2, id: id, session: session, prompt: prompt, options: options) {
       return
     }
     let stream = session.streamResponse(to: prompt, options: options)

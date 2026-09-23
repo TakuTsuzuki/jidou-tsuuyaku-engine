@@ -324,7 +324,8 @@ EpiAgent `TranslationRouter` / `StreamingResampler` の音声送信経路を忠�
 |---|---|---|
 | S5-1(v2) | **議事録は登録フォルダへ保存**(初回に選択→記憶)のみ。Inkdown連携は商用UI刷新(2026-08-10)で廃止(DESIGN-UI-COCKPIT-V2 §9.4)。ノート書き出しは`src/main/minutesFile.ts` | `minutesFile.test.ts` |
 | S5-2 | **発言ログ単独の書き出し**(owner 2026-09-17)。詳細議事録エクスポート(S5-1。LLM生成+「## 文字起こし全文」を同梱)とは別に、発言ログペインの「…」メニュー「発言ログを書き出す(Markdown)…」で確定セグメントだけを即時に登録フォルダへ保存する(`transcript:export`、`listen.exportTranscript()`、本文は自動保存と同じ`renderTranscriptMarkdown`を`renderTranscriptDocument`で包む)。LLM未設定・生成失敗の影響を受けない | `transcriptMarkdown.test.ts`、`headerMenu.test.ts` |
-| S5-3 | **顧客向けの文に内部話者 ID を出さない**(owner 2026-09-17:「S? は意味不明で、システムが壊れている不安を与える」)。`me` / `S1` / `S?` は内部表現で、人が読む出力(詳細議事録の帰属、発言ログの書き出し、議事録パネル)では `displaySpeakerLabel` を通して「自分 / 相手 1」にする。**特定できない話者は帰属ごと省く**(記号を置かない)。自動保存の `sessions/<stamp>/transcript.md` は S26-3 の逆パース対象なので内部 ID のまま書き、`renderTranscriptMarkdown(segments, 'display')` を書き出し経路だけが使う | `transcriptMarkdown.test.ts`、`minutesGeneratorEvidence.test.ts`、`speakerLabel.test.ts`、`history.test.ts` |
+| S5-3(v2) | **顧客向けの文に内部話者 ID を出さない**(owner 2026-09-17:「S? は意味不明で、システムが壊れている不安を与える」)。`me` / `S1` / `S?` は内部表現で、人が読む出力(詳細議事録の帰属、発言ログの書き出し、議事録パネル)では `displaySpeakerLabel` を通して「自分 / 相手 1」にする。**特定できない話者は帰属ごと省く**(記号を置かない)。自動保存の `sessions/<stamp>/transcript.md` は S26-3 の逆パース対象なので内部 ID のまま書き、`renderTranscriptMarkdown(segments, 'display')` を書き出し経路だけが使う | `transcriptMarkdown.test.ts`、`minutesGeneratorEvidence.test.ts`、`speakerLabel.test.ts`、`history.test.ts` |
+| S5-3a | **議事録の本文(LLM が書いた文)にも内部話者 ID を出さない**(v1 は帰属欄だけを置換し、2026-09-23 の書き出しで本文に `S?` が111回出た)。詳細議事録 v2(S76)は LLM へ内部 ID を渡さず名簿の名前だけを渡し、描画前に `enforceInvariants` が残った `S?`/`S？`/`S1`/`me:` を名簿の名前へ置換する。停止時の自動議事録(`MinutesGenerator`)も出力本文を `replaceInternalSpeakerIds` に通す。根拠コメント `<!-- sources: me:g1:… -->` は書き換えない | `minutesV2Core.test.ts` |
 
 ### S35. 会議データ永続化 v2(会議フォルダ+追記専用イベントログ)
 
@@ -355,7 +356,7 @@ EpiAgent `TranslationRouter` / `StreamingResampler` の音声送信経路を忠�
 | S12-1 | Listen開始時に一度だけ生成した`meeting-YYYYMMDD-HHmmss`を共用し、停止時に`recordings/<stamp>.wav`(長時間時はpart分割)、確定発言があれば`transcripts/<stamp>.md`と`minutes/<stamp>.md`をuserDataへ自動保存する | `transcriptMarkdown.test.ts`+実機 |
 | S12-2(v2) | transcriptは確定発言の時刻・話者・原文・翻訳を純関数でMarkdown化する。MinutesGeneratorによる議事録生成は停止をブロックしない非同期処理とし、詳細版は全生成項目に内部evidence IDを保持する。LLM未設定/生成失敗時も`生成失敗`注記のmdを保存する。自動命名・議事録生成結果は開始時の原本実体に属し、削除・同じpathでの置換後は保存しない。履歴削除は原本から先に削除し、非同期削除中に完了した派生物も各保存先の実行時確認で削除する | `transcriptMarkdown.test.ts`+`detailedMinutesGenerator.test.ts`+`historyArtifactOwnership.test.ts`+実機 |
 | S12-4 | (実地2026-08-08の調査で発見)Listen中にアプリを終了(⌘Q/will-quit)しても、`listen.stop()`を終了シーケンスに含めて発言ログ・議事録を保存する(音声ルート復元より先)。従来は停止ボタンを押さず終了すると会議記録が丸ごと失われた(録音wavのみ連続書き込みで残存) | typecheck+実機 |
-| S12-3(v2) | 手動の「詳細議事録」は常にS49-3の詳細パイプラインを使い、冒頭の「議事録」とその下の「文字起こし全文」の二部構成Markdownにまとめて登録フォルダへ保存し、保存完了後にFinderで対象ファイルを表示する。Inkdown連携は行わない | `transcriptMarkdown.test.ts`+`detailedMinutesGenerator.test.ts`+実機 |
+| S12-3(v3) | 手動の「詳細議事録」は S76 のポップアップ(生成先の選択 → 生成 → 校正 → 保存)を開く。保存は「## 議事録」と「## 文字起こし全文」の二部構成 Markdown を登録フォルダへ書いて Finder で表示し、同じ本文をノートの `minutes.md` とカレンダー(S73-8)へ反映する。v2(S49-3 の詳細パイプラインで即保存)は廃止 | `minutesV2Pipeline.test.ts` + 実機 |
 
 ### S13. スレッド初期化(R20)
 | ID | 仕様 | 検証 |
@@ -1021,7 +1022,7 @@ edition差は無い(PRINCIPLES CORE-1)。UI配線は[T142](briefs/T142-pair-rout
 | S73-5(v2) | **helper が触る予定は保存済み `{eventId, calendarId}` のカレンダーのものだけ**(S74-2 v2)。他カレンダーの予定 ID を渡されても更新・削除しない。カレンダーが無ければ既定 source → iCloud → ローカルの順で作る。契約は design §3 | 実機(design §7)+ `calendarSync.test.ts`(delete の引数) |
 | S73-6(v2) | **設定は既定 OFF**。設定 > 保存とプライバシー「会議をカレンダーに残す」を ON にする操作に OS の許可要求(`calendar:request-access`)を紐づけ、拒否なら OFF のまま案内と「権限設定を開く…」(Privacy_Calendars)を出す。停止時に初めて許可ダイアログを出さない。書き込み先カレンダーの選択は S74-2、連携前の会議は S73-7 で遡って聞く(v1 の「過去会議の一括同期は置かない」は owner 2026-09-23 裁定で廃止) | `calendarSync.test.ts`(patch)+ `uiCopyCoverage.test.ts` + 実機 |
 | S73-7 | **連携前の会議を遡って残すか聞く**(owner 2026-09-23「遡って聞くようにすべき」)。設定で連携を ON にした直後(保存完了後)と、ON の状態で設定を開いたとき、予定を持たない直近 30 日の会議(議事録あり・録音中でない・削除されていない)を日時付きのチェックリストで出す。開発中の試し録音も混ざるため一括では書かず、既定では直近の 1 件だけを選ぶ(「選んだ N 件を残す / 今はしない」)。書き込みは停止時と同じ upsert(確定済みは確定版、未確定は暫定版)で、ノートごとの直列キュー内で候補条件を再判定して二重作成しない。書き込み先は 1 回だけ解決する(専用カレンダーの重複作成を防ぐ)。1 件の失敗で残りを止めない。既存の予定は変更しない(S73-5) | `calendarBackfill.test.ts` + `settingsCalendarTarget.test.tsx` + `uiIpcRegistry.test.ts` |
-| S73-8 | **「詳細議事録」を押したら、開いているノートの予定にも詳細議事録を書く**(owner 2026-09-23「詳細議事録生成ボタンを押したらカレンダーに反映できるように」)。v1 の書き出しはフォルダへの Markdown 保存だけで、カレンダーは停止時(S73-1)にしか書かなかった。保存成功後、同じノートの予定 ID へ upsert する(確定済みは確定版、未確定は暫定版。既存の予定は変更しない)。連携 OFF なら議事録ペインに「カレンダーにも残す」を出し、押す操作に OS の許可要求を紐づけて(S73-6)、許可→連携 ON→直近の詳細議事録で書き込みまでを 1 操作で行う。失敗はペインの 1 行と「権限設定を開く…」に有界化し、書き出し自体は成功のまま | `calendarBackfill.test.ts` + `uiIpcRegistry.test.ts` + `uiCopyCoverage.test.ts` |
+| S73-8 | **「詳細議事録」を押したら、開いているノートの予定にも詳細議事録を書く**(2026-09-23 夜: 書くのは S76-3 の校正ポップアップで「保存」したときの1回に移した。生成直後に書く旧 `minutes:export` は撤去。「カレンダーにも残す」は保存した会議の stamp で書き直す)(owner 2026-09-23「詳細議事録生成ボタンを押したらカレンダーに反映できるように」)。v1 の書き出しはフォルダへの Markdown 保存だけで、カレンダーは停止時(S73-1)にしか書かなかった。保存成功後、同じノートの予定 ID へ upsert する(確定済みは確定版、未確定は暫定版。既存の予定は変更しない)。連携 OFF なら議事録ペインに「カレンダーにも残す」を出し、押す操作に OS の許可要求を紐づけて(S73-6)、許可→連携 ON→直近の詳細議事録で書き込みまでを 1 操作で行う。失敗はペインの 1 行と「権限設定を開く…」に有界化し、書き出し自体は成功のまま | `calendarBackfill.test.ts` + `uiIpcRegistry.test.ts` + `uiCopyCoverage.test.ts` |
 
 ## S74. 議事録スタジオ(2026-09-21 owner 裁定)
 
@@ -1056,3 +1057,16 @@ edition差は無い(PRINCIPLES CORE-1)。UI配線は[T142](briefs/T142-pair-rout
 |---|---|---|
 | S75-1 | **カレンダー連携 ON のとき、1 分ごとに開始の 1 分前〜10 分後の予定を読み、会議らしい予定で macOS 通知「予定の時間です: 題名 / 議事録を取りますか?」を出す**。会議らしい = 終日でない・自分以外の出席者がいる(辞退者を除く)か題名/メモに会議 URL(Zoom/Meet/Teams/Webex ほか)がある・自分が辞退していない・アプリ自身のカレンダーでない。複数なら開始が今に最も近い 1 件。同じ予定(ID+開始時刻)には一度だけ聞く。録音中・停止処理中は聞かない | `meetingStartPrompt.test.ts` |
 | S75-2 | **通知の「議事録を取る」(または通知本体のクリック)でコクピットを前面に出し、会議を開始する**(`LISTEN_START` と同じ `startListening`)。押した時点で既に録音中なら何もしない。予定の取得失敗(許可なし・helper 失敗)は黙って次回へ持ち越し、会議を妨げない | `meetingStartPrompt.test.ts` + 実機 |
+
+## S76 詳細議事録 v2(生成先の選択・校正ポップアップ・品質の測り方)
+
+前提(CORE-0b): owner 2026-09-23「議事録生成を0から設計してまともに使える水準に」。設計と測り方の正は [design/MINUTES-REBUILD](design/MINUTES-REBUILD-2026-09-23.md)。会議中の Live 議事録(S49)と停止時の自動議事録は対象外(S5-3a を除く)。
+
+| ID | 仕様 | テスト |
+|---|---|---|
+| S76-1 | **「詳細議事録」はクラウドが使えるときだけ生成先を選ばせる**(端末内 / クラウド)。Personal は OpenAI キーがあること、Commercial は計量 relay が `minutes` を解決できることが条件。使えなければ選ばせずに端末内で作る。選択は会議中の処理モード(Boost)と独立で、利用者の明示操作だけがクラウドへ送る | `minutesV2Pipeline.test.ts` |
+| S76-2 | **生成は開いている会議でも履歴の会議でも行え、進捗を出し、利用者が止められる**。入力は確定 segment(開いている会議はメモリ、履歴は `segments.jsonl`)、予定(`readNoteCalendarContext`、S74-6)、profile の用語。話者名簿は 1:1 なら相手レーンを自分以外の出席者1人に、名前は出席者名 → 題名の敬称付きの語 → 「相手」の順(推定印付き)。クラウドは全文1回の JSON schema 生成で議題を切れ目として返させ、全ターンをどれかの議題に入れる。端末内は窓ごとの抽出 → 隣接窓の結合 → 議題要約 → Next Action(約束・依頼の言い回しで決定的に候補化し、担当は発話の形で決め、モデルは作業名の言い換えだけ)→ 概要。途中結果は `minutes-work.json` に保存して再実行で再利用し、**時間上限で黙って欠落させない** | `minutesV2Pipeline.test.ts` + `minutesV2Core.test.ts` |
+| S76-3 | **生成結果はポップアップで校正してから保存する**。本文の編集、話者名の付け直し(本文と文字起こし全文の話者表示に反映)、語の一括置換。保存でフォルダ・`minutes.md`・カレンダー(S73-8 の `syncOpenNote` を1回)へ書く。保存しなければ何も書かない | `minutesV2Pipeline.test.ts` + 実機 |
+| S76-4 | **描画前の不変条件**: 内部話者 ID・システム文言を本文へ出さない、見出しは40字以内、同じ文を2回出さない(概要は本文の文を繰り返さない)、Next Action は将来の作業で担当は名簿の名前か未定、期限は原文にある日時の言い回しだけ、私語の議題は載せない | `minutesV2Core.test.ts` |
+| S76-5 | **品質は正解議事録との突き合わせで測る**(`scripts/minutes-eval.ts`、`src/shared/minutesV2/evaluate.ts`)。指標 Q1〜Q8 と合格線は MINUTES-REBUILD §4.2。正解・会議本文・出力は Git に入れず root の `/.local-diagnostics/`(または owner 指定の `/.local-audio-corpus/`)に置き、標準出力は数値と ID だけ | `minutesV2Pipeline.test.ts` |
+

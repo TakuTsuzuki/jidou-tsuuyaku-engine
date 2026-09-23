@@ -2870,3 +2870,20 @@ section[data-billing-section='tip']:focus { outline: none; }
 /* S73-7: 遡って残す会議の選択。件数が多くても設定画面を押し流さない */
 .calendar-backfill-list { max-height: 12rem; overflow-y: auto; margin: 0.5rem 0; padding-left: 0; list-style: none; }
 .calendar-backfill-list li { margin: 0.15rem 0; }
+
+/* S76: 詳細議事録 v2 のポップアップ(生成先の選択 → 生成中 → 校正) */
+.minutes-draft-review { width: min(960px, calc(100vw - 32px)); }
+.minutes-draft-note { margin: 0 0 12px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.minutes-draft-choices { display: grid; gap: 10px; }
+.minutes-draft-choice { display: grid; gap: 4px; padding: 14px 16px; border: 1px solid var(--control-border); border-radius: 12px; background: var(--surface); color: var(--text); text-align: left; font: inherit; cursor: pointer; }
+.minutes-draft-choice:hover:not(:disabled) { border-color: var(--accent); }
+.minutes-draft-choice:disabled { opacity: 0.55; cursor: default; }
+.minutes-draft-choice strong { font-size: 15px; }
+.minutes-draft-choice small { color: var(--muted); font-size: 12px; }
+.minutes-draft-progress { width: 100%; height: 8px; accent-color: var(--accent); }
+.minutes-draft-speakers { display: flex; flex-wrap: wrap; gap: 10px 16px; margin: 0 0 12px; padding: 0; border: 0; }
+.minutes-draft-speakers legend { margin-bottom: 6px; font-size: 13px; font-weight: 650; }
+.minutes-draft-speaker { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+.minutes-draft-speaker input, .minutes-draft-replace input { min-height: 34px; padding: 6px 9px; border: 1px solid var(--control-border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; }
+.minutes-draft-replace { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; gap: 8px; align-items: center; margin-bottom: 10px; }
+.minutes-draft-editor { width: 100%; min-height: min(56vh, 560px); padding: 12px; border: 1px solid var(--control-border); border-radius: 10px; background: var(--surface); color: var(--text); font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical; box-sizing: border-box; }

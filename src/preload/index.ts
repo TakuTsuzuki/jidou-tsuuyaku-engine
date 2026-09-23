@@ -16,6 +16,7 @@ import type {
   UiLanguage,
   WritableCalendar
 } from '@shared/types'
+import type { MinutesBackend, MinutesBackendOption, MinutesDraftResult, MinutesDraftSaveRequest, MinutesDraftSaveResult } from '@shared/minutesV2/types'
 import type { MinutesDetail } from '@shared/minutesDetail'
 import type { TranslationRetryResult } from '@shared/translationRetry'
 import type { ShortcutAction, ShortcutBinding, ShortcutSnapshot, ShortcutUpdateResult } from '@shared/shortcuts'
@@ -90,7 +91,6 @@ const api = {
   speakPtt: (action: 'tap' | 'hold-start' | 'hold-end'): Promise<void> =>
     ipcRenderer.invoke(IPC.R2M.SPEAK_PTT, action),
   speakLive: (on: boolean): Promise<void> => ipcRenderer.invoke(IPC.R2M.SPEAK_LIVE, on),
-  exportMinutes: () => ipcRenderer.invoke(IPC.R2M.MINUTES_EXPORT),
   /** S5-2: 発言ログだけを書き出す(LLM生成なし) */
   exportTranscript: () => ipcRenderer.invoke(IPC.R2M.TRANSCRIPT_EXPORT),
   /** S49: 指定粒度でリアルタイム議事録を先頭から即時再生成(保存はしない) */
@@ -116,8 +116,16 @@ const api = {
   /** S73-7: 連携前の会議を遡ってカレンダーへ残す */
   calendarBackfillCandidates: (): Promise<Array<{ stamp: string; title: string; startMs: number }>> =>
     ipcRenderer.invoke(IPC.R2M.CALENDAR_BACKFILL_CANDIDATES),
-  calendarSyncNote: (): Promise<Pick<MinutesExportResult, 'calendar' | 'calendarError'>> =>
-    ipcRenderer.invoke(IPC.R2M.CALENDAR_SYNC_NOTE),
+  calendarSyncNote: (stamp?: string): Promise<Pick<MinutesExportResult, 'calendar' | 'calendarError'>> =>
+    ipcRenderer.invoke(IPC.R2M.CALENDAR_SYNC_NOTE, stamp),
+  /** S76: 詳細議事録 v2(生成先の選択 → 生成 → 校正 → 保存) */
+  minutesDraftOptions: (stamp?: string): Promise<{ stamp: string | null; options: MinutesBackendOption[] }> =>
+    ipcRenderer.invoke(IPC.R2M.MINUTES_DRAFT_OPTIONS, stamp),
+  minutesDraftStart: (request: { stamp?: string; backend: MinutesBackend }): Promise<MinutesDraftResult> =>
+    ipcRenderer.invoke(IPC.R2M.MINUTES_DRAFT_START, request),
+  minutesDraftCancel: (): Promise<void> => ipcRenderer.invoke(IPC.R2M.MINUTES_DRAFT_CANCEL),
+  minutesDraftSave: (request: MinutesDraftSaveRequest): Promise<MinutesDraftSaveResult> =>
+    ipcRenderer.invoke(IPC.R2M.MINUTES_DRAFT_SAVE, request),
   calendarBackfill: (stamps: string[]): Promise<{ written: number; failed: number; message?: string }> =>
     ipcRenderer.invoke(IPC.R2M.CALENDAR_BACKFILL, stamps),
   /** S26: 会議履歴の一覧・閲覧・整理(フォルダ/リネーム/削除はmainのメタ+Trash経由) */
