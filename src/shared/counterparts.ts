@@ -2,6 +2,16 @@ export interface CalendarAttendee {
   name?: string
   email?: string
   isCurrentUser?: boolean
+  isOrganizer?: boolean
+}
+
+/**
+ * S74-7: 自分以外の出席者がちょうど 1 人なら、その人(1:1 会議で相手レーンを決め打ちする根拠)。
+ * 0 人・2 人以上・自分の判定が付かない場合は null(推定しない)。
+ */
+export function soleOtherAttendee(attendees: readonly CalendarAttendee[]): CalendarAttendee | null {
+  const others = attendees.filter((attendee) => !attendee.isCurrentUser)
+  return others.length === 1 ? others[0] : null
 }
 
 export interface Counterpart {

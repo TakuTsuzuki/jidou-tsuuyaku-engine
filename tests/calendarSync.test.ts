@@ -9,6 +9,7 @@ vi.mock('electron', () => ({
   safeStorage: { isEncryptionAvailable: () => false }
 }))
 
+import { soleOtherAttendee } from '../src/shared/counterparts'
 import {
   CalendarHelperError,
   deleteMeetingCalendarEvent,
@@ -125,6 +126,30 @@ describe('S73-1(v3) 予定の upsert(syncMeetingNoteToCalendar)', () => {
       ]
     }])
     expect(calls[0]).toEqual(['overlapping', { startMs: T0, endMs: T0 + 50 * MIN, excludeEventIds: [] }])
+  })
+
+  it('S74-7 自分側の判定: アカウントのメール・カレンダー名の主催者・Google カレンダー実体を自分側にし、会議室と重複を落とす', async () => {
+    const { run } = fakeRunner({
+      overlapping: { events: [{
+        eventId: 'g-1', title: 'MTG w 都築/川上さん', startMs: T0, endMs: T0 + 60 * MIN, calendar: '雑務', ownerEmail: 'taku@example.jp',
+        attendees: [
+          { name: '雑務', email: 'abc@group.calendar.google.com', isCurrentUser: false, isOrganizer: true, type: 'person' },
+          { name: '', email: 'Taku@example.jp', isCurrentUser: false, type: 'person' },
+          { name: '', email: 'kawakami@partner.co.jp', isCurrentUser: false, type: 'person' },
+          { name: '', email: 'kawakami@partner.co.jp', isCurrentUser: false, type: 'person' },
+          { name: '会議室A', email: 'room-a@resource.calendar.google.com', isCurrentUser: false, type: 'room' }
+        ]
+      }] }
+    })
+    const [event] = await listOverlappingEvents(run, { startMs: T0, endMs: T0 + 50 * MIN })
+    expect(event.attendees?.map(a => [a.email, a.isCurrentUser])).toEqual([
+      ['abc@group.calendar.google.com', true],
+      ['Taku@example.jp', true],
+      ['kawakami@partner.co.jp', false]
+    ])
+    expect(soleOtherAttendee(event.attendees ?? [])).toMatchObject({ email: 'kawakami@partner.co.jp' })
+    expect(soleOtherAttendee([{ email: 'a@x', isCurrentUser: false }, { email: 'b@x', isCurrentUser: false }])).toBeNull()
+    expect(soleOtherAttendee([{ email: 'me@x', isCurrentUser: true }])).toBeNull()
   })
 
   it('helper が予定 ID を返さなければ保存せず失敗にする', async () => {

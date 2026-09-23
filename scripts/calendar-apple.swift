@@ -18,7 +18,8 @@
 //   calendar-apple create-calendar stdin {"title":"自動通訳くん","colorHex":"#2AA7A0"} → {"calendarId":".."}
 //   calendar-apple overlapping   stdin {"startMs":..,"endMs":..,"excludeEventIds":[".."]}
 //     → {"events":[{"eventId":"..","title":"..","startMs":..,"endMs":..,"calendar":"..","allDay":false,
-//                    "notes":"..","attendees":[{"name":"..","email":"..","isCurrentUser":false}]}]}
+//                    "notes":"..","ownerEmail":"..","attendees":[{"name":"..","email":"..","isCurrentUser":false,
+//                                   "isOrganizer":false,"type":"person"}]}]}
 //   calendar-apple upsert        stdin {"eventId":".."|null,"calendarId":"..","title":"..","startMs":..,
 //                                       "endMs":..,"notes":"..","url":".."|null}
 //     → {"eventId":"..","calendar":"..","created":true}
@@ -233,17 +234,30 @@ func runOverlapping() {
       return !excludeIds.contains(id)
     }
     .map { event -> [String: Any] in
+      let organizerUrl = event.organizer?.url.absoluteString.lowercased()
       let attendees = (event.attendees ?? []).map { participant -> [String: Any] in
         let absolute = participant.url.absoluteString
         let email = absolute.lowercased().hasPrefix("mailto:")
           ? String(absolute.dropFirst(7)).removingPercentEncoding ?? String(absolute.dropFirst(7))
           : ""
+        let type: String
+        switch participant.participantType {
+        case .person: type = "person"
+        case .room: type = "room"
+        case .resource: type = "resource"
+        case .group: type = "group"
+        default: type = "unknown"
+        }
         return [
           "name": participant.name ?? "",
           "email": email,
-          "isCurrentUser": participant.isCurrentUser
+          "isCurrentUser": participant.isCurrentUser,
+          "isOrganizer": organizerUrl != nil && absolute.lowercased() == organizerUrl,
+          "type": type
         ]
       }
+      // Google/CalDAV のアカウント source は多くの場合アカウントのメールを題名に持つ(自分の判定に使う)
+      let sourceTitle = event.calendar.source?.title ?? ""
       return [
         "eventId": event.eventIdentifier ?? "",
         "title": event.title ?? "",
@@ -252,6 +266,7 @@ func runOverlapping() {
         "calendar": event.calendar.title,
         "allDay": event.isAllDay,
         "notes": event.notes ?? "",
+        "ownerEmail": sourceTitle.contains("@") ? sourceTitle : "",
         "attendees": attendees
       ]
     }

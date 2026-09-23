@@ -210,16 +210,35 @@ export function pickStartingEvent(
   return best?.event ?? null
 }
 
-function parseAttendees(value: unknown): CalendarAttendee[] {
+/**
+ * S74-7: 出席者の正規化。EventKit の isCurrentUser だけでは自分を取りこぼす(runlog §3 B9: Google の副カレンダーでは
+ * 主催者=カレンダー自身が名前「雑務」で入り isCurrentUser が立たない)。次を自分側(isCurrentUser)として扱う:
+ * アカウントのメール(ownerEmail)と一致 / 名前がその予定のカレンダー名と一致 / Google のカレンダー実体
+ * (`@group.calendar.google.com`)。会議室・設備(room/resource)は人ではないので落とし、同じメールは 1 人にまとめる。
+ */
+function parseAttendees(value: unknown, context: { calendar: string; ownerEmail: string }): CalendarAttendee[] {
   if (!Array.isArray(value)) return []
+  const lower = (text: string | undefined): string => text?.trim().toLocaleLowerCase() ?? ''
+  const seen = new Set<string>()
   return value.flatMap((item) => {
     if (typeof item !== 'object' || item === null) return []
     const record = item as Record<string, unknown>
     if (typeof record.name !== 'string' && typeof record.email !== 'string') return []
+    if (record.type === 'room' || record.type === 'resource') return []
+    const name = typeof record.name === 'string' ? record.name : undefined
+    const email = typeof record.email === 'string' ? record.email : undefined
+    const key = lower(email)
+    if (key && seen.has(key)) return []
+    if (key) seen.add(key)
+    const isSelf = record.isCurrentUser === true ||
+      (key !== '' && key === lower(context.ownerEmail)) ||
+      (lower(name) !== '' && lower(name) === lower(context.calendar)) ||
+      key.endsWith('@group.calendar.google.com')
     return [{
-      ...(typeof record.name === 'string' ? { name: record.name } : {}),
-      ...(typeof record.email === 'string' ? { email: record.email } : {}),
-      isCurrentUser: record.isCurrentUser === true
+      ...(name !== undefined ? { name } : {}),
+      ...(email !== undefined ? { email } : {}),
+      isCurrentUser: isSelf,
+      ...(record.isOrganizer === true ? { isOrganizer: true } : {})
     }]
   })
 }
@@ -239,7 +258,10 @@ function parseOverlapping(value: unknown): OverlappingCalendarEvent[] {
       calendar: typeof record.calendar === 'string' ? record.calendar : '',
       allDay: record.allDay === true,
       ...(typeof record.notes === 'string' && record.notes.trim() ? { notes: record.notes } : {}),
-      attendees: parseAttendees(record.attendees)
+      attendees: parseAttendees(record.attendees, {
+        calendar: typeof record.calendar === 'string' ? record.calendar : '',
+        ownerEmail: typeof record.ownerEmail === 'string' ? record.ownerEmail : ''
+      })
     })
   }
   return events
