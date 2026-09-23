@@ -10,6 +10,10 @@
 // プロトコル(1 コマンド = 1 プロセス。JSON は stdin 1 本、stdout 1 行):
 //   calendar-apple status
 //     → {"authorization":"fullAccess"|"writeOnly"|"denied"|"restricted"|"notDetermined"}
+//   calendar-apple request-contacts-access
+//     → {"granted":true,"authorization":"authorized"}  (S74-8: 出席者の表示名をメールから引くため。notDetermined ならダイアログ)
+//   calendar-apple contact-names stdin {"emails":[".."]}
+//     → {"authorization":"authorized"|..,"names":{"a@example.com":"川上 太郎"}}  (許可が無ければ names は空。ダイアログは出さない)
 //   calendar-apple request-access
 //     → {"granted":true,"authorization":"fullAccess"}  (notDetermined なら OS の許可ダイアログを出す)
 //   calendar-apple calendars
@@ -28,6 +32,7 @@
 //   失敗: stdout {"error":"<code>","message":".."} + exit 1。code は
 //     access_denied / invalid_input / calendar_unavailable / save_failed / not_found
 
+import Contacts
 import EventKit
 import Foundation
 import CoreGraphics
@@ -191,6 +196,52 @@ func runStatus() {
   emitLine(["authorization": authorizationLabel(EKEventStore.authorizationStatus(for: .event))])
 }
 
+func contactsAuthorizationLabel(_ status: CNAuthorizationStatus) -> String {
+  switch status {
+  case .authorized: return "authorized"
+  case .denied: return "denied"
+  case .restricted: return "restricted"
+  case .notDetermined: return "notDetermined"
+  @unknown default: return "unknown"
+  }
+}
+
+let contactStore = CNContactStore()
+
+func runRequestContactsAccess() {
+  let status = CNContactStore.authorizationStatus(for: .contacts)
+  if status == .notDetermined {
+    var done = false
+    contactStore.requestAccess(for: .contacts) { _, _ in done = true }
+    while !done { RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.1)) }
+  }
+  let after = CNContactStore.authorizationStatus(for: .contacts)
+  emitLine(["granted": after == .authorized, "authorization": contactsAuthorizationLabel(after)])
+}
+
+/// 読むだけ。メール完全一致(大文字小文字無視)の連絡先の氏名を返す。見つからないメールは返さない
+func runContactNames() {
+  let input = readInput()
+  let emails = (input["emails"] as? [String] ?? []).prefix(200)
+  let status = CNContactStore.authorizationStatus(for: .contacts)
+  guard status == .authorized else {
+    emitLine(["authorization": contactsAuthorizationLabel(status), "names": [String: String]()])
+    return
+  }
+  let keys: [CNKeyDescriptor] = [CNContactFormatter.descriptorForRequiredKeys(for: .fullName)]
+  var names: [String: String] = [:]
+  for email in emails {
+    let trimmed = email.trimmingCharacters(in: .whitespaces)
+    if trimmed.isEmpty { continue }
+    let predicate = CNContact.predicateForContacts(matchingEmailAddress: trimmed)
+    guard let contact = (try? contactStore.unifiedContacts(matching: predicate, keysToFetch: keys))?.first,
+          let name = CNContactFormatter.string(from: contact, style: .fullName),
+          !name.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
+    names[trimmed.lowercased()] = name
+  }
+  emitLine(["authorization": contactsAuthorizationLabel(status), "names": names])
+}
+
 func runRequestAccess() {
   let status = EKEventStore.authorizationStatus(for: .event)
   if status == .notDetermined {
@@ -253,7 +304,8 @@ func runOverlapping() {
           "email": email,
           "isCurrentUser": participant.isCurrentUser,
           "isOrganizer": organizerUrl != nil && absolute.lowercased() == organizerUrl,
-          "type": type
+          "type": type,
+          "status": participant.participantStatus == .declined ? "declined" : participant.participantStatus == .accepted ? "accepted" : "other"
         ]
       }
       // Google/CalDAV のアカウント source は多くの場合アカウントのメールを題名に持つ(自分の判定に使う)
@@ -349,6 +401,8 @@ _ = calendarAppleBehaviorMarker
 switch command {
 case "status": runStatus()
 case "request-access": runRequestAccess()
+case "request-contacts-access": runRequestContactsAccess()
+case "contact-names": runContactNames()
 case "calendars": runCalendars()
 case "create-calendar": runCreateCalendar()
 case "overlapping": runOverlapping()

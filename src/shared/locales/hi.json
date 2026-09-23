@@ -963,5 +963,8 @@
   "Keep in Calendar too": "कैलेंडर में भी रखें",
   "Writing to Calendar…": "कैलेंडर में लिखा जा रहा है…",
   "Kept the detailed minutes in your calendar event.": "विस्तृत कार्यवृत्त कैलेंडर इवेंट में रखा गया।",
-  "access is not allowed": "पहुँच की अनुमति नहीं है"
+  "access is not allowed": "पहुँच की अनुमति नहीं है",
+  "Your event is starting: {title}": "आपका इवेंट शुरू हो रहा है: {title}",
+  "Take minutes for this meeting?": "क्या इस बैठक का कार्यवृत्त लें?",
+  "Take minutes": "कार्यवृत्त लें"
 }

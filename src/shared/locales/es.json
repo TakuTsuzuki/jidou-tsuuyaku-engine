@@ -963,5 +963,8 @@
   "Keep in Calendar too": "Guardar también en Calendario",
   "Writing to Calendar…": "Escribiendo en Calendario…",
   "Kept the detailed minutes in your calendar event.": "Se guardó el acta detallada en el evento del calendario.",
-  "access is not allowed": "el acceso no está permitido"
+  "access is not allowed": "el acceso no está permitido",
+  "Your event is starting: {title}": "Tu evento está empezando: {title}",
+  "Take minutes for this meeting?": "¿Tomar el acta de esta reunión?",
+  "Take minutes": "Tomar acta"
 }

@@ -963,5 +963,8 @@
   "Keep in Calendar too": "Lưu cả vào Lịch",
   "Writing to Calendar…": "Đang ghi vào Lịch…",
   "Kept the detailed minutes in your calendar event.": "Đã lưu biên bản chi tiết vào sự kiện lịch.",
-  "access is not allowed": "không được phép truy cập"
+  "access is not allowed": "không được phép truy cập",
+  "Your event is starting: {title}": "Sự kiện của bạn đang bắt đầu: {title}",
+  "Take minutes for this meeting?": "Ghi biên bản cho cuộc họp này?",
+  "Take minutes": "Ghi biên bản"
 }

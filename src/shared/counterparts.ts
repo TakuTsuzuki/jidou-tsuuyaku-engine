@@ -3,6 +3,10 @@ export interface CalendarAttendee {
   email?: string
   isCurrentUser?: boolean
   isOrganizer?: boolean
+  /** S74-8: 表示名を連絡先から補ったとき */
+  nameFrom?: 'contacts'
+  /** S75: この出席者が辞退している(自分が辞退した予定には議事録の問いを出さない) */
+  declined?: boolean
 }
 
 /**

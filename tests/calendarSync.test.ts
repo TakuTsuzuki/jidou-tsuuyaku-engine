@@ -152,6 +152,19 @@ describe('S73-1(v3) 予定の upsert(syncMeetingNoteToCalendar)', () => {
     expect(soleOtherAttendee([{ email: 'me@x', isCurrentUser: true }])).toBeNull()
   })
 
+  it('S74-8 表示名が空の出席者は連絡先のメール一致で補い、許可なし・失敗なら元のまま', async () => {
+    const events = { events: [{ eventId: 'e', title: 'MTG w 川上さん', startMs: T0, endMs: T0 + 60 * MIN, calendar: 'Work',
+      attendees: [{ name: '', email: 'Kawakami@Partner.co.jp', isCurrentUser: false }, { name: 'Alice', email: 'alice@example.com', isCurrentUser: false }] }] }
+    const ok = fakeRunner({ overlapping: events, 'contact-names': { authorization: 'authorized', names: { 'kawakami@partner.co.jp': '川上 太郎' } } })
+    const [event] = await listOverlappingEvents(ok.run, { startMs: T0, endMs: T0 + MIN })
+    expect(event.attendees?.map(a => [a.name, a.nameFrom])).toEqual([['川上 太郎', 'contacts'], ['Alice', undefined]])
+    expect(ok.calls[1]).toEqual(['contact-names', { emails: ['kawakami@partner.co.jp'] }])
+    const denied = fakeRunner({ overlapping: events, 'contact-names': { authorization: 'denied', names: {} } })
+    expect((await listOverlappingEvents(denied.run, { startMs: T0, endMs: T0 + MIN }))[0].attendees?.[0].name).toBe('')
+    const broken = fakeRunner({ overlapping: events, 'contact-names': new Error('helper crashed') })
+    expect((await listOverlappingEvents(broken.run, { startMs: T0, endMs: T0 + MIN }))[0].attendees?.[0].name).toBe('')
+  })
+
   it('helper が予定 ID を返さなければ保存せず失敗にする', async () => {
     const { run } = fakeRunner({ upsert: { created: true } })
     const d = deps(run)

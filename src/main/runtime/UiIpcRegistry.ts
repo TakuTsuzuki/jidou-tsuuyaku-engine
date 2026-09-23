@@ -1,7 +1,7 @@
 import type { MeetingIdleState } from '@shared/meetingIdle'
 import { openExternalUrl } from '../externalOpen'
 import { activityBounds } from '@shared/meetingActivity'
-import { app, BrowserWindow, dialog, nativeImage, nativeTheme, screen } from 'electron'
+import { app, BrowserWindow, dialog, nativeImage, nativeTheme, Notification, screen } from 'electron'
 import { join } from 'node:path'
 import { readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
@@ -50,7 +50,9 @@ import {
 import { noteIsDeleted } from '../noteQueue'
 import { attachTextContextMenu, showHeaderMenu, showPaneMenu } from '../headerMenu'
 import { migrateMeetingTitles } from '../autoTitleMigration'
-import { createCalendarHelperRunner, listCalendars, requestCalendarAccess } from '../calendarSync'
+import { createCalendarHelperRunner, listCalendars, listOverlappingEvents, requestCalendarAccess, requestContactsAccess } from '../calendarSync'
+import { MeetingStartPrompt } from '../meetingStartPrompt'
+import { CALENDAR_TITLE } from '@shared/calendarEntry'
 import {
   confirmMinutes,
   defaultMinutesSync,
@@ -161,6 +163,7 @@ let activityWindow: BrowserWindow | null = null
 let currentShowMeetingIndicator = true
 let readMeetingIdleState: () => MeetingIdleState = () => null
 let meetingShortcut: MeetingShortcutToggle | null = null
+let meetingStartPrompt: MeetingStartPrompt | null = null
 let shortcuts: ShortcutController | null = null
 let currentScreenShareProtection = true
 
@@ -737,6 +740,35 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
   meetingShortcut = new MeetingShortcutToggle(
     () => listen.getStatus().listening || meetingRuntime.hasPendingCleanup(), startListening, stopListening
   )
+  // S75: 予定の開始時に「議事録を取りますか?」。連携 ON のときだけ。押したら会議(議事録)を始める
+  meetingStartPrompt?.stop()
+  let meetingNotification: Notification | null = null
+  meetingStartPrompt = new MeetingStartPrompt({
+    enabled: () => loadSettings({ deferOpenAiCredential: true }).calendarSync,
+    listening: () => listen.getStatus().listening || meetingRuntime.hasPendingCleanup(),
+    listEvents: window => listOverlappingEvents(createCalendarHelperRunner(), window),
+    ownCalendarTitles: () => [CALENDAR_TITLE],
+    now: () => Date.now(),
+    startMinutes: () => startListening(),
+    ask: (event, accept) => {
+      if (!Notification.isSupported()) return
+      const language = currentUiLanguage()
+      const acceptAndShow = (): void => {
+        if (cockpit && !cockpit.isDestroyed()) { cockpit.show(); cockpit.focus() }
+        accept()
+      }
+      meetingNotification = new Notification({
+        title: uiText(language, '予定の時間です: {title}', 'Your event is starting: {title}', { title: event.title }),
+        body: uiText(language, '議事録を取りますか?', 'Take minutes for this meeting?'),
+        actions: [{ type: 'button', text: uiText(language, '議事録を取る', 'Take minutes') }],
+        closeButtonText: uiText(language, '今はしない', 'Not now')
+      })
+      meetingNotification.on('action', acceptAndShow)
+      meetingNotification.on('click', acceptAndShow)
+      meetingNotification.show()
+    }
+  })
+  meetingStartPrompt.start()
   // AP-94: 停止のcleanupが保留中(hasPendingCleanup)の「再開/開始」は meeting-cleanup-pending で
   // 拒否されるだけだった。ショートカット(MeetingShortcutToggle)と同じく停止の再試行へ振る。
   ipcMain.handle(IPC.R2M.LISTEN_START, () =>
@@ -1015,7 +1047,11 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
   // S73: 許可要求は設定 ON の操作に紐づく(停止時に初めてダイアログを出さない)
   ipcMain.handle(IPC.R2M.CALENDAR_REQUEST_ACCESS, async () => {
     try {
-      return await requestCalendarAccess(createCalendarHelperRunner())
+      const run = createCalendarHelperRunner()
+      const access = await requestCalendarAccess(run)
+      // S74-8: 同じ操作で連絡先も求める(出席者の表示名をメールから引く)。拒否でも連携は ON のまま
+      if (access.granted) await requestContactsAccess(run)
+      return access
     } catch (error) {
       console.warn(`[calendar] access request failed: ${(error as Error).message}`)
       return { granted: false, authorization: 'unknown' }

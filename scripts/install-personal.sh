@@ -22,7 +22,7 @@ if pgrep -f "$dest/Contents/MacOS/" >/dev/null; then
 fi
 # 導入前に、ビルドの現物が日常利用に要る entitlement を持つことを確かめる(AP-26 / AP-106)
 entitlements="$(codesign -d --entitlements - "$app" 2>/dev/null)"
-for key in com.apple.security.device.audio-input com.apple.security.personal-information.calendars; do
+for key in com.apple.security.device.audio-input com.apple.security.personal-information.calendars com.apple.security.personal-information.addressbook; do
   grep -q "$key" <<<"$entitlements" || { echo "NG: $app に $key がありません" >&2; exit 1; }
 done
 

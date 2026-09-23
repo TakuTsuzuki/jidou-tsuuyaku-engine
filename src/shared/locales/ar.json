@@ -963,5 +963,8 @@
   "Keep in Calendar too": "احتفظ به في التقويم أيضًا",
   "Writing to Calendar…": "جارٍ الكتابة في التقويم…",
   "Kept the detailed minutes in your calendar event.": "تم حفظ المحضر المفصل في حدث التقويم.",
-  "access is not allowed": "الوصول غير مسموح"
+  "access is not allowed": "الوصول غير مسموح",
+  "Your event is starting: {title}": "يبدأ حدثك الآن: {title}",
+  "Take minutes for this meeting?": "هل تريد تدوين محضر لهذا الاجتماع؟",
+  "Take minutes": "دوّن المحضر"
 }

@@ -122,6 +122,44 @@ export async function requestCalendarAccess(run: CalendarHelperRunner): Promise<
   return { granted: result.granted === true, authorization: asAuthorization(result.authorization) }
 }
 
+/**
+ * S74-8: 連絡先の許可。カレンダー連携を ON にする操作(と「カレンダーにも残す」)に紐づけて一緒に求める。
+ * 拒否されても連携は動く(名前が空の出席者はメールのまま)。
+ */
+export async function requestContactsAccess(run: CalendarHelperRunner): Promise<{ granted: boolean; authorization: string }> {
+  try {
+    const result = await run('request-contacts-access')
+    return { granted: result.granted === true, authorization: String(result.authorization ?? 'unknown') }
+  } catch {
+    return { granted: false, authorization: 'unknown' }
+  }
+}
+
+/**
+ * S74-8: 表示名が空の出席者を、連絡先のメール完全一致で補う(owner 2026-09-23「メールアドレスで照合したらいい」)。
+ * 読むだけ。許可が無い・helper 失敗・一致なしなら元のまま(名前はメールのまま)。
+ */
+export async function fillAttendeeNames(run: CalendarHelperRunner, events: OverlappingCalendarEvent[]): Promise<OverlappingCalendarEvent[]> {
+  const emails = [...new Set(events.flatMap(event => (event.attendees ?? [])
+    .filter(attendee => !attendee.name?.trim() && attendee.email?.trim())
+    .map(attendee => attendee.email!.trim().toLocaleLowerCase())))]
+  if (emails.length === 0) return events
+  let names: Record<string, unknown> = {}
+  try {
+    const result = await run('contact-names', { emails })
+    if (typeof result.names === 'object' && result.names !== null) names = result.names as Record<string, unknown>
+  } catch {
+    return events
+  }
+  return events.map(event => ({
+    ...event,
+    attendees: (event.attendees ?? []).map(attendee => {
+      const found = attendee.email ? names[attendee.email.trim().toLocaleLowerCase()] : undefined
+      return !attendee.name?.trim() && typeof found === 'string' && found.trim() ? { ...attendee, name: found, nameFrom: 'contacts' as const } : attendee
+    })
+  }))
+}
+
 const CALENDAR_SOURCE_TYPES = new Set<CalendarSourceType>([
   'local', 'calDAV', 'exchange', 'mobileMe', 'subscribed', 'birthdays', 'other'
 ])
@@ -238,7 +276,8 @@ function parseAttendees(value: unknown, context: { calendar: string; ownerEmail:
       ...(name !== undefined ? { name } : {}),
       ...(email !== undefined ? { email } : {}),
       isCurrentUser: isSelf,
-      ...(record.isOrganizer === true ? { isOrganizer: true } : {})
+      ...(record.isOrganizer === true ? { isOrganizer: true } : {}),
+      ...(record.status === 'declined' ? { declined: true } : {})
     }]
   })
 }
@@ -278,7 +317,7 @@ export async function listOverlappingEvents(
     endMs: Math.max(window.endMs, window.startMs + 1),
     excludeEventIds
   })
-  return parseOverlapping(found.events)
+  return fillAttendeeNames(run, parseOverlapping(found.events))
 }
 
 /**

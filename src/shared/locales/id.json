@@ -963,5 +963,8 @@
   "Keep in Calendar too": "Simpan juga di Kalender",
   "Writing to Calendar…": "Menulis ke Kalender…",
   "Kept the detailed minutes in your calendar event.": "Notulen terperinci disimpan di acara kalender.",
-  "access is not allowed": "akses tidak diizinkan"
+  "access is not allowed": "akses tidak diizinkan",
+  "Your event is starting: {title}": "Acara Anda dimulai: {title}",
+  "Take minutes for this meeting?": "Buat notulen untuk rapat ini?",
+  "Take minutes": "Buat notulen"
 }

@@ -34,6 +34,7 @@ entitlements=$(codesign -d --entitlements - --xml "$app" 2>/dev/null | plutil -p
 for key in \
   com.apple.security.device.audio-input \
   com.apple.security.personal-information.calendars \
+  com.apple.security.personal-information.addressbook \
   com.apple.security.cs.allow-jit \
   com.apple.security.cs.allow-unsigned-executable-memory \
   com.apple.security.cs.disable-library-validation

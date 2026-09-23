@@ -963,5 +963,8 @@
   "Keep in Calendar too": "也保留到日历",
   "Writing to Calendar…": "正在写入日历…",
   "Kept the detailed minutes in your calendar event.": "已将详细会议纪要保留到日历日程。",
-  "access is not allowed": "未获得访问权限"
+  "access is not allowed": "未获得访问权限",
+  "Your event is starting: {title}": "日程即将开始:{title}",
+  "Take minutes for this meeting?": "要记录会议纪要吗?",
+  "Take minutes": "记录纪要"
 }

@@ -1036,7 +1036,8 @@ edition差は無い(PRINCIPLES CORE-1)。UI配線は[T142](briefs/T142-pair-rout
 | S74-4 | **deep link の受理境界**: `jido://note/<meetingId>` と loopback `GET /note/<meetingId>` は UUID だけを受理し、対応する会議履歴を開く。loopback は `127.0.0.1` の固定ポートで内容を返さず `jido://` への meta refresh だけを返し、GET 以外・loopback 以外の Host・不正 path は 404。カレンダーのメモ先頭に `jido://`・loopback・`file://` の 3 本を置き、URL 欄は `jido://`とする。ポート使用中でもアプリ起動は継続する | `noteLink.test.ts` + `noteOpener.test.ts` + `calendarEntry.test.ts` |
 | S74-5(v3) | **Commercial は owner 2026-09-21 の暫定で議事録スタジオを月額パワーアップに含め、有料 plan から単一の entitlement を導く**。**Personal edition は常に使える**(owner 2026-09-23「パーソナル版でも使えるように」。Personal は所有者本人の BYOK 版で課金経路を持たず(P-09)、端末内の支払い事実 `monthlyActive` は server から供給されないため、v2 の「Personal は `monthlyActive`」では確定に到達できなかった)。閲覧モードの「確定」だけが入口で、未課金の Commercial はパワーアップ導線を開く。表示状態は `confirmedAt` と `linkedEvent` から単一 selector で導出する。前提(CORE-0b): 確定は端末内機能であり無償利用の損失は有界なため、main に別の課金判定を複製しない | `entitlements.test.ts` + `minutesStudioEntitlement.test.tsx` + `t146EntitlementAudit.test.tsx` + `minutesLinkage.test.ts` |
 | S74-6 | **議事録生成時にノートの予定を読むだけで取り出す**(`readNoteCalendarContext`)。題名・メモ欄(`notes`、helper `overlapping` が返す)・出席者(名前・メール・自分か)。開始時の候補 `candidateEventId` を優先し、無ければ時間帯の重なりが最大の非終日予定。自分が書いた予定は除く。連携 ON 前に録った会議でも許可(fullAccess)があれば読め、許可が無ければ null でダイアログを出さない。既存の予定は書き換えない | `calendarBackfill.test.ts` + `calendarSync.test.ts` |
-| S74-7 | **出席者の自分側判定と 1:1 の相手**。EventKit の `isCurrentUser` に加え、アカウントのメール(helper `ownerEmail`=source 題名がメールのとき)と一致・名前がその予定のカレンダー名と一致(Google 副カレンダーの主催者=runlog §3 B9)・`@group.calendar.google.com` を自分側とする。会議室・設備(`type` room/resource)は落とし、同じメールは 1 人にまとめる。`soleOtherAttendee` は自分以外がちょうど 1 人のときだけその人を返し、それ以外は推定しない。attendee の表示名が空(メールのみ)の補完(題名・連絡先)は [OPEN](連絡先は別許可) | `calendarSync.test.ts` |
+| S74-7 | **出席者の自分側判定と 1:1 の相手**。EventKit の `isCurrentUser` に加え、アカウントのメール(helper `ownerEmail`=source 題名がメールのとき)と一致・名前がその予定のカレンダー名と一致(Google 副カレンダーの主催者=runlog §3 B9)・`@group.calendar.google.com` を自分側とする。会議室・設備(`type` room/resource)は落とし、同じメールは 1 人にまとめる。`soleOtherAttendee` は自分以外がちょうど 1 人のときだけその人を返し、それ以外は推定しない。表示名が空の補完は S74-8 | `calendarSync.test.ts` |
+| S74-8 | **表示名が空の出席者を連絡先のメール完全一致で補う**(owner 2026-09-23「連絡先を使ってよい。わからなければメールで照合」)。helper `contact-names`(読むだけ、CNContactStore)で氏名を引き、`nameFrom: contacts` を付ける。許可はカレンダー連携を ON にする操作(`calendar:request-access`)でカレンダーの許可に続けて求める(`request-contacts-access`)。拒否・helper 失敗・一致なしは元のまま(メールで扱う)で、連携は止めない。配布物は `personal-information.addressbook` entitlement と `NSContactsUsageDescription` を持ち、`verify-entitlements` / `install-personal.sh` が現物を検査する | `calendarSync.test.ts` + `packaging.test.ts` |
 
 ---
 
@@ -1046,3 +1047,12 @@ edition差は無い(PRINCIPLES CORE-1)。UI配線は[T142](briefs/T142-pair-rout
 - [ANTIPATTERNS.md](ANTIPATTERNS.md) — 症状から引く事故ログ
 - [REQUIREMENTS.md](REQUIREMENTS.md) — engine要求と受け入れ検証の唯一の正
 - [archive/SPECS-retired.md](archive/SPECS-retired.md) — 廃止された仕様
+
+## S75 予定の開始時に議事録を取るか聞く
+
+前提(CORE-0b): owner 2026-09-23。実地で録音開始が会議開始から約 25 分遅れ、冒頭が残らなかった。問いは「録音しますか」ではなく「議事録を取りますか?」(録音の保存 S47 とは別の操作)。
+
+| ID | 仕様 | テスト |
+|---|---|---|
+| S75-1 | **カレンダー連携 ON のとき、1 分ごとに開始の 1 分前〜10 分後の予定を読み、会議らしい予定で macOS 通知「予定の時間です: 題名 / 議事録を取りますか?」を出す**。会議らしい = 終日でない・自分以外の出席者がいる(辞退者を除く)か題名/メモに会議 URL(Zoom/Meet/Teams/Webex ほか)がある・自分が辞退していない・アプリ自身のカレンダーでない。複数なら開始が今に最も近い 1 件。同じ予定(ID+開始時刻)には一度だけ聞く。録音中・停止処理中は聞かない | `meetingStartPrompt.test.ts` |
+| S75-2 | **通知の「議事録を取る」(または通知本体のクリック)でコクピットを前面に出し、会議を開始する**(`LISTEN_START` と同じ `startListening`)。押した時点で既に録音中なら何もしない。予定の取得失敗(許可なし・helper 失敗)は黙って次回へ持ち越し、会議を妨げない | `meetingStartPrompt.test.ts` + 実機 |

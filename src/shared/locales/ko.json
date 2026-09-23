@@ -963,5 +963,8 @@
   "Keep in Calendar too": "캘린더에도 남기기",
   "Writing to Calendar…": "캘린더에 기록하는 중…",
   "Kept the detailed minutes in your calendar event.": "상세 회의록을 캘린더 일정에 남겼습니다.",
-  "access is not allowed": "접근이 허용되지 않았습니다"
+  "access is not allowed": "접근이 허용되지 않았습니다",
+  "Your event is starting: {title}": "일정이 시작됩니다: {title}",
+  "Take minutes for this meeting?": "이 회의의 회의록을 작성할까요?",
+  "Take minutes": "회의록 작성"
 }

@@ -963,5 +963,8 @@
   "Keep in Calendar too": "Auch im Kalender behalten",
   "Writing to Calendar…": "Wird in den Kalender geschrieben…",
   "Kept the detailed minutes in your calendar event.": "Das ausführliche Protokoll wurde im Kalendertermin gespeichert.",
-  "access is not allowed": "der Zugriff ist nicht erlaubt"
+  "access is not allowed": "der Zugriff ist nicht erlaubt",
+  "Your event is starting: {title}": "Ihr Termin beginnt: {title}",
+  "Take minutes for this meeting?": "Protokoll für diese Besprechung führen?",
+  "Take minutes": "Protokoll führen"
 }
