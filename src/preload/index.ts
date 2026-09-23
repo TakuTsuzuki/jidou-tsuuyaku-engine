@@ -267,10 +267,14 @@ const activityApi = {
   getIdleState: (): Promise<import('@shared/meetingIdle').MeetingIdleState> => ipcRenderer.invoke(IPC.R2M.MEETING_IDLE_GET),
   respondToIdleWarning: (id: number, action: 'continue' | 'stop'): Promise<void> =>
     ipcRenderer.invoke(IPC.R2M.MEETING_IDLE_RESPOND, { id, action }),
+  getActivityState: (): Promise<import('@shared/meetingActivity').MeetingActivityState | null> =>
+    ipcRenderer.invoke(IPC.R2M.MEETING_ACTIVITY_GET),
+  stopMeeting: (): Promise<void> => ipcRenderer.invoke(IPC.R2M.MEETING_ACTIVITY_STOP),
   getUiLanguage: captionApi.getUiLanguage,
   captionOpenMain: captionApi.captionOpenMain,
   on: (channel: string, listener: (...args: unknown[]) => void) => {
-    if (channel !== IPC.M2R.UI_LANGUAGE_CHANGED && channel !== IPC.M2R.MEETING_IDLE_STATE) {
+    if (channel !== IPC.M2R.UI_LANGUAGE_CHANGED && channel !== IPC.M2R.MEETING_IDLE_STATE &&
+      channel !== IPC.M2R.MEETING_ACTIVITY_STATE) {
       throw new Error('unknown activity channel')
     }
     const wrapped = (_event: Electron.IpcRendererEvent, ...args: unknown[]): void => listener(...args)

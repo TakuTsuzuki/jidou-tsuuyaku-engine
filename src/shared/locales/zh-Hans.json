@@ -952,5 +952,13 @@
   "Confirmed": "已确定",
   "Not confirmed": "未确定",
   "Calendar writing is off. Turn it on in Settings to keep an event.": "日历写入已关闭。在设置中开启后可保留日程。",
-  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "会议纪要工作室：把纪要确定到日历，并保存往来方的术语表。开的会越多越好用。"
+  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "会议纪要工作室：把纪要确定到日历，并保存往来方的术语表。开的会越多越好用。",
+  "Meeting in progress — open main window": "会议进行中 — 打开主窗口",
+  "Meeting in progress": "会议进行中",
+  "In meeting": "会议中",
+  "Could not stop. Click to retry": "无法结束。点击重试",
+  "Retry ending the meeting": "重试结束会议",
+  "End meeting": "结束会议",
+  "End": "结束",
+  "The meeting seems to have ended and a different conversation is being captured.": "会议似乎已经结束，正在记录的是另一段对话。"
 }

@@ -32,6 +32,7 @@ export type LlmLane =
   | 'live-minutes' // 会議中のリアルタイム議事録
   | 'minutes' // 書き出し時の確定議事録
   | 'distill' // 会議後のプロファイル蒸留
+  | 'meeting-end' // S60-10 会議終了の判定(処理モードによらず端末内)
 
 /**
  * Edition-neutral injection point for a billed cloud LLM. The provider owns
@@ -125,12 +126,22 @@ export function fmReasonMessage(reason: string | undefined): string {
   }
 }
 
+/** S60-10: on-device only, whatever the processing mode; no provider message side effects. */
+export async function getOnDeviceLlm(lane: LlmLane): Promise<Llm | null> {
+  const probe = await probeAppleFm(config.appleFm)
+  return probe.available ? appleFmLlm(lane) : null
+}
+
 async function detectAppleFm(lane: LlmLane): Promise<Llm | null> {
   const probe = await probeAppleFm(config.appleFm)
   if (!probe.available) {
     localLlmUnavailable = fmReasonMessage(probe.reason)
     return null
   }
+  return appleFmLlm(lane)
+}
+
+function appleFmLlm(lane: LlmLane): Llm {
   // S30-15/S33-2: レーン専用プロセス(取得は単一マネージャ経由)。生成は遅延なので、
   // 使われないレーンは何も起動しない
   return {

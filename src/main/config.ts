@@ -32,6 +32,13 @@ export const config = {
     quietMs: 5 * 60_000,
     warningMs: 3 * 60_000
   },
+  // S60-10: on-device end-of-meeting check. It only opens the S60-7 warning above.
+  meetingTopic: {
+    intervalMs: 10 * 60_000,
+    windowMs: 10 * 60_000,
+    minChars: 200,
+    maxSectionChars: 2_000
+  },
   /** S6: 通訳AI音声注入口。JIDO_VIRTUAL_MICはE2E/実験用の最優先候補。 */
   virtualMic: {
     candidates: virtualMicOverride

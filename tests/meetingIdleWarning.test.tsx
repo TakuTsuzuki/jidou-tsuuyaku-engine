@@ -5,7 +5,7 @@ import { IPC } from '@shared/ipc'
 import type { MeetingIdleState } from '@shared/meetingIdle'
 import { MeetingActivityBar } from '../src/renderer/src/components/MeetingActivityBar'
 
-const warning: MeetingIdleState = { kind: 'warning', id: 7, remainingSeconds: 180 }
+const warning: MeetingIdleState = { kind: 'warning', id: 7, remainingSeconds: 180, reason: 'quiet' }
 afterEach(() => { window.meetingActivity = undefined })
 
 function fixture(initial: MeetingIdleState | Promise<MeetingIdleState> = warning) {
@@ -20,8 +20,10 @@ function fixture(initial: MeetingIdleState | Promise<MeetingIdleState> = warning
       return initial
     },
     respondToIdleWarning: respond,
+    getActivityState: async () => null, stopMeeting: async () => {},
     on: (channel, callback) => {
-      if (channel === IPC.M2R.MEETING_IDLE_STATE) listener = callback
+      if (channel !== IPC.M2R.MEETING_IDLE_STATE) return () => {}
+      listener = callback as (state: MeetingIdleState) => void
       return off
     }
   }
@@ -34,14 +36,14 @@ it('S60-7 shows the main countdown without announcing every second and continues
   await screen.findByRole('alertdialog', { name: '自動通訳くん 入力を終了しますか？' })
   expect(screen.getByRole('timer')).toHaveTextContent('あと 3:00 で入力を終了します。')
   expect(screen.getByRole('timer')).toHaveAttribute('aria-live', 'off')
-  ui.publish({ kind: 'warning', id: 7, remainingSeconds: 119 })
+  ui.publish({ kind: 'warning', id: 7, remainingSeconds: 119, reason: 'quiet' })
   expect(screen.getByRole('timer')).toHaveTextContent('あと 1:59 で入力を終了します。')
   fireEvent.click(screen.getByRole('button', { name: '続ける' }))
   await waitFor(() => expect(ui.respond).toHaveBeenCalledWith(7, 'continue'))
   expect(screen.getByRole('alertdialog')).toBeVisible()
   ui.publish(null)
   expect(screen.queryByRole('alertdialog')).toBeNull()
-  expect(screen.getByRole('button', { name: '議事録中 — 本体を開く' })).toBeVisible()
+  expect(screen.getByRole('button', { name: '会議中 — 本体を開く' })).toBeVisible()
 })
 
 it('S60-7 shows stopping until main finishes and retries a failed stop without offering continue', async () => {
@@ -89,7 +91,7 @@ it('S60-7 discards the late initial read and a late response rejection after aud
   let resolve!: (state: MeetingIdleState) => void
   const initial = new Promise<MeetingIdleState>(done => { resolve = done })
   const ui = fixture(initial)
-  ui.publish({ kind: 'warning', id: 8, remainingSeconds: 90 })
+  ui.publish({ kind: 'warning', id: 8, remainingSeconds: 90, reason: 'quiet' })
   await act(async () => { resolve(warning) })
   expect(screen.getByRole('timer')).toHaveTextContent('1:30')
   let reject!: (error: Error) => void
@@ -120,12 +122,20 @@ it('S60-7 allows keyboard action without automatically taking focus', async () =
 
 it('S60-7 keeps the main-window action when the initial read fails and recovers on the next event', async () => {
   const ui = fixture(Promise.reject(new Error('synthetic read failure')))
-  const ring = screen.getByRole('button', { name: '議事録中 — 本体を開く' })
+  const ring = screen.getByRole('button', { name: '会議中 — 本体を開く' })
   await waitFor(() => expect(ring).toHaveAttribute('title', '状態を確認できません。本体を開いてください。'))
   fireEvent.click(ring)
   expect(ui.open).toHaveBeenCalledOnce()
   ui.publish(warning)
   expect(screen.getByRole('alertdialog')).toBeVisible()
   ui.publish(null)
-  expect(screen.getByRole('button')).toHaveAttribute('title', '議事録中 — 本体を開く')
+  expect(screen.getByRole('button', { name: '会議中 — 本体を開く' })).toHaveAttribute('title', '会議中 — 本体を開く')
+})
+
+it('S60-10 explains a topic warning without the quiet-audio wording', async () => {
+  fixture({ kind: 'warning', id: 9, remainingSeconds: 180, reason: 'topic' })
+  await screen.findByRole('alertdialog', { name: '自動通訳くん 入力を終了しますか？' })
+  expect(screen.getByText('会議が終わり、別の会話になっているようです。')).toBeVisible()
+  expect(screen.queryByText('しばらく音声が届いていません。')).toBeNull()
+  expect(screen.getByRole('timer')).toHaveTextContent('あと 3:00 で入力を終了します。')
 })

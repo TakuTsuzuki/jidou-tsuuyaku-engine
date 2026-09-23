@@ -952,5 +952,13 @@
   "Confirmed": "Confirmé",
   "Not confirmed": "Non confirmé",
   "Calendar writing is off. Turn it on in Settings to keep an event.": "L’écriture dans le calendrier est désactivée. Activez-la dans Réglages pour conserver un événement.",
-  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Studio de comptes rendus : validez vos comptes rendus dans votre calendrier et gardez des glossaires par interlocuteur. Ça s’améliore à chaque réunion."
+  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Studio de comptes rendus : validez vos comptes rendus dans votre calendrier et gardez des glossaires par interlocuteur. Ça s’améliore à chaque réunion.",
+  "Meeting in progress — open main window": "Réunion en cours — ouvrir la fenêtre principale",
+  "Meeting in progress": "Réunion en cours",
+  "In meeting": "En réunion",
+  "Could not stop. Click to retry": "Impossible d’arrêter. Cliquez pour réessayer",
+  "Retry ending the meeting": "Réessayer de terminer la réunion",
+  "End meeting": "Terminer la réunion",
+  "End": "Terminer",
+  "The meeting seems to have ended and a different conversation is being captured.": "La réunion semble terminée et une autre conversation est en cours de capture."
 }

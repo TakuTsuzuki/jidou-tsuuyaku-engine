@@ -952,5 +952,13 @@
   "Confirmed": "Confirmado",
   "Not confirmed": "Não confirmado",
   "Calendar writing is off. Turn it on in Settings to keep an event.": "A gravação no calendário está desativada. Ative-a nos Ajustes para manter um evento.",
-  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Estúdio de atas: confirme atas no seu calendário e mantenha glossários por contraparte. Melhora a cada reunião."
+  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Estúdio de atas: confirme atas no seu calendário e mantenha glossários por contraparte. Melhora a cada reunião.",
+  "Meeting in progress — open main window": "Reunião em andamento — abrir a janela principal",
+  "Meeting in progress": "Reunião em andamento",
+  "In meeting": "Em reunião",
+  "Could not stop. Click to retry": "Não foi possível encerrar. Clique para tentar de novo",
+  "Retry ending the meeting": "Tentar encerrar a reunião de novo",
+  "End meeting": "Encerrar reunião",
+  "End": "Encerrar",
+  "The meeting seems to have ended and a different conversation is being captured.": "Parece que a reunião terminou e outra conversa está sendo captada."
 }

@@ -952,5 +952,13 @@
   "Confirmed": "Dikonfirmasi",
   "Not confirmed": "Belum dikonfirmasi",
   "Calendar writing is off. Turn it on in Settings to keep an event.": "Penulisan kalender dinonaktifkan. Aktifkan di Pengaturan untuk menyimpan acara.",
-  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Studio notulen: konfirmasi notulen ke kalender Anda dan simpan glosarium per mitra. Makin sering rapat, makin baik."
+  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Studio notulen: konfirmasi notulen ke kalender Anda dan simpan glosarium per mitra. Makin sering rapat, makin baik.",
+  "Meeting in progress — open main window": "Rapat sedang berlangsung — buka jendela utama",
+  "Meeting in progress": "Rapat sedang berlangsung",
+  "In meeting": "Sedang rapat",
+  "Could not stop. Click to retry": "Tidak dapat mengakhiri. Klik untuk mencoba lagi",
+  "Retry ending the meeting": "Coba lagi mengakhiri rapat",
+  "End meeting": "Akhiri rapat",
+  "End": "Akhiri",
+  "The meeting seems to have ended and a different conversation is being captured.": "Rapat tampaknya sudah selesai dan percakapan lain sedang direkam."
 }

@@ -952,5 +952,13 @@
   "Confirmed": "पुष्ट",
   "Not confirmed": "अपुष्ट",
   "Calendar writing is off. Turn it on in Settings to keep an event.": "कैलेंडर में लिखना बंद है। किसी ईवेंट को रखने के लिए इसे सेटिंग में चालू करें।",
-  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "मिनट्स स्टूडियो: कार्यवृत्त को कैलेंडर में पुष्ट करें और प्रति संबंधी शब्दावली रखें। हर बैठक के साथ बेहतर होता है।"
+  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "मिनट्स स्टूडियो: कार्यवृत्त को कैलेंडर में पुष्ट करें और प्रति संबंधी शब्दावली रखें। हर बैठक के साथ बेहतर होता है।",
+  "Meeting in progress — open main window": "मीटिंग जारी है — मुख्य विंडो खोलें",
+  "Meeting in progress": "मीटिंग जारी है",
+  "In meeting": "मीटिंग में",
+  "Could not stop. Click to retry": "समाप्त नहीं हो सका। दोबारा कोशिश करने के लिए क्लिक करें",
+  "Retry ending the meeting": "मीटिंग समाप्त करने की फिर से कोशिश करें",
+  "End meeting": "मीटिंग समाप्त करें",
+  "End": "समाप्त",
+  "The meeting seems to have ended and a different conversation is being captured.": "लगता है मीटिंग खत्म हो गई है और कोई दूसरी बातचीत कैप्चर हो रही है।"
 }

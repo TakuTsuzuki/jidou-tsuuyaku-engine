@@ -952,5 +952,13 @@
   "Confirmed": "Bestätigt",
   "Not confirmed": "Nicht bestätigt",
   "Calendar writing is off. Turn it on in Settings to keep an event.": "Das Schreiben in den Kalender ist deaktiviert. Aktivieren Sie es in den Einstellungen, um einen Termin zu behalten.",
-  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Protokoll-Studio: Protokolle im Kalender bestätigen und Glossare je Geschäftspartner pflegen. Wird mit jeder Besprechung besser."
+  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Protokoll-Studio: Protokolle im Kalender bestätigen und Glossare je Geschäftspartner pflegen. Wird mit jeder Besprechung besser.",
+  "Meeting in progress — open main window": "Meeting läuft — Hauptfenster öffnen",
+  "Meeting in progress": "Meeting läuft",
+  "In meeting": "Im Meeting",
+  "Could not stop. Click to retry": "Beenden fehlgeschlagen. Zum Wiederholen klicken",
+  "Retry ending the meeting": "Meeting erneut beenden",
+  "End meeting": "Meeting beenden",
+  "End": "Beenden",
+  "The meeting seems to have ended and a different conversation is being captured.": "Das Meeting scheint beendet zu sein; es wird ein anderes Gespräch erfasst."
 }
