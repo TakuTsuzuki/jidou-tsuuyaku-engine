@@ -1,6 +1,6 @@
-import { ProfileMeters, usePricingModel } from '../billing/PricingModelProvider'
-import { uiText } from '@shared/uiLanguage'
-import type { UiLanguage } from '@shared/types'
+import { CommercialStagingNotice } from './StagingNotice'
+import { CommercialTokenBilling } from './TokenBilling'
+import { tokenCount, type BillingBalance } from '@shared/billing/tokenBilling'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { EditionHeaderStatusProps } from '../edition/types'
 import { getCommercialErrorCopy } from './errorCopy'
@@ -16,21 +16,13 @@ interface Profile {
   featureEntitlements?: readonly { featureCode: string; sourceKind: string }[]
 }
 interface AuthState {
+  environment?: 'live' | 'staging'
   signedIn: boolean
   profile: Profile | null
   credentialStatus?: 'loading' | 'available' | 'missing' | 'unavailable'
   accountLifecycle?: 'loading' | 'active' | 'revoking' | 'signed_out'
 }
-interface Quota {
-  entitledNow: boolean
-  blocked: boolean
-  balanceJpy: number
-  estimatedSecondsByMode: { listen: number; consecutive: number; simul: number }
-  warnLevelByMode: { listen: 90 | 20 | 10 | 5 | null; consecutive: 90 | 20 | 10 | 5 | null; simul: 90 | 20 | 10 | 5 | null }
-  warnLevel: 90 | 20 | 10 | 5 | null
-  computedAt: string
-  expiryFacts: Array<{ grantId: string; expiresAt: string; noticeWindow: 'P14D' | 'P3D'; delivery: 'best-effort-in-app' }>
-}
+type Quota = BillingBalance
 interface Consent { kind: 'terms'; docVersion: string; docHash: string; documentUrl: string; acceptedAt: string | null }
 type Result<T> = { ok: true; value: T } | { ok: false; code: unknown }
 
@@ -39,15 +31,11 @@ const CREDENTIAL_HYDRATION_POLL_MS = 200
 
 const api = () => window.cockpit
 const asResult = <T,>(value: unknown): Result<T> => value as Result<T>
-// Never round a paid runway upward: 2,000 seconds is about 33 minutes, not 34.
-const runway = (seconds: number, language: UiLanguage) => seconds < 60
-  ? uiText(language, '1分未満', 'under 1 min')
-  : uiText(language, '約{0}分', 'about {0} min', { 0: Math.floor(seconds / 60) })
 
 function ErrorNotice({ code, onRetry }: { code: unknown; onRetry?: () => void }): React.JSX.Element {
   const { language, text: t } = useUiLanguage()
   const copy = code === 'credential_unavailable'
-    ? { title: t('保存済みのログイン情報を読み込めません', 'Could not read saved sign-in details'), action: t('ログインし直してください。', 'Sign in again.') }
+    ? { title: t('保存済みのサインイン情報を読み込めません', 'Could not read saved sign-in details'), action: t('もう一度サインインしてください。', 'Sign in again.') }
     : getCommercialErrorCopy(code, language)
   return <div className="settings-note" role="alert">
     <strong>{copy.title}</strong>
@@ -86,7 +74,6 @@ export function CommercialAccountSettings({
   focusConsent = false
 }: { onAccountStateChanged?: () => void; focusConsent?: boolean } = {}): React.JSX.Element {
   const uiLanguage = useUiLanguage()
-  const { showBalanceBlock } = usePricingModel()
   const t = uiLanguage.text
   const [billingOpen, setBillingOpen] = useState(false)
   const [auth, setAuth] = useState<AuthState | null>(null)
@@ -150,7 +137,11 @@ export function CommercialAccountSettings({
 
   useEffect(() => {
     void load()
-    return api()?.on(IPC.M2R.COMMERCIAL_RELAY_EVENT, () => void readState(false))
+    return api()?.on(IPC.M2R.COMMERCIAL_RELAY_EVENT, payload => {
+      const event = payload as { type?: string; snapshot?: { balance: BillingBalance | null } }
+      if (event.type === 'token_billing') { setQuota(event.snapshot?.balance ?? null); return }
+      void readState(false)
+    })
   }, [load, readState])
 
   useEffect(() => {
@@ -286,10 +277,11 @@ export function CommercialAccountSettings({
   if (auth?.accountLifecycle === 'revoking') {
     return (
       <section className="commercial-account-card" data-edition-marker="jido-commercial-edition" aria-busy="true">
+        <CommercialStagingNotice environment={auth?.environment} />
         <div className="commercial-account-hero">
           <span className="commercial-account-avatar" aria-hidden="true">{t('人', 'U')}</span>
           <div>
-            <h4>{t('ログアウト処理中', 'Signing out')}</h4>
+            <h4>{t('サインアウトしています', 'Signing out')}</h4>
             <p role="status">{t('会議とクラウド接続を安全に終了しています…', 'Safely ending the meeting and cloud connection…')}</p>
           </div>
         </div>
@@ -299,16 +291,17 @@ export function CommercialAccountSettings({
   if (!auth?.signedIn) {
     return (
       <section className="commercial-account-card" data-edition-marker="jido-commercial-edition">
+        <CommercialStagingNotice environment={auth?.environment} />
         <div className="commercial-account-hero">
           <span className="commercial-account-avatar" aria-hidden="true">{t('人', 'U')}</span>
           <div>
-            <h4>{t('ログイン', 'Sign in')}</h4>
-            <p>{t('翻訳・議事録の強化と同時通訳を利用できます。端末内の処理はログインなしで使えます。', 'Access enhanced translation, meeting notes, and simultaneous interpretation. On-device processing needs no account.')}</p>
+            <h4>{t('サインイン', 'Sign in')}</h4>
+            <p>{t('翻訳・議事録の強化と同時通訳を利用できます。端末内の処理はサインインなしで使えます。', 'Access enhanced translation, meeting notes, and simultaneous interpretation. On-device processing needs no account.')}</p>
           </div>
         </div>
         {lifecycleMessage && <p className="settings-note" role="status">{lifecycleMessage}</p>}
         <button className="primary commercial-login-action" disabled={working} onClick={() => void login()}>
-          {working ? t('ブラウザを開いています…', 'Opening browser…') : t('ブラウザでログイン', 'Sign in with browser')}
+          {working ? t('ブラウザを開いています…', 'Opening browser…') : t('ブラウザでサインイン', 'Sign in with browser')}
         </button>
         <small className="commercial-account-footnote">{t('安全なブラウザ画面を開きます。', 'Opens a secure browser sign-in.')}</small>
         {error !== null && <ErrorNotice code={error} />}
@@ -316,41 +309,19 @@ export function CommercialAccountSettings({
     )
   }
   const pendingConsents = consents.filter((consent) => !consent.acceptedAt)
-  const showAdmission = quota !== null && !quota.entitledNow && !quota.blocked && !admitted
-  const planLabel = auth.profile?.plan === 'Boost（UIプレビュー）'
-    ? t('Boost（UIプレビュー）', 'Boost (UI preview)')
-    : auth.profile?.plan
+  const showAdmission = quota !== null && quota.monthly?.status === 'no_subscription' && !admitted
   return (
     <section className="commercial-account-card" data-edition-marker="jido-commercial-edition">
+      {!billingOpen && <CommercialStagingNotice environment={auth?.environment} />}
       <div className="commercial-account-hero is-management">
         {billingOpen && <h4>{t('料金と利用状況', 'Plans & usage')}</h4>}
-        {!billingOpen && <button className="secondary commercial-logout-action" disabled={working} onClick={() => void logout()}>{t('ログアウト', 'Sign out')}</button>}
+        {!billingOpen && <button className="secondary commercial-logout-action" disabled={working} onClick={() => void logout()}>{t('サインアウト', 'Sign out')}</button>}
       </div>
-      <ProfileMeters />
-      {quota && showBalanceBlock && (
-        <div className="commercial-usage-grid" aria-label={t('現在の利用状況', 'Current usage')}>
-          <div><span>{t('残高', 'Balance')}</span><strong>¥{quota.balanceJpy.toLocaleString(uiLanguage.locale)}</strong></div>
-        </div>
-      )}
+      {!billingOpen && quota?.prepaid && <div aria-label="現在の利用状況">追加購入分 残り{tokenCount(quota.prepaid.available_micro)} トークン</div>}
       <button type="button" className="link commercial-billing-navigation" aria-expanded={billingOpen} onClick={() => setBillingOpen(!billingOpen)}>
         {billingOpen ? t('戻る', 'Back') : t('料金と利用状況', 'Plans & usage')}
       </button>
-      {billingOpen && <>
-      {planLabel && <p>{planLabel}</p>}
-      <details className="commercial-account-details">
-        <summary>{t('残高の詳細', 'Balance details')}</summary>
-        {quota && <ul aria-label={t('モード別の推定利用時間', 'Estimated time by mode')}>
-          <li>{t('文字起こし・議事録', 'Transcription & minutes')} {runway(quota.estimatedSecondsByMode.listen, uiLanguage.language)}</li>
-          <li>{t('逐次通訳', 'Consecutive interpretation')} {runway(quota.estimatedSecondsByMode.consecutive, uiLanguage.language)}</li>
-          <li>{t('同時通訳', 'Simultaneous interpretation')} {runway(quota.estimatedSecondsByMode.simul, uiLanguage.language)}</li>
-        </ul>}
-        <p>{t('現在の時価での推定時間であり、保証時間ではありません。', 'Times are estimates at current rates and are not guaranteed.')}</p>
-        <p className="commercial-account-updated">{quota ? t('最終更新: {0}', 'Last updated: {0}', { 0: new Date(quota.computedAt).toLocaleString(uiLanguage.locale) }) : t('利用状況を確認しています', 'Checking usage')}</p>
-        {quota?.expiryFacts.map((fact) => <p key={`${fact.grantId}:${fact.noticeWindow}`}>
-          {t("クレジットは{0}に失効します（{1}日前）。通知は最善努力です。", "Credit expires on {0} ({1} days’ notice). Notifications are best effort.", { 0: new Date(fact.expiresAt).toLocaleDateString(uiLanguage.locale), 1: fact.noticeWindow === 'P14D' ? '14' : '3' })}
-        </p>)}
-      </details>
-      </>}
+      {billingOpen && <CommercialTokenBilling />}
       {!billingOpen && <>
       {showAdmission ? (
         <details className="commercial-account-details" data-commercial-admission="campaign-token">

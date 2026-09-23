@@ -952,5 +952,21 @@
   "Confirmed": "Confirmado",
   "Not confirmed": "Não confirmado",
   "Calendar writing is off. Turn it on in Settings to keep an event.": "A gravação no calendário está desativada. Ative-a nos Ajustes para manter um evento.",
-  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Estúdio de atas: confirme atas no seu calendário e mantenha glossários por contraparte. Melhora a cada reunião."
+  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Estúdio de atas: confirme atas no seu calendário e mantenha glossários por contraparte. Melhora a cada reunião.",
+  "Dismiss this notice": "Fechar este aviso",
+  "Checking account": "Verificando a conta",
+  "Sign in (needs attention)": "Entrar (requer atenção)",
+  "Sign in to use Cloud.": "Entre para usar a nuvem.",
+  "Live interpreting in the cloud requires signing in.": "A interpretação ao vivo na nuvem exige que você entre na conta.",
+  "Your sign-in has expired.": "Sua sessão expirou.",
+  "Saved sign-in details could not be read.": "Não foi possível ler os dados de login salvos.",
+  "Sign in to use cloud translation, minutes, and simultaneous interpretation.": "Entre para usar tradução, atas e interpretação simultânea na nuvem.",
+  "Signing out…": "Saindo…",
+  "Signed in": "Conectado",
+  "Account settings…": "Configurações da conta…",
+  "The meeting will stop before you sign out.": "A reunião será interrompida antes de você sair.",
+  "On-device processing works without an account.": "O processamento no dispositivo funciona sem conta.",
+  "Finish signing in in your browser…": "Conclua o login no navegador…",
+  "Test environment (no real charges)": "Ambiente de teste (sem cobranças reais)",
+  "Sign-in could not be completed. Try again.": "Não foi possível concluir o login. Tente novamente."
 }

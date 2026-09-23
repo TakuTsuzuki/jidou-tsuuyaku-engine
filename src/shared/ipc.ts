@@ -134,6 +134,8 @@ export const IPC = {
     COMMERCIAL_ACCOUNT_DELETE: 'commercial:account:delete',
     COMMERCIAL_ACCOUNT_DELETE_CANCEL: 'commercial:account:delete-cancel',
     /** S38-4/T103: opaque purchase projection; URL/key/token stay in main. */
+    COMMERCIAL_BILLING_PORTAL: 'commercial:billing:portal',
+    COMMERCIAL_BILLING_SOURCE: 'commercial:billing:source',
     COMMERCIAL_BILLING_CATALOG: 'commercial:billing:catalog',
     COMMERCIAL_BILLING_CONFIRM: 'commercial:billing:confirm',
     COMMERCIAL_BILLING_STATUS: 'commercial:billing:status',

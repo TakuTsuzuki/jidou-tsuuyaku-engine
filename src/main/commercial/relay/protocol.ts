@@ -20,11 +20,13 @@ export type RelayLane = 'remote' | 'my'
 
 export interface StartSessionInput {
   meetingId: string
+  billingSource?: 'monthly' | 'prepaid'
   /** S11-6: POSTの唯一の認可元。current profile/settingsから再合成しない。 */
   cloudAttempt: RelayCloudAttemptEpoch
 }
 
 export interface StartSessionRequest {
+  billing_source: 'monthly' | 'prepaid'
   meeting_id: string
   mode: RelayMode
   meeting_language: WireLanguageCodeV1
@@ -38,6 +40,8 @@ export interface StartSessionRequest {
 
 /** OpenAPI StartSessionRequest. CORE-4のlanguage必須はこの単一関数で構造的に固定する。 */
 export function buildStartSessionRequest(input: StartSessionInput): StartSessionRequest {
+  const billingSource = input.billingSource === undefined ? 'monthly' : input.billingSource
+  if (billingSource !== 'monthly' && billingSource !== 'prepaid') throw new Error('invalid_billing_source')
   const attempt = input.cloudAttempt
   if (attempt.path !== 'relay' || attempt.application !== 'cloud') throw new Error('relay_attempt_required')
   if (
@@ -65,6 +69,7 @@ export function buildStartSessionRequest(input: StartSessionInput): StartSession
   }
   const mode: RelayMode = attempt.mode === 'simultaneous' ? 'simul' : attempt.mode
   return {
+    billing_source: billingSource,
     meeting_id: input.meetingId,
     mode,
     meeting_language: meetingWire,
@@ -283,9 +288,27 @@ export function decodeRelaySessionReference(
 export function decodeRelayStartedSessionReference(
   value: unknown,
   apiUrl?: string,
-  allowedWsOrigins: readonly string[] = []
+  allowedWsOrigins: readonly string[] = [],
+  dedicated = false
 ): RelayStartedSessionReference {
   const session = decodeRelaySessionReference(value, apiUrl, allowedWsOrigins)
+  if (isRecord(value) && value.billing_profile === 'dedicated_input_audio_v1') {
+    if (!isOneOf(value.billing_source, ['monthly', 'prepaid'] as const) ||
+      !isNonEmptyString(value.rate_version) || !/^[A-Za-z0-9_-]{1,80}$/.test(value.rate_version) ||
+      value.meter_unit !== 'audio_ms' || !isRecord(value.runway) ||
+      !isPositiveInteger(value.runway.input_window_seconds) ||
+      !isPositiveInteger(value.runway.refill_at_remaining_seconds) ||
+      value.runway.refill_at_remaining_seconds >= value.runway.input_window_seconds ||
+      value.runway.max_transfer_realtime_multiplier !== 4) throw new Error('protocol_error')
+    return { ...session, runway: Object.freeze({
+      billingProfile: 'dedicated_input_audio_v1', billingSource: value.billing_source,
+      rateVersion: value.rate_version, meterUnit: 'audio_ms',
+      inputWindowSeconds: value.runway.input_window_seconds,
+      refillAtRemainingSeconds: value.runway.refill_at_remaining_seconds,
+      maxTransferRealtimeMultiplier: 4
+    }) }
+  }
+  if (dedicated || (isRecord(value) && value.billing_profile !== undefined)) throw new Error('protocol_error')
   if (!isRecord(value) || !isNonEmptyString(value.rate_card_version) || !isRecord(value.runway) ||
     !isPositiveInteger(value.runway.input_window_seconds) ||
     !isPositiveInteger(value.runway.refill_interval_seconds) ||
@@ -516,7 +539,7 @@ const serverEventValidators: Record<string, (event: Record<string, unknown>) => 
     isNonNegativeInteger(event.remaining_seconds) &&
     isOneOf(event.level, [10, 0] as const) &&
     event.checkout_hint === 'pack',
-  quota_exhausted: replayEnvelope,
+  quota_exhausted: (event) => replayEnvelope(event) && (event.reason === undefined || isNonEmptyString(event.reason)),
   session_ended: (event) =>
     isNonNegativeInteger(event.session_generation) &&
     isOneOf(event.reason, [

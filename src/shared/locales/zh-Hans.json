@@ -952,5 +952,21 @@
   "Confirmed": "已确定",
   "Not confirmed": "未确定",
   "Calendar writing is off. Turn it on in Settings to keep an event.": "日历写入已关闭。在设置中开启后可保留日程。",
-  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "会议纪要工作室：把纪要确定到日历，并保存往来方的术语表。开的会越多越好用。"
+  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "会议纪要工作室：把纪要确定到日历，并保存往来方的术语表。开的会越多越好用。",
+  "Dismiss this notice": "关闭此提示",
+  "Checking account": "正在检查账户",
+  "Sign in (needs attention)": "登录（需要处理）",
+  "Sign in to use Cloud.": "请登录以使用云端。",
+  "Live interpreting in the cloud requires signing in.": "云端实时口译需要登录。",
+  "Your sign-in has expired.": "登录已过期。",
+  "Saved sign-in details could not be read.": "无法读取已保存的登录信息。",
+  "Sign in to use cloud translation, minutes, and simultaneous interpretation.": "登录后即可使用云端翻译、会议纪要和同声传译。",
+  "Signing out…": "正在退出登录…",
+  "Signed in": "已登录",
+  "Account settings…": "账户设置…",
+  "The meeting will stop before you sign out.": "退出登录前会先停止会议。",
+  "On-device processing works without an account.": "设备端处理无需账户即可使用。",
+  "Finish signing in in your browser…": "请在浏览器中完成登录…",
+  "Test environment (no real charges)": "测试环境（不会实际收费）",
+  "Sign-in could not be completed. Try again.": "无法完成登录。请重试。"
 }

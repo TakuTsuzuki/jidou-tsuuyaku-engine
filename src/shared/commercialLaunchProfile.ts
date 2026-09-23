@@ -1,3 +1,5 @@
+import type { DedicatedCommercialRunwaySnapshot } from './billing/tokenBilling'
+
 export const COMMERCIAL_LAUNCH_MODES = ['listen', 'consecutive', 'simul'] as const
 export type CommercialLaunchMode = (typeof COMMERCIAL_LAUNCH_MODES)[number]
 
@@ -7,7 +9,10 @@ export const COMMERCIAL_PRIMARY_PACK = Object.freeze({
   creditExpiresInDays: 180 as const
 })
 
-export interface CommercialRunwaySnapshot {
+export type CommercialRunwaySnapshot = LegacyCommercialRunwaySnapshot | DedicatedCommercialRunwaySnapshot
+
+export interface LegacyCommercialRunwaySnapshot {
+  readonly billingProfile?: undefined
   readonly rateCardVersion: string
   readonly inputWindowSeconds: number
   readonly refillIntervalSeconds: number

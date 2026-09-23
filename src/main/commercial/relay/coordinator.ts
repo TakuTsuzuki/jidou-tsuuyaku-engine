@@ -1,3 +1,4 @@
+import { relayStopReason } from '@shared/billing/tokenBilling'
 import { boostSttLanes, usesLocalBoostStt } from '@shared/boostSttPolicy'
 import { downsample24to16 } from '@shared/pcm'
 import type { Lang, ListenOptions, TranslationUpdate } from '@shared/types'
@@ -124,6 +125,7 @@ function sameCloudAttempt(
 }
 
 function pinRunway(value: CommercialRunwaySnapshot): CommercialRunwaySnapshot {
+  if (value.billingProfile === 'dedicated_input_audio_v1') return Object.freeze({ ...value })
   return Object.freeze({
     rateCardVersion: value.rateCardVersion,
     inputWindowSeconds: value.inputWindowSeconds,
@@ -142,6 +144,13 @@ function pinRunway(value: CommercialRunwaySnapshot): CommercialRunwaySnapshot {
 }
 
 function sameRunway(left: CommercialRunwaySnapshot, right: CommercialRunwaySnapshot): boolean {
+  if (left.billingProfile === 'dedicated_input_audio_v1' || right.billingProfile === 'dedicated_input_audio_v1') {
+    return left.billingProfile === 'dedicated_input_audio_v1' && right.billingProfile === 'dedicated_input_audio_v1' &&
+      left.billingSource === right.billingSource && left.rateVersion === right.rateVersion &&
+      left.meterUnit === right.meterUnit && left.inputWindowSeconds === right.inputWindowSeconds &&
+      left.refillAtRemainingSeconds === right.refillAtRemainingSeconds &&
+      left.maxTransferRealtimeMultiplier === right.maxTransferRealtimeMultiplier
+  }
   return left.rateCardVersion === right.rateCardVersion &&
     left.inputWindowSeconds === right.inputWindowSeconds &&
     left.refillIntervalSeconds === right.refillIntervalSeconds &&
@@ -267,9 +276,13 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
     hooks.onAvailability(this.state)
   }
 
-  startMeeting(meetingId: string, cloudAttempt: RelayCloudAttemptEpoch): Promise<boolean> {
+  /** Source is immutable for a logical operation, including WS reconnection. */
+  operationFunding: Readonly<{ source: 'monthly' | 'prepaid' }> = { source: 'monthly' }
+
+  startMeeting(meetingId: string, cloudAttempt: RelayCloudAttemptEpoch, funding: { readonly source: 'monthly' | 'prepaid' } = { source: 'monthly' }): Promise<boolean> {
+    this.operationFunding = Object.freeze({ source: funding.source })
     this.resetSessionRetries()
-    if (this.meetingId !== meetingId) this.meetingRunway = null
+    if (this.dedicated() || this.meetingId !== meetingId) this.meetingRunway = null
     this.meetingId = meetingId
     this.cloudAttempt = cloudAttempt
     this.mode = cloudAttempt.mode === 'simultaneous' ? 'simul' : cloudAttempt.mode
@@ -302,7 +315,7 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
     this.client?.stop()
     this.queuedAudio.clear()
     this.queuedFlush.length = 0
-    this.degrade(reason, reason === 'quota_exhausted' ? 'automatic' : 'none')
+    this.degrade(reason, reason === 'quota_exhausted' && !this.dedicated() ? 'automatic' : 'none')
     // A quota fact retains the selected attempt and uses the same bounded
     // cadence/credited wake as relay-originated exhaustion. Forbidden is a
     // terminal account-policy fact; its caller performs strict cleanup.
@@ -311,7 +324,7 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
 
   /** T103 consumer passes the single lock-snapshot it obtained for this credited wake. */
   wakeQuotaRecovery(cloudAttempt: RelayCloudAttemptEpoch | null): Promise<boolean> {
-    if (!cloudAttempt ||
+    if (this.dedicated() || !cloudAttempt ||
       !this.meetingId ||
       this.state.reason !== 'quota_exhausted' ||
       this.operationPending > 0 ||
@@ -434,7 +447,10 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
     }
   }
 
+  private dedicated(): boolean { return this.runtimeConfig()?.relayUrl !== undefined }
+
   private replaceSession(): Promise<boolean> {
+    const funding = this.operationFunding
     const run = async (): Promise<boolean> => {
       this.clearSessionRetryTimers()
       const config = this.runtimeConfig()
@@ -442,7 +458,8 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
       const attempt = this.cloudAttempt
       if (!config || !meetingId || !attempt) return false
       this.api ??= this.createApi({
-        apiUrl: config.apiUrl,
+        apiUrl: config.relayUrl ?? config.apiUrl,
+        dedicated: config.relayUrl !== undefined,
         allowedWsOrigins: config.relayOrigins,
         accessToken: (refresh) => this.auth.relayAccessToken(refresh),
         cleanupAccessToken: () => this.auth.relayCleanupAccessToken()
@@ -470,7 +487,8 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
       try {
         session = await this.api.start({
           meetingId,
-          cloudAttempt: attempt
+          cloudAttempt: attempt,
+          billingSource: funding.source
         })
       } catch (error) {
         // Explicit Local/OFF owns this cancellation. Do not turn an expected
@@ -478,7 +496,12 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
         if (this.meetingId !== meetingId || !sameCloudAttempt(this.cloudAttempt, attempt)) return false
         const reason = this.httpReason(error)
         const recoveringQuota = this.state.reason === 'quota_exhausted'
-        const retry = decideRelaySessionRetry(reason)
+        if (config.relayUrl && reason === 'quota_exhausted') {
+          this.hooks.onUiEvent({ type: 'quota_exhausted',
+            reason: relayStopReason(error instanceof Error ? error.message : error) ?? 'quota_exhausted',
+            billingSource: funding.source })
+        }
+        const retry = config.relayUrl ? 'stop' : decideRelaySessionRetry(reason)
         this.degrade(reason, retry === 'connection' || retry === 'quota' ? 'automatic' : 'none')
         if (retry === 'connection' && recoveringQuota) this.scheduleQuotaRetry()
         else if (retry === 'connection') this.scheduleSessionRetry()
@@ -502,13 +525,15 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
       let client: RelayCoordinatorClient
       client = this.createClient({
         session,
+        apiUrl: config.relayUrl ?? config.apiUrl,
         allowedWsOrigins: config.relayOrigins,
         accessToken: (refresh) => this.auth.relayAccessToken(refresh),
         onEvent: (event) => {
           if (this.client === client) this.handleEvent(event)
         },
         onUnavailable: (reason) => {
-          if (this.client === client) this.degrade(reason)
+          if (this.client === client) this.degrade(reason,
+            this.dedicated() && (reason === 'connection_failed' || reason === 'stale_token') ? 'automatic' : 'none')
         },
         onReady: () => this.admitReadyClient(client, attempt)
       })
@@ -523,7 +548,9 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
         return true
       } catch {
         // RelayClientはlogical sessionの再接続を継続する。会議開始側だけlocalへ即時縮退する。
-        this.degrade('connection_failed')
+        if (this.client === client && sameCloudAttempt(this.cloudAttempt, attempt)) {
+          this.degrade('connection_failed', this.dedicated() ? 'automatic' : 'none')
+        }
         return false
       }
     }
@@ -725,9 +752,11 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
         return
       }
       case 'quota_warning':
+        if (this.dedicated()) return
         this.uiEvent(event, `クラウド利用枠の残りは約${Math.ceil(Number(event.remaining_seconds) / 60)}分です`)
         return
       case 'purchase_prompt':
+        if (this.dedicated()) return
         this.uiEvent(event, 'クラウド利用枠が少なくなりました。Commercialアカウントからpackを購入できます')
         return
       case 'usage_evidence':
@@ -741,9 +770,10 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
         this.hooks.onMessage('⚠ relay再接続中に復元できない通訳音声区間がありました')
         return
       case 'quota_exhausted':
-        this.hooks.onUiEvent({ type: 'quota_exhausted' })
+        this.hooks.onUiEvent({ type: 'quota_exhausted',
+          ...(this.dedicated() ? { reason: relayStopReason(event.reason) ?? 'quota_exhausted', billingSource: this.operationFunding.source } : {}) })
         this.client?.stop()
-        this.degrade('quota_exhausted', 'automatic')
+        this.degrade('quota_exhausted', this.dedicated() ? 'none' : 'automatic')
         this.scheduleQuotaRetry()
         return
       case 'session_ended':
@@ -754,12 +784,12 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
             return
           case 'quota_exhausted':
             this.client?.stop()
-            this.degrade('quota_exhausted', 'automatic')
+            this.degrade('quota_exhausted', this.dedicated() ? 'none' : 'automatic')
             this.scheduleQuotaRetry()
             return
           case 'retry_session':
             this.client?.stop()
-            this.degrade('connection_failed', 'automatic')
+            this.degrade('connection_failed', this.dedicated() ? 'none' : 'automatic')
             this.scheduleSessionRetry()
             return
           case 'stop':
@@ -801,8 +831,9 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
       this.hooks.onCloudAttemptFailed?.(
         activeEpoch,
         reason,
-        reason === 'connection_failed' || reason === 'stale_token' || reason === 'quota_exhausted' ||
-          SERVER_DEGRADED_REASONS.has(reason)
+        (reason === 'connection_failed' || reason === 'stale_token' || reason === 'quota_exhausted' ||
+          SERVER_DEGRADED_REASONS.has(reason)) &&
+          (!this.dedicated() || retry === 'automatic' || SERVER_DEGRADED_REASONS.has(reason))
       )
     }
     if (wasAvailable) {
@@ -842,6 +873,8 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
 
   private httpReason(error: unknown): RelayUnavailableReason {
     const code = error instanceof Error ? error.message : String(error)
+    if (relayStopReason(code)) return 'quota_exhausted'
+    if (code === 'protocol_error') return 'protocol_error'
     if (code === 'stale_token') return 'stale_token'
     if (code === 'forbidden' || code === 'frozen') return 'forbidden'
     // S67-2: both wait for a user action (accept terms / buy a plan), mirroring boostEntryFromCommercialError.
@@ -853,7 +886,7 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
   }
 
   private scheduleSessionRetry(): void {
-    if (!this.meetingId || this.sessionRetryTimer) return
+    if (this.dedicated() || !this.meetingId || this.sessionRetryTimer) return
     const delay = relaySessionRetryDelayMs('connection', this.sessionRetryFailures)
     this.sessionRetryFailures += 1
     this.sessionRetryTimer = setTimeout(() => {
@@ -864,7 +897,7 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
   }
 
   private scheduleQuotaRetry(): void {
-    if (!this.meetingId || this.quotaRetryTimer) return
+    if (this.dedicated() || !this.meetingId || this.quotaRetryTimer) return
     const delay = relaySessionRetryDelayMs('quota', this.quotaRetryFailures)
     this.quotaRetryFailures += 1
     this.quotaRetryTimer = setTimeout(() => {

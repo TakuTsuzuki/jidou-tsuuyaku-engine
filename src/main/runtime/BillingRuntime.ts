@@ -1,3 +1,4 @@
+import { relayStopCopy, type RelayStopReason } from '@shared/billing/tokenBilling'
 import { app, dialog, Notification } from 'electron'
 import { join } from 'node:path'
 import { IPC } from '@shared/ipc'
@@ -100,7 +101,7 @@ export function recoverPurchaseSingleFlight(): Promise<void> {
   return purchaseRecoveryFlight
 }
 
-export function showBillingNotification(kind: 'warning-10' | 'exhausted'): void {
+export function showBillingNotification(kind: 'warning-10' | 'exhausted', reason?: RelayStopReason): void {
   let cockpitFocused = false
   withUsableWindow(cockpit, (window) => {
     cockpitFocused = window.isFocused()
@@ -116,7 +117,9 @@ export function showBillingNotification(kind: 'warning-10' | 'exhausted'): void 
       ? uiText(language, '会議は続いています', 'Your meeting is continuing')
       : uiText(language, 'クラウド利用枠が少なくなっています', 'Cloud allowance is running low'),
     body: kind === 'exhausted'
-      ? uiText(language, 'クラウド処理を停止し、利用可能なローカル処理で続行しています。', 'Cloud processing stopped. The meeting is continuing with available on-device processing.')
+      ? reason
+        ? relayStopCopy(reason) + ' 利用可能なローカル処理で続行しています。料金と利用状況をご確認ください。'
+        : uiText(language, 'クラウド処理を停止し、利用可能なローカル処理で続行しています。', 'Cloud processing stopped. The meeting is continuing with available on-device processing.')
       : uiText(language, 'アプリで料金と利用状況をご確認ください。', 'Check plans and usage in the app.')
   })
   notification.on('click', () => {
@@ -289,8 +292,9 @@ export function bootCloudAuthority(): void {
     relay.setHooks({
       onMessage: (message) => listen.announceMessage(message),
       onUiEvent: (event) => {
+        commercialEdition?.onRelayUiEvent?.(event)
         sendToWindow(cockpit, IPC.M2R.COMMERCIAL_RELAY_EVENT, event)
-        if (event.type === 'quota_exhausted') showBillingNotification('exhausted')
+        if (event.type === 'quota_exhausted') showBillingNotification('exhausted', event.reason)
         if (event.type === 'quota_warning' && event.level === 10) showBillingNotification('warning-10')
       },
       onAvailability: () => { /* relay の availability は lane 停止/ready の事実として届く */ },

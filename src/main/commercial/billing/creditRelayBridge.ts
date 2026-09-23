@@ -5,7 +5,8 @@ import { parseMoneySnapshot, type MoneySnapshot } from '../../../renderer/src/bi
 export type CommercialBillingEvent =
   | { type: 'purchase_status'; purchase: unknown }
   | { type: 'money_snapshot'; money: MoneySnapshot }
-  | { type: 'account_invalidated' }
+  | { type: 'token_billing'; snapshot: import('@shared/billing/tokenBilling').TokenBillingSnapshot }
+    | { type: 'account_invalidated' }
 
 export interface CommercialBillingEventPublisher {
   publish(event: CommercialBillingEvent): boolean
@@ -18,6 +19,7 @@ export interface CommercialBillingEventPublisher {
  * production snapshots would ever compare equal and the dedupe would never fire.
  */
 function comparable(event: CommercialBillingEvent): unknown {
+  if (event.type === 'token_billing') return { ...event, snapshot: { ...event.snapshot, balance: event.snapshot.balance ? { ...event.snapshot.balance, as_of: '' } : null } }
   if (event.type !== 'money_snapshot' || !('freshness' in event.money)) return event
   const freshness = { ...(event.money.freshness as Record<string, unknown>) }
   delete freshness.computedAt

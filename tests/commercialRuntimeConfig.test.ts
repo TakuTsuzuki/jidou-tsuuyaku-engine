@@ -21,7 +21,7 @@ function writeJson(path: string, value: unknown): string {
 
 function authorityFixture(
   directory: string,
-  options: { status?: 'configured' | 'unconfigured'; apiOrigin?: string; key?: string; relayOrigins?: unknown } = {}
+  options: { status?: 'configured' | 'unconfigured'; apiOrigin?: string; supabaseOrigin?: string; key?: string; relayOrigins?: unknown } = {}
 ): NodeJS.ProcessEnv {
   const apiOrigin = options.apiOrigin ?? 'https://api.example.invalid'
   const key = options.key ?? publishableKey
@@ -29,7 +29,7 @@ function authorityFixture(
   const serverPath = join(directory, `server-${Buffer.from(apiOrigin).toString('hex')}.json`)
   const common = {
     releaseTargetId: 'commercial-live-initial', endpointClass: 'live', apiOrigin,
-    supabaseOrigin: 'https://project.supabase.invalid', credentialIssuerId: 'issuer-fixture',
+    supabaseOrigin: options.supabaseOrigin ?? 'https://project.supabase.invalid', credentialIssuerId: 'issuer-fixture',
     stripeAccountRef: 'account-fixture', providerCredentialRef: 'provider-ref',
     operatorCredentialRef: 'operator-ref', stripeCredentialRef: 'stripe-ref'
   }
@@ -65,6 +65,38 @@ describe('S37-7 packaged Commercial runtime config', () => {
 
   afterEach(() => {
     for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true })
+  })
+
+  it('S38-U2 packages the public test token, binds Auth project, and rejects invalid env overrides', () => {
+    const dir = freshDirectory(), origin = 'https://abcdefghijklmnopqrst.supabase.co'
+    const env = authorityFixture(dir, { supabaseOrigin: origin })
+    const token = (mode = 'test', authUrl = origin) => 'billing_pk_test_' + Buffer.from(JSON.stringify({
+      version: 1, mode, appId: 'jido', authUrl, apiUrl: authUrl + '/functions/v1/billing', authKey: 'public'
+    })).toString('base64url')
+    env.JIDO_COMMERCIAL_BILLING_APP_TOKEN = token()
+    const resource = createCommercialRuntimeConfigResource(env)
+    expect(resource).not.toBeNull()
+    const path = join(dir, 'runtime.json')
+    writeFileSync(path, resource!)
+    expect(resolveCommercialRuntimeConfigWithPackagedFallback({}, path)?.billing?.apiUrl).toBe(origin + '/functions/v1/billing')
+    for (const bad of [token('live'), token('test', 'https://zyxwvutsrqponmlkjihg.supabase.co'), 'not-a-token']) {
+      expect(resolveCommercialRuntimeConfigWithPackagedFallback({ JIDO_COMMERCIAL_BILLING_APP_TOKEN: bad }, path)).toBeNull()
+      expect(createCommercialRuntimeConfigResource({ ...env, JIDO_COMMERCIAL_BILLING_APP_TOKEN: bad })).toBeNull()
+    }
+  })
+
+  it('S39-U3b binds dedicated relay env/resource to exact authority origins', () => {
+    const dir = freshDirectory(), relayUrl = 'https://dedicated.example'
+    const env = { ...authorityFixture(dir, { relayOrigins: [relayUrl] }), JIDO_COMMERCIAL_RELAY_URL: relayUrl }
+    const path = join(dir, 'runtime.json')
+    writeFileSync(path, createCommercialRuntimeConfigResource(env)!)
+    expect(JSON.parse(readFileSync(path, 'utf8')).relayUrl).toBe(relayUrl)
+    expect(resolveCommercialRuntimeConfigWithPackagedFallback({}, path)?.relayUrl).toBe(relayUrl)
+    for (const bad of ['http://dedicated.example', relayUrl + '.evil', relayUrl + ':444', relayUrl + '/path', 'https://user@dedicated.example', '']) {
+      expect(createCommercialRuntimeConfigResource({ ...env, JIDO_COMMERCIAL_RELAY_URL: bad })).toBeNull()
+      expect(resolveCommercialRuntimeConfigWithPackagedFallback({ JIDO_COMMERCIAL_RELAY_URL: bad }, path)).toBeNull()
+    }
+    expect(resolveCommercialRuntimeConfigWithPackagedFallback({ JIDO_COMMERCIAL_RELAY_URL: relayUrl }, path)?.relayUrl).toBe(relayUrl)
   })
 
   it('envが全て無いFinder起動ではhash検証済みpackaged resourceを読む', () => {

@@ -329,6 +329,9 @@ body {
 .secondary.mini:hover { border-color: var(--accent); }
 
 .headerbar {
+  /* AP-107: 理由ポップオーバーの基準。本文より前面、モーダル(10)より背面 */
+  position: relative;
+  z-index: 5;
   flex-shrink: 0;
   background: linear-gradient(180deg, var(--surface-raised), var(--panel));
   display: flex;
@@ -476,8 +479,45 @@ body {
    準備中の無効化に使うと、ポインタを乗せただけでフリーズしたように見える。
    状態は本文・tooltip・aria-busyが説明するので、カーソルは通常の矢印のままにする。 */
 .performance-toggle:disabled { cursor: default; opacity: 0.55; }
-/* S66-1: why Boost is not available — one sentence and one action beside the control.
-   Never hidden by width; the compact header grid gives it its own row. */
+/* AP-107: 可変長の理由文(S66-1 クラウド不可理由 / S66-10 同時通訳の注釈)はヘッダーの
+   レイアウトに参加させず、ヘッダー直下へ浮かぶポップオーバーに出す。操作の並びや専用行に置くと、
+   文の有無・長さで開始/再開などの位置やヘッダーの高さが変わる。絶対配置の子は grid の自動配置にも
+   参加しないので、compact grid の空きセルへ吸い込まれることもない。 */
+.header-notices {
+  position: absolute;
+  top: calc(100% + 6px);
+  inset-inline-start: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-inline-size: min(560px, calc(100% - 32px));
+  padding: 10px 36px 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-raised);
+  box-shadow: 0 8px 24px var(--shadow);
+}
+.header-notices > .header-notices-close {
+  position: absolute;
+  top: 6px;
+  inset-inline-end: 6px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.header-notices > .header-notices-close:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+.header-notices .simultaneous-guard { max-width: none; font-size: 12px; }
+.header-notices .boost-reason { min-height: 0; }
+/* S66-1: why Boost is not available — one sentence and one action (shown in .header-notices). */
 .boost-reason {
   display: inline-flex;
   min-width: 0;
@@ -1927,19 +1967,20 @@ body {
 @container main-region (max-width: 1120px) {
   .headerbar {
     display: grid;
-    grid-template-columns: max-content max-content max-content max-content max-content minmax(0, 1fr) max-content max-content max-content;
+    grid-template-columns: max-content max-content max-content max-content max-content max-content minmax(0, 1fr) max-content max-content max-content;
     grid-template-areas:
-      'leading start newnote performance simultaneous status more settings trailing'
-      'language language language language language language language language language';
+      'leading start newnote performance ticket simultaneous status more settings trailing'
+      'language language language language language language language language language language';
     gap: 8px;
   }
   .panel-toggle-leading { grid-area: leading; }
   .listen-toggle { grid-area: start; }
   .new-note-button { grid-area: newnote; }
   .performance-toggle { grid-area: performance; }
+  .ticket-chip { grid-area: ticket; }
   .simultaneous-toggle { grid-area: simultaneous; }
-  /* Auto-placed full-width row: exists only while a reason exists, so no empty gap otherwise. */
-  .boost-reason { grid-column: 1 / -1; }
+  /* AP-107: 名前付き領域を持たない in-flow の子は、空いた領域(サイドバー表示中の leading 等)へ
+     自動配置され開始/再開の左に割り込む。子は全て領域を持つ(理由文は絶対配置で対象外)。 */
   .language-header-controls {
     grid-area: language;
     width: min(100%, 360px);
@@ -1964,11 +2005,11 @@ body {
 }
 @container main-region (max-width: 800px) {
   .headerbar {
-    grid-template-columns: max-content max-content max-content max-content minmax(0, 1fr) max-content max-content max-content;
+    grid-template-columns: max-content max-content max-content max-content max-content max-content minmax(0, 1fr) max-content max-content max-content;
     grid-template-areas:
-      'leading start performance simultaneous . more settings trailing'
-      'language language language language language language language language'
-      'status status status status status status status status';
+      'leading start newnote performance ticket simultaneous . more settings trailing'
+      'language language language language language language language language language language'
+      'status status status status status status status status status status';
   }
   .headerbar > * { max-inline-size: 100%; }
   .language-header-controls {
@@ -1993,13 +2034,16 @@ body {
   .headerbar {
     grid-template-columns: 32px max-content max-content minmax(32px, 1fr) 32px 32px;
     grid-template-areas:
-      'leading start . more settings trailing'
+      'leading start newnote more settings trailing'
       'performance performance performance performance performance performance'
       'simultaneous simultaneous simultaneous simultaneous simultaneous simultaneous'
       'language language language language language language'
       'status status status status status status';
   }
   .simultaneous-toggle { justify-self: start; }
+  .new-note-button { justify-self: start; }
+  /* 狭幅ではクラウドが1行を占めるので、チケットは独自行(edition固定で出入りしない) */
+  .ticket-chip { grid-area: auto; grid-column: 1 / -1; justify-self: start; }
   .commercial-header-status {
     width: 100%;
     justify-content: flex-end;
@@ -2048,7 +2092,7 @@ body {
   .headerbar {
     grid-template-columns: 32px max-content max-content minmax(32px, 1fr) 32px 32px;
     grid-template-areas:
-      'leading start . more settings trailing'
+      'leading start newnote more settings trailing'
       'performance performance performance performance performance performance'
       'simultaneous simultaneous simultaneous simultaneous simultaneous simultaneous'
       'language language language language language language'
@@ -2057,6 +2101,13 @@ body {
     gap: 8px 4px;
     padding-inline: 6px;
     overflow-x: hidden;
+  }
+  /* overflow-x:hidden のヘッダーはポップオーバーを切り取るため、極狭幅だけ最下段の行に戻す */
+  .header-notices {
+    position: static;
+    grid-column: 1 / -1;
+    max-inline-size: none;
+    box-shadow: none;
   }
   .headerbar > * { max-inline-size: 100%; }
   .headerbar button { min-height: 36px; }
@@ -2691,10 +2742,6 @@ body {
 .confirm-sheet-actions button:disabled { opacity: 0.6; }
 .minutes-linkage-status { margin: 0 0 12px; color: var(--muted); font-size: 12px; }
 .cockpit.is-compact .confirm-sheet { width: calc(var(--effective-viewport-width) - 24px); max-height: calc(var(--effective-viewport-height) - 24px); }
-.auth-entry-status,
-.auth-entry-error { margin-top: 18px; padding: 12px 14px; border-radius: 9px; font-size: 14px; line-height: 1.55; }
-.auth-entry-status { background: color-mix(in srgb, var(--info) 10%, var(--surface-raised)); color: var(--text); }
-.auth-entry-error { background: color-mix(in srgb, var(--danger) 10%, var(--surface-raised)); color: var(--danger); }
 .setup-issue {
   margin: 14px 0;
   padding: 13px 14px;
@@ -2821,6 +2868,55 @@ section[data-billing-section='tip']:focus { outline: none; }
 .sidebar-plan { font-size: 13px; color: var(--text-muted); display: inline-flex; align-items: baseline; gap: 4px; }
 .sidebar-plan small { font-size: 11px; padding: 0 5px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border-subtle); }
 .power-up { min-height: 32px; padding: 0 14px; border-radius: 999px; border: 0; background: var(--accent, #2f6feb); color: #fff; font-weight: 600; font-size: 13px; }
+/* S37-A1: the one account entry — signed in: avatar + name over the plan label, beside パワーアップ.
+   Signed out: the reason, a full-width 「ブラウザでサインイン」 and the plan row with a bordered パワーアップ
+   (the filled style moves to sign-in; nothing on the meeting side). Its popover opens upward inside the sidebar. */
+.sidebar-foot { position: relative; }
+.sidebar-foot:has(.account-entry-root) { padding: 8px; gap: 4px; }
+.sidebar-foot:has(.account-entry-root) .power-up { flex: 0 0 auto; padding: 0 12px; white-space: nowrap; }
+.account-entry-root { min-width: 0; flex: 1 1 auto; }
+.account-entry { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; min-height: 40px; padding: 3px; border: 0; border-radius: 10px; background: transparent; color: var(--text); text-align: left; cursor: pointer; }
+.account-entry:hover:not(:disabled), .account-entry[aria-expanded='true'] { background: var(--bg); } /* same as the history rows; --surface is the sidebar itself */
+.account-entry:disabled { cursor: default; }
+.account-entry:focus-visible { outline: 2px solid var(--accent, #2f6feb); outline-offset: 1px; }
+.account-avatar { position: relative; flex: 0 0 auto; display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--border-subtle); background: var(--surface); color: var(--muted); font-size: 13px; font-weight: 600; }
+.account-avatar.has-initial { border-color: transparent; background: var(--accent, #2f6feb); color: #fff; }
+.account-avatar.is-large { width: 40px; height: 40px; font-size: 17px; }
+.account-entry-text { display: grid; min-width: 0; line-height: 1.25; }
+.account-entry-title { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.account-entry-plan { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.account-plan-beta { margin-left: 3px; font-size: 11px; }
+.sidebar-foot:has(.account-entry-root.is-invite) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 12px 12px 10px; }
+.account-entry-root.is-invite { display: contents; }
+.account-invite, .account-invite-error { grid-column: 1 / -1; margin: 0; font-size: 12px; line-height: 1.45; color: var(--muted); word-break: auto-phrase; }
+.account-invite-error { color: var(--danger); }
+.account-invite-actions { grid-column: 1 / -1; display: grid; gap: 6px; } /* a Cloud request stacks キャンセル under the button; side by side both labels wrap at 240px */
+.account-sign-in { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; min-height: 32px; padding: 0 12px; border: 1px solid var(--primary); border-radius: 8px; background: var(--primary); color: #fff; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.account-sign-in:hover:not([aria-disabled='true']) { border-color: var(--primary-hover); background: var(--primary-hover); }
+.account-sign-in[aria-disabled='true'] { opacity: 0.7; cursor: default; }
+.account-sign-in svg { flex: none; }
+.account-sign-in.is-secondary { border-color: var(--control-border); background: transparent; color: var(--text); font-weight: 500; }
+.account-sign-in.is-secondary:hover { border-color: var(--control-border); background: var(--bg); }
+.account-sign-in:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.account-entry-root[data-account-request] .account-invite { color: var(--text); }
+.sidebar-foot:has(.account-entry-root.is-invite) .power-up { min-height: 28px; border: 1px solid var(--control-border); background: transparent; color: var(--text); font-size: 12px; }
+.sidebar-foot:has(.account-entry-root.is-invite) .power-up:hover { background: var(--bg); }
+.account-popover { position: absolute; left: 8px; right: 8px; bottom: calc(100% + 6px); z-index: 30; display: grid; gap: 10px; padding: 14px; border-radius: 12px; border: 1px solid var(--border-subtle); background: var(--surface-raised); color: var(--text); box-shadow: 0 12px 32px rgb(0 0 0 / 18%); font-size: 13px; word-break: auto-phrase; }
+.account-popover p { margin: 0; }
+.account-popover-lead { font-size: 14px; line-height: 1.45; }
+.account-popover-note { color: var(--muted); font-size: 13px; line-height: 1.4; }
+.account-popover-error { color: var(--danger); font-size: 13px; }
+.account-popover-identity { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.account-popover-identity > div { display: grid; min-width: 0; }
+.account-popover-identity strong, .account-popover-identity small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-popover-identity small { color: var(--muted); font-size: 12px; }
+.account-popover-plan { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-block: 1px solid var(--border-subtle); color: var(--muted); }
+.account-popover-row { justify-self: stretch; text-align: left; min-height: 32px; padding: 0 8px; margin: 0 -8px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font-size: 13px; }
+.account-popover-row:hover { background: var(--subtle); } /* the popover is --surface in dark */
+.account-popover-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.account-popover-actions button { min-height: 32px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--control-border); background: var(--surface-raised); color: var(--text); font: inherit; font-size: 13px; }
+.account-popover-actions button:disabled { opacity: 0.6; }
+.account-popover .link { border: 0; background: transparent; padding: 0; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; }
 .small-sheet { position: relative; width: min(420px, calc(100vw - 32px)); padding: 24px 24px 20px; border-radius: 18px; background: var(--surface-raised); color: var(--text); border: 1px solid var(--border-subtle); box-shadow: 0 16px 48px rgb(0 0 0 / 24%); display: grid; gap: 12px; text-align: center; outline: none; }
 .small-sheet h2 { margin: 0; font-size: 22px; }
 .small-sheet-close { position: absolute; top: 8px; right: 10px; border: 0; background: transparent; color: var(--text-muted); font-size: 20px; line-height: 1; min-width: 32px; min-height: 32px; border-radius: 50%; }

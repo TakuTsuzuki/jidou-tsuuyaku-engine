@@ -1,3 +1,18 @@
+/** S37-A1: the account entry beside the plan label (Commercial only; Personal renders nothing). */
+export interface EditionAccountEntryProps {
+  /** Plan label owned by the pricing model, shown as the entry's second line. */
+  planLabel: string
+  planBeta: boolean
+  /** Cloud needed an account: each new id opens the entry's popover with that reason. */
+  signInRequest: number | null
+  /** Reports how the pending Cloud request ended; the caller owns resuming or dropping its intent. */
+  onSignInRequestSettled: (outcome: 'signed_in' | 'dismissed') => void
+  /** Signing out stops the meeting, so the entry asks once while one is running. */
+  meetingActive: boolean
+  onOpenAccountSettings: () => void
+  onOpenPlans: () => void
+}
+
 export interface EditionCredentialSettingsProps {
   hasOpenaiKey: boolean
   draft: string

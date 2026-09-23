@@ -26,6 +26,34 @@ const directCatalog = {
   )
 }
 let app: ElectronApplication | null = null
+type Page = Awaited<ReturnType<ElectronApplication['firstWindow']>>
+/** AP-107: 理由文の出入りで動いてはいけない固定操作の位置(x/y)とヘッダーの高さ */
+const FIXED_CONTROLS = ['.listen-toggle', '.performance-toggle', '.simultaneous-toggle', '.language-header-controls'] as const
+/** 標準(両パネル表示=compact grid)と、両パネル非表示(main-region>1120px=flex)の2配置で測る */
+async function fixedControlBoxes(page: Page, tag: string): Promise<Record<string, string>> {
+  const boxes: Record<string, string> = {}
+  for (const layout of ['panels', 'no-panels'] as const) {
+    if (layout === 'no-panels') {
+      await page.getByTitle('サイドバーを非表示').click()
+      await page.getByTitle('議事録パネルを非表示').click()
+    }
+    await page.waitForTimeout(400)
+    await page.screenshot({ path: join(artifacts, `header-${tag}-${layout}.png`), clip: { x: 0, y: 0, width: 1280, height: 200 } })
+    const header = await page.locator('header.headerbar').boundingBox()
+    boxes[`${layout}:header-height`] = String(Math.round(header?.height ?? -1))
+    boxes[`${layout}:main-region`] = String(await page.evaluate(() => document.querySelector('.main-region')?.clientWidth ?? 0))
+    for (const selector of FIXED_CONTROLS) {
+      const box = await page.locator(`header.headerbar ${selector}`).first().boundingBox()
+      boxes[`${layout}:${selector}`] = box ? `${Math.round(box.x)},${Math.round(box.y)}` : 'missing'
+    }
+    if (layout === 'no-panels') {
+      await page.getByTitle('サイドバーを表示').click()
+      await page.getByTitle('議事録パネルを表示').click()
+      await page.waitForTimeout(400)
+    }
+  }
+  return boxes
+}
 
 async function main(): Promise<void> {
   mkdirSync(artifacts, { recursive: true })
@@ -79,6 +107,7 @@ async function main(): Promise<void> {
     await expect(note).toBeVisible()
     await expect(note).toContainText('相手の言語と自分の言語が同じ')
     await page.screenshot({ path: join(artifacts, '1-same-language-disabled.png') })
+    const withNote = await fixedControlBoxes(page, 'with-note')
     results.step1 = { disabled: await toggle.isDisabled(), note: await note.textContent() }
 
     // 2. 「相手の言語を選ぶ」→ 相手言語 select へフォーカス
@@ -93,7 +122,10 @@ async function main(): Promise<void> {
     await expect(toggle).toBeEnabled({ timeout: 15_000 })
     await expect(note).toHaveCount(0, { timeout: 10_000 })
     await page.screenshot({ path: join(artifacts, '3-other-en-enabled.png') })
-    results.step3 = { enabled: await toggle.isEnabled() }
+    // AP-107: 注釈の有無で開始/停止・クラウド・同時通訳・言語の位置が変わらない(標準幅のcompact gridと広幅のflex)
+    const withoutNote = await fixedControlBoxes(page, 'without-note')
+    expect(withoutNote).toEqual(withNote)
+    results.step3 = { enabled: await toggle.isEnabled(), fixedControls: withoutNote }
 
     // 4.(情報のみ)押す。模擬 provider では cloud session 自体が確立しない(Boost が接続待ちへ戻る)ため、
     //    押下後の失敗理由の表示は単体テスト(processingState / meetingProcessingMode / wiring)で担保する

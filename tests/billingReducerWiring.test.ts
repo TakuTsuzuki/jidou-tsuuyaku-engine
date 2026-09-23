@@ -57,7 +57,7 @@ describe('S38-3 / S38-4 / T123 billing reducer wiring', () => {
     expect(announce).toHaveBeenCalledWith({ type: 'ANNOUNCE_CREDITED', attemptId: 'pur_wire_A' })
   })
 
-  it('非live設計previewはpurchase pull/recheckを呼ばず、副作用のない初期状態へ収束する', async () => {
+  it('S38-U2 shared shell never pulls legacy purchase status', async () => {
     const api = {
       billingParityFixture: vi.fn().mockResolvedValue(null),
       commercialQuota: vi.fn().mockResolvedValue({ ok: true, value: {
@@ -87,7 +87,7 @@ describe('S38-3 / S38-4 / T123 billing reducer wiring', () => {
     const rechecked = await gateway.recheck()
 
     expect(snapshot).toMatchObject({
-      presentation: 'design_preview',
+      presentation: 'live_catalog',
       catalogSnapshotId: null,
       purchaseAction: null
     })
@@ -111,7 +111,8 @@ describe('S38-3 / S38-4 / T123 billing reducer wiring', () => {
       expect(app, `unexecuted BillingEffect ${type}`).toMatch(new RegExp(`case ['"]${type}['"]`))
     }
     expect(app.match(/setBillingState\s*\(/gu)).toHaveLength(1)
-    expect(commercial).toContain('purchaseStatusEventFromWire(value)')
+    expect(commercial).not.toContain('purchaseStatusEventFromWire(value)')
+    expect(commercial).not.toContain('commercialQuota()')
     expect(reducer.match(/function purchaseStatusEventFromWire/gu)).toHaveLength(1)
   })
 })

@@ -298,7 +298,7 @@ function entryBlockedCopy(
         actionLabel: t('もう一度読み出す', 'Try again')
       }
     case 'signed_out':
-      return { message: t('ログインしていません', 'You are signed out'), action: 'login', actionLabel: t('ログイン', 'Sign in') }
+      return { message: t('サインインしていません', 'You are signed out'), action: 'login', actionLabel: t('サインイン', 'Sign in') }
     case 'consent_required':
       return { message: t('利用条件の確認が必要です', 'The current terms must be accepted'), action: 'accept_consent', actionLabel: t('条件を確認', 'Review terms') }
     case 'no_allowance':

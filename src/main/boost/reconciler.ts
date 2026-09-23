@@ -49,6 +49,9 @@ export class BoostReconciler {
   private intentSerial = 0
   /** 次の resolve_entry の契機。利用者操作なら対話的な再試行を許す */
   private entryTrigger: 'user' | 'automatic' = 'automatic'
+  /** One entry attempt per external signal, never per effect completion (S66-4/U6). */
+  private entryRequested = false
+  private deferredEntry: BoostEntry | null = null
   private reconciling = false
   private rerun = false
   private readonly settleWaiters = new Set<() => void>()
@@ -65,7 +68,7 @@ export class BoostReconciler {
 
   /**
    * 最初の調停。事実の初期値(entry=checking)を効果(resolve_entry)へ結ぶ。
-   * 生成時に自動で走らせないのは、production では資格情報の hydration 後に呼ぶため。
+   * production は事実の供給元を配線してから呼ぶ。資格情報の hydration は窓表示後(S55)。
    */
   start(): void { this.reconcile('start') }
 
@@ -175,8 +178,11 @@ export class BoostReconciler {
    * (R4: 変異選別で世代 fence は検出不能=冗長と判明し削除。session は epoch で識別する)。
    */
   applyFact(patch: Partial<Omit<BoostFacts, 'scope'>>, cause = 'fact'): void {
+    this.updateFacts(patch, cause, true)
+  }
+  private updateFacts(patch: Partial<Omit<BoostFacts, 'scope'>>, cause: string, requestEntry = false): void {
     this.facts = { ...this.facts, ...patch }
-    this.reconcile(cause)
+    this.reconcile(cause, requestEntry)
   }
   reportEntry(entry: BoostEntry): void { this.applyFact({ entry, entryResolving: false }, 'entry') }
   reportSession(session: CloudSessionFact): void {
@@ -241,12 +247,17 @@ export class BoostReconciler {
     return deriveProcessingState(this.intent, this.facts, { laneReadiness: this.options.laneReadiness })
   }
 
-  private reconcile(cause: string): void {
+  private reconcile(cause: string, requestEntry = true): void {
+    if (requestEntry) this.entryRequested = true
     if (this.reconciling) { this.rerun = true; return }
     this.reconciling = true
     try {
       do {
         this.rerun = false
+        if (this.entryRequested && this.facts.entry === this.deferredEntry) {
+          this.facts = { ...this.facts, entry: { kind: 'checking' } }
+          this.deferredEntry = null
+        }
         this.pull()
         this.normalizeIntent()
         const before = this.published?.kind ?? 'local'
@@ -272,7 +283,10 @@ export class BoostReconciler {
   private desiredEffects(state: MeetingProcessingState): BoostEffect[] {
     const facts = this.facts
     const effects: BoostEffect[] = []
-    const want = (effect: BoostEffect): void => { if (!this.inflight.has(effect.kind)) effects.push(effect) }
+    const want = (effect: BoostEffect): void => {
+      if (effect.kind === 'resolve_entry' && !this.entryRequested) return
+      if (!this.inflight.has(effect.kind)) effects.push(effect)
+    }
     const wantLocalProvider = (): void => {
       if (facts.providerMode !== 'local' && facts.speakIdle) want({ kind: 'apply_provider', mode: 'local' })
     }
@@ -310,14 +324,17 @@ export class BoostReconciler {
   private launch(effect: BoostEffect): void {
     // in-flight の事実は port を呼ぶ**前**に記録する。port は同期的に(await 前に)事実を読み返してよい
     // (AP-97: Personal の session 監視は start_session の直後に `session=starting` を前提に評価する)
-    if (effect.kind === 'resolve_entry') this.facts = { ...this.facts, entryResolving: true }
+    if (effect.kind === 'resolve_entry') {
+      this.entryRequested = false
+      this.facts = { ...this.facts, entryResolving: true }
+    }
     if (effect.kind === 'run_cleanup') this.facts = { ...this.facts, cleanup: 'running' }
     if (effect.kind === 'start_session') this.facts = { ...this.facts, session: { kind: 'starting', epoch: effect.epoch } }
     const run = this.execute(effect)
       .catch(() => undefined)
       .finally(() => {
         if (this.inflight.get(effect.kind) === run) this.inflight.delete(effect.kind)
-        this.reconcile(`${effect.kind}:done`)
+        this.reconcile(`${effect.kind}:done`, false)
       })
     this.inflight.set(effect.kind, run)
   }
@@ -328,12 +345,17 @@ export class BoostReconciler {
         this.entryTrigger = 'automatic' // 契機は一度だけ消費する
         let entry: BoostEntry
         try { entry = await this.ports.resolveEntry(effect.trigger) } catch { entry = { kind: 'unavailable', reason: 'verification_failed', retry: 'manual' } }
-        this.applyFact({ entry, entryResolving: false }, 'resolve_entry')
+        if (entry.kind === 'checking') {
+          // A non-terminal port result must neither spin nor leave the UI permanently busy.
+          entry = { kind: 'unavailable', reason: 'verification_failed', retry: 'bounded' }
+          this.deferredEntry = entry
+        }
+        this.updateFacts({ entry, entryResolving: false }, 'resolve_entry')
         return
       }
       case 'apply_provider': {
         const mode = await this.ports.applyProvider(effect.mode).catch(() => this.ports.providerMode())
-        this.applyFact({ providerMode: mode }, `apply_provider(${effect.mode})`)
+        this.updateFacts({ providerMode: mode }, `apply_provider(${effect.mode})`)
         return
       }
       case 'start_session': {
@@ -341,19 +363,19 @@ export class BoostReconciler {
         try { session = await this.ports.startSession(effect.epoch) } catch { session = { kind: 'failed', epoch: effect.epoch, reason: 'connection_failed', retry: 'none' } }
         if (session.kind === 'starting') return // ready/failed は reportSession で届く
         if (effect.epoch !== this.sessionEpoch) return
-        this.applyFact({ session }, 'start_session')
+        this.updateFacts({ session }, 'start_session')
         return
       }
       case 'stop_session':
         await this.ports.stopSession()
-        this.applyFact({ session: { kind: 'absent' } }, 'stop_session')
+        this.updateFacts({ session: { kind: 'absent' } }, 'stop_session')
         return
       case 'run_cleanup': {
         try {
           await this.ports.runCleanup(effect.cause)
-          this.applyFact({ cleanup: 'done', session: { kind: 'absent' } }, 'run_cleanup')
+          this.updateFacts({ cleanup: 'done', session: { kind: 'absent' } }, 'run_cleanup')
         } catch {
-          this.applyFact({ cleanup: 'retry_required' }, 'run_cleanup(failed)')
+          this.updateFacts({ cleanup: 'retry_required' }, 'run_cleanup(failed)')
         }
         return
       }

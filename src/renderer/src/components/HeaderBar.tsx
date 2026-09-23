@@ -5,7 +5,7 @@ import {
   SHOW_SHARED_BILLING_BADGE
 } from '@edition/renderer'
 import { HeaderLanguageControls } from './language/HeaderLanguageControls'
-import { useId, type RefObject } from 'react'
+import { useId, useState, type RefObject } from 'react'
 import { useUiLanguage } from '../language/UiLanguageProvider'
 import { systemIssueText } from '@shared/uiMessages'
 import { processingPresentation, type BoostAction } from '@shared/processingState'
@@ -88,6 +88,16 @@ export function HeaderBar({
   const processing = status
     ? processingPresentation(status.processingState, uiLanguage.language, status.simultaneousGuard)
     : null
+  const showSimultaneousGuard = !!(processing?.simultaneousVisible && processing.simultaneousGuardAction && processing.simultaneousReason && listening)
+  // S37-A1: サインインの案内はアカウント入口(サイドバー下部)だけが持つ。会議の上には重ねない
+  const boostReason = processing?.boostReason?.action === 'login' ? null : processing?.boostReason ?? null
+  // AP-107: ポップオーバーは本文の上に重なるので閉じられる。閉じた後も、理由が変われば再び出す
+  const noticeKey = [boostReason?.message, showSimultaneousGuard ? processing?.simultaneousReason : null]
+    .filter(Boolean).join('\n')
+  const [dismissedNoticeKey, setDismissedNoticeKey] = useState<string | null>(null)
+  // 理由が一度消えたら「閉じた」も忘れる(同じ理由の再発は新しい事象として出す)
+  if (noticeKey === '' && dismissedNoticeKey !== null) setDismissedNoticeKey(null)
+  const noticesOpen = noticeKey !== '' && noticeKey !== dismissedNoticeKey
 
   return (
     <header className="headerbar">
@@ -134,21 +144,7 @@ export function HeaderBar({
           : !processing.boostReason && <small>{processing.boostDetail}</small>}
       </button>
       {ticketLabel !== null && (
-        <button type="button" className="ticket-chip" data-ticket-chip onClick={onOpenBilling} title={t('Boostチケットを買う', 'Buy Boost tickets')}>{ticketLabel}</button>
-      )}
-      {processing?.boostReason && (
-        <span
-          className={`boost-reason is-${processing.boostReason.blocker.stage}`}
-          role="status"
-          aria-label={t("クラウドを使えない理由", "Why Cloud is unavailable")}
-          data-boost-blocker={`${processing.boostReason.blocker.stage}:${processing.boostReason.blocker.reason}`}
-        >
-          <span>{processing.boostReason.message}</span>
-          <button
-            type="button"
-            onClick={() => (onBoostReasonAction ? onBoostReasonAction(processing.boostReason!.action) : onTogglePerformance())}
-          >{processing.boostReason.actionLabel}</button>
-        </span>
+        <button type="button" className="ticket-chip" data-ticket-chip onClick={onOpenBilling} title={ticketLabel ?? undefined}>{ticketLabel}</button>
       )}
       {processing?.simultaneousVisible && (
         <label className={`simultaneous-toggle ${speakPhase === 'live' ? 'is-active' : ''}`}>
@@ -165,16 +161,42 @@ export function HeaderBar({
           <span className="simultaneous-switch-track" aria-hidden="true"><span /></span>
         </label>
       )}
-      {/* AP-103: 押せない理由は hover ではなく常時見せる。言語ペア由来なら相手言語の選択へ 1 クリックで飛ぶ */}
-      {processing?.simultaneousVisible && processing.simultaneousGuardAction && processing.simultaneousReason && listening && (
-        <span className="simultaneous-guard" role="note">
-          <span>{processing.simultaneousReason}</span>
-          {processing.simultaneousGuardAction === 'select_other_language' && (
-            <button type="button" onClick={focusOtherLanguageSelect}>{t('相手の言語を選ぶ', 'Choose the other language')}</button>
-          )}
-        </span>
-      )}
       <HeaderLanguageControls />
+      {/* AP-107: 理由文は長さも有無も変わる。固定操作(開始/再開・クラウド・同時通訳・言語)の並びに置くと
+          文の出入りで操作の位置が動くため、レイアウトに参加しないポップオーバーにまとめる */}
+      {noticesOpen && (
+        <div className="header-notices" data-header-notices>
+          <button
+            type="button"
+            className="header-notices-close"
+            aria-label={t('理由の表示を閉じる', 'Dismiss this notice')}
+            onClick={() => setDismissedNoticeKey(noticeKey)}
+          >×</button>
+          {boostReason && (
+            <span
+              className={`boost-reason is-${boostReason.blocker.stage}`}
+              role="status"
+              aria-label={t("クラウドを使えない理由", "Why Cloud is unavailable")}
+              data-boost-blocker={`${boostReason.blocker.stage}:${boostReason.blocker.reason}`}
+            >
+              <span title={boostReason.message}>{boostReason.message}</span>
+              <button
+                type="button"
+                onClick={() => (onBoostReasonAction ? onBoostReasonAction(boostReason.action) : onTogglePerformance())}
+              >{boostReason.actionLabel}</button>
+            </span>
+          )}
+          {/* AP-103: 押せない理由は hover ではなく常時見せる。言語ペア由来なら相手言語の選択へ 1 クリックで飛ぶ */}
+          {showSimultaneousGuard && processing && (
+            <span className="simultaneous-guard" role="note">
+              <span title={processing.simultaneousReason ?? undefined}>{processing.simultaneousReason}</span>
+              {processing.simultaneousGuardAction === 'select_other_language' && (
+                <button type="button" onClick={focusOtherLanguageSelect}>{t('相手の言語を選ぶ', 'Choose the other language')}</button>
+              )}
+            </span>
+          )}
+        </div>
+      )}
 
       {/* 状態表示(右寄せ) */}
       <div className="status">

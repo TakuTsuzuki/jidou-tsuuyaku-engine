@@ -1,3 +1,4 @@
+import { billingBalanceFixture } from './helpers/tokenBillingFixture'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createRef } from 'react'
@@ -308,14 +309,14 @@ describe('T103 Phase B shared AccountBillingSurface', () => {
 })
 
 describe('T103 Phase B edition gateways and Personal fixture', () => {
-  it('非live Commercialは通常経路でもowner-5 previewを副作用ゼロで返す', async () => {
+  it('S38-U2 shared gateway leaves token DTOs to the dedicated commercial surface', async () => {
     const api = vi.fn(() => {
       throw new Error('preview_must_not_request_runtime_api')
     })
     const gateway = createCommercialEditionBillingGateway(api)
 
     await expect(gateway.loadSnapshot('ja-JP')).resolves.toEqual({
-      presentation: 'design_preview',
+      presentation: 'live_catalog',
       money: null,
       price: null,
       catalogSnapshotId: null,
@@ -434,37 +435,28 @@ describe('S38-3 / T103 App single-sheet integration', () => {
 
 
 describe('S68-7 / CORE-7 account hierarchy', () => {
-  it('keeps one balance, separates plans and usage, and discloses conversions together', async () => {
+  it('S38-U2 separates account management from token meters without legacy yen conversions', async () => {
     const user = userEvent.setup()
-    const auth = { ok: true, value: { signedIn: true, profile: { plan: 'Boost（UIプレビュー）', accountState: 'active' } } }
+    const auth = { ok: true, value: { signedIn: true, profile: { plan: null, accountState: 'active' } } }
+    const balance = billingBalanceFixture()
     window.cockpit = {
-      commercialAuth: vi.fn().mockResolvedValue(auth),
-      commercialRefreshAccount: vi.fn().mockResolvedValue(auth),
-      commercialQuota: vi.fn().mockResolvedValue({ ok: true, value: {
-        ...commercialMoney, entitledNow: true, blocked: false,
-        computedAt: '2026-08-20T12:34:56Z', expiryFacts: []
-      } }),
-      commercialConsents: vi.fn().mockResolvedValue({ ok: true, value: [] }),
-      on: vi.fn(() => () => {})
+      commercialAuth: vi.fn().mockResolvedValue(auth), commercialRefreshAccount: vi.fn().mockResolvedValue(auth),
+      commercialQuota: vi.fn().mockResolvedValue({ ok: true, value: balance }),
+      commercialBillingRecheck: vi.fn().mockResolvedValue({ ok: true, value: { balance, source: 'monthly', watching: false, checkout: 'idle', error: null } }),
+      commercialBillingCatalog: vi.fn().mockResolvedValue({ ok: true, value: { unit: 'token', scale: 10000, products: [] } }),
+      commercialConsents: vi.fn().mockResolvedValue({ ok: true, value: [] }), on: vi.fn(() => () => {})
     } as never
     render(<CommercialAccountSettings />)
-    expect(await screen.findByText('¥1,000')).toBeVisible()
-    expect(screen.queryByText('Boost（UIプレビュー）')).toBeNull()
-    expect(screen.queryByText('残高の詳細')).toBeNull()
+    expect(await screen.findByText('追加購入分 残り1未満 トークン')).toBeVisible()
     expect(screen.getByText('サポート')).toBeVisible()
     await user.click(screen.getByRole('button', { name: '料金と利用状況' }))
     expect(screen.getByRole('heading', { name: '料金と利用状況' })).toBeVisible()
-    expect(screen.getByText('Boost（UIプレビュー）')).toBeVisible()
+    expect(await screen.findByText('月額の利用状況')).toBeVisible()
+    expect(screen.getAllByRole('progressbar')).toHaveLength(2)
     expect(screen.queryByText('サポート')).toBeNull()
-    const detail = screen.getByText('残高の詳細').closest('details')!
-    expect(detail).not.toHaveAttribute('open')
-    await user.click(screen.getByText('残高の詳細'))
-    expect(screen.getByText('文字起こし・議事録 約100分')).toBeVisible()
-    expect(screen.getByText('逐次通訳 約50分')).toBeVisible()
-    expect(screen.getByText('同時通訳 約33分')).toBeVisible()
+    expect(screen.queryByText(/円残高|Boostチケット|残高の詳細/)).toBeNull()
     await user.click(screen.getByRole('button', { name: '戻る' }))
     expect(screen.getByText('サポート')).toBeVisible()
-    expect(screen.queryByText('残高の詳細')).toBeNull()
     expect(screen.getByRole('button', { name: '料金と利用状況' })).toHaveFocus()
   })
 })
@@ -530,22 +522,19 @@ it('S71-2 shared snapshot refresh reuses published balance and updates tier/nudg
   expect(quota).toHaveBeenCalledTimes(1)
 })
 
-it.each(['tiers', 'doors'] as const)('S71-4 %s: account balance appears once, with the selected presentation', async (model) => {
+it.each(['tiers', 'doors'] as const)('S38-U2 %s preview cannot replace the server token balance', async (model) => {
   const auth = { ok: true, value: { signedIn: true, profile: { plan: 'free', accountState: 'active' } } }
+  const balance = billingBalanceFixture()
+  balance.prepaid.available_micro = 20000000
   window.cockpit = {
-    commercialAuth: vi.fn().mockResolvedValue(auth),
-    commercialRefreshAccount: vi.fn().mockResolvedValue(auth),
-    commercialQuota: vi.fn().mockResolvedValue({ ok: true, value: {
-      ...commercialMoney, balanceJpy: 2000, entitledNow: true, blocked: false,
-      computedAt: '2026-08-20T12:34:56Z', expiryFacts: []
-    } }),
+    commercialAuth: vi.fn().mockResolvedValue(auth), commercialRefreshAccount: vi.fn().mockResolvedValue(auth),
+    commercialQuota: vi.fn().mockResolvedValue({ ok: true, value: balance }),
     commercialConsents: vi.fn().mockResolvedValue({ ok: true, value: [] }),
-    pricingModelPreview: vi.fn().mockResolvedValue({ model }),
-    on: vi.fn(() => () => {})
+    pricingModelPreview: vi.fn().mockResolvedValue({ model }), on: vi.fn(() => () => {})
   } as never
   const { container } = render(<PricingModelProvider><CommercialAccountSettings /></PricingModelProvider>)
-  await screen.findByText(model === 'tiers' ? 'クラウド 残高 ￥2,000（約2.2時間）' : '¥2,000')
+  await screen.findByText('追加購入分 残り2,000 トークン')
   expect(container.textContent?.match(/2,000/g)).toHaveLength(1)
-  expect(container.querySelectorAll('.commercial-usage-grid')).toHaveLength(model === 'doors' ? 1 : 0)
-  expect(container.querySelectorAll('[data-profile-meters]')).toHaveLength(model === 'tiers' ? 1 : 0)
+  expect(container.querySelectorAll('[data-profile-meters]')).toHaveLength(0)
+  expect(container.textContent).not.toMatch(/円残高|クラウド 残高|¥|￥/)
 })

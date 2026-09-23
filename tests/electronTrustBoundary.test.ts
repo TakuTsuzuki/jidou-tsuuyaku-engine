@@ -78,7 +78,9 @@ describe('commercial privileged Electron trust boundary', () => {
     expect(preload).toContain('if (!valid.includes(channel)) throw new Error')
     const commercial = readFileSync(resolve('src/main/commercial/edition.ts'), 'utf8')
     expect(commercial).toContain("trustedIpcMain as ipcMain")
-    expect(commercial).toContain('SafeStoragePurchaseStore')
+    expect(commercial).toContain('new TokenBilling(')
+    expect(commercial).toContain("new Set(['checkout.stripe.com', 'billing.stripe.com'])")
+    expect(commercial).not.toContain('createPackPurchase')
   })
 
   it('one pinned Node/npm toolchain owns install, test and packaging', () => {

@@ -45,3 +45,6 @@ test-results/gui/
 test-results/visual-contrast/
 test-results/.last-run.json
 test-results/local-corpus/
+
+# Local-only public staging authority and launch environment
+.local/

@@ -107,17 +107,56 @@ afterEach(() => {
 })
 
 describe("Cloud admission route ownership", () => {
-  it('signed-outは料金画面ではなく共通AuthEntrySheetへ分岐しcloud effect 0を保つ', async () => {
+  commercialIt('S37-A1 signed-outは会議の上に重ねず、サイドバー下部のアカウント入口で理由を示しcloud effect 0を保つ', async () => {
     const signedOut = status({ kind: 'action_required', action: 'login' })
     const cockpit = installCockpit(signedOut)
+    cockpit.commercialAuth.mockResolvedValue({
+      ok: true,
+      value: { signedIn: false, accountLifecycle: 'signed_out', credentialStatus: 'missing', profile: null }
+    } as never)
+    const user = userEvent.setup()
+    const { container } = renderApp()
+
+    // The Header never carries the sign-in sentence (it used to cover the transcript toolbar).
+    await screen.findByRole('button', { name: 'クラウド' })
+    expect(container.querySelector('.headerbar')).not.toHaveTextContent(/ログイン|サインイン/u)
+    await user.click(screen.getByRole('button', { name: 'クラウド' }))
+
+    const signIn = await screen.findByRole('button', { name: 'ブラウザでサインイン' })
+    await waitFor(() => expect(signIn).toHaveAccessibleDescription('クラウドを使うにはサインインしてください。'))
+    await waitFor(() => expect(signIn).toHaveFocus())
+    expect(container.querySelector('[data-sidebar-foot]')).toContainElement(signIn)
+    expect(container.querySelector('[data-sidebar-foot]')).toHaveTextContent('クラウドを使うにはサインインしてください。')
+    expect(container.querySelector('.headerbar')).not.toHaveTextContent(/ログイン|サインイン/u)
+    expect(container.querySelector('.main-region')).not.toHaveAttribute('inert')
+    expect(screen.queryAllByRole('dialog').filter((dialog) => dialog.getAttribute('aria-modal') === 'true')).toEqual([])
+    expect(screen.getAllByRole('button', { name: 'ブラウザでサインイン' })).toHaveLength(1)
+    expect(signIn).toBeEnabled()
+    expect(screen.queryByRole('dialog', { name: '料金と利用状況' })).toBeNull()
+    expect(cockpit.setMeetingProcessingMode).not.toHaveBeenCalled()
+  })
+
+  commercialIt('S37-A1 入口でサインインを終えると同じCloud要求の再判定へ戻る', async () => {
+    const signedOut = status({ kind: 'action_required', action: 'login' })
+    const cockpit = installCockpit(signedOut, signedOut)
+    let signedIn = false
+    cockpit.commercialAuth.mockImplementation(async () => ({
+      ok: true,
+      value: signedIn
+        ? { signedIn: true, accountLifecycle: 'active', credentialStatus: 'available', profile: null }
+        : { signedIn: false, accountLifecycle: 'signed_out', credentialStatus: 'missing', profile: null }
+    }) as never)
+    ;(cockpit as Record<string, unknown>).commercialLogin = vi.fn(async () => ({ ok: true, value: undefined }))
     const user = userEvent.setup()
     renderApp()
 
     await user.click(await screen.findByRole('button', { name: 'クラウド' }))
-
-    expect(await screen.findByRole('dialog', { name: "Cloudを使うためログイン" })).toBeVisible()
-    expect(screen.getByRole('button', { name: 'ブラウザでログイン' })).toBeEnabled()
-    expect(screen.queryByRole('dialog', { name: '料金と利用状況' })).toBeNull()
+    await user.click(await screen.findByRole('button', { name: 'ブラウザでサインイン' }))
+    const checksBefore = cockpit.checkBoostEntry.mock.calls.length
+    signedIn = true
+    await waitFor(() => expect(cockpit.checkBoostEntry.mock.calls.length).toBeGreaterThan(checksBefore), { timeout: 2_500 })
+    await waitFor(() => expect(screen.queryByText('クラウドを使うにはサインインしてください。')).toBeNull())
+    expect(screen.queryByRole('dialog', { name: 'アカウント' })).toBeNull()
     expect(cockpit.setMeetingProcessingMode).not.toHaveBeenCalled()
   })
 

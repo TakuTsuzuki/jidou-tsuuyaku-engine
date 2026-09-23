@@ -12,12 +12,25 @@ export interface CommercialProfile {
   featureEntitlements: readonly FeatureEntitlement[]
 }
 
+/** S37-A1: display-only identity for the account entry. No token, subject or picture URL. */
+export interface CommercialAccountIdentity {
+  displayName: string | null
+  email: string | null
+}
+
 export interface CommercialAuthState {
+  environment?: 'live' | 'staging'
   signedIn: boolean
   profile: CommercialProfile | null
   credentialStatus?: 'loading' | 'available' | 'missing' | 'unavailable'
   /** Revoking seals every effect while preserving truthful sign-in until cleanup commits. */
   accountLifecycle?: 'loading' | 'active' | 'revoking' | 'signed_out'
+  /** S37-A1: present only while signed in and the token carries a name or email. */
+  identity?: CommercialAccountIdentity
+  /** S37-A1: the last session ended because the server stopped accepting it (not a user sign-out). */
+  signInExpired?: true
+  /** S37-A1: the last browser sign-in callback was rejected (cleared by the next attempt or sign-in). */
+  signInFailed?: true
 }
 
 export interface CommercialQuota {

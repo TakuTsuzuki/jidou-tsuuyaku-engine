@@ -1,3 +1,4 @@
+import { billingBalanceFixture } from './helpers/tokenBillingFixture'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -8,20 +9,21 @@ const mainHarness = vi.hoisted(() => ({
   saleEffectCalls: { catalog: 0, confirm: 0, status: 0, recheck: 0, reopen: 0, legal: 0 },
   externalEffectCalls: { controllerInstall: 0, controllerQuota: 0, shellOpen: 0 },
   quotaCalls: 0,
-  quota: {
-    entitledNow: true,
-    blocked: false,
-    balanceJpy: 1_000,
-    estimatedSecondsByMode: { listen: 100, consecutive: 50, simul: 30 },
-    warnLevelByMode: { listen: null, consecutive: 20, simul: 10 },
-    warnLevel: null as 90 | 20 | 10 | 5 | null,
-    computedAt: '2026-08-29T00:00:00Z',
-    expiryFacts: [] as unknown[]
-  }
+  relayStarts: [] as unknown[],
+  billingEnabled: false,
+  billingRequests: [] as Array<{ path: string; request: unknown }>,
+  billingFocus: null as (() => void) | null,
+  quota: { unit: 'token', scale: 10000, as_of: '2026-09-23T00:00:00Z',
+  monthly: { month: '2026-09', tokens_limit_micro: 300000000, tokens_used_micro: 1, tokens_held_micro: 0,
+    uses_limit: 100, uses_used: 1, resets_at: '2026-09-30T15:00:00Z', paid_through: null, status: 'active' },
+  prepaid: { available_micro: 1, held_micro: 0, grants: [{ source_id: 'pi_test', held_micro: 0, remaining_micro: 1, expires_at: '2026-12-01T00:00:00Z' }] },
+  rate: { version: 'test', features: {} } }
 }))
 
 vi.mock('electron', () => ({
-  app: { getPath: () => '/tmp/jido-commercial-loop-test' },
+  app: { getPath: () => '/tmp/jido-commercial-loop-test', on: vi.fn((event, listener) => {
+    if (event === 'browser-window-focus') mainHarness.billingFocus = listener
+  }), once: vi.fn() },
   safeStorage: {
     isEncryptionAvailable: () => true,
     encryptString: (value: string) => Buffer.from(value),
@@ -34,6 +36,7 @@ vi.mock('electron', () => ({
 }))
 
 vi.mock('../src/main/ipcTrust', () => ({
+  allowedExternalHttpsUrl: (url: string) => url,
   trustedIpcMain: {
     handle: (channel: string, listener: (event: unknown, ...args: unknown[]) => unknown) => {
       mainHarness.handlers.set(channel, listener)
@@ -43,7 +46,15 @@ vi.mock('../src/main/ipcTrust', () => ({
 
 vi.mock('../src/main/commercial/config', () => ({
   COMMERCIAL_CHECKOUT_ALLOWED_HOSTS: ['checkout.stripe.com'],
-  commercialRuntimeConfig: () => null
+  commercialRuntimeConfig: () => mainHarness.billingEnabled ? { billing: { mode: 'test', apiUrl: 'https://fixture.invalid/functions/v1/billing' } } : null
+}))
+
+vi.mock('../src/main/commercial/billing/tokenIntentStore', () => ({
+  TokenIntentStore: class {
+    private intent = null
+    read() { return this.intent }
+    write(_binding, value) { this.intent = value }
+  }
 }))
 
 vi.mock('../src/main/commercial/auth', () => ({
@@ -65,6 +76,14 @@ vi.mock('../src/main/commercial/auth', () => ({
     setAuthorityLostHandler(): void {}
     purchaseAccountBinding() { return 'acct_fixture' }
     refreshAccount() { return Promise.resolve({ ok: true, value: this.authState() }) }
+    async billingRequest(path: string, request?: unknown) {
+      mainHarness.billingRequests.push({ path, request })
+      if (path === '/v1/balance') return (await this.quota()).value
+      if (path === '/v1/catalog') return { unit: 'token', scale: 10000, products: [] }
+      if (path === '/v1/checkout') return { id: 'cs_test', url: 'https://checkout.stripe.com/c/pay/test' }
+      if (path === '/v1/portal') return { url: 'https://billing.stripe.com/p/test' }
+      throw new Error('unexpected billing request')
+    }
     quota() {
       mainHarness.externalEffectCalls.controllerQuota += 1
       // Production get_quota stamps computed_at with clock_timestamp(): no two
@@ -73,7 +92,7 @@ vi.mock('../src/main/commercial/auth', () => ({
       mainHarness.quotaCalls += 1
       return Promise.resolve({ ok: true, value: {
         ...structuredClone(mainHarness.quota),
-        computedAt: `2026-08-29T00:00:00.${String(mainHarness.quotaCalls).padStart(3, '0')}Z`
+        as_of: `2026-08-29T00:00:00.${String(mainHarness.quotaCalls).padStart(3, '0')}Z`
       } })
     }
     catalog() { return Promise.resolve({ ok: true, value: {} }) }
@@ -89,6 +108,7 @@ vi.mock('../src/main/commercial/auth', () => ({
 vi.mock('../src/main/commercial/relay/coordinator', () => {
   class RelayCoordinator {
     constructor(_controller: unknown) {}
+    startMeeting(_id: string, _attempt: unknown, funding: unknown) { mainHarness.relayStarts.push(funding); return Promise.resolve(false) }
     stopMeeting() { return Promise.resolve() }
     wakeQuotaRecovery() { return Promise.resolve(false) }
   }
@@ -161,16 +181,7 @@ function installCockpit(redeem: ReturnType<typeof vi.fn>) {
     commercialRefreshAccount: vi.fn().mockResolvedValue({ ok: true, value: signedIn }),
     commercialQuota: vi.fn().mockResolvedValue({
       ok: true,
-      value: {
-        entitledNow: false,
-        blocked: false,
-        balanceJpy: 1_000,
-        estimatedSecondsByMode: { listen: 100, consecutive: 50, simul: 30 },
-        warnLevelByMode: { listen: null, consecutive: 20, simul: 10 },
-        warnLevel: null,
-        computedAt: '2026-08-29T00:00:00Z',
-        expiryFacts: []
-      }
+      value: { ...billingBalanceFixture(), monthly: { ...billingBalanceFixture().monthly, status: 'no_subscription' } }
     }),
     commercialConsents: vi.fn().mockResolvedValue({ ok: true, value: [] }),
     commercialLogin: vi.fn().mockResolvedValue({ ok: true, value: undefined }),
@@ -190,6 +201,7 @@ function installCockpit(redeem: ReturnType<typeof vi.fn>) {
 }
 
 function installRuntimeCockpit() {
+  mainHarness.billingEnabled = true
   const listeners = new Set<(payload: unknown) => void>()
   const runtime = createCommercialEdition()
   let deliveredEvents = 0
@@ -224,6 +236,8 @@ function installRuntimeCockpit() {
     commercialRefreshAccount,
     commercialQuota,
     commercialConsents,
+    commercialBillingRecheck: () => invoke(IPC.R2M.COMMERCIAL_BILLING_RECHECK),
+    commercialBillingCatalog: () => invoke(IPC.R2M.COMMERCIAL_BILLING_CATALOG),
     commercialLogin: vi.fn().mockResolvedValue({ ok: true, value: undefined }),
     commercialRedeemAdmission: vi.fn(),
     on: vi.fn((channel: string, listener: (payload: unknown) => void) => {
@@ -247,16 +261,9 @@ beforeEach(() => {
   mainHarness.purchaseOnState = null
   mainHarness.saleEffectCalls = { catalog: 0, confirm: 0, status: 0, recheck: 0, reopen: 0, legal: 0 }
   mainHarness.externalEffectCalls = { controllerInstall: 0, controllerQuota: 0, shellOpen: 0 }
-  mainHarness.quota = {
-    entitledNow: true,
-    blocked: false,
-    balanceJpy: 1_000,
-    estimatedSecondsByMode: { listen: 100, consecutive: 50, simul: 30 },
-    warnLevelByMode: { listen: null, consecutive: 20, simul: 10 },
-    warnLevel: null,
-    computedAt: '2026-08-29T00:00:00Z',
-    expiryFacts: []
-  }
+  mainHarness.billingEnabled = false
+  mainHarness.relayStarts = []
+  mainHarness.quota = billingBalanceFixture()
 })
 
 afterEach(() => {
@@ -382,6 +389,51 @@ describe('commercial support/account lifecycle renderer consumer', () => {
 })
 
 describe('SPECS Commercial課金表示 / M-3 relay event convergence', () => {
+  it('S38-U2 main IPC opens checkout/portal, refreshes on focus, and publishes only token facts', async () => {
+    vi.useFakeTimers()
+    mainHarness.billingEnabled = true
+    mainHarness.billingRequests = []
+    const runtime = createCommercialEdition()
+    const events: unknown[] = []
+    runtime.setBillingEventSink(event => events.push(event))
+    runtime.install()
+    const invoke = (channel: string, ...args: unknown[]) => mainHarness.handlers.get(channel)!({}, ...args)
+    try {
+      expect(await invoke(IPC.R2M.COMMERCIAL_BILLING_CONFIRM, 'extra')).toEqual({ ok: true, value: undefined })
+      const checkout = mainHarness.billingRequests.find(call => call.path === '/v1/checkout')!
+      expect(checkout.request).toEqual({ body: { sku: 'extra' }, key: expect.stringMatching(/^[A-Za-z0-9_-]{16,128}$/) })
+      mainHarness.billingFocus!()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(mainHarness.billingRequests.some(call => call.path === '/v1/balance')).toBe(true)
+      expect(events).toContainEqual(expect.objectContaining({ type: 'token_billing', snapshot: expect.objectContaining({ balance: expect.objectContaining({ unit: 'token' }) }) }))
+      expect(await invoke(IPC.R2M.COMMERCIAL_BILLING_PORTAL)).toEqual({ ok: true, value: undefined })
+      expect(mainHarness.externalEffectCalls.shellOpen).toBe(2)
+      expect(JSON.stringify(events)).not.toMatch(/https:|Idempotency|access_token|user_id|cs_test/)
+      await vi.advanceTimersByTimeAsync(600000)
+      expect(mainHarness.billingRequests.filter(call => call.path === '/v1/balance').length).toBeLessThanOrEqual(8)
+    } finally {
+      await invoke(IPC.R2M.COMMERCIAL_LOGOUT)
+      vi.useRealTimers()
+    }
+  })
+
+  it('S38-U2 explicit source reaches the NEXT relay start argument and logout resets it', async () => {
+    mainHarness.billingEnabled = true
+    const runtime = createCommercialEdition()
+    runtime.install()
+    const invoke = (channel: string, ...args: unknown[]) => mainHarness.handlers.get(channel)!({}, ...args)
+    await runtime.relay!.startMeeting('one', {} as never)
+    expect(mainHarness.relayStarts.at(-1)).toEqual({ source: 'monthly' })
+    await invoke(IPC.R2M.COMMERCIAL_BILLING_RECHECK)
+    expect(await invoke(IPC.R2M.COMMERCIAL_BILLING_SOURCE, 'prepaid')).toEqual({ ok: true, value: undefined })
+    expect(mainHarness.relayStarts).toHaveLength(1)
+    await runtime.relay!.startMeeting('two', {} as never)
+    expect(mainHarness.relayStarts.at(-1)).toEqual({ source: 'prepaid' })
+    await invoke(IPC.R2M.COMMERCIAL_LOGOUT)
+    await runtime.relay!.startMeeting('three', {} as never)
+    expect(mainHarness.relayStarts.at(-1)).toEqual({ source: 'monthly' })
+  })
+
   it('UIプレビューは認証・quota・shell・購入effectを発火しない', async () => {
     const runtime = createCommercialEdition({
       uiPreviewFixture: true,
@@ -397,15 +449,13 @@ describe('SPECS Commercial課金表示 / M-3 relay event convergence', () => {
     await invoke(IPC.R2M.COMMERCIAL_AUTH_GET)
     await invoke(IPC.R2M.COMMERCIAL_QUOTA_GET)
     await expect(runtime.resolveBoostEntry?.()).resolves.toMatchObject({
-      kind: 'ready',
-      proofRevision: '2026-09-04T00:00:00Z:200000'
+      kind: 'action_required', action: 'add_time'
     })
     await expect(runtime.resolveQuotaState?.('simultaneous', {
       purchaseRecoveryStartedAt: null,
       now: Date.now()
     })).resolves.toEqual({
-      state: { kind: 'warning' },
-      allowance: { remainingSeconds: 2_000, computedAt: '2026-09-04T00:00:00Z' }
+      state: { kind: 'exhausted' }, allowance: null
     })
     await invoke(IPC.R2M.COMMERCIAL_BILLING_CATALOG)
     await invoke(IPC.R2M.COMMERCIAL_BILLING_CONFIRM, 'catalog_e2e_read_only')
@@ -434,12 +484,10 @@ describe('SPECS Commercial課金表示 / M-3 relay event convergence', () => {
       code: 'server_unavailable'
     })
     await expect(invoke(IPC.R2M.COMMERCIAL_BILLING_CONFIRM, 'legacy-catalog')).resolves.toEqual({
-      kind: 'temporarily_unavailable',
-      retryable: false
+      ok: false, code: 'server_unavailable'
     })
-    await expect(invoke(IPC.R2M.COMMERCIAL_BILLING_REOPEN)).resolves.toEqual({
-      kind: 'temporarily_unavailable',
-      retryable: false
+    await expect(Promise.resolve(invoke(IPC.R2M.COMMERCIAL_BILLING_REOPEN))).resolves.toEqual({
+      ok: false, code: 'server_unavailable'
     })
     expect(mainHarness.saleEffectCalls).toEqual({
       catalog: 0, confirm: 0, status: 0, recheck: 0, reopen: 0, legal: 0
@@ -493,19 +541,16 @@ describe('SPECS Commercial課金表示 / M-3 relay event convergence', () => {
   it('quotaが変化した時だけイベントを1回再配送しaccount表示を更新する', async () => {
     const fixture = installRuntimeCockpit()
     render(<CommercialAccountSettings />)
-    expect(within(await screen.findByLabelText('現在の利用状況')).getByText('¥1,000')).toBeVisible()
+    expect(within(await screen.findByLabelText('現在の利用状況')).getByText('追加購入分 残り1未満 トークン')).toBeVisible()
     await new Promise((resolve) => window.setTimeout(resolve, 20))
 
     const before = fixture.deliveredEvents()
     mainHarness.quota = {
-      ...mainHarness.quota,
-      balanceJpy: 900,
-      estimatedSecondsByMode: { listen: 60, consecutive: 30, simul: 20 },
-      computedAt: '2026-08-29T00:01:00Z'
+      ...mainHarness.quota, prepaid: { ...mainHarness.quota.prepaid, available_micro: 9000000 }, as_of: '2026-08-29T00:01:00Z'
     }
     await fixture.commercialRefreshAccount()
 
-    expect(within(await screen.findByLabelText('現在の利用状況')).getByText('¥900')).toBeVisible()
+    expect(within(await screen.findByLabelText('現在の利用状況')).getByText('追加購入分 残り900 トークン')).toBeVisible()
     await new Promise((resolve) => window.setTimeout(resolve, 20))
     expect(fixture.deliveredEvents() - before).toBe(1)
   })
@@ -554,9 +599,9 @@ describe('S54 Commercial未認証readiness', () => {
     } as never
 
     render(<CommercialAccountSettings />)
-    expect(await screen.findByText('保存済みのログイン情報を読み込めません')).toBeVisible()
+    expect(await screen.findByText('保存済みのサインイン情報を読み込めません')).toBeVisible()
     expect(auth).toHaveBeenCalledTimes(2)
-    const button = screen.getByRole('button', { name: 'ブラウザでログイン' })
+    const button = screen.getByRole('button', { name: 'ブラウザでサインイン' })
     expect(button).toBeEnabled()
     expect(quota).not.toHaveBeenCalled()
     fireEvent.click(button)
@@ -576,9 +621,9 @@ describe('S54 Commercial未認証readiness', () => {
     } as never
 
     render(<CommercialAccountSettings />)
-    const button = screen.getByRole('button', { name: 'ブラウザでログイン' })
+    const button = screen.getByRole('button', { name: 'ブラウザでサインイン' })
     expect(button).toBeEnabled()
-    expect(screen.getByText(/端末内の処理はログインなしで使えます/u)).toBeVisible()
+    expect(screen.getByText(/端末内の処理はサインインなしで使えます/u)).toBeVisible()
 
     fireEvent.click(button)
     await waitFor(() => expect(login).toHaveBeenCalledTimes(1))
@@ -595,16 +640,7 @@ describe('S54 Commercial未認証readiness', () => {
       .mockImplementationOnce(() => pendingQuota)
       .mockResolvedValueOnce({
         ok: true,
-        value: {
-          entitledNow: true,
-          blocked: false,
-          balanceJpy: 1_000,
-          estimatedSecondsByMode: { listen: 120, consecutive: 60, simul: 40 },
-          warnLevelByMode: { listen: null, consecutive: 20, simul: 10 },
-          warnLevel: null,
-          computedAt: '2026-08-31T10:00:00Z',
-          expiryFacts: []
-        }
+        value: billingBalanceFixture()
       })
     window.cockpit = {
       commercialAuth: vi.fn().mockResolvedValue({ ok: true, value: signedIn }),
@@ -626,10 +662,8 @@ describe('S54 Commercial未認証readiness', () => {
     fireEvent.click(retry)
     await act(async () => { await Promise.resolve(); await Promise.resolve() })
     expect(quota).toHaveBeenCalledTimes(2)
-    expect(within(screen.getByLabelText('現在の利用状況')).getByText('¥1,000')).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: '料金と利用状況' }))
-    fireEvent.click(screen.getByText('残高の詳細'))
-    expect(screen.getByText('文字起こし・議事録 約2分')).toBeVisible()
+    expect(within(screen.getByLabelText('現在の利用状況')).getByText('追加購入分 残り1未満 トークン')).toBeVisible()
+    expect(screen.queryByText(/円残高|約2分/u)).toBeNull()
     resolveQuota({ ok: false, code: 'server_unavailable' })
     vi.useRealTimers()
   })
@@ -652,7 +686,7 @@ describe('S54 Commercial未認証readiness', () => {
     const user = userEvent.setup()
     render(<CommercialAccountSettings />)
 
-    const button = await screen.findByRole('button', { name: 'ブラウザでログイン' })
+    const button = await screen.findByRole('button', { name: 'ブラウザでサインイン' })
     expect(refreshAccount).not.toHaveBeenCalled()
     expect(quota).not.toHaveBeenCalled()
     expect(consents).not.toHaveBeenCalled()
@@ -669,16 +703,7 @@ describe('S54 Commercial未認証readiness', () => {
       commercialRefreshAccount: vi.fn().mockResolvedValue({ ok: true, value: signedIn }),
       commercialQuota: vi.fn().mockResolvedValue({
         ok: true,
-        value: {
-          entitledNow: false,
-          blocked: true,
-          balanceJpy: 1_000,
-          estimatedSecondsByMode: { listen: 120, consecutive: 60, simul: 40 },
-          warnLevelByMode: { listen: null, consecutive: 20, simul: 10 },
-          warnLevel: null,
-          computedAt: '2026-08-31T10:00:00Z',
-          expiryFacts: []
-        }
+        value: { ...billingBalanceFixture(), monthly: { ...billingBalanceFixture().monthly, status: 'payment_issue' } }
       }),
       commercialConsents: vi.fn().mockResolvedValue({ ok: true, value: [] }),
       on: vi.fn(() => () => undefined)

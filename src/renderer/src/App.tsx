@@ -32,7 +32,6 @@ import { HistorySidebar } from './components/HistorySidebar'
 import { SettingsModal } from './components/SettingsModal'
 import { SetupGuideModal } from './components/SetupGuideModal'
 import { BoostConfirmDialog } from './components/BoostConfirmDialog'
-import { AuthEntrySheet } from './components/AuthEntrySheet'
 import { OperationalStatusNotice } from './components/OperationalStatusNotice'
 // S33-4b: 音声の再生・sink解決・流量報告はmain所有のネイティブ再生へ移設した。
 // rendererが受け取るのは表示イベント(SPEAK_AUDIO_MARKER / SPEAK_PLAYBACK_POSITION)のみ
@@ -45,10 +44,8 @@ import { useLanguagePreferences } from './language/LanguagePreferencesProvider'
 import { isSelectableLanguageId } from '@shared/coreLanguages'
 import { toWireV1 } from '@shared/generated/languageCapabilities'
 import { LanguagePreferenceNotices } from './components/language/LanguagePreferenceNotices'
-import { createEditionBillingGateway, SHOW_TICKET_CHIP } from '@edition/renderer'
-import { CURRENT_COMMERCIAL_PRICING_PREVIEW } from '@shared/commercialPricingPreview'
+import { createEditionBillingGateway, SHOW_TICKET_CHIP, AccountBillingSurface, EditionAccountEntry, HAS_ACCOUNT_ENTRY } from '@edition/renderer'
 import { PlanSheet, PowerUpSheet, TipJarSheet } from './billing/SmallSheets'
-import { AccountBillingSurface } from './billing/AccountBillingSurface'
 import { OnedariCard, useOnedari } from 'onedari/react'
 import { PRODUCTS, patternsFor, type CatalogVisual } from 'onedari/catalog'
 import { OnedariVisual, onedariBody } from './onedari/Visuals'
@@ -139,7 +136,8 @@ function AppContent(): React.JSX.Element {
   const [minutesDetail, setMinutesDetail] = useState<MinutesDetail>(LIVE_MINUTES_DEFAULT_DETAIL)
   const [showSettings, setShowSettings] = useState(false)
   const [boostConfirmOpen, setBoostConfirmOpen] = useState(false)
-  const [authEntryOpen, setAuthEntryOpen] = useState(false)
+  /** S37-A1: a Cloud action needed an account; the sidebar account entry answers it (never a modal over the meeting). */
+  const [accountSignInRequest, setAccountSignInRequest] = useState<number | null>(null)
   const [boostIntent, setBoostIntent] = useState<'performance' | 'simultaneous'>('performance')
   const [boostWorking, setBoostWorking] = useState(false)
   const [boostResumeSignal, setBoostResumeSignal] = useState(0)
@@ -511,10 +509,7 @@ function AppContent(): React.JSX.Element {
     }
   }, [dispatchBilling, uiLanguage.locale])
 
-  const ticketChipLabel: string | null = !SHOW_TICKET_CHIP ? null
-    : billingMoney?.kind === 'commercial_balance'
-      ? uiLanguage.text('チケット 残り{0}枚', 'Tickets: {0} left', { 0: Math.floor(billingMoney.balanceJpy / (CURRENT_COMMERCIAL_PRICING_PREVIEW?.boost.ticketPriceJpy ?? 1000)) })
-      : uiLanguage.text('チケット', 'Tickets')
+  const ticketChipLabel = SHOW_TICKET_CHIP ? uiLanguage.text('料金と利用状況', 'Plans & usage') : null
 
   const openBilling = useCallback(async (
     origin: 'header' | 'banner' | 'settings' | 'boost',
@@ -726,7 +721,15 @@ function AppContent(): React.JSX.Element {
     boostResumeIntentRef.current = { intent, generation: state.scope.generation }
     switch (state.entry.action) {
       case 'login':
-        setAuthEntryOpen(true)
+        if (!HAS_ACCOUNT_ENTRY) {
+          boostResumeIntentRef.current = null
+          openSettingsModal('apiKey')
+          return true
+        }
+        // The entry sits in the sidebar foot: reveal the sidebar for this request without saving the layout.
+        if (compactViewport) setCompactPanel('sidebar')
+        else setLayout((current) => current.sidebarVisible ? current : { ...current, sidebarVisible: true })
+        setAccountSignInRequest((previous) => (previous ?? 0) + 1)
         return true
       case 'add_time':
       case 'contact_support':
@@ -740,7 +743,7 @@ function AppContent(): React.JSX.Element {
         openSettingsModal('apiKey')
         return true
     }
-  }, [openBilling, openSettingsModal])
+  }, [compactViewport, openBilling, openSettingsModal])
 
   const beginReadyBoost = useCallback(async (
     intent: 'performance' | 'simultaneous'
@@ -862,34 +865,16 @@ function AppContent(): React.JSX.Element {
     }
   }, [enableBoost, openBilling, status, togglePerformance])
 
-  const openBoostAuthBrowser = useCallback(async (): Promise<boolean> => {
-    const result = await window.cockpit?.commercialLogin?.() as { ok?: unknown } | undefined
-    return result?.ok === true
-  }, [])
-
-  const checkBoostAuthentication = useCallback(async (): Promise<boolean> => {
-    const result = await window.cockpit?.commercialAuth?.() as {
-      ok?: unknown
-      value?: { signedIn?: unknown; credentialStatus?: unknown; accountLifecycle?: unknown }
-    } | undefined
-    return result?.ok === true && result.value?.signedIn === true &&
-      result.value.accountLifecycle !== 'revoking'
-  }, [])
-
   const resumeBoostAfterAuthentication = useCallback(async (): Promise<void> => {
     const pending = boostResumeIntentRef.current
-    if (!pending) {
-      setAuthEntryOpen(false)
-      return
-    }
+    setAccountSignInRequest(null)
+    if (!pending) return
     const checked = await refreshBoostEntry()
     if (!checked || checked.processingState.kind !== 'local' ||
       checked.processingState.scope.generation !== pending.generation) {
       boostResumeIntentRef.current = null
-      setAuthEntryOpen(false)
       return
     }
-    setAuthEntryOpen(false)
     await routeBoostEntry(checked, pending.intent)
   }, [refreshBoostEntry, routeBoostEntry])
 
@@ -1213,9 +1198,25 @@ function AppContent(): React.JSX.Element {
     >
       {sidebarShown && (
         <>
-          <div className={`sidebar-slot ${compactViewport ? 'compact-drawer compact-drawer-start' : ''}`} inert={billingState.surface !== 'closed' || boostConfirmOpen || authEntryOpen || showSettings || showGuide} style={{ width: layout.sidebarWidth }}>
+          <div className={`sidebar-slot ${compactViewport ? 'compact-drawer compact-drawer-start' : ''}`} inert={billingState.surface !== 'closed' || boostConfirmOpen || showSettings || showGuide} style={{ width: layout.sidebarWidth }}>
             <HistorySidebar
-              onPowerUp={() => setPowerUpOpen(true)}
+              onPowerUp={() => { if (SHOW_TICKET_CHIP) void openBilling('settings'); else setPowerUpOpen(true) }}
+              renderAccountEntry={HAS_ACCOUNT_ENTRY ? (plan) => (
+                <EditionAccountEntry
+                  planLabel={plan.label}
+                  planBeta={plan.beta}
+                  signInRequest={accountSignInRequest}
+                  onSignInRequestSettled={(outcome) => {
+                    if (outcome === 'signed_in') { void resumeBoostAfterAuthentication(); return }
+                    setAccountSignInRequest(null)
+                    boostResumeIntentRef.current = null
+                    setBoostIntent('performance')
+                  }}
+                  meetingActive={listening}
+                  onOpenAccountSettings={() => openSettingsModal('apiKey')}
+                  onOpenPlans={() => void openBilling('settings')}
+                />
+              ) : undefined}
               folders={historyFolders}
               entries={historyEntries}
               selectedStamp={viewing?.stamp ?? null}
@@ -1247,7 +1248,7 @@ function AppContent(): React.JSX.Element {
           />}
         </>
       )}
-      <div className="main-region" inert={billingState.surface !== 'closed' || boostConfirmOpen || authEntryOpen || showSettings || showGuide}>
+      <div className="main-region" inert={billingState.surface !== 'closed' || boostConfirmOpen || showSettings || showGuide}>
         <HeaderBar
           status={status}
           speakPhase={speakState.phase}
@@ -1383,7 +1384,7 @@ function AppContent(): React.JSX.Element {
                   onRefresh={() => refreshMinutes(minutesDetail)}
                   onPaneMenu={() => openPaneMenu('minutes')}
                   minutesStudioEnabled={minutesStudioEnabled}
-                  onOpenPowerUp={() => setPowerUpOpen(true)}
+                  onOpenPowerUp={() => { if (SHOW_TICKET_CHIP) void openBilling('settings'); else setPowerUpOpen(true) }}
                   onOpenCalendarSettings={() => openSettingsModal()}
                   onHide={() => compactViewport
                     ? setCompactPanel(null)
@@ -1405,6 +1406,7 @@ function AppContent(): React.JSX.Element {
       )}
       {showSettings && (
         <SettingsModal
+          dedicatedBilling={SHOW_TICKET_CHIP}
           deviceInfo={{
             // S33-4a: 現在値はmainの取込セッション/デバイス監視が公開する(表示のみ)
             activeMicLabel: status?.activeMicLabel ?? null,
@@ -1413,7 +1415,7 @@ function AppContent(): React.JSX.Element {
           }}
           focusSection={settingsFocus}
           onOpenTipJar={() => setTipJarOpen(true)}
-          onOpenPowerUp={() => setPowerUpOpen(true)}
+          onOpenPowerUp={() => { if (SHOW_TICKET_CHIP) void openBilling('settings'); else setPowerUpOpen(true) }}
           onClose={() => {
             boostResumeIntentRef.current = null // AP-94 (C-8): 同意/ログインせずに閉じたら再開意図も捨てる
             setShowSettings(false)
@@ -1454,19 +1456,6 @@ function AppContent(): React.JSX.Element {
           onConfirm={(skipFutureConfirmation) => void confirmBoost(skipFutureConfirmation)}
           onClose={() => {
             setBoostConfirmOpen(false)
-            setBoostIntent('performance')
-            restoreBoostFocus()
-          }}
-        />
-      )}
-      {authEntryOpen && billingState.surface === 'closed' && !boostConfirmOpen && (
-        <AuthEntrySheet
-          onOpenBrowser={openBoostAuthBrowser}
-          onCheckAuthenticated={checkBoostAuthentication}
-          onAuthenticated={resumeBoostAfterAuthentication}
-          onClose={() => {
-            setAuthEntryOpen(false)
-            boostResumeIntentRef.current = null
             setBoostIntent('performance')
             restoreBoostFocus()
           }}

@@ -952,5 +952,21 @@
   "Confirmed": "पुष्ट",
   "Not confirmed": "अपुष्ट",
   "Calendar writing is off. Turn it on in Settings to keep an event.": "कैलेंडर में लिखना बंद है। किसी ईवेंट को रखने के लिए इसे सेटिंग में चालू करें।",
-  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "मिनट्स स्टूडियो: कार्यवृत्त को कैलेंडर में पुष्ट करें और प्रति संबंधी शब्दावली रखें। हर बैठक के साथ बेहतर होता है।"
+  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "मिनट्स स्टूडियो: कार्यवृत्त को कैलेंडर में पुष्ट करें और प्रति संबंधी शब्दावली रखें। हर बैठक के साथ बेहतर होता है।",
+  "Dismiss this notice": "यह सूचना बंद करें",
+  "Checking account": "खाता जाँचा जा रहा है",
+  "Sign in (needs attention)": "साइन इन करें (ध्यान दें)",
+  "Sign in to use Cloud.": "Cloud का उपयोग करने के लिए साइन इन करें।",
+  "Live interpreting in the cloud requires signing in.": "Cloud में लाइव अनुवाद के लिए साइन इन करना ज़रूरी है।",
+  "Your sign-in has expired.": "आपका साइन-इन समाप्त हो गया है।",
+  "Saved sign-in details could not be read.": "सहेजी गई साइन-इन जानकारी पढ़ी नहीं जा सकी।",
+  "Sign in to use cloud translation, minutes, and simultaneous interpretation.": "क्लाउड अनुवाद, मीटिंग नोट्स और साथ-साथ दुभाषिया सेवा के लिए साइन इन करें।",
+  "Signing out…": "साइन आउट हो रहा है…",
+  "Signed in": "साइन इन है",
+  "Account settings…": "खाता सेटिंग्स…",
+  "The meeting will stop before you sign out.": "साइन आउट से पहले मीटिंग रुक जाएगी।",
+  "On-device processing works without an account.": "डिवाइस पर प्रोसेसिंग बिना खाते के काम करती है।",
+  "Finish signing in in your browser…": "ब्राउज़र में साइन इन पूरा करें…",
+  "Test environment (no real charges)": "परीक्षण परिवेश (कोई वास्तविक शुल्क नहीं)",
+  "Sign-in could not be completed. Try again.": "साइन इन पूरा नहीं हो सका। फिर से कोशिश करें।"
 }

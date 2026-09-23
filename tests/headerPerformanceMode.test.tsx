@@ -3,6 +3,9 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { HeaderBar } from '../src/renderer/src/components/HeaderBar'
 import type { AppStatus } from '@shared/types'
+import { startFailureGuard } from '@shared/translationGuard'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import {
   localProcessing,
   meetingScope,
@@ -207,9 +210,17 @@ describe("S66-1 Cloud不可理由はCloudの隣に常時、一文+一actionで�
     expect(onTogglePerformance).toHaveBeenCalledOnce()
   })
 
-  it('未ログイン・利用枠なし・オフラインはそれぞれ別の理由とactionになる', () => {
+  it('S37-A1 未サインインの理由はHeader(会議の上)に出さない。案内はアカウント入口だけが持つ', () => {
+    const { container } = render(<HeaderBar {...props} status={status(blocked({ kind: 'action_required', action: 'login' }))} onTogglePerformance={vi.fn()} />)
+    expect(screen.queryByRole('status', { name: "クラウドを使えない理由" })).toBeNull()
+    expect(container.querySelector('[data-header-notices]')).toBeNull()
+    expect(container).not.toHaveTextContent(/ログイン|サインイン/u)
+    // Cloud stays pressable: the click routes to the account entry, not to a disabled control.
+    expect(screen.getByRole('button', { name: 'クラウド' })).toBeEnabled()
+  })
+
+  it('利用枠なし・オフラインはそれぞれ別の理由とactionになる', () => {
     const cases: Array<[Parameters<typeof localProcessing>[0], string, string]> = [
-      [{ kind: 'action_required', action: 'login' }, 'entry:signed_out', 'ログイン'],
       [{ kind: 'action_required', action: 'add_time', secondaryAction: 'view_plans' }, 'entry:no_allowance', '利用時間を追加'],
       [{ kind: 'unavailable', reason: 'offline', retry: 'bounded' }, 'entry:offline', '再確認']
     ]
@@ -256,5 +267,77 @@ describe('S72-6: ノートの再開と「新しいノート」', () => {
     rerender(<HeaderBar {...props} status={{ ...status(localProcessing(boostEntry)), listening: true, note }} onNewNote={onNewNote} onTogglePerformance={vi.fn()} />)
     expect(screen.getByRole('button', { name: '■ 停止' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '新しいノート' })).toBeNull()
+  })
+})
+
+describe('AP-107: 可変長の理由文は固定操作の並びに入らず、ポップオーバーに出る', () => {
+  const note = { stamp: 'meeting-20260915-130613', meetingId: 'note-1', startedAtMs: 0, runs: 1 }
+  const follows = (later: Element, earlier: Element): boolean =>
+    (earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+
+  it('クラウド不可理由は開始/再開・クラウド・言語の後ろのスロットに入り、固定操作の間に割り込まない', () => {
+    const { container } = render(<HeaderBar
+      {...props}
+      status={{ ...status(localProcessing({ kind: 'action_required', action: 'configure_provider' })), note }}
+      onTogglePerformance={vi.fn()}
+    />)
+    const slot = container.querySelector('[data-header-notices]')!
+    expect(slot).not.toBeNull()
+    expect(within(slot as HTMLElement).getByRole('status', { name: 'クラウドを使えない理由' })).toBeInTheDocument()
+    for (const fixed of [
+      screen.getByRole('button', { name: '● 再開' }),
+      screen.getByRole('button', { name: '新しいノート' }),
+      screen.getByRole('button', { name: 'クラウド' }),
+      screen.getByText('languages')
+    ]) expect(follows(slot, fixed)).toBe(true)
+  })
+
+  it('同時通訳の開始失敗の注釈も同じスロットに入り、同時通訳スイッチより後ろにある', () => {
+    const { container } = render(<HeaderBar
+      {...props}
+      status={{ ...status(boostActiveState()), listening: true, simultaneousGuard: startFailureGuard(null) }}
+      onTogglePerformance={vi.fn()}
+    />)
+    const slot = container.querySelector('[data-header-notices]')!
+    expect(slot.querySelector('.simultaneous-guard')).toHaveTextContent('同時通訳を開始できませんでした')
+    expect(follows(slot, screen.getByRole('switch', { name: '同時通訳' }))).toBe(true)
+    expect(follows(slot, screen.getByRole('button', { name: '■ 停止' }))).toBe(true)
+  })
+
+  it('理由が無いときはスロット自体を描かない', () => {
+    const { container } = render(<HeaderBar {...props} status={status(boostActiveState())} onTogglePerformance={vi.fn()} />)
+    expect(container.querySelector('[data-header-notices]')).toBeNull()
+  })
+
+  it('ポップオーバーは閉じられ、同じ理由の間は閉じたまま、理由が変われば再び出る', async () => {
+    const user = userEvent.setup()
+    // S37-A1: the sign-in reason no longer appears here, so the second reason is the funding one.
+    const blockedStatus = (action: 'configure_provider' | 'add_time') =>
+      status(localProcessing(action === 'add_time'
+        ? { kind: 'action_required', action, secondaryAction: 'view_plans' }
+        : { kind: 'action_required', action }))
+    const { container, rerender } = render(<HeaderBar {...props} status={blockedStatus('configure_provider')} onTogglePerformance={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: '理由の表示を閉じる' }))
+    expect(container.querySelector('[data-header-notices]')).toBeNull()
+    rerender(<HeaderBar {...props} status={blockedStatus('configure_provider')} onTogglePerformance={vi.fn()} />)
+    expect(container.querySelector('[data-header-notices]')).toBeNull()
+    rerender(<HeaderBar {...props} status={blockedStatus('add_time')} onTogglePerformance={vi.fn()} />)
+    expect(container.querySelector('[data-header-notices]')).not.toBeNull()
+    // 理由が消えてから同じ理由が再発したら、閉じた記憶は持ち越さない
+    await user.click(screen.getByRole('button', { name: '理由の表示を閉じる' }))
+    rerender(<HeaderBar {...props} status={status(boostActiveState())} onTogglePerformance={vi.fn()} />)
+    rerender(<HeaderBar {...props} status={blockedStatus('add_time')} onTogglePerformance={vi.fn()} />)
+    expect(container.querySelector('[data-header-notices]')).not.toBeNull()
+  })
+
+  it('理由はレイアウトに参加しないポップオーバーで、compact grid の子は全て配置先を持つ', () => {
+    const css = readFileSync(resolve(__dirname, '../src/renderer/src/style.css'), 'utf8')
+    const base = css.slice(css.indexOf('.header-notices {'), css.indexOf('}', css.indexOf('.header-notices {')))
+    expect(base).toMatch(/position: absolute;/)
+    expect(css).toMatch(/\.headerbar \{\n[^}]*position: relative;/)
+    const compact = css.slice(css.indexOf('@container main-region (max-width: 1120px)'), css.indexOf('@container main-region (max-width: 800px)'))
+    expect(compact).toMatch(/\.ticket-chip \{ grid-area: ticket; \}/)
+    expect(compact).toMatch(/\.new-note-button \{ grid-area: newnote; \}/)
+    for (const row of css.matchAll(/'leading start ([a-z. ]+)'/g)) expect(row[1]).toMatch(/^newnote /)
   })
 })

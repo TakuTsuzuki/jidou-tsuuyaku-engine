@@ -15,7 +15,7 @@ export const SHOW_TICKET_CHIP = true
 export const SHOW_GENERIC_LLM_TIER_BADGE = false
 export const SHOW_GENERIC_CLOUD_DIAGNOSTIC_BADGE = false
 export const EDITION_CLOUD_UNAVAILABLE_TITLE =
-  'Commercialクラウドの接続・ログイン・利用状況を確認してください'
+  'Commercialクラウドの接続・サインイン・利用状況を確認してください'
 
 /**
  * T98 Commercial surface: it intentionally has no BYOK input.
@@ -25,5 +25,10 @@ export function EditionCredentialSettings({ onAccountStateChanged, focusConsent 
 }
 
 export const EditionHeaderStatus = CommercialHeaderStatus
+/** S37-A1: sign-in lives in the sidebar foot beside the plan, never over the meeting. */
+export const HAS_ACCOUNT_ENTRY = true
+export { CommercialAccountEntry as EditionAccountEntry } from './AccountEntry'
 export const createEditionBillingGateway = (): EditionBillingGateway =>
   createCommercialEditionBillingGateway(() => window.cockpit)
+
+export { CommercialBillingSheet as AccountBillingSurface } from './TokenBilling'

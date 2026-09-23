@@ -1,3 +1,5 @@
+import { stagingAuthorityFixture } from './helpers/stagingAuthorityFixture'
+import { billingBalanceFixture } from './helpers/tokenBillingFixture'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -93,6 +95,22 @@ describe('S38 / T98 Commercial UI security boundary', () => {
     expect(ui).toContain("consent.documentUrl === ''")
   })
 
+  it('S38-1 Supabase(GoTrue)の実callbackはclient stateを返さない。codeだけの形を受け付け、異なるstateとcodeなしは拒否する', () => {
+    // GoTrue strips `state` from /authorize (reserved OAuth param) and redirects to `redirect_to?code=...` only
+    // (supabase/auth internal/api/external.go + verify.go prepPKCERedirectURL). The code is bound to this attempt's
+    // code_challenge, so the token exchange fails for any code not issued to this verifier (RFC 9700 §4.7.1).
+    const attempt = createPkceAttempt(() => 'known-state', () => 'known-verifier')
+    expect(validatePkceCallback('jidotsuyaku://auth/callback?code=code-1', attempt)).toEqual({ ok: true, code: 'code-1' })
+    expect(validatePkceCallback('jidotsuyaku://auth/callback?code=code-1&state=', attempt))
+      .toEqual({ ok: false, reason: 'state_mismatch' })
+    expect(validatePkceCallback('jidotsuyaku://auth/callback?state=known-state', attempt))
+      .toEqual({ ok: false, reason: 'invalid_callback' })
+    expect(validatePkceCallback('jidotsuyaku://auth/callback?error=access_denied', attempt))
+      .toEqual({ ok: false, reason: 'invalid_callback' })
+    expect(validatePkceCallback('jidotsuyaku://evil/callback?code=code-1', attempt))
+      .toEqual({ ok: false, reason: 'invalid_callback' })
+  })
+
   it('PKCE callback はstate不一致を拒否する', () => {
     const attempt = createPkceAttempt(() => 'known-state', () => 'known-verifier')
     expect(
@@ -168,7 +186,7 @@ describe('S38 / T98 Commercial UI security boundary', () => {
       serverAuthorityPath = join(authorityDir, 'server.json')
       const common = {
         releaseTargetId: 'commercial-live-initial', endpointClass: 'live',
-        apiOrigin: 'https://api.example.invalid', supabaseOrigin: 'https://project.supabase.invalid',
+        apiOrigin: 'https://api.example.invalid', supabaseOrigin: 'https://abcdefghijklmnopqrst.supabase.co',
         credentialIssuerId: 'issuer-fixture', stripeAccountRef: 'account-fixture',
         providerCredentialRef: 'provider-ref', operatorCredentialRef: 'operator-ref',
         stripeCredentialRef: 'stripe-ref'
@@ -179,6 +197,7 @@ describe('S38 / T98 Commercial UI security boundary', () => {
         commercialLive: { ...common, dependencyProfileSemanticLabel: 'commercial-sandbox-initial', stripeMode: 'live' }
       })
       process.env.JIDO_COMMERCIAL_SUPABASE_ANON_KEY = 'anon-key'
+      process.env.JIDO_COMMERCIAL_BILLING_APP_TOKEN = 'billing_pk_test_' + Buffer.from(JSON.stringify({ version: 1, mode: 'test', appId: 'jido', authUrl: common.supabaseOrigin, apiUrl: common.supabaseOrigin + '/functions/v1/billing', authKey: 'public' })).toString('base64url')
       process.env.JIDO_COMMERCIAL_SERVER_AUTHORITY_PATH = serverAuthorityPath
       process.env.JIDO_COMMERCIAL_SERVER_AUTHORITY_SHA256 = writeAuthority(serverAuthorityPath, {
         schemaVersion: '1.0.0', ...common,
@@ -194,13 +213,55 @@ describe('S38 / T98 Commercial UI security boundary', () => {
       process.env = { ...savedEnv }
     })
 
+    it('S37-U5 staging PKCE → balance → checkout/portal keeps legacy API unavailable and auth enforced', async () => {
+      const fixture = stagingAuthorityFixture()
+      const fixed = fixture.fixed()
+      Object.assign(process.env, fixed.env, {
+        JIDO_COMMERCIAL_ROOT_AUTHORITY_PATH: rootAuthorityPath,
+        JIDO_COMMERCIAL_SERVER_AUTHORITY_PATH: serverAuthorityPath
+      })
+      writeFileSync(rootAuthorityPath, fixed.read(fixed.env.JIDO_COMMERCIAL_ROOT_AUTHORITY_PATH))
+      writeFileSync(serverAuthorityPath, fixed.read(fixed.env.JIDO_COMMERCIAL_SERVER_AUTHORITY_PATH))
+      const requests: string[] = []
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+        const url = String(input); requests.push(url)
+        if (url.includes('/auth/v1/token?')) return Response.json({ access_token: 'staging-jwt', refresh_token: 'staging-refresh' })
+        if (url.endsWith('/functions/v1/billing/v1/balance')) return Response.json(billingBalanceFixture())
+        if (url.endsWith('/functions/v1/billing/v1/checkout')) return Response.json({ id: 'cs_test', url: 'https://checkout.stripe.com/c/pay/cs_test' })
+        if (url.endsWith('/functions/v1/billing/v1/portal')) return Response.json({ url: 'https://billing.stripe.com/p/session/test' })
+        throw new Error('Unexpected legacy/network call')
+      })
+      const controller = new CommercialController({ credentialReader: async () => null })
+      await controller.hydrateCredential()
+      expect(controller.authState()).toMatchObject({ environment: 'staging', signedIn: false })
+      expect(await controller.refreshAccount()).toMatchObject({ ok: false, code: 'stale_token' })
+      expect(await controller.consents()).toMatchObject({ ok: false, code: 'stale_token' })
+      expect((await controller.beginLogin()).ok).toBe(true)
+      const state = new URL(electronMock.opened[0]).searchParams.get('state')
+      expect(await controller.handleDeepLink(`jidotsuyaku://auth/callback?code=staging-code&state=${state}`)).toEqual({ ok: true, value: undefined })
+      expect(controller.authState()).toMatchObject({ environment: 'staging', signedIn: true, profile: null })
+      expect(await controller.consents()).toEqual({ ok: true, value: [] })
+      expect((await controller.quota()).ok).toBe(true)
+      expect(await controller.billingRequest('/v1/checkout', { body: { sku: 'test' }, key: 'test-key' })).toHaveProperty('id', 'cs_test')
+      expect(await controller.billingRequest('/v1/portal', { body: {} })).toHaveProperty('url')
+      expect(await controller.recordAppBootMeasurement()).toBe(false)
+      expect(await controller.acquireLlmUsageToken()).toEqual({ ok: false, code: 'server_unavailable' })
+      expect(await controller.requestAccountExport()).toEqual({ ok: false, code: 'server_unavailable' })
+      expect(requests).toHaveLength(4)
+      expect(await controller.relayAccessToken()).toBe('staging-jwt')
+      controller.sealAdmission()
+      expect(await controller.consents()).toMatchObject({ ok: false, code: 'stale_token' })
+      expect(await controller.refreshAccount()).toMatchObject({ ok: false, code: 'stale_token' })
+      expect(await controller.relayAccessToken()).toBeNull()
+    })
+
     it('owner裁定のprovider(Google)をconfig定数から付与する', async () => {
       expect(COMMERCIAL_AUTH_PROVIDER).toBe('google')
       const result = await new CommercialController().beginLogin()
       expect(result).toEqual({ ok: true, value: undefined })
       expect(electronMock.opened).toHaveLength(1)
       const url = new URL(electronMock.opened[0])
-      expect(url.origin + url.pathname).toBe('https://project.supabase.invalid/auth/v1/authorize')
+      expect(url.origin + url.pathname).toBe('https://abcdefghijklmnopqrst.supabase.co/auth/v1/authorize')
       expect(url.searchParams.get('provider')).toBe(COMMERCIAL_AUTH_PROVIDER)
     })
 
@@ -246,7 +307,7 @@ describe('S38 / T98 Commercial UI security boundary', () => {
       ])
       expect(electronMock.openExternal).toHaveBeenCalledTimes(1)
       const opened = new URL(electronMock.opened[0])
-      expect(opened.origin + opened.pathname).toBe('https://project.supabase.invalid/auth/v1/authorize')
+      expect(opened.origin + opened.pathname).toBe('https://abcdefghijklmnopqrst.supabase.co/auth/v1/authorize')
       expect(opened.searchParams.get('provider')).toBe('google')
       expect(opened.searchParams.get('redirect_to')).toBe(commercialCallbackUrl())
     })
@@ -265,7 +326,7 @@ describe('S38 / T98 Commercial UI security boundary', () => {
     it('cross-pair authority bytesはclient構築前に拒否しfetch/shell effect 0', async () => {
       process.env.JIDO_COMMERCIAL_SERVER_AUTHORITY_SHA256 = writeAuthority(serverAuthorityPath, {
         schemaVersion: '1.0.0', releaseTargetId: 'commercial-live-initial', endpointClass: 'sandbox',
-        apiOrigin: 'https://api.example.invalid', supabaseOrigin: 'https://project.supabase.invalid',
+        apiOrigin: 'https://api.example.invalid', supabaseOrigin: 'https://abcdefghijklmnopqrst.supabase.co',
         credentialIssuerId: 'issuer-fixture', stripeAccountRef: 'account-fixture',
         providerCredentialRef: 'provider-ref', operatorCredentialRef: 'operator-ref', stripeCredentialRef: 'stripe-ref',
         supabaseAnonKeySha256: sha('anon-key')
@@ -384,14 +445,12 @@ describe('S38 / T98 Commercial UI security boundary', () => {
       })
 
       it.each([Number.NaN, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, '1000', null])(
-        'money DTO %sは¥0へ変換せずquota全体をfail-closedにする', async (invalid) => {
+        'S38-U2 monthly micro %s is rejected without numeric coercion', async (invalid) => {
           installAuthBytes()
+          const base = billingBalanceFixture()
           vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
-            entitled_now: true, blocked: false, balance_jpy: invalid, remaining_sen: 100,
-            estimated_seconds_by_mode: { listen: 1, consecutive: 1, simul: 1 },
-            warn_level_by_mode: { listen: null, consecutive: null, simul: null }, warn_level: null,
-            computed_at: '2026-08-29T00:00:00Z', expiry_facts: []
-          }), { status: 200, headers: { 'content-type': 'application/json' } }))
+            ...base, monthly: { ...base.monthly, tokens_used_micro: invalid }
+          })))
           await expect((await authenticatedController()).quota()).resolves.toEqual({ ok: false, code: 'server_unavailable' })
         }
       )
@@ -581,76 +640,80 @@ describe('S38 / T98 Commercial UI security boundary', () => {
         expect(controller.authState().signedIn).toBe(true)
       })
 
-      it('S38-10: held_senは保留中として別fieldで受け、旧serverの欠落は0、不正値はquota全体をfail-closedにする', async () => {
+      it('S38-U2: held micro fields are mandatory and never coerced to zero', async () => {
         installAuthBytes()
-        const base = {
-          entitled_now: true, blocked: false, balance_jpy: 1_000, remaining_sen: 100_000,
-          estimated_seconds_by_mode: { listen: 100, consecutive: 50, simul: 25 },
-          warn_level_by_mode: { listen: null, consecutive: 20, simul: 10 },
-          warn_level: null, computed_at: '2026-08-29T00:00:00Z', expiry_facts: []
-        }
         const fetchSpy = vi.spyOn(globalThis, 'fetch')
-        const respond = (body: Record<string, unknown>) => fetchSpy.mockResolvedValueOnce(
-          new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
-        )
-        respond({ ...base, held_sen: 1_250 })
-        const held = await (await authenticatedController()).quota()
-        expect(held.ok && held.value.heldSen).toBe(1_250)
-        expect(held.ok && held.value.remainingSen).toBe(100_000)
+        const respond = (body: unknown) => fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify(body)))
+        const base = billingBalanceFixture()
+        base.monthly.tokens_held_micro = 1250
         respond(base)
-        const legacy = await (await authenticatedController()).quota()
-        expect(legacy.ok && legacy.value.heldSen).toBe(0)
-        for (const held_sen of [-1, 1.5, '100', null, Number.MAX_SAFE_INTEGER + 1]) {
-          respond({ ...base, held_sen })
-          await expect((await authenticatedController()).quota()).resolves.toEqual({ ok: false, code: 'server_unavailable' })
+        const controller = await authenticatedController()
+        const result = await controller.quota()
+        expect(result.ok && result.value.monthly.tokens_held_micro).toBe(1250)
+        expect(fetchSpy.mock.calls[0][0]).toBe('https://abcdefghijklmnopqrst.supabase.co/functions/v1/billing/v1/balance')
+        for (const invalid of [undefined, -1, 1.5, '100', null, Number.MAX_SAFE_INTEGER + 1]) {
+          respond({ ...base, monthly: { ...base.monthly, tokens_held_micro: invalid } })
+          expect(await controller.quota()).toEqual({ ok: false, code: 'server_unavailable' })
         }
       })
 
-      it('Q24: quota expiry_facts int64/RFC3339/P14D-P3D/best-effortをactual GET consumerでdecodeする', async () => {
+      it('S38-U2: prepaid expiry is decoded by the actual authenticated consumer', async () => {
         installAuthBytes()
-        vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
-          entitled_now: true,
-          blocked: false,
-          balance_jpy: 1_000,
-          remaining_sen: 100_000,
-          estimated_seconds_by_mode: { listen: 100, consecutive: 50, simul: 25 },
-          warn_level_by_mode: { listen: null, consecutive: 20, simul: 10 },
-          warn_level: null,
-          computed_at: '2026-08-29T00:00:00Z',
-          expiry_facts: [
-            { grant_id: '9223372036854775807', expires_at: '2026-09-12T00:00:00Z', notice_window: 'P14D', delivery: 'best-effort-in-app' },
-            { grant_id: 42, expires_at: '2026-09-01T00:00:00Z', notice_window: 'P3D', delivery: 'best-effort-in-app' }
-          ]
-        }), { status: 200, headers: { 'content-type': 'application/json' } }))
+        vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify(billingBalanceFixture())))
         const result = await (await authenticatedController()).quota()
-        expect(result.ok && result.value.expiryFacts).toEqual([
-          { grantId: '9223372036854775807', expiresAt: '2026-09-12T00:00:00Z', noticeWindow: 'P14D', delivery: 'best-effort-in-app' },
-          { grantId: '42', expiresAt: '2026-09-01T00:00:00Z', noticeWindow: 'P3D', delivery: 'best-effort-in-app' }
-        ])
+        expect(result.ok && result.value.prepaid.grants).toEqual(billingBalanceFixture().prepaid.grants)
       })
 
-      it('Q24: unknown notice window/duplicate/unsafe int64はquota全体をunknownにする', async () => {
+      it('S38-U2: malformed/unsafe prepaid grant fields invalidate the entire balance', async () => {
         installAuthBytes()
-        const invalidFacts = [
-          [{ grant_id: 42, expires_at: '2026-09-01T00:00:00Z', notice_window: 'P7D', delivery: 'best-effort-in-app' }],
-          [
-            { grant_id: 42, expires_at: '2026-09-01T00:00:00Z', notice_window: 'P3D', delivery: 'best-effort-in-app' },
-            { grant_id: 42, expires_at: '2026-09-01T00:00:00Z', notice_window: 'P3D', delivery: 'best-effort-in-app' }
-          ],
-          [{ grant_id: Number.MAX_SAFE_INTEGER + 1, expires_at: '2026-09-01T00:00:00Z', notice_window: 'P3D', delivery: 'best-effort-in-app' }]
-        ]
         const fetchSpy = vi.spyOn(globalThis, 'fetch')
-        for (const expiry_facts of invalidFacts) {
-          fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({
-            entitled_now: true, blocked: false, balance_jpy: 1_000, remaining_sen: 100_000,
-            estimated_seconds_by_mode: { listen: 100, consecutive: 50, simul: 25 },
-            warn_level_by_mode: { listen: null, consecutive: 20, simul: 10 },
-            warn_level: null, computed_at: '2026-08-29T00:00:00Z', expiry_facts
-          }), { status: 200, headers: { 'content-type': 'application/json' } }))
-          await expect((await authenticatedController()).quota()).resolves.toEqual({
-            ok: false, code: 'server_unavailable'
-          })
+        for (const grant of [{ remaining_micro: -1, expires_at: '2026-10-01T00:00:00Z' },
+          { remaining_micro: Number.MAX_SAFE_INTEGER + 1, expires_at: '2026-10-01T00:00:00Z' },
+          { remaining_micro: 1, expires_at: 'tomorrow' }, { expires_at: '2026-10-01T00:00:00Z' }]) {
+          const base = billingBalanceFixture()
+          fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({ ...base, prepaid: { ...base.prepaid, grants: [grant] } })))
+          expect(await (await authenticatedController()).quota()).toEqual({ ok: false, code: 'server_unavailable' })
         }
+      })
+
+      it('S38-U2: checkout sends only sku and keeps the key across an Auth refresh', async () => {
+        installAuthBytes()
+        const fetchSpy = vi.spyOn(globalThis, 'fetch')
+          .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401 }))
+          .mockResolvedValueOnce(new Response(JSON.stringify({ access_token: 'new-access', refresh_token: 'new-refresh' })))
+          .mockResolvedValueOnce(new Response(JSON.stringify({ id: 'cs_test', url: 'https://checkout.stripe.com/c/pay/test' })))
+        await (await authenticatedController()).billingRequest('/v1/checkout', { body: { sku: 'extra' }, key: 'same-key-123456789' })
+        const checkoutCalls = fetchSpy.mock.calls.filter(([url]) => String(url).endsWith('/v1/checkout'))
+        expect(checkoutCalls).toHaveLength(2)
+        for (const [, init] of checkoutCalls) {
+          expect(init?.body).toBe(JSON.stringify({ sku: 'extra' }))
+          expect(init?.headers).toMatchObject({ 'Idempotency-Key': 'same-key-123456789' })
+          expect(init?.redirect).toBe('error')
+        }
+      })
+
+      it('S38-U2: dedicated error codes stay bounded and repeated 401 loses authority', async () => {
+        installAuthBytes()
+        const controller = await authenticatedController()
+        const fetchSpy = vi.spyOn(globalThis, 'fetch')
+        for (const [status, error, expected] of [
+          [409, 'checkout_expired', 'checkout_expired'],
+          [409, 'subscription_already_exists', 'subscription_already_exists'],
+          [409, 'subscription_checkout_pending', 'subscription_checkout_pending'],
+          [404, 'customer_not_found', 'customer_not_found'],
+          [503, 'service_unavailable', 'server_unavailable'],
+          [400, 'private-server-detail', 'server_unavailable']
+        ] as const) {
+          fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({ error }), { status }))
+          await expect(controller.billingRequest('/v1/portal', { body: {} })).rejects.toMatchObject({ code: expected })
+        }
+        const lost = vi.fn(async () => {})
+        controller.setAuthorityLostHandler(lost)
+        fetchSpy.mockResolvedValueOnce(new Response('{}', { status: 401 }))
+          .mockResolvedValueOnce(new Response(JSON.stringify({ access_token: 'new-access', refresh_token: 'new-refresh' })))
+          .mockResolvedValueOnce(new Response('{}', { status: 401 }))
+        await expect(controller.billingRequest('/v1/balance')).rejects.toMatchObject({ code: 'stale_token' })
+        expect(lost).toHaveBeenCalledOnce()
       })
 
       it('initial-market app_bootは内容非保持の固定schemaで送り、失敗再試行は同じevent idを使う', async () => {

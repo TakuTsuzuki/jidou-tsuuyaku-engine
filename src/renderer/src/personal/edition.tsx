@@ -1,6 +1,6 @@
 import { ProfileMeters } from '../billing/PricingModelProvider'
 import type { EditionCredentialSettingsProps } from '../edition/types'
-import type { EditionHeaderStatusProps } from '../edition/types'
+import type { EditionAccountEntryProps, EditionHeaderStatusProps } from '../edition/types'
 import type { EditionBillingGateway } from '../edition/types'
 import { createPersonalBillingGateway, personalPriceSnapshot } from './billing'
 import { createPersonalPurchaseAction } from '../billing/format'
@@ -75,6 +75,12 @@ export function EditionHeaderStatus(_: EditionHeaderStatusProps): null {
   return null
 }
 
+/** S37-A1: Personal has no account (BYOK), so the sidebar foot keeps only the plan label. */
+export const HAS_ACCOUNT_ENTRY = false
+export function EditionAccountEntry(_: EditionAccountEntryProps): null {
+  return null
+}
+
 export function createEditionBillingGateway(): EditionBillingGateway {
   const personal = createPersonalBillingGateway()
   return {
@@ -97,3 +103,5 @@ export function createEditionBillingGateway(): EditionBillingGateway {
       await window.cockpit?.personalBillingOpenLegal?.(kind, version) ?? false
   }
 }
+
+export { AccountBillingSurface } from '../billing/AccountBillingSurface'

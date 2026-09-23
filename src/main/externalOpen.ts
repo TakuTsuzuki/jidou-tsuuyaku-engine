@@ -19,8 +19,10 @@ export function suppressedExternalOpens(): readonly SuppressedOpen[] {
 }
 
 function note(kind: SuppressedOpen['kind'], target: string): void {
-  suppressed.push({ kind, target, at: new Date().toISOString() })
-  console.info(`[external-open] suppressed in E2E: ${kind} ${target}`)
+  const label = kind === 'url' && /^https:\/\/(checkout|billing)\.stripe\.com\//.test(target)
+    ? new URL(target).origin : target
+  suppressed.push({ kind, target: label, at: new Date().toISOString() })
+  console.info(`[external-open] suppressed in E2E: ${kind} ${label}`)
 }
 
 /** 既定ブラウザ等で URL を開く。E2E では開かない。 */

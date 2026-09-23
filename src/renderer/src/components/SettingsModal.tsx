@@ -61,6 +61,7 @@ export function SettingsModal({
   onSaved,
   onOpenGuide,
   onOpenBilling,
+  dedicatedBilling = false,
   onOpenTipJar,
   onOpenPowerUp,
   onAccountStateChanged,
@@ -74,6 +75,7 @@ export function SettingsModal({
   onClose: () => void
   onSaved?: (settings: SafeSettings) => void
   onOpenGuide?: () => void
+  dedicatedBilling?: boolean
   onOpenBilling: () => void
   onOpenTipJar?: () => void
   onOpenPowerUp?: () => void
@@ -487,7 +489,7 @@ export function SettingsModal({
                     onAccountStateChanged={onAccountStateChanged}
                     focusConsent={focusSection === 'consent'}
                   />
-                  {onOpenPowerUp && <div className="billing-entry" data-settings-entry="power-up">
+                  {!dedicatedBilling && onOpenPowerUp && <div className="billing-entry" data-settings-entry="power-up">
                     <div><strong>{t(...pricingView.sidebarFoot.action)}</strong>{pricingView.doorB.kind === 'power_up' && <span className="billing-summary">{t('月額500円', '¥500 / month')}</span>}<small>{t('会うほど良くなる: 関係先の用語集と議事録の仕上げ・カレンダー連携が使えます', 'Gets better with every meeting: Use relationship glossaries, finish minutes, and connect them to your calendar.')}</small></div>
                     <button type="button" className="secondary" onClick={onOpenPowerUp}>{t('詳しく', 'Details')}</button>
                   </div>}
@@ -497,9 +499,9 @@ export function SettingsModal({
                   </div>}
                   <div className="billing-entry">
                     <div>
-                      <strong>{t('Boostチケット', 'Boost tickets')}</strong>
+                      <strong>{dedicatedBilling ? t('料金と利用状況', 'Plans & usage') : t('Boostチケット', 'Boost tickets')}</strong>
                     </div>
-                    <button ref={billingButtonRef} type="button" className="primary" onClick={() => void flushPending().then((ok) => { if (ok) onOpenBilling() })}>{t('チケットを買う…', 'Buy tickets…')}</button>
+                    <button ref={billingButtonRef} type="button" className="primary" onClick={() => void flushPending().then((ok) => { if (ok) onOpenBilling() })}>{dedicatedBilling ? t('料金と利用状況', 'Plans & usage') : t('チケットを買う…', 'Buy tickets…')}</button>
                   </div>
                 </section>
               )}

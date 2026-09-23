@@ -952,5 +952,21 @@
   "Confirmed": "확정됨",
   "Not confirmed": "미확정",
   "Calendar writing is off. Turn it on in Settings to keep an event.": "캘린더 쓰기가 꺼져 있습니다. 일정을 남기려면 설정에서 켜세요.",
-  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "회의록 스튜디오: 회의록을 확정해 캘린더에 남기고, 거래처별 용어집을 관리합니다. 만날수록 좋아집니다."
+  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "회의록 스튜디오: 회의록을 확정해 캘린더에 남기고, 거래처별 용어집을 관리합니다. 만날수록 좋아집니다.",
+  "Dismiss this notice": "이 안내 닫기",
+  "Checking account": "계정 확인 중",
+  "Sign in (needs attention)": "로그인(확인 필요)",
+  "Sign in to use Cloud.": "클라우드를 사용하려면 로그인하세요.",
+  "Live interpreting in the cloud requires signing in.": "클라우드 실시간 통역을 사용하려면 로그인이 필요합니다.",
+  "Your sign-in has expired.": "로그인이 만료되었습니다.",
+  "Saved sign-in details could not be read.": "저장된 로그인 정보를 읽을 수 없습니다.",
+  "Sign in to use cloud translation, minutes, and simultaneous interpretation.": "클라우드 번역, 회의록, 동시통역을 사용하려면 로그인하세요.",
+  "Signing out…": "로그아웃하는 중…",
+  "Signed in": "로그인됨",
+  "Account settings…": "계정 설정…",
+  "The meeting will stop before you sign out.": "로그아웃하기 전에 회의가 중지됩니다.",
+  "On-device processing works without an account.": "기기 내 처리는 계정 없이 사용할 수 있습니다.",
+  "Finish signing in in your browser…": "브라우저에서 로그인을 완료하세요…",
+  "Test environment (no real charges)": "테스트 환경(실제 요금 없음)",
+  "Sign-in could not be completed. Try again.": "로그인을 완료하지 못했습니다. 다시 시도하세요."
 }

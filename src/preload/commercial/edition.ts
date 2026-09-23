@@ -22,9 +22,11 @@ export const editionApi: CommercialPreloadApi = {
     ipcRenderer.invoke(IPC.R2M.COMMERCIAL_ACCOUNT_DELETE, confirmation),
   commercialAccountDeleteCancel: (confirmation) =>
     ipcRenderer.invoke(IPC.R2M.COMMERCIAL_ACCOUNT_DELETE_CANCEL, confirmation),
+  commercialBillingPortal: () => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_BILLING_PORTAL),
+  commercialBillingSource: (source) => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_BILLING_SOURCE, source),
   commercialBillingCatalog: () => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_BILLING_CATALOG),
-  commercialBillingConfirm: (catalogSnapshotId) =>
-    ipcRenderer.invoke(IPC.R2M.COMMERCIAL_BILLING_CONFIRM, catalogSnapshotId),
+  commercialBillingConfirm: (sku) =>
+    ipcRenderer.invoke(IPC.R2M.COMMERCIAL_BILLING_CONFIRM, sku),
   commercialBillingStatus: () => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_BILLING_STATUS),
   commercialBillingRecheck: () => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_BILLING_RECHECK),
   commercialBillingReopen: () => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_BILLING_REOPEN),

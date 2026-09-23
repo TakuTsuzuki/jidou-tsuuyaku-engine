@@ -318,6 +318,7 @@ describe('S39 relay contract pure logic', () => {
         cloudAttempt: relayAttempt('zh-Hans', 'ja', 3, 'consecutive')
       })
     ).toEqual({
+      billing_source: 'monthly',
       meeting_id: 'meeting-zh-1',
       mode: 'consecutive',
       meeting_language: 'zh',
@@ -611,23 +612,10 @@ describe('S39 relay HTTP and WebSocket boundaries', () => {
     await expect(api.active()).rejects.toThrow('protocol_error')
   })
 
-  it('POST /api/sessionsはBearerとIdempotency-Keyを送り、応答喪失時はactive確認後に再作成する', async () => {
+  it('POST /api/sessionsはBearerとIdempotency-Keyを送り、応答喪失時は同じkeyで再試行する', async () => {
     const fetcher = vi
       .fn<typeof fetch>()
       .mockRejectedValueOnce(new Error('response lost'))
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            session_id: '11111111-1111-4111-8111-111111111111',
-            meeting_id: 'meeting-http',
-            ws_url: 'wss://api.example/ws/relay',
-            protocol_version: 1,
-            session_generation: 1
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } }
-        )
-      )
-      .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
@@ -667,15 +655,13 @@ describe('S39 relay HTTP and WebSocket boundaries', () => {
     expect(session.session_id).toBe('22222222-2222-4222-8222-222222222222')
     expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual([
       'https://api.example/api/sessions',
-      'https://api.example/api/sessions/active',
-      'https://api.example/api/sessions/11111111-1111-4111-8111-111111111111',
       'https://api.example/api/sessions'
     ])
     const firstHeaders = new Headers(fetcher.mock.calls[0]![1]?.headers)
-    const retryHeaders = new Headers(fetcher.mock.calls[3]![1]?.headers)
+    const retryHeaders = new Headers(fetcher.mock.calls[1]![1]?.headers)
     expect(firstHeaders.get('Authorization')).toBe('Bearer access-token')
     expect(firstHeaders.get('Idempotency-Key')).toBe('idem-000000000001')
-    expect(retryHeaders.get('Idempotency-Key')).toBe('idem-000000000002')
+    expect(retryHeaders.get('Idempotency-Key')).toBe('idem-000000000001')
   })
 
   it('WSはBearer header、ACK、10秒heartbeat、stale_token更新後の4項再接続を行う', async () => {
@@ -1401,8 +1387,8 @@ describe('S39-6 会議中チャージ復帰', () => {
 
     expect(await fixture.coordinator.wakeQuotaRecovery(current)).toBe(true)
     expect(fixture.starts).toEqual([
-      { meetingId: 'meeting-topup', cloudAttempt: current },
-      { meetingId: 'meeting-topup', cloudAttempt: current }
+      { meetingId: 'meeting-topup', cloudAttempt: current, billingSource: 'monthly' },
+      { meetingId: 'meeting-topup', cloudAttempt: current, billingSource: 'monthly' }
     ])
     expect(await fixture.coordinator.wakeQuotaRecovery(current)).toBe(false)
     await vi.advanceTimersByTimeAsync(30_000)
@@ -1505,8 +1491,8 @@ describe('S39-6 会議中チャージ復帰', () => {
     await vi.advanceTimersByTimeAsync(30_000)
 
     expect(fixture.starts).toEqual([
-      { meetingId: 'meeting-topup', cloudAttempt: relayAttempt('zh-Hans', 'en') },
-      { meetingId: 'meeting-topup', cloudAttempt: relayAttempt('zh-Hans', 'en') }
+      { meetingId: 'meeting-topup', cloudAttempt: relayAttempt('zh-Hans', 'en'), billingSource: 'monthly' },
+      { meetingId: 'meeting-topup', cloudAttempt: relayAttempt('zh-Hans', 'en'), billingSource: 'monthly' }
     ])
   })
 })

@@ -952,5 +952,21 @@
   "Confirmed": "Dikonfirmasi",
   "Not confirmed": "Belum dikonfirmasi",
   "Calendar writing is off. Turn it on in Settings to keep an event.": "Penulisan kalender dinonaktifkan. Aktifkan di Pengaturan untuk menyimpan acara.",
-  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Studio notulen: konfirmasi notulen ke kalender Anda dan simpan glosarium per mitra. Makin sering rapat, makin baik."
+  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Studio notulen: konfirmasi notulen ke kalender Anda dan simpan glosarium per mitra. Makin sering rapat, makin baik.",
+  "Dismiss this notice": "Tutup pemberitahuan ini",
+  "Checking account": "Memeriksa akun",
+  "Sign in (needs attention)": "Masuk (perlu perhatian)",
+  "Sign in to use Cloud.": "Masuk untuk menggunakan Cloud.",
+  "Live interpreting in the cloud requires signing in.": "Penerjemahan langsung di Cloud memerlukan masuk ke akun.",
+  "Your sign-in has expired.": "Sesi masuk Anda telah kedaluwarsa.",
+  "Saved sign-in details could not be read.": "Detail masuk yang tersimpan tidak dapat dibaca.",
+  "Sign in to use cloud translation, minutes, and simultaneous interpretation.": "Masuk untuk memakai terjemahan, notulen, dan penerjemahan simultan di cloud.",
+  "Signing out…": "Sedang keluar…",
+  "Signed in": "Sudah masuk",
+  "Account settings…": "Pengaturan akun…",
+  "The meeting will stop before you sign out.": "Rapat akan dihentikan sebelum Anda keluar.",
+  "On-device processing works without an account.": "Pemrosesan di perangkat berfungsi tanpa akun.",
+  "Finish signing in in your browser…": "Selesaikan proses masuk di browser…",
+  "Test environment (no real charges)": "Lingkungan uji (tanpa tagihan nyata)",
+  "Sign-in could not be completed. Try again.": "Proses masuk tidak dapat diselesaikan. Coba lagi."
 }

@@ -952,5 +952,21 @@
   "Confirmed": "مؤكد",
   "Not confirmed": "غير مؤكد",
   "Calendar writing is off. Turn it on in Settings to keep an event.": "الكتابة إلى التقويم متوقفة. فعّلها في الإعدادات للاحتفاظ بحدث.",
-  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "استوديو المحاضر: ثبّت المحاضر في تقويمك واحتفظ بمسارد لكل جهة. يتحسن مع كل اجتماع."
+  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "استوديو المحاضر: ثبّت المحاضر في تقويمك واحتفظ بمسارد لكل جهة. يتحسن مع كل اجتماع.",
+  "Dismiss this notice": "إغلاق هذا التنبيه",
+  "Checking account": "جارٍ التحقق من الحساب",
+  "Sign in (needs attention)": "تسجيل الدخول (يحتاج إلى انتباه)",
+  "Sign in to use Cloud.": "سجّل الدخول لاستخدام السحابة.",
+  "Live interpreting in the cloud requires signing in.": "تتطلب الترجمة الفورية في السحابة تسجيل الدخول.",
+  "Your sign-in has expired.": "انتهت صلاحية تسجيل الدخول.",
+  "Saved sign-in details could not be read.": "تعذّرت قراءة بيانات تسجيل الدخول المحفوظة.",
+  "Sign in to use cloud translation, minutes, and simultaneous interpretation.": "سجّل الدخول لاستخدام الترجمة والمحاضر والترجمة الفورية عبر السحابة.",
+  "Signing out…": "جارٍ تسجيل الخروج…",
+  "Signed in": "تم تسجيل الدخول",
+  "Account settings…": "إعدادات الحساب…",
+  "The meeting will stop before you sign out.": "سيتوقف الاجتماع قبل تسجيل الخروج.",
+  "On-device processing works without an account.": "تعمل المعالجة على الجهاز دون حساب.",
+  "Finish signing in in your browser…": "أكمل تسجيل الدخول في المتصفح…",
+  "Test environment (no real charges)": "بيئة اختبار (لا توجد رسوم فعلية)",
+  "Sign-in could not be completed. Try again.": "تعذّر إكمال تسجيل الدخول. حاول مرة أخرى."
 }

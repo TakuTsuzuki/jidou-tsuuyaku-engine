@@ -2,9 +2,11 @@
 export const EDITION = 'commercial' as const
 
 import { app, safeStorage } from 'electron'
-import { openExternalUrl } from '../externalOpen'
-import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
+import { TokenIntentStore } from './billing/tokenIntentStore'
+import { TokenBilling } from './billing/tokenBilling'
+import type { BillingBalance } from '@shared/billing/tokenBilling'
+import { openExternalUrl } from '../externalOpen'
 import { IPC } from '@shared/ipc'
 import { CommercialController } from './auth'
 import type { EditionRuntime } from '../editionBridge'
@@ -12,20 +14,9 @@ import {
   CommercialRelayCoordinator,
   createEffectZeroCommercialRelay
 } from './relay/coordinator'
-import { COMMERCIAL_CHECKOUT_ALLOWED_HOSTS, commercialRuntimeConfig } from './config'
-import {
-  CommercialPurchaseCoordinator,
-  type PurchasePublicState
-} from './billing/purchaseCoordinator'
-import { SafeStoragePurchaseStore } from './billing/purchaseStore'
-import {
-  commercialQuotaMoneySnapshot,
-  createCommercialBillingEventPublisher,
-  type CommercialBillingEventPublisher,
-  wakeRelayAfterCredited
-} from './billing/creditRelayBridge'
+import { commercialRuntimeConfig } from './config'
+import { createCommercialBillingEventPublisher, type CommercialBillingEventPublisher } from './billing/creditRelayBridge'
 import type { RelayCloudAttemptEpoch } from '@shared/languageProfile'
-import type { MoneySnapshot } from '../../renderer/src/billing/types'
 import type {
   CommercialAccountDeleteReceipt,
   CommercialCreditExpiryFact,
@@ -33,8 +24,7 @@ import type {
 } from './types'
 import type { MeetingFinalizationOutcome } from '@shared/types'
 import type { BoostEntry } from '@shared/processingState'
-import { resolveCommercialQuotaState } from './billing/quotaState'
-import { trustedIpcMain as ipcMain } from '../ipcTrust'
+import { allowedExternalHttpsUrl, trustedIpcMain as ipcMain } from '../ipcTrust'
 import { boostEntryFromCommercialError, boostEntryFromConsents } from './boostAdmission'
 import {
   CommercialManagedLlmProvider,
@@ -53,12 +43,7 @@ export interface CommercialEditionDependencies {
   uiPreviewFixture?: boolean
 }
 
-/**
- * Root pricing owner-5 is presentation-only (`runtimeAuthority=false`,
- * `liveSaleAllowed=false`). Until an exact policy-hash binding and the
- * subscription + prepaid runtime exist, no production renderer command may
- * reach catalog checkout or reopen a legacy ¥1,000 session.
- */
+/** Live sale remains closed. Dedicated test purchase is gated separately by a validated test token. */
 export const COMMERCIAL_LIVE_SALE_ALLOWED = false as const
 
 export type CommercialLogoutResult =
@@ -174,7 +159,11 @@ export function createCommercialEdition(dependencies: CommercialEditionDependenc
     onUnavailable: (reason) => dependencies.onManagedLlmUnavailable?.(reason),
     preview: uiPreviewFixture
   })
-  let previewSignedIn = true
+  // S37-A1: the preview starts in the account state named by the e2e env (default signed in).
+  const previewStart = uiPreviewFixture ? process.env.JIDO_E2E_COMMERCIAL_UI_PREVIEW_AUTH : undefined
+  let previewSignedIn = previewStart === undefined || previewStart === 'signed_in'
+  let previewExpired = previewStart === 'expired'
+  let previewCredentialUnavailable = previewStart === 'credential_unavailable'
   const previewAuth = () => ({
     ok: true as const,
     value: previewSignedIn
@@ -182,6 +171,7 @@ export function createCommercialEdition(dependencies: CommercialEditionDependenc
           signedIn: true,
           credentialStatus: 'available' as const,
           accountLifecycle: 'active' as const,
+          identity: { displayName: 'Aoi Tanaka', email: 'aoi.tanaka@example.com' },
           profile: {
             accountState: 'active',
             plan: 'Boost（UIプレビュー）',
@@ -190,80 +180,47 @@ export function createCommercialEdition(dependencies: CommercialEditionDependenc
             featureEntitlements: []
           }
         }
-      : { signedIn: false, credentialStatus: 'missing' as const, accountLifecycle: 'signed_out' as const, profile: null }
+      : {
+          signedIn: false,
+          credentialStatus: previewCredentialUnavailable ? 'unavailable' as const : 'missing' as const,
+          accountLifecycle: 'signed_out' as const,
+          profile: null,
+          ...(previewExpired ? { signInExpired: true as const } : {})
+        }
   })
-  const previewQuota = () => ({
-    ok: true as const,
-    value: {
-      entitledNow: true,
-      blocked: false,
-      balanceJpy: 2_000,
-      remainingSen: 200_000,
-      heldSen: 1_250,
-      estimatedSecondsByMode: { listen: 6_000, consecutive: 3_000, simul: 2_000 },
-      warnLevelByMode: { listen: 90 as const, consecutive: 10 as const, simul: 5 as const },
-      warnLevel: 20 as const,
-      computedAt: '2026-09-04T00:00:00Z',
-      expiryFacts: []
-    }
-  })
+  const previewQuota = (): { ok: true; value: BillingBalance } => ({ ok: true, value: {
+    unit: 'token', scale: 10000, as_of: '2026-09-23T00:00:00Z',
+    monthly: { month: '2026-09', tokens_limit_micro: 0, tokens_used_micro: 0, tokens_held_micro: 0,
+      uses_limit: 0, uses_used: 0, resets_at: '2026-09-30T15:00:00Z', paid_through: null, status: 'no_subscription' },
+    prepaid: { available_micro: 0, held_micro: 0, grants: [] }, rate: { version: 'preview', features: {} }
+  } })
   let billingEventPublisher: CommercialBillingEventPublisher | null = null
-  const publishPurchaseStatus = (state: PurchasePublicState): void => {
-    billingEventPublisher?.publish({ type: 'purchase_status', purchase: state })
+  const intentStore = new TokenIntentStore(join(app.getPath('userData'), 'commercial-token-purchases'), safeStorage)
+  const intentBinding = (): string => {
+    const binding = controller.purchaseAccountBinding(), api = commercialRuntimeConfig()?.billing?.apiUrl
+    if (!binding || !api) throw new Error('purchase_authority_unavailable')
+    return `${api}:${binding}`
   }
-  const publishMoneySnapshot = (money: MoneySnapshot): void => {
-    billingEventPublisher?.publish({ type: 'money_snapshot', money })
-  }
+  const purchase = new TokenBilling({
+    readIntent: () => intentStore.read(intentBinding()),
+    writeIntent: (intent) => intentStore.write(intentBinding(), intent),
+    request: (path, request) => controller.billingRequest(path, request),
+    enabled: () => !uiPreviewFixture && !controller.isAdmissionSealed() &&
+      commercialRuntimeConfig()?.billing?.mode === 'test' && controller.authState().signedIn,
+    open: async (url) => {
+      const allowed = allowedExternalHttpsUrl(url, new Set(['checkout.stripe.com', 'billing.stripe.com']))
+      if (!allowed) throw new Error('invalid_billing_url')
+      await openExternalUrl(allowed)
+    },
+    onChange: (snapshot) => billingEventPublisher?.publish({ type: 'token_billing', snapshot })
+  })
+  // U3 receives this third argument at the next logical start, never during an existing session.
+  const startMeeting = relay.startMeeting.bind(relay)
+  relay.startMeeting = (meetingId, attempt) => startMeeting(meetingId, attempt, { source: purchase.source })
   const publishAccountInvalidated = (): void => {
     billingEventPublisher?.publish({ type: 'account_invalidated' })
   }
-  const purchase = new CommercialPurchaseCoordinator({
-    api: {
-      getCatalog: (signal) => controller.purchaseCatalog(signal),
-      createPackCheckout: (request, signal) => controller.createPackPurchase(request, signal),
-      getPurchaseStatus: (purchaseAttemptId, signal) => controller.purchaseStatus(purchaseAttemptId, signal)
-    },
-    store: new SafeStoragePurchaseStore(join(app.getPath('userData'), 'commercial-purchases.bin'), safeStorage),
-    accountBinding: () => controller.purchaseAccountBinding(),
-    apiOrigin: commercialRuntimeConfig()?.apiUrl ?? 'https://unconfigured.invalid',
-    checkoutHosts: COMMERCIAL_CHECKOUT_ALLOWED_HOSTS,
-    openExternal: (url) => COMMERCIAL_LIVE_SALE_ALLOWED
-      ? openExternalUrl(url)
-      : Promise.reject(new Error('commercial_live_sale_disabled')),
-    now: () => Date.now(),
-    random: () => Math.random(),
-    idempotencyKey: () => randomUUID(),
-    localSupportReference: () => `loc_${randomUUID()}`,
-    saleAllowed: () => COMMERCIAL_LIVE_SALE_ALLOWED,
-    onState: publishPurchaseStatus,
-    onCredited: async () => {
-      await wakeRelayAfterCredited({
-        refreshQuota: async () => {
-          const snapshot = commercialQuotaMoneySnapshot(await controller.quota())
-          if (!snapshot) throw new Error('invalid_quota_snapshot')
-          return snapshot
-        },
-        publishMoneySnapshot,
-        currentCloudAttempt: () => dependencies.currentLanguageCloudAttempt(),
-        wakeQuotaRecovery: (attempt) => relay.wakeQuotaRecovery(attempt)
-      })
-    }
-  })
-  const ensurePurchaseAccount = async (): Promise<boolean> => {
-    if (controller.isAdmissionSealed()) return false
-    if (controller.purchaseAccountBinding()) return true
-    const refreshed = await controller.refreshAccount()
-    const ready = refreshed.ok && controller.purchaseAccountBinding() !== null
-    if (ready) purchase.openAdmission()
-    return ready
-  }
-  const refreshAndPublishQuota = async (): Promise<void> => {
-    const quota = await controller.quota()
-    const snapshot = commercialQuotaMoneySnapshot(quota)
-    if (!snapshot) throw new Error('invalid_quota_snapshot')
-    publishMoneySnapshot(snapshot)
-    if (quota.ok) dependencies.onCreditExpiryFacts?.(quota.value.expiryFacts)
-  }
+  const refreshAndPublishQuota = async (): Promise<void> => { await purchase.refresh() }
   let logoutFlight: Promise<CommercialLogoutResult> | null = null
   const logoutResources = (expectedGeneration?: number): Promise<CommercialLogoutResult> => {
     // Explicit logout, /api/me stale and relay refresh failure converge here.
@@ -294,9 +251,29 @@ export function createCommercialEdition(dependencies: CommercialEditionDependenc
     })
     return operation
   }
+  // S37-A1: remembered only to word the account entry ("session expired" vs never signed in).
+  let signInExpired = false
+  // S37-A1: the last browser callback was rejected; the entry stops waiting and offers a retry.
+  let signInFailed = false
+  const handleAuthCallback = controller.handleDeepLink.bind(controller)
+  controller.handleDeepLink = async (url) => {
+    const result = await handleAuthCallback(url)
+    if (!result.ok && !controller.authState().signedIn) signInFailed = true
+    return result
+  }
   controller.setAuthorityLostHandler(async (_reason, generation) => {
     await logoutResources(generation)
+    if (!controller.authState().signedIn) signInExpired = true
   })
+  const authProjection = () => {
+    const state = controller.authState()
+    if (state.signedIn) { signInExpired = false; signInFailed = false }
+    return state.signedIn ? state : {
+      ...state,
+      ...(signInExpired ? { signInExpired: true as const } : {}),
+      ...(signInFailed ? { signInFailed: true as const } : {})
+    }
+  }
   // AP-94 (C-7): 入場判定の fetch は無期限にしない(undici 既定 ~300s の間 boost_admitting=busy が残る)。
   const boundedEntryCall = async <T>(operation: Promise<T>): Promise<T> => {
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -317,7 +294,7 @@ export function createCommercialEdition(dependencies: CommercialEditionDependenc
     managedLlm,
     authorityGeneration: () => controller.authorityGeneration(),
     retryAccountCleanup: () => logoutResources().then(() => undefined),
-    hasPendingPurchase: () => purchase.hasPendingAttempt(),
+    hasPendingPurchase: () => purchase.snapshot().watching,
     async resolveBoostEntry(): Promise<BoostEntry> {
       // Preview is an effect-zero, internally coherent Commercial fixture.
       // Reading the uninstalled production controller here leaves auth in
@@ -325,7 +302,9 @@ export function createCommercialEdition(dependencies: CommercialEditionDependenc
       // the ready/login/funding branches exposed by the preview snapshot.
       const auth = uiPreviewFixture ? previewAuth().value : controller.authState()
       if (controller.isAdmissionSealed() || auth.credentialStatus === 'loading') {
-        return { kind: 'checking' }
+        // S55/S66-4: yield to the first window; its hydration completion refreshes entry.
+        // A resolved checking Promise must not keep the main thread in admission retries.
+        return { kind: 'unavailable', reason: 'verification_failed', retry: 'bounded' }
       }
       if (!auth.signedIn) return { kind: 'action_required', action: 'login' }
       let consents: Awaited<ReturnType<typeof controller.consents>>
@@ -347,32 +326,33 @@ export function createCommercialEdition(dependencies: CommercialEditionDependenc
       }
       if (!result.ok) return boostEntryFromCommercialError(result.code)
       const quota = result.value
-      const seconds = quota.estimatedSecondsByMode.listen
-      if (!Number.isFinite(seconds) || seconds < 0 || !Number.isFinite(Date.parse(quota.computedAt))) {
-        return { kind: 'unavailable', reason: 'verification_failed', retry: 'manual' }
-      }
-      if (quota.blocked) return { kind: 'action_required', action: 'contact_support' }
-      if (!quota.entitledNow || seconds <= 0) {
-        return { kind: 'action_required', action: 'add_time', secondaryAction: 'view_plans' }
-      }
-      return {
-        kind: 'ready',
-        proofRevision: `${quota.computedAt}:${quota.remainingSen}`,
-        checkedAt: quota.computedAt
-      }
+      // This is only an entry projection. Relay/server admission remains authoritative.
+      const available = purchase.source === 'prepaid'
+        ? quota.prepaid.available_micro > 0 : quota.monthly.status === 'active'
+      if (!available) return { kind: 'action_required', action: 'add_time', secondaryAction: 'view_plans' }
+      return { kind: 'ready', proofRevision: quota.as_of, checkedAt: quota.as_of }
+
     },
+    onRelayUiEvent: event => purchase.onRelayUiEvent(event),
     setBillingEventSink(sink): void {
       // A newly attached renderer has no prior delivery state, so its first snapshot must pass.
       billingEventPublisher = createCommercialBillingEventPublisher(sink)
     },
     install(): void {
-      if (!uiPreviewFixture) controller.install()
+      if (!uiPreviewFixture) {
+        controller.install()
+        app.on('browser-window-focus', () => purchase.observeReturn())
+        app.on('activate', () => purchase.observeReturn())
+        app.once('before-quit', () => purchase.dispose())
+      }
       ipcMain.handle(IPC.R2M.COMMERCIAL_AUTH_GET, () => uiPreviewFixture
         ? previewAuth()
-        : { ok: true as const, value: controller.authState() })
+        : { ok: true as const, value: authProjection() })
       ipcMain.handle(IPC.R2M.COMMERCIAL_LOGIN, () => {
-        if (!uiPreviewFixture) return controller.beginLogin()
+        if (!uiPreviewFixture) { purchase.dispose(); signInFailed = false; return controller.beginLogin() }
         previewSignedIn = true
+        previewExpired = false
+        previewCredentialUnavailable = false
         return Promise.resolve({ ok: true as const, value: undefined })
       })
       ipcMain.handle(IPC.R2M.COMMERCIAL_LOGOUT, async () => {
@@ -382,6 +362,7 @@ export function createCommercialEdition(dependencies: CommercialEditionDependenc
           publishAccountInvalidated()
           return { ok: true as const, value: undefined }
         }
+        signInExpired = false
         const result = await logoutResources()
         return result
       })
@@ -389,16 +370,14 @@ export function createCommercialEdition(dependencies: CommercialEditionDependenc
         if (uiPreviewFixture) return previewAuth()
         const refreshed = await controller.refreshAccount()
         if (refreshed.ok) {
-          purchase.openAdmission()
           await refreshAndPublishQuota().catch(() => undefined)
-          if (COMMERCIAL_LIVE_SALE_ALLOWED) await purchase.resume().catch(() => null)
         }
         return refreshed
       })
       ipcMain.handle(IPC.R2M.COMMERCIAL_QUOTA_GET, () => uiPreviewFixture ? previewQuota() : controller.quota())
-      ipcMain.handle(IPC.R2M.COMMERCIAL_CATALOG_GET, () => uiPreviewFixture || !COMMERCIAL_LIVE_SALE_ALLOWED
+      ipcMain.handle(IPC.R2M.COMMERCIAL_CATALOG_GET, () => uiPreviewFixture
         ? Promise.resolve({ ok: false as const, code: 'server_unavailable' as const })
-        : controller.catalog())
+        : purchase.catalog())
       ipcMain.handle(IPC.R2M.COMMERCIAL_CONSENTS_GET, () => uiPreviewFixture
         ? Promise.resolve({ ok: true as const, value: [] })
         : controller.consents())
@@ -451,112 +430,50 @@ export function createCommercialEdition(dependencies: CommercialEditionDependenc
           ? Promise.resolve({ ok: false as const, code: 'server_unavailable' as const })
           : controller.cancelAccountDelete(confirmation)
       )
-      ipcMain.handle(IPC.R2M.COMMERCIAL_BILLING_CATALOG, async () => {
-        if (uiPreviewFixture || !COMMERCIAL_LIVE_SALE_ALLOWED) {
-          return { ok: false as const, code: 'server_unavailable' as const }
-        }
-        try {
-          if (!(await ensurePurchaseAccount())) {
-            return { ok: false as const, code: 'stale_token' as const }
-          }
-          return { ok: true as const, value: await purchase.loadCatalog() }
-        } catch {
-          return { ok: false as const, code: 'server_unavailable' as const }
-        }
+      ipcMain.handle(IPC.R2M.COMMERCIAL_BILLING_CATALOG, () => purchase.catalog())
+      ipcMain.handle(IPC.R2M.COMMERCIAL_BILLING_CONFIRM, (_event, sku: unknown) => purchase.checkout(sku))
+      ipcMain.handle(IPC.R2M.COMMERCIAL_BILLING_STATUS, () => ({ ok: true, value: purchase.snapshot() }))
+      ipcMain.handle(IPC.R2M.COMMERCIAL_BILLING_RECHECK, async () => {
+        await purchase.refresh()
+        return { ok: true, value: purchase.snapshot() }
       })
-      ipcMain.handle(IPC.R2M.COMMERCIAL_BILLING_CONFIRM, (_event, catalogSnapshotId: unknown) =>
-        uiPreviewFixture || !COMMERCIAL_LIVE_SALE_ALLOWED
-          ? Promise.resolve({ kind: 'temporarily_unavailable' as const, retryable: false as const })
-          : typeof catalogSnapshotId === 'string'
-          ? purchase.confirm(catalogSnapshotId)
-          : Promise.resolve({ kind: 'temporarily_unavailable' as const, retryable: true as const })
-      )
-      ipcMain.handle(IPC.R2M.COMMERCIAL_BILLING_STATUS, async () => {
-        if (uiPreviewFixture || !COMMERCIAL_LIVE_SALE_ALLOWED) {
-          return { ok: false as const, code: 'server_unavailable' as const }
-        }
-        if (!(await ensurePurchaseAccount())) {
-          return { ok: false as const, code: 'stale_token' as const }
-        }
-        return { ok: true as const, value: await purchase.resume() }
-      })
-      ipcMain.handle(IPC.R2M.COMMERCIAL_BILLING_RECHECK, () => uiPreviewFixture || !COMMERCIAL_LIVE_SALE_ALLOWED
-        ? Promise.resolve({ kind: 'temporarily_unavailable' as const, retryable: false as const })
-        : purchase.recheck())
-      ipcMain.handle(IPC.R2M.COMMERCIAL_BILLING_REOPEN, () => uiPreviewFixture
-        || !COMMERCIAL_LIVE_SALE_ALLOWED
-        ? Promise.resolve({ kind: 'temporarily_unavailable' as const, retryable: false as const })
-        : purchase.reopenCheckout())
-      ipcMain.handle(IPC.R2M.COMMERCIAL_BILLING_LEGAL_OPEN, (_event, value: unknown) => {
-        if (uiPreviewFixture || !COMMERCIAL_LIVE_SALE_ALLOWED) return false
-        if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-        const request = value as { kind?: unknown; version?: unknown }
-        if (typeof request.kind !== 'string' || typeof request.version !== 'string') return false
-        if (!['commercial_transactions', 'terms', 'privacy', 'refund_policy'].includes(request.kind)) return false
-        return purchase.openLegalDocument(
-          request.kind as 'commercial_transactions' | 'terms' | 'privacy' | 'refund_policy',
-          request.version
-        )
-      })
+      ipcMain.handle(IPC.R2M.COMMERCIAL_BILLING_REOPEN, () => purchase.newPurchase())
+      ipcMain.handle(IPC.R2M.COMMERCIAL_BILLING_PORTAL, () => purchase.portal())
+      ipcMain.handle(IPC.R2M.COMMERCIAL_BILLING_SOURCE, (_event, source: unknown) => purchase.selectSource(source))
+      ipcMain.handle(IPC.R2M.COMMERCIAL_BILLING_LEGAL_OPEN, () => false)
+
     },
     async hydrateCredential(): Promise<void> {
       if (uiPreviewFixture) return
       await controller.hydrateCredential()
     },
     async recoverPurchase(): Promise<void> {
-      if (uiPreviewFixture) {
-        const quota = previewQuota().value
-        publishMoneySnapshot({
-          kind: 'commercial_balance',
-          balanceJpy: quota.balanceJpy,
-          heldSen: quota.heldSen,
-          estimatedSecondsByMode: quota.estimatedSecondsByMode,
-          warnLevelByMode: {
-            ...quota.warnLevelByMode
-          },
-          freshness: { kind: 'fresh', computedAt: quota.computedAt }
-        })
-        return
-      }
-      if (!(await ensurePurchaseAccount())) return
+      if (uiPreviewFixture || !controller.authState().signedIn) return
+      purchase.restorePendingIntent()
       await controller.recordAppBootMeasurement()
-      await refreshAndPublishQuota().catch(() => undefined)
-      if (COMMERCIAL_LIVE_SALE_ALLOWED) {
-        await purchase.resume().then(() => undefined).catch(() => undefined)
-      }
+      await refreshAndPublishQuota()
     },
-    async resolveQuotaState(feature, recovery) {
+    async resolveQuotaState() {
       const result = uiPreviewFixture ? previewQuota() : await controller.quota()
-      const state = resolveCommercialQuotaState(result, feature, recovery)
-      if (!result.ok || (state.kind !== 'available' && state.kind !== 'warning')) {
-        return { state, allowance: null }
-      }
-      const seconds = feature === 'simultaneous'
-        ? result.value.estimatedSecondsByMode.simul
-        : feature === 'consecutive'
-          ? result.value.estimatedSecondsByMode.consecutive
-          : result.value.estimatedSecondsByMode.listen
-      return {
-        state,
-        allowance: { remainingSeconds: seconds, computedAt: result.value.computedAt }
-      }
+      if (!result.ok) return { state: { kind: 'unknown' }, allowance: null }
+      const available = purchase.source === 'prepaid'
+        ? result.value.prepaid.available_micro > 0 : result.value.monthly.status === 'active'
+      return { state: { kind: available ? 'available' : 'exhausted' }, allowance: null }
     },
     handleDeepLink(url: string): Promise<void> {
       if (uiPreviewFixture) return Promise.resolve()
       try {
         const parsed = new URL(url)
         if (parsed.protocol === 'jidotsuyaku:' && parsed.host === 'purchase' && parsed.pathname === '/return') {
-          if (!COMMERCIAL_LIVE_SALE_ALLOWED) return Promise.resolve()
-          return ensurePurchaseAccount().then((ready) => {
-            if (!ready) return undefined
-            return purchase.observeReturn().then(() => undefined)
-          })
+          purchase.observeReturn()
+          return Promise.resolve()
         }
       } catch {
         return Promise.resolve()
       }
-      return controller.handleDeepLink(url).then((result) => {
-        if (result.ok) purchase.openAdmission()
+      purchase.dispose()
+      return controller.handleDeepLink(url).then(async () => {
+        if (controller.authState().signedIn) { purchase.restorePendingIntent(); await purchase.refresh() }
       })
     }
   }

@@ -952,5 +952,21 @@
   "Confirmed": "Confirmé",
   "Not confirmed": "Non confirmé",
   "Calendar writing is off. Turn it on in Settings to keep an event.": "L’écriture dans le calendrier est désactivée. Activez-la dans Réglages pour conserver un événement.",
-  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Studio de comptes rendus : validez vos comptes rendus dans votre calendrier et gardez des glossaires par interlocuteur. Ça s’améliore à chaque réunion."
+  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Studio de comptes rendus : validez vos comptes rendus dans votre calendrier et gardez des glossaires par interlocuteur. Ça s’améliore à chaque réunion.",
+  "Dismiss this notice": "Fermer cet avis",
+  "Checking account": "Vérification du compte",
+  "Sign in (needs attention)": "Se connecter (action requise)",
+  "Sign in to use Cloud.": "Connectez-vous pour utiliser le cloud.",
+  "Live interpreting in the cloud requires signing in.": "L’interprétation en direct dans le cloud nécessite de se connecter.",
+  "Your sign-in has expired.": "Votre connexion a expiré.",
+  "Saved sign-in details could not be read.": "Impossible de lire les informations de connexion enregistrées.",
+  "Sign in to use cloud translation, minutes, and simultaneous interpretation.": "Connectez-vous pour utiliser la traduction, les comptes rendus et l’interprétation simultanée dans le cloud.",
+  "Signing out…": "Déconnexion…",
+  "Signed in": "Connecté",
+  "Account settings…": "Réglages du compte…",
+  "The meeting will stop before you sign out.": "La réunion s’arrêtera avant la déconnexion.",
+  "On-device processing works without an account.": "Le traitement sur l’appareil fonctionne sans compte.",
+  "Finish signing in in your browser…": "Terminez la connexion dans votre navigateur…",
+  "Test environment (no real charges)": "Environnement de test (aucun débit réel)",
+  "Sign-in could not be completed. Try again.": "Impossible de terminer la connexion. Réessayez."
 }

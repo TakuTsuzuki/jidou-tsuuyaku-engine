@@ -10,6 +10,7 @@ import {
 
 export interface RelaySessionApiOptions {
   apiUrl: string
+  dedicated?: boolean
   accessToken(forceRefresh: boolean): Promise<string | null>
   cleanupAccessToken?(): Promise<string | null> | string | null
   fetch?: typeof fetch
@@ -19,7 +20,7 @@ export interface RelaySessionApiOptions {
 }
 
 export class RelayHttpError extends Error {
-  constructor(readonly code: string) {
+  constructor(readonly code: string, readonly responseLost = false, readonly status?: number) {
     super(code)
   }
 }
@@ -41,15 +42,9 @@ export class RelaySessionApi {
     try {
       return await this.postSession(request, key)
     } catch (error) {
-      // 明示的なHTTP errorはserverが応答済み。active回復が必要なのは応答喪失だけ。
-      if (error instanceof RelayHttpError) throw error
-      const active = await this.active()
-      if (active?.meeting_id === input.meetingId) {
-        // 201固有のrunway値を失ったため契約どおり回復sessionを終了し、新sessionを作る。
-        await this.end(active.session_id)
-        return this.postSession(request, this.newKey())
-      }
-      // serverにactiveが無ければ、同じ冪等keyで元の試行を安全に再送する。
+      // A lost response may have committed a billable operation. Replay its exact key/body.
+      // Explicit stop/logout cancellation is never retried.
+      if (error instanceof RelayHttpError && !error.responseLost) throw error
       return this.postSession(request, key)
     }
   }
@@ -65,12 +60,17 @@ export class RelaySessionApi {
   }
 
   async end(sessionId: string): Promise<void> {
-    await this.request<void>(
-      `/api/sessions/${encodeURIComponent(sessionId)}`,
-      { method: 'DELETE' },
-      false,
-      true
-    )
+    try {
+      await this.request<void>(
+        `/api/sessions/${encodeURIComponent(sessionId)}`,
+        { method: 'DELETE' },
+        false,
+        true
+      )
+    } catch (error) {
+      // Dedicated relay removes ended sessions before the client's strict cleanup DELETE.
+      if (!this.options.dedicated || !(error instanceof RelayHttpError) || error.code !== 'session_not_found' || error.status !== 404) throw error
+    }
   }
 
   /** Stop/logout uses this before waiting for session replacement. */
@@ -92,7 +92,11 @@ export class RelaySessionApi {
       body: JSON.stringify(body)
     })
     try {
-      return decodeRelayStartedSessionReference(value, this.options.apiUrl, this.options.allowedWsOrigins)
+      const session = decodeRelayStartedSessionReference(value, this.options.apiUrl, this.options.allowedWsOrigins, this.options.dedicated)
+      if (session.runway.billingProfile === 'dedicated_input_audio_v1' && session.runway.billingSource !== body.billing_source) {
+        throw new Error('protocol_error')
+      }
+      return session
     } catch {
       throw new RelayHttpError('protocol_error')
     }
@@ -121,38 +125,38 @@ export class RelaySessionApi {
     const timedOut = new Promise<never>((_resolve, reject) => { rejectDeadline = reject })
     const timer = setTimeout(() => {
       controller.abort()
-      rejectDeadline(new RelayHttpError('connection_failed'))
+      rejectDeadline(new RelayHttpError('connection_failed', true))
     }, deadlineMs)
     timer.unref?.()
-    let response: Response
     try {
-      response = await Promise.race([(async () => {
+      return await Promise.race([(async () => {
         const token = cleanup && this.options.cleanupAccessToken
           ? await this.options.cleanupAccessToken()
           : await this.options.accessToken(refreshed)
+        if (controller.signal.aborted) throw new RelayHttpError('connection_failed')
         if (!token) throw new RelayHttpError('stale_token')
         const headers = new Headers(init.headers)
         headers.set('Authorization', `Bearer ${token}`)
         if (init.body !== undefined) headers.set('Content-Type', 'application/json')
-        return this.fetcher(`${this.options.apiUrl}${path}`, { ...init, headers, signal: controller.signal })
+        const response = await this.fetcher(`${this.options.apiUrl}${path}`, {
+          ...init, headers, signal: controller.signal, redirect: 'error'
+        })
+        if (response.ok) {
+          if (response.status === 204) return undefined as T
+          // Body truncation is also response loss; keep the same operation identity.
+          return await response.json() as T
+        }
+        const body = (await response.json().catch(() => ({}))) as { code?: unknown }
+        const code = typeof body.code === 'string' ? body.code : 'server_unavailable'
+        if (!cleanup && response.status === 401 && code === 'stale_token' && !refreshed) {
+          if (controller.signal.aborted) throw new RelayHttpError('connection_failed')
+          return this.request<T>(path, init, true)
+        }
+        throw new RelayHttpError(code, false, response.status)
       })(), timedOut, aborted])
     } finally {
       clearTimeout(timer)
       this.activeRequests.delete(controller)
     }
-    if (response.ok) {
-      if (response.status === 204) return undefined as T
-      try {
-        return (await response.json()) as T
-      } catch {
-        throw new RelayHttpError('protocol_error')
-      }
-    }
-    const body = (await response.json().catch(() => ({}))) as { code?: unknown }
-    const code = typeof body.code === 'string' ? body.code : 'server_unavailable'
-    if (!cleanup && response.status === 401 && code === 'stale_token' && !refreshed) {
-      return this.request<T>(path, init, true)
-    }
-    throw new RelayHttpError(code)
   }
 }

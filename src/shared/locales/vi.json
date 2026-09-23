@@ -952,5 +952,21 @@
   "Confirmed": "Đã xác nhận",
   "Not confirmed": "Chưa xác nhận",
   "Calendar writing is off. Turn it on in Settings to keep an event.": "Tính năng ghi vào lịch đang tắt. Hãy bật trong Cài đặt để lưu sự kiện.",
-  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Xưởng biên bản: xác nhận biên bản vào lịch và lưu bảng thuật ngữ theo đối tác. Càng họp càng tốt hơn."
+  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Xưởng biên bản: xác nhận biên bản vào lịch và lưu bảng thuật ngữ theo đối tác. Càng họp càng tốt hơn.",
+  "Dismiss this notice": "Đóng thông báo này",
+  "Checking account": "Đang kiểm tra tài khoản",
+  "Sign in (needs attention)": "Đăng nhập (cần xử lý)",
+  "Sign in to use Cloud.": "Đăng nhập để dùng Cloud.",
+  "Live interpreting in the cloud requires signing in.": "Phiên dịch trực tiếp trên Cloud cần đăng nhập.",
+  "Your sign-in has expired.": "Phiên đăng nhập đã hết hạn.",
+  "Saved sign-in details could not be read.": "Không đọc được thông tin đăng nhập đã lưu.",
+  "Sign in to use cloud translation, minutes, and simultaneous interpretation.": "Đăng nhập để dùng dịch, biên bản và phiên dịch song song trên cloud.",
+  "Signing out…": "Đang đăng xuất…",
+  "Signed in": "Đã đăng nhập",
+  "Account settings…": "Cài đặt tài khoản…",
+  "The meeting will stop before you sign out.": "Cuộc họp sẽ dừng trước khi bạn đăng xuất.",
+  "On-device processing works without an account.": "Xử lý trên thiết bị không cần tài khoản.",
+  "Finish signing in in your browser…": "Hoàn tất đăng nhập trong trình duyệt…",
+  "Test environment (no real charges)": "Môi trường thử nghiệm (không tính phí thật)",
+  "Sign-in could not be completed. Try again.": "Không thể hoàn tất đăng nhập. Hãy thử lại."
 }

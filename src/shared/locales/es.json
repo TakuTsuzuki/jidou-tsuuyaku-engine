@@ -952,5 +952,21 @@
   "Confirmed": "Confirmado",
   "Not confirmed": "Sin confirmar",
   "Calendar writing is off. Turn it on in Settings to keep an event.": "La escritura en el calendario está desactivada. Actívela en Ajustes para conservar un evento.",
-  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Estudio de actas: confirma las actas en tu calendario y mantén glosarios por contraparte. Mejora con cada reunión."
+  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Estudio de actas: confirma las actas en tu calendario y mantén glosarios por contraparte. Mejora con cada reunión.",
+  "Dismiss this notice": "Cerrar este aviso",
+  "Checking account": "Comprobando la cuenta",
+  "Sign in (needs attention)": "Iniciar sesión (requiere atención)",
+  "Sign in to use Cloud.": "Inicia sesión para usar la nube.",
+  "Live interpreting in the cloud requires signing in.": "La interpretación en vivo en la nube requiere iniciar sesión.",
+  "Your sign-in has expired.": "Tu sesión ha caducado.",
+  "Saved sign-in details could not be read.": "No se pudieron leer los datos de inicio de sesión guardados.",
+  "Sign in to use cloud translation, minutes, and simultaneous interpretation.": "Inicia sesión para usar la traducción, las actas y la interpretación simultánea en la nube.",
+  "Signing out…": "Cerrando sesión…",
+  "Signed in": "Sesión iniciada",
+  "Account settings…": "Ajustes de la cuenta…",
+  "The meeting will stop before you sign out.": "La reunión se detendrá antes de cerrar sesión.",
+  "On-device processing works without an account.": "El procesamiento en el dispositivo funciona sin cuenta.",
+  "Finish signing in in your browser…": "Termina de iniciar sesión en el navegador…",
+  "Test environment (no real charges)": "Entorno de prueba (sin cargos reales)",
+  "Sign-in could not be completed. Try again.": "No se pudo completar el inicio de sesión. Inténtalo de nuevo."
 }

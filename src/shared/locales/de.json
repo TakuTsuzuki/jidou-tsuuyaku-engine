@@ -952,5 +952,21 @@
   "Confirmed": "Bestätigt",
   "Not confirmed": "Nicht bestätigt",
   "Calendar writing is off. Turn it on in Settings to keep an event.": "Das Schreiben in den Kalender ist deaktiviert. Aktivieren Sie es in den Einstellungen, um einen Termin zu behalten.",
-  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Protokoll-Studio: Protokolle im Kalender bestätigen und Glossare je Geschäftspartner pflegen. Wird mit jeder Besprechung besser."
+  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Protokoll-Studio: Protokolle im Kalender bestätigen und Glossare je Geschäftspartner pflegen. Wird mit jeder Besprechung besser.",
+  "Dismiss this notice": "Diesen Hinweis schließen",
+  "Checking account": "Konto wird geprüft",
+  "Sign in (needs attention)": "Anmelden (Aktion erforderlich)",
+  "Sign in to use Cloud.": "Melde dich an, um die Cloud zu nutzen.",
+  "Live interpreting in the cloud requires signing in.": "Für Live-Dolmetschen in der Cloud musst du dich anmelden.",
+  "Your sign-in has expired.": "Deine Anmeldung ist abgelaufen.",
+  "Saved sign-in details could not be read.": "Die gespeicherten Anmeldedaten konnten nicht gelesen werden.",
+  "Sign in to use cloud translation, minutes, and simultaneous interpretation.": "Melde dich an, um Cloud-Übersetzung, Protokolle und Simultandolmetschen zu nutzen.",
+  "Signing out…": "Abmeldung läuft…",
+  "Signed in": "Angemeldet",
+  "Account settings…": "Kontoeinstellungen…",
+  "The meeting will stop before you sign out.": "Das Meeting wird vor der Abmeldung beendet.",
+  "On-device processing works without an account.": "Die Verarbeitung auf dem Gerät funktioniert ohne Konto.",
+  "Finish signing in in your browser…": "Schließe die Anmeldung im Browser ab…",
+  "Test environment (no real charges)": "Testumgebung (keine echten Kosten)",
+  "Sign-in could not be completed. Try again.": "Die Anmeldung konnte nicht abgeschlossen werden. Versuche es erneut."
 }

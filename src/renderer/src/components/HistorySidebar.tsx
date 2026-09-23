@@ -50,7 +50,8 @@ export function HistorySidebar({
   onChanged,
   onNewThread,
   onHide,
-  onPowerUp
+  onPowerUp,
+  renderAccountEntry
 }: {
   folders: HistoryFolder[]
   entries: HistoryEntry[]
@@ -61,6 +62,8 @@ export function HistorySidebar({
   recording: boolean
   /** Owner 2026-09-13 door B: the sidebar foot carries the plan label and 「パワーアップ」 (coming soon). */
   onPowerUp?: () => void
+  /** S37-A1: Commercial puts the account entry (avatar + plan label) where the plan label sits. */
+  renderAccountEntry?: (plan: { label: string; beta: boolean }) => React.ReactNode
   /** 閲覧モード中に届いたライブ新着件数(0=非表示) */
   liveBadge: number
   onSelect: (stamp: string) => void
@@ -426,7 +429,9 @@ export function HistorySidebar({
       </div>
       {onPowerUp && (
         <div className="sidebar-foot" data-sidebar-foot>
-          <span className="sidebar-plan">{t(...sidebarFoot.label)}{sidebarFoot.beta && <small>β</small>}</span>
+          {renderAccountEntry
+            ? renderAccountEntry({ label: t(...sidebarFoot.label), beta: sidebarFoot.beta })
+            : <span className="sidebar-plan">{t(...sidebarFoot.label)}{sidebarFoot.beta && <small>β</small>}</span>}
           <button type="button" className="power-up" onClick={onPowerUp}>{t(...sidebarFoot.action)}</button>
         </div>
       )}

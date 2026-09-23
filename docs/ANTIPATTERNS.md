@@ -26,6 +26,9 @@
 | 通訳を ON にして数分後、観測の期限切れで送出が落ちる / 外部切替後や開始失敗後に NinjaMic の資格(保持者)が残る / quit で戻せなかったマイクが次回起動まで仮想マイクのまま | [AP-104](#ap-104) |
 | 会議を停止したあとの議事録に「未要約の発言」と「最終整理は一部未完了です」が出る(字幕・文字起こしは正常、38確定中12しか参照されない) | [AP-105](#ap-105) |
 | 配布 build でカレンダー連携を ON にしても許可ダイアログが出ず「許可されていません」になる(開発起動では出る。helper は notDetermined のまま granted=false) | [AP-106](#ap-106) |
+| 「同時通訳を開始できませんでした」等の理由文が出ると「開始/再開」ボタンの左に割り込み、文の有無・長さで開始・クラウド・同時通訳ボタンの位置がずれる/ちらつく | [AP-107](#ap-107) |
+| Commercial起動時にCPUが占有され窓が出ない / staging開発起動が監視と衝突する | [U6追補](#u6追補-commercial入場判定がマイクロタスクを占有する2026-09-23) |
+| Commercialの「ブラウザでサインイン」後、Googleでアカウントを選ぶと進行中表示のまま止まり、アプリは未サインインのまま「ブラウザで完了してください」を出し続ける | [AP-109](#ap-109) |
 | Finder起動の配布appだけ「APIキーを保存」が「設定を保存できませんでした」になる / dev・terminal起動では通る | [AP-87](#ap-87) |
 | 会議を開始した瞬間に本体windowが消え、DockとCmd+Tabからもアプリが消える(processは生きている) | [AP-88](#ap-88) |
 | 会議を重ねても用語集に新しい用語が増えない / 最新会議の固有名詞だけ訳に反映されない | [AP-89](#ap-89) |
@@ -2848,6 +2851,8 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **同性質の箇所**: 「検証スクリプトが存在する」ことと「その前提が現行 code で満たせる」ことは別。前提が env/構成に依存する verification は、前提の**構築可能性**を静的テストで縫い止める(smoke が要求する authority class が repo 内に実在するか、など)。同じ理由で RELEASE-PLAN の `[x]` は固定版・成果物 hash 付きの証跡だけを指す(DOC-STANDARDS §6)。
 **検証**: `commercial100PackagedJourney.test.ts`(smoke が live authority を拒否する文言を含む)。sandbox pair 実装後に smoke 本体を再走する。
 
+**U5追補(2026-09-23)**: 専用Stripe test用の`commercialStaging`区分を追加した(S37-U5)。liveを装うauthorityは不要。旧`/api/me`をPKCEの成功条件にすると専用Authでログインだけ成功してもアプリの入口が失敗し、旧consent取得はBoost開始を塞ぐ。staging区分だけAuth snapshotと空の旧consent要件を返し、旧API本体は利用不可に保つ。公開test token、専用relay、相互originとbyte hashの検査は必須。実コードの入場経路は`stagingRuntime.test.ts`、実アプリは[U5手順](../test-results/u5-staging-authority-20260923/REPORT.md)で別途確認する。
+
 ## AP-97 Personal の cloud session 確立を「provider 適用直後の一回きりの判定」にしたため、STT 再起動中や probe の一時失敗で「利用できません・サポートへ」に固定された
 
 **症状**: 会議中に「クラウド」を押すと、ヘッダーが「クラウド処理を利用できません」+「サポートへ」、状態行が「クラウド一時停止・クラウド処理停止」になり、そのまま戻らない(OWNER 2026-09-17 09:2x、ja/ja 会議、Personal)。
@@ -3092,3 +3097,45 @@ titleとsummaryが消えたsectionは採用条件を満たさず捨てられ、*
 - **対処**: `build/entitlements.mac.plist` に `com.apple.security.personal-information.calendars` を追加し、`scripts/verify-entitlements.sh` の必須 entitlement 一覧にも足す(S40-1 の検査で現物を見る)。
 - **クラス(CORE-0)**: 「TCC で守られる資源を Hardened Runtime から使う」箇所すべて。現在は audio-input(AP-26)と calendars(本項)。将来 contacts/reminders/photos を触るなら同じ entitlement が要る。開発起動で通っても配布 build の S4(Finder 起動)で必ず再確認する。
 
+## AP-107
+
+### 可変長の理由文を固定操作の並びに差し込み、compact grid では空き領域へ自動配置された
+
+- **症状**(2026-09-23 OWNER指摘): クラウド中に同時通訳の開始失敗などの理由文(S66-10 `simultaneous-guard`)が出ると、ヘッダー左端=「開始/再開」ボタンの左に表示され、再開ボタンが右へ押し出される。文の有無・長さで通常操作の位置が左右に動く。
+- **原因**: (1) 標準ウィンドウ(1280px・サイドバー表示で main-region≈1035px)はヘッダーが compact grid になる。`.simultaneous-guard` と `.ticket-chip` は grid-area を持たず、CSS grid の自動配置が「空いている名前付き領域のセル」(サイドバー表示中は空の `leading`)へ入れた。`newnote` も 800px 以下のテンプレートに領域が無かった。(2) 広幅の flex 配置でも、S66-1 の理由文をクラウドと同時通訳の**間**に置いていたため、文の出入りで同時通訳・言語の位置がずれていた。
+- **対処**: 理由文(S66-1 クラウド不可理由・S66-10 同時通訳の注釈)を `.header-notices` 1つにまとめ、ヘッダー直下に浮かぶポップオーバー(`position:absolute`。ヘッダーは`position:relative; z-index:5`)にした。レイアウトに参加しないので固定操作の位置もヘッダーの高さも変わらず、絶対配置の子は grid の自動配置にも入らない。本文に重なるため×で閉じられる(同じ理由の間は閉じたまま、変われば再表示)。極狭幅(≤420px、ヘッダーが`overflow-x:hidden`)だけ最下段の行へ戻す。途中で試した「最下段の専用行」はヘッダーの高さが変わり本文が上下に動くため採らなかった。`ticket`/`newnote` を全 grid テンプレートの領域に加えた。回帰: `headerPerformanceMode.test.tsx`(AP-107: DOM順・閉じる/再表示・CSS)+実画面 `scripts/e2e/simultaneous-guard.ts`(注釈の有無で固定操作4つの座標とヘッダーの高さが一致すること。両パネル表示=grid と非表示=flex の2配置)。
+- **クラス(CORE-7)**: 「状態で出入りする・長さが変わる文」を常設操作と同じ並びに置くこと全般。常設操作は位置が状態に依存してはならない。compact grid のヘッダーへ子を足すときは、必ず領域か独自行を与える(領域なしの子は空セルへ吸い込まれる)。
+
+
+## AP-108
+
+### 開始応答の喪失を削除・再作成で回復すると利用回数が増える
+
+- **前提・症状**: S39-U3bの専用relayは1session=1論理操作。同じPOSTの応答だけを失ったとき、旧clientのactive→DELETE→新keyでのPOSTは別操作を作り回数を増やす。ローカルmockで修正前の再作成と修正後の同一key replayを確認した。
+- **対処**: HTTP送信/本文喪失/期限切れは同一body/keyで有限再試行する。明示停止は再試行しない。専用relayの終了・quota停止は新操作を自動生成しない。WS切断だけ同じsessionへ再接続する。
+- **同性質の箇所(CORE-0)**: POSTのfetch/本文/timeout、401更新、coordinatorのquota timer/credited wake/session終了、WS世代更新、明示停止後の再開を確認。U2購入の同一intent再送は既存方式を維持。専用relayではWS停止後にDELETEが`session_not_found`になるため、その応答だけ停止済みとして扱う。
+- **検証**: `tests/relayDedicated.test.ts`、`tests/relayDedicatedIntegration.test.ts`、`tests/relay.test.ts`。結合は実relayと実engine client、Auth/billing/providerはloopback mock。実アプリ・実課金の証明ではない。
+
+## AP-109
+
+### Supabaseが返さないstateをcallbackで必須にし、サインインを黙って捨てる
+
+- **前提・症状**(2026-09-23、staging実起動でowner観測): Googleでアカウントを選ぶと、ブラウザはGoogleの進行中表示のまま止まる。アプリは未サインインのまま待ち続ける。macOSから`jidotsuyaku://`がアプリへ届くことは`open`で確認済み。
+- **原因**: engineは`/authorize`へ自前の`state`を付け、callbackで一致を必須にしていた。Supabase Auth(GoTrue)は`state`を予約OAuthパラメータとして除き、自身のflow state IDをGoogleへ渡す。その後は`redirect_to?code=...`だけを返す(supabase/auth `internal/api/external.go`、`verify.go`の`prepPKCERedirectURL`)。このためcallbackは毎回`state_mismatch`で捨てられ、失敗は画面に出なかった。テストのfixtureは実在しない`&state=`付きの形だけを使っていた。ブラウザが止まって見えるのは、外部スキームへの遷移では元のページが置き換わらないため。
+- **対処**: stateがないcallbackは受け付ける(S38-1)。codeはこの試行のPKCE challengeに紐づくので、他人のcodeを注入されてもtoken交換で失敗する(RFC 9700 §4.7.1)。stateがあって値が違う場合、codeがない場合、host・pathが違う場合は従来どおり拒否する。試行は1回限りのまま。拒否したcallbackはmainが`signInFailed`としてAuth DTOへ出す。アカウント入口は戻り待ちをやめ、「サインインを完了できませんでした」と再試行を示す。
+- **同性質の箇所(CORE-0)**: live/stagingは同じ`openLoginOnce`/`handleDeepLink`を通るため、両方が対象。redirect_toへstateを載せる案は採らなかった。Supabaseの許可リストは完全一致の`jidotsuyaku://auth/callback`で(owner裁定B-2)、クエリを付けるとSite URLへ落ちるため。
+- **検証**: `commercial.test.ts`(GoTrue実形の受理、空・異なるstate、codeなし、別hostの拒否)、`stagingRuntime.test.ts`(実edition経由で、拒否→`signInFailed`→再試行→stateなしcodeでPKCE交換→identity投影→同じcodeの再利用拒否)、`accountEntry.test.tsx`(拒否時に待ち続けない)。実Googleでの完了は[報告](../test-results/account-entry-20260923/REPORT.md)に記録する。
+
+### U5-fix追補: staging表示をHeaderへ追加してS55を破る（2026-09-23）
+
+**症状・原因**: U5の環境表示を`CommercialHeaderStatus`へ追加し、authを読み直さない元の空実装とS55の安全テストを破った。
+**修正**: Headerは元のコメントと`return null`へ復元。main所有の`environment`だけを読む`CommercialStagingNotice`をCommercial設定・課金画面の先頭へ置く。Personalは接続しない。
+**検証**: `commercialCredentialStartup.test.ts`を変更せず維持し、`commercialStagingNotice.test.tsx`でHeaderのIPCゼロ、設定・課金の表示、Personal非表示を検査する。
+
+
+### U6追補: Commercial入場判定がマイクロタスクを占有する（2026-09-23）
+
+- **症状・原因**: relay設定済みの起動で、窓表示前の`startBoostRuntime`が未hydrationの資格情報を検査。Commercialが即`checking`を返し、`resolve_entry`の完了→再調停→再発行が無限のPromise列となり、窓表示後に予定されたhydrationへ到達できなかった（PMのCDP観測）。authority JSONの同期読込もこの輪で繰り返された。
+- **対処**: loadingとadmission封鎖中は終端値を返し、S55の窓表示後hydration→`refreshBoostEntry`を維持。共通調停器も不正な`checking`結果を一時的な`unavailable`へ写し、busyを解除する。再評価要求は外部の事実・操作ごとに消費し、効果完了だけでは再発行しない。飛行中の再確認要求はまとめて次の1回へ渡す。
+- **同性質の箇所(CORE-0)**: Commercialのloading/封鎖分岐を両方修正。Personalの`CloudHealthMonitor.resolveEntry`は既に終端契約を持つため維持。local/admitting/ready/starting/degradedの全入場効果に共通の安全網を適用。開発起動の別原因であるuser-data書込と監視の衝突は、生成CLIのprofileを`os.tmpdir()`配下へ隔離した。
+- **検証**: `boostEntrySettlement.test.ts`（呼出し有限・macrotaskへ復帰・外部再評価・飛行中要求）、`stagingRuntime.test.ts`（実edition/controllerのloading→hydration→ready）、既存S55とBoost網羅探索。修正前の失敗、指定suiteの結果、実機未確認の範囲は[U5報告のU6追補](../test-results/u5-staging-authority-20260923/REPORT.md)に記録する。

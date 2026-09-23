@@ -44,7 +44,7 @@ describe('AP-103 同時通訳スイッチの有効表示と開始ゲートの配
 })
 
 describe('AP-103 押せない理由は常時表示し、言語ペア由来なら相手言語の選択へ導く', () => {
-  it('HeaderBar は理由をスイッチの隣に描画し、select_other_language のときだけ導線ボタンを出す', () => {
+  it('HeaderBar は理由を理由専用行に描画し、select_other_language のときだけ導線ボタンを出す', () => {
     const header = code(src('renderer/src/components/HeaderBar.tsx'))
     expect(header).toMatch(/className="simultaneous-guard"/)
     expect(header).toMatch(/processing\.simultaneousReason/)

@@ -443,7 +443,9 @@ export function AccountBillingSurface({
             </ul>}
             {runway ? <details className="billing-runtime-details" data-runway-reservation="confirmed">
               <summary>{t('この会議の処理条件', 'Processing terms for this meeting')}</summary>
-              <p>{t("音声の予約範囲 {0}秒 / {1}秒ごとに更新 / 同時応答 {2}件（料金表 {3}）", "Audio reservation {0}s / refreshed every {1}s / {2} concurrent responses (rate card {3})", { 0: runway.inputWindowSeconds, 1: runway.refillIntervalSeconds, 2: runway.responseHolds, 3: runway.rateCardVersion })}</p>
+              {runway.billingProfile === 'dedicated_input_audio_v1'
+                ? <p>入力音声 {runway.inputWindowSeconds}秒 / 残り{runway.refillAtRemainingSeconds}秒で補充（残り利用時間ではありません）</p>
+                : <p>{t("音声の予約範囲 {0}秒 / {1}秒ごとに更新 / 同時応答 {2}件（料金表 {3}）", "Audio reservation {0}s / refreshed every {1}s / {2} concurrent responses (rate card {3})", { 0: runway.inputWindowSeconds, 1: runway.refillIntervalSeconds, 2: runway.responseHolds, 3: runway.rateCardVersion })}</p>}
             </details> : <p data-runway-reservation="unavailable">{t('処理条件は会議開始時に確認します。', 'Processing terms are confirmed when the meeting starts.')}</p>}
           </section>
 

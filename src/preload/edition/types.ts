@@ -13,8 +13,10 @@ export interface CommercialPreloadApi {
   commercialAccountExport(): Promise<unknown>
   commercialAccountDelete(confirmation: 'delete-account'): Promise<unknown>
   commercialAccountDeleteCancel(confirmation: 'recover-account'): Promise<unknown>
+  commercialBillingPortal(): Promise<unknown>
+  commercialBillingSource(source: 'monthly' | 'prepaid'): Promise<unknown>
   commercialBillingCatalog(): Promise<unknown>
-  commercialBillingConfirm(catalogSnapshotId: string): Promise<unknown>
+  commercialBillingConfirm(sku: string): Promise<unknown>
   commercialBillingStatus(): Promise<unknown>
   commercialBillingRecheck(): Promise<unknown>
   commercialBillingReopen(): Promise<unknown>

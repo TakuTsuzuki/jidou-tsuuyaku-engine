@@ -199,7 +199,7 @@ test("Commercial UI preview exposes Cloud, simultaneous delivery and mode-aware 
     await page.getByRole('button', { name: '設定', exact: true }).click()
     await page.getByRole('button', { name: 'アカウント', exact: true }).click()
     // eye review 2026-09-13: the account hero (plan label, pricing note) was subtracted; sign-in shows as the logout action
-    await expect(page.getByRole('button', { name: 'ログアウト' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'サインアウト' })).toBeVisible()
     await page.screenshot({
       path: join(output, 'commercial-account-settings-1440x900.png'),
       animations: 'disabled'
@@ -285,7 +285,7 @@ test("Commercial UI preview exposes Cloud, simultaneous delivery and mode-aware 
     })
     await page.setViewportSize({ width: 1440, height: 900 })
     await pricing.getByRole('button', { name: '閉じる' }).click()
-    await expect(page.getByRole('button', { name: 'ログアウト' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'サインアウト' })).toBeVisible()
     await page.getByRole('button', { name: '一般', exact: true }).click()
     const confirmPreference = page.getByRole('checkbox', { name: /クラウド利用前に確認/u })
     await expect(confirmPreference).toBeChecked()
@@ -351,14 +351,18 @@ test("Commercial UI preview exposes Cloud, simultaneous delivery and mode-aware 
 
     await englishSettings.getByRole('button', { name: 'Close settings' }).click()
     await page.getByRole('button', { name: 'Cloud' }).click()
-    const authEntry = page.getByRole('dialog', { name: "Sign in for Cloud" })
-    await expect(authEntry).toContainText('On-device mode stays available without an account.')
+    // S37-A1: the reason stands in the sidebar foot and focus moves to its one sign-in button; nothing covers the meeting.
+    const sidebarFoot = page.locator('[data-sidebar-foot]')
+    const signIn = sidebarFoot.getByRole('button', { name: 'Sign in with browser' })
+    await expect(sidebarFoot).toContainText('Sign in to use Cloud.')
+    await expect(signIn).toBeFocused()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
     await page.screenshot({
       path: join(output, 'commercial-boost-login-en-1440x900.png'),
       animations: 'disabled'
     })
-    await authEntry.getByRole('button', { name: 'Sign in with browser' }).click()
-    await expect(authEntry).toHaveCount(0)
+    await signIn.click()
+    await expect(signIn).toHaveCount(0)
 
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     const signedInSettings = page.getByRole('dialog', { name: 'Settings' })

@@ -26,6 +26,8 @@ export interface FeatureQuotaResolution {
 
 export interface CommercialRelayUiEvent {
   type: 'quota_warning' | 'purchase_prompt' | 'quota_exhausted' | 'usage_evidence' | 'translation_gap' | 'runway_snapshot' | 'runway_unavailable'
+  reason?: import('@shared/billing/tokenBilling').RelayStopReason
+  billingSource?: import('@shared/billing/tokenBilling').BillingSource
   remainingSeconds?: number
   level?: number
   runway?: CommercialRunwaySnapshot
@@ -63,7 +65,7 @@ export interface CommercialRelayPort {
   configured(): boolean
   available(): boolean
   setHooks(hooks: CommercialRelayHooks): void
-  startMeeting(meetingId: string, cloudAttempt: RelayCloudAttemptEpoch): Promise<boolean>
+  startMeeting(meetingId: string, cloudAttempt: RelayCloudAttemptEpoch, funding?: { readonly source: 'monthly' | 'prepaid' }): Promise<boolean>
   setCloudAttempt(cloudAttempt: RelayCloudAttemptEpoch | null): Promise<boolean>
   currentCloudAttempt(): RelayCloudAttemptEpoch | null
   /** Revoke PCM/flush authority immediately for an external bundle failure. */
@@ -98,9 +100,11 @@ export interface EditionRuntime {
   retryAccountCleanup?(): Promise<void>
   /** AP-94 (C-6): 復旧待ちの購入試行が存在するか。Commercial のみ。 */
   hasPendingPurchase?(): boolean
+  onRelayUiEvent?(event: CommercialRelayUiEvent): void
   setBillingEventSink(sink: (event:
     | { type: 'purchase_status'; purchase: unknown }
     | { type: 'money_snapshot'; money: MoneySnapshot }
+    | { type: 'token_billing'; snapshot: import('@shared/billing/tokenBilling').TokenBillingSnapshot }
     | { type: 'account_invalidated' }
   ) => void): void
 }
