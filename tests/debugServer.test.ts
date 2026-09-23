@@ -113,6 +113,13 @@ beforeEach(() => {
 })
 
 describe('S9 E2Eセルフチェック境界', () => {
+  it.each(['en','ja','zh','ko','es','fr','de','pt','hi','id','vi','ar'])('Core 12 %sを両レーンの実測へ渡せる', async language => {
+    const { listen, speak } = fixtures()
+    await dispatchDebugRequest('POST', new URL('/listen-start', 'http://127.0.0.1'),
+      Buffer.from(JSON.stringify({meetingLang:language,myLang:language})),listen,speak,0)
+    expect(listen.start).toHaveBeenCalledWith({meetingLang:language,myLang:language})
+  })
+
   it('S9-1: JIDO_E2E=1 以外ではサーバを起動しない', async () => {
     delete process.env.JIDO_E2E
     delete process.env.JIDO_DEBUG
