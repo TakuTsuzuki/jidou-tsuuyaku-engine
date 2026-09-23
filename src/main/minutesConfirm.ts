@@ -191,6 +191,9 @@ export async function syncNoteToCalendarNow(
 ): Promise<'written' | 'off' | 'no_note'> {
   if (!validStamp(stamp)) return 'no_note'
   if (!deps.settings.calendarSync) return 'off'
+  // S73-6(v3): 既定 ON のまま許可が未決なら、保存という利用者の操作に紐づけてここで求める
+  const status = await deps.run('status')
+  if (status.authorization === 'notDetermined') await deps.run('request-access')
   return runForNote(stamp, async () => {
     const files = await deps.readSession(stamp)
     const session = meetingWindow(files)

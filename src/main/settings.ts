@@ -162,6 +162,8 @@ export function loadSettings(options: LoadSettingsOptions = {}): UserSettings {
       showMeetingIndicator: typeof migrated.showMeetingIndicator === 'boolean'
         ? migrated.showMeetingIndicator : DEFAULT_SETTINGS.showMeetingIndicator,
       transcriptDisplay: normalizeTranscriptDisplay(migrated.transcriptDisplay),
+      // S73-6(v3): 旧既定(OFF)がそのまま保存されていただけの設定は、利用者が選ぶまで新しい既定(ON)に従う
+      ...(migrated.calendarSyncDecided === true ? {} : { calendarSync: DEFAULT_SETTINGS.calendarSync, calendarSyncDecided: false }),
       openaiApiKey: openaiApiKey ?? ''
     }
     return settings
@@ -262,7 +264,7 @@ export function parseSettingsPatch(value: unknown): SettingsPatch | null {
     Object.getPrototypeOf(value) !== Object.prototype) return null
   const input = value as Record<string, unknown>
   const allowed = new Set(['openaiApiKey', 'processingMode', 'pttKey', 'hotkeySetup', 'minutesFolder', 'meetingBrief',
-    'screenShareProtection', 'calendarSync', 'calendarTargetId', 'appCalendarId', 'showMeetingIndicator', 'confirmBeforeBoost', 'uiLanguage', 'transcriptDisplay',
+    'screenShareProtection', 'calendarSync', 'calendarSyncDecided', 'calendarTargetId', 'appCalendarId', 'showMeetingIndicator', 'confirmBeforeBoost', 'uiLanguage', 'transcriptDisplay',
     'uiLayout'])
   if (Object.keys(input).some((key) => !allowed.has(key))) return null
   if ('openaiApiKey' in input && !boundedString(input.openaiApiKey, 16_384)) return null
@@ -272,6 +274,7 @@ export function parseSettingsPatch(value: unknown): SettingsPatch | null {
   if ('minutesFolder' in input && !boundedString(input.minutesFolder, 4_096)) return null
   if ('screenShareProtection' in input && typeof input.screenShareProtection !== 'boolean') return null
   if ('calendarSync' in input && typeof input.calendarSync !== 'boolean') return null
+  if ('calendarSyncDecided' in input && typeof input.calendarSyncDecided !== 'boolean') return null
   if ('calendarTargetId' in input && input.calendarTargetId !== null && !boundedString(input.calendarTargetId, 4_096)) return null
   if ('appCalendarId' in input && input.appCalendarId !== null && !boundedString(input.appCalendarId, 4_096)) return null
   if ('showMeetingIndicator' in input && typeof input.showMeetingIndicator !== 'boolean') return null
@@ -308,7 +311,8 @@ export function parseSettingsPatch(value: unknown): SettingsPatch | null {
       typeof record.rightWidth !== 'number' || !Number.isFinite(record.rightWidth) ||
       record.rightWidth < LAYOUT_LIMITS.right.min || record.rightWidth > LAYOUT_LIMITS.right.max) return null
   }
-  return input as SettingsPatch
+  // S73-6(v3): 連携の ON/OFF を patch で変えたら、それは利用者の選択(以後は既定に戻さない)
+  return ('calendarSync' in input ? { ...input, calendarSyncDecided: true } : input) as SettingsPatch
 }
 
 /**
