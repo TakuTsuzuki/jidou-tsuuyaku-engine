@@ -17,6 +17,16 @@ const output = resolve(process.argv[2] ?? 'test-results/meeting-performance.json
 const durationMs = Number(process.env.JIDO_PERF_SECONDS ?? 60) * 1000
 const engine = process.env.JIDO_STT_ENGINE ?? 'appleSpeech'
 const translate = process.env.JIDO_PERF_TRANSLATE === '1'
+const myLang = process.env.JIDO_PERF_MY_LANG ?? 'ja'
+const meetingLang = process.env.JIDO_PERF_MEETING_LANG ?? (translate ? 'en' : 'ja')
+const runtimeRoot = resolve(process.env.JIDO_PERF_RUNTIME_ROOT ?? root)
+const syntheticSpeech: Record<string, [string, string]> = {
+  ja: ['Kyoko', '次回の確認は月曜日です。参加者は三人で、資料を先に共有します。'],
+  en: ['Samantha', 'The quarterly budget review starts next Friday. Please share the agenda tomorrow.'],
+  vi: ['Linh', 'Cuộc họp tiếp theo diễn ra vào thứ hai. Có ba người tham gia. Vui lòng chia sẻ tài liệu trước cuộc họp.'],
+  id: ['Damayanti', 'Rapat berikutnya diadakan pada hari Senin. Ada tiga peserta. Silakan bagikan dokumen sebelum rapat.']
+}
+if (!syntheticSpeech[myLang] || !syntheticSpeech[meetingLang]) throw new Error('No public synthetic fixture for selected language')
 const scratch = mkdtempSync(join(tmpdir(), 'jido-performance-'))
 const usageBin = join(scratch, 'process-usage')
 execFileSync('xcrun', ['clang', '-O2', join(root, 'scripts/e2e/process-usage.c'), '-o', usageBin])
@@ -46,19 +56,16 @@ function fixture(path: string): Buffer {
     throw new Error(`invalid PCM fixture: ${path}`)
   return Buffer.concat([wav.data,Buffer.alloc(64000)])
 }
-const meWav=join(scratch,'me.wav')
-execFileSync('/usr/bin/say', ['-v','Kyoko','-o',meWav,'--data-format=LEI16@16000',
-  '次回の確認は月曜日です。参加者は三人で、資料を先に共有します。'])
-const remotePath=existsSync(join(root,'scripts/e2e/fixtures/ja.wav'))
-  ? join(root,'scripts/e2e/fixtures/ja.wav') : join(root,'../../scripts/e2e/fixtures/ja.wav')
-const enWav=join(scratch,'remote-en.wav')
-if(translate) execFileSync('/usr/bin/say',['-v','Samantha','-o',enWav,'--data-format=LEI16@16000',
-  'The quarterly budget review starts next Friday. Please share the agenda tomorrow.'])
-const cycles=[fixture(translate?enWav:remotePath),fixture(meWav)]
+const cycles=[meetingLang,myLang].map((language, lane) => {
+  const wav = join(scratch, `lane-${lane}.wav`)
+  const [voice, text] = syntheticSpeech[language]
+  execFileSync('/usr/bin/say', ['-v',voice,'-o',wav,'--data-format=LEI16@16000',text])
+  return fixture(wav)
+})
 mkdirSync(join(scratch,'models'))
 symlinkSync(join(root,'data/models/ggml-large-v3-turbo.bin'),join(scratch,'models/ggml-large-v3-turbo.bin'))
 writeFileSync(join(scratch,'language-preferences-v2.json'),JSON.stringify({schemaVersion:2,revision:1,
-  selfLanguage:'ja',otherLanguage:translate?'en':'ja',selfLanguageSource:'user',v1MtimeAtMigration:null}))
+  selfLanguage:myLang,otherLanguage:meetingLang,selfLanguageSource:'user',v1MtimeAtMigration:null}))
 const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>
   !/(?:API[_-]?KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL)/iu.test(key)))
 const post=async(path:string,value?:unknown)=> {
@@ -80,7 +87,7 @@ async function main():Promise<void> {
     !name.startsWith('.') && statSync(join(root,'vendor/bin',name)).isFile()).sort().map(name=>[name,
     createHash('sha256').update(readFileSync(join(root,'vendor/bin',name))).digest('hex')]))
   const launchedAt=Date.now()
-  const app=await electron.launch({args:[`--user-data-dir=${scratch}`,join(root,'out/main/index.js')],
+  const app=await electron.launch({args:[`--user-data-dir=${scratch}`,join(runtimeRoot,'out/main/index.js')],
     env:{...env,JIDO_EDITION:'personal',JIDO_E2E:'1',JIDO_E2E_MIC:'off',
       JIDO_E2E_UI_LANGUAGE:'ja',JIDO_PROCESSING_MODE:'local',JIDO_STT_ENGINE:engine}})
   const rootPid=app.process().pid!
@@ -151,7 +158,7 @@ async function main():Promise<void> {
       })
     },{transcript:IPC.M2R.TRANSCRIPT,remove:IPC.M2R.TRANSCRIPT_REMOVE,minutes:IPC.M2R.LIVE_MINUTES})
     stage='listen-start'
-    await post('/listen-start',{meetingLang:translate?'en':'ja',myLang:'ja'})
+    await post('/listen-start',{meetingLang,myLang})
     let readiness=await state()
     const readyDeadline=Date.now()+20000
     while(!readiness.status.sttReady && Date.now()<readyDeadline){await delay(100);readiness=await state()}
@@ -223,20 +230,21 @@ async function main():Promise<void> {
     }
     ui=await page.evaluate(()=>(window as any).__meetingPerf)
     const missingEvents=unrenderedUpdates(ui.events,ui.removals)
-    const missingTranslations=translate?unfinishedTranslations(stopped.segments,'ja','en'):[]
-    const finalDisplay=await page.evaluate(({finals,translated}: {finals:any[],translated:boolean})=>{
+    const missingTranslations=translate?unfinishedTranslations(stopped.segments,myLang as any,meetingLang as any):[]
+    const finalDisplay=await page.evaluate(({finals,translated,myLang,meetingLang}: {finals:any[],translated:boolean,myLang:string,meetingLang:string})=>{
       const rows=new Map(Array.from(document.querySelectorAll('.segment.final')).map(row=>
         [row.getAttribute('data-seg-id'),Array.from(row.querySelectorAll('.seg-body > div')).map(line=>line.textContent)]))
       return {
         missingFinals:finals.filter(segment=>!rows.get(segment.id)?.includes(segment.text)).map(segment=>segment.id),
         missingTranslationRows:!translated?[]:finals.filter(segment=>
-          !rows.get(segment.id)?.includes(segment.translations?.[segment.speaker==='me'?'en':'ja'])).map(segment=>segment.id),
+          !rows.get(segment.id)?.includes(segment.translations?.[segment.speaker==='me'?meetingLang:myLang])).map(segment=>segment.id),
         remainingDrafts:document.querySelectorAll('.segment.partial').length
       }
-    },{finals:stopped.segments.filter((segment:any)=>segment.isFinal),translated:translate})
+    },{finals:stopped.segments.filter((segment:any)=>segment.isFinal),translated:translate,myLang,meetingLang})
     const {missingFinals,missingTranslationRows,remainingDrafts}=finalDisplay
     const metrics={schemaVersion:2,capturedAt:new Date().toISOString(),calibration,rootPid,visibleAfterMs,
       sourceRevision,sourceDiffSha256,compiledFiles,nativeFiles,
+      myLang,meetingLang,artifact: {kind:'unpackaged-runtime',runtimeRoot,entrySha256:createHash('sha256').update(readFileSync(join(runtimeRoot,'out/main/index.js'))).digest('hex')},
       scope:'Synthetic PCM injected to real Electron + two STT lanes; excludes capture/gain/AEC audio path. OS services are shared, not uniquely attributable.',
       cpuConvention:'100% is one core. proc_pid_rusage uses calibrated mach clock conversion; cumulative family CPU includes exited children.',
       provider:beforeStop.status.sttEngine,durationMs,inputStartedAt,stopMs,finalCountsByLane,
