@@ -22,10 +22,13 @@ export function createListenStt(opts?: {
   const provider: SttProvider = {
     name: apple.name,
     async start(options) {
-      if (!SELECTABLE_LANGUAGE_IDS.some(language => toWireV1(language) === options.language)) {
+      const selectable = (language: string | undefined): boolean =>
+        SELECTABLE_LANGUAGE_IDS.some(id => toWireV1(id) === language)
+      if (!selectable(options.language)) {
         throw new Error('Select one of the eight supported speech languages before starting recognition')
       }
-      return apple.start(options)
+      // S62-5: 並走言語は現行8言語に限る。外れた値はレーンを止めず単一言語で続ける。
+      return apple.start(selectable(options.secondaryLanguage) ? options : { ...options, secondaryLanguage: undefined })
     }
   }
   return opts?.diarize && config.diarize.enabled && existsSync(config.diarize.modelPath)

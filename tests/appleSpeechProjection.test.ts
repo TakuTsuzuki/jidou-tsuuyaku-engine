@@ -112,3 +112,12 @@ it('does not treat a queued accurate utterance as an empty gap while waiting for
     expect.objectContaining({utteranceId:'apple-1',text:'Do not cancel.',isFinal:true})
   ])
 })
+
+it('does not leave the tail word of a committed utterance as a new draft (S62-3: "you." row)', () => {
+  const mapper = new AppleSttEventMapper('en')
+  mapper.map({type:'final',stream:'fast',text:'Okay, thank you.',startMs:28320,endMs:30840,finalizedThroughMs:30840,
+    tokens:[{text:'Okay,',startMs:28320,endMs:29880},{text:' thank',startMs:29880,endMs:30120},{text:' you.',startMs:30120,endMs:30840}]})
+  const committed = mapper.map({type:'final',stream:'accurate',text:'Okay, thank you.',startMs:28320,endMs:30480,
+    contentEndMs:30420,finalizedThroughMs:30480})
+  expect(committed).toEqual([expect.objectContaining({isFinal:true,text:'Okay, thank you.'})])
+})

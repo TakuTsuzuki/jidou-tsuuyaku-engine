@@ -596,6 +596,49 @@ describe('S11: 言語切替のセッション整合性', () => {
     expect(listenSessions.filter((session) => session.opts.channel === 'my').at(-1)?.opts.language).toBe('ko')
   })
 
+  it('S62-5: 両レーンへ相手側の言語を並走言語として渡し、どちらの言語を切り替えても追従する', async () => {
+    const pipeline = new ListenPipeline(() => null)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    await flush()
+    const latest = (channel: 'remote' | 'my') =>
+      listenSessions.filter((session) => session.opts.channel === channel).at(-1)?.opts
+    expect(latest('remote')).toMatchObject({ language: 'en', secondaryLanguage: 'ja', showSecondaryDrafts: true })
+    expect(latest('my')).toMatchObject({ language: 'ja', secondaryLanguage: 'en' })
+    // 自分レーンは相手の声の回り込みを速報に出さない(音響エコー判定は確定文だけに効く)
+    expect(latest('my')?.showSecondaryDrafts).toBeUndefined()
+
+    await pipeline.setLangsLive({ meetingLang: 'en', myLang: 'ko' })
+    await flush()
+    expect(latest('remote')).toMatchObject({ language: 'en', secondaryLanguage: 'ko' })
+    expect(latest('my')).toMatchObject({ language: 'ko', secondaryLanguage: 'en' })
+
+    await pipeline.setLangsLive({ meetingLang: 'zh', myLang: 'ko' })
+    await flush()
+    expect(latest('remote')).toMatchObject({ language: 'zh', secondaryLanguage: 'ko' })
+    expect(latest('my')).toMatchObject({ language: 'ko', secondaryLanguage: 'zh' })
+  })
+
+  it('S1-13(v3): 未確定の行は、開始時刻が後から動いても初めて出た位置に留まる', async () => {
+    const pipeline = new ListenPipeline(() => null)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    await flush()
+    const remote = listenSessions.filter((session) => session.opts.channel === 'remote').at(-1)!
+    const sent: Array<{ id: string; startMs: number; isFinal: boolean }> = []
+    const original = (pipeline as unknown as { sendTranscript: (segment: { id: string; startMs: number; isFinal: boolean }) => boolean }).sendTranscript.bind(pipeline)
+    ;(pipeline as unknown as { sendTranscript: (segment: { id: string; startMs: number; isFinal: boolean }) => boolean }).sendTranscript = (segment) => {
+      sent.push({ id: segment.id, startMs: segment.startMs, isFinal: segment.isFinal })
+      return original(segment)
+    }
+    remote.emit({ utteranceId: 'apple-2nd-0', text: 'はい', isFinal: false, lang: 'ja', startMs: 1000, endMs: 1500 })
+    remote.emit({ utteranceId: 'apple-2nd-0', text: 'はい、そうですね', isFinal: false, lang: 'ja', startMs: 1800, endMs: 2500 })
+    await flush()
+    const drafts = sent.filter((entry) => entry.id.endsWith('apple-2nd-0') && !entry.isFinal)
+    expect(drafts).toHaveLength(2)
+    expect(drafts[1].startMs).toBe(drafts[0].startMs)
+  })
+
   it('self STT障害の自動復帰でも現在のself選択を保つ', async () => {
     vi.useFakeTimers()
     const pipeline = new ListenPipeline(() => null)
@@ -655,8 +698,10 @@ describe('S11: 言語切替のセッション整合性', () => {
     const first = pipeline.setLangsLive({ meetingLang: 'ja', myLang: 'en' })
     const second = pipeline.setLangsLive({ meetingLang: 'zh', myLang: 'en' })
     await Promise.all([first, second])
-    expect(listenSessions.at(-1)?.opts.language).toBe('zh')
-    expect(listenSessions.filter((session) => session.opts.channel === 'remote')).toHaveLength(2)
+    // S62-5以後は自分レーンも張り直すため、相手レーンだけを見る
+    const remote = listenSessions.filter((session) => session.opts.channel === 'remote')
+    expect(remote.at(-1)?.opts.language).toBe('zh')
+    expect(remote).toHaveLength(2)
   })
 
   it('autoで言語メタデータがなくても日本語を日本語へ翻訳しない', async () => {

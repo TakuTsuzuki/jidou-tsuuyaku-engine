@@ -83,7 +83,7 @@ Node v20.19.3を使った。
 | Commercial関連vitest(入口、Header、App、commercial*、staging*、billing*、tokenBilling*、relay*、trust boundary、uiLanguage) | 31 files / 479 tests 中1件FAIL | [logs/commercial-related.log](logs/commercial-related.log) |
 | 同上をPersonalで実行(入口、App、Header、billingSurface) | 4 files PASS(94 passed / 4 skipped) | [logs/personal-related.log](logs/personal-related.log) |
 | `npm run test:edition-parity` | 14 files / 235 tests PASS | [logs/edition-parity.log](logs/edition-parity.log) |
-| 全体 `npm test`(Personal / Commercial、AP-109修正後に再実行) | Personal 3413 PASS / 3 FAIL、Commercial 3417 PASS / 3 FAIL(内訳は下記) | [logs/npm-test-personal.log](logs/npm-test-personal.log)、[logs/npm-test-commercial.log](logs/npm-test-commercial.log) |
+| 全体 `npm test`(Personal / Commercial、AP-110修正後に再実行) | Personal 3413 PASS / 3 FAIL、Commercial 3417 PASS / 3 FAIL(内訳は下記) | [logs/npm-test-personal.log](logs/npm-test-personal.log)、[logs/npm-test-commercial.log](logs/npm-test-commercial.log) |
 | `npm run check:docs` | PASS(pricing full scopeを含む) | [logs/check-docs.log](logs/check-docs.log) |
 
 全体実行で出た失敗の内訳。
@@ -122,7 +122,7 @@ Commercial stagingの実起動とGoogleサインインは今回実行してい�
 - LaunchServicesには `jidotsuyaku` を主張するアプリが6個ある。`/Applications` の旧バックアップ4個と、JidoStagingDev.app 2個(`~/Applications` と `/private/tmp/claude-501`)。callbackの配送先が不定になり得る。停止の原因はまだ特定していない。
 - 今回の入口の変更は、サインイン開始に既存の `commercialLogin` をそのまま使う。この停止はU5の未確認事項「OAuth provider、redirect許可、macOSのcallback配送」の範囲にある。
 
-### 原因と修正(AP-109)
+### 原因と修正(AP-110)
 
 - `open "jidotsuyaku://auth/callback?error=…"` で試すと、アプリが前面に来た。macOSからアプリへの配送は機能している。既定の受け口は `~/Applications/JidoStagingDev.app`、既定ブラウザはBrave。
 - supabase/authのソースを確認した(`internal/api/external.go`、`verify.go`、`internal/utilities/request.go`)。GoTrueは `/authorize` の `state` を予約パラメータとして除き、自身のflow state IDをGoogleへ渡す。最後は `redirect_to?code=...` だけを返す。

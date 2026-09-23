@@ -3,10 +3,11 @@
 // Protocol:
 //   stt-apple probe <bcp47...>
 //   stt-apple prepare --locale <bcp47>
-//   stt-apple run --locale <bcp47> --control-fd 3
+//   stt-apple run --locale <bcp47> [--secondary-locale <bcp47>] --control-fd 3
 //
 // `run` accepts PCM16LE/16 kHz/mono on stdin and emits NDJSON on stdout.
-// The optional control fd accepts {"type":"finalize","throughMs":1234}.
+// The optional control fd accepts {"type":"finalize","throughMs":1234} (all analyzers)
+// and {"type":"finalize-secondary","throughMs":1234} (secondary only, S62-5).
 // Asset installation is deliberately separate from run: starting a meeting must
 // never wait for a model download.
 
@@ -18,7 +19,7 @@ import Speech
 #endif
 
 private let compiledSttAppleSourceSha256 = "__STT_APPLE_SOURCE_SHA256__"
-private let sttAppleBehaviorMarker = "jido.native.stt-apple.streaming-v5"
+private let sttAppleBehaviorMarker = "jido.native.stt-apple.streaming-v6"
 
 private let outputLock = NSLock()
 
@@ -106,10 +107,26 @@ func prepare(localeIdentifier: String, keepLocales: [String]?) async {
 @available(macOS 26.0, *)
 actor FinalizationController {
   private let analyzers: [SpeechAnalyzer]
+  private let secondary: [SpeechAnalyzer]?
   private var finished = false
 
-  init(analyzers: [SpeechAnalyzer]) {
+  init(analyzers: [SpeechAnalyzer], secondary: [SpeechAnalyzer]?) {
     self.analyzers = analyzers
+    self.secondary = secondary
+  }
+
+  /// S62-5: finalize only the secondary-locale analyzer, then report the covered time.
+  /// Apple can deliver the covered results just after finalize returns, so progress is
+  /// reported after a short grace; a result arriving later still carries its own watermark.
+  func finalizeSecondary(throughMilliseconds: Int) async {
+    guard !finished, let secondary else { return }
+    let through = CMTime(value: CMTimeValue(max(0, throughMilliseconds) * 16), timescale: 16_000)
+    do { for analyzer in secondary { try await analyzer.finalize(through: through) } }
+    // Ending the session cancels a pending finalize; that is not a failure of the lane.
+    catch is CancellationError { return }
+    catch { emit(["type": "error", "message": "secondary finalize failed: \(error.localizedDescription)"]); return }
+    try? await Task.sleep(nanoseconds: 50_000_000)
+    emit(["type": "progress", "stream": "secondary", "finalizedThroughMs": throughMilliseconds])
   }
 
   func finalize(throughMilliseconds: Int?) async {
@@ -154,9 +171,12 @@ func startControlReader(fd: Int32, controller: FinalizationController) {
       while let newline = buffered.firstIndex(of: 0x0A) {
         let line = Data(buffered[buffered.startIndex..<newline])
         buffered.removeSubrange(buffered.startIndex...newline)
-        guard let message = try? JSONDecoder().decode(ControlMessage.self, from: line),
-              message.type == "finalize" else { continue }
-        Task { await controller.finalize(throughMilliseconds: message.throughMs) }
+        guard let message = try? JSONDecoder().decode(ControlMessage.self, from: line) else { continue }
+        if message.type == "finalize" {
+          Task { await controller.finalize(throughMilliseconds: message.throughMs) }
+        } else if message.type == "finalize-secondary", let through = message.throughMs {
+          Task { await controller.finalizeSecondary(throughMilliseconds: through) }
+        }
       }
     }
   }
@@ -165,6 +185,7 @@ func startControlReader(fd: Int32, controller: FinalizationController) {
 @available(macOS 26.0, *)
 func transcribe(
   localeIdentifier: String,
+  secondaryLocaleIdentifier: String?,
   controlFd: Int32?,
   inputFile: String?,
   skipBytes: UInt64,
@@ -183,9 +204,19 @@ func transcribe(
 
   let fast = await makeTranscriber(localeIdentifier: localeIdentifier)
   let accurate = await makeTranscriber(localeIdentifier: localeIdentifier, fast: false)
-  let streams = [("fast", fast), ("accurate", accurate)]
+  var streams = [("fast", fast), ("accurate", accurate)]
+  // S62-5: the other lane's language runs as a third accurate-only analyzer on the same
+  // converted buffers. Missing assets degrade to single-locale instead of failing the lane.
+  if let secondaryLocaleIdentifier,
+     !localeMatches(Locale(identifier: secondaryLocaleIdentifier), identifier: localeIdentifier),
+     installed.contains(where: { localeMatches($0, identifier: secondaryLocaleIdentifier) }) {
+    streams.append(("secondary", await makeTranscriber(localeIdentifier: secondaryLocaleIdentifier, fast: false)))
+    // Volatile results of the secondary are shown as drafts right away (S62-5); the
+    // accurate secondary above still decides which language a final keeps.
+    streams.append(("secondary-fast", await makeTranscriber(localeIdentifier: secondaryLocaleIdentifier)))
+  }
   guard let analyzerFormat = await SpeechAnalyzer.bestAvailableAudioFormat(
-    compatibleWith: [fast, accurate]
+    compatibleWith: streams.map { $0.1 }
   ) else {
     fail("no compatible analyzer audio format", code: 4)
   }
@@ -202,13 +233,16 @@ func transcribe(
   // one analyzer makes their reporting settings interfere on macOS 26.4.
   // Audio is converted once and shared, with no audio replay or Whisper worker.
   let analyzers = streams.map { SpeechAnalyzer(modules: [$0.1]) }
-  let controller = FinalizationController(analyzers: analyzers)
+  let secondaryAnalyzer = streams.firstIndex { $0.0 == "secondary" }.map { analyzers[$0] }
+  let secondaryDraftAnalyzer = streams.firstIndex { $0.0 == "secondary-fast" }.map { analyzers[$0] }
+  let controller = FinalizationController(analyzers: analyzers,
+    secondary: secondaryAnalyzer.map { [$0] + (secondaryDraftAnalyzer.map { [$0] } ?? []) })
   let inputs = streams.map { _ in AsyncStream<AnalyzerInput>.makeStream() }
 
   let resultsTasks = streams.map { label, transcriber in Task {
     do {
       for try await result in transcriber.results {
-        if label == "accurate" && !result.isFinal { continue }
+        if (label == "accurate" || label == "secondary") && !result.isFinal { continue }
         let text = String(result.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
         var event: [String: Any] = [
           "type": result.isFinal ? "final" : "partial",
@@ -226,11 +260,17 @@ func transcribe(
         if result.isFinal {
           let tokens: [[String: Any]] = result.text.runs.compactMap { run in
             guard let range = run.audioTimeRange else { return nil }
-            return ["text": String(result.text[run.range].characters),
+            var token: [String: Any] = ["text": String(result.text[run.range].characters),
               "startMs": milliseconds(range.start), "endMs": milliseconds(range.end)]
+            // S62-5: per-word confidence decides which language a dual-locale lane keeps
+            // (fast finals: whether a transliterated draft stays visible).
+            if let confidence = run.transcriptionConfidence {
+              token["confidence"] = (confidence * 1000).rounded() / 1000
+            }
+            return token
           }
-          if label == "fast" { event["tokens"] = tokens }
-          else {
+          event["tokens"] = tokens
+          if label == "accurate" || label == "secondary" {
             // Result.range includes trailing silence. Use actual speech coverage
             // for the fast-stream barrier, while preserving range for the final.
             event["contentEndMs"] = tokens.compactMap { $0["endMs"] as? Int }.max()
@@ -256,7 +296,7 @@ func transcribe(
   if let controlFd {
     startControlReader(fd: controlFd, controller: controller)
   }
-  emit(["type": "ready", "elapsedMs": elapsedMs()])
+  emit(["type": "ready", "elapsedMs": elapsedMs(), "secondary": secondaryAnalyzer != nil])
 
   let inputHandle: FileHandle
   if let inputFile {
@@ -357,7 +397,7 @@ func transcribe(
 let arguments = Array(CommandLine.arguments.dropFirst())
 guard let command = arguments.first else {
   FileHandle.standardError.write(
-    "usage: stt-apple probe <bcp47...> | prepare --locale <bcp47> | run --locale <bcp47> [--control-fd N]\n"
+    "usage: stt-apple probe <bcp47...> | prepare --locale <bcp47> | run --locale <bcp47> [--secondary-locale <bcp47>] [--control-fd N]\n"
       .data(using: .utf8)!
   )
   exit(64)
@@ -372,6 +412,7 @@ Task {
   if #available(macOS 26.0, *) {
     var keepLocales: [String]?
     var localeIdentifier: String?
+    var secondaryLocaleIdentifier: String?
     var controlFd: Int32?
     var inputFile: String?
     var skipBytes: UInt64 = 0
@@ -382,6 +423,9 @@ Task {
       case "--locale":
         index += 1
         if index < arguments.count { localeIdentifier = arguments[index] }
+      case "--secondary-locale":
+        index += 1
+        if index < arguments.count { secondaryLocaleIdentifier = arguments[index] }
       case "--keep-locales":
         index += 1
         if index < arguments.count { keepLocales = arguments[index].split(separator: ",").map(String.init) }
@@ -412,6 +456,7 @@ Task {
       guard let localeIdentifier else { fail("missing --locale", code: 64) }
       await transcribe(
         localeIdentifier: localeIdentifier,
+        secondaryLocaleIdentifier: secondaryLocaleIdentifier,
         controlFd: controlFd,
         inputFile: inputFile,
         skipBytes: skipBytes,
