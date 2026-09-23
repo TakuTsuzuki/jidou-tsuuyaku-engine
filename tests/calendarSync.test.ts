@@ -235,9 +235,9 @@ describe('S73-1 許可と削除', () => {
 })
 
 describe('S73-6 設定 calendarSync', () => {
-  it('既定は OFF で、boolean 以外の patch は拒否する', () => {
-    expect(DEFAULT_SETTINGS.calendarSync).toBe(false)
-    expect(parseSettingsPatch({ calendarSync: true })).toEqual({ calendarSync: true })
+  it('S73-6(v3) 既定は ON で、boolean 以外の patch は拒否する', () => {
+    expect(DEFAULT_SETTINGS.calendarSync).toBe(true)
+    expect(parseSettingsPatch({ calendarSync: true })).toEqual({ calendarSync: true, calendarSyncDecided: true })
     expect(parseSettingsPatch({ calendarSync: 'on' })).toBeNull()
   })
 })

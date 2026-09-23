@@ -3420,8 +3420,11 @@ export class ListenPipeline {
     if (!noteMeetingId) return
     const settings = loadSettings({ deferOpenAiCredential: true })
     if (!settings.calendarSync) return
-    const language = resolveUiLanguage(settings.uiLanguage, app.getLocale())
+    let language: ReturnType<typeof resolveUiLanguage> = 'ja'
     try {
+      language = resolveUiLanguage(settings.uiLanguage, app.getLocale())
+      // S73-6(v3): 既定 ON。許可が未決・拒否の間は黙って飛ばす(許可は起動時と保存時に求める。停止のたびに失敗を出さない)
+      if ((await createCalendarHelperRunner()('status')).authorization !== 'fullAccess') return
       await runForNote(stamp, async () => {
         if (noteIsDeleted(stamp)) return
         // The association (linkedEvent) survives regeneration; only confirmedAt is cleared.

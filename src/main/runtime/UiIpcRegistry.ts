@@ -851,6 +851,23 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
   })
   ipcMain.handle(IPC.R2M.CALENDAR_BACKFILL, (_event, stamps: unknown) =>
     runCalendarBackfill(stamps, calendarBackfillDeps()))
+  // S73-6(v3): 既定 ON。許可が未決なら起動時に一度だけ求め、許可された直後に、連携前に止めた直近 24 時間の会議を
+  // 停止時と同じ暫定版で残す(既定 ON なら停止時に書かれていたもの)。それより前の会議は設定の一覧で選ぶ(S73-7)
+  void (async () => {
+    try {
+      if (!loadSettings({ deferOpenAiCredential: true }).calendarSync) return
+      const run = createCalendarHelperRunner()
+      if ((await run('status')).authorization !== 'notDetermined') return
+      const access = await requestCalendarAccess(run)
+      if (!access.granted) return
+      await requestContactsAccess(run)
+      const deps = calendarBackfillDeps()
+      const recent = (await listCalendarBackfill(deps)).filter(candidate => candidate.startMs >= Date.now() - 24 * 3_600_000)
+      if (recent.length > 0) await runCalendarBackfill(recent.map(candidate => candidate.stamp), deps)
+    } catch (error) {
+      console.warn(`[calendar] first-run access failed: ${(error as Error).message}`)
+    }
+  })()
   ipcMain.handle(IPC.R2M.MINUTES_CONFIRM, (_event, request: import('@shared/minutesRecord').MinutesConfirmRequest) =>
     confirmMinutes(request, minutesConfirmDeps()))
   // S20/S26-6: 会議履歴(閲覧+フォルダ整理・リネーム・ゴミ箱移動。音声経路には触れない)

@@ -174,8 +174,13 @@ export interface UserSettings {
   meetingBrief: MeetingBrief
   /** S22-2: OSへ画面キャプチャ抑制を要求するbest-effort設定。プライバシー境界ではない。 */
   screenShareProtection: boolean
-  /** S73: 停止のたびに会議の時間帯と議事録を macOS カレンダーの「自動通訳くん」カレンダーへ残す。既定OFF(端末外へ同期し得る) */
+  /**
+   * S73-6(v3): 会議の時間帯と議事録を macOS カレンダーへ残す。**既定 ON**(owner 2026-09-23: 紐付けは確認・保存を経て完了するので
+   * 既定 ON に損失は無い。うるさければ利用者が外す)。
+   */
   calendarSync: boolean
+  /** S73-6(v3): 利用者が設定で連携の ON/OFF を自分で選んだか。false の間は保存値が OFF でも既定(ON)として扱う */
+  calendarSyncDecided: boolean
   /** S74-2: null=アプリ所有カレンダー。値があれば EventKit calendarIdentifier。 */
   calendarTargetId: string | null
   /** S74-2(v3): アプリが作った専用カレンダーの EventKit calendarIdentifier。 */
@@ -199,7 +204,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
   minutesFolder: '',
   meetingBrief: { agenda: '', participants: '', myRole: '', glossary: [] },
   screenShareProtection: true,
-  calendarSync: false,
+  calendarSync: true,
+  calendarSyncDecided: false,
   calendarTargetId: null,
   appCalendarId: null,
   showMeetingIndicator: true,
@@ -224,6 +230,7 @@ const USER_SETTINGS_KEY_PRESENCE: Record<keyof UserSettings, true> = {
   meetingBrief: true,
   screenShareProtection: true,
   calendarSync: true,
+  calendarSyncDecided: true,
   calendarTargetId: true,
   appCalendarId: true,
   showMeetingIndicator: true,
