@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { SELECTABLE_LANGUAGE_IDS } from '@shared/coreLanguages'
+import { toWireV1 } from '@shared/generated/languageCapabilities'
 import type { AppStatus, ListenOptions, TranscriptSegment } from '../src/shared/types'
 import {
   DEBUG_SERVER_HOST,
@@ -113,7 +115,7 @@ beforeEach(() => {
 })
 
 describe('S9 E2Eセルフチェック境界', () => {
-  it.each(['en','ja','zh','ko','es','fr','de','pt','hi','id','vi','ar'])('Core 12 %sを両レーンの実測へ渡せる', async language => {
+  it.each(SELECTABLE_LANGUAGE_IDS.map(toWireV1))('選択可能言語 %sを両レーンの実測へ渡せる', async language => {
     const { listen, speak } = fixtures()
     await dispatchDebugRequest('POST', new URL('/listen-start', 'http://127.0.0.1'),
       Buffer.from(JSON.stringify({meetingLang:language,myLang:language})),listen,speak,0)
