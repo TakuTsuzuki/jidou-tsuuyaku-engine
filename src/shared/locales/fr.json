@@ -1005,5 +1005,13 @@
   "Minutes text": "Texte du compte rendu",
   "Some utterances ({count}) could not be summarized. They remain in the full transcript.": "Certaines interventions ({count}) n’ont pas pu être résumées. Elles restent dans la transcription complète.",
   "Discard": "Ne pas enregistrer",
-  "Create detailed minutes from the full transcript, review and correct them, then save them to the selected folder and calendar": "Crée un compte rendu détaillé à partir de la transcription complète, à relire et corriger avant de l’enregistrer dans le dossier choisi et le calendrier"
+  "Create detailed minutes from the full transcript, review and correct them, then save them to the selected folder and calendar": "Crée un compte rendu détaillé à partir de la transcription complète, à relire et corriger avant de l’enregistrer dans le dossier choisi et le calendrier",
+  "Meeting in progress — open main window": "Réunion en cours — ouvrir la fenêtre principale",
+  "Meeting in progress": "Réunion en cours",
+  "In meeting": "En réunion",
+  "Could not stop. Click to retry": "Impossible d’arrêter. Cliquez pour réessayer",
+  "Retry ending the meeting": "Réessayer de terminer la réunion",
+  "End meeting": "Terminer la réunion",
+  "End": "Terminer",
+  "The meeting seems to have ended and a different conversation is being captured.": "La réunion semble terminée et une autre conversation est en cours de capture."
 }

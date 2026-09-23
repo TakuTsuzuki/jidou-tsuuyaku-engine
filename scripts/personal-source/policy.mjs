@@ -114,6 +114,7 @@ export const PERSONAL_TEST_FILES = Object.freeze([
   'tests/meetingIdle.test.ts',
   'tests/meetingIdleController.test.ts',
   'tests/meetingIdleWarning.test.tsx',
+  'tests/meetingTopic.test.ts',
   'tests/meetingLog.test.ts',
   'tests/meetingProcessingMode.test.ts',
   'tests/meetingStopBoundary.test.ts',

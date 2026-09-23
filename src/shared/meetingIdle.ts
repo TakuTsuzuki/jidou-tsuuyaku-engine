@@ -1,14 +1,19 @@
-/** S60-7: only main supplies activity and monotonic time; this guard owns no timers. */
+/**
+ * S60-7: only main supplies activity and monotonic time; this guard owns no timers.
+ * S60-10: `topic` warnings come from the on-device end-of-meeting check. Speech is
+ * the very thing being judged there, so ongoing input does not cancel them.
+ */
+export type MeetingIdleReason = 'quiet' | 'topic'
 export type MeetingIdleState =
   | null
-  | { kind: 'warning'; id: number; remainingSeconds: number }
+  | { kind: 'warning'; id: number; remainingSeconds: number; reason: MeetingIdleReason }
   | { kind: 'stopping'; id: number }
   | { kind: 'failed'; id: number }
 
 type IdlePhase =
   | { kind: 'inactive' }
   | { kind: 'monitoring'; lastActivityAt: number }
-  | { kind: 'warning'; id: number; deadline: number }
+  | { kind: 'warning'; id: number; deadline: number; reason: MeetingIdleReason }
   | { kind: 'stopping'; id: number }
   | { kind: 'failed'; id: number }
 
@@ -36,14 +41,25 @@ export class MeetingIdleGuard {
   }
 
   observeActivity(now: number): void {
-    if (this.phase.kind === 'monitoring' || this.phase.kind === 'warning') {
+    if (this.phase.kind === 'monitoring' ||
+      (this.phase.kind === 'warning' && this.phase.reason === 'quiet')) {
       this.phase = { kind: 'monitoring', lastActivityAt: now }
     }
   }
 
+  /** S60-10: an end-of-meeting judgement opens the same warning only while nothing else is shown. */
+  suggestEnd(now: number): number | null {
+    if (this.phase.kind !== 'monitoring') return null
+    const id = ++this.generation
+    this.phase = { kind: 'warning', id, deadline: now + this.warningMs, reason: 'topic' }
+    return id
+  }
+
+  monitoring(): boolean { return this.phase.kind === 'monitoring' }
+
   poll(now: number): MeetingIdleState {
     if (this.phase.kind === 'monitoring' && now - this.phase.lastActivityAt >= this.quietMs) {
-      this.phase = { kind: 'warning', id: ++this.generation, deadline: now + this.warningMs }
+      this.phase = { kind: 'warning', id: ++this.generation, deadline: now + this.warningMs, reason: 'quiet' }
     }
     return this.snapshot(now)
   }
@@ -57,7 +73,8 @@ export class MeetingIdleGuard {
         return {
           kind: 'warning',
           id: this.phase.id,
-          remainingSeconds: Math.max(0, Math.ceil((this.phase.deadline - now) / 1_000))
+          remainingSeconds: Math.max(0, Math.ceil((this.phase.deadline - now) / 1_000)),
+          reason: this.phase.reason
         }
       case 'stopping':
       case 'failed':

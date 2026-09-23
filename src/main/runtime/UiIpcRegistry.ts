@@ -1,6 +1,6 @@
 import type { MeetingIdleState } from '@shared/meetingIdle'
 import { openExternalUrl } from '../externalOpen'
-import { activityBounds } from '@shared/meetingActivity'
+import { activityBounds, activityVisible, type MeetingActivityState } from '@shared/meetingActivity'
 import { app, BrowserWindow, dialog, nativeImage, nativeTheme, Notification, screen } from 'electron'
 import { join } from 'node:path'
 import { readFileSync, renameSync, writeFileSync } from 'node:fs'
@@ -167,6 +167,10 @@ let speakingAssistWindow: BrowserWindow | null = null
 let activityWindow: BrowserWindow | null = null
 let currentShowMeetingIndicator = true
 let readMeetingIdleState: () => MeetingIdleState = () => null
+/** S60-6: wall-clock start of the running meeting as the indicator shows it. */
+let activityStartedAtMs: number | null = null
+const meetingActivityState = (): MeetingActivityState | null =>
+  activityStartedAtMs === null ? null : { startedAtMs: activityStartedAtMs }
 let meetingShortcut: MeetingShortcutToggle | null = null
 let meetingStartPrompt: MeetingStartPrompt | null = null
 let shortcuts: ShortcutController | null = null
@@ -384,10 +388,16 @@ function bootActivityWindow(): void {
   let ready = false
   let displayId: number | undefined
   let lastIdleSnapshot: string | undefined
+  let lastActivitySnapshot: string | undefined
   const tick = (): void => {
     const active = listen.getStatus().listening
+    if (!active) activityStartedAtMs = null
+    else if (activityStartedAtMs === null) activityStartedAtMs = Date.now()
     const idle = readMeetingIdleState()
-    if (!idle && (!active || !currentShowMeetingIndicator)) {
+    const focused = BrowserWindow.getFocusedWindow()
+    const appInFront = !!focused && focused !== activityWindow && !focused.isDestroyed() && focused.isVisible()
+    if (!activityVisible({ listening: active, indicatorEnabled: currentShowMeetingIndicator, appInFront,
+      warning: idle !== null })) {
       withUsableWindow(activityWindow, window => {
         if (window.isVisible()) window.hide()
       })
@@ -397,6 +407,7 @@ function bootActivityWindow(): void {
     if (!activityWindow || activityWindow.isDestroyed()) {
       ready = false
       lastIdleSnapshot = undefined
+      lastActivitySnapshot = undefined
       const window = new BrowserWindow({
         ...activityBounds(screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea, idle !== null),
         title: '自動通訳くん — Meeting activity', type: 'panel',
@@ -438,6 +449,12 @@ function bootActivityWindow(): void {
       if (lastIdleSnapshot !== snapshot) {
         sendToWindow(window, IPC.M2R.MEETING_IDLE_STATE, idle)
         lastIdleSnapshot = snapshot
+      }
+      const activity = meetingActivityState()
+      const activitySnapshot = JSON.stringify(activity)
+      if (lastActivitySnapshot !== activitySnapshot) {
+        sendToWindow(window, IPC.M2R.MEETING_ACTIVITY_STATE, activity)
+        lastActivitySnapshot = activitySnapshot
       }
       const current = window.getBounds()
       if (current.x !== bounds.x || current.y !== bounds.y ||
@@ -677,6 +694,8 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
   readMeetingIdleState = handlers.getMeetingIdleState
   ipcMain.handle(IPC.R2M.MEETING_IDLE_GET, () => handlers.getMeetingIdleState())
   ipcMain.handle(IPC.R2M.MEETING_IDLE_RESPOND, (_event, value: unknown) => handlers.respondToIdleWarning(value))
+  ipcMain.handle(IPC.R2M.MEETING_ACTIVITY_GET, () => meetingActivityState())
+  ipcMain.handle(IPC.R2M.MEETING_ACTIVITY_STOP, async () => { await handlers.stopListening() })
   const {
     startListening,
     setRecording,

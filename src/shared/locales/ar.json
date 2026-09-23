@@ -1005,5 +1005,13 @@
   "Minutes text": "نص المحضر",
   "Some utterances ({count}) could not be summarized. They remain in the full transcript.": "تعذّر تلخيص بعض المداخلات ({count}). ما زالت موجودة في النص المفرغ الكامل.",
   "Discard": "تجاهل",
-  "Create detailed minutes from the full transcript, review and correct them, then save them to the selected folder and calendar": "ينشئ محضرًا مفصلًا من النص المفرغ الكامل، راجعه وصحّحه ثم احفظه في المجلد المحدد والتقويم"
+  "Create detailed minutes from the full transcript, review and correct them, then save them to the selected folder and calendar": "ينشئ محضرًا مفصلًا من النص المفرغ الكامل، راجعه وصحّحه ثم احفظه في المجلد المحدد والتقويم",
+  "Meeting in progress — open main window": "الاجتماع جارٍ — افتح النافذة الرئيسية",
+  "Meeting in progress": "الاجتماع جارٍ",
+  "In meeting": "في اجتماع",
+  "Could not stop. Click to retry": "تعذّر الإنهاء. انقر لإعادة المحاولة",
+  "Retry ending the meeting": "إعادة محاولة إنهاء الاجتماع",
+  "End meeting": "إنهاء الاجتماع",
+  "End": "إنهاء",
+  "The meeting seems to have ended and a different conversation is being captured.": "يبدو أن الاجتماع انتهى ويجري التقاط محادثة أخرى."
 }

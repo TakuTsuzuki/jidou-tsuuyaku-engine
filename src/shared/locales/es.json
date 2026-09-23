@@ -1005,5 +1005,13 @@
   "Minutes text": "Texto del acta",
   "Some utterances ({count}) could not be summarized. They remain in the full transcript.": "Algunas intervenciones ({count}) no se pudieron resumir. Siguen en la transcripción completa.",
   "Discard": "Descartar",
-  "Create detailed minutes from the full transcript, review and correct them, then save them to the selected folder and calendar": "Crea un acta detallada a partir de la transcripción completa; revísela y corríjala, y luego guárdela en la carpeta elegida y en el calendario"
+  "Create detailed minutes from the full transcript, review and correct them, then save them to the selected folder and calendar": "Crea un acta detallada a partir de la transcripción completa; revísela y corríjala, y luego guárdela en la carpeta elegida y en el calendario",
+  "Meeting in progress — open main window": "Reunión en curso — abrir la ventana principal",
+  "Meeting in progress": "Reunión en curso",
+  "In meeting": "En reunión",
+  "Could not stop. Click to retry": "No se pudo finalizar. Haz clic para reintentar",
+  "Retry ending the meeting": "Reintentar finalizar la reunión",
+  "End meeting": "Finalizar reunión",
+  "End": "Finalizar",
+  "The meeting seems to have ended and a different conversation is being captured.": "Parece que la reunión terminó y se está capturando otra conversación."
 }

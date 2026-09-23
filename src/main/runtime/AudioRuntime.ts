@@ -1,5 +1,6 @@
 import { app, shell, systemPreferences, powerMonitor } from 'electron'
 import { MeetingIdleController } from './MeetingIdleController'
+import { MeetingTopicWatch } from './MeetingTopicWatch'
 import type { MeetingIdleState } from '@shared/meetingIdle'
 import { join } from 'node:path'
 import type {
@@ -17,7 +18,7 @@ import { appRoot } from '../paths'
 import { meetingStamp } from '@shared/stamp'
 import { toArrayBuffer, rmsInt16 } from '@shared/pcm'
 import { ListenPipeline } from '../listen'
-import { getProcessingMode } from '../pipeline/llm'
+import { getOnDeviceLlm, getProcessingMode } from '../pipeline/llm'
 import { getOpenAiApiKey } from '../credentials'
 // S33-2/S33-3: 外部プロセスの取得・全停止とデバイス操作は単一マネージャ(helperProcesses)経由
 import {
@@ -887,13 +888,39 @@ export function bootMicSession(): void {
         throw new Error('meeting-stop-incomplete')
       }
     },
-    onStopped: () => {
+    onStopped: (reason) => {
       if (listen.getStatus().lastMeetingOutcome?.kind === 'complete') {
-        listen.announceMessage('無音が続いたため、入力を終了しました。')
+        listen.announceMessage(reason === 'topic'
+          ? '会議が終わったようだったため、入力を終了しました。'
+          : '無音が続いたため、入力を終了しました。')
       }
-    }
+    },
+    onContinued: () => topicWatch.restartInterval()
   })
-  const idleTimer = setInterval(() => meetingIdle?.tick(), 1_000)
+  const topicWatch = new MeetingTopicWatch({
+    intervalMs: fixtureDuration('JIDO_E2E_TOPIC_INTERVAL_MS', config.meetingTopic.intervalMs),
+    check: config.meetingTopic,
+    now: () => performance.now(),
+    listening: () => listen.getStatus().listening,
+    canSuggest: () => meetingIdle?.canSuggestEnd() ?? false,
+    segments: () => listen.getTranscriptSegments(),
+    judge: async ({ system, user }) => {
+      const llm = await getOnDeviceLlm('meeting-end')
+      if (!llm) return null
+      const response = await llm.client.chat.completions.create({
+        model: llm.fastModel,
+        max_completion_tokens: 8,
+        temperature: 0,
+        messages: [{ role: 'system', content: system }, { role: 'user', content: user }]
+      })
+      return response.choices[0]?.message?.content ?? null
+    },
+    suggest: () => { meetingIdle?.suggestEnd() }
+  })
+  const idleTimer = setInterval(() => {
+    meetingIdle?.tick()
+    topicWatch.tick()
+  }, 1_000)
   const resetIdleGrace = (): void => meetingIdle?.resetGrace()
   powerMonitor.on('resume', resetIdleGrace)
   app.once('before-quit', () => {

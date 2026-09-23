@@ -1005,5 +1005,13 @@
   "Minutes text": "Nội dung biên bản",
   "Some utterances ({count}) could not be summarized. They remain in the full transcript.": "Một số phát biểu ({count}) không thể tóm tắt. Chúng vẫn có trong bản chép lời đầy đủ.",
   "Discard": "Bỏ",
-  "Create detailed minutes from the full transcript, review and correct them, then save them to the selected folder and calendar": "Tạo biên bản chi tiết từ toàn bộ bản chép lời, kiểm tra và sửa rồi lưu vào thư mục đã chọn và lịch"
+  "Create detailed minutes from the full transcript, review and correct them, then save them to the selected folder and calendar": "Tạo biên bản chi tiết từ toàn bộ bản chép lời, kiểm tra và sửa rồi lưu vào thư mục đã chọn và lịch",
+  "Meeting in progress — open main window": "Cuộc họp đang diễn ra — mở cửa sổ chính",
+  "Meeting in progress": "Cuộc họp đang diễn ra",
+  "In meeting": "Đang họp",
+  "Could not stop. Click to retry": "Không thể kết thúc. Nhấp để thử lại",
+  "Retry ending the meeting": "Thử kết thúc cuộc họp lại",
+  "End meeting": "Kết thúc cuộc họp",
+  "End": "Kết thúc",
+  "The meeting seems to have ended and a different conversation is being captured.": "Có vẻ cuộc họp đã kết thúc và một cuộc trò chuyện khác đang được ghi lại."
 }

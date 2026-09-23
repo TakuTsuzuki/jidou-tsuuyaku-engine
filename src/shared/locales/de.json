@@ -1005,5 +1005,13 @@
   "Minutes text": "Protokolltext",
   "Some utterances ({count}) could not be summarized. They remain in the full transcript.": "Einige Äußerungen ({count}) konnten nicht zusammengefasst werden. Sie bleiben im vollständigen Transkript.",
   "Discard": "Verwerfen",
-  "Create detailed minutes from the full transcript, review and correct them, then save them to the selected folder and calendar": "Erstellt ein ausführliches Protokoll aus dem gesamten Transkript; nach Prüfung und Korrektur wird es im gewählten Ordner und im Kalender gespeichert"
+  "Create detailed minutes from the full transcript, review and correct them, then save them to the selected folder and calendar": "Erstellt ein ausführliches Protokoll aus dem gesamten Transkript; nach Prüfung und Korrektur wird es im gewählten Ordner und im Kalender gespeichert",
+  "Meeting in progress — open main window": "Meeting läuft — Hauptfenster öffnen",
+  "Meeting in progress": "Meeting läuft",
+  "In meeting": "Im Meeting",
+  "Could not stop. Click to retry": "Beenden fehlgeschlagen. Zum Wiederholen klicken",
+  "Retry ending the meeting": "Meeting erneut beenden",
+  "End meeting": "Meeting beenden",
+  "End": "Beenden",
+  "The meeting seems to have ended and a different conversation is being captured.": "Das Meeting scheint beendet zu sein; es wird ein anderes Gespräch erfasst."
 }

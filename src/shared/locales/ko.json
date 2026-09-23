@@ -1005,5 +1005,13 @@
   "Minutes text": "회의록 본문",
   "Some utterances ({count}) could not be summarized. They remain in the full transcript.": "일부 발언({count}건)은 요약하지 못했습니다. 전체 대화 기록에서 확인할 수 있습니다.",
   "Discard": "저장 안 함",
-  "Create detailed minutes from the full transcript, review and correct them, then save them to the selected folder and calendar": "전체 대화 기록으로 상세 회의록을 만들고, 확인·수정한 뒤 지정 폴더와 캘린더에 저장합니다"
+  "Create detailed minutes from the full transcript, review and correct them, then save them to the selected folder and calendar": "전체 대화 기록으로 상세 회의록을 만들고, 확인·수정한 뒤 지정 폴더와 캘린더에 저장합니다",
+  "Meeting in progress — open main window": "회의 진행 중 — 메인 창 열기",
+  "Meeting in progress": "회의 진행 중",
+  "In meeting": "회의 중",
+  "Could not stop. Click to retry": "종료하지 못했습니다. 클릭하여 다시 시도",
+  "Retry ending the meeting": "회의 종료 다시 시도",
+  "End meeting": "회의 종료",
+  "End": "종료",
+  "The meeting seems to have ended and a different conversation is being captured.": "회의가 끝나고 다른 대화가 기록되고 있는 것 같습니다."
 }

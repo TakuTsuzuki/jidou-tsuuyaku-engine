@@ -1005,5 +1005,13 @@
   "Minutes text": "纪要正文",
   "Some utterances ({count}) could not be summarized. They remain in the full transcript.": "部分发言({count} 条)未能归纳,可在完整文字记录中查看。",
   "Discard": "不保存",
-  "Create detailed minutes from the full transcript, review and correct them, then save them to the selected folder and calendar": "根据完整文字记录生成详细纪要,确认修改后保存到指定文件夹和日历"
+  "Create detailed minutes from the full transcript, review and correct them, then save them to the selected folder and calendar": "根据完整文字记录生成详细纪要,确认修改后保存到指定文件夹和日历",
+  "Meeting in progress — open main window": "会议进行中 — 打开主窗口",
+  "Meeting in progress": "会议进行中",
+  "In meeting": "会议中",
+  "Could not stop. Click to retry": "无法结束。点击重试",
+  "Retry ending the meeting": "重试结束会议",
+  "End meeting": "结束会议",
+  "End": "结束",
+  "The meeting seems to have ended and a different conversation is being captured.": "会议似乎已经结束，正在记录的是另一段对话。"
 }

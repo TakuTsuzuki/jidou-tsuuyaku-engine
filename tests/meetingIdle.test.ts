@@ -21,7 +21,7 @@ describe('S60-7: main-owned meeting idle deadline', () => {
     guard.setListening(true, 109_000)
     expect(guard.poll(109_999)).toBeNull()
     const id = warningId(guard, 110_000)
-    expect(guard.snapshot(110_000)).toEqual({ kind: 'warning', id, remainingSeconds: 180 })
+    expect(guard.snapshot(110_000)).toEqual({ kind: 'warning', id, remainingSeconds: 180, reason: 'quiet' })
   })
 
   it('activity resets monitoring and clears an existing warning with a fresh quiet period', () => {
@@ -41,11 +41,11 @@ describe('S60-7: main-owned meeting idle deadline', () => {
     const guard = create()
     guard.setListening(true, 0)
     const id = warningId(guard, 50_000)
-    expect(guard.snapshot(50_001)).toEqual({ kind: 'warning', id, remainingSeconds: 180 })
-    expect(guard.poll(229_999)).toEqual({ kind: 'warning', id, remainingSeconds: 1 })
+    expect(guard.snapshot(50_001)).toEqual({ kind: 'warning', id, remainingSeconds: 180, reason: 'quiet' })
+    expect(guard.poll(229_999)).toEqual({ kind: 'warning', id, remainingSeconds: 1, reason: 'quiet' })
     expect(guard.expired(229_999)).toBeNull()
     expect(guard.expired(230_000)).toBe(id)
-    expect(guard.poll(230_001)).toEqual({ kind: 'warning', id, remainingSeconds: 0 })
+    expect(guard.poll(230_001)).toEqual({ kind: 'warning', id, remainingSeconds: 0, reason: 'quiet' })
   })
 
   it('only the current warning can continue; continuing resets the full quiet period', () => {
@@ -150,4 +150,38 @@ describe('S60-7: main-owned meeting idle deadline', () => {
     expect(guard.snapshot(2)).toEqual({ kind: 'stopping', id: latest })
   })
 
+})
+
+describe('S60-10: end-of-meeting suggestion shares the S60-7 warning', () => {
+  it('opens a topic warning only while monitoring, and speech does not cancel it', () => {
+    const guard = create()
+    expect(guard.suggestEnd(0)).toBeNull()
+    guard.setListening(true, 0)
+    const id = guard.suggestEnd(1_000)
+    expect(id).not.toBeNull()
+    expect(guard.snapshot(1_000)).toEqual({ kind: 'warning', id, remainingSeconds: 180, reason: 'topic' })
+    guard.observeActivity(2_000)
+    expect(guard.poll(2_000)).toMatchObject({ kind: 'warning', id, reason: 'topic' })
+    expect(guard.suggestEnd(3_000)).toBeNull()
+    expect(guard.expired(181_000)).toBe(id)
+  })
+
+  it('continue returns to monitoring with a full quiet period; stale ids stay rejected', () => {
+    const guard = create()
+    guard.setListening(true, 0)
+    const id = guard.suggestEnd(1_000) as number
+    expect(guard.continue(id + 1, 2_000)).toBe(false)
+    expect(guard.continue(id, 2_000)).toBe(true)
+    expect(guard.monitoring()).toBe(true)
+    expect(guard.poll(11_999)).toBeNull()
+    expect(guard.claimStop(id)).toBe(false)
+  })
+
+  it('does not replace a quiet warning that is already counting down', () => {
+    const guard = create()
+    guard.setListening(true, 0)
+    const quiet = warningId(guard, quietMs)
+    expect(guard.suggestEnd(quietMs + 1)).toBeNull()
+    expect(guard.snapshot(quietMs + 1)).toMatchObject({ id: quiet, reason: 'quiet' })
+  })
 })

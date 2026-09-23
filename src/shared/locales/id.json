@@ -1005,5 +1005,13 @@
   "Minutes text": "Teks notulen",
   "Some utterances ({count}) could not be summarized. They remain in the full transcript.": "Beberapa ucapan ({count}) tidak dapat diringkas. Ucapan tersebut tetap ada di transkrip lengkap.",
   "Discard": "Buang",
-  "Create detailed minutes from the full transcript, review and correct them, then save them to the selected folder and calendar": "Buat notulen rinci dari transkrip lengkap, periksa dan perbaiki, lalu simpan ke folder pilihan dan kalender"
+  "Create detailed minutes from the full transcript, review and correct them, then save them to the selected folder and calendar": "Buat notulen rinci dari transkrip lengkap, periksa dan perbaiki, lalu simpan ke folder pilihan dan kalender",
+  "Meeting in progress — open main window": "Rapat sedang berlangsung — buka jendela utama",
+  "Meeting in progress": "Rapat sedang berlangsung",
+  "In meeting": "Sedang rapat",
+  "Could not stop. Click to retry": "Tidak dapat mengakhiri. Klik untuk mencoba lagi",
+  "Retry ending the meeting": "Coba lagi mengakhiri rapat",
+  "End meeting": "Akhiri rapat",
+  "End": "Akhiri",
+  "The meeting seems to have ended and a different conversation is being captured.": "Rapat tampaknya sudah selesai dan percakapan lain sedang direkam."
 }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { IPC } from '@shared/ipc'
+import { formatElapsed, type MeetingActivityState } from '@shared/meetingActivity'
 import type { MeetingIdleState } from '@shared/meetingIdle'
 import appIcon from '../../../../build/icon.png'
 import { useUiLanguage } from '../language/UiLanguageProvider'
@@ -7,13 +8,45 @@ import './MeetingActivityBar.css'
 
 type IdleResponse = { id: number; action: 'continue' | 'stop'; status: 'pending' | 'failed' }
 
-/** Main owns the meeting state and expands this same window for idle warnings. */
+/**
+ * S60-6: shown only while the app is in the background; main owns the meeting state
+ * and expands this same window for idle warnings (S60-7/S60-10).
+ */
 export function MeetingActivityBar(): React.JSX.Element {
   const { text: t } = useUiLanguage()
   const [idle, setIdle] = useState<MeetingIdleState>(null)
   const idleRef = useRef<MeetingIdleState>(null)
   const [response, setResponse] = useState<IdleResponse | null>(null)
   const [surfaceError, setSurfaceError] = useState<'read' | 'open' | null>(null)
+  const [activity, setActivity] = useState<MeetingActivityState | null>(null)
+  const [now, setNow] = useState(() => Date.now())
+  const [stop, setStop] = useState<'idle' | 'pending' | 'failed'>('idle')
+
+  useEffect(() => {
+    const bridge = window.meetingActivity
+    if (!bridge) return
+    let mounted = true
+    let receivedEvent = false
+    const off = bridge.on(IPC.M2R.MEETING_ACTIVITY_STATE, (value) => {
+      receivedEvent = true
+      if (mounted) setActivity(value as MeetingActivityState | null)
+    })
+    void bridge.getActivityState().then((initial) => {
+      if (mounted && !receivedEvent) setActivity(initial)
+    }).catch(() => { /* the indicator still works without the elapsed time */ })
+    return () => { mounted = false; off() }
+  }, [])
+
+  useEffect(() => {
+    if (!activity) return
+    setNow(Date.now())
+    const timer = setInterval(() => setNow(Date.now()), 1_000)
+    return () => clearInterval(timer)
+  }, [activity])
+
+  useEffect(() => {
+    if (!activity) setStop('idle')
+  }, [activity])
 
   useEffect(() => {
     const bridge = window.meetingActivity
@@ -59,14 +92,34 @@ export function MeetingActivityBar(): React.JSX.Element {
     }
   }
 
+  const stopMeeting = async (): Promise<void> => {
+    if (stop === 'pending') return
+    setStop('pending')
+    try {
+      await window.meetingActivity?.stopMeeting()
+      setStop('idle')
+    } catch {
+      setStop('failed')
+    }
+  }
+
   if (!idle) {
-    const label = t('議事録中 — 本体を開く', 'Capturing — open main window')
-    return <button className="meeting-activity" aria-label={label}
-      title={surfaceError === 'open' ? t('クリックして再試行', 'Click to retry')
-        : surfaceError === 'read' ? t('状態を確認できません。本体を開いてください。', 'Could not check the status. Open the main window.') : label}
-      onClick={openMain}>
-      <span className="activity-orbit" aria-hidden="true" />
-    </button>
+    const label = t('会議中 — 本体を開く', 'Meeting in progress — open main window')
+    return <div className="meeting-activity" role="group" aria-label={t('会議中', 'Meeting in progress')}>
+      <button type="button" className="meeting-activity-open" aria-label={label}
+        title={surfaceError === 'open' ? t('クリックして再試行', 'Click to retry')
+          : surfaceError === 'read' ? t('状態を確認できません。本体を開いてください。', 'Could not check the status. Open the main window.') : label}
+        onClick={openMain}>
+        <span className="activity-dot" aria-hidden="true" />
+        <span className="activity-label">{t('会議中', 'In meeting')}</span>
+        {activity && <span className="activity-elapsed">{formatElapsed(now - activity.startedAtMs)}</span>}
+      </button>
+      <button type="button" className="meeting-activity-stop" disabled={stop === 'pending'}
+        title={stop === 'failed' ? t('終了できませんでした。クリックして再試行', 'Could not stop. Click to retry') : undefined}
+        aria-label={stop === 'failed' ? t('会議の終了を再試行', 'Retry ending the meeting') : t('会議を終了', 'End meeting')} onClick={() => void stopMeeting()}>
+        {stop === 'failed' ? t('再試行', 'Retry') : t('終了', 'End')}
+      </button>
+    </div>
   }
 
   const warning = idle.kind === 'warning'
@@ -86,7 +139,9 @@ export function MeetingActivityBar(): React.JSX.Element {
       : stopping ? t('入力を終了しています…', 'Stopping audio capture…')
         : t('入力を終了できませんでした', 'Could not stop audio capture')}</span></h1>
     {warning && <>
-      <p id="activity-idle-message">{t('しばらく音声が届いていません。', 'No audio has been detected recently.')}</p>
+      <p id="activity-idle-message">{idle.reason === 'topic'
+        ? t('会議が終わり、別の会話になっているようです。', 'The meeting seems to have ended and a different conversation is being captured.')
+        : t('しばらく音声が届いていません。', 'No audio has been detected recently.')}</p>
       <p className="activity-idle-countdown" role="timer" aria-live="off">
         {t('あと {time} で入力を終了します。', 'Audio capture stops in {time}.', { time })}
       </p>

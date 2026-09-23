@@ -15,6 +15,9 @@ export const IPC = {
     SPEAK_CANCEL: 'speak:cancel',
     MEETING_IDLE_GET: 'meeting:idle-get',
     MEETING_IDLE_RESPOND: 'meeting:idle-respond',
+    MEETING_ACTIVITY_GET: 'meeting:activity-get',
+    /** S60-6: the background indicator's own stop button (same owner as LISTEN_STOP). */
+    MEETING_ACTIVITY_STOP: 'meeting:activity-stop',
     // AUDIO_MIC_FRAME('audio:mic-frame')はS33-4aで撤去: マイク取込はmain所有の
     // ネイティブセッション(audio/micSession.ts)になり、マイクPCMはIPC境界を渡らない
     /** Listenパイプライン開始/停止 */
@@ -160,6 +163,8 @@ export const IPC = {
     SHORTCUTS_CHANGED: 'shortcuts:changed',
     SHORTCUT_CAPTURE: 'shortcuts:capture',
     MEETING_IDLE_STATE: 'meeting:idle-state',
+    /** S60-6: payload MeetingActivityState (wall-clock start of the running meeting). */
+    MEETING_ACTIVITY_STATE: 'meeting:activity-state',
     HOTKEYS_CHANGED: 'hotkeys:changed',
     /** TranscriptSegment(partial/final両方) */
     TRANSCRIPT: 'listen:transcript',
