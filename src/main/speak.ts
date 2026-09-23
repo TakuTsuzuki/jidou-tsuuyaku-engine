@@ -277,7 +277,22 @@ export class SpeakController {
     })
     // 経路の異常は購読 1 箇所で可視化する(通知を呼び出し箇所ごとに増やさない)
     this.unsubscribeRoute = this.route.subscribe((view) => {
-      if (view.kind !== 'fault' || view.reason === this.lastRouteFault) return
+      if (view.kind !== 'fault') return
+      // AP-114: 同時通訳は仮想マイクが安全境界そのもの。成立後に経路を失ったら(外部奪取の予算切れ・
+      // リース喪失等)live を ON のまま残さない。残すと生声が相手へ届いているのに「AI訳を送出中」に見える
+      if (this.phaseNow() === 'live') {
+        this.lastRouteFault = view.reason
+        this.onMessage?.(
+          `⚠ 通訳の音声経路: ${routeFaultMessage(view.reason)}。同時通訳を停止しました(いまは生声が相手に届いています)`
+        )
+        // 同時通訳の意図・スイッチ表示の所有者(runtime)へ渡す。未配線(単体試験)ならここで止める
+        if (this.onLiveRouteLost) this.onLiveRouteLost(view.reason)
+        else this.stopLive({ quiet: true }).catch((error: unknown) => {
+          this.onMessage?.(`同時通訳の停止に失敗: ${(error as Error).message}`)
+        })
+        return
+      }
+      if (view.reason === this.lastRouteFault) return
       this.lastRouteFault = view.reason
       this.onMessage?.(`⚠ 通訳の音声経路: ${routeFaultMessage(view.reason)}`)
     })
@@ -543,6 +558,11 @@ export class SpeakController {
   }
 
   private onRouteFailure: ((reason: string) => void) | null = null
+  private onLiveRouteLost: ((reason: string) => void) | null = null
+  /** AP-114: 同時通訳の成立後に経路を失ったときの停止を、意図・スイッチ表示の所有者へ渡す購読口 */
+  setLiveRouteLostListener(listener: ((reason: string) => void) | null): void {
+    this.onLiveRouteLost = listener
+  }
   /** AP-103 follow-up: 経路の開始失敗を、同時通訳スイッチの注釈に残すための購読口 */
   setRouteFailureListener(listener: ((reason: string) => void) | null): void {
     this.onRouteFailure = listener
@@ -724,7 +744,7 @@ export class SpeakController {
    * ユーザーの明示操作と実際の音声経路が逆になる。そのため成功の状態公開は
    * ネイティブ経路復元と録音writer closeの後だけにする。
    */
-  async stopLive(): Promise<void> {
+  async stopLive(opts: { quiet?: boolean } = {}): Promise<void> {
     const token = this.beginStartRequest()
     try {
       if (this.phaseNow() !== 'live') {
@@ -752,7 +772,7 @@ export class SpeakController {
       if (this.ownsStart(token)) this.setState({ phase: 'idle' })
       const failed = terminal.find((result): result is PromiseRejectedResult => result.status === 'rejected')
       if (failed) throw failed.reason
-      if (this.ownsStart(token)) this.onMessage?.('同時通訳OFF: 生声のみに戻しました')
+      if (this.ownsStart(token) && !opts.quiet) this.onMessage?.('同時通訳OFF: 生声のみに戻しました')
     } finally {
       this.finishStartPreparation(token)
     }

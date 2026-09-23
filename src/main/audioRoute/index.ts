@@ -87,6 +87,11 @@ export function createRoute(deps: RouteDeps): RouteBoundary {
     if (disposed) return
     state = reduce(state, event)
     decision = derive(state, deps.policy)
+    // active の導出を ON 区間の成立として記録する(成立後の奪取だけを drift 予算で戻すため)
+    if (decision.view.kind === 'active' && !state.budget.reached) {
+      state = reduce(state, { kind: 'reached' })
+      decision = derive(state, deps.policy)
+    }
     const view = decision.view
 
     for (const listener of listeners) listener(view)
