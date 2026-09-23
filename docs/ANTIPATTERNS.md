@@ -27,6 +27,7 @@
 | 会議を停止したあとの議事録に「未要約の発言」と「最終整理は一部未完了です」が出る(字幕・文字起こしは正常、38確定中12しか参照されない) | [AP-105](#ap-105) |
 | 配布 build でカレンダー連携を ON にしても許可ダイアログが出ず「許可されていません」になる(開発起動では出る。helper は notDetermined のまま granted=false) | [AP-106](#ap-106) |
 | 機能を「Personal 配布ビルドで検証済み」にしたのに、所有者が日常で起動するアプリにはその機能が無い(会議を止めてもカレンダーへ何も残らない) | [AP-108](#ap-108) |
+| カレンダー連携を既定 ON にしたのに許可ダイアログが出ない / helper の `status` まで返らず固まる(calaccessd が tccd の許可待ちで詰まる) | [AP-109](#ap-109) |
 | 詳細議事録に `S?` が大量に出る / Next Action が「画面共有してますね」だけ / 後半が「未要約の発言」の一塊 / 詳細版の方が停止時版より悪い / 同じ文が複数の議題に並ぶ | [AP-110](#ap-110) |
 | Finder起動の配布appだけ「APIキーを保存」が「設定を保存できませんでした」になる / dev・terminal起動では通る | [AP-87](#ap-87) |
 | 会議を開始した瞬間に本体windowが消え、DockとCmd+Tabからもアプリが消える(processは生きている) | [AP-88](#ap-88) |
@@ -3103,6 +3104,16 @@ titleとsummaryが消えたsectionは採用条件を満たさず捨てられ、*
 - **対処**: `scripts/install-personal.sh` で導入する。起動中は止め(会議・議事録生成を壊さない)、entitlement を現物で検査し、旧版を `.before-<時刻>` へ退避してから入れ替え、導入物の `app.asar` がビルドと一致することを確かめる。S73-7 で連携前の会議を遡って残すか聞き、S73-8 で「詳細議事録」からも予定へ書き(連携 OFF ならその場で有効化を聞く)、S74-5 v3 で Personal の確定を常に使えるようにした。
 - **規則**: Personal の機能について「Personal 検証済み」と書けるのは、`install-personal.sh` で /Applications へ導入した実物で確かめた後だけ。worktree の `dist/` で確かめた結果は「配布ビルドで検証」と書き分ける。
 - **関連**: AP-26 / AP-106(entitlement は現物で見る)、S73-6(v2)/ S73-7 / S74-5(v3)
+
+## AP-109
+
+### unit test が実カレンダー helper を起動し、TCC の許可待ちで calaccessd を詰まらせた
+
+- **症状**(2026-09-23 owner 実地): 既定 ON(S73-6 v3)のビルドを導入しても許可ダイアログが出ない。アプリの `calendar-apple status` が返らず、同じ helper を端末から直接起動しても固まる。
+- **原因**: S73-6 v3 で停止時の書き込みの前に `status` を問うようにしたところ、既定 ON のため listen 系の unit test が実 helper(`vendor/bin/calendar-apple`)を起動した。端末から起動された helper の責任プロセスは Claude/Terminal で、calaccessd は tccd へ許可を問い合わせたまま待つ。1,342 本の孤児 helper が積まれ、許可要求の列の後ろに本物のアプリの要求が並んで進まなかった。calaccessd は SIP のため再起動できない。
+- **対処**: `createCalendarHelperRunner` は vitest(`process.env.VITEST`)では実 helper を起動せず失敗を返す。テストは fake runner かモックを使う。詰まった列は、画面に出ている(隠れている)許可ダイアログに応答すると流れる。
+- **規則**: TCC で守られる資源に触る helper を、テストから実物で起動しない。既定値を ON に変えるときは、それまで既定 OFF で守られていた副作用の経路(テストを含む)を洗い出す。
+- **関連**: AP-106 / AP-108、S73-6(v3)
 
 ## AP-110
 
