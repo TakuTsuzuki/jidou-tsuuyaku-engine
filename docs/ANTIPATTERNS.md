@@ -26,6 +26,7 @@
 | 通訳を ON にして数分後、観測の期限切れで送出が落ちる / 外部切替後や開始失敗後に NinjaMic の資格(保持者)が残る / quit で戻せなかったマイクが次回起動まで仮想マイクのまま | [AP-104](#ap-104) |
 | 会議を停止したあとの議事録に「未要約の発言」と「最終整理は一部未完了です」が出る(字幕・文字起こしは正常、38確定中12しか参照されない) | [AP-105](#ap-105) |
 | 配布 build でカレンダー連携を ON にしても許可ダイアログが出ず「許可されていません」になる(開発起動では出る。helper は notDetermined のまま granted=false) | [AP-106](#ap-106) |
+| 機能を「Personal 配布ビルドで検証済み」にしたのに、所有者が日常で起動するアプリにはその機能が無い(会議を止めてもカレンダーへ何も残らない) | [AP-108](#ap-108) |
 | Finder起動の配布appだけ「APIキーを保存」が「設定を保存できませんでした」になる / dev・terminal起動では通る | [AP-87](#ap-87) |
 | 会議を開始した瞬間に本体windowが消え、DockとCmd+Tabからもアプリが消える(processは生きている) | [AP-88](#ap-88) |
 | 会議を重ねても用語集に新しい用語が増えない / 最新会議の固有名詞だけ訳に反映されない | [AP-89](#ap-89) |
@@ -3092,3 +3093,12 @@ titleとsummaryが消えたsectionは採用条件を満たさず捨てられ、*
 - **対処**: `build/entitlements.mac.plist` に `com.apple.security.personal-information.calendars` を追加し、`scripts/verify-entitlements.sh` の必須 entitlement 一覧にも足す(S40-1 の検査で現物を見る)。
 - **クラス(CORE-0)**: 「TCC で守られる資源を Hardened Runtime から使う」箇所すべて。現在は audio-input(AP-26)と calendars(本項)。将来 contacts/reminders/photos を触るなら同じ entitlement が要る。開発起動で通っても配布 build の S4(Finder 起動)で必ず再確認する。
 
+## AP-108
+
+### 作業用 worktree の配布ビルドで検証して「Personal 検証済み」とし、/Applications を入れ替えなかった
+
+- **症状**(2026-09-23 owner 実地): 会議を止めて詳細議事録ができても、カレンダーに予定が作られない。追跡表は P-14 を「implemented(Personal verified 2026-09-21)」、リリース計画は実走済みのチェックになっていた。
+- **原因**: 9/21 の実機検証([runlog §3b](runlogs/RUNLOG-MINUTES-STUDIO-P1-2026-09-21.md))は `.worktrees/calendar-sync` の配布ビルドを起動して行い、その worktree は統合後に撤去された。`/Applications/自動通訳くん.app` は 9/20 17:44 のビルドのままで、`calendar-apple` helper も calendars entitlement も無かった。導入は手作業で、「検証した実物」と「所有者が使う実物」が一致することを誰も確かめていなかった。加えて、(1) 連携は既定 OFF で、有効化の前に止めた会議を後から残す経路が無かった(S73-6 v1)、(2) Personal の確定は server から供給されない `monthlyActive` に束縛され、到達できなかった(S74-5 v2)。
+- **対処**: `scripts/install-personal.sh` で導入する。起動中は止め(会議・議事録生成を壊さない)、entitlement を現物で検査し、旧版を `.before-<時刻>` へ退避してから入れ替え、導入物の `app.asar` がビルドと一致することを確かめる。S73-7 で連携前の会議を遡って残すか聞き、S74-5 v3 で Personal の確定を常に使えるようにした。
+- **規則**: Personal の機能について「Personal 検証済み」と書けるのは、`install-personal.sh` で /Applications へ導入した実物で確かめた後だけ。worktree の `dist/` で確かめた結果は「配布ビルドで検証」と書き分ける。
+- **関連**: AP-26 / AP-106(entitlement は現物で見る)、S73-6(v2)/ S73-7 / S74-5(v3)
