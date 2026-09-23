@@ -101,15 +101,16 @@ export function SettingsModal({
   /** S73-7: カレンダーに予定が無い直近の会議を遡って残すか聞く */
   const [backfill, setBackfill] = useState<
     | { phase: 'idle' }
-    | { phase: 'ask'; stamps: string[]; titles: string[] }
+    | { phase: 'ask'; candidates: Array<{ stamp: string; title: string; startMs: number }>; selected: string[] }
     | { phase: 'running'; count: number }
     | { phase: 'done'; written: number; failed: number; message?: string }
   >({ phase: 'idle' })
   const loadBackfill = useCallback(async (): Promise<void> => {
     try {
       const candidates = await window.cockpit?.calendarBackfillCandidates?.() ?? []
+      // 開発中の試し録音も混ざるため一括では書かない。既定では直近の 1 件だけ選ぶ
       setBackfill(candidates.length > 0
-        ? { phase: 'ask', stamps: candidates.map(c => c.stamp), titles: candidates.map(c => c.title) }
+        ? { phase: 'ask', candidates, selected: [candidates[0].stamp] }
         : { phase: 'idle' })
     } catch {
       setBackfill({ phase: 'idle' })
@@ -502,12 +503,26 @@ export function SettingsModal({
                   {s.calendarSync && backfill.phase === 'ask' && (
                     <div className="settings-inline-note calendar-backfill" data-calendar-backfill="ask">
                       <p>{t(
-                        'カレンダーにまだ無い直近30日の会議が {count} 件あります。暫定の予定として残しますか?',
-                        '{count} meetings from the last 30 days are not in your calendar yet. Keep them as provisional events?',
-                        { count: String(backfill.stamps.length) }
+                        'カレンダーにまだ無い直近30日の会議が {count} 件あります。残す会議を選んでください(暫定の予定として書き込みます)。',
+                        '{count} meetings from the last 30 days are not in your calendar yet. Choose which to keep (they are written as provisional events).',
+                        { count: String(backfill.candidates.length) }
                       )}</p>
-                      <ul>{backfill.titles.slice(0, 5).map((title, index) => <li key={backfill.stamps[index]}>{title}</li>)}{backfill.titles.length > 5 && <li>…</li>}</ul>
-                      <button type="button" onClick={() => void runBackfill(backfill.stamps)}>{t('残す', 'Keep them')}</button>
+                      <ul className="calendar-backfill-list">{backfill.candidates.map((candidate) => (
+                        <li key={candidate.stamp}><label>
+                          <input
+                            type="checkbox"
+                            checked={backfill.selected.includes(candidate.stamp)}
+                            onChange={(event) => setBackfill({
+                              ...backfill,
+                              selected: event.target.checked
+                                ? [...backfill.selected, candidate.stamp]
+                                : backfill.selected.filter(stamp => stamp !== candidate.stamp)
+                            })}
+                          />
+                          {' '}{new Date(candidate.startMs).toLocaleString(undefined, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} {candidate.title}
+                        </label></li>
+                      ))}</ul>
+                      <button type="button" disabled={backfill.selected.length === 0} onClick={() => void runBackfill(backfill.selected)}>{t('選んだ {count} 件を残す', 'Keep {count} selected', { count: String(backfill.selected.length) })}</button>
                       {' '}
                       <button type="button" className="link" onClick={() => setBackfill({ phase: 'idle' })}>{t('今はしない', 'Not now')}</button>
                     </div>

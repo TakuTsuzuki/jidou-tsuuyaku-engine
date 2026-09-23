@@ -55,7 +55,10 @@ describe('S74-2 書き込み先カレンダー UI', () => {
       requestCalendarAccess: async () => ({ granted: true, authorization: 'fullAccess' }),
       calendarBackfillCandidates: async () => {
         order.push(`candidates:${String(saved.calendarSync)}`)
-        return [{ stamp: 'meeting-20260923-100000', title: '週次定例', startMs: 1 }]
+        return [
+          { stamp: 'meeting-20260923-100000', title: '週次定例', startMs: 2 },
+          { stamp: 'meeting-20260919-100000', title: '試し録音', startMs: 1 }
+        ]
       },
       calendarBackfill
     } as never
@@ -68,10 +71,12 @@ describe('S74-2 書き込み先カレンダー UI', () => {
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: '保存とプライバシー' }))
     await user.click(screen.getByRole('checkbox', { name: /会議をカレンダーに残す/u }))
-    expect(await screen.findByText(/カレンダーにまだ無い直近30日の会議が 1 件あります/u)).toBeInTheDocument()
+    expect(await screen.findByText(/カレンダーにまだ無い直近30日の会議が 2 件あります/u)).toBeInTheDocument()
     expect(order).toEqual(['save', 'candidates:true'])
-    expect(screen.getByText('週次定例')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '残す' }))
+    // 一括では書かない: 既定は直近 1 件だけ選ばれている
+    expect(screen.getByRole('checkbox', { name: /週次定例/u })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: /試し録音/u })).not.toBeChecked()
+    await user.click(screen.getByRole('button', { name: '選んだ 1 件を残す' }))
     expect(calendarBackfill).toHaveBeenCalledWith(['meeting-20260923-100000'])
     expect(await screen.findByText('1 件をカレンダーに残しました。')).toBeInTheDocument()
   })

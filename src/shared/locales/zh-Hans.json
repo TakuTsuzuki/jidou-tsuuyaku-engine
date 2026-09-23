@@ -953,10 +953,10 @@
   "Not confirmed": "未确定",
   "Calendar writing is off. Turn it on in Settings to keep an event.": "日历写入已关闭。在设置中开启后可保留日程。",
   "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "会议纪要工作室：把纪要确定到日历，并保存往来方的术语表。开的会越多越好用。",
-  "{count} meetings from the last 30 days are not in your calendar yet. Keep them as provisional events?": "过去 30 天内有 {count} 场会议尚未记入日历。要作为暂定日程保留吗?",
-  "Keep them": "保留",
   "Not now": "暂不",
   "Writing past meetings to Calendar…": "正在将过去的会议写入日历…",
   "Kept {written} meetings in Calendar.": "已将 {written} 场会议保留到日历。",
-  "{failed} could not be written: {reason}": "{failed} 场无法写入:{reason}"
+  "{failed} could not be written: {reason}": "{failed} 场无法写入:{reason}",
+  "{count} meetings from the last 30 days are not in your calendar yet. Choose which to keep (they are written as provisional events).": "过去 30 天内有 {count} 场会议尚未记入日历。请选择要保留的会议(将作为暂定日程写入)。",
+  "Keep {count} selected": "保留所选的 {count} 场"
 }

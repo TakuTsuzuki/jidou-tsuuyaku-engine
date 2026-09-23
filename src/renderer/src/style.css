@@ -2866,3 +2866,7 @@ section[data-billing-section='tip']:focus { outline: none; }
 .profile-meters { display: grid; gap: 8px; font-size: 14px; }
 .profile-meters p { margin: 0; font-size: 14px; }
 .profile-meters progress { width: 100%; }
+
+/* S73-7: 遡って残す会議の選択。件数が多くても設定画面を押し流さない */
+.calendar-backfill-list { max-height: 12rem; overflow-y: auto; margin: 0.5rem 0; padding-left: 0; list-style: none; }
+.calendar-backfill-list li { margin: 0.15rem 0; }
