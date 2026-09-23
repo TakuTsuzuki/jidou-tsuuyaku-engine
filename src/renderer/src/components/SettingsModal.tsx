@@ -100,6 +100,33 @@ export function SettingsModal({
   /** S73: 直近の許可要求が拒否されたときだけ案内を出す(OS 設定を開く導線) */
   const [calendarAccessDenied, setCalendarAccessDenied] = useState(false)
   const [writableCalendars, setWritableCalendars] = useState<WritableCalendar[]>([])
+  /** S73-7: カレンダーに予定が無い直近の会議を遡って残すか聞く */
+  const [backfill, setBackfill] = useState<
+    | { phase: 'idle' }
+    | { phase: 'ask'; candidates: Array<{ stamp: string; title: string; startMs: number }>; selected: string[] }
+    | { phase: 'running'; count: number }
+    | { phase: 'done'; written: number; failed: number; message?: string }
+  >({ phase: 'idle' })
+  const loadBackfill = useCallback(async (): Promise<void> => {
+    try {
+      const candidates = await window.cockpit?.calendarBackfillCandidates?.() ?? []
+      // 開発中の試し録音も混ざるため一括では書かない。既定では直近の 1 件だけ選ぶ
+      setBackfill(candidates.length > 0
+        ? { phase: 'ask', candidates, selected: [candidates[0].stamp] }
+        : { phase: 'idle' })
+    } catch {
+      setBackfill({ phase: 'idle' })
+    }
+  }, [])
+  const runBackfill = async (stamps: string[]): Promise<void> => {
+    setBackfill({ phase: 'running', count: stamps.length })
+    try {
+      const result = await window.cockpit?.calendarBackfill?.(stamps) ?? { written: 0, failed: stamps.length }
+      setBackfill({ phase: 'done', ...result })
+    } catch (error) {
+      setBackfill({ phase: 'done', written: 0, failed: stamps.length, message: (error as Error).message })
+    }
+  }
   const dialogRef = useRef<HTMLDivElement>(null)
   const navRef = useRef<HTMLElement>(null)
   const titleRef = useRef<HTMLHeadingElement>(null)
@@ -122,6 +149,7 @@ export function SettingsModal({
       sRef.current = loaded
       setS(loaded)
       setGlossaryText(formatGlossary(loaded.meetingBrief.glossary))
+      if (loaded.calendarSync) void loadBackfill()
       window.setTimeout(() => {
         const target = focusSection ? document.getElementById(`settings-${focusSection}`) : null
         target?.scrollIntoView?.({ block: 'center' })
@@ -445,12 +473,14 @@ export function SettingsModal({
                   <label className="privacy-toggle calendar-sync-setting">
                     <input type="checkbox" checked={s.calendarSync} onChange={(event) => {
                       // S73: ON は OS の許可に紐づける。拒否されたら設定は OFF のまま案内だけ出す
-                      if (!event.target.checked) { setCalendarAccessDenied(false); scheduleSave({ calendarSync: false }); return }
+                      if (!event.target.checked) { setCalendarAccessDenied(false); setBackfill({ phase: 'idle' }); scheduleSave({ calendarSync: false }); return }
                       void window.cockpit?.requestCalendarAccess().then((result) => {
                         setCalendarAccessDenied(!result.granted)
                         if (result.granted) {
                           scheduleSave({ calendarSync: true })
                           void window.cockpit?.listCalendars?.().then(setWritableCalendars).catch(() => setWritableCalendars([]))
+                          // S73-7: 保存を待ってから、有効にする前の会議を遡って残すか聞く
+                          void flushPending().then((saved) => { if (saved) void loadBackfill() })
                         }
                       })
                     }} />
@@ -472,6 +502,40 @@ export function SettingsModal({
                       ))}
                     </select>
                   </label>
+                  {s.calendarSync && backfill.phase === 'ask' && (
+                    <div className="settings-inline-note calendar-backfill" data-calendar-backfill="ask">
+                      <p>{t(
+                        'カレンダーにまだ無い直近30日の会議が {count} 件あります。残す会議を選んでください(暫定の予定として書き込みます)。',
+                        '{count} meetings from the last 30 days are not in your calendar yet. Choose which to keep (they are written as provisional events).',
+                        { count: String(backfill.candidates.length) }
+                      )}</p>
+                      <ul className="calendar-backfill-list">{backfill.candidates.map((candidate) => (
+                        <li key={candidate.stamp}><label>
+                          <input
+                            type="checkbox"
+                            checked={backfill.selected.includes(candidate.stamp)}
+                            onChange={(event) => setBackfill({
+                              ...backfill,
+                              selected: event.target.checked
+                                ? [...backfill.selected, candidate.stamp]
+                                : backfill.selected.filter(stamp => stamp !== candidate.stamp)
+                            })}
+                          />
+                          {' '}{new Date(candidate.startMs).toLocaleString(undefined, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} {candidate.title}
+                        </label></li>
+                      ))}</ul>
+                      <button type="button" disabled={backfill.selected.length === 0} onClick={() => void runBackfill(backfill.selected)}>{t('選んだ {count} 件を残す', 'Keep {count} selected', { count: String(backfill.selected.length) })}</button>
+                      {' '}
+                      <button type="button" className="link" onClick={() => setBackfill({ phase: 'idle' })}>{t('今はしない', 'Not now')}</button>
+                    </div>
+                  )}
+                  {s.calendarSync && backfill.phase === 'running' && <p className="settings-inline-note" data-calendar-backfill="running">{t('過去の会議をカレンダーへ書き込んでいます…', 'Writing past meetings to Calendar…')}</p>}
+                  {s.calendarSync && backfill.phase === 'done' && (
+                    <p className="settings-inline-note" data-calendar-backfill="done">
+                      {t('{written} 件をカレンダーに残しました。', 'Kept {written} meetings in Calendar.', { written: String(backfill.written) })}
+                      {backfill.failed > 0 && ' ' + t('{failed} 件は書き込めませんでした: {reason}', '{failed} could not be written: {reason}', { failed: String(backfill.failed), reason: backfill.message ?? '' })}
+                    </p>
+                  )}
                   {calendarAccessDenied && <p className="settings-inline-note" data-calendar-access="denied">{t('カレンダーへのアクセスが許可されていません。システム設定 > プライバシーとセキュリティ > カレンダー で許可してください。', 'Calendar access is not allowed. Allow it in System Settings > Privacy & Security > Calendars.')} <button type="button" className="link" onClick={() => void window.cockpit?.openPrivacySettings('calendars')}>{t('権限設定を開く…', 'Open permission settings…')}</button></p>}
                 </section>
               )}

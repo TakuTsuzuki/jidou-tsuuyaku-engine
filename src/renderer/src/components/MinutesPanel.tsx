@@ -101,7 +101,8 @@ export function MinutesPanel({
   onHide,
   minutesStudioEnabled = false,
   onOpenPowerUp,
-  onOpenCalendarSettings
+  onOpenCalendarSettings,
+  exportCalendarNotice
 }: {
   live: LiveMinutes | null
   /** 閲覧モード中の保存済み議事録md(null=ライブ表示) */
@@ -125,6 +126,8 @@ export function MinutesPanel({
   minutesStudioEnabled?: boolean
   onOpenPowerUp?: () => void
   onOpenCalendarSettings?: () => void
+  /** S73-8: 詳細議事録をカレンダーへ書いた結果・有効化の問い(ライブ表示だけ) */
+  exportCalendarNotice?: React.ReactNode
 }): React.JSX.Element {
   const uiLanguage = useUiLanguage()
   const t = uiLanguage.text
@@ -179,16 +182,14 @@ export function MinutesPanel({
               {refreshing ? t('全体を更新中…', 'Updating…') : t('全体を更新', 'Update all')}
             </button>
           )}
-          {!viewing && (
-            <button
-              className="secondary mini"
-              disabled={!canExport || exporting}
-              title={t('文字起こし全体から議題別の詳細議事録を生成し、登録フォルダに保存してFinderで表示します', 'Generate detailed topic-based minutes from the full transcript, save them to the selected folder, and reveal the file in Finder')}
-              onClick={onExport}
-            >
-              {exporting ? t('詳細議事録を生成中…', 'Generating detailed minutes…') : t('詳細議事録', 'Detailed minutes')}
-            </button>
-          )}
+          <button
+            className="secondary mini"
+            disabled={!canExport || exporting}
+            title={t('文字起こし全体から詳細議事録を作成し、確認・修正してから登録フォルダとカレンダーへ保存します', 'Create detailed minutes from the full transcript, review and correct them, then save them to the selected folder and calendar')}
+            onClick={onExport}
+          >
+            {exporting ? t('詳細議事録を生成中…', 'Generating detailed minutes…') : t('詳細議事録', 'Detailed minutes')}
+          </button>
           {/* S26-8⑨: ペインの操作(右クリックと同一メニューへの左クリック経路) */}
           <button
             className="icon-btn"
@@ -203,6 +204,7 @@ export function MinutesPanel({
         </div>
       </div>
       {viewing && minutesStudioEnabled && <p className="minutes-linkage-status">{linkageText}</p>}
+      {exportCalendarNotice}
       {!viewing && (
         <div className="minutes-detail-control" role="group" aria-label={t('議事録の記述粒度', 'Minutes detail level')}>
           {MINUTES_DETAIL_LEVELS.map((level) => (

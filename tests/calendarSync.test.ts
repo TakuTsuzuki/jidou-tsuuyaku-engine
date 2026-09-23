@@ -9,6 +9,7 @@ vi.mock('electron', () => ({
   safeStorage: { isEncryptionAvailable: () => false }
 }))
 
+import { soleOtherAttendee } from '../src/shared/counterparts'
 import {
   CalendarHelperError,
   deleteMeetingCalendarEvent,
@@ -107,7 +108,7 @@ describe('S73-1(v3) 予定の upsert(syncMeetingNoteToCalendar)', () => {
   it('確定シートの候補(listOverlappingEvents)は他カレンダーの予定を返し、壊れた要素は捨てる', async () => {
     const { run, calls } = fakeRunner({
       overlapping: { events: [{
-        eventId: 'source-1', title: '週次同期', startMs: T0, endMs: T0 + 60 * MIN, calendar: 'Work',
+        eventId: 'source-1', title: '週次同期', startMs: T0, endMs: T0 + 60 * MIN, calendar: 'Work', notes: '議題: 予算',
         attendees: [
           { name: 'Alice', email: 'alice@example.com', isCurrentUser: false },
           { name: 'Me', email: 'me@example.net', isCurrentUser: true },
@@ -118,13 +119,50 @@ describe('S73-1(v3) 予定の upsert(syncMeetingNoteToCalendar)', () => {
     const events = await listOverlappingEvents(run, { startMs: T0, endMs: T0 + 50 * MIN })
     expect(events).toEqual([{
       eventId: 'source-1', title: '週次同期', startMs: T0, endMs: T0 + 60 * MIN,
-      calendar: 'Work', allDay: false,
+      calendar: 'Work', allDay: false, notes: '議題: 予算',
       attendees: [
         { name: 'Alice', email: 'alice@example.com', isCurrentUser: false },
         { name: 'Me', email: 'me@example.net', isCurrentUser: true }
       ]
     }])
     expect(calls[0]).toEqual(['overlapping', { startMs: T0, endMs: T0 + 50 * MIN, excludeEventIds: [] }])
+  })
+
+  it('S74-7 自分側の判定: アカウントのメール・カレンダー名の主催者・Google カレンダー実体を自分側にし、会議室と重複を落とす', async () => {
+    const { run } = fakeRunner({
+      overlapping: { events: [{
+        eventId: 'g-1', title: 'MTG w 都築/川上さん', startMs: T0, endMs: T0 + 60 * MIN, calendar: '雑務', ownerEmail: 'taku@example.jp',
+        attendees: [
+          { name: '雑務', email: 'abc@group.calendar.google.com', isCurrentUser: false, isOrganizer: true, type: 'person' },
+          { name: '', email: 'Taku@example.jp', isCurrentUser: false, type: 'person' },
+          { name: '', email: 'kawakami@partner.co.jp', isCurrentUser: false, type: 'person' },
+          { name: '', email: 'kawakami@partner.co.jp', isCurrentUser: false, type: 'person' },
+          { name: '会議室A', email: 'room-a@resource.calendar.google.com', isCurrentUser: false, type: 'room' }
+        ]
+      }] }
+    })
+    const [event] = await listOverlappingEvents(run, { startMs: T0, endMs: T0 + 50 * MIN })
+    expect(event.attendees?.map(a => [a.email, a.isCurrentUser])).toEqual([
+      ['abc@group.calendar.google.com', true],
+      ['Taku@example.jp', true],
+      ['kawakami@partner.co.jp', false]
+    ])
+    expect(soleOtherAttendee(event.attendees ?? [])).toMatchObject({ email: 'kawakami@partner.co.jp' })
+    expect(soleOtherAttendee([{ email: 'a@x', isCurrentUser: false }, { email: 'b@x', isCurrentUser: false }])).toBeNull()
+    expect(soleOtherAttendee([{ email: 'me@x', isCurrentUser: true }])).toBeNull()
+  })
+
+  it('S74-8 表示名が空の出席者は連絡先のメール一致で補い、許可なし・失敗なら元のまま', async () => {
+    const events = { events: [{ eventId: 'e', title: 'MTG w 川上さん', startMs: T0, endMs: T0 + 60 * MIN, calendar: 'Work',
+      attendees: [{ name: '', email: 'Kawakami@Partner.co.jp', isCurrentUser: false }, { name: 'Alice', email: 'alice@example.com', isCurrentUser: false }] }] }
+    const ok = fakeRunner({ overlapping: events, 'contact-names': { authorization: 'authorized', names: { 'kawakami@partner.co.jp': '川上 太郎' } } })
+    const [event] = await listOverlappingEvents(ok.run, { startMs: T0, endMs: T0 + MIN })
+    expect(event.attendees?.map(a => [a.name, a.nameFrom])).toEqual([['川上 太郎', 'contacts'], ['Alice', undefined]])
+    expect(ok.calls[1]).toEqual(['contact-names', { emails: ['kawakami@partner.co.jp'] }])
+    const denied = fakeRunner({ overlapping: events, 'contact-names': { authorization: 'denied', names: {} } })
+    expect((await listOverlappingEvents(denied.run, { startMs: T0, endMs: T0 + MIN }))[0].attendees?.[0].name).toBe('')
+    const broken = fakeRunner({ overlapping: events, 'contact-names': new Error('helper crashed') })
+    expect((await listOverlappingEvents(broken.run, { startMs: T0, endMs: T0 + MIN }))[0].attendees?.[0].name).toBe('')
   })
 
   it('helper が予定 ID を返さなければ保存せず失敗にする', async () => {
@@ -197,9 +235,9 @@ describe('S73-1 許可と削除', () => {
 })
 
 describe('S73-6 設定 calendarSync', () => {
-  it('既定は OFF で、boolean 以外の patch は拒否する', () => {
-    expect(DEFAULT_SETTINGS.calendarSync).toBe(false)
-    expect(parseSettingsPatch({ calendarSync: true })).toEqual({ calendarSync: true })
+  it('S73-6(v3) 既定は ON で、boolean 以外の patch は拒否する', () => {
+    expect(DEFAULT_SETTINGS.calendarSync).toBe(true)
+    expect(parseSettingsPatch({ calendarSync: true })).toEqual({ calendarSync: true, calendarSyncDecided: true })
     expect(parseSettingsPatch({ calendarSync: 'on' })).toBeNull()
   })
 })

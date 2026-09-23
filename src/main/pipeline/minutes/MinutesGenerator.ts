@@ -5,6 +5,8 @@ import type { MinutesDetail } from '@shared/minutesDetail'
 import { DetailedMinutesGenerator, MinutesGenerationCache, renderDocument, sourceComment, toStructuredMinutes, type MinutesGenerationOptions } from './DetailedMinutesGenerator'
 import type { StructuredMinutes } from '@shared/minutesStructured'
 import { LocalMinutesFinalizer } from './LocalMinutesFinalizer'
+import { buildRoster } from '@shared/minutesV2/roster'
+import { replaceInternalSpeakerIds } from '@shared/minutesV2/invariants'
 
 const labels: Record<Lang, [string, string, string]> = {
   ja: ['会議全体の整理', '最終整理は一部未完了です。議題別の詳細と文字起こしを確認してください。', '原文と照合した変更・論点'],
@@ -39,6 +41,14 @@ export class MinutesGenerator {
   /** S74-1: Markdown と構造化議事録を同じ 1 回の生成から返す(停止時に二度生成しない) */
   async generateWithStructure(segments: TranscriptSegment[], brief: MeetingBrief, lang: Lang,
     detail: MinutesDetail = 'standard'): Promise<{ markdown: string; structured: StructuredMinutes }> {
+    const result = await this.generateRaw(segments, brief, lang, detail)
+    // S5-3 v2 / MINUTES-REBUILD §1: 停止時の自動議事録でも本文の内部話者 ID(S? 等)を表示名へ置き換える
+    const roster = buildRoster([...new Set(segments.map((segment) => segment.speaker))], null)
+    return { ...result, markdown: replaceInternalSpeakerIds(result.markdown, roster) }
+  }
+
+  private async generateRaw(segments: TranscriptSegment[], brief: MeetingBrief, lang: Lang,
+    detail: MinutesDetail): Promise<{ markdown: string; structured: StructuredMinutes }> {
     if (!this.llm.local) return this.generator.generateStructured(segments, brief, lang, detail)
     const deadlineMs = Date.now() + config.liveMinutes.finalTotalBudgetMs
     const snapshot = structuredClone(brief)

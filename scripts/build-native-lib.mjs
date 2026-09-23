@@ -84,6 +84,8 @@ export const NATIVE_HELPERS = Object.freeze({
 <key>CFBundleName</key><string>JidoCalendar</string>
 <key>NSCalendarsFullAccessUsageDescription</key>
 <string>会議の時間帯と議事録を「自動通訳くん」カレンダーの予定として残すため、カレンダーへのアクセスを使用します。既存の予定は変更しません。</string>
+<key>NSContactsUsageDescription</key>
+<string>予定の出席者に名前が無いとき、メールアドレスから連絡先の名前を引いて議事録の参加者・話者に使います。連絡先は変更しません。</string>
 </dict></plist>`
   })
 })

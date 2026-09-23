@@ -47,6 +47,11 @@ export interface AppleFmOptions {
 }
 
 /** 消費者が実際に使っているOpenAI chat.completions.createの入力面 */
+/** Native guided-generation schemas in llm-apple.swift (MINUTES-REBUILD §3.3 adds the v2 set). */
+export type FmStructuredOutput =
+  | 'minutes-v1' | 'minutes-edit-v1' | 'minutes-check-v1'
+  | 'minutes-window-v2' | 'minutes-same-topic-v2' | 'minutes-topic-v2' | 'minutes-action-check-v2'
+
 export interface FmChatParams {
   model: string
   messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>
@@ -56,7 +61,7 @@ export interface FmChatParams {
   response_format?: { type: 'json_object' }
   temperature?: number
   /** Private native adapter format; never sent to a cloud provider. */
-  structuredOutput?: 'minutes-v1' | 'minutes-edit-v1' | 'minutes-check-v1'
+  structuredOutput?: FmStructuredOutput
 }
 
 export interface FmRequest {
@@ -64,7 +69,7 @@ export interface FmRequest {
   prompt: string
   maxTokens?: number
   temperature: number
-  structuredOutput?: 'minutes-v1' | 'minutes-edit-v1' | 'minutes-check-v1'
+  structuredOutput?: FmStructuredOutput
 }
 
 /**

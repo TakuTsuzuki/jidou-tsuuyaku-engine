@@ -103,6 +103,8 @@ export interface HistoryCandidateEvent {
 export interface CalendarCandidateEvent extends OverlappingCalendarEvent {
   eventId?: string
   attendees?: CalendarAttendee[]
+  /** 予定のメモ欄(議題)。読むだけで書き換えない */
+  notes?: string
 }
 
 export const EMPTY_HISTORY_META: HistoryMeta = { folders: [], sessions: {} }

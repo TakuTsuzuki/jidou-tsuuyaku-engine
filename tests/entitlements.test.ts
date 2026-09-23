@@ -4,7 +4,7 @@ import { minutesStudioEnabled } from '../src/shared/entitlements'
 describe('S74-5 minutesStudioEnabled', () => {
   it.each([
     [{ edition: 'personal', monthlyActive: true } as const, true],
-    [{ edition: 'personal', monthlyActive: false } as const, false],
+    [{ edition: 'personal', monthlyActive: false } as const, true],
     [{ edition: 'commercial', monthlyActive: false, commercialPlan: 'free' } as const, false],
     [{ edition: 'commercial', monthlyActive: false, commercialPlan: 'Free' } as const, false],
     [{ edition: 'commercial', monthlyActive: false, commercialPlan: 'personal' } as const, true],

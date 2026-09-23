@@ -183,6 +183,11 @@ const list = (dir: string): string[] => {
   }
 }
 
+/** S73-7: 保存済み会議の stamp(カレンダーへの遡及書き込みの候補元) */
+export function sessionStamps(): string[] {
+  return list(join(app.getPath('userData'), 'sessions'))
+}
+
 /** S74-4: deep link の UUID を、実在する meeting.json の stamp にだけ解決する。 */
 export function stampOfMeetingId(meetingId: string): string | null {
   const sessions = join(app.getPath('userData'), 'sessions')

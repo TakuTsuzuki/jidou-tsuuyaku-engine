@@ -2,6 +2,20 @@ export interface CalendarAttendee {
   name?: string
   email?: string
   isCurrentUser?: boolean
+  isOrganizer?: boolean
+  /** S74-8: 表示名を連絡先から補ったとき */
+  nameFrom?: 'contacts'
+  /** S75: この出席者が辞退している(自分が辞退した予定には議事録の問いを出さない) */
+  declined?: boolean
+}
+
+/**
+ * S74-7: 自分以外の出席者がちょうど 1 人なら、その人(1:1 会議で相手レーンを決め打ちする根拠)。
+ * 0 人・2 人以上・自分の判定が付かない場合は null(推定しない)。
+ */
+export function soleOtherAttendee(attendees: readonly CalendarAttendee[]): CalendarAttendee | null {
+  const others = attendees.filter((attendee) => !attendee.isCurrentUser)
+  return others.length === 1 ? others[0] : null
 }
 
 export interface Counterpart {

@@ -186,7 +186,7 @@ describe('S31-4: 会議終了後の命名を全文議事録より先に保存す
 
 
 describe('S49: Listen lifecycle shares generation work', () => {
-  it('背景専用の翻訳依存をLive/reset/export/終了保存へ引き継ぎ、取得だけでは推論しない', async () => {
+  it('背景専用の翻訳依存をLive/reset/終了保存へ引き継ぎ、取得だけでは推論しない', async () => {
     getLlm.mockResolvedValue({ local: true })
     const translator = { name: 'minutes-only-test', translateStream: vi.fn(async function* () { yield '日本語' }) }
     const pipeline = new ListenPipeline(() => null, undefined, undefined, undefined, undefined, undefined, translator)
@@ -198,26 +198,11 @@ describe('S49: Listen lifecycle shares generation work', () => {
     pipeline.getStore().addSegment(segment)
     minutesMock.generate.mockResolvedValue('議事録')
     minutesMock.title.mockResolvedValue('予算会議')
-    ;(pipeline as unknown as { resolveMinutesFolder: () => Promise<string> }).resolveMinutesFolder = async () => '/tmp'
-    expect((await pipeline.exportMinutes()).ok).toBe(true)
     await (pipeline as unknown as { saveAutomaticMinutes: (...args: unknown[]) => Promise<void> }).saveAutomaticMinutes(
       '/tmp/jido-title-order-test', 'minutes-di', [segment], { agenda: '', glossary: [] }, 'ja', 'detailed', null, { kind: 'complete' })
-    expect(minutesMock.savedOptions).toHaveLength(2)
+    expect(minutesMock.savedOptions).toHaveLength(1)
     expect(minutesMock.savedOptions.every(options => options.minutesTranslator === translator)).toBe(true)
     expect(translator.translateStream).not.toHaveBeenCalled()
-  })
-
-  it('exportはLive全体更新を開始せず、同じ会議cacheで保存する', async () => {
-    getLlm.mockResolvedValue({ local: true })
-    const pipeline = new ListenPipeline(() => null)
-    await flush()
-    pipeline.getStore().addSegment({ id: '1', speaker: 'S1', lang: 'ja', text: '予算の確認。', isFinal: true, startMs: 0 })
-    minutesMock.generate.mockResolvedValue('議事録')
-    const refresh = vi.spyOn(pipeline, 'refreshLiveMinutesNow')
-    ;(pipeline as unknown as { resolveMinutesFolder: () => Promise<string> }).resolveMinutesFolder = async () => '/tmp'
-    expect((await pipeline.exportMinutes()).ok).toBe(true)
-    expect(refresh).not.toHaveBeenCalled()
-    expect(minutesMock.savedOptions[0].cache).toBe(minutesMock.instances[0].options?.cache)
   })
 
   it('終了保存の命名待ちに次会議が始まっても旧cacheとproviderを保持する', async () => {

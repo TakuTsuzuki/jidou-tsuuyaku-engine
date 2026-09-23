@@ -1,7 +1,7 @@
 import type { MeetingIdleState } from '@shared/meetingIdle'
 import { openExternalUrl } from '../externalOpen'
 import { activityBounds } from '@shared/meetingActivity'
-import { app, BrowserWindow, dialog, nativeImage, nativeTheme, screen } from 'electron'
+import { app, BrowserWindow, dialog, nativeImage, nativeTheme, Notification, screen } from 'electron'
 import { join } from 'node:path'
 import { readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
@@ -29,7 +29,7 @@ import { NativeShortcutService } from '../shortcutService'
 import { ShortcutController, MeetingShortcutToggle, type ShortcutExecution } from '../shortcutController'
 import { migrateShortcuts, type ShortcutAction, type ShortcutUpdateResult } from '@shared/shortcuts'
 import { changeHotkeyPreferences } from '../hotkeyClaims'
-import type { HotkeyClaimResult } from '@shared/types'
+import type { HotkeyClaimResult, MinutesExportResult } from '@shared/types'
 import {
   createFolder,
   calendarEventOf,
@@ -44,17 +44,30 @@ import {
   setConfirmedAt,
   renameHistoryItem,
   runHistoryBatch,
+  sessionStamps,
   showHistoryContextMenu
 } from '../history'
+import { noteIsDeleted } from '../noteQueue'
+import { MinutesDraftService } from '../minutesV2/draftService'
+import { cloudMinutesAvailability, resolveExplicitLlm } from '../pipeline/llm'
+import { loadProfile } from '../pipeline/profile/store'
+import { saveMinutesToFolder } from '../minutesFile'
 import { attachTextContextMenu, showHeaderMenu, showPaneMenu } from '../headerMenu'
 import { migrateMeetingTitles } from '../autoTitleMigration'
-import { createCalendarHelperRunner, listCalendars, requestCalendarAccess } from '../calendarSync'
+import { createCalendarHelperRunner, listCalendars, listOverlappingEvents, requestCalendarAccess, requestContactsAccess } from '../calendarSync'
+import { MeetingStartPrompt } from '../meetingStartPrompt'
+import { CALENDAR_TITLE } from '@shared/calendarEntry'
 import {
   confirmMinutes,
   defaultMinutesSync,
   getMinutesRecord,
+  listCalendarBackfill,
   listMinutesCalendarCandidates,
   readMinutesSession,
+  runCalendarBackfill,
+  syncNoteToCalendarNow,
+  readNoteCalendarContext,
+  type CalendarBackfillDeps,
   type MinutesConfirmDeps
 } from '../minutesConfirm'
 import { getCloudHealth } from '../cloudHealth'
@@ -155,6 +168,7 @@ let activityWindow: BrowserWindow | null = null
 let currentShowMeetingIndicator = true
 let readMeetingIdleState: () => MeetingIdleState = () => null
 let meetingShortcut: MeetingShortcutToggle | null = null
+let meetingStartPrompt: MeetingStartPrompt | null = null
 let shortcuts: ShortcutController | null = null
 let currentScreenShareProtection = true
 
@@ -731,6 +745,35 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
   meetingShortcut = new MeetingShortcutToggle(
     () => listen.getStatus().listening || meetingRuntime.hasPendingCleanup(), startListening, stopListening
   )
+  // S75: 予定の開始時に「議事録を取りますか?」。連携 ON のときだけ。押したら会議(議事録)を始める
+  meetingStartPrompt?.stop()
+  let meetingNotification: Notification | null = null
+  meetingStartPrompt = new MeetingStartPrompt({
+    enabled: () => loadSettings({ deferOpenAiCredential: true }).calendarSync,
+    listening: () => listen.getStatus().listening || meetingRuntime.hasPendingCleanup(),
+    listEvents: window => listOverlappingEvents(createCalendarHelperRunner(), window),
+    ownCalendarTitles: () => [CALENDAR_TITLE],
+    now: () => Date.now(),
+    startMinutes: () => startListening(),
+    ask: (event, accept) => {
+      if (!Notification.isSupported()) return
+      const language = currentUiLanguage()
+      const acceptAndShow = (): void => {
+        if (cockpit && !cockpit.isDestroyed()) { cockpit.show(); cockpit.focus() }
+        accept()
+      }
+      meetingNotification = new Notification({
+        title: uiText(language, '予定の時間です: {title}', 'Your event is starting: {title}', { title: event.title }),
+        body: uiText(language, '議事録を取りますか?', 'Take minutes for this meeting?'),
+        actions: [{ type: 'button', text: uiText(language, '議事録を取る', 'Take minutes') }],
+        closeButtonText: uiText(language, '今はしない', 'Not now')
+      })
+      meetingNotification.on('action', acceptAndShow)
+      meetingNotification.on('click', acceptAndShow)
+      meetingNotification.show()
+    }
+  })
+  meetingStartPrompt.start()
   // AP-94: 停止のcleanupが保留中(hasPendingCleanup)の「再開/開始」は meeting-cleanup-pending で
   // 拒否されるだけだった。ショートカット(MeetingShortcutToggle)と同じく停止の再試行へ振る。
   ipcMain.handle(IPC.R2M.LISTEN_START, () =>
@@ -751,7 +794,59 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
     else if (action === 'hold-end') speak.onPointerHoldEnd()
     else throw new Error('ipc_payload_invalid')
   })
-  ipcMain.handle(IPC.R2M.MINUTES_EXPORT, () => listen.exportMinutes())
+  // S73-8 / S76-3: 保存した詳細議事録をノートの予定にも書く。本文は直近の保存を 1 件だけ覚える(連携 ON 直後の再書き込み用)
+  let exportedMinutes: { stamp: string; minutes: string } | null = null
+  /** S73-8: 詳細議事録(校正後の保存版を含む)をこのノートの予定へ書く。minutes を渡すと連携 ON 直後の再書き込み用に覚える */
+  const syncOpenNote = async (stamp: string, minutesToKeep?: string): Promise<Pick<MinutesExportResult, 'calendar' | 'calendarError'>> => {
+    if (minutesToKeep?.trim()) exportedMinutes = { stamp, minutes: minutesToKeep }
+    try {
+      const minutes = exportedMinutes?.stamp === stamp ? exportedMinutes.minutes : null
+      const calendar = await syncNoteToCalendarNow(stamp, minutes, minutesConfirmDeps())
+      if (calendar === 'written') sendToWindow(cockpit, IPC.M2R.HISTORY_CHANGED, { stamp })
+      return { calendar }
+    } catch (error) {
+      console.warn(`[calendar] detailed minutes sync failed: ${(error as Error).message}`)
+      return { calendar: 'failed', calendarError: (error as Error).message }
+    }
+  }
+  // S73-8 / S76-3: payload の stamp(履歴の会議から保存したとき)を優先し、無ければ開いている会議
+  ipcMain.handle(IPC.R2M.CALENDAR_SYNC_NOTE, async (_event, requested: unknown) => {
+    const stamp = typeof requested === 'string' && /^meeting-\d{8}-\d{6}$/u.test(requested) ? requested : listen.currentSessionStamp()
+    return stamp ? syncOpenNote(stamp) : { calendar: 'no_note' }
+  })
+  // S76: 詳細議事録 v2(生成先の選択 → 生成 → 校正ポップアップ → 保存)。MINUTES-REBUILD §2
+  const minutesDrafts = new MinutesDraftService({
+    userDataDir: app.getPath('userData'),
+    currentStamp: () => listen.currentSessionStamp(),
+    liveSegments: (stamp) => listen.finalSegmentsFor(stamp),
+    readCalendar: (stamp) => readNoteCalendarContext(stamp, minutesConfirmDeps()),
+    resolveLlm: (backend) => resolveExplicitLlm(backend, 'minutes'),
+    cloudAvailability: () => cloudMinutesAvailability(),
+    historyTitle: (stamp) => historyDisplayTitle(stamp, currentUiLanguage()),
+    glossary: () => {
+      try { return loadProfile(app.getPath('userData')).glossary.map((entry) => entry.term) } catch { return [] }
+    },
+    resolveFolder: () => listen.minutesFolder(),
+    saveToFolder: (dir, titleBase, body) => saveMinutesToFolder(dir, titleBase, body),
+    syncCalendar: (stamp, minutes) => syncOpenNote(stamp, minutes),
+    learnFromMinutes: (body, langs) => listen.learnFromMinutes(body, langs),
+    notifyHistoryChanged: (stamp) => sendToWindow(cockpit, IPC.M2R.HISTORY_CHANGED, { stamp }),
+    progress: (progress) => sendToWindow(cockpit, IPC.M2R.MINUTES_DRAFT_PROGRESS, progress)
+  })
+  ipcMain.handle(IPC.R2M.MINUTES_DRAFT_OPTIONS, (_event, stamp: unknown) => minutesDrafts.options(stamp))
+  ipcMain.handle(IPC.R2M.MINUTES_DRAFT_START, (_event, request: unknown) => {
+    const row = (request && typeof request === 'object' ? request : {}) as { stamp?: unknown; backend?: unknown }
+    return minutesDrafts.start(row)
+  })
+  ipcMain.handle(IPC.R2M.MINUTES_DRAFT_CANCEL, () => minutesDrafts.cancel())
+  ipcMain.handle(IPC.R2M.MINUTES_DRAFT_SAVE, (_event, request: unknown) => {
+    const row = (request && typeof request === 'object' ? request : {}) as Record<string, unknown>
+    const names = row.names && typeof row.names === 'object'
+      ? Object.fromEntries(Object.entries(row.names as Record<string, unknown>).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
+      : undefined
+    if (typeof row.stamp !== 'string' || typeof row.markdown !== 'string') return { ok: false, error: 'ipc_payload_invalid' }
+    return minutesDrafts.save({ stamp: row.stamp, markdown: row.markdown, ...(names ? { names } : {}) })
+  })
   ipcMain.handle(IPC.R2M.TRANSCRIPT_EXPORT, () => listen.exportTranscript())
   // S49: 議事録パネルの「全体を更新」/粒度変更。生成のみでファイルは書かない
   ipcMain.handle(IPC.R2M.MINUTES_REFRESH, (_event, detail: unknown) =>
@@ -771,6 +866,41 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
     getMinutesRecord(String(stamp), minutesConfirmDeps()))
   ipcMain.handle(IPC.R2M.CALENDAR_CANDIDATES, (_event, stamp: unknown) =>
     listMinutesCalendarCandidates(String(stamp), minutesConfirmDeps()))
+  const calendarBackfillDeps = (): CalendarBackfillDeps => ({
+    ...minutesConfirmDeps(),
+    listStamps: sessionStamps,
+    isDeleted: noteIsDeleted,
+    // 停止後も同じノートは開いたまま(S72-1)。除外するのは録音中だけ
+    activeStamp: () => listen.getStatus().listening ? listen.currentSessionStamp() : null,
+    nowMs: () => Date.now()
+  })
+  ipcMain.handle(IPC.R2M.CALENDAR_BACKFILL_CANDIDATES, async () => {
+    try {
+      return await listCalendarBackfill(calendarBackfillDeps())
+    } catch (error) {
+      console.warn(`[calendar] backfill candidates failed: ${(error as Error).message}`)
+      return []
+    }
+  })
+  ipcMain.handle(IPC.R2M.CALENDAR_BACKFILL, (_event, stamps: unknown) =>
+    runCalendarBackfill(stamps, calendarBackfillDeps()))
+  // S73-6(v3): 既定 ON。許可が未決なら起動時に一度だけ求め、許可された直後に、連携前に止めた直近 24 時間の会議を
+  // 停止時と同じ暫定版で残す(既定 ON なら停止時に書かれていたもの)。それより前の会議は設定の一覧で選ぶ(S73-7)
+  void (async () => {
+    try {
+      if (!loadSettings({ deferOpenAiCredential: true }).calendarSync) return
+      const run = createCalendarHelperRunner()
+      if ((await run('status')).authorization !== 'notDetermined') return
+      const access = await requestCalendarAccess(run)
+      if (!access.granted) return
+      await requestContactsAccess(run)
+      const deps = calendarBackfillDeps()
+      const recent = (await listCalendarBackfill(deps)).filter(candidate => candidate.startMs >= Date.now() - 24 * 3_600_000)
+      if (recent.length > 0) await runCalendarBackfill(recent.map(candidate => candidate.stamp), deps)
+    } catch (error) {
+      console.warn(`[calendar] first-run access failed: ${(error as Error).message}`)
+    }
+  })()
   ipcMain.handle(IPC.R2M.MINUTES_CONFIRM, (_event, request: import('@shared/minutesRecord').MinutesConfirmRequest) =>
     confirmMinutes(request, minutesConfirmDeps()))
   // S20/S26-6: 会議履歴(閲覧+フォルダ整理・リネーム・ゴミ箱移動。音声経路には触れない)
@@ -967,7 +1097,11 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
   // S73: 許可要求は設定 ON の操作に紐づく(停止時に初めてダイアログを出さない)
   ipcMain.handle(IPC.R2M.CALENDAR_REQUEST_ACCESS, async () => {
     try {
-      return await requestCalendarAccess(createCalendarHelperRunner())
+      const run = createCalendarHelperRunner()
+      const access = await requestCalendarAccess(run)
+      // S74-8: 同じ操作で連絡先も求める(出席者の表示名をメールから引く)。拒否でも連携は ON のまま
+      if (access.granted) await requestContactsAccess(run)
+      return access
     } catch (error) {
       console.warn(`[calendar] access request failed: ${(error as Error).message}`)
       return { granted: false, authorization: 'unknown' }

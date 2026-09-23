@@ -27,5 +27,8 @@
     -->
     <key>com.apple.security.personal-information.calendars</key>
     <true/>
+    <!-- S74-8: 出席者の表示名を連絡先から引く(読むだけ)。AP-106 と同じく Hardened Runtime では必須 -->
+    <key>com.apple.security.personal-information.addressbook</key>
+    <true/>
   </dict>
 </plist>

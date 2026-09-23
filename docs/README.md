@@ -31,6 +31,7 @@ updated: 2026-09-21
 | UIとmainをまたぐ体験の目標構造 | [DESIGN-EXPERIENCE-ARCHITECTURE.md](DESIGN-EXPERIENCE-ARCHITECTURE.md) | draft。状態の所有・寿命・配信・回復の設計。現行仕様ではない |
 | 議事録スタジオ(エディタ・ビューアー・カレンダー確定)の実装設計 | [design/MINUTES-STUDIO-2026-09-21.md](design/MINUTES-STUDIO-2026-09-21.md) | **active(owner 裁定 2026-09-21 済み。P1 着手)**。状態機械 generated→editing→confirmed→linked、注釈ログ+minutes.json、話者伝播の二段規則、書き込み先カレンダー選択+`jido://`/loopback リンク、entitlement 境界、段階 P1〜P4 |
 | 議事録スタジオ P1 の統合結果と owner 実機受け入れ手順 | [runlogs/RUNLOG-MINUTES-STUDIO-P1-2026-09-21.md](runlogs/RUNLOG-MINUTES-STUDIO-P1-2026-09-21.md) | T146 の 6 packet(Codex 並列)の統合で PM が直した点、検査結果、実機で確かめる 9 項目(A1〜A9)、後続候補 |
+| 詳細議事録 v2 の作り直しと品質の測り方 | [design/MINUTES-REBUILD-2026-09-23.md](design/MINUTES-REBUILD-2026-09-23.md) | **active(owner 依頼 2026-09-23)**。S76。生成先の選択(端末内/クラウド)、校正ポップアップ、話者名簿(予定の出席者・題名)、クラウド全文1回/端末内の小分け、描画前の不変条件、正解議事録と指標 Q1〜Q8 による評価 |
 | 会議記録をカレンダーで辿るジャーニー(J-11 案) | [design/CALENDAR-JOURNEY-2026-09-21.md](design/CALENDAR-JOURNEY-2026-09-21.md) | **下書き(owner 裁定待ち)**。開始時の一回確認→ブリーフ自動入力→話者名割当→カウンターパート台帳→タグ・全文検索・エージェント検索。EventKit の制約(添付不可・自分だけ見える添付は無い)と段階 P0〜P3、裁定 Q1〜Q7 |
 | 会議ノートを macOS カレンダーへ残す(S73) | [design/CALENDAR-SYNC-2026-09-21.md](design/CALENDAR-SYNC-2026-09-21.md) | **実装済み(owner 実機受け入れ待ち)**。EventKit helper、アプリ所有カレンダーへの併記(既存予定は題名借用のみ)、決定 D1〜D8、helper 契約、受け入れ手順 |
 | Boost/クラウド処理の調停型状態機械 | [design/BOOST-RECONCILER-2026-09-17.md](design/BOOST-RECONCILER-2026-09-17.md) | root 状態モデル §10 の実装形態(事実→導出→調停)。要件 R1〜R15・図・検査計画。`scripts/design-check.mjs` で機械検査 |

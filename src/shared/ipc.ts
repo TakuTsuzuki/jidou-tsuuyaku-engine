@@ -43,8 +43,6 @@ export const IPC = {
     SPEAK_PTT: 'speak:ptt',
     /** 同時通訳セッションの開始/停止 */
     SPEAK_LIVE: 'speak:live',
-    /** 文字起こし全文+議事録mdを生成し登録フォルダへ保存 */
-    MINUTES_EXPORT: 'minutes:export',
     /** S5-2: 発言ログだけをMarkdownで登録フォルダへ保存(LLM生成なし・即時) */
     TRANSCRIPT_EXPORT: 'transcript:export',
     /** S49: payloadの記述粒度で全リアルタイム議事録を即時再生成(ファイルは書かない) */
@@ -61,6 +59,20 @@ export const IPC = {
     CALENDAR_REQUEST_ACCESS: 'calendar:request-access',
     /** S74-2: 書き込み可能な EventKit カレンダー一覧。 */
     CALENDAR_LIST: 'calendar:list',
+    /** S73-7: カレンダーに予定が無い直近の会議。戻り: CalendarBackfillCandidate[] */
+    CALENDAR_BACKFILL_CANDIDATES: 'calendar:backfill-candidates',
+    /** S73-7: 選んだ過去の会議を遡ってカレンダーへ残す。payload: stamp[]、戻り: {written, failed, message?} */
+    CALENDAR_BACKFILL: 'calendar:backfill',
+    /** S73-8: ノートを直近に保存した詳細議事録で予定へ書く(連携を ON にした直後)。payload: stamp?(省略=開いている会議)、戻り: {calendar, calendarError?} */
+    CALENDAR_SYNC_NOTE: 'calendar:sync-note',
+    /** S76-1: 詳細議事録 v2 の生成先の選択肢。payload: stamp?(省略=開いている会議)、戻り: {stamp, options} */
+    MINUTES_DRAFT_OPTIONS: 'minutes:draft-options',
+    /** S76-2: 詳細議事録 v2 を生成して下書きを返す(保存しない)。payload: {stamp?, backend}、戻り: MinutesDraftResult */
+    MINUTES_DRAFT_START: 'minutes:draft-start',
+    /** S76-2: 生成中の下書きを止める */
+    MINUTES_DRAFT_CANCEL: 'minutes:draft-cancel',
+    /** S76-3: 校正後の下書きを保存(フォルダ・履歴・カレンダー)。payload: MinutesDraftSaveRequest */
+    MINUTES_DRAFT_SAVE: 'minutes:draft-save',
     /** S26: 会議履歴の一覧(userData走査+フォルダ)。戻り: HistoryListData */
     HISTORY_LIST: 'history:list',
     /** S26: 1セッションの閲覧データ取得。payload: stamp、戻り: HistorySessionData | null */
@@ -170,6 +182,8 @@ export const IPC = {
     HISTORY_CHANGED: 'history:changed',
     /** S74-4: custom protocol / loopback が解決した履歴 stamp を開く */
     NOTE_OPEN: 'note:open',
+    /** S76-2: 詳細議事録 v2 の生成の進捗。payload: MinutesDraftProgress */
+    MINUTES_DRAFT_PROGRESS: 'minutes:draft-progress',
     // TTS_AUDIO('speak:tts-audio')/SPEAK_AUDIO_CHUNK('speak:audio-chunk')/
     // SPEAK_AUDIO_DONE('speak:audio-done')はS33-4bで撤去: 再生はmain所有の
     // ネイティブヘルパー(audio-play --stream)になり、音声PCMはIPC境界を渡らない(S33-1)

@@ -62,6 +62,16 @@ describe('S2-9: settings.jsonの永続化(loadSettings/saveSettings)', () => {
     expect(loadSettings().uiLanguage).toBe('zh-Hans')
   })
 
+  it('S73-6(v3) カレンダー連携は既定 ON。旧既定の OFF が保存されていただけなら ON に移し、利用者が選んだ OFF は守る', () => {
+    const path = join(electronMock.userDataDir, 'settings.json')
+    writeFileSync(path, JSON.stringify({ calendarSync: false, uiLanguage: 'ja' }))
+    expect(loadSettings()).toMatchObject({ calendarSync: true, calendarSyncDecided: false })
+    expect(parseSettingsPatch({ calendarSync: false })).toEqual({ calendarSync: false, calendarSyncDecided: true })
+    expect(parseSettingsPatch({ calendarSyncDecided: 'yes' })).toBeNull()
+    saveSettings({ ...loadSettings(), calendarSync: false, calendarSyncDecided: true })
+    expect(loadSettings()).toMatchObject({ calendarSync: false, calendarSyncDecided: true })
+  })
+
   it('privileged SETTINGS_SET decoder rejects unknown keys, invalid layout and oversized secrets', () => {
     expect(parseSettingsPatch({ processingMode: 'local', screenShareProtection: true, confirmBeforeBoost: false }))
       .toEqual({ processingMode: 'local', screenShareProtection: true, confirmBeforeBoost: false })
