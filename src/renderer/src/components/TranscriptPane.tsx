@@ -1,13 +1,29 @@
 import { memo, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { Lang, ListenLang, TranscriptDisplayPreferences, TranscriptSegment } from '@shared/types'
-import { filterTranscriptSegments, isNearBottom, transcriptLines } from '@shared/transcriptView'
+import type { UiLanguage } from '@shared/types'
+import {
+  filterTranscriptSegments, groupTranscriptTurns, isNearBottom, transcriptLines, turnParagraphs,
+  type TranscriptTurn, type TurnCell, type ViewLine
+} from '@shared/transcriptView'
 import { displaySpeakerLabel } from '@shared/speakerLabel'
+import { textJoiner } from '@shared/segmentMerge'
 import { translationFailureText } from '@shared/translationRetry'
 import type { TranscriptState } from '../transcriptState'
 import { EllipsisIcon } from './icons'
 import { useUiLanguage } from '../language/UiLanguageProvider'
 
 export type SegmentMenuPayload = { original: string; full: string }
+
+const segmentMenuPayload = (segment: TranscriptSegment, language: UiLanguage): SegmentMenuPayload => {
+  const translations = Object.values(segment.translations ?? {}).filter(Boolean)
+  return {
+    original: segment.text,
+    full: [`${displaySpeakerLabel(segment.speaker, language)}: ${segment.text}`, ...translations].join('\n')
+  }
+}
+
+const speakerLabel = (segment: { speaker: string }, t: (ja: string, en: string) => string, language: UiLanguage): string =>
+  segment.speaker === 'me' ? t('🎙 自分', '🎙 Me') : displaySpeakerLabel(segment.speaker, language)
 
 export function TranscriptPane({
   segments,
@@ -105,10 +121,15 @@ export function TranscriptPane({
                 : t('「● 開始」で聞き取りを始めます。選択した言語で認識し、訳＋原文で表示します。', 'Press “● Start” to begin. Speech appears as translation + original by default.')}
           </p>
         )}
-        {visibleSegments.map((segment) => (
-          <TranscriptRow key={segment.id} segment={segment} format={display.format}
-            meetingLang={meetingLang} myLang={myLang} onPaneMenu={onPaneMenu} />
-        ))}
+        {display.grouping === 'turn'
+          ? groupTranscriptTurns(visibleSegments).map((turn) => (
+            <TurnRow key={turn.id} turn={turn} format={display.format}
+              meetingLang={meetingLang} myLang={myLang} onPaneMenu={onPaneMenu} />
+          ))
+          : visibleSegments.map((segment) => (
+            <TranscriptRow key={segment.id} segment={segment} format={display.format}
+              meetingLang={meetingLang} myLang={myLang} onPaneMenu={onPaneMenu} />
+          ))}
       </div>
       {!followBottom && (
         <button className="jump-latest" onClick={jumpToLatest} title={t('最新の発言へ移動', 'Jump to latest')} aria-label={t('最新の発言へ移動', 'Jump to latest')}>↓</button>
@@ -117,6 +138,41 @@ export function TranscriptPane({
   )
 }
 
+
+/**
+ * One view line as a block (utterance rows) or inline (turn paragraphs). The three
+ * states (failed / pending / text) mean the same in both groupings.
+ */
+function LineContent({ segment, line, as: Tag }: { segment: TranscriptSegment; line: ViewLine; as: 'div' | 'span' }): React.JSX.Element {
+  const uiLanguage = useUiLanguage()
+  const t = uiLanguage.text
+  if (line.failure && line.lang !== 'unknown') {
+    // S66-2: a failed translation stays visible with its closed reason and one retry action.
+    return (
+      <Tag className="translation-failed" role="status" aria-label={t('訳の生成に失敗', 'Translation failed')}>
+        <span>{translationFailureText(line.failure.reason, uiLanguage.language)}</span>
+        <button
+          type="button"
+          onClick={() => void window.cockpit?.retryTranslation(segment.id, line.lang as Lang)}
+        >
+          {t('再試行', 'Retry')}
+        </button>
+      </Tag>
+    )
+  }
+  if (line.text === null) {
+    return (
+      <Tag className="pending" title={t('訳を生成中…', 'Generating translation…')}>
+        {t('(翻訳を生成中…)', '(Generating translation…)')}
+      </Tag>
+    )
+  }
+  return (
+    <Tag lang={line.lang === 'unknown' ? undefined : line.lang} dir="auto" className={`${line.lang} ${segment.isFinal ? '' : 'partial-line'} ${line.provisional ? 'provisional-line' : ''}`}>
+      {line.text}
+    </Tag>
+  )
+}
 
 const TranscriptRow = memo(function TranscriptRow({ segment, format, meetingLang, myLang, onPaneMenu }: {
   segment: TranscriptSegment
@@ -127,32 +183,6 @@ const TranscriptRow = memo(function TranscriptRow({ segment, format, meetingLang
 }): React.JSX.Element {
   const uiLanguage = useUiLanguage()
   const t = uiLanguage.text
-  const renderLines = (
-    <>
-      {transcriptLines(segment, format, { meetingLang, myLang }).map((line, index) =>
-        line.failure && line.lang !== 'unknown' ? (
-          // S66-2: a failed translation stays visible with its closed reason and one retry action.
-          <div key={index} className="translation-failed" role="status" aria-label={t('訳の生成に失敗', 'Translation failed')}>
-            <span>{translationFailureText(line.failure.reason, uiLanguage.language)}</span>
-            <button
-              type="button"
-              onClick={() => void window.cockpit?.retryTranslation(segment.id, line.lang as Lang)}
-            >
-              {t('再試行', 'Retry')}
-            </button>
-          </div>
-        ) : line.text === null ? (
-          <div key={index} className="pending" title={t('訳を生成中…', 'Generating translation…')}>
-            {t('(翻訳を生成中…)', '(Generating translation…)')}
-          </div>
-        ) : (
-          <div key={index} lang={line.lang === 'unknown' ? undefined : line.lang} dir="auto" className={`${line.lang} ${segment.isFinal ? '' : 'partial-line'} ${line.provisional ? 'provisional-line' : ''}`}>
-            {line.text}
-          </div>
-        )
-      )}
-    </>
-  )
   return (
           <div className={`segment ${segment.isFinal ? 'final' : 'partial'}`}
             data-seg-id={segment.id} data-speaker={segment.speaker === 'me' ? 'me' : 'remote'}
@@ -160,17 +190,63 @@ const TranscriptRow = memo(function TranscriptRow({ segment, format, meetingLang
             onContextMenu={(event) => {
               if (window.getSelection()?.toString()) return
               event.stopPropagation()
-              const translations = Object.values(segment.translations ?? {}).filter(Boolean)
-              onPaneMenu({
-                original: segment.text,
-                full: [`${displaySpeakerLabel(segment.speaker, uiLanguage.language)}: ${segment.text}`, ...translations].join('\n')
-              })
+              onPaneMenu(segmentMenuPayload(segment, uiLanguage.language))
             }}>
             <span className={`speaker ${segment.speaker === 'me' ? 'me' : ''}`}>
-              {segment.speaker === 'me' ? t('🎙 自分', '🎙 Me') : displaySpeakerLabel(segment.speaker, uiLanguage.language)}
+              {speakerLabel(segment, t, uiLanguage.language)}
             </span>
-            <div className="seg-body">{renderLines}</div>
+            <div className="seg-body">
+              {transcriptLines(segment, format, { meetingLang, myLang }).map((line, index) => (
+                <LineContent key={index} segment={segment} line={line} as="div" />
+              ))}
+            </div>
           </div>
+  )
+})
+
+/** S77-1: one paragraph per turn. Each utterance stays an addressable span (menu, retry, E2E). */
+function TurnParagraph({ cells, onPaneMenu }: { cells: TurnCell[]; onPaneMenu: (segment?: SegmentMenuPayload) => void }): React.JSX.Element | null {
+  const uiLanguage = useUiLanguage()
+  if (cells.length === 0) return null
+  return (
+    <div className="turn-line" dir="auto">
+      {cells.map(({ segment, line }, index) => (
+        <span key={segment.id} className="turn-cell" data-seg-id={segment.id} data-final={segment.isFinal ? '1' : '0'}
+          onContextMenu={(event) => {
+            if (window.getSelection()?.toString()) return
+            event.stopPropagation()
+            onPaneMenu(segmentMenuPayload(segment, uiLanguage.language))
+          }}>
+          {index > 0 && textJoiner(cells[index - 1].line.lang)}
+          <LineContent segment={segment} line={line} as="span" />
+        </span>
+      ))}
+    </div>
+  )
+}
+
+const TurnRow = memo(function TurnRow({ turn, format, meetingLang, myLang, onPaneMenu }: {
+  turn: TranscriptTurn
+  format: TranscriptDisplayPreferences['format']
+  meetingLang: ListenLang
+  myLang: Lang
+  onPaneMenu: (segment?: SegmentMenuPayload) => void
+}): React.JSX.Element {
+  const uiLanguage = useUiLanguage()
+  const t = uiLanguage.text
+  const { primary, secondary } = turnParagraphs(turn, format, { meetingLang, myLang })
+  const settled = turn.segments.every((segment) => segment.isFinal)
+  return (
+    <div className={`segment turn ${settled ? 'final' : 'partial'}`}
+      data-turn-id={turn.id} data-speaker={turn.speaker === 'me' ? 'me' : 'remote'}>
+      <span className={`speaker ${turn.speaker === 'me' ? 'me' : ''}`}>
+        {speakerLabel(turn, t, uiLanguage.language)}
+      </span>
+      <div className="seg-body">
+        <TurnParagraph cells={primary} onPaneMenu={onPaneMenu} />
+        <TurnParagraph cells={secondary} onPaneMenu={onPaneMenu} />
+      </div>
+    </div>
   )
 })
 

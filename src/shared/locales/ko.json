@@ -673,6 +673,8 @@
   "Some meeting processing did not finish. Review what was saved in History.": "일부 회의 처리가 완료되지 않았습니다. 기록에서 저장된 내용을 확인하세요.",
   "Meeting indicator": "회의 표시기",
   "Shown at the bottom right during meetings.": "회의 중 화면 오른쪽 아래에 표시됩니다.",
+  "Group speech into paragraphs": "발언을 문단으로 묶어 표시",
+  "Consecutive speech from the same person is shown as one paragraph. When off, each utterance gets its own line.": "같은 사람이 이어서 말한 내용을 하나의 문단으로 묶습니다. 끄면 발화마다 줄을 나눕니다.",
   "Could not check the status. Open the main window.": "상태를 확인할 수 없습니다. 메인 창을 여세요.",
   "Stop capturing audio?": "오디오 수집을 종료할까요?",
   "Stopping audio capture…": "오디오 수집을 종료하는 중…",

@@ -673,6 +673,8 @@
   "Some meeting processing did not finish. Review what was saved in History.": "Sebagian pemrosesan rapat belum selesai. Periksa hasil yang tersimpan di Riwayat.",
   "Meeting indicator": "Indikator rapat",
   "Shown at the bottom right during meetings.": "Ditampilkan di kanan bawah selama rapat.",
+  "Group speech into paragraphs": "Kelompokkan ucapan menjadi paragraf",
+  "Consecutive speech from the same person is shown as one paragraph. When off, each utterance gets its own line.": "Ucapan berturut-turut dari orang yang sama ditampilkan sebagai satu paragraf. Jika nonaktif, setiap ucapan mendapat barisnya sendiri.",
   "Could not check the status. Open the main window.": "Status tidak dapat diperiksa. Buka jendela utama.",
   "Stop capturing audio?": "Hentikan pengambilan audio?",
   "Stopping audio capture…": "Menghentikan pengambilan audio…",

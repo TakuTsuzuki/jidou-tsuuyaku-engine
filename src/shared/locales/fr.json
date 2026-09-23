@@ -673,6 +673,8 @@
   "Some meeting processing did not finish. Review what was saved in History.": "Certains traitements de la réunion n’ont pas abouti. Consultez ce qui a été enregistré dans l’historique.",
   "Meeting indicator": "Indicateur de réunion",
   "Shown at the bottom right during meetings.": "Affiché en bas à droite pendant les réunions.",
+  "Group speech into paragraphs": "Regrouper les propos en paragraphes",
+  "Consecutive speech from the same person is shown as one paragraph. When off, each utterance gets its own line.": "Les propos consécutifs d'une même personne s'affichent en un seul paragraphe. Désactivé, chaque intervention occupe sa propre ligne.",
   "Could not check the status. Open the main window.": "Impossible de vérifier l’état. Ouvrez la fenêtre principale.",
   "Stop capturing audio?": "Arrêter la capture audio ?",
   "Stopping audio capture…": "Arrêt de la capture audio…",

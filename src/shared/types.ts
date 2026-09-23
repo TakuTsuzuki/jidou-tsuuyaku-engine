@@ -96,18 +96,25 @@ export type MeetingFinalizationOutcome =
   | Readonly<{ kind: 'incomplete'; issues: readonly MeetingFinalizationIssue[] }>
   | Readonly<{ kind: 'failed'; issues: readonly MeetingFinalizationIssue[] }>
 
-/** 発言ログの表示形式と発話者filterは独立した軸として保持する。 */
+/** 発言ログの表示形式・発話者filter・まとまりは独立した軸として保持する。 */
 export type TranscriptDisplayFormat = 'translated_with_original' | 'original'
 export type TranscriptSpeakerFilter = 'both' | 'remote' | 'me'
+/**
+ * S77-1: `utterance`=STT確定1件を1行(既定)。`turn`=同じ話者の続けての発話を
+ * 1段落に畳む(段落の区切りは `groupTranscriptTurns` が決める)。データは変えず表示だけの軸。
+ */
+export type TranscriptGrouping = 'utterance' | 'turn'
 
 export interface TranscriptDisplayPreferences {
   format: TranscriptDisplayFormat
   speakers: TranscriptSpeakerFilter
+  grouping: TranscriptGrouping
 }
 
 export const DEFAULT_TRANSCRIPT_DISPLAY: TranscriptDisplayPreferences = {
   format: 'translated_with_original',
-  speakers: 'both'
+  speakers: 'both',
+  grouping: 'utterance'
 }
 
 /**

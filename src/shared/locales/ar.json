@@ -673,6 +673,8 @@
   "Some meeting processing did not finish. Review what was saved in History.": "لم تكتمل بعض عمليات معالجة الاجتماع. راجع ما حُفظ في السجل.",
   "Meeting indicator": "مؤشر الاجتماع",
   "Shown at the bottom right during meetings.": "يظهر أسفل يمين الشاشة أثناء الاجتماعات.",
+  "Group speech into paragraphs": "تجميع الكلام في فقرات",
+  "Consecutive speech from the same person is shown as one paragraph. When off, each utterance gets its own line.": "يُعرض الكلام المتتابع من الشخص نفسه كفقرة واحدة. عند الإيقاف، يحصل كل مقطع على سطر خاص به.",
   "Could not check the status. Open the main window.": "تعذّر التحقق من الحالة. افتح النافذة الرئيسية.",
   "Stop capturing audio?": "هل تريد إيقاف التقاط الصوت؟",
   "Stopping audio capture…": "جارٍ إيقاف التقاط الصوت…",

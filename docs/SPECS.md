@@ -26,7 +26,7 @@
 ## 章の索引
 
 - **A. 聞く(STT・話者分離・言語)** — S1 / S34 / S27 / S10 / S11
-- **B. 翻訳・字幕** — S2 / S3 / S36
+- **B. 翻訳・字幕** — S2 / S3 / S36 / S73
 - **C. 通訳(逐次・同時)** — S4 / S7 / S8 / S15 / S16 / S17
 - **D. 議事録・スレッド** — S5 / S35 / S12 / S13 / S31-4
 - **E. 音声経路・デバイス** — S6 / S14 / S33
@@ -197,7 +197,7 @@ me発話をenへ倒す旧fallbackはLanguage Settings V2で廃止済み。
 | S3-2(v2) | **同一テキストを同一セグメント内で二重表示しない**。プレースホルダ(text: null)は対応する翻訳ジョブが`queued/running`のときだけ表示する。`not-requested`相当(状態なし)・`failed`では生成中表示を出さない | `transcriptView.test.ts` |
 | S3-3(v2) | 原文: 検出言語の原文1行だけを表示する | `transcriptView.test.ts` |
 | S3-4(v2) | 発話者filter: `両方 / 相手のみ / 自分のみ`を表示形式と独立に適用する。入力segmentsを変更・削除しない | `transcriptView.test.ts`+`transcriptPaneListening.test.tsx` |
-| S3-5(v2) | 2軸の選択は`UserSettings.transcriptDisplay`へ差分保存し、再起動後に復元する。不正な旧値は軸ごとに既定値へ戻す | `settingsStore.test.ts`+`transcriptDisplay.e2e.ts` |
+| S3-5(v3) | 表示の軸(表示形式・発話者・まとまり=S77-1)の選択は`UserSettings.transcriptDisplay`へ差分保存し、再起動後に復元する。不正な旧値・欠落した軸は軸ごとに既定値へ戻す(`grouping`欠落=`utterance`) | `settingsStore.test.ts`+`transcriptDisplay.e2e.ts` |
 | S3-6 v2 | partial(未確定)は原文+**到着済みの暫定訳**(S44-1、暫定スタイル)だけを出す。未着スロットのプレースホルダはpartialでは出さない(雑音防止=v1の意図を維持)。確定後は通常の訳行 | `transcriptView.test.ts` |
 | S3-7 | 自分のAI発話(me)は「母語原文+実際に発話した訳」を通常セグメントと同じ規則で表示 | `transcriptView.test.ts` |
 | S3-8(v3) | 原文partialは受信時に暫定行へ即時表示する。Appleはnative endpoint、WhisperはVADを確定単位とし、採択したfinalを別IDの後続発話へ結合しない。OpenAI直結remote/meのみS1-14の確定前窓で候補をまとめ、そのdraftへ置換したraw partial IDは明示削除する。meの相手音声混入はS19/S58で判定する。公開中draft IDはmainの共通送信口で管理し、採択済みIDへ戻るpartialを無視する。Stopはprovider/assemblerを排出してから残るdraftだけを撤回し、確定原文・訳文を保持する | `transcriptAssembler.test.ts`+`listenThread.test.ts`+`translationStateResend.test.ts` |
@@ -1104,4 +1104,15 @@ Commercialのサインイン関連は、サイドバー下部でプラン表示�
 | S76-3 | **生成結果はポップアップで校正してから保存する**。本文の編集、話者名の付け直し(本文と文字起こし全文の話者表示に反映)、語の一括置換。保存でフォルダ・`minutes.md`・カレンダー(S73-8 の `syncOpenNote` を1回)へ書く。保存しなければ何も書かない | `minutesV2Pipeline.test.ts` + 実機 |
 | S76-4 | **描画前の不変条件**: 内部話者 ID・システム文言を本文へ出さない、見出しは40字以内、同じ文を2回出さない(概要は本文の文を繰り返さない)、Next Action は将来の作業で担当は名簿の名前か未定、期限は原文にある日時の言い回しだけ、私語の議題は載せない | `minutesV2Core.test.ts` |
 | S76-5 | **品質は正解議事録との突き合わせで測る**(`scripts/minutes-eval.ts`、`src/shared/minutesV2/evaluate.ts`)。指標 Q1〜Q8 と合格線は MINUTES-REBUILD §4.2。正解・会議本文・出力は Git に入れず root の `/.local-diagnostics/`(または owner 指定の `/.local-audio-corpus/`)に置き、標準出力は数値と ID だけ | `minutesV2Pipeline.test.ts` |
+
+## S77. 発言のまとまり表示(2026-09-15 owner相談。既定は現行の1行モード、A/B試用のため切替)
+
+前提(CORE-0b): この製品は「外国語は聞いたそばから頭に留めておけない人が、話された内容を貯めておく」道具。
+読み手は**今の人が続けて言ったこと**をスクロールせず一塊で読み直したい。一方、Apple SpeechAnalyzerの確定は概ね文単位で
+1件=1行に流れるため、行が速く流れて読み直しにくい。どちらが良いかは試用で決めるので、両方を設定で切り替えられるようにする。
+データ(segment)は変えず、表示の軸だけを足す(CORE-7: typed state+単一selector)。
+
+| ID | 仕様 | 検証 |
+|---|---|---|
+| S77-1 | **まとまり(turn)は表示専用の第3軸** `transcriptDisplay.grouping ∈ {'utterance','turn'}`(既定`utterance`=現行と同一描画)。`turn`では`groupTranscriptTurns`(`src/shared/transcriptView.ts`、純関数)が表示順のsegment列を同じ話者の続けての発話ごとに畳み、`turnParagraphs`が各turnを**上段=訳(訳先の無い発話は原文)/下段=原文**の2段落へ射影する。各発話は段落内のspanのまま(`data-seg-id`、暫定・生成中・失敗+再試行・partialの灰色・右クリックの発話メニューは行モードと同じ意味)。話者ラベルはturnに1つ。段落内の連結はS43-1と同じ`textJoiner`(日中は無空白、他はスペース)。**区切り規則**(`TURN_BREAK_RULES`): ①話者が変わる ②同じ話者でも沈黙が`gapMs`(5s)を超える ③段落が読み切れる長さ(`softMax`: 60s/400字)に達したら**文末記号(`sentenceEnd.ts`)で閉じた発話の直後**で区切る(キリのいいところ) ④文末が来なくても上界(`hardMax`: 120s/800字)を超える発話は足さない。値は表示専用で翻訳単位(S43-1)と独立(調整の向きはコード内コメントに記載)。字幕レール(S60-2)・履歴のコピー/書き出し・議事録は影響を受けない。切替は設定>一般「発言をまとめて表示」(switch)で、発言ログ内の表示形式/発話者と同じ`transcriptDisplay`を書く | `transcriptView.test.ts`(区切り4規則×ja/en・射影)+`transcriptPaneListening.test.tsx`(描画・再試行・発話メニュー)+`settingsStore.test.ts` |
 

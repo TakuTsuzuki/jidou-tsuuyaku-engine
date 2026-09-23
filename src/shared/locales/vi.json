@@ -673,6 +673,8 @@
   "Some meeting processing did not finish. Review what was saved in History.": "Một số bước xử lý cuộc họp chưa hoàn tất. Xem nội dung đã lưu trong Lịch sử.",
   "Meeting indicator": "Chỉ báo cuộc họp",
   "Shown at the bottom right during meetings.": "Hiển thị ở góc dưới bên phải trong cuộc họp.",
+  "Group speech into paragraphs": "Gộp lời nói thành đoạn văn",
+  "Consecutive speech from the same person is shown as one paragraph. When off, each utterance gets its own line.": "Lời nói liên tiếp của cùng một người được hiển thị thành một đoạn. Khi tắt, mỗi câu nói nằm trên một dòng riêng.",
   "Could not check the status. Open the main window.": "Không thể kiểm tra trạng thái. Hãy mở cửa sổ chính.",
   "Stop capturing audio?": "Dừng thu âm thanh?",
   "Stopping audio capture…": "Đang dừng thu âm thanh…",

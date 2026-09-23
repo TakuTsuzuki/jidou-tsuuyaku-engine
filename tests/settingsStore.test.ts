@@ -94,11 +94,13 @@ describe('S2-9: settings.jsonの永続化(loadSettings/saveSettings)', () => {
     expect(parseSettingsPatch({ appCalendarId: null })).toEqual({ appCalendarId: null })
     expect(parseSettingsPatch({ appCalendarId: 3 })).toBeNull()
     expect(parseSettingsPatch({ appCalendarId: 'x'.repeat(4_097) })).toBeNull()
-    expect(parseSettingsPatch({ transcriptDisplay: { format: 'original', speakers: 'me' } }))
-      .toEqual({ transcriptDisplay: { format: 'original', speakers: 'me' } })
-    expect(parseSettingsPatch({ transcriptDisplay: { format: 'legacy', speakers: 'both' } })).toBeNull()
+    expect(parseSettingsPatch({ transcriptDisplay: { format: 'original', speakers: 'me', grouping: 'turn' } }))
+      .toEqual({ transcriptDisplay: { format: 'original', speakers: 'me', grouping: 'turn' } })
+    expect(parseSettingsPatch({ transcriptDisplay: { format: 'legacy', speakers: 'both', grouping: 'utterance' } })).toBeNull()
+    expect(parseSettingsPatch({ transcriptDisplay: { format: 'original', speakers: 'both', grouping: 'paragraph' } })).toBeNull()
+    expect(parseSettingsPatch({ transcriptDisplay: { format: 'original', speakers: 'both' } })).toBeNull()
     expect(parseSettingsPatch({
-      transcriptDisplay: { format: 'original', speakers: 'both', hidden: true }
+      transcriptDisplay: { format: 'original', speakers: 'both', grouping: 'utterance', hidden: true }
     })).toBeNull()
   })
 
@@ -291,18 +293,19 @@ describe('S2-9: settings.jsonの永続化(loadSettings/saveSettings)', () => {
     expect(process.env.OPENAI_API_KEY).toBeUndefined()
   })
 
-  it('発言ログの2軸設定を永続化し、旧・不正値は軸ごとに既定値へ戻す', () => {
+  it('発言ログの3軸設定を永続化し、旧・不正値は軸ごとに既定値へ戻す', () => {
     saveSettings({
       ...DEFAULT_SETTINGS,
-      transcriptDisplay: { format: 'original', speakers: 'remote' }
+      transcriptDisplay: { format: 'original', speakers: 'remote', grouping: 'turn' }
     })
-    expect(loadSettings().transcriptDisplay).toEqual({ format: 'original', speakers: 'remote' })
+    expect(loadSettings().transcriptDisplay).toEqual({ format: 'original', speakers: 'remote', grouping: 'turn' })
 
+    // S77-1: grouping を持たない旧設定は1行モード(既定)として読む
     writeFileSync(join(electronMock.userDataDir, 'settings.json'), JSON.stringify({
       transcriptDisplay: { format: 'legacy', speakers: 'me' }
     }))
     expect(loadSettings().transcriptDisplay).toEqual({
-      format: 'translated_with_original', speakers: 'me'
+      format: 'translated_with_original', speakers: 'me', grouping: 'utterance'
     })
   })
 

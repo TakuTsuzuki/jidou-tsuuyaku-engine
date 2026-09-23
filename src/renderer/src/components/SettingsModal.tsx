@@ -362,6 +362,23 @@ export function SettingsModal({
                       <small id="settings-meeting-indicator-help">{t('会議中は画面右下に表示します。', 'Shown at the bottom right during meetings.')}</small>
                     </span>
                   </label>
+                  {/* S77-1: display-only axis of transcriptDisplay; the pane's format/speakers controls share the same object. */}
+                  <label className="privacy-toggle">
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      aria-labelledby="settings-transcript-turns-label"
+                      aria-describedby="settings-transcript-turns-help"
+                      checked={s.transcriptDisplay.grouping === 'turn'}
+                      onChange={(event) => scheduleSave({
+                        transcriptDisplay: { ...s.transcriptDisplay, grouping: event.target.checked ? 'turn' : 'utterance' }
+                      })}
+                    />
+                    <span>
+                      <span id="settings-transcript-turns-label">{t('発言をまとめて表示', 'Group speech into paragraphs')}</span>
+                      <small id="settings-transcript-turns-help">{t('同じ人が続けて話した内容を一つの段落にまとめます。オフでは発話ごとに行を分けます。', 'Consecutive speech from the same person is shown as one paragraph. When off, each utterance gets its own line.')}</small>
+                    </span>
+                  </label>
                   {(() => {
                     // S70-1: the switch exists only for people who paid. The engine reads the preference at its next evaluation (onedari O3-7).
                     const paid = readPaidFacts()
