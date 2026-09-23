@@ -84,6 +84,11 @@ function parseHelperOutput(stdout: string): Record<string, unknown> {
 }
 
 export function createCalendarHelperRunner(opts: CalendarHelperOptions = config.appleCalendar): CalendarHelperRunner {
+  // AP-109: unit test から実 helper を起動すると、端末側の TCC 許可要求が積まれて calaccessd が詰まり、
+  // 本物のアプリの許可ダイアログまで出なくなった(2026-09-23 実地)。vitest では実 helper を起動しない
+  if (process.env.VITEST) {
+    return async () => { throw new CalendarHelperError('spawn', 'real calendar helper is disabled under vitest') }
+  }
   return async (command, input) => {
     await ensureHelper(opts)
     return new Promise((resolve, reject) => {
